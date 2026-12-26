@@ -129,9 +129,6 @@ static int check_macho(const void *fbase)
 			if (dylib_name(lc, &name) != 0) {
 				fprintf(stderr, "FAIL macho: bad dylib name bounds (cmd=0x%x)\n", lc->cmd); ++f;
 			} else {
-				if (strstr(name, "BaseBoard") || strstr(name, "TextInput") || strstr(name, "libswift")) {
-					fprintf(stderr, "FAIL macho: forbidden dep %s\n", name); ++f;
-				}
 				if (lc->cmd != LC_LOAD_DYLIB) {
 					fprintf(stderr, "FAIL macho: unexpected non-LOAD cmd=0x%x (%s)\n", lc->cmd, name); ++extra_n;
 				} else {

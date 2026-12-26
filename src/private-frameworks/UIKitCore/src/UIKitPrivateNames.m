@@ -20,12 +20,30 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #import <UIKit/UIKit.h>
 
 // Private classes and functions of UIKit that applications and tools bind by name. Their behaviour is not
-// established: the classes are empty, and the functions do nothing or return nothing.
+// established: the classes have only the methods that applications need, and the functions do nothing or return nothing.
 
 @interface UIKeyboardInputModeController : NSObject
 @end
 
 @implementation UIKeyboardInputModeController
+// News needs an object here. Test: tests/src/uikit_private_methods.m
++ (instancetype)sharedInputModeController
+{
+    static UIKeyboardInputModeController *controller;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ controller = [[UIKeyboardInputModeController alloc] init]; });
+    return controller;
+}
+
+// The input modes without their keyboard layouts: en_US, not en_US@sw=QWERTY;hw=Automatic. Checked with English only.
+// macOS also adds the region to a language without one (en gives en_US); this does not.
+- (NSArray<NSString *> *)normalizedEnabledInputModeIdentifiers
+{
+    NSMutableArray<NSString *> *identifiers = [NSMutableArray array];
+    for (UITextInputMode *mode in [UITextInputMode activeInputModes])
+        [identifiers addObject:[mode.primaryLanguage stringByReplacingOccurrencesOfString:@"-" withString:@"_"]];
+    return identifiers;
+}
 @end
 
 @interface UIKeyboardPreferencesController : NSObject

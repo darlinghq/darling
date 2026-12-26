@@ -18,6 +18,26 @@
 */
 
 #import <MonitorPanel/MonitorPanel.h>
+#include <dispatch/dispatch.h>
 
 @implementation MPDisplay
+@end
+
+static MPDisplayMgr *g_shared_display_mgr = nil;
+
+static void init_shared_display_mgr(void *ctx)
+{
+	(void)ctx;
+	g_shared_display_mgr = [[MPDisplayMgr alloc] init];
+}
+
+@implementation MPDisplayMgr
+
++ (instancetype)sharedMgr
+{
+	static dispatch_once_t once;
+	dispatch_once_f(&once, NULL, init_shared_display_mgr);
+	return g_shared_display_mgr;
+}
+
 @end

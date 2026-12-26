@@ -66,6 +66,7 @@ static const CGFloat refreshHeight = 44;
 	UIRefreshControl *_refreshControl;
 	UIEdgeInsets _safeArea;       /* what the safe area added last */
 	BOOL _scrollDisabled;
+	BOOL _pocketsDisabled;        /* only remembered, no pockets are drawn */
 	BOOL _dragging;
 	BOOL _decelerating;
 	BOOL _flicked;                /* decelerating out of a drag */
@@ -137,6 +138,8 @@ static const CGFloat refreshHeight = 44;
 
 - (BOOL)isScrollEnabled { return !_scrollDisabled; }
 - (void)setScrollEnabled:(BOOL)enabled { _scrollDisabled = !enabled; }
+- (BOOL)_pocketsEnabled { return !_pocketsDisabled; }
+- (void)_setPocketsEnabled:(BOOL)enabled { _pocketsDisabled = !enabled; }
 - (BOOL)isTracking { return _dragging; }
 /* QUIRK: still dragging while a flick decelerates.  Not documented.  Evidence:
  * black-box observation on macOS 26.7.3 (tier 2).
@@ -144,6 +147,10 @@ static const CGFloat refreshHeight = 44;
 - (BOOL)isDragging { return _dragging || (_decelerating && _flicked); }
 - (BOOL)isDecelerating { return _decelerating; }
 - (BOOL)isZooming { return _zooming; }
+- (BOOL)isScrollAnimating { return _animation != nil && !_decelerating; }
+- (BOOL)_isAnimatingScroll { return [self isScrollAnimating]; }
+/* NO on macOS 26.7.3 even while the view scrolls. */
+- (BOOL)_isAnimatingScrollTest { return NO; }
 
 - (UIEdgeInsets)scrollIndicatorInsets { return _verticalScrollIndicatorInsets; }
 

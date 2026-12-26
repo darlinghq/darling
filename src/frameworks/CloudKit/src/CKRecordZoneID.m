@@ -18,6 +18,7 @@
 */
 
 #import "CKInternal.h"
+#import "CKSecureDecoding.h"
 
 NSString * const CKRecordZoneDefaultName = @"_defaultZone";
 NSString * const CKCurrentUserDefaultName = @"__defaultOwner__";
@@ -54,9 +55,10 @@ void CKValidateName(NSString *name, NSString *what)
 
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
-    NSString *zoneName = [coder decodeObjectOfClass:[NSString class] forKey:@"ZoneName"];
-    NSString *ownerName = [coder decodeObjectOfClass:[NSString class] forKey:@"OwnerName"];
-    if (zoneName.length == 0 || ownerName == nil) {
+    BOOL failed = NO;
+    NSString *zoneName = CKDecodeObject(coder, [NSString class], @"ZoneName", &failed);
+    NSString *ownerName = CKDecodeObject(coder, [NSString class], @"OwnerName", &failed);
+    if (failed || zoneName.length == 0 || ownerName == nil) {
         return nil;
     }
     return [self initWithZoneName:zoneName ownerName:ownerName];

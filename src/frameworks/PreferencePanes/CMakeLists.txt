@@ -19,6 +19,7 @@ add_framework(PreferencePanes
 
     SOURCES
         src/NSPreferencePane.m
+        src/NSPrefPanePrivateStubs.m
 
     DEPENDENCIES
         system

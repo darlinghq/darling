@@ -248,6 +248,26 @@ static void test_anonymous_placement(void)
 	emu_arm64_vm_destroy(&vm);
 }
 
+// dyld maps a shared cache at a fixed address: mappings that ask for no address stay out of the shared region, wherever
+// the first one goes, and also when the search starts again at the beginning of the range.
+static void test_anonymous_outside_shared_region(void)
+{
+	const size_t page = EMU_ARM64_PAGE_SIZE;
+	const int flags = MAP_PRIVATE | MAP_ANONYMOUS;
+	unsigned inside = 0;
+	for (unsigned i = 0; i < 2000; i++) {
+		struct emu_arm64_vm vm = EMU_ARM64_VM_INITIALIZER;
+		if (i % 2)
+			vm.next_anonymous = EMU_ARM64_ANON_LIMIT;
+		const long mapped = emu_arm64_vm_map(&vm, 0, page, PROT_READ, flags, -1, 0);
+		CHECK(mapped > 0);
+		inside += (uint64_t)mapped + page > EMU_ARM64_SHARED_REGION_START && (uint64_t)mapped < EMU_ARM64_SHARED_REGION_END;
+		CHECK(emu_arm64_vm_unmap(&vm, mapped, page) == 0);
+		emu_arm64_vm_destroy(&vm);
+	}
+	CHECK(inside == 0);
+}
+
 static void test_fork_advice(size_t page)
 {
 	struct invalidation event = {0};
@@ -317,6 +337,7 @@ static void test_owned_memory(size_t page)
 int main(void)
 {
 	test_anonymous_placement();
+	test_anonymous_outside_shared_region();
 	struct invalidation event = {0};
 	struct emu_arm64_vm vm = EMU_ARM64_VM_INITIALIZER;
 	vm.invalidate = invalidate;
