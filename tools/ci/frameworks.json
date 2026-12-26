@@ -307,6 +307,7 @@
   "pfw-MetalTools": {"dirs": ["src/private-frameworks/MetalTools"], "deps": []},
   "pfw-MetricKitSource": {"dirs": ["src/private-frameworks/MetricKitSource"], "deps": []},
   "pfw-MobileAsset": {"dirs": ["src/private-frameworks/MobileAsset"], "deps": []},
+  "pfw-MobileBluetooth": {"dirs": ["src/private-frameworks/MobileBluetooth"], "deps": []},
   "pfw-MobileDevice": {"dirs": ["src/private-frameworks/MobileDevice"], "deps": []},
   "pfw-MobileInstallation": {"dirs": ["src/private-frameworks/MobileInstallation"], "deps": []},
   "pfw-MonitorPanel": {"dirs": ["src/private-frameworks/MonitorPanel"], "deps": []},
