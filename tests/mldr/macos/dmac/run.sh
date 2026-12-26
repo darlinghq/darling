@@ -1,12 +1,13 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 # dmac end to end: each guest runs through its engine directly and via `dmac run`; stdout, status, banner must match.
-# Unbuilt engines SKIP loudly; REQUIRE=arm64,x86_64,i386,ppc fails on a skip. Env: ENGINES, OUT, DMAC, REQUIRE.
+# Unbuilt engines SKIP loudly; REQUIRE (a comma list of arches) fails on a skip. Env: ENGINES, OUT, DMAC, REQUIRE.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../.." && pwd)"
 ENG="${ENGINES:-$REPO/build-macos}"
 OUT="${OUT:-$REPO/build-macos/dmac}/e2e"
+. "$HERE/host_engines.sh"
 EMU="$REPO/src/startup/mldr/emu"
 DMAC="${DMAC:-$("$REPO/src/startup/mldr/macos/dmac/build.sh" | tail -1)}"
 mkdir -p "$OUT"
@@ -33,14 +34,16 @@ row() {
 }
 
 # arm64: the clang-built, rewritten, signed hello that dyld-port/run.sh leaves next to launch and dyld
-if [ -x "$LAUNCH" ] && [ -f "$DYLD" ] && [ -f "$AHELLO" ]; then
+if why="$(no_engine arm64)"; then skip arm64 "$why"
+elif [ -x "$LAUNCH" ] && [ -f "$DYLD" ] && [ -f "$AHELLO" ]; then
 	row arm64 hello "hello from dyld" 0 "$AHELLO" -- "$LAUNCH" "$DYLD"
 	row arm64 exit7 "hello from dyld" 7 "$AHELLO" 7 -- "$LAUNCH" "$DYLD"
 	row arm64 exit3 "hello from dyld" 3 "$AHELLO" 3 -- "$LAUNCH" "$DYLD"
 else skip arm64 "src/startup/mldr/macos/dyld-port/run.sh"; fi
 
-# x86_64 and i386 through fex_host
-if [ -x "$FEX" ]; then
+# x86_64 and i386 through fex_host (an x86_64 host runs x86_64 guests natively, which needs an x86_64 guest dyld)
+if [ "$HOST_ARCH" = x86_64 ]; then skip x86_64 "no x86_64 guest dyld is built yet"; skip i386 "$(no_engine i386)"
+elif [ -x "$FEX" ]; then
 	G="$OUT/g"; mkdir -p "$G"
 	for f in x86_64 i386; do
 		python3 -I "$EMU/fex/macos/mkguest.py" "$G/$f" --format "$f"

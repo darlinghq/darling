@@ -16,6 +16,7 @@ DMAC="${DMAC:-$(env -u OUT "$REPO/src/startup/mldr/macos/dmac/build.sh" | tail -
 mkdir -p "$D_OUT" && D_OUT="$(cd "$D_OUT" && pwd -P)" || { echo "FAIL: cannot create $D_OUT"; exit 2; }
 ENGINES=""
 . "$HERE/diff.sh"
+. "$HERE/host_engines.sh"
 
 # The corpus scripts' fixture (make_fixtures in {i386,x86_64,ppc}_cli_corpus.sh, identical in all three); keep in step
 # until those scripts and this harness share a stack.
@@ -53,8 +54,10 @@ corpus() {
 	done
 }
 arch_dir() { # ARCH VAR ENGINE_REL MODE_ARGS...
-	local arch="$1" var="$2" d="${!2:-}" rel="$3"; shift 3
-	if [ -z "$d" ]; then dskip "$arch" "set $var to a ${arch}_cli_corpus.sh output dir"
+	local arch="$1" var="$2" d="${!2:-}" rel="$3" why; shift 3
+	if why="$(no_engine "$arch")"; then dskip "$arch" "$why"
+	elif [ "$arch" = "$HOST_ARCH" ]; then dskip "$arch" "no $arch guest dyld is built yet"
+	elif [ -z "$d" ]; then dskip "$arch" "set $var to a ${arch}_cli_corpus.sh output dir"
 	elif [ ! -f "$d/g/cli_corpus" ] || [ ! -f "$d/g/cli_corpus_ref" ] || [ ! -f "$d/lib/libSystem.B.dylib" ] || [ ! -x "$d/$rel" ]; then
 		dskip "$arch" "$var=$d lacks g/cli_corpus, g/cli_corpus_ref, lib/libSystem.B.dylib or $rel"
 	else corpus "$arch" "$(cd "$d" && pwd -P)" "$rel" "$@"; fi
