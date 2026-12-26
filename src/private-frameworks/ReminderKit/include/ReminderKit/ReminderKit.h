@@ -244,6 +244,67 @@ REMINDERKIT_EXPORT extern NSString * const kStructuredLocationRadiusKey_oldAndBu
 REMINDERKIT_EXPORT extern NSString * const kStructuredLocationReferenceFrameKey;
 REMINDERKIT_EXPORT extern NSString * const k_REM_ImportOptionConsiderDTENDForDueDate;
 
+/* GUESS: signatures unknown. */
+REMINDERKIT_EXPORT NSString *NSStringFromPriorityLevel(NSInteger level);
+REMINDERKIT_EXPORT void *NSStringFromREMAccountType(void);
+REMINDERKIT_EXPORT void *NSStringFromREMFetchRequestType(void);
+REMINDERKIT_EXPORT void *NewBase64Decode(void);
+REMINDERKIT_EXPORT void *NewBase64Encode(void);
+REMINDERKIT_EXPORT void *PropertyNameFromREMReminderChangeTrackingProperty(void);
+REMINDERKIT_EXPORT void *REMAccountTypeMaskContainsType(void);
+REMINDERKIT_EXPORT void *REMBundleGet(void);
+REMINDERKIT_EXPORT void *REMCFTypeCast(void);
+REMINDERKIT_EXPORT void *REMCheckedDynamicCast(void);
+REMINDERKIT_EXPORT void *REMCheckedProtocolCast(void);
+REMINDERKIT_EXPORT void *REMClassAndProtocolCast(void);
+REMINDERKIT_EXPORT void *REMDynamicCast(void);
+REMINDERKIT_EXPORT void *REMGetRealUIDFromRecurrenceUID(void);
+REMINDERKIT_EXPORT void *REMGetRecurrenceUIDFromRealUID(void);
+REMINDERKIT_EXPORT void *REMICSExportingEventKitSync(void);
+REMINDERKIT_EXPORT void *REMInternalDescriptionFromREMAccountType(void);
+REMINDERKIT_EXPORT void *REMInvalidICSAlarmDateComponents(void);
+REMINDERKIT_EXPORT void *REMIsInvalidICSAlarmDateComponents(void);
+REMINDERKIT_EXPORT void *REMLocalizedTimeOfDayCreationHour(void);
+REMINDERKIT_EXPORT void *REMProtocolCast(void);
+REMINDERKIT_EXPORT void *REMReminderDefaultPriorityForPriorityLevel(void);
+REMINDERKIT_EXPORT void *REMReminderPriorityLevelForPriority(void);
+REMINDERKIT_EXPORT void *REMSpecificCast(void);
+REMINDERKIT_EXPORT void *REMSymbolicColorIsSupportedByCK(void);
+REMINDERKIT_EXPORT void *REMSymbolicColorIsSupportedByDA(void);
+REMINDERKIT_EXPORT void *REMiCalendarDataFromICSCalendar(void);
+REMINDERKIT_EXPORT void *_REMGetLocalizedString(void);
+REMINDERKIT_EXPORT void *_auto_REMAccountTypeForPrimaryCloudKit(void);
+REMINDERKIT_EXPORT void *cloudBasedAccountTypes(void);
+REMINDERKIT_EXPORT void *cloudKitAccountTypes(void);
+REMINDERKIT_EXPORT void *rem_currentRuntimeVersion(void);
+REMINDERKIT_EXPORT void *rem_feature_enabled(void);
+REMINDERKIT_EXPORT void *rem_isEqualNonces(void);
+REMINDERKIT_EXPORT void *rem_isNonceUnset(void);
+REMINDERKIT_EXPORT void *rem_isUnsupportedVersionByRuntime(void);
+REMINDERKIT_EXPORT void *rem_logObject(void);
+REMINDERKIT_EXPORT void *rem_loggableSupportedVersionFrom(void);
+
+/* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
+REMINDERKIT_EXPORT extern const void *REMReplicaManagerMaxSerializedSize;
+REMINDERKIT_EXPORT extern const void *_REMStoreChangedNotificationName;
+REMINDERKIT_EXPORT extern const void *_REMStoreDaemonDidLaunchNotificationName;
+REMINDERKIT_EXPORT extern const void *_REMStoreDidCompleteInitializeAllAccounts;
+REMINDERKIT_EXPORT extern const void *_REMStoreMustRefreshNotificationName;
+REMINDERKIT_EXPORT extern const void *_REMStoreShouldNotifyOfInteractionWithPeopleNotificationName;
+REMINDERKIT_EXPORT extern const void *kPreviousRecurrentNewDueDatesPerBatch;
+REMINDERKIT_EXPORT extern const void *kREMCurrentRuntimeVersion;
+REMINDERKIT_EXPORT extern const void *kREMNonceUnset;
+REMINDERKIT_EXPORT extern const void *kREMSupportedVersionFor2022;
+REMINDERKIT_EXPORT extern const void *kREMSupportedVersionFor2023;
+REMINDERKIT_EXPORT extern const void *kREMSupportedVersionFor2024;
+REMINDERKIT_EXPORT extern const void *kREMSupportedVersionFor2025C;
+REMINDERKIT_EXPORT extern const void *kREMSupportedVersionFor2025Seed1;
+REMINDERKIT_EXPORT extern const void *kREMSupportedVersionUnset;
+
+/* GUESS: unprobed version symbols; placeholders matching this stub's version 1.0.0. */
+REMINDERKIT_EXPORT extern const double ReminderKitVersionNumber;
+REMINDERKIT_EXPORT extern const unsigned char ReminderKitVersionString[];
+
 /* Not exported by macOS; superclasses the guest probe saw. */
 @interface CRRegister : NSObject @end
 @interface TTMergeableString : NSObject @end

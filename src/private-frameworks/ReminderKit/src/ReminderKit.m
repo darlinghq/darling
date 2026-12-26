@@ -243,6 +243,79 @@ REMINDERKIT_EXPORT NSString * const kStructuredLocationRadiusKey_oldAndBusted = 
 REMINDERKIT_EXPORT NSString * const kStructuredLocationReferenceFrameKey = @"X-APPLE-REFERENCEFRAME";
 REMINDERKIT_EXPORT NSString * const k_REM_ImportOptionConsiderDTENDForDueDate = @"ImportOptionConsiderDTENDForDueDate";
 
+/* GUESS: functions. Rung 4 shows only that they are on executable pages; signatures and results are unknown. */
+#define REMINDERKIT_STUB_FN(fn) REMINDERKIT_EXPORT void *fn(void) { return NULL; }
+REMINDERKIT_STUB_FN(NSStringFromREMAccountType)
+REMINDERKIT_STUB_FN(NSStringFromREMFetchRequestType)
+REMINDERKIT_STUB_FN(NewBase64Decode)
+REMINDERKIT_STUB_FN(NewBase64Encode)
+REMINDERKIT_STUB_FN(PropertyNameFromREMReminderChangeTrackingProperty)
+REMINDERKIT_STUB_FN(REMAccountTypeMaskContainsType)
+REMINDERKIT_STUB_FN(REMBundleGet)
+REMINDERKIT_STUB_FN(REMCFTypeCast)
+REMINDERKIT_STUB_FN(REMCheckedDynamicCast)
+REMINDERKIT_STUB_FN(REMCheckedProtocolCast)
+REMINDERKIT_STUB_FN(REMClassAndProtocolCast)
+REMINDERKIT_STUB_FN(REMDynamicCast)
+REMINDERKIT_STUB_FN(REMGetRealUIDFromRecurrenceUID)
+REMINDERKIT_STUB_FN(REMGetRecurrenceUIDFromRealUID)
+REMINDERKIT_STUB_FN(REMICSExportingEventKitSync)
+REMINDERKIT_STUB_FN(REMInternalDescriptionFromREMAccountType)
+REMINDERKIT_STUB_FN(REMInvalidICSAlarmDateComponents)
+REMINDERKIT_STUB_FN(REMIsInvalidICSAlarmDateComponents)
+REMINDERKIT_STUB_FN(REMLocalizedTimeOfDayCreationHour)
+REMINDERKIT_STUB_FN(REMProtocolCast)
+REMINDERKIT_STUB_FN(REMReminderDefaultPriorityForPriorityLevel)
+REMINDERKIT_STUB_FN(REMReminderPriorityLevelForPriority)
+REMINDERKIT_STUB_FN(REMSpecificCast)
+REMINDERKIT_STUB_FN(REMSymbolicColorIsSupportedByCK)
+REMINDERKIT_STUB_FN(REMSymbolicColorIsSupportedByDA)
+REMINDERKIT_STUB_FN(REMiCalendarDataFromICSCalendar)
+REMINDERKIT_STUB_FN(_REMGetLocalizedString)
+REMINDERKIT_STUB_FN(_auto_REMAccountTypeForPrimaryCloudKit)
+REMINDERKIT_STUB_FN(cloudBasedAccountTypes)
+REMINDERKIT_STUB_FN(cloudKitAccountTypes)
+REMINDERKIT_STUB_FN(rem_currentRuntimeVersion)
+REMINDERKIT_STUB_FN(rem_feature_enabled)
+REMINDERKIT_STUB_FN(rem_isEqualNonces)
+REMINDERKIT_STUB_FN(rem_isNonceUnset)
+REMINDERKIT_STUB_FN(rem_isUnsupportedVersionByRuntime)
+REMINDERKIT_STUB_FN(rem_logObject)
+REMINDERKIT_STUB_FN(rem_loggableSupportedVersionFrom)
+
+// Results as seen in a guest probe.
+REMINDERKIT_EXPORT NSString *NSStringFromPriorityLevel(NSInteger level)
+{
+	switch (level) {
+	case 1: return @"low";
+	case 2: return @"medium";
+	case 3: return @"high";
+	default: return @"none";
+	}
+}
+#undef REMINDERKIT_STUB_FN
+
+/* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
+REMINDERKIT_EXPORT const void *REMReplicaManagerMaxSerializedSize = NULL;
+REMINDERKIT_EXPORT const void *_REMStoreChangedNotificationName = NULL;
+REMINDERKIT_EXPORT const void *_REMStoreDaemonDidLaunchNotificationName = NULL;
+REMINDERKIT_EXPORT const void *_REMStoreDidCompleteInitializeAllAccounts = NULL;
+REMINDERKIT_EXPORT const void *_REMStoreMustRefreshNotificationName = NULL;
+REMINDERKIT_EXPORT const void *_REMStoreShouldNotifyOfInteractionWithPeopleNotificationName = NULL;
+REMINDERKIT_EXPORT const void *kPreviousRecurrentNewDueDatesPerBatch = NULL;
+REMINDERKIT_EXPORT const void *kREMCurrentRuntimeVersion = NULL;
+REMINDERKIT_EXPORT const void *kREMNonceUnset = NULL;
+REMINDERKIT_EXPORT const void *kREMSupportedVersionFor2022 = NULL;
+REMINDERKIT_EXPORT const void *kREMSupportedVersionFor2023 = NULL;
+REMINDERKIT_EXPORT const void *kREMSupportedVersionFor2024 = NULL;
+REMINDERKIT_EXPORT const void *kREMSupportedVersionFor2025C = NULL;
+REMINDERKIT_EXPORT const void *kREMSupportedVersionFor2025Seed1 = NULL;
+REMINDERKIT_EXPORT const void *kREMSupportedVersionUnset = NULL;
+
+/* GUESS: unprobed version symbols; placeholders matching this stub's version 1.0.0. */
+REMINDERKIT_EXPORT const double ReminderKitVersionNumber = 1.0;
+REMINDERKIT_EXPORT const unsigned char ReminderKitVersionString[] = "1.0.0";
+
 static inline void ReminderKitForwardInvocation(id receiver, NSInvocation *invocation)
 {
 	int saved_errno = errno;

@@ -36,6 +36,7 @@ static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 
 static const char *const kExpectedSyms[] = {
 	"_CompletedRemindersCount", "_CompletedRemindersCountInList", "_CustomSmartListsCount", "_DADREMAccountSetPersonIDAuthorKey",
 	"_DADREMDAChangeTrackingHelperClientName", "_DADREMSaveRequestAuthorKey", "_HashtagsCount", "_ListsCount", "_ListsWithCustomBadgeCount",
+	"_NSStringFromPriorityLevel", "_NSStringFromREMAccountType", "_NSStringFromREMFetchRequestType", "_NewBase64Decode", "_NewBase64Encode",
 	"_OBJC_CLASS_$_CRArray", "_OBJC_CLASS_$_CRCoder", "_OBJC_CLASS_$_CRCoderArchiver", "_OBJC_CLASS_$_CRCoderUnarchiver", "_OBJC_CLASS_$_CRConstant",
 	"_OBJC_CLASS_$_CRDocument", "_OBJC_CLASS_$_CRObject", "_OBJC_CLASS_$_CRRegisterLatest", "_OBJC_CLASS_$_CRRegisterMultiValue",
 	"_OBJC_CLASS_$_CRRegisterMultiValueLeast", "_OBJC_CLASS_$_CRSet", "_OBJC_CLASS_$_CRTTCompatibleDocument", "_OBJC_CLASS_$_CRTimestamp",
@@ -330,10 +331,10 @@ static const char *const kExpectedSyms[] = {
 	"_OBJC_METACLASS_$__REMDACalDAVSyncReplicaManagerProvider", "_OBJC_METACLASS_$__REMDefaultReplicaManagerProvider",
 	"_OBJC_METACLASS_$__REMFetchExecutor", "_OBJC_METACLASS_$__REMICloudIsOffCloudConfigurationStorage",
 	"_OBJC_METACLASS_$__REMInProgressSaveRequestsContainer", "_OBJC_METACLASS_$__REMNSPersistentHistoryChangeStorage",
-	"_OBJC_METACLASS_$__REMNSPersistentHistoryTransactionStorage", "_RDAutoCategorizationOperationAuthor", "_RDGroceryOperationAuthor",
-	"_RDHashtagLabelUpdaterAuthor", "_RDNotificationConsumerLastBannerPresentationDateAuthor", "_RDSharedInlineTagAutoConvertAuthor",
-	"_RDStagedLightweightMigrationAuthor", "_RDStalePinnedListsEventHandlerAuthor",
-	"_RDStaleSharedToMeListMostRecentTargetTemplateIdentifierByCurrentUserEventHandlerAuthor",
+	"_OBJC_METACLASS_$__REMNSPersistentHistoryTransactionStorage", "_PropertyNameFromREMReminderChangeTrackingProperty",
+	"_RDAutoCategorizationOperationAuthor", "_RDGroceryOperationAuthor", "_RDHashtagLabelUpdaterAuthor",
+	"_RDNotificationConsumerLastBannerPresentationDateAuthor", "_RDSharedInlineTagAutoConvertAuthor", "_RDStagedLightweightMigrationAuthor",
+	"_RDStalePinnedListsEventHandlerAuthor", "_RDStaleSharedToMeListMostRecentTargetTemplateIdentifierByCurrentUserEventHandlerAuthor",
 	"_RDStoreControllerAccountIdentifierHashtagLabelsMigrationAuthor", "_RDStoreControllerAutoConvertSharedInlineTagsMigrationAuthor",
 	"_RDStoreControllerBatchDeleteExpiredRemindersActivityAuthor", "_RDStoreControllerCKParentReminderIdentifierMigrationAuthor",
 	"_RDStoreControllerCreateAccountStoreAuthor", "_RDStoreControllerDeduplicationActivityAuthor", "_RDStoreControllerDefaultValuesMigrationAuthor",
@@ -345,33 +346,37 @@ static const char *const kExpectedSyms[] = {
 	"_RDStoreControllerSuggestConversionToGroceryListActivityAuthor", "_RDStoreControllerUnsetCKDirtyFlagsInNonCKAccountsMigrationAuthor",
 	"_RDStoreControllerUpdateAlternativeDueDatesOfCalDavRemindersMigrationAuthor", "_RDSyncActivityNotificationEngineAuthor", "_RDTemplateOperationAuthor",
 	"_RDTodayNotificationLastBannerPresentationDateAuthor", "_RDUrgentAlarmConsumerLastBannerPresentationDateAuthor",
-	"_REMACAccountPropertyDidChooseToMigrate", "_REMACAccountPropertyDidFinishMigration", "_REMAppBundleIdentifier", "_REMAppGroupBundleIdentifier",
-	"_REMAppIntentsGroupEntityName", "_REMAppIntentsGroupTypeDisplayName", "_REMAppIntentsListEntityName", "_REMAppIntentsListTypeDisplayName",
-	"_REMAppIntentsReminderEntityName", "_REMAppIntentsReminderTypeDisplayName", "_REMAppIntentsSectionEntityName", "_REMAppIntentsSectionTypeDisplayName",
-	"_REMAppStoreCreatedOrCompletedRemindersLastMonthCountFetchResultKey", "_REMChangeErrorDomain", "_REMDA_kCalDAVMobileAccountDelegatePrincipalPath",
-	"_REMDaemonAPSNamedDelegatePort", "_REMDaemonBundleIdentifier", "_REMDaemonCoreSpotlightIndexName", "_REMDaemonExecutableName",
-	"_REMDaemonMachServiceName", "_REMDaemonMachServiceName_userInteractive",
-	"_REMDistributedEvaluationCollectionOptionsReminderTitleCategoryEmbeddingFilenameKey", "_REMErrorDomain", "_REMErrorObjectIDEntityNameKey",
-	"_REMErrorObjectIDUUIDKey", "_REMErrorRetryAfterKey", "_REMListBadgeEmblemBookmarks1", "_REMListBadgeEmblemBookmarks2",
-	"_REMListBadgeEmblemCelebration1", "_REMListBadgeEmblemCelebration2", "_REMListBadgeEmblemConcept1", "_REMListBadgeEmblemConcept2",
-	"_REMListBadgeEmblemConcept3", "_REMListBadgeEmblemDefault", "_REMListBadgeEmblemEducation1", "_REMListBadgeEmblemEducation2",
-	"_REMListBadgeEmblemEducation3", "_REMListBadgeEmblemEducation4", "_REMListBadgeEmblemEducation5", "_REMListBadgeEmblemFinance1",
-	"_REMListBadgeEmblemFinance2", "_REMListBadgeEmblemFinance3", "_REMListBadgeEmblemFitness", "_REMListBadgeEmblemFood", "_REMListBadgeEmblemHealth1",
-	"_REMListBadgeEmblemHealth2", "_REMListBadgeEmblemLifestyle1", "_REMListBadgeEmblemLifestyle2", "_REMListBadgeEmblemLocation1",
-	"_REMListBadgeEmblemLocation2", "_REMListBadgeEmblemLocation3", "_REMListBadgeEmblemMedia1", "_REMListBadgeEmblemMedia2", "_REMListBadgeEmblemMedia3",
-	"_REMListBadgeEmblemMedia4", "_REMListBadgeEmblemMedia5", "_REMListBadgeEmblemNature1", "_REMListBadgeEmblemNature2", "_REMListBadgeEmblemPeople1",
-	"_REMListBadgeEmblemPeople2", "_REMListBadgeEmblemPeople3", "_REMListBadgeEmblemPet1", "_REMListBadgeEmblemPet2", "_REMListBadgeEmblemPet3",
-	"_REMListBadgeEmblemShopping1", "_REMListBadgeEmblemShopping2", "_REMListBadgeEmblemShopping3", "_REMListBadgeEmblemShopping4",
-	"_REMListBadgeEmblemSport1", "_REMListBadgeEmblemSport2", "_REMListBadgeEmblemSport3", "_REMListBadgeEmblemSport4", "_REMListBadgeEmblemSport5",
-	"_REMListBadgeEmblemSport6", "_REMListBadgeEmblemSymbol1", "_REMListBadgeEmblemSymbol2", "_REMListBadgeEmblemSymbol3", "_REMListBadgeEmblemSymbol4",
-	"_REMListBadgeEmblemSymbol5", "_REMListBadgeEmblemSymbol6", "_REMListBadgeEmblemSymbol7", "_REMListBadgeEmblemTransport1",
-	"_REMListBadgeEmblemTransport2", "_REMListBadgeEmblemTransport3", "_REMListBadgeEmblemTransport4", "_REMListBadgeEmblemVacation",
-	"_REMListBadgeEmblemWeather1", "_REMListBadgeEmblemWeather2", "_REMListBadgeEmblemWeather3", "_REMListBadgeEmblemWeather4",
-	"_REMListBadgeEmblemWeather5", "_REMListBadgeEmblemWine", "_REMListBadgeEmblemWork1", "_REMListBadgeEmblemWork2", "_REMListBadgeEmblemWork3",
-	"_REMListBadgeEmblemWork4", "_REMListBadgeEmblemWork5", "_REMListDefaultColorHexString", "_REMListSectionsDataViewFetchSectionsCountResultKey",
-	"_REMMinimumSearchTermLengthBaseLanguageDefault", "_REMNSPersistentHistoryTrackingAuthor", "_REMObjectIDCRCoderTypeName",
+	"_REMACAccountPropertyDidChooseToMigrate", "_REMACAccountPropertyDidFinishMigration", "_REMAccountTypeMaskContainsType", "_REMAppBundleIdentifier",
+	"_REMAppGroupBundleIdentifier", "_REMAppIntentsGroupEntityName", "_REMAppIntentsGroupTypeDisplayName", "_REMAppIntentsListEntityName",
+	"_REMAppIntentsListTypeDisplayName", "_REMAppIntentsReminderEntityName", "_REMAppIntentsReminderTypeDisplayName", "_REMAppIntentsSectionEntityName",
+	"_REMAppIntentsSectionTypeDisplayName", "_REMAppStoreCreatedOrCompletedRemindersLastMonthCountFetchResultKey", "_REMBundleGet", "_REMCFTypeCast",
+	"_REMChangeErrorDomain", "_REMCheckedDynamicCast", "_REMCheckedProtocolCast", "_REMClassAndProtocolCast",
+	"_REMDA_kCalDAVMobileAccountDelegatePrincipalPath", "_REMDaemonAPSNamedDelegatePort", "_REMDaemonBundleIdentifier", "_REMDaemonCoreSpotlightIndexName",
+	"_REMDaemonExecutableName", "_REMDaemonMachServiceName", "_REMDaemonMachServiceName_userInteractive",
+	"_REMDistributedEvaluationCollectionOptionsReminderTitleCategoryEmbeddingFilenameKey", "_REMDynamicCast", "_REMErrorDomain",
+	"_REMErrorObjectIDEntityNameKey", "_REMErrorObjectIDUUIDKey", "_REMErrorRetryAfterKey", "_REMGetRealUIDFromRecurrenceUID",
+	"_REMGetRecurrenceUIDFromRealUID", "_REMICSExportingEventKitSync", "_REMInternalDescriptionFromREMAccountType", "_REMInvalidICSAlarmDateComponents",
+	"_REMIsInvalidICSAlarmDateComponents", "_REMListBadgeEmblemBookmarks1", "_REMListBadgeEmblemBookmarks2", "_REMListBadgeEmblemCelebration1",
+	"_REMListBadgeEmblemCelebration2", "_REMListBadgeEmblemConcept1", "_REMListBadgeEmblemConcept2", "_REMListBadgeEmblemConcept3",
+	"_REMListBadgeEmblemDefault", "_REMListBadgeEmblemEducation1", "_REMListBadgeEmblemEducation2", "_REMListBadgeEmblemEducation3",
+	"_REMListBadgeEmblemEducation4", "_REMListBadgeEmblemEducation5", "_REMListBadgeEmblemFinance1", "_REMListBadgeEmblemFinance2",
+	"_REMListBadgeEmblemFinance3", "_REMListBadgeEmblemFitness", "_REMListBadgeEmblemFood", "_REMListBadgeEmblemHealth1", "_REMListBadgeEmblemHealth2",
+	"_REMListBadgeEmblemLifestyle1", "_REMListBadgeEmblemLifestyle2", "_REMListBadgeEmblemLocation1", "_REMListBadgeEmblemLocation2",
+	"_REMListBadgeEmblemLocation3", "_REMListBadgeEmblemMedia1", "_REMListBadgeEmblemMedia2", "_REMListBadgeEmblemMedia3", "_REMListBadgeEmblemMedia4",
+	"_REMListBadgeEmblemMedia5", "_REMListBadgeEmblemNature1", "_REMListBadgeEmblemNature2", "_REMListBadgeEmblemPeople1", "_REMListBadgeEmblemPeople2",
+	"_REMListBadgeEmblemPeople3", "_REMListBadgeEmblemPet1", "_REMListBadgeEmblemPet2", "_REMListBadgeEmblemPet3", "_REMListBadgeEmblemShopping1",
+	"_REMListBadgeEmblemShopping2", "_REMListBadgeEmblemShopping3", "_REMListBadgeEmblemShopping4", "_REMListBadgeEmblemSport1",
+	"_REMListBadgeEmblemSport2", "_REMListBadgeEmblemSport3", "_REMListBadgeEmblemSport4", "_REMListBadgeEmblemSport5", "_REMListBadgeEmblemSport6",
+	"_REMListBadgeEmblemSymbol1", "_REMListBadgeEmblemSymbol2", "_REMListBadgeEmblemSymbol3", "_REMListBadgeEmblemSymbol4", "_REMListBadgeEmblemSymbol5",
+	"_REMListBadgeEmblemSymbol6", "_REMListBadgeEmblemSymbol7", "_REMListBadgeEmblemTransport1", "_REMListBadgeEmblemTransport2",
+	"_REMListBadgeEmblemTransport3", "_REMListBadgeEmblemTransport4", "_REMListBadgeEmblemVacation", "_REMListBadgeEmblemWeather1",
+	"_REMListBadgeEmblemWeather2", "_REMListBadgeEmblemWeather3", "_REMListBadgeEmblemWeather4", "_REMListBadgeEmblemWeather5", "_REMListBadgeEmblemWine",
+	"_REMListBadgeEmblemWork1", "_REMListBadgeEmblemWork2", "_REMListBadgeEmblemWork3", "_REMListBadgeEmblemWork4", "_REMListBadgeEmblemWork5",
+	"_REMListDefaultColorHexString", "_REMListSectionsDataViewFetchSectionsCountResultKey", "_REMLocalizedTimeOfDayCreationHour",
+	"_REMMinimumSearchTermLengthBaseLanguageDefault", "_REMNSPersistentHistoryTrackingAuthor", "_REMObjectIDCRCoderTypeName", "_REMProtocolCast",
 	"_REMRadarUtilitiesAlertMessageDefault", "_REMRadarUtilitiesBugDescriptionDefault", "_REMReminderCreationViewServiceBundleID",
-	"_REMReminderICSObjectTypeIdentifier", "_REMRemindersDataViewFetchReminderSubtasksMasksResultKey", "_REMRemindersDataViewFetchRemindersCountResultKey",
+	"_REMReminderDefaultPriorityForPriorityLevel", "_REMReminderICSObjectTypeIdentifier", "_REMReminderPriorityLevelForPriority",
+	"_REMRemindersDataViewFetchReminderSubtasksMasksResultKey", "_REMRemindersDataViewFetchRemindersCountResultKey", "_REMReplicaManagerMaxSerializedSize",
 	"_REMSettingsDefaultListIdentifier", "_REMSettingsGroceryAddLanguageIdentifier", "_REMSettingsGroceryLanguageListIdentifier",
 	"_REMSettingsGroceryResetCategoriesIdentifier", "_REMSettingsIncludeDueTodayIdentifier", "_REMSettingsMuteNotificationsIdentifier",
 	"_REMSettingsNavigationDeepLinkGeneralPath", "_REMSettingsShowAsOverdueIdentifier", "_REMSettingsShowSuggestionsIdentifier",
@@ -381,20 +386,28 @@ static const char *const kExpectedSyms[] = {
 	"_REMSmartListTypeToday", "_REMSmartListTypeUrgent", "_REMSortingStyleCreationDateNewestFirst", "_REMSortingStyleCreationDateOldestFirst",
 	"_REMSortingStyleDefault", "_REMSortingStyleDisplayDateNewestFirst", "_REMSortingStyleDisplayDateOldestFirst", "_REMSortingStyleManual",
 	"_REMSortingStylePriorityHighestFirst", "_REMSortingStylePriorityLowestFirst", "_REMSortingStyleTitleAscending", "_REMSortingStyleTitleDescending",
-	"_REMStoreDidChangeNotification", "_REMStoreSyncReasonAppDelegate", "_REMStoreSyncReasonDebugMenu", "_REMStoreSyncReasonSignificantTimeChanged",
-	"_REMSymbolicColorNameBlue", "_REMSymbolicColorNameBrown", "_REMSymbolicColorNameCustom", "_REMSymbolicColorNameGray", "_REMSymbolicColorNameGreen",
-	"_REMSymbolicColorNameIndigo", "_REMSymbolicColorNameLightBlue", "_REMSymbolicColorNameOrange", "_REMSymbolicColorNamePink",
-	"_REMSymbolicColorNamePurple", "_REMSymbolicColorNameRed", "_REMSymbolicColorNameRose", "_REMSymbolicColorNameYellow",
-	"_REMTTPresentationAttributeNameItemNumber", "_REMToolBundleIdentifier", "_REMUniversalAppBundleIdentifier", "_REMUnlocalizedDefaultListName",
-	"_REMXPCSyncInterfaceSyncReasonAppDelegate", "_REMXPCSyncInterfaceSyncReasonDebugMenu", "_REMXPCSyncInterfaceSyncReasonFamilyChecklistCloudKitSync",
+	"_REMSpecificCast", "_REMStoreDidChangeNotification", "_REMStoreSyncReasonAppDelegate", "_REMStoreSyncReasonDebugMenu",
+	"_REMStoreSyncReasonSignificantTimeChanged", "_REMSymbolicColorIsSupportedByCK", "_REMSymbolicColorIsSupportedByDA", "_REMSymbolicColorNameBlue",
+	"_REMSymbolicColorNameBrown", "_REMSymbolicColorNameCustom", "_REMSymbolicColorNameGray", "_REMSymbolicColorNameGreen", "_REMSymbolicColorNameIndigo",
+	"_REMSymbolicColorNameLightBlue", "_REMSymbolicColorNameOrange", "_REMSymbolicColorNamePink", "_REMSymbolicColorNamePurple",
+	"_REMSymbolicColorNameRed", "_REMSymbolicColorNameRose", "_REMSymbolicColorNameYellow", "_REMTTPresentationAttributeNameItemNumber",
+	"_REMToolBundleIdentifier", "_REMUniversalAppBundleIdentifier", "_REMUnlocalizedDefaultListName", "_REMXPCSyncInterfaceSyncReasonAppDelegate",
+	"_REMXPCSyncInterfaceSyncReasonDebugMenu", "_REMXPCSyncInterfaceSyncReasonFamilyChecklistCloudKitSync",
 	"_REMXPCSyncInterfaceSyncReasonRemindtoolCloudKitDeleteAll", "_REMXPCSyncInterfaceSyncReasonRemindtoolCloudKitRestart",
 	"_REMXPCSyncInterfaceSyncReasonRemindtoolCloudKitSync", "_REMXPCSyncInterfaceSyncReasonSignificantTimeChanged",
-	"_REMXPCSyncInterfaceSyncReasonUpdateAccounts", "_TTAttributeNameFont", "_TTAttributeNameFontHints", "_TTAttributeNameForegroundColor",
-	"_TTAttributeNameParagraphStyle", "_TTAttributeNameStrikethrough", "_TTAttributeNameSuperscript", "_TTAttributeNameTimestamp",
-	"_TTAttributeNameUnderline", "_TTNSAttachmentAttributeName", "_TTPresentationAttributeNameApproxMaxItemNumber",
-	"_TTPresentationAttributeNameInsertDate", "_TTPresentationAttributeNameItemNumber", "_TTREMHashtagAttributeName", "_UncompletedRemindersCount",
-	"_kREMObjectIDURLScheme", "_kStructuredLocationABIDKey", "_kStructuredLocationABIDKey_oldAndBusted", "_kStructuredLocationRadiusKey",
-	"_kStructuredLocationRadiusKey_oldAndBusted", "_kStructuredLocationReferenceFrameKey", "_k_REM_ImportOptionConsiderDTENDForDueDate",
+	"_REMXPCSyncInterfaceSyncReasonUpdateAccounts", "_REMiCalendarDataFromICSCalendar", "_ReminderKitVersionNumber", "_ReminderKitVersionString",
+	"_TTAttributeNameFont", "_TTAttributeNameFontHints", "_TTAttributeNameForegroundColor", "_TTAttributeNameParagraphStyle",
+	"_TTAttributeNameStrikethrough", "_TTAttributeNameSuperscript", "_TTAttributeNameTimestamp", "_TTAttributeNameUnderline",
+	"_TTNSAttachmentAttributeName", "_TTPresentationAttributeNameApproxMaxItemNumber", "_TTPresentationAttributeNameInsertDate",
+	"_TTPresentationAttributeNameItemNumber", "_TTREMHashtagAttributeName", "_UncompletedRemindersCount", "__REMGetLocalizedString",
+	"__REMStoreChangedNotificationName", "__REMStoreDaemonDidLaunchNotificationName", "__REMStoreDidCompleteInitializeAllAccounts",
+	"__REMStoreMustRefreshNotificationName", "__REMStoreShouldNotifyOfInteractionWithPeopleNotificationName", "__auto_REMAccountTypeForPrimaryCloudKit",
+	"_cloudBasedAccountTypes", "_cloudKitAccountTypes", "_kPreviousRecurrentNewDueDatesPerBatch", "_kREMCurrentRuntimeVersion", "_kREMNonceUnset",
+	"_kREMObjectIDURLScheme", "_kREMSupportedVersionFor2022", "_kREMSupportedVersionFor2023", "_kREMSupportedVersionFor2024",
+	"_kREMSupportedVersionFor2025C", "_kREMSupportedVersionFor2025Seed1", "_kREMSupportedVersionUnset", "_kStructuredLocationABIDKey",
+	"_kStructuredLocationABIDKey_oldAndBusted", "_kStructuredLocationRadiusKey", "_kStructuredLocationRadiusKey_oldAndBusted",
+	"_kStructuredLocationReferenceFrameKey", "_k_REM_ImportOptionConsiderDTENDForDueDate", "_rem_currentRuntimeVersion", "_rem_feature_enabled",
+	"_rem_isEqualNonces", "_rem_isNonceUnset", "_rem_isUnsupportedVersionByRuntime", "_rem_logObject", "_rem_loggableSupportedVersionFrom",
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
@@ -528,9 +541,22 @@ static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
 	{"k_REM_ImportOptionConsiderDTENDForDueDate", "ImportOptionConsiderDTENDForDueDate"},
 };
 
+static const char *const kFunctions[] = {
+	"NSStringFromREMAccountType", "NSStringFromREMFetchRequestType", "NewBase64Decode", "NewBase64Encode",
+	"PropertyNameFromREMReminderChangeTrackingProperty", "REMAccountTypeMaskContainsType", "REMBundleGet", "REMCFTypeCast", "REMCheckedDynamicCast",
+	"REMCheckedProtocolCast", "REMClassAndProtocolCast", "REMDynamicCast", "REMGetRealUIDFromRecurrenceUID", "REMGetRecurrenceUIDFromRealUID",
+	"REMICSExportingEventKitSync", "REMInternalDescriptionFromREMAccountType", "REMInvalidICSAlarmDateComponents", "REMIsInvalidICSAlarmDateComponents",
+	"REMLocalizedTimeOfDayCreationHour", "REMProtocolCast", "REMReminderDefaultPriorityForPriorityLevel", "REMReminderPriorityLevelForPriority",
+	"REMSpecificCast", "REMSymbolicColorIsSupportedByCK", "REMSymbolicColorIsSupportedByDA", "REMiCalendarDataFromICSCalendar",
+	"_REMGetLocalizedString", "_auto_REMAccountTypeForPrimaryCloudKit", "cloudBasedAccountTypes", "cloudKitAccountTypes", "rem_currentRuntimeVersion",
+	"rem_feature_enabled", "rem_isEqualNonces", "rem_isNonceUnset", "rem_isUnsupportedVersionByRuntime", "rem_logObject",
+	"rem_loggableSupportedVersionFrom",
+};
+
 enum {
 	kExpectedCount = (int)(sizeof(kExpectedSyms) / sizeof(kExpectedSyms[0])),
 	kStringCount = (int)(sizeof(kExpectedStrings) / sizeof(kExpectedStrings[0])),
+	kFunctionCount = (int)(sizeof(kFunctions) / sizeof(kFunctions[0])),
 	kClassCount = 360,
 };
 
@@ -900,6 +926,15 @@ static const struct { const char *name; const char *super; } kSupers[] = {
 	{"_REMChangeUniversalToken", "REMChangeToken"},
 };
 
+static int check_implemented_functions(void)
+{
+	int f = 0;
+	NSString *const want[] = {@"none", @"none", @"low", @"medium", @"high"};
+	for (NSInteger i = 0; i < 12; ++i)
+		if (![NSStringFromPriorityLevel(i - 1) isEqual:i < 5 ? want[i] : @"none"]) { fprintf(stderr, "FAIL priority level %ld\n", (long)i - 1); ++f; }
+	return f;
+}
+
 static int check_class(void *h, const void *fbase, const char *name)
 {
 	Class cls = objc_getClass(name);
@@ -947,6 +982,12 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
+		for (int i = 0; i < kFunctionCount; ++i) {
+			void *(*fn)(void) = (void *(*)(void))dlsym(h, kFunctions[i]);
+			f += check_sym_owner((void *)fn, hdr, kFunctions[i]);
+			if (fn && fn()) { fprintf(stderr, "FAIL %s returned a value\n", kFunctions[i]); ++f; }
+		}
+		f += check_implemented_functions();
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {
 			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;
