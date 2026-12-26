@@ -36,13 +36,16 @@ extern const CFStringRef kCUIOrientationKey;
 extern const CFStringRef kCUIPresentationStateKey;
 extern const CFStringRef kCUIUserInterfaceLayoutDirectionKey;
 extern const CFStringRef kCUIIsFlippedKey;
+extern const CFStringRef kCUIIsFocusedKey;
 extern const CFStringRef kCUIMaskOnlyKey;
 extern const CFStringRef kCUIAnimationStartTimeKey;
 extern const CFStringRef kCUIAnimationTimeKey;
+extern const CFStringRef kCUIVariantKey;
 
 // Values of kCUIWidgetKey
 extern const CFStringRef kCUIWidgetButtonComboBox;
 extern const CFStringRef kCUIWidgetButtonLittleArrows;
+extern const CFStringRef kCUIWidgetGradient;
 extern const CFStringRef kCUIWidgetProgressBar;
 extern const CFStringRef kCUIWidgetProgressIndeterminateBar;
 extern const CFStringRef kCUIWidgetScrollBarTrackCorner;
@@ -55,6 +58,7 @@ extern const CFStringRef kCUIWidgetSwitchOnOffLabel;
 // Values of kCUIStateKey
 extern const CFStringRef kCUIStateActive;
 extern const CFStringRef kCUIStateDisabled;
+extern const CFStringRef kCUIStateInactive;
 extern const CFStringRef kCUIStatePressed;
 
 // Values of kCUISizeKey
@@ -72,5 +76,8 @@ extern const CFStringRef kCUIPresentationStateInactive;
 // Values of kCUIUserInterfaceLayoutDirectionKey
 extern const CFStringRef kCUIUserInterfaceLayoutDirectionLeftToRight;
 extern const CFStringRef kCUIUserInterfaceLayoutDirectionRightToLeft;
+
+// Values of kCUIVariantKey
+extern const CFStringRef kCUIVariantGradientFinderSideBar;
 
 #endif

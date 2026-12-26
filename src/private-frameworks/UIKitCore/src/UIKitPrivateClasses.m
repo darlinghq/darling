@@ -21,7 +21,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 //
 // The superclasses and the behaviour below were read with public API (class_getSuperclass, conformsToProtocol: and the
 // properties of a new instance) on macOS 26.7.3. The classes' other methods are not known: a call to one raises, naming
-// the method. Test: tests/src/uikit_private_classes.m
+// the method. Exceptions are the methods of _UITab and _UITabElement, which News calls; they were measured by calling
+// them. Test: tests/src/uikit_private_classes.m
 //
 // Only the name and superclass are known of _UICoreUIEffect, _UISheetPresentationController, _UIVisualEffectSubview,
 // UISOpenURLAction, UITextInteractionAssistant, UITextEffectsWindow and the two window classes above it; what
@@ -203,7 +204,31 @@ CODE_OBJECTS
 
 #pragma mark - Tabs
 
-DEFINE_CLASS(_UITab, UITab)
+// The placements of _tabBarPlacement: 0 to 5, and -1 for UITabPlacementAutomatic and unknown values.
+static const UITabPlacement tab_bar_placements[] = {
+	UITabPlacementDefault, UITabPlacementPinned, UITabPlacementFixed,
+	UITabPlacementMovable, UITabPlacementSidebarOnly, UITabPlacementOptional,
+};
+#define TAB_BAR_PLACEMENTS ((NSInteger)(sizeof(tab_bar_placements) / sizeof(tab_bar_placements[0])))
+
+@interface _UITab : UITab
+@end
+
+@implementation _UITab
+- (NSInteger)_tabBarPlacement
+{
+	for (NSInteger i = 0; i < TAB_BAR_PLACEMENTS; i++) {
+		if (tab_bar_placements[i] == self.preferredPlacement)
+			return i;
+	}
+	return -1;
+}
+- (void)_setTabBarPlacement:(NSInteger)placement
+{
+	BOOL known = placement >= 0 && placement < TAB_BAR_PLACEMENTS;
+	self.preferredPlacement = known ? tab_bar_placements[placement] : UITabPlacementAutomatic;
+}
+@end
 
 @interface _UITabElement : _UITab
 - (instancetype)initWithIdentifier:(NSString *)identifier title:(NSString *)title image:(UIImage *)image;

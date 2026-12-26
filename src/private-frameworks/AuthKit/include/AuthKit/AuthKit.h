@@ -51,3 +51,4 @@ void* _AKTrafficLogSubsystem(void);
 #import <AuthKit/AKAppleIDAuthenticationDaemonInterface.h>
 #import <AuthKit/AKDeviceListRequestContext.h>
 #import <AuthKit/AKRemoteDevice.h>
+#import <AuthKit/AKUsernameFormatter.h>

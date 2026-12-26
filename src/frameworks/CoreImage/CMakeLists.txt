@@ -383,6 +383,7 @@ set(CoreImage_sources
         src/CIBlendWithBlueMask.m
         src/CIBlendWithAlphaMask.m
         src/CIImage.m
+        src/CIImageNode.m
         src/CIReedSolomon.m
         src/CIStretch.m
         src/CIGammaAdjust.m

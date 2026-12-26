@@ -11,18 +11,15 @@
 // re-exports this framework, so a lookup there would end in the framework's own entry points.
 #define GL_HOST_LIBRARY "/usr/lib/native/libGL.dylib"
 
-// The integer arguments after the eighth of a host GL function go on the stack. On an arm64 host this code calls the
-// host's libGL directly, and the host's AAPCS64 gives every stack argument an 8-byte slot, where the Apple arm64
-// convention this code is compiled with packs 4-byte ones: there such arguments are passed as these 8-byte types,
-// which lie the same in both (gen/gl_host_args.py). On an x86_64 host, arm64 code reaches libGL through mldr's bridge,
-// which takes the Apple layout, and on x86_64, i386 and ppc the real types are right. Xlib's calls in
-// CGSWindowX11.m do the same.
-#if defined(__arm64__) && defined(DARLING_HOST_GL_AAPCS64)
-#define GL_STACK_S(type) long
-#define GL_STACK_U(type) unsigned long
+// The integer arguments after the eighth of a host GL function go on the stack. An arm64 host's libGL reads each from an
+// 8-byte slot, where the Apple arm64 convention packs 4-byte ones: `direct` is the call that passes them as 8-byte
+// types. `bridged` passes the real types, for mldr's bridge to an x86_64 host's libGL and for all other code
+// (gen/gl_host_args.py).
+#ifdef __arm64__
+#include <elfcalls.h>
+#define GL_HOST_CALL(direct, bridged) (elfcalls_bridged() ? (bridged) : (direct))
 #else
-#define GL_STACK_S(type) type
-#define GL_STACK_U(type) type
+#define GL_HOST_CALL(direct, bridged) (bridged)
 #endif
 
 // The context whose host binding the calling thread holds, or NULL. Only the

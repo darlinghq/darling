@@ -383,6 +383,7 @@ void* PMWorkflowSubmitPDFWithSettings(void);
 void* PMWriteCFDataToFile(void);
 void* PMXMLToTicket(void);
 void* PMfprintf(void);
+void* _PMLog(void);
 void* _ZN12PMBaseObject14SetAppReadOnlyEh(void);
 void* _ZN12PMBaseObject15CopyObjectStateEPS_(void);
 void* _ZN12PMBaseObject16CreateEmptyArrayEv(void);

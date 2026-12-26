@@ -2651,7 +2651,8 @@ static void gli_reset_minmax(GLIContext rend, GLenum a0) {
 }
 static void gli_tex_image3D(GLIContext rend, GLenum a0, GLint a1, GLenum a2, GLsizei a3, GLsizei a4, GLsizei a5, GLint a6, GLenum a7, GLenum a8, const GLvoid *a9) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLint, GLenum, GLsizei, GLsizei, GLsizei, GLint, GLenum, GL_STACK_U(GLenum), const GLvoid *)) gli_host(438))(a0, a1, a2, a3, a4, a5, a6, a7, (GL_STACK_U(GLenum)) a8, a9);
+    GL_HOST_CALL(((void (*)(GLenum, GLint, GLenum, GLsizei, GLsizei, GLsizei, GLint, GLenum, unsigned long, const GLvoid *)) gli_host(438))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, a9),
+        ((void (*)(GLenum, GLint, GLenum, GLsizei, GLsizei, GLsizei, GLint, GLenum, GLenum, const GLvoid *)) gli_host(438))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9));
     if (acquired == 2)
         gl_release_transient();
 }
@@ -2663,7 +2664,8 @@ static void gli_tex_sub_image3D(GLIContext rend, GLenum a0, GLint a1, GLint a2, 
 }
 static void gli_copy_tex_sub_image3D(GLIContext rend, GLenum a0, GLint a1, GLint a2, GLint a3, GLint a4, GLint a5, GLint a6, GLsizei a7, GLsizei a8) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLint, GLint, GLint, GLint, GLint, GLint, GLsizei, GL_STACK_S(GLsizei))) gli_host(440))(a0, a1, a2, a3, a4, a5, a6, a7, (GL_STACK_S(GLsizei)) a8);
+    GL_HOST_CALL(((void (*)(GLenum, GLint, GLint, GLint, GLint, GLint, GLint, GLsizei, long)) gli_host(440))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8),
+        ((void (*)(GLenum, GLint, GLint, GLint, GLint, GLint, GLint, GLsizei, GLsizei)) gli_host(440))(a0, a1, a2, a3, a4, a5, a6, a7, a8));
     if (acquired == 2)
         gl_release_transient();
 }
@@ -4586,7 +4588,8 @@ static void gli_uniform_matrix4x3fv(GLIContext rend, GLint a0, GLsizei a1, GLboo
 }
 static void gli_blit_framebuffer_EXT(GLIContext rend, GLint a0, GLint a1, GLint a2, GLint a3, GLint a4, GLint a5, GLint a6, GLint a7, GLbitfield a8, GLenum a9) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GL_STACK_U(GLbitfield), GL_STACK_U(GLenum))) gli_host(755))(a0, a1, a2, a3, a4, a5, a6, a7, (GL_STACK_U(GLbitfield)) a8, (GL_STACK_U(GLenum)) a9);
+    GL_HOST_CALL(((void (*)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, unsigned long, unsigned long)) gli_host(755))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9),
+        ((void (*)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum)) gli_host(755))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9));
     if (acquired == 2)
         gl_release_transient();
 }

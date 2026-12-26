@@ -25,6 +25,9 @@
 
 extern NSString *const kCIImageColorSpace;
 
+@class CIColor;
+@class CIImageNode;
+
 typedef int CIFormat;
 
 extern const CIFormat kCIFormatARGB8;
@@ -43,6 +46,8 @@ extern const CIFormat kCIFormatRGBAf;
     CGPoint _origin;
     /* Transforms take the nearest pixel instead of blending. */
     BOOL _samplesNearest;
+    /* Set for an image that is computed when it is rendered (generators and what is made from them). */
+    CIImageNode *_node;
 }
 
 + (CIImage *) emptyImage;
@@ -61,7 +66,13 @@ extern const CIFormat kCIFormatRGBAf;
 + (CIImage *) imageWithContentsOfURL: (NSURL *) url options: (NSDictionary *) options;
 - (instancetype) initWithContentsOfURL: (NSURL *) url;
 - (instancetype) initWithContentsOfURL: (NSURL *) url options: (NSDictionary *) options;
-// The pixels this image is made of; NULL for the empty image.
+// An image of one colour with an infinite extent.
++ (CIImage *) imageWithColor: (CIColor *) color;
+- (instancetype) initWithColor: (CIColor *) color;
+- (CIImage *) imageByCroppingToRect: (CGRect) rect;
+- (CIImage *) imageByCompositingOverImage: (CIImage *) background;
+
+// The pixels this image is made of; NULL for the empty image and for an infinite one.
 - (CGImageRef) CGImage;
 // Orientation values use the TIFF/EXIF numbering (1 to 8), as CGImagePropertyOrientation does.
 - (CIImage *) imageByApplyingCGOrientation: (int) orientation;

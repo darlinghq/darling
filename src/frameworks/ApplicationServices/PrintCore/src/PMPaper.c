@@ -25,6 +25,9 @@
 #include <pthread.h>
 #include <string.h>
 #include <stddef.h>
+#if !defined(__ppc__) && !defined(DARLING_NO_OS_LOG)
+#include <os/log.h>
+#endif
 
 static CFTypeID g_typeIDs[5];
 static CFRuntimeClass g_paperClass, g_pageFormatClass, g_settingsClass, g_sessionClass, g_printerClass;
@@ -341,6 +344,45 @@ CFStringRef PMPrinterGetID(PMPrinter printer)
 Boolean PMPrinterIsDefault(PMPrinter printer)
 {
 	return false;
+}
+
+// Observed on macOS 26 (in6-probe9-20261226, p-print-ls): PMPrinterCopyPrinterUUID
+// on the generic printer returns kPMGeneralError (-30870) and sets *uuid to NULL.
+// Unlike macOS (which faults on NULL printer), Darling validates printer like
+// PMPrinterGetPaperList and returns kPMInvalidParameter.
+OSStatus PMPrinterCopyPrinterUUID(PMPrinter printer, CFStringRef* uuid)
+{
+	if (uuid)
+		*uuid = NULL;
+	if (!uuid || !printer || CFGetTypeID(printer) != PMPrinterTypeID())
+		return kPMInvalidParameter;
+	return kPMGeneralError;
+}
+
+#if !defined(__ppc__) && !defined(DARLING_NO_OS_LOG)
+static os_log_t g_pmLog;
+
+static void initPMLog(void)
+{
+	// Subsystem/category names were not probed; only stable non-NULL handle identity was measured.
+	g_pmLog = os_log_create("com.apple.printing", "PrintCore");
+	if (!g_pmLog)
+		g_pmLog = OS_LOG_DEFAULT;
+}
+#endif
+
+// Observed on macOS 26 (in6-probe9-20261226, p-print-ls): _PMLog returns the same
+// non-NULL os_log_t handle across calls (including with a NULL argument).
+void* _PMLog(void)
+{
+#if !defined(__ppc__) && !defined(DARLING_NO_OS_LOG)
+	static pthread_once_t once = PTHREAD_ONCE_INIT;
+
+	pthread_once(&once, initPMLog);
+	return (void*) g_pmLog;
+#else
+	return NULL;
+#endif
 }
 
 OSStatus PMPrinterGetPaperList(PMPrinter printer, CFArrayRef* paperList)

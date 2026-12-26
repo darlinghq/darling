@@ -552,6 +552,18 @@ typedef NSInteger INStartCallCallCapabilityUnsupportedReason;
 - (instancetype)initWithCallCapabilityResolutionResult:(INCallCapabilityResolutionResult *)callCapabilityResolutionResult;
 @end
 
+@interface INConfigureHomeIntent : INIntent
+@end
+
+@interface INShowHomeIntent : INIntent
+@end
+
+@interface INCreateTimerIntent : INIntent
+@end
+
+@interface INShowPersonInteractionsIntent : INIntent
+@end
+
 NS_ASSUME_NONNULL_END
 
 #endif

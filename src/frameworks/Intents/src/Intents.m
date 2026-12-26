@@ -18,6 +18,7 @@
 */
 
 #import <Intents/Intents.h>
+#import <darling-stub-forwarding.h>
 
 // The model objects keep what they are created with. Nothing consumes donations, relevant shortcuts or vocabulary
 // (there is no Siri or Shortcuts service), so those calls succeed without any further effect.
@@ -45,7 +46,8 @@ static NSSet *codedClasses(void)
 			[INSendMessageAttachment class], [INSendMessageIntent class], [INCallRecordFilter class],
 			[INCallRecord class], [INStartCallIntent class], [INIntentResponse class], [INShortcut class],
 			[INRelevanceProvider class], [INDateRelevanceProvider class], [INRelevantShortcut class], [INMessage class],
-			[INObject class], nil];
+			[INObject class], [INConfigureHomeIntent class], [INShowHomeIntent class],
+			[INCreateTimerIntent class], [INShowPersonInteractionsIntent class], nil];
 	});
 	return classes;
 }
@@ -1095,3 +1097,32 @@ IN_MORE_KEYS(@"code")
 }
 
 @end
+
+// Subclass hierarchies observed on macOS 26 (in6-probe9-20261226, p-intents-ui):
+// INConfigureHomeIntent, INShowHomeIntent, INCreateTimerIntent, and
+// INShowPersonInteractionsIntent all subclass INIntent and conform to
+// NSSecureCoding (+supportsSecureCoding == YES) and NSCopying.
+#define IN_FORWARDING_INTENT_STUB(cls) \
+@implementation cls \
+- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector \
+{ \
+	return [super methodSignatureForSelector:aSelector] ?: DarlingStubMethodSignature(aSelector); \
+} \
+- (void)forwardInvocation:(NSInvocation *)anInvocation \
+{ \
+	DarlingStubForwardInvocation(self, anInvocation); \
+} \
++ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector \
+{ \
+	return [super methodSignatureForSelector:aSelector] ?: DarlingStubMethodSignature(aSelector); \
+} \
++ (void)forwardInvocation:(NSInvocation *)anInvocation \
+{ \
+	DarlingStubForwardInvocation(self, anInvocation); \
+} \
+@end
+
+IN_FORWARDING_INTENT_STUB(INConfigureHomeIntent)
+IN_FORWARDING_INTENT_STUB(INShowHomeIntent)
+IN_FORWARDING_INTENT_STUB(INCreateTimerIntent)
+IN_FORWARDING_INTENT_STUB(INShowPersonInteractionsIntent)

@@ -26,6 +26,7 @@ add_framework(iCalendar
 	SOURCES
 		src/ICSDuration.m
 		src/ICSRecurrenceRule.m
+		src/ICSComponents.m
 
 	DEPENDENCIES
 		system

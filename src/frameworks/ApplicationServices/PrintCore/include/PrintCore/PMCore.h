@@ -63,6 +63,7 @@ OSStatus PMSessionCreatePageFormatList(PMPrintSession printSession, PMPrinter pr
 CFStringRef PMPrinterGetName(PMPrinter printer);
 CFStringRef PMPrinterGetID(PMPrinter printer);
 Boolean PMPrinterIsDefault(PMPrinter printer);
+OSStatus PMPrinterCopyPrinterUUID(PMPrinter printer, CFStringRef* uuid);
 OSStatus PMPrinterGetPaperList(PMPrinter printer, CFArrayRef* paperList);
 
 // Papers

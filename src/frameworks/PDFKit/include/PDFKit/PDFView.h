@@ -17,8 +17,13 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#import <AppKit/AppKit.h>
 #import <PDFKit/PDFKitExport.h>
-#include <Foundation/Foundation.h>
+#import <PDFKit/PDFDocument.h>
+#import <PDFKit/PDFPage.h>
+#import <PDFKit/PDFDestination.h>
+
+@class PDFSelection, PDFView;
 
 PDFKIT_EXPORT NSNotificationName const PDFViewDocumentChangedNotification;
 PDFKIT_EXPORT NSNotificationName const PDFViewPageChangedNotification;
@@ -41,6 +46,76 @@ typedef NS_ENUM(NSInteger, PDFDisplayMode) {
     kPDFDisplayTwoUpContinuous = 3,
 };
 
-@interface PDFView : NSObject
+@protocol PDFViewDelegate <NSObject>
+@optional
+- (void)PDFViewWillClickOnLink:(PDFView *)sender withURL:(NSURL *)url;
+- (void)PDFViewPerformFind:(PDFView *)sender;
+- (void)PDFViewPerformGoToPage:(PDFView *)sender;
+- (void)PDFViewOpenPDF:(PDFView *)sender forRemoteGoToAction:(id)action;
+@end
+
+@interface PDFView : NSView
+{
+@private
+    PDFDocument *_document;
+    PDFPage *_currentPage;
+    id<PDFViewDelegate> _delegate; // weak reference, see PDFView.m
+    PDFDisplayMode _displayMode;
+    PDFDisplayBox _displayBox;
+    BOOL _displaysPageBreaks;
+    NSEdgeInsets _pageBreakMargins;
+    BOOL _displaysAsBook;
+    BOOL _autoScales;
+    CGFloat _scaleFactor;
+    CGFloat _minScaleFactor;
+    CGFloat _maxScaleFactor;
+    NSColor *_backgroundColor;
+    PDFSelection *_currentSelection;
+}
+
+@property (nonatomic, retain) PDFDocument *document;
+@property (nonatomic, readonly) PDFPage *currentPage;
+@property (nonatomic, readonly) PDFDestination *currentDestination;
+@property (nonatomic, readonly) NSArray<PDFPage *> *visiblePages;
+@property (nonatomic, assign) id<PDFViewDelegate> delegate;
+
+@property (nonatomic) PDFDisplayMode displayMode;
+@property (nonatomic) PDFDisplayBox displayBox;
+@property (nonatomic) BOOL displaysPageBreaks;
+@property (nonatomic) NSEdgeInsets pageBreakMargins;
+@property (nonatomic) BOOL displaysAsBook;
+@property (nonatomic) BOOL autoScales;
+@property (nonatomic) CGFloat scaleFactor;
+@property (nonatomic) CGFloat minScaleFactor;
+@property (nonatomic) CGFloat maxScaleFactor;
+@property (nonatomic, readonly) CGFloat scaleFactorForSizeToFit;
+@property (nonatomic, retain) NSColor *backgroundColor;
+@property (nonatomic, retain) PDFSelection *currentSelection;
+
+- (void)goToPage:(PDFPage *)page;
+- (void)goToDestination:(PDFDestination *)destination;
+- (void)goToFirstPage:(id)sender;
+- (void)goToLastPage:(id)sender;
+- (void)goToNextPage:(id)sender;
+- (void)goToPreviousPage:(id)sender;
+- (BOOL)canGoToFirstPage;
+- (BOOL)canGoToLastPage;
+- (BOOL)canGoToNextPage;
+- (BOOL)canGoToPreviousPage;
+
+- (void)zoomIn:(id)sender;
+- (void)zoomOut:(id)sender;
+- (BOOL)canZoomIn;
+- (BOOL)canZoomOut;
+
+- (void)layoutDocumentView;
+- (void)drawPage:(PDFPage *)page toContext:(CGContextRef)context;
+- (NSSize)rowSizeForPage:(PDFPage *)page;
+
+- (NSPoint)convertPoint:(NSPoint)point toPage:(PDFPage *)page;
+- (NSPoint)convertPoint:(NSPoint)point fromPage:(PDFPage *)page;
+- (NSRect)convertRect:(NSRect)rect toPage:(PDFPage *)page;
+- (NSRect)convertRect:(NSRect)rect fromPage:(PDFPage *)page;
+- (PDFPage *)pageForPoint:(NSPoint)point nearest:(BOOL)nearest;
 
 @end

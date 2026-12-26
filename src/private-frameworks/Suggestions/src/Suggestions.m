@@ -17,5 +17,36 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-/* Some applications link this framework without binding any symbol from it, so it only has to load.
-   Others bind SGT* classes and keys; those are not implemented here. */
+#import <Suggestions/Suggestions.h>
+
+// Minimal class hierarchy and string keys; methods and ivars are not implemented yet.
+NSString *const SGTMailQueryGeniusAccountKey = @"account";
+NSString *const SGTMailQueryGeniusDisplayNameKey = @"displayName";
+NSString *const SGTMailQueryGeniusRepresentedObjectKey = @"representedObject";
+
+@implementation SGTSuggester
+@end
+
+@implementation SGTSearchQuerySuggester
+@end
+
+@implementation SGTCoreSpotlightBasedSuggester
+@end
+
+@implementation SGTMailboxSuggester
+@end
+
+@implementation SGTCategory
+@end
+
+@implementation SGTInput
+@end
+
+@implementation SGTQueryGenius
+@end
+
+@implementation SGTMailQueryGenius
+@end
+
+@implementation SGTSearchField
+@end

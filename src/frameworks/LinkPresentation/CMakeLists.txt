@@ -24,6 +24,7 @@ add_framework(LinkPresentation
 		src/LPLinkMetadata.m
 		src/LPLinkView.m
 		src/LPMetadataProvider.m
+		src/LPSpecializationMetadata.m
 
 	DEPENDENCIES
 		system

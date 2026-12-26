@@ -96,13 +96,13 @@ endforeach()
 # AppKit, Foundation, CoreFoundation, system call, darlingserver and libxpc guest tests from those submodules. The third
 # field lists frameworks; a DISPLAY test is skipped without an X11 or Wayland display.
 foreach (entry IN ITEMS
-		"appkit_control_click_context_menu|cocotron/tests/appkit-control-click-context-menu.m|AppKit|DISPLAY,ARC,X86_64"
+		"appkit_control_click_context_menu|cocotron/tests/appkit-control-click-context-menu.m|AppKit|DISPLAY,ARC"
 		"appkit_focus_stack|cocotron/tests/appkit-focus-stack.m|AppKit|"
 		"appkit_pasteboard_api|cocotron/tests/appkit-pasteboard-api.m|AppKit,CoreFoundation|"
 		"appkit_popup_item_targets|cocotron/tests/appkit-popup-item-targets.m|AppKit|"
 		"appkit_textfield_cell_interior|cocotron/tests/appkit-textfield-cell-interior.m|AppKit|DISPLAY"
 		"appkit_window_saved_frame_menu|cocotron/tests/appkit-window-saved-frame-menu.m|AppKit|DISPLAY"
-		"foundation_nsxpc_reply_leak|foundation/tests/nsxpc-reply-leak.m||X86_64"
+		"foundation_nsxpc_reply_leak|foundation/tests/nsxpc-reply-leak.m||"
 		"coredata_scalar_accessors|cocotron/tests/coredata-scalar-accessors.m|CoreData|"
 		"coregraphics_pdf_page_rotation|cocotron/tests/coregraphics-pdf-page-rotation.m|CoreGraphics,AppKit|"
 		"cfurl_bookmark_alias_record|corefoundation/tests/cfurl-bookmark-alias-record.m|CoreFoundation,CoreServices|"
@@ -110,7 +110,7 @@ foreach (entry IN ITEMS
 		"proc_pidpathinfo|xnu/darling/tests/proc-pidpathinfo.c||"
 		"xpc_decode_lifetime|libxpc/test/decode-lifetime.c||"
 		"xpc_dictionary_dropped_reply|libxpc/test/dictionary-dropped-reply.c||"
-		"xpc_dictionary_remove_value|libxpc/test/dictionary-remove-value.c||X86_64"
+		"xpc_dictionary_remove_value|libxpc/test/dictionary-remove-value.c||"
 		"xpc_string_wire|libxpc/test/string-wire.c||")
 	string(REPLACE "|" ";" entry "${entry};")
 	list(GET entry 0 name)
@@ -123,8 +123,7 @@ foreach (entry IN ITEMS
 		set(runner sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER})
 	endif()
 	set(archs x86_64 i386)
-	# X86_64 tests do not work on i386: the control click test relies on synthesized properties, the exception test knows
-	# 64-bit thread states only, and the two leak tests fail there (libdispatch keeps released data objects on i386).
+	# The exception test knows 64-bit thread states only, so it is built for x86_64 alone.
 	if (options MATCHES X86_64)
 		set(archs x86_64)
 	endif()
@@ -142,6 +141,9 @@ foreach (entry IN ITEMS
 		set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
 	endforeach()
 endforeach()
+
+# libdispatch: data objects are destroyed with their last reference, dispatch's or Objective-C's
+darling_guest_test(libdispatch_data_release LIBRARIES CoreFoundation)
 
 # libm: the functions behind the simd round()
 foreach (arch IN ITEMS x86_64 i386 arm64)
@@ -903,6 +905,19 @@ if (TARGET MediaStream AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# Recap minimal stub (LP64-only)
+if (TARGET Recap AND DARLING_ARCHS_64BIT)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target recap_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/recap.m)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/Recap/include")
+		target_compile_options(${target} PRIVATE -fno-objc-arc -Wall -Wextra -Werror --system-header-prefix=AppKit/ --system-header-prefix=QuartzCore/)
+		target_link_libraries(${target} system objc Foundation AppKit QuartzCore Recap)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
 # ContactsDonation minimal stub (LP64-only)
 if (TARGET ContactsDonation AND DARLING_ARCHS_64BIT)
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
@@ -916,6 +931,19 @@ if (TARGET ContactsDonation AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# AccountsUI minimal stub (LP64-only)
+if (TARGET AccountsUI AND DARLING_ARCHS_64BIT)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target accountsui_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/accountsui.m)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/AccountsUI/include")
+		target_compile_options(${target} PRIVATE -fno-objc-arc -Wall -Wextra -Werror --system-header-prefix=AppKit/)
+		target_link_libraries(${target} system objc Foundation AppKit AccountsUI)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
 # VisionKitCore minimal stub (LP64-only)
 if (TARGET VisionKitCore AND DARLING_ARCHS_64BIT)
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
@@ -924,6 +952,19 @@ if (TARGET VisionKitCore AND DARLING_ARCHS_64BIT)
 		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/VisionKitCore/include")
 		target_compile_options(${target} PRIVATE -fno-objc-arc -Wall -Wextra -Werror --system-header-prefix=AppKit/)
 		target_link_libraries(${target} system objc Foundation AppKit VisionKitCore)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# iCloudQuotaUI minimal stub (LP64-only)
+if (TARGET iCloudQuotaUI AND DARLING_ARCHS_64BIT)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target icloudquotaui_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/icloudquotaui.m)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/iCloudQuotaUI/include")
+		target_compile_options(${target} PRIVATE -fno-objc-arc -Wall -Wextra -Werror --system-header-prefix=AppKit/)
+		target_link_libraries(${target} system objc Foundation AppKit iCloudQuotaUI)
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
 	endforeach()
@@ -1093,6 +1134,9 @@ endforeach()
 # CoreVideo, Contacts, Intents, CloudKit, ProtocolBuffer, Vision and QuickLookUI
 darling_guest_test(contacts_constants LIBRARIES Contacts)
 darling_guest_test(intents-object ARC ARCHS x86_64 LIBRARIES Intents)
+if (TARGET Intents)
+	darling_guest_test(intents_home_timer_classes ARC ARCHS x86_64 LIBRARIES Intents)
+endif()
 darling_guest_test(cloudkit_record_kvc ARC LIBRARIES CloudKit)
 darling_guest_test(cloudkit_expression_value ARC LIBRARIES CloudKit)
 darling_guest_test(cloudkit_container_init_options ARC LIBRARIES CloudKit)
@@ -1170,12 +1214,25 @@ foreach (arch IN ITEMS x86_64 i386)
 	endif()
 endforeach()
 darling_guest_test(coremedia_fig_video_alpha LIBRARIES CoreMedia CoreFoundation)
+darling_guest_test(printcore_printer_uuid LIBRARIES ApplicationServices CoreFoundation)
+foreach (arch IN ITEMS x86_64 i386)
+	if (TARGET printcore_printer_uuid_${arch} AND TARGET PrintCore)
+		add_dependencies(printcore_printer_uuid_${arch} PrintCore)
+	endif()
+endforeach()
 darling_guest_test(videotoolbox_decoder_extension_props LIBRARIES VideoToolbox CoreFoundation)
 darling_guest_test(file_manager_unicode LIBRARIES CoreServices CoreFoundation)
 darling_guest_test(avkit_quicktime_classes LIBRARIES AVKit AppKit)
 darling_guest_test(cachedelete_copy_purgeable_space LIBRARIES CacheDelete CoreFoundation)
 darling_guest_test(cachedelete_purge_space LIBRARIES CacheDelete CoreFoundation)
+darling_guest_test(coreui_draw_options LIBRARIES CoreFoundation)
+foreach (arch IN ITEMS x86_64 i386)
+	if (TARGET coreui_draw_options_${arch} AND TARGET CoreUI)
+		add_dependencies(coreui_draw_options_${arch} CoreUI)
+	endif()
+endforeach()
 darling_guest_test(pdfkit_document LIBRARIES PDFKit CoreGraphics)
+darling_guest_test(coreimage_generators LIBRARIES CoreImage CoreGraphics)
 # these include headers of private frameworks
 foreach (name IN ITEMS ConfigurationProfiles:configurationprofiles_constants SkyLight:skylight_plugin_power
 		MobileAsset:mobileasset_constants CacheDelete:cachedelete_copy_purgeable_space CacheDelete:cachedelete_purge_space)
