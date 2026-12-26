@@ -375,6 +375,8 @@ if (TARGET EmbeddedOSSupportHost)
 	endforeach()
 endif()
 
+# CoreAudio: its own threads can be suspended
+darling_guest_test(coreaudio_monitor_thread_suspend LIBRARIES CoreAudio CoreFoundation)
 # libDisplayWarpSupport
 if (TARGET DisplayWarpSupport)
 	foreach (arch IN ITEMS x86_64 i386)
