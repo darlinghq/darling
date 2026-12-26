@@ -373,6 +373,7 @@
   "pfw-Recap": {"dirs": ["src/private-frameworks/Recap"], "deps": ["gui-cluster"]},
   "pfw-RecapPerformanceTesting": {"dirs": ["src/private-frameworks/RecapPerformanceTesting"], "deps": []},
   "pfw-RegulatoryDomain": {"dirs": ["src/private-frameworks/RegulatoryDomain"], "deps": []},
+  "pfw-ReminderKit": {"dirs": ["src/private-frameworks/ReminderKit"], "deps": []},
   "pfw-RemoteServiceDiscovery": {"dirs": ["src/private-frameworks/RemoteServiceDiscovery"], "deps": []},
   "pfw-RemoteUI": {"dirs": ["src/private-frameworks/RemoteUI"], "deps": []},
   "pfw-RevealCore": {"dirs": ["src/private-frameworks/RevealCore"], "deps": []},

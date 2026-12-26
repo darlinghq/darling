@@ -1,0 +1,140 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Darling Developers */
+
+#import <ReminderKit/ReminderKit.h>
+#import <darling-stub-forwarding.h>
+#include <errno.h>
+
+#if __has_feature(objc_arc)
+#error "ReminderKit.m must be compiled with MRC (-fno-objc-arc)"
+#endif
+
+static inline void ReminderKitForwardInvocation(id receiver, NSInvocation *invocation)
+{
+	int saved_errno = errno;
+	DarlingStubForwardInvocation(receiver, invocation);
+	errno = saved_errno;
+}
+
+#define REMINDERKIT_FWD_CLASS(Cls) \
+	REMINDERKIT_EXPORT @implementation Cls \
+	+ (NSMethodSignature *)methodSignatureForSelector:(SEL)s { \
+		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
+		return sig ? sig : DarlingStubMethodSignature(s); \
+	} \
+	+ (void)forwardInvocation:(NSInvocation *)inv { ReminderKitForwardInvocation(self, inv); } \
+	- (NSMethodSignature *)methodSignatureForSelector:(SEL)s { \
+		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
+		return sig ? sig : DarlingStubMethodSignature(s); \
+	} \
+	- (void)forwardInvocation:(NSInvocation *)inv { ReminderKitForwardInvocation(self, inv); } \
+	@end
+
+@implementation CRRegister
+@end
+REMINDERKIT_FWD_CLASS(CRArray)
+REMINDERKIT_FWD_CLASS(CRCoder)
+REMINDERKIT_FWD_CLASS(CRConstant)
+REMINDERKIT_FWD_CLASS(CRDocument)
+REMINDERKIT_FWD_CLASS(CRObject)
+REMINDERKIT_FWD_CLASS(CRSet)
+REMINDERKIT_FWD_CLASS(CRTimestamp)
+REMINDERKIT_FWD_CLASS(CRTombstoneOrderedSet)
+REMINDERKIT_FWD_CLASS(CRVectorTimestamp)
+REMINDERKIT_FWD_CLASS(CRVectorTimestampElement)
+REMINDERKIT_FWD_CLASS(REMAccount)
+REMINDERKIT_FWD_CLASS(REMAccountCapabilities)
+REMINDERKIT_FWD_CLASS(REMAccountChangeItem)
+REMINDERKIT_FWD_CLASS(REMAccountGroupContext)
+REMINDERKIT_FWD_CLASS(REMAccountGroupContextChangeItem)
+REMINDERKIT_FWD_CLASS(REMAccountPinnedListsContextChangeItem)
+REMINDERKIT_FWD_CLASS(REMAccountSortDescriptor)
+REMINDERKIT_FWD_CLASS(REMAccountStorage)
+REMINDERKIT_FWD_CLASS(REMAccountTemplatesContext)
+REMINDERKIT_FWD_CLASS(REMAccountTemplatesContextChangeItem)
+REMINDERKIT_FWD_CLASS(REMAccountTypeHost)
+REMINDERKIT_FWD_CLASS(REMAccountsDataView)
+REMINDERKIT_FWD_CLASS(REMAlarm)
+REMINDERKIT_FWD_CLASS(REMAlarmTrigger)
+REMINDERKIT_FWD_CLASS(REMAppStoreDataView)
+REMINDERKIT_FWD_CLASS(REMAppleAccountUtilities)
+REMINDERKIT_FWD_CLASS(REMAssignment)
+REMINDERKIT_FWD_CLASS(REMAttachment)
+REMINDERKIT_FWD_CLASS(REMAutoCategorizationActivity)
+REMINDERKIT_FWD_CLASS(REMAuxiliaryChangeInfoFetchResult)
+REMINDERKIT_FWD_CLASS(REMAuxiliaryChangeInfoType)
+REMINDERKIT_FWD_CLASS(REMBaseSection)
+REMINDERKIT_FWD_CLASS(REMBaseSectionChangeItem)
+REMINDERKIT_FWD_CLASS(REMBaseSectionStorage)
+REMINDERKIT_FWD_CLASS(REMBundleLookupObject)
+REMINDERKIT_FWD_CLASS(REMCRMergeableOrderedSet)
+REMINDERKIT_FWD_CLASS(REMCRMergeableStringDocument)
+REMINDERKIT_FWD_CLASS(REMCRReminderIDList)
+REMINDERKIT_FWD_CLASS(REMCRUndo)
+REMINDERKIT_FWD_CLASS(REMCalDAVNotification)
+REMINDERKIT_FWD_CLASS(REMChangeObject)
+REMINDERKIT_FWD_CLASS(REMChangeSet)
+REMINDERKIT_FWD_CLASS(REMChangeToken)
+REMINDERKIT_FWD_CLASS(REMChangeTombstone)
+REMINDERKIT_FWD_CLASS(REMChangeTracking)
+REMINDERKIT_FWD_CLASS(REMChangeTrackingState)
+REMINDERKIT_FWD_CLASS(REMChangeTransaction)
+REMINDERKIT_FWD_CLASS(REMChangedKeysObserver)
+REMINDERKIT_FWD_CLASS(REMClockElementList)
+REMINDERKIT_FWD_CLASS(REMCloudContainer)
+REMINDERKIT_FWD_CLASS(REMColor)
+REMINDERKIT_FWD_CLASS(REMContactRepresentation)
+REMINDERKIT_FWD_CLASS(REMDAAssignmentTombstone)
+REMINDERKIT_FWD_CLASS(REMDAChangeTrackingHelper)
+REMINDERKIT_FWD_CLASS(REMDAHashtagTombstone)
+REMINDERKIT_FWD_CLASS(REMDAShareeTombstone)
+REMINDERKIT_FWD_CLASS(REMDataAccessBehaviorManager)
+REMINDERKIT_FWD_CLASS(REMDatabaseMigrationAccountInfo)
+REMINDERKIT_FWD_CLASS(REMDatabaseMigrationContext)
+REMINDERKIT_FWD_CLASS(REMDispatchQueue)
+REMINDERKIT_FWD_CLASS(REMDisplayDate)
+REMINDERKIT_FWD_CLASS(REMDisplayDateUtils)
+REMINDERKIT_FWD_CLASS(REMDisplayNameUtils)
+REMINDERKIT_FWD_CLASS(REMDistributedEvaluationCollectionOptions)
+REMINDERKIT_FWD_CLASS(REMDueDateDeltaAlert)
+REMINDERKIT_FWD_CLASS(REMDueDateDeltaAlertChangeItem)
+REMINDERKIT_FWD_CLASS(REMDueDateDeltaInterval)
+REMINDERKIT_FWD_CLASS(REMEnableObjectiveCpp)
+REMINDERKIT_FWD_CLASS(REMError)
+REMINDERKIT_FWD_CLASS(REMEventKitBridgingDataView)
+REMINDERKIT_FWD_CLASS(REMStoreInvocationValueStorage)
+REMINDERKIT_FWD_CLASS(REMUserDefaults)
+REMINDERKIT_FWD_CLASS(CRCoderArchiver)
+REMINDERKIT_FWD_CLASS(CRCoderUnarchiver)
+REMINDERKIT_FWD_CLASS(CRRegisterLatest)
+REMINDERKIT_FWD_CLASS(CRRegisterMultiValue)
+REMINDERKIT_FWD_CLASS(CRTTCompatibleDocument)
+REMINDERKIT_FWD_CLASS(REMAlarmContactTrigger)
+REMINDERKIT_FWD_CLASS(REMAlarmDateTrigger)
+REMINDERKIT_FWD_CLASS(REMAlarmDueDateDeltaAlertTrigger)
+REMINDERKIT_FWD_CLASS(REMAlarmLocationTrigger)
+REMINDERKIT_FWD_CLASS(REMAlarmTimeIntervalTrigger)
+REMINDERKIT_FWD_CLASS(REMAlarmVehicleTrigger)
+REMINDERKIT_FWD_CLASS(REMAuxiliaryReminderChangeDeleteInfo)
+REMINDERKIT_FWD_CLASS(REMAuxiliaryReminderChangeMoveInfo)
+REMINDERKIT_FWD_CLASS(REMCRMutableAttributedString)
+REMINDERKIT_FWD_CLASS(REMDaemonUserDefaults)
+REMINDERKIT_FWD_CLASS(REMStoreInvocation)
+REMINDERKIT_FWD_CLASS(REMStoreInvocationResult)
+REMINDERKIT_FWD_CLASS(CRRegisterMultiValueLeast)
+REMINDERKIT_FWD_CLASS(REMAccountsDataViewInvocationREMObjectIDOnlyResult)
+REMINDERKIT_FWD_CLASS(REMAccountsDataViewInvocationResult)
+REMINDERKIT_FWD_CLASS(REMAccountsDataViewInvocation_fetchActiveCloudKitAccountObjectIDs)
+REMINDERKIT_FWD_CLASS(REMAccountsDataViewInvocation_fetchAll)
+REMINDERKIT_FWD_CLASS(REMAccountsDataViewInvocation_fetchByExternalIdentifier)
+REMINDERKIT_FWD_CLASS(REMAccountsDataViewInvocation_fetchByObjectID)
+REMINDERKIT_FWD_CLASS(REMAccountsDataViewInvocation_fetchPrimaryActiveCloudKitAccount)
+REMINDERKIT_FWD_CLASS(REMAppStoreDataViewConfigurationsInvocationResult)
+REMINDERKIT_FWD_CLASS(REMAppStoreDataViewInvocation_fetchCreatedOrCompletedRemindersCount)
+REMINDERKIT_FWD_CLASS(REMAppStoreDataViewInvocation_fetchICCloudConfigurationProperties)
+REMINDERKIT_FWD_CLASS(REMAssignmentsDataViewInvocationResult)
+REMINDERKIT_FWD_CLASS(REMAssignmentsDataViewInvocation_fetchByObjectID)
+REMINDERKIT_FWD_CLASS(REMEventKitBridgingDataViewInvocation_fetchCompletedRemindersWithCompletionDate)
+REMINDERKIT_FWD_CLASS(REMEventKitBridgingDataViewInvocation_fetchIncompleteRemindersWithDueDate)
+
+#undef REMINDERKIT_FWD_CLASS
