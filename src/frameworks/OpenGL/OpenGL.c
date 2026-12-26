@@ -2992,6 +2992,15 @@ static int sharesTextures(CGLContextObj a, CGLContextObj b) {
     return a == b || a->share_group == b->share_group;
 }
 
+// QUIRK: whether two contexts share objects: 1 for contexts of one share group (in either order, also when they share
+// through a third context, and for a context with itself) and 0 for others. A NULL context is no error: it shares with
+// no context. Not documented. Evidence: black-box observation on macOS 15.8.4, arm64 and x86_64 (tier 2); two NULL
+// contexts were not observed and give 0 here.
+// Test: tests/src/cgl_are_contexts_shared.c
+int CGLAreContextsShared(CGLContextObj a, CGLContextObj b) {
+    return a != NULL && b != NULL && sharesTextures(a, b);
+}
+
 static int contextIsSoftware(CGLContextObj context);
 
 // Whether rendering into the surface's DMA-BUF memory has to be finished before
