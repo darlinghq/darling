@@ -35,38 +35,39 @@ PDFPageImageInitializationOption const PDFPageImageInitializationOptionCompressi
 - (NSUInteger)indexForPage:(PDFPage *)page;
 @end
 
+// The page an empty PDFPage (or a page of a locked document) reports: US letter.
+// Observed on macOS 10.14.4.
+static const CGRect defaultPageBounds = { { 0, 0 }, { 612, 792 } };
+
+// QUIRK: an angle that is not a multiple of 90 is not rejected, it goes to the nearest
+// multiple, halfway cases upwards (45 -> 90, -45 -> 0, -46 -> 270), both for -setRotation:
+// and for a page's /Rotate. The documentation only allows multiples of 90.
+// Evidence: black-box observation on macOS 10.14.4. Test: tests/src/pdfkit_document.m.
 static NSInteger normalizeRotation(NSInteger angle)
 {
-    if (angle % 90 != 0) {
-        [NSException raise:NSInvalidArgumentException
-                    format:@"PDFPage rotation must be a multiple of 90 degrees (got %ld)", (long)angle];
-    }
     NSInteger mod = angle % 360;
     if (mod < 0)
         mod += 360;
-    return mod;
+    return ((mod + 45) / 90 * 90) % 360;
 }
 
-static BOOL displayBoxToCGBox(PDFDisplayBox box, CGPDFBox *outBox)
+// A box outside PDFDisplayBox raises NSRangeException, as observed on macOS 10.14.4.
+static CGPDFBox displayBoxToCGBox(PDFDisplayBox box, NSString *method)
 {
     switch (box) {
         case kPDFDisplayBoxMediaBox:
-            *outBox = kCGPDFMediaBox;
-            return YES;
+            return kCGPDFMediaBox;
         case kPDFDisplayBoxCropBox:
-            *outBox = kCGPDFCropBox;
-            return YES;
+            return kCGPDFCropBox;
         case kPDFDisplayBoxBleedBox:
-            *outBox = kCGPDFBleedBox;
-            return YES;
+            return kCGPDFBleedBox;
         case kPDFDisplayBoxTrimBox:
-            *outBox = kCGPDFTrimBox;
-            return YES;
+            return kCGPDFTrimBox;
         case kPDFDisplayBoxArtBox:
-            *outBox = kCGPDFArtBox;
-            return YES;
+            return kCGPDFArtBox;
         default:
-            return NO;
+            [NSException raise:NSRangeException format:@"%@: box is out of range", method];
+            return kCGPDFMediaBox;
     }
 }
 
@@ -87,8 +88,7 @@ static BOOL displayBoxToCGBox(PDFDisplayBox box, CGPDFBox *outBox)
         return nil;
     }
     if ((self = [self init])) {
-        int rawRotation = CGPDFPageGetRotationAngle(pageRef);
-        _rotation = (rawRotation % 90 == 0) ? normalizeRotation(rawRotation) : 0;
+        _rotation = normalizeRotation(CGPDFPageGetRotationAngle(pageRef));
         _pageRef = CGPDFPageRetain(pageRef);
         objc_storeWeak(&_document, document);
     }
@@ -120,8 +120,21 @@ static BOOL displayBoxToCGBox(PDFDisplayBox box, CGPDFBox *outBox)
     return objc_loadWeak(&_document);
 }
 
+// The content of a locked document cannot be read: Onyx2D does not decrypt.
+- (BOOL)_isUnreadable
+{
+    BOOL locked;
+    @autoreleasepool {
+        PDFDocument *doc = objc_loadWeak(&_document);
+        locked = [doc isLocked];
+    }
+    return _pageRef == NULL || locked;
+}
+
 - (NSString *)label
 {
+    if ([self _isUnreadable])
+        return nil;
     NSUInteger idx = NSNotFound;
     @autoreleasepool {
         PDFDocument *doc = objc_loadWeak(&_document);
@@ -150,9 +163,9 @@ static BOOL displayBoxToCGBox(PDFDisplayBox box, CGPDFBox *outBox)
 
 - (CGRect)boundsForBox:(PDFDisplayBox)box
 {
-    CGPDFBox cgBox;
-    if (_pageRef == NULL || !displayBoxToCGBox(box, &cgBox))
-        return CGRectZero;
+    CGPDFBox cgBox = displayBoxToCGBox(box, @"boundsForBox:");
+    if ([self _isUnreadable])
+        return defaultPageBounds;
 
     CGRect rect = CGPDFPageGetBoxRect(_pageRef, cgBox);
     if (CGRectIsEmpty(rect) && cgBox != kCGPDFMediaBox)
@@ -162,8 +175,8 @@ static BOOL displayBoxToCGBox(PDFDisplayBox box, CGPDFBox *outBox)
 
 - (void)drawWithBox:(PDFDisplayBox)box toContext:(CGContextRef)context
 {
-    CGPDFBox cgBox;
-    if (_pageRef == NULL || context == NULL || !displayBoxToCGBox(box, &cgBox))
+    CGPDFBox cgBox = displayBoxToCGBox(box, @"drawWithBox:toContext:");
+    if (context == NULL || [self _isUnreadable])
         return;
 
     CGRect boxRect = CGPDFPageGetBoxRect(_pageRef, cgBox);

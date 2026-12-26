@@ -9,6 +9,7 @@
 #import <PDFKit/PDFKit.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/resource.h>
 #include <unistd.h>
 
@@ -31,11 +32,13 @@ static int g_failures = 0;
 }
 @end
 
+static NSString *g_count = @"1";
+
 static NSData *buildSamplePDF(BOOL encrypted)
 {
     NSMutableArray *objects = [NSMutableArray arrayWithObjects:
         @"<< /Type /Catalog /Pages 2 0 R >>",
-        @"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        [NSString stringWithFormat:@"<< /Type /Pages /Kids [3 0 R] /Count %@ >>", g_count],
         @"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Rotate 90 >>",
         nil];
     if (encrypted) {
@@ -71,6 +74,57 @@ static NSData *buildSamplePDF(BOOL encrypted)
         (unsigned long)([objects count] + 1), trailerExtra, (unsigned long)xref]
         dataUsingEncoding:NSASCIIStringEncoding]];
     return data;
+}
+
+// MediaBox [10 20 210 120] with a red 50x30 rectangle in its lower left corner.
+static NSData *buildFilledPDF(void)
+{
+    NSString *content = @"1 0 0 rg 10 20 50 30 re f\n";
+    NSArray *objects = [NSArray arrayWithObjects:
+        @"<< /Type /Catalog /Pages 2 0 R >>",
+        @"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        @"<< /Type /Page /Parent 2 0 R /MediaBox [10 20 210 120] /Contents 4 0 R >>",
+        [NSString stringWithFormat:@"<< /Length %lu >>\nstream\n%@endstream", (unsigned long)[content length], content],
+        nil];
+    NSMutableData *data = [NSMutableData dataWithData:[@"%PDF-1.4\n" dataUsingEncoding:NSASCIIStringEncoding]];
+    NSMutableString *table = [NSMutableString stringWithString:@"xref\n0 5\n0000000000 65535 f \n"];
+    for (NSUInteger i = 0; i < [objects count]; i++) {
+        [table appendFormat:@"%010lu 00000 n \n", (unsigned long)[data length]];
+        [data appendData:[[NSString stringWithFormat:@"%lu 0 obj\n%@\nendobj\n",
+            (unsigned long)(i + 1), [objects objectAtIndex:i]] dataUsingEncoding:NSASCIIStringEncoding]];
+    }
+    NSUInteger xref = [data length];
+    [data appendData:[[NSString stringWithFormat:@"%@trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n%lu\n%%%%EOF\n",
+        table, (unsigned long)xref] dataUsingEncoding:NSASCIIStringEncoding]];
+    return data;
+}
+
+static void checkRedRect(PDFPage *page, int left, int right, int bottom, int top)
+{
+    static unsigned char pixels[300 * 300 * 4];
+    memset(pixels, 0, sizeof(pixels));
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    CGContextRef ctx = CGBitmapContextCreate(pixels, 300, 300, 8, 300 * 4, cs, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(cs);
+    [page drawWithBox:kPDFDisplayBoxMediaBox toContext:ctx];
+    int x0 = 300, x1 = -1, y0 = 300, y1 = -1;
+    for (int row = 0; row < 300; row++) {
+        for (int x = 0; x < 300; x++) {
+            const unsigned char *p = pixels + (row * 300 + x) * 4;
+            int y = 299 - row;
+            if (p[3] > 200 && p[0] > 200 && p[1] < 60) {
+                x0 = x < x0 ? x : x0;
+                x1 = x > x1 ? x : x1;
+                y0 = y < y0 ? y : y0;
+                y1 = y > y1 ? y : y1;
+            }
+        }
+    }
+    CGContextRelease(ctx);
+    if (x0 != left || x1 != right || y0 != bottom || y1 != top) {
+        printf("FAIL red rectangle at x %d..%d y %d..%d, expected %d..%d %d..%d\n", x0, x1, y0, y1, left, right, bottom, top);
+        g_failures++;
+    }
 }
 
 static BOOL pageDocumentIs(PDFPage *page, PDFDocument *expected)
@@ -129,11 +183,18 @@ static void verifyValidDocument(PDFDocument *doc, NSURL *expectedURL)
     CHECK(page.rotation == 90);
     page.rotation = -90;
     CHECK(page.rotation == 270);
+    // QUIRK test: other angles go to the nearest multiple of 90, halfway cases upwards.
+    const NSInteger angles[][2] = { { 44, 0 }, { 45, 90 }, { 135, 180 }, { -45, 0 }, { -46, 270 }, { 359, 0 }, { 450, 90 } };
+    for (size_t i = 0; i < sizeof(angles) / sizeof(angles[0]); i++) {
+        page.rotation = angles[i][0];
+        CHECK(page.rotation == angles[i][1]);
+    }
+
     BOOL threw = NO;
     @try {
-        page.rotation = 45;
+        [page boundsForBox:(PDFDisplayBox)9];
     } @catch (NSException *ex) {
-        threw = [[ex name] isEqualToString:NSInvalidArgumentException];
+        threw = [[ex name] isEqualToString:NSRangeException];
     }
     CHECK(threw);
 
@@ -169,7 +230,12 @@ int main(void)
         CHECK(empty != nil && empty.pageCount == 0 && empty.documentRef == NULL);
         CHECK(empty.majorVersion == 0 && empty.minorVersion == 0);
         CHECK(!empty.isEncrypted && !empty.isLocked && !empty.allowsCopying && !empty.allowsPrinting);
-        CHECK(empty.documentAttributes == nil);
+        CHECK(empty.documentAttributes != nil && [empty.documentAttributes count] == 0);
+        PDFPage *blank = [[PDFPage alloc] init];
+        CGRect letter = [blank boundsForBox:kPDFDisplayBoxCropBox];
+        CHECK(letter.size.width == 612 && letter.size.height == 792);
+        CHECK(blank.label == nil);
+        [blank release];
         NSObject *delegateObj = [[NSObject alloc] init];
         empty.delegate = delegateObj;
         CHECK(delegateIs(empty, delegateObj));
@@ -211,7 +277,7 @@ int main(void)
             urlDoc.documentAttributes = [urlDoc documentAttributes];
             CHECK([[[urlDoc documentAttributes] objectForKey:PDFDocumentTitleAttribute] isEqualToString:@"Override"]);
             urlDoc.documentAttributes = nil;
-            CHECK(urlDoc.documentAttributes == nil);
+            CHECK([[urlDoc.documentAttributes objectForKey:PDFDocumentTitleAttribute] isEqualToString:@"Sample Title"]);
             PDFPage *retainedPage = [[urlDoc pageAtIndex:0] retain];
             [urlDoc release];
             CHECK(pageDocumentIs(retainedPage, nil));
@@ -233,6 +299,24 @@ int main(void)
                 [fm removeItemAtPath:dirStr error:NULL];
         }
 
+        // A /Count that the page tree cannot hold: no document.
+        for (NSString *count in [NSArray arrayWithObjects:@"-1", @"2000000000", nil]) {
+            g_count = count;
+            CHECK([[PDFDocument alloc] initWithData:buildSamplePDF(NO)] == nil);
+            g_count = @"1";
+        }
+
+        // Drawing puts the box at the origin and applies the rotation (positions as on macOS 10.14.4).
+        {
+            NSData *filled = buildFilledPDF();
+            PDFDocument *filledDoc = [[PDFDocument alloc] initWithData:filled];
+            PDFPage *filledPage = [filledDoc pageAtIndex:0];
+            checkRedRect(filledPage, 0, 49, 0, 29);
+            filledPage.rotation = 90;
+            checkRedRect(filledPage, 0, 29, 150, 199);
+            [filledDoc release];
+        }
+
         // 3. Encrypted ISO 32000-1 R2 PDF (Onyx2D does not decrypt).
         NSData *encData = buildSamplePDF(YES);
         PDFDocument *encDoc = [[PDFDocument alloc] initWithData:encData];
@@ -244,6 +328,11 @@ int main(void)
             CHECK(!encDoc.allowsPrinting);
             CHECK(![encDoc unlockWithPassword:@"wrong"]);
             CHECK(![encDoc unlockWithPassword:@"secret"]);
+            CHECK(encDoc.documentAttributes == nil);
+            PDFPage *locked = [encDoc pageAtIndex:0];
+            CHECK(locked.label == nil);
+            CGRect lockedBounds = [locked boundsForBox:kPDFDisplayBoxMediaBox];
+            CHECK(lockedBounds.size.width == 612 && lockedBounds.size.height == 792);
             [encDoc release];
         }
     }

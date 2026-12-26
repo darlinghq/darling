@@ -121,16 +121,19 @@ static void loadInfoKeywords(CGPDFDictionaryRef info, NSMutableDictionary *dest)
 
 @implementation PDFDocument
 
-- (void)_populatePages
+// NO when the page count cannot be true: macOS 10.14.4 gives no document for a /Count
+// of -1 or of 2000000000 over a single page.
+- (BOOL)_populatePages
 {
     size_t count = (_documentRef != NULL) ? CGPDFDocumentGetNumberOfPages(_documentRef) : 0;
     // O2PDFDocument -pageCount returns signed int; negative /Count wraps to huge size_t.
-    if (count > (size_t)INT_MAX)
-        count = 0;
+    if (count > (size_t)INT_MAX || (count > 0 && CGPDFDocumentGetPage(_documentRef, count) == NULL))
+        return NO;
     _pages = [[NSMutableArray alloc] initWithCapacity:count];
     NSNull *placeholder = [NSNull null];
     for (size_t i = 0; i < count; i++)
         [_pages addObject:placeholder];
+    return YES;
 }
 
 - (instancetype)init
@@ -155,7 +158,10 @@ static void loadInfoKeywords(CGPDFDictionaryRef info, NSMutableDictionary *dest)
     if ((self = [super init])) {
         _documentRef = docRef;
         _documentURL = [url copy];
-        [self _populatePages];
+        if (![self _populatePages]) {
+            [self release];
+            return nil;
+        }
     } else {
         CGPDFDocumentRelease(docRef);
     }
@@ -187,7 +193,10 @@ static void loadInfoKeywords(CGPDFDictionaryRef info, NSMutableDictionary *dest)
     }
     if ((self = [super init])) {
         _documentRef = docRef;
-        [self _populatePages];
+        if (![self _populatePages]) {
+            [self release];
+            return nil;
+        }
     } else {
         CGPDFDocumentRelease(docRef);
     }
@@ -217,13 +226,17 @@ static void loadInfoKeywords(CGPDFDictionaryRef info, NSMutableDictionary *dest)
     return _documentRef;
 }
 
+// Observed on macOS 10.14.4: a document without /Info (also one made with -init) has an
+// empty dictionary, a locked one nil, and setting nil leaves the file's own attributes.
 - (NSDictionary *)documentAttributes
 {
-    if (!_attributesLoaded && _documentRef != NULL) {
+    if ([self isLocked])
+        return nil;
+    if (!_attributesLoaded) {
         _attributesLoaded = YES;
-        CGPDFDictionaryRef info = CGPDFDocumentGetInfo(_documentRef);
+        NSMutableDictionary *dict = [[NSMutableDictionary alloc] init];
+        CGPDFDictionaryRef info = (_documentRef != NULL) ? CGPDFDocumentGetInfo(_documentRef) : NULL;
         if (info != NULL) {
-            NSMutableDictionary *dict = [[NSMutableDictionary alloc] init];
             loadInfoString(info, "Title", PDFDocumentTitleAttribute, dict);
             loadInfoString(info, "Author", PDFDocumentAuthorAttribute, dict);
             loadInfoString(info, "Subject", PDFDocumentSubjectAttribute, dict);
@@ -232,21 +245,18 @@ static void loadInfoKeywords(CGPDFDictionaryRef info, NSMutableDictionary *dest)
             loadInfoKeywords(info, dict);
             loadInfoDate(info, "CreationDate", PDFDocumentCreationDateAttribute, dict);
             loadInfoDate(info, "ModDate", PDFDocumentModificationDateAttribute, dict);
-            if ([dict count] > 0)
-                _attributes = dict;
-            else
-                [dict release];
         }
+        _attributes = dict;
     }
-    return (_attributes != nil) ? [[_attributes copy] autorelease] : nil;
+    return [[_attributes copy] autorelease];
 }
 
 - (void)setDocumentAttributes:(NSDictionary *)documentAttributes
 {
-    _attributesLoaded = YES;
-    NSMutableDictionary *next = (documentAttributes != nil) ? [documentAttributes mutableCopy] : nil;
+    NSMutableDictionary *next = [documentAttributes mutableCopy];
     [_attributes release];
     _attributes = next;
+    _attributesLoaded = (next != nil);
 }
 
 - (NSInteger)majorVersion
