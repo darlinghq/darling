@@ -228,6 +228,21 @@ static const char *system_heap_name(const char *name)
 	return name;
 }
 
+/* CodeFragmentMgr shares CarbonCore with other libraries. Keep FindSymbol
+   and PEF imports within the public API (IM: PowerPC System Software, 3-34). */
+static int cfm_manager_symbol(const char *name)
+{
+	static const char *const names[] = {
+		"GetSharedLibrary", "GetDiskFragment", "GetMemFragment", "CloseConnection",
+		"FindSymbol", "CountSymbols", "GetIndSymbol"
+	};
+
+	for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
+		if (strcmp(name, names[i]) == 0)
+			return 1;
+	return 0;
+}
+
 static int find_symbol(void *ctx, const struct pef_import_library *lib, const struct pef_import_symbol *sym,
 	uint32_t *address)
 {
@@ -245,6 +260,8 @@ static int find_symbol(void *ctx, const struct pef_import_library *lib, const st
 		&& group == cfm_library_group("InterfaceLib") && r->host->program_routine(r->host->ctx, sym->name, &p)) {
 		routine = NULL;
 		found = 1;
+	} else if (strcmp(lib->name, "CodeFragmentMgr") == 0 && !cfm_manager_symbol(sym->name)) {
+		found = 0;
 	} else if (kind != CFM_STDCLIB_NONE) {
 		/* runtime_address has recorded its own miss */
 		if (!runtime_address(r, lib, sym, kind, &p))

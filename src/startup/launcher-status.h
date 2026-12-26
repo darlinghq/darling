@@ -68,6 +68,16 @@ struct launcher_status_facts
 	bool bwrapAvailable;            // bubblewrap where the optional sandbox would look for it
 	const char* bwrapPath;          // and where that is; may be NULL
 
+	// The sandbox the launcher runs in, when it is in one it can name. Only flatpak is known: it
+	// says so in /.flatpak-info, and a launcher that knows it is in one can stop asking the host's
+	// controls what the sandbox will allow.
+	const char* sandboxType;        // "flatpak", or NULL when not in a sandbox it can name
+	const char* sandboxAppId;       // the application (or runtime) the sandbox runs; may be NULL
+	const char* sandboxInstanceId;  // flatpak's instance id of this run; may be NULL
+	const char* sandboxVersion;     // the flatpak that started it; may be NULL
+	bool sandboxRuntimeRef;         // a runtime ref was run rather than an application
+	bool sandboxMultiarch;          // the sandbox allows the i386 architecture (32-bit programs)
+
 	// The session the container would get. It is all read from the environment the launcher passes on
 	// (see launcher-env.c), so what is reported is what the guest would be given: a launcher asks this
 	// before starting a GUI or an audio client, and a bug report needs it to say what was there.
@@ -177,6 +187,35 @@ bool launcherStatusBinftmMachoRegistered(const char* directory);
 // The first line of the system control `path` when it reads 1/0 as a boolean. `missing` is answered
 // when the file does not exist (a kernel without the control allows the feature it controls).
 bool launcherStatusReadBool(const char* path, bool missing);
+
+// A Flatpak application sandbox, as the launcher can see it from inside one. flatpak writes its
+// own description of the sandbox to /.flatpak-info for every process it starts, and that file is
+// the only thing that says so from in there: the /proc and the /sys a sandbox shows are the host's,
+// so what the sandbox really takes away — flatpak's seccomp filter and bubblewrap's
+// --disable-userns, which refuse unshare() and mount() whatever the host allows — cannot be read
+// from a control file. What can be read is which sandbox this is and what it was granted.
+struct launcher_flatpak_info
+{
+	// The application that is running, or the runtime when a runtime ref was run (`flatpak run
+	// --command=… <runtime>`). Empty when the file does not name one.
+	char appId[128];
+	// flatpak's id of this run, and the flatpak that made it. Empty when the file does not say.
+	char instanceId[32];
+	char version[32];
+	// The sandbox runs a runtime ref rather than an application.
+	bool runtimeRef;
+	// The sandbox allows the i386 architecture: flatpak's multiarch feature, either in the
+	// application's own context or, for a runtime ref, among the arguments of the run. Without it
+	// flatpak's seccomp filter answers a 32-bit process with SIGSYS.
+	bool multiarch;
+};
+
+// Reads the Flatpak sandbox description at `path` (/.flatpak-info inside a sandbox; a parameter so
+// that tests can point it at a file of their own). Returns false when there is nothing to read
+// there or nothing in it says it is a flatpak sandbox; `info` is cleared first. A line without
+// '=', a section or a key this does not know and a comment are ignored, and a value longer than
+// its field is cut off.
+bool launcherStatusFlatpakInfo(const char* path, struct launcher_flatpak_info* info);
 
 // The architectures of the Mach-O fat file `path`, comma-separated ("i386,x86_64,ppc,arm64"), into
 // `out`; an empty string for a thin file, a missing file or anything that is not a Mach-O. Test:
