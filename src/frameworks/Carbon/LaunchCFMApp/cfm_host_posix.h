@@ -60,13 +60,17 @@ void cfm_posix_reserve_low(struct cfm_posix *p);
 
 /* Same as cfm_posix_init, but reserves a PROT_NONE guest window of window_size bytes (1..2^32, rounded up to host page size)
    at any host address and places guest allocations at guest offsets starting at hint (page-aligned, < window_size; hint 0
-   starts at guest offset page). p must be uninitialized or previously destroyed with cfm_posix_destroy_window.
+   starts at guest offset page). One more PROT_NONE page follows the window, at guest_base + window_size, as a guard: map
+   never places anything there and unmap and protect never touch it, so an access just past the end faults. For a 4 GiB
+   window that page is where the PPC backend puts its own guard, so it may be treated as the caller's
+   (darling_ppc_set_guest_base with caller_owns_guard 1); for a smaller window it may not. p must be uninitialized or
+   previously destroyed with cfm_posix_destroy_window.
    Returns 1 on success, 0 on invalid arguments or mmap failure. */
 int cfm_posix_init_window(struct cfm_posix *p, uint64_t window_size, uint32_t hint,
 	uint32_t (*call)(uint32_t tvect, uint32_t arg), struct cfm_host *out);
 
-/* Releases the guest window reserved by cfm_posix_init_window, destroys its mutex, and clears window, low memory, next,
-   and tvect fields.
+/* Releases the guest window reserved by cfm_posix_init_window and its trailing guard page, destroys its mutex, and clears
+   window, low memory, next, and tvect fields.
    No-op when unwindowed. Call single-threaded with no concurrent or subsequent host calls. */
 void cfm_posix_destroy_window(struct cfm_posix *p);
 

@@ -225,17 +225,27 @@ static int posix_register_lowmem(void *ctx, uint32_t backing, uint32_t length)
 
 static int posix_protect(void *ctx, uint8_t *host, uint32_t length, unsigned prot)
 {
+	const struct cfm_posix *w = ctx;
 	int mprot = (prot & CFM_PROT_READ ? PROT_READ : 0) | (prot & CFM_PROT_WRITE ? PROT_WRITE : 0)
 		| (prot & CFM_PROT_EXEC ? PROT_EXEC : 0);
 
 #if defined(__APPLE__) && defined(__arm64__)
 	/* Apple Silicon W^X forbids RWX on non-MAP_JIT anon pages; emulated guest code is data, not native arm64 code. */
-	if (((const struct cfm_posix *)ctx)->window_size != 0
-		&& (prot & (CFM_PROT_WRITE | CFM_PROT_EXEC)) == (CFM_PROT_WRITE | CFM_PROT_EXEC))
+	if (w->window_size != 0 && (prot & (CFM_PROT_WRITE | CFM_PROT_EXEC)) == (CFM_PROT_WRITE | CFM_PROT_EXEC))
 		mprot &= ~PROT_EXEC;
-#else
-	(void)ctx;
 #endif
+	if (w->window_size != 0) {
+		/* mprotect rounds the range out to whole pages, so the rounded end must stay inside the window: the guard page after it
+		   keeps no access */
+		uintptr_t page = (uintptr_t)sysconf(_SC_PAGESIZE), h = (uintptr_t)host;
+		uint64_t off, end;
+
+		if (length == 0 || h < w->guest_base || (h - w->guest_base) % page != 0)
+			return 0;
+		off = (uint64_t)(h - w->guest_base);
+		if (off >= w->window_size || !round_up_checked(off + length, page, &end) || end > w->window_size)
+			return 0;
+	}
 	return mprotect(host, length, mprot) == 0;
 }
 
@@ -487,9 +497,11 @@ int cfm_posix_init_window(struct cfm_posix *p, uint64_t window_size, uint32_t hi
 	page = (uintptr_t)ps;
 	first = hint == 0 ? (uint64_t)page : (uint64_t)hint;
 	if (window_size == 0 || window_size > (uint64_t)UINT32_MAX + 1 || !round_up_checked(window_size, page, &span)
-		|| span > (uint64_t)UINT32_MAX + 1 || span > (uint64_t)SIZE_MAX || hint % page != 0 || first >= span)
+		|| span > (uint64_t)UINT32_MAX + 1 || span > (uint64_t)SIZE_MAX - page || hint % page != 0 || first >= span)
 		return 0;
-	win = mmap(NULL, (size_t)span, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
+	/* one more page after the window stays PROT_NONE for good: map_locked stops at window_size, so nothing is placed there and a
+	   guest access just past the end faults */
+	win = mmap(NULL, (size_t)(span + page), PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
 	if (win == MAP_FAILED)
 		return 0;
 	*p = (struct cfm_posix){ .next = hint, .guest_base = (uintptr_t)win, .window_size = span, .call = call, .host = out };
@@ -501,6 +513,7 @@ void cfm_posix_destroy_window(struct cfm_posix *p)
 {
 	uintptr_t base;
 	uint64_t size;
+	size_t page = (size_t)sysconf(_SC_PAGESIZE);
 
 	if (p == NULL || p->window_size == 0)
 		return;
@@ -518,6 +531,7 @@ void cfm_posix_destroy_window(struct cfm_posix *p)
 	pthread_mutex_unlock(&p->lock);
 	if (base != 0)
 		pthread_mutex_destroy(&p->lock);
+	/* init_window and this both take the guard's size from sysconf(_SC_PAGESIZE) */
 	if (base != 0 && size != 0)
-		munmap((void *)base, (size_t)size);
+		munmap((void *)base, (size_t)size + page);  /* the window and its guard page */
 }
