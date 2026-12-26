@@ -1765,11 +1765,12 @@ NumVersion SndSoundManagerVersion(void)
 {
 	// The fields, not the bytes of one byte order: the ppc slice is big-endian, where the same bytes make another version
 	NumVersion version;
-	// Sound Manager 3.8, a final release: the stage byte is 0x80 (the NumVersion of MacTypes.h: major revision in BCD, minor and bug fix
-	// revisions a nibble each in the second byte)
+	// QUIRK: Sound Manager 3.8 with a stage byte of 0, not the 0x80 of a final release (the NumVersion of MacTypes.h).
+	// Evidence: black-box observation on Mac OS X 10.14.4, i386 (tier 2): the call returns 0x03800000.
+	// Test: tests/src/sound_manager_info.c
 	version.majorRev = 3;
 	version.minorAndBugRev = 0x80;
-	version.stage = 0x80;
+	version.stage = 0;
 	version.nonRelRev = 0;
 	return version;
 }
