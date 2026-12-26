@@ -5,7 +5,7 @@
 
 typedef unsigned int port_t;
 enum { KR_OK = 0, KR_INVALID_ARGUMENT = 4, KR_FAIL = 5, KR_NOT_SUPPORTED = 46 };
-enum { T_VM_ALLOCATE = 10, T_VM_DEALLOCATE = 12, T_VM_PROTECT = 14, T_PORT_ALLOCATE = 16, T_PORT_DEALLOCATE = 18,
+enum { T_ABSOLUTE_TIME = 3, T_VM_ALLOCATE = 10, T_VM_DEALLOCATE = 12, T_VM_PROTECT = 14, T_PORT_ALLOCATE = 16, T_PORT_DEALLOCATE = 18,
 	T_PORT_MOD_REFS = 19, T_PORT_INSERT_RIGHT = 21, T_PORT_CONSTRUCT = 24, T_PORT_DESTRUCT = 25, T_REPLY_PORT = 26,
 	T_THREAD_SELF = 27, T_TASK_SELF = 28, T_MACH_MSG2 = 47, T_THREAD_SWITCH = 61, T_TIMEBASE = 89 };
 enum { M_OPT_SEND = 0x1, M_OPT_RCV = 0x2, M_OPT_RCV_TIMEOUT = 0x100 };
@@ -107,9 +107,7 @@ int thread_switch(port_t t, int opt, unsigned time) { return (int)rt_trap(T_THRE
 int mach_timebase_info(void *info) { return (int)rt_trap(T_TIMEBASE, (long)info, 0, 0, 0, 0, 0, 0, 0); }
 unsigned long long mach_absolute_time(void)
 {
-	unsigned long long v;
-	__asm__ volatile("isb; mrs %0, cntvct_el0" : "=r"(v));
-	return v;
+	return (unsigned long long)rt_trap(T_ABSOLUTE_TIME, 0, 0, 0, 0, 0, 0, 0, 0);
 }
 
 /* Trap -47 (mach_msg2_trap): header fields ride in x2..x5 and must match *m; option selects queue vs kobject class. */

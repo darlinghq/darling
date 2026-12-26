@@ -23,7 +23,21 @@ test_rt_mach() {
 	return "$rc"
 }
 test_rt_mach "$DYLD_DIR/rt/rt_mach.c" "$M2/rt_mach_unit" || { echo "FAIL: rt_mach_unit"; exit 4; }
-echo "  ok: rt_mach_unit (queue loopback, kobject MIG, overwrite in-place vs reject)"
+python3 -I - "$M2/rt_mach_unit.rt.o" <<'PY'
+import re, subprocess, sys
+out = subprocess.check_output(["otool", "-tV", sys.argv[1]], text=True)
+marker = "\n_mach_absolute_time:\n"
+if marker not in out:
+    raise SystemExit("FAIL: _mach_absolute_time missing in rt_mach_unit.rt.o")
+fn = out.split(marker, 1)[1].split("\n_", 1)[0]
+if not re.search(r"\bmov\s+[xw]16,\s*#-0x3\b", fn):
+    raise SystemExit("FAIL: _mach_absolute_time does not set trap -3:\n" + fn)
+if not re.search(r"\bsvc\s+#0x80\b", fn):
+    raise SystemExit("FAIL: _mach_absolute_time does not invoke svc #0x80:\n" + fn)
+if "cntvct_el0" in fn.lower():
+    raise SystemExit("FAIL: _mach_absolute_time reads cntvct_el0:\n" + fn)
+PY
+echo "  ok: rt_mach_unit (queue loopback, kobject MIG, overwrite in-place vs reject, mach_absolute_time trap -3)"
 
 mach_guest m2 "$HERE/libsystem_m2_guest.c"
 clang -arch arm64 -O2 -fno-stack-protector -ffreestanding -fno-builtin -Wall -Werror -nostdlib \
@@ -103,6 +117,44 @@ clang -arch arm64 -O2 -Wall -Wextra -Werror -I"$DYLD_DIR/rt" -c "$M2/mut_rt_mach
 clang -arch arm64 -O2 -Wall -Wextra -Werror "$HERE/rt_mach_unit.c" "$M2/mut_rt.o" -o "$M2/rt_mach_mut" || { echo "FAIL: rt_mach mut link"; exit 6; }
 ! bound "$M2/rt_mach_mut" || { echo "FAIL: rt_mach stub mutation not caught"; exit 6; }
 echo "  ok: rt_mach mach_msg mutation caught"
+
+cp "$DYLD_DIR/rt/rt_mach.c" "$M2/mut_rt_abs.c"
+python3 -I - "$M2/mut_rt_abs.c" <<'PY'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+s = p.read_text()
+old = "\treturn (unsigned long long)rt_trap(T_ABSOLUTE_TIME, 0, 0, 0, 0, 0, 0, 0, 0);\n"
+new = "\tunsigned long long v;\n\t__asm__ volatile(\"isb\\n\\tmrs %0, cntvct_el0\" : \"=r\"(v));\n\treturn v;\n"
+assert s.count(old) == 1
+p.write_text(s.replace(old, new, 1))
+PY
+clang -arch arm64 -O2 -Wall -Wextra -Werror -I"$DYLD_DIR/rt" -c "$M2/mut_rt_abs.c" -o "$M2/mut_rt_abs.o" || { echo "FAIL: rt_mach abs mut compile"; exit 6; }
+clang -arch arm64 -O2 -Wall -Wextra -Werror "$HERE/rt_mach_unit.c" "$M2/mut_rt_abs.o" -o "$M2/rt_mach_abs_mut" || { echo "FAIL: rt_mach abs mut link"; exit 6; }
+codesign -s - -f "$M2/rt_mach_abs_mut"
+has_sleep="$(python3 -I - <<'PY'
+import ctypes
+class TB(ctypes.Structure):
+    _fields_ = [("numer", ctypes.c_uint32), ("denom", ctypes.c_uint32)]
+l = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+l.mach_absolute_time.restype = ctypes.c_uint64
+l.mach_continuous_time.restype = ctypes.c_uint64
+tb = TB()
+assert l.mach_timebase_info(ctypes.byref(tb)) == 0 and tb.numer > 0
+min_ticks = (5_000_000_000 * tb.denom) // tb.numer
+a0 = l.mach_absolute_time()
+c = l.mach_continuous_time()
+a1 = l.mach_absolute_time()
+print(1 if c > a1 and (c - a1) > min_ticks and c > a0 else 0)
+PY
+)"
+mut_rc=0
+bound "$M2/rt_mach_abs_mut" || mut_rc=$?
+if [ "$has_sleep" = 1 ]; then
+	[ "$mut_rc" = 30 ] || { echo "FAIL: rt_mach_abs_cntvct expected rc=30 with host sleep offset, got $mut_rc"; exit 6; }
+	echo "  ok: rt_mach mach_absolute_time cntvct_el0 mutation caught (rc=30)"
+else
+	echo "  warn: host sleep offset <= 5s; rt_mach_abs_cntvct runtime check skipped (otool gate still active)"
+fi
 
 mach_no_strays
 echo "libsystem_m2 OK"

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Standalone unit test compiling dyld-port/rt/rt_mach.c directly at -O2: verifies mach_init, mach_msg queue loopback,
  * kobject MIG query, and mach_msg_overwrite in-place vs distinct receive buffer rejection. */
+#include <dlfcn.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
@@ -13,6 +14,7 @@ typedef unsigned int port_t;
 extern port_t mach_task_self_;
 void mach_init(const char **apple);
 port_t task_self_trap(void);
+unsigned long long mach_absolute_time(void);
 int mach_port_allocate(port_t t, int right, port_t *name);
 int mach_port_mod_refs(port_t t, port_t name, int right, int delta);
 int mach_port_insert_right(port_t t, port_t name, port_t poly, int ptype);
@@ -152,5 +154,14 @@ int main(void)
 
 	const char *rst[1] = { 0 };
 	mach_init(rst);
+
+	/* mach_absolute_time must match host sleep-adjusted uptime (trap -3, not raw cntvct_el0). */
+	void *ls = dlopen("/usr/lib/libSystem.B.dylib", RTLD_NOW);
+	unsigned long long (*host_abs)(void) = ls ? (unsigned long long (*)(void))dlsym(ls, "mach_absolute_time") : NULL;
+	if (!ls || !host_abs) return 31;
+	unsigned long long h0 = host_abs();
+	unsigned long long g = mach_absolute_time();
+	unsigned long long h1 = host_abs();
+	if (!g || g < h0 || g > h1) return 30;
 	return 0;
 }
