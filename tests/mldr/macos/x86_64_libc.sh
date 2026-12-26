@@ -59,8 +59,10 @@ GOT_EXP="$(nm -gU "$LIB" | awk '{print $3}' | grep -v dyld_stub_binder | LC_ALL=
 TBD_EXP="$(python3 -I "$LIBSYS/tbd_symbols.py" "$LIBSYS/libSystem_x86_64.tbd" | LC_ALL=C sort | tr '\n' ' ')"
 [ "$GOT_EXP" = "$TBD_EXP" ] || fail "libSystem_x86_64.tbd mismatch"
 NEXP="$(nm -gU "$LIB" | wc -l | tr -d ' ')"
-otool -lv "$LIB" | grep -q 'bind_size 0' || fail "x86_64 libSystem must have zero binds"
-echo "  ok: x86_64 libSystem.B.dylib ($NEXP exports incl. dyld_stub_binder, 0 undef, 0 binds, exact tbd parity)"
+DYLD_SIZES="$(otool -l "$LIB" | awk '$1 == "bind_size" || $1 == "weak_bind_size" || $1 == "lazy_bind_size" || $1 == "rebase_size" { print $1, $2 }' | LC_ALL=C sort)"
+WANT_DYLD_SIZES="$(printf 'bind_size 0\nlazy_bind_size 0\nrebase_size 8\nweak_bind_size 0')"
+[ "$DYLD_SIZES" = "$WANT_DYLD_SIZES" ] || fail "unexpected x86_64 libSystem dyld sizes: $DYLD_SIZES"
+echo "  ok: x86_64 libSystem.B.dylib ($NEXP exports incl. dyld_stub_binder, 0 undef, 0 binds, rebase_size 8, exact tbd parity)"
 
 mkdir -p "$OUT/g/tbd"
 cp "$LIBSYS/libSystem_x86_64.tbd" "$OUT/g/tbd/libSystem.tbd"
