@@ -29,4 +29,10 @@ __attribute__((visibility("hidden"))) double PKSplineOffsetByDistance(const doub
 /* The same for the change of the value with the given index, which must not decrease along the curve (a time). */
 __attribute__((visibility("hidden"))) double PKSplineOffsetByValue(const double *points, size_t count, size_t dimension, size_t index, double t, double change);
 
+/* How the tip of an ink reaches out from the curve. The first is for every ink that is not named. */
+typedef enum { PK_TIP_PEN, PK_TIP_SOFT, PK_TIP_MARKER, PK_TIP_FOUNTAIN_PEN, PK_TIP_CRAYON, PK_TIP_REED } PKTip;
+
+/* The distance from a point of the curve to the sides of the area that its tip covers. */
+__attribute__((visibility("hidden"))) void PKTipReach(PKTip tip, double width, double height, double azimuth, double *x, double *y);
+
 #endif

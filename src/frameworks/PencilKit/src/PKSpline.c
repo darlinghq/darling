@@ -115,3 +115,40 @@ double PKSplineOffsetByValue(const double *points, size_t count, size_t dimensio
 	t = (low + high) / 2;
 	return fabs(t - start) < PK_SPLINE_SMALLEST_STEP ? start : t;
 }
+
+/*
+ * QUIRK: the height of a point reaches along x and its width along y, and both count in full, not by half. The flat tips
+ * are rectangles turned by the azimuth. Evidence: black-box observation with the public API on macOS 26.7.3 (tier 2); a
+ * fountain pen of size 0.5 differs. Test: tests/src/pencilkit_drawing.swift.
+ */
+void PKTipReach(PKTip tip, double width, double height, double azimuth, double *x, double *y)
+{
+	double c = fabs(cos(azimuth)), s = fabs(sin(azimuth)), along = height, across = width;
+	switch (tip) {
+	case PK_TIP_PEN:
+		along = fabs(height - 1.8);
+		across = fabs(width - 1.8);
+		c = 1;
+		s = 0;
+		break;
+	case PK_TIP_SOFT:
+		c = 1;
+		s = 0;
+		break;
+	case PK_TIP_MARKER:
+		along = 0.75 * height;
+		across = 0.2815 * width;
+		break;
+	case PK_TIP_FOUNTAIN_PEN:
+		along = fabs(height - 1.8);
+		across = fabs(width - 1.8) / 4;
+		break;
+	case PK_TIP_CRAYON:
+		break;
+	case PK_TIP_REED:
+		across = 0.12 * width;
+		break;
+	}
+	*x = along * c + across * s;
+	*y = along * s + across * c;
+}
