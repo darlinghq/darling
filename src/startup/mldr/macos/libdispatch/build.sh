@@ -249,9 +249,10 @@ codesign -s - -f "$OUT/libdispatch.dylib" 2> "$W/codesign.err" || {
 	exit 1
 }
 
-python3 -I - "$LS_OUT/tbd/libSystem.tbd" "$LS/tbd_symbols.py" "$OUT/libdispatch.dylib" "$W" <<'PY'
+python3 -I - "$LS_OUT/tbd/libSystem.tbd" "$LS/tbd_symbols.py" "$OUT/libdispatch.dylib" "$W" "$HAVE_MACH" <<'PY'
 import pathlib, subprocess, sys
 tbd, tbd_py, dylib, w = map(pathlib.Path, sys.argv[1:5])
+have_mach = sys.argv[5]
 avail = set(s.strip() for s in subprocess.check_output(["python3", "-I", str(tbd_py), str(tbd)], text=True).splitlines() if s.strip())
 imports = sorted(set(ln.split()[-1] for ln in subprocess.check_output(["nm", "-u", str(dylib)], text=True).splitlines() if ln.split()))
 exports = sorted(set(ln.split()[-1] for ln in subprocess.check_output(["nm", "-gU", str(dylib)], text=True).splitlines() if ln.split()))
@@ -279,5 +280,21 @@ if leaked:
     for s in leaked:
         print("  " + s, file=sys.stderr)
     sys.exit(1)
+expected_mach_imports = {
+    "_host_get_special_port",
+    "_host_request_notification",
+    "_mach_port_request_notification",
+    "_mach_msg_destroy",
+    "_mach_make_memory_entry_64",
+    "_mach_vm_allocate",
+    "_mach_vm_deallocate",
+}
+if have_mach == "1":
+    missing_mach = sorted(expected_mach_imports.difference(imports))
+    if missing_mach:
+        print("FAIL: expected Mach API import(s) from libSystem missing:", file=sys.stderr)
+        for s in missing_mach:
+            print("  " + s, file=sys.stderr)
+        sys.exit(1)
 print(f"built {dylib} ({len(imports)} imports, {len(exports)} exports)")
 PY

@@ -27,11 +27,10 @@ zero upstream patches) against clean-room headers and our private `libSystem.B.d
 - `glue.c`: `dispatch_priority_key`, `dispatch_r2k_key` (declared in `src/shims/tsd.h:193-194`
   but omitted from `src/init.c`), `_os_workgroup_tsd_cleanup` no-op stub, and clean-room `__udivti3`.
 - `mach_stub.c`: 16 stubs for uncompiled `src/mach.c` (15 `_dispatch_mach_*` +
-  `_dispatch_xpc_sigterm_merge_evt`) and 7 `__attribute__((visibility("hidden")))` Mach-API
-  fallbacks not yet exported by private `libSystem.B.dylib` (`host_get_special_port`,
-  `host_request_notification`, `mach_port_request_notification`, `mach_msg_destroy`,
-  `mach_make_memory_entry_64`, `mach_vm_allocate`, `mach_vm_deallocate`; the last two delegate
-  to `libSystem`'s real `vm_allocate`/`vm_deallocate`).
+  `_dispatch_xpc_sigterm_merge_evt`). The 7 Mach-API functions formerly stubbed here
+  (`host_get_special_port`, `host_request_notification`, `mach_port_request_notification`,
+  `mach_msg_destroy`, `mach_make_memory_entry_64`, `mach_vm_allocate`, `mach_vm_deallocate`)
+  are now exported directly by private `libSystem.B.dylib`.
 - `build.sh`: compiles 20/20 core sources + `src/voucher.c` (`VOUCHER_USE_MACH_VOUCHER=0`) +
   `src/BlocksRuntime/{runtime.c,data.c}` (Apache-2.0 with Runtime Library Exception) +
   2 generated MIG stubs + `glue.c` + `mach_stub.c` at Release `-O2`, with `DISPATCH_ALLOCATOR=0`
