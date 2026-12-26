@@ -34,25 +34,54 @@ static const char *const kTail = "/AVFoundationCF.framework/Versions/A/AVFoundat
 static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 / 1.0.0 */
 
 static const char *const kExpectedSyms[] = {
-	"_AVCFApplicationAuthorizationChallengeProviderFairPlay", "_AVCFApplicationAuthorizationChallengeProviderNone",
-	"_AVCFAssetAssociatedSubtitlesTrackReferencesKey", "_AVCFAssetConsolidateTrackFallbacksWithinMediaSelectionOptionsKey",
-	"_AVCFAssetDownloadCompleteFailedNotification", "_AVCFAssetDownloadCompleteNotificationErrorKey", "_AVCFAssetDownloadCompleteSuccessNotification",
-	"_AVCFAssetDownloadSessionAllowHighDynamicRangeKey", "_AVCFAssetDownloadSessionCurrentLoadedTimeRangesKey",
-	"_AVCFAssetDownloadSessionDidResolveMediaSelectionNotification", "_AVCFAssetDownloadSessionDownloadFailedNotification",
-	"_AVCFAssetDownloadSessionDownloadInterstitials", "_AVCFAssetDownloadSessionDownloadSucceededNotification",
-	"_AVCFAssetDownloadSessionInterstitialMediaSelectionCriteria", "_AVCFAssetDownloadSessionLoadedTimeRangesChangedNotification",
-	"_AVCFAssetDownloadSessionMaximumAudioSampleRateKey", "_AVCFAssetDownloadSessionMediaSelectionKey",
-	"_AVCFAssetDownloadSessionMediaSelectionPrefersMultichannelKey", "_AVCFAssetDownloadSessionMediaSelectionPrefersMultichannelOnlyKey",
-	"_AVCFAssetDownloadSessionMinimumRequiredMediaBitrateKey", "_AVCFAssetDownloadSessionMinimumRequiredPresentationSizeKey",
-	"_AVCFAssetDownloadSessionNewlyLoadedTimeRangeKey", "_AVCFAssetDownloadSessionPrefersLosslessAudioKey",
-	"_AVCFAssetDownloadSessionPrefersMostCompatibleRendition", "_AVCFAssetDownloadTaskMediaSelectionPrefersMultichannelForMostPreferredLanguageOnlyKey",
-	"_AVCFAssetDownloadTaskMediaSelectionsForMultichannelKey", "_AVCFAssetDownloadTaskMinimumRequiredMediaBitrateForHEVCKey",
-	"_AVCFAssetExportPresetAppleM4V1080pHD", "_AVCFAssetExportPresetAppleM4V720pHD", "_AVCFAssetExportPresetAppleM4VAppleTV",
-	"_AVCFAssetExportPresetAppleM4VAppleTVHiRes", "_AVCFAssetExportPresetAppleM4ViPod", "_AVCFAssetExportPresetFastStart", "_AVCFAssetExportPresetICPL",
-	"_AVCFAssetExportPresetICPLAux", "_AVCFAssetExportPresetICPLAuxHD", "_AVCFAssetExportPresetICPLHD", "_AVCFAssetExportPresetPassthrough",
-	"_AVCFAssetExportPresetPhotoStream", "_AVCFAssetExportPresetPhotoStreamHD", "_AVCFAssetForcedOnlySubtitlesTrackReferencesKey",
+	"_AVCFAggregateAssetDownloadSessionCopyError", "_AVCFAggregateAssetDownloadSessionCopyLoadedTimeRangesForMediaSelection",
+	"_AVCFAggregateAssetDownloadSessionCreateWithAsset", "_AVCFAggregateAssetDownloadSessionGetDownloadStatus",
+	"_AVCFAggregateAssetDownloadSessionGetTypeID", "_AVCFAggregateAssetDownloadSessionLoadMetadata", "_AVCFAggregateAssetDownloadSessionPause",
+	"_AVCFAggregateAssetDownloadSessionStart", "_AVCFAggregateAssetDownloadSessionStop", "_AVCFApplicationAuthorizationChallengeProviderFairPlay",
+	"_AVCFApplicationAuthorizationChallengeProviderNone", "_AVCFAssetAssociatedSubtitlesTrackReferencesKey", "_AVCFAssetCacheCopyAllKeys",
+	"_AVCFAssetCacheCopyDefaultCache", "_AVCFAssetCacheCopyMediaSelectionOptionsInMediaSelectionGroup", "_AVCFAssetCacheCopyURL",
+	"_AVCFAssetCacheCreateWithAsset", "_AVCFAssetCacheCreateWithURL", "_AVCFAssetCacheGetCurrentSize", "_AVCFAssetCacheGetMaxEntrySize",
+	"_AVCFAssetCacheGetMaxSize", "_AVCFAssetCacheGetSizeOfEntryForKey", "_AVCFAssetCacheGetTypeID", "_AVCFAssetCacheIsPlayableOffline",
+	"_AVCFAssetCacheRemoveEntryForKey", "_AVCFAssetCacheSetMaxEntrySize", "_AVCFAssetCacheSetMaxSize", "_AVCFAssetCancelLoading",
+	"_AVCFAssetConsolidateTrackFallbacksWithinMediaSelectionOptionsKey", "_AVCFAssetCopyAssetTrackWithTrackID", "_AVCFAssetCopyAssetTracks",
+	"_AVCFAssetCopyAudioAlternatesTrackGroup", "_AVCFAssetCopyAvailableChapterLocales",
+	"_AVCFAssetCopyAvailableMediaCharacteristicsWithMediaSelectionOptions", "_AVCFAssetCopyAvailableMetadataFormats",
+	"_AVCFAssetCopyAvailableVideoDynamicRanges", "_AVCFAssetCopyChapterMetadataGroupsWithTitleLocale", "_AVCFAssetCopyCommonMetadata",
+	"_AVCFAssetCopyCreationDate", "_AVCFAssetCopyLyrics", "_AVCFAssetCopyMetadataForFormat", "_AVCFAssetCopyPropertyListForProxy",
+	"_AVCFAssetCopyResolvedURL", "_AVCFAssetCopySubtitleAlternatesTrackGroup", "_AVCFAssetCopyTrackGroups", "_AVCFAssetCopyTracksWithMediaCharacteristic",
+	"_AVCFAssetCopyTracksWithMediaType", "_AVCFAssetCreatePropertyListForProxyWithOptions", "_AVCFAssetCreateProxyWithPropertyList",
+	"_AVCFAssetCreateWithByteStreamAndOptions", "_AVCFAssetDownloadCompleteFailedNotification", "_AVCFAssetDownloadCompleteNotificationErrorKey",
+	"_AVCFAssetDownloadCompleteSuccessNotification", "_AVCFAssetDownloadSessionAllowHighDynamicRangeKey",
+	"_AVCFAssetDownloadSessionCurrentLoadedTimeRangesKey", "_AVCFAssetDownloadSessionDidResolveMediaSelectionNotification",
+	"_AVCFAssetDownloadSessionDownloadFailedNotification", "_AVCFAssetDownloadSessionDownloadInterstitials",
+	"_AVCFAssetDownloadSessionDownloadSucceededNotification", "_AVCFAssetDownloadSessionInterstitialMediaSelectionCriteria",
+	"_AVCFAssetDownloadSessionLoadedTimeRangesChangedNotification", "_AVCFAssetDownloadSessionMaximumAudioSampleRateKey",
+	"_AVCFAssetDownloadSessionMediaSelectionKey", "_AVCFAssetDownloadSessionMediaSelectionPrefersMultichannelKey",
+	"_AVCFAssetDownloadSessionMediaSelectionPrefersMultichannelOnlyKey", "_AVCFAssetDownloadSessionMinimumRequiredMediaBitrateKey",
+	"_AVCFAssetDownloadSessionMinimumRequiredPresentationSizeKey", "_AVCFAssetDownloadSessionNewlyLoadedTimeRangeKey",
+	"_AVCFAssetDownloadSessionPrefersLosslessAudioKey", "_AVCFAssetDownloadSessionPrefersMostCompatibleRendition",
+	"_AVCFAssetDownloadTaskMediaSelectionPrefersMultichannelForMostPreferredLanguageOnlyKey", "_AVCFAssetDownloadTaskMediaSelectionsForMultichannelKey",
+	"_AVCFAssetDownloadTaskMinimumRequiredMediaBitrateForHEVCKey", "_AVCFAssetExportPresetAppleM4V1080pHD", "_AVCFAssetExportPresetAppleM4V720pHD",
+	"_AVCFAssetExportPresetAppleM4VAppleTV", "_AVCFAssetExportPresetAppleM4VAppleTVHiRes", "_AVCFAssetExportPresetAppleM4ViPod",
+	"_AVCFAssetExportPresetFastStart", "_AVCFAssetExportPresetICPL", "_AVCFAssetExportPresetICPLAux", "_AVCFAssetExportPresetICPLAuxHD",
+	"_AVCFAssetExportPresetICPLHD", "_AVCFAssetExportPresetPassthrough", "_AVCFAssetExportPresetPhotoStream", "_AVCFAssetExportPresetPhotoStreamHD",
+	"_AVCFAssetExportSessionCancelExport", "_AVCFAssetExportSessionCopyError", "_AVCFAssetExportSessionCopyMetadata",
+	"_AVCFAssetExportSessionCopyMetadataItemFilter", "_AVCFAssetExportSessionCopyOutputFileType", "_AVCFAssetExportSessionCopyOutputURL",
+	"_AVCFAssetExportSessionCopyPresetName", "_AVCFAssetExportSessionCopySupportedFileTypes", "_AVCFAssetExportSessionCreateWithAssetAndPreset",
+	"_AVCFAssetExportSessionExportAsynchronouslyWithCompletionCallback", "_AVCFAssetExportSessionGetAudioMix", "_AVCFAssetExportSessionGetClassID",
+	"_AVCFAssetExportSessionGetProgress", "_AVCFAssetExportSessionGetStatus", "_AVCFAssetExportSessionGetTimeRange", "_AVCFAssetExportSessionGetTypeID",
+	"_AVCFAssetExportSessionGetVideoFrameRateConversionAlgorithm", "_AVCFAssetExportSessionSetAudioMix", "_AVCFAssetExportSessionSetMetadata",
+	"_AVCFAssetExportSessionSetMetadataItemFilter", "_AVCFAssetExportSessionSetOutputFileType", "_AVCFAssetExportSessionSetOutputURL",
+	"_AVCFAssetExportSessionSetTimeRange", "_AVCFAssetExportSessionSetUsesHardwareVideoEncoderIfAvailable",
+	"_AVCFAssetExportSessionSetVideoFrameRateConversionAlgorithm", "_AVCFAssetExportSessionUsesHardwareVideoEncoderIfAvailable",
+	"_AVCFAssetForcedOnlySubtitlesTrackReferencesKey", "_AVCFAssetGetDuration", "_AVCFAssetGetMaximumVideoResolution", "_AVCFAssetGetNaturalSize",
+	"_AVCFAssetGetPreferredRate", "_AVCFAssetGetPreferredTransform", "_AVCFAssetGetSelectionGroupForMediaCharacteristic",
+	"_AVCFAssetGetStatusOfValueForProperty", "_AVCFAssetGetTypeID", "_AVCFAssetHasCompressedMovieAtom", "_AVCFAssetHasProtectedContent",
 	"_AVCFAssetImageGeneratorApertureModeCleanAperture", "_AVCFAssetImageGeneratorApertureModeEncodedPixels",
-	"_AVCFAssetImageGeneratorApertureModeProductionAperture", "_AVCFAssetPropertyAvailableChapterLocales",
+	"_AVCFAssetImageGeneratorApertureModeProductionAperture", "_AVCFAssetImageGeneratorAppliesPreferredTrackTransform",
+	"_AVCFAssetImageGeneratorCancelAllCGImageGeneration", "_AVCFAssetImageGeneratorCopyCGImageAtTime", "_AVCFAssetImageGeneratorCreateWithAsset",
+	"_AVCFAssetImageGeneratorGenerateCGImagesAsynchronouslyForTimes", "_AVCFAssetImageGeneratorGetApertureMode", "_AVCFAssetImageGeneratorGetMaximumSize",
+	"_AVCFAssetImageGeneratorGetRequestedTimeToleranceAfter", "_AVCFAssetPropertyAvailableChapterLocales",
 	"_AVCFAssetPropertyAvailableMediaCharacteristicsWithMediaSelectionOptions", "_AVCFAssetPropertyAvailableMetadataFormats",
 	"_AVCFAssetPropertyAvailableVideoDynamicRanges", "_AVCFAssetPropertyCommonMetadata", "_AVCFAssetPropertyDuration",
 	"_AVCFAssetPropertyHasCompressedMovieAtom", "_AVCFAssetPropertyHasProtectedContent", "_AVCFAssetPropertyLyrics",
@@ -791,9 +820,42 @@ static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
 	{"kAVCFMediaComputeSettingsKey_Width", "kAVCFMediaComputeSettingsKey_Width"},
 };
 
+static const char *const kFunctions[] = {
+	"AVCFAggregateAssetDownloadSessionCopyError", "AVCFAggregateAssetDownloadSessionCopyLoadedTimeRangesForMediaSelection",
+	"AVCFAggregateAssetDownloadSessionCreateWithAsset", "AVCFAggregateAssetDownloadSessionGetDownloadStatus", "AVCFAggregateAssetDownloadSessionGetTypeID",
+	"AVCFAggregateAssetDownloadSessionLoadMetadata", "AVCFAggregateAssetDownloadSessionPause", "AVCFAggregateAssetDownloadSessionStart",
+	"AVCFAggregateAssetDownloadSessionStop", "AVCFAssetCacheCopyAllKeys", "AVCFAssetCacheCopyDefaultCache",
+	"AVCFAssetCacheCopyMediaSelectionOptionsInMediaSelectionGroup", "AVCFAssetCacheCopyURL", "AVCFAssetCacheCreateWithAsset",
+	"AVCFAssetCacheCreateWithURL", "AVCFAssetCacheGetCurrentSize", "AVCFAssetCacheGetMaxEntrySize", "AVCFAssetCacheGetMaxSize",
+	"AVCFAssetCacheGetSizeOfEntryForKey", "AVCFAssetCacheGetTypeID", "AVCFAssetCacheIsPlayableOffline", "AVCFAssetCacheRemoveEntryForKey",
+	"AVCFAssetCacheSetMaxEntrySize", "AVCFAssetCacheSetMaxSize", "AVCFAssetCancelLoading", "AVCFAssetCopyAssetTrackWithTrackID",
+	"AVCFAssetCopyAssetTracks", "AVCFAssetCopyAudioAlternatesTrackGroup", "AVCFAssetCopyAvailableChapterLocales",
+	"AVCFAssetCopyAvailableMediaCharacteristicsWithMediaSelectionOptions", "AVCFAssetCopyAvailableMetadataFormats",
+	"AVCFAssetCopyAvailableVideoDynamicRanges", "AVCFAssetCopyChapterMetadataGroupsWithTitleLocale", "AVCFAssetCopyCommonMetadata",
+	"AVCFAssetCopyCreationDate", "AVCFAssetCopyLyrics", "AVCFAssetCopyMetadataForFormat", "AVCFAssetCopyPropertyListForProxy", "AVCFAssetCopyResolvedURL",
+	"AVCFAssetCopySubtitleAlternatesTrackGroup", "AVCFAssetCopyTrackGroups", "AVCFAssetCopyTracksWithMediaCharacteristic",
+	"AVCFAssetCopyTracksWithMediaType", "AVCFAssetCreatePropertyListForProxyWithOptions", "AVCFAssetCreateProxyWithPropertyList",
+	"AVCFAssetCreateWithByteStreamAndOptions", "AVCFAssetExportSessionCancelExport", "AVCFAssetExportSessionCopyError",
+	"AVCFAssetExportSessionCopyMetadata", "AVCFAssetExportSessionCopyMetadataItemFilter", "AVCFAssetExportSessionCopyOutputFileType",
+	"AVCFAssetExportSessionCopyOutputURL", "AVCFAssetExportSessionCopyPresetName", "AVCFAssetExportSessionCopySupportedFileTypes",
+	"AVCFAssetExportSessionCreateWithAssetAndPreset", "AVCFAssetExportSessionExportAsynchronouslyWithCompletionCallback",
+	"AVCFAssetExportSessionGetAudioMix", "AVCFAssetExportSessionGetClassID", "AVCFAssetExportSessionGetProgress", "AVCFAssetExportSessionGetStatus",
+	"AVCFAssetExportSessionGetTimeRange", "AVCFAssetExportSessionGetTypeID", "AVCFAssetExportSessionGetVideoFrameRateConversionAlgorithm",
+	"AVCFAssetExportSessionSetAudioMix", "AVCFAssetExportSessionSetMetadata", "AVCFAssetExportSessionSetMetadataItemFilter",
+	"AVCFAssetExportSessionSetOutputFileType", "AVCFAssetExportSessionSetOutputURL", "AVCFAssetExportSessionSetTimeRange",
+	"AVCFAssetExportSessionSetUsesHardwareVideoEncoderIfAvailable", "AVCFAssetExportSessionSetVideoFrameRateConversionAlgorithm",
+	"AVCFAssetExportSessionUsesHardwareVideoEncoderIfAvailable", "AVCFAssetGetDuration", "AVCFAssetGetMaximumVideoResolution", "AVCFAssetGetNaturalSize",
+	"AVCFAssetGetPreferredRate", "AVCFAssetGetPreferredTransform", "AVCFAssetGetSelectionGroupForMediaCharacteristic",
+	"AVCFAssetGetStatusOfValueForProperty", "AVCFAssetGetTypeID", "AVCFAssetHasCompressedMovieAtom", "AVCFAssetHasProtectedContent",
+	"AVCFAssetImageGeneratorAppliesPreferredTrackTransform", "AVCFAssetImageGeneratorCancelAllCGImageGeneration",
+	"AVCFAssetImageGeneratorCopyCGImageAtTime", "AVCFAssetImageGeneratorCreateWithAsset", "AVCFAssetImageGeneratorGenerateCGImagesAsynchronouslyForTimes",
+	"AVCFAssetImageGeneratorGetApertureMode", "AVCFAssetImageGeneratorGetMaximumSize", "AVCFAssetImageGeneratorGetRequestedTimeToleranceAfter",
+};
+
 enum {
 	kExpectedCount = (int)(sizeof(kExpectedSyms) / sizeof(kExpectedSyms[0])),
 	kStringCount = (int)(sizeof(kExpectedStrings) / sizeof(kExpectedStrings[0])),
+	kFunctionCount = (int)(sizeof(kFunctions) / sizeof(kFunctions[0])),
 	kClassCount = 3,
 };
 
@@ -1085,6 +1147,11 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
+		for (int i = 0; i < kFunctionCount; ++i) {
+			void *(*fn)(void) = (void *(*)(void))dlsym(h, kFunctions[i]);
+			f += check_sym_owner((void *)fn, hdr, kFunctions[i]);
+			if (fn && fn()) { fprintf(stderr, "FAIL %s returned a value\n", kFunctions[i]); ++f; }
+		}
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {
 			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;
