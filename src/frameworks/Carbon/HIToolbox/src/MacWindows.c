@@ -80,6 +80,8 @@ extern void _QDPortUsePixels(CGrafPtr port, PixMapHandle pixels);
 extern Boolean _QDFlushDirtyPorts(void);
 // What the windows show changed: QuickDraw composes the screen's memory of a classic program again from them (QDDrawing.c)
 extern void _QDWindowPortsShownChanged(void);
+// ... and before that change, what the program wrote into the screen goes into the windows that show it now
+extern void _QDWindowPortsTakeScreenWrites(void);
 
 // The room that the window's record has for its port (the port record is what QuickDraw says it needs, which
 // _QDPortInitInStorage checks), and where the WindowRecord fields are in it
@@ -110,8 +112,10 @@ struct ClassicWindowFields
 #pragma pack(pop)
 _Static_assert(sizeof(struct ClassicWindowFields) == 48, "a CWindowRecord has 48 bytes after its CGrafPort");
 #define windowsShownChanged() _QDWindowPortsShownChanged()
+#define takeScreenWrites() _QDWindowPortsTakeScreenWrites()
 #else
 #define windowsShownChanged() ((void) 0)
+#define takeScreenWrites() ((void) 0)
 #endif
 
 #define kWindowMagic 0x57494e44 // 'WIND'
@@ -162,6 +166,7 @@ struct OpaqueWindowPtr
 	bool zoomedOut;          // ZoomWindow() put the window in its standard state, and it was not resized since
 	bool hasStandardState;   // SetWindowStandardState() gave the standard state of the window
 	Rect standardState;      // the content area of that standard state, in global coordinates
+	bool covered;            // under the window that covers the displays (g_displayCover): shown, but not on the host's screen
 	bool floatingHidden;     // HideFloatingWindows() took this floating window off the screen (appHidden is set with it)
 	Rect appContent;         // the content area that the program (or this framework) put the window in last; what the
 	                         // content area differs from it by, the window system changed: the user moved the window
@@ -189,6 +194,8 @@ struct OpaqueWindowPtr
 	bool appModalQuit;       // QuitAppModalLoopForWindow() was called while RunAppModalLoopForWindow() runs
 	bool classic;            // made by NewWindow(): the program takes its events from the classic Event Manager
 	bool programDefinition;  // the program of the classic environment stored a window definition function of its own in windowDefProc
+	bool foreign;            // the window of another framework (a Cocoa window, -windowRef): in g_foreignWindows, not in the
+	                         // window list; this framework does not create, stack or release its window of the window system
 	bool screen;             // a window of the classic screen (ClassicScreen.c): it has no window of the window system,
 	                         // the Window Manager paints it into the screen
 	bool clamped;            // the window system's window is smaller than the window's frame: only the part of the frame that the
@@ -255,6 +262,7 @@ static void freeProxy(WindowRef window);
 #ifndef __LP64__
 static bool classicWindowOfProc(short procID, WindowClass* cls, WindowAttributes* attributes);
 #endif
+static WindowRef g_displayCover;    // see _HIWindowSetCoversDisplays, NULL for none
 static WindowRef g_classicAnchor;   // the window of a classic program that the program's other windows belong to
 static UInt32 g_shownCounter;
 
@@ -577,9 +585,17 @@ static void linkWindowInFront(WindowRef window)
 	syncListLocked();
 }
 
+// The records of the windows of other frameworks (lock held for the list)
+static struct OpaqueWindowPtr* g_foreignWindows;
+
 static bool isLive(WindowRef window)
 {
 	for (struct OpaqueWindowPtr* w = g_windows; w; w = w->next)
+	{
+		if (w == window)
+			return true;
+	}
+	for (struct OpaqueWindowPtr* w = g_foreignWindows; w; w = w->next)
 	{
 		if (w == window)
 			return true;
@@ -902,6 +918,8 @@ static void windowBoundsChanged(WindowRef window, const Rect* now, UInt32 flags)
 
 	// a window of the window system that shares the screen uncovers what it leaves of the windows behind it (on the classic screen
 	// applyBounds sees to it)
+	if (!window->screen)
+		takeScreenWrites();
 	struct ScreenVisibility* before = !window->screen && sharesScreen(window) ? screenVisibility() : NULL;
 
 	window->content = *now;
@@ -1722,6 +1740,110 @@ OSStatus CreateNewWindow(WindowClass cls, WindowAttributes attr, const Rect* rec
 	return noErr;
 }
 
+// The content of a foreign window is at the bottom of its window of the window system: what is above it there (a menu
+// bar inside the window) is counted as the strip
+static void placeForeignContent(WindowRef window, const Rect* content)
+{
+	CGRect host = CGRectZero;
+	short height = content->bottom - content->top, width = content->right - content->left;
+
+	window->content = *content;
+	window->stripHeight = 0;
+	if (CGSGetWindowBounds(connection(), window->cgsWindow, &host) == kCGErrorSuccess && host.size.height > height)
+		window->stripHeight = (int) (host.size.height - height);
+#ifndef __LP64__
+	if (window->port)
+	{
+		_QDResizePort(window->port, width, height);
+		QDPortSetGlobalOrigin(window->port, content->left, content->top);
+	}
+#endif
+}
+
+// The WindowRef of a window that another framework made with CGSNewWindow(), for -[NSWindow windowRef]. The record has
+// a port and bounds, so that the window can be drawn to with AGL; the window stays its maker's: it is not in the
+// window list, gets no Carbon events, and DisposeWindow() leaves it alone.
+WindowRef _HIWindowCreateForeign(CGSWindowID wid, const Rect* content)
+{
+	WindowRef window = _RecordNewPtr(sizeof(*window));
+
+	if (!window)
+		return NULL;
+	window->magic = kWindowMagic;
+	window->foreign = true;
+	atomic_init(&window->retainCount, 1);
+	window->cgsWindow = wid;
+	window->windowClass = kDocumentWindowClass;
+	window->updateRegion = NewRgn();
+	window->target = _HICreateEventTarget(GetApplicationEventTarget());
+	window->kind = 8;   // userKind
+	window->alpha = 1;
+	window->userContent = *content;
+	window->appContent = *content;
+#ifndef __LP64__
+	if (_QDPortInitInStorage(window->portStorage, kWindowPortStorage,
+			&(Rect) { 0, 0, content->bottom - content->top, content->right - content->left }, &window->port) != noErr)
+		window->port = NULL;
+#endif
+	placeForeignContent(window, content);
+
+	pthread_mutex_lock(&g_lock);
+	window->next = g_foreignWindows;
+	g_foreignWindows = window;
+	pthread_mutex_unlock(&g_lock);
+	return window;
+}
+
+// The maker of a foreign window moved or sized it
+void _HIWindowSetForeignContent(WindowRef window, const Rect* content)
+{
+	if (IsValidWindowPtr(window) && window->foreign)
+		placeForeignContent(window, content);
+}
+
+// The maker of a foreign window is done with it
+void _HIWindowDisposeForeign(WindowRef window)
+{
+	if (!IsValidWindowPtr(window) || !window->foreign)
+		return;
+	pthread_mutex_lock(&g_lock);
+	for (struct OpaqueWindowPtr** link = &g_foreignWindows; *link; link = &(*link)->next)
+	{
+		if (*link == window)
+		{
+			*link = window->next;
+			break;
+		}
+	}
+	pthread_mutex_unlock(&g_lock);
+
+	while (window->properties)
+	{
+		struct WindowProperty* property = window->properties;
+
+		window->properties = property->next;
+		free(property);
+	}
+	if (window->title)
+		CFRelease(window->title);
+	if (window->updateRegion)
+		DisposeRgn(window->updateRegion);
+#ifndef __LP64__
+	if (window->port)
+		_QDPortFinishInStorage(window->port);
+#endif
+	_HIDestroyEventTarget(window->target);
+	window->magic = 0;
+	_RecordDisposePtr(window);
+}
+
+// Where the content starts in the window of the window system, for a surface on it: a foreign window has its menu bar
+// above the content there; the backends place the surfaces of a window with a strip of this framework below it
+CGPoint _HIWindowGetSurfaceOrigin(WindowRef window)
+{
+	return CGPointMake(0, IsValidWindowPtr(window) && window->foreign ? window->stripHeight : 0);
+}
+
 // Whether the event is one of the window class that is for the window (its direct object)
 static Boolean eventIsForWindow(EventRef event, void* info)
 {
@@ -1800,6 +1922,8 @@ static void releaseWindowPic(struct ClassicWindowFields* fields)
 
 static void destroyWindow(WindowRef window)
 {
+	if (g_displayCover == window)
+		g_displayCover = NULL;
 	// The definition function frees what it keeps for the window (wDispose), while the window is still whole
 	if (window->defProc)
 		window->defProc(window->defVariation, window, kHIClassicWindowMsgDispose, 0);
@@ -1879,7 +2003,8 @@ static void destroyWindow(WindowRef window)
 
 void DisposeWindow(WindowRef window)
 {
-	if (!IsValidWindowPtr(window))
+	// (a foreign window belongs to its maker)
+	if (!IsValidWindowPtr(window) || window->foreign)
 		return;
 
 	HideWindow(window);
@@ -1952,6 +2077,7 @@ struct ScreenVisibility
 #ifndef __LP64__
 // (QDDrawing.c) whether the window ports of the program have the screen's memory as their portBits with windows of the window system
 extern Boolean _QDWindowPortsShareScreen(void);
+extern Boolean _QDWindowPortsComposeOnScreen(void);
 extern Boolean _QDIsClassicEnvironment(void);
 #endif
 
@@ -2096,10 +2222,21 @@ static void setScreenVisRgns(const struct ScreenVisibility* v)
 #endif
 }
 
+// After a change of what the windows show: the window ports of the classic launcher are the screen's memory (QDDrawing.c, "what the windows
+// show, in the screen's memory"), so the memory has what is on the screen now, also the background of a window that nobody drew in yet.
+// What the program writes there next replaces it, whatever value it writes.
+static void composeOnScreen(void)
+{
+#ifndef __LP64__
+	_QDWindowPortsComposeOnScreen();
+#endif
+}
+
 // After a change of the windows of the classic screen: each window that was visible before gets the part of its content that it
 // uncovered in its update region. A window that was not visible before (one that is shown) is all to be drawn already.
 static void screenUncovered(struct ScreenVisibility* before)
 {
+	composeOnScreen();
 	if (!before)
 		return;
 
@@ -2131,20 +2268,36 @@ static void screenUncovered(struct ScreenVisibility* before)
 	freeScreenVisibility(before);
 }
 
+// Whether the program has a window on the screen that covers the displays
+static bool displayIsCovered(void)
+{
+	return g_displayCover && g_displayCover->visible && !g_displayCover->appHidden && !g_displayCover->screen;
+}
+
+// Whether the window that covers the displays hides this one (_HIWindowSetCoversDisplays)
+static bool isUnderDisplayCover(WindowRef window)
+{
+	return displayIsCovered() && window != g_displayCover && !window->screen && layerOf(window) < 2 && window->kind != dialogKind;
+}
+
 // Shows, hides or raises the window system's window, or paints the window of the classic screen again
 // The window that owns the window, for a window system that cannot place a window itself but can attach it to another one
 // (see _CGSWindowSetOwner), NULL for none.
 //  - A classic program keeps its windows together: all of them belong to the first one that was shown, which is the anchor
-//    (the classic Window Manager gives a program one window layer, whose windows come to the front together).
+//    (the classic Window Manager gives a program one window layer, whose windows come to the front together), or to a later one
+//    that the first one can be attached to and that cannot be attached to it (see attachToOwner).
 //  - A floating or utility window belongs to the frontmost document window.
 static WindowRef ownerOfWindow(WindowRef window)
 {
-	if (window->screen)
+	if (window->screen || window == g_displayCover)
 		return NULL;
 	if (window->sheetParent)
 		return window->sheetParent;
 	if (window->drawerParent && window->drawerState != 0 && window->drawerState != kWindowDrawerClosed)
 		return window->drawerParent;
+	// what is in front of the window that covers the displays stays in front of it
+	if (displayIsCovered())
+		return g_displayCover;
 	if (window->classic)
 		return g_classicAnchor != NULL && g_classicAnchor != window && g_classicAnchor->visible ? g_classicAnchor : NULL;
 	if (!isFloating(window))
@@ -2163,18 +2316,57 @@ static WindowRef ownerOfWindow(WindowRef window)
 	return owner;
 }
 
-// Tells the window system which window owns the window, before the window is shown.
-static void attachToOwner(WindowRef window)
+// Whether the window has to take the place of the anchor of a classic program: it cannot be attached to the anchor, but the anchor can be
+// attached to it.
+static bool takesPlaceOfAnchor(WindowRef window)
 {
+	return window->classic && g_classicAnchor && g_classicAnchor->visible && window != g_classicAnchor && window != g_displayCover &&
+		!displayIsCovered() && !g_classicAnchor->covered && !_CGSWindowCanAttach(connection(), window->cgsWindow, g_classicAnchor->cgsWindow) &&
+		_CGSWindowCanAttach(connection(), g_classicAnchor->cgsWindow, window->cgsWindow);
+}
+
+// Tells the window system which window owns the window, before the window is shown. Returns the anchor of a classic program that this
+// window takes the place of, or NULL: the caller passes it to followNewAnchor() when this window is shown.
+static WindowRef attachToOwner(WindowRef window)
+{
+	WindowRef before = NULL;
+
 	if (window->classic && (g_classicAnchor == NULL || !g_classicAnchor->visible))
 		g_classicAnchor = window;
+	else if (takesPlaceOfAnchor(window))
+	{
+		before = g_classicAnchor;
+		g_classicAnchor = window;
+	}
 	if (window->shownSeq == 0)
 		window->shownSeq = ++g_shownCounter;
 	window->ownerWindow = ownerOfWindow(window);
 	_CGSWindowSetOwner(connection(), window->cgsWindow, window->ownerWindow ? window->ownerWindow->cgsWindow : 0);
+	return before;
 }
 
 static void orderWindowSystem(WindowRef window, CGSWindowOrderingMode mode);
+
+// The window that was the anchor, and the windows that belonged to it, are shown again, attached to the new anchor. They keep their places
+// in the order of the windows: the list starts at the front, and each one goes behind the one in front of it.
+static void followNewAnchor(WindowRef before)
+{
+	WindowRef again[64];
+	int count = 0;
+
+	if (before == NULL)
+		return;
+	pthread_mutex_lock(&g_lock);
+	for (struct OpaqueWindowPtr* w = g_windows; w && count < 64; w = w->next)
+	{
+		if ((w == before || w->ownerWindow == before) && w != g_classicAnchor && w->visible && !w->collapsed && !w->appHidden && !w->covered &&
+			!w->screen && w->cgsWindow)
+			again[count++] = w;
+	}
+	pthread_mutex_unlock(&g_lock);
+	for (int i = 0; i < count; i++)
+		orderOnScreen(again[i]);
+}
 
 // A floating window that was shown before any document window had no owner to be attached to: it is shown again, attached to
 // the document window that now is on the screen.
@@ -2209,7 +2401,7 @@ static void windowLeftScreen(WindowRef gone)
 		pthread_mutex_lock(&g_lock);
 		for (struct OpaqueWindowPtr* w = g_windows; w; w = w->next)
 		{
-			if (w != gone && w->classic && w->visible && !w->screen && w->cgsWindow && (!anchor || w->shownSeq < anchor->shownSeq))
+			if (w != gone && w->classic && w->visible && !w->covered && !w->screen && w->cgsWindow && (!anchor || w->shownSeq < anchor->shownSeq))
 				anchor = w;
 		}
 		pthread_mutex_unlock(&g_lock);
@@ -2220,7 +2412,8 @@ static void windowLeftScreen(WindowRef gone)
 	pthread_mutex_lock(&g_lock);
 	for (struct OpaqueWindowPtr* w = g_windows; w && count < 64; w = w->next)
 	{
-		if (w != gone && w->ownerWindow == gone && w->visible && !w->screen && w->cgsWindow && w != g_classicAnchor)
+		if (w != gone && w->ownerWindow == gone && w->visible && !w->covered && !w->screen && w->cgsWindow &&
+			(w != g_classicAnchor || gone == g_displayCover))
 			again[count++] = w;
 	}
 	pthread_mutex_unlock(&g_lock);
@@ -2232,8 +2425,62 @@ static void windowLeftScreen(WindowRef gone)
 	}
 }
 
+// Takes a window that is under the one that covers the displays off the host's screen, and says so. Nothing of it can be seen, and
+// the host, where the cover is as large as the program made it, would show it beside the cover or move it.
+static bool keepCovered(WindowRef window)
+{
+	if (!isUnderDisplayCover(window))
+	{
+		window->covered = false;
+		return false;
+	}
+	if (!window->covered)
+	{
+		window->covered = true;
+		window->ownerWindow = NULL;
+		CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderOut, 0);
+		windowLeftScreen(window);
+	}
+	return true;
+}
+
+// The window that covers the displays was shown, hidden or restacked
+static void displayCoverChanged(void)
+{
+	WindowRef windows[128];
+	int count = 0;
+
+	pthread_mutex_lock(&g_lock);
+	for (struct OpaqueWindowPtr* w = g_windows; w && count < 128; w = w->next)
+	{
+		if (w != g_displayCover && w->visible && !w->collapsed && !w->appHidden && !w->screen && w->cgsWindow)
+			windows[count++] = w;
+	}
+	pthread_mutex_unlock(&g_lock);
+	for (int i = 0; i < count; i++)
+	{
+		if (windows[i]->covered || isUnderDisplayCover(windows[i]) || ownerOfWindow(windows[i]) != windows[i]->ownerWindow)
+			orderOnScreen(windows[i]);
+	}
+}
+
+// For DrawSprocket: the window stands for one that covers all the displays, as an active context does (Apple Game Sprockets Guide, "About
+// DrawSprocket" and "Play State": the desktop and everything on it is hidden, and the display is the program's to draw to). While it is
+// shown, the other windows of the program are not on the host's screen, wherever the program puts them in the order of the windows; they
+// are shown again when it is hidden or disposed of. A window of the Dialog Manager or of a modal or alert class is in front of it: the
+// program waits for the user's answer there. NULL for none.
+void _HIWindowSetCoversDisplays(WindowRef window)
+{
+	if (window && !IsValidWindowPtr(window))
+		return;
+	g_displayCover = window;
+	displayCoverChanged();
+}
+
 static void orderWindowSystem(WindowRef window, CGSWindowOrderingMode mode)
 {
+	WindowRef before = NULL;
+
 	windowsShownChanged();
 	if (window->screen)
 	{
@@ -2241,10 +2488,18 @@ static void orderWindowSystem(WindowRef window, CGSWindowOrderingMode mode)
 		return;
 	}
 	if (mode != kCGSOrderOut)
-		attachToOwner(window);
+	{
+		if (keepCovered(window))
+			return;
+		before = attachToOwner(window);
+	}
+	window->covered = false;
 	CGSOrderWindow(connection(), window->cgsWindow, mode, 0);
+	followNewAnchor(before);
 	if (mode == kCGSOrderOut)
 		windowLeftScreen(window);
+	if (window == g_displayCover)
+		displayCoverChanged();
 	else if (!window->classic && !isFloating(window) && layerOfClass(window->windowClass) == 0)
 		ownWaitingFloatingWindows(window);
 }
@@ -2277,10 +2532,15 @@ static void orderOnScreen(WindowRef window)
 		repaintOnScreen(window);
 		return;
 	}
-	attachToOwner(window);
+	if (keepCovered(window))
+		return;
+	WindowRef before = attachToOwner(window);
 	front = onScreenWindowInFront(window);
 	if (front == NULL || CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderBelow, front->cgsWindow) != kCGErrorSuccess)
 		CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderAbove, 0);
+	followNewAnchor(before);
+	if (window == g_displayCover)
+		displayCoverChanged();
 	if (!window->classic && !isFloating(window) && layerOfClass(window->windowClass) == 0)
 		ownWaitingFloatingWindows(window);
 }
@@ -2305,9 +2565,37 @@ static void takePortSize(WindowRef window)
 }
 #endif
 
+// Whether a foreign window is on screen. Its maker orders it in and out as it likes, so the window system is asked.
+static Boolean isForeignWindowOnScreen(WindowRef window)
+{
+	const void* number = (const void*) (uintptr_t) window->cgsWindow;
+	CFArrayRef numbers = CFArrayCreate(NULL, &number, 1, NULL);
+	CFArrayRef descriptions = CGWindowListCreateDescriptionFromArray(numbers);
+	Boolean onScreen = false;
+
+	if (descriptions && CFArrayGetCount(descriptions) == 1)
+	{
+		CFBooleanRef value = CFDictionaryGetValue(CFArrayGetValueAtIndex(descriptions, 0), kCGWindowIsOnscreen);
+
+		onScreen = value && CFBooleanGetValue(value);
+	}
+	if (descriptions)
+		CFRelease(descriptions);
+	CFRelease(numbers);
+	return onScreen;
+}
+
 void ShowWindow(WindowRef window)
 {
-	if (!IsValidWindowPtr(window) || window->visible)
+	if (!IsValidWindowPtr(window))
+		return;
+	if (window->foreign)
+	{
+		if (!isForeignWindowOnScreen(window))
+			CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderAbove, 0);
+		return;
+	}
+	if (window->visible)
 		return;
 
 	sendWindowEvent(window, kEventWindowShowing);
@@ -2315,6 +2603,7 @@ void ShowWindow(WindowRef window)
 	takePortSize(window);
 #endif
 
+	takeScreenWrites();
 	struct ScreenVisibility* before = sharesScreen(window) ? screenVisibility() : NULL;
 
 	window->visible = true;
@@ -2365,15 +2654,27 @@ void ShowWindow(WindowRef window)
 
 void HideWindow(WindowRef window)
 {
-	if (!IsValidWindowPtr(window) || !window->visible)
+	if (!IsValidWindowPtr(window))
+		return;
+	if (window->foreign)
+	{
+		CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderOut, 0);
+		return;
+	}
+	if (!window->visible)
 		return;
 
 	sendWindowEvent(window, kEventWindowHiding);
 
+	takeScreenWrites();
 	struct ScreenVisibility* before = sharesScreen(window) ? screenVisibility() : NULL;
 
 	window->visible = false;
 	syncRecord(window);
+	// Only visible windows get update events (Inside Macintosh volume I, Window Manager, CheckUpdate): one that is still queued is
+	// taken back. ShowWindow asks for the whole content to be drawn.
+	if (window->updatePending)
+		cancelWindowUpdate(window);
 	orderWindowSystem(window, kCGSOrderOut);
 	screenUncovered(before);
 	_HIMenuStripsChanged();
@@ -2400,14 +2701,23 @@ void ShowHide(WindowRef window, Boolean showFlag)
 
 Boolean IsWindowVisible(WindowRef window)
 {
-	return IsValidWindowPtr(window) && window->visible;
+	if (!IsValidWindowPtr(window))
+		return false;
+	return window->foreign ? isForeignWindowOnScreen(window) : window->visible;
 }
 
 void SelectWindow(WindowRef window)
 {
 	if (!IsValidWindowPtr(window))
 		return;
+	if (window->foreign)
+	{
+		if (isForeignWindowOnScreen(window))
+			CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderAbove, 0);
+		return;
+	}
 
+	takeScreenWrites();
 	pthread_mutex_lock(&g_lock);
 	struct ScreenVisibility* before = screenVisibilityLocked();
 	unlinkWindow(window);
@@ -2435,7 +2745,7 @@ static WindowRef onScreenWindowBehind(WindowRef window)
 	pthread_mutex_lock(&g_lock);
 	for (struct OpaqueWindowPtr* w = window->next; w; w = w->next)
 	{
-		if (w->visible && !w->collapsed && !w->appHidden && !w->screen)
+		if (w->visible && !w->collapsed && !w->appHidden && !w->covered && !w->screen)
 		{
 			behind = w;
 			break;
@@ -2458,9 +2768,12 @@ static void orderWindowWithoutActivating(WindowRef window)
 		orderOnScreen(window);
 		return;
 	}
-	attachToOwner(window);
+	if (keepCovered(window))
+		return;
+	WindowRef before = attachToOwner(window);
 	if (CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderAbove, behind->cgsWindow) != kCGErrorSuccess)
 		CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderAbove, 0);
+	followNewAnchor(before);
 	if (!window->classic && !isFloating(window) && layerOfClass(window->windowClass) == 0)
 		ownWaitingFloatingWindows(window);
 }
@@ -2471,6 +2784,7 @@ void BringToFront(WindowRef window)
 	if (!IsValidWindowPtr(window))
 		return;
 
+	takeScreenWrites();
 	pthread_mutex_lock(&g_lock);
 	struct ScreenVisibility* before = screenVisibilityLocked();
 	unlinkWindow(window);
@@ -2486,6 +2800,7 @@ void SendBehind(WindowRef window, WindowRef behindWindow)
 	if (!IsValidWindowPtr(window))
 		return;
 
+	takeScreenWrites();
 	pthread_mutex_lock(&g_lock);
 	struct ScreenVisibility* before = screenVisibilityLocked();
 	unlinkWindow(window);
@@ -2769,6 +3084,7 @@ OSStatus CollapseWindow(WindowRef window, Boolean collapse)
 	if (window->collapsed == (bool) collapse)
 		return noErr;
 
+	takeScreenWrites();
 	struct ScreenVisibility* before = sharesScreen(window) ? screenVisibility() : NULL;
 
 	window->collapsed = collapse;
@@ -3767,6 +4083,9 @@ static OSStatus applyBounds(WindowRef window, const Rect* content, UInt32 flags)
 	// report of the same change is then not a change any more
 	window->appContent = now;
 	windowBoundsChanged(window, &now, flags);
+	// a window that is shown and then moved or sized past the anchor
+	if (window->visible && !window->collapsed && !window->appHidden && !window->covered && takesPlaceOfAnchor(window))
+		orderOnScreen(window);
 	return noErr;
 }
 
@@ -4514,6 +4833,11 @@ WindowRef GetWindowFromPort(CGrafPtr port)
 			found = w;
 			break;
 		}
+	}
+	for (struct OpaqueWindowPtr* w = g_foreignWindows; w && !found; w = w->next)
+	{
+		if (w->port == port)
+			found = w;
 	}
 	pthread_mutex_unlock(&g_lock);
 	return found;

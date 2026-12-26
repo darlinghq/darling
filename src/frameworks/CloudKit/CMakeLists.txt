@@ -279,6 +279,7 @@ add_separated_framework(CloudKit
         src/CKObject.m
         src/CKDiscoverUserIdentitiesOperation.m
         src/CKDiscoverUserIdentitiesOperationInfo.m
+        src/NSExpression+CloudKit.m
 
     DEPENDENCIES
         system

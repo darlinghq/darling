@@ -321,6 +321,7 @@ add_framework(Vision
         src/VNFaceLandmarkDetectorRevision2.m
         src/VNTrackRectangleRequest.m
         src/VNTrackObjectRequest.m
+        src/VNTrackLegacyFaceCoreObjectRequest.m
         src/VNCreateFaceprintRequestConfiguration.m
         src/VNCreateFaceprintRequest.m
         src/VNTracker.m

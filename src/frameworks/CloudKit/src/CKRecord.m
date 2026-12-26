@@ -58,6 +58,19 @@ static void CKValidateKey(NSString *key)
     }
 }
 
+// Names a field can't have: valueForKey: and subscripts give the record's own property, objectForKey: gives nil.
+// As on macOS 26.7.3.
+static BOOL CKIsReservedKey(NSString *key)
+{
+    static NSSet<NSString *> *reserved;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        reserved = [NSSet setWithObjects:@"recordType", @"recordID", @"recordChangeTag", @"creationDate", @"modificationDate",
+                    @"creatorUserRecordID", @"lastModifiedUserRecordID", @"changedKeys", @"allTokens", @"etag", nil];
+    });
+    return [reserved containsObject:key];
+}
+
 // The share's documented system fields (title, thumbnail, type) use reserved keys that the ordinary
 // key rules would reject; only a CKShare may set them.
 static BOOL CKIsShareSystemKey(CKRecord *record, NSString *key)
@@ -239,6 +252,8 @@ static id CKCopyValidatedValue(id value)
 {
     if (!CKIsShareSystemKey(self, key))
         CKValidateKey(key);
+    if (CKIsReservedKey(key))
+        CKRaiseInvalid(NSInvalidArgumentException, [NSString stringWithFormat:@"\"%@\" is a reserved key name", key]);
     if (object == nil) {
         [_values removeObjectForKey:key];
     } else {
@@ -250,12 +265,31 @@ static id CKCopyValidatedValue(id value)
 
 - (id<CKRecordValue>)objectForKeyedSubscript:(CKRecordFieldKey)key
 {
-    return [self objectForKey:key];
+    return [self valueForKey:key];
 }
 
 - (void)setObject:(id<CKRecordValue>)object forKeyedSubscript:(CKRecordFieldKey)key
 {
     [self setObject:object forKey:key];
+}
+
+// Key-value coding reads and writes the fields.
+- (void)setValue:(id)value forKey:(NSString *)key
+{
+    [self setObject:value forKey:key];
+}
+
+- (void)setNilValueForKey:(NSString *)key
+{
+    [self setObject:nil forKey:key];
+}
+
+- (id)valueForKey:(NSString *)key
+{
+    // Not all reserved names are properties here
+    if (CKIsReservedKey(key) && [self respondsToSelector:NSSelectorFromString(key)])
+        return [super valueForKey:key];
+    return [self objectForKey:key];
 }
 
 - (NSArray<CKRecordFieldKey> *)allKeys
