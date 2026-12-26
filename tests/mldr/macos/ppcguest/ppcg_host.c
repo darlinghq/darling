@@ -409,7 +409,7 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 		char path[1024];
 		int err = guest_path(a0, path, sizeof path);
 		if (err) return fail(cpu, err);
-		if (a2 && !guest_ok(a1, a2, GMEM_PROT_WRITE)) return fail(cpu, EFAULT);
+		if (a2 && (a2 > WINDOW_SIZE - (uint64_t)a1 || !guest_ok(a1, a2, GMEM_PROT_WRITE))) return fail(cpu, EFAULT);
 		n = readlink(path, a2 ? guest_ptr(a1, a2) : NULL, a2);
 		return n < 0 ? fail(cpu, errno) : succeed(cpu, (uint32_t)n);
 	}
@@ -437,7 +437,7 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 		return succeed(cpu, (uint32_t)issetugid());
 	case SYS_getentropy:
 		if (a1 > 256) return fail(cpu, EINVAL); /* matches live macOS 26.1 (man 2 getentropy is stale and documents EIO) */
-		if (a1 && !guest_ok(a0, a1, GMEM_PROT_WRITE)) return fail(cpu, EFAULT);
+		if (a1 && (a1 > WINDOW_SIZE - (uint64_t)a0 || !guest_ok(a0, a1, GMEM_PROT_WRITE))) return fail(cpu, EFAULT);
 		return getentropy(a1 ? guest_ptr(a0, a1) : NULL, a1) != 0 ? fail(cpu, errno) : succeed(cpu, 0);
 	case SYS_ioctl: {
 		/* Only the plain fd controls below; the number encodes direction and argument size. The arguments are big-endian ints (winsize: 4 shorts). */
@@ -448,7 +448,7 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 		if (a1 == TIOCGETA_) {
 			struct termios t;
 			if (ioctl(fd, TIOCGETA, &t) != 0) return fail(cpu, errno);
-			if (!guest_ok(a2, 44, GMEM_PROT_WRITE)) return fail(cpu, EFAULT);
+			if (44u > WINDOW_SIZE - (uint64_t)a2 || !guest_ok(a2, 44, GMEM_PROT_WRITE)) return fail(cpu, EFAULT);
 			uint8_t b[44];
 			put32(b + 0, (uint32_t)t.c_iflag);
 			put32(b + 4, (uint32_t)t.c_oflag);
