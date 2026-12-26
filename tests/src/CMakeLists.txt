@@ -124,6 +124,12 @@ foreach (entry IN ITEMS
 		"appkit_popup_button_bound_nil|cocotron/tests/appkit-popup-button-bound-nil.m|AppKit,Foundation|"
 		"coregraphics_image_mask_wide_pixels|cocotron/tests/coregraphics-image-mask-wide-pixels.c|ApplicationServices|"
 		"foundation_xml_namespaces|foundation/tests/xml-namespaces.m|Foundation|"
+		"appkit_popup_archiving|cocotron/tests/appkit-popup-archiving.m|AppKit,Foundation|"
+		"appkit_window_order_deferred_display|cocotron/tests/appkit-window-order-deferred-display.m|AppKit,Foundation|DISPLAY"
+		"coregraphics_parser_font|cocotron/tests/coregraphics-parser-font.c|CoreGraphics|"
+		"corefoundation_object_kind_functions|corefoundation/tests/object-kind-functions.m|Foundation,CoreFoundation|"
+		"foundation_declared_properties|foundation/tests/declared-properties.m|Foundation,CFNetwork|"
+		"coregraphics_private_fail_loud|cocotron/tests/coregraphics-private-fail-loud.c|CoreGraphics|"
 		"appkit_textfield_cell_interior|cocotron/tests/appkit-textfield-cell-interior.m|AppKit|DISPLAY"
 		"appkit_window_saved_frame_menu|cocotron/tests/appkit-window-saved-frame-menu.m|AppKit|DISPLAY"
 		"foundation_nsxpc_reply_leak|foundation/tests/nsxpc-reply-leak.m||"
@@ -168,6 +174,26 @@ foreach (entry IN ITEMS
 		endif()
 		add_test(NAME ${target} COMMAND ${runner} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+	endforeach()
+endforeach()
+
+# AppKit: the menu bar window of an application without windows. Each test is written for one backend and skips
+# itself on the other.
+foreach (arch IN ITEMS x86_64 i386)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+		continue()
+	endif()
+	set(target appkit_menu_bar_without_windows_${arch})
+	add_darling_executable(${target} ARCHS ${arch}
+		SOURCES ${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/appkit-menu-bar-without-windows.m)
+	target_link_libraries(${target} system objc Foundation AppKit)
+	foreach (backend IN ITEMS x11 wayland)
+		set(test appkit_menu_bar_without_windows_${backend}_${arch})
+		add_test(NAME ${test} COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER}
+			$<TARGET_FILE:${target}> ${backend})
+		set_tests_properties(${test} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 SKIP_REGULAR_EXPRESSION "^SKIP:")
+		# It checks application activation, which another test on the same display takes away.
+		set_tests_properties(${test} PROPERTIES RUN_SERIAL TRUE)
 	endforeach()
 endforeach()
 
