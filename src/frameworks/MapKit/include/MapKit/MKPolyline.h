@@ -17,8 +17,19 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef _MKPolyline_H_
+#define _MKPolyline_H_
 
-@interface MKPolyline : NSObject
+#import <MapKit/MKMultiPoint.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+@interface MKPolyline : MKMultiPoint
+
++ (instancetype)polylineWithCoordinates:(const CLLocationCoordinate2D *)coords count:(NSUInteger)count;
 
 @end
+
+NS_ASSUME_NONNULL_END
+
+#endif
