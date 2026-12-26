@@ -342,6 +342,7 @@
   "pfw-ShazamKitUI": {"dirs": ["src/private-frameworks/ShazamKitUI"], "deps": ["fw-ShazamKit"]},
   "pfw-SidecarCore": {"dirs": ["src/private-frameworks/SidecarCore"], "deps": []},
   "pfw-SkyLight": {"dirs": ["src/private-frameworks/SkyLight"], "deps": ["gui-cluster"]},
+  "pfw-SocialServices": {"dirs": ["src/private-frameworks/SocialServices"], "deps": []},
   "pfw-SoftLinking": {"dirs": ["src/private-frameworks/SoftLinking"], "deps": []},
   "pfw-SoftwareUpdate": {"dirs": ["src/private-frameworks/SoftwareUpdate"], "deps": []},
   "pfw-SpeechDictionary": {"dirs": ["src/private-frameworks/SpeechDictionary"], "deps": []},
