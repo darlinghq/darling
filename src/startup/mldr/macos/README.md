@@ -91,8 +91,8 @@ The host's own facts live in `host/`, one header per seam, each selecting on `__
 | `ha_page.h` | host page size | `gmem.h`, `dyld-port/launch.c`, `ppc_host.c` |
 | `ha_jit.h` | instruction-cache maintenance for written code | `gmem.c` |
 | `ha_abi.h` | the jump into a guest entry point | `dyld-port/launch.c` |
-| `ha_cpu.h` | CPU name (`HA_CPU_NAME`) | `ppc_host.c` |
-| `ha_emu.h` | the guest arch that runs natively (`HA_EMU_NATIVE_GUEST`); the engine matrix stays prose (plan 9.2) | `macho_map.c` (host row) |
+| `ha_cpu.h` | CPU name (`HA_CPU_NAME`) | `ppc_host.c`, `dmac/dmac.c` |
+| `ha_emu.h` | the guest arch that runs natively (`HA_EMU_NATIVE_GUEST`); the engine per guest is `dmac_engine_for` in `dmac/dmac_pick.c` | `macho_map.c` (host row), `dmac/dmac.c` |
 
 `ha_time.h` and `ha_tsd.h` do not exist yet: every timebase and TSD reader on this base is arm64 guest code (`libsystem`, `rt`), which is a guest fact and stays out of the seams. The first host-side reader adds the header.
 
@@ -107,19 +107,28 @@ reads the Mach-O header (thin or fat) of PROG, picks the engine, and `execv`s it
 status are the status. Build it with `dmac/build.sh`; tests are `tests/mldr/macos/dmac/{pick.sh,argv_test.sh,run.sh,libsys.sh,bundle.sh,corpora.sh,diff_test.sh}`,
 all run by `ci.sh`.
 
-- Engines come from `--engines`, `$DMAC_ENGINES` or `build-macos`: arm64 `dyld/out/test/launch` with `dyld`
-  (`--root` goes to `launch`), x86_64 and i386 `fex/fex_host --mode M`, ppc `ppc/build/ppcg_host`.
-  A missing engine exits 67 and names the build command. dmac never builds, searches PATH or uses Rosetta.
-- A fat file is tried in the order arm64, x86_64, i386, ppc; only the first row of a cputype counts and a defective
+- Engines come from `--engines`, `$DMAC_ENGINES` or `build-macos`. A guest of the host's own arch runs in-process,
+  every other one under an emulator host (`dmac_engine_for`, keyed on `HA_EMU_NATIVE_GUEST`):
+
+  | Guest | arm64 host | x86_64 host |
+  |---|---|---|
+  | arm64 | `dyld/out/test/launch` with `dyld` (`--root` goes to `launch`) | none yet (67) |
+  | x86_64 | `fex/fex_host --mode x86_64` | `dyld/out/test/launch` with `dyld` (no x86_64 guest dyld is built yet) |
+  | i386 | `fex/fex_host --mode i386` | none yet (67) |
+  | ppc | `ppc/build/ppcg_host` | `ppc/build/ppcg_host` (its build needs an arm64 host until Jit64 is wired) |
+
+  A missing engine exits 67 and names the build command, if a script builds it on this host. dmac never builds, searches PATH or uses Rosetta.
+- A fat file is tried native arch first, then in the order arm64, x86_64, i386, ppc, whether or not this host has an
+  engine for the slice; only the first row of a cputype counts and a defective
   row is an error, never a fallback. `--arch` forces one. arm64e is passed through to the launcher.
 - `fex_host` and `ppcg_host` stop a guest after 10 s with status 70; `--alarm S` changes it and
   `--print-engine` shows the exact argv and the default: a line `arch A`, then one `arg X` line per engine argument
   (engine, its options, the guest path, the guest's arguments), then a `note:` line for the default alarm.
 - Exit codes, each with a `dmac:` prefix on stderr (guests may exit 64-69 too; the prefix tells them apart):
-  64 usage (also `--libsystem` or `--alarm` on arm64, `--root` elsewhere, a PROG starting with `--`),
+  64 usage (also `--libsystem` or `--alarm` on a native guest, `--root` on an emulated one, a PROG starting with `--`),
   65 unrunnable (68k, PEF, ppc64, ELF, scripts, unknown cputype, no runnable slice), 66 malformed (truncated header,
   defective fat row, slice header that is not the row's arch or has the wrong byte order or width),
-  67 engine not found, 68 PROG unreadable, 69 `execv` failed, 71 bundle refused (70 is the engines' own fault status).
+  67 engine not found or none for this guest on this host, 68 PROG unreadable, 69 `execv` failed, 71 bundle refused (70 is the engines' own fault status).
 - A PROG that is a directory named `*.app` is a bundle: dmac reads `Contents/Info.plist` (XML), takes the top-level
   dict's `CFBundleExecutable` string and runs `<bundle as given>/Contents/MacOS/<name>` with the same arguments;
   that path is the guest's argv[0]. It exits 71 when the plist is missing, binary (convert it with `plutil -convert
@@ -154,7 +163,8 @@ all run by `ci.sh`.
   ci.sh output. `black` is the launch path as a user sees it: guest output, status and files through `dmac run` and
   dmac's documented exit codes and refusals (`run.sh`, `libsys.sh`, `bundle.sh`, `corpora.sh`), the acceptance set a
   replacement implementation must pass. `white` checks dmac's own implementation (`pick.sh`, `argv_test.sh`,
-  `docs_check.sh`, `diff_test.sh`, `probes.py`).
+  `docs_check.sh`, `diff_test.sh`, `probes.py`); on an arm64 host with Rosetta 2 it also builds dmac for x86_64 and
+  repeats `pick.sh` and `argv_test.sh` with it, which tests the host tool only, never a guest.
 
 ## Known limitations
 

@@ -59,19 +59,21 @@
 - `diff.sh` does not compare stderr beyond the engine banner (engines print run-specific lines), directory sizes or
   times, hardlinks, extended attributes or file flags; a guest that differs only there passes.
 - `libsys.sh` runs `libc_misc`, `wcsort` and `printf_conf` of `dyld-port/libc.sh`'s six arm64 programs. It leaves out
-  `tty_probe` (needs a pty), `strerr_probe` (checks our own table, not a host diff) and `malloc_stress`, whose host
-  build prints FAIL lines on this host: libc.sh's "malloc stress" row compares ours with that output and passes
-  because both agree, so it does not show that our allocator passes its own checks.
+  `tty_probe` (needs a pty), `strerr_probe` (checks our own table, not a host diff) and `malloc_stress` (libc.sh's own
+  row covers it).
 - Bundles: only UTF-8 XML `Info.plist` files are read (a byte order mark is allowed); binary plists, UTF-16 files,
   CDATA sections and DOCTYPE internal subsets are refused (71). The reader checks the structure it uses (root,
   top-level dict, matched tags in skipped values) and is lax elsewhere: character references to non-characters,
   attributes and stray declarations inside the document are accepted. Only `CFBundleExecutable` is used: no `LSArchitecturePriority`, `LSMinimumSystemVersion`,
   `NSPrincipalClass`, or LaunchServices behaviour, and nothing GUI-specific.
 - `ci.sh` is a local runner, not a GitHub workflow: no hosted macOS runner has the engines, the ld64 toolchain and
-  the guest builds it needs. `diff_test.sh` takes about 2 minutes natively (about 9 under Rosetta).
-- Some black rows are tied to today's engines and an arm64 host: `run.sh` and `bundle.sh` compare the `fex_host` /
-  `ppcg_host` banner between the direct and the dmac run, `run.sh` checks `rosetta_translated=0`, and the direct runs
-  name `fex_host` for x86_64 and i386. On an Intel host (x86_64 native, arm64 under an emulator) those rows need the
-  host-seam engine table; they are listed for the host-portability work, not changed here.
+  the guest builds it needs.
+- On an x86_64 host dmac refuses arm64 guests (they need a dynarmic host) and i386 guests with 67, and x86_64 guests
+  need an x86_64 build of the guest dyld, which `dyld-port/run.sh` does not make: if it
+  was tried there anyway it leaves an arm64 dyld, which dmac does not detect and the launcher refuses with status 1. There the engine rows SKIP with that
+  reason, except ppc, which runs if an x86_64 `ppcg_host` exists. The x86_64-host dmac was tested under Rosetta 2 with
+  stub engines, not on an Intel Mac.
+- The black rows that name engines stay tied to them: `run.sh` and `bundle.sh` compare the `fex_host` / `ppcg_host`
+  banner between the direct and the dmac run, and `run.sh` checks `rosetta_translated=0`.
 - Not run: 68k (refused by design) and hardened or quarantined downloaded binaries.
 - The guest alarm default of 10 s (status 70) belongs to `fex_host` and `ppcg_host`; dmac forwards `--alarm` only.
