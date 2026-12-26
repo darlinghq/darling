@@ -21,6 +21,7 @@
 #include <OpenGL/CGLContext.h>
 #undef _CGLContextObject
 #include <CoreFoundation/CFDictionary.h>
+#include <CoreFoundation/CFNumber.h>
 #include <CoreFoundation/CFRunLoop.h>
 #include <CoreFoundation/CFNotificationCenter.h>
 #include <sys/time.h>
@@ -742,6 +743,9 @@ struct _CGLContextObject {
     // initDefaultBuffers): 0 the context was never current, 1 it was first
     // made current without a drawable, 2 settled.
     int default_buffers;
+    // What the host chose as the draw and read buffers of the private pbuffer
+    // that stands in while there is no drawable.
+    GLint viewless_draw, viewless_read;
     struct _CGLContextObject *prev_active;
     struct _CGLContextObject *next_active;
     // Which thread the EGL context is bound to (see the thread hand-off
@@ -983,6 +987,7 @@ struct alternate_drawables {
 static void takeAlternateDrawables(CGLContextObj ctx, struct alternate_drawables *taken);
 static void releaseAlternateDrawables(CGLContextObj ctx, struct alternate_drawables *taken);
 static void destroyFullScreen(CGLContextObj ctx, CGSConnectionID connection, CGSWindowID window, EGLSurface surface);
+static CGLError setCurrentContext(CGLContextObj context);
 
 // The fullscreen window of a context, which a window surface given to the context replaces.
 struct fullscreen_drawable {
@@ -1060,7 +1065,13 @@ static EGLConfig *copyWindowConfigs(EGLDisplay display, EGLConfig like, EGLint *
 // surfaces of any config. EGL makes a surface for an X11 window only with a config of the window's visual. Mesa gives
 // its configs with an alpha channel the visual of ordinary windows too. NVIDIA's driver gives them only the visual with
 // alpha, so the config of our contexts, which has alpha, can't be the config of an ordinary window's surface.
+// A Wayland window has no visual, so our contexts keep their config there. Mesa (seen with 26.3) also crashes when a
+// context without a config flushes drawing done in a pbuffer on Wayland, as before a drawable is attached.
+// The test is for Wayland and not for anything but X11: a program that registered no window system keeps its context
+// on EGL's default display when it attaches an X11 window to it later, and that window can need another config.
 static int contextsNeedNoConfig(EGLDisplay display) {
+    if (registered_platform == EGL_PLATFORM_WAYLAND_KHR)
+        return 0;
     if (!extensionListHas(p_eglQueryString(display, EGL_EXTENSIONS), "EGL_KHR_no_config_context"))
         return 0;
     EGLint count = 0;
@@ -1139,6 +1150,9 @@ CGLError CGLSetSurface(CGLContextObj gl, CGSConnectionID cid, CGSWindowID wid, C
     gl->set_surface_window = wid;
     gl->set_surface_id = sid;
     pthread_mutex_unlock(&gl->lock);
+    // A context that is current draws into the new drawable from now on, not only after it is made current again
+    if (surf != EGL_NO_SURFACE && CGLGetCurrentContext() == gl)
+        setCurrentContext(gl);
     releaseAlternateDrawables(gl, &replaced);
     destroyFullScreen(gl, fullscreen.connection, fullscreen.window, fullscreen.surface);
     if (surf == EGL_NO_SURFACE)
@@ -2988,6 +3002,15 @@ static int sharesTextures(CGLContextObj a, CGLContextObj b) {
     return a == b || a->share_group == b->share_group;
 }
 
+// QUIRK: whether two contexts share objects: 1 for contexts of one share group (in either order, also when they share
+// through a third context, and for a context with itself) and 0 for others. A NULL context is no error: it shares with
+// no context. Not documented. Evidence: black-box observation on macOS 15.8.4, arm64 and x86_64 (tier 2); two NULL
+// contexts were not observed and give 0 here.
+// Test: tests/src/cgl_are_contexts_shared.c
+int CGLAreContextsShared(CGLContextObj a, CGLContextObj b) {
+    return a != NULL && b != NULL && sharesTextures(a, b);
+}
+
 static int contextIsSoftware(CGLContextObj context);
 
 // Whether rendering into the surface's DMA-BUF memory has to be finished before
@@ -3945,12 +3968,21 @@ static void restoreGLErrors(const struct gl_errors *saved) {
 // before it had one; a host EGL may instead keep them at GL_NONE then, so
 // that nothing drawn reaches the drawable (Mesa on Wayland does). They are
 // set when such a context first gets a drawable, unless they are no longer
-// GL_NONE.
+// GL_NONE. The private pbuffer of a drawable-less context (see
+// bindCurrentContext) is no drawable either: a host EGL may draw to it in
+// GL_FRONT (Mesa on Wayland does), which shows nothing in a window, so that
+// choice is replaced the same way.
 static void initDefaultBuffers(CGLContextObj context, EGLSurface surface) {
     if (context->default_buffers == 2)
         return;
-    if (surface == EGL_NO_SURFACE) {
+    if (surface == EGL_NO_SURFACE || surface == context->fallback_pbuffer) {
+        int first = context->default_buffers == 0;
+        // Set first: the queries below may bind the context again.
         context->default_buffers = 1;
+        if (surface != EGL_NO_SURFACE && first) {
+            glGetIntegerv(GL_DRAW_BUFFER, &context->viewless_draw);
+            glGetIntegerv(GL_READ_BUFFER, &context->viewless_read);
+        }
         return;
     }
     int first_without_drawable = context->default_buffers == 1;
@@ -3974,9 +4006,9 @@ static void initDefaultBuffers(CGLContextObj context, EGLSurface surface) {
     GLint draw = GL_NONE, read = GL_NONE;
     glGetIntegerv(GL_DRAW_BUFFER, &draw);
     glGetIntegerv(GL_READ_BUFFER, &read);
-    if (draw == GL_NONE)
+    if (draw == GL_NONE || draw == context->viewless_draw)
         glDrawBuffer(buffer);
-    if (read == GL_NONE)
+    if (read == GL_NONE || read == context->viewless_read)
         glReadBuffer(buffer);
     if (framebuffers[0] != 0)
         host_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint) framebuffers[0]);
@@ -3984,6 +4016,154 @@ static void initDefaultBuffers(CGLContextObj context, EGLSurface surface) {
         host_glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint) framebuffers[1]);
     restoreGLErrors(&saved);
 }
+
+#ifndef __ppc__
+// An EGL image of a pitch-linear DMA-BUF of one plane at offset 0 or later.
+static EGLImageKHR importLinear(EGLDisplay display, enum dmabuf_import support, uint32_t fourcc,
+                                GLsizei width, GLsizei height, const _IOSurfaceDMABuf *buffer) {
+    EGLint attributes[] = {
+        EGL_WIDTH, width,
+        EGL_HEIGHT, height,
+        EGL_LINUX_DRM_FOURCC_EXT, (EGLint) fourcc,
+        EGL_DMA_BUF_PLANE0_FD_EXT, buffer->fd,
+        EGL_DMA_BUF_PLANE0_OFFSET_EXT, (EGLint) buffer->offset,
+        EGL_DMA_BUF_PLANE0_PITCH_EXT, (EGLint) buffer->bytesPerRow,
+        // Without the modifier extension, the driver assumes a linear
+        // layout for memory that has no layout of its own.
+        EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT, (EGLint) (CGL_DRM_FORMAT_MOD_LINEAR & 0xffffffff),
+        EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT, (EGLint) (CGL_DRM_FORMAT_MOD_LINEAR >> 32),
+        EGL_NONE,
+    };
+    if (support != DMABUF_IMPORT_WITH_MODIFIERS)
+        attributes[12] = EGL_NONE;
+
+    return p_eglCreateImageKHR(display, EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT, NULL, attributes);
+}
+
+// Some drivers import a linear image whose rows are not aligned as their
+// render targets have to be, and then drop everything drawn into it, with no
+// GL error (seen with Mesa's nouveau on a Maxwell GPU: rows of 832 or 1216
+// bytes, not of 768, 896 or 1280). No query tells the alignment, so it is
+// tried once per display: a small surface whose row length has the same
+// alignment is cleared through an import, and its memory is read. That is done
+// in a context of its own, so none of the application's GL state is touched.
+// Rows aligned to CGL_PITCH_ALWAYS_USABLE bytes satisfy every driver.
+#define CGL_PITCH_ALWAYS_USABLE 256
+#define CGL_PITCH_PROBE_HEIGHT 4
+
+static IOSurfaceRef createProbeSurface(int bytesPerRow) {
+    int values[] = { bytesPerRow / 4, CGL_PITCH_PROBE_HEIGHT, 4, bytesPerRow, 'BGRA' };
+    const void *keys[] = { kIOSurfaceWidth, kIOSurfaceHeight, kIOSurfaceBytesPerElement,
+        kIOSurfaceBytesPerRow, kIOSurfacePixelFormat };
+    const void *numbers[5];
+    for (int i = 0; i < 5; i++)
+        numbers[i] = CFNumberCreate(NULL, kCFNumberIntType, &values[i]);
+    CFDictionaryRef properties = CFDictionaryCreate(NULL, keys, numbers, 5,
+        &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    IOSurfaceRef surface = IOSurfaceCreate(properties);
+    CFRelease(properties);
+    for (int i = 0; i < 5; i++)
+        CFRelease(numbers[i]);
+    return surface;
+}
+
+// Returns 0 only if drawing through the import was seen to be lost.
+static int probeRenderPitch(CGLContextObj context, enum dmabuf_import support, int alignment) {
+    EGLDisplay display = context->egl_display;
+    EGLContext (*currentContext)(void) = (void *) p_eglGetProcAddress("eglGetCurrentContext");
+    EGLSurface (*currentSurface)(EGLint) = (void *) p_eglGetProcAddress("eglGetCurrentSurface");
+    void (*genTextures)(GLsizei, GLuint *) = (void *) p_eglGetProcAddress("glGenTextures");
+    void (*bindTexture)(GLenum, GLuint) = (void *) p_eglGetProcAddress("glBindTexture");
+    void (*genFramebuffers)(GLsizei, GLuint *) = (void *) p_eglGetProcAddress("glGenFramebuffers");
+    void (*bindFramebuffer)(GLenum, GLuint) = (void *) p_eglGetProcAddress("glBindFramebuffer");
+    void (*framebufferTexture)(GLenum, GLenum, GLenum, GLuint, GLint) =
+        (void *) p_eglGetProcAddress("glFramebufferTexture2D");
+    void (*clearColor)(GLfloat, GLfloat, GLfloat, GLfloat) = (void *) p_eglGetProcAddress("glClearColor");
+    void (*clear)(GLbitfield) = (void *) p_eglGetProcAddress("glClear");
+    void (*finish)(void) = (void *) p_eglGetProcAddress("glFinish");
+    EGLDisplay (*currentDisplay)(void) = (void *) p_eglGetProcAddress("eglGetCurrentDisplay");
+    if (!currentContext || !currentSurface || !currentDisplay || !genTextures || !bindTexture || !genFramebuffers
+        || !bindFramebuffer || !framebufferTexture || !clearColor || !clear || !finish)
+        return 1;
+
+    int usable = 1, cleared = 0;
+    // A row length whose lowest set bit is the alignment in question.
+    IOSurfaceRef surface = createProbeSurface(2 * CGL_PITCH_ALWAYS_USABLE + alignment);
+    if (surface == NULL)
+        return 1;
+    _IOSurfaceDMABuf buffer = { .version = _IOSURFACE_DMABUF_VERSION };
+    p_eglBindAPI(EGL_OPENGL_API);
+    EGLContext previous = currentContext();
+    EGLDisplay previousDisplay = previous != EGL_NO_CONTEXT ? currentDisplay() : display;
+    EGLSurface draw = currentSurface(EGL_DRAW), read = currentSurface(EGL_READ);
+    EGLContext probe = p_eglCreateContext(display,
+        contextsNeedNoConfig(display) ? EGL_NO_CONFIG_KHR : context->egl_config, EGL_NO_CONTEXT, NULL);
+    if (probe != EGL_NO_CONTEXT && _IOSurfaceGetDMABuf(surface, 0, &buffer)
+        && p_eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, probe)) {
+        EGLImageKHR image = importLinear(display, support, CGL_DRM_FORMAT_ARGB8888,
+            (GLsizei) (buffer.bytesPerRow / 4), CGL_PITCH_PROBE_HEIGHT, &buffer);
+        if (image != EGL_NO_IMAGE_KHR) {
+            GLuint texture = 0, framebuffer = 0;
+            genTextures(1, &texture);
+            bindTexture(GL_TEXTURE_2D, texture);
+            p_glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, image);
+            genFramebuffers(1, &framebuffer);
+            bindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+            framebufferTexture(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+            clearColor(1, 1, 1, 1);
+            clear(GL_COLOR_BUFFER_BIT);
+            finish();
+            cleared = 1;
+            p_eglDestroyImageKHR(display, image);
+        }
+        p_eglMakeCurrent(previousDisplay, draw, read, previous);
+    }
+    // The memory is read with the caller's context current again: a lock runs
+    // the framework's write-back, which looks at the current context.
+    if (cleared && IOSurfaceLock(surface, kIOSurfaceLockReadOnly, NULL) == kIOReturnSuccess) {
+        usable = *(const uint32_t *) IOSurfaceGetBaseAddress(surface) == 0xffffffff;
+        IOSurfaceUnlock(surface, kIOSurfaceLockReadOnly, NULL);
+    }
+    // The texture and the framebuffer go with the context.
+    if (probe != EGL_NO_CONTEXT)
+        p_eglDestroyContext(display, probe);
+    CFRelease(surface);
+    return usable;
+}
+
+struct render_pitch_answer {
+    EGLDisplay display;
+    int alignment;
+    int usable;
+};
+#define RENDER_PITCH_ANSWERS 32
+static struct render_pitch_answer g_renderPitchAnswers[RENDER_PITCH_ANSWERS];
+static size_t g_renderPitchAnswerCount;
+static pthread_mutex_t g_renderPitchMutex = PTHREAD_MUTEX_INITIALIZER;
+
+// Whether the driver draws into a linear image with rows of bytesPerRow bytes.
+static int renderPitchUsable(CGLContextObj context, enum dmabuf_import support, size_t bytesPerRow) {
+    int alignment = (int) (bytesPerRow & -bytesPerRow);
+    if (alignment >= CGL_PITCH_ALWAYS_USABLE || alignment < 4)
+        return 1;
+
+    EGLDisplay display = context->egl_display;
+    pthread_mutex_lock(&g_renderPitchMutex);
+    for (size_t i = 0; i < g_renderPitchAnswerCount; i++) {
+        if (g_renderPitchAnswers[i].display == display && g_renderPitchAnswers[i].alignment == alignment) {
+            int usable = g_renderPitchAnswers[i].usable;
+            pthread_mutex_unlock(&g_renderPitchMutex);
+            return usable;
+        }
+    }
+    int usable = probeRenderPitch(context, support, alignment);
+    if (g_renderPitchAnswerCount < RENDER_PITCH_ANSWERS)
+        g_renderPitchAnswers[g_renderPitchAnswerCount++] =
+            (struct render_pitch_answer) { display, alignment, usable };
+    pthread_mutex_unlock(&g_renderPitchMutex);
+    return usable;
+}
+#endif
 
 // Makes an EGL image of width x height pixels of the plane's memory in DRM
 // format fourcc, or returns EGL_NO_IMAGE_KHR.
@@ -4013,24 +4193,11 @@ static EGLImageKHR createPlaneImage(CGLContextObj context, uint32_t fourcc, GLsi
     // that does not export per plane) is left to the CPU copy.
     if (buffer.offset != 0)
         return EGL_NO_IMAGE_KHR;
+    // The surface is then copied, as where nothing can be imported.
+    if (!renderPitchUsable(context, support, buffer.bytesPerRow))
+        return EGL_NO_IMAGE_KHR;
 
-    EGLint attributes[] = {
-        EGL_WIDTH, width,
-        EGL_HEIGHT, height,
-        EGL_LINUX_DRM_FOURCC_EXT, (EGLint) fourcc,
-        EGL_DMA_BUF_PLANE0_FD_EXT, buffer.fd,
-        EGL_DMA_BUF_PLANE0_OFFSET_EXT, (EGLint) buffer.offset,
-        EGL_DMA_BUF_PLANE0_PITCH_EXT, (EGLint) buffer.bytesPerRow,
-        // Without the modifier extension, the driver assumes a linear
-        // layout for memory that has no layout of its own.
-        EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT, (EGLint) (CGL_DRM_FORMAT_MOD_LINEAR & 0xffffffff),
-        EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT, (EGLint) (CGL_DRM_FORMAT_MOD_LINEAR >> 32),
-        EGL_NONE,
-    };
-    if (support != DMABUF_IMPORT_WITH_MODIFIERS)
-        attributes[12] = EGL_NONE;
-
-    return p_eglCreateImageKHR(context->egl_display, EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT, NULL, attributes);
+    return importLinear(context->egl_display, support, fourcc, width, height, &buffer);
 }
 #endif
 
