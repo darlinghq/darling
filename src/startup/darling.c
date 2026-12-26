@@ -604,6 +604,19 @@ int main(int argc, char ** argv)
 				if (stoppedCount != 0)
 					return stoppedCount < 0 ? 1 : 0;
 			}
+
+			// The container the socket above finds runs for this prefix, but not in this
+			// process's PID namespace, so nothing here can end it: a container is ended through
+			// the processes of its pid namespace, or through launchd, and neither is visible.
+			// Saying so is better than claiming that there is no container.
+			if (g_mode == LAUNCHER_MODE_NONROOT && launcherPrefixSocketAnswers(prefix, SHELLSPAWN_SOCKPATH, 0))
+			{
+				fprintf(stderr, "A Darling container of %s is running outside this process's PID namespace (a Flatpak\n"
+					"application sandbox or a container), and this cannot stop it. Stop the run that started it,\n"
+					"or let the sandbox that owns it exit.\n", prefix);
+				return 1;
+			}
+
 			fprintf(stderr, "Darling container is not running\n");
 			return 1;
 		}
@@ -785,52 +798,71 @@ int main(int argc, char ** argv)
 		char socketPath[4096];
 		
 		snprintf(socketPath, sizeof(socketPath), "%s"  SHELLSPAWN_SOCKPATH, prefix);
-		
-		// A stale socket in the user's prefix; remove it as the user, so that a
-		// prefix path changed under us cannot make root remove anything else.
-		useInvokingIds();
-		unlink(socketPath);
-		restoreRootIds();
-		
+
 		useInvokingIds();
 		g_prefixWasUsed = launcherPrefixWasUsed(prefix);
 		restoreRootIds();
 
-		setupWorkdir();
-		pidInit = spawnInitProcess();
-		putInitPid(pidInit);
+		// A container can be running for this prefix without being in this process's PID namespace:
+		// every Flatpak application sandbox gets a fresh one for each `flatpak run`, so the
+		// darlingserver the run before started is not in /proc here and the pid file it wrote names
+		// nothing, while the socket it made is in the prefix, which both sandboxes share. The
+		// non-root mode has no namespace to join, so a container that answers there is this
+		// prefix's container: it is used as it is, instead of starting a second one, which would
+		// take the prefix's sockets and its shared memory from the first. The root and rootless
+		// modes reach their container only by joining its namespaces, which needs the pid, so they
+		// keep starting one.
+		if (g_mode == LAUNCHER_MODE_NONROOT && launcherPrefixSocketAnswers(prefix, SHELLSPAWN_SOCKPATH, 0))
+		{
+			fprintf(stderr, "A Darling container of %s is running outside this process's PID namespace; using it\n", prefix);
+		}
+		else
+		{
+			// A stale socket in the user's prefix; remove it as the user, so that a
+			// prefix path changed under us cannot make root remove anything else.
+			useInvokingIds();
+			unlink(socketPath);
+			restoreRootIds();
 		
-		// Look for shellspawn's socket with the user's ids (access() checks the real uid, 0); nothing
-		// in the container can run without the server, so its exit ends the wait.
-		int serverStatus;
-		useInvokingIds();
-		enum launcher_socket_wait waited = launcherWaitForServerSocket(socketPath, pidInit, 60 * 1000, &serverStatus);
-		int waitError = errno;
-		restoreRootIds();
+			setupWorkdir();
+			pidInit = spawnInitProcess();
+			putInitPid(pidInit);
+		
+			// Look for shellspawn's socket with the user's ids (access() checks the real uid, 0); nothing
+			// in the container can run without the server, so its exit ends the wait.
+			int serverStatus;
+			useInvokingIds();
+			enum launcher_socket_wait waited = launcherWaitForServerSocket(socketPath, pidInit, 60 * 1000, &serverStatus);
+			int waitError = errno;
+			restoreRootIds();
 
-		if (waited == LAUNCHER_SOCKET_SERVER_EXITED)
-		{
-			reportServerExit("before shellspawn started in the container", serverStatus);
-			fprintf(stderr, "A launchd of this container may still be running; run 'darling shutdown' before trying again.\n");
-			return 1;
-		}
-		if (waited == LAUNCHER_SOCKET_WAIT_FAILED)
-		{
-			fprintf(stderr, "Cannot wait for darlingserver: %s\n", strerror(waitError));
-			return 1;
-		}
-		if (waited != LAUNCHER_SOCKET_READY)
-		{
-			fprintf(stderr, "Timed out waiting for shellspawn in container\n");
-			return 1;
+			if (waited == LAUNCHER_SOCKET_SERVER_EXITED)
+			{
+				reportServerExit("before shellspawn started in the container", serverStatus);
+				fprintf(stderr, "A launchd of this container may still be running; run 'darling shutdown' before trying again.\n");
+				return 1;
+			}
+			if (waited == LAUNCHER_SOCKET_WAIT_FAILED)
+			{
+				fprintf(stderr, "Cannot wait for darlingserver: %s\n", strerror(waitError));
+				return 1;
+			}
+			if (waited != LAUNCHER_SOCKET_READY)
+			{
+				fprintf(stderr, "Timed out waiting for shellspawn in container\n");
+				return 1;
+			}
 		}
 	}
+
 	unlockContainerStart(startLock);
 	unlockContainerStart(prefixLock);
 
 	// A container belongs to the mode that started it. Talking to the shellspawn of one started in
 	// another mode would give a shell with the wrong ids and mounts, so refuse and ask to stop it.
-	if (!privilegedMode())
+	// A container that only the socket above found has no pid here to examine: the non-root mode is
+	// the only one that uses it, and it has no ids or mounts of its own that could be wrong.
+	if (!privilegedMode() && pidInit != 0)
 		refuseContainerOfAnotherMode(pidInit);
 
 #if USE_LINUX_4_11_HACK
