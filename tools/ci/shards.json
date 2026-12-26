@@ -286,6 +286,7 @@
   "pfw-ProtocolBuffer": 2,
   "pfw-PubSub": 2,
   "pfw-QueryParser": 1,
+  "pfw-RTCReporting": 0,
   "pfw-RTTUtilities": 2,
   "pfw-RecapPerformanceTesting": 3,
   "pfw-RemoteServiceDiscovery": 1,
