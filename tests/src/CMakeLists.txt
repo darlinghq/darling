@@ -636,6 +636,25 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftWidgetKit AND "x86_64" IN_LIST DARLING
 	set_tests_properties(widgetkit_values_x86_64 widgetkit_values_catalyst_x86_64 PROPERTIES TIMEOUT 120)
 endif()
 
+# The Swift API of TelephonyUtilities
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftTelephonyUtilities AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(telephonyutilities_swift_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/telephonyutilities_swift.swift"
+		MODULES Foundation TelephonyUtilities)
+	add_darling_executable(telephonyutilities_swift_x86_64 ARCHS x86_64 SOURCES ${telephonyutilities_swift_test_OBJECT})
+	set_target_properties(telephonyutilities_swift_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET telephonyutilities_swift_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+	add_dependencies(telephonyutilities_swift_x86_64 swiftTelephonyUtilities swiftFoundation)
+	target_link_libraries(telephonyutilities_swift_x86_64 swiftTelephonyUtilities Foundation objc
+		"${swift_dir}/libswiftCore.dylib" swiftFoundation)
+	add_test(NAME telephonyutilities_swift_x86_64
+		COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:telephonyutilities_swift_x86_64>)
+	set_tests_properties(telephonyutilities_swift_x86_64 PROPERTIES TIMEOUT 120)
+endif()
+
 # The weakly imported Swift API of the system frameworks
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET Accessibility_x86_64)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
@@ -1738,3 +1757,6 @@ darling_guest_test(screencapturekit_stream_outputs DISPLAY ARCHS x86_64 LIBRARIE
 
 # CommonCrypto: one buffer for CCCrypt input and output
 darling_guest_test(commoncrypto_cbc_in_place)
+
+# Constants that a single app of macOS imports
+darling_guest_test(single_app_constants LIBRARIES CoreBluetooth UserNotifications Vision Foundation)
