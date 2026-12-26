@@ -507,7 +507,6 @@ OSErr followAliasFile(const FSRef* ref, bool isLink, FSRef* target, std::string*
 	OSErr err = FSOpenResourceFile(ref, forkName.length, forkName.unicode, fsRdPerm, &refNum);
 	if (err != noErr)
 		return eofErr;
-	UseResFile(refNum);
 	Handle record = Get1Resource('alis', 0);
 	if (record == NULL)
 	{

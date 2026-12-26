@@ -16160,6 +16160,7 @@ static OSErr open_resource_fork(const FSRef *ref,
                                 ResFileRefNum *refNum)
 {
     OSErr err;
+    ResFileRefNum current = CurResFile();
 
     /* A write-only resource file is opened without its resource map, so
      * every writing permission reads and writes. */
@@ -16171,6 +16172,9 @@ static OSErr open_resource_fork(const FSRef *ref,
     if (permission == fsCurPerm && err != noErr && err != eofErr)
         err = FSOpenResourceFile(ref, name->length, name->unicode,
                                  fsRdPerm, refNum);
+    /* The program's current resource file stays the current one. */
+    if (err == noErr)
+        UseResFile(current);
     return err;
 }
 

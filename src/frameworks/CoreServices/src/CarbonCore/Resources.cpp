@@ -326,10 +326,7 @@ ResFileRefNum FSOpenResFile(const FSRef* ref, SInt8 permissions)
 	OSErr err = FSOpenResourceFile(ref, forkName.length, forkName.unicode, permissions, &refNum);
 
 	g_lastError = err;
-	if (err != noErr)
-		return kResFileNotOpened;
-	UseResFile(refNum);
-	return refNum;
+	return err == noErr ? refNum : kResFileNotOpened;
 }
 
 // Called with g_resourcesLock held. The caller retains ownership if insertion fails.
@@ -380,9 +377,15 @@ OSErr FSOpenResourceFile(const FSRef* ref, UniCharCount forkNameLength, const Un
 			throw fsSpecError(errno);
 
 		auto resources = std::make_unique<Resources>(path, permissions, resourceFork);
-		std::unique_lock<std::mutex> l(g_resourcesLock);
-		*refNum = kResFileNotOpened;
-		return registerResourceFile(resources, *refNum);
+		{
+			std::unique_lock<std::mutex> l(g_resourcesLock);
+			*refNum = kResFileNotOpened;
+			rv = registerResourceFile(resources, *refNum);
+		}
+		// The file becomes the current resource file, as with FSOpenResFile (macOS 10.14.4, i386; test: carbonlib_legacy_calls)
+		if (rv == noErr)
+			UseResFile(*refNum);
+		return rv;
 	}
 	catch (OSErr e)
 	{
@@ -542,10 +545,7 @@ OSErr FSOpenResourceFileMapped(const FSRef* ref, UniCharCount forkNameLength, co
 	if (mappedData)
 		*mappedData = nullptr;
 
-	OSErr err = FSOpenResourceFile(ref, forkNameLength, forkName, fsRdPerm, refNum);
-	if (err == noErr)
-		UseResFile(*refNum);
-	return err;
+	return FSOpenResourceFile(ref, forkNameLength, forkName, fsRdPerm, refNum);
 }
 
 // Mapped resource-fork SPI. Forks are not mapped here, so these report no resources.
@@ -594,7 +594,31 @@ void LMSetResErr(SInt16 value)
 	g_lastError = value;
 }
 
-// Creates an empty file named `name` in `parentDir` (its resource fork starts out empty);
+// Gives a file that has no resource fork the fork of a resource file without resources: a header of 256 bytes and a map of no types
+static OSErr writeEmptyResourceFork(const char* path)
+{
+	if (getxattr(path, "com.apple.ResourceFork", NULL, 0, 0, 0) >= 0)
+		return noErr;
+
+	uint8_t fork[286];
+	memset(fork, 0, sizeof(fork));
+	// header: offset of the data (256), offset of the map (256), length of the data (0), length of the map (30)
+	fork[2] = 1;
+	fork[6] = 1;
+	fork[15] = 30;
+	// the map: a copy of the header, then the next map, the file reference and the attributes (all 0), the
+	// offset of the type list (28) and of the name list (30) from the start of the map, and the count of
+	// types less one (-1)
+	memcpy(fork + 256, fork, 16);
+	fork[281] = 28;
+	fork[283] = 30;
+	fork[284] = fork[285] = 0xFF;
+	if (setxattr(path, "com.apple.ResourceFork", fork, sizeof(fork), 0, 0) != 0)
+		return ioErr;
+	return noErr;
+}
+
+// Creates an empty file named `name` in `parentDir` (its resource fork holds an empty resource map);
 // the result is reported through ResError().
 void FSCreateResFile(const FSRef* parentDir, UniCharCount nameLength, const UniChar* name,
 	FSCatalogInfoBitmap whichInfo, const FSCatalogInfo* catalogInfo, FSRef* newRef, FSSpecPtr newSpec)
@@ -668,11 +692,19 @@ void FSCreateResFile(const FSRef* parentDir, UniCharCount nameLength, const UniC
 		::fchmod(fd, mode); // not reduced by the umask, like FSSetCatalogInfo
 	::close(fd);
 
-	if (newRef)
-		FSPathMakeRef((const uint8_t*) path.c_str(), newRef, nullptr);
+	FSRef made;
+	OSErr err = writeEmptyResourceFork(path.c_str());
+	if (err == noErr && (newRef || newSpec))
+		err = (OSErr) FSPathMakeRef((const uint8_t*) path.c_str(), &made, nullptr);
+	if (err == noErr && newRef)
+		*newRef = made;
 	if (newSpec)
-		memset(newSpec, 0, sizeof(*newSpec)); // FSSpecs aren't supported; don't leave it uninitialized
-	g_lastError = noErr;
+	{
+		memset(newSpec, 0, sizeof(*newSpec));
+		if (err == noErr)
+			err = FSGetCatalogInfo(&made, kFSCatInfoNone, nullptr, nullptr, newSpec, nullptr);
+	}
+	g_lastError = err;
 }
 
 ResFileRefNum HomeResFile(Handle resource)
@@ -1098,24 +1130,8 @@ void FSpCreateResFile(const FSSpec* spec, OSType creator, OSType fileType, Scrip
 		err = FSpMakeFSRef(spec, &ref);
 	if (err == noErr)
 		err = FSRefMakePath(&ref, (UInt8*) path, sizeof(path));
-	if (err == noErr && getxattr(path, "com.apple.ResourceFork", NULL, 0, 0, 0) < 0)
-	{
-		uint8_t fork[286];
-		memset(fork, 0, sizeof(fork));
-		// header: offset of the data (256), offset of the map (256), length of the data (0), length of the map (30)
-		fork[2] = 1;
-		fork[6] = 1;
-		fork[15] = 30;
-		// the map: a copy of the header, then the next map, the file reference and the attributes (all 0), the
-		// offset of the type list (28) and of the name list (30) from the start of the map, and the count of
-		// types less one (-1)
-		memcpy(fork + 256, fork, 16);
-		fork[281] = 28;
-		fork[283] = 30;
-		fork[284] = fork[285] = 0xFF;
-		if (setxattr(path, "com.apple.ResourceFork", fork, sizeof(fork), 0, 0) != 0)
-			err = ioErr;
-	}
+	if (err == noErr)
+		err = writeEmptyResourceFork(path);
 	g_lastError = (OSErr) err;
 }
 
