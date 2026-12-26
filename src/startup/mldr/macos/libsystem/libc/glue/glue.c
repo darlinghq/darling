@@ -133,6 +133,7 @@ int isatty(int fd)
 }
 
 size_t __ctype_get_mb_cur_max(void) { return 4; } // UTF-8 only, no locales
+const char *__lctrans_cur(const char *msg) { return msg; }
 
 #if defined(__ppc__) || defined(__powerpc__)
 /* Mirrors libsystem_dyld.c:53-116 because PPC does not link libsystem_dyld.c. */

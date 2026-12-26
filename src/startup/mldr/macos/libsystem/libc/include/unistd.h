@@ -16,8 +16,12 @@ ssize_t write(int, const void *, size_t);
 int close(int);
 off_t lseek(int, off_t, int);
 int unlink(const char *);
+int rmdir(const char *);
 int isatty(int);
 pid_t getpid(void);
 void _exit(int) __attribute__((__noreturn__));
+int getopt(int, char *const *, const char *);
+extern char *optarg;
+extern int optind, opterr, optopt, optreset;
 extern char **environ;
 #endif

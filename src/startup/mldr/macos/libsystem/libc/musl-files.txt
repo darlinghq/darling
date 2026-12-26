@@ -137,3 +137,11 @@ src/stdio/perror.c
 src/stdio/__stdio_exit.c
 src/stdlib/qsort_nr.c
 src/math/copysign.c
+src/stdio/vfscanf.c
+src/stdio/vsscanf.c
+src/stdio/sscanf.c
+src/stdio/scanf.c
+src/stdio/fscanf.c
+src/stdio/vscanf.c
+src/multibyte/mbsinit.c
+src/misc/getopt.c
