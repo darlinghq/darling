@@ -38,7 +38,9 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreFoundation/CFRuntime.h>
 #include <dispatch/dispatch.h>
+#include "od_api_client.h"
 #include "od_passwd_file.h"
+#include <opendirectory/odutils.h>
 
 #include <errno.h>
 #include <grp.h>
@@ -197,6 +199,19 @@ static void setError(CFErrorRef* error, CFIndex code)
 		*error = CFErrorCreate(kCFAllocatorDefault, kODErrorDomainFramework, code, NULL);
 }
 
+static void setErrorText(CFErrorRef* error, CFIndex code, CFStringRef text)
+{
+	if (error == NULL)
+		return;
+	CFDictionaryRef info = text != NULL
+			? CFDictionaryCreate(kCFAllocatorDefault, (const void**) &kCFErrorLocalizedDescriptionKey, (const void**) &text, 1,
+				&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks)
+			: NULL;
+	*error = CFErrorCreate(kCFAllocatorDefault, kODErrorDomainFramework, code, info);
+	if (info != NULL)
+		CFRelease(info);
+}
+
 static void clearError(CFErrorRef* error)
 {
 	if (error != NULL)
@@ -208,18 +223,28 @@ static CFStringRef createString(const char* s)
 	return CFStringCreateWithCString(kCFAllocatorDefault, s, kCFStringEncodingUTF8);
 }
 
-// Returns a malloc'ed UTF-8 copy of the string
+// Returns a malloc'ed UTF-8 copy of the string, rejecting conversion failures and embedded NULs.
 static char* copyCString(CFStringRef s)
 {
 	if (!isA(s, CFStringGetTypeID()))
 		return NULL;
 
-	CFIndex max = CFStringGetMaximumSizeForEncoding(CFStringGetLength(s), kCFStringEncodingUTF8) + 1;
-	char* buffer = malloc(max);
-	if (buffer != NULL && !CFStringGetCString(s, buffer, max, kCFStringEncodingUTF8))
+	CFIndex slen = CFStringGetLength(s);
+	CFIndex max = CFStringGetMaximumSizeForEncoding(slen, kCFStringEncodingUTF8) + 1;
+	CFIndex used = 0;
+	char* buffer = malloc((size_t) max);
+	if (buffer == NULL)
+		return NULL;
+	if (CFStringGetBytes(s, CFRangeMake(0, slen), kCFStringEncodingUTF8, 0, false, (UInt8*) buffer, max - 1, &used) != slen)
 	{
 		free(buffer);
-		buffer = NULL;
+		return NULL;
+	}
+	buffer[used] = '\0';
+	if (strlen(buffer) != (size_t) used)
+	{
+		free(buffer);
+		return NULL;
 	}
 	return buffer;
 }
@@ -264,15 +289,20 @@ static bool isSupportedRecordType(CFTypeRef type)
 	return isRecordType(type, kODRecordTypeUsers) || isRecordType(type, kODRecordTypeGroups);
 }
 
+static void addRecordMeta(CFMutableDictionaryRef attributes, CFStringRef recordType)
+{
+	addValue(attributes, kODAttributeTypeRecordType, CFStringCreateCopy(kCFAllocatorDefault, recordType));
+	// Records found through the search node also live in the local node.
+	addValue(attributes, kODAttributeTypeMetaNodeLocation, CFStringCreateCopy(kCFAllocatorDefault, LOCAL_NODE_NAME));
+}
+
 static ODRecordRef createRecord(CFStringRef recordType, CFMutableDictionaryRef attributes, const char* name)
 {
 	struct __ODRecord* record = createInstance(kCFAllocatorDefault, &recordTypeID, sizeof(struct __ODRecord));
 	if (record == NULL)
 		return NULL;
 
-	addValue(attributes, kODAttributeTypeRecordType, CFStringCreateCopy(kCFAllocatorDefault, recordType));
-	// Records found through the search node also live in the local node.
-	addValue(attributes, kODAttributeTypeMetaNodeLocation, CFStringCreateCopy(kCFAllocatorDefault, LOCAL_NODE_NAME));
+	addRecordMeta(attributes, recordType);
 
 	record->uid = -1;
 	record->recordType = CFStringCreateCopy(kCFAllocatorDefault, recordType);
@@ -554,6 +584,37 @@ static bool isSearchNode(ODNodeRef node)
 	return CFEqual(node->name, SEARCH_NODE_NAME);
 }
 
+// The record types a node holds are the only node attribute callers ask for; the other keys have no
+// value here and are left out, as for any attribute a node lacks.
+CFDictionaryRef ODNodeCopyDetails(ODNodeRef node, CFArrayRef keys, CFErrorRef* error)
+{
+	if (!isA(node, ODNodeGetTypeID()) || (keys != NULL && !isA(keys, CFArrayGetTypeID())))
+	{
+		setError(error, kODErrorRecordParameterError);
+		return NULL;
+	}
+
+	CFMutableDictionaryRef details = CFDictionaryCreateMutable(kCFAllocatorDefault, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	// No keys, or kDSAttributesAll (dscl reads a whole node that way), asks for everything known.
+	bool all = keys == NULL;
+	bool types = false;
+	for (CFIndex i = 0; keys != NULL && i < CFArrayGetCount(keys); i++)
+	{
+		CFTypeRef key = CFArrayGetValueAtIndex(keys, i);
+		all = all || (isA(key, CFStringGetTypeID()) && CFEqual(key, kODAttributeTypeAllAttributes));
+		types = types || (isA(key, CFStringGetTypeID()) && CFEqual(key, kODAttributeTypeRecordType));
+	}
+	if (all || types)
+	{
+		const void* names[] = { kODRecordTypeUsers, kODRecordTypeGroups };
+		CFArrayRef list = CFArrayCreate(kCFAllocatorDefault, names, 2, &kCFTypeArrayCallBacks);
+		CFDictionarySetValue(details, kODAttributeTypeRecordType, list);
+		CFRelease(list);
+	}
+	clearError(error);
+	return details;
+}
+
 CFArrayRef ODNodeCopySubnodeNames(ODNodeRef node, CFErrorRef* error)
 {
 	if (!isA(node, ODNodeGetTypeID()))
@@ -818,7 +879,12 @@ static bool isStoredUserAttribute(CFStringRef attribute)
 // end up in are the ones the user database reads.
 static bool callerMayChange(ODRecordRef record)
 {
-	return geteuid() == 0 || record->uid == (long long) geteuid();
+	if (geteuid() == 0)
+		return true;
+	pthread_mutex_lock(&recordLock);
+	long long uid = record->uid;
+	pthread_mutex_unlock(&recordLock);
+	return uid == (long long) geteuid();
 }
 
 static bool valueIsStorable(CFStringRef value, bool forGecos)
@@ -881,6 +947,12 @@ static bool changeValues(ODRecordRef record, CFStringRef attribute, CFArrayRef v
 	return true;
 }
 
+// Flat-file accounts are stored by this process, other users and groups by opendirectoryd (below).
+typedef enum { ROUTE_FLAT, ROUTE_DAEMON, ROUTE_ERROR } route_t;
+static route_t routeOf(ODRecordRef record, CFErrorRef* error);
+static bool changeThroughDaemon(ODRecordRef record, odapi_op_t op, CFStringRef attribute, CFTypeRef valueOrValues, CFErrorRef* error);
+static bool changeFlat(ODRecordRef record, odapi_op_t op, CFStringRef attribute, CFTypeRef valueOrValues, CFErrorRef* error);
+
 bool ODRecordSetValue(ODRecordRef record, ODAttributeType attribute, CFTypeRef valueOrValues, CFErrorRef* error)
 {
 	if (!isA(record, ODRecordGetTypeID()) || !isA(attribute, CFStringGetTypeID()) || valueOrValues == NULL)
@@ -895,7 +967,9 @@ bool ODRecordSetValue(ODRecordRef record, ODAttributeType attribute, CFTypeRef v
 	else
 		values = CFArrayCreate(kCFAllocatorDefault, &valueOrValues, 1, &kCFTypeArrayCallBacks);
 
-	bool ok = changeValues(record, attribute, values, error);
+	route_t route = routeOf(record, error);
+	bool ok = route == ROUTE_DAEMON ? changeThroughDaemon(record, ODAPI_SET, attribute, values, error)
+			: route == ROUTE_FLAT && changeFlat(record, ODAPI_SET, attribute, values, error);
 	CFRelease(values);
 	return ok;
 }
@@ -908,17 +982,13 @@ bool ODRecordAddValue(ODRecordRef record, ODAttributeType attribute, CFTypeRef v
 		return false;
 	}
 
-	// The attributes that can be stored hold one value each.
-	CFArrayRef current = ODRecordCopyValues(record, attribute, NULL);
-	bool occupied = current != NULL && CFArrayGetCount(current) > 0;
-	if (current != NULL)
-		CFRelease(current);
-	if (occupied)
-	{
-		setError(error, kODErrorRecordAttributeValueSchemaError);
+	route_t route = routeOf(record, error);
+	if (route == ROUTE_ERROR)
 		return false;
-	}
-	return ODRecordSetValue(record, attribute, value, error);
+	if (route == ROUTE_DAEMON)
+		return changeThroughDaemon(record, ODAPI_ADD, attribute, value, error);
+
+	return changeFlat(record, ODAPI_ADD, attribute, value, error);
 }
 
 bool ODRecordRemoveValue(ODRecordRef record, ODAttributeType attribute, CFTypeRef value, CFErrorRef* error)
@@ -929,19 +999,13 @@ bool ODRecordRemoveValue(ODRecordRef record, ODAttributeType attribute, CFTypeRe
 		return false;
 	}
 
-	CFArrayRef current = ODRecordCopyValues(record, attribute, NULL);
-	bool present = current != NULL && CFArrayContainsValue(current, CFRangeMake(0, CFArrayGetCount(current)), value);
-	if (current != NULL)
-		CFRelease(current);
-	if (!present)
-	{
-		setError(error, kODErrorRecordAttributeValueNotFound);
+	route_t route = routeOf(record, error);
+	if (route == ROUTE_ERROR)
 		return false;
-	}
-	CFArrayRef none = CFArrayCreate(kCFAllocatorDefault, NULL, 0, &kCFTypeArrayCallBacks);
-	bool ok = changeValues(record, attribute, none, error);
-	CFRelease(none);
-	return ok;
+	if (route == ROUTE_DAEMON)
+		return changeThroughDaemon(record, ODAPI_REMOVE, attribute, value, error);
+
+	return changeFlat(record, ODAPI_REMOVE, attribute, value, error);
 }
 
 // First value of the attribute as a C string ("" when it has none)
@@ -997,12 +1061,327 @@ static CFIndex errorForErrno(int err)
 	}
 }
 
+#pragma mark - Create and delete through opendirectoryd
+
+// Whether a flat-file account (the files Libinfo reads first, and the only ones this node writes itself) has
+// the name. Any error but a missing file is returned as a kODError: "I could not look" is never "no such name".
+static CFIndex flatNameExists(bool user, CFStringRef name, bool* exists)
+{
+	static const struct { const char* path; enum odpw_format format; } userFiles[] = {
+		{ "/etc/passwd", ODPW_PASSWD }, { "/etc/master.passwd", ODPW_MASTER },
+	};
+	static const struct { const char* path; enum odpw_format format; } groupFiles[] = {
+		{ "/etc/group", ODPW_GROUP },
+	};
+	char* utf8 = copyCString(name);
+	CFIndex result = 0;
+
+	*exists = false;
+	if (utf8 == NULL)
+		return kODErrorRecordParameterError;
+	for (size_t i = 0; i < (user ? 2 : 1) && !*exists && result == 0; i++)
+	{
+		int err = odpw_name_exists(user ? userFiles[i].path : groupFiles[i].path, user ? userFiles[i].format : groupFiles[i].format, utf8, exists);
+		if (err != 0 && err != ENOENT)
+			result = errorForErrno(err);
+	}
+	free(utf8);
+	return result;
+}
+
+static bool callDaemon(CFStringRef function, CFIndex errorIndex, CFErrorRef* error, CFArrayRef* result, CFIndex nparams, CFStringRef type,
+		CFStringRef name)
+{
+	CFDictionaryRef request = schema_construct_request(function, nparams, type, name);
+	odapi_outcome_t outcome;
+
+	if (request == NULL)
+	{
+		// The codec refuses what the daemon would: a value over its limits.
+		setError(error, kODErrorRecordParameterError);
+		return false;
+	}
+	odapi_call(odapi_xpc_send, ODAPI_TIMEOUT_NS, request, errorIndex, &outcome);
+	CFRelease(request);
+
+	if (outcome.code != 0)
+	{
+		setErrorText(error, (CFIndex) outcome.code, outcome.text);
+		if (outcome.result != NULL)
+			CFRelease(outcome.result);
+	}
+	else
+	{
+		*result = outcome.result;
+	}
+	if (outcome.text != NULL)
+		CFRelease(outcome.text);
+	return outcome.code == 0;
+}
+
+static bool parseUniqueID(CFArrayRef ids, long long* uid);
+
+ODRecordRef ODNodeCreateRecord(ODNodeRef node, ODRecordType recordType, CFStringRef recordName, CFDictionaryRef attributeDict, CFErrorRef* error)
+{
+	if (!isA(node, ODNodeGetTypeID()) || !isA(recordName, CFStringGetTypeID()) || !isA(recordType, CFStringGetTypeID()))
+	{
+		setError(error, kODErrorRecordParameterError);
+		return NULL;
+	}
+	if (!CFEqual(node->name, LOCAL_NODE_NAME) || !isSupportedRecordType(recordType))
+	{
+		setError(error, kODErrorRecordInvalidType);
+		return NULL;
+	}
+	if (attributeDict != NULL && (!isA(attributeDict, CFDictionaryGetTypeID()) || CFDictionaryGetCount(attributeDict) != 0))
+	{
+		// The daemon creates a record with defaults; the attributes are set one by one afterwards.
+		setError(error, kODErrorRecordParameterError);
+		return NULL;
+	}
+
+	bool user = isRecordType(recordType, kODRecordTypeUsers);
+	bool flat;
+	CFIndex code = flatNameExists(user, recordName, &flat);
+	if (code != 0 || flat)
+	{
+		setError(error, code != 0 ? code : kODErrorRecordAlreadyExists);
+		return NULL;
+	}
+
+	CFArrayRef result = NULL;
+	if (!callDaemon(CFSTR("ODNodeCreateRecord"), 0, error, &result, 2, recordType, recordName))
+		return NULL;
+
+	// A reply this client cannot read is a daemon error, though the record may exist now.
+	CFTypeRef name = result != NULL ? schema_get_value_at_index(result, 0) : NULL;
+	CFMutableDictionaryRef attributes = result != NULL ? odapi_copy_attributes(schema_get_value_at_index(result, 1)) : NULL;
+	ODRecordRef record = NULL;
+	if (isA(name, CFStringGetTypeID()) && attributes != NULL)
+	{
+		char* utf8 = copyCString(name);
+		record = utf8 != NULL ? createRecord(recordType, attributes, utf8) : NULL;
+		free(utf8);
+		if (record != NULL && user)
+		{
+			CFArrayRef ids = CFDictionaryGetValue(attributes, kODAttributeTypeUniqueID);
+			long long uid = 0;
+			if (ids != NULL && CFArrayGetCount(ids) > 0)
+			{
+				if (!parseUniqueID(ids, &uid))
+				{
+					CFRelease(record);
+					record = NULL;
+				}
+				else
+				{
+					record->uid = uid;
+				}
+			}
+		}
+	}
+	if (attributes != NULL)
+		CFRelease(attributes);
+	if (result != NULL)
+		CFRelease(result);
+	if (record == NULL)
+		setErrorText(error, kODErrorDaemonError, CFSTR("opendirectoryd sent a reply this client cannot read; the record may have been created"));
+	else
+		clearError(error);
+	return record;
+}
+
+bool ODRecordDelete(ODRecordRef record, CFErrorRef* error)
+{
+	if (!isA(record, ODRecordGetTypeID()) || !isA(record->recordName, CFStringGetTypeID()))
+	{
+		setError(error, kODErrorRecordParameterError);
+		return false;
+	}
+	if (!isSupportedRecordType(record->recordType))
+	{
+		setError(error, kODErrorRecordInvalidType);
+		return false;
+	}
+
+	bool flat;
+	CFIndex code = flatNameExists(isRecordType(record->recordType, kODRecordTypeUsers), record->recordName, &flat);
+	if (code != 0 || flat)
+	{
+		// A flat-file account is read only here; chsh and chfn change its fields through ODRecordSynchronize().
+		setError(error, code != 0 ? code : kODErrorRecordReadOnlyNode);
+		return false;
+	}
+
+	CFArrayRef result = NULL;
+	if (!callDaemon(CFSTR("ODRecordDelete"), 1, error, &result, 2, record->recordType, record->recordName))
+		return false;
+	if (result != NULL)
+		CFRelease(result);
+	clearError(error);
+	return true;
+}
+
+// Where a change to this record goes: a flat-file account is stored by this process (changeValues and
+// ODRecordSynchronize), any other user or group by opendirectoryd, at once. Sets *error when it cannot tell.
+static route_t routeOf(ODRecordRef record, CFErrorRef* error)
+{
+	bool flat;
+	CFIndex code;
+
+	if (!isSupportedRecordType(record->recordType))
+		return ROUTE_FLAT;   // the existing paths refuse these themselves
+	code = flatNameExists(isRecordType(record->recordType, kODRecordTypeUsers), record->recordName, &flat);
+	if (code != 0)
+	{
+		setError(error, code);
+		return ROUTE_ERROR;
+	}
+	return flat ? ROUTE_FLAT : ROUTE_DAEMON;
+}
+
+// The flat-file path of the three changes: the record's own copy is changed and written by ODRecordSynchronize().
+// A set takes an array of values, an add or remove one string.
+static bool changeFlat(ODRecordRef record, odapi_op_t op, CFStringRef attribute, CFTypeRef valueOrValues, CFErrorRef* error)
+{
+	if (op == ODAPI_SET)
+		return changeValues(record, attribute, valueOrValues, error);
+
+	CFArrayRef current = ODRecordCopyValues(record, attribute, NULL);
+	bool has = current != NULL && CFArrayGetCount(current) > 0;
+	bool present = current != NULL && CFArrayContainsValue(current, CFRangeMake(0, CFArrayGetCount(current)), valueOrValues);
+	if (current != NULL)
+		CFRelease(current);
+
+	CFArrayRef values;
+	if (op == ODAPI_ADD)
+	{
+		// The attributes that can be stored hold one value each.
+		if (has)
+		{
+			setError(error, kODErrorRecordAttributeValueSchemaError);
+			return false;
+		}
+		values = CFArrayCreate(kCFAllocatorDefault, &valueOrValues, 1, &kCFTypeArrayCallBacks);
+	}
+	else
+	{
+		if (!present)
+		{
+			setError(error, kODErrorRecordAttributeValueNotFound);
+			return false;
+		}
+		values = CFArrayCreate(kCFAllocatorDefault, NULL, 0, &kCFTypeArrayCallBacks);
+	}
+	bool ok = changeValues(record, attribute, values, error);
+	CFRelease(values);
+	return ok;
+}
+
+// A UniqueID of a reply: all decimal digits and a valid id, else it is not a record this client can use.
+static bool parseUniqueID(CFArrayRef ids, long long* uid)
+{
+	char* text = copyCString(CFArrayGetValueAtIndex(ids, 0));
+	bool ok = text != NULL && text[0] != '\0' && strspn(text, "0123456789") == strlen(text) && strlen(text) <= 10;
+
+	if (ok)
+	{
+		*uid = strtoll(text, NULL, 10);
+		ok = *uid < 4294967295LL;
+	}
+	free(text);
+	return ok;
+}
+
+// Replaces the record's attributes with the stored record opendirectoryd returned; nothing is left to synchronize.
+static bool applyReply(ODRecordRef record, CFArrayRef result)
+{
+	CFMutableDictionaryRef attributes = result != NULL ? odapi_copy_attributes(schema_get_value_at_index(result, 0)) : NULL;
+
+	if (attributes == NULL)
+		return false;
+	addRecordMeta(attributes, record->recordType);
+	CFArrayRef ids = CFDictionaryGetValue(attributes, kODAttributeTypeUniqueID);
+	bool hasUid = ids != NULL && CFArrayGetCount(ids) > 0;
+	long long uid = 0;
+
+	if (hasUid && !parseUniqueID(ids, &uid))
+	{
+		CFRelease(attributes);
+		return false;
+	}
+	CFDictionaryRef snapshot = CFDictionaryCreateCopy(kCFAllocatorDefault, attributes);
+
+	pthread_mutex_lock(&recordLock);
+	CFRelease(record->attributes);
+	record->attributes = snapshot;
+	if (record->changed != NULL)
+		CFSetRemoveAllValues(record->changed);
+	if (hasUid)
+		record->uid = uid;
+	pthread_mutex_unlock(&recordLock);
+	CFRelease(attributes);
+	return true;
+}
+
+static bool changeThroughDaemon(ODRecordRef record, odapi_op_t op, CFStringRef attribute, CFTypeRef valueOrValues, CFErrorRef* error)
+{
+	odapi_outcome_t outcome;
+	bool ok = false;
+
+	odapi_change(odapi_xpc_send, ODAPI_TIMEOUT_NS, op, record->recordType, record->recordName, attribute, valueOrValues, &outcome);
+	if (outcome.code == kODErrorRecordNoLongerExists)
+	{
+		// Re-check flat files: recover if the account moved there, otherwise preserve 4104.
+		route_t retryRoute = routeOf(record, error);
+		if (retryRoute == ROUTE_FLAT)
+			ok = changeFlat(record, op, attribute, valueOrValues, error);
+		else if (retryRoute == ROUTE_DAEMON)
+			setErrorText(error, (CFIndex) outcome.code, outcome.text);
+	}
+	else if (outcome.code != 0)
+		setErrorText(error, (CFIndex) outcome.code, outcome.text);
+	else if (!applyReply(record, outcome.result))
+		setErrorText(error, kODErrorDaemonError, CFSTR("opendirectoryd sent a reply this client cannot read; the change may have been applied"));
+	else
+	{
+		clearError(error);
+		ok = true;
+	}
+	if (outcome.result != NULL)
+		CFRelease(outcome.result);
+	if (outcome.text != NULL)
+		CFRelease(outcome.text);
+	return ok;
+}
+
 bool ODRecordSynchronize(ODRecordRef record, CFErrorRef* error)
 {
 	if (!isA(record, ODRecordGetTypeID()))
 	{
 		setError(error, kODErrorRecordParameterError);
 		return false;
+	}
+	pthread_mutex_lock(&recordLock);
+	bool pending = record->changed != NULL && CFSetGetCount(record->changed) > 0;
+	pthread_mutex_unlock(&recordLock);
+	if (!pending && isRecordType(record->recordType, kODRecordTypeUsers))
+	{
+		clearError(error);
+		return true;
+	}
+	route_t route = routeOf(record, error);
+	if (route == ROUTE_ERROR)
+		return false;
+	if (route == ROUTE_DAEMON)
+	{
+		// Changes of a directory record were stored by opendirectoryd when they were made; pending flat changes
+		// of a name that has left the flat files cannot be written.
+		if (pending)
+			setErrorText(error, kODErrorRecordParameterError, CFSTR("the pending changes were not written because the record moved out of the flat files"));
+		else
+			clearError(error);
+		return !pending;
 	}
 	if (!isRecordType(record->recordType, kODRecordTypeUsers))
 	{
@@ -1190,6 +1569,11 @@ ODQueryRef ODQueryCreateWithNode(CFAllocatorRef allocator, ODNodeRef node, CFTyp
 	query->recordTypes = copyAsArray(recordTypeOrList);
 	query->attribute = isA(attribute, CFStringGetTypeID()) ? CFStringCreateCopy(kCFAllocatorDefault, attribute) : NULL;
 	query->matchType = matchType;
+	// DirectoryService callers list every record of a type as a lookup of this name (kDSRecordsAll).
+	if ((matchType & ~MATCH_INSENSITIVE_BIT) == kODMatchEqualTo && query->attribute != NULL
+		&& CFEqual(query->attribute, kODAttributeTypeRecordName)
+		&& CFArrayContainsValue(strings, CFRangeMake(0, CFArrayGetCount(strings)), CFSTR("dsRecordsAll")))
+		query->matchType = kODMatchAny;
 	query->values = strings;
 	query->maxResults = maxResults;
 

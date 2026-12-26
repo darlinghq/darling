@@ -28,10 +28,16 @@ add_framework(CFOpenDirectory
 		src/CFOpenDirectory.c
 		src/CFOpenDirectoryLocal.c
 		src/od_passwd_file.c
+		src/od_api_client.c
+		src/od_api_xpc.c
 		src/constants.c
 		src/legacy_errors.c
 
 	DEPENDENCIES
 		system
 		CoreFoundation
+		xpc
+		opendirectory_internal
 )
+
+target_include_directories(CFOpenDirectory PRIVATE ${CMAKE_SOURCE_DIR}/src/opendirectory_internal/include)
