@@ -61,7 +61,7 @@ open_entry:
 	clr.l -(sp)               | wStorage
 	pea bounds(pc)
 	pea title(pc)
-	move.b #1,-(sp)
+	clr.b -(sp)               | invisible: OpenDeskAcc displays it
 	move.w #0,-(sp)           | documentProc
 	move.l #-1,-(sp)          | in front
 	move.b #1,-(sp)           | go-away box
@@ -92,7 +92,7 @@ control_entry:
 	cmp.w #-1,d0
 	beq goodbye
 	moveq #0,d0
-	rts
+	bra io_done
 
 event:
 	lea results(pc),a3
@@ -107,32 +107,36 @@ event:
 	bra 1f
 0:	clr.w 0x0A20
 1:	moveq #0,d0
-	rts
+	bra io_done
 
 run:
 	lea results(pc),a1
 	addq.w #1,R_RUNS(a1)
 	moveq #0,d0
-	rts
+	bra io_done
 
 cursor:
 	lea results(pc),a1
 	addq.w #1,R_CURSORS(a1)
 	moveq #0,d0
-	rts
+	bra io_done
 
 menu:
 	lea results(pc),a1
 	addq.w #1,R_MENUS(a1)
 	move.l 28(a0),R_LAST_MENU(a1)
 	moveq #0,d0
-	rts
+	bra io_done
 
 goodbye:
 	lea results(pc),a1
 	addq.w #1,R_GOODBYES(a1)
 	.word 0xA856              | ObscureCursor: shows in DARLING_M68K_TRACE=traps that goodBye came
 	moveq #0,d0
+	bra io_done
+
+io_done:
+	move.l 0x8FC,-(sp)        | a control routine ends through JIODone
 	rts
 
 close_entry:

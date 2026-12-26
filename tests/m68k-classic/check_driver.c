@@ -17,7 +17,7 @@ enum { MEM_SIZE = 0x10000, RESOURCE_HANDLE = 0x100, RESOURCE_DATA = 0x200, GUEST
 static uint8_t memory[MEM_SIZE];
 static uint8_t native_window_record[156], other_window_record[156], port_a, port_b;
 static uint32_t next_block;
-static int failures, released, locks, unlocks, selections, drags, drag_has_bounds, tracks;
+static int failures, released, locks, unlocks, selections, shows, drags, drag_has_bounds, tracks;
 static uint32_t ticks;
 static int16_t find_part;
 static int broken, track_result;
@@ -32,10 +32,6 @@ unsigned classic_alias_count;
 void *classic_alias_pointer(const void *host) { (void)host; return NULL; }
 void *classic_window_native(const void *window) { return window == memory + GUEST_WINDOW ? native_window_record : (void *)window; }
 void *classic_window_guest(const void *window) { return window == native_window_record ? memory + GUEST_WINDOW : (void *)window; }
-void *classic_window_record(const void *window)
-{
-	return window == native_window_record || window == memory + GUEST_WINDOW ? memory + GUEST_WINDOW : NULL;
-}
 
 static void remember(uint32_t handle, int32_t size)
 {
@@ -129,6 +125,7 @@ void HUnlock(void *handle) { (void)handle; unlocks++; }
 void ReleaseResource(void *handle) { (void)handle; released++; }
 uint32_t TickCount(void) { return ticks; }
 void *FrontWindow(void) { return front_window; }
+void ShowWindow(void *window) { if (window == native_window_record) shows++; }
 void SelectWindow(void *window) { if (window == native_window_record) { selections++; front_window = window; } }
 int16_t FindWindow(uint32_t where, void *window)
 {
@@ -205,7 +202,7 @@ static void reset(void)
 	memset(allocations, 0, sizeof allocations);
 	next_block = 0x4000;
 	nallocations = 0;
-	released = locks = unlocks = selections = drags = drag_has_bounds = tracks = 0;
+	released = locks = unlocks = selections = shows = drags = drag_has_bounds = tracks = 0;
 	log_count = 0;
 	ticks = 100;
 	find_part = 3;
@@ -227,6 +224,8 @@ static void test_driver_and_desk(void)
 	reset();
 	env.call_ctx = &env;
 	classic_driver_bind(&env, memory);
+	CHECK("JIODone returns to the driver's caller", classic_get32(memory + 0x8FC) != 0
+		&& classic_get16(memory + classic_get32(memory + 0x8FC)) == 0x4E75);
 	CHECK("the default unit table has 48 entries", classic_get16(memory + 0x1D2) == 48);
 	CHECK("MBarEnable is zero while the application owns the menu bar", classic_get16(memory + 0xA20) == 0);
 	CHECK("UTableBase points to guest memory", classic_get32(memory + 0x11C) >= 0x4000);
@@ -234,6 +233,8 @@ static void test_driver_and_desk(void)
 	CHECK("a name without the resource's leading NUL opens", ref == -21);
 	CHECK("OpenDeskAcc restores the calling graphics port", current_port == &port_a);
 	CHECK("the DCE's accessory window is visible to the desk host", classic_desk_any_window());
+	CHECK("OpenDeskAcc displays the window the accessory made", shows == 1 && selections == 1);
+	selections = 0;
 	CHECK("open entered the DRVR open offset", log_count == 1 && log_[0].proc == RESOURCE_DATA + 32);
 	dce = memory + log_[0].dce;
 	CHECK("the DCE fields come from the driver header", classic_get32(dce) == RESOURCE_DATA
@@ -284,14 +285,6 @@ static void test_driver_and_desk(void)
 	classic_put32(dce + 30, 0);
 	CHECK("the guest WindowRecord's negative windowKind identifies the accessory", classic_desk_event(event) == 1 && log_[9].event_what == 6);
 	classic_put32(dce + 30, GUEST_WINDOW);
-
-	{
-		/* what lies where windowKind would be in a window that has no WindowRecord */
-		static uint8_t own_window[128];
-
-		classic_put16(own_window + 108, (uint16_t)ref);
-		CHECK("a window without a WindowRecord is not an accessory's", !classic_desk_window(own_window, NULL));
-	}
 
 	classic_put16(event, 1);
 	classic_put32(event + 10, 0x00100020);

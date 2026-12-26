@@ -124,16 +124,6 @@ void *classic_window_guest(const void *window)
 	return as_storage((void *)window);
 }
 
-/* The WindowRecord that the program has of a window, or NULL if the window is not one of its own. */
-void *classic_window_record(const void *window)
-{
-	void *storage = classic_alias_storage(window);
-
-	if (storage != NULL)
-		return storage;
-	return classic_alias_window(window) != NULL ? (void *)window : NULL;
-}
-
 static const struct classic_glue_env *wdef_env;
 
 enum { WDEF_TYPE = 0x57444546 };

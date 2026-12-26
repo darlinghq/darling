@@ -21,7 +21,6 @@
 /* The driver-only host test supplies the small window-mapping seam without linking the Window Manager. */
 extern void *classic_window_native(const void *window);
 extern void *classic_window_guest(const void *window);
-extern void *classic_window_record(const void *window);
 
 #ifdef CLASSIC_LATE_BIND
 CLASSIC_LATE(void *, GetNamedResource, (uint32_t type, const uint8_t *name), (type, name))
@@ -34,6 +33,7 @@ CLASSIC_LATE_VOID(ReleaseResource, (void *handle), (handle))
 CLASSIC_LATE(uint32_t, TickCount, (void), ())
 CLASSIC_LATE(void *, FrontWindow, (void), ())
 CLASSIC_LATE_VOID(SelectWindow, (void *window), (window))
+CLASSIC_LATE_VOID(ShowWindow, (void *window), (window))
 CLASSIC_LATE(int16_t, FindWindow, (uint32_t where, void *window), (where, window))
 CLASSIC_LATE_VOID(DragWindow, (void *window, uint32_t where, const void *bounds), (window, where, bounds))
 CLASSIC_LATE(uint8_t, TrackGoAway, (void *window, uint32_t where), (window, where))
@@ -52,6 +52,7 @@ extern void ReleaseResource(void *handle);
 extern uint32_t TickCount(void);
 extern void *FrontWindow(void);
 extern void SelectWindow(void *window);
+extern void ShowWindow(void *window);
 extern int16_t FindWindow(uint32_t where, void *window);
 extern void DragWindow(void *window, uint32_t where, const void *bounds);
 extern uint8_t TrackGoAway(void *window, uint32_t where);
@@ -82,6 +83,8 @@ enum {
 	DCE_EMASK = 36,
 	DCE_MENU = 38,
 	LM_UTABLE_BASE = 0x11C,
+	LM_JIODONE = 0x8FC,
+	OP_RTS = 0x4E75,
 	LM_UNIT_COUNT = 0x1D2,
 	LM_MBAR_ENABLE = 0xA20,
 	DRVR_OPEN = 8,
@@ -144,6 +147,7 @@ static struct {
 	const struct classic_glue_env *env;
 	uint8_t *lowmem;
 	void *unit_table;
+	void *io_done;
 	struct driver_entry unit[UNIT_COUNT];
 } drivers;
 
@@ -332,7 +336,14 @@ void classic_driver_bind(const struct classic_glue_env *env, uint8_t *lowmem)
 	drivers.env = env;
 	drivers.lowmem = lowmem;
 	drivers.unit_table = classic_NewPtrSysClear(UNIT_COUNT * 4);
+	/* A control, status or prime routine may end by jumping through JIODone instead of returning (Inside
+	   Macintosh: Devices, IODone). Requests complete before the call returns, so IODone is a return to the caller. */
+	drivers.io_done = classic_NewPtrSysClear(2);
 	if (lowmem != NULL) {
+		if (drivers.io_done != NULL) {
+			classic_put16(drivers.io_done, OP_RTS);
+			classic_put32(lowmem + LM_JIODONE, guest_of(drivers.io_done));
+		}
 		classic_put32(lowmem + LM_UTABLE_BASE, guest_of(drivers.unit_table));
 		classic_put16(lowmem + LM_UNIT_COUNT, UNIT_COUNT);
 		classic_put16(lowmem + LM_MBAR_ENABLE, 0);
@@ -365,7 +376,10 @@ void classic_driver_shutdown(void)
 		clear_entry(&drivers.unit[i]);
 	if (drivers.unit_table != NULL)
 		classic_DisposePtr(drivers.unit_table);
+	if (drivers.io_done != NULL)
+		classic_DisposePtr(drivers.io_done);
 	if (drivers.lowmem != NULL) {
+		classic_put32(drivers.lowmem + LM_JIODONE, 0);
 		classic_put32(drivers.lowmem + LM_UTABLE_BASE, 0);
 		classic_put16(drivers.lowmem + LM_UNIT_COUNT, 0);
 		classic_put16(drivers.lowmem + LM_MBAR_ENABLE, 0);
@@ -465,6 +479,14 @@ static int install_resource(void *resource, int16_t id, const uint8_t *display_n
 	}
 	entry->flags = classic_get16(dce + DCE_FLAGS) | D_OPENED | D_ACTIVE;
 	classic_put16(dce + DCE_FLAGS, entry->flags);
+	/* An accessory makes its window invisible and OpenDeskAcc displays it (Inside Macintosh: Devices,
+	   "Opening and Closing a Desk Accessory"). */
+	if (desk && classic_get32(dce + DCE_WINDOW) != 0) {
+		void *window = native_window(guest_ptr(classic_get32(dce + DCE_WINDOW)));
+
+		ShowWindow(window);
+		SelectWindow(window);
+	}
 	*ref_num = entry->ref_num;
 	*result = 0;
 	return 1;
@@ -643,9 +665,9 @@ int classic_desk_window(void *window, int16_t *ref_num)
 
 	if (window == NULL)
 		return 0;
-	guest = classic_window_record(window);
-	if (guest == NULL)
-		return 0;  /* a window of Darling's own: there is no WindowRecord to read */
+	/* The program's storage of the window, else the window itself: a 32-bit WindowPtr is its WindowRecord, also
+	   for Darling's own windows, whose windowKind is positive. */
+	guest = guest_window(window);
 	for (i = 0; i < UNIT_COUNT; i++) {
 		struct driver_entry *entry = &drivers.unit[i];
 		uint8_t *dce;
