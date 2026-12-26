@@ -375,3 +375,17 @@ if (TARGET DisplayWarpSupport)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
 	endforeach()
 endif()
+
+# ARKitFoundation minimal stub (LP64 only)
+if (ENABLE_TESTS AND TARGET ARKitFoundation AND DARLING_ARCHS_64BIT)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target arkitfoundation_${arch})
+		add_darling_executable(${target} ARCHS ${arch}
+			SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/arkitfoundation.m")
+		target_include_directories(${target} PRIVATE
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/ARKitFoundation/include")
+		target_link_libraries(${target} system objc Foundation CoreFoundation ARKitFoundation)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
