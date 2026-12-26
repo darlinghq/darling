@@ -1,0 +1,379 @@
+# Guest programs under tests/src that CTest runs for their frameworks. Added from the top CMakeLists.txt after src/, so
+# that the framework targets exist.
+
+set(DARLING_TEST_RUNNER "darling;exec" CACHE STRING
+	"Command list used to execute Darwin regression programs")
+
+# darling_guest_test(<name> [DISPLAY] [ARC] [ARCHS <arch>...] LIBRARIES <framework>...)
+# builds tests/src/<name>.m for each enabled slice named and registers one test per slice. A DISPLAY test draws with
+# OpenGL and is skipped without an X11 or Wayland display.
+function(darling_guest_test name)
+	cmake_parse_arguments(T "DISPLAY;ARC" "" "ARCHS;LIBRARIES" ${ARGN})
+	if (NOT T_ARCHS)
+		set(T_ARCHS x86_64 i386)
+	endif()
+	set(runner ${DARLING_TEST_RUNNER})
+	if (T_DISPLAY)
+		set(runner sh ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/with-display.sh ${DARLING_TEST_RUNNER})
+	endif()
+	foreach (arch IN LISTS T_ARCHS)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target ${name}_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/${name}.m)
+		target_link_libraries(${target} objc Foundation ${T_LIBRARIES})
+		if (T_ARC)
+			target_compile_options(${target} PRIVATE -fobjc-arc)
+		endif()
+		add_test(NAME ${target} COMMAND ${runner} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+	endforeach()
+endfunction()
+
+# QuartzCore
+foreach (name IN ITEMS autoresizing contents_center contents_rect corner_radius_clip property_types
+		remote_context_zero_bounds remote_layer_frame_memory sublayers_nil sublayer_transform_clip transformed_frame)
+	darling_guest_test(quartzcore_${name} DISPLAY LIBRARIES QuartzCore CoreGraphics CoreFoundation IOSurface OpenGL AppKit)
+endforeach()
+darling_guest_test(quartzcore_shape_layer_render LIBRARIES QuartzCore CoreGraphics CoreFoundation)
+darling_guest_test(quartzcore_render_in_context_flipped LIBRARIES QuartzCore CoreGraphics CoreFoundation)
+
+# OpenGL
+darling_guest_test(opengl_iosurface_cpu_writes DISPLAY LIBRARIES OpenGL IOSurface CoreFoundation)
+
+# AuthenticationServices
+foreach (name IN ITEMS constants controller web_session_error_domain)
+	darling_guest_test(authenticationservices_${name} LIBRARIES AuthenticationServices)
+endforeach()
+darling_guest_test(authenticationservices_web_session_request ARC ARCHS x86_64 LIBRARIES AuthenticationServices)
+darling_guest_test(authservices_scope_callback LIBRARIES AuthenticationServices)
+
+# libSystem: fork() and posix_spawn() while other threads are in kevent
+darling_guest_test(kqueue_fork_locks ARCHS x86_64 i386 arm64)
+
+# vm_remap() of darlingserver
+darling_guest_test(vm_remap_protection LIBRARIES CoreFoundation)
+
+# CoreFoundation
+darling_guest_test(cfnumber_small_types ARC LIBRARIES CoreFoundation)
+
+# The audio output unit has its device buffer frame size range
+darling_guest_test(auhal_buffer_frame_size_range LIBRARIES AudioToolbox AudioUnit CoreAudio CoreFoundation)
+
+# libsqlite3
+darling_guest_test(sqlite_wal_synchronous LIBRARIES sqlite3)
+
+# EAP8021X
+if (TARGET EAP8021X)
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target eap8021x_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/eap8021x.c)
+		add_dependencies(${target} EAP8021X)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# APFS
+if (TARGET APFS)
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target apfs_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/apfs.c)
+		add_dependencies(${target} APFS)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# Weakly imported calls of libnetwork, libsqlite3, libxar and Metal
+darling_guest_test(weak_imports LIBRARIES Metal libnetwork sqlite3 xar)
+
+# TailspinSymbolication
+if (TARGET TailspinSymbolication)
+	darling_guest_test(tailspinsymbolication ARCHS x86_64 i386)
+	foreach (arch IN ITEMS x86_64 i386)
+		if (TARGET tailspinsymbolication_${arch})
+			add_dependencies(tailspinsymbolication_${arch} TailspinSymbolication)
+		endif()
+	endforeach()
+endif()
+
+# OpenGL and AppKit
+darling_guest_test(opengl_window_surface_visual DISPLAY LIBRARIES AppKit CoreGraphics OpenGL)
+
+# libchannel minimal stub
+if (TARGET channel)
+	foreach (arch IN ITEMS x86_64 i386 arm64)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target libchannel_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch}
+			SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/libchannel.c)
+		target_compile_options(${target} PRIVATE -std=c11)
+		add_dependencies(${target} channel)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# libChineseTokenizer minimal stub
+if (TARGET ChineseTokenizer)
+	foreach (arch IN ITEMS x86_64 i386 arm64)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target libchinesetokenizer_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch}
+			SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/libchinesetokenizer.c)
+		target_compile_options(${target} PRIVATE -std=c11)
+		add_dependencies(${target} ChineseTokenizer)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# CSExattrCrypto minimal stub
+if (TARGET CSExattrCrypto)
+	foreach (arch IN ITEMS x86_64 i386 arm64)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target csexattrcrypto_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch}
+			SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/csexattrcrypto.c)
+		target_compile_options(${target} PRIVATE -std=c11)
+		add_dependencies(${target} CSExattrCrypto)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# ChunkingLibrary minimal stub
+if (TARGET ChunkingLibrary)
+	foreach (arch IN ITEMS x86_64 i386 arm64)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target chunkinglibrary_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch}
+			SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/chunkinglibrary.c)
+		target_compile_options(${target} PRIVATE -std=c11)
+		target_link_libraries(${target} CoreFoundation)
+		add_dependencies(${target} ChunkingLibrary)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# InertiaCam minimal stub
+if (TARGET InertiaCam)
+	foreach (arch IN ITEMS x86_64 i386 arm64)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target inertiacam_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/inertiacam.m)
+		add_dependencies(${target} InertiaCam)
+		target_link_libraries(${target} objc Foundation)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# SidecarCore minimal stub
+if (TARGET SidecarCore)
+	foreach (arch IN ITEMS x86_64 i386 arm64)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target sidecarcore_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/sidecarcore.m)
+		add_dependencies(${target} SidecarCore)
+		target_link_libraries(${target} objc Foundation)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# SharedWebCredentials minimal stub
+if (TARGET SharedWebCredentials)
+	foreach (arch IN ITEMS x86_64 i386 arm64)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target sharedwebcredentials_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/sharedwebcredentials.m)
+		add_dependencies(${target} SharedWebCredentials)
+		target_link_libraries(${target} objc Foundation)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# NetAppsUtilities minimal stub
+if (TARGET NetAppsUtilities)
+	foreach (arch IN ITEMS x86_64 i386 arm64)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target netappsutilities_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/netappsutilities.m)
+		add_dependencies(${target} NetAppsUtilities)
+		target_link_libraries(${target} objc Foundation)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# CaptiveNetwork (plain-C dlopen stub test; no Objective-C or Foundation dependency)
+if (TARGET CaptiveNetwork)
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target captivenetwork_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/captivenetwork.c)
+		add_dependencies(${target} CaptiveNetwork)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
+# libSMC dynamic symbol and safe-stub smoke test
+if (TARGET SMC)
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target libsmc_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/libsmc.c)
+		add_dependencies(${target} SMC)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
+# libCRFSuite
+if (TARGET CRFSuite)
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target libcrfsuite_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/libcrfsuite.c)
+		add_dependencies(${target} CRFSuite)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# libmecab
+if (TARGET mecab)
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target libmecab_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/libmecab.c")
+		add_dependencies(${target} mecab)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# libCTGreenTeaLogger minimal stub
+if (TARGET CTGreenTeaLogger)
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target libctgreentealogger_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch}
+			SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/libctgreentealogger.c)
+		add_dependencies(${target} CTGreenTeaLogger)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# The Swift API: the Swift runtime has no i386 slice
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET AuthenticationServices_x86_64)
+	set(as_dir "${CMAKE_SOURCE_DIR}/src/frameworks/AuthenticationServices")
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(authenticationservices_swift_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/authenticationservices_swift.swift"
+		FLAGS -Xcc -fmodule-map-file=${CMAKE_SOURCE_DIR}/src/external/swift/overlays/shims/overlay-shims.modulemap
+			-Xcc "-fmodule-map-file=${as_dir}/swift/module.modulemap" -Xcc "-I${as_dir}/include")
+	add_darling_executable(authenticationservices_swift_x86_64 ARCHS x86_64 SOURCES ${authenticationservices_swift_test_OBJECT})
+	set_target_properties(authenticationservices_swift_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET authenticationservices_swift_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+	add_dependencies(authenticationservices_swift_x86_64 AuthenticationServices_x86_64 swiftFoundation swiftCryptoKit)
+	target_link_libraries(authenticationservices_swift_x86_64 AuthenticationServices Foundation objc
+		"${swift_dir}/libswiftCore.dylib" swiftFoundation swiftCryptoKit)
+	add_test(NAME authenticationservices_swift_x86_64
+		COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:authenticationservices_swift_x86_64>)
+	set_tests_properties(authenticationservices_swift_x86_64 PROPERTIES TIMEOUT 120)
+endif()
+
+# The weakly imported Swift API of the system frameworks
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET Accessibility_x86_64)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(weak_imports_swift_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/weak_imports_swift.swift"
+		FLAGS -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	add_darling_executable(weak_imports_swift_x86_64 ARCHS x86_64 SOURCES ${weak_imports_swift_test_OBJECT})
+	set_target_properties(weak_imports_swift_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET weak_imports_swift_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+	set(frameworks Accessibility ScreenCaptureKit Speech)
+	add_dependencies(weak_imports_swift_x86_64 ${frameworks} swiftFoundation swiftExtensionFoundation)
+	target_link_libraries(weak_imports_swift_x86_64 ${frameworks} Foundation objc
+		"${swift_dir}/libswiftCore.dylib" swiftFoundation swiftExtensionFoundation)
+	add_test(NAME weak_imports_swift_x86_64
+		COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:weak_imports_swift_x86_64>)
+	set_tests_properties(weak_imports_swift_x86_64 PROPERTIES TIMEOUT 120)
+endif()
+
+# The UUIDs of the displays (ColorSync asks CoreGraphics)
+darling_guest_test(colorsync_display_uuid DISPLAY LIBRARIES ColorSync CoreGraphics CoreFoundation)
+
+# EmbeddedOSSupportHost
+if (TARGET EmbeddedOSSupportHost)
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target embeddedossupporthost_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/embeddedossupporthost.c)
+		add_dependencies(${target} EmbeddedOSSupportHost)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
+# CoreAudio: its own threads can be suspended
+darling_guest_test(coreaudio_monitor_thread_suspend LIBRARIES CoreAudio CoreFoundation)
+# libDisplayWarpSupport
+if (TARGET DisplayWarpSupport)
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target libdisplaywarpsupport_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/libdisplaywarpsupport.c)
+		add_dependencies(${target} DisplayWarpSupport)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
