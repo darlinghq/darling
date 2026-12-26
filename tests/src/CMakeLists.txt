@@ -999,3 +999,6 @@ if (TARGET Montreal)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
 	endforeach()
 endif()
+
+# ScreenCaptureKit: stream outputs
+darling_guest_test(screencapturekit_stream_outputs DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit CoreMedia Foundation)
