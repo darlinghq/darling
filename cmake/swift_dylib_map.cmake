@@ -80,6 +80,14 @@ function(_darling_swift_dylib_map_compute out)
 			AND EXISTS "${DARLING_SWIFT_SOURCE_DIR}/../swift-runtime-headers/include/swift/Threading/ThreadLocalStorage.h")
 		list(APPEND generated_dylibs libswiftObservation.dylib)
 	endif()
+	# The same holds for these overlays of src/external/swift/overlays/sdk-frameworks.cmake. Linked through the
+	# prebuilt libswiftMetal, for one, a clean build stops in SwiftUI with @rpath/libswiftIOKit.dylib not found,
+	# because the built overlays do not load that library and nothing orders it before them.
+	foreach(module AVFoundation CoreLocation Metal Photos)
+		if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND module IN_LIST DARLING_SWIFT_SDK_OVERLAYS)
+			list(APPEND generated_dylibs libswift${module}.dylib)
+		endif()
+	endforeach()
 	if (DARLING_BUILD_SWIFT_NATURALLANGUAGE)
 		list(APPEND generated_dylibs libswiftNaturalLanguage.dylib)
 	endif()
