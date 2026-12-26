@@ -59,7 +59,25 @@ static const char *const kExpectedSyms[] = {
 	"_OBJC_CLASS_$_CUIKORStringGenerator", "_OBJC_CLASS_$_CUIKORTextDrawInfo", "_OBJC_CLASS_$_CUIKObjectGroup",
 	"_OBJC_CLASS_$_CUIKOccurrenceCacheDataSource", "_OBJC_CLASS_$_CUIKOccurrenceCacheSearchDataSource", "_OBJC_CLASS_$_CUIKOccurrenceRenderer",
 	"_OBJC_CLASS_$_CUIKOccurrenceSet", "_OBJC_CLASS_$_CUIKOccurrencesCollection", "_OBJC_CLASS_$_CUIKOverlayCalendar",
-	"_OBJC_CLASS_$_CUIKPasteboardManager", "_OBJC_CLASS_$_CUIKUserOperation", "_OBJC_METACLASS_$_CUIKAccountsController",
+	"_OBJC_CLASS_$_CUIKPasteboardManager", "_OBJC_CLASS_$_CUIKPasteboardUtilities", "_OBJC_CLASS_$_CUIKPhoneNumberDescriptionGenerator",
+	"_OBJC_CLASS_$_CUIKPreferences", "_OBJC_CLASS_$_CUIKRecurrenceRuleDescriptionGenerator", "_OBJC_CLASS_$_CUIKResliceOperation",
+	"_OBJC_CLASS_$_CUIKRevertOperation", "_OBJC_CLASS_$_CUIKSaveOperation", "_OBJC_CLASS_$_CUIKSemiConstantCache",
+	"_OBJC_CLASS_$_CUIKSingleDayTimelineLayout", "_OBJC_CLASS_$_CUIKSingleDayTimelineLayoutPartition",
+	"_OBJC_CLASS_$_CUIKSingleDayTimelineOccurrenceBucket", "_OBJC_CLASS_$_CUIKSpanDecisionInfo", "_OBJC_CLASS_$_CUIKSplashScreenStrings",
+	"_OBJC_CLASS_$_CUIKSubscribedCalendarManager", "_OBJC_CLASS_$_CUIKSubscribedCalendarUtilities", "_OBJC_CLASS_$_CUIKSubscribedHolidayCalendar",
+	"_OBJC_CLASS_$_CUIKSuggestionCoalescedInfo", "_OBJC_CLASS_$_CUIKSuggestionDescriptionGenerator", "_OBJC_CLASS_$_CUIKTTLDescriptionGeneratorUtilities",
+	"_OBJC_CLASS_$_CUIKTextProviderUtils", "_OBJC_CLASS_$_CUIKTimeIntervalTextProvider", "_OBJC_CLASS_$_CUIKTimeTextProvider",
+	"_OBJC_CLASS_$_CUIKTimeToLeaveDescriptionGenerator", "_OBJC_CLASS_$_CUIKTodayInvalidationTimerWrapper",
+	"_OBJC_CLASS_$_CUIKTravelAdvisoryDescriptionUtilities", "_OBJC_CLASS_$_CUIKTravelAdvisoryUtilities", "_OBJC_CLASS_$_CUIKUIAlarm",
+	"_OBJC_CLASS_$_CUIKUndeleteFutureOperation", "_OBJC_CLASS_$_CUIKUndeletedObjectRecord", "_OBJC_CLASS_$_CUIKUndoManager",
+	"_OBJC_CLASS_$_CUIKUndoableEditor", "_OBJC_CLASS_$_CUIKUnrevertOperation", "_OBJC_CLASS_$_CUIKUnsliceOperation",
+	"_OBJC_CLASS_$_CUIKUpdatedEventProperties", "_OBJC_CLASS_$_CUIKUserActivity", "_OBJC_CLASS_$_CUIKUserActivityCalendarDate",
+	"_OBJC_CLASS_$_CUIKUserActivityCalendarEvent", "_OBJC_CLASS_$_CUIKUserActivityNewEvent", "_OBJC_CLASS_$_CUIKUserActivityRemindersListCategory",
+	"_OBJC_CLASS_$_CUIKUserActivityRemindersListDate", "_OBJC_CLASS_$_CUIKUserActivityRemindersListScheduled",
+	"_OBJC_CLASS_$_CUIKUserActivityRemindersListSharedInvitation", "_OBJC_CLASS_$_CUIKUserActivityTomorrow", "_OBJC_CLASS_$_CUIKUserActivityWithSource",
+	"_OBJC_CLASS_$_CUIKUserOperation", "_OBJC_CLASS_$_CUIKiCloudKVStore", "_OBJC_CLASS_$__TtC13CalendarUIKit28LocationDescriptionGenerator",
+	"_OBJC_CLASS_$__TtC13CalendarUIKit34EventEditViewControllerManagerImpl",
+	"_OBJC_CLASS_$__TtC13CalendarUIKit49CUIKCreateFamilyCalendarFlowControllerManagerImpl", "_OBJC_METACLASS_$_CUIKAccountsController",
 	"_OBJC_METACLASS_$_CUIKAlarmDescriptionGenerator", "_OBJC_METACLASS_$_CUIKAlarmsViewModel", "_OBJC_METACLASS_$_CUIKAlertAction",
 	"_OBJC_METACLASS_$_CUIKAlertController", "_OBJC_METACLASS_$_CUIKApplicationIconUtilities", "_OBJC_METACLASS_$_CUIKAttachmentDownloadController",
 	"_OBJC_METACLASS_$_CUIKAttendeeDescriptionGenerator", "_OBJC_METACLASS_$_CUIKAttendeeHeuristics", "_OBJC_METACLASS_$_CUIKAttendeeUtils",
@@ -87,7 +105,26 @@ static const char *const kExpectedSyms[] = {
 	"_OBJC_METACLASS_$_CUIKORTextDrawInfo", "_OBJC_METACLASS_$_CUIKObjectGroup", "_OBJC_METACLASS_$_CUIKOccurrenceCacheDataSource",
 	"_OBJC_METACLASS_$_CUIKOccurrenceCacheSearchDataSource", "_OBJC_METACLASS_$_CUIKOccurrenceRenderer", "_OBJC_METACLASS_$_CUIKOccurrenceSet",
 	"_OBJC_METACLASS_$_CUIKOccurrencesCollection", "_OBJC_METACLASS_$_CUIKOverlayCalendar", "_OBJC_METACLASS_$_CUIKPasteboardManager",
-	"_OBJC_METACLASS_$_CUIKUserOperation",
+	"_OBJC_METACLASS_$_CUIKPasteboardUtilities", "_OBJC_METACLASS_$_CUIKPhoneNumberDescriptionGenerator", "_OBJC_METACLASS_$_CUIKPreferences",
+	"_OBJC_METACLASS_$_CUIKRecurrenceRuleDescriptionGenerator", "_OBJC_METACLASS_$_CUIKResliceOperation", "_OBJC_METACLASS_$_CUIKRevertOperation",
+	"_OBJC_METACLASS_$_CUIKSaveOperation", "_OBJC_METACLASS_$_CUIKSemiConstantCache", "_OBJC_METACLASS_$_CUIKSingleDayTimelineLayout",
+	"_OBJC_METACLASS_$_CUIKSingleDayTimelineLayoutPartition", "_OBJC_METACLASS_$_CUIKSingleDayTimelineOccurrenceBucket",
+	"_OBJC_METACLASS_$_CUIKSpanDecisionInfo", "_OBJC_METACLASS_$_CUIKSplashScreenStrings", "_OBJC_METACLASS_$_CUIKSubscribedCalendarManager",
+	"_OBJC_METACLASS_$_CUIKSubscribedCalendarUtilities", "_OBJC_METACLASS_$_CUIKSubscribedHolidayCalendar",
+	"_OBJC_METACLASS_$_CUIKSuggestionCoalescedInfo", "_OBJC_METACLASS_$_CUIKSuggestionDescriptionGenerator",
+	"_OBJC_METACLASS_$_CUIKTTLDescriptionGeneratorUtilities", "_OBJC_METACLASS_$_CUIKTextProviderUtils", "_OBJC_METACLASS_$_CUIKTimeIntervalTextProvider",
+	"_OBJC_METACLASS_$_CUIKTimeTextProvider", "_OBJC_METACLASS_$_CUIKTimeToLeaveDescriptionGenerator",
+	"_OBJC_METACLASS_$_CUIKTodayInvalidationTimerWrapper", "_OBJC_METACLASS_$_CUIKTravelAdvisoryDescriptionUtilities",
+	"_OBJC_METACLASS_$_CUIKTravelAdvisoryUtilities", "_OBJC_METACLASS_$_CUIKUIAlarm", "_OBJC_METACLASS_$_CUIKUndeleteFutureOperation",
+	"_OBJC_METACLASS_$_CUIKUndeletedObjectRecord", "_OBJC_METACLASS_$_CUIKUndoManager", "_OBJC_METACLASS_$_CUIKUndoableEditor",
+	"_OBJC_METACLASS_$_CUIKUnrevertOperation", "_OBJC_METACLASS_$_CUIKUnsliceOperation", "_OBJC_METACLASS_$_CUIKUpdatedEventProperties",
+	"_OBJC_METACLASS_$_CUIKUserActivity", "_OBJC_METACLASS_$_CUIKUserActivityCalendarDate", "_OBJC_METACLASS_$_CUIKUserActivityCalendarEvent",
+	"_OBJC_METACLASS_$_CUIKUserActivityNewEvent", "_OBJC_METACLASS_$_CUIKUserActivityRemindersListCategory",
+	"_OBJC_METACLASS_$_CUIKUserActivityRemindersListDate", "_OBJC_METACLASS_$_CUIKUserActivityRemindersListScheduled",
+	"_OBJC_METACLASS_$_CUIKUserActivityRemindersListSharedInvitation", "_OBJC_METACLASS_$_CUIKUserActivityTomorrow",
+	"_OBJC_METACLASS_$_CUIKUserActivityWithSource", "_OBJC_METACLASS_$_CUIKUserOperation", "_OBJC_METACLASS_$_CUIKiCloudKVStore",
+	"_OBJC_METACLASS_$__TtC13CalendarUIKit28LocationDescriptionGenerator", "_OBJC_METACLASS_$__TtC13CalendarUIKit34EventEditViewControllerManagerImpl",
+	"_OBJC_METACLASS_$__TtC13CalendarUIKit49CUIKCreateFamilyCalendarFlowControllerManagerImpl",
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
@@ -97,7 +134,7 @@ static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
 enum {
 	kExpectedCount = (int)(sizeof(kExpectedSyms) / sizeof(kExpectedSyms[0])),
 	kStringCount = (int)(sizeof(kExpectedStrings) / sizeof(kExpectedStrings[0])),
-	kClassCount = 81,
+	kClassCount = 129,
 };
 
 static int ends_with(const char *s, const char *suf) {
@@ -347,7 +384,41 @@ static const struct { const char *name; const char *super; } kSupers[] = {
 	{"CUIKIcon", "ISIcon"},
 	{"CUIKNotificationDescriptionGenerator", "CUIKDescriptionGenerator"},
 	{"CUIKOccurrenceCacheSearchDataSource", "CUIKOccurrenceCacheDataSource"},
+	{"CUIKPhoneNumberDescriptionGenerator", "CUIKDescriptionGenerator"},
+	{"CUIKRecurrenceRuleDescriptionGenerator", "CUIKDescriptionGenerator"},
+	{"CUIKResliceOperation", "CUIKSaveOperation"},
+	{"CUIKRevertOperation", "CUIKUserOperation"},
+	{"CUIKSaveOperation", "CUIKUserOperation"},
+	{"CUIKUndeleteFutureOperation", "CUIKCreateOperation"},
+	{"CUIKUndoManager", "NSUndoManager"},
+	{"CUIKUnrevertOperation", "CUIKRevertOperation"},
+	{"CUIKUnsliceOperation", "CUIKSaveOperation"},
+	{"CUIKUserActivityCalendarDate", "CUIKUserActivity"},
+	{"CUIKUserActivityCalendarEvent", "CUIKUserActivityWithSource"},
+	{"CUIKUserActivityNewEvent", "CUIKUserActivity"},
+	{"CUIKUserActivityRemindersListCategory", "CUIKUserActivityWithSource"},
+	{"CUIKUserActivityRemindersListDate", "CUIKUserActivity"},
+	{"CUIKUserActivityRemindersListScheduled", "CUIKUserActivity"},
+	{"CUIKUserActivityRemindersListSharedInvitation", "CUIKUserActivityWithSource"},
+	{"CUIKUserActivityTomorrow", "CUIKUserActivityCalendarDate"},
+	{"CUIKUserActivityWithSource", "CUIKUserActivity"},
 };
+
+static int check_undo(void)
+{
+	int f = 0;
+	NSMutableArray *a = [NSMutableArray array];
+	CUIKUndoManager *um = [[CUIKUndoManager alloc] init];
+	[um setGroupsByEvent:NO];
+	[um beginUndoGrouping];
+	[[um prepareWithInvocationTarget:a] addObject:@"x"];
+	[um endUndoGrouping];
+	if ([a count] != 0 || ![um canUndo]) { fprintf(stderr, "FAIL undo not recorded\n"); ++f; }
+	[um undo];
+	if ([a count] != 1) { fprintf(stderr, "FAIL undo not performed\n"); ++f; }
+	[um release];
+	return f;
+}
 
 static int check_class(void *h, const void *fbase, const char *name)
 {
@@ -399,6 +470,7 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
+		f += check_undo();
 		for (int i = 0; i < kClassCount; ++i) {
 			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) { fprintf(stderr, "FAIL class table\n"); ++f; continue; }
 			f += check_class(h, hdr, kExpectedSyms[i] + 14);

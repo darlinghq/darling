@@ -99,7 +99,37 @@ CALENDARUIKIT_FWD_CLASS(CUIKOccurrenceSet)
 CALENDARUIKIT_FWD_CLASS(CUIKOccurrencesCollection)
 CALENDARUIKIT_FWD_CLASS(CUIKOverlayCalendar)
 CALENDARUIKIT_FWD_CLASS(CUIKPasteboardManager)
+CALENDARUIKIT_FWD_CLASS(CUIKPasteboardUtilities)
+CALENDARUIKIT_FWD_CLASS(CUIKPreferences)
+CALENDARUIKIT_FWD_CLASS(CUIKSemiConstantCache)
+CALENDARUIKIT_FWD_CLASS(CUIKSingleDayTimelineLayout)
+CALENDARUIKIT_FWD_CLASS(CUIKSingleDayTimelineLayoutPartition)
+CALENDARUIKIT_FWD_CLASS(CUIKSingleDayTimelineOccurrenceBucket)
+CALENDARUIKIT_FWD_CLASS(CUIKSpanDecisionInfo)
+CALENDARUIKIT_FWD_CLASS(CUIKSplashScreenStrings)
+CALENDARUIKIT_FWD_CLASS(CUIKSubscribedCalendarManager)
+CALENDARUIKIT_FWD_CLASS(CUIKSubscribedCalendarUtilities)
+CALENDARUIKIT_FWD_CLASS(CUIKSubscribedHolidayCalendar)
+CALENDARUIKIT_FWD_CLASS(CUIKSuggestionCoalescedInfo)
+CALENDARUIKIT_FWD_CLASS(CUIKSuggestionDescriptionGenerator)
+CALENDARUIKIT_FWD_CLASS(CUIKTTLDescriptionGeneratorUtilities)
+CALENDARUIKIT_FWD_CLASS(CUIKTextProviderUtils)
+CALENDARUIKIT_FWD_CLASS(CUIKTimeIntervalTextProvider)
+CALENDARUIKIT_FWD_CLASS(CUIKTimeTextProvider)
+CALENDARUIKIT_FWD_CLASS(CUIKTimeToLeaveDescriptionGenerator)
+CALENDARUIKIT_FWD_CLASS(CUIKTodayInvalidationTimerWrapper)
+CALENDARUIKIT_FWD_CLASS(CUIKTravelAdvisoryDescriptionUtilities)
+CALENDARUIKIT_FWD_CLASS(CUIKTravelAdvisoryUtilities)
+CALENDARUIKIT_FWD_CLASS(CUIKUIAlarm)
+CALENDARUIKIT_FWD_CLASS(CUIKUndeletedObjectRecord)
+CALENDARUIKIT_FWD_CLASS(CUIKUndoableEditor)
+CALENDARUIKIT_FWD_CLASS(CUIKUpdatedEventProperties)
+CALENDARUIKIT_FWD_CLASS(CUIKUserActivity)
 CALENDARUIKIT_FWD_CLASS(CUIKUserOperation)
+CALENDARUIKIT_FWD_CLASS(CUIKiCloudKVStore)
+CALENDARUIKIT_FWD_CLASS(_TtC13CalendarUIKit28LocationDescriptionGenerator)
+CALENDARUIKIT_FWD_CLASS(_TtC13CalendarUIKit34EventEditViewControllerManagerImpl)
+CALENDARUIKIT_FWD_CLASS(_TtC13CalendarUIKit49CUIKCreateFamilyCalendarFlowControllerManagerImpl)
 CALENDARUIKIT_FWD_CLASS(CUIKAlarmDescriptionGenerator)
 CALENDARUIKIT_FWD_CLASS(CUIKAttendeeDescriptionGenerator)
 CALENDARUIKIT_FWD_CLASS(CUIKContactDescriptionGenerator)
@@ -111,5 +141,38 @@ CALENDARUIKIT_FWD_CLASS(CUIKEventDescriptionGenerator)
 CALENDARUIKIT_FWD_CLASS(CUIKIcon)
 CALENDARUIKIT_FWD_CLASS(CUIKNotificationDescriptionGenerator)
 CALENDARUIKIT_FWD_CLASS(CUIKOccurrenceCacheSearchDataSource)
+CALENDARUIKIT_FWD_CLASS(CUIKPhoneNumberDescriptionGenerator)
+CALENDARUIKIT_FWD_CLASS(CUIKRecurrenceRuleDescriptionGenerator)
+CALENDARUIKIT_FWD_CLASS(CUIKRevertOperation)
+CALENDARUIKIT_FWD_CLASS(CUIKSaveOperation)
+// NSUndoManager records the calls that follow prepareWithInvocationTarget: in its own forwardInvocation:.
+CALENDARUIKIT_EXPORT @implementation CUIKUndoManager
++ (NSMethodSignature *)methodSignatureForSelector:(SEL)s {
+	NSMethodSignature *sig = [super methodSignatureForSelector:s];
+	return sig ? sig : DarlingStubMethodSignature(s);
+}
++ (void)forwardInvocation:(NSInvocation *)inv { CalendarUIKitForwardInvocation(self, inv); }
+- (NSMethodSignature *)methodSignatureForSelector:(SEL)s {
+	NSMethodSignature *sig = [super methodSignatureForSelector:s];
+	return sig ? sig : DarlingStubMethodSignature(s);
+}
+- (void)forwardInvocation:(NSInvocation *)inv {
+	if ([super methodSignatureForSelector:[inv selector]]) [super forwardInvocation:inv];
+	else CalendarUIKitForwardInvocation(self, inv);
+}
+@end
+CALENDARUIKIT_FWD_CLASS(CUIKUserActivityCalendarDate)
+CALENDARUIKIT_FWD_CLASS(CUIKUserActivityNewEvent)
+CALENDARUIKIT_FWD_CLASS(CUIKUserActivityRemindersListDate)
+CALENDARUIKIT_FWD_CLASS(CUIKUserActivityRemindersListScheduled)
+CALENDARUIKIT_FWD_CLASS(CUIKUserActivityWithSource)
+CALENDARUIKIT_FWD_CLASS(CUIKResliceOperation)
+CALENDARUIKIT_FWD_CLASS(CUIKUndeleteFutureOperation)
+CALENDARUIKIT_FWD_CLASS(CUIKUnrevertOperation)
+CALENDARUIKIT_FWD_CLASS(CUIKUnsliceOperation)
+CALENDARUIKIT_FWD_CLASS(CUIKUserActivityCalendarEvent)
+CALENDARUIKIT_FWD_CLASS(CUIKUserActivityRemindersListCategory)
+CALENDARUIKIT_FWD_CLASS(CUIKUserActivityRemindersListSharedInvitation)
+CALENDARUIKIT_FWD_CLASS(CUIKUserActivityTomorrow)
 
 #undef CALENDARUIKIT_FWD_CLASS
