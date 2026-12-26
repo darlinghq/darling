@@ -24,8 +24,6 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 @class NSRangeArray;
 
-// AppKit's NSTextContainer.h does not declare the macOS 10.11+ variant yet; UIFoundation
-// implements it in NSTextContainer.m.
 // The distance from the top of a line of the font to its baseline: the ascender rounded to the nearest point.
 //
 // QUIRK: macOS places the baseline at the rounded ascender, not the rounded-up one. Not documented. Evidence:
@@ -37,6 +35,8 @@ static inline CGFloat NSLineBaselineOffsetForFont(NSFont *font) {
     return floor([font ascender] + 0.5);
 }
 
+// AppKit's NSTextContainer.h does not declare the macOS 10.11+ variant yet; UIFoundation
+// implements it in NSTextContainer.m.
 @interface NSTextContainer (UIFoundationLineFragment)
 - (NSRect) lineFragmentRectForProposedRect: (NSRect) proposedRect
                                    atIndex: (NSUInteger) characterIndex
