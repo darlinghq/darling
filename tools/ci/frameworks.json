@@ -241,7 +241,6 @@
   "pfw-CardKit": {"dirs": ["src/private-frameworks/CardKit"], "deps": []},
   "pfw-ChunkingLibrary": {"dirs": ["src/private-frameworks/ChunkingLibrary"], "deps": []},
   "pfw-ClassroomKit": {"dirs": ["src/private-frameworks/ClassroomKit"], "deps": []},
-  "pfw-CloudKitCode": {"dirs": ["src/private-frameworks/CloudKitCode"], "deps": []},
   "pfw-CloudKitCodeProtobuf": {"dirs": ["src/private-frameworks/CloudKitCodeProtobuf"], "deps": []},
   "pfw-ConfigurationProfiles": {"dirs": ["src/private-frameworks/ConfigurationProfiles"], "deps": []},
   "pfw-ConsoleKit": {"dirs": ["src/private-frameworks/ConsoleKit"], "deps": ["fw-CoreServices"]},

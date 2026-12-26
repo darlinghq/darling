@@ -7,7 +7,6 @@
 static const char *const kImages[] = {
 	"/System/Library/PrivateFrameworks/FindMyCommon.framework/Versions/A/FindMyCommon",
 	"/System/Library/PrivateFrameworks/PosterModel.framework/Versions/A/PosterModel",
-	"/System/Library/PrivateFrameworks/CloudKitCode.framework/Versions/A/CloudKitCode",
 	"/System/Library/PrivateFrameworks/AppleMediaServicesKitInternal.framework/Versions/A/AppleMediaServicesKitInternal",
 	"/System/Library/PrivateFrameworks/FindMyBase.framework/Versions/A/FindMyBase",
 	"/System/Library/PrivateFrameworks/CoreTransparency.framework/Versions/A/CoreTransparency",
