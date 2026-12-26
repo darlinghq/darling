@@ -1,0 +1,143 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Darling Developers */
+
+#import <CalendarFoundation/CalendarFoundation.h>
+#import <darling-stub-forwarding.h>
+#include <errno.h>
+
+#if __has_feature(objc_arc)
+#error "CalendarFoundation.m must be compiled with MRC (-fno-objc-arc)"
+#endif
+
+CALENDARFOUNDATION_EXPORT NSString * const CALAMPMFormat = @"CALAMPMFormat";
+
+static inline void CalendarFoundationForwardInvocation(id receiver, NSInvocation *invocation)
+{
+	int saved_errno = errno;
+	DarlingStubForwardInvocation(receiver, invocation);
+	errno = saved_errno;
+}
+
+#define CALENDARFOUNDATION_FWD_CLASS(Cls) \
+	CALENDARFOUNDATION_EXPORT @implementation Cls \
+	+ (NSMethodSignature *)methodSignatureForSelector:(SEL)s { \
+		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
+		return sig ? sig : DarlingStubMethodSignature(s); \
+	} \
+	+ (void)forwardInvocation:(NSInvocation *)inv { CalendarFoundationForwardInvocation(self, inv); } \
+	- (NSMethodSignature *)methodSignatureForSelector:(SEL)s { \
+		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
+		return sig ? sig : DarlingStubMethodSignature(s); \
+	} \
+	- (void)forwardInvocation:(NSInvocation *)inv { CalendarFoundationForwardInvocation(self, inv); } \
+	@end
+
+CALENDARFOUNDATION_FWD_CLASS(CalABCReporter)
+CALENDARFOUNDATION_FWD_CLASS(CalAccountErrorSeverity)
+CALENDARFOUNDATION_FWD_CLASS(CalAccountUtils)
+CALENDARFOUNDATION_FWD_CLASS(CalAccountsProvider)
+CALENDARFOUNDATION_FWD_CLASS(CalAccumulatingQueue)
+CALENDARFOUNDATION_FWD_CLASS(CalAppleConferenceFormat)
+CALENDARFOUNDATION_FWD_CLASS(CalAsyncBlockQueue)
+CALENDARFOUNDATION_FWD_CLASS(CalAttachmentUtils)
+CALENDARFOUNDATION_FWD_CLASS(CalBlockListWrapper)
+CALENDARFOUNDATION_FWD_CLASS(CalCFPreferencesStore)
+CALENDARFOUNDATION_FWD_CLASS(CalCalendarConstraints)
+CALENDARFOUNDATION_FWD_CLASS(CalCancelableDispatchBlock)
+CALENDARFOUNDATION_FWD_CLASS(CalCancelablePerformSelector)
+CALENDARFOUNDATION_FWD_CLASS(CalCancelableRunLoopPerformBlock)
+CALENDARFOUNDATION_FWD_CLASS(CalCancellableSearch)
+CALENDARFOUNDATION_FWD_CLASS(CalCancellationTokenSource)
+CALENDARFOUNDATION_FWD_CLASS(CalChangeHistoryCollector)
+CALENDARFOUNDATION_FWD_CLASS(CalChronometry)
+CALENDARFOUNDATION_FWD_CLASS(CalCompatibility)
+CALENDARFOUNDATION_FWD_CLASS(CalConferenceDeserializationResult)
+CALENDARFOUNDATION_FWD_CLASS(CalConferencePersistence)
+CALENDARFOUNDATION_FWD_CLASS(CalConferenceURLDetector)
+CALENDARFOUNDATION_FWD_CLASS(CalConferenceUtilities)
+CALENDARFOUNDATION_FWD_CLASS(CalContactsProvider)
+CALENDARFOUNDATION_FWD_CLASS(CalCrashReporter)
+CALENDARFOUNDATION_FWD_CLASS(CalDarwinNotificationListener)
+CALENDARFOUNDATION_FWD_CLASS(CalDateLocalization)
+CALENDARFOUNDATION_FWD_CLASS(CalDateRange)
+CALENDARFOUNDATION_FWD_CLASS(CalDefaultDictionary)
+CALENDARFOUNDATION_FWD_CLASS(CalDefaults)
+CALENDARFOUNDATION_FWD_CLASS(CalDescriptionBuilder)
+CALENDARFOUNDATION_FWD_CLASS(CalDeviceLockObserver)
+CALENDARFOUNDATION_FWD_CLASS(CalDisjointDateRange)
+CALENDARFOUNDATION_FWD_CLASS(CalDispatchQueueAsyncBlockPerformer)
+CALENDARFOUNDATION_FWD_CLASS(CalDistributedNotificationCenter)
+CALENDARFOUNDATION_FWD_CLASS(CalDistributedNotificationHandler)
+CALENDARFOUNDATION_FWD_CLASS(CalEmailProvider)
+CALENDARFOUNDATION_FWD_CLASS(CalEntitlementsVerifier)
+CALENDARFOUNDATION_FWD_CLASS(CalFileSensor)
+CALENDARFOUNDATION_FWD_CLASS(CalFloatingDateHelper)
+CALENDARFOUNDATION_FWD_CLASS(CalFoundationBundle)
+CALENDARFOUNDATION_FWD_CLASS(CalFoundationLogSubsystem)
+CALENDARFOUNDATION_FWD_CLASS(CalFoundationPreferences)
+CALENDARFOUNDATION_FWD_CLASS(CalGeocoder)
+CALENDARFOUNDATION_FWD_CLASS(CalGoogleConferenceFormat)
+CALENDARFOUNDATION_FWD_CLASS(CalGrantedDelegate)
+CALENDARFOUNDATION_FWD_CLASS(CalHolidayAccountUtils)
+CALENDARFOUNDATION_FWD_CLASS(CalIdleTimer)
+CALENDARFOUNDATION_FWD_CLASS(CalInMemoryBlockList)
+CALENDARFOUNDATION_FWD_CLASS(CalLazyCreateUtils)
+CALENDARFOUNDATION_FWD_CLASS(CalLimitingQueue)
+CALENDARFOUNDATION_FWD_CLASS(CalLocalizedCalendarTitles)
+CALENDARFOUNDATION_FWD_CLASS(CalLocation)
+CALENDARFOUNDATION_FWD_CLASS(CalLocationAuthorization)
+CALENDARFOUNDATION_FWD_CLASS(CalLocationAuthorizationStatus)
+CALENDARFOUNDATION_FWD_CLASS(CalLocationBundle)
+CALENDARFOUNDATION_FWD_CLASS(CalLocationManager)
+CALENDARFOUNDATION_FWD_CLASS(CalLocationManagerDelegate)
+CALENDARFOUNDATION_FWD_CLASS(CalLocationPrediction)
+CALENDARFOUNDATION_FWD_CLASS(CalMemorySensor)
+CALENDARFOUNDATION_FWD_CLASS(CalMessageTracer)
+CALENDARFOUNDATION_FWD_CLASS(CalMockCalendarDataContainerInfo)
+CALENDARFOUNDATION_FWD_CLASS(CalMockCalendarDataContainerProvider)
+CALENDARFOUNDATION_FWD_CLASS(CalMockPreferenceStore)
+CALENDARFOUNDATION_FWD_CLASS(CalNSDateProvider)
+CALENDARFOUNDATION_FWD_CLASS(CalNWideQueue)
+CALENDARFOUNDATION_FWD_CLASS(CalOpenFileURLWrapper)
+CALENDARFOUNDATION_FWD_CLASS(CalPerformSelectorAsyncBlockPerformer)
+CALENDARFOUNDATION_FWD_CLASS(CalPersonNameComponentsFormatter)
+CALENDARFOUNDATION_FWD_CLASS(CalPersonaUtils)
+CALENDARFOUNDATION_FWD_CLASS(CalPreferences)
+CALENDARFOUNDATION_FWD_CLASS(CalProxyUtils)
+CALENDARFOUNDATION_FWD_CLASS(CalRateLimitingQueue)
+CALENDARFOUNDATION_FWD_CLASS(CalRecurrenceDayOfWeek)
+CALENDARFOUNDATION_FWD_CLASS(CalRecurrenceGenerator)
+CALENDARFOUNDATION_FWD_CLASS(CalRecurrenceRuleDescriptionGenerator)
+CALENDARFOUNDATION_FWD_CLASS(CalRoute)
+CALENDARFOUNDATION_FWD_CLASS(CalScriptSecurityPolicy)
+CALENDARFOUNDATION_FWD_CLASS(CalSigTermCancellableTask)
+CALENDARFOUNDATION_FWD_CLASS(CalSignalSensor)
+CALENDARFOUNDATION_FWD_CLASS(CalSpotlightPendingSearch)
+CALENDARFOUNDATION_FWD_CLASS(CalSpotlightQueryController)
+CALENDARFOUNDATION_FWD_CLASS(CalSpotlightQueryResult)
+CALENDARFOUNDATION_FWD_CLASS(CalStopwatch)
+CALENDARFOUNDATION_FWD_CLASS(CalStructuredDataArchiver)
+CALENDARFOUNDATION_FWD_CLASS(CalSubscribedCalendarAccountUtils)
+CALENDARFOUNDATION_FWD_CLASS(CalSubscribedCalendarExternalRepresentation)
+CALENDARFOUNDATION_FWD_CLASS(CalSuggestionsProvider)
+CALENDARFOUNDATION_FWD_CLASS(CalSystemInformation)
+CALENDARFOUNDATION_FWD_CLASS(CalTimeIntervalLocalization)
+CALENDARFOUNDATION_FWD_CLASS(CalUMCalendarDataContainerInfo)
+CALENDARFOUNDATION_FWD_CLASS(CalUMCalendarDataContainerProvider)
+CALENDARFOUNDATION_FWD_CLASS(CalVirtualConference)
+CALENDARFOUNDATION_FWD_CLASS(CalVirtualConferenceJoinMethod)
+CALENDARFOUNDATION_FWD_CLASS(CalWeakWrapperProxyObject)
+CALENDARFOUNDATION_FWD_CLASS(CalWellKnownPaths)
+CALENDARFOUNDATION_FWD_CLASS(CalWidgetUtils)
+CALENDARFOUNDATION_FWD_CLASS(CalendarColors)
+CALENDARFOUNDATION_FWD_CLASS(CaliCalendarAnonymizer)
+CALENDARFOUNDATION_FWD_CLASS(CaliCalendarPRODID)
+CALENDARFOUNDATION_FWD_CLASS(EKCalendarDate)
+CALENDARFOUNDATION_FWD_CLASS(EKFoundInAppsEventTracker)
+CALENDARFOUNDATION_FWD_CLASS(EKSuggestionsServiceLogger)
+CALENDARFOUNDATION_FWD_CLASS(EKTTLEventTracker)
+CALENDARFOUNDATION_FWD_CLASS(EKTimeZone)
+CALENDARFOUNDATION_FWD_CLASS(StateData)
+CALENDARFOUNDATION_FWD_CLASS(EKMutableCalendarDate)
+
+#undef CALENDARFOUNDATION_FWD_CLASS
