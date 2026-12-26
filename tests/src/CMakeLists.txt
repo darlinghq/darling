@@ -1133,6 +1133,14 @@ if (TARGET iCloudQuotaUI AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# CommunicationsFilter: the items of the block list
+if (TARGET CommunicationsFilter AND DARLING_ARCHS_64BIT)
+	darling_guest_test(communicationsfilter ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(communicationsfilter_${arch} CommunicationsFilter)
+	endforeach()
+endif()
+
 # The C functions of CorePhoneNumbers
 if (TARGET CorePhoneNumbers AND DARLING_ARCHS_64BIT)
 	darling_guest_test(corephonenumbers ARCHS ${DARLING_ARCHS_64BIT})
