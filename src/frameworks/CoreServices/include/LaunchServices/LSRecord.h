@@ -42,6 +42,8 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 @interface LSBundleRecord : LSRecord
+// A new LSApplicationRecord of the main bundle for each call, and nil when that isn't an application
++ (nullable LSBundleRecord *)bundleRecordForCurrentProcess;
 @property (nonatomic, readonly, nullable, copy) NSString *bundleIdentifier;
 @property (nonatomic, readonly, nullable, copy) NSString *bundleVersion;
 @property (nonatomic, readonly, nullable, copy) NSURL *executableURL;

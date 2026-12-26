@@ -87,6 +87,11 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 @implementation LSBundleRecord
 
++ (LSBundleRecord *)bundleRecordForCurrentProcess
+{
+    return [[[LSApplicationRecord alloc] initWithURL:[[NSBundle mainBundle] bundleURL] allowPlaceholder:NO error:NULL] autorelease];
+}
+
 - (instancetype)_initWithBundleURL:(NSURL *)url
 {
     return [self _initWithURL:url];
