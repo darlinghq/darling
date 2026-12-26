@@ -48,6 +48,8 @@ const char *const cfm_toolbox_carbon_names[] = {
 	"GetWindowPortBounds", "GetWindowBounds", "CopyRgn", "OffsetRgn", "InvalWindowRgn", "GetQDGlobalsScreenBits", "NewGWorld",
 	"_HIWindowCalcVis", "_HIWindowCalcVisBehind", "_HIWindowPaintOne", "_HIWindowPaintBehind",
 	"GetNextEvent", "EventAvail", "DeviceLoop", "_HIClassicOSEvent", "HideMenuBar", "ShowMenuBar", "PBHOpenSync",
+	/* the low-memory setters that are more than a store (cfm_lm.c) */
+	"SetDialogFont", "ResetAlertStage",
 	/* the InterfaceLib packages' */
 #include "cfm_pkg1_carbon.inc"
 #include "cfm_pkg2_carbon.inc"
