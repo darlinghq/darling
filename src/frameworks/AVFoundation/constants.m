@@ -269,6 +269,14 @@ NSString *const AVVideoCleanApertureHeightKey = @"AVVideoCleanApertureHeightKey"
 NSString *const AVVideoCleanApertureHorizontalOffsetKey = @"AVVideoCleanApertureHorizontalOffsetKey";
 NSString *const AVVideoCleanApertureVerticalOffsetKey = @"AVVideoCleanApertureVerticalOffsetKey";
 NSString *const AVAssetExportPresetPassthrough = @"AVAssetExportPresetPassthrough";
+// Values observed via clean-room black-box probe (in6-probe7-20261226) on macOS 26.
+NSString *const AVApplicationAuthorizationChallengeProviderFairPlay = @"8AA5E026-6533-437C-9751-B1E738A9929E";
+NSString *const AVAssetChapterListTrackReferencesKey = @"chap";
+NSString *const AVAssetExportPresetAVCHD = @"AVAssetExportPresetAVCHD";
+NSString *const AVPlayerMultichannelAudioStrategyMatchMultichannelTrackPreferenceToAudioDevice = @"MatchMultichannelTrackPreferenceToAudioDevice";
+NSString *const AVPlayerMultichannelAudioStrategyPreferExclusivePassthrough = @"PreferExclusivePassthrough";
+NSString *const AVURLAssetShouldPrepareToOptimizeForExclusivePlaybackKey = @"AVURLAssetShouldPrepareToOptimizeForExclusivePlaybackKey";
+NSString *const AVVideoTransferFunction_ITU_R_2020 = @"ITU_R_2020";
 
 NSString *const AVVideoScalingModeKey = @"AVVideoScalingModeKey";
 NSString *const AVVideoScalingModeResizeAspectFill = @"AVVideoScalingModeResizeAspectFill";

@@ -62,6 +62,9 @@ const CFStringRef _kLSASNKey = CFSTR("LSASN");
 const CFStringRef _kLSParentASNKey = CFSTR("LSParentASN");
 
 const CFStringRef kLSItemContentType = CFSTR("LSItemContentType");
+// Value observed via clean-room black-box probe (in6-probe7-20261226, p-contactsui-cs) on macOS 26.
+// Only the key string is provided; no behavior is claimed.
+const CFStringRef LSReferrerURLKey = CFSTR("ReferrerURL");
 
 const CFStringRef kLSSharedFileListFavoriteItems = CFSTR("com.apple.LSSharedFileList.FavoriteItems");
 const CFStringRef kLSSharedFileListFavoriteVolumes = CFSTR("com.apple.LSSharedFileList.FavoriteVolumes");

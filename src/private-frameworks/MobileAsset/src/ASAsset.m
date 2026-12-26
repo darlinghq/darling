@@ -20,6 +20,8 @@
 #import <MobileAsset/ASAsset.h>
 #import <darling-stub-forwarding.h>
 
+// Value observed via clean-room black-box probe (in6-probe7-20261226, p-contactsui-cs) on macOS 26.
+NSString *const ASAttributeContentVersion = @"_ContentVersion";
 NSString *const ASAttributeDownloadSize = @"_DownloadSize";
 NSString *const ASAttributeUnarchivedSize = @"_UnarchivedSize";
 
