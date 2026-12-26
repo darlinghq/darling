@@ -144,19 +144,9 @@ int hl_bind(const struct emu_hl_library *l, size_t fi, int abi, struct hl_bound 
 	return 0;
 }
 
-void *hl_g2h(const struct hl_win *w, uint64_t g, uint64_t len, int acc)
+int hl_read_i386(uint32_t esp, unsigned n, uint64_t *args)
 {
-	uint64_t end = g + len;
-	if (end < g) return NULL;
-	if (end > w->size) return NULL;
-	void *h = w->base + g;
-	if (w->check && !w->check(h, len, acc)) return NULL;
-	return h;
-}
-
-int hl_read_i386(const struct hl_win *w, uint32_t esp, unsigned n, uint64_t *args)
-{
-	const uint8_t *s = hl_g2h(w, (uint64_t)esp + 4, 4u * n, HL_ACC_R);
+	const uint8_t *s = hl_g2h((uint64_t)esp + 4, 4u * n, HL_ACC_R);
 	if (!s) return -1;
 	for (unsigned i = 0; i < n; i++)
 		args[i] = (uint32_t)s[4 * i] | (uint32_t)s[4 * i + 1] << 8 | (uint32_t)s[4 * i + 2] << 16
@@ -166,15 +156,16 @@ int hl_read_i386(const struct hl_win *w, uint32_t esp, unsigned n, uint64_t *arg
 
 /* Copies a NUL-terminated string into buf (cap bytes with the NUL) a 4 KiB chunk at a time, so the provider cannot
  * see it change after the check and no page is read that the check has not passed. */
-static int g2h_str(const struct hl_win *w, uint64_t g, char *buf, size_t cap)
+static int g2h_str(uint64_t g, char *buf, size_t cap)
 {
+	const uint64_t wsize = hl_win_size(); /* once per call: the window is fixed after the seal */
 	for (size_t got = 0; got < cap;) {
 		uint64_t p = g + got;
-		if (p < g || p >= w->size) return HL_E_FAULT;
+		if (p < g || p >= wsize) return HL_E_FAULT;
 		uint64_t n = 4096 - (p & 4095);
 		/* Windows are page-aligned today, but hl_win does not promise it. */
-		if (n > w->size - p) n = w->size - p;
-		const char *h = hl_g2h(w, p, n, HL_ACC_R);
+		if (n > wsize - p) n = wsize - p;
+		const char *h = hl_g2h(p, n, HL_ACC_R);
 		if (!h) return HL_E_FAULT;
 		if (n > cap - got) n = cap - got;
 		const char *z = memchr(h, 0, n);
@@ -214,7 +205,7 @@ __attribute__((noinline)) static int32_t call8(void *fn, const uintptr_t *v)
 	return ((hl_fn8)fn)(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]);
 }
 
-int32_t hl_call(const struct hl_bound *b, void *fn, const struct hl_win *w, const uint64_t *a)
+int32_t hl_call(const struct hl_bound *b, void *fn, const uint64_t *a)
 {
 	uintptr_t v[HL_MAX_ARGS] = { 0 };
 	char str[HL_STR_MAX]; /* the one string argument, copied */
@@ -227,18 +218,18 @@ int32_t hl_call(const struct hl_bound *b, void *fn, const struct hl_win *w, cons
 		switch (p->kind) {
 		case HL_P_INT_S: v[i] = (uintptr_t)(intptr_t)(int32_t)(uint32_t)a[i]; continue;
 		case HL_P_INT_U: v[i] = (uint32_t)a[i]; continue;
-		case HL_P_BUF: h = a[i] ? hl_g2h(w, a[i], (uint32_t)a[p->len_arg], p->acc) : NULL; break;
+		case HL_P_BUF: h = a[i] ? hl_g2h(a[i], (uint32_t)a[p->len_arg], p->acc) : NULL; break;
 		case HL_P_STR: {
-			int rc = a[i] ? g2h_str(w, a[i], str, sizeof str) : 0;
+			int rc = a[i] ? g2h_str(a[i], str, sizeof str) : 0;
 			if (rc) return rc;
 			h = a[i] ? str : NULL;
 			break;
 		}
 		default:
-			h = a[i] ? hl_g2h(w, a[i], p->size, p->acc) : NULL;
+			h = a[i] ? hl_g2h(a[i], p->size, p->acc) : NULL;
 			if (h && b->abi == EMU_HL_ABI_PPC32) {
 				/* An out-only value keeps its guest bytes where the provider writes none, as on i386. */
-				const void *rd = (p->acc & HL_ACC_R) ? h : hl_g2h(w, a[i], p->size, HL_ACC_R);
+				const void *rd = (p->acc & HL_ACC_R) ? h : hl_g2h(a[i], p->size, HL_ACC_R);
 				if (rd) memcpy(sb[ns], rd, p->size); else memset(sb[ns], 0, p->size);
 				swap_param(b, i, sb[ns]);
 				si[ns] = (uint8_t)i;
@@ -254,7 +245,7 @@ int32_t hl_call(const struct hl_bound *b, void *fn, const struct hl_win *w, cons
 	 * guest may have unmapped or reprotected the memory during a blocking call, so it is checked again. */
 	for (unsigned k = 0; k < ns; k++) {
 		if (!(b->p[si[k]].acc & HL_ACC_W)) continue;
-		void *g = hl_g2h(w, a[si[k]], b->p[si[k]].size, HL_ACC_W);
+		void *g = hl_g2h(a[si[k]], b->p[si[k]].size, HL_ACC_W);
 		if (!g) continue; /* the guest took the memory away during the call: no write-back, the status stays */
 		swap_param(b, si[k], sb[k]);
 		memcpy(g, sb[k], b->p[si[k]].size);
@@ -262,9 +253,9 @@ int32_t hl_call(const struct hl_bound *b, void *fn, const struct hl_win *w, cons
 	return rc;
 }
 
-int32_t hl_i386_call(const struct hl_bound *b, void *fn, const struct hl_win *w, uint32_t esp)
+int32_t hl_i386_call(const struct hl_bound *b, void *fn, uint32_t esp)
 {
 	uint64_t a[HL_MAX_ARGS];
-	if (hl_read_i386(w, esp, b->nargs, a)) return HL_E_FAULT;
-	return hl_call(b, fn, w, a);
+	if (hl_read_i386(esp, b->nargs, a)) return HL_E_FAULT;
+	return hl_call(b, fn, a);
 }

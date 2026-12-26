@@ -2,6 +2,7 @@
 /* Host-only unit driver of the x86_64 and ppc paths of hl_flat.c and hl_abi.c: fake register frames over a 6 GiB
  * window (guest pointers above 4 GiB), big-endian guest memory for ppc, and the bind limits of both. Builds like
  * hl_flat_test.c, with hl_abi.c added to the sources. */
+#define HL_TEST 1 /* hl_win_reset and hl_engines_reset: two windows in one process */
 #include "../../../../src/startup/mldr/macos/hostlib/hl_flat.h"
 #include "../../../../src/startup/mldr/macos/host/ha_cpu.h"
 #include <dlfcn.h>
@@ -21,6 +22,11 @@ static uint8_t *m;
 static struct hl_win win64, winppc;
 static void *prov;
 
+/* The engine and the window are global state of the host: install the window of the case, then dispatch. */
+#define DISP(b, fn, w, f) (hl_win_reset(), hl_win_set(&(w)), hl_host_seal(), hl_dispatch(b, fn, f))
+
+static void reg_engines(void);
+
 static int bind(const char *name, int abi, struct hl_bound *b)
 {
 	char err[160];
@@ -33,7 +39,7 @@ static int32_t x64(const char *name, uint64_t a0, uint64_t a1, uint64_t a2, uint
 	struct hl_bound b;
 	struct hl_x64_frame f = { a0, a1, a2, 0xdeadbeefdeadbeefull, 0, 0, a3, 0, 0 };
 	if (bind(name, EMU_HL_ABI_X86_64, &b) || !dlsym(prov, name)) { bad++; return 1; }
-	int32_t rc = hl_dispatch(&b, dlsym(prov, name), &win64, &hl_abi_x86_64, &f);
+	int32_t rc = DISP(&b, dlsym(prov, name), win64, &f);
 	CHECK((uint32_t)rc == (uint32_t)f.rax);
 	return rc;
 }
@@ -43,7 +49,7 @@ static int32_t ppc(const char *name, uint32_t a0, uint32_t a1, uint32_t a2, uint
 	struct hl_bound b;
 	struct hl_ppc_frame f = { { 0, 0, 0, a0, a1, a2, a3, 0x11111111, 0x22222222, 0x33333333, 0x44444444 } };
 	if (bind(name, EMU_HL_ABI_PPC32, &b) || !dlsym(prov, name)) { bad++; return 1; }
-	int32_t rc = hl_dispatch(&b, dlsym(prov, name), &winppc, &hl_abi_ppc32, &f);
+	int32_t rc = DISP(&b, dlsym(prov, name), winppc, &f);
 	CHECK((uint32_t)rc == f.r[3]);
 	return rc;
 }
@@ -139,26 +145,26 @@ static void host_fns(void)
 	st[0] = 0; st[1] = 0x1000; st[2] = (uint32_t)-7;
 	struct hl_bound so386;
 	CHECK(!hl_bind(&lib, 1, EMU_HL_ABI_I386, &so386, err, sizeof err));
-	CHECK(hl_dispatch(&so386, (void *)setout, &winppc, &hl_abi_i386, &fi) == -7 && rd32(0x1000) == 0x01020304);
+	CHECK(DISP(&so386, (void *)setout, winppc, &fi) == -7 && rd32(0x1000) == 0x01020304);
 	struct hl_ppc_frame fp = { { 0, 0, 0, 0x1100, (uint32_t)-7 } };
-	CHECK(hl_dispatch(&so, (void *)setout, &winppc, &hl_abi_ppc32, &fp) == -7 && rbe32(0x1100) == 0x01020304);
+	CHECK(DISP(&so, (void *)setout, winppc, &fp) == -7 && rbe32(0x1100) == 0x01020304);
 	/* an out-only struct the provider writes in part: the rest keeps the guest's bytes */
 	m[0x1200] = 0x11; m[0x1201] = 0x22; m[0x1202] = 0x33; m[0x1203] = 0x44;
 	memset(m + 0x1204, 0x5a, 4);
 	fp = (struct hl_ppc_frame){ { 0, 0, 0, 0x1200 } };
-	CHECK(hl_dispatch(&pt, (void *)partial, &winppc, &hl_abi_ppc32, &fp) == 0 && rbe32(0x1200) == 9 && m[0x1204] == 0x5a);
+	CHECK(DISP(&pt, (void *)partial, winppc, &fp) == 0 && rbe32(0x1200) == 9 && m[0x1204] == 0x5a);
 	/* the guest took the memory away during the call: nothing is written back, the status stays */
 	struct hl_win winck = { m, LOW_WIN, ck };
 	deny_writes = 0;
 	memset(m + 0x1300, 0xaa, 8);
 	fp = (struct hl_ppc_frame){ { 0, 0, 0, 0x1300 } };
-	CHECK(hl_dispatch(&pt, (void *)partial, &winck, &hl_abi_ppc32, &fp) == 0 && m[0x1300] == 0xaa);
+	CHECK(DISP(&pt, (void *)partial, winck, &fp) == 0 && m[0x1300] == 0xaa);
 	deny_writes = 0;
 	/* an out-only buffer in memory that cannot be read starts zeroed, and is written back whole */
 	deny_writes = 0;
 	memset(m + 0x1400, 0x5a, 8);
 	fp = (struct hl_ppc_frame){ { 0, 0, 0, 0x1400 } };
-	CHECK(hl_dispatch(&pt, (void *)partial, &winck, &hl_abi_ppc32, &fp) == 0 && rbe32(0x1400) == 9 && m[0x1404] == 0);
+	CHECK(DISP(&pt, (void *)partial, winck, &fp) == 0 && rbe32(0x1400) == 9 && m[0x1404] == 0);
 	deny_writes = 0;
 	/* x86_64 arguments 7 and 8 come from the stack, at rsp + 8 and rsp + 16 */
 	CHECK(!hl_bind(&lib, 2, EMU_HL_ABI_X86_64, &s7, err, sizeof err));
@@ -167,15 +173,34 @@ static void host_fns(void)
 	uint64_t *stk = (uint64_t *)(m + sp);
 	stk[0] = 0; stk[1] = (uint32_t)-7; stk[2] = 0xffffffff00000005ull;
 	struct hl_x64_frame fx = { 1, (uint32_t)-2, 3, 0xdeadbeefull, 5, 6, 4, 0, sp };
-	CHECK(hl_dispatch(&s7, (void *)sum7, &win64, &hl_abi_x86_64, &fx) == sum7(1, -2, 3, 4, 5, 6, -7));
-	CHECK(hl_dispatch(&s8, (void *)sum8, &win64, &hl_abi_x86_64, &fx) == sum8(1, -2, 3, 4, 5, 6, -7, 5));
+	CHECK(DISP(&s7, (void *)sum7, win64, &fx) == sum7(1, -2, 3, 4, 5, 6, -7));
+	CHECK(DISP(&s8, (void *)sum8, win64, &fx) == sum8(1, -2, 3, 4, 5, 6, -7, 5));
 	fx.rsp = 6ull * 1024 * 1024 * 1024 - 16; /* the return address and argument 7 fit, argument 8 is past the end */
-	CHECK(hl_dispatch(&s7, (void *)sum7, &win64, &hl_abi_x86_64, &fx) == sum7(1, -2, 3, 4, 5, 6, 0));
-	CHECK(hl_dispatch(&s8, (void *)sum8, &win64, &hl_abi_x86_64, &fx) == HL_E_FAULT);
+	CHECK(DISP(&s7, (void *)sum7, win64, &fx) == sum7(1, -2, 3, 4, 5, 6, 0));
+	CHECK(DISP(&s8, (void *)sum8, win64, &fx) == HL_E_FAULT);
 	fx.rsp = 0xfffffffffffffff8ull;
-	CHECK(hl_dispatch(&s7, (void *)sum7, &win64, &hl_abi_x86_64, &fx) == HL_E_FAULT);
-	/* ops of another ABI than the binding: refused */
-	CHECK(hl_dispatch(&s7, (void *)sum7, &win64, &hl_abi_ppc32, &fp) == HL_E_FAULT);
+	CHECK(DISP(&s7, (void *)sum7, win64, &fx) == HL_E_FAULT);
+	/* a binding whose guest arch has no engine registered: refused */
+	hl_engines_reset();
+	CHECK(DISP(&s7, (void *)sum7, win64, &fx) == HL_E_FAULT);
+	hl_engines_reset(); /* DISP sealed */
+	reg_engines();
+	/* a host that forgot the seal gets faults, not a working window */
+	struct hl_bound ta;
+	struct hl_x64_frame fu = { 1, 2, 0x1000, 0, 0, 0, 0, 0, 0 };
+	CHECK(!bind("th_add", EMU_HL_ABI_X86_64, &ta));
+	hl_win_reset();
+	hl_win_set(&win64);
+	CHECK(hl_dispatch(&ta, (void *)sum7, &fu) == HL_E_FAULT);
+	hl_host_seal();
+	CHECK(hl_dispatch(&ta, dlsym(prov, "th_add"), &fu) == 0 && rd32(0x1000) == 3);
+}
+
+static void reg_engines(void)
+{
+	CHECK(!hl_register_engine(EMU_HL_ABI_I386, &hl_abi_i386));
+	CHECK(!hl_register_engine(EMU_HL_ABI_X86_64, &hl_abi_x86_64));
+	CHECK(!hl_register_engine(EMU_HL_ABI_PPC32, &hl_abi_ppc32));
 }
 
 static unsigned long allocs;
@@ -196,6 +221,7 @@ int main(int argc, char **argv)
 	if (m == MAP_FAILED) return 2;
 	win64 = (struct hl_win){ m, size, 0 };
 	winppc = (struct hl_win){ m, LOW_WIN, 0 };
+	reg_engines();
 	limits();
 	host_fns();
 

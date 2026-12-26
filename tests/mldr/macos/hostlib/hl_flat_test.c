@@ -59,7 +59,7 @@ static int32_t th(const char *name, unsigned n, ...)
 	f[0] = 0;
 	for (unsigned i = 0; i < n; i++) f[1 + i] = __builtin_va_arg(ap, uint32_t);
 	__builtin_va_end(ap);
-	return hl_i386_call(&b, fn, &win, ESP);
+	return hl_i386_call(&b, fn, ESP);
 }
 
 static uint32_t *U(uint32_t g) { return (uint32_t *)(win.base + g); }
@@ -88,7 +88,7 @@ static void eight_args(void)
 	uint32_t in[8] = { 1, (uint32_t)-2, 3, 4, (uint32_t)-5, 6, 7, 0x80000000u };
 	f[0] = 0;
 	memcpy(f + 1, in, sizeof in);
-	CHECK(hl_i386_call(&b, (void *)sum8, &win, ESP) == sum8(1, -2, 3, 4, -5, 6, 7, INT32_MIN));
+	CHECK(hl_i386_call(&b, (void *)sum8, ESP) == sum8(1, -2, 3, 4, -5, 6, 7, INT32_MIN));
 }
 
 static unsigned long allocs;
@@ -105,16 +105,18 @@ int main(int argc, char **argv)
 	if (m == MAP_FAILED || mprotect(m + WIN, HA_PAGE_SIZE, PROT_NONE)) return 2; /* a guard past the end: a bad pointer faults */
 	win_base = m;
 	win = (struct hl_win){ m, WIN, fake_check };
+	hl_win_set(&win);
+	hl_host_seal();
 
 	/* g2h: the edges and the overflow, directly */
-	CHECK(hl_g2h(&win, 0x1000, 16, HL_ACC_R) == m + 0x1000);
-	CHECK(hl_g2h(&win, WIN - 16, 16, HL_ACC_R) == m + WIN - 16);
-	CHECK(hl_g2h(&win, WIN - 16, 17, HL_ACC_R) == NULL);
-	CHECK(hl_g2h(&win, WIN, 1, HL_ACC_R) == NULL);
-	CHECK(hl_g2h(&win, 0xfffffffffffffff0ull, 0x20, HL_ACC_R) == NULL);
-	CHECK(hl_g2h(&win, 0x100000000ull, 4, HL_ACC_R) == NULL);
-	CHECK(hl_g2h(&win, RO_LO, 4, HL_ACC_W) == NULL && hl_g2h(&win, RO_LO, 4, HL_ACC_R) != NULL);
-	CHECK(hl_g2h(&win, HOLE_LO, 4, HL_ACC_R) == NULL);
+	CHECK(hl_g2h(0x1000, 16, HL_ACC_R) == m + 0x1000);
+	CHECK(hl_g2h(WIN - 16, 16, HL_ACC_R) == m + WIN - 16);
+	CHECK(hl_g2h(WIN - 16, 17, HL_ACC_R) == NULL);
+	CHECK(hl_g2h(WIN, 1, HL_ACC_R) == NULL);
+	CHECK(hl_g2h(0xfffffffffffffff0ull, 0x20, HL_ACC_R) == NULL);
+	CHECK(hl_g2h(0x100000000ull, 4, HL_ACC_R) == NULL);
+	CHECK(hl_g2h(RO_LO, 4, HL_ACC_W) == NULL && hl_g2h(RO_LO, 4, HL_ACC_R) != NULL);
+	CHECK(hl_g2h(HOLE_LO, 4, HL_ACC_R) == NULL);
 
 	/* th_add: values, a wrap, and bad out pointers (the out value is untouched on a fault) */
 	*U(0x1000) = 0x55555555;
@@ -131,12 +133,12 @@ int main(int argc, char **argv)
 		struct hl_bound b; char err[160]; uint64_t a[3] = { 1, 1, 0x100001000ull };
 		size_t add = (size_t)hl_find(&emu_hl_lib_trivial, "th_add");
 		CHECK(hl_bind(&emu_hl_lib_trivial, add, EMU_HL_ABI_X86_64, &b, err, sizeof err) == 0);
-		CHECK(hl_call(&b, dlsym(prov, "th_add"), &win, a) == HL_E_FAULT);
+		CHECK(hl_call(&b, dlsym(prov, "th_add"), a) == HL_E_FAULT);
 	}
 	{ /* the arguments run past the window */
 		struct hl_bound b; char err[160];
 		hl_bind(&emu_hl_lib_trivial, (size_t)hl_find(&emu_hl_lib_trivial, "th_add"), 0, &b, err, sizeof err);
-		CHECK(hl_i386_call(&b, dlsym(prov, "th_add"), &win, WIN - 8) == HL_E_FAULT);
+		CHECK(hl_i386_call(&b, dlsym(prov, "th_add"), WIN - 8) == HL_E_FAULT);
 	}
 
 	/* th_sum: a buffer and its length */
