@@ -1,30 +1,38 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// dh-provider part 1: check-in, service and connection ports, notifications and teardown. Part 2 adds the schema details,
-// version, caps and the DH_TEST gate at the marked call site. Host code: no arch assumptions, one serial queue, so no locks.
+// dh-provider: check-in, service and connection ports, notifications and teardown, version, caps and the DH_TEST gate.
+// Host code: no arch assumptions, one serial queue, so no locks.
 #include "dh_bootstrap_raw.h"
 #include "dh_proto.h"
 #include <dispatch/dispatch.h>
+#include <ctype.h>
+#include <errno.h>
 #include <mach/notify.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/sysctl.h>
+#include <unistd.h>
 
-enum { MAX_CONNS = 64, RCV_MAX = 4096 };
+enum { MAX_CONNS = 64, SLOTS = 2 * MAX_CONNS, MAX_PER_PID = 8, RCV_MAX = 4096 }; // SLOTS: dying connections hold a slot until teardown ends but do not count against the 64
 
 struct conn {
 	int used, dying, pending; // pending: cancel handlers still to run
 	mach_port_t port, notify, client; // our receive rights, and our send right to the client's port
 	uint32_t id, flags;
+	int32_t pid;
 	const char *reason;
 	dispatch_source_t src, nsrc;
 };
-static struct conn conns[MAX_CONNS];
+static struct conn conns[SLOTS];
 static uint32_t next_id = 1, provider_mode;
+static int test_mode, any_connect; // any_connect: a CONNECT has been seen, so the driver can no longer be named
+static int32_t driver_pid = -1, driver_pidversion = -1; // -1: not named / not yet bound. Naming happens once.
+static uint64_t mem_cap, conn_mem_cap; // H2 enforces these; nothing allocates regions yet
 static mach_port_t service;
 static dispatch_source_t service_src, signal_src; // kept reachable for the life of the process
 
-static int nconns(void) { int n = 0; for (int i = 0; i < MAX_CONNS; i++) n += conns[i].used; return n; }
+static int nconns(void) { int n = 0; for (int i = 0; i < SLOTS; i++) n += conns[i].used; return n; }
 
 static int nports(void)
 {
@@ -37,7 +45,7 @@ static int nports(void)
 
 typedef union { mach_msg_header_t h; char b[RCV_MAX + sizeof(mach_msg_audit_trailer_t)]; } rcv_t;
 
-// One message or NULL. The audit trailer is requested so 2b can read the sender's pid and pidversion from it.
+// One message or NULL. The audit trailer is requested so the sender's pid and pidversion can be read from it.
 static mach_msg_header_t *receive(rcv_t *m, mach_port_t port)
 {
 	kern_return_t kr = mach_msg(&m->h, MACH_RCV_MSG | MACH_RCV_TIMEOUT | MACH_RCV_TRAILER_TYPE(MACH_MSG_TRAILER_FORMAT_0) | MACH_RCV_TRAILER_ELEMENTS(MACH_RCV_TRAILER_AUDIT),
@@ -45,7 +53,16 @@ static mach_msg_header_t *receive(rcv_t *m, mach_port_t port)
 	return kr ? NULL : &m->h; // too large: the kernel already destroyed it
 }
 
-// Port class and exact size, complex bit and descriptor count from the one schema table. 2b adds descriptor type checks.
+// The sender's pid and pidversion from the audit trailer (val[5], val[7]); false if the trailer is not there.
+static int sender(const mach_msg_header_t *h, int32_t *pid, int32_t *pv)
+{
+	const mach_msg_audit_trailer_t *t = (const void *)((const char *)h + ((h->msgh_size + 3) & ~3u));
+	if (t->msgh_trailer_type != MACH_MSG_TRAILER_FORMAT_0 || t->msgh_trailer_size < sizeof *t) return 0;
+	*pid = (int32_t)t->msgh_audit.val[5]; *pv = (int32_t)t->msgh_audit.val[7];
+	return 1;
+}
+
+// Port class and exact size, complex bit and descriptor count from the one schema table. Descriptor types are checked by the handlers.
 static int schema_ok(const mach_msg_header_t *h, uint32_t port_class)
 {
 	const dh_msg_schema *s = dh_schema_find(h->msgh_id);
@@ -101,7 +118,9 @@ static void on_conn_msg(struct conn *c)
 	rcv_t m; mach_msg_header_t *h = receive(&m, c->port);
 	if (!h || c->dying) { if (h) mach_msg_destroy(h); return; }
 	if (!schema_ok(h, DH_PORT_CONNECTION)) { mach_msg_destroy(h); return; }
-	if (h->msgh_id == DH_MSG_DISCONNECT) { mach_msg_destroy(h); teardown(c, "disconnect"); }
+	int disconnect = h->msgh_id == DH_MSG_DISCONNECT; // CONN_PING is dropped
+	mach_msg_destroy(h); // a reply right the sender attached is destroyed, not answered
+	if (disconnect) teardown(c, "disconnect");
 }
 
 // Only the kernel can reach this port: no send right to it exists, only the send-once rights of our two requests.
@@ -137,12 +156,24 @@ static void on_connect(mach_msg_header_t *h)
 	dh_msg_connect *q = (dh_msg_connect *)h;
 	mach_port_t client = q->client.name;
 	if (q->client.type != MACH_MSG_PORT_DESCRIPTOR || q->client.disposition != MACH_MSG_TYPE_PORT_SEND || !MACH_PORT_VALID(client)) return; // the caller destroys the message
-	// 2b: version, caps (global and per pid, from the audit trailer) and the DH_TEST gate go here. A non-zero status replies
-	// with no connection port; the client right is then released and no slot is used.
+	// A non-zero status replies with no connection port; the client right is then released and no slot is used.
+	int32_t pid, pv;
+	any_connect = 1;
+	if (!sender(h, &pid, &pv)) { refuse(h, DH_E_INVAL); return; }
+	if ((q->body.api_version >> 16) != (DH_API_VERSION >> 16)) { refuse(h, DH_E_VERSION); return; } // exact major match
+	if (q->body.flags & ~(DH_OFFSCREEN | DH_TEST)) { refuse(h, DH_E_INVAL); return; } // unknown flag bits
+	if (driver_pid >= 0 && pid == driver_pid && driver_pidversion < 0) driver_pidversion = pv; // the first CONNECT from the named pid binds its pidversion
+	if ((q->body.flags & DH_TEST) && (!test_mode || driver_pid < 0 || pid != driver_pid || pv != driver_pidversion)) { refuse(h, DH_E_INVAL); return; } // only the launcher-named driver, only on a --test provider
 	struct conn *c = NULL;
+	int mine = 0; // dying slots do not count: an immediate reconnect after DISCONNECT must not see a spurious limit
+	for (int i = 0; i < SLOTS; i++) mine += conns[i].used && !conns[i].dying && conns[i].pid == pid;
+	if (mine >= MAX_PER_PID) { refuse(h, DH_E_LIMIT); return; }
 	// A second dead-name request on the same name would replace the first and tear the first connection down.
-	for (int i = 0; i < MAX_CONNS; i++) if (conns[i].used && conns[i].client == client) { refuse(h, DH_E_INVAL); return; }
-	for (int i = 0; i < MAX_CONNS && !c; i++) if (!conns[i].used) c = &conns[i];
+	for (int i = 0; i < SLOTS; i++) if (conns[i].used && conns[i].client == client) { refuse(h, DH_E_INVAL); return; }
+	int live = 0;
+	for (int i = 0; i < SLOTS; i++) live += conns[i].used && !conns[i].dying;
+	if (live >= MAX_CONNS) { refuse(h, DH_E_LIMIT); return; }
+	for (int i = 0; i < SLOTS && !c; i++) if (!conns[i].used) c = &conns[i];
 	if (!c) { refuse(h, DH_E_LIMIT); return; }
 	struct conn n = { 0 };
 	mach_port_t t = mach_task_self(), prev = MACH_PORT_NULL;
@@ -151,7 +182,7 @@ static void on_connect(mach_msg_header_t *h)
 	if (ok) { n.src = dispatch_source_create(DISPATCH_SOURCE_TYPE_MACH_RECV, n.port, 0, dispatch_get_main_queue()); n.nsrc = dispatch_source_create(DISPATCH_SOURCE_TYPE_MACH_RECV, n.notify, 0, dispatch_get_main_queue()); }
 	if (!ok || !n.src || !n.nsrc) { drop_source(n.src); drop_source(n.nsrc); drop_port(n.port); drop_port(n.notify); refuse(h, DH_E_LIMIT); return; }
 	*c = n;
-	c->used = 1; c->id = next_id++; c->flags = q->body.flags; c->client = client; h->msgh_bits &= ~MACH_MSGH_BITS_COMPLEX; // the right is ours now
+	c->used = 1; c->id = next_id++; c->flags = q->body.flags; c->pid = pid; c->client = client; h->msgh_bits &= ~MACH_MSGH_BITS_COMPLEX; // the right is ours now
 	dispatch_source_set_event_handler(c->src, ^{ on_conn_msg(c); });
 	dispatch_source_set_event_handler(c->nsrc, ^{ on_notify_msg(c); });
 	dispatch_source_set_cancel_handler(c->src, ^{ finish_cancel(c); });
@@ -169,7 +200,7 @@ static void on_connect(mach_msg_header_t *h)
 	dh_msg_connect_reply r = { 0 };
 	r.h.msgh_bits = MACH_MSGH_BITS_COMPLEX; r.b.msgh_descriptor_count = 1;
 	r.conn = (mach_msg_port_descriptor_t){ .name = c->port, .disposition = MACH_MSG_TYPE_MAKE_SEND, .type = MACH_MSG_PORT_DESCRIPTOR };
-	r.body = (dh_connect_reply_body){ 0, DH_API_VERSION, provider_mode }; // status 0 until 2b's admission fills it
+	r.body = (dh_connect_reply_body){ 0, DH_API_VERSION, provider_mode };
 	if (reply_to(&r.h, h, DH_MSG_CONNECT_REPLY, sizeof r)) teardown(c, "reply failed");
 }
 
@@ -185,16 +216,49 @@ static void on_service_msg(void)
 	} else if (h->msgh_id == DH_MSG_CONNECT) {
 		on_connect(h);
 		mach_msg_destroy(h); // what is left: a reply right nobody used, and the client right if the connection was refused
-	} else mach_msg_destroy(h); // TEST_DRIVER is 2b's
+	} else {
+		// The launcher names its test driver once, before any CONNECT, only on a --test provider, and only as our parent
+		// (dh-run spawned us and never execs). Anything else is ignored without a reply.
+		int32_t pid, pv;
+		if (h->msgh_id == DH_MSG_TEST_DRIVER && test_mode && driver_pid < 0 && !any_connect && sender(h, &pid, &pv) && pid == getppid()) {
+			int32_t d = (int32_t)((dh_msg_test_driver *)h)->body.driver_pid;
+			if (d > 0) { driver_pid = d; fprintf(stderr, "dh-provider: test driver named pid=%d\n", d); }
+		} else if (h->msgh_id == DH_MSG_TEST_DRIVER) fprintf(stderr, "dh-provider: test driver message ignored\n");
+		mach_msg_destroy(h);
+	}
+}
+
+static int parse_cap(const char *s, uint64_t *out)
+{
+	char *end; errno = 0;
+	if (!isdigit((unsigned char)*s)) return 0;
+	unsigned long long v = strtoull(s, &end, 10);
+	if (errno || *end) return 0;
+	*out = v; return 1;
 }
 
 int main(int argc, char **argv)
 {
-	int test = 0, offscreen = 0;
+	int test = 0, offscreen = 0, bad = 0;
+	uint64_t memsize = 0, want_mem = 0, want_conn = 0; size_t sz = sizeof memsize;
+	if (sysctlbyname("hw.memsize", &memsize, &sz, NULL, 0) || sz != sizeof memsize) return 3;
+	mem_cap = memsize / 4 < (4ull << 30) ? memsize / 4 : (4ull << 30); // provider-wide: min(physical memory / 4, 4 GiB)
+	conn_mem_cap = 512ull << 20;
+	int have_mem = 0, have_conn = 0;
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "--test")) test = 1; else if (!strcmp(argv[i], "--offscreen")) offscreen = 1;
-		else { fprintf(stderr, "usage: dh-provider [--test] [--offscreen]\n"); return 2; }
+		else if (!strcmp(argv[i], "--test-mem-cap") && i + 1 < argc) { have_mem = 1; bad |= !parse_cap(argv[++i], &want_mem); }
+		else if (!strcmp(argv[i], "--test-conn-mem-cap") && i + 1 < argc) { have_conn = 1; bad |= !parse_cap(argv[++i], &want_conn); }
+		else bad = 1;
 	}
+	// Test cap overrides exist only with --test, and only lower a cap.
+	if (!bad && (have_mem || have_conn) && !test) bad = 1;
+	if (!bad && have_mem && want_mem >= mem_cap) bad = 1;
+	if (!bad && have_conn && want_conn >= conn_mem_cap) bad = 1;
+	if (bad) { fprintf(stderr, "usage: dh-provider [--test [--test-mem-cap BYTES] [--test-conn-mem-cap BYTES]] [--offscreen]\n"); return 2; }
+	if (have_mem) mem_cap = want_mem;
+	if (have_conn) conn_mem_cap = want_conn;
+	test_mode = test;
 	// The client library must refuse any mode bit it did not ask for (task 3), so a production client never attaches to a test provider.
 	provider_mode = (test ? DH_MODE_TEST | DH_MODE_OFFSCREEN : 0) | (offscreen ? DH_MODE_OFFSCREEN : 0);
 	mach_port_t bs;
@@ -208,6 +272,6 @@ int main(int argc, char **argv)
 	service_src = dispatch_source_create(DISPATCH_SOURCE_TYPE_MACH_RECV, service, 0, dispatch_get_main_queue());
 	dispatch_source_set_event_handler(service_src, ^{ on_service_msg(); });
 	dispatch_resume(service_src);
-	fprintf(stderr, "dh-provider: up mode=%u ports=%d\n", provider_mode, nports());
+	fprintf(stderr, "dh-provider: up mode=%u ports=%d mem_cap=%llu conn_mem_cap=%llu\n", provider_mode, nports(), mem_cap, conn_mem_cap);
 	dispatch_main();
 }

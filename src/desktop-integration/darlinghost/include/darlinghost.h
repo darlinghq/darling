@@ -34,6 +34,7 @@ extern "C" {
 #define DH_E_FAULT (-8)       /* a guest pointer or buffer is outside the guest window or unreadable/unwritable */
 #define DH_E_PROVIDER (-9)    /* host framework error; detail in an out field where a call has one */
 #define DH_E_UNSUPPORTED (-10)
+#define DH_E_PROVIDER_GONE (-11) /* the provider process died or restarted; reconnect */
 
 /* dh_connect flags */
 #define DH_OFFSCREEN 0x1u /* no NSWindow, no device: tests */

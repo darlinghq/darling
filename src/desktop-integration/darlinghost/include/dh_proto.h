@@ -8,11 +8,26 @@
 #include <mach/message.h>
 #include "darlinghost.h"
 
-// Reply ids are request + 100 by Mach convention.
+// Wire id blocks, 200 ids per kind: requests at N..N+99, replies at the request id + 100 (Mach convention).
+//   connection (incl. ping, test driver)  1000-1099 / 1100-1199      window  1200-1299 / 1300-1399
+//   audio                                 1400-1499 / 1500-1599      vdec    1600-1699 / 1700-1799
+//   venc (reserved)                       1800-1899 / 1900-1999      2000 and up: reserved, in 200-id blocks, on request
+#define DH_ID_CONN_FIRST 1000
+#define DH_ID_CONN_LAST 1199
+#define DH_ID_WINDOW_FIRST 1200
+#define DH_ID_WINDOW_LAST 1399
+#define DH_ID_AUDIO_FIRST 1400
+#define DH_ID_AUDIO_LAST 1599
+#define DH_ID_VDEC_FIRST 1600
+#define DH_ID_VDEC_LAST 1799
+#define DH_ID_VENC_FIRST 1800 /* reserved */
+#define DH_ID_VENC_LAST 1999
+#define DH_ID_RESERVED_FIRST 2000
 #define DH_MSG_CONNECT 1000        /* to the service port; carries the client's send right */
 #define DH_MSG_DISCONNECT 1001     /* to the connection port */
 #define DH_MSG_TEST_DRIVER 1002    /* launcher to provider, once, only with --test */
 #define DH_MSG_PING 1003           /* empty; the launcher's check that the provider is up */
+#define DH_MSG_CONN_PING 1004      /* to the connection port, empty, no reply: the client's liveness probe, dropped */
 #define DH_MSG_CONNECT_REPLY 1100  /* carries a send right to the new connection port */
 #define DH_MSG_PING_REPLY 1103
 
@@ -26,6 +41,7 @@ typedef struct { mach_msg_header_t h; mach_msg_body_t b; mach_msg_port_descripto
 typedef struct { mach_msg_header_t h; } dh_msg_disconnect;
 typedef struct { mach_msg_header_t h; } dh_msg_ping;
 typedef struct { mach_msg_header_t h; } dh_msg_ping_reply;
+typedef struct { mach_msg_header_t h; } dh_msg_conn_ping;
 typedef struct { mach_msg_header_t h; dh_test_driver_body body; } dh_msg_test_driver;
 #pragma pack(pop)
 
@@ -34,7 +50,7 @@ DH_STATIC_ASSERT(sizeof(dh_msg_connect) == 48, msg_connect);
 DH_STATIC_ASSERT(sizeof(dh_msg_connect_reply) == 52, msg_connect_reply);
 DH_STATIC_ASSERT(sizeof(dh_msg_disconnect) == 24, msg_disconnect);
 DH_STATIC_ASSERT(sizeof(dh_msg_test_driver) == 28, msg_test_driver);
-DH_STATIC_ASSERT(sizeof(dh_msg_ping) == 24 && sizeof(dh_msg_ping_reply) == 24, msg_ping);
+DH_STATIC_ASSERT(sizeof(dh_msg_ping) == 24 && sizeof(dh_msg_ping_reply) == 24 && sizeof(dh_msg_conn_ping) == 24, msg_ping);
 
 // Which port an id may arrive on. The provider rejects any reply id on any port; only clients receive replies.
 #define DH_PORT_SERVICE 1u
@@ -48,6 +64,7 @@ static const dh_msg_schema dh_schema[] = {
 	{ DH_MSG_TEST_DRIVER, DH_PORT_SERVICE, sizeof(dh_msg_test_driver), 0, 0 },
 	{ DH_MSG_PING, DH_PORT_SERVICE, sizeof(dh_msg_ping), 0, 0 },
 	{ DH_MSG_DISCONNECT, DH_PORT_CONNECTION, sizeof(dh_msg_disconnect), 0, 0 },
+	{ DH_MSG_CONN_PING, DH_PORT_CONNECTION, sizeof(dh_msg_conn_ping), 0, 0 },
 	{ DH_MSG_CONNECT_REPLY, DH_PORT_REPLY, sizeof(dh_msg_connect_reply), 1, 1 },
 	{ DH_MSG_PING_REPLY, DH_PORT_REPLY, sizeof(dh_msg_ping_reply), 0, 0 },
 };
