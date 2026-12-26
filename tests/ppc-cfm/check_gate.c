@@ -346,7 +346,7 @@ static void test_run(void)
 		== NULL && memcmp(port_cell, "\xAA\xBB\xCC\xDD", 4) == 0);
 	env.the_port_at = NULL;
 	args[0] = thunk;
-	message = cfm_gate_run(cfm_bridge_index(cfm_bridge_find("InterfaceLib", "CallUniversalProc")) + 1000, args, &result);
+	message = cfm_gate_run(5000, args, &result);
 	CHECK("a number of no routine is a message that has the number", message != NULL && strstr(message, "no bridge routine has the number") != NULL
 		&& strstr(message, "1009") != NULL);
 	CHECK("and leaves r3 as it was", result == thunk);
