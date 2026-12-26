@@ -85,6 +85,7 @@ struct OpaqueTXNObject
 	CFIndex selStart, selEnd, anchor;
 	TXNFrameOptions options;
 	Rect frame;							// in the coordinates of the port
+	SInt32 wrapWidth;					// of the destination rectangle of TXNSetRectBounds(); 0: that of the view
 	WindowRef window;
 	CGrafPtr port;
 	ControlRef hScroll, vScroll;
@@ -278,7 +279,7 @@ static CGFloat textWidthAvailable(Object* o)
 
 	viewRect(o, &r);
 
-	CGFloat width = r.right - r.left - o->margins.leftMargin - o->margins.rightMargin;
+	CGFloat width = (o->wrap && o->wrapWidth ? o->wrapWidth : r.right - r.left) - o->margins.leftMargin - o->margins.rightMargin;
 
 	// (an object without a frame yet does not wrap)
 	return width > 1 ? width : 0x7FFF;
@@ -585,6 +586,13 @@ static CFIndex offsetAt(Object* o, CGFloat x, CGFloat y)
 
 #pragma mark Scrolling and drawing
 
+static CGFloat scrollableWidth(Object* o)
+{
+	if (o->wrap && o->wrapWidth)
+		return o->wrapWidth;
+	return o->contentWidth + o->margins.leftMargin + o->margins.rightMargin + 1;
+}
+
 static void clampScroll(Object* o)
 {
 	Rect r;
@@ -593,7 +601,7 @@ static void clampScroll(Object* o)
 	viewRect(o, &r);
 
 	CGFloat maxY = o->contentHeight + o->margins.topMargin + o->margins.bottomMargin - (r.bottom - r.top);
-	CGFloat maxX = o->wrap ? 0 : o->contentWidth + o->margins.leftMargin + o->margins.rightMargin + 1 - (r.right - r.left);
+	CGFloat maxX = o->wrap && !o->wrapWidth ? 0 : scrollableWidth(o) - (r.right - r.left);
 
 	if (o->scrollY > maxY)
 		o->scrollY = maxY;
@@ -625,7 +633,7 @@ static void syncScrollBars(Object* o)
 	clampScroll(o);
 	viewRect(o, &r);
 	updateScrollBar(o, o->vScroll, o->contentHeight + o->margins.topMargin + o->margins.bottomMargin, r.bottom - r.top, o->scrollY);
-	updateScrollBar(o, o->hScroll, o->contentWidth + o->margins.leftMargin + o->margins.rightMargin + 1, r.right - r.left, o->scrollX);
+	updateScrollBar(o, o->hScroll, scrollableWidth(o), r.right - r.left, o->scrollX);
 }
 
 static void drawInPort(Object* o, CGrafPtr port)
@@ -728,7 +736,7 @@ static void scrollToOffset(Object* o, CFIndex offset)
 	p = caretPoint(o, offset, &n);
 	if (p.y < r.top)
 		o->scrollY -= r.top - p.y;
-	if (!o->wrap)
+	if (!o->wrap || o->wrapWidth)
 	{
 		if (p.x + 1 > r.right)
 			o->scrollX += p.x + 1 - r.right;
@@ -1198,6 +1206,7 @@ void TXNResizeFrame(TXNObject iTXNObject, UInt32 iWidth, UInt32 iHeight, TXNFram
 
 	frame.right = (short) (frame.left + iWidth);
 	frame.bottom = (short) (frame.top + iHeight);
+	o->wrapWidth = 0; // the call resizes the destination rectangle as well
 	setFrame(o, &frame);
 }
 
@@ -1223,6 +1232,28 @@ void TXNSetViewRect(TXNObject iTXNObject, const Rect* iViewRect)
 	if (o->hScroll)
 		frame.bottom += kScrollBarSize;
 	setFrame(o, &frame);
+}
+
+// There is no separate destination rectangle here: only its width is kept, as the width that lines wrap at (when the object
+// wraps) until the next call gives another (an inference) or TXNResizeFrame() resizes it; its position and height are ignored.
+// The scroll bars are moved whatever iUpdate says; it decides about the drawing.
+void TXNSetRectBounds(TXNObject iTXNObject, const Rect* iViewRect, const TXNLongRect* iDestinationRect, Boolean iUpdate)
+{
+	Object* o = objectOf(iTXNObject);
+
+	if (!o)
+		return;
+	if (iViewRect)
+		o->frame = *iViewRect; // (the scroll bars are inside it, Multilingual Text Engine Reference)
+	if (iDestinationRect)
+	{
+		SInt32 width = iDestinationRect->right - iDestinationRect->left;
+		o->wrapWidth = width > 0 ? width : 0;
+	}
+	o->layoutValid = false;
+	placeScrollBars(o);
+	if (iUpdate)
+		redraw(o);
 }
 
 #pragma mark Data and selection
