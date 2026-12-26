@@ -33,5 +33,4 @@ add_framework(WritingTools
 		CoreFoundation
 )
 
-target_compile_options(WritingTools PRIVATE -fno-objc-arc -fvisibility=hidden)
 target_include_directories(WritingTools PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")

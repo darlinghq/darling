@@ -1,3 +1,4 @@
+// CFLAGS: -Isrc/private-frameworks/WritingTools/include -framework Foundation -F/System/Library/PrivateFrameworks -framework WritingTools -lobjc
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Copyright (C) 2026 Darling Developers */
 
