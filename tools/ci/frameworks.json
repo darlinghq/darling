@@ -199,6 +199,7 @@
   "patch_cmds": {"dirs": ["src/external/patch_cmds"], "deps": []},
   "pcre": {"dirs": ["src/external/pcre"], "deps": []},
   "perl": {"dirs": ["src/external/perl"], "deps": ["bzip2"]},
+  "pfw-AMPDevices": {"dirs": ["src/private-frameworks/AMPDevices"], "deps": ["gui-cluster"]},
   "pfw-AMPLibrary": {"dirs": ["src/private-frameworks/AMPLibrary"], "deps": []},
   "pfw-AOSAccounts": {"dirs": ["src/private-frameworks/AOSAccounts"], "deps": []},
   "pfw-AOSKit": {"dirs": ["src/private-frameworks/AOSKit"], "deps": []},
