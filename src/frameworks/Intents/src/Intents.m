@@ -59,7 +59,7 @@ static NSSet *codedClasses(void)
 			[INRestaurantReservationUserBooking class], [INDefaultCardTemplate class],
 			[CLPlacemark class], [INRequestRideIntent class], [INListRideOptionsIntent class],
 			[INGetRideStatusIntent class], [INCancelRideIntent class], [INSendRideFeedbackIntent class],
-			[INGetRideStatusIntentResponse class], nil];
+			[INGetRideStatusIntentResponse class], [INReportIncidentIntent class], nil];
 	});
 	return classes;
 }
@@ -1076,6 +1076,20 @@ IN_MORE_KEYS(@"code")
 
 @end
 
+@implementation INEnumResolutionResult
+
++ (instancetype)successWithResolvedValue:(NSInteger)resolvedValue
+{
+	return [self new];
+}
+
++ (instancetype)confirmationRequiredWithValueToConfirm:(NSInteger)valueToConfirm
+{
+	return [self new];
+}
+
+@end
+
 @implementation INSendMessageRecipientResolutionResult
 
 + (instancetype)unsupportedForReason:(INSendMessageRecipientUnsupportedReason)reason
@@ -1146,6 +1160,8 @@ IN_FORWARDING_INTENT_STUB(INConfigureHomeIntent)
 IN_FORWARDING_INTENT_STUB(INShowHomeIntent)
 IN_FORWARDING_INTENT_STUB(INCreateTimerIntent)
 IN_FORWARDING_INTENT_STUB(INShowPersonInteractionsIntent)
+// The same was observed on macOS 26.7.3.
+IN_FORWARDING_INTENT_STUB(INReportIncidentIntent)
 
 // Media playback and prices. What the documentation leaves open (price order, equality, copies, defaults) was
 // measured with the public API on macOS 26.7.3. Test: tests/src/intents_media.m
@@ -1777,6 +1793,23 @@ IN_MORE_KEYS(@"code")
 	_code = code;
 	self.userActivity = userActivity;
 	return self;
+}
+
+@end
+
+@implementation CLPlacemark (INIntentsAdditions)
+
+// The accuracies and the region of radius 0 are as measured on macOS 26.7.3. There the sublocality and the
+// subadministrative area of the address are lost.
++ (instancetype)placemarkWithLocation:(CLLocation *)location name:(NSString *)name postalAddress:(CNPostalAddress *)postalAddress
+{
+	CLLocationCoordinate2D at = location.coordinate;
+	NSMutableDictionary *address = [NSMutableDictionary dictionaryWithDictionary: [self _addressDictionaryWithPostalAddress: postalAddress] ?: @{}];
+	address[@"Name"] = name;
+	NSString *identifier = [NSString stringWithFormat: @"<%+.8f,%+.8f> radius 0.00", at.latitude, at.longitude];
+	return [[self alloc] _initWithLocation: [[CLLocation alloc] initWithCoordinate: at altitude: 0 horizontalAccuracy: 100 verticalAccuracy: -1 timestamp: [NSDate date]]
+		region: [[CLCircularRegion alloc] initWithCenter: at radius: 0 identifier: identifier]
+		addressDictionary: address.count != 0 ? address : nil];
 }
 
 @end

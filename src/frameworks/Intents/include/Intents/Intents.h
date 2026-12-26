@@ -21,6 +21,7 @@
 #define _INTENTS_H_
 
 #import <Foundation/Foundation.h>
+#import <Intents/CLPlacemark+IntentsAdditions.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -542,6 +543,11 @@ typedef NS_ENUM(NSInteger, INSetMessageAttributeIntentResponseCode) {
 + (instancetype)confirmationRequiredWithCallCapabilityToConfirm:(INCallCapability)callCapability;
 @end
 
+@interface INEnumResolutionResult : INIntentResolutionResult
++ (instancetype)successWithResolvedValue:(NSInteger)resolvedValue;
++ (instancetype)confirmationRequiredWithValueToConfirm:(NSInteger)valueToConfirm;
+@end
+
 typedef NSInteger INSendMessageRecipientUnsupportedReason;
 
 @interface INSendMessageRecipientResolutionResult : INPersonResolutionResult
@@ -932,6 +938,10 @@ typedef NS_ENUM(NSInteger, INGetRideStatusIntentResponseCode) {
 @property (copy, nullable) INCurrencyAmount *tip;
 - (instancetype)initWithRideIdentifier:(NSString *)rideIdentifier;
 - (instancetype)init NS_UNAVAILABLE;
+@end
+
+// Not in the public headers, so nothing is known about its own properties.
+@interface INReportIncidentIntent : INIntent
 @end
 
 @interface INGetRideStatusIntentResponse : INIntentResponse
