@@ -107,6 +107,11 @@ static id copyKeys(id object, NSZone *zone)
 #define IN_BLANK_INIT \
 	- (instancetype)initForCopy { return [super init]; }
 
+static BOOL sameOrEqual(id a, id b)
+{
+	return a == b || [a isEqual: b];
+}
+
 @implementation INSpeakableString
 IN_CODED(@"vocabularyIdentifier", @"spokenPhrase", @"pronunciationHint")
 IN_BLANK_INIT
@@ -123,12 +128,27 @@ IN_BLANK_INIT
 
 - (instancetype)initWithSpokenPhrase:(NSString *)spokenPhrase
 {
-	return [self initWithVocabularyIdentifier: nil spokenPhrase: spokenPhrase pronunciationHint: nil];
+	return [self initWithVocabularyIdentifier: spokenPhrase spokenPhrase: spokenPhrase pronunciationHint: nil];
 }
 
 - (NSArray<id<INSpeakable>> *)alternativeSpeakableMatches
 {
 	return nil;
+}
+
+// Test: tests/src/intents-equality.m
+- (BOOL)isEqual:(id)object
+{
+	if (![object isKindOfClass: [INSpeakableString class]])
+		return NO;
+	INSpeakableString *other = object;
+	return sameOrEqual(self.vocabularyIdentifier, other.vocabularyIdentifier) && sameOrEqual(self.spokenPhrase, other.spokenPhrase)
+		&& sameOrEqual(self.pronunciationHint, other.pronunciationHint);
+}
+
+- (NSUInteger)hash
+{
+	return self.vocabularyIdentifier.hash * 31 + self.spokenPhrase.hash;
 }
 
 @end
@@ -152,6 +172,20 @@ IN_BLANK_INIT
 	return self;
 }
 
+// The label doesn't count.
+- (BOOL)isEqual:(id)object
+{
+	if (![object isKindOfClass: [INPersonHandle class]])
+		return NO;
+	INPersonHandle *other = object;
+	return self.type == other.type && sameOrEqual(self.value, other.value);
+}
+
+- (NSUInteger)hash
+{
+	return self.value.hash * 31 + self.type;
+}
+
 @end
 
 @interface INImage ()
@@ -160,11 +194,6 @@ IN_BLANK_INIT
 @property (copy) NSData *imageData;
 @property (copy) NSURL *URL;
 @end
-
-static BOOL sameOrEqual(id a, id b)
-{
-	return a == b || [a isEqual: b];
-}
 
 @implementation INImage
 IN_CODED(@"name", @"systemName", @"imageData", @"URL")
@@ -342,6 +371,21 @@ IN_CODED(@"data", @"filename", @"typeIdentifier", @"fileURL")
 	if (_data == nil && _fileURL != nil)
 		return [NSData dataWithContentsOfURL: _fileURL] ?: [NSData data];
 	return _data ?: [NSData data];
+}
+
+// A file with a URL and one with that file's data are different. Copying a file with a URL loads its data.
+- (BOOL)isEqual:(id)object
+{
+	if (![object isKindOfClass: [INFile class]])
+		return NO;
+	INFile *other = object;
+	return sameOrEqual(_fileURL, other->_fileURL) && (_fileURL != nil || sameOrEqual(_data, other->_data))
+		&& sameOrEqual(_filename, other->_filename) && sameOrEqual(_typeIdentifier, other->_typeIdentifier);
+}
+
+- (NSUInteger)hash
+{
+	return ((_fileURL != nil ? _fileURL.hash : _data.hash) * 31 + _filename.hash) * 31 + _typeIdentifier.hash;
 }
 
 @end
