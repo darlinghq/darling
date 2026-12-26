@@ -26,6 +26,7 @@ set(audiotoolbox_sources
 	AudioCodec.cpp
 	AudioFileComponent.cpp
 	AudioFileFormatManager.cpp
+	AudioFileStream.cpp
 	ExtendedAudioFile.cpp
 	AudioFormat.cpp
 	MusicDevice.cpp
@@ -41,6 +42,8 @@ set(audiotoolbox_sources
 	AudioHardwareService.cpp
 	AUParameters.m
 	ATAudioTap.m
+	AUAudioUnit.m
+	AUAudioUnitV2.m
 	AudioUnitUtilities.cpp
 )
 
@@ -89,7 +92,7 @@ reexport(AudioUnit AudioToolbox ${AudioToolbox_BUILD})
 if (DARLING_PPC)
 	set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
 	set(audiotoolbox_ppc_sources ${audiotoolbox_sources})
-	list(FILTER audiotoolbox_ppc_sources EXCLUDE REGEX "AUParameters")
+	list(FILTER audiotoolbox_ppc_sources EXCLUDE REGEX "AUParameters|AUAudioUnit")
 	list(TRANSFORM audiotoolbox_ppc_sources PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
 	# The GNU Objective-C++ compiler cannot parse the headers' os objects as Objective-C classes (@interface OS_xxx): its
 	# translation units see them as plain C types, as C++ ones do
@@ -120,4 +123,15 @@ if (DARLING_PPC)
 		LIBRARIES system
 		STATIC_LIBGCC)
 	darling_ppc_merge(AudioUnit AudioUnit)
+endif ()
+
+if (ENABLE_TESTS)
+	foreach (arch IN ITEMS x86_64 i386)
+		set(exit_test audiotoolbox_component_exit_${arch})
+		add_darling_executable(${exit_test} ARCHS ${arch} SOURCES
+			${CMAKE_SOURCE_DIR}/tests/src/audiotoolbox_component_exit.c)
+		target_link_libraries(${exit_test} AudioToolbox system)
+		add_test(NAME ${exit_test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${exit_test}>)
+		set_tests_properties(${exit_test} PROPERTIES TIMEOUT 90)
+	endforeach ()
 endif ()

@@ -89,6 +89,32 @@ PROPERTY(kSpeechVoiceCreator, "Creator");
 PROPERTY(kSpeechVoiceID, "ID");
 PROPERTY(kSpeechErrorCallbackSpokenString, "SpokenString");
 PROPERTY(kSpeechErrorCallbackCharacterOffset, "CharacterOffset");
+// SetSpeechProperty and CopySpeechProperty refuse the new property keys, and nothing
+// reads the new dictionary keys. "TUNE" is stored as an input mode but does not
+// change playback. Values are those of macOS 26.7.3.
+// Test: tests/src/speech_synthesis_constants.c
+PROPERTY(kSpeechAudioGraphProperty, "augr");
+PROPERTY(kSpeechAudioOutputFormatProperty, "asbd");
+PROPERTY(kSpeechAudioUnitProperty, "aunt");
+PROPERTY(kSpeechDictionaryAbbreviations, "Abbreviations");
+PROPERTY(kSpeechDictionaryEntryPhonemes, "Phonemes");
+PROPERTY(kSpeechDictionaryEntrySpelling, "Spelling");
+PROPERTY(kSpeechDictionaryLocaleIdentifier, "LocaleIdentifier");
+PROPERTY(kSpeechDictionaryModificationDate, "ModificationDate");
+PROPERTY(kSpeechDictionaryPronunciations, "Pronunciations");
+PROPERTY(kSpeechModeTune, "TUNE");
+PROPERTY(kSpeechOutputChannelMapProperty, "chnm");
+PROPERTY(kSpeechOutputToAudioDeviceProperty, "opad");
+PROPERTY(kSpeechOutputToExtAudioFileProperty, "opax");
+PROPERTY(kSpeechOutputToFileDescriptorProperty, "opfd");
+PROPERTY(kSpeechPhonemeInfoExample, "Example");
+PROPERTY(kSpeechPhonemeInfoHiliteEnd, "HiliteEnd");
+PROPERTY(kSpeechPhonemeInfoHiliteStart, "HiliteStart");
+PROPERTY(kSpeechPhonemeInfoOpcode, "Opcode");
+PROPERTY(kSpeechPhonemeInfoSymbol, "Symbol");
+PROPERTY(kSpeechPhonemeOptionsProperty, "popt");
+PROPERTY(kSpeechSynthExtensionProperty, "xtnd");
+PROPERTY(kSpeechSynthesizerInfoManufacturer, "Manufacturer");
 #undef PROPERTY
 
 #define SYNTH_CREATOR ((OSType)'Dsim')

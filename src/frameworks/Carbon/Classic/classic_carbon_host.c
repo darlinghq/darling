@@ -16,7 +16,8 @@ enum { MEM_ERROR, SET_MEM_ERROR, RES_ERROR, SET_RES_ERROR, CUR_RES_FILE, USE_RES
 	/* from here on the routines of the resource handles of a 24-bit application, all optional */
 	GET_RESOURCE, GET_NAMED_RESOURCE, GET_1_NAMED_RESOURCE, GET_IND_RESOURCE, GET_1_IND_RESOURCE, GET_STRING, GET_CURSOR, GET_PICTURE,
 	GET_ICON, GET_PATTERN, CHANGED_RESOURCE, WRITE_RESOURCE, DETACH_RESOURCE, LOAD_RESOURCE, ADD_RESOURCE, REMOVE_RESOURCE,
-	GET_RES_INFO, SET_RES_INFO, GET_RES_ATTRS, SET_RES_ATTRS, HOME_RES_FILE, GET_RESOURCE_SIZE_ON_DISK, SET_PTR_SIZE, NEW_EMPTY_HANDLE, RSRC_MAP_ENTRY, ROUTINE_COUNT };
+	GET_RES_INFO, SET_RES_INFO, GET_RES_ATTRS, SET_RES_ATTRS, HOME_RES_FILE, GET_RESOURCE_SIZE_ON_DISK, SET_PTR_SIZE, NEW_EMPTY_HANDLE, RSRC_MAP_ENTRY,
+	COUNT_1_TYPES, GET_1_IND_TYPE, COUNT_1_RESOURCES, ROUTINE_COUNT };
 
 #define OPTIONAL_FROM LM_GET_RES_LOAD
 
@@ -35,7 +36,8 @@ static const char *const names[] = {
 	[ADD_RESOURCE] = "AddResource", [REMOVE_RESOURCE] = "RemoveResource", [GET_RES_INFO] = "GetResInfo", [SET_RES_INFO] = "SetResInfo",
 	[GET_RES_ATTRS] = "GetResAttrs", [SET_RES_ATTRS] = "SetResAttrs", [HOME_RES_FILE] = "HomeResFile",
 	[GET_RESOURCE_SIZE_ON_DISK] = "GetResourceSizeOnDisk", [SET_PTR_SIZE] = "SetPtrSize", [NEW_EMPTY_HANDLE] = "NewEmptyHandle",
-	[RSRC_MAP_ENTRY] = "RsrcMapEntry",
+	[RSRC_MAP_ENTRY] = "RsrcMapEntry", [COUNT_1_TYPES] = "Count1Types", [GET_1_IND_TYPE] = "Get1IndType",
+	[COUNT_1_RESOURCES] = "Count1Resources",
 };
 _Static_assert(sizeof names / sizeof names[0] == ROUTINE_COUNT, "a name for every routine");
 _Static_assert(ROUTINE_COUNT <= CLASSIC_CARBON_ROUTINES, "room for every routine");
@@ -215,6 +217,25 @@ enum classic_status classic_carbon_host_bind(struct classic_carbon_host *c, cons
 	return CLASSIC_OK;
 }
 
+int16_t classic_carbon_host_count1_types(struct classic_carbon_host *c)
+{
+	return c->fn[COUNT_1_TYPES] ? FN(c, COUNT_1_TYPES, int16_t (*)(void))() : 0;
+}
+
+uint32_t classic_carbon_host_get1_ind_type(struct classic_carbon_host *c, int16_t index)
+{
+	uint32_t type = 0;
+
+	if (c->fn[GET_1_IND_TYPE])
+		FN(c, GET_1_IND_TYPE, void (*)(uint32_t *, int16_t))(&type, index);
+	return type;
+}
+
+int16_t classic_carbon_host_count1_resources(struct classic_carbon_host *c, uint32_t type)
+{
+	return c->fn[COUNT_1_RESOURCES] ? FN(c, COUNT_1_RESOURCES, int16_t (*)(uint32_t))(type) : 0;
+}
+
 void classic_carbon_host_close_res_file(struct classic_carbon_host *c, int16_t ref)
 {
 	if (c->fn[CLOSE_RES_FILE] && ref != -1)
@@ -236,9 +257,9 @@ int classic_carbon_host_get_resource(struct classic_carbon_host *c, uint32_t typ
 	return 1;
 }
 
-/* The CODE resource of the application's own resource file, whichever file is current: the Segment Manager loads a segment from the
-   application's file (Inside Macintosh: Processes, Segment Manager; the file of CurApRefNum), and a program that opened another resource
-   file has made that one current. */
+/* The CODE resource of a segment. The application's own resource file comes first, whichever file is current: a program that opened another
+   resource file has made that one current. A segment that the application's file does not have is looked up with GetResource, from the
+   current file down, as an application that keeps segments in a second file it has opened relies on. */
 static void **get_app_code(struct classic_carbon_host *c, int16_t id)
 {
 	int16_t current = c->app_ref != 0 && c->fn[CUR_RES_FILE] && c->fn[USE_RES_FILE] ? FN(c, CUR_RES_FILE, int16_t (*)(void))() : 0;
@@ -251,6 +272,8 @@ static void **get_app_code(struct classic_carbon_host *c, int16_t id)
 	h = FN(c, GET_1_RESOURCE, void **(*)(uint32_t, int16_t))(CLASSIC_RES_CODE, id);
 	if (current != 0)
 		FN(c, USE_RES_FILE, void (*)(int16_t))(current);
+	if (!h && c->fn[GET_RESOURCE])
+		h = FN(c, GET_RESOURCE, void **(*)(uint32_t, int16_t))(CLASSIC_RES_CODE, id);
 	return h;
 }
 

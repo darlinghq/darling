@@ -47,6 +47,7 @@ enum
 	kPreferencesFolderType = 'pref',
 	kSystemPreferencesFolderType = 'sprf',
 	kTemporaryFolderType = 'temp',
+	kChewableItemsFolderType = 'flnt',
 	kVolumeRootFolderType = 'root',
 	kDomainTopLevelFolderType = 'dtop',
 	kDomainLibraryFolderType = 'dlib',

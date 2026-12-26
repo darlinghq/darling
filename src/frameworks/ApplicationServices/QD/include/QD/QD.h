@@ -23,7 +23,7 @@
 
 #include <MacTypes.h>
 #include <CoreGraphics/CGContext.h>
-#include <CarbonCore/MacErrors.h>
+#include <CoreServices/CoreServices.h>
 
 // The QuickDraw structures use 68K (2-byte) alignment.
 #pragma pack(push, 2)
@@ -272,6 +272,7 @@ typedef struct OpenCPicParams OpenCPicParams;
 PicHandle OpenCPicture(const OpenCPicParams *newHeader);
 void ClosePicture(void);
 PicHandle OpenPicture(const Rect *picFrame);
+Rect *QDGetPictureBounds(PicHandle picH, Rect *outRect);
 void KillPicture(PicHandle myPicture);
 
 /* Polygons (32-bit only, as on macOS) */
@@ -484,6 +485,24 @@ void InvokeQDRectUPP(GrafVerb verb, const Rect *r, QDRectUPP userUPP);
 void InvokeQDRgnUPP(GrafVerb verb, RgnHandle rgn, QDRgnUPP userUPP);
 void InvokeQDPolyUPP(GrafVerb verb, PolyHandle poly, QDPolyUPP userUPP);
 void InvokeQDLineUPP(Point newPt, QDLineUPP userUPP);
+QDTextUPP NewQDTextUPP(QDTextProcPtr userRoutine);
+void DisposeQDTextUPP(QDTextUPP userUPP);
+void InvokeQDTextUPP(short byteCount, const void *textBuf, Point numer, Point denom, QDTextUPP userUPP);
+QDRRectUPP NewQDRRectUPP(QDRRectProcPtr userRoutine);
+void DisposeQDRRectUPP(QDRRectUPP userUPP);
+void InvokeQDRRectUPP(GrafVerb verb, const Rect *r, short ovalWidth, short ovalHeight, QDRRectUPP userUPP);
+QDOvalUPP NewQDOvalUPP(QDOvalProcPtr userRoutine);
+void DisposeQDOvalUPP(QDOvalUPP userUPP);
+void InvokeQDOvalUPP(GrafVerb verb, const Rect *r, QDOvalUPP userUPP);
+QDArcUPP NewQDArcUPP(QDArcProcPtr userRoutine);
+void DisposeQDArcUPP(QDArcUPP userUPP);
+void InvokeQDArcUPP(GrafVerb verb, const Rect *r, short startAngle, short arcAngle, QDArcUPP userUPP);
+QDCommentUPP NewQDCommentUPP(QDCommentProcPtr userRoutine);
+void DisposeQDCommentUPP(QDCommentUPP userUPP);
+void InvokeQDCommentUPP(short kind, short dataSize, Handle dataHandle, QDCommentUPP userUPP);
+QDPutPicUPP NewQDPutPicUPP(QDPutPicProcPtr userRoutine);
+void DisposeQDPutPicUPP(QDPutPicUPP userUPP);
+void InvokeQDPutPicUPP(const void *dataPtr, short byteCount, QDPutPicUPP userUPP);
 
 /* Black and white cursors (32-bit only) */
 #pragma pack(push, 2)
@@ -1142,6 +1161,13 @@ Boolean GetPreserveGlyph(void);
 OSErr FlushFonts(void);
 #endif
 OSStatus FMGetFontFamilyName(FMFontFamily iFontFamily, Str255 oName);
+#ifndef __LP64__
+typedef UInt32 FMGeneration;
+FMGeneration FMGetGeneration(void);
+struct FSSpec;
+OSStatus FMActivateFonts(const struct FSSpec *iFontContainer, const FMFilter *iFilter, void *iRefCon, OptionBits iOptions);
+OSStatus FMDeactivateFonts(const struct FSSpec *iFontContainer, const FMFilter *iFilter, void *iRefCon, OptionBits iOptions);
+#endif
 OSStatus FMGetFontFamilyTextEncoding(FMFontFamily iFontFamily, UInt32 *oTextEncoding);
 
 /* Quartz drawing into a port (32-bit only, as on macOS) */

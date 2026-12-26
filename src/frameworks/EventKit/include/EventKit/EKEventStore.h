@@ -19,6 +19,9 @@
 
 #include <Foundation/Foundation.h>
 
+extern NSString *const EKErrorDomain;
+extern NSString *const EKEventStoreChangedNotification;
+
 @interface EKEventStore : NSObject
 
 @end

@@ -34,3 +34,5 @@ void* SFIsTV(void)
     if (verbose) puts("STUB: SFIsTV called");
     return NULL;
 }
+
+NSErrorDomain const SFSpeechErrorDomain = @"SFSpeechErrorDomain";

@@ -13,7 +13,6 @@ generate_sdk_framework(QuickLook
 )
 
 add_framework(QuickLook
-    IOSSUPPORT_ALIAS
     FAT
     CURRENT_VERSION
     VERSION ${FRAMEWORK_VERSION}
@@ -34,3 +33,6 @@ add_framework(QuickLook
         Foundation
 	CoreFoundation
 )
+
+# The Mac Catalyst framework of the same name: the classes that exist only on UIKit, over this framework.
+add_subdirectory(iOSSupport)

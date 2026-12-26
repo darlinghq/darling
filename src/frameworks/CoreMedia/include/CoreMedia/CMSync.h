@@ -23,9 +23,10 @@
 
 #include <CoreMedia/CMBase.h>
 #include <CoreMedia/CMTime.h>
+#include <dispatch/dispatch.h>
 
 // Clocks and timebases: the types. Of their functions only the host time clock ones, the timebase ones for
-// creating, time and rate, and the sync functions are declared and implemented here; the rest are still the
+// creating, time, rate and timers, and the sync functions are declared and implemented here; the rest are still the
 // generated declarations in CoreMedia.h.
 typedef struct CF_BRIDGED_TYPE(id) OpaqueCMClock *CMClockRef;
 typedef struct CF_BRIDGED_TYPE(id) OpaqueCMTimebase *CMTimebaseRef;
@@ -45,6 +46,7 @@ CM_EXPORT CFTypeID CMClockGetTypeID(void);
 
 // The singleton clock of the host time, which is mach_absolute_time. It is not retained for the caller.
 CM_EXPORT CMClockRef CMClockGetHostTimeClock(void);
+CM_EXPORT OSStatus CMAudioClockCreate(CFAllocatorRef allocator, CMClockRef *clockOut);
 
 CM_EXPORT CMTime CMClockGetTime(CMClockRef clock);
 
@@ -102,6 +104,12 @@ CM_EXPORT CMClockRef CMTimebaseCopySourceClock(CMTimebaseRef timebase);
 CM_EXPORT CMClockOrTimebaseRef CMTimebaseCopySource(CMTimebaseRef timebase);
 CM_EXPORT CMClockRef CMTimebaseCopyUltimateSourceClock(CMTimebaseRef timebase);
 
+// Change the source without moving the timebase or changing its rate. A source that derives from the timebase is refused.
+CM_EXPORT OSStatus CMTimebaseSetSourceClock(CMTimebaseRef timebase, CMClockRef newSourceClock);
+CM_EXPORT OSStatus CMTimebaseSetSourceTimebase(CMTimebaseRef timebase, CMTimebaseRef newSourceTimebase);
+CM_EXPORT OSStatus CMTimebaseSetMasterClock(CMTimebaseRef timebase, CMClockRef newMasterClock);
+CM_EXPORT OSStatus CMTimebaseSetMasterTimebase(CMTimebaseRef timebase, CMTimebaseRef newMasterTimebase);
+
 // The time of a clock or of a timebase, whichever the object is.
 CM_EXPORT CMTime CMSyncGetTime(CMClockOrTimebaseRef clockOrTimebase);
 
@@ -118,6 +126,20 @@ CM_EXPORT Float64 CMTimebaseGetEffectiveRate(CMTimebaseRef timebase);
 CM_EXPORT OSStatus CMTimebaseSetRate(CMTimebaseRef timebase, Float64 rate);
 CM_EXPORT OSStatus CMTimebaseSetRateAndAnchorTime(CMTimebaseRef timebase, Float64 rate, CMTime timebaseTime, CMTime immediateMasterTime);
 
+// Timers that fire at a time of the timebase. The timebase retains them and moves their fire dates when its time or
+// its effective rate changes. A run loop timer must repeat, with a very long interval; the run loop is the one it is
+// attached to. The flags are not used.
+#define kCMTimebaseVeryLongCFTimeInterval ((CFTimeInterval)(256.0 * 365.0 * 24.0 * 60.0 * 60.0))
+#define kCMTimebaseFarFutureCFAbsoluteTime ((CFAbsoluteTime)kCMTimebaseVeryLongCFTimeInterval)
+CM_EXPORT OSStatus CMTimebaseAddTimer(CMTimebaseRef timebase, CFRunLoopTimerRef timer, CFRunLoopRef runloop);
+CM_EXPORT OSStatus CMTimebaseRemoveTimer(CMTimebaseRef timebase, CFRunLoopTimerRef timer);
+CM_EXPORT OSStatus CMTimebaseSetTimerNextFireTime(CMTimebaseRef timebase, CFRunLoopTimerRef timer, CMTime fireTime, uint32_t flags);
+CM_EXPORT OSStatus CMTimebaseSetTimerToFireImmediately(CMTimebaseRef timebase, CFRunLoopTimerRef timer);
+CM_EXPORT OSStatus CMTimebaseAddTimerDispatchSource(CMTimebaseRef timebase, dispatch_source_t timerSource);
+CM_EXPORT OSStatus CMTimebaseRemoveTimerDispatchSource(CMTimebaseRef timebase, dispatch_source_t timerSource);
+CM_EXPORT OSStatus CMTimebaseSetTimerDispatchSourceNextFireTime(CMTimebaseRef timebase, dispatch_source_t timerSource, CMTime fireTime, uint32_t flags);
+CM_EXPORT OSStatus CMTimebaseSetTimerDispatchSourceToFireImmediately(CMTimebaseRef timebase, dispatch_source_t timerSource);
+
 // Relations between clocks and timebases. The rate of a moving timebase relative to a stopped one is a NaN.
 CM_EXPORT Float64 CMSyncGetRelativeRate(CMClockOrTimebaseRef ofClockOrTimebase, CMClockOrTimebaseRef relativeToClockOrTimebase);
 CM_EXPORT OSStatus CMSyncGetRelativeRateAndAnchorTime(CMClockOrTimebaseRef ofClockOrTimebase, CMClockOrTimebaseRef relativeToClockOrTimebase,
@@ -130,6 +152,8 @@ CM_EXPORT Boolean CMSyncMightDrift(CMClockOrTimebaseRef clockOrTimebase1, CMCloc
 CM_EXPORT const CFStringRef kCMTimebaseNotificationKey_EventTime API_AVAILABLE(macos(10.9));
 CM_EXPORT const CFStringRef kCMTimebaseNotification_EffectiveRateChanged API_AVAILABLE(macos(10.8));
 CM_EXPORT const CFStringRef kCMTimebaseNotification_TimeJumped API_AVAILABLE(macos(10.8));
+CM_EXPORT const CFStringRef kCMTimebaseNotification_SourceDidChange API_AVAILABLE(macos(14.0));
+CM_EXPORT const CFStringRef kCMTimebaseNotification_MasterDidChange API_AVAILABLE(macos(10.8));
 
 CF_IMPLICIT_BRIDGING_DISABLED
 

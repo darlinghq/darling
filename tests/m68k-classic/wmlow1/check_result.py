@@ -21,8 +21,9 @@ if len(data) < 42:
  cycle_preserve) = struct.unpack(">4s19H", data[:42])
 if magic != b"WML1" or stage != 9:
     bad.append("bad magic %r or stage %d, not 9 (2: CalcVis, 3: CalcVisBehind, 4: PaintOne, 5: PaintBehind, 6: PaintOne(NIL), 7: CheckUpdate, 8: update cycle)" % (magic, stage))
-# on the classic screen the windows share the screen: B covers part of A; the window system composites its windows
-covered = 0 if case == "screen" else 1
+# the windows share the screen: B covers part of A, on the classic screen and with windows of the window system too, where the portBits of
+# a window of the launcher is the screen memory (Inside Macintosh volume I, Window Manager, CalcVis: the content less the windows in front)
+covered = 0
 if (open_a, covered_a) != (1, covered):
     bad.append("CalcVis(A): the visible region has the open point %d and the point under B %d, not 1 and %d" % (open_a, covered_a, covered))
 if (behind_open, behind_covered) != (1, covered):

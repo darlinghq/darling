@@ -21,7 +21,7 @@ void AudioHardwareStreamPWOutput::processBuffer(const darling_pw_buffer& buffer,
 	const uint32_t bytesPerFrame = frameBytes();
 	if (!buffer.data || !bytesPerFrame)
 	{
-		darling_pw_stream_queue(m_stream, cookie, 0);
+		queueBuffer(buffer, cookie, 0);
 		return;
 	}
 
@@ -56,7 +56,7 @@ void AudioHardwareStreamPWOutput::processBuffer(const darling_pw_buffer& buffer,
 	if (used && list.mBuffers[0].mData && list.mBuffers[0].mData != buffer.data)
 		std::memcpy(buffer.data, list.mBuffers[0].mData, used);
 
-	darling_pw_stream_queue(m_stream, cookie, used);
+	queueBuffer(buffer, cookie, used);
 
 	const uint32_t played = PWFramesForBytes(used, bytesPerFrame);
 	if (played)

@@ -9,6 +9,7 @@
 #include <stdint.h>
 
 struct cfm_bridge_routine;
+struct cfm_mm68k_ops;
 
 #define CFM_PAGE_SHIFT 12  /* the guest page, src/startup/mldr/emu/emu_guest_alloc32.h */
 #define CFM_PAGE_SIZE (1u << CFM_PAGE_SHIFT)
@@ -93,6 +94,10 @@ struct cfm_host {
 	   order or the set of windows changes, from whatever thread changed it; observer must not call the Window Manager. Nonzero on
 	   success. May be NULL in a host that has no Window Manager. */
 	int (*observe_windows)(void *ctx, void (*observer)(uint32_t front));
+	/* Has the Event Manager call observer on the main thread each time the program asks it for events, the mouse, the button or the keys, with
+	   the global position of the mouse, vertical and horizontal. A nonzero result asks for the cursor to be moved to the position that the
+	   observer put there. With NULL the observer only says whether it would ask for that. Nonzero on success. May be NULL. */
+	int (*observe_mouse)(void *ctx, int (*observer)(int16_t mouse[2]));
 	/* From now on map places regions at the low end of the address space, from 4 MiB up, as for a 68000 (a classic application that
 	   runs with 24-bit addressing reaches no more than 16 MiB). Called before the first map of the application. May be NULL. */
 	void (*place_low)(void *ctx);
@@ -117,15 +122,39 @@ struct cfm_host {
 	   refuses is not found, whatever its images. May be NULL: a library is then found by its images alone. For a host that opens no
 	   image (the classic image, whose import stubs stand for the libraries). */
 	int (*has_library)(void *ctx, const char *name);
+	/* Gives the 68K side of the PowerPC code's Mixed Mode (cfm_mixedmode.h) to ops: a PowerPC routine's CallUniversalProc of a 68K routine, and
+	   its NewRoutineDescriptor with kM68kISA, then reach that table instead of the launcher's own engine; NULL gives it back. A classic 68k
+	   program that loads PowerPC code (Classic/classic_run.c) routes it to its own engine, where its low memory, A5 world and traps are. ops
+	   stays valid until it is routed back. May be NULL in a host that has no Mixed Mode for its PowerPC code. */
+	void (*route_mixed_mode_68k)(const struct cfm_mm68k_ops *ops);
+	/* The guest address of a routine of the program's own that takes the place of the routine of InterfaceLib called name for PowerPC code, before
+	   the bridge routines and the images are asked. Nonzero if there is one: the Memory Manager of a classic 68k program that loads PowerPC code
+	   works on the program's zone (Classic/classic_ppcmem.h). May be NULL. */
+	int (*program_routine)(void *ctx, const char *name, uint32_t *address);
 };
 
 /* The window ports of a classic application are the main display's memory (Imaging With QuickDraw, "The PixMap Record"): their
    pixel maps start at the display's first pixel, so that a program that writes pixels directly finds a window's at its position on
-   the screen. Called by the launch of every classic application that is not limited to 24-bit addressing, which the display's
-   memory (above 16 MiB) is out of the reach of. */
+   the screen. Called by the launch of every classic application but a PowerPC one that is limited to 24-bit addressing, which the
+   display's memory (above 16 MiB) is out of the reach of (the 68k launcher puts a 24-bit application's screen below 16 MiB). */
 static inline void cfm_host_window_ports_on_screen(const struct cfm_host *host)
 {
+	if (host->find_routine == NULL)
+		return;
 	void (*set)(int) = (void (*)(int))host->find_routine(host->ctx, "_QDSetWindowPortsOnScreen");
+
+	if (set != NULL)
+		set(1);
+}
+
+/* The portBits of a 68k application's window port is the screen's BitMap (Imaging With QuickDraw, "The GrafPort Record"), with
+   windows of the window system as on the classic screen: a program compares its base address with qd.screenBits.baseAddr and
+   draws through it, and what it writes into the screen's memory shows over its windows. */
+static inline void cfm_host_port_bits_on_screen(const struct cfm_host *host)
+{
+	if (host->find_routine == NULL)
+		return;
+	void (*set)(int) = (void (*)(int))host->find_routine(host->ctx, "_QDSetPortBitsAreScreen");
 
 	if (set != NULL)
 		set(1);
@@ -136,6 +165,8 @@ static inline void cfm_host_window_ports_on_screen(const struct cfm_host *host)
    application, not the 0xFF a Mac OS X program sees. Called by the launch of every classic application. */
 static inline void cfm_host_classic_pixels(const struct cfm_host *host)
 {
+	if (host->find_routine == NULL)
+		return;
 	void (*set)(int) = (void (*)(int))host->find_routine(host->ctx, "_QDSetUnusedPixelByteZero");
 
 	if (set != NULL)

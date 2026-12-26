@@ -161,6 +161,8 @@ typedef struct {
     BNNSFree free_memory;
 } BNNSFilterParameters;
 
+int BNNSCopy(BNNSNDArrayDescriptor *dest, const BNNSNDArrayDescriptor *src, const BNNSFilterParameters *filter_params);
+
 typedef void *BNNSRandomGenerator;
 
 BNNSRandomGenerator BNNSCreateRandomGenerator(BNNSRandomGeneratorMethod method,

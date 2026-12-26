@@ -1,0 +1,827 @@
+/*
+ This file is part of Darling.
+
+ Copyright (C) 2026 Lubos Dolezel
+
+ Darling is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ Darling is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+/*
+ * UIView's Auto Layout: constraints, anchors, layout guides and the pass that solves them
+ * with the engine of CoreAutoLayout, which AppKit uses too.  UIView implements the
+ * selectors of CoreAutoLayout/DarlingLayoutItem.h at the end of this file.
+ */
+#import "UIKitLayoutPrivate.h"
+#import "DarlingLayoutEngine.h"
+#import "NSLayoutConstraintInternal.h"
+#import <objc/runtime.h>
+
+enum { SystemGuideSafeArea, SystemGuideMargins, SystemGuideReadable, SystemGuideCount };
+
+/* The widest readable content, observed for the default text size in a Mac Catalyst
+ * process on macOS 27.3. */
+static const CGFloat readableContentWidth = 920;
+
+static BOOL usesConstraints;
+static BOOL solving;
+
+/* A guide the system maintains: constraints tie it to its owner's edges. */
+@interface _UISystemLayoutGuide : NSObject {
+@public
+	UILayoutGuide *guide;
+	NSArray<NSLayoutConstraint *> *constraints;
+}
+@end
+@implementation _UISystemLayoutGuide
+@end
+
+@interface _UIViewLayoutState : NSObject {
+@public
+	__unsafe_unretained UIView *view;
+	NSMutableArray<NSLayoutConstraint *> *constraints;
+	NSMutableArray<UILayoutGuide *> *guides;
+	_UISystemLayoutGuide *system[SystemGuideCount];
+	BOOL noTranslation, updated, preservesSuperviewMargins, marginsIgnoreSafeArea;
+	uint64_t intrinsicInvalidatedAt;
+	/* The width the second intrinsic size calculation was made for; 0 for none. */
+	CGFloat secondPassWidth;
+	UILayoutPriority hugging[2], compression[2];
+	UIEdgeInsets reportedSafeArea;
+}
+@end
+
+@implementation _UIViewLayoutState
+/* Constraints and guides hold their owner unretained. */
+- (void)dealloc
+{
+	for (NSLayoutConstraint *constraint in constraints)
+		[constraint _detachFromOwner:view];
+	for (int i = 0; i < SystemGuideCount; i++)
+		if (system[i] != nil)
+			for (NSLayoutConstraint *constraint in system[i]->constraints)
+				[constraint _detachFromOwner:view];
+}
+@end
+
+static char layoutStateKey;
+
+static _UIViewLayoutState *existingState(UIView *view)
+{
+	return objc_getAssociatedObject(view, &layoutStateKey);
+}
+
+static _UIViewLayoutState *layoutState(UIView *view)
+{
+	_UIViewLayoutState *state = existingState(view);
+	if (state == nil) {
+		state = [[_UIViewLayoutState alloc] init];
+		state->view = view;
+		state->constraints = [[NSMutableArray alloc] init];
+		state->guides = [[NSMutableArray alloc] init];
+		state->hugging[0] = state->hugging[1] = UILayoutPriorityDefaultLow;
+		state->compression[0] = state->compression[1] = UILayoutPriorityDefaultHigh;
+		objc_setAssociatedObject(view, &layoutStateKey, state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+	}
+	return state;
+}
+
+/* Set while a second pass is prepared, so that the invalidations it causes do not
+ * ask for another one. */
+static BOOL preparingSecondPass;
+
+static UIView *rootOf(UIView *view)
+{
+	while ([view superview] != nil)
+		view = [view superview];
+	return view;
+}
+
+void _UIViewSetUsesConstraints(void)
+{
+	usesConstraints = YES;
+}
+
+/* Something a pass reads changed. */
+static void constraintsChanged(UIView *view)
+{
+	usesConstraints = YES;
+	DarlingLayoutInputsChanged();
+	[view setNeedsLayout];
+	[rootOf(view) setNeedsLayout];
+}
+
+void _UIViewLayoutInputsDidChange(UIView *view)
+{
+	/* The frames a pass sets are its result, not input of the next. */
+	if (usesConstraints && !DarlingLayoutIsPlacing(view))
+		DarlingLayoutInputsChanged();
+}
+
+void _UIViewNoteConstraintClass(UIView *view)
+{
+	if (usesConstraints)
+		return;
+	Class cls = [view class];
+	UIViewController *controller = [view _viewController];
+	if (class_getMethodImplementation(cls, @selector(updateConstraints)) !=
+	        class_getMethodImplementation([UIView class], @selector(updateConstraints)) ||
+	    [cls requiresConstraintBasedLayout] ||
+	    (controller != nil && class_getMethodImplementation([controller class], @selector(updateViewConstraints)) !=
+	        class_getMethodImplementation([UIViewController class], @selector(updateViewConstraints))))
+		usesConstraints = YES;
+}
+
+void _UIViewIntrinsicSizeDidInvalidate(UIView *view)
+{
+	if (!usesConstraints)
+		return;
+	layoutState(view)->intrinsicInvalidatedAt = DarlingLayoutIntrinsicSizeInvalidated();
+	if (preparingSecondPass)
+		return;
+	layoutState(view)->secondPassWidth = 0;
+	[view setNeedsLayout];
+	[rootOf(view) setNeedsLayout];
+}
+
+static BOOL itemIsWithin(id item, UIView *view)
+{
+	UIView *candidate = [item isKindOfClass:[UILayoutGuide class]] ? [(UILayoutGuide *)item owningView] : item;
+	return [candidate isKindOfClass:[UIView class]] && [candidate isDescendantOfView:view];
+}
+
+/* Removing a view removes the constraints that relate it, or its subviews, to views
+ * outside of it (-[UIView removeFromSuperview]). */
+void _UIViewWillLeaveSuperview(UIView *view, UIView *superview)
+{
+	if (!usesConstraints)
+		return;
+	for (UIView *ancestor = superview; ancestor != nil; ancestor = [ancestor superview]) {
+		_UIViewLayoutState *state = existingState(ancestor);
+		if (state == nil)
+			continue;
+		for (NSLayoutConstraint *constraint in [state->constraints copy])
+			if (itemIsWithin([constraint firstItem], view) || itemIsWithin([constraint secondItem], view))
+				[constraint setActive:NO];
+	}
+	DarlingLayoutInputsChanged();
+}
+
+#pragma mark - Safe area and margins
+
+static UIEdgeInsets insetsForSubview(UIEdgeInsets parent, CGRect parentBounds, CGRect frame)
+{
+	return UIEdgeInsetsMake(MAX(0, parent.top - (CGRectGetMinY(frame) - CGRectGetMinY(parentBounds))),
+	                        MAX(0, parent.left - (CGRectGetMinX(frame) - CGRectGetMinX(parentBounds))),
+	                        MAX(0, parent.bottom - (CGRectGetMaxY(parentBounds) - CGRectGetMaxY(frame))),
+	                        MAX(0, parent.right - (CGRectGetMaxX(parentBounds) - CGRectGetMaxX(frame))));
+}
+
+UIEdgeInsets _UIViewEffectiveLayoutMargins(UIView *view, UIEdgeInsets own)
+{
+	_UIViewLayoutState *state = existingState(view);
+	UIView *superview = [view superview];
+	if (state != nil && state->preservesSuperviewMargins && superview != nil) {
+		UIEdgeInsets inherited = insetsForSubview([superview layoutMargins], [superview bounds], [view frame]);
+		own = UIEdgeInsetsMake(MAX(own.top, inherited.top), MAX(own.left, inherited.left),
+		                       MAX(own.bottom, inherited.bottom), MAX(own.right, inherited.right));
+	}
+	if (state == nil || !state->marginsIgnoreSafeArea) {
+		UIEdgeInsets safe = [view safeAreaInsets];
+		own = UIEdgeInsetsMake(own.top + safe.top, own.left + safe.left, own.bottom + safe.bottom, own.right + safe.right);
+	}
+	return own;
+}
+
+/* The constant of each edge constraint of a system guide, from the view's edges inwards. */
+static UIEdgeInsets systemGuideInsets(UIView *view, int kind)
+{
+	if (kind == SystemGuideSafeArea)
+		return [view safeAreaInsets];
+	UIEdgeInsets margins = [view layoutMargins];
+	if (kind == SystemGuideReadable) {
+		CGFloat excess = [view bounds].size.width - margins.left - margins.right - readableContentWidth;
+		if (excess > 0) {
+			margins.left += excess / 2;
+			margins.right += excess / 2;
+		}
+	}
+	return margins;
+}
+
+static void updateSystemGuide(UIView *view, _UISystemLayoutGuide *system, int kind)
+{
+	UIEdgeInsets insets = systemGuideInsets(view, kind);
+	CGFloat constants[4] = {insets.top, insets.left, -insets.bottom, -insets.right};
+	for (NSUInteger i = 0; i < 4; i++)
+		[system->constraints[i] setConstant:constants[i]];
+}
+
+static UILayoutGuide *systemGuide(UIView *view, int kind, NSString *identifier)
+{
+	_UIViewLayoutState *state = layoutState(view);
+	_UISystemLayoutGuide *system = state->system[kind];
+	if (system == nil) {
+		system = [[_UISystemLayoutGuide alloc] init];
+		system->guide = [[UILayoutGuide alloc] init];
+		[system->guide setIdentifier:identifier];
+		[system->guide setOwningView:view];
+		NSLayoutAttribute attributes[4] = {NSLayoutAttributeTop, NSLayoutAttributeLeft,
+		                                   NSLayoutAttributeBottom, NSLayoutAttributeRight};
+		NSMutableArray *constraints = [NSMutableArray array];
+		for (int i = 0; i < 4; i++) {
+			NSLayoutConstraint *constraint = [NSLayoutConstraint constraintWithItem:system->guide attribute:attributes[i]
+			        relatedBy:NSLayoutRelationEqual toItem:view attribute:attributes[i] multiplier:1 constant:0];
+			[constraint _attachToOwner:view];
+			[constraints addObject:constraint];
+		}
+		system->constraints = constraints;
+		state->system[kind] = system;
+		updateSystemGuide(view, system, kind);
+		constraintsChanged(view);
+	}
+	return system->guide;
+}
+
+/* Brings the system guides of a subtree up to date and tells views whose safe area changed. */
+static void updateSystemGuides(UIView *view)
+{
+	_UIKitUpdateLayoutSupport(view);
+	_UIViewLayoutState *state = existingState(view);
+	if (state != nil) {
+		UIEdgeInsets safe = [view safeAreaInsets];
+		if (!UIEdgeInsetsEqualToEdgeInsets(safe, state->reportedSafeArea)) {
+			state->reportedSafeArea = safe;
+			[view safeAreaInsetsDidChange];
+		}
+		for (int i = 0; i < SystemGuideCount; i++)
+			if (state->system[i] != nil)
+				updateSystemGuide(view, state->system[i], i);
+	}
+	for (UIView *subview in [view subviews])
+		updateSystemGuides(subview);
+}
+
+#pragma mark - The layout pass
+
+/* Views whose intrinsic size depends on the width they are given, as wrapping
+ * labels do, ask for two passes: the first finds the width, then the size is
+ * asked again. The order of the calls was observed on macOS 26.7.3. */
+static void prepareFirstPass(UIView *view)
+{
+	if ([view _needsDoubleUpdateConstraintsPass]) {
+		_UIViewLayoutState *state = layoutState(view);
+		[view _prepareForFirstIntrinsicContentSizeCalculation];
+		if (state->secondPassWidth != 0) {
+			state->secondPassWidth = 0;
+			state->intrinsicInvalidatedAt = DarlingLayoutIntrinsicSizeInvalidated();
+		}
+	}
+	for (UIView *subview in [view subviews])
+		prepareFirstPass(subview);
+}
+
+static BOOL prepareSecondPass(UIView *view)
+{
+	BOOL changed = NO;
+	if ([view _needsDoubleUpdateConstraintsPass]) {
+		_UIViewLayoutState *state = layoutState(view);
+		CGRect bounds = [view bounds];
+		if (bounds.size.width > 0 && bounds.size.width != state->secondPassWidth) {
+			state->secondPassWidth = bounds.size.width;
+			[view _prepareForSecondIntrinsicContentSizeCalculationWithLayoutEngineBounds:bounds];
+			state->intrinsicInvalidatedAt = DarlingLayoutIntrinsicSizeInvalidated();
+			changed = YES;
+		}
+	}
+	for (UIView *subview in [view subviews])
+		changed |= prepareSecondPass(subview);
+	return changed;
+}
+
+void _UIViewApplyConstraintLayout(UIView *view)
+{
+	if (!usesConstraints || solving)
+		return;
+	UIView *root = rootOf(view);
+	if (DarlingLayoutLastGeneration(root, DarlingLayoutKindLayout) == DarlingLayoutGeneration())
+		return;
+	solving = YES;
+	@try {
+		/* -updateConstraints of one view may invalidate another's. */
+		[root updateConstraintsIfNeeded];
+		updateSystemGuides(root);
+		preparingSecondPass = YES;
+		prepareFirstPass(root);
+		uint64_t generation = DarlingLayoutGeneration();
+		DarlingLayoutSubtree(root);
+		if (prepareSecondPass(root)) {
+			generation = DarlingLayoutGeneration();
+			DarlingLayoutSubtree(root);
+		}
+		DarlingLayoutSetLastGeneration(root, DarlingLayoutKindLayout, generation);
+	} @finally {
+		preparingSecondPass = NO;
+		solving = NO;
+	}
+}
+
+#pragma mark -
+
+@implementation UIView (UIViewConstraintBasedLayout)
+
++ (BOOL)requiresConstraintBasedLayout
+{
+	return NO;
+}
+
+- (BOOL)translatesAutoresizingMaskIntoConstraints
+{
+	_UIViewLayoutState *state = existingState(self);
+	return state == nil || !state->noTranslation;
+}
+
+- (void)setTranslatesAutoresizingMaskIntoConstraints:(BOOL)translates
+{
+	if (translates == [self translatesAutoresizingMaskIntoConstraints])
+		return;
+	layoutState(self)->noTranslation = !translates;
+	constraintsChanged(self);
+}
+
+- (NSArray<NSLayoutConstraint *> *)constraints
+{
+	_UIViewLayoutState *state = existingState(self);
+	return state != nil ? [state->constraints copy] : @[];
+}
+
+- (void)addConstraint:(NSLayoutConstraint *)constraint
+{
+	if (constraint == nil)
+		return;
+	_UIViewLayoutState *state = layoutState(self);
+	if ([state->constraints indexOfObjectIdenticalTo:constraint] != NSNotFound)
+		return;
+	[constraint _attachToOwner:self];
+	[state->constraints addObject:constraint];
+	constraintsChanged(self);
+}
+
+- (void)addConstraints:(NSArray<NSLayoutConstraint *> *)constraints
+{
+	for (NSLayoutConstraint *constraint in constraints)
+		[self addConstraint:constraint];
+}
+
+- (void)removeConstraint:(NSLayoutConstraint *)constraint
+{
+	_UIViewLayoutState *state = existingState(self);
+	if (state == nil || [state->constraints indexOfObjectIdenticalTo:constraint] == NSNotFound)
+		return;
+	[constraint _detachFromOwner:self];
+	[state->constraints removeObjectIdenticalTo:constraint];
+	constraintsChanged(self);
+}
+
+- (void)removeConstraints:(NSArray<NSLayoutConstraint *> *)constraints
+{
+	for (NSLayoutConstraint *constraint in [constraints copy])
+		[self removeConstraint:constraint];
+}
+
+/* Sent by CoreAutoLayout when an installed constraint's constant or priority changes. */
+- (void)_layoutConstraintDidChange:(NSLayoutConstraint *)constraint
+{
+	constraintsChanged(self);
+}
+
+- (void)updateConstraints
+{
+	layoutState(self)->updated = YES;
+}
+
+- (BOOL)needsUpdateConstraints
+{
+	_UIViewLayoutState *state = existingState(self);
+	return state == nil || !state->updated;
+}
+
+- (void)setNeedsUpdateConstraints
+{
+	layoutState(self)->updated = NO;
+	constraintsChanged(self);
+}
+
+/* Subviews first, so that a view can rely on its subviews' constraints.  A view
+ * controller's root view updates through -updateViewConstraints. */
+- (void)updateConstraintsIfNeeded
+{
+	for (UIView *subview in [self subviews])
+		[subview updateConstraintsIfNeeded];
+	if (![self needsUpdateConstraints])
+		return;
+	layoutState(self)->updated = YES;
+	UIViewController *controller = [self _viewController];
+	if (controller != nil)
+		[controller updateViewConstraints];
+	else
+		[self updateConstraints];
+}
+
+#pragma mark Anchors
+
+- (NSLayoutXAxisAnchor *)leadingAnchor { return [[NSLayoutXAxisAnchor alloc] initWithItem:self attribute:NSLayoutAttributeLeading]; }
+- (NSLayoutXAxisAnchor *)trailingAnchor { return [[NSLayoutXAxisAnchor alloc] initWithItem:self attribute:NSLayoutAttributeTrailing]; }
+- (NSLayoutXAxisAnchor *)leftAnchor { return [[NSLayoutXAxisAnchor alloc] initWithItem:self attribute:NSLayoutAttributeLeft]; }
+- (NSLayoutXAxisAnchor *)rightAnchor { return [[NSLayoutXAxisAnchor alloc] initWithItem:self attribute:NSLayoutAttributeRight]; }
+- (NSLayoutXAxisAnchor *)centerXAnchor { return [[NSLayoutXAxisAnchor alloc] initWithItem:self attribute:NSLayoutAttributeCenterX]; }
+- (NSLayoutYAxisAnchor *)topAnchor { return [[NSLayoutYAxisAnchor alloc] initWithItem:self attribute:NSLayoutAttributeTop]; }
+- (NSLayoutYAxisAnchor *)bottomAnchor { return [[NSLayoutYAxisAnchor alloc] initWithItem:self attribute:NSLayoutAttributeBottom]; }
+- (NSLayoutYAxisAnchor *)centerYAnchor { return [[NSLayoutYAxisAnchor alloc] initWithItem:self attribute:NSLayoutAttributeCenterY]; }
+- (NSLayoutYAxisAnchor *)firstBaselineAnchor { return [[NSLayoutYAxisAnchor alloc] initWithItem:self attribute:NSLayoutAttributeFirstBaseline]; }
+- (NSLayoutYAxisAnchor *)lastBaselineAnchor { return [[NSLayoutYAxisAnchor alloc] initWithItem:self attribute:NSLayoutAttributeLastBaseline]; }
+- (NSLayoutDimension *)widthAnchor { return [[NSLayoutDimension alloc] initWithItem:self attribute:NSLayoutAttributeWidth]; }
+- (NSLayoutDimension *)heightAnchor { return [[NSLayoutDimension alloc] initWithItem:self attribute:NSLayoutAttributeHeight]; }
+
+#pragma mark Layout guides
+
+- (NSArray<UILayoutGuide *> *)layoutGuides
+{
+	_UIViewLayoutState *state = existingState(self);
+	return state != nil ? [state->guides copy] : @[];
+}
+
+- (void)addLayoutGuide:(UILayoutGuide *)guide
+{
+	if (guide == nil || [guide owningView] == self)
+		return;
+	[[guide owningView] removeLayoutGuide:guide];
+	[guide setOwningView:self];
+	[layoutState(self)->guides addObject:guide];
+	constraintsChanged(self);
+}
+
+- (void)removeLayoutGuide:(UILayoutGuide *)guide
+{
+	_UIViewLayoutState *state = existingState(self);
+	if (state == nil || [state->guides indexOfObjectIdenticalTo:guide] == NSNotFound)
+		return;
+	for (UIView *view = self; view != nil; view = [view superview])
+		for (NSLayoutConstraint *constraint in [view constraints])
+			if ([constraint firstItem] == guide || [constraint secondItem] == guide)
+				[constraint setActive:NO];
+	[state->guides removeObjectIdenticalTo:guide];
+	[guide setOwningView:nil];
+	constraintsChanged(self);
+}
+
+- (UILayoutGuide *)safeAreaLayoutGuide { return systemGuide(self, SystemGuideSafeArea, @"UIViewSafeAreaLayoutGuide"); }
+- (UILayoutGuide *)layoutMarginsGuide { return systemGuide(self, SystemGuideMargins, @"UIViewLayoutMarginsGuide"); }
+- (UILayoutGuide *)readableContentGuide { return systemGuide(self, SystemGuideReadable, @"UIViewReadableContentGuide"); }
+
+- (void)safeAreaInsetsDidChange {}
+- (void)layoutMarginsDidChange {}
+
+static char additionalSafeAreaKey;
+static char containerSafeAreaKey;
+
+/* A subview's safe area is the part of its superview's that it covers, and a view
+ * controller adds its own to its view.  A window has none: the content view of its host
+ * window lies below the title bar. */
+- (UIEdgeInsets)safeAreaInsets
+{
+	UIEdgeInsets insets = UIEdgeInsetsZero;
+	UIView *superview = [self superview];
+	if (superview != nil)
+		insets = insetsForSubview([superview safeAreaInsets], [superview bounds], [self frame]);
+	UIViewController *controller = [self _viewController];
+	if (controller != nil) {
+		UIEdgeInsets more = [controller additionalSafeAreaInsets];
+		UIEdgeInsets bars = UIEdgeInsetsZero;
+		[objc_getAssociatedObject(controller, &containerSafeAreaKey) getValue:&bars];
+		insets = UIEdgeInsetsMake(insets.top + more.top + bars.top, insets.left + more.left + bars.left,
+		                          insets.bottom + more.bottom + bars.bottom, insets.right + more.right + bars.right);
+	}
+	return insets;
+}
+
+- (NSDirectionalEdgeInsets)directionalLayoutMargins
+{
+	UIEdgeInsets margins = [self layoutMargins];
+	BOOL rtl = [self _layoutIsRightToLeft];
+	return NSDirectionalEdgeInsetsMake(margins.top, rtl ? margins.right : margins.left,
+	                                   margins.bottom, rtl ? margins.left : margins.right);
+}
+
+- (void)setDirectionalLayoutMargins:(NSDirectionalEdgeInsets)margins
+{
+	BOOL rtl = [self _layoutIsRightToLeft];
+	[self setLayoutMargins:UIEdgeInsetsMake(margins.top, rtl ? margins.trailing : margins.leading,
+	                                        margins.bottom, rtl ? margins.leading : margins.trailing)];
+}
+
+- (BOOL)preservesSuperviewLayoutMargins
+{
+	_UIViewLayoutState *state = existingState(self);
+	return state != nil && state->preservesSuperviewMargins;
+}
+
+- (void)setPreservesSuperviewLayoutMargins:(BOOL)preserves
+{
+	layoutState(self)->preservesSuperviewMargins = preserves;
+	_UIViewLayoutInputsDidChange(self);
+	[self setNeedsLayout];
+}
+
+- (BOOL)insetsLayoutMarginsFromSafeArea
+{
+	_UIViewLayoutState *state = existingState(self);
+	return state == nil || !state->marginsIgnoreSafeArea;
+}
+
+- (void)setInsetsLayoutMarginsFromSafeArea:(BOOL)value
+{
+	layoutState(self)->marginsIgnoreSafeArea = !value;
+	_UIViewLayoutInputsDidChange(self);
+	[self setNeedsLayout];
+}
+
+#pragma mark Priorities and sizes
+
+- (UILayoutPriority)contentHuggingPriorityForAxis:(UILayoutConstraintAxis)axis
+{
+	_UIViewLayoutState *state = existingState(self);
+	return state != nil ? state->hugging[axis == UILayoutConstraintAxisVertical] : UILayoutPriorityDefaultLow;
+}
+
+- (void)setContentHuggingPriority:(UILayoutPriority)priority forAxis:(UILayoutConstraintAxis)axis
+{
+	layoutState(self)->hugging[axis == UILayoutConstraintAxisVertical] = priority;
+	_UIViewLayoutInputsDidChange(self);
+	[self setNeedsLayout];
+}
+
+- (UILayoutPriority)contentCompressionResistancePriorityForAxis:(UILayoutConstraintAxis)axis
+{
+	_UIViewLayoutState *state = existingState(self);
+	return state != nil ? state->compression[axis == UILayoutConstraintAxisVertical] : UILayoutPriorityDefaultHigh;
+}
+
+- (void)setContentCompressionResistancePriority:(UILayoutPriority)priority forAxis:(UILayoutConstraintAxis)axis
+{
+	layoutState(self)->compression[axis == UILayoutConstraintAxisVertical] = priority;
+	_UIViewLayoutInputsDidChange(self);
+	[self setNeedsLayout];
+}
+
+- (UIEdgeInsets)alignmentRectInsets
+{
+	return UIEdgeInsetsZero;
+}
+
+- (CGRect)alignmentRectForFrame:(CGRect)frame
+{
+	return UIEdgeInsetsInsetRect(frame, [self alignmentRectInsets]);
+}
+
+- (CGRect)frameForAlignmentRect:(CGRect)rect
+{
+	UIEdgeInsets insets = [self alignmentRectInsets];
+	return CGRectMake(rect.origin.x - insets.left, rect.origin.y - insets.top,
+	                  rect.size.width + insets.left + insets.right, rect.size.height + insets.top + insets.bottom);
+}
+
+- (CGSize)systemLayoutSizeFittingSize:(CGSize)targetSize
+{
+	return [self systemLayoutSizeFittingSize:targetSize withHorizontalFittingPriority:UILayoutPriorityFittingSizeLevel
+	                 verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
+}
+
+- (CGSize)systemLayoutSizeFittingSize:(CGSize)targetSize
+          withHorizontalFittingPriority:(UILayoutPriority)horizontal
+                verticalFittingPriority:(UILayoutPriority)vertical
+{
+	_UIViewNoteConstraintClass(self);
+	[self updateConstraintsIfNeeded];
+	updateSystemGuides(self);
+	return DarlingLayoutSizeFitting(self, targetSize, horizontal, vertical);
+}
+
+#pragma mark - The engine's view of a view (CoreAutoLayout/DarlingLayoutItem.h)
+
+- (BOOL)_needsDoubleUpdateConstraintsPass { return NO; }
+- (void)_prepareForFirstIntrinsicContentSizeCalculation {}
+- (void)_prepareForSecondIntrinsicContentSizeCalculationWithLayoutEngineBounds:(CGRect)bounds {}
+
+- (BOOL)_layoutIsFlipped { return YES; }
+
+- (NSEdgeInsets)_layoutMargins
+{
+	UIEdgeInsets margins = [self layoutMargins];
+	return NSEdgeInsetsMake(margins.top, margins.left, margins.bottom, margins.right);
+}
+
+- (BOOL)_layoutIsRightToLeft
+{
+	static BOOL rtl;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		NSString *language = [[NSLocale preferredLanguages] firstObject];
+		rtl = language != nil && [NSLocale characterDirectionForLanguage:language] == NSLocaleLanguageDirectionRightToLeft;
+	});
+	return rtl;
+}
+
+- (BOOL)_layoutIsDescendantOf:(UIView *)view { return [self isDescendantOfView:view]; }
+- (float)_layoutHuggingPriorityForAxis:(NSInteger)axis { return [self contentHuggingPriorityForAxis:axis]; }
+- (float)_layoutCompressionPriorityForAxis:(NSInteger)axis { return [self contentCompressionResistancePriorityForAxis:axis]; }
+- (BOOL)_layoutIgnoresBoundsOrigin { return NO; }
+
+/* Views with a font (labels, text views) centre their text vertically; the baselines of
+ * other views are their edges. */
+- (CGFloat)_layoutFirstBaselineOffsetFromTop
+{
+	if (![self respondsToSelector:@selector(font)])
+		return 0;
+	UIFont *font = (UIFont *)[(id)self font];
+	return MAX(0, ([self bounds].size.height - [font lineHeight]) / 2) + [font ascender];
+}
+
+- (CGFloat)_layoutLastBaselineOffsetFromBottom
+{
+	if (![self respondsToSelector:@selector(font)])
+		return 0;
+	UIFont *font = (UIFont *)[(id)self font];
+	return MAX(0, ([self bounds].size.height - [font lineHeight]) / 2) - [font descender];
+}
+
+- (CGSize)_intrinsicContentSizeForLayout { return [self intrinsicContentSize]; }
+
+- (uint64_t)_intrinsicInvalidatedAt
+{
+	_UIViewLayoutState *state = existingState(self);
+	return state != nil ? state->intrinsicInvalidatedAt : 0;
+}
+
+- (NSArray *)_layoutEngineGuides
+{
+	_UIViewLayoutState *state = existingState(self);
+	NSMutableArray *guides = [NSMutableArray array];
+	for (int i = 0; state != nil && i < SystemGuideCount; i++)
+		if (state->system[i] != nil)
+			[guides addObject:state->system[i]->guide];
+	return guides;
+}
+
+- (NSArray *)_layoutEngineConstraints
+{
+	_UIViewLayoutState *state = existingState(self);
+	NSMutableArray *constraints = [NSMutableArray array];
+	for (int i = 0; state != nil && i < SystemGuideCount; i++)
+		if (state->system[i] != nil)
+			[constraints addObjectsFromArray:state->system[i]->constraints];
+	return constraints;
+}
+
+- (void)_solverMovedSubview
+{
+	[self setNeedsLayout];
+}
+
+@end
+
+#pragma mark - View controllers
+
+@implementation UIViewController (UIViewControllerConstraintBasedLayout)
+
+- (void)updateViewConstraints
+{
+	[[self viewIfLoaded] updateConstraints];
+}
+
+- (UIEdgeInsets)additionalSafeAreaInsets
+{
+	NSValue *value = objc_getAssociatedObject(self, &additionalSafeAreaKey);
+	UIEdgeInsets insets = UIEdgeInsetsZero;
+	[value getValue:&insets];
+	return insets;
+}
+
+/* The safe areas of the views under a view, to tell those that change. */
+static void collectSafeAreas(UIView *view, NSMapTable *areas)
+{
+	for (UIView *subview in [view subviews]) {
+		UIEdgeInsets safe = [subview safeAreaInsets];
+		[areas setObject:[NSValue valueWithBytes:&safe objCType:@encode(UIEdgeInsets)] forKey:subview];
+		collectSafeAreas(subview, areas);
+	}
+}
+
+static void setControllerInsets(UIViewController *controller, const void *key, UIEdgeInsets insets)
+{
+	NSMapTable *before = [NSMapTable strongToStrongObjectsMapTable];
+	collectSafeAreas([controller viewIfLoaded], before);
+	objc_setAssociatedObject(controller, key,
+	                         [NSValue valueWithBytes:&insets objCType:@encode(UIEdgeInsets)],
+	                         OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+	UIView *view = [controller viewIfLoaded];
+	if (view != nil) {
+		layoutState(view)->reportedSafeArea = [view safeAreaInsets];
+		[view safeAreaInsetsDidChange];
+		constraintsChanged(view);
+	}
+	for (UIView *subview in before) {
+		UIEdgeInsets old = UIEdgeInsetsZero;
+		[[before objectForKey:subview] getValue:&old];
+		if (!UIEdgeInsetsEqualToEdgeInsets(old, [subview safeAreaInsets]))
+			[subview safeAreaInsetsDidChange];
+	}
+}
+
+- (void)setAdditionalSafeAreaInsets:(UIEdgeInsets)insets
+{
+	setControllerInsets(self, &additionalSafeAreaKey, insets);
+}
+
+/* What the bars of a container cover of this controller's view. */
+- (void)_setContainerSafeAreaInsets:(UIEdgeInsets)insets
+{
+	UIEdgeInsets old = UIEdgeInsetsZero;
+	[objc_getAssociatedObject(self, &containerSafeAreaKey) getValue:&old];
+	if (!UIEdgeInsetsEqualToEdgeInsets(old, insets))
+		setControllerInsets(self, &containerSafeAreaKey, insets);
+}
+
+@end
+
+#pragma mark - Layout regions
+
+@interface UIViewLayoutRegion ()
+- (instancetype)_initWithKind:(int)kind;
+@property (nonatomic, readonly) int _kind;
+@end
+
+@implementation UIViewLayoutRegion {
+	int _kind;
+}
+
+- (instancetype)_initWithKind:(int)kind
+{
+	if ((self = [super init]))
+		_kind = kind;
+	return self;
+}
+
+- (int)_kind { return _kind; }
+
++ (UIViewLayoutRegion *)safeAreaLayoutRegionWithCornerAdaptation:(UIViewLayoutRegionAdaptivityAxis)axis
+{
+	return [[self alloc] _initWithKind:SystemGuideSafeArea];
+}
+
++ (UIViewLayoutRegion *)marginsLayoutRegionWithCornerAdaptation:(UIViewLayoutRegionAdaptivityAxis)axis
+{
+	return [[self alloc] _initWithKind:SystemGuideMargins];
+}
+
++ (UIViewLayoutRegion *)readableContentLayoutRegionWithCornerAdaptation:(UIViewLayoutRegionAdaptivityAxis)axis
+{
+	return [[self alloc] _initWithKind:SystemGuideReadable];
+}
+
+@end
+
+@implementation UIView (LayoutRegions)
+
+- (UILayoutGuide *)layoutGuideForLayoutRegion:(UIViewLayoutRegion *)region
+{
+	switch ([region _kind]) {
+	case SystemGuideSafeArea: return [self safeAreaLayoutGuide];
+	case SystemGuideReadable: return [self readableContentGuide];
+	default: return [self layoutMarginsGuide];
+	}
+}
+
+- (UIEdgeInsets)edgeInsetsForLayoutRegion:(UIViewLayoutRegion *)region
+{
+	return systemGuideInsets(self, [region _kind]);
+}
+
+- (NSDirectionalEdgeInsets)directionalEdgeInsetsForLayoutRegion:(UIViewLayoutRegion *)region
+{
+	UIEdgeInsets insets = [self edgeInsetsForLayoutRegion:region];
+	BOOL rtl = [self _layoutIsRightToLeft];
+	return NSDirectionalEdgeInsetsMake(insets.top, rtl ? insets.right : insets.left,
+	                                   insets.bottom, rtl ? insets.left : insets.right);
+}
+
+@end

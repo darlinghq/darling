@@ -20,10 +20,7 @@
 #ifndef MACWINDOWS_H
 #define MACWINDOWS_H
 
-#include <CarbonCore/MacErrors.h>
-#include <CarbonCore/Aliases.h>
-#include <CarbonCore/Files.h>
-#include <LaunchServices/IconsCore.h>
+#include <CoreServices/CoreServices.h>
 #include <HIToolbox/HIGeometry.h>
 #include <HIToolbox/CarbonEventsCore.h>
 #include "CoreServices/MacTypes.h"
@@ -333,6 +330,9 @@ OSStatus RepositionWindow(WindowRef window, WindowRef parentWindow, WindowPositi
 void MoveWindow(WindowRef window, short hGlobal, short vGlobal, Boolean front);
 void SizeWindow(WindowRef window, short w, short h, Boolean fUpdate);
 OSStatus GetWindowGreatestAreaDevice(WindowRef inWindow, WindowRegionCode inRegion, void* outGreatestDevice, Rect* outGreatestDeviceRect);
+#ifndef __LP64__
+OSStatus GetAvailableWindowPositioningBounds(GDHandle device, Rect* availableRect);
+#endif
 
 Rect* GetWindowPortBounds(WindowRef window, Rect * bounds);
 
@@ -361,6 +361,8 @@ void SetWTitle(WindowRef window, ConstStr255Param title);
 void ZoomWindow(WindowRef window, WindowPartCode partCode, Boolean front);
 Rect* GetWindowStandardState(WindowRef window, Rect* rect);
 void SetWindowStandardState(WindowRef window, const Rect* rect);
+Rect* GetWindowUserState(WindowRef window, Rect* rect);
+void SetWindowUserState(WindowRef window, const Rect* rect);
 OSStatus HideFloatingWindows(void);
 OSStatus ShowFloatingWindows(void);
 Boolean AreFloatingWindowsVisible(void);
@@ -368,6 +370,10 @@ void HiliteWindow(WindowRef window, Boolean fHilite);
 long GrowWindow(WindowRef window, Point startPt, const Rect* bBox);
 void DrawGrowIcon(WindowRef window);
 WindowPartCode FindWindow(Point thePoint, WindowRef* window);
+#ifndef __LP64__
+Boolean IsWindowPathSelectClick(WindowRef window, const struct EventRecord* event);
+OSStatus WindowPathSelect(WindowRef window, MenuRef menu, SInt32* outMenuResult);
+#endif
 void DragWindow(WindowRef window, Point startPt, const Rect* boundsRect);
 void CloseWindow(WindowRef window);
 enum { noConstraint = 0, hAxisOnly = 1, vAxisOnly = 2 };

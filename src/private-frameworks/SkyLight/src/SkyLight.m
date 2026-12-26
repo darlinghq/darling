@@ -19,6 +19,7 @@
 
 
 #include <SkyLight/SkyLight.h>
+#include <CoreGraphics/CoreGraphics.h>
 #include <stdlib.h>
 #include <stdio.h>
 
@@ -2752,6 +2753,15 @@ void* SLSDisplayCopyCurrentMetalDevice(void)
 {
     if (verbose) puts("STUB: SLSDisplayCopyCurrentMetalDevice called");
     return NULL;
+}
+
+// How far above standard white the display can go now. Displays with a high dynamic range get 1, too: what macOS gives
+// for them is not known.
+// QUIRK: gives 1 for display 0 and 0 for a display that does not exist. Not documented.
+// Evidence: black-box observation on macOS 26.7.3 (tier 2). Test: tests/src/skylight_display_headroom.c
+float SLSDisplayGetCurrentHeadroom(uint32_t display)
+{
+    return display == kCGNullDirectDisplay || CGDisplayIsOnline(display) ? 1 : 0;
 }
 
 void* SLSDisplayGetRefreshTiming(void)

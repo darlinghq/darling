@@ -14,6 +14,7 @@
 
 #include "QDPortPrivate.h"
 #include <CarbonCore/MacMemory.h>
+#include <CarbonCore/MacRecordHeap.h>
 #include <stdlib.h>
 
 QD_HIDDEN void QDRegionXorPolygon(RgnHandle acc, const Point *pts, int n);
@@ -107,7 +108,8 @@ PolyHandle OpenPoly(void)
 		gQDError = cNoMemErr;
 		return NULL;
 	}
-	rec->poly = (PolyHandle) NewHandleClear(kPolyHeader);
+	// the program reads the polygon's handle (polySize, polyBBox, polyPoints): it is made where the program can reach it
+	rec->poly = (PolyHandle) _RecordNewMMHandle(kPolyHeader);
 	if (!rec->poly) {
 		free(rec);
 		gQDError = cNoMemErr;

@@ -86,7 +86,7 @@ if (ENABLE_TESTS AND "i386" IN_LIST DARLING_ARCHS)
 	target_link_libraries(carboncore_text_date_test CarbonCore)
 endif()
 
-# The parameter block of component requests, on every Intel slice that is built
+# The parameter block of component requests, calls from several threads and calls during exit(), on every Intel slice that is built
 if (ENABLE_TESTS)
 	set(DARLING_TEST_RUNNER "darling;exec" CACHE STRING
 		"Command list used to execute Darwin regression programs")
@@ -94,12 +94,24 @@ if (ENABLE_TESTS)
 		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
 			continue()
 		endif ()
-		set(component_test carboncore_component_parameters_${arch})
-		add_darling_executable(${component_test} ARCHS ${arch} SOURCES
-			${CMAKE_SOURCE_DIR}/tests/src/carboncore_component_parameters.c)
-		target_link_libraries(${component_test} CarbonCore)
-		add_test(NAME ${component_test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${component_test}>)
-		set_tests_properties(${component_test} PROPERTIES TIMEOUT 90)
+		foreach (test IN ITEMS carboncore_component_parameters carboncore_component_parallel_calls carboncore_component_exit)
+			set(component_test ${test}_${arch})
+			add_darling_executable(${component_test} ARCHS ${arch} SOURCES
+				${CMAKE_SOURCE_DIR}/tests/src/${test}.c)
+			target_link_libraries(${component_test} CarbonCore)
+			add_test(NAME ${component_test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${component_test}>)
+			set_tests_properties(${component_test} PROPERTIES TIMEOUT 90)
+		endforeach ()
+		# The Resource, File and Memory Managers, through CoreServices as programs use them
+		foreach (test IN ITEMS carboncore_named_resource_case.c carboncore_get_res_info.c file_manager_finder_info.c macmemory_operator_new.cpp)
+			get_filename_component(manager_test ${test} NAME_WE)
+			set(manager_test ${manager_test}_${arch})
+			add_darling_executable(${manager_test} ARCHS ${arch} SOURCES ${CMAKE_SOURCE_DIR}/tests/src/${test})
+			target_link_libraries(${manager_test} CoreServices)
+			add_test(NAME ${manager_test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${manager_test}>)
+			set_tests_properties(${manager_test} PROPERTIES TIMEOUT 90)
+		endforeach ()
+		target_link_libraries(macmemory_operator_new_${arch} cxx)
 	endforeach ()
 endif ()
 

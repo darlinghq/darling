@@ -33,6 +33,7 @@ add_framework(HIToolbox
 		src/CarbonEvents.c
 		src/CarbonEventTargets.c
 		src/CarbonApplicationEvents.c
+		src/ToolboxObjectClass.c
 		src/MacApplication.cpp
 		src/MacWindows.c
 		src/ClassicScreen.c
@@ -65,6 +66,7 @@ add_framework(HIToolbox
 		Foundation
 		CoreGraphics
 		CoreText
+		ATS
 		HIServices
 		CoreServices
 		QD
@@ -84,7 +86,7 @@ if (DARLING_PPC)
 	set(hit_ppc_sources "")
 	foreach (source IN ITEMS HIShortcuts.c ClassicEvents.c HelpManager.c CursorDevices.c ListManager.c ScrapManager.c CarbonEventsCore.c
 			CarbonEventQueue.c CarbonEventLoop.c CarbonEventStream.c CarbonEvents.c CarbonEventTargets.c
-			CarbonApplicationEvents.c MacWindows.c ClassicScreen.c ClassicText.c TextInputSources.c TextServices.c IBCarbonRuntime.c IBCarbonNib.c
+			CarbonApplicationEvents.c ToolboxObjectClass.c MacWindows.c ClassicScreen.c ClassicText.c TextInputSources.c TextServices.c IBCarbonRuntime.c IBCarbonNib.c
 			IBCarbonWindows.c Controls.c DataBrowser.c Dialogs.c TextEdit.c MacTextEditor.c Menus.c MenusClassic.c MenusFonts.c MenuTracking.m
 			MouseTracking.c NotificationManager.c LowMemToolbox.c WindowsLowLevel.c DragManager.c HITheme.c AppearanceClassic.c constants.c)
 		list(APPEND hit_ppc_sources "${hit_ppc_mirror}/${source}")
@@ -110,7 +112,7 @@ if (DARLING_PPC)
 		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
 		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
 		LIBRARIES system objc cxx CoreFoundation Foundation CoreGraphics CoreText HIServices CarbonCore LaunchServices AE
-			QD OpenGL
+			ATS QD OpenGL
 		STATIC_LIBGCC)
 	add_dependencies(HIToolbox_ppc hitoolbox_ppc_mirror_target cf_ppc_mirror foundation_ppc_mirror_target
 		coregraphics_ppc_mirror_target onyx2d_ppc_mirror_target)

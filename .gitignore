@@ -45,6 +45,8 @@ Module.symvers
 !/tests/libm/**
 !/tests/m68k-classic/
 !/tests/m68k-classic/**
+!/tests/metal/
+!/tests/metal/**
 !/tests/mldr/
 !/tests/mldr/**
 !/tests/opencl/
@@ -59,6 +61,8 @@ Module.symvers
 !/tests/ppc-objc/**
 !/tests/ppc-appkit/
 !/tests/ppc-appkit/**
+!/tests/ppc-accelerate/
+!/tests/ppc-accelerate/**
 !/tests/ppc-cfm/
 !/tests/ppc-cfm/**
 !/tests/ppc-fat-slice/
@@ -75,6 +79,8 @@ Module.symvers
 !/tests/ppc-commoncrypto/**
 !/tests/ppc-undefined-symbols/
 !/tests/ppc-undefined-symbols/**
+!/tests/ppc-nonascii-literals/
+!/tests/ppc-nonascii-literals/**
 !/tests/prefsd/
 !/tests/prefsd/**
 !/tests/shellspawn/
@@ -93,6 +99,7 @@ Module.symvers
 !/tests/uninstall.sh
 !/tests/uifoundation-typesetter-uifont.sh
 !/tests/install-bindir.sh
+!/tests/install-sdk.py
 
 # The suggested build folder
 build

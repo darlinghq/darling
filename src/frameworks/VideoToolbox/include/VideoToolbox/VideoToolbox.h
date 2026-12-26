@@ -35,6 +35,7 @@
 #include <VideoToolbox/VTPixelRotationSession.h>
 #include <VideoToolbox/VTPixelTransferProperties.h>
 #include <VideoToolbox/VTVideoEncoderList.h>
+#include <VideoToolbox/VTUtilities.h>
 
 #ifdef __OBJC__
 #import <VideoToolbox/FigMetalTransferHelper.h>
@@ -71,10 +72,8 @@ void* VTCopyHEVCDecoderCapabilitiesDictionary(void);
 void* VTCopyIORegistryValueForKeyFromDeviceRegistryID(void);
 void* VTCopyMetalDeviceArray(void);
 void* VTCopyRenderIDArrayForIORegistryKey(void);
-void* VTCopySupportedPropertyDictionaryForEncoder(void);
 void* VTCopySupportedPropertyForVideoEncoderID(void);
 void* VTCopyTemporalFilterList(void);
-void* VTCreateCGImageFromCVPixelBuffer(void);
 void* VTCreateCGImageFromIOSurfaceAndAttributes(void);
 void* VTCreateDictionaryRepresentationForMovedRect(void);
 void* VTCreatePixelBufferPoolAttributesWithName(void);

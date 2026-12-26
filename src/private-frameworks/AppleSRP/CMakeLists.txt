@@ -15,6 +15,8 @@ if(CMAKE_C_COMPILER_ID STREQUAL "Clang" AND NOT CMAKE_C_COMPILER_VERSION VERSION
 	# K&R definitions in the vendored SRP library are valid in gnu99, which it is built with
 	add_compile_options(-Wno-deprecated-non-prototype)
 endif()
+# The library passes its byte buffers as both char * and unsigned char *
+add_compile_options(-Wno-pointer-sign)
 
 set(DYLIB_COMPAT_VERSION "1.0.0")
 set(DYLIB_CURRENT_VERSION "1.0.0")
