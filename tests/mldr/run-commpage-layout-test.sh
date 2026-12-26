@@ -15,7 +15,7 @@ mkdir -p "$out/stub/mach" "$out/stub/sys" "$out/probe/sys"
 # only for the probe: a Darwin target does not find the host's copy everywhere, and the host's own programs need theirs
 : > "$out/probe/sys/cdefs.h"
 echo 'typedef unsigned long vm_address_t;' > "$out/stub/mach/vm_types.h"
-cp "$xnu/bsd/sys/commpage.h" "$out/stub/sys/commpage.h"
+cp "$xnu"/bsd/sys/commpage*.h "$out/stub/sys/"
 for arch in arm64 x86_64 i386; do
 	upper=$(echo "$arch" | tr a-z A-Z)
 	"$cc" -target "$arch-apple-macos11" -ffreestanding -D__BEGIN_DECLS= -D__END_DECLS= -I"$out/probe" -I"$out/stub" -I"$xnu/osfmk" \
