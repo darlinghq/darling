@@ -24,7 +24,7 @@ NS_ASSUME_NONNULL_BEGIN
 @interface MKMapItemIdentifier : NSObject <NSSecureCoding, NSCopying>
 {
 @private
-    unsigned long long _value;
+    NSString *_identifierString;
 }
 
 - (nullable instancetype)initWithIdentifierString:(NSString *)string;

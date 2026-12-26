@@ -22,25 +22,26 @@
 
 // Observed on macOS 26.7.3. Test: tests/src/mapkit_map_items.m
 @implementation MKMapItemIdentifier
-// "I" and hexadecimal digits.
+
+@synthesize identifierString = _identifierString;
+// "I" and hexadecimal digits with capital letters.
 - (instancetype)initWithIdentifierString:(NSString *)string
 {
-    unsigned long long value = 0;
-    NSScanner *scanner = [string hasPrefix:@"I"] ? [NSScanner scannerWithString:[string substringFromIndex:1]] : nil;
-    [scanner setCharactersToBeSkipped:nil];
-    if (![scanner scanHexLongLong:&value] || ![scanner isAtEnd])
+    NSCharacterSet *others = [[NSCharacterSet characterSetWithCharactersInString:@"0123456789ABCDEF"] invertedSet];
+    if ([string length] < 2 || ![string hasPrefix:@"I"] || [string rangeOfCharacterFromSet:others options:0 range:NSMakeRange(1, [string length] - 1)].location != NSNotFound)
     {
         [self release];
         return nil;
     }
     if ((self = [super init]))
-        _value = value;
+        _identifierString = [string copy];
     return self;
 }
 
-- (NSString *)identifierString
+- (void)dealloc
 {
-    return [NSString stringWithFormat:@"I%llX", _value];
+    [_identifierString release];
+    [super dealloc];
 }
 
 - (id)copyWithZone:(NSZone *)zone
@@ -50,12 +51,12 @@
 
 - (BOOL)isEqual:(id)object
 {
-    return [object isKindOfClass:[MKMapItemIdentifier class]] && ((MKMapItemIdentifier *)object)->_value == _value;
+    return [object isKindOfClass:[MKMapItemIdentifier class]] && [((MKMapItemIdentifier *)object)->_identifierString isEqual:_identifierString];
 }
 
 - (NSUInteger)hash
 {
-    return (NSUInteger)_value;
+    return [_identifierString hash];
 }
 
 + (BOOL)supportsSecureCoding
@@ -65,12 +66,14 @@
 
 - (void)encodeWithCoder:(NSCoder *)coder
 {
-    [coder encodeObject:self.identifierString forKey:@"identifier"];
+    [coder encodeObject:_identifierString forKey:@"identifier"];
 }
 
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
-    return [self initWithIdentifierString:[coder decodeObjectOfClass:[NSString class] forKey:@"identifier"]];
+    // Property-list values are not checked against the class given.
+    id string = [coder decodeObjectOfClass:[NSString class] forKey:@"identifier"];
+    return [self initWithIdentifierString:[string isKindOfClass:[NSString class]] ? string : nil];
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector

@@ -329,6 +329,7 @@
 #import <MapKit/MKPlaceSectionRowView.h>
 #import <MapKit/MKMapItemIdentifier.h>
 #import <MapKit/MKMapItemRequest.h>
+#import <MapKit/MKReverseGeocodingRequest.h>
 #import <MapKit/MKBlurBackingLayer.h>
 #import <MapKit/_MXExtensionHostContext.h>
 #import <MapKit/MKEmptyTextAttachmentCell.h>

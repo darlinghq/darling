@@ -41,15 +41,19 @@ NSString *const MKLaunchOptionsDirectionsModeTransit = @"MKLaunchOptionsDirectio
 
 // Observed on macOS 26.7.3. Test: tests/src/mapkit_map_items.m
 @implementation MKMapItem
-@synthesize placemark = _placemark, isCurrentLocation = _isCurrentLocation, phoneNumber = _phoneNumber, url = _url, timeZone = _timeZone;
+@synthesize placemark = _placemark, isCurrentLocation = _isCurrentLocation, phoneNumber = _phoneNumber, url = _url, timeZone = _timeZone, pointOfInterestCategory = _pointOfInterestCategory;
 
 + (MKMapItem *)mapItemForCurrentLocation
 {
-    MKMapItem *item = [[[self alloc] init] autorelease];
-    [item->_placemark release];
-    item->_placemark = nil;
-    item->_isCurrentLocation = YES;
-    return item;
+    static MKMapItem *current;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        current = [[MKMapItem alloc] init];
+        [current->_placemark release];
+        current->_placemark = nil;
+        current->_isCurrentLocation = YES;
+    });
+    return current;
 }
 
 - (instancetype)init
@@ -74,6 +78,7 @@ NSString *const MKLaunchOptionsDirectionsModeTransit = @"MKLaunchOptionsDirectio
     [_phoneNumber release];
     [_url release];
     [_timeZone release];
+    [_pointOfInterestCategory release];
     [super dealloc];
 }
 
@@ -86,9 +91,28 @@ NSString *const MKLaunchOptionsDirectionsModeTransit = @"MKLaunchOptionsDirectio
     }
 }
 
+// The first line of the address: the street, else the city, state and postal code, else the country.
 - (NSString *)name
 {
-    return _name ?: _placemark.name ?: _placemark.thoroughfare ?: @"Unknown Location";
+    if (_name)
+        return _name;
+    if ([_placemark.thoroughfare length] > 0)
+        return _placemark.thoroughfare;
+    NSMutableArray *line = [NSMutableArray array];
+    NSString *parts[] = { _placemark.locality, _placemark.administrativeArea, _placemark.postalCode };
+    for (size_t i = 0; i < sizeof(parts) / sizeof(parts[0]); i++)
+    {
+        if ([parts[i] length] > 0)
+            [line addObject:parts[i]];
+    }
+    if ([line count] > 0)
+        return [line componentsJoinedByString:@" "];
+    return [_placemark.country length] > 0 ? _placemark.country : @"Unknown Location";
+}
+
+- (CLLocation *)location
+{
+    return _placemark.location;
 }
 
 // Only items of Apple's map service have one.
@@ -112,7 +136,7 @@ static BOOL same(id a, id b)
     CLLocationCoordinate2D here = _placemark.coordinate, there = item->_placemark.coordinate;
     return _isCurrentLocation == item->_isCurrentLocation && here.latitude == there.latitude && here.longitude == there.longitude
         && same(_placemark.addressDictionary, item->_placemark.addressDictionary) && same(self.name, item.name)
-        && same(_phoneNumber, item->_phoneNumber) && same(_url, item->_url) && same(_timeZone, item->_timeZone);
+        && same(_phoneNumber, item->_phoneNumber) && same(_url, item->_url) && same(_timeZone, item->_timeZone) && same(_pointOfInterestCategory, item->_pointOfInterestCategory);
 }
 
 - (NSUInteger)hash
@@ -140,18 +164,27 @@ static BOOL same(id a, id b)
     [coder encodeObject:_phoneNumber forKey:@"phoneNumber"];
     [coder encodeObject:_url forKey:@"url"];
     [coder encodeObject:_timeZone forKey:@"timeZone"];
+    [coder encodeObject:_pointOfInterestCategory forKey:@"pointOfInterestCategory"];
+}
+
+// Property-list values are not checked against the class given.
+static id decoded(NSCoder *coder, Class class, NSString *key)
+{
+    id value = [coder decodeObjectOfClass:class forKey:key];
+    return [value isKindOfClass:class] ? value : nil;
 }
 
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
     if ((self = [super init]))
     {
-        _placemark = [[coder decodeObjectOfClass:[MKPlacemark class] forKey:@"placemark"] retain];
+        _placemark = [decoded(coder, [MKPlacemark class], @"placemark") retain];
         _isCurrentLocation = [coder decodeBoolForKey:@"currentLocation"];
-        _name = [[coder decodeObjectOfClass:[NSString class] forKey:@"name"] copy];
-        _phoneNumber = [[coder decodeObjectOfClass:[NSString class] forKey:@"phoneNumber"] copy];
-        _url = [[coder decodeObjectOfClass:[NSURL class] forKey:@"url"] retain];
-        _timeZone = [[coder decodeObjectOfClass:[NSTimeZone class] forKey:@"timeZone"] retain];
+        _name = [decoded(coder, [NSString class], @"name") copy];
+        _phoneNumber = [decoded(coder, [NSString class], @"phoneNumber") copy];
+        _url = [decoded(coder, [NSURL class], @"url") retain];
+        _timeZone = [decoded(coder, [NSTimeZone class], @"timeZone") retain];
+        _pointOfInterestCategory = [decoded(coder, [NSString class], @"pointOfInterestCategory") copy];
     }
     return self;
 }
@@ -162,44 +195,53 @@ static NSString *place(MKMapItem *item)
     return item.isCurrentLocation ? nil : [NSString stringWithFormat:@"%.6f,%.6f", coordinate.latitude, coordinate.longitude];
 }
 
-// A link as in Apple's Map Links reference, which has directions between two places, or one place.
+// A link as in Apple's Map Links reference. It shows directions between two places, or one place, so without a directions
+// mode only the first item is shown; the options for the centre and span of the map have no counterpart.
 + (NSURL *)_mapsURLWithItems:(NSArray *)mapItems launchOptions:(NSDictionary *)launchOptions
 {
     MKMapItem *first = [mapItems firstObject], *last = [mapItems lastObject];
-    if (!first)
-        return nil;
-
     NSMutableArray *query = [NSMutableArray array];
     void (^add)(NSString *, NSString *) = ^(NSString *key, NSString *value) {
         if (value)
             [query addObject:[NSURLQueryItem queryItemWithName:key value:value]];
     };
     NSString *mode = launchOptions[MKLaunchOptionsDirectionsModeKey];
-    if (mode)
+    if (first && mode)
     {
         add(@"saddr", first != last ? place(first) : nil);
         add(@"daddr", place(last) ?: @"Current Location");
         add(@"dirflg", @{MKLaunchOptionsDirectionsModeDriving: @"d", MKLaunchOptionsDirectionsModeWalking: @"w", MKLaunchOptionsDirectionsModeTransit: @"r"}[mode]);
     }
-    else
+    else if (first)
     {
         add(@"ll", place(first));
-        add(@"q", first.name);
+        add(@"q", first.isCurrentLocation ? nil : first.name);
     }
     NSURLComponents *components = [NSURLComponents componentsWithString:@"https://maps.apple.com/"];
-    components.queryItems = query;
+    components.queryItems = [query count] > 0 ? query : nil;
     return components.URL;
 }
 
 + (BOOL)openMapsWithItems:(NSArray *)mapItems launchOptions:(NSDictionary *)launchOptions
 {
-    NSURL *url = [self _mapsURLWithItems:mapItems launchOptions:launchOptions];
-    return url && [[NSWorkspace sharedWorkspace] openURL:url];
+    return [[NSWorkspace sharedWorkspace] openURL:[self _mapsURLWithItems:mapItems launchOptions:launchOptions]];
+}
+
++ (void)openMapsWithItems:(NSArray *)mapItems launchOptions:(NSDictionary *)launchOptions completionHandler:(void (^)(BOOL))completion
+{
+    BOOL opened = [self openMapsWithItems:mapItems launchOptions:launchOptions];
+    if (completion)
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(opened); });
 }
 
 - (BOOL)openInMapsWithLaunchOptions:(NSDictionary *)launchOptions
 {
     return [MKMapItem openMapsWithItems:@[self] launchOptions:launchOptions];
+}
+
+- (void)openInMapsWithLaunchOptions:(NSDictionary *)launchOptions completionHandler:(void (^)(BOOL))completion
+{
+    [MKMapItem openMapsWithItems:@[self] launchOptions:launchOptions completionHandler:completion];
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector

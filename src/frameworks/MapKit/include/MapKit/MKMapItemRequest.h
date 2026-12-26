@@ -38,7 +38,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)getMapItemWithCompletionHandler:(void (^)(MKMapItem *_Nullable mapItem, NSError *_Nullable error))completionHandler;
 - (void)cancel;
 
-@property (nonatomic, readonly) MKMapItemIdentifier *mapItemIdentifier;
+@property (nonatomic, readonly, nullable) MKMapItemIdentifier *mapItemIdentifier;
 @property (nonatomic, readonly, getter=isCancelled) BOOL cancelled;
 @property (nonatomic, readonly, getter=isLoading) BOOL loading;
 

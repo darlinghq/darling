@@ -19,6 +19,7 @@
 
 #import <Foundation/Foundation.h>
 #import <MapKit/MKPlacemark.h>
+#import <MapKit/MKPointOfInterestCategory.h>
 
 @class MKMapItemIdentifier;
 
@@ -44,22 +45,26 @@ FOUNDATION_EXPORT NSString * const MKMapItemTypeIdentifier;
     NSString *_phoneNumber;
     NSURL *_url;
     NSTimeZone *_timeZone;
+    MKPointOfInterestCategory _pointOfInterestCategory;
 }
 
-@property (class, nonatomic, readonly) BOOL supportsSecureCoding;
 @property (nonatomic, readonly, nullable) MKMapItemIdentifier *identifier;
 @property (nonatomic, readonly) MKPlacemark *placemark;
+@property (nonatomic, readonly) CLLocation *location;
 @property (nonatomic, readonly) BOOL isCurrentLocation;
 @property (nonatomic, copy, nullable) NSString *name;
 @property (nonatomic, copy, nullable) NSString *phoneNumber;
 @property (nonatomic, strong, nullable) NSURL *url;
 @property (nonatomic, copy, nullable) NSTimeZone *timeZone;
+@property (nonatomic, copy, nullable) MKPointOfInterestCategory pointOfInterestCategory;
 
 + (MKMapItem *)mapItemForCurrentLocation;
 + (BOOL)openMapsWithItems:(NSArray<MKMapItem *> *)mapItems launchOptions:(nullable NSDictionary<NSString *, id> *)launchOptions;
++ (void)openMapsWithItems:(NSArray<MKMapItem *> *)mapItems launchOptions:(nullable NSDictionary<NSString *, id> *)launchOptions completionHandler:(void (^_Nullable)(BOOL success))completion;
 
 - (instancetype)initWithPlacemark:(MKPlacemark *)placemark;
 - (BOOL)openInMapsWithLaunchOptions:(nullable NSDictionary<NSString *, id> *)launchOptions;
+- (void)openInMapsWithLaunchOptions:(nullable NSDictionary<NSString *, id> *)launchOptions completionHandler:(void (^_Nullable)(BOOL success))completion;
 
 @end
 
