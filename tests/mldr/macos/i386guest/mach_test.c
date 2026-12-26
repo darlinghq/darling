@@ -261,8 +261,27 @@ int main(int argc, char **argv)
 		int s2 = semaphore_signal_all(sem);
 		struct mach_timespec_data to = { 0u, 1000000 };
 		int tw = semaphore_timedwait(sem, to);
-		int ds = semaphore_destroy(task, sem);
-		sem_ok = (s1 == 0 && w1 == 0 && s2 == 0 && tw == KERN_ERR_TIMED_OUT && ds == 0);
+		/* Hold 2 send refs: COPY_SEND (19) leaves both alive; MOVE_SEND (17) consumes exactly 1. */
+		int mr_add = mach_port_mod_refs(task, sem, RIGHT_SEND, 1);
+		uint32_t sd[12];
+		zfill(sd, sizeof sd);
+		sd[0] = MSG_COMPLEX | bits(DISP_COPY_SEND, DISP_MAKE_ONCE);
+		sd[1] = 40; sd[2] = task; sd[3] = rp; sd[5] = 3419u; sd[6] = 1u; sd[7] = sem;
+		((unsigned char *)sd)[38] = 19u; /* MACH_MSG_TYPE_COPY_SEND */
+		int c_kr = mach_msg(sd, OPT_SEND | OPT_RCV, 40, 36, rp, 0, 0);
+		int c_ref_ok = (c_kr == 0 && sd[5] == 3519u && sd[8] == 0u &&
+		                mach_port_mod_refs(task, sem, RIGHT_SEND, -2) == 0);
+		mach_port_t sem2 = 0;
+		int m_ref_ok = 0;
+		if (semaphore_create(task, &sem2, SYNC_FIFO, 0) == 0 && sem2 != 0 &&
+		    mach_port_mod_refs(task, sem2, RIGHT_SEND, 1) == 0) {
+			int ds = semaphore_destroy(task, sem2);
+			int dec1 = mach_port_mod_refs(task, sem2, RIGHT_SEND, -1);
+			int dec2 = mach_port_mod_refs(task, sem2, RIGHT_SEND, -1);
+			m_ref_ok = (ds == 0 && dec1 == 0 && dec2 != 0);
+		}
+		sem_ok = (s1 == 0 && w1 == 0 && s2 == 0 && tw == KERN_ERR_TIMED_OUT &&
+		          mr_add == 0 && c_ref_ok && m_ref_ok);
 	}
 
 	struct mach_timebase_info_data tb = { 0, 0 };
