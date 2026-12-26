@@ -177,23 +177,30 @@ static int check_exports(int fd, uint64_t base, uint64_t ssz,
 	if (iext > nsyms || next > nsyms - iext || strsize == 0 ||
 	    nsyms > ssz / sizeof(struct nlist_64) || symoff > ssz ||
 	    (uint64_t)nsyms * sizeof(struct nlist_64) > ssz - symoff ||
-	    stroff > ssz || strsize > ssz - stroff)
+	    stroff > ssz || strsize > ssz - stroff) {
+		fprintf(stderr, "FAIL: symtab/strtab bounds invalid\n");
 		return -1;
+	}
 	struct nlist_64 *syms = malloc((size_t)next * sizeof(*syms));
 	char *strtab = malloc(strsize);
 	int rc = -1;
 	if (!syms || !strtab) goto out;
 	if (pread_exact(fd, syms, (size_t)next * sizeof(*syms),
 	                base + symoff + (uint64_t)iext * sizeof(*syms)) != 0 ||
-	    pread_exact(fd, strtab, strsize, base + stroff) != 0)
+	    pread_exact(fd, strtab, strsize, base + stroff) != 0) {
+		fprintf(stderr, "FAIL: cannot read symtab/strtab\n");
 		goto out;
+	}
 	unsigned char seen[EXPECT_EXPORTS];
 	memset(seen, 0, sizeof(seen));
 	for (uint32_t i = 0; i < next; i++) {
 		uint32_t strx = syms[i].n_un.n_strx;
-		if ((syms[i].n_type & N_EXT) == 0 || (syms[i].n_type & N_TYPE) == N_UNDF ||
-		    strx >= strsize || memchr(strtab + strx, '\0', strsize - strx) == NULL)
+		if ((syms[i].n_type & (N_STAB | N_PEXT | N_TYPE | N_EXT)) != (N_SECT | N_EXT) ||
+		    strx >= strsize || memchr(strtab + strx, '\0', strsize - strx) == NULL) {
+			fprintf(stderr, "FAIL: export[%u] bad n_type=0x%02x strx=%u\n",
+			        i, syms[i].n_type, strx);
 			goto out;
+		}
 		int idx = match_export(strtab + strx);
 		if (idx < 0 || seen[idx]) {
 			fprintf(stderr, "FAIL: bad/dup export %s\n", strtab + strx);
@@ -215,62 +222,78 @@ static int check_macho(int fd, uint64_t base, uint64_t ssz)
 	struct mach_header_64 hdr;
 	if (ssz < sizeof(hdr) || pread_exact(fd, &hdr, sizeof(hdr), base) != 0 ||
 	    hdr.magic != MH_MAGIC_64 || hdr.filetype != MH_DYLIB ||
-	    hdr.sizeofcmds == 0 || hdr.sizeofcmds > ssz - sizeof(hdr))
+	    hdr.sizeofcmds == 0 || hdr.sizeofcmds > ssz - sizeof(hdr)) {
+		fprintf(stderr, "FAIL: invalid mach_header_64 (ssz=%llu)\n", (unsigned long long)ssz);
 		return -1;
+	}
 	unsigned char *cmds = malloc(hdr.sizeofcmds);
 	if (!cmds) return -1;
 	if (pread_exact(fd, cmds, hdr.sizeofcmds, base + sizeof(hdr)) != 0) { free(cmds); return -1; }
 	uint32_t off = 0, symoff = 0, nsyms = 0, stroff = 0, strsize = 0, iext = 0, next = 0;
 	int id_c = 0, load_c = 0, cf_c = 0, sys_c = 0, dy_c = 0, st_c = 0, sig_c = 0, rc = -1;
 	for (uint32_t i = 0; i < hdr.ncmds; i++) {
-		if (hdr.sizeofcmds - off < sizeof(struct load_command)) goto out;
+		if (hdr.sizeofcmds - off < sizeof(struct load_command)) {
+			fprintf(stderr, "FAIL: load cmd #%u truncated at off=%u/%u\n", i, off, hdr.sizeofcmds);
+			goto out;
+		}
 		const struct load_command *lc = (const struct load_command *)(cmds + off);
 		if (lc->cmdsize < sizeof(struct load_command) ||
-		    (lc->cmdsize & 7u) != 0 || lc->cmdsize > hdr.sizeofcmds - off) goto out;
+		    (lc->cmdsize & 7u) != 0 || lc->cmdsize > hdr.sizeofcmds - off) {
+			fprintf(stderr, "FAIL: load cmd #%u (0x%x) bad cmdsize=%u\n", i, lc->cmd, lc->cmdsize);
+			goto out;
+		}
 		const char *name = NULL;
 		uint32_t compat = 0, curr = 0;
 		switch (lc->cmd) {
 		case LC_ID_DYLIB:
 			if (parse_dylib_cmd(cmds + off, lc->cmdsize, &name, &compat, &curr) != 0 ||
 			    id_c != 0 || compat != EXPECT_VER || curr != EXPECT_VER ||
-			    !has_suffix(name, "/AutoLoop")) goto out;
+			    !has_suffix(name, "/AutoLoop")) goto bad_cmd;
 			id_c++; break;
 		case LC_LOAD_DYLIB:
-			if (parse_dylib_cmd(cmds + off, lc->cmdsize, &name, &compat, &curr) != 0) goto out;
+			if (parse_dylib_cmd(cmds + off, lc->cmdsize, &name, &compat, &curr) != 0) goto bad_cmd;
 			load_c++;
 			if (strstr(name, "/CoreFoundation.framework/") != NULL) cf_c++;
 			else if (strcmp(name, "libSystem.B.dylib") == 0 ||
 			         has_suffix(name, "/libSystem.B.dylib")) sys_c++;
-			else goto out;
+			else goto bad_cmd;
 			break;
 		case LC_LOAD_WEAK_DYLIB: case LC_REEXPORT_DYLIB:
 		case LC_LOAD_UPWARD_DYLIB: case LC_LAZY_LOAD_DYLIB:
-			goto out;
+			goto bad_cmd;
 		case LC_DYSYMTAB:
-			if (lc->cmdsize < sizeof(struct dysymtab_command) || dy_c != 0) goto out;
+			if (lc->cmdsize < sizeof(struct dysymtab_command) || dy_c != 0) goto bad_cmd;
 			iext = ((const struct dysymtab_command *)lc)->iextdefsym;
 			next = ((const struct dysymtab_command *)lc)->nextdefsym;
 			dy_c++; break;
 		case LC_SYMTAB:
-			if (lc->cmdsize < sizeof(struct symtab_command) || st_c != 0) goto out;
+			if (lc->cmdsize < sizeof(struct symtab_command) || st_c != 0) goto bad_cmd;
 			symoff = ((const struct symtab_command *)lc)->symoff;
 			nsyms = ((const struct symtab_command *)lc)->nsyms;
 			stroff = ((const struct symtab_command *)lc)->stroff;
 			strsize = ((const struct symtab_command *)lc)->strsize;
 			st_c++; break;
 		case LC_CODE_SIGNATURE: {
-			if (lc->cmdsize < sizeof(struct linkedit_data_command)) goto out;
+			if (lc->cmdsize < sizeof(struct linkedit_data_command)) goto bad_cmd;
 			const struct linkedit_data_command *ld = (const struct linkedit_data_command *)lc;
-			if (ld->dataoff > ssz || ld->datasize > ssz - ld->dataoff || ld->datasize == 0) goto out;
+			if (ld->dataoff > ssz || ld->datasize > ssz - ld->dataoff || ld->datasize == 0) goto bad_cmd;
 			sig_c++; break;
 		}
 		default: break;
 		}
 		off += lc->cmdsize;
+		continue;
+	bad_cmd:
+		fprintf(stderr, "FAIL: load cmd #%u (0x%x) rejected\n", i, lc->cmd);
+		goto out;
 	}
-	if (off == hdr.sizeofcmds && id_c == 1 && load_c == 2 && cf_c == 1 && sys_c == 1 &&
-	    dy_c == 1 && st_c == 1 && sig_c >= 1 &&
-	    check_exports(fd, base, ssz, symoff, nsyms, stroff, strsize, iext, next) == 0)
+	if (off != hdr.sizeofcmds || id_c != 1 || load_c != 2 || cf_c != 1 || sys_c != 1 ||
+	    dy_c != 1 || st_c != 1 || sig_c < 1) {
+		fprintf(stderr, "FAIL: Mach-O counts off=%u/%u id=%d load=%d cf=%d sys=%d dy=%d st=%d sig=%d\n",
+		        off, hdr.sizeofcmds, id_c, load_c, cf_c, sys_c, dy_c, st_c, sig_c);
+		goto out;
+	}
+	if (check_exports(fd, base, ssz, symoff, nsyms, stroff, strsize, iext, next) == 0)
 		rc = 0;
 out:
 	free(cmds);
@@ -312,12 +335,15 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	const struct mach_header_64 *loaded = find_loaded_image(path);
-	int fd = loaded ? open(path, O_RDONLY) : -1;
-	if (!loaded || fd < 0) {
+	if (!loaded) {
+		fprintf(stderr, "FAIL: image not found in dyld list: %s\n", path);
+		dlclose(handle);
+		return 1;
+	}
+	int fd = open(path, O_RDONLY);
+	if (fd < 0) {
 		int saved = errno;
-		if (fd >= 0) close(fd);
-		fprintf(stderr, "FAIL: cannot open %s%s%s\n", path,
-		        saved ? ": " : "", saved ? strerror(saved) : "");
+		fprintf(stderr, "FAIL: cannot open %s: %s\n", path, strerror(saved));
 		dlclose(handle);
 		return 1;
 	}

@@ -171,7 +171,7 @@ endif()
 
 # AutoLoop minimal stub
 if (TARGET AutoLoop)
-	foreach (arch IN ITEMS x86_64 i386 arm64)
+	foreach (arch IN ITEMS x86_64 arm64)
 		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
 			continue()
 		endif()
