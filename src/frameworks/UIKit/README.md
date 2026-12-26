@@ -187,7 +187,8 @@ layout priority arithmetic, content size category comparisons, configuration tra
 configurations and layout regions, the `@main` entry of an application delegate, traits and trait
 change registration, cell content, background, state and button configurations, cell accessories and
 registrations, list layouts, diffable data sources and snapshots, menu and command initializers,
-pointer effects, sheet detents and zoom transitions, and a few smaller additions. The Objective-C
+pointer effects, sheet detents and zoom transitions, the property wrappers
+`UIView.Invalidating` and `UIViewController.ViewLoading`, and a few smaller additions. The Objective-C
 names Swift does not use are hidden with `include/UIKit/UIKit.apinotes`; the classes the Swift half
 needs from Objective-C are in `include/UIKit/UISwiftSupport.h`.
 
@@ -195,4 +196,5 @@ Much of this is state only: symbol effects, pointer shapes, zoom transitions, ba
 focus system do nothing visible, and diffable data sources reload the whole view without animation.
 
 Specification: Apple's public UIKit documentation and the declarations of the SDK's UIKit Swift
-interface. Tests: `tests/src/uikit_swift_overlay.swift`, `tests/src/uikit_swift_configurations.swift`.
+interface. Tests: `tests/src/uikit_swift_overlay.swift`, `tests/src/uikit_swift_configurations.swift`,
+`tests/src/uikit_swift_property_wrappers.swift`.

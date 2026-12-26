@@ -45,6 +45,7 @@ NSString *const UIApplicationOpenDefaultApplicationsSettingsURLString = @"app-se
 @property (nonatomic) NSInteger badge;
 @property (nonatomic, copy) NSArray<UIApplicationShortcutItem *> *shortcutItems;
 @property (nonatomic, strong) NSMutableIndexSet *backgroundTasks;
+@property (nonatomic, strong) NSMutableSet<NSString *> *startedTests;
 @property (nonatomic) NSUInteger lastTask;
 @property (nonatomic, strong) UIUserNotificationSettings *notificationSettings;
 @property (nonatomic) BOOL shakeToEdit;
@@ -59,6 +60,7 @@ NSString *const UIApplicationOpenDefaultApplicationsSettingsURLString = @"app-se
 	if ((self = [super init])) {
 		_backgroundTasks = [NSMutableIndexSet indexSet];
 		_shortcutItems = @[];
+		_startedTests = [NSMutableSet set];
 		_shakeToEdit = YES;
 		_statusBarOrientation = UIInterfaceOrientationPortrait;
 	}
@@ -96,6 +98,36 @@ static void onMain(dispatch_block_t block)
 
 /* Private; NO in a normally launched process on macOS 26.7.3. */
 - (BOOL)launchedToTest { return NO; }
+
+/* Private; the name of the launch measurement in a normally launched application on macOS 26.7.3. */
+- (NSString *)_launchTestName { return @"launch"; }
+
+/* Private; Darling only remembers which measurements were started. */
+- (void)startedTest:(NSString *)name
+{
+	if (name == nil)
+		return;
+	UIApplicationServicesState *services = state(self);
+	@synchronized(services) {
+		[services.startedTests addObject:[name copy]];
+	}
+}
+
+- (BOOL)isRunningTest
+{
+	UIApplicationServicesState *services = state(self);
+	@synchronized(services) {
+		return services.startedTests.count != 0;
+	}
+}
+
+- (BOOL)isRunningTest:(NSString *)name
+{
+	UIApplicationServicesState *services = state(self);
+	@synchronized(services) {
+		return name != nil && [services.startedTests containsObject:name];
+	}
+}
 
 #pragma mark - URLs
 

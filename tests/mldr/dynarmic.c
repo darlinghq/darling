@@ -688,6 +688,20 @@ static void test_direct_memory(void)
 	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[2] == 25 && *data == 25);
 	CHECK(atomic_load(&direct.data_calls) == before_exclusive);
 
+	// Loads, stores and atomics ignore the top byte of the address: Darwin has top-byte-ignore on for data.
+	const uint64_t with_tag = (uintptr_t)data | UINT64_C(0xc0) << 56;
+	*data = 5;
+	stop = direct_run(cpu, DIRECT_LOAD_LOOP, with_tag, 0, 0, 1000, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[2] == 5000);
+	stop = direct_run(cpu, DIRECT_STORE, with_tag, 9, 0, 0, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && *data == 9 && state.x[0] == with_tag);
+	stop = direct_run(cpu, DIRECT_LDADD, with_tag, 3, 0, 0, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[2] == 9 && *data == 12);
+	stop = direct_run(cpu, DIRECT_CAS, with_tag, 12, 20, 0, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[1] == 12 && *data == 20);
+	stop = direct_run(cpu, DIRECT_EXCLUSIVE, with_tag, 5, 0, 0, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[2] == 25 && *data == 25);
+
 	// A page without read access, a read-only page and an unmapped page: the host refuses the direct access and
 	// the callbacks report the guest fault.
 	uint8_t* none = direct_page(1);
@@ -740,13 +754,18 @@ static void test_direct_memory(void)
 	stop = direct_run(exclusive, DIRECT_EXCLUSIVE, (uintptr_t)read_only, 1, 0, 0, NULL);
 	CHECK(stop.reason == DARLING_EMU_ARM64_WRITE_FAULT && stop.address == (uintptr_t)read_only);
 	CHECK(*(uint64_t*)read_only == 77);
-	// A non-canonical (tagged) address faults in the host as well (a fresh CPU: the loop's load above now calls back).
-	struct darling_emu_arm64* tagged = darling_emu_arm64_create(process, &callbacks);
-	CHECK(tagged);
-	const uint64_t tagged_address = (uintptr_t)data | (UINT64_C(0x5a) << 56);
-	stop = direct_run(tagged, DIRECT_LOAD_LOOP, tagged_address, 0, 0, 1, NULL);
-	CHECK(stop.reason == DARLING_EMU_ARM64_READ_FAULT && stop.address == tagged_address);
-	darling_emu_arm64_destroy(tagged);
+	// An address with a bit set between the 47 of a user address and the top byte faults in the host as well, and so
+	// does a tagged address of an unmapped page; the fault's address has the tag (a fresh CPU: the loop's load above
+	// now calls back).
+	struct darling_emu_arm64* fresh = darling_emu_arm64_create(process, &callbacks);
+	CHECK(fresh);
+	const uint64_t high_address = (uintptr_t)data | (UINT64_C(1) << 50);
+	stop = direct_run(fresh, DIRECT_LOAD_LOOP, high_address, 0, 0, 1, NULL);
+	CHECK(stop.reason == DARLING_EMU_ARM64_READ_FAULT && stop.address == high_address);
+	const uint64_t tagged_unmapped = (uintptr_t)unmapped | (UINT64_C(0x5a) << 56);
+	stop = direct_run(fresh, DIRECT_LOAD_LOOP, tagged_unmapped, 0, 0, 1, NULL);
+	CHECK(stop.reason == DARLING_EMU_ARM64_READ_FAULT && stop.address == tagged_unmapped);
+	darling_emu_arm64_destroy(fresh);
 	// The page is usable again once mapped, through the retranslated access.
 	direct_restore(1);
 	*(uint64_t*)none = 4;
@@ -901,6 +920,47 @@ static void test_interpreter(void)
 	CHECK(munmap(direct.pages, DIRECT_PAGES * DIRECT_PAGE) == 0);
 	CHECK(munmap(direct.code, DIRECT_PAGE) == 0);
 	CHECK(pthread_rwlock_destroy(&direct.lock) == 0);
+}
+
+// The CPU has pointer authentication with its address keys off, the state mldr gives an arm64e program: signing and
+// authenticating leave a pointer as it is, the combined loads and branches work like the plain ones, and stripping a
+// pointer clears the bits above the address (but not the tag in the top byte of a data pointer).
+static void test_pointer_authentication(void)
+{
+	static const uint32_t code[] = {
+		0xdac10020, // pacia x0, x1
+		0xdac11820, // autda x0, x1
+		0xdac143e2, // xpaci x2
+		0xdac147e3, // xpacd x3
+		0xf8200485, // ldraa x5, [x4]
+		0xd73f08c7, // blraa x6, x7
+		0xd4000001, // svc #0 (+24)
+		0xd503233f, // paciasp (+28)
+		0x91000508, // add x8, x8, #1
+		0xd65f0bff, // retaa
+	};
+	struct memory memory = {.data = UINT64_C(0x1122334455667788)};
+	memcpy(memory.code, code, sizeof(code));
+	const struct darling_emu_arm64_memory callbacks = {&memory, read_memory, write_memory, compare_exchange, 0};
+	struct darling_emu_arm64_process* process = darling_emu_arm64_create_process(1, code_flags, 0);
+	CHECK(process);
+	struct darling_emu_arm64* cpu = darling_emu_arm64_create(process, &callbacks);
+	CHECK(cpu);
+	struct darling_emu_arm64_state state = {
+		.pc = CODE, .x = {
+			UINT64_C(0x00007123456789a0), 42, UINT64_C(0xab2d7123456789a0), UINT64_C(0xab2d7123456789a0),
+			DATA, 0, CODE + 28, 7, 1,
+		},
+	};
+	const struct darling_emu_arm64_exit stop = darling_emu_arm64_run(cpu, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.pc == CODE + 28);
+	CHECK(state.x[0] == UINT64_C(0x00007123456789a0));
+	CHECK(state.x[2] == UINT64_C(0x00007123456789a0));
+	CHECK(state.x[3] == UINT64_C(0xab007123456789a0));
+	CHECK(state.x[5] == UINT64_C(0x1122334455667788));
+	CHECK(state.x[8] == 2 && state.x[30] == CODE + 24);
+	darling_emu_arm64_destroy(cpu);
+	darling_emu_arm64_destroy_process(process);
 }
 
 /*
@@ -2425,6 +2485,7 @@ static void test_process(void)
 	test_deferred_stores();
 	test_superblocks();
 	test_calls();
+	test_pointer_authentication();
 }
 
 int main(void)
