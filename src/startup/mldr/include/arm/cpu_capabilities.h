@@ -61,6 +61,9 @@
 /* Extending into 64-bits from here: */
 #define kHasARMv82SHA3          0x0000000100000000ULL    // Optional ARMv8.2 SHA3 instructions
 
+#define kHasFeatSB                      0x0000200000000000ULL
+#define kHasFeatDIT                     0x0200000000000000ULL
+
 #define kNumCPUsShift                   16              // see _NumCPUs() below
 
 /*
@@ -100,6 +103,7 @@
 #define _COMM_PAGE_CACHE_LINESIZE               (_COMM_PAGE_START_ADDRESS+0x026)
 #define _COMM_PAGE_UNUSED4                      (_COMM_PAGE_START_ADDRESS+0x028)
 #define _COMM_PAGE_UNUSED3                      (_COMM_PAGE_START_ADDRESS+0x02C)
+#define _COMM_PAGE_CPU_CLUSTERS                 (_COMM_PAGE_START_ADDRESS+0x02F)
 #define _COMM_PAGE_MEMORY_PRESSURE              (_COMM_PAGE_START_ADDRESS+0x030)
 #define _COMM_PAGE_ACTIVE_CPUS                  (_COMM_PAGE_START_ADDRESS+0x034)
 #define _COMM_PAGE_PHYSICAL_CPUS                (_COMM_PAGE_START_ADDRESS+0x035)

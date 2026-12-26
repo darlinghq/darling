@@ -270,6 +270,9 @@ add_executable(mldr_commpage_test ${mldr_commpage_test_sources})
 target_include_directories(mldr_commpage_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME mldr_commpage COMMAND mldr_commpage_test)
 set_tests_properties(mldr_commpage PROPERTIES SKIP_RETURN_CODE 77)
+# the same writer against xnu's headers
+add_test(NAME mldr_commpage_layout COMMAND ${CMAKE_COMMAND} -E env CC=${CMAKE_C_COMPILER}
+	${CMAKE_SOURCE_DIR}/tests/mldr/run-commpage-layout-test.sh)
 
 add_executable(mldr_tsd_rewrite_test ${CMAKE_SOURCE_DIR}/tests/mldr/tsd_rewrite.c tsd_rewrite.c)
 target_include_directories(mldr_tsd_rewrite_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
