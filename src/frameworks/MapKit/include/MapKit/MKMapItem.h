@@ -17,7 +17,12 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
+#import <MapKit/MKPlacemark.h>
+
+@class MKMapItemIdentifier;
+
+NS_ASSUME_NONNULL_BEGIN
 
 FOUNDATION_EXPORT NSString * const MKLaunchOptionsCameraKey;
 FOUNDATION_EXPORT NSString * const MKLaunchOptionsDirectionsModeKey;
@@ -30,6 +35,32 @@ FOUNDATION_EXPORT NSString * const MKLaunchOptionsDirectionsModeTransit;
 FOUNDATION_EXPORT NSString * const MKLaunchOptionsDirectionsModeCycling;
 FOUNDATION_EXPORT NSString * const MKMapItemTypeIdentifier;
 
-@interface MKMapItem : NSObject
+@interface MKMapItem : NSObject <NSSecureCoding>
+{
+@private
+    MKPlacemark *_placemark;
+    BOOL _isCurrentLocation;
+    NSString *_name;
+    NSString *_phoneNumber;
+    NSURL *_url;
+    NSTimeZone *_timeZone;
+}
+
+@property (class, nonatomic, readonly) BOOL supportsSecureCoding;
+@property (nonatomic, readonly, nullable) MKMapItemIdentifier *identifier;
+@property (nonatomic, readonly) MKPlacemark *placemark;
+@property (nonatomic, readonly) BOOL isCurrentLocation;
+@property (nonatomic, copy, nullable) NSString *name;
+@property (nonatomic, copy, nullable) NSString *phoneNumber;
+@property (nonatomic, strong, nullable) NSURL *url;
+@property (nonatomic, copy, nullable) NSTimeZone *timeZone;
+
++ (MKMapItem *)mapItemForCurrentLocation;
++ (BOOL)openMapsWithItems:(NSArray<MKMapItem *> *)mapItems launchOptions:(nullable NSDictionary<NSString *, id> *)launchOptions;
+
+- (instancetype)initWithPlacemark:(MKPlacemark *)placemark;
+- (BOOL)openInMapsWithLaunchOptions:(nullable NSDictionary<NSString *, id> *)launchOptions;
 
 @end
+
+NS_ASSUME_NONNULL_END

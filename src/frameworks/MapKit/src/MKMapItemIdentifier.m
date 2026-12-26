@@ -20,7 +20,58 @@
 #import <MapKit/MKMapItemIdentifier.h>
 #import <darling-stub-forwarding.h>
 
+// Observed on macOS 26.7.3. Test: tests/src/mapkit_map_items.m
 @implementation MKMapItemIdentifier
+// "I" and hexadecimal digits.
+- (instancetype)initWithIdentifierString:(NSString *)string
+{
+    unsigned long long value = 0;
+    NSScanner *scanner = [string hasPrefix:@"I"] ? [NSScanner scannerWithString:[string substringFromIndex:1]] : nil;
+    [scanner setCharactersToBeSkipped:nil];
+    if (![scanner scanHexLongLong:&value] || ![scanner isAtEnd])
+    {
+        [self release];
+        return nil;
+    }
+    if ((self = [super init]))
+        _value = value;
+    return self;
+}
+
+- (NSString *)identifierString
+{
+    return [NSString stringWithFormat:@"I%llX", _value];
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    return [self retain];
+}
+
+- (BOOL)isEqual:(id)object
+{
+    return [object isKindOfClass:[MKMapItemIdentifier class]] && ((MKMapItemIdentifier *)object)->_value == _value;
+}
+
+- (NSUInteger)hash
+{
+    return (NSUInteger)_value;
+}
+
++ (BOOL)supportsSecureCoding
+{
+    return YES;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+    [coder encodeObject:self.identifierString forKey:@"identifier"];
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+    return [self initWithIdentifierString:[coder decodeObjectOfClass:[NSString class] forKey:@"identifier"]];
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
