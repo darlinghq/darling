@@ -1,5 +1,5 @@
 // CFLAGS: -fno-objc-arc -framework Foundation -framework AppKit -framework PDFKit -lobjc
-// Guest test for the private PDFView methods Preview calls. The values are observed on macOS 26.7.3, except the counts of the page and visible pages notifications, which follow setDocument: here. Needs a display server.
+// Guest test for the private PDFView methods Preview calls. The values are observed on macOS 26.7.3, except the counts of the page and visible pages notifications, which follow setDocument: here, and except the block marked "Darling only": Darling shows one page, macOS lays out all of them. Needs a display server.
 #import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
 #import <PDFKit/PDFKit.h>
@@ -14,9 +14,15 @@ static int g_failures = 0;
 {
 @public
     int setCalls;
+    int drawCalls;
 }
 @end
 @implementation CountingPDFView
+- (void)drawPage:(PDFPage *)page toContext:(CGContextRef)context
+{
+    drawCalls++;
+    [super drawPage:page toContext:context];
+}
 - (void)setDocument:(PDFDocument *)document
 {
     setCalls++;
@@ -24,14 +30,15 @@ static int g_failures = 0;
 }
 @end
 
-// A PDF of two empty pages. The offsets of the cross reference table are those of the text before them.
+// A PDF of two pages, each with a red lower left quarter. The offsets of the cross reference table are those of the text before them.
 static NSData *twoPagePDF(void)
 {
     NSArray *objects = [NSArray arrayWithObjects:
         @"<< /Type /Catalog /Pages 2 0 R >>",
         @"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
-        @"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 300] >>",
-        @"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 300] >>",
+        @"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 300] /Contents 5 0 R >>",
+        @"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 300] /Contents 5 0 R >>",
+        @"<< /Length 25 >>\nstream\n1 0 0 rg 0 0 100 150 re f\nendstream",
         nil];
     NSMutableString *text = [NSMutableString stringWithString:@"%PDF-1.4\n"];
     NSMutableString *table = [NSMutableString stringWithFormat:@"xref\n0 %lu\n0000000000 65535 f \n", (unsigned long)[objects count] + 1];
@@ -43,6 +50,32 @@ static NSData *twoPagePDF(void)
     [text appendString:table];
     [text appendFormat:@"trailer\n<< /Size %lu /Root 1 0 R >>\nstartxref\n%lu\n%%%%EOF\n", (unsigned long)[objects count] + 1, (unsigned long)xref];
     return [text dataUsingEncoding:NSASCIIStringEncoding];
+}
+
+// An opaque subclass is asked to repaint what is behind its document view.
+@interface OpaquePDFView : PDFView
+@end
+@implementation OpaquePDFView
+- (BOOL)isOpaque
+{
+    return YES;
+}
+@end
+
+// Displays the view once: drawPage:toContext: runs once, red and white are pixels of the page, the corner is background.
+static void checkPixels(CountingPDFView *view, NSInteger redX, NSInteger redY, NSInteger whiteX, NSInteger whiteY)
+{
+    NSBitmapImageRep *bitmap = [view bitmapImageRepForCachingDisplayInRect:[view bounds]];
+    view->drawCalls = 0;
+    [view cacheDisplayInRect:[view bounds] toBitmapImageRep:bitmap];
+    CHECK(view->drawCalls == 1);
+    CHECK([bitmap pixelsWide] == 400 && [bitmap pixelsHigh] == 500);
+    NSColor *red = [[bitmap colorAtX:redX y:redY] colorUsingColorSpaceName:NSDeviceRGBColorSpace];
+    NSColor *white = [[bitmap colorAtX:whiteX y:whiteY] colorUsingColorSpaceName:NSDeviceRGBColorSpace];
+    NSColor *corner = [[bitmap colorAtX:2 y:2] colorUsingColorSpaceName:NSDeviceRGBColorSpace];
+    CHECK([red redComponent] > 0.9 && [red greenComponent] < 0.1);
+    CHECK([white redComponent] > 0.9 && [white greenComponent] > 0.9);
+    CHECK([corner redComponent] < 0.1);
 }
 
 static void checkFactors(PDFView *view)
@@ -91,6 +124,72 @@ int main(void)
         // setDocument: itself still reaches the override.
         [view setDocument:document];
         CHECK(view->setCalls == 1 && documentN == 3);
+
+        // documentView: none without a document, then the same PDFDocumentView inside the view. With the default page breaks
+        // it is 208 points wide for a 200 point page at scale 1. Its height is not checked: macOS holds all pages in it.
+        CountingPDFView *fresh = [[[CountingPDFView alloc] initWithFrame:NSMakeRect(0, 0, 400, 500)] autorelease];
+        CHECK([fresh documentView] == nil);
+        [fresh setDocument:document];
+        NSView *pageView = [fresh documentView];
+        CHECK([pageView isKindOfClass:NSClassFromString(@"PDFDocumentView")]);
+        CHECK(pageView == [fresh documentView] && [pageView isDescendantOf:fresh]);
+        // Darling only, from here down to the point in the page (inPage): one page, centred in the view.
+        CHECK_NEAR([pageView frame].size.width, 208);
+        CHECK_NEAR([pageView frame].origin.x, 96);
+
+        // The page is drawn once per display, by drawPage:toContext:, on the background.
+        [fresh setBackgroundColor:[NSColor blackColor]];
+        checkPixels(fresh, 150, 325, 250, 175);
+
+        // At scale 1.5 the page reaches pixels that were background at scale 1, also with a moved bounds origin.
+        [fresh setScaleFactor:1.5];
+        checkPixels(fresh, 60, 465, 340, 40);
+        [fresh setBoundsOrigin:NSMakePoint(10, 20)];
+        checkPixels(fresh, 60, 465, 340, 40);
+        [fresh setBoundsOrigin:NSZeroPoint];
+        [fresh setScaleFactor:1.0];
+
+        // An area of the view that needs display is one of the document view too.
+        [pageView setNeedsDisplay:NO];
+        [fresh setNeedsDisplayInRect:[fresh bounds]];
+        CHECK([pageView needsDisplay]);
+        OpaquePDFView *opaque = [[[OpaquePDFView alloc] initWithFrame:NSMakeRect(0, 0, 400, 500)] autorelease];
+        [opaque setDocument:document];
+        [opaque setNeedsDisplayInRect:NSMakeRect(100, 100, 10, 10)];
+        [[opaque documentView] setNeedsDisplayInRect:NSMakeRect(0, 0, 10, 10)];
+        [opaque setNeedsDisplay:YES];
+
+        // The page follows the bounds.
+        [fresh setBoundsOrigin:NSMakePoint(10, 20)];
+        CHECK_NEAR([pageView frame].origin.x, 106);
+        [fresh setBoundsOrigin:NSZeroPoint];
+        [fresh setBounds:NSMakeRect(0, 0, 600, 500)];
+        CHECK_NEAR([pageView frame].origin.x, 196);
+        [fresh setBounds:NSMakeRect(0, 0, 400, 500)];
+
+        // A click on the page is the PDFView's; views of an application get their own.
+        CHECK([fresh hitTest:NSMakePoint(200, 250)] == fresh);
+        NSView *overlay = [[[NSView alloc] initWithFrame:NSMakeRect(150, 150, 20, 20)] autorelease];
+        [fresh addSubview:overlay];
+        CHECK([fresh hitTest:NSMakePoint(160, 160)] == overlay);
+        NSView *onPage = [[[NSView alloc] initWithFrame:NSMakeRect(100, 100, 20, 20)] autorelease];
+        [pageView addSubview:onPage];
+        NSPoint overOnPage = [onPage convertPoint:NSMakePoint(10, 10) toView:fresh];
+        CHECK([fresh hitTest:overOnPage] == onPage);
+
+        NSPoint inPage = [fresh convertPoint:NSMakePoint(200, 250) toPage:[fresh currentPage]];
+        CHECK_NEAR(inPage.x, 100);
+        CHECK_NEAR(inPage.y, 150);
+
+        // Private: one layout object per view, the bookmarked pages of a document, and switches that are accepted.
+        id layout = [fresh PDFLayout];
+        CHECK([layout isKindOfClass:NSClassFromString(@"PDFViewLayout")] && layout == [fresh PDFLayout]);
+        NSIndexSet *bookmarks = [document bookmarkedPages];
+        CHECK([bookmarks isKindOfClass:[NSIndexSet class]] && bookmarks == [document bookmarkedPages]);
+        [fresh setEnableTileUpdates:NO];
+        [fresh enableSwipeGestures:YES];
+        [fresh setAllowsDarkAppearanceContent:NO];
+        [fresh setFormDetectionEnabled:YES];
 
         [center removeObserver:o1]; [center removeObserver:o2]; [center removeObserver:o3];
     }

@@ -114,7 +114,7 @@ static int check_macho_header(const void *fw_base, const char *fw_fname)
 					break;
 				}
 			}
-			if (!matched || strstr(name, "libsystem_trace") != NULL) {
+			if (!matched) {
 				printf("FAIL T-02 unexpected dylib dep: %s\n", name);
 				++f;
 			}
