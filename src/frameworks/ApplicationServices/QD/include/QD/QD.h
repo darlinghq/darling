@@ -272,6 +272,7 @@ typedef struct OpenCPicParams OpenCPicParams;
 PicHandle OpenCPicture(const OpenCPicParams *newHeader);
 void ClosePicture(void);
 PicHandle OpenPicture(const Rect *picFrame);
+Rect *QDGetPictureBounds(PicHandle picH, Rect *outRect);
 void KillPicture(PicHandle myPicture);
 
 /* Polygons (32-bit only, as on macOS) */
@@ -1163,6 +1164,9 @@ OSStatus FMGetFontFamilyName(FMFontFamily iFontFamily, Str255 oName);
 #ifndef __LP64__
 typedef UInt32 FMGeneration;
 FMGeneration FMGetGeneration(void);
+struct FSSpec;
+OSStatus FMActivateFonts(const struct FSSpec *iFontContainer, const FMFilter *iFilter, void *iRefCon, OptionBits iOptions);
+OSStatus FMDeactivateFonts(const struct FSSpec *iFontContainer, const FMFilter *iFilter, void *iRefCon, OptionBits iOptions);
 #endif
 OSStatus FMGetFontFamilyTextEncoding(FMFontFamily iFontFamily, UInt32 *oTextEncoding);
 

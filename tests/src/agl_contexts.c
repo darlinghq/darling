@@ -9,6 +9,7 @@
 #include <AGL/agl.h>
 #include <OpenGL/gl.h>
 #include <OpenGL/OpenGL.h>
+#include <OpenGL/CGLInternal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -180,6 +181,40 @@ static void draw(AGLContext ctx, WindowRef window, int width, int height)
 }
 
 #ifndef __LP64__
+// The drawable that the context has already, set again: as aglUpdateContext (AGL Reference, aglSetDrawable), so that the window
+// goes on showing what was swapped to it, and the viewport stays
+static CGSSurfaceID surfaceOf(AGLContext ctx)
+{
+	void *cgl = NULL;
+	CGSConnectionID cid = 0;
+	CGSWindowID wid = 0;
+	CGSSurfaceID sid = 0;
+
+	CHECK(aglGetCGLContext(ctx, &cgl));
+	CHECK(CGLGetSurface((CGLContextObj) cgl, &cid, &wid, &sid) == kCGLNoError);
+	return sid;
+}
+
+static void attachAgain(AGLContext ctx, WindowRef window, int width, int height)
+{
+	GLint viewport[4];
+	CGSSurfaceID surface = surfaceOf(ctx);
+
+	CHECK(surface != 0);
+	glViewport(3, 4, 50, 60);
+	for (int i = 0; i < 3; i++) {
+		CHECK(aglSetDrawable(ctx, GetWindowPort(window)));
+		CHECK(aglGetDrawable(ctx) == GetWindowPort(window));
+		CHECK(aglSetCurrentContext(ctx));
+		// a new surface would show nothing before the next swap
+		CHECK(surfaceOf(ctx) == surface);
+	}
+	glGetIntegerv(GL_VIEWPORT, viewport);
+	CHECK(viewport[0] == 3 && viewport[1] == 4 && viewport[2] == 50 && viewport[3] == 60);
+	CHECK(aglGetError() == AGL_NO_ERROR && glGetError() == GL_NO_ERROR);
+	draw(ctx, window, width, height);
+}
+
 // Bitmap glyphs: A at 24 points makes some set pixels where the raster position is, and none far from it
 static void fontLists(AGLContext ctx, int width, int height)
 {
@@ -316,6 +351,7 @@ int main(void)
 	CHECK(aglGetDrawable(ctx) == GetWindowPort(window));
 	CHECK(aglGetWindowRef(ctx) == window);
 	draw(ctx, window, width, height);
+	attachAgain(ctx, window, width, height);
 	// an off-screen graphics world has no window
 	GWorldPtr world = NULL;
 	Rect wr = { 0, 0, 16, 16 };

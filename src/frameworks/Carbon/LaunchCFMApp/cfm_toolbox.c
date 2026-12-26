@@ -48,6 +48,10 @@ const char *const cfm_toolbox_carbon_names[] = {
 	"GetWindowPortBounds", "GetWindowBounds", "CopyRgn", "OffsetRgn", "InvalWindowRgn", "GetQDGlobalsScreenBits", "NewGWorld",
 	"_HIWindowCalcVis", "_HIWindowCalcVisBehind", "_HIWindowPaintOne", "_HIWindowPaintBehind",
 	"GetNextEvent", "EventAvail", "DeviceLoop", "_HIClassicOSEvent", "HideMenuBar", "ShowMenuBar", "PBHOpenSync",
+	/* the default directory (cfm_native.c) and the calls of cfm_classic_files.h */
+	"FSPathMakeRef", "FSGetCatalogInfo", "HOpen", "HOpenDF", "HOpenRF", "HCreate", "HDelete", "HRename",
+	"HGetFInfo", "HSetFInfo", "HSetFLock", "HRstFLock", "HOpenResFile", "HCreateResFile", "DirCreate", "CatMove",
+	"FSpOpenRF", "FSpDirCreate", "FSpOpenResFile", "FSpCreateResFile",
 	/* the InterfaceLib packages' */
 #include "cfm_pkg1_carbon.inc"
 #include "cfm_pkg2_carbon.inc"
