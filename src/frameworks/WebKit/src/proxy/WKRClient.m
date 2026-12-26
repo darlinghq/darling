@@ -20,6 +20,8 @@
 #import "WKRClient.h"
 #import "WKRRemoteView.h"
 #import "WKRScript.h"
+#import "WKRDownload.h"
+#import "WKRCookies.h"
 #include <unistd.h>
 
 static WKRChannel *gChannel;
@@ -31,7 +33,7 @@ static uint32_t gNextViewID;
 static unsigned gRunnerStarts;
 static BOOL gRunnerFailed;
 
-static WKRRemoteView *viewForID(uint32_t viewID)
+WKRRemoteView *WKRClientViewForID(uint32_t viewID)
 {
     NSValue *value = [gViews objectForKey:[NSNumber numberWithUnsignedInt:viewID]];
     return (WKRRemoteView *)[value nonretainedObjectValue];
@@ -40,7 +42,7 @@ static WKRRemoteView *viewForID(uint32_t viewID)
 static void handleMessage(WKRChannel *channel, WKRMessage *message, void *context)
 {
     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
-    WKRRemoteView *view = message->header.viewID ? viewForID(message->header.viewID) : nil;
+    WKRRemoteView *view = message->header.viewID ? WKRClientViewForID(message->header.viewID) : nil;
     (void)context;
     if (view != nil) {
         // the owner may let go of the view while it is told something
@@ -52,7 +54,14 @@ static void handleMessage(WKRChannel *channel, WKRMessage *message, void *contex
         WKRChannelBeginReply(channel, &w, message, WKR_STATUS_OK);
         WKRWriteU64(&w, cookie);
         WKRChannelSend(channel, WKR_MSG_REPLY, &w, MACH_PORT_NULL, 0);
-    } else {
+    } else if (message->msgID == WKR_MSG_COOKIES) {
+        uint32_t length = 0;
+        int isNull = 0;
+        const uint8_t *bytes = WKRReadBytes(&message->body, &length, &isNull);
+        if (!message->body.failed && !isNull) {
+            WKRCookiesApplyChanges([NSData dataWithBytes:bytes length:length]);
+        }
+    } else if (message->header.viewID != 0 || !WKRDownloadHandleMessage(channel, message)) {
         WKRChannelReplyStatus(channel, message, message->header.viewID ? WKR_STATUS_NO_VIEW : WKR_STATUS_UNSUPPORTED);
     }
     [pool release];
@@ -78,11 +87,49 @@ static void handleDisconnect(WKRChannel *channel, void *context)
     for (i = 0; i < count; i++) {
         [(WKRRemoteView *)[views objectAtIndex:i] runnerDidDisconnect];
     }
+    WKRDownloadRunnerDidDisconnect();
     for (i = 0; i < count; i++) {
         [(WKRRemoteView *)[views objectAtIndex:i] tellOwnerOfDisconnect];
     }
     WKRChannelInvalidate(channel);
     [pool release];
+}
+
+static void sendCookies(BOOL everything)
+{
+    NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+    NSData *changes = gChannel != NULL ? WKRCookiesTakeChanges(everything) : nil;
+    WKRWriter w;
+    if (changes != nil) {
+        WKRChannelBeginMessage(gChannel, &w, 0, 0);
+        WKRWriteBytes(&w, [changes bytes], (uint32_t)[changes length]);
+        WKRChannelSend(gChannel, WKR_MSG_COOKIES, &w, MACH_PORT_NULL, 0);
+    }
+    [pool release];
+}
+
+void WKRClientSyncCookies(void)
+{
+    sendCookies(NO);
+}
+
+@interface WKRCookieSender : NSObject
+@end
+
+@implementation WKRCookieSender
++ (void)send
+{
+    sendCookies(NO);
+}
+@end
+
+static void cookiesChanged(void)
+{
+    if ([NSThread isMainThread]) {
+        sendCookies(NO);
+    } else {
+        [WKRCookieSender performSelectorOnMainThread:@selector(send) withObject:nil waitUntilDone:NO];
+    }
 }
 
 BOOL WKRClientRunnerInstalled(void)
@@ -97,6 +144,9 @@ WKRChannel *WKRClientChannel(void)
         gChannel = WKRChannelSpawnRunner(WKR_RUNNER_PATH, handleMessage, handleDisconnect, NULL);
         if (gChannel == NULL) {
             gRunnerFailed = YES;
+        } else {
+            WKRCookiesObserve(cookiesChanged);
+            sendCookies(YES);
         }
     }
     return gChannel;
@@ -115,7 +165,7 @@ uint32_t WKRClientRegisterView(WKRRemoteView *view)
     }
     do {
         viewID = ++gNextViewID;
-    } while (viewID == 0 || viewForID(viewID) != nil);
+    } while (viewID == 0 || WKRClientViewForID(viewID) != nil);
     [gViews setObject:[NSValue valueWithNonretainedObject:view] forKey:[NSNumber numberWithUnsignedInt:viewID]];
     return viewID;
 }

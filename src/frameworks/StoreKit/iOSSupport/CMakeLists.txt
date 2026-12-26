@@ -38,7 +38,7 @@ target_include_directories(StoreKit_iOSSupport PRIVATE
 set_source_files_properties(SKOverlay.m PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
     set_property(TARGET StoreKit_iOSSupport APPEND_STRING PROPERTY LINK_FLAGS
-        " -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\" \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\"")
+        " -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\"")
     target_link_libraries(StoreKit_iOSSupport PRIVATE
         "${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib" swiftFoundation)
     add_dependencies(StoreKit_iOSSupport swiftFoundation)

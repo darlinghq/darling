@@ -58,6 +58,15 @@ static const CGFloat kStatusHeight = 30;
 @implementation DPRow
 @end
 
+// The remembered depth of a classic program: what it is, and the button that forgets it
+@interface DPRememberedRow : NSObject
+@property (strong) DPSetting *setting;
+@property (strong) NSTextField *label;
+@property (strong) NSButton *button;
+@end
+@implementation DPRememberedRow
+@end
+
 @interface DarlingPreferencePane : NSPreferencePane <NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate> {
     NSTableView *_sidebar;            // the list of sections, on the left
     NSScrollView *_sidebarScroll;
@@ -67,6 +76,7 @@ static const CGFloat kStatusHeight = 30;
     DPSoundController *_sound;        // the Sound section
     NSTextField *_status;
     NSMutableArray<DPRow *> *_rows;
+    NSMutableArray<DPRememberedRow *> *_rememberedRows;   // the Classic section's
     NSMutableArray<NSNumber *> *_contentHeights;       // by section
     NSMutableDictionary<NSString *, NSMutableDictionary *> *_pending;   // section identifier -> key -> @[setting, value or NSNull]
     NSMutableDictionary<NSString *, NSButton *> *_applyButtons, *_revertButtons;
@@ -500,6 +510,46 @@ static NSString *DisplayNameOfBundle(NSBundle *bundle, NSString *path)
     return programs;
 }
 
+- (void)addRememberedDepth:(DPSetting *)setting toView:(NSView *)view y:(CGFloat *)yPointer
+{
+    NSFont *font = [NSFont systemFontOfSize:[NSFont systemFontSize]];
+    CGFloat y = *yPointer;
+    DPRememberedRow *row = [[DPRememberedRow alloc] init];
+    row.setting = setting;
+    [view addSubview:MakeLabel([setting.title stringByAppendingString:@":"], NSMakeRect(kMargin, y + 3, kLabelWidth, 17),
+                               font, [NSColor grayColor], NSTextAlignmentRight)];
+    row.label = MakeLabel(nil, NSMakeRect(kControlX, y + 3, 160, 17), font, [NSColor blackColor], NSTextAlignmentLeft);
+    [row.label setToolTip:setting.key];
+    [view addSubview:row.label];
+    row.button = [[NSButton alloc] initWithFrame:NSMakeRect(kControlX + 164, y - 2, 86, 26)];
+    [row.button setTitle:NSLocalizedString(@"Forget", nil)];
+    [row.button setBezelStyle:NSBezelStyleRounded];
+    [row.button setFont:font];
+    [row.button setTarget:self];
+    [row.button setAction:@selector(forgetRememberedDepth:)];
+    [row.button setTag:(NSInteger)[_rememberedRows count]];
+    [row.button setToolTip:[setting.key stringByAppendingString:@" forget"]];
+    [view addSubview:row.button];
+    [_rememberedRows addObject:row];
+    *yPointer = y + 22 + 3 + 12;
+}
+
+- (void)refreshRememberedRow:(DPRememberedRow *)row
+{
+    NSInteger index = [row.setting popupIndexForValue:[row.setting storedValueInDomain:row.setting.domain]];
+    [row.label setStringValue:[row.setting popupTitles][index]];
+    [row.button setEnabled:index != 0];
+}
+
+- (void)forgetRememberedDepth:(NSButton *)sender
+{
+    DPRememberedRow *row = _rememberedRows[[sender tag]];
+    BOOL written = [row.setting writeUserValue:nil toDomain:row.setting.domain];
+    [self refreshRememberedRow:row];
+    [self say:written ? NSLocalizedString(@"The remembered colours are forgotten.", nil)
+                      : NSLocalizedString(@"The remembered colours could not be forgotten.", nil) error:!written];
+}
+
 - (void)addClassicProgramsToView:(NSView *)view section:(DPSection *)section y:(CGFloat *)yPointer
 {
     CGFloat y = *yPointer;
@@ -510,13 +560,14 @@ static NSString *DisplayNameOfBundle(NSBundle *bundle, NSString *path)
     y += 12;
     NSArray *programs = [self knownClassicPrograms];
     NSString *caption = [programs count] != 0
-        ? NSLocalizedString(@"A program's own depth and size win over the settings for all programs. The list shows the classic programs started so far, with their creator codes; a program started while this pane is open appears when the pane is opened again.", nil)
+        ? NSLocalizedString(@"A program's own depth and size win over the settings for all programs. The list shows the classic programs started so far, with their creator codes; a program started while this pane is open appears when the pane is opened again. A program that switches the colours of the screen itself starts with those colours the next time, unless a depth is set here; Forget makes it start as it did at first.", nil)
         : NSLocalizedString(@"No classic programs have been started yet. Each program that is started is listed here, so that it can be given a depth and size of its own.", nil);
     y = [self addCaption:caption toView:view x:kMargin y:y width:fullWidth] + 12;
     for (NSArray *program in programs) {
         NSString *title = [NSString stringWithFormat:@"%@ (%@)", program[0], program[1]];
         [self addRowForSetting:[DPSection classicDepthSettingForCreator:program[1] title:title] section:section perApplication:NO
                         toView:view y:&y];
+        [self addRememberedDepth:[DPSection classicRememberedDepthForCreator:program[1]] toView:view y:&y];
         [self addRowForSetting:[DPSection classicSizeSettingForCreator:program[1] title:[NSString stringWithFormat:NSLocalizedString(@"%@ size", nil), title]]
                        section:section perApplication:NO toView:view y:&y];
     }
@@ -604,6 +655,8 @@ static NSString *DisplayNameOfBundle(NSBundle *bundle, NSString *path)
 {
     for (DPRow *row in _rows)
         [self refreshRow:row];
+    for (DPRememberedRow *row in _rememberedRows)
+        [self refreshRememberedRow:row];
     for (NSString *identifier in _applyButtons) {
         BOOL dirty = [_pending[identifier] count] != 0;
         [_applyButtons[identifier] setEnabled:dirty];
@@ -781,6 +834,7 @@ static BOOL ValuesEqual(id a, id b)
 - (NSView *)loadMainView
 {
     _rows = [NSMutableArray array];
+    _rememberedRows = [NSMutableArray array];
     _contentHeights = [NSMutableArray array];
     _sectionViews = [NSMutableArray array];
     _pending = [NSMutableDictionary dictionary];

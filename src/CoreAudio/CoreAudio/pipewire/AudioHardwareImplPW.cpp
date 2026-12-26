@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include <CoreFoundation/CFString.h>
 #include <CarbonCore/MacErrors.h>
 #include <algorithm>
+#include <cerrno>
 #include <cstddef>
 #include <cmath>
 #include <cstring>
@@ -538,9 +539,18 @@ std::shared_ptr<darling_pw_volume> AudioHardwareImplPW::volumeClient()
 {
 	if (m_system)
 		return nullptr;
+	// Declared before the lock, so closed without it: closing waits for a listener that may be calling into the device.
+	std::shared_ptr<darling_pw_volume> dead;
 	std::lock_guard<std::mutex> lock(m_volumeMutex);
 	if (m_volumeOwner)
-		return m_volumeOwner;
+	{
+		float linear;
+		int muted;
+		if (darling_pw_volume_get(m_volumeOwner.get(), &linear, &muted) != -EPIPE)
+			return m_volumeOwner;
+		// The server has gone; perhaps there is a new one.
+		dead.swap(m_volumeOwner);
+	}
 	if (!m_alive.load())
 		return nullptr;
 	// Without a server the connection attempt fails at once; it is repeated
@@ -550,16 +560,10 @@ std::shared_ptr<darling_pw_volume> AudioHardwareImplPW::volumeClient()
 		&& now - m_volumeAttempt < std::chrono::seconds(1))
 		return nullptr;
 	m_volumeAttempt = now;
-#if DARLING_PW_BRIDGED
-	const darling_pw_volume_events* events = nullptr; // see pollVolumes()
-#else
-	static const darling_pw_volume_events callbacks = { &AudioHardwareImplPW::volumeChangedByServer };
-	const darling_pw_volume_events* events = &callbacks;
-#endif
 	darling_pw_volume* client = nullptr;
 	const int status = m_nodeId
-		? darling_pw_volume_open_node(m_nodeId, m_input ? 1 : 0, events, this, &client)
-		: darling_pw_volume_open(m_input ? 0 : 1, events, this, &client);
+		? darling_pw_volume_open_node(m_nodeId, m_input ? 1 : 0, &client)
+		: darling_pw_volume_open(m_input ? 0 : 1, &client);
 	if (status != 0)
 		return nullptr;
 	// What the listeners are measured against: the values the server has now.
@@ -571,16 +575,15 @@ std::shared_ptr<darling_pw_volume> AudioHardwareImplPW::volumeClient()
 		m_mute.store(muted ? 1 : 0, std::memory_order_relaxed);
 	}
 	m_volumeOwner = std::shared_ptr<darling_pw_volume>(client, darling_pw_volume_close);
-	m_volumeClient.store(client);
 	return m_volumeOwner;
 }
 
 void AudioHardwareImplPW::serverLost()
 {
 	{
+		std::shared_ptr<darling_pw_volume> dead; // closed without the lock, as in volumeClient()
 		std::lock_guard<std::mutex> lock(m_volumeMutex);
-		m_volumeClient.store(nullptr);
-		m_volumeOwner.reset();
+		dead.swap(m_volumeOwner);
 		m_volumeAttempt = {};
 	}
 
@@ -599,17 +602,24 @@ void AudioHardwareImplPW::serverLost()
 
 void AudioHardwareImplPW::watchVolumeAgain()
 {
-	if (m_volumeWatched.load() && volumeClient())
-		volumeChanged();
+	if (!m_volumeWatched.load())
+		return;
+	{
+		// The server is there: an attempt that failed a moment ago says nothing about this one.
+		std::lock_guard<std::mutex> lock(m_volumeMutex);
+		m_volumeAttempt = {};
+	}
+	volumeChanged();
 }
 
-#if DARLING_PW_BRIDGED
-// 32-bit code gets no callback when the server changes a volume, so it looks.
-void AudioHardwareImplPW::pollVolumes()
+// The thread that tells the listeners about the server's changes. PipeWire's own threads cannot: they are not threads of macOS
+// code, which finds its thread data in a register that such a thread has from whichever thread started it, dead or alive.
+void AudioHardwareImplPW::watchVolumes()
 {
+	uint32_t seen = 0;
 	for (;;)
 	{
-		usleep(200000);
+		seen = darling_pw_volume_wait(seen);
 		std::vector<AudioHardwareImplPW*> objects;
 		{
 			std::lock_guard<std::mutex> lock(PAGetObjectMapMutex());
@@ -622,30 +632,19 @@ void AudioHardwareImplPW::pollVolumes()
 		// The objects live for as long as the process.
 		for (AudioHardwareImplPW* object : objects)
 		{
-			if (object->m_volumeWatched.load() && object->volumeClient())
+			if (object->m_volumeWatched.load())
 				object->volumeChanged();
 		}
 	}
 }
-#endif
 
-void AudioHardwareImplPW::volumeChangedByServer(void* userData)
-{
-	static_cast<AudioHardwareImplPW*>(userData)->volumeChanged();
-}
-
-// Runs on the PipeWire thread when the server's values differ from the last ones seen.
+// Tells the listeners if the server's values differ from the last ones seen.
 void AudioHardwareImplPW::volumeChanged()
 {
 	float linear;
 	int muted;
-#if DARLING_PW_BRIDGED
-	const std::shared_ptr<darling_pw_volume> owner = volumeClient();
-	darling_pw_volume* client = owner.get();
-#else
-	darling_pw_volume* client = m_volumeClient.load();
-#endif
-	if (!client || darling_pw_volume_get(client, &linear, &muted) != 0)
+	const std::shared_ptr<darling_pw_volume> client = volumeClient();
+	if (!client || darling_pw_volume_get(client.get(), &linear, &muted) != 0)
 		return;
 	const Float32 scalar = std::cbrt(std::min(std::max(linear, 0.f), 1.f));
 	if (std::fabs(m_volume.exchange(scalar, std::memory_order_relaxed) - scalar) > 1e-4f)
@@ -663,10 +662,8 @@ OSStatus AudioHardwareImplPW::addPropertyListener(const AudioObjectPropertyAddre
 	{
 		m_volumeWatched = true;
 		volumeClient();
-#if DARLING_PW_BRIDGED
 		static std::once_flag once;
-		std::call_once(once, []{ std::thread(pollVolumes).detach(); });
-#endif
+		std::call_once(once, []{ std::thread(watchVolumes).detach(); });
 	}
 	return AudioHardwareImpl::addPropertyListener(address, listener, clientData);
 }

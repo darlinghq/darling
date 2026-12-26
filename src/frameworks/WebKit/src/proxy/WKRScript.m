@@ -19,11 +19,14 @@
 
 #import "WKRScript.h"
 #import "WKRClient.h"
+#import "WKRDOM.h"
 #import "WKRRemoteView.h"
 #import <AppKit/AppKit.h>
-#import <WebKit/DOMDocument.h>
+#import <WebKit/DOM.h>
+#import "../WebViewInternal.h"
 #import <objc/runtime.h>
 #import <objc/message.h>
+#include "WKRLegacyWire.h"
 #include "WKRValue.h"
 #include <stdlib.h>
 #include <string.h>
@@ -36,8 +39,9 @@
 - (uint32_t)_ensureRemoteView;
 @end
 
-@interface WebView (WKRScriptRemote)
-- (WKRRemoteView *)_remoteView;
+@interface WebViewPrivate (WKRScriptFrames)
+- (WebFrame *)_frameForRef:(const WKRFrameRef *)ref;
+- (WebFrame *)_readFrame:(WKRReader *)r;
 @end
 
 // The WebScripting informal protocol (WebScriptObject.h of macOS), as far as it is asked here.
@@ -218,7 +222,7 @@ static BOOL overridesNSObject(id object, SEL selector)
 // NO. Black-box observation on macOS 10.14.4 and 26.7.3 (x86_64, legacy WebView, an object set on the window script
 // object) agrees: a class without isSelectorExcludedFromWebScript: / isKeyExcludedFromWebScript: exposes neither
 // methods nor keys, one answering NO exposes its own methods and instance variables, and NSObject's methods are
-// never exposed. Guest test: tests/webkit-runner/proxy (proxy-legacy script).
+// never exposed. The two methods are independent: a class with only one of them exposes that kind of name alone. Guest test: tests/webkit-runner/proxy (proxy-legacy script).
 static void addMethodName(NSString *name, Method method, NSMutableDictionary *methods, NSMutableArray *names,
                           NSMutableArray *counts)
 {
@@ -418,9 +422,6 @@ static Class proxyClass(NSString *classNames)
     for (i = 0; i < [names count]; i++) {
         NSString *name = [names objectAtIndex:i];
         Class c;
-        if ([name isEqualToString:@"DOMHTMLCollection"]) {
-            name = @"DOMNodeList";
-        }
         c = NSClassFromString(name);
         if (c != Nil && [c isSubclassOfClass:[WebScriptObject class]]) {
             return c;
@@ -443,7 +444,8 @@ static WebScriptObject *makeProxy(Class c, uint32_t viewID, uint32_t handle)
 static WebScriptObject *windowProxy(WKRScriptView *state, uint32_t viewID)
 {
     if (state->window == nil) {
-        state->window = [makeProxy([WebScriptObject class], viewID, 0) retain];
+        // the view of the page's document, as in WebKit
+        state->window = [makeProxy([DOMAbstractView class], viewID, 0) retain];
     }
     return state->window;
 }
@@ -592,28 +594,20 @@ void WKRScriptProxyWasReleased(WebScriptObject *object, WebScriptObjectPrivate *
     // Off the main thread the table cannot be touched: the references are kept until the view goes.
 }
 
-#pragma mark - DOM helpers
+#pragma mark - Frames
 
-static id nilIfUndefined(id value)
+WebFrame *WKRScriptFrame(WebScriptObject *object, NSArray *frame)
 {
-    return value == [WebUndefined undefined] ? nil : value;
-}
-
-id WKRDOMGet(WebScriptObject *object, NSString *key)
-{
-    return nilIfUndefined(WKRScriptRequest(object, WKR_SCRIPT_GET_KEY, key, 0, nil));
-}
-
-void WKRDOMSet(WebScriptObject *object, NSString *key, id value)
-{
-    // nil assigns null, as the DOM setters do
-    NSArray *values = [NSArray arrayWithObject:(value ? value : (id)[NSNull null])];
-    WKRScriptRequest(object, WKR_SCRIPT_SET_KEY, key, 0, values);
-}
-
-id WKRDOMCall(WebScriptObject *object, NSString *method, NSArray *arguments)
-{
-    return nilIfUndefined(WKRScriptRequest(object, WKR_SCRIPT_CALL_METHOD, method, 0, arguments));
+    WebScriptObjectPrivate *target = [object _scriptState];
+    id owner = target ? [WKRClientViewForID(target->viewID) owner] : nil;
+    WKRFrameRef ref;
+    if (![owner isKindOfClass:[WebViewPrivate class]] || [frame count] != 3) {
+        return nil;
+    }
+    ref.frameID = [[frame objectAtIndex:0] unsignedIntValue];
+    ref.parentID = [[frame objectAtIndex:1] unsignedIntValue];
+    ref.name = (char *)[[frame objectAtIndex:2] UTF8String];
+    return [owner _frameForRef:&ref];
 }
 
 #pragma mark - Calls from scripts
@@ -724,6 +718,15 @@ static id performClientCall(WKRExport *entry, uint32_t operation, NSString *name
             ? [object invokeDefaultMethodWithArguments:arguments] : nil;
     case WKR_CLIENT_DESCRIBE:
         return [object description];
+    case WKR_CLIENT_DOM_CALLBACK:
+        if ([name isEqualToString:@"handleEvent:"] && [object respondsToSelector:@selector(handleEvent:)]) {
+            [(id <DOMEventListener>)object handleEvent:first];
+        } else if ([name isEqualToString:@"acceptNode:"] && [object respondsToSelector:@selector(acceptNode:)]) {
+            return [NSNumber numberWithInt:[(id <DOMNodeFilter>)object acceptNode:first]];
+        } else if ([name isEqualToString:@"lookupNamespaceURI:"] && [object respondsToSelector:@selector(lookupNamespaceURI:)]) {
+            return [(id <DOMXPathNSResolver>)object lookupNamespaceURI:first];
+        }
+        return nil;
     }
     return nil;
 }
@@ -802,14 +805,23 @@ static void handleDidClearWindow(uint32_t viewID, NSView *hostView, WKRChannel *
 {
     WebView *webView = (WebView *)hostView;
     WKRScriptView *state = scriptView(viewID, YES);
-    id delegate = [hostView isKindOfClass:[WebView class]] ? [webView frameLoadDelegate] : nil;
+    BOOL isWebView = [hostView isKindOfClass:[WebView class]];
+    id delegate = isWebView ? [webView frameLoadDelegate] : nil;
+    WebFrame *frame = isWebView ? [[webView webViewState] _readFrame:&message->body] : nil;
+    WebScriptObject *window = frame ? readValue(&message->body, state, viewID, 0) : nil;
+
+    if (frame == nil || message->body.failed) {
+        WKRChannelReplyStatus(channel, message, WKR_STATUS_BAD_MESSAGE);
+        return;
+    }
 
     if ([delegate respondsToSelector:@selector(webView:didClearWindowObject:forFrame:)]) {
         ((void (*)(id, SEL, id, id, id))objc_msgSend)(delegate, @selector(webView:didClearWindowObject:forFrame:),
-            webView, windowProxy(state, viewID), [webView mainFrame]);
-    } else if ([delegate respondsToSelector:@selector(webView:windowScriptObjectAvailable:)]) {
+            webView, window, frame);
+    } else if (frame == [webView mainFrame] &&
+               [delegate respondsToSelector:@selector(webView:windowScriptObjectAvailable:)]) {
         ((void (*)(id, SEL, id, id))objc_msgSend)(delegate, @selector(webView:windowScriptObjectAvailable:),
-            webView, windowProxy(state, viewID));
+            webView, window);
     }
     if (WKRClientCurrentChannel() == channel) {
         WKRChannelReplyStatus(channel, message, WKR_STATUS_OK);
@@ -859,23 +871,88 @@ BOOL WKRScriptHandleMessage(uint32_t viewID, NSView *hostView, WKRChannel *chann
 
 - (DOMDocument *)mainFrameDocument
 {
-    id document = WKRDOMGet([self windowScriptObject], @"document");
-    return [document isKindOfClass:[DOMDocument class]] ? document : nil;
+    return [[self mainFrame] DOMDocument];
+}
+
+- (DOMRange *)selectedDOMRange
+{
+    return WKRWebViewInvoke(self, _cmd, nil);
+}
+
+- (NSSelectionAffinity)selectionAffinity
+{
+    return (NSSelectionAffinity)[WKRWebViewInvoke(self, _cmd, nil) intValue];
+}
+
+- (void)setSelectedDOMRange:(DOMRange *)range affinity:(NSSelectionAffinity)affinity
+{
+    WKRWebViewInvoke(self, _cmd, WKRDOMArguments(2, range, NUM(affinity)));
+}
+
+- (DOMCSSStyleDeclaration *)computedStyleForElement:(DOMElement *)element pseudoElement:(NSString *)pseudoElement
+{
+    return WKRWebViewInvoke(self, _cmd, WKRDOMArguments(2, element, pseudoElement));
+}
+
+- (DOMCSSStyleDeclaration *)styleDeclarationWithText:(NSString *)text
+{
+    return WKRWebViewInvoke(self, _cmd, WKRDOMArguments(1, text));
+}
+
+- (DOMCSSStyleDeclaration *)typingStyle
+{
+    return WKRWebViewInvoke(self, _cmd, nil);
+}
+
+- (void)setTypingStyle:(DOMCSSStyleDeclaration *)style
+{
+    WKRWebViewInvoke(self, _cmd, WKRDOMArguments(1, style));
+}
+
+- (void)applyStyle:(DOMCSSStyleDeclaration *)style
+{
+    WKRWebViewInvoke(self, _cmd, WKRDOMArguments(1, style));
+}
+
+- (void)replaceSelectionWithNode:(DOMNode *)node
+{
+    WKRWebViewInvoke(self, _cmd, WKRDOMArguments(1, node));
+}
+
+- (void)replaceSelectionWithText:(NSString *)text
+{
+    WKRWebViewInvoke(self, _cmd, WKRDOMArguments(1, text));
+}
+
+- (void)replaceSelectionWithMarkupString:(NSString *)markupString
+{
+    WKRWebViewInvoke(self, _cmd, WKRDOMArguments(1, markupString));
+}
+
+- (void)deleteSelection
+{
+    WKRWebViewInvoke(self, _cmd, nil);
 }
 
 @end
 
 @implementation WebFrame (WKRScript)
 
-// only the main frame exists in the proxy so far (subframes: WP-B)
 - (WebScriptObject *)windowObject
 {
-    return [[self webView] windowScriptObject];
+    WebView *webView = [self webView];
+    id window;
+    if (self == [webView mainFrame]) {
+        return [webView windowScriptObject];
+    }
+    window = WKRScriptRequest([webView windowScriptObject], WKR_SCRIPT_FRAME_WINDOW, nil, [self _frameID], nil);
+    return [window isKindOfClass:[WebScriptObject class]] ? window : nil;
 }
 
 - (DOMDocument *)DOMDocument
 {
-    return [[self webView] mainFrameDocument];
+    id document = WKRScriptRequest([[self webView] windowScriptObject], WKR_SCRIPT_FRAME_DOCUMENT, nil, [self _frameID], nil);
+    return [document isKindOfClass:[DOMDocument class]] ? document : nil;
 }
 
 @end

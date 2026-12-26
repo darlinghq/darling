@@ -78,6 +78,8 @@ struct classic_launch {
 	   to the CFM front end, whose selector 2 is not served without it */
 	int16_t (*fork_read)(const void *spec, uint32_t offset, uint32_t length, uint8_t **buf, uint32_t *got);
 	void (*set_record_heap)(const struct classic_record_heap *);  /* _MemorySetRecordHeap, once the zone's heap is installed (24-bit addressing) */
+	const struct cfm_host *records_host;  /* what maps another region of the record heap (classic_mem_record_source) */
+	uint64_t records_limit;  /* the regions of the record heap end below this address: what the program can address */
 	/* The launcher's PowerPC host (cfm_host_posix.h), set by classic_launch: the fragments of PowerPC code a 68k program loads are prepared and
 	   called through it (classic_cfm_set_powerpc, the Mixed Mode switch of classic_run.c). NULL where nothing can run PowerPC code (the host tests). */
 	const struct cfm_host *ppc_host;

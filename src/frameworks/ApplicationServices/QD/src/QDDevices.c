@@ -111,6 +111,19 @@ static struct QDDevice *ownRecordOf(GDHandle h)
 // Whether the programs of this process draw into the screen: see screensTakeOtherDepths.
 static Boolean screensTakeOtherDepths(void);
 
+QD_HIDDEN Boolean QDDeviceOwnsPixMap(PixMapHandle pm)
+{
+	Boolean owns = false;
+
+	pthread_mutex_lock(&gLock);
+	for (struct QDDevice *d = gScreens; d && !owns; d = d->next)
+		owns = pm == &d->pixMapMaster;
+	for (struct QDDevice *d = gWorldDevices; d && !owns; d = d->nextWorld)
+		owns = pm == &d->pixMapMaster;
+	pthread_mutex_unlock(&gLock);
+	return owns;
+}
+
 // The base address of the pixels of a screen: those of the framebuffer of the CoreGraphics display for a program that was
 // linked against an SDK before 10.6 (what it draws there is shown, see CGDisplayBaseAddress), NULL otherwise (see
 // PixMap32Bit for the quirk). The pixel maps of window ports are not part of it: a window keeps its own pixels, which
@@ -510,6 +523,16 @@ void QDDeviceTableChanged(GDHandle gd)
 		QDWindowPortsFlush();
 }
 
+// The routine that is told when the depth of the main screen changed (not an Apple API, exported on purpose like _QDVideoSetMode), or NULL.
+// Every way to change it goes through switchScreenDepth: SetDepth, which the Palette Manager's dispatcher, the Display Manager
+// (DMSetDisplayMode) and the video driver's call (_QDVideoSetMode) use too. The classic launcher keeps the depth a program asked for with it.
+static void (*gScreenDepthNotify)(short depth);
+
+void _QDSetScreenDepthNotify(void (*notify)(short depth))
+{
+	gScreenDepthNotify = notify;
+}
+
 // Switches the screen to the depth: the device describes the new depth (and, at 8 bits, has the standard table again),
 // and the windows of the main screen, which are its ports, take the new format with their pixels kept as well as it
 // allows, and are shown again. The screen of this process only: nothing of the host display changes.
@@ -523,8 +546,12 @@ static void switchScreenDepth(struct QDDevice *d, short depth)
 	PixMap format = d->pixMap;
 	pthread_mutex_unlock(&gLock);
 	if (changed && main) {
+		void (*notify)(short) = gScreenDepthNotify;
+
 		QDWindowPortsConvert(&format);
 		QDWindowPortsFlush();
+		if (notify)
+			notify(depth);
 	}
 }
 
