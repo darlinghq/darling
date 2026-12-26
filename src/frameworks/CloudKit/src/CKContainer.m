@@ -18,6 +18,7 @@
 */
 
 #import "CKInternal.h"
+#import <CloudKit/CKContainer_Private.h>
 
 NSNotificationName const CKAccountChangedNotification = @"CKAccountChangedNotification";
 
@@ -54,8 +55,19 @@ static dispatch_once_t containersOnce;
 
 - (instancetype)_initWithContainerIdentifier:(NSString *)containerIdentifier
 {
+    /* 1 corresponds to CKContainerEnvironmentProduction. */
+    CKContainerID *containerID = [[CKContainerID alloc] initWithContainerIdentifier:containerIdentifier environment:1];
+    return [self initWithContainerID:containerID options:nil];
+}
+
+- (instancetype)initWithContainerID:(CKContainerID *)containerID options:(CKContainerOptions *)options
+{
+    if (containerID == nil || ![containerID isKindOfClass:[CKContainerID class]] || containerID.containerIdentifier.length == 0)
+        CKRaiseInvalid(@"CKException", @"containerID can not be nil or empty");
     if ((self = [super init])) {
-        _containerIdentifier = [containerIdentifier copy];
+        _containerID = [containerID copy];
+        _containerIdentifier = [_containerID.containerIdentifier copy];
+        _options = options != nil ? [options copy] : [[CKContainerOptions alloc] init];
         _publicCloudDatabase = [[CKDatabase alloc] _initWithContainer:self databaseScope:CKDatabaseScopePublic];
         _privateCloudDatabase = [[CKDatabase alloc] _initWithContainer:self databaseScope:CKDatabaseScopePrivate];
         _sharedCloudDatabase = [[CKDatabase alloc] _initWithContainer:self databaseScope:CKDatabaseScopeShared];
@@ -63,6 +75,16 @@ static dispatch_once_t containersOnce;
         _operationQueue.name = @"CloudKit container operations";
     }
     return self;
+}
+
+- (CKContainerID *)containerID
+{
+    return _containerID;
+}
+
+- (CKContainerOptions *)options
+{
+    return _options;
 }
 
 - (NSString *)containerIdentifier
