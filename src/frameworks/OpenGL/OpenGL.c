@@ -5539,7 +5539,24 @@ static void forgetContextSurfaceTextures(CGLContextObj context) {
     context->surface_image = NULL;
 }
 
-// Reads the back buffer of the current context's drawable, bottom row first, as RGBA.
+// QUIRK: a surface texture has the top row of the window at t = 0, not the bottom row as glTexImage2D of a
+// glReadPixels would. Not documented (the AGL reference and Apple's samples do not say). Evidence: inference only, not
+// observed on macOS: programs that use the call draw into the source window with a projection flipped vertically,
+// and their picture comes out upright only that way. Approved by the maintainer on 2026-12-26; a run on a Mac with a
+// 32-bit window drawable would settle it. Test: tests/src/agl_surface_texture.c (takeAndCheck).
+static void topRowFirst(unsigned char *pixels, size_t width, size_t height) {
+    size_t row = width * 4;
+    for (size_t top = 0, bottom = height - 1; top < bottom; top++, bottom--) {
+        unsigned char *a = pixels + top * row, *b = pixels + bottom * row;
+        for (size_t i = 0; i < row; i++) {
+            unsigned char kept = a[i];
+            a[i] = b[i];
+            b[i] = kept;
+        }
+    }
+}
+
+// Reads the back buffer of the current context's drawable as RGBA, in the row order of a surface texture.
 static void readDrawablePixels(GLsizei width, GLsizei height, unsigned char *pixels) {
     struct pixel_store saved, plain = { 0, 0, 0, 0, 1 };
     GLint read_framebuffer = 0, read_buffer = GL_BACK;
@@ -5555,6 +5572,7 @@ static void readDrawablePixels(GLsizei width, GLsizei height, unsigned char *pix
     glReadBuffer((GLenum) read_buffer);
     if (read_framebuffer != 0)
         host_glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint) read_framebuffer);
+    topRowFirst(pixels, (size_t) width, (size_t) height);
 }
 
 // The size of the context's window or view, if it has one: a pixel buffer, an off-screen buffer and a full-screen

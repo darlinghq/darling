@@ -153,8 +153,9 @@ static AGLContext makeReader(AGLPixelFormat pf, AGLContext share, AGLPbuffer *pb
 	return reader;
 }
 
-// Takes the drawable of source into the texture of reader and checks the quad. The source holds
-// lower/upper half colors; the quad shows them at the bottom and the top.
+// Takes the drawable of source into the texture of reader and checks the quad. The source holds lower/upper half
+// colors. QUIRK test (test_quirk_surface_texture_top_row_at_t0, see OpenGL.c): the window's top row is at t = 0, so
+// the quad, which has t = 0 at its bottom, shows the halves exchanged.
 static void takeAndCheck(AGLContext reader, AGLContext source, GLenum target, GLenum format, int width, int height,
                          const int low[3], const int up[3])
 {
@@ -170,8 +171,8 @@ static void takeAndCheck(AGLContext reader, AGLContext source, GLenum target, GL
 		drawQuad(target, 1, 1);
 	else
 		drawQuad(target, (float) width, (float) height);
-	CHECK(pixelIs(10, 4, low[0], low[1], low[2]));
-	CHECK(pixelIs(QW - 10, QH - 4, up[0], up[1], up[2]));
+	CHECK(pixelIs(10, 4, up[0], up[1], up[2]));
+	CHECK(pixelIs(QW - 10, QH - 4, low[0], low[1], low[2]));
 	CHECK(glGetError() == GL_NO_ERROR);
 	// the texture follows what the source draws afterwards
 	CHECK(aglSetCurrentContext(source));
@@ -415,8 +416,8 @@ static void cubeMap(WindowRef squareWindow, WindowRef wideWindow, AGLPixelFormat
 	CHECK(texels != NULL);
 	if (texels) {
 		glGetTexImage(GL_TEXTURE_CUBE_MAP_NEGATIVE_Z, 0, GL_RGBA, GL_UNSIGNED_BYTE, texels);
-		CHECK(closeTo(texels[(10 * 128 + 10) * 4], 255) && closeTo(texels[(10 * 128 + 10) * 4 + 2], 0));
-		CHECK(closeTo(texels[(120 * 128 + 10) * 4], 0) && closeTo(texels[(120 * 128 + 10) * 4 + 2], 255));
+		CHECK(closeTo(texels[(10 * 128 + 10) * 4], 0) && closeTo(texels[(10 * 128 + 10) * 4 + 2], 255));
+		CHECK(closeTo(texels[(120 * 128 + 10) * 4], 255) && closeTo(texels[(120 * 128 + 10) * 4 + 2], 0));
 		free(texels);
 	}
 	// the cube map target itself is not one of glTexImage2D's, and a window that is not square does not suit a face
