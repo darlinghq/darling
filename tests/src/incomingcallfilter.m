@@ -196,9 +196,9 @@ static int check_macho_file(const char *path)
 	uint32_t symoff = 0, nsyms = 0, stroff = 0, strsize = 0;
 
 	for (uint32_t i = 0; i < mh->ncmds; ++i) {
-		if (mh->sizeofcmds - off < sizeof(struct load_command)) { ++f; break; }
+		if (mh->sizeofcmds - off < sizeof(struct load_command)) { fprintf(stderr, "FAIL macho: cmd[%u] truncated\n", i); ++f; break; }
 		const struct load_command *lc = (const struct load_command *)(cmds + off);
-		if (lc->cmdsize < sizeof(struct load_command) || lc->cmdsize > mh->sizeofcmds - off) { ++f; break; }
+		if (lc->cmdsize < sizeof(struct load_command) || lc->cmdsize > mh->sizeofcmds - off) { fprintf(stderr, "FAIL macho: cmd[%u] bad size\n", i); ++f; break; }
 		if (lc->cmd == LC_ID_DYLIB) {
 			const char *name = NULL;
 			const struct dylib_command *dc = (const struct dylib_command *)lc;
@@ -212,7 +212,7 @@ static int check_macho_file(const char *path)
 			   lc->cmd == LC_REEXPORT_DYLIB || lc->cmd == LC_LOAD_UPWARD_DYLIB ||
 			   lc->cmd == LC_LAZY_LOAD_DYLIB) {
 			const char *name = NULL;
-			if (dylib_name(lc, &name) != 0) ++f;
+			if (dylib_name(lc, &name) != 0) { fprintf(stderr, "FAIL macho: cmd[%u] bad dylib_name\n", i); ++f; }
 			else {
 				if (strstr(name, "CommunicationsFilter") || strstr(name, "CoreFoundation") ||
 				    strstr(name, "IMFoundation")) { fprintf(stderr, "FAIL macho: forbidden dep %s\n", name); ++f; }
@@ -240,16 +240,16 @@ static int check_macho_file(const char *path)
 	}
 	if (symtab_n == 1) {
 		if ((size_t)symoff > slice_len || (size_t)nsyms > (slice_len - (size_t)symoff) / sizeof(struct nlist_64) ||
-		    (size_t)stroff > slice_len || (size_t)strsize > slice_len - (size_t)stroff) { free(buf); return f + 1; }
+		    (size_t)stroff > slice_len || (size_t)strsize > slice_len - (size_t)stroff) { fprintf(stderr, "FAIL macho: symtab OOB\n"); free(buf); return f + 1; }
 		const struct nlist_64 *syms = (const struct nlist_64 *)(base + symoff);
 		const char *strtab = (const char *)(base + stroff);
 		const char **found = nsyms ? (const char **)malloc((size_t)nsyms * sizeof(const char *)) : NULL;
-		if (nsyms && !found) { free(buf); return f + 1; }
+		if (nsyms && !found) { fprintf(stderr, "FAIL macho: symtab malloc\n"); free(buf); return f + 1; }
 		size_t found_n = 0;
 		for (uint32_t i = 0; i < nsyms; ++i) {
 			if ((syms[i].n_type & (N_STAB | N_PEXT | N_TYPE | N_EXT)) != (N_SECT | N_EXT)) continue;
 			uint32_t strx = syms[i].n_un.n_strx;
-			if (strx >= strsize || !memchr(strtab + strx, '\0', (size_t)(strsize - strx))) { ++f; continue; }
+			if (strx >= strsize || !memchr(strtab + strx, '\0', (size_t)(strsize - strx))) { fprintf(stderr, "FAIL macho: sym[%u] bad strx\n", i); ++f; continue; }
 			if (strstr(strtab + strx, "_OBJC_IVAR_")) { fprintf(stderr, "FAIL macho: ivar %s\n", strtab + strx); ++f; }
 			found[found_n++] = strtab + strx;
 		}
@@ -279,7 +279,7 @@ static int check_forwarding(Class cls, id inst)
 	NSMethodSignature *sig = [NSMethodSignature signatureWithObjCTypes:"@@:"];
 	NSInvocation *cinv = sig ? [NSInvocation invocationWithMethodSignature:sig] : nil;
 	NSInvocation *iinv = sig ? [NSInvocation invocationWithMethodSignature:sig] : nil;
-	if (!cinv || !iinv || fflush(stderr) != 0 || (saved_fd = dup(STDERR_FILENO)) < 0) return 1;
+	if (!cinv || !iinv || fflush(stderr) != 0 || (saved_fd = dup(STDERR_FILENO)) < 0) { fprintf(stderr, "FAIL forward: setup\n"); return 1; }
 	[cinv setTarget:cls]; [cinv setSelector:NSSelectorFromString(@"icfDirectUnknownClass")];
 	[iinv setTarget:inst]; [iinv setSelector:NSSelectorFromString(@"icfDirectUnknownInst")];
 	close(STDERR_FILENO);
@@ -299,7 +299,7 @@ static int check_forwarding(Class cls, id inst)
 	}
 	int sfd = -1, pfd[2] = { -1, -1 }, pthrew = 0, cap_rc = 0;
 	id pcr = (id)0x1, pir = (id)0x1;
-	if (cap_begin(STDERR_FILENO, stderr, &sfd, pfd) != 0) return f + 1;
+	if (cap_begin(STDERR_FILENO, stderr, &sfd, pfd) != 0) { fprintf(stderr, "FAIL forward: cap_begin\n"); return f + 1; }
 	@try {
 		pcr = [cls performSelector:NSSelectorFromString(@"icfProbeUnknownClass")];
 		pir = [inst performSelector:NSSelectorFromString(@"icfProbeUnknownInst")];
@@ -318,17 +318,17 @@ static int check_stub_syms(void *h, const void *base)
 		void *p = dlsym(h, kStubSyms[i]);
 		if (!p) { fprintf(stderr, "FAIL stub %s: dlsym NULL\n", kStubSyms[i]); ++f; continue; }
 		f += check_sym(p, base, kStubSyms[i]);
-		int os = -1, es = -1, op[2] = { -1, -1 }, ep[2] = { -1, -1 }, after = 0, threw = 0;
+		int os = -1, es = -1, op[2] = { -1, -1 }, ep[2] = { -1, -1 }, after = 0, threw = 0, cap_rc = 0;
 		size_t on = 0, en = 0;
 		void *ret = (void *)0x1;
-		if (cap_begin(STDOUT_FILENO, stdout, &os, op) != 0) { ++f; continue; }
-		if (cap_begin(STDERR_FILENO, stderr, &es, ep) != 0) { cap_end(STDOUT_FILENO, stdout, &os, op, NULL); ++f; continue; }
+		if (cap_begin(STDOUT_FILENO, stdout, &os, op) != 0) { fprintf(stderr, "FAIL stub %s: cap stdout\n", kStubSyms[i]); ++f; continue; }
+		if (cap_begin(STDERR_FILENO, stderr, &es, ep) != 0) { cap_end(STDOUT_FILENO, stdout, &os, op, NULL); fprintf(stderr, "FAIL stub %s: cap stderr\n", kStubSyms[i]); ++f; continue; }
 		@try { errno = EDOM; ret = ((icf_stub_fn_t)p)(); after = errno; }
 		@catch (NSException *e) { threw = 1; (void)e; }
-		@finally { cap_end(STDERR_FILENO, stderr, &es, ep, &en); cap_end(STDOUT_FILENO, stdout, &os, op, &on); }
-		if (threw || ret || after != EDOM || on || en) {
-			fprintf(stderr, "FAIL stub %s: threw=%d ret=%p errno=%d out=%zu err=%zu\n",
-				kStubSyms[i], threw, ret, after, on, en); ++f;
+		@finally { cap_rc |= cap_end(STDERR_FILENO, stderr, &es, ep, &en); cap_rc |= cap_end(STDOUT_FILENO, stdout, &os, op, &on); }
+		if (cap_rc != 0 || threw || ret || after != EDOM || on || en) {
+			fprintf(stderr, "FAIL stub %s: cap=%d threw=%d ret=%p errno=%d out=%zu err=%zu\n",
+				kStubSyms[i], cap_rc, threw, ret, after, on, en); ++f;
 		}
 	}
 	return f;
