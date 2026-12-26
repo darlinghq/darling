@@ -539,19 +539,21 @@ void CUIRendererSetProperties(CFTypeRef renderer, CFDictionaryRef properties)
 {
     if (renderer == NULL || CFGetTypeID(renderer) != cuiRendererGetTypeID())
         return;
+    if (properties != NULL && CFGetTypeID(properties) != CFDictionaryGetTypeID())
+        return;
+    CFMutableDictionaryRef replacement = CFDictionaryCreateMutable(kCFAllocatorDefault, 0,
+            &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    if (replacement == NULL)
+        return;
+    if (properties != NULL)
+        CFDictionaryApplyFunction(properties, cui_set_prop_applier, replacement);
     struct __CUIRenderer *r = (struct __CUIRenderer *)renderer;
-    if (properties == NULL) {
-        pthread_mutex_lock(&r->lock);
-        CFDictionaryRemoveAllValues(r->properties);
-        pthread_mutex_unlock(&r->lock);
-        return;
-    }
-    if (CFGetTypeID(properties) != CFDictionaryGetTypeID())
-        return;
     pthread_mutex_lock(&r->lock);
-    CFDictionaryRemoveAllValues(r->properties);
-    CFDictionaryApplyFunction(properties, cui_set_prop_applier, r->properties);
+    CFMutableDictionaryRef old = r->properties;
+    r->properties = replacement;
     pthread_mutex_unlock(&r->lock);
+    if (old != NULL)
+        CFRelease(old);
 }
 
 void* CUIRenditionKeyCopy(void)
