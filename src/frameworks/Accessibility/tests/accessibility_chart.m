@@ -56,6 +56,11 @@ static void test_data_points(void)
     AXDataPointValue *y = [AXDataPointValue valueWithNumber:4.5];
     CHECK([x.category isEqualToString:@"AB"]);
     CHECK(y.number == 4.5);
+    // The unused half
+    CHECK(x.number == 0);
+    CHECK(y.category == nil);
+    AXDataPointValue *valueCopy = [[y copy] autorelease];
+    CHECK(valueCopy.number == 4.5 && valueCopy.category == nil);
 
     AXDataPoint *point = [[[AXDataPoint alloc] initWithX:x y:y] autorelease];
     CHECK(point.additionalValues == nil);

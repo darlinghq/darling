@@ -686,8 +686,6 @@ static char UIScrollView_indexDisplayMode_key;
 	objc_setAssociatedObject(self, &UIScrollView_indexDisplayMode_key, @(value), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
-- (BOOL)isScrollAnimating { return NO; }
-
 - (BOOL)isZoomBouncing { return NO; }
 
 - (BOOL)isZoomAnimating { return NO; }

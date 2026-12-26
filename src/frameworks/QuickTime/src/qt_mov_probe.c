@@ -658,7 +658,7 @@ static int find_sound_media(struct span moov, struct span *mdia)
  *
  * Resource limits apply to this in-memory importer, not to the format.
  */
-#define PCM_MAX_BYTES (64u * 1024u * 1024u)
+#define PCM_MAX_BYTES (256u * 1024u * 1024u)
 #define PCM_MAX_CHUNKS 262144u
 
 struct pcm_layout {

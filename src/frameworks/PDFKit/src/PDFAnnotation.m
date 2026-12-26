@@ -144,6 +144,10 @@ PDFAnnotationSubtype PDFAnnotationSubtypeText = @"/Text";
 PDFAnnotationSubtype PDFAnnotationSubtypeUnderline = @"/Underline";
 PDFAnnotationSubtype PDFAnnotationSubtypeWidget = @"/Widget";
 
+// Apple PDFKit reports a doubled "Notification" suffix for this exported string (black-box dlsym).
+// Test: tests/src/pdfkit_preview_constants.m
+NSNotificationName const PDFAnnotationPropertiesChangedNotification = @"PDFAnnotationPropertiesChangedNotificationNotification";
+
 @implementation PDFAnnotation
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector

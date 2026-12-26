@@ -25,7 +25,9 @@ add_framework(AppleMediaServices
 
 	SOURCES
 		src/AMSBag.m
+		src/AMSConstants.m
 		src/AMSPushHandler.m
+		src/AMSStubClasses.m
 
 	DEPENDENCIES
 		system
@@ -45,4 +47,8 @@ if(ENABLE_TESTS)
 	target_link_libraries(AppleMediaServices_test system objc Foundation AppleMediaServices)
 	add_test(NAME AppleMediaServices COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:AppleMediaServices_test>)
 	set_tests_properties(AppleMediaServices PROPERTIES TIMEOUT 60)
+	add_darling_executable(AppleMediaServices_symbols_test "${CMAKE_SOURCE_DIR}/tests/src/applemediaservices_symbols.m")
+	target_link_libraries(AppleMediaServices_symbols_test system objc Foundation AppleMediaServices)
+	add_test(NAME AppleMediaServices_symbols COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:AppleMediaServices_symbols_test>)
+	set_tests_properties(AppleMediaServices_symbols PROPERTIES TIMEOUT 60)
 endif()

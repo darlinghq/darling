@@ -109,6 +109,8 @@ int main(int argc, char **argv)
 		CHECK((*queue)->start(queue) == kIOReturnSuccess);
 	}
 	printf("%d HID devices, %d keyboard(s)\n", count, keyboards);
+	// a keyboard is always published, so none means the matching found nothing
+	CHECK(keyboards > 0);
 
 	if (seconds && queue) {
 		printf("ready\n");

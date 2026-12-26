@@ -63,6 +63,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
             OBJECT "${CMAKE_CURRENT_BINARY_DIR}/SpeechAnalyzer.${arch}.swift.o"
             MODULE "${module_dir}/Speech.swiftmodule"
             SOURCES "${swift_src}" "${CMAKE_CURRENT_SOURCE_DIR}/src/SpeechErrorCodes.swift"
+                "${CMAKE_CURRENT_SOURCE_DIR}/src/SpeechDonation.swift"
             DEPENDS swiftFoundation "${module_dir}/Foundation.swiftmodule" "${module_dir}/CoreMedia.swiftmodule"
                 "${module_dir}/AVFoundation.swiftmodule"
             COMMON
@@ -88,6 +89,6 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
             " -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\"")
         target_link_libraries(Speech_${arch} PRIVATE
             "${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib"
-            swiftFoundation swiftCoreMedia swiftAVFoundation)
+            swiftFoundation swiftCoreMedia swiftAVFoundation AVFAudio AudioToolbox)
     endforeach ()
 endif ()

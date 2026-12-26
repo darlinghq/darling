@@ -6,12 +6,12 @@ material was consulted.
 
 ## Sources
 
-- **Mach-O interface metadata**: The 153 exported symbol names (31 Objective-C
-  classes, 31 metaclasses, 2 constants, and 89 C function symbols), the
-  `LC_ID_DYLIB` install-name suffix `"/libnfshared.dylib"` and versions
-  `1.0.0`/`1.0.0`, the dependency list, and the 18 static client bindings from
-  `NearField` were obtained from dyld export-trie, load-command, and bind-table
-  metadata.
+- **Exported symbol names only**: The 153 names (31 Objective-C classes, 31
+  metaclasses, 2 constants, and 89 C function symbols).
+- **Own code**: The linked libraries, from what this stub's source uses:
+  `libSystem` (C library), `libobjc` (class runtime), `Foundation` (`NSObject`,
+  `NSString`, `NSInvocation`) and `CoreFoundation` (the class of constant
+  strings).
 - **Darling guest runtime probe**: The Objective-C superclass hierarchy
   (`NFCTKPollConfig` and `NFCoreNFCPollConfig` inheriting from
   `NFReaderSessionPollConfig`, and the remaining 29 classes inheriting from
@@ -31,8 +31,5 @@ material was consulted.
 - Signatures, parameter lists, return types, and behaviors of all 89 C function
   stubs are unknown (`GUESS`). Each logs its call to `stderr`, preserves
   `errno`, and returns `NULL`/`0`.
-- Only the 4 core dependencies (`libSystem.B.dylib`, `libobjc.A.dylib`,
-  `Foundation.framework`, `CoreFoundation.framework`) are linked. Non-core
-  dependencies (`CoreAnalytics`, `IOKit`, `Security`, `libMobileGestalt.dylib`)
-  and `libsystem_trace.dylib` are omitted (`GUESS`: internal `os_log` /
-  `os_activity` usage). Zero `os_log` or `os_activity` calls are present.
+- Versions `1.0.0`/`1.0.0` are Darling's default, not a claim about Apple's
+  version (`GUESS`).
