@@ -163,6 +163,20 @@ bool launcherStatusWriteJson(FILE* out, const struct launcher_status_facts* fact
 	writeStringField(out, "    ", "bwrap_path", facts->bwrapPath);
 	fputs("\n  },\n", out);
 
+	fputs("  \"sandbox\": {\n", out);
+	writeStringField(out, "    ", "type", facts->sandboxType);
+	fputs(",\n", out);
+	writeStringField(out, "    ", "app_id", facts->sandboxAppId);
+	fputs(",\n", out);
+	writeStringField(out, "    ", "instance_id", facts->sandboxInstanceId);
+	fputs(",\n", out);
+	writeStringField(out, "    ", "version", facts->sandboxVersion);
+	fputs(",\n", out);
+	writeBoolField(out, "    ", "runtime", facts->sandboxRuntimeRef);
+	fputs(",\n", out);
+	writeBoolField(out, "    ", "multiarch", facts->sandboxMultiarch);
+	fputs("\n  },\n", out);
+
 	fputs("  \"session\": {\n", out);
 	writeStringField(out, "    ", "xdg_runtime_dir", facts->xdgRuntimeDir);
 	fputs(",\n", out);
@@ -593,6 +607,196 @@ bool launcherStatusReadBool(const char* path, bool missing)
 
 // A Mach-O architecture, spelled as the image spells it (see the fat headers of the installed
 // libraries). Unknown architectures are left out rather than reported as a number.
+// Copies `value` into the fixed field `field` (a NUL-terminated string), cutting it off when it
+// does not fit: these hold flatpak's own identifiers, whose length the file does not bound.
+static void flatpakInfoField(char* field, size_t size, const char* value)
+{
+	size_t length = strlen(value);
+
+	if (length >= size)
+		length = size - 1;
+	memcpy(field, value, length);
+	field[length] = '\0';
+}
+
+// Whether a line of a flatpak-info file is exactly this section header.
+static bool flatpakSectionIs(const char* line, size_t length, const char* section)
+{
+	size_t sectionLength = strlen(section);
+
+	return length == sectionLength && memcmp(line, section, sectionLength) == 0;
+}
+
+// One line of a flatpak-info file as key and value. False for anything else: a section header, a
+// comment, a line without '=', an empty key, or a key that does not fit its buffer. The blanks
+// around the key and the value are not part of them, and a value that does not fit is cut off.
+static bool flatpakInfoLine(const char* line, size_t length, char* key, size_t keySize,
+	char* value, size_t valueSize)
+{
+	size_t separator = 0;
+	size_t keyLength, valueStart, valueLength;
+
+	while (separator < length && line[separator] != '=')
+	{
+		if (line[separator] == '#' || line[separator] == ';' || line[separator] == '[')
+			return false;
+		++separator;
+	}
+	if (separator >= length)
+		return false;
+
+	keyLength = separator;
+	while (keyLength > 0 && (line[keyLength - 1] == ' ' || line[keyLength - 1] == '\t'))
+		--keyLength;
+	if (keyLength == 0 || keyLength >= keySize)
+		return false;
+
+	valueStart = separator + 1;
+	valueLength = length - valueStart;
+	// The line's newline and carriage return come off the value, as do the blanks flatpak may leave
+	// around the '=' (it writes none, but a hand-made file is not a reason to report them).
+	while (valueLength > 0)
+	{
+		char last = line[valueStart + valueLength - 1];
+
+		if (last != '\n' && last != '\r' && last != ' ' && last != '\t')
+			break;
+		--valueLength;
+	}
+	while (valueLength > 0 && (line[valueStart] == ' ' || line[valueStart] == '\t'))
+	{
+		++valueStart;
+		--valueLength;
+	}
+	if (valueLength >= valueSize)
+		valueLength = valueSize - 1;
+
+	memcpy(key, line, keyLength);
+	key[keyLength] = '\0';
+	memcpy(value, line + valueStart, valueLength);
+	value[valueLength] = '\0';
+	return true;
+}
+
+// Whether the list `list` (entries separated by `separator`, as flatpak writes `features=multiarch;`
+// and `extra-args=--allow=multiarch;`) holds `item` as one of its entries.
+static bool flatpakListHas(const char* list, char separator, const char* item)
+{
+	size_t itemLength = strlen(item);
+	const char* entry = list;
+
+	for (;;)
+	{
+		const char* end = strchr(entry, separator);
+		size_t length = end != NULL ? (size_t) (end - entry) : strlen(entry);
+
+		if (length == itemLength && strncmp(entry, item, itemLength) == 0)
+			return true;
+		if (end == NULL)
+			return false;
+		entry = end + 1;
+	}
+}
+
+bool launcherStatusFlatpakInfo(const char* path, struct launcher_flatpak_info* info)
+{
+	// The description is a few hundred bytes, and a few kilobytes when the run was given a long
+	// command line (flatpak records those arguments in it): a fixed read keeps this a plain reader
+	// of a file the sandbox wrote.
+	static const size_t maxFileSize = 65536;
+	enum { SECTION_NONE, SECTION_APPLICATION, SECTION_RUNTIME, SECTION_INSTANCE, SECTION_CONTEXT };
+	char* contents;
+	FILE* file;
+	size_t length, start, i;
+	int section = SECTION_NONE;
+	bool flatpak = false;
+
+	if (info == NULL)
+		return false;
+	memset(info, 0, sizeof(*info));
+
+	file = fopen(path, "r");
+	if (file == NULL)
+		return false;
+
+	contents = malloc(maxFileSize + 1);
+	if (contents == NULL)
+	{
+		fclose(file);
+		return false;
+	}
+
+	length = fread(contents, 1, maxFileSize, file);
+	fclose(file);
+	contents[length] = '\0';
+
+	for (start = 0, i = 0; i <= length; ++i)
+	{
+		char key[64];
+		char value[512];
+		size_t lineLength;
+
+		if (i != length && contents[i] != '\n')
+			continue;
+
+		lineLength = i - start;
+		while (lineLength > 0 && contents[start + lineLength - 1] == '\r')
+			--lineLength;
+
+		if (lineLength != 0 && contents[start] == '[')
+		{
+			if (flatpakSectionIs(contents + start, lineLength, "[Application]"))
+				section = SECTION_APPLICATION;
+			else if (flatpakSectionIs(contents + start, lineLength, "[Runtime]"))
+				section = SECTION_RUNTIME;
+			else if (flatpakSectionIs(contents + start, lineLength, "[Instance]"))
+				section = SECTION_INSTANCE;
+			else if (flatpakSectionIs(contents + start, lineLength, "[Context]"))
+				section = SECTION_CONTEXT;
+			else
+				section = SECTION_NONE;
+
+			// One of the sections flatpak writes for a sandbox is what makes it one; anything
+			// else at this path is a file that happens to be there.
+			if (section != SECTION_NONE)
+				flatpak = true;
+		}
+		else if (lineLength != 0 && flatpakInfoLine(contents + start, lineLength, key, sizeof(key), value, sizeof(value)))
+		{
+			switch (section)
+			{
+				case SECTION_APPLICATION:
+				case SECTION_RUNTIME:
+					if (strcmp(key, "name") == 0)
+					{
+						flatpakInfoField(info->appId, sizeof(info->appId), value);
+						info->runtimeRef = section == SECTION_RUNTIME;
+					}
+					break;
+				case SECTION_INSTANCE:
+					if (strcmp(key, "instance-id") == 0)
+						flatpakInfoField(info->instanceId, sizeof(info->instanceId), value);
+					else if (strcmp(key, "flatpak-version") == 0)
+						flatpakInfoField(info->version, sizeof(info->version), value);
+					else if (strcmp(key, "extra-args") == 0 && flatpakListHas(value, ';', "--allow=multiarch"))
+						info->multiarch = true;
+					break;
+				case SECTION_CONTEXT:
+					if (strcmp(key, "features") == 0 && flatpakListHas(value, ';', "multiarch"))
+						info->multiarch = true;
+					break;
+				default:
+					break;
+			}
+		}
+
+		start = i + 1;
+	}
+
+	free(contents);
+	return flatpak;
+}
+
 static const char* archName(uint32_t cpuType)
 {
 	switch (cpuType)

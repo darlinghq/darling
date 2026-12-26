@@ -29,18 +29,18 @@ typedef NS_ENUM(NSInteger, UIAlertControllerStyle) {
 
 NS_ASSUME_NONNULL_BEGIN
 
-// Data model only: the action's handler is stored but nothing can select an action because
-// there is no presentation.
-@interface UIAlertAction : NSObject {
+@interface UIAlertAction : NSObject <NSCopying> {
 @package
 	NSString *_uiTitle;
 	UIAlertActionStyle _uiStyle;
 	void (^_uiHandler)(UIAlertAction *);
+	BOOL _uiDisabled;
 }
 + (instancetype)actionWithTitle:(nullable NSString *)title style:(UIAlertActionStyle)style
                         handler:(void (^_Nullable)(UIAlertAction *action))handler;
 @property(nonatomic, readonly, nullable) NSString *title;
 @property(nonatomic, readonly) UIAlertActionStyle style;
+@property(nonatomic, getter=isEnabled) BOOL enabled;
 @end
 
 // title is inherited from UIViewController.
@@ -49,6 +49,10 @@ NS_ASSUME_NONNULL_BEGIN
 	NSString *_uiMessage;
 	UIAlertControllerStyle _uiPreferredStyle;
 	NSMutableArray *_uiActions;
+	UIAlertAction *_uiPreferredAction;
+	id _uiActionSheetPopover;
+	NSMutableArray *_uiTextFields;
+	NSInteger _uiSeverity;
 }
 + (instancetype)alertControllerWithTitle:(nullable NSString *)title message:(nullable NSString *)message
                           preferredStyle:(UIAlertControllerStyle)preferredStyle;
@@ -56,6 +60,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readonly) UIAlertControllerStyle preferredStyle;
 - (void)addAction:(UIAlertAction *)action;
 @property(nonatomic, readonly) NSArray<UIAlertAction *> *actions;
+@property(nonatomic, strong, nullable) UIAlertAction *preferredAction;
 @end
 
 NS_ASSUME_NONNULL_END

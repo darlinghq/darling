@@ -13,6 +13,7 @@
 #include "cpu_caps_x86.h"
 #endif
 #include <unistd.h>
+#include <time.h>
 #include <sys/sysinfo.h>
 #if defined(__aarch64__)
 #include <sys/auxv.h>
@@ -46,6 +47,7 @@ static const char* SIGNATURE64 = "commpage 64-bit";
 #define X86_64_COMM_PAGE_THIS_VERSION      14
 #define X86_64_COMM_PAGE_KER_PAGE_SHIFT    0x04D
 #define X86_64_COMM_PAGE_USR_PAGE_SHIFT_64 0x04E
+#define X86_64_COMM_PAGE_BOOTTIME_USEC     0x0C8
 #define X86_64_CAP_MMX                     0x00000001ULL
 #define X86_64_CAP_SSE                     0x00000002ULL
 #define X86_64_CAP_SSE2                    0x00000004ULL
@@ -92,6 +94,7 @@ void commpage_setup_arch(bool _64bit, bool emulated_x86)
 	uint64_t* cpu_caps64;
 	uint32_t* cpu_caps;
 	uint16_t* version;
+	uint16_t* cache_linesize;
 	char* signature;
 	uint64_t my_caps;
 	uint8_t *ncpus, *nactivecpus;
@@ -153,6 +156,12 @@ void commpage_setup_arch(bool _64bit, bool emulated_x86)
 	logcpus = (uint8_t*)CGET(_COMM_PAGE_LOGICAL_CPUS);
 	*physcpus = *logcpus = *ncpus;
 
+	// Code that aligns buffers to the cache line reads its size from here rather than
+	// from sysctl; leaving it zero makes such sizes zero. Keep it equal to the
+	// hw.cachelinesize the kernel emulation reports.
+	cache_linesize = (uint16_t*)CGET(_COMM_PAGE_CACHE_LINESIZE);
+	*cache_linesize = 64;
+
 	// I'm not sure if Linux has separate page sizes for kernel and user space.
 	// Apple's code uses left shift logical (1 << user_page_shift) to get the page size value.
 	// Since it's very unlikely that the page size won't be a power of 2, we can use __builtin_ctzl()
@@ -209,14 +218,63 @@ void commpage_setup_arch(bool _64bit, bool emulated_x86)
 		*memsize = si.totalram * si.mem_unit;
 	}
 
-	// The commpage is only written here; guest code only reads it. Darling
-	// puts no routines in the text part of the area, so none of it is
+	const uint64_t boottime = commpage_boottime_usec();
+#if MLDR_EMU_X86_GUEST
+	if (emulated_x86)
+		memcpy(commpage + X86_64_COMM_PAGE_BOOTTIME_USEC, &boottime, sizeof(boottime));
+	else
+#endif
+		memcpy(CGET(_COMM_PAGE_BOOTTIME_USEC), &boottime, sizeof(boottime));
+
+	// The commpage is only written here and, for a new boot time, by the
+	// kernel side of libsystem_kernel (boottime.c); guest code only reads it.
+	// Darling puts no routines in the text part of the area, so none of it is
 	// executable.
 	if (mprotect(commpage, length, PROT_READ) != 0)
 	{
 		fprintf(stderr, "Cannot protect commpage: %s\n", strerror(errno));
 		exit(1);
 	}
+}
+
+// The host's boot time: the btime of /proc/stat, which is the whole seconds of CLOCK_REALTIME - CLOCK_BOOTTIME.
+static unsigned long proc_stat_btime(void)
+{
+	FILE* f = fopen("/proc/stat", "r");
+	char line[256];
+	unsigned long seconds = 0;
+
+	if (f == NULL)
+		return 0;
+	while (fgets(line, sizeof(line), f))
+	{
+		if (strncmp(line, "btime ", 6) == 0)
+		{
+			seconds = strtoul(line + 6, NULL, 10);
+			break;
+		}
+		// skip the rest of a line longer than the buffer (the intr line)
+		while (strchr(line, '\n') == NULL && fgets(line, sizeof(line), f))
+			;
+	}
+	fclose(f);
+	return seconds;
+}
+
+uint64_t commpage_boottime_usec(void)
+{
+	struct timespec real, boot;
+
+	// btime as the host kernel computes it, without reading /proc/stat (which formats every interrupt count) unless
+	// the offset is too close to a whole second to tell which second btime is in.
+	if (clock_gettime(CLOCK_REALTIME, &real) == 0 && clock_gettime(CLOCK_BOOTTIME, &boot) == 0)
+	{
+		const long long offset = (long long)(real.tv_sec - boot.tv_sec) * 1000000000LL + (real.tv_nsec - boot.tv_nsec);
+		const long long fraction = offset % 1000000000LL;
+		if (offset > 0 && fraction > 2000000LL && fraction < 1000000000LL - 2000000LL)
+			return (uint64_t)(offset / 1000000000LL) * 1000000ULL;
+	}
+	return (uint64_t)proc_stat_btime() * 1000000ULL;
 }
 
 uint64_t get_cpu_caps(void)

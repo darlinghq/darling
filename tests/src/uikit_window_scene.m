@@ -4,7 +4,7 @@
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #c); return 1; } } while (0)
 
-/* Needs a display: UIWindow hosts an NSWindow. */
+/* Needs a display: a visible window scene opens a native window. */
 /* Runs the main run loop for up to three seconds until the window reports being key. */
 static BOOL WaitUntilKey(UIWindow *window)
 {
@@ -20,10 +20,11 @@ int main(void)
         if (!dlopen("/System/iOSSupport/System/Library/Frameworks/UIKit.framework/UIKit", RTLD_NOW | RTLD_GLOBAL)) { fprintf(stderr, "dlopen: %s\n", dlerror()); return 2; }
         Class sceneClass = NSClassFromString(@"UIWindowScene");
         CHECK(sceneClass != Nil);
-        CHECK(![sceneClass instancesRespondToSelector:@selector(screen)]);
+        CHECK([sceneClass instancesRespondToSelector:@selector(screen)]);
 
-        UIWindowScene *scene = [[sceneClass alloc] init];
-        UIWindowScene *other = [[sceneClass alloc] init];
+        // Scenes are normally made by UIApplication; the test makes them without a session.
+        UIWindowScene *scene = [[sceneClass alloc] initWithSession:(id)nil connectionOptions:(id)nil];
+        UIWindowScene *other = [[sceneClass alloc] initWithSession:(id)nil connectionOptions:(id)nil];
         CHECK(scene.windows.count == 0 && scene.keyWindow == nil);
 
         UIWindow *first = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 100, 100)];
@@ -48,8 +49,7 @@ int main(void)
         CHECK(!first.keyWindow);
         CHECK(scene.keyWindow == nil);
         // A window made key and visible is its scene's keyWindow, and stops being it when another takes
-        // over.  Its key state is its hosting NSWindow's: that is immediate on macOS and on X11, but the
-        // Wayland backend only reports it once the compositor has granted keyboard focus, so wait for it.
+        // over.
         UIWindow *keyed = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 120, 80)];
         keyed.windowScene = scene;
         UIWindow *later = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 120, 80)];

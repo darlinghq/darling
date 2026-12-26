@@ -8,6 +8,7 @@ name: SwiftUI
 
 on:
   push:
+    branches: [master]
     paths:
       - 'src/external/swift'
       - 'src/external/OpenSwiftUI'
@@ -104,19 +105,21 @@ jobs:
     - name: Build SwiftUI
       run: cmake --build build --target openswiftui
 
-    # Fails when the framework is missing or lacks a slice.
+    # Fails when a framework is missing or lacks a slice.
     - name: Collect SwiftUI.framework
       run: |
-        fw=$(find build -type d -name SwiftUI.framework -path '*swift*' | head -n 1)
-        test -n "$fw" || { echo "no SwiftUI.framework in the build tree"; exit 1; }
-        echo "framework: $fw"
-        bin=$(readlink -f "$fw/Versions/A/SwiftUI")
-        file "$bin"
-        file "$bin" | grep -q "universal binary with 2 architectures" || exit 1
-        file "$bin" | grep -q "x86_64" || exit 1
-        file "$bin" | grep -q "arm64" || exit 1
         mkdir dist
-        cp -a "$fw" dist/
+        for name in SwiftUICore SwiftUI; do
+          fw=$(find build -type d -name "$name.framework" -path '*swift*' ! -path '*iOSSupport*' | head -n 1)
+          test -n "$fw" || { echo "no $name.framework in the build tree"; exit 1; }
+          echo "framework: $fw"
+          bin=$(readlink -f "$fw/Versions/A/$name")
+          file "$bin"
+          file "$bin" | grep -q "universal binary with 2 architectures" || exit 1
+          file "$bin" | grep -q "x86_64" || exit 1
+          file "$bin" | grep -q "arm64" || exit 1
+          cp -a "$fw" dist/
+        done
         for lib in libLogging libOpenObservation libOpenAttributeGraph libOpenRenderBox; do
           p=$(find build -name "$lib.dylib" | head -n 1)
           test -n "$p" || { echo "no $lib.dylib"; exit 1; }

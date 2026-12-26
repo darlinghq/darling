@@ -1,11 +1,38 @@
-# UIKit compositional layout values and UIFont
+# UIKit
+
+## Layering
+
+As on macOS (load commands and export tables of macOS 27.3's binaries, read with
+`dyld_info`), the work is split over three frameworks:
+
+- `UIKit.framework` (`/System/iOSSupport/System/Library/Frameworks`) holds the public
+  headers and no code; it re-exports UIKitCore.
+- `UIKitCore.framework` (`/System/iOSSupport/System/Library/PrivateFrameworks`,
+  `src/private-frameworks/UIKitCore`) implements the classes and functions. It re-exports
+  UIFoundation and CollectionViewCore and draws through QuartzCore, CoreText, CoreGraphics
+  and ImageIO.
+- `UIKitMacHelper.framework` (`/System/Library/PrivateFrameworks`,
+  `src/private-frameworks/UIKitMacHelper`) is the AppKit side: the native application and
+  its lifecycle, native windows that host a UIKit layer tree, mouse and keyboard input,
+  displays and pasteboards. UIKitCore uses no AppKit class directly.
+
+On macOS UIFont and UIFontDescriptor are exported by UIFoundation. Darling still implements
+them in AppKit, so UIKitCore re-exports AppKit as well until they move down.
+
+A UIView is a UIResponder whose geometry and content are its CALayer's (the view is the
+layer's delegate). A UIWindowScene owns one native window; its visible UIWindows are
+sublayers of that window's root layer, ordered by window level. Mouse input becomes
+UITouch/UIEvent touches (primary button only), keys become UIPress/UIPressesEvent with a
+UIKey, delivered through `-[UIApplication sendEvent:]` and `-[UIWindow sendEvent:]`.
+
+## Compositional layout values and UIFont
 
 The `NSCollectionLayoutDimension`, `NSCollectionLayoutSize`,
 `NSCollectionLayoutSpacing` and `NSCollectionLayoutEdgeSpacing` classes live in
 `CollectionViewCore` (re-exported by `AppKit`), and `UIFont` lives in `AppKit`.
 UIKit forwards `<UIKit/UICollectionViewCompositionalLayout.h>` to
 `<AppKit/NSCollectionViewCompositionalLayout.h>` and `<UIKit/UIFont.h>` to
-`<AppKit/UIFont.h>`, and re-exports `AppKit` so UIKit and AppKit share a single
+`<AppKit/UIFont.h>`, and UIKitCore re-exports `AppKit` so UIKit and AppKit share a single
 header and runtime definition without duplicate Objective-C class collisions.
 
 `tests/src/uikit_layout_values.m` looks these classes up at run time and loads
@@ -29,7 +56,9 @@ Chameleon wrapper (`LICENSE.Chameleon`, notice retained in `UIGeometry.m`). The
 specification is rung 3, Apple's public
 [NSStringFromCGSize](https://developer.apple.com/documentation/uikit/nsstringfromcgsize)
 documentation: width and height in an unlocalized comma-separated brace pair.
-`CGSizeFromString` is not provided yet.
+`NSStringFromCGPoint`, `NSStringFromCGRect` and the `CG*FromString` parsers use the same
+Foundation formats; `NSStringFromCGRect` and `NSStringFromCGPoint` output was compared with a
+Mac Catalyst process on macOS 27.3.
 
 `tests/src/uikit_geometry.m` is a guest program that loads UIKit from its installed
 iOSSupport path and prints PASS or FAIL.
@@ -44,10 +73,9 @@ read.
 
 ## Graphics context stack
 
-`UIGraphicsPushContext`, `UIGraphicsPopContext` and `UIGraphicsGetCurrentContext` bridge
-to the AppKit `NSGraphicsContext` implementation. Saved contexts live in each thread's
-`NSThread` dictionary, with a sentinel for a previous nil context, so threads do not share a
-stack. The specification is rung 3 (Apple's documentation of the three functions: balanced
+`UIGraphicsPushContext`, `UIGraphicsPopContext` and `UIGraphicsGetCurrentContext` keep a
+stack of `CGContextRef`s in each thread's `NSThread` dictionary, so threads do not share a
+stack; UIKit drawing never goes through an AppKit graphics context. The specification is rung 3 (Apple's documentation of the three functions: balanced
 context stacks, a nil default, callable from any thread); the bridge reuses the BSD Chameleon
 `UIGraphics.m` (notice in `LICENSE.Chameleon`), except its global stack. A NULL push and an
 unmatched pop raise `NSInvalidArgumentException`: a local rung 6 policy, not an observed
@@ -96,8 +124,10 @@ action and otherwise asks `nextResponder` with the sender unchanged. It never
 invokes the action. Adapted from the Chameleon UIResponder (BSD); clean-room
 rung 3, Apple public documentation of `UIResponder`.
 
-`resignFirstResponder` does not consult `canResignFirstResponder`, and there is
-no view-chain `nextResponder`: `UIView` here is an `NSView`, not a `UIResponder`.
+There is one first responder per process. The chain is view, its view controller (for a
+controller's root view), superview, ..., window, window scene, application, and the
+application delegate when that is a plain UIResponder. The default touch and press handlers
+pass events to the next responder.
 
 ## UIColor CGColor bridge
 
@@ -122,7 +152,7 @@ faked. Specification: the public UIKit headers and documentation, which give the
 `NSNotificationName` type. The string values equal the symbol names, as observed on a Mac Catalyst
 process on macOS 26.7.3 (pinned by `tests/src/uikit_keyboard_notifications.m`; Chameleon `UIWindow.m`
 uses the same strings, BSD notice in `LICENSE.Chameleon`). The userInfo key constants and the
-private `UIKeyboardRenderDidFinishNotification` are not exported.
+private `UIKeyboardRenderDidFinishNotification` are exported too; nothing posts the latter.
 
 ## UIDevice
 
@@ -145,3 +175,24 @@ headers. Skeleton and the orientation enum order come from Chameleon `UIDevice` 
 Not implemented, so a call fails with an unrecognized selector instead of returning an
 invented value: `identifierForVendor` and the battery and proximity members.
 
+
+## Swift API
+
+As on macOS, the Swift half of UIKit is part of UIKitCore under the Swift module name `UIKit`, and
+`/System/iOSSupport/usr/lib/swift/libswiftUIKit.dylib` only re-exports UIKit (observed with
+`dyld_info` on macOS 27.3: that library has no code, and the Swift symbols are exported by UIKitCore).
+The sources are in `src/private-frameworks/UIKitCore/swift` and are built when a Swift toolchain was
+found. It has the `AttributedString` attribute scope, `IndexPath` row/item/section, window level and
+layout priority arithmetic, content size category comparisons, configuration transformers, view corner
+configurations and layout regions, the `@main` entry of an application delegate, traits and trait
+change registration, cell content, background, state and button configurations, cell accessories and
+registrations, list layouts, diffable data sources and snapshots, menu and command initializers,
+pointer effects, sheet detents and zoom transitions, and a few smaller additions. The Objective-C
+names Swift does not use are hidden with `include/UIKit/UIKit.apinotes`; the classes the Swift half
+needs from Objective-C are in `include/UIKit/UISwiftSupport.h`.
+
+Much of this is state only: symbol effects, pointer shapes, zoom transitions, bar minimization and the
+focus system do nothing visible, and diffable data sources reload the whole view without animation.
+
+Specification: Apple's public UIKit documentation and the declarations of the SDK's UIKit Swift
+interface. Tests: `tests/src/uikit_swift_overlay.swift`, `tests/src/uikit_swift_configurations.swift`.

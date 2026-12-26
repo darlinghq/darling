@@ -37,8 +37,7 @@
 NSString *const NSTextContentStorageUnsupportedAttributeAddedNotification =
         @"NSTextContentStorageUnsupportedAttributeAddedNotification";
 NSAttributedStringDocumentReadingOptionKey const
-        NSTextKit1ListMarkerFormatDocumentOption =
-                @"NSTextKit1ListMarkerFormatDocumentOption";
+        NSTextKit1ListMarkerFormatDocumentOption = @"TextKit1ListMarkerFormat";
 
 #pragma mark - Locations
 

@@ -20,10 +20,7 @@
 #ifndef MACWINDOWS_H
 #define MACWINDOWS_H
 
-#include <CarbonCore/MacErrors.h>
-#include <CarbonCore/Aliases.h>
-#include <CarbonCore/Files.h>
-#include <LaunchServices/IconsCore.h>
+#include <CoreServices/CoreServices.h>
 #include <HIToolbox/HIGeometry.h>
 #include <HIToolbox/CarbonEventsCore.h>
 #include "CoreServices/MacTypes.h"
@@ -373,6 +370,10 @@ void HiliteWindow(WindowRef window, Boolean fHilite);
 long GrowWindow(WindowRef window, Point startPt, const Rect* bBox);
 void DrawGrowIcon(WindowRef window);
 WindowPartCode FindWindow(Point thePoint, WindowRef* window);
+#ifndef __LP64__
+Boolean IsWindowPathSelectClick(WindowRef window, const struct EventRecord* event);
+OSStatus WindowPathSelect(WindowRef window, MenuRef menu, SInt32* outMenuResult);
+#endif
 void DragWindow(WindowRef window, Point startPt, const Rect* boundsRect);
 void CloseWindow(WindowRef window);
 enum { noConstraint = 0, hAxisOnly = 1, vAxisOnly = 2 };

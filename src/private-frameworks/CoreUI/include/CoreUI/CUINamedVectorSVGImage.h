@@ -17,8 +17,12 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <CoreUI/CUINamedVectorImage.h>
 
-@interface CUINamedVectorSVGImage : NSObject
+// An SVG rendition of an image set.
+@interface CUINamedVectorSVGImage : CUINamedVectorImage
+
+// Darling: the SVG document's text (decompressed), for the renderer of the UI framework.
+- (NSData *)_svgData;
 
 @end

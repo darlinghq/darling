@@ -19,6 +19,19 @@
 
 #include <Foundation/Foundation.h>
 
+typedef NS_ENUM(NSInteger, SFSpeechRecognizerAuthorizationStatus) {
+    SFSpeechRecognizerAuthorizationStatusNotDetermined,
+    SFSpeechRecognizerAuthorizationStatusDenied,
+    SFSpeechRecognizerAuthorizationStatusRestricted,
+    SFSpeechRecognizerAuthorizationStatusAuthorized,
+};
+
 @interface SFSpeechRecognizer : NSObject
+
++ (SFSpeechRecognizerAuthorizationStatus)authorizationStatus;
++ (void)requestAuthorization:(void (^)(SFSpeechRecognizerAuthorizationStatus status))handler;
++ (NSSet<NSLocale *> *)supportedLocales;
+- (instancetype)initWithLocale:(NSLocale *)locale;
+@property (nonatomic, readonly, getter=isAvailable) BOOL available;
 
 @end

@@ -62,6 +62,8 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
 
 @interface UNUserNotificationCenter : NSObject {
     id<UNUserNotificationCenterDelegate> _delegate;
+    NSString *_bundleIdentifier;
+    id _privateDelegate; // weak
 }
 
 + (UNUserNotificationCenter *) currentNotificationCenter;
@@ -86,6 +88,7 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
 - (void) removeAllDeliveredNotifications;
 
 - (void) setNotificationCategories: (NSSet<UNNotificationCategory *> *) categories;
+- (void) setBadgeCount: (NSInteger) newBadgeCount withCompletionHandler: (void (^)(NSError *error)) completionHandler;
 - (void) getNotificationCategoriesWithCompletionHandler: (void (^)(NSSet<UNNotificationCategory *> *categories)) completionHandler;
 
 @end

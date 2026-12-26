@@ -132,7 +132,6 @@ Resources::ResourceData::ResourceData(ResourceData&& that)
 Resources::ResourceData::ResourceData(Handle inData)
 {
 	this->data = inData;
-	dataChanged();
 }
 
 Resources::ResourceData::~ResourceData()
@@ -175,7 +174,7 @@ void Resources::ResourceData::load()
 
 // The data of a resource file is in big endian order. A type whose data holds numbers has a flipper installed with
 // CoreEndianInstallFlipper() for the resource manager domain, which turns the data just read into the byte order of
-// the machine; the types without a flipper are handed out as they are in the file.
+// the machine; the types without a flipper are handed out as they are in the file. dataChanged() runs it for the way back.
 void Resources::ResourceData::flipLoadedData()
 {
 	if (data && *data && !dataBacking.empty())
@@ -195,8 +194,16 @@ void Resources::ResourceData::releaseHandle(bool freeMemory)
 
 void Resources::ResourceData::dataChanged()
 {
-	if (data)
-		dataBacking.assign(*data, *data + GetHandleSize(data));
+	if (!data)
+		return;
+	dataBacking.assign(*data, *data + GetHandleSize(data));
+	// back to the big endian order of the file; data that the flipper of its type does not accept is kept as it is
+	if (!dataBacking.empty())
+	{
+		std::vector<uint8_t> flipped(dataBacking);
+		if (CoreEndianFlipData('rsrc', type, id, flipped.data(), flipped.size(), true) == noErr)
+			dataBacking.swap(flipped);
+	}
 }
 
 void Resources::loadResources(const uint8_t* mem, size_t length)
@@ -273,7 +280,6 @@ void Resources::loadResources(const uint8_t* mem, size_t length)
 			typeData.resources.emplace_back(std::make_unique<ResourceData>(std::move(res)));
 			ResourceData* entry = typeData.resources.back().get();
 			typeData.idMap.emplace(entry->id, entry);
-			typeData.nameMap.emplace(entry->name, entry);
 		}
 		// A resource has no handle until the first Get...Resource() asks for it (see ResourceData::getHandle())
 		m_resourceTypes.emplace(type, std::move(typeData));
@@ -306,37 +312,40 @@ void Resources::add(ResType type, ResID id, const char* name, Handle data)
 	rd.attributes = 0;
 	rd.parent = this;
 
+	rd.dataChanged();
 	itType->second.resources.push_back(std::make_unique<ResourceData>(std::move(rd)));
 
 	ResourceData* rdPtr = itType->second.resources.back().get();
 	itType->second.idMap.insert({ id, rdPtr });
-	itType->second.nameMap.insert({ name, rdPtr });
 	m_handleMap.insert({ data, rdPtr });
 }
 
-void Resources::remove(Handle data)
+// The handle stays: RemoveResource takes the resource out of the map, and its handle becomes the caller's, who disposes of
+// it with DisposeHandle (Inside Macintosh: More Macintosh Toolbox, Resource Manager, "RemoveResource").
+bool Resources::remove(Handle data)
 {
 	auto it = m_handleMap.find(data);
 	if (it == m_handleMap.end())
-		return;
+		return false;
+	ResourceData* removed = it->second;
 
-	auto itType = m_resourceTypes.find(it->second->type);
+	auto itType = m_resourceTypes.find(removed->type);
 	if (itType == m_resourceTypes.end())
-		return;
+		return false;
 
-	itType->second.idMap.erase(it->second->id);
-	itType->second.nameMap.erase(it->second->name);
-	m_handleMap.erase(data);
+	itType->second.idMap.erase(removed->id);
+	removed->releaseHandle(false);
 
 	auto& resources = itType->second.resources;
 	for (size_t i = 0; i < resources.size(); i++)
 	{
-		if (resources[i].get() == it->second)
+		if (resources[i].get() == removed)
 		{
 			resources.erase(resources.begin() + i);
 			break;
 		}
 	}
+	return true;
 }
 
 Resources::ResourceData* Resources::dataByHandle(Handle h)
@@ -362,7 +371,6 @@ void Resources::addMissingResourcesFrom(Resources& fallback)
 			entry->parent = this;
 			typeData.resources.push_back(std::move(resource));
 			typeData.idMap.emplace(entry->id, entry);
-			typeData.nameMap.emplace(entry->name, entry);
 		}
 	}
 }

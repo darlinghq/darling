@@ -12,6 +12,7 @@
 
 #include "QDPortPrivate.h"
 #include <CarbonCore/MacMemory.h>
+#include <CarbonCore/MacRecordHeap.h>
 #include <CarbonCore/Resources.h>
 #include <stddef.h>
 #include <string.h>
@@ -50,7 +51,9 @@ void CTabChanged(CTabHandle ctab)
 
 static CTabHandle newTable(short entries)
 {
-	CTabHandle t = (CTabHandle) NewHandleClear((long) (offsetof(ColorTable, ctTable) + (size_t) entries * sizeof(ColorSpec)));
+	// a Memory Manager handle that a program of a 24-bit address space can reach: in the record heap when one is installed (the classic
+	// launcher's, in the program's zone), else NewHandleClear
+	CTabHandle t = (CTabHandle) _RecordNewMMHandle(offsetof(ColorTable, ctTable) + (size_t) entries * sizeof(ColorSpec));
 	if (t) {
 		(*t)->ctFlags = (short) kQDColorTableDevice;
 		(*t)->ctSize = (short) (entries - 1);
@@ -174,6 +177,15 @@ CTabHandle GetCTable(short ctID)
 	return t ? t : standardTable(ctID);
 }
 
+// The standard table of a depth (1, 2, 4, 8) or of the grays (33, 34, 36, 40) as the system has it, whatever 'clut' resources the
+// application's own files hold: the table a screen device takes for its depth is the system's (a program's 'clut' 8, which GetCTable
+// finds first, is that program's table, not the screen's). A new handle, NULL for another ID; the caller disposes of it with
+// DisposeCTable.
+CTabHandle QDStandardColorTable(short ctID)
+{
+	return standardTable(ctID);
+}
+
 // ---------------------------------------------------------------- color and index on the current device
 //
 // Color2Index, Index2Color, SetEntries and SaveEntries work on the current graphics device (GetGDevice). The pixel value
@@ -201,6 +213,24 @@ static CTabHandle indexedTable(GDHandle gd, PixMapPtr *pixMapOut)
 static UInt16 widen8(unsigned v) { return (UInt16) (v << 8 | v); }
 static UInt16 widen5(unsigned v) { v &= 31; return (UInt16) ((v << 11) | (v << 6) | (v << 1) | (v >> 4)); }
 
+// QUIRK: entries that are equally near a color are a tie that the first of them wins, except for black: when the nearest entry
+// is black and the last entry of the table is black too, the answer is the last entry, the place that Color QuickDraw keeps
+// for black. A program that fades its palette to black (SetEntries on all entries but the first and the last) and draws in
+// black would otherwise store the index of the first faded entry and see that entry's color after the fade. Not documented.
+// Observed black-box on Mac OS X 10.14.4 (i386, tier 2) for Color2Index and drawing on the device of an 8 bit offscreen
+// world. (There a long run of white entries after entry 0 gave white the last of the run; a few gave 0. That is not followed.)
+// Test: tests/src/qd_device_colors.c (quirk_black_is_the_last_entry)
+long QDPreferLastBlack(CTabHandle table, long position)
+{
+	long last = (*table)->ctSize;
+	if (position < 0 || position >= last)
+		return position;
+	const RGBColor *found = &(*table)->ctTable[position].rgb, *end = &(*table)->ctTable[last].rgb;
+	if (found->red || found->green || found->blue || end->red || end->green || end->blue)
+		return position;
+	return last;
+}
+
 // The entry of the table that is nearest to the color. The distance is the sum of the squares of the differences, the
 // green one weighing most. The documentation says "the best approximation" without a measure, so which of two entries is
 // nearer to a color that is not in the table is not pinned; an entry that is in the table is always found.
@@ -219,7 +249,9 @@ static long nearestEntry(CTabHandle table, const RGBColor *c, GDHandle skipReser
 			best = i;
 		}
 	}
-	return best;
+	if (skipReservedOf && _QDDeviceEntryMarked(skipReservedOf, (*table)->ctSize, kQDEntryReserved))
+		return best;
+	return QDPreferLastBlack(table, best);
 }
 
 // Fills the inverse table iTabH for the color table cTabH with iTabRes bits per component: 3 to 5, and 4, the default, for
@@ -628,10 +660,11 @@ void SetClientID(short id)
 // ---------------------------------------------------------------- pixel maps
 
 // A pixel map made by NewPixMap: a PixMap that is zero, with a resolution of 72 dpi, and one byte after it that
-// keeps the state of its pixels (GetPixelsState), then an (empty) color table.
+// keeps the state of its pixels (GetPixelsState), then an (empty) color table. The program dereferences the handle, so it is made
+// where the program can reach it (the record heap, MacRecordHeap.h), like the color table.
 PixMapHandle NewPixMap(void)
 {
-	PixMapHandle pm = (PixMapHandle) NewHandleClear((long) sizeof(PixMap) + 1);
+	PixMapHandle pm = (PixMapHandle) _RecordNewMMHandle(sizeof(PixMap) + 1);
 	if (!pm)
 		return NULL;
 	(*pm)->hRes = (*pm)->vRes = 72 << 16;

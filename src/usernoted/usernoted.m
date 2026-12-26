@@ -459,6 +459,14 @@ static void schedule_record(UNRecord* r, double fire_date_epoch, double time_int
 	dispatch_resume(timer);
 }
 
+static void remove_pending_records(NSArray<UNRecord*>* records)
+{
+	/* A timer's handler retains its record, so the timer has to be cancelled for the record to go away. */
+	for (UNRecord* r in records)
+		dispatch_source_cancel(r.timerSource);
+	[s_pending removeObjectsInArray:records];
+}
+
 static void handle_client_message(xpc_connection_t conn, xpc_object_t msg)
 {
 	const char* op = xpc_dictionary_get_string(msg, UN_KEY_OP);
@@ -671,7 +679,7 @@ static void handle_client_message(xpc_connection_t conn, xpc_object_t msg)
 				[to_remove addObject:r];
 			}
 		}
-		[s_pending removeObjectsInArray:to_remove];
+		remove_pending_records(to_remove);
 
 		if (reply)
 		{
@@ -695,7 +703,7 @@ static void handle_client_message(xpc_connection_t conn, xpc_object_t msg)
 				[to_remove addObject:r];
 			}
 		}
-		[s_pending removeObjectsInArray:to_remove];
+		remove_pending_records(to_remove);
 
 		if (reply)
 		{

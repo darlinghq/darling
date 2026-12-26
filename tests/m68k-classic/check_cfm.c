@@ -1030,6 +1030,72 @@ static void check_get_disk(struct classic_cfm *c)
 }
 
 /* GetDiskFragment: the load flags, the names, the use counts, the close and what the read buffer leaves behind (GUESS C155 to C157) */
+/* The PowerPC side (C157, C160): the same container with the architecture 'pwpc' (its code is never run here: the fake host's call only notes the
+   init routine), first in a program that runs with 24-bit addressing, then in one with 32-bit addressing, which loads it into a second table on the
+   PowerPC host. The fork holds the container at FORK_JUNK. */
+static struct { unsigned n; uint32_t backing, length; } lowmem_calls;
+
+static int fake_register_lowmem(void *ctx, uint32_t backing, uint32_t length)
+{
+	(void)ctx;
+	lowmem_calls.n++;
+	lowmem_calls.backing = backing;
+	lowmem_calls.length = length;
+	return 1;
+}
+
+static void check_powerpc(struct classic_cfm *c)
+{
+	struct cfm_host ppc_host = fake_host();
+	struct cfm_connection *conn;
+	const size_t m68k_count = c->fragments.count;
+	uint32_t id = 0, vector = 0, address = 0;
+
+	ppc_host.runs_m68k = 0;
+	ppc_host.register_lowmem = fake_register_lowmem;
+	classic_cfm_set_lowmem(c, 0x00123000u);
+	classic_cfm_set_powerpc(c, &ppc_host, 1);
+	disk_marks();
+	CHECK("with 24-bit addressing a 'pwpc' container is cfragArchitectureErr, outputs zeroed, errName the fragment's name", get_disk(c, DSPEC_AT, FORK_JUNK,
+		0, DNAME_AT, CFM_LOAD_REFERENCE, DCID_AT, DMAIN_AT, DERR_AT) == CFM_FRAG_ARCHITECTURE && classic_get32(mem + DCID_AT) == 0
+		&& classic_get32(mem + DMAIN_AT) == 0 && mem[DERR_AT] == mem[DNAME_AT]);
+	CHECK("the refusal is counted and has a reason, and no PowerPC table was made", c->ppc_refusals == 1 && strstr(c->load_error, "24-bit") != NULL
+		&& !c->ppc_ready);
+	CHECK("nor was the PowerPC side given a low-memory window (GUESS C162)", lowmem_calls.n == 0);
+	put_pstring(NAME_AT + 0x40, "InterfaceLib");
+	CHECK("GetSharedLibrary('pwpc') finds nothing there either", get_shared(c, NAME_AT + 0x40, PWPC, CFM_LOAD_REFERENCE, CID_AT, 0, 0)
+		== CFM_FRAG_NO_LIBRARY);
+
+	classic_cfm_set_powerpc(c, &ppc_host, 0);
+	calls.n = 0;
+	disk_marks();
+	CHECK("with 32-bit addressing it is loaded: noErr and an ID", get_disk(c, DSPEC_AT, FORK_JUNK, 0, DNAME_AT, CFM_LOAD_REFERENCE, DCID_AT, DMAIN_AT,
+		DERR_AT) == 0 && (id = classic_get32(mem + DCID_AT)) != 0 && id != UNTOUCHED);
+	conn = classic_cfm_connection(c, id);
+	CHECK("into the PowerPC table, not the 68k one", c->ppc_ready && c->ppc.count == 1 && c->fragments.count == m68k_count && conn != NULL
+		&& conn == c->ppc.connections[0] && conn->fragment != NULL);
+	CHECK("the PowerPC side's low-memory window is the program's low-memory block, set once with the table (GUESS C162)", lowmem_calls.n == 1
+		&& lowmem_calls.backing == 0x00123000u && lowmem_calls.length == CLASSIC_LOWMEM_SIZE);
+	CHECK("its init routine ran through the PowerPC host's call, and mainAddr is its main vector", calls.n == 1 && calls.c[0].arg != 0
+		&& classic_get32(mem + DMAIN_AT) == conn->fragment->entries.main.address);
+	CHECK("the ID is above every ID of the 68k table (one counter for both)", id == c->last_id);
+	put_pstring(PROBE_NAME, "sub3");
+	classic_put32(mem + PROBE_ADDR, 0);
+	CHECK("FindSymbol of it gives a transition vector, class kTVectorCFragSymbol", find_symbol(c, id, PROBE_NAME, PROBE_ADDR, PROBE_ADDR + 4) == 0
+		&& (vector = classic_get32(mem + PROBE_ADDR)) != 0 && mem[PROBE_ADDR + 4] == CFM_SYMBOL_TVECT
+		&& cfm_find_symbol(&c->ppc, conn, "sub3", &address, &mem[PROBE_ADDR + 5]) == CFM_FRAG_OK && address == vector);
+	CHECK("its section is no CFM-68K world: a descriptor over it is not a CFM-68K vector", !resolves_as_vector(vector));
+	CHECK("closing it ends the connection in the PowerPC table", close_conn(c, DCID_AT) == 0 && c->ppc.count == 0 && classic_cfm_connection(c, id) == NULL
+		&& classic_get32(mem + DCID_AT) == 0);
+	CHECK("loading it again does not set the window again", get_disk(c, DSPEC_AT, FORK_JUNK, 0, DNAME_AT, CFM_LOAD_REFERENCE, DCID_AT, DMAIN_AT, DERR_AT)
+		== 0 && lowmem_calls.n == 1 && close_conn(c, DCID_AT) == 0);
+	classic_cfm_set_lowmem(c, 0);
+	classic_cfm_set_powerpc(c, NULL, 0);
+	disk_marks();
+	CHECK("without a PowerPC host again, a 'pwpc' container fails as before", get_disk(c, DSPEC_AT, FORK_JUNK, 0, DNAME_AT, CFM_LOAD_REFERENCE,
+		DCID_AT, DMAIN_AT, DERR_AT) == CFM_FRAG_LIB_CONN);
+}
+
 static void check_get_disk_flags(struct classic_cfm *c)
 {
 	uint8_t file[FX68_MAX];
@@ -1106,6 +1172,7 @@ static void check_get_disk_flags(struct classic_cfm *c)
 	disk_marks();
 	CHECK("a 'pwpc' container in a 68k host fails as the core says, fragLibConnErr (C157)", get_disk(c, DSPEC_AT, FORK_JUNK, 0, DNAME_AT, CFM_LOAD_REFERENCE,
 		DCID_AT, DMAIN_AT, DERR_AT) == CFM_FRAG_LIB_CONN && classic_get32(mem + DCID_AT) == 0);
+	check_powerpc(c);
 	memcpy(fork_fake.data + FORK_JUNK, file, app_len);
 
 	{

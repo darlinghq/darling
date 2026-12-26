@@ -81,8 +81,9 @@ int main(void)
 		fprintf(stderr, "FAIL: could not start the device\n");
 		return 1;
 	}
-	// Let the stream settle past its startup.
-	for (int i = 0; i < 200 && g_cycles < 30; i++)
+	// Let the stream settle past its startup. PulseAudio's null sink finishes its idle period of two seconds before it
+	// plays a new stream, so the third cycle can come that late.
+	for (int i = 0; i < 1000 && g_cycles < 30; i++)
 		usleep(10000);
 	// The server decides the latency once the stream is connected.
 	const UInt32 latency = getFrames(device, kAudioDevicePropertyLatency, kAudioObjectPropertyScopeOutput, &s1);
@@ -95,7 +96,12 @@ int main(void)
 		fprintf(stderr, "FAIL: latency properties not readable while running (%d %d)\n", (int)s1, (int)s2);
 		return 1;
 	}
-	if (g_cycles < 30 || g_leadFrames < 0)
+	if (g_cycles < 30)
+	{
+		fprintf(stderr, "FAIL: the IOProc ran only %d times in ten seconds\n", g_cycles);
+		return 1;
+	}
+	if (g_leadFrames < 0)
 	{
 		fprintf(stderr, "FAIL: the IOProc ran %d times without valid timestamps\n", g_cycles);
 		return 1;

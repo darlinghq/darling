@@ -19,6 +19,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "AudioHardwareStreamPAOutput.h"
 #include "AudioHardwareImplPA.h"
+#include "PAOutputQueue.h"
 #include <iostream>
 #include <algorithm>
 #include <mach/mach_time.h>
@@ -27,19 +28,15 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // Real HALs call an output IOProc with the same frame count on every IO cycle
 // (kAudioDevicePropertyBufferFrameSize), so PulseAudio's write requests are served in whole blocks.
 
-// The total latency requested from PulseAudio, in blocks. Stopping a device discards what is
-// queued, so this is kept small. The server may grant more if its sink can't go this low.
-static const unsigned kTargetBlocks = 3;
-
 AudioHardwareStreamPAOutput::AudioHardwareStreamPAOutput(AudioHardwareImplPA* hw, AudioDeviceIOProc callback, void* clientData)
 : AudioHardwareStreamPA(hw, callback, clientData)
 {
 	initialize();
 }
 
-uint32_t AudioHardwareStreamPAOutput::queuedFrames(uint32_t blockFrames)
+uint32_t AudioHardwareStreamPAOutput::queuedFrames(uint32_t blockFrames, double sampleRate)
 {
-	return (kTargetBlocks - 1) * blockFrames;
+	return (PAOutputTargetBlocks(blockFrames, sampleRate) - 1) * blockFrames;
 }
 
 uint64_t AudioHardwareStreamPAOutput::outputLatencyNs(size_t writable)
@@ -147,14 +144,18 @@ void AudioHardwareStreamPAOutput::start()
 	uint32_t block = bpf ? (m_hw->bufferSize() / bpf) * bpf : m_bufferSize;
 	if (!block)
 		block = m_bufferSize;
+	const uint32_t targetBlocks = PAOutputTargetBlocks(bpf ? block / bpf : 0, m_hw->asbd().mSampleRate);
+
+	const uint64_t tlength = uint64_t(block) * targetBlocks;
+	const uint64_t maxlength = tlength * 2;
 
 	battr.fragsize = uint32_t(-1);
-	battr.maxlength = block * 2 * kTargetBlocks;
+	battr.maxlength = uint32_t(std::min<uint64_t>(maxlength, UINT32_MAX));
 	battr.minreq = block;
 	// Starting before the buffer is full makes the server play past the data that has arrived
 	// and drop the blocks written for that time, so playback waits for the whole target (the default).
 	battr.prebuf = uint32_t(-1);
-	battr.tlength = block * kTargetBlocks;
+	battr.tlength = uint32_t(std::min<uint64_t>(tlength, UINT32_MAX - 1));
 
 	m_blockBytes = block;
 	m_blockFrames = bpf ? block / bpf : 0;
@@ -163,7 +164,8 @@ void AudioHardwareStreamPAOutput::start()
 
 	pa_stream_set_write_callback(m_stream, paStreamWriteCB, this);
 
-	pa_stream_connect_playback(m_stream, static_cast<AudioHardwareImplPA*>(m_hw)->paDeviceName(), &battr, pa_stream_flags_t(PA_STREAM_INTERPOLATE_TIMING
+	m_bufferAttr = battr;
+	m_connected = 0 <= pa_stream_connect_playback(m_stream, static_cast<AudioHardwareImplPA*>(m_hw)->paDeviceName(), &battr, pa_stream_flags_t(PA_STREAM_INTERPOLATE_TIMING
                                  |PA_STREAM_ADJUST_LATENCY
                                  |PA_STREAM_AUTO_TIMING_UPDATE) /* PA_STREAM_START_CORKED */,
 			nullptr, nullptr);

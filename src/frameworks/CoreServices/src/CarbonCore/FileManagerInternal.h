@@ -101,6 +101,8 @@ static inline OSStatus fsRefOfItem(const uint8_t* path, FSRef* ref, Boolean* isD
 OSErr hfsBaseDirectory(SInt16 vRefNum, SInt32 dirID, std::string& path);
 // The path of the item a (volume, directory ID, name) triple names; the name may be an HFS path (FileManagerHFS.cpp)
 OSErr hfsPath(SInt16 vRefNum, SInt32 dirID, ConstStr255Param name, std::string& out);
+// The path of the item of directory dir that the HFS name (UTF-8) names, whose case need not match (FileManagerHFS.cpp)
+std::string fsChildPath(const std::string& dir, const std::string& hfsName);
 // A file that only exists as its AppleDouble sidecar "._name" (FileManagerHFS.cpp): found without writing anything, and given an empty
 // data file when a program opens one of its forks
 bool fsSidecarOnly(const std::string& path, std::string* sidecar);
@@ -108,6 +110,10 @@ bool fsIsAppleDouble(const std::string& path);
 bool fsStatOrSidecar(const std::string& path, struct stat* st);
 ssize_t fsGetxattrOrSidecar(const std::string& path, const char* name, void* value, size_t size);
 bool fsMakeFileOfSidecar(const std::string& path);
+
+// The Carbon name "a/b" is the BSD name "a:b": the two characters are swapped between the two sides of the File Manager.
+std::string bsdNameOfHFSName(std::string name);
+std::string hfsNameOfBSDName(std::string name);
 
 #if !__LP64__
 std::string fsSpecDirectory(SInt16 vRefNum, SInt32 dirID, bool* ok);
@@ -135,6 +141,10 @@ struct ForkSnapshot
 bool forkSnapshotForRefNum(FSIORefNum refNum, ForkSnapshot* out);
 // The file of an open resource file (Resources.cpp), by the Resource Manager's reference number, for the calls that describe access paths
 bool _ResourceFileForRefNum(ResFileRefNum refNum, std::string* path, bool* resourceFork, SInt8* permissions, int64_t* forkLength);
+// The bytes of the fork that an open resource file was read from (Resources.cpp), as they are in the file now
+bool _ResourceFileForkContents(ResFileRefNum refNum, std::vector<uint8_t>* contents);
+// The Resource Manager closed the file refNum (FileManager.cpp): the access path the File Manager made for it goes too
+void _FSResourceFileClosed(FSIORefNum refNum);
 std::vector<FSIORefNum> openForkRefNums();
 int openForkDescriptor(FSIORefNum refNum);
 // Stores what was written to an open resource fork (FileManager.cpp), for FSFlushFork

@@ -166,23 +166,40 @@ static int openProcessHandle(pid_t pid)
 #endif
 }
 
-// Waits up to ten seconds for the process to exit, then gives up quietly: it
-// has been sent SIGKILL, and only a process stuck in the kernel can outlast that.
-static void waitForProcessExit(int handle, pid_t pid)
+// Whether the process exits within the time. Without a handle a zombie counts as running.
+static bool processExitsWithin(int handle, pid_t pid, int milliseconds)
 {
 	if (handle >= 0)
 	{
 		struct pollfd pfd = { .fd = handle, .events = POLLIN };
+		int ready;
 
-		while (poll(&pfd, 1, 10000) < 0 && errno == EINTR)
+		while ((ready = poll(&pfd, 1, milliseconds)) < 0 && errno == EINTR)
 			;
-		close(handle);
-		return;
+		return ready > 0;
 	}
 
-	for (int i = 0; i < 1000 && (kill(pid, 0) == 0 || errno != ESRCH); i++)
+	for (int waited = 0; kill(pid, 0) == 0 || errno != ESRCH; waited += 10)
+	{
+		if (waited >= milliseconds)
+			return false;
 		usleep(10000);
+	}
+	return true;
 }
+
+// Waits up to ten seconds for the process to exit, then gives up quietly: it
+// has been sent SIGKILL, and only a process stuck in the kernel can outlast that.
+static void waitForProcessExit(int handle, pid_t pid)
+{
+	processExitsWithin(handle, pid, 10000);
+	if (handle >= 0)
+		close(handle);
+}
+
+// How long launchd gets to end its jobs before everything is killed. The installer
+// (tools/shutdown-user.sh) gives the whole shutdown 15 seconds.
+#define SHUTDOWN_GRACE_MS 5000
 
 // The most processes of a dead server stopped in one round; each holds a descriptor meanwhile.
 #define MAX_ORPHANS 256
@@ -433,6 +450,10 @@ int main(int argc, char ** argv)
 	if (strcmp(argv[1], "prefix") == 0)
 		return prefixCommand(argc, argv);
 
+	// Held until the container runs: the launcher that creates a prefix is also the one that has
+	// darlingserver set it up.
+	int prefixLock = lockPrefix();
+
 	if (!checkPrefixDir())
 	{
 		setupPrefix();
@@ -583,6 +604,19 @@ int main(int argc, char ** argv)
 				if (stoppedCount != 0)
 					return stoppedCount < 0 ? 1 : 0;
 			}
+
+			// The container the socket above finds runs for this prefix, but not in this
+			// process's PID namespace, so nothing here can end it: a container is ended through
+			// the processes of its pid namespace, or through launchd, and neither is visible.
+			// Saying so is better than claiming that there is no container.
+			if (g_mode == LAUNCHER_MODE_NONROOT && launcherPrefixSocketAnswers(prefix, SHELLSPAWN_SOCKPATH, 0))
+			{
+				fprintf(stderr, "A Darling container of %s is running outside this process's PID namespace (a Flatpak\n"
+					"application sandbox or a container), and this cannot stop it. Stop the run that started it,\n"
+					"or let the sandbox that owns it exit.\n", prefix);
+				return 1;
+			}
+
 			fprintf(stderr, "Darling container is not running\n");
 			return 1;
 		}
@@ -591,9 +625,6 @@ int main(int argc, char ** argv)
 		// with the user's ids means that, should the pid be reused after the
 		// check, the signal reaches nothing the user could not signal anyway.
 		dropPrivileges();
-
-		// TODO: when we have a working launchd,
-		// this is where we ask it to shut down nicely
 
 		char path_buf[128];
 		pid_t launchd_pid;
@@ -638,21 +669,36 @@ int main(int argc, char ** argv)
 						// PID reuse must not prolong the wait for this snapshot.
 						snprintf(path_buf, sizeof(path_buf), "/proc/%d", descendants[i]);
 						descendantFds[i] = open(path_buf, O_PATH | O_DIRECTORY | O_CLOEXEC);
-						if (descendantFds[i] < 0 && errno != ENOENT && errno != ESRCH)
+						if (descendantFds[i] >= 0)
+							continue;
+						if (errno == ENOENT || errno == ESRCH)
+							descendants[i] = 0; // gone already
+						else
 							snapshotComplete = false;
 					}
 				}
 			}
 		}
 
-		kill(launchd_pid, SIGKILL);
+		// Stopping halfway would leave a server without launchd, which nothing can use or replace.
+		signal(SIGINT, SIG_IGN);
+		signal(SIGTERM, SIG_IGN);
+		signal(SIGHUP, SIG_IGN);
+
+		// On SIGTERM launchd sends SIGTERM to its jobs, so that they can save their work, and exits
+		// when they are gone. A pid whose process has exited meanwhile is not signaled again.
+		kill(launchd_pid, SIGTERM);
+		if (!processExitsWithin(launchdFd, launchd_pid, SHUTDOWN_GRACE_MS))
+			kill(launchd_pid, SIGKILL);
 		for (int i = 0; i < descendantCount; i++)
 		{
-			if (descendants[i] != launchd_pid)
+			bool hasHandle = descendantFds != NULL && descendantFds[i] >= 0;
+
+			if (descendants[i] > 0 && descendants[i] != launchd_pid && (!hasHandle || faccessat(descendantFds[i], "stat", F_OK, 0) == 0))
 				kill(descendants[i], SIGKILL);
 		}
 		free(descendants);
-		bool stopped = kill(pidInit, SIGKILL) == 0 || errno == ESRCH;
+		bool stopped = processExitsWithin(serverFd, pidInit, 0) || kill(pidInit, SIGKILL) == 0 || errno == ESRCH;
 		if (!stopped)
 		{
 			fprintf(stderr, "Failed to shutdown Darling container: %s\n", strerror(errno));
@@ -752,51 +798,71 @@ int main(int argc, char ** argv)
 		char socketPath[4096];
 		
 		snprintf(socketPath, sizeof(socketPath), "%s"  SHELLSPAWN_SOCKPATH, prefix);
-		
-		// A stale socket in the user's prefix; remove it as the user, so that a
-		// prefix path changed under us cannot make root remove anything else.
-		useInvokingIds();
-		unlink(socketPath);
-		restoreRootIds();
-		
+
 		useInvokingIds();
 		g_prefixWasUsed = launcherPrefixWasUsed(prefix);
 		restoreRootIds();
 
-		setupWorkdir();
-		pidInit = spawnInitProcess();
-		putInitPid(pidInit);
+		// A container can be running for this prefix without being in this process's PID namespace:
+		// every Flatpak application sandbox gets a fresh one for each `flatpak run`, so the
+		// darlingserver the run before started is not in /proc here and the pid file it wrote names
+		// nothing, while the socket it made is in the prefix, which both sandboxes share. The
+		// non-root mode has no namespace to join, so a container that answers there is this
+		// prefix's container: it is used as it is, instead of starting a second one, which would
+		// take the prefix's sockets and its shared memory from the first. The root and rootless
+		// modes reach their container only by joining its namespaces, which needs the pid, so they
+		// keep starting one.
+		if (g_mode == LAUNCHER_MODE_NONROOT && launcherPrefixSocketAnswers(prefix, SHELLSPAWN_SOCKPATH, 0))
+		{
+			fprintf(stderr, "A Darling container of %s is running outside this process's PID namespace; using it\n", prefix);
+		}
+		else
+		{
+			// A stale socket in the user's prefix; remove it as the user, so that a
+			// prefix path changed under us cannot make root remove anything else.
+			useInvokingIds();
+			unlink(socketPath);
+			restoreRootIds();
 		
-		// Look for shellspawn's socket with the user's ids (access() checks the real uid, 0); nothing
-		// in the container can run without the server, so its exit ends the wait.
-		int serverStatus;
-		useInvokingIds();
-		enum launcher_socket_wait waited = launcherWaitForServerSocket(socketPath, pidInit, 60 * 1000, &serverStatus);
-		int waitError = errno;
-		restoreRootIds();
+			setupWorkdir();
+			pidInit = spawnInitProcess();
+			putInitPid(pidInit);
+		
+			// Look for shellspawn's socket with the user's ids (access() checks the real uid, 0); nothing
+			// in the container can run without the server, so its exit ends the wait.
+			int serverStatus;
+			useInvokingIds();
+			enum launcher_socket_wait waited = launcherWaitForServerSocket(socketPath, pidInit, 60 * 1000, &serverStatus);
+			int waitError = errno;
+			restoreRootIds();
 
-		if (waited == LAUNCHER_SOCKET_SERVER_EXITED)
-		{
-			reportServerExit("before shellspawn started in the container", serverStatus);
-			fprintf(stderr, "A launchd of this container may still be running; run 'darling shutdown' before trying again.\n");
-			return 1;
-		}
-		if (waited == LAUNCHER_SOCKET_WAIT_FAILED)
-		{
-			fprintf(stderr, "Cannot wait for darlingserver: %s\n", strerror(waitError));
-			return 1;
-		}
-		if (waited != LAUNCHER_SOCKET_READY)
-		{
-			fprintf(stderr, "Timed out waiting for shellspawn in container\n");
-			return 1;
+			if (waited == LAUNCHER_SOCKET_SERVER_EXITED)
+			{
+				reportServerExit("before shellspawn started in the container", serverStatus);
+				fprintf(stderr, "A launchd of this container may still be running; run 'darling shutdown' before trying again.\n");
+				return 1;
+			}
+			if (waited == LAUNCHER_SOCKET_WAIT_FAILED)
+			{
+				fprintf(stderr, "Cannot wait for darlingserver: %s\n", strerror(waitError));
+				return 1;
+			}
+			if (waited != LAUNCHER_SOCKET_READY)
+			{
+				fprintf(stderr, "Timed out waiting for shellspawn in container\n");
+				return 1;
+			}
 		}
 	}
+
 	unlockContainerStart(startLock);
+	unlockContainerStart(prefixLock);
 
 	// A container belongs to the mode that started it. Talking to the shellspawn of one started in
 	// another mode would give a shell with the wrong ids and mounts, so refuse and ask to stop it.
-	if (!privilegedMode())
+	// A container that only the socket above found has no pid here to examine: the non-root mode is
+	// the only one that uses it, and it has no ids or mounts of its own that could be wrong.
+	if (!privilegedMode() && pidInit != 0)
 		refuseContainerOfAnotherMode(pidInit);
 
 #if USE_LINUX_4_11_HACK
@@ -1855,6 +1921,15 @@ void missingSetuidRoot(void)
 	fprintf(stderr, "Sorry, the `%s' binary is not setuid root, which is mandatory.\n", path);
 	fprintf(stderr, "Darling needs this in order to create mount and PID namespaces and to perform mounts.\n");
 	fprintf(stderr, "Without it, set DARLING_ROOTLESS=1 to run in a user namespace of your own, or DARLING_NONROOT=1 to run without namespaces.\n");
+	{
+		struct launcher_flatpak_info flatpak;
+
+		// In a sandbox one of the two is not an option, and which one is worth saying here rather
+		// than leaving to the reader: flatpak's seccomp filter refuses unshare() and mount().
+		if (launcherStatusFlatpakInfo("/.flatpak-info", &flatpak))
+			fprintf(stderr, "This is a Flatpak application sandbox, where only DARLING_NONROOT=1 can work: the sandbox\n"
+				"refuses the namespaces and the mounts the root and rootless modes need.\n");
+	}
 }
 
 // Rootless mode, in the child that becomes darlingserver: a user namespace in which the user is the
@@ -2122,6 +2197,17 @@ static const char* statusContainerMode(long pid, uid_t invokingUser)
 	return st.st_uid == 0 ? "root" : NULL;
 }
 
+// Whether the image carries this guest architecture (the names come from launcherStatusFatSlices()).
+static bool statusHasSlice(const struct launcher_status_facts* facts, const char* slice)
+{
+	for (size_t i = 0; i < facts->sliceCount; ++i)
+	{
+		if (facts->slices[i] != NULL && strcmp(facts->slices[i], slice) == 0)
+			return true;
+	}
+	return false;
+}
+
 static void statusWriteHuman(FILE* out, const struct launcher_status_facts* facts)
 {
 	fprintf(out, "darling %s%s%s installed in %s\n",
@@ -2182,6 +2268,16 @@ static void statusWriteHuman(FILE* out, const struct launcher_status_facts* fact
 		facts->muvmAvailable ? "present" : "absent",
 		facts->fuseOverlayfsAvailable ? "usable" : "unusable");
 
+	if (facts->sandboxType != NULL)
+	{
+		fprintf(out, "sandbox: %s %s%s", facts->sandboxType,
+			facts->sandboxRuntimeRef ? "runtime " : "",
+			facts->sandboxAppId != NULL ? facts->sandboxAppId : "unidentified");
+		if (facts->sandboxVersion != NULL)
+			fprintf(out, " (flatpak %s)", facts->sandboxVersion);
+		fprintf(out, "%s\n", facts->sandboxMultiarch ? ", which allows the i386 architecture" : "");
+	}
+
 	for (size_t i = 0; i < facts->warningCount; ++i)
 		fprintf(out, "warning: %s\n", facts->warnings[i]);
 }
@@ -2202,9 +2298,12 @@ static int statusCommand(int argc, char** argv)
 	char pulseCookieBuffer[4200] = {0};
 	char pipewireSocketBuffer[4200] = {0};
 	char dbusSocketBuffer[4200] = {0};
+	char sandboxAppIdBuffer[160] = {0};
+	char sandboxInstanceIdBuffer[64] = {0};
+	char sandboxVersionBuffer[64] = {0};
 	const char* sliceList[LAUNCHER_STATUS_MAX_ITEMS];
 	const char* emulatorList[LAUNCHER_STATUS_MAX_ITEMS];
-	const char* warnings[4];
+	const char* warnings[6];
 	const char* imagePath = NULL;
 	size_t warningCount = 0;
 	struct stat st;
@@ -2275,6 +2374,38 @@ static int statusCommand(int argc, char** argv)
 	facts.binfmtMachoRegistered = launcherStatusBinftmMachoRegistered("/proc/sys/fs/binfmt_misc");
 	facts.muvmAvailable = launcherStatusInPath("muvm", getenv("PATH"));
 	facts.fuseOverlayfsAvailable = launcherStatusInPath("fuse-overlayfs", getenv("PATH")) && access("/dev/fuse", R_OK | W_OK) == 0;
+
+	// The sandbox the launcher runs in. flatpak writes /.flatpak-info for every process it starts,
+	// and it is the only thing that says so from inside one: what a sandbox really takes away (its
+	// seccomp filter and bubblewrap's --disable-userns, which refuse unshare() and mount() whatever
+	// the host allows) is not in a control file. What can be read is which sandbox this is and what
+	// it was granted, and the warnings below say what that means for this mode and for the guest.
+	{
+		struct launcher_flatpak_info flatpak;
+
+		if (launcherStatusFlatpakInfo("/.flatpak-info", &flatpak))
+		{
+			facts.sandboxType = "flatpak";
+			facts.sandboxRuntimeRef = flatpak.runtimeRef;
+			facts.sandboxMultiarch = flatpak.multiarch;
+
+			if (flatpak.appId[0] != '\0')
+			{
+				snprintf(sandboxAppIdBuffer, sizeof(sandboxAppIdBuffer), "%s", flatpak.appId);
+				facts.sandboxAppId = sandboxAppIdBuffer;
+			}
+			if (flatpak.instanceId[0] != '\0')
+			{
+				snprintf(sandboxInstanceIdBuffer, sizeof(sandboxInstanceIdBuffer), "%s", flatpak.instanceId);
+				facts.sandboxInstanceId = sandboxInstanceIdBuffer;
+			}
+			if (flatpak.version[0] != '\0')
+			{
+				snprintf(sandboxVersionBuffer, sizeof(sandboxVersionBuffer), "%s", flatpak.version);
+				facts.sandboxVersion = sandboxVersionBuffer;
+			}
+		}
+	}
 
 	// The bubblewrap the optional sandbox would look for, on the same fixed list darlingserver passes
 	// to BwrapSandbox::findBubblewrap(): what is reported here has to be what the container would get.
@@ -2437,6 +2568,10 @@ static int statusCommand(int argc, char** argv)
 		warnings[warningCount++] = "this host lets you create a user namespace but not use it (AppArmor); allow it for the darling launcher in a profile, or run with DARLING_NONROOT=1";
 	if (facts.prefix != NULL && !facts.prefixWritable)
 		warnings[warningCount++] = "the prefix is not writable by you";
+	if (facts.sandboxType != NULL && mode != LAUNCHER_MODE_NONROOT)
+		warnings[warningCount++] = "this is a Flatpak application sandbox, which refuses the namespaces and the mounts the root and rootless modes need; run with DARLING_NONROOT=1";
+	if (facts.sandboxType != NULL && !facts.sandboxMultiarch && statusHasSlice(&facts, "i386"))
+		warnings[warningCount++] = "the image carries an i386 slice, and this sandbox does not allow the i386 architecture, which flatpak calls multiarch (--allow=multiarch): 32-bit programs are answered with SIGSYS there";
 
 	facts.warnings = warningCount != 0 ? warnings : NULL;
 	facts.warningCount = warningCount;
@@ -2572,6 +2707,37 @@ int chooseFsMode(void)
 	return 1;
 }
 
+static int flockDescriptor(int fd)
+{
+	if (fd < 0)
+		return -1;
+	while (flock(fd, LOCK_EX) != 0)
+	{
+		if (errno != EINTR)
+		{
+			close(fd);
+			return -1;
+		}
+	}
+	return fd;
+}
+
+// Takes the lock that serializes looking at, creating and updating the prefix, so that launchers
+// started together on a new prefix don't see each other's half-made one. The lock is on the prefix
+// directory itself, which is created here if need be: a lock file in it would make it non-empty,
+// and so not a place for a new prefix. Returns the descriptor, or -1 if the directory cannot be
+// locked (what is wrong with it is then reported by checkPrefixDir() or setupPrefix()).
+int lockPrefix(void)
+{
+	int fd;
+
+	useInvokingIds();
+	mkdir(prefix, 0700);
+	fd = open(prefix, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	restoreRootIds();
+	return flockDescriptor(fd);
+}
+
 // Takes the lock that serializes starting the prefix's container, waiting for another launcher that
 // holds it. Returns the descriptor, or -1 if there is no lock file to be had (the start then goes on
 // without it, as before). The file stays in the prefix; the lock ends with the descriptor or the process.
@@ -2584,17 +2750,7 @@ int lockContainerStart(void)
 	useInvokingIds();
 	fd = open(path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
 	restoreRootIds();
-	if (fd < 0)
-		return -1;
-	while (flock(fd, LOCK_EX) != 0)
-	{
-		if (errno != EINTR)
-		{
-			close(fd);
-			return -1;
-		}
-	}
-	return fd;
+	return flockDescriptor(fd);
 }
 
 void unlockContainerStart(int fd)
@@ -3618,6 +3774,8 @@ static int prefixCreate(const char* path, bool json)
 		return 1;
 	}
 
+	int prefixLock = lockPrefix();
+
 	if (!checkPrefixDir())
 	{
 		setupPrefix();
@@ -3630,6 +3788,7 @@ static int prefixCreate(const char* path, bool json)
 	ensureGlobalPreferences();
 	ensureSharedTmpModes();
 	prefixAdoptMarker(path);
+	unlockContainerStart(prefixLock);
 
 	prefixGather(path, &facts);
 	if (json)

@@ -292,6 +292,24 @@ bool dirNodeIDToPath(uint32_t nodeID, std::string& path, const FSVolume* volume)
 	return false;
 }
 
+// The Finder information of the extended attribute is big-endian, and in an FSCatalogInfo it is in the byte order of the program: a FileInfo and
+// an ExtendedFileInfo, or for a folder a FolderInfo and an ExtendedFolderInfo. This turns the 32 bytes from one into the other.
+// Mojave 10.14.4, i386 and x86_64; test: tests/src/file_manager_finder_info.c.
+static void swapFinderInfo(uint8_t info[32], bool isFolder)
+{
+#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+	// The widths of the fields: type, creator, flags, location, reserved; four reserved, flags, reserved, put away folder
+	static const uint8_t file[] = { 4, 4, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 4 };
+	// Window bounds, flags, location, reserved; scroll position, reserved, flags, reserved, put away folder
+	static const uint8_t folder[] = { 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 4, 2, 2, 4 };
+	const uint8_t* widths = isFolder ? folder : file;
+	const size_t count = isFolder ? sizeof(folder) : sizeof(file);
+
+	for (size_t i = 0; i < count; info += widths[i++])
+		std::reverse(info, info + widths[i]);
+#endif
+}
+
 OSStatus FSGetCatalogInfo(const FSRef* ref, uint32_t infoBits, FSCatalogInfo* infoOut, HFSUniStr255* nameOut, FSSpecPtr fsspec, FSRef* parentDir)
 {
 	std::string path;
@@ -304,6 +322,10 @@ OSStatus FSGetCatalogInfo(const FSRef* ref, uint32_t infoBits, FSCatalogInfo* in
 		// The name is the item's own name (the last path component), counted in UTF-16 units.
 		size_t slash = path.find_last_of('/');
 		std::string leaf = (slash == std::string::npos || slash + 1 == path.length()) ? path : path.substr(slash + 1);
+		// QUIRK: the name is the HFS name, with a slash where the BSD name has a colon. Not documented.
+		// Evidence: black-box observation on macOS 10.14.4 (tier 2).
+		// Test: tests/src/file_manager_unicode.c (test_quirk_names_swap_slash_and_colon)
+		leaf = hfsNameOfBSDName(leaf);
 		CFStringRef cfstr = CFStringCreateWithCString(NULL, leaf.c_str(), kCFStringEncodingUTF8);
 
 		nameOut->length = 0;
@@ -412,8 +434,9 @@ OSStatus FSGetCatalogInfo(const FSRef* ref, uint32_t infoBits, FSCatalogInfo* in
 			// the attribute has zeros.
 			uint8_t raw[32];
 			memset(raw, 0, sizeof(raw));
-			if (getxattr(path.c_str(), "com.apple.FinderInfo", raw, sizeof(raw), 0, 0) < 0)
+			if (fsGetxattrOrSidecar(path, "com.apple.FinderInfo", raw, sizeof(raw)) < 0)
 				memset(raw, 0, sizeof(raw));
+			swapFinderInfo(raw, S_ISDIR(st.st_mode));
 			if (infoBits & kFSCatInfoFinderInfo)
 				memcpy(infoOut->finderInfo, raw, 16);
 			if (infoBits & kFSCatInfoFinderXInfo)
@@ -447,10 +470,31 @@ OSErr FSSetCatalogInfo(const FSRef* ref, FSCatalogInfoBitmap whichInfo, const FS
 	if (!FSRefMakePath(ref, path))
 		return fnfErr;
 
-	// Only the POSIX permissions are applied; other catalog fields have no Linux equivalent here.
+	// The POSIX permissions and the Finder information are applied; other catalog fields have no Linux equivalent here.
 	if (catalogInfo && (whichInfo & kFSCatInfoPermissions))
 	{
 		if (::chmod(path.c_str(), catalogInfo->permissions.mode & 07777) != 0)
+			return fsSpecError(errno);
+	}
+	if (catalogInfo && (whichInfo & (kFSCatInfoFinderInfo | kFSCatInfoFinderXInfo)))
+	{
+		uint8_t raw[32], given[32];
+		struct stat st;
+
+		if (::stat(path.c_str(), &st) != 0)
+			return fsSpecError(errno);
+		memset(raw, 0, sizeof(raw));
+		if (fsGetxattrOrSidecar(path, "com.apple.FinderInfo", raw, sizeof(raw)) < 0 && errno != ENOATTR)
+			return fsSpecError(errno);
+		memcpy(given, catalogInfo->finderInfo, 16);
+		memcpy(given + 16, catalogInfo->extFinderInfo, 16);
+		swapFinderInfo(given, S_ISDIR(st.st_mode));
+		// the half that is not asked for stays as it is
+		if (whichInfo & kFSCatInfoFinderInfo)
+			memcpy(raw, given, 16);
+		if (whichInfo & kFSCatInfoFinderXInfo)
+			memcpy(raw + 16, given + 16, 16);
+		if (::setxattr(path.c_str(), "com.apple.FinderInfo", raw, sizeof(raw), 0, 0) != 0)
 			return fsSpecError(errno);
 	}
 
@@ -770,6 +814,7 @@ struct OpenFork
 	std::vector<uint8_t> data;
 	SInt64 position = 0; // current mark of an in-memory (resource) fork; a data fork uses the fd offset
 	bool dirty = false; // an in-memory fork that has been written to and not stored yet
+	bool resourceFile = false; // the access path of a file the Resource Manager has open, under its reference number (adoptResourceFile)
 };
 
 static std::map<FSIORefNum, OpenFork> g_openForks;
@@ -881,10 +926,42 @@ OSErr FSOpenFork(const FSRef* ref, UniCharCount forkNameLength, const UniChar* f
 	return noErr;
 }
 
+// An open resource file is an open access path to its fork as well: the reference number the Resource Manager gives a file is the file
+// reference number of that path (Inside Macintosh: More Macintosh Toolbox, "Resource Manager", "Resource File Reference Numbers"), so a
+// program may read the fork with the File Manager through it (Read, SetFPos, GetEOF and GetFPos on CurApRefNum; Inside Macintosh: Files).
+// The Resource Manager reads its files whole, so the first such call makes the path here: the fork's bytes as the file has them now,
+// read-only, with a mark of its own, kept until the Resource Manager closes the file.
+static void adoptResourceFile(FSIORefNum refNum)
+{
+	{
+		std::lock_guard<std::mutex> lock(g_openForksLock);
+		if (g_openForks.count(refNum))
+			return;
+	}
+	OpenFork fork;
+	int64_t forkLength;
+	if (!_ResourceFileForRefNum(refNum, &fork.path, &fork.resourceFork, &fork.permissions, &forkLength) ||
+		!_ResourceFileForkContents(refNum, &fork.data))
+		return;
+	fork.permissions = fsRdPerm;
+	fork.resourceFile = true;
+	std::lock_guard<std::mutex> lock(g_openForksLock);
+	g_openForks.emplace(refNum, std::move(fork));
+}
+
+void _FSResourceFileClosed(FSIORefNum refNum)
+{
+	std::lock_guard<std::mutex> lock(g_openForksLock);
+	auto it = g_openForks.find(refNum);
+	if (it != g_openForks.end() && it->second.resourceFile)
+		g_openForks.erase(it);
+}
+
 OSErr FSGetForkSize(FSIORefNum forkRefNum, SInt64* forkSize)
 {
 	if (!forkSize)
 		return paramErr;
+	adoptResourceFile(forkRefNum);
 
 	std::lock_guard<std::mutex> lock(g_openForksLock);
 	auto it = g_openForks.find(forkRefNum);
@@ -934,7 +1011,8 @@ OSErr FSCloseFork(FSIORefNum forkRefNum)
 	{
 		std::lock_guard<std::mutex> lock(g_openForksLock);
 		auto it = g_openForks.find(forkRefNum);
-		if (it != g_openForks.end())
+		// the path of an open resource file is closed with the file, below
+		if (it != g_openForks.end() && !it->second.resourceFile)
 		{
 			if (it->second.fd != -1)
 				::close(it->second.fd);
@@ -1009,6 +1087,78 @@ OSErr PBCloseForkSync(FSForkIOParam *paramBlock)
 		return paramErr;
 	return paramBlock->ioResult = FSCloseFork(paramBlock->forkRefNum);
 }
+
+// The size, the position, flushing and allocating, as the FS calls of the same name do them (File Manager Reference): the size and
+// the position are in positionOffset, the amount allocated in allocationAmount
+OSErr PBGetForkSizeSync(FSForkIOParam *paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	return paramBlock->ioResult = FSGetForkSize(paramBlock->forkRefNum, &paramBlock->positionOffset);
+}
+
+OSErr PBSetForkSizeSync(FSForkIOParam *paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	return paramBlock->ioResult = FSSetForkSize(paramBlock->forkRefNum, paramBlock->positionMode, paramBlock->positionOffset);
+}
+
+OSErr PBGetForkPositionSync(FSForkIOParam *paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	return paramBlock->ioResult = FSGetForkPosition(paramBlock->forkRefNum, &paramBlock->positionOffset);
+}
+
+OSErr PBSetForkPositionSync(FSForkIOParam *paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	return paramBlock->ioResult = FSSetForkPosition(paramBlock->forkRefNum, paramBlock->positionMode, paramBlock->positionOffset);
+}
+
+OSErr PBFlushForkSync(FSForkIOParam *paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	return paramBlock->ioResult = FSFlushFork(paramBlock->forkRefNum);
+}
+
+OSErr PBAllocateForkSync(FSForkIOParam *paramBlock)
+{
+	UInt64 actual = 0;
+	if (!paramBlock)
+		return paramErr;
+	OSErr err = FSAllocateFork(paramBlock->forkRefNum, paramBlock->allocationFlags, paramBlock->positionMode, paramBlock->positionOffset,
+		paramBlock->allocationAmount, &actual);
+	paramBlock->allocationAmount = actual;
+	return paramBlock->ioResult = err;
+}
+
+// The Async forms do the work before they return (the File Manager's Async calls here complete at once) and run the completion
+// routine with the parameter block
+#define FORK_ASYNC(name) \
+	void name##Async(FSForkIOParam *paramBlock) \
+	{ \
+		if (!paramBlock) \
+			return; \
+		name##Sync(paramBlock); \
+		if (paramBlock->ioCompletion) \
+			((void (*)(void*)) paramBlock->ioCompletion)(paramBlock); \
+	}
+FORK_ASYNC(PBOpenFork)
+FORK_ASYNC(PBReadFork)
+FORK_ASYNC(PBWriteFork)
+FORK_ASYNC(PBIterateForks)
+FORK_ASYNC(PBCloseFork)
+FORK_ASYNC(PBGetForkSize)
+FORK_ASYNC(PBSetForkSize)
+FORK_ASYNC(PBGetForkPosition)
+FORK_ASYNC(PBSetForkPosition)
+FORK_ASYNC(PBFlushFork)
+FORK_ASYNC(PBAllocateFork)
+#undef FORK_ASYNC
 
 OSErr PBGetCatalogInfoSync(FSRefParam *paramBlock)
 {
@@ -1106,6 +1256,7 @@ OSErr FSGetForkPosition(FSIORefNum forkRefNum, SInt64* position)
 {
 	if (!position)
 		return paramErr;
+	adoptResourceFile(forkRefNum);
 
 	std::lock_guard<std::mutex> lock(g_openForksLock);
 	auto it = g_openForks.find(forkRefNum);
@@ -1124,6 +1275,7 @@ OSErr FSGetForkPosition(FSIORefNum forkRefNum, SInt64* position)
 // Test: tests/src/file_manager_iterators.c (fork position tests)
 OSErr FSSetForkPosition(FSIORefNum forkRefNum, UInt16 positionMode, SInt64 positionOffset)
 {
+	adoptResourceFile(forkRefNum);
 	std::lock_guard<std::mutex> lock(g_openForksLock);
 	auto it = g_openForks.find(forkRefNum);
 	if (it == g_openForks.end())
@@ -1303,6 +1455,7 @@ OSErr FSReadFork(FSIORefNum forkRefNum, UInt16 positionMode, SInt64 positionOffs
 	if (actualCount)
 		*actualCount = 0;
 
+	adoptResourceFile(forkRefNum);
 	std::lock_guard<std::mutex> lock(g_openForksLock);
 	auto it = g_openForks.find(forkRefNum);
 	if (it == g_openForks.end())
@@ -2176,9 +2329,8 @@ extern "C" OSStatus FSMoveObjectSync(const FSRef *source, const FSRef *destinati
 }
 
 
-// Converts a UTF-16 name as taken by the FS*Unicode calls to the UTF-8 name of a directory entry.
-// A slash cannot appear in a Linux name, so (as HFS+ names are) a slash in the name stands for a colon when
-// creating; see FSCreateFileUnicode.
+// Converts a UTF-16 name as taken by the FS*Unicode calls to UTF-8. These names are HFS names, in which the slash is
+// a character like any other and the colon is not one; the BSD name has the two swapped (bsdNameOfHFSName).
 static bool unicodeNameToUTF8(UniCharCount length, const UniChar* name, std::string& out)
 {
 	CFStringRef str = CFStringCreateWithCharacters(NULL, name, length);
@@ -2195,10 +2347,10 @@ static bool unicodeNameToUTF8(UniCharCount length, const UniChar* name, std::str
 	return ok;
 }
 
-// QUIRK: FSCreateFileUnicode stores a slash in the requested name as a colon, fails with errFSMissingName for an
-// empty name and with dupFNErr for an existing one.
-// Not documented. Evidence: black-box observation on macOS 26.7.3 (tier 2).
-// Test: tests/src/file_manager_unicode.c (test_quirk_create_file_slash_becomes_colon)
+// QUIRK: FSCreateFileUnicode stores a slash in the requested name as a colon, fails with bdNamErr for a name
+// containing a colon, with errFSMissingName for an empty name and with dupFNErr for an existing one.
+// Not documented. Evidence: black-box observation on macOS 10.14.4 and 26.7.3 (tier 2).
+// Test: tests/src/file_manager_unicode.c (test_quirk_create_file_slash_becomes_colon, test_quirk_names_swap_slash_and_colon)
 extern "C" OSErr FSCreateFileUnicode(const FSRef* parentRef, UniCharCount nameLength, const UniChar* name,
 	FSCatalogInfoBitmap whichInfo, const FSCatalogInfo* catalogInfo, FSRef* newRef, FSSpecPtr newSpec)
 {
@@ -2214,10 +2366,10 @@ extern "C" OSErr FSCreateFileUnicode(const FSRef* parentRef, UniCharCount nameLe
 		return errFSNameTooLong;
 	if (!FSRefMakePath(parentRef, dir))
 		return fnfErr;
-	if (!unicodeNameToUTF8(nameLength, name, leaf))
+	if (!unicodeNameToUTF8(nameLength, name, leaf) || leaf.find(':') != std::string::npos)
 		return bdNamErr;
 
-	std::replace(leaf.begin(), leaf.end(), '/', ':');
+	leaf = bsdNameOfHFSName(leaf);
 
 	struct stat st;
 	if (stat(dir.c_str(), &st) != 0)
@@ -2260,9 +2412,9 @@ extern "C" OSErr FSCreateFileUnicode(const FSRef* parentRef, UniCharCount nameLe
 	return noErr;
 }
 
-// QUIRK: FSMakeFSRefUnicode answers the parent itself for an empty name, bdNamErr for a name containing a colon
-// or equal to "..", and fnfErr for a name containing a slash.
-// Not documented. Evidence: black-box observation on macOS 26.7.3 (tier 2).
+// QUIRK: FSMakeFSRefUnicode answers the parent itself for an empty name and bdNamErr for a name containing a colon
+// or equal to ".."; a slash in the name is a colon in the BSD name, not a separator of folders.
+// Not documented. Evidence: black-box observation on macOS 10.14.4 and 26.7.3 (tier 2).
 // Test: tests/src/file_manager_unicode.c (test_quirk_make_fsref_special_names)
 extern "C" OSStatus FSMakeFSRefUnicode(const FSRef* parentRef, UniCharCount nameLength, const UniChar* name,
 	TextEncoding textEncodingHint, FSRef* newRef)
@@ -2294,8 +2446,7 @@ extern "C" OSStatus FSMakeFSRefUnicode(const FSRef* parentRef, UniCharCount name
 		return bdNamErr;
 	if (leaf.find(':') != std::string::npos || leaf == "..")
 		return bdNamErr;
-	if (leaf.find('/') != std::string::npos)
-		return fnfErr;
+	leaf = bsdNameOfHFSName(leaf);
 
 	std::string path = dir;
 	if (path.back() != '/')
@@ -2466,7 +2617,7 @@ bool fsSpecPath(const FSSpec* spec, std::string& path)
 		return false;
 	if (path.empty() || path.back() != '/')
 		path += '/';
-	path += hfsNameToUTF8(spec->name + 1, spec->name[0]);
+	path += bsdNameOfHFSName(hfsNameToUTF8(spec->name + 1, spec->name[0]));
 	return true;
 }
 
@@ -2488,7 +2639,7 @@ OSErr fsSpecForPath(const std::string& path, FSSpec* spec)
 			return noErr;
 		}
 	}
-	const std::string name = utf8ToHFSName(leaf);
+	const std::string name = utf8ToHFSName(hfsNameOfBSDName(leaf));
 	if (name.empty() || name.size() > sizeof(spec->name) - 1)
 		return bdNamErr;
 	if (::stat(parent.c_str(), &st) != 0 || !S_ISDIR(st.st_mode))
@@ -2555,17 +2706,23 @@ OSErr FSMakeFSSpec(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileNa
 			return fnfErr;
 	}
 	const std::string leafName = nameLength == 0 ? std::string()
-		: utf8Name ? std::string((const char*) fileName + 1, nameLength) : hfsNameToUTF8(fileName + 1, nameLength);
+		: utf8Name ? std::string((const char*) fileName + 1, nameLength)
+		: fullPath ? hfsNameToUTF8(fileName + 1, nameLength) : bsdNameOfHFSName(hfsNameToUTF8(fileName + 1, nameLength));
 	if (fullPath)
 		path = leafName;	// a full path
 	else
 	{
 		path = dir;
-		if (nameLength > 0)
+		if (nameLength > 0 && utf8Name)
 		{
 			if (path.empty() || path.back() != '/')
 				path += '/';
 			path += leafName;
+		}
+		else if (nameLength > 0)
+		{
+			// names are compared without regard to case (fsChildPath)
+			path = fsChildPath(dir, hfsNameToUTF8(fileName + 1, nameLength));
 		}
 	}
 	while (path.size() > 1 && path.back() == '/')
@@ -2589,7 +2746,7 @@ OSErr FSMakeFSSpec(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileNa
 	}
 	if (::stat(parent.c_str(), &st) != 0 || !S_ISDIR(st.st_mode))
 		return dirNFErr;
-	const std::string name = utf8ToHFSName(leaf);
+	const std::string name = utf8ToHFSName(hfsNameOfBSDName(leaf));
 	if (name.size() > sizeof(spec->name) - 1)
 		return bdNamErr;
 

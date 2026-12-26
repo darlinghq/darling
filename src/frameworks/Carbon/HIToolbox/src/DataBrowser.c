@@ -38,6 +38,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "ControlsInternal.h"
+#include "darling-ustring.h"
 
 enum {
 	kStateTag = 'stat',
@@ -1154,7 +1155,7 @@ static void drawLine(CGContextRef ctx, CFStringRef text, CGRect r, bool white, b
 
 	if (width > r.size.width)
 	{
-		CFAttributedStringRef dots = CFAttributedStringCreate(NULL, CFSTR("\u2026"), attributes);
+		CFAttributedStringRef dots = CFAttributedStringCreate(NULL, DARLING_CFSTR("\u2026"), attributes);
 
 		token = CTLineCreateWithAttributedString(dots);
 		shown = CTLineCreateTruncatedLine(line, r.size.width, kCTLineTruncationEnd, token);

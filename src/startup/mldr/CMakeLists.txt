@@ -23,6 +23,7 @@ set(mldr_sources
 	socket_bitmap.c
 	image_protection.c
 	interpreter_path.c
+	dylinker_path.c
 	fat_slice.c
 	exec_target.c
 	emu/emu_external.c
@@ -39,6 +40,22 @@ set(mldr_sources
 
 if (NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
 	list(APPEND mldr_sources cpu_caps_x86.c)
+endif()
+
+# The PipeWire client as a host library, libdarling-pwclient.so: CoreAudio of every architecture uses it through
+# libdarling-pwclient.dylib, the i386 and ppc slices through the host library bridge (emu/hostlib/pwclient.hostlib).
+if (HAVE_PIPEWIRE_AUDIO)
+	add_library(darling-pwclient-elf SHARED
+		${CMAKE_SOURCE_DIR}/src/libpipewire/pipe_client.c
+		${CMAKE_SOURCE_DIR}/src/libpipewire/pipe_volume.c
+		${CMAKE_SOURCE_DIR}/src/libpipewire/pipe_audio_info.c)
+	set_target_properties(darling-pwclient-elf PROPERTIES OUTPUT_NAME "darling-pwclient")
+	target_include_directories(darling-pwclient-elf PRIVATE ${CMAKE_SOURCE_DIR}/src/libpipewire/include
+		${PIPEWIRE_INCLUDE_DIR} ${PC_PIPEWIRE_INCLUDE_DIRS})
+	target_compile_definitions(darling-pwclient-elf PRIVATE _GNU_SOURCE)
+	target_link_libraries(darling-pwclient-elf PRIVATE ${PIPEWIRE_ELF_LIBRARY})
+	target_link_options(darling-pwclient-elf PRIVATE -Wl,--no-undefined)
+	install(TARGETS darling-pwclient-elf DESTINATION libexec/darling/lib)
 endif()
 
 add_subdirectory(host-heif)
@@ -75,7 +92,7 @@ if (DARLING_EMU_GUESTS)
 		emu/hostlib/gen/wayland_egl.c
 		emu/hostlib/gen/xkbcommon.c
 		emu/hostlib/gen/pulse.c
-		emu/hostlib/gen/pipewire.c
+		emu/hostlib/gen/pipewire.c emu/hostlib/gen/pwclient.c
 		emu/hostlib/gen/ffmpeg.c
 		emu/hostlib/gen/ffmpeg8.c
 		emu/hostlib/gen/ffmpeg7.c
@@ -84,6 +101,7 @@ if (DARLING_EMU_GUESTS)
 		emu/hostlib/gen/heif.c
 		emu/hostlib/gen/svg.c
 		emu/hostlib/gen/sane.c
+		emu/hostlib/gen/GL.c
 		emu/emu_hostlib_x11.c
 		emu/emu_hostlib32.c
 		emu/emu_hostlib32_thunks.c
@@ -194,6 +212,10 @@ add_executable(mldr_interpreter_path_test ${CMAKE_SOURCE_DIR}/tests/mldr/interpr
 target_include_directories(mldr_interpreter_path_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME mldr_interpreter_path COMMAND mldr_interpreter_path_test)
 
+add_executable(mldr_dylinker_path_test ${CMAKE_SOURCE_DIR}/tests/mldr/dylinker_path.c dylinker_path.c fat_slice.c)
+target_include_directories(mldr_dylinker_path_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME mldr_dylinker_path COMMAND mldr_dylinker_path_test)
+
 add_executable(mldr_fat_slice_test ${CMAKE_SOURCE_DIR}/tests/mldr/fat_slice.c fat_slice.c)
 target_include_directories(mldr_fat_slice_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME mldr_fat_slice COMMAND mldr_fat_slice_test)
@@ -253,7 +275,7 @@ add_executable(mldr_tsd_rewrite_test ${CMAKE_SOURCE_DIR}/tests/mldr/tsd_rewrite.
 target_include_directories(mldr_tsd_rewrite_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME mldr_tsd_rewrite COMMAND mldr_tsd_rewrite_test)
 
-add_executable(mldr_segment_mapping_test ${CMAKE_SOURCE_DIR}/tests/mldr/segment_mapping.c exec_policy.c tsd_rewrite.c)
+add_executable(mldr_segment_mapping_test ${CMAKE_SOURCE_DIR}/tests/mldr/segment_mapping.c exec_policy.c tsd_rewrite.c dylinker_path.c fat_slice.c)
 target_include_directories(mldr_segment_mapping_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME mldr_segment_mapping COMMAND mldr_segment_mapping_test)
 
@@ -410,6 +432,63 @@ if (DARLING_EMU_GUESTS)
 	target_link_libraries(mldr_emu_hostlib32_indeterminate_ptr_test PRIVATE ${CMAKE_DL_LIBS} m)
 	add_test(NAME mldr_emu_hostlib32_indeterminate_ptr COMMAND mldr_emu_hostlib32_indeterminate_ptr_test)
 
+	# a string of a file that a host library has mapped above 4 GiB, with the host heap below it
+	add_executable(mldr_emu_hostlib32_mapped_string_test
+		${CMAKE_SOURCE_DIR}/tests/mldr/emu_hostlib32_mapped_string.c
+		emu/emu_x11_thunks.c emu/emu_dlsym32.c emu/emu_dlsym32_sigs.c emu/emu_dlsym32_gl_sigs.c emu/emu_guest_alloc32.c
+		emu/emu_hostobj32.c emu/emu_x11_layout.c emu/emu_lowheap32.c ${MLDR_EMU_HOSTLIB_SOURCES})
+	if (CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
+		target_sources(mldr_emu_hostlib32_mapped_string_test PRIVATE emu/emu_aapcs64_invoke.S)
+	else()
+		target_sources(mldr_emu_hostlib32_mapped_string_test PRIVATE emu/emu_sysv64_invoke.S
+			emu/emu_hostlib32_x86_64.S)
+	endif()
+	target_include_directories(mldr_emu_hostlib32_mapped_string_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_compile_options(mldr_emu_hostlib32_mapped_string_test PRIVATE -pthread)
+	target_link_options(mldr_emu_hostlib32_mapped_string_test PRIVATE -pthread
+		-Wl,--dynamic-list=${CMAKE_CURRENT_SOURCE_DIR}/emu/lowheap.dynlist)
+	target_link_libraries(mldr_emu_hostlib32_mapped_string_test PRIVATE ${CMAKE_DL_LIBS} m)
+	add_test(NAME mldr_emu_hostlib32_mapped_string COMMAND mldr_emu_hostlib32_mapped_string_test)
+
+	# Wayland and xkbcommon opaque handles above 4 GiB with lowheap32 disabled
+	add_library(mldr_mock_wl SHARED ${CMAKE_SOURCE_DIR}/tests/mldr/emu_hostlib32_wayland_handles.c)
+	target_compile_definitions(mldr_mock_wl PRIVATE MOCK_WL_LIB=1)
+	add_executable(mldr_emu_hostlib32_wayland_handles_test
+		${CMAKE_SOURCE_DIR}/tests/mldr/emu_hostlib32_wayland_handles.c
+		emu/emu_x11_thunks.c emu/emu_dlsym32.c emu/emu_dlsym32_sigs.c emu/emu_dlsym32_gl_sigs.c emu/emu_guest_alloc32.c
+		emu/emu_hostobj32.c emu/emu_x11_layout.c emu/emu_lowheap32.c ${MLDR_EMU_HOSTLIB_SOURCES})
+	if (CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
+		target_sources(mldr_emu_hostlib32_wayland_handles_test PRIVATE emu/emu_aapcs64_invoke.S)
+	else()
+		target_sources(mldr_emu_hostlib32_wayland_handles_test PRIVATE emu/emu_sysv64_invoke.S
+			emu/emu_hostlib32_x86_64.S)
+	endif()
+	target_include_directories(mldr_emu_hostlib32_wayland_handles_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_compile_options(mldr_emu_hostlib32_wayland_handles_test PRIVATE -pthread)
+	target_link_options(mldr_emu_hostlib32_wayland_handles_test PRIVATE -pthread
+		-Wl,--dynamic-list=${CMAKE_CURRENT_SOURCE_DIR}/emu/lowheap.dynlist)
+	target_link_libraries(mldr_emu_hostlib32_wayland_handles_test PRIVATE mldr_mock_wl ${CMAKE_DL_LIBS} m)
+	add_test(NAME mldr_emu_hostlib32_wayland_handles COMMAND mldr_emu_hostlib32_wayland_handles_test)
+	set_tests_properties(mldr_emu_hostlib32_wayland_handles PROPERTIES
+		ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:mldr_mock_wl>")
+	# XIQueryDevice polymorphic XIAnyClassInfo* and EMU_HL_F_SAME host-heap pointers above 4 GiB with lowheap32 disabled
+	add_executable(mldr_emu_hostlib32_xi_classes_test
+		${CMAKE_SOURCE_DIR}/tests/mldr/emu_hostlib32_xi_classes.c
+		emu/emu_x11_thunks.c emu/emu_dlsym32.c emu/emu_dlsym32_sigs.c emu/emu_dlsym32_gl_sigs.c emu/emu_guest_alloc32.c
+		emu/emu_hostobj32.c emu/emu_x11_layout.c emu/emu_lowheap32.c ${MLDR_EMU_HOSTLIB_SOURCES})
+	if (CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
+		target_sources(mldr_emu_hostlib32_xi_classes_test PRIVATE emu/emu_aapcs64_invoke.S)
+	else()
+		target_sources(mldr_emu_hostlib32_xi_classes_test PRIVATE emu/emu_sysv64_invoke.S
+			emu/emu_hostlib32_x86_64.S)
+	endif()
+	target_include_directories(mldr_emu_hostlib32_xi_classes_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_compile_options(mldr_emu_hostlib32_xi_classes_test PRIVATE -pthread)
+	target_link_options(mldr_emu_hostlib32_xi_classes_test PRIVATE -pthread
+		-Wl,--dynamic-list=${CMAKE_CURRENT_SOURCE_DIR}/emu/lowheap.dynlist)
+	target_link_libraries(mldr_emu_hostlib32_xi_classes_test PRIVATE ${CMAKE_DL_LIBS} m)
+	add_test(NAME mldr_emu_hostlib32_xi_classes COMMAND mldr_emu_hostlib32_xi_classes_test)
+
 	# the host functions of the signature table a big-endian guest may call (string arguments) and may not (other pointers)
 	add_executable(mldr_emu_dlsym32_string_args_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_dlsym32_string_args.c
 		emu/emu_x11_thunks.c emu/emu_dlsym32.c emu/emu_dlsym32_sigs.c emu/emu_dlsym32_gl_sigs.c emu/emu_guest_alloc32.c
@@ -441,8 +520,8 @@ if (DARLING_EMU_GUESTS)
 			emu/hostlib/gen/XRandR.c emu/hostlib/gen/Xi.c emu/hostlib/gen/Xcursor.c emu/hostlib/gen/Xext.c
 			emu/hostlib/gen/xkbfile.c emu/hostlib/gen/EGL.c emu/hostlib/gen/dbus.c
 			emu/hostlib/gen/wayland_client.c emu/hostlib/gen/wayland_cursor.c emu/hostlib/gen/wayland_egl.c
-			emu/hostlib/gen/xkbcommon.c emu/hostlib/gen/pulse.c emu/hostlib/gen/pipewire.c
-			emu/hostlib/gen/ffmpeg.c emu/hostlib/gen/ffmpeg8.c emu/hostlib/gen/ffmpeg7.c emu/hostlib/gen/ffmpeg6.c emu/hostlib/gen/m68k.c emu/hostlib/gen/heif.c emu/hostlib/gen/svg.c emu/hostlib/gen/sane.c)
+			emu/hostlib/gen/xkbcommon.c emu/hostlib/gen/pulse.c emu/hostlib/gen/pipewire.c emu/hostlib/gen/pwclient.c
+			emu/hostlib/gen/ffmpeg.c emu/hostlib/gen/ffmpeg8.c emu/hostlib/gen/ffmpeg7.c emu/hostlib/gen/ffmpeg6.c emu/hostlib/gen/m68k.c emu/hostlib/gen/heif.c emu/hostlib/gen/svg.c emu/hostlib/gen/sane.c emu/hostlib/gen/GL.c)
 		target_include_directories(mldr_emu_hostlib_layout_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
 			${FREETYPE_INCLUDE_DIRS} ${PNG_INCLUDE_DIRS} ${JPEG_INCLUDE_DIRS} ${GIF_INCLUDE_DIRS} ${TIFF_INCLUDE_DIRS}
 			${MLDR_TEST_FONTCONFIG_INCLUDE_DIRS})
@@ -464,7 +543,7 @@ if (DARLING_EMU_GUESTS)
 
 	# the i386 loader path: loader.c and stack.c on an i386 Mach-O, with the guest allocator and the commpage
 	add_executable(mldr_i386_loader_test ${CMAKE_SOURCE_DIR}/tests/mldr/i386_loader.c exec_policy.c commpage.c
-		emu/emu_space32.c emu/emu_guest_alloc32.c emu/emu_elfcalls32.c emu/emu_hostobj32.c macho_swap.c)
+		emu/emu_space32.c emu/emu_guest_alloc32.c emu/emu_elfcalls32.c emu/emu_hostobj32.c macho_swap.c dylinker_path.c fat_slice.c)
 	target_include_directories(mldr_i386_loader_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/tests/mldr)
 	target_compile_options(mldr_i386_loader_test PRIVATE -pthread)
 	target_link_options(mldr_i386_loader_test PRIVATE -pthread)
@@ -523,7 +602,8 @@ if (WITH_DYNARMIC)
 	add_subdirectory(emu/arm64)
 	target_include_directories(mldr PRIVATE ${FFMPEG_INCLUDE_DIR})
 	target_sources(mldr PRIVATE emu/arm64/emu_arm64.c emu/arm64/emu_arm64_signals.c emu/arm64/emu_arm64_vm.c
-		emu/arm64/emu_arm64_hostlib.c)
+		emu/arm64/emu_arm64_hostlib.c emu/arm64/emu_arm64_hostcall.c emu/arm64/emu_arm64_sysv.S
+		emu/arm64/emu_arm64_syscalls.c)
 	target_link_libraries(mldr PRIVATE atomic)
 endif()
 
@@ -814,6 +894,13 @@ target_compile_options(mldr_layout_retry_test PRIVATE -ffunction-sections -fdata
 target_link_options(mldr_layout_retry_test PRIVATE -Wl,--gc-sections)
 add_test(NAME mldr_layout_retry COMMAND mldr_layout_retry_test)
 set_tests_properties(mldr_layout_retry PROPERTIES TIMEOUT 15)
+
+add_executable(mldr_special_env_test ${CMAKE_SOURCE_DIR}/tests/mldr/special_env.c dylinker_path.c fat_slice.c)
+add_dependencies(mldr_special_env_test generate_dserver_rpc_wrappers rtsig_h)
+target_include_directories(mldr_special_env_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(mldr_special_env_test PRIVATE -ffunction-sections -fdata-sections)
+target_link_options(mldr_special_env_test PRIVATE -Wl,--gc-sections)
+add_test(NAME mldr_special_env COMMAND mldr_special_env_test)
 
 add_executable(mldr_macho_swap_test ${CMAKE_SOURCE_DIR}/tests/mldr/macho_swap.c macho_swap.c)
 target_include_directories(mldr_macho_swap_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

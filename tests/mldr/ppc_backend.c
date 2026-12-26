@@ -10,7 +10,8 @@
 // its own context; a core that does not exist is a failure. The core is the one DARLING_PPC_CORE names, so ctest runs
 // the whole test once for each. Code that is rewritten is seen through darling_ppc_protect and darling_ppc_invalidate,
 // as mldr reports it: a page reported read-only runs without a check that its code changed, so a core that translates
-// keeps the old code until the range is invalidated.
+// keeps the old code until the range is invalidated. mldr's copies of guest memory (darling_ppc_copy) fail with EFAULT
+// where the memory is not there or not writable, on any thread.
 #include <pthread.h>
 #include <signal.h>
 #include <errno.h>
@@ -28,6 +29,7 @@ uint32_t darling_ppc_abi_version(void);
 void darling_ppc_run(struct emu_ppc_cpu* cpu, const struct emu_ppc_host_ops* ops);
 void darling_ppc_invalidate(uint64_t start, uint64_t length);
 void darling_ppc_protect(uint64_t start, uint64_t length, int prot);
+int darling_ppc_copy(void* dst, const void* src, size_t length);
 
 #define CODE 0x30000000u
 
@@ -328,6 +330,28 @@ static void check_guard_page(void)
 	}
 }
 
+// mldr's copies of guest memory for a system call (darling_ppc_copy): guest memory that is not there fails the copy
+// with EFAULT, instead of a fault that ends the process
+static void check_copies(uint32_t* guest)
+{
+	uint32_t value = 0x11223344u, back = 0;
+	check(darling_ppc_copy(guest + 600, &value, sizeof(value)) == 0 && guest[600] == value, "a copy into guest memory");
+	check(darling_ppc_copy(&back, guest + 600, sizeof(back)) == 0 && back == value, "a copy out of guest memory");
+	check(darling_ppc_copy(&back, (const void*) (uintptr_t) UNREADABLE, sizeof(back)) == -EFAULT && back == value,
+		"a copy out of guest memory with no access fails with EFAULT");
+	check(darling_ppc_copy((void*) (uintptr_t) (UNREADABLE + 8), &value, sizeof(value)) == -EFAULT,
+		"a copy into guest memory with no access fails with EFAULT");
+	check(darling_ppc_copy((void*) (uintptr_t) STUB, &value, sizeof(value)) == -EFAULT,
+		"a copy into read-only guest memory fails with EFAULT");
+	check(darling_ppc_copy(&back, guest + 600, 0) == 0, "an empty copy");
+}
+
+static void* copies_thread(void* guest)
+{
+	check_copies(guest);
+	return NULL;
+}
+
 int main(void)
 {
 	check_guard_page();
@@ -396,6 +420,11 @@ int main(void)
 	}
 	put(stub, (const uint32_t[]) { SC3 }, 1);
 	mprotect(stub, 4096, PROT_READ | PROT_EXEC);
+
+	check_copies(code);
+	pthread_t copier;
+	int copies_ok = pthread_create(&copier, NULL, copies_thread, code) == 0 && pthread_join(copier, NULL) == 0;
+	check(copies_ok, "the copies of a thread that never ran guest code");
 
 	// the callee clobbers r14, which the outer run must get back; the second call runs the callee's translated block again
 	const uint32_t callee[] = { 0x38630001u /* addi r3,r3,1 */, LI(14, 0), BLR };
