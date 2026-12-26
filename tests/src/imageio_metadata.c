@@ -294,7 +294,7 @@ int main(void) {
     if (bs)
         CFRelease(bs);
 
-    // Non-scalar values (CFArray): CopyTagWithPath succeeds, CopyStringValueWithPath returns NULL.
+    // Non-scalar values (CFArray): CopyTagWithPath succeeds, CopyStringValueWithPath gives the first element.
     const void *arrVals[1] = { CFSTR("item") };
     CFArrayRef arr = CFArrayCreate(kCFAllocatorDefault, arrVals, 1, &kCFTypeArrayCallBacks);
     if (arr) {
@@ -309,8 +309,10 @@ int main(void) {
                 CFRelease(v);
             CFRelease(gotArr);
         }
-        expect_cond(CGImageMetadataCopyStringValueWithPath(meta, NULL, CFSTR("dc:subject")) == NULL,
-              "CopyStringValueWithPath(CFArray) should be NULL");
+        CFStringRef item = CGImageMetadataCopyStringValueWithPath(meta, NULL, CFSTR("dc:subject"));
+        check_cfstring(item, "item", "CopyStringValueWithPath(CFArray) should be the first element");
+        if (item)
+            CFRelease(item);
         CFRelease(arr);
     }
 
