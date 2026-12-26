@@ -1,4 +1,4 @@
-// CFLAGS: -fobjc-arc -framework Foundation -framework UIKit
+// CFLAGS: -fobjc-arc -Isrc/frameworks/UIKit/include -F/System/iOSSupport/System/Library/Frameworks -framework Foundation -framework UIKit
 /* +[UISlider _setAllowsUnsupportedMacIdiomBehavior:] and -[UIApplication launchedToTest], which News
  * calls, as they behave on macOS 26.7.3. */
 #import <UIKit/UIKit.h>
