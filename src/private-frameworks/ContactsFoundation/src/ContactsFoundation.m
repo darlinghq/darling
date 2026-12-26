@@ -130,6 +130,62 @@ CONTACTSFOUNDATION_EXPORT NSString * const kDACardDAVAccountAltDSID = @"DACardDA
 CONTACTSFOUNDATION_EXPORT NSString * const kDACardDAVAccountAppleID = @"DACardDAVAccountAppleID";
 CONTACTSFOUNDATION_EXPORT NSString * const kDACardDAVAccountDSID = @"DACardDAVAccountDSID";
 
+/* GUESS: functions. Rung 4 shows only that they are on executable pages; signatures and results are unknown. */
+#define CONTACTSFOUNDATION_STUB_FN(fn) CONTACTSFOUNDATION_EXPORT void *fn(void) { return NULL; }
+CONTACTSFOUNDATION_STUB_FN(CNAbstractMethodException)
+CONTACTSFOUNDATION_STUB_FN(CNAggregateComparator)
+CONTACTSFOUNDATION_STUB_FN(CNAggregateObjectTest)
+CONTACTSFOUNDATION_STUB_FN(CNComparatorForSortingByAuxiliaryValues)
+CONTACTSFOUNDATION_STUB_FN(CNContactsFoundationBundle)
+CONTACTSFOUNDATION_STUB_FN(CNCopyUserLanguage)
+CONTACTSFOUNDATION_STUB_FN(CNCreateCollatorWithPreferredLocale)
+CONTACTSFOUNDATION_STUB_FN(CNCreateSortKey)
+CONTACTSFOUNDATION_STUB_FN(CNDebugLog)
+CONTACTSFOUNDATION_STUB_FN(CNDispatchSemaphoreWait)
+CONTACTSFOUNDATION_STUB_FN(CNFullMethodName)
+CONTACTSFOUNDATION_STUB_FN(CNFutureThrowProtocolExceptionWithReason)
+CONTACTSFOUNDATION_STUB_FN(CNGetICUCollatorVersions)
+CONTACTSFOUNDATION_STUB_FN(CNGetICUVersion)
+CONTACTSFOUNDATION_STUB_FN(CNInitializerUnavailableException)
+CONTACTSFOUNDATION_STUB_FN(CNIntFromUVersionInfo)
+CONTACTSFOUNDATION_STUB_FN(CNIsArabicString)
+CONTACTSFOUNDATION_STUB_FN(CNIsChineseJapaneseKoreanString)
+CONTACTSFOUNDATION_STUB_FN(CNIsChineseString)
+#undef CONTACTSFOUNDATION_STUB_FN
+
+/* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
+CONTACTSFOUNDATION_EXPORT id (^const ACAccountChildAccountsPairsToAccounts)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT id (^const CNArrayFlatten)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT id (^const CNCacheMissPolicyNewMutableArray)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT id (^const CNCancelableCancel)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT id (^const CNCoreDelegateInfoFromACAccount)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT id (^const CNCoreDelegateInfoFromFamilyMember)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT const void *CNDateMagicInterval = NULL;
+CONTACTSFOUNDATION_EXPORT const void *CNDateUnknownYear = NULL;
+CONTACTSFOUNDATION_EXPORT const void *CNDefaultsNewContactNameOrderFamilyNameFirst = NULL;
+CONTACTSFOUNDATION_EXPORT const void *CNDefaultsNewContactNameOrderGivenNameFirst = NULL;
+CONTACTSFOUNDATION_EXPORT id (^const CNEitherIsLeft)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT id (^const CNEitherIsRight)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT id (^const CNEitherLeft)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT id (^const CNEitherRight)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT id (^const CNEmailAddressExpandAliasedDomains)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT id (^const CNEmailAddressNormalize)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT id (^const CNEmailAddressSafeUserVisible)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT id (^const CNEmailAddressSanitize)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT id (^const CNEmptyStringIfNil)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT id (^const CNFamilyMemberIsAdministrativeGuardian)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT id (^const CNFamilyMemberIsDelegateChild)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT id (^const CNFloatingPointNumberSummationReducer)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT id (^const CNIdentity)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT id (^const CNIsAddressingGrammarEmpty)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT id (^const CNIsArrayEmpty)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT id (^const CNIsArrayNonEmpty)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT id (^const CNIsDataEmpty)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT id (^const CNIsDictionaryEmpty)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT id (^const CNIsIndexSetEmpty)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT id (^const CNIsNotNull)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT id (^const CNIsNull)(void) = ^id { return nil; };
+
 static inline void ContactsFoundationForwardInvocation(id receiver, NSInvocation *invocation)
 {
 	int saved_errno = errno;

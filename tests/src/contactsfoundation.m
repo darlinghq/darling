@@ -34,24 +34,34 @@ static const char *const kTail = "/ContactsFoundation.framework/Versions/A/Conta
 static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 / 1.0.0 */
 
 static const char *const kExpectedSyms[] = {
-	"_ABImageDirectoryPathComponent", "_ABMetadataDirectoryPathComponent", "_ABSourcesDirectoryPathComponent", "_CNApplicationProxyActivityTypesKey",
-	"_CNApplicationProxyApplicationIdentifierKey", "_CNApplicationProxyLocalizedNameKey", "_CNApplicationProxyTeamIdentifierKey",
-	"_CNBootSessionInvalidUUID", "_CNContactsFoundationErrorDomain", "_CNContactsFoundationUnderlyingExceptionKey", "_CNDatabaseDirectoryKey",
-	"_CNDefaultsCountryCodeKey", "_CNDefaultsDebugDescriptionObfuscation", "_CNDefaultsFilteredAccountsAndContainersKey",
-	"_CNDefaultsNewContactNameOrderKey", "_CNDefaultsSortingFormatKey", "_CNDowntimeWhitelistAllowed", "_CNDowntimeWhitelistDisallowed",
-	"_CNEmptyRangeDescription", "_CNEncryptionKeyPronounsLabel", "_CNEntitlementNameAvatarStoreAccess", "_CNEntitlementNameContactsDatabaseForceOOP",
-	"_CNEntitlementNameContactsDatabaseInProcess", "_CNEntitlementNameContactsFrameworkSPI", "_CNEntitlementNameContactsInternalPrivateAccessDonor",
-	"_CNEntitlementNameContactsNoteAccess", "_CNEntitlementNameContactsServiceProxyConfigurable", "_CNEntitlementNameContactsUIFrameworkSPI",
-	"_CNEntitlementNameCoreDataDatabaseInProcess", "_CNEntitlementNameCoreDuetAccess", "_CNEntitlementNameDisableRemoteDatabaseAccess",
-	"_CNEntitlementNameFindMyLocateFriendshipService", "_CNEntitlementNameGeminiInProcess", "_CNEntitlementNameLaunchServicesAccess",
-	"_CNEntitlementNameSettingsPrivateAccessReset", "_CNEntitlementNameTCCAllow", "_CNEntitlementNameTCCAllowOrRegionalPrompt",
-	"_CNEntitlementNameTCCAllowOrRegionalPromptOverridable", "_CNEntitlementNameTCCAllowOverridable", "_CNEntitlementNameTCCCoupledProcess",
-	"_CNEntitlementNameTCCKillProcessOnAuthChange", "_CNEntitlementNameTCCUncoupledProcess", "_CNFAAgeKey", "_CNFAAltDSIDKey", "_CNFAAppleIdKey",
-	"_CNFADSIDKey", "_CNFAFirstNameKey", "_CNFAHasAskToBuyEnabledKey", "_CNFAHasLinkedITunesAccountKey", "_CNFAHasParentalControlsEnabledKey",
-	"_CNFAHashedDSIDKey", "_CNFAITunesAccountDSIDKey", "_CNFAITunesAccountUsernameKey", "_CNFAInviteEmailKey", "_CNFAIsChildAccountKey", "_CNFAIsMeKey",
-	"_CNFAIsOrganizerKey", "_CNFAIsParentKey", "_CNFAJoinedDateKey", "_CNFALastNameKey", "_CNFAMemberTypeAdult", "_CNFAMemberTypeChild",
-	"_CNFAMemberTypeDisplayStringKey", "_CNFAMemberTypeStringKey", "_CNFAMemberTypeTeen", "_CNFAMemberTypeUnknown", "_CNFAStatusStringKey",
-	"_CNNotFoundRangeDescription", "_CNObserverProtocolExceptionErrorKey", "_CNObserverProtocolExceptionNullMarker",
+	"_ABImageDirectoryPathComponent", "_ABMetadataDirectoryPathComponent", "_ABSourcesDirectoryPathComponent", "_ACAccountChildAccountsPairsToAccounts",
+	"_CNAbstractMethodException", "_CNAggregateComparator", "_CNAggregateObjectTest", "_CNApplicationProxyActivityTypesKey",
+	"_CNApplicationProxyApplicationIdentifierKey", "_CNApplicationProxyLocalizedNameKey", "_CNApplicationProxyTeamIdentifierKey", "_CNArrayFlatten",
+	"_CNBootSessionInvalidUUID", "_CNCacheMissPolicyNewMutableArray", "_CNCancelableCancel", "_CNComparatorForSortingByAuxiliaryValues",
+	"_CNContactsFoundationBundle", "_CNContactsFoundationErrorDomain", "_CNContactsFoundationUnderlyingExceptionKey", "_CNCopyUserLanguage",
+	"_CNCoreDelegateInfoFromACAccount", "_CNCoreDelegateInfoFromFamilyMember", "_CNCreateCollatorWithPreferredLocale", "_CNCreateSortKey",
+	"_CNDatabaseDirectoryKey", "_CNDateMagicInterval", "_CNDateUnknownYear", "_CNDebugLog", "_CNDefaultsCountryCodeKey",
+	"_CNDefaultsDebugDescriptionObfuscation", "_CNDefaultsFilteredAccountsAndContainersKey", "_CNDefaultsNewContactNameOrderFamilyNameFirst",
+	"_CNDefaultsNewContactNameOrderGivenNameFirst", "_CNDefaultsNewContactNameOrderKey", "_CNDefaultsSortingFormatKey", "_CNDispatchSemaphoreWait",
+	"_CNDowntimeWhitelistAllowed", "_CNDowntimeWhitelistDisallowed", "_CNEitherIsLeft", "_CNEitherIsRight", "_CNEitherLeft", "_CNEitherRight",
+	"_CNEmailAddressExpandAliasedDomains", "_CNEmailAddressNormalize", "_CNEmailAddressSafeUserVisible", "_CNEmailAddressSanitize",
+	"_CNEmptyRangeDescription", "_CNEmptyStringIfNil", "_CNEncryptionKeyPronounsLabel", "_CNEntitlementNameAvatarStoreAccess",
+	"_CNEntitlementNameContactsDatabaseForceOOP", "_CNEntitlementNameContactsDatabaseInProcess", "_CNEntitlementNameContactsFrameworkSPI",
+	"_CNEntitlementNameContactsInternalPrivateAccessDonor", "_CNEntitlementNameContactsNoteAccess", "_CNEntitlementNameContactsServiceProxyConfigurable",
+	"_CNEntitlementNameContactsUIFrameworkSPI", "_CNEntitlementNameCoreDataDatabaseInProcess", "_CNEntitlementNameCoreDuetAccess",
+	"_CNEntitlementNameDisableRemoteDatabaseAccess", "_CNEntitlementNameFindMyLocateFriendshipService", "_CNEntitlementNameGeminiInProcess",
+	"_CNEntitlementNameLaunchServicesAccess", "_CNEntitlementNameSettingsPrivateAccessReset", "_CNEntitlementNameTCCAllow",
+	"_CNEntitlementNameTCCAllowOrRegionalPrompt", "_CNEntitlementNameTCCAllowOrRegionalPromptOverridable", "_CNEntitlementNameTCCAllowOverridable",
+	"_CNEntitlementNameTCCCoupledProcess", "_CNEntitlementNameTCCKillProcessOnAuthChange", "_CNEntitlementNameTCCUncoupledProcess", "_CNFAAgeKey",
+	"_CNFAAltDSIDKey", "_CNFAAppleIdKey", "_CNFADSIDKey", "_CNFAFirstNameKey", "_CNFAHasAskToBuyEnabledKey", "_CNFAHasLinkedITunesAccountKey",
+	"_CNFAHasParentalControlsEnabledKey", "_CNFAHashedDSIDKey", "_CNFAITunesAccountDSIDKey", "_CNFAITunesAccountUsernameKey", "_CNFAInviteEmailKey",
+	"_CNFAIsChildAccountKey", "_CNFAIsMeKey", "_CNFAIsOrganizerKey", "_CNFAIsParentKey", "_CNFAJoinedDateKey", "_CNFALastNameKey", "_CNFAMemberTypeAdult",
+	"_CNFAMemberTypeChild", "_CNFAMemberTypeDisplayStringKey", "_CNFAMemberTypeStringKey", "_CNFAMemberTypeTeen", "_CNFAMemberTypeUnknown",
+	"_CNFAStatusStringKey", "_CNFamilyMemberIsAdministrativeGuardian", "_CNFamilyMemberIsDelegateChild", "_CNFloatingPointNumberSummationReducer",
+	"_CNFullMethodName", "_CNFutureThrowProtocolExceptionWithReason", "_CNGetICUCollatorVersions", "_CNGetICUVersion", "_CNIdentity",
+	"_CNInitializerUnavailableException", "_CNIntFromUVersionInfo", "_CNIsAddressingGrammarEmpty", "_CNIsArabicString", "_CNIsArrayEmpty",
+	"_CNIsArrayNonEmpty", "_CNIsChineseJapaneseKoreanString", "_CNIsChineseString", "_CNIsDataEmpty", "_CNIsDictionaryEmpty", "_CNIsIndexSetEmpty",
+	"_CNIsNotNull", "_CNIsNull", "_CNNotFoundRangeDescription", "_CNObserverProtocolExceptionErrorKey", "_CNObserverProtocolExceptionNullMarker",
 	"_CNObserverProtocolExceptionResultKey", "_CNObserverProtocolExceptionStateKey", "_CNPathComponentAddressBook", "_CNPathComponentAddressBookFilename",
 	"_CNPathComponentApplicationSupport", "_CNPathComponentCardDAV", "_CNPathComponentContacts", "_CNPathComponentLogs", "_CNPathComponentSources",
 	"_CNPostalAddressFormatsLocalizableCountryNameKey", "_CNPostalAddressFormatsLocalizablePhoneticCountryNameKey", "_CNPostalAddressStringTokenCity",
@@ -367,9 +377,17 @@ static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
 	{"kDACardDAVAccountAppleID", "DACardDAVAccountAppleID"}, {"kDACardDAVAccountDSID", "DACardDAVAccountDSID"},
 };
 
+static const char *const kFunctions[] = {
+	"CNAbstractMethodException", "CNAggregateComparator", "CNAggregateObjectTest", "CNComparatorForSortingByAuxiliaryValues", "CNContactsFoundationBundle",
+	"CNCopyUserLanguage", "CNCreateCollatorWithPreferredLocale", "CNCreateSortKey", "CNDebugLog", "CNDispatchSemaphoreWait", "CNFullMethodName",
+	"CNFutureThrowProtocolExceptionWithReason", "CNGetICUCollatorVersions", "CNGetICUVersion", "CNInitializerUnavailableException",
+	"CNIntFromUVersionInfo", "CNIsArabicString", "CNIsChineseJapaneseKoreanString", "CNIsChineseString",
+};
+
 enum {
 	kExpectedCount = (int)(sizeof(kExpectedSyms) / sizeof(kExpectedSyms[0])),
 	kStringCount = (int)(sizeof(kExpectedStrings) / sizeof(kExpectedStrings[0])),
+	kFunctionCount = (int)(sizeof(kFunctions) / sizeof(kFunctions[0])),
 	kClassCount = 336,
 };
 
@@ -789,6 +807,11 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
+		for (int i = 0; i < kFunctionCount; ++i) {
+			void *(*fn)(void) = (void *(*)(void))dlsym(h, kFunctions[i]);
+			f += check_sym_owner((void *)fn, hdr, kFunctions[i]);
+			if (fn && fn()) { fprintf(stderr, "FAIL %s returned a value\n", kFunctions[i]); ++f; }
+		}
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {
 			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;

@@ -131,6 +131,60 @@ CONTACTSFOUNDATION_EXPORT extern NSString * const kDACardDAVAccountAltDSID;
 CONTACTSFOUNDATION_EXPORT extern NSString * const kDACardDAVAccountAppleID;
 CONTACTSFOUNDATION_EXPORT extern NSString * const kDACardDAVAccountDSID;
 
+/* GUESS: signatures unknown. */
+CONTACTSFOUNDATION_EXPORT void *CNAbstractMethodException(void);
+CONTACTSFOUNDATION_EXPORT void *CNAggregateComparator(void);
+CONTACTSFOUNDATION_EXPORT void *CNAggregateObjectTest(void);
+CONTACTSFOUNDATION_EXPORT void *CNComparatorForSortingByAuxiliaryValues(void);
+CONTACTSFOUNDATION_EXPORT void *CNContactsFoundationBundle(void);
+CONTACTSFOUNDATION_EXPORT void *CNCopyUserLanguage(void);
+CONTACTSFOUNDATION_EXPORT void *CNCreateCollatorWithPreferredLocale(void);
+CONTACTSFOUNDATION_EXPORT void *CNCreateSortKey(void);
+CONTACTSFOUNDATION_EXPORT void *CNDebugLog(void);
+CONTACTSFOUNDATION_EXPORT void *CNDispatchSemaphoreWait(void);
+CONTACTSFOUNDATION_EXPORT void *CNFullMethodName(void);
+CONTACTSFOUNDATION_EXPORT void *CNFutureThrowProtocolExceptionWithReason(void);
+CONTACTSFOUNDATION_EXPORT void *CNGetICUCollatorVersions(void);
+CONTACTSFOUNDATION_EXPORT void *CNGetICUVersion(void);
+CONTACTSFOUNDATION_EXPORT void *CNInitializerUnavailableException(void);
+CONTACTSFOUNDATION_EXPORT void *CNIntFromUVersionInfo(void);
+CONTACTSFOUNDATION_EXPORT void *CNIsArabicString(void);
+CONTACTSFOUNDATION_EXPORT void *CNIsChineseJapaneseKoreanString(void);
+CONTACTSFOUNDATION_EXPORT void *CNIsChineseString(void);
+
+/* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
+CONTACTSFOUNDATION_EXPORT extern id (^const ACAccountChildAccountsPairsToAccounts)(void);
+CONTACTSFOUNDATION_EXPORT extern id (^const CNArrayFlatten)(void);
+CONTACTSFOUNDATION_EXPORT extern id (^const CNCacheMissPolicyNewMutableArray)(void);
+CONTACTSFOUNDATION_EXPORT extern id (^const CNCancelableCancel)(void);
+CONTACTSFOUNDATION_EXPORT extern id (^const CNCoreDelegateInfoFromACAccount)(void);
+CONTACTSFOUNDATION_EXPORT extern id (^const CNCoreDelegateInfoFromFamilyMember)(void);
+CONTACTSFOUNDATION_EXPORT extern const void *CNDateMagicInterval;
+CONTACTSFOUNDATION_EXPORT extern const void *CNDateUnknownYear;
+CONTACTSFOUNDATION_EXPORT extern const void *CNDefaultsNewContactNameOrderFamilyNameFirst;
+CONTACTSFOUNDATION_EXPORT extern const void *CNDefaultsNewContactNameOrderGivenNameFirst;
+CONTACTSFOUNDATION_EXPORT extern id (^const CNEitherIsLeft)(void);
+CONTACTSFOUNDATION_EXPORT extern id (^const CNEitherIsRight)(void);
+CONTACTSFOUNDATION_EXPORT extern id (^const CNEitherLeft)(void);
+CONTACTSFOUNDATION_EXPORT extern id (^const CNEitherRight)(void);
+CONTACTSFOUNDATION_EXPORT extern id (^const CNEmailAddressExpandAliasedDomains)(void);
+CONTACTSFOUNDATION_EXPORT extern id (^const CNEmailAddressNormalize)(void);
+CONTACTSFOUNDATION_EXPORT extern id (^const CNEmailAddressSafeUserVisible)(void);
+CONTACTSFOUNDATION_EXPORT extern id (^const CNEmailAddressSanitize)(void);
+CONTACTSFOUNDATION_EXPORT extern id (^const CNEmptyStringIfNil)(void);
+CONTACTSFOUNDATION_EXPORT extern id (^const CNFamilyMemberIsAdministrativeGuardian)(void);
+CONTACTSFOUNDATION_EXPORT extern id (^const CNFamilyMemberIsDelegateChild)(void);
+CONTACTSFOUNDATION_EXPORT extern id (^const CNFloatingPointNumberSummationReducer)(void);
+CONTACTSFOUNDATION_EXPORT extern id (^const CNIdentity)(void);
+CONTACTSFOUNDATION_EXPORT extern id (^const CNIsAddressingGrammarEmpty)(void);
+CONTACTSFOUNDATION_EXPORT extern id (^const CNIsArrayEmpty)(void);
+CONTACTSFOUNDATION_EXPORT extern id (^const CNIsArrayNonEmpty)(void);
+CONTACTSFOUNDATION_EXPORT extern id (^const CNIsDataEmpty)(void);
+CONTACTSFOUNDATION_EXPORT extern id (^const CNIsDictionaryEmpty)(void);
+CONTACTSFOUNDATION_EXPORT extern id (^const CNIsIndexSetEmpty)(void);
+CONTACTSFOUNDATION_EXPORT extern id (^const CNIsNotNull)(void);
+CONTACTSFOUNDATION_EXPORT extern id (^const CNIsNull)(void);
+
 CONTACTSFOUNDATION_EXPORT @interface CNACAccountProvider : NSObject @end
 CONTACTSFOUNDATION_EXPORT @interface CNApplicationProxy : NSObject @end
 CONTACTSFOUNDATION_EXPORT @interface CNArchiver : NSObject @end
