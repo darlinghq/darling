@@ -393,6 +393,8 @@ if (TARGET DisplayWarpSupport)
 	endforeach()
 endif()
 
+# No data section of a system image lies inside one word (conservative garbage collectors)
+darling_guest_test(image_data_sections_words ARCHS i386)
 # The Swift API of UIKit. Each test is a program with its statements at the top level.
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET UIKitCore AND "x86_64" IN_LIST DARLING_ARCHS)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
