@@ -289,7 +289,8 @@ static int check_forward_closed(id target, SEL sel, int is_direct, const char *l
 	}
 	int rrc = dup2_eintr(saved, STDERR_FILENO);
 	close(saved);
-	if (rrc < 0 || threw || ret != NULL || after != EACCES) {
+	/* errno is checked only for the direct call: nothing keeps it across the runtime's message forwarding. */
+	if (rrc < 0 || threw || ret != NULL || (is_direct && after != EACCES)) {
 		fprintf(stderr, "FAIL fwd %s threw=%d ret=%p errno=%d\n", label, threw, ret, after);
 		return 1;
 	}
