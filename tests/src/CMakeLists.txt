@@ -565,6 +565,14 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET CloudKit_x86_64 AND TARGET swiftCloudKit AN
 	set_tests_properties(cloudkitcode_swift_x86_64 PROPERTIES TIMEOUT 120)
 endif()
 
+# The classes and constants of TelephonyUtilities
+if (TARGET swiftTelephonyUtilities)
+	darling_guest_test(telephonyutilities_names ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(telephonyutilities_names_${arch} swiftTelephonyUtilities)
+	endforeach()
+endif()
+
 # The Swift API of TelephonyUtilities
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftTelephonyUtilities AND "x86_64" IN_LIST DARLING_ARCHS)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
