@@ -47,7 +47,8 @@ def build(directory):
     sources = [s for s in sorted(glob.glob(AUTHKIT + "/tool/*.m")) if os.path.basename(s) != "main.m"]
     subprocess.run(shlex.split(os.environ.get("CC", "clang")) + ["-fno-objc-arc", "-g", "-Wall", "-I" + AUTHKIT + "/src",
                    "-I" + AUTHKIT + "/tool", os.path.join(HERE, "authkit-appleid-harness.m"),
-                   AUTHKIT + "/src/DarlingAnisetteClient.m"] + sources + ["-framework", "Foundation", "-lcurl", "-o", program]
+                   AUTHKIT + "/src/DarlingAnisetteClient.m"] + sources + ["-framework", "Foundation", "-framework",
+                   "Security", "-lcurl", "-o", program]
                    + shlex.split(os.environ.get("CFLAGS", "")), check=True)
     return program
 

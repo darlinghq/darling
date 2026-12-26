@@ -23,7 +23,7 @@
 // The headers are for the modern Objective-C runtime only, so the 32-bit slice has no parameter trees.
 #ifdef __OBJC2__
 
-#import <AudioToolbox/AUAudioUnitImplementation.h>
+#import "AUAudioUnitInternal.h"
 #import <dispatch/dispatch.h>
 #import <mach/mach_time.h>
 #import <stdlib.h>
@@ -115,6 +115,9 @@ static BOOL AUParameterOnNotificationQueue(void) {
 	NSArray *_dependentParameters;
 	AUValue _value;
 	BOOL _stale;
+@public
+	// The audio unit can change the value by itself, so every read asks the provider.
+	BOOL _live;
 }
 
 - (instancetype) initWithIdentifier: (NSString *) identifier name: (NSString *) name address: (AUParameterAddress) address min: (AUValue) min max: (AUValue) max unit: (AudioUnitParameterUnit) unit unitName: (NSString *) unitName flags: (AudioUnitParameterOptions) flags valueStrings: (NSArray *) valueStrings dependentParameters: (NSArray *) dependentParameters;
@@ -125,6 +128,7 @@ static BOOL AUParameterOnNotificationQueue(void) {
 @interface AUParameterTree () {
 @protected
 	NSDictionary *_parametersByAddress;
+	BOOL _version2;
 }
 
 - (instancetype) initWithChildren: (NSArray *) children;
@@ -458,7 +462,15 @@ AU_HOOK_ACCESSORS(AUImplementorDisplayNameWithLengthCallback, implementorDisplay
 
 - (AUParameter *) parameterWithID: (AudioUnitParameterID) paramID scope: (AudioUnitScope) scope element: (AudioUnitElement) element {
 	// Only trees bridged from a version 2 audio unit know such identifications.
-	return nil;
+	if (!_version2 || scope != kAudioUnitScope_Global || element != 0)
+		return nil;
+	return [self parameterWithAddress: paramID];
+}
+
+- (void) markAsVersion2Tree {
+	_version2 = YES;
+	for (AUParameter *parameter in [self allParameters])
+		parameter->_live = YES;
 }
 
 @end
@@ -572,7 +584,7 @@ AU_HOOK_ACCESSORS(AUImplementorDisplayNameWithLengthCallback, implementorDisplay
 		stale = _stale;
 		stored = _value;
 	}
-	if (stale) {
+	if (stale || _live) {
 		AUImplementorValueProvider provider = [self nearestHook: @selector(implementorValueProvider)];
 
 		if (provider) {

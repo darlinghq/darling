@@ -26,3 +26,14 @@ add_framework(PushKit
         Foundation
 )
 target_compile_options(PushKit PRIVATE -fobjc-arc)
+
+# Guest regression test, run by ctest in a prefix: ctest -R PushKit
+if(ENABLE_TESTS AND DARLING_ARCHS_64BIT)
+	set(DARLING_TEST_RUNNER "darling;exec" CACHE STRING
+		"Command list used to execute Darwin regression programs")
+	add_darling_executable(PushKit_test "${CMAKE_SOURCE_DIR}/tests/src/pushkit.m")
+	target_include_directories(PushKit_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+	target_link_libraries(PushKit_test objc Foundation PushKit)
+	add_test(NAME PushKit COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:PushKit_test>)
+	set_tests_properties(PushKit PROPERTIES TIMEOUT 60)
+endif()
