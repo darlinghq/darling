@@ -59,6 +59,9 @@ darling_guest_test(kqueue_fork_locks ARCHS x86_64 i386 arm64)
 # a signal to a thread that sleeps in the kernel
 darling_guest_test(signal_interrupts_wait ARCHS x86_64 i386 arm64)
 
+# POSIX named semaphores
+darling_guest_test(posix_named_semaphore ARCHS x86_64 i386 arm64)
+
 # vm_remap() of darlingserver
 darling_guest_test(vm_remap_protection LIBRARIES CoreFoundation)
 

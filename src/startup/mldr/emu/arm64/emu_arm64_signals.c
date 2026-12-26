@@ -397,6 +397,20 @@ bool emu_arm64_signal_pending(struct emu_arm64_signals* thread, siginfo_t* info)
 	return true;
 }
 
+enum emu_arm64_signal_wait emu_arm64_signal_waiting(struct emu_arm64_signals* thread)
+{
+	uint64_t available = atomic_load(&thread->captured) & ~thread->mask;
+	enum emu_arm64_signal_wait result = available ? EMU_ARM64_SIGNAL_RESTARTS : EMU_ARM64_SIGNAL_NONE;
+	pthread_mutex_lock(&actions_lock);
+	for (; available; available &= available - 1) {
+		const struct emu_arm64_sigaction* action = &actions[__builtin_ctzll(available) + 1];
+		if (action->handler > 1 && !(action->flags & SA_RESTART))
+			result = EMU_ARM64_SIGNAL_INTERRUPTS;
+	}
+	pthread_mutex_unlock(&actions_lock);
+	return result;
+}
+
 long emu_arm64_signal_suspend(struct emu_arm64_vm* vm, struct emu_arm64_signals* thread,
 	uintptr_t mask_address, size_t mask_size, struct emu_arm64_sigaction* action, siginfo_t* info)
 {

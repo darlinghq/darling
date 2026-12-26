@@ -51,6 +51,9 @@ long emu_arm64_signal_action(struct emu_arm64_vm* vm, int signum, uintptr_t new_
 long emu_arm64_signal_pending_mask(struct emu_arm64_vm* vm, struct emu_arm64_signals* thread,
 	uintptr_t address, size_t size);
 bool emu_arm64_signal_pending(struct emu_arm64_signals* thread, siginfo_t* info);
+// Whether a recorded signal waits for the guest, and what its handler means for an interrupted call (SA_RESTART).
+enum emu_arm64_signal_wait { EMU_ARM64_SIGNAL_NONE, EMU_ARM64_SIGNAL_RESTARTS, EMU_ARM64_SIGNAL_INTERRUPTS };
+enum emu_arm64_signal_wait emu_arm64_signal_waiting(struct emu_arm64_signals* thread);
 bool emu_arm64_signal_get_action(int signum, struct emu_arm64_sigaction* action);
 // On success the guest mask stays temporary and the caller enters the handler.
 long emu_arm64_signal_suspend(struct emu_arm64_vm* vm, struct emu_arm64_signals* thread,

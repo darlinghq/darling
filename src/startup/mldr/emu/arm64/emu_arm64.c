@@ -23,6 +23,7 @@
 #include <linux/futex.h>
 #include <linux/limits.h>
 #include <poll.h>
+#include <semaphore.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -533,6 +534,34 @@ static void abort_host_lookup(const char* operation, uintptr_t address)
 	abort();
 }
 
+// sem_wait() on a host semaphore. The host C library restarts its wait after a signal, before the guest's handler has
+// run (see emu_arm64_blocking.h), so the wait is taken in short pieces and ends when a signal for the guest is there.
+static long wait_semaphore(sem_t* semaphore)
+{
+	enum { PIECE_NS = 50 * 1000 * 1000 };
+	for (;;) {
+		struct timespec until;
+		if (clock_gettime(CLOCK_REALTIME, &until) < 0)
+			return -1;
+		until.tv_nsec += PIECE_NS;
+		until.tv_sec += until.tv_nsec / 1000000000;
+		until.tv_nsec %= 1000000000;
+		if (sem_timedwait(semaphore, &until) == 0)
+			return 0;
+		if (errno != ETIMEDOUT && errno != EINTR)
+			return -1;
+		switch (emu_arm64_signal_waiting(&current_thread->signals)) {
+		case EMU_ARM64_SIGNAL_RESTARTS:
+			return -EMU_ARM64_RESTART;
+		case EMU_ARM64_SIGNAL_INTERRUPTS:
+			errno = EINTR;
+			return -1;
+		case EMU_ARM64_SIGNAL_NONE:
+			break;
+		}
+	}
+}
+
 static long dispatch_elfcall(uint32_t index, struct darling_emu_arm64_state* state)
 {
 	const uint64_t* x = state->x;
@@ -587,6 +616,28 @@ static long dispatch_elfcall(uint32_t index, struct darling_emu_arm64_state* sta
 			return host_elfcalls->shm_open(name, (int)x[1], (unsigned short)x[2]);
 		return host_elfcalls->shm_unlink(name);
 	}
+	case ELFCALL_INDEX(sem_open):
+	case ELFCALL_INDEX(sem_unlink): {
+		// libsystem_kernel already converted the flags and scoped the name.
+		char name[PATH_MAX];
+		const int error = emu_arm64_vm_read_string(&guest_vm, x[0], name, sizeof(name));
+		if (error) {
+			errno = -error;
+			return index == ELFCALL_INDEX(sem_open) ? 0 : -1; // SEM_FAILED is null here
+		}
+		// The guest only passes the semaphore's host address back to the calls below.
+		if (index == ELFCALL_INDEX(sem_open))
+			return (long)(uintptr_t)host_elfcalls->sem_open(name, (int)x[1], (unsigned short)x[2], (unsigned int)x[3]);
+		return host_elfcalls->sem_unlink(name);
+	}
+	case ELFCALL_INDEX(sem_wait):
+		return wait_semaphore((sem_t*)x[0]);
+	case ELFCALL_INDEX(sem_trywait):
+		return host_elfcalls->sem_trywait((int*)x[0]);
+	case ELFCALL_INDEX(sem_post):
+		return host_elfcalls->sem_post((int*)x[0]);
+	case ELFCALL_INDEX(sem_close):
+		return host_elfcalls->sem_close((int*)x[0]);
 	case ELFCALL_INDEX(dserver_socket_address):
 		return (uintptr_t)&elfcalls->socket_address;
 	case ELFCALL_INDEX(dserver_per_thread_socket):
