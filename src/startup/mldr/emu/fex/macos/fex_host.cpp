@@ -28,6 +28,8 @@
 #include <string>
 #include <vector>
 #include <algorithm>
+#include <mach/mach.h>
+#include <mach/mach_time.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/random.h>
@@ -41,6 +43,7 @@
 #include <unistd.h>
 
 extern "C" ssize_t __getdirentries64(int fd, void* buf, size_t nbytes, int64_t* position);
+extern "C" mach_port_t mach_reply_port(void);
 
 extern "C" {
 #include "binder.h"
@@ -80,6 +83,36 @@ constexpr uint64_t kSysUnlink = 10, kSysChdir = 12, kSysGetuid = 24, kSysGeteuid
                    kSysStat = 338, kSysFstat = 339, kSysLstat = 340, kSysGetdirentries64 = 344, kSysOpenat = 463, kSysGetentropy = 500;
 constexpr uint64_t kBsdClass = 2ull << 24;
 constexpr uint64_t kTrapSwtchPri = (1ull << 24) | 59; // the one Mach trap forwarded (sched_yield); x86_64 class 1, i386 -59
+
+// i386 Darwin `int $0x81` Mach trap numbers (negative eax, LE 32-bit ABI following clean-room M5 design in ppc_host.c).
+// Note: -3 (mach_absolute_time), -10 (vm_allocate), and -12 (vm_deallocate) are private libSystem/harness conventions
+// rather than stock XNU i386 ABI (where -3 is kern_invalid and -10/-12 are 64-bit _kernelrpc_mach_vm_*_trap).
+constexpr int32_t kTrapMachAbsTime = -3;
+constexpr int32_t kTrapVmAllocate = -10;
+constexpr int32_t kTrapVmDeallocate = -12;
+constexpr int32_t kTrapPortAllocate = -16;
+constexpr int32_t kTrapPortDeallocate = -18;
+constexpr int32_t kTrapPortModRefs = -19;
+constexpr int32_t kTrapPortInsertRight = -21;
+constexpr int32_t kTrapReplyPort = -26;
+constexpr int32_t kTrapThreadSelf = -27;
+constexpr int32_t kTrapTaskSelf = -28;
+constexpr int32_t kTrapHostSelf = -29;
+constexpr int32_t kTrapMachMsg = -31;
+constexpr int32_t kTrapSemSignal = -33;
+constexpr int32_t kTrapSemSignalAll = -34;
+constexpr int32_t kTrapSemWait = -36;
+constexpr int32_t kTrapSemTimedWait = -38;
+constexpr int32_t kTrapSwtchPri32 = -59;
+constexpr int32_t kTrapTimebaseInfo = -89;
+
+constexpr uint32_t kGuestMinFixedAddr = 0x4000u;
+
+static_assert(sizeof(mach_timebase_info_data_t) == 8, "mach_timebase_info_data_t must be 8 bytes");
+static_assert(sizeof(mach_timespec_t) == 8, "mach_timespec_t must be 8 bytes");
+
+mach_port_t g_host_port;
+std::vector<mach_port_t> g_thread_ports;
 
 FEXCore::Context::Context* g_ctx;
 FEXCore::Core::InternalThreadState* g_thread;
@@ -797,6 +830,152 @@ void set_carry(bool on) {
   g_ctx->SetFlagsFromCompactedEFLAGS(g_thread, on ? fl | 1u : fl & ~1u);
 }
 
+bool guest_ok_safe(uint64_t g, uint64_t len, unsigned access) {
+  return in_window(g, len) && guest_ok(g, len, access);
+}
+
+bool port_has_send(mach_port_t p) {
+  if (p == MACH_PORT_NULL) return false;
+  mach_port_type_t ptype = 0;
+  return mach_port_type(mach_task_self(), p, &ptype) == KERN_SUCCESS && (ptype & MACH_PORT_TYPE_SEND);
+}
+
+void sweep_kobject_ports() {
+  if (g_host_port != MACH_PORT_NULL && !port_has_send(g_host_port)) g_host_port = MACH_PORT_NULL;
+  g_thread_ports.erase(std::remove_if(g_thread_ports.begin(), g_thread_ports.end(),
+                                      [](mach_port_t p) { return !port_has_send(p); }),
+                       g_thread_ports.end());
+}
+
+bool is_thread_port(mach_port_t p) {
+  return p != MACH_PORT_NULL && std::find(g_thread_ports.begin(), g_thread_ports.end(), p) != g_thread_ports.end();
+}
+
+void write_guest_mem(uint64_t g, const void* src, size_t n) {
+  GuestMemAccess ma(g, n);
+  memcpy(guest_ptr(g, n), src, n);
+}
+
+void read_guest_mem(uint64_t g, void* dst, size_t n) {
+  GuestMemAccess ma(g, n);
+  memcpy(dst, guest_ptr(g, n), n);
+}
+
+kern_return_t handle_vm_allocate32(const uint32_t* args) {
+  if (!g_macho) return KERN_NOT_SUPPORTED;
+  if (args[0] != mach_task_self()) return KERN_INVALID_TASK;
+  if ((args[3] & ~1u) != 0) return KERN_INVALID_ARGUMENT;
+  const unsigned need = (args[3] & 1u) ? GMEM_PROT_WRITE : (GMEM_PROT_READ | GMEM_PROT_WRITE);
+  if (!guest_ok_safe(args[1], 4, need)) return KERN_INVALID_ADDRESS;
+  if (args[2] == 0) return KERN_SUCCESS;
+  const uint64_t rlen = (static_cast<uint64_t>(args[2]) + GMEM_PAGE - 1) & ~static_cast<uint64_t>(GMEM_PAGE - 1);
+  uint64_t at = 0;
+  if (args[3] & 1u) {
+    at = (g_sys.mmap_next + GMEM_PAGE - 1) & ~static_cast<uint64_t>(GMEM_PAGE - 1);
+    if (at < kMmap32Lo) at = kMmap32Lo;
+    if (at > g_sys.mmap_hi || rlen > g_sys.mmap_hi - at) return KERN_NO_SPACE;
+  } else {
+    uint32_t req = 0;
+    read_guest_mem(args[1], &req, 4);
+    if (req < kGuestMinFixedAddr || (req & (GMEM_PAGE - 1))) return KERN_INVALID_ADDRESS;
+    if (!in_window(req, rlen)) return KERN_NO_SPACE;
+    at = req;
+  }
+  const long r = gmem_map(reinterpret_cast<uint64_t>(g_win) + at, rlen, GMEM_PROT_READ | GMEM_PROT_WRITE,
+                          GMEM_MAP_PRIVATE | GMEM_MAP_ANON, -1, 0);
+  if (r < 0) return r == GMEM_EEXIST ? KERN_NO_SPACE : KERN_FAILURE;
+  if (args[3] & 1u) g_sys.mmap_next = at + rlen;
+  const uint32_t out = static_cast<uint32_t>(at);
+  write_guest_mem(args[1], &out, 4);
+  return KERN_SUCCESS;
+}
+
+kern_return_t handle_vm_deallocate32(const uint32_t* args) {
+  if (!g_macho) return KERN_NOT_SUPPORTED;
+  if (args[0] != mach_task_self()) return KERN_INVALID_TASK;
+  if (args[2] == 0) return KERN_SUCCESS;
+  const uint64_t rlen = (static_cast<uint64_t>(args[2]) + GMEM_PAGE - 1) & ~static_cast<uint64_t>(GMEM_PAGE - 1);
+  if ((args[1] & (GMEM_PAGE - 1)) || !in_window(args[1], rlen)) return KERN_INVALID_ADDRESS;
+  return gmem_unmap(reinterpret_cast<uint64_t>(g_win) + args[1], rlen) < 0 ? KERN_INVALID_ADDRESS : KERN_SUCCESS;
+}
+
+uint64_t handle_mach_trap32(int32_t trap_no, const uint32_t* args, uint64_t pc) {
+  switch (trap_no) {
+  case kTrapMachAbsTime:
+    return mach_absolute_time();
+  case kTrapVmAllocate:
+    return static_cast<uint32_t>(handle_vm_allocate32(args));
+  case kTrapVmDeallocate:
+    return static_cast<uint32_t>(handle_vm_deallocate32(args));
+  case kTrapPortAllocate: {
+    if (!guest_ok_safe(args[2], 4, GMEM_PROT_WRITE)) return static_cast<uint32_t>(KERN_INVALID_ADDRESS);
+    sweep_kobject_ports();
+    mach_port_t name = MACH_PORT_NULL;
+    const kern_return_t kr = mach_port_allocate(args[0], args[1], &name);
+    if (kr == KERN_SUCCESS) {
+      const uint32_t v = static_cast<uint32_t>(name);
+      write_guest_mem(args[2], &v, 4);
+    }
+    return static_cast<uint32_t>(kr);
+  }
+  case kTrapPortDeallocate: {
+    const kern_return_t kr = mach_port_deallocate(args[0], args[1]);
+    if (kr == KERN_SUCCESS && args[0] == mach_task_self()) sweep_kobject_ports();
+    return static_cast<uint32_t>(kr);
+  }
+  case kTrapPortModRefs: {
+    const kern_return_t kr = mach_port_mod_refs(args[0], args[1], args[2], static_cast<mach_port_delta_t>(args[3]));
+    if (kr == KERN_SUCCESS && args[0] == mach_task_self() && args[2] == MACH_PORT_RIGHT_SEND)
+      sweep_kobject_ports();
+    return static_cast<uint32_t>(kr);
+  }
+  case kTrapPortInsertRight:
+    return static_cast<uint32_t>(mach_port_insert_right(args[0], args[1], args[2], args[3]));
+  case kTrapReplyPort:
+    sweep_kobject_ports();
+    return static_cast<uint32_t>(mach_reply_port());
+  case kTrapThreadSelf: {
+    sweep_kobject_ports();
+    const mach_port_t tp = mach_thread_self();
+    if (!is_thread_port(tp)) g_thread_ports.push_back(tp);
+    return static_cast<uint32_t>(tp);
+  }
+  case kTrapTaskSelf:
+    return static_cast<uint32_t>(mach_task_self());
+  case kTrapHostSelf: {
+    sweep_kobject_ports();
+    const mach_port_t hp = mach_host_self();
+    g_host_port = hp;
+    return static_cast<uint32_t>(hp);
+  }
+  case kTrapMachMsg:
+    (void)args;
+    return static_cast<uint32_t>(KERN_NOT_SUPPORTED);
+  case kTrapSemSignal:
+    return static_cast<uint32_t>(semaphore_signal(args[0]));
+  case kTrapSemSignalAll:
+    return static_cast<uint32_t>(semaphore_signal_all(args[0]));
+  case kTrapSemWait:
+    return static_cast<uint32_t>(semaphore_wait(args[0]));
+  case kTrapSemTimedWait: {
+    const mach_timespec_t to = {args[1], static_cast<clock_res_t>(args[2])};
+    return static_cast<uint32_t>(semaphore_timedwait(args[0], to));
+  }
+  case kTrapSwtchPri32:
+    sched_yield();
+    return 0;
+  case kTrapTimebaseInfo: {
+    if (!guest_ok_safe(args[0], 8, GMEM_PROT_WRITE)) return static_cast<uint32_t>(KERN_INVALID_ADDRESS);
+    mach_timebase_info_data_t tb = {};
+    const kern_return_t kr = mach_timebase_info(&tb);
+    if (kr == KERN_SUCCESS) write_guest_mem(args[0], &tb, sizeof tb);
+    return static_cast<uint32_t>(kr);
+  }
+  default:
+    die("unsupported guest mach trap %d at eip 0x%llx", trap_no, (unsigned long long)pc);
+  }
+}
+
 class Syscalls final : public FEXCore::HLE::SyscallHandler {
 public:
   // i386 Darwin `int 0x80` (args from esp+4, return to eip+2) or `sysenter` (args from ecx+4, return to edx with
@@ -808,13 +987,56 @@ public:
     if (!fetch16(static_cast<uint32_t>(s.rip), &op))
       die("cannot read 32-bit syscall opcode at eip 0x%llx", (unsigned long long)s.rip);
     bool is_sysenter = false;
+    bool is_mach_trap = false;
     if (op == 0x340F) is_sysenter = true;
+    else if (op == 0x81CD) is_mach_trap = true;
     else if (op != 0x80CD) die("unexpected 32-bit syscall opcode 0x%04x at eip 0x%llx", op, (unsigned long long)s.rip);
     const uint32_t nr = static_cast<uint32_t>(s.gregs[FEXCore::X86State::REG_RAX]);
     const uint64_t esp = static_cast<uint32_t>(s.gregs[is_sysenter ? FEXCore::X86State::REG_RCX : FEXCore::X86State::REG_RSP]);
     // Save edx before a 64-bit return (lseek, pipe) overwrites REG_RDX.
     const uint32_t ret_eip = is_sysenter ? static_cast<uint32_t>(s.gregs[FEXCore::X86State::REG_RDX]) : 0;
     ++g_syscalls;
+    if (is_mach_trap) {
+      const int32_t trap_no = static_cast<int32_t>(nr);
+      unsigned nwords;
+      switch (trap_no) {
+      case kTrapMachAbsTime: case kTrapReplyPort: case kTrapThreadSelf: case kTrapTaskSelf: case kTrapHostSelf:
+        nwords = 0;
+        break;
+      case kTrapSemSignal: case kTrapSemSignalAll: case kTrapSemWait: case kTrapSwtchPri32: case kTrapTimebaseInfo:
+        nwords = 1;
+        break;
+      case kTrapPortDeallocate:
+        nwords = 2;
+        break;
+      case kTrapVmDeallocate: case kTrapPortAllocate: case kTrapSemTimedWait:
+        nwords = 3;
+        break;
+      case kTrapVmAllocate: case kTrapPortModRefs: case kTrapPortInsertRight:
+        nwords = 4;
+        break;
+      case kTrapMachMsg:
+        nwords = 7;
+        break;
+      default:
+        die("unsupported guest mach trap %d at eip 0x%llx", trap_no, (unsigned long long)s.rip);
+      }
+      uint32_t w[7] = {};
+      uint64_t ret = static_cast<uint32_t>(KERN_INVALID_ADDRESS);
+      bool ok = true;
+      for (unsigned i = 0; i < nwords && ok; ++i) {
+        if (!fetch32(esp + 4 + 4 * i, &w[i])) ok = false;
+      }
+      if (ok) {
+        ret = handle_mach_trap32(trap_no, w, s.rip);
+      } else if (trap_no == kTrapMachMsg) {
+        ret = static_cast<uint32_t>(MACH_SEND_INVALID_DATA);
+      }
+      s.gregs[FEXCore::X86State::REG_RAX] = static_cast<uint32_t>(ret);
+      if (trap_no == kTrapMachAbsTime) s.gregs[FEXCore::X86State::REG_RDX] = static_cast<uint32_t>(ret >> 32);
+      s.rip += 2; // step over the 2-byte `int 0x81`
+      return;
+    }
     // stack words per call; a number outside this table is refused before any argument is read
     unsigned nwords;
     switch (nr) {

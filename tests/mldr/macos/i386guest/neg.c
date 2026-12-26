@@ -56,7 +56,7 @@ int main(int argc, char **argv)
 	if (is(m, "select_fds")) raw(93, 1, 0, 0, 0, 0);
 	if (is(m, "farptr")) write(1, (const void *)0xfffffffc, 8); /* ends beyond the 4 GiB window */
 	if (is(m, "hugeread")) read(0, (void *)0x1000, ~0ul);
-	if (is(m, "int81")) __asm__ volatile("int $0x81" ::: "eax", "memory"); /* Mach trap gate */
+	if (is(m, "int81")) __asm__ volatile("xorl %%eax, %%eax; int $0x81" ::: "eax", "cc", "memory"); /* Mach trap gate (unsupported trap 0) */
 	if (is(m, "int82")) __asm__ volatile("int $0x82" ::: "eax", "memory"); /* machine-dependent gate */
 	if (is(m, "stackhole")) { /* the syscall's argument words are in an unmapped page: EFAULT, then a sane stack again */
 		int r;

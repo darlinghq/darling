@@ -191,7 +191,7 @@ nm_expect hugeread 70 "guest address range 0x1000+0xffffffff is outside the gues
 nm_expect exit70 70 "guest exit status 70 is out of range or reserved"
 nm_expect exit256 70 "guest exit status 256 is out of range or reserved"
 nm_expect ret5 5 ""
-nm_expect int81 70 "guest exception: trap 13"
+nm_expect int81 70 "unsupported guest mach trap 0 "
 nm_expect int82 70 "guest exception: trap 13"
 nm_expect stackhole 0 "stackhole: EFAULT"
 nm_expect textro 14 "textro: EFAULT"
