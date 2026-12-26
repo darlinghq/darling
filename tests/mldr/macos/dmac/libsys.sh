@@ -4,7 +4,7 @@
 # --libsystem or --root, straight through its engine, and as the host build of the same source where one exists
 # (hello has none: its stdout must be the harness text). Status, stdout and the files each run leaves in its work dir
 # must agree, plus the engine banner (arm64: all of stderr). Inputs are the outputs the arch harnesses leave behind;
-# a missing one SKIPs loudly, REQUIRE=arm64,x86_64,i386,ppc turns a skip into FAIL.
+# a missing one SKIPs loudly, REQUIRE (a comma list of arches) turns a skip into FAIL.
 # Env: ENGINES (also the default home of the inputs), OUT, DMAC, REQUIRE, X86 I386 PPC (x86guest/i386guest/ppcguest OUT),
 # ARM64_LIBC (dyld-port libc.sh OUT/libc).
 set -uo pipefail
@@ -19,6 +19,7 @@ DMAC="${DMAC:-$(env -u OUT "$REPO/src/startup/mldr/macos/dmac/build.sh" | tail -
 LAUNCH="$ENGINES/dyld/out/test/launch"; DYLD="$ENGINES/dyld/out/test/dyld"; FEX="$ENGINES/fex/fex_host"; PPC="$ENGINES/ppc/build/ppcg_host"
 mkdir -p "$D_OUT" && D_OUT="$(cd "$D_OUT" && pwd -P)" || { echo "FAIL: cannot create $D_OUT"; exit 2; }
 . "$HERE/diff.sh"
+. "$HERE/host_engines.sh"
 bad=0
 
 # the stat fixture the arch harnesses give bsd: 4 GiB + 10 sparse, mode 0640, fixed times, a user flag, our gid
@@ -41,7 +42,9 @@ guestrows() { # ARCH DIR TEXT ENGINE_PREFIX...
 	dcase "$arch.bsd" "$d/g/bsd" @W@ "$FX" /dev/null ${big[@]+"${big[@]}"}
 }
 fexarch() { # ARCH DIR HARNESS
-	if [ ! -x "$FEX" ]; then dskip "$1" "BUILD_ONLY=1 src/startup/mldr/emu/fex/macos/run.sh"
+	local why; if why="$(no_engine "$1")"; then dskip "$1" "$why"
+	elif [ "$1" = "$HOST_ARCH" ]; then dskip "$1" "no $1 guest dyld is built yet"
+	elif [ ! -x "$FEX" ]; then dskip "$1" "BUILD_ONLY=1 src/startup/mldr/emu/fex/macos/run.sh"
 	elif [ ! -f "$2/g/bsd" ] || [ ! -f "$2/lib/libSystem.B.dylib" ]; then dskip "$1" "tests/mldr/macos/$3/run.sh (OUT=$2)"
 	else guestrows "$1" "$2" "hello from the guest" "$FEX" --mode "$1"; fi
 }
@@ -52,9 +55,10 @@ elif [ ! -f "$PPCG/g/bsd" ] || [ ! -f "$PPCG/lib/libSystem.B.dylib" ]; then dski
 else guestrows ppc "$PPCG" "hello from the ppc guest" "$PPC"; fi
 
 # arm64: libc.sh's programs in its root, with libc.sh's environment and a copy of its work dir as cwd (libc_misc exits
-# 9 when argc > 2). malloc_stress is left out (its host build reports FAIL lines), tty_probe needs a pty, strerr_probe
+# 9 when argc > 2). malloc_stress is left out (libc.sh's own row covers it), tty_probe needs a pty, strerr_probe
 # checks our own table.
-if [ ! -x "$LAUNCH" ] || [ ! -f "$DYLD" ]; then dskip arm64 "src/startup/mldr/macos/dyld-port/run.sh"
+if why="$(no_engine arm64)"; then dskip arm64 "$why"
+elif [ ! -x "$LAUNCH" ] || [ ! -f "$DYLD" ]; then dskip arm64 "src/startup/mldr/macos/dyld-port/run.sh"
 elif [ ! -f "$ALIBC/root/app/libc_misc" ] || [ ! -f "$ALIBC/ref/libc_misc" ]; then dskip arm64 "src/startup/mldr/macos/dyld-port/libc.sh"
 else
 	R="$(cd "$ALIBC/root" && pwd -P)"; A="$R/app"; F="$ALIBC/ref"

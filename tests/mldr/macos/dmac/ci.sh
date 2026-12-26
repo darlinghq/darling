@@ -6,12 +6,14 @@
 #          libSystem-linked guests, bundles, corpora) and dmac's documented exit codes and refusals; the acceptance
 #          tests a replacement implementation must pass.
 #   white: tests of dmac's own implementation (slice classifier table, engine argv with stub engines, docs, harness
-#          self-test, mutation probes).
+#          self-test, mutation probes), and on an arm64 host the first two again as an x86_64-host build under Rosetta 2
+#          (a test of the host tool; no guest runs under Rosetta).
 # Usage: ci.sh [--set black|white|all] [--out DIR]. Env: ENGINES, REQUIRE (passed on: a skipped required arch fails),
 # CORPUS_X86_64 CORPUS_I386 CORPUS_PPC (corpora.sh), MIN_FREE_GIB (default 20), and the inputs libsys.sh reads.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../.." && pwd)"
+. "$REPO/src/startup/mldr/macos/host/host_arch.sh"
 SET=all; CI_OUT="$REPO/build-macos/dmac-ci"
 usage() { echo "usage: ci.sh [--set black|white|all] [--out DIR]"; exit 64; }
 while [ $# -gt 0 ]; do
@@ -63,6 +65,15 @@ step() {
 }
 step white pick 120 bash "$HERE/pick.sh"
 step white argv 120 bash "$HERE/argv_test.sh"
+if [ "$HOST_ARCH" != x86_64 ]; then
+	if arch -x86_64 /usr/bin/true 2> /dev/null; then
+		# system tools only: a Homebrew bash is arm64 and would switch the scripts back to the arm64 host
+		X86HOST=(env -u DMAC PATH=/usr/bin:/bin:/usr/sbin:/sbin arch -x86_64 /bin/bash -c
+			'. "$0"; require_host_arch x86_64 "this step tests the x86_64-host dmac"; exec /bin/bash "$1"' "$REPO/src/startup/mldr/macos/host/host_arch.sh")
+		step white x86host-pick 120 "${X86HOST[@]}" "$HERE/pick.sh"
+		step white x86host-argv 120 "${X86HOST[@]}" "$HERE/argv_test.sh"
+	elif [ "$SET" != black ]; then echo "ci: SKIP white x86host: Rosetta 2 is not installed"; fi
+fi
 step white docs 60 bash "$HERE/docs_check.sh"
 step white diff-selftest 900 bash "$HERE/diff_test.sh"
 step black bundle-plist 300 env PART=plist bash "$HERE/bundle.sh"

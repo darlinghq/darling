@@ -41,9 +41,9 @@ prog unr_more 'echo hello; mkdir "$1/x"; printf abc > "$1/x/f"; chmod 000 "$1/x/
 prog unrdir 'echo hello; mkdir "$1/x"; chmod 000 "$1/x"'
 printf 'stdin-text\n' > "$T/stdin.txt"
 
-# selftest DIR: runs every case with DIR's diff.sh; prints one line per case, "name: ok" or "name: FAIL <reason prefix>"
+# selftest DIR RUN: runs every case with DIR's diff.sh in the work dir RUN; prints one line per case, "name: ok" or "name: FAIL <reason prefix>"
 selftest() (
-	D_OUT="$T/run"; [ ! -e "$D_OUT" ] || chmod -R u+rwx "$D_OUT"; rm -rf "$D_OUT"; mkdir -p "$D_OUT"; D_OUT="$(cd "$D_OUT" && pwd -P)"
+	D_OUT="$2"; [ ! -e "$D_OUT" ] || chmod -R u+rwx "$D_OUT"; rm -rf "$D_OUT"; mkdir -p "$D_OUT"; D_OUT="$(cd "$D_OUT" && pwd -P)"
 	DMAC="$T/bin/dmac"; ENGINES=/unused
 	. "$1/diff.sh"
 	c() { # NAME STATUS REF GUEST
@@ -93,23 +93,30 @@ direct_banner: FAIL banner '"'"'fex_host: host
 direct_status: FAIL want status 0,
 direct_fault: FAIL engine fault: d
 stderr_all: FAIL stderr of r'
-got="$(selftest "$HERE")"
+got="$(selftest "$HERE" "$T/run")"
 if [ "$got" = "$WANT" ]; then echo "ok: diff.sh self-test ($(echo "$WANT" | wc -l | tr -d ' ') cases)"
 else echo "FAIL: diff.sh self-test"; diff <(echo "$WANT") <(echo "$got"); exit 1; fi
 
-# mutation probes: each edits a scratch copy and some case must change
-bad=0
+# mutation probes: each edits a scratch copy and some case must change; up to 8 (no more than the CPUs) run at a
+# time, each in its own dir, and the results print in order. A mutation that leaves no result line fails.
+nmut=0; JOBS="$(sysctl -n hw.ncpu)"; [ "$JOBS" -le 8 ] || JOBS=8
 mut() { # NAME FILE OLD NEW
-	local d="$T/mut"; rm -rf "$d"; mkdir -p "$d"; cp "$HERE/diff.sh" "$HERE/difftree.py" "$d/"
-	python3 -I - "$d/$2" "$3" "$4" <<'PY' || { echo "FAIL: mutation $1 does not apply"; bad=1; return; }
+	nmut=$((nmut + 1)); mut1 "$T/mut$nmut" "$@" > "$T/mut$nmut.log" 2>&1 &
+	[ $((nmut % JOBS)) != 0 ] || wait
+}
+mut1() { # DIR NAME FILE OLD NEW
+	local d="$1"; shift; rm -rf "$d"; mkdir -p "$d"; cp "$HERE/diff.sh" "$HERE/difftree.py" "$d/"
+	python3 -I - "$d/$2" "$3" "$4" <<'PY' || { echo "FAIL: mutation $1 does not apply"; return; }
 import sys
 p, old, new = sys.argv[1:]
 s = open(p).read()
 assert s.count(old) == 1
 open(p, "w").write(s.replace(old, new))
 PY
-	local m; m="$(selftest "$d")"
-	if [ "$m" = "$WANT" ]; then echo "PROBE SURVIVED: $1"; bad=1; else echo "probe killed: $1 ($(diff <(echo "$WANT") <(echo "$m") | grep '^>' | head -1))"; fi
+	local m; m="$(selftest "$d" "$d.run")"
+	if [ "$m" = "$WANT" ]; then echo "PROBE SURVIVED: $1"
+	elif [ "$(echo "$m" | wc -l)" != "$(echo "$WANT" | wc -l)" ]; then echo "FAIL: mutation $1: the self-test did not run every case"
+	else echo "probe killed: $1 ($(diff <(echo "$WANT") <(echo "$m") | grep '^>' | head -1))"; fi
 }
 mut "file contents not hashed" difftree.py 'h.hexdigest()' '"-"'
 mut "permission bits not listed" difftree.py 'perm = "%04o" % stat.S_IMODE(st.st_mode)' 'perm = "-"'
@@ -132,4 +139,7 @@ mut "D_STDERR=all ignored" diff.sh 'if [ -z "$why" ] && [ "$D_STDERR" = all ]; t
 mut "dotfiles not listed" difftree.py 'for n in dirs + files:' 'for n in [x for x in dirs + files if not x.startswith(".")]:'
 mut "unreadable files dropped" difftree.py 'digest = "unreadable"' 'continue'
 mut "fixture failure ignored" diff.sh '|| { echo "cannot set up $w from' '|| true || { echo "cannot set up $w from'
+wait
+bad=0
+for i in $(seq "$nmut"); do cat "$T/mut$i.log"; grep -q '^probe killed: ' "$T/mut$i.log" || { echo "FAIL: mutation $i was not killed"; bad=1; }; done
 exit $bad

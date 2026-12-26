@@ -3,6 +3,7 @@
 """Mutation probes for run.sh, libsys.sh and bundle.sh: each edits a scratch copy of dmac, rebuilds it, and its script must then fail.
 Needs the engine each probe exercises; otherwise the probe prints SKIP and is not counted. Usage: probes.py SCRATCH_DIR (python3 -I)"""
 import os, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "../../../.."))
@@ -12,10 +13,11 @@ scratch = sys.argv[1]
 
 PROBES = [
     # name, engine file it needs ("" for none), mutation (old, new), test script it must break[, source file, default dmac.c]
-    ("ppc sent to fex_host", "ppc/build/ppcg_host", ("else if (c.arch == DMAC_PPC) {", "else if (0) {"), "run.sh"),
+    ("ppc sent to fex_host", "ppc/build/ppcg_host", ("if (guest == DMAC_PPC) return native == DMAC_ARM64 ?", "if (guest == DMAC_PPC) return native ? &fex32 : native == DMAC_ARM64 ?"), "run.sh", "dmac_pick.c"),
     ("engine status 3 mapped to 0", "dyld/out/test/launch",
      ("execv(path, eargv);", "if (fork() == 0) execv(path, eargv);\n\tint w; wait(&w); return WEXITSTATUS(w) == 3 ? 0 : WEXITSTATUS(w);"), "run.sh"),
-    ("i386 and x86_64 modes swapped", "fex/fex_host", ('c.arch == DMAC_I386 ? "i386" : "x86_64"', 'c.arch == DMAC_I386 ? "x86_64" : "i386"'), "run.sh"),
+    ("i386 and x86_64 modes swapped", "fex/fex_host", ('NULL, "x86_64", fex_build }, fex32 = { fex, NULL, "i386",', 'NULL, "i386", fex_build }, fex32 = { fex, NULL, "x86_64",'), "run.sh", "dmac_pick.c"),
+    ("x86 guests refused on an arm64 host", "fex/fex_host", ("native == DMAC_ARM64 && guest == DMAC_X86_64", "0"), "run.sh", "dmac_pick.c"),
     ("--libsystem not forwarded", "fex/fex_host", ('if (libsys) { av[n++] = "--libsystem";', 'if (0) { av[n++] = "--libsystem";'), "libsys.sh"),
     ("--root not forwarded", "dyld/out/test/launch", ('if (root) { av[n++] = "--root";', 'if (0) { av[n++] = "--root";'), "libsys.sh"),
     ("any engine status mapped to 0", "fex/fex_host",
@@ -29,15 +31,21 @@ PROBES = [
 ]
 # a probe whose engine is missing SKIPs, or FAILs when REQUIRE names that engine's arch
 REQ = set(a for a in os.environ.get("REQUIRE", "").split(",") if a)
-ARCHES = {"ppc/build/ppcg_host": {"ppc"}, "fex/fex_host": {"x86_64", "i386"}, "dyld/out/test/launch": {"arm64"}}
-fails = 0
-for i, (name, need, (old, new), script, *src) in enumerate(PROBES):
-    if need and not os.path.exists(os.path.join(ENG, need)):
+HOST = subprocess.run(["/bin/bash", "-c", '. "$1"; echo "$HOST_ARCH"', "-", os.path.join(REPO, "src/startup/mldr/macos/host/host_arch.sh")],
+                      capture_output=True, text=True, check=True).stdout.strip()
+ARCHES = {"ppc/build/ppcg_host": {"ppc"}, "fex/fex_host": {"x86_64", "i386"}, "dyld/out/test/launch": {HOST}}
+
+# an x86_64 host has no FEX, and no x86_64 guest dyld for the launcher yet
+USABLE = {"ppc/build/ppcg_host"} if HOST == "x86_64" else set(ARCHES)
+
+def probe(i):
+    """Runs probe i; returns (failed, line)."""
+    name, need, (old, new), script, *src = PROBES[i]
+    why = need and ("has no guest on an %s host" % HOST if need not in USABLE else "" if os.path.exists(os.path.join(ENG, need)) else "not built")
+    if why:
         if REQ & ARCHES[need]:
-            print("FAIL probe '%s': %s not built and REQUIRE=%s" % (name, need, ",".join(sorted(REQ)))); fails += 1
-        else:
-            print("SKIP probe '%s': %s not built" % (name, need))
-        continue
+            return True, "FAIL probe '%s': %s %s and REQUIRE=%s" % (name, need, why, ",".join(sorted(REQ)))
+        return False, "SKIP probe '%s': %s %s" % (name, need, why)
     d = os.path.join(scratch, "p%d" % i); os.makedirs(d, exist_ok=True)
     for f in os.listdir(SRC):
         if f.endswith((".c", ".h")):
@@ -49,9 +57,14 @@ for i, (name, need, (old, new), script, *src) in enumerate(PROBES):
     open(p, "w").write(s)
     env = dict(os.environ, DMAC_SRC=d, OUT=os.path.join(d, "o"))
     dm = subprocess.run([os.path.join(SRC, "build.sh")], env=env, capture_output=True, text=True, check=True).stdout.split()[-1]
-    r = subprocess.run([os.path.join(HERE, script)], env=dict(os.environ, DMAC=dm, OUT=os.path.join(d, "e")), capture_output=True, text=True)
+    # the bundle probes need no engine: only part 1 of bundle.sh, the plist and refusal rows
+    r = subprocess.run([os.path.join(HERE, script)], env=dict(os.environ, DMAC=dm, OUT=os.path.join(d, "e"), PART="plist"), capture_output=True, text=True)
     if r.returncode == 0:
-        print("PROBE SURVIVED: %s" % name); fails += 1
-    else:
-        print("probe killed: %s (%s)" % (name, next((l for l in r.stdout.splitlines() if l.startswith("FAIL")), "")[:90]))
+        return True, "PROBE SURVIVED: %s" % name
+    return False, "probe killed: %s (%s)" % (name, next((l for l in r.stdout.splitlines() if l.startswith("FAIL")), "")[:90])
+
+fails = 0
+with ThreadPoolExecutor(4) as pool: # each probe has its own dir and dmac
+    for failed, line in pool.map(probe, range(len(PROBES))):
+        print(line, flush=True); fails += failed
 sys.exit(1 if fails else 0)
