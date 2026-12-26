@@ -86,6 +86,12 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
     _minScaleFactor = 0.1;
     _maxScaleFactor = 20.0;
     _backgroundColor = [[NSColor grayColor] retain];
+    _darlingState = calloc(1, sizeof *_darlingState);
+}
+
+- (NSScrollView *)_darlingScrollView
+{
+    return _darlingState != NULL ? _darlingState->scrollView : nil;
 }
 
 - (instancetype)initWithFrame:(NSRect)frameRect
@@ -171,9 +177,13 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
     _documentView = nil;
     [documentView _darlingSetPDFView:nil];
     [documentView release];
-    NSScrollView *scrollView = _scrollView;
-    _scrollView = nil;
-    [scrollView release];
+    struct DarlingPDFViewState *state = _darlingState;
+    _darlingState = NULL;
+    if (state != NULL) {
+        [state->scrollView release];
+        free(state->places);
+        free(state);
+    }
     [_document release];
     [_currentPage release];
     // NSView's dealloc may still ask for a redraw
@@ -216,6 +226,8 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
 
 - (void)_updateAutoScale
 {
+    // every caller has changed what the layout is made of, or how large the view is
+    [self _darlingDropLayout];
     if (!_autoScales || _currentPage == nil)
         return;
     CGFloat fit = [self scaleFactorForSizeToFit];
@@ -232,8 +244,9 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
     // A page that the document view holds is where the scroll view has it.
     NSUInteger index = _document != nil ? [_document indexForPage:page] : NSNotFound;
     NSUInteger current = _currentPage != nil ? [_document indexForPage:_currentPage] : NSNotFound;
-    if (index != NSNotFound && current != NSNotFound && [_scrollView superview] == self &&
-        [[_scrollView contentView] bounds].size.width > 0 &&
+    NSScrollView *scroll = [self _darlingScrollView];
+    if (index != NSNotFound && current != NSNotFound && [scroll superview] == self &&
+        [[scroll contentView] bounds].size.width > 0 &&
         ([self _darlingIsContinuous] ||
          NSEqualRanges([self _darlingRowOfPageAtIndex:index], [self _darlingRowOfPageAtIndex:current])))
         return [self convertRect:[self _darlingPageRectInDocument:index] fromView:_documentView];
@@ -247,8 +260,7 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
 }
 
 // Public documentation: the innermost view, which displays the visible pages. Observed on macOS 26.7.3: nil without a
-// document, then the same PDFDocumentView, inside this view. There it holds all pages; this one holds the current page,
-// the only one Darling shows, so its frame differs. Test: tests/src/pdfkit_view_preview.m
+// document, then the same PDFDocumentView, inside this view. Test: tests/src/pdfkit_view_preview.m
 - (NSView *)documentView
 {
     return _document != nil ? _documentView : nil;
@@ -258,41 +270,46 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
 // 1; the scroll view scales it.
 - (void)_layoutPageView
 {
+    struct DarlingPDFViewState *state = _darlingState;
     // placing the views asks for a redraw, which comes back here
-    if (_layingOutPages)
+    if (state == NULL || state->layingOut)
         return;
     if (_document == nil) {
-        if ([_scrollView superview] == self)
-            [_scrollView removeFromSuperview];
+        if ([state->scrollView superview] == self)
+            [state->scrollView removeFromSuperview];
         return;
     }
-    _layingOutPages = YES;
+    state->layingOut = YES;
     if (_documentView == nil) {
         _documentView = [[PDFDocumentView alloc] initWithFrame:NSZeroRect];
         [_documentView _darlingSetPDFView:self];
-        _scrollView = [[DarlingPDFScrollView alloc] initWithFrame:[self bounds]];
-        [_scrollView setDocumentView:_documentView];
+        state->scrollView = [[DarlingPDFScrollView alloc] initWithFrame:[self bounds]];
+        [state->scrollView setDocumentView:_documentView];
     }
+    NSScrollView *scroll = state->scrollView;
     // the top left of what is visible, measured from the top of the document
-    NSRect visible = [[_scrollView contentView] bounds];
+    NSRect visible = [[scroll contentView] bounds];
     CGFloat left = visible.origin.x, fromTop = [_documentView frame].size.height - NSMaxY(visible);
     NSSize size = [self _darlingDocumentSize];
     NSRect frame = NSMakeRect(0, 0, size.width, size.height);
     if (!NSEqualRects([_documentView frame], frame))
         [_documentView setFrame:frame];
     // below any view an application put into this one
-    if ([_scrollView superview] != self)
-        [self addSubview:_scrollView positioned:NSWindowBelow relativeTo:nil];
-    if (_shownPage != _currentPage && _currentPage != nil) {
-        left = 0;
-        fromTop = size.height - NSMaxY([self _darlingRowRectInDocument:[_document indexForPage:_currentPage]]);
-        _shownPage = _currentPage;
+    if ([scroll superview] != self)
+        [self addSubview:scroll positioned:NSWindowBelow relativeTo:nil];
+    NSUInteger index = _currentPage != nil ? [_document indexForPage:_currentPage] : NSNotFound;
+    // while a document is being unlocked the current page is not one of it
+    if (state->shownPage != _currentPage && index != NSNotFound) {
+        NSRect row = [self _darlingRowRectInDocument:index];
+        left = row.origin.x;
+        fromTop = size.height - NSMaxY(row);
+        state->shownPage = _currentPage;
     }
-    [(DarlingPDFScrollView *)_scrollView darlingShowInBounds:[self bounds]
-                                                      scale:_scaleFactor
-                                                    topLeft:NSMakePoint(left, size.height - fromTop)];
+    [(DarlingPDFScrollView *)scroll darlingShowInBounds:[self bounds]
+                                                  scale:_scaleFactor
+                                                topLeft:NSMakePoint(left, size.height - fromTop)];
     [_documentView setNeedsDisplay:YES];
-    _layingOutPages = NO;
+    state->layingOut = NO;
 }
 
 // A click on the page or beside it is the PDFView's, so that a subclass of it still decides about first mouse, panels,
@@ -300,27 +317,28 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
 - (NSView *)hitTest:(NSPoint)point
 {
     NSView *hit = [super hitTest:point];
-    return hit != nil && (hit == _scrollView || hit == [_scrollView contentView]) ? self : hit;
+    NSScrollView *scroll = [self _darlingScrollView];
+    return hit != nil && (hit == scroll || hit == [scroll contentView]) ? self : hit;
 }
 
-// The scroll wheel is for the scroll view. At its end the event comes up the responder chain through here again.
+// The scroll wheel is for the scroll view. Its scrollWheel: does not pass the event on, so it does not come back.
 - (void)scrollWheel:(NSEvent *)event
 {
-    if (_passingScroll || [_scrollView superview] != self) {
+    NSScrollView *scroll = [self _darlingScrollView];
+    if ([scroll superview] == self)
+        [scroll scrollWheel:event];
+    else
         [super scrollWheel:event];
-        return;
-    }
-    _passingScroll = YES;
-    [_scrollView scrollWheel:event];
-    _passingScroll = NO;
 }
 
 // Every change of what is shown ends here, also one an application makes to a page before it asks for a redraw.
 - (void)setNeedsDisplay:(BOOL)flag
 {
     [super setNeedsDisplay:flag];
-    if (flag)
+    if (flag) {
+        [self _darlingDropLayout];
         [self _layoutPageView];
+    }
 }
 
 // In a layer-backed tree the document view draws into its own layer, so it has to hear of the area too. It asks its
@@ -328,11 +346,25 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
 - (void)setNeedsDisplayInRect:(NSRect)rect
 {
     [super setNeedsDisplayInRect:rect];
-    if (_invalidatingDocumentView || [_scrollView superview] != self)
+    if (_invalidatingDocumentView || [[self _darlingScrollView] superview] != self)
         return;
     _invalidatingDocumentView = YES;
     [_documentView setNeedsDisplayInRect:[_documentView convertRect:rect fromView:self]];
     _invalidatingDocumentView = NO;
+}
+
+- (void)_darlingForgetShownPage
+{
+    if (_darlingState != NULL)
+        _darlingState->shownPage = nil;
+}
+
+// After a change that moves pages about.
+- (void)_darlingShowAgain
+{
+    [self _darlingForgetShownPage];
+    [self _updateAutoScale];
+    [self setNeedsDisplay:YES];
 }
 
 - (PDFDocument *)document { return _document; }
@@ -359,7 +391,7 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
         [center addObserver:self selector:@selector(_documentDidUnlock:)
                        name:PDFDocumentDidUnlockNotification object:_document];
     _currentPage = newPage;
-    _shownPage = nil;
+    [self _darlingForgetShownPage];
     _currentSelection = nil;
     BOOL pageChanged = (oldPage != newPage);
     BOOL selChanged = (oldSel != nil);
@@ -427,8 +459,7 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
     _currentPage = ([_document pageCount] > 0) ? [[_document pageAtIndex:0] retain] : nil;
     [_currentSelection release];
     _currentSelection = nil;
-    [self _updateAutoScale];
-    [self setNeedsDisplay:YES];
+    [self _darlingShowAgain];
     [self _postNotification:PDFViewPageChangedNotification];
     [self _postNotification:PDFViewVisiblePagesChangedNotification];
 }
@@ -460,9 +491,7 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
         displayMode == _displayMode)
         return;
     _displayMode = displayMode;
-    // the current page is brought into sight again
-    _shownPage = nil;
-    [self setNeedsDisplay:YES];
+    [self _darlingShowAgain];
     [self _postNotification:PDFViewDisplayModeChangedNotification];
 }
 
@@ -477,17 +506,16 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
     if (displayBox == _displayBox)
         return;
     _displayBox = displayBox;
-    [self _updateAutoScale];
-    [self setNeedsDisplay:YES];
+    [self _darlingShowAgain];
     [self _postNotification:PDFViewDisplayBoxChangedNotification];
 }
 
 - (BOOL)displaysPageBreaks { return _displaysPageBreaks; }
-- (void)setDisplaysPageBreaks:(BOOL)displaysPageBreaks { _displaysPageBreaks = displaysPageBreaks; [self setNeedsDisplay:YES]; }
+- (void)setDisplaysPageBreaks:(BOOL)displaysPageBreaks { _displaysPageBreaks = displaysPageBreaks; [self _darlingShowAgain]; }
 - (NSEdgeInsets)pageBreakMargins { return _pageBreakMargins; }
-- (void)setPageBreakMargins:(NSEdgeInsets)margins { _pageBreakMargins = margins; [self setNeedsDisplay:YES]; }
+- (void)setPageBreakMargins:(NSEdgeInsets)margins { _pageBreakMargins = margins; [self _darlingShowAgain]; }
 - (BOOL)displaysAsBook { return _displaysAsBook; }
-- (void)setDisplaysAsBook:(BOOL)displaysAsBook { _displaysAsBook = displaysAsBook; [self setNeedsDisplay:YES]; }
+- (void)setDisplaysAsBook:(BOOL)displaysAsBook { _displaysAsBook = displaysAsBook; [self _darlingShowAgain]; }
 
 - (BOOL)autoScales { return _autoScales; }
 
@@ -580,8 +608,14 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
 
 - (void)goToPage:(PDFPage *)page
 {
-    if (page == nil || _document == nil || [_document indexForPage:page] == NSNotFound || page == _currentPage)
+    if (page == nil || _document == nil || [_document indexForPage:page] == NSNotFound)
         return;
+    // the current page again, after scrolling away from it: back into sight, and nothing is posted
+    if (page == _currentPage) {
+        [self _darlingForgetShownPage];
+        [self setNeedsDisplay:YES];
+        return;
+    }
     PDFPage *next = [page retain];
     [_currentPage release];
     _currentPage = next;

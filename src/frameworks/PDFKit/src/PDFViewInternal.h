@@ -16,6 +16,30 @@
 - (NSSize)_darlingSizeOfPage:(PDFPage *)page;
 @end
 
+// Where a page is, at scale 1: its row in the document view (alone at the origin in the modes that are not continuous)
+// and the size rowSizeForPage: gives.
+typedef struct {
+    NSRect row;
+    NSSize size;
+} DarlingPDFPagePlace;
+
+struct DarlingPDFViewState {
+    NSScrollView *scrollView;
+    // the page the scroll view was last moved to; not retained, only compared
+    PDFPage *shownPage;
+    BOOL layingOut;
+    // the layout of all pages, kept until the view is asked to redisplay or a page changes
+    BOOL cached;
+    unsigned generation;
+    NSUInteger count;
+    CGFloat widest;
+    NSSize content; // the document view in the continuous modes
+    DarlingPDFPagePlace *places;
+};
+
+// Raised when a page is turned or a document unlocked, which a view does not have to be told to redisplay.
+extern unsigned DarlingPDFGeometryGeneration;
+
 // PDFViewGeometry.m; all at scale 1.
 @interface PDFView (DarlingGeometry)
 - (BOOL)_darlingIsContinuous;
@@ -23,6 +47,8 @@
 - (NSRange)_darlingRowOfPageAtIndex:(NSUInteger)index;
 - (NSSize)_darlingRowSizeForPageAtIndex:(NSUInteger)index;
 - (NSSize)_darlingDocumentSize;
+// Forgets the layout: what it is made of may have changed.
+- (void)_darlingDropLayout;
 // The page within the document view.
 - (NSRect)_darlingPageRectInDocument:(NSUInteger)index;
 // The row the page is in, within the document view.

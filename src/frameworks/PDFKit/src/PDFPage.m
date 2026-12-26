@@ -17,6 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#import "PDFViewInternal.h"
 #import <PDFKit/PDFPage.h>
 #import <PDFKit/PDFDocument.h>
 #import "PDFPageInternal.h"
@@ -169,6 +170,7 @@ static CGPDFBox displayBoxToCGBox(PDFDisplayBox box, NSString *method)
 - (void)setRotation:(NSInteger)rotation
 {
     _rotation = normalizeRotation(rotation);
+    DarlingPDFGeometryGeneration++;
 }
 
 - (CGRect)boundsForBox:(PDFDisplayBox)box
