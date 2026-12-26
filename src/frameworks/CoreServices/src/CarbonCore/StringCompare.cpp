@@ -39,7 +39,6 @@ extern "C" short ScriptOrder(ScriptCode script1, ScriptCode script2)
 	return sign((long) script1 - (long) script2);
 }
 
-#if !__LP64__
 // The order of two different bytes that the earlier levels found equal (so they are two forms of one letter): the upper
 // case form first, and between two lower case forms (the i and the dotless i of Mac Roman, both with the upper case I) the
 // lower code first. Antisymmetric, unlike "the one that is upper case first", which gave 1 for both orders of two lower case forms.
@@ -52,13 +51,13 @@ static short caseOrder(unsigned char x, unsigned char y)
 	return x < y ? -1 : 1;
 }
 
-short LanguageOrder(LangCode language1, LangCode language2)
+extern "C" short LanguageOrder(LangCode language1, LangCode language2)
 {
 	return sign((long) language1 - (long) language2);
 }
 
 // Same length and, per byte, of equal rank (the rank tables of RelString: case and diacritical marks count only if asked for).
-Boolean EqualString(ConstStr255Param str1, ConstStr255Param str2, Boolean caseSensitive, Boolean diacSensitive)
+extern "C" Boolean EqualString(ConstStr255Param str1, ConstStr255Param str2, Boolean caseSensitive, Boolean diacSensitive)
 {
 	const unsigned char* rank = kRelStringRank[(caseSensitive ? 2 : 0) + (diacSensitive ? 1 : 0)];
 
@@ -75,7 +74,7 @@ Boolean EqualString(ConstStr255Param str1, ConstStr255Param str2, Boolean caseSe
 // QUIRK: when the texts differ only in case, the upper case one sorts first (A before a). Not
 // documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2).
 // Test: tests/src/text_utilities.c (text_utilities_quirk_text_order_upper_case_first)
-short TextOrder(const void* aPtr, const void* bPtr, short aLen, short bLen, ScriptCode aScript, ScriptCode bScript, LangCode aLang, LangCode bLang)
+extern "C" short TextOrder(const void* aPtr, const void* bPtr, short aLen, short bLen, ScriptCode aScript, ScriptCode bScript, LangCode aLang, LangCode bLang)
 {
 	if (aScript != bScript)
 		return ScriptOrder(aScript, bScript);
@@ -114,17 +113,15 @@ short TextOrder(const void* aPtr, const void* bPtr, short aLen, short bLen, Scri
 			return a[i] < b[i] ? -1 : 1;
 	return 0;
 }
-#endif
 
-#if !__LP64__
-short CompareText(const void* aPtr, const void* bPtr, short aLen, short bLen, Handle itl2Handle)
+extern "C" short CompareText(const void* aPtr, const void* bPtr, short aLen, short bLen, Handle itl2Handle)
 {
 	(void) itl2Handle;
 	return TextOrder(aPtr ? aPtr : "", bPtr ? bPtr : "", aPtr ? aLen : 0, bPtr ? bLen : 0, smSystemScript, smSystemScript,
 		0, 0);
 }
 
-short CompareString(ConstStr255Param aStr, ConstStr255Param bStr, Handle itl2Handle)
+extern "C" short CompareString(ConstStr255Param aStr, ConstStr255Param bStr, Handle itl2Handle)
 {
 	static const unsigned char empty[1] = { 0 };
 
@@ -136,7 +133,7 @@ short CompareString(ConstStr255Param aStr, ConstStr255Param bStr, Handle itl2Han
 }
 
 // Inside Macintosh: Text, Text Utilities, "Comparing Strings"
-short StringOrder(ConstStr255Param aStr, ConstStr255Param bStr, ScriptCode aScript, ScriptCode bScript, LangCode aLang, LangCode bLang)
+extern "C" short StringOrder(ConstStr255Param aStr, ConstStr255Param bStr, ScriptCode aScript, ScriptCode bScript, LangCode aLang, LangCode bLang)
 {
 	static const unsigned char empty[1] = { 0 };
 
@@ -147,11 +144,10 @@ short StringOrder(ConstStr255Param aStr, ConstStr255Param bStr, ScriptCode aScri
 	return TextOrder(aStr + 1, bStr + 1, aStr[0], bStr[0], aScript, bScript, aLang, bLang);
 }
 
-short IdenticalString(ConstStr255Param aStr, ConstStr255Param bStr, Handle itl2Handle)
+extern "C" short IdenticalString(ConstStr255Param aStr, ConstStr255Param bStr, Handle itl2Handle)
 {
 	return CompareString(aStr, bStr, itl2Handle) != 0;
 }
-#endif
 
 // The order of two Mac Roman strings for RelString and relstring, -1, 0 or 1: the first byte that differs in rank decides,
 // else the shorter text is first. The rank tables (one per combination of the flags) are the order macOS 26.1 gives
