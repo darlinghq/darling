@@ -87,6 +87,11 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 @implementation LSBundleRecord
 
++ (LSBundleRecord *)bundleRecordForCurrentProcess
+{
+    return [[[LSApplicationRecord alloc] initWithURL:[[NSBundle mainBundle] bundleURL] allowPlaceholder:NO error:NULL] autorelease];
+}
+
 - (instancetype)_initWithBundleURL:(NSURL *)url
 {
     return [self _initWithURL:url];
@@ -105,6 +110,26 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 - (NSString *)bundleVersion
 {
     return [[self _bundle] objectForInfoDictionaryKey:@"CFBundleVersion"];
+}
+
+- (void)dealloc
+{
+    [_entitlements release];
+    [super dealloc];
+}
+
+- (LSPropertyList *)entitlements
+{
+    @synchronized (self)
+    {
+        if (_entitlements == nil)
+        {
+            NSDictionary *dictionary = _LSCopySignedEntitlements(self.executableURL);
+            _entitlements = [[LSPropertyList alloc] _initWithDictionary:dictionary];
+            [dictionary release];
+        }
+        return _entitlements;
+    }
 }
 
 - (NSURL *)executableURL

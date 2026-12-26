@@ -1385,12 +1385,6 @@ void* vDSP_vdivi(void)
     return NULL;
 }
 
-void* vDSP_vdpsp(void)
-{
-    if (verbose) puts("STUB: vDSP_vdpsp called");
-    return NULL;
-}
-
 void* vDSP_venvlp(void)
 {
     if (verbose) puts("STUB: vDSP_venvlp called");
@@ -2308,12 +2302,6 @@ void* vDSP_vsorti(void)
 void* vDSP_vsortiD(void)
 {
     if (verbose) puts("STUB: vDSP_vsortiD called");
-    return NULL;
-}
-
-void* vDSP_vspdp(void)
-{
-    if (verbose) puts("STUB: vDSP_vspdp called");
     return NULL;
 }
 

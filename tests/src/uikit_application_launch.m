@@ -4,7 +4,8 @@
 #include <stdlib.h>
 
 /* Runs UIApplicationMain: the delegate sees willFinishLaunching before didFinishLaunching with the
- * application Inactive, and the application becomes Active once AppKit reports activation. */
+ * application Inactive, and the application becomes Active once AppKit reports activation. The test
+ * waits for applicationDidBecomeActive:, up to a limit. */
 
 static NSMutableArray *sLog;
 static UIApplicationState sStateAtWill = -99, sStateAtDid = -99;
@@ -22,9 +23,14 @@ static UIApplicationState sStateAtWill = -99, sStateAtDid = -99;
 {
     [sLog addObject:@"did"];
     sStateAtDid = application.applicationState;
-    [self performSelector:@selector(check) withObject:nil afterDelay:1.5];
+    [self performSelector:@selector(check) withObject:nil afterDelay:60];
     return YES;
 }
+- (void)applicationDidBecomeActive:(UIApplication *)application
+{
+    [self performSelector:@selector(check) withObject:nil afterDelay:0];
+}
+/* Runs after activation, or when the limit passes without it. */
 - (void)check
 {
     BOOL ok = [sLog isEqualToArray:@[@"will", @"did"]] &&

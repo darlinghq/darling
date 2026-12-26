@@ -23,6 +23,8 @@ static int g_failures = 0;
 static void testConstantsAndTypes(void)
 {
     CHECK([MDLVertexAttributeAnisotropy isEqualToString:@"anisotropy"]);
+    CHECK([MDLVertexAttributeAOCoord isEqualToString:@"aoCoord"]);
+    CHECK([MDLVertexAttributeLightmapCoord isEqualToString:@"lightmapCoord"]);
     CHECK([MDLVertexAttributeBinormal isEqualToString:@"binormal"]);
     CHECK([MDLVertexAttributeBitangent isEqualToString:@"bitangent"]);
     CHECK([MDLVertexAttributeColor isEqualToString:@"color"]);
