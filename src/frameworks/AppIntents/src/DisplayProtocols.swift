@@ -52,3 +52,25 @@ extension InstanceDisplayRepresentable {
 @available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
 public protocol DisplayRepresentable: InstanceDisplayRepresentable, TypeDisplayRepresentable {
 }
+
+/// A type with a fixed set of values, each with its own representation.
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+public protocol CaseDisplayRepresentable: CustomLocalizedStringResourceConvertible, CaseIterable, Hashable {
+    /// What to show for each value.
+    static var caseDisplayRepresentations: [Self: DisplayRepresentation] { get }
+}
+
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+extension CaseDisplayRepresentable {
+    /// The title of the value's representation.
+    // GUESS: the documentation says that there is a default, not what it is. A value that is missing from the
+    // dictionary is described by its name.
+    public var localizedStringResource: LocalizedStringResource {
+        Self.caseDisplayRepresentations[self]?.title ?? LocalizedStringResource(stringLiteral: String(describing: self))
+    }
+}
+
+/// A type with a name to show and a fixed set of values that can be shown.
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+public protocol StaticDisplayRepresentable: CaseDisplayRepresentable, TypeDisplayRepresentable {
+}

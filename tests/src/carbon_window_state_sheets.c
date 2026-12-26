@@ -79,8 +79,17 @@ static void test_proxy(void)
 	CHECK_EQ(HIWindowSetProxyFSRef(window, &ref), noErr);
 	CHECK_EQ(HIWindowGetProxyFSRef(window, &got), noErr);
 	CHECK_EQ(FSCompareFSRefs(&ref, &got), noErr);
+#ifndef __LP64__
+	Point start = { 0, 0 }; // error paths only: a drag needs the mouse
+	CHECK_EQ(TrackWindowProxyDrag(NULL, start), errInvalidWindowPtr);
+	CHECK_EQ(SetWindowModified(window, true), noErr);
+	CHECK_EQ(TrackWindowProxyDrag(window, start), errUserWantsToDragWindow);
+#endif
 	CHECK_EQ(RemoveWindowProxy(window), noErr);
 	CHECK_EQ(HIWindowGetProxyFSRef(window, &got), errWindowDoesNotHaveProxy);
+#ifndef __LP64__
+	CHECK_EQ(TrackWindowProxyDrag(window, (Point) { 0, 0 }), errWindowDoesNotHaveProxy);
+#endif
 	CHECK_EQ(SetWindowProxyCreatorAndType(window, 'ttxt', 'TEXT', kOnSystemDisk), noErr);
 	CHECK_EQ(RemoveWindowProxy(window), noErr);
 	DisposeWindow(window);

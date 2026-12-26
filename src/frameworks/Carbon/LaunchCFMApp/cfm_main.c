@@ -62,6 +62,14 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 	loaded = cfm_file_load(path, host, &file, msg, sizeof msg);
 	if (!loaded && !file.regular)
 		return fail(err, path, msg);
+	/* 68k and PowerPC programs run here get the classic Resource Manager's ResError after a lookup that finds nothing */
+	{
+		typedef void (*set_classic_fn)(unsigned char);
+		set_classic_fn set = host->find_routine != NULL ? (set_classic_fn)host->find_routine(host->ctx, "_ResourceManagerSetClassicLookupErrors") : NULL;
+
+		if (set != NULL)
+			set(1);
+	}
 	/* Darling's System resources go into the chain first, so that the application's own file, opened after it, is above it and
 	   is the current one, as the System file was after every application's file */
 	sysmsg[0] = '\0';

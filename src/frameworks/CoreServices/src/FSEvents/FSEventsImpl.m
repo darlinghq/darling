@@ -693,7 +693,18 @@ static NSString* exclusionPath(NSString* path)
 -(void)_queueEventForPath:(NSString*)path
 					flags:(FSEventStreamEventFlags)flags
 {
-	[self _queueEventForPath: [self _pathRelativeToMount: path]
+	path = [self _pathRelativeToMount: path];
+
+	// "Something changed in this directory" says it all once; a repetition only needs the newest event ID.
+	const NSUInteger count = [_pathArray count];
+	if (!(_flags & kFSEventStreamCreateFlagFileEvents) && flags == kFSEventStreamEventFlagNone && count > 0
+		&& _flagArray[count-1] == kFSEventStreamEventFlagNone && [[_pathArray lastObject] isEqualToString: path])
+	{
+		_idArray[count-1] = _FSEventsAllocateEventID();
+		return;
+	}
+
+	[self _queueEventForPath: path
 					flags: flags
 					eventID: _FSEventsAllocateEventID()];
 }
@@ -773,7 +784,12 @@ static NSString* exclusionPath(NSString* path)
 	if (evt->len == 0 && ![_rootWds containsObject: wdKey])
 		return;
 
-	NSString* itemPath = (evt->len == 0) ? watchPath : [self _pathInDirectory: watchPath name: evt->name];
+	// A stream without kFSEventStreamCreateFlagFileEvents needs the name only to follow new and moved
+	// directories, and to tell whether the item is excluded.
+	const BOOL followsItem = (evt->mask & IN_ISDIR) && (evt->mask & (IN_CREATE | IN_MOVE));
+	NSString* itemPath = watchPath;
+	if (evt->len != 0 && (followsItem || (_flags & kFSEventStreamCreateFlagFileEvents) || [_exclusions count] > 0))
+		itemPath = [self _pathInDirectory: watchPath name: evt->name];
 	// Only an excluded directory that the stream watches itself has a watch.
 	const BOOL excluded = [self _isBelowExclusion: itemPath];
 
