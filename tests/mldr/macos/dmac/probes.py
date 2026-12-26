@@ -27,10 +27,17 @@ PROBES = [
     ("close tags not matched", "", ("if (o->n != t.n || memcmp(o->s, t.s, t.n) != 0)", "if (!o)"), "bundle.sh", "dmac_bundle.c"),
     ("nested dicts not skipped", "", ("\twhile (depth) {", "\twhile (0) {"), "bundle.sh", "dmac_bundle.c"),
 ]
+# a probe whose engine is missing SKIPs, or FAILs when REQUIRE names that engine's arch
+REQ = set(a for a in os.environ.get("REQUIRE", "").split(",") if a)
+ARCHES = {"ppc/build/ppcg_host": {"ppc"}, "fex/fex_host": {"x86_64", "i386"}, "dyld/out/test/launch": {"arm64"}}
 fails = 0
 for i, (name, need, (old, new), script, *src) in enumerate(PROBES):
-    if not os.path.exists(os.path.join(ENG, need)):
-        print("SKIP probe '%s': %s not built" % (name, need)); continue
+    if need and not os.path.exists(os.path.join(ENG, need)):
+        if REQ & ARCHES[need]:
+            print("FAIL probe '%s': %s not built and REQUIRE=%s" % (name, need, ",".join(sorted(REQ)))); fails += 1
+        else:
+            print("SKIP probe '%s': %s not built" % (name, need))
+        continue
     d = os.path.join(scratch, "p%d" % i); os.makedirs(d, exist_ok=True)
     for f in os.listdir(SRC):
         if f.endswith((".c", ".h")):
