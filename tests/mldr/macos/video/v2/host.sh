@@ -5,6 +5,7 @@
 # == ffprobe's packets).
 # It also runs the avcC unit test (ASan, UBSan).
 # It also checks that the in-process decode driver equals the reference.
+# The engine test runs the clips through the decode engine (equal to the VT callback order).
 # Usage: host.sh [ARCH...] (default: this host's); a foreign arch runs under `arch` (Rosetta 2 for x86_64).
 # VDEC_SRC and VREF_SRC point the build at scratch copies for the mutation probes.
 set -euo pipefail
@@ -42,6 +43,8 @@ for ARCH in "${ARCHES[@]}"; do
 	clang -arch "$ARCH" "${OBJC[@]}" -I"$HERE" "$VREF_SRC" -o "$B/vref" "${FW[@]}"
 	clang -arch "$ARCH" "${OBJC[@]}" -I"$HERE" -I"$VDEC_SRC" "$HERE/vdec_driver.m" "$VDEC_SRC/vdec_avcc.c" \
 	    "$VDEC_SRC/vdec_fmt.m" -o "$B/driver" "${FW[@]}"
+	ENG=("$HERE/vdec_engine_test.m" "$VDEC_SRC/vdec_engine.m" "$VDEC_SRC/vdec_deliver.m" "$VDEC_SRC/vdec_fmt.m" "$VDEC_SRC/vdec_avcc.c")
+	clang -arch "$ARCH" "${OBJC[@]}" -DDH_TEST_HOOKS -I"$HERE" -I"$VDEC_SRC" "${ENG[@]}" -o "$B/engine" "${FW[@]}"
 
 	bad=0
 	for c in $CLIPS; do
@@ -63,6 +66,8 @@ for ARCH in "${ARCHES[@]}"; do
 			run "$B/driver" "$fmt" "$clip" sorted | cut -d' ' -f2- >"$B/drv_sorted"
 			cmp -s "$B/vt1" "$B/drv" || why="$why driver != vt (callback order)"
 			cmp -s "$B/ref" "$B/drv_sorted" || why="$why driver != reader (sorted)"
+			run "$B/engine" equiv "$fmt" "$clip" >"$B/eng"
+			cmp -s "$B/vt1" "$B/eng" || why="$why engine != vt (callback order)"
 			if [ -n "$why" ]; then
 				echo "FAIL $ARCH $fmt $c:$why"
 				bad=1
