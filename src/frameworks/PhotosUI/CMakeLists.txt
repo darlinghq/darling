@@ -77,6 +77,7 @@ set(DYLIB_COMPAT_VERSION "1.0.0")
 set(DYLIB_CURRENT_VERSION "1.0.0")
 set(photosui_macos_sources
     macos/src/PHProjectElement.m
+    macos/src/PHProjectInfo.m
     macos/src/PHProjectMapElementAnnotation.m
     macos/src/PHProjectTypeDescription.m
 )

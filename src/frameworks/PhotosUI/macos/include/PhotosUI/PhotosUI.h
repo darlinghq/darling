@@ -21,6 +21,7 @@
 #define _PHOTOSUI_MACOS_H_
 
 #import <PhotosUI/PHProjectElement.h>
+#import <PhotosUI/PHProjectInfo.h>
 #import <PhotosUI/PHProjectTypeDescription.h>
 
 #endif
