@@ -731,7 +731,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	}
 	/* the classic screen, if the application gets it, is the display from now on: before the 24-bit screen block is sized, for the
 	   depth that the screen gets below (1 when nothing chose one) */
-	classic_screen_choose(path, file, host, name, l->img.lowmem.host, 0, 0, err, &depth);
+	classic_screen_choose(path, file, host, name, l->img.lowmem.host, 0, 0, l->kind == CLASSIC_KIND_DESK, err, &depth);
 	if (!depth)
 		depth = 1;
 	if (l->img.addr24)
@@ -842,7 +842,7 @@ int classic_process_screen(const char *path, const struct cfm_file *file, const 
 	char name[NAME_MAX_BYTES + 1];
 
 	snprintf(name, sizeof name, "%s", base != NULL ? base + 1 : path);
-	return classic_screen_choose(path, file, host, name, NULL, 1, carbon, stderr, NULL);
+	return classic_screen_choose(path, file, host, name, NULL, 1, carbon, 0, stderr, NULL);
 }
 
 int classic_process_lowmem(const char *path, const struct cfm_host *host, int16_t app_refnum, FILE *err)

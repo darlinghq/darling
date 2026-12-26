@@ -342,7 +342,7 @@ static int choose(void)
 	memset(&host, 0, sizeof host);
 	host.find_routine = find;
 	chosen_depth = -99;
-	result = classic_screen_choose("/nonexistent/App", NULL, &host, "App", NULL, powerpc_app, carbon_app, log, &chosen_depth);
+	result = classic_screen_choose("/nonexistent/App", NULL, &host, "App", NULL, powerpc_app, carbon_app, 0, log, &chosen_depth);
 	logged[0] = 0;
 	if (log) {
 		rewind(log);
@@ -395,15 +395,25 @@ int main(void)
 	handle_pict = (char *)pict;
 
 	/* the rule */
-	CHECK("no SIZE resource: the classic screen", classic_screen_wanted(CLASSIC_SETTING_UNSET, CLASSIC_SETTING_UNSET, 0, 0));
+	CHECK("no SIZE resource: the classic screen", classic_screen_wanted(CLASSIC_SETTING_UNSET, CLASSIC_SETTING_UNSET, 0, 0, 0));
 	CHECK("a SIZE without acceptSuspendResumeEvents: the classic screen",
-		classic_screen_wanted(CLASSIC_SETTING_UNSET, CLASSIC_SETTING_UNSET, 1, 0xBFFF));
+		classic_screen_wanted(CLASSIC_SETTING_UNSET, CLASSIC_SETTING_UNSET, 0, 1, 0xBFFF));
 	CHECK("a SIZE with acceptSuspendResumeEvents: the windows of the window system",
-		!classic_screen_wanted(CLASSIC_SETTING_UNSET, CLASSIC_SETTING_UNSET, 1, 0x4000));
-	CHECK("the global setting turns it off", !classic_screen_wanted(CLASSIC_SETTING_UNSET, CLASSIC_SETTING_OFF, 0, 0));
-	CHECK("the global setting turns it on", classic_screen_wanted(CLASSIC_SETTING_UNSET, CLASSIC_SETTING_ON, 1, 0x4000));
-	CHECK("the application's setting beats the global one (on)", classic_screen_wanted(CLASSIC_SETTING_ON, CLASSIC_SETTING_OFF, 1, 0x4000));
-	CHECK("the application's setting beats the global one (off)", !classic_screen_wanted(CLASSIC_SETTING_OFF, CLASSIC_SETTING_ON, 0, 0));
+		!classic_screen_wanted(CLASSIC_SETTING_UNSET, CLASSIC_SETTING_UNSET, 0, 1, 0x4000));
+	CHECK("the global setting turns it off", !classic_screen_wanted(CLASSIC_SETTING_UNSET, CLASSIC_SETTING_OFF, 0, 0, 0));
+	CHECK("the global setting turns it on", classic_screen_wanted(CLASSIC_SETTING_UNSET, CLASSIC_SETTING_ON, 0, 1, 0x4000));
+	CHECK("the application's setting beats the global one (on)", classic_screen_wanted(CLASSIC_SETTING_ON, CLASSIC_SETTING_OFF, 0, 1, 0x4000));
+	CHECK("the application's setting beats the global one (off)", !classic_screen_wanted(CLASSIC_SETTING_OFF, CLASSIC_SETTING_ON, 0, 0, 0));
+	CHECK("a desk accessory's file without a SIZE resource: windows",
+		!classic_screen_wanted(CLASSIC_SETTING_UNSET, CLASSIC_SETTING_UNSET, 1, 0, 0));
+	CHECK("a desk accessory's file whatever its SIZE says: windows",
+		!classic_screen_wanted(CLASSIC_SETTING_UNSET, CLASSIC_SETTING_UNSET, 1, 1, 0));
+	CHECK("the global setting turns it on for a desk accessory",
+		classic_screen_wanted(CLASSIC_SETTING_UNSET, CLASSIC_SETTING_ON, 1, 0, 0));
+	CHECK("the creator's setting turns it on for a desk accessory",
+		classic_screen_wanted(CLASSIC_SETTING_ON, CLASSIC_SETTING_OFF, 1, 0, 0));
+	CHECK("the creator's setting turns it off for a desk accessory",
+		!classic_screen_wanted(CLASSIC_SETTING_OFF, CLASSIC_SETTING_ON, 1, 0, 0));
 
 	/* the size */
 	CHECK("display", classic_screen_parse_size("display", &w, &h) && w == 0 && h == 0);
@@ -873,7 +883,7 @@ int main(void)
 	/* low memory: the menu bar height and the desk pattern of the classic screen */
 	reset();
 	memset(lowmem, 0, sizeof lowmem);
-	CHECK("started with low memory", classic_screen_choose("/nonexistent/App", NULL, &host, "App", lowmem, 0, 0, NULL, NULL) == 1);
+	CHECK("started with low memory", classic_screen_choose("/nonexistent/App", NULL, &host, "App", lowmem, 0, 0, 0, NULL, NULL) == 1);
 	CHECK("MBarHeight is 20", classic_get16(lowmem + 0xBAA) == 20);
 	CHECK("DeskPattern is gray", lowmem[0xA3C] == 0xAA && lowmem[0xA3D] == 0x55);
 
@@ -882,7 +892,7 @@ int main(void)
 	{
 		int depth = 5;
 
-		CHECK("no routines: nothing", classic_screen_choose("/x", NULL, &host, "App", NULL, 0, 0, NULL, &depth) == 0 && depth == 0);
+		CHECK("no routines: nothing", classic_screen_choose("/x", NULL, &host, "App", NULL, 0, 0, 0, NULL, &depth) == 0 && depth == 0);
 	}
 
 	printf("%d checks, %d failures\n", checks, failures);

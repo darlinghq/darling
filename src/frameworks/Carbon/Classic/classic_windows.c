@@ -494,7 +494,9 @@ int16_t classic_FindWindow(uint32_t where, void *window)
 	int16_t part = FindWindow(where, window);
 	void *found = window != NULL ? (void *)(uintptr_t)classic_get32(window) : NULL;
 
-	if (found != NULL && classic_desk_window != NULL && classic_desk_window(found, NULL))
+	/* A click anywhere in an accessory's window is SystemClick's. The menu bar stays the program's, also where it is
+	   inside the accessory's window (inMenuBar, 1). */
+	if (part != 1 && found != NULL && classic_desk_window != NULL && classic_desk_window(found, NULL))
 		part = 2;  /* inSysWindow */
 
 	if (window) {
