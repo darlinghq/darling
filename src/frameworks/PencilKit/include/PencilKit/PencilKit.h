@@ -6,5 +6,7 @@
 
 #import <PencilKit/PKInk.h>
 #import <PencilKit/PKInkingTool.h>
+#import <PencilKit/PKStrokePoint.h>
+#import <PencilKit/PKStrokePath.h>
 
 #endif

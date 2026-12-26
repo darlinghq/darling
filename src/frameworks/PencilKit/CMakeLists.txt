@@ -21,6 +21,8 @@ set(PencilKit_SOURCES
 	src/PKInk.m
 	src/PKInkingTool.m
 	src/PKMetalUtility.m
+	src/PKSpline.c
+	src/PKStrokePath.m
 )
 
 add_framework(PencilKit
