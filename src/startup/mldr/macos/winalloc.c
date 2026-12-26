@@ -4,7 +4,7 @@
  * checks the table has room for the merged result, and only then splices, so a full table is reported with nothing
  * changed. */
 #include "winalloc.h"
-#include "../gmem.h"
+#include "gmem.h"
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdint.h>

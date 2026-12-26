@@ -1,10 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Model test for winalloc: a randomised differential against a per-page owner array, plus directed cases. The model
  * is deliberately dumb (one owner byte per GMEM_PAGE page, first fit by scanning pages) so it can be checked by eye.
- * Build: cc -O2 -Wall -Wextra -Werror -I src/startup/mldr/macos/hostlib tests/mldr/macos/hostlib/winalloc_test.c
- *        src/startup/mldr/macos/hostlib/winalloc.c   (-arch arm64 or -arch x86_64). */
+ * Build: cc -O2 -Wall -Wextra -Werror -I src/startup/mldr/macos tests/mldr/macos/winalloc_test.c
+ *        src/startup/mldr/macos/winalloc.c   (-arch arm64 or -arch x86_64). */
 #include "winalloc.h"
-#include "../gmem.h"
+#include "gmem.h"
 #include <pthread.h>
 #include <stdatomic.h>
 #include <signal.h>
