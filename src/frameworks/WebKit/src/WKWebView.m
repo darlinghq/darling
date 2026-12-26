@@ -65,6 +65,21 @@ static Class <WKWebViewBackend> gBackendClass;
     gBackendClass = backendClass;
 }
 
++ (BOOL)handlesURLScheme:(NSString *)urlScheme {
+    if (!urlScheme) {
+        return NO;
+    }
+    NSString *lower = [urlScheme lowercaseString];
+    return [lower isEqualToString:@"http"] ||
+           [lower isEqualToString:@"https"] ||
+           [lower isEqualToString:@"file"] ||
+           [lower isEqualToString:@"data"] ||
+           [lower isEqualToString:@"about"] ||
+           [lower isEqualToString:@"blob"] ||
+           [lower isEqualToString:@"javascript"] ||
+           [lower isEqualToString:@"ftp"];
+}
+
 - (instancetype)initWithFrame:(NSRect)frame configuration:(WKWebViewConfiguration *)configuration {
     if ((self = [super initWithFrame:frame])) {
         [self _setUpWithConfiguration:configuration];
@@ -388,6 +403,21 @@ static Class <WKWebViewBackend> gBackendClass;
 
 + (void)_setBackendClass:(Class <WKWebViewBackend>)backendClass {
     gBackendClass = backendClass;
+}
+
++ (BOOL)handlesURLScheme:(NSString *)urlScheme {
+    if (!urlScheme) {
+        return NO;
+    }
+    NSString *lower = [urlScheme lowercaseString];
+    return [lower isEqualToString:@"http"] ||
+           [lower isEqualToString:@"https"] ||
+           [lower isEqualToString:@"file"] ||
+           [lower isEqualToString:@"data"] ||
+           [lower isEqualToString:@"about"] ||
+           [lower isEqualToString:@"blob"] ||
+           [lower isEqualToString:@"javascript"] ||
+           [lower isEqualToString:@"ftp"];
 }
 
 - (WKRWebViewState *)_state {
