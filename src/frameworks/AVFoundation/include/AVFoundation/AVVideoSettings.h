@@ -37,6 +37,7 @@ extern NSString *const AVVideoColorPrimaries_P3_D65;
 extern NSString *const AVVideoColorPrimaries_ITU_R_2020;
 extern NSString *const AVVideoTransferFunctionKey;
 extern NSString *const AVVideoTransferFunction_ITU_R_709_2;
+extern NSString *const AVVideoTransferFunction_ITU_R_2020;
 extern NSString *const AVVideoTransferFunction_SMPTE_240M_1995;
 extern NSString *const AVVideoTransferFunction_SMPTE_ST_2084_PQ;
 extern NSString *const AVVideoTransferFunction_ITU_R_2100_HLG;

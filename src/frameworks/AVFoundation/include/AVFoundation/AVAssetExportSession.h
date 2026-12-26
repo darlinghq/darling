@@ -24,6 +24,7 @@ extern NSString *const AVAssetExportPresetMediumQuality;
 extern NSString *const AVAssetExportPresetLowQuality;
 extern NSString *const AVAssetExportPresetAppleM4A;
 extern NSString *const AVAssetExportPresetAppleM4V720pHD;
+extern NSString *const AVAssetExportPresetAVCHD;
 extern NSString *const AVAssetExportPresetPassthrough;
 extern NSString * const AVAssetExportPreset1280x720 API_AVAILABLE(macos(10.7));
 extern NSString * const AVAssetExportPreset1920x1080 API_AVAILABLE(macos(10.7));
