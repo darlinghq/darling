@@ -9,5 +9,6 @@
 #import <PencilKit/PKStrokePoint.h>
 #import <PencilKit/PKStrokePath.h>
 #import <PencilKit/PKStroke.h>
+#import <PencilKit/PKDrawing.h>
 
 #endif

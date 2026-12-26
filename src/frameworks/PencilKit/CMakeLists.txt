@@ -18,6 +18,8 @@ set(DARLING_LIB_64BIT_ONLY TRUE)
 
 set(PencilKit_SOURCES
 	src/NSTextView+PencilKit.m
+	src/PKDrawing.m
+	src/PKImageRenderer.m
 	src/PKInk.m
 	src/PKInkingTool.m
 	src/PKMetalUtility.m
