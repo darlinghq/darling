@@ -375,6 +375,8 @@ if (TARGET EmbeddedOSSupportHost)
 	endforeach()
 endif()
 
+# libSystem: every page of the data segments of the loaded images can be read
+darling_guest_test(libsystem_image_data_readable ARCHS x86_64 i386 arm64)
 # CoreAudio: its own threads can be suspended
 darling_guest_test(coreaudio_monitor_thread_suspend LIBRARIES CoreAudio CoreFoundation)
 # libDisplayWarpSupport
