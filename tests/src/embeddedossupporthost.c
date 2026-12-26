@@ -11,21 +11,15 @@ static const char *const k_default_path =
 	"/Versions/A/EmbeddedOSSupportHost";
 
 static const char *const k_all_symbols[65] = {
-	/* Group A: endpoint and device functions (8) */
-	"_eos_endpoint_get_ifname",
-	"_eos_endpoint_get_port",
-	"_eos_endpoint_init_sockaddr_in6",
-	"eos_device_is_connected",
-	"eos_device_is_supported",
-	"eos_device_register_event_handler",
-	"eos_device_unregister_event_handler",
-	"eos_strerror",
-	/* Group B: functions (33) */
+	/* Functions (41) */
 	"_eos_endpoint_connect",
 	"_eos_endpoint_connect_with_deadline",
 	"_eos_endpoint_get_addr_in6",
 	"_eos_endpoint_get_ifindex",
+	"_eos_endpoint_get_ifname",
+	"_eos_endpoint_get_port",
 	"_eos_endpoint_init",
+	"_eos_endpoint_init_sockaddr_in6",
 	"_eos_endpoint_init_socket_in6",
 	"_eos_network_fetch_properties",
 	"eos_device_connect",
@@ -41,8 +35,12 @@ static const char *const k_all_symbols[65] = {
 	"eos_device_init",
 	"eos_device_init_sockaddr_in6",
 	"eos_device_init_socket_in6",
+	"eos_device_is_connected",
+	"eos_device_is_supported",
 	"eos_device_is_unresponsive",
+	"eos_device_register_event_handler",
 	"eos_device_set_healed",
+	"eos_device_unregister_event_handler",
 	"eos_message_create",
 	"eos_message_create_reply",
 	"eos_message_destroy",
@@ -53,8 +51,9 @@ static const char *const k_all_symbols[65] = {
 	"eos_message_send_with_reply_sync",
 	"eos_message_set_uint32",
 	"eos_message_set_value",
+	"eos_strerror",
 	"eos_strservice",
-	/* Group B: read-only constant data (20) */
+	/* Read-only constant data (20) */
 	"kEOSDefaultConnectTimeoutSec",
 	"kEOSGestaltKey_ApNonce",
 	"kEOSGestaltKey_BoardId",
@@ -75,7 +74,7 @@ static const char *const k_all_symbols[65] = {
 	"kEOSGestaltKey_SigningFuse",
 	"kEOSGestaltKey_UniqueChipID",
 	"kEOSNotificationLabels",
-	/* Group B: state data (4) */
+	/* State data (4) */
 	"s_eos_if_fetched",
 	"s_eos_ifindex",
 	"s_eos_ifname",
@@ -200,18 +199,18 @@ int main(int argc, char **argv) {
 	}
 
 	/* Side-effect-free stub calls only (no Fn-Fail, no kEOS* or s_eos_* data symbols). */
+	failed |= check_int_zero(handle, "eos_device_get_healed");
 	failed |= check_int_zero(handle, "eos_device_is_connected");
 	failed |= check_int_zero(handle, "eos_device_is_supported");
 	failed |= check_int_zero(handle, "eos_device_is_unresponsive");
-	failed |= check_int_zero(handle, "eos_device_get_healed");
 
-	failed |= check_u32_zero(handle, "_eos_endpoint_get_port");
 	failed |= check_u32_zero(handle, "_eos_endpoint_get_ifindex");
+	failed |= check_u32_zero(handle, "_eos_endpoint_get_port");
 	failed |= check_u32_zero(handle, "eos_device_get_type");
 	failed |= check_u32_zero(handle, "eos_message_get_uint32");
 
-	failed |= check_ptr_null(handle, "_eos_endpoint_get_ifname");
 	failed |= check_ptr_null(handle, "_eos_endpoint_get_addr_in6");
+	failed |= check_ptr_null(handle, "_eos_endpoint_get_ifname");
 	failed |= check_ptr_null(handle, "eos_device_get_addr_in6");
 	failed |= check_ptr_null(handle, "eos_message_create");
 	failed |= check_ptr_null(handle, "eos_message_create_reply");

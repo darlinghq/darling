@@ -66,22 +66,15 @@
 	EOS_EXPORT extern uint16_t name[16]; \
 	EOS_EXPORT uint16_t name[16] = { 0 };
 
-/* Group A: endpoint and device functions (8 symbols, GUESS contracts) */
-EOS_FN_NULL(_eos_endpoint_get_ifname)
-EOS_FN_ZERO(_eos_endpoint_get_port)
-EOS_FN_FAIL(_eos_endpoint_init_sockaddr_in6)
-EOS_FN_FALSE(eos_device_is_connected)
-EOS_FN_FALSE(eos_device_is_supported)
-EOS_FN_FAIL(eos_device_register_event_handler)
-EOS_FN_FAIL(eos_device_unregister_event_handler)
-EOS_FN_STR(eos_strerror)
-
-/* Group B: other functions (33 symbols, GUESS contracts) */
+/* Functions (41 symbols, GUESS contracts) */
 EOS_FN_FAIL(_eos_endpoint_connect)
 EOS_FN_FAIL(_eos_endpoint_connect_with_deadline)
 EOS_FN_NULL(_eos_endpoint_get_addr_in6)
 EOS_FN_ZERO(_eos_endpoint_get_ifindex)
+EOS_FN_NULL(_eos_endpoint_get_ifname)
+EOS_FN_ZERO(_eos_endpoint_get_port)
 EOS_FN_FAIL(_eos_endpoint_init)
+EOS_FN_FAIL(_eos_endpoint_init_sockaddr_in6)
 EOS_FN_FAIL(_eos_endpoint_init_socket_in6)
 EOS_FN_FAIL(_eos_network_fetch_properties)
 EOS_FN_FAIL(eos_device_connect)
@@ -97,8 +90,12 @@ EOS_FN_ZERO(eos_device_get_type)
 EOS_FN_FAIL(eos_device_init)
 EOS_FN_FAIL(eos_device_init_sockaddr_in6)
 EOS_FN_FAIL(eos_device_init_socket_in6)
+EOS_FN_FALSE(eos_device_is_connected)
+EOS_FN_FALSE(eos_device_is_supported)
 EOS_FN_FALSE(eos_device_is_unresponsive)
+EOS_FN_FAIL(eos_device_register_event_handler)
 EOS_FN_FAIL(eos_device_set_healed)
+EOS_FN_FAIL(eos_device_unregister_event_handler)
 EOS_FN_NULL(eos_message_create)
 EOS_FN_NULL(eos_message_create_reply)
 EOS_FN_VOID(eos_message_destroy)
@@ -109,9 +106,10 @@ EOS_FN_FAIL(eos_message_send)
 EOS_FN_FAIL(eos_message_send_with_reply_sync)
 EOS_FN_FAIL(eos_message_set_uint32)
 EOS_FN_FAIL(eos_message_set_value)
+EOS_FN_STR(eos_strerror)
 EOS_FN_STR(eos_strservice)
 
-/* Group B: read-only constant data symbols (20 symbols, GUESS contracts) */
+/* Read-only constant data symbols (20 symbols, GUESS contracts) */
 EOS_DATA_CONST_SCALAR(kEOSDefaultConnectTimeoutSec)
 EOS_DATA_CONST_PTR(kEOSGestaltKey_ApNonce)
 EOS_DATA_CONST_PTR(kEOSGestaltKey_BoardId)
@@ -133,7 +131,7 @@ EOS_DATA_CONST_PTR(kEOSGestaltKey_SigningFuse)
 EOS_DATA_CONST_PTR(kEOSGestaltKey_UniqueChipID)
 EOS_DATA_CONST_ARRAY(kEOSNotificationLabels)
 
-/* Group B: zero-initialized state data symbols (4 symbols, GUESS contracts) */
+/* Zero-initialized state data symbols (4 symbols, GUESS contracts) */
 EOS_DATA_STATE_INT(s_eos_if_fetched)
 EOS_DATA_STATE_UINT(s_eos_ifindex)
 EOS_DATA_STATE_BUF(s_eos_ifname)
