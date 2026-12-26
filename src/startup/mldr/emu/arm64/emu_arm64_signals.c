@@ -4,6 +4,7 @@
  */
 
 #include "emu_arm64_signals.h"
+#include "emu_arm64_blocking.h"
 #include "emu_arm64_vm.h"
 
 #include <errno.h>
@@ -99,6 +100,7 @@ void emu_arm64_signal_adopt(struct emu_arm64_signals* thread)
 		const uint64_t all = UINT64_MAX;
 		syscall(SYS_rt_sigprocmask, SIG_SETMASK, &all, NULL, sizeof(all));
 	}
+	emu_arm64_blocking_adopt(thread ? &thread->captured : NULL, thread ? &thread->mask : NULL);
 	current_signals = thread;
 }
 
@@ -261,6 +263,7 @@ static void handle_host_signal(int signum, siginfo_t* info, void* context)
 	if (!fault_signal(signum))
 		sigaddset(&((ucontext_t*)context)->uc_sigmask, signum);
 	thread->interrupt(thread->cpu);
+	emu_arm64_blocking_interrupt(context);
 	sigjmp_buf* boundary = atomic_load(&exec_boundary);
 	if (boundary)
 		siglongjmp(*boundary, 1);

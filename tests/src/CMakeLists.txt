@@ -5,7 +5,7 @@ set(DARLING_TEST_RUNNER "darling;exec" CACHE STRING
 	"Command list used to execute Darwin regression programs")
 
 # darling_guest_test(<name> [DISPLAY] [ARC] [ARCHS <arch>...] LIBRARIES <framework>...)
-# builds tests/src/<name>.m for each enabled slice named and registers one test per slice. A DISPLAY test draws with
+# builds tests/src/<name>.m (or .c) for each enabled slice named and registers one test per slice. A DISPLAY test draws with
 # OpenGL and is skipped without an X11 or Wayland display.
 function(darling_guest_test name)
 	cmake_parse_arguments(T "DISPLAY;ARC" "" "ARCHS;LIBRARIES" ${ARGN})
@@ -16,12 +16,16 @@ function(darling_guest_test name)
 	if (T_DISPLAY)
 		set(runner sh ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/with-display.sh ${DARLING_TEST_RUNNER})
 	endif()
+	set(source ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/${name}.m)
+	if (NOT EXISTS ${source})
+		set(source ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/${name}.c)
+	endif()
 	foreach (arch IN LISTS T_ARCHS)
 		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
 			continue()
 		endif()
 		set(target ${name}_${arch})
-		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/${name}.m)
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${source})
 		target_link_libraries(${target} objc Foundation ${T_LIBRARIES})
 		if (T_ARC)
 			target_compile_options(${target} PRIVATE -fobjc-arc)
@@ -51,6 +55,9 @@ darling_guest_test(authservices_scope_callback LIBRARIES AuthenticationServices)
 
 # libSystem: fork() and posix_spawn() while other threads are in kevent
 darling_guest_test(kqueue_fork_locks ARCHS x86_64 i386 arm64)
+
+# a signal to a thread that sleeps in the kernel
+darling_guest_test(signal_interrupts_wait ARCHS x86_64 i386 arm64)
 
 # vm_remap() of darlingserver
 darling_guest_test(vm_remap_protection LIBRARIES CoreFoundation)
