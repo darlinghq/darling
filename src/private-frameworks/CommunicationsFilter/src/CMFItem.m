@@ -94,7 +94,7 @@ EXPORT CFTypeRef CMFItemCreateWithPhoneNumber(CFTypeRef phoneNumber)
 }
 
 // QUIRK: on macOS 26.7.3 a phone number has two digits or more and neither letters nor @, so "10/12" is one and "555-FLOWERS" is not
-// (run 52023652263 in PROVENANCE.md, tests/src/communicationsfilter.m).
+// (runs 52023652263 and 52025807338 in PROVENANCE.md, tests/src/communicationsfilter.m).
 static BOOL isPhoneNumber(NSString *string)
 {
 	NSMutableCharacterSet *others = [[[NSCharacterSet letterCharacterSet] mutableCopy] autorelease];
