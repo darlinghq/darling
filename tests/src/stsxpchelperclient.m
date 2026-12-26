@@ -216,9 +216,15 @@ static int check_macho_file(const char *path)
 	uint32_t off = 0, id_n = 0, load_n = 0, extra_n = 0, csig_n = 0, has_sys = 0, has_objc = 0, has_fnd = 0;
 	const struct symtab_command *st = NULL; const struct dysymtab_command *dst = NULL;
 	for (uint32_t i = 0; i < mh->ncmds; i++) {
-		if (mh->sizeofcmds - off < sizeof(struct load_command)) { ++f; break; }
+		if (mh->sizeofcmds - off < sizeof(struct load_command)) {
+			fprintf(stderr, "FAIL macho: cmd[%u] truncated header at off=%u\n", i, off);
+			++f; break;
+		}
 		const struct load_command *lc = (const struct load_command *)(cmds + off);
-		if (lc->cmdsize < sizeof(struct load_command) || lc->cmdsize > mh->sizeofcmds - off) { ++f; break; }
+		if (lc->cmdsize < sizeof(struct load_command) || lc->cmdsize > mh->sizeofcmds - off) {
+			fprintf(stderr, "FAIL macho: cmd[%u] bad cmdsize=%u at off=%u\n", i, lc->cmdsize, off);
+			++f; break;
+		}
 		if (lc->cmd == LC_ID_DYLIB) {
 			++id_n; const char *name = NULL;
 			const struct dylib_command *dc = (const struct dylib_command *)lc;
@@ -229,8 +235,10 @@ static int check_macho_file(const char *path)
 		} else if (lc->cmd == LC_LOAD_DYLIB || lc->cmd == LC_LOAD_WEAK_DYLIB ||
 			   lc->cmd == LC_REEXPORT_DYLIB || lc->cmd == LC_LOAD_UPWARD_DYLIB || lc->cmd == LC_LAZY_LOAD_DYLIB) {
 			const char *name = NULL;
-			if (dylib_name(lc, &name) != 0) ++f;
-			else if (lc->cmd != LC_LOAD_DYLIB) { fprintf(stderr, "FAIL macho: unexpected cmd=0x%x %s\n", lc->cmd, name); ++extra_n; }
+			if (dylib_name(lc, &name) != 0) {
+				fprintf(stderr, "FAIL macho: cmd[%u] malformed dylib name\n", i);
+				++f;
+			} else if (lc->cmd != LC_LOAD_DYLIB) { fprintf(stderr, "FAIL macho: unexpected cmd=0x%x %s\n", lc->cmd, name); ++extra_n; }
 			else {
 				++load_n;
 				if (strstr(name, "CBORLibrary") || strstr(name, "CoreFoundation") ||
@@ -292,21 +300,33 @@ static int check_classes_and_forwarding(void)
 
 		fflush(stderr);
 		int saved_fd = dup(STDERR_FILENO);
-		int got_c = -1, got_i = -1, exc = 0;
+		int got_c = -1, got_i = -1, got_cd = -1, got_id = -1, exc = 0;
+		const char *step = "setup";
 		id cr = nil, ir = nil;
 		if (saved_fd < 0) { [inst release]; fprintf(stderr, "FAIL dup\n"); return f + 1; }
 		close(STDERR_FILENO);
 		@try {
+			step = "class-direct";
 			errno = EDOM; [cls forwardInvocation:cinv]; got_c = errno;
+			step = "inst-direct";
 			errno = EINVAL; [inst forwardInvocation:iinv]; got_i = errno;
-			cr = [cls performSelector:csel]; ir = [inst performSelector:isel];
+			step = "class-dispatch";
+			errno = EIO; cr = [cls performSelector:csel]; got_cd = errno;
+			step = "inst-dispatch";
+			errno = EBADF; ir = [inst performSelector:isel]; got_id = errno;
 		} @catch (NSException *e) { (void)e; exc = 1; }
-		(void)dup2_eintr(saved_fd, STDERR_FILENO);
+		int rrc = dup2_eintr(saved_fd, STDERR_FILENO);
+		if (rrc < 0) {
+			dprintf(saved_fd, "FAIL class %s dup2 restore failed\n", kClasses[i].name);
+			close(saved_fd);
+			[inst release];
+			return f + 1;
+		}
 		close(saved_fd);
 		[inst release];
-		if (exc || got_c != EDOM || got_i != EINVAL || cr != nil || ir != nil) {
-			fprintf(stderr, "FAIL class %s fwd exc=%d ec=%d ei=%d cr=%p ir=%p\n",
-				kClasses[i].name, exc, got_c, got_i, cr, ir);
+		if (exc || got_c != EDOM || got_i != EINVAL || got_cd != EIO || got_id != EBADF || cr != nil || ir != nil) {
+			fprintf(stderr, "FAIL class %s step=%s exc=%d ec=%d ei=%d ecd=%d eid=%d cr=%p ir=%p\n",
+				kClasses[i].name, step, exc, got_c, got_i, got_cd, got_id, cr, ir);
 			++f;
 		}
 	}

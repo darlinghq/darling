@@ -30,6 +30,8 @@ add_framework(STSXPCHelperClient
 		system
 		objc
 		Foundation
+
+	LINK_FLAGS "-Wl,-no_implicit_dylibs"
 )
 
 target_compile_options(STSXPCHelperClient PRIVATE -fno-objc-arc -fvisibility=hidden)
