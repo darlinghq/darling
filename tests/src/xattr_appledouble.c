@@ -347,11 +347,14 @@ static void test_resource_fork_written_in_pieces(void)
 
 	make_file("d", "data");
 	CHECK(setxattr(f, RF, fork, 100000, 0, 0) == 0);
-	CHECK(stat(P("._d"), &before) == 0);
+	// held open, so that a file written in its place cannot get the same inode number
+	int side = open(P("._d"), O_RDONLY);
+	CHECK(side >= 0 && fstat(side, &before) == 0);
 	for (size_t pos = 100000; pos < 200000; pos += 10000)
 		CHECK(setxattr(f, RF, fork + pos, 10000, pos, 0) == 0);
 	CHECK(stat(P("._d"), &after) == 0);
 	CHECK(before.st_ino == after.st_ino);
+	close(side);
 	CHECK(getxattr(f, RF, back, 200000, 0, 0) == 200000 && !memcmp(back, fork, 200000));
 	CHECK(removexattr(f, RF, 0) == 0);
 	CHECK(unlink(f) == 0);
