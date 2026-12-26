@@ -251,6 +251,7 @@
   "pfw-CoreKDL": {"dirs": ["src/private-frameworks/CoreKDL"], "deps": []},
   "pfw-CorePDF": {"dirs": ["src/private-frameworks/CorePDF"], "deps": []},
   "pfw-CoreParsec": {"dirs": ["src/private-frameworks/CoreParsec"], "deps": []},
+  "pfw-CoreSDB": {"dirs": ["src/private-frameworks/CoreSDB"], "deps": []},
   "pfw-CoreSVG": {"dirs": ["src/private-frameworks/CoreSVG"], "deps": ["gui-cluster"]},
   "pfw-CoreSimulator": {"dirs": ["src/private-frameworks/CoreSimulator"], "deps": []},
   "pfw-CoreSymbolication": {"dirs": ["src/private-frameworks/CoreSymbolication"], "deps": []},
