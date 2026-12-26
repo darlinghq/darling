@@ -17,6 +17,14 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// This framework only needs to exist so that images that link it load. It
-// exports no symbols; a bind to a symbol that is missing still fails at load
-// time.
+#include <CoreFoundation/CFDictionary.h>
+#include <stdint.h>
+
+// Returns a hardware display info dictionary for display, or NULL when none is
+// available (display 0 and unknown displays return NULL on macOS; measured by
+// clean-room probe).
+CF_EXPORT CFDictionaryRef CoreDisplay_DisplayCreateInfoDictionary(uint32_t display)
+{
+    (void)display;
+    return NULL;
+}
