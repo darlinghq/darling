@@ -230,6 +230,33 @@ static void setFontAttribute(NSMutableAttributedString *string, UIFont *font, CG
 	return framesetter;
 }
 
+/* The text to draw through TextKit, or nil. CoreText draws no attachments, so a
+ * string with any is measured and drawn by the string drawing of UIFoundation. */
+- (NSAttributedString *)_attachmentString
+{
+	__block BOOL attachments = NO;
+	[_attributedText enumerateAttribute:NSAttachmentAttributeName inRange:NSMakeRange(0, [_attributedText length]) options:0
+	                         usingBlock:^(id value, NSRange range, BOOL *stop) {
+		if (value != nil)
+			attachments = *stop = YES;
+	}];
+	if (!attachments)
+		return nil;
+	NSMutableAttributedString *string = [_attributedText mutableCopy];
+	NSMutableParagraphStyle *paragraph = [NSMutableParagraphStyle new];
+	paragraph.alignment = _textAlignment;
+	paragraph.lineBreakMode = _numberOfLines == 1 ? _lineBreakMode : NSLineBreakByWordWrapping;
+	NSDictionary *defaults = @{ NSFontAttributeName: [self font], NSForegroundColorAttributeName: [self _drawingColor],
+	                            NSParagraphStyleAttributeName: paragraph };
+	[_attributedText enumerateAttributesInRange:NSMakeRange(0, [string length]) options:0
+	                                 usingBlock:^(NSDictionary *attributes, NSRange range, BOOL *stop) {
+		for (NSString *name in defaults)
+			if (attributes[name] == nil)
+				[string addAttribute:name value:defaults[name] range:range];
+	}];
+	return string;
+}
+
 /* The font scale that makes a single line fit width, no smaller than
  * minimumScaleFactor; 1 when the label does not shrink its text.
  * QUIRK: a minimumScaleFactor of 0 (the default) sets no lower limit, although
@@ -254,6 +281,14 @@ static void setFontAttribute(NSMutableAttributedString *string, UIFont *font, CG
  * numberOfLines lines (0 means no limit) high. */
 - (CGRect)textRectForBounds:(CGRect)bounds limitedToNumberOfLines:(NSInteger)numberOfLines
 {
+	NSAttributedString *attachmentString = [self _attachmentString];
+	if (attachmentString != nil) {
+		CGFloat width = numberOfLines == 1 ? CGFLOAT_MAX : bounds.size.width;
+		CGSize needed = [attachmentString boundingRectWithSize:CGSizeMake(width, CGFLOAT_MAX)
+		                                               options:NSStringDrawingUsesLineFragmentOrigin context:nil].size;
+		return CGRectMake(bounds.origin.x, bounds.origin.y, MIN(ceil(needed.width), bounds.size.width),
+		                  MIN(ceil(needed.height), bounds.size.height));
+	}
 	CGFloat scale = [self _scaleForWidth:bounds.size.width];
 	CTFramesetterRef framesetter = [self _createFramesetterWithScale:scale color:nil];
 	if (framesetter == NULL)
@@ -318,6 +353,14 @@ static void setFontAttribute(NSMutableAttributedString *string, UIFont *font, CG
 	CGRect textRect = [self textRectForBounds:rect limitedToNumberOfLines:_numberOfLines];
 	CGContextSaveGState(context);
 	CGContextClipToRect(context, rect);
+	NSAttributedString *attachmentString = [self _attachmentString];
+	if (attachmentString != nil) {
+		[attachmentString drawWithRect:CGRectMake(rect.origin.x, rect.origin.y + floor((rect.size.height - textRect.size.height) / 2),
+		                                          rect.size.width, textRect.size.height)
+		                       options:NSStringDrawingUsesLineFragmentOrigin context:nil];
+		CGContextRestoreGState(context);
+		return;
+	}
 	for (int pass = _shadowColor != nil ? 0 : 1; pass < 2; pass++) {
 		CTFramesetterRef framesetter = [self _createFramesetterWithScale:scale color:pass == 0 ? _shadowColor : nil];
 		if (framesetter == NULL)

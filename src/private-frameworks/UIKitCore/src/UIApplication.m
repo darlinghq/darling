@@ -16,6 +16,7 @@
  You should have received a copy of the GNU General Public License
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
+#import <UIFoundation/UIFoundationGraphicsContext.h>
 #import "UIApplicationStoryboard.h"
 #import "UIKitPrivate.h"
 #import <objc/message.h>
@@ -519,9 +520,14 @@ static UISceneConfiguration *completeConfiguration(UISceneConfiguration *configu
 /* The application object is an instance of principalClassName (UIApplication
  * when nil) and the delegate an instance of delegateClassName.  Never
  * returns. */
+// UITextAttachmentCell.m
+@interface _UITextAttachmentCell : NSObject
+@end
+
 int UIApplicationMain(int argc, char *argv[], NSString *principalClassName, NSString *delegateClassName)
 {
 	@autoreleasepool {
+		_UIFoundationSetTextAttachmentCellClass([_UITextAttachmentCell class]);
 		Class applicationClass = principalClassName != nil ? NSClassFromString(principalClassName) : Nil;
 		if (applicationClass == Nil || ![applicationClass isSubclassOfClass:[UIApplication class]])
 			applicationClass = [UIApplication class];
