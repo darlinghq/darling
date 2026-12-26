@@ -1,12 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Copyright (C) 2026 Darling Developers */
 
-/* Verifies the Darling minimal-stub contract for librealtime_safety.dylib
-   only: static-link binding and invocation for the 3 statically demanded
-   symbols, dlopen and dlsym resolution for all 8 exported symbols (and NULL
-   for an unknown symbol), errno preservation across calls, zero/NULL return
-   values, and captured unimplemented stderr diagnostics. This does NOT verify
-   real macOS runtime semantics or ABI. */
+/* Verifies the Darling minimal-stub contract for librealtime_safety.dylib only:
+   for all 8 exported symbols, a call through the linked symbol and one
+   through dlopen and dlsym (and NULL for an unknown symbol), errno
+   preservation across calls, zero/NULL return values, and captured
+   unimplemented stderr diagnostics. This does NOT verify real macOS runtime
+   semantics or ABI. */
 
 #include <dlfcn.h>
 #include <errno.h>
@@ -16,8 +16,13 @@
 #include <unistd.h>
 
 extern int __realtime_assert_rtn(void);
-extern int realtime_runtime_check_push_authorization(void);
+extern int realtime_runtime_check_crash(void);
 extern int realtime_runtime_check_pop_authorization(void);
+extern int realtime_runtime_check_push_authorization(void);
+extern int realtime_runtime_check_register_checker(void);
+extern int realtime_runtime_check_start(void);
+extern int realtime_runtime_check_stop(void);
+extern void *realtime_runtime_checker_get_current_thread_storage(void);
 
 typedef int (*int_stub_fn)(void);
 typedef void *(*ptr_stub_fn)(void);
@@ -25,6 +30,7 @@ typedef void *(*ptr_stub_fn)(void);
 struct stub_entry {
 	const char *name;
 	int returns_ptr;
+	void *linked;
 };
 
 static int call_and_check_stub(const char *name, int returns_ptr, void *sym, int sentinel_errno)
@@ -108,28 +114,20 @@ static int call_and_check_stub(const char *name, int returns_ptr, void *sym, int
 int main(void)
 {
 	static const struct stub_entry all_syms[] = {
-		{ "__realtime_assert_rtn", 0 },
-		{ "realtime_runtime_check_crash", 0 },
-		{ "realtime_runtime_check_pop_authorization", 0 },
-		{ "realtime_runtime_check_push_authorization", 0 },
-		{ "realtime_runtime_check_register_checker", 0 },
-		{ "realtime_runtime_check_start", 0 },
-		{ "realtime_runtime_check_stop", 0 },
-		{ "realtime_runtime_checker_get_current_thread_storage", 1 },
-	};
-	static const struct {
-		const char *name;
-		int_stub_fn fn;
-	} static_syms[] = {
-		{ "__realtime_assert_rtn", __realtime_assert_rtn },
-		{ "realtime_runtime_check_push_authorization", realtime_runtime_check_push_authorization },
-		{ "realtime_runtime_check_pop_authorization", realtime_runtime_check_pop_authorization },
+		{ "__realtime_assert_rtn", 0, (void *)__realtime_assert_rtn },
+		{ "realtime_runtime_check_crash", 0, (void *)realtime_runtime_check_crash },
+		{ "realtime_runtime_check_pop_authorization", 0, (void *)realtime_runtime_check_pop_authorization },
+		{ "realtime_runtime_check_push_authorization", 0, (void *)realtime_runtime_check_push_authorization },
+		{ "realtime_runtime_check_register_checker", 0, (void *)realtime_runtime_check_register_checker },
+		{ "realtime_runtime_check_start", 0, (void *)realtime_runtime_check_start },
+		{ "realtime_runtime_check_stop", 0, (void *)realtime_runtime_check_stop },
+		{ "realtime_runtime_checker_get_current_thread_storage", 1, (void *)realtime_runtime_checker_get_current_thread_storage },
 	};
 	int failures = 0;
 
-	/* Direct static-linked calls matching observed client demand. */
-	for (size_t i = 0; i < sizeof(static_syms) / sizeof(static_syms[0]); ++i) {
-		failures += call_and_check_stub(static_syms[i].name, 0, (void *)static_syms[i].fn, EINVAL);
+	/* Calls through the linked symbols. */
+	for (size_t i = 0; i < sizeof(all_syms) / sizeof(all_syms[0]); ++i) {
+		failures += call_and_check_stub(all_syms[i].name, all_syms[i].returns_ptr, all_syms[i].linked, EINVAL);
 	}
 
 	(void)dlerror();
