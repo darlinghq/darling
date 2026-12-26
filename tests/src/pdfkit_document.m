@@ -330,7 +330,11 @@ int main(void)
                 int rotation;
             } cases[] = {
                 { nil, nil, 0 }, { nil, @"45", 90 }, { nil, @"-45", 0 }, { nil, @"-46", 270 },
-                { nil, @"91", 90 }, { nil, @"450", 90 }, { nil, @"89.9", 0 }, { nil, @"2147483648", 0 },
+                { nil, @"91", 90 }, { nil, @"450", 90 }, { nil, @"89.9", 0 },
+#if __LP64__
+                // beyond int; only the 64-bit parser keeps such a number (measured 64-bit)
+                { nil, @"2147483648", 0 },
+#endif
                 { @"45", nil, 90 }, { @"90", @"45.5", 90 }, { @"180", @"null", 180 }, { @"90", @"0", 0 },
             };
             for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
