@@ -192,6 +192,7 @@
   "patch_cmds": 0,
   "pcre": 0,
   "perl": 0,
+  "pfw-AMPLibrary": 0,
   "pfw-AOSAccounts": 1,
   "pfw-AOSKit": 1,
   "pfw-AVConference": 2,
