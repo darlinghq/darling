@@ -491,6 +491,9 @@ void _UIViewApplyConstraintLayout(UIView *view)
 - (void)safeAreaInsetsDidChange {}
 - (void)layoutMarginsDidChange {}
 
+static char additionalSafeAreaKey;
+static char containerSafeAreaKey;
+
 /* A subview's safe area is the part of its superview's that it covers, and a view
  * controller adds its own to its view.  A window has none: the content view of its host
  * window lies below the title bar. */
@@ -503,8 +506,10 @@ void _UIViewApplyConstraintLayout(UIView *view)
 	UIViewController *controller = [self _viewController];
 	if (controller != nil) {
 		UIEdgeInsets more = [controller additionalSafeAreaInsets];
-		insets = UIEdgeInsetsMake(insets.top + more.top, insets.left + more.left,
-		                          insets.bottom + more.bottom, insets.right + more.right);
+		UIEdgeInsets bars = UIEdgeInsetsZero;
+		[objc_getAssociatedObject(controller, &containerSafeAreaKey) getValue:&bars];
+		insets = UIEdgeInsetsMake(insets.top + more.top + bars.top, insets.left + more.left + bars.left,
+		                          insets.bottom + more.bottom + bars.bottom, insets.right + more.right + bars.right);
 	}
 	return insets;
 }
@@ -696,8 +701,6 @@ void _UIViewApplyConstraintLayout(UIView *view)
 
 #pragma mark - View controllers
 
-static char additionalSafeAreaKey;
-
 @implementation UIViewController (UIViewControllerConstraintBasedLayout)
 
 - (void)updateViewConstraints
@@ -723,14 +726,14 @@ static void collectSafeAreas(UIView *view, NSMapTable *areas)
 	}
 }
 
-- (void)setAdditionalSafeAreaInsets:(UIEdgeInsets)insets
+static void setControllerInsets(UIViewController *controller, const void *key, UIEdgeInsets insets)
 {
 	NSMapTable *before = [NSMapTable strongToStrongObjectsMapTable];
-	collectSafeAreas([self viewIfLoaded], before);
-	objc_setAssociatedObject(self, &additionalSafeAreaKey,
+	collectSafeAreas([controller viewIfLoaded], before);
+	objc_setAssociatedObject(controller, key,
 	                         [NSValue valueWithBytes:&insets objCType:@encode(UIEdgeInsets)],
 	                         OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-	UIView *view = [self viewIfLoaded];
+	UIView *view = [controller viewIfLoaded];
 	if (view != nil) {
 		layoutState(view)->reportedSafeArea = [view safeAreaInsets];
 		[view safeAreaInsetsDidChange];
@@ -742,6 +745,20 @@ static void collectSafeAreas(UIView *view, NSMapTable *areas)
 		if (!UIEdgeInsetsEqualToEdgeInsets(old, [subview safeAreaInsets]))
 			[subview safeAreaInsetsDidChange];
 	}
+}
+
+- (void)setAdditionalSafeAreaInsets:(UIEdgeInsets)insets
+{
+	setControllerInsets(self, &additionalSafeAreaKey, insets);
+}
+
+/* What the bars of a container cover of this controller's view. */
+- (void)_setContainerSafeAreaInsets:(UIEdgeInsets)insets
+{
+	UIEdgeInsets old = UIEdgeInsetsZero;
+	[objc_getAssociatedObject(self, &containerSafeAreaKey) getValue:&old];
+	if (!UIEdgeInsetsEqualToEdgeInsets(old, insets))
+		setControllerInsets(self, &containerSafeAreaKey, insets);
 }
 
 @end
