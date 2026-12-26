@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-#ifdef __i386__
-/* i386 Darwin: long double is the 80-bit extended x87 format (64-bit significand). */
+#if defined(__i386__) || defined(__x86_64__)
+/* i386/x86_64 Darwin: long double is the 80-bit extended x87 format (64-bit significand). */
 #define FLT_EVAL_METHOD 0
 
 #define LDBL_TRUE_MIN 3.6451995318824746025e-4951L

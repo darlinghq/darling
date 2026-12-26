@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* musl's syscall layer for Darwin (arm64 svc #0x80, i386 int $0x80). The kernel flags failure with the carry
+/* musl's syscall layer for Darwin (arm64 svc #0x80, x86_64 syscall, i386 int $0x80). The kernel flags failure with the carry
  * flag and returns errno in the result register, so a failure becomes -errno, as musl's __syscall_ret expects. */
 #ifdef __i386__
 #define __SYSCALL_LL_E(x) \
@@ -34,6 +34,44 @@ static inline long __syscall1(long n, long a) { long v[1] = {a}; return __syscal
 static inline long __syscall2(long n, long a, long b) { long v[2] = {a, b}; return __syscall_i386(n, v, 2); }
 static inline long __syscall3(long n, long a, long b, long c) { long v[3] = {a, b, c}; return __syscall_i386(n, v, 3); }
 static inline long __syscall4(long n, long a, long b, long c, long d) { long v[4] = {a, b, c, d}; return __syscall_i386(n, v, 4); }
+#elif defined(__x86_64__)
+#define __SYSCALL_LL_E(x) (x)
+#define __SYSCALL_LL_O(x) (x)
+
+#define __bsd_syscall64(n, ...) do { \
+	long __ret; \
+	__asm__ __volatile__ ( \
+		"syscall\n\t" \
+		"jae 1f\n\t" \
+		"negq %%rax\n" \
+		"1:" \
+		: "=a"(__ret) \
+		: "a"(0x2000000L + (n)) __VA_ARGS__ \
+		: "rcx", "r11", "memory", "cc"); \
+	return __ret; \
+} while (0)
+
+static inline long __syscall0(long n)
+{
+	__bsd_syscall64(n);
+}
+static inline long __syscall1(long n, long a)
+{
+	__bsd_syscall64(n, , "D"(a));
+}
+static inline long __syscall2(long n, long a, long b)
+{
+	__bsd_syscall64(n, , "D"(a), "S"(b));
+}
+static inline long __syscall3(long n, long a, long b, long c)
+{
+	__bsd_syscall64(n, , "D"(a), "S"(b), "d"(c));
+}
+static inline long __syscall4(long n, long a, long b, long c, long d)
+{
+	register long r10 __asm__("r10") = d;
+	__bsd_syscall64(n, , "D"(a), "S"(b), "d"(c), "r"(r10));
+}
 #else
 #define __SYSCALL_LL_E(x) (x)
 #define __SYSCALL_LL_O(x) (x)

@@ -100,7 +100,7 @@ void libc_init(int argc, char **argv, char **envp, char **apple)
 	for (char *p = name; *p; p++) if (*p == '/') __progname = p + 1;
 	for (char **a = apple; a && *a; a++)
 		if (!strncmp(*a, "executable_path=", 16)) exec_path = *a + 16;
-#ifdef __i386__
+#if defined(__i386__) || defined(__x86_64__)
 	__libc.page_size = 4096;
 #else
 	__libc.page_size = 16384;
@@ -133,8 +133,8 @@ int isatty(int fd)
 size_t __ctype_get_mb_cur_max(void) { return 4; } // UTF-8 only, no locales
 const char *__lctrans_cur(const char *msg) { return msg; }
 
-#ifdef __i386__
-// Single-threaded LIFO exit handlers for i386 (arm64 carries these in libsystem_dyld.c).
+#if defined(__i386__) || defined(__x86_64__)
+// Single-threaded LIFO exit handlers for i386/x86_64 (arm64 carries these in libsystem_dyld.c).
 struct exit_handler { void (*fn)(void *); void *arg; void *dso; struct exit_handler *next; };
 static struct exit_handler *exit_handlers;
 
@@ -172,7 +172,7 @@ void exit(int status)
 	_exit(status);
 }
 
-__attribute__((used, constructor)) static void i386_libsystem_init(int argc, char **argv, char **envp, char **apple)
+__attribute__((used, constructor)) static void libsystem_libc_init(int argc, char **argv, char **envp, char **apple)
 {
 	libc_init(argc, argv, envp, apple);
 }

@@ -48,6 +48,16 @@ if [ "$ARCH" = arm64 ]; then
 	python3 -I "$SRC/tbd_symbols.py" "$SRC/libSystem.tbd" > "$OUT/exports.txt"
 	EXTRA=("$OUT/libsystem_dyld.o" "$OUT/libsystem_malloc.o" "$OUT/libsystem_dl.o" "$OUT/libsystem_tlv.o" "$SRC/libsystem_tlv.s" $(cat "$OUT/libc/gen/objs.txt") "$SRC/libc/glue/setjmp.s")
 	LF=(-Wl,-platform_version,macos,11.0,10.13 -Wl,-init_offsets -Wl,-exported_symbols_list,"$OUT/exports.txt"); TGT=(-target arm64-apple-macos11)
+elif [ "$ARCH" = x86_64 ]; then
+	MUSL="${MUSL:-$(cd "$SRC/../../../../.." && pwd)/build-macos/musl}"
+	[ "${MUSL_UNPINNED:-0}" = 1 ] || "$SRC/libc/fetch.sh" "$MUSL"
+	"$SRC/libc/build_libc.sh" "$MUSL" "$OUT" x86_64 > /dev/null
+	clang -target x86_64-apple-macos10.12 -O2 -ffreestanding -fno-builtin -fno-stack-protector -c "$SRC/libsystem_malloc.c" -o "$OUT/libsystem_malloc.o"
+	clang -target x86_64-apple-macos10.12 -c "$SRC/libc/glue/setjmp_x86_64.s" -o "$OUT/setjmp_x86_64.o"
+	python3 -I "$SRC/tbd_symbols.py" "$SRC/libSystem_x86_64.tbd" > "$OUT/exports.txt"
+	printf 'dyld_stub_binder\n' >> "$OUT/exports.txt"
+	EXTRA=("$OUT/libsystem_malloc.o" "$OUT/setjmp_x86_64.o" $(cat "$OUT/libc/gen/objs.txt"))
+	LF=(-Wl,-platform_version,macos,10.12,10.13 -Wl,-exported_symbols_list,"$OUT/exports.txt"); TGT=(-target x86_64-apple-macos10.12)
 fi
 clang "${TGT[@]}" -dynamiclib -nostdlib -Wl,-no_fixup_chains -Wl,-not_for_dyld_shared_cache ${LF[@]+"${LF[@]}"} \
 	-install_name /usr/lib/libSystem.B.dylib -L"$OUT/stub" -lSystem "$SRC/$ASM" ${EXTRA[@]+"${EXTRA[@]}"} -o "$OUT/libSystem.B.dylib"

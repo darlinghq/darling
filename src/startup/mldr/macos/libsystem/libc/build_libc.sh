@@ -1,13 +1,14 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
-# build_libc.sh MUSL OUT [arm64|i386]: compiles the musl files in musl-files.txt plus our glue into OUT/libc/*.o (freestanding).
+# build_libc.sh MUSL OUT [arm64|x86_64|i386]: compiles the musl files in musl-files.txt plus our glue into OUT/libc/*.o (freestanding).
 # Env: JOBS (4). The musl tree comes from fetch.sh; nothing in it is modified (the generated bits/alltypes.h goes to OUT/libc/gen).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-M="$(cd "${1:?usage: build_libc.sh MUSL OUT [arm64|i386]}" && pwd)"; OUT="${2:?usage: build_libc.sh MUSL OUT [arm64|i386]}"
+M="$(cd "${1:?usage: build_libc.sh MUSL OUT [arm64|x86_64|i386]}" && pwd)"; OUT="${2:?usage: build_libc.sh MUSL OUT [arm64|x86_64|i386]}"
 ARCH="${3:-arm64}"
 case "$ARCH" in
 	arm64) MUSL_ARCH=aarch64; TARGET=arm64-apple-macos11 ;;
+	x86_64) MUSL_ARCH=x86_64; TARGET=x86_64-apple-macos10.12 ;;
 	i386) MUSL_ARCH=i386; TARGET=i386-apple-macos10.6 ;;
 	*) echo "build_libc.sh: bad arch $ARCH" >&2; exit 2 ;;
 esac
@@ -26,7 +27,7 @@ for pf in "$HERE"/patches/*.patch; do
 done
 {
 	grep -v '^#' "$HERE/musl-files.txt" | while read -r rel; do if [ -e "$P/$rel" ]; then echo "$P/$rel"; else echo "$M/$rel"; fi; done
-	if [ "$ARCH" = i386 ]; then
+	if [ "$ARCH" = i386 ] || [ "$ARCH" = x86_64 ]; then
 		echo "$M/src/math/__fpclassifyl.c"
 		echo "$M/src/math/__signbitl.c"
 	fi
