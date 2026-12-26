@@ -15,6 +15,7 @@ if (COMPONENT_cli OR COMPONENT_dev_gui_common)
 	darling_add_unit(pfw-CrashReporterSupport CrashReporterSupport)
 	darling_add_unit(pfw-login login)
 	darling_add_unit(pfw-MobileAsset MobileAsset)
+	darling_add_unit(pfw-NetworkServiceProxy NetworkServiceProxy)
 	darling_add_unit(pfw-ProtocolBuffer ProtocolBuffer)
 	darling_add_unit(pfw-TrustedPeers TrustedPeers)
 
