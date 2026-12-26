@@ -810,6 +810,7 @@ if (COMPONENT_cli OR COMPONENT_python)
 
 	darling_add_unit(BerkeleyDB external/BerkeleyDB)
 	darling_add_unit(expat external/expat)
+	darling_add_unit(protobuf external/protobuf)
 endif()
 
 if (COMPONENT_gui_frameworks AND COMPONENT_gui_stubs AND COMPONENT_python)
