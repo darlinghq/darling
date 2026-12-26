@@ -22,6 +22,7 @@
  */
 #import "UIKitPanelPrivate.h"
 #import <UIKitMacHelper/UIMHPanels.h>
+#import <ImageIO/ImageIO.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <objc/message.h>
 
@@ -218,6 +219,24 @@ void UIImageWriteToSavedPhotosAlbum(UIImage *image, id completionTarget, SEL com
 	else
 		[data writeToURL:albumURL(@"Pictures", @"png") options:NSDataWritingAtomic error:&error];
 	reportSaved(completionTarget, completionSelector, image, error, contextInfo);
+}
+
+/* Not in the public headers; WebKit's UIKitSPI.h declares it.  The data is saved as it is, so its format and metadata
+ * stay.  Data that ImageIO does not read, or whose type has no known file extension (AVIF), gives an error.  That the
+ * completion gets the data first follows the functions beside it; it was not measured. */
+void UIImageDataWriteToSavedPhotosAlbum(NSData *imageData, id completionTarget, SEL completionSelector, void *contextInfo)
+{
+	NSError *error = nil;
+	CGImageSourceRef source = imageData != nil ? CGImageSourceCreateWithData((__bridge CFDataRef)imageData, NULL) : NULL;
+	NSString *type = source != NULL ? (__bridge NSString *)CGImageSourceGetType(source) : nil;
+	NSString *extension = type != nil ? [[UTType typeWithIdentifier:type] preferredFilenameExtension] : nil;
+	if (extension == nil)
+		error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileWriteUnknownError userInfo:nil];
+	else
+		[imageData writeToURL:albumURL(@"Pictures", extension) options:NSDataWritingAtomic error:&error];
+	if (source != NULL)
+		CFRelease(source);
+	reportSaved(completionTarget, completionSelector, imageData, error, contextInfo);
 }
 
 BOOL UIVideoAtPathIsCompatibleWithSavedPhotosAlbum(NSString *videoPath)

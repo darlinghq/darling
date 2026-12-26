@@ -94,6 +94,19 @@ CGFloat _UITableViewDefaultSectionCornerRadiusForTraitCollection(UITraitCollecti
 	}
 }
 
+/* The safe area is read from the view; the result without one is 20. */
+CGFloat _UISheetMinimumTopInset(UIView *view)
+{
+	return view != nil ? [view safeAreaInsets].top + 20 : 20;
+}
+
+/* macOS answers nil in a program that does not run an application; a running one was not measured.  Darling always
+ * answers nil. */
+UIImage *_UICreateScreenUIImage(void) { return nil; }
+
+/* The argument is inferred from the name.  Darling has no keyboard on the screen to hide. */
+void UIKeyboardForceOrderOutAutomaticAnimated(BOOL animated) {}
+
 /* The operations are those of CGContextSetCompositeOperation. */
 void UIRectFillUsingOperation(CGRect rect, int operation)
 {
