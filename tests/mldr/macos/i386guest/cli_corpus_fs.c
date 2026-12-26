@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* Filesystem and getdirentries64 (344) checks for i386 cli_corpus: recursive sorted ls, dirent/basep, and guard probes. */
+/* Filesystem and getdirentries64 (344) checks for i386/x86_64 cli_corpus: recursive sorted ls, dirent/basep, and guard probes. */
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -40,6 +40,24 @@ static long raw_getdirentries64(int fd, void *buf, unsigned long nbytes, long lo
 		: "r"(args)
 		: "ecx", "edx", "memory", "cc");
 	if (cf) { errno = (int)ret; return -1; }
+	return ret;
+}
+#elif defined(__x86_64__)
+extern int dup(int);
+
+static long raw_getdirentries64(int fd, void *buf, unsigned long nbytes, long long *basep)
+{
+	long ret;
+	register long r10 __asm__("r10") = (long)basep;
+	__asm__ __volatile__(
+		"syscall\n\t"
+		"jae 1f\n\t"
+		"negq %%rax\n"
+		"1:"
+		: "=a"(ret)
+		: "a"(0x2000000L + 344L), "D"((long)fd), "S"(buf), "d"(nbytes), "r"(r10)
+		: "rcx", "r11", "memory", "cc");
+	if (ret < 0) { errno = (int)-ret; return -1; }
 	return ret;
 }
 #else
@@ -194,7 +212,7 @@ int run_gdir(const char *many_dir)
 
 int run_gdir_guards(const char *many_dir)
 {
-#ifdef __i386__
+#if defined(__i386__) || defined(__x86_64__)
 	int fd = open(many_dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC, 0);
 	if (fd < 0) return 1;
 	long long pos = 0;
@@ -208,11 +226,18 @@ int run_gdir_guards(const char *many_dir)
 	long r_sdup = raw_getdirentries64(sdup, buf, sizeof buf, &pos);
 	int e_sdup = errno;
 	close(sdup);
+#ifdef __x86_64__
+	void *const wrap_buf = (void *)0xFFFFFFFFFFFFF000ULL;
+	long long *const wrap_bp = (long long *)0xFFFFFFFFFFFFFFFCULL;
+#else
+	void *const wrap_buf = (void *)0xFFFFF000u;
+	long long *const wrap_bp = (long long *)0xFFFFFFFCu;
+#endif
 	errno = 0;
-	long r_wrap = raw_getdirentries64(fd, (void *)0xFFFFF000u, 0x2000u, &pos);
+	long r_wrap = raw_getdirentries64(fd, wrap_buf, 0x2000u, &pos);
 	int e_wrap = errno;
 	errno = 0;
-	long r_bpw = raw_getdirentries64(fd, buf, sizeof buf, (long long *)0xFFFFFFFCu);
+	long r_bpw = raw_getdirentries64(fd, buf, sizeof buf, wrap_bp);
 	int e_bpw = errno;
 	close(fd);
 	printf("gdir_guards=fd0:%ld/%d,sdup:%ld/%d,wrap:%ld/%d,bpw:%ld/%d\n",
