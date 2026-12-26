@@ -1,8 +1,8 @@
 // -[NSTextContainer size], -setSize: and -initWithSize:, the current (macOS 10.11) names for the extent of a text
 // container, which AppKit's documentation lists the older containerSize / initWithContainerSize: as giving way to
 // (developer.apple.com/documentation/appkit/nstextcontainer/size, .../containersize, .../init(size:)).
-// The pages state: the size caps what the container hands back for a proposed line rectangle (non-positive values
-// meaning no cap is documented and is not tested here), and -initWithSize: is the designated initializer. They say
+// The pages state: the size caps what the container hands back for a proposed line rectangle, a dimension that is
+// not positive setting no cap, and -initWithSize: is the designated initializer. They say
 // nothing about layout invalidation or about how the two spellings relate; checks resting on that are marked OBSERVED:
 // they hold on macOS 26.7.3 (black-box run of this file, tier 2).
 // No display needed. MRC. The calls go through a protocol so that the test compiles against headers without the
@@ -115,6 +115,36 @@ int main(void)
         [counted setContainerSize:NSMakeSize(180, 100)];
         CHECK(geometryChanges == 2);
         CHECK(NSEqualSizes([(id<SizeNames>)counted size], NSMakeSize(180, 100)));
+
+        // Documented: a dimension of zero or less sets no limit. OBSERVED: the fragments are then as long as those
+        // of the -init container, and text is not moved to a centre or right edge that does not exist.
+        NSSize unlimited[] = {{0, 0}, {0, 100}, {-5, -5}};
+        for (int i = 0; i < 3; i++) {
+            NSMutableParagraphStyle *centred = [[[NSMutableParagraphStyle alloc] init] autorelease];
+            [centred setAlignment:NSCenterTextAlignment];
+            NSTextStorage *text = [[[NSTextStorage alloc] initWithString:@"several words on one line\nand a second"
+                    attributes:@{NSParagraphStyleAttributeName: centred}] autorelease];
+            NSLayoutManager *manager = [[[NSLayoutManager alloc] init] autorelease];
+            NSTextContainer *open = makeContainer(unlimited[i]);
+            [open setLineFragmentPadding:0];
+            [manager addTextContainer:open];
+            [text addLayoutManager:manager];
+            [manager ensureLayoutForTextContainer:open];
+            NSRect used = [manager usedRectForTextContainer:open];
+            CHECK([manager glyphRangeForTextContainer:open].length == [manager numberOfGlyphs]);
+            CHECK(used.origin.x == 0 && used.size.width > 50);
+            CHECK([manager lineFragmentRectForGlyphAtIndex:0 effectiveRange:NULL].size.width == 1e7);
+        }
+        // A height of zero alone leaves the width as the limit.
+        NSTextStorage *narrowText = [[[NSTextStorage alloc] initWithString:@"several words that wrap at this width"] autorelease];
+        NSLayoutManager *narrowManager = [[[NSLayoutManager alloc] init] autorelease];
+        NSTextContainer *endless = makeContainer(NSMakeSize(80, 0));
+        [narrowManager addTextContainer:endless];
+        [narrowText addLayoutManager:narrowManager];
+        [narrowManager ensureLayoutForTextContainer:endless];
+        CHECK([narrowManager glyphRangeForTextContainer:endless].length == [narrowManager numberOfGlyphs]);
+        CHECK([narrowManager usedRectForTextContainer:endless].size.width <= 80);
+        CHECK([narrowManager usedRectForTextContainer:endless].size.height > 30);
 
         // A container made with -init (width and height not tracking) takes the size through either name too.
         NSTextContainer *plain = [[[NSTextContainer alloc] init] autorelease];
