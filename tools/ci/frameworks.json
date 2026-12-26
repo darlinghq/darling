@@ -232,6 +232,7 @@
   "pfw-AuthKit": {"dirs": ["src/private-frameworks/AuthKit"], "deps": []},
   "pfw-AuthKitUI": {"dirs": ["src/private-frameworks/AuthKitUI"], "deps": []},
   "pfw-AvatarKit": {"dirs": ["src/private-frameworks/AvatarKit"], "deps": []},
+  "pfw-AutoLoop": {"dirs": ["src/private-frameworks/AutoLoop"], "deps": []},
   "pfw-AvatarKitContent": {"dirs": ["src/private-frameworks/AvatarKitContent"], "deps": []},
   "pfw-AvatarPersistence": {"dirs": ["src/private-frameworks/AvatarPersistence"], "deps": []},
   "pfw-BackBoardServices": {"dirs": ["src/private-frameworks/BackBoardServices"], "deps": []},

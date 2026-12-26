@@ -190,6 +190,23 @@ if (TARGET CSExattrCrypto)
 	endforeach()
 endif()
 
+# AutoLoop minimal stub
+if (TARGET AutoLoop)
+	foreach (arch IN ITEMS x86_64 arm64)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target autoloop_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch}
+			SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/autoloop.c)
+		target_compile_options(${target} PRIVATE -std=c11)
+		target_link_libraries(${target} CoreFoundation)
+		add_dependencies(${target} AutoLoop)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
 # ChunkingLibrary minimal stub
 if (TARGET ChunkingLibrary)
 	foreach (arch IN ITEMS x86_64 i386 arm64)
