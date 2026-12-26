@@ -1507,7 +1507,9 @@ static uint32_t h2g_ptr_to(struct conv* c, uint16_t pointee, bool readonly, void
 			return lend_raw(c, hv, readonly);
 		// most likely a string in a library's read-only data
 		uint32_t addr = 0;
-		if ((is_string || ((pt->flags & EMU_HL_F_CHAR) && (!counted || emu_lowheap32_enabled()) && (readonly || pt->kind == EMU_HL_SINT))) &&
+		// a mutable unsigned char pointer can be data rather than a string; only without lowheap32, where the guest can
+		// not be given the host pointer, is it made a twin instead (with it, FcChar8 strings above 4 GiB are interned)
+		if ((is_string || ((pt->flags & EMU_HL_F_CHAR) && (emu_lowheap32_enabled() || (!counted && (readonly || pt->kind == EMU_HL_SINT))))) &&
 		    emu_dlsym32_intern_string(hv, &addr) == 0)
 			return addr;
 		// or a constant table in it
