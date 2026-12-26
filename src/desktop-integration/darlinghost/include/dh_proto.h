@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// dh_proto: wire schema between libdarlinghost and the provider. Internal, not installed. Control is Mach messages only.
+// Host and native arm64 guests only (it includes <mach/message.h>). Messages are native-endian: an emulated guest's bridge
+// talks to the provider from the host side.
+#ifndef DH_PROTO_H
+#define DH_PROTO_H
+#include <stdint.h>
+#include <mach/message.h>
+#include "darlinghost.h"
+
+// Reply ids are request + 100 by Mach convention.
+#define DH_MSG_CONNECT 1000        /* to the service port; carries the client's send right */
+#define DH_MSG_DISCONNECT 1001     /* to the connection port */
+#define DH_MSG_TEST_DRIVER 1002    /* launcher to provider, once, only with --test */
+#define DH_MSG_PING 1003           /* empty; the launcher's check that the provider is up */
+#define DH_MSG_CONNECT_REPLY 1100  /* carries a send right to the new connection port */
+#define DH_MSG_PING_REPLY 1103
+
+typedef struct { uint32_t api_version, flags; } dh_connect_body;
+typedef struct { int32_t status; uint32_t provider_version, provider_mode; } dh_connect_reply_body;
+typedef struct { uint32_t driver_pid; } dh_test_driver_body;
+
+#pragma pack(push, 4)
+typedef struct { mach_msg_header_t h; mach_msg_body_t b; mach_msg_port_descriptor_t client; dh_connect_body body; } dh_msg_connect;
+typedef struct { mach_msg_header_t h; mach_msg_body_t b; mach_msg_port_descriptor_t conn; dh_connect_reply_body body; } dh_msg_connect_reply;
+typedef struct { mach_msg_header_t h; } dh_msg_disconnect;
+typedef struct { mach_msg_header_t h; } dh_msg_ping;
+typedef struct { mach_msg_header_t h; } dh_msg_ping_reply;
+typedef struct { mach_msg_header_t h; dh_test_driver_body body; } dh_msg_test_driver;
+#pragma pack(pop)
+
+// Sizes exclude the receive trailer. A port descriptor is 12 bytes on every arch, so these hold on i386 to arm64.
+DH_STATIC_ASSERT(sizeof(dh_msg_connect) == 48, msg_connect);
+DH_STATIC_ASSERT(sizeof(dh_msg_connect_reply) == 52, msg_connect_reply);
+DH_STATIC_ASSERT(sizeof(dh_msg_disconnect) == 24, msg_disconnect);
+DH_STATIC_ASSERT(sizeof(dh_msg_test_driver) == 28, msg_test_driver);
+DH_STATIC_ASSERT(sizeof(dh_msg_ping) == 24 && sizeof(dh_msg_ping_reply) == 24, msg_ping);
+
+// Which port an id may arrive on. The provider rejects any reply id on any port; only clients receive replies.
+#define DH_PORT_SERVICE 1u
+#define DH_PORT_CONNECTION 2u
+#define DH_PORT_REPLY 3u
+
+// One table for the provider's schema check: port class, exact size, complex bit, descriptor count.
+typedef struct { int32_t id; uint32_t port_class, size, complex, n_desc; } dh_msg_schema;
+static const dh_msg_schema dh_schema[] = {
+	{ DH_MSG_CONNECT, DH_PORT_SERVICE, sizeof(dh_msg_connect), 1, 1 },
+	{ DH_MSG_TEST_DRIVER, DH_PORT_SERVICE, sizeof(dh_msg_test_driver), 0, 0 },
+	{ DH_MSG_PING, DH_PORT_SERVICE, sizeof(dh_msg_ping), 0, 0 },
+	{ DH_MSG_DISCONNECT, DH_PORT_CONNECTION, sizeof(dh_msg_disconnect), 0, 0 },
+	{ DH_MSG_CONNECT_REPLY, DH_PORT_REPLY, sizeof(dh_msg_connect_reply), 1, 1 },
+	{ DH_MSG_PING_REPLY, DH_PORT_REPLY, sizeof(dh_msg_ping_reply), 0, 0 },
+};
+
+// NULL for an unknown id, which the provider rejects like any schema mismatch.
+static inline const dh_msg_schema *dh_schema_find(int32_t id) {
+	for (uint32_t i = 0; i < sizeof(dh_schema) / sizeof(dh_schema[0]); i++)
+		if (dh_schema[i].id == id) return &dh_schema[i];
+	return 0;
+}
+
+#endif

@@ -1,0 +1,256 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// darlinghost: public C API of libdarlinghost.dylib (host provider client). One install name for the native library and
+// the bridge's guest stub, so it is the same for every guest arch: fixed-width types only (no long, size_t, bool), no
+// struct by value, no function pointers, at most 8 arguments. Struct fields are int32/uint32, so the layout is the same
+// on i386, ppc32, x86_64 and arm64. API structs are in the caller's native byte order; a 64-bit value is two fields
+// (x_lo, x_hi) read and written through dh_u64/dh_i64/dh_set_u64.
+#ifndef DARLINGHOST_H
+#define DARLINGHOST_H
+#include <stdint.h>
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// gnu99 compilers (the ppc toolchain) lack _Static_assert, so fall back to a negative-size array.
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+#define DH_STATIC_ASSERT(c, n) _Static_assert(c, #n)
+#else
+#define DH_STATIC_ASSERT(c, n) typedef char dh_assert_##n[(c) ? 1 : -1]
+#endif
+
+#define DH_API_VERSION ((0u << 16) | 1u) /* major << 16 | minor; a different major is DH_E_VERSION. 0.1 until the first PR merges */
+
+/* status: 0 or a negative DH_E_* (video maps them to OSStatus) */
+#define DH_OK 0
+#define DH_E_INVAL (-1)
+#define DH_E_HANDLE (-2)
+#define DH_E_VERSION (-3)
+#define DH_E_LIMIT (-4)
+#define DH_E_TOO_BIG (-5)
+#define DH_E_TIMEOUT (-6)
+#define DH_E_DISCONNECTED (-7)
+#define DH_E_FAULT (-8)       /* a guest pointer or buffer is outside the guest window or unreadable/unwritable */
+#define DH_E_PROVIDER (-9)    /* host framework error; detail in an out field where a call has one */
+#define DH_E_UNSUPPORTED (-10)
+
+/* dh_connect flags */
+#define DH_OFFSCREEN 0x1u /* no NSWindow, no device: tests */
+#define DH_TEST 0x2u      /* black-box driver; only a launcher-started --test provider accepts it */
+/* provider_mode bits */
+#define DH_MODE_TEST 0x1u
+#define DH_MODE_OFFSCREEN 0x2u
+
+#define DH_WAIT_FOREVER 0xFFFFFFFFu /* timeout_us: 0 polls */
+
+/* dh_event.type */
+#define DH_EV_MOUSE_MOVE 1u
+#define DH_EV_MOUSE_DOWN 2u
+#define DH_EV_MOUSE_UP 3u
+#define DH_EV_MOUSE_DRAG 4u
+#define DH_EV_SCROLL 5u /* integer units */
+#define DH_EV_KEY_DOWN 6u
+#define DH_EV_KEY_UP 7u
+#define DH_EV_TEXT 8u
+#define DH_EV_FOCUS 9u
+#define DH_EV_APP_ACTIVATE 10u /* connection queue (win 0) */
+#define DH_EV_CLOSE_REQUEST 11u
+#define DH_EV_RESIZE 12u /* resize or scale changed */
+#define DH_EV_SCREEN_CHANGED 13u /* connection queue (win 0) */
+#define DH_EV_PRESENT_DONE 14u /* code = present_count */
+/* dh_event.flags */
+#define DH_EVF_REPEAT 0x1u
+#define DH_EVF_INSIDE 0x2u
+/* dh_event.mods: levels */
+#define DH_MOD_SHIFT 0x1u
+#define DH_MOD_CTRL 0x2u
+#define DH_MOD_ALT 0x4u
+#define DH_MOD_CMD 0x8u
+#define DH_MOD_CAPS 0x10u
+
+/* window pixel_order and alpha */
+#define DH_PIX_BGRA_LE 1u /* bytes B,G,R,A */
+#define DH_PIX_ARGB_BE 2u /* 0xAARRGGBB words, big-endian; the provider converts */
+#define DH_ALPHA_PREMUL 1u
+#define DH_ALPHA_OPAQUE_X 2u
+/* dh_window_desc.style bits */
+#define DH_STYLE_TITLED 0x1u
+#define DH_STYLE_CLOSABLE 0x2u
+#define DH_STYLE_RESIZABLE 0x4u
+#define DH_STYLE_MINIATURIZABLE 0x8u
+#define DH_STYLE_BORDERLESS 0x10u
+/* dh_window_set what */
+#define DH_WSET_TITLE 1u /* utf8 */
+#define DH_WSET_FRAME 2u /* d->x, y, w, h */
+#define DH_WSET_SHOW 3u
+#define DH_WSET_HIDE 4u
+
+/* audio formats: the provider converts, the bridge never swaps payloads */
+#define DH_AFMT_S16LE 1u
+#define DH_AFMT_F32LE 2u
+#define DH_AFMT_S16BE 3u
+#define DH_AFMT_F32BE 4u
+
+/* video decode */
+#define DH_FOURCC(a, b, c, d) (((uint32_t)(a) << 24) | ((uint32_t)(b) << 16) | ((uint32_t)(c) << 8) | (uint32_t)(d))
+#define DH_VCODEC_AVC1 DH_FOURCC('a', 'v', 'c', '1')
+#define DH_VCODEC_HVC1 DH_FOURCC('h', 'v', 'c', '1')
+#define DH_VCODEC_2VUY DH_FOURCC('2', 'v', 'u', 'y')
+#define DH_VPIX_420V DH_FOURCC('4', '2', '0', 'v')
+#define DH_VPIX_420F DH_FOURCC('4', '2', '0', 'f')
+#define DH_VPIX_BGRA DH_FOURCC('B', 'G', 'R', 'A')
+#define DH_VDEC_LOW_LATENCY 0x1u /* dh_vdec_desc.flags */
+#define DH_VDEC_MAX_PLANES 3u
+/* dh_vdec_record.flags */
+#define DH_VREC_KEYFRAME 0x1u
+#define DH_VREC_DISCONTINUITY 0x2u
+#define DH_VREC_END 0x4u
+#define DH_VREC_BARRIER 0x8u
+#define DH_VREC_FORMAT 0x10u /* the payload is new extradata */
+/* dh_vdec_frame.kind and flags */
+#define DH_VFRAME_FRAME 1u
+#define DH_VFRAME_DROPPED 2u /* no slot */
+#define DH_VFRAME_BARRIER 3u /* no slot; token is the dh_vdec_flush token */
+#define DH_VFF_DROPPED 0x1u
+#define DH_VFF_KEYFRAME 0x2u
+
+/* dh_map regions: channel buffers, multiples of 16 KiB */
+#define DH_REGION_SURFACE 1u
+#define DH_REGION_SLOT_0 0x100u
+#define DH_REGION_SLOT(n) (DH_REGION_SLOT_0 + (uint32_t)(n))
+#define DH_MAP_READ 0x1u
+#define DH_MAP_WRITE 0x2u
+#define DH_SYNC_TO_PROVIDER 0x1u
+#define DH_SYNC_FROM_PROVIDER 0x2u
+
+typedef struct dh_window_desc {
+	int32_t x, y; /* DH_WSET_FRAME only */
+	uint32_t w, h, max_w, max_h, style, scale_pct, pixel_order, alpha;
+} dh_window_desc;
+
+typedef struct dh_present_desc {
+	uint32_t w, h, stride_px, n_rects /* 0 = full frame */, scale_pct, flags;
+} dh_present_desc;
+
+typedef struct dh_rect { int32_t x, y, w, h; } dh_rect;
+
+// An index past the last screen is DH_E_INVAL.
+typedef struct dh_screen_info_s {
+	int32_t x, y; /* origin in global points */
+	uint32_t w, h /* points */, scale_pct, refresh_mhz;
+	int32_t vis_x, vis_y;
+	uint32_t vis_w, vis_h;
+} dh_screen_info_t;
+
+typedef struct dh_event {
+	uint32_t type, flags;
+	int32_t x, y; /* top-left origin, surface pixels */
+	uint32_t code, mods, time_lo, time_hi; /* ns, CLOCK_UPTIME_RAW domain */
+} dh_event;
+
+typedef struct dh_test_target { uint32_t pidversion_lo, pidversion_hi, win; } dh_test_target;
+
+typedef struct dh_audio_desc {
+	uint32_t channels, format;
+	uint32_t flags; /* reserved, must be 0 (DH_E_INVAL otherwise) */
+	uint32_t latency_us;     /* in: target; out: actual */
+	uint32_t ring_frames;    /* in: requested; out: granted */
+	uint32_t rate_hz;        /* out: the device rate the ring runs at */
+	uint32_t period_frames;  /* out */
+} dh_audio_desc;
+
+typedef struct dh_audio_clock_s {
+	uint32_t ticks_lo, ticks_hi;       /* mach_absolute_time at which device frame frames_* played */
+	uint32_t frames_lo, frames_hi;     /* device frames, silence on underrun included */
+	uint32_t consumed_lo, consumed_hi; /* ring read count */
+	uint32_t rate_hz, period_frames, latency_frames, timebase_numer, timebase_denom, underruns;
+} dh_audio_clock_t;
+
+typedef struct dh_vdec_desc {
+	uint32_t codec, w, h, out_format, flags, ring_bytes, slots;
+} dh_vdec_desc;
+
+typedef struct dh_vdec_record {
+	uint32_t len, flags, pts_lo, pts_hi, dts_lo, dts_hi, dur_lo, dur_hi, timescale, token_lo, token_hi;
+} dh_vdec_record;
+
+typedef struct dh_vdec_frame {
+	uint32_t kind, slot;
+	int32_t status, host_status;
+	uint32_t flags, pts_lo, pts_hi, dur_lo, dur_hi, timescale, token_lo, token_hi, w, h;
+	uint32_t pixel_format, cicp_primaries, cicp_transfer, cicp_matrix, full_range, n_planes;
+	uint32_t plane_offset[DH_VDEC_MAX_PLANES], plane_bytes_per_row[DH_VDEC_MAX_PLANES], plane_height[DH_VDEC_MAX_PLANES];
+} dh_vdec_frame;
+
+typedef struct dh_plane_layout {
+	uint32_t n_planes;
+	uint32_t dst_offset[DH_VDEC_MAX_PLANES], bytes_per_row[DH_VDEC_MAX_PLANES];
+} dh_plane_layout;
+
+DH_STATIC_ASSERT(sizeof(dh_window_desc) == 40, window_desc);
+DH_STATIC_ASSERT(sizeof(dh_present_desc) == 24, present_desc);
+DH_STATIC_ASSERT(sizeof(dh_rect) == 16, rect);
+DH_STATIC_ASSERT(sizeof(dh_screen_info_t) == 40, screen_info);
+DH_STATIC_ASSERT(sizeof(dh_event) == 32, event);
+DH_STATIC_ASSERT(offsetof(dh_event, type) == 0 && offsetof(dh_event, flags) == 4 && offsetof(dh_event, x) == 8 &&
+                 offsetof(dh_event, y) == 12 && offsetof(dh_event, code) == 16 && offsetof(dh_event, mods) == 20 &&
+                 offsetof(dh_event, time_lo) == 24 && offsetof(dh_event, time_hi) == 28, event_offsets);
+DH_STATIC_ASSERT(sizeof(dh_test_target) == 12, test_target);
+DH_STATIC_ASSERT(sizeof(dh_audio_desc) == 28, audio_desc);
+DH_STATIC_ASSERT(sizeof(dh_audio_clock_t) == 48, audio_clock);
+DH_STATIC_ASSERT(sizeof(dh_vdec_desc) == 28, vdec_desc);
+DH_STATIC_ASSERT(sizeof(dh_vdec_record) == 44, vdec_record);
+DH_STATIC_ASSERT(sizeof(dh_vdec_frame) == 116, vdec_frame);
+DH_STATIC_ASSERT(sizeof(dh_plane_layout) == 28, plane_layout);
+
+static inline uint64_t dh_u64(uint32_t lo, uint32_t hi) { return ((uint64_t)hi << 32) | lo; }
+// Values above INT64_MAX convert as two's complement (clang and gcc).
+static inline int64_t dh_i64(uint32_t lo, uint32_t hi) { return (int64_t)dh_u64(lo, hi); }
+static inline void dh_set_u64(uint32_t *lo, uint32_t *hi, uint64_t v) { *lo = (uint32_t)v; *hi = (uint32_t)(v >> 32); }
+
+/* timeout_us: 0 polls, DH_WAIT_FOREVER blocks. Every buffer argument carries buf_bytes and is checked against it. */
+int32_t dh_connect(uint32_t api_version, uint32_t flags, uint32_t *conn, uint32_t *provider_version, uint32_t *provider_mode);
+int32_t dh_disconnect(uint32_t conn);
+int32_t dh_doorbell_port(uint32_t conn, uint32_t ch, uint32_t *port_name); /* native only; emulated: DH_E_UNSUPPORTED */
+
+/* window: GUI, Classic */
+int32_t dh_window_create(uint32_t conn, const dh_window_desc *d, uint32_t *win);
+int32_t dh_window_set(uint32_t conn, uint32_t win, uint32_t what, const dh_window_desc *d, const void *utf8, uint32_t buf_bytes);
+int32_t dh_window_destroy(uint32_t conn, uint32_t win);
+int32_t dh_screen_info(uint32_t conn, uint32_t index, dh_screen_info_t *out);
+int32_t dh_present(uint32_t conn, uint32_t win, const dh_present_desc *pd, const void *pixels, uint32_t buf_bytes,
+                   const dh_rect *rects);
+int32_t dh_next_event(uint32_t conn, uint32_t win, dh_event *ev, uint32_t timeout_us);
+int32_t dh_readback(uint32_t conn, uint32_t win, void *out, uint32_t buf_bytes, uint32_t stride_px, uint32_t *w, uint32_t *h,
+                    uint32_t *present_count);
+int32_t dh_inject_event(uint32_t conn, uint32_t win, const dh_event *ev);
+int32_t dh_test_readback(uint32_t conn, const dh_test_target *t, void *out, uint32_t buf_bytes, uint32_t stride_px,
+                         uint32_t *w, uint32_t *h, uint32_t *present_count);
+int32_t dh_test_inject(uint32_t conn, const dh_test_target *t, const dh_event *ev);
+
+/* audio: CoreAudio HAL backend, CarbonSound via it */
+int32_t dh_audio_open(uint32_t conn, const dh_audio_desc *d, uint32_t *ch);
+int32_t dh_audio_write(uint32_t conn, uint32_t ch, const void *frames, uint32_t buf_bytes, uint32_t timeout_us, uint32_t *frames_written);
+int32_t dh_audio_clock(uint32_t conn, uint32_t ch, dh_audio_clock_t *out);
+int32_t dh_audio_read_offscreen(uint32_t conn, uint32_t ch, void *out, uint32_t buf_bytes, uint32_t *frames);
+int32_t dh_audio_close(uint32_t conn, uint32_t ch);
+
+/* video decode: VideoToolbox backend */
+int32_t dh_vdec_create(uint32_t conn, const dh_vdec_desc *d, const void *extradata, uint32_t buf_bytes, uint32_t *s);
+int32_t dh_vdec_submit(uint32_t conn, uint32_t s, const dh_vdec_record *r, const void *payload, uint32_t buf_bytes, uint32_t timeout_us);
+int32_t dh_vdec_next(uint32_t conn, uint32_t s, dh_vdec_frame *f, uint32_t timeout_us);
+int32_t dh_vdec_copy_frame(uint32_t conn, uint32_t s, uint32_t slot, void *dst, uint32_t buf_bytes, const dh_plane_layout *layout);
+int32_t dh_vdec_release(uint32_t conn, uint32_t s, uint32_t slot);
+int32_t dh_vdec_flush(uint32_t conn, uint32_t s, uint32_t token_lo, uint32_t token_hi, uint32_t timeout_us);
+int32_t dh_vdec_destroy(uint32_t conn, uint32_t s);
+
+/* buffer mapping, every guest: native maps the memory entry; emulated gets a bridge copy buffer synced at sync points */
+int32_t dh_map(uint32_t conn, uint32_t ch, uint32_t region, uint32_t flags, uint32_t *addr_lo, uint32_t *addr_hi, uint32_t *len);
+int32_t dh_sync(uint32_t conn, uint32_t ch, uint32_t region, uint32_t dir, uint32_t offset, uint32_t bytes);
+int32_t dh_unmap(uint32_t conn, uint32_t ch, uint32_t region);
+
+#ifdef __cplusplus
+}
+#endif
+#endif
