@@ -316,7 +316,7 @@ AngleFromSlope	darling	QuickDraw slope to angle (QD, QDRects.c, QUIRK on the rou
 SetPt	darling		screen=none
 EqualPt	darling		screen=none
 SetRect	darling		screen=none
-OffsetRect	darling		screen=none
+OffsetRect	darling	QUIRK on A1, tools/classic-gen/glue.py	screen=none quirk=a1-past-rect
 InsetRect	darling		screen=none
 SectRect	darling		screen=none
 UnionRect	darling		screen=none
