@@ -9,6 +9,72 @@
 #error "CoreDuet.m must be compiled with MRC (-fno-objc-arc)"
 #endif
 
+COREDUET_EXPORT NSString * const ErrorDomain = @"com.apple.coreduet.people";
+COREDUET_EXPORT NSString * const PSStoreChangedNotification = @"PSStoreChangedNotification";
+COREDUET_EXPORT NSString * const _CDAppActivitiesKey = @"_CDAppActivitiesKey";
+COREDUET_EXPORT NSString * const _CDAppIntentNotification = @"_CDAppIntentNotification";
+COREDUET_EXPORT NSString * const _CDAppIntentsBundleIDKey = @"_CDAppIntentsBundleIDKey";
+COREDUET_EXPORT NSString * const _CDAppIntentsDeletedGroupIdentifiersKey = @"_CDAppIntentsDeletedGroupIdentifiersKey";
+COREDUET_EXPORT NSString * const _CDAppIntentsDeletedIdentifiersKey = @"_CDAppIntentsDeletedIdentifiersKey";
+COREDUET_EXPORT NSString * const _CDAppIntentsKey = @"_CDAppIntentsKey";
+COREDUET_EXPORT NSString * const _CDAppRelevantShortcutsBundleIDKey = @"_CDAppRelevantShortcutsBundleIDKey";
+COREDUET_EXPORT NSString * const _CDAppRelevantShortcutsKey = @"_CDAppRelevantShortcutsKey";
+COREDUET_EXPORT NSString * const _CDInteractionMachServiceName = @"com.apple.coreduetd.people";
+COREDUET_EXPORT NSString * const _CDInteractionStoreDeleteAllInteractionsNotification = @"_CDInteractionStoreDeleteAllInteractionsNotification";
+COREDUET_EXPORT NSString * const _CDInteractionStoreDeletedInteractionsNotification = @"_CDInteractionStoreDeletedInteractionsNotification";
+COREDUET_EXPORT NSString * const _CDInteractionStoreRecordedInteractionsNotification = @"_CDInteractionStoreRecordedInteractionsNotification";
+COREDUET_EXPORT NSString * const _CDInteractionStoreRecordedShareSheetInteractionDistributedNotification = @"_CDInteractionStoreRecordedShareSheetInteractionNotification";
+COREDUET_EXPORT NSString * const _CDInteractionUserMachServiceName = @"com.apple.coreduetd.people.user";
+COREDUET_EXPORT NSString * const _CDInteractionsKey = @"_CDInteractionsKey";
+COREDUET_EXPORT NSString * const _CDSocialInteractionAdvisorMacMailBundleId = @"com.apple.mail";
+COREDUET_EXPORT NSString * const _CDSocialInteractionAdvisorMobileMailBundleId = @"com.apple.mobilemail";
+COREDUET_EXPORT NSString * const _CDSpotlightDeletionTypeDomainIdentifiers = @"domainIdentifiers";
+COREDUET_EXPORT NSString * const _CDSpotlightDeletionTypeIdentifiers = @"identifiers";
+COREDUET_EXPORT NSString * const _CKEventRecordCreationDateKey = @"eventCreationDate";
+COREDUET_EXPORT NSString * const _CKEventRecordEncryptedEventKey = @"encryptedEvent";
+COREDUET_EXPORT NSString * const _CKEventRecordStreamNameKey = @"streamName";
+COREDUET_EXPORT NSString * const _CKEventRecordType = @"DKEvent";
+COREDUET_EXPORT NSString * const _DKBiomeEventQueryKey = @"_DKEventQuery";
+COREDUET_EXPORT NSString * const _DKChangeSetTypeAddition = @"addition";
+COREDUET_EXPORT NSString * const _DKChangeSetTypeDeletion = @"deletion";
+COREDUET_EXPORT NSString * const _DKCloudDeviceCountChangedNotification = @"_DKCloudDeviceCountChangedNotification";
+COREDUET_EXPORT NSString * const _DKCloudSyncAvailablityChangedNotification = @"_DKCloudSyncAvailablityChangedNotification";
+COREDUET_EXPORT NSString * const _DKCloudTransportAvailablityChangedNotification = @"_DKCloudTransportAvailablityChangedNotification";
+COREDUET_EXPORT NSString * const _DKDataProtectionClassA = @"NSFileProtectionComplete";
+COREDUET_EXPORT NSString * const _DKDataProtectionClassC = @"NSFileProtectionCompleteUntilFirstUserAuthentication";
+COREDUET_EXPORT NSString * const _DKDataProtectionClassD = @"NSFileProtectionNone";
+COREDUET_EXPORT NSString * const _DKErrorDomain = @"com.apple.coreduet.knowledge";
+COREDUET_EXPORT NSString * const _DKEventPropertyNameObjectStringValue = @"valueString";
+COREDUET_EXPORT NSString * const _DKFetchDatabaseChangesServerChangeTokenKey = @"FetchDatabaseChangesServerChangeToken";
+COREDUET_EXPORT NSString * const _DKHomeKitSourceEventTrigger = @"event-trigger";
+COREDUET_EXPORT NSString * const _DKHomeKitSourceFirstParty = @"first-party";
+COREDUET_EXPORT NSString * const _DKHomeKitSourceIntentSuggestion = @"intent-suggestion";
+COREDUET_EXPORT NSString * const _DKHomeKitSourceInternalRequested = @"internal-requested";
+COREDUET_EXPORT NSString * const _DKHomeKitSourceRemoteRequested = @"remote-requested";
+COREDUET_EXPORT NSString * const _DKHomeKitSourceSiri = @"siri";
+COREDUET_EXPORT NSString * const _DKHomeKitSourceThirdParty = @"third-party";
+COREDUET_EXPORT NSString * const _DKHomeKitSourceTimerTrigger = @"timer-trigger";
+COREDUET_EXPORT NSString * const _DKHomeKitSourceUnknown = @"unknown";
+COREDUET_EXPORT NSString * const _DKHomeKitSourceUser = @"user";
+COREDUET_EXPORT NSString * const _DKKnowledgeStorageDidAgeOutEventsNotification = @"_DKKnowledgeStorageDidAgeOutEventsNotification";
+COREDUET_EXPORT NSString * const _DKKnowledgeStorageDidDeleteEventsNotification = @"_DKKnowledgeStorageDidDeleteEventsNotification";
+COREDUET_EXPORT NSString * const _DKKnowledgeStorageDidInsertEventsNotification = @"_DKKnowledgeStorageDidInsertEventsNotification";
+COREDUET_EXPORT NSString * const _DKKnowledgeStorageDidInsertLocalEventsNotification = @"_DKKnowledgeStorageDidInsertLocalEventsNotification";
+COREDUET_EXPORT NSString * const _DKKnowledgeStorageDidTombstoneEventsNotification = @"_DKKnowledgeStorageDidTombstoneEventsNotification";
+COREDUET_EXPORT NSString * const _DKMachServiceName = @"com.apple.coreduetd.knowledge";
+COREDUET_EXPORT NSString * const _DKRapportTransportAvailablityChangedNotification = @"_DKRapportTransportAvailablityChangedNotification";
+COREDUET_EXPORT NSString * const _DKSync2CoordinatorDidIdleNotification = @"_DKSync2CoordinatorDidIdleNotification";
+COREDUET_EXPORT NSString * const _DKSync2PolicyDidChangeNotification = @"_DKSync2PolicyDidChangeNotification";
+COREDUET_EXPORT NSString * const _DKSync3PolicyDidChangeNotification = @"_DKSync3PolicyDidChangeNotification";
+COREDUET_EXPORT NSString * const _DKSyncCoordinatorDidAddRemoteEventsNotification = @"_DKSyncCoordinatorDidAddRemoteEventsNotification";
+COREDUET_EXPORT NSString * const _DKSyncCoordinatorDidApplyRemoteAdditionChangeSetNotification = @"_DKSyncCoordinatorDidApplyRemoteAdditionChangeSetNotification";
+COREDUET_EXPORT NSString * const _DKSyncCoordinatorDidApplyRemoteDeletionChangeSetNotification = @"_DKSyncCoordinatorDidApplyRemoteDeletionChangeSetNotification";
+COREDUET_EXPORT NSString * const _DKSyncCoordinatorDidCreateAdditionChangeSetNotification = @"_DKSyncCoordinatorDidCreateAdditionChangeSetNotification";
+COREDUET_EXPORT NSString * const _DKSyncCoordinatorDidCreateDeletionChangeSetNotification = @"_DKSyncCoordinatorDidCreateDeletionChangeSetNotification";
+COREDUET_EXPORT NSString * const _DKSyncCoordinatorDidDeleteRemoteEventsNotification = @"_DKSyncCoordinatorDidDeleteRemoteEventsNotification";
+COREDUET_EXPORT NSString * const _DKSyncCoordinatorDidInsertLocalAdditionEventsNotification = @"_DKSyncCoordinatorDidInsertLocalAdditionEventsNotification";
+COREDUET_EXPORT NSString * const _DKSyncCoordinatorDidInsertLocalDeletionEventsNotification = @"_DKSyncCoordinatorDidInsertLocalDeletionEventsNotification";
+
 static inline void CoreDuetForwardInvocation(id receiver, NSInvocation *invocation)
 {
 	int saved_errno = errno;
