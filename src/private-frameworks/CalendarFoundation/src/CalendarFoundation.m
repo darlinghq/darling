@@ -237,6 +237,119 @@ CALENDARFOUNDATION_EXPORT NSString * const kSubCalTitleKey = @"title";
 CALENDARFOUNDATION_EXPORT NSString * const kSubCalURLSanitized = @"URLSanitized";
 CALENDARFOUNDATION_EXPORT NSString * const kSubCalUseFTP = @"SubCalUseFTP";
 
+/* GUESS: functions. Rung 4 shows only that they are on executable pages; signatures and results are unknown. */
+#define CALENDARFOUNDATION_STUB_FN(fn) CALENDARFOUNDATION_EXPORT void *fn(void) { return NULL; }
+CALENDARFOUNDATION_STUB_FN(CALMajorVersionNumberFromVersion)
+CALENDARFOUNDATION_STUB_FN(CalAbsoluteTimeAddGregorianUnits)
+CALENDARFOUNDATION_STUB_FN(CalAbsoluteTimeGetAbsoluteTimeInCalTimeZone)
+CALENDARFOUNDATION_STUB_FN(CalAbsoluteTimeGetAbsoluteTimeInTimeZone)
+CALENDARFOUNDATION_STUB_FN(CalAbsoluteTimeGetDayOfWeek)
+CALENDARFOUNDATION_STUB_FN(CalAbsoluteTimeGetDaysInMonth)
+CALENDARFOUNDATION_STUB_FN(CalAbsoluteTimeGetDaysInYear)
+CALENDARFOUNDATION_STUB_FN(CalAbsoluteTimeGetGregorianDate)
+CALENDARFOUNDATION_STUB_FN(CalAbsoluteTimeGetGregorianDateForWeek)
+CALENDARFOUNDATION_STUB_FN(CalAbsoluteTimeGetGregorianDateWithFallbackToDefaultTimeZone)
+CALENDARFOUNDATION_STUB_FN(CalAbsoluteTimeGetTimeForStartOfDay)
+CALENDARFOUNDATION_STUB_FN(CalAbsoluteTimeGetWeekOfYear)
+CALENDARFOUNDATION_STUB_FN(CalAbsoluteTimeGetWeeksInYear)
+CALENDARFOUNDATION_STUB_FN(CalAddStateCaptureBlock)
+CALENDARFOUNDATION_STUB_FN(CalAnalyticsIsEventUsed)
+CALENDARFOUNDATION_STUB_FN(CalAnalyticsSendEvent)
+CALENDARFOUNDATION_STUB_FN(CalAnalyticsSendEventLazy)
+CALENDARFOUNDATION_STUB_FN(CalAnalyticsTimeIntervalFromMachTimes)
+CALENDARFOUNDATION_STUB_FN(CalAppNameForBundleID)
+CALENDARFOUNDATION_STUB_FN(CalApproximateContinuousTime)
+CALENDARFOUNDATION_STUB_FN(CalBooleanAsString)
+CALENDARFOUNDATION_STUB_FN(CalCFTimeZoneCopyCalTimeZone)
+CALENDARFOUNDATION_STUB_FN(CalCachedObjectForKeyWithCalculateBlock)
+CALENDARFOUNDATION_STUB_FN(CalColorStringRepresentation)
+CALENDARFOUNDATION_STUB_FN(CalColorsAreAlmostEqual)
+CALENDARFOUNDATION_STUB_FN(CalContinuousIntervalToNSTimeInterval)
+CALENDARFOUNDATION_STUB_FN(CalContinuousTime)
+CALENDARFOUNDATION_STUB_FN(CalConvertNSIntegerToNSUInteger)
+CALENDARFOUNDATION_STUB_FN(CalConvertNSUIntegerToNSInteger)
+CALENDARFOUNDATION_STUB_FN(CalCopyCalendar)
+CALENDARFOUNDATION_STUB_FN(CalCopyDefaultTimeZone)
+CALENDARFOUNDATION_STUB_FN(CalCopyDefaultTimeZoneSetting)
+CALENDARFOUNDATION_STUB_FN(CalCopySystemTimeZone)
+CALENDARFOUNDATION_STUB_FN(CalCopyTimeZone)
+CALENDARFOUNDATION_STUB_FN(CalDateTimeGetAbsoluteTime)
+CALENDARFOUNDATION_STUB_FN(CalDateTimeGetGregorianDate)
+CALENDARFOUNDATION_STUB_FN(CalDateTimeRelease)
+CALENDARFOUNDATION_STUB_FN(CalDateTimeSetTimeZone)
+CALENDARFOUNDATION_STUB_FN(CalDefaultTimeZoneSettingIsAutomatic)
+CALENDARFOUNDATION_STUB_FN(CalDefaultTimeZoneSettingIsImplicit)
+CALENDARFOUNDATION_STUB_FN(CalDescriptionForCalVirtualConferenceSource)
+CALENDARFOUNDATION_STUB_FN(CalDoNotCallThisInitializer)
+CALENDARFOUNDATION_STUB_FN(CalFlagForProfilingEnd)
+CALENDARFOUNDATION_STUB_FN(CalFlagForProfilingPoint)
+CALENDARFOUNDATION_STUB_FN(CalFlagForProfilingStart)
+CALENDARFOUNDATION_STUB_FN(CalGenerateRandomDispatchQueueName)
+CALENDARFOUNDATION_STUB_FN(CalGetFloatingTimeZone)
+CALENDARFOUNDATION_STUB_FN(CalGetRGBAFromString)
+CALENDARFOUNDATION_STUB_FN(CalGregorianDateAddDays)
+CALENDARFOUNDATION_STUB_FN(CalGregorianDateAddUnits)
+CALENDARFOUNDATION_STUB_FN(CalGregorianDateCopyDateTime)
+CALENDARFOUNDATION_STUB_FN(CalGregorianDateEqualToGregorianDate)
+CALENDARFOUNDATION_STUB_FN(CalGregorianDateGetAbsoluteTime)
+CALENDARFOUNDATION_STUB_FN(CalGregorianDateGetAbsoluteTimeWithFallbackToDefaultTimeZone)
+CALENDARFOUNDATION_STUB_FN(CalGregorianDateGetDayOfWeek)
+CALENDARFOUNDATION_STUB_FN(CalGregorianDateGetDaysInMonth)
+CALENDARFOUNDATION_STUB_FN(CalGregorianDateGetExtremities)
+CALENDARFOUNDATION_STUB_FN(CalGregorianDateGetGregorianDateForDay)
+CALENDARFOUNDATION_STUB_FN(CalGregorianDateGetGregorianDateForEndOfDay)
+CALENDARFOUNDATION_STUB_FN(CalGregorianDateGetGregorianDateForMonth)
+CALENDARFOUNDATION_STUB_FN(CalGregorianDateGetGregorianDateForYear)
+CALENDARFOUNDATION_STUB_FN(CalGregorianDateGetNull)
+CALENDARFOUNDATION_STUB_FN(CalGregorianDateIsExtreme)
+CALENDARFOUNDATION_STUB_FN(CalIsReminderBridgeEnabled)
+CALENDARFOUNDATION_STUB_FN(CalMonotonicTime)
+CALENDARFOUNDATION_STUB_FN(CalNSTimeIntervalToContinuousInterval)
+CALENDARFOUNDATION_STUB_FN(CalPerfLogEnd)
+CALENDARFOUNDATION_STUB_FN(CalPerfLogPoint)
+CALENDARFOUNDATION_STUB_FN(CalPerfLogStart)
+CALENDARFOUNDATION_STUB_FN(CalRedactURLString)
+CALENDARFOUNDATION_STUB_FN(CalRoundDoubleToNearestMultiple)
+CALENDARFOUNDATION_STUB_FN(CalRoundToNearestMultiple)
+CALENDARFOUNDATION_STUB_FN(CalRoundWithSigFigs)
+CALENDARFOUNDATION_STUB_FN(CalSetDefaultTimeZone)
+CALENDARFOUNDATION_STUB_FN(CalSetForceReminderBridgeEnabled)
+CALENDARFOUNDATION_STUB_FN(CalSetSystemTimeZone)
+CALENDARFOUNDATION_STUB_FN(CalSubclassShouldImplement)
+CALENDARFOUNDATION_STUB_FN(CalTemporaryDirectory)
+CALENDARFOUNDATION_STUB_FN(CalTimeIntervalConvertToNanoSeconds)
+CALENDARFOUNDATION_STUB_FN(CalTimeSetOverride)
+CALENDARFOUNDATION_STUB_FN(CalTimeZoneCopyCFTimeZone)
+CALENDARFOUNDATION_STUB_FN(CalUnimplemented)
+CALENDARFOUNDATION_STUB_FN(CalUnsignedIntDiff)
+CALENDARFOUNDATION_STUB_FN(CalXPCErrorTypeAsString)
+CALENDARFOUNDATION_STUB_FN(CalendarFoundationPerformBlockOnSharedContactStore)
+CALENDARFOUNDATION_STUB_FN(CurrentLocaleExpectsMultipleFamilyNames)
+CALENDARFOUNDATION_STUB_FN(CurrentLocaleExpectsSurnameFirst)
+CALENDARFOUNDATION_STUB_FN(DisplayNameStringForIdentityWithProperties)
+CALENDARFOUNDATION_STUB_FN(EKAbsoluteTimeAddGregorianDuration)
+
+// Results as seen in a guest probe.
+CALENDARFOUNDATION_EXPORT BOOL CalEqualObjects(id a, id b) { return a == b || [a isEqual:b]; }
+CALENDARFOUNDATION_EXPORT BOOL CalEqualStrings(NSString *a, NSString *b) { return a == b || [a isEqualToString:b]; }
+CALENDARFOUNDATION_EXPORT NSString *CalGenerateUUID(void) { return [[NSUUID UUID] UUIDString]; }
+CALENDARFOUNDATION_EXPORT NSString *CalGenerateQualifiedIdentifierWithClassAndSubdomain(Class cls, NSString *subdomain)
+{
+	// GUESS: the first part is the main bundle's identifier. It was "(null)" in the probe, which had no bundle.
+	NSString *s = [NSString stringWithFormat:@"%@.%@", [[NSBundle mainBundle] bundleIdentifier], NSStringFromClass(cls)];
+	return [subdomain length] ? [s stringByAppendingFormat:@".%@", subdomain] : s;
+}
+#undef CALENDARFOUNDATION_STUB_FN
+
+/* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
+CALENDARFOUNDATION_EXPORT const void *CALPreferenceMajorVersion = NULL;
+CALENDARFOUNDATION_EXPORT const void *CALPreferenceMajorVersion_WeekStartMigration = NULL;
+CALENDARFOUNDATION_EXPORT const void *CALWIDGET_MAX_DAYS_PER_ENTRY = NULL;
+CALENDARFOUNDATION_EXPORT const double CalTimeInterval_OneDayInSeconds = 86400.0;
+CALENDARFOUNDATION_EXPORT const double CalTimeInterval_OneHourInSeconds = 3600.0;
+CALENDARFOUNDATION_EXPORT const double CalTimeInterval_OneMinuteInSeconds = 60.0;
+CALENDARFOUNDATION_EXPORT const double CalTimeInterval_OneWeekInSeconds = 604800.0;
+
 static inline void CalendarFoundationForwardInvocation(id receiver, NSInvocation *invocation)
 {
 	int saved_errno = errno;

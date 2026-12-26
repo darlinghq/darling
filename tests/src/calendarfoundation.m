@@ -40,10 +40,15 @@ static const char *const kExpectedSyms[] = {
 	"_CALDefaultTimedAlarmOffset", "_CALEnableHardPocketsKey", "_CALEnabledInspectorPocketsKey", "_CALFullDateAndTimeFormat", "_CALFullDateFormat",
 	"_CALFullDateWithoutYearFormat", "_CALFullDayOfWeekFormat", "_CALFullMonthFormat", "_CALFullMonthWithDay", "_CALFullTimeFormat", "_CALFullYearFormat",
 	"_CALFullYearMonth", "_CALHourFormat", "_CALHourMinutesWithoutAMPMFormat", "_CALHourWithoutAMPMFormat", "_CALLongDateFormat",
-	"_CALLongDayOfWeekAbbrevDateWithoutYearFormat", "_CALLongDayOfWeekWithDayOfMonthFormat", "_CALPrefAddHolidayCalendar",
-	"_CALPrefCrashImmediatelyUponException", "_CALPrefDefaultAlarmsEnabled", "_CALPrefDisplayBirthdaysCalendar", "_CALPrefLastTruthFileMigrationVersion",
-	"_CALPrefOverlayCalendarIdentifier", "_CALPreferences_overlayCalendarChangedNotification", "_CALPrefiCalVersionKey", "_CALShortDateAndTimeFormat",
-	"_CALShortDateFormat", "_CALShortMonthWithDay", "_CALShortTimeFormat", "_CalAccountActiveChangedKey", "_CalAccountAuthenticatedChangedKey",
+	"_CALLongDayOfWeekAbbrevDateWithoutYearFormat", "_CALLongDayOfWeekWithDayOfMonthFormat", "_CALMajorVersionNumberFromVersion",
+	"_CALPrefAddHolidayCalendar", "_CALPrefCrashImmediatelyUponException", "_CALPrefDefaultAlarmsEnabled", "_CALPrefDisplayBirthdaysCalendar",
+	"_CALPrefLastTruthFileMigrationVersion", "_CALPrefOverlayCalendarIdentifier", "_CALPreferenceMajorVersion",
+	"_CALPreferenceMajorVersion_WeekStartMigration", "_CALPreferences_overlayCalendarChangedNotification", "_CALPrefiCalVersionKey",
+	"_CALShortDateAndTimeFormat", "_CALShortDateFormat", "_CALShortMonthWithDay", "_CALShortTimeFormat", "_CALWIDGET_MAX_DAYS_PER_ENTRY",
+	"_CalAbsoluteTimeAddGregorianUnits", "_CalAbsoluteTimeGetAbsoluteTimeInCalTimeZone", "_CalAbsoluteTimeGetAbsoluteTimeInTimeZone",
+	"_CalAbsoluteTimeGetDayOfWeek", "_CalAbsoluteTimeGetDaysInMonth", "_CalAbsoluteTimeGetDaysInYear", "_CalAbsoluteTimeGetGregorianDate",
+	"_CalAbsoluteTimeGetGregorianDateForWeek", "_CalAbsoluteTimeGetGregorianDateWithFallbackToDefaultTimeZone", "_CalAbsoluteTimeGetTimeForStartOfDay",
+	"_CalAbsoluteTimeGetWeekOfYear", "_CalAbsoluteTimeGetWeeksInYear", "_CalAccountActiveChangedKey", "_CalAccountAuthenticatedChangedKey",
 	"_CalAccountChangedNotification", "_CalAccountCreationDateChangedKey", "_CalAccountCredentialChangedKey", "_CalAccountDescriptionChangedKey",
 	"_CalAccountEnabledDataclassesChangedKey", "_CalAccountIdentifierChangedKey", "_CalAccountIdentifierKey", "_CalAccountOwningBundleIDChangedKey",
 	"_CalAccountParentAccountIdentifierChangedKey", "_CalAccountPropertyCalDAVAttachmentDownloadHasTakenPlace",
@@ -54,26 +59,46 @@ static const char *const kExpectedSyms[] = {
 	"_CalAccountPropertyExchangeUseExternalURL", "_CalAccountPropertyMainPrincipalUID", "_CalAccountPropertyPrincipalIsDelegate",
 	"_CalAccountPropertyPrincipals", "_CalAccountPropertyPushDisabled", "_CalAccountPropertyRefreshInterval",
 	"_CalAccountProvisionedDataclassesChangedKey", "_CalAccountSupportsAuthenticationChangedKey", "_CalAccountTypeChangedKey",
-	"_CalAccountUsernameChangedKey", "_CalAccountVisibleChangedKey", "_CalAccountsCredentialsChanged", "_CalBlockListCacheUpdatedNotification",
-	"_CalBlockListUpdatedEmailsKey", "_CalBlockListUpdatedPhonesKey", "_CalChronometryTodayChangedNotification", "_CalContactsProviderHistoryToken",
-	"_CalDAVQueueOperationEndedNotification", "_CalDAVSessionDebugFailedOperationsKey", "_CalDAVSessionDebugOperationsKey",
-	"_CalDAVSessionDebugQueueStoppedKey", "_CalDAVSessionErrorNotification", "_CalExchangeErrorDomain", "_CalExchangeQueueOperationEndedNotification",
-	"_CalExchangeSessionDebugOfflineKey", "_CalExchangeSessionDebugOperationsKey", "_CalExchangeSessionErrorNotification",
-	"_CalFoundationPreferencesNotification_DefaultEventDuration", "_CalGregorianGMTCalendarKey", "_CalHolidayAccountEnabledChanged",
-	"_CalLocationAuthorizationBundleIdentifierKey", "_CalLocationAuthorizationBundleKey", "_CalLocationAuthorizationChangedNotification",
-	"_CalLocationErrorDomain", "_CalLocationPredictionErrorDomain", "_CalMeCardChangedNotification", "_CalOAuth2Type", "_CalOAuthType",
+	"_CalAccountUsernameChangedKey", "_CalAccountVisibleChangedKey", "_CalAccountsCredentialsChanged", "_CalAddStateCaptureBlock",
+	"_CalAnalyticsIsEventUsed", "_CalAnalyticsSendEvent", "_CalAnalyticsSendEventLazy", "_CalAnalyticsTimeIntervalFromMachTimes", "_CalAppNameForBundleID",
+	"_CalApproximateContinuousTime", "_CalBlockListCacheUpdatedNotification", "_CalBlockListUpdatedEmailsKey", "_CalBlockListUpdatedPhonesKey",
+	"_CalBooleanAsString", "_CalCFTimeZoneCopyCalTimeZone", "_CalCachedObjectForKeyWithCalculateBlock", "_CalChronometryTodayChangedNotification",
+	"_CalColorStringRepresentation", "_CalColorsAreAlmostEqual", "_CalContactsProviderHistoryToken", "_CalContinuousIntervalToNSTimeInterval",
+	"_CalContinuousTime", "_CalConvertNSIntegerToNSUInteger", "_CalConvertNSUIntegerToNSInteger", "_CalCopyCalendar", "_CalCopyDefaultTimeZone",
+	"_CalCopyDefaultTimeZoneSetting", "_CalCopySystemTimeZone", "_CalCopyTimeZone", "_CalDAVQueueOperationEndedNotification",
+	"_CalDAVSessionDebugFailedOperationsKey", "_CalDAVSessionDebugOperationsKey", "_CalDAVSessionDebugQueueStoppedKey", "_CalDAVSessionErrorNotification",
+	"_CalDateTimeGetAbsoluteTime", "_CalDateTimeGetGregorianDate", "_CalDateTimeRelease", "_CalDateTimeSetTimeZone",
+	"_CalDefaultTimeZoneSettingIsAutomatic", "_CalDefaultTimeZoneSettingIsImplicit", "_CalDescriptionForCalVirtualConferenceSource",
+	"_CalDoNotCallThisInitializer", "_CalEqualObjects", "_CalEqualStrings", "_CalExchangeErrorDomain", "_CalExchangeQueueOperationEndedNotification",
+	"_CalExchangeSessionDebugOfflineKey", "_CalExchangeSessionDebugOperationsKey", "_CalExchangeSessionErrorNotification", "_CalFlagForProfilingEnd",
+	"_CalFlagForProfilingPoint", "_CalFlagForProfilingStart", "_CalFoundationPreferencesNotification_DefaultEventDuration",
+	"_CalGenerateQualifiedIdentifierWithClassAndSubdomain", "_CalGenerateRandomDispatchQueueName", "_CalGenerateUUID", "_CalGetFloatingTimeZone",
+	"_CalGetRGBAFromString", "_CalGregorianDateAddDays", "_CalGregorianDateAddUnits", "_CalGregorianDateCopyDateTime",
+	"_CalGregorianDateEqualToGregorianDate", "_CalGregorianDateGetAbsoluteTime", "_CalGregorianDateGetAbsoluteTimeWithFallbackToDefaultTimeZone",
+	"_CalGregorianDateGetDayOfWeek", "_CalGregorianDateGetDaysInMonth", "_CalGregorianDateGetExtremities", "_CalGregorianDateGetGregorianDateForDay",
+	"_CalGregorianDateGetGregorianDateForEndOfDay", "_CalGregorianDateGetGregorianDateForMonth", "_CalGregorianDateGetGregorianDateForYear",
+	"_CalGregorianDateGetNull", "_CalGregorianDateIsExtreme", "_CalGregorianGMTCalendarKey", "_CalHolidayAccountEnabledChanged",
+	"_CalIsReminderBridgeEnabled", "_CalLocationAuthorizationBundleIdentifierKey", "_CalLocationAuthorizationBundleKey",
+	"_CalLocationAuthorizationChangedNotification", "_CalLocationErrorDomain", "_CalLocationPredictionErrorDomain", "_CalMeCardChangedNotification",
+	"_CalMonotonicTime", "_CalNSTimeIntervalToContinuousInterval", "_CalOAuth2Type", "_CalOAuthType", "_CalPerfLogEnd", "_CalPerfLogPoint",
+	"_CalPerfLogStart", "_CalRedactURLString", "_CalRoundDoubleToNearestMultiple", "_CalRoundToNearestMultiple", "_CalRoundWithSigFigs",
 	"_CalRouteType_Bicycle", "_CalRouteType_Driving", "_CalRouteType_Transit", "_CalRouteType_Walking", "_CalSessionDebugErrorKey",
-	"_CalSessionDebugIntervalKey", "_CalSessionDebugStatusKey", "_CalSubscriptionSessionErrorNotification", "_CalendarAgentOSXBundleID",
-	"_CalendarOSXBundleID", "_OBJC_CLASS_$_CalABCReporter", "_OBJC_CLASS_$_CalAccountErrorSeverity", "_OBJC_CLASS_$_CalAccountUtils",
-	"_OBJC_CLASS_$_CalAccountsProvider", "_OBJC_CLASS_$_CalAccumulatingQueue", "_OBJC_CLASS_$_CalAppleConferenceFormat",
-	"_OBJC_CLASS_$_CalAsyncBlockQueue", "_OBJC_CLASS_$_CalAttachmentUtils", "_OBJC_CLASS_$_CalBlockListWrapper", "_OBJC_CLASS_$_CalCFPreferencesStore",
-	"_OBJC_CLASS_$_CalCalendarConstraints", "_OBJC_CLASS_$_CalCancelableDispatchBlock", "_OBJC_CLASS_$_CalCancelablePerformSelector",
-	"_OBJC_CLASS_$_CalCancelableRunLoopPerformBlock", "_OBJC_CLASS_$_CalCancellableSearch", "_OBJC_CLASS_$_CalCancellationTokenSource",
-	"_OBJC_CLASS_$_CalChangeHistoryCollector", "_OBJC_CLASS_$_CalChronometry", "_OBJC_CLASS_$_CalCompatibility",
-	"_OBJC_CLASS_$_CalConferenceDeserializationResult", "_OBJC_CLASS_$_CalConferencePersistence", "_OBJC_CLASS_$_CalConferenceURLDetector",
-	"_OBJC_CLASS_$_CalConferenceUtilities", "_OBJC_CLASS_$_CalContactsProvider", "_OBJC_CLASS_$_CalCrashReporter",
-	"_OBJC_CLASS_$_CalDarwinNotificationListener", "_OBJC_CLASS_$_CalDateLocalization", "_OBJC_CLASS_$_CalDateRange", "_OBJC_CLASS_$_CalDefaultDictionary",
-	"_OBJC_CLASS_$_CalDefaults", "_OBJC_CLASS_$_CalDescriptionBuilder", "_OBJC_CLASS_$_CalDeviceLockObserver", "_OBJC_CLASS_$_CalDisjointDateRange",
+	"_CalSessionDebugIntervalKey", "_CalSessionDebugStatusKey", "_CalSetDefaultTimeZone", "_CalSetForceReminderBridgeEnabled", "_CalSetSystemTimeZone",
+	"_CalSubclassShouldImplement", "_CalSubscriptionSessionErrorNotification", "_CalTemporaryDirectory", "_CalTimeIntervalConvertToNanoSeconds",
+	"_CalTimeInterval_OneDayInSeconds", "_CalTimeInterval_OneHourInSeconds", "_CalTimeInterval_OneMinuteInSeconds", "_CalTimeInterval_OneWeekInSeconds",
+	"_CalTimeSetOverride", "_CalTimeZoneCopyCFTimeZone", "_CalUnimplemented", "_CalUnsignedIntDiff", "_CalXPCErrorTypeAsString",
+	"_CalendarAgentOSXBundleID", "_CalendarFoundationPerformBlockOnSharedContactStore", "_CalendarOSXBundleID", "_CurrentLocaleExpectsMultipleFamilyNames",
+	"_CurrentLocaleExpectsSurnameFirst", "_DisplayNameStringForIdentityWithProperties", "_EKAbsoluteTimeAddGregorianDuration",
+	"_OBJC_CLASS_$_CalABCReporter", "_OBJC_CLASS_$_CalAccountErrorSeverity", "_OBJC_CLASS_$_CalAccountUtils", "_OBJC_CLASS_$_CalAccountsProvider",
+	"_OBJC_CLASS_$_CalAccumulatingQueue", "_OBJC_CLASS_$_CalAppleConferenceFormat", "_OBJC_CLASS_$_CalAsyncBlockQueue", "_OBJC_CLASS_$_CalAttachmentUtils",
+	"_OBJC_CLASS_$_CalBlockListWrapper", "_OBJC_CLASS_$_CalCFPreferencesStore", "_OBJC_CLASS_$_CalCalendarConstraints",
+	"_OBJC_CLASS_$_CalCancelableDispatchBlock", "_OBJC_CLASS_$_CalCancelablePerformSelector", "_OBJC_CLASS_$_CalCancelableRunLoopPerformBlock",
+	"_OBJC_CLASS_$_CalCancellableSearch", "_OBJC_CLASS_$_CalCancellationTokenSource", "_OBJC_CLASS_$_CalChangeHistoryCollector",
+	"_OBJC_CLASS_$_CalChronometry", "_OBJC_CLASS_$_CalCompatibility", "_OBJC_CLASS_$_CalConferenceDeserializationResult",
+	"_OBJC_CLASS_$_CalConferencePersistence", "_OBJC_CLASS_$_CalConferenceURLDetector", "_OBJC_CLASS_$_CalConferenceUtilities",
+	"_OBJC_CLASS_$_CalContactsProvider", "_OBJC_CLASS_$_CalCrashReporter", "_OBJC_CLASS_$_CalDarwinNotificationListener",
+	"_OBJC_CLASS_$_CalDateLocalization", "_OBJC_CLASS_$_CalDateRange", "_OBJC_CLASS_$_CalDefaultDictionary", "_OBJC_CLASS_$_CalDefaults",
+	"_OBJC_CLASS_$_CalDescriptionBuilder", "_OBJC_CLASS_$_CalDeviceLockObserver", "_OBJC_CLASS_$_CalDisjointDateRange",
 	"_OBJC_CLASS_$_CalDispatchQueueAsyncBlockPerformer", "_OBJC_CLASS_$_CalDistributedNotificationCenter",
 	"_OBJC_CLASS_$_CalDistributedNotificationHandler", "_OBJC_CLASS_$_CalEmailProvider", "_OBJC_CLASS_$_CalEntitlementsVerifier",
 	"_OBJC_CLASS_$_CalFileSensor", "_OBJC_CLASS_$_CalFloatingDateHelper", "_OBJC_CLASS_$_CalFoundationBundle", "_OBJC_CLASS_$_CalFoundationLogSubsystem",
@@ -289,9 +314,35 @@ static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
 	{"kSubCalUseFTP", "SubCalUseFTP"},
 };
 
+static const char *const kFunctions[] = {
+	"CALMajorVersionNumberFromVersion", "CalAbsoluteTimeAddGregorianUnits", "CalAbsoluteTimeGetAbsoluteTimeInCalTimeZone",
+	"CalAbsoluteTimeGetAbsoluteTimeInTimeZone", "CalAbsoluteTimeGetDayOfWeek", "CalAbsoluteTimeGetDaysInMonth", "CalAbsoluteTimeGetDaysInYear",
+	"CalAbsoluteTimeGetGregorianDate", "CalAbsoluteTimeGetGregorianDateForWeek", "CalAbsoluteTimeGetGregorianDateWithFallbackToDefaultTimeZone",
+	"CalAbsoluteTimeGetTimeForStartOfDay", "CalAbsoluteTimeGetWeekOfYear", "CalAbsoluteTimeGetWeeksInYear", "CalAddStateCaptureBlock",
+	"CalAnalyticsIsEventUsed", "CalAnalyticsSendEvent", "CalAnalyticsSendEventLazy", "CalAnalyticsTimeIntervalFromMachTimes", "CalAppNameForBundleID",
+	"CalApproximateContinuousTime", "CalBooleanAsString", "CalCFTimeZoneCopyCalTimeZone", "CalCachedObjectForKeyWithCalculateBlock",
+	"CalColorStringRepresentation", "CalColorsAreAlmostEqual", "CalContinuousIntervalToNSTimeInterval", "CalContinuousTime",
+	"CalConvertNSIntegerToNSUInteger", "CalConvertNSUIntegerToNSInteger", "CalCopyCalendar", "CalCopyDefaultTimeZone", "CalCopyDefaultTimeZoneSetting",
+	"CalCopySystemTimeZone", "CalCopyTimeZone", "CalDateTimeGetAbsoluteTime", "CalDateTimeGetGregorianDate", "CalDateTimeRelease",
+	"CalDateTimeSetTimeZone", "CalDefaultTimeZoneSettingIsAutomatic", "CalDefaultTimeZoneSettingIsImplicit",
+	"CalDescriptionForCalVirtualConferenceSource", "CalDoNotCallThisInitializer", "CalFlagForProfilingEnd", "CalFlagForProfilingPoint",
+	"CalFlagForProfilingStart", "CalGenerateRandomDispatchQueueName", "CalGetFloatingTimeZone", "CalGetRGBAFromString", "CalGregorianDateAddDays",
+	"CalGregorianDateAddUnits", "CalGregorianDateCopyDateTime", "CalGregorianDateEqualToGregorianDate", "CalGregorianDateGetAbsoluteTime",
+	"CalGregorianDateGetAbsoluteTimeWithFallbackToDefaultTimeZone", "CalGregorianDateGetDayOfWeek", "CalGregorianDateGetDaysInMonth",
+	"CalGregorianDateGetExtremities", "CalGregorianDateGetGregorianDateForDay", "CalGregorianDateGetGregorianDateForEndOfDay",
+	"CalGregorianDateGetGregorianDateForMonth", "CalGregorianDateGetGregorianDateForYear", "CalGregorianDateGetNull", "CalGregorianDateIsExtreme",
+	"CalIsReminderBridgeEnabled", "CalMonotonicTime", "CalNSTimeIntervalToContinuousInterval", "CalPerfLogEnd", "CalPerfLogPoint", "CalPerfLogStart",
+	"CalRedactURLString", "CalRoundDoubleToNearestMultiple", "CalRoundToNearestMultiple", "CalRoundWithSigFigs", "CalSetDefaultTimeZone",
+	"CalSetForceReminderBridgeEnabled", "CalSetSystemTimeZone", "CalSubclassShouldImplement", "CalTemporaryDirectory",
+	"CalTimeIntervalConvertToNanoSeconds", "CalTimeSetOverride", "CalTimeZoneCopyCFTimeZone", "CalUnimplemented", "CalUnsignedIntDiff",
+	"CalXPCErrorTypeAsString", "CalendarFoundationPerformBlockOnSharedContactStore", "CurrentLocaleExpectsMultipleFamilyNames",
+	"CurrentLocaleExpectsSurnameFirst", "DisplayNameStringForIdentityWithProperties", "EKAbsoluteTimeAddGregorianDuration",
+};
+
 enum {
 	kExpectedCount = (int)(sizeof(kExpectedSyms) / sizeof(kExpectedSyms[0])),
 	kStringCount = (int)(sizeof(kExpectedStrings) / sizeof(kExpectedStrings[0])),
+	kFunctionCount = (int)(sizeof(kFunctions) / sizeof(kFunctions[0])),
 	kClassCount = 107,
 };
 
@@ -532,6 +583,29 @@ static const struct { const char *name; const char *super; } kSupers[] = {
 	{"EKMutableCalendarDate", "EKCalendarDate"},
 };
 
+static int check_implemented_functions(void)
+{
+	int f = 0;
+	struct { id a, b; BOOL eq; } p[] = {
+		{nil, nil, YES}, {nil, @"abc", NO}, {@"abc", nil, NO}, {@"abc", [NSMutableString stringWithString:@"abc"], YES},
+		{@"abc", @"ABC", NO}, {@"abc", @"abd", NO}, {nil, @"", NO}, {@"", nil, NO}, {@1, @1.0, YES}, {@1, @2, NO},
+	};
+	for (size_t i = 0; i < sizeof(p) / sizeof(p[0]); ++i) {
+		if (CalEqualObjects(p[i].a, p[i].b) != p[i].eq) { fprintf(stderr, "FAIL CalEqualObjects %zu\n", i); ++f; }
+		if (i < 8 && CalEqualStrings(p[i].a, p[i].b) != p[i].eq) { fprintf(stderr, "FAIL CalEqualStrings %zu\n", i); ++f; }
+	}
+	NSString *u = CalGenerateUUID();
+	if (![[[[NSUUID alloc] initWithUUIDString:u] autorelease] isKindOfClass:[NSUUID class]] || ![u isEqual:[u uppercaseString]] ||
+	    [u isEqual:CalGenerateUUID()]) { fprintf(stderr, "FAIL CalGenerateUUID\n"); ++f; }
+	NSString *q = [NSString stringWithFormat:@"%@.NSObject", [[NSBundle mainBundle] bundleIdentifier]];
+	if (![CalGenerateQualifiedIdentifierWithClassAndSubdomain([NSObject class], nil) isEqual:q] ||
+	    ![CalGenerateQualifiedIdentifierWithClassAndSubdomain([NSObject class], @"") isEqual:q] ||
+	    ![CalGenerateQualifiedIdentifierWithClassAndSubdomain([NSObject class], @"sub") isEqual:[q stringByAppendingString:@".sub"]]) { fprintf(stderr, "FAIL qualified identifier\n"); ++f; }
+	if (CalTimeInterval_OneMinuteInSeconds != 60 || CalTimeInterval_OneHourInSeconds != 60 * 60 ||
+	    CalTimeInterval_OneDayInSeconds != 24 * 60 * 60 || CalTimeInterval_OneWeekInSeconds != 7 * 24 * 60 * 60) { fprintf(stderr, "FAIL time intervals\n"); ++f; }
+	return f;
+}
+
 static int check_class(void *h, const void *fbase, const char *name)
 {
 	Class cls = objc_getClass(name);
@@ -579,6 +653,12 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
+		for (int i = 0; i < kFunctionCount; ++i) {
+			void *(*fn)(void) = (void *(*)(void))dlsym(h, kFunctions[i]);
+			f += check_sym_owner((void *)fn, hdr, kFunctions[i]);
+			if (fn && fn()) { fprintf(stderr, "FAIL %s returned a value\n", kFunctions[i]); ++f; }
+		}
+		f += check_implemented_functions();
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {
 			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;
