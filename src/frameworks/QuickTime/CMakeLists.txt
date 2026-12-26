@@ -29,6 +29,7 @@ add_framework(QuickTime
         src/qt_mov_writer.c
         src/qt_music_events.c
         src/qt_music_player.c
+        src/qt_sound_import.c
         src/qt_sound_player.c
         src/qt_controller.c
         src/qt_video.c
@@ -64,6 +65,7 @@ if (DARLING_PPC)
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_mov_writer.c"
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_music_events.c"
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_music_player.c"
+			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_sound_import.c"
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_sound_player.c"
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_controller.c"
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_video.c"
@@ -103,6 +105,7 @@ if(ENABLE_TESTS AND "i386" IN_LIST DARLING_ARCHS)
             quicktime_time_records
             quicktime_time_base
             quicktime_resource_movie
+            quicktime_sound_import
             quicktime_movie_controller
             quicktime_movie_video
             quicktime_decompress_image
