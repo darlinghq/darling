@@ -16,17 +16,23 @@ extern void *malloc(size_t);
 extern size_t strlen(const char *);
 extern char *strrchr(const char *, int);
 
-// Frame-pointer walk: each frame is {previous fp, return address}. The walk stops at a null, misaligned or non-ascending fp, so a
-// frame chain that ends in garbage cannot run off the stack; the first entry is the caller of backtrace.
+extern void *libsystem_thread_host_self(void);
+extern void *libsystem_thread_stackaddr(void *);
+
+// Frame-pointer walk: each frame is {previous fp, return address}. It stays between the current frame and the thread's stack top and
+// stops at a null, misaligned or non-ascending fp, so a frame chain that ends in garbage cannot read past the stack; the first
+// entry is the caller of backtrace. A thread without a registered stack gets a 16 MiB window instead.
 int backtrace(void **buf, int size)
 {
 	u64 *fp = __builtin_frame_address(0);
+	u64 top = (u64)libsystem_thread_stackaddr(libsystem_thread_host_self());
+	if (!top) top = (u64)fp + (1ul << 24);
 	int n = 0;
-	while (n < size && fp && !((u64)fp & 15)) {
+	while (n < size && fp && !((u64)fp & 15) && (u64)fp + 16 <= top) {
 		u64 *next = (u64 *)fp[0];
 		if (!fp[1]) break;
 		buf[n++] = (void *)fp[1];
-		if (next <= fp || (u64)next - (u64)fp > (1ul << 24)) break;
+		if (next <= fp || (u64)next >= top) break;
 		fp = next;
 	}
 	return n;
@@ -73,8 +79,10 @@ void backtrace_symbols_fd(void *const *buf, int n, int fd)
 static void abort_note(const char *what, u32 ns, u64 code, const char *msg)
 {
 	char b[320];
-	int n = snprintf(b, sizeof b - 1, "%s: namespace %u code 0x%lx%s%s\n", what, ns, code, msg ? ": " : "", msg ? msg : "");
-	if (n > (int)sizeof b - 1) n = sizeof b - 1;
+	int n = snprintf(b, sizeof b - 1, "%s: namespace %u code 0x%lx%s%s", what, ns, code, msg ? ": " : "", msg ? msg : "");
+	if (n < 0) n = 0;
+	if (n > (int)sizeof b - 2) n = sizeof b - 2; // a long reason is cut, never its newline
+	b[n++] = '\n';
 	write(2, b, (size_t)n);
 	abort();
 }

@@ -93,7 +93,7 @@ enum {
 	MACH_DESC_OOL_VOLATILE = 3u, MACH_DESC_GUARDED_PORT = 4u,
 	MACH_GUARD_UNGUARDED_ON_SEND = 0x2u
 };
-typedef struct { mach_hdr_t h; mach_u32 body[80]; } mig_msg_t; // 80 words: room for a 68-word ARM_THREAD_STATE64 reply
+typedef struct { mach_hdr_t h; mach_u32 body[140]; } mig_msg_t; // 140 words: the largest thread state is ARM_NEON_STATE64, 132 words, after 4 of header
 
 // One request/reply to a kernel object: the request is in *m (header filled here), the reply replaces it. Returns the mach_msg result.
 static int mig_call(mach_port_t dest, int id, mig_msg_t *m, mach_u32 size, int complex)
@@ -473,7 +473,7 @@ kern_return_t libsystem_thread_policy(mach_port_t thread, int policy, const int 
 // ---- task, thread-state and port-set calls for objc4 and CoreFoundation (message ids from the public subsystems 3400, 3600 and 3200,
 // confirmed by libsystem_objcsup.sh). The host's mach_msg cannot reach kernel objects, so launcher fallback mode answers KERN_FAILURE.
 enum { MIG_TASK_THREADS = 3402, MIG_THREAD_GET_STATE = 3603, MIG_PORT_INSERT_MEMBER = 3226, MIG_PORT_EXTRACT_MEMBER = 3227,
-	KR_FAILURE = 5, MIG_ARRAY_TOO_LARGE = -307, THREAD_STATE_WORDS = 76 };
+	KR_FAILURE = 5 };
 
 // reply: complex, one out-of-line port array (address, flags, count) whose ports are send rights; the caller vm_deallocates the array
 kern_return_t task_threads(mach_port_t task, mach_port_t **threads, mach_u32 *count)
@@ -489,7 +489,7 @@ kern_return_t task_threads(mach_port_t task, mach_port_t **threads, mach_u32 *co
 	return 0;
 }
 
-// A state larger than THREAD_STATE_WORDS (ARM_NEON_STATE64 and up) does not fit the reply buffer: the call fails in mach_msg.
+// The kernel answers KERN_INVALID_ARGUMENT when *count is smaller than the flavor needs, so a successful reply fits the caller's buffer.
 kern_return_t thread_get_state(mach_port_t thread, int flavor, mach_u32 *state, mach_u32 *count)
 {
 	if (!state || !count) return KR_INVALID_ARGUMENT;
@@ -499,11 +499,10 @@ kern_return_t thread_get_state(mach_port_t thread, int flavor, mach_u32 *state, 
 	int kr = mig_call(thread, MIG_THREAD_GET_STATE, &m, sizeof(mach_hdr_t) + 16, 0);
 	if (kr) return kr;
 	if (m.body[2]) return (kern_return_t)m.body[2];
-	mach_u32 n = m.body[3], cap = *count;
-	if (n > THREAD_STATE_WORDS) return KR_FAILURE;
-	for (mach_u32 i = 0; i < n && i < cap; i++) state[i] = m.body[4 + i];
+	mach_u32 n = m.body[3];
+	for (mach_u32 i = 0; i < n; i++) state[i] = m.body[4 + i];
 	*count = n;
-	return n > cap ? MIG_ARRAY_TOO_LARGE : 0;
+	return 0;
 }
 
 static kern_return_t port_member_call(int id, mach_port_t task, mach_port_t name, mach_port_t pset)

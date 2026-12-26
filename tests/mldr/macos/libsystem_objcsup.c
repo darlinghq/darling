@@ -25,6 +25,7 @@ extern int mach_port_allocate(u32, u32, u32 *), mach_port_deallocate(u32, u32), 
 extern int mach_port_insert_member(u32, u32, u32), mach_port_extract_member(u32, u32, u32);
 extern int task_threads(u32, u32 **, u32 *), thread_get_state(u32, int, u32 *, u32 *), vm_deallocate(u32, u64, u64);
 extern u32 pthread_mach_thread_np(pthread_t);
+#include "host/ha_probe.h"
 #ifdef HOST
 #include <execinfo.h>
 #else
@@ -50,6 +51,27 @@ __attribute__((noinline)) void *bt_f1(void) { void *r = bt_probe(); __asm__ vola
 __attribute__((noinline)) void *bt_f2(void) { void *r = bt_f1(); __asm__ volatile("" ::: "memory"); return r; }
 __attribute__((noinline)) void *bt_f3(void) { void *r = bt_f2(); __asm__ volatile("" ::: "memory"); return r; }
 static int in(void *pc, void *fn) { return (char *)pc > (char *)fn && (char *)pc - (char *)fn < 128; }
+
+/* backtrace over a frame chain the test plants: x29 (rbp) points at fr.lo, whose record leads to `next`. Both records live on this stack;
+ * a next beyond the stack top must end the walk without being read. */
+typedef unsigned long long u64_;
+static int bt_with_fp(u64_ *fp, void **out, int size) { return ha_probe_backtrace_fp(fp, out, size); }
+
+static void fake_frame_cases(void)
+{
+	u64_ top = (u64_)pthread_get_stackaddr_np(pthread_self());
+	struct { u64_ lo[2]; u64_ hi[2]; u64_ pad[2]; } fr __attribute__((aligned(16)));
+	void *out[16];
+	fr.lo[1] = 0x22; fr.hi[0] = 0; fr.hi[1] = 0x33; fr.pad[0] = 0x77; fr.pad[1] = 0;
+	fr.lo[0] = (top + (1ull << 20)) & ~15ull;
+	printf("pub.bt_fake_1mb_above_top=%d\n", bt_with_fp(fr.lo, out, 16));
+	fr.lo[0] = (top + (12ull << 20)) & ~15ull;
+	printf("pub.bt_fake_12mb_above_top=%d\n", bt_with_fp(fr.lo, out, 16));
+	fr.lo[0] = (u64_)fr.hi + 1; /* ascending, in the stack, but odd: the host takes 4- and 8-aligned records, we take only 16 */
+	printf("pub.bt_fake_misaligned=%d\n", bt_with_fp(fr.lo, out, 16));
+	fr.hi[0] = (u64_)fr.lo; fr.lo[0] = (u64_)fr.hi; /* a cycle: the second record points back down */
+	printf("pub.bt_fake_descending=%d\n", bt_with_fp(fr.hi, out, 16));
+}
 
 static void pub_cases(void)
 {
@@ -243,17 +265,19 @@ static void thread_cases(void)
 	res("task_threads_exact", n == 4);
 #endif
 	u32 st[300], cnt = sizeof st / sizeof st[0];
-#if defined(__x86_64__)
-#define ALIGNED_PC(pc) 1
-	int flavor = 4, want = 42, sp_word = 7, pc_word = 16;
-#else
-#define ALIGNED_PC(pc) (!((pc) & 3))
-	int flavor = 6, want = 68, sp_word = 62, pc_word = 64;
-#endif
+	int flavor = HA_PROBE_STATE_FLAVOR, want = HA_PROBE_STATE_WORDS, sp_word = HA_PROBE_STATE_SP_WORD, pc_word = HA_PROBE_STATE_PC_WORD;
 	cnt = (u32)want;
 	kr = thread_get_state(pthread_mach_thread_np(t[0]), flavor, st, &cnt);
 	u64 sp = ((u64)st[sp_word + 1] << 32) | st[sp_word], pc = ((u64)st[pc_word + 1] << 32) | st[pc_word];
-	printf("pub.thread_get_state=%s\n", kr == 0 && cnt == (u32)want && sp > 0x1000 && !(sp & 15) && pc > 0x1000 && ALIGNED_PC(pc) ? "ok" : "bad");
+	printf("pub.thread_get_state=%s\n", kr == 0 && cnt == (u32)want && sp > 0x1000 && !(sp & 15) && pc > 0x1000 && HA_PROBE_PC_ALIGNED(pc) ? "ok" : "bad");
+	int nflavor = HA_PROBE_WIDE_FLAVOR, nwant = HA_PROBE_WIDE_WORDS;
+	cnt = (u32)nwant;
+	for (u32 i = 0; i < 300; i++) st[i] = 0xdeadbeefu;
+	kr = thread_get_state(pthread_mach_thread_np(t[0]), nflavor, st, &cnt);
+	int stale = 0; /* words of the flavor the call did not write, and words past it it must not touch */
+	for (int i = 0; i < nwant; i++) stale += st[i] == 0xdeadbeefu;
+	for (int i = nwant; i < 300; i++) stale += st[i] != 0xdeadbeefu;
+	printf("pub.thread_get_state_neon=%d,%u,%d\n", kr, cnt, stale);
 	cnt = 2;
 	printf("pub.thread_get_state_small_count=%d\n", thread_get_state(pthread_mach_thread_np(t[0]), flavor, st, &cnt));
 	cnt = 4;
@@ -287,12 +311,14 @@ static void atexit_note(void) { printf("atexit ran\n"); fflush(stdout); }
 int main(int argc, char **argv)
 {
 #ifndef HOST
+	if (argc > 1 && !strcmp(argv[1], "abort_long")) { char big[401]; memset(big, 'x', 400); big[400] = 0; abort_with_reason(5, 0x1234, big, 0); printf("survived\n"); fflush(stdout); _exit(0); }
 	if (argc > 1 && !strcmp(argv[1], "abort_reason")) { abort_with_reason(5, 0x1234, "boom", 0); printf("survived\n"); fflush(stdout); _exit(0); }
 	if (argc > 1 && !strcmp(argv[1], "exit7")) { atexit(atexit_note); _Exit(7); }
 #else
 	if (argc > 1 && !strcmp(argv[1], "exit7")) { atexit(atexit_note); _Exit(7); }
 #endif
 	pub_cases();
+	fake_frame_cases();
 	timer_cases();
 	pset_cases();
 	thread_cases();

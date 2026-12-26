@@ -52,18 +52,18 @@ for l in sys.stdin:
 }
 
 echo "== host probe ($HOST_ARCH)"
-clang -arch "$HOST_ARCH" -O1 -fno-inline -Wall -Werror -DHOST "$HERE/libsystem_objcsup.c" -o "$TM/objcsup_host"
+clang -arch "$HOST_ARCH" -O1 -fno-inline -Wall -Werror -DHOST -I"$MLDR" "$HERE/libsystem_objcsup.c" -o "$TM/objcsup_host"
 bound "$TM/objcsup_host" $(macho_args "$TM/objcsup_host") "D:$TM/scratch" > "$TM/host.out" || { echo "FAIL: host probe rc=$?"; cat "$TM/host.out"; exit 4; }
 grep -qx 'pub.bt_chain=ok' "$TM/host.out" || { echo "FAIL: host probe chain"; cat "$TM/host.out"; exit 4; }
 if arch -x86_64 /usr/bin/true 2> /dev/null; then # smoke: the same probe as x86_64 under Rosetta 2
-	clang -arch x86_64 -O1 -fno-inline -Wall -Werror -DHOST "$HERE/libsystem_objcsup.c" -o "$TM/objcsup_host_x86"
+	clang -arch x86_64 -O1 -fno-inline -Wall -Werror -DHOST -I"$MLDR" "$HERE/libsystem_objcsup.c" -o "$TM/objcsup_host_x86"
 	bound arch -x86_64 "$TM/objcsup_host_x86" $(macho_args "$TM/objcsup_host_x86") > "$TM/host_x86.out" || { echo "FAIL: x86_64 host probe rc=$?"; exit 4; }
 	grep -qx 'pub.bt_chain=ok' "$TM/host_x86.out" || { echo "FAIL: x86_64 host probe chain"; exit 4; }
 	echo "  ok: x86_64 probe under Rosetta runs"
 fi
 
 clang "${GUEST_ARCH[@]}" -O1 -fno-inline -fno-stack-protector -ffreestanding -fno-builtin -Wall -Werror -nostdlib -Wl,-e,_main \
-	-Wl,-no_fixup_chains -L"$MD/tbd" -lSystem -I"$LIBSYS_DIR/libc/include" "$HERE/libsystem_objcsup.c" -o "$R/app/objcsup"
+	-Wl,-no_fixup_chains -L"$MD/tbd" -lSystem -I"$LIBSYS_DIR/libc/include" -I"$MLDR" "$HERE/libsystem_objcsup.c" -o "$R/app/objcsup"
 codesign -s - -f "$R/app/objcsup" 2> /dev/null
 R="$(cd "$R" && pwd -P)"
 
@@ -103,6 +103,13 @@ guest_run "$MD/libSystem.B.dylib" 10 abort_reason
 { [ "$rc" != 0 ] && ! grep -q survived "$TM/guest.out" && grep -q 'boom' "$TM/guest.err"; } || { echo "FAIL: abort_with_reason rc=$rc"; head -c 300 "$TM/guest.err"; exit 4; }
 echo "  ok: aborted with its message (rc=$rc)"
 
+echo "== a 400-character reason is cut, not overrun, and keeps its newline"
+guest_run "$MD/libSystem.B.dylib" 10 abort_long
+len="$(wc -c < "$TM/guest.err" | tr -d ' ')"
+{ [ "$rc" != 0 ] && [ "$(wc -l < "$TM/guest.err" | tr -d ' ')" = 1 ] && [ "$len" -ge 300 ] && [ "$len" -le 320 ] && [ -z "$(tail -c 1 "$TM/guest.err" | tr -d '\n')" ]; } \
+	|| { echo "FAIL: abort_long rc=$rc stderr $len bytes"; head -c 400 "$TM/guest.err"; exit 4; }
+echo "  ok: $len bytes, one line (rc=$rc)"
+
 echo "== mutation probes (each must be caught)"
 probe() { # NAME FILE SED [SECONDS]
 	mach_mutate "osu_$1" "$2" "$3"
@@ -121,11 +128,19 @@ probe timer_ignores_deadline libsystem_mach.c 's/MACH_T2(-93, timer, expire_time
 probe threads_one libsystem_mach.c 's/\*count = m.body\[4\];/*count = 1;/'
 probe state_words_shifted libsystem_mach.c 's/state\[i\] = m.body\[4 + i\];/state[i] = m.body[5 + i];/'
 probe member_insert_noop libsystem_mach.c 's/MIG_PORT_INSERT_MEMBER, task, name, pset/MIG_PORT_EXTRACT_MEMBER, task, name, pset/'
+probe bt_no_top libsystem_objcsup.c 's/ \&\& (u64)fp + 16 <= top//;s/ || (u64)next >= top//'
+probe bt_no_align libsystem_objcsup.c 's/ \&\& !((u64)fp \& 15) \&\& (u64)fp + 16 <= top/ \&\& (u64)fp + 16 <= top/'
+probe bt_no_ascend libsystem_objcsup.c 's/if (next <= fp || (u64)next >= top) break;/if ((u64)next >= top) break;/'
+probe state_words_dropped libsystem_mach.c 's/for (mach_u32 i = 0; i < n; i++) state\[i\]/for (mach_u32 i = 0; i < n \&\& i < 100; i++) state[i]/'
 probe bt_skips_frame libsystem_objcsup.c 's/u64 \*fp = __builtin_frame_address(0);/u64 *fp = (u64 *)((u64 *)__builtin_frame_address(0))[0];/'
 probe bt_ignores_size libsystem_objcsup.c 's/while (n < size \&\& fp/while (fp/' 10
 probe symbols_unknown_blank libsystem_objcsup.c 's/"%-4d%-35s 0x%016lx", i, "???"/"%-4d%-35s 0x%016lx", i, "?"/'
 probe asl_silent libsystem_objcsup.c 's/write(2, msg, strlen(msg));//'
 probe feature_true libsystem_objcsup.c 's/(void)default_value; return 0; }/(void)default_value; return 1; }/'
+mach_mutate osu_reason_no_newline libsystem_objcsup.c 's/b\[n++\] = .\\n.;//'
+guest_run "$MUT" 10 abort_long
+[ -n "$(tail -c 1 "$TM/guest.err" | tr -d '\n')" ] || { echo "FAIL: mutation reason_no_newline not caught"; exit 6; }
+echo "  ok: reason_no_newline caught"
 mach_mutate osu_reason_silent libsystem_objcsup.c 's/write(2, b, (size_t)n);//'
 guest_run "$MUT" 10 abort_reason
 ! grep -q boom "$TM/guest.err" || { echo "FAIL: mutation reason_silent not caught"; exit 6; }

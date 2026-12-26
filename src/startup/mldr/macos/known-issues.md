@@ -48,6 +48,6 @@
 
 # Known issues: libSystem additions for objc4 (`libsystem/libsystem_objcsup.c`, `libsystem_mach.c`)
 
-- `thread_get_state` answers states up to 76 words (ARM_THREAD_STATE64 is 68): the larger NEON and debug flavors fail with KERN_FAILURE. In the launcher's fallback mode `task_threads`, `thread_get_state` and the port-member calls return KERN_FAILURE, because the host `mach_msg` cannot reach kernel objects.
+- `thread_get_state` takes every arm64 flavor (the reply buffer holds the largest, ARM_NEON_STATE64 at 132 words); a too-small `*count` gets the kernel's KERN_INVALID_ARGUMENT. In the launcher's fallback mode `task_threads`, `thread_get_state` and the port-member calls return KERN_FAILURE, because the host `mach_msg` cannot reach kernel objects.
 - `vm_remap` always returns KERN_FAILURE. `abort_with_reason` and `abort_with_payload` print the reason and abort; there is no crash reporter.
-- `backtrace` stops at a null, misaligned or non-ascending frame pointer; code built without frame pointers ends the walk early.
+- `backtrace` stops at a null, misaligned or non-ascending frame pointer, or one at or above the thread's stack top; code built without frame pointers ends the walk early.
