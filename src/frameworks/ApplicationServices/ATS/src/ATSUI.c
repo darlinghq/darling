@@ -1570,7 +1570,9 @@ OSStatus ATSUMatchFontsToText(ATSUTextLayout iTextLayout, UniCharArrayOffset iTe
 		if (!covered && font) {
 			CFRange range = CFRangeMake((CFIndex) (at - iTextStart), surrogate ? 2 : 1);
 			CTFontRef other = CTFontCreateForString(font, whole, range);
-			ATSUFontID id = other ? ATSFontIDFromCTFont(other) : kATSUInvalidFontID;
+			// CoreText answers with a font even where none has the character
+			Boolean found = other && CTFontGetGlyphsForCharacters(other, pair, glyph, surrogate ? 2 : 1);
+			ATSUFontID id = found ? ATSFontIDFromCTFont(other) : kATSUInvalidFontID;
 			if (other)
 				CFRelease(other);
 			if (oFontID) *oFontID = id;
