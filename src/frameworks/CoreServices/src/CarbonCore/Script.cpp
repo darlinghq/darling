@@ -369,7 +369,7 @@ static bool isTrailByte(ScriptCode script, unsigned char b)
 // reported as such whatever follows it; a byte that cannot be its second byte is then a character of its own.
 // Not documented. Evidence: black-box observation on macOS 10.14.4 i386 and x86_64 (tier 2), every byte value.
 // Test: tests/src/script_manager_64bit.c, tests/src/text_utilities.c
-extern "C" short CharacterByteType(Ptr textBuf, short textOffset, ScriptCode script)
+short CharacterByteType(Ptr textBuf, short textOffset, ScriptCode script)
 {
 	if (!textBuf || textOffset < 0)
 		return smSingleByte;
@@ -405,12 +405,12 @@ extern "C" short TUCharacterByteType(Ptr textBuf, short textOffset, ScriptCode s
 // script of the keyboard (KeyScript): a system with only the Roman script has the Roman script for all three, and KeyScript has
 // no other script to switch to. Inside Macintosh: Text, Script Manager. Observed on macOS 10.14.4 i386 (FontScript and
 // IntlScript are 0, KeyScript changes no variable); vd-upstream/mac-probes/sm-set-probe.py.
-extern "C" short FontScript(void)
+short FontScript(void)
 {
 	return smRoman;
 }
 
-extern "C" short IntlScript(void)
+short IntlScript(void)
 {
 	return smRoman;
 }
@@ -441,7 +441,7 @@ static const struct { uint8_t from; uint16_t value; } kRomanCharacterRuns[] = {
 };
 
 // A system with only the Roman script classifies every character as the Roman script does
-extern "C" short CharacterType(Ptr textBuf, short textOffset, ScriptCode script)
+short CharacterType(Ptr textBuf, short textOffset, ScriptCode script)
 {
 	if (!textBuf)
 		return 0;
@@ -460,7 +460,7 @@ extern "C" short CharacterType(Ptr textBuf, short textOffset, ScriptCode script)
 // that is not installed gives false and leaves the table alone. Observed on macOS 10.14.4 i386 (tier 2) for the Roman script
 // and the system script, whose table is all zero.
 // Test: tests/src/script_manager_variables.c (script_manager_quirk_fill_parse_table)
-extern "C" Boolean FillParseTable(CharByteTable table, ScriptCode script)
+Boolean FillParseTable(CharByteTable table, ScriptCode script)
 {
 	if (script != smRoman && script != smSystemScript)
 		return false;
@@ -515,7 +515,7 @@ static uint8_t romanCase(uint8_t c, bool upper)
 	return out;
 }
 
-extern "C" short TransliterateText(Handle srcHandle, Handle dstHandle, short target, long srcMask, ScriptCode script)
+short TransliterateText(Handle srcHandle, Handle dstHandle, short target, long srcMask, ScriptCode script)
 {
 	if (!srcHandle || !dstHandle)
 		return paramErr;
@@ -543,14 +543,14 @@ short Transliterate(Handle srcHandle, Handle dstHandle, short target, long srcMa
 static bool g_sysDirectionSet;
 static short g_sysDirection;
 
-extern "C" void SetSysDirection(short newDirection)
+void SetSysDirection(short newDirection)
 {
 	g_sysDirection = newDirection;
 	g_sysDirectionSet = true;
 }
 
 // The direction of the system script: 0 for left to right, -1 for right to left.
-extern "C" short GetSysDirection(void)
+short GetSysDirection(void)
 {
 	short direction = 0;
 	if (g_sysDirectionSet)
@@ -570,11 +570,11 @@ extern "C" short GetSysDirection(void)
 
 // The International Utilities calls about the resources (Inside Macintosh: Text, "International Resources"): GetIntlResource keeps no
 // cache of its own, so ClearIntlResourceCache has nothing to clear; a table that is not there is a NIL handle with offset and length 0.
-extern "C" void ClearIntlResourceCache(void)
+void ClearIntlResourceCache(void)
 {
 }
 
-extern "C" void GetIntlResourceTable(ScriptCode script, short tableCode, Handle* itlHandle, long* offset, long* length)
+void GetIntlResourceTable(ScriptCode script, short tableCode, Handle* itlHandle, long* offset, long* length)
 {
 	(void) script;
 	(void) tableCode;
@@ -587,7 +587,7 @@ extern "C" void GetIntlResourceTable(ScriptCode script, short tableCode, Handle*
 }
 
 // metricSys is byte 29 of the 32 byte Intl0Rec, 0xFF for the metric system
-extern "C" Boolean IsMetric(void)
+Boolean IsMetric(void)
 {
 	enum { kMetricSys = 29, kItl0Size = 32 };
 	Handle itl0 = GetIntlResource(0);

@@ -5,7 +5,10 @@
 // on macOS 10.14.4.
 #include <CoreServices/CoreServices.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #if __LP64__
 extern short CharacterByteType(Ptr textBuf, short textOffset, ScriptCode script);
@@ -72,6 +75,21 @@ int main(void)
 	LMSetTmpResLoad(1);
 	CHECK(LMGetTmpResLoad() == 1);
 	LMSetTmpResLoad(0);
+
+	// FSSetCatalogInfo sets the modification date of a file
+	char path[] = "/tmp/script_manager_64bit.XXXXXX";
+	int fd = mkstemp(path);
+	CHECK(fd >= 0);
+	close(fd);
+	FSRef ref;
+	CHECK(FSPathMakeRef((const UInt8*) path, &ref, NULL) == noErr);
+	FSCatalogInfo info;
+	memset(&info, 0, sizeof info);
+	info.contentModDate.lowSeconds = 3000000000u;
+	CHECK(FSSetCatalogInfo(&ref, kFSCatInfoContentMod, &info) == noErr);
+	struct stat st;
+	CHECK(stat(path, &st) == 0 && st.st_mtime == (time_t) (3000000000ll - 2082844800ll));
+	unlink(path);
 
 	printf(failures ? "FAILED\n" : "PASS\n");
 	return failures != 0;

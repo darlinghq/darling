@@ -54,13 +54,13 @@ static short caseOrder(unsigned char x, unsigned char y)
 	return x < y ? -1 : 1;
 }
 
-extern "C" short LanguageOrder(LangCode language1, LangCode language2)
+short LanguageOrder(LangCode language1, LangCode language2)
 {
 	return sign((long) language1 - (long) language2);
 }
 
 // Same length and, per byte, of equal rank (the rank tables of RelString: case and diacritical marks count only if asked for).
-extern "C" Boolean EqualString(ConstStr255Param str1, ConstStr255Param str2, Boolean caseSensitive, Boolean diacSensitive)
+Boolean EqualString(ConstStr255Param str1, ConstStr255Param str2, Boolean caseSensitive, Boolean diacSensitive)
 {
 	const unsigned char* rank = kRelStringRank[(caseSensitive ? 2 : 0) + (diacSensitive ? 1 : 0)];
 
@@ -77,7 +77,7 @@ extern "C" Boolean EqualString(ConstStr255Param str1, ConstStr255Param str2, Boo
 // QUIRK: when the texts differ only in case, the upper case one sorts first (A before a). Not
 // documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2).
 // Test: tests/src/text_utilities.c (text_utilities_quirk_text_order_upper_case_first)
-extern "C" short TextOrder(const void* aPtr, const void* bPtr, short aLen, short bLen, ScriptCode aScript, ScriptCode bScript, LangCode aLang, LangCode bLang)
+short TextOrder(const void* aPtr, const void* bPtr, short aLen, short bLen, ScriptCode aScript, ScriptCode bScript, LangCode aLang, LangCode bLang)
 {
 	if (aScript != bScript)
 		return ScriptOrder(aScript, bScript);
@@ -117,14 +117,14 @@ extern "C" short TextOrder(const void* aPtr, const void* bPtr, short aLen, short
 	return 0;
 }
 
-extern "C" short CompareText(const void* aPtr, const void* bPtr, short aLen, short bLen, Handle itl2Handle)
+short CompareText(const void* aPtr, const void* bPtr, short aLen, short bLen, Handle itl2Handle)
 {
 	(void) itl2Handle;
 	return TextOrder(aPtr ? aPtr : "", bPtr ? bPtr : "", aPtr ? aLen : 0, bPtr ? bLen : 0, smSystemScript, smSystemScript,
 		0, 0);
 }
 
-extern "C" short CompareString(ConstStr255Param aStr, ConstStr255Param bStr, Handle itl2Handle)
+short CompareString(ConstStr255Param aStr, ConstStr255Param bStr, Handle itl2Handle)
 {
 	static const unsigned char empty[1] = { 0 };
 
@@ -136,7 +136,7 @@ extern "C" short CompareString(ConstStr255Param aStr, ConstStr255Param bStr, Han
 }
 
 // Inside Macintosh: Text, Text Utilities, "Comparing Strings"
-extern "C" short StringOrder(ConstStr255Param aStr, ConstStr255Param bStr, ScriptCode aScript, ScriptCode bScript, LangCode aLang, LangCode bLang)
+short StringOrder(ConstStr255Param aStr, ConstStr255Param bStr, ScriptCode aScript, ScriptCode bScript, LangCode aLang, LangCode bLang)
 {
 	static const unsigned char empty[1] = { 0 };
 
@@ -147,7 +147,7 @@ extern "C" short StringOrder(ConstStr255Param aStr, ConstStr255Param bStr, Scrip
 	return TextOrder(aStr + 1, bStr + 1, aStr[0], bStr[0], aScript, bScript, aLang, bLang);
 }
 
-extern "C" short IdenticalString(ConstStr255Param aStr, ConstStr255Param bStr, Handle itl2Handle)
+short IdenticalString(ConstStr255Param aStr, ConstStr255Param bStr, Handle itl2Handle)
 {
 	return CompareString(aStr, bStr, itl2Handle) != 0;
 }

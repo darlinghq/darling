@@ -756,7 +756,7 @@ ToggleResults ToggleDate(LongDateTime* lSecs, LongDateField field, DateDelta del
 // GetIntlResource (Inside Macintosh: Text, "International Resources"): the numeric-format ('itl0', ID 0) or long-date-format
 // ('itl1', ID 1) resource in use, that of the resource chain else the one with the formats DateString uses. Other IDs have no
 // data here and give NULL. The handle of the built-in formats is kept and shared, as a resource's would be.
-extern "C" Handle GetIntlResource(short id)
+Handle GetIntlResource(short id)
 {
 	static Handle builtIn[2];
 

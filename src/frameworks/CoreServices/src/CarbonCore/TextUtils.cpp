@@ -199,7 +199,7 @@ void LowercaseText(char* textPtr, short len, ScriptCode script)
 // Not documented. Evidence: black-box observation on Mac OS X 10.14.4 (i386) (tier 2): "abc" and "ABC", "a" and an a with a
 // grave accent compare as identical; "ab" and "abc", "a" and "b" do not.
 // Test: tests/src/text_utilities_case.c
-extern "C" short IdenticalText(const void* aPtr, const void* bPtr, short aLen, short bLen, Handle itl2Handle)
+short IdenticalText(const void* aPtr, const void* bPtr, short aLen, short bLen, Handle itl2Handle)
 {
 	long alen = aLen < 0 ? 0 : aLen, blen = bLen < 0 ? 0 : bLen;
 	if (alen != blen)
@@ -354,7 +354,7 @@ void FindWord(Ptr textPtr, short textLength, short offset, Boolean leadingEdge, 
 
 // Every occurrence of key in baseText, from the start and without overlaps, becomes the text of substitutionText (Inside
 // Macintosh: Text, chapter 5, ReplaceText). The result is the number of replacements, or a negative error.
-extern "C" short ReplaceText(Handle baseText, Handle substitutionText, Str15 key)
+short ReplaceText(Handle baseText, Handle substitutionText, Str15 key)
 {
 	if (!baseText || !*baseText || !substitutionText || !*substitutionText || !key)
 		return paramErr;
@@ -417,7 +417,7 @@ void numtostring(long theNum, char* theString)
 	theString[count] = 0;
 }
 
-extern "C" void NumToString(long theNum, Str255 theString)
+void NumToString(long theNum, Str255 theString)
 {
 	if (!theString)
 		return;
@@ -433,7 +433,7 @@ extern "C" void NumToString(long theNum, Str255 theString)
 // QUIRK: the 64-bit function accumulates in 64 bits (4294967297 stays 4294967297, 3000000000 is positive). Not documented.
 // Evidence: black-box observation on macOS 10.14.4 x86_64 (tier 2).
 // Test: tests/src/script_manager_64bit.c
-extern "C" void StringToNum(ConstStr255Param theString, long* theNum)
+void StringToNum(ConstStr255Param theString, long* theNum)
 {
 	if (!theNum)
 		return;

@@ -299,7 +299,7 @@ static bool localSecondsToUTC(uint64_t localSeconds, uint64_t* utcSeconds)
 	return true;
 }
 
-extern "C" OSStatus ConvertUTCToLocalTime(UInt32 utcSeconds, UInt32* localSeconds)
+OSStatus ConvertUTCToLocalTime(UInt32 utcSeconds, UInt32* localSeconds)
 {
 	uint64_t local;
 	if (!localSeconds)
@@ -310,7 +310,7 @@ extern "C" OSStatus ConvertUTCToLocalTime(UInt32 utcSeconds, UInt32* localSecond
 	return noErr;
 }
 
-extern "C" OSStatus ConvertLocalTimeToUTC(UInt32 localSeconds, UInt32* utcSeconds)
+OSStatus ConvertLocalTimeToUTC(UInt32 localSeconds, UInt32* utcSeconds)
 {
 	uint64_t utc;
 	if (!utcSeconds)
@@ -321,7 +321,7 @@ extern "C" OSStatus ConvertLocalTimeToUTC(UInt32 localSeconds, UInt32* utcSecond
 	return noErr;
 }
 
-extern "C" OSStatus ConvertUTCToLocalDateTime(const UTCDateTime* utcDateTime, LocalDateTime* localDateTime)
+OSStatus ConvertUTCToLocalDateTime(const UTCDateTime* utcDateTime, LocalDateTime* localDateTime)
 {
 	uint64_t local;
 	if (!utcDateTime || !localDateTime)
@@ -332,7 +332,7 @@ extern "C" OSStatus ConvertUTCToLocalDateTime(const UTCDateTime* utcDateTime, Lo
 	return noErr;
 }
 
-extern "C" OSStatus ConvertLocalToUTCDateTime(const LocalDateTime* localDateTime, UTCDateTime* utcDateTime)
+OSStatus ConvertLocalToUTCDateTime(const LocalDateTime* localDateTime, UTCDateTime* utcDateTime)
 {
 	uint64_t utc;
 	if (!localDateTime || !utcDateTime)
@@ -343,7 +343,7 @@ extern "C" OSStatus ConvertLocalToUTCDateTime(const LocalDateTime* localDateTime
 	return noErr;
 }
 
-extern "C" OSStatus GetUTCDateTime(UTCDateTime* utcDateTime, OptionBits options)
+OSStatus GetUTCDateTime(UTCDateTime* utcDateTime, OptionBits options)
 {
 	struct timeval tv;
 	if (!utcDateTime)
@@ -354,7 +354,7 @@ extern "C" OSStatus GetUTCDateTime(UTCDateTime* utcDateTime, OptionBits options)
 	return noErr;
 }
 
-extern "C" OSStatus GetLocalDateTime(LocalDateTime* localDateTime, OptionBits options)
+OSStatus GetLocalDateTime(LocalDateTime* localDateTime, OptionBits options)
 {
 	UTCDateTime utc;
 	OSStatus err = GetUTCDateTime(&utc, options);
@@ -364,7 +364,7 @@ extern "C" OSStatus GetLocalDateTime(LocalDateTime* localDateTime, OptionBits op
 }
 
 // Setting the clock needs the privilege the system asks for; without it the error is permErr.
-extern "C" OSStatus SetUTCDateTime(const UTCDateTime* utcDateTime, OptionBits options)
+OSStatus SetUTCDateTime(const UTCDateTime* utcDateTime, OptionBits options)
 {
 	struct timeval tv;
 	if (!utcDateTime)
@@ -376,7 +376,7 @@ extern "C" OSStatus SetUTCDateTime(const UTCDateTime* utcDateTime, OptionBits op
 	return noErr;
 }
 
-extern "C" OSStatus SetLocalDateTime(const LocalDateTime* localDateTime, OptionBits options)
+OSStatus SetLocalDateTime(const LocalDateTime* localDateTime, OptionBits options)
 {
 	UTCDateTime utc;
 	OSStatus err = ConvertLocalToUTCDateTime(localDateTime, &utc);

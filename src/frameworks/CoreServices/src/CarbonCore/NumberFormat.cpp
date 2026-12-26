@@ -417,7 +417,7 @@ bool parseSection(const Section& s, const unsigned char* text, size_t len, const
 
 } // namespace
 
-extern "C" FormatStatus StringToFormatRec(ConstStr255Param inString, const NumberParts* partsTable, NumFormatStringRec* outString)
+FormatStatus StringToFormatRec(ConstStr255Param inString, const NumberParts* partsTable, NumFormatStringRec* outString)
 {
 	if (!partsTable)
 		return fBadPartsTable;
@@ -514,7 +514,7 @@ extern "C" FormatStatus StringToFormatRec(ConstStr255Param inString, const Numbe
 	return fFormatOK;
 }
 
-extern "C" FormatStatus FormatRecToString(const NumFormatStringRec* myCanonical, const NumberParts* partsTable, Str255 outString,
+FormatStatus FormatRecToString(const NumFormatStringRec* myCanonical, const NumberParts* partsTable, Str255 outString,
 	TripleInt positions)
 {
 	Section sections[3];
@@ -579,7 +579,7 @@ extern "C" FormatStatus FormatRecToString(const NumFormatStringRec* myCanonical,
 	return fFormatOK;
 }
 
-extern "C" FormatStatus ExtendedToString(const extended80* x, const NumFormatStringRec* myCanonical, const NumberParts* partsTable,
+FormatStatus ExtendedToString(const extended80* x, const NumFormatStringRec* myCanonical, const NumberParts* partsTable,
 	Str255 outString)
 {
 	Section sections[3];
@@ -614,7 +614,7 @@ extern "C" FormatStatus ExtendedToString(const extended80* x, const NumFormatStr
 	return status;
 }
 
-extern "C" FormatStatus StringToExtended(ConstStr255Param source, const NumFormatStringRec* myCanonical, const NumberParts* partsTable,
+FormatStatus StringToExtended(ConstStr255Param source, const NumFormatStringRec* myCanonical, const NumberParts* partsTable,
 	extended80* x)
 {
 	Section sections[3];
