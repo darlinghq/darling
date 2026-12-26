@@ -18,7 +18,11 @@
 */
 
 #import <PDFKit/PDFDocument.h>
+#import <PDFKit/PDFPage.h>
+#import "PDFPageInternal.h"
 #import <darling-stub-forwarding.h>
+#import <objc/runtime.h>
+#include <limits.h>
 
 // The strings are the ones Apple's library holds, read with dlsym.
 // Test: tests/src/pdfkit_documented_constants.m
@@ -63,7 +67,288 @@ NSNotificationName const PDFDocumentDidEndFindNotification = @"PDFDidEndDocument
 NSNotificationName const PDFDocumentDidEndPageFindNotification = @"PDFDidEndPageFind";
 NSNotificationName const PDFDocumentDidUnlockNotification = @"PDFDocumentDidUnlock";
 
+static void loadInfoString(CGPDFDictionaryRef info, const char *pdfKey,
+                           PDFDocumentAttribute attrKey, NSMutableDictionary *dest)
+{
+    CGPDFStringRef pdfStr = NULL;
+    if (!CGPDFDictionaryGetString(info, pdfKey, &pdfStr) || pdfStr == NULL)
+        return;
+    CFStringRef text = CGPDFStringCopyTextString(pdfStr);
+    if (text != NULL) {
+        [dest setObject:(NSString *)text forKey:attrKey];
+        CFRelease(text);
+    }
+}
+
+static void loadInfoDate(CGPDFDictionaryRef info, const char *pdfKey,
+                         PDFDocumentAttribute attrKey, NSMutableDictionary *dest)
+{
+    CGPDFStringRef pdfStr = NULL;
+    if (!CGPDFDictionaryGetString(info, pdfKey, &pdfStr) || pdfStr == NULL)
+        return;
+    CFDateRef date = CGPDFStringCopyDate(pdfStr);
+    if (date != NULL) {
+        [dest setObject:(NSDate *)date forKey:attrKey];
+        CFRelease(date);
+    }
+}
+
+static void loadInfoKeywords(CGPDFDictionaryRef info, NSMutableDictionary *dest)
+{
+    CGPDFStringRef pdfStr = NULL;
+    if (!CGPDFDictionaryGetString(info, "Keywords", &pdfStr) || pdfStr == NULL)
+        return;
+    CFStringRef raw = CGPDFStringCopyTextString(pdfStr);
+    if (raw == NULL)
+        return;
+    NSCharacterSet *seps = [NSCharacterSet characterSetWithCharactersInString:@",;"];
+    NSCharacterSet *ws = [NSCharacterSet whitespaceAndNewlineCharacterSet];
+    NSArray *parts = [(NSString *)raw componentsSeparatedByCharactersInSet:seps];
+    NSMutableArray *keywords = [[NSMutableArray alloc] initWithCapacity:[parts count]];
+    for (NSString *part in parts) {
+        NSString *trimmed = [part stringByTrimmingCharactersInSet:ws];
+        if ([trimmed length] > 0)
+            [keywords addObject:trimmed];
+    }
+    if ([keywords count] > 0) {
+        NSArray *immutableKeywords = [keywords copy];
+        [dest setObject:immutableKeywords forKey:PDFDocumentKeywordsAttribute];
+        [immutableKeywords release];
+    }
+    [keywords release];
+    CFRelease(raw);
+}
+
 @implementation PDFDocument
+
+- (void)_populatePages
+{
+    size_t count = (_documentRef != NULL) ? CGPDFDocumentGetNumberOfPages(_documentRef) : 0;
+    // O2PDFDocument -pageCount returns signed int; negative /Count wraps to huge size_t.
+    if (count > (size_t)INT_MAX)
+        count = 0;
+    _pages = [[NSMutableArray alloc] initWithCapacity:count];
+    NSNull *placeholder = [NSNull null];
+    for (size_t i = 0; i < count; i++)
+        [_pages addObject:placeholder];
+}
+
+- (instancetype)init
+{
+    if ((self = [super init])) {
+        _pages = [[NSMutableArray alloc] init];
+    }
+    return self;
+}
+
+- (instancetype)initWithURL:(NSURL *)url
+{
+    if (url == nil) {
+        [self release];
+        return nil;
+    }
+    CGPDFDocumentRef docRef = CGPDFDocumentCreateWithURL((CFURLRef)url);
+    if (docRef == NULL) {
+        [self release];
+        return nil;
+    }
+    if ((self = [super init])) {
+        _documentRef = docRef;
+        _documentURL = [url copy];
+        [self _populatePages];
+    } else {
+        CGPDFDocumentRelease(docRef);
+    }
+    return self;
+}
+
+- (instancetype)initWithData:(NSData *)data
+{
+    if (data == nil || [data length] == 0) {
+        [self release];
+        return nil;
+    }
+    NSData *snapshot = [data copy];
+    if (snapshot == nil) {
+        [self release];
+        return nil;
+    }
+    CGDataProviderRef provider = CGDataProviderCreateWithCFData((CFDataRef)snapshot);
+    [snapshot release];
+    if (provider == NULL) {
+        [self release];
+        return nil;
+    }
+    CGPDFDocumentRef docRef = CGPDFDocumentCreateWithProvider(provider);
+    CGDataProviderRelease(provider);
+    if (docRef == NULL) {
+        [self release];
+        return nil;
+    }
+    if ((self = [super init])) {
+        _documentRef = docRef;
+        [self _populatePages];
+    } else {
+        CGPDFDocumentRelease(docRef);
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    objc_storeWeak(&_delegate, nil);
+    [_pages release];
+    [_attributes release];
+    [_documentURL release];
+    if (_documentRef != NULL) {
+        CGPDFDocumentRelease(_documentRef);
+        _documentRef = NULL;
+    }
+    [super dealloc];
+}
+
+- (NSURL *)documentURL
+{
+    return _documentURL;
+}
+
+- (CGPDFDocumentRef)documentRef
+{
+    return _documentRef;
+}
+
+- (NSDictionary *)documentAttributes
+{
+    if (!_attributesLoaded && _documentRef != NULL) {
+        _attributesLoaded = YES;
+        CGPDFDictionaryRef info = CGPDFDocumentGetInfo(_documentRef);
+        if (info != NULL) {
+            NSMutableDictionary *dict = [[NSMutableDictionary alloc] init];
+            loadInfoString(info, "Title", PDFDocumentTitleAttribute, dict);
+            loadInfoString(info, "Author", PDFDocumentAuthorAttribute, dict);
+            loadInfoString(info, "Subject", PDFDocumentSubjectAttribute, dict);
+            loadInfoString(info, "Creator", PDFDocumentCreatorAttribute, dict);
+            loadInfoString(info, "Producer", PDFDocumentProducerAttribute, dict);
+            loadInfoKeywords(info, dict);
+            loadInfoDate(info, "CreationDate", PDFDocumentCreationDateAttribute, dict);
+            loadInfoDate(info, "ModDate", PDFDocumentModificationDateAttribute, dict);
+            if ([dict count] > 0)
+                _attributes = dict;
+            else
+                [dict release];
+        }
+    }
+    return (_attributes != nil) ? [[_attributes copy] autorelease] : nil;
+}
+
+- (void)setDocumentAttributes:(NSDictionary *)documentAttributes
+{
+    _attributesLoaded = YES;
+    NSMutableDictionary *next = (documentAttributes != nil) ? [documentAttributes mutableCopy] : nil;
+    [_attributes release];
+    _attributes = next;
+}
+
+- (NSInteger)majorVersion
+{
+    int major = 0;
+    if (_documentRef != NULL)
+        CGPDFDocumentGetVersion(_documentRef, &major, NULL);
+    return major;
+}
+
+- (NSInteger)minorVersion
+{
+    int minor = 0;
+    if (_documentRef != NULL)
+        CGPDFDocumentGetVersion(_documentRef, NULL, &minor);
+    return minor;
+}
+
+- (BOOL)isEncrypted
+{
+    return (_documentRef != NULL) && CGPDFDocumentIsEncrypted(_documentRef);
+}
+
+- (BOOL)isLocked
+{
+    return (_documentRef != NULL) && !CGPDFDocumentIsUnlocked(_documentRef);
+}
+
+- (BOOL)unlockWithPassword:(NSString *)password
+{
+    if (_documentRef == NULL)
+        return NO;
+    if (CGPDFDocumentIsUnlocked(_documentRef))
+        return YES;
+    const char *cPassword = (password != nil) ? [password UTF8String] : "";
+    if (CGPDFDocumentUnlockWithPassword(_documentRef, cPassword)) {
+        [[NSNotificationCenter defaultCenter] postNotificationName:PDFDocumentDidUnlockNotification
+                                                            object:self];
+        return YES;
+    }
+    return NO;
+}
+
+- (BOOL)allowsPrinting
+{
+    return (_documentRef != NULL) && CGPDFDocumentAllowsPrinting(_documentRef);
+}
+
+- (BOOL)allowsCopying
+{
+    return (_documentRef != NULL) && CGPDFDocumentAllowsCopying(_documentRef);
+}
+
+- (NSUInteger)pageCount
+{
+    return (_pages != nil) ? [_pages count] : 0;
+}
+
+- (Class)pageClass
+{
+    return [PDFPage class];
+}
+
+- (PDFPage *)pageAtIndex:(NSUInteger)index
+{
+    if (_pages == nil || index >= [_pages count])
+        return nil;
+    id entry = [_pages objectAtIndex:index];
+    if (entry != [NSNull null])
+        return entry;
+    CGPDFPageRef cgPage = (_documentRef != NULL) ? CGPDFDocumentGetPage(_documentRef, index + 1) : NULL;
+    if (cgPage == NULL)
+        return nil;
+    PDFPage *page = [[[self pageClass] alloc] _initWithCGPDFPage:cgPage document:self];
+    if (page == nil)
+        return nil;
+    [_pages replaceObjectAtIndex:index withObject:page];
+    [page release];
+    return page;
+}
+
+- (NSUInteger)indexForPage:(PDFPage *)page
+{
+    if (page == nil || _pages == nil)
+        return NSNotFound;
+    NSUInteger count = [_pages count];
+    for (NSUInteger i = 0; i < count; i++) {
+        if ([_pages objectAtIndex:i] == page)
+            return i;
+    }
+    return NSNotFound;
+}
+
+- (id)delegate
+{
+    return objc_loadWeak(&_delegate);
+}
+
+- (void)setDelegate:(id)delegate
+{
+    objc_storeWeak(&_delegate, delegate);
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {

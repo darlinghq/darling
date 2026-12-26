@@ -187,5 +187,6 @@ add_framework(PDFKit
         system
         objc
         Foundation
+        CoreGraphics
         AppKit
 )
