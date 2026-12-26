@@ -231,6 +231,7 @@ NAMED_INTEGER(UITabAccessoryEnvironment, tabAccessoryEnvironment, traitCollectio
 
 - (NSSet<UITrait> *)changedTraitsFromTraitCollection:(UITraitCollection *)other
 {
+	other = other ?: [[UITraitCollection alloc] init];
 	NSMutableArray<Class> *traits = [NSMutableArray arrayWithArray:coreTraits()];
 	NSMutableSet<NSString *> *names = [NSMutableSet setWithArray:[_extra allKeys] ?: @[]];
 	[names addObjectsFromArray:[other->_extra allKeys] ?: @[]];
@@ -402,10 +403,7 @@ static DarlingUIMutableTraits *overridesFor(id object, void (^changed)(void))
 - (id<UITraitOverrides>)traitOverrides
 {
 	__weak UIWindowScene *scene = self;
-	return overridesFor(self, ^{
-		for (UIWindow *window in [scene windows])
-			[window _traitsMayHaveChanged];
-	});
+	return overridesFor(self, ^{ [scene _traitsMayHaveChanged]; });
 }
 
 @end

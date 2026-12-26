@@ -36,6 +36,8 @@ typedef void (^UIActionHandler)(__kindof UIAction *action);
 + (instancetype)actionWithHandler:(UIActionHandler)handler;
 @property (nonatomic, copy) NSString *title;
 @property (nullable, nonatomic, copy) UIImage *image;
+/* Shown in place of the image while the state is on. */
+@property (nullable, nonatomic, copy) UIImage *selectedImage;
 @property (nonatomic, readonly) UIActionIdentifier identifier;
 @property (nullable, nonatomic, copy) NSString *discoverabilityTitle;
 @property (nonatomic) UIMenuElementAttributes attributes;

@@ -15,4 +15,5 @@ _at_encoder_get_texel_format
 _at_encoder_get_version
 _at_encoder_is_compression_monolithic
 _at_encoder_is_decompression_monolithic
+_at_encoder_set_capabilities_mask
 _at_texel_format_to_MTLPixelFormat

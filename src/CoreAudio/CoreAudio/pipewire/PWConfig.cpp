@@ -10,6 +10,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 
 #include "PWConfig.h"
+#include "../ProgramIdentity.h"
 
 #include <algorithm>
 #include <cmath>
@@ -219,7 +220,14 @@ bool PWStreamConfigForASBD(const AudioStreamBasicDescription& asbd, bool capture
 	out->media = DARLING_PW_MEDIA_AUDIO;
 	out->capture = capture ? 1 : 0;
 	out->name = "CoreAudio";
-	out->role = role ? role : (capture ? "capture" : "playback");
+	// Only system sounds have a role. The session manager keeps the volume and mute of streams with a role under that role,
+	// and those of the others under the program they belong to.
+	if (role && !std::strcmp(role, "event"))
+		out->role = "Notification";
+	const ProgramIdentity& identity = programIdentity();
+	out->application_name = identity.name.c_str();
+	if (!identity.identifier.empty())
+		out->application_id = identity.identifier.c_str();
 	out->target_id = targetId;
 	out->rate = static_cast<uint32_t>(asbd.mSampleRate);
 	out->channels = asbd.mChannelsPerFrame;

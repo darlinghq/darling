@@ -16,6 +16,7 @@
  You should have received a copy of the GNU General Public License
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
+#import <UIFoundation/UIFoundationGraphicsContext.h>
 #import "UIApplicationStoryboard.h"
 #import "UIKitPrivate.h"
 #import <objc/message.h>
@@ -52,7 +53,8 @@ UIApplicationOpenExternalURLOptionsKey const UIApplicationOpenURLOptionUniversal
 NSString *const UIApplicationOpenSettingsURLString = @"app-settings:";
 NSString *const UIApplicationOpenNotificationSettingsURLString = @"app-settings:notifications";
 
-static UIApplication *sSharedApplication;
+// Applications bind this name to read the shared application without creating it.
+UIApplication *UIApp;
 
 @interface UIApplication ()
 - (void)_willFinishLaunching;
@@ -83,9 +85,9 @@ static UIApplication *sSharedApplication;
 
 + (UIApplication *)sharedApplication
 {
-	if (sSharedApplication == nil)
-		sSharedApplication = [[UIApplication alloc] init];
-	return sSharedApplication;
+	if (UIApp == nil)
+		UIApp = [[UIApplication alloc] init];
+	return UIApp;
 }
 
 - (instancetype)init
@@ -94,8 +96,8 @@ static UIApplication *sSharedApplication;
 		_applicationState = UIApplicationStateInactive;
 		_connectedScenes = [[NSMutableSet alloc] init];
 		_openSessions = [[NSMutableSet alloc] init];
-		if (sSharedApplication == nil)
-			sSharedApplication = self;
+		if (UIApp == nil)
+			UIApp = self;
 	}
 	return self;
 }
@@ -518,15 +520,20 @@ static UISceneConfiguration *completeConfiguration(UISceneConfiguration *configu
 /* The application object is an instance of principalClassName (UIApplication
  * when nil) and the delegate an instance of delegateClassName.  Never
  * returns. */
+// UITextAttachmentCell.m
+@interface _UITextAttachmentCell : NSObject
+@end
+
 int UIApplicationMain(int argc, char *argv[], NSString *principalClassName, NSString *delegateClassName)
 {
 	@autoreleasepool {
+		_UIFoundationSetTextAttachmentCellClass([_UITextAttachmentCell class]);
 		Class applicationClass = principalClassName != nil ? NSClassFromString(principalClassName) : Nil;
 		if (applicationClass == Nil || ![applicationClass isSubclassOfClass:[UIApplication class]])
 			applicationClass = [UIApplication class];
-		if (sSharedApplication == nil)
-			sSharedApplication = [[applicationClass alloc] init];
-		UIApplication *application = sSharedApplication;
+		if (UIApp == nil)
+			UIApp = [[applicationClass alloc] init];
+		UIApplication *application = UIApp;
 
 		if (delegateClassName != nil) {
 			Class delegateClass = NSClassFromString(delegateClassName);

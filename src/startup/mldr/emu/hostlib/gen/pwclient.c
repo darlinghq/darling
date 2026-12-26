@@ -3,154 +3,316 @@
 
 #include "../../emu_hostlib.h"
 
+static const char strings[] =
+	"\0"
+	"int (struct darling_pw_audio_monitor **)\0"
+	"int\0"
+	"struct darling_pw_audio_monitor **\0"
+	"struct darling_pw_audio_monitor *\0"
+	"struct darling_pw_audio_monitor\0"
+	"void (struct darling_pw_audio_monitor *)\0"
+	"void\0"
+	"int (struct darling_pw_audio_monitor *)\0"
+	"int (void)\0"
+	"int (struct darling_pw_audio_node *, unsigned int)\0"
+	"struct darling_pw_audio_node *\0"
+	"struct darling_pw_audio_node\0"
+	"unsigned int\0"
+	"char[128]\0"
+	"char\0"
+	"int (struct darling_pw_video_source *, unsigned int)\0"
+	"struct darling_pw_video_source *\0"
+	"struct darling_pw_video_source\0"
+	"int (unsigned int *, unsigned int *, unsigned int *)\0"
+	"unsigned int *\0"
+	"int (const char *, int)\0"
+	"const char *\0"
+	"const char\0"
+	"int (const struct darling_pw_stream_config *, int, const struct darling_pw_stream_events *, void *, struct darling_pw_stream **)\0"
+	"const struct darling_pw_stream_config *\0"
+	"const struct darling_pw_stream_config\0"
+	"enum darling_pw_media\0"
+	"const struct darling_pw_stream_events *\0"
+	"const struct darling_pw_stream_events\0"
+	"void (*)(void *)\0"
+	"void (void *)\0"
+	"void *\0"
+	"void (*)(void *, int)\0"
+	"void (void *, int)\0"
+	"void (*)(void *, unsigned int, const void *)\0"
+	"void (void *, unsigned int, const void *)\0"
+	"const void *\0"
+	"const void\0"
+	"struct darling_pw_stream **\0"
+	"struct darling_pw_stream *\0"
+	"struct darling_pw_stream\0"
+	"int (struct darling_pw_stream *, struct darling_pw_buffer *, void **)\0"
+	"struct darling_pw_buffer *\0"
+	"struct darling_pw_buffer\0"
+	"unsigned long\0"
+	"void *[4]\0"
+	"unsigned int[4]\0"
+	"unsigned long[4]\0"
+	"long\0"
+	"void **\0"
+	"void (struct darling_pw_stream *)\0"
+	"int (struct darling_pw_stream *)\0"
+	"int (struct darling_pw_stream *, struct darling_pw_format *)\0"
+	"struct darling_pw_format *\0"
+	"struct darling_pw_format\0"
+	"enum darling_pw_video_format\0"
+	"enum darling_pw_transfer_function\0"
+	"enum darling_pw_color_primaries\0"
+	"int (struct darling_pw_stream *, struct darling_pw_time *)\0"
+	"struct darling_pw_time *\0"
+	"struct darling_pw_time\0"
+	"int (struct darling_pw_stream *, struct darling_pw_lent_buffer *)\0"
+	"struct darling_pw_lent_buffer *\0"
+	"struct darling_pw_lent_buffer\0"
+	"int (struct darling_pw_stream *, const void *, unsigned int)\0"
+	"int (struct darling_pw_stream *, void *, unsigned int)\0"
+	"int (struct darling_pw_stream *, void *, unsigned long)\0"
+	"int (struct darling_pw_stream *, int)\0"
+	"void (struct darling_pw_volume *)\0"
+	"struct darling_pw_volume *\0"
+	"struct darling_pw_volume\0"
+	"int (struct darling_pw_volume *, float *, int *)\0"
+	"float *\0"
+	"float\0"
+	"int *\0"
+	"int (int, struct darling_pw_volume **)\0"
+	"struct darling_pw_volume **\0"
+	"int (unsigned int, int, struct darling_pw_volume **)\0"
+	"int (struct darling_pw_volume *, float)\0"
+	"int (struct darling_pw_volume *, int)\0"
+	"unsigned int (unsigned int)\0"
+	"id\0"
+	"name\0"
+	"description\0"
+	"channels\0"
+	"rate\0"
+	"input\0"
+	"is_default\0"
+	"media\0"
+	"capture\0"
+	"role\0"
+	"target_id\0"
+	"target_object\0"
+	"width\0"
+	"height\0"
+	"framerate\0"
+	"rgb_only\0"
+	"allow_hdr\0"
+	"big_endian\0"
+	"application_name\0"
+	"application_id\0"
+	"version\0"
+	"process\0"
+	"state_changed\0"
+	"param_changed\0"
+	"data\0"
+	"capacity\0"
+	"filled\0"
+	"stride\0"
+	"requested_frames\0"
+	"planes\0"
+	"plane_strides\0"
+	"plane_sizes\0"
+	"pts_ns\0"
+	"flags\0"
+	"video_format\0"
+	"framerate_num\0"
+	"framerate_denom\0"
+	"transfer\0"
+	"primaries\0"
+	"hdr\0"
+	"now_ns\0"
+	"ticks\0"
+	"rate_num\0"
+	"rate_denom\0"
+	"delay_ticks\0"
+	"darling_pw_audio_monitor_start\0"
+	"darling_pw_audio_monitor_stop\0"
+	"darling_pw_audio_monitor_wait\0"
+	"darling_pw_can_connect\0"
+	"darling_pw_enumerate_audio_nodes\0"
+	"darling_pw_enumerate_video_sources\0"
+	"darling_pw_runtime_supports_hdr\0"
+	"darling_pw_runtime_version\0"
+	"darling_pw_set_default_audio_node\0"
+	"darling_pw_stream_create\0"
+	"darling_pw_stream_dequeue\0"
+	"darling_pw_stream_destroy\0"
+	"darling_pw_stream_flush\0"
+	"darling_pw_stream_get_format\0"
+	"darling_pw_stream_get_time\0"
+	"darling_pw_stream_lend\0"
+	"darling_pw_stream_lent_queue\0"
+	"darling_pw_stream_lent_read\0"
+	"darling_pw_stream_lock\0"
+	"darling_pw_stream_queue\0"
+	"darling_pw_stream_set_active\0"
+	"darling_pw_stream_state\0"
+	"darling_pw_stream_unlock\0"
+	"darling_pw_stream_wait\0"
+	"darling_pw_stream_wait_event\0"
+	"darling_pw_volume_close\0"
+	"darling_pw_volume_get\0"
+	"darling_pw_volume_open\0"
+	"darling_pw_volume_open_node\0"
+	"darling_pw_volume_set_linear\0"
+	"darling_pw_volume_set_mute\0"
+	"darling_pw_volume_wait\0"
+	;
+
 static const struct emu_hl_type types[] = {
-	/* 0 */ { EMU_HL_FUNCTION, 0, 1, 0, 1, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct darling_pw_audio_monitor **)" },
-	/* 1 */ { EMU_HL_SINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "int" },
-	/* 2 */ { EMU_HL_POINTER, 0, 3, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct darling_pw_audio_monitor **" },
-	/* 3 */ { EMU_HL_POINTER, 0, 4, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct darling_pw_audio_monitor *" },
-	/* 4 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct darling_pw_audio_monitor" },
-	/* 5 */ { EMU_HL_FUNCTION, 0, 6, 1, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct darling_pw_audio_monitor *)" },
-	/* 6 */ { EMU_HL_VOID, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "void" },
-	/* 7 */ { EMU_HL_FUNCTION, 0, 1, 2, 1, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct darling_pw_audio_monitor *)" },
-	/* 8 */ { EMU_HL_FUNCTION, 0, 1, 3, 0, { 0, 0, 0 }, { 0, 0, 0 }, "int (void)" },
-	/* 9 */ { EMU_HL_FUNCTION, 0, 1, 3, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct darling_pw_audio_node *, unsigned int)" },
-	/* 10 */ { EMU_HL_POINTER, 0, 11, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct darling_pw_audio_node *" },
-	/* 11 */ { EMU_HL_STRUCT, EMU_HL_F_SAME, 0, 0, 7, { 276, 276, 276 }, { 4, 4, 4 }, "struct darling_pw_audio_node" },
-	/* 12 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "unsigned int" },
-	/* 13 */ { EMU_HL_ARRAY, EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 14, 0, 128, { 128, 128, 128 }, { 1, 1, 1 }, "char[128]" },
-	/* 14 */ { EMU_HL_SINT, EMU_HL_F_CHAR | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 0, 0, { 1, 1, 1 }, { 1, 1, 1 }, "char" },
-	/* 15 */ { EMU_HL_FUNCTION, 0, 1, 5, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct darling_pw_video_source *, unsigned int)" },
-	/* 16 */ { EMU_HL_POINTER, 0, 17, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct darling_pw_video_source *" },
-	/* 17 */ { EMU_HL_STRUCT, EMU_HL_F_SAME, 0, 7, 2, { 132, 132, 132 }, { 4, 4, 4 }, "struct darling_pw_video_source" },
-	/* 18 */ { EMU_HL_FUNCTION, 0, 1, 7, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (unsigned int *, unsigned int *, unsigned int *)" },
-	/* 19 */ { EMU_HL_POINTER, 0, 12, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "unsigned int *" },
-	/* 20 */ { EMU_HL_FUNCTION, 0, 1, 10, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (const char *, int)" },
-	/* 21 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 22, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const char *" },
-	/* 22 */ { EMU_HL_SINT, EMU_HL_F_CHAR | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 0, 0, { 1, 1, 1 }, { 1, 1, 1 }, "const char" },
-	/* 23 */ { EMU_HL_FUNCTION, 0, 1, 18, 5, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct darling_pw_stream_config *, int, const struct darling_pw_stream_events *, void *, struct darling_pw_stream **)" },
-	/* 24 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 25, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct darling_pw_stream_config *" },
-	/* 25 */ { EMU_HL_STRUCT, 0, 0, 9, 14, { 56, 72, 56 }, { 4, 8, 4 }, "const struct darling_pw_stream_config" },
-	/* 26 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "enum darling_pw_media" },
-	/* 27 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 28, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct darling_pw_stream_events *" },
-	/* 28 */ { EMU_HL_STRUCT, 0, 0, 23, 4, { 16, 32, 16 }, { 4, 8, 4 }, "const struct darling_pw_stream_events" },
-	/* 29 */ { EMU_HL_POINTER, 0, 30, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(void *)" },
-	/* 30 */ { EMU_HL_FUNCTION, 0, 6, 12, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (void *)" },
-	/* 31 */ { EMU_HL_POINTER, 0, 6, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void *" },
-	/* 32 */ { EMU_HL_POINTER, 0, 33, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(void *, int)" },
-	/* 33 */ { EMU_HL_FUNCTION, 0, 6, 13, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void (void *, int)" },
-	/* 34 */ { EMU_HL_POINTER, 0, 35, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(void *, unsigned int, const void *)" },
-	/* 35 */ { EMU_HL_FUNCTION, 0, 6, 15, 3, { 0, 0, 0 }, { 0, 0, 0 }, "void (void *, unsigned int, const void *)" },
-	/* 36 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 37, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const void *" },
-	/* 37 */ { EMU_HL_VOID, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "const void" },
-	/* 38 */ { EMU_HL_POINTER, 0, 39, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct darling_pw_stream **" },
-	/* 39 */ { EMU_HL_POINTER, 0, 40, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct darling_pw_stream *" },
-	/* 40 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct darling_pw_stream" },
-	/* 41 */ { EMU_HL_FUNCTION, 0, 1, 23, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct darling_pw_stream *, struct darling_pw_buffer *, void **)" },
-	/* 42 */ { EMU_HL_POINTER, 0, 43, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct darling_pw_buffer *" },
-	/* 43 */ { EMU_HL_STRUCT, 0, 0, 27, 10, { 80, 128, 80 }, { 4, 8, 4 }, "struct darling_pw_buffer" },
-	/* 44 */ { EMU_HL_UINT, 0, 0, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "unsigned long" },
-	/* 45 */ { EMU_HL_ARRAY, 0, 31, 0, 4, { 16, 32, 16 }, { 4, 8, 4 }, "void *[4]" },
-	/* 46 */ { EMU_HL_ARRAY, EMU_HL_F_SAME, 12, 0, 4, { 16, 16, 16 }, { 4, 4, 4 }, "unsigned int[4]" },
-	/* 47 */ { EMU_HL_ARRAY, 0, 44, 0, 4, { 16, 32, 16 }, { 4, 8, 4 }, "unsigned long[4]" },
-	/* 48 */ { EMU_HL_SINT, 0, 0, 0, 0, { 8, 8, 8 }, { 4, 8, 8 }, "long" },
-	/* 49 */ { EMU_HL_POINTER, 0, 31, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void **" },
-	/* 50 */ { EMU_HL_FUNCTION, 0, 6, 26, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct darling_pw_stream *)" },
-	/* 51 */ { EMU_HL_FUNCTION, 0, 1, 27, 1, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct darling_pw_stream *)" },
-	/* 52 */ { EMU_HL_FUNCTION, 0, 1, 28, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct darling_pw_stream *, struct darling_pw_format *)" },
-	/* 53 */ { EMU_HL_POINTER, 0, 54, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct darling_pw_format *" },
-	/* 54 */ { EMU_HL_STRUCT, EMU_HL_F_SAME, 0, 37, 8, { 32, 32, 32 }, { 4, 4, 4 }, "struct darling_pw_format" },
-	/* 55 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "enum darling_pw_video_format" },
-	/* 56 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "enum darling_pw_transfer_function" },
-	/* 57 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "enum darling_pw_color_primaries" },
-	/* 58 */ { EMU_HL_FUNCTION, 0, 1, 30, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct darling_pw_stream *, struct darling_pw_time *)" },
-	/* 59 */ { EMU_HL_POINTER, 0, 60, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct darling_pw_time *" },
-	/* 60 */ { EMU_HL_STRUCT, 0, 0, 45, 5, { 32, 32, 32 }, { 4, 8, 8 }, "struct darling_pw_time" },
-	/* 61 */ { EMU_HL_UINT, 0, 0, 0, 0, { 8, 8, 8 }, { 4, 8, 8 }, "unsigned long" },
-	/* 62 */ { EMU_HL_FUNCTION, 0, 1, 32, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct darling_pw_stream *, struct darling_pw_lent_buffer *)" },
-	/* 63 */ { EMU_HL_POINTER, 0, 64, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct darling_pw_lent_buffer *" },
-	/* 64 */ { EMU_HL_STRUCT, EMU_HL_F_SAME, 0, 50, 3, { 12, 12, 12 }, { 4, 4, 4 }, "struct darling_pw_lent_buffer" },
-	/* 65 */ { EMU_HL_FUNCTION, 0, 1, 34, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct darling_pw_stream *, const void *, unsigned int)" },
-	/* 66 */ { EMU_HL_FUNCTION, 0, 1, 37, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct darling_pw_stream *, void *, unsigned int)" },
-	/* 67 */ { EMU_HL_FUNCTION, 0, 1, 40, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct darling_pw_stream *, void *, unsigned long)" },
-	/* 68 */ { EMU_HL_FUNCTION, 0, 1, 43, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct darling_pw_stream *, int)" },
-	/* 69 */ { EMU_HL_FUNCTION, 0, 6, 45, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct darling_pw_volume *)" },
-	/* 70 */ { EMU_HL_POINTER, 0, 71, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct darling_pw_volume *" },
-	/* 71 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct darling_pw_volume" },
-	/* 72 */ { EMU_HL_FUNCTION, 0, 1, 46, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct darling_pw_volume *, float *, int *)" },
-	/* 73 */ { EMU_HL_POINTER, 0, 74, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "float *" },
-	/* 74 */ { EMU_HL_FLOAT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "float" },
-	/* 75 */ { EMU_HL_POINTER, 0, 1, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "int *" },
-	/* 76 */ { EMU_HL_FUNCTION, 0, 1, 49, 4, { 0, 0, 0 }, { 0, 0, 0 }, "int (int, const struct darling_pw_volume_events *, void *, struct darling_pw_volume **)" },
-	/* 77 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 78, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct darling_pw_volume_events *" },
-	/* 78 */ { EMU_HL_STRUCT, 0, 0, 53, 1, { 4, 8, 4 }, { 4, 8, 4 }, "const struct darling_pw_volume_events" },
-	/* 79 */ { EMU_HL_POINTER, 0, 70, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct darling_pw_volume **" },
-	/* 80 */ { EMU_HL_FUNCTION, 0, 1, 53, 5, { 0, 0, 0 }, { 0, 0, 0 }, "int (unsigned int, int, const struct darling_pw_volume_events *, void *, struct darling_pw_volume **)" },
-	/* 81 */ { EMU_HL_FUNCTION, 0, 1, 58, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct darling_pw_volume *, float)" },
-	/* 82 */ { EMU_HL_FUNCTION, 0, 1, 60, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct darling_pw_volume *, int)" },
+	/* 0 */ { EMU_HL_FUNCTION, 0, 1, 0, 1, { 0, 0, 0 }, { 0, 0, 0 }, 1 /* int (struct darling_pw_audio_monitor **) */ },
+	/* 1 */ { EMU_HL_SINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 42 /* int */ },
+	/* 2 */ { EMU_HL_POINTER, 0, 3, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 46 /* struct darling_pw_audio_monitor ** */ },
+	/* 3 */ { EMU_HL_POINTER, 0, 4, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 81 /* struct darling_pw_audio_monitor * */ },
+	/* 4 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 115 /* struct darling_pw_audio_monitor */ },
+	/* 5 */ { EMU_HL_FUNCTION, 0, 6, 1, 1, { 0, 0, 0 }, { 0, 0, 0 }, 147 /* void (struct darling_pw_audio_monitor *) */ },
+	/* 6 */ { EMU_HL_VOID, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 188 /* void */ },
+	/* 7 */ { EMU_HL_FUNCTION, 0, 1, 2, 1, { 0, 0, 0 }, { 0, 0, 0 }, 193 /* int (struct darling_pw_audio_monitor *) */ },
+	/* 8 */ { EMU_HL_FUNCTION, 0, 1, 3, 0, { 0, 0, 0 }, { 0, 0, 0 }, 233 /* int (void) */ },
+	/* 9 */ { EMU_HL_FUNCTION, 0, 1, 3, 2, { 0, 0, 0 }, { 0, 0, 0 }, 244 /* int (struct darling_pw_audio_node *, unsigned int) */ },
+	/* 10 */ { EMU_HL_POINTER, 0, 11, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 295 /* struct darling_pw_audio_node * */ },
+	/* 11 */ { EMU_HL_STRUCT, EMU_HL_F_SAME, 0, 0, 7, { 276, 276, 276 }, { 4, 4, 4 }, 326 /* struct darling_pw_audio_node */ },
+	/* 12 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 355 /* unsigned int */ },
+	/* 13 */ { EMU_HL_ARRAY, EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 14, 0, 128, { 128, 128, 128 }, { 1, 1, 1 }, 368 /* char[128] */ },
+	/* 14 */ { EMU_HL_SINT, EMU_HL_F_CHAR | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 0, 0, { 1, 1, 1 }, { 1, 1, 1 }, 378 /* char */ },
+	/* 15 */ { EMU_HL_FUNCTION, 0, 1, 5, 2, { 0, 0, 0 }, { 0, 0, 0 }, 383 /* int (struct darling_pw_video_source *, unsigned int) */ },
+	/* 16 */ { EMU_HL_POINTER, 0, 17, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 436 /* struct darling_pw_video_source * */ },
+	/* 17 */ { EMU_HL_STRUCT, EMU_HL_F_SAME, 0, 7, 2, { 132, 132, 132 }, { 4, 4, 4 }, 469 /* struct darling_pw_video_source */ },
+	/* 18 */ { EMU_HL_FUNCTION, 0, 1, 7, 3, { 0, 0, 0 }, { 0, 0, 0 }, 500 /* int (unsigned int *, unsigned int *, unsigned int *) */ },
+	/* 19 */ { EMU_HL_POINTER, 0, 12, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 553 /* unsigned int * */ },
+	/* 20 */ { EMU_HL_FUNCTION, 0, 1, 10, 2, { 0, 0, 0 }, { 0, 0, 0 }, 568 /* int (const char *, int) */ },
+	/* 21 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 22, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 592 /* const char * */ },
+	/* 22 */ { EMU_HL_SINT, EMU_HL_F_CHAR | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 0, 0, { 1, 1, 1 }, { 1, 1, 1 }, 605 /* const char */ },
+	/* 23 */ { EMU_HL_FUNCTION, 0, 1, 18, 5, { 0, 0, 0 }, { 0, 0, 0 }, 616 /* int (const struct darling_pw_stream_config *, int, const struct darling_pw_stream_events *, void *, struct darling_pw_stream **) */ },
+	/* 24 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 25, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 745 /* const struct darling_pw_stream_config * */ },
+	/* 25 */ { EMU_HL_STRUCT, 0, 0, 9, 16, { 64, 88, 64 }, { 4, 8, 4 }, 785 /* const struct darling_pw_stream_config */ },
+	/* 26 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 823 /* enum darling_pw_media */ },
+	/* 27 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 28, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 845 /* const struct darling_pw_stream_events * */ },
+	/* 28 */ { EMU_HL_STRUCT, 0, 0, 25, 4, { 16, 32, 16 }, { 4, 8, 4 }, 885 /* const struct darling_pw_stream_events */ },
+	/* 29 */ { EMU_HL_POINTER, 0, 30, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 923 /* void (*)(void *) */ },
+	/* 30 */ { EMU_HL_FUNCTION, 0, 6, 12, 1, { 0, 0, 0 }, { 0, 0, 0 }, 940 /* void (void *) */ },
+	/* 31 */ { EMU_HL_POINTER, 0, 6, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 954 /* void * */ },
+	/* 32 */ { EMU_HL_POINTER, 0, 33, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 961 /* void (*)(void *, int) */ },
+	/* 33 */ { EMU_HL_FUNCTION, 0, 6, 13, 2, { 0, 0, 0 }, { 0, 0, 0 }, 983 /* void (void *, int) */ },
+	/* 34 */ { EMU_HL_POINTER, 0, 35, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1002 /* void (*)(void *, unsigned int, const void *) */ },
+	/* 35 */ { EMU_HL_FUNCTION, 0, 6, 15, 3, { 0, 0, 0 }, { 0, 0, 0 }, 1047 /* void (void *, unsigned int, const void *) */ },
+	/* 36 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 37, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1089 /* const void * */ },
+	/* 37 */ { EMU_HL_VOID, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 1102 /* const void */ },
+	/* 38 */ { EMU_HL_POINTER, 0, 39, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1113 /* struct darling_pw_stream ** */ },
+	/* 39 */ { EMU_HL_POINTER, 0, 40, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1141 /* struct darling_pw_stream * */ },
+	/* 40 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 1168 /* struct darling_pw_stream */ },
+	/* 41 */ { EMU_HL_FUNCTION, 0, 1, 23, 3, { 0, 0, 0 }, { 0, 0, 0 }, 1193 /* int (struct darling_pw_stream *, struct darling_pw_buffer *, void **) */ },
+	/* 42 */ { EMU_HL_POINTER, 0, 43, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1263 /* struct darling_pw_buffer * */ },
+	/* 43 */ { EMU_HL_STRUCT, 0, 0, 29, 10, { 80, 128, 80 }, { 4, 8, 4 }, 1290 /* struct darling_pw_buffer */ },
+	/* 44 */ { EMU_HL_UINT, 0, 0, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1315 /* unsigned long */ },
+	/* 45 */ { EMU_HL_ARRAY, 0, 31, 0, 4, { 16, 32, 16 }, { 4, 8, 4 }, 1329 /* void *[4] */ },
+	/* 46 */ { EMU_HL_ARRAY, EMU_HL_F_SAME, 12, 0, 4, { 16, 16, 16 }, { 4, 4, 4 }, 1339 /* unsigned int[4] */ },
+	/* 47 */ { EMU_HL_ARRAY, 0, 44, 0, 4, { 16, 32, 16 }, { 4, 8, 4 }, 1355 /* unsigned long[4] */ },
+	/* 48 */ { EMU_HL_SINT, 0, 0, 0, 0, { 8, 8, 8 }, { 4, 8, 8 }, 1372 /* long */ },
+	/* 49 */ { EMU_HL_POINTER, 0, 31, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1377 /* void ** */ },
+	/* 50 */ { EMU_HL_FUNCTION, 0, 6, 26, 1, { 0, 0, 0 }, { 0, 0, 0 }, 1385 /* void (struct darling_pw_stream *) */ },
+	/* 51 */ { EMU_HL_FUNCTION, 0, 1, 27, 1, { 0, 0, 0 }, { 0, 0, 0 }, 1419 /* int (struct darling_pw_stream *) */ },
+	/* 52 */ { EMU_HL_FUNCTION, 0, 1, 28, 2, { 0, 0, 0 }, { 0, 0, 0 }, 1452 /* int (struct darling_pw_stream *, struct darling_pw_format *) */ },
+	/* 53 */ { EMU_HL_POINTER, 0, 54, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1513 /* struct darling_pw_format * */ },
+	/* 54 */ { EMU_HL_STRUCT, EMU_HL_F_SAME, 0, 39, 8, { 32, 32, 32 }, { 4, 4, 4 }, 1540 /* struct darling_pw_format */ },
+	/* 55 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 1565 /* enum darling_pw_video_format */ },
+	/* 56 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 1594 /* enum darling_pw_transfer_function */ },
+	/* 57 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 1628 /* enum darling_pw_color_primaries */ },
+	/* 58 */ { EMU_HL_FUNCTION, 0, 1, 30, 2, { 0, 0, 0 }, { 0, 0, 0 }, 1660 /* int (struct darling_pw_stream *, struct darling_pw_time *) */ },
+	/* 59 */ { EMU_HL_POINTER, 0, 60, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1719 /* struct darling_pw_time * */ },
+	/* 60 */ { EMU_HL_STRUCT, 0, 0, 47, 5, { 32, 32, 32 }, { 4, 8, 8 }, 1744 /* struct darling_pw_time */ },
+	/* 61 */ { EMU_HL_UINT, 0, 0, 0, 0, { 8, 8, 8 }, { 4, 8, 8 }, 1315 /* unsigned long */ },
+	/* 62 */ { EMU_HL_FUNCTION, 0, 1, 32, 2, { 0, 0, 0 }, { 0, 0, 0 }, 1767 /* int (struct darling_pw_stream *, struct darling_pw_lent_buffer *) */ },
+	/* 63 */ { EMU_HL_POINTER, 0, 64, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1833 /* struct darling_pw_lent_buffer * */ },
+	/* 64 */ { EMU_HL_STRUCT, EMU_HL_F_SAME, 0, 52, 3, { 12, 12, 12 }, { 4, 4, 4 }, 1865 /* struct darling_pw_lent_buffer */ },
+	/* 65 */ { EMU_HL_FUNCTION, 0, 1, 34, 3, { 0, 0, 0 }, { 0, 0, 0 }, 1895 /* int (struct darling_pw_stream *, const void *, unsigned int) */ },
+	/* 66 */ { EMU_HL_FUNCTION, 0, 1, 37, 3, { 0, 0, 0 }, { 0, 0, 0 }, 1956 /* int (struct darling_pw_stream *, void *, unsigned int) */ },
+	/* 67 */ { EMU_HL_FUNCTION, 0, 1, 40, 3, { 0, 0, 0 }, { 0, 0, 0 }, 2011 /* int (struct darling_pw_stream *, void *, unsigned long) */ },
+	/* 68 */ { EMU_HL_FUNCTION, 0, 1, 43, 2, { 0, 0, 0 }, { 0, 0, 0 }, 2067 /* int (struct darling_pw_stream *, int) */ },
+	/* 69 */ { EMU_HL_FUNCTION, 0, 6, 45, 1, { 0, 0, 0 }, { 0, 0, 0 }, 2105 /* void (struct darling_pw_volume *) */ },
+	/* 70 */ { EMU_HL_POINTER, 0, 71, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 2139 /* struct darling_pw_volume * */ },
+	/* 71 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 2166 /* struct darling_pw_volume */ },
+	/* 72 */ { EMU_HL_FUNCTION, 0, 1, 46, 3, { 0, 0, 0 }, { 0, 0, 0 }, 2191 /* int (struct darling_pw_volume *, float *, int *) */ },
+	/* 73 */ { EMU_HL_POINTER, 0, 74, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 2240 /* float * */ },
+	/* 74 */ { EMU_HL_FLOAT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 2248 /* float */ },
+	/* 75 */ { EMU_HL_POINTER, 0, 1, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 2254 /* int * */ },
+	/* 76 */ { EMU_HL_FUNCTION, 0, 1, 49, 2, { 0, 0, 0 }, { 0, 0, 0 }, 2260 /* int (int, struct darling_pw_volume **) */ },
+	/* 77 */ { EMU_HL_POINTER, 0, 70, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 2299 /* struct darling_pw_volume ** */ },
+	/* 78 */ { EMU_HL_FUNCTION, 0, 1, 51, 3, { 0, 0, 0 }, { 0, 0, 0 }, 2327 /* int (unsigned int, int, struct darling_pw_volume **) */ },
+	/* 79 */ { EMU_HL_FUNCTION, 0, 1, 54, 2, { 0, 0, 0 }, { 0, 0, 0 }, 2380 /* int (struct darling_pw_volume *, float) */ },
+	/* 80 */ { EMU_HL_FUNCTION, 0, 1, 56, 2, { 0, 0, 0 }, { 0, 0, 0 }, 2420 /* int (struct darling_pw_volume *, int) */ },
+	/* 81 */ { EMU_HL_FUNCTION, 0, 12, 58, 1, { 0, 0, 0 }, { 0, 0, 0 }, 2458 /* unsigned int (unsigned int) */ },
 };
 
 static const struct emu_hl_field fields[] = {
-	{ 12, 0, 0, 0, { 0, 0, 0 }, "id" },
-	{ 13, 0, 0, 0, { 32, 32, 32 }, "name" },
-	{ 13, 0, 0, 0, { 1056, 1056, 1056 }, "description" },
-	{ 12, 0, 0, 0, { 2080, 2080, 2080 }, "channels" },
-	{ 12, 0, 0, 0, { 2112, 2112, 2112 }, "rate" },
-	{ 1, 0, 0, 0, { 2144, 2144, 2144 }, "input" },
-	{ 1, 0, 0, 0, { 2176, 2176, 2176 }, "is_default" },
-	{ 12, 0, 0, 0, { 0, 0, 0 }, "id" },
-	{ 13, 0, 0, 0, { 32, 32, 32 }, "name" },
-	{ 26, 0, 0, 0, { 0, 0, 0 }, "media" },
-	{ 1, 0, 0, 0, { 32, 32, 32 }, "capture" },
-	{ 21, 0, 0, 0, { 64, 64, 64 }, "name" },
-	{ 21, 0, 0, 0, { 96, 128, 96 }, "role" },
-	{ 12, 0, 0, 0, { 128, 192, 128 }, "target_id" },
-	{ 21, 0, 0, 0, { 160, 256, 160 }, "target_object" },
-	{ 12, 0, 0, 0, { 192, 320, 192 }, "rate" },
-	{ 12, 0, 0, 0, { 224, 352, 224 }, "channels" },
-	{ 12, 0, 0, 0, { 256, 384, 256 }, "width" },
-	{ 12, 0, 0, 0, { 288, 416, 288 }, "height" },
-	{ 12, 0, 0, 0, { 320, 448, 320 }, "framerate" },
-	{ 1, 0, 0, 0, { 352, 480, 352 }, "rgb_only" },
-	{ 1, 0, 0, 0, { 384, 512, 384 }, "allow_hdr" },
-	{ 1, 0, 0, 0, { 416, 544, 416 }, "big_endian" },
-	{ 12, 0, 0, 0, { 0, 0, 0 }, "version" },
-	{ 29, 0, 0, 0, { 32, 64, 32 }, "process" },
-	{ 32, 0, 0, 0, { 64, 128, 64 }, "state_changed" },
-	{ 34, 0, 0, 0, { 96, 192, 96 }, "param_changed" },
-	{ 31, 0, 0, 0, { 0, 0, 0 }, "data" },
-	{ 44, 0, 0, 0, { 32, 64, 32 }, "capacity" },
-	{ 44, 0, 0, 0, { 64, 128, 64 }, "filled" },
-	{ 12, 0, 0, 0, { 96, 192, 96 }, "stride" },
-	{ 12, 0, 0, 0, { 128, 224, 128 }, "requested_frames" },
-	{ 45, 0, 0, 0, { 160, 256, 160 }, "planes" },
-	{ 46, 0, 0, 0, { 288, 512, 288 }, "plane_strides" },
-	{ 47, 0, 0, 0, { 416, 640, 416 }, "plane_sizes" },
-	{ 48, 0, 0, 0, { 544, 896, 544 }, "pts_ns" },
-	{ 12, 0, 0, 0, { 608, 960, 608 }, "flags" },
-	{ 55, 0, 0, 0, { 0, 0, 0 }, "video_format" },
-	{ 12, 0, 0, 0, { 32, 32, 32 }, "width" },
-	{ 12, 0, 0, 0, { 64, 64, 64 }, "height" },
-	{ 12, 0, 0, 0, { 96, 96, 96 }, "framerate_num" },
-	{ 12, 0, 0, 0, { 128, 128, 128 }, "framerate_denom" },
-	{ 56, 0, 0, 0, { 160, 160, 160 }, "transfer" },
-	{ 57, 0, 0, 0, { 192, 192, 192 }, "primaries" },
-	{ 1, 0, 0, 0, { 224, 224, 224 }, "hdr" },
-	{ 48, 0, 0, 0, { 0, 0, 0 }, "now_ns" },
-	{ 61, 0, 0, 0, { 64, 64, 64 }, "ticks" },
-	{ 12, 0, 0, 0, { 128, 128, 128 }, "rate_num" },
-	{ 12, 0, 0, 0, { 160, 160, 160 }, "rate_denom" },
-	{ 48, 0, 0, 0, { 192, 192, 192 }, "delay_ticks" },
-	{ 12, 0, 0, 0, { 0, 0, 0 }, "capacity" },
-	{ 12, 0, 0, 0, { 32, 32, 32 }, "filled" },
-	{ 12, 0, 0, 0, { 64, 64, 64 }, "requested_frames" },
-	{ 29, 0, 0, 0, { 0, 0, 0 }, "changed" },
+	{ 12, 0, 0, 0, { 0, 0, 0 }, 2486 /* id */ },
+	{ 13, 0, 0, 0, { 32, 32, 32 }, 2489 /* name */ },
+	{ 13, 0, 0, 0, { 1056, 1056, 1056 }, 2494 /* description */ },
+	{ 12, 0, 0, 0, { 2080, 2080, 2080 }, 2506 /* channels */ },
+	{ 12, 0, 0, 0, { 2112, 2112, 2112 }, 2515 /* rate */ },
+	{ 1, 0, 0, 0, { 2144, 2144, 2144 }, 2520 /* input */ },
+	{ 1, 0, 0, 0, { 2176, 2176, 2176 }, 2526 /* is_default */ },
+	{ 12, 0, 0, 0, { 0, 0, 0 }, 2486 /* id */ },
+	{ 13, 0, 0, 0, { 32, 32, 32 }, 2489 /* name */ },
+	{ 26, 0, 0, 0, { 0, 0, 0 }, 2537 /* media */ },
+	{ 1, 0, 0, 0, { 32, 32, 32 }, 2543 /* capture */ },
+	{ 21, 0, 0, 0, { 64, 64, 64 }, 2489 /* name */ },
+	{ 21, 0, 0, 0, { 96, 128, 96 }, 2551 /* role */ },
+	{ 12, 0, 0, 0, { 128, 192, 128 }, 2556 /* target_id */ },
+	{ 21, 0, 0, 0, { 160, 256, 160 }, 2566 /* target_object */ },
+	{ 12, 0, 0, 0, { 192, 320, 192 }, 2515 /* rate */ },
+	{ 12, 0, 0, 0, { 224, 352, 224 }, 2506 /* channels */ },
+	{ 12, 0, 0, 0, { 256, 384, 256 }, 2580 /* width */ },
+	{ 12, 0, 0, 0, { 288, 416, 288 }, 2586 /* height */ },
+	{ 12, 0, 0, 0, { 320, 448, 320 }, 2593 /* framerate */ },
+	{ 1, 0, 0, 0, { 352, 480, 352 }, 2603 /* rgb_only */ },
+	{ 1, 0, 0, 0, { 384, 512, 384 }, 2612 /* allow_hdr */ },
+	{ 1, 0, 0, 0, { 416, 544, 416 }, 2622 /* big_endian */ },
+	{ 21, 0, 0, 0, { 448, 576, 448 }, 2633 /* application_name */ },
+	{ 21, 0, 0, 0, { 480, 640, 480 }, 2650 /* application_id */ },
+	{ 12, 0, 0, 0, { 0, 0, 0 }, 2665 /* version */ },
+	{ 29, 0, 0, 0, { 32, 64, 32 }, 2673 /* process */ },
+	{ 32, 0, 0, 0, { 64, 128, 64 }, 2681 /* state_changed */ },
+	{ 34, 0, 0, 0, { 96, 192, 96 }, 2695 /* param_changed */ },
+	{ 31, 0, 0, 0, { 0, 0, 0 }, 2709 /* data */ },
+	{ 44, 0, 0, 0, { 32, 64, 32 }, 2714 /* capacity */ },
+	{ 44, 0, 0, 0, { 64, 128, 64 }, 2723 /* filled */ },
+	{ 12, 0, 0, 0, { 96, 192, 96 }, 2730 /* stride */ },
+	{ 12, 0, 0, 0, { 128, 224, 128 }, 2737 /* requested_frames */ },
+	{ 45, 0, 0, 0, { 160, 256, 160 }, 2754 /* planes */ },
+	{ 46, 0, 0, 0, { 288, 512, 288 }, 2761 /* plane_strides */ },
+	{ 47, 0, 0, 0, { 416, 640, 416 }, 2775 /* plane_sizes */ },
+	{ 48, 0, 0, 0, { 544, 896, 544 }, 2787 /* pts_ns */ },
+	{ 12, 0, 0, 0, { 608, 960, 608 }, 2794 /* flags */ },
+	{ 55, 0, 0, 0, { 0, 0, 0 }, 2800 /* video_format */ },
+	{ 12, 0, 0, 0, { 32, 32, 32 }, 2580 /* width */ },
+	{ 12, 0, 0, 0, { 64, 64, 64 }, 2586 /* height */ },
+	{ 12, 0, 0, 0, { 96, 96, 96 }, 2813 /* framerate_num */ },
+	{ 12, 0, 0, 0, { 128, 128, 128 }, 2827 /* framerate_denom */ },
+	{ 56, 0, 0, 0, { 160, 160, 160 }, 2843 /* transfer */ },
+	{ 57, 0, 0, 0, { 192, 192, 192 }, 2852 /* primaries */ },
+	{ 1, 0, 0, 0, { 224, 224, 224 }, 2862 /* hdr */ },
+	{ 48, 0, 0, 0, { 0, 0, 0 }, 2866 /* now_ns */ },
+	{ 61, 0, 0, 0, { 64, 64, 64 }, 2873 /* ticks */ },
+	{ 12, 0, 0, 0, { 128, 128, 128 }, 2879 /* rate_num */ },
+	{ 12, 0, 0, 0, { 160, 160, 160 }, 2888 /* rate_denom */ },
+	{ 48, 0, 0, 0, { 192, 192, 192 }, 2899 /* delay_ticks */ },
+	{ 12, 0, 0, 0, { 0, 0, 0 }, 2714 /* capacity */ },
+	{ 12, 0, 0, 0, { 32, 32, 32 }, 2723 /* filled */ },
+	{ 12, 0, 0, 0, { 64, 64, 64 }, 2737 /* requested_frames */ },
 };
 
 static const uint16_t params[] = {
 	2, 3, 3, 10, 12, 16, 12, 19, 19, 19, 21, 1, 31, 31, 1, 31,
 	12, 36, 24, 1, 27, 31, 38, 39, 42, 49, 39, 39, 39, 53, 39, 59,
 	39, 63, 39, 36, 12, 39, 31, 12, 39, 31, 44, 39, 1, 70, 70, 73,
-	75, 1, 77, 31, 79, 12, 1, 77, 31, 79, 70, 74, 70, 1,
+	75, 1, 77, 12, 1, 77, 70, 74, 70, 1, 12,
 };
 
 static const struct emu_hl_ann anns[] = {
@@ -167,40 +329,42 @@ static const struct emu_hl_named named[] = {
 };
 
 static const struct emu_hl_func funcs[] = {
-	{ "darling_pw_audio_monitor_start", 0, 0, 0 },
-	{ "darling_pw_audio_monitor_stop", 5, 0, 0 },
-	{ "darling_pw_audio_monitor_wait", 7, 0, 0 },
-	{ "darling_pw_can_connect", 8, 0, 0 },
-	{ "darling_pw_enumerate_audio_nodes", 9, 0, 2 },
-	{ "darling_pw_enumerate_video_sources", 15, 2, 2 },
-	{ "darling_pw_runtime_supports_hdr", 8, 4, 0 },
-	{ "darling_pw_runtime_version", 18, 4, 0 },
-	{ "darling_pw_set_default_audio_node", 20, 4, 0 },
-	{ "darling_pw_stream_create", 23, 4, 0 },
-	{ "darling_pw_stream_dequeue", 41, 4, 0 },
-	{ "darling_pw_stream_destroy", 50, 4, 0 },
-	{ "darling_pw_stream_flush", 51, 4, 0 },
-	{ "darling_pw_stream_get_format", 52, 4, 0 },
-	{ "darling_pw_stream_get_time", 58, 4, 0 },
-	{ "darling_pw_stream_lend", 62, 4, 0 },
-	{ "darling_pw_stream_lent_queue", 65, 4, 1 },
-	{ "darling_pw_stream_lent_read", 66, 5, 1 },
-	{ "darling_pw_stream_lock", 51, 6, 0 },
-	{ "darling_pw_stream_queue", 67, 6, 0 },
-	{ "darling_pw_stream_set_active", 68, 6, 0 },
-	{ "darling_pw_stream_state", 51, 6, 0 },
-	{ "darling_pw_stream_unlock", 50, 6, 0 },
-	{ "darling_pw_stream_wait", 68, 6, 0 },
-	{ "darling_pw_volume_close", 69, 6, 0 },
-	{ "darling_pw_volume_get", 72, 6, 0 },
-	{ "darling_pw_volume_open", 76, 6, 0 },
-	{ "darling_pw_volume_open_node", 80, 6, 0 },
-	{ "darling_pw_volume_set_linear", 81, 6, 0 },
-	{ "darling_pw_volume_set_mute", 82, 6, 0 },
+	{ 2911 /* darling_pw_audio_monitor_start */, 0, 0, 0 },
+	{ 2942 /* darling_pw_audio_monitor_stop */, 5, 0, 0 },
+	{ 2972 /* darling_pw_audio_monitor_wait */, 7, 0, 0 },
+	{ 3002 /* darling_pw_can_connect */, 8, 0, 0 },
+	{ 3025 /* darling_pw_enumerate_audio_nodes */, 9, 0, 2 },
+	{ 3058 /* darling_pw_enumerate_video_sources */, 15, 2, 2 },
+	{ 3093 /* darling_pw_runtime_supports_hdr */, 8, 4, 0 },
+	{ 3125 /* darling_pw_runtime_version */, 18, 4, 0 },
+	{ 3152 /* darling_pw_set_default_audio_node */, 20, 4, 0 },
+	{ 3186 /* darling_pw_stream_create */, 23, 4, 0 },
+	{ 3211 /* darling_pw_stream_dequeue */, 41, 4, 0 },
+	{ 3237 /* darling_pw_stream_destroy */, 50, 4, 0 },
+	{ 3263 /* darling_pw_stream_flush */, 51, 4, 0 },
+	{ 3287 /* darling_pw_stream_get_format */, 52, 4, 0 },
+	{ 3316 /* darling_pw_stream_get_time */, 58, 4, 0 },
+	{ 3343 /* darling_pw_stream_lend */, 62, 4, 0 },
+	{ 3366 /* darling_pw_stream_lent_queue */, 65, 4, 1 },
+	{ 3395 /* darling_pw_stream_lent_read */, 66, 5, 1 },
+	{ 3423 /* darling_pw_stream_lock */, 51, 6, 0 },
+	{ 3446 /* darling_pw_stream_queue */, 67, 6, 0 },
+	{ 3470 /* darling_pw_stream_set_active */, 68, 6, 0 },
+	{ 3499 /* darling_pw_stream_state */, 51, 6, 0 },
+	{ 3523 /* darling_pw_stream_unlock */, 50, 6, 0 },
+	{ 3548 /* darling_pw_stream_wait */, 68, 6, 0 },
+	{ 3571 /* darling_pw_stream_wait_event */, 68, 6, 0 },
+	{ 3600 /* darling_pw_volume_close */, 69, 6, 0 },
+	{ 3624 /* darling_pw_volume_get */, 72, 6, 0 },
+	{ 3646 /* darling_pw_volume_open */, 76, 6, 0 },
+	{ 3669 /* darling_pw_volume_open_node */, 78, 6, 0 },
+	{ 3697 /* darling_pw_volume_set_linear */, 79, 6, 0 },
+	{ 3726 /* darling_pw_volume_set_mute */, 80, 6, 0 },
+	{ 3753 /* darling_pw_volume_wait */, 81, 6, 0 },
 };
 
 const struct emu_hl_library emu_hl_lib_pwclient = {
-	"pwclient", "libdarling-pwclient.so",
+	"pwclient", "libdarling-pwclient.so", strings,
 	types, sizeof(types) / sizeof(types[0]),
 	fields, params, anns,
 	funcs, sizeof(funcs) / sizeof(funcs[0]),
