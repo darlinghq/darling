@@ -1,0 +1,32 @@
+--- a/src/stdio/vfprintf.c
++++ b/src/stdio/vfprintf.c
+@@ -26,6 +26,7 @@
+ #define MARK_POS   (1U<<'+'-' ')
+ #define GROUPED    (1U<<'\''-' ')
+ 
++#define ALT_FORM_ALWAYS (1U<<31) /* %p: Darwin prints a null pointer as 0x0 */
+ #define FLAGMASK (ALT_FORM|ZERO_PAD|LEFT_ADJ|PAD_POS|MARK_POS|GROUPED)
+ 
+ /* State machine to accept length modifiers + conversion specifiers.
+@@ -199,7 +200,7 @@
+ 
+ 	if (!isfinite(y)) {
+ 		char *s = (t&32)?"inf":"INF";
+-		if (y!=y) s=(t&32)?"nan":"NAN";
++		if (y!=y) { s=(t&32)?"nan":"NAN"; pl=0; } /* Darwin prints a NaN without sign or flag characters */
+ 		pad(f, ' ', w, 3+pl, fl&~ZERO_PAD);
+ 		out(f, prefix, pl);
+ 		out(f, s, 3);
+@@ -559,10 +560,10 @@
+ 		case 'p':
+ 			p = MAX(p, 2*sizeof(void*));
+ 			t = 'x';
+-			fl |= ALT_FORM;
++			fl |= ALT_FORM | ALT_FORM_ALWAYS;
+ 		case 'x': case 'X':
+ 			a = fmt_x(arg.i, z, t&32);
+-			if (arg.i && (fl & ALT_FORM)) prefix+=(t>>4), pl=2;
++			if ((arg.i || (fl & ALT_FORM_ALWAYS)) && (fl & ALT_FORM)) prefix+=(t>>4), pl=2;
+ 			if (0) {
+ 		case 'o':
+ 			a = fmt_o(arg.i, z);
