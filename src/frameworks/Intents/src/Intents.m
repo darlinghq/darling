@@ -17,6 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#import <CoreLocation/CoreLocation.h>
 #import <Intents/Intents.h>
 #import <darling-stub-forwarding.h>
 
@@ -29,6 +30,9 @@ NSString * const INSearchForMessagesIntentIdentifier = @"INSearchForMessagesInte
 NSString * const INStartCallIntentIdentifier = @"INStartCallIntent";
 NSString * const INStartAudioCallIntentIdentifier = @"INStartAudioCallIntent";
 NSString * const INStartVideoCallIntentIdentifier = @"INStartVideoCallIntent";
+
+NSString * const INIntentsServiceExtensionPointName = @"com.apple.intents-service";
+NSString * const INIntentsUIServiceExtensionPointName = @"com.apple.intents-ui-service";
 
 // Secure coding and copying of the model classes: every class lists the keys of its state, which are encoded and
 // decoded through key-value coding (a readonly property is set through its instance variable).
@@ -47,7 +51,12 @@ static NSSet *codedClasses(void)
 			[INCallRecord class], [INStartCallIntent class], [INIntentResponse class], [INShortcut class],
 			[INRelevanceProvider class], [INDateRelevanceProvider class], [INRelevantShortcut class], [INMessage class],
 			[INObject class], [INConfigureHomeIntent class], [INShowHomeIntent class],
-			[INCreateTimerIntent class], [INShowPersonInteractionsIntent class], nil];
+			[INCreateTimerIntent class], [INShowPersonInteractionsIntent class],
+			[NSDecimalNumber class], [INCurrencyAmount class], [INPriceRange class], [INMediaItem class],
+			[INPlayMediaIntent class], [INPlayMediaIntentResponse class],
+			[CLLocation class], [NSDateComponents class], [INRestaurant class], [INRestaurantGuest class],
+			[INRestaurantGuestDisplayPreferences class], [INRestaurantOffer class], [INRestaurantReservationBooking class],
+			[INRestaurantReservationUserBooking class], [INDefaultCardTemplate class], nil];
 	});
 	return classes;
 }
@@ -95,11 +104,19 @@ static id copyKeys(id object, NSZone *zone)
 @end
 
 #define IN_CODED(...) \
+	IN_CODED_KEYS(__VA_ARGS__) \
+	- (id)copyWithZone:(NSZone *)zone { return copyKeys(self, zone); }
+
+// For the classes whose copy is the object itself.
+#define IN_CODED_IMMUTABLE(...) \
+	IN_CODED_KEYS(__VA_ARGS__) \
+	- (id)copyWithZone:(NSZone *)zone { return self; }
+
+#define IN_CODED_KEYS(...) \
 	+ (BOOL)supportsSecureCoding { return YES; } \
 	+ (NSArray<NSString *> *)darlingCodedKeys { return @[__VA_ARGS__]; } \
 	- (instancetype)initWithCoder:(NSCoder *)coder { return decodeKeys([self initForCopy], coder); } \
-	- (void)encodeWithCoder:(NSCoder *)coder { encodeKeys(self, coder); } \
-	- (id)copyWithZone:(NSZone *)zone { return copyKeys(self, zone); }
+	- (void)encodeWithCoder:(NSCoder *)coder { encodeKeys(self, coder); }
 
 // The keys a subclass adds to its superclass's.
 #define IN_MORE_KEYS(...) \
@@ -723,7 +740,7 @@ IN_BLANK_INIT
 @end
 
 @implementation INRelevantShortcut
-IN_CODED(@"relevanceProviders", @"shortcutRole", @"shortcut", @"widgetKind")
+IN_CODED(@"relevanceProviders", @"watchTemplate", @"shortcutRole", @"shortcut", @"widgetKind")
 IN_BLANK_INIT
 
 - (instancetype)initWithShortcut:(INShortcut *)shortcut
@@ -1126,3 +1143,545 @@ IN_FORWARDING_INTENT_STUB(INConfigureHomeIntent)
 IN_FORWARDING_INTENT_STUB(INShowHomeIntent)
 IN_FORWARDING_INTENT_STUB(INCreateTimerIntent)
 IN_FORWARDING_INTENT_STUB(INShowPersonInteractionsIntent)
+
+// Media playback and prices. What the documentation leaves open (price order, equality, copies, defaults) was
+// measured with the public API on macOS 26.7.3. Test: tests/src/intents_media.m
+
+@implementation INCurrencyAmount
+IN_CODED_IMMUTABLE(@"amount", @"currencyCode")
+IN_BLANK_INIT
+
+- (instancetype)initWithAmount:(NSDecimalNumber *)amount currencyCode:(NSString *)currencyCode
+{
+	if (!(self = [super init]))
+		return nil;
+	_amount = [amount copy];
+	_currencyCode = [currencyCode copy];
+	return self;
+}
+
+- (BOOL)isEqual:(id)object
+{
+	if (![object isKindOfClass: [INCurrencyAmount class]])
+		return NO;
+	INCurrencyAmount *other = object;
+	return sameOrEqual(self.amount, other.amount) && sameOrEqual(self.currencyCode, other.currencyCode);
+}
+
+- (NSUInteger)hash
+{
+	return self.amount.hash * 31 + self.currencyCode.hash;
+}
+
+@end
+
+@implementation INPriceRange
+IN_CODED_IMMUTABLE(@"minimumPrice", @"maximumPrice", @"currencyCode")
+IN_BLANK_INIT
+
+- (instancetype)initWithMinimum:(NSDecimalNumber *)minimum maximum:(NSDecimalNumber *)maximum currencyCode:(NSString *)currencyCode
+{
+	if (!(self = [super init]))
+		return nil;
+	_minimumPrice = minimum;
+	_maximumPrice = maximum;
+	_currencyCode = [currencyCode copy];
+	return self;
+}
+
+- (instancetype)initWithRangeBetweenPrice:(NSDecimalNumber *)firstPrice andPrice:(NSDecimalNumber *)secondPrice currencyCode:(NSString *)currencyCode
+{
+	BOOL ordered = [firstPrice compare: secondPrice] != NSOrderedDescending;
+	return [self initWithMinimum: ordered ? firstPrice : secondPrice maximum: ordered ? secondPrice : firstPrice currencyCode: currencyCode];
+}
+
+- (instancetype)initWithMaximumPrice:(NSDecimalNumber *)maximumPrice currencyCode:(NSString *)currencyCode
+{
+	return [self initWithMinimum: nil maximum: maximumPrice currencyCode: currencyCode];
+}
+
+- (instancetype)initWithMinimumPrice:(NSDecimalNumber *)minimumPrice currencyCode:(NSString *)currencyCode
+{
+	return [self initWithMinimum: minimumPrice maximum: nil currencyCode: currencyCode];
+}
+
+- (instancetype)initWithPrice:(NSDecimalNumber *)price currencyCode:(NSString *)currencyCode
+{
+	return [self initWithMinimum: price maximum: price currencyCode: currencyCode];
+}
+
+- (BOOL)isEqual:(id)object
+{
+	if (![object isKindOfClass: [INPriceRange class]])
+		return NO;
+	INPriceRange *other = object;
+	return sameOrEqual(self.minimumPrice, other.minimumPrice) && sameOrEqual(self.maximumPrice, other.maximumPrice)
+		&& sameOrEqual(self.currencyCode, other.currencyCode);
+}
+
+- (NSUInteger)hash
+{
+	return (self.minimumPrice.hash * 31 + self.maximumPrice.hash) * 31 + self.currencyCode.hash;
+}
+
+@end
+
+@implementation INMediaItem
+IN_CODED_IMMUTABLE(@"identifier", @"title", @"type", @"artwork", @"artist")
+IN_BLANK_INIT
+
+- (instancetype)initWithIdentifier:(NSString *)identifier title:(NSString *)title type:(INMediaItemType)type artwork:(INImage *)artwork artist:(NSString *)artist
+{
+	if (!(self = [super init]))
+		return nil;
+	_identifier = [identifier copy];
+	_title = [title copy];
+	_type = type;
+	_artwork = [artwork copy];
+	_artist = [artist copy];
+	return self;
+}
+
+- (instancetype)initWithIdentifier:(NSString *)identifier title:(NSString *)title type:(INMediaItemType)type artwork:(INImage *)artwork
+{
+	return [self initWithIdentifier: identifier title: title type: type artwork: artwork artist: nil];
+}
+
+// The artwork doesn't count.
+- (BOOL)isEqual:(id)object
+{
+	if (![object isKindOfClass: [INMediaItem class]])
+		return NO;
+	INMediaItem *other = object;
+	return self.type == other.type && sameOrEqual(self.identifier, other.identifier) && sameOrEqual(self.title, other.title)
+		&& sameOrEqual(self.artist, other.artist);
+}
+
+- (NSUInteger)hash
+{
+	return ((self.identifier.hash * 31 + self.title.hash) * 31 + self.artist.hash) * 31 + self.type;
+}
+
+@end
+
+@implementation INPlayMediaIntent
+IN_MORE_KEYS(@"mediaItems", @"mediaContainer", @"playShuffled", @"playbackRepeatMode", @"resumePlayback",
+	@"playbackQueueLocation", @"playbackSpeed", @"mediaSearch")
+
+- (instancetype)initWithMediaItems:(NSArray<INMediaItem *> *)mediaItems mediaContainer:(INMediaItem *)mediaContainer playShuffled:(NSNumber *)playShuffled playbackRepeatMode:(INPlaybackRepeatMode)playbackRepeatMode resumePlayback:(NSNumber *)resumePlayback playbackQueueLocation:(INPlaybackQueueLocation)playbackQueueLocation playbackSpeed:(NSNumber *)playbackSpeed mediaSearch:(INMediaSearch *)mediaSearch
+{
+	if (!(self = [super init]))
+		return nil;
+	_mediaItems = [mediaItems copy];
+	_mediaContainer = [mediaContainer copy];
+	_playShuffled = [playShuffled copy];
+	_playbackRepeatMode = playbackRepeatMode;
+	_resumePlayback = [resumePlayback copy];
+	_playbackQueueLocation = playbackQueueLocation;
+	_playbackSpeed = [playbackSpeed copy];
+	// INMediaSearch is only declared here.
+	_mediaSearch = [(id)mediaSearch copy];
+	return self;
+}
+
+- (instancetype)initWithMediaItems:(NSArray<INMediaItem *> *)mediaItems mediaContainer:(INMediaItem *)mediaContainer playShuffled:(NSNumber *)playShuffled playbackRepeatMode:(INPlaybackRepeatMode)playbackRepeatMode resumePlayback:(NSNumber *)resumePlayback
+{
+	return [self initWithMediaItems: mediaItems mediaContainer: mediaContainer playShuffled: playShuffled
+		playbackRepeatMode: playbackRepeatMode resumePlayback: resumePlayback
+		playbackQueueLocation: INPlaybackQueueLocationUnknown playbackSpeed: nil mediaSearch: nil];
+}
+
+- (INImage *)keyImage
+{
+	for (INMediaItem *item in _mediaItems) {
+		if (item.artwork != nil)
+			return item.artwork;
+	}
+	return _mediaContainer.artwork;
+}
+
+@end
+
+@implementation INPlayMediaIntentResponse
+IN_MORE_KEYS(@"code", @"nowPlayingInfo")
+
+- (instancetype)initWithCode:(INPlayMediaIntentResponseCode)code userActivity:(NSUserActivity *)userActivity
+{
+	if (!(self = [super init]))
+		return nil;
+	_code = code;
+	self.userActivity = userActivity;
+	return self;
+}
+
+@end
+
+@implementation INPreferences
+
+// There is no Siri, and a user cannot change that. macOS answers NotDetermined before the first request, which would
+// tell an app to ask.
++ (INSiriAuthorizationStatus)siriAuthorizationStatus
+{
+	return INSiriAuthorizationStatusRestricted;
+}
+
++ (void)requestSiriAuthorization:(void (^)(INSiriAuthorizationStatus status))handler
+{
+	dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+		handler([self siriAuthorizationStatus]);
+	});
+}
+
+// macOS 26.7.3 answered nil to a process without authorization, although the API is declared nonnull.
++ (NSString *)siriLanguageCode
+{
+	NSString *none = nil;
+	return none;
+}
+
+@end
+
+@implementation INUpcomingMediaManager
+
++ (INUpcomingMediaManager *)sharedManager
+{
+	static INUpcomingMediaManager *manager;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		manager = [self new];
+	});
+	return manager;
+}
+
+- (void)setSuggestedMediaIntents:(NSOrderedSet<INPlayMediaIntent *> *)intents
+{
+}
+
+- (void)setPredictionMode:(INUpcomingMediaPredictionMode)mode forType:(INMediaItemType)type
+{
+}
+
+@end
+
+// Restaurants, reservations and cards. Defaults, equality, copies and archives are as measured with the public API on
+// macOS 26.7.3, except where that loses state or breaks a contract. There
+// - a copied INGetAvailableRestaurantReservationBookingDefaultsIntent has no restaurant;
+// - a copied INRestaurantGuest is the same object, so it changes along with the original;
+// - INBookRestaurantReservationIntent ignores the party size when compared;
+// - an empty offer or booking intent does not equal its copy and cannot be archived;
+// - equal objects can have different hashes.
+// Test: tests/src/intents_restaurants.m
+
+// What an object is compared by: its coded keys, for an intent only those it adds to INIntent (or the identifier).
+static NSArray<NSString *> *valueKeys(id object)
+{
+	NSArray<NSString *> *keys = [(Class<INDarlingCodedKeys>) [object class] darlingCodedKeys];
+	if (![object isKindOfClass: [INIntent class]])
+		return keys;
+	NSUInteger inherited = [INIntent darlingCodedKeys].count;
+	return keys.count > inherited ? [keys subarrayWithRange: NSMakeRange(inherited, keys.count - inherited)] : @[@"identifier"];
+}
+
+static BOOL equalValues(id a, id b)
+{
+	if ([a class] != [b class])
+		return NO;
+	for (NSString *key in valueKeys(a)) {
+		if (!sameOrEqual([a valueForKey: key], [b valueForKey: key]))
+			return NO;
+	}
+	return YES;
+}
+
+static NSUInteger hashValues(id object)
+{
+	NSUInteger hash = 0;
+	for (NSString *key in valueKeys(object))
+		hash = hash * 31 + [[object valueForKey: key] hash];
+	return hash;
+}
+
+#define IN_VALUE_EQUALITY \
+	- (BOOL)isEqual:(id)object { return equalValues(self, object); } \
+	- (NSUInteger)hash { return hashValues(self); }
+
+@implementation INRestaurant
+IN_CODED(@"location", @"name", @"vendorIdentifier", @"restaurantIdentifier")
+
+- (instancetype)initWithLocation:(CLLocation *)location name:(NSString *)name vendorIdentifier:(NSString *)vendorIdentifier restaurantIdentifier:(NSString *)restaurantIdentifier
+{
+	if (!(self = [super init]))
+		return nil;
+	_location = [location copy];
+	_name = [name copy];
+	_vendorIdentifier = [vendorIdentifier copy];
+	_restaurantIdentifier = [restaurantIdentifier copy];
+	return self;
+}
+
+// CLLocation has no equality of its own.
+- (BOOL)isEqual:(id)object
+{
+	if (![object isKindOfClass: [INRestaurant class]])
+		return NO;
+	INRestaurant *other = object;
+	CLLocationCoordinate2D a = self.location.coordinate, b = other.location.coordinate;
+	return (self.location == nil) == (other.location == nil) && a.latitude == b.latitude && a.longitude == b.longitude
+		&& sameOrEqual(self.name, other.name) && sameOrEqual(self.vendorIdentifier, other.vendorIdentifier)
+		&& sameOrEqual(self.restaurantIdentifier, other.restaurantIdentifier);
+}
+
+- (NSUInteger)hash
+{
+	return (self.name.hash * 31 + self.vendorIdentifier.hash) * 31 + self.restaurantIdentifier.hash;
+}
+
+@end
+
+@implementation INRestaurantGuest
+IN_MORE_KEYS(@"phoneNumber", @"emailAddress")
+IN_VALUE_EQUALITY
+
+// macOS leaves the handle empty.
+- (instancetype)initWithNameComponents:(NSPersonNameComponents *)nameComponents phoneNumber:(NSString *)phoneNumber emailAddress:(NSString *)emailAddress
+{
+	if (!(self = [super initWithPersonHandle: [[INPersonHandle alloc] initWithValue: @"" type: INPersonHandleTypeUnknown]
+		nameComponents: nameComponents displayName: nil image: nil contactIdentifier: nil customIdentifier: nil]))
+		return nil;
+	_phoneNumber = [phoneNumber copy];
+	_emailAddress = [emailAddress copy];
+	return self;
+}
+
+@end
+
+@implementation INRestaurantGuestDisplayPreferences
+IN_CODED(@"nameFieldFirstNameOptional", @"nameFieldLastNameOptional", @"nameFieldShouldBeDisplayed",
+	@"emailAddressFieldShouldBeDisplayed", @"phoneNumberFieldShouldBeDisplayed", @"nameEditable",
+	@"emailAddressEditable", @"phoneNumberEditable")
+IN_VALUE_EQUALITY
+
+- (instancetype)init
+{
+	if (!(self = [super init]))
+		return nil;
+	_nameFieldShouldBeDisplayed = _emailAddressFieldShouldBeDisplayed = _phoneNumberFieldShouldBeDisplayed = YES;
+	_nameEditable = _emailAddressEditable = _phoneNumberEditable = YES;
+	return self;
+}
+
+@end
+
+@implementation INRestaurantOffer
+IN_CODED(@"offerTitleText", @"offerDetailText", @"offerIdentifier")
+IN_VALUE_EQUALITY
+@end
+
+@implementation INRestaurantReservationBooking
+IN_CODED(@"restaurant", @"bookingDescription", @"bookingDate", @"partySize", @"bookingIdentifier",
+	@"bookingAvailable", @"offers", @"requiresManualRequest", @"requiresEmailAddress", @"requiresName",
+	@"requiresPhoneNumber")
+IN_VALUE_EQUALITY
+
+- (instancetype)initWithRestaurant:(INRestaurant *)restaurant bookingDate:(NSDate *)bookingDate partySize:(NSUInteger)partySize bookingIdentifier:(NSString *)bookingIdentifier
+{
+	if (!(self = [super init]))
+		return nil;
+	_restaurant = [restaurant copy];
+	_bookingDate = [bookingDate copy];
+	_partySize = partySize;
+	_bookingIdentifier = [bookingIdentifier copy];
+	_bookingAvailable = YES;
+	return self;
+}
+
+@end
+
+@implementation INRestaurantReservationUserBooking
+IN_MORE_KEYS(@"guest", @"advisementText", @"selectedOffer", @"guestProvidedSpecialRequestText", @"status",
+	@"dateStatusModified")
+IN_VALUE_EQUALITY
+
+- (instancetype)initWithRestaurant:(INRestaurant *)restaurant bookingDate:(NSDate *)bookingDate partySize:(NSUInteger)partySize bookingIdentifier:(NSString *)bookingIdentifier guest:(INRestaurantGuest *)guest status:(INRestaurantReservationUserBookingStatus)status dateStatusModified:(NSDate *)dateStatusModified
+{
+	if (!(self = [super initWithRestaurant: restaurant bookingDate: bookingDate partySize: partySize bookingIdentifier: bookingIdentifier]))
+		return nil;
+	_guest = [guest copy];
+	_status = status;
+	_dateStatusModified = [dateStatusModified copy];
+	return self;
+}
+
+@end
+
+@implementation INBookRestaurantReservationIntent
+IN_MORE_KEYS(@"restaurant", @"bookingDateComponents", @"partySize", @"bookingIdentifier", @"guest",
+	@"selectedOffer", @"guestProvidedSpecialRequestText")
+IN_VALUE_EQUALITY
+
+- (instancetype)initWithRestaurant:(INRestaurant *)restaurant bookingDateComponents:(NSDateComponents *)bookingDateComponents partySize:(NSUInteger)partySize bookingIdentifier:(NSString *)bookingIdentifier guest:(INRestaurantGuest *)guest selectedOffer:(INRestaurantOffer *)selectedOffer guestProvidedSpecialRequestText:(NSString *)guestProvidedSpecialRequestText
+{
+	if (!(self = [super init]))
+		return nil;
+	_restaurant = [restaurant copy];
+	_bookingDateComponents = [bookingDateComponents copy];
+	_partySize = partySize;
+	_bookingIdentifier = [bookingIdentifier copy];
+	_guest = [guest copy];
+	_selectedOffer = [selectedOffer copy];
+	_guestProvidedSpecialRequestText = [guestProvidedSpecialRequestText copy];
+	return self;
+}
+
+@end
+
+@implementation INGetAvailableRestaurantReservationBookingsIntent
+IN_MORE_KEYS(@"restaurant", @"partySize", @"preferredBookingDateComponents", @"maximumNumberOfResults",
+	@"earliestBookingDateForResults", @"latestBookingDateForResults")
+IN_VALUE_EQUALITY
+
+- (instancetype)initWithRestaurant:(INRestaurant *)restaurant partySize:(NSUInteger)partySize preferredBookingDateComponents:(NSDateComponents *)preferredBookingDateComponents maximumNumberOfResults:(NSNumber *)maximumNumberOfResults earliestBookingDateForResults:(NSDate *)earliestBookingDateForResults latestBookingDateForResults:(NSDate *)latestBookingDateForResults
+{
+	if (!(self = [super init]))
+		return nil;
+	_restaurant = [restaurant copy];
+	_partySize = partySize;
+	_preferredBookingDateComponents = [preferredBookingDateComponents copy];
+	_maximumNumberOfResults = [maximumNumberOfResults copy];
+	_earliestBookingDateForResults = [earliestBookingDateForResults copy];
+	_latestBookingDateForResults = [latestBookingDateForResults copy];
+	return self;
+}
+
+@end
+
+@implementation INGetAvailableRestaurantReservationBookingDefaultsIntent
+IN_MORE_KEYS(@"restaurant")
+IN_VALUE_EQUALITY
+
+- (instancetype)initWithRestaurant:(INRestaurant *)restaurant
+{
+	if (!(self = [super init]))
+		return nil;
+	_restaurant = [restaurant copy];
+	return self;
+}
+
+@end
+
+@implementation INGetUserCurrentRestaurantReservationBookingsIntent
+IN_MORE_KEYS(@"restaurant", @"reservationIdentifier", @"maximumNumberOfResults",
+	@"earliestBookingDateForResults")
+IN_VALUE_EQUALITY
+
+- (instancetype)initWithRestaurant:(INRestaurant *)restaurant reservationIdentifier:(NSString *)reservationIdentifier maximumNumberOfResults:(NSNumber *)maximumNumberOfResults earliestBookingDateForResults:(NSDate *)earliestBookingDateForResults
+{
+	if (!(self = [super init]))
+		return nil;
+	_restaurant = [restaurant copy];
+	_reservationIdentifier = [reservationIdentifier copy];
+	_maximumNumberOfResults = [maximumNumberOfResults copy];
+	_earliestBookingDateForResults = [earliestBookingDateForResults copy];
+	return self;
+}
+
+@end
+
+@implementation INGetRestaurantGuestIntent
+IN_VALUE_EQUALITY
+@end
+
+@implementation INBookRestaurantReservationIntentResponse
+IN_MORE_KEYS(@"code", @"userBooking")
+IN_VALUE_EQUALITY
+
+- (instancetype)initWithCode:(INBookRestaurantReservationIntentCode)code userActivity:(NSUserActivity *)userActivity
+{
+	if (!(self = [super init]))
+		return nil;
+	_code = code;
+	self.userActivity = userActivity;
+	return self;
+}
+
+@end
+
+@implementation INGetAvailableRestaurantReservationBookingsIntentResponse
+IN_MORE_KEYS(@"code", @"availableBookings", @"localizedRestaurantDescriptionText",
+	@"localizedBookingAdvisementText", @"termsAndConditions")
+IN_VALUE_EQUALITY
+
+- (instancetype)initWithAvailableBookings:(NSArray<INRestaurantReservationBooking *> *)availableBookings code:(INGetAvailableRestaurantReservationBookingsIntentCode)code userActivity:(NSUserActivity *)userActivity
+{
+	if (!(self = [super init]))
+		return nil;
+	_code = code;
+	_availableBookings = [availableBookings copy];
+	self.userActivity = userActivity;
+	return self;
+}
+
+@end
+
+@implementation INGetAvailableRestaurantReservationBookingDefaultsIntentResponse
+IN_MORE_KEYS(@"code", @"defaultPartySize", @"defaultBookingDate", @"maximumPartySize", @"minimumPartySize",
+	@"providerImage")
+IN_VALUE_EQUALITY
+
+- (instancetype)initWithDefaultPartySize:(NSUInteger)defaultPartySize defaultBookingDate:(NSDate *)defaultBookingDate code:(INGetAvailableRestaurantReservationBookingDefaultsIntentResponseCode)code userActivity:(NSUserActivity *)userActivity
+{
+	if (!(self = [super init]))
+		return nil;
+	_code = code;
+	_defaultPartySize = defaultPartySize;
+	_defaultBookingDate = [defaultBookingDate copy];
+	self.userActivity = userActivity;
+	return self;
+}
+
+@end
+
+@implementation INGetUserCurrentRestaurantReservationBookingsIntentResponse
+IN_MORE_KEYS(@"code", @"userCurrentBookings")
+IN_VALUE_EQUALITY
+
+- (instancetype)initWithUserCurrentBookings:(NSArray<INRestaurantReservationUserBooking *> *)userCurrentBookings code:(INGetUserCurrentRestaurantReservationBookingsIntentResponseCode)code userActivity:(NSUserActivity *)userActivity
+{
+	if (!(self = [super init]))
+		return nil;
+	_code = code;
+	_userCurrentBookings = [userCurrentBookings copy];
+	self.userActivity = userActivity;
+	return self;
+}
+
+@end
+
+@implementation INGetRestaurantGuestIntentResponse
+IN_MORE_KEYS(@"code", @"guest", @"guestDisplayPreferences")
+IN_VALUE_EQUALITY
+
+- (instancetype)initWithCode:(INGetRestaurantGuestIntentResponseCode)code userActivity:(NSUserActivity *)userActivity
+{
+	if (!(self = [super init]))
+		return nil;
+	_code = code;
+	self.userActivity = userActivity;
+	return self;
+}
+
+@end
+
+@implementation INDefaultCardTemplate
+IN_CODED(@"title", @"subtitle", @"image")
+IN_VALUE_EQUALITY
+
+- (instancetype)initWithTitle:(NSString *)title
+{
+	if (!(self = [super init]))
+		return nil;
+	_title = [title copy];
+	return self;
+}
+
+@end

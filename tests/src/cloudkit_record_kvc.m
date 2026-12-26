@@ -58,9 +58,77 @@ static NSString *raised(void (^block)(void))
 #endif
 @end
 
+// Archives an object under another class name, with whatever values a damaged or crafted archive might hold.
+@interface Forged : NSObject <NSSecureCoding>
+@property (nonatomic, copy) NSDictionary *fields;
+@end
+@implementation Forged
+#if !__OBJC2__
+{
+    NSDictionary *_fields;
+}
+- (NSDictionary *)fields { return _fields; }
+- (void)setFields:(NSDictionary *)fields { _fields = [fields copy]; }
+#endif
++ (BOOL)supportsSecureCoding { return YES; }
+- (instancetype)initWithCoder:(NSCoder *)coder { return nil; }
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+    for (NSString *key in self.fields)
+        [coder encodeObject:self.fields[key] forKey:key];
+}
+@end
+@interface ForgedID : Forged
+@end
+@implementation ForgedID
+@end
+
+static BOOL decodes(NSDictionary *record, NSDictionary *recordID)
+{
+    NSMutableDictionary *fields = [record mutableCopy];
+    if (recordID != nil) {
+        ForgedID *forgedID = [[ForgedID alloc] init];
+        forgedID.fields = recordID;
+        fields[@"RecordID"] = forgedID;
+    }
+    Forged *forged = [[Forged alloc] init];
+    forged.fields = fields;
+    NSKeyedArchiver *archiver = [[NSKeyedArchiver alloc] initRequiringSecureCoding:YES];
+    [archiver setClassName:@"CKRecord" forClass:[Forged class]];
+    [archiver setClassName:@"CKRecordID" forClass:[ForgedID class]];
+    [archiver encodeObject:forged forKey:NSKeyedArchiveRootObjectKey];
+    [archiver finishEncoding];
+    NSError *error = nil;
+    CKRecord *decoded = [NSKeyedUnarchiver unarchivedObjectOfClass:[CKRecord class] fromData:archiver.encodedData error:&error];
+    return decoded != nil && error == nil;
+}
+
+static void testForgedArchives(void)
+{
+    CKRecordID *recordID = [[CKRecordID alloc] initWithRecordName:@"name"];
+    NSDictionary *good = @{ @"RecordType" : @"Type", @"RecordID" : recordID };
+    CHECK(decodes(good, nil));
+    CHECK(!decodes(@{ @"RecordType" : @"Type", @"RecordID" : @"name" }, nil));
+    CHECK(!decodes(@{ @"RecordType" : @1, @"RecordID" : recordID }, nil));
+    CHECK(decodes(good, @{ @"RecordName" : @"name", @"ZoneID" : recordID.zoneID }));
+    CHECK(!decodes(good, @{ @"RecordName" : @"name", @"ZoneID" : @"zone" }));
+    for (NSString *key in @[ @"RecordChangeTag", @"CreatorUserRecordID", @"CreationDate", @"Parent", @"Share", @"ChangedKeys" ]) {
+        NSMutableDictionary *fields = [good mutableCopy];
+        fields[key] = @1;
+        printf("%s: ", key.UTF8String);
+        CHECK(!decodes(fields, nil));
+    }
+    for (id values in @[ @"values", @{ @"field" : @{} }, @{ @"field" : @[ @{} ] } ]) {
+        NSMutableDictionary *fields = [good mutableCopy];
+        fields[@"Values"] = values;
+        CHECK(!decodes(fields, nil));
+    }
+}
+
 int main(void)
 {
     @autoreleasepool {
+        testForgedArchives();
         CKRecord *record = newRecord();
         CHECK(raised(^{ [record setValue:@1 forKey:@"field"]; }) == nil);
         CHECK([record[@"field"] isEqual:@1] && [[record valueForKey:@"field"] isEqual:@1]);

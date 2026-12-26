@@ -88,6 +88,8 @@ void CKValidateName(NSString *name, NSString *what);
 #import <CloudKit/CKDatabaseOperation.h>
 #import <CloudKit/CKFetchRecordsOperation.h>
 #import <CloudKit/CKModifyRecordsOperation.h>
+#import <CloudKit/CKSerializeRecordModificationsOperation.h>
+#import <CloudKit/CKDeserializeRecordModificationsOperation.h>
 #import <CloudKit/CKQueryOperation.h>
 #import <CloudKit/CKFetchDatabaseChangesOperation.h>
 #import <CloudKit/CKFetchRecordChangesOperation.h>
@@ -119,7 +121,16 @@ static inline NSError *CKCancelledError(void)
                            userInfo:@{NSLocalizedDescriptionKey: @"The operation was cancelled"}];
 }
 
+static inline NSError *CKInvalidArgumentsError(NSString *description, NSError *underlying)
+{
+    NSMutableDictionary *userInfo = [NSMutableDictionary dictionaryWithObject:description forKey:NSLocalizedDescriptionKey];
+    userInfo[NSUnderlyingErrorKey] = underlying;
+    return [NSError errorWithDomain:CKErrorDomain code:CKErrorInvalidArguments userInfo:userInfo];
+}
+
 @interface CKOperation ()
+// NO for an operation that works locally: it then runs without an error unless cancelled.
+- (BOOL)_needsAccount;
 // Called once when the operation runs, with the error that ends it. Subclasses deliver it to their
 // completion blocks, with no results.
 - (void)_performWithError:(NSError *)error;

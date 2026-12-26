@@ -303,6 +303,7 @@ static const void *tabKey = &tabKey;
 - (void)setDelegate:(id<UITabBarControllerSidebarDelegate>)delegate { _delegate = delegate; }
 - (BOOL)isHidden { return !_shown; }
 - (void)setHidden:(BOOL)hidden { _shown = !hidden; }
+- (BOOL)_isVisible { return _shown; }
 - (UITabBarControllerSidebarLayout)preferredLayout { return _layout; }
 - (void)setPreferredLayout:(UITabBarControllerSidebarLayout)layout { _layout = layout; }
 - (UIMenu *)navigationOverflowItems { return _overflow; }
@@ -434,7 +435,10 @@ VALUE(customizationIdentifier, setCustomizationIdentifier, NSString *, OBJC_ASSO
 }
 - (void)setBottomAccessory:(UITabAccessory *)accessory animated:(BOOL)animated { [self setBottomAccessory:accessory]; }
 
-/* A Mac window has room for every tab, so nothing moves into "More". */
+/* A Mac window has room for every tab, so nothing moves into "More".  Different from
+ * macOS 26.7.3, where this limits the number of items (measured up to 600 points wide). */
+- (void)_setMaximumNumberOfItems:(NSUInteger)count {}
+
 - (UINavigationController *)moreNavigationController
 {
 	UINavigationController *more = objc_getAssociatedObject(self, sel_getName(@selector(moreNavigationController)));

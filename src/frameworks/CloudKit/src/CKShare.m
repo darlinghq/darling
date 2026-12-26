@@ -18,6 +18,7 @@
 */
 
 #import "CKInternal.h"
+#import "CKSecureDecoding.h"
 
 NSString * const CKShareTitleKey = @"cloudkit.title";
 NSString * const CKShareThumbnailImageDataKey = @"cloudkit.thumbnailImageData";
@@ -84,7 +85,8 @@ NSString * const CKSharePreviewImageAssetKey = @"cloudkit.previewImageAsset";
 {
     if ((self = [super initWithCoder:coder])) {
         _publicPermission = (CKShareParticipantPermission)[coder decodeIntegerForKey:@"PublicPermission"];
-        _URL = [[coder decodeObjectOfClass:[NSURL class] forKey:@"URL"] copy];
+        BOOL failed = NO;
+        _URL = [CKDecodeObject(coder, [NSURL class], @"URL", &failed) copy];
         NSSet *classes = [NSSet setWithObjects:[NSArray class], [CKShareParticipant class], nil];
         NSArray *participants = [coder decodeObjectOfClasses:classes forKey:@"Participants"];
         _participants = [NSMutableArray array];
@@ -96,7 +98,7 @@ NSString * const CKSharePreviewImageAssetKey = @"cloudkit.previewImageAsset";
             if (participant.role == CKShareParticipantRoleOwner)
                 _owner = participant;
         }
-        if (_owner == nil) {
+        if (failed || _owner == nil) {
             return nil;
         }
     }

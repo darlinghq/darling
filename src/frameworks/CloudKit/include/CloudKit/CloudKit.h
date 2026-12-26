@@ -222,6 +222,8 @@
 #import <CloudKit/CKFetchRecordZoneChangesConfiguration.h>
 #import <CloudKit/CKFetchRecordZoneChangesOperationInfo.h>
 #import <CloudKit/CKModifyRecordsOperation.h>
+#import <CloudKit/CKSerializeRecordModificationsOperation.h>
+#import <CloudKit/CKDeserializeRecordModificationsOperation.h>
 #import <CloudKit/CKModifyRecordsOperationInfo.h>
 #import <CloudKit/CKAssetDownloadPreauthorization.h>
 #import <CloudKit/CKSignatureGenerator.h>
