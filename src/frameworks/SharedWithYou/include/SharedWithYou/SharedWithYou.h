@@ -4,6 +4,7 @@
 #ifndef SHAREDWITHYOU_H
 #define SHAREDWITHYOU_H
 
+#import <SharedWithYou/SWAttributionView.h>
 #import <SharedWithYou/SWHighlight.h>
 #import <SharedWithYou/SWHighlightCenter.h>
 #import <SharedWithYou/SWHighlightEvent.h>

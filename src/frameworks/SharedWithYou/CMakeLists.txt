@@ -22,6 +22,7 @@ add_framework(SharedWithYou
 	VERSION ${FRAMEWORK_VERSION}
 
 	SOURCES
+		src/SWAttributionView.m
 		src/SWHighlight.m
 		src/SWHighlightCenter.m
 		src/SWHighlightChangeEvent.m

@@ -1516,3 +1516,8 @@ endif()
 
 # ScreenCaptureKit: stream outputs
 darling_guest_test(screencapturekit_stream_outputs DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit CoreMedia Foundation)
+
+# SharedWithYou: the highlight center
+if (TARGET SharedWithYou)
+	darling_guest_test(sharedwithyou_highlights ARC ARCHS x86_64 arm64 LIBRARIES SharedWithYou AppKit)
+endif()
