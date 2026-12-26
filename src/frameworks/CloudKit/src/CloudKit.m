@@ -29,6 +29,22 @@ static void initme(void) {
     verbose = getenv("STUB_VERBOSE") != NULL;
 }
 
+// The name of a value that counts up from 0, and the name for all other values.
+#define CK_NAME(value, other, ...) ({ \
+    static NSString *const names[] = {__VA_ARGS__}; \
+    (NSUInteger)(value) < sizeof(names) / sizeof(*names) ? names[value] : (other); \
+})
+
+// The names of the bits that are set, in this order. Only the exact value 0 is "none".
+static NSString *namesOfBits(NSUInteger value, NSString *separator, NSArray<NSNumber *> *bits, NSArray<NSString *> *names)
+{
+    if (value == 0) return @"(none)";
+    NSMutableArray<NSString *> *set = [NSMutableArray array];
+    for (NSUInteger i = 0; i < bits.count; i++)
+        if (value & bits[i].unsignedIntegerValue) [set addObject:names[i]];
+    return [NSString stringWithFormat:@"(%@)", [set componentsJoinedByString:separator]];
+}
+
 void* CKAbsoluteHostTime(void)
 {
     if (verbose) puts("STUB: CKAbsoluteHostTime called");
@@ -128,10 +144,9 @@ void* CKContainerEnvironmentFromString(void)
     return NULL;
 }
 
-void* CKContainerEnvironmentString(void)
+NSString *CKContainerEnvironmentString(NSInteger environment)
 {
-    if (verbose) puts("STUB: CKContainerEnvironmentString called");
-    return NULL;
+    return CK_NAME(environment, @"UNKNOWN ENVIRONMENT", @"UNKNOWN ENVIRONMENT", @"Production", @"Sandbox");
 }
 
 void* CKContainerIdentifierIsAppleInternal(void)
@@ -232,10 +247,9 @@ void* CKDatabaseScopeFromString(void)
     return NULL;
 }
 
-void* CKDatabaseScopeString(void)
+NSString *CKDatabaseScopeString(NSInteger scope)
 {
-    if (verbose) puts("STUB: CKDatabaseScopeString called");
-    return NULL;
+    return CK_NAME(scope, @"INVALID_SCOPE", @"UNKNOWN_SCOPE", @"Public", @"Private", @"Shared", @"Organization");
 }
 
 void* CKDatasAreBothNilOrEqual(void)
@@ -536,112 +550,105 @@ void* CKShouldWrapErrorFetchingRecords(void)
     return NULL;
 }
 
-void* CKStringForDiscretionaryNetworkBehavior(void)
+NSString *CKStringForDiscretionaryNetworkBehavior(NSInteger behavior)
 {
-    if (verbose) puts("STUB: CKStringForDiscretionaryNetworkBehavior called");
-    return NULL;
+    return CK_NAME(behavior, @"Unknown", @"Non-Disc", @"Infers Disc", @"Disc");
 }
 
-void* CKStringForNetworkServiceType(void)
+NSString *CKStringForNetworkServiceType(NSInteger type)
 {
-    if (verbose) puts("STUB: CKStringForNetworkServiceType called");
-    return NULL;
+    return CK_NAME(type, @"Unknown",
+                   @"Default", @"VOIP", @"Video", @"Background", @"Voice", @"Background System", @"Responsive Data", @"OAM", @"AVStreaming", @"ResponsiveAV", @"Network Control", @"Call Signaling");
 }
 
-void* CKStringForQOS(void)
+NSString *CKStringForQOS(NSQualityOfService qos)
 {
-    if (verbose) puts("STUB: CKStringForQOS called");
-    return NULL;
+    switch (qos) {
+    case NSQualityOfServiceBackground: return @"Background";
+    case NSQualityOfServiceUtility: return @"Utility";
+    case NSQualityOfServiceDefault: return @"Default";
+    case NSQualityOfServiceUserInitiated: return @"UserInitiated";
+    case NSQualityOfServiceUserInteractive: return @"UserInteractive";
+    }
+    return [NSString stringWithFormat:@"Unknown (%ld)", (long)qos];
 }
 
-void* CKStringForTransferSize(void)
+NSString *CKStringForTransferSize(NSInteger size)
 {
-    if (verbose) puts("STUB: CKStringForTransferSize called");
-    return NULL;
+    return CK_NAME(size, @"Unknown",
+                   @"Unknown", @"Kilobytes", @"Megabytes", @"10s of Megabytes", @"100s of Megabytes", @"Gigabytes", @"10s of Gigabytes", @"100s of Gigabytes");
 }
 
-void* CKStringForXPCActivityState(void)
+NSString *CKStringForXPCActivityState(NSInteger state)
 {
-    if (verbose) puts("STUB: CKStringForXPCActivityState called");
-    return NULL;
+    return CK_NAME(state, @"Unknown", @"Check-In", @"Wait", @"Run", @"Defer", @"Continue", @"Done");
 }
 
-void* CKStringFromAccountChangeType(void)
+NSString *CKStringFromAccountChangeType(NSInteger type)
 {
-    if (verbose) puts("STUB: CKStringFromAccountChangeType called");
-    return NULL;
+    return CK_NAME(type, @"Unknown", @"Unknown", @"Added", @"Modified", @"Deleted", @"SaveFailed", @"WarmingUp");
 }
 
-void* CKStringFromAccountStatus(void)
+NSString *CKStringFromAccountStatus(NSInteger status)
 {
-    if (verbose) puts("STUB: CKStringFromAccountStatus called");
-    return NULL;
+    return CK_NAME(status, @"Unknown status",
+                   @"Could not determine", @"Available", @"Restricted", @"No account", @"Temporarily Unavailable");
 }
 
-void* CKStringFromApplicationPermissionStatus(void)
+NSString *CKStringFromApplicationPermissionStatus(NSInteger status)
 {
-    if (verbose) puts("STUB: CKStringFromApplicationPermissionStatus called");
-    return NULL;
+    return CK_NAME(status, @"Unknown status", @"Initial state", @"Could not complete", @"Denied", @"Granted");
 }
 
-void* CKStringFromCKMMCSEncryptionSupport(void)
+NSString *CKStringFromCKMMCSEncryptionSupport(NSInteger support)
 {
-    if (verbose) puts("STUB: CKStringFromCKMMCSEncryptionSupport called");
-    return NULL;
+    return CK_NAME(support, @"unknown", @"unknown", @"v1", @"v2", @"v1-and-v2");
 }
 
-void* CKStringFromCapabilities(void)
+NSString *CKStringFromCapabilities(NSUInteger capabilities)
 {
-    if (verbose) puts("STUB: CKStringFromCapabilities called");
-    return NULL;
+    return namesOfBits(capabilities, @",", @[@2, @1, @4, @8], @[@"Atomic", @"Sync", @"Share", @"Zone-Wide Sharing"]);
 }
 
-void* CKStringFromDeviceToDeviceEncryptionStatus(void)
+NSString *CKStringFromDeviceToDeviceEncryptionStatus(NSUInteger status)
 {
-    if (verbose) puts("STUB: CKStringFromDeviceToDeviceEncryptionStatus called");
-    return NULL;
+    return namesOfBits(status, @"|", @[@1, @2], @[@"account", @"device"]);
 }
 
-void* CKStringFromParticipantAcceptanceStatus(void)
+NSString *CKStringFromParticipantAcceptanceStatus(NSInteger status)
 {
-    if (verbose) puts("STUB: CKStringFromParticipantAcceptanceStatus called");
-    return NULL;
+    return CK_NAME(status, @"Removed", @"Unknown", @"Pending", @"Accepted", @"Removed", @"Unsubscribed");
 }
 
-void* CKStringFromParticipantInvitationTokenStatus(void)
+NSString *CKStringFromParticipantInvitationTokenStatus(NSInteger status)
 {
-    if (verbose) puts("STUB: CKStringFromParticipantInvitationTokenStatus called");
-    return NULL;
+    return CK_NAME(status, @"Unknown", @"Unknown", @"Healthy", @"Expired", @"NeedsNewToken");
 }
 
-void* CKStringFromParticipantPermission(void)
+NSString *CKStringFromParticipantPermission(NSInteger permission)
 {
-    if (verbose) puts("STUB: CKStringFromParticipantPermission called");
-    return NULL;
+    return CK_NAME(permission, @"unknown", @"unknown", @"none", @"readOnly", @"readWrite");
 }
 
-void* CKStringFromParticipantRole(void)
+NSString *CKStringFromParticipantRole(NSInteger role)
 {
-    if (verbose) puts("STUB: CKStringFromParticipantRole called");
-    return NULL;
+    return CK_NAME(role, ([NSString stringWithFormat:@"unknown %ld", (long)role]), @"unknown", @"owner", @"administrator", @"user", @"public user");
 }
 
-void* CKStringFromPartition(void)
+NSString *CKStringFromPartition(NSInteger partition)
 {
-    if (verbose) puts("STUB: CKStringFromPartition called");
-    return NULL;
+    return CK_NAME(partition, @"Unknown Partition Type", @"Unknown Partition Type", @"Prod", @"Carry");
 }
 
-void* CKStringFromServerEnvironment(void)
+NSString *CKStringFromServerEnvironment(NSInteger environment)
 {
-    if (verbose) puts("STUB: CKStringFromServerEnvironment called");
-    return NULL;
+    return CK_NAME(environment, @"Unknown", @"Production", @"iCloud1", @"iCloud2", @"iCloud3");
 }
 
-void* CKStringFromShareParticipantVisibility(void)
+NSString *CKStringFromShareParticipantVisibility(NSInteger visibility)
 {
-    if (verbose) puts("STUB: CKStringFromShareParticipantVisibility called");
-    return NULL;
+    return CK_NAME(visibility, @"Unknown",
+                   @"Default", @"ReadOnlyParticipantsSeeSelfAndOwner", @"AllParticipantsSeeSelfAndOwner", @"OwnerSeesSelfAndParticipantsSeeSelfAndOwner");
 }
 
 void* CKStringWithArray(void)
