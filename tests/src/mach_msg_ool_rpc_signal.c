@@ -14,9 +14,12 @@
 //    in the same call; every message must arrive once, intact and in order;
 // 3. does the same with MACH_RCV_INTERRUPT, making the receive again itself
 //    after MACH_RCV_INTERRUPTED;
-// 4. does 2 while the handler makes such calls of its own, on other ports, and
+// 4. sends to one port and waits on another, empty one: with MACH_RCV_INTERRUPT
+//    a signal ends the wait with MACH_RCV_INTERRUPTED, without it the wait goes
+//    on until a message arrives there; the first message is sent once;
+// 5. does 2 while the handler makes such calls of its own, on other ports, and
 //    is interrupted in turn; every call gets its own message;
-// 5. does 2 on a new port each time while the handler leaves with siglongjmp(),
+// 6. does 2 on a new port each time while the handler leaves with siglongjmp(),
 //    or destroys the port's receive right; the calls after it are unaffected.
 // Builds for x86_64 and i386 and runs on macOS.
 #include <mach/mach.h>
@@ -29,6 +32,7 @@
 
 #define CALLS 500
 #define ROUNDS 200
+#define WAITS 100
 #define SIZE 20000
 #define DEPTH 3
 #define SIGNALS_PER_CALL 8
@@ -191,6 +195,64 @@ static int check_messages(mach_port_t port, mach_msg_option_t interrupt)
     return 0;
 }
 
+static kern_return_t send_plain(mach_port_t port, int id)
+{
+    mach_msg_header_t m = { MACH_MSGH_BITS(MACH_MSG_TYPE_MAKE_SEND, 0), sizeof m, port, MACH_PORT_NULL, 0, id };
+    return mach_msg(&m, MACH_SEND_MSG, sizeof m, 0, MACH_PORT_NULL, 0, MACH_PORT_NULL);
+}
+
+static volatile int waiting; // until the call has returned
+
+// signals while the call waits; then, if it is given a port, ends the wait with a message
+static void *signal_late(void *empty)
+{
+    for (int i = 0; empty ? i < 5 : waiting; i++) {
+        usleep(1000);
+        pthread_kill(caller, SIGUSR1);
+    }
+    if (empty)
+        send_plain(*(mach_port_t *)empty, -1);
+    return NULL;
+}
+
+static int check_waiting(mach_port_t port, mach_msg_option_t interrupt)
+{
+    mach_port_t empty;
+    mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &empty);
+    for (int i = 0; i < WAITS; i++) {
+        pthread_t helper;
+        waiting = 1;
+        pthread_create(&helper, NULL, signal_late, interrupt ? NULL : &empty);
+        receive_buffer_t b;
+        memset(&b, 0, sizeof b);
+        mach_msg_header_t *h = &b.message.header;
+        h->msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_MAKE_SEND, 0);
+        h->msgh_size = sizeof *h;
+        h->msgh_remote_port = port;
+        h->msgh_id = i;
+        kern_return_t kr = mach_msg(h, MACH_SEND_MSG | MACH_RCV_MSG | interrupt, sizeof *h, sizeof b, empty, 0, MACH_PORT_NULL);
+        waiting = 0;
+        pthread_join(helper, NULL);
+        if (kr != (interrupt ? MACH_RCV_INTERRUPTED : KERN_SUCCESS) || (!interrupt && h->msgh_id != -1)) {
+            printf("waiting: call %d returned 0x%x, message %d\n", i, kr, h->msgh_id);
+            return 1;
+        }
+        kr = mach_msg(h, MACH_RCV_MSG | MACH_RCV_TIMEOUT, 0, sizeof b, port, 0, MACH_PORT_NULL);
+        if (kr != KERN_SUCCESS || h->msgh_id != i) {
+            printf("waiting: the message of call %d wasn't sent (0x%x, message %d)\n", i, kr, h->msgh_id);
+            return 1;
+        }
+        kr = mach_msg(h, MACH_RCV_MSG | MACH_RCV_TIMEOUT, 0, sizeof b, port, 0, MACH_PORT_NULL);
+        if (kr != MACH_RCV_TIMED_OUT) {
+            printf("waiting: the message of call %d was sent again (0x%x)\n", i, kr);
+            return 1;
+        }
+    }
+    mach_port_mod_refs(mach_task_self(), empty, MACH_PORT_RIGHT_RECEIVE, -1);
+    printf("waiting%s: %d calls, each sent once\n", interrupt ? " with MACH_RCV_INTERRUPT" : "", WAITS);
+    return 0;
+}
+
 static int check_nested(mach_port_t port)
 {
     for (int i = 0; i < DEPTH; i++)
@@ -263,6 +325,8 @@ int main(void)
     int failures = check_task_threads() != 0;
     failures += check_messages(port, 0);
     failures += check_messages(port, MACH_RCV_INTERRUPT);
+    failures += check_waiting(port, MACH_RCV_INTERRUPT);
+    failures += check_waiting(port, 0);
     failures += check_nested(port);
     failures += check_given_up(JUMP);
     failures += check_given_up(DESTROY);
