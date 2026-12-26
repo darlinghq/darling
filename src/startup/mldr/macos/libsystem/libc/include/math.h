@@ -188,6 +188,9 @@ long double atanhl(long double);
 double nan(const char *);
 float nanf(const char *);
 long double nanl(const char *);
+double __exp10(double);
+struct __double2 { double __sinval, __cosval; };
+struct __double2 __sincos_stret(double);
 #ifdef __cplusplus
 }
 #endif

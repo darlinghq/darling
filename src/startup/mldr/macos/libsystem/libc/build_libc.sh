@@ -52,11 +52,15 @@ for pf in "$HERE"/patches/*.patch; do
 done
 {
 	grep -v '^#' "$HERE/musl-files.txt" | while read -r rel; do if [ -e "$P/$rel" ]; then echo "$P/$rel"; else echo "$M/$rel"; fi; done
+	if [ "$ARCH" = arm64 ]; then
+		grep -v '^#' "$HERE/musl-files-arm64.txt" | while read -r rel; do echo "$M/$rel"; done
+	fi
 	if [ "$ARCH" = i386 ] || [ "$ARCH" = x86_64 ]; then
 		echo "$M/src/math/__fpclassifyl.c"
 		echo "$M/src/math/__signbitl.c"
 	fi
-	ls "$HERE"/glue/*.c
+	# glue/math.c wraps the arm64-only libm set
+	if [ "$ARCH" = arm64 ]; then ls "$HERE"/glue/*.c; else ls "$HERE"/glue/*.c | grep -v '/math\.c$'; fi
 } > "$G/files.txt"
 while read -r f; do [ -f "$f" ] || { echo "FAIL: missing source $f"; exit 1; }; done < "$G/files.txt"
 # object names are unique by directory plus file name, so two sources named alike never overwrite each other

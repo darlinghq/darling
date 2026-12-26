@@ -842,3 +842,7 @@ pc, cpsr). The Mach-O walk uses the documented `mach_header_64`, `segment_comman
 with the size for `__PAGEZERO`, size zeroed for a missing `getsectdatafromheader_64` section) were read off the host libSystem by black-box runs.
 `ftruncate` and `issetugid` are the x86_64 libSystem's wrappers (`libsystem_x86_64.s` on `macos/x86_64-libc`, 6793113ae8): the same BSD numbers.
 `abort_with_reason`, `_simple_asl_log`, `os_feature_enabled_simple` and `os_variant_has_internal_diagnostics` are documented stubs (stderr, false).
+
+## libm of the private libSystem (`libsystem/libc/musl-files.txt`, `libc/glue/math.c`)
+
+The double-precision libm (acos asin atan atan2 sin cos tan exp exp2 exp10 log log10 pow fmod modf sqrt floor, expf, tanhf and their reduction and table files) is musl v1.2.5 (MIT), built from the tree `libc/fetch.sh` pins, with musl's aarch64 `sqrt.c` and `floor.c`. `__exp10` is `exp10`; `__sincos_stret` is our own text, written from its public contract (returns {sin, cos} in d0 and d1). `libsystem_libm.sh` compares 1247 value-table rows with the host libSystem: bit-exact for fmod and modf, at most 2 ULP elsewhere (worst seen: 1), with a NaN or a signed zero on one side required on the other.

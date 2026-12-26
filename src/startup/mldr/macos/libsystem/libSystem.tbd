@@ -58,5 +58,6 @@ exports:
                        _backtrace, _backtrace_symbols, _backtrace_symbols_fd, _abort_with_reason, _abort_with_payload, __simple_asl_log, _os_feature_enabled_simple, _os_variant_has_internal_diagnostics,
                        _task_threads, _thread_get_state, _vm_remap, _mach_port_insert_member, _mach_port_extract_member, _mk_timer_create, _mk_timer_destroy, _mk_timer_arm, _mk_timer_cancel,
                        _getsectiondata, _getsegmentdata, _getsectdatafromheader_64,
-                       _arc4random_buf, _arc4random_uniform, _fls, _fsync, _ftruncate, _issetugid, __Exit ]
+                       _arc4random_buf, _arc4random_uniform, _fls, _fsync, _ftruncate, _issetugid, __Exit,
+                       _acos, _asin, _atan, _atan2, _cos, _sin, _tan, _expf, _fmod, _log, _log10, _modf, _pow, _tanhf, ___exp10, ___sincos_stret ]
 ...
