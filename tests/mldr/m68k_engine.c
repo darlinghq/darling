@@ -21,6 +21,9 @@
 #include "emu_m68k.h"
 #include "emu_m68k_test.h"
 
+// The host address of the guest address a: the same number, until the guest's memory is a window of the host's
+#define G(a) ((void*) (uintptr_t) (a))
+
 // The guest memory is 2 MiB below 16 MiB, so that the 68000's 24-bit addresses reach all of it. Where exactly is the first
 // of these that the process has free.
 #define GUEST_SIZE 0x200000u
@@ -53,10 +56,10 @@ static void check(int ok, const char* what)
 	}
 }
 
-static uint16_t rd16(uint32_t a) { uint16_t v; memcpy(&v, (void*) (uintptr_t) a, 2); return __builtin_bswap16(v); }
-static uint32_t rd32(uint32_t a) { uint32_t v; memcpy(&v, (void*) (uintptr_t) a, 4); return __builtin_bswap32(v); }
-static void wr16(uint32_t a, uint16_t v) { v = __builtin_bswap16(v); memcpy((void*) (uintptr_t) a, &v, 2); }
-static void wr32(uint32_t a, uint32_t v) { v = __builtin_bswap32(v); memcpy((void*) (uintptr_t) a, &v, 4); }
+static uint16_t rd16(uint32_t a) { uint16_t v; memcpy(&v, G(a), 2); return __builtin_bswap16(v); }
+static uint32_t rd32(uint32_t a) { uint32_t v; memcpy(&v, G(a), 4); return __builtin_bswap32(v); }
+static void wr16(uint32_t a, uint16_t v) { v = __builtin_bswap16(v); memcpy(G(a), &v, 2); }
+static void wr32(uint32_t a, uint32_t v) { v = __builtin_bswap32(v); memcpy(G(a), &v, 4); }
 
 static void put(uint32_t at, const uint16_t* words, size_t n)
 {
@@ -87,7 +90,7 @@ static uint32_t vbr(uint32_t regs) { return rd32(regs + 80); }
 // (the end of a nested run) unless `ret` is 0.
 static void regs_init(uint32_t regs, uint32_t at, uint32_t sp, int ret)
 {
-	memset((void*) (uintptr_t) regs, 0, sizeof(struct m68k_regs));
+	memset(G(regs), 0, sizeof(struct m68k_regs));
 	if (ret)
 	{
 		sp -= 4;
@@ -101,7 +104,7 @@ static void regs_init(uint32_t regs, uint32_t at, uint32_t sp, int ret)
 
 static void* map(uint32_t at, size_t size)
 {
-	return mmap((void*) (uintptr_t) at, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE,
+	return mmap(G(at), size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE,
 		-1, 0);
 }
 
@@ -356,13 +359,13 @@ static void test_clock(m68k_ctx* ctx)
 	PUT(CODE, 0x33FC, 0x55AA, 0x0000, 0x0169, END);   // MOVE.W #$55AA,($00000169).L
 	run_code(ctx, 0);
 	v = guest_read32(ctx, M68K_LM_TICKS);
-	check((v >> 24) == 0xAA && (v & 0xFFFFFF) < 60 && ((const uint8_t*) (uintptr_t) LOWMEM)[0x169] == 0x55,
+	check((v >> 24) == 0xAA && (v & 0xFFFFFF) < 60 && ((const uint8_t*) G(LOWMEM))[0x169] == 0x55,
 		"a word write that overlaps the first byte of Ticks sets it, and the byte below is plain memory");
 	// a word at 0x16D covers the last byte of Ticks and one global above it
 	PUT(CODE, 0x33FC, 0x7777, 0x0000, 0x016D, END);   // MOVE.W #$7777,($0000016D).L
 	run_code(ctx, 0);
 	v = guest_read32(ctx, M68K_LM_TICKS);
-	check(((v - 0x77) & 0xFF) < 60 && ((const uint8_t*) (uintptr_t) LOWMEM)[0x16E] == 0x77,
+	check(((v - 0x77) & 0xFF) < 60 && ((const uint8_t*) G(LOWMEM))[0x16E] == 0x77,
 		"a word write that overlaps the last byte of Ticks sets it, and the byte above is plain memory");
 	// a word write that stops at 0x169 and one that starts at 0x16E leave the count alone
 	guest_write32(ctx, M68K_LM_TICKS, 0x40000000u);
@@ -411,7 +414,7 @@ static void* send_segv(void* arg)
 	memset(&info, 0, sizeof(info));
 	info.si_signo = SIGSEGV;
 	info.si_code = SI_QUEUE;
-	info.si_addr = (void*) (uintptr_t) sender_address;
+	info.si_addr = G(sender_address);
 	syscall(SYS_rt_tgsigqueueinfo, getpid(), sender_target, SIGSEGV, &info);
 	return NULL;
 }
@@ -419,13 +422,13 @@ static void* send_segv(void* arg)
 // An address that is mapped, not readable
 static void* guard_page(uint32_t at)
 {
-	check(mprotect((void*) (uintptr_t) at, page, PROT_NONE) == 0, "making a page inaccessible");
-	return (void*) (uintptr_t) at;
+	check(mprotect(G(at), page, PROT_NONE) == 0, "making a page inaccessible");
+	return G(at);
 }
 
 static void unguard_page(uint32_t at)
 {
-	mprotect((void*) (uintptr_t) at, page, PROT_READ | PROT_WRITE);
+	mprotect(G(at), page, PROT_READ | PROT_WRITE);
 }
 
 // A host fault in a memory access ends the run with FAULT, at the instruction, with the registers as before it
@@ -445,7 +448,7 @@ static void test_faults(m68k_ctx* ctx)
 	check(a(REGS_A, 7) == STACK_A && (sr(REGS_A) & 0xFF00) == 0x2000, "A7 and the mode of SR are as before");
 	// the cause repaired, the same block runs on from the instruction
 	unguard_page(bad);
-	memcpy((void*) (uintptr_t) (bad + 8), "\x01\x02\x03\x04", 4);
+	memcpy(G(bad + 8), "\x01\x02\x03\x04", 4);
 	ev = m68k_run(ctx, REGS_A, 0);
 	check(ev == M68K_EVENT(M68K_EVENT_RETURN, 0) && d(REGS_A, 1) == 0x01020304u && a(REGS_A, 0) == bad + 12 && d(REGS_A, 2) == 7,
 		"after the repair the run goes on from the faulting instruction");
@@ -477,28 +480,28 @@ static void test_faults(m68k_ctx* ctx)
 
 	// an address that is not mapped at all
 	const uint32_t gone = DATA + 0x20000;
-	check(munmap((void*) (uintptr_t) gone, page) == 0, "unmapping a page");
+	check(munmap(G(gone), page) == 0, "unmapping a page");
 	PUT(CODE, 0x2039, HI(gone + 4), LO(gone + 4), END);
 	ev = run_code(ctx, 0);
 	check(ev == M68K_EVENT(M68K_EVENT_FAULT, 4) && m68k_fault_address(ctx) == gone + 4 && pc(REGS_A) == CODE, "an unmapped address is a FAULT too");
 	// the code itself: a run that starts at an unmapped pc leaves the block as it is, a jump there is the jump's fault
 	regs_init(REGS_B, gone, STACK_B, 0);
 	uint8_t block[sizeof(struct m68k_regs)];
-	memcpy(block, (void*) (uintptr_t) REGS_B, sizeof(block));
+	memcpy(block, G(REGS_B), sizeof(block));
 	ev = m68k_run(ctx, REGS_B, 0);
 	check(ev == M68K_EVENT(M68K_EVENT_FAULT, 2) && m68k_fault_address(ctx) == gone, "a run that starts at an unmapped pc is a FAULT");
-	check(memcmp(block, (void*) (uintptr_t) REGS_B, sizeof(block)) == 0, "and leaves the registers as the caller had them");
+	check(memcmp(block, G(REGS_B), sizeof(block)) == 0, "and leaves the registers as the caller had them");
 	PUT(CODE, 0x7003, JMPL, HI(gone), LO(gone));
 	ev = run_code(ctx, 0);
 	check(ev == M68K_EVENT(M68K_EVENT_FAULT, 2) && m68k_fault_address(ctx) / 4 * 4 == gone && pc(REGS_A) == CODE + 2 && d(REGS_A, 0) == 3,
 		"a jump to an unmapped pc is a FAULT at the jump");
-	check(map(gone, page) == (void*) (uintptr_t) gone, "mapping the page again");
+	check(map(gone, page) == G(gone), "mapping the page again");
 
 	// SIGBUS: a file mapping that the file no longer covers
 	const int fd = memfd_create("m68k-engine-test", 0);
 	const uint32_t bus = DATA + 0x30000;
 	if (fd >= 0 && ftruncate(fd, page) == 0
-		&& mmap((void*) (uintptr_t) bus, page, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == (void*) (uintptr_t) bus
+		&& mmap(G(bus), page, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == G(bus)
 		&& ftruncate(fd, 0) == 0)
 	{
 		PUT(CODE, 0x2039, HI(bus), LO(bus), END);
@@ -538,10 +541,10 @@ static void test_faults(m68k_ctx* ctx)
 	}
 
 	// outside a run the guard is off: a fault of the host reaches the handler that was there before the engine
-	watched = bad;
+	watched = (uintptr_t) G(bad);
 	guard_page(bad);
-	*(volatile uint8_t*) (uintptr_t) bad = 1;
-	check(prev_faults == 1 && prev_fault_address == bad, "a host fault outside a run goes to the previous handler");
+	*(volatile uint8_t*) G(bad) = 1;
+	check(prev_faults == 1 && prev_fault_address == (uintptr_t) G(bad), "a host fault outside a run goes to the previous handler");
 
 	// inside a run, a signal that is not a fault (here one that another thread queues, with the address of a fault in its
 	// siginfo, which one that the kernel raised could not have) goes to the previous handler too, and the run goes on
@@ -609,7 +612,7 @@ int main(void)
 		skipped = 1;
 	}
 	for (size_t i = 0; i < sizeof(bases) / sizeof(bases[0]) && !base; i++)
-		if (map(bases[i], GUEST_SIZE) == (void*) (uintptr_t) bases[i])
+		if (map(bases[i], GUEST_SIZE) == G(bases[i]))
 			base = bases[i];
 	check(base != 0, "mapping the guest memory");
 	if (failures)
@@ -677,12 +680,12 @@ int main(void)
 
 	// a nested run with another block, while the first one waits: it must neither disturb nor depend on the first
 	uint8_t before[sizeof(struct m68k_regs)];
-	memcpy(before, (void*) (uintptr_t) REGS_A, sizeof(before));
+	memcpy(before, G(REGS_A), sizeof(before));
 	PUT(CODE_B, 0x7009, RTS);   // MOVEQ #9,D0; RTS
 	regs_init(REGS_B, CODE_B, STACK_B, 1);
 	ev = m68k_run(ctx, REGS_B, 0);
 	check(ev == M68K_EVENT(M68K_EVENT_RETURN, 0) && d(REGS_B, 0) == 9, "the second block ran to its RETURN");
-	check(memcmp(before, (void*) (uintptr_t) REGS_A, sizeof(before)) == 0, "the second run left the first block intact");
+	check(memcmp(before, G(REGS_A), sizeof(before)) == 0, "the second run left the first block intact");
 	wr32(REGS_A + 64, rd32(a(REGS_A, 7)));   // the caller returns from its native routine
 	wr32(REGS_A + 32 + 4 * 7, a(REGS_A, 7) + 4);
 	ev = m68k_run(ctx, REGS_A, 0);
@@ -711,27 +714,27 @@ int main(void)
 	{
 		for (uint32_t i = 0; i < page / 2; i++)
 			wr16(STUBS_END + 2 * i, ILLEGAL);
-		check(mprotect((void*) (uintptr_t) (STUBS_END + page), page, PROT_NONE) == 0, "unmapping the page after the stubs");
+		check(mprotect(G(STUBS_END + page), page, PROT_NONE) == 0, "unmapping the page after the stubs");
 		PUT(CODE, JMPL, HI(STUBS_END + 2 * (end_stubs - 1)), LO(STUBS_END + 2 * (end_stubs - 1)));
 		regs_init(REGS_A, CODE, STACK_A, 0);
 		check(m68k_run(end_ctx, REGS_A, 0) == M68K_EVENT(M68K_EVENT_NATIVE, end_stubs - 1), "the last stub of the page is native");
 		check(pc(REGS_A) == STUBS_END + 2 * end_stubs, "its pc is the word after it");
 		m68k_destroy(end_ctx);
-		mprotect((void*) (uintptr_t) (STUBS_END + page), page, PROT_READ | PROT_WRITE);
+		mprotect(G(STUBS_END + page), page, PROT_READ | PROT_WRITE);
 	}
 
 	// the low-memory block: a write to 0x180 lands in it, byte for byte big-endian, and page 0 of the host stays unmapped
 	unsigned char vec;
 	errno = 0;
 	check(mincore((void*) 0, 4096, &vec) == -1 && errno == ENOMEM, "host page 0 is unmapped");
-	memset((void*) (uintptr_t) LOWMEM, 0, M68K_LOWMEM_SIZE);
+	memset(G(LOWMEM), 0, M68K_LOWMEM_SIZE);
 	PUT(CODE, 0x21FC, 0x1234, 0x5678, 0x0180,    // MOVE.L #$12345678,($0180).W
 		0x2438, 0x0180,                          // MOVE.L ($0180).W,D2
 		0x11FC, 0x00AB, 0x0173,                  // MOVE.B #$AB,($0173).W
 		JMPL, HI(STUB(0)), LO(STUB(0)));
 	regs_init(REGS_A, CODE, STACK_A, 0);
 	ev = m68k_run(ctx, REGS_A, 0);
-	const uint8_t* low = (const uint8_t*) (uintptr_t) LOWMEM;
+	const uint8_t* low = (const uint8_t*) G(LOWMEM);
 	check(ev == M68K_EVENT(M68K_EVENT_RETURN, 0), "the low-memory program ended");
 	check(low[0x180] == 0x12 && low[0x181] == 0x34 && low[0x182] == 0x56 && low[0x183] == 0x78,
 		"a write to 0x180 lands in the block, big-endian");
@@ -741,9 +744,9 @@ int main(void)
 	check(mincore((void*) 0, 4096, &vec) == -1 && errno == ENOMEM, "host page 0 is still unmapped");
 
 	// reads: 0x1000 of the block, address 0 and the guest's memory above, all big-endian
-	memcpy((void*) (uintptr_t) (LOWMEM + 0x1000), "\xDE\xAD\xBE\xEF", 4);
-	memcpy((void*) (uintptr_t) LOWMEM, "\xA0\xB0\xC0\xD0", 4);
-	memcpy((void*) (uintptr_t) DATA, "\x01\x02\x03\x04", 4);
+	memcpy(G(LOWMEM + 0x1000), "\xDE\xAD\xBE\xEF", 4);
+	memcpy(G(LOWMEM), "\xA0\xB0\xC0\xD0", 4);
+	memcpy(G(DATA), "\x01\x02\x03\x04", 4);
 	PUT(CODE, 0x2038, 0x1000,                                 // MOVE.L ($1000).W,D0
 		0x2239, 0x0000, 0x0000,                               // MOVE.L ($00000000).L,D1
 		0x2439, HI(DATA), LO(DATA),                           // MOVE.L (DATA).L,D2
@@ -754,7 +757,7 @@ int main(void)
 	check(d(REGS_A, 0) == 0xDEADBEEFu, "0x1000 reads back big-endian");
 	check(d(REGS_A, 1) == 0xA0B0C0D0u, "address 0 is the first word of the block");
 	check(d(REGS_A, 2) == 0x01020304u, "the guest's memory reads big-endian");
-	check(memcmp((void*) (uintptr_t) (DATA + 8), "\x0A\x0B\x0C\x0D", 4) == 0, "the guest's memory writes big-endian");
+	check(memcmp(G(DATA + 8), "\x0A\x0B\x0C\x0D", 4) == 0, "the guest's memory writes big-endian");
 
 	// the 68030 and its 68882: FADD.X on registers the block loaded, and an FMOVE.L of an immediate. A 68882 sets FPIAR
 	// only when an exception is enabled in FPCR, so the second run, with FPCR 0, leaves what the block loaded.
@@ -768,16 +771,16 @@ int main(void)
 			0xF200, 0x0422,                                  // FADD.X FP1,FP0
 			JMPL, HI(STUB(0)), LO(STUB(0)));
 		regs_init(REGS_A, CODE, STACK_A, 0);
-		memcpy((void*) (uintptr_t) (REGS_A + 84), three, 12);
-		memcpy((void*) (uintptr_t) (REGS_A + 96), four, 12);
+		memcpy(G(REGS_A + 84), three, 12);
+		memcpy(G(REGS_A + 96), four, 12);
 		// fpcr: INEX2 enabled, or not; double precision, round to zero. fpsr: two accrued exception bits
 		wr32(REGS_A + 180, with_exceptions ? 0x290 : 0x90);
 		wr32(REGS_A + 184, 0x48);
 		wr32(REGS_A + 188, 0xDEAD0000u);
 		m68k_run(ctx, REGS_A, 0);
-		check(memcmp((void*) (uintptr_t) (REGS_A + 84), seven, 12) == 0, "FADD.X FP1,FP0: 3.0 + 4.0 is 7.0 in the block");
-		check(memcmp((void*) (uintptr_t) (REGS_A + 96), four, 12) == 0, "FP1 comes back unchanged");
-		check(memcmp((void*) (uintptr_t) (REGS_A + 108), one, 12) == 0, "FMOVE.L #1,FP2: 1.0 in the block");
+		check(memcmp(G(REGS_A + 84), seven, 12) == 0, "FADD.X FP1,FP0: 3.0 + 4.0 is 7.0 in the block");
+		check(memcmp(G(REGS_A + 96), four, 12) == 0, "FP1 comes back unchanged");
+		check(memcmp(G(REGS_A + 108), one, 12) == 0, "FMOVE.L #1,FP2: 1.0 in the block");
 		check(rd32(REGS_A + 180) == (with_exceptions ? 0x290u : 0x90u), "FPCR goes through the block");
 		check(rd32(REGS_A + 184) == 0x48, "FPSR goes through the block");
 		check(rd32(REGS_A + 188) == (with_exceptions ? CODE + 8 : 0xDEAD0000u),
@@ -829,9 +832,9 @@ int main(void)
 	check(ev == M68K_EVENT(M68K_EVENT_RETURN, 0) && d(REGS_A, 0) == 9, "new registers end a STOP");
 
 	// wrap around 4 GiB: the access at 0xFFFFFFFF goes on at 0, in the low-memory block, and never to the host's 4 GiB
-	if (map(-page, page) == (void*) (uintptr_t) -page)
+	if (map(-page, page) == G(-page))
 	{
-		memset((void*) (uintptr_t) LOWMEM, 0, 4);
+		memset(G(LOWMEM), 0, 4);
 		PUT(CODE, 0x33FC, 0xABCD, 0xFFFF, 0xFFFF,            // MOVE.W #$ABCD,($FFFFFFFF).L
 			0x3639, 0xFFFF, 0xFFFF,                          // MOVE.W ($FFFFFFFF).L,D3
 			0x23FC, 0x1122, 0x3344, 0xFFFF, 0xFFFE,          // MOVE.L #$11223344,($FFFFFFFE).L
@@ -840,11 +843,11 @@ int main(void)
 		regs_init(REGS_A, CODE, STACK_A, 0);
 		ev = m68k_run(ctx, REGS_A, 0);
 		check(ev == M68K_EVENT(M68K_EVENT_RETURN, 0), "the program at the top of memory ended");
-		check(((uint8_t*) 0xFFFFFFFEu)[0] == 0x11 && ((uint8_t*) 0xFFFFFFFEu)[1] == 0x22, "the bytes before the wrap are the guest's");
+		check(((uint8_t*) G(0xFFFFFFFEu))[0] == 0x11 && ((uint8_t*) G(0xFFFFFFFEu))[1] == 0x22, "the bytes before the wrap are the guest's");
 		check(low[0] == 0x33 && low[1] == 0x44, "the bytes after the wrap are the first of the block");
 		check((d(REGS_A, 3) & 0xFFFF) == 0xABCD, "a word read at 0xFFFFFFFF: its high byte from the top, its low byte from 0");
 		check(d(REGS_A, 4) == 0x11223344u, "a long word read at 0xFFFFFFFE");
-		munmap((void*) (uintptr_t) -page, page);
+		munmap(G(-page), page);
 	}
 	else
 	{
@@ -853,10 +856,10 @@ int main(void)
 	}
 
 	// an access across the end of the block: the bytes below 0x10000 are the block's, the others the guest memory's
-	if (map(0x10000, page) == (void*) 0x10000)
+	if (map(0x10000, page) == G(0x10000))
 	{
-		memcpy((void*) (uintptr_t) (LOWMEM + 0xFFFE), "\x11\x22", 2);
-		memcpy((void*) 0x10000, "\x33\x44", 2);
+		memcpy(G(LOWMEM + 0xFFFE), "\x11\x22", 2);
+		memcpy(G(0x10000), "\x33\x44", 2);
 		PUT(CODE, 0x2039, 0x0000, 0xFFFE,                    // MOVE.L ($0000FFFE).L,D0
 			0x23FC, 0xAABB, 0xCCDD, 0x0000, 0xFFFE,          // MOVE.L #$AABBCCDD,($0000FFFE).L
 			0x3239, 0x0000, 0xFFFF,                          // MOVE.W ($0000FFFF).L,D1
@@ -867,9 +870,9 @@ int main(void)
 		m68k_run(ctx, REGS_A, 0);
 		check(d(REGS_A, 0) == 0x11223344u, "a long word read across 0x10000");
 		check(d(REGS_A, 1) == 0xBBCC, "an odd word read across 0x10000");
-		check(low[0xFFFE] == 0xAA && low[0xFFFF] == 0x55 && ((uint8_t*) 0x10000)[0] == 0x66 && ((uint8_t*) 0x10000)[1] == 0xDD,
+		check(low[0xFFFE] == 0xAA && low[0xFFFF] == 0x55 && ((uint8_t*) G(0x10000))[0] == 0x66 && ((uint8_t*) G(0x10000))[1] == 0xDD,
 			"long word and odd word writes across 0x10000");
-		munmap((void*) 0x10000, page);
+		munmap(G(0x10000), page);
 	}
 	else
 	{
@@ -957,13 +960,13 @@ int main(void)
 			wr16(DATA + 8, 0x6500);       // "e\0"
 			const uint32_t tbl = DATA + 16;
 			wr16(tbl + 0, 0xA122);
-			*(uint8_t*) (uintptr_t) (tbl + 2) = M68K_TRACE_STATUS_DARLING;
-			*(uint8_t*) (uintptr_t) (tbl + 3) = M68K_TRACE_TRAP_EXACT;
+			*(uint8_t*) G(tbl + 2) = M68K_TRACE_STATUS_DARLING;
+			*(uint8_t*) G(tbl + 3) = M68K_TRACE_TRAP_EXACT;
 			wr32(tbl + 4, DATA);
 			// Entry with unknown flags (> M68K_TRACE_TRAP_EXACT) must be skipped
 			wr16(tbl + 8, 0xA913);
-			*(uint8_t*) (uintptr_t) (tbl + 10) = M68K_TRACE_STATUS_DARLING;
-			*(uint8_t*) (uintptr_t) (tbl + 11) = 2;
+			*(uint8_t*) G(tbl + 10) = M68K_TRACE_STATUS_DARLING;
+			*(uint8_t*) G(tbl + 11) = 2;
 			wr32(tbl + 12, DATA);
 			m68k_trace_set_traps(t_on, tbl, 2);
 			// Exceeding kMaxTraps (16384) must be rejected without clobbering prior registered traps
