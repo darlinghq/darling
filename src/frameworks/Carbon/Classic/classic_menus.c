@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include "classic_be.h"
 #include "classic_glue.h"
@@ -63,6 +64,9 @@ CLASSIC_LATE(int32_t, GetMenuItemProperty, (void *m, uint16_t item, uint32_t cre
 	(m, item, creator, tag, size, actual, data))
 CLASSIC_LATE(int32_t, SetMenuDefinition, (void *m, const void *spec), (m, spec))
 CLASSIC_LATE(void *, GetResource, (uint32_t type, int16_t id), (type, id))
+CLASSIC_LATE(int16_t, CountResources, (uint32_t type), (type))
+CLASSIC_LATE(void *, GetIndResource, (uint32_t type, int16_t index), (type, index))
+CLASSIC_LATE_VOID(GetResInfo, (void *handle, int16_t *id, uint32_t *type, uint8_t *name), (handle, id, type, name))
 CLASSIC_LATE_VOID(HLock, (void *h), (h))
 CLASSIC_LATE_VOID(HNoPurge, (void *h), (h))
 CLASSIC_LATE_VOID(_HIMenuSetClassicAppleMenu, (uint8_t classic), (classic))
@@ -884,35 +888,67 @@ void classic_menu_SetMenuBar(void *list)
 
 #define MENU(h) void *m = menu_of(h); if (m == NULL) return
 void classic_menu_AppendMenu(void *h, const uint8_t *data) { MENU(h); AppendMenu(m, data); }
-static void strip_resource_name_prefix(void *menu)
+/* The desk accessories of the resource chain. Carbon's AppendResMenu lists no 'DRVR' resources (Mac OS X has no desk
+   accessories), so the classic environment lists them: in alphabetical order, without the unnamed ones and those whose name
+   starts with a period or a percent sign (Inside Macintosh volume I, Menu Manager, AddResMenu), and without the NUL with
+   which a desk accessory's name starts (Inside Macintosh volume I, Desk Manager). */
+static void insert_driver_names(void *menu, uint16_t after)
 {
-	uint16_t i, count = CountMenuItems(menu);
+	enum { MOST = 64 };
+	static const uint8_t placeholder[] = { 1, 'x' };
+	uint8_t name[MOST][256];
+	int16_t total = CountResources(0x44525652u), i;
+	unsigned count = 0, k;
 
-	for (i = 1; i <= count; i++) {
+	for (i = 1; i <= total && count < MOST; i++) {
+		void *resource = GetIndResource(0x44525652u, i);
 		uint8_t text[256] = { 0 };
+		uint32_t type;
+		int16_t id;
+		unsigned skip;
 
-		GetMenuItemText(menu, i, text);
-		if (text[0] > 0 && text[1] == 0) {
-			text[0]--;
-			memmove(text + 1, text + 2, text[0]);
-			SetMenuItemText(menu, i, text);
+		if (resource == NULL)
+			continue;
+		GetResInfo(resource, &id, &type, text);
+		skip = text[0] > 0 && text[1] == 0;
+		if (text[0] == skip || text[1 + skip] == '.' || text[1 + skip] == '%')
+			continue;
+		for (k = count; k > 0; k--) {
+			unsigned n = name[k - 1][0] < text[0] - skip ? name[k - 1][0] : text[0] - skip;
+			int order = strncasecmp((const char *)name[k - 1] + 1, (const char *)text + 1 + skip, n);
+
+			if (order < 0 || (order == 0 && name[k - 1][0] <= text[0] - skip))
+				break;
+			memcpy(name[k], name[k - 1], 256);
 		}
+		name[k][0] = (uint8_t)(text[0] - skip);
+		memcpy(name[k] + 1, text + 1 + skip, name[k][0]);
+		count++;
+	}
+	for (k = 0; k < count; k++) {
+		InsertMenuItem(menu, placeholder, (uint16_t)(after + k));
+		SetMenuItemText(menu, (uint16_t)(after + k + 1), name[k]);
 	}
 }
 
 void classic_menu_AppendResMenu(void *h, uint32_t type)
 {
 	MENU(h);
-	AppendResMenu(m, type);
 	if (type == 0x44525652u)
-		strip_resource_name_prefix(m);
+		insert_driver_names(m, CountMenuItems(m));
+	else
+		AppendResMenu(m, type);
 }
 void classic_menu_InsertResMenu(void *h, uint32_t type, int16_t after)
 {
+	uint16_t count;
+
 	MENU(h);
-	InsertResMenu(m, type, (uint16_t)after);
+	count = CountMenuItems(m);
 	if (type == 0x44525652u)
-		strip_resource_name_prefix(m);
+		insert_driver_names(m, after < 0 ? 0 : (uint16_t)after < count ? (uint16_t)after : count);
+	else
+		InsertResMenu(m, type, (uint16_t)after);
 }
 void classic_menu_InsertMenuItem(void *h, const uint8_t *text, int16_t after) { MENU(h); InsertMenuItem(m, text, (uint16_t)after); }
 void classic_menu_DeleteMenuItem(void *h, int16_t item) { MENU(h); DeleteMenuItem(m, (uint16_t)item); }
