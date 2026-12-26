@@ -300,12 +300,16 @@ void			AUElement::SaveState(CFMutableDataRef data)
 
 //_____________________________________________________________________________
 //
-const UInt8 *	AUElement::RestoreState(const UInt8 *state)
+// Returns the byte after the parameters, or NULL if they do not end by `end`.
+const UInt8 *	AUElement::RestoreState(const UInt8 *state, const UInt8 *end)
 {
 	union FloatInt32 { UInt32 i; AudioUnitParameterValue f; };
 	const UInt8 *p = state;
+	if (static_cast<size_t>(end - p) < sizeof(UInt32)) return NULL;
 	UInt32 nparams = CFSwapInt32BigToHost(*(UInt32 *)p);
 	p += sizeof(UInt32);
+	// Divide, as nparams entries can be more bytes than size_t holds.
+	if (nparams > static_cast<size_t>(end - p) / (sizeof(AudioUnitParameterID) + sizeof(AudioUnitParameterValue))) return NULL;
 	
 	for (UInt32 i = 0; i < nparams; ++i) {
 		struct {
@@ -507,7 +511,8 @@ bool	AUScope::RestoreElementNames (CFDictionaryRef& inNameDict)
 	for (int i = 0; i < dictSize; i++)
 	{
 		unsigned int intKey = 0;
-		CFStringGetCString (keys[i], string, 32, kCFStringEncodingASCII);
+		// A key that does not convert would leave the previous one in `string`.
+		if (!CFStringGetCString (keys[i], string, 32, kCFStringEncodingASCII)) continue;
 		int result = sscanf (string, "%u", &intKey);
         // check if sscanf succeeded and element index is less than max elements.
 		if (result && UInt32(intKey) < maxElNum)
@@ -544,11 +549,15 @@ void    AUScope::SaveState(CFMutableDataRef data)
     }
 }
 
-const UInt8 *	AUScope::RestoreState(const UInt8 *state)
+// Restores one element, or with `apply` false only checks that its parameters are all there. Returns the byte after
+// them, or NULL if they do not end by `end`.
+const UInt8 *	AUScope::RestoreState(const UInt8 *state, const UInt8 *end, bool apply)
 {
     const UInt8 *p = state;
+    // The element index and the number of parameters.
+    if (static_cast<size_t>(end - p) < 2 * sizeof(UInt32)) return NULL;
     UInt32 elementIdx = CFSwapInt32BigToHost(*(UInt32 *)p);	p += sizeof(UInt32);
-    AUElement *element = GetElement(elementIdx);
+    AUElement *element = apply ? GetElement(elementIdx) : NULL;
     if (!element) {
         struct {
             AudioUnitParameterID		paramID;
@@ -557,9 +566,10 @@ const UInt8 *	AUScope::RestoreState(const UInt8 *state)
         UInt32 nparams = CFSwapInt32BigToHost(*(UInt32 *)p);
         p += sizeof(UInt32);
         
+        if (nparams > static_cast<size_t>(end - p) / sizeof(entry)) return NULL;
         p += nparams * sizeof(entry);
     } else
-        p = element->RestoreState(p);
+        p = element->RestoreState(p, end);
     
     return p;
 }

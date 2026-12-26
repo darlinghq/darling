@@ -194,6 +194,13 @@ void *at_encoder_get_block_address(const at_encoder_t encoder, at_size_t texelPo
 	return ate::blockAddress(codecOf(encoder), texelPosition, imageSize, blockInfo);
 }
 
+// Private, so not in the header. GUESS: a hint about which processor features to use. Nothing here depends on it, and
+// the arguments, which are unknown (an encoder and a mask, or only a mask), are not touched.
+extern "C" long at_encoder_set_capabilities_mask(void *)
+{
+	return 0;
+}
+
 uint32_t at_encoder_get_version(void)
 {
 	return ate::kVersion;

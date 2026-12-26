@@ -50,6 +50,10 @@ NSString *const kCIImageColorSpace = @"CIImageColorSpace";
 /* The pixels are copied, so the buffer can be reused at once. The image is in the generic RGB space: the
    pixel buffer's own colour attachments are not read. */
 - (instancetype) initWithCVPixelBuffer: (CVPixelBufferRef) pixelBuffer {
+#if defined(__ppc__)
+    [self release];
+    return nil;
+#else
     if (pixelBuffer == NULL || CVPixelBufferGetPixelFormatType(pixelBuffer) != kCVPixelFormatType_32BGRA) {
         [self release];
         return nil;
@@ -73,8 +77,11 @@ NSString *const kCIImageColorSpace = @"CIImageColorSpace";
     self = [self initWithCGImage: image];
     CGImageRelease(image);
     return self;
+#endif
 }
 
+// There is no IOSurface framework for ppc (it came with 10.6).
+#ifndef __ppc__
 + (CIImage *) imageWithIOSurface: (IOSurfaceRef) surface {
     return [[[self alloc] initWithIOSurface: surface options: nil] autorelease];
 }
@@ -141,6 +148,7 @@ NSString *const kCIImageColorSpace = @"CIImageColorSpace";
     CGImageRelease(image);
     return self;
 }
+#endif
 
 + (CIImage *) imageWithContentsOfURL: (NSURL *) url {
     return [[[self alloc] initWithContentsOfURL: url] autorelease];

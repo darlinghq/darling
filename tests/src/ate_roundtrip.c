@@ -15,6 +15,9 @@
 
 static int failures;
 
+/* private; its arguments are a guess */
+extern long at_encoder_set_capabilities_mask(void *);
+
 #define CHECK(x) do { if (!(x)) { failures++; printf("line %d: %s\n", __LINE__, #x); } } while (0)
 
 #define W 70
@@ -108,6 +111,9 @@ int main(void)
 	CHECK(at_encoder_decompress_texels(encoder, &buffer, &region, at_flags_default) == at_error_invalid_source_data);
 	region.validSize.x = 0;
 	CHECK(at_encoder_decompress_texels(encoder, &buffer, &region, at_flags_default) == at_error_invalid_parameter);
+	/* an encoder and a mask are both accepted, and neither is dereferenced */
+	CHECK(at_encoder_set_capabilities_mask(encoder) == 0);
+	CHECK(at_encoder_set_capabilities_mask((void *) ~0ul) == 0);
 	os_release(encoder);
 
 	printf("%s\n", failures ? "FAIL" : "PASS");
