@@ -9,5 +9,5 @@ SRC="${DMAC_SRC:-$HERE}"
 if grep -n '#[[:space:]]*include[[:space:]]*<mach-o/' "$SRC"/*.[ch]; then echo "FAIL: <mach-o/*.h> is not allowed in dmac"; exit 1; fi
 mkdir -p "$OUT"
 clang -std=gnu11 -Wall -Wextra -Werror -O2 -I"$SRC" -I"$REPO/src/startup/mldr" -DDMAC_DEFAULT_ENGINES="\"${DMAC_ENGINES_DEFAULT:-$REPO/build-macos}\"" \
-	"$SRC/dmac.c" "$SRC/dmac_pick.c" "$REPO/src/startup/mldr/fat_slice.c" -o "$OUT/dmac"
+	"$SRC/dmac.c" "$SRC/dmac_pick.c" "$SRC/dmac_bundle.c" "$REPO/src/startup/mldr/fat_slice.c" -o "$OUT/dmac"
 echo "$OUT/dmac"

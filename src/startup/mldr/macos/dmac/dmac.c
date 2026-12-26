@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// dmac run: reads the Mach-O slices of PROG, picks the engine, and execs it (same PID, engine status is ours).
+// dmac run: reads the Mach-O slices of PROG (or of a .app bundle's executable), picks the engine, and execs it
+// (same PID, engine status is ours).
+#include "dmac_bundle.h"
 #include "dmac_pick.h"
 #include "fat_slice.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,7 +17,7 @@
 #define DMAC_DEFAULT_ENGINES "build-macos"
 #endif
 
-enum { E_USAGE = 64, E_UNRUNNABLE = 65, E_MALFORMED = 66, E_NO_ENGINE = 67, E_NO_PROG = 68, E_EXEC = 69 };
+enum { E_USAGE = 64, E_UNRUNNABLE = 65, E_MALFORMED = 66, E_NO_ENGINE = 67, E_NO_PROG = 68, E_EXEC = 69, E_BUNDLE = 71 }; // 70 is the engines' own fault status
 
 static int die(int code, const char *fmt, const char *a, const char *b)
 {
@@ -54,6 +57,11 @@ int main(int argc, char **argv)
 	}
 	if (i >= argc) return usage("missing PROG");
 	const char *prog = argv[i];
+	char exe[PATH_MAX], why[PATH_MAX + 256];
+	if (dmac_is_bundle(prog)) {
+		if (dmac_bundle_resolve(prog, exe, sizeof exe, why, sizeof why)) return die(E_BUNDLE, "%s%s", why, "");
+		prog = argv[i] = exe;
+	}
 
 	int fd = open(prog, O_RDONLY);
 	struct stat st;
