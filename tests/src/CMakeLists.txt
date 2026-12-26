@@ -39,6 +39,19 @@ endforeach()
 darling_guest_test(quartzcore_shape_layer_render LIBRARIES QuartzCore CoreGraphics CoreFoundation)
 darling_guest_test(quartzcore_render_in_context_flipped LIBRARIES QuartzCore CoreGraphics CoreFoundation)
 
+# Foundation: NSDecimal arithmetic and scanning, from the foundation submodule's tests
+set(nsdecimal_test "${CMAKE_SOURCE_DIR}/src/external/foundation/tests/nsdecimal-arithmetic.m")
+foreach (arch IN ITEMS x86_64 i386)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+		continue()
+	endif()
+	set(target foundation_nsdecimal_arithmetic_${arch})
+	add_darling_executable(${target} ARCHS ${arch} SOURCES "${nsdecimal_test}")
+	target_link_libraries(${target} objc Foundation)
+	add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+endforeach()
+
 # OpenGL
 darling_guest_test(opengl_iosurface_cpu_writes DISPLAY LIBRARIES OpenGL IOSurface CoreFoundation)
 
