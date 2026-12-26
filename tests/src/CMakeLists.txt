@@ -416,6 +416,10 @@ endif()
 
 # No data section of a system image lies inside one word (conservative garbage collectors)
 darling_guest_test(image_data_sections_words ARCHS i386)
+# AppKit: a Cocoa window's WindowRef works with AGL
+darling_guest_test(appkit_window_ref DISPLAY LIBRARIES Cocoa Carbon AGL OpenGL CoreGraphics)
+# CoreGraphics: windows that own each other do not end the connection to the window system
+darling_guest_test(cgs_window_owner_cycle DISPLAY LIBRARIES CoreGraphics CoreFoundation)
 # The Swift API of UIKit. Each test is a program with its statements at the top level.
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET UIKitCore AND "x86_64" IN_LIST DARLING_ARCHS)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")

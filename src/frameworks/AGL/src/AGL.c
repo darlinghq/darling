@@ -47,6 +47,7 @@
 
 // The window server window behind a Carbon window (HIToolbox)
 CGSWindowID _HIWindowGetCGSWindowID(WindowRef window);
+CGPoint _HIWindowGetSurfaceOrigin(WindowRef window);
 
 static __thread GLenum t_error = AGL_NO_ERROR;
 // The AGL context of the CGL context current on the thread
@@ -632,7 +633,8 @@ static CGRect surfaceArea(AGLContext ctx)
 			ctx->bufferRect[2], ctx->bufferRect[3]);
 		area = CGRectIntersection(buffer, area);
 	}
-	return area;
+	CGPoint origin = _HIWindowGetSurfaceOrigin(ctx->window);
+	return CGRectIsNull(area) ? area : CGRectOffset(area, origin.x, origin.y);
 }
 
 // Puts the surface where the drawable is now: its bounds are those of the area, and it is shown unless the area is
