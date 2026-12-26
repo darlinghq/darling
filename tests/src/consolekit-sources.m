@@ -1,4 +1,4 @@
-// ConsoleKit calls an application makes while it builds a list of sources and a filter bar: message type
+// ConsoleKit calls Console makes while it builds its sources list and filter bar: message type
 // names, filters, the shared file system, the device manager and directory observers.
 // Build against Foundation, AppKit and ConsoleKit.
 #import <AppKit/AppKit.h>
@@ -53,7 +53,7 @@ int main(void)
 {
 	setvbuf(stdout, NULL, _IONBF, 0);
 	@autoreleasepool {
-		// A filter bar asks for types 4 and 5, then makes type-7 filters from the names.
+		// Console's filter bar asks for types 4 and 5, then makes type-7 filters from the names.
 		NSString *error = [CSKMessage localizedMessageTypeNameForType:4];
 		NSString *fault = [CSKMessage localizedMessageTypeNameForType:5];
 		CHECK([error isEqual:@"error"] && [fault isEqual:@"fault"], "message type names");

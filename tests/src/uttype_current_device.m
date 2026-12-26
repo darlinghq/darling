@@ -1,5 +1,5 @@
 // Clean-room regression test for +[UTType _typeOfCurrentDevice]
-// (private selector that applications call).
+// (private selector observed in a runtime exception on System Information).
 // Build: clang -framework Foundation -fno-objc-arc tests/src/uttype_current_device.m
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
