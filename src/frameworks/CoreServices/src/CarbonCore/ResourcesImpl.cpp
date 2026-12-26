@@ -273,7 +273,6 @@ void Resources::loadResources(const uint8_t* mem, size_t length)
 			typeData.resources.emplace_back(std::make_unique<ResourceData>(std::move(res)));
 			ResourceData* entry = typeData.resources.back().get();
 			typeData.idMap.emplace(entry->id, entry);
-			typeData.nameMap.emplace(entry->name, entry);
 		}
 		// A resource has no handle until the first Get...Resource() asks for it (see ResourceData::getHandle())
 		m_resourceTypes.emplace(type, std::move(typeData));
@@ -310,7 +309,6 @@ void Resources::add(ResType type, ResID id, const char* name, Handle data)
 
 	ResourceData* rdPtr = itType->second.resources.back().get();
 	itType->second.idMap.insert({ id, rdPtr });
-	itType->second.nameMap.insert({ name, rdPtr });
 	m_handleMap.insert({ data, rdPtr });
 }
 
@@ -328,7 +326,6 @@ bool Resources::remove(Handle data)
 		return false;
 
 	itType->second.idMap.erase(removed->id);
-	itType->second.nameMap.erase(removed->name);
 	removed->releaseHandle(false);
 
 	auto& resources = itType->second.resources;
@@ -366,7 +363,6 @@ void Resources::addMissingResourcesFrom(Resources& fallback)
 			entry->parent = this;
 			typeData.resources.push_back(std::move(resource));
 			typeData.idMap.emplace(entry->id, entry);
-			typeData.nameMap.emplace(entry->name, entry);
 		}
 	}
 }

@@ -1223,18 +1223,7 @@ void SetResInfo(Handle res, ResID theID, ConstStr255Param name)
 
 	// Pascal string
 	std::string cname((char*) &name[1], name[0]);
-	if (data->name != cname)
-	{
-		auto it = resources->data().find(data->type);
-		if (it != resources->data().end())
-		{
-			Resources::ResourceTypeData& rtd = it->second;
-			rtd.nameMap.erase(data->name);
-			rtd.nameMap.insert({ cname, data });
-		}
-
-		data->name = cname;
-	}
+	data->name = cname;
 }
 
 void SetResAttrs(Handle res, ResAttributes attrs)
@@ -1344,44 +1333,9 @@ static std::unordered_map<ResID,Resources::ResourceData*>& resourcesOfTypeMap(Re
 	return rv;
 }
 
-static std::unordered_map<std::string,Resources::ResourceData*> resourcesOfTypeNameMapCache;
-static ResType resourcesOfTypeNameMapCacheType = -1;
-static std::unordered_map<std::string,Resources::ResourceData*>& resourcesOfTypeNameMap(ResType type)
-{
-	std::unordered_map<std::string,Resources::ResourceData*>& rv = resourcesOfTypeNameMapCache;
-
-	if (resourcesOfTypeNameMapCacheType != type)
-	{
-		rv.clear();
-		for (auto const& [refNum, resources] : chainSnapshot())
-		{
-			auto it = resources->data().find(type);
-			if (it == resources->data().end())
-				continue;
-
-			rv.insert(it->second.nameMap.begin(), it->second.nameMap.end());
-		}
-
-		resourcesOfTypeNameMapCacheType = type;
-	}
-
-	return rv;
-}
-
-// The way the Resource Manager compares resource names. In Mac OS X it is exact: the documentation of GetNamedResource says that
-// the names are case-sensitive, and that was observed on macOS 10.14.4 and 26.7.3 (an exact name finds the resource, the same
-// name in other case or without its accent does not; tier 2, tests/src/carboncore_named_resource_case.c).
-// The Resource Manager of Mac OS 7 to 9, which classic programs were written for, ignored case and kept the diacritical marks
-// apart (Inside Macintosh: More Macintosh Toolbox, "Resource Manager": "When comparing resource names, the Resource Manager ignores
-// case (but does not ignore diacritical marks)"; Inside Macintosh Volume I, p. I-119). A classic program is told by the launcher of
-// classic programs (LaunchCFMApp), through __ResourceManagerUseClassicNames, and its calls then find a name that differs only in
-// case when no name is the exact one. The exact name always wins, so a program that has both names is not affected.
-static std::atomic<bool> g_classicNames { false };
-
-extern "C" void __ResourceManagerUseClassicNames(Boolean on)
-{
-	g_classicNames = on;
-}
+// The Resource Manager ignores case when it compares resource names, but not diacritical marks (Inside Macintosh: More Macintosh Toolbox,
+// "Resource Manager"), and of several names that are the same in this way the first one of the file is found, even when a later one is
+// exactly the name. Observed on macOS 10.14.4 (i386 and x86_64) and 26.7.3, tier 2. Test: tests/src/carboncore_named_resource_case.c
 
 // The Mac Roman letter, in upper case, that a character stands for: the ASCII letters, and the letters of the Latin alphabets
 // that Mac Roman has in both cases.
@@ -1417,19 +1371,20 @@ static bool namesEqualIgnoringCase(const std::string& a, const std::string& b)
 	return true;
 }
 
-// The entry of a map of resource names for a name: the exact one, or for a classic program one that differs only in case.
-template <class Map> static typename Map::const_iterator findResourceName(const Map& names, const std::string& name)
+// The resource of a file with a type and a name, or a null pointer
+static Resources::ResourceData* findNamedResource(Resources& file, ResType type, ConstStr255Param name)
 {
-	auto it = names.find(name);
+	const std::string wanted((const char*) &name[1], name[0]);
+	auto it = file.data().find(type);
 
-	if (it != names.end() || !g_classicNames)
-		return it;
-	for (it = names.begin(); it != names.end(); ++it)
+	if (it == file.data().end())
+		return nullptr;
+	for (auto const& resource : it->second.resources)
 	{
-		if (namesEqualIgnoringCase(it->first, name))
-			break;
+		if (namesEqualIgnoringCase(resource->name, wanted))
+			return resource.get();
 	}
-	return it;
+	return nullptr;
 }
 
 ResourceCount CountResources(ResType type)
@@ -1575,18 +1530,16 @@ Handle GetNamedResource(ResType type, ConstStr255Param name)
 {
 	ensureAppResourceFile();
 	std::unique_lock<std::mutex> l(g_resourcesLock);
-	auto& allRes = resourcesOfTypeNameMap(type);
-
-	std::string cname((char*) &name[1], name[0]);
-	auto it = findResourceName(allRes, cname);
-	if (it == allRes.end())
+	for (auto const& [refNum, resources] : chainSnapshot())
 	{
-		g_lastError = resNotFound;
-		return nullptr;
+		if (Resources::ResourceData* found = findNamedResource(*resources, type, name))
+		{
+			g_lastError = noErr;
+			return found->getHandle();
+		}
 	}
-
-	g_lastError = noErr;
-	return it->second->getHandle();
+	g_lastError = resNotFound;
+	return nullptr;
 }
 
 Handle Get1NamedResource(ResType type, ConstStr255Param name)
@@ -1600,23 +1553,9 @@ Handle Get1NamedResource(ResType type, ConstStr255Param name)
 		return nullptr;
 	}
 
-	auto itType = g_currentResources->data().find(type);
-	if (itType == g_currentResources->data().end())
-	{
-		g_lastError = resNotFound;
-		return nullptr;
-	}
-
-	std::string cname((char*) &name[1], name[0]);
-	auto it = findResourceName(itType->second.nameMap, cname);
-	if (it == itType->second.nameMap.end())
-	{
-		g_lastError = resNotFound;
-		return nullptr;
-	}
-
-	g_lastError = noErr;
-	return it->second->getHandle();
+	Resources::ResourceData* found = findNamedResource(*g_currentResources, type, name);
+	g_lastError = found ? noErr : resNotFound;
+	return found ? found->getHandle() : nullptr;
 }
 
 ResFileAttributes GetResFileAttrs(ResFileRefNum refNum)
@@ -1674,8 +1613,6 @@ static void clearCaches()
 	resourcesOfTypeMapCacheType = -1;
 	resourcesOfTypeCache.clear();
 	resourcesOfTypeCacheType = -1;
-	resourcesOfTypeNameMapCache.clear();
-	resourcesOfTypeNameMapCacheType = -1;
 	allTypesCache.clear();
 }
 
