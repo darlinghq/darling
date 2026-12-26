@@ -851,6 +851,12 @@ darling_add_stub_pch()
 add_subdirectory(frameworks)
 add_subdirectory(private-frameworks)
 
+if (COMPONENT_gui_stubs)
+	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "gui_stubs")
+
+	darling_add_unit(libnfshared libnfshared)
+endif()
+
 # The guest tests of tests/src, after the frameworks they link
 if (ENABLE_TESTS)
 	add_subdirectory("${CMAKE_SOURCE_DIR}/tests/src" "${CMAKE_BINARY_DIR}/tests/src")

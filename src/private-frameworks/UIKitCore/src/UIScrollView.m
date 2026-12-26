@@ -588,7 +588,9 @@ static void setIndicatorOpacity(CALayer *layer, float opacity, NSTimeInterval du
 	[self _followSafeArea];
 	/* Constraints on the content guide give the size of the content. */
 	CGSize content = [_contentGuide layoutFrame].size;
-	if (content.width > 0 || content.height > 0)
+	/* Table and collection views size their content themselves (observed on macOS 26.7.3). */
+	if ((content.width > 0 || content.height > 0) && ![self isKindOfClass:[UITableView class]]
+	        && ![self isKindOfClass:[UICollectionView class]])
 		[self setContentSize:content];
 	if (_refreshControl != nil) {
 		CGRect bounds = [self bounds];
@@ -602,6 +604,38 @@ static void setIndicatorOpacity(CALayer *layer, float opacity, NSTimeInterval du
 }
 
 #pragma mark - Layout guides
+
+static BOOL isEdgeAttribute(NSInteger attribute)
+{
+	switch (attribute) {
+		case NSLayoutAttributeLeft: case NSLayoutAttributeRight: case NSLayoutAttributeTop: case NSLayoutAttributeBottom:
+		case NSLayoutAttributeLeading: case NSLayoutAttributeTrailing:
+			return YES;
+		default:
+			return NO;
+	}
+}
+
+/* Between a scroll view's edges and its content, the edges are those of the content, so that
+ * the content's constraints give the content size; centre, width and height stay those of the
+ * view (Auto Layout Guide, "Working with Scroll Views"; the centre observed on macOS 26.7.3). The layout engine asks which item an edge
+ * stands for; the guide it gets has to be there before the pass. */
+- (void)addConstraint:(NSLayoutConstraint *)constraint
+{
+	if (([constraint firstItem] == self && isEdgeAttribute([constraint firstAttribute]) && [constraint secondItem] != nil)
+	        || ([constraint secondItem] == self && isEdgeAttribute([constraint secondAttribute])))
+		[self contentLayoutGuide];
+	[super addConstraint:constraint];
+}
+
+- (id)_layoutItemForAttribute:(NSInteger)attribute inConstraintWithItem:(id)other
+{
+	UIView *view = [other isKindOfClass:[UILayoutGuide class]] ? [(UILayoutGuide *)other owningView] : other;
+	if (_contentGuide != nil && isEdgeAttribute(attribute) && view != self && [view isKindOfClass:[UIView class]]
+	        && [view isDescendantOfView:self])
+		return _contentGuide;
+	return self;
+}
 
 - (UILayoutGuide *)contentLayoutGuide
 {
