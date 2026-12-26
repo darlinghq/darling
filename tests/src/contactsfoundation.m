@@ -34,11 +34,39 @@ static const char *const kTail = "/ContactsFoundation.framework/Versions/A/Conta
 static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 / 1.0.0 */
 
 static const char *const kExpectedSyms[] = {
-	"_OBJC_CLASS_$_CNACAccountProvider", "_OBJC_CLASS_$_CNAbsoluteTimestamped", "_OBJC_CLASS_$_CNApplicationProxy", "_OBJC_CLASS_$_CNArchiver",
-	"_OBJC_CLASS_$_CNAsynchronousCacheEntry", "_OBJC_CLASS_$_CNAsynchronousCacheEntryDelegateObservable", "_OBJC_CLASS_$_CNAtomicToggle",
-	"_OBJC_CLASS_$_CNAtomicUnsignedIntegerGenerator", "_OBJC_CLASS_$_CNAuditToken", "_OBJC_CLASS_$_CNAuditTokenUtilities",
-	"_OBJC_CLASS_$_CNAuthorizationContext", "_OBJC_CLASS_$_CNAuthorizationContextTestDouble", "_OBJC_CLASS_$_CNBehaviorSubject",
-	"_OBJC_CLASS_$_CNBinarySemaphoreLock", "_OBJC_CLASS_$_CNBlockCountingSchedulerDecorator", "_OBJC_CLASS_$_CNBootSession", "_OBJC_CLASS_$_CNBugCapture",
+	"_ABImageDirectoryPathComponent", "_ABMetadataDirectoryPathComponent", "_ABSourcesDirectoryPathComponent", "_CNApplicationProxyActivityTypesKey",
+	"_CNApplicationProxyApplicationIdentifierKey", "_CNApplicationProxyLocalizedNameKey", "_CNApplicationProxyTeamIdentifierKey",
+	"_CNBootSessionInvalidUUID", "_CNContactsFoundationErrorDomain", "_CNContactsFoundationUnderlyingExceptionKey", "_CNDatabaseDirectoryKey",
+	"_CNDefaultsCountryCodeKey", "_CNDefaultsDebugDescriptionObfuscation", "_CNDefaultsFilteredAccountsAndContainersKey",
+	"_CNDefaultsNewContactNameOrderKey", "_CNDefaultsSortingFormatKey", "_CNDowntimeWhitelistAllowed", "_CNDowntimeWhitelistDisallowed",
+	"_CNEmptyRangeDescription", "_CNEncryptionKeyPronounsLabel", "_CNEntitlementNameAvatarStoreAccess", "_CNEntitlementNameContactsDatabaseForceOOP",
+	"_CNEntitlementNameContactsDatabaseInProcess", "_CNEntitlementNameContactsFrameworkSPI", "_CNEntitlementNameContactsInternalPrivateAccessDonor",
+	"_CNEntitlementNameContactsNoteAccess", "_CNEntitlementNameContactsServiceProxyConfigurable", "_CNEntitlementNameContactsUIFrameworkSPI",
+	"_CNEntitlementNameCoreDataDatabaseInProcess", "_CNEntitlementNameCoreDuetAccess", "_CNEntitlementNameDisableRemoteDatabaseAccess",
+	"_CNEntitlementNameFindMyLocateFriendshipService", "_CNEntitlementNameGeminiInProcess", "_CNEntitlementNameLaunchServicesAccess",
+	"_CNEntitlementNameSettingsPrivateAccessReset", "_CNEntitlementNameTCCAllow", "_CNEntitlementNameTCCAllowOrRegionalPrompt",
+	"_CNEntitlementNameTCCAllowOrRegionalPromptOverridable", "_CNEntitlementNameTCCAllowOverridable", "_CNEntitlementNameTCCCoupledProcess",
+	"_CNEntitlementNameTCCKillProcessOnAuthChange", "_CNEntitlementNameTCCUncoupledProcess", "_CNFAAgeKey", "_CNFAAltDSIDKey", "_CNFAAppleIdKey",
+	"_CNFADSIDKey", "_CNFAFirstNameKey", "_CNFAHasAskToBuyEnabledKey", "_CNFAHasLinkedITunesAccountKey", "_CNFAHasParentalControlsEnabledKey",
+	"_CNFAHashedDSIDKey", "_CNFAITunesAccountDSIDKey", "_CNFAITunesAccountUsernameKey", "_CNFAInviteEmailKey", "_CNFAIsChildAccountKey", "_CNFAIsMeKey",
+	"_CNFAIsOrganizerKey", "_CNFAIsParentKey", "_CNFAJoinedDateKey", "_CNFALastNameKey", "_CNFAMemberTypeAdult", "_CNFAMemberTypeChild",
+	"_CNFAMemberTypeDisplayStringKey", "_CNFAMemberTypeStringKey", "_CNFAMemberTypeTeen", "_CNFAMemberTypeUnknown", "_CNFAStatusStringKey",
+	"_CNNotFoundRangeDescription", "_CNObserverProtocolExceptionErrorKey", "_CNObserverProtocolExceptionNullMarker",
+	"_CNObserverProtocolExceptionResultKey", "_CNObserverProtocolExceptionStateKey", "_CNPathComponentAddressBook", "_CNPathComponentAddressBookFilename",
+	"_CNPathComponentApplicationSupport", "_CNPathComponentCardDAV", "_CNPathComponentContacts", "_CNPathComponentLogs", "_CNPathComponentSources",
+	"_CNPostalAddressFormatsLocalizableCountryNameKey", "_CNPostalAddressFormatsLocalizablePhoneticCountryNameKey", "_CNPostalAddressStringTokenCity",
+	"_CNPostalAddressStringTokenCountry", "_CNPostalAddressStringTokenISOCountryCode", "_CNPostalAddressStringTokenPostalCode",
+	"_CNPostalAddressStringTokenState", "_CNPostalAddressStringTokenStreetAddress", "_CNPostalAddressStringTokenSubAdministrativeArea",
+	"_CNPostalAddressStringTokenSublocality", "_CNSenderProcessIDKey", "_CNSenderProcessNameKey", "_CNSocialProfileServiceFacebook",
+	"_CNSocialProfileServiceFlickr", "_CNSocialProfileServiceLinkedIn", "_CNSocialProfileServiceMySpace", "_CNSocialProfileServiceSinaWeibo",
+	"_CNSocialProfileServiceSkype", "_CNSocialProfileServiceTencentWeibo", "_CNSocialProfileServiceTwitter", "_CNSocialProfileServiceYelp",
+	"_CNSocialProfileSyntheticURIScheme", "_CNSwizzleNilResultsDefaultsKey", "_CNThrowOnProtocolViolationsDefaultsKey", "_CNTimestampedTimestampKey",
+	"_CNTimestampedValueKey", "_CNUserUIDKey", "_CNWatchdogEventSuggestionsTimeout", "_OBJC_CLASS_$_CNACAccountProvider",
+	"_OBJC_CLASS_$_CNAbsoluteTimestamped", "_OBJC_CLASS_$_CNApplicationProxy", "_OBJC_CLASS_$_CNArchiver", "_OBJC_CLASS_$_CNAsynchronousCacheEntry",
+	"_OBJC_CLASS_$_CNAsynchronousCacheEntryDelegateObservable", "_OBJC_CLASS_$_CNAtomicToggle", "_OBJC_CLASS_$_CNAtomicUnsignedIntegerGenerator",
+	"_OBJC_CLASS_$_CNAuditToken", "_OBJC_CLASS_$_CNAuditTokenUtilities", "_OBJC_CLASS_$_CNAuthorizationContext",
+	"_OBJC_CLASS_$_CNAuthorizationContextTestDouble", "_OBJC_CLASS_$_CNBehaviorSubject", "_OBJC_CLASS_$_CNBinarySemaphoreLock",
+	"_OBJC_CLASS_$_CNBlockCountingSchedulerDecorator", "_OBJC_CLASS_$_CNBootSession", "_OBJC_CLASS_$_CNBugCapture",
 	"_OBJC_CLASS_$_CNCFPreferencesPrimitiveUserDefaults", "_OBJC_CLASS_$_CNCache", "_OBJC_CLASS_$_CNCallStackRecordingSchedulerDecorator",
 	"_OBJC_CLASS_$_CNCancelationToken", "_OBJC_CLASS_$_CNChildDelegateAccountsStore", "_OBJC_CLASS_$_CNClientLoggingIdentifier",
 	"_OBJC_CLASS_$_CNCoalescingSchedulerDecorator", "_OBJC_CLASS_$_CNCoalescingTimer", "_OBJC_CLASS_$_CNCollation",
@@ -269,11 +297,74 @@ static const char *const kExpectedSyms[] = {
 	"_OBJC_METACLASS_$__StandardPostalAddressLocalizer", "_OBJC_METACLASS_$__TtC18ContactsFoundation10BugCapture",
 	"_OBJC_METACLASS_$__TtC18ContactsFoundation13CNDataEncoder", "_OBJC_METACLASS_$__TtC18ContactsFoundation15CNDataEncryptor",
 	"_OBJC_METACLASS_$__TtC18ContactsFoundation16CNKeychainFacade", "_OBJC_METACLASS_$__TtC18ContactsFoundation16CNKeychainResult",
-	"_OBJC_METACLASS_$__TtC18ContactsFoundation26CNKeychainFacadeTestDouble",
+	"_OBJC_METACLASS_$__TtC18ContactsFoundation26CNKeychainFacadeTestDouble", "___CNDateComponentCalendarIdentifier", "___CNDateComponentDay",
+	"___CNDateComponentEra", "___CNDateComponentMonth", "___CNDateComponentYear", "___CNIsLeapMonthKey", "_kCNACAccountPropertyAppleAccountAppleID",
+	"_kCNACAccountPropertyAppleAccountAppleIDAliases", "_kCNACAccountPropertyPrimaryAccount", "_kDAAccountPrincipalPath", "_kDACardDAVAccountAltDSID",
+	"_kDACardDAVAccountAppleID", "_kDACardDAVAccountDSID",
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
-	
+	{"ABImageDirectoryPathComponent", "Images"}, {"ABMetadataDirectoryPathComponent", "Metadata"}, {"ABSourcesDirectoryPathComponent", "Sources"},
+	{"CNApplicationProxyActivityTypesKey", "activityTypes"}, {"CNApplicationProxyApplicationIdentifierKey", "applicationIdentifier"},
+	{"CNApplicationProxyLocalizedNameKey", "localizedName"}, {"CNApplicationProxyTeamIdentifierKey", "teamIdentifier"},
+	{"CNBootSessionInvalidUUID", "ERROR-FETCHING-BOOT-UUID"}, {"CNContactsFoundationErrorDomain", "CNContactsFoundationErrorDomain"},
+	{"CNContactsFoundationUnderlyingExceptionKey", "com.apple.contacts.underlying-exception"}, {"CNDatabaseDirectoryKey", "kABDatabaseDirectory"},
+	{"CNDefaultsCountryCodeKey", "ABDefaultAddressCountryCode"}, {"CNDefaultsDebugDescriptionObfuscation", "CNDefaultsDebugDescriptionObfuscation"},
+	{"CNDefaultsFilteredAccountsAndContainersKey", "CNDefaultsFilteredAccountsAndContainersKey"},
+	{"CNDefaultsNewContactNameOrderKey", "ABNewContactNameDisplay"}, {"CNDefaultsSortingFormatKey", "ABNameSortingFormat"},
+	{"CNDowntimeWhitelistAllowed", "true"}, {"CNDowntimeWhitelistDisallowed", "false"}, {"CNEmptyRangeDescription", "\xe2\x88\x85"},
+	{"CNEncryptionKeyPronounsLabel", "com.apple.contacts.keys.pronouns"}, {"CNEntitlementNameAvatarStoreAccess", "com.apple.private.avatar.store"},
+	{"CNEntitlementNameContactsDatabaseForceOOP", "com.apple.Contacts.database-deny"},
+	{"CNEntitlementNameContactsDatabaseInProcess", "com.apple.Contacts.database-allow"},
+	{"CNEntitlementNameContactsFrameworkSPI", "com.apple.private.contacts"},
+	{"CNEntitlementNameContactsInternalPrivateAccessDonor", "com.apple.private.contacts.internal.private-access-donor"},
+	{"CNEntitlementNameContactsNoteAccess", "com.apple.developer.contacts.notes"},
+	{"CNEntitlementNameContactsServiceProxyConfigurable", "com.apple.contacts.internal.configurableServiceProxy"},
+	{"CNEntitlementNameContactsUIFrameworkSPI", "com.apple.private.contactsui"},
+	{"CNEntitlementNameCoreDataDatabaseInProcess", "com.apple.private.contacts.disable-remote-database-access"},
+	{"CNEntitlementNameCoreDuetAccess", "com.apple.coreduetd.allow"},
+	{"CNEntitlementNameDisableRemoteDatabaseAccess", "com.apple.private.contacts.disable-remote-database-access"},
+	{"CNEntitlementNameFindMyLocateFriendshipService", "com.apple.findmy.findmylocate.friendshipservice"},
+	{"CNEntitlementNameGeminiInProcess", "com.apple.private.contactsui.channel-in-process-override"},
+	{"CNEntitlementNameLaunchServicesAccess", "com.apple.private.coreservices.canmaplsdatabase"},
+	{"CNEntitlementNameSettingsPrivateAccessReset", "com.apple.settings.private-access-reset"},
+	{"CNEntitlementNameTCCAllow", "com.apple.private.tcc.allow"},
+	{"CNEntitlementNameTCCAllowOrRegionalPrompt", "com.apple.private.tcc.allow-or-regional-prompt"},
+	{"CNEntitlementNameTCCAllowOrRegionalPromptOverridable", "com.apple.private.tcc.allow-or-regional-prompt.overridable"},
+	{"CNEntitlementNameTCCAllowOverridable", "com.apple.private.tcc.allow.overridable"},
+	{"CNEntitlementNameTCCCoupledProcess", "com.apple.private.attribution.implicitly-assumed-identity"},
+	{"CNEntitlementNameTCCKillProcessOnAuthChange", "com.apple.private.tcc.kill-on-assumed-identity-authorization-change"},
+	{"CNEntitlementNameTCCUncoupledProcess", "com.apple.private.attribution.explicitly-assumed-identities"}, {"CNFAAgeKey", "member-age"},
+	{"CNFAAltDSIDKey", "member-altDSID"}, {"CNFAAppleIdKey", "member-apple-id"}, {"CNFADSIDKey", "member-dsid"}, {"CNFAFirstNameKey", "member-first-name"},
+	{"CNFAHasAskToBuyEnabledKey", "is-ask-to-buy-enabled"}, {"CNFAHasLinkedITunesAccountKey", "is-itunes-linked"},
+	{"CNFAHasParentalControlsEnabledKey", "is-parental-controls-enabled"}, {"CNFAHashedDSIDKey", "member-dsid-hash"},
+	{"CNFAITunesAccountDSIDKey", "linked-itunes-account-dsid"}, {"CNFAITunesAccountUsernameKey", "linked-itunes-account-appleid"},
+	{"CNFAInviteEmailKey", "member-invite-email"}, {"CNFAIsChildAccountKey", "member-is-child-account"}, {"CNFAIsMeKey", "is-me"},
+	{"CNFAIsOrganizerKey", "member-is-organizer"}, {"CNFAIsParentKey", "member-is-parent-account"}, {"CNFAJoinedDateKey", "member-join-date-epoch"},
+	{"CNFALastNameKey", "member-last-name"}, {"CNFAMemberTypeAdult", "ADULT"}, {"CNFAMemberTypeChild", "CHILD"},
+	{"CNFAMemberTypeDisplayStringKey", "member-display-label"}, {"CNFAMemberTypeStringKey", "member-type"}, {"CNFAMemberTypeTeen", "TEEN"},
+	{"CNFAMemberTypeUnknown", "UNKNOWN"}, {"CNFAStatusStringKey", "member-status"}, {"CNNotFoundRangeDescription", "\xe2\x88\x84"},
+	{"CNObserverProtocolExceptionErrorKey", "error"}, {"CNObserverProtocolExceptionNullMarker", "(null)"},
+	{"CNObserverProtocolExceptionResultKey", "result"}, {"CNObserverProtocolExceptionStateKey", "state"}, {"CNPathComponentAddressBook", "AddressBook"},
+	{"CNPathComponentAddressBookFilename", "AddressBook-v22.abcddb"}, {"CNPathComponentApplicationSupport", "Application Support"},
+	{"CNPathComponentCardDAV", "CardDAV"}, {"CNPathComponentContacts", "Contacts"}, {"CNPathComponentLogs", "Logs"}, {"CNPathComponentSources", "Sources"},
+	{"CNPostalAddressFormatsLocalizableCountryNameKey", "COUNTRY"}, {"CNPostalAddressFormatsLocalizablePhoneticCountryNameKey", "PHONETIC_COUNTRY"},
+	{"CNPostalAddressStringTokenCity", "city"}, {"CNPostalAddressStringTokenCountry", "country"},
+	{"CNPostalAddressStringTokenISOCountryCode", "ISOCountryCode"}, {"CNPostalAddressStringTokenPostalCode", "postalCode"},
+	{"CNPostalAddressStringTokenState", "state"}, {"CNPostalAddressStringTokenStreetAddress", "street"},
+	{"CNPostalAddressStringTokenSubAdministrativeArea", "subAdministrativeArea"}, {"CNPostalAddressStringTokenSublocality", "subLocality"},
+	{"CNSenderProcessIDKey", "ABSenderProcessID"}, {"CNSenderProcessNameKey", "ABSenderProcessName"}, {"CNSocialProfileServiceFacebook", "Facebook"},
+	{"CNSocialProfileServiceFlickr", "Flickr"}, {"CNSocialProfileServiceLinkedIn", "LinkedIn"}, {"CNSocialProfileServiceMySpace", "MySpace"},
+	{"CNSocialProfileServiceSinaWeibo", "SinaWeibo"}, {"CNSocialProfileServiceSkype", "Skype"}, {"CNSocialProfileServiceTencentWeibo", "TencentWeibo"},
+	{"CNSocialProfileServiceTwitter", "Twitter"}, {"CNSocialProfileServiceYelp", "Yelp"}, {"CNSocialProfileSyntheticURIScheme", "x-apple"},
+	{"CNSwizzleNilResultsDefaultsKey", "CNSwizzleNilResults"}, {"CNThrowOnProtocolViolationsDefaultsKey", "CNThrowOnProtocolViolations"},
+	{"CNTimestampedTimestampKey", "timestamp"}, {"CNTimestampedValueKey", "value"}, {"CNUserUIDKey", "kABUserUID"},
+	{"CNWatchdogEventSuggestionsTimeout", "suggestions-timeout"}, {"__CNDateComponentCalendarIdentifier", "calendarIdentifier"},
+	{"__CNDateComponentDay", "day"}, {"__CNDateComponentEra", "era"}, {"__CNDateComponentMonth", "month"}, {"__CNDateComponentYear", "year"},
+	{"__CNIsLeapMonthKey", "isLeapMonth"}, {"kCNACAccountPropertyAppleAccountAppleID", "appleId"},
+	{"kCNACAccountPropertyAppleAccountAppleIDAliases", "appleIDAliases"}, {"kCNACAccountPropertyPrimaryAccount", "primaryAccount"},
+	{"kDAAccountPrincipalPath", "DAAccountPrincipalPath"}, {"kDACardDAVAccountAltDSID", "DACardDAVAccountAltDSID"},
+	{"kDACardDAVAccountAppleID", "DACardDAVAccountAppleID"}, {"kDACardDAVAccountDSID", "DACardDAVAccountDSID"},
 };
 
 enum {
@@ -698,10 +789,12 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
-		for (int i = 0; i < kClassCount; ++i) {
-			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) { fprintf(stderr, "FAIL class table\n"); ++f; continue; }
-			f += check_class(h, hdr, kExpectedSyms[i] + 14);
+		int classes = 0;
+		for (int i = 0; i < kExpectedCount; ++i) {
+			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;
+			f += check_class(h, hdr, kExpectedSyms[i] + 14); ++classes;
 		}
+		if (classes != kClassCount) { fprintf(stderr, "FAIL class table\n"); ++f; }
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL contactsfoundation_test: %d\n", f); return 1; }
 		printf("PASS: contactsfoundation_test\n");
