@@ -4,6 +4,8 @@
 #include "dmac_bundle.h"
 #include "dmac_pick.h"
 #include "fat_slice.h"
+#include "macos/host/ha_cpu.h"
+#include "macos/host/ha_emu.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -16,6 +18,9 @@
 #ifndef DMAC_DEFAULT_ENGINES
 #define DMAC_DEFAULT_ENGINES "build-macos"
 #endif
+
+// the guest arch this host runs in-process; every other one needs an emulator host
+#define DMAC_NATIVE (HA_EMU_NATIVE_GUEST == HA_GUEST_ARM64 ? DMAC_ARM64 : DMAC_X86_64)
 
 enum { E_USAGE = 64, E_UNRUNNABLE = 65, E_MALFORMED = 66, E_NO_ENGINE = 67, E_NO_PROG = 68, E_EXEC = 69, E_BUNDLE = 71 }; // 70 is the engines' own fault status
 
@@ -30,6 +35,13 @@ static int die(int code, const char *fmt, const char *a, const char *b)
 static int usage(const char *why)
 {
 	return die(E_USAGE, "%s\nusage: dmac run [--arch arm64|x86_64|i386|ppc] [--engines DIR] [--root DIR] [--libsystem DYLIB] [--alarm S] [--print-engine] PROG [ARG...]", why, "");
+}
+
+static const char *not_found(const struct dmac_engine *e, char *buf, size_t n)
+{
+	if (e->build) snprintf(buf, n, "not found (build it with %s)", e->build);
+	else snprintf(buf, n, "not found (no script builds it on this %s host yet)", HA_CPU_NAME);
+	return buf;
 }
 
 int main(int argc, char **argv)
@@ -71,7 +83,7 @@ int main(int argc, char **argv)
 	if (got < 0) return die(E_NO_PROG, "%s: %s", prog, strerror(errno));
 
 	struct dmac_choice c;
-	int rc = dmac_pick(hdr, (size_t)got, (uint64_t)st.st_size, forced, &c);
+	int rc = dmac_pick(hdr, (size_t)got, (uint64_t)st.st_size, DMAC_NATIVE, forced, &c);
 	if (rc == 0 && c.offset) {
 		ssize_t n = pread(fd, sh, sizeof sh, (off_t)c.offset);
 		size_t have = n < 0 ? 0 : (size_t)n;
@@ -80,25 +92,30 @@ int main(int argc, char **argv)
 	if (rc) return die(rc, "%s: %s", prog, c.msg);
 	close(fd);
 
-	int arm = c.arch == DMAC_ARM64;
-	if (arm && (libsys || alarm)) return die(E_USAGE, "%s is not accepted for an arm64 program", libsys ? "--libsystem" : "--alarm", "");
-	if (!arm && root) return die(E_USAGE, "--root is only accepted for an arm64 program (%s)", dmac_arch_name(c.arch), "");
+	const struct dmac_engine *e = dmac_engine_for(DMAC_NATIVE, c.arch);
+	if (!e) {
+		struct dmac_choice other;
+		int len = snprintf(why, sizeof why, "no engine runs %s programs on this %s host yet", dmac_arch_name(c.arch), HA_CPU_NAME);
+		for (enum dmac_arch a = DMAC_ARM64; c.offset && !forced && a <= DMAC_PPC; a++) // another slice that would run
+			if (dmac_engine_for(DMAC_NATIVE, a) && dmac_pick(hdr, (size_t)got, (uint64_t)st.st_size, DMAC_NATIVE, a, &other) == 0) {
+				snprintf(why + len, sizeof why - (size_t)len, " (--arch %s picks its %s slice)", dmac_arch_name(a), dmac_arch_name(a));
+				break;
+			}
+		return die(E_NO_ENGINE, "%s: %s", prog, why);
+	}
+	int native = e->dyld != NULL;
+	if (native && (libsys || alarm)) return die(E_USAGE, "%s is not accepted for a native (%s) program", libsys ? "--libsystem" : "--alarm", dmac_arch_name(c.arch));
+	if (!native && root) return die(E_USAGE, "--root is only accepted for a native (%s) program, this one is %s", dmac_arch_name(DMAC_NATIVE), dmac_arch_name(c.arch));
 
 	char *av[16], path[4096], dyld[4096];
 	int n = 0;
-	if (arm) {
-		snprintf(path, sizeof path, "%s/dyld/out/test/launch", engines);
-		snprintf(dyld, sizeof dyld, "%s/dyld/out/test/dyld", engines);
-		av[n++] = path;
-		if (root) { av[n++] = "--root"; av[n++] = (char *)root; }
+	snprintf(path, sizeof path, "%s/%s", engines, e->path);
+	av[n++] = path;
+	if (e->mode) { av[n++] = "--mode"; av[n++] = (char *)e->mode; }
+	if (root) { av[n++] = "--root"; av[n++] = (char *)root; }
+	if (native) {
+		snprintf(dyld, sizeof dyld, "%s/%s", engines, e->dyld);
 		av[n++] = dyld;
-	} else if (c.arch == DMAC_PPC) {
-		snprintf(path, sizeof path, "%s/ppc/build/ppcg_host", engines);
-		av[n++] = path;
-	} else {
-		snprintf(path, sizeof path, "%s/fex/fex_host", engines);
-		av[n++] = path;
-		av[n++] = "--mode"; av[n++] = c.arch == DMAC_I386 ? "i386" : "x86_64";
 	}
 	if (libsys) { av[n++] = "--libsystem"; av[n++] = (char *)libsys; }
 	if (alarm) { av[n++] = "--alarm"; av[n++] = (char *)alarm; }
@@ -111,15 +128,11 @@ int main(int argc, char **argv)
 	if (print) {
 		printf("arch %s\n", dmac_arch_name(c.arch));
 		for (int k = 0; k < n; k++) printf("arg %s\n", eargv[k]);
-		if (!arm && !alarm) printf("note: the engine's default alarm is 10 s (exit 70)\n");
+		if (!native && !alarm) printf("note: the engine's default alarm is 10 s (exit 70)\n");
 		return 0;
 	}
-	if (access(path, F_OK) != 0) {
-		const char *how = arm ? "src/startup/mldr/macos/dyld-port/run.sh" : c.arch == DMAC_PPC ? "PPC_EXTRA_TARGETS=ppcg_host BUILD_ONLY=1 src/startup/mldr/emu/ppc/macos/run.sh"
-			: "BUILD_ONLY=1 src/startup/mldr/emu/fex/macos/run.sh";
-		return die(E_NO_ENGINE, "engine %s not found (build it with %s)", path, how);
-	}
-	if (arm && access(dyld, F_OK) != 0) return die(E_NO_ENGINE, "dyld %s not found (build it with src/startup/mldr/macos/dyld-port/run.sh)", dyld, "");
+	if (access(path, F_OK) != 0) return die(E_NO_ENGINE, "engine %s %s", path, not_found(e, why, sizeof why));
+	if (native && access(dyld, F_OK) != 0) return die(E_NO_ENGINE, "dyld %s %s", dyld, not_found(e, why, sizeof why));
 	execv(path, eargv);
 	return die(E_EXEC, "exec %s: %s", path, strerror(errno));
 }
