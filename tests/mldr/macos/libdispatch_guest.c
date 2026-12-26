@@ -188,7 +188,7 @@ main(void)
 		dispatch_resume(timer);
 	}
 	long twait = timer ? dispatch_semaphore_wait(tsem, dispatch_time(DISPATCH_TIME_NOW, 3ULL * NSEC_PER_SEC)) : -1;
-	int timer_ok = (timer != NULL && twait == 0 && atomic_load(&g_timer_ticks) >= 3);
+	int timer_ok = (timer != NULL && twait == 0 && atomic_load(&g_timer_ticks) == 3);
 	printf("timer_ok=%d ticks=%d twait=%ld\n", timer_ok, atomic_load(&g_timer_ticks), twait);
 	fflush(stdout);
 
