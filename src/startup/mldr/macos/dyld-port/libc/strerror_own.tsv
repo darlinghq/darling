@@ -1,0 +1,81 @@
+0	No error
+4	A signal ended the call early
+6	Device not present
+10	Process has no children to wait for
+11	Locking would deadlock
+14	Pointer outside the process address space
+15	Not a block device
+16	Target is in use by something else
+18	Rename or link across filesystems
+19	Device does not support the operation
+23	System-wide open file table is full
+26	Program file is being executed
+27	Exceeds maximum file size
+29	Cannot seek on a pipe or terminal
+31	Link count limit reached
+33	Input outside the function's domain
+34	Result does not fit the range
+36	Operation has started and not finished
+37	An operation is already underway
+38	Descriptor is not a socket
+39	No peer address given
+40	Datagram larger than the protocol allows
+41	Socket type does not match the protocol
+42	Unknown option for this protocol level
+43	No implementation of that protocol
+44	No implementation of that socket type
+45	Not supported here
+46	No implementation of that protocol family
+47	Address family unsupported
+48	Local address is taken
+49	Address not available
+50	Network interface is down
+51	No path to that network
+52	Connection dropped by network reset
+53	Connection aborted locally
+55	Kernel network buffers exhausted
+56	Socket already has a peer
+57	Socket has no peer
+58	Socket was shut down for sending
+59	Reference limit for passing descriptors
+64	Remote host not responding
+67	Process limit reached
+68	User limit reached
+69	Usage limit for the user or group reached
+70	NFS handle no longer valid
+71	Remote path nested too deeply
+72	Malformed RPC request
+73	RPC version mismatch
+74	RPC program unavailable
+75	RPC program version mismatch
+76	RPC procedure unavailable
+77	Lock table exhausted
+78	Call not implemented by this system
+79	File kind not accepted for this use
+80	Credentials rejected
+81	Credentials must be supplied first
+82	Device has no power
+83	Device reported an error
+84	Value does not fit the target type
+85	Invalid executable or library
+86	Executable built for another CPU type
+87	Incompatible shared library version
+88	Corrupt Mach-O file
+89	Cancelled before completion
+90	IPC object no longer exists
+91	Queue holds no message of that type
+93	Attribute is not set on this file
+94	Corrupt message
+95	Multihop not supported
+96	No data available on stream
+97	Link has been severed
+98	Out of stream resources
+99	Not a stream device
+100	Protocol failure
+101	Stream ioctl timed out
+102	Socket operation not supported
+103	No matching policy
+104	Protected state is permanently unusable
+105	Lock owner terminated
+106	Send queue has no room
+107	Insufficient capabilities
