@@ -75,14 +75,14 @@ static void *filler(void *arg)
 
 int32_t th_add(int32_t a, int32_t b, int32_t *out)
 {
-	if (!out) return TH_E_FAULT;
+	if (!out) return TH_E_INVAL;
 	*out = (int32_t)((uint32_t)a + (uint32_t)b);
 	return 0;
 }
 
 int32_t th_sum(const uint8_t *buf, uint32_t len, uint32_t *out)
 {
-	if (!out || (!buf && len)) return TH_E_FAULT;
+	if (!out || (!buf && len)) return TH_E_INVAL;
 	uint32_t s = 0;
 	for (uint32_t i = 0; i < len; i++) s += buf[i];
 	*out = s;
@@ -91,14 +91,14 @@ int32_t th_sum(const uint8_t *buf, uint32_t len, uint32_t *out)
 
 int32_t th_strlen(const char *s, uint32_t *out)
 {
-	if (!s || !out) return TH_E_FAULT;
+	if (!s || !out) return TH_E_INVAL;
 	*out = (uint32_t)strlen(s);
 	return 0;
 }
 
 int32_t th_fill(struct th_rec *r)
 {
-	if (!r) return TH_E_FAULT;
+	if (!r) return TH_E_INVAL;
 	r->a = -2; r->b = 0x80000001u; r->c = -3; r->d = 0x1234;
 	for (int i = 0; i < 4; i++) r->e[i] = (uint8_t)(0xa0 + i);
 	return 0;
@@ -106,7 +106,7 @@ int32_t th_fill(struct th_rec *r)
 
 int32_t th_scale(struct th_rec *r, int32_t k)
 {
-	if (!r) return TH_E_FAULT;
+	if (!r) return TH_E_INVAL;
 	uint32_t m = (uint32_t)k; /* unsigned: wrapping, never signed overflow */
 	r->a = (int32_t)((uint32_t)r->a * m); r->b *= m;
 	r->c = (int16_t)((uint32_t)r->c * m); r->d = (int16_t)((uint32_t)r->d * m);
@@ -116,7 +116,7 @@ int32_t th_scale(struct th_rec *r, int32_t k)
 
 int32_t th_open(int32_t kind, uint32_t *h)
 {
-	if (!h) return TH_E_FAULT;
+	if (!h) return TH_E_INVAL;
 	if (kind < 0 || kind > RING) return TH_E_INVAL;
 	int32_t rc = TH_E_INVAL;
 	pthread_mutex_lock(&table_mu);
@@ -160,7 +160,7 @@ int32_t th_wait(uint32_t h, uint32_t timeout_us)
 
 int32_t th_ring_write(uint32_t h, const uint8_t *buf, uint32_t n, uint32_t *done)
 {
-	if (!done || (!buf && n)) return TH_E_FAULT;
+	if (!done || (!buf && n)) return TH_E_INVAL;
 	struct th_conn *c = acquire(h);
 	if (!c) return TH_E_HANDLE;
 	pthread_mutex_lock(&c->mu);
@@ -174,7 +174,7 @@ int32_t th_ring_write(uint32_t h, const uint8_t *buf, uint32_t n, uint32_t *done
 
 int32_t th_ring_read(uint32_t h, uint8_t *buf, uint32_t n, uint32_t *done)
 {
-	if (!done || (!buf && n)) return TH_E_FAULT;
+	if (!done || (!buf && n)) return TH_E_INVAL;
 	struct th_conn *c = acquire(h);
 	if (!c) return TH_E_HANDLE;
 	pthread_mutex_lock(&c->mu);
@@ -209,7 +209,7 @@ int32_t th_close(uint32_t h)
 /* The bridge claims no allocation per call: the tests read this before and after a loop of calls. */
 int32_t th_allocs(uint32_t *out)
 {
-	if (!out) return TH_E_FAULT;
+	if (!out) return TH_E_INVAL;
 	malloc_statistics_t st;
 	malloc_zone_statistics(0, &st);
 	*out = (uint32_t)st.blocks_in_use;
