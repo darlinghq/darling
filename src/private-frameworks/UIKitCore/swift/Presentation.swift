@@ -45,6 +45,16 @@ extension UIPopoverPresentationControllerSourceItem {
     }
 }
 
+extension UIZoomTransitionOptions {
+    public typealias AlignmentRectContext = UIZoomTransitionAlignmentRectContext
+
+    // Objective-C has no optional rectangle: the null rectangle stands for none, and is what the getter's provider returns.
+    public var alignmentRectProvider: ((_ context: AlignmentRectContext) -> CGRect?)? {
+        get { return __alignmentRectProvider.map { provider in { provider($0) } } }
+        set { __alignmentRectProvider = newValue.map { provider in { provider($0) ?? .null } } }
+    }
+}
+
 extension UIViewController.Transition {
     public typealias ZoomOptions = UIZoomTransitionOptions
     public typealias ZoomSourceViewProviderContext = UIZoomTransitionSourceViewProviderContext
