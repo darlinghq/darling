@@ -107,9 +107,49 @@ int main(void)
 	badk.h.bits = COPY_SEND; badk.h.size = 24; badk.h.remote = t;
 	if (mach_msg(&badk, O_SEND, 24, 0, 0, 0, 0) != KR_INVALID_ARGUMENT) return 12;
 
-	/* mach_msg_overwrite: distinct receive buffer refused (46); rm == m uses rl (not rsz) and rm == 0 uses rsz. */
-	unsigned alt[16];
-	if (mach_msg_overwrite(&m, O_RCV, 0, sizeof m, q, 0, 0, alt, sizeof alt) != KR_NOT_SUPPORTED) return 13;
+	/* mach_msg_overwrite: separate receive buffer (rm != m), plus rm == m (uses rl) and rm == 0 (uses rsz). */
+	unsigned alt[24];
+	memset(&m, 0, sizeof m);
+	m.h.bits = COPY_SEND; m.h.size = 28; m.h.remote = q; m.h.id = 0x54; m.val = 0x11223344u;
+	if (mach_msg_overwrite(&m, O_SEND, 28, 0, 0, 0, 0, 0, 0)) return 13;
+	memset(&m, 0xaa, sizeof m);
+	memset(alt, 0, sizeof alt);
+	if (mach_msg_overwrite(&m, O_RCV | O_RCV_TIMEOUT, 0, 4, q, 1000, 0, alt, sizeof alt)) return 32;
+	if (alt[5] != 0x54 || alt[6] != 0x11223344u || m.h.bits != 0xaaaaaaaau || m.val != 0xaaaaaaaau) return 33;
+
+	/* Send+Rcv with rm != m and rl >= ssz: kobject MIG 3409 leaves send buffer km byte-identical. */
+	memset(&km, 0, sizeof km);
+	km.h.bits = COPY_SEND | (MAKE_ONCE << 8);
+	km.h.size = 36; km.h.remote = t; km.h.local = rp; km.h.id = 3409;
+	km.ndr1 = 1; km.which = 4;
+	unsigned char km_orig[sizeof km];
+	memcpy(km_orig, &km, sizeof km);
+	memset(alt, 0, sizeof alt);
+	if (mach_msg_overwrite(&km, O_SEND | O_RCV | O_RCV_TIMEOUT, 36, 4, rp, 2000, 0, alt, sizeof alt)) return 34;
+	if (memcmp(&km, km_orig, sizeof km) != 0) return 35;
+	if (!(alt[0] & 0x80000000u) || !alt[7]) return 36;
+
+	/* Send+Rcv with rm != m and rl < ssz (ssz = 64 <= 4096, rl = 48): queue 32B first so reply fits in 48B. */
+	struct { hdr_t h; unsigned val, pad[9]; } big;
+	memset(&big, 0, sizeof big);
+	big.h.bits = COPY_SEND; big.h.size = 32; big.h.remote = q; big.h.id = 0x57; big.val = 0x55aa55aau;
+	if (mach_msg_overwrite(&big, O_SEND, 32, 0, 0, 0, 0, 0, 0)) return 37;
+	memset(&big, 0, sizeof big);
+	memset(big.pad, 0x33, sizeof big.pad);
+	big.h.bits = COPY_SEND; big.h.size = 64; big.h.remote = q; big.h.id = 0x58; big.val = 0x12345678u;
+	unsigned char big_orig[sizeof big];
+	memcpy(big_orig, &big, sizeof big);
+	memset(alt, 0, sizeof alt);
+	if (mach_msg_overwrite(&big, O_SEND | O_RCV | O_RCV_TIMEOUT, 64, 4, q, 1000, 0, alt, 48)) return 38;
+	if (memcmp(&big, big_orig, sizeof big) != 0) return 39;
+	if (alt[5] != 0x57 || alt[6] != 0x55aa55aau) return 41;
+	/* Drain the 64B message we just sent so the queue is clean for subsequent rm == m checks (64B + 8B trailer). */
+	if (mach_msg(alt, O_RCV | O_RCV_TIMEOUT, 0, sizeof alt, q, 1000, 0)) return 42;
+
+	/* Send+Rcv with rm != m, rl < ssz, and ssz > 4096: refused with KR_NOT_SUPPORTED. */
+	if (mach_msg_overwrite(&big, O_SEND | O_RCV, 4100, 4, q, 0, 0, alt, 48) != KR_NOT_SUPPORTED) return 40;
+
+	/* rm == m uses rl (not rsz) and rm == 0 uses rsz. */
 	memset(&m, 0, sizeof m);
 	m.h.bits = COPY_SEND; m.h.size = 28; m.h.remote = q; m.h.id = 0x55; m.val = 0xcafebabeu;
 	if (mach_msg_overwrite(&m, O_SEND, 28, 0, 0, 0, 0, 0, 0)) return 14;

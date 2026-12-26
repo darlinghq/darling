@@ -3,7 +3,7 @@
 - **`rt/rt_libc.c` mutexes do not lock** (APSL file, unchanged): they only stop the process (exit 70) if a second thread enters while the lock is held. Since stage 6 no guest path reaches them: dyld takes its global lock through libSystem's helper table (see Stage 6, below).
 - Exceptions and the C++ runtime are built single-threaded (`_LIBCXXABI_HAS_NO_THREADS`, `_LIBUNWIND_HAS_NO_THREADS`):
   one global exception state, safe only while dyld's own throws happen under the dyld lock; dlopen drops that lock before initialisers, as dyld does (stage 6, below).
-- `mach_msg` and in-place `mach_msg_overwrite` (`!rm || rm == m`) run via trap -47 in `rt/rt_mach.c`; distinct `rm != m` still returns `KR_NOT_SUPPORTED` (46), and no observer notification is wired yet.
+- `mach_msg` and `mach_msg_overwrite` (in-place and distinct `rm != m`, with `rl < ssz` staged on a 4 KiB stack buffer; `ssz > 4096` returns `KR_NOT_SUPPORTED` (46)) run via trap -47 in `rt/rt_mach.c`; no observer notification is wired yet.
 - `DYLD_PRINT_STATISTICS` prints meaningless times (cause not investigated).
 - A missing inserted library is reported twice by dyld (two load attempts); not investigated.
 - Exercised now (stage 2): the Darling dylib arena (dylibs land at 0x300000000). Not exercised: maxprot, mseal and arm64e dlsym.

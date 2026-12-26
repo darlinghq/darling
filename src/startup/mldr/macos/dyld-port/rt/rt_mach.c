@@ -142,6 +142,20 @@ static unsigned long long dest_class(port_t dest)
 	return q.body[3] == M_KOBJECT_NONE ? M_CLASS_QUEUE : M_CLASS_KOBJECT;
 }
 
+static int prepare_send(const void *m, int *opt, unsigned ssz, unsigned rsz, port_t *rn, unsigned long long *cls)
+{
+	if (!m || ssz < sizeof(rt_mh_t)) return KR_INVALID_ARGUMENT;
+	if ((((const rt_mh_t *)m)->bits & M_BITS_COMPLEX) && ssz < sizeof(rt_mh_t) + 4)
+		return KR_INVALID_ARGUMENT;
+	*cls = dest_class(((const rt_mh_t *)m)->remote);
+	if (*cls == M_CLASS_KOBJECT && !(*opt & M_OPT_RCV)) {
+		if (!rsz || !((const rt_mh_t *)m)->local) return KR_INVALID_ARGUMENT;
+		*opt |= M_OPT_RCV;
+		*rn = ((const rt_mh_t *)m)->local;
+	}
+	return KR_OK;
+}
+
 int mach_msg(void *m, int opt, unsigned ssz, unsigned rsz, port_t rn, unsigned to, port_t notify)
 {
 	if (g_rt_fallback)
@@ -149,15 +163,8 @@ int mach_msg(void *m, int opt, unsigned ssz, unsigned rsz, port_t rn, unsigned t
 	unsigned long long cls = M_CLASS_QUEUE;
 	(void)notify;
 	if (opt & M_OPT_SEND) {
-		if (!m || ssz < sizeof(rt_mh_t)) return KR_INVALID_ARGUMENT;
-		if ((((const rt_mh_t *)m)->bits & M_BITS_COMPLEX) && ssz < sizeof(rt_mh_t) + 4)
-			return KR_INVALID_ARGUMENT;
-		cls = dest_class(((const rt_mh_t *)m)->remote);
-		if (cls == M_CLASS_KOBJECT && !(opt & M_OPT_RCV)) {
-			if (!rsz || !((const rt_mh_t *)m)->local) return KR_INVALID_ARGUMENT;
-			opt |= M_OPT_RCV;
-			rn = ((const rt_mh_t *)m)->local;
-		}
+		int kr = prepare_send(m, &opt, ssz, rsz, &rn, &cls);
+		if (kr) return kr;
 	}
 	return msg2_trap(m, (unsigned long long)(unsigned)opt | cls, ssz, rsz, rn, to);
 }
@@ -167,7 +174,22 @@ int mach_msg_overwrite(void *m, int opt, unsigned ssz, unsigned rsz, port_t rn, 
 	if (g_rt_fallback)
 		return g_rt_ops->mach_msg_overwrite_fn(m, opt, ssz, rsz, rn, to, notify, rm, rl);
 	if (!rm || rm == m) return mach_msg(m, opt, ssz, rm ? rl : rsz, rn, to, notify);
-	return KR_NOT_SUPPORTED;
+	if (!(opt & M_OPT_SEND)) return mach_msg(rm, opt, 0, rl, rn, to, notify);
+	unsigned long long cls = M_CLASS_QUEUE;
+	int kr = prepare_send(m, &opt, ssz, rl, &rn, &cls);
+	if (kr) return kr;
+	(void)notify;
+	if (!(opt & M_OPT_RCV)) return msg2_trap(m, (unsigned long long)(unsigned)opt | cls, ssz, 0, rn, to);
+	if (rl >= ssz) {
+		memmove(rm, m, ssz);
+		return msg2_trap(rm, (unsigned long long)(unsigned)opt | cls, ssz, rl, rn, to);
+	}
+	if (ssz > 4096) return KR_NOT_SUPPORTED;
+	unsigned tmp[1024];
+	memmove(tmp, m, ssz);
+	kr = msg2_trap(tmp, (unsigned long long)(unsigned)opt | cls, ssz, rl, rn, to);
+	if (rl) memmove(rm, tmp, rl);
+	return kr;
 }
 void mach_msg_destroy(void *m) { (void)m; }
 int task_info(port_t t, int flavor, void *out, unsigned *n) { (void)t; (void)flavor; (void)out; (void)n; return KR_NOT_SUPPORTED; }

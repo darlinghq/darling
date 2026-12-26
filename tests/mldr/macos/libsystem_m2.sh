@@ -37,7 +37,7 @@ if not re.search(r"\bsvc\s+#0x80\b", fn):
 if "cntvct_el0" in fn.lower():
     raise SystemExit("FAIL: _mach_absolute_time reads cntvct_el0:\n" + fn)
 PY
-echo "  ok: rt_mach_unit (queue loopback, kobject MIG, overwrite in-place vs reject, mach_absolute_time trap -3)"
+echo "  ok: rt_mach_unit (queue loopback, kobject MIG, overwrite in-place + separate rm, mach_absolute_time trap -3)"
 
 mach_guest m2 "$HERE/libsystem_m2_guest.c"
 clang -arch arm64 -O2 -fno-stack-protector -ffreestanding -fno-builtin -Wall -Werror -nostdlib \
@@ -155,6 +155,23 @@ if [ "$has_sleep" = 1 ]; then
 else
 	echo "  warn: host sleep offset <= 5s; rt_mach_abs_cntvct runtime check skipped (otool gate still active)"
 fi
+
+cp "$DYLD_DIR/rt/rt_mach.c" "$M2/mut_rt_ow.c"
+python3 -I - "$M2/mut_rt_ow.c" <<'PY'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+s = p.read_text()
+old = "\tif (!(opt & M_OPT_SEND)) return mach_msg(rm, opt, 0, rl, rn, to, notify);\n"
+assert s.count(old) == 1
+p.write_text(s.replace(old, "\treturn KR_NOT_SUPPORTED;\n", 1))
+PY
+clang -arch arm64 -O2 -Wall -Wextra -Werror -I"$DYLD_DIR/rt" -c "$M2/mut_rt_ow.c" -o "$M2/mut_rt_ow.o" || { echo "FAIL: rt_mach ow mut compile"; exit 6; }
+clang -arch arm64 -O2 -Wall -Wextra -Werror "$HERE/rt_mach_unit.c" "$M2/mut_rt_ow.o" -o "$M2/rt_mach_ow_mut" || { echo "FAIL: rt_mach ow mut link"; exit 6; }
+codesign -s - -f "$M2/rt_mach_ow_mut"
+ow_rc=0
+bound "$M2/rt_mach_ow_mut" || ow_rc=$?
+[ "$ow_rc" = 32 ] || { echo "FAIL: rt_mach_ow_notsup expected rc=32, got $ow_rc"; exit 6; }
+echo "  ok: rt_mach mach_msg_overwrite separate-rm mutation caught (rc=32)"
 
 mach_no_strays
 echo "libsystem_m2 OK"
