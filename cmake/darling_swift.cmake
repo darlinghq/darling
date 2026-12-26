@@ -237,12 +237,20 @@ function(_darling_swift_compile name out_var)
 		# frontend takes that option as it is and refuses -Xfrontend.
 		set(frontend_flags ${C_COMMON})
 		list(REMOVE_ITEM frontend_flags -Xfrontend)
+		# The driver emits <Module>.abi.json implicitly; -frontend only emits it when passed this flag.
+		set(abi_flags)
+		set(abi_output)
+		if (C_MODULE MATCHES "\\.swiftmodule$")
+			string(REGEX REPLACE "\\.swiftmodule$" ".abi.json" abi_json "${C_MODULE}")
+			set(abi_flags -emit-abi-descriptor-path "${abi_json}")
+			set(abi_output "${abi_json}")
+		endif()
 		_darling_swift_depfile("${C_OBJECT}.d" "${C_OBJECT}" "${C_OBJECT}.swiftdeps.d")
 		add_custom_command(
-			OUTPUT "${C_OBJECT}" "${C_MODULE}"
+			OUTPUT "${C_OBJECT}" "${C_MODULE}" ${abi_output}
 			COMMAND "${SWIFT_COMPILER}" -frontend -c ${C_SOURCES} ${frontend_flags}
 				-plugin-path "${SWIFT_TOOLCHAIN_USR}/lib/swift/host/plugins"
-				-emit-module-path "${C_MODULE}" -o "${C_OBJECT}"
+				-emit-module-path "${C_MODULE}" ${abi_flags} -o "${C_OBJECT}"
 				-emit-dependencies-path "${C_OBJECT}.swiftdeps.d" -track-system-dependencies
 			${_darling_swift_depfile_command}
 			${_darling_swift_depfile_args}
