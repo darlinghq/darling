@@ -33,6 +33,9 @@
 	BOOL _disabled;
 	BOOL _highlighted;
 	CGFloat _preferredMaxLayoutWidth;
+	/* The width the layout engine found for the label; a wrapping label
+	 * without a preferred width is as high as its text is at this width. */
+	CGFloat _layoutWidth;
 	/* Set while the text has its own attributes; its string is _text. */
 	NSAttributedString *_attributedText;
 	UIColor *_shadowColor;
@@ -81,8 +84,13 @@ static UIFont *defaultFont(void)
 }
 
 - (NSString *)text { return _text; }
+/* Setting what a label already has leaves it alone. Code that configures its
+ * views from layoutSubviews would otherwise never come to rest, as redrawing
+ * and a new intrinsic size call for another layout pass. */
 - (void)setText:(NSString *)text
 {
+	if (_attributedText == nil && (text == _text || [_text isEqualToString:text]))
+		return;
 	_text = [text copy];
 	_attributedText = nil;
 	[self _textChanged];
@@ -99,6 +107,8 @@ static UIFont *defaultFont(void)
 }
 - (void)setAttributedText:(NSAttributedString *)text
 {
+	if (text == _attributedText ? text != nil || _text == nil : [_attributedText isEqualToAttributedString:text])
+		return;
 	_attributedText = [text copy];
 	_text = [[text string] copy];
 	[self _textChanged];
@@ -130,6 +140,8 @@ static UIFont *defaultFont(void)
 - (UIFont *)font { return _font ?: defaultFont(); }
 - (void)setFont:(UIFont *)font
 {
+	if (_attributedText == nil && (font == [self font] || [[self font] isEqual:font]))
+		return;
 	_font = font;
 	[self _setAttribute:NSFontAttributeName value:[self font]];
 	[self _textChanged];
@@ -137,6 +149,8 @@ static UIFont *defaultFont(void)
 - (UIColor *)textColor { return _textColor ?: [UIColor blackColor]; }
 - (void)setTextColor:(UIColor *)color
 {
+	if (_attributedText == nil && (color == [self textColor] || [[self textColor] isEqual:color]))
+		return;
 	_textColor = color;
 	[self _setAttribute:NSForegroundColorAttributeName value:[self textColor]];
 	[self setNeedsDisplay];
@@ -146,9 +160,21 @@ static UIFont *defaultFont(void)
 - (NSTextAlignment)textAlignment { return _textAlignment; }
 - (void)setTextAlignment:(NSTextAlignment)alignment { _textAlignment = alignment; [self setNeedsDisplay]; }
 - (NSLineBreakMode)lineBreakMode { return _lineBreakMode; }
-- (void)setLineBreakMode:(NSLineBreakMode)mode { _lineBreakMode = mode; [self _textChanged]; }
+- (void)setLineBreakMode:(NSLineBreakMode)mode
+{
+	if (mode == _lineBreakMode)
+		return;
+	_lineBreakMode = mode;
+	[self _textChanged];
+}
 - (NSInteger)numberOfLines { return _numberOfLines; }
-- (void)setNumberOfLines:(NSInteger)lines { _numberOfLines = lines; [self _textChanged]; }
+- (void)setNumberOfLines:(NSInteger)lines
+{
+	if (lines == _numberOfLines)
+		return;
+	_numberOfLines = lines;
+	[self _textChanged];
+}
 - (BOOL)isEnabled { return !_disabled; }
 - (void)setEnabled:(BOOL)enabled { _disabled = !enabled; [self setNeedsDisplay]; }
 - (BOOL)isHighlighted { return _highlighted; }
@@ -317,7 +343,33 @@ static void setFontAttribute(NSMutableAttributedString *string, UIFont *font, CG
 {
 	CGFloat width = _numberOfLines != 1 && _preferredMaxLayoutWidth > 0 ? _preferredMaxLayoutWidth : CGFLOAT_MAX;
 	CGRect bounds = CGRectMake(0, 0, width, CGFLOAT_MAX);
-	return [self textRectForBounds:bounds limitedToNumberOfLines:_numberOfLines].size;
+	CGSize size = [self textRectForBounds:bounds limitedToNumberOfLines:_numberOfLines].size;
+	/* Once layout has found the width, the size asked for is that of the
+	 * wrapped text, so that neighbours keep their room; the next pass starts
+	 * again from the unwrapped text. */
+	if (_numberOfLines != 1 && _preferredMaxLayoutWidth <= 0 && _layoutWidth > 0 && size.width > _layoutWidth) {
+		bounds.size.width = _layoutWidth;
+		size = [self textRectForBounds:bounds limitedToNumberOfLines:_numberOfLines].size;
+	}
+	return size;
+}
+
+- (BOOL)_needsDoubleUpdateConstraintsPass
+{
+	/* A label placed by its frame, as a button's title is, is measured by its
+	 * owner; a width left from that frame must not wrap it. */
+	return _numberOfLines != 1 && _preferredMaxLayoutWidth <= 0 && [_text length] != 0
+	        && ![self translatesAutoresizingMaskIntoConstraints];
+}
+
+- (void)_prepareForFirstIntrinsicContentSizeCalculation
+{
+	_layoutWidth = 0;
+}
+
+- (void)_prepareForSecondIntrinsicContentSizeCalculationWithLayoutEngineBounds:(CGRect)bounds
+{
+	_layoutWidth = bounds.size.width;
 }
 
 - (void)_drawText:(CTFramesetterRef)framesetter inRect:(CGRect)rect textRect:(CGRect)textRect
