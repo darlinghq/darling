@@ -61,11 +61,14 @@ static int packedSystemVersion(int maj, int min, int patch)
 // the version the QuickTime framework of this implementation stands for.
 // The Drag Manager (drag: all six attribute bits, from gestaltDragMgrPresent to gestaltSetDragImageUpdates) and the Folder Manager
 // (fold: gestaltFindFolderPresent and the folder descriptor bit) answer the same way: observed black-box on macOS 10.14.4 i386 (tier 2).
+// The Carbon version (cbon, gestaltCarbonVersion) is 0x160, noErr, to i386 and x86_64 processes of macOS 10.14.4 and to x86_64
+// processes of macOS 26.7.3 (black-box observation, tier 2); Carbon programs refuse to start when it is not answered.
 // Test: tests/src/gestalt_standard_selectors.c
 static const struct { OSType selector; SInt32 value; } kStandardSelectors[] = {
 	{ 'addr', 0x00000007 },
 	{ 'apvr', 0x00000300 },
 	{ 'bclk', 0x7fffffff },
+	{ 'cbon', 0x00000160 },
 	{ 'cfrg', 0x00000001 },
 	{ 'cmtc', 0x00000450 },
 	{ 'dply', 0x00000099 },

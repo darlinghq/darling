@@ -264,8 +264,10 @@ struct Channel
 	std::atomic<bool> clockRunning{false};
 };
 
-std::mutex g_channelsLock;
-std::map<SndChannelPtr, std::shared_ptr<Channel>> g_channels;
+// Never destroyed: sound channels are still disposed of by atexit() handlers and termination routines, which may run after
+// the destructors of this library's statics.
+std::mutex& g_channelsLock = *new std::mutex;
+std::map<SndChannelPtr, std::shared_ptr<Channel>>& g_channels = *new std::map<SndChannelPtr, std::shared_ptr<Channel>>;
 
 std::shared_ptr<Channel> findChannel(SndChannelPtr chan)
 {
@@ -1292,11 +1294,13 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 			// Sound Manager 3.1 and later: param2 is a Fixed factor for the rate of every sampled sound the channel plays, the one in
 			// progress and the next ones, on top of each sound's own rate (1.0 plays the sounds as they are, 2.0 an octave higher and
 			// in half the time). The rest of the sound in progress takes the new factor at once.
-			// GUESS: a factor that is not positive is refused with paramErr (the documentation names no meaning for it).
+			// GUESS: a factor that is not positive has no effect, and the command succeeds: the documentation names no meaning for
+			// it, and programs that compute the factor (from a speed, say) pass 0 and stop when the command fails. Refusing it with
+			// paramErr, the earlier guess, ended such a program.
 			// Test: tests/src/sound_manager_rate_cmd.c
 			const Fixed wanted = (Fixed) cmd.param2;
 			if (wanted <= 0)
-				return paramErr;
+				return noErr;
 			std::lock_guard<std::mutex> lock(ch->mutex);
 			const Fixed before = ch->rateMultiplier;
 			if (before != wanted && !ch->items.empty() && ch->items.front().kind == Kind::Audio)
@@ -1702,7 +1706,9 @@ namespace
 // i386 (tier 2), vd-upstream/mac-probes/rl1203-host5/sn1.c.
 // Test: tests/src/sound_manager_info.c
 
-std::mutex g_settingsLock;
+// Never destroyed: sound channels are still disposed of by atexit() handlers and termination routines, which may run after
+// the destructors of this library's statics.
+std::mutex& g_settingsLock = *new std::mutex;
 short g_sysBeepState = 1;
 long g_sysBeepVolume = 0x01000100;
 long g_defaultOutputVolume = 0x01000100;
@@ -2123,8 +2129,10 @@ OSErr SndSetInfo(SndChannelPtr chan, OSType selector, const void* infoPtr)
 
 namespace
 {
-std::mutex g_prefsLock;
-std::map<std::pair<OSType, std::string>, std::vector<uint8_t>> g_prefs;
+// Never destroyed: sound channels are still disposed of by atexit() handlers and termination routines, which may run after
+// the destructors of this library's statics.
+std::mutex& g_prefsLock = *new std::mutex;
+std::map<std::pair<OSType, std::string>, std::vector<uint8_t>>& g_prefs = *new std::map<std::pair<OSType, std::string>, std::vector<uint8_t>>;
 }
 
 // The preferences live as long as the process.

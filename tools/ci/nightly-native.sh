@@ -37,7 +37,7 @@ arch | archarm)
 		sed -i 's/^CheckSpace/#CheckSpace/' /etc/pacman.conf
 	fi
 	pacman "${pacman_options[@]}" base-devel clang llvm cmake git file python pkgconf libcap \
-		libbsd openssl libxml2 dbus cairo gdk-pixbuf2 glib2 librsvg libjpeg-turbo libpng libtiff giflib \
+		libbsd openssl libxml2 dbus cairo gdk-pixbuf2 glib2 librsvg libjpeg-turbo libpng libtiff giflib libpipewire \
 		freetype2 fontconfig libx11 libxext libxrandr libxi libxcursor xorgproto linux-api-headers
 	;;
 *) echo "unsupported distribution: $ID" >&2; exit 1 ;;
@@ -65,9 +65,11 @@ for program in bin/darling bin/darlingserver libexec/darling/bin/mldr libexec/da
 	LC_ALL=C readelf -h "$path" | grep -q "Machine:.*$machine\$" || fail "usr/$program is not built for $machine"
 done
 [[ -u $tree/usr/bin/darling ]] || fail 'usr/bin/darling is not setuid'
-# CMake leaves it out without an error when librsvg is missing; Debian installs libraries without the x bit
-svg=usr/libexec/darling/lib/libdarling-svg.so
-LC_ALL=C readelf -h "$tree/$svg" | grep -q "Machine:.*$machine\$" || fail "$svg is missing or not built for $machine"
+# CMake leaves these out without an error when librsvg or libpipewire is missing; Debian installs libraries without the x bit
+for library in svg pwclient; do
+	path=usr/libexec/darling/lib/libdarling-$library.so
+	LC_ALL=C readelf -h "$tree/$path" | grep -q "Machine:.*$machine\$" || fail "$path is missing or not built for $machine"
+done
 
 echo 'NEEDED:'
 # readelf complains about every file that is not ELF

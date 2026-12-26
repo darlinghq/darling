@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <linux/sem.h>
 #include <math.h>
 #include <pthread.h>
 #include <semaphore.h>
@@ -116,6 +117,7 @@ static const uint32_t g_translated[] = {
 	243, 244,
 	2, 7, 11, 37, 57, 65, 66, 96, 97, 114, 132, 136, 147, 172, 173, 174, 175, 176, 177, 179, 186, 270, 284,
 	187, 239, 383,
+	117, 393, 394, 420,
 };
 
 static void test_table(void)
@@ -290,6 +292,9 @@ static void test_io(void)
 		check(SYS(347, getpid(), 0xfffffff0u, 2, guest(ri), 1, 0) == -EFAULT, "process_vm_readv with an unreadable local iovec array returns EFAULT");
 	}
 	check(SYS(194, hf, 12, 1, 0, 0, 0) == 0 && SYS(140, hf, 0, 0, guest(pos), 2, 0) == 0 && field(pos, 0, 8) == 0x10000000cULL, "ftruncate64 sets 64-bit file size");
+	// fallocate passes its offset and length as two registers each
+	check(SYS(324, hf, 0, 0, 1, 16, 0) == 0 && SYS(140, hf, 0, 0, guest(pos), 2, 0) == 0 && field(pos, 0, 8) == 0x100000010ULL,
+		"fallocate extends the file to offset + length");
 	close(hf);
 	check(SYS(193, gstr(name), 9, 0, 0, 0, 0) == 0, "truncate64 shrinks file by path");
 	check(SYS(193, 0xfffffff8u, 0, 0, 0, 0, 0) == -EFAULT, "truncate64 rejects bad path pointer");
@@ -2662,6 +2667,147 @@ static void test_dlsym32_marshaller(void)
 	emu_guest32_munmap(emu_guest32_default(), (uint32_t)base, 3u * page);
 }
 
+static void test_sysv_sem(void)
+{
+	check(SYS(393, IPC_PRIVATE, (uint32_t)-1, IPC_CREAT | 0600, 0, 0, 0) == -EINVAL,
+		"semget rejects negative nsems with EINVAL");
+
+	long id = SYS(393, IPC_PRIVATE, 3, IPC_CREAT | IPC_EXCL | 0600, 0, 0, 0);
+	check(id >= 0, "semget(IPC_PRIVATE, 3) creates semaphore set");
+	if (id >= 0) {
+		const uint32_t semid = (uint32_t)id;
+		check(SYS(394, semid, 0, SETVAL, 7, 0, 0) == 0, "semctl SETVAL sets sem 0 to 7");
+		check(SYS(394, semid, 0, GETVAL, 0, 0, 0) == 7, "semctl GETVAL reads 7");
+		check(SYS(394, semid, 0, GETPID, 0, 0, 0) == getpid(), "semctl GETPID returns caller pid");
+		check(SYS(394, semid, 0, GETNCNT, 0, 0, 0) == 0, "semctl GETNCNT returns 0");
+		check(SYS(394, semid, 0, GETZCNT, 0, 0, 0) == 0, "semctl GETZCNT returns 0");
+		check(SYS(394, semid, 0, SETVAL, (uint32_t)-1, 0, 0) == -ERANGE,
+			"semctl SETVAL rejects negative value with ERANGE");
+		check(SYS(394, semid, 0, SETVAL, (uint32_t)(SEMVMX + 1), 0, 0) == -ERANGE,
+			"semctl SETVAL rejects value > SEMVMX with ERANGE");
+
+		uint16_t* vals = (uint16_t*)gbuf(3 * sizeof(uint16_t));
+		vals[0] = 2; vals[1] = 5; vals[2] = 9;
+		check(SYS(394, semid, 0, SETALL, guest(vals), 0, 0) == 0, "semctl SETALL writes array");
+		memset(vals, 0, 3 * sizeof(uint16_t));
+		check(SYS(394, semid, 0, GETALL, guest(vals), 0, 0) == 0 &&
+			vals[0] == 2 && vals[1] == 5 && vals[2] == 9, "semctl GETALL reads array back");
+		check(SYS(394, semid, 0, GETALL, 0, 0, 0) == -EFAULT,
+			"semctl GETALL rejects NULL buffer with EFAULT");
+		check(SYS(394, semid, 0, GETALL, 0xfffffffeU, 0, 0) == -EFAULT,
+			"semctl GETALL rejects buffer crossing 4 GiB with EFAULT");
+
+		struct i386_semid64_ds {
+			struct {
+				int32_t key;
+				uint32_t uid, gid, cuid, cgid;
+				uint16_t mode, pad1, seq, pad2;
+				uint32_t unused1, unused2;
+			} perm;
+			uint32_t otime, otime_high, ctime, ctime_high, nsems, unused3, unused4;
+		}* gds = (void*)gbuf(64);
+		check(SYS(394, semid, 0, IPC_STAT, guest(gds), 0, 0) == 0 && gds->nsems == 3 &&
+			(gds->perm.mode & 0777) == 0600, "semctl IPC_STAT returns 3 sems and mode 0600");
+		gds->perm.mode = 0640;
+		check(SYS(394, semid, 0, IPC_SET, guest(gds), 0, 0) == 0, "semctl IPC_SET updates mode");
+		memset(gds, 0, 64);
+		check(SYS(394, semid, 0, IPC_STAT, guest(gds), 0, 0) == 0 &&
+			(gds->perm.mode & 0777) == 0640, "semctl IPC_STAT observes updated mode 0640");
+
+		check(SYS(394, semid, 0, IPC_STAT, 0xfffffff0U, 0, 0) == -EFAULT,
+			"semctl IPC_STAT rejects buffer crossing 4 GiB with EFAULT");
+		check(SYS(394, semid, 0, IPC_SET, 0xfffffff0U, 0, 0) == -EFAULT,
+			"semctl IPC_SET rejects buffer crossing 4 GiB with EFAULT");
+		struct seminfo* info = (void*)gbuf(sizeof(struct seminfo));
+		long maxid = SYS(394, 0, 0, IPC_INFO, guest(info), 0, 0);
+		check(maxid >= 0 && info->semmsl > 0, "semctl IPC_INFO returns valid seminfo");
+		check(SYS(394, 0, 0, IPC_INFO, 0xfffffff0U, 0, 0) == -EFAULT,
+			"semctl IPC_INFO rejects buffer crossing 4 GiB with EFAULT");
+		memset(info, 0, sizeof(*info));
+		check(SYS(394, 0, 0, SEM_INFO, guest(info), 0, 0) >= 0 && info->semopm > 0,
+			"semctl SEM_INFO returns valid seminfo");
+		memset(gds, 0, 64);
+		long stat_any = SYS(394, 0, 0, SEM_STAT_ANY, guest(gds), 0, 0);
+		check(stat_any >= 0 || stat_any == -EINVAL || stat_any == -EACCES,
+			"semctl SEM_STAT_ANY converts result or returns kernel errno");
+
+		struct sembuf* sops = (void*)gbuf(sizeof(struct sembuf));
+		sops[0] = (struct sembuf){ .sem_num = 1, .sem_op = -2, .sem_flg = 0 };
+		struct timespec* ts64 = (void*)gbuf(sizeof(struct timespec));
+		ts64->tv_sec = 0; ts64->tv_nsec = 10000000L;
+		check(SYS(420, semid, guest(sops), 1, guest(ts64), 0, 0) == 0 &&
+			SYS(394, semid, 1, GETVAL, 0, 0, 0) == 3, "semtimedop_time64 decrements sem 1 from 5 to 3");
+		sops[0] = (struct sembuf){ .sem_num = 1, .sem_op = -10, .sem_flg = 0 };
+		check(SYS(420, semid, guest(sops), 1, guest(ts64), 0, 0) == -EAGAIN,
+			"semtimedop_time64 times out with EAGAIN");
+		check(SYS(420, semid, guest(sops), 0, 0, 0, 0) == -EINVAL,
+			"semtimedop_time64 rejects nsops=0 with EINVAL");
+		check(SYS(420, (uint32_t)-1, 0xfffffffeU, 1, 0xfffffff8U, 0, 0) == -EINVAL,
+			"semtimedop_time64 checks semid < 0 before reading sops or timeout");
+		check(SYS(420, semid, 0x10000000U, 0x2aaaaaabU, 0, 0, 0) == -E2BIG,
+			"semtimedop_time64 returns E2BIG on nsops overflow above semopm");
+		check(SYS(420, semid, 0xfffffffeU, 1, 0, 0, 0) == -EFAULT,
+			"semtimedop_time64 rejects sops crossing 4 GiB with EFAULT");
+		check(SYS(420, semid, guest(sops), 1, 0xfffffff8U, 0, 0) == -EFAULT,
+			"semtimedop_time64 rejects time64 timeout crossing 4 GiB with EFAULT");
+		ts64->tv_sec = -1; ts64->tv_nsec = 0;
+		check(SYS(420, semid, guest(sops), 1, guest(ts64), 0, 0) == -EINVAL,
+			"semtimedop_time64 rejects negative tv_sec with EINVAL");
+
+		uint32_t* argp = (uint32_t*)gbuf(sizeof(uint32_t));
+		*argp = guest(gds);
+		memset(gds, 0, 64);
+		check(SYS(117, SEMCTL, semid, 0, IPC_STAT | IPC_64, guest(argp), 0) == 0 && gds->nsems == 3,
+			"ipc(SEMCTL, IPC_STAT|IPC_64) succeeds");
+		check(SYS(117, SEMCTL, semid, 0, IPC_STAT, guest(argp), 0) == -ENOSYS,
+			"ipc(SEMCTL, IPC_STAT) without IPC_64 returns ENOSYS");
+		check(SYS(117, SEMCTL, semid, 0, IPC_SET, guest(argp), 0) == -ENOSYS,
+			"ipc(SEMCTL, IPC_SET) without IPC_64 returns ENOSYS");
+		gds->perm.mode = 0640;
+		check(SYS(117, SEMCTL, semid, 0, IPC_SET | IPC_64, guest(argp), 0) == 0,
+			"ipc(SEMCTL, IPC_SET|IPC_64) succeeds");
+		check(SYS(117, SEMCTL, semid, 0, GETVAL, 0, 0) == -EINVAL,
+			"ipc(SEMCTL) with NULL arg ptr returns EINVAL");
+		check(SYS(117, SEMCTL, semid, 0, GETVAL, 0xfffffffeU, 0) == -EFAULT,
+			"ipc(SEMCTL) rejects arg ptr crossing 4 GiB with EFAULT");
+		sops[0] = (struct sembuf){ .sem_num = 0, .sem_op = 4, .sem_flg = 0 };
+		check(SYS(117, SEMOP, semid, 1, 0, guest(sops), 0) == 0 &&
+			SYS(394, semid, 0, GETVAL, 0, 0, 0) == 6, "ipc(SEMOP) increments sem 0 from 2 to 6");
+		struct { int32_t sec, nsec; }* ts32 = (void*)gbuf(8);
+		ts32->sec = 0; ts32->nsec = 10000000;
+		sops[0] = (struct sembuf){ .sem_num = 0, .sem_op = -20, .sem_flg = 0 };
+		check(SYS(117, SEMTIMEDOP, semid, 1, 0, guest(sops), guest(ts32)) == -EAGAIN,
+			"ipc(SEMTIMEDOP) times out with EAGAIN");
+		check(SYS(117, SEMTIMEDOP, semid, 1, 0, guest(sops), 0xfffffffcU) == -EFAULT,
+			"ipc(SEMTIMEDOP) rejects time32 timeout crossing 4 GiB with EFAULT");
+		check(SYS(117, SHMGET, IPC_PRIVATE, 4096, IPC_CREAT | 0600, 0, 0) == -ENOSYS,
+			"ipc(SHMGET) returns ENOSYS");
+
+		check(SYS(394, semid, 0, IPC_RMID, 0, 0, 0) == 0, "semctl IPC_RMID cleans up set");
+	}
+
+	// Write-only (0200) set: IPC_STAT returns EACCES unless CAP_IPC_OWNER is held, exercising SETALL fallback.
+	long wo = SYS(393, IPC_PRIVATE, 1, IPC_CREAT | IPC_EXCL | 0200, 0, 0, 0);
+	check(wo >= 0, "semget(IPC_PRIVATE, 1, 0200) creates write-only set");
+	if (wo >= 0) {
+		const uint32_t woid = (uint32_t)wo;
+		uint16_t* wval = (uint16_t*)gbuf(sizeof(uint16_t));
+		*wval = 1;
+		check(SYS(394, woid, 0, SETALL, guest(wval), 0, 0) == 0,
+			"semctl SETALL succeeds on write-only set");
+		check(SYS(394, woid, 0, SETALL, 0, 0, 0) == -EFAULT,
+			"semctl SETALL rejects NULL buffer on write-only set with EFAULT");
+		check(SYS(394, woid, 0, SETALL, 0xfffff000U, 0, 0) == -EFAULT,
+			"semctl SETALL rejects buffer near 4 GiB on write-only set with EFAULT");
+		check(SYS(394, woid, 0, IPC_RMID, 0, 0, 0) == 0, "write-only set cleaned up");
+	}
+
+	long id2 = SYS(117, SEMGET, IPC_PRIVATE, 1, IPC_CREAT | IPC_EXCL | 0600, 0, 0);
+	check(id2 >= 0, "ipc(SEMGET) creates semaphore set");
+	if (id2 >= 0)
+		check(SYS(394, (uint32_t)id2, 0, IPC_RMID, 0, 0, 0) == 0, "ipc(SEMGET) set cleaned up");
+}
+
 int main(void)
 {
 	struct emu_guest_space32* space = emu_guest32_default();
@@ -2703,6 +2849,7 @@ int main(void)
 	test_proc_timers_and_waitid();
 	test_dlsym32_sig_tables();
 	test_dlsym32_marshaller();
+	test_sysv_sem();
 	if (failures) {
 		printf("%d check(s) failed\n", failures);
 		return 1;

@@ -22,6 +22,7 @@
  * serves to tell when to send traitCollectionDidChange:. */
 #import "UITraitCollectionInternal.h"
 #import "UIViewExtrasPrivate.h"
+#import "UINibLoadingPrivate.h"
 #import "UIKitCoreAppearancePrivate.h"
 #import <objc/runtime.h>
 #import <objc/message.h>
@@ -334,7 +335,10 @@ static id<UITraitChangeRegistration> addRegistration(id object, NSArray *traits,
 - (UITraitCollection *)traitCollection
 {
 	UIView *superview = [self superview];
-	UITraitCollection *traits = superview != nil ? [superview traitCollection] : _UIKitSystemTraits();
+	UIWindowScene *scene = [self isKindOfClass:[UIWindow class]] ? [(UIWindow *)self windowScene] : nil;
+	UITraitCollection *traits = superview != nil ? [superview traitCollection]
+	    : scene != nil ? [scene traitCollection] : _UIKitSystemTraits();
+	traits = traitsWithOverrides(traits, [self _traitOverrideSource]);
 	UIViewController *controller = [self _viewController];
 	if (controller != nil) {
 		/* The parent's override for this child, then the child's own style. */
@@ -347,6 +351,8 @@ static id<UITraitChangeRegistration> addRegistration(id object, NSArray *traits,
 	}
 	return _UIKitViewLimitedTraits(self, traitsWithOverrides(traitsWithStyle(traits, [self overrideUserInterfaceStyle]), self));
 }
+
+- (id)_traitOverrideSource { return nil; }
 
 - (UIUserInterfaceStyle)overrideUserInterfaceStyle
 {
@@ -370,6 +376,8 @@ static id<UITraitChangeRegistration> addRegistration(id object, NSArray *traits,
 	UITraitCollection *current = [self traitCollection];
 	UITraitCollection *previous = objc_getAssociatedObject(self, &cacheKey) ?: _UIKitSystemTraits();
 	objc_setAssociatedObject(self, &cacheKey, current, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+	/* An interface file's size class variations, before anyone hears of the change. */
+	_UIKitApplyNibTraitVariations(self, current);
 	if (![previous isEqual:current]) {
 		[current performAsCurrentTraitCollection:^{
 			/* Layer colours are stored resolved, so a dynamic one is set again. */
@@ -435,7 +443,7 @@ TRAIT_OBSERVABLE
 @end
 
 @implementation UIWindowScene (UITraitEnvironment)
-- (UITraitCollection *)traitCollection { return _UIKitSystemTraits(); }
+- (UITraitCollection *)traitCollection { return traitsWithOverrides(_UIKitSystemTraits(), self); }
 - (void)traitCollectionDidChange:(UITraitCollection *)previous {}
 @end
 

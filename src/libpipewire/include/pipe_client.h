@@ -91,6 +91,7 @@ struct darling_pw_stream_config
 	/* 1 for capture (source), 0 for playback (sink). */
 	int capture;
 	const char* name;
+	/* media.role, one of PipeWire's (Movie, Music, Camera, Screen, Notification, ...), or NULL. */
 	const char* role;
 	/* Node id from darling_pw_enumerate_video_sources, or from a ScreenCast
 	 * stream when using a portal fd; 0 means "any". */
@@ -111,6 +112,12 @@ struct darling_pw_stream_config
 	/* Allow HDR-capable formats such as P010 when the runtime supports them.
 	 * The default is SDR-only to preserve existing consumers. */
 	int allow_hdr;
+	/* Audio: the samples are big-endian (32-bit PowerPC code). */
+	int big_endian;
+	/* The program the stream belongs to, or NULL: application.name and application.id. Session managers
+	 * remember the volume and mute of a stream under these (the id first) unless it has a role. */
+	const char* application_name;
+	const char* application_id;
 };
 
 struct darling_pw_stream_events
@@ -204,6 +211,25 @@ int darling_pw_enumerate_video_sources(struct darling_pw_video_source* out, uint
  * nodes found, or a negative errno on failure. */
 int darling_pw_enumerate_audio_nodes(struct darling_pw_audio_node* out, uint32_t max);
 
+/* Asks the session manager to make the sink (input == 0) or source with this node.name the
+ * default, by setting default.configured.audio.sink or .source in the server's "default"
+ * metadata, as pactl set-default-sink does. Returns 0, or a negative errno when no server
+ * can be reached or it has no such metadata. */
+int darling_pw_set_default_audio_node(const char* name, int input);
+
+/* Watches the server for audio sinks and sources that appear or disappear and for
+ * changes of the default nodes. No callback is made: a thread of the caller waits,
+ * so that nothing of the caller runs on a PipeWire thread. */
+struct darling_pw_audio_monitor;
+
+/* Returns 0, or a negative errno when no server can be reached. */
+int darling_pw_audio_monitor_start(struct darling_pw_audio_monitor** out);
+/* Blocks until something has changed since the last call (the nodes present at the
+ * start count as a change) and returns 1. Returns a negative errno once the
+ * connection to the server is lost. */
+int darling_pw_audio_monitor_wait(struct darling_pw_audio_monitor* monitor);
+void darling_pw_audio_monitor_stop(struct darling_pw_audio_monitor* monitor);
+
 /* remote_fd >= 0 is a Camera portal fd; on success the stream owns it. */
 int darling_pw_stream_create(const struct darling_pw_stream_config* config,
 	int remote_fd, const struct darling_pw_stream_events* events, void* user_data,
@@ -214,6 +240,9 @@ int darling_pw_stream_lock(struct darling_pw_stream* stream);
 void darling_pw_stream_unlock(struct darling_pw_stream* stream);
 /* Waits for STREAMING or ERROR. Returns 0 on success, negative on error. */
 int darling_pw_stream_wait(struct darling_pw_stream* stream, int timeout_ms);
+/* Waits for a process event or a change of the state since the last call. Returns 1 for one, 0 when the time is up. For
+ * macOS code instead of the callbacks: PipeWire's thread is not one of its threads, and must not run it. */
+int darling_pw_stream_wait_event(struct darling_pw_stream* stream, int timeout_ms);
 int darling_pw_stream_set_active(struct darling_pw_stream* stream, int active);
 int darling_pw_stream_flush(struct darling_pw_stream* stream);
 
@@ -222,6 +251,23 @@ int darling_pw_stream_dequeue(struct darling_pw_stream* stream,
 	struct darling_pw_buffer* out, void** cookie);
 /* used_bytes is bytes for video and frames multiplied by bytes-per-frame for audio. */
 int darling_pw_stream_queue(struct darling_pw_stream* stream, void* cookie, size_t used_bytes);
+
+/* For callers that cannot reach the buffers of the server, such as 32-bit code behind the
+ * host library bridge: the same as dequeue and queue, but the data is copied. These must be
+ * called with the stream lock held, and only one buffer is lent at a time. */
+struct darling_pw_lent_buffer
+{
+	uint32_t capacity;
+	uint32_t filled;
+	uint32_t requested_frames;
+};
+
+/* 1 when a buffer was lent, 0 when there is none, or a negative errno. */
+int darling_pw_stream_lend(struct darling_pw_stream* stream, struct darling_pw_lent_buffer* out);
+/* Copies the start of the lent buffer (capture). */
+int darling_pw_stream_lent_read(struct darling_pw_stream* stream, void* data, uint32_t bytes);
+/* Copies data into the lent buffer (playback; bytes is 0 for capture) and queues it. */
+int darling_pw_stream_lent_queue(struct darling_pw_stream* stream, const void* data, uint32_t bytes);
 
 int darling_pw_stream_get_time(struct darling_pw_stream* stream, struct darling_pw_time* out);
 int darling_pw_stream_get_format(struct darling_pw_stream* stream, struct darling_pw_format* out);

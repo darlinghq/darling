@@ -129,8 +129,19 @@ static int16_t mock_makespec2(int16_t vol, int32_t dir, const void *name, void *
 static int dialog_manager;      /* the mock Dialog Manager is there: the dialog tests set it, the Navigation Services tests do not */
 static void (*dialog_mock(const char *name))(void);
 
+static void *mock_port;
+static void mock_getport(void **port) { *port = mock_port; }
+static void mock_setport(void *port) { mock_port = port; }
+static void mock_setportdialogport(void *dialog) { mock_port = dialog; }
+/* a dialog hook that draws in the dialog: it makes the dialog the current port */
+static int16_t drawing_hook(int16_t item, void *dialog) { mock_port = dialog; return item; }
+
 void (*classic_glue_import(const char *name))(void)
 {
+	if (!strcmp(name, "GetPort"))
+		return (void (*)(void))mock_getport;
+	if (!strcmp(name, "SetPort"))
+		return (void (*)(void))mock_setport;
 	if (dialog_manager && dialog_mock(name) != NULL)
 		return dialog_mock(name);
 	static const struct { const char *n; void (*f)(void); } t[] = {
@@ -385,7 +396,7 @@ static void (*dialog_mock(const char *name))(void)
 		{ "SelectDialogItemText", (void (*)(void))mock_selecttext }, { "DrawDialog", (void (*)(void))mock_drawdialog },
 		{ "SetDialogDefaultItem", (void (*)(void))mock_ok }, { "SetDialogCancelItem", (void (*)(void))mock_ok },
 		{ "GetDialogWindow", (void (*)(void))mock_ok }, { "ShowWindow", mock_nop }, { "SelectWindow", mock_nop }, { "MoveWindow", mock_movewindow },
-		{ "RepositionWindow", (void (*)(void))mock_repositionwindow }, { "SetPortDialogPort", mock_nop }, { "GlobalToLocal", (void (*)(void))mock_globaltolocal },
+		{ "RepositionWindow", (void (*)(void))mock_repositionwindow }, { "SetPortDialogPort", (void (*)(void))mock_setportdialogport }, { "GlobalToLocal", (void (*)(void))mock_globaltolocal },
 		{ "TextFont", mock_nop }, { "TextSize", mock_nop }, { "EraseRect", mock_nop }, { "FrameRect", mock_nop }, { "InvertRect", mock_nop },
 		{ "PaintRect", mock_nop }, { "ClipRect", mock_nop }, { "NewRgn", (void (*)(void))mock_newrgn }, { "GetClip", (void (*)(void))mock_getclip },
 		{ "SetClip", (void (*)(void))mock_setclip }, { "DisposeRgn", mock_nop }, { "MoveTo", mock_nop }, { "DrawString", (void (*)(void))mock_drawstring },
@@ -590,7 +601,7 @@ static void dialog_tests(void)
 		CHECK("the open dialog's list item is a user item and its draw procedure ran: files shown, the file the filter hides is not",
 			drawn_has("alpha") && drawn_has("beta") && drawn_has("sub") && !drawn_has("hide"));
 		CHECK("the file list draws with the clip region of its box and gives the port's clip region back", clip_gets > 0 && clip_gets == clip_sets);
-			CHECK("the down arrow selects the first entry, a click the second; Open (1) answers the selected file",
+			CHECK("the down arrow moves the selection, a click selects; Open (1) answers the selected file",
 			sf[0] == 1 && sf[10] == 4 && !memcmp(sf + 11, "beta", 4));
 		CHECK("the hook saw the first call, the clicks on the list (7), the open item and the last call",
 			nhook == 5 && hook_items[0] == -1 && hook_items[1] == 7 && hook_items[2] == 7 && hook_items[3] == 1 && hook_items[4] == -2);
@@ -620,8 +631,8 @@ static void dialog_tests(void)
 		memset(std, 0xEE, sizeof std);
 		classic_sf_CustomGetFile(NULL, 1, types, std, 128, 0xFFFFFFFFu, (void *)dhook_reply, NULL, NULL, NULL, std);
 		CHECK("the hook is called with the first call, two clicks, the cancel button and the last call", nreply_seen == 5);
-		CHECK("nothing selected: sfFile has the folder shown as its parent and an empty name, sfIsFolder is FALSE",
-			reply_seen[0].is_folder == 0 && reply_seen[0].name[0] == 0 && reply_seen[0].parent == 100 && reply_seen[0].type == 0);
+		CHECK("as the dialog comes up its first item is selected: sfFile is that file",
+			reply_seen[0].is_folder == 0 && reply_seen[0].name[0] == 5 && !memcmp(reply_seen[0].name + 1, "alpha", 5) && reply_seen[0].parent == 100);
 		CHECK("a folder selected: sfIsFolder is TRUE and sfFile is the folder (named, its parent the folder shown)",
 			reply_seen[1].is_folder == 1 && reply_seen[1].name[0] == 3 && !memcmp(reply_seen[1].name + 1, "sub", 3) && reply_seen[1].parent == 100);
 		CHECK("a file selected: sfIsFolder is FALSE, sfFile is the file and sfType its Finder type",
@@ -635,18 +646,31 @@ static void dialog_tests(void)
 			drawn_has("alpha") && drawn_has("hide") && drawn_has("sub") && !drawn_has("beta"));
 	}
 
-	/* The calls of the Dialog Manager's package have its dialog without a hook, a modal filter or a dialog ID: the keyboard of the open dialog (the down
-	   arrow, then Return, which ModalDialog turns into the default item, Open) chooses the first file */
+	/* The calls of the Dialog Manager's package have its dialog without a hook, a modal filter or a dialog ID: the keyboard of the open dialog (Return,
+	   which ModalDialog turns into the default item, Open, chooses the first file, selected when the dialog comes up) */
 	{
-		struct step keys[] = { { S_KEY, 0x1F }, { S_ITEM, 1 } };
+		struct step keys[] = { { S_ITEM, 1 } };
 		int items_before;
 
-		begin(keys, 2);
+		begin(keys, 1);
 		memset(sf, 0xEE, sizeof sf);
 		classic_sf_SFGetFile(0, NULL, NULL, 1, types, NULL, sf);
 		CHECK("SFGetFile without a hook has the Dialog Manager's dialog, not Navigation Services' panel", ndlg == 1 && mock_modal_calls > 0);
-		CHECK("the down arrow then Open (what Return gives) chooses the first file of the list", sf[0] == 1 && sf[10] == 5 && !memcmp(sf + 11, "alpha", 5));
-		begin((struct step[]){ { S_KEY, 0x1F }, { S_ITEM, 1 } }, 2);
+		CHECK("Open (what Return gives) as the dialog comes up chooses the first file of the list", sf[0] == 1 && sf[10] == 5 && !memcmp(sf + 11, "alpha", 5));
+		{
+			static int program_port;
+
+			begin((struct step[]){ { S_ITEM, 3 } }, 1);
+			mock_port = &program_port;
+			classic_sf_SFGetFile(0, NULL, NULL, 1, types, (void *)drawing_hook, sf);
+			CHECK("the port the program had current before SFGetFile is current again after it, not the dialog a hook made current (GUESS SF3)",
+				mock_port == &program_port);
+			begin((struct step[]){ { S_ITEM, 2 } }, 1);
+			classic_sf_SFPutFile(0, prompt, orig, (void *)drawing_hook, sf);
+			CHECK("and after SFPutFile", mock_port == &program_port);
+			mock_port = NULL;
+		}
+		begin((struct step[]){ { S_ITEM, 1 } }, 1);
 		memset(std, 0xEE, sizeof std);
 		classic_sf_CustomGetFile(NULL, 1, types, std, 0, 0, NULL, NULL, NULL, NULL, NULL);
 		CHECK("CustomGetFile without a hook has it too", ndlg == 1 && std[0] == 1 && std[12] == 5 && !memcmp(std + 13, "alpha", 5));

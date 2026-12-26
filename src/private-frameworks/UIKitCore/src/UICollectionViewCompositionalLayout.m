@@ -88,6 +88,7 @@
 	NSMutableArray<_UILayoutSectionState *> *_states;
 	NSMutableDictionary<NSIndexPath *, NSValue *> *_preferred;
 	NSMutableSet<NSIndexPath *> *_estimated;
+	NSMutableSet<NSIndexPath *> *_uniform;
 	NSMutableDictionary<NSNumber *, NSNumber *> *_orthogonalOffsets;
 	CGSize _contentSize;
 	CGSize _preparedSize;
@@ -102,6 +103,7 @@
 		_configuration = [configuration copy] ?: [[UICollectionViewCompositionalLayoutConfiguration alloc] init];
 		_preferred = [NSMutableDictionary dictionary];
 		_estimated = [NSMutableSet set];
+		_uniform = [NSMutableSet set];
 		_orthogonalOffsets = [NSMutableDictionary dictionary];
 	}
 	return self;
@@ -154,6 +156,15 @@
 
 - (void)_forgetPreferredSizes { [_preferred removeAllObjects]; }
 
+- (NSArray<NSIndexPath *> *)_indexPathsToMeasure
+{
+	NSMutableArray *paths = [NSMutableArray array];
+	for (NSIndexPath *path in _uniform)
+		if (_preferred[path] == nil)
+			[paths addObject:path];
+	return paths;
+}
+
 static CGFloat resolve(NSCollectionLayoutDimension *dimension, CGSize container)
 {
 	if ([dimension isFractionalWidth])
@@ -192,6 +203,9 @@ static CGRect inset(CGRect rect, NSDirectionalEdgeInsets insets)
 {
 	BOOL vertical = [[group valueForKey:@"vertical"] boolValue];
 	NSInteger repeat = [[group valueForKey:@"count"] integerValue];
+	/* count instances of one subitem keeping its own size (iOS 16), where
+	 * the older repeating groups share the space among them. */
+	BOOL ownSize = [[group valueForKey:@"repeating"] boolValue];
 	NSArray<NSCollectionLayoutItem *> *subitems = [group subitems];
 	CGSize used = size;
 	if ([subitems count] == 0)
@@ -206,6 +220,17 @@ static CGRect inset(CGRect rect, NSDirectionalEdgeInsets insets)
 	NSMutableArray<NSCollectionLayoutItem *> *slots = [NSMutableArray array];
 	NSMutableArray<NSValue *> *sizes = [NSMutableArray array];
 	CGFloat filled = 0;
+	CGSize container = size;
+	// QUIRK: fractional dimensions of a repeated subitem are of the group's
+	// size less the spacing between the instances.  Evidence: black box on
+	// macOS 26.7.3 (Mac Catalyst), tier 2.  Test:
+	// tests/src/uikit_compositional_repeating.m
+	if (ownSize && repeat > 1) {
+		if (vertical)
+			container.height = MAX(0, container.height - gap * (repeat - 1));
+		else
+			container.width = MAX(0, container.width - gap * (repeat - 1));
+	}
 	for (NSUInteger i = 0; ; i++) {
 		if (repeat > 0 ? i >= (NSUInteger)repeat : (estimatedAlong && i >= [subitems count]))
 			break;
@@ -214,8 +239,8 @@ static CGRect inset(CGRect rect, NSDirectionalEdgeInsets insets)
 		NSCollectionLayoutItem *item = subitems[i % [subitems count]];
 		NSIndexPath *path = [item isKindOfClass:[NSCollectionLayoutGroup class]] ? nil
 			: [NSIndexPath indexPathForItem:*next + (NSInteger)[slots count] inSection:section];
-		CGSize itemSize = [self _sizeOfItem:item container:size index:path];
-		if (repeat > 0) {
+		CGSize itemSize = [self _sizeOfItem:item container:container index:path];
+		if (repeat > 0 && !ownSize) {
 			CGFloat share = (along - gap * (repeat - 1)) / repeat;
 			if (vertical)
 				itemSize.height = share;
@@ -231,6 +256,25 @@ static CGRect inset(CGRect rect, NSDirectionalEdgeInsets insets)
 		[sizes addObject:[NSValue valueWithSize:NSSizeFromCGSize(itemSize)]];
 		if (length <= 0)
 			break;
+	}
+	/* Uniform dimensions: all siblings get the largest size among them. */
+	CGFloat uniformWidth = 0, uniformHeight = 0;
+	for (NSUInteger i = 0; i < [slots count]; i++) {
+		NSCollectionLayoutSize *layoutSize = [slots[i] layoutSize];
+		CGSize itemSize = NSSizeToCGSize([sizes[i] sizeValue]);
+		if ([[layoutSize widthDimension] isUniformAcrossSiblings])
+			uniformWidth = MAX(uniformWidth, itemSize.width);
+		if ([[layoutSize heightDimension] isUniformAcrossSiblings])
+			uniformHeight = MAX(uniformHeight, itemSize.height);
+	}
+	for (NSUInteger i = 0; i < [slots count]; i++) {
+		NSCollectionLayoutSize *layoutSize = [slots[i] layoutSize];
+		CGSize itemSize = NSSizeToCGSize([sizes[i] sizeValue]);
+		if ([[layoutSize widthDimension] isUniformAcrossSiblings])
+			itemSize.width = uniformWidth;
+		if ([[layoutSize heightDimension] isUniformAcrossSiblings])
+			itemSize.height = uniformHeight;
+		sizes[i] = [NSValue valueWithSize:NSSizeFromCGSize(itemSize)];
 	}
 	if ([spacing isFlexibleSpacing] && [slots count] > 1)
 		gap = MAX(gap, gap + (along - filled) / ([slots count] - 1));
@@ -250,6 +294,9 @@ static CGRect inset(CGRect rect, NSDirectionalEdgeInsets insets)
 			NSIndexPath *path = [NSIndexPath indexPathForItem:*next inSection:section];
 			if ([[[item layoutSize] widthDimension] isEstimated] || [[[item layoutSize] heightDimension] isEstimated])
 				[_estimated addObject:path];
+			if ([[[item layoutSize] widthDimension] isUniformAcrossSiblings]
+			    || [[[item layoutSize] heightDimension] isUniformAcrossSiblings])
+				[_uniform addObject:path];
 			UICollectionViewLayoutAttributes *each = [UICollectionViewLayoutAttributes layoutAttributesForCellWithIndexPath:path];
 			[each setFrame:inset((CGRect){at, itemSize}, [item contentInsets])];
 			[attributes addObject:each];
@@ -291,6 +338,7 @@ static BOOL isLeadingBoundary(NSRectAlignment alignment, BOOL vertical)
 	BOOL vertical = [_configuration scrollDirection] == UICollectionViewScrollDirectionVertical;
 	_states = [NSMutableArray array];
 	[_estimated removeAllObjects];
+	[_uniform removeAllObjects];
 	CGFloat main = 0;
 	NSInteger sections = [view numberOfSections];
 	for (NSInteger s = 0; s < sections; s++) {

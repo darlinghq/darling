@@ -267,6 +267,7 @@ static void addElements(NSMutableDictionary *__strong *into, NSString *kind, NSA
 - (UICollectionLayoutListConfiguration *)_listConfigurationForSection:(NSInteger)section { return nil; }
 - (BOOL)_usesEstimatedSizeAtIndexPath:(NSIndexPath *)indexPath { return NO; }
 - (BOOL)_setPreferredSize:(CGSize)size forIndexPath:(NSIndexPath *)indexPath { return NO; }
+- (NSArray<NSIndexPath *> *)_indexPathsToMeasure { return @[]; }
 - (void)_forgetPreferredSizes {}
 - (CGPoint)_consumeScrollDelta:(CGPoint)delta atPoint:(CGPoint)point { return delta; }
 

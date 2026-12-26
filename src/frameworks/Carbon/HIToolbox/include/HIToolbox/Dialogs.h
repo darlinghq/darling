@@ -156,6 +156,7 @@ OSErr StandardAlert(AlertType inAlertType, ConstStr255Param inError, ConstStr255
 DialogRef NewDialog(void* dStorage, const Rect* boundsRect, ConstStr255Param title, Boolean visible, SInt16 procID, WindowRef behind, Boolean goAwayFlag, SInt32 refCon, Handle items);
 DialogRef NewColorDialog(void* dStorage, const Rect* boundsRect, ConstStr255Param title, Boolean visible, SInt16 procID, WindowRef behind, Boolean goAwayFlag, SInt32 refCon, Handle items);
 void AppendDITL(DialogRef theDialog, Handle theHandle, DITLMethod method);
+OSErr AppendDialogItemList(DialogRef dialog, SInt16 ditlID, DITLMethod method);
 void ShortenDITL(DialogRef theDialog, DialogItemIndex numberItems);
 void SelectDialogItemText(DialogRef theDialog, DialogItemIndex strtItem, SInt16 selStart, SInt16 selEnd);
 TEHandle GetDialogTextEditHandle(DialogRef dialog);

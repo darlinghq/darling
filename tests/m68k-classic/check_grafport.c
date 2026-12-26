@@ -408,6 +408,22 @@ static struct classic_qd_host seed_qd;
 #define HOLE_END 0x38000u
 #define STALE_HANDLE 0x36F00u
 static unsigned stale_pm_calls;
+#define LOW_HANDLE 0x0A00u  /* a master pointer and a pixel map in the low-memory block, which is not at guest address 0 here */
+#define LOW_MAP 0x0B00u
+
+/* read_guest as the run loop's: low memory is the block */
+static int low_read_guest(void *ctx, uint32_t address, unsigned size, uint32_t *value)
+{
+	const uint8_t *p;
+
+	(void)ctx;
+	if (address + size > ARENA_SIZE)
+		return 0;
+	p = address < CLASSIC_GLUE_LOWMEM_SIZE ? lowmem(address) : gm(address);
+	*value = size == 1 ? p[0] : size == 2 ? classic_get16(p) : classic_get32(p);
+	return 1;
+}
+
 static int hole_read_guest(void *ctx, uint32_t address, unsigned size, uint32_t *value)
 {
 	(void)ctx;
@@ -424,6 +440,8 @@ static struct classic_glue_env stale_env;
 #define DEVICE_PM_AT 0x35000u
 #define DEVICE_PIXELS_AT 0x36000u
 #define DEVICE_CTAB 0x35100u
+#define OWN_PM_AT 0x35200u          /* a pixel map of the program and its handle */
+#define OWN_PM_HANDLE 0x35300u
 #define PM_PMTABLE 42u
 static int device_set;
 static uint32_t given_pm_guest;
@@ -462,7 +480,7 @@ static void setup(void)
 
 int main(void)
 {
-	uint32_t out, vis, pm, pm_data, gw_shadow;
+	uint32_t out, out2, vis, pm, pm_data, gw_shadow;
 	struct mock_port *raw;
 
 	setup();
@@ -591,9 +609,6 @@ int main(void)
 	call_ptr(0xA86D, MY_PORT);  /* InitPort */
 	CHECK("InitPort resets txFont and keeps same Carbon port count",
 		classic_get16(gm(MY_PORT + CLASSIC_GP_TXFONT)) == 0 && qd_state.live_count == 2);
-	call_ptr(0xA87D, MY_CPORT);  /* ClosePort on CGrafPort: rejected */
-	call_ptr(0xAA02, MY_PORT);   /* CloseCPort on GrafPort: rejected */
-	CHECK("mismatched ClosePort/CloseCPort leaves both ports live", qd_state.live_count == 2);
 	out = qd_state.handle_disposes;
 	call_ptr(0xA87D, MY_PORT);   /* ClosePort(&myPort) */
 	CHECK("ClosePort takes the address away before the Carbon port goes", prog.cleared == 1 && prog.address == NULL);
@@ -610,8 +625,16 @@ int main(void)
 	call_ptr(0xA874, 0);            /* GetPort(NULL) */
 	CHECK("invalid/closed/null port calls leave current port 0 and myCPort intact",
 		call_get_port() == 0 && qd_state.live_count == 1);
-	call_ptr(0xAA02, MY_CPORT);  /* CloseCPort(&myCPort) */
-	CHECK("CloseCPort closes CGrafPort", qd_state.live_count == 0);
+	/* CloseCPort has the trap word of _ClosePort (Inside Macintosh volume V, Appendix C, V-603): ClosePort on a
+	   color port closes it as CloseCPort does (V-68: regions, pixel map and the rest of the record's blocks). */
+	out = qd_state.handle_disposes;
+	out2 = qd_state.ptr_disposes;
+	call_ptr(0xA87D, MY_CPORT);  /* ClosePort(&myCPort) */
+	CHECK("ClosePort closes a CGrafPort with its regions and color blocks",
+		qd_state.live_count == 0 && qd_state.handle_disposes == out + 2 && qd_state.ptr_disposes == out2 + 1);
+	call_ptr(0xA87D, MY_CPORT);  /* closed already: nothing left to release */
+	CHECK("ClosePort of a closed CGrafPort releases nothing more",
+		qd_state.handle_disposes == out + 2 && qd_state.ptr_disposes == out2 + 1);
 
 	/* 7. Framework-allocated shadow for Carbon-created port. */
 	raw = alloc_mock_port((struct classic_qd_rect){ 10, 20, 110, 220 });
@@ -742,10 +765,10 @@ int main(void)
 	call_ptr(0xA87D, MY_PORT);   /* ClosePort */
 	call_ptr(0xA86F, MY_PORT);   /* re-open closed MY_PORT */
 	CHECK("re-opening closed MY_PORT succeeds", call_get_port() == MY_PORT && qd_state.live_count == out);
-	call_ptr(0xA87D, MY_PORT);
+	call_ptr(0xAA02, MY_PORT);   /* the CloseCPort trap of the generated list closes a GrafPort too */
 	call_ptr(0xAA02, MY_CPORT);
 	call_ptr(0xAA02, MY_CPORT);  /* double CloseCPort */
-	CHECK("double CloseCPort leaves 0 live ports", qd_state.live_count == 0 && call_get_port() == 0);
+	CHECK("CloseCPort closes either kind; double CloseCPort leaves 0 live ports", qd_state.live_count == 0 && call_get_port() == 0);
 
 	{
 		uint32_t multi[20];
@@ -840,7 +863,29 @@ int main(void)
 		pm_data = pm ? classic_get32(gm(pm)) : 0;
 		CHECK("the record's portPixMap shows the device's map", pm_data != 0 && classic_get16(gm(pm_data + CLASSIC_PM_PIXELSIZE)) == 8
 			&& classic_get32(gm(pm_data + PM_PMTABLE)) == DEVICE_CTAB);
+		/* SetPortPix (Imaging With QuickDraw): the handle goes into portPixMap, and the port draws into its map */
+		memcpy(gm(OWN_PM_AT), dpm, CLASSIC_PIXMAP_SIZE);
+		classic_put32(gm(OWN_PM_AT), DEVICE_PIXELS_AT + 0x100u);
+		classic_put32(gm(OWN_PM_HANDLE), OWN_PM_AT);
+		given_pm_calls = 0;
+		call_ptr(0xAA06, OWN_PM_HANDLE);  /* SetPortPix */
+		CHECK("SetPortPix puts the handle into the portPixMap of the current CGrafPort",
+			classic_get32(gm(MY_CPORT + CLASSIC_CGP_PORTPIXMAP)) == OWN_PM_HANDLE);
+		CHECK("SetPortPix gives the port the pixel map", given_pm_calls == 1 && classic_get32(gm(given_pm_guest)) == DEVICE_PIXELS_AT + 0x100u);
+		classic_put32(gm(OWN_PM_AT), 0);
+		classic_put32(gm(OWN_PM_HANDLE + 4u), OWN_PM_AT);
+		call_ptr(0xAA06, OWN_PM_HANDLE + 4u);  /* a map without pixels yet, as NewPixMap makes it */
+		CHECK("a map without a base address goes into the record and changes no drawing", given_pm_calls == 1
+			&& classic_get32(gm(MY_CPORT + CLASSIC_CGP_PORTPIXMAP)) == OWN_PM_HANDLE + 4u);
+		call_ptr(0xAA06, 0);
+		CHECK("SetPortPix(NULL) changes nothing", classic_get32(gm(MY_CPORT + CLASSIC_CGP_PORTPIXMAP)) == OWN_PM_HANDLE + 4u);
 		call_ptr(0xAA01, MY_CPORT);  /* CloseCPort */
+		call_ptr(0xA86F, MY_PORT);  /* OpenPort */
+		out = classic_get32(gm(MY_PORT + 2u));
+		classic_put32(gm(OWN_PM_AT), DEVICE_PIXELS_AT);
+		call_ptr(0xAA06, OWN_PM_HANDLE);
+		CHECK("SetPortPix leaves a GrafPort alone", given_pm_calls == 1 && classic_get32(gm(MY_PORT + 2u)) == out);
+		call_ptr(0xA87D, MY_PORT);  /* ClosePort */
 		device_set = 0;
 	}
 
@@ -882,6 +927,38 @@ int main(void)
 		classic_grafport_before(&gp);
 		classic_grafport_after(&gp);
 		CHECK("the same map in mapped memory is taken over", stale_pm_calls == 1);
+		call_ptr(0xAA01, MY_CPORT);  /* CloseCPort */
+	}
+
+	/* 15. A color port whose portPixMap handle and master pointer are in low memory: the 68k reads them from the low-memory block, and so does
+	   the port; the host's own page zero is never read (a program's half-made port held such a handle) */
+	{
+		struct classic_error err;
+		uint8_t *map = lowmem(LOW_MAP);
+
+		stale_qd = mock_qd;
+		stale_qd.set_port_pixmap = q_stale_port_pixmap;
+		stale_env = env;
+		stale_env.read_guest = low_read_guest;
+		classic_grafport_free(&gp);
+		CHECK("gp init with a seam that reads low memory", classic_grafport_init(&gp, &stale_qd, &mock_carbon, &stale_env, &err) == CLASSIC_OK);
+		classic_grafport_install(&gp);
+		classic_mirror_attach_qd(&mir, &gp);
+		call_ptr(0xAA00, MY_CPORT);  /* OpenCPort(&myCPort) */
+		stale_pm_calls = 0;
+		memset(map, 0, CLASSIC_PIXMAP_SIZE);
+		classic_put32(map, IMAGE_AT);
+		classic_put16(map + CLASSIC_PM_ROWBYTES, 0x8000u | 16u);
+		classic_put16(map + CLASSIC_PM_BOUNDS + 4, 8u);
+		classic_put16(map + CLASSIC_PM_BOUNDS + 6, 8u);
+		classic_put16(map + CLASSIC_PM_PIXELSIZE, 8u);
+		memset(gm(LOW_MAP), 0, CLASSIC_PIXMAP_SIZE);  /* what a read that missed the block would find: no base address, not taken */
+		classic_put32(lowmem(LOW_HANDLE), LOW_MAP);
+		classic_put32(gm(LOW_HANDLE), 0);
+		classic_put32(gm(MY_CPORT + CLASSIC_CGP_PORTPIXMAP), LOW_HANDLE);
+		classic_grafport_before(&gp);
+		classic_grafport_after(&gp);
+		CHECK("a pixel map whose handle and master pointer are in low memory is read from the low-memory block", stale_pm_calls == 1);
 		call_ptr(0xAA01, MY_CPORT);  /* CloseCPort */
 	}
 

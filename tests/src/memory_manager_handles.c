@@ -95,6 +95,13 @@ int main(void)
 	SetHandleSize(NULL, 5);
 	BlockMoveData(from, to, 4);
 	CHECK(MemError() == noErr);
+	// DisposeHandle of what is not a handle (the data of one) leaves the heap as it is
+	Handle data = NewHandle(16);
+	memset(*data, 0x5A, 16);
+	DisposeHandle((Handle) *data);
+	CHECK(MemError() == memWZErr && GetHandleSize(data) == 16 && (*data)[15] == 0x5A);
+	DisposeHandle(data);
+	CHECK(MemError() == noErr);
 
 		printf(g_failures ? "FAILED %d checks\n" : "PASS memory_manager_handles\n", g_failures);
 	return g_failures != 0;

@@ -406,6 +406,14 @@ const UIFloatRange UIFloatRangeZero = {0, 0};
 /* GUESS: the infinite range is bounded by infinities. */
 const UIFloatRange UIFloatRangeInfinite = {-INFINITY, INFINITY};
 
+/* The header's function is inline; UIKit exports it as well. */
+UIKIT_EXTERN BOOL _UIKitFloatRangeIsEqualToRange(UIFloatRange range, UIFloatRange other)
+    __asm__("_UIFloatRangeIsEqualToRange");
+BOOL _UIKitFloatRangeIsEqualToRange(UIFloatRange range, UIFloatRange other)
+{
+	return range.minimum == other.minimum && range.maximum == other.maximum;
+}
+
 BOOL UIFloatRangeIsInfinite(UIFloatRange range)
 {
 	return isinf(range.minimum) && isinf(range.maximum);

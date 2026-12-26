@@ -69,6 +69,7 @@ typedef NS_ENUM(NSInteger, UIToolbarPosition) {
 @property (nonatomic, readonly) UIBarButtonItemStateAppearance *normal;
 @property (nonatomic, readonly) UIBarButtonItemStateAppearance *highlighted;
 @property (nonatomic, readonly) UIBarButtonItemStateAppearance *disabled;
+@property (nonatomic, readonly) UIBarButtonItemStateAppearance *focused;
 @end
 
 @interface UINavigationBarAppearance (UIKitAdditions)
@@ -119,6 +120,7 @@ typedef NS_ENUM(NSInteger, UITabBarItemPositioning) {
 @property (nonatomic, readonly) UITabBarItemStateAppearance *normal;
 @property (nonatomic, readonly) UITabBarItemStateAppearance *selected;
 @property (nonatomic, readonly) UITabBarItemStateAppearance *disabled;
+@property (nonatomic, readonly) UITabBarItemStateAppearance *focused;
 @end
 
 @interface UITabBarAppearance (UIKitAdditions)
