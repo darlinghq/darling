@@ -80,6 +80,7 @@ set(photosui_macos_sources
     macos/src/PHProjectInfo.m
     macos/src/PHProjectMapElementAnnotation.m
     macos/src/PHProjectTypeDescription.m
+    macos/src/PhotosExtensionHost.m
 )
 add_framework(PhotosUI
     TARGET_NAME PhotosUI_macOS
