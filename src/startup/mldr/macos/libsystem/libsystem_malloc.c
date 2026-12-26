@@ -250,7 +250,8 @@ extern int access(const char *, int);
 
 // 0 unless p is a block start we returned. The 16 header bytes before p may be unmapped or PROT_NONE (page zero), where mincore says
 // "mapped": access() reads the header as a path, stops at the size word's zero high byte, and says EFAULT instead of faulting.
-static int owned(const void *p)
+// Caller holds heap_lock: a concurrent free of a BIG or aligned block unmaps the header between the check and the read.
+static int owned_locked(const void *p)
 {
 	unsigned long a = (unsigned long)p;
 	if (a < sizeof(struct blk) || (a & 15)) return 0;
@@ -262,7 +263,22 @@ static int owned(const void *p)
 	return st == ST_USED || st == ST_BIG || st == ST_ALIGNED;
 }
 
-static size_t zone_size(zone_t *z, const void *p) { (void)z; return owned(p) ? malloc_size(p) : 0; }
+static int owned(const void *p)
+{
+	libsystem_lock(&heap_lock);
+	int r = owned_locked(p);
+	libsystem_unlock(&heap_lock);
+	return r;
+}
+
+static size_t zone_size(zone_t *z, const void *p)
+{
+	(void)z;
+	libsystem_lock(&heap_lock);
+	size_t n = owned_locked(p) ? malloc_size(p) : 0;
+	libsystem_unlock(&heap_lock);
+	return n;
+}
 static void *zone_malloc(zone_t *z, size_t n) { (void)z; return malloc(n); }
 static void *zone_calloc(zone_t *z, size_t n, size_t m) { (void)z; return calloc(n, m); }
 static void *zone_valloc(zone_t *z, size_t n) { (void)z; return valloc(n); }
@@ -313,12 +329,19 @@ static zone_t *dzone(void)
 
 void *malloc_default_zone(void) { return dzone(); }
 
-void *malloc_zone_malloc(zone_t *z, size_t n) { return z->malloc(z, n); }
+// The platform's entry points refuse sizes of 2^64 - 2^15 and up (measured on macOS 26) and an alignment below a pointer or not a power of two
+// before the zone's slot runs, leaving errno alone; a custom zone's slots never see them.
+#define ZONE_MAX_REQ ((size_t)-1 - 0x8000)
+void *malloc_zone_malloc(zone_t *z, size_t n) { return n > ZONE_MAX_REQ ? 0 : z->malloc(z, n); }
 void *malloc_zone_calloc(zone_t *z, size_t n, size_t m) { return z->calloc(z, n, m); }
-void *malloc_zone_realloc(zone_t *z, void *p, size_t n) { return z->realloc(z, p, n); }
+void *malloc_zone_realloc(zone_t *z, void *p, size_t n) { return n > ZONE_MAX_REQ ? 0 : z->realloc(z, p, n); }
 void malloc_zone_free(zone_t *z, void *p) { z->free(z, p); }
 // the slot exists from version 5 on and may be NULL
-void *malloc_zone_memalign(zone_t *z, size_t a, size_t n) { return z->version >= 5 && z->memalign ? z->memalign(z, a, n) : 0; }
+void *malloc_zone_memalign(zone_t *z, size_t a, size_t n)
+{
+	if (a < sizeof(void *) || (a & (a - 1))) return 0;
+	return z->version >= 5 && z->memalign ? z->memalign(z, a, n) : 0;
+}
 
 unsigned malloc_zone_batch_malloc(zone_t *z, size_t n, void **out, unsigned want)
 {

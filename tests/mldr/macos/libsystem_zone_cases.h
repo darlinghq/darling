@@ -122,11 +122,17 @@ static void zc_custom(void)
 	printf("custom zone: %d %d %d %d\n", zc_calls[0], zc_calls[1], zc_calls[2], zc_calls[3]);
 }
 
-/* sixteen threads race the first use of the default zone: each must see it fully filled in, and the same one */
+/* sixteen threads race the first use of the default zone each must see it fully filled in, and the same one */
 #define ZC_THREADS 16
 static volatile int zc_go;
 static malloc_zone_t *zc_seen[ZC_THREADS];
 static int zc_filled[ZC_THREADS];
+
+static int zc_is_filled(malloc_zone_t *z)
+{
+	return z && z->version == 10 && z->size && z->malloc && z->calloc && z->valloc && z->free && z->realloc && z->destroy && z->zone_name &&
+	       z->batch_malloc && z->memalign && z->free_definite_size;
+}
 
 static void *zc_race_thread(void *arg)
 {
@@ -134,9 +140,17 @@ static void *zc_race_thread(void *arg)
 	while (!zc_go) { }
 	malloc_zone_t *z = malloc_default_zone();
 	zc_seen[i] = z;
-	zc_filled[i] = z->version == 10 && z->size && z->malloc && z->calloc && z->valloc && z->free && z->realloc && z->destroy && z->zone_name &&
-	               z->batch_malloc && z->memalign && z->free_definite_size;
+	zc_filled[i] = zc_is_filled(z);
 	return 0;
+}
+
+/* from_ptr as the first call into zones must fill the default zone in: its own process (-DZC_FIRST), nothing may have touched a zone before */
+static void zc_first(void)
+{
+	void *b = malloc(40);
+	malloc_zone_t *z = malloc_zone_from_ptr(b);
+	printf("first from_ptr: nonnull=%d filled=%d same=%d\n", z != 0, zc_is_filled(z), z == malloc_default_zone());
+	free(b);
 }
 
 /* must run before anything else touches a zone */
@@ -154,6 +168,100 @@ static void zc_race(void)
 	printf("default race: threads=%d filled=%d same=%d\n", made, filled, same);
 }
 
+/* Entry-point validation: a counting zone sees only the requests the platform lets through. Bad alignments and sizes of 2^64 - 2^15
+ * and up return NULL without calling the slot and leave errno alone; the boundary is the first size the slot does not see. */
+static int zc_slot;
+static void *zc_cmalloc(malloc_zone_t *z, size_t n) { (void)z; zc_slot++; return malloc(n); }
+static void *zc_crealloc(malloc_zone_t *z, void *p, size_t n) { (void)z; zc_slot++; return realloc(p, n); }
+static void *zc_cmemalign(malloc_zone_t *z, size_t a, size_t n)
+{
+	(void)z;
+	zc_slot++;
+	void *p = 0;
+	return posix_memalign(&p, a, n) ? 0 : p;
+}
+
+static void zc_validate(void)
+{
+	malloc_zone_t z;
+	memset(&z, 0, sizeof z);
+	z.version = 10;
+	z.malloc = zc_cmalloc;
+	z.realloc = zc_crealloc;
+	z.memalign = zc_cmemalign;
+	static const size_t aligns[] = { 0, 1, 3, 4, 7, 8, 16, 24, 48, 64 };
+	for (unsigned i = 0; i < sizeof aligns / sizeof *aligns; i++) {
+		zc_slot = 0;
+		*__error() = 0;
+		void *p = malloc_zone_memalign(&z, aligns[i], 10);
+		printf("validate memalign %zu: slot=%d nonnull=%d errno=%d\n", aligns[i], zc_slot, p != 0, *__error());
+		free(p);
+	}
+	static const size_t huge[] = { (size_t)-1, (size_t)-1 - 15, (size_t)-1 - 0x4000, (size_t)-1 - 0x7fff, (size_t)-1 - 0x8000, (size_t)-1 - 0x8001,
+		(size_t)1 << 63, (size_t)1 << 50 };
+	for (unsigned i = 0; i < sizeof huge / sizeof *huge; i++) {
+		zc_slot = 0;
+		*__error() = 0;
+		void *p = malloc_zone_malloc(&z, huge[i]);
+		int slot_m = zc_slot;
+		int err_m = slot_m ? -1 : *__error(); /* errno after a slot's failure is the allocator's business */
+		void *q = malloc(8);
+		zc_slot = 0;
+		*__error() = 0;
+		void *r = malloc_zone_realloc(&z, q, huge[i]);
+		int slot_r = zc_slot, err_r = slot_r ? -1 : *__error();
+		printf("validate %zx: malloc slot=%d null=%d errno=%d; realloc slot=%d null=%d errno=%d\n", huge[i], slot_m, p == 0, err_m, slot_r, r == 0, err_r);
+		free(p);
+		free(r ? r : q);
+	}
+	malloc_zone_t *d = malloc_default_zone();
+	void *q = malloc(16);
+	*__error() = 0;
+	void *r = malloc_zone_realloc(d, q, (size_t)-1);
+	printf("validate default realloc max: null=%d errno=%d\n", r == 0, *__error());
+	*__error() = 0;
+	r = malloc_zone_malloc(d, (size_t)-1);
+	printf("validate default malloc max: null=%d errno=%d\n", r == 0, *__error());
+	free(q);
+}
+
+/* from_ptr and the size slot read a header that a concurrent free of a mapped block unmaps: the check and the read must be one step.
+ * A thread allocates and frees a block of each kind while the main thread asks about it, barrier-started, 2000 rounds. */
+static void *volatile zc_shared;
+static volatile int zc_rgo, zc_rdone, zc_rkind;
+static void *zc_churn(void *arg)
+{
+	(void)arg;
+	while (!zc_rgo) { }
+	for (int i = 0; i < 2000; i++) {
+		void *p = zc_rkind ? malloc_zone_memalign(malloc_default_zone(), 4096, 10) : malloc(300000);
+		zc_shared = p;
+		free(p);
+	}
+	zc_rdone = 1;
+	return 0;
+}
+
+static void zc_race_free(void)
+{
+	malloc_zone_t *d = malloc_default_zone();
+	static const char *const what[] = { "from_ptr big", "from_ptr aligned", "size big", "size aligned" };
+	for (int k = 0; k < 4; k++) {
+		pthread_t t;
+		zc_rgo = zc_rdone = 0;
+		zc_rkind = k & 1;
+		zc_shared = malloc(16);
+		int made = pthread_create(&t, 0, zc_churn, 0) == 0;
+		zc_rgo = 1;
+		while (made && !zc_rdone) {
+			if (k < 2) malloc_zone_from_ptr(zc_shared);
+			else d->size(d, zc_shared);
+		}
+		if (made) pthread_join(t, 0);
+		printf("race free %s: made=%d survived\n", what[k], made);
+	}
+}
+
 /* slots a caller left NULL or a version too old to have them: the entry points return NULL / 0 instead of calling through */
 static void *zc_memalign(malloc_zone_t *z, size_t a, size_t n) { (void)z; (void)a; return malloc(n); }
 
@@ -168,6 +276,10 @@ static void zc_null_slots(void)
 	z.memalign = zc_memalign;
 	void *p = malloc_zone_memalign(&z, 16, 10);
 	printf("memalign slot v6: %d\n", p != 0);
+	free(p);
+	z.version = 5;
+	p = malloc_zone_memalign(&z, 16, 10);
+	printf("memalign slot v5: %d\n", p != 0);
 	free(p);
 	z.version = 4;
 	printf("memalign slot v4: %d\n", malloc_zone_memalign(&z, 16, 10) == 0);
@@ -194,7 +306,12 @@ static void zc_cases(void)
 	printf("default slots: %d %d %d %d %d %d %d %d\n", d->size != 0, d->malloc != 0, d->calloc != 0, d->valloc != 0, d->free != 0,
 	       d->realloc != 0, d->memalign != 0, d->destroy != 0);
 	zc_zone("dz", d);
+	void *vp = d->valloc(d, 10);
+	printf("valloc slot: aligned=%d\n", vp && ((size_t)vp & 16383) == 0);
+	free(vp);
 	zc_custom();
+	zc_validate();
+	zc_race_free();
 
 	/* from_ptr: our blocks belong to the default zone, nothing else belongs to any zone */
 	int local = 0;

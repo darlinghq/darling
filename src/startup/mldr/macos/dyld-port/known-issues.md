@@ -78,12 +78,15 @@ defaults and the host libSystem are the D0 reference (stdout, stderr and exit st
   pointer malloc did not return aborts with a message; there is no libc `memalign`.
   `malloc_zone_*` is a thin layer over this one heap: `malloc_default_zone`, `malloc_zone_{malloc,calloc,realloc,free,memalign,from_ptr,batch_malloc}` and `malloc_good_size`.
   The entry points call through the zone's own slots, so a caller-built zone (CFAllocator) works; `malloc_zone_memalign` is NULL for a zone older than version 5 or with
-  no `memalign` slot, and `batch_malloc` is 0 for a NULL slot. `malloc_zone_from_ptr` is NULL for anything that is not the start of a live block (stack, static, text, interior,
-  freed), as the platform's; `malloc_size` of such a pointer is not checked (the platform returns 0). `malloc_good_size` is the exact block size up to 128 KiB and, above it, the
+  no `memalign` slot, or for an alignment below 8 or not a power of two (the slot is not called, errno untouched), and `batch_malloc` is 0 for a NULL slot.
+  `malloc_zone_malloc` and `malloc_zone_realloc` return NULL without calling the slot or setting errno for a size of 2^64 - 2^15 and up (the threshold measured on macOS 26.1).
+  `malloc_zone_from_ptr` and the default zone's size slot read the block header under the heap lock, so a concurrent free of a large block does not fault them. `malloc_zone_from_ptr` is NULL for anything that is not the start of a live block (stack, static, text, freed), as the platform's; an interior
+  pointer is NULL unless the 16 bytes before it look like a header (a forged header gives a false positive; the platform returns NULL); `malloc_size` of such a pointer is not checked (the platform returns 0). `malloc_good_size` is the exact block size up to 128 KiB and, above it, the
   platform's 16 KiB rounding, while our block holds 16 bytes less than that (its header), so `malloc_size(malloc(n))` can be below `malloc_good_size(n)` there.
   Deliberately not exported (no caller in the tree: libdispatch's zone allocator is compiled out): `malloc_create_zone`, `malloc_set_zone_name`, `malloc_zone_valloc`,
   `malloc_destroy_zone`, `malloc_zone_batch_free`, `malloc_get_zone_name`, zone register/statistics/introspection, and `random`/`srandom`/`initstate`/`setstate`.
-  `realloc(p, 0)` returns a minimum block and frees `p` (the platform's behaviour).
+  `realloc(p, 0)` returns a new minimum block and frees `p`, as the platform's plain `realloc` does (measured). `malloc_zone_realloc(zone, p, 0)` also does that here, but the
+  platform's returns `p` itself in place (measured for 16, 48 and 200 bytes): a deviation.
 - **No signals**: `abort` is `kill(getpid(), SIGABRT)` then `_exit(134)`; `setjmp` does not save the signal mask (`sigsetjmp` is the same code).
   `__stack_chk_fail` writes a line and aborts.
 - **Not exported yet** (a real program will want them): `getopt`, `time` and `clock`, `srand`, `qsort_r` (the platform's argument order differs from musl's),
