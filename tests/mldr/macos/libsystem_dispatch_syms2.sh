@@ -15,11 +15,11 @@ tbd_cnt="$(python3 -I "$LIBSYS_DIR/tbd_symbols.py" "$LIBSYS_DIR/libSystem.tbd" |
 exp_cnt="$(nm -gU "$MD/libSystem.B.dylib" | wc -l | tr -d ' ')"
 tbd_syms="$(python3 -I "$LIBSYS_DIR/tbd_symbols.py" "$LIBSYS_DIR/libSystem.tbd" | LC_ALL=C sort | tr '\n' ' ')"
 exp_syms="$(nm -gU "$MD/libSystem.B.dylib" | awk '{print $3}' | LC_ALL=C sort | tr '\n' ' ')"
-[ "$tbd_cnt" = 301 ] && [ "$exp_cnt" = 301 ] && [ "$tbd_syms" = "$exp_syms" ] && [ "$tbd_syms" = "$LIBSYS_EXPORTS " ] || {
+[ "$tbd_cnt" = 308 ] && [ "$exp_cnt" = 308 ] && [ "$tbd_syms" = "$exp_syms" ] && [ "$tbd_syms" = "$LIBSYS_EXPORTS " ] || {
 	echo "FAIL: tbd($tbd_cnt)/dylib($exp_cnt)/LIBSYS_EXPORTS mismatch"
 	exit 5
 }
-echo "  ok: rebase_size=0 bind_size=0 nm_u=0 exports/tbd/LIBSYS_EXPORTS parity 301/301/301 OK"
+echo "  ok: rebase_size=0 bind_size=0 nm_u=0 exports/tbd/LIBSYS_EXPORTS parity 308/308/308 OK"
 
 clang -arch arm64 -O2 -fno-stack-protector -ffreestanding -fno-builtin -Wall -Werror -nostdlib -Wl,-e,_main \
 	-Wl,-no_fixup_chains -Wl,-bind_at_load -L"$MD/tbd" -lSystem -I"$HERE" "$HERE/libsystem_dispatch_syms2.c" -o "$MD/dsyms2"
