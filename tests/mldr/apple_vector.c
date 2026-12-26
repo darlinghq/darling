@@ -189,7 +189,7 @@ int main(void)
 	check(vector_has(apple, count, expected), "emulated arm64: CPU number offset present");
 	check(vector_has_prefix(apple, count, "elf_calls_size="), "emulated arm64: elf_calls_size present");
 	check(vector_has(apple, count, "elf_calls=5000"), "emulated arm64: the emulated elf_calls table");
-	check(!vector_has_prefix(apple, count, "ptrauth_disabled"), "emulated arm64: no ptrauth_disabled");
+	check(!vector_has_prefix(apple, count, "ptrauth_disabled"), "emulated arm64, not told: no ptrauth_disabled");
 	check_common(apple, count, "emulated arm64");
 	// An emulated arm64e process: the emulated CPU has the address keys off.
 	count = build_apple_vector(false, true, apple, 16, &terminated, true);

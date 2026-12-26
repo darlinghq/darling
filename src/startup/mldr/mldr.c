@@ -381,8 +381,9 @@ int main(int argc, char** argv, char** envp)
 	mldr_load_results.ptrauth_disabled = maybe_disable_ptrauth(mldr_load_results.arm64e);
 #if DARLING_EMU_GUEST_ARM64
 	// The emulated CPU always has the address keys off (darling_dynarmic.cpp), the state the helper
-	// above gives a native arm64e process.
-	if (mldr_load_results.emulated_arm64 && mldr_load_results.arm64e)
+	// above gives a native arm64e process. dyld is told for arm64 programs too: it then accepts a library
+	// that has no arm64 slice but an arm64e one.
+	if (mldr_load_results.emulated_arm64)
 		mldr_load_results.ptrauth_disabled = true;
 #endif
 
