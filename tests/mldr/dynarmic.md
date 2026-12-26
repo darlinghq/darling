@@ -408,6 +408,27 @@ mapped is translated again. Set `DARLING_ARM64_AOT=0` in a program's
 environment to translate everything as it runs. With the persistent cache on
 as well, a program's file keeps what the libraries' files do not have.
 
+### Shared caches
+
+The libraries of an iOS Simulator runtime are in a dyld shared cache, a few
+big files with all of the runtime's libraries. Its code is far too big to
+translate as a whole, and hundreds of processes run the same small part of
+it. So the programs say which part: with the persistent cache on, a process
+that mapped a shared cache where it was built to be adds the addresses of the
+blocks it had to translate to a record, one per cache file and user, at
+`/private/var/db/darling-jit/<uid>/<cache UUID>-100000c.used` (64-bit
+addresses, in the order they were first needed). Then
+
+    darling-aot -v --shared-cache <root>/private/var/db/darling-jit/<uid> <cache file>...
+
+translates the recorded blocks of the given cache files into
+`<backend build>/<cache UUID>-100000c.aot` next to the records. From then on
+every process of the user maps these translations when it maps the cache, as
+with a library's file and with the same checks. The last quarter of the area
+is kept for shared caches, the libraries have the rest. The command can be
+run again when the records have grown; what does not fit is what was needed
+last.
+
 The `mldr_dynarmic` CTest translates code ahead of time and runs it in later
 processes without translating, with two libraries side by side; it checks
 that another file, a changed file, another offset, an unmapped library, a

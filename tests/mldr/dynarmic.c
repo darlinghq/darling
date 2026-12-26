@@ -1681,6 +1681,163 @@ static void test_aot_translations(void)
 	CHECK(munmap(cache_code, CACHE_CODE_SIZE) == 0);
 }
 
+// Memory accesses that need the slow path work in ahead-of-time translations too: a load ignores the top byte of an
+// address, which the host's does not.
+static void test_aot_tagged_addresses(void)
+{
+	const char* tmp = getenv("TMPDIR");
+	char directory[PATH_MAX];
+	snprintf(directory, sizeof(directory), "%s/mldr-dynarmic-aot-XXXXXX", tmp && *tmp ? tmp : "/tmp");
+	CHECK(mkdtemp(directory));
+	cache_code = mmap(NULL, CACHE_CODE_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	CHECK(cache_code != MAP_FAILED);
+	cache_code[0] = 0xf9400002; // ldr x2, [x0]
+	cache_code[1] = 0xf9400403; // ldr x3, [x0, #8]
+	cache_code[2] = 0xd4000001; // svc #0
+	const struct darling_emu_arm64_image image = {
+		.address = (uintptr_t)cache_code, .size = CACHE_CODE_SIZE,
+		.uuid = {0xcd, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16},
+		.cputype = 0x0100000c, .file_offset = 0, .inode = 72, .file_size = CACHE_CODE_SIZE, .mtime_sec = 1000,
+	};
+	CHECK(aot_build(directory, &image, 0, 0) > 0);
+	struct aot_process p = aot_start(directory, &image);
+	CHECK(aot_stats(&p).regions == 1);
+	uint64_t* const data = (uint64_t*)cache_code + 256;
+	// Often enough for a site that keeps faulting to be translated again.
+	for (uint64_t i = 1; i <= 32; i++) {
+		data[0] = i;
+		data[1] = ~i;
+		struct darling_emu_arm64_state state = {.pc = image.address};
+		state.x[0] = (uintptr_t)data | (uint64_t)0xc0 << 56;
+		CHECK(darling_emu_arm64_run(p.cpu, &state).reason == DARLING_EMU_ARM64_SVC);
+		CHECK(state.x[2] == i && state.x[3] == ~i);
+		if (i == 1)
+			CHECK(aot_stats(&p).translated == 0);
+	}
+	aot_stop(&p);
+
+	char file[PATH_MAX], build[32], sub[PATH_MAX + 40];
+	aot_file(directory, &image, file, sizeof(file));
+	CHECK(unlink(file) == 0);
+	CHECK(darling_emu_arm64_aot_build_name(build, sizeof(build)) > 0);
+	snprintf(sub, sizeof(sub), "%s/%s", directory, build);
+	CHECK(rmdir(sub) == 0 && rmdir(directory) == 0);
+	CHECK(munmap(cache_code, CACHE_CODE_SIZE) == 0);
+}
+
+// A process that maps a shared cache, with the records and translations in directory.
+static struct aot_process shared_cache_start(const char* directory, const struct darling_emu_arm64_image* cache,
+	const struct darling_emu_arm64_image* program)
+{
+	static const struct darling_emu_arm64_memory callbacks = {NULL, cache_read, cache_write, cache_exchange, 0};
+	struct aot_process p = {0};
+	p.process = darling_emu_arm64_create_process(2, DARLING_EMU_ARM64_DIRECT_MEMORY | cache_extra_flags, 0);
+	CHECK(p.process);
+	CHECK(darling_emu_arm64_shared_cache_open(p.process, directory) == -1);
+	CHECK(darling_emu_arm64_aot_open(p.process, directory) == 0);
+	CHECK(darling_emu_arm64_shared_cache_open(p.process, directory) == 0);
+	CHECK(darling_emu_arm64_cache_open(p.process, directory, program) >= 0);
+	darling_emu_arm64_map_shared_cache(p.process, cache);
+	p.cpu = darling_emu_arm64_create(p.process, &callbacks);
+	CHECK(p.cpu);
+	return p;
+}
+
+// Shared caches: what a process translates of one is recorded, the recorded blocks are translated once, and every
+// process that maps the cache uses these translations.
+static void test_shared_cache_translations(void)
+{
+	const char* tmp = getenv("TMPDIR");
+	char directory[PATH_MAX];
+	snprintf(directory, sizeof(directory), "%s/mldr-dynarmic-shared-XXXXXX", tmp && *tmp ? tmp : "/tmp");
+	CHECK(mkdtemp(directory));
+	cache_code = mmap(NULL, CACHE_CODE_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	CHECK(cache_code != MAP_FAILED);
+	cache_write_code(1);
+	const struct darling_emu_arm64_image cache = {
+		.address = (uintptr_t)cache_code, .size = CACHE_CODE_SIZE,
+		.uuid = {0xab, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16},
+		.cputype = 0x0100000c, .inode = 62, .file_size = 2 * CACHE_CODE_SIZE, .mtime_sec = 1000,
+	};
+	const struct darling_emu_arm64_image program = {
+		.address = 0x100000000, .size = 0x4000, .uuid = {1}, .cputype = 0x0100000c, .inode = 63, .file_size = 0x4000,
+	};
+	char record[PATH_MAX + 80], name[64];
+	CHECK(darling_emu_arm64_shared_cache_record_name(&cache, name, 20) == -1);
+	CHECK(darling_emu_arm64_shared_cache_record_name(&cache, name, sizeof(name)) > 0);
+	CHECK(strcmp(name, "ab02030405060708090a0b0c0d0e0f10-100000c.used") == 0);
+	snprintf(record, sizeof(record), "%s/%s", directory, name);
+
+	// Nothing recorded yet: the process translates what it runs and records it, each block once.
+	uint64_t blocks[4 * CACHE_BLOCKS];
+	size_t count = 0;
+	for (int round = 0; round < 2; round++) {
+		struct aot_process p = shared_cache_start(directory, &cache, &program);
+		CHECK(aot_stats(&p).regions == 0);
+		CHECK(aot_run(&p) == CACHE_BLOCKS);
+		CHECK(aot_run(&p) == CACHE_BLOCKS);
+		darling_emu_arm64_cache_save(p.process);
+		aot_stop(&p);
+		FILE* f = fopen(record, "rb");
+		CHECK(f);
+		const size_t n = fread(blocks, sizeof(blocks[0]), 4 * CACHE_BLOCKS, f);
+		fclose(f);
+		CHECK(n >= CACHE_BLOCKS && (round == 0 || n == count));
+		count = n;
+		for (size_t i = 0; i < n; i++)
+			CHECK(blocks[i] >= cache.address && blocks[i] < cache.address + cache.size);
+	}
+	struct stat st;
+	CHECK(stat(record, &st) == 0 && (st.st_mode & 077) == 0);
+
+	// The recorded blocks are translated, and nothing else.
+	static const struct darling_emu_arm64_memory callbacks = {NULL, cache_read, cache_write, cache_exchange, 0};
+	struct darling_emu_arm64_process* process =
+		darling_emu_arm64_create_process(1, DARLING_EMU_ARM64_DIRECT_MEMORY | cache_extra_flags, 0);
+	CHECK(process);
+	uint64_t area, pool_begin, pool_end;
+	darling_emu_arm64_aot_layout(process, &area, &pool_begin, &pool_end);
+	struct darling_emu_arm64* cpu = darling_emu_arm64_create(process, &callbacks);
+	CHECK(cpu);
+	struct darling_emu_arm64_aot_region region = {
+		.region_offset = area - ((uint64_t)16 << 20), .region_size = (uint64_t)16 << 20,
+		.pool_offset = pool_end - 4096, .pool_size = 4096, .seeds_only = 1,
+	};
+	CHECK(darling_emu_arm64_aot_translate(cpu, &cache, cache.address, cache.address + cache.size, blocks, 1, &region,
+		directory) == 1);
+	CHECK(darling_emu_arm64_aot_translate(cpu, &cache, cache.address, cache.address + cache.size, blocks, count, &region,
+		directory) == (long)count);
+	darling_emu_arm64_destroy(cpu);
+	darling_emu_arm64_destroy_process(process);
+
+	// Every process that maps this cache runs them without translating; one that maps another cache there does not.
+	struct aot_process p = shared_cache_start(directory, &cache, &program);
+	CHECK(aot_stats(&p).regions == 1 && aot_stats(&p).activated == count);
+	CHECK(aot_run(&p) == CACHE_BLOCKS);
+	CHECK(aot_run(&p) == CACHE_BLOCKS);
+	CHECK(aot_stats(&p).translated == 0);
+	aot_stop(&p);
+	struct darling_emu_arm64_image other = cache;
+	other.uuid[1]++;
+	p = shared_cache_start(directory, &other, &program);
+	CHECK(aot_stats(&p).regions == 0);
+	CHECK(aot_run(&p) == CACHE_BLOCKS);
+	CHECK(aot_stats(&p).translated >= CACHE_BLOCKS);
+	aot_stop(&p);
+
+	char file[PATH_MAX], build[32], sub[PATH_MAX + 40];
+	aot_file(directory, &cache, file, sizeof(file));
+	CHECK(unlink(file) == 0 && unlink(record) == 0);
+	CHECK(darling_emu_arm64_aot_build_name(build, sizeof(build)) > 0);
+	snprintf(sub, sizeof(sub), "%s/%s", directory, build);
+	CHECK(rmdir(sub) == 0);
+	bool temporary;
+	while (cache_files(directory, file, sizeof(file), &temporary) > 0)
+		CHECK(unlink(file) == 0);
+	CHECK(rmdir(directory) == 0);
+	CHECK(munmap(cache_code, CACHE_CODE_SIZE) == 0);
+}
+
 static void test_persistent_cache(void)
 {
 	// A process whose CPUs have their own translation caches keeps no persistent one.
@@ -2509,6 +2666,8 @@ int main(void)
 	test_persistent_cache();
 	test_persistent_cache_partial_remap();
 	test_aot_translations();
+	test_aot_tagged_addresses();
+	test_shared_cache_translations();
 	test_interpreter();
 	return 0;
 }

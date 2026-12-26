@@ -8,6 +8,7 @@
 #include "emu_arm64_backend.h"
 #include "emu_arm64_hostlib.h"
 #include "emu_arm64_hostcall.h"
+#include "emu_arm64_shared_cache.h"
 #include "emu_arm64_signals.h"
 #include "emu_arm64_syscalls.h"
 #include "emu_arm64_vm.h"
@@ -115,6 +116,8 @@ static __typeof__(darling_emu_arm64_cache_open)* open_code_cache;
 static __typeof__(darling_emu_arm64_map_image)* map_code_image;
 static __typeof__(darling_emu_arm64_cache_save)* save_code_cache;
 static __typeof__(darling_emu_arm64_aot_open)* open_aot_store;
+static __typeof__(darling_emu_arm64_shared_cache_open)* open_shared_cache_store;
+static __typeof__(darling_emu_arm64_map_shared_cache)* map_shared_cache;
 
 // The loader's executable mappings (the main executable and dyld), reported to the backend once it is loaded.
 #define EARLY_IMAGES 8
@@ -122,6 +125,7 @@ static struct darling_emu_arm64_image early_images[EARLY_IMAGES];
 static size_t early_image_count;
 static bool code_cache_open;
 static bool aot_store_open;
+static bool shared_cache_open;
 
 // Describes an executable mapping of a file for the persistent translation cache: the file's identity, and the UUID
 // and CPU type of the Mach-O header at the start of the mapping (a mapping of an image's __TEXT starts with it).
@@ -2605,6 +2609,10 @@ static void map_code(void* context, uint64_t address, size_t size, int fd, off_t
 	struct darling_emu_arm64_image image;
 	if ((code_cache_open || aot_store_open) && describe_image(address, size, fd, offset, &image))
 		map_code_image(context, &image);
+	// All of the code of a shared cache file where the cache was built to be. dyld also maps the header alone, to check it.
+	else if (shared_cache_open && offset == 0 && emu_arm64_describe_shared_cache(fd, &image) &&
+		image.address == address && image.size == size)
+		map_shared_cache(context, &image);
 	else
 		invalidate_cpu(context, address, size);
 }
@@ -2677,6 +2685,9 @@ static void open_translation_cache(const struct load_results* lr)
 		goto early;
 	if (open_code_cache(process, directory, main_image) >= 0)
 		code_cache_open = true;
+	// The blocks the user's programs need from a shared cache are recorded and translated once for all of them.
+	if (code_cache_open && aot_store_open && open_shared_cache_store && map_shared_cache)
+		shared_cache_open = open_shared_cache_store(process, directory) == 0;
 early:
 	for (size_t i = 0; (code_cache_open || aot_store_open) && i < early_image_count; i++)
 		map_code_image(process, &early_images[i]);
@@ -2714,6 +2725,8 @@ static void load_backend(void)
 	save_code_cache = dlsym(backend, "darling_emu_arm64_cache_save");
 	// Optional: a backend without ahead-of-time translations still runs everything.
 	open_aot_store = dlsym(backend, "darling_emu_arm64_aot_open");
+	open_shared_cache_store = dlsym(backend, "darling_emu_arm64_shared_cache_open");
+	map_shared_cache = dlsym(backend, "darling_emu_arm64_map_shared_cache");
 	if (!version || version() != DARLING_EMU_ARM64_ABI_VERSION ||
 		!create_process || !create_cpu || !run_cpu || !interrupt_cpu || !destroy_cpu || !invalidate_cpu ||
 		!prepare_cpu_fork || !lock_cpu_fork || !finish_cpu_fork || !open_code_cache || !map_code_image ||
