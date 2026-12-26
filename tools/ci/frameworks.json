@@ -247,6 +247,7 @@
   "pfw-CPMS": {"dirs": ["src/private-frameworks/CPMS"], "deps": []},
   "pfw-CSExattrCrypto": {"dirs": ["src/private-frameworks/CSExattrCrypto"], "deps": []},
   "pfw-Calculate": {"dirs": ["src/private-frameworks/Calculate"], "deps": []},
+  "pfw-CalendarUI": {"dirs": ["src/private-frameworks/CalendarUI"], "deps": ["fw-MapKit", "gui-cluster"]},
   "pfw-CallsPersistence": {"dirs": ["src/private-frameworks/CallsPersistence"], "deps": []},
   "pfw-CallsUtilities": {"dirs": ["src/private-frameworks/CallsUtilities"], "deps": []},
   "pfw-CallsXPC": {"dirs": ["src/private-frameworks/CallsXPC"], "deps": []},
