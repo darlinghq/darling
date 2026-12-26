@@ -375,6 +375,10 @@ if (TARGET EmbeddedOSSupportHost)
 	endforeach()
 endif()
 
+# libSystem: every page of the data segments of the loaded images can be read
+darling_guest_test(libsystem_image_data_readable ARCHS x86_64 i386 arm64)
+# CoreAudio: its own threads can be suspended
+darling_guest_test(coreaudio_monitor_thread_suspend LIBRARIES CoreAudio CoreFoundation)
 # libDisplayWarpSupport
 if (TARGET DisplayWarpSupport)
 	foreach (arch IN ITEMS x86_64 i386)
@@ -389,6 +393,8 @@ if (TARGET DisplayWarpSupport)
 	endforeach()
 endif()
 
+# No data section of a system image lies inside one word (conservative garbage collectors)
+darling_guest_test(image_data_sections_words ARCHS i386)
 # AppKit: a Cocoa window's WindowRef works with AGL
 darling_guest_test(appkit_window_ref DISPLAY LIBRARIES Cocoa Carbon AGL OpenGL CoreGraphics)
 # CoreGraphics: windows that own each other do not end the connection to the window system
