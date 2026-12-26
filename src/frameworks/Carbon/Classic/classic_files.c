@@ -307,7 +307,9 @@ static int16_t serve_PBOpenSync(void *block)
 		classic_put16(pb + PB_IOREFNUM, (uint16_t)ref);
 		return finish(pb, 0);
 	}
-	if (classic_driver_open_named != NULL && classic_driver_open_named(name, pb, &ref, &result)) {
+	/* Device names begin with a period. A desk accessory's NUL-prefixed resource name reaches OpenDeskAcc instead. */
+	if (name != NULL && name[0] >= 2 && name[1] == '.' && classic_driver_open_named != NULL
+		&& classic_driver_open_named(name, pb, &ref, &result)) {
 		if (result == 0)
 			classic_put16(pb + PB_IOREFNUM, (uint16_t)ref);
 		return finish(pb, result);

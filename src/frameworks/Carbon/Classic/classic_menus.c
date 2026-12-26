@@ -42,6 +42,7 @@ CLASSIC_LATE(void *, GetMenuHandle, (int16_t id), (id))
 CLASSIC_LATE(void *, GetMenu, (int16_t res_id), (res_id))
 CLASSIC_LATE(uint32_t, PopUpMenuSelect, (void *m, int16_t top, int16_t left, int16_t item), (m, top, left, item))
 CLASSIC_LATE(uint32_t, MenuSelect, (uint32_t start_point), (start_point))
+CLASSIC_LATE(uint32_t, MenuKey, (int16_t key), (key))
 CLASSIC_LATE_VOID(EnableMenuItem, (void *m, uint16_t item), (m, item))
 CLASSIC_LATE_VOID(DisableMenuItem, (void *m, uint16_t item), (m, item))
 CLASSIC_LATE(uint8_t, IsMenuItemEnabled, (void *m, uint16_t item), (m, item))
@@ -968,6 +969,13 @@ int32_t classic_menu_MenuSelect(uint32_t start_point)
 	return classic_desk_menu_selection != NULL && classic_desk_menu_selection(selection) ? 0 : selection;
 }
 
+int32_t classic_menu_MenuKey(int16_t key)
+{
+	int32_t selection = (int32_t)MenuKey(key);
+
+	return classic_desk_menu_selection != NULL && classic_desk_menu_selection(selection) ? 0 : selection;
+}
+
 /* The icon number of an item (the low byte of the ICON resource's id minus 256): a property of the item, which is not drawn */
 void classic_menu_SetItemIcon(void *h, int16_t item, uint8_t icon)
 {
@@ -1046,5 +1054,6 @@ void *classic_menu_GetMCEntry(int16_t id, int16_t item) { (void)id; (void)item; 
 int16_t classic_menu_CountMItems(void *h) { (void)h; return 0; }
 int32_t classic_menu_PopUpMenuSelect(void *h, int16_t top, int16_t left, int16_t item) { (void)h; (void)top; (void)left; (void)item; return 0; }
 int32_t classic_menu_MenuSelect(uint32_t start_point) { (void)start_point; return 0; }
+int32_t classic_menu_MenuKey(int16_t key) { (void)key; return 0; }
 
 #endif

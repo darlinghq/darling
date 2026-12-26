@@ -247,12 +247,12 @@ Button	darling		fn=ClassicButton screen=none
 StillDown	darling		fn=ClassicStillDown screen=none
 WaitMouseUp	darling		fn=ClassicWaitMouseUp
 GetMouse	darling		fn=ClassicGetMouse screen=none
-SystemTask	darling	runs due accRun calls after the run-loop pass	fn=ClassicSystemTask
-SystemClick	darling	dispatches accEvent for an accessory window	fn=ClassicSystemClick ptrs=none
+SystemTask	darling	runs due accRun calls and sends accCursor to the active accessory after the run-loop pass	fn=ClassicSystemTask
+SystemClick	darling	selects, dispatches, drags or closes an accessory window according to the clicked part	fn=ClassicSystemClick ptrs=none
 SystemEdit	darling	dispatches the documented accessory edit control code	fn=ClassicSystemEdit
 OpenDeskAcc	darling	opens a named DRVR through the Device Manager	fn=ClassicOpenDeskAcc ptrs=none
-CloseDeskAcc	darling	sends goodBye and closes the accessory driver	fn=ClassicCloseDeskAcc
-SystemEvent	darling	dispatches accEvent when the event belongs to an accessory window	fn=ClassicSystemEvent
+CloseDeskAcc	darling	calls the accessory close routine and retains a driver that refuses to close	fn=ClassicCloseDeskAcc
+SystemEvent	darling	dispatches enabled update/activate events by target window and mouse-up/keyboard events by active window	fn=ClassicSystemEvent
 SystemMenu	darling	dispatches accMenu to the accessory that owns the menu	fn=ClassicSystemMenu
 KeyTranslate	darling	Darling's KeyTranslate (HIToolbox Events.cpp) reads the KCHR as Mac data
 PostEvent	darling	IM's result codes and the system event mask, then Darling's PostEvent	fn=ClassicPostEvent regs=A0,D0
@@ -578,7 +578,7 @@ SetMCEntries	darling	classic_menus.c: the table in the 68k byte order, mirrored 
 SetMCInfo	darling	classic_menus.c: the table in the 68k byte order, mirrored in MenuCInfo	fn=classic_menu_SetMCInfo ptrs=none
 InitProcMenu	darling
 MenuChoice	darling
-MenuKey	darling		sign=ok
+MenuKey	darling	accessory menu-key selections are passed to SystemMenu	fn=classic_menu_MenuKey sign=ok
 MenuSelect	darling	accessory menu selections are passed to SystemMenu	fn=classic_menu_MenuSelect sign=ok
 NewMenu	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_NewMenu ptrs=none
 PopUpMenuSelect	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_PopUpMenuSelect ptrs=none

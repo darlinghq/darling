@@ -112,6 +112,18 @@ static void *as_storage(void *window)
 	return s ? s : window;
 }
 
+void *classic_window_native(const void *window)
+{
+	void *native = classic_alias_window(window);
+
+	return native ? native : (void *)window;
+}
+
+void *classic_window_guest(const void *window)
+{
+	return as_storage((void *)window);
+}
+
 static const struct classic_glue_env *wdef_env;
 
 enum { WDEF_TYPE = 0x57444546 };
@@ -448,12 +460,19 @@ uint8_t classic_GetNextEvent(int16_t mask, void *event)
 
 uint8_t classic_WaitNextEvent(int16_t mask, void *event, int32_t sleep, void *mouse_rgn)
 {
+	uint8_t got = classic_WaitNextEventRaw(mask, event, sleep, mouse_rgn);
+
+	if (got && event && classic_desk_event != NULL && classic_desk_event(event))
+		return 0;
+	return got;
+}
+
+uint8_t classic_WaitNextEventRaw(int16_t mask, void *event, int32_t sleep, void *mouse_rgn)
+{
 	uint8_t got = WaitNextEvent(mask, event, sleep, mouse_rgn);
 
 	if (got && event)
 		event_window(event);
-	if (got && event && classic_desk_event != NULL && classic_desk_event(event))
-		return 0;
 	return got;
 }
 

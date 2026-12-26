@@ -2398,19 +2398,36 @@ static void desk_pstr(uint8_t out[256], const char *text)
 	memcpy(out + 1, text, n);
 }
 
+static void desk_host_selection(int32_t selection, void *apple, int *quit)
+{
+	uint16_t menu = (uint16_t)((uint32_t)selection >> 16), item = (uint16_t)selection;
+
+	if (menu == 128 && item != 0) {
+		uint8_t name[256] = { 0 };
+
+		classic_menu_GetMenuItemText(apple, (int16_t)item, name);
+		(void)classic_desk_open(name);
+	} else if (menu == 129 && item == 1) {
+		int16_t ref_num;
+		void *front = classic_FrontWindow();
+
+		if (classic_desk_window(front, &ref_num))
+			classic_desk_close(ref_num);
+	} else if (menu == 129 && item == 3)
+		*quit = 1;
+	else if (menu == 130 && item != 0)
+		(void)ClassicSystemEdit((int16_t)(item - 1));
+}
+
 /* System 7 supplied an application shell when a stand-alone desk accessory was opened. This is that shell:
    the DRVR remains the program, and all interaction reaches it through the public Desk Manager entry points. */
 static int run_desk_host(struct run *r)
 {
 	typedef void (*draw_fn)(void);
-	typedef int16_t (*find_fn)(uint32_t, void **);
-	typedef void *(*front_fn)(void);
 	uint8_t apple_title[] = { 1, 0x14 }, file_title[256], edit_title[256], file_items[256], edit_items[256];
 	uint8_t accessory_name[256] = { 0 }, event[16] = { 0 };
 	void *apple, *file, *edit;
 	draw_fn draw = (draw_fn)classic_glue_import("DrawMenuBar");
-	find_fn find = (find_fn)classic_glue_import("FindWindow");
-	front_fn front_window = (front_fn)classic_glue_import("FrontWindow");
 	uint32_t name_at;
 	int quit = 0;
 
@@ -2430,6 +2447,12 @@ static int run_desk_host(struct run *r)
 	classic_menu_AppendResMenu(apple, 0x44525652u);
 	classic_menu_AppendMenu(file, file_items);
 	classic_menu_AppendMenu(edit, edit_items);
+	classic_menu_SetItemCmd(file, 1, 'W');
+	classic_menu_SetItemCmd(file, 3, 'Q');
+	classic_menu_SetItemCmd(edit, 1, 'Z');
+	classic_menu_SetItemCmd(edit, 3, 'X');
+	classic_menu_SetItemCmd(edit, 4, 'C');
+	classic_menu_SetItemCmd(edit, 5, 'V');
 	classic_menu_InsertMenu(apple, 0);
 	classic_menu_InsertMenu(file, 0);
 	classic_menu_InsertMenu(edit, 0);
@@ -2443,38 +2466,30 @@ static int run_desk_host(struct run *r)
 			accessory_name[0] < 31 ? 1u + accessory_name[0] : 32u);
 	}
 	while (!quit && classic_desk_any_open()) {
-		void *window = NULL;
-		int32_t selection;
-		uint16_t menu, item;
+		uint8_t window[4] = { 0 };
+		uint16_t what;
+		int16_t part;
 
 		if (!classic_desk_any_window())
 			break;
 		ClassicSystemTask();
-		if (!classic_WaitNextEvent((int16_t)0xFFFF, event, 1, NULL))
+		if (!classic_WaitNextEventRaw((int16_t)0xFFFF, event, 1, NULL))
 			continue;
-		if (classic_get16(event) != 1 || find == NULL || find(classic_get32(event + 10), &window) != 1)
+		what = classic_get16(event);
+		if (ClassicSystemEvent(event))
 			continue;
-		selection = classic_menu_MenuSelect(classic_get32(event + 10));
-		menu = (uint16_t)((uint32_t)selection >> 16);
-		item = (uint16_t)selection;
-		if (menu == 128 && item != 0) {
-			uint8_t name[256] = { 0 };
-
-			classic_menu_GetMenuItemText(apple, (int16_t)item, name);
-			(void)classic_desk_open(name);
+		if ((what == 3 || what == 5) && (classic_get16(event + 12) & 0x0100u)) {
+			desk_host_selection(classic_menu_MenuKey((int16_t)(classic_get32(event + 2) & 0xFFu)), apple, &quit);
+			continue;
 		}
-		else if (menu == 129 && item == 1) {
-			int16_t ref_num;
-			void *front = front_window != NULL ? front_window() : NULL;
-
-			if (classic_desk_window(front, &ref_num))
-				classic_desk_close(ref_num);
-		} else if (menu == 129 && item == 3)
-			quit = 1;
-		else if (menu == 130 && item != 0)
-			(void)ClassicSystemEdit((int16_t)(item - 1));
+		if (what != 1)
+			continue;
+		part = classic_FindWindow(classic_get32(event + 10), window);
+		if (part == 2)
+			ClassicSystemClick(event, (void *)(uintptr_t)classic_get32(window));
+		else if (part == 1)
+			desk_host_selection(classic_menu_MenuSelect(classic_get32(event + 10)), apple, &quit);
 	}
-	classic_desk_close_all();
 	return 0;
 }
 

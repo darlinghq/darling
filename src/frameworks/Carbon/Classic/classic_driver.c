@@ -18,8 +18,9 @@
 #include "classic_mem.h"
 #include "classic_reshandle.h"
 
-/* The driver-only host test has no WindowRecord alias table. */
-extern void *classic_alias_window(const void *storage) __attribute__((weak));
+/* The driver-only host test supplies the small window-mapping seam without linking the Window Manager. */
+extern void *classic_window_native(const void *window);
+extern void *classic_window_guest(const void *window);
 
 #ifdef CLASSIC_LATE_BIND
 CLASSIC_LATE(void *, GetNamedResource, (uint32_t type, const uint8_t *name), (type, name))
@@ -31,9 +32,14 @@ CLASSIC_LATE_VOID(HLock, (void *handle), (handle))
 CLASSIC_LATE_VOID(ReleaseResource, (void *handle), (handle))
 CLASSIC_LATE(uint32_t, TickCount, (void), ())
 CLASSIC_LATE(void *, FrontWindow, (void), ())
-CLASSIC_LATE(int16_t, GetWindowKind, (void *window), (window))
 CLASSIC_LATE_VOID(SelectWindow, (void *window), (window))
 CLASSIC_LATE(int16_t, FindWindow, (uint32_t where, void *window), (where, window))
+CLASSIC_LATE_VOID(DragWindow, (void *window, uint32_t where, const void *bounds), (window, where, bounds))
+CLASSIC_LATE(uint8_t, TrackGoAway, (void *window, uint32_t where), (window, where))
+CLASSIC_LATE(void *, GetGrayRgn, (void), ())
+CLASSIC_LATE(void *, GetRegionBounds, (void *region, void *bounds), (region, bounds))
+CLASSIC_LATE_VOID(GetPort, (void **port), (port))
+CLASSIC_LATE_VOID(SetPort, (void *port), (port))
 #else
 extern void *GetNamedResource(uint32_t type, const uint8_t *name);
 extern void *Get1Resource(uint32_t type, int16_t id);
@@ -44,9 +50,14 @@ extern void HLock(void *handle);
 extern void ReleaseResource(void *handle);
 extern uint32_t TickCount(void);
 extern void *FrontWindow(void);
-extern int16_t GetWindowKind(void *window);
 extern void SelectWindow(void *window);
 extern int16_t FindWindow(uint32_t where, void *window);
+extern void DragWindow(void *window, uint32_t where, const void *bounds);
+extern uint8_t TrackGoAway(void *window, uint32_t where);
+extern void *GetGrayRgn(void);
+extern void *GetRegionBounds(void *region, void *bounds);
+extern void GetPort(void **port);
+extern void SetPort(void *port);
 #endif
 
 enum {
@@ -80,6 +91,7 @@ enum {
 	DRIVER_PROC_INFO = 0x179822, /* OSErr in D0; ParmBlkPtr in A0 and DCtlPtr in A1 */
 	D_NEED_TIME = 0x2000,
 	D_NEED_LOCK = 0x4000,
+	D_NEED_GOODBYE = 0x1000,
 	D_OPENED = 0x20,
 	D_ACTIVE = 0x80,
 	ACC_EVENT = 64,
@@ -92,9 +104,17 @@ enum {
 	ACC_PASTE = 72,
 	ACC_CLEAR = 73,
 	GOOD_BYE = -1,
+	NULL_EVT = 0,
+	MOUSE_UP = 2,
+	KEY_DOWN = 3,
+	KEY_UP = 4,
+	AUTO_KEY = 5,
 	UPDATE_EVT = 6,
 	ACTIVATE_EVT = 8,
 	MOUSE_DOWN = 1,
+	IN_CONTENT = 3,
+	IN_DRAG = 4,
+	IN_GO_AWAY = 6,
 	OPEN_ERR = -23,
 	D_INST_ERR = -26,
 	BAD_UNIT_ERR = -21,
@@ -137,9 +157,12 @@ static void *guest_ptr(uint32_t address)
 
 static void *native_window(void *window)
 {
-	void *native = classic_alias_window != NULL ? classic_alias_window(window) : NULL;
+	return classic_window_native(window);
+}
 
-	return native != NULL ? native : window;
+static void *guest_window(void *window)
+{
+	return classic_window_guest(window);
 }
 
 static int zone_heap(void)
@@ -269,6 +292,21 @@ static int16_t call_entry(struct driver_entry *entry, unsigned which, uint8_t *p
 	return (int16_t)result;
 }
 
+static int16_t call_desk_entry(struct driver_entry *entry, unsigned which, uint8_t *pb)
+{
+	void *port = NULL;
+	int16_t result;
+
+	if (entry != NULL && entry->desk)
+		GetPort(&port);
+	result = call_entry(entry, which, pb);
+	if (entry != NULL && entry->desk)
+		SetPort(port);
+	return result;
+}
+
+static int16_t desk_control(struct driver_entry *entry, int16_t code, const void *param, size_t length);
+
 static void clear_entry(struct driver_entry *entry)
 {
 	int unit;
@@ -295,7 +333,7 @@ void classic_driver_bind(const struct classic_glue_env *env, uint8_t *lowmem)
 	if (lowmem != NULL) {
 		classic_put32(lowmem + LM_UTABLE_BASE, guest_of(drivers.unit_table));
 		classic_put16(lowmem + LM_UNIT_COUNT, UNIT_COUNT);
-		classic_put16(lowmem + LM_MBAR_ENABLE, 0xFFFFu);
+		classic_put16(lowmem + LM_MBAR_ENABLE, 0);
 	}
 }
 
@@ -303,6 +341,14 @@ void classic_driver_shutdown(void)
 {
 	unsigned i;
 
+	/* The good-bye message belongs to process teardown, not CloseDeskAcc. The DCE flag is live state. */
+	for (i = 0; i < UNIT_COUNT; i++) {
+		struct driver_entry *entry = &drivers.unit[i];
+		uint8_t *dce = dce_bytes(entry);
+
+		if (entry->resource != NULL && dce != NULL && (classic_get16(dce + DCE_FLAGS) & D_NEED_GOODBYE))
+			(void)desk_control(entry, GOOD_BYE, NULL, 0);
+	}
 	for (i = 0; i < UNIT_COUNT; i++)
 		clear_entry(&drivers.unit[i]);
 	if (drivers.unit_table != NULL)
@@ -397,7 +443,7 @@ static int install_resource(void *resource, int16_t id, const uint8_t *display_n
 		return 1;
 	}
 	classic_put16((uint8_t *)pb + PB_IOREFNUM, (uint16_t)entry->ref_num);
-	err = call_entry(entry, 0, pb);
+	err = call_desk_entry(entry, 0, pb);
 	if (own_pb)
 		classic_DisposePtr(pb);
 	if (err != 0) {
@@ -467,9 +513,11 @@ int16_t classic_driver_close(int16_t ref_num)
 	if (pb == NULL)
 		return OPEN_ERR;
 	classic_put16(pb + PB_IOREFNUM, (uint16_t)ref_num);
-	err = call_entry(entry, 4, pb);
+	err = call_desk_entry(entry, 4, pb);
 	classic_DisposePtr(pb);
-	clear_entry(entry);
+	/* A negative close result, including closErr, leaves the driver and its DCE installed. */
+	if (err >= 0)
+		clear_entry(entry);
 	return err;
 }
 
@@ -512,7 +560,7 @@ static int16_t desk_control(struct driver_entry *entry, int16_t code, const void
 			length = PB_SIZE - PB_CSPARAM;
 		memcpy(pb + PB_CSPARAM, param, length);
 	}
-	err = call_entry(entry, 2, pb);
+	err = call_desk_entry(entry, 2, pb);
 	classic_DisposePtr(pb);
 	return err;
 }
@@ -571,31 +619,32 @@ void classic_desk_close(int16_t ref_num)
 {
 	struct driver_entry *entry = entry_of(ref_num);
 
-	if (entry != NULL && entry->desk) {
-		(void)desk_control(entry, GOOD_BYE, NULL, 0);
+	if (entry != NULL && entry->desk)
 		(void)classic_driver_close(ref_num);
-	}
 }
 
 int classic_desk_window(void *window, int16_t *ref_num)
 {
+	void *guest;
 	int16_t kind;
 	unsigned i;
 
 	if (window == NULL)
 		return 0;
+	guest = guest_window(window);
 	for (i = 0; i < UNIT_COUNT; i++) {
 		struct driver_entry *entry = &drivers.unit[i];
 		uint8_t *dce;
 
 		if (entry->resource != NULL && entry->desk && (dce = dce_bytes(entry)) != NULL
-			&& classic_get32(dce + DCE_WINDOW) == guest_of(window)) {
+			&& classic_get32(dce + DCE_WINDOW) == guest_of(guest)) {
 			if (ref_num != NULL)
 				*ref_num = entry->ref_num;
 			return 1;
 		}
 	}
-	kind = GetWindowKind(native_window(window));
+	/* A desk accessory writes windowKind directly in its guest WindowRecord. */
+	kind = (int16_t)classic_get16((uint8_t *)guest + 108);
 	if (kind >= 0 || entry_of(kind) == NULL || !entry_of(kind)->desk)
 		return 0;
 	if (ref_num != NULL)
@@ -603,43 +652,92 @@ int classic_desk_window(void *window, int16_t *ref_num)
 	return 1;
 }
 
+static int16_t desk_event(struct driver_entry *entry, const void *event)
+{
+	uint8_t param[4], *copy;
+	int16_t result;
+
+	if (event == NULL)
+		return PARAM_ERR;
+	copy = classic_NewPtrSysClear(16);
+	if (copy == NULL)
+		return OPEN_ERR;
+	memcpy(copy, event, 16);
+	classic_put32(param, guest_of(copy));
+	result = desk_control(entry, ACC_EVENT, param, sizeof param);
+	classic_DisposePtr(copy);
+	return result;
+}
+
 void classic_desk_click(void *event, void *window)
 {
+	struct { int16_t top, left, bottom, right; } bounds = { -32767, -32767, 32767, 32767 };
 	int16_t ref_num;
 	struct driver_entry *entry;
+	void *native, *found = NULL;
+	uint32_t where;
+	int16_t part;
 
-	if (classic_desk_window(window, &ref_num) && (entry = entry_of(ref_num)) != NULL)
-		(void)desk_control(entry, ACC_EVENT, event, 16);
+	if (event == NULL || !classic_desk_window(window, &ref_num) || (entry = entry_of(ref_num)) == NULL)
+		return;
+	native = native_window(guest_window(window));
+	where = classic_get32((uint8_t *)event + 10);
+	part = FindWindow(where, &found);
+	if (found != NULL && native_window(guest_window(found)) != native)
+		return;
+	if (part == IN_CONTENT) {
+		if (FrontWindow() != native)
+			SelectWindow(native);
+		else
+			(void)desk_event(entry, event);
+	} else if (part == IN_DRAG) {
+		void *gray = GetGrayRgn();
+
+		if (gray != NULL)
+			(void)GetRegionBounds(gray, &bounds);
+		DragWindow(native, where, &bounds);
+	} else if (part == IN_GO_AWAY && TrackGoAway(native, where))
+		classic_desk_close(ref_num);
 }
 
 uint8_t classic_desk_event(void *event)
 {
 	uint8_t *e = event;
-	void *window = NULL;
+	void *window;
+	struct driver_entry *entry;
 	int16_t ref_num;
-	uint16_t what;
+	uint16_t what, mask;
 
 	if (e == NULL)
 		return 0;
 	what = classic_get16(e);
+	if (what == NULL_EVT || what == MOUSE_DOWN)
+		return 0;
 	if (what == UPDATE_EVT || what == ACTIVATE_EVT)
 		window = guest_ptr(classic_get32(e + 2));
-	else if (what == MOUSE_DOWN) {
-		void *found = NULL;
-
-		(void)FindWindow(classic_get32(e + 10), &found);
-		window = found;
-	} else
-		window = FrontWindow();
-	if (!classic_desk_window(window, &ref_num))
+	else if (what == MOUSE_UP || what == KEY_DOWN || what == KEY_UP || what == AUTO_KEY)
+		window = guest_window(FrontWindow());
+	else
 		return 0;
-	classic_desk_click(event, window);
+	if (!classic_desk_window(window, &ref_num) || (entry = entry_of(ref_num)) == NULL)
+		return 0;
+	{
+		uint8_t *dce = dce_bytes(entry);
+
+		if (dce == NULL)
+			return 0;
+		mask = classic_get16(dce + DCE_EMASK);
+	}
+	if (what >= 16 || (mask & (1u << what)) == 0)
+		return 0;
+	(void)desk_event(entry, event);
 	return 1;
 }
 
 void classic_desk_task(void)
 {
-	uint32_t now = TickCount() + classic_events_ticks_offset();
+	uint32_t now = TickCount();
+	void *front = guest_window(FrontWindow());
 	unsigned i;
 
 	for (i = 0; i < UNIT_COUNT; i++) {
@@ -648,62 +746,71 @@ void classic_desk_task(void)
 		uint32_t due;
 		int16_t delay;
 
-		if (entry->resource == NULL || !entry->desk || !(entry->flags & D_NEED_TIME))
+		if (entry->resource == NULL || !entry->desk)
 			continue;
 		dce = dce_bytes(entry);
 		if (dce == NULL)
 			continue;
-		due = classic_get32(dce + DCE_CURTICKS);
-		if ((int32_t)(now - due) < 0)
-			continue;
-		(void)desk_control(entry, ACC_RUN, NULL, 0);
-		delay = (int16_t)classic_get16(dce + DCE_DELAY);
-		classic_put32(dce + DCE_CURTICKS, now + (uint16_t)(delay > 0 ? delay : 1));
+		if (classic_get16(dce + DCE_FLAGS) & D_NEED_TIME) {
+			due = classic_get32(dce + DCE_CURTICKS);
+			if ((int32_t)(now - due) >= 0) {
+				(void)desk_control(entry, ACC_RUN, NULL, 0);
+				dce = dce_bytes(entry);
+				if (dce == NULL)
+					continue;
+				delay = (int16_t)classic_get16(dce + DCE_DELAY);
+				classic_put32(dce + DCE_CURTICKS, now + (uint16_t)(delay > 0 ? delay : 1));
+			}
+		}
+		if (classic_get32(dce + DCE_WINDOW) == guest_of(front))
+			(void)desk_control(entry, ACC_CURSOR, NULL, 0);
 	}
+}
+
+static struct driver_entry *menu_owner(uint16_t selected_menu)
+{
+	uint16_t owner_menu = drivers.lowmem != NULL ? classic_get16(drivers.lowmem + LM_MBAR_ENABLE) : 0;
+	unsigned i;
+
+	if (owner_menu == 0)
+		owner_menu = selected_menu;
+	for (i = 0; i < UNIT_COUNT; i++) {
+		struct driver_entry *entry = &drivers.unit[i];
+		uint8_t *dce;
+
+		if (entry->resource != NULL && entry->desk && (dce = dce_bytes(entry)) != NULL
+			&& classic_get16(dce + DCE_MENU) == owner_menu)
+			return entry;
+	}
+	return NULL;
 }
 
 void classic_desk_menu(int32_t selection)
 {
 	uint16_t menu = (uint16_t)((uint32_t)selection >> 16);
 	uint8_t param[4];
-	unsigned i;
+	struct driver_entry *entry;
 
 	classic_put32(param, (uint32_t)selection);
-	for (i = 0; i < UNIT_COUNT; i++) {
-		struct driver_entry *entry = &drivers.unit[i];
-		uint8_t *dce;
-
-		if (entry->resource == NULL || !entry->desk || (dce = dce_bytes(entry)) == NULL)
-			continue;
-		if ((uint16_t)classic_get16(dce + DCE_MENU) == menu) {
-			(void)desk_control(entry, ACC_MENU, param, sizeof param);
-			break;
-		}
-	}
+	entry = menu_owner(menu);
+	if (entry != NULL)
+		(void)desk_control(entry, ACC_MENU, param, sizeof param);
 }
 
 int classic_desk_menu_selection(int32_t selection)
 {
 	uint16_t menu = (uint16_t)((uint32_t)selection >> 16);
-	unsigned i;
 
-	for (i = 0; i < UNIT_COUNT; i++) {
-		struct driver_entry *entry = &drivers.unit[i];
-		uint8_t *dce;
-
-		if (entry->resource != NULL && entry->desk && (dce = dce_bytes(entry)) != NULL
-			&& (uint16_t)classic_get16(dce + DCE_MENU) == menu) {
-			classic_desk_menu(selection);
-			return 1;
-		}
-	}
-	return 0;
+	if (selection == 0 || menu_owner(menu) == NULL)
+		return 0;
+	classic_desk_menu(selection);
+	return 1;
 }
 
 uint8_t classic_desk_edit(int16_t command)
 {
 	static const int16_t code[] = { ACC_UNDO, -1, ACC_CUT, ACC_COPY, ACC_PASTE, ACC_CLEAR };
-	void *window = FrontWindow();
+	void *window = guest_window(FrontWindow());
 	int16_t ref_num;
 	struct driver_entry *entry;
 
