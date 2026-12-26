@@ -126,7 +126,7 @@ int main(void)
 	CHECK(SndPlayDoubleBuffer(NULL, &hdr) == badChannel);
 	CHECK(SndPlayDoubleBuffer(chan, NULL) == paramErr);
 	SndDoubleBufferHeader bad = hdr;
-	bad.dbhCompressionID = 3;
+	bad.dbhCompressionID = 100;				// no coding; 3 and 4 are MACE (Inside Macintosh: Sound)
 	CHECK(SndPlayDoubleBuffer(chan, &bad) == badFormat);
 	bad = hdr;
 	bad.dbhNumChannels = 3;

@@ -31,6 +31,7 @@ add_framework(QuickLookUI
 		src/QLPreviewPanel.m
 		src/QLPreviewView.m
 		src/QLSeamlessDocumentOpener.m
+		src/QLWarpingWindowEffect.m
 
 	DEPENDENCIES
 		system

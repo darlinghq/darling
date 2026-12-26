@@ -1,13 +1,9 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
 // How the Resource Manager compares resource names, for GetNamedResource and Get1NamedResource.
-// In Mac OS X the comparison is exact: the documentation of GetNamedResource says that the names are case-sensitive (Resource
-// Manager Reference, GetNamedResource). Black-box observation, macOS 10.14.4 and macOS 26.7.3 (tier 2): the exact name finds the
-// resource, the same name in another case or without its accent gives NULL and resNotFound.
-// The Resource Manager of the classic system ignored case and kept the diacritical marks apart (Inside Macintosh: More
-// Macintosh Toolbox, "Resource Manager": "When comparing resource names, the Resource Manager ignores case (but does not
-// ignore diacritical marks)"). The launcher of classic programs turns that on with __ResourceManagerUseClassicNames; the exact
-// name is still the first choice then.
+// Case is ignored, diacritical marks are not (Inside Macintosh: More Macintosh Toolbox, "Resource Manager"), and the first name of the file
+// that is the same in this way is found, also when a later one is exactly the name. Observed black-box on macOS 10.14.4 (i386 and x86_64);
+// that case is ignored also on macOS 26.7.3 (x86_64).
 #include <CoreServices/CoreServices.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,8 +11,6 @@
 #include <unistd.h>
 
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
-
-extern void __ResourceManagerUseClassicNames(Boolean on);
 
 static int g_failures;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL line %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
@@ -84,23 +78,25 @@ static size_t resource_file(unsigned char *out, const struct res *list, int coun
 	return mapOff + mapLen;
 }
 
-static void test_names(const char *label)
+static void test_names(Handle (*get)(ResType, ConstStr255Param))
 {
-	
+	CHECK(id_of(get('TEST', P("TIM.PAL"))) == 128);
+	CHECK(id_of(get('TEST', P("tim.pal"))) == 128);
+	CHECK(id_of(get('TEST', P("Tim.Pal"))) == 128);
+	CHECK(ResError() == noErr);
+	CHECK(get('TEST', P("Nothing")) == NULL && ResError() == resNotFound);
+	CHECK(get('TEST', P("tim.pal2")) == NULL && get('TEST', P("tim.pa")) == NULL);
 	// Mac Roman: 0x8E is e with an acute accent, 0x83 the same capital
-	CHECK(id_of(GetNamedResource('TEST', P("TIM.PAL"))) == 128);
-	CHECK(id_of(Get1NamedResource('TEST', P("TIM.PAL"))) == 128);
-	CHECK(id_of(GetNamedResource('TEST', P("Caf\x8E"))) == 129);
-	CHECK(GetNamedResource('TEST', P("Nothing")) == NULL && ResError() == resNotFound);
-	CHECK(Get1NamedResource('TEST', P("Nothing")) == NULL && ResError() == resNotFound);
-	// The accent is a difference in every system
-	CHECK(GetNamedResource('TEST', P("Cafe")) == NULL);
-	CHECK(Get1NamedResource('TEST', P("Cafe")) == NULL);
-	// A name of the same letters whose case is not the one of two names of one resource each: the exact one is found
-	CHECK(id_of(GetNamedResource('TEST', P("Twin"))) == 130);
-	CHECK(id_of(GetNamedResource('TEST', P("TWIN"))) == 131);
-	CHECK(id_of(Get1NamedResource('TEST', P("Twin"))) == 130);
-	CHECK(id_of(Get1NamedResource('TEST', P("TWIN"))) == 131);
+	CHECK(id_of(get('TEST', P("Caf\x8E"))) == 129);
+	CHECK(id_of(get('TEST', P("CAF\x83"))) == 129);
+	CHECK(id_of(get('TEST', P("caf\x83"))) == 129);
+	CHECK(get('TEST', P("Cafe")) == NULL && ResError() == resNotFound);
+	// two names that differ only in case
+	CHECK(id_of(get('TEST', P("Twin"))) == 130);
+	CHECK(id_of(get('TEST', P("TWIN"))) == 130);
+	CHECK(id_of(get('TEST', P("twin"))) == 130);
+	// a type that has no resources
+	CHECK(get('NONE', P("tim.pal")) == NULL && ResError() == resNotFound);
 }
 
 int main(void)
@@ -128,34 +124,8 @@ int main(void)
 	CHECK(FSOpenResourceFile(&file, fork.length, fork.unicode, fsRdPerm, &ref) == noErr);
 	UseResFile(ref);
 
-	// As Mac OS X has it: exact
-	test_names("default");
-	CHECK(GetNamedResource('TEST', P("tim.pal")) == NULL && ResError() == resNotFound);
-	CHECK(GetNamedResource('TEST', P("Tim.Pal")) == NULL);
-	CHECK(Get1NamedResource('TEST', P("tim.pal")) == NULL && ResError() == resNotFound);
-	CHECK(GetNamedResource('TEST', P("CAF\x8E")) == NULL);
-	CHECK(GetNamedResource('TEST', P("twin")) == NULL);
-
-	// As a classic program has it: the case does not matter, the accents do
-	__ResourceManagerUseClassicNames(true);
-	test_names("classic");
-	CHECK(id_of(GetNamedResource('TEST', P("tim.pal"))) == 128);
-	CHECK(id_of(GetNamedResource('TEST', P("Tim.Pal"))) == 128);
-	CHECK(id_of(Get1NamedResource('TEST', P("tim.pal"))) == 128);
-	CHECK(id_of(GetNamedResource('TEST', P("CAF\x83"))) == 129);
-	CHECK(id_of(GetNamedResource('TEST', P("caf\x8E"))) == 129);
-	CHECK(id_of(GetNamedResource('TEST', P("CAF\x8E"))) == 129);
-	CHECK(GetNamedResource('TEST', P("cafe")) == NULL && ResError() == resNotFound);
-	CHECK(GetNamedResource('TEST', P("tim.pal2")) == NULL);
-	CHECK(GetNamedResource('TEST', P("tim.pa")) == NULL);
-	CHECK(GetNamedResource('TEST', P("")) == NULL);
-	// a type that has no resources is not found in either way
-	CHECK(GetNamedResource('NONE', P("tim.pal")) == NULL);
-
-	// and the setting can be taken back
-	__ResourceManagerUseClassicNames(false);
-	CHECK(GetNamedResource('TEST', P("tim.pal")) == NULL && ResError() == resNotFound);
-	test_names("default again");
+	test_names(GetNamedResource);
+	test_names(Get1NamedResource);
 
 	CloseResFile(ref);
 	unlink(path);

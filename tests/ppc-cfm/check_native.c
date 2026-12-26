@@ -86,14 +86,34 @@ static int16_t fake_new_gestalt_value(uint32_t selector, int32_t value)
 	return 0;
 }
 
-static int fake_hsetvol(const uint8_t *name, int vref, int dir)
+/* the folder: the path that the file reference was made from, then the volume -100 and the directory 77 of that reference */
+static int32_t fake_path_make_ref(const uint8_t *path, void *ref, void *is_directory)
 {
-	memcpy(default_dir_name, name + 1, name[0]);
-	default_dir_name[name[0]] = 0;
+	(void)is_directory;
+	snprintf(default_dir_name, sizeof default_dir_name, "%s", (const char *)path);
+	memset(ref, 0x5A, 80);
+	return strcmp(default_dir_name, "/Gone") == 0 ? -43 : 0;
+}
+
+static int16_t fake_catalog_info(const uint8_t *ref, uint32_t which, uint8_t *info, void *name, void *spec, void *parent)
+{
+	int16_t volume = -100;
+	int32_t node = 77;
+
+	(void)name; (void)spec; (void)parent;
+	if (ref[0] != 0x5A || ref[79] != 0x5A || which != (0x4 | 0x10))
+		return -50;
+	memcpy(info + 2, &volume, sizeof volume);
+	memcpy(info + 8, &node, sizeof node);
+	return 0;
+}
+
+static int16_t fake_hsetvol(const uint8_t *name, int16_t vref, int32_t dir)
+{
 	default_dir_calls++;
 	default_dir_vref = vref;
 	default_dir_dir = dir;
-	return 0;
+	return name == NULL ? 0 : -50;
 }
 
 static const char *missing;  /* the name that find does not have */
@@ -114,6 +134,10 @@ static cfm_native_fn fake_find(void *ctx, const char *name)
 			return qd[i].fn;
 	if (strcmp(name, "HSetVol") == 0)
 		return FN(fake_hsetvol);
+	if (strcmp(name, "FSPathMakeRef") == 0)
+		return FN(fake_path_make_ref);
+	if (strcmp(name, "FSGetCatalogInfo") == 0)
+		return FN(fake_catalog_info);
 	if (strcmp(name, "NewGestaltValue") == 0)
 		return FN(fake_new_gestalt_value);
 	for (i = 0; i < CFM_TOOLBOX_CARBON_COUNT; i++)
@@ -296,6 +320,10 @@ static void test_toolbox_source(void)
 				want = (uint32_t)(uintptr_t)qd[q].fn;
 		if (strcmp(cfm_toolbox_carbon_names[i], "HSetVol") == 0)  /* the recording one of test_default_directory */
 			want = (uint32_t)(uintptr_t)FN(fake_hsetvol);
+		if (strcmp(cfm_toolbox_carbon_names[i], "FSPathMakeRef") == 0)
+			want = (uint32_t)(uintptr_t)FN(fake_path_make_ref);
+		if (strcmp(cfm_toolbox_carbon_names[i], "FSGetCatalogInfo") == 0)
+			want = (uint32_t)(uintptr_t)FN(fake_catalog_info);
 		found += n.tb.carbon(n.tb.ctx, cfm_toolbox_carbon_names[i], &address) && address == want;
 	}
 	CHECK("every Carbon routine of the list is the stub table's", found == CFM_TOOLBOX_CARBON_COUNT);
@@ -452,12 +480,18 @@ static void test_default_directory(void)
 
 	CHECK("init", init_native(&n, &h, fake_find, "/Apps/Fixture") == NULL);
 	default_dir_calls = 0;
-	CHECK("the folder of the application becomes the default directory: HSetVol of its path, with no volume and no directory ID",
+	CHECK("the folder of the application becomes the default directory: HSetVol of its volume and directory ID, with no name",
 		cfm_native_set_default_directory(&n, "/Apps/Fixture") == NULL && default_dir_calls == 1 && strcmp(default_dir_name, "/Apps") == 0
-		&& default_dir_vref == 0 && default_dir_dir == 0);
+		&& default_dir_vref == -100 && default_dir_dir == 77);
 	CHECK("an application in the root has the root", cfm_native_set_default_directory(&n, "/Fixture") == NULL && strcmp(default_dir_name, "/") == 0);
 	CHECK("a deeper path", cfm_native_set_default_directory(&n, "/Volumes/Disk/My Folder/App") == NULL
 		&& strcmp(default_dir_name, "/Volumes/Disk/My Folder") == 0);
+	CHECK("a folder whose name is not ASCII: the path goes to FSPathMakeRef as it is, in UTF-8",
+		cfm_native_set_default_directory(&n, "/Apps/Game \xC6\x92/App") == NULL && strcmp(default_dir_name, "/Apps/Game \xC6\x92") == 0
+		&& default_dir_vref == -100 && default_dir_dir == 77);
+	default_dir_calls = 0;
+	CHECK("a folder that is not there is refused, and HSetVol is not called", cfm_native_set_default_directory(&n, "/Gone/App") != NULL
+		&& default_dir_calls == 0);
 	default_dir_calls = 0;
 	CHECK("no path is refused, and HSetVol is not called", cfm_native_set_default_directory(&n, NULL) != NULL && default_dir_calls == 0);
 	CHECK("a relative path that names nothing is refused", cfm_native_set_default_directory(&n, "no/such/file/anywhere") != NULL && default_dir_calls == 0);

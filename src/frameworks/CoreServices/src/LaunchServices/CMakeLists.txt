@@ -29,6 +29,10 @@ add_framework(LaunchServices
 		LSApplicationRecord.m
 		LSBundleProxy.m
 		LSRecord.m
+		LSPropertyList.m
+		# the reader of code signatures, for a record's entitlements
+		../../../../tools/codesign/signature.c
+		../../../../buildtools/adhoc-sign.c
 		LSApplicationWorkspace.m
 		LSRunning.m
 		LSPrivateGaps.c
@@ -38,6 +42,7 @@ add_framework(LaunchServices
 		LSHostOpenBus.c
 		LSInfo.m
 		LSOpen.m
+		LSOpenWithMenuConstructor.m
 		NSURL+LaunchServices.m
 		UTType.m
 
@@ -53,6 +58,9 @@ add_framework(LaunchServices
 		FMDB
 		darling_dbus_loader
 )
+
+set_source_files_properties(../../../../tools/codesign/signature.c ../../../../buildtools/adhoc-sign.c PROPERTIES
+	COMPILE_OPTIONS "-DADHOC_SIGN_LIBRARY;-fvisibility=hidden")
 
 # LaunchServices re-exports NSUserActivity from Foundation, so images linked against CoreServices find it here.
 # The class has different symbols in the two Objective-C ABIs and ld64 fails on a listed symbol a slice lacks, so each

@@ -261,4 +261,17 @@ void SetVideoDefault(DefVideoPtr paramBlock)
 	if (paramBlock)
 		g_defaultVideo = *paramBlock;
 }
+
+// The A5 register of a 68K program holds the address of its global variables. Native code has no such register: there is nothing
+// to set, and the value before is 0 (Mojave 10.14.4 i386 gives 0 from both, also after SetA5 of another value).
+long SetCurrentA5(void)
+{
+	return 0;
+}
+
+long SetA5(long newA5)
+{
+	(void) newA5;
+	return 0;
+}
 #endif

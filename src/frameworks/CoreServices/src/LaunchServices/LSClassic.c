@@ -139,8 +139,10 @@ Boolean _LSIsClassicApplicationURL(CFURLRef url)
 	if (FSPathMakeRef((const UInt8 *) path, &ref, NULL) != noErr ||
 			FSGetCatalogInfo(&ref, kFSCatInfoFinderInfo, &info, NULL, NULL, NULL) != noErr)
 		return FALSE;
-	/* The first four bytes of the Finder information are the file type, as stored. */
-	if (memcmp(info.finderInfo, "APPL", 4) != 0)
+	/* The first four bytes of the Finder information are the file type. */
+	OSType type;
+	memcpy(&type, info.finderInfo, sizeof(type));
+	if (type != 'APPL')
 		return FALSE;
 	return _LSIsClassicProgramURL(url);
 }

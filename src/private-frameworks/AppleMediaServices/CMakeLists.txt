@@ -10,6 +10,7 @@ remove_sdk_framework(AppleMediaServices
 set(DYLIB_COMPAT_VERSION "1.0.0")
 set(DYLIB_CURRENT_VERSION "1.0.0")
 set(FRAMEWORK_VERSION "A")
+set(DARLING_LIB_64BIT_ONLY TRUE)
 
 generate_sdk_framework(AppleMediaServices
 	VERSION ${FRAMEWORK_VERSION}
@@ -18,13 +19,15 @@ generate_sdk_framework(AppleMediaServices
 )
 
 add_framework(AppleMediaServices
-	FAT
 	CURRENT_VERSION
 	PRIVATE
 	VERSION ${FRAMEWORK_VERSION}
 
 	SOURCES
 		src/AMSBag.m
+		src/AMSConstants.m
+		src/AMSPushHandler.m
+		src/AMSStubClasses.m
 
 	DEPENDENCIES
 		system
@@ -33,6 +36,7 @@ add_framework(AppleMediaServices
 )
 
 target_include_directories(AppleMediaServices PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_compile_options(AppleMediaServices PRIVATE -fobjc-arc)
 
 # Guest regression test, run by ctest in a prefix: ctest -R AppleMediaServices
 if(ENABLE_TESTS)
@@ -43,4 +47,8 @@ if(ENABLE_TESTS)
 	target_link_libraries(AppleMediaServices_test system objc Foundation AppleMediaServices)
 	add_test(NAME AppleMediaServices COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:AppleMediaServices_test>)
 	set_tests_properties(AppleMediaServices PROPERTIES TIMEOUT 60)
+	add_darling_executable(AppleMediaServices_symbols_test "${CMAKE_SOURCE_DIR}/tests/src/applemediaservices_symbols.m")
+	target_link_libraries(AppleMediaServices_symbols_test system objc Foundation AppleMediaServices)
+	add_test(NAME AppleMediaServices_symbols COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:AppleMediaServices_symbols_test>)
+	set_tests_properties(AppleMediaServices_symbols PROPERTIES TIMEOUT 60)
 endif()

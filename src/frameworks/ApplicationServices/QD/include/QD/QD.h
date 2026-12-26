@@ -272,6 +272,7 @@ typedef struct OpenCPicParams OpenCPicParams;
 PicHandle OpenCPicture(const OpenCPicParams *newHeader);
 void ClosePicture(void);
 PicHandle OpenPicture(const Rect *picFrame);
+Rect *QDGetPictureBounds(PicHandle picH, Rect *outRect);
 void KillPicture(PicHandle myPicture);
 
 /* Polygons (32-bit only, as on macOS) */
@@ -326,6 +327,8 @@ PixMapHandle GetPortPixMap(CGrafPtr port);
 #ifndef __LP64__
 /* A colour graphics port of the size of the main screen, which DisposePort disposes of */
 CGrafPtr CreateNewPort(void);
+/* A colour graphics port covering the display identified by inCGDisplayID, which DisposePort disposes of */
+CGrafPtr CreateNewPortForCGDisplayID(UInt32 inCGDisplayID);
 void DisposePort(CGrafPtr port);
 /* A GrafPort or CGrafPort that the program has the storage of (the record of Imaging With QuickDraw): Open makes the port in it and
    makes it current, Init gives it the defaults again, Close takes the port down and leaves the storage the program's */
@@ -1163,6 +1166,9 @@ OSStatus FMGetFontFamilyName(FMFontFamily iFontFamily, Str255 oName);
 #ifndef __LP64__
 typedef UInt32 FMGeneration;
 FMGeneration FMGetGeneration(void);
+struct FSSpec;
+OSStatus FMActivateFonts(const struct FSSpec *iFontContainer, const FMFilter *iFilter, void *iRefCon, OptionBits iOptions);
+OSStatus FMDeactivateFonts(const struct FSSpec *iFontContainer, const FMFilter *iFilter, void *iRefCon, OptionBits iOptions);
 #endif
 OSStatus FMGetFontFamilyTextEncoding(FMFontFamily iFontFamily, UInt32 *oTextEncoding);
 

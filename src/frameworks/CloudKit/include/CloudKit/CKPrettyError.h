@@ -19,6 +19,6 @@
 
 #include <Foundation/Foundation.h>
 
-@interface CKPrettyError : NSObject
+@interface CKPrettyError : NSError
 
 @end

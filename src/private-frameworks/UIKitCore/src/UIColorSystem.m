@@ -77,7 +77,66 @@
 
 @end
 
+/* The traits that choose a color, the most important first. */
+enum { colorTraitCount = 5 };
+typedef struct { NSInteger values[colorTraitCount]; } ColorTraits;
+static const ColorTraits fallbackTraits = {
+	{ UIUserInterfaceIdiomUnspecified, UIUserInterfaceStyleUnspecified, UIAccessibilityContrastNormal, UIDisplayGamutSRGB, UIUserInterfaceLevelBase }
+};
+
+static ColorTraits colorTraits(UITraitCollection *traits)
+{
+	BOOL dark = traits.userInterfaceStyle == UIUserInterfaceStyleDark;
+	/* The level only matters in the dark style. */
+	return (ColorTraits) { { traits.userInterfaceIdiom, traits.userInterfaceStyle, MAX(traits.accessibilityContrast, UIAccessibilityContrastNormal),
+		MAX(traits.displayGamut, UIDisplayGamutSRGB), dark ? MAX(traits.userInterfaceLevel, UIUserInterfaceLevelBase) : UIUserInterfaceLevelBase } };
+}
+
+/* How well a color for some traits suits the wanted ones: -1 when it doesn't, and 0 for the fallback color. */
+static int colorScore(ColorTraits color, ColorTraits wanted)
+{
+	int score = 0;
+	for (int i = 0; i < colorTraitCount; i++) {
+		BOOL specified = color.values[i] != fallbackTraits.values[i];
+		if (specified && color.values[i] != wanted.values[i])
+			return -1;
+		score = score * 2 + specified;
+	}
+	return score;
+}
+
 @implementation UIColor (UIDynamicColors)
+
+/* The matching order and the exceptions are those of macOS 26.7.3 (Mac Catalyst). */
++ (UIColor *)_dynamicColorWithColorsByTraitCollection:(NSDictionary<UITraitCollection *, UIColor *> *)colors
+{
+	if ([colors count] == 0)
+		[NSException raise:NSInvalidArgumentException format:@"Requires one or more colors"];
+	NSMutableSet *seen = [NSMutableSet set];
+	for (UITraitCollection *key in colors) {
+		ColorTraits traits = colorTraits(key);
+		NSData *data = [NSData dataWithBytes:&traits length:sizeof(traits)];
+		if ([seen containsObject:data])
+			[NSException raise:NSInvalidArgumentException format:@"Dynamic color dictionary contains a redundant trait collection: %@", key];
+		[seen addObject:data];
+	}
+	if (![seen containsObject:[NSData dataWithBytes:&fallbackTraits length:sizeof(fallbackTraits)]])
+		[NSException raise:NSInvalidArgumentException format:@"Dynamic color dictionary must specify a fallback color with unspecified idiom, unspecified style, and unspecified or SRGB gamut"];
+
+	colors = [colors copy];
+	return [self colorWithDynamicProvider:^UIColor *(UITraitCollection *wanted) {
+		UIColor *best = nil;
+		int bestScore = -1;
+		for (UITraitCollection *key in colors) {
+			int score = colorScore(colorTraits(key), colorTraits(wanted));
+			if (score > bestScore) {
+				best = colors[key];
+				bestScore = score;
+			}
+		}
+		return best;
+	}];
+}
 
 + (UIColor *)colorWithDynamicProvider:(UIColor *(^)(UITraitCollection *))provider
 {
@@ -125,6 +184,12 @@ static UIColor *rgba(const uint8_t *c)
 + (UIColor *)tintColor
 {
 	return [self systemBlueColor];
+}
+
+/* Not public; Clock calls it. macOS reports the tint color's values. */
++ (UIColor *)_catalystAccentColor
+{
+	return [self tintColor];
 }
 
 @end

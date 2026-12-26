@@ -116,8 +116,10 @@ static void constraintsChanged(UIView *view)
 {
 	usesConstraints = YES;
 	DarlingLayoutInputsChanged();
-	[view setNeedsLayout];
-	[rootOf(view) setNeedsLayout];
+	/* The layers are flagged directly: invalidating constraints or the intrinsic content size does not send
+	 * -setNeedsLayout (checked on macOS 26.7.3, Mac Catalyst).  Test: uikit_swift_property_wrappers. */
+	[[view layer] setNeedsLayout];
+	[[rootOf(view) layer] setNeedsLayout];
 }
 
 void _UIViewLayoutInputsDidChange(UIView *view)
@@ -149,8 +151,8 @@ void _UIViewIntrinsicSizeDidInvalidate(UIView *view)
 	if (preparingSecondPass)
 		return;
 	layoutState(view)->secondPassWidth = 0;
-	[view setNeedsLayout];
-	[rootOf(view) setNeedsLayout];
+	[[view layer] setNeedsLayout];
+	[[rootOf(view) layer] setNeedsLayout];
 }
 
 static BOOL itemIsWithin(id item, UIView *view)

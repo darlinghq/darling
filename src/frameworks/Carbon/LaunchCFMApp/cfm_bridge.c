@@ -14,10 +14,13 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
 
 #include "cfm_adapt.h"
 #include "cfm_fragments.h"
 #include "cfm_libmap.h"
+#include "cfm_lm.h"
 #include "cfm_upp.h"
 #include "classic_toolbox.h"
 
@@ -276,6 +279,23 @@ static const char *call_static_descriptor(const struct cfm_bridge_env *env, cons
 	return st == CFM_MM_OK ? NULL : mm_refusal("CallUniversalProc", st);
 }
 
+/* Whether a routine descriptor, served or not, starts at address */
+static int starts_with_mixed_mode_trap(const struct cfm_bridge_env *env, uint32_t address)
+{
+	const uint8_t *word = env->guest != NULL ? env->guest(env->ctx, address, 2) : NULL;
+
+	return word != NULL && word[0] == (CFM_RD_TRAP_WORD >> 8) && word[1] == (CFM_RD_TRAP_WORD & 0xFF);
+}
+
+/* Whether there is memory at address for a routine or a descriptor to start at */
+static int is_mapped(const struct cfm_bridge_env *env, uint32_t address)
+{
+	const uint8_t *word = env->guest != NULL ? env->guest(env->ctx, address, 2) : NULL;
+	uintptr_t page_size = (uintptr_t)sysconf(_SC_PAGESIZE);
+
+	return word != NULL && msync((void *)((uintptr_t)word & ~(page_size - 1)), 1, MS_ASYNC) == 0;
+}
+
 /* CallUniversalProc(proc, procInfo, ...): the parameters are r5 to r10 */
 static const char *call_universal_proc(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS],
 	uint32_t *result)
@@ -287,16 +307,32 @@ static const char *call_universal_proc(const struct cfm_bridge_env *env, const u
 		return "CallUniversalProc: this environment has no routine descriptor pool or no way to call code";
 	if (env->classic != NULL && (trap = classic_tb_trap_of_descriptor(env->classic, args[0])) != NULL)
 		return call_trap(env, trap, args, result);
-	/* 68K code: a descriptor of a 68K routine, or a pointer that no descriptor of this process made, which on a real system is 68K code
-	   too (a RoutineDescriptor record is looked at, a bare address is not run: nothing says it is code) */
+	/* 68K code: a descriptor of a 68K routine */
 	if (env->m68k != NULL && env->m68k->is_68k(env->m68k->ctx, args[0]))
 		return env->m68k->call(env->m68k->ctx, args[0], args[1], args + 2, result);
 	if (!cfm_upp_is_thunk(env->upp, args[0])) {
+		static _Thread_local char message[80];
 		int handled;
-		const char *why = call_static_descriptor(env, args, result, &handled);
+		const char *why;
+
+		if (args[0] != 0 && env->guest != NULL && !is_mapped(env, args[0])) {
+			snprintf(message, sizeof message, "CallUniversalProc: there is no routine at 0x%08x, which is not mapped", (unsigned)args[0]);
+			return message;
+		}
+		why = call_static_descriptor(env, args, result, &handled);
 
 		if (handled)
 			return why;
+		/* A universal procedure pointer is the address of a routine descriptor or an ordinary 68K procedure pointer, and a
+		   PowerPC program calls the latter through CallUniversalProc too ("Inside Macintosh: PowerPC System Software", chapter 2) */
+		if (env->m68k != NULL && args[0] != 0 && !starts_with_mixed_mode_trap(env, args[0])) {
+			/* 68K instructions start at even addresses */
+			if (args[0] & 1) {
+				snprintf(message, sizeof message, "CallUniversalProc: there is no routine at 0x%08x, an odd address", (unsigned)args[0]);
+				return message;
+			}
+			return env->m68k->call_code(env->m68k->ctx, args[0], args[1], args + 2, result);
+		}
 	}
 	st = cfm_call_universal(env->upp, env->call, env->ctx, args[0], args[1], args + 2, result);
 	return st == CFM_MM_OK ? NULL : mm_refusal("CallUniversalProc", st);
@@ -648,6 +684,15 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "CMIdle", cfm_tb_return_zero },
 	{ "InterfaceLib", "CMReset", cfm_tb_unimplemented },
 	{ "InterfaceLib", "CMIOKill", cfm_tb_unimplemented },
+	{ "InterfaceLib", "CMAbort", cfm_tb_unimplemented },
+	{ "InterfaceLib", "CMActivate", cfm_tb_unimplemented },
+	{ "InterfaceLib", "CMResume", cfm_tb_unimplemented },
+	{ "InterfaceLib", "CMEvent", cfm_tb_unimplemented },
+	{ "InterfaceLib", "CMGetConnEnvirons", cfm_tb_unimplemented },
+	{ "InterfaceLib", "CMSetConfig", cfm_tb_unimplemented },
+	{ "InterfaceLib", "CMGetConfig", cfm_tb_return_zero },
+	{ "InterfaceLib", "CMMenu", cfm_tb_return_zero },
+	{ "InterfaceLib", "CMGetToolName", cfm_tb_cm_get_tool_name },
 	{ "InterfaceLib", "CMGetUserData", cfm_tb_return_zero },
 	{ "InterfaceLib", "CMSetUserData", cfm_tb_return_zero },
 	{ "InterfaceLib", "SerStatus", cfm_tb_close_driver },
@@ -734,6 +779,9 @@ static const struct cfm_bridge_routine routines[] = {
 	CFM_CLASSIC_PB_ASYNC(PB_ASYNC_ENTRY)
 	CFM_CLASSIC_PB_PLAIN(PB_PLAIN_ENTRY)
 	CFM_CLASSIC_FILE_CALLS(FILE_ENTRY)
+	CFM_CLASSIC_DIR_CALLS(PB_PLAIN_ENTRY)
+	CFM_CLASSIC_SPEC_CALLS(PB_PLAIN_ENTRY)
+	PB_PLAIN_ENTRY(HSetVol)
 	{ "InterfaceLib", "PBOpenAsync", cfm_tb_PBOpenAsync },
 	{ "InterfaceLib", "SysEnvirons", cfm_tb_sys_environs },
 	{ "InterfaceLib", "NGetTrapAddress", cfm_tb_n_get_trap_address },
@@ -777,6 +825,7 @@ static const struct cfm_bridge_routine routines[] = {
 	/* package 6: Window, Dialog, Control, Menu, Event and Desk Managers, Component, Translation and Help Managers, QuickDraw, fonts, printing, cursors, Sound Manager and input, Apple events */
 #include "cfm_pkg6_rows.inc"
 #include "cfm_pkg7_rows.inc"
+#include "cfm_lm_rows.inc"
 	{ "MixedMode", CFM_BRIDGE_CALL_68K, call_68k_direct },
 	{ NEW_UPP_LIBRARY, "New<X>UPP", new_upp },
 	{ DISPOSE_UPP_LIBRARY, "Dispose<X>UPP", nothing_to_do },

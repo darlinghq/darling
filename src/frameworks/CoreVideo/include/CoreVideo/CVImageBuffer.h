@@ -83,6 +83,7 @@ CV_EXPORT CGSize CVImageBufferGetEncodedSize(CVImageBufferRef imageBuffer);
 CV_EXPORT CGRect CVImageBufferGetCleanRect(CVImageBufferRef imageBuffer);
 CV_EXPORT CGSize CVImageBufferGetDisplaySize(CVImageBufferRef imageBuffer);
 CV_EXPORT CGColorSpaceRef CVImageBufferGetColorSpace(CVImageBufferRef imageBuffer);
+CV_EXPORT OSType CVImageBufferGetPixelFormatType(CVImageBufferRef CV_NULLABLE imageBuffer);
 
 extern const CFStringRef kCVImageBufferAlphaChannelIsOpaque;
 extern const CFStringRef kCVImageBufferAlphaChannelModeKey;

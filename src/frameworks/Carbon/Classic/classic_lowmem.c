@@ -159,7 +159,8 @@ static uint8_t *block_global(uint8_t *block, const char *name, uint32_t size, st
 	return classic_lowmem_address(name, size, &address, err) == CLASSIC_OK ? block + address : NULL;
 }
 
-enum classic_status classic_lowmem_fill_process(uint8_t *block, const char *app_name, struct classic_error *err)
+enum classic_status classic_lowmem_fill_process(uint8_t *block, const char *app_name, int16_t app_refnum,
+	struct classic_error *err)
 {
 	size_t n = strlen(app_name);
 	uint8_t *p;
@@ -171,6 +172,11 @@ enum classic_status classic_lowmem_fill_process(uint8_t *block, const char *app_
 		return err->status;
 	p[0] = (uint8_t)n;
 	memcpy(p + 1, app_name, n);
+	/* the reference number of the application's resource file, which PowerPC code reads with the inline LMGetCurApRefNum
+	   of the Universal Interfaces (Inside Macintosh: Files, CurApRefNum) */
+	if (!(p = block_global(block, "CurApRefNum", 2, err)))
+		return err->status;
+	classic_put16(p, (uint16_t)app_refnum);
 	if (!(p = block_global(block, "ROM85", 2, err)))
 		return err->status;
 	classic_put16(p, CLASSIC_ROM85);

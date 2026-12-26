@@ -78,7 +78,7 @@ darling_ppc_executable(LaunchCFMApp
 		cfm_mixedmode.c cfm_adapt.c cfm_toolbox.c cfm_fragments.c cfm_fragments_carbon.c cfm_call.s
 		cfm_trace.c cfm_trace_entry.s
 		cfm_m68k.c cfm_m68k_marshal.c cfm_m68k_dyn.c cfm_mm68k.c cfm_native_m68k.c
-		${classic_sources} cfm_classic_calls.c ${classic_dir}/classic_toolbox.c cfm_classic_absent.c
+		${classic_sources} cfm_classic_calls.c ${classic_dir}/classic_toolbox.c cfm_classic_absent.c cfm_lm.c
 		cfm_pkg1.c cfm_pkg2.c cfm_pkg3.c cfm_pkg4.c cfm_pkg5.c cfm_pkg6.c cfm_pkg7.c
 		${libpef_dir}/pef.c ${libpef_dir}/pef_pidata.c ${libpef_dir}/pef_loader.c ${libpef_dir}/pef_reloc.c
 		${libpef_dir}/pef_prepare.c ${libpef_dir}/pef_exports.c
@@ -89,8 +89,9 @@ darling_ppc_executable(LaunchCFMApp
 		${CMAKE_SOURCE_DIR}/src/frameworks/CoreServices/src/CarbonCore ${classic_includes}
 	# an argument of the wrong structure type is an error here; the options of the other ppc slices let it pass without a word
 	COMPILE_OPTIONS -Werror=incompatible-pointer-types
-	# -pie lets mldr slide LaunchCFMApp above Linux vm.mmap_min_addr and 16 KiB host pages
-	LINK_OPTIONS -pie
+	# The image lies at 16 MiB, above the low memory that it gives the program as RAM (cfm_posix_reserve_low); -pie lets
+	# mldr load it elsewhere if that address is taken
+	LINK_OPTIONS -pie -image_base 0x01000000
 	START_FILE crt1.10.5
 	LIBRARIES system)
 

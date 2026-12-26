@@ -63,6 +63,10 @@ typedef NS_ENUM(NSInteger, MPRepeatType) {
     MPRepeatTypeAll
 };
 
+MP_EXTERN NSString *const MPMediaItemPropertyMediaType;
+MP_EXTERN NSString *const MPMediaItemPropertyPersistentID;
+MP_EXTERN NSString *const MPMediaLibraryDidChangeNotification;
+MP_EXTERN NSString *const MPMusicPlayerControllerPlaybackStateDidChangeNotification;
 MP_EXTERN NSString *const MPMediaItemPropertyAlbumArtist;
 MP_EXTERN NSString *const MPMediaItemPropertyAlbumTitle;
 MP_EXTERN NSString *const MPMediaItemPropertyAlbumTrackCount;
@@ -190,6 +194,12 @@ MP_EXTERN NSString *const MPNowPlayingInfoPropertyAssetURL;
     NSTimeInterval _interval;
 }
 @property(readonly) NSTimeInterval interval;
+@end
+
+@interface MPRatingCommandEvent : MPRemoteCommandEvent {
+    float _rating;
+}
+@property(readonly) float rating;
 @end
 
 @interface MPChangeRepeatModeCommandEvent : MPRemoteCommandEvent {

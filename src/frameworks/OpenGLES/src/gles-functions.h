@@ -14,6 +14,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include <elfcalls.h>
 #include <OpenGLES/gltypes.h>
 
 /* A host function, found the first time it is called. */

@@ -1634,7 +1634,8 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
             _extraLineFragmentUsedRect.origin.y += shift;
         }
         // Lines moved down past the end of the container are not lines of it.
-        if (laidOutMaxY(self) > [container containerSize].height)
+        CGFloat limit = [container containerSize].height;
+        if (limit > 0 && laidOutMaxY(self) > limit)
             truncateLayout(self, start);
     }
     return laidOutGlyphEnd(self) >= length;
@@ -3160,7 +3161,7 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
         // For attachments that give their bounds: what the line needs above
         // and below its baseline.
         BOOL hasBoundedAttachment = NO;
-        CGFloat ascent = ceil([runFont ascender]), descent = ceil(-[runFont descender]);
+        CGFloat ascent = NSLineBaselineOffsetForFont(runFont), descent = ceil(-[runFont descender]);
         NSUInteger charIndex = fragmentChars.location;
         while (storage != nil && charIndex < NSMaxRange(fragmentChars) &&
                charIndex < [storage length]) {
@@ -3171,7 +3172,7 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
             NSFont *lineFont = [charAttrs objectForKey: NSFontAttributeName];
             if (lineFont != nil) {
                 fontHeight = MAX(fontHeight, ceilf([lineFont defaultLineHeightForFont]));
-                ascent = MAX(ascent, ceil([lineFont ascender]));
+                ascent = MAX(ascent, NSLineBaselineOffsetForFont(lineFont));
                 descent = MAX(descent, ceil(-[lineFont descender]));
             }
             NSTextAttachment *lineAtt = [charAttrs objectForKey: NSAttachmentAttributeName];
@@ -3643,7 +3644,7 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
 }
 
 - (CGFloat) defaultBaselineOffsetForFont: (NSFont *) font {
-    return [font ascender];
+    return NSLineBaselineOffsetForFont(font);
 }
 
 - (NSDictionary *)

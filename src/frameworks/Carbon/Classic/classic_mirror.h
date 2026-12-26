@@ -39,6 +39,8 @@ struct classic_mirror {
 	/* the classic screen's block and the windows' buffers (classic_windows.c): run before and after every trap; NULL where there is no screen */
 	void (*screen_before)(void);
 	void (*screen_after)(void);
+	/* the font of the dialogs, which a program sets in low memory (classic_init.c): run before every trap; NULL where there are no dialogs */
+	void (*dialog_font_before)(void);
 };
 
 /* Writes Carbon's state to low memory (the launch state). TheZone is mem's. */

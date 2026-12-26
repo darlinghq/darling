@@ -1479,3 +1479,11 @@ void* _LSVersionNumberCompare(void)
 {
 	return NULL;
 }
+
+// Observed via clean-room probe (in6-probe8-20261226, p-qt-cs) on macOS 26: call(0) == NULL.
+// Non-zero session IDs (including kLSDefaultSessionID = -2) are unprobed and return NULL.
+CFArrayRef _LSCopyRunningApplicationArray(LSSessionID sessionID)
+{
+	(void)sessionID;
+	return NULL;
+}

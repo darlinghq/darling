@@ -2,6 +2,7 @@
  This file is part of Darling.
 
  Copyright (C) 2017 Lubos Dolezel
+ Copyright (C) 2026 Lubos Dolezel
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -18,9 +19,34 @@
 */
 
 #import <CoreImage/CIConstantColorGenerator.h>
+#import <CoreImage/CIColor.h>
+#import <CoreImage/CIImage.h>
+#import <CoreImage/CIVector.h>
 #import <darling-stub-forwarding.h>
+#import "CIImageNode.h"
 
 @implementation CIConstantColorGenerator
+
+- (void) setDefaults {
+    [self setValue: [CIColor colorWithRed: 1 green: 0 blue: 0 alpha: 1] forKey: @"inputColor"];
+}
+
+- (NSDictionary *) _classAttributes {
+    return [NSDictionary dictionaryWithObjectsAndKeys:
+        @"Constant Color", kCIAttributeFilterDisplayName,
+        [NSArray arrayWithObjects: kCICategoryGenerator, kCICategoryVideo, kCICategoryStillImage, kCICategoryBuiltIn, nil], kCIAttributeFilterCategories,
+        @"10.4", kCIAttributeFilterAvailable_Mac,
+        @"5", kCIAttributeFilterAvailable_iOS,
+        [NSDictionary dictionaryWithObjectsAndKeys: @"CIColor", kCIAttributeClass, @"Color", kCIAttributeDisplayName, [CIColor colorWithRed: 1 green: 0 blue: 0 alpha: 1], kCIAttributeDefault, kCIAttributeTypeColor, kCIAttributeType, nil], @"inputColor",
+        nil];
+}
+
+- (CIImage *) outputImage {
+    if (inputColor == nil) {
+        return nil;
+    }
+    return [CIImage imageWithColor: inputColor];
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

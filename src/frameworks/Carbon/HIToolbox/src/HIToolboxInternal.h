@@ -63,6 +63,12 @@ struct OpaqueEventRef
 // previous value, to be restored.
 EventRef _HISetCurrentEvent(EventRef event);
 
+#ifndef __LP64__
+// Installs the handlers of a class and of its base classes on the target of a new object (ToolboxObjectClass.c). paramErr if there is no such class
+struct OpaqueToolboxObjectClassRef;
+OSStatus _HIToolboxObjectClassAttach(struct OpaqueToolboxObjectClassRef* cls, EventTargetRef target);
+#endif
+
 // Time now, in the unit of EventTime
 EventTime _HICurrentTime(void);
 

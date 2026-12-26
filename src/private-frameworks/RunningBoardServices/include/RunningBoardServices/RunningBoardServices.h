@@ -38,8 +38,12 @@ FOUNDATION_EXPORT NSString *const RBSAssertionErrorDomain;
 + (instancetype)attributeWithDomain:(NSString *)domain name:(NSString *)name;
 @end
 
-// Class shell only: initialisers, properties, the completion-policy enum and its helpers need probe P10.
-@interface RBSAcquisitionCompletionAttribute : RBSAttribute
+@interface RBSAcquisitionCompletionAttribute : RBSAttribute {
+@private
+	NSUInteger _policy;
+}
+@property (nonatomic, readonly) NSUInteger policy; // 0: after validation, 1: after application
++ (instancetype)attributeWithCompletionPolicy:(NSUInteger)policy;
 @end
 
 @interface RBSGrant : RBSAttribute

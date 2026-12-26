@@ -20,6 +20,7 @@ add_framework(MapKit
 
     SOURCES
         src/MapKit.m
+        src/MKStringConstants.m
         src/MKGeometry.m
         src/MKMapConfiguration.m
         src/MKPointOfInterestFilter.m
@@ -261,6 +262,9 @@ add_framework(MapKit
         src/MKPinAnnotationView.m
         src/_MKStackingViewControllerHeaderView.m
         src/MKMultiPoint.m
+        src/MKMultiPolygon.m
+        src/MKMultiPolyline.m
+        src/MKGeoJSONDecoder.m
         src/MKAttributeUtils.m
         src/MKPolygon.m
         src/MKWalletMerchantLookupRequest.m
@@ -406,5 +410,6 @@ add_framework(MapKit
         objc
         Foundation
         AppKit
+        CoreFoundation
         CoreLocation
 )

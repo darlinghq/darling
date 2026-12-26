@@ -128,37 +128,6 @@ OSStatus FSCompareFSRefs(const FSRef* ref1, const FSRef* ref2)
 	return (st1.st_ino == st2.st_ino) ? noErr : errFSRefsDifferent;
 }
 
-bool FSRefParamMakePath(const FSRefParam* param, std::string& out)
-{
-	std::string dir;
-	CFStringRef str;
-	std::unique_ptr<char[]> buf;
-	size_t bufsize;
-	Boolean success;
-	
-	if (!FSRefMakePath(param->ref, dir))
-		return false;
-	
-	out = dir;
-	if (out.back() != '/')
-		out += '/';
-	
-	str = CFStringCreateWithCharacters(NULL, param->name, param->nameLength);
-	bufsize = CFStringGetLength(str)*4+1;
-	buf.reset(new char[bufsize]);
-	
-	success = CFStringGetCString(str, buf.get(), bufsize, kCFStringEncodingUTF8);
-	CFRelease(str);
-	
-	if (success)
-	{
-		out += buf.get();
-		return true;
-	}
-	else
-		return false;
-}
-
 OSStatus FSDeleteObject(const FSRef* fsref)
 {
 	std::string path;
@@ -292,6 +261,24 @@ bool dirNodeIDToPath(uint32_t nodeID, std::string& path, const FSVolume* volume)
 	return false;
 }
 
+// The Finder information of the extended attribute is big-endian, and in an FSCatalogInfo it is in the byte order of the program: a FileInfo and
+// an ExtendedFileInfo, or for a folder a FolderInfo and an ExtendedFolderInfo. This turns the 32 bytes from one into the other.
+// Mojave 10.14.4, i386 and x86_64; test: tests/src/file_manager_finder_info.c.
+static void swapFinderInfo(uint8_t info[32], bool isFolder)
+{
+#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+	// The widths of the fields: type, creator, flags, location, reserved; four reserved, flags, reserved, put away folder
+	static const uint8_t file[] = { 4, 4, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 4 };
+	// Window bounds, flags, location, reserved; scroll position, reserved, flags, reserved, put away folder
+	static const uint8_t folder[] = { 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 4, 2, 2, 4 };
+	const uint8_t* widths = isFolder ? folder : file;
+	const size_t count = isFolder ? sizeof(folder) : sizeof(file);
+
+	for (size_t i = 0; i < count; info += widths[i++])
+		std::reverse(info, info + widths[i]);
+#endif
+}
+
 OSStatus FSGetCatalogInfo(const FSRef* ref, uint32_t infoBits, FSCatalogInfo* infoOut, HFSUniStr255* nameOut, FSSpecPtr fsspec, FSRef* parentDir)
 {
 	std::string path;
@@ -416,8 +403,9 @@ OSStatus FSGetCatalogInfo(const FSRef* ref, uint32_t infoBits, FSCatalogInfo* in
 			// the attribute has zeros.
 			uint8_t raw[32];
 			memset(raw, 0, sizeof(raw));
-			if (getxattr(path.c_str(), "com.apple.FinderInfo", raw, sizeof(raw), 0, 0) < 0)
+			if (fsGetxattrOrSidecar(path, "com.apple.FinderInfo", raw, sizeof(raw)) < 0)
 				memset(raw, 0, sizeof(raw));
+			swapFinderInfo(raw, S_ISDIR(st.st_mode));
 			if (infoBits & kFSCatInfoFinderInfo)
 				memcpy(infoOut->finderInfo, raw, 16);
 			if (infoBits & kFSCatInfoFinderXInfo)
@@ -451,10 +439,31 @@ OSErr FSSetCatalogInfo(const FSRef* ref, FSCatalogInfoBitmap whichInfo, const FS
 	if (!FSRefMakePath(ref, path))
 		return fnfErr;
 
-	// Only the POSIX permissions are applied; other catalog fields have no Linux equivalent here.
+	// The POSIX permissions and the Finder information are applied; other catalog fields have no Linux equivalent here.
 	if (catalogInfo && (whichInfo & kFSCatInfoPermissions))
 	{
 		if (::chmod(path.c_str(), catalogInfo->permissions.mode & 07777) != 0)
+			return fsSpecError(errno);
+	}
+	if (catalogInfo && (whichInfo & (kFSCatInfoFinderInfo | kFSCatInfoFinderXInfo)))
+	{
+		uint8_t raw[32], given[32];
+		struct stat st;
+
+		if (::stat(path.c_str(), &st) != 0)
+			return fsSpecError(errno);
+		memset(raw, 0, sizeof(raw));
+		if (fsGetxattrOrSidecar(path, "com.apple.FinderInfo", raw, sizeof(raw)) < 0 && errno != ENOATTR)
+			return fsSpecError(errno);
+		memcpy(given, catalogInfo->finderInfo, 16);
+		memcpy(given + 16, catalogInfo->extFinderInfo, 16);
+		swapFinderInfo(given, S_ISDIR(st.st_mode));
+		// the half that is not asked for stays as it is
+		if (whichInfo & kFSCatInfoFinderInfo)
+			memcpy(raw, given, 16);
+		if (whichInfo & kFSCatInfoFinderXInfo)
+			memcpy(raw + 16, given + 16, 16);
+		if (::setxattr(path.c_str(), "com.apple.FinderInfo", raw, sizeof(raw), 0, 0) != 0)
 			return fsSpecError(errno);
 	}
 
@@ -716,49 +725,75 @@ OSStatus FSFindFolder(long vRefNum, OSType folderType, Boolean createFolder, FSR
 		return standardFolder(vRefNum, folderType, createFolder, location);
 }
 
+// Whether the object at `path` is inside the folder of the given type and domain, at any depth. The folder itself
+// is not inside itself (as on macOS). With leafMightNotExist only the last component may be missing.
+extern "C" OSErr DetermineIfPathIsEnclosedByFolder(FSVolumeRefNum domain, OSType folderType, const UInt8* path,
+	Boolean leafMightNotExist, Boolean* outResult)
+{
+	if (outResult)
+		*outResult = false;
+	if (!path)
+		return paramErr;
+
+	FSRef folderRef;
+	OSStatus err = FSFindFolder(domain, folderType, false, &folderRef);
+	if (err != noErr)
+		return (OSErr) err;
+	char folderPath[PATH_MAX], folder[PATH_MAX], object[PATH_MAX];
+	if (FSRefMakePath(&folderRef, (UInt8*) folderPath, sizeof(folderPath)) != noErr || !realpath(folderPath, folder))
+		return fnfErr;
+
+	const char* given = (const char*) path;
+	if (given[0] != '/')
+		return fnfErr;
+	std::string full;
+	if (realpath(given, object))
+		full = object;
+	else
+	{
+		if (errno != ENOENT || !leafMightNotExist)
+			return fnfErr;
+		std::string whole(given);
+		size_t slash = whole.find_last_of('/');
+		if (!realpath(slash == 0 ? "/" : whole.substr(0, slash).c_str(), object))
+			return fnfErr;
+		full = std::string(object) + whole.substr(slash);
+	}
+
+	std::string prefix(folder);
+	if (prefix.back() != '/')
+		prefix += '/';
+	if (outResult)
+		*outResult = full.size() > prefix.size() && full.compare(0, prefix.size(), prefix) == 0;
+	return noErr;
+}
+
 OSErr PBCreateDirectoryUnicodeSync(FSRefParam* paramBlock)
 {
-	std::string path;
-	
-	if (!FSRefParamMakePath(paramBlock, path))
-		return fnfErr;
-	if (mkdir(path.c_str(), 0777) == -1)
-		return fsSpecError(errno);
-	
-	if (paramBlock->newRef)
-		fsRefOfItem((uint8_t*) path.c_str(), paramBlock->newRef, nullptr);
-	
-	return noErr;
+	if (!paramBlock)
+		return paramErr;
+	UInt32 dirID = 0;
+	OSErr err = FSCreateDirectoryUnicode(paramBlock->ref, paramBlock->nameLength, paramBlock->name,
+		paramBlock->whichInfo, paramBlock->catInfo, paramBlock->newRef, paramBlock->spec, &dirID);
+	if (err == noErr)
+		paramBlock->ioDirID = (SInt32) dirID;
+	return paramBlock->ioResult = err;
 }
 
 OSErr PBCreateFileUnicodeSync(FSRefParam* paramBlock)
 {
-	std::string path;
-	
-	if (!FSRefParamMakePath(paramBlock, path))
-		return fnfErr;
-	int fd = open(path.c_str(), O_CREAT|O_EXCL, 0666);
-	if (fd == -1)
-		return fsSpecError(errno);
-	close(fd);
-	
-	if (paramBlock->newRef)
-		fsRefOfItem((uint8_t*) path.c_str(), paramBlock->newRef, nullptr);
-	
-	return noErr;
+	if (!paramBlock)
+		return paramErr;
+	return paramBlock->ioResult = FSCreateFileUnicode(paramBlock->ref, paramBlock->nameLength, paramBlock->name,
+		paramBlock->whichInfo, paramBlock->catInfo, paramBlock->newRef, paramBlock->spec);
 }
 
 OSErr PBMakeFSRefUnicodeSync(FSRefParam *paramBlock)
 {
-	std::string path;
-	
-	if (!paramBlock->newRef)
+	if (!paramBlock)
 		return paramErr;
-	if (!FSRefParamMakePath(paramBlock, path))
-		return fnfErr;
-	fsRefOfItem((uint8_t*) path.c_str(), paramBlock->newRef, nullptr);
-	
-	return noErr;
+	return paramBlock->ioResult = (OSErr) FSMakeFSRefUnicode(paramBlock->ref, paramBlock->nameLength, paramBlock->name,
+		paramBlock->textEncodingHint, paramBlock->newRef);
 }
 
 // Forks opened with FSOpenFork. The data fork is the file itself; the resource fork is the

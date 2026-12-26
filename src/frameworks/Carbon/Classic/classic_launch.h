@@ -101,10 +101,10 @@ void classic_launch_free(struct classic_launch *l);
 int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, FILE *err);
 
 /* The low-memory window of a PowerPC (PEF) application of the classic Toolbox, which reads the system's global variables at their
-   fixed addresses: maps a backing store of CLASSIC_LOWMEM_SIZE bytes through host, fills it (CurApName from the base name of path
-   and the other globals classic_lowmem_fill_process sets) and registers it with host->register_lowmem. 1 if the window is
+   fixed addresses: maps a backing store of CLASSIC_LOWMEM_SIZE bytes through host, fills it (CurApName from the base name of path,
+   CurApRefNum from app_refnum, and the other globals classic_lowmem_fill_process sets) and registers it with host->register_lowmem. 1 if the window is
    registered or the host cannot serve one; 0 after a message on err. */
-int classic_process_lowmem(const char *path, const struct cfm_host *host, FILE *err);
+int classic_process_lowmem(const char *path, const struct cfm_host *host, int16_t app_refnum, FILE *err);
 
 /* For a PEF application: whether it gets the classic screen, and the screen if it does (classic_screen.h). Its resource file is the
    current one. Nonzero when the screen was started. */

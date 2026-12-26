@@ -413,6 +413,20 @@ OSType CVPixelBufferGetPixelFormatType(CVPixelBufferRef buffer)
 	return buffer ? buffer->pixelFormat : 0;
 }
 
+// CVOpenGLTexture and CVOpenGLESTexture embed struct __CVBuffer at offset 0 in Darling;
+// the 07r macOS probe directly checked CVPixelBuffer (BGRA/2vuy/420v) and NULL.
+OSType CVImageBufferGetPixelFormatType(CVImageBufferRef imageBuffer)
+{
+	if (!imageBuffer)
+		return 0;
+	CFTypeID typeID = CFGetTypeID(imageBuffer);
+	if (typeID == CVPixelBufferGetTypeID()
+		|| typeID == CVOpenGLTextureGetTypeID()
+		|| typeID == CVOpenGLESTextureGetTypeID())
+		return imageBuffer->pixelFormat;
+	return 0;
+}
+
 size_t CVPixelBufferGetDataSize(CVPixelBufferRef buffer)
 {
 	return buffer ? buffer->dataSize : 0;

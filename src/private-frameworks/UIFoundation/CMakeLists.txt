@@ -28,6 +28,7 @@ set(UIFoundation_sources
         src/NSTextAttributeKeys.m
         src/NSDataAsset.m
         src/UIFoundationAdditionalConstants.m
+        src/UIRectScale.m
         src/NSShadow.m
         src/NSTextAttachment.m
         src/NSTextStorage.m

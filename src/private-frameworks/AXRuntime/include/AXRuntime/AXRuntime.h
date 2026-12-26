@@ -112,5 +112,7 @@ FOUNDATION_EXPORT NSString * const kAXXCParameterizedAttributeConvertHostedViewP
 FOUNDATION_EXPORT NSString * const kAXXCParameterizedAttributeConvertPositionToContext;
 FOUNDATION_EXPORT NSString * const kAXXCParameterizedAttributeKeyboardKeyForString;
 FOUNDATION_EXPORT NSString * const kAXXCParameterizedAttributeUserTestingSnapshotParameterized;
+FOUNDATION_EXPORT NSString * const UIAccessibilityTokenAnnouncementPriority;
+FOUNDATION_EXPORT NSString * const UIAccessibilityTokenLowPitch;
 // Stub: returns NULL; behaviour not established.
 FOUNDATION_EXPORT void *AXAttributeForXCAttribute(void);

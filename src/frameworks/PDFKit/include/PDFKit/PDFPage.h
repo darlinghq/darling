@@ -17,8 +17,19 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
-#include <PDFKit/PDFKitExport.h>
+#import <Foundation/Foundation.h>
+#import <CoreGraphics/CoreGraphics.h>
+#import <PDFKit/PDFKitExport.h>
+
+@class PDFDocument;
+
+typedef NS_ENUM(NSInteger, PDFDisplayBox) {
+    kPDFDisplayBoxMediaBox = 0,
+    kPDFDisplayBoxCropBox = 1,
+    kPDFDisplayBoxBleedBox = 2,
+    kPDFDisplayBoxTrimBox = 3,
+    kPDFDisplayBoxArtBox = 4,
+};
 
 typedef NSString *PDFPageImageInitializationOption;
 
@@ -28,6 +39,34 @@ PDFKIT_EXPORT PDFPageImageInitializationOption const PDFPageImageInitializationO
 PDFKIT_EXPORT PDFPageImageInitializationOption const PDFPageImageInitializationOptionUpscaleIfSmaller;
 PDFKIT_EXPORT PDFPageImageInitializationOption const PDFPageImageInitializationOptionCompressionQuality;
 
+PDFKIT_EXPORT NSNotificationName const PDFPageAnnotationAddedNotification;
+PDFKIT_EXPORT NSNotificationName const PDFPageAnnotationRemovedNotification;
+PDFKIT_EXPORT NSNotificationName const PDFPageDrawingCompleteNotification;
+PDFKIT_EXPORT NSString * const PDFPageImageProperty_DarkModeRendering;
+PDFKIT_EXPORT NSString * const PDFPageImageProperty_DrawAnnotations;
+PDFKIT_EXPORT NSString * const PDFPageImageProperty_WithRotation;
+
+NS_ASSUME_NONNULL_BEGIN
+
 @interface PDFPage : NSObject
+{
+@private
+    CGPDFPageRef _Nullable _pageRef;
+    PDFDocument * _Nullable _document; // weak reference, see PDFPage.m
+    NSInteger _rotation;
+}
+
+- (instancetype)init;
+
+@property (nonatomic, readonly, nullable) CGPDFPageRef pageRef;
+// Weak reference in PDFKit's interface; clears to nil when the document is deallocated.
+@property (nonatomic, readonly, nullable) PDFDocument *document;
+@property (nonatomic, readonly, nullable) NSString *label;
+@property (nonatomic) NSInteger rotation;
+
+- (CGRect)boundsForBox:(PDFDisplayBox)box;
+- (void)drawWithBox:(PDFDisplayBox)box toContext:(CGContextRef)context;
 
 @end
+
+NS_ASSUME_NONNULL_END

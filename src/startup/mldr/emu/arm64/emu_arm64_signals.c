@@ -4,6 +4,7 @@
  */
 
 #include "emu_arm64_signals.h"
+#include "emu_arm64_blocking.h"
 #include "emu_arm64_vm.h"
 
 #include <errno.h>
@@ -48,6 +49,8 @@ struct arm64_signal_frame {
 	siginfo_t info;
 	struct arm64_signal_context context;
 	uint64_t frame_link[2];
+	// Not part of the Linux frame: behind it, where a guest does not look.
+	_Alignas(16) int call_errno;
 };
 
 _Static_assert(sizeof(siginfo_t) == 128, "Linux LP64 siginfo size");
@@ -99,6 +102,7 @@ void emu_arm64_signal_adopt(struct emu_arm64_signals* thread)
 		const uint64_t all = UINT64_MAX;
 		syscall(SYS_rt_sigprocmask, SIG_SETMASK, &all, NULL, sizeof(all));
 	}
+	emu_arm64_blocking_adopt(thread ? &thread->captured : NULL, thread ? &thread->mask : NULL);
 	current_signals = thread;
 }
 
@@ -261,6 +265,7 @@ static void handle_host_signal(int signum, siginfo_t* info, void* context)
 	if (!fault_signal(signum))
 		sigaddset(&((ucontext_t*)context)->uc_sigmask, signum);
 	thread->interrupt(thread->cpu);
+	emu_arm64_blocking_interrupt(context);
 	sigjmp_buf* boundary = atomic_load(&exec_boundary);
 	if (boundary)
 		siglongjmp(*boundary, 1);
@@ -394,6 +399,20 @@ bool emu_arm64_signal_pending(struct emu_arm64_signals* thread, siginfo_t* info)
 	return true;
 }
 
+enum emu_arm64_signal_wait emu_arm64_signal_waiting(struct emu_arm64_signals* thread)
+{
+	uint64_t available = atomic_load(&thread->captured) & ~thread->mask;
+	enum emu_arm64_signal_wait result = available ? EMU_ARM64_SIGNAL_RESTARTS : EMU_ARM64_SIGNAL_NONE;
+	pthread_mutex_lock(&actions_lock);
+	for (; available; available &= available - 1) {
+		const struct emu_arm64_sigaction* action = &actions[__builtin_ctzll(available) + 1];
+		if (action->handler > 1 && !(action->flags & SA_RESTART))
+			result = EMU_ARM64_SIGNAL_INTERRUPTS;
+	}
+	pthread_mutex_unlock(&actions_lock);
+	return result;
+}
+
 long emu_arm64_signal_suspend(struct emu_arm64_vm* vm, struct emu_arm64_signals* thread,
 	uintptr_t mask_address, size_t mask_size, struct emu_arm64_sigaction* action, siginfo_t* info)
 {
@@ -484,7 +503,7 @@ long emu_arm64_signal_stack(struct emu_arm64_vm* vm, struct emu_arm64_sigstack* 
 
 bool emu_arm64_signal_frame(struct emu_arm64_vm* vm, struct emu_arm64_sigstack* stack,
 	struct darling_emu_arm64_state* state, const struct emu_arm64_sigaction* action,
-	const siginfo_t* info, uint64_t mask, uintptr_t default_restorer)
+	const siginfo_t* info, uint64_t mask, uintptr_t default_restorer, int call_errno)
 {
 	struct arm64_signal_frame frame = {
 		.info = *info,
@@ -493,6 +512,7 @@ bool emu_arm64_signal_frame(struct emu_arm64_vm* vm, struct emu_arm64_sigstack* 
 			.sp = state->sp, .pc = state->pc, .pstate = state->pstate,
 		},
 		.frame_link = {state->x[29], state->x[30]},
+		.call_errno = call_errno,
 	};
 	if (info->si_code > 0 && (info->si_signo == SIGSEGV || info->si_signo == SIGBUS ||
 		info->si_signo == SIGILL || info->si_signo == SIGTRAP || info->si_signo == SIGFPE))
@@ -532,13 +552,16 @@ bool emu_arm64_signal_frame(struct emu_arm64_vm* vm, struct emu_arm64_sigstack* 
 }
 
 bool emu_arm64_signal_restore(struct emu_arm64_vm* vm, struct emu_arm64_sigstack* stack,
-	struct darling_emu_arm64_state* state, uint64_t* mask)
+	struct darling_emu_arm64_state* state, uint64_t* mask, int* call_errno)
 {
 	if ((state->sp & 15) || state->sp > UINTPTR_MAX - sizeof(struct arm64_signal_frame))
 		return false;
 	struct arm64_signal_context context;
 	const uintptr_t address = state->sp + offsetof(struct arm64_signal_frame, context);
+	int saved_errno;
 	if (!emu_arm64_vm_read(vm, address, &context, sizeof(context), false) ||
+		!emu_arm64_vm_read(vm, state->sp + offsetof(struct arm64_signal_frame, call_errno),
+			&saved_errno, sizeof(saved_errno), false) ||
 		(context.pstate & ~((uint64_t)ARM64_PSTATE_NZCV)) || (context.pc & 3))
 		return false;
 
@@ -553,6 +576,7 @@ bool emu_arm64_signal_restore(struct emu_arm64_vm* vm, struct emu_arm64_sigstack
 
 	update_stack(stack, &context.stack, state->sp);
 	*mask = context.mask;
+	*call_errno = saved_errno;
 	memcpy(state->x, context.x, sizeof(state->x));
 	memcpy(state->v, fpsimd.v, sizeof(state->v));
 	state->pc = context.pc;

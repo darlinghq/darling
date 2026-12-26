@@ -355,6 +355,17 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_crm_remove)
 	return NULL;
 }
 
+/* CMGetToolName(procID, name): there is no connection tool, so no number names one and the name is empty */
+CFM_TOOLBOX_ROUTINE(cfm_tb_cm_get_tool_name)
+{
+	uint8_t *name = args[1] != 0 && env->guest != NULL ? env->guest(env->ctx, args[1], 1) : NULL;
+
+	(void)result;
+	if (name != NULL)
+		name[0] = 0;
+	return NULL;
+}
+
 /* DIFormat, DIVerify and DIZero(drvNum, ...): no drive here can be initialized; DiskEject and DriveStatus likewise name no drive */
 CFM_TOOLBOX_ROUTINE(cfm_tb_no_such_drive)
 {

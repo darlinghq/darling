@@ -48,7 +48,7 @@ struct cfm_toolbox_source {
    start instead of at the first call that needs one. A routine that asks for a name that is not here fails check_toolbox.c. */
 /* The names of cfm_toolbox.c come first (BASE); each InterfaceLib package adds its own after them, in cfm_pkgN_carbon.inc. */
 enum {
-	CFM_TOOLBOX_CARBON_BASE_COUNT = 78,
+	CFM_TOOLBOX_CARBON_BASE_COUNT = 100,
 	CFM_TOOLBOX_CARBON_COUNT = CFM_TOOLBOX_CARBON_BASE_COUNT + sizeof (const char *const[]){
 #include "cfm_pkg1_carbon.inc"
 #include "cfm_pkg2_carbon.inc"
@@ -150,6 +150,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_return_zero);
 CFM_TOOLBOX_ROUTINE(cfm_tb_angle_from_slope);
 CFM_TOOLBOX_ROUTINE(cfm_tb_appletalk_no_driver);
 CFM_TOOLBOX_ROUTINE(cfm_tb_unimplemented);
+CFM_TOOLBOX_ROUTINE(cfm_tb_cm_get_tool_name);
 CFM_TOOLBOX_ROUTINE(cfm_tb_slot_out_of_bounds);
 CFM_TOOLBOX_ROUTINE(cfm_tb_slot_no_more_resources);
 CFM_TOOLBOX_ROUTINE(cfm_tb_delta_point);

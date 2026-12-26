@@ -10,16 +10,20 @@
 #include "emu_syscall_shared.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <linux/futex.h>
 #include <linux/sem.h>
+#include <net/if.h>
 #include <pthread.h>
 #include <signal.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <sys/epoll.h>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/stat.h>
@@ -1183,8 +1187,129 @@ static long sys_uname(struct emu_i386_state* st, const uint32_t a[6])
 	return copy_out(a[0] + 4 * 65, "i686", 5);
 }
 
-// The terminal and descriptor ioctls whose argument is an int, a termios or a winsize: the same bytes on both ABIs.
-// The size of the argument is known per request, so that it can be checked to lie below 4 GiB.
+#define EMU_I386_IFREQ_SIZE 32u
+
+struct i386_ifconf {
+	int32_t len;
+	uint32_t buf;
+};
+
+static long sys_ioctl_ifreq(int fd, uint32_t req, uint32_t guest_addr)
+{
+	_Static_assert(sizeof(struct ifreq) >= EMU_I386_IFREQ_SIZE && offsetof(struct ifreq, ifr_ifru) == 16,
+		"struct ifreq layout");
+	struct ifreq host_ifr;
+	memset(&host_ifr, 0, sizeof(host_ifr));
+	long rc = copy_in(&host_ifr, guest_addr, EMU_I386_IFREQ_SIZE);
+	if (rc != 0)
+		return rc;
+	long r = emu_guest_host_syscall(SYS_ioctl, fd, req, HPTR(&host_ifr), 0, 0, 0);
+	if (r != 0)
+		return r;
+	return copy_out(guest_addr, &host_ifr, EMU_I386_IFREQ_SIZE);
+}
+
+static long sys_ioctl_ifconf(int fd, uint32_t guest_addr)
+{
+	_Static_assert(sizeof(struct i386_ifconf) == 8, "i386 struct ifconf size");
+	struct i386_ifconf g_ifc;
+	long rc = copy_in(&g_ifc, guest_addr, sizeof(g_ifc));
+	if (rc != 0)
+		return rc;
+
+	if (g_ifc.buf == 0) {
+		struct ifconf h_ifc = { .ifc_len = 0, .ifc_buf = NULL };
+		long r = emu_guest_host_syscall(SYS_ioctl, fd, SIOCGIFCONF, HPTR(&h_ifc), 0, 0, 0);
+		if (r != 0)
+			return r;
+		if (h_ifc.ifc_len < 0)
+			return -EIO;
+		size_t count = (size_t)h_ifc.ifc_len / sizeof(struct ifreq);
+		if (count > (size_t)INT32_MAX / EMU_I386_IFREQ_SIZE)
+			return -EOVERFLOW;
+		g_ifc.len = (int32_t)(count * EMU_I386_IFREQ_SIZE);
+		return copy_out(guest_addr, &g_ifc, sizeof(g_ifc));
+	}
+
+	if (g_ifc.len > 0 && !guest_range_ok(g_ifc.buf, (uint32_t)g_ifc.len))
+		return -EFAULT;
+	size_t max_entries = g_ifc.len > 0 ? (size_t)g_ifc.len / EMU_I386_IFREQ_SIZE : 0;
+	if (max_entries == 0) {
+		struct ifreq dummy;
+		memset(&dummy, 0, sizeof(dummy));
+		struct ifconf h_ifc = { .ifc_len = 0, .ifc_buf = (char*)&dummy };
+		long r = emu_guest_host_syscall(SYS_ioctl, fd, SIOCGIFCONF, HPTR(&h_ifc), 0, 0, 0);
+		if (r != 0)
+			return r;
+		g_ifc.len = 0;
+		return copy_out(guest_addr, &g_ifc, sizeof(g_ifc));
+	}
+
+	const size_t entry_cap = 32768u;
+	size_t alloc_entries = max_entries;
+	if (alloc_entries > 256u) {
+		struct ifconf probe = { .ifc_len = 0, .ifc_buf = NULL };
+		long pr = emu_guest_host_syscall(SYS_ioctl, fd, SIOCGIFCONF, HPTR(&probe), 0, 0, 0);
+		if (pr != 0)
+			return pr;
+		if (probe.ifc_len < 0)
+			return -EIO;
+		size_t actual = (size_t)probe.ifc_len / sizeof(struct ifreq);
+		alloc_entries = actual + 16u;
+		if (alloc_entries > max_entries)
+			alloc_entries = max_entries;
+		if (alloc_entries > entry_cap)
+			alloc_entries = entry_cap;
+	}
+
+	for (;;) {
+		struct ifreq* host_buf = calloc(alloc_entries, sizeof(struct ifreq));
+		if (!host_buf)
+			return -ENOMEM;
+		struct ifconf h_ifc = {
+			.ifc_len = (int)(alloc_entries * sizeof(struct ifreq)),
+			.ifc_buf = (char*)host_buf,
+		};
+		long r = emu_guest_host_syscall(SYS_ioctl, fd, SIOCGIFCONF, HPTR(&h_ifc), 0, 0, 0);
+		if (r != 0) {
+			free(host_buf);
+			return r;
+		}
+		if (h_ifc.ifc_len < 0) {
+			free(host_buf);
+			return -EIO;
+		}
+		size_t got = (size_t)h_ifc.ifc_len / sizeof(struct ifreq);
+		if (got == alloc_entries && alloc_entries < max_entries && alloc_entries < entry_cap) {
+			free(host_buf);
+			size_t next = alloc_entries > entry_cap / 2u ? entry_cap : alloc_entries * 2u;
+			if (next > max_entries)
+				next = max_entries;
+			alloc_entries = next;
+			continue;
+		}
+		if (got > alloc_entries)
+			got = alloc_entries;
+		if (got > max_entries)
+			got = max_entries;
+		if (got > 0) {
+			uint8_t* packed = (uint8_t*)host_buf;
+			for (size_t i = 1; i < got; i++)
+				memmove(packed + i * EMU_I386_IFREQ_SIZE, &host_buf[i], EMU_I386_IFREQ_SIZE);
+			rc = copy_out(g_ifc.buf, packed, got * EMU_I386_IFREQ_SIZE);
+			if (rc != 0) {
+				free(host_buf);
+				return rc;
+			}
+		}
+		free(host_buf);
+		g_ifc.len = (int32_t)(got * EMU_I386_IFREQ_SIZE);
+		return copy_out(guest_addr, &g_ifc, sizeof(g_ifc));
+	}
+}
+
+// The terminal, descriptor and network ioctls. Fixed-size ones whose bytes match on both ABIs are checked
+// to lie below 4 GiB and passed through; ifreq/ifconf convert between 32-byte i386 and 40-byte host struct ifreq.
 static long sys_ioctl(struct emu_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
@@ -1217,8 +1342,21 @@ static long sys_ioctl(struct emu_i386_state* st, const uint32_t a[6])
 	case 0x5452: // FIOASYNC
 	case 0x80045430: // TIOCGPTN
 	case 0x40045431: // TIOCSPTLCK
+	case 0x8901: // FIOSETOWN
+	case 0x8903: // FIOGETOWN
 		size = 4; // an int
 		break;
+	case 0x8912: // SIOCGIFCONF
+		return sys_ioctl_ifconf((int32_t)a[0], a[2]);
+	case 0x8913: // SIOCGIFFLAGS
+	case 0x8915: // SIOCGIFADDR
+	case 0x8917: // SIOCGIFDSTADDR
+	case 0x8919: // SIOCGIFBRDADDR
+	case 0x891b: // SIOCGIFNETMASK
+	case 0x8921: // SIOCGIFMTU
+	case 0x8927: // SIOCGIFHWADDR
+	case 0x8933: // SIOCGIFINDEX
+		return sys_ioctl_ifreq((int32_t)a[0], a[1], a[2]);
 	case 0x540c: // TIOCEXCL
 	case 0x540d: // TIOCNXCL
 	case 0x540e: // TIOCSCTTY (the argument is a value)

@@ -109,8 +109,18 @@ const char *classic_tb_bind_lowmem(struct classic_tb *tb, uint8_t *block, classi
 	for (i = 0; i < sizeof globals / sizeof globals[0]; i++)
 		memcpy((uint8_t *)tb + globals[i].at, &at[i], sizeof at[i]);
 	tb->lowmem = block;
+	tb->resolve = resolve;
 	classic_tb_set_zones(tb, tb->appl_zone, tb->sys_zone);
 	return NULL;
+}
+
+uint8_t *classic_tb_global(const struct classic_tb *tb, const char *name, uint32_t size)
+{
+	uint32_t at;
+
+	if (tb->lowmem == NULL || tb->resolve == NULL || !tb->resolve(name, size, &at) || at + size > 0x10000u)
+		return NULL;
+	return tb->lowmem + at;
 }
 
 void classic_tb_set_zones(struct classic_tb *tb, uint32_t appl_zone, uint32_t sys_zone)

@@ -879,7 +879,9 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
             }
         }
 
-        if (_alignment != NSLeftTextAlignment) {
+        // Nothing to align within when the container sets no width: the text
+        // starts at its left edge (macOS 26.7.3).
+        if (_alignment != NSLeftTextAlignment && _containerSize.width > 0) {
 #if DEBUG_GETLINEFRAGMENTRECT
             NSLog(@"adjusting for non-left alignment");
 #endif
@@ -1184,7 +1186,7 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
 #endif
         _previousGlyph = NSNullGlyph;
         _font = nextFont;
-        _fontAscender = ceilf([_font ascender]);
+        _fontAscender = NSLineBaselineOffsetForFont(_font);
         _fontDefaultLineHeight = ceilf([_font defaultLineHeightForFont]);
         _positionOfGlyph = (void *) [_font
                 methodForSelector: @selector(positionOfGlyph:
@@ -1347,7 +1349,7 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
         NSLog(@"_font is nil - defaulting to font: %@", _font);
 #endif
 
-        _fontAscender = ceilf([_font ascender]);
+        _fontAscender = NSLineBaselineOffsetForFont(_font);
         _fontDefaultLineHeight = ceilf([_font defaultLineHeightForFont]);
         _positionOfGlyph = (void *) [_font
                 methodForSelector: @selector(positionOfGlyph:

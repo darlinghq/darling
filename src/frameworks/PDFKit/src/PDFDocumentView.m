@@ -18,9 +18,32 @@
 */
 
 #import <PDFKit/PDFDocumentView.h>
+#import "PDFViewInternal.h"
 #import <darling-stub-forwarding.h>
 
 @implementation PDFDocumentView
+
+- (void)_darlingSetPDFView:(PDFView *)view
+{
+    _pdfView = view;
+}
+
+// GUESS: a click on the page itself is the PDFView's, so that a subclass of it still decides about first mouse, panels,
+// first responder and menus. Views inside this one get their own clicks. Not measured on macOS.
+- (NSView *)hitTest:(NSPoint)point
+{
+    NSView *hit = [super hitTest:point];
+    return hit == self ? nil : hit;
+}
+
+- (void)drawRect:(NSRect)dirtyRect
+{
+    (void)dirtyRect;
+    CGContextRef context = [[NSGraphicsContext currentContext] CGContext];
+    if (context != NULL)
+        [_pdfView _darlingDrawCurrentPageInView:self context:context];
+}
+
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {

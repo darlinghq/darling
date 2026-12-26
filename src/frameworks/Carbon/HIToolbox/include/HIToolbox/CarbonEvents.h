@@ -212,6 +212,8 @@ enum {
 	kEventParamControlPart = 'cprt',
 	kEventParamControlPartBounds = 'cpbd',
 	kEventParamCGContextRef = 'cntx',
+	kEventParamGrafPort = 'graf',
+	kEventParamInitCollection = 'icol',
 	kEventParamControlRef = 'ctrl',
 	kEventParamControlRegion = 'crgn',
 	kEventParamControlResult = 'crsl',
@@ -244,6 +246,7 @@ enum {
 	typeEventRef = 'evrf',
 	typeEventTargetRef = 'etrg',
 	typeGrafPtr = 'graf',
+	typeCollection = 'cltn',
 	typeHIRect = 'hirc',
 	typeHIShapeRef = 'shap',
 	typeHISize = 'hisz',
@@ -311,6 +314,12 @@ OSStatus HIMouseTrackingGetParameters(OSType inSelector, EventTime* outTime, HIS
 
 // Whether the event asks to cancel: the Escape key, or Command-period
 Boolean IsUserCancelEventRef(EventRef event);
+
+#ifndef __LP64__
+typedef struct OpaqueToolboxObjectClassRef* ToolboxObjectClassRef;
+OSStatus RegisterToolboxObjectClass(CFStringRef inClassID, ToolboxObjectClassRef inBaseClass, ItemCount inNumEvents, const EventTypeSpec* inEventList, EventHandlerUPP inEventHandler, void* inEventHandlerData, ToolboxObjectClassRef* outClassRef);
+OSStatus UnregisterToolboxObjectClass(ToolboxObjectClassRef inClassRef);
+#endif
 
 OSStatus EnableSecureEventInput(void);
 OSStatus DisableSecureEventInput(void);

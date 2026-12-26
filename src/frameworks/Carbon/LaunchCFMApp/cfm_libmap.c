@@ -98,6 +98,7 @@ static const struct { const char *name; const struct cfm_library_group *group; }
 	{ "AppearanceLib", &toolbox },
 	/* the Display Manager: its calls are in QD, over the devices of the screens */
 	{ "DisplayLib", &toolbox },
+	{ "CodeFragmentMgr", &carboncore },
 	/* NetSprocket's PowerPC library: the Network Game Sprocket is not here, its calls are the bridge routines of cfm_classic_absent.c */
 	{ "NetSprocketLib", &carboncore },
 	/* DriverServicesLib: CarbonCore has its time and atomic calls, cfm_classic_absent.c the rest */

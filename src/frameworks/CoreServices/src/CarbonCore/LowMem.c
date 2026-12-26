@@ -42,3 +42,109 @@ void LMSetSysFontFam(SInt16 value) { g_sysFontFam = value; }
 void LMSetSysFontSize(SInt16 value) { (void) value; }
 SInt16 LMGetBootDrive(void) { return -1; }
 Ptr LMGetIntlSpec(void) { return (Ptr) g_intlSpec; }
+
+#ifndef __LP64__
+// The other globals that Carbon's LowMem.h has accessors for and that nothing here reads: each keeps what was set. The first
+// values are those of a Mac OS 9 system at start where a public source gives one (OneOne, MinusOne, MinStack 1024, DefltStack
+// 8192); the rest are inferences, zero or NULL.
+static Ptr g_lmMemTop = NULL;
+Ptr LMGetMemTop(void) { return g_lmMemTop; }
+void LMSetMemTop(Ptr value) { g_lmMemTop = value; }
+static Ptr g_lmBufPtr = NULL;
+Ptr LMGetBufPtr(void) { return g_lmBufPtr; }
+void LMSetBufPtr(Ptr value) { g_lmBufPtr = value; }
+static Ptr g_lmHeapEnd = NULL;
+Ptr LMGetHeapEnd(void) { return g_lmHeapEnd; }
+void LMSetHeapEnd(Ptr value) { g_lmHeapEnd = value; }
+static Ptr g_lmHighHeapMark = NULL;
+Ptr LMGetHighHeapMark(void) { return g_lmHighHeapMark; }
+void LMSetHighHeapMark(Ptr value) { g_lmHighHeapMark = value; }
+static Ptr g_lmStackLowPoint = NULL;
+Ptr LMGetStackLowPoint(void) { return g_lmStackLowPoint; }
+void LMSetStackLowPoint(Ptr value) { g_lmStackLowPoint = value; }
+static UInt8 g_lmCPUFlag = 4;
+UInt8 LMGetCPUFlag(void) { return g_lmCPUFlag; }
+void LMSetCPUFlag(UInt8 value) { g_lmCPUFlag = value; }
+static SInt32 g_lmRndSeed = 1;
+SInt32 LMGetRndSeed(void) { return g_lmRndSeed; }
+void LMSetRndSeed(SInt32 value) { g_lmRndSeed = value; }
+static UInt8 g_lmSEvtEnb = 1;
+UInt8 LMGetSEvtEnb(void) { return g_lmSEvtEnb; }
+void LMSetSEvtEnb(UInt8 value) { g_lmSEvtEnb = value; }
+static UInt8 g_lmSdVolume = 7;
+UInt8 LMGetSdVolume(void) { return g_lmSdVolume; }
+void LMSetSdVolume(UInt8 value) { g_lmSdVolume = value; }
+static Ptr g_lmSoundPtr = NULL;
+Ptr LMGetSoundPtr(void) { return g_lmSoundPtr; }
+void LMSetSoundPtr(Ptr value) { g_lmSoundPtr = value; }
+static Ptr g_lmSoundBase = NULL;
+Ptr LMGetSoundBase(void) { return g_lmSoundBase; }
+void LMSetSoundBase(Ptr value) { g_lmSoundBase = value; }
+static UInt8 g_lmSoundLevel = 0;
+UInt8 LMGetSoundLevel(void) { return g_lmSoundLevel; }
+void LMSetSoundLevel(UInt8 value) { g_lmSoundLevel = value; }
+static SInt16 g_lmCurPitch = 0;
+SInt16 LMGetCurPitch(void) { return g_lmCurPitch; }
+void LMSetCurPitch(SInt16 value) { g_lmCurPitch = value; }
+static UInt8 g_lmScrDmpEnb = 1;
+UInt8 LMGetScrDmpEnb(void) { return g_lmScrDmpEnb; }
+void LMSetScrDmpEnb(UInt8 value) { g_lmScrDmpEnb = value; }
+static SInt32 g_lmBufTgFNum = 0;
+SInt32 LMGetBufTgFNum(void) { return g_lmBufTgFNum; }
+void LMSetBufTgFNum(SInt32 value) { g_lmBufTgFNum = value; }
+static SInt16 g_lmBufTgFFlg = 0;
+SInt16 LMGetBufTgFFlg(void) { return g_lmBufTgFFlg; }
+void LMSetBufTgFFlg(SInt16 value) { g_lmBufTgFFlg = value; }
+static SInt16 g_lmBufTgFBkNum = 0;
+SInt16 LMGetBufTgFBkNum(void) { return g_lmBufTgFBkNum; }
+void LMSetBufTgFBkNum(SInt16 value) { g_lmBufTgFBkNum = value; }
+static SInt32 g_lmBufTgDate = 0;
+SInt32 LMGetBufTgDate(void) { return g_lmBufTgDate; }
+void LMSetBufTgDate(SInt32 value) { g_lmBufTgDate = value; }
+static SInt32 g_lmMinStack = 1024;
+SInt32 LMGetMinStack(void) { return g_lmMinStack; }
+void LMSetMinStack(SInt32 value) { g_lmMinStack = value; }
+static SInt32 g_lmDefltStack = 8192;
+SInt32 LMGetDefltStack(void) { return g_lmDefltStack; }
+void LMSetDefltStack(SInt32 value) { g_lmDefltStack = value; }
+static Handle g_lmGZRootHnd = NULL;
+Handle LMGetGZRootHnd(void) { return g_lmGZRootHnd; }
+void LMSetGZRootHnd(Handle value) { g_lmGZRootHnd = value; }
+static Handle g_lmGZMoveHnd = NULL;
+Handle LMGetGZMoveHnd(void) { return g_lmGZMoveHnd; }
+void LMSetGZMoveHnd(Handle value) { g_lmGZMoveHnd = value; }
+static UniversalProcPtr g_lmToExtFS = NULL;
+UniversalProcPtr LMGetToExtFS(void) { return g_lmToExtFS; }
+void LMSetToExtFS(UniversalProcPtr value) { g_lmToExtFS = value; }
+static UniversalProcPtr g_lmJStash = NULL;
+UniversalProcPtr LMGetJStash(void) { return g_lmJStash; }
+void LMSetJStash(UniversalProcPtr value) { g_lmJStash = value; }
+static SInt16 g_lmCurApRefNum = 0;
+SInt16 LMGetCurApRefNum(void) { return g_lmCurApRefNum; }
+void LMSetCurApRefNum(SInt16 value) { g_lmCurApRefNum = value; }
+static Ptr g_lmCurStackBase = NULL;
+Ptr LMGetCurStackBase(void) { return g_lmCurStackBase; }
+void LMSetCurStackBase(Ptr value) { g_lmCurStackBase = value; }
+static SInt16 g_lmCurPageOption = 0;
+SInt16 LMGetCurPageOption(void) { return g_lmCurPageOption; }
+void LMSetCurPageOption(SInt16 value) { g_lmCurPageOption = value; }
+static SInt16 g_lmPrintErr = 0;
+SInt16 LMGetPrintErr(void) { return g_lmPrintErr; }
+void LMSetPrintErr(SInt16 value) { g_lmPrintErr = value; }
+static SInt32 g_lmOneOne = 0x00010001;
+SInt32 LMGetOneOne(void) { return g_lmOneOne; }
+void LMSetOneOne(SInt32 value) { g_lmOneOne = value; }
+static SInt32 g_lmMinusOne = -1;
+SInt32 LMGetMinusOne(void) { return g_lmMinusOne; }
+void LMSetMinusOne(SInt32 value) { g_lmMinusOne = value; }
+static UInt8 g_lmTmpResLoad = 0;
+UInt8 LMGetTmpResLoad(void) { return g_lmTmpResLoad; }
+void LMSetTmpResLoad(UInt8 value) { g_lmTmpResLoad = value; }
+static Ptr g_lmDiskFormatingHFSDefaults = NULL;
+Ptr LMGetDiskFormatingHFSDefaults(void) { return g_lmDiskFormatingHFSDefaults; }
+void LMSetDiskFormatingHFSDefaults(Ptr value) { g_lmDiskFormatingHFSDefaults = value; }
+
+static SInt16 g_lmSysFontSize = 0;
+SInt16 LMGetSysFontFam(void) { return g_sysFontFam; }
+SInt16 LMGetSysFontSize(void) { return g_lmSysFontSize; }
+#endif

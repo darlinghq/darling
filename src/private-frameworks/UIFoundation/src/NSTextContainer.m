@@ -392,14 +392,21 @@ static const char exclusionPathsKey, lineBreakModeKey;
                          movementDirection: (NSLineMovementDirection) movement
                              remainingRect: (NSRectPointer) remaining
 {
-    NSRect r = {.origin = NSZeroPoint, .size = _size};
+    // A dimension of zero or less sets no limit. The fragments are then as long
+    // as those of the 10000000 point container of -init (macOS 26.7.3).
+    NSSize size = _size;
+    if (size.width <= 0)
+        size.width = 10000000;
+    if (size.height <= 0)
+        size.height = 10000000;
+    NSRect r = {.origin = NSZeroPoint, .size = size};
     NSRect result = NSIntersectionRect(r, proposed);
 
     if (sweep != NSLineSweepRight || movement != NSLineMovesDown)
         NSUnimplementedMethod();
 
-    if (result.origin.x + result.size.width > _size.width)
-        result.size.width = _size.width - result.origin.x;
+    if (result.origin.x + result.size.width > size.width)
+        result.size.width = size.width - result.origin.x;
 
     if (result.size.width <= 0)
         result = NSZeroRect;

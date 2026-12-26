@@ -7,6 +7,7 @@
 // packs 4-byte stack arguments, which the host library sees in its own layout on an ARM64 host and through mldr's
 // bridge on an x86_64 one; a mismatch shows as GL_INVALID_ENUM or as pixels in the wrong place. Needs an offscreen
 // OpenGL context (a host EGL driver). Prints FAIL lines and PASS or FAIL at the end.
+// CFLAGS: -framework OpenGL
 #define GL_GLEXT_PROTOTYPES 1
 #include <OpenGL/OpenGL.h>
 #include <OpenGL/CGLContext.h>

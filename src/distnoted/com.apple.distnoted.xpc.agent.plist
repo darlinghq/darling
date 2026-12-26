@@ -13,6 +13,8 @@
 	<dict>
 		<key>com.apple.distributed_notifications@Uv3</key>
 		<true/>
+		<key>com.apple.distributed_notifications.mach</key>
+		<true/>
 	</dict>
 	<key>POSIXSpawnType</key>
 	<string>Interactive</string>

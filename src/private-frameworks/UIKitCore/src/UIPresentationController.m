@@ -25,6 +25,10 @@
 #import "UITransitionPrivate.h"
 #import "UIKitPrivate.h"
 
+@interface CALayer (_UIKitSheet)
+- (void)_setOwnSurface:(BOOL)own; /* QuartzCore */
+@end
+
 UISheetPresentationControllerDetentIdentifier const UISheetPresentationControllerDetentIdentifierMedium = @"com.apple.UIKit.medium";
 UISheetPresentationControllerDetentIdentifier const UISheetPresentationControllerDetentIdentifierLarge = @"com.apple.UIKit.large";
 
@@ -231,6 +235,9 @@ static const NSTimeInterval presentationDuration = 0.3;
 	if (removes)
 		[presenting _beginAppearance:NO animated:animated];
 	[view setFrame:frame];
+	/* A sheet is a window of its own on a Mac: nothing in it shows outside it. */
+	if ([self _isSheet])
+		[[view layer] _setOwnSurface:YES];
 	CGFloat alpha = [view alpha];
 	/* An app's animator adds the view to the container itself. */
 	if (animator == nil) {
@@ -251,6 +258,7 @@ static const NSTimeInterval presentationDuration = 0.3;
 		[self->_dimmingView setAlpha:1];
 	} completion:^(BOOL completed) {
 		if (!completed && [transition transitionWasCancelled]) {
+			[[view layer] _setOwnSurface:NO];
 			[view removeFromSuperview];
 			[self->_containerView removeFromSuperview];
 			self->_containerView = nil;
@@ -343,6 +351,7 @@ static const NSTimeInterval presentationDuration = 0.3;
 			[transition finishCoordinating];
 			return;
 		}
+		[[view layer] _setOwnSurface:NO];
 		[view removeFromSuperview];
 		[view setFrame:frame];
 		if ([view alpha] == 0 && animated)

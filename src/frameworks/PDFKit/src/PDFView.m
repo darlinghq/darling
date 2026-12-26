@@ -18,8 +18,12 @@
 */
 
 #import <PDFKit/PDFView.h>
-#import <Foundation/NSRaise.h>
+#import <PDFKit/PDFSelection.h>
+#import <PDFKit/PDFViewLayout.h>
+#import "PDFViewInternal.h"
 #import <darling-stub-forwarding.h>
+#import <objc/runtime.h>
+#include <math.h>
 
 // The strings are the ones Apple's library holds, read with dlsym.
 // Test: tests/src/pdfkit_documented_constants.m
@@ -38,16 +42,668 @@ NSNotificationName const PDFViewScaleChangedNotification = @"PDFViewScaleChanged
 NSNotificationName const PDFViewDocumentChangedNotification = @"PDFViewChangedDocument";
 NSNotificationName const PDFViewPageChangedNotification = @"PDFViewChangedPage";
 NSNotificationName const PDFViewSelectionChangedNotification = @"PDFViewSelectionChanged";
-// Imported by Mac apps. The values were read by calling dlsym on each constant of
-// macOS; nothing here posts it yet.
-// Test: tests/src/pdfkit_constants.m
 NSNotificationName const PDFViewVisiblePagesChangedNotification = @"PDFViewVisiblePagesChanged";
+// Exported string observed via dlsym on Apple PDFKit. Test: tests/src/pdfkit_preview_constants.m
+NSNotificationName const PDFViewAnnotationsDidChangeNotification = @"PDFViewAnnotationsDidChange";
+
+static NSInteger pageRotation90(PDFPage *page)
+{
+    NSInteger r = [page rotation] % 360;
+    if (r < 0)
+        r += 360;
+    return ((r + 45) / 90 * 90) % 360;
+}
+
+static NSSize rotatedBoxSize(CGRect boxRect, NSInteger rot)
+{
+    return (rot == 90 || rot == 270)
+        ? NSMakeSize(boxRect.size.height, boxRect.size.width)
+        : NSMakeSize(boxRect.size.width, boxRect.size.height);
+}
+
+static NSRect standardizeCorners(NSPoint a, NSPoint b)
+{
+    CGFloat minX = fmin(a.x, b.x), minY = fmin(a.y, b.y);
+    return NSMakeRect(minX, minY, fabs(b.x - a.x), fabs(b.y - a.y));
+}
+
+// PDFAnnotationController.m
+@interface PDFView (DarlingAnnotationKit)
+- (void)_darlingSyncAnnotationController;
+@end
 
 @implementation PDFView
 
+- (void)_initDefaults
+{
+    _displayMode = kPDFDisplaySinglePageContinuous;
+    _displayBox = kPDFDisplayBoxCropBox;
+    _displaysPageBreaks = YES;
+    _pageBreakMargins = NSEdgeInsetsMake(4.0, 4.0, 4.0, 4.0);
+    _autoScales = NO;
+    _scaleFactor = 1.0;
+    _minScaleFactor = 0.1;
+    _maxScaleFactor = 20.0;
+    _backgroundColor = [[NSColor grayColor] retain];
+}
+
+- (instancetype)initWithFrame:(NSRect)frameRect
+{
+    if ((self = [super initWithFrame:frameRect]))
+        [self _initDefaults];
+    return self;
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+    if ((self = [super initWithCoder:coder])) {
+        [self _initDefaults];
+        // An archived view brings its document view along; a new one is made with the next document.
+        for (NSView *view in [NSArray arrayWithArray:[self subviews]]) {
+            if ([view isKindOfClass:[PDFDocumentView class]])
+                [view removeFromSuperview];
+        }
+        if ([coder allowsKeyedCoding]) {
+            if ([coder containsValueForKey:@"PDFView.displayMode"]) {
+                PDFDisplayMode mode = (PDFDisplayMode)[coder decodeIntegerForKey:@"PDFView.displayMode"];
+                if (mode >= kPDFDisplaySinglePage && mode <= kPDFDisplayTwoUpContinuous)
+                    _displayMode = mode;
+            }
+            if ([coder containsValueForKey:@"PDFView.displayBox"]) {
+                PDFDisplayBox box = (PDFDisplayBox)[coder decodeIntegerForKey:@"PDFView.displayBox"];
+                if (box >= kPDFDisplayBoxMediaBox && box <= kPDFDisplayBoxArtBox)
+                    _displayBox = box;
+            }
+            if ([coder containsValueForKey:@"PDFView.displaysPageBreaks"])
+                _displaysPageBreaks = [coder decodeBoolForKey:@"PDFView.displaysPageBreaks"];
+            if ([coder containsValueForKey:@"PDFView.displaysAsBook"])
+                _displaysAsBook = [coder decodeBoolForKey:@"PDFView.displaysAsBook"];
+            if ([coder containsValueForKey:@"PDFView.autoScales"])
+                _autoScales = [coder decodeBoolForKey:@"PDFView.autoScales"];
+            if ([coder containsValueForKey:@"PDFView.minScaleFactor"]) {
+                CGFloat minS = (CGFloat)[coder decodeDoubleForKey:@"PDFView.minScaleFactor"];
+                if (isfinite(minS) && minS > 0.0) _minScaleFactor = minS;
+            }
+            if ([coder containsValueForKey:@"PDFView.maxScaleFactor"]) {
+                CGFloat maxS = (CGFloat)[coder decodeDoubleForKey:@"PDFView.maxScaleFactor"];
+                if (isfinite(maxS) && maxS > 0.0) _maxScaleFactor = maxS;
+            }
+            if (_maxScaleFactor < _minScaleFactor)
+                _maxScaleFactor = _minScaleFactor;
+            if ([coder containsValueForKey:@"PDFView.scaleFactor"])
+                _scaleFactor = [self _clampedScale:(CGFloat)[coder decodeDoubleForKey:@"PDFView.scaleFactor"]];
+            _scaleFactor = [self _clampedScale:_scaleFactor];
+            NSColor *bg = [coder decodeObjectForKey:@"PDFView.backgroundColor"];
+            if ([bg isKindOfClass:[NSColor class]]) {
+                [bg retain];
+                [_backgroundColor release];
+                _backgroundColor = bg;
+            }
+        }
+    }
+    return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+    [super encodeWithCoder:coder];
+    if ([coder allowsKeyedCoding]) {
+        [coder encodeInteger:_displayMode forKey:@"PDFView.displayMode"];
+        [coder encodeInteger:_displayBox forKey:@"PDFView.displayBox"];
+        [coder encodeBool:_displaysPageBreaks forKey:@"PDFView.displaysPageBreaks"];
+        [coder encodeBool:_displaysAsBook forKey:@"PDFView.displaysAsBook"];
+        [coder encodeBool:_autoScales forKey:@"PDFView.autoScales"];
+        [coder encodeDouble:(double)_minScaleFactor forKey:@"PDFView.minScaleFactor"];
+        [coder encodeDouble:(double)_maxScaleFactor forKey:@"PDFView.maxScaleFactor"];
+        [coder encodeDouble:(double)_scaleFactor forKey:@"PDFView.scaleFactor"];
+        if (_backgroundColor != nil)
+            [coder encodeObject:_backgroundColor forKey:@"PDFView.backgroundColor"];
+    }
+}
+
+- (void)dealloc
+{
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+    objc_storeWeak(&_delegate, nil);
+    // the document view may be retained by others and outlive this view
+    PDFDocumentView *documentView = _documentView;
+    _documentView = nil;
+    [documentView _darlingSetPDFView:nil];
+    [documentView release];
+    [_document release];
+    [_currentPage release];
+    // NSView's dealloc may still ask for a redraw
+    _document = nil;
+    _currentPage = nil;
+    [_backgroundColor release];
+    [_currentSelection release];
+    [_viewLayout release];
+    [super dealloc];
+}
+
+- (void)_postNotification:(NSNotificationName)name
+{
+    // before the observers, which may ask the controller for the page
+    if ([name isEqualToString:PDFViewPageChangedNotification])
+        [self _darlingSyncAnnotationController];
+    [[NSNotificationCenter defaultCenter] postNotificationName:name object:self];
+}
+
+- (CGFloat)_clampedScale:(CGFloat)scale
+{
+    if (!isfinite(scale) || scale <= 0.0)
+        return _scaleFactor;
+    if (scale < _minScaleFactor)
+        return _minScaleFactor;
+    if (scale > _maxScaleFactor)
+        return _maxScaleFactor;
+    return scale;
+}
+
+- (void)_applyScale:(CGFloat)newScale
+{
+    CGFloat clamped = [self _clampedScale:newScale];
+    if (fabs(clamped - _scaleFactor) > 1e-6) {
+        _scaleFactor = clamped;
+        [self setNeedsDisplay:YES];
+        [self _postNotification:PDFViewScaleChangedNotification];
+    }
+}
+
+- (void)_updateAutoScale
+{
+    if (!_autoScales || _currentPage == nil)
+        return;
+    CGFloat fit = [self scaleFactorForSizeToFit];
+    if (isfinite(fit) && fit > 0.0)
+        [self _applyScale:fit];
+}
+
+- (NSRect)_pageRectInView:(PDFPage *)page
+{
+    if (page == nil)
+        return NSZeroRect;
+    CGRect boxRect = [page boundsForBox:_displayBox];
+    NSSize size = rotatedBoxSize(boxRect, pageRotation90(page));
+    CGFloat w = size.width * _scaleFactor;
+    CGFloat h = size.height * _scaleFactor;
+    NSRect bounds = [self bounds];
+    return NSMakeRect(bounds.origin.x + (bounds.size.width - w) * 0.5,
+                      bounds.origin.y + (bounds.size.height - h) * 0.5,
+                      w, h);
+}
+
+// Public documentation: the innermost view, which displays the visible pages. Observed on macOS 26.7.3: nil without a
+// document, then the same PDFDocumentView, inside this view. There it holds all pages; this one holds the current page,
+// the only one Darling shows, so its frame differs. Test: tests/src/pdfkit_view_preview.m
+- (NSView *)documentView
+{
+    return _document != nil ? _documentView : nil;
+}
+
+// Makes, places or removes the document view. Its frame is the page, with the page break margins when page breaks are
+// shown. Whether macOS scales those margins was not measured; here they are not scaled.
+- (void)_layoutPageView
+{
+    if (_document == nil) {
+        if ([_documentView superview] == self)
+            [_documentView removeFromSuperview];
+        return;
+    }
+    if (_documentView == nil) {
+        _documentView = [[PDFDocumentView alloc] initWithFrame:NSZeroRect];
+        [_documentView _darlingSetPDFView:self];
+    }
+    NSRect frame = [self _pageRectInView:_currentPage];
+    if (_currentPage != nil && _displaysPageBreaks) {
+        frame.origin.x -= _pageBreakMargins.left;
+        frame.origin.y -= _pageBreakMargins.bottom;
+        frame.size.width += _pageBreakMargins.left + _pageBreakMargins.right;
+        frame.size.height += _pageBreakMargins.top + _pageBreakMargins.bottom;
+    }
+    if (!NSEqualRects([_documentView frame], frame))
+        [_documentView setFrame:frame];
+    // below any view an application put into this one
+    if ([_documentView superview] != self)
+        [self addSubview:_documentView positioned:NSWindowBelow relativeTo:nil];
+    [_documentView setNeedsDisplay:YES];
+}
+
+// Every change of what is shown ends here, also one an application makes to a page before it asks for a redraw.
+- (void)setNeedsDisplay:(BOOL)flag
+{
+    [super setNeedsDisplay:flag];
+    if (flag)
+        [self _layoutPageView];
+}
+
+// In a layer-backed tree the document view draws into its own layer, so it has to hear of the area too. It asks its
+// opaque ancestor to repaint what is behind it, which can be this view: the flag ends that.
+- (void)setNeedsDisplayInRect:(NSRect)rect
+{
+    [super setNeedsDisplayInRect:rect];
+    if (_invalidatingDocumentView || [_documentView superview] != self)
+        return;
+    _invalidatingDocumentView = YES;
+    [_documentView setNeedsDisplayInRect:[_documentView convertRect:rect fromView:self]];
+    _invalidatingDocumentView = NO;
+}
+
+- (PDFDocument *)document { return _document; }
+
+- (void)setDocument:(PDFDocument *)document
+{
+    [self _changeDocument:document];
+}
+
+// The work of setDocument:, shared with setDocument:waitDuration:, which does not call an override of it.
+- (void)_changeDocument:(PDFDocument *)document
+{
+    if (document == _document)
+        return;
+    PDFDocument *oldDoc = _document;
+    PDFPage *oldPage = _currentPage;
+    PDFSelection *oldSel = _currentSelection;
+    PDFPage *newPage = ([document pageCount] > 0) ? [[document pageAtIndex:0] retain] : nil;
+    _document = [document retain];
+    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+    if (oldDoc != nil)
+        [center removeObserver:self name:PDFDocumentDidUnlockNotification object:oldDoc];
+    if (_document != nil)
+        [center addObserver:self selector:@selector(_documentDidUnlock:)
+                       name:PDFDocumentDidUnlockNotification object:_document];
+    _currentPage = newPage;
+    _currentSelection = nil;
+    BOOL pageChanged = (oldPage != newPage);
+    BOOL selChanged = (oldSel != nil);
+    [oldDoc release];
+    [oldPage release];
+    [oldSel release];
+    [self _updateAutoScale];
+    [self setNeedsDisplay:YES];
+    [self _darlingSyncAnnotationController];
+    [self _postNotification:PDFViewDocumentChangedNotification];
+    if (selChanged && _currentSelection == nil)
+        [self _postNotification:PDFViewSelectionChangedNotification];
+    if (pageChanged && _currentPage == newPage) {
+        [self _postNotification:PDFViewPageChangedNotification];
+        [self _postNotification:PDFViewVisiblePagesChangedNotification];
+    }
+}
+
+// Observed on macOS 26.7.3 with 0, 0.5 and 2 seconds and a small document: it does not wait. Whether observers of the
+// document key hear of it was not measured; here they do not.
+- (void)setDocument:(PDFDocument *)document waitDuration:(NSTimeInterval)duration
+{
+    (void)duration;
+    [self _changeDocument:document];
+}
+
+// Only stored: what the margins do to the drawing was not measured.
+- (NSEdgeInsets)documentMargins { return _documentMargins; }
+- (void)setDocumentMargins:(NSEdgeInsets)margins { _documentMargins = margins; }
+
+// Width of the view over width of the page; the height plays no part (observed on macOS 26.7.3).
+// Whether it is the width of the bounds or of the frame was not measured.
+- (CGFloat)autoScaleFactorForPageWithSize:(NSSize)size
+{
+    // A page without width was not measured: 1, as scaleFactorForSizeToFit answers.
+    if (!(size.width > 0.0))
+        return 1.0;
+    return [self bounds].size.width / size.width;
+}
+
+// Observed on macOS 26.7.3: the same PDFViewLayout on each call, also without a document. Stub: it says nothing about
+// the layout yet.
+- (PDFViewLayout *)PDFLayout
+{
+    if (_viewLayout == nil)
+        _viewLayout = [[PDFViewLayout alloc] init];
+    return _viewLayout;
+}
+
+// Private switches. Only their names and types are known. Each value is kept; none has an effect yet:
+// Darling draws without tiles,
+- (void)setEnableTileUpdates:(BOOL)flag { _enableTileUpdates = flag; }
+// no swipe turns a page,
+- (void)enableSwipeGestures:(BOOL)flag { _enableSwipeGestures = flag; }
+// pages are drawn the same in a dark appearance,
+- (void)setAllowsDarkAppearanceContent:(BOOL)flag { _allowsDarkAppearanceContent = flag; }
+// and no form fields are detected.
+- (void)setFormDetectionEnabled:(BOOL)flag { _formDetectionEnabled = flag; }
+
+// Unlocking gives the document its real pages; those of the locked one are stand-ins.
+- (void)_documentDidUnlock:(NSNotification *)notification
+{
+    [_currentPage release];
+    _currentPage = ([_document pageCount] > 0) ? [[_document pageAtIndex:0] retain] : nil;
+    [_currentSelection release];
+    _currentSelection = nil;
+    [self _updateAutoScale];
+    [self setNeedsDisplay:YES];
+    [self _postNotification:PDFViewPageChangedNotification];
+    [self _postNotification:PDFViewVisiblePagesChangedNotification];
+}
+
+- (PDFPage *)currentPage { return _currentPage; }
+
+- (PDFDestination *)currentDestination
+{
+    if (_currentPage == nil)
+        return nil;
+    CGRect boxRect = [_currentPage boundsForBox:_displayBox];
+    return [[[PDFDestination alloc] initWithPage:_currentPage
+                                         atPoint:CGPointMake(boxRect.origin.x, CGRectGetMaxY(boxRect))] autorelease];
+}
+
+- (NSArray<PDFPage *> *)visiblePages
+{
+    return (_currentPage != nil) ? [NSArray arrayWithObject:_currentPage] : [NSArray array];
+}
+
+- (id<PDFViewDelegate>)delegate { return objc_loadWeak(&_delegate); }
+- (void)setDelegate:(id<PDFViewDelegate>)delegate { objc_storeWeak(&_delegate, delegate); }
+
+- (PDFDisplayMode)displayMode { return _displayMode; }
+
+- (void)setDisplayMode:(PDFDisplayMode)displayMode
+{
+    if (displayMode < kPDFDisplaySinglePage || displayMode > kPDFDisplayTwoUpContinuous ||
+        displayMode == _displayMode)
+        return;
+    _displayMode = displayMode;
+    [self setNeedsDisplay:YES];
+    [self _postNotification:PDFViewDisplayModeChangedNotification];
+}
+
+- (PDFDisplayBox)displayBox { return _displayBox; }
+
+- (void)setDisplayBox:(PDFDisplayBox)displayBox
+{
+    if (displayBox < kPDFDisplayBoxMediaBox || displayBox > kPDFDisplayBoxArtBox) {
+        [NSException raise:NSRangeException format:@"setDisplayBox: box is out of range"];
+        return;
+    }
+    if (displayBox == _displayBox)
+        return;
+    _displayBox = displayBox;
+    [self _updateAutoScale];
+    [self setNeedsDisplay:YES];
+    [self _postNotification:PDFViewDisplayBoxChangedNotification];
+}
+
+- (BOOL)displaysPageBreaks { return _displaysPageBreaks; }
+- (void)setDisplaysPageBreaks:(BOOL)displaysPageBreaks { _displaysPageBreaks = displaysPageBreaks; [self setNeedsDisplay:YES]; }
+- (NSEdgeInsets)pageBreakMargins { return _pageBreakMargins; }
+- (void)setPageBreakMargins:(NSEdgeInsets)margins { _pageBreakMargins = margins; [self setNeedsDisplay:YES]; }
+- (BOOL)displaysAsBook { return _displaysAsBook; }
+- (void)setDisplaysAsBook:(BOOL)displaysAsBook { _displaysAsBook = displaysAsBook; [self setNeedsDisplay:YES]; }
+
+- (BOOL)autoScales { return _autoScales; }
+
+- (void)setAutoScales:(BOOL)autoScales
+{
+    if (_autoScales == autoScales)
+        return;
+    _autoScales = autoScales;
+    if (_autoScales)
+        [self _updateAutoScale];
+}
+
+- (CGFloat)scaleFactor { return _scaleFactor; }
+
+- (void)setScaleFactor:(CGFloat)scaleFactor
+{
+    if (!isfinite(scaleFactor) || scaleFactor <= 0.0)
+        return;
+    _autoScales = NO;
+    [self _applyScale:scaleFactor];
+}
+
+- (CGFloat)minScaleFactor { return _minScaleFactor; }
+
+- (void)setMinScaleFactor:(CGFloat)minScaleFactor
+{
+    if (!isfinite(minScaleFactor) || minScaleFactor <= 0.0)
+        return;
+    _minScaleFactor = minScaleFactor;
+    if (_maxScaleFactor < _minScaleFactor)
+        _maxScaleFactor = _minScaleFactor;
+    if (_autoScales)
+        [self _updateAutoScale];
+    else
+        [self _applyScale:_scaleFactor];
+}
+
+- (CGFloat)maxScaleFactor { return _maxScaleFactor; }
+
+- (void)setMaxScaleFactor:(CGFloat)maxScaleFactor
+{
+    if (!isfinite(maxScaleFactor) || maxScaleFactor <= 0.0)
+        return;
+    _maxScaleFactor = maxScaleFactor;
+    if (_minScaleFactor > _maxScaleFactor)
+        _minScaleFactor = _maxScaleFactor;
+    if (_autoScales)
+        [self _updateAutoScale];
+    else
+        [self _applyScale:_scaleFactor];
+}
+
+- (CGFloat)scaleFactorForSizeToFit
+{
+    if (_currentPage == nil)
+        return 1.0;
+    NSSize pageSize = rotatedBoxSize([_currentPage boundsForBox:_displayBox], pageRotation90(_currentPage));
+    NSRect bounds = [self bounds];
+    if (!isfinite(pageSize.width) || !isfinite(pageSize.height) ||
+        !isfinite(bounds.size.width) || !isfinite(bounds.size.height) ||
+        pageSize.width <= 0.0 || pageSize.height <= 0.0 ||
+        bounds.size.width <= 0.0 || bounds.size.height <= 0.0)
+        return 1.0;
+    return fmin(bounds.size.width / pageSize.width, bounds.size.height / pageSize.height);
+}
+
+- (NSColor *)backgroundColor { return _backgroundColor; }
+
+- (void)setBackgroundColor:(NSColor *)backgroundColor
+{
+    if (backgroundColor == _backgroundColor)
+        return;
+    NSColor *next = [backgroundColor retain];
+    [_backgroundColor release];
+    _backgroundColor = next;
+    [self setNeedsDisplay:YES];
+}
+
+- (PDFSelection *)currentSelection { return _currentSelection; }
+
+- (void)setCurrentSelection:(PDFSelection *)currentSelection
+{
+    if (currentSelection == _currentSelection)
+        return;
+    PDFSelection *next = [currentSelection retain];
+    [_currentSelection release];
+    _currentSelection = next;
+    [self _postNotification:PDFViewSelectionChangedNotification];
+}
+
+- (void)goToPage:(PDFPage *)page
+{
+    if (page == nil || _document == nil || [_document indexForPage:page] == NSNotFound || page == _currentPage)
+        return;
+    PDFPage *next = [page retain];
+    [_currentPage release];
+    _currentPage = next;
+    [self _updateAutoScale];
+    [self setNeedsDisplay:YES];
+    [self _postNotification:PDFViewPageChangedNotification];
+    if (_currentPage == next)
+        [self _postNotification:PDFViewVisiblePagesChangedNotification];
+}
+
+- (void)goToDestination:(PDFDestination *)destination
+{
+    if ([destination page] != nil)
+        [self goToPage:[destination page]];
+}
+
+- (NSUInteger)_currentPageIndex
+{
+    return (_document != nil && _currentPage != nil) ? [_document indexForPage:_currentPage] : NSNotFound;
+}
+
+- (BOOL)canGoToFirstPage { NSUInteger i = [self _currentPageIndex]; return i != NSNotFound && i != 0; }
+- (BOOL)canGoToLastPage { NSUInteger i = [self _currentPageIndex], c = [_document pageCount]; return i != NSNotFound && c > 0 && i != c - 1; }
+- (BOOL)canGoToPreviousPage { NSUInteger i = [self _currentPageIndex]; return i != NSNotFound && i > 0; }
+- (BOOL)canGoToNextPage { NSUInteger i = [self _currentPageIndex], c = [_document pageCount]; return i != NSNotFound && i + 1 < c; }
+
+- (void)goToFirstPage:(id)sender { (void)sender; if ([_document pageCount] > 0) [self goToPage:[_document pageAtIndex:0]]; }
+- (void)goToLastPage:(id)sender { (void)sender; NSUInteger c = [_document pageCount]; if (c > 0) [self goToPage:[_document pageAtIndex:c - 1]]; }
+- (void)goToPreviousPage:(id)sender { (void)sender; if ([self canGoToPreviousPage]) [self goToPage:[_document pageAtIndex:[self _currentPageIndex] - 1]]; }
+- (void)goToNextPage:(id)sender { (void)sender; if ([self canGoToNextPage]) [self goToPage:[_document pageAtIndex:[self _currentPageIndex] + 1]]; }
+
+- (BOOL)canZoomIn { return _scaleFactor < _maxScaleFactor - 1e-6; }
+- (BOOL)canZoomOut { return _scaleFactor > _minScaleFactor + 1e-6; }
+- (void)zoomIn:(id)sender
+{
+    (void)sender;
+    if (![self canZoomIn])
+        return;
+    _autoScales = NO;
+    CGFloat next = (_scaleFactor > _maxScaleFactor / 1.5) ? _maxScaleFactor : (_scaleFactor * 1.5);
+    [self _applyScale:next];
+}
+- (void)zoomOut:(id)sender
+{
+    (void)sender;
+    if (![self canZoomOut])
+        return;
+    _autoScales = NO;
+    [self _applyScale:_scaleFactor / 1.5];
+}
+
+- (void)setFrameSize:(NSSize)newSize
+{
+    [super setFrameSize:newSize];
+    if (_autoScales)
+        [self _updateAutoScale];
+    [self _layoutPageView];
+}
+
+// -setBoundsOrigin: and -setBoundsSize: end here too. The page is centred in the bounds.
+- (void)setBounds:(NSRect)bounds
+{
+    [super setBounds:bounds];
+    [self _layoutPageView];
+}
+
+- (void)layoutDocumentView
+{
+    [self _updateAutoScale];
+    [self setNeedsDisplay:YES];
+}
+
+- (NSSize)rowSizeForPage:(PDFPage *)page
+{
+    if (page == nil)
+        return NSZeroSize;
+    NSSize s = rotatedBoxSize([page boundsForBox:_displayBox], pageRotation90(page));
+    return NSMakeSize(s.width * _scaleFactor, s.height * _scaleFactor);
+}
+
+- (void)drawPage:(PDFPage *)page toContext:(CGContextRef)context
+{
+    if (page != nil && context != NULL)
+        [page drawWithBox:_displayBox toContext:context];
+}
+
+- (void)drawRect:(NSRect)dirtyRect
+{
+    (void)dirtyRect;
+    [(_backgroundColor ?: [NSColor grayColor]) setFill];
+    NSRectFill([self bounds]);
+}
+
+// The page, drawn by the document view. drawPage:toContext: stays the method of this view, for subclasses.
+- (void)_darlingDrawCurrentPageInView:(NSView *)view context:(CGContextRef)ctx
+{
+    if (_currentPage == nil)
+        return;
+    CGRect pageCGRect = NSRectToCGRect([view convertRect:[self _pageRectInView:_currentPage] fromView:self]);
+    CGContextSaveGState(ctx);
+    CGContextClipToRect(ctx, pageCGRect);
+    CGContextSetRGBFillColor(ctx, 1.0, 1.0, 1.0, 1.0);
+    CGContextFillRect(ctx, pageCGRect);
+    CGContextTranslateCTM(ctx, pageCGRect.origin.x, pageCGRect.origin.y);
+    CGContextScaleCTM(ctx, _scaleFactor, _scaleFactor);
+    [self drawPage:_currentPage toContext:ctx];
+    CGContextRestoreGState(ctx);
+}
+
+- (NSPoint)convertPoint:(NSPoint)point toPage:(PDFPage *)page
+{
+    if (page == nil || _scaleFactor <= 0.0)
+        return NSZeroPoint;
+    NSRect pageRect = [self _pageRectInView:page];
+    CGRect boxRect = [page boundsForBox:_displayBox];
+    CGFloat vx = (point.x - pageRect.origin.x) / _scaleFactor;
+    CGFloat vy = (point.y - pageRect.origin.y) / _scaleFactor;
+    CGFloat dx = vx, dy = vy;
+    switch (pageRotation90(page)) {
+        case 90:  dx = boxRect.size.width - vy;  dy = vx; break;
+        case 180: dx = boxRect.size.width - vx;  dy = boxRect.size.height - vy; break;
+        case 270: dx = vy;                       dy = boxRect.size.height - vx; break;
+        default: break;
+    }
+    return NSMakePoint(boxRect.origin.x + dx, boxRect.origin.y + dy);
+}
+
+- (NSPoint)convertPoint:(NSPoint)point fromPage:(PDFPage *)page
+{
+    if (page == nil)
+        return NSZeroPoint;
+    NSRect pageRect = [self _pageRectInView:page];
+    CGRect boxRect = [page boundsForBox:_displayBox];
+    CGFloat dx = point.x - boxRect.origin.x;
+    CGFloat dy = point.y - boxRect.origin.y;
+    CGFloat vx = dx, vy = dy;
+    switch (pageRotation90(page)) {
+        case 90:  vx = dy;                       vy = boxRect.size.width - dx; break;
+        case 180: vx = boxRect.size.width - dx;  vy = boxRect.size.height - dy; break;
+        case 270: vx = boxRect.size.height - dy; vy = dx; break;
+        default: break;
+    }
+    return NSMakePoint(pageRect.origin.x + vx * _scaleFactor,
+                       pageRect.origin.y + vy * _scaleFactor);
+}
+
+- (NSRect)convertRect:(NSRect)rect toPage:(PDFPage *)page
+{
+    if (page == nil)
+        return NSZeroRect;
+    return standardizeCorners([self convertPoint:rect.origin toPage:page],
+                              [self convertPoint:NSMakePoint(NSMaxX(rect), NSMaxY(rect)) toPage:page]);
+}
+
+- (NSRect)convertRect:(NSRect)rect fromPage:(PDFPage *)page
+{
+    if (page == nil)
+        return NSZeroRect;
+    return standardizeCorners([self convertPoint:rect.origin fromPage:page],
+                              [self convertPoint:NSMakePoint(NSMaxX(rect), NSMaxY(rect)) fromPage:page]);
+}
+
+- (PDFPage *)pageForPoint:(NSPoint)point nearest:(BOOL)nearest
+{
+    if (_currentPage == nil)
+        return nil;
+    return (nearest || NSPointInRect(point, [self _pageRectInView:_currentPage])) ? _currentPage : nil;
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    return [super methodSignatureForSelector:aSelector] ?: DarlingStubMethodSignature(aSelector);
 }
 
 - (void)forwardInvocation:(NSInvocation *)anInvocation
@@ -57,18 +713,12 @@ NSNotificationName const PDFViewVisiblePagesChangedNotification = @"PDFViewVisib
 
 + (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    return [super methodSignatureForSelector:aSelector] ?: DarlingStubMethodSignature(aSelector);
 }
 
 + (void)forwardInvocation:(NSInvocation *)anInvocation
 {
     DarlingStubForwardInvocation(self, anInvocation);
-}
-
-- (instancetype)initWithCoder:(NSCoder *)coder
-{
-    NSUnimplementedMethod();
-    return self;
 }
 
 @end

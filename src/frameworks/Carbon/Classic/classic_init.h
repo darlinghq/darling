@@ -31,6 +31,7 @@ void classic_InitFonts(void);
 int16_t classic_SetDepth(void *device, int16_t depth, int16_t which_flags, int16_t flags);
 void classic_InitWindows(void);
 void classic_InitMenus(void);
+void classic_dialog_font_before(void);
 /* SetFontLock(lockFlag): keeps the font resources in memory; Darling does not purge them, so the call has nothing to do (Imaging With
    QuickDraw, Fonts: SetFontLock) */
 void classic_SetFontLock(uint8_t lock);

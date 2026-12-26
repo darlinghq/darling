@@ -38,6 +38,8 @@ static int fake_lookup(void *ctx, const char *path, const char *name, uint32_t *
 	f->lookup_calls++;
 	if (strcmp(name, "longjmp") == 0)
 		*address = LONGJMP_ADDRESS;
+	else if (strcmp(name, "GetDiskFragment") == 0 || strcmp(name, "Gestalt") == 0)
+		*address = SYM_ADDRESS;
 	else if (strncmp(name, "sym", 3) == 0)
 		*address = SYM_ADDRESS;
 	else if (strcmp(name, "write") == 0)
@@ -231,6 +233,15 @@ int main(void)
 	fake.fail_tvect = 0;
 	CHECK("and the failure is not remembered", cfm_find_symbol(&f, bridged, "InitFonts", &address, &cls)
 		== CFM_FRAG_OK && address != 0);
+
+	{
+		struct cfm_connection *mgr = NULL;
+		CHECK("CodeFragmentMgr connects and exports GetDiskFragment",
+			cfm_get_shared_library(&f, "CodeFragmentMgr", CFM_ARCH_POWERPC, CFM_LOAD_REFERENCE, &mgr) == CFM_FRAG_OK
+			&& cfm_find_symbol(&f, mgr, "GetDiskFragment", &address, &cls) == CFM_FRAG_OK && cls == CFM_SYMBOL_TVECT);
+		CHECK("the manager does not export other CarbonCore routines",
+			mgr && cfm_find_symbol(&f, mgr, "Gestalt", &address, &cls) == CFM_FRAG_NO_SYMBOL);
+	}
 
 	cfm_fragments_destroy(&f);
 

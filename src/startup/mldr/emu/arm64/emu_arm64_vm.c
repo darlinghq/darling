@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+#include "emu_arm64_blocking.h"
 #include "emu_arm64_vm.h"
 
 #include <errno.h>
@@ -867,9 +868,7 @@ long emu_arm64_vm_futex_wait(struct emu_arm64_vm* vm, uintptr_t address, int fla
 		{.val = expected, .uaddr = address, .flags = FUTEX_32 | flags},
 		{.uaddr = (uintptr_t)&wait.changed, .flags = FUTEX_32 | FUTEX_PRIVATE_FLAG},
 	};
-	long result = syscall(SYS_futex_waitv, words, 2, 0, limit, clock);
-	if (result == -1)
-		result = -errno;
+	long result = emu_arm64_blocking_call(SYS_futex_waitv, (long)words, 2, 0, (long)limit, clock, 0);
 
 	pthread_mutex_lock(&vm->wait_lock);
 	struct emu_arm64_waiter** link = &vm->waiters;

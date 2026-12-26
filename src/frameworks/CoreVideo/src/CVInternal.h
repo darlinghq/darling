@@ -60,5 +60,6 @@ struct __CVBuffer {
 	CFMutableDictionaryRef localAttachments;
 };
 
+CV_EXPORT CFTypeID CVOpenGLESTextureGetTypeID(void);
 
 #endif
