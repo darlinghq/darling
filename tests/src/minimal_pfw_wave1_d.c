@@ -9,7 +9,6 @@ static const char *const kImages[] = {
 	"/System/Library/PrivateFrameworks/JetEngine.framework/Versions/A/JetEngine",
 	"/System/Library/PrivateFrameworks/IntelligenceFlowShared.framework/Versions/A/IntelligenceFlowShared",
 	"/System/Library/PrivateFrameworks/SnippetKit.framework/Versions/A/SnippetKit",
-	"/System/Library/PrivateFrameworks/VisionKitCore.framework/Versions/A/VisionKitCore",
 	"/System/Library/PrivateFrameworks/Settings.framework/Versions/A/Settings",
 	"/System/Library/PrivateFrameworks/AppIntentsServices.framework/Versions/A/AppIntentsServices",
 	"/System/Library/PrivateFrameworks/IntelligenceFlow.framework/Versions/A/IntelligenceFlow",

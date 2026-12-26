@@ -384,7 +384,6 @@
   "pfw-UserActivity": {"dirs": ["src/private-frameworks/UserActivity"], "deps": []},
   "pfw-UserNotificationsSettings": {"dirs": ["src/private-frameworks/UserNotificationsSettings"], "deps": ["fw-CoreServices", "fw-UserNotifications"]},
   "pfw-ViewBridge": {"dirs": ["src/private-frameworks/ViewBridge"], "deps": []},
-  "pfw-VisionKitCore": {"dirs": ["src/private-frameworks/VisionKitCore"], "deps": []},
   "pfw-_IconServices_SwiftUI": {"dirs": ["src/private-frameworks/_IconServices_SwiftUI"], "deps": []},
   "pfw-iCalendar": {"dirs": ["src/private-frameworks/iCalendar"], "deps": []},
   "pfw-iLifeMediaBrowser": {"dirs": ["src/private-frameworks/iLifeMediaBrowser"], "deps": []},
