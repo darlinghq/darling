@@ -451,3 +451,30 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET UIKitCore AND "x86_64" IN_LIST DARLING_ARCH
 		darling_uikit_swift_test(uikit_trait_bridged_environment_key)
 	endif()
 endif()
+
+# Security: a keychain file another process replaced, and what darling-hostcerts-import writes.
+foreach (arch IN ITEMS x86_64 i386)
+	if ("${arch}" IN_LIST DARLING_ARCHS)
+		add_darling_executable(keychain_replaced_${arch} ARCHS ${arch}
+			SOURCES ${CMAKE_CURRENT_LIST_DIR}/keychain_replaced.c)
+		target_link_libraries(keychain_replaced_${arch} system Security CoreFoundation)
+		add_test(NAME keychain_replaced_${arch}
+			COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:keychain_replaced_${arch}>)
+		set_tests_properties(keychain_replaced_${arch} PROPERTIES TIMEOUT 240)
+	endif()
+endforeach()
+
+if ("x86_64" IN_LIST DARLING_ARCHS)
+	# Both need the prefix's own services, so they run in its shell rather than through "exec".
+	list(GET DARLING_TEST_RUNNER 0 launcher)
+	add_darling_executable(hostcerts_import ARCHS x86_64 SOURCES ${CMAKE_CURRENT_LIST_DIR}/hostcerts_import.c)
+	target_link_libraries(hostcerts_import system Security CoreFoundation)
+	add_test(NAME hostcerts_import
+		COMMAND ${launcher} shell /Volumes/SystemRoot$<TARGET_FILE:hostcerts_import> /usr/libexec/darling-hostcerts-import)
+	set_tests_properties(hostcerts_import PROPERTIES TIMEOUT 600)
+
+	# Changes the guest's own root certificates for a moment, so nothing else runs beside it.
+	add_test(NAME hostcerts_root_store
+		COMMAND ${launcher} shell /bin/bash /Volumes/SystemRoot${CMAKE_CURRENT_LIST_DIR}/hostcerts_root_store.sh)
+	set_tests_properties(hostcerts_root_store PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE)
+endif()
