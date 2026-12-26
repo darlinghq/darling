@@ -52,20 +52,8 @@ AudioHardwareStreamPW::AudioHardwareStreamPW(AudioHardwareImplPW* hw,
 	if (!PWStreamConfigForASBD(hw->asbd(), capture, hw->nodeId(), role, &config))
 		return;
 
-#if DARLING_PW_BRIDGED
-	// The pump polls, and darling_pw_stream_wait() follows the state.
-	const darling_pw_stream_events* eventsUsed = nullptr;
-#else
-	darling_pw_stream_events events{};
-	const darling_pw_stream_events* eventsUsed = &events;
-	events.version = 1;
-	events.state_changed = &AudioHardwareStreamPW::onStateChanged;
-	events.process = [](void* userData) {
-		static_cast<AudioHardwareStreamPW*>(userData)->wake();
-	};
-#endif
-
-	if (darling_pw_stream_create(&config, -1, eventsUsed, this, &m_stream) != 0)
+	// No callbacks: they would run on PipeWire's thread, which is not one of macOS code (see watchVolumes()).
+	if (darling_pw_stream_create(&config, -1, nullptr, nullptr, &m_stream) != 0)
 	{
 		m_stream = nullptr;
 		return;
@@ -100,28 +88,14 @@ AudioHardwareStreamPW::~AudioHardwareStreamPW()
 
 void AudioHardwareStreamPW::stop()
 {
-	if (m_running.exchange(false, std::memory_order_relaxed))
-		wake();
+	// The pump looks at this at least every kIdleWaitMilliseconds.
+	m_running.store(false, std::memory_order_relaxed);
 	if (m_stream)
 		darling_pw_stream_set_active(m_stream, 0);
 	// An IOProc may stop its own stream. Joining the current thread would
 	// deadlock; the device defers deletion of such a stream to another queue.
 	if (m_thread.joinable() && m_thread.get_id() != std::this_thread::get_id())
 		m_thread.join();
-}
-
-void AudioHardwareStreamPW::wake()
-{
-	{
-		std::lock_guard<std::mutex> lock(m_wakeMutex);
-		++m_pending;
-	}
-	m_wake.notify_all();
-}
-
-void AudioHardwareStreamPW::onStateChanged(void* userData, int)
-{
-	static_cast<AudioHardwareStreamPW*>(userData)->wake();
 }
 
 uint32_t AudioHardwareStreamPW::blockFrames() const
@@ -181,16 +155,9 @@ void AudioHardwareStreamPW::pump()
 {
 	while (m_running.load(std::memory_order_relaxed))
 	{
-		{
-			// Serve whatever PipeWire has ready each time the process event fires,
-			// and at least every few milliseconds in case the event was reported
-			// while the previous batch was being served. The event is counted under
-			// the mutex so that a wake-up cannot fall between the check and the wait.
-			std::unique_lock<std::mutex> lock(m_wakeMutex);
-			m_wake.wait_for(lock, std::chrono::milliseconds(kIdleWaitMilliseconds),
-				[this] { return m_pending > 0 || !running(); });
-			m_pending = 0;
-		}
+		// Serve whatever PipeWire has ready each time it asks for or has data, and at
+		// least every few milliseconds.
+		darling_pw_stream_wait_event(m_stream, kIdleWaitMilliseconds);
 
 		if (darling_pw_stream_lock(m_stream) == 0)
 		{

@@ -25,6 +25,7 @@
 NS_ASSUME_NONNULL_BEGIN
 
 @interface UIScrollView (UIKitScrolling)
+- (CGPoint)_userScrollDirection;
 - (CGPoint)_clampOffset:(CGPoint)offset;
 - (BOOL)_wantsScrollDelta:(CGPoint)delta;
 - (CGPoint)_consumeScrollDelta:(CGPoint)delta atPoint:(CGPoint)point;
