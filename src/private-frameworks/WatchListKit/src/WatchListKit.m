@@ -259,6 +259,97 @@ WATCHLISTKIT_EXPORT NSString * const _CoderKeyBackingDictionary = @"upNextDelta"
 WATCHLISTKIT_EXPORT NSString * const _DeltaKeyChanges = @"upNextChanges";
 WATCHLISTKIT_EXPORT NSString * const _DeltaKeyExpiration = @"expiresAt";
 WATCHLISTKIT_EXPORT NSString * const _DeltaKeyImages = @"images";
+WATCHLISTKIT_EXPORT NSString * const _DeltaKeyTimeStamp = @"timestamp";
+WATCHLISTKIT_EXPORT NSString * const _DeltaKeyWidgetImages = @"widgetImages";
+WATCHLISTKIT_EXPORT NSString * const _WLKOfferPeriodKeyDuration = @"duration";
+WATCHLISTKIT_EXPORT NSString * const _WLKOfferPeriodKeyType = @"type";
+WATCHLISTKIT_EXPORT NSString * const _WLKSmootEntitlementKey = @"com.apple.smoot.subscriptionservice";
+WATCHLISTKIT_EXPORT NSString * const _WLKSupportsTVInfoPlistKey = @"UISupportsTVApp";
+WATCHLISTKIT_EXPORT NSString * const _WLKUserEnvironmentPlatform = @"pfm";
+WATCHLISTKIT_EXPORT NSString * const _WLKUserEnvironmentPlatformCompanion = @"vision-companion";
+WATCHLISTKIT_EXPORT NSString * const _WLKUserEnvironmentPlatformMac = @"desktop";
+WATCHLISTKIT_EXPORT NSString * const _WLKUserEnvironmentPlatformPad = @"ipad";
+WATCHLISTKIT_EXPORT NSString * const _WLKUserEnvironmentPlatformPadExtension = @"iPad-extension";
+WATCHLISTKIT_EXPORT NSString * const _WLKUserEnvironmentPlatformPhone = @"iphone";
+WATCHLISTKIT_EXPORT NSString * const _WLKUserEnvironmentPlatformPhoneExtension = @"iPhone-extension";
+WATCHLISTKIT_EXPORT NSString * const _WLKUserEnvironmentPlatformTV = @"atv";
+WATCHLISTKIT_EXPORT NSString * const _WLKUserEnvironmentPlatformVision = @"vision";
+WATCHLISTKIT_EXPORT NSString * const _WLKUserEnvironmentPlatformWatch = @"watch";
+WATCHLISTKIT_EXPORT NSString * const _wlk_VSActiveSubscriptionsDidChangeNotification = @"VSActiveSubscriptionsDidChangeNotification";
+WATCHLISTKIT_EXPORT NSString * const kBagAcknowledgePrivacyLink = @"privacyAcknowledgementUrl";
+WATCHLISTKIT_EXPORT NSString * const kBagKeyFederatedPunchoutExtensionTTL = @"tvFederatedPunchoutExtensionTTL";
+WATCHLISTKIT_EXPORT NSString * const kBagKeyFederatedPunchoutResumeTimeEpsilon = @"tvFederatedPunchoutResumeTimeEpsilon";
+WATCHLISTKIT_EXPORT NSString * const kBagKeyFederatedPunchoutTTL = @"tvFederatedPunchoutTTL";
+WATCHLISTKIT_EXPORT NSString * const kBagKeyGetWatchListSettings = @"get-watchlist-settings";
+WATCHLISTKIT_EXPORT NSString * const kBagKeyMescalCertificateURL = @"sign-sap-setup-cert";
+WATCHLISTKIT_EXPORT NSString * const kBagKeyMescalSetupURL = @"sign-sap-setup";
+WATCHLISTKIT_EXPORT NSString * const kBagKeyMescalSignedActions = @"signed-actions";
+WATCHLISTKIT_EXPORT NSString * const kBagKeyMescalSignedRequests = @"sign-sap-request";
+WATCHLISTKIT_EXPORT NSString * const kBagKeyMescalSignedResponses = @"sign-sap-response";
+WATCHLISTKIT_EXPORT NSString * const kBagKeyMetrics = @"metrics";
+WATCHLISTKIT_EXPORT NSString * const kBagKeyMetricsURL = @"metrics/metricsUrl";
+WATCHLISTKIT_EXPORT NSString * const kBagKeyPushNotificationsEnvironment = @"push-notifications/environment";
+WATCHLISTKIT_EXPORT NSString * const kBagKeySubscriptionStatusEndpointURL = @"tvSubscriptionStatus";
+WATCHLISTKIT_EXPORT NSString * const kBagKeySubscriptionStatusMaxAgeInSeconds = @"tvSubscriptionStatusMaxAgeInSeconds";
+WATCHLISTKIT_EXPORT NSString * const kBagKeyTrustedDomains = @"trustedDomains";
+WATCHLISTKIT_EXPORT NSString * const kBagKeyUVSearchEnabledNotificationTypes = @"uvSearch/enabled-notification-types";
+WATCHLISTKIT_EXPORT NSString * const kBagKeyUVSearchInitConfigGetURLLengthLimit = @"uvSearch/init-config-get-url-length-limit";
+WATCHLISTKIT_EXPORT NSString * const kBagKeyUVSearchLocationEnabled = @"uvSearch/locationEnabled";
+WATCHLISTKIT_EXPORT NSString * const kBagKeyUVSearchMaxLocalSettingsAgeSeconds = @"uvSearch/max-local-settings-age-seconds";
+WATCHLISTKIT_EXPORT NSString * const kBagKeyUVSearchNowPlayingEnabled = @"uvSearch/nowplaying-enabled";
+WATCHLISTKIT_EXPORT NSString * const kBagKeyUVSearchNowSportsEnabled = @"uvSearch/sports-enabled";
+WATCHLISTKIT_EXPORT NSString * const kBagKeyUVSearchRoutesInitConfigPath = @"uvSearch/routes/init-config-path";
+WATCHLISTKIT_EXPORT NSString * const kBagKeyUVSearchRoutesInitConfigPathV3 = @"uvSearch/routes/configurations-v3-path";
+WATCHLISTKIT_EXPORT NSString * const kBagKeyUVSearchUtsApiBaseURL = @"uvSearch/uts-api-base-url";
+WATCHLISTKIT_EXPORT NSString * const kBagKeyUpdateWatchListSettings = @"update-watchlist-settings";
+WATCHLISTKIT_EXPORT NSString * const kMetricsEventKeyCriteria = @"displayCriteria";
+WATCHLISTKIT_EXPORT NSString * const kMetricsEventKeyCriteriaAlertSetting = @"alertSetting";
+WATCHLISTKIT_EXPORT NSString * const kMetricsEventKeyCriteriaAlertStyle = @"alertStyle";
+WATCHLISTKIT_EXPORT NSString * const kMetricsEventKeyCriteriaAuthorizationStatus = @"authorizationStatus";
+WATCHLISTKIT_EXPORT NSString * const kMetricsEventKeyCriteriaBadgeSetting = @"badgeSetting";
+WATCHLISTKIT_EXPORT NSString * const kMetricsEventKeyCriteriaCarPlaySetting = @"carPlaySetting";
+WATCHLISTKIT_EXPORT NSString * const kMetricsEventKeyCriteriaCriticalAlertSetting = @"criticalAlertSetting";
+WATCHLISTKIT_EXPORT NSString * const kMetricsEventKeyCriteriaDirectMessagesSetting = @"directMessagesSetting";
+WATCHLISTKIT_EXPORT NSString * const kMetricsEventKeyCriteriaDisplayScheduledTime = @"displayScheduledTime";
+WATCHLISTKIT_EXPORT NSString * const kMetricsEventKeyCriteriaExplicitEnabled = @"explicitEnabled";
+WATCHLISTKIT_EXPORT NSString * const kMetricsEventKeyCriteriaGroupingSetting = @"groupingSetting";
+WATCHLISTKIT_EXPORT NSString * const kMetricsEventKeyCriteriaLockScreenSetting = @"lockScreenSetting";
+WATCHLISTKIT_EXPORT NSString * const kMetricsEventKeyCriteriaNotificationCenterSetting = @"notificationCenterSetting";
+WATCHLISTKIT_EXPORT NSString * const kMetricsEventKeyCriteriaProvidesAppNotificationSettings = @"providesAppNotificationSettings";
+WATCHLISTKIT_EXPORT NSString * const kMetricsEventKeyCriteriaScheduledDeliverySetting = @"scheduledDeliverySetting";
+WATCHLISTKIT_EXPORT NSString * const kMetricsEventKeyCriteriaShowPreviewsSetting = @"showPreviewsSetting";
+WATCHLISTKIT_EXPORT NSString * const kMetricsEventKeyCriteriaSoundSetting = @"soundSetting";
+WATCHLISTKIT_EXPORT NSString * const kMetricsEventKeyCriteriaSubsections = @"subsections";
+WATCHLISTKIT_EXPORT NSString * const kMetricsEventKeyCriteriaTimeSensitiveSetting = @"timeSensitiveSetting";
+WATCHLISTKIT_EXPORT NSString * const kServerConfigurationUTSKExpiredHeaderKey = @"X-Apple-utsk-expired";
+WATCHLISTKIT_EXPORT NSString * const kServerConfigurationUTSKHeaderKey = @"X-Apple-utsk";
+WATCHLISTKIT_EXPORT NSString * const kWelcomeVideoKeyPath = @"welcomeVideo.id";
+
+/* GUESS: functions. Rung 4 shows only that they are on executable pages; signatures and results are unknown. */
+#define WATCHLISTKIT_STUB_FN(fn) WATCHLISTKIT_EXPORT void *fn(void) { return NULL; }
+WATCHLISTKIT_STUB_FN(TVASDefaultSupportPath)
+WATCHLISTKIT_STUB_FN(WLKAPIVersion)
+WATCHLISTKIT_STUB_FN(WLKAPIVersionOverride)
+WATCHLISTKIT_STUB_FN(WLKAppProxyDictionaryForDemoBundleID)
+WATCHLISTKIT_STUB_FN(WLKAppProxyDictionaryForLSApplicationRecord)
+WATCHLISTKIT_STUB_FN(WLKAppProxyForLSApplicationRecord)
+WATCHLISTKIT_STUB_FN(WLKAppVisibilityLogObject)
+WATCHLISTKIT_STUB_FN(WLKBaseURLOverride)
+WATCHLISTKIT_STUB_FN(WLKBaseURLReturningError)
+WATCHLISTKIT_STUB_FN(WLKBulletinTimeoutOverride)
+WATCHLISTKIT_STUB_FN(WLKCancelledError)
+WATCHLISTKIT_STUB_FN(WLKCancelledErrorWithUnderlyingError)
+WATCHLISTKIT_STUB_FN(WLKCheckAuthentication)
+WATCHLISTKIT_STUB_FN(WLKConnectionClientInterface)
+WATCHLISTKIT_STUB_FN(WLKConnectionServerInterface)
+WATCHLISTKIT_STUB_FN(WLKCurrentAPIVersion)
+WATCHLISTKIT_STUB_FN(WLKCurrentProtocolVersion)
+WATCHLISTKIT_STUB_FN(WLKDefaultSupportPath)
+#undef WATCHLISTKIT_STUB_FN
+
+/* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
+WATCHLISTKIT_EXPORT const void *WLKAggressiveNetworkRequestTimeout = NULL;
+WATCHLISTKIT_EXPORT const void *WLKDefaultNetworkRequestTimeout = NULL;
 
 static inline void WatchListKitForwardInvocation(id receiver, NSInvocation *invocation)
 {
