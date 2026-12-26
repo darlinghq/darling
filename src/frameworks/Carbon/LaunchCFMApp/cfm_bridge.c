@@ -278,6 +278,14 @@ static const char *call_static_descriptor(const struct cfm_bridge_env *env, cons
 }
 
 /* CallUniversalProc(proc, procInfo, ...): the parameters are r5 to r10 */
+/* Whether a routine descriptor, served or not, starts at address */
+static int starts_with_mixed_mode_trap(const struct cfm_bridge_env *env, uint32_t address)
+{
+	const uint8_t *word = env->guest != NULL ? env->guest(env->ctx, address, 2) : NULL;
+
+	return word != NULL && word[0] == (CFM_RD_TRAP_WORD >> 8) && word[1] == (CFM_RD_TRAP_WORD & 0xFF);
+}
+
 static const char *call_universal_proc(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS],
 	uint32_t *result)
 {
@@ -288,8 +296,7 @@ static const char *call_universal_proc(const struct cfm_bridge_env *env, const u
 		return "CallUniversalProc: this environment has no routine descriptor pool or no way to call code";
 	if (env->classic != NULL && (trap = classic_tb_trap_of_descriptor(env->classic, args[0])) != NULL)
 		return call_trap(env, trap, args, result);
-	/* 68K code: a descriptor of a 68K routine, or a pointer that no descriptor of this process made, which on a real system is 68K code
-	   too (a RoutineDescriptor record is looked at, a bare address is not run: nothing says it is code) */
+	/* 68K code: a descriptor of a 68K routine */
 	if (env->m68k != NULL && env->m68k->is_68k(env->m68k->ctx, args[0]))
 		return env->m68k->call(env->m68k->ctx, args[0], args[1], args + 2, result);
 	if (!cfm_upp_is_thunk(env->upp, args[0])) {
@@ -298,6 +305,10 @@ static const char *call_universal_proc(const struct cfm_bridge_env *env, const u
 
 		if (handled)
 			return why;
+		/* A universal procedure pointer is the address of a routine descriptor or an ordinary 68K procedure pointer, and a
+		   PowerPC program calls the latter through CallUniversalProc too ("Inside Macintosh: PowerPC System Software", chapter 2) */
+		if (env->m68k != NULL && args[0] != 0 && !starts_with_mixed_mode_trap(env, args[0]))
+			return env->m68k->call_code(env->m68k->ctx, args[0], args[1], args + 2, result);
 	}
 	st = cfm_call_universal(env->upp, env->call, env->ctx, args[0], args[1], args + 2, result);
 	return st == CFM_MM_OK ? NULL : mm_refusal("CallUniversalProc", st);
