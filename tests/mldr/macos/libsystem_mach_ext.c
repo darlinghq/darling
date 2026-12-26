@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* Release -O2 guest test for the 7 Mach APIs in private libSystem.B.dylib,
+/* Release -O2 guest test for the 9 Mach APIs in private libSystem.B.dylib,
  * plus fallback-mode semaphore/MIG coverage. */
 #include <stdint.h>
 
@@ -46,6 +46,14 @@ enum {
 	HOST_LOCAL_NODE = -1,
 	HOST_NOTIFY_CALENDAR_CHANGE = 0,
 	KR_INVALID_ARGUMENT = 4,
+	KR_INVALID_ADDRESS = 1,
+	VM_INHERIT_COPY = 1,
+	VM_INHERIT_NONE = 2,
+	VM_FLAGS_OVERWRITE = 0x4000,
+	KR_NO_SPACE = 3,
+	PG = 16384,
+	/* host-measured on macOS 26.1: an unknown port name in the port descriptor is a send error */
+	KR_SEND_INVALID_RIGHT = 0x1000000a,
 	SYNC_POLICY_FIFO = 0,
 };
 
@@ -68,6 +76,10 @@ extern kern_return_t mach_port_request_notification(mach_port_t task, mach_port_
 	mach_u32 sync, mach_port_t notify, mach_u32 notify_poly, mach_port_t *previous);
 extern kern_return_t mach_make_memory_entry_64(mach_port_t target_task, mach_u64 *size, mach_u64 offset,
 	int permission, mach_port_t *object_handle, mach_port_t parent_entry);
+extern kern_return_t mach_vm_map(mach_port_t target, mach_u64 *address, mach_u64 size, mach_u64 mask, int flags,
+	mach_port_t object, mach_u64 offset, int copy, int cur, int max, int inheritance);
+extern kern_return_t mach_vm_remap(mach_port_t target, mach_u64 *target_address, mach_u64 size, mach_u64 mask, int flags,
+	mach_port_t src_task, mach_u64 src_address, int copy, int *cur, int *max, int inheritance);
 extern kern_return_t semaphore_create(mach_port_t task, mach_port_t *sem, int policy, int value);
 extern kern_return_t semaphore_destroy(mach_port_t task, mach_port_t sem);
 extern kern_return_t semaphore_signal(mach_port_t sem);
@@ -401,6 +413,140 @@ int main(void)
 	}
 	printf("thread_policy_ok=%d\n", thread_policy_ok);
 	fail |= !thread_policy_ok;
+
+	/* 9. mach_vm_map of a memory entry: shared both ways, bad object is the host's send error */
+	int vm_map_ok = 0;
+	{
+		mach_u64 addr = 0, m = 0, esz = 16384;
+		mach_port_t eh = 0;
+		int k_null = mach_vm_map(t, 0, 16384, 0, VM_FLAGS_ANYWHERE, 0, 0, 0, 3, 3, VM_INHERIT_COPY);
+		if (k_null == KR_INVALID_ARGUMENT && mach_vm_allocate(t, &addr, 16384, VM_FLAGS_ANYWHERE) == 0) {
+			volatile unsigned char *a = (volatile unsigned char *)(unsigned long)addr;
+			a[0] = 0x11;
+			if (mach_make_memory_entry_64(t, &esz, addr, VM_PROT_READ | VM_PROT_WRITE, &eh, 0) == 0 && eh) {
+				int kr = mach_vm_map(t, &m, 16384, 0, VM_FLAGS_ANYWHERE, eh, 0, 0, 3, 3, VM_INHERIT_COPY);
+				volatile unsigned char *b = (volatile unsigned char *)(unsigned long)m;
+				int shared = 0;
+				if (kr == 0 && m != 0 && m != addr && b[0] == 0x11) {
+					a[0] = 0x22;
+					int s1 = b[0] == 0x22;
+					b[16383] = 0x33;
+					shared = s1 && a[16383] == 0x33;
+				}
+				mach_u64 mb = 0;
+				int k_bad = mach_vm_map(t, &mb, 16384, 0, VM_FLAGS_ANYWHERE, 0x7777u, 0, 0, 3, 3, VM_INHERIT_COPY);
+				/* COPY_SEND leaves our right to the entry intact; MOVE_SEND would consume it */
+				int k_dealloc_eh = mach_port_deallocate(t, eh);
+				if (shared && k_bad == KR_SEND_INVALID_RIGHT && mb == 0 && k_dealloc_eh == 0 && mach_vm_deallocate(t, m, 16384) == 0)
+					vm_map_ok = 1;
+			}
+			mach_vm_deallocate(t, addr, 16384);
+		}
+	}
+	/* offset, 64-bit size and offset, mask and FIXED|OVERWRITE reach the kernel intact (host-measured results) */
+	{
+		mach_u64 base = 0, esz = 3 * PG, m = 0, fx = 0, fy;
+		mach_port_t e = 0;
+		int ok = 0;
+		if (mach_vm_allocate(t, &base, 3 * PG, VM_FLAGS_ANYWHERE) == 0) {
+			volatile unsigned char *a = (volatile unsigned char *)(unsigned long)base;
+			a[PG] = 2; a[2 * PG + 5] = 9;
+			if (mach_make_memory_entry_64(t, &esz, base, VM_PROT_READ | VM_PROT_WRITE, &e, 0) == 0 && e) {
+				int k_off = mach_vm_map(t, &m, PG, 0, VM_FLAGS_ANYWHERE, e, 2 * PG, 0, 3, 3, VM_INHERIT_COPY);
+				int v_off = k_off == 0 && ((volatile unsigned char *)(unsigned long)m)[5] == 9;
+				if (k_off == 0) mach_vm_deallocate(t, m, PG);
+				m = 0;
+				int k_bs = mach_vm_map(t, &m, 0x100000000ull + PG, 0, VM_FLAGS_ANYWHERE, e, 0, 0, 3, 3, VM_INHERIT_COPY);
+				m = 0;
+				int k_bo = mach_vm_map(t, &m, PG, 0, VM_FLAGS_ANYWHERE, e, 0x100000000ull, 0, 3, 3, VM_INHERIT_COPY);
+				m = 0;
+				int k_mask = mach_vm_map(t, &m, PG, 0xfffffffull, VM_FLAGS_ANYWHERE, e, 0, 0, 3, 3, VM_INHERIT_COPY);
+				int v_mask = k_mask == 0 && (m & 0xfffffffull) == 0;
+				if (k_mask == 0) mach_vm_deallocate(t, m, PG);
+				mach_vm_allocate(t, &fx, PG, VM_FLAGS_ANYWHERE);
+				mach_u64 fx0 = fx;
+				int k_fo = mach_vm_map(t, &fx, PG, 0, VM_FLAGS_OVERWRITE, e, PG, 0, 3, 3, VM_INHERIT_COPY);
+				int v_fo = 0;
+				if (k_fo == 0 && fx == fx0) {
+					((volatile unsigned char *)(unsigned long)fx)[1] = 7;
+					v_fo = a[PG + 1] == 7;
+				}
+				fy = fx0;
+				int k_fn = mach_vm_map(t, &fy, PG, 0, 0, e, PG, 0, 3, 3, VM_INHERIT_COPY);
+				mach_vm_deallocate(t, fx0, PG);
+				ok = v_off && k_bs == KR_INVALID_ARGUMENT && k_bo == KR_INVALID_ARGUMENT && v_mask && v_fo && k_fn == KR_NO_SPACE;
+				mach_port_deallocate(t, e);
+			}
+			mach_vm_deallocate(t, base, 3 * PG);
+		}
+		vm_map_ok &= ok;
+	}
+	printf("vm_map_ok=%d\n", vm_map_ok);
+	fail |= !vm_map_ok;
+
+	/* 10. mach_vm_remap of our own region: shared and private, cur/max as the host reports (3/7 for a vm_allocate region) */
+	int vm_remap_ok = 0;
+	{
+		mach_u64 addr = 0, rs = 0, rc = 0, tmp = 0;
+		int cs = 9, xs = 9, cc = 9, xc = 9, ce = 0, xe = 0;
+		int k_n1 = mach_vm_remap(t, 0, 16384, 0, VM_FLAGS_ANYWHERE, t, 0, 0, &ce, &xe, VM_INHERIT_NONE);
+		int k_n2 = mach_vm_remap(t, &tmp, 16384, 0, VM_FLAGS_ANYWHERE, t, 0, 0, 0, &xe, VM_INHERIT_NONE);
+		int k_n3 = mach_vm_remap(t, &tmp, 16384, 0, VM_FLAGS_ANYWHERE, t, 0, 0, &ce, 0, VM_INHERIT_NONE);
+		if (k_n1 == KR_INVALID_ARGUMENT && k_n2 == KR_INVALID_ARGUMENT && k_n3 == KR_INVALID_ARGUMENT &&
+		    mach_vm_allocate(t, &addr, 16384, VM_FLAGS_ANYWHERE) == 0) {
+			volatile unsigned char *a = (volatile unsigned char *)(unsigned long)addr;
+			a[0] = 0x11;
+			int ks = mach_vm_remap(t, &rs, 16384, 0, VM_FLAGS_ANYWHERE, t, addr, 0, &cs, &xs, VM_INHERIT_NONE);
+			int kc = mach_vm_remap(t, &rc, 16384, 0, VM_FLAGS_ANYWHERE, t, addr, 1, &cc, &xc, VM_INHERIT_NONE);
+			volatile unsigned char *s = (volatile unsigned char *)(unsigned long)rs;
+			volatile unsigned char *c = (volatile unsigned char *)(unsigned long)rc;
+			int sem_ok2 = 0;
+			if (ks == 0 && kc == 0 && rs && rc && rs != addr && rc != addr && cs == 3 && xs == 7 && cc == 3 && xc == 7 &&
+			    s[0] == 0x11 && c[0] == 0x11) {
+				a[0] = 0x22;
+				int sh = s[0] == 0x22;
+				int priv1 = c[0] == 0x11;
+				c[0] = 0x66;
+				sem_ok2 = sh && priv1 && a[0] == 0x22 && s[0] == 0x22;
+			}
+			int k_bad = mach_vm_remap(t, &tmp, 16384, 0, VM_FLAGS_ANYWHERE, 0x7777u, addr, 1, &ce, &xe, VM_INHERIT_NONE);
+			int k_unm = mach_vm_remap(t, &tmp, 16384, 0, VM_FLAGS_ANYWHERE, t, 0x10, 1, &ce, &xe, VM_INHERIT_NONE);
+			/* COPY_SEND leaves our task right intact, so the cleanup through it must still work */
+			int k_d1 = rs ? mach_vm_deallocate(t, rs, 16384) : -1;
+			int k_d2 = rc ? mach_vm_deallocate(t, rc, 16384) : -1;
+			int k_d3 = mach_vm_deallocate(t, addr, 16384);
+			if (sem_ok2 && k_bad == KR_SEND_INVALID_RIGHT && k_unm == KR_INVALID_ADDRESS && !k_d1 && !k_d2 && !k_d3)
+				vm_remap_ok = 1;
+		}
+	}
+	/* remap mask, FIXED|OVERWRITE and a 64-bit size reach the kernel intact */
+	{
+		mach_u64 base = 0, r = 0, rf = 0;
+		int ok = 0, c = 9, x = 9;
+		if (mach_vm_allocate(t, &base, 3 * PG, VM_FLAGS_ANYWHERE) == 0) {
+			volatile unsigned char *a = (volatile unsigned char *)(unsigned long)base;
+			a[PG] = 2;
+			int k_mask = mach_vm_remap(t, &r, PG, 0xfffffffull, VM_FLAGS_ANYWHERE, t, base, 0, &c, &x, VM_INHERIT_NONE);
+			int v_mask = k_mask == 0 && (r & 0xfffffffull) == 0;
+			if (k_mask == 0) mach_vm_deallocate(t, r, PG);
+			mach_vm_allocate(t, &rf, PG, VM_FLAGS_ANYWHERE);
+			mach_u64 rf0 = rf;
+			int k_fo = mach_vm_remap(t, &rf, PG, 0, VM_FLAGS_OVERWRITE, t, base + PG, 0, &c, &x, VM_INHERIT_NONE);
+			int v_fo = 0;
+			if (k_fo == 0 && rf == rf0) {
+				((volatile unsigned char *)(unsigned long)rf)[1] = 7;
+				v_fo = a[PG + 1] == 7;
+			}
+			mach_vm_deallocate(t, rf0, PG);
+			r = 0;
+			int k_bs = mach_vm_remap(t, &r, 0x100000000ull + PG, 0, VM_FLAGS_ANYWHERE, t, base, 0, &c, &x, VM_INHERIT_NONE);
+			ok = v_mask && v_fo && k_bs == KR_INVALID_ADDRESS;
+			mach_vm_deallocate(t, base, 3 * PG);
+		}
+		vm_remap_ok &= ok;
+	}
+	printf("vm_remap_ok=%d\n", vm_remap_ok);
+	fail |= !vm_remap_ok;
 
 	printf("ALL_OK=%d\n", fail ? 0 : 1);
 	fflush(0);

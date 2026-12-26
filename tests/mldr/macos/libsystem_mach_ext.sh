@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
-# Release -O2 guest test for the 7 Mach APIs in private libSystem.B.dylib (raw and launcher
-# fallback modes), plus 9 strict mutation probes.
+# Release -O2 guest test for the 9 Mach APIs in private libSystem.B.dylib (raw and launcher
+# fallback modes), plus 31 strict mutation probes.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -69,7 +69,7 @@ run_mode() {
 		--run "$TM/launch" --root "$R" "$TM/dyld" "$R/app/mach_ext" > "$TM/$tag.out" 2> "$TM/$tag.err" || rc=$?
 }
 
-EXPECT=(vm_ok=1 notify_ok=1 host_sp_ok=1 host_notify_ok=1 mem_entry_ok=1 destroy_ok=1 sem_ok=1 thread_policy_ok=1 ALL_OK=1)
+EXPECT=(vm_ok=1 notify_ok=1 host_sp_ok=1 host_notify_ok=1 mem_entry_ok=1 destroy_ok=1 sem_ok=1 thread_policy_ok=1 vm_map_ok=1 vm_remap_ok=1 ALL_OK=1)
 check_all() {
 	local f="$1"
 	local kv
@@ -81,7 +81,20 @@ check_all() {
 echo "== raw mode"
 run_mode "$LS_OUT/libSystem.B.dylib" raw raw_ok
 [ "$rc" = 0 ] && check_all "$TM/raw_ok.out" || { echo "FAIL: raw rc=$rc" >&2; cat "$TM/raw_ok.out" "$TM/raw_ok.err" >&2; exit 4; }
-echo "  ok: raw mode (8/8 checks)"
+echo "  ok: raw mode (10/10 checks)"
+
+echo "== a launcher table that fails to parse stops the guest (exit 70, never a silent fallback)"
+sed 's/g_mach_ops.version = DARLING_MACH_HOST_OPS_VER;/g_mach_ops.version = DARLING_MACH_HOST_OPS_VER + 1;/' "$DYLD_DIR/launch.c" > "$TM/launch_badver.c"
+cmp -s "$TM/launch_badver.c" "$DYLD_DIR/launch.c" && { echo "FAIL: launch_badver changed nothing" >&2; exit 6; }
+clang "${CF[@]}" -I"$DYLD_DIR" -c "$TM/launch_badver.c" -o "$TM/launch_badver.o"
+clang -arch arm64 -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$TM/macho_map.o" "$TM/gmem.o" "$TM/launch_badver.o" -o "$TM/launch_badver"
+codesign -s - -f "$TM/launch_badver" 2> /dev/null
+rc=0
+bound env "GUEST_DARLING_MACH_MSG_MODE=auto" "$TM/machsrv" --allowlist "$MS/allowlist.txt" \
+	--run "$TM/launch_badver" --root "$R" "$TM/dyld" "$R/app/mach_ext" > "$TM/badver.out" 2> "$TM/badver.err" || rc=$?
+[ "$rc" = 70 ] && grep -q 'darling_mach_ops from launcher is invalid or a different version' "$TM/badver.out" "$TM/badver.err" ||
+	{ echo "FAIL: a version-mismatched launcher table gave rc=$rc without the message" >&2; cat "$TM/badver.out" "$TM/badver.err" >&2; exit 4; }
+echo "  ok: version-mismatched launcher table: rc=70 with the message"
 
 echo "== fallback mode with broken raw trap class (proves kobject MIG calls use g_host_ops)"
 fb_src="$MUT_BASE/fb_kcls_src"
@@ -101,15 +114,15 @@ PY
 MUSL="$MUSL" "$fb_src/build.sh" "$fb_src" "$fb_out" > "$MUT_BASE/fb_kcls.build" 2>&1 || { cat "$MUT_BASE/fb_kcls.build" >&2; exit 2; }
 run_mode "$fb_out/libSystem.B.dylib" fallback fb_ok
 [ "$rc" = 0 ] && check_all "$TM/fb_ok.out" || { echo "FAIL: fallback (kcls=0) rc=$rc" >&2; cat "$TM/fb_ok.out" "$TM/fb_ok.err" >&2; exit 4; }
-echo "  ok: fallback mode with MACH_CLASS_KOBJECT=0 (8/8 checks via host ops)"
+echo "  ok: fallback mode with MACH_CLASS_KOBJECT=0 (10/10 checks via host ops)"
 
-echo "== mutation probes (9 total)"
+echo "== mutation probes (31 total)"
 mutate_ls() {
 	local name="$1" mode="$2" needle="$3" repl="$4" want="$5"
 	local msrc="$MUT_BASE/${name}_src" mout="$MUT_BASE/${name}_out"
 	mkdir -p "$mout"
 	cp -R "$LIBSYS_DIR" "$msrc"
-	if [ "$name" = "kobj_no_fallback" ] || [ "$name" = "thread_policy_no_fallback" ]; then
+	if [ "$name" = "kobj_no_fallback" ] || [ "$name" = "thread_policy_no_fallback" ] || [ "$name" = "vm_map_no_fallback" ] || [ "$name" = "vm_remap_no_fallback" ] || [[ "$name" == *_fb ]]; then
 		python3 -I - "$msrc/mach_msg.h" <<'PY'
 import pathlib, sys
 p = pathlib.Path(sys.argv[1])
@@ -168,5 +181,74 @@ mutate_ls host_sp_bad_id raw 'MIG_HOST_GET_SPECIAL = 412,' 'MIG_HOST_GET_SPECIAL
 mutate_ls thread_policy_no_fallback fallback '	if (g_use_fallback && g_host_ops)
 		return g_host_ops->thread_policy_fn(thread, policy, base, count, 1);' '	if (0 && g_use_fallback && g_host_ops)
 		return g_host_ops->thread_policy_fn(thread, policy, base, count, 1);' 'SIGKILL'
+
+mutate_ls vm_map_bad_id raw '	MIG_VM_MAP = 4811,' '	MIG_VM_MAP = 4810,' 'vm_map_ok=0'
+mutate_ls vm_map_bad_disp raw '	m.body[3] = (mach_u32)MACH_DISP_COPY_SEND << 16;
+	m.body[4] = 0; m.body[5] = 1;
+	m.body[6] = (mach_u32)(*address & 0xffffffffu);' '	m.body[3] = (mach_u32)MACH_DISP_MOVE_SEND << 16;
+	m.body[4] = 0; m.body[5] = 1;
+	m.body[6] = (mach_u32)(*address & 0xffffffffu);' 'vm_map_ok=0'
+mutate_ls vm_map_field_swap raw '	m.body[15] = (mach_u32)copy;
+	m.body[16] = (mach_u32)cur;
+	m.body[17] = (mach_u32)max;
+	m.body[18] = (mach_u32)inheritance;' '	m.body[15] = (mach_u32)inheritance;
+	m.body[16] = (mach_u32)cur;
+	m.body[17] = (mach_u32)max;
+	m.body[18] = (mach_u32)copy;' 'vm_map_ok=0'
+mutate_ls vm_map_no_fallback fallback '	if (g_use_fallback && g_host_ops) {
+		uint64_t a = *address;' '	if (0 && g_use_fallback && g_host_ops) {
+		uint64_t a = *address;' 'SIGKILL'
+mutate_ls vm_remap_bad_id raw ' MIG_VM_REMAP = 4813,' ' MIG_VM_REMAP = 4812,' 'vm_remap_ok=0'
+mutate_ls vm_remap_bad_disp raw '	m.body[1] = src_task;
+	m.body[2] = 0;
+	m.body[3] = (mach_u32)MACH_DISP_COPY_SEND << 16;' '	m.body[1] = src_task;
+	m.body[2] = 0;
+	m.body[3] = (mach_u32)MACH_DISP_MAKE_ONCE << 16;' 'vm_remap_ok=0'
+mutate_ls vm_remap_field_swap raw '	m.body[15] = (mach_u32)copy;
+	m.body[16] = (mach_u32)inheritance;' '	m.body[15] = (mach_u32)inheritance;
+	m.body[16] = (mach_u32)copy;' 'vm_remap_ok=0'
+mutate_ls vm_remap_no_fallback fallback '	if (g_use_fallback && g_host_ops) {
+		uint64_t a = *target_address;' '	if (0 && g_use_fallback && g_host_ops) {
+		uint64_t a = *target_address;' 'SIGKILL'
+
+mutate_ls vm_map_offset_dropped raw '	m.body[13] = (mach_u32)(offset & 0xffffffffu); m.body[14] = (mach_u32)(offset >> 32);' '	m.body[13] = 0; m.body[14] = 0;' 'vm_map_ok=0'
+mutate_ls vm_map_size_trunc raw '	m.body[8] = (mach_u32)(size & 0xffffffffu); m.body[9] = (mach_u32)(size >> 32);
+	m.body[10] = (mach_u32)(mask & 0xffffffffu); m.body[11] = (mach_u32)(mask >> 32);
+	m.body[12] = (mach_u32)flags;
+	m.body[13] = (mach_u32)(offset' '	m.body[8] = (mach_u32)(size & 0xffffffffu); m.body[9] = 0;
+	m.body[10] = (mach_u32)(mask & 0xffffffffu); m.body[11] = (mach_u32)(mask >> 32);
+	m.body[12] = (mach_u32)flags;
+	m.body[13] = (mach_u32)(offset' 'vm_map_ok=0'
+mutate_ls vm_map_mask_zeroed raw '	m.body[10] = (mach_u32)(mask & 0xffffffffu); m.body[11] = (mach_u32)(mask >> 32);
+	m.body[12] = (mach_u32)flags;
+	m.body[13] = (mach_u32)(offset' '	m.body[10] = 0; m.body[11] = 0;
+	m.body[12] = (mach_u32)flags;
+	m.body[13] = (mach_u32)(offset' 'vm_map_ok=0'
+mutate_ls vm_map_flags_anywhere raw '	m.body[12] = (mach_u32)flags;
+	m.body[13] = (mach_u32)(offset' '	m.body[12] = 1u;
+	m.body[13] = (mach_u32)(offset' 'vm_map_ok=0'
+mutate_ls vm_remap_mask_zeroed raw '	m.body[10] = (mach_u32)(mask & 0xffffffffu); m.body[11] = (mach_u32)(mask >> 32);
+	m.body[12] = (mach_u32)flags;
+	m.body[13] = (mach_u32)(src_address' '	m.body[10] = 0; m.body[11] = 0;
+	m.body[12] = (mach_u32)flags;
+	m.body[13] = (mach_u32)(src_address' 'vm_remap_ok=0'
+mutate_ls vm_remap_size_trunc raw '	m.body[8] = (mach_u32)(size & 0xffffffffu); m.body[9] = (mach_u32)(size >> 32);
+	m.body[10] = (mach_u32)(mask & 0xffffffffu); m.body[11] = (mach_u32)(mask >> 32);
+	m.body[12] = (mach_u32)flags;
+	m.body[13] = (mach_u32)(src_address' '	m.body[8] = (mach_u32)(size & 0xffffffffu); m.body[9] = 0;
+	m.body[10] = (mach_u32)(mask & 0xffffffffu); m.body[11] = (mach_u32)(mask >> 32);
+	m.body[12] = (mach_u32)flags;
+	m.body[13] = (mach_u32)(src_address' 'vm_remap_ok=0'
+mutate_ls vm_remap_flags_anywhere raw '	m.body[12] = (mach_u32)flags;
+	m.body[13] = (mach_u32)(src_address' '	m.body[12] = 1u;
+	m.body[13] = (mach_u32)(src_address' 'vm_remap_ok=0'
+
+mutate_ls vm_map_offset_dropped_fb fallback 'mach_vm_map_fn(target, &a, size, mask, flags, object, offset, copy, cur, max, inheritance)' 'mach_vm_map_fn(target, &a, size, mask, flags, object, 0, copy, cur, max, inheritance)' 'vm_map_ok=0'
+mutate_ls vm_map_size_trunc_fb fallback 'mach_vm_map_fn(target, &a, size, mask, flags, object, offset, copy, cur, max, inheritance)' 'mach_vm_map_fn(target, &a, (uint32_t)size, mask, flags, object, offset, copy, cur, max, inheritance)' 'vm_map_ok=0'
+mutate_ls vm_map_mask_zeroed_fb fallback 'mach_vm_map_fn(target, &a, size, mask, flags, object, offset, copy, cur, max, inheritance)' 'mach_vm_map_fn(target, &a, size, 0, flags, object, offset, copy, cur, max, inheritance)' 'vm_map_ok=0'
+mutate_ls vm_map_flags_anywhere_fb fallback 'mach_vm_map_fn(target, &a, size, mask, flags, object, offset, copy, cur, max, inheritance)' 'mach_vm_map_fn(target, &a, size, mask, 1, object, offset, copy, cur, max, inheritance)' 'vm_map_ok=0'
+mutate_ls vm_remap_mask_zeroed_fb fallback 'mach_vm_remap_fn(target, &a, size, mask, flags, src_task, src_address, copy, &c, &x, inheritance)' 'mach_vm_remap_fn(target, &a, size, 0, flags, src_task, src_address, copy, &c, &x, inheritance)' 'vm_remap_ok=0'
+mutate_ls vm_remap_size_trunc_fb fallback 'mach_vm_remap_fn(target, &a, size, mask, flags, src_task, src_address, copy, &c, &x, inheritance)' 'mach_vm_remap_fn(target, &a, (uint32_t)size, mask, flags, src_task, src_address, copy, &c, &x, inheritance)' 'vm_remap_ok=0'
+mutate_ls vm_remap_flags_anywhere_fb fallback 'mach_vm_remap_fn(target, &a, size, mask, flags, src_task, src_address, copy, &c, &x, inheritance)' 'mach_vm_remap_fn(target, &a, size, mask, 1, src_task, src_address, copy, &c, &x, inheritance)' 'vm_remap_ok=0'
 
 echo "libsystem_mach_ext OK"
