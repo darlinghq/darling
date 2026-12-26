@@ -420,12 +420,12 @@ CALENDARFOUNDATION_EXPORT const double CalTimeInterval_OneDayInSeconds = 86400.0
 CALENDARFOUNDATION_EXPORT const double CalTimeInterval_OneHourInSeconds = 3600.0;
 CALENDARFOUNDATION_EXPORT const double CalTimeInterval_OneMinuteInSeconds = 60.0;
 CALENDARFOUNDATION_EXPORT const double CalTimeInterval_OneWeekInSeconds = 604800.0;
-CALENDARFOUNDATION_EXPORT const void *kAlarmStream = NULL;
-CALENDARFOUNDATION_EXPORT const void *kAlarmStreamDateKey = NULL;
+CALENDARFOUNDATION_EXPORT const char *const kAlarmStream = "com.apple.alarm";
+CALENDARFOUNDATION_EXPORT const char *const kAlarmStreamDateKey = "Date";
 CALENDARFOUNDATION_EXPORT const unsigned char kCalDateDistantFuture[32] = {0};
 CALENDARFOUNDATION_EXPORT const unsigned char kCalDateDistantPast[32] = {0};
 CALENDARFOUNDATION_EXPORT const unsigned char kCalDateInvalid[32] = {0};
-CALENDARFOUNDATION_EXPORT const unsigned char kCalDayStrings[64] = {0};
+CALENDARFOUNDATION_EXPORT const char *const kCalDayStrings[8] = {"SU", "MO", "TU", "WE", "TH", "FR", "SA"}; // GUESS: all but the first
 CALENDARFOUNDATION_EXPORT const unsigned char kCalRecurrenceByDayItemArrayCallbacks[64] = {0};
 CALENDARFOUNDATION_EXPORT const void *kCalTimeSensitiveIntervalForFocus = NULL;
 

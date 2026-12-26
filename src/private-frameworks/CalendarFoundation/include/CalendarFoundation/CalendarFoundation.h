@@ -412,12 +412,12 @@ CALENDARFOUNDATION_EXPORT extern const double CalTimeInterval_OneDayInSeconds;
 CALENDARFOUNDATION_EXPORT extern const double CalTimeInterval_OneHourInSeconds;
 CALENDARFOUNDATION_EXPORT extern const double CalTimeInterval_OneMinuteInSeconds;
 CALENDARFOUNDATION_EXPORT extern const double CalTimeInterval_OneWeekInSeconds;
-CALENDARFOUNDATION_EXPORT extern const void *kAlarmStream;
-CALENDARFOUNDATION_EXPORT extern const void *kAlarmStreamDateKey;
+CALENDARFOUNDATION_EXPORT extern const char *const kAlarmStream;
+CALENDARFOUNDATION_EXPORT extern const char *const kAlarmStreamDateKey;
 CALENDARFOUNDATION_EXPORT extern const unsigned char kCalDateDistantFuture[32];
 CALENDARFOUNDATION_EXPORT extern const unsigned char kCalDateDistantPast[32];
 CALENDARFOUNDATION_EXPORT extern const unsigned char kCalDateInvalid[32];
-CALENDARFOUNDATION_EXPORT extern const unsigned char kCalDayStrings[64];
+CALENDARFOUNDATION_EXPORT extern const char *const kCalDayStrings[8];
 CALENDARFOUNDATION_EXPORT extern const unsigned char kCalRecurrenceByDayItemArrayCallbacks[64];
 CALENDARFOUNDATION_EXPORT extern const void *kCalTimeSensitiveIntervalForFocus;
 
