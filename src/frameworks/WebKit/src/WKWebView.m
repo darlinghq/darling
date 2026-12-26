@@ -24,6 +24,17 @@
 #import "WKStubForwarding.h"
 
 // The new implementation is 64-bit only, like WebKit2 on macOS; the 32-bit slice keeps the stub.
+// QUIRK: the schemes WebKit handles itself. The documentation names no list; this is what
+// +[WKWebView handlesURLScheme:] answers YES for on macOS 10.14.4 and 26.7.3 (black box,
+// tier 2). Scheme names compare without case, although macOS says NO to "FTP" and "WS".
+// Test: tests/src/wkwebview_api.m.
+static BOOL handlesURLScheme(NSString *urlScheme) {
+    NSString *lower = [urlScheme lowercaseString];
+    return lower != nil && [[NSArray arrayWithObjects:@"http", @"https", @"file", @"data", @"about",
+        @"blob", @"javascript", @"ftp", @"ws", @"wss", @"applewebdata", @"webkit-fake-url",
+        @"safari-extension", nil] containsObject:lower];
+}
+
 #if __LP64__
 
 static Class <WKWebViewBackend> gBackendClass;
@@ -66,18 +77,7 @@ static Class <WKWebViewBackend> gBackendClass;
 }
 
 + (BOOL)handlesURLScheme:(NSString *)urlScheme {
-    if (!urlScheme) {
-        return NO;
-    }
-    NSString *lower = [urlScheme lowercaseString];
-    return [lower isEqualToString:@"http"] ||
-           [lower isEqualToString:@"https"] ||
-           [lower isEqualToString:@"file"] ||
-           [lower isEqualToString:@"data"] ||
-           [lower isEqualToString:@"about"] ||
-           [lower isEqualToString:@"blob"] ||
-           [lower isEqualToString:@"javascript"] ||
-           [lower isEqualToString:@"ftp"];
+    return handlesURLScheme(urlScheme);
 }
 
 - (instancetype)initWithFrame:(NSRect)frame configuration:(WKWebViewConfiguration *)configuration {
@@ -406,18 +406,7 @@ static Class <WKWebViewBackend> gBackendClass;
 }
 
 + (BOOL)handlesURLScheme:(NSString *)urlScheme {
-    if (!urlScheme) {
-        return NO;
-    }
-    NSString *lower = [urlScheme lowercaseString];
-    return [lower isEqualToString:@"http"] ||
-           [lower isEqualToString:@"https"] ||
-           [lower isEqualToString:@"file"] ||
-           [lower isEqualToString:@"data"] ||
-           [lower isEqualToString:@"about"] ||
-           [lower isEqualToString:@"blob"] ||
-           [lower isEqualToString:@"javascript"] ||
-           [lower isEqualToString:@"ftp"];
+    return handlesURLScheme(urlScheme);
 }
 
 - (WKRWebViewState *)_state {

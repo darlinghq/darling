@@ -23,12 +23,9 @@
 // The new implementation is 64-bit only, like WebKit2 on macOS; the 32-bit slice keeps the stub.
 #if __LP64__
 
-@interface WKPreferences ()
-@property (nonatomic) BOOL allowFileAccessFromFileURLs;
-@property (nonatomic) BOOL allowUniversalAccessFromFileURLs;
-@end
-
-@implementation WKPreferences
+@implementation WKPreferences {
+    BOOL _allowFileAccess;
+}
 
 @synthesize minimumFontSize = _minimumFontSize;
 @synthesize javaScriptCanOpenWindowsAutomatically = _javaScriptCanOpenWindowsAutomatically;
@@ -38,8 +35,6 @@
 @synthesize siteSpecificQuirksModeEnabled = _siteSpecificQuirksModeEnabled;
 @synthesize textInteractionEnabled = _textInteractionEnabled;
 @synthesize elementFullscreenEnabled = _elementFullscreenEnabled;
-@synthesize allowFileAccessFromFileURLs = _allowFileAccessFromFileURLs;
-@synthesize allowUniversalAccessFromFileURLs = _allowUniversalAccessFromFileURLs;
 
 - (instancetype)init {
     if ((self = [super init])) {
@@ -51,6 +46,11 @@
     }
     return self;
 }
+
+// Programs reach this by key-value coding, as "allowFileAccessFromFileURLs"; on macOS only
+// the underscored accessors exist. The value is only stored: the renderer is not told.
+- (BOOL)_allowFileAccessFromFileURLs { return _allowFileAccess; }
+- (void)_setAllowFileAccessFromFileURLs:(BOOL)flag { _allowFileAccess = flag; }
 
 WK_FORWARD_UNIMPLEMENTED_SELECTORS
 
@@ -64,7 +64,7 @@ WK_FORWARD_UNIMPLEMENTED_SELECTORS
 #pragma clang diagnostic ignored "-Wincomplete-implementation"
 #import <objc/runtime.h>
 
-static char kMinimumFontSize, kWindows, kJavaScript, kTabFocus, kAllowFileAccess, kAllowUniversalAccess;
+static char kMinimumFontSize, kWindows, kJavaScript, kTabFocus, kAllowFileAccess;
 
 static void setFlag(id object, const void *key, BOOL value) {
     objc_setAssociatedObject(object, key, [NSNumber numberWithBool:value], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -90,10 +90,9 @@ static void setFlag(id object, const void *key, BOOL value) {
 - (void)setJavaScriptEnabled:(BOOL)flag { setFlag(self, &kJavaScript, flag); }
 - (BOOL)tabFocusesLinks { return [objc_getAssociatedObject(self, &kTabFocus) boolValue]; }
 - (void)setTabFocusesLinks:(BOOL)flag { setFlag(self, &kTabFocus, flag); }
-- (BOOL)allowFileAccessFromFileURLs { return [objc_getAssociatedObject(self, &kAllowFileAccess) boolValue]; }
-- (void)setAllowFileAccessFromFileURLs:(BOOL)flag { setFlag(self, &kAllowFileAccess, flag); }
-- (BOOL)allowUniversalAccessFromFileURLs { return [objc_getAssociatedObject(self, &kAllowUniversalAccess) boolValue]; }
-- (void)setAllowUniversalAccessFromFileURLs:(BOOL)flag { setFlag(self, &kAllowUniversalAccess, flag); }
+// Only stored, see above.
+- (BOOL)_allowFileAccessFromFileURLs { return [objc_getAssociatedObject(self, &kAllowFileAccess) boolValue]; }
+- (void)_setAllowFileAccessFromFileURLs:(BOOL)flag { setFlag(self, &kAllowFileAccess, flag); }
 
 WK_FORWARD_UNIMPLEMENTED_SELECTORS
 
