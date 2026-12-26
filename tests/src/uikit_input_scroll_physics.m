@@ -11,12 +11,23 @@
 	int moves;
 	CGFloat lowest, target, velocity;
 	BOOL draggingWhileDecelerating;
+	/* An animated change to measureTo, from the moment measureStart on. */
+	NSTimeInterval measureStart, took;
+	CGFloat measureTo, last;
+	BOOL passedThrough, strayed;
+	int ticks;
 }
 @end
 @implementation Scrolls
 - (void)scrollViewDidScroll:(UIScrollView *)view
 {
 	moves++;
+	if (measureStart > 0) {
+		CGFloat y = view.contentOffset.y;
+		strayed = strayed || y < last || y > measureTo;
+		passedThrough = passedThrough || (y > 0 && y < measureTo);
+		last = y;
+	}
 	lowest = MIN(lowest, view.contentOffset.y);
 	if (view.decelerating && view.dragging)
 		draggingWhileDecelerating = YES;
@@ -30,8 +41,28 @@
 - (void)scrollViewDidEndDragging:(UIScrollView *)view willDecelerate:(BOOL)decelerate { [trace appendFormat:@"end%d ", decelerate]; }
 - (void)scrollViewWillBeginDecelerating:(UIScrollView *)view { [trace appendString:@"decelerate "]; }
 - (void)scrollViewDidEndDecelerating:(UIScrollView *)view { [trace appendString:@"decelerated "]; }
-- (void)scrollViewDidEndScrollingAnimation:(UIScrollView *)view { [trace appendString:@"animated "]; }
+- (void)scrollViewDidEndScrollingAnimation:(UIScrollView *)view
+{
+	took = [NSDate timeIntervalSinceReferenceDate] - measureStart;
+	[trace appendString:@"animated "];
+}
+/* A timer of the animation's rate: it shows whether the run loop had time for frames. */
+- (void)tick:(NSTimer *)timer
+{
+	if ([NSDate timeIntervalSinceReferenceDate] - measureStart < 0.2)
+		ticks++;
+}
 @end
+
+/* Waits until the condition, read on the main thread, holds; late frames and layouts only take longer. */
+static void waitUntil(BOOL (^condition)(void))
+{
+	__block BOOL holds = NO;
+	for (int i = 0; i < 200 && !holds; i++) {
+		pause_(0.05);
+		M(holds = condition(););
+	}
+}
 
 static void runTest(void)
 {
@@ -45,10 +76,19 @@ static void runTest(void)
 	  [testWindow.rootViewController.view addSubview:scroll];);
 	pause_(0.5);
 
-	/* An animated change takes some frames and then tells the delegate. */
-	M([scroll setContentOffset:CGPointMake(0, 500) animated:YES]; CHECK(scroll.contentOffset.y == 0););
-	pause_(1);
-	M(CHECK(scroll.contentOffset.y == 500); CHECK(scrolls->moves > 2););
+	/* An animated change takes its time, goes through the offsets between and then tells the delegate. */
+	__block NSTimer *frames;
+	M(scrolls->measureTo = 500;
+	  scrolls->measureStart = [NSDate timeIntervalSinceReferenceDate];
+	  [scroll setContentOffset:CGPointMake(0, 500) animated:YES]; CHECK(scroll.contentOffset.y == 0);
+	  frames = [NSTimer timerWithTimeInterval:1.0 / 60 target:scrolls selector:@selector(tick:) userInfo:nil repeats:YES];
+	  [[NSRunLoop mainRunLoop] addTimer:frames forMode:NSRunLoopCommonModes];);
+	waitUntil(^{ return (BOOL)(scrolls->took > 0); });
+	M([frames invalidate];
+	  CHECK(scroll.contentOffset.y == 500); CHECK(!scrolls->strayed); CHECK(scrolls->took >= 0.25);
+	  /* A run loop that had two frames early on gave the animation one; a slower one may only see its end. */
+	  CHECK(scrolls->passedThrough || scrolls->ticks < 2);
+	  scrolls->measureStart = 0;);
 	EXPECT(scrolls->trace, @"animated ");
 	M(scroll.contentOffset = CGPointZero; [scrolls->trace setString:@""];);
 
@@ -72,8 +112,11 @@ static void runTest(void)
 	/* The content is inset by the safe area, and content at the top stays there. */
 	M(scroll.contentOffset = CGPointZero;
 	  scroll.frame = testWindow.rootViewController.view.bounds;
+	  /* The window system may resize the window late; the insets are those of a view that fills it. */
+	  scroll.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
 	  testWindow.rootViewController.additionalSafeAreaInsets = UIEdgeInsetsMake(30, 0, 20, 0););
-	pause_(0.5);
+	waitUntil(^{ return (BOOL)(scroll.adjustedContentInset.top == 30 && scroll.adjustedContentInset.bottom == 20
+		&& scroll.contentOffset.y == -30); });
 	M(CHECK(scroll.adjustedContentInset.top == 30); CHECK(scroll.adjustedContentInset.bottom == 20);
 	  CHECK(scroll.contentOffset.y == -30););
 	/* The insets follow from where the scroll view lies in its superview: say where when they are wrong. */
