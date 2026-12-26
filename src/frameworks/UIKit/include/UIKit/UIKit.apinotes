@@ -5,6 +5,36 @@ Classes:
   SwiftName: __UICornerConfiguration
 - Name: UICornerRadius
   SwiftName: __UICornerRadius
+- Name: UIShape
+  SwiftName: __UIShape
+- Name: UIResolvedShape
+  SwiftName: __UIResolvedShape
+- Name: UIShapeResolutionContext
+  SwiftName: __UIShapeResolutionContext
+- Name: UIHoverHighlightEffect
+  SwiftName: __UIHoverHighlightEffect
+- Name: UIHoverLiftEffect
+  SwiftName: __UIHoverLiftEffect
+- Name: UIHoverAutomaticEffect
+  SwiftName: __UIHoverAutomaticEffect
+- Name: UIHoverStyle
+  Methods:
+  - Selector: "styleWithEffect:shape:"
+    MethodKind: Class
+    SwiftPrivate: true
+  - Selector: "styleWithShape:"
+    MethodKind: Class
+    SwiftPrivate: true
+  - Selector: "automaticStyle"
+    MethodKind: Class
+    SwiftPrivate: true
+  Properties:
+  - Name: effect
+    PropertyKind: Instance
+    SwiftPrivate: true
+  - Name: shape
+    PropertyKind: Instance
+    SwiftPrivate: true
 - Name: UIShadowProperties
   SwiftName: __UIShadowProperties
 - Name: UITraitUserInterfaceIdiom
@@ -186,6 +216,10 @@ Classes:
     PropertyKind: Instance
     SwiftPrivate: true
 Protocols:
+- Name: UIShapeProvider
+  SwiftName: __UIShapeProvider
+- Name: UIHoverEffect
+  SwiftName: __UIHoverEffect
 - Name: UIConfigurationState
   SwiftName: __UIConfigurationState
 - Name: UIMutableTraits
