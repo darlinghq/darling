@@ -27,6 +27,7 @@
 
 #import <UniformTypeIdentifiers/UTType.h>
 #include <CoreServices/CoreServices.h>
+#include <dispatch/dispatch.h>
 
 // Not in the public LaunchServices headers; CoreServices exports it (also on macOS).
 extern CFArrayRef UTTypeCopyParentIdentifiers(CFStringRef uti);
@@ -121,6 +122,18 @@ static UTType *UTTypeLookup(NSString *identifier, BOOL allowUndeclared)
 + (UTType *)typeWithIdentifier:(NSString *)identifier
 {
 	return UTTypeLookup(identifier, NO);
+}
+
+// Private selector observed in a runtime exception (System Information); kept out of the public header.
+// QUIRK: returns the generic com.apple.mac declared type rather than probing a specific hardware model UTI.
++ (UTType *)_typeOfCurrentDevice
+{
+	static UTType *currentDevice = nil;
+	static dispatch_once_t onceToken;
+	dispatch_once(&onceToken, ^{
+		currentDevice = [[UTType alloc] _initWithIdentifier: @"com.apple.mac" kind: UTTypeKindDeclared];
+	});
+	return currentDevice;
 }
 
 + (NSArray<UTType *> *)typesWithTag:(NSString *)tag tagClass:(NSString *)tagClass conformingToType:(UTType *)supertype
