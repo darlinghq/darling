@@ -10,6 +10,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 endif()
 # The repository root is found from this file, so that a small project can include this directory (the 68k engine's tests do).
 get_filename_component(CLASSIC_ROOT ${CMAKE_CURRENT_LIST_DIR}/../../../.. ABSOLUTE)
+include(${CLASSIC_ROOT}/cmake/write_if_different.cmake)
 
 set(CLASSIC_DEFS ${CLASSIC_ROOT}/src/external/multiversal/defs)
 if(NOT EXISTS ${CLASSIC_DEFS})
@@ -278,7 +279,7 @@ add_test(NAME classic_zone COMMAND test_classic_zone)
 # The decoder of classic QuickDraw region data (QD's QDClassicRegion.h).
 add_executable(test_classic_region ${CLASSIC_TESTS}/check_classic_region.c)
 target_compile_options(test_classic_region PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
-target_include_directories(test_classic_region PRIVATE ${CMAKE_SOURCE_DIR}/src/frameworks/ApplicationServices/QD/src)
+target_include_directories(test_classic_region PRIVATE ${CLASSIC_ROOT}/src/frameworks/ApplicationServices/QD/src)
 add_test(NAME classic_region COMMAND test_classic_region)
 
 # The Memory Manager over the SIZE partition and the low-memory mirror (plan task M3s), on a mock of the Carbon calls.
@@ -389,30 +390,13 @@ target_link_libraries(test_classic_windows PRIVATE classic_glue classic_grafport
 add_test(NAME classic_windows COMMAND test_classic_windows)
 
 # The classic 68k launcher back end (plan task L5, first half). In a combined configure cfm_front already exists
-# (src/libpef/tests, without cfm_classic_stub); in a standalone build of this directory we compile the front-end core here.
+# (src/libpef/tests, without cfm_classic_stub).
 set(CLASSIC_CFM_DIR ${CLASSIC_ROOT}/src/frameworks/Carbon/LaunchCFMApp)
-if(TARGET cfm_front)
-	set(CLASSIC_CFM_LIB cfm_front)
-else()
-	set(CLASSIC_PEF_DIR ${CLASSIC_ROOT}/src/libpef)
-	add_library(classic_cfm_core STATIC
-		${CLASSIC_PEF_DIR}/pef.c ${CLASSIC_PEF_DIR}/pef_pidata.c ${CLASSIC_PEF_DIR}/pef_loader.c
-		${CLASSIC_PEF_DIR}/pef_reloc.c ${CLASSIC_PEF_DIR}/pef_prepare.c ${CLASSIC_PEF_DIR}/pef_exports.c
-		${CLASSIC_CFM_DIR}/cfm_status.c ${CLASSIC_CFM_DIR}/cfm_layout.c ${CLASSIC_CFM_DIR}/cfm_resolve.c
-		${CLASSIC_CFM_DIR}/cfm_fragments.c ${CLASSIC_CFM_DIR}/cfm_fragments_carbon.c ${CLASSIC_CFM_DIR}/cfm_libmap.c
-		${CLASSIC_CFM_DIR}/cfm_qd.c ${CLASSIC_CFM_DIR}/cfm_bridge.c ${CLASSIC_CFM_DIR}/cfm_stdclib.c
-		${CLASSIC_CFM_DIR}/cfm_launch.c ${CLASSIC_CFM_DIR}/cfm_run.c ${CLASSIC_CFM_DIR}/cfm_upp.c
-		${CLASSIC_CFM_DIR}/cfm_codepool.c ${CLASSIC_CFM_DIR}/cfm_gate.c ${CLASSIC_CFM_DIR}/cfm_native.c
-		${CLASSIC_CFM_DIR}/cfm_adapt.c ${CLASSIC_CFM_DIR}/cfm_mixedmode.c ${CLASSIC_CFM_DIR}/cfm_host_posix.c
-		${CLASSIC_CFM_DIR}/cfm_initblock.c ${CLASSIC_CFM_DIR}/cfm_file.c ${CLASSIC_CFM_DIR}/cfm_main.c
-		${CLASSIC_CFM_DIR}/cfm_resfork.c ${CLASSIC_CFM_DIR}/cfm_resource.c)
-	target_include_directories(classic_cfm_core PUBLIC ${CLASSIC_PEF_DIR}/include ${CLASSIC_CFM_DIR}
-		${CLASSIC_ROOT}/src/frameworks/CoreServices/src/CarbonCore ${CMAKE_CURRENT_SOURCE_DIR})
-	target_compile_options(classic_cfm_core PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion -pthread)
-	target_link_options(classic_cfm_core PUBLIC -pthread)
-	target_link_libraries(classic_cfm_core PUBLIC ${CMAKE_DL_LIBS})
-	set(CLASSIC_CFM_LIB classic_cfm_core)
+if(NOT TARGET cfm_front)
+	# This directory configured on its own: the launcher's core comes from src/libpef/tests, as in the main build
+	add_subdirectory(${CLASSIC_ROOT}/src/libpef/tests ${CMAKE_CURRENT_BINARY_DIR}/pef-tests)
 endif()
+set(CLASSIC_CFM_LIB cfm_front)
 
 # The host adapter that prepares a CFM-68K container over a classic image (plan task C3).
 # classic_mm.c includes the generated AppearanceLib and NavigationLib imports: their thunk pools and cg_ptr are classic_glue's, and the late-bound wrappers

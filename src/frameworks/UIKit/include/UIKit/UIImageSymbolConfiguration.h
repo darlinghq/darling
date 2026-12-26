@@ -109,9 +109,11 @@ UIKIT_EXTERN CGFloat UIFontWeightForImageSymbolWeight(UIImageSymbolWeight symbol
 
 /* System symbols are drawn with Darling's replacement glyphs. */
 @interface UIImage (UISymbolImages)
-+ (nullable UIImage *)systemImageNamed:(NSString *)name;
-+ (nullable UIImage *)systemImageNamed:(NSString *)name withConfiguration:(nullable UIImageConfiguration *)configuration;
-+ (nullable UIImage *)systemImageNamed:(NSString *)name compatibleWithTraitCollection:(nullable UITraitCollection *)traitCollection;
++ (nullable UIImage *)systemImageNamed:(NSString *)name NS_SWIFT_NAME(init(systemName:));
++ (nullable UIImage *)systemImageNamed:(NSString *)name withConfiguration:(nullable UIImageConfiguration *)configuration
+    NS_SWIFT_NAME(init(systemName:withConfiguration:));
++ (nullable UIImage *)systemImageNamed:(NSString *)name compatibleWithTraitCollection:(nullable UITraitCollection *)traitCollection
+    NS_SWIFT_NAME(init(systemName:compatibleWith:));
 @property (nonatomic, readonly, getter=isSymbolImage) BOOL symbolImage;
 @property (nonatomic, readonly) UIImageRenderingMode renderingMode;
 @property (nullable, nonatomic, readonly, copy) UIImageConfiguration *configuration;

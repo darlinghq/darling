@@ -32,6 +32,7 @@
 #include "qt_movie_internal.h"
 #include "qt_mov_probe.h"
 #include "qt_mov_writer.h"
+#include "qt_sound_import.h"
 #include "qt_edits.h"
 #include "qt_music_player.h"
 #include "qt_sound_player.h"
@@ -61,6 +62,7 @@ struct MovieTrackStorage {
     struct MediaType *media_handle;
     void *pcm;
     struct qt_mov_pcm_info pcm_info;
+    Boolean imported;        /* from a sound file */
     OSType handler_manufacturer;
     unsigned char handler_name[256];
     Boolean enabled;
@@ -709,16 +711,30 @@ static OSErr copy_pcm_description(struct MovieTrackStorage *track,
 
     const struct qt_mov_pcm_info *info = &track->pcm_info;
 
-    SoundDescription description = {0};
-    description.descSize = sizeof(description);
-    description.dataFormat = info->format;
-    description.dataRefIndex = 1;
-    description.numChannels = (SInt16)info->channels;
-    description.sampleSize = (SInt16)info->bits_per_sample;
-    description.sampleRate = info->rate ? info->rate : info->sample_rate << 16;
+    /* An imported sound has a version 1 description, with the compression ID
+     * that goes with it (observed on macOS 10.14.4, i386; test:
+     * quicktime_sound_import). */
+    SoundDescriptionV1 description = {{0}};
+    SoundDescription *d = &description.desc;
+    long size = track->imported ? sizeof(description) : sizeof(*d);
 
-    return PtrToXHand(&description, (Handle)output,
-                      sizeof(description));
+    d->descSize = (SInt32)size;
+    d->dataFormat = info->format;
+    d->dataRefIndex = 1;
+    d->numChannels = (SInt16)info->channels;
+    d->sampleSize = (SInt16)info->bits_per_sample;
+    d->sampleRate = info->rate ? info->rate : info->sample_rate << 16;
+    if (track->imported) {
+        d->version = 1;
+        d->compressionID = fixedCompression;
+        description.bytesPerSample = info->bits_per_sample / 8;
+        description.samplesPerPacket = 1;
+        description.bytesPerPacket = description.bytesPerSample;
+        description.bytesPerFrame = description.bytesPerSample *
+                                    info->channels;
+    }
+
+    return PtrToXHand(&description, (Handle)output, size);
 }
 
 /* The movie that owns a track, by identity. */
@@ -5730,6 +5746,15 @@ OSErr GetMediaSample(Media media, Handle dataOut,
     if (!track)
         return movies_error;
 
+    /* A call that fails gives no samples: programs read until the count is 0.
+     * Observed on macOS 10.14.4 (i386), as the error for a time outside the
+     * media. Test: quicktime_sound_import */
+    if (size) *size = 0;
+    if (durationPerSample) *durationPerSample = 0;
+    if (sampleDescriptionIndex) *sampleDescriptionIndex = 0;
+    if (numberOfSamples) *numberOfSamples = 0;
+    if (sampleFlags) *sampleFlags = 0;
+
     if (!dataOut || maxSizeToGrow < 0 || maxNumberOfSamples < 0 ||
         (Handle)sampleDescriptionH == dataOut)
         return movies_error = paramErr;
@@ -5738,7 +5763,7 @@ OSErr GetMediaSample(Media media, Handle dataOut,
 
     const struct qt_mov_pcm_info *info = &track->pcm_info;
     if (time < 0 || (uint32_t)time >= info->frame_count)
-        return movies_error = timeNotInMedia;
+        return movies_error = invalidTime;
 
     if ((info->channels != 1 && info->channels != 2) ||
         !((info->format == 0x72617720 && info->bits_per_sample == 8) ||
@@ -15307,11 +15332,44 @@ static OSErr read_resource_file_data(short resRefNum, void **data,
     return err;
 }
 
-/* A movie stored in the data fork. */
-static OSErr load_data_fork_movie(Movie *m, short flags, void *data,
-                                  size_t size, short *resId, Str255 resName)
+/* A sound file, which becomes a movie with one sound track; the error given
+ * for a file of another kind. */
+static OSErr import_sound_file(Movie *m, short flags, FSIORefNum fork,
+                               const void *data, size_t size, OSErr error)
+{
+    uint8_t *image = NULL;
+    size_t image_size = 0;
+    OSType type;
+    FSRef ref;
+
+    if (FSGetForkCBInfo(fork, 0, NULL, NULL, NULL, &ref, NULL) != noErr ||
+        !(type = qt_sound_import_type(&ref)))
+        return error;
+
+    error = qt_sound_import(type, data, size, &image, &image_size);
+    if (error == noErr && image) {
+        error = load_movie(m, flags, image, image_size, NULL, 0);
+        if (error == noErr)
+            (*movie_slot(*m))->tracks[0]->imported = true;
+    } else if (error == noErr) {
+        *m = movie_new(600, 0);
+        error = *m ? noErr : movies_error;
+        if (*m)
+            (*movie_slot(*m))->active = (flags & newMovieActive) != 0;
+    }
+    free(image);
+    return error;
+}
+
+/* A movie stored in the data fork, or a sound file. */
+static OSErr load_data_fork_movie(Movie *m, short flags, FSIORefNum fork,
+                                  void *data, size_t size, short *resId,
+                                  Str255 resName)
 {
     OSErr err = load_movie(m, flags, data, size, NULL, 0);
+
+    if (err == noMovieFound || err == badPublicMovieAtom)
+        return import_sound_file(m, flags, fork, data, size, err);
 
     if (err == noErr) {
         if (resId)
@@ -15408,16 +15466,16 @@ OSErr NewMovieFromFile(Movie *theMovie, short resRefNum,
         if (err == noErr && !found) {
             err = read_resource_file_data(resRefNum, &data, &size);
             if (err == noErr)
-                err = load_data_fork_movie(theMovie, newMovieFlags, data, size,
-                                           resId, resName);
+                err = load_data_fork_movie(theMovie, newMovieFlags, resRefNum,
+                                           data, size, resId, resName);
         }
     } else if (wanted != 0 && wanted != movieInDataForkResID) {
         err = unimpErr;
     } else {
         err = read_data_fork(resRefNum, &data, &size);
         if (err == noErr)
-            err = load_data_fork_movie(theMovie, newMovieFlags, data, size,
-                                       resId, resName);
+            err = load_data_fork_movie(theMovie, newMovieFlags, resRefNum,
+                                       data, size, resId, resName);
     }
     free(data);
     if (err == noErr && dataRefWasChanged)
@@ -16160,6 +16218,7 @@ static OSErr open_resource_fork(const FSRef *ref,
                                 ResFileRefNum *refNum)
 {
     OSErr err;
+    ResFileRefNum current = CurResFile();
 
     /* A write-only resource file is opened without its resource map, so
      * every writing permission reads and writes. */
@@ -16171,6 +16230,9 @@ static OSErr open_resource_fork(const FSRef *ref,
     if (permission == fsCurPerm && err != noErr && err != eofErr)
         err = FSOpenResourceFile(ref, name->length, name->unicode,
                                  fsRdPerm, refNum);
+    /* The program's current resource file stays the current one. */
+    if (err == noErr)
+        UseResFile(current);
     return err;
 }
 

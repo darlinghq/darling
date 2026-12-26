@@ -120,6 +120,18 @@ void QDPixelsDispose(Ptr pixels) {
 		_RecordDisposePtr(pixels);
 }
 
+// The color table of a world of 1, 2, 4 or 8 bits: a copy of the program's, or without one the standard table of the depth: black and white
+// at 1 bit, the 16 colors at 4 bits, 256 at 8; a world of 2 bits has the 4 grays (Imaging With QuickDraw, "Color Tables": the standard
+// tables)
+static CTabHandle newWorldTable(CTabHandle cTable, short pixelSize) {
+	CTabHandle standard = cTable ? NULL : GetCTable(pixelSize == 2 ? 34 : pixelSize);
+	CTabHandle table = QDCopyColorTable(cTable ? cTable : standard);
+
+	if (standard)
+		DisposeCTable(standard);
+	return table;
+}
+
 // Sets up the port record `port`, which is zeroed storage, as the offscreen world NewGWorld describes; the pixels are
 // allocated here. On failure nothing is left allocated, and the storage stays the caller's.
 static QDErr portSetup(struct QDPort *port, short PixelDepth, const Rect *boundsRect, CTabHandle cTable,
@@ -197,12 +209,7 @@ static QDErr portSetup(struct QDPort *port, short PixelDepth, const Rect *bounds
 		pm->pmTable = display.pmTable;
 	} else if (indexed) {
 		pm->pixelFormat = pixelSize;
-		// the standard table of the depth: black and white at 1 bit, the 16 colors at 4 bits, 256 at 8; a world of 2 bits has
-		// the 4 grays (Imaging With QuickDraw, "Color Tables": the standard tables)
-		CTabHandle standard = cTable ? NULL : GetCTable(pixelSize == 2 ? 34 : pixelSize);
-		port->ownedTable = QDCopyColorTable(cTable ? cTable : standard);
-		if (standard)
-			DisposeCTable(standard);
+		port->ownedTable = newWorldTable(cTable, pixelSize);
 		if (port->ownedTable == NULL) {
 			QDPortFreePixels(port);
 			port->pixels = NULL;
@@ -302,8 +309,10 @@ size_t _QDPortStorageSize(void) {
 }
 
 // A port over memory of the caller, which stays the caller's: the pixels are never freed, and nothing is cleared.
-// The formats are 32-bit ARGB (the alpha first in memory), 32-bit BGRA, 16-bit 1-5-5-5 big-endian and 8-bit
-// gray, in which 0 is white. Rows have the length rowBytes, which can be any length that holds a row; the buffer
+// The formats are 32-bit ARGB (the alpha first in memory), 32-bit BGRA, 16-bit 1-5-5-5 big-endian, 8-bit
+// gray, in which 0 is white, and 1, 2, 4 and 8-bit indices into the color table cTable (copied; the standard table of the depth when it is
+// NULL). As NewGWorld does with depth 24, k24RGBPixelFormat gives 32-bit pixels with three components (the results for the indexed formats
+// and this one: black-box observation on Mac OS X 10.14.4 i386, tier 2; test: tests/src/qd_gworld_from_ptr_indexed.c). Rows have the length rowBytes, which can be any length that holds a row; the buffer
 // has to hold the rows of the bounds. Other formats are cDepthErr. Drawing into an 8-bit gray port converts the
 // colors to luminance (QuickDraw drawing only: there is no Quartz context for such a port, see QDBeginCGContext).
 // Reference: QuickDraw's offscreen graphics worlds (QDOffscreen.h).
@@ -319,16 +328,26 @@ QDErr NewGWorldFromPtr(GWorldPtr *offscreenGWorld, UInt32 PixelFormat, const Rec
 		case k32ARGBPixelFormat: case k32BGRAPixelFormat: pixelSize = 32; break;
 		case k16BE555PixelFormat: case k16LE555PixelFormat: pixelSize = 16; break;
 		case k8IndexedGrayPixelFormat: pixelSize = 8; break;
+		case 24: pixelSize = 32; break;
+		case 1: case 2: case 4: case 8: pixelSize = (short) PixelFormat; break;
 		default: return gQDError = cDepthErr;
 	}
 	size_t width = (size_t) (boundsRect->right - boundsRect->left);
 	size_t height = (size_t) (boundsRect->bottom - boundsRect->top);
-	if ((size_t) rowBytes < width * (pixelSize / 8))
+	if ((size_t) rowBytes < (width * pixelSize + 7) / 8)
 		return gQDError = paramErr;
 
 	struct QDPort *port = _RecordNewPtr(sizeof(struct QDPort));
 	if (port == NULL)
 		return gQDError = cNoMemErr;
+	if (PixelFormat <= 8) {
+		port->ownedTable = newWorldTable(cTable, pixelSize);
+		if (port->ownedTable == NULL) {
+			_RecordDisposePtr(port);
+			return gQDError = cNoMemErr;
+		}
+		port->pixMap.pmTable = port->ownedTable;
+	}
 	port->length = (size_t) rowBytes * height;
 	port->pixels = newBuffer;
 	port->ownsPixels = false;
@@ -342,11 +361,11 @@ QDErr NewGWorldFromPtr(GWorldPtr *offscreenGWorld, UInt32 PixelFormat, const Rec
 	pm->pmVersion = 1;
 	pm->hRes = 72 << 16;
 	pm->vRes = 72 << 16;
-	pm->pixelType = pixelSize == 8 ? 0 : kQDRGBDirect;
+	pm->pixelType = pixelSize <= 8 ? 0 : kQDRGBDirect;
 	pm->pixelSize = pixelSize;
-	pm->cmpCount = pixelSize == 8 ? 1 : (pixelSize == 16 ? 3 : 4);
-	pm->cmpSize = pixelSize == 16 ? 5 : 8;
-	pm->pixelFormat = PixelFormat;
+	pm->cmpCount = pixelSize <= 8 ? 1 : (pixelSize == 16 || PixelFormat == 24 ? 3 : 4);
+	pm->cmpSize = pixelSize <= 8 ? pixelSize : (pixelSize == 16 ? 5 : 8);
+	pm->pixelFormat = PixelFormat == 24 ? k32ARGBPixelFormat : PixelFormat;
 	port->pixMapPtr = pm;
 
 	QDPortInitState(port);

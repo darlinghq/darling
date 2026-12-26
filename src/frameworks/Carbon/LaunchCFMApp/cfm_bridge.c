@@ -18,6 +18,7 @@
 #include "cfm_adapt.h"
 #include "cfm_fragments.h"
 #include "cfm_libmap.h"
+#include "cfm_lm.h"
 #include "cfm_upp.h"
 #include "classic_toolbox.h"
 
@@ -734,6 +735,9 @@ static const struct cfm_bridge_routine routines[] = {
 	CFM_CLASSIC_PB_ASYNC(PB_ASYNC_ENTRY)
 	CFM_CLASSIC_PB_PLAIN(PB_PLAIN_ENTRY)
 	CFM_CLASSIC_FILE_CALLS(FILE_ENTRY)
+	CFM_CLASSIC_DIR_CALLS(PB_PLAIN_ENTRY)
+	CFM_CLASSIC_SPEC_CALLS(PB_PLAIN_ENTRY)
+	PB_PLAIN_ENTRY(HSetVol)
 	{ "InterfaceLib", "PBOpenAsync", cfm_tb_PBOpenAsync },
 	{ "InterfaceLib", "SysEnvirons", cfm_tb_sys_environs },
 	{ "InterfaceLib", "NGetTrapAddress", cfm_tb_n_get_trap_address },
@@ -777,6 +781,7 @@ static const struct cfm_bridge_routine routines[] = {
 	/* package 6: Window, Dialog, Control, Menu, Event and Desk Managers, Component, Translation and Help Managers, QuickDraw, fonts, printing, cursors, Sound Manager and input, Apple events */
 #include "cfm_pkg6_rows.inc"
 #include "cfm_pkg7_rows.inc"
+#include "cfm_lm_rows.inc"
 	{ "MixedMode", CFM_BRIDGE_CALL_68K, call_68k_direct },
 	{ NEW_UPP_LIBRARY, "New<X>UPP", new_upp },
 	{ DISPOSE_UPP_LIBRARY, "Dispose<X>UPP", nothing_to_do },

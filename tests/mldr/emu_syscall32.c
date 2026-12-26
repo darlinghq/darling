@@ -8,6 +8,7 @@
 #include <limits.h>
 #include <linux/sem.h>
 #include <math.h>
+#include <net/if.h>
 #include <pthread.h>
 #include <semaphore.h>
 #include <signal.h>
@@ -16,6 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -2808,6 +2810,190 @@ static void test_sysv_sem(void)
 		check(SYS(394, (uint32_t)id2, 0, IPC_RMID, 0, 0, 0) == 0, "ipc(SEMGET) set cleaned up");
 }
 
+static void test_net_ioctls(void)
+{
+	int s = socket(AF_INET, SOCK_DGRAM, 0);
+	check(s >= 0, "net ioctl test socket created");
+	if (s < 0)
+		return;
+
+	int p[2] = { -1, -1 };
+	check(pipe(p) == 0, "net ioctl test pipe created");
+
+	// Size query with ifc_buf == NULL matches host entry count scaled to 32 bytes.
+	struct ifconf hifc = { .ifc_len = 0, .ifc_buf = NULL };
+	int hr = ioctl(s, SIOCGIFCONF, &hifc);
+	check(hr == 0 && hifc.ifc_len >= 0, "host SIOCGIFCONF size query succeeds");
+	size_t hcount = (hr == 0 && hifc.ifc_len >= 0) ? (size_t)hifc.ifc_len / sizeof(struct ifreq) : 0;
+
+	uint8_t* gifc = gbuf(8);
+	memset(gifc, 0, 8);
+	check(SYS(54, s, 0x8912 /* SIOCGIFCONF */, guest(gifc), 0, 0, 0) == 0
+		&& (int32_t)field(gifc, 0, 4) == (int32_t)(hcount * 32)
+		&& field(gifc, 4, 4) == 0,
+		"SIOCGIFCONF size query returns host count * 32");
+
+	// Buffer query packs 32-byte entries matching host and leaves trailing sentinel intact.
+	size_t buf_entries = hcount > 0 ? hcount : 1;
+	uint8_t* gentries = gbuf(buf_entries * 32 + 16);
+	memset(gentries, 0xaa, buf_entries * 32 + 16);
+	uint32_t len32 = (uint32_t)(buf_entries * 32);
+	uint32_t ptr32 = guest(gentries);
+	memcpy(gifc, &len32, 4);
+	memcpy(gifc + 4, &ptr32, 4);
+	check(SYS(54, s, 0x8912, guest(gifc), 0, 0, 0) == 0
+		&& (int32_t)field(gifc, 0, 4) == (int32_t)(hcount * 32),
+		"SIOCGIFCONF buffer query returns packed byte length");
+	int sentinel_ok = 1;
+	for (size_t i = hcount * 32; i < buf_entries * 32 + 16; i++)
+		if (gentries[i] != 0xaa)
+			sentinel_ok = 0;
+	check(sentinel_ok, "SIOCGIFCONF does not overwrite past written 32-byte entries");
+
+	char ifname[IFNAMSIZ];
+	memset(ifname, 0, sizeof(ifname));
+	if (hcount > 0) {
+		struct ifreq* hbuf = calloc(hcount, sizeof(struct ifreq));
+		hifc.ifc_len = (int)(hcount * sizeof(struct ifreq));
+		hifc.ifc_buf = (char*)hbuf;
+		check(ioctl(s, SIOCGIFCONF, &hifc) == 0, "host SIOCGIFCONF buffer query");
+		int match = 1;
+		for (size_t i = 0; i < hcount; i++) {
+			if (memcmp(gentries + i * 32, &hbuf[i], 32) != 0)
+				match = 0;
+		}
+		check(match, "SIOCGIFCONF entries match first 32 bytes of host ifreq");
+		memcpy(ifname, hbuf[0].ifr_name, IFNAMSIZ);
+		free(hbuf);
+	}
+
+	// Exact 1-entry buffer, partial buffer (< 32 B), negative length, bad fd, non-socket fd, EFAULT, huge length.
+	uint8_t* one = gbuf(48);
+	memset(one, 0xbb, 48);
+	len32 = 32;
+	ptr32 = guest(one);
+	memcpy(gifc, &len32, 4);
+	memcpy(gifc + 4, &ptr32, 4);
+	int32_t expected_one = hcount > 0 ? 32 : 0;
+	check(SYS(54, s, 0x8912, guest(gifc), 0, 0, 0) == 0
+		&& (int32_t)field(gifc, 0, 4) == expected_one
+		&& one[32] == 0xbb && one[39] == 0xbb,
+		"SIOCGIFCONF exact 32-byte buffer preserves trailing guard bytes");
+
+	memset(one, 0xcc, 48);
+	len32 = 16;
+	memcpy(gifc, &len32, 4);
+	check(SYS(54, s, 0x8912, guest(gifc), 0, 0, 0) == 0
+		&& (int32_t)field(gifc, 0, 4) == 0 && one[0] == 0xcc,
+		"SIOCGIFCONF partial buffer (<32 B) returns 0 bytes");
+
+	int32_t neg = -1;
+	memcpy(gifc, &neg, 4);
+	check(SYS(54, s, 0x8912, guest(gifc), 0, 0, 0) == 0
+		&& (int32_t)field(gifc, 0, 4) == 0,
+		"SIOCGIFCONF negative length with non-NULL buf matches host (0)");
+
+	len32 = 0;
+	ptr32 = 0;
+	memcpy(gifc, &len32, 4);
+	memcpy(gifc + 4, &ptr32, 4);
+	check(SYS(54, -1, 0x8912, guest(gifc), 0, 0, 0) == -EBADF, "SIOCGIFCONF bad fd returns EBADF");
+	if (p[0] >= 0) {
+		check(SYS(54, p[0], 0x8912, guest(gifc), 0, 0, 0) == -ENOTTY, "SIOCGIFCONF pipe returns ENOTTY");
+		len32 = 0;
+		ptr32 = guest(one);
+		memcpy(gifc, &len32, 4);
+		memcpy(gifc + 4, &ptr32, 4);
+		check(SYS(54, p[0], 0x8912, guest(gifc), 0, 0, 0) == -ENOTTY, "SIOCGIFCONF 0-len pipe returns ENOTTY");
+	}
+
+	len32 = 16;
+	ptr32 = 0xfffffffcu;
+	memcpy(gifc, &len32, 4);
+	memcpy(gifc + 4, &ptr32, 4);
+	check(SYS(54, s, 0x8912, guest(gifc), 0, 0, 0) == -EFAULT, "SIOCGIFCONF buf crossing 4 GiB returns EFAULT");
+	check(SYS(54, s, 0x8912, 0xfffffffcu, 0, 0, 0) == -EFAULT, "SIOCGIFCONF struct crossing 4 GiB returns EFAULT");
+
+	// Large ifc_len (> 256 entries) with non-NULL buf exercises the size-probe path.
+	size_t probe_entries = hcount > 300 ? hcount : 300;
+	uint8_t* probe_buf = gbuf(probe_entries * 32 + 16);
+	memset(probe_buf, 0xee, probe_entries * 32 + 16);
+	len32 = (uint32_t)(probe_entries * 32);
+	ptr32 = guest(probe_buf);
+	memcpy(gifc, &len32, 4);
+	memcpy(gifc + 4, &ptr32, 4);
+	check(SYS(54, s, 0x8912, guest(gifc), 0, 0, 0) == 0
+		&& (int32_t)field(gifc, 0, 4) == (int32_t)(hcount * 32),
+		"SIOCGIFCONF large len (>256 entries) with non-NULL buf probes and succeeds");
+	int probe_sentinel_ok = 1;
+	for (size_t i = hcount * 32; i < probe_entries * 32 + 16; i++)
+		if (probe_buf[i] != 0xee)
+			probe_sentinel_ok = 0;
+	check(probe_sentinel_ok, "SIOCGIFCONF large len preserves trailing guard bytes");
+	if (hcount > 0) {
+		check(memcmp(probe_buf, gentries, hcount * 32) == 0,
+			"SIOCGIFCONF large len entries match normal query");
+	} else {
+		printf("NOTE: host reported 0 IPv4 interfaces; skipping entry and SIOCGIF* comparisons\n");
+	}
+
+	// Single-interface SIOCGIF* ioctls with guard bytes at offsets 32..47.
+	uint8_t* ifr = gbuf(48);
+	const uint32_t ifreq_cmds[] = {
+		0x8913, 0x8915, 0x8917, 0x8919, 0x891b, 0x8921, 0x8927, 0x8933,
+	};
+	if (ifname[0] != '\0') {
+		int all_match = 1, all_guard = 1;
+		for (size_t i = 0; i < sizeof(ifreq_cmds) / sizeof(ifreq_cmds[0]); i++) {
+			struct ifreq hreq;
+			memset(&hreq, 0, sizeof(hreq));
+			memcpy(hreq.ifr_name, ifname, IFNAMSIZ);
+			int ok = ioctl(s, ifreq_cmds[i], &hreq);
+			int herr = errno;
+			memset(ifr, 0xdd, 48);
+			memset(ifr, 0, 32);
+			memcpy(ifr, ifname, IFNAMSIZ);
+			long gr = SYS(54, s, ifreq_cmds[i], guest(ifr), 0, 0, 0);
+			if (ok == 0) {
+				if (gr != 0 || memcmp(ifr, &hreq, 32) != 0)
+					all_match = 0;
+			} else if (gr != -herr) {
+				all_match = 0;
+			}
+			for (size_t j = 32; j < 48; j++)
+				if (ifr[j] != 0xdd)
+					all_guard = 0;
+		}
+		check(all_match, "SIOCGIF* ioctls match host first 32 bytes");
+		check(all_guard, "SIOCGIF* ioctls never write past byte 32");
+	}
+
+	memset(ifr, 0, 32);
+	strcpy((char*)ifr, "nonexist99");
+	check(SYS(54, s, 0x8913 /* SIOCGIFFLAGS */, guest(ifr), 0, 0, 0) == -ENODEV,
+		"SIOCGIFFLAGS unknown interface returns ENODEV");
+	check(SYS(54, s, 0x8913, 0xfffffff0u, 0, 0, 0) == -EFAULT,
+		"SIOCGIFFLAGS crossing 4 GiB returns EFAULT");
+
+	// FIOSETOWN / FIOGETOWN round-trip on socket plus EFAULT boundary check.
+	uint8_t* owner = gbuf(4);
+	int32_t self = (int32_t)getpid();
+	memcpy(owner, &self, 4);
+	check(SYS(54, s, 0x8901 /* FIOSETOWN */, guest(owner), 0, 0, 0) == 0, "ioctl FIOSETOWN");
+	memset(owner, 0, 4);
+	check(SYS(54, s, 0x8903 /* FIOGETOWN */, guest(owner), 0, 0, 0) == 0
+		&& (int32_t)field(owner, 0, 4) == self,
+		"ioctl FIOGETOWN round-trips pid");
+	check(SYS(54, s, 0x8901, 0xfffffffdu, 0, 0, 0) == -EFAULT, "FIOSETOWN crossing 4 GiB returns EFAULT");
+	check(SYS(54, s, 0x8903, 0xfffffffdu, 0, 0, 0) == -EFAULT, "FIOGETOWN crossing 4 GiB returns EFAULT");
+
+	if (p[0] >= 0) {
+		close(p[0]);
+		close(p[1]);
+	}
+	close(s);
+}
+
 int main(void)
 {
 	struct emu_guest_space32* space = emu_guest32_default();
@@ -2850,6 +3036,7 @@ int main(void)
 	test_dlsym32_sig_tables();
 	test_dlsym32_marshaller();
 	test_sysv_sem();
+	test_net_ioctls();
 	if (failures) {
 		printf("%d check(s) failed\n", failures);
 		return 1;
