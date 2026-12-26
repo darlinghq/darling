@@ -18,10 +18,16 @@
  */
 
 #import <CloudKit/CKContainer.h>
+#import <CloudKit/CKContainerID.h>
+#import <CloudKit/CKContainerOptions.h>
 
 typedef void (^CKContainerDeviceIDCompletionHandler)(NSString* deviceID, NSError* error);
 
 @interface CKContainer (Private)
+
+- (instancetype)initWithContainerID:(CKContainerID *)containerID options:(CKContainerOptions *)options;
+@property (nonatomic, readonly, strong) CKContainerID *containerID;
+@property (nonatomic, readonly, strong) CKContainerOptions *options;
 
 - (void)fetchCurrentDeviceIDWithCompletionHandler: (CKContainerDeviceIDCompletionHandler)completionHandler;
 

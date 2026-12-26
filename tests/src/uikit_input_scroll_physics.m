@@ -76,6 +76,12 @@ static void runTest(void)
 	pause_(0.5);
 	M(CHECK(scroll.adjustedContentInset.top == 30); CHECK(scroll.adjustedContentInset.bottom == 20);
 	  CHECK(scroll.contentOffset.y == -30););
+	/* The insets follow from where the scroll view lies in its superview: say where when they are wrong. */
+	M(UIView *root = testWindow.rootViewController.view;
+	  if (scroll.adjustedContentInset.bottom != 20)
+		  printf("window %s, root view %s, scroll view %s, inset %g/%g\n", NSStringFromCGRect(testWindow.frame).UTF8String,
+			  NSStringFromCGRect(root.frame).UTF8String, NSStringFromCGRect(scroll.frame).UTF8String,
+			  scroll.adjustedContentInset.top, scroll.adjustedContentInset.bottom););
 	M(scroll.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;);
 	M(CHECK(scroll.adjustedContentInset.top == 0); CHECK(scroll.contentOffset.y == 0););
 }
