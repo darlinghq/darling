@@ -900,6 +900,57 @@ GAMECENTERFOUNDATION_EXPORT NSString * const GKWidgetIdentifier = @"com.apple.ga
 GAMECENTERFOUNDATION_EXPORT NSString * const GKXCTestInternalAngel = @"com.apple.internal.xctestinternalangel";
 GAMECENTERFOUNDATION_EXPORT NSString * const kGKArgumentIndexesCopied = @"kGKArgumentIndexesCopied";
 
+/* GUESS: functions. Rung 4 shows only that they are on executable pages; signatures and results are unknown. */
+#define GAMECENTERFOUNDATION_STUB_FN(fn) GAMECENTERFOUNDATION_EXPORT void *fn(void) { return NULL; }
+GAMECENTERFOUNDATION_STUB_FN(GKAbsoluteTimeAsWhenString)
+GAMECENTERFOUNDATION_STUB_FN(GKAbsoluteTimeAsWhenStringWithOptions)
+GAMECENTERFOUNDATION_STUB_FN(GKApplicationLinkedOnOrAfter)
+GAMECENTERFOUNDATION_STUB_FN(GKAtomicCompareAndSwap32)
+GAMECENTERFOUNDATION_STUB_FN(GKAtomicCompareAndSwap32Barrier)
+GAMECENTERFOUNDATION_STUB_FN(GKAtomicCompareAndSwapPtrBarrier)
+GAMECENTERFOUNDATION_STUB_FN(GKAtomicDecrement32)
+GAMECENTERFOUNDATION_STUB_FN(GKAtomicDecrement32Barrier)
+GAMECENTERFOUNDATION_STUB_FN(GKAtomicIncrement32)
+GAMECENTERFOUNDATION_STUB_FN(GKAtomicIncrement32Barrier)
+GAMECENTERFOUNDATION_STUB_FN(GKAvatarSubdirectoryNameForPlayerID)
+GAMECENTERFOUNDATION_STUB_FN(GKCopyLocalizedApplicationNameForDisplayIdentifier)
+GAMECENTERFOUNDATION_STUB_FN(GKCurrentTimestamp)
+GAMECENTERFOUNDATION_STUB_FN(GKDateAsWhenString)
+GAMECENTERFOUNDATION_STUB_FN(GKFormatNetworkStringWithArguments)
+GAMECENTERFOUNDATION_STUB_FN(GKFormattedStringFromInteger)
+GAMECENTERFOUNDATION_STUB_FN(GKFormattedStringFromPercentInteger)
+GAMECENTERFOUNDATION_STUB_FN(GKFormattedStringWithGroupingFromInteger)
+GAMECENTERFOUNDATION_STUB_FN(GKFrameworkVersionDescription)
+GAMECENTERFOUNDATION_STUB_FN(GKGameCenterFoundationBundle)
+GAMECENTERFOUNDATION_STUB_FN(GKGameCenterNotificationsBundle)
+GAMECENTERFOUNDATION_STUB_FN(GKGameCenterUICoreFrameworkBundle)
+GAMECENTERFOUNDATION_STUB_FN(GKGameCenterUIFrameworkBundle)
+GAMECENTERFOUNDATION_STUB_FN(GKGameCenterUIServiceBundle)
+GAMECENTERFOUNDATION_STUB_FN(GKGameKitBundle)
+GAMECENTERFOUNDATION_STUB_FN(GKGamePlatformFromDyldPlatform)
+GAMECENTERFOUNDATION_STUB_FN(GKGetBundlePathForIdentifier)
+GAMECENTERFOUNDATION_STUB_FN(GKGetLocalizedStringFromTableInBundle)
+GAMECENTERFOUNDATION_STUB_FN(GKGetPreferredLanguage)
+GAMECENTERFOUNDATION_STUB_FN(GKGetProtocolVersionString)
+GAMECENTERFOUNDATION_STUB_FN(GKImageCachePathForSubdirectoryAndFilename)
+GAMECENTERFOUNDATION_STUB_FN(GKImageCachePathForURL)
+GAMECENTERFOUNDATION_STUB_FN(GKImageCacheRoot)
+GAMECENTERFOUNDATION_STUB_FN(GKImageURLKeyForSize)
+GAMECENTERFOUNDATION_STUB_FN(GKImageURLKeyForSizeAndScale)
+GAMECENTERFOUNDATION_STUB_FN(GKInsecureCacheRoot)
+GAMECENTERFOUNDATION_STUB_FN(GKOSLoggers)
+GAMECENTERFOUNDATION_STUB_FN(GKRefreshDataTypeAsString)
+#undef GAMECENTERFOUNDATION_STUB_FN
+
+/* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
+GAMECENTERFOUNDATION_EXPORT const double GKExchangeTimeoutDefault = 604800.0;
+GAMECENTERFOUNDATION_EXPORT const double GKExchangeTimeoutNone = 0.0;
+GAMECENTERFOUNDATION_EXPORT const void *GKMultiplayerCancelTimeDelayInSeconds = NULL;
+GAMECENTERFOUNDATION_EXPORT const void *GKPushFriendsAuthorizationStatusAuthorized = NULL;
+GAMECENTERFOUNDATION_EXPORT const void *GKPushFriendsAuthorizationStatusDenied = NULL;
+GAMECENTERFOUNDATION_EXPORT const void *GKPushFriendsAuthorizationStatusNotDetermined = NULL;
+GAMECENTERFOUNDATION_EXPORT const void *GKPushFriendsAuthorizationStatusRemoved = NULL;
+
 static inline void GameCenterFoundationForwardInvocation(id receiver, NSInvocation *invocation)
 {
 	int saved_errno = errno;

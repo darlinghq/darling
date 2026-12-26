@@ -902,6 +902,55 @@ GAMECENTERFOUNDATION_EXPORT extern NSString * const GKWidgetIdentifier;
 GAMECENTERFOUNDATION_EXPORT extern NSString * const GKXCTestInternalAngel;
 GAMECENTERFOUNDATION_EXPORT extern NSString * const kGKArgumentIndexesCopied;
 
+/* GUESS: signatures unknown. */
+GAMECENTERFOUNDATION_EXPORT void *GKAbsoluteTimeAsWhenString(void);
+GAMECENTERFOUNDATION_EXPORT void *GKAbsoluteTimeAsWhenStringWithOptions(void);
+GAMECENTERFOUNDATION_EXPORT void *GKApplicationLinkedOnOrAfter(void);
+GAMECENTERFOUNDATION_EXPORT void *GKAtomicCompareAndSwap32(void);
+GAMECENTERFOUNDATION_EXPORT void *GKAtomicCompareAndSwap32Barrier(void);
+GAMECENTERFOUNDATION_EXPORT void *GKAtomicCompareAndSwapPtrBarrier(void);
+GAMECENTERFOUNDATION_EXPORT void *GKAtomicDecrement32(void);
+GAMECENTERFOUNDATION_EXPORT void *GKAtomicDecrement32Barrier(void);
+GAMECENTERFOUNDATION_EXPORT void *GKAtomicIncrement32(void);
+GAMECENTERFOUNDATION_EXPORT void *GKAtomicIncrement32Barrier(void);
+GAMECENTERFOUNDATION_EXPORT void *GKAvatarSubdirectoryNameForPlayerID(void);
+GAMECENTERFOUNDATION_EXPORT void *GKCopyLocalizedApplicationNameForDisplayIdentifier(void);
+GAMECENTERFOUNDATION_EXPORT void *GKCurrentTimestamp(void);
+GAMECENTERFOUNDATION_EXPORT void *GKDateAsWhenString(void);
+GAMECENTERFOUNDATION_EXPORT void *GKFormatNetworkStringWithArguments(void);
+GAMECENTERFOUNDATION_EXPORT void *GKFormattedStringFromInteger(void);
+GAMECENTERFOUNDATION_EXPORT void *GKFormattedStringFromPercentInteger(void);
+GAMECENTERFOUNDATION_EXPORT void *GKFormattedStringWithGroupingFromInteger(void);
+GAMECENTERFOUNDATION_EXPORT void *GKFrameworkVersionDescription(void);
+GAMECENTERFOUNDATION_EXPORT void *GKGameCenterFoundationBundle(void);
+GAMECENTERFOUNDATION_EXPORT void *GKGameCenterNotificationsBundle(void);
+GAMECENTERFOUNDATION_EXPORT void *GKGameCenterUICoreFrameworkBundle(void);
+GAMECENTERFOUNDATION_EXPORT void *GKGameCenterUIFrameworkBundle(void);
+GAMECENTERFOUNDATION_EXPORT void *GKGameCenterUIServiceBundle(void);
+GAMECENTERFOUNDATION_EXPORT void *GKGameKitBundle(void);
+GAMECENTERFOUNDATION_EXPORT void *GKGamePlatformFromDyldPlatform(void);
+GAMECENTERFOUNDATION_EXPORT void *GKGetBundlePathForIdentifier(void);
+GAMECENTERFOUNDATION_EXPORT void *GKGetLocalizedStringFromTableInBundle(void);
+GAMECENTERFOUNDATION_EXPORT void *GKGetPreferredLanguage(void);
+GAMECENTERFOUNDATION_EXPORT void *GKGetProtocolVersionString(void);
+GAMECENTERFOUNDATION_EXPORT void *GKImageCachePathForSubdirectoryAndFilename(void);
+GAMECENTERFOUNDATION_EXPORT void *GKImageCachePathForURL(void);
+GAMECENTERFOUNDATION_EXPORT void *GKImageCacheRoot(void);
+GAMECENTERFOUNDATION_EXPORT void *GKImageURLKeyForSize(void);
+GAMECENTERFOUNDATION_EXPORT void *GKImageURLKeyForSizeAndScale(void);
+GAMECENTERFOUNDATION_EXPORT void *GKInsecureCacheRoot(void);
+GAMECENTERFOUNDATION_EXPORT void *GKOSLoggers(void);
+GAMECENTERFOUNDATION_EXPORT void *GKRefreshDataTypeAsString(void);
+
+/* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
+GAMECENTERFOUNDATION_EXPORT extern const double GKExchangeTimeoutDefault;
+GAMECENTERFOUNDATION_EXPORT extern const double GKExchangeTimeoutNone;
+GAMECENTERFOUNDATION_EXPORT extern const void *GKMultiplayerCancelTimeDelayInSeconds;
+GAMECENTERFOUNDATION_EXPORT extern const void *GKPushFriendsAuthorizationStatusAuthorized;
+GAMECENTERFOUNDATION_EXPORT extern const void *GKPushFriendsAuthorizationStatusDenied;
+GAMECENTERFOUNDATION_EXPORT extern const void *GKPushFriendsAuthorizationStatusNotDetermined;
+GAMECENTERFOUNDATION_EXPORT extern const void *GKPushFriendsAuthorizationStatusRemoved;
+
 GAMECENTERFOUNDATION_EXPORT @interface DefaultGKViceroyNATObserver : NSObject @end
 GAMECENTERFOUNDATION_EXPORT @interface DefaultGKVoiceChatService : NSObject @end
 GAMECENTERFOUNDATION_EXPORT @interface GKAPIReporter : NSObject @end
