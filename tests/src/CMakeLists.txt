@@ -1738,3 +1738,6 @@ darling_guest_test(screencapturekit_stream_outputs DISPLAY ARCHS x86_64 LIBRARIE
 
 # CommonCrypto: one buffer for CCCrypt input and output
 darling_guest_test(commoncrypto_cbc_in_place)
+
+# libsystem_kernel: both ends of a pseudo-terminal are terminals
+darling_guest_test(isatty_pty_master ARCHS x86_64 i386 arm64)
