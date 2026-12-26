@@ -17,12 +17,15 @@
 #include "../LaunchCFMApp/cfm_run.h"
 #include "classic_cfm68k_load.h"
 #include "classic_events.h"
+#include "classic_driver.h"
+#include "classic_init.h"
 #include "classic_internal.h"
 #include "classic_fixconv.h"
 #include "classic_toolutil.h"
 #include "classic_gestalt.h"
 #include "classic_mm.h"
 #include "classic_mem.h"
+#include "classic_menus.h"
 #include "classic_lists.h"
 #include "classic_rfork.h"
 #include "classic_reshandle.h"
@@ -32,6 +35,7 @@
 #include "classic_strings.h"
 #include "classic_trapaddr.h"
 #include "classic_zone.h"
+#include "classic_windows.h"
 #include "classic_callable.h"
 #include "emu_m68k.h"
 #include "classic_trace.h"
@@ -2384,6 +2388,96 @@ static void bind_engine_stubs(struct run *r)
 	}
 }
 
+static void desk_pstr(uint8_t out[256], const char *text)
+{
+	size_t n = strlen(text);
+
+	if (n > 255)
+		n = 255;
+	out[0] = (uint8_t)n;
+	memcpy(out + 1, text, n);
+}
+
+/* System 7 supplied an application shell when a stand-alone desk accessory was opened. This is that shell:
+   the DRVR remains the program, and all interaction reaches it through the public Desk Manager entry points. */
+static int run_desk_host(struct run *r)
+{
+	typedef void (*draw_fn)(void);
+	typedef int16_t (*find_fn)(uint32_t, void **);
+	typedef void *(*front_fn)(void);
+	uint8_t apple_title[] = { 1, 0x14 }, file_title[256], edit_title[256], file_items[256], edit_items[256];
+	uint8_t accessory_name[256] = { 0 }, event[16] = { 0 };
+	void *apple, *file, *edit;
+	draw_fn draw = (draw_fn)classic_glue_import("DrawMenuBar");
+	find_fn find = (find_fn)classic_glue_import("FindWindow");
+	front_fn front_window = (front_fn)classic_glue_import("FrontWindow");
+	uint32_t name_at;
+	int quit = 0;
+
+	classic_InitGraf((void *)(uintptr_t)r->l->img.a5);
+	classic_InitFonts();
+	classic_InitWindows();
+	classic_InitMenus();
+	desk_pstr(file_title, "File");
+	desk_pstr(edit_title, "Edit");
+	desk_pstr(file_items, "Close;(-;Quit");
+	desk_pstr(edit_items, "Undo;(-;Cut;Copy;Paste;Clear");
+	apple = classic_menu_NewMenu(128, apple_title);
+	file = classic_menu_NewMenu(129, file_title);
+	edit = classic_menu_NewMenu(130, edit_title);
+	if (apple == NULL || file == NULL || edit == NULL)
+		return CLASSIC_EXIT_FAILURE;
+	classic_menu_AppendResMenu(apple, 0x44525652u);
+	classic_menu_AppendMenu(file, file_items);
+	classic_menu_AppendMenu(edit, edit_items);
+	classic_menu_InsertMenu(apple, 0);
+	classic_menu_InsertMenu(file, 0);
+	classic_menu_InsertMenu(edit, 0);
+	if (draw != NULL)
+		draw();
+	if (classic_desk_open_index(1, accessory_name) == 0)
+		return CLASSIC_EXIT_FAILURE;
+	if (classic_lowmem_address("CurApName", 32, &name_at, &(struct classic_error){ 0 }) == CLASSIC_OK) {
+		memset(r->l->img.lowmem.host + name_at, 0, 32);
+		memcpy(r->l->img.lowmem.host + name_at, accessory_name,
+			accessory_name[0] < 31 ? 1u + accessory_name[0] : 32u);
+	}
+	while (!quit && classic_desk_any_open()) {
+		void *window = NULL;
+		int32_t selection;
+		uint16_t menu, item;
+
+		if (!classic_desk_any_window())
+			break;
+		ClassicSystemTask();
+		if (!classic_WaitNextEvent((int16_t)0xFFFF, event, 1, NULL))
+			continue;
+		if (classic_get16(event) != 1 || find == NULL || find(classic_get32(event + 10), &window) != 1)
+			continue;
+		selection = classic_menu_MenuSelect(classic_get32(event + 10));
+		menu = (uint16_t)((uint32_t)selection >> 16);
+		item = (uint16_t)selection;
+		if (menu == 128 && item != 0) {
+			uint8_t name[256] = { 0 };
+
+			classic_menu_GetMenuItemText(apple, (int16_t)item, name);
+			(void)classic_desk_open(name);
+		}
+		else if (menu == 129 && item == 1) {
+			int16_t ref_num;
+			void *front = front_window != NULL ? front_window() : NULL;
+
+			if (classic_desk_window(front, &ref_num))
+				classic_desk_close(ref_num);
+		} else if (menu == 129 && item == 3)
+			quit = 1;
+		else if (menu == 130 && item != 0)
+			(void)ClassicSystemEdit((int16_t)(item - 1));
+	}
+	classic_desk_close_all();
+	return 0;
+}
+
 int classic_run(struct classic_launch *l, const struct classic_host *host, const char *path, FILE *err)
 {
 	struct run r = { .l = l, .host = host, .err = err, .path = path, .main_thread = pthread_self() };
@@ -2435,7 +2529,9 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	classic_callable_begin(&l->env);
 	route_mixed_mode(&r);
 	engine_lock(&r);
-	if (l->kind == CLASSIC_KIND_CFM68K) {
+	if (l->kind == CLASSIC_KIND_DESK) {
+		status = run_desk_host(&r);
+	} else if (l->kind == CLASSIC_KIND_CFM68K) {
 		status = run_cfm_app(&r);
 	} else {
 		switch (pump(&r, &r.main)) {

@@ -30,7 +30,7 @@ enum classic_status {
 	CLASSIC_ERR_HOST,     /* the host could not map a region, or mapped one that is unaligned or above 4 GiB */
 	CLASSIC_ERR_TABLE,    /* the generated tables lack an entry the builder needs, or disagree on its size */
 	CLASSIC_ERR_RESOURCE, /* a CODE 0, SIZE or cfrg resource that is too short or whose fields contradict each other */
-	CLASSIC_ERR_NO_CODE,  /* no CODE 0: with no cfrg 0 either, not a classic application; a CFM-68K one needs it for its A5 world sizes */
+	CLASSIC_ERR_NO_CODE,  /* no CODE 0 for an image builder caller; the launcher supplies an internal one for a DRVR-only desk host */
 	CLASSIC_ERR_PPC,      /* the application has a PowerPC fragment: LaunchCFMApp runs it, not this builder */
 	CLASSIC_ERR_MODEL,    /* the application needs a newer CPU model than the one configured */
 	CLASSIC_ERR_UNSUPPORTED,  /* something this layer does not do: a CFM-68K segment reaching the unpatched _LoadSeg, a _HWPriv selector it does not serve */
@@ -86,6 +86,7 @@ enum classic_kind {
 	CLASSIC_KIND_PPC,     /* a cfrg with a PowerPC fragment, fat ones included: LaunchCFMApp */
 	CLASSIC_KIND_CFM68K,  /* a cfrg with only 68k fragments */
 	CLASSIC_KIND_CODE,    /* no cfrg member of either architecture: CODE 0 and the jump table */
+	CLASSIC_KIND_DESK,    /* one or more DRVR resources, run by the built-in desk-accessory host */
 };
 
 /* Reads only the kind of the application; CLASSIC_ERR_RESOURCE if its cfrg 0 is malformed. */

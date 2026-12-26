@@ -130,6 +130,17 @@ static void **cc_Get1Resource(uint32_t type, int16_t id)
 	return NULL;
 }
 
+static int16_t cc_Count1Resources(uint32_t type)
+{
+	struct cc_rfile *rf = find_rfile(cc.cur_res);
+	int16_t count = 0;
+
+	if (rf)
+		for (unsigned i = 0; i < rf->nres; i++)
+			count += rf->res[i].type == type;
+	return count;
+}
+
 static cfm_routine fake_find_routine(void *ctx, const char *name)
 {
 	static const struct { const char *n; cfm_routine fn; } tab[] = {
@@ -140,6 +151,7 @@ static cfm_routine fake_find_routine(void *ctx, const char *name)
 		{ "NewPtrClear", (cfm_routine)cc_NewPtrClear }, { "DisposeHandle", (cfm_routine)cc_Dispose }, { "DisposePtr", (cfm_routine)cc_Dispose },
 		{ "SetHandleSize", (cfm_routine)cc_SetHandleSize }, { "GetHandleSize", (cfm_routine)cc_GetHandleSize },
 		{ "ReleaseResource", (cfm_routine)cc_ReleaseResource }, { "Get1Resource", (cfm_routine)cc_Get1Resource },
+		{ "Count1Resources", (cfm_routine)cc_Count1Resources },
 		{ "HLock", (cfm_routine)cc_HLock }, { "HUnlock", (cfm_routine)cc_HUnlock },
 	};
 	(void)ctx;
@@ -453,6 +465,25 @@ static void check_edges(const char *app, const uint8_t *m1_rsrc, size_t m1_len)
 		classic_launch_prepare(&l, p1, NULL, &h, f) == CLASSIC_LAUNCH_NOT_CLASSIC
 		&& cc_CurResFile() == 7 && cc_ResError() == -50 && cc.open_files == 1 && cc.files[0].open);
 	fclose(f);
+
+	{
+		uint8_t driver[42] = { 0 };
+
+		classic_put16(driver + 8, 32); classic_put16(driver + 10, 34); classic_put16(driver + 12, 36);
+		classic_put16(driver + 14, 38); classic_put16(driver + 16, 40);
+		driver[18] = 4; memcpy(driver + 19, "Desk", 4);
+		tmp_write("desk", NULL, 0, p1);
+		tmp_write("desk.rsrc", aux, make_rsrc(aux, (const struct ritem[]){
+			{ CLASSIC_FOURCC('D', 'R', 'V', 'R'), 20, driver, sizeof driver },
+		}, 1), p2);
+		new_host_at(&h, LOW_HINT + 0x00400000u); f = tmpfile();
+		int desk_status = classic_launch_prepare(&l, p1, NULL, &h, f);
+		CHECK("a DRVR-only resource file prepares the built-in desk-accessory host image", desk_status == 0);
+		CHECK("the DRVR-only launch uses the desk host and its inert jump table", desk_status != 0
+			|| (l.kind == CLASSIC_KIND_DESK && l.img.jt_length == 8 && l.img.a5 - l.img.world.address == 0x400));
+		fclose(f);
+		classic_launch_free(&l);
+	}
 
 	/* Finding 3: CurApName >31-byte truncation and non-ASCII '?' replacement (GUESS C51). */
 	tmp_write("abcdefghijklmnopqrstuvwxyz0123456789", NULL, 0, p1);
