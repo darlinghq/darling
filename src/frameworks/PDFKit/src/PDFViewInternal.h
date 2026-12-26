@@ -11,7 +11,8 @@
 @end
 
 @interface PDFView (DarlingDocumentView)
-- (void)_darlingDrawCurrentPageInView:(NSView *)view context:(CGContextRef)context;
+// Draws the pages the document view holds that meet the rectangle of its coordinates.
+- (void)_darlingDrawPagesInContext:(CGContextRef)context rect:(NSRect)dirtyRect;
 // The page's displayed size, turned as the page is.
 - (NSSize)_darlingSizeOfPage:(PDFPage *)page;
 @end

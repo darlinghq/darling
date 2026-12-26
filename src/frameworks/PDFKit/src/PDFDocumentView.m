@@ -38,10 +38,9 @@
 
 - (void)drawRect:(NSRect)dirtyRect
 {
-    (void)dirtyRect;
     CGContextRef context = [[NSGraphicsContext currentContext] CGContext];
     if (context != NULL)
-        [_pdfView _darlingDrawCurrentPageInView:self context:context];
+        [_pdfView _darlingDrawPagesInContext:context rect:dirtyRect];
 }
 
 

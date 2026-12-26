@@ -716,21 +716,28 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
     NSRectFill([self bounds]);
 }
 
-// The page, drawn by the document view. drawPage:toContext: stays the method of this view, for subclasses.
-- (void)_darlingDrawCurrentPageInView:(NSView *)view context:(CGContextRef)ctx
+// The pages, drawn by the document view: all of them in the continuous modes, else those of the current page's row.
+// drawPage:toContext: stays the method of this view, for subclasses.
+- (void)_darlingDrawPagesInContext:(CGContextRef)ctx rect:(NSRect)dirtyRect
 {
-    NSUInteger index = _currentPage != nil ? [_document indexForPage:_currentPage] : NSNotFound;
-    if (index == NSNotFound)
+    NSUInteger current = _currentPage != nil ? [_document indexForPage:_currentPage] : NSNotFound;
+    if (current == NSNotFound)
         return;
-    // in the document view's coordinates, which the scroll view scales
-    CGRect pageCGRect = NSRectToCGRect([self _darlingPageRectInDocument:index]);
-    CGContextSaveGState(ctx);
-    CGContextClipToRect(ctx, pageCGRect);
-    CGContextSetRGBFillColor(ctx, 1.0, 1.0, 1.0, 1.0);
-    CGContextFillRect(ctx, pageCGRect);
-    CGContextTranslateCTM(ctx, pageCGRect.origin.x, pageCGRect.origin.y);
-    [self drawPage:_currentPage toContext:ctx];
-    CGContextRestoreGState(ctx);
+    NSRange pages = [self _darlingIsContinuous] ? NSMakeRange(0, [_document pageCount])
+                                                : [self _darlingRowOfPageAtIndex:current];
+    for (NSUInteger i = pages.location; i < NSMaxRange(pages); i++) {
+        // in the document view's coordinates, which the scroll view scales
+        NSRect pageRect = [self _darlingPageRectInDocument:i];
+        if (!NSIntersectsRect(pageRect, dirtyRect))
+            continue;
+        CGContextSaveGState(ctx);
+        CGContextClipToRect(ctx, NSRectToCGRect(pageRect));
+        CGContextSetRGBFillColor(ctx, 1.0, 1.0, 1.0, 1.0);
+        CGContextFillRect(ctx, NSRectToCGRect(pageRect));
+        CGContextTranslateCTM(ctx, pageRect.origin.x, pageRect.origin.y);
+        [self drawPage:[_document pageAtIndex:i] toContext:ctx];
+        CGContextRestoreGState(ctx);
+    }
 }
 
 - (NSPoint)convertPoint:(NSPoint)point toPage:(PDFPage *)page
