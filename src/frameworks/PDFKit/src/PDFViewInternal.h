@@ -37,6 +37,7 @@ struct DarlingPDFViewState {
     CGFloat widest;
     NSSize content; // the document view in the continuous modes
     DarlingPDFPagePlace *places;
+    CGFloat shownScale; // of the last layout of this document; 0 before the first one
 };
 
 // Raised when a page is turned or a document unlocked, which a view does not have to be told to redisplay.
@@ -62,5 +63,6 @@ extern unsigned DarlingPDFGeometryGeneration __attribute__((visibility("hidden")
 // PDFViewScrollView.m
 @interface DarlingPDFScrollView : NSScrollView
 // Fills the given bounds with the document at the scale, the given document point at the top left where it can be.
-- (void)darlingShowInBounds:(NSRect)bounds scale:(CGFloat)scale topLeft:(NSPoint)topLeft;
+// anchor is, in the document, the left and top of what is visible, or its centre in the directions asked for
+- (void)darlingShowInBounds:(NSRect)bounds scale:(CGFloat)scale anchor:(NSPoint)anchor centreX:(BOOL)x centreY:(BOOL)y;
 @end

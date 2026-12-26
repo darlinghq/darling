@@ -1,5 +1,6 @@
 // CFLAGS: -fno-objc-arc -framework Foundation -framework AppKit -framework CoreGraphics -framework PDFKit -lobjc
-// Guest test for how PDFView keeps its pages in a scroll view. Darling only: none of this was measured on macOS.
+// Guest test for how PDFView keeps its pages in a scroll view. Darling only; what was measured on macOS is in
+// pdfkit_view_mac.m.
 // Needs a display server.
 #import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
@@ -115,6 +116,7 @@ int main(void)
 
         [view setDisplayMode:kPDFDisplaySinglePageContinuous];
         [view setScaleFactor:3.0];
+        [view goToFirstPage:nil];
         CGFloat atTop = top(view);
         __block int posted = 0;
         id observer = [[NSNotificationCenter defaultCenter] addObserverForName:PDFViewPageChangedNotification object:view

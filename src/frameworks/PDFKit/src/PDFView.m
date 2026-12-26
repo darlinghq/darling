@@ -307,9 +307,13 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
         [state->scrollView setDocumentView:_documentView];
     }
     NSScrollView *scroll = state->scrollView;
-    // the top left of what is visible, measured from the top of the document
+    // What stays: the top left of what is visible, or its centre when the scale changes. Heights from the top of the
+    // document, whose height may change.
     NSRect visible = [[scroll contentView] bounds];
-    CGFloat left = visible.origin.x, fromTop = [_documentView frame].size.height - NSMaxY(visible);
+    BOOL rescaled = state->shownScale > 0 && fabs(state->shownScale - _scaleFactor) > 1e-9;
+    BOOL centreX = rescaled, centreY = rescaled;
+    CGFloat x = rescaled ? NSMidX(visible) : visible.origin.x;
+    CGFloat fromTop = [_documentView frame].size.height - (rescaled ? NSMidY(visible) : NSMaxY(visible));
     NSSize size = [self _darlingDocumentSize];
     NSRect frame = NSMakeRect(0, 0, size.width, size.height);
     if (!NSEqualRects([_documentView frame], frame))
@@ -320,14 +324,23 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
     NSUInteger index = _currentPage != nil ? [_document indexForPage:_currentPage] : NSNotFound;
     // while a document is being unlocked the current page is not one of it
     if (state->shownPage != _currentPage && index != NSNotFound) {
+        // Observed on macOS 26.7.3: the top of the page's row comes to the top; across, it stays where it was.
         NSRect row = [self _darlingRowRectInDocument:index];
-        left = row.origin.x;
         fromTop = size.height - NSMaxY(row);
+        centreY = NO;
+        if (state->shownScale == 0 || [self _darlingIsHorizontal]) {
+            x = row.origin.x;
+            centreX = NO;
+        }
         state->shownPage = _currentPage;
     }
     [(DarlingPDFScrollView *)scroll darlingShowInBounds:[self bounds]
                                                   scale:_scaleFactor
-                                                topLeft:NSMakePoint(left, size.height - fromTop)];
+                                                 anchor:NSMakePoint(x, size.height - fromTop)
+                                                centreX:centreX
+                                                centreY:centreY];
+    if ([self bounds].size.width > 0 && [self bounds].size.height > 0)
+        state->shownScale = _scaleFactor;
     [_documentView setNeedsDisplay:YES];
     state->layingOut = NO;
 }
@@ -412,6 +425,8 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
                        name:PDFDocumentDidUnlockNotification object:_document];
     _currentPage = newPage;
     [self _darlingForgetShownPage];
+    if (_darlingState != NULL)
+        _darlingState->shownScale = 0;
     _currentSelection = nil;
     BOOL pageChanged = (oldPage != newPage);
     BOOL selChanged = (oldSel != nil);

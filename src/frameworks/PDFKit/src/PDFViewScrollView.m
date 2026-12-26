@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Darling Developers
-// The scroll view a PDFView holds its document view in. Public documentation and use: -[PDFView documentView] sits in
-// an NSScrollView. GUESS, all of this file, until measured on macOS: the scroll view fills the PDF view, has overlay
-// scrollers that hide themselves and no insets, scales by its magnification with the document view's frame unscaled,
-// centres a document smaller than itself, and keeps the top left of what is visible. The document view is not flipped.
+// The scroll view a PDFView holds its document view in. As observed on macOS 26.7.3 (x86_64), values only: it is a
+// direct subview that fills the PDF view, scales by its magnification with the document view's frame unscaled and not
+// flipped, does not hide its scrollers itself but has one only while the document is larger than the PDF view in that
+// direction, centres a document smaller than what is visible, and keeps the centre of what is visible when the scale
+// changes. macOS's scrollers took 17 points; their style was not printed, so the system's preferred one is used.
+// Test: tests/src/pdfkit_view_mac.m
 
 #import "PDFViewInternal.h"
 #import <AppKit/NSClipView.h>
 #import <AppKit/NSScrollView.h>
+#import <AppKit/NSScroller.h>
 
 @interface DarlingPDFClipView : NSClipView
 @end
@@ -40,10 +43,9 @@
         [self setDrawsBackground:NO];
         [clip setDrawsBackground:NO];
         [clip setCopiesOnScroll:NO];
-        [self setScrollerStyle:NSScrollerStyleOverlay];
-        [self setHasVerticalScroller:YES];
-        [self setHasHorizontalScroller:YES];
-        [self setAutohidesScrollers:YES];
+        [self setScrollerStyle:[NSScroller preferredScrollerStyle]];
+        [self setAutohidesScrollers:NO];
+        [self setAllowsMagnification:YES];
         // the PDF view has limits of its own
         [self setMinMagnification:0.0001];
         [self setMaxMagnification:1000000.0];
@@ -64,17 +66,23 @@
     return [super initWithFrame:NSZeroRect];
 }
 
-- (void)darlingShowInBounds:(NSRect)bounds scale:(CGFloat)scale topLeft:(NSPoint)topLeft
+- (void)darlingShowInBounds:(NSRect)bounds scale:(CGFloat)scale anchor:(NSPoint)anchor centreX:(BOOL)x centreY:(BOOL)y
 {
     if (!NSEqualRects([self frame], bounds))
         [self setFrame:bounds];
+    // By the size of the whole view, not of what the other scroller leaves. The hundredth takes up the rounding of a
+    // scale that fits the document exactly.
+    NSSize document = [[self documentView] frame].size;
+    [self setHasHorizontalScroller:document.width * scale > bounds.size.width + 0.01];
+    [self setHasVerticalScroller:document.height * scale > bounds.size.height + 0.01];
     NSClipView *clip = [self contentView];
     [self setMagnification:scale];
     NSSize frame = [clip frame].size;
     NSSize visible = NSMakeSize(frame.width / scale, frame.height / scale);
     if (visible.width > 0 && visible.height > 0)
         [clip setBoundsSize:visible];
-    [clip setBoundsOrigin:[clip constrainScrollPoint:NSMakePoint(topLeft.x, topLeft.y - visible.height)]];
+    NSPoint origin = NSMakePoint(anchor.x - (x ? visible.width * 0.5 : 0), anchor.y - visible.height * (y ? 0.5 : 1));
+    [clip setBoundsOrigin:[clip constrainScrollPoint:origin]];
     [self reflectScrolledClipView:clip];
 }
 

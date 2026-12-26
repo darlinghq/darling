@@ -135,7 +135,7 @@ int main(void)
 
         // documentView: none without a document, then the same PDFDocumentView inside the view. With the default page breaks
         // it is 208 points wide for two 200 point pages. Darling only: its height of 619 for them, and the scroll view
-        // that holds it (GUESS until measured).
+        // that holds it.
         CountingPDFView *fresh = [[[CountingPDFView alloc] initWithFrame:NSMakeRect(0, 0, 400, 500)] autorelease];
         CHECK([fresh documentView] == nil);
         [fresh setDocument:document];
@@ -184,9 +184,10 @@ int main(void)
         [fresh setBounds:NSMakeRect(0, 0, 600, 500)];
         CHECK_NEAR([fresh convertPoint:NSZeroPoint fromPage:first].x, 200);
         [fresh setBounds:NSMakeRect(0, 0, 400, 500)];
-        // A page larger than the view starts at its top left, and goToPage: shows the next one there too.
+        // A change of scale keeps the centre of what is visible; goToPage: brings the top of a page's row to the top.
         [fresh setDisplayMode:kPDFDisplaySinglePageContinuous];
         [fresh setScaleFactor:3.0];
+        [fresh goToPage:first];
         NSPoint top = [fresh convertPoint:NSMakePoint(0, 300) fromPage:first];
         CHECK(top.y > 400 && top.y <= 500);
         [fresh goToPage:[document pageAtIndex:1]];

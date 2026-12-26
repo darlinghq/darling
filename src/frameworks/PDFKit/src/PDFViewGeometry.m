@@ -112,7 +112,7 @@ unsigned DarlingPDFGeometryGeneration;
         state->content = NSMakeSize(ceil(columns), ceil(total));
         // The document view is not flipped: the first row is at the top, the highest y. The rows stand on each other from
         // the bottom at their own heights; what the content's height was rounded up by stays above them.
-        // GUESS: two up, the extra margins are one above the first row and one below the last
+        // two up, the extra margins are one above the first row and one below the last
         CGFloat top = twoUp ? margins.top : 0;
         for (NSUInteger first = 0; first < state->count; first = NSMaxRange(row)) {
             row = [self _darlingRowOfPageAtIndex:first];
