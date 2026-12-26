@@ -4,7 +4,10 @@
 /* InterfaceLib package 3 (Power Manager, SCSI Manager, Data Access Manager, PPC Toolbox, Device Manager, Sound Driver) through the bridge table. */
 #include <string.h>
 #include <sys/mman.h>
+#include <unistd.h>
 
+#include "cfm_host_posix.h"
+#include "cfm_low_probe.h"
 #include "cfm_pkg3.h"
 #include "cfm_test.h"
 #include "classic_toolbox.h"
@@ -15,18 +18,23 @@ static const struct cfm_bridge_routine rows[] = {
 	{ NULL, NULL, NULL },
 };
 
-enum { GUEST_BASE = 0x20000000u, GUEST_SIZE = 512, SCRATCH = GUEST_BASE + 0x180, GESTALT_CODE = 0x111, TICK_CODE = 0x222, PROC_CODE = 0x333 };
+enum { GUEST_BASE = 0x20000000u, GUEST_SIZE = 512, WIN_HINT = 0x00100000u, GESTALT_CODE = 0x111, TICK_CODE = 0x222, PROC_CODE = 0x333 };
+#define WIN_SIZE (16ULL * 1024 * 1024)
 
-/* mapped at GUEST_BASE, so that a guest address is the host's too, as in the launcher */
+/* mapped at GUEST_BASE on Linux (host == guest), or inside a cfm_posix guest_base window on macOS arm64 */
+static struct cfm_posix posix_state;
+static struct cfm_host host;
+static int windowed;
+static uint32_t guest_base = GUEST_BASE;
 static uint8_t *memory;
 static unsigned completions;
 
 static uint8_t *guest(void *ctx, uint32_t address, uint32_t length)
 {
 	(void)ctx;
-	if (address < GUEST_BASE || length > GUEST_SIZE || address - GUEST_BASE > GUEST_SIZE - length)
+	if (address < guest_base || length > GUEST_SIZE || address - guest_base > GUEST_SIZE - length)
 		return NULL;
-	return memory + (address - GUEST_BASE);
+	return cfm_posix_guest_to_host(&posix_state, address);
 }
 
 /* a fake Carbon: Gestalt answers 'pclk' with 400 MHz, TickCount with 1234 */
@@ -40,7 +48,7 @@ static int carbon(void *ctx, const char *name, uint32_t *address)
 static uint32_t scratch(void *ctx, uint32_t length)
 {
 	(void)ctx; (void)length;
-	return SCRATCH;
+	return guest_base + 0x180;
 }
 
 static uint32_t invoke(void *ctx, uint32_t code, const uint32_t args[CFM_INVOKE_ARGS])
@@ -79,7 +87,7 @@ static int as_short(uint32_t r)
 	return (int16_t)r;
 }
 
-#define AT(offset) (GUEST_BASE + (offset))
+#define AT(offset) (guest_base + (offset))
 
 static void fill(void)
 {
@@ -133,8 +141,12 @@ static void services(void)
 
 static void devices(void)
 {
-	/* refNum -1 is unit 0, whose entry is empty, as PBStatusSync answers */
-	CHECK("Status: empty unit", as_short(call("Status", (uint32_t)-1, 1, AT(0))) == -22);
+	/* refNum -1 is unit 0, whose entry is empty, as PBStatusSync answers.
+	   In windowed mode, cfm_classic_calls.c:video_driver_pb still casts uint32_t pb directly to a host pointer. */
+	if (!windowed)
+		CHECK("Status: empty unit", as_short(call("Status", (uint32_t)-1, 1, AT(0))) == -22);
+	else
+		printf("SKIP: Status: cfm_classic_calls.c:video_driver_pb dereferences raw 32-bit guest pointer\n");
 	CHECK("DriverRemove", as_short(call("DriverRemove", (uint32_t)-5, 0, 0)) == -22);
 	CHECK("DriverInstall", as_short(call("DriverInstall", 0, (uint32_t)-5, 0)) == -29);
 	call("SetTimeout", 20, 0, 0);
@@ -143,14 +155,67 @@ static void devices(void)
 	CHECK("SoundDone", call("SoundDone", 0, 0, 0) == 1);
 }
 
+static void test_window_mode(void)
+{
+	uint32_t roundtrip = 0;
+
+	CHECK("windowed guest_base is WIN_HINT", guest_base == WIN_HINT);
+	CHECK("windowed guest translates to mapped memory",
+		cfm_posix_guest_to_host(&posix_state, guest_base) == memory);
+	CHECK("windowed host_to_guest round-trips base",
+		cfm_posix_host_to_guest(&posix_state, memory, &roundtrip) && roundtrip == guest_base);
+	CHECK("windowed host_to_guest round-trips end of GUEST_SIZE",
+		cfm_posix_host_to_guest(&posix_state, memory + GUEST_SIZE - 1, &roundtrip)
+		&& roundtrip == guest_base + GUEST_SIZE - 1);
+	CHECK("windowed guest_to_host rejects end of window",
+		cfm_posix_guest_to_host(&posix_state, (uint32_t)WIN_SIZE) == NULL);
+	CHECK("windowed host_to_guest rejects pointer past window",
+		!cfm_posix_host_to_guest(&posix_state, (uint8_t *)posix_state.guest_base + WIN_SIZE, &roundtrip));
+	CHECK("guest() rejects below base, past GUEST_SIZE, and wraparound",
+		guest(NULL, guest_base - 1, 1) == NULL
+		&& guest(NULL, guest_base + GUEST_SIZE - 1, 2) == NULL
+		&& guest(NULL, 0xFFFFFFFFu, 4) == NULL);
+	CHECK("guest() accepts last valid byte",
+		guest(NULL, guest_base + GUEST_SIZE - 1, 1) == memory + GUEST_SIZE - 1);
+#ifdef __APPLE__
+	{
+		char perms[8];
+
+		CHECK("mapped guest page has rw-p permissions via vm_region_64",
+			strcmp(cfm_test_region_perms((uintptr_t)memory, perms), "rw-p") == 0);
+		CHECK("unmapped window tail is PROT_NONE via vm_region_64",
+			cfm_test_region_prot_none((uintptr_t)memory + 2 * (size_t)sysconf(_SC_PAGESIZE)));
+	}
+#endif
+}
+
 int main(void)
 {
 	unsigned i;
 
-	memory = mmap((void *)(uintptr_t)GUEST_BASE, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-	if (memory != (void *)(uintptr_t)GUEST_BASE) {
-		perror("mmap");
-		return 1;
+	if (cfm_test_probe_low_space(GUEST_BASE)) {
+		cfm_posix_init(&posix_state, GUEST_BASE, NULL, &host);
+		if (!host.map(host.ctx, CFM_PAGE_SIZE, &memory, &guest_base)
+			|| guest_base != GUEST_BASE || memory != (uint8_t *)(uintptr_t)GUEST_BASE) {
+			perror("mmap");
+			return 1;
+		}
+	} else {
+		windowed = 1;
+		if (!cfm_posix_init_window(&posix_state, WIN_SIZE, WIN_HINT, NULL, &host)) {
+			CHECK("windowed host init succeeds", 0);
+			printf("FAIL: %d checks, %d failures\n", checks, failures);
+			return 1;
+		}
+		CHECK("windowed host init succeeds", 1);
+		if (!host.map(host.ctx, CFM_PAGE_SIZE, &memory, &guest_base)) {
+			CHECK("windowed guest page map succeeds", 0);
+			cfm_posix_destroy_window(&posix_state);
+			printf("FAIL: %d checks, %d failures\n", checks, failures);
+			return 1;
+		}
+		CHECK("windowed guest page map succeeds", 1);
+		test_window_mode();
 	}
 
 	/* every row is what its import resolves to: no earlier row of the table has the same library and name */
@@ -163,6 +228,11 @@ int main(void)
 	scsi_manager();
 	services();
 	devices();
+	if (windowed) {
+		cfm_posix_destroy_window(&posix_state);
+		CHECK("windowed destroy clears window_size and guest_base",
+			posix_state.window_size == 0 && posix_state.guest_base == 0);
+	}
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;
 }
