@@ -16,6 +16,7 @@ add_darling_executable(darling-appleid
 	DAISRPClient.m
 	DAITerminal.m
 	DAITransport.m
+	DAIXcodeAccount.m
 	../src/DarlingAnisetteClient.m
 )
 
@@ -24,6 +25,7 @@ target_include_directories(darling-appleid BEFORE PRIVATE
 	../src
 	${CMAKE_SOURCE_DIR}/src/external/libressl-3.3.6/include
 )
-target_link_libraries(darling-appleid system objc Foundation CFNetwork curl crypto46)
+# Security and CoreFoundation for the keychain items and the preferences that make the account visible to the developer tools.
+target_link_libraries(darling-appleid system objc Foundation CoreFoundation CFNetwork Security curl crypto46)
 
 install(TARGETS darling-appleid DESTINATION libexec/darling/usr/bin COMPONENT cli)

@@ -323,49 +323,50 @@ static enum hostlib_op ffmpeg_op(const struct emu_hl_library* lib, const struct 
 {
 	if (strcmp(lib->name, "ffmpeg") != 0)
 		return HOSTLIB_MEM_NONE;
-	if (!strcmp(fn->name, "av_malloc") || !strcmp(fn->name, "av_mallocz"))
+	const char* name = emu_hl_name(lib, fn->name);
+	if (!strcmp(name, "av_malloc") || !strcmp(name, "av_mallocz"))
 		return HOSTLIB_MEM_ALLOC;
-	if (!strcmp(fn->name, "av_malloc_array") || !strcmp(fn->name, "av_calloc"))
+	if (!strcmp(name, "av_malloc_array") || !strcmp(name, "av_calloc"))
 		return HOSTLIB_MEM_ALLOC_ARRAY;
-	if (!strcmp(fn->name, "av_free"))
+	if (!strcmp(name, "av_free"))
 		return HOSTLIB_MEM_FREE;
-	if (!strcmp(fn->name, "av_freep"))
+	if (!strcmp(name, "av_freep"))
 		return HOSTLIB_MEM_FREEP;
-	if (!strcmp(fn->name, "avio_alloc_context"))
+	if (!strcmp(name, "avio_alloc_context"))
 		return HOSTLIB_AVIO_ALLOC;
-	if (!strcmp(fn->name, "avio_context_free"))
+	if (!strcmp(name, "avio_context_free"))
 		return HOSTLIB_AVIO_FREE;
-	if (!strcmp(fn->name, "avio_read") || !strcmp(fn->name, "avio_read_partial"))
+	if (!strcmp(name, "avio_read") || !strcmp(name, "avio_read_partial"))
 		return HOSTLIB_AVIO_READ;
-	if (!strcmp(fn->name, "avio_seek"))
+	if (!strcmp(name, "avio_seek"))
 		return HOSTLIB_AVIO_SEEK;
-	if (!strcmp(fn->name, "avio_size"))
+	if (!strcmp(name, "avio_size"))
 		return HOSTLIB_AVIO_SIZE;
-	if (!strcmp(fn->name, "avformat_alloc_context"))
+	if (!strcmp(name, "avformat_alloc_context"))
 		return HOSTLIB_FORMAT_ALLOC;
-	if (!strcmp(fn->name, "avformat_free_context"))
+	if (!strcmp(name, "avformat_free_context"))
 		return HOSTLIB_FORMAT_FREE;
-	if (!strcmp(fn->name, "avformat_open_input"))
+	if (!strcmp(name, "avformat_open_input"))
 		return HOSTLIB_FORMAT_OPEN;
-	if (!strcmp(fn->name, "avformat_find_stream_info"))
+	if (!strcmp(name, "avformat_find_stream_info"))
 		return HOSTLIB_FORMAT_PROBE;
-	if (!strcmp(fn->name, "avformat_close_input"))
+	if (!strcmp(name, "avformat_close_input"))
 		return HOSTLIB_FORMAT_CLOSE;
-	if (!strcmp(fn->name, "av_packet_side_data_get"))
+	if (!strcmp(name, "av_packet_side_data_get"))
 		return HOSTLIB_PACKET_SIDE_DATA_GET;
-	if (!strcmp(fn->name, "avcodec_find_decoder"))
+	if (!strcmp(name, "avcodec_find_decoder"))
 		return HOSTLIB_CODEC_FIND;
-	if (!strcmp(fn->name, "avcodec_alloc_context3"))
+	if (!strcmp(name, "avcodec_alloc_context3"))
 		return HOSTLIB_CODEC_ALLOC;
-	if (!strcmp(fn->name, "avcodec_free_context"))
+	if (!strcmp(name, "avcodec_free_context"))
 		return HOSTLIB_CODEC_FREE;
-	if (!strcmp(fn->name, "avcodec_parameters_to_context"))
+	if (!strcmp(name, "avcodec_parameters_to_context"))
 		return HOSTLIB_CODEC_PARAMETERS;
-	if (!strcmp(fn->name, "avcodec_open2"))
+	if (!strcmp(name, "avcodec_open2"))
 		return HOSTLIB_CODEC_OPEN;
-	if (!strcmp(fn->name, "av_opt_get_array_size"))
+	if (!strcmp(name, "av_opt_get_array_size"))
 		return HOSTLIB_OPT_ARRAY_SIZE;
-	if (!strcmp(fn->name, "av_opt_get_array"))
+	if (!strcmp(name, "av_opt_get_array"))
 		return HOSTLIB_OPT_ARRAY;
 	return HOSTLIB_MEM_NONE;
 }

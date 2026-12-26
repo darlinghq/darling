@@ -33,6 +33,9 @@
 	BOOL _disabled;
 	BOOL _highlighted;
 	CGFloat _preferredMaxLayoutWidth;
+	/* The width the layout engine found for the label; a wrapping label
+	 * without a preferred width is as high as its text is at this width. */
+	CGFloat _layoutWidth;
 	/* Set while the text has its own attributes; its string is _text. */
 	NSAttributedString *_attributedText;
 	UIColor *_shadowColor;
@@ -81,8 +84,13 @@ static UIFont *defaultFont(void)
 }
 
 - (NSString *)text { return _text; }
+/* Setting what a label already has leaves it alone. Code that configures its
+ * views from layoutSubviews would otherwise never come to rest, as redrawing
+ * and a new intrinsic size call for another layout pass. */
 - (void)setText:(NSString *)text
 {
+	if (_attributedText == nil && (text == _text || [_text isEqualToString:text]))
+		return;
 	_text = [text copy];
 	_attributedText = nil;
 	[self _textChanged];
@@ -99,6 +107,8 @@ static UIFont *defaultFont(void)
 }
 - (void)setAttributedText:(NSAttributedString *)text
 {
+	if (text == _attributedText ? text != nil || _text == nil : [_attributedText isEqualToAttributedString:text])
+		return;
 	_attributedText = [text copy];
 	_text = [[text string] copy];
 	[self _textChanged];
@@ -130,6 +140,8 @@ static UIFont *defaultFont(void)
 - (UIFont *)font { return _font ?: defaultFont(); }
 - (void)setFont:(UIFont *)font
 {
+	if (_attributedText == nil && (font == [self font] || [[self font] isEqual:font]))
+		return;
 	_font = font;
 	[self _setAttribute:NSFontAttributeName value:[self font]];
 	[self _textChanged];
@@ -137,6 +149,8 @@ static UIFont *defaultFont(void)
 - (UIColor *)textColor { return _textColor ?: [UIColor blackColor]; }
 - (void)setTextColor:(UIColor *)color
 {
+	if (_attributedText == nil && (color == [self textColor] || [[self textColor] isEqual:color]))
+		return;
 	_textColor = color;
 	[self _setAttribute:NSForegroundColorAttributeName value:[self textColor]];
 	[self setNeedsDisplay];
@@ -146,9 +160,21 @@ static UIFont *defaultFont(void)
 - (NSTextAlignment)textAlignment { return _textAlignment; }
 - (void)setTextAlignment:(NSTextAlignment)alignment { _textAlignment = alignment; [self setNeedsDisplay]; }
 - (NSLineBreakMode)lineBreakMode { return _lineBreakMode; }
-- (void)setLineBreakMode:(NSLineBreakMode)mode { _lineBreakMode = mode; [self _textChanged]; }
+- (void)setLineBreakMode:(NSLineBreakMode)mode
+{
+	if (mode == _lineBreakMode)
+		return;
+	_lineBreakMode = mode;
+	[self _textChanged];
+}
 - (NSInteger)numberOfLines { return _numberOfLines; }
-- (void)setNumberOfLines:(NSInteger)lines { _numberOfLines = lines; [self _textChanged]; }
+- (void)setNumberOfLines:(NSInteger)lines
+{
+	if (lines == _numberOfLines)
+		return;
+	_numberOfLines = lines;
+	[self _textChanged];
+}
 - (BOOL)isEnabled { return !_disabled; }
 - (void)setEnabled:(BOOL)enabled { _disabled = !enabled; [self setNeedsDisplay]; }
 - (BOOL)isHighlighted { return _highlighted; }
@@ -230,6 +256,33 @@ static void setFontAttribute(NSMutableAttributedString *string, UIFont *font, CG
 	return framesetter;
 }
 
+/* The text to draw through TextKit, or nil. CoreText draws no attachments, so a
+ * string with any is measured and drawn by the string drawing of UIFoundation. */
+- (NSAttributedString *)_attachmentString
+{
+	__block BOOL attachments = NO;
+	[_attributedText enumerateAttribute:NSAttachmentAttributeName inRange:NSMakeRange(0, [_attributedText length]) options:0
+	                         usingBlock:^(id value, NSRange range, BOOL *stop) {
+		if (value != nil)
+			attachments = *stop = YES;
+	}];
+	if (!attachments)
+		return nil;
+	NSMutableAttributedString *string = [_attributedText mutableCopy];
+	NSMutableParagraphStyle *paragraph = [NSMutableParagraphStyle new];
+	paragraph.alignment = _textAlignment;
+	paragraph.lineBreakMode = _numberOfLines == 1 ? _lineBreakMode : NSLineBreakByWordWrapping;
+	NSDictionary *defaults = @{ NSFontAttributeName: [self font], NSForegroundColorAttributeName: [self _drawingColor],
+	                            NSParagraphStyleAttributeName: paragraph };
+	[_attributedText enumerateAttributesInRange:NSMakeRange(0, [string length]) options:0
+	                                 usingBlock:^(NSDictionary *attributes, NSRange range, BOOL *stop) {
+		for (NSString *name in defaults)
+			if (attributes[name] == nil)
+				[string addAttribute:name value:defaults[name] range:range];
+	}];
+	return string;
+}
+
 /* The font scale that makes a single line fit width, no smaller than
  * minimumScaleFactor; 1 when the label does not shrink its text.
  * QUIRK: a minimumScaleFactor of 0 (the default) sets no lower limit, although
@@ -254,6 +307,14 @@ static void setFontAttribute(NSMutableAttributedString *string, UIFont *font, CG
  * numberOfLines lines (0 means no limit) high. */
 - (CGRect)textRectForBounds:(CGRect)bounds limitedToNumberOfLines:(NSInteger)numberOfLines
 {
+	NSAttributedString *attachmentString = [self _attachmentString];
+	if (attachmentString != nil) {
+		CGFloat width = numberOfLines == 1 ? CGFLOAT_MAX : bounds.size.width;
+		CGSize needed = [attachmentString boundingRectWithSize:CGSizeMake(width, CGFLOAT_MAX)
+		                                               options:NSStringDrawingUsesLineFragmentOrigin context:nil].size;
+		return CGRectMake(bounds.origin.x, bounds.origin.y, MIN(ceil(needed.width), bounds.size.width),
+		                  MIN(ceil(needed.height), bounds.size.height));
+	}
 	CGFloat scale = [self _scaleForWidth:bounds.size.width];
 	CTFramesetterRef framesetter = [self _createFramesetterWithScale:scale color:nil];
 	if (framesetter == NULL)
@@ -282,7 +343,33 @@ static void setFontAttribute(NSMutableAttributedString *string, UIFont *font, CG
 {
 	CGFloat width = _numberOfLines != 1 && _preferredMaxLayoutWidth > 0 ? _preferredMaxLayoutWidth : CGFLOAT_MAX;
 	CGRect bounds = CGRectMake(0, 0, width, CGFLOAT_MAX);
-	return [self textRectForBounds:bounds limitedToNumberOfLines:_numberOfLines].size;
+	CGSize size = [self textRectForBounds:bounds limitedToNumberOfLines:_numberOfLines].size;
+	/* Once layout has found the width, the size asked for is that of the
+	 * wrapped text, so that neighbours keep their room; the next pass starts
+	 * again from the unwrapped text. */
+	if (_numberOfLines != 1 && _preferredMaxLayoutWidth <= 0 && _layoutWidth > 0 && size.width > _layoutWidth) {
+		bounds.size.width = _layoutWidth;
+		size = [self textRectForBounds:bounds limitedToNumberOfLines:_numberOfLines].size;
+	}
+	return size;
+}
+
+- (BOOL)_needsDoubleUpdateConstraintsPass
+{
+	/* A label placed by its frame, as a button's title is, is measured by its
+	 * owner; a width left from that frame must not wrap it. */
+	return _numberOfLines != 1 && _preferredMaxLayoutWidth <= 0 && [_text length] != 0
+	        && ![self translatesAutoresizingMaskIntoConstraints];
+}
+
+- (void)_prepareForFirstIntrinsicContentSizeCalculation
+{
+	_layoutWidth = 0;
+}
+
+- (void)_prepareForSecondIntrinsicContentSizeCalculationWithLayoutEngineBounds:(CGRect)bounds
+{
+	_layoutWidth = bounds.size.width;
 }
 
 - (void)_drawText:(CTFramesetterRef)framesetter inRect:(CGRect)rect textRect:(CGRect)textRect
@@ -318,6 +405,14 @@ static void setFontAttribute(NSMutableAttributedString *string, UIFont *font, CG
 	CGRect textRect = [self textRectForBounds:rect limitedToNumberOfLines:_numberOfLines];
 	CGContextSaveGState(context);
 	CGContextClipToRect(context, rect);
+	NSAttributedString *attachmentString = [self _attachmentString];
+	if (attachmentString != nil) {
+		[attachmentString drawWithRect:CGRectMake(rect.origin.x, rect.origin.y + floor((rect.size.height - textRect.size.height) / 2),
+		                                          rect.size.width, textRect.size.height)
+		                       options:NSStringDrawingUsesLineFragmentOrigin context:nil];
+		CGContextRestoreGState(context);
+		return;
+	}
 	for (int pass = _shadowColor != nil ? 0 : 1; pass < 2; pass++) {
 		CTFramesetterRef framesetter = [self _createFramesetterWithScale:scale color:pass == 0 ? _shadowColor : nil];
 		if (framesetter == NULL)

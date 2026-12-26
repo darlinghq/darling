@@ -278,7 +278,7 @@ static const char observerKey;
 - (CGRect) attachmentBoundsForTextContainer: (NSTextContainer *) textContainer proposedLineFragment: (CGRect) lineFrag
                               glyphPosition: (CGPoint) position characterIndex: (NSUInteger) charIndex
 {
-    if (!CGRectIsEmpty([self bounds]))
+    if (!CGRectEqualToRect([self bounds], CGRectZero))
         return [self bounds];
     NSSize size = [(id) [self image] size];
     return CGRectMake(0, 0, size.width, size.height);

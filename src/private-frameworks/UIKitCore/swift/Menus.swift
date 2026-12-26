@@ -17,11 +17,35 @@ extension UIAction {
         self.state = state
     }
 
-    public convenience init(title: String = "", subtitle: String?, image: UIImage? = nil,
+    public convenience init(title: String = "", subtitle: String? = nil, image: UIImage? = nil, selectedImage: UIImage? = nil,
                             identifier: UIAction.Identifier? = nil, discoverabilityTitle: String? = nil,
                             attributes: UIMenuElement.Attributes = [], state: UIMenuElement.State = .off,
                             handler: @escaping UIActionHandler) {
         self.init(title: title, image: image, identifier: identifier, handler: handler)
+        self.subtitle = subtitle
+        self.selectedImage = selectedImage
+        self.discoverabilityTitle = discoverabilityTitle
+        self.attributes = attributes
+        self.state = state
+    }
+
+    public convenience init(title: String = "", subtitle: String?, image: UIImage? = nil,
+                            identifier: UIAction.Identifier? = nil, discoverabilityTitle: String? = nil,
+                            attributes: UIMenuElement.Attributes = [], state: UIMenuElement.State = .off,
+                            handler: @escaping UIActionHandler) {
+        self.init(title: title, subtitle: subtitle, image: image, selectedImage: nil, identifier: identifier,
+                  discoverabilityTitle: discoverabilityTitle, attributes: attributes, state: state, handler: handler)
+    }
+}
+
+extension UICommand {
+    public convenience init(title: String = "", subtitle: String? = nil, image: UIImage? = nil, selectedImage: UIImage? = nil,
+                            action: Selector, propertyList: Any? = nil, alternates: [UICommandAlternate] = [],
+                            discoverabilityTitle: String? = nil, attributes: UIMenuElement.Attributes = [],
+                            state: UIMenuElement.State = .off) {
+        self.init(title: title, image: image, action: action, propertyList: propertyList, alternates: alternates)
+        self.subtitle = subtitle
+        self.selectedImage = selectedImage
         self.discoverabilityTitle = discoverabilityTitle
         self.attributes = attributes
         self.state = state
@@ -32,6 +56,14 @@ extension UIMenu {
     public convenience init(title: String = "", image: UIImage? = nil, identifier: UIMenu.Identifier? = nil,
                             options: UIMenu.Options = [], children: [UIMenuElement] = []) {
         self.init(__title: title, image: image, identifier: identifier, options: options, children: children)
+    }
+
+    public convenience init(title: String = "", subtitle: String? = nil, image: UIImage? = nil,
+                            identifier: UIMenu.Identifier? = nil, options: UIMenu.Options = [],
+                            preferredElementSize: UIMenu.ElementSize = .automatic, children: [UIMenuElement] = []) {
+        self.init(__title: title, image: image, identifier: identifier, options: options, children: children)
+        self.subtitle = subtitle
+        self.preferredElementSize = preferredElementSize
     }
 }
 
@@ -49,6 +81,16 @@ extension UIBarButtonItem {
             self.init(title: title ?? primaryAction?.title, style: .plain, target: nil, action: nil)
         }
         darlingSet(primaryAction: primaryAction, menu: menu)
+    }
+
+    public convenience init(title: String?, image: UIImage?, target: AnyObject?, action: Selector?, menu: UIMenu? = nil) {
+        if let image = image {
+            self.init(image: image, style: .plain, target: target, action: action)
+            self.title = title
+        } else {
+            self.init(title: title, style: .plain, target: target, action: action)
+        }
+        self.menu = menu
     }
 
     private func darlingSet(primaryAction: UIAction?, menu: UIMenu?) {

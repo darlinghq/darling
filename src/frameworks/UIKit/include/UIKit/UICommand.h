@@ -43,6 +43,8 @@ UIKIT_EXTERN UICommandTag const UICommandTagShare;
                     propertyList:(nullable id)propertyList alternates:(NSArray<UICommandAlternate *> *)alternates;
 @property (nonatomic, copy) NSString *title;
 @property (nullable, nonatomic, copy) UIImage *image;
+/* Shown in place of the image while the state is on. */
+@property (nullable, nonatomic, copy) UIImage *selectedImage;
 @property (nullable, nonatomic, copy) NSString *discoverabilityTitle;
 @property (nonatomic, readonly) SEL action;
 @property (nullable, nonatomic, readonly) id propertyList;

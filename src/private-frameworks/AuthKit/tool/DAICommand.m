@@ -23,6 +23,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #import "DAIIdentityStore.h"
 #import "DAIProvisioner.h"
 #import "DAISignIn.h"
+#import "DAIXcodeAccount.h"
 #import "DarlingAnisetteClient.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -35,7 +36,7 @@ enum { kDefaultNewIdentities = 5, kMaximumNewIdentities = 20 };
 
 static NSString *const kUsage =
     @"usage: darling-appleid create-identity [--replace]\n"
-    @"       darling-appleid sign-in [--output FILE] [--new-identity-on-refusal[=N]]\n"
+    @"       darling-appleid sign-in [--output FILE | --xcode] [--new-identity-on-refusal[=N]]\n"
     @"\n"
     @"Darling's own tool for the machine identity that Apple's services expect of a computer, and for signing in to your own\n"
     @"Apple ID.\n"
@@ -46,8 +47,10 @@ static NSString *const kUsage =
     @"\n"
     @"sign-in          Asks for the Apple ID and the password on the terminal, and gets a token for the services that Xcode\n"
     @"                 uses. The token is as good as a password for these services: do not give it to anybody.\n"
-    @"  --output FILE  Write the token to a new file, which only you can read. Without this option it goes to the standard\n"
-    @"                 output, which must not be a terminal.\n"
+    @"  --output FILE  Write the token to a new file, which only you can read. Without this option, and without --xcode, it\n"
+    @"                 goes to the standard output, which must not be a terminal.\n"
+    @"  --xcode        Store the account where xcodebuild and Xcode find it (the keychain and the preferences of\n"
+    @"                 com.apple.dt.Xcode), instead of writing the token out. Cannot be combined with --output.\n"
     @"  --new-identity-on-refusal[=N]\n"
     @"                 If Apple refuses the machine identity (error -29004), create up to N new ones (5 if not given, at most\n"
     @"                 20) until it accepts one. Each registers a device with Apple. The accepted one is stored, and the old\n"
@@ -189,9 +192,10 @@ static BOOL IsUserName(NSString *name)
         && [name rangeOfCharacterFromSet:[NSCharacterSet controlCharacterSet]].location == NSNotFound;
 }
 
-- (int)signInWritingTo:(NSString *)path newIdentities:(int)newIdentities
+- (int)signInWritingTo:(NSString *)path xcode:(BOOL)xcode newIdentities:(int)newIdentities
 {
-    NSString *problem = [self problemWithOutput:path];
+    // With --xcode the token is not written out, so the only thing to check beforehand is the terminal rule of --output.
+    NSString *problem = xcode ? nil : [self problemWithOutput:path];
     NSError *error = nil;
 
     if (problem) {
@@ -281,6 +285,18 @@ static BOOL IsUserName(NSString *name)
         return 1;
     }
 
+    if (xcode) {
+        NSString *identifier = [DAIXcodeAccount storeResult:result inSuite:[DAIXcodeAccount defaultSuiteName]
+                                                   keychain:NULL error:&error];
+
+        if (identifier == nil) {
+            return [self failWithError:error];
+        }
+        [_console showMessage:@"Signed in. The account is stored where xcodebuild and Xcode find it: the keychain items "
+            @"Xcode-Username, Xcode-Token and Xcode-AlternateDSID, and the preferences of com.apple.dt.Xcode."];
+        return 0;
+    }
+
     NSData *output = [NSPropertyListSerialization dataWithPropertyList:result format:NSPropertyListXMLFormat_v1_0 options:0 error:NULL];
 
     problem = output ? [self writeOutput:output toPath:path] : @"The token could not be written as a property list.";
@@ -292,8 +308,8 @@ static BOOL IsUserName(NSString *name)
     return 0;
 }
 
-// Returns whether the arguments of sign-in are valid.
-static BOOL ParseSignInArguments(NSArray *arguments, NSString **path, int *newIdentities)
+// Returns whether the arguments of sign-in are valid. --output and --xcode are alternatives and cannot be combined.
+static BOOL ParseSignInArguments(NSArray *arguments, NSString **path, BOOL *xcode, int *newIdentities)
 {
     static NSString *const kNewIdentity = @"--new-identity-on-refusal";
     BOOL counted = NO;
@@ -301,8 +317,11 @@ static BOOL ParseSignInArguments(NSArray *arguments, NSString **path, int *newId
     for (NSUInteger i = 1; i < [arguments count]; i++) {
         NSString *argument = [arguments objectAtIndex:i];
 
-        if ([argument isEqual:@"--output"] && *path == nil && i + 1 < [arguments count] && [[arguments objectAtIndex:i + 1] length]) {
+        if ([argument isEqual:@"--output"] && *path == nil && !*xcode && i + 1 < [arguments count]
+            && [[arguments objectAtIndex:i + 1] length]) {
             *path = [arguments objectAtIndex:++i];
+        } else if ([argument isEqual:@"--xcode"] && !*xcode && *path == nil) {
+            *xcode = YES;
         } else if ([argument isEqual:kNewIdentity] && !counted) {
             *newIdentities = kDefaultNewIdentities;
             counted = YES;
@@ -343,10 +362,11 @@ static BOOL ParseSignInArguments(NSArray *arguments, NSString **path, int *newId
     }
     if ([command isEqual:@"sign-in"]) {
         NSString *path = nil;
+        BOOL xcode = NO;
         int newIdentities = 0;
 
-        if (ParseSignInArguments(arguments, &path, &newIdentities)) {
-            return [self signInWritingTo:path newIdentities:newIdentities];
+        if (ParseSignInArguments(arguments, &path, &xcode, &newIdentities)) {
+            return [self signInWritingTo:path xcode:xcode newIdentities:newIdentities];
         }
     }
     [_console showMessage:kUsage];
