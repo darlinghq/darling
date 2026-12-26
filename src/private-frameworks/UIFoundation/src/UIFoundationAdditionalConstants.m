@@ -53,3 +53,8 @@ const CGFloat UIFontWidthCompressed = -0.30000001192092896;
 const CGFloat UIFontWidthCondensed = -0.20000000298023224;
 const CGFloat UIFontWidthExpanded = 0.20000000298023224;
 const CGFloat UIFontWidthStandard = 0;
+
+/* UIKit declares these, but applications also bind them in AppKit, which re-exports this framework. */
+const CGFloat UICollectionLayoutSectionOrthogonalScrollingDecelerationRateAutomatic = -1;
+const CGFloat UICollectionLayoutSectionOrthogonalScrollingDecelerationRateNormal = 0.998;
+const CGFloat UICollectionLayoutSectionOrthogonalScrollingDecelerationRateFast = 0.99;

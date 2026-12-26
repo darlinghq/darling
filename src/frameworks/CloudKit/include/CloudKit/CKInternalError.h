@@ -17,8 +17,12 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
+#import <CloudKit/CKPrettyError.h>
 
-@interface CKInternalError : NSObject
+// Errors of CKInternalErrorDomain
+@interface CKInternalError : CKPrettyError
+
++ (instancetype)errorWithCode:(NSInteger)code format:(NSString *)format, ... NS_FORMAT_FUNCTION(2, 3);
 
 @end

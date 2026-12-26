@@ -186,4 +186,10 @@ static UIColor *rgba(const uint8_t *c)
 	return [self systemBlueColor];
 }
 
+/* Not public; Clock calls it. macOS reports the tint color's values. */
++ (UIColor *)_catalystAccentColor
+{
+	return [self tintColor];
+}
+
 @end
