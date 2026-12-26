@@ -1,0 +1,121 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Darling Developers */
+
+#import <GameCenterFoundation/GameCenterFoundation.h>
+#import <darling-stub-forwarding.h>
+#include <errno.h>
+
+#if __has_feature(objc_arc)
+#error "GameCenterFoundation.m must be compiled with MRC (-fno-objc-arc)"
+#endif
+
+static inline void GameCenterFoundationForwardInvocation(id receiver, NSInvocation *invocation)
+{
+	int saved_errno = errno;
+	DarlingStubForwardInvocation(receiver, invocation);
+	errno = saved_errno;
+}
+
+#define GAMECENTERFOUNDATION_FWD_CLASS(Cls) \
+	GAMECENTERFOUNDATION_EXPORT @implementation Cls \
+	+ (NSMethodSignature *)methodSignatureForSelector:(SEL)s { \
+		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
+		return sig ? sig : DarlingStubMethodSignature(s); \
+	} \
+	+ (void)forwardInvocation:(NSInvocation *)inv { GameCenterFoundationForwardInvocation(self, inv); } \
+	- (NSMethodSignature *)methodSignatureForSelector:(SEL)s { \
+		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
+		return sig ? sig : DarlingStubMethodSignature(s); \
+	} \
+	- (void)forwardInvocation:(NSInvocation *)inv { GameCenterFoundationForwardInvocation(self, inv); } \
+	@end
+
+GAMECENTERFOUNDATION_FWD_CLASS(DefaultGKViceroyNATObserver)
+GAMECENTERFOUNDATION_FWD_CLASS(DefaultGKVoiceChatService)
+GAMECENTERFOUNDATION_FWD_CLASS(GKAPIReporter)
+GAMECENTERFOUNDATION_FWD_CLASS(GKAchievementDescription)
+GAMECENTERFOUNDATION_FWD_CLASS(GKActivity)
+GAMECENTERFOUNDATION_FWD_CLASS(GKApplicationNotificationNames)
+GAMECENTERFOUNDATION_FWD_CLASS(GKApplicationProxy)
+GAMECENTERFOUNDATION_FWD_CLASS(GKApplicationWorkspace)
+GAMECENTERFOUNDATION_FWD_CLASS(GKAuthenticationMachine)
+GAMECENTERFOUNDATION_FWD_CLASS(GKBasePlayer)
+GAMECENTERFOUNDATION_FWD_CLASS(GKChallenge)
+GAMECENTERFOUNDATION_FWD_CLASS(GKChallengeEventHandler)
+GAMECENTERFOUNDATION_FWD_CLASS(GKClientPreferencesSupport)
+GAMECENTERFOUNDATION_FWD_CLASS(GKCompositeTransport)
+GAMECENTERFOUNDATION_FWD_CLASS(GKContactsIntegrationUserSettings)
+GAMECENTERFOUNDATION_FWD_CLASS(GKContentPropertyList)
+GAMECENTERFOUNDATION_FWD_CLASS(GKCredentialRenewalInfo)
+GAMECENTERFOUNDATION_FWD_CLASS(GKDevice)
+GAMECENTERFOUNDATION_FWD_CLASS(GKDispatchGroup)
+GAMECENTERFOUNDATION_FWD_CLASS(GKEntitledContextProvider)
+GAMECENTERFOUNDATION_FWD_CLASS(GKEventEmitter)
+GAMECENTERFOUNDATION_FWD_CLASS(GKFastSyncTransport)
+GAMECENTERFOUNDATION_FWD_CLASS(GKFriendInviteActivityEvent)
+GAMECENTERFOUNDATION_FWD_CLASS(GKFriendRequestURLModel)
+GAMECENTERFOUNDATION_FWD_CLASS(GKGame)
+GAMECENTERFOUNDATION_FWD_CLASS(GKGameActivityEventHandler)
+GAMECENTERFOUNDATION_FWD_CLASS(GKGameMatch)
+GAMECENTERFOUNDATION_FWD_CLASS(GKGameModeBannerConfig)
+GAMECENTERFOUNDATION_FWD_CLASS(GKGameSession)
+GAMECENTERFOUNDATION_FWD_CLASS(GKInternalRepresentation)
+GAMECENTERFOUNDATION_FWD_CLASS(GKLeaderboardScoreRequest)
+GAMECENTERFOUNDATION_FWD_CLASS(GKServiceInterface)
+GAMECENTERFOUNDATION_FWD_CLASS(GKServiceProxy)
+GAMECENTERFOUNDATION_FWD_CLASS(GKAccountServiceInterface)
+GAMECENTERFOUNDATION_FWD_CLASS(GKAccountServicePrivateInterface)
+GAMECENTERFOUNDATION_FWD_CLASS(GKAchievementChallenge)
+GAMECENTERFOUNDATION_FWD_CLASS(GKAchievementInternal)
+GAMECENTERFOUNDATION_FWD_CLASS(GKAchievementThatAFriendHasInternal)
+GAMECENTERFOUNDATION_FWD_CLASS(GKAppMetadata)
+GAMECENTERFOUNDATION_FWD_CLASS(GKArtworkMetadata)
+GAMECENTERFOUNDATION_FWD_CLASS(GKAuthenticateCredential)
+GAMECENTERFOUNDATION_FWD_CLASS(GKAuthenticateResponse)
+GAMECENTERFOUNDATION_FWD_CLASS(GKAvatarArtwork)
+GAMECENTERFOUNDATION_FWD_CLASS(GKBaseLeaderboardChallengeInternal)
+GAMECENTERFOUNDATION_FWD_CLASS(GKBulletinServiceInterface)
+GAMECENTERFOUNDATION_FWD_CLASS(GKBulletinServicePrivateInterface)
+GAMECENTERFOUNDATION_FWD_CLASS(GKChallengeInternal)
+GAMECENTERFOUNDATION_FWD_CLASS(GKChallengeServiceInterface)
+GAMECENTERFOUNDATION_FWD_CLASS(GKChallengeServicePrivateInterface)
+GAMECENTERFOUNDATION_FWD_CLASS(GKClientInterface)
+GAMECENTERFOUNDATION_FWD_CLASS(GKCloudPlayer)
+GAMECENTERFOUNDATION_FWD_CLASS(GKCompatibilityEntryInternal)
+GAMECENTERFOUNDATION_FWD_CLASS(GKConcernInternal)
+GAMECENTERFOUNDATION_FWD_CLASS(GKContactRelationshipResult)
+GAMECENTERFOUNDATION_FWD_CLASS(GKContactsIntegrationCohortState)
+GAMECENTERFOUNDATION_FWD_CLASS(GKContactsIntegrationControllerSettings)
+GAMECENTERFOUNDATION_FWD_CLASS(GKContactsIntegrationIDSUpdateIntervalState)
+GAMECENTERFOUNDATION_FWD_CLASS(GKContactsIntegrationState)
+GAMECENTERFOUNDATION_FWD_CLASS(GKDaemonInterface)
+GAMECENTERFOUNDATION_FWD_CLASS(GKDaemonProxy)
+GAMECENTERFOUNDATION_FWD_CLASS(GKDelayOperation)
+GAMECENTERFOUNDATION_FWD_CLASS(GKFriendActivityInternal)
+GAMECENTERFOUNDATION_FWD_CLASS(GKFriendCodeDetailInternal)
+GAMECENTERFOUNDATION_FWD_CLASS(GKFriendServiceInterface)
+GAMECENTERFOUNDATION_FWD_CLASS(GKFriendServicePrivateInterface)
+GAMECENTERFOUNDATION_FWD_CLASS(GKGameDescriptor)
+GAMECENTERFOUNDATION_FWD_CLASS(GKGameGenre)
+GAMECENTERFOUNDATION_FWD_CLASS(GKGameHighlightInternal)
+GAMECENTERFOUNDATION_FWD_CLASS(GKGameKitDirectoryServicePrivateInterface)
+GAMECENTERFOUNDATION_FWD_CLASS(GKGameRecord)
+GAMECENTERFOUNDATION_FWD_CLASS(GKGameServiceInterface)
+GAMECENTERFOUNDATION_FWD_CLASS(GKGameServicePrivateInterface)
+GAMECENTERFOUNDATION_FWD_CLASS(GKLeaderboardScoreRangeRequest)
+GAMECENTERFOUNDATION_FWD_CLASS(GKPlayerInternal)
+GAMECENTERFOUNDATION_FWD_CLASS(GKAchievementChallengeInternal)
+GAMECENTERFOUNDATION_FWD_CLASS(GKAchievementDescriptionInternal)
+GAMECENTERFOUNDATION_FWD_CLASS(GKAchievementLeaderboardScoreRangeRequest)
+GAMECENTERFOUNDATION_FWD_CLASS(GKAnonymousGuestPlayerInternal)
+GAMECENTERFOUNDATION_FWD_CLASS(GKFamiliarPlayerInternal)
+GAMECENTERFOUNDATION_FWD_CLASS(GKGameInternal)
+GAMECENTERFOUNDATION_FWD_CLASS(GKSpecialPlayerInternal)
+GAMECENTERFOUNDATION_FWD_CLASS(GKAnonymousPlayerInternal)
+GAMECENTERFOUNDATION_FWD_CLASS(GKAutomatchPlayerInternal)
+GAMECENTERFOUNDATION_FWD_CLASS(GKFriendPlayerInternal)
+GAMECENTERFOUNDATION_FWD_CLASS(GKFriendRecommendationInternal)
+GAMECENTERFOUNDATION_FWD_CLASS(GKFriendRequestInternal)
+GAMECENTERFOUNDATION_FWD_CLASS(GKGameRecordInternal)
+
+#undef GAMECENTERFOUNDATION_FWD_CLASS

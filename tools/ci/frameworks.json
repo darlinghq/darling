@@ -310,6 +310,7 @@
   "pfw-FindMyLocate": {"dirs": ["src/private-frameworks/FindMyLocate"], "deps": []},
   "pfw-FontServices": {"dirs": ["src/private-frameworks/FontServices"], "deps": ["gui-cluster"]},
   "pfw-GRDBInternal": {"dirs": ["src/private-frameworks/GRDBInternal"], "deps": []},
+  "pfw-GameCenterFoundation": {"dirs": ["src/private-frameworks/GameCenterFoundation"], "deps": ["fw-GameKit"]},
   "pfw-GenerativeAssistantSettings": {"dirs": ["src/private-frameworks/GenerativeAssistantSettings"], "deps": []},
   "pfw-GeoKit": {"dirs": ["src/private-frameworks/GeoKit"], "deps": []},
   "pfw-GraphVisualizer": {"dirs": ["src/private-frameworks/GraphVisualizer"], "deps": []},
