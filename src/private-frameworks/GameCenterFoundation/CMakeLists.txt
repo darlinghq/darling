@@ -30,6 +30,7 @@ add_framework(GameCenterFoundation
 		system
 		objc
 		Foundation
+		GameKit
 
 	LINK_FLAGS "-Wl,-no_implicit_dylibs"
 )

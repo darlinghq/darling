@@ -5,6 +5,7 @@
 #define GAMECENTERFOUNDATION_H
 
 #import <Foundation/Foundation.h>
+#import <GameKit/GameKit.h>
 
 #ifndef GAMECENTERFOUNDATION_EXPORT
 #define GAMECENTERFOUNDATION_EXPORT __attribute__((visibility("default")))
@@ -64,8 +65,60 @@ GAMECENTERFOUNDATION_EXPORT @interface GKMultiplayerActivityReporter : NSObject 
 GAMECENTERFOUNDATION_EXPORT @interface GKMultiplayerDaemonProxyHelper : NSObject @end
 GAMECENTERFOUNDATION_EXPORT @interface GKNearbyDevice : NSObject @end
 GAMECENTERFOUNDATION_EXPORT @interface GKObserverTrampoline : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKPlayerCredentialController : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKPlayerInternalOnboarding : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKPreferences : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKPrivacyContentVersion : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKReachability : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKRecoveryAttempter : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKRecurrenceRule : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKReporter : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKRequestIdentifier : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKSaveAccountResult : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKSavedGame : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKSavedGameDocument : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKSavedGameManager : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKScopedIdManager : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKScore : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKScoreParser : NSObject @end
 GAMECENTERFOUNDATION_EXPORT @interface GKServiceInterface : NSObject @end
 GAMECENTERFOUNDATION_EXPORT @interface GKServiceProxy : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKSession : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKSignInOriginManager : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKSignInVisibilityConfig : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKSignInVisibilityManager : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKTextModerator : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKThreadsafeDictionary : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKTransportMonitor : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKTransportMonitorPlayerStat : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKTransportMonitorStat : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKTurnBasedEventHandler : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKTurnBasedExchange : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKTurnBasedExchangeReply : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKUpdateGroup : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKUpdateGroupNotifier : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKUtils : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKViceroyBluetoothSupport : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKViceroyLeaderElector : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKViceroyNATConfiguration : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKViceroyNATObserverFactory : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKViceroyNATTypeHelper : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKViceroyNearbyDiscovery : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKViceroyRelay : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKViceroyTransport : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKViceroyVoiceChat : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKViceroyVoiceChatServiceFactory : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKVoiceChat : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface GKVoiceChatService : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface NoopGKViceroyNATObserver : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface NoopGKVoiceChatService : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface _GKStateMachine : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface _GKURLRequestDictionaryKey : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface _TtC20GameCenterFoundation19GCFLocalizedStrings : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface _TtC20GameCenterFoundation22ExponentialBackoffTask : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface _TtC20GameCenterFoundation22GKGroupActivityManager : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface _TtC20GameCenterFoundation23GCFLocalizedStringsDict : NSObject @end
+GAMECENTERFOUNDATION_EXPORT @interface _TtC20GameCenterFoundation23GKDaemonProxySignposter : NSObject @end
 GAMECENTERFOUNDATION_EXPORT @interface GKAccountServiceInterface : GKServiceInterface @end
 GAMECENTERFOUNDATION_EXPORT @interface GKAccountServicePrivateInterface : GKServiceInterface @end
 GAMECENTERFOUNDATION_EXPORT @interface GKAchievementChallenge : GKChallenge @end
@@ -152,7 +205,30 @@ GAMECENTERFOUNDATION_EXPORT @interface GKPlayerActivityRelationships : GKInterna
 GAMECENTERFOUNDATION_EXPORT @interface GKPlayerActivitySectionInternal : GKInternalRepresentation @end
 GAMECENTERFOUNDATION_EXPORT @interface GKPlayerActivitySpecialItemInternal : GKInternalRepresentation @end
 GAMECENTERFOUNDATION_EXPORT @interface GKPlayerCredential : GKInternalRepresentation @end
+GAMECENTERFOUNDATION_EXPORT @interface GKPlayerEmailInternal : GKInternalRepresentation @end
 GAMECENTERFOUNDATION_EXPORT @interface GKPlayerInternal : GKInternalRepresentation @end
+GAMECENTERFOUNDATION_EXPORT @interface GKProfileServiceInterface : GKServiceInterface @end
+GAMECENTERFOUNDATION_EXPORT @interface GKProfileServicePrivateInterface : GKServiceInterface @end
+GAMECENTERFOUNDATION_EXPORT @interface GKRecentMatchInternal : GKInternalRepresentation @end
+GAMECENTERFOUNDATION_EXPORT @interface GKScopedIDs : GKInternalRepresentation @end
+GAMECENTERFOUNDATION_EXPORT @interface GKScoreChallenge : GKChallenge @end
+GAMECENTERFOUNDATION_EXPORT @interface GKScoreInternal : GKInternalRepresentation @end
+GAMECENTERFOUNDATION_EXPORT @interface GKSupportedTransport : GKInternalRepresentation @end
+GAMECENTERFOUNDATION_EXPORT @interface GKTTRLogRequestInfo : GKInternalRepresentation @end
+GAMECENTERFOUNDATION_EXPORT @interface GKTTRMultiplayerParticipant : GKInternalRepresentation @end
+GAMECENTERFOUNDATION_EXPORT @interface GKTransportContext : GKInternalRepresentation @end
+GAMECENTERFOUNDATION_EXPORT @interface GKTransportParticipant : GKInternalRepresentation @end
+GAMECENTERFOUNDATION_EXPORT @interface GKTurnBasedExchangeInternal : GKInternalRepresentation @end
+GAMECENTERFOUNDATION_EXPORT @interface GKTurnBasedExchangeReplyInternal : GKInternalRepresentation @end
+GAMECENTERFOUNDATION_EXPORT @interface GKTurnBasedMatchInternal : GKInternalRepresentation @end
+GAMECENTERFOUNDATION_EXPORT @interface GKTurnBasedParticipantInternal : GKInternalRepresentation @end
+GAMECENTERFOUNDATION_EXPORT @interface GKTurnBasedServiceInterface : GKServiceInterface @end
+GAMECENTERFOUNDATION_EXPORT @interface GKTurnBasedServicePrivateInterface : GKServiceInterface @end
+GAMECENTERFOUNDATION_EXPORT @interface GKUpdateInviteInfo : GKInternalRepresentation @end
+GAMECENTERFOUNDATION_EXPORT @interface GKUtilityServiceInterface : GKServiceInterface @end
+GAMECENTERFOUNDATION_EXPORT @interface GKUtilityServicePrivateInterface : GKServiceInterface @end
+GAMECENTERFOUNDATION_EXPORT @interface GKViceroySession : GKSession @end
+GAMECENTERFOUNDATION_EXPORT @interface _GKIncompletePlayer : GKPlayer @end
 GAMECENTERFOUNDATION_EXPORT @interface GKAchievementChallengeInternal : GKChallengeInternal @end
 GAMECENTERFOUNDATION_EXPORT @interface GKAchievementDescriptionInternal : GKAchievementInternal @end
 GAMECENTERFOUNDATION_EXPORT @interface GKAchievementLeaderboardScoreRangeRequest : GKLeaderboardScoreRangeRequest @end
@@ -165,6 +241,7 @@ GAMECENTERFOUNDATION_EXPORT @interface GKPlayerActivityRelationshipAchievement :
 GAMECENTERFOUNDATION_EXPORT @interface GKPlayerActivityRelationshipGame : GKPlayerActivityRelationshipBase @end
 GAMECENTERFOUNDATION_EXPORT @interface GKPlayerActivityRelationshipLeaderboard : GKPlayerActivityRelationshipBase @end
 GAMECENTERFOUNDATION_EXPORT @interface GKPlayerActivityRelationshipPlayer : GKPlayerActivityRelationshipBase @end
+GAMECENTERFOUNDATION_EXPORT @interface GKScoreChallengeInternal : GKChallengeInternal @end
 GAMECENTERFOUNDATION_EXPORT @interface GKSpecialPlayerInternal : GKPlayerInternal @end
 GAMECENTERFOUNDATION_EXPORT @interface GKAnonymousPlayerInternal : GKSpecialPlayerInternal @end
 GAMECENTERFOUNDATION_EXPORT @interface GKAutomatchPlayerInternal : GKSpecialPlayerInternal @end
@@ -173,6 +250,8 @@ GAMECENTERFOUNDATION_EXPORT @interface GKFriendRecommendationInternal : GKFamili
 GAMECENTERFOUNDATION_EXPORT @interface GKFriendRequestInternal : GKFamiliarPlayerInternal @end
 GAMECENTERFOUNDATION_EXPORT @interface GKGameRecordInternal : GKGameInternal @end
 GAMECENTERFOUNDATION_EXPORT @interface GKLeaderboardChallengeActiveInternal : GKLeaderboardChallengeDetailsInternal @end
+GAMECENTERFOUNDATION_EXPORT @interface GKUnknownPlayerInternal : GKSpecialPlayerInternal @end
 GAMECENTERFOUNDATION_EXPORT @interface GKLocalPlayerInternal : GKFriendPlayerInternal @end
+GAMECENTERFOUNDATION_EXPORT @interface GKUnauthenticatedPlayerInternal : GKLocalPlayerInternal @end
 
 #endif

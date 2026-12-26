@@ -1,4 +1,4 @@
-// CFLAGS: -Isrc/private-frameworks/GameCenterFoundation/include -fno-objc-arc -Wall -Wextra -Werror -framework Foundation -F/System/Library/PrivateFrameworks -framework GameCenterFoundation -lobjc
+// CFLAGS: -Isrc/private-frameworks/GameCenterFoundation/include -fno-objc-arc -Wall -Wextra -Werror -framework Foundation -F/System/Library/PrivateFrameworks -framework GameCenterFoundation -framework GameKit -lobjc
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Copyright (C) 2026 Darling Developers */
 
@@ -88,8 +88,32 @@ static const char *const kExpectedSyms[] = {
 	"_OBJC_CLASS_$_GKPlayerActivityRelationshipBase", "_OBJC_CLASS_$_GKPlayerActivityRelationshipGame", "_OBJC_CLASS_$_GKPlayerActivityRelationshipIcon",
 	"_OBJC_CLASS_$_GKPlayerActivityRelationshipLeaderboard", "_OBJC_CLASS_$_GKPlayerActivityRelationshipLeaderboardScore",
 	"_OBJC_CLASS_$_GKPlayerActivityRelationshipPlayer", "_OBJC_CLASS_$_GKPlayerActivityRelationships", "_OBJC_CLASS_$_GKPlayerActivitySectionInternal",
-	"_OBJC_CLASS_$_GKPlayerActivitySpecialItemInternal", "_OBJC_CLASS_$_GKPlayerCredential", "_OBJC_CLASS_$_GKPlayerInternal",
-	"_OBJC_CLASS_$_GKServiceInterface", "_OBJC_CLASS_$_GKServiceProxy", "_OBJC_CLASS_$_GKSpecialPlayerInternal",
+	"_OBJC_CLASS_$_GKPlayerActivitySpecialItemInternal", "_OBJC_CLASS_$_GKPlayerCredential", "_OBJC_CLASS_$_GKPlayerCredentialController",
+	"_OBJC_CLASS_$_GKPlayerEmailInternal", "_OBJC_CLASS_$_GKPlayerInternal", "_OBJC_CLASS_$_GKPlayerInternalOnboarding", "_OBJC_CLASS_$_GKPreferences",
+	"_OBJC_CLASS_$_GKPrivacyContentVersion", "_OBJC_CLASS_$_GKProfileServiceInterface", "_OBJC_CLASS_$_GKProfileServicePrivateInterface",
+	"_OBJC_CLASS_$_GKReachability", "_OBJC_CLASS_$_GKRecentMatchInternal", "_OBJC_CLASS_$_GKRecoveryAttempter", "_OBJC_CLASS_$_GKRecurrenceRule",
+	"_OBJC_CLASS_$_GKReporter", "_OBJC_CLASS_$_GKRequestIdentifier", "_OBJC_CLASS_$_GKSaveAccountResult", "_OBJC_CLASS_$_GKSavedGame",
+	"_OBJC_CLASS_$_GKSavedGameDocument", "_OBJC_CLASS_$_GKSavedGameManager", "_OBJC_CLASS_$_GKScopedIDs", "_OBJC_CLASS_$_GKScopedIdManager",
+	"_OBJC_CLASS_$_GKScore", "_OBJC_CLASS_$_GKScoreChallenge", "_OBJC_CLASS_$_GKScoreChallengeInternal", "_OBJC_CLASS_$_GKScoreInternal",
+	"_OBJC_CLASS_$_GKScoreParser", "_OBJC_CLASS_$_GKServiceInterface", "_OBJC_CLASS_$_GKServiceProxy", "_OBJC_CLASS_$_GKSession",
+	"_OBJC_CLASS_$_GKSignInOriginManager", "_OBJC_CLASS_$_GKSignInVisibilityConfig", "_OBJC_CLASS_$_GKSignInVisibilityManager",
+	"_OBJC_CLASS_$_GKSpecialPlayerInternal", "_OBJC_CLASS_$_GKSupportedTransport", "_OBJC_CLASS_$_GKTTRLogRequestInfo",
+	"_OBJC_CLASS_$_GKTTRMultiplayerParticipant", "_OBJC_CLASS_$_GKTextModerator", "_OBJC_CLASS_$_GKThreadsafeDictionary",
+	"_OBJC_CLASS_$_GKTransportContext", "_OBJC_CLASS_$_GKTransportMonitor", "_OBJC_CLASS_$_GKTransportMonitorPlayerStat",
+	"_OBJC_CLASS_$_GKTransportMonitorStat", "_OBJC_CLASS_$_GKTransportParticipant", "_OBJC_CLASS_$_GKTurnBasedEventHandler",
+	"_OBJC_CLASS_$_GKTurnBasedExchange", "_OBJC_CLASS_$_GKTurnBasedExchangeInternal", "_OBJC_CLASS_$_GKTurnBasedExchangeReply",
+	"_OBJC_CLASS_$_GKTurnBasedExchangeReplyInternal", "_OBJC_CLASS_$_GKTurnBasedMatchInternal", "_OBJC_CLASS_$_GKTurnBasedParticipantInternal",
+	"_OBJC_CLASS_$_GKTurnBasedServiceInterface", "_OBJC_CLASS_$_GKTurnBasedServicePrivateInterface", "_OBJC_CLASS_$_GKUnauthenticatedPlayerInternal",
+	"_OBJC_CLASS_$_GKUnknownPlayerInternal", "_OBJC_CLASS_$_GKUpdateGroup", "_OBJC_CLASS_$_GKUpdateGroupNotifier", "_OBJC_CLASS_$_GKUpdateInviteInfo",
+	"_OBJC_CLASS_$_GKUtilityServiceInterface", "_OBJC_CLASS_$_GKUtilityServicePrivateInterface", "_OBJC_CLASS_$_GKUtils",
+	"_OBJC_CLASS_$_GKViceroyBluetoothSupport", "_OBJC_CLASS_$_GKViceroyLeaderElector", "_OBJC_CLASS_$_GKViceroyNATConfiguration",
+	"_OBJC_CLASS_$_GKViceroyNATObserverFactory", "_OBJC_CLASS_$_GKViceroyNATTypeHelper", "_OBJC_CLASS_$_GKViceroyNearbyDiscovery",
+	"_OBJC_CLASS_$_GKViceroyRelay", "_OBJC_CLASS_$_GKViceroySession", "_OBJC_CLASS_$_GKViceroyTransport", "_OBJC_CLASS_$_GKViceroyVoiceChat",
+	"_OBJC_CLASS_$_GKViceroyVoiceChatServiceFactory", "_OBJC_CLASS_$_GKVoiceChat", "_OBJC_CLASS_$_GKVoiceChatService",
+	"_OBJC_CLASS_$_NoopGKViceroyNATObserver", "_OBJC_CLASS_$_NoopGKVoiceChatService", "_OBJC_CLASS_$__GKIncompletePlayer", "_OBJC_CLASS_$__GKStateMachine",
+	"_OBJC_CLASS_$__GKURLRequestDictionaryKey", "_OBJC_CLASS_$__TtC20GameCenterFoundation19GCFLocalizedStrings",
+	"_OBJC_CLASS_$__TtC20GameCenterFoundation22ExponentialBackoffTask", "_OBJC_CLASS_$__TtC20GameCenterFoundation22GKGroupActivityManager",
+	"_OBJC_CLASS_$__TtC20GameCenterFoundation23GCFLocalizedStringsDict", "_OBJC_CLASS_$__TtC20GameCenterFoundation23GKDaemonProxySignposter",
 	"_OBJC_METACLASS_$_DefaultGKViceroyNATObserver", "_OBJC_METACLASS_$_DefaultGKVoiceChatService", "_OBJC_METACLASS_$_GKAPIReporter",
 	"_OBJC_METACLASS_$_GKAccountServiceInterface", "_OBJC_METACLASS_$_GKAccountServicePrivateInterface", "_OBJC_METACLASS_$_GKAchievementChallenge",
 	"_OBJC_METACLASS_$_GKAchievementChallengeInternal", "_OBJC_METACLASS_$_GKAchievementDescription", "_OBJC_METACLASS_$_GKAchievementDescriptionInternal",
@@ -148,8 +172,35 @@ static const char *const kExpectedSyms[] = {
 	"_OBJC_METACLASS_$_GKPlayerActivityRelationshipIcon", "_OBJC_METACLASS_$_GKPlayerActivityRelationshipLeaderboard",
 	"_OBJC_METACLASS_$_GKPlayerActivityRelationshipLeaderboardScore", "_OBJC_METACLASS_$_GKPlayerActivityRelationshipPlayer",
 	"_OBJC_METACLASS_$_GKPlayerActivityRelationships", "_OBJC_METACLASS_$_GKPlayerActivitySectionInternal",
-	"_OBJC_METACLASS_$_GKPlayerActivitySpecialItemInternal", "_OBJC_METACLASS_$_GKPlayerCredential", "_OBJC_METACLASS_$_GKPlayerInternal",
-	"_OBJC_METACLASS_$_GKServiceInterface", "_OBJC_METACLASS_$_GKServiceProxy", "_OBJC_METACLASS_$_GKSpecialPlayerInternal",
+	"_OBJC_METACLASS_$_GKPlayerActivitySpecialItemInternal", "_OBJC_METACLASS_$_GKPlayerCredential", "_OBJC_METACLASS_$_GKPlayerCredentialController",
+	"_OBJC_METACLASS_$_GKPlayerEmailInternal", "_OBJC_METACLASS_$_GKPlayerInternal", "_OBJC_METACLASS_$_GKPlayerInternalOnboarding",
+	"_OBJC_METACLASS_$_GKPreferences", "_OBJC_METACLASS_$_GKPrivacyContentVersion", "_OBJC_METACLASS_$_GKProfileServiceInterface",
+	"_OBJC_METACLASS_$_GKProfileServicePrivateInterface", "_OBJC_METACLASS_$_GKReachability", "_OBJC_METACLASS_$_GKRecentMatchInternal",
+	"_OBJC_METACLASS_$_GKRecoveryAttempter", "_OBJC_METACLASS_$_GKRecurrenceRule", "_OBJC_METACLASS_$_GKReporter", "_OBJC_METACLASS_$_GKRequestIdentifier",
+	"_OBJC_METACLASS_$_GKSaveAccountResult", "_OBJC_METACLASS_$_GKSavedGame", "_OBJC_METACLASS_$_GKSavedGameDocument",
+	"_OBJC_METACLASS_$_GKSavedGameManager", "_OBJC_METACLASS_$_GKScopedIDs", "_OBJC_METACLASS_$_GKScopedIdManager", "_OBJC_METACLASS_$_GKScore",
+	"_OBJC_METACLASS_$_GKScoreChallenge", "_OBJC_METACLASS_$_GKScoreChallengeInternal", "_OBJC_METACLASS_$_GKScoreInternal",
+	"_OBJC_METACLASS_$_GKScoreParser", "_OBJC_METACLASS_$_GKServiceInterface", "_OBJC_METACLASS_$_GKServiceProxy", "_OBJC_METACLASS_$_GKSession",
+	"_OBJC_METACLASS_$_GKSignInOriginManager", "_OBJC_METACLASS_$_GKSignInVisibilityConfig", "_OBJC_METACLASS_$_GKSignInVisibilityManager",
+	"_OBJC_METACLASS_$_GKSpecialPlayerInternal", "_OBJC_METACLASS_$_GKSupportedTransport", "_OBJC_METACLASS_$_GKTTRLogRequestInfo",
+	"_OBJC_METACLASS_$_GKTTRMultiplayerParticipant", "_OBJC_METACLASS_$_GKTextModerator", "_OBJC_METACLASS_$_GKThreadsafeDictionary",
+	"_OBJC_METACLASS_$_GKTransportContext", "_OBJC_METACLASS_$_GKTransportMonitor", "_OBJC_METACLASS_$_GKTransportMonitorPlayerStat",
+	"_OBJC_METACLASS_$_GKTransportMonitorStat", "_OBJC_METACLASS_$_GKTransportParticipant", "_OBJC_METACLASS_$_GKTurnBasedEventHandler",
+	"_OBJC_METACLASS_$_GKTurnBasedExchange", "_OBJC_METACLASS_$_GKTurnBasedExchangeInternal", "_OBJC_METACLASS_$_GKTurnBasedExchangeReply",
+	"_OBJC_METACLASS_$_GKTurnBasedExchangeReplyInternal", "_OBJC_METACLASS_$_GKTurnBasedMatchInternal", "_OBJC_METACLASS_$_GKTurnBasedParticipantInternal",
+	"_OBJC_METACLASS_$_GKTurnBasedServiceInterface", "_OBJC_METACLASS_$_GKTurnBasedServicePrivateInterface",
+	"_OBJC_METACLASS_$_GKUnauthenticatedPlayerInternal", "_OBJC_METACLASS_$_GKUnknownPlayerInternal", "_OBJC_METACLASS_$_GKUpdateGroup",
+	"_OBJC_METACLASS_$_GKUpdateGroupNotifier", "_OBJC_METACLASS_$_GKUpdateInviteInfo", "_OBJC_METACLASS_$_GKUtilityServiceInterface",
+	"_OBJC_METACLASS_$_GKUtilityServicePrivateInterface", "_OBJC_METACLASS_$_GKUtils", "_OBJC_METACLASS_$_GKViceroyBluetoothSupport",
+	"_OBJC_METACLASS_$_GKViceroyLeaderElector", "_OBJC_METACLASS_$_GKViceroyNATConfiguration", "_OBJC_METACLASS_$_GKViceroyNATObserverFactory",
+	"_OBJC_METACLASS_$_GKViceroyNATTypeHelper", "_OBJC_METACLASS_$_GKViceroyNearbyDiscovery", "_OBJC_METACLASS_$_GKViceroyRelay",
+	"_OBJC_METACLASS_$_GKViceroySession", "_OBJC_METACLASS_$_GKViceroyTransport", "_OBJC_METACLASS_$_GKViceroyVoiceChat",
+	"_OBJC_METACLASS_$_GKViceroyVoiceChatServiceFactory", "_OBJC_METACLASS_$_GKVoiceChat", "_OBJC_METACLASS_$_GKVoiceChatService",
+	"_OBJC_METACLASS_$_NoopGKViceroyNATObserver", "_OBJC_METACLASS_$_NoopGKVoiceChatService", "_OBJC_METACLASS_$__GKIncompletePlayer",
+	"_OBJC_METACLASS_$__GKStateMachine", "_OBJC_METACLASS_$__GKURLRequestDictionaryKey",
+	"_OBJC_METACLASS_$__TtC20GameCenterFoundation19GCFLocalizedStrings", "_OBJC_METACLASS_$__TtC20GameCenterFoundation22ExponentialBackoffTask",
+	"_OBJC_METACLASS_$__TtC20GameCenterFoundation22GKGroupActivityManager", "_OBJC_METACLASS_$__TtC20GameCenterFoundation23GCFLocalizedStringsDict",
+	"_OBJC_METACLASS_$__TtC20GameCenterFoundation23GKDaemonProxySignposter",
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
@@ -159,7 +210,7 @@ static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
 enum {
 	kExpectedCount = (int)(sizeof(kExpectedSyms) / sizeof(kExpectedSyms[0])),
 	kStringCount = (int)(sizeof(kExpectedStrings) / sizeof(kExpectedStrings[0])),
-	kClassCount = 164,
+	kClassCount = 242,
 };
 
 static int ends_with(const char *s, const char *suf) {
@@ -233,7 +284,7 @@ static int check_macho(const uint8_t *base, size_t sz)
 	const struct mach_header_64 *mh = (const struct mach_header_64 *)base;
 	if (sz < sizeof(*mh) || mh->magic != MH_MAGIC_64 || mh->sizeofcmds > sz - sizeof(*mh)) { fprintf(stderr, "FAIL macho: header\n"); return 1; }
 	uint32_t off = 0, id_n = 0, load_n = 0, extra_n = 0, sym_n = 0, dysym_n = 0, csig_n = 0, csig_ok = 0;
-	uint32_t has_sys = 0, has_objc = 0, has_fnd = 0, nextdef = 0;
+	uint32_t has_sys = 0, has_objc = 0, has_fnd = 0, has_ext = 0, nextdef = 0;
 	struct symtab_command st = {0};
 	const uint8_t *cmds = base + sizeof(*mh);
 	int f = 0;
@@ -256,6 +307,7 @@ static int check_macho(const uint8_t *base, size_t sz)
 				if (ends_with(nm, "/libSystem.B.dylib") || strcmp(nm, "libSystem.B.dylib") == 0) ++has_sys;
 				else if (ends_with(nm, "/libobjc.A.dylib") || strcmp(nm, "libobjc.A.dylib") == 0) ++has_objc;
 				else if (strstr(nm, "/Foundation.framework/") && ends_with(nm, "/Foundation")) ++has_fnd;
+				else if (strstr(nm, "/GameKit.framework/") && ends_with(nm, "/GameKit")) ++has_ext;
 				else { fprintf(stderr, "FAIL macho: unexpected dep %s\n", nm); ++f; }
 			}
 		} else if (lc->cmd == LC_SYMTAB && lc->cmdsize >= sizeof(st)) { ++sym_n; memcpy(&st, lc, sizeof(st)); }
@@ -269,10 +321,10 @@ static int check_macho(const uint8_t *base, size_t sz)
 		}
 		off += lc->cmdsize;
 	}
-	if (off != mh->sizeofcmds || id_n != 1 || extra_n != 0 || load_n != 3 || has_sys != 1 || has_objc != 1 ||
-	    has_fnd != 1 || sym_n != 1 || dysym_n != 1 || nextdef != kExpectedCount || csig_n != 1 || csig_ok != 1) {
-		fprintf(stderr, "FAIL macho: id=%u load=%u(%u,%u,%u) extra=%u nextdef=%u csig=%u/%u\n",
-		        id_n, load_n, has_sys, has_objc, has_fnd, extra_n, nextdef, csig_ok, csig_n);
+	if (off != mh->sizeofcmds || id_n != 1 || extra_n != 0 || load_n != 4 || has_sys != 1 || has_objc != 1 ||
+	    has_fnd != 1 || has_ext != 1 || sym_n != 1 || dysym_n != 1 || nextdef != kExpectedCount || csig_n != 1 || csig_ok != 1) {
+		fprintf(stderr, "FAIL macho: id=%u load=%u(%u,%u,%u,%u) extra=%u nextdef=%u csig=%u/%u\n",
+		        id_n, load_n, has_sys, has_objc, has_fnd, has_ext, extra_n, nextdef, csig_ok, csig_n);
 		return f + 1;
 	}
 	if (st.symoff > sz || st.nsyms > (sz - st.symoff) / sizeof(struct nlist_64) ||
@@ -502,8 +554,34 @@ static const struct { const char *name; const char *super; } kSupers[] = {
 	{"GKPlayerActivitySectionInternal", "GKInternalRepresentation"},
 	{"GKPlayerActivitySpecialItemInternal", "GKInternalRepresentation"},
 	{"GKPlayerCredential", "GKInternalRepresentation"},
+	{"GKPlayerEmailInternal", "GKInternalRepresentation"},
 	{"GKPlayerInternal", "GKInternalRepresentation"},
+	{"GKProfileServiceInterface", "GKServiceInterface"},
+	{"GKProfileServicePrivateInterface", "GKServiceInterface"},
+	{"GKRecentMatchInternal", "GKInternalRepresentation"},
+	{"GKScopedIDs", "GKInternalRepresentation"},
+	{"GKScoreChallenge", "GKChallenge"},
+	{"GKScoreChallengeInternal", "GKChallengeInternal"},
+	{"GKScoreInternal", "GKInternalRepresentation"},
 	{"GKSpecialPlayerInternal", "GKPlayerInternal"},
+	{"GKSupportedTransport", "GKInternalRepresentation"},
+	{"GKTTRLogRequestInfo", "GKInternalRepresentation"},
+	{"GKTTRMultiplayerParticipant", "GKInternalRepresentation"},
+	{"GKTransportContext", "GKInternalRepresentation"},
+	{"GKTransportParticipant", "GKInternalRepresentation"},
+	{"GKTurnBasedExchangeInternal", "GKInternalRepresentation"},
+	{"GKTurnBasedExchangeReplyInternal", "GKInternalRepresentation"},
+	{"GKTurnBasedMatchInternal", "GKInternalRepresentation"},
+	{"GKTurnBasedParticipantInternal", "GKInternalRepresentation"},
+	{"GKTurnBasedServiceInterface", "GKServiceInterface"},
+	{"GKTurnBasedServicePrivateInterface", "GKServiceInterface"},
+	{"GKUnauthenticatedPlayerInternal", "GKLocalPlayerInternal"},
+	{"GKUnknownPlayerInternal", "GKSpecialPlayerInternal"},
+	{"GKUpdateInviteInfo", "GKInternalRepresentation"},
+	{"GKUtilityServiceInterface", "GKServiceInterface"},
+	{"GKUtilityServicePrivateInterface", "GKServiceInterface"},
+	{"GKViceroySession", "GKSession"},
+	{"_GKIncompletePlayer", "GKPlayer"},
 };
 
 static int check_class(void *h, const void *fbase, const char *name)
