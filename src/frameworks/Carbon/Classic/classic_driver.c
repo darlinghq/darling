@@ -21,6 +21,7 @@
 /* The driver-only host test supplies the small window-mapping seam without linking the Window Manager. */
 extern void *classic_window_native(const void *window);
 extern void *classic_window_guest(const void *window);
+extern void *classic_window_record(const void *window);
 
 #ifdef CLASSIC_LATE_BIND
 CLASSIC_LATE(void *, GetNamedResource, (uint32_t type, const uint8_t *name), (type, name))
@@ -136,6 +137,7 @@ struct driver_entry {
 	uint8_t resource_state;
 	uint8_t held_lock;
 	uint8_t desk;
+	uint8_t said_goodbye;
 };
 
 static struct {
@@ -337,7 +339,7 @@ void classic_driver_bind(const struct classic_glue_env *env, uint8_t *lowmem)
 	}
 }
 
-void classic_driver_shutdown(void)
+void classic_driver_goodbye(void)
 {
 	unsigned i;
 
@@ -346,9 +348,19 @@ void classic_driver_shutdown(void)
 		struct driver_entry *entry = &drivers.unit[i];
 		uint8_t *dce = dce_bytes(entry);
 
-		if (entry->resource != NULL && dce != NULL && (classic_get16(dce + DCE_FLAGS) & D_NEED_GOODBYE))
+		if (entry->resource != NULL && dce != NULL && !entry->said_goodbye
+			&& (classic_get16(dce + DCE_FLAGS) & D_NEED_GOODBYE)) {
+			entry->said_goodbye = 1;  /* a driver that quits the program from here is not told again */
 			(void)desk_control(entry, GOOD_BYE, NULL, 0);
+		}
 	}
+}
+
+/* Frees the drivers without running their code: the engine may be gone (see classic_driver_goodbye). */
+void classic_driver_shutdown(void)
+{
+	unsigned i;
+
 	for (i = 0; i < UNIT_COUNT; i++)
 		clear_entry(&drivers.unit[i]);
 	if (drivers.unit_table != NULL)
@@ -631,7 +643,9 @@ int classic_desk_window(void *window, int16_t *ref_num)
 
 	if (window == NULL)
 		return 0;
-	guest = guest_window(window);
+	guest = classic_window_record(window);
+	if (guest == NULL)
+		return 0;  /* a window of Darling's own: there is no WindowRecord to read */
 	for (i = 0; i < UNIT_COUNT; i++) {
 		struct driver_entry *entry = &drivers.unit[i];
 		uint8_t *dce;

@@ -32,6 +32,10 @@ unsigned classic_alias_count;
 void *classic_alias_pointer(const void *host) { (void)host; return NULL; }
 void *classic_window_native(const void *window) { return window == memory + GUEST_WINDOW ? native_window_record : (void *)window; }
 void *classic_window_guest(const void *window) { return window == native_window_record ? memory + GUEST_WINDOW : (void *)window; }
+void *classic_window_record(const void *window)
+{
+	return window == native_window_record || window == memory + GUEST_WINDOW ? memory + GUEST_WINDOW : NULL;
+}
 
 static void remember(uint32_t handle, int32_t size)
 {
@@ -281,6 +285,14 @@ static void test_driver_and_desk(void)
 	CHECK("the guest WindowRecord's negative windowKind identifies the accessory", classic_desk_event(event) == 1 && log_[9].event_what == 6);
 	classic_put32(dce + 30, GUEST_WINDOW);
 
+	{
+		/* what lies where windowKind would be in a window that has no WindowRecord */
+		static uint8_t own_window[128];
+
+		classic_put16(own_window + 108, (uint16_t)ref);
+		CHECK("a window without a WindowRecord is not an accessory's", !classic_desk_window(own_window, NULL));
+	}
+
 	classic_put16(event, 1);
 	classic_put32(event + 10, 0x00100020);
 	find_part = 3;
@@ -325,9 +337,12 @@ static void test_driver_and_desk(void)
 			&& !memcmp(indexed_name + 1, "Test", 4));
 		dce = memory + log_[16].dce;
 		classic_put16(dce + 4, 0x1000);
+		classic_driver_goodbye();
+		CHECK("the quit sends goodBye to dNeedGoodBye", log_count == 18 && log_[17].code == -1 && released == 1);
+		classic_driver_goodbye();
 		classic_driver_shutdown();
-		CHECK("shutdown alone sends goodBye to dNeedGoodBye before releasing the driver", log_count == 18
-			&& log_[17].code == -1 && released == 2 && !classic_desk_any_open());
+		CHECK("goodBye is sent once and shutdown releases the driver without running it", log_count == 18
+			&& released == 2 && !classic_desk_any_open());
 	}
 }
 

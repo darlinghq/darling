@@ -1912,6 +1912,7 @@ static void run_app_term(struct run *r)
 static void quit_exit(struct run *r, int status)
 {
 	run_app_term(r);
+	classic_driver_goodbye();
 	print_unserved(r);
 	exit(status);
 }
@@ -2558,6 +2559,8 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 			status = 0;
 		}
 	}
+	if (status != CLASSIC_EXIT_FAILURE)  /* a crash runs no clean-up */
+		classic_driver_goodbye();
 	r.ended = 1;
 	print_unserved(&r);
 	engine_unlock(&r);

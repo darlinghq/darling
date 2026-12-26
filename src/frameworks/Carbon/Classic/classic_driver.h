@@ -17,6 +17,9 @@ enum classic_driver_call {
 
 /* One process has one unit table. The launcher binds it after the classic heap and Resource Manager are ready. */
 void classic_driver_bind(const struct classic_glue_env *env, uint8_t *lowmem);
+/* Sends goodBye to the drivers that ask for it. The program's quit calls it while the 68k engine still runs. */
+void classic_driver_goodbye(void);
+/* Releases the drivers. */
 void classic_driver_shutdown(void);
 
 /* The Device Manager entry points used by the File Manager traps and by the CFM bridge. */

@@ -131,6 +131,7 @@ menu:
 goodbye:
 	lea results(pc),a1
 	addq.w #1,R_GOODBYES(a1)
+	.word 0xA856              | ObscureCursor: shows in DARLING_M68K_TRACE=traps that goodBye came
 	moveq #0,d0
 	rts
 
