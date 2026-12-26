@@ -41,6 +41,10 @@ VECTORKIT_STUB_FN(VKStringForAnnotationTrackingBehavior)
 VECTORKIT_STUB_FN(VKTrafficIncidentSetSubtitleBlock)
 VECTORKIT_STUB_FN(VKTrafficIncidentSetTitleBlock)
 VECTORKIT_STUB_FN(VKWorldBoundsFromGEOTileKey)
+VECTORKIT_STUB_FN(dynamicValueAnimation)
+VECTORKIT_STUB_FN(dynamicValueAnimationDuration)
+VECTORKIT_STUB_FN(dynamicValueAnimationTimingFunction)
+VECTORKIT_STUB_FN(dynamicValueAnimationVelocity)
 
 // Results as seen in a guest probe.
 // Cubic Bezier timing curve from (0,0) to (1,1), as CAMediaTimingFunction describes it.
@@ -155,6 +159,115 @@ VECTORKIT_EXPORT const unsigned char VectorKitConfig_NavCameraBaseDisplayRate[64
 VECTORKIT_EXPORT const unsigned char VectorKitConfig_NavCameraDefaultFarClipPlaneFactor[64] = {0};
 VECTORKIT_EXPORT const unsigned char VectorKitConfig_NavCameraDefaultMaxDisplayRate[64] = {0};
 VECTORKIT_EXPORT const unsigned char VectorKitConfig_NavCameraDynamicFramerateDistanceFromTargetWeight[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitConfig_NavCameraDynamicFramerateHeadingWeight[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitConfig_NavCameraDynamicFramerateMetric[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitConfig_NavCameraDynamicFrameratePitchWeight[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitConfig_NavCameraDynamicFramerateSamplingStrategy[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitConfig_NavCameraDynamicFramerateTargetWeight[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitConfig_NavCameraDynamicFramerateThresholds[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitConfig_NavCameraEnableDynamicFramerate[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitConfig_NavCameraHeadingMetricArcLength[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitConfig_NavCameraMaxFarClipPlaneFactor[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitConfig_NavCameraShouldUseStartLocationForPounce[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitConfig_NavCameraUseRollingAverageOfMetric[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitConfig_NavigationOffRouteTrafficDisplayEnabled[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitConfig_PolygonStrokeMaxMiterOffset[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitConfig_PrefetchAssetMaterials[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitConfig_PrefetchTileMaterials[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitConfig_PuckUpdateDistanceDeltaThreshold[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitConfig_PuckUpdatePointDeltaForAnimation[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitConfig_RouteLineMaskingAllowed[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitConfig_SetNeedsRenderOptimization[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitConfig_SmallCacheSizeFactor[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitConfig_SpatialFlexingAllowed[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitConfig_VectorKit328[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_ARDebugContinueBehindThresholdFactor[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_ARDebugMinimapShowBuildingTileSelection[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_ARDebugMinimapShowBuildings[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_ARDebugMinimapShowTileSelection[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_ActivateMapInspector[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_AllowAsyncRender[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_AllowNonSupportedDeviceAdvancedMap[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_ContinousRenderLayoutEnabled[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_ContourLineDepthBias[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_ContourLineDepthSlopeScale[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_ContourLineDoDepthBias[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_ContourLinePitchFade[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_ContourLinePitchFadeAlpha[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_DaVinciTransitionAnimationPitch[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_DebugAlbedoOnly[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_DebugAmbientLightColorBlue[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_DebugAmbientLightColorGreen[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_DebugAmbientLightColorRed[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_DebugChromaPreservedShadowThreshold[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_DebugLightingOnly[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_DebugOverrideAmbientLightColor[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_DebugOverrideNormalsSharpness[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_DebugOverridePrimaryLightColor[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_DebugOverridePrimaryLightDirection[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_DebugOverrideSSAO[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_DebugPrimaryLightAltitude[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_DebugPrimaryLightAzimuth[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_DebugPrimaryLightColorBlue[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_DebugPrimaryLightColorGreen[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_DebugPrimaryLightColorRed[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_DebugSSAOIntensity[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_DebugSSAOMaxIntensity[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_DebugSSAOTopDownIntensityScale[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_DebugSharpnessNormalsBias[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_DebugSteepnessDarkeningFactor[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_DebugSteepnessDarkeningThresholdMax[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_DebugSteepnessDarkeningThresholdMin[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_DecodeStyleNames[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_DisableAllAssets[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_DisableMSAA[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_DisableMetros[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_DisableShadows[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_DisabledAssetList[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_DisplayAllLabelsInARDebugString[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_EnableEnhancedCommandBufferErrors[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_EnableFlyoverUnification[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_EnableRTEVChargerInfo[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_EnableRenderableCollectorLogic[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_EnableShadowMapCache[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_EnableVerboseEntityLogging[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_EnableVerboseLayoutReasonLogging[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_FixedLightingHour[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_HideLabels[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_HikingDisplayEnabled[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_HikingOverrideEnabled[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_HillshadeDisplayEnabled[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_LabelHighlighting[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_LabelLayoutSettings[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_LabelLogMissingStyles[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_LabelLogStyleQueries[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_LockWatchFpsTo30hz[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_LogStreamingPoiFeatureID[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_NavCameraDebugPage[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_NavCameraDisableFrameBlending[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_NavCameraDynamicFramerateShowMotionVectors[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_NavCameraEnableLegend[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_NavCameraEnableOverlay[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_NavCameraEnableValidations[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_NavCameraInsetCurrentRoadLabel[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_OverrideMSAASampleCount[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_OverrideStylizedShading[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_OverrideVariableLogicRate[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_PolygonStrokeMaskingEnabled[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_SSAODemoButtonEnabled[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_ShowLabelCounts[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_TopographicDisplayEnabled[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_VariableLogicNavigationHeadingRate[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_VariableLogicNavigationPitchRateMax[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_VariableLogicNavigationPitchRateMin[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_VariableLogicRateForNav[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_VariableLogicRateMask[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_VariableLogicRateMaskForNav[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_VariableLogicUpdateFrequencyEnabled[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_VerboseTrackingFrameCounter[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_ZoomBounceSpringFriction[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_ZoomBounceSpringTension[64] = {0};
+VECTORKIT_EXPORT const unsigned char VectorKitDebugConfig_ZoomRubberBandMaxAmount[64] = {0};
 
 static inline void VectorKitForwardInvocation(id receiver, NSInvocation *invocation)
 {
