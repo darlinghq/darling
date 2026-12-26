@@ -197,11 +197,15 @@ static int check_macho(const char *path, const struct mach_header_64 *loaded)
 			id_n++;
 			const char *nm = NULL;
 			const struct dylib_command *dc = (const struct dylib_command *)lc;
-			if (dylib_name(lc, &nm) != 0 || !ends_with(nm, "/ContactsDonation") ||
+			int dn_rc = dylib_name(lc, &nm);
+			if (dn_rc != 0 || !ends_with(nm, "/ContactsDonation") ||
 			    dc->dylib.compatibility_version != CD_COMPAT_VERSION ||
 			    dc->dylib.current_version != CD_CURRENT_VERSION) {
-				fprintf(stderr, "FAIL macho: LC_ID_DYLIB %s compat=0x%x cur=0x%x\n",
-					nm ? nm : "BAD", dc->dylib.compatibility_version, dc->dylib.current_version);
+				if (dn_rc == 0)
+					fprintf(stderr, "FAIL macho: LC_ID_DYLIB %s compat=0x%x cur=0x%x\n",
+						nm, dc->dylib.compatibility_version, dc->dylib.current_version);
+				else
+					fprintf(stderr, "FAIL macho: malformed LC_ID_DYLIB\n");
 				f++;
 			}
 		} else if (lc->cmd == LC_LOAD_DYLIB || lc->cmd == LC_LOAD_WEAK_DYLIB ||
@@ -246,13 +250,17 @@ static int check_fwd_closed_stderr(const char *label, id target, SEL sel, int is
 {
 	const int sentinel = EILSEQ;
 	int saved_fd = -1, after_errno = -1, ok = 0;
+	const char *reason = "ok";
 	void *ret = (void *)0x1;
 	if (fflush(stderr) != 0 || (saved_fd = dup(STDERR_FILENO)) < 0) {
 		fprintf(stderr, "FAIL fwd %s: save stderr errno=%d\n", label, errno); return 1;
 	}
 	if (close(STDERR_FILENO) != 0) {
 		int e = errno;
-		if (dup2_eintr(saved_fd, STDERR_FILENO) < 0) { close(saved_fd); return 1; }
+		if (dup2_eintr(saved_fd, STDERR_FILENO) < 0) {
+			printf("FAIL fwd %s: close stderr (%d) and restore failed (%d)\n", label, e, errno);
+			fflush(stdout); close(saved_fd); return 1;
+		}
 		close(saved_fd);
 		fprintf(stderr, "FAIL fwd %s: close stderr errno=%d\n", label, e); return 1;
 	}
@@ -267,19 +275,26 @@ static int check_fwd_closed_stderr(const char *label, id target, SEL sel, int is
 				after_errno = errno;
 				[inv getReturnValue:&ret];
 				ok = (ret == NULL);
+				if (!ok) reason = "non-null";
+			} else {
+				reason = sig ? "nil-inv" : "nil-sig";
 			}
 		} else {
 			errno = sentinel;
 			id r = [target performSelector:sel];
 			after_errno = errno;
 			ok = (r == nil);
+			if (!ok) reason = "non-null";
 		}
-	} @catch (NSException *e) { after_errno = errno; (void)e; ok = 0; }
+	} @catch (NSException *e) { after_errno = errno; (void)e; ok = 0; reason = "exception"; }
 	int restore_rc = dup2_eintr(saved_fd, STDERR_FILENO), restore_err = errno;
 	close(saved_fd);
-	if (restore_rc < 0) { fprintf(stderr, "FAIL fwd %s: restore stderr errno=%d\n", label, restore_err); return 1; }
+	if (restore_rc < 0) {
+		printf("FAIL fwd %s: restore stderr errno=%d\n", label, restore_err);
+		fflush(stdout); return 1;
+	}
 	if (!ok || after_errno != sentinel) {
-		fprintf(stderr, "FAIL fwd %s: ok=%d errno=%d exp=%d\n", label, ok, after_errno, sentinel); return 1;
+		fprintf(stderr, "FAIL fwd %s: reason=%s ok=%d errno=%d exp=%d\n", label, reason, ok, after_errno, sentinel); return 1;
 	}
 	return 0;
 }
@@ -312,7 +327,12 @@ int main(void)
 			NSString *const *dp = (NSString *const *)dlsym(h, kStrings[i].name);
 			if (!dp || dp != kStrings[i].addr || !*dp ||
 			    ![*dp isKindOfClass:[NSString class]] || ![*dp isEqualToString:kStrings[i].exp]) {
-				fprintf(stderr, "FAIL string %s mismatch\n", kStrings[i].name); f++;
+				const char *got = (dp && *dp && [*dp isKindOfClass:[NSString class]])
+					? [*dp UTF8String] : "NON_STR_OR_NULL";
+				fprintf(stderr, "FAIL string %s dp=%p exp_addr=%p got=%s exp=%s\n",
+					kStrings[i].name, (const void *)dp, (const void *)kStrings[i].addr,
+					got ? got : "NULL", [kStrings[i].exp UTF8String]);
+				f++;
 			}
 		}
 		if (![CNDDonationsEnabledNotificationName isEqualToString:@"CNDDonationsEnabledPreferencesKey"] ||
