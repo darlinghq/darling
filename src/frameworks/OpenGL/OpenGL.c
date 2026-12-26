@@ -737,6 +737,8 @@ struct _CGLContextObject {
     // Contexts that share object state (textures among them) have the same
     // share group number.
     uint64_t share_group;
+    // What the drawable showed last, once a texture was made of it (see "Surface textures" below).
+    struct surface_image *surface_image;
     // GL_MAX_COLOR_ATTACHMENTS, found out on first use (0 until then).
     GLint max_color_attachments;
     // The draw and read buffers of the default framebuffer (see
@@ -1873,6 +1875,9 @@ static CGLError setCurrentContext(CGLContextObj context) {
 }
 
 static void refreshRectangleTextures(CGLContextObj context);
+static void captureSurfaceImage(CGLContextObj context);
+static void updateCurrentSurfaceTextures(CGLContextObj context);
+static void forgetContextSurfaceTextures(CGLContextObj context);
 
 // For a context that more than one thread uses, making it current only
 // records it as this thread's current context: the host binding is taken by the
@@ -1904,12 +1909,18 @@ static int setCurrentContextLazily(CGLContextObj context) {
 }
 
 CGLError CGLSetCurrentContext(CGLContextObj context) {
+    // What a context that textures are made of has drawn is taken when it is left.
+    CGLContextObj previous = CGLGetCurrentContext();
+    if (previous != context && previous != NULL && previous->surface_image != NULL && GL_BOUND_HERE())
+        captureSurfaceImage(previous);
     CGLError error = (context != NULL && setCurrentContextLazily(context)) ? kCGLNoError : setCurrentContext(context);
     // A context that becomes current is about to be used, so rectangle
     // textures specified from surfaces the CPU has written since get the
     // new contents.
-    if (error == kCGLNoError && context != NULL)
+    if (error == kCGLNoError && context != NULL) {
         refreshRectangleTextures(context);
+        updateCurrentSurfaceTextures(context);
+    }
     return error;
 }
 
@@ -2578,6 +2589,7 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
     static _Atomic uint64_t lastShareGroup;
     context->share_group = share ? share->share_group : atomic_fetch_add(&lastShareGroup, 1) + 1;
     context->max_color_attachments = 0;
+    context->surface_image = NULL;
 
     pthread_mutex_lock(&g_activeContextsMutex);
     context->prev_active = NULL;
@@ -2652,6 +2664,7 @@ static CGLError release_context(CGLContextObj context) {
     context->prev_active = NULL;
     context->next_active = NULL;
     pthread_mutex_unlock(&g_activeContextsMutex);
+    forgetContextSurfaceTextures(context);
 
     if (CGLGetCurrentContext() == context) {
         CGLSetCurrentContext(NULL);
@@ -5434,6 +5447,303 @@ static int sharesBinding(CGLContextObj context) {
 }
 
 // The current context, if there may be anything for it to write back.
+#define CGL_MAX_BUFFER_SIZE 16384
+
+// Surface textures (aglSurfaceTexture). The reference has the call act "like" glTexImage2D, with "the surface
+// contents as the source data for the texture". The texture stays tied to the surface: Apple's sample for the call
+// (AGLSurfaceTexture) makes it once, then draws into the source again and again and only binds the texture to show
+// the new frames, and programs rely on that.
+//
+// What a source context has drawn is taken when it flushes, finishes, swaps or is left for another context, and a
+// texture of it gets that at the next glBindTexture, or when a context of its share group is made current, so it does
+// not matter whether the program binds it again.
+// QUIRK: the reference says nothing about later frames. Evidence: Apple's AGLSurfaceTexture sample (tier 1), which
+// binds the texture before every use; that a binding made before the source drew shows the new frame too is an
+// inference. Test: tests/src/agl_surface_texture.c (followsSource).
+struct surface_image {
+    pthread_mutex_t lock;
+    atomic_int references;
+    unsigned char *pixels;
+    GLsizei width, height;
+    // Changes with each frame taken.
+    uint64_t generation;
+};
+
+struct surface_texture {
+    uint64_t share_group;
+    GLuint texture;
+    // The target of glTexImage2D: a face of a cube map, not the cube map.
+    GLenum target;
+    GLint internal_format;
+    struct surface_image *image;
+    // The frame and size the texture has.
+    uint64_t generation;
+    GLsizei width, height;
+};
+
+static struct surface_texture *g_surfaceTextures;
+static atomic_size_t g_surfaceTextureCount;
+static size_t g_surfaceTextureCapacity;
+static pthread_mutex_t g_surfaceTexturesMutex = PTHREAD_MUTEX_INITIALIZER;
+
+static void releaseSurfaceImage(struct surface_image *image) {
+    if (image == NULL || atomic_fetch_sub(&image->references, 1) != 1)
+        return;
+    pthread_mutex_destroy(&image->lock);
+    free(image->pixels);
+    free(image);
+}
+
+static int isCubeFace(GLenum target) {
+    return target >= GL_TEXTURE_CUBE_MAP_POSITIVE_X && target <= GL_TEXTURE_CUBE_MAP_NEGATIVE_Z;
+}
+
+static GLenum bindingTarget(GLenum target) {
+    return isCubeFace(target) ? GL_TEXTURE_CUBE_MAP : target;
+}
+
+// Called with g_surfaceTexturesMutex held.
+static void removeSurfaceTexture(size_t index) {
+    releaseSurfaceImage(g_surfaceTextures[index].image);
+    size_t count = atomic_load(&g_surfaceTextureCount) - 1;
+    g_surfaceTextures[index] = g_surfaceTextures[count];
+    atomic_store(&g_surfaceTextureCount, count);
+}
+
+// Unties the texture (one face of it, or all with target 0) from its surface.
+static void forgetSurfaceTexture(uint64_t share_group, GLuint texture, GLenum target) {
+    if (atomic_load_explicit(&g_surfaceTextureCount, memory_order_relaxed) == 0)
+        return;
+    pthread_mutex_lock(&g_surfaceTexturesMutex);
+    for (size_t i = atomic_load(&g_surfaceTextureCount); i-- > 0;) {
+        struct surface_texture *tied = &g_surfaceTextures[i];
+        if (tied->share_group == share_group && tied->texture == texture && (target == 0 || tied->target == target))
+            removeSurfaceTexture(i);
+    }
+    pthread_mutex_unlock(&g_surfaceTexturesMutex);
+}
+
+static void forgetRespecifiedSurfaceTexture(GLenum target, GLint level) {
+    if (level != 0 || atomic_load_explicit(&g_surfaceTextureCount, memory_order_relaxed) == 0)
+        return;
+    CGLContextObj context = CGLGetCurrentContext();
+    GLenum binding = bindingTarget(target);
+    GLenum query = binding == GL_TEXTURE_CUBE_MAP ? GL_TEXTURE_BINDING_CUBE_MAP : textureBindingQuery(binding);
+    GLint texture = 0;
+    if (context == NULL || query == 0)
+        return;
+    glGetIntegerv(query, &texture);
+    if (texture != 0)
+        forgetSurfaceTexture(context->share_group, (GLuint) texture, target);
+}
+
+// A released context gives no more frames, and the textures of its share group go with the last context of it.
+static void forgetContextSurfaceTextures(CGLContextObj context) {
+    int shared = 0;
+    pthread_mutex_lock(&g_activeContextsMutex);
+    for (CGLContextObj other = g_activeContexts; other != NULL; other = other->next_active) {
+        if (other != context && other->share_group == context->share_group)
+            shared = 1;
+    }
+    pthread_mutex_unlock(&g_activeContextsMutex);
+    pthread_mutex_lock(&g_surfaceTexturesMutex);
+    for (size_t i = atomic_load(&g_surfaceTextureCount); i-- > 0;) {
+        if ((context->surface_image != NULL && g_surfaceTextures[i].image == context->surface_image)
+            || (!shared && g_surfaceTextures[i].share_group == context->share_group))
+            removeSurfaceTexture(i);
+    }
+    pthread_mutex_unlock(&g_surfaceTexturesMutex);
+    releaseSurfaceImage(context->surface_image);
+    context->surface_image = NULL;
+}
+
+// QUIRK: a surface texture has the top row of the window at t = 0, not the bottom row as glTexImage2D of a
+// glReadPixels would. Not documented (the AGL reference and Apple's samples do not say). Evidence: inference only, not
+// observed on macOS: programs that use the call draw into the source window with a projection flipped vertically,
+// and their picture comes out upright only that way. Approved by the maintainer on 2026-12-26; a run on a Mac with a
+// 32-bit window drawable would settle it. Test: tests/src/agl_surface_texture.c (takeAndCheck).
+static void topRowFirst(unsigned char *pixels, size_t width, size_t height) {
+    size_t row = width * 4;
+    for (size_t top = 0, bottom = height - 1; top < bottom; top++, bottom--) {
+        unsigned char *a = pixels + top * row, *b = pixels + bottom * row;
+        for (size_t i = 0; i < row; i++) {
+            unsigned char kept = a[i];
+            a[i] = b[i];
+            b[i] = kept;
+        }
+    }
+}
+
+// Reads the back buffer of the current context's drawable as RGBA, in the row order of a surface texture.
+static void readDrawablePixels(GLsizei width, GLsizei height, unsigned char *pixels) {
+    struct pixel_store saved, plain = { 0, 0, 0, 0, 1 };
+    GLint read_framebuffer = 0, read_buffer = GL_BACK;
+    savePixelStore(1, &saved);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read_framebuffer);
+    if (read_framebuffer != 0)
+        host_glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    glGetIntegerv(GL_READ_BUFFER, &read_buffer);
+    glReadBuffer(GL_BACK);
+    setPixelStore(1, &plain);
+    glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+    setPixelStore(1, &saved);
+    glReadBuffer((GLenum) read_buffer);
+    if (read_framebuffer != 0)
+        host_glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint) read_framebuffer);
+    topRowFirst(pixels, (size_t) width, (size_t) height);
+}
+
+// The size of the context's window or view, if it has one: a pixel buffer, an off-screen buffer and a full-screen
+// window are drawables, but not windowed ones, and a context that was never given a drawable draws to a placeholder.
+static int windowedDrawableSize(CGLContextObj context, EGLint *width, EGLint *height) {
+    pthread_mutex_lock(&context->lock);
+    EGLSurface surface = atomic_load_explicit(&context->egl_surface, memory_order_acquire);
+    int windowed = surface != EGL_NO_SURFACE && surface != context->fallback_pbuffer
+        && surface != context->pbuffer_surface && surface != context->offscreen_surface
+        && surface != context->fullscreen_surface;
+    pthread_mutex_unlock(&context->lock);
+    return windowed && p_eglQuerySurface(context->egl_display, surface, EGL_WIDTH, width)
+        && p_eglQuerySurface(context->egl_display, surface, EGL_HEIGHT, height) && *width > 0 && *height > 0
+        && *width <= CGL_MAX_BUFFER_SIZE && *height <= CGL_MAX_BUFFER_SIZE;
+}
+
+// Takes what the current context has drawn, if a texture is tied to it.
+static void captureSurfaceImage(CGLContextObj context) {
+    struct surface_image *image = context->surface_image;
+    EGLint width = 0, height = 0;
+    if (image == NULL || atomic_load(&image->references) < 2 || !windowedDrawableSize(context, &width, &height))
+        return;
+    pthread_mutex_lock(&image->lock);
+    if (width != image->width || height != image->height) {
+        unsigned char *pixels = realloc(image->pixels, (size_t) width * (size_t) height * 4);
+        if (pixels == NULL) {
+            pthread_mutex_unlock(&image->lock);
+            return;
+        }
+        image->pixels = pixels;
+        image->width = width;
+        image->height = height;
+    }
+    readDrawablePixels(width, height, image->pixels);
+    image->generation++;
+    pthread_mutex_unlock(&image->lock);
+}
+
+static void captureCurrentSurfaceImage(void) {
+    CGLContextObj context = CGLGetCurrentContext();
+    if (context != NULL && context->surface_image != NULL && GL_BOUND_HERE())
+        captureSurfaceImage(context);
+}
+
+// Gives the texture, which is bound in the current context, the surface's frame if it has another one. Called with
+// g_surfaceTexturesMutex held.
+static void updateSurfaceTexture(struct surface_texture *tied) {
+    struct surface_image *image = tied->image;
+    pthread_mutex_lock(&image->lock);
+    int power_of_two = (image->width & (image->width - 1)) == 0 && (image->height & (image->height - 1)) == 0;
+    if (image->generation != tied->generation && (tied->target != GL_TEXTURE_2D || power_of_two)
+        && (!isCubeFace(tied->target) || image->width == image->height)) {
+        struct pixel_store saved, plain = { 0, 0, 0, 0, 1 };
+        savePixelStore(0, &saved);
+        setPixelStore(0, &plain);
+        if (image->width == tied->width && image->height == tied->height)
+            glTexSubImage2D(tied->target, 0, 0, 0, image->width, image->height, GL_RGBA, GL_UNSIGNED_BYTE,
+                            image->pixels);
+        else
+            host_glTexImage2D(tied->target, 0, tied->internal_format, image->width, image->height, 0, GL_RGBA,
+                              GL_UNSIGNED_BYTE, image->pixels);
+        setPixelStore(0, &saved);
+        tied->width = image->width;
+        tied->height = image->height;
+        tied->generation = image->generation;
+    }
+    pthread_mutex_unlock(&image->lock);
+}
+
+// The textures of the current context's share group that have an older frame than their surface: the one bound to
+// target (with texture its name), or all of them with target 0.
+static void updateSurfaceTextures(CGLContextObj context, GLenum target, GLuint texture) {
+    if (!GL_BOUND_HERE())
+        return;
+    pthread_mutex_lock(&g_surfaceTexturesMutex);
+    for (size_t i = 0; i < atomic_load(&g_surfaceTextureCount); i++) {
+        struct surface_texture *tied = &g_surfaceTextures[i];
+        if (tied->share_group != context->share_group || tied->generation == tied->image->generation)
+            continue;
+        if (target != 0) {
+            if (tied->texture == texture && bindingTarget(tied->target) == target)
+                updateSurfaceTexture(tied);
+            continue;
+        }
+        GLenum binding = bindingTarget(tied->target);
+        GLint previous = 0;
+        glGetIntegerv(binding == GL_TEXTURE_CUBE_MAP ? GL_TEXTURE_BINDING_CUBE_MAP : textureBindingQuery(binding),
+                      &previous);
+        host_glBindTexture(binding, tied->texture);
+        updateSurfaceTexture(tied);
+        host_glBindTexture(binding, (GLuint) previous);
+    }
+    pthread_mutex_unlock(&g_surfaceTexturesMutex);
+}
+
+static void updateCurrentSurfaceTextures(CGLContextObj context) {
+    if (atomic_load_explicit(&g_surfaceTextureCount, memory_order_relaxed) == 0)
+        return;
+    struct context_scope scope;
+    if (enterContext(context, &scope, 0) != kCGLNoError)
+        return;
+    updateSurfaceTextures(context, 0, 0);
+    leaveContext(context, &scope);
+}
+
+// Ties the texture that context has bound to target to the frames of source, which has just given it pixels.
+static void tieSurfaceTexture(CGLContextObj context, GLenum target, GLint internalFormat, CGLContextObj source,
+                              unsigned char *pixels, GLsizei width, GLsizei height) {
+    GLenum binding = bindingTarget(target);
+    GLint texture = 0;
+    glGetIntegerv(binding == GL_TEXTURE_CUBE_MAP ? GL_TEXTURE_BINDING_CUBE_MAP : textureBindingQuery(binding), &texture);
+    if (texture == 0) {
+        free(pixels);
+        return;
+    }
+    pthread_mutex_lock(&g_surfaceTexturesMutex);
+    struct surface_image *image = source->surface_image;
+    if (image == NULL) {
+        image = calloc(1, sizeof(*image));
+        if (image != NULL) {
+            pthread_mutex_init(&image->lock, NULL);
+            atomic_init(&image->references, 1);
+            source->surface_image = image;
+        }
+    }
+    size_t count = atomic_load(&g_surfaceTextureCount);
+    if (count == g_surfaceTextureCapacity) {
+        size_t capacity = count != 0 ? count * 2 : 8;
+        struct surface_texture *grown = realloc(g_surfaceTextures, capacity * sizeof(*grown));
+        if (grown != NULL) {
+            g_surfaceTextures = grown;
+            g_surfaceTextureCapacity = capacity;
+        }
+    }
+    if (image == NULL || count == g_surfaceTextureCapacity) {
+        free(pixels);
+    } else {
+        pthread_mutex_lock(&image->lock);
+        free(image->pixels);
+        image->pixels = pixels;
+        image->width = width;
+        image->height = height;
+        image->generation++;
+        atomic_fetch_add(&image->references, 1);
+        g_surfaceTextures[count] = (struct surface_texture) {
+            context->share_group, (GLuint) texture, target, internalFormat, image, image->generation, width, height
+        };
+        atomic_store(&g_surfaceTextureCount, count + 1);
+        pthread_mutex_unlock(&image->lock);
+    }
+    pthread_mutex_unlock(&g_surfaceTexturesMutex);
+}
+
 static CGLContextObj contextWithCopies(void) {
     if (atomic_load_explicit(&g_bindingCount, memory_order_relaxed) == 0 || t_readingBack)
         return NULL;
@@ -5657,12 +5967,14 @@ void override_glFlush(void) {
     writeBackCurrentContext();
     host_glFlush();
     readBackCurrentOffScreen();
+    captureCurrentSurfaceImage();
 }
 
 void override_glFinish(void) {
     writeBackCurrentContext();
     host_glFinish();
     readBackCurrentOffScreen();
+    captureCurrentSurfaceImage();
 }
 
 // The copies are made before the fence, so waiting for it covers them.
@@ -5786,13 +6098,24 @@ void override_glBindTexture(GLenum target, GLuint texture) {
             refreshBoundTexture(context, target, texture);
     }
 #endif
+    if (texture != 0 && atomic_load_explicit(&g_surfaceTextureCount, memory_order_relaxed) != 0) {
+        CGLContextObj current = CGLGetCurrentContext();
+        if (current != NULL)
+            updateSurfaceTextures(current, target, texture);
+    }
 }
 
 static void forgetMipmapChains(GLsizei n, const GLuint *textures);
 
 void override_glDeleteTextures(GLsizei n, const GLuint *textures) {
-    if (n > 0 && textures != NULL)
+    if (n > 0 && textures != NULL) {
         forgetMipmapChains(n, textures);
+        CGLContextObj current = CGLGetCurrentContext();
+        for (GLsizei i = 0; current != NULL && i < n; i++) {
+            if (textures[i] != 0)
+                forgetSurfaceTexture(current->share_group, textures[i], 0);
+        }
+    }
     CGLContextObj context = contextWithCopies();
     if (context != NULL && n > 0 && textures != NULL) {
         noteDrawFramebuffer(context);
@@ -6124,6 +6447,7 @@ void override_glTexImage2D(GLenum target, GLint level, GLint internalFormat, GLs
     }
     host_glTexImage2D(target, level, internalFormat, width, height, border, format, type, pixels);
     noteMipmapLevel(target, level, 0);
+    forgetRespecifiedSurfaceTexture(target, level);
     if (bound) {
         // A texture that used the surface's memory does not any more; it is
         // imported again.
@@ -6646,7 +6970,6 @@ CGLError CGLGetOption(CGLGlobalOption pname, GLint *param) {
 // draws to it. An off-screen buffer is the drawable of a context whose rendering is copied to memory of the
 // client's (CGLSetOffScreen), by every glFlush, glFinish and CGLFlushDrawable.
 
-#define CGL_MAX_BUFFER_SIZE 16384
 #define CGL_TEXTURE_RECTANGLE 0x84F5
 
 struct _CGLPBufferObj {
@@ -7010,8 +7333,8 @@ CGLError CGLTexImagePBuffer(CGLContextObj context, CGLPBufferObj pbuffer, GLenum
 // Makes the texture bound to target in context an image of what the drawable of the source context shows: the
 // color buffer that the source draws into (the back buffer), in the size of the drawable.
 //
-// The behaviour follows the AGL reference (aglSurfaceTexture, 2007-10-31): the call acts like glTexImage2D, so the
-// image is a copy made by the call (it does not follow the drawable afterwards), the target and internal format
+// The behaviour follows the AGL reference (aglSurfaceTexture, 2007-10-31): the call acts like glTexImage2D (and the
+// texture then follows the surface, see "Surface textures" above), the target and internal format
 // are those of glTexImage2D, and the geometry of the drawable has to suit the target; a GL_TEXTURE_2D needs a
 // drawable of power-of-two size, a face of a cube map one that is square. What glTexImage2D rejects is reported as
 // it reports it, in the GL error of context, and nothing is textured; the call itself then returns kCGLNoError.
@@ -7032,20 +7355,8 @@ static int isPowerOfTwo(EGLint size) {
 CGLError _CGLTexImageDrawable(CGLContextObj context, GLenum target, GLenum internalFormat, CGLContextObj source) {
     if (context == NULL || source == NULL)
         return kCGLBadContext;
-    pthread_mutex_lock(&source->lock);
-    EGLSurface surface = atomic_load_explicit(&source->egl_surface, memory_order_acquire);
-    // A context that was never given a drawable draws to a placeholder when it is made current; a pixel buffer, an
-    // off-screen buffer and a full-screen window are drawables, but not windowed ones.
-    int windowed = surface != EGL_NO_SURFACE && surface != source->fallback_pbuffer
-        && surface != source->pbuffer_surface && surface != source->offscreen_surface
-        && surface != source->fullscreen_surface;
-    pthread_mutex_unlock(&source->lock);
-    if (!windowed)
-        return kCGLBadDrawable;
     EGLint width = 0, height = 0;
-    if (!p_eglQuerySurface(source->egl_display, surface, EGL_WIDTH, &width)
-        || !p_eglQuerySurface(source->egl_display, surface, EGL_HEIGHT, &height)
-        || width <= 0 || height <= 0 || width > CGL_MAX_BUFFER_SIZE || height > CGL_MAX_BUFFER_SIZE)
+    if (!windowedDrawableSize(source, &width, &height))
         return kCGLBadDrawable;
 
     // What glTexImage2D reports: GL_INVALID_ENUM for a target it does not take, GL_INVALID_VALUE for a size that does
@@ -7072,20 +7383,7 @@ CGLError _CGLTexImageDrawable(CGLContextObj context, GLenum target, GLenum inter
     if (!rejected) {
         result = enterContext(source, &scope, 1);
         if (result == kCGLNoError) {
-            struct pixel_store saved, plain = { 0, 0, 0, 0, 1 };
-            GLint read_framebuffer = 0, read_buffer = GL_BACK;
-            savePixelStore(1, &saved);
-            glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read_framebuffer);
-            glGetIntegerv(GL_READ_BUFFER, &read_buffer);
-            if (read_framebuffer != 0)
-                glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
-            glReadBuffer(GL_BACK);
-            setPixelStore(1, &plain);
-            glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-            setPixelStore(1, &saved);
-            glReadBuffer((GLenum) read_buffer);
-            if (read_framebuffer != 0)
-                glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint) read_framebuffer);
+            readDrawablePixels(width, height, pixels);
             leaveContext(source, &scope);
         }
     }
@@ -7100,6 +7398,10 @@ CGLError _CGLTexImageDrawable(CGLContextObj context, GLenum target, GLenum inter
             else
                 glTexImage2D(target, 0, (GLint) internalFormat, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
             setPixelStore(0, &saved_unpack);
+            if (!rejected) {
+                tieSurfaceTexture(context, target, (GLint) internalFormat, source, pixels, width, height);
+                pixels = NULL;
+            }
             leaveContext(context, &scope);
         }
     }
