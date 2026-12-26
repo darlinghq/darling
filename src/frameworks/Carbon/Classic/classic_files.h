@@ -115,7 +115,7 @@ int16_t classic_PBSetVInfoSync(void *pb);
 int16_t classic_PBFlushVolSync(void *pb);
 int16_t classic_PBHGetVolParmsSync(void *pb);
 
-/* the Device Manager (no drivers) */
+/* the Device Manager: sound, video and open resource drivers */
 int16_t classic_PBControlSync(void *pb);
 int16_t classic_PBStatusSync(void *pb);
 int16_t classic_PBKillIOSync(void *pb);

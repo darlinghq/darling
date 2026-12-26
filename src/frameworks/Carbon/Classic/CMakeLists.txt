@@ -365,6 +365,12 @@ target_compile_options(test_classic_files PRIVATE -std=c11 -Wall -Wextra -Wpedan
 target_include_directories(test_classic_files PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_files PRIVATE classic_mem)
 add_test(NAME classic_files COMMAND test_classic_files)
+
+# DRVR resources and Desk Manager dispatch on a synthetic driver resource and guest memory.
+add_executable(test_classic_driver ${CLASSIC_TESTS}/check_driver.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_driver.c)
+target_compile_options(test_classic_driver PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_classic_driver PRIVATE ${CLASSIC_TESTS} ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME classic_driver COMMAND test_classic_driver)
 # The Sound Driver (classic_sounddrv.c): the synthesizers' records rendered and measured, the Device Manager calls and the volume, with the hardware ticked by hand.
 add_executable(test_classic_sounddrv ${CLASSIC_TESTS}/check_sounddrv.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_sounddrv.c)
 target_compile_options(test_classic_sounddrv PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)

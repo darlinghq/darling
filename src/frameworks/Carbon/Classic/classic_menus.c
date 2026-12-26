@@ -41,6 +41,7 @@ CLASSIC_LATE_VOID(DeleteMenu, (int16_t id), (id))
 CLASSIC_LATE(void *, GetMenuHandle, (int16_t id), (id))
 CLASSIC_LATE(void *, GetMenu, (int16_t res_id), (res_id))
 CLASSIC_LATE(uint32_t, PopUpMenuSelect, (void *m, int16_t top, int16_t left, int16_t item), (m, top, left, item))
+CLASSIC_LATE(uint32_t, MenuSelect, (uint32_t start_point), (start_point))
 CLASSIC_LATE_VOID(EnableMenuItem, (void *m, uint16_t item), (m, item))
 CLASSIC_LATE_VOID(DisableMenuItem, (void *m, uint16_t item), (m, item))
 CLASSIC_LATE(uint8_t, IsMenuItemEnabled, (void *m, uint16_t item), (m, item))
@@ -79,6 +80,8 @@ CLASSIC_LATE_VOID(DisposeHandle, (void *h), (h))
 CLASSIC_LATE(int32_t, GetHandleSize, (void *h), (h))
 CLASSIC_LATE_VOID(ReleaseResource, (void *h), (h))
 #endif
+
+extern int classic_desk_menu_selection(int32_t selection) __attribute__((weak));
 
 /* A host test (no CLASSIC_LATE_BIND) links the record logic and the trap functions' symbols only: a Carbon is not there */
 #ifdef CLASSIC_LATE_BIND
@@ -880,8 +883,36 @@ void classic_menu_SetMenuBar(void *list)
 
 #define MENU(h) void *m = menu_of(h); if (m == NULL) return
 void classic_menu_AppendMenu(void *h, const uint8_t *data) { MENU(h); AppendMenu(m, data); }
-void classic_menu_AppendResMenu(void *h, uint32_t type) { MENU(h); AppendResMenu(m, type); }
-void classic_menu_InsertResMenu(void *h, uint32_t type, int16_t after) { MENU(h); InsertResMenu(m, type, (uint16_t)after); }
+static void strip_resource_name_prefix(void *menu)
+{
+	uint16_t i, count = CountMenuItems(menu);
+
+	for (i = 1; i <= count; i++) {
+		uint8_t text[256] = { 0 };
+
+		GetMenuItemText(menu, i, text);
+		if (text[0] > 0 && text[1] == 0) {
+			text[0]--;
+			memmove(text + 1, text + 2, text[0]);
+			SetMenuItemText(menu, i, text);
+		}
+	}
+}
+
+void classic_menu_AppendResMenu(void *h, uint32_t type)
+{
+	MENU(h);
+	AppendResMenu(m, type);
+	if (type == 0x44525652u)
+		strip_resource_name_prefix(m);
+}
+void classic_menu_InsertResMenu(void *h, uint32_t type, int16_t after)
+{
+	MENU(h);
+	InsertResMenu(m, type, (uint16_t)after);
+	if (type == 0x44525652u)
+		strip_resource_name_prefix(m);
+}
 void classic_menu_InsertMenuItem(void *h, const uint8_t *text, int16_t after) { MENU(h); InsertMenuItem(m, text, (uint16_t)after); }
 void classic_menu_DeleteMenuItem(void *h, int16_t item) { MENU(h); DeleteMenuItem(m, (uint16_t)item); }
 void classic_menu_CalcMenuSize(void *h) { MENU(h); CalcMenuSize(m); }
@@ -928,6 +959,13 @@ int32_t classic_menu_PopUpMenuSelect(void *h, int16_t top, int16_t left, int16_t
 	void *m = menu_of(h);
 
 	return m ? (int32_t)PopUpMenuSelect(m, top, left, item) : 0;
+}
+
+int32_t classic_menu_MenuSelect(uint32_t start_point)
+{
+	int32_t selection = (int32_t)MenuSelect(start_point);
+
+	return classic_desk_menu_selection != NULL && classic_desk_menu_selection(selection) ? 0 : selection;
 }
 
 /* The icon number of an item (the low byte of the ICON resource's id minus 256): a property of the item, which is not drawn */
@@ -1007,5 +1045,6 @@ void *classic_menu_GetMCInfo(void) { return NULL; }
 void *classic_menu_GetMCEntry(int16_t id, int16_t item) { (void)id; (void)item; return NULL; }
 int16_t classic_menu_CountMItems(void *h) { (void)h; return 0; }
 int32_t classic_menu_PopUpMenuSelect(void *h, int16_t top, int16_t left, int16_t item) { (void)h; (void)top; (void)left; (void)item; return 0; }
+int32_t classic_menu_MenuSelect(uint32_t start_point) { (void)start_point; return 0; }
 
 #endif
