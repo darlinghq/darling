@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* The vdec engine against an in-process fake transport (no rings). One mode:
+/* The vdec engine against an in-process fake transport (no rings). Two modes:
  *   vdec_engine_test equiv 420v|420f|BGRA <clip>  frames through the engine, printed in vref_nv12's line format, descriptor order
- */
+ *   vdec_engine_test self <clip>                  credit, stall, barrier order and close() under load
+ * Build with -DDH_TEST_HOOKS: the barrier test holds every VT callback back through DH_VDEC_TEST_CB_DELAY_US. */
 
 #import <AVFoundation/AVFoundation.h>
 
@@ -299,6 +300,238 @@ static void equiv(vdec_out_fmt fmt, NSString *path)
 	fake_free(f);
 }
 
+static void settle(double s)
+{
+	[NSThread sleepForTimeInterval:s];
+}
+
+/* A barrier takes a credit like a frame: with nothing draining, feed stops reading records at qcap and nothing overflows. */
+static void t_flushes(AVURLAsset *a)
+{
+	Fake *f = fake_new(4, 4, slot_bytes_for(a, VDEC_OUT_420V));
+	vdec_engine *e = start(f, 4, VDEC_OUT_420V, a);
+	const unsigned qcap = 4 + 4, total = 100;
+	for (unsigned i = 0; i < total; i++)
+		submit(f, VDEC_REC_BARRIER, 1000 + i, nil, nil);
+	settle(0.4);
+	vdec_engine_stats st;
+	vdec_engine_stats_get(e, &st);
+	CHECK(st.inflight == qcap && f->popped == 1 + qcap, @"inflight %u popped %u, want %u and %u", st.inflight, f->popped, qcap,
+	    1 + qcap);
+	vdec_desc d;
+	for (unsigned i = 0; i < total; i++) {
+		CHECK(consume(f, &d, 10), @"stuck at barrier %u", i);
+		CHECK(d.kind == VDEC_FRAME_BARRIER && d.token == 1000 + i, @"barrier %u came as kind %u token %llu", i, d.kind, d.token);
+	}
+	settle(0.1);
+	vdec_engine_stats_get(e, &st);
+	CHECK(st.inflight == 0, @"inflight %u after drain", st.inflight);
+	vdec_engine_close(e);
+	fake_free(f);
+}
+
+/* The guest reads descriptors but never releases a slot: feed stops decoding at the bound, then everything resumes. */
+static void t_stall(AVURLAsset *a, NSArray<ClipSample *> *smp)
+{
+	const unsigned slots = 2, qcap = 6;
+	Fake *f = fake_new(64, slots, slot_bytes_for(a, VDEC_OUT_420V));
+	vdec_engine *e = start(f, slots, VDEC_OUT_420V, a);
+	for (NSUInteger i = 0; i < smp.count; i++)
+		submit_sample(f, smp, i);
+	submit(f, VDEC_REC_BARRIER, 100000, nil, nil);
+	vdec_desc d, held[2];
+	unsigned nheld = 0;
+	while (consume(f, &d, 0.5)) {
+		CHECK(d.kind == VDEC_FRAME_FRAME && nheld < slots, @"kind %u with %u held", d.kind, nheld);
+		held[nheld++] = d;
+	}
+	vdec_engine_stats st, st2;
+	vdec_engine_stats_get(e, &st);
+	CHECK(nheld == slots && st.decode_calls == slots + qcap, @"held %u decode_calls %u, want %u and %u", nheld, st.decode_calls,
+	    slots, slots + qcap);
+	settle(0.3);
+	vdec_engine_stats_get(e, &st2);
+	CHECK(st2.decode_calls == st.decode_calls, @"decode_calls moved from %u to %u while stalled", st.decode_calls, st2.decode_calls);
+	for (unsigned i = 0; i < nheld; i++)
+		release_slot(f, &held[i]);
+	NSUInteger n = nheld;
+	for (;;) {
+		CHECK(consume(f, &d, 10), @"no resume after %lu frames", (unsigned long)n);
+		if (d.kind == VDEC_FRAME_BARRIER)
+			break;
+		CHECK(d.kind == VDEC_FRAME_FRAME, @"kind %u", d.kind);
+		release_slot(f, &d);
+		n++;
+	}
+	CHECK(n == smp.count, @"%lu of %lu frames", (unsigned long)n, (unsigned long)smp.count);
+	vdec_engine_close(e);
+	fake_free(f);
+}
+
+/* Releases of a slot that is not held, out of range, with a stale generation or twice are ignored and counted; only the right
+ * one frees the slot. DISCONTINUITY records are decoded like any other until T3b. */
+static void t_releases(AVURLAsset *a, NSArray<ClipSample *> *smp)
+{
+	Fake *f = fake_new(64, 2, slot_bytes_for(a, VDEC_OUT_420V));
+	vdec_engine *e = start(f, 2, VDEC_OUT_420V, a);
+	for (NSUInteger i = 0; i < 4; i++)
+		submit(f, (smp[i].sync ? VDEC_REC_KEYFRAME : 0) | (i == 1 ? VDEC_REC_DISCONTINUITY : 0), i, smp[i], nil);
+	submit(f, VDEC_REC_BARRIER, 100000, nil, nil);
+	vdec_desc d[3];
+	CHECK(consume(f, &d[0], 5) && consume(f, &d[1], 5), @"no first two frames");
+	CHECK(!consume(f, &d[2], 0.3), @"a third frame with both slots held");
+	vdec_desc bad = d[0];
+	bad.gen++;
+	release_slot(f, &bad);
+	bad = d[0];
+	bad.slot = 99;
+	release_slot(f, &bad);
+	CHECK(!consume(f, &d[2], 0.3), @"a wrong release freed a slot");
+	release_slot(f, &d[0]);
+	CHECK(consume(f, &d[2], 5), @"the right release freed nothing");
+	release_slot(f, &d[0]);
+	settle(0.2);
+	vdec_engine_stats st;
+	vdec_engine_stats_get(e, &st);
+	CHECK(st.bad_release == 3, @"bad_release %u, want 3", st.bad_release);
+	release_slot(f, &d[1]);
+	release_slot(f, &d[2]);
+	vdec_desc x;
+	unsigned frames = 3;
+	for (;;) {
+		CHECK(consume(f, &x, 5), @"timeout");
+		if (x.kind == VDEC_FRAME_BARRIER)
+			break;
+		CHECK(x.kind == VDEC_FRAME_FRAME, @"kind %u status %d", x.kind, x.status);
+		release_slot(f, &x);
+		frames++;
+	}
+	CHECK(frames == 4, @"%u frames, want 4 (a DISCONTINUITY frame was dropped)", frames);
+	vdec_engine_close(e);
+	fake_free(f);
+}
+
+/* Every VT callback sleeps, so a barrier that did not Wait would be published before the frames it must follow. FinishDelayedFrames
+ * already waits for most callbacks, so only a fake VT could make this kill deterministic; the miss is a race of about 1e-10 over
+ * the 5 repeats. Finish itself cannot be tested here: VT holds no frames back on this host, with or without temporal
+ * processing, so every frame gets its callback without it. */
+static void t_barrier(AVURLAsset *a, NSArray<ClipSample *> *smp)
+{
+	const NSUInteger n = 20;
+	Fake *f = fake_new(64, 8, slot_bytes_for(a, VDEC_OUT_420V));
+	submit(f, VDEC_REC_FORMAT, 0, nil, clip_avcc(a));
+	setenv("DH_VDEC_TEST_CB_DELAY_US", "20000", 1);
+	vdec_engine *e;
+	CHECK(!start_ex(f, 8, VDEC_OUT_420V, &e), @"start");
+	unsetenv("DH_VDEC_TEST_CB_DELAY_US");
+	for (NSUInteger i = 0; i < n; i++)
+		submit_sample(f, smp, i);
+	submit(f, VDEC_REC_BARRIER, 100000, nil, nil);
+	vdec_desc d;
+	NSUInteger frames = 0;
+	for (;;) {
+		CHECK(consume(f, &d, 10), @"timeout after %lu frames", (unsigned long)frames);
+		if (d.kind == VDEC_FRAME_BARRIER)
+			break;
+		frames++;
+		release_slot(f, &d);
+	}
+	CHECK(frames == n, @"barrier came after %lu of %lu frames", (unsigned long)frames, (unsigned long)n);
+	settle(0.3);
+	CHECK(!consume(f, &d, 0.1), @"a frame after its barrier");
+	vdec_engine_close(e);
+	fake_free(f);
+}
+
+/* Record 0 missing, not FORMAT, or not an avcC: the start reports VDEC_E_INVAL at once and close() is still clean. */
+static void t_start_errors(AVURLAsset *a, NSArray<ClipSample *> *smp)
+{
+	for (int k = 0; k < 3; k++) {
+		Fake *f = fake_new(8, 4, slot_bytes_for(a, VDEC_OUT_420V));
+		if (k == 1)
+			submit_sample(f, smp, 0);
+		if (k == 2)
+			submit(f, VDEC_REC_FORMAT, 0, nil, [NSData dataWithBytes:"\1\2\3" length:3]);
+		vdec_engine *e;
+		int32_t st = start_ex(f, 4, VDEC_OUT_420V, &e);
+		CHECK(st == VDEC_E_INVAL, @"case %d: start status %d", k, st);
+		vdec_engine_close(e);
+		fake_free(f);
+	}
+}
+
+/* A slot smaller than one frame: every frame is dropped as unsupported, and nothing is written past the slot (the guard bytes
+ * after the last slot are checked in fake_free, and ASan sees any overrun). */
+static void t_small_slot(AVURLAsset *a, NSArray<ClipSample *> *smp)
+{
+	Fake *f = fake_new(64, 2, 4096);
+	vdec_engine *e = start(f, 2, VDEC_OUT_420V, a);
+	for (NSUInteger i = 0; i < 10; i++)
+		submit_sample(f, smp, i);
+	submit(f, VDEC_REC_BARRIER, 100000, nil, nil);
+	vdec_desc d;
+	unsigned dropped = 0;
+	for (;;) {
+		CHECK(consume(f, &d, 10), @"timeout after %u drops", dropped);
+		if (d.kind == VDEC_FRAME_BARRIER)
+			break;
+		CHECK(d.kind == VDEC_FRAME_DROPPED && d.status == VDEC_E_UNSUPPORTED, @"kind %u status %d", d.kind, d.status);
+		dropped++;
+	}
+	CHECK(dropped == 10, @"%u drops", dropped);
+	vdec_engine_close(e);
+	fake_free(f);
+}
+
+/* Callbacks that take 3 s must not hold close() up: the drain gives up at 2 s and a background block invalidates the session.
+ * The bound is 2 s plus at most one VT call already in flight (here one callback), plus a margin. */
+static void t_slow_close(AVURLAsset *a, NSArray<ClipSample *> *smp)
+{
+	const double delay = 3.0;
+	Fake *f = fake_new(8, 4, slot_bytes_for(a, VDEC_OUT_420V));
+	submit(f, VDEC_REC_FORMAT, 0, nil, clip_avcc(a));
+	setenv("DH_VDEC_TEST_CB_DELAY_US", "3000000", 1);
+	vdec_engine *e;
+	CHECK(!start_ex(f, 4, VDEC_OUT_420V, &e), @"start");
+	unsetenv("DH_VDEC_TEST_CB_DELAY_US");
+	for (NSUInteger i = 0; i < 3; i++)
+		submit_sample(f, smp, i);
+	submit(f, VDEC_REC_BARRIER, 100000, nil, nil);
+	settle(0.3);
+	CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent();
+	vdec_engine_close(e);
+	double took = CFAbsoluteTimeGetCurrent() - t0;
+	CHECK(took < 2.0 + delay + 0.5, @"close took %.2f s with %.0f s callbacks", took, delay);
+	CHECK(vdec_engine_live_threads() == 0, @"threads alive");
+	CHECK(vdec_engine_wait_background(40), @"the drain block never ended");
+	fake_free(f);
+}
+
+/* close() while records are in flight, descriptors unread and slots held: it joins inside the bound, leaving no thread. */
+static void t_close(AVURLAsset *a, NSArray<ClipSample *> *smp)
+{
+	for (int it = 0; it < 12; it++) {
+		Fake *f = fake_new(8, 4, slot_bytes_for(a, VDEC_OUT_420V));
+		if (it & 1)
+			setenv("DH_VDEC_TEST_CB_DELAY_US", "5000", 1);
+		vdec_engine *e = start(f, 4, VDEC_OUT_420V, a);
+		unsetenv("DH_VDEC_TEST_CB_DELAY_US");
+		for (NSUInteger i = 0; i < smp.count; i++)
+			submit_sample(f, smp, i);
+		submit(f, VDEC_REC_BARRIER, 100000, nil, nil);
+		vdec_desc d;
+		if (it % 3 == 0)
+			consume(f, &d, 0.2);
+		settle(0.005 * (it % 7));
+		CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent();
+		vdec_engine_close(e);
+		double took = CFAbsoluteTimeGetCurrent() - t0;
+		CHECK(took < 2.5, @"close took %.2f s", took);
+		CHECK(vdec_engine_live_threads() == 0, @"%d threads alive after close", vdec_engine_live_threads());
+		fake_free(f);
+	}
+}
+
 int main(int argc, char **argv)
 {
 	@autoreleasepool {
@@ -309,7 +542,20 @@ int main(int argc, char **argv)
 			equiv(fmt, @(argv[3]));
 			return 0;
 		}
-		die(@"usage: vdec_engine_test equiv 420v|420f|BGRA <clip>");
+		if (argc != 3 || strcmp(argv[1], "self"))
+			die(@"usage: vdec_engine_test equiv 420v|420f|BGRA <clip> | self <clip>");
+		AVURLAsset *a = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:@(argv[2])] options:nil];
+		NSArray<ClipSample *> *smp = clip_samples(a);
+		t_flushes(a);
+		t_stall(a, smp);
+		for (int i = 0; i < 5; i++)
+			t_barrier(a, smp);
+		t_start_errors(a, smp);
+		t_releases(a, smp);
+		t_small_slot(a, smp);
+		t_close(a, smp);
+		t_slow_close(a, smp);
+		puts("vdec_engine_test OK");
 	}
 	return 0;
 }

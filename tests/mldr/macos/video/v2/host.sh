@@ -6,6 +6,8 @@
 # It also runs the avcC unit test (ASan, UBSan).
 # It also checks that the in-process decode driver equals the reference.
 # The engine test runs the clips through the decode engine (equal to the VT callback order).
+# It also runs the engine's self tests (credit, stall, barrier order, releases, slot bounds, close) plain, under ASan, and under
+# TSan and `leaks` on the native arch.
 # Usage: host.sh [ARCH...] (default: this host's); a foreign arch runs under `arch` (Rosetta 2 for x86_64).
 # VDEC_SRC and VREF_SRC point the build at scratch copies for the mutation probes.
 set -euo pipefail
@@ -45,6 +47,8 @@ for ARCH in "${ARCHES[@]}"; do
 	    "$VDEC_SRC/vdec_fmt.m" -o "$B/driver" "${FW[@]}"
 	ENG=("$HERE/vdec_engine_test.m" "$VDEC_SRC/vdec_engine.m" "$VDEC_SRC/vdec_deliver.m" "$VDEC_SRC/vdec_fmt.m" "$VDEC_SRC/vdec_avcc.c")
 	clang -arch "$ARCH" "${OBJC[@]}" -DDH_TEST_HOOKS -I"$HERE" -I"$VDEC_SRC" "${ENG[@]}" -o "$B/engine" "${FW[@]}"
+	clang -arch "$ARCH" -fobjc-arc -g -O1 -Wno-deprecated-declarations -fsanitize=address -DDH_TEST_HOOKS -I"$HERE" -I"$VDEC_SRC" \
+	    "${ENG[@]}" -o "$B/engine_asan" "${FW[@]}"
 
 	bad=0
 	for c in $CLIPS; do
@@ -74,6 +78,15 @@ for ARCH in "${ARCHES[@]}"; do
 			fi
 		done
 	done
+	run "$B/engine" self "$T/clips/a.mov" >/dev/null || { echo "FAIL $ARCH engine self test"; bad=1; }
+	run "$B/engine_asan" self "$T/clips/a.mov" >/dev/null 2>"$B/asan.log" || { cat "$B/asan.log"; echo "FAIL $ARCH engine self test under ASan"; bad=1; }
+	if [ "$ARCH" = "$HOST_ARCH" ]; then
+		clang -arch "$ARCH" -fobjc-arc -g -O1 -Wno-deprecated-declarations -fsanitize=thread -DDH_TEST_HOOKS -I"$HERE" -I"$VDEC_SRC" \
+		    "${ENG[@]}" -o "$B/engine_tsan" "${FW[@]}"
+		"$B/engine_tsan" self "$T/clips/a.mov" >/dev/null 2>"$B/tsan.log" || { cat "$B/tsan.log"; echo "FAIL engine self test under TSan"; bad=1; }
+		leaks --atExit -- "$B/engine" self "$T/clips/a.mov" 2>&1 | grep -q " 0 leaks for 0 total leaked bytes" ||
+		    { echo "FAIL engine leaks"; bad=1; }
+	fi
 	[ $bad = 0 ] || fail "$ARCH: mismatches"
 	echo "v2 host $ARCH OK (3 formats x 8 clips)"
 done
