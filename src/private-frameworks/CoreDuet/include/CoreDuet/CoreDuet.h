@@ -5,6 +5,7 @@
 #define COREDUET_H
 
 #import <Foundation/Foundation.h>
+#import <CloudKit/CloudKit.h>
 #import <CoreData/CoreData.h>
 #import <ProtocolBuffer/PBCodable.h>
 
@@ -176,8 +177,70 @@ COREDUET_EXPORT @interface _DKDebugMetadataKey : NSObject @end
 COREDUET_EXPORT @interface _DKDeviceActivityLevelFeedbackMetadataKey : NSObject @end
 COREDUET_EXPORT @interface _DKDeviceActivityStandingQuery : NSObject @end
 COREDUET_EXPORT @interface _DKDeviceBatteryPercentageMetadataKey : NSObject @end
+COREDUET_EXPORT @interface _DKDeviceIdMetadataKey : NSObject @end
+COREDUET_EXPORT @interface _DKDeviceIsPluggedInMetadataKey : NSObject @end
+COREDUET_EXPORT @interface _DKDeviceStandbyTimerMetadataKey : NSObject @end
+COREDUET_EXPORT @interface _DKDigitalHealthMetadataKey : NSObject @end
+COREDUET_EXPORT @interface _DKDiscoverabilitySignalsMetadataKey : NSObject @end
+COREDUET_EXPORT @interface _DKDiscoverabilityUsageMetadataKey : NSObject @end
+COREDUET_EXPORT @interface _DKDiskSubsystemIdentifier : NSObject @end
+COREDUET_EXPORT @interface _DKEntityCategory : NSObject @end
+COREDUET_EXPORT @interface _DKEventAdapter : NSObject @end
+COREDUET_EXPORT @interface _DKEventCKConverter : NSObject @end
+COREDUET_EXPORT @interface _DKEventData : NSObject @end
+COREDUET_EXPORT @interface _DKEventResultStatsCounter : NSObject @end
+COREDUET_EXPORT @interface _DKEventStatsCollection : NSObject @end
+COREDUET_EXPORT @interface _DKEventStatsCounter : NSObject @end
+COREDUET_EXPORT @interface _DKEventStatsCounterInternal : NSObject @end
+COREDUET_EXPORT @interface _DKEventStatsTimerCounter : NSObject @end
+COREDUET_EXPORT @interface _DKEventStatsUtilities : NSObject @end
+COREDUET_EXPORT @interface _DKEventStream : NSObject @end
+COREDUET_EXPORT @interface _DKEventTypeResultStatsCounter : NSObject @end
+COREDUET_EXPORT @interface _DKEventTypeStatsCounter : NSObject @end
+COREDUET_EXPORT @interface _DKEventTypeStatsTimerCounter : NSObject @end
+COREDUET_EXPORT @interface _DKFamilyPredictionMetadataKey : NSObject @end
+COREDUET_EXPORT @interface _DKHistogram : NSObject @end
+COREDUET_EXPORT @interface _DKHomeKitAccessoryControlIdentifier : NSObject @end
+COREDUET_EXPORT @interface _DKHomeKitHomeAppViewIdentifier : NSObject @end
+COREDUET_EXPORT @interface _DKHomeKitSceneIdentifier : NSObject @end
+COREDUET_EXPORT @interface _DKIntentMetadataKey : NSObject @end
+COREDUET_EXPORT @interface _DKKeyValueStore : NSObject @end
+COREDUET_EXPORT @interface _DKKnowledgeStorage : NSObject @end
+COREDUET_EXPORT @interface _DKKnowledgeStorageLogging : NSObject @end
+COREDUET_EXPORT @interface _DKKnowledgeStorageSimpleKeyValueStore : NSObject @end
+COREDUET_EXPORT @interface _DKKnowledgeStore : NSObject @end
+COREDUET_EXPORT @interface _DKKnowledgeSyncStorageAssertion : NSObject @end
+COREDUET_EXPORT @interface _DKLocalChanges : NSObject @end
+COREDUET_EXPORT @interface _DKLocationApplicationActivityMetadataKey : NSObject @end
+COREDUET_EXPORT @interface _DKLocationIdentifier : NSObject @end
+COREDUET_EXPORT @interface _DKLocationMetadataKey : NSObject @end
+COREDUET_EXPORT @interface _DKMapsShareEtaFeedbackMetadataKey : NSObject @end
+COREDUET_EXPORT @interface _DKMetadata : NSObject @end
+COREDUET_EXPORT @interface _DKMetadataHomeAppView : NSObject @end
+COREDUET_EXPORT @interface _DKMetadataHomeKitAccessoryControl : NSObject @end
+COREDUET_EXPORT @interface _DKMetadataHomeKitScene : NSObject @end
+COREDUET_EXPORT @interface _DKMetadataPersistenceLookupTable : NSObject @end
+COREDUET_EXPORT @interface _DKMicroLocationMetadataKey : NSObject @end
+COREDUET_EXPORT @interface _DKMotionCategory : NSObject @end
+COREDUET_EXPORT @interface _DKMotionMetadataKey : NSObject @end
+COREDUET_EXPORT @interface _DKNotificationEventIdentifier : NSObject @end
+COREDUET_EXPORT @interface _DKNotificationUsageMetadataKey : NSObject @end
+COREDUET_EXPORT @interface _DKNowPlayingMetadataKey : NSObject @end
 COREDUET_EXPORT @interface _DKObject : NSObject @end
+COREDUET_EXPORT @interface _DKObjectFromMOCache : NSObject @end
+COREDUET_EXPORT @interface _DKObjectMOConverter : NSObject @end
 COREDUET_EXPORT @interface _DKObjectType : NSObject @end
+COREDUET_EXPORT @interface _DKObserverEntry : NSObject @end
+COREDUET_EXPORT @interface _DKOrientationMetadataKey : NSObject @end
+COREDUET_EXPORT @interface _DKPeopleSuggesterOutputForSiriNLMetadataKey : NSObject @end
+COREDUET_EXPORT @interface _DKPeriodMetadataKey : NSObject @end
+COREDUET_EXPORT @interface _DKPhotosEventStreams : NSObject @end
+COREDUET_EXPORT @interface _DKPhotosMetadataKeys : NSObject @end
+COREDUET_EXPORT @interface _DKPlatform : NSObject @end
+COREDUET_EXPORT @interface _DKPredicateValidator : NSObject @end
+COREDUET_EXPORT @interface _DKPredictionQueryFeedback : NSObject @end
+COREDUET_EXPORT @interface _DKPredictionTimeline : NSObject @end
+COREDUET_EXPORT @interface _DKQuery : NSObject @end
 COREDUET_EXPORT @interface _DKTombstoneRequirement : NSObject @end
 COREDUET_EXPORT @interface CloudFamilyAnalysisPETCloudFamilyAnalysisEvent : PBCodable @end
 COREDUET_EXPORT @interface CloudFamilyAnalysisPETContactEvent : PBCodable @end
@@ -214,7 +277,45 @@ COREDUET_EXPORT @interface _DKCategoryCache : NSCache @end
 COREDUET_EXPORT @interface _DKCategoryType : _DKObjectType @end
 COREDUET_EXPORT @interface _DKChangeSetMO : NSManagedObject @end
 COREDUET_EXPORT @interface _DKCustomMetadataMO : NSManagedObject @end
+COREDUET_EXPORT @interface _DKEligibleForPredictionTombstoneRequirement : _DKTombstoneRequirement @end
+COREDUET_EXPORT @interface _DKEvent : _DKObject @end
+COREDUET_EXPORT @interface _DKEventQuery : _DKQuery @end
+COREDUET_EXPORT @interface _DKEventStreamCache : NSCache @end
+COREDUET_EXPORT @interface _DKFetchDatabaseChangesOperation : CKFetchDatabaseChangesOperation @end
+COREDUET_EXPORT @interface _DKFetchRecordZoneChangesOperation : CKFetchRecordZoneChangesOperation @end
+COREDUET_EXPORT @interface _DKFetchRecordZonesOperation : CKFetchRecordZonesOperation @end
+COREDUET_EXPORT @interface _DKHistogramMO : NSManagedObject @end
+COREDUET_EXPORT @interface _DKHistogramQuery : _DKQuery @end
+COREDUET_EXPORT @interface _DKHistogramValueMO : NSManagedObject @end
+COREDUET_EXPORT @interface _DKIdentifier : _DKObject @end
+COREDUET_EXPORT @interface _DKIdentifierType : _DKObjectType @end
+COREDUET_EXPORT @interface _DKKeyValueMO : NSManagedObject @end
+COREDUET_EXPORT @interface _DKModifyRecordZonesOperation : CKModifyRecordZonesOperation @end
+COREDUET_EXPORT @interface _DKModifyRecordsOperation : CKModifyRecordsOperation @end
 COREDUET_EXPORT @interface _DKObjectMO : NSManagedObject @end
+COREDUET_EXPORT @interface _DKPRChangeSet : PBCodable @end
+COREDUET_EXPORT @interface _DKPRCompressedChangeSet : PBCodable @end
+COREDUET_EXPORT @interface _DKPREvent : PBCodable @end
+COREDUET_EXPORT @interface _DKPREventData : PBCodable @end
+COREDUET_EXPORT @interface _DKPRMetadata : PBCodable @end
+COREDUET_EXPORT @interface _DKPRMetadataEntry : PBCodable @end
+COREDUET_EXPORT @interface _DKPRSource : PBCodable @end
+COREDUET_EXPORT @interface _DKPRStream : PBCodable @end
+COREDUET_EXPORT @interface _DKPRValue : PBCodable @end
+COREDUET_EXPORT @interface _DKPRValueType : PBCodable @end
+COREDUET_EXPORT @interface _DKSyncOperation : NSOperation @end
 COREDUET_EXPORT @interface _DKCategoryMO : _DKObjectMO @end
+COREDUET_EXPORT @interface _DKEventMO : _DKObjectMO @end
+COREDUET_EXPORT @interface _DKIdentifierMO : _DKObjectMO @end
+COREDUET_EXPORT @interface _DKPredictionQuery : _DKEventQuery @end
+COREDUET_EXPORT @interface _DKSyncCompositeOperation : _DKSyncOperation @end
+COREDUET_EXPORT @interface _DKPerformSyncDownOperation : _DKSyncCompositeOperation @end
+COREDUET_EXPORT @interface _DKPerformSyncDownPeerAdditionsOperation : _DKSyncCompositeOperation @end
+COREDUET_EXPORT @interface _DKPerformSyncDownPeerDeletionsOperation : _DKSyncCompositeOperation @end
+COREDUET_EXPORT @interface _DKPerformSyncDownPeerOperation : _DKSyncCompositeOperation @end
+COREDUET_EXPORT @interface _DKPerformSyncUpChangeOperation : _DKSyncCompositeOperation @end
+COREDUET_EXPORT @interface _DKPerformSyncUpHistoryAdditionsOperation : _DKSyncCompositeOperation @end
+COREDUET_EXPORT @interface _DKPerformSyncUpHistoryDeletionsOperation : _DKSyncCompositeOperation @end
+COREDUET_EXPORT @interface _DKPerformSyncUpHistoryOperation : _DKSyncCompositeOperation @end
 
 #endif

@@ -30,6 +30,7 @@ add_framework(CoreDuet
 		system
 		objc
 		Foundation
+		CloudKit
 		CoreData
 		ProtocolBuffer
 

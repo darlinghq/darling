@@ -1,4 +1,4 @@
-// CFLAGS: -Isrc/private-frameworks/CoreDuet/include -fno-objc-arc -Wall -Wextra -Werror -framework Foundation -F/System/Library/PrivateFrameworks -framework CoreDuet -framework CoreData -framework ProtocolBuffer -lobjc
+// CFLAGS: -Isrc/private-frameworks/CoreDuet/include -fno-objc-arc -Wall -Wextra -Werror -framework Foundation -F/System/Library/PrivateFrameworks -framework CoreDuet -framework CloudKit -framework CoreData -framework ProtocolBuffer -lobjc
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Copyright (C) 2026 Darling Developers */
 
@@ -96,17 +96,48 @@ static const char *const kExpectedSyms[] = {
 	"_OBJC_CLASS_$__DKContactsPrivacyMaintainer", "_OBJC_CLASS_$__DKCoreDataStorage", "_OBJC_CLASS_$__DKCustomCategory",
 	"_OBJC_CLASS_$__DKCustomIdentifier", "_OBJC_CLASS_$__DKCustomMetadataMO", "_OBJC_CLASS_$__DKCustomQuantity", "_OBJC_CLASS_$__DKDataProtectionMonitor",
 	"_OBJC_CLASS_$__DKDataProtectionStateMonitor", "_OBJC_CLASS_$__DKDebugMetadataKey", "_OBJC_CLASS_$__DKDeviceActivityLevelFeedbackMetadataKey",
-	"_OBJC_CLASS_$__DKDeviceActivityStandingQuery", "_OBJC_CLASS_$__DKDeviceBatteryPercentageMetadataKey", "_OBJC_CLASS_$__DKObject",
-	"_OBJC_CLASS_$__DKObjectMO", "_OBJC_CLASS_$__DKObjectType", "_OBJC_CLASS_$__DKTombstoneRequirement", "_OBJC_METACLASS_$_CDMonitorManager",
-	"_OBJC_METACLASS_$_CloudFamilyAnalysisPETCloudFamilyAnalysisEvent", "_OBJC_METACLASS_$_CloudFamilyAnalysisPETContactEvent",
-	"_OBJC_METACLASS_$_CloudFamilyAnalysisPETContactEvents", "_OBJC_METACLASS_$_FTCPPETInteraction", "_OBJC_METACLASS_$_FTCPPETInteractionLogEvent",
-	"_OBJC_METACLASS_$_FTCPPETParticipant", "_OBJC_METACLASS_$_InteractionAnalysisPETInteractionEvent",
-	"_OBJC_METACLASS_$_InteractionAnalysisPETInteractionEvents", "_OBJC_METACLASS_$_MailIntelligencePETContactEvent",
-	"_OBJC_METACLASS_$_MailIntelligencePETContactEvents", "_OBJC_METACLASS_$_MailIntelligencePETMailIntelligenceAnalysisEvent",
-	"_OBJC_METACLASS_$_PersonLinkingLinkedPairEvent", "_OBJC_METACLASS_$_PersonLinkingPerson", "_OBJC_METACLASS_$_PersonLinkingPersonPair",
-	"_OBJC_METACLASS_$_VisionSignalGradingEntry", "_OBJC_METACLASS_$_VisionSignalGradingVisionGrade",
-	"_OBJC_METACLASS_$_VisionSignalGradingVisionGradeEvent", "_OBJC_METACLASS_$__CDAdvisedInteraction", "_OBJC_METACLASS_$__CDAttachment",
-	"_OBJC_METACLASS_$__CDAttachmentRecord", "_OBJC_METACLASS_$__CDAutoSuCache", "_OBJC_METACLASS_$__CDAutoSuConfig",
+	"_OBJC_CLASS_$__DKDeviceActivityStandingQuery", "_OBJC_CLASS_$__DKDeviceBatteryPercentageMetadataKey", "_OBJC_CLASS_$__DKDeviceIdMetadataKey",
+	"_OBJC_CLASS_$__DKDeviceIsPluggedInMetadataKey", "_OBJC_CLASS_$__DKDeviceStandbyTimerMetadataKey", "_OBJC_CLASS_$__DKDigitalHealthMetadataKey",
+	"_OBJC_CLASS_$__DKDiscoverabilitySignalsMetadataKey", "_OBJC_CLASS_$__DKDiscoverabilityUsageMetadataKey", "_OBJC_CLASS_$__DKDiskSubsystemIdentifier",
+	"_OBJC_CLASS_$__DKEligibleForPredictionTombstoneRequirement", "_OBJC_CLASS_$__DKEntityCategory", "_OBJC_CLASS_$__DKEvent",
+	"_OBJC_CLASS_$__DKEventAdapter", "_OBJC_CLASS_$__DKEventCKConverter", "_OBJC_CLASS_$__DKEventData", "_OBJC_CLASS_$__DKEventMO",
+	"_OBJC_CLASS_$__DKEventQuery", "_OBJC_CLASS_$__DKEventResultStatsCounter", "_OBJC_CLASS_$__DKEventStatsCollection",
+	"_OBJC_CLASS_$__DKEventStatsCounter", "_OBJC_CLASS_$__DKEventStatsCounterInternal", "_OBJC_CLASS_$__DKEventStatsTimerCounter",
+	"_OBJC_CLASS_$__DKEventStatsUtilities", "_OBJC_CLASS_$__DKEventStream", "_OBJC_CLASS_$__DKEventStreamCache",
+	"_OBJC_CLASS_$__DKEventTypeResultStatsCounter", "_OBJC_CLASS_$__DKEventTypeStatsCounter", "_OBJC_CLASS_$__DKEventTypeStatsTimerCounter",
+	"_OBJC_CLASS_$__DKFamilyPredictionMetadataKey", "_OBJC_CLASS_$__DKFetchDatabaseChangesOperation", "_OBJC_CLASS_$__DKFetchRecordZoneChangesOperation",
+	"_OBJC_CLASS_$__DKFetchRecordZonesOperation", "_OBJC_CLASS_$__DKHistogram", "_OBJC_CLASS_$__DKHistogramMO", "_OBJC_CLASS_$__DKHistogramQuery",
+	"_OBJC_CLASS_$__DKHistogramValueMO", "_OBJC_CLASS_$__DKHomeKitAccessoryControlIdentifier", "_OBJC_CLASS_$__DKHomeKitHomeAppViewIdentifier",
+	"_OBJC_CLASS_$__DKHomeKitSceneIdentifier", "_OBJC_CLASS_$__DKIdentifier", "_OBJC_CLASS_$__DKIdentifierMO", "_OBJC_CLASS_$__DKIdentifierType",
+	"_OBJC_CLASS_$__DKIntentMetadataKey", "_OBJC_CLASS_$__DKKeyValueMO", "_OBJC_CLASS_$__DKKeyValueStore", "_OBJC_CLASS_$__DKKnowledgeStorage",
+	"_OBJC_CLASS_$__DKKnowledgeStorageLogging", "_OBJC_CLASS_$__DKKnowledgeStorageSimpleKeyValueStore", "_OBJC_CLASS_$__DKKnowledgeStore",
+	"_OBJC_CLASS_$__DKKnowledgeSyncStorageAssertion", "_OBJC_CLASS_$__DKLocalChanges", "_OBJC_CLASS_$__DKLocationApplicationActivityMetadataKey",
+	"_OBJC_CLASS_$__DKLocationIdentifier", "_OBJC_CLASS_$__DKLocationMetadataKey", "_OBJC_CLASS_$__DKMapsShareEtaFeedbackMetadataKey",
+	"_OBJC_CLASS_$__DKMetadata", "_OBJC_CLASS_$__DKMetadataHomeAppView", "_OBJC_CLASS_$__DKMetadataHomeKitAccessoryControl",
+	"_OBJC_CLASS_$__DKMetadataHomeKitScene", "_OBJC_CLASS_$__DKMetadataPersistenceLookupTable", "_OBJC_CLASS_$__DKMicroLocationMetadataKey",
+	"_OBJC_CLASS_$__DKModifyRecordZonesOperation", "_OBJC_CLASS_$__DKModifyRecordsOperation", "_OBJC_CLASS_$__DKMotionCategory",
+	"_OBJC_CLASS_$__DKMotionMetadataKey", "_OBJC_CLASS_$__DKNotificationEventIdentifier", "_OBJC_CLASS_$__DKNotificationUsageMetadataKey",
+	"_OBJC_CLASS_$__DKNowPlayingMetadataKey", "_OBJC_CLASS_$__DKObject", "_OBJC_CLASS_$__DKObjectFromMOCache", "_OBJC_CLASS_$__DKObjectMO",
+	"_OBJC_CLASS_$__DKObjectMOConverter", "_OBJC_CLASS_$__DKObjectType", "_OBJC_CLASS_$__DKObserverEntry", "_OBJC_CLASS_$__DKOrientationMetadataKey",
+	"_OBJC_CLASS_$__DKPRChangeSet", "_OBJC_CLASS_$__DKPRCompressedChangeSet", "_OBJC_CLASS_$__DKPREvent", "_OBJC_CLASS_$__DKPREventData",
+	"_OBJC_CLASS_$__DKPRMetadata", "_OBJC_CLASS_$__DKPRMetadataEntry", "_OBJC_CLASS_$__DKPRSource", "_OBJC_CLASS_$__DKPRStream",
+	"_OBJC_CLASS_$__DKPRValue", "_OBJC_CLASS_$__DKPRValueType", "_OBJC_CLASS_$__DKPeopleSuggesterOutputForSiriNLMetadataKey",
+	"_OBJC_CLASS_$__DKPerformSyncDownOperation", "_OBJC_CLASS_$__DKPerformSyncDownPeerAdditionsOperation",
+	"_OBJC_CLASS_$__DKPerformSyncDownPeerDeletionsOperation", "_OBJC_CLASS_$__DKPerformSyncDownPeerOperation",
+	"_OBJC_CLASS_$__DKPerformSyncUpChangeOperation", "_OBJC_CLASS_$__DKPerformSyncUpHistoryAdditionsOperation",
+	"_OBJC_CLASS_$__DKPerformSyncUpHistoryDeletionsOperation", "_OBJC_CLASS_$__DKPerformSyncUpHistoryOperation", "_OBJC_CLASS_$__DKPeriodMetadataKey",
+	"_OBJC_CLASS_$__DKPhotosEventStreams", "_OBJC_CLASS_$__DKPhotosMetadataKeys", "_OBJC_CLASS_$__DKPlatform", "_OBJC_CLASS_$__DKPredicateValidator",
+	"_OBJC_CLASS_$__DKPredictionQuery", "_OBJC_CLASS_$__DKPredictionQueryFeedback", "_OBJC_CLASS_$__DKPredictionTimeline", "_OBJC_CLASS_$__DKQuery",
+	"_OBJC_CLASS_$__DKSyncCompositeOperation", "_OBJC_CLASS_$__DKSyncOperation", "_OBJC_CLASS_$__DKTombstoneRequirement",
+	"_OBJC_METACLASS_$_CDMonitorManager", "_OBJC_METACLASS_$_CloudFamilyAnalysisPETCloudFamilyAnalysisEvent",
+	"_OBJC_METACLASS_$_CloudFamilyAnalysisPETContactEvent", "_OBJC_METACLASS_$_CloudFamilyAnalysisPETContactEvents",
+	"_OBJC_METACLASS_$_FTCPPETInteraction", "_OBJC_METACLASS_$_FTCPPETInteractionLogEvent", "_OBJC_METACLASS_$_FTCPPETParticipant",
+	"_OBJC_METACLASS_$_InteractionAnalysisPETInteractionEvent", "_OBJC_METACLASS_$_InteractionAnalysisPETInteractionEvents",
+	"_OBJC_METACLASS_$_MailIntelligencePETContactEvent", "_OBJC_METACLASS_$_MailIntelligencePETContactEvents",
+	"_OBJC_METACLASS_$_MailIntelligencePETMailIntelligenceAnalysisEvent", "_OBJC_METACLASS_$_PersonLinkingLinkedPairEvent",
+	"_OBJC_METACLASS_$_PersonLinkingPerson", "_OBJC_METACLASS_$_PersonLinkingPersonPair", "_OBJC_METACLASS_$_VisionSignalGradingEntry",
+	"_OBJC_METACLASS_$_VisionSignalGradingVisionGrade", "_OBJC_METACLASS_$_VisionSignalGradingVisionGradeEvent", "_OBJC_METACLASS_$__CDAdvisedInteraction",
+	"_OBJC_METACLASS_$__CDAttachment", "_OBJC_METACLASS_$__CDAttachmentRecord", "_OBJC_METACLASS_$__CDAutoSuCache", "_OBJC_METACLASS_$__CDAutoSuConfig",
 	"_OBJC_METACLASS_$__CDCacheCandidate", "_OBJC_METACLASS_$__CDCachedPeopleSuggestion", "_OBJC_METACLASS_$__CDCandidateInteractionTaxonomy",
 	"_OBJC_METACLASS_$__CDComplications", "_OBJC_METACLASS_$__CDConstants", "_OBJC_METACLASS_$__CDContact",
 	"_OBJC_METACLASS_$__CDContactChangeHistoryEventVisitor", "_OBJC_METACLASS_$__CDContactRecord", "_OBJC_METACLASS_$__CDContactResolver",
@@ -169,8 +200,45 @@ static const char *const kExpectedSyms[] = {
 	"_OBJC_METACLASS_$__DKCustomCategory", "_OBJC_METACLASS_$__DKCustomIdentifier", "_OBJC_METACLASS_$__DKCustomMetadataMO",
 	"_OBJC_METACLASS_$__DKCustomQuantity", "_OBJC_METACLASS_$__DKDataProtectionMonitor", "_OBJC_METACLASS_$__DKDataProtectionStateMonitor",
 	"_OBJC_METACLASS_$__DKDebugMetadataKey", "_OBJC_METACLASS_$__DKDeviceActivityLevelFeedbackMetadataKey",
-	"_OBJC_METACLASS_$__DKDeviceActivityStandingQuery", "_OBJC_METACLASS_$__DKDeviceBatteryPercentageMetadataKey", "_OBJC_METACLASS_$__DKObject",
-	"_OBJC_METACLASS_$__DKObjectMO", "_OBJC_METACLASS_$__DKObjectType", "_OBJC_METACLASS_$__DKTombstoneRequirement",
+	"_OBJC_METACLASS_$__DKDeviceActivityStandingQuery", "_OBJC_METACLASS_$__DKDeviceBatteryPercentageMetadataKey",
+	"_OBJC_METACLASS_$__DKDeviceIdMetadataKey", "_OBJC_METACLASS_$__DKDeviceIsPluggedInMetadataKey", "_OBJC_METACLASS_$__DKDeviceStandbyTimerMetadataKey",
+	"_OBJC_METACLASS_$__DKDigitalHealthMetadataKey", "_OBJC_METACLASS_$__DKDiscoverabilitySignalsMetadataKey",
+	"_OBJC_METACLASS_$__DKDiscoverabilityUsageMetadataKey", "_OBJC_METACLASS_$__DKDiskSubsystemIdentifier",
+	"_OBJC_METACLASS_$__DKEligibleForPredictionTombstoneRequirement", "_OBJC_METACLASS_$__DKEntityCategory", "_OBJC_METACLASS_$__DKEvent",
+	"_OBJC_METACLASS_$__DKEventAdapter", "_OBJC_METACLASS_$__DKEventCKConverter", "_OBJC_METACLASS_$__DKEventData", "_OBJC_METACLASS_$__DKEventMO",
+	"_OBJC_METACLASS_$__DKEventQuery", "_OBJC_METACLASS_$__DKEventResultStatsCounter", "_OBJC_METACLASS_$__DKEventStatsCollection",
+	"_OBJC_METACLASS_$__DKEventStatsCounter", "_OBJC_METACLASS_$__DKEventStatsCounterInternal", "_OBJC_METACLASS_$__DKEventStatsTimerCounter",
+	"_OBJC_METACLASS_$__DKEventStatsUtilities", "_OBJC_METACLASS_$__DKEventStream", "_OBJC_METACLASS_$__DKEventStreamCache",
+	"_OBJC_METACLASS_$__DKEventTypeResultStatsCounter", "_OBJC_METACLASS_$__DKEventTypeStatsCounter", "_OBJC_METACLASS_$__DKEventTypeStatsTimerCounter",
+	"_OBJC_METACLASS_$__DKFamilyPredictionMetadataKey", "_OBJC_METACLASS_$__DKFetchDatabaseChangesOperation",
+	"_OBJC_METACLASS_$__DKFetchRecordZoneChangesOperation", "_OBJC_METACLASS_$__DKFetchRecordZonesOperation", "_OBJC_METACLASS_$__DKHistogram",
+	"_OBJC_METACLASS_$__DKHistogramMO", "_OBJC_METACLASS_$__DKHistogramQuery", "_OBJC_METACLASS_$__DKHistogramValueMO",
+	"_OBJC_METACLASS_$__DKHomeKitAccessoryControlIdentifier", "_OBJC_METACLASS_$__DKHomeKitHomeAppViewIdentifier",
+	"_OBJC_METACLASS_$__DKHomeKitSceneIdentifier", "_OBJC_METACLASS_$__DKIdentifier", "_OBJC_METACLASS_$__DKIdentifierMO",
+	"_OBJC_METACLASS_$__DKIdentifierType", "_OBJC_METACLASS_$__DKIntentMetadataKey", "_OBJC_METACLASS_$__DKKeyValueMO",
+	"_OBJC_METACLASS_$__DKKeyValueStore", "_OBJC_METACLASS_$__DKKnowledgeStorage", "_OBJC_METACLASS_$__DKKnowledgeStorageLogging",
+	"_OBJC_METACLASS_$__DKKnowledgeStorageSimpleKeyValueStore", "_OBJC_METACLASS_$__DKKnowledgeStore",
+	"_OBJC_METACLASS_$__DKKnowledgeSyncStorageAssertion", "_OBJC_METACLASS_$__DKLocalChanges",
+	"_OBJC_METACLASS_$__DKLocationApplicationActivityMetadataKey", "_OBJC_METACLASS_$__DKLocationIdentifier", "_OBJC_METACLASS_$__DKLocationMetadataKey",
+	"_OBJC_METACLASS_$__DKMapsShareEtaFeedbackMetadataKey", "_OBJC_METACLASS_$__DKMetadata", "_OBJC_METACLASS_$__DKMetadataHomeAppView",
+	"_OBJC_METACLASS_$__DKMetadataHomeKitAccessoryControl", "_OBJC_METACLASS_$__DKMetadataHomeKitScene",
+	"_OBJC_METACLASS_$__DKMetadataPersistenceLookupTable", "_OBJC_METACLASS_$__DKMicroLocationMetadataKey",
+	"_OBJC_METACLASS_$__DKModifyRecordZonesOperation", "_OBJC_METACLASS_$__DKModifyRecordsOperation", "_OBJC_METACLASS_$__DKMotionCategory",
+	"_OBJC_METACLASS_$__DKMotionMetadataKey", "_OBJC_METACLASS_$__DKNotificationEventIdentifier", "_OBJC_METACLASS_$__DKNotificationUsageMetadataKey",
+	"_OBJC_METACLASS_$__DKNowPlayingMetadataKey", "_OBJC_METACLASS_$__DKObject", "_OBJC_METACLASS_$__DKObjectFromMOCache", "_OBJC_METACLASS_$__DKObjectMO",
+	"_OBJC_METACLASS_$__DKObjectMOConverter", "_OBJC_METACLASS_$__DKObjectType", "_OBJC_METACLASS_$__DKObserverEntry",
+	"_OBJC_METACLASS_$__DKOrientationMetadataKey", "_OBJC_METACLASS_$__DKPRChangeSet", "_OBJC_METACLASS_$__DKPRCompressedChangeSet",
+	"_OBJC_METACLASS_$__DKPREvent", "_OBJC_METACLASS_$__DKPREventData", "_OBJC_METACLASS_$__DKPRMetadata", "_OBJC_METACLASS_$__DKPRMetadataEntry",
+	"_OBJC_METACLASS_$__DKPRSource", "_OBJC_METACLASS_$__DKPRStream", "_OBJC_METACLASS_$__DKPRValue", "_OBJC_METACLASS_$__DKPRValueType",
+	"_OBJC_METACLASS_$__DKPeopleSuggesterOutputForSiriNLMetadataKey", "_OBJC_METACLASS_$__DKPerformSyncDownOperation",
+	"_OBJC_METACLASS_$__DKPerformSyncDownPeerAdditionsOperation", "_OBJC_METACLASS_$__DKPerformSyncDownPeerDeletionsOperation",
+	"_OBJC_METACLASS_$__DKPerformSyncDownPeerOperation", "_OBJC_METACLASS_$__DKPerformSyncUpChangeOperation",
+	"_OBJC_METACLASS_$__DKPerformSyncUpHistoryAdditionsOperation", "_OBJC_METACLASS_$__DKPerformSyncUpHistoryDeletionsOperation",
+	"_OBJC_METACLASS_$__DKPerformSyncUpHistoryOperation", "_OBJC_METACLASS_$__DKPeriodMetadataKey", "_OBJC_METACLASS_$__DKPhotosEventStreams",
+	"_OBJC_METACLASS_$__DKPhotosMetadataKeys", "_OBJC_METACLASS_$__DKPlatform", "_OBJC_METACLASS_$__DKPredicateValidator",
+	"_OBJC_METACLASS_$__DKPredictionQuery", "_OBJC_METACLASS_$__DKPredictionQueryFeedback", "_OBJC_METACLASS_$__DKPredictionTimeline",
+	"_OBJC_METACLASS_$__DKQuery", "_OBJC_METACLASS_$__DKSyncCompositeOperation", "_OBJC_METACLASS_$__DKSyncOperation",
+	"_OBJC_METACLASS_$__DKTombstoneRequirement",
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
@@ -180,7 +248,7 @@ static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
 enum {
 	kExpectedCount = (int)(sizeof(kExpectedSyms) / sizeof(kExpectedSyms[0])),
 	kStringCount = (int)(sizeof(kExpectedStrings) / sizeof(kExpectedStrings[0])),
-	kClassCount = 204,
+	kClassCount = 304,
 };
 
 static int ends_with(const char *s, const char *suf) {
@@ -277,6 +345,7 @@ static int check_macho(const uint8_t *base, size_t sz)
 				if (ends_with(nm, "/libSystem.B.dylib") || strcmp(nm, "libSystem.B.dylib") == 0) ++has_sys;
 				else if (ends_with(nm, "/libobjc.A.dylib") || strcmp(nm, "libobjc.A.dylib") == 0) ++has_objc;
 				else if (strstr(nm, "/Foundation.framework/") && ends_with(nm, "/Foundation")) ++has_fnd;
+				else if (strstr(nm, "/CloudKit.framework/") && ends_with(nm, "/CloudKit")) ++has_ext;
 				else if (strstr(nm, "/CoreData.framework/") && ends_with(nm, "/CoreData")) ++has_ext;
 				else if (strstr(nm, "/ProtocolBuffer.framework/") && ends_with(nm, "/ProtocolBuffer")) ++has_ext;
 				else { fprintf(stderr, "FAIL macho: unexpected dep %s\n", nm); ++f; }
@@ -292,8 +361,8 @@ static int check_macho(const uint8_t *base, size_t sz)
 		}
 		off += lc->cmdsize;
 	}
-	if (off != mh->sizeofcmds || id_n != 1 || extra_n != 0 || load_n != 5 || has_sys != 1 || has_objc != 1 ||
-	    has_fnd != 1 || has_ext != 2 || sym_n != 1 || dysym_n != 1 || nextdef != kExpectedCount || csig_n != 1 || csig_ok != 1) {
+	if (off != mh->sizeofcmds || id_n != 1 || extra_n != 0 || load_n != 6 || has_sys != 1 || has_objc != 1 ||
+	    has_fnd != 1 || has_ext != 3 || sym_n != 1 || dysym_n != 1 || nextdef != kExpectedCount || csig_n != 1 || csig_ok != 1) {
 		fprintf(stderr, "FAIL macho: id=%u load=%u(%u,%u,%u,%u) extra=%u nextdef=%u csig=%u/%u\n",
 		        id_n, load_n, has_sys, has_objc, has_fnd, has_ext, extra_n, nextdef, csig_ok, csig_n);
 		return f + 1;
@@ -455,7 +524,45 @@ static const struct { const char *name; const char *super; } kSupers[] = {
 	{"_DKCategoryType", "_DKObjectType"},
 	{"_DKChangeSetMO", "NSManagedObject"},
 	{"_DKCustomMetadataMO", "NSManagedObject"},
+	{"_DKEligibleForPredictionTombstoneRequirement", "_DKTombstoneRequirement"},
+	{"_DKEvent", "_DKObject"},
+	{"_DKEventMO", "_DKObjectMO"},
+	{"_DKEventQuery", "_DKQuery"},
+	{"_DKEventStreamCache", "NSCache"},
+	{"_DKFetchDatabaseChangesOperation", "CKFetchDatabaseChangesOperation"},
+	{"_DKFetchRecordZoneChangesOperation", "CKFetchRecordZoneChangesOperation"},
+	{"_DKFetchRecordZonesOperation", "CKFetchRecordZonesOperation"},
+	{"_DKHistogramMO", "NSManagedObject"},
+	{"_DKHistogramQuery", "_DKQuery"},
+	{"_DKHistogramValueMO", "NSManagedObject"},
+	{"_DKIdentifier", "_DKObject"},
+	{"_DKIdentifierMO", "_DKObjectMO"},
+	{"_DKIdentifierType", "_DKObjectType"},
+	{"_DKKeyValueMO", "NSManagedObject"},
+	{"_DKModifyRecordZonesOperation", "CKModifyRecordZonesOperation"},
+	{"_DKModifyRecordsOperation", "CKModifyRecordsOperation"},
 	{"_DKObjectMO", "NSManagedObject"},
+	{"_DKPRChangeSet", "PBCodable"},
+	{"_DKPRCompressedChangeSet", "PBCodable"},
+	{"_DKPREvent", "PBCodable"},
+	{"_DKPREventData", "PBCodable"},
+	{"_DKPRMetadata", "PBCodable"},
+	{"_DKPRMetadataEntry", "PBCodable"},
+	{"_DKPRSource", "PBCodable"},
+	{"_DKPRStream", "PBCodable"},
+	{"_DKPRValue", "PBCodable"},
+	{"_DKPRValueType", "PBCodable"},
+	{"_DKPerformSyncDownOperation", "_DKSyncCompositeOperation"},
+	{"_DKPerformSyncDownPeerAdditionsOperation", "_DKSyncCompositeOperation"},
+	{"_DKPerformSyncDownPeerDeletionsOperation", "_DKSyncCompositeOperation"},
+	{"_DKPerformSyncDownPeerOperation", "_DKSyncCompositeOperation"},
+	{"_DKPerformSyncUpChangeOperation", "_DKSyncCompositeOperation"},
+	{"_DKPerformSyncUpHistoryAdditionsOperation", "_DKSyncCompositeOperation"},
+	{"_DKPerformSyncUpHistoryDeletionsOperation", "_DKSyncCompositeOperation"},
+	{"_DKPerformSyncUpHistoryOperation", "_DKSyncCompositeOperation"},
+	{"_DKPredictionQuery", "_DKEventQuery"},
+	{"_DKSyncCompositeOperation", "_DKSyncOperation"},
+	{"_DKSyncOperation", "NSOperation"},
 };
 
 /* A managed object needs an entity; plain init returns nil. */
