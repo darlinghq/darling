@@ -3,9 +3,9 @@
 //
 // QuickLook exports seamless opening display-state dictionary key constants as
 // CFStringRefs. Their string values are not documented in headers, so this test
-// pins the values observed on macOS 26.1 arm64 (X54) and verifies they are
-// non-NULL CFStrings pairwise distinct from each other and from existing
-// thumbnail option keys.
+// pins the values observed on macOS 26.1 arm64 (X54 and a subsequent
+// exported-API probe) and verifies they are non-NULL CFStrings pairwise
+// distinct from each other and from existing thumbnail option keys.
 // Prints OK, or the failures with a non-zero exit status.
 #include <CoreFoundation/CoreFoundation.h>
 #include <QuickLook/QuickLook.h>
@@ -48,6 +48,9 @@ int main(void)
 	} keys[] = {
 		{ "QLSeamlessOpeningDisplayStateScreenFrameKey", QLSeamlessOpeningDisplayStateScreenFrameKey },
 		{ "QLSeamlessOpeningDisplayStateScrollKey", QLSeamlessOpeningDisplayStateScrollKey },
+		{ "QLSeamlessOpeningDisplayStateContentsEDRStrengthKey", QLSeamlessOpeningDisplayStateContentsEDRStrengthKey },
+		{ "QLSeamlessOpeningDisplayStatePageKey", QLSeamlessOpeningDisplayStatePageKey },
+		{ "QLSeamlessOpeningDisplayStatePasswordKey", QLSeamlessOpeningDisplayStatePasswordKey },
 		{ "kQLThumbnailOptionIconModeKey", kQLThumbnailOptionIconModeKey },
 		{ "kQLThumbnailOptionScaleFactorKey", kQLThumbnailOptionScaleFactorKey },
 	};
@@ -60,6 +63,15 @@ int main(void)
 	check_cfstring("QLSeamlessOpeningDisplayStateScrollKey",
 		QLSeamlessOpeningDisplayStateScrollKey,
 		CFSTR("DisplayStateScroll"));
+	check_cfstring("QLSeamlessOpeningDisplayStateContentsEDRStrengthKey",
+		QLSeamlessOpeningDisplayStateContentsEDRStrengthKey,
+		CFSTR("DisplayStateContentsEDRStrength"));
+	check_cfstring("QLSeamlessOpeningDisplayStatePageKey",
+		QLSeamlessOpeningDisplayStatePageKey,
+		CFSTR("DisplayStatePage"));
+	check_cfstring("QLSeamlessOpeningDisplayStatePasswordKey",
+		QLSeamlessOpeningDisplayStatePasswordKey,
+		CFSTR("DisplayStatePassword"));
 	check_cfstring("kQLThumbnailOptionIconModeKey",
 		kQLThumbnailOptionIconModeKey,
 		NULL);

@@ -4,7 +4,7 @@
 #include <CoreServices/MacTypes.h>
 #include <HIToolbox/CarbonEventsCore.h>
 #include <HIToolbox/Events.h>
-#include <CarbonCore/Components.h>
+#include <CoreServices/CoreServices.h>
 
 #ifdef __cplusplus
 extern "C" {

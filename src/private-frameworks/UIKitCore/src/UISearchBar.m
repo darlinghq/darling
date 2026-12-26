@@ -16,6 +16,7 @@
  You should have received a copy of the GNU General Public License
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
+#import "UISearchDisplayPrivate.h"
 #import "UIKitPrivate.h"
 #import <UIKit/UISearchBar.h>
 #import <UIKit/UIButton.h>
@@ -464,6 +465,8 @@ __attribute__((visibility("hidden")))
 - (void)_scopeChanged
 {
 	_selectedScopeButtonIndex = [_scope selectedSegmentIndex];
+	_UIKitSearchBarDidChange(self, UIKitSearchBarScopeChanged);
+	_selectedScopeButtonIndex = [_scope selectedSegmentIndex];
 	if ([_delegate respondsToSelector:@selector(searchBar:selectedScopeButtonIndexDidChange:)])
 		[_delegate searchBar:self selectedScopeButtonIndexDidChange:_selectedScopeButtonIndex];
 }
@@ -574,12 +577,14 @@ __attribute__((visibility("hidden")))
 
 - (void)_cancelled
 {
+	_UIKitSearchBarDidChange(self, UIKitSearchBarCancelled);
 	if ([_delegate respondsToSelector:@selector(searchBarCancelButtonClicked:)])
 		[_delegate searchBarCancelButtonClicked:self];
 }
 
 - (void)_fieldChanged
 {
+	_UIKitSearchBarDidChange(self, UIKitSearchBarTextChanged);
 	if ([_delegate respondsToSelector:@selector(searchBar:textDidChange:)])
 		[_delegate searchBar:self textDidChange:[_field text]];
 }
@@ -606,6 +611,7 @@ __attribute__((visibility("hidden")))
 
 - (void)textFieldDidBeginEditing:(UITextField *)textField
 {
+	_UIKitSearchBarDidChange(self, UIKitSearchBarBeganEditing);
 	if ([_delegate respondsToSelector:@selector(searchBarTextDidBeginEditing:)])
 		[_delegate searchBarTextDidBeginEditing:self];
 }

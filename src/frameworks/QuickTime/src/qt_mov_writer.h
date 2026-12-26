@@ -32,6 +32,7 @@ struct qt_mov_write_track {
      * rate and no edit list is written. */
     const struct qt_mov_write_edit *edits;
     uint32_t edit_count;
+    uint16_t bits;     /* of a sample, 8 or 16; 0: 8 for 'raw ', else 16 */
 };
 
 enum qt_mov_write_status {

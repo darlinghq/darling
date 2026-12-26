@@ -56,6 +56,11 @@ const CGSize UILayoutFittingExpandedSize = {10000, 10000};
 	return [CALayer class];
 }
 
+/* Private. A plain view ignores the setting; UIButton, UISlider and UISwitch each keep their own, as on
+ * macOS 26.7.3. Nothing reads it here: UIDevice reports the iPad idiom. */
++ (void)_setAllowsUnsupportedMacIdiomBehavior:(BOOL)allows { }
++ (BOOL)_allowsUnsupportedMacIdiomBehavior { return NO; }
+
 /* A view has backing content only when its class overrides drawRect:;
  * otherwise its layer shows just the background color and sublayers. */
 static BOOL overridesDrawRect(Class cls)
@@ -349,6 +354,17 @@ static BOOL overridesDrawRect(Class cls)
 		[_layer addSublayer:layer];
 }
 
+/* Whether view is one of the subviews of superview; NO for a nil view, which
+ * the calls below ignore.
+ * QUIRK: addSubview:, insertSubview:atIndex:, insertSubview:aboveSubview:, insertSubview:belowSubview:,
+ * bringSubviewToFront: and sendSubviewToBack: with a nil view raise nothing and leave the subviews as they
+ * are, although the header declares the view nonnull. Evidence: black-box observation in a Mac Catalyst
+ * process on macOS 26.7.3 (tier 2). Test: tests/src/uikit_view_nil_subview.m */
+static BOOL isSubviewOf(UIView *view, UIView *superview)
+{
+	return view != nil && view->_superview == superview;
+}
+
 - (void)insertSubview:(UIView *)view atIndex:(NSInteger)index
 {
 	if (view == nil || view == self)
@@ -393,7 +409,7 @@ static BOOL overridesDrawRect(Class cls)
 {
 	/* Adding an existing subview again brings it to the front. */
 	NSInteger count = (NSInteger)[_subviews count];
-	[self insertSubview:view atIndex:view->_superview == self ? count - 1 : count];
+	[self insertSubview:view atIndex:isSubviewOf(view, self) ? count - 1 : count];
 }
 
 - (void)insertSubview:(UIView *)view belowSubview:(UIView *)sibling
@@ -403,7 +419,7 @@ static BOOL overridesDrawRect(Class cls)
 		[self addSubview:view];
 		return;
 	}
-	if (view->_superview == self && [_subviews indexOfObjectIdenticalTo:view] < index)
+	if (isSubviewOf(view, self) && [_subviews indexOfObjectIdenticalTo:view] < index)
 		index--;
 	[self insertSubview:view atIndex:(NSInteger)index];
 }
@@ -415,20 +431,20 @@ static BOOL overridesDrawRect(Class cls)
 		[self addSubview:view];
 		return;
 	}
-	if (view->_superview == self && [_subviews indexOfObjectIdenticalTo:view] < index)
+	if (isSubviewOf(view, self) && [_subviews indexOfObjectIdenticalTo:view] < index)
 		index--;
 	[self insertSubview:view atIndex:(NSInteger)index + 1];
 }
 
 - (void)bringSubviewToFront:(UIView *)view
 {
-	if (view->_superview == self)
+	if (isSubviewOf(view, self))
 		[self insertSubview:view atIndex:(NSInteger)[_subviews count] - 1];
 }
 
 - (void)sendSubviewToBack:(UIView *)view
 {
-	if (view->_superview == self)
+	if (isSubviewOf(view, self))
 		[self insertSubview:view atIndex:0];
 }
 

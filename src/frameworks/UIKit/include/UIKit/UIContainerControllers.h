@@ -35,6 +35,7 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 @interface UITabBarController : UIViewController <UITabBarDelegate>
+@property (nonatomic, readonly, strong) UILayoutGuide *contentLayoutGuide;
 @property (nullable, nonatomic, copy) NSArray<__kindof UIViewController *> *viewControllers;
 - (void)setViewControllers:(nullable NSArray<__kindof UIViewController *> *)viewControllers animated:(BOOL)animated;
 @property (nullable, nonatomic, assign) __kindof UIViewController *selectedViewController;

@@ -218,6 +218,7 @@ static const char *system_heap_name(const char *name)
 #include "cfm_pkg4_aliases.inc"
 #include "cfm_pkg5_aliases.inc"
 #include "cfm_pkg6_aliases.inc"
+#include "cfm_pkg7_aliases.inc"
 	};
 	unsigned i;
 
@@ -255,6 +256,10 @@ static int find_symbol(void *ctx, const struct pef_import_library *lib, const st
 	uint8_t *vector;
 	int found;
 
+	if (!m68k && sym->symbol_class != PEF_SYMBOL_DATA && r->host->program_routine != NULL && group != NULL
+		&& group == cfm_library_group("InterfaceLib") && r->host->program_routine(r->host->ctx, sym->name, &p)) {
+		routine = NULL;
+		found = 1;
 	if (strcmp(lib->name, "CodeFragmentMgr") == 0 && !cfm_manager_symbol(sym->name)) {
 		found = 0;
 	} else if (kind != CFM_STDCLIB_NONE) {

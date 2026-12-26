@@ -85,6 +85,9 @@ __attribute__((visibility("hidden")))
 - (void)setMarkedText:(nullable NSString *)text selectedRange:(NSRange)selected;
 - (void)unmarkText;
 - (void)performCommand:(NSString *)command;
+/* Ends the undo step that typing was growing. */
+- (void)endUndoCoalescing;
+- (void)selectAtIndex:(NSUInteger)index clicks:(NSUInteger)clicks extend:(BOOL)extend;
 - (CGSize)usedSize;
 - (CGRect)caretRectForIndex:(NSUInteger)index;
 - (NSArray<NSValue *> *)rectsForRange:(NSRange)range;

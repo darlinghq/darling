@@ -24,6 +24,7 @@
 #import <Foundation/Foundation.h>
 
 #import <AVFAudio/AVAudio3DMixing.h>
+#import <AVFAudio/AVAudioApplication.h>
 #import <AVFAudio/AVAudioMixing.h>
 #import <AVFAudio/AVAudioStereoMixing.h>
 #import <AVFAudio/AVAudioTypes.h>

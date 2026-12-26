@@ -36,9 +36,14 @@ public protocol _UICustomRawRepresentableTraitDefinition: UITraitDefinition {
 
 // A trait the Objective-C trait collection stores.
 protocol _UIBuiltinTrait {
+    associatedtype Value: Equatable
     static var objcTrait: AnyClass { get }
-    static func read(_ traits: UITraitCollection) -> Any
+    static func read(_ traits: UITraitCollection) -> Value
     static func single(_ value: Any) -> UITraitCollection?
+}
+
+extension _UIBuiltinTrait {
+    static func differs(_ a: UITraitCollection, _ b: UITraitCollection) -> Bool { return read(a) != read(b) }
 }
 
 public protocol UIMutableTraits {
@@ -537,7 +542,7 @@ public struct UITraitUserInterfaceIdiom: UITraitDefinition {
     public static let defaultValue: UIUserInterfaceIdiom = .unspecified
     public static let name: String = "UserInterfaceIdiom"
     public static let identifier: String = "UITraitUserInterfaceIdiom"
-    public static let affectsColorAppearance: Bool = false
+    public static let affectsColorAppearance: Bool = true
     public static let _defaultValueRepresentsUnspecified: Bool = true
     public static let _isPrivate: Bool = false
     public typealias Value = UIUserInterfaceIdiom
@@ -545,7 +550,7 @@ public struct UITraitUserInterfaceIdiom: UITraitDefinition {
 
 extension UITraitUserInterfaceIdiom: _UIBuiltinTrait {
     static var objcTrait: AnyClass { return __UITraitUserInterfaceIdiom.self }
-    static func read(_ traits: UITraitCollection) -> Any { return traits.userInterfaceIdiom }
+    static func read(_ traits: UITraitCollection) -> Value { return traits.userInterfaceIdiom }
     static func single(_ value: Any) -> UITraitCollection? {
         return (value as? UIUserInterfaceIdiom).map { UITraitCollection(userInterfaceIdiom: $0) }
     }
@@ -570,7 +575,7 @@ public struct UITraitUserInterfaceStyle: UITraitDefinition {
 
 extension UITraitUserInterfaceStyle: _UIBuiltinTrait {
     static var objcTrait: AnyClass { return __UITraitUserInterfaceStyle.self }
-    static func read(_ traits: UITraitCollection) -> Any { return traits.userInterfaceStyle }
+    static func read(_ traits: UITraitCollection) -> Value { return traits.userInterfaceStyle }
     static func single(_ value: Any) -> UITraitCollection? {
         return (value as? UIUserInterfaceStyle).map { UITraitCollection(userInterfaceStyle: $0) }
     }
@@ -595,7 +600,7 @@ public struct UITraitUserInterfaceLevel: UITraitDefinition {
 
 extension UITraitUserInterfaceLevel: _UIBuiltinTrait {
     static var objcTrait: AnyClass { return __UITraitUserInterfaceLevel.self }
-    static func read(_ traits: UITraitCollection) -> Any { return traits.userInterfaceLevel }
+    static func read(_ traits: UITraitCollection) -> Value { return traits.userInterfaceLevel }
     static func single(_ value: Any) -> UITraitCollection? {
         return (value as? UIUserInterfaceLevel).map { UITraitCollection(userInterfaceLevel: $0) }
     }
@@ -620,9 +625,9 @@ public struct UITraitActiveAppearance: UITraitDefinition {
 
 extension UITraitActiveAppearance: _UIBuiltinTrait {
     static var objcTrait: AnyClass { return __UITraitActiveAppearance.self }
-    static func read(_ traits: UITraitCollection) -> Any { return traits.activeAppearance }
+    static func read(_ traits: UITraitCollection) -> Value { return traits.activeAppearance }
     static func single(_ value: Any) -> UITraitCollection? {
-        return nil
+        return (value as? UIUserInterfaceActiveAppearance).map { UITraitCollection(activeAppearance: $0) }
     }
 }
 
@@ -645,7 +650,7 @@ public struct UITraitHorizontalSizeClass: UITraitDefinition {
 
 extension UITraitHorizontalSizeClass: _UIBuiltinTrait {
     static var objcTrait: AnyClass { return __UITraitHorizontalSizeClass.self }
-    static func read(_ traits: UITraitCollection) -> Any { return traits.horizontalSizeClass }
+    static func read(_ traits: UITraitCollection) -> Value { return traits.horizontalSizeClass }
     static func single(_ value: Any) -> UITraitCollection? {
         return (value as? UIUserInterfaceSizeClass).map { UITraitCollection(horizontalSizeClass: $0) }
     }
@@ -670,7 +675,7 @@ public struct UITraitVerticalSizeClass: UITraitDefinition {
 
 extension UITraitVerticalSizeClass: _UIBuiltinTrait {
     static var objcTrait: AnyClass { return __UITraitVerticalSizeClass.self }
-    static func read(_ traits: UITraitCollection) -> Any { return traits.verticalSizeClass }
+    static func read(_ traits: UITraitCollection) -> Value { return traits.verticalSizeClass }
     static func single(_ value: Any) -> UITraitCollection? {
         return (value as? UIUserInterfaceSizeClass).map { UITraitCollection(verticalSizeClass: $0) }
     }
@@ -695,7 +700,7 @@ public struct UITraitDisplayScale: UITraitDefinition {
 
 extension UITraitDisplayScale: _UIBuiltinTrait {
     static var objcTrait: AnyClass { return __UITraitDisplayScale.self }
-    static func read(_ traits: UITraitCollection) -> Any { return traits.displayScale }
+    static func read(_ traits: UITraitCollection) -> Value { return traits.displayScale }
     static func single(_ value: Any) -> UITraitCollection? {
         return (value as? CGFloat).map { UITraitCollection(displayScale: $0) }
     }
@@ -712,7 +717,7 @@ public struct UITraitDisplayGamut: UITraitDefinition {
     public static let defaultValue: UIDisplayGamut = .unspecified
     public static let name: String = "DisplayGamut"
     public static let identifier: String = "UITraitDisplayGamut"
-    public static let affectsColorAppearance: Bool = false
+    public static let affectsColorAppearance: Bool = true
     public static let _defaultValueRepresentsUnspecified: Bool = true
     public static let _isPrivate: Bool = false
     public typealias Value = UIDisplayGamut
@@ -720,7 +725,7 @@ public struct UITraitDisplayGamut: UITraitDefinition {
 
 extension UITraitDisplayGamut: _UIBuiltinTrait {
     static var objcTrait: AnyClass { return __UITraitDisplayGamut.self }
-    static func read(_ traits: UITraitCollection) -> Any { return traits.displayGamut }
+    static func read(_ traits: UITraitCollection) -> Value { return traits.displayGamut }
     static func single(_ value: Any) -> UITraitCollection? {
         return (value as? UIDisplayGamut).map { UITraitCollection(displayGamut: $0) }
     }
@@ -745,7 +750,7 @@ public struct UITraitAccessibilityContrast: UITraitDefinition {
 
 extension UITraitAccessibilityContrast: _UIBuiltinTrait {
     static var objcTrait: AnyClass { return __UITraitAccessibilityContrast.self }
-    static func read(_ traits: UITraitCollection) -> Any { return traits.accessibilityContrast }
+    static func read(_ traits: UITraitCollection) -> Value { return traits.accessibilityContrast }
     static func single(_ value: Any) -> UITraitCollection? {
         return (value as? UIAccessibilityContrast).map { UITraitCollection(accessibilityContrast: $0) }
     }
@@ -770,7 +775,7 @@ public struct UITraitPreferredContentSizeCategory: UITraitDefinition {
 
 extension UITraitPreferredContentSizeCategory: _UIBuiltinTrait {
     static var objcTrait: AnyClass { return __UITraitPreferredContentSizeCategory.self }
-    static func read(_ traits: UITraitCollection) -> Any { return traits.preferredContentSizeCategory }
+    static func read(_ traits: UITraitCollection) -> Value { return traits.preferredContentSizeCategory }
     static func single(_ value: Any) -> UITraitCollection? {
         return (value as? UIContentSizeCategory).map { UITraitCollection(preferredContentSizeCategory: $0) }
     }
@@ -795,7 +800,7 @@ public struct UITraitLayoutDirection: UITraitDefinition {
 
 extension UITraitLayoutDirection: _UIBuiltinTrait {
     static var objcTrait: AnyClass { return __UITraitLayoutDirection.self }
-    static func read(_ traits: UITraitCollection) -> Any { return traits.layoutDirection }
+    static func read(_ traits: UITraitCollection) -> Value { return traits.layoutDirection }
     static func single(_ value: Any) -> UITraitCollection? {
         return (value as? UITraitEnvironmentLayoutDirection).map { UITraitCollection(layoutDirection: $0) }
     }
@@ -806,6 +811,47 @@ extension UIMutableTraits {
         get { return self[UITraitLayoutDirection.self] }
         set { self[UITraitLayoutDirection.self] = newValue }
     }
+}
+
+extension UITraitCollection {
+    // Those of macOS that Darling has.
+    public static var systemTraitsAffectingColorAppearance: [UITrait] {
+        return builtinTraits.filter { $0.affectsColorAppearance }
+    }
+
+    public func changedTraits(from traitCollection: UITraitCollection?) -> [UITrait] {
+        if self === traitCollection {
+            return []
+        }
+        let previous = traitCollection ?? UITraitCollection()
+        var traits = builtinTraits
+        for (id, type) in (previous._customValues?.names ?? [:]).merging(_customValues?.names ?? [:], uniquingKeysWith: { a, _ in a }) {
+            if let trait = type as? UITrait, !traits.contains(where: { ObjectIdentifier($0) == id }) {
+                traits.append(trait)
+            }
+        }
+        return traits.filter { differs($0, self, previous) }
+    }
+}
+
+private let builtinTraits: [UITrait] = [
+    UITraitUserInterfaceIdiom.self, UITraitUserInterfaceStyle.self, UITraitLayoutDirection.self, UITraitDisplayScale.self,
+    UITraitHorizontalSizeClass.self, UITraitVerticalSizeClass.self, UITraitPreferredContentSizeCategory.self,
+    UITraitDisplayGamut.self, UITraitAccessibilityContrast.self, UITraitUserInterfaceLevel.self, UITraitActiveAppearance.self,
+]
+
+private func differs<T: UITraitDefinition>(_ trait: T.Type, _ a: UITraitCollection, _ b: UITraitCollection) -> Bool {
+    // Not by the cast below: Swift does not record that an imported enumeration is Equatable unless its type is used so.
+    if let builtin = T.self as? any _UIBuiltinTrait.Type {
+        return builtin.differs(a, b)
+    }
+    let first = a._value(trait), second = b._value(trait)
+    func equal<E: Equatable>(_ first: E) -> Bool { return first == second as? E }
+    if let first = first as? any Equatable {
+        return !equal(first)
+    }
+    // Objects compare by identity. Other values are boxed anew here, so they count as changed, as on macOS.
+    return (first as AnyObject) !== (second as AnyObject)
 }
 
 // MARK: - Registration
@@ -921,5 +967,69 @@ extension UIViewController: UITraitChangeObservable {
             overrideUserInterfaceStyle =
                 newValue.store.values[ObjectIdentifier(UITraitUserInterfaceStyle.self)] as? UIUserInterfaceStyle ?? .unspecified
         }
+    }
+}
+
+// MARK: - Overrides of window scenes and presentation controllers
+
+extension UIWindowScene {
+    public var traitOverrides: UITraitOverrides {
+        get {
+            return UITraitOverrides(store: overrideStore(self), base: { [unowned self] in self.traitCollection },
+                                    changed: { [weak self] trait, value in
+                if trait == ObjectIdentifier(UITraitUserInterfaceStyle.self) {
+                    self?.__traitOverrides.userInterfaceStyle = value as? UIUserInterfaceStyle ?? .unspecified
+                }
+            })
+        }
+        set {
+            overrideStore(self).values = newValue.store.values
+            __traitOverrides.userInterfaceStyle =
+                newValue.store.values[ObjectIdentifier(UITraitUserInterfaceStyle.self)] as? UIUserInterfaceStyle ?? .unspecified
+        }
+    }
+}
+
+extension UIPresentationController {
+    public var traitOverrides: UITraitOverrides {
+        get {
+            return UITraitOverrides(store: overrideStore(self), base: { [unowned self] in self.traitCollection },
+                                    changed: { [weak self] trait, value in
+                if trait == ObjectIdentifier(UITraitUserInterfaceStyle.self) {
+                    self?.__traitOverrides.userInterfaceStyle = value as? UIUserInterfaceStyle ?? .unspecified
+                }
+            })
+        }
+        set {
+            overrideStore(self).values = newValue.store.values
+            __traitOverrides.userInterfaceStyle =
+                newValue.store.values[ObjectIdentifier(UITraitUserInterfaceStyle.self)] as? UIUserInterfaceStyle ?? .unspecified
+        }
+    }
+}
+
+extension UIWindowScene: UITraitChangeObservable {
+    @discardableResult
+    public func registerForTraitChanges<Self: UITraitEnvironment>(
+        _ traits: [UITrait], handler: @escaping TraitChangeHandler<Self>) -> any UITraitChangeRegistration {
+        return __register(forTraitChanges: objcTraits(traits)) { environment, previous in
+            if let environment = environment as? Self {
+                handler(environment, previous)
+            }
+        }
+    }
+
+    @discardableResult
+    public func registerForTraitChanges(_ traits: [UITrait], target: Any, action: Selector) -> any UITraitChangeRegistration {
+        return __register(forTraitChanges: objcTraits(traits), withTarget: target, action: action)
+    }
+
+    @discardableResult
+    public func registerForTraitChanges(_ traits: [UITrait], action: Selector) -> any UITraitChangeRegistration {
+        return __register(forTraitChanges: objcTraits(traits), withAction: action)
+    }
+
+    public func unregisterForTraitChanges(_ registration: any UITraitChangeRegistration) {
+        __unregister(forTraitChanges: registration)
     }
 }

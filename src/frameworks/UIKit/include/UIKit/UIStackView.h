@@ -56,6 +56,7 @@ typedef NS_ENUM(NSInteger, UIStackViewAlignment) {
 @property (nonatomic) UIStackViewAlignment alignment;
 @property (nonatomic) CGFloat spacing;
 @property (nonatomic, getter=isLayoutMarginsRelativeArrangement) BOOL layoutMarginsRelativeArrangement;
+@property (nonatomic, getter=isBaselineRelativeArrangement) BOOL baselineRelativeArrangement;
 @end
 
 static const CGFloat UIStackViewSpacingUseDefault = FLT_MAX;

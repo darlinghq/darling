@@ -21,6 +21,7 @@
 #define CVOPENGLBUFFER_H
 
 #include <sys/cdefs.h>
+#include <CoreFoundation/CoreFoundation.h>
 #include <CoreVideo/CVBase.h>
 #include <CoreVideo/CVImageBuffer.h>
 
@@ -30,9 +31,13 @@ __BEGIN_DECLS
 // so they accept any CVImageBuffer.
 typedef CVImageBufferRef CVOpenGLBufferRef;
 
+CV_EXPORT CFTypeID CVOpenGLBufferGetTypeID(void);
+
 // CFRetain and CFRelease that accept NULL.
 CV_EXPORT CVOpenGLBufferRef CV_NULLABLE CVOpenGLBufferRetain(CVOpenGLBufferRef CV_NULLABLE buffer);
 CV_EXPORT void CVOpenGLBufferRelease(CVOpenGLBufferRef CV_NULLABLE buffer);
+
+CV_EXPORT CFDictionaryRef CV_NULLABLE CVOpenGLBufferGetAttributes(CVOpenGLBufferRef CV_NULLABLE openGLBuffer);
 
 __END_DECLS
 

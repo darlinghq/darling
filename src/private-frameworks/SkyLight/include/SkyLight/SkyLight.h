@@ -507,6 +507,7 @@ void* SLSDisableUpdateToken(void);
 void* SLSDisplayChangedSeed(void);
 void* SLSDisplayConfigurationOrigin(void);
 void* SLSDisplayCopyCurrentMetalDevice(void);
+float SLSDisplayGetCurrentHeadroom(uint32_t display);
 void* SLSDisplayGetRefreshTiming(void);
 void* SLSDisplayLoadUserPreferences(void);
 void* SLSDisplayMappingChangedSeed(void);

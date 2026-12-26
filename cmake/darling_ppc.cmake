@@ -114,6 +114,12 @@ add_test(NAME ppc_aggregate_targets
 # whose development headers the host does not have)
 find_program(DARLING_PPC_PYTHON3 python3)
 if (DARLING_PPC_PYTHON3)
+	# every fat file of the manifest is given its ppc slice back by the link that writes it
+	if (CMAKE_GENERATOR STREQUAL "Ninja")
+		add_test(NAME ppc_merge_after_link
+			COMMAND "${DARLING_PPC_PYTHON3}" "${CMAKE_SOURCE_DIR}/tests/ppc-merge-after-link.py" "${CMAKE_BINARY_DIR}")
+	endif ()
+
 	set(_darling_ppc_hostlib "${CMAKE_SOURCE_DIR}/src/startup/mldr/emu/hostlib")
 	# the SDK of the source tree and its generated headers (DARLING_SDK_RELATIVE_PATH, which src/ sets after this)
 	set(_darling_ppc_sdk "Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk")
@@ -138,11 +144,13 @@ if (DARLING_PPC_PYTHON3)
 			"--manifest=${CMAKE_BINARY_DIR}/ppc-slices.manifest" "--toolchain-bin=${DARLING_PPC_TOOLCHAIN}/bin"
 			"--triple=${DARLING_PPC_TRIPLE}" "--allow=${CMAKE_SOURCE_DIR}/tests/ppc-undefined-symbols/allow.txt"
 			"--extra" "${CMAKE_BINARY_DIR}/src/external/libstdcxx/ppc/prebuilt/libgcc_s.1.1.dylib")
-	# its two failure modes: with the known gaps unlisted they are found, and a listed gap that is not there is stale
+	# its two failure modes: what a library that is left out would define is found missing, and a listed gap that is not
+	# there is stale
 	add_test(NAME ppc_undefined_symbols_unlisted
 		COMMAND "${DARLING_PPC_PYTHON3}" "${CMAKE_SOURCE_DIR}/tests/ppc-undefined-symbols/ppc-undefined-symbols.py"
 			"--manifest=${CMAKE_BINARY_DIR}/ppc-slices.manifest" "--toolchain-bin=${DARLING_PPC_TOOLCHAIN}/bin"
 			"--triple=${DARLING_PPC_TRIPLE}"
+			"--without" "/usr/lib/system/libsystem_platform.dylib"
 			"--extra" "${CMAKE_BINARY_DIR}/src/external/libstdcxx/ppc/prebuilt/libgcc_s.1.1.dylib")
 	file(READ "${CMAKE_SOURCE_DIR}/tests/ppc-undefined-symbols/allow.txt" _darling_ppc_allow)
 	file(WRITE "${CMAKE_BINARY_DIR}/ppc-undefined-symbols-stale.txt"
@@ -152,7 +160,16 @@ if (DARLING_PPC_PYTHON3)
 			"--manifest=${CMAKE_BINARY_DIR}/ppc-slices.manifest" "--toolchain-bin=${DARLING_PPC_TOOLCHAIN}/bin"
 			"--triple=${DARLING_PPC_TRIPLE}" "--allow=${CMAKE_BINARY_DIR}/ppc-undefined-symbols-stale.txt"
 			"--extra" "${CMAKE_BINARY_DIR}/src/external/libstdcxx/ppc/prebuilt/libgcc_s.1.1.dylib")
-	set_tests_properties(ppc_undefined_symbols_unlisted PROPERTIES PASS_REGULAR_EXPRESSION " [1-9][0-9]* unresolved,")
+	# The constant string literals of the ppc sources that are not ASCII and do not use darling-ustring.h (GCC would
+	# store them as 8-bit strings of their UTF-8 bytes), and the check itself on a file of known literals
+	add_test(NAME ppc_nonascii_literals
+		COMMAND "${DARLING_PPC_PYTHON3}" "${CMAKE_SOURCE_DIR}/tests/ppc-nonascii-literals/ppc-nonascii-literals.py"
+			"--list=${CMAKE_BINARY_DIR}/ppc-sources.txt")
+	add_test(NAME ppc_nonascii_literals_fixture
+		COMMAND "${DARLING_PPC_PYTHON3}" "${CMAKE_SOURCE_DIR}/tests/ppc-nonascii-literals/ppc-nonascii-literals.py"
+			"${CMAKE_SOURCE_DIR}/tests/ppc-nonascii-literals/fixture.m")
+	set_tests_properties(ppc_nonascii_literals_fixture PROPERTIES PASS_REGULAR_EXPRESSION "\n8 non-ASCII literals in 1 files")
+	set_tests_properties(ppc_undefined_symbols_unlisted PROPERTIES PASS_REGULAR_EXPRESSION "\n    _[^\n]*\n")
 	set_tests_properties(ppc_undefined_symbols_stale PROPERTIES PASS_REGULAR_EXPRESSION " [1-9][0-9]* stale allow entries")
 endif ()
 
@@ -282,6 +299,9 @@ function(_darling_ppc_compile out name sources extra_defs extra_includes options
 			list(APPEND file_flags ${ppc_only_flags})
 		endif ()
 		get_filename_component(source_ext "${source}" EXT)
+		if (NOT source_ext MATCHES "\\.[sS]$")
+			set_property(GLOBAL APPEND PROPERTY DARLING_PPC_SOURCES "${source_abs}")
+		endif ()
 		set(language "")
 		set(compiler "${DARLING_PPC_GCC}")
 		set(language_flags ${DARLING_PPC_C_FLAGS})
@@ -763,6 +783,7 @@ function(darling_ppc_mirror target src dst)
 		set_source_files_properties("${file}" PROPERTIES GENERATED TRUE)
 	endforeach ()
 	add_custom_target(${target} DEPENDS "${stamp}")
+	set_property(GLOBAL APPEND PROPERTY DARLING_PPC_MIRRORS "${dst}|${src}")
 endfunction()
 
 # darling_ppc_object_library(<object library target>)
@@ -830,6 +851,11 @@ endfunction()
 #
 # After <clang target> is linked (and signed), puts the ppc slice of <ppc library> into the fat
 # file it produced, replacing an older ppc slice. Redone when either side is rebuilt. Part of `all`.
+#
+# A link writes the fat file anew, without the ppc slice. For that the link itself also ends with
+# the merge, so that building <clang target> alone leaves a complete file
+# (darling_ppc_merge_after_link()); <ppc library> is built before it. The merge step of its own
+# stays for a ppc library that changes while <clang target> is not linked again.
 function(darling_ppc_merge target ppc_name)
 	set(ppc_file "$<TARGET_PROPERTY:${ppc_name}_ppc,PPC_FILE>")
 	set(fat "$<TARGET_FILE:${target}>")
@@ -845,6 +871,48 @@ function(darling_ppc_merge target ppc_name)
 	_darling_ppc_track(MERGE_TARGETS ${target}_ppc_merge)
 	_darling_ppc_track(MANIFEST_ENTRIES
 		"${fat}|${ppc_file}|$<TARGET_PROPERTY:${ppc_name}_ppc,PPC_INSTALL_NAME>")
+	# deferred to the end of the directory, so that the merge comes after every other step that the
+	# directory adds to the link (the arguments of a deferred call are evaluated when it runs)
+	cmake_language(EVAL CODE "cmake_language(DEFER CALL darling_ppc_merge_after_link ${target} ${ppc_name})")
+endfunction()
+
+# darling_ppc_merge_after_link(<clang target> <ppc library>)
+#
+# Ends what writes the fat file of <clang target> with the merge of its ppc slice: its link, or the
+# lipo step of a framework with one library per architecture (darling_lipo()). CMake adds such a step
+# only in the directory of the target, so where darling_ppc_merge() is called from another one, this
+# is called in the target's directory too; darling_ppc_merge() itself does nothing of the kind there.
+# Does nothing for a file that no step of this directory writes.
+function(darling_ppc_merge_after_link target ppc_name)
+	if (NOT TARGET ${target})
+		return()
+	endif ()
+	get_target_property(aliased ${target} ALIASED_TARGET)
+	if (aliased)
+		set(target ${aliased})
+	endif ()
+	get_target_property(dir ${target} SOURCE_DIR)
+	if (NOT dir STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+		return()
+	endif ()
+	set(merge "${CMAKE_COMMAND}" -DLIPO=${DARLING_PPC_LIPO}
+		"-DPPC=$<TARGET_PROPERTY:${ppc_name}_ppc,PPC_FILE>")
+	get_target_property(imported ${target} IMPORTED)
+	get_target_property(type ${target} TYPE)
+	if (imported)
+		if (NOT TARGET ${target}_lipo)
+			return()
+		endif ()
+		get_target_property(fat ${target} IMPORTED_LOCATION)
+		add_dependencies(${target}_lipo ${ppc_name}_ppc)
+		add_custom_command(OUTPUT "${fat}.lipo-stamp" APPEND
+			COMMAND ${merge} "-DFAT=${fat}" -P "${DARLING_PPC_MERGE_SCRIPT}")
+	elseif (type MATCHES "^(SHARED_LIBRARY|MODULE_LIBRARY|EXECUTABLE)$")
+		add_dependencies(${target} ${ppc_name}_ppc)
+		add_custom_command(TARGET ${target} POST_BUILD
+			COMMAND ${merge} "-DFAT=$<TARGET_FILE:${target}>" -P "${DARLING_PPC_MERGE_SCRIPT}"
+			VERBATIM)
+	endif ()
 endfunction()
 
 # darling_ppc_framework(<name>
@@ -951,6 +1019,29 @@ function(_darling_ppc_finalize)
 	get_property(manifest GLOBAL PROPERTY DARLING_PPC_MANIFEST_ENTRIES)
 	list(JOIN manifest "\n" manifest)
 	file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/ppc-slices.manifest" CONTENT "${manifest}\n")
+	# the sources of all ppc compiles, for the ctest ppc_nonascii_literals; those compiled from a copy
+	# (darling_ppc_mirror) are named by their originals
+	get_property(ppc_sources GLOBAL PROPERTY DARLING_PPC_SOURCES)
+	get_property(mirrors GLOBAL PROPERTY DARLING_PPC_MIRRORS)
+	set(source_list "")
+	foreach (source IN LISTS ppc_sources)
+		foreach (mirror IN LISTS mirrors)
+			string(REPLACE "|" ";" mirror "${mirror}")
+			list(GET mirror 0 mirror_dst)
+			list(GET mirror 1 mirror_src)
+			string(LENGTH "${mirror_dst}/" dst_length)
+			string(SUBSTRING "${source}" 0 ${dst_length} source_head)
+			if (source_head STREQUAL "${mirror_dst}/")
+				string(SUBSTRING "${source}" ${dst_length} -1 source_tail)
+				set(source "${mirror_src}/${source_tail}")
+				break()
+			endif ()
+		endforeach ()
+		list(APPEND source_list "${source}")
+	endforeach ()
+	list(REMOVE_DUPLICATES source_list)
+	list(JOIN source_list "\n" source_list)
+	file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/ppc-sources.txt" CONTENT "${source_list}\n")
 	list(LENGTH slices slice_count)
 	list(LENGTH merges merge_count)
 	string(REPLACE ";" " " slice_list "${slices}")

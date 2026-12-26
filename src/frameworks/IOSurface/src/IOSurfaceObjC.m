@@ -2471,6 +2471,13 @@ void _IOSurfaceGPUDidWriteMemory(IOSurfaceRef buffer)
 	atomic_fetch_add(&data->shared->seed, 1);
 }
 
+uint64_t _IOSurfaceGetMemoryVersion(IOSurfaceRef buffer)
+{
+	if (!buffer)
+		return 0;
+	return atomic_load(&((ImplData*) ((IOSurface*) buffer)->_impl)->shared->cpuVersion);
+}
+
 static bool listedModifier(uint64_t modifier, const uint64_t* modifiers, size_t count)
 {
 	for (size_t i = 0; i < count; i++)

@@ -33,6 +33,9 @@
 #include <CoreMedia/CMSync.h>
 #include <CoreMedia/CMAttachment.h>
 #include <CoreMedia/CMMemoryPool.h>
+#include <CoreMedia/CMTag.h>
+#include <CoreMedia/CMTagCollection.h>
+#include <CoreMedia/CMTaggedBufferGroup.h>
 
 void* AudioToolbox_AudioConverterDispose(void);
 void* AudioToolbox_AudioConverterGetProperty(void);
@@ -170,16 +173,13 @@ void* CMSampleBufferGetAudioStreamPacketDescriptions(void);
 void* CMSampleBufferGetAudioStreamPacketDescriptionsPtr(void);
 void* CMSampleBufferGetOutputDecodeTimeStamp(void);
 void* CMSampleBufferGetOutputDuration(void);
-void* CMSampleBufferGetOutputPresentationTimeStamp(void);
 void* CMSampleBufferGetOutputSampleTimingInfoArray(void);
 void* CMSampleBufferGetSampleSize(void);
 void* CMSampleBufferGetSampleSizeArray(void);
 void* CMSampleBufferGetSampleTimingInfo(void);
 void* CMSampleBufferGetSampleTimingInfoArray(void);
-void* CMSampleBufferGetTotalSampleSize(void);
 void* CMSampleBufferHasDataFailed(void);
 void* CMSampleBufferInvalidate(void);
-void* CMSampleBufferIsValid(void);
 void* CMSampleBufferSetDataBuffer(void);
 void* CMSampleBufferSetDataBufferFromAudioBufferList(void);
 void* CMSampleBufferSetDataFailed(void);
@@ -237,8 +237,6 @@ void* CMTimeSyncClockCreateForSystemDomainClockIdentifier(void);
 void* CMTimebaseCreateReadOnlyTimebase(void);
 void* CMTimebaseGetTimeClampedAboveAnchorTime(void);
 void* CMTimebaseNotificationBarrier(void);
-void* CMTimebaseSetMasterClock(void);
-void* CMTimebaseSetMasterTimebase(void);
 void* CMTimebaseSetRateAndAnchorTimeWithFlags(void);
 void* CMVideoFormatDescriptionCopyAsBigEndianImageDescriptionBlockBuffer(void);
 void* CMVideoFormatDescriptionCreateFromBigEndianImageDescriptionBlockBuffer(void);

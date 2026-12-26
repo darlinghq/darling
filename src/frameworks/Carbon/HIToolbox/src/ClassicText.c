@@ -31,6 +31,8 @@
 #include <HIToolbox/MacWindows.h>
 #include <CoreGraphics/CoreGraphics.h>
 #include "HIToolboxInternal.h"
+// A world for the system's own drawing, whose pixels take no room from the program's heap (QuickDraw, QDPorts.c)
+extern QDErr _QDNewSystemGWorld(GWorldPtr* offscreenGWorld, short PixelDepth, const Rect* boundsRect);
 #include <string.h>
 
 #ifndef __LP64__
@@ -84,13 +86,13 @@ bool _HIClassicTextWidth(CFStringRef text, CGFloat* width)
 	CGrafPtr savedPort;
 	GDHandle savedDevice;
 
-	if (!systemFontText(text, string) || NewGWorld(&scratch, 32, &one, NULL, NULL, 0) != noErr)
+	if (!systemFontText(text, string) || _QDNewSystemGWorld(&scratch, 32, &one) != noErr)
 		return false;
 	GetGWorld(&savedPort, &savedDevice);
 	SetGWorld(scratch, NULL);
 	useSystemFont();
 	*width = StringWidth(string);
-	SetGWorld(savedPort, savedDevice);
+	_HIRestorePortAndDevice(savedPort, savedDevice);
 	DisposeGWorld(scratch);
 	return true;
 }
@@ -103,7 +105,7 @@ bool _HIClassicTextDraw(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat m
 	GDHandle savedDevice;
 	Rect one = { 0, 0, 1, 1 };
 
-	if (!systemFontText(text, string) || NewGWorld(&scratch, 32, &one, NULL, NULL, 0) != noErr)
+	if (!systemFontText(text, string) || _QDNewSystemGWorld(&scratch, 32, &one) != noErr)
 		return false;
 	GetGWorld(&savedPort, &savedDevice);
 	SetGWorld(scratch, NULL);
@@ -113,7 +115,7 @@ bool _HIClassicTextDraw(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat m
 	short width = StringWidth(string);
 
 	GetFontInfo(&info);
-	SetGWorld(savedPort, savedDevice);
+	_HIRestorePortAndDevice(savedPort, savedDevice);
 	DisposeGWorld(scratch);
 	scratch = NULL;
 
@@ -122,7 +124,7 @@ bool _HIClassicTextDraw(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat m
 
 	if (width <= 0 || height <= 0)
 		return true;
-	if (NewGWorld(&scratch, 32, &area, NULL, NULL, 0) != noErr)
+	if (_QDNewSystemGWorld(&scratch, 32, &area) != noErr)
 		return false;
 	SetGWorld(scratch, NULL);
 	useSystemFont();
@@ -131,7 +133,7 @@ bool _HIClassicTextDraw(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat m
 	EraseRect(&area);
 	MoveTo(0, info.ascent);
 	DrawText(string, 1, string[0]);
-	SetGWorld(savedPort, savedDevice);
+	_HIRestorePortAndDevice(savedPort, savedDevice);
 
 	// The baseline where the caller's Core Text line has it: the middle of the line plus half of the ascent minus the descent,
 	// on a whole pixel

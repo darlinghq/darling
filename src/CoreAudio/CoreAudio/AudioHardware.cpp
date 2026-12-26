@@ -22,23 +22,22 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "pulse/AudioHardwareImplPA.h"
 #include "pulse/AudioHardwareImplPAOutput.h"
 #include "pulse/AudioHardwareImplPAInput.h"
-// i386 code runs in a 64-bit process, where it reaches PipeWire only through the i386 bridge, which does not cover
-// PipeWire yet: its clients call method tables in the librarys own objects and get callbacks on the librarys
-// threads. The i386 slice is built without the PipeWire backend: it uses the PulseAudio one, which PipeWire servers also offer (pipewire-pulse).
-#if defined(__i386__) && defined(HAVE_PIPEWIRE) && HAVE_PIPEWIRE
-#undef HAVE_PIPEWIRE
-#define HAVE_PIPEWIRE 0
+#ifdef DARLING_COREAUDIO_PPC_PIPEWIRE
+#define HAVE_PIPEWIRE 1
 #endif
 
 #if HAVE_PIPEWIRE
 #include "pipewire/AudioHardwareImplPW.h"
 #include "pipewire/PWConfig.h"
 #include <pipe_client.h>
+extern "C" int darling_pwclient_available(void);
+#include <pulse/pulseaudio.h>
 #endif
 #include <CarbonCore/MacErrors.h>
 #include <algorithm>
 #include <cstring>
 #include <memory>
+#include <cstdlib>
 #include <mutex>
 #include <unordered_map>
 #include <vector>
@@ -59,16 +58,56 @@ std::mutex& PAGetObjectMapMutex()
 	return *mutex;
 }
 
-// One backend per process. PipeWire is preferred when reachable: it supplies
+#if HAVE_PIPEWIRE
+static bool pulseServerReachable()
+{
+	pa_mainloop* loop = pa_mainloop_new();
+	if (!loop)
+		return false;
+	bool ready = false;
+	pa_context* context = pa_context_new(pa_mainloop_get_api(loop), "Darling");
+	if (context && pa_context_connect(context, nullptr, PA_CONTEXT_NOAUTOSPAWN, nullptr) >= 0)
+	{
+		// At most two seconds, in slices of 100 ms.
+		for (int i = 0; i < 100 && !ready; i++)
+		{
+			const pa_context_state_t state = pa_context_get_state(context);
+			ready = state == PA_CONTEXT_READY;
+			if (ready || !PA_CONTEXT_IS_GOOD(state))
+				break;
+			if (pa_mainloop_prepare(loop, 20000) < 0 || pa_mainloop_poll(loop) < 0 || pa_mainloop_dispatch(loop) < 0)
+				break;
+		}
+		pa_context_disconnect(context);
+	}
+	if (context)
+		pa_context_unref(context);
+	pa_mainloop_free(loop);
+	return ready;
+}
+#endif
+
+// One backend per process. PipeWire is preferred when it has audio devices: it supplies
 // the actual default sink/source, while the PulseAudio path remains the
-// fallback for hosts without a PipeWire server. Both backends expose the same
+// fallback for hosts without a PipeWire server, and for hosts whose PipeWire server
+// lists no audio node while a PulseAudio server answers (PipeWire used for video only,
+// or without a session manager). A user who names a PulseAudio server (PULSE_SERVER) and
+// no PipeWire one (PIPEWIRE_REMOTE) gets that server if it answers. Both backends expose the same
 // three default-device object IDs, so the choice is invisible to callers.
 static bool usePipeWire()
 {
 #if HAVE_PIPEWIRE
 	static std::once_flag once;
 	static bool available = false;
-	std::call_once(once, [&]{ available = darling_pw_can_connect() != 0; });
+	std::call_once(once, [&]{
+		const char* server = getenv("PULSE_SERVER");
+		if (server && *server && !getenv("PIPEWIRE_REMOTE") && pulseServerReachable())
+			return;
+		// false too on a host without libpipewire
+		available = darling_pwclient_available() && darling_pw_can_connect() != 0;
+		if (available && PWRefreshAudioDevices() && PWAudioDevices().empty())
+			available = !pulseServerReachable();
+	});
 	return available;
 #else
 	return false;
@@ -86,9 +125,8 @@ static void initObjects()
 		{
 			g_objects.insert(std::make_pair(kAudioObjectSystemObject, std::make_unique<AudioHardwareImplPW>(kAudioObjectSystemObject)));
 			// Expose every sink and source the server publishes, with the node's
-			// real channel count. The role placeholders stay available for
-			// clients that remember them, but follow the current default node.
-			PWRefreshAudioDevices();
+			// real channel count (listed by usePipeWire()). The role placeholders stay
+			// available for clients that remember them and follow the default node.
 			for (const auto& device : PWAudioDevices())
 			{
 				g_objects.insert(std::make_pair(device.id,
@@ -98,6 +136,7 @@ static void initObjects()
 			g_objects.insert(std::make_pair(kPWDefaultOutputObject, std::make_unique<AudioHardwareImplPWOutput>(kPWDefaultOutputObject)));
 			g_objects.insert(std::make_pair(kPWDefaultInputObject, std::make_unique<AudioHardwareImplPWInput>(kPWDefaultInputObject)));
 			g_objects.insert(std::make_pair(kPWSystemOutputObject, std::make_unique<AudioHardwareImplPWOutput>(kPWSystemOutputObject, "event")));
+			PWStartDeviceMonitor();
 			return;
 		}
 #endif
@@ -631,4 +670,18 @@ OSStatus AudioDeviceGetNearestStartTime(AudioObjectID inDevice,
 		return kAudioHardwareBadObjectError;
 	
 	return obj->getNearestStartTime(ioRequestedStartTime, inFlags);
+}
+
+OSStatus AudioDeviceDuck(AudioDeviceID inDevice, Float32 inDuckedLevel,
+		const AudioTimeStamp* inStartTime, Float32 inRampDuration)
+{
+	(void)inDuckedLevel;
+	(void)inStartTime;
+	(void)inRampDuration;
+
+	if (inDevice == kAudioObjectUnknown || inDevice == kAudioObjectSystemObject || !GetObject(inDevice))
+		return kAudioHardwareBadDeviceError;
+
+	// System-wide output ducking across processes is not implemented.
+	return kAudioHardwareUnsupportedOperationError;
 }

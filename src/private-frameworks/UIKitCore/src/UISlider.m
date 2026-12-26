@@ -17,7 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 /* A horizontal slider.  Dragging anywhere in the control moves the thumb to
- * the pointer. */
+ * the pointer.  The ticks of a track configuration are not drawn. */
 #import "UIKitPrivate.h"
 #import "UIKitCoreAppearancePrivate.h"
 #import "UIKitNibCoding.h"
@@ -32,7 +32,13 @@ static const CGFloat trackHeight = 6, sliderHeight = 34;
 	UIImage *_minimumImage, *_maximumImage;
 	UIColor *_minimumColor, *_maximumColor, *_thumbColor;
 	NSMutableDictionary<NSNumber *, UIImage *> *_thumbImages;
+	UISliderTrackConfiguration *_track;
+	BOOL _choosing;
 }
+
+static BOOL allowsUnsupportedMacIdiomBehavior;
++ (void)_setAllowsUnsupportedMacIdiomBehavior:(BOOL)allows { allowsUnsupportedMacIdiomBehavior = allows; }
++ (BOOL)_allowsUnsupportedMacIdiomBehavior { return allowsUnsupportedMacIdiomBehavior; }
 
 - (void)_sliderInit
 {
@@ -63,7 +69,80 @@ static const CGFloat trackHeight = 6, sliderHeight = 34;
 - (void)setValue:(float)value { [self setValue:value animated:NO]; }
 - (void)setValue:(float)value animated:(BOOL)animated
 {
-	_value = fminf(fmaxf(value, _minimum), _maximum);
+	value = fminf(fmaxf(value, _minimum), _maximum);
+	/* As on macOS, a value that does not change stays where it is, even between two ticks. */
+	if (value != _value && !_choosing)
+		value = [self _tickValueNearest:value];
+	_value = [self _enabledValue:value];
+	[self setNeedsDisplay];
+}
+
+/* The positions of a track configuration are fractions of the track. */
+- (float)_valueAt:(float)position
+{
+	return position >= 1 ? _maximum : fminf(_minimum + position * (_maximum - _minimum), _maximum);
+}
+
+- (BOOL)_takesTicksOnly { return _track.allowsTickValuesOnly && [_track.ticks count] != 0; }
+
+/* Halfway between two ticks, the lower one. */
+- (float)_tickValueNearest:(float)value
+{
+	if (![self _takesTicksOnly])
+		return value;
+	float nearest = INFINITY;
+	for (UISliderTick *tick in _track.ticks) {
+		float candidate = [self _valueAt:tick.position], distance = fabsf(candidate - value);
+		if (distance < fabsf(nearest - value) || (distance == fabsf(nearest - value) && candidate < nearest))
+			nearest = candidate;
+	}
+	return nearest;
+}
+
+/* As on macOS, a value below the enabled range can be set.  _chooseValue: keeps a person from choosing one. */
+- (float)_enabledValue:(float)value
+{
+	return _track != nil ? fminf(value, [self _valueAt:_track.maximumEnabledValue]) : value;
+}
+
+- (void)_chooseValue:(float)value
+{
+	/* The bounds can lie between ticks, so setValue: must not move the result to a tick again. */
+	value = [self _enabledValue:[self _tickValueNearest:value]];
+	if (_track != nil)
+		value = fmaxf(value, [self _valueAt:_track.minimumEnabledValue]);
+	_choosing = YES;
+	[self setValue:value animated:NO];
+	_choosing = NO;
+}
+
+/* A tenth of the range, or to the next tick. */
+- (void)_stepValue:(float)direction
+{
+	/* From below the enabled range, the only way is up. */
+	if (direction < 0 && _track != nil && _value <= [self _valueAt:_track.minimumEnabledValue])
+		return;
+	float next = _value + direction * (_maximum - _minimum) / 10;
+	if ([self _takesTicksOnly]) {
+		float distance = INFINITY;
+		next = _value;
+		for (UISliderTick *tick in _track.ticks) {
+			float candidate = [self _valueAt:tick.position], ahead = (candidate - _value) * direction;
+			if (ahead > 0 && ahead < distance) {
+				distance = ahead;
+				next = candidate;
+			}
+		}
+	}
+	if (next != _value)
+		[self _chooseValue:next];
+}
+
+- (UISliderTrackConfiguration *)trackConfiguration { return [_track copy]; }
+- (void)setTrackConfiguration:(UISliderTrackConfiguration *)configuration
+{
+	_track = [configuration copy];
+	_value = [self _enabledValue:_value];
 	[self setNeedsDisplay];
 }
 
@@ -173,7 +252,7 @@ static const CGFloat trackHeight = 6, sliderHeight = 34;
 		return;
 	CGFloat fraction = ([touch locationInView:self].x - track.origin.x - thumbSize.width / 2) / travel;
 	float old = _value;
-	[self setValue:_minimum + MIN(MAX(fraction, 0), 1) * (_maximum - _minimum) animated:NO];
+	[self _chooseValue:[self _valueAt:MIN(MAX(fraction, 0), 1)]];
 	if (_value != old && !_discrete)
 		[self sendActionsForControlEvents:UIControlEventValueChanged];
 }

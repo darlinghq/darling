@@ -4,6 +4,7 @@
 #include "classic_grafport_internal.h"
 #include "classic_qdprocs.h"
 
+#include <stdint.h>
 #include <string.h>
 
 static struct classic_qd_point get_pt(const uint8_t *p)
@@ -83,7 +84,28 @@ static int rgb_eq(struct classic_qd_rgb a, struct classic_qd_rgb b)
 /* A color port draws into the pixel map that its portPixMap leads to (Inside Macintosh: Imaging With QuickDraw, ch. 4, "The Color Graphics
    Port" and "SetPortPix"): a program may edit the map's fields (its way to an offscreen image before offscreen worlds: baseAddr, rowBytes,
    bounds) or store a handle to a map of its own. The Carbon port takes the map over when it differs from what it was last given. A map that
-   cannot hold its rows is left alone, as one the program has not finished filling in. */
+   cannot hold its rows is left alone, as one the program has not finished filling in, and so is a handle or a map in memory that is not
+   mapped. */
+/* Whether the len bytes at a guest address are mapped. The record's portPixMap may be stale: a record in a stack frame that has returned
+   or in a block the program has disposed of, which the program never closed, is memory the program uses for something else by now, and the
+   handle and the master pointer read from it can be anything. Without a way to ask, every address is taken as mapped. */
+static int guest_mapped(const struct classic_grafport *gp, uint32_t address, uint32_t len)
+{
+	uint32_t v;
+
+	if (!gp->env->read_guest)
+		return 1;
+	return len != 0 && address <= UINT32_MAX - (len - 1) && gp->env->read_guest((void *)gp->env, address, 1, &v)
+		&& gp->env->read_guest((void *)gp->env, address + len - 1, 1, &v);
+}
+
+/* The bytes at a guest address that a record holds (a handle, a master pointer, a base address): an address below 64 KiB is in the low-memory
+   block, as for the 68k, not at the host's own page zero (classic_glue.h, cg_ptr) */
+static uint8_t *record_host(const struct classic_grafport *gp, uint32_t address)
+{
+	return cg_host(gp->env, address < CLASSIC_GLUE_LOWMEM_SIZE ? address + gp->env->lowmem : address);
+}
+
 static void take_pixmap(struct classic_grafport *gp, struct classic_grafport_entry *e)
 {
 	uint8_t map[CLASSIC_PIXMAP_SIZE];
@@ -93,12 +115,12 @@ static void take_pixmap(struct classic_grafport *gp, struct classic_grafport_ent
 	uint32_t address, base;
 	uint16_t row_bytes, depth;
 
-	if (!gp->qd->set_port_pixmap || !handle)
+	if (!gp->qd->set_port_pixmap || !handle || !guest_mapped(gp, handle, 4))
 		return;
-	address = classic_get32(cg_host(gp->env, handle)) & mask;
-	if (!address)
+	address = classic_get32(record_host(gp, handle)) & mask;
+	if (!address || !guest_mapped(gp, address, CLASSIC_PIXMAP_SIZE))
 		return;
-	memcpy(map, cg_host(gp->env, address), sizeof map);
+	memcpy(map, record_host(gp, address), sizeof map);
 	base = classic_get32(map) & mask;
 	classic_put32(map, base);
 	if (memcmp(map, e->aux + CLASSIC_AUX_CGRAF_TAKEN, sizeof map) == 0)
@@ -140,7 +162,7 @@ void classic_grafport_take_bits(struct classic_grafport *gp, struct classic_graf
 		if (!q->use_screen(q->ctx, e->carbon_port))
 			return;
 	} else if (!q->set_port_pixels
-		|| !q->set_port_pixels(q->ctx, e->carbon_port, &e->pixels_cookie, cg_host(gp->env, base), row_bytes, &b)) {
+		|| !q->set_port_pixels(q->ctx, e->carbon_port, &e->pixels_cookie, record_host(gp, base), row_bytes, &b)) {
 		return;
 	}
 	memcpy(e->bits_taken, bits, CLASSIC_BITMAP_SIZE);

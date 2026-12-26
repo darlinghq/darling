@@ -26,6 +26,19 @@
 static const UILayoutPriority keepSizePriority = 49;
 static const UILayoutPriority shrinkPriority = 25;
 static const UILayoutPriority tieBreak = 0.01;
+static const NSUInteger maximumRank = 90; // ranks times tieBreak stay below one priority
+
+static BOOL hasTextBaseline(UIView *view)
+{
+	if ([view isKindOfClass:[UIStackView class]]) {
+		for (UIView *arranged in [(UIStackView *)view arrangedSubviews])
+			if (hasTextBaseline(arranged))
+				return YES;
+		return NO;
+	}
+	return [view isKindOfClass:[UILabel class]] || [view isKindOfClass:[UITextField class]]
+	        || [view isKindOfClass:[UITextView class]] || [view isKindOfClass:[UIButton class]];
+}
 
 @implementation UIStackView {
 	NSMutableArray<UIView *> *_arrangedSubviews;
@@ -34,6 +47,7 @@ static const UILayoutPriority tieBreak = 0.01;
 	UIStackViewAlignment _alignment;
 	CGFloat _spacing;
 	BOOL _marginsRelative;
+	BOOL _baselineRelative;
 	/* The constraints and spacer guides made for the arrangement in _signature. */
 	NSArray<NSLayoutConstraint *> *_arrangement;
 	NSArray<UILayoutGuide *> *_spacers;
@@ -125,6 +139,8 @@ static const UILayoutPriority tieBreak = 0.01;
 - (void)setAlignment:(UIStackViewAlignment)a { _alignment = a; [self _arrangementChanged]; }
 - (CGFloat)spacing { return _spacing; }
 - (void)setSpacing:(CGFloat)spacing { _spacing = spacing; [self _arrangementChanged]; }
+- (BOOL)isBaselineRelativeArrangement { return _baselineRelative; }
+- (void)setBaselineRelativeArrangement:(BOOL)value { _baselineRelative = value; [self _arrangementChanged]; }
 - (BOOL)isLayoutMarginsRelativeArrangement { return _marginsRelative; }
 - (void)setLayoutMarginsRelativeArrangement:(BOOL)value { _marginsRelative = value; [self _arrangementChanged]; }
 
@@ -163,7 +179,16 @@ static NSLayoutConstraint *relate(id item, NSLayoutAttribute attribute, NSLayout
 		if (![view isHidden])
 			[views addObject:view];
 	UIEdgeInsets insets = _marginsRelative ? [self layoutMargins] : UIEdgeInsetsZero;
-	NSString *signature = [self _signatureOfViews:views insets:insets];
+	/* QUIRK: which of equally compression resistant views gives way first depends on
+	 * whether the stack view is itself arranged in a stack view: if not, the first one
+	 * does, then the next; if so, the last one does, then the one before it. The extra
+	 * room goes to the first one either way. Documented is only that the order of the
+	 * arranged subviews decides. Evidence: black-box observation of a Mac Catalyst
+	 * process on macOS 26.7.3, both axes. Test: uikit_autolayout_constraints,
+	 * testStackGiveWay. */
+	BOOL nested = [[self superview] isKindOfClass:[UIStackView class]]
+	        && [[(UIStackView *)[self superview] arrangedSubviews] indexOfObjectIdenticalTo:self] != NSNotFound;
+	NSString *signature = [[self _signatureOfViews:views insets:insets] stringByAppendingFormat:@" %d", nested];
 	if ([signature isEqualToString:_signature])
 		return;
 	_signature = signature;
@@ -198,7 +223,11 @@ static NSLayoutConstraint *relate(id item, NSLayoutAttribute attribute, NSLayout
 	for (NSUInteger i = 1; i < count; i++) {
 		UIView *before = views[i - 1], *view = views[i];
 		if (!equalGaps && !equalCenters) {
-			EQUAL(view, start, before, end, _spacing);
+			/* A vertical stack may space its views from baseline to baseline. */
+			if (_baselineRelative && !horizontal)
+				EQUAL(view, NSLayoutAttributeFirstBaseline, before, NSLayoutAttributeLastBaseline, _spacing);
+			else
+				EQUAL(view, start, before, end, _spacing);
 			continue;
 		}
 		UILayoutGuide *spacer = [[UILayoutGuide alloc] init];
@@ -224,7 +253,8 @@ static NSLayoutConstraint *relate(id item, NSLayoutAttribute attribute, NSLayout
 	/* The views' lengths. */
 	UIView *reference = nil;
 	CGFloat referenceLength = 0;
-	for (UIView *view in views) {
+	for (NSUInteger i = 0; i < count; i++) {
+		UIView *view = views[i];
 		CGSize natural = [view intrinsicContentSize];
 		CGFloat size = horizontal ? natural.width : natural.height;
 		if (_distribution == UIStackViewDistributionFillEqually) {
@@ -241,28 +271,34 @@ static NSLayoutConstraint *relate(id item, NSLayoutAttribute attribute, NSLayout
 				        size / referenceLength, 0, UILayoutPriorityRequired)];
 			}
 		}
-		/* Observed on a Mac Catalyst process on macOS 27.3: between views of the same
-		 * priorities the first one takes up the difference.  The engine settles one priority
-		 * at a time, so a view with an intrinsic size is held just above its own hugging and
-		 * compression resistance; a lower priority would come too late to break the tie. */
-		if (view == views[0])
-			continue;
+		/* Between views of the same priorities the order decides who gives way (above) and
+		 * who takes up spare length: the first one, observed on a Mac Catalyst process on
+		 * macOS 27.3. The engine settles one priority at a time, so a view with an intrinsic
+		 * size is held just above its own hugging and compression resistance by its rank; a
+		 * lower priority would come too late to break the tie. */
 		if (size < 0) {
+			if (i == 0)
+				continue;
 			[constraints addObject:relate(view, length, NSLayoutRelationEqual, nil,
 			        NSLayoutAttributeNotAnAttribute, 1, 0, keepSizePriority)];
 			continue;
 		}
-		[constraints addObject:relate(view, length, NSLayoutRelationLessThanOrEqual, nil,
-		        NSLayoutAttributeNotAnAttribute, 1, size,
-		        MIN([view contentHuggingPriorityForAxis:_axis] + tieBreak, UILayoutPriorityRequired - tieBreak))];
-		[constraints addObject:relate(view, length, NSLayoutRelationGreaterThanOrEqual, nil,
-		        NSLayoutAttributeNotAnAttribute, 1, size,
-		        MIN([view contentCompressionResistancePriorityForAxis:_axis] + tieBreak, UILayoutPriorityRequired - tieBreak))];
+		if (i > 0)
+			[constraints addObject:relate(view, length, NSLayoutRelationLessThanOrEqual, nil,
+			        NSLayoutAttributeNotAnAttribute, 1, size,
+			        MIN([view contentHuggingPriorityForAxis:_axis] + tieBreak, UILayoutPriorityRequired - tieBreak))];
+		NSUInteger rank = MIN(nested ? count - 1 - i : i, maximumRank);
+		if (rank > 0)
+			[constraints addObject:relate(view, length, NSLayoutRelationGreaterThanOrEqual, nil,
+			        NSLayoutAttributeNotAnAttribute, 1, size,
+			        MIN([view contentCompressionResistancePriorityForAxis:_axis] + tieBreak * rank,
+			            UILayoutPriorityRequired - tieBreak))];
 	}
 
 	/* Across the axis. */
 	BOOL baselines = horizontal && (_alignment == UIStackViewAlignmentFirstBaseline
 	        || _alignment == UIStackViewAlignmentLastBaseline);
+	UIView *baselineView = nil;
 	for (UIView *view in views) {
 		BOOL pinStart = _alignment == UIStackViewAlignmentFill || _alignment == UIStackViewAlignmentLeading;
 		BOOL pinEnd = _alignment == UIStackViewAlignmentFill || _alignment == UIStackViewAlignmentTrailing;
@@ -274,10 +310,21 @@ static NSLayoutConstraint *relate(id item, NSLayoutAttribute attribute, NSLayout
 		        -crossEndInset, UILayoutPriorityRequired)];
 		if (_alignment == UIStackViewAlignmentCenter)
 			EQUAL(view, crossCenter, self, crossCenter, (crossStartInset - crossEndInset) / 2);
-		if (baselines && view != views[0]) {
-			NSLayoutAttribute baseline = _alignment == UIStackViewAlignmentFirstBaseline
-			        ? NSLayoutAttributeFirstBaseline : NSLayoutAttributeLastBaseline;
-			EQUAL(view, baseline, views[0], baseline, 0);
+		/* Views with text line up their baselines; the others their top
+		 * or bottom edges. Observed on macOS 26.7.3. */
+		if (baselines) {
+			BOOL first = _alignment == UIStackViewAlignmentFirstBaseline;
+			NSLayoutAttribute baseline = first ? NSLayoutAttributeFirstBaseline : NSLayoutAttributeLastBaseline;
+			NSLayoutAttribute edge = first ? crossStart : crossEnd;
+			CGFloat inset = first ? crossStartInset : -crossEndInset;
+			if (!hasTextBaseline(view)) {
+				EQUAL(view, edge, self, edge, inset);
+			} else if (baselineView == nil) {
+				baselineView = view;
+				[constraints addObject:relate(view, edge, NSLayoutRelationEqual, self, edge, 1, inset, shrinkPriority)];
+			} else {
+				EQUAL(view, baseline, baselineView, baseline, 0);
+			}
 		}
 	}
 	if (count > 0 && _alignment != UIStackViewAlignmentFill)

@@ -552,6 +552,7 @@ static const UINibKeyMapping barKeys[] = {
 	{ "UIScrollEdgeAppearance", "scrollEdgeAppearance", UINibKeyObject },
 	{ "UICompactAppearance", "compactAppearance", UINibKeyObject },
 	{ "UIPrefersLargeTitles", "prefersLargeTitles", UINibKeyBool },
+	{ "UIBarPrefersLargeTitles", "prefersLargeTitles", UINibKeyBool },
 	{ "UISelectedItem", "selectedItem", UINibKeyObject },
 	{ "UIItemPositioning", "itemPositioning", UINibKeyInteger },
 	{ "UIUnselectedItemTintColor", "unselectedItemTintColor", UINibKeyObject },
@@ -808,6 +809,9 @@ void UINibDecodeButton(UIButton *button, NSCoder *coder)
 		{ "UIShowsTouchWhenHighlighted", "showsTouchWhenHighlighted", UINibKeyBool },
 		{ "UIPointerInteractionEnabled", "pointerInteractionEnabled", UINibKeyBool },
 		{ "UIShowsMenuAsPrimaryAction", "showsMenuAsPrimaryAction", UINibKeyBool },
+		{ "UIContextMenuIsEnabled", "contextMenuInteractionEnabled", UINibKeyBool },
+		{ "UIContextMenuIsPrimary", "showsMenuAsPrimaryAction", UINibKeyBool },
+		{ "UIButtonMenu", "menu", UINibKeyObject },
 		{ "UIMenu", "menu", UINibKeyObject },
 	};
 	decodeMappings(button, coder, keys, COUNT(keys));
@@ -1146,11 +1150,18 @@ UILayoutGuide *UINibSystemLayoutGuideReplacement(NSCoder *coder)
 		return nil;
 	BOOL safeArea = [identifier isEqualToString:@"UIViewSafeAreaLayoutGuide"];
 	BOOL margins = [identifier isEqualToString:@"UIViewLayoutMarginsGuide"];
-	if (!safeArea && !margins)
+	BOOL content = [identifier isEqualToString:@"UIScrollView-contentLayoutGuide"];
+	BOOL frame = [identifier isEqualToString:@"UIScrollView-frameLayoutGuide"];
+	if (!safeArea && !margins && !content && !frame)
 		return nil;
 	UIView *owner = [coder decodeObjectForKey:@"UILayoutGuideOwningView"];
 	if (![owner isKindOfClass:[UIView class]])
 		return nil;
+	if (content || frame) {
+		if (![owner isKindOfClass:[UIScrollView class]])
+			return nil;
+		return content ? [(UIScrollView *)owner contentLayoutGuide] : [(UIScrollView *)owner frameLayoutGuide];
+	}
 	return safeArea ? [owner safeAreaLayoutGuide] : [owner layoutMarginsGuide];
 }
 
@@ -1263,6 +1274,32 @@ static void decodeBarItem(id item, NSCoder *coder)
 		setNumber(item, @selector(setStyle:), 0, style == 2 ? UIBarButtonItemStyleDone : UIBarButtonItemStylePlain, NO);
 	}
 }
+
+@implementation UIBarItem (UINibCoding)
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	if ((self = [self init]))
+		decodeBarItem(self, coder);
+	return self;
+}
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+	encodeMappings(self, coder, barItemKeys, COUNT(barItemKeys));
+}
+@end
+
+@implementation UIBarButtonItemGroup (UINibCoding)
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	return [self initWithBarButtonItems:[coder decodeObjectForKey:@"UIBarButtonItems"] ?: @[]
+	                 representativeItem:[coder decodeObjectForKey:@"UIRepresentativeItem"]];
+}
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+	[coder encodeObject:[self barButtonItems] forKey:@"UIBarButtonItems"];
+	[coder encodeObject:[self representativeItem] forKey:@"UIRepresentativeItem"];
+}
+@end
 
 @implementation UIBarButtonItem (UINibCoding)
 - (instancetype)initWithCoder:(NSCoder *)coder
@@ -1414,10 +1451,21 @@ GESTURE_CODING(UIScreenEdgePanGestureRecognizer)
 
 @implementation UIColor (UINibCoding)
 
-/* A named system colour decodes as that colour (dynamic where UIKit's is);
- * otherwise from its archived components. */
+/* A named system colour decodes as that colour (dynamic where UIKit's is); a
+ * colour of an asset catalog as the catalog's colour (from the nib's bundle,
+ * or the main bundle's); otherwise from its archived components, which
+ * Interface Builder stores with both as a fallback. */
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
+	NSString *catalogName = [coder decodeObjectForKey:@"UIDynamicCatalogName"];
+	if ([catalogName isKindOfClass:[NSString class]]) {
+		NSBundle *bundle = [coder decodeBoolForKey:@"UIDynamicCatalogUseNibBundle"]
+			? [UINibInstantiationContext current].bundle : nil;
+		UIColor *color = [UIColor colorNamed:catalogName inBundle:bundle ?: [NSBundle mainBundle]
+		       compatibleWithTraitCollection:nil];
+		if (color != nil)
+			return color;
+	}
 	NSString *systemName = [coder decodeObjectForKey:@"UISystemColorName"];
 	if ([systemName isKindOfClass:[NSString class]]) {
 		SEL selector = NSSelectorFromString(systemName);
@@ -1511,7 +1559,10 @@ GESTURE_CODING(UIScreenEdgePanGestureRecognizer)
 - (id)initWithCoder:(NSCoder *)coder
 {
 	CGFloat size = [coder decodeDoubleForKey:@"UIFontPointSize"];
-	NSString *style = [coder decodeObjectForKey:@"UIFontTextStyleForScaling"];
+	/* A dynamic text style set in Interface Builder, or the style a custom
+	 * font scales with. */
+	NSString *style = [coder decodeObjectForKey:@"UIIBTextStyle"]
+		?: [coder decodeObjectForKey:@"UIFontTextStyleForScaling"];
 	NSString *name = [coder decodeObjectForKey:@"UIFontName"];
 	UIFont *font = nil;
 	if ([style isKindOfClass:[NSString class]] && [UIFont respondsToSelector:@selector(preferredFontForTextStyle:)])
@@ -1568,6 +1619,10 @@ void UINibRegisterViewArchiveClasses(NSCoder *coder)
 		{ "_UIVisualEffectContentView", "UIView" },
 		{ "_UITableViewCellSeparatorView", "UINibDiscardedView" },
 		{ "_UISystemBackgroundView", "UINibDiscardedView" },
+		{ "_UIScrollerImpContainerView", "UINibDiscardedView" },
+		{ "UITableViewDataSource", "UINibStaticDataSource" },
+		{ "UITableViewSection", "UINibStaticSection" },
+		{ "UITableViewRow", "UINibStaticRow" },
 		{ "UICustomObject", "UINibCustomObject" },
 	};
 	for (size_t i = 0; i < COUNT(map); i++) {

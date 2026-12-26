@@ -18,7 +18,8 @@ open class UICollectionViewDiffableDataSource<SectionIdentifierType: Hashable & 
         (_ collectionView: UICollectionView, _ elementKind: String, _ indexPath: IndexPath) -> UICollectionReusableView?
     public var supplementaryViewProvider: SupplementaryViewProvider?
     public var sectionSnapshotHandlers = SectionSnapshotHandlers<ItemIdentifierType>()
-    public var reorderingHandlers = ReorderingHandlers()
+    // Final, because applications call its accessors directly.
+    public final var reorderingHandlers = ReorderingHandlers()
 
     public init(collectionView: UICollectionView, cellProvider: @escaping CellProvider) {
         view = collectionView
@@ -114,33 +115,6 @@ open class UICollectionViewDiffableDataSource<SectionIdentifierType: Hashable & 
         public init() {}
     }
 
-    public func apply(_ snapshot: NSDiffableDataSourceSectionSnapshot<ItemIdentifierType>, to section: SectionIdentifierType,
-                      animatingDifferences: Bool = true, completion: (() -> Void)? = nil) {
-        var result = current
-        if result.indexOfSection(section) == nil {
-            result.appendSections([section])
-        }
-        result.deleteItems(result.itemIdentifiers(inSection: section))
-        result.appendItems(snapshot.visibleItems, toSection: section)
-        sectionSnapshots[section] = snapshot
-        reload(result)
-        completion?()
-    }
-
-    public func apply(_ snapshot: NSDiffableDataSourceSectionSnapshot<ItemIdentifierType>, to section: SectionIdentifierType,
-                      animatingDifferences: Bool = true) async {
-        apply(snapshot, to: section, animatingDifferences: animatingDifferences, completion: nil)
-    }
-
-    public func snapshot(for section: SectionIdentifierType) -> NSDiffableDataSourceSectionSnapshot<ItemIdentifierType> {
-        if let snapshot = sectionSnapshots[section] {
-            return snapshot
-        }
-        var result = NSDiffableDataSourceSectionSnapshot<ItemIdentifierType>()
-        result.append(current.itemIdentifiers(inSection: section))
-        return result
-    }
-
     open func numberOfSections(in collectionView: UICollectionView) -> Int {
         return current.numberOfSections
     }
@@ -191,6 +165,36 @@ open class UICollectionViewDiffableDataSource<SectionIdentifierType: Hashable & 
     open func collectionView(_ collectionView: UICollectionView, indexPathForIndexTitle title: String,
                              at index: Int) -> IndexPath {
         return IndexPath(item: 0, section: 0)
+    }
+}
+
+// In an extension, as in UIKit: callers bind these functions directly, not through the class.
+extension UICollectionViewDiffableDataSource {
+    public func apply(_ snapshot: NSDiffableDataSourceSectionSnapshot<ItemIdentifierType>, to section: SectionIdentifierType,
+                      animatingDifferences: Bool = true, completion: (() -> Void)? = nil) {
+        var result = current
+        if result.indexOfSection(section) == nil {
+            result.appendSections([section])
+        }
+        result.deleteItems(result.itemIdentifiers(inSection: section))
+        result.appendItems(snapshot.visibleItems, toSection: section)
+        sectionSnapshots[section] = snapshot
+        reload(result)
+        completion?()
+    }
+
+    public func apply(_ snapshot: NSDiffableDataSourceSectionSnapshot<ItemIdentifierType>, to section: SectionIdentifierType,
+                      animatingDifferences: Bool = true) async {
+        apply(snapshot, to: section, animatingDifferences: animatingDifferences, completion: nil)
+    }
+
+    public func snapshot(for section: SectionIdentifierType) -> NSDiffableDataSourceSectionSnapshot<ItemIdentifierType> {
+        if let snapshot = sectionSnapshots[section] {
+            return snapshot
+        }
+        var result = NSDiffableDataSourceSectionSnapshot<ItemIdentifierType>()
+        result.append(current.itemIdentifiers(inSection: section))
+        return result
     }
 }
 

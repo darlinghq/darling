@@ -67,6 +67,8 @@ GetDiskFragment	classic	selector 2 (classic_cfm.c)
 GetMemFragment	classic	selector 3
 CountSymbols	classic	selector 6
 GetIndSymbol	classic	selector 7
+NewRoutineDescriptor	classic	_MixedModeDispatch, selector 0 in D0.W: a 68k or PowerPC descriptor (classic_run.c serve_mm_dispatch, GUESS C161)
+DisposeRoutineDescriptor	classic	selector 1: frees nothing (GUESS U2)
 # The M1 set (plan task G2). Gaps: Create and Open (MFS parameter blocks) have no Darling function, so PBCreateSync and
 # PBOpenSync stay todo, and the Async variants wait for the completion machinery (F1). The Memory Manager traps that
 # allocate, resize, report or move zones are served by the classic layer over the SIZE partition (classic_mem.h, task M3s).
@@ -428,6 +430,7 @@ SetStdProcs	darling	fills the 68k QDProcs record with the addresses of the Std* 
 SetStdCProcs	darling	the same for a CQDProcs record	fn=classic_SetStdCProcs ptrs=none
 InitCursor	darling
 SetCursor	darling		screen=none
+# HideCursor, ShowCursor, ObscureCursor and ShieldCursor also answer through the cursor jump vectors in low memory (classic_lowmem.c, GUESS CV1).
 HideCursor	darling
 ShowCursor	darling
 ObscureCursor	darling
@@ -554,11 +557,11 @@ FlashMenuBar	darling
 GetItemCmd	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_GetItemCmd ptrs=none
 GetItemMark	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_GetItemMark ptrs=none
 GetItemStyle	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_GetItemStyle ptrs=none
-GetMenuBar	darling
+GetMenuBar	darling	classic_menus.c: the menu list handle is in the documented format, with the MenuInfo records' handles	fn=classic_menu_GetMenuBar ptrs=none
 GetMenuHandle	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_GetMenuHandle ptrs=none
 GetMenuItemText	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_GetMenuItemText ptrs=none
 GetMenu	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_GetMenu ptrs=none
-GetNewMBar	darling
+GetNewMBar	darling	classic_menus.c: the menu list handle is in the documented format, with the MenuInfo records' handles	fn=classic_menu_GetNewMBar ptrs=none
 HiliteMenu	darling
 InsertMenuItem	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_InsertMenuItem ptrs=none
 InsertMenu	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_InsertMenu ptrs=none
@@ -579,7 +582,7 @@ PopUpMenuSelect	darling	classic_menus.c: the MenuHandle is a MenuInfo record kep
 SetItemCmd	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_SetItemCmd ptrs=none
 SetItemMark	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_SetItemMark ptrs=none
 SetItemStyle	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_SetItemStyle ptrs=none
-SetMenuBar	darling
+SetMenuBar	darling	classic_menus.c: the menu list handle is in the documented format, with the MenuInfo records' handles	fn=classic_menu_SetMenuBar ptrs=none
 SetMenuItemText	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_SetMenuItemText ptrs=none
 # The Font Manager queries (QDFonts.c): the family number of a name, the name of a family number and whether a size exists. FontMetrics
 # and FMSwapFont take a record whose fields are numbers (the handles in them Darling leaves NIL), so nothing in the record is translated;
@@ -774,7 +777,7 @@ DisposePictInfo	darling		screen=none
 SetEntries	darling
 SaveEntries	darling
 OpenCPicture	darling
-SetPortPix	darling
+SetPortPix	darling	classic_grafport_traps.c: the handle goes into the portPixMap field of the CGrafPort record	fn=classic_SetPortPix ptrs=none
 BitMapToRegion	darling		ptrs=baseAddr
 CopyDeepMask	darling		ptrs=baseAddr
 SeedCFill	darling	classic_procs.c: Darling does not call a match procedure	fn=classic_SeedCFill ptrs=baseAddr procs=matchprocp
@@ -945,6 +948,12 @@ RmvTime	darling	cancels a waiting fire, then Darling's; tmCount 0 for a task tha
 VRemove	darling		fn=classic_VRemove ptrs=none
 SlotVInstall	darling	the slot VBL queue is the system VBL queue (GUESS C108)	fn=classic_SlotVInstall ptrs=none
 SlotVRemove	darling	same (GUESS C108)	fn=classic_SlotVRemove ptrs=none
+# The slot interrupt queue (classic_vbl.c): its routines run at the same tick, for any slot (GUESS C108)
+SIntInstall	darling	the routine runs at every vertical retrace, whatever the slot (GUESS C108)	fn=classic_SIntInstall ptrs=none
+SIntRemove	darling	same (GUESS C108)	fn=classic_SIntRemove ptrs=none
+# The Start Manager's default video device, which CarbonCore keeps for the process (no parameter RAM)
+GetVideoDefault	darling
+SetVideoDefault	darling
 # The Appearance Manager and the Mac OS 8 Window Manager calls of _AppearanceDispatch (appearance-dispatch.yaml; HIToolbox's
 # AppearanceClassic.c, HITheme.c and MacWindows.c). The calls Darling's HIToolbox does not export are todo.
 SetThemePen	darling
@@ -1090,6 +1099,14 @@ StandardGetFile	darling		fn=classic_sf_StandardGetFile procs=filef
 StandardPutFile	darling		fn=classic_sf_StandardPutFile
 CustomPutFile	darling		fn=classic_sf_CustomPutFile procs=dlghook,filterproc,activateproc
 CustomGetFile	darling		fn=classic_sf_CustomGetFile procs=filefilter,dlghook,filterproc,activateproc
+# The Disk Initialization Package (_Pack2, 0xA9E9, the selector is the word on top of the stack): classic_diskinit.c. No disk here needs
+# initializing and no drive can be formatted (GUESS DI1).
+DILoad	darling	classic_diskinit.c: the package is always there; nothing to load	fn=classic_DILoad screen=none
+DIUnload	darling		fn=classic_DIUnload screen=none
+DIBadMount	darling	no dialog: every volume mounts, noErr	fn=classic_DIBadMount screen=none
+DIFormat	darling	nsDrvErr: no drive can be formatted	fn=classic_DIFormat screen=none
+DIVerify	darling	nsDrvErr	fn=classic_DIVerify screen=none
+DIZero	darling	nsDrvErr	fn=classic_DIZero ptrs=none screen=none
 # The Printing Manager (the comment above): the classic layer's own functions (classic_print.h), which keep the TPrint record in step with PrintCore
 PrOpen	darling	classic_print.c: the Printing Manager over PrintCore's print session	fn=classic_pr_Open
 PrClose	darling		fn=classic_pr_Close
@@ -1407,7 +1424,7 @@ CountADBs	darling		fn=classic_CountADBs ptrs=none
 GetIndADB	darling		fn=classic_GetIndADB ptrs=none
 GetADBInfo	darling		fn=classic_GetADBInfo ptrs=none
 SetADBInfo	darling		fn=classic_SetADBInfo ptrs=none
-modeswitch	classic	Mixed Mode goMixedModeTrap 0xAAFE: a JSR to a descriptor (classic_run.c, plan task C6-4)
+modeswitch	classic	Mixed Mode goMixedModeTrap 0xAAFE: a JSR to a descriptor (classic_run.c, plan task C6-4); a PowerPC record is called natively (GUESS C160)
 PBHOpenDenySync	darling		fn=classic_PBHOpenDenySync ptrs=ioNamePtr,ioBuffer
 PBExchangeFilesSync	darling		fn=classic_PBExchangeFilesSync ptrs=ioNamePtr
 PBHCopyFileSync	darling		fn=classic_PBHCopyFileSync ptrs=ioNamePtr

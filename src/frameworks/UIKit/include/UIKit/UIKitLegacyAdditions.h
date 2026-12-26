@@ -54,16 +54,17 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 @interface UISliderTick : NSObject <NSCopying>
-+ (instancetype)tickWithPosition:(float)position title:(nullable NSString *)title image:(nullable UIImage *)image;
++ (instancetype)tickWithPosition:(float)position title:(nullable NSString *)title image:(nullable UIImage *)image
+    NS_SWIFT_NAME(tick(position:title:image:));
 @property (nonatomic, readonly) float position;
 @property (nullable, nonatomic, copy) NSString *title;
 @property (nullable, nonatomic, copy) UIImage *image;
 @end
 
 @interface UISliderTrackConfiguration : NSObject <NSCopying>
-+ (instancetype)configurationWithTicks:(NSArray<UISliderTick *> *)ticks;
-+ (instancetype)configurationWithNumberOfTicks:(NSInteger)ticks;
-@property (nonatomic) BOOL allowsTickValuesOnly;
++ (instancetype)configurationWithTicks:(NSArray<UISliderTick *> *)ticks NS_SWIFT_NAME(configuration(ticks:));
++ (instancetype)configurationWithNumberOfTicks:(NSInteger)ticks NS_SWIFT_NAME(configuration(numberOfTicks:));
+@property (nonatomic) BOOL allowsTickValuesOnly; /* YES unless changed */
 @property (nonatomic) float neutralValue;
 @property (nonatomic) float minimumEnabledValue;
 @property (nonatomic) float maximumEnabledValue;
@@ -119,6 +120,7 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 @interface UIFont (UIKitSystemSizes)
+@property (class, nonatomic, readonly) CGFloat systemFontSize;
 @property (class, nonatomic, readonly) CGFloat labelFontSize;
 @property (class, nonatomic, readonly) CGFloat buttonFontSize;
 @property (class, nonatomic, readonly) CGFloat smallSystemFontSize;

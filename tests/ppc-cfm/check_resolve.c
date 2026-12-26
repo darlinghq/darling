@@ -407,6 +407,36 @@ static void test_symbol_failures(void)
 		find_sym(&g, "StdCLib", "write", PEF_SYMBOL_TVECT, 1, &a) == 0 && g.r.miss.reason == CFM_MISS_MEMORY);
 }
 
+static int fake_program_routine(void *ctx, const char *name, uint32_t *address)
+{
+	(void)ctx;
+	if (strcmp(name, "NewPtr") != 0 && strcmp(name, "InitGraf") != 0 && strcmp(name, "write") != 0)
+		return 0;
+	*address = 0x22220000u;
+	return 1;
+}
+
+/* A routine of the program's own (the Memory Manager of a classic 68k program's zone) comes before the bridge routines and the images, for
+   the routines of InterfaceLib only */
+static void test_program_routine(void)
+{
+	struct rig g;
+	uint32_t a = 0;
+
+	rig_init(&g);
+	g.host.program_routine = fake_program_routine;
+	CHECK("the program's own routine serves the import", find_sym(&g, "InterfaceLib", "NewPtr", PEF_SYMBOL_TVECT, 0, &a) == 1
+		&& g.f.lookup_calls == 0 && g.f.bridge_calls == 0 && a == TVECT_BASE && be32(g.f.tvect[0]) == 0x22220000u);
+	CHECK("also where there is a bridge routine", find_sym(&g, "InterfaceLib", "InitGraf", PEF_SYMBOL_TVECT, 0, &a) == 1
+		&& g.f.bridge_calls == 0 && be32(g.f.tvect[1]) == 0x22220000u);
+	rig_init(&g);
+	g.host.program_routine = fake_program_routine;
+	CHECK("a name it does not have goes on to the images", find_sym(&g, "InterfaceLib", "Gestalt", PEF_SYMBOL_CODE, 0, &a) == 1
+		&& a == 0x11110001u);
+	CHECK("a name of another library too", find_sym(&g, "StdCLib", "write", PEF_SYMBOL_TVECT, 0, &a) == 1
+		&& be32(g.f.tvect[0]) != 0x22220000u);
+}
+
 /* InterfaceLib has bridge routines and images: a bridged name comes from the host's bridge, ahead of the images, which
    are asked for any other name */
 static void test_bridge(void)
@@ -734,6 +764,7 @@ int main(void)
 	test_symbol_classes();
 	test_symbol_failures();
 	test_bridge();
+	test_program_routine();
 	test_adapters();
 	test_messages();
 	test_m68k();

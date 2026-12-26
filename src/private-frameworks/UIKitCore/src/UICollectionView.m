@@ -54,7 +54,8 @@
 @interface UICollectionView (CellTouches)
 - (BOOL)_cellShouldHighlight:(UICollectionViewCell *)cell;
 - (void)_cell:(UICollectionViewCell *)cell highlighted:(BOOL)highlighted;
-- (void)_cellTapped:(UICollectionViewCell *)cell;
+- (BOOL)_extendsSelectionWithModifiers:(UIKeyModifierFlags)flags;
+- (void)_cellClicked:(UICollectionViewCell *)cell modifiers:(UIKeyModifierFlags)flags;
 @end
 
 static UICollectionView *collectionOf(UIView *view)
@@ -72,6 +73,7 @@ static UICollectionView *collectionOf(UIView *view)
 	BOOL _selected;
 	BOOL _highlighted;
 	BOOL _tracking;
+	BOOL _inside;                 /* a Command or Shift click, not highlighted */
 }
 
 - (void)_cellInit
@@ -170,35 +172,36 @@ static UICollectionView *collectionOf(UIView *view)
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
 {
 	UICollectionView *collection = collectionOf(self);
-	_tracking = [collection _cellShouldHighlight:self];
+	_inside = [collection _extendsSelectionWithModifiers:[event modifierFlags]];
+	_tracking = !_inside && [collection _cellShouldHighlight:self];
 	if (_tracking)
 		[collection _cell:self highlighted:YES];
 }
 
 - (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
 {
-	if (!_tracking)
-		return;
 	BOOL inside = CGRectContainsPoint([self bounds], [[touches anyObject] locationInView:self]);
-	if (inside != _highlighted)
+	if (_tracking && inside != _highlighted)
 		[collectionOf(self) _cell:self highlighted:inside];
 }
 
 - (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
 {
-	if (!_tracking)
-		return;
-	_tracking = NO;
-	BOOL tapped = _highlighted;
 	UICollectionView *collection = collectionOf(self);
-	[collection _cell:self highlighted:NO];
+	BOOL tapped = _inside && CGRectContainsPoint([self bounds], [[touches anyObject] locationInView:self]);
+	_inside = NO;
+	if (_tracking) {
+		_tracking = NO;
+		tapped = _highlighted;
+		[collection _cell:self highlighted:NO];
+	}
 	if (tapped)
-		[collection _cellTapped:self];
+		[collection _cellClicked:self modifiers:[event modifierFlags]];
 }
 
 - (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
 {
-	_tracking = NO;
+	_tracking = _inside = NO;
 	[collectionOf(self) _cell:self highlighted:NO];
 }
 
@@ -265,6 +268,8 @@ static NSArray *viewKey(UICollectionElementCategory category, NSString *kind, NS
 	NSMutableDictionary<NSString *, Class> *_cellClasses;
 	NSMutableDictionary<NSArray *, Class> *_supplementaryClasses;
 	NSMutableArray<NSIndexPath *> *_selected;
+	/* The ends of the range that Shift extends. */
+	NSIndexPath *_anchor, *_rangeEnd;
 	BOOL _needsReload;
 	BOOL _needsPrepare;
 	BOOL _tiling;
@@ -549,6 +554,7 @@ static NSArray *viewKey(UICollectionElementCategory category, NSString *kind, NS
 - (void)reloadData
 {
 	_needsReload = YES;
+	_anchor = _rangeEnd = nil;
 	[_selected removeAllObjects];
 	[self setNeedsLayout];
 }
@@ -587,6 +593,27 @@ static NSArray *viewKey(UICollectionElementCategory category, NSString *kind, NS
 		return viewClass != nil ? [[viewClass alloc] initWithFrame:[attributes frame]] : nil;
 	}
 	}
+}
+
+/* A dimension uniform across siblings needs the size of every sibling, also of
+ * those that are not visible. */
+- (BOOL)_measureSiblings
+{
+	BOOL resized = NO;
+	for (NSIndexPath *path in [_layout _indexPathsToMeasure]) {
+		NSArray *key = viewKey(UICollectionElementCategoryCell, nil, path);
+		UICollectionViewLayoutAttributes *attributes = [_layout layoutAttributesForItemAtIndexPath:path];
+		if (_shown[key] != nil || attributes == nil)
+			continue;
+		UICollectionViewCell *cell = (UICollectionViewCell *)[self _newViewForAttributes:attributes];
+		[self _configureCell:cell atIndexPath:path];
+		CGSize size = [[cell preferredLayoutAttributesFittingAttributes:attributes] size];
+		if ([_layout _setPreferredSize:size forIndexPath:path])
+			resized = YES;
+		_shown[key] = cell;
+		[self _recycle:key];
+	}
+	return resized;
 }
 
 /* One pass over the visible elements; YES when a cell asked for another size. */
@@ -657,7 +684,7 @@ static NSArray *viewKey(UICollectionElementCategory category, NSString *kind, NS
 	[_backgroundView setFrame:[self bounds]];
 	[self _ensureLayout];
 	/* Self-sizing settles in a few passes. */
-	for (int pass = 0; pass < 3 && [self _tile]; pass++) {
+	for (int pass = 0; pass < 3 && ([self _tile] | [self _measureSiblings]); pass++) {
 		_needsPrepare = YES;
 		[self _ensureLayout];
 	}
@@ -792,7 +819,7 @@ static NSArray *viewKey(UICollectionElementCategory category, NSString *kind, NS
 - (BOOL)_cellShouldHighlight:(UICollectionViewCell *)cell
 {
 	NSIndexPath *path = [self indexPathForCell:cell];
-	if (path == nil || !_allowsSelection)
+	if (path == nil)
 		return NO;
 	if ([[self delegate] respondsToSelector:@selector(collectionView:shouldHighlightItemAtIndexPath:)])
 		return [[self delegate] collectionView:self shouldHighlightItemAtIndexPath:path];
@@ -821,35 +848,173 @@ static NSArray *viewKey(UICollectionElementCategory category, NSString *kind, NS
 		[delegate collectionView:self didDeselectItemAtIndexPath:path];
 }
 
-- (void)_cellTapped:(UICollectionViewCell *)cell
+/* QUIRK: in a list that selects several items, a click with Command or Shift adds to
+ * the selection (Command toggles an item, Shift takes a range) and is not
+ * highlighted.  Not documented.  Evidence: black-box observation of Mac Catalyst
+ * on macOS 26.7.3 (tier 2).  Test: tests/src/uikit_input_collection.m */
+- (BOOL)_extendsSelectionWithModifiers:(UIKeyModifierFlags)flags
+{
+	return _allowsSelection && _allowsMultipleSelection && ![self isEditing]
+		&& (flags & (UIKeyModifierCommand | UIKeyModifierShift)) != 0;
+}
+
+/* Asks the delegate, then selects.  Returns whether the item was selected. */
+- (BOOL)_userSelect:(NSIndexPath *)path
+{
+	id<UICollectionViewDelegate> delegate = [self delegate];
+	if ([delegate respondsToSelector:@selector(collectionView:shouldSelectItemAtIndexPath:)]
+	    && ![delegate collectionView:self shouldSelectItemAtIndexPath:path])
+		return NO;
+	[self _setItem:path selected:YES];
+	return YES;
+}
+
+- (void)_didSelect:(NSIndexPath *)path
+{
+	id<UICollectionViewDelegate> delegate = [self delegate];
+	if ([delegate respondsToSelector:@selector(collectionView:didSelectItemAtIndexPath:)])
+		[delegate collectionView:self didSelectItemAtIndexPath:path];
+}
+
+- (void)_primaryAction:(NSIndexPath *)path
+{
+	id<UICollectionViewDelegate> delegate = [self delegate];
+	if (![delegate respondsToSelector:@selector(collectionView:performPrimaryActionForItemAtIndexPath:)])
+		return;
+	/* An item can perform it unless the delegate says otherwise. */
+	if (![delegate respondsToSelector:@selector(collectionView:canPerformPrimaryActionForItemAtIndexPath:)]
+	    || [delegate collectionView:self canPerformPrimaryActionForItemAtIndexPath:path])
+		[delegate collectionView:self performPrimaryActionForItemAtIndexPath:path];
+}
+
+/* The selection becomes this item alone.
+ * QUIRK: what was selected, the item itself included, is deselected without
+ * asking shouldDeselectItemAtIndexPath.  Not documented.  Evidence: black-box
+ * observation of Mac Catalyst on macOS 26.7.3 (tier 2).
+ * Test: tests/src/uikit_input_collection.m */
+- (BOOL)_replaceSelection:(NSIndexPath *)path
+{
+	id<UICollectionViewDelegate> delegate = [self delegate];
+	if ([delegate respondsToSelector:@selector(collectionView:shouldSelectItemAtIndexPath:)]
+	    && ![delegate collectionView:self shouldSelectItemAtIndexPath:path])
+		return NO;
+	for (NSIndexPath *each in [_selected copy]) {
+		[self _setItem:each selected:NO];
+		if ([delegate respondsToSelector:@selector(collectionView:didDeselectItemAtIndexPath:)])
+			[delegate collectionView:self didDeselectItemAtIndexPath:each];
+	}
+	[self _setItem:path selected:YES];
+	_anchor = _rangeEnd = path;
+	return YES;
+}
+
+- (NSArray<NSIndexPath *> *)_itemsFrom:(NSIndexPath *)from to:(NSIndexPath *)to
+{
+	NSIndexPath *first = [from compare:to] == NSOrderedDescending ? to : from;
+	NSIndexPath *last = first == from ? to : from;
+	NSMutableArray *paths = [NSMutableArray array];
+	for (NSInteger section = [first section]; section <= [last section]; section++) {
+		NSInteger item = section == [first section] ? [first item] : 0;
+		NSInteger end = section == [last section] ? [last item] : [self numberOfItemsInSection:section] - 1;
+		for (; item <= end; item++)
+			[paths addObject:[NSIndexPath indexPathForItem:item inSection:section]];
+	}
+	return paths;
+}
+
+/* Shift selects from the anchor to path, in place of the range before. */
+- (void)_extendSelectionTo:(NSIndexPath *)path
+{
+	if (_anchor == nil)
+		_anchor = _rangeEnd = [_selected firstObject] ?: path;
+	NSArray *range = [self _itemsFrom:_anchor to:path];
+	NSArray *before = [self _itemsFrom:_anchor to:_rangeEnd ?: _anchor];
+	_rangeEnd = path;
+	for (NSIndexPath *each in range)
+		if (![_selected containsObject:each] && [self _userSelect:each])
+			[self _didSelect:each];
+	for (NSIndexPath *each in before)
+		if (![range containsObject:each] && [_selected containsObject:each])
+			[self _userDeselect:each];
+}
+
+- (void)_cellClicked:(UICollectionViewCell *)cell modifiers:(UIKeyModifierFlags)flags
 {
 	NSIndexPath *path = [self indexPathForCell:cell];
 	if (path == nil)
 		return;
-	id<UICollectionViewDelegate> delegate = [self delegate];
-	BOOL editing = [self isEditing];
-	BOOL multiple = editing ? [self allowsMultipleSelectionDuringEditing] : _allowsMultipleSelection;
-	if (editing && !multiple && ![self allowsSelectionDuringEditing])
-		return;
-	if (multiple && [_selected containsObject:path]) {
-		[self _userDeselect:path];
+	if ([self isEditing]) {
+		/* While editing, a tap toggles the item. */
+		BOOL multiple = [self allowsMultipleSelectionDuringEditing];
+		if (!multiple && ![self allowsSelectionDuringEditing])
+			return;
+		if (multiple && [_selected containsObject:path]) {
+			[self _userDeselect:path];
+			return;
+		}
+		if (!multiple)
+			for (NSIndexPath *each in [_selected copy])
+				if (![each isEqual:path])
+					[self _userDeselect:each];
+		if ([self _userSelect:path]) {
+			[self _didSelect:path];
+			UINibPerformSelectionSegue(cell);
+		}
 		return;
 	}
-	if ([delegate respondsToSelector:@selector(collectionView:shouldSelectItemAtIndexPath:)]
-	    && ![delegate collectionView:self shouldSelectItemAtIndexPath:path])
+	if (!_allowsSelection) {
+		/* Nothing is selected, but the primary action still runs. */
+		id<UICollectionViewDelegate> delegate = [self delegate];
+		if (![delegate respondsToSelector:@selector(collectionView:shouldSelectItemAtIndexPath:)]
+		    || [delegate collectionView:self shouldSelectItemAtIndexPath:path])
+			[self _primaryAction:path];
 		return;
-	if (!multiple)
-		for (NSIndexPath *each in [_selected copy])
-			if (![each isEqual:path])
-				[self _userDeselect:each];
-	[self _setItem:path selected:YES];
-	if (!editing && [delegate respondsToSelector:@selector(collectionView:canPerformPrimaryActionForItemAtIndexPath:)]
-	    && [delegate respondsToSelector:@selector(collectionView:performPrimaryActionForItemAtIndexPath:)]
-	    && [delegate collectionView:self canPerformPrimaryActionForItemAtIndexPath:path])
-		[delegate collectionView:self performPrimaryActionForItemAtIndexPath:path];
-	if ([delegate respondsToSelector:@selector(collectionView:didSelectItemAtIndexPath:)])
-		[delegate collectionView:self didSelectItemAtIndexPath:path];
+	}
+	if ([self _extendsSelectionWithModifiers:flags]) {
+		if (flags & UIKeyModifierShift) {
+			[self _extendSelectionTo:path];
+			return;
+		}
+		if ([_selected containsObject:path])
+			[self _userDeselect:path];
+		else if ([self _userSelect:path])
+			[self _didSelect:path];
+		_anchor = _rangeEnd = path;
+		return;
+	}
+	if (![self _replaceSelection:path])
+		return;
+	if ([self selectionFollowsFocus])
+		[[UIFocusSystem focusSystemForEnvironment:self] requestFocusUpdateToEnvironment:cell];
+	[self _didSelect:path];
+	[self _primaryAction:path];
 	UINibPerformSelectionSegue(cell);
+}
+
+/* The focus moved to the cell of a view whose selection follows it. */
+- (void)_cellFocused:(UICollectionViewCell *)cell
+{
+	NSIndexPath *path = [self indexPathForCell:cell];
+	if (path == nil || !_allowsSelection || [_selected isEqualToArray:@[ path ]])
+		return;
+	if ([self _replaceSelection:path])
+		[self _didSelect:path];
+}
+
+/* The cell that Shift and an arrow key move from. */
+- (UICollectionViewCell *)_rangeEndCell
+{
+	return _rangeEnd != nil ? [self cellForItemAtIndexPath:_rangeEnd] : nil;
+}
+
+- (void)_extendSelectionToCell:(UICollectionViewCell *)cell
+{
+	NSIndexPath *path = [self indexPathForCell:cell];
+	if (path == nil)
+		return;
+	[self _extendSelectionTo:path];
+	[self scrollToItemAtIndexPath:path atScrollPosition:UICollectionViewScrollPositionNone animated:NO];
+	[self scrollRectToVisible:[cell frame] animated:NO];
 }
 
 #pragma mark Updates
@@ -930,6 +1095,7 @@ static NSIndexSet *itemsOfSection(NSArray<NSIndexPath *> *paths, NSInteger secti
 		[selected addObject:[NSIndexPath indexPathForItem:shiftedIndex([path item], removed, added) inSection:section]];
 	}
 	_selected = selected;
+	_anchor = _rangeEnd = nil;
 	NSMutableArray<UICollectionViewUpdateItem *> *updates = [NSMutableArray array];
 	for (NSIndexPath *path in _deletedItems)
 		[updates addObject:[[UICollectionViewUpdateItem alloc] _initWithBefore:path after:nil action:UICollectionUpdateActionDelete]];

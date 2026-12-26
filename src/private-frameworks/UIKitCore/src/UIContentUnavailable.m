@@ -17,7 +17,8 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 /* The empty, loading and search states shown in place of content: the image,
- * texts and buttons centred in a column.  Spacing and fonts are Darling's. */
+ * texts and buttons centred in a column.  The defaults were read with public API on macOS 26.7.3 (Mac Catalyst).
+ * Known difference: there, updating a loading configuration for a state removes its text. */
 #import "UIKitPrivate.h"
 #import <UIKit/UIContentUnavailable.h>
 #import <UIKit/UIViewExtras.h>
@@ -177,26 +178,32 @@ typedef NS_ENUM(NSInteger, DarlingUnavailableKind) {
 	if ((self = [super init])) {
 		_kind = kind;
 		_imageProperties = [[UIContentUnavailableImageProperties alloc] init];
+		_imageProperties.tintColor = [UIColor secondaryLabelColor];
+		_imageProperties.preferredSymbolConfiguration = [UIImageSymbolConfiguration configurationWithPointSize:48];
 		_textProperties = [[UIContentUnavailableTextProperties alloc] init];
 		_textProperties.font = [UIFont boldSystemFontOfSize:22];
 		_textProperties.color = [UIColor labelColor];
+		_textProperties.lineBreakMode = NSLineBreakByTruncatingTail;
 		_secondaryTextProperties = [[UIContentUnavailableTextProperties alloc] init];
 		_secondaryTextProperties.font = [UIFont systemFontOfSize:15];
 		_secondaryTextProperties.color = [UIColor secondaryLabelColor];
+		_secondaryTextProperties.lineBreakMode = NSLineBreakByTruncatingTail;
 		_buttonProperties = [[UIContentUnavailableButtonProperties alloc] init];
 		_secondaryButtonProperties = [[UIContentUnavailableButtonProperties alloc] init];
 		_button = [UIButtonConfiguration plainButtonConfiguration];
 		_secondaryButton = [UIButtonConfiguration plainButtonConfiguration];
 		_background = [UIBackgroundConfiguration clearConfiguration];
-		_axesPreservingSuperviewLayoutMargins = UIAxisBoth;
-		_directionalLayoutMargins = (NSDirectionalEdgeInsets){ 20, 20, 20, 20 };
-		_imageToTextPadding = 12;
-		_textToSecondaryTextPadding = 6;
-		_textToButtonPadding = 16;
-		_buttonToSecondaryButtonPadding = 6;
+		_axesPreservingSuperviewLayoutMargins = UIAxisHorizontal;
+		_directionalLayoutMargins = (NSDirectionalEdgeInsets){ 16, 32, 16, 32 };
+		_imageToTextPadding = 15;
+		_textToSecondaryTextPadding = 3;
+		_textToButtonPadding = 20;
+		_buttonToSecondaryButtonPadding = 15;
 	}
 	return self;
 }
+
+- (NSInteger)darlingKind { return _kind; }
 
 + (instancetype)emptyConfiguration { return [[self alloc] _initWithKind:DarlingUnavailableEmpty]; }
 
@@ -206,6 +213,8 @@ typedef NS_ENUM(NSInteger, DarlingUnavailableKind) {
 	configuration.text = @"Loading...";
 	configuration.textProperties.color = [UIColor secondaryLabelColor];
 	configuration.textProperties.font = [UIFont systemFontOfSize:15];
+	configuration.imageProperties.preferredSymbolConfiguration = [UIImageSymbolConfiguration configurationWithPointSize:32];
+	configuration.imageToTextPadding = 8;
 	return configuration;
 }
 
@@ -213,7 +222,6 @@ typedef NS_ENUM(NSInteger, DarlingUnavailableKind) {
 {
 	UIContentUnavailableConfiguration *configuration = [[self alloc] _initWithKind:DarlingUnavailableSearch];
 	configuration.image = [UIImage systemImageNamed:@"magnifyingglass"];
-	configuration.imageProperties.tintColor = [UIColor secondaryLabelColor];
 	configuration.text = @"No Results";
 	configuration.secondaryText = @"Check the spelling or try a new search.";
 	return configuration;
@@ -222,6 +230,7 @@ typedef NS_ENUM(NSInteger, DarlingUnavailableKind) {
 - (id)copyWithZone:(NSZone *)zone
 {
 	UIContentUnavailableConfiguration *copy = [[[self class] allocWithZone:zone] _initWithKind:_kind];
+	copy->_darlingValue = _darlingValue;
 	copy->_image = _image;
 	copy->_imageProperties = [_imageProperties copy];
 	copy->_text = [_text copy];
@@ -250,17 +259,8 @@ typedef NS_ENUM(NSInteger, DarlingUnavailableKind) {
 	return [[UIContentUnavailableView alloc] initWithConfiguration:self];
 }
 
-/* A search configuration names what was searched for. */
-- (instancetype)updatedConfigurationForState:(id)state
-{
-	UIContentUnavailableConfiguration *copy = [self copy];
-	if (_kind == DarlingUnavailableSearch && [state respondsToSelector:@selector(searchText)]) {
-		NSString *searched = [state searchText];
-		if ([searched length] > 0)
-			copy.text = [NSString stringWithFormat:@"No Results for \"%@\"", searched];
-	}
-	return copy;
-}
+/* The search text of a state does not change the texts, on macOS either. */
+- (instancetype)updatedConfigurationForState:(id)state { return [self copy]; }
 
 + (BOOL)supportsSecureCoding { return YES; }
 

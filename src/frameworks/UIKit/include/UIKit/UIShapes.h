@@ -67,6 +67,8 @@ typedef NS_ENUM(NSInteger, UICornerCurve) {
 @end
 
 @interface UIShapeResolutionContext : NSObject
+/* For UIShape.ResolutionContext in Swift, which can be given another shape. */
++ (instancetype)darlingContextWithContentShape:(UIResolvedShape *)shape;
 @property (nonatomic, readonly) UIResolvedShape *contentShape;
 - (instancetype)init NS_UNAVAILABLE;
 + (instancetype)new NS_UNAVAILABLE;

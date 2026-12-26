@@ -508,13 +508,6 @@ static char UISlider_preferredBehavioralStyle_key;
 
 @implementation UILabel (UIKitAdditions)
 
-static char UILabel_shadowColor_key;
-- (UIColor *)shadowColor { return objc_getAssociatedObject(self, &UILabel_shadowColor_key); }
-- (void)setShadowColor:(UIColor *)value
-{
-	objc_setAssociatedObject(self, &UILabel_shadowColor_key, value, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-}
-
 static char UILabel_preferredVibrancy_key;
 - (UILabelVibrancy)preferredVibrancy
 {
@@ -524,17 +517,6 @@ static char UILabel_preferredVibrancy_key;
 - (void)setPreferredVibrancy:(UILabelVibrancy)value
 {
 	objc_setAssociatedObject(self, &UILabel_preferredVibrancy_key, @(value), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-}
-
-static char UILabel_adjustsFontSizeToFitWidth_key;
-- (BOOL)adjustsFontSizeToFitWidth
-{
-	NSNumber *value = objc_getAssociatedObject(self, &UILabel_adjustsFontSizeToFitWidth_key);
-	return value != nil ? (BOOL)value.boolValue : NO;
-}
-- (void)setAdjustsFontSizeToFitWidth:(BOOL)value
-{
-	objc_setAssociatedObject(self, &UILabel_adjustsFontSizeToFitWidth_key, @(value), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 static char UILabel_allowsDefaultTighteningForTruncation_key;
@@ -590,22 +572,6 @@ static char UILabel_adjustsLetterSpacingToFitWidth_key;
 - (void)setAdjustsLetterSpacingToFitWidth:(BOOL)value
 {
 	objc_setAssociatedObject(self, &UILabel_adjustsLetterSpacingToFitWidth_key, @(value), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-}
-
-/* The string is drawn with the label's own attributes; the run attributes are
- * kept and returned as long as the text is unchanged. */
-static char attributedTextKey;
-- (NSAttributedString *)attributedText
-{
-	NSAttributedString *stored = objc_getAssociatedObject(self, &attributedTextKey);
-	if (stored != nil && [stored.string isEqualToString:self.text ?: @""])
-		return stored;
-	return self.text != nil ? [[NSAttributedString alloc] initWithString:self.text] : nil;
-}
-- (void)setAttributedText:(NSAttributedString *)text
-{
-	objc_setAssociatedObject(self, &attributedTextKey, text, OBJC_ASSOCIATION_COPY_NONATOMIC);
-	self.text = text.string;
 }
 
 @end

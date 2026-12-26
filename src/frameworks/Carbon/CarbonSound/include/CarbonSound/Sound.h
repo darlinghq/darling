@@ -21,9 +21,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define _CARBONSOUND_SOUND_H
 
 #include <CoreServices/MacTypes.h>
-#include <CarbonCore/MacErrors.h>
-#include <CarbonCore/Components.h>
-#include <CarbonCore/FixMath.h>
+#include <CoreServices/CoreServices.h>
 #include <HIToolbox/Dialogs.h>
 
 #ifdef __cplusplus

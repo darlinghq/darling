@@ -805,9 +805,12 @@ short StdTxMeas(short byteCount, const void *textAddr, Point *numer, Point *deno
 }
 
 // Text in a map of fewer than 16 bits per pixel, which no Quartz context draws into: the line is drawn into a 32-bit bitmap of its
-// own, and the pixels that the glyphs cover by half or more are painted in the foreground color (the look of a bitmap font: no
-// intermediate colors in a map with a color table); in the copy and pattern copy modes the box of the text is first erased with the
-// background color (Imaging With QuickDraw, "Text Transfer Modes": srcCopy draws the background, srcOr only the glyphs).
+// own, and the pixels that the glyphs cover by half or more are the glyph (the look of a bitmap font: no intermediate colors in a map
+// with a color table); in the copy and pattern copy modes the box of the text is first erased with the background color (Imaging With
+// QuickDraw, "Text Transfer Modes": srcCopy draws the background, srcOr only the glyphs). The other Boolean source modes act on the
+// glyph as on a black source pixel and on the rest of the box as on a white one (Imaging With QuickDraw, Table 4-1): srcXor inverts
+// the glyph and srcBic paints it in the background color; notSrcCopy paints the glyph in the background color and the rest of the box
+// in the foreground color, and notSrcOr, notSrcXor and notSrcBic paint, invert and erase the rest of the box and leave the glyph.
 static void draw_text_indexed(struct QDPort *p, CTLineRef line, CGFloat ascent, CGFloat descent, double width, int penX, double background)
 {
 	int w = (int) width + 3, h = (int) (ascent + descent) + 3, baseRow = h - ((int) descent + 2);
@@ -834,11 +837,38 @@ static void draw_text_indexed(struct QDPort *p, CTLineRef line, CGFloat ascent, 
 	draw_glyph_line(line, ctx);
 	CGContextRelease(ctx);
 	int left = penX - 1, top = p->penLoc.v - baseRow;
-	if (p->txMode == kQDSrcCopy || p->txMode == kQDPatCopy) {
-		int above = (int) (p->penLoc.v - ascent);
-		QDPortPlotArea(p, penX, above, (int) ceil(background), (int) ceil(p->penLoc.v + descent) - above, NULL, 0, 0, p->bkColor);
+	int above = (int) (p->penLoc.v - ascent), below = (int) ceil(p->penLoc.v + descent);
+	if (p->txMode >= notSrcCopy && p->txMode <= notSrcBic) {
+		// the box of the text: the background width of the line (its advance), or the line's own width for the later pieces of a
+		// line drawn a character at a time
+		int boxWidth = (int) ceil(background > 0 ? background : width);
+		if (p->txMode == notSrcCopy) {
+			QDPortPlotArea(p, penX, above, boxWidth, below - above, NULL, 0, 0, p->fgColor);
+			QDPortPlotArea(p, left, top, w, h, bits + 3, 4, w * 4, p->bkColor);
+		} else {
+			for (int y = above; y < below; y++)
+				for (int x = penX; x < penX + boxWidth; x++) {
+					int col = x - left, row = y - top;
+					if (col >= 0 && col < w && row >= 0 && row < h && bits[((size_t) row * w + col) * 4 + 3] >= 128)
+						continue;
+					if (p->txMode == notSrcXor)
+						QDPortInvert(p, x, y);
+					else
+						QDPortPlot(p, x, y, p->txMode == notSrcOr ? p->fgColor : p->bkColor);
+				}
+		}
+		free(bits);
+		return;
 	}
-	QDPortPlotArea(p, left, top, w, h, bits + 3, 4, w * 4, p->fgColor);
+	if (p->txMode == kQDSrcCopy || p->txMode == kQDPatCopy)
+		QDPortPlotArea(p, penX, above, (int) ceil(background), below - above, NULL, 0, 0, p->bkColor);
+	if (p->txMode == srcXor) {
+		for (int row = 0; row < h; row++)
+			for (int col = 0; col < w; col++)
+				if (bits[((size_t) row * w + col) * 4 + 3] >= 128)
+					QDPortInvert(p, left + col, top + row);
+	} else
+		QDPortPlotArea(p, left, top, w, h, bits + 3, 4, w * 4, p->txMode == srcBic ? p->bkColor : p->fgColor);
 	free(bits);
 }
 
@@ -880,7 +910,7 @@ static void draw_bitmap_text(struct QDPort *p, const struct QDBitmapFont *f, con
 	}
 }
 
-static void draw_text(struct QDPort *p, const void *text, short byteCount, short advance)
+static void draw_text_pixels(struct QDPort *p, const void *text, short byteCount, short advance)
 {
 	// the place the text can be drawn in (the pen location on the baseline, the glyphs above it and below): what the program wrote into the
 	// screen's memory there comes first
@@ -920,9 +950,11 @@ static void draw_text(struct QDPort *p, const void *text, short byteCount, short
 	if (QDBeginCGContextIn((CGrafPtr) gCurrentPort, &ctx, &box) != noErr || !ctx)
 		return;
 	CGFloat fg[4] = { p->fgColor.red / 65535.0, p->fgColor.green / 65535.0, p->fgColor.blue / 65535.0, 1 };
+	const RGBColor *glyph = p->txMode == notSrcCopy || p->txMode == srcBic ? &p->bkColor : &p->fgColor;
+	CGFloat bk[4] = { p->bkColor.red / 65535.0, p->bkColor.green / 65535.0, p->bkColor.blue / 65535.0, 1 };
 	double offset = 0;
 	for (int i = 0; i < pieces; i++) {
-		CTLineRef line = create_line(p, text, (short) i, length, &p->fgColor);
+		CTLineRef line = create_line(p, text, (short) i, length, glyph);
 		if (!line)
 			continue;
 		CGFloat ascent, descent;
@@ -938,11 +970,14 @@ static void draw_text(struct QDPort *p, const void *text, short byteCount, short
 		Rect clip = p->clipRect;
 		if (p->clipRgn || p->clipIsRect)
 			CGContextClipToRect(ctx, CGRectMake(clip.left, clip.top, clip.right - clip.left, clip.bottom - clip.top));
-		if (i == 0 && (p->txMode == kQDSrcCopy || p->txMode == kQDPatCopy)) {
-			CGContextSetRGBFillColor(ctx, p->bkColor.red / 65535.0, p->bkColor.green / 65535.0, p->bkColor.blue / 65535.0, 1);
+		if (i == 0 && (p->txMode == kQDSrcCopy || p->txMode == kQDPatCopy || p->txMode == notSrcCopy)) {
+			CGContextSetRGBFillColor(ctx, p->txMode == notSrcCopy ? fg[0] : bk[0], p->txMode == notSrcCopy ? fg[1] : bk[1],
+					p->txMode == notSrcCopy ? fg[2] : bk[2], 1);
 			CGContextFillRect(ctx, CGRectMake(p->penLoc.h, p->penLoc.v - ascent, pieces == 1 ? width : advance, ascent + descent));
 		}
-		CGContextSetRGBFillColor(ctx, fg[0], fg[1], fg[2], 1);   // the glyphs are filled with the foreground color
+		// the glyphs are filled with the foreground color; notSrcCopy, which swaps the colors (Imaging With QuickDraw, Table 4-1), and
+		// srcBic fill them with the background color
+		CGContextSetRGBFillColor(ctx, glyph->red / 65535.0, glyph->green / 65535.0, glyph->blue / 65535.0, 1);
 		CGContextSetTextMatrix(ctx, CGAffineTransformMakeScale(1, -1));
 		CGContextSetTextPosition(ctx, p->penLoc.h + floor(offset + 0.5), p->penLoc.v);
 		draw_glyph_line(line, ctx);
@@ -952,6 +987,13 @@ static void draw_text(struct QDPort *p, const void *text, short byteCount, short
 			offset += width + extra_of(extras, ((const unsigned char *) text)[i]);
 	}
 	QDEndCGContext((CGrafPtr) gCurrentPort, &ctx);
+}
+
+static void draw_text(struct QDPort *p, const void *text, short byteCount, short advance)
+{
+	QDScreenDrawingBegin();
+	draw_text_pixels(p, text, byteCount, advance);
+	QDScreenDrawingEnd();
 }
 
 // The standard text procedure: draws the text at the pen location and moves the pen by the width that the measuring procedure of
