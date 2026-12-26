@@ -134,7 +134,7 @@ static uint64_t pick_slide(const struct macho_arch *arch, const struct mh64 *mh,
 	if (lo == ~0ull) return 0;
 	lo &= ~(arch->page - 1);
 	uint64_t span = (hi - lo + 0x3fffffffull) & ~0x3fffffffull; /* 1 GiB steps */
-	if (arch->big_endian) {
+	if (arch->guest_hi <= 0x100000000ull) {
 		const uint64_t step = 0x01000000ull; /* 16 MiB steps fit multiple dylibs below the stack */
 		span = (hi - lo + step - 1) & ~(step - 1);
 	}
