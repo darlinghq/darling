@@ -50,12 +50,30 @@ static void reportError(NSError **error, int code)
 
 @end
 
-@interface SKManager : NSObject
+// Minimal stub superclass and unpopulated disk set; SKManager does not track a live disk set.
+@interface SKBaseManager : NSObject
+@end
+
+@implementation SKBaseManager
+@end
+
+@interface SKManager : SKBaseManager {
+@public
+    NSMutableSet *allDisks;
+}
 + (instancetype)sharedManager;
 - (SKDisk *)diskForPath:(NSString *)path;
 @end
 
 @implementation SKManager
+
+- (instancetype)init
+{
+    self = [super init];
+    if (self)
+        allDisks = [[NSMutableSet alloc] init];
+    return self;
+}
 
 + (instancetype)sharedManager
 {
@@ -209,4 +227,77 @@ static void reportError(NSError **error, int code)
     }
 }
 
+@end
+
+// Minimal stub classes matching the runtime class hierarchy; methods and properties are not implemented.
+@interface SKAPFSContainerDisk : SKDisk
+@end
+
+@implementation SKAPFSContainerDisk
+@end
+
+@interface SKAPFSDisk : SKDisk
+@end
+
+@implementation SKAPFSDisk
+@end
+
+@interface SKAPFSStoreDisk : SKDisk
+@end
+
+@implementation SKAPFSStoreDisk
+@end
+
+@interface SKBindableDisk : NSObject
+@end
+
+@implementation SKBindableDisk
+@end
+
+@interface SKCSDisk : SKDisk
+@end
+
+@implementation SKCSDisk
+@end
+
+@interface SKCSLVGDisk : SKDisk
+@end
+
+@implementation SKCSLVGDisk
+@end
+
+@interface SKDiskImageCreateParams : NSObject
+@end
+
+@implementation SKDiskImageCreateParams
+@end
+
+@interface SKDiskImageResizeLimitsParams : NSObject
+@end
+
+@implementation SKDiskImageResizeLimitsParams
+@end
+
+@interface SKDiskImageResizeParams : NSObject
+@end
+
+@implementation SKDiskImageResizeParams
+@end
+
+@interface SKMountParams : NSObject <NSCopying>
+@end
+
+@implementation SKMountParams
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    return [[[self class] allocWithZone:zone] init];
+}
+
+@end
+
+@interface SKRAIDDisk : SKDisk
+@end
+
+@implementation SKRAIDDisk
 @end
