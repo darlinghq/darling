@@ -24,9 +24,12 @@ unsigned DarlingPDFGeometryGeneration;
     return [self displayMode] == kPDFDisplaySinglePageContinuous && [self displayDirection] == kPDFDisplayDirectionHorizontal;
 }
 
+// Observed on macOS 26.7.3: one below the other, a single page has one column only. GUESS: also as a book.
 - (BOOL)_darlingIsTwoUp
 {
-    return [self displayMode] == kPDFDisplayTwoUp || [self displayMode] == kPDFDisplayTwoUpContinuous;
+    if ([self displayMode] == kPDFDisplayTwoUpContinuous)
+        return [[self document] pageCount] > 1;
+    return [self displayMode] == kPDFDisplayTwoUp;
 }
 
 - (NSEdgeInsets)_darlingBreakMargins

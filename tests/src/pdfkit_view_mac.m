@@ -1,7 +1,8 @@
 // CFLAGS: -fno-objc-arc -framework Foundation -framework AppKit -framework CoreGraphics -framework PDFKit -lobjc
 // Guest test for where a PDFView has its pages and how it scrolls them. The numbers are Mac numbers: observed on macOS
 // 26.7.3 (x86_64) with public calls, a PDF view of 500 x 600. Places are compared in the document view's coordinates,
-// which do not depend on the width of a scroller. Needs a display server.
+// which do not depend on the width of a scroller. What is marked "calculated" or "Darling's own" was not observed.
+// Needs a display server.
 #import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
 #import <PDFKit/PDFKit.h>
@@ -53,7 +54,7 @@ static NSRect placeOf(NSUInteger index)
     return [[view documentView] convertRect:box fromView:view];
 }
 
-#define PLACE(i, px, py) do { NSRect r = placeOf(i); NEAR(r.origin.x, px, 0.6); NEAR(r.origin.y, py, 0.01); } while (0)
+#define PLACE(i, px, py) do { NSRect r = placeOf(i); NEAR(r.origin.x, px, 0.01); NEAR(r.origin.y, py, 0.01); } while (0)
 
 static void checkScrollers(int line, BOOL horizontal, BOOL vertical)
 {
@@ -91,13 +92,13 @@ int main(void)
         CHECK([scroll superview] == view && NSEqualRects([scroll frame], [view bounds]));
         CHECK([scroll documentView] == [view documentView] && ![[view documentView] isFlipped]);
         CHECK([scroll allowsMagnification] && ![scroll autohidesScrollers]);
-        CHECK([scroll scrollerStyle] == [NSScroller preferredScrollerStyle]);
+        CHECK([scroll scrollerStyle] == [NSScroller preferredScrollerStyle]); // Darling's own: macOS's was not printed
         NEAR([scroll magnification], 1.0, 0.0001);
         NEAR([[view documentView] frame].size.width, 418, 0.01);
         NEAR([[view documentView] frame].size.height, 1279, 0.01);
         SCROLLERS(NO, YES);
         // smaller than what is visible across: centred
-        NEAR(centre().x, 209, 1);
+        NEAR(centre().x, 209, 1); // calculated: half of 418
         // rows stand on each other from the bottom at their own heights
         PLACE(0, 109, 973.75);
         PLACE(1, 4, 714.25);
@@ -114,7 +115,7 @@ int main(void)
         SCROLLERS(NO, NO);
         [view setScaleFactor:1.0];
 
-        // the top of the page's row comes to the top: 709.5 + 259.5
+        // the top of the page's row comes to the top; calculated: 709.5 + 259.5
         [view goToPage:[three pageAtIndex:1]];
         NEAR(NSMaxY([[scroll contentView] bounds]), 969, 1);
         [view goToPage:first];
@@ -133,7 +134,7 @@ int main(void)
         [view setDisplayMode:kPDFDisplayTwoUp];
         SCROLLERS(YES, NO);
         PLACE(0, 8, 9.5);
-        PLACE(1, 216, 34.5); // macOS: 215.5
+        PLACE(1, 216, 34.5); // calculated; macOS: 215.5
         NEAR([view scaleFactorForSizeToFit], 500.0 / 634.0, 0.0001);
 
         // two up continuous, both pages of a row stand on one line
@@ -154,7 +155,51 @@ int main(void)
         NEAR([view scaleFactor], 500.0 / 620.0, 0.0001);
         SCROLLERS(NO, YES);
         [view setDisplayMode:kPDFDisplaySinglePage];
-        NEAR([view scaleFactor], 600.0 / 811.0, 0.0001);
+        NEAR([view scaleFactor], 600.0 / 811.0, 0.0001); // calculated: auto scaling was observed in one mode only
+
+        // two up continuous, one page: one column
+        [view setDisplayMode:kPDFDisplayTwoUpContinuous];
+        NEAR([[view documentView] frame].size.width, 620, 0.01);
+        NEAR([[view documentView] frame].size.height, 802, 0.01);
+        PLACE(0, 4, 4.75);
+        NEAR([view scaleFactorForSizeToFit], 500.0 / 620.0, 0.0001);
+
+        // outside the continuous modes a page taller than the view starts at the page's top: 9.5 + 792
+        [view setAutoScales:NO];
+        [view setScaleFactor:1.0];
+        [view setDisplayMode:kPDFDisplaySinglePage];
+        NEAR(NSMaxY([[scrollView() contentView] bounds]), 801.5, 1);
+        [view setScaleFactor:2.0];
+        NEAR([[scrollView() contentView] bounds].origin.y, 364, 1.5); // Darling's scroller is 2 points thinner
+        [view setScaleFactor:1.0];
+
+        // a view that is resized keeps the origin of what is visible, although auto scaling changes the scale with it
+        [view setDisplayMode:kPDFDisplaySinglePageContinuous];
+        [view setAutoScales:YES];
+        [view setDocument:makeDocument(1)];
+        [view setFrameSize:NSMakeSize(300, 200)];
+        NEAR([view scaleFactor], 300.0 / 620.0, 0.0001);
+        NEAR([[scrollView() contentView] bounds].origin.y, 57.867, 1);
+        [view setFrameSize:NSMakeSize(500, 600)];
+        [view setAutoScales:NO];
+        [view setScaleFactor:1.0];
+        [view setDocument:three];
+        [view setDisplayMode:kPDFDisplaySinglePage];
+        [view goToPage:[three pageAtIndex:2]];
+        [view setScaleFactor:2.0];
+        NEAR([[scrollView() contentView] bounds].origin.y, 259, 1);
+        [view setDisplayMode:kPDFDisplaySinglePageContinuous];
+        [view setAutoScales:YES];
+        NEAR([[scrollView() contentView] bounds].origin.y, 312.664, 1.2);
+        [view setFrameSize:NSMakeSize(300, 200)];
+        NEAR([[scrollView() contentView] bounds].origin.y, 313.5, 1.2);
+
+        [view setDocument:nil];
+        NEAR([view scaleFactor], 1.0, 0.0001);
+        [view setAutoScales:NO];
+        [view setScaleFactor:2.0];
+        [view setDocument:[[[PDFDocument alloc] init] autorelease]];
+        NEAR([view scaleFactor], 2.0, 0.0001); // Darling's own
     }
 
     if (g_failures > 0) {

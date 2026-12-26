@@ -3,8 +3,8 @@
 // The scroll view a PDFView holds its document view in. As observed on macOS 26.7.3 (x86_64), values only: it is a
 // direct subview that fills the PDF view, scales by its magnification with the document view's frame unscaled and not
 // flipped, does not hide its scrollers itself but has one only while the document is larger than the PDF view in that
-// direction, centres a document smaller than what is visible, and keeps the centre of what is visible when the scale
-// changes. macOS's scrollers took 17 points; their style was not printed, so the system's preferred one is used.
+// direction, centres a document smaller than what is visible, keeps the centre of what is visible when the scale
+// changes and its origin when the view's size does. macOS's scrollers took 17 points; their style was not printed, so the system's preferred one is used.
 // Test: tests/src/pdfkit_view_mac.m
 
 #import "PDFViewInternal.h"
@@ -66,7 +66,7 @@
     return [super initWithFrame:NSZeroRect];
 }
 
-- (void)darlingShowInBounds:(NSRect)bounds scale:(CGFloat)scale anchor:(NSPoint)anchor centreX:(BOOL)x centreY:(BOOL)y
+- (void)darlingShowInBounds:(NSRect)bounds scale:(CGFloat)scale anchor:(NSPoint)anchor at:(NSPoint)fraction
 {
     if (!NSEqualRects([self frame], bounds))
         [self setFrame:bounds];
@@ -81,7 +81,7 @@
     NSSize visible = NSMakeSize(frame.width / scale, frame.height / scale);
     if (visible.width > 0 && visible.height > 0)
         [clip setBoundsSize:visible];
-    NSPoint origin = NSMakePoint(anchor.x - (x ? visible.width * 0.5 : 0), anchor.y - visible.height * (y ? 0.5 : 1));
+    NSPoint origin = NSMakePoint(anchor.x - visible.width * fraction.x, anchor.y - visible.height * fraction.y);
     [clip setBoundsOrigin:[clip constrainScrollPoint:origin]];
     [self reflectScrolledClipView:clip];
 }

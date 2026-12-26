@@ -307,13 +307,16 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
         [state->scrollView setDocumentView:_documentView];
     }
     NSScrollView *scroll = state->scrollView;
-    // What stays: the top left of what is visible, or its centre when the scale changes. Heights from the top of the
-    // document, whose height may change.
+    // What stays: the top left of what is visible; its centre when the scale changes; its origin when the view's size
+    // does, also if the scale changes with it (observed on macOS 26.7.3). Heights from the top of the document, whose
+    // height may change.
     NSRect visible = [[scroll contentView] bounds];
-    BOOL rescaled = state->shownScale > 0 && fabs(state->shownScale - _scaleFactor) > 1e-9;
-    BOOL centreX = rescaled, centreY = rescaled;
+    BOOL resized = state->shownScale > 0 && !NSEqualSizes(state->shownSize, [self bounds].size);
+    BOOL rescaled = !resized && state->shownScale > 0 && fabs(state->shownScale - _scaleFactor) > 1e-9;
+    NSPoint at = rescaled ? NSMakePoint(0.5, 0.5) : NSMakePoint(0, resized ? 0 : 1);
     CGFloat x = rescaled ? NSMidX(visible) : visible.origin.x;
-    CGFloat fromTop = [_documentView frame].size.height - (rescaled ? NSMidY(visible) : NSMaxY(visible));
+    CGFloat y = rescaled ? NSMidY(visible) : resized ? NSMinY(visible) : NSMaxY(visible);
+    CGFloat fromTop = [_documentView frame].size.height - y;
     NSSize size = [self _darlingDocumentSize];
     NSRect frame = NSMakeRect(0, 0, size.width, size.height);
     if (!NSEqualRects([_documentView frame], frame))
@@ -326,21 +329,29 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
     if (state->shownPage != _currentPage && index != NSNotFound) {
         // Observed on macOS 26.7.3: the top of the page's row comes to the top; across, it stays where it was.
         NSRect row = [self _darlingRowRectInDocument:index];
-        fromTop = size.height - NSMaxY(row);
-        centreY = NO;
+        CGFloat top = NSMaxY(row);
+        // A row shown alone has room above the page, which a page taller than the view starts below.
+        if (![self _darlingIsContinuous]) {
+            NSRect page = [self _darlingPageRectInDocument:index];
+            if (page.size.height * _scaleFactor > [self bounds].size.height)
+                top = NSMaxY(page);
+        }
+        fromTop = size.height - top;
+        at.y = 1;
         if (state->shownScale == 0 || [self _darlingIsHorizontal]) {
             x = row.origin.x;
-            centreX = NO;
+            at.x = 0;
         }
         state->shownPage = _currentPage;
     }
     [(DarlingPDFScrollView *)scroll darlingShowInBounds:[self bounds]
                                                   scale:_scaleFactor
                                                  anchor:NSMakePoint(x, size.height - fromTop)
-                                                centreX:centreX
-                                                centreY:centreY];
-    if ([self bounds].size.width > 0 && [self bounds].size.height > 0)
+                                                     at:at];
+    if ([self bounds].size.width > 0 && [self bounds].size.height > 0) {
         state->shownScale = _scaleFactor;
+        state->shownSize = [self bounds].size;
+    }
     [_documentView setNeedsDisplay:YES];
     state->layingOut = NO;
 }
@@ -434,6 +445,9 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
     [oldPage release];
     [oldSel release];
     [self _updateAutoScale];
+    // Observed on macOS 26.7.3: an auto scaling view whose document is taken away goes back to 1.
+    if (_document == nil && _autoScales)
+        [self _applyScale:1.0];
     [self setNeedsDisplay:YES];
     [self _darlingSyncAnnotationController];
     [self _postNotification:PDFViewDocumentChangedNotification];
@@ -618,7 +632,8 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
 }
 
 // Observed on macOS 26.7.3: one page below the other, the width of the view over that of the current page's row; in the
-// other modes the smaller of that and the ratio of the heights. Auto scaling gives the same.
+// other modes the smaller of that and the ratio of the heights. Auto scaling gave the same one page below the other, the
+// only mode it was measured in.
 // GUESS: side by side, a page fits as a whole.
 - (CGFloat)scaleFactorForSizeToFit
 {
@@ -728,7 +743,14 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
 
 - (void)setFrameSize:(NSSize)newSize
 {
+    // Placed once, when the new size has its scale: a layout in between would take the two for two changes.
+    struct DarlingPDFViewState *state = _darlingState;
+    BOOL layingOut = state != NULL && state->layingOut;
+    if (state != NULL)
+        state->layingOut = YES;
     [super setFrameSize:newSize];
+    if (state != NULL)
+        state->layingOut = layingOut;
     if (_autoScales)
         [self _updateAutoScale];
     [self _layoutPageView];
