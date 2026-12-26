@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* musl's syscall layer for arm64, ppc and i386 Darwin. On failure the kernel returns errno to the next instruction (ppc) or flags it with carry (arm64, i386),
+/* musl's syscall layer for arm64, ppc, i386 and x86_64 Darwin. On failure the kernel returns errno to the next instruction (ppc) or flags it with carry (arm64, i386),
  * so a failure becomes -errno as musl's __syscall_ret expects. */
 #if defined(__ppc__) || defined(__powerpc__)
 /* Big-endian 32-bit Darwin PPC: r0 = number, r3..r8 = args, `sc` skips the next instruction on success
@@ -120,6 +120,44 @@ static inline long __syscall1(long n, long a) { long v[1] = {a}; return __syscal
 static inline long __syscall2(long n, long a, long b) { long v[2] = {a, b}; return __syscall_i386(n, v, 2); }
 static inline long __syscall3(long n, long a, long b, long c) { long v[3] = {a, b, c}; return __syscall_i386(n, v, 3); }
 static inline long __syscall4(long n, long a, long b, long c, long d) { long v[4] = {a, b, c, d}; return __syscall_i386(n, v, 4); }
+#elif defined(__x86_64__)
+#define __SYSCALL_LL_E(x) (x)
+#define __SYSCALL_LL_O(x) (x)
+
+#define __bsd_syscall64(n, ...) do { \
+	long __ret; \
+	__asm__ __volatile__ ( \
+		"syscall\n\t" \
+		"jae 1f\n\t" \
+		"negq %%rax\n" \
+		"1:" \
+		: "=a"(__ret) \
+		: "a"(0x2000000L + (n)) __VA_ARGS__ \
+		: "rcx", "r11", "memory", "cc"); \
+	return __ret; \
+} while (0)
+
+static inline long __syscall0(long n)
+{
+	__bsd_syscall64(n);
+}
+static inline long __syscall1(long n, long a)
+{
+	__bsd_syscall64(n, , "D"(a));
+}
+static inline long __syscall2(long n, long a, long b)
+{
+	__bsd_syscall64(n, , "D"(a), "S"(b));
+}
+static inline long __syscall3(long n, long a, long b, long c)
+{
+	__bsd_syscall64(n, , "D"(a), "S"(b), "d"(c));
+}
+static inline long __syscall4(long n, long a, long b, long c, long d)
+{
+	register long r10 __asm__("r10") = d;
+	__bsd_syscall64(n, , "D"(a), "S"(b), "d"(c), "r"(r10));
+}
 #else
 /* arm64 Darwin: BSD syscalls in x16 through svc #0x80; carry flag marks failure with errno in x0. */
 #define __SYSCALL_LL_E(x) (x)

@@ -45,7 +45,9 @@ STUB dup, 41
 STUB getegid, 43
 STUB getgid, 47
 STUB ioctl, 54
-STUB exit, 1     // no atexit handlers or stdio exist here, so exit and _exit are the same call
+STUB readlink, 58
+STUB umask, 60
+// exit() is in libc/glue/glue.c on x86_64: it runs atexit handlers and flushes stdio, then calls _exit
 STUB _exit, 1
 STUB mmap, 197
 STUB munmap, 73
@@ -53,12 +55,25 @@ STUB mprotect, 74
 STUB dup2, 90
 STUB fcntl, 92
 STUBC gettimeofday, 116, %edx, 0
+STUB getrusage, 117
+STUB readv, 120
+STUB writev, 121
+STUB rename, 128
+STUB mkdir, 136
+STUB rmdir, 137
+STUB utimes, 138
+STUB futimes, 139
 STUB pread, 153
 STUB pwrite, 154
+STUB getrlimit, 194
 STUB lseek, 199
+STUB ftruncate, 201
+STUB issetugid, 327
 STUB stat, 338   // the 144-byte struct stat (64-bit inode), the layout the host uses and arm64 shares
 STUB fstat, 339
 STUB lstat, 340
+STUB getdirentries64, 344
+STUB getentropy, 500
 
 // int pipe(int fds[2]): the kernel returns the descriptors in eax and edx.
 .globl _pipe

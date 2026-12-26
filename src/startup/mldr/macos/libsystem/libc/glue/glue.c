@@ -131,7 +131,7 @@ void libc_init(int argc, char **argv, char **envp, char **apple)
 	for (char *p = name; *p; p++) if (*p == '/') __progname = p + 1;
 	for (char **a = apple; a && *a; a++)
 		if (!strncmp(*a, "executable_path=", 16)) exec_path = *a + 16;
-#if defined(__ppc__) || defined(__powerpc__) || defined(__i386__)
+#if defined(__ppc__) || defined(__powerpc__) || defined(__i386__) || defined(__x86_64__)
 	__libc.page_size = 4096;
 #else
 	__libc.page_size = 16384;
@@ -250,8 +250,8 @@ int rand_r(unsigned int *ctx)
 	return (int)x;
 }
 #endif
-#if defined(__ppc__) || defined(__powerpc__) || defined(__i386__)
-/* Mirrors libsystem_dyld.c:53-116 because the ppc and i386 libSystems do not link libsystem_dyld.c. */
+#if defined(__ppc__) || defined(__powerpc__) || defined(__i386__) || defined(__x86_64__)
+/* Mirrors libsystem_dyld.c:53-116 because the ppc, i386 and x86_64 libSystems do not link libsystem_dyld.c. */
 struct exit_handler { void (*fn)(void *); void *arg; void *dso; struct exit_handler *next; };
 static struct exit_handler *exit_handlers;
 extern void __stdio_exit(void);
@@ -288,8 +288,8 @@ void exit(int status)
 }
 #endif
 
-#ifdef __i386__
-__attribute__((used, constructor)) static void i386_libsystem_init(int argc, char **argv, char **envp, char **apple)
+#if defined(__i386__) || defined(__x86_64__)
+__attribute__((used, constructor)) static void libsystem_libc_init(int argc, char **argv, char **envp, char **apple)
 {
 	libc_init(argc, argv, envp, apple);
 }
