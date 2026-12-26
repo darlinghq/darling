@@ -39,3 +39,26 @@ add_framework(SharedWithYou
 )
 target_include_directories(SharedWithYou PRIVATE include)
 target_compile_options(SharedWithYou PRIVATE -fobjc-arc)
+
+# The Swift API is part of the framework, as on macOS. It takes SwiftUI views.
+if (TARGET swiftSwiftUI)
+	set(DARLING_SWIFT_STDLIB_MODULES "${DARLING_SWIFT_SOURCE_DIR}/stdlib-modules")
+	# What importing the module SwiftUI needs; set where SwiftUI is built.
+	get_directory_property(swiftui_flags DIRECTORY "${DARLING_SWIFT_SOURCE_DIR}" DEFINITION osui_swiftui_test_flags)
+	add_darling_swift_object(SharedWithYou
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/swift/SharedWithYou.swift"
+		MODULES SwiftUI AppKit Foundation
+		FLAGS -import-underlying-module -enable-library-evolution -module-link-name SharedWithYou
+			${swiftui_flags})
+	add_darling_swift_object(SharedWithYouToolbar
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/swift/ToolbarItem.swift"
+		MODULES SwiftUI AppKit Foundation
+		FLAGS -module-abi-name SharedWithYou -enable-library-evolution ${swiftui_flags}
+			-Xcc "-fmodule-map-file=${CMAKE_CURRENT_SOURCE_DIR}/swift/module.modulemap")
+	target_sources(SharedWithYou PRIVATE ${SharedWithYou_OBJECT} ${SharedWithYouToolbar_OBJECT})
+	set_property(TARGET SharedWithYou APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\"")
+	target_link_libraries(SharedWithYou PRIVATE
+		"${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib" swiftFoundation swiftAppKit swiftSwiftUI)
+	add_dependencies(SharedWithYou swiftFoundation swiftAppKit swiftSwiftUI)
+endif()
