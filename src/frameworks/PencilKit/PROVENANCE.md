@@ -1,0 +1,11 @@
+# PencilKit.framework provenance
+
+| Fact | Rung | Source |
+|---|---|---|
+| Name of the class `PKMetalUtility` | 5 | Imports of the Notes executable |
+| Selector `isMetalAvailable` | 4 | Sent by Notes to a logging placeholder in a Darling guest |
+| It is a class method that returns `BOOL`, and there is no instance method of that name | 4 | A program that looks the selector up through the Objective-C runtime on macOS 26.7.3 (Intel) |
+| The class derives from `NSObject` | 4 | The same kind of program |
+| It returns `YES` where `MTLCreateSystemDefaultDevice()` returns a device | 4 | The same program |
+| It returns `NO` where there is no device | GUESS | From the name; no Mac without a device was measured |
+| Versions `A` and `1.0.0` | GUESS | Darling's defaults |
