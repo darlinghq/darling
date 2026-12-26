@@ -1265,10 +1265,15 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftPaperKit AND "x86_64" IN_LIST DARLING_
 			SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/paperkit_view.swift"
 			MODULES PaperKit Foundation CoreGraphics AppKit
 			FLAGS -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+		set(previous)
 		foreach (arch IN LISTS DARLING_ARCHS_64BIT)
 			set(target paperkit_view_${arch})
 			add_darling_executable(${target} ARCHS ${arch} SOURCES ${paperkit_view_test_OBJECT})
 			set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+			if (previous)
+				add_dependencies(${target} ${previous}) # they share the Swift object
+			endif()
+			set(previous ${target})
 			set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
 				" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
 			add_dependencies(${target} swiftPaperKit swiftFoundation swiftCoreGraphics swiftAppKit)
