@@ -9,7 +9,8 @@ export LC_ALL=C
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../../.." && pwd)"
 BUILD="$ROOT/build-macos/gui"
-[ "$(uname -m)" = "arm64" ] || { echo "FAIL: arm64 host expected"; exit 2; }
+. "$HERE/../../startup/mldr/macos/host/host_arch.sh"
+require_host_arch arm64 "the bridge guest runs arm64-native in-process"
 SDK="$(xcrun --show-sdk-path)"
 LIBSYS_DIR="$ROOT/src/startup/mldr/macos/libsystem"
 FEX_RUN="$ROOT/src/startup/mldr/emu/fex/macos/run.sh"

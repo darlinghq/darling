@@ -9,7 +9,7 @@ M3="$OUT/mach_m3"; MO="$M3/srv"; R="$M3/root"
 mkdir -p "$MO" "$R/usr/lib" "$R/app"
 mach_build
 
-clang -arch arm64 -O2 -Wall -Werror -I"$MS" "$MS/machsrv_main.c" "$MS/machsrv.c" "$MS/xpc_lookup.c" "$MS/xpc_dict.c" "$MS/proxy.c" -o "$MO/machsrv"
+clang -arch "$HOST_ARCH" -O2 -Wall -Werror -I"$MS" "$MS/machsrv_main.c" "$MS/machsrv.c" "$MS/xpc_lookup.c" "$MS/xpc_dict.c" "$MS/proxy.c" -o "$MO/machsrv"
 
 echo "== 1. mach_m3_probe (-O2, 6 trap -47 assumptions incl. negative SIGKILL)"
 clang -arch arm64 -O2 -Wall -Wextra -Werror -I"$LIBSYS_DIR" "$HERE/mach_m3_probe.c" -o "$M3/mach_m3_probe"
@@ -24,21 +24,21 @@ bound "$M3/rt_mach_unit"
 echo "  ok: rt_mach_unit passed (raw + host fallback + exit 70 negatives)"
 
 echo "== 3. launch.o allowlist and rebase-free libSystem"
-CF=(-arch arm64 -O2 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr")
+CF=(-arch "$HOST_ARCH" -O2 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr")
 clang "${CF[@]}" -c "$MLDR/macho_map.c" -o "$M3/macho_map.o"
 clang "${CF[@]}" -c "$MLDR/gmem.c" -o "$M3/gmem.o"
 clang "${CF[@]}" -c "$DYLD_DIR/launch.c" -o "$M3/launch.o"
 [ -z "$(nm -u "$M3/gmem.o")" ] && [ -z "$(nm -u "$M3/macho_map.o" | grep -v _gmem_)" ] &&
 	[ -z "$(nm -u "$M3/launch.o" | grep -Ev '^(_macho_|_mach_msg$|_mach_msg_overwrite$|_task_get_special_port$|_task_set_special_port$|_semaphore_create$|_semaphore_destroy$|_host_get_special_port$|_host_request_notification$|_mach_port_request_notification$|_mach_make_memory_entry_64$|_thread_policy$|_pthread_create$|_pthread_attr_init$|_pthread_attr_destroy$|_pthread_attr_setstacksize$|_pthread_join$|_pthread_detach$|_pthread_exit$|_pthread_self$|_malloc$|_free$)')" ] ||
 	{ echo "FAIL: launch.o undefined symbols"; nm -u "$M3/launch.o"; exit 5; }
-clang -arch arm64 -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$M3/macho_map.o" "$M3/gmem.o" "$M3/launch.o" -o "$M3/launch"
+clang -arch "$HOST_ARCH" -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$M3/macho_map.o" "$M3/gmem.o" "$M3/launch.o" -o "$M3/launch"
 codesign -s - -f "$M3/launch" 2>/dev/null
 
 # Scratch launcher with darling_mach_ops stripped (simulates a bare launcher without host fallback).
 sed -e 's/"darling_mach_ops=0x"/"darling_no_ops=0x"/' -e 's|#include "../|#include "|g' "$DYLD_DIR/launch.c" > "$M3/launch_no_ops.c"
 ! cmp -s "$DYLD_DIR/launch.c" "$M3/launch_no_ops.c" || { echo "FAIL: launch_no_ops edit no-op"; exit 6; }
 clang "${CF[@]}" -c "$M3/launch_no_ops.c" -o "$M3/launch_no_ops.o"
-clang -arch arm64 -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$M3/macho_map.o" "$M3/gmem.o" "$M3/launch_no_ops.o" -o "$M3/launch_no_ops"
+clang -arch "$HOST_ARCH" -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$M3/macho_map.o" "$M3/gmem.o" "$M3/launch_no_ops.o" -o "$M3/launch_no_ops"
 codesign -s - -f "$M3/launch_no_ops" 2>/dev/null
 
 if [ ! -x "$DYLD_OUT/dyld" ]; then

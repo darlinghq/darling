@@ -12,8 +12,8 @@ OUT="${OUT:-$REPO/build-macos/tests}"
 MLDR="${MACHO_MAP_DIR:-$REPO/src/startup/mldr/macos}"
 mkdir -p "$OUT"
 SDK="$(xcrun --show-sdk-path)"
-HOST="$(uname -m)"
-[ "$HOST" = "arm64" ] || { echo "FAIL: arm64 host expected, got $HOST"; exit 2; }
+. "$HERE/../../../src/startup/mldr/macos/host/host_arch.sh"
+require_host_arch arm64 "the arm64 leg runs natively; the x86_64 leg is a Rosetta harness from an arm64 host"
 
 CHILD=""
 trap '[ -n "$CHILD" ] && kill "$CHILD" 2>/dev/null || true' EXIT

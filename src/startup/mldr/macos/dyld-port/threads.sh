@@ -4,6 +4,7 @@
 # Env: OUT, MUSL. Prints "threads PASS".
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/../host/host_arch.sh"
 REPO="$(cd "$HERE/../../../../.." && pwd)"
 OUT="${OUT:-$REPO/build-macos/dyld/out}"
 T="$OUT/test"
@@ -52,12 +53,12 @@ echo "ok: mutation 'table_lock_noop' is caught ($(head -c 60 "$D/tunit.out" | tr
 
 echo "== mutation probes"
 MD="$REPO/src/startup/mldr"
-CF=(-arch arm64 -O2 -fno-stack-protector -ffreestanding -fno-builtin -I"$REPO/src/startup/mldr/macos" -I"$MD")
+CF=(-arch "$HOST_ARCH" -O2 -fno-stack-protector -ffreestanding -fno-builtin -I"$REPO/src/startup/mldr/macos" -I"$MD")
 variant() { # name sed-expression: a launcher built from a changed copy of launch.c, in $D/NAME
 	sed "$2" "$HERE/launch.c" > "$D/$1.c"
 	cmp -s "$D/$1.c" "$HERE/launch.c" && { echo "FAIL: launcher variant $1 changed nothing"; exit 1; }
 	clang "${CF[@]}" -I"$HERE" -c "$D/$1.c" -o "$D/$1.o"
-	clang -arch arm64 -nostdlib -Wl,-e,_start "$T/macho_map.o" "$T/gmem.o" "$D/$1.o" -L"$(xcrun --show-sdk-path)/usr/lib" -lSystem -o "$D/$1"
+	clang -arch "$HOST_ARCH" -nostdlib -Wl,-e,_start "$T/macho_map.o" "$T/gmem.o" "$D/$1.o" -L"$(xcrun --show-sdk-path)/usr/lib" -lSystem -o "$D/$1"
 	codesign -s - -f --entitlements "$T/ent.plist" "$D/$1" 2> /dev/null
 }
 variant mut_launch 's/int r = pthread_create(t, attr, host_start, c);/int r = 0; *t = (void *)1; host_start(c);/'

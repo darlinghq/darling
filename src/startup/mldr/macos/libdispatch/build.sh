@@ -26,7 +26,8 @@ RES="$(cd "$(clang -print-resource-dir)/include" && pwd -P)"
 SDK="${SDK-$(xcrun --sdk macosx --show-sdk-path 2>/dev/null || true)}"
 SDK="${SDK%/}"
 
-[ "$(uname -m)" = arm64 ] || { echo "FAIL: arm64 host expected" >&2; exit 2; }
+. "$HERE/../host/host_arch.sh"
+require_host_arch arm64 "the guest libdispatch is built and run by the arm64-native path"
 [ -d "$LD/src" ] || { echo "FAIL: missing darling-libdispatch in $EXT" >&2; exit 2; }
 [ -d "$CXX_EXT/libcxx/include" ] && [ -d "$CXX_EXT/libcxxabi/include" ] || { echo "FAIL: missing CXX_EXT headers in $CXX_EXT" >&2; exit 2; }
 [ -f "$LS_OUT/libSystem.B.dylib" ] && [ -f "$LS_OUT/tbd/libSystem.tbd" ] || { echo "FAIL: missing private libSystem in $LS_OUT" >&2; exit 2; }

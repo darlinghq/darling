@@ -19,7 +19,8 @@ SDK="$(xcrun --sdk macosx --show-sdk-path)"
 SDK="${SDK%/}"
 RES="$(cd "$(clang -print-resource-dir)/include" && pwd -P)"
 
-[ "$(uname -m)" = arm64 ] || { echo "FAIL: arm64 host expected" >&2; exit 2; }
+. "$HERE/../../../src/startup/mldr/macos/host/host_arch.sh"
+require_host_arch arm64 "arm64-native guests run in-process (co-residence path)"
 [ -d "$EXT/libdispatch/src" ] || { echo "FAIL: missing darling-libdispatch in $EXT" >&2; exit 2; }
 [ -d "$CXX_EXT/libcxx/include" ] && [ -d "$CXX_EXT/libcxxabi/include" ] || { echo "FAIL: missing CXX_EXT in $CXX_EXT" >&2; exit 2; }
 
@@ -68,11 +69,11 @@ if [ ! -x "$PREBUILT_DYLD_DIR/dyld" ]; then
 	# EXT here names the userland-probe tree; dyld-port/build.sh would fetch into (and sparsify) whatever EXT it inherits
 	OUT="$PREBUILT_DYLD_DIR" env -u EXT "$DYLD_DIR/build.sh" > "$TM/dyld.build" 2>&1 || { tail -20 "$TM/dyld.build" >&2; exit 2; }
 fi
-LCF=(-arch arm64 -O2 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr")
+LCF=(-arch "$HOST_ARCH" -O2 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr")
 clang "${LCF[@]}" -c "$MLDR/macho_map.c" -o "$TM/macho_map.o"
 clang "${LCF[@]}" -c "$MLDR/gmem.c" -o "$TM/gmem.o"
 clang "${LCF[@]}" -c "$DYLD_DIR/launch.c" -o "$TM/launch.o"
-clang -arch arm64 -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$TM/macho_map.o" "$TM/gmem.o" "$TM/launch.o" -o "$TM/launch"
+clang -arch "$HOST_ARCH" -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$TM/macho_map.o" "$TM/gmem.o" "$TM/launch.o" -o "$TM/launch"
 codesign -s - -f "$TM/launch" 2> /dev/null
 cp "$PREBUILT_DYLD_DIR/dyld" "$TM/dyld"
 codesign -s - -f "$TM/dyld" 2> /dev/null
@@ -118,7 +119,7 @@ int main(void) {
 	return 0;
 }
 EOF
-clang -arch arm64 -O2 "$TM/host_time.c" -o "$TM/host_time"
+clang -arch "$HOST_ARCH" -O2 "$TM/host_time.c" -o "$TM/host_time"
 codesign -s - -f "$TM/host_time" 2> /dev/null
 
 run_guest() {

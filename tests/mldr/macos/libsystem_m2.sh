@@ -10,8 +10,8 @@ M2="$OUT/mach_m2"; MO="$M2/srv"; R="$M2/root"
 mkdir -p "$MO" "$R/usr/lib" "$R/app"
 mach_build
 
-clang -arch arm64 -O2 -Wall -Werror -I"$MS" "$MS/test/seed_service.c" "$MS/machsrv.c" "$MS/xpc_lookup.c" "$MS/xpc_dict.c" "$MS/proxy.c" -o "$MO/seed_service"
-clang -arch arm64 -O2 -Wall -Werror -I"$MS" "$MS/machsrv_main.c" "$MS/machsrv.c" "$MS/xpc_lookup.c" "$MS/xpc_dict.c" "$MS/proxy.c" -o "$MO/machsrv"
+clang -arch "$HOST_ARCH" -O2 -Wall -Werror -I"$MS" "$MS/test/seed_service.c" "$MS/machsrv.c" "$MS/xpc_lookup.c" "$MS/xpc_dict.c" "$MS/proxy.c" -o "$MO/seed_service"
+clang -arch "$HOST_ARCH" -O2 -Wall -Werror -I"$MS" "$MS/machsrv_main.c" "$MS/machsrv.c" "$MS/xpc_lookup.c" "$MS/xpc_dict.c" "$MS/proxy.c" -o "$MO/machsrv"
 
 echo "== rt_mach unit (-O2, trap -47)"
 test_rt_mach() {
@@ -50,11 +50,11 @@ if [ ! -x "$DYLD_OUT/dyld" ]; then
 	OUT="$DYLD_OUT" env -u EXT "$DYLD_DIR/build.sh" >"$M2/dyld.build" 2>&1 || { tail -20 "$M2/dyld.build"; exit 2; }
 fi
 if [ ! -x "$DYLD_OUT/test/launch" ]; then
-	CF=(-arch arm64 -O2 -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr")
+	CF=(-arch "$HOST_ARCH" -O2 -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr")
 	clang "${CF[@]}" -c "$MLDR/macho_map.c" -o "$M2/macho_map.o"
 	clang "${CF[@]}" -c "$MLDR/gmem.c" -o "$M2/gmem.o"
 	clang "${CF[@]}" -c "$DYLD_DIR/launch.c" -o "$M2/launch.o"
-	clang -arch arm64 -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$M2/macho_map.o" "$M2/gmem.o" "$M2/launch.o" -o "$M2/launch"
+	clang -arch "$HOST_ARCH" -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$M2/macho_map.o" "$M2/gmem.o" "$M2/launch.o" -o "$M2/launch"
 	codesign -s - -f "$M2/launch" 2>/dev/null
 	LAUNCH="$M2/launch"
 else

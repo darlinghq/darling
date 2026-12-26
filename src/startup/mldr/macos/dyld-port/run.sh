@@ -4,6 +4,7 @@
 # Env: OUT (build-macos/dyld/out), SKIP_BUILD=1, HDRS, JOBS (see build.sh).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/../host/host_arch.sh"
 REPO="$(cd "$HERE/../../../../.." && pwd)"
 OUT="${OUT:-$REPO/build-macos/dyld/out}"
 SDK="$(xcrun --show-sdk-path)"
@@ -16,13 +17,13 @@ cat > "$T/ent.plist" <<'PL'
 <plist version="1.0"><dict><key>com.apple.security.get-task-allow</key><true/></dict></plist>
 PL
 MLDR="$REPO/src/startup/mldr/macos"
-CF=(-arch arm64 -O2 -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr")
+CF=(-arch "$HOST_ARCH" -O2 -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr")
 clang "${CF[@]}" -c "$MLDR/macho_map.c" -o "$T/macho_map.o"
 clang "${CF[@]}" -c "$MLDR/gmem.c" -o "$T/gmem.o"
 clang "${CF[@]}" -c "$HERE/launch.c" -o "$T/launch.o"
 [ -z "$(nm -u "$T/gmem.o")" ] && [ -z "$(nm -u "$T/macho_map.o" | grep -v _gmem_)" ] && [ -z "$(nm -u "$T/launch.o" | grep -Ev '^(_macho_|_mach_msg$|_mach_msg_overwrite$|_task_get_special_port$|_task_set_special_port$|_pthread_create$|_pthread_attr_init$|_pthread_attr_destroy$|_pthread_attr_setstacksize$|_pthread_join$|_pthread_detach$|_pthread_exit$|_pthread_self$|_malloc$|_free$)')" ] ||
 	{ echo "FAIL: launcher has undefined symbols"; nm -u "$T"/*.o; exit 5; }
-clang -arch arm64 -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$T/macho_map.o" "$T/gmem.o" "$T/launch.o" -o "$T/launch"
+clang -arch "$HOST_ARCH" -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$T/macho_map.o" "$T/gmem.o" "$T/launch.o" -o "$T/launch"
 codesign -s - -f --entitlements "$T/ent.plist" "$T/launch"
 clang -arch arm64 -O2 -ffreestanding -nostdlib -static -Wl,-e,_start -Wl,-headerpad,0x200 -Wl,-pagezero_size,0x4000 -Wl,-image_base,0x10000000000 \
 	"$HERE/hello.c" -o "$T/hello"

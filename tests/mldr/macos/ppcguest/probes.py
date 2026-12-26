@@ -202,6 +202,7 @@ def run(edits, out):
         src[key] = src[key].replace(old, new)
     d = os.path.join(out, "src")
     shutil.copytree(MLDR, os.path.join(d, "mldr"), ignore=lambda d, names: [n for n in names if os.path.isdir(os.path.join(d, n))])
+    shutil.copytree(os.path.join(MLDR, "host"), os.path.join(d, "mldr", "host"))  # seam headers
     shutil.copytree(HERE, os.path.join(d, "ppcguest"), ignore=shutil.ignore_patterns("__pycache__"))
     paths = {"host": os.path.join(d, "ppcguest", "ppcg_host.c"), "asm": os.path.join(d, "ppcguest", "libsystem_ppc.s"),
              "binder": os.path.join(d, "mldr", "binder.c"), "mapper": os.path.join(d, "mldr", "macho_map.c"), "fatwalk": os.path.join(d, "mldr", "fat_slice.c")}

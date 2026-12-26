@@ -3,14 +3,15 @@
 # tests for the guest rows of the mapper (i386, x86_64-fex); probes in map32_probes.py.
 # Sourced by run.sh (sets HERE, OUT, MLDR) or run alone; MACHO_MAP_DIR points MLDR at a scratch copy.
 run_map32() {
+	[ -n "${HOST_ARCH:-}" ] || . "$HERE/../../../src/startup/mldr/macos/host/host_arch.sh"
 	local d="$OUT/map32"; mkdir -p "$d"
 	echo "===== guest rows (i386, x86_64-fex)"
-	local mk="$HERE/../../../src/startup/mldr/emu/fex/macos/mkguest.py" cf=(-arch arm64 -O1 -Wall -Wextra -Werror -fno-builtin -fno-stack-protector -ffreestanding -I"$MLDR" -I"$HERE/../../../src/startup/mldr")
+	local mk="$HERE/../../../src/startup/mldr/emu/fex/macos/mkguest.py" cf=(-arch "$HOST_ARCH" -O1 -Wall -Wextra -Werror -fno-builtin -fno-stack-protector -ffreestanding -I"$MLDR" -I"$HERE/../../../src/startup/mldr")
 	python3 -I "$mk" "$d/i386" --format i386
 	python3 -I "$mk" "$d/x64" --format x86_64
 	python3 -I "$mk" "$d/fat" --format fat
 	for f in macho_map gmem; do clang "${cf[@]}" -c "$MLDR/$f.c" -o "$d/$f.o"; done
-	clang -arch arm64 -O1 -Wall -Wextra -I"$MLDR" "$HERE/driver_gm.c" "$d/macho_map.o" "$d/gmem.o" -o "$d/driver_gm"
+	clang -arch "$HOST_ARCH" -O1 -Wall -Wextra -I"$MLDR" "$HERE/driver_gm.c" "$d/macho_map.o" "$d/gmem.o" -o "$d/driver_gm"
 	if [ -n "$(nm -u "$d/macho_map.o" | grep -v '_gmem_')" ] || [ -n "$(nm -u "$d/gmem.o")" ]; then echo "FAIL: guest-row objects need libc"; exit 5; fi
 	local g="$d/driver_gm"
 

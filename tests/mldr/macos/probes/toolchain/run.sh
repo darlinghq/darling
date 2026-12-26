@@ -11,7 +11,8 @@ JOBS="${JOBS:-4}"
 LLVM="${LLVM:-/opt/homebrew/opt/llvm/bin}"
 PIN=538a29944ca9140a32806fb7108aae1fe67b9f34 # src/external/cctools-port gitlink of darlinghq/darling
 T=powerpc-apple-darwin8
-[ "$(uname -m)" = "arm64" ] || { echo "FAIL: arm64 host expected"; exit 2; }
+. "$HERE/../../../../../src/startup/mldr/macos/host/host_arch.sh"
+require_host_arch arm64 "the probes run arm64 host tools"
 for t in git clang make file otool; do command -v "$t" >/dev/null || { echo "FAIL: $t not found"; exit 2; }; done
 mkdir -p "$OUT"
 fail=0; skipped=""

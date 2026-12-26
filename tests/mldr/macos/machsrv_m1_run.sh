@@ -4,6 +4,7 @@
 # are ours: this proves the server agrees with itself, not with a real launchd.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/../../../src/startup/mldr/macos/host/host_arch.sh"
 REPO="$(cd "$HERE/../../.." && pwd)"
 OUT="${OUT:-$REPO/build-macos/tests}/machsrv_m1"; SRC="${MACHSRV_DIR:-$REPO/src/startup/mldr/macos/machsrv}"
 mkdir -p "$OUT"
@@ -14,8 +15,8 @@ no_strays() {
 	local s; s="$(ps -axo pid=,command= | grep -F "$OUT/" | grep -v grep || true)"
 	[ -z "$s" ] || { echo "FAIL: stray processes: $s"; exit 3; }
 }
-build_seed() { clang -arch arm64 -O1 -Wall -Werror -I"$1" "$1/test/seed_service.c" "$1/machsrv.c" "$1/xpc_lookup.c" "$1/xpc_dict.c" "$1/proxy.c" -o "$OUT/$2" || return 99; }
-clang -arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -Wall -Werror -nostdlib -Wl,-e,_main -I"$HERE" -lSystem "$HERE/machsrv_e5_register.c" -o "$OUT/e5"
+build_seed() { clang -arch "$HOST_ARCH" -O1 -Wall -Werror -I"$1" "$1/test/seed_service.c" "$1/machsrv.c" "$1/xpc_lookup.c" "$1/xpc_dict.c" "$1/proxy.c" -o "$OUT/$2" || return 99; }
+clang -arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -Wall -Werror -nostdlib -Wl,-e,_main -I"$HERE" -lSystem "$HERE/machsrv_e5_register.c" -o "$OUT/e5" # arch-lint: guest
 codesign -s - -f "$OUT/e5" 2> /dev/null
 build_seed "$SRC" seed_service
 export SEED_ALLOWLIST="$SRC/allowlist.txt"

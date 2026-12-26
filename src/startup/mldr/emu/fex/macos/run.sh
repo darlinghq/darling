@@ -13,7 +13,8 @@ HOST_SRC="${FEX_HOST_SRC:-$HERE/fex_host.cpp}"
 MLDR="${MLDR_DIR:-$HERE/../../../macos}"
 JOBS="${JOBS:-4}"
 PIN=ea5cd565957966dd12e8404cd955861b459e332f # keep in sync with fetch.sh
-[ "$(uname -m)" = "arm64" ] || { echo "FAIL: arm64 host expected"; exit 2; }
+. "$HERE/../../../macos/host/host_arch.sh"
+require_host_arch arm64 "FEX is arm64-host only"
 for t in cmake ninja python3 git c++ perl; do command -v "$t" >/dev/null || { echo "FAIL: $t not found"; exit 2; }; done
 mkdir -p "$OUT" "$HOST_OUT"
 

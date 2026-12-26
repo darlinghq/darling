@@ -19,11 +19,11 @@ mkdir -p "$TM" "$R/usr/lib" "$R/app"
 if [ ! -x "$PREBUILT_DYLD_DIR/dyld" ]; then
 	OUT="$PREBUILT_DYLD_DIR" env -u EXT "$DYLD_DIR/build.sh" > "$TM/dyld.build" 2>&1 || { tail -20 "$TM/dyld.build"; exit 2; }
 fi
-CF=(-arch arm64 -O2 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr")
+CF=(-arch "$HOST_ARCH" -O2 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr")
 clang "${CF[@]}" -c "$MLDR/macho_map.c" -o "$TM/macho_map.o"
 clang "${CF[@]}" -c "$MLDR/gmem.c" -o "$TM/gmem.o"
 clang "${CF[@]}" -c "$DYLD_DIR/launch.c" -o "$TM/launch.o"
-clang -arch arm64 -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$TM/macho_map.o" "$TM/gmem.o" "$TM/launch.o" -o "$TM/launch"
+clang -arch "$HOST_ARCH" -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$TM/macho_map.o" "$TM/gmem.o" "$TM/launch.o" -o "$TM/launch"
 codesign -s - -f "$TM/launch" 2> /dev/null
 cp "$PREBUILT_DYLD_DIR/dyld" "$TM/dyld"
 codesign -s - -f "$TM/dyld" 2> /dev/null

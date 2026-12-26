@@ -3,11 +3,12 @@
 # Unit test of machsrv's lookup parser. Mutation probes relax each bound check in a scratch copy; each must fail the test.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/../../../src/startup/mldr/macos/host/host_arch.sh"
 REPO="$(cd "$HERE/../../.." && pwd)"
 OUT="${OUT:-$REPO/build-macos/tests}/machsrv"; SRC="${MACHSRV_DIR:-$REPO/src/startup/mldr/macos/machsrv}"
 mkdir -p "$OUT"
 unit() { # SRC_DIR NAME: builds and runs the unit test against that parser source; output in $OUT/NAME.out
-	clang -arch arm64 -O1 -Wall -Werror -I"$1" "$HERE/machsrv_unit.c" "$1/xpc_lookup.c" "$1/xpc_dict.c" -o "$OUT/$2" || return 99
+	clang -arch "$HOST_ARCH" -O1 -Wall -Werror -I"$1" "$HERE/machsrv_unit.c" "$1/xpc_lookup.c" "$1/xpc_dict.c" -o "$OUT/$2" || return 99
 	perl -e 'alarm 20; exec @ARGV' "$OUT/$2" > "$OUT/$2.out" 2>&1
 }
 echo "== machsrv parser"

@@ -8,7 +8,8 @@ if [ -z "${HERE:-}" ]; then
 	OUT="${OUT:-$REPO/build-macos/tests}"
 	MLDR="${MACHO_MAP_DIR:-$REPO/src/startup/mldr/macos}"
 	mkdir -p "$OUT"
-	[ "$(uname -m)" = "arm64" ] || { echo "FAIL: arm64 host expected"; exit 2; }
+	. "$HERE/../../../src/startup/mldr/macos/host/host_arch.sh"
+	require_host_arch arm64 "arm64-native guests run in-process (co-residence path)"
 	SDK="$(xcrun --show-sdk-path)"
 	cat > "$OUT/ent.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -47,11 +48,11 @@ libsys_build() {
 	install_name_tool -id /usr/lib/libother.dylib "$d/libother.dylib" 2> /dev/null || return 1
 	codesign -s - -f "$d/libother.dylib" 2> /dev/null || return 1
 	libsys_bsd_build "$d" || return 1
-	local cflags=(-arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr" ${DRIVER_DEFS:-})
+	local cflags=(-arch "$HOST_ARCH" -O1 -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr" ${DRIVER_DEFS:-})
 	for f in "$MLDR/macho_map.c" "$MLDR/gmem.c" "$MLDR/binder.c" "$DRIVER_SRC"; do
 		clang "${cflags[@]}" -Wall -Werror -c "$f" -o "$d/$(basename "$f" .c).o" || return 1
 	done
-	clang -arch arm64 -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$d"/macho_map.o "$d"/gmem.o "$d"/binder.o \
+	clang -arch "$HOST_ARCH" -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$d"/macho_map.o "$d"/gmem.o "$d"/binder.o \
 		"$d/$(basename "$DRIVER_SRC" .c).o" -o "$d/launcher" || return 1
 	codesign -s - -f --entitlements "$OUT/ent.plist" "$d/launcher" 2> /dev/null || return 1
 }

@@ -4,19 +4,20 @@
 # scratch copy of the reader and must fail a named case.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/../../../src/startup/mldr/macos/host/host_arch.sh"
 REPO="$(cd "$HERE/../../.." && pwd)"
 OUT="${OUT:-$REPO/build-macos/tests}/machsrv"; SRC="${MACHSRV_DIR:-$REPO/src/startup/mldr/macos/machsrv}"
 FX="$HERE/probes/mach/fixtures"
 mkdir -p "$OUT"
 unit() { # SRC_DIR NAME: builds and runs the dict test against that source dir; output in $OUT/NAME.out
-	clang -arch arm64 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Werror -I"$1" "$HERE/machsrv_dict_unit.c" "$1/xpc_dict.c" -o "$OUT/$2" || return 99
+	clang -arch "$HOST_ARCH" -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Werror -I"$1" "$HERE/machsrv_dict_unit.c" "$1/xpc_dict.c" -o "$OUT/$2" || return 99
 	perl -e 'alarm 60; exec @ARGV' "$OUT/$2" "$FX/register.hex" "$FX/check_in.hex" "$FX/look_up.hex" > "$OUT/$2.out" 2>&1
 }
 echo "== machsrv xpc_dict"
 unit "$SRC" dict_unit || { echo "FAIL: dict unit test"; cat "$OUT/dict_unit.out"; exit 4; }
 echo "  ok: $(grep -c '^ok' "$OUT/dict_unit.out") checks"
 uses_dict() { # SRC_DIR: xl_parse_lookup must be built on the reader (undefined xd_open and xd_next in its object)
-	clang -arch arm64 -O1 -Wall -Werror -I"$1" -c "$1/xpc_lookup.c" -o "$OUT/xl_nm.o" || return 99
+	clang -arch "$HOST_ARCH" -O1 -Wall -Werror -I"$1" -c "$1/xpc_lookup.c" -o "$OUT/xl_nm.o" || return 99
 	nm -u "$OUT/xl_nm.o" | grep -q '_xd_open$' && nm -u "$OUT/xl_nm.o" | grep -q '_xd_next$'
 }
 uses_dict "$SRC" || { echo "FAIL: xpc_lookup.c does not call xd_open and xd_next"; exit 4; }

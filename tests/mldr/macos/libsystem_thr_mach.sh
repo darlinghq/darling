@@ -13,18 +13,18 @@ mach_build
 if [ ! -x "$DYLD_OUT/dyld" ]; then
 	OUT="$DYLD_OUT" env -u EXT "$DYLD_DIR/build.sh" > "$TM/dyld.build" 2>&1 || { tail -20 "$TM/dyld.build"; exit 2; }
 fi
-clang -arch arm64 -O2 -Wall -Werror -I"$MS" "$MS/machsrv_main.c" "$MS/machsrv.c" "$MS/xpc_lookup.c" "$MS/xpc_dict.c" "$MS/proxy.c" -o "$MO/machsrv"
-CF=(-arch arm64 -O2 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr")
+clang -arch "$HOST_ARCH" -O2 -Wall -Werror -I"$MS" "$MS/machsrv_main.c" "$MS/machsrv.c" "$MS/xpc_lookup.c" "$MS/xpc_dict.c" "$MS/proxy.c" -o "$MO/machsrv"
+CF=(-arch "$HOST_ARCH" -O2 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr")
 clang "${CF[@]}" -c "$MLDR/macho_map.c" -o "$TM/macho_map.o"
 clang "${CF[@]}" -c "$MLDR/gmem.c" -o "$TM/gmem.o"
 clang "${CF[@]}" -c "$DYLD_DIR/launch.c" -o "$TM/launch.o"
-clang -arch arm64 -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$TM/macho_map.o" "$TM/gmem.o" "$TM/launch.o" -o "$TM/launch"
+clang -arch "$HOST_ARCH" -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$TM/macho_map.o" "$TM/gmem.o" "$TM/launch.o" -o "$TM/launch"
 codesign -s - -f "$TM/launch" 2>/dev/null
 # a launcher that offers no host mach_msg ops (and no thread service is not needed to show the mode)
 sed -e 's/"darling_mach_ops=0x"/"darling_no_ops=0x"/' -e 's|#include "../|#include "|g' "$DYLD_DIR/launch.c" > "$TM/launch_no_ops.c"
 ! cmp -s "$DYLD_DIR/launch.c" "$TM/launch_no_ops.c" || { echo "FAIL: launch_no_ops edit changed nothing"; exit 6; }
 clang "${CF[@]}" -c "$TM/launch_no_ops.c" -o "$TM/launch_no_ops.o"
-clang -arch arm64 -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$TM/macho_map.o" "$TM/gmem.o" "$TM/launch_no_ops.o" -o "$TM/launch_no_ops"
+clang -arch "$HOST_ARCH" -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$TM/macho_map.o" "$TM/gmem.o" "$TM/launch_no_ops.o" -o "$TM/launch_no_ops"
 codesign -s - -f "$TM/launch_no_ops" 2>/dev/null
 cp "$DYLD_OUT/dyld" "$TM/dyld"; codesign -s - -f "$TM/dyld" 2>/dev/null
 guest_build() { # DYLIB-STUB-DIR: the guest linked against that libSystem stub

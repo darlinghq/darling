@@ -155,6 +155,7 @@ def main():
             continue
         for name in [n for n in os.listdir(MLDR) if os.path.isfile(os.path.join(MLDR, n))]:
             shutil.copy2(os.path.join(MLDR, name), os.path.join(probe_dir, name))
+        shutil.copytree(os.path.join(MLDR, "host"), os.path.join(probe_dir, "host"), dirs_exist_ok=True)  # seam headers
         path = os.path.join(probe_dir, f)
         text = open(path).read()
         open(path, "w").write(mutate(text))

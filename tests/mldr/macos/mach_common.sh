@@ -8,7 +8,8 @@ REPO="$(cd "$HERE/../../.." && pwd)"
 OUT="${OUT:-$REPO/build-macos/tests}"
 MLDR="${MACHO_MAP_DIR:-$REPO/src/startup/mldr/macos}"
 mkdir -p "$OUT"
-[ "$(uname -m)" = "arm64" ] || { echo "FAIL: arm64 host expected"; exit 2; }
+. "$HERE/../../../src/startup/mldr/macos/host/host_arch.sh"
+require_host_arch arm64 "arm64-native guests run in-process (co-residence path)"
 SDK="$(xcrun --show-sdk-path)"
 cat > "$OUT/ent.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>

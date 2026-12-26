@@ -6,13 +6,14 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../../.." && pwd)"
 OUT="${OUT:-$REPO/build-macos/mach}"
-[ "$(uname -m)" = "arm64" ] || { echo "FAIL: arm64 host expected"; exit 2; }
+. "$HERE/../../../../../src/startup/mldr/macos/host/host_arch.sh"
+require_host_arch arm64 "the probes run arm64 Mach code"
 mkdir -p "$OUT"
 raw() { # a guest that makes no libSystem calls: entry is main, raw svc only
 	clang -arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -Wall -Werror -nostdlib -Wl,-e,_main \
 		-lSystem "$HERE/$1.c" -o "$OUT/$1" && codesign -s - -f "$OUT/$1" 2> /dev/null
 }
-host() { clang -arch arm64 -Wall -Werror -Wno-deprecated-declarations "$HERE/$1.c" -o "$OUT/$1"; }
+host() { clang -arch "$HOST_ARCH" -Wall -Werror -Wno-deprecated-declarations "$HERE/$1.c" -o "$OUT/$1"; }
 raw e1_traps; raw e2_bootstrap; raw e2_hostile; host e2_subset; host e2_hostclient; host capture; host e4_regcap
 T() { perl -e 'alarm 30; exec @ARGV' "$@"; } # every run is bounded: a mutated trap may hang
 run() { local o="$1"; shift; T "$@" > "$o" || check "$* exited $? (142 = hung, killed by the alarm)"; }
@@ -63,7 +64,7 @@ case "$(facts register)" in *" descs=2 domdesc=1 "*) ;; *) check "E4: register's
 # behind our bootstrap port, served by the test-only echo_service (machsrv with one private service): error reply, fork child, host client.
 # Proxy, wrong tag and hostile requests are covered by tests/mldr/macos/machsrv_run.sh.
 MS="$REPO/src/startup/mldr/macos/machsrv"
-clang -arch arm64 -O1 -Wall -Werror -I"$MS" "$MS/test/echo_service.c" "$MS/machsrv.c" "$MS/xpc_lookup.c" "$MS/xpc_dict.c" "$MS/proxy.c" -o "$OUT/echo_service"
+clang -arch "$HOST_ARCH" -O1 -Wall -Werror -I"$MS" "$MS/test/echo_service.c" "$MS/machsrv.c" "$MS/xpc_lookup.c" "$MS/xpc_dict.c" "$MS/proxy.c" -o "$OUT/echo_service"
 runl() { local o="$1"; shift; T "$@" > "$o" 2> "${o%.out}.log" || check "$* exited $? (142 = hung, killed by the alarm)"; } # stdout the guest's, stderr the server log
 runl "$OUT/ms.out" "$OUT/echo_service" "$OUT/e2_bootstrap" darling.test.echo fork send
 want "$OUT/ms.log" "lookup status=0 name=darling.test.echo"; want "$OUT/ms.log" "lookup status=0 name=com.example.no-such-service"

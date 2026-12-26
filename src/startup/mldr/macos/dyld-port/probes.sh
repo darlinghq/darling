@@ -16,6 +16,7 @@ probe() { # name, expected text in run.sh's log, file (relative to the repo), se
 	cp -R "$HERE" "$d/src/startup/mldr/macos/dyld-port"
 	find "$MLDR" -maxdepth 1 -type f -exec cp {} "$d/src/startup/mldr/macos/" \;
 	cp -R "$MLDR/libsystem" "$d/src/startup/mldr/macos/libsystem"
+	cp -R "$MLDR/host" "$d/src/startup/mldr/macos/host"
 	mkdir -p "$d/tests/mldr/macos"; cp "$REPO/tests/mldr/macos/libsystem_hello.c" "$d/tests/mldr/macos/"
 	sed -i '' "$expr" "$d/$file"
 	if cmp -s "$REPO/$file" "$d/$file"; then echo "FAIL probe $name: the edit changed nothing"; bad=1; return; fi
@@ -35,7 +36,7 @@ probe() { # name, expected text in run.sh's log, file (relative to the repo), se
 probe glue-status "FAIL rc=0 want 7" src/startup/mldr/macos/dyld-port/rt/rt_sys.c 's/void rt_start_glue_exit(int status) { _exit(status); }/void rt_start_glue_exit(int status) { (void)status; _exit(0); }/'
 probe no-executable-path "FAIL rc=99 want 0" src/startup/mldr/macos/dyld-port/launch.c 's/"executable_path="/"executable_pat="/'
 probe no-main-header "FAIL rc=139 want 0" src/startup/mldr/macos/dyld-port/launch.c 's/vec\[k++\] = (char \*)text_base(&prog);/vec[k++] = 0;/'
-probe jump-to-program "FAIL rc=142 want 0" src/startup/mldr/macos/dyld-port/launch.c 's/"r"(dyld.entry)/"r"(prog.entry)/'
+probe jump-to-program "FAIL rc=142 want 0" src/startup/mldr/macos/dyld-port/launch.c 's/HA_ABI_JUMP(vec, dyld.entry)/HA_ABI_JUMP(vec, prog.entry)/'
 probe no-patch "FAIL rc=134 want 0" src/startup/mldr/macos/dyld-port/build.sh 's/\[ -e "\$p" \] \&\& patch/[ -e "$p" ] \&\& true/'
 probe sdk-leak "these objects read Xcode SDK headers" src/startup/mldr/macos/dyld-port/build.sh 's|SYSINC=(-nostdinc -isystem "$W/sysroot/usr/include"|SYSINC=(-nostdinc -isystem "$SDK/usr/include" -isystem "$W/sysroot/usr/include"|'
 probe dylinker-slide "launcher: segment outside guest window" src/startup/mldr/macos/macho_map.c 's/ || mh->filetype == MH_DYLINKER//'

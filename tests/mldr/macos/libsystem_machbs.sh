@@ -14,7 +14,7 @@ t3_ok "$MD/libSystem.B.dylib" || { echo "FAIL: guest rc=$rc $(cat "$MD/m3.why" 2
 echo "  ok: ${#L3[@]} checks"
 # observation behind the classifier: the host's own answer for a queue port and the task, thread, host names
 echo "== the MIG id of mach_port_kobject agrees with the public API (probes/mach/e3_kobject_id.c)"
-clang -arch arm64 -Wno-deprecated-declarations -Wno-unused-function "$HERE/probes/mach/e3_kobject_id.c" -o "$MD/e3" || exit 2
+clang -arch "$HOST_ARCH" -Wno-deprecated-declarations -Wno-unused-function "$HERE/probes/mach/e3_kobject_id.c" -o "$MD/e3" || exit 2
 bound "$MD/e3" 3230 3230 > "$MD/e3.out" 2>&1 || { echo "FAIL: e3 rc=$?"; exit 4; }
 for w in queue=ffffffff task=2 thread=1 host=3; do
 	grep -q "^id=3230 name=${w%%=*} .* rc=0 type=${w#*=}\$" "$MD/e3.out" || { echo "FAIL: MIG 3230 disagrees on ${w%%=*}"; cat "$MD/e3.out"; exit 4; }

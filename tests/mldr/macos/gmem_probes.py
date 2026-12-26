@@ -83,6 +83,7 @@ def main():
         d = os.path.join(tmp, "mldr"); os.makedirs(d)
         for f in [n for n in os.listdir(MLDR) if os.path.isfile(os.path.join(MLDR, n))]:
             shutil.copy(os.path.join(MLDR, f), d)
+        shutil.copytree(os.path.join(MLDR, "host"), os.path.join(d, "host"))  # seam headers
         rc, _ = run(d, os.path.join(tmp, "base"))
         if rc != 0:
             print("baseline FAILED"); return 1

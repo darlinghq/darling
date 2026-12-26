@@ -10,7 +10,8 @@ OUT="${OUT:-$REPO/build-macos/dyld/out}"
 SDK="${SDK:-$(xcrun --sdk macosx --show-sdk-path)}" # HDRS=darling uses it only to grep the objects for SDK paths
 JOBS="${JOBS:-4}"
 ONLY="${ONLY:-link}"
-[ "$(uname -m)" = arm64 ] || { echo "FAIL: arm64 host expected"; exit 2; }
+. "$HERE/../host/host_arch.sh"
+require_host_arch arm64 "the guest dyld is built and run by the arm64-native path"
 mkdir -p "$OUT"
 # the only place this script deletes in: a directory it created, named dyld-build, carrying a marker file
 W="$OUT/dyld-build"

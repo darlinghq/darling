@@ -9,7 +9,8 @@ OUT="${OUT:-$REPO/build-macos/x86guest}"
 FEX_OUT="${FEX_OUT:-$REPO/build-macos/fex}"
 MLDR="${MLDR_DIR:-$HERE/../../../../src/startup/mldr/macos}"
 LIBSYS_DIR="${LIBSYS_DIR:-$HERE/../../../../src/startup/mldr/macos/libsystem}"
-[ "$(uname -m)" = "arm64" ] || { echo "FAIL: arm64 host expected"; exit 2; }
+. "$HERE/../../../../src/startup/mldr/macos/host/host_arch.sh"
+require_host_arch arm64 "x86_64 guests run on FEX, arm64-host only"
 mkdir -p "$OUT"
 fail() { echo "FAIL: $*"; exit 4; }
 CHILD=""; trap '[ -n "$CHILD" ] && kill "$CHILD" 2>/dev/null || true' EXIT

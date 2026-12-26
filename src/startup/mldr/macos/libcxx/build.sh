@@ -15,7 +15,8 @@ LIBCXXABI_DIR="$REPO/src/startup/mldr/macos/libcxxabi"
 SDK="${SDK-$(xcrun --sdk macosx --show-sdk-path 2>/dev/null || true)}"
 SDK="${SDK%/}"
 RES="$(clang -print-resource-dir)/include"
-[ "$(uname -m)" = arm64 ] || { echo "FAIL: arm64 host expected" >&2; exit 2; }
+. "$HERE/../host/host_arch.sh"
+require_host_arch arm64 "the guest libc++ is built and run by the arm64-native path"
 mkdir -p "$OUT"
 W="$OUT/libcxx-build"
 if [ ! -e "$W/.libcxx-build" ]; then

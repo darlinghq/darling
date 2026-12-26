@@ -4,6 +4,8 @@
 # the test-only echo_service, which is machsrv with one private service. Every run is bounded and leaves no process behind.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/../../../src/startup/mldr/macos/host/host_arch.sh"
+require_host_arch arm64 "e2_hostile is a raw arm64 guest with svc stubs and runs in-process under the server"
 REPO="$(cd "$HERE/../../.." && pwd)"
 OUT="${OUT:-$REPO/build-macos/tests}/machsrv"; SRC="${MACHSRV_DIR:-$REPO/src/startup/mldr/macos/machsrv}"
 PROBES="$HERE/probes/mach"
@@ -12,10 +14,10 @@ bound() { perl -e 'alarm 30; exec @ARGV' -- "$@"; }
 fail=0; check() { echo "FAIL: $*"; fail=1; }
 
 build_echo() { # SRC_DIR NAME: echo_service from that source into $OUT/NAME
-	clang -arch arm64 -O1 -Wall -Werror -I"$1" "$1/test/echo_service.c" "$1/machsrv.c" "$1/xpc_lookup.c" "$1/xpc_dict.c" "$1/proxy.c" -o "$OUT/$2" || return 99
+	clang -arch "$HOST_ARCH" -O1 -Wall -Werror -I"$1" "$1/test/echo_service.c" "$1/machsrv.c" "$1/xpc_lookup.c" "$1/xpc_dict.c" "$1/proxy.c" -o "$OUT/$2" || return 99
 }
-clang -arch arm64 -O1 -Wall -Werror -Wno-deprecated-declarations "$HERE/host_lookup.c" -o "$OUT/host_lookup"
-clang -arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -Wall -Werror -nostdlib -Wl,-e,_main -lSystem "$PROBES/e2_hostile.c" -o "$OUT/e2_hostile"
+clang -arch "$HOST_ARCH" -O1 -Wall -Werror -Wno-deprecated-declarations "$HERE/host_lookup.c" -o "$OUT/host_lookup"
+clang -arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -Wall -Werror -nostdlib -Wl,-e,_main -lSystem "$PROBES/e2_hostile.c" -o "$OUT/e2_hostile" # arch-lint: guest
 codesign -s - -f "$OUT/e2_hostile" 2> /dev/null
 build_echo "$SRC" echo_service
 no_strays() {
@@ -44,7 +46,7 @@ no_strays
 echo "== machsrv: allowlist proxy to the real launchd"
 export ECHO_ALLOWLIST="$SRC/allowlist.txt"
 NC=com.apple.system.notification_center LG=com.apple.system.logger
-clang -arch arm64 -O1 -Wall -Werror "$PROBES/e2_hostclient.c" -o "$OUT/e2_hostclient"
+clang -arch "$HOST_ARCH" -O1 -Wall -Werror "$PROBES/e2_hostclient.c" -o "$OUT/e2_hostclient"
 for n in $NC $LG; do # precondition: the real launchd knows both names (this process's own bootstrap port is the real one)
 	bound "$OUT/e2_hostclient" "$n" > "$OUT/direct.out" 2> /dev/null; grep -qx "$n kr=0" "$OUT/direct.out" || { echo "FAIL: real launchd does not know $n here"; exit 7; }
 done

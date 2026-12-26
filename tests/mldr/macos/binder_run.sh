@@ -8,7 +8,8 @@ if [ -z "${HERE:-}" ]; then
 	OUT="${OUT:-$REPO/build-macos/tests}"
 	MLDR="${MACHO_MAP_DIR:-$REPO/src/startup/mldr/macos}"
 	mkdir -p "$OUT"
-	[ "$(uname -m)" = "arm64" ] || { echo "FAIL: arm64 host expected"; exit 2; }
+	. "$HERE/../../../src/startup/mldr/macos/host/host_arch.sh"
+	require_host_arch arm64 "arm64-native guests run in-process (co-residence path)"
 	cat > "$OUT/ent.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -35,7 +36,7 @@ run_binder() {
 	otool -l "$d/libsys.dylib" | grep -q 'vmaddr 0x0000000000000000' || { echo "FAIL: dylib is not linked at 0, slide untested"; exit 5; }
 	echo "  ok: test images built, no system dylib dependency, dylib linked at 0 (slid by the mapper)"
 
-	local cflags=(-arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr")
+	local cflags=(-arch "$HOST_ARCH" -O1 -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr")
 	for f in "$MLDR/macho_map.c" "$MLDR/gmem.c" "$MLDR/binder.c" "$HERE/binder_driver.c"; do
 		clang "${cflags[@]}" -Wall ${BINDER_WERROR--Werror} -c "$f" -o "$d/$(basename "$f" .c).o"
 	done
@@ -44,7 +45,7 @@ run_binder() {
 		if [ -n "$(nm -u "$d/$o.o" | grep -v '^_macho_\|^_binder_\|^_gmem_')" ]; then echo "FAIL: $o.o has undefined symbols"; nm -u "$d/$o.o"; exit 5; fi
 	done
 	echo "  ok: macho_map.o, binder.o and the driver have no undefined symbols"
-	clang -arch arm64 -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$d"/macho_map.o "$d"/gmem.o "$d"/binder.o "$d"/binder_driver.o -o "$d/launcher"
+	clang -arch "$HOST_ARCH" -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$d"/macho_map.o "$d"/gmem.o "$d"/binder.o "$d"/binder_driver.o -o "$d/launcher"
 	codesign -s - -f --entitlements "$OUT/ent.plist" "$d/launcher"
 
 	echo "== positive: guest calls through bound functions"

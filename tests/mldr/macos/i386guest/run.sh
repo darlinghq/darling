@@ -11,7 +11,8 @@ FEX_OUT="${FEX_OUT:-$REPO/build-macos/fex}"
 MLDR="${MLDR_DIR:-$HERE/../../../../src/startup/mldr/macos}"
 LIBSYS_DIR="${LIBSYS_DIR:-$HERE/../../../../src/startup/mldr/macos/libsystem}"
 LD64="${LD64:-$REPO/build-macos/toolchain/prefix/bin/powerpc-apple-darwin8-ld}"
-[ "$(uname -m)" = "arm64" ] || { echo "FAIL: arm64 host expected"; exit 2; }
+. "$HERE/../../../../src/startup/mldr/macos/host/host_arch.sh"
+require_host_arch arm64 "i386 guests run on FEX, arm64-host only"
 [ -x "$LD64" ] || { echo "FAIL: no cctools-port ld64 at $LD64 (run tests/mldr/macos/probes/toolchain/run.sh or set LD64)"; exit 2; }
 export LD64
 mkdir -p "$OUT"

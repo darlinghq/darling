@@ -5,8 +5,9 @@
 set -euo pipefail
 export LC_ALL=C
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/../../../macos/host/host_arch.sh"
 ROOT="$(cd "$HERE/../../../../../.." && pwd)"
-MOIRA="$ROOT/src/external/moira/Moira"
+MOIRA="${M68K_MOIRA:-$ROOT/src/external/moira/Moira}"
 BUILD="${M68K_BUILD:-$HERE/build}"
 RUN_TIMEOUT=20
 [ -f "$MOIRA/Moira.h" ] || { echo "run: git submodule update --init src/external/moira" >&2; exit 2; }
@@ -26,7 +27,7 @@ build_engine() {
     for f in $SRCS; do
         o="$odir/$(echo "$f" | tr / _).o"
         if [ ! -f "$o" ] || [ -n "$(find "$mdir" -newer "$o" -print -quit)" ]; then
-            clang++ -arch arm64 -std=c++20 -O2 $DEFS -I"$mdir" -c "$mdir/$f" -o "$o" &
+            clang++ -arch "$HOST_ARCH" -std=c++20 -O2 $DEFS -I"$mdir" -c "$mdir/$f" -o "$o" &
             pids+=($!)
         fi
     done
@@ -35,8 +36,8 @@ build_engine() {
 
 # build_host MOIRA_DIR OBJ_DIR HOST_CPP OUT
 build_host() {
-    clang++ -arch arm64 -std=c++20 -O2 -Wall -Wextra -Wno-unused-parameter $DEFS -I"$1" -c "$3" -o "$2/host.o"
-    clang++ -arch arm64 "$2"/*.o -o "$4"
+    clang++ -arch "$HOST_ARCH" -std=c++20 -O2 -Wall -Wextra -Wno-unused-parameter $DEFS -I"$1" -I"$ROOT/src/startup/mldr/macos" -c "$3" -o "$2/host.o"
+    clang++ -arch "$HOST_ARCH" "$2"/*.o -o "$4"
 }
 
 FAILS=0
@@ -78,7 +79,8 @@ suite() { # BIN
 
     run_guest hello
     if [ "$RC" -eq 0 ] && [ "$OUT" = "hello m68k" ]; then ok "hello prints 'hello m68k', exit 0"; else bad "hello (rc=$RC out='$OUT')"; fi
-    grep -q 'arm64 native, sysctl.proc_translated=0' <<<"$ERR" && ok "harness reports arm64, proc_translated=0" || bad "harness not arm64 native: $ERR"
+    WANT_T=0; [ -z "${M68K_ROSETTA:-}" ] || WANT_T=1 # a Rosetta smoke sets M68K_ROSETTA=1 and expects translated=1
+    grep -q "host $HOST_ARCH, sysctl.proc_translated=$WANT_T\$" <<<"$ERR" && ok "harness reports the $HOST_ARCH host, proc_translated=$WANT_T" || bad "harness reports the wrong host: $ERR"
     run_guest alias
     if [ "$RC" -eq 0 ] && [ "$OUT" = "alias" ]; then ok "alias: address 0x10001012 reaches 0x001012 (24-bit mask)"; else bad "alias (rc=$RC out='$OUT')"; fi
     run_guest maskrw
@@ -102,7 +104,7 @@ suite() { # BIN
 
 build_engine "$MOIRA" "$BUILD/obj"
 build_host "$MOIRA" "$BUILD/obj" "$HERE/m68k_host.cpp" "$BUILD/m68k_host"
-file "$BUILD/m68k_host" | grep -q arm64 || { echo "FAIL harness is not an arm64 binary" >&2; exit 1; }
+file "$BUILD/m68k_host" | grep -q "$HOST_ARCH" || { echo "FAIL harness is not a $HOST_ARCH binary" >&2; exit 1; }
 echo "== suite on the real engine and harness"
 suite "$BUILD/m68k_host"
 [ "$FAILS" -eq 0 ] || { echo "run: $FAILS check(s) failed"; exit 1; }

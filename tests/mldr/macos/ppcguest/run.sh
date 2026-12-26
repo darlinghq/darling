@@ -11,7 +11,8 @@ PPC_PREFIX="${PPC_PREFIX:-$REPO/build-macos/toolchain/prefix}"
 SRC="${SRC_DIR:-$HERE}"
 CORES="${CORES:-interpreter cached jit}"
 T=powerpc-apple-darwin8
-[ "$(uname -m)" = "arm64" ] || { echo "FAIL: arm64 host expected"; exit 2; }
+. "$HERE/../../../../src/startup/mldr/macos/host/host_arch.sh"
+require_host_arch arm64 "ppc guests run on the arm64-host Dolphin build"
 for t in cmake ninja python3 perl lldb; do command -v "$t" >/dev/null || { echo "FAIL: $t not found"; exit 2; }; done
 for t in gcc as ld nm dyldinfo; do [ -x "$PPC_PREFIX/bin/$T-$t" ] || { echo "FAIL: $PPC_PREFIX/bin/$T-$t missing (tests/mldr/macos/probes/toolchain/run.sh with BUILD_GCC=1, or set PPC_PREFIX)"; exit 2; }; done
 export PATH="$PPC_PREFIX/bin:$PATH"

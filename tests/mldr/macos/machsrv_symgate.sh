@@ -5,6 +5,7 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
+. "$HERE/../../../src/startup/mldr/macos/host/host_arch.sh"
 OUT="${OUT:-$REPO/build-macos/tests}/machsrv_symgate"; SRC="${MACHSRV_DIR:-$REPO/src/startup/mldr/macos/machsrv}"
 mkdir -p "$OUT"
 undefined() { nm -u "$1" | awk '{print $NF}'; }
