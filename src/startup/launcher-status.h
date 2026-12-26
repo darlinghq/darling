@@ -222,6 +222,11 @@ bool launcherStatusFlatpakInfo(const char* path, struct launcher_flatpak_info* i
 // tests/launcher/status.c builds a fat file itself.
 bool launcherStatusFatSlices(const char* path, char* out, size_t size);
 
+// The `count` names in `items`, comma-separated ("i386,x86_64,ppc,arm64"), into `out`, and "none"
+// when there are none. Returns false, leaving an empty string, when they do not fit: the human
+// output can then say from the return what it could not list.
+bool launcherStatusJoinList(char* out, size_t size, const char* const* items, size_t count);
+
 // The emulator backends in `directory` (libdarling-<name>.so), comma-separated, into `out`.
 bool launcherStatusEmulatorBackends(const char* directory, char* out, size_t size);
 
