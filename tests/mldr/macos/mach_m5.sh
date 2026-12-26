@@ -25,7 +25,7 @@ clang -arch arm64 -O2 -Wall -Wextra -Werror -Wcast-align -Wstrict-aliasing=2 \
 	-I"$MLDR" -I"$REPO/src/startup/mldr" "$MLDR/ppc_mach.c" "$MLDR/gmem.c" "$HERE/ppc_mach_unit.c" -o "$M5/ppc_mach_unit"
 bound "$M5/ppc_mach_unit"
 
-echo "== 2. build echo_service (-O2), ppcg_host (Release), PPC libSystem (45 exports), and mach_m5_guest (-O2)"
+echo "== 2. build echo_service (-O2), ppcg_host (Release), PPC libSystem (55 exports), and mach_m5_guest (-O2)"
 clang -arch arm64 -O2 -Wall -Werror -I"$MS" "$MS/test/echo_service.c" "$MS/machsrv.c" "$MS/xpc_dict.c" "$MS/xpc_lookup.c" "$MS/proxy.c" -o "$M5/echo_service"
 codesign -s - -f "$M5/echo_service" 2>/dev/null
 
@@ -37,16 +37,17 @@ build_ppcg "$MLDR" "$PPC_OUT"
 HOST="$PPC_OUT/build/ppcg_host"
 
 "$T-as" -arch ppc -o "$M5/lib/libsystem.o" "$PG/libsystem_ppc.s"
-"$T-ld" -arch ppc -macosx_version_min 10.6 -dylib -install_name /usr/lib/libSystem.B.dylib -o "$M5/lib/libSystem.B.dylib" "$M5/lib/libsystem.o"
+"$T-as" -arch ppc -o "$M5/lib/libsystem_exit.o" "$PG/libsystem_exit_ppc.s"
+"$T-ld" -arch ppc -macosx_version_min 10.6 -dylib -install_name /usr/lib/libSystem.B.dylib -o "$M5/lib/libSystem.B.dylib" "$M5/lib/libsystem.o" "$M5/lib/libsystem_exit.o"
 LIB="$M5/lib/libSystem.B.dylib"
-want="___error __exit _access _chdir _close _dup _dup2 _exit _fcntl _fstat _getcwd _getegid _geteuid _getgid _getpid _getppid _gettimeofday _getuid _ioctl _kill _lseek _lstat _mach_msg _mach_port_allocate _mach_port_deallocate _mach_port_insert_right _mach_port_mod_refs _mach_reply_port _mach_task_self _mmap _mprotect _munmap _nanosleep _open _openat _pipe _pread _pwrite _read _sched_yield _stat _unlink _vm_allocate _vm_deallocate _write "
+want="___error __exit _access _chdir _close _dup _dup2 _exit _fcntl _fstat _ftruncate _getcwd _getegid _getentropy _geteuid _getgid _getpid _getppid _gettimeofday _getuid _ioctl _issetugid _kill _lseek _lstat _mach_msg _mach_port_allocate _mach_port_deallocate _mach_port_insert_right _mach_port_mod_refs _mach_reply_port _mach_task_self _mkdir _mmap _mprotect _munmap _nanosleep _open _openat _pipe _pread _pwrite _read _readlink _readv _rename _rmdir _sched_yield _stat _umask _unlink _vm_allocate _vm_deallocate _write _writev "
 [ "$("$T-nm" -gU "$LIB" | awk '{print $3}' | sort | tr '\n' ' ')" = "$want" ] || { "$T-nm" -gU "$LIB"; echo "FAIL: export set differs"; exit 4; }
 [ -z "$("$T-nm" -u "$LIB")" ] || { echo "FAIL: libSystem has undefined symbols"; exit 4; }
 
 "$T-as" -arch ppc -o "$M5/g/crt.o" "$PG/crt_ppc.s"
 "$T-gcc" -c -O2 -Wall -Wextra -Werror -ffreestanding -fno-builtin -fno-stack-protector -I"$PG" "$PG/mach_m5_guest.c" -o "$M5/g/mach_m5_guest.o"
 "$T-ld" -arch ppc -macosx_version_min 10.6 -e start -pagezero_size 0x4000 -o "$M5/g/mach_m5_guest" "$M5/g/crt.o" "$M5/g/mach_m5_guest.o" "$LIB"
-echo "ok: built ppc_mach_unit, echo_service, ppcg_host, libSystem (45 exports), and mach_m5_guest at -O2"
+echo "ok: built ppc_mach_unit, echo_service, ppcg_host, libSystem (55 exports), and mach_m5_guest at -O2"
 
 run_echo() { # HOST_BIN CORE OUTPRE
 	local bin="$1" core="$2" pre="$3" rc=0

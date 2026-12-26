@@ -15,9 +15,12 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/random.h>
 #include <sys/select.h>
 #include <sys/stat.h>
 #include <sys/sysctl.h>
+#include <sys/uio.h>
+#include <termios.h>
 #include <unistd.h>
 
 #include "binder.h"
@@ -63,18 +66,32 @@
 #define SYS_stat_ppc 188 /* the 96-byte struct stat: 32-bit inode, no birth time */
 #define SYS_fstat_ppc 189
 #define SYS_lstat_ppc 190
+#define SYS_readlink 58
+#define SYS_umask 60
 #define SYS_dup2 90
 #define SYS_fcntl 92
 #define SYS_gettimeofday 116
+#define SYS_readv 120
+#define SYS_writev 121
+#define SYS_rename 128
+#define SYS_mkdir 136
+#define SYS_rmdir 137
 #define SYS_pread 153
 #define SYS_pwrite 154
+#define SYS_ftruncate 201
+#define SYS_issetugid 327
 #define SYS_openat 463
+#define SYS_getentropy 500
 #define TRAP_swtch_pri (-59) /* sched_yield Mach trap; other Mach traps dispatch through ppc_mach_trap() */
 #define FIONREAD_ 0x4004667fu
 #define FIONBIO_ 0x8004667eu
 #define FIOCLEX_ 0x20006601u
 #define FIONCLEX_ 0x20006602u
 #define TIOCGWINSZ_ 0x40087468u
+#define TIOCGETA_ 0x402c7413u /* BE 32-bit _IOR('t', 19, struct termios), 44 bytes */
+#define IOV_MAX_ 1024
+
+_Static_assert(sizeof(((struct termios *)0)->c_cc) == 20, "termios c_cc must be 20 bytes");
 
 extern size_t darwin_ppc_block_count(void);
 extern void darwin_ppc_run(uintptr_t base, struct emu_ppc_cpu *, const struct emu_ppc_host_ops *);
@@ -212,6 +229,26 @@ static int put_stat(uint32_t g, const struct stat *st)
 	if (!guest_ok(g, sizeof b, GMEM_PROT_WRITE)) return EFAULT;
 	memcpy(guest_ptr(g, sizeof b), b, sizeof b);
 	return 0;
+}
+
+static int guest_iov(int fd, uint32_t g_iov, uint32_t cnt, bool rd, ssize_t *out)
+{
+	if ((int32_t)cnt <= 0 || cnt > IOV_MAX_) return EINVAL;
+	if ((uint64_t)cnt * 8u > WINDOW_SIZE - (uint64_t)g_iov || !guest_ok(g_iov, (uint64_t)cnt * 8u, GMEM_PROT_READ)) return EFAULT;
+	const uint8_t *p = guest_ptr(g_iov, (uint64_t)cnt * 8u);
+	struct iovec hiov[IOV_MAX_];
+	uint64_t total = 0;
+	for (uint32_t k = 0; k < cnt; k++) {
+		uint32_t base = be32(p + (size_t)k * 8);
+		uint32_t len = be32(p + (size_t)k * 8 + 4);
+		if (len > (uint64_t)INT32_MAX - total) return EINVAL;
+		if (len && (len > WINDOW_SIZE - (uint64_t)base || !guest_ok(base, len, rd ? GMEM_PROT_WRITE : GMEM_PROT_READ))) return EFAULT;
+		hiov[k].iov_base = len ? guest_ptr(base, len) : NULL;
+		hiov[k].iov_len = len;
+		total += len;
+	}
+	*out = rd ? readv(fd, hiov, (int)cnt) : writev(fd, hiov, (int)cnt);
+	return *out < 0 ? errno : 0;
 }
 
 static enum emu_ppc_next fail(struct emu_ppc_cpu *cpu, int err)
@@ -362,12 +399,67 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 		if (a1) { put32(guest_ptr(a1, 8), (uint32_t)tz.tz_minuteswest); put32((uint8_t *)guest_ptr(a1, 8) + 4, (uint32_t)tz.tz_dsttime); }
 		return succeed(cpu, 0);
 	}
+	case SYS_readv: case SYS_writev: {
+		const bool rd = no == SYS_readv;
+		if ((fd = host_fd(a0, rd ? 1 : 6)) < 0) return fail(cpu, EBADF);
+		int err = guest_iov(fd, a1, a2, rd, &n);
+		return err ? fail(cpu, err) : succeed(cpu, (uint32_t)n);
+	}
+	case SYS_readlink: {
+		char path[1024];
+		int err = guest_path(a0, path, sizeof path);
+		if (err) return fail(cpu, err);
+		if (a2 && !guest_ok(a1, a2, GMEM_PROT_WRITE)) return fail(cpu, EFAULT);
+		n = readlink(path, a2 ? guest_ptr(a1, a2) : NULL, a2);
+		return n < 0 ? fail(cpu, errno) : succeed(cpu, (uint32_t)n);
+	}
+	case SYS_umask:
+		return succeed(cpu, (uint32_t)umask((mode_t)a0));
+	case SYS_rename: {
+		char oldp[1024], newp[1024];
+		int err;
+		if ((err = guest_path(a0, oldp, sizeof oldp)) || (err = guest_path(a1, newp, sizeof newp))) return fail(cpu, err);
+		return rename(oldp, newp) != 0 ? fail(cpu, errno) : succeed(cpu, 0);
+	}
+	case SYS_mkdir: case SYS_rmdir: {
+		char path[1024];
+		int err = guest_path(a0, path, sizeof path);
+		if (err) return fail(cpu, err);
+		int r = no == SYS_mkdir ? mkdir(path, (mode_t)a1) : rmdir(path);
+		return r != 0 ? fail(cpu, errno) : succeed(cpu, 0);
+	}
+	case SYS_ftruncate: { /* fd, off_t in r4:r5 */
+		if ((fd = host_fd(a0, 0)) < 0 || shares_stdio(a0)) return fail(cpu, EBADF);
+		off_t len = (off_t)(((uint64_t)a1 << 32) | a2);
+		return ftruncate(fd, len) != 0 ? fail(cpu, errno) : succeed(cpu, 0);
+	}
+	case SYS_issetugid:
+		return succeed(cpu, (uint32_t)issetugid());
+	case SYS_getentropy:
+		if (a1 > 256) return fail(cpu, EINVAL); /* matches live macOS 26.1 (man 2 getentropy is stale and documents EIO) */
+		if (a1 && !guest_ok(a0, a1, GMEM_PROT_WRITE)) return fail(cpu, EFAULT);
+		return getentropy(a1 ? guest_ptr(a0, a1) : NULL, a1) != 0 ? fail(cpu, errno) : succeed(cpu, 0);
 	case SYS_ioctl: {
 		/* Only the plain fd controls below; the number encodes direction and argument size. The arguments are big-endian ints (winsize: 4 shorts). */
 		/* FIONBIO sets O_NONBLOCK on the description; FIOCLEX and FIONCLEX are F_SETFD, refused on stdio too */
 		if ((fd = host_fd(a0, a1 == FIOCLEX_ || a1 == FIONCLEX_ ? 0 : 7)) < 0 || (a1 == FIONBIO_ && shares_stdio(a0))) return fail(cpu, EBADF);
-		if (a1 != FIONREAD_ && a1 != FIONBIO_ && a1 != FIOCLEX_ && a1 != FIONCLEX_ && a1 != TIOCGWINSZ_)
+		if (a1 != FIONREAD_ && a1 != FIONBIO_ && a1 != FIOCLEX_ && a1 != FIONCLEX_ && a1 != TIOCGWINSZ_ && a1 != TIOCGETA_)
 			die("unsupported guest ioctl 0x%x at pc 0x%08x", a1, cpu->pc - 4);
+		if (a1 == TIOCGETA_) {
+			struct termios t;
+			if (ioctl(fd, TIOCGETA, &t) != 0) return fail(cpu, errno);
+			if (!guest_ok(a2, 44, GMEM_PROT_WRITE)) return fail(cpu, EFAULT);
+			uint8_t b[44];
+			put32(b + 0, (uint32_t)t.c_iflag);
+			put32(b + 4, (uint32_t)t.c_oflag);
+			put32(b + 8, (uint32_t)t.c_cflag);
+			put32(b + 12, (uint32_t)t.c_lflag);
+			memcpy(b + 16, t.c_cc, 20);
+			put32(b + 36, (uint32_t)t.c_ispeed);
+			put32(b + 40, (uint32_t)t.c_ospeed);
+			memcpy(guest_ptr(a2, 44), b, 44);
+			return succeed(cpu, 0);
+		}
 		const uint32_t len = (a1 >> 16) & 0x1fff;
 		uint8_t tmp[16] = { 0 };
 		if (a1 == FIONBIO_) {
