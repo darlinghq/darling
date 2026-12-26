@@ -141,6 +141,17 @@ add_dependencies(classic_glue classic_gen_tables)
 # -pthread, not find_package(Threads): see src/libpef/tests/CMakeLists.txt (FindThreads can fail under the Darwin target flags).
 target_compile_options(classic_glue PUBLIC -pthread)
 target_link_options(classic_glue PUBLIC -pthread)
+if(APPLE)
+	# Mach-O's linker takes a weak reference that nothing defines only by name: classic_callable.c's, which is NULL in a test without the hook
+	target_link_options(classic_glue PUBLIC -Wl,-U,__MixedModeSetCallableHook)
+	# The same for the other weak references of the glue's sources, which are used only when they are not NULL (classic_toolutil.c: the driver calls;
+	# classic_files.c: the floppy; classic_menus.c and classic_windows.c: the desk accessories; classic_events.c: the menu bar). A test that does not link
+	# the file that defines them has them at 0, as on Linux, where the linker leaves an undefined weak symbol alone. For every target made after this line, not
+	# only for classic_glue's users (whose programs get the list from the library, INTERFACE): test_classic_events, _time and _glue_m1 compile classic_events.c and the glue themselves.
+	set(CLASSIC_WEAK_REFS -Wl,-U,_classic_driver_install -Wl,-U,_classic_driver_remove -Wl,-U,_classic_driver_open_named -Wl,-U,_classic_driver_has_ref -Wl,-U,_classic_driver_close -Wl,-U,_classic_driver_dispatch -Wl,-U,_classic_floppy_empty_drive -Wl,-U,_classic_desk_menu_selection -Wl,-U,_classic_desk_click -Wl,-U,_classic_desk_close -Wl,-U,_classic_desk_edit -Wl,-U,_classic_desk_event -Wl,-U,_classic_desk_menu -Wl,-U,_classic_desk_open -Wl,-U,_classic_desk_task -Wl,-U,_classic_desk_window -Wl,-U,_classic_scrap_refresh -Wl,-U,_HideMenuBar -Wl,-U,_ShowMenuBar)
+	target_link_options(classic_glue INTERFACE ${CLASSIC_WEAK_REFS})
+	add_link_options(${CLASSIC_WEAK_REFS})
+endif()
 target_link_libraries(classic_glue PUBLIC classic_image ${CMAKE_DL_LIBS})
 target_include_directories(classic_glue PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${CLASSIC_ROOT}/src/startup/mldr/emu/m68k)
 target_compile_options(classic_glue PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
