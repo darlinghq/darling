@@ -122,6 +122,8 @@ typedef struct DefVideoRec DefVideoRec;
 typedef DefVideoRec* DefVideoPtr;
 void GetVideoDefault(DefVideoPtr paramBlock);
 void SetVideoDefault(DefVideoPtr paramBlock);
+long SetCurrentA5(void);
+long SetA5(long newA5);
 #endif
 
 #if !defined(CARBONCORE_EXPORT_UPP_FUNCTIONS)

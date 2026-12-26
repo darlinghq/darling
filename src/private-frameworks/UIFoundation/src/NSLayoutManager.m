@@ -1634,7 +1634,8 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
             _extraLineFragmentUsedRect.origin.y += shift;
         }
         // Lines moved down past the end of the container are not lines of it.
-        if (laidOutMaxY(self) > [container containerSize].height)
+        CGFloat limit = [container containerSize].height;
+        if (limit > 0 && laidOutMaxY(self) > limit)
             truncateLayout(self, start);
     }
     return laidOutGlyphEnd(self) >= length;
