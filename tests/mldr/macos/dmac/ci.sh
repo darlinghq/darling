@@ -1,0 +1,76 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-only
+# One command for the dmac launch and differential tests, unattended: builds dmac, checks free disk, runs each test
+# with a time bound, copies the output of a failing one under OUT/fail/, and exits 0 only if every step passed.
+#   black: the launch path as a user sees it: guest output, status and files through `dmac run` (engines,
+#          libSystem-linked guests, bundles, corpora) and dmac's documented exit codes and refusals; the acceptance
+#          tests a replacement implementation must pass.
+#   white: tests of dmac's own implementation (slice classifier table, engine argv with stub engines, docs, harness
+#          self-test, mutation probes).
+# Usage: ci.sh [--set black|white|all] [--out DIR]. Env: ENGINES, REQUIRE (passed on: a skipped required arch fails),
+# CORPUS_X86_64 CORPUS_I386 CORPUS_PPC (corpora.sh), MIN_FREE_GIB (default 20), and the inputs libsys.sh reads.
+set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+REPO="$(cd "$HERE/../../../.." && pwd)"
+SET=all; CI_OUT="$REPO/build-macos/dmac-ci"
+usage() { echo "usage: ci.sh [--set black|white|all] [--out DIR]"; exit 64; }
+while [ $# -gt 0 ]; do
+	case "$1" in --set|--out) [ $# -ge 2 ] || usage ;; esac
+	case "$1" in
+		--set) SET="${2:-}"; shift 2 ;;
+		--out) CI_OUT="${2:-}"; shift 2 ;;
+		*) usage ;;
+	esac
+done
+case "$SET" in black|white|all) ;; *) echo "ci: --set must be black, white or all"; exit 64 ;; esac
+[ -n "$CI_OUT" ] || { echo "ci: --out needs a directory"; exit 64; }
+
+MIN="${MIN_FREE_GIB:-20}"; case "$MIN" in ''|*[!0-9]*) echo "ci: MIN_FREE_GIB must be a number of GiB"; exit 64 ;; esac
+# --out is wiped on every run, so it must be new, empty, or an earlier ci.sh output (marker file)
+if [ -e "$CI_OUT" ] && [ ! -e "$CI_OUT/.dmac-ci" ] && [ -n "$(ls -A "$CI_OUT" 2> /dev/null)" ]; then
+	echo "ci: $CI_OUT exists and is not a ci.sh output dir; refusing to wipe it"; exit 64
+fi
+[ ! -e "$CI_OUT" ] || chmod -R u+rwx "$CI_OUT" 2> /dev/null; rm -rf "$CI_OUT"; mkdir -p "$CI_OUT/fail" && CI_OUT="$(cd "$CI_OUT" && pwd -P)" || exit 2
+: > "$CI_OUT/.dmac-ci"
+free="$(df -k "$CI_OUT" | awk 'NR == 2 { print int($4 / 1048576) }')"
+[ "$free" -ge "$MIN" ] || { echo "ci: only $free GiB free where $CI_OUT is, below MIN_FREE_GIB=$MIN"; exit 2; }
+DMAC="$(OUT="$CI_OUT/dmac" "$REPO/src/startup/mldr/macos/dmac/build.sh" 2> "$CI_OUT/build.log" | tail -1)"
+[ -x "$DMAC" ] || { cat "$CI_OUT/build.log"; echo "ci: dmac build failed"; exit 1; }
+export DMAC
+
+ok=0; bad=0
+# step SET NAME SECONDS CMD...: runs one test with OUT=$CI_OUT/NAME, bounded; its log is $CI_OUT/NAME.log
+step() {
+	local set="$1" name="$2" secs="$3"; shift 3
+	[ "$SET" = all ] || [ "$SET" = "$set" ] || return 0
+	local t0=$SECONDS rc
+	# the step runs in its own process group; on timeout or exit the whole group is killed, so nothing it started
+	# keeps writing while its output is copied or the next step runs
+	OUT="$CI_OUT/$name" perl -e '
+		my $s = shift; my $p = fork; die "fork: $!" unless defined $p;
+		if (!$p) { setpgrp(0, 0); exec @ARGV; exit 127 }
+		$SIG{ALRM} = sub { kill "TERM", -$p; sleep 2; kill "KILL", -$p; waitpid($p, 0); exit 142 };
+		$SIG{$_} = sub { kill "TERM", -$p; waitpid($p, 0); exit 130 } for qw(INT TERM);
+		alarm $s; waitpid($p, 0); my $r = $?; alarm 0; kill "KILL", -$p;
+		exit($r & 127 ? 128 + ($r & 127) : $r >> 8)' "$secs" "$@" > "$CI_OUT/$name.log" 2>&1; rc=$?
+	if [ "$rc" = 0 ]; then echo "ci: ok   $set $name ($((SECONDS - t0)) s): $(tail -1 "$CI_OUT/$name.log")"; ok=$((ok + 1))
+	else
+		echo "ci: FAIL $set $name (status $rc$([ "$rc" = 142 ] && echo ", over $secs s"), $((SECONDS - t0)) s): $(grep -m1 -E '^(FAIL|PROBE SURVIVED)' "$CI_OUT/$name.log")"
+		mkdir -p "$CI_OUT/fail/$name"; cp "$CI_OUT/$name.log" "$CI_OUT/fail/$name/"
+		[ ! -d "$CI_OUT/$name" ] || cp -pR "$CI_OUT/$name" "$CI_OUT/fail/$name/out" 2> /dev/null
+		bad=$((bad + 1))
+	fi
+}
+step white pick 120 bash "$HERE/pick.sh"
+step white argv 120 bash "$HERE/argv_test.sh"
+step white docs 60 bash "$HERE/docs_check.sh"
+step white diff-selftest 900 bash "$HERE/diff_test.sh"
+step black bundle-plist 300 env PART=plist bash "$HERE/bundle.sh"
+step black run 300 bash "$HERE/run.sh"
+step black libsys 600 bash "$HERE/libsys.sh"
+step black bundle-run 300 env PART=run bash "$HERE/bundle.sh"
+step black corpora 600 bash "$HERE/corpora.sh"
+step white probes 1800 python3 -I "$HERE/probes.py" "$CI_OUT/probes-scratch"
+
+echo "ci: set $SET: $ok ok, $bad fail$([ "$bad" = 0 ] || echo "; logs under $CI_OUT/fail/")"
+[ "$bad" = 0 ]
