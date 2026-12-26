@@ -14,6 +14,71 @@
 #define CALENDARUI_EXPORT __attribute__((visibility("default")))
 #endif
 
+CALENDARUI_EXPORT extern NSString * const CALGroupPboardType;
+CALENDARUI_EXPORT extern NSString * const CALLocationPboardType;
+CALENDARUI_EXPORT extern NSString * const CALResourcePboardType;
+CALENDARUI_EXPORT extern NSString * const CalAccountsNS_CertificatePanel;
+CALENDARUI_EXPORT extern NSString * const CalLaunchSuggestedEventURLString;
+CALENDARUI_EXPORT extern NSString * const CalLinkColorAttributeName;
+CALENDARUI_EXPORT extern NSString * const CalUILocationErrorDomain;
+CALENDARUI_EXPORT extern NSString * const CalUIRecentlyUsedTimeZonesKey;
+CALENDARUI_EXPORT extern NSString * const EKUIAttendeePasteboardType;
+CALENDARUI_EXPORT extern NSString * const EKUIGadgetContainerBetweenSpacing;
+CALENDARUI_EXPORT extern NSString * const EKUIGadgetContainerBetweenSpacingExpanded;
+CALENDARUI_EXPORT extern NSString * const EKUIGadgetContainerBottomSpacing;
+CALENDARUI_EXPORT extern NSString * const EKUIGadgetContainerBottomSpacingExpanded;
+CALENDARUI_EXPORT extern NSString * const EKUIGadgetContainerBottomSpacingLast;
+CALENDARUI_EXPORT extern NSString * const EKUIGadgetContainerConditionKey;
+CALENDARUI_EXPORT extern NSString * const EKUIGadgetContainerSpacingKey;
+CALENDARUI_EXPORT extern NSString * const EKUIGadgetContainerTopSpacing;
+CALENDARUI_EXPORT extern NSString * const EKUIGadgetContainerTopSpacingExpanded;
+CALENDARUI_EXPORT extern NSString * const RecurrenceOrdinalDayPickerValueStrings[11];
+CALENDARUI_EXPORT extern NSString * const RecurrenceOrdinalValueStrings[7];
+CALENDARUI_EXPORT extern NSString * const aifCALSoundFileExtension;
+CALENDARUI_EXPORT extern NSString * const aiffCALSoundFileExtension;
+CALENDARUI_EXPORT extern NSString * const dayStrings[8];
+CALENDARUI_EXPORT extern NSString * const frequencyStrings[5];
+CALENDARUI_EXPORT extern NSString * const monthlyRuleTypeStrings[2];
+CALENDARUI_EXPORT extern NSString * const searchingContacts;
+CALENDARUI_EXPORT extern NSString * const searchingCurrentLocation;
+CALENDARUI_EXPORT extern NSString * const searchingMK;
+CALENDARUI_EXPORT extern NSString * const searchingMeCard;
+CALENDARUI_EXPORT extern NSString * const searchingRecents;
+CALENDARUI_EXPORT extern NSString * const searchingVirtualConference;
+CALENDARUI_EXPORT extern NSString * const touchBarIdentifierCandidate;
+CALENDARUI_EXPORT extern NSString * const touchBarIdentifierCustomAlert;
+CALENDARUI_EXPORT extern NSString * const touchBarIdentifierDatePicker;
+CALENDARUI_EXPORT extern NSString * const touchBarIdentifierDatePickerAccessoryAllDay;
+CALENDARUI_EXPORT extern NSString * const touchBarIdentifierDatePickerAccessoryDateScrubber;
+CALENDARUI_EXPORT extern NSString * const touchBarIdentifierDateScrubber;
+CALENDARUI_EXPORT extern NSString * const touchBarIdentifierDateScrubberTodayButton;
+CALENDARUI_EXPORT extern NSString * const touchBarIdentifierDoneButton;
+CALENDARUI_EXPORT extern NSString * const touchBarIdentifierEventViewCalendarPicker;
+CALENDARUI_EXPORT extern NSString * const touchBarIdentifierEventViewCalendarPickerPopover;
+CALENDARUI_EXPORT extern NSString * const touchBarIdentifierEventViewEscButton;
+CALENDARUI_EXPORT extern NSString * const touchBarIdentifierEventViewEscSecondaryButton;
+CALENDARUI_EXPORT extern NSString * const touchBarIdentifierEventViewInspectorFields;
+CALENDARUI_EXPORT extern NSString * const touchBarIdentifierEventViewInspectorInviteesPopover;
+CALENDARUI_EXPORT extern NSString * const touchBarIdentifierEventViewInspectorLocationPopover;
+CALENDARUI_EXPORT extern NSString * const touchBarIdentifierEventViewInspectorTimePopover;
+CALENDARUI_EXPORT extern NSString * const touchBarIdentifierEventViewInspectorToggle;
+CALENDARUI_EXPORT extern NSString * const touchBarIdentifierEventViewInvitation;
+CALENDARUI_EXPORT extern NSString * const touchBarIdentifierEventViewInvitationDelete;
+CALENDARUI_EXPORT extern NSString * const touchBarIdentifierEventViewInvitationReportJunk;
+CALENDARUI_EXPORT extern NSString * const touchBarIdentifierEventViewInvitationResponse;
+CALENDARUI_EXPORT extern NSString * const touchBarIdentifierPopoverCloseButton;
+CALENDARUI_EXPORT extern NSString * const touchBarIdentifierReminderDatePicker;
+CALENDARUI_EXPORT extern NSString * const touchBarIdentifierReminderDatePickerDayScrubber;
+CALENDARUI_EXPORT extern NSString * const touchBarIdentifierReminderDatePickerTimeWheel;
+CALENDARUI_EXPORT extern NSString * const touchBarIdentifierReminderShareExtension;
+CALENDARUI_EXPORT extern NSString * const touchBarIdentifierReminderViewAddButton;
+CALENDARUI_EXPORT extern NSString * const touchBarIdentifierReminderViewCompleteToggle;
+CALENDARUI_EXPORT extern NSString * const touchBarIdentifierReminderViewInspectorFields;
+CALENDARUI_EXPORT extern NSString * const touchBarIdentifierReminderViewInspectorLocationPopover;
+CALENDARUI_EXPORT extern NSString * const touchBarIdentifierReminderViewInspectorTimePopover;
+CALENDARUI_EXPORT extern NSString * const touchBarIdentifierReminderViewInspectorToggle;
+CALENDARUI_EXPORT extern NSString * const touchBarIdentifierRemoveButton;
+
 /* Not in AppKit's public headers. */
 @interface NSTokenAttachmentCell : NSTextAttachmentCell @end
 CALENDARUI_EXPORT @interface CALSoundFile : NSObject @end

@@ -34,8 +34,13 @@ static const char *const kTail = "/CalendarUI.framework/Versions/A/CalendarUI";
 static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 / 1.0.0 */
 
 static const char *const kExpectedSyms[] = {
-	"_OBJC_CLASS_$_AllDayContentView", "_OBJC_CLASS_$_CALSoundFile", "_OBJC_CLASS_$_CALSoundFileManager", "_OBJC_CLASS_$_CachedMenuElement",
-	"_OBJC_CLASS_$_CalMenuItem", "_OBJC_CLASS_$_CalUIAXMiniMonthProxy", "_OBJC_CLASS_$_CalUIAXScrollView", "_OBJC_CLASS_$_CalUIAXTextField",
+	"_CALGroupPboardType", "_CALLocationPboardType", "_CALResourcePboardType", "_CalAccountsNS_CertificatePanel", "_CalLaunchSuggestedEventURLString",
+	"_CalLinkColorAttributeName", "_CalUILocationErrorDomain", "_CalUIRecentlyUsedTimeZonesKey", "_EKUIAttendeePasteboardType",
+	"_EKUIGadgetContainerBetweenSpacing", "_EKUIGadgetContainerBetweenSpacingExpanded", "_EKUIGadgetContainerBottomSpacing",
+	"_EKUIGadgetContainerBottomSpacingExpanded", "_EKUIGadgetContainerBottomSpacingLast", "_EKUIGadgetContainerConditionKey",
+	"_EKUIGadgetContainerSpacingKey", "_EKUIGadgetContainerTopSpacing", "_EKUIGadgetContainerTopSpacingExpanded", "_OBJC_CLASS_$_AllDayContentView",
+	"_OBJC_CLASS_$_CALSoundFile", "_OBJC_CLASS_$_CALSoundFileManager", "_OBJC_CLASS_$_CachedMenuElement", "_OBJC_CLASS_$_CalMenuItem",
+	"_OBJC_CLASS_$_CalUIAXMiniMonthProxy", "_OBJC_CLASS_$_CalUIAXScrollView", "_OBJC_CLASS_$_CalUIAXTextField",
 	"_OBJC_CLASS_$_CalUIAccordionViewController", "_OBJC_CLASS_$_CalUIAlarmUtilities", "_OBJC_CLASS_$_CalUIAutoCompleteField",
 	"_OBJC_CLASS_$_CalUIAutoCompleteFieldController", "_OBJC_CLASS_$_CalUIAutoLayout", "_OBJC_CLASS_$_CalUIBackgroundColorView",
 	"_OBJC_CLASS_$_CalUIBackgroundImageView", "_OBJC_CLASS_$_CalUIBackgroundSegmentView", "_OBJC_CLASS_$_CalUIBoxOccurrenceContentView",
@@ -209,10 +214,67 @@ static const char *const kExpectedSyms[] = {
 	"_OBJC_METACLASS_$_MapDragRadiusView", "_OBJC_METACLASS_$_NSMinimumSizeButtonCell", "_OBJC_METACLASS_$_NowLabel",
 	"_OBJC_METACLASS_$_ReminderContentView", "_OBJC_METACLASS_$_ReminderStackContentView",
 	"_OBJC_METACLASS_$_SwappableViewControllerImplementationFactory", "_OBJC_METACLASS_$_TimedContentView", "_OBJC_METACLASS_$_TrailingIconsAndTextView",
+	"_RecurrenceOrdinalDayPickerValueStrings", "_RecurrenceOrdinalValueStrings", "_aifCALSoundFileExtension", "_aiffCALSoundFileExtension", "_dayStrings",
+	"_frequencyStrings", "_monthlyRuleTypeStrings", "_searchingContacts", "_searchingCurrentLocation", "_searchingMK", "_searchingMeCard",
+	"_searchingRecents", "_searchingVirtualConference", "_touchBarIdentifierCandidate", "_touchBarIdentifierCustomAlert", "_touchBarIdentifierDatePicker",
+	"_touchBarIdentifierDatePickerAccessoryAllDay", "_touchBarIdentifierDatePickerAccessoryDateScrubber", "_touchBarIdentifierDateScrubber",
+	"_touchBarIdentifierDateScrubberTodayButton", "_touchBarIdentifierDoneButton", "_touchBarIdentifierEventViewCalendarPicker",
+	"_touchBarIdentifierEventViewCalendarPickerPopover", "_touchBarIdentifierEventViewEscButton", "_touchBarIdentifierEventViewEscSecondaryButton",
+	"_touchBarIdentifierEventViewInspectorFields", "_touchBarIdentifierEventViewInspectorInviteesPopover",
+	"_touchBarIdentifierEventViewInspectorLocationPopover", "_touchBarIdentifierEventViewInspectorTimePopover",
+	"_touchBarIdentifierEventViewInspectorToggle", "_touchBarIdentifierEventViewInvitation", "_touchBarIdentifierEventViewInvitationDelete",
+	"_touchBarIdentifierEventViewInvitationReportJunk", "_touchBarIdentifierEventViewInvitationResponse", "_touchBarIdentifierPopoverCloseButton",
+	"_touchBarIdentifierReminderDatePicker", "_touchBarIdentifierReminderDatePickerDayScrubber", "_touchBarIdentifierReminderDatePickerTimeWheel",
+	"_touchBarIdentifierReminderShareExtension", "_touchBarIdentifierReminderViewAddButton", "_touchBarIdentifierReminderViewCompleteToggle",
+	"_touchBarIdentifierReminderViewInspectorFields", "_touchBarIdentifierReminderViewInspectorLocationPopover",
+	"_touchBarIdentifierReminderViewInspectorTimePopover", "_touchBarIdentifierReminderViewInspectorToggle", "_touchBarIdentifierRemoveButton",
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
-	
+	{"CALGroupPboardType", "CALGroupPboardType"}, {"CALLocationPboardType", "CALLocationPboardType"}, {"CALResourcePboardType", "CALResourcePboardType"},
+	{"CalAccountsNS_CertificatePanel", "com.apple.calendar.accounts.certificate.panel"},
+	{"CalLaunchSuggestedEventURLString", "calshow://launchSuggestedEvent"}, {"CalLinkColorAttributeName", "CalLinkColorName"},
+	{"CalUILocationErrorDomain", "CalUILocationErrorDomain"}, {"CalUIRecentlyUsedTimeZonesKey", "RecentlyUsedTimeZones"},
+	{"EKUIAttendeePasteboardType", "EKUIAttendeePasteboardType"}, {"EKUIGadgetContainerBetweenSpacing", "betweenSpacing"},
+	{"EKUIGadgetContainerBetweenSpacingExpanded", "betweenSpacingExpanded"}, {"EKUIGadgetContainerBottomSpacing", "bottomSpacing"},
+	{"EKUIGadgetContainerBottomSpacingExpanded", "bottomSpacingExpanded"}, {"EKUIGadgetContainerBottomSpacingLast", "bottomSpacingLast"},
+	{"EKUIGadgetContainerConditionKey", "condition"}, {"EKUIGadgetContainerSpacingKey", "spacing"}, {"EKUIGadgetContainerTopSpacing", "topSpacing"},
+	{"EKUIGadgetContainerTopSpacingExpanded", "topSpacingExpanded"}, {"RecurrenceOrdinalDayPickerValueStrings", ""},
+	{"RecurrenceOrdinalValueStrings", "First"}, {"aifCALSoundFileExtension", "aif"}, {"aiffCALSoundFileExtension", "aiff"}, {"dayStrings", ""},
+	{"frequencyStrings", "Daily"}, {"monthlyRuleTypeStrings", "By Days"}, {"searchingContacts", "Contacts"},
+	{"searchingCurrentLocation", "CurrentLocation"}, {"searchingMK", "MapKit"}, {"searchingMeCard", "MeCard"}, {"searchingRecents", "Recents"},
+	{"searchingVirtualConference", "VirtualConference"}, {"touchBarIdentifierCandidate", "com.apple.calendar.candidate"},
+	{"touchBarIdentifierCustomAlert", "com.apple.calendar.customAlert"}, {"touchBarIdentifierDatePicker", "com.apple.calendar.datePicker"},
+	{"touchBarIdentifierDatePickerAccessoryAllDay", "com.apple.calendar.datePicker.accessory.allDay"},
+	{"touchBarIdentifierDatePickerAccessoryDateScrubber", "com.apple.calendar.datePicker.accessory.dateScrubber"},
+	{"touchBarIdentifierDateScrubber", "com.apple.calendar.dateScrubber"},
+	{"touchBarIdentifierDateScrubberTodayButton", "com.apple.calendar.dateScrubber.todayButton"},
+	{"touchBarIdentifierDoneButton", "com.apple.calendar.doneButton"},
+	{"touchBarIdentifierEventViewCalendarPicker", "com.apple.calendar.eventView.calendarPicker"},
+	{"touchBarIdentifierEventViewCalendarPickerPopover", "com.apple.calendar.eventView.calendarPickerPopover"},
+	{"touchBarIdentifierEventViewEscButton", "com.apple.calendar.eventView.escButton"},
+	{"touchBarIdentifierEventViewEscSecondaryButton", "com.apple.calendar.eventView.escSecondaryButton"},
+	{"touchBarIdentifierEventViewInspectorFields", "com.apple.calendar.eventView.inspectorFields"},
+	{"touchBarIdentifierEventViewInspectorInviteesPopover", "com.apple.calendar.eventView.inspectorInviteesPopover"},
+	{"touchBarIdentifierEventViewInspectorLocationPopover", "com.apple.calendar.eventView.inspectorLocationPopover"},
+	{"touchBarIdentifierEventViewInspectorTimePopover", "com.apple.calendar.eventView.inspectorTimePopover"},
+	{"touchBarIdentifierEventViewInspectorToggle", "com.apple.calendar.eventView.inspectorToggle"},
+	{"touchBarIdentifierEventViewInvitation", "com.apple.calendar.eventView.invitation"},
+	{"touchBarIdentifierEventViewInvitationDelete", "com.apple.calendar.eventView.invitationDelete"},
+	{"touchBarIdentifierEventViewInvitationReportJunk", "com.apple.calendar.eventView.invitationReportJunk"},
+	{"touchBarIdentifierEventViewInvitationResponse", "com.apple.calendar.eventView.invitationResponse"},
+	{"touchBarIdentifierPopoverCloseButton", "com.apple.calendar.popoverCloseButton"},
+	{"touchBarIdentifierReminderDatePicker", "com.apple.calendar.reminderDatePicker"},
+	{"touchBarIdentifierReminderDatePickerDayScrubber", "com.apple.calendar.reminderDatePicker.dayScrubber"},
+	{"touchBarIdentifierReminderDatePickerTimeWheel", "com.apple.calendar.reminderDatePicker.timeWheel"},
+	{"touchBarIdentifierReminderShareExtension", "com.apple.reminders.reminderShareExtension"},
+	{"touchBarIdentifierReminderViewAddButton", "com.apple.reminders.reminderView.addButton"},
+	{"touchBarIdentifierReminderViewCompleteToggle", "com.apple.reminders.reminderView.completeToggle"},
+	{"touchBarIdentifierReminderViewInspectorFields", "com.apple.reminders.reminderView.inspectorFields"},
+	{"touchBarIdentifierReminderViewInspectorLocationPopover", "com.apple.reminders.reminderView.inspectorLocationPopover"},
+	{"touchBarIdentifierReminderViewInspectorTimePopover", "com.apple.reminders.reminderView.inspectorTimePopover"},
+	{"touchBarIdentifierReminderViewInspectorToggle", "com.apple.reminders.reminderView.inspectorToggle"},
+	{"touchBarIdentifierRemoveButton", "com.apple.calendar.removeButton"},
 };
 
 enum {
@@ -689,6 +751,22 @@ static const struct { const char *name; const char *super; } kSupers[] = {
 	{"TrailingIconsAndTextView", "NSView"},
 };
 
+static int check_string_arrays(void)
+{
+	int f = 0;
+	NSArray *RecurrenceOrdinalDayPickerValueStringsWant = @[@"", @"Sunday", @"Monday", @"Tuesday", @"Wednesday", @"Thursday", @"Friday", @"Saturday", @"Day", @"Week day", @"Weekend day"];
+	if (![[NSArray arrayWithObjects:RecurrenceOrdinalDayPickerValueStrings count:sizeof(RecurrenceOrdinalDayPickerValueStrings) / sizeof(RecurrenceOrdinalDayPickerValueStrings[0])] isEqual:RecurrenceOrdinalDayPickerValueStringsWant]) { fprintf(stderr, "FAIL RecurrenceOrdinalDayPickerValueStrings\n"); ++f; }
+	NSArray *RecurrenceOrdinalValueStringsWant = @[@"First", @"Second", @"Third", @"Fourth", @"Fifth", @"Next To Last", @"Last"];
+	if (![[NSArray arrayWithObjects:RecurrenceOrdinalValueStrings count:sizeof(RecurrenceOrdinalValueStrings) / sizeof(RecurrenceOrdinalValueStrings[0])] isEqual:RecurrenceOrdinalValueStringsWant]) { fprintf(stderr, "FAIL RecurrenceOrdinalValueStrings\n"); ++f; }
+	NSArray *dayStringsWant = @[@"", @"Sunday", @"Monday", @"Tuesday", @"Wednesday", @"Thursday", @"Friday", @"Saturday"];
+	if (![[NSArray arrayWithObjects:dayStrings count:sizeof(dayStrings) / sizeof(dayStrings[0])] isEqual:dayStringsWant]) { fprintf(stderr, "FAIL dayStrings\n"); ++f; }
+	NSArray *frequencyStringsWant = @[@"Daily", @"Weekly", @"Monthly", @"Yearly", @"Custom"];
+	if (![[NSArray arrayWithObjects:frequencyStrings count:sizeof(frequencyStrings) / sizeof(frequencyStrings[0])] isEqual:frequencyStringsWant]) { fprintf(stderr, "FAIL frequencyStrings\n"); ++f; }
+	NSArray *monthlyRuleTypeStringsWant = @[@"By Days", @"Ordinal Days"];
+	if (![[NSArray arrayWithObjects:monthlyRuleTypeStrings count:sizeof(monthlyRuleTypeStrings) / sizeof(monthlyRuleTypeStrings[0])] isEqual:monthlyRuleTypeStringsWant]) { fprintf(stderr, "FAIL monthlyRuleTypeStrings\n"); ++f; }
+	return f;
+}
+
 static int check_class(void *h, const void *fbase, const char *name)
 {
 	Class cls = objc_getClass(name);
@@ -740,10 +818,13 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
-		for (int i = 0; i < kClassCount; ++i) {
-			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) { fprintf(stderr, "FAIL class table\n"); ++f; continue; }
-			f += check_class(h, hdr, kExpectedSyms[i] + 14);
+		f += check_string_arrays();
+		int classes = 0;
+		for (int i = 0; i < kExpectedCount; ++i) {
+			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;
+			f += check_class(h, hdr, kExpectedSyms[i] + 14); ++classes;
 		}
+		if (classes != kClassCount) { fprintf(stderr, "FAIL class table\n"); ++f; }
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL calendarui_test: %d\n", f); return 1; }
 		printf("PASS: calendarui_test\n");

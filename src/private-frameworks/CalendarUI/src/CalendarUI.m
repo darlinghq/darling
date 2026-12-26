@@ -10,6 +10,71 @@
 #error "CalendarUI.m must be compiled with MRC (-fno-objc-arc)"
 #endif
 
+CALENDARUI_EXPORT NSString * const CALGroupPboardType = @"CALGroupPboardType";
+CALENDARUI_EXPORT NSString * const CALLocationPboardType = @"CALLocationPboardType";
+CALENDARUI_EXPORT NSString * const CALResourcePboardType = @"CALResourcePboardType";
+CALENDARUI_EXPORT NSString * const CalAccountsNS_CertificatePanel = @"com.apple.calendar.accounts.certificate.panel";
+CALENDARUI_EXPORT NSString * const CalLaunchSuggestedEventURLString = @"calshow://launchSuggestedEvent";
+CALENDARUI_EXPORT NSString * const CalLinkColorAttributeName = @"CalLinkColorName";
+CALENDARUI_EXPORT NSString * const CalUILocationErrorDomain = @"CalUILocationErrorDomain";
+CALENDARUI_EXPORT NSString * const CalUIRecentlyUsedTimeZonesKey = @"RecentlyUsedTimeZones";
+CALENDARUI_EXPORT NSString * const EKUIAttendeePasteboardType = @"EKUIAttendeePasteboardType";
+CALENDARUI_EXPORT NSString * const EKUIGadgetContainerBetweenSpacing = @"betweenSpacing";
+CALENDARUI_EXPORT NSString * const EKUIGadgetContainerBetweenSpacingExpanded = @"betweenSpacingExpanded";
+CALENDARUI_EXPORT NSString * const EKUIGadgetContainerBottomSpacing = @"bottomSpacing";
+CALENDARUI_EXPORT NSString * const EKUIGadgetContainerBottomSpacingExpanded = @"bottomSpacingExpanded";
+CALENDARUI_EXPORT NSString * const EKUIGadgetContainerBottomSpacingLast = @"bottomSpacingLast";
+CALENDARUI_EXPORT NSString * const EKUIGadgetContainerConditionKey = @"condition";
+CALENDARUI_EXPORT NSString * const EKUIGadgetContainerSpacingKey = @"spacing";
+CALENDARUI_EXPORT NSString * const EKUIGadgetContainerTopSpacing = @"topSpacing";
+CALENDARUI_EXPORT NSString * const EKUIGadgetContainerTopSpacingExpanded = @"topSpacingExpanded";
+CALENDARUI_EXPORT NSString * const RecurrenceOrdinalDayPickerValueStrings[11] = {@"", @"Sunday", @"Monday", @"Tuesday", @"Wednesday", @"Thursday", @"Friday", @"Saturday", @"Day", @"Week day", @"Weekend day"};
+CALENDARUI_EXPORT NSString * const RecurrenceOrdinalValueStrings[7] = {@"First", @"Second", @"Third", @"Fourth", @"Fifth", @"Next To Last", @"Last"};
+CALENDARUI_EXPORT NSString * const aifCALSoundFileExtension = @"aif";
+CALENDARUI_EXPORT NSString * const aiffCALSoundFileExtension = @"aiff";
+CALENDARUI_EXPORT NSString * const dayStrings[8] = {@"", @"Sunday", @"Monday", @"Tuesday", @"Wednesday", @"Thursday", @"Friday", @"Saturday"};
+CALENDARUI_EXPORT NSString * const frequencyStrings[5] = {@"Daily", @"Weekly", @"Monthly", @"Yearly", @"Custom"};
+CALENDARUI_EXPORT NSString * const monthlyRuleTypeStrings[2] = {@"By Days", @"Ordinal Days"};
+CALENDARUI_EXPORT NSString * const searchingContacts = @"Contacts";
+CALENDARUI_EXPORT NSString * const searchingCurrentLocation = @"CurrentLocation";
+CALENDARUI_EXPORT NSString * const searchingMK = @"MapKit";
+CALENDARUI_EXPORT NSString * const searchingMeCard = @"MeCard";
+CALENDARUI_EXPORT NSString * const searchingRecents = @"Recents";
+CALENDARUI_EXPORT NSString * const searchingVirtualConference = @"VirtualConference";
+CALENDARUI_EXPORT NSString * const touchBarIdentifierCandidate = @"com.apple.calendar.candidate";
+CALENDARUI_EXPORT NSString * const touchBarIdentifierCustomAlert = @"com.apple.calendar.customAlert";
+CALENDARUI_EXPORT NSString * const touchBarIdentifierDatePicker = @"com.apple.calendar.datePicker";
+CALENDARUI_EXPORT NSString * const touchBarIdentifierDatePickerAccessoryAllDay = @"com.apple.calendar.datePicker.accessory.allDay";
+CALENDARUI_EXPORT NSString * const touchBarIdentifierDatePickerAccessoryDateScrubber = @"com.apple.calendar.datePicker.accessory.dateScrubber";
+CALENDARUI_EXPORT NSString * const touchBarIdentifierDateScrubber = @"com.apple.calendar.dateScrubber";
+CALENDARUI_EXPORT NSString * const touchBarIdentifierDateScrubberTodayButton = @"com.apple.calendar.dateScrubber.todayButton";
+CALENDARUI_EXPORT NSString * const touchBarIdentifierDoneButton = @"com.apple.calendar.doneButton";
+CALENDARUI_EXPORT NSString * const touchBarIdentifierEventViewCalendarPicker = @"com.apple.calendar.eventView.calendarPicker";
+CALENDARUI_EXPORT NSString * const touchBarIdentifierEventViewCalendarPickerPopover = @"com.apple.calendar.eventView.calendarPickerPopover";
+CALENDARUI_EXPORT NSString * const touchBarIdentifierEventViewEscButton = @"com.apple.calendar.eventView.escButton";
+CALENDARUI_EXPORT NSString * const touchBarIdentifierEventViewEscSecondaryButton = @"com.apple.calendar.eventView.escSecondaryButton";
+CALENDARUI_EXPORT NSString * const touchBarIdentifierEventViewInspectorFields = @"com.apple.calendar.eventView.inspectorFields";
+CALENDARUI_EXPORT NSString * const touchBarIdentifierEventViewInspectorInviteesPopover = @"com.apple.calendar.eventView.inspectorInviteesPopover";
+CALENDARUI_EXPORT NSString * const touchBarIdentifierEventViewInspectorLocationPopover = @"com.apple.calendar.eventView.inspectorLocationPopover";
+CALENDARUI_EXPORT NSString * const touchBarIdentifierEventViewInspectorTimePopover = @"com.apple.calendar.eventView.inspectorTimePopover";
+CALENDARUI_EXPORT NSString * const touchBarIdentifierEventViewInspectorToggle = @"com.apple.calendar.eventView.inspectorToggle";
+CALENDARUI_EXPORT NSString * const touchBarIdentifierEventViewInvitation = @"com.apple.calendar.eventView.invitation";
+CALENDARUI_EXPORT NSString * const touchBarIdentifierEventViewInvitationDelete = @"com.apple.calendar.eventView.invitationDelete";
+CALENDARUI_EXPORT NSString * const touchBarIdentifierEventViewInvitationReportJunk = @"com.apple.calendar.eventView.invitationReportJunk";
+CALENDARUI_EXPORT NSString * const touchBarIdentifierEventViewInvitationResponse = @"com.apple.calendar.eventView.invitationResponse";
+CALENDARUI_EXPORT NSString * const touchBarIdentifierPopoverCloseButton = @"com.apple.calendar.popoverCloseButton";
+CALENDARUI_EXPORT NSString * const touchBarIdentifierReminderDatePicker = @"com.apple.calendar.reminderDatePicker";
+CALENDARUI_EXPORT NSString * const touchBarIdentifierReminderDatePickerDayScrubber = @"com.apple.calendar.reminderDatePicker.dayScrubber";
+CALENDARUI_EXPORT NSString * const touchBarIdentifierReminderDatePickerTimeWheel = @"com.apple.calendar.reminderDatePicker.timeWheel";
+CALENDARUI_EXPORT NSString * const touchBarIdentifierReminderShareExtension = @"com.apple.reminders.reminderShareExtension";
+CALENDARUI_EXPORT NSString * const touchBarIdentifierReminderViewAddButton = @"com.apple.reminders.reminderView.addButton";
+CALENDARUI_EXPORT NSString * const touchBarIdentifierReminderViewCompleteToggle = @"com.apple.reminders.reminderView.completeToggle";
+CALENDARUI_EXPORT NSString * const touchBarIdentifierReminderViewInspectorFields = @"com.apple.reminders.reminderView.inspectorFields";
+CALENDARUI_EXPORT NSString * const touchBarIdentifierReminderViewInspectorLocationPopover = @"com.apple.reminders.reminderView.inspectorLocationPopover";
+CALENDARUI_EXPORT NSString * const touchBarIdentifierReminderViewInspectorTimePopover = @"com.apple.reminders.reminderView.inspectorTimePopover";
+CALENDARUI_EXPORT NSString * const touchBarIdentifierReminderViewInspectorToggle = @"com.apple.reminders.reminderView.inspectorToggle";
+CALENDARUI_EXPORT NSString * const touchBarIdentifierRemoveButton = @"com.apple.calendar.removeButton";
+
 static inline void CalendarUIForwardInvocation(id receiver, NSInvocation *invocation)
 {
 	int saved_errno = errno;
