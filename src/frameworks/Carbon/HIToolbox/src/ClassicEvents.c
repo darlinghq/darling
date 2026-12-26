@@ -367,6 +367,81 @@ static bool recordOf(EventRef event, EventRecord* record)
 	return false;
 }
 
+// The classic form of any event of the kinds that have one (CarbonEventsCore.h), whether or not the Event Manager would report it to this
+// program. A null event and false are the answer for the others. The parameters an event must have and the values are those of
+// Mojave 10.14.4 i386 (tests/src/carbon_convert_event.c): a mouse event needs its location and its modifiers, a key its character.
+Boolean ConvertEventRefToEventRecord(EventRef inEvent, EventRecord* outEvent)
+{
+	EventRecord record;
+	UInt32 modifiers = 0;
+
+	if (!inEvent || !outEvent)
+		return false;
+
+	OSType cls = GetEventClass(inEvent);
+	UInt32 kind = GetEventKind(inEvent);
+	Boolean converted = false;
+
+	memset(&record, 0, sizeof(record));
+
+	Boolean haveModifiers = GetEventParameter(inEvent, kEventParamKeyModifiers, typeUInt32, NULL, sizeof(modifiers), NULL, &modifiers) == noErr;
+
+	if (cls == kHIEventClassClassic || cls == kEventClassAppleEvent)
+		// an Apple event becomes the record that AEProcessAppleEvent takes
+		converted = recordOf(inEvent, &record);
+	else if (cls == kEventClassMouse && (kind == kEventMouseDown || kind == kEventMouseUp))
+	{
+		Boolean haveLocation = GetEventParameter(inEvent, kEventParamMouseLocation, typeQDPoint, NULL, sizeof(record.where), NULL, &record.where) == noErr;
+
+		if (haveLocation && haveModifiers)
+		{
+			EventMouseButton button = kEventMouseButtonPrimary;
+
+			GetEventParameter(inEvent, kEventParamMouseButton, typeMouseButton, NULL, sizeof(button), NULL, &button);
+			record.what = kind == kEventMouseDown ? mouseDown : mouseUp;
+			// the secondary button is a click with the Control key
+			record.modifiers = (EventModifiers) modifiers | (button == kEventMouseButtonSecondary ? controlKey : 0);
+			converted = true;
+		}
+	}
+	else if (cls == kEventClassKeyboard && (kind == kEventRawKeyDown || kind == kEventRawKeyRepeat || kind == kEventRawKeyUp))
+	{
+		char ch;
+		UInt32 code;
+
+		if (GetEventParameter(inEvent, kEventParamKeyMacCharCodes, typeChar, NULL, sizeof(ch), NULL, &ch) == noErr &&
+			GetEventParameter(inEvent, kEventParamKeyCode, typeUInt32, NULL, sizeof(code), NULL, &code) == noErr)
+		{
+			record.what = kind == kEventRawKeyDown ? keyDown : (kind == kEventRawKeyRepeat ? autoKey : keyUp);
+			record.message = ((UInt32) (unsigned char) ch) | ((code & 0xFF) << 8);
+			record.modifiers = (EventModifiers) modifiers;
+			record.where = globalMouse();
+			converted = true;
+		}
+	}
+	else if (cls == kEventClassWindow && (kind == kEventWindowUpdate || kind == kEventWindowActivated || kind == kEventWindowDeactivated))
+	{
+		WindowRef window = NULL;
+
+		GetEventParameter(inEvent, kEventParamDirectObject, typeWindowRef, NULL, sizeof(window), NULL, &window);
+		record.what = kind == kEventWindowUpdate ? updateEvt : activateEvt;
+		record.message = (unsigned long) window;
+		record.modifiers = kind == kEventWindowActivated ? activeFlag : 0;
+		record.where = globalMouse();
+		converted = true;
+	}
+	else if (cls == kEventClassApplication && (kind == kEventAppActivated || kind == kEventAppDeactivated))
+	{
+		record.what = osEvt;
+		record.message = ((UInt32) kSuspendResumeMessage << 24) | (kind == kEventAppActivated ? kResumeFlag : 0);
+		record.where = globalMouse();
+		converted = true;
+	}
+	record.when = (UInt32) (GetEventTime(inEvent) * 60 + 0.5);   // in ticks
+	*outEvent = record;
+	return converted;
+}
+
 static int classify(EventRef event, EventMask mask)
 {
 	EventRecord record;
