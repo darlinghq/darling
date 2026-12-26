@@ -25,6 +25,9 @@
 
 const CFStringRef kSLSGestureScrollTrackpadDevicesKey = CFSTR("kSLSGestureScrollTrackpadDevicesKey");
 
+// Observed as a CFString with this value via dlsym in a clean-room probe on macOS 26.
+const CFStringRef kSLSConnectionHasPluginPower = CFSTR("ConnectionHasPluginPower");
+
 // Observed in the arm64e cache of macOS 26.6.2: these low 32 bits; the key after kSLSCaptureExtendedRange is 4 bytes later.
 // Inferred: 32-bit width (unproven for the second key); unsigned is our choice.
 const uint32_t kSLSCaptureExtendedRange = 0x200000;
