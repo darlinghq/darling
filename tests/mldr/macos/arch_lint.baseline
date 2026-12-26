@@ -1,0 +1,289 @@
+src/desktop-integration/macos-bridge/bridge.m	uint64_t map = ((DMFB_HEADER_BYTES + fb) + 16383) & ~(uint64_t)16383;
+src/desktop-integration/macos-bridge/bridge.m	uint8_t *res = mmap(NULL, map + 16384, PROT_NONE, MAP_ANON | MAP_PRIVATE, -1, 0);
+src/desktop-integration/macos-bridge/dmfb.h	#define DMFB_HEADER_BYTES 16384u /* also the framebuffer offset: a multiple of every host page size */
+src/desktop-integration/macos-bridge/dmfb_guest.h	#if defined(__aarch64__)
+src/desktop-integration/macos-bridge/dmfb_guest.h	__asm__ volatile("svc #0x80\n\tb.cc 1f\n\tneg x0, x0\n1:"
+src/desktop-integration/macos-bridge/g1.sh	clang -arch arm64 -O1 -Wall -Wextra -Werror -I"$HERE" "$HERE/dmdraw_test.c" -o "$RUN/dmdraw_glyphs" && "$RUN/dmdraw_glyphs" glyphs > "$RUN/glyphs.txt" || { echo "FAIL: glyph dump"; exit 2; }
+src/desktop-integration/macos-bridge/g1.sh	clang -arch arm64 -O1 -Wall -Wextra -Werror -ffreestanding -fno-builtin -fno-stack-protector -nostdlib -Wl,-e,_main \
+src/desktop-integration/macos-bridge/g1.sh	clang -arch arm64 -O1 -Wall -Wextra -Werror -fobjc-arc "${FW[@]}" "$HERE/bridge.m" -o "$RUN/bridge" && codesign -s - -f "$RUN/bridge" 2> /dev/null || { echo "FAIL: bridge build"; exit 2; }
+src/desktop-integration/macos-bridge/g1.sh	clang -arch arm64 -O1 -Wall -Wextra -Werror -fobjc-arc "${FW[@]}" "$d/bridge.m" -o "$d/bridge" && codesign -s - -f "$d/bridge" 2> /dev/null || { echo "FAIL: mutation $1 does not build"; exit 2; }
+src/desktop-integration/macos-bridge/g1.sh	grep -q '^fex_host: host arch=arm64 rosetta_translated=0$' "$RUN/err" || { echo "FAIL: not native arm64 FEX"; exit 4; }
+src/desktop-integration/macos-bridge/g1.sh	if [ "$MODE" != arm64 ]; then
+src/desktop-integration/macos-bridge/g1.sh	if [ "$MODE" != arm64 ]; then
+src/desktop-integration/macos-bridge/g1.sh	xmut x86-map-short dmfb_guest.h 'm = dmg_mmap(map_bytes, *fd);' 'm = dmg_mmap(map_bytes - 16384, *fd);'
+src/desktop-integration/macos-bridge/g1_guest.c	#ifdef __aarch64__
+src/desktop-integration/macos-bridge/g1_guest.c	#ifdef __aarch64__
+src/desktop-integration/macos-bridge/layout_test.c	CHK(DMFB_HEADER_BYTES, 16384);
+src/desktop-integration/macos-bridge/run.sh	clang -arch arm64 -O1 -Wall -Wextra -Werror -fobjc-arc ${san[@]+"${san[@]}"} "${FW[@]}" "$s/bridge.m" -o "$o/bridge${3:+_asan}" || return 1
+src/desktop-integration/macos-bridge/run.sh	clang -arch arm64 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -I"$HERE" "$HERE/dmdraw_test.c" -o "$RUN/dmdraw_test" || { echo "FAIL: dmdraw build"; exit 2; }
+src/desktop-integration/macos-bridge/run.sh	clang -arch arm64 -Wall -Werror -I"$HERE" "$HERE/layout_test.c" -o "$RUN/layout_test"
+src/desktop-integration/macos-bridge/run.sh	crafted x 2147483648 2147483648 16384 16384 16384 'frame size out of range' || return 1 # W*H*4 wraps to 0 in 64 bits
+src/desktop-integration/macos-bridge/run.sh	crafted x 256 192 16384 16384 16384 'mapping smaller than the frame' || return 1
+src/desktop-integration/macos-bridge/run.sh	crafted x 256 192 16384 4096 212992 'unsupported header layout' || return 1
+src/desktop-integration/macos-bridge/run.sh	crafted x 256 192 4096 16384 212992 'unsupported header layout' || return 1
+src/desktop-integration/macos-bridge/run.sh	local wf=(-arch arm64 -O1 -Wall -Wextra -Werror -ffreestanding -fno-builtin -fno-stack-protector -nostdlib -Wl,-e,_main -L"$SDK/usr/lib" -lSystem)
+src/desktop-integration/macos-bridge/run.sh	python3 -I -c 'import struct,sys; a = [int(v) for v in sys.argv[2:]]; open(sys.argv[1], "wb").write(struct.pack("<IIII IIII Q", 0x42464D44, 1, a[2], 1, a[0], a[1], a[3], 0, a[4]).ljust(16384, b"\0"))' "$o/short.shm" "$2" "$3" "$4" "$5" "$6"
+src/startup/mldr/emu/fex/macos/fex_host.cpp	#if defined(__arm64__)
+src/startup/mldr/emu/fex/macos/fex_host.cpp	auto* gprs = reinterpret_cast<uint64_t*>(&ctx->uc_mcontext->__ss.__x[0]);
+src/startup/mldr/emu/fex/macos/fex_host.cpp	const char* arch = "arm64";
+src/startup/mldr/emu/fex/macos/fex_host.cpp	const uint64_t pc = ctx->uc_mcontext->__ss.__pc;
+src/startup/mldr/emu/fex/macos/fex_host.cpp	constexpr size_t kHostPage = 0x4000;
+src/startup/mldr/emu/fex/macos/fex_host.cpp	ctx->uc_mcontext->__ss.__pc = pc + *skip;
+src/startup/mldr/emu/fex/macos/fex_host.cpp	f.SupportsAES = has("hw.optional.arm.FEAT_AES");
+src/startup/mldr/emu/fex/macos/fex_host.cpp	f.SupportsAtomics = has("hw.optional.arm.FEAT_LSE");
+src/startup/mldr/emu/fex/macos/fex_host.cpp	f.SupportsCRC = has("hw.optional.arm.FEAT_CRC32");
+src/startup/mldr/emu/fex/macos/fex_host.cpp	f.SupportsDotProd = has("hw.optional.arm.FEAT_DotProd");
+src/startup/mldr/emu/fex/macos/fex_host.cpp	f.SupportsFCMA = has("hw.optional.arm.FEAT_FCMA");
+src/startup/mldr/emu/fex/macos/fex_host.cpp	f.SupportsFRINTTS = has("hw.optional.arm.FEAT_FRINTTS");
+src/startup/mldr/emu/fex/macos/fex_host.cpp	f.SupportsFlagM = has("hw.optional.arm.FEAT_FlagM");
+src/startup/mldr/emu/fex/macos/fex_host.cpp	f.SupportsFlagM2 = has("hw.optional.arm.FEAT_FlagM2");
+src/startup/mldr/emu/fex/macos/fex_host.cpp	f.SupportsPMULL_128Bit = has("hw.optional.arm.FEAT_PMULL");
+src/startup/mldr/emu/fex/macos/fex_host.cpp	f.SupportsRCPC = has("hw.optional.arm.FEAT_LRCPC");
+src/startup/mldr/emu/fex/macos/fex_host.cpp	f.SupportsSHA = has("hw.optional.arm.FEAT_SHA1") && has("hw.optional.arm.FEAT_SHA256");
+src/startup/mldr/emu/fex/macos/fex_host.cpp	f.SupportsTSOImm9 = has("hw.optional.arm.FEAT_LRCPC2");
+src/startup/mldr/emu/fex/macos/fex_host.cpp	static_assert(offsetof(__darwin_arm_thread_state64, __sp) == 31 * sizeof(uint64_t), "x0..x30 and sp must be contiguous");
+src/startup/mldr/emu/fex/macos/mkguest.py	padded = data.ljust((len(data) + 0x3FFF) & ~0x3FFF, b"\0")
+src/startup/mldr/emu/fex/macos/mkguest.py	return (struct.pack(">II", 0xCAFEBABE, len(slices)) + rows).ljust(0x4000, b"\0") + body
+src/startup/mldr/emu/fex/macos/mkguest.py	rows, body, off = b"", b"", 0x4000
+src/startup/mldr/emu/fex/macos/run.sh	-DCMAKE_DISABLE_FIND_PACKAGE_unordered_dense=ON -DCMAKE_IGNORE_PREFIX_PATH=/opt/homebrew \
+src/startup/mldr/emu/fex/macos/run.sh	clang -arch arm64 -O1 -Wall -Wextra -Werror -fno-builtin -fno-stack-protector -ffreestanding -I"$MLDR" -I"$REPO/src/startup/mldr" -c "$MLDR/$f.c" -o "$HOST_OUT/$f.o"
+src/startup/mldr/emu/fex/macos/run.sh	grep -q "host arch=arm64 rosetta_translated=0" "$G/err" || check "hello: not native arm64"
+src/startup/mldr/emu/fex/macos/run.sh	grep -q "host arch=arm64 rosetta_translated=0" "$G/err" || check "i386 hello: not native arm64"
+src/startup/mldr/emu/ppc/macos/dolphin-ppc-darwin.patch	+ flags |= MAP_JIT; // macOS only gives executable anonymous memory with MAP_JIT
+src/startup/mldr/emu/ppc/macos/mkguest.py	BASE = 0x4000 # vmaddr: 16K aligned because the arm64 macOS host has 16K pages
+src/startup/mldr/emu/ppc/macos/mkguest.py	vmsize = (file_len + 0x3FFF) & ~0x3FFF
+src/startup/mldr/emu/ppc/macos/run.sh	-DDARLING_SRC="$REPO/src" -DCMAKE_PREFIX_PATH=/opt/homebrew -DPPCG_HOST_SRC="${PPCG_HOST_SRC:-$HERE/../../../../../../tests/mldr/macos/ppcguest/ppcg_host.c}" -DPPCG_MLDR_DIR="${PPCG_MLDR_DIR:-$HERE/../../../macos}" >"$OUT/cmake.log" 2>&1 || { cat "$OUT/cmake.log"; exit 1; }
+src/startup/mldr/emu/ppc/macos/run.sh	grep -q "arch=arm64 rosetta_translated=0" "$G/err" || check "$core: not native arm64"
+src/startup/mldr/macos/dyld-port/build.sh	CF=(-arch arm64 -mmacosx-version-min=11.0 -O2 -fPIC -fno-stack-check -w -ferror-limit=0)
+src/startup/mldr/macos/dyld-port/build.sh	RT_FLAGS=(-arch arm64 -mmacosx-version-min=11.0 -O2 -fPIC -w -ffreestanding -fno-builtin -fno-stack-protector)
+src/startup/mldr/macos/dyld-port/build.sh	clang -arch arm64 -nostdlib -mmacosx-version-min=11.0 -Wl,-dylinker -Wl,-dead_strip -Wl,-data_const -Wl,-e,__dyld_start \
+src/startup/mldr/macos/dyld-port/cxx.sh	CXXF=(-arch arm64 -O2 -std=c++17 -fexceptions -frtti -Wall -Wextra -nostdinc -nostdinc++ -isystem "$EXT/libcxx/include" -isystem "$LS/libc/include" -isystem "$RES" -D_LIBCPP_HAS_NO_LIBRARY_ALIGNED_ALLOCATION=1)
+src/startup/mldr/macos/dyld-port/cxx.sh	clang++ -arch arm64 -O2 -std=c++17 -fexceptions -frtti "$HERE/cxx_main.cpp" -o "$D/ref/cxx_main"
+src/startup/mldr/macos/dyld-port/cxx.sh	clang++ -arch arm64 -O2 -std=c++17 -fexceptions -frtti -dynamiclib -install_name "$D/ref/libcxx_lib.dylib" "$HERE/cxx_lib.cpp" -o "$D/ref/libcxx_lib.dylib"
+src/startup/mldr/macos/dyld-port/deps.sh	LCF=(-arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -nostdlib)
+src/startup/mldr/macos/dyld-port/deps_lldb.py	data = process.ReadMemory(base, min(0x4000, end - base), err)
+src/startup/mldr/macos/dyld-port/deps_regions.py	cache = "".join("RX %x %x %s\n" % (0x190000000 + i * 0x10000, 0x190000000 + i * 0x10000 + 0x4000, "0" * 64) for i in range(25))
+src/startup/mldr/macos/dyld-port/deps_regions.py	heads = {f: open(f, "rb").read(0x4000) for f in files}
+src/startup/mldr/macos/dyld-port/deps_regions.py	n = min(0x4000, end - base)
+src/startup/mldr/macos/dyld-port/deps_regions.py	open(f, "wb").write(os.urandom(0x4000))
+src/startup/mldr/macos/dyld-port/dl.sh	OLCF=(-arch arm64 -O2 -fno-stack-protector -ffreestanding -fno-builtin -nostdlib)
+src/startup/mldr/macos/dyld-port/dl.sh	clang -arch arm64 -O2 -Wall "$HERE/$g.c" -o "$REF/$g"
+src/startup/mldr/macos/dyld-port/dl.sh	clang -arch arm64 -O2 -Wall -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$D/ls" -lSystem "$HERE/dl_threads.c" -o "$R/app/dl_threads"
+src/startup/mldr/macos/dyld-port/dl.sh	clang -arch arm64 -O2 -Wall -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$LS" -lSystem "$HERE/$g.c" -o "$R/app/$g"
+src/startup/mldr/macos/dyld-port/dl.sh	clang -arch arm64 -O2 -Wno-everything -c "$1" -o "$D/unit_dl.o" && clang -arch arm64 -O2 -Wno-everything "$HERE/dl_unit.c" "$D/unit_dl.o" -o "$D/dl_unit" && "$D/dl_unit"
+src/startup/mldr/macos/dyld-port/dl.sh	clang -arch arm64 -O2 -dynamiclib -install_name "$REF/lib/libX.dylib" "$HERE/dl_libx.c" -o "$REF/lib/libX.dylib"
+src/startup/mldr/macos/dyld-port/dl.sh	clang -arch arm64 -O2 -dynamiclib -install_name "$REF/lib/libY.dylib" "$HERE/dl_liby.c" "$REF/lib/libX.dylib" -o "$REF/lib/libY.dylib"
+src/startup/mldr/macos/dyld-port/dl.sh	for l in z:Z w:W; do clang -arch arm64 -O2 -dynamiclib -install_name "$REF/lib/lib${l#*:}.dylib" "$HERE/dl_lib${l%:*}.c" -o "$REF/lib/lib${l#*:}.dylib"; sign "$REF/lib/lib${l#*:}.dylib"; done
+src/startup/mldr/macos/dyld-port/hello.c	__asm__ volatile("svc #0x80" : "+r"(x0) : "r"(x1), "r"(x2), "r"(x16) : "memory", "cc");
+src/startup/mldr/macos/dyld-port/lazy.sh	LCF=(-arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -nostdlib)
+src/startup/mldr/macos/dyld-port/lazy.sh	[ -s "$2/binder.s" ] && clang -arch arm64 -Wno-everything "$HERE/lazy_binder.c" "$2/binder.s" -o "$2/lazy_binder" && "$2/lazy_binder"
+src/startup/mldr/macos/dyld-port/lazy.sh	unit() { clang -arch arm64 -O1 -Wno-everything "$1" -o "$2" && "$2"; }
+src/startup/mldr/macos/dyld-port/lazy_unit.c	check(helpers.vm_alloc(mach_task_self_, &va, 16384, 1) == 0 && va, "vm_alloc\n");
+src/startup/mldr/macos/dyld-port/lazy_unit.c	void *m = helpers.mmap(0, 16384, 3, 0x1002, -1, 0);
+src/startup/mldr/macos/dyld-port/libc.sh	clang -arch arm64 -O1 -Wall -Wno-unused-value -Wno-format-truncation -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains \
+src/startup/mldr/macos/dyld-port/libc/x1_probe.sh	clang -target arm64-apple-macos11 -O2 -c "$W/x1.c" -o "$W/x1.o"
+src/startup/mldr/macos/dyld-port/libc_threads.sh	clang -arch arm64 -O2 -Wall -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$LS" -lSystem "$HERE/thr_libc.c" -o "$R/app/thr_libc"
+src/startup/mldr/macos/dyld-port/libcxx.sh	CXXF=(-arch arm64 -O2 -std=c++23 -fexceptions -frtti -fno-aligned-allocation -Wall -Wextra
+src/startup/mldr/macos/dyld-port/libcxx.sh	clang -arch arm64 -mmacosx-version-min=11.0 -dynamiclib -nostdlib \
+src/startup/mldr/macos/dyld-port/libcxx.sh	clang++ -arch arm64 -O2 -std=c++23 -fexceptions -frtti "$HERE/libcxx_main.cpp" -o "$D/ref/libcxx_main"
+src/startup/mldr/macos/dyld-port/libcxx_sys.sh	clang -arch arm64 -O2 -Wall -Wextra -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$D/ls" -lSystem "$HERE/libcxx_sys_main.c" -o "$R/app/libcxx_sys_main"
+src/startup/mldr/macos/dyld-port/lock.sh	clang -arch arm64 -I"$LS" "$D/consts.c" -o "$D/consts" && "$D/consts" > "$D/consts.out"
+src/startup/mldr/macos/dyld-port/lock.sh	clang -arch arm64 -O2 -Wall "$HERE/lock_unit.c" "$1" -o "$D/lock_unit" && limit "$D/lock_unit" > "$D/unit.out" 2>&1
+src/startup/mldr/macos/dyld-port/lock.sh	clang -arch arm64 -O2 -Wall "$HERE/ulock_obs.c" -o "$D/ulock_obs"
+src/startup/mldr/macos/dyld-port/lock.sh	clang -arch arm64 -O2 -Wall -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$LS" -lSystem "$HERE/lock_guest.c" -o "$R/app/lock_guest"
+src/startup/mldr/macos/dyld-port/lock.sh	clang -arch arm64 -O2 -ffreestanding -fno-builtin -nostdlib -dynamiclib -Wl,-no_fixup_chains -Wl,-not_for_dyld_shared_cache -install_name "/app/lib/libLK$i.dylib" -L"$LS" -lSystem "$HERE/lock_lib.c" -o "$R/app/lib/libLK$i.dylib"
+src/startup/mldr/macos/dyld-port/mach_thread_np.sh	clang -arch arm64 -O2 -Wall -Wextra -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$D/ls" -lSystem "$HERE/mach_thread_np_main.c" -o "$R/app/mach_thread_np_main"
+src/startup/mldr/macos/dyld-port/mkguest.py	assert struct.unpack_from("<2I", b, off + 8) == (6, 68), "ARM_THREAD_STATE64 expected"
+src/startup/mldr/macos/dyld-port/pthread.sh	clang -arch arm64 -O2 -Wall "$HERE/$t.c" -o "$D/ref/$t"
+src/startup/mldr/macos/dyld-port/pthread.sh	clang -arch arm64 -O2 -Wall -DGUEST -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$D/ls" -lSystem "$HERE/$t.c" -o "$R/app/$t"
+src/startup/mldr/macos/dyld-port/run.sh	clang -arch arm64 -O2 -ffreestanding -nostdlib -static -Wl,-e,_start -Wl,-headerpad,0x200 -Wl,-pagezero_size,0x4000 -Wl,-image_base,0x10000000000 \
+src/startup/mldr/macos/dyld-port/rwlock.sh	clang -arch arm64 -O2 -Wall -Wextra -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$D/ls" -lSystem "$HERE/rwlock_main.c" -o "$R/app/rwlock_main"
+src/startup/mldr/macos/dyld-port/threads.sh	clang -arch arm64 -O2 -Wall -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$D/ls" -lSystem "$@" -o "$R/app/$n"
+src/startup/mldr/macos/dyld-port/threads.sh	tunit() { clang -arch arm64 -O2 -w "$HERE/thread_unit.c" "$1" -I"$LS" -o "$D/thread_unit" && limit "$D/thread_unit" > "$D/tunit.out" 2>&1; }
+src/startup/mldr/macos/dyld-port/tlv.sh	OLCF=(-arch arm64 -O2 -fno-stack-protector -ffreestanding -fno-builtin -nostdlib)
+src/startup/mldr/macos/dyld-port/tlv.sh	clang -arch arm64 -O2 -Wall "$HERE/tlv_main.c" "$HERE/tlv_regs.s" "$REF/lib/libTL.dylib" -o "$REF/tlv_main"
+src/startup/mldr/macos/dyld-port/tlv.sh	clang -arch arm64 -O2 -Wall "$HERE/tlv_threads.c" "$REF/lib/libTL.dylib" -o "$REF/tlv_threads"
+src/startup/mldr/macos/dyld-port/tlv.sh	clang -arch arm64 -O2 -Wall -DGUEST -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$D/ls" -lSystem \
+src/startup/mldr/macos/dyld-port/tlv.sh	clang -arch arm64 -O2 -Wall -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$D/ls" -lSystem "$HERE/$g.c" -o "$R/app/$g"
+src/startup/mldr/macos/dyld-port/tlv.sh	clang -arch arm64 -O2 -Wall -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$D/ls" -lSystem \
+src/startup/mldr/macos/dyld-port/tlv.sh	clang -arch arm64 -O2 -dynamiclib -install_name "$REF/lib/lib${l%%:*}.dylib" "$HERE/${l##*:}.c" -o "$REF/lib/lib${l%%:*}.dylib"
+src/startup/mldr/macos/dyld-port/tlv.sh	clang -arch arm64 -O2 -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$D/ls" -lSystem "$HERE/tlv_many.c" -o "$R/app/tlv_many"
+src/startup/mldr/macos/dyld-port/ulock_obs.c	__asm__ volatile("svc #0x80\n\tcset %2, cs" : "+r"(x0), "+r"(x1), "=&r"(c) : "r"(x2), "r"(x3), "r"(x4), "r"(x16) : "memory", "cc");
+src/startup/mldr/macos/dyld-port/unwind_sections.sh	clang -arch arm64 -O2 -fexceptions -Wall -Wextra -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$D/ls" -lSystem "$HERE/unwind_sections_main.c" -o "$R/app/unwind_sections_main"
+src/startup/mldr/macos/dyld-port/unwind_sections.sh	clang -arch arm64 -O2 -fexceptions -dynamiclib -nostdlib -install_name /app/lib/libunwind_probe.dylib -Wl,-no_fixup_chains -L"$D/ls" -lSystem "$D/probe_lib.c" -o "$R/app/lib/libunwind_probe.dylib"
+src/startup/mldr/macos/dyld-port/unwind_sections.sh	printf '#include <mach-o/dyld.h>\nstruct dyld_unwind_sections { int ok; };\n' | clang++ -arch arm64 -std=c++17 -fsyntax-only -nostdinc -nostdinc++ -isystem "$LS/libc/include" -isystem "$RES" -x c++ -
+src/startup/mldr/macos/macho_map.c	"arm64", 0x0100000cu, 6 /* ARM_THREAD_STATE64 */, 68, 32, 0x4000ull,
+src/startup/mldr/macos/machsrv/xpc_dict.h	enum xd_tag { XD_I64 = 0x3000, XD_U64 = 0x4000, XD_STR = 0x9000, XD_UUID = 0xa000, XD_SEND = 0xd000 };
+tests/mldr/macos/binder_libsys.s	svc #0x80
+tests/mldr/macos/binder_libsys.s	svc #0x80
+tests/mldr/macos/binder_mutate.py	add_cmds(d, b"".join(struct.pack("<II16sQQQQIIII", LC_SEGMENT_64, 72, b"__X%d" % i, end + 0x4000 * i, 0x4000, 0, 0, 3, 3, 0, 0)
+tests/mldr/macos/binder_mutate.py	struct.pack_into("<Q", d, z + 32, 0x4000) # vmsize
+tests/mldr/macos/binder_run.sh	clang -arch arm64 -O1 -fno-stack-protector -ffreestanding -nostdlib -Wl,-e,_start -Wl,-headerpad,0x1000 \
+tests/mldr/macos/binder_run.sh	clang -arch arm64 -dynamiclib -nostdlib -Wl,-no_fixup_chains -Wl,-headerpad,0x1000 -install_name @rpath/libsys.dylib \
+tests/mldr/macos/driver.c	#if defined(__aarch64__)
+tests/mldr/macos/gmem_test.c	#define FILESZ (6 * 16384 + 5000)
+tests/mldr/macos/gmem_test.c	CHECK(memcmp((void *)pg(16), filebuf + 16384, 8 * P) == 0);
+tests/mldr/macos/gmem_test.c	EQ(gmem_map(pg(0), 4 * P, R, GMEM_MAP_SHARED, fd_rw, 6 * 16384), (long)pg(0));
+tests/mldr/macos/gmem_test.c	EQ(gmem_map(pg(0), 4 * P, R, GMEM_MAP_SHARED, fd_rw, 7 * 16384), GMEM_EINVAL);
+tests/mldr/macos/gmem_test.c	EQ(gmem_map(pg(0), 8 * P, R, GMEM_MAP_SHARED, fd_rw, 6 * 16384), GMEM_EINVAL);
+tests/mldr/macos/gmem_test.c	EQ(gmem_map(pg(16), 8 * P, R, GMEM_MAP_SHARED, fd_ro, 16384), (long)pg(16));
+tests/mldr/macos/gmem_test.c	EQ(host_prot(pg(8) & ~16383ULL), 0);
+tests/mldr/macos/gmem_test.c	a = BASE + (rnd() % (NP / 4)) * 16384ULL; len = (1 + rnd() % 2) * 16384ULL;
+tests/mldr/macos/gmem_test.c	cov_partial += e == 0 && (len & 16383);
+tests/mldr/macos/gmem_test.c	fl = GMEM_MAP_SHARED; off = (long)(rnd() % 8) * 16384;
+tests/mldr/macos/gmem_test.c	if ((hp & R) && memcmp((void *)(BASE + h * 16384ULL), M.mem + h * 16384, 16384)) {
+tests/mldr/macos/gmem_test.c	if (memcmp((void *)(BASE + h * 16384ULL + k * 4096), M.mem + h * 16384 + k * 4096, 4096))
+tests/mldr/macos/gmem_test.c	if (rnd() % 8 == 0) { a = pg(ap & ~3ULL); len = (1 + rnd() % 8) * 16384ULL; }
+tests/mldr/macos/gmem_test.c	if (sysconf(_SC_PAGESIZE) != 16384) { printf("SKIP: host page size is not 16K\n"); return 0; }
+tests/mldr/macos/gmem_test.c	if (vis == 1 && ((a | len | (uint64_t)off) & 16383)) return GMEM_EINVAL;
+tests/mldr/macos/gmem_test.c	if (vis == 1 && (uint64_t)off + len - 16384 >= FILESZ) return GMEM_EINVAL; /* last host page must start in the file */
+tests/mldr/macos/gmem_test.c	int hp = host_prot(BASE + h * 16384ULL);
+tests/mldr/macos/gmem_test.c	munmap(busy, 16384);
+tests/mldr/macos/gmem_test.c	sys_icache_invalidate((void *)pg(0), 8);
+tests/mldr/macos/gmem_test.c	void *busy = mmap((void *)BASE, 16384, PROT_READ, MAP_PRIVATE | MAP_ANON, -1, 0);
+tests/mldr/macos/host_lookup.c	p = key(p, "type"); *p++ = 0x4000; *p++ = 7; *p++ = 0;
+tests/mldr/macos/i386guest/craft.py	assert o < 0x4000
+tests/mldr/macos/i386guest/run.sh	clang -arch arm64 -O1 -fno-builtin -w -DNARROW -DNO_SCHED_YIELD -Wl,-e,_main "$HERE/../libsystem_bsd.c" -o "$G/bsd_ref"; codesign -s - -f "$G/bsd_ref" 2> /dev/null
+tests/mldr/macos/i386guest/run.sh	grep -q '^fex_host: host arch=arm64 rosetta_translated=0$' "$OUT/o.err" || fail "not native arm64: $(head -1 "$OUT/o.err")"
+tests/mldr/macos/libdispatch_run.sh	# Regression probe: revert mach_absolute_time() to raw cntvct_el0 (must break dispatch_time timer when host has sleep offset).
+tests/mldr/macos/libdispatch_run.sh	clang -arch arm64 -mmacosx-version-min=11.0 -O2 -fblocks -Wall -Wextra -Werror \
+tests/mldr/macos/libdispatch_run.sh	clang -arch arm64 -mmacosx-version-min=11.0 -nostdlib -Wl,-e,_main \
+tests/mldr/macos/libsystem_bootstrap.sh	if clang -arch arm64 -O1 -ffreestanding -fno-builtin -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$MD/tbd_del" -lSystem -I"$HERE" "$HERE/libsystem_bootstrap.c" -o "$MD/m4_del" 2> /dev/null; then
+tests/mldr/macos/libsystem_bsd.c	char *m = mmap(0, 16384, 1, 2, fd, 0); /* PROT_READ, MAP_PRIVATE */
+tests/mldr/macos/libsystem_bsd.c	m = mmap(0, (1UL << 32) + 16384, 0, 0x1002, -1, 0); /* PROT_NONE reserve above 4 GiB */
+tests/mldr/macos/libsystem_bsd.c	m = mmap(0, 16384, 3, 1, fd, 0); /* PROT_READ|PROT_WRITE, MAP_SHARED */
+tests/mldr/macos/libsystem_bsd.c	m = mmap(0, 4096, 1, 2, fd, 16384); /* a non-zero file offset (x5) */
+tests/mldr/macos/libsystem_bsd.c	ret("munmap above 4 GiB", munmap(m, (1UL << 32) + 16384), 0, -1);
+tests/mldr/macos/libsystem_bsd.c	ret("munmap file", munmap(m, 16384), 0, -1);
+tests/mldr/macos/libsystem_bsd.c	ret("munmap rw", munmap(m, 16384), 0, -1);
+tests/mldr/macos/libsystem_bsd.c	ret("pwrite at 16 KiB", pwrite(fd, "OFFSET", 6, 16384), 6, -1);
+tests/mldr/macos/libsystem_bsd.sh	clang -arch arm64 -O1 -fno-builtin -w -Wl,-e,_main "$HERE/libsystem_bsd.c" -o "$d/bsd_ref" || return 1
+tests/mldr/macos/libsystem_bsd.sh	clang -arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -Wl,-bind_at_load \
+tests/mldr/macos/libsystem_dispatch_syms.c	__asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));
+tests/mldr/macos/libsystem_dispatch_syms.c	__asm__ volatile("svc #0x80" : "+r"(x0) : "r"(x1), "r"(x16) : "memory");
+tests/mldr/macos/libsystem_dispatch_syms.c	__asm__ volatile("svc #0x80\n\tcset %1, cs" : "+r"(x0), "=r"(cf) : "r"(x1), "r"(x2), "r"(x16) : "memory", "cc");
+tests/mldr/macos/libsystem_dispatch_syms.c	__asm__ volatile("svc #0x80\n\tcset %1, cs" : "+r"(x0), "=r"(cf) : "r"(x1), "r"(x2), "r"(x3), "r"(x16) : "memory", "cc");
+tests/mldr/macos/libsystem_dispatch_syms.c	__asm__ volatile("svc #0x80\n\tcset %2, cs" : "+r"(x0), "+r"(x1), "=r"(cf) : "r"(x16) : "memory", "cc");
+tests/mldr/macos/libsystem_dispatch_syms.c	if (pg != (void *)-1) munmap(pg, 16384);
+tests/mldr/macos/libsystem_dispatch_syms.c	outn("madvise_inval", pg != (void *)-1 && madvise(pg, 16384, 9999) == -1 && *__error() == EINVAL);
+tests/mldr/macos/libsystem_dispatch_syms.c	outn("madvise_ok", pg != (void *)-1 && madvise(pg, 16384, MADV_FREE) == 0);
+tests/mldr/macos/libsystem_dispatch_syms.c	outn("vm_page_size_ok", vm_page_size == 16384);
+tests/mldr/macos/libsystem_dispatch_syms.c	void *pg = mmap(0, 16384, PROT_RW, MAP_PRIV_ANON, -1, 0);
+tests/mldr/macos/libsystem_dispatch_syms.sh	clang -arch arm64 -O2 -fno-stack-protector -ffreestanding -fno-builtin -Wall -Werror -nostdlib -Wl,-e,_main \
+tests/mldr/macos/libsystem_dispatch_syms.sh	echo " ok: vm_page_size 16384->4096 caught"
+tests/mldr/macos/libsystem_dispatch_syms.sh	mach_mutate dsym_pagesize libsystem_mach.c 's/unsigned long vm_page_size = 16384;/unsigned long vm_page_size = 4096;/'
+tests/mldr/macos/libsystem_dispatch_syms2.c	if (posix_memalign(&p, 16384, (size_t)1 << 63) != ENOMEM || p != sentinel || *__error() != 42) return 0;
+tests/mldr/macos/libsystem_dispatch_syms2.c	if (posix_memalign(&p16k, 16384, 1234) != 0 || !p16k || ((unsigned long)p16k & 16383)) return 0;
+tests/mldr/macos/libsystem_dispatch_syms2.c	if (posix_memalign(&pz16k, 16384, 0) != 0 || !pz16k || ((unsigned long)pz16k & 16383)) return 0;
+tests/mldr/macos/libsystem_dispatch_syms2.sh	clang -arch arm64 -O2 -fno-stack-protector -ffreestanding -fno-builtin -Wall -Werror -nostdlib -Wl,-e,_main \
+tests/mldr/macos/libsystem_dispatch_syms3.sh	clang -arch arm64 -O2 -fno-stack-protector -ffreestanding -fno-builtin -Wall -Werror -nostdlib -Wl,-e,_main \
+tests/mldr/macos/libsystem_helpers.c	if (!p || ((uintptr_t)p & 16383) != 0 || *__error() != 42) return 0;
+tests/mldr/macos/libsystem_helpers.c	if (pg != 16384) return 0;
+tests/mldr/macos/libsystem_helpers.c	p = aligned_alloc(16384, 16384);
+tests/mldr/macos/libsystem_helpers.c	p[16383] = 0x22;
+tests/mldr/macos/libsystem_helpers.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror -ffreestanding -I"$LIBSYS_DIR/libc/include" -c "$TM/hdr_check.c" -o "$TM/hdr_check.o"
+tests/mldr/macos/libsystem_helpers.sh	clang -arch arm64 -O2 -fno-stack-protector -ffreestanding -fno-builtin -Wall -Werror -nostdlib -Wl,-e,_main \
+tests/mldr/macos/libsystem_m2.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror "$HERE/rt_mach_unit.c" "$M2/mut_rt.o" -o "$M2/rt_mach_mut" || { echo "FAIL: rt_mach mut link"; exit 6; }
+tests/mldr/macos/libsystem_m2.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror "$HERE/rt_mach_unit.c" "$M2/mut_rt_abs.o" -o "$M2/rt_mach_abs_mut" || { echo "FAIL: rt_mach abs mut link"; exit 6; }
+tests/mldr/macos/libsystem_m2.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror "$HERE/rt_mach_unit.c" "$M2/mut_rt_ow.o" -o "$M2/rt_mach_ow_mut" || { echo "FAIL: rt_mach ow mut link"; exit 6; }
+tests/mldr/macos/libsystem_m2.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror "$HERE/rt_mach_unit.c" "$out.rt.o" -o "$out" || return 2
+tests/mldr/macos/libsystem_m2.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror -I"$DYLD_DIR/rt" -c "$M2/mut_rt_abs.c" -o "$M2/mut_rt_abs.o" || { echo "FAIL: rt_mach abs mut compile"; exit 6; }
+tests/mldr/macos/libsystem_m2.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror -I"$DYLD_DIR/rt" -c "$M2/mut_rt_mach.c" -o "$M2/mut_rt.o" || { echo "FAIL: rt_mach mut compile"; exit 6; }
+tests/mldr/macos/libsystem_m2.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror -I"$DYLD_DIR/rt" -c "$M2/mut_rt_ow.c" -o "$M2/mut_rt_ow.o" || { echo "FAIL: rt_mach ow mut compile"; exit 6; }
+tests/mldr/macos/libsystem_m2.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror -I"$DYLD_DIR/rt" -c "$src" -o "$out.rt.o" || return 2
+tests/mldr/macos/libsystem_m2.sh	clang -arch arm64 -O2 -fno-stack-protector -ffreestanding -fno-builtin -Wall -Werror -nostdlib \
+tests/mldr/macos/libsystem_m2.sh	echo " ok: rt_mach mach_absolute_time cntvct_el0 mutation caught (rc=30)"
+tests/mldr/macos/libsystem_m2.sh	if "cntvct_el0" in fn.lower():
+tests/mldr/macos/libsystem_m2.sh	if clang -arch arm64 -O2 -ffreestanding -fno-builtin -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$M2/tbd_del_$sym" -lSystem -I"$HERE" "$HERE/libsystem_m2_guest.c" -o "$M2/m2_del_$sym" 2>/dev/null; then
+tests/mldr/macos/libsystem_m2.sh	new = "\tunsigned long long v;\n\t__asm__ volatile(\"isb\\n\\tmrs %0, cntvct_el0\" : \"=r\"(v));\n\treturn v;\n"
+tests/mldr/macos/libsystem_m2.sh	raise SystemExit("FAIL: _mach_absolute_time does not invoke svc #0x80:\n" + fn)
+tests/mldr/macos/libsystem_m2.sh	raise SystemExit("FAIL: _mach_absolute_time reads cntvct_el0:\n" + fn)
+tests/mldr/macos/libsystem_mach.c	if (addr) { *(volatile int *)addr = 7; outn("vm_dealloc_kr", vm_deallocate(task, addr, 0x4000)); }
+tests/mldr/macos/libsystem_mach.c	outn("vm_allocate_aligned", addr && (addr & 0x3fff) == 0);
+tests/mldr/macos/libsystem_mach.c	outn("vm_allocate_kr", vm_allocate(task, &addr, 0x4000, 1));
+tests/mldr/macos/libsystem_mach_ext.c	if (kr == 0 && eh != 0 && esz == 16384 && kr_bad != 0 && eh_bad == 0 &&
+tests/mldr/macos/libsystem_mach_ext.c	if (p[0] == 0xa5 && p[16383] == 0x5a && mach_vm_deallocate(t, addr, 16384) == 0)
+tests/mldr/macos/libsystem_mach_ext.c	if (src_page) mach_vm_deallocate(t, src_page, 16384);
+tests/mldr/macos/libsystem_mach_ext.c	int kr = mach_vm_allocate(t, &addr, 16384, VM_FLAGS_ANYWHERE);
+tests/mldr/macos/libsystem_mach_ext.c	int kr_null = mach_vm_allocate(t, 0, 16384, VM_FLAGS_ANYWHERE);
+tests/mldr/macos/libsystem_mach_ext.c	int mp_rc = mprotect((void *)(unsigned long)addr, 16384, VM_PROT_READ);
+tests/mldr/macos/libsystem_mach_ext.c	mach_u64 addr = 0, esz = 16384;
+tests/mldr/macos/libsystem_mach_ext.c	mach_u64 bsz = 16384;
+tests/mldr/macos/libsystem_mach_ext.c	mach_u64 rosz = 16384;
+tests/mldr/macos/libsystem_mach_ext.c	mach_vm_allocate(t, &addr, 16384, VM_FLAGS_ANYWHERE) == 0) {
+tests/mldr/macos/libsystem_mach_ext.c	mach_vm_allocate(t, &src_page, 16384, VM_FLAGS_ANYWHERE) == 0 &&
+tests/mldr/macos/libsystem_mach_ext.c	mach_vm_deallocate(t, addr, 16384);
+tests/mldr/macos/libsystem_mach_ext.c	p[0] = 0xa5; p[16383] = 0x5a;
+tests/mldr/macos/libsystem_mach_ext.c	wr_u32(msg + 40 + 12, 16384);
+tests/mldr/macos/libsystem_mach_ext.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding -fno-builtin \
+tests/mldr/macos/libsystem_qos.sh	clang -arch arm64 -O2 -fno-stack-protector -ffreestanding -fno-builtin -Wall -Werror -nostdlib -Wl,-e,_main \
+tests/mldr/macos/libsystem_qos_cases.h	__asm__ volatile("svc #0x80\n\tcset %1, cs" : "+r"(x0), "=r"(cs) : "r"(x1), "r"(x2), "r"(x3), "r"(x16) : "memory", "cc");
+tests/mldr/macos/libsystem_run.sh	clang -arch arm64 -O1 -fno-builtin -Wl,-e,_main "$HERE/libsystem_hello.c" -o "$d/hello_ref" || return 1
+tests/mldr/macos/libsystem_run.sh	clang -arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -nostdlib -Wl,-e,_main -Wl,-headerpad,0x1000 \
+tests/mldr/macos/libsystem_run.sh	clang -arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -Wl,-bind_at_load \
+tests/mldr/macos/libsystem_thr_mach.sh	clang -arch arm64 -O2 -Wall -Werror -fno-stack-protector -ffreestanding -fno-builtin -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains \
+tests/mldr/macos/mach_common.sh	clang -arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -Wall -Werror -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains \
+tests/mldr/macos/mach_m3.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror "$HERE/rt_mach_unit.c" "$M3/rt.o" -o "$M3/rt_mach_unit"
+tests/mldr/macos/mach_m3.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror -I"$DYLD_DIR/rt" -c "$DYLD_DIR/rt/rt_mach.c" -o "$M3/rt.o"
+tests/mldr/macos/mach_m3.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror -I"$LIBSYS_DIR" "$HERE/mach_m3_probe.c" -o "$M3/mach_m3_probe"
+tests/mldr/macos/mach_m3.sh	clang -arch arm64 -O2 -fno-stack-protector -ffreestanding -fno-builtin -Wall -Werror -nostdlib \
+tests/mldr/macos/machsrv_e5_register.c	__asm__ volatile("svc #0x80" : "=r"(x0), "=r"(x1) : "r"(x16) : "memory", "cc");
+tests/mldr/macos/machsrv_e5_register.c	enum { ID_REGISTER = 0x400000cc, ID_CHECK_IN = 0x400000ce, ID_LOOKUP = 0x400000cf, T_DICT = 0xf000, T_U64 = 0x4000, T_STR = 0x9000, T_SEND = 0xd000 };
+tests/mldr/macos/map32_probes.py	("page is 16K for i386", '"i386", 7u, 1 /* i386_THREAD_STATE */, 16, 10, 0x1000ull,', '"i386", 7u, 1 /* i386_THREAD_STATE */, 16, 10, 0x4000ull,'),
+tests/mldr/macos/map32_run.sh	"$g" i386 "$d/mut_bss" peek 0x4000 4 hole 0x4000 hole 0x5000 > "$d/bss.out"
+tests/mldr/macos/map32_run.sh	want "and mapped rw" "hole 0x4000 gmem 3" "$d/bss.out"
+tests/mldr/macos/map32_run.sh	want "bss pages past the file bytes are zero" "peek 0x4000: 00 00 00 00" "$d/bss.out"
+tests/mldr/macos/mutate.py	FAT_OFF = 0x4000 # a multiple of every host page size
+tests/mldr/macos/mutate.py	struct.pack_into("<Q", d, data + 40, (len(d) + 0x100000) & ~0x3FFF)
+tests/mldr/macos/mutate32.py	elif kind == "fat_x64_only": out = fat(bytes(d), 0x4000, len(d), 0x01000007)
+tests/mldr/macos/ppcguest/neg.c	fin("statsize: ok\n", ((b[8] << 8 | b[9]) & 0xf000) == 0x4000 ? 0 : 42);
+tests/mldr/macos/ppcguest/ppcg_host.c	#if defined(__arm64__)
+tests/mldr/macos/ppcguest/ppcg_host.c	const char *arch = "arm64";
+tests/mldr/macos/ppcguest/regions.py	own = {n: (W + a & ~0x3fff, (W + b + 0x3fff) & ~0x3fff) for n, (a, b) in own.items()}
+tests/mldr/macos/ppcguest/run.sh	clang -arch arm64 -O1 -fno-builtin -w "${BSDF[@]}" -Wl,-e,_main "$HERE/../libsystem_bsd.c" -o "$G/bsd_ref"; codesign -s - -f "$G/bsd_ref" 2> /dev/null
+tests/mldr/macos/ppcguest/run.sh	grep -q '^ppcg_host: host arch=arm64 rosetta_translated=0 ' "$OUT/o.err" || fail "$core: not native arm64: $(head -1 "$OUT/o.err")"
+tests/mldr/macos/ppcguest/run.sh	ld -e start -pagezero_size 0x4000 -o "$G/$g" "$G/crt.o" "$G/$g.o" "$LIB"
+tests/mldr/macos/ppcguest/run.sh	ld -e start -pagezero_size 0x4000 -o "$G/bsd" "$G/crt.o" "$G/bsd.o" "$LIB"
+tests/mldr/macos/ppcguest/run.sh	ld -e start -pagezero_size 0x4000 -o "$G/hello_other" "$G/crt.o" "$G/hello.o" "$L/libother.dylib"
+tests/mldr/macos/probes/mach/e1_traps.c	/* Mach traps issued with svc #0x80, no libSystem calls. Prints name=0xVALUE. Modes (argv[1]) that
+tests/mldr/macos/probes/mach/e1_traps.c	if (addr) { *(volatile int *)addr = 7; outn("vm_dealloc_kr", T(N_VM_DEALLOCATE, task, addr, 0x4000)); }
+tests/mldr/macos/probes/mach/e1_traps.c	outn("vm_allocate_kr", T(N_VM_ALLOCATE, task, &addr, 0x4000, 1)); outn("vm_allocate_aligned", addr && (addr & 0x3fff) == 0);
+tests/mldr/macos/probes/mach/e2_bootstrap.c	__asm__ volatile("svc #0x80" : "=r"(x0), "=r"(x1) : "r"(x16) : "memory", "cc");
+tests/mldr/macos/probes/mach/e2_bootstrap.c	enum { BOOTSTRAP_WHICH = 4, LOOKUP_ID = 0x400000cf, X_DICT = 0xf000, X_U64 = 0x4000, X_I64 = 0x3000, X_STR = 0x9000, X_UUID = 0xa000, X_SEND = 0xd000 };
+tests/mldr/macos/probes/mach/hexfacts.pl	my %sz = (0x4000, 8, 0x3000, 8, 0xa000, 16, 0xd000, 0);
+tests/mldr/macos/probes/mach/mach_raw.h	__asm__ volatile("svc #0x80" : "+r"(x0) : "r"(x1), "r"(x2), "r"(x3), "r"(x4), "r"(x5), "r"(x6), "r"(x7), "r"(x16) : "memory", "cc");
+tests/mldr/macos/probes/mach/miniserver.c	enum { LOOKUP_ID = 0x400000cf, REPLY_ID = 0x20000000, X_I64 = 0x3000, X_U64 = 0x4000, X_SEND = 0xd000 };
+tests/mldr/macos/probes/mach/miniserver.c	unsigned len = tag == 0x4000 || tag == 0x3000 ? 8 : tag == 0xa000 ? 16 : tag == 0xd000 ? 0 : tag == 0x9000 ? 0 : ~0u;
+tests/mldr/macos/probes/mach/run.sh	clang -arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -Wall -Werror -nostdlib -Wl,-e,_main \
+tests/mldr/macos/probes/toolchain/run.sh	# BUILD_GCC=1 needs Homebrew gmp, mpfr, libmpc under /opt/homebrew/opt (override with GMP_PREFIX, MPFR_PREFIX, MPC_PREFIX).
+tests/mldr/macos/probes/toolchain/run.sh	GMP_PREFIX="${GMP_PREFIX:-/opt/homebrew/opt/gmp}"; MPFR_PREFIX="${MPFR_PREFIX:-/opt/homebrew/opt/mpfr}"; MPC_PREFIX="${MPC_PREFIX:-/opt/homebrew/opt/libmpc}"
+tests/mldr/macos/probes/toolchain/run.sh	LLVM="${LLVM:-/opt/homebrew/opt/llvm/bin}"
+tests/mldr/macos/probes/toolchain/run.sh	echo "== ppc: C compile, then static link at 0x4000 (the harness wants 16K-aligned segments, no __PAGEZERO)"
+tests/mldr/macos/probes/toolchain/run.sh	ldx -arch ppc -static -e start -pagezero_size 0 -image_base 0x4000 -segalign 0x4000 -o hello_ppc start_ppc.o main_ppc.o
+tests/mldr/macos/probes/userland/probe.py	"clang", "-arch", "arm64", "-mmacosx-version-min=11.0", "-O2", "-fPIC", "-w",
+tests/mldr/macos/probes/userland/probe.py	cmd = ["clang", "-arch", "arm64", "-O2", "-nostdinc", "-MD", "-MF", str(dep), "-c", str(tu), "-o", str(obj)]
+tests/mldr/macos/quirk_exec_mmap.c	int ok = direct == MAP_FAILED && errno == EPERM && ro != MAP_FAILED && mprotect(ro, 0x4000, PROT_READ | PROT_EXEC) == 0;
+tests/mldr/macos/quirk_exec_mmap.c	void *direct = mmap(0, 0x4000, PROT_READ | PROT_EXEC, MAP_PRIVATE, fd, 0);
+tests/mldr/macos/quirk_exec_mmap.c	void *ro = mmap(0, 0x4000, PROT_READ, MAP_PRIVATE, fd, 0);
+tests/mldr/macos/rt_mach_unit.c	/* mach_absolute_time must match host sleep-adjusted uptime (trap -3, not raw cntvct_el0). */
+tests/mldr/macos/run.sh	-Wl,-pagezero_size,0x4000 "$HERE/images.c" -I"$MLDR" -o "$d/imga_other" # foreign slice, never run
+tests/mldr/macos/run.sh	clang -arch arm64 "$HERE/quirk_exec_mmap.c" -o "$d/quirk_exec_mmap"
+tests/mldr/macos/run.sh	clang -arch arm64 -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$d/macho_map.o" "$d/gmem.o" "$d/driver.o" -o "$d/launcher"
+tests/mldr/macos/run.sh	ibase_a=0x10000000000; ibase_b=0x10100000000; ibase_low=0x300000000; pz=0x4000
+tests/mldr/macos/run.sh	if [ "$arch" = "arm64" ]; then
+tests/mldr/macos/run.sh	if [ "$arch" = "arm64" ]; then
+tests/mldr/macos/run.sh	if [ "$arch" = "arm64" ]; then # dynamic exe (kernel rejects static arm64), own entry; libSystem linked only for dyld
+tests/mldr/macos/run.sh	local other="x86_64"; [ "$arch" = "x86_64" ] && other="arm64"
+tests/mldr/macos/x86guest/neg.c	char *q = (char *)(((unsigned long)b + 16383) & ~16383ul);
+tests/mldr/macos/x86guest/neg.c	else __asm__ volatile("movl %1, (%0)" ::"r"(p + (is(m, "pnone_cross") ? 0x4000 - 2 : 0x4000)), "r"(x) : "memory");
+tests/mldr/macos/x86guest/neg.c	else if (is(m, "pnone_lock")) __asm__ volatile("lock xaddl %0, (%1)" : "+r"(x) : "r"(p + 0x4000 - 2) : "memory", "cc");
+tests/mldr/macos/x86guest/neg.c	if ((long)p == -1 || mprotect(p + 0x4000, 0x4000, 0) != 0) exit(40);
+tests/mldr/macos/x86guest/neg.c	if (is(m, "pnone_load")) __asm__ volatile("movl (%1), %0" : "=r"(x) : "r"(p + 0x4000) : "memory");
+tests/mldr/macos/x86guest/neg.c	if (mmap(q, 16384, 3, 0x11, fd, 0) != (void *)-1 || *__error() != 13 || q[0] != 7) exit(41);
+tests/mldr/macos/x86guest/probes.py	("harness: misaligned JIT access resumes past the retry", "host", "__ss.__pc = pc + *skip;", "__ss.__pc = pc + 4;"),
+tests/mldr/macos/x86guest/probes.py	("harness: misaligned handler reads GPRs from x1", "host", "&ctx->uc_mcontext->__ss.__x[0]", "&ctx->uc_mcontext->__ss.__x[1]"),
+tests/mldr/macos/x86guest/regions.py	own = {n: (W + a & ~0x3fff, (W + b + 0x3fff) & ~0x3fff) for n, (a, b) in own.items()}
+tests/mldr/macos/x86guest/run.sh	clang -arch arm64 -O1 -fno-builtin -w -Wl,-e,_main "$HERE/../libsystem_bsd.c" -o "$G/bsd_ref"
+tests/mldr/macos/x86guest/run.sh	grep -q '^fex_host: host arch=arm64 rosetta_translated=0$' "$OUT/o.err" || fail "not native arm64: $(head -1 "$OUT/o.err")"
+tests/mldr/macos/x86guest/unalign.c	for (b = 0x1000; b <= 0x4000; b += 0x3000) /* 4K and 16K page boundaries */
+tests/mldr/macos/x86guest/unalign.c	unsigned char *p = m + 0x2001, *q = m + 0x3003, *line = m + 0x2000 + 62, *k16 = m + 0x4000 - 2, *k4 = m + 0x1000 - 2;
