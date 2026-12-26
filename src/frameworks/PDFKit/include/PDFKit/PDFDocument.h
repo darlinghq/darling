@@ -19,6 +19,9 @@
 
 #import <PDFKit/PDFKitExport.h>
 #import <Foundation/Foundation.h>
+#import <CoreGraphics/CoreGraphics.h>
+
+@class PDFPage;
 
 typedef NSString *PDFDocumentAttribute;
 typedef NSString *PDFDocumentWriteOption;
@@ -53,6 +56,40 @@ PDFKIT_EXPORT NSString * const PDFDocumentPageIndexKey API_AVAILABLE(macos(11.1)
 PDFKIT_EXPORT PDFDocumentAttribute const PDFDocumentProducerAttribute API_AVAILABLE(macos(10.4));
 PDFKIT_EXPORT PDFDocumentWriteOption const PDFDocumentUserPasswordOption API_AVAILABLE(macos(10.4));
 
+NS_ASSUME_NONNULL_BEGIN
+
 @interface PDFDocument : NSObject
+{
+@private
+    CGPDFDocumentRef _Nullable _documentRef;
+    NSURL * _Nullable _documentURL;
+    NSMutableArray * _Nullable _pages;
+    NSMutableDictionary * _Nullable _attributes;
+    BOOL _attributesLoaded;
+    id _Nullable _delegate; // weak reference, see PDFDocument.m
+}
+
+- (instancetype)init;
+- (nullable instancetype)initWithURL:(NSURL *)url;
+- (nullable instancetype)initWithData:(NSData *)data;
+
+@property (nonatomic, readonly, nullable) NSURL *documentURL;
+@property (nonatomic, readonly, nullable) CGPDFDocumentRef documentRef;
+@property (nonatomic, copy, nullable) NSDictionary *documentAttributes;
+@property (nonatomic, readonly) NSInteger majorVersion;
+@property (nonatomic, readonly) NSInteger minorVersion;
+@property (nonatomic, readonly) BOOL isEncrypted;
+@property (nonatomic, readonly) BOOL isLocked;
+- (BOOL)unlockWithPassword:(NSString *)password;
+@property (nonatomic, readonly) BOOL allowsPrinting;
+@property (nonatomic, readonly) BOOL allowsCopying;
+@property (nonatomic, readonly) NSUInteger pageCount;
+@property (nonatomic, readonly) Class pageClass;
+- (nullable PDFPage *)pageAtIndex:(NSUInteger)index;
+- (NSUInteger)indexForPage:(PDFPage *)page;
+// Weak reference in PDFKit's interface; clears to nil when the delegate is deallocated.
+@property (nonatomic, assign, nullable) id delegate;
 
 @end
+
+NS_ASSUME_NONNULL_END

@@ -810,7 +810,7 @@ int classic_process_screen(const char *path, const struct cfm_file *file, const 
 	return classic_screen_choose(path, file, host, name, NULL, 1, carbon, stderr, NULL);
 }
 
-int classic_process_lowmem(const char *path, const struct cfm_host *host, FILE *err)
+int classic_process_lowmem(const char *path, const struct cfm_host *host, int16_t app_refnum, FILE *err)
 {
 	const char *why;
 
@@ -832,7 +832,7 @@ int classic_process_lowmem(const char *path, const struct cfm_host *host, FILE *
 		char name[32];
 
 		snprintf(name, sizeof name, "%s", base);
-		if (classic_lowmem_fill_process(block, name, &e) != CLASSIC_OK) {
+		if (classic_lowmem_fill_process(block, name, app_refnum, &e) != CLASSIC_OK) {
 			fprintf(err, "LaunchCFMApp: %s: %s\n", path, e.message);
 			return 0;
 		}
