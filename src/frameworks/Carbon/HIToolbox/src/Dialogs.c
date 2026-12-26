@@ -1739,6 +1739,13 @@ static Dialog* makeDialogOfItems(const Rect* bounds, WindowClass cls, WindowAttr
 		return NULL;
 	}
 #ifndef __LP64__
+	// The font of SetDialogFont is the font of the dialog's graphics port, so it is also that of what the program draws in the dialog
+	// (Inside Macintosh volume I, Dialog Manager, SetDAFont)
+	GrafPtr saved;
+	GetPort(&saved);
+	SetPortWindowPort(d->window);
+	TextFont(d->font);
+	SetPort(saved);
 	// Like the windows of NewWindow, the program gets the events of a dialog (WaitNextEvent) and passes them on to
 	// DialogSelect; a modal dialog is run by ModalDialog, which takes them itself
 	_HIWindowSetClassic(d->window);

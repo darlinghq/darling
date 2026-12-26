@@ -42,6 +42,8 @@ void classic_mirror_before_screen(struct classic_mirror *m, int screen)
 
 	if (screen && m->screen_before)
 		m->screen_before();
+	if (m->dialog_font_before)
+		m->dialog_font_before();
 	if (classic_alias_count)
 		classic_alias_before();
 	if (m->mem->zone)  /* the flag bytes the 68k stored into master pointers are the zone's now; the host sees plain addresses */
