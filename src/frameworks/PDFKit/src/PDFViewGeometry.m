@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Darling Developers
-// Where the pages of a PDFView lie, at scale 1. The sizes are those observed on macOS 26.7.3 for three pages of
-// different sizes. Test: tests/src/pdfkit_view_layout.m
+// Where the pages of a PDFView lie, at scale 1. Sizes and places as observed on macOS 26.7.3 (x86_64), values only, for
+// pages of different sizes. Tests: tests/src/pdfkit_view_layout.m, tests/src/pdfkit_view_mac.m
 
 #import <PDFKit/PDFDocument.h>
 #import <PDFKit/PDFPage.h>
@@ -110,14 +110,15 @@ unsigned DarlingPDFGeometryGeneration;
     } else if (continuous && state->count > 0) {
         // GUESS for the width: macOS was only seen to round a height up
         state->content = NSMakeSize(ceil(columns), ceil(total));
-        // the document view is not flipped: the first row is at the top, the highest y
+        // The document view is not flipped: the first row is at the top, the highest y. The rows stand on each other from
+        // the bottom at their own heights; what the content's height was rounded up by stays above them.
         // GUESS: two up, the extra margins are one above the first row and one below the last
         CGFloat top = twoUp ? margins.top : 0;
         for (NSUInteger first = 0; first < state->count; first = NSMaxRange(row)) {
             row = [self _darlingRowOfPageAtIndex:first];
             top += state->places[first].size.height;
             for (NSUInteger i = row.location; i < NSMaxRange(row); i++)
-                state->places[i].row = NSMakeRect(0, state->content.height - top, state->content.width,
+                state->places[i].row = NSMakeRect(0, total - top, state->content.width,
                                                   state->places[i].size.height);
         }
     }
@@ -148,8 +149,9 @@ unsigned DarlingPDFGeometryGeneration;
     return state != NULL && index < state->count ? state->places[index].row : NSZeroRect;
 }
 
-// GUESS throughout: macOS was only seen to give the sizes. A page is centred in its column, and in its row when the
-// row's other page is higher; a row shown alone has the outer margins at its edges.
+// A page is centred in its column. One page below the other, the pages of a row stand on the same bottom line; in a row
+// shown alone each is centred in the row's height. Two up in a row shown alone, macOS put the second page half a point
+// left of the sum of the sizes; that is not copied. GUESS: as a book, and side by side.
 - (NSRect)_darlingPageRectInDocument:(NSUInteger)index
 {
     const struct DarlingPDFViewState *state = [self _darlingLayout];
@@ -178,7 +180,9 @@ unsigned DarlingPDFGeometryGeneration;
         for (NSUInteger i = pages.location; i < index; i++)
             x += [self _darlingSizeOfPage:[[self document] pageAtIndex:i]].width + margins.left + margins.right;
     }
-    CGFloat y = row.origin.y + times * margins.bottom + (inner - page.height) * 0.5;
+    CGFloat y = row.origin.y + times * margins.bottom;
+    if (![self _darlingIsContinuous] || [self _darlingIsHorizontal])
+        y += (inner - page.height) * 0.5;
     return NSMakeRect(x, y, page.width, page.height);
 }
 

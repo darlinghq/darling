@@ -173,9 +173,9 @@ int main(void)
         // one page alone, where auto scaling fits the whole page
         [view setDisplayMode:kPDFDisplaySinglePage];
         [view setAutoScales:YES]; CHECK_NEAR([view scaleFactor], 1.5);
-        [view setMaxScaleFactor:4.0]; CHECK_NEAR([view scaleFactor], 2.0);
+        [view setMaxScaleFactor:4.0]; CHECK_NEAR([view scaleFactor], 200.0 / 119.0); // the page's row is 116x119
         [view setFrameSize:NSZeroSize]; CHECK_NEAR([view scaleFactorForSizeToFit], 1.0);
-        [view setFrameSize:NSMakeSize(200, 200)]; CHECK_NEAR([view scaleFactor], 2.0);
+        [view setFrameSize:NSMakeSize(200, 200)]; CHECK_NEAR([view scaleFactor], 200.0 / 119.0);
         CHECK(scaleN >= 5);
 
         // Display mode & box validation.
@@ -192,17 +192,18 @@ int main(void)
         // p0 (100x100, rot 0): pageRect = (110, 120, 200, 200).
         checkMapping(view, p0, NSMakePoint(0, 0), NSMakePoint(110, 120));
         checkMapping(view, p0, NSMakePoint(100, 0), NSMakePoint(310, 120));
-        // p1 (200x100, origin (50,100), rot 90 CW): display 100x200 -> pageRect = (110, 20, 200, 400).
-        checkMapping(view, p1, NSMakePoint(50, 100), NSMakePoint(110, 420));
-        checkMapping(view, p1, NSMakePoint(250, 100), NSMakePoint(110, 20));
-        checkMapping(view, p1, NSMakePoint(50, 200), NSMakePoint(310, 420));
-        // p2 (200x100, rot 180): display 200x100 -> pageRect = (10, 120, 400, 200).
-        checkMapping(view, p2, NSMakePoint(0, 0), NSMakePoint(410, 320));
-        checkMapping(view, p2, NSMakePoint(200, 100), NSMakePoint(10, 120));
-        // p3 (200x100, rot 270 CW): display 100x200 -> pageRect = (110, 20, 200, 400).
-        checkMapping(view, p3, NSMakePoint(0, 0), NSMakePoint(310, 20));
-        checkMapping(view, p3, NSMakePoint(0, 100), NSMakePoint(110, 20));
-        checkMapping(view, p3, NSMakePoint(200, 0), NSMakePoint(310, 420));
+        // The other pages are not shown: each has its lower left where p0's is (observed on macOS 26.7.3).
+        // p1 (200x100, origin (50,100), rot 90 CW): display 100x200 -> pageRect = (110, 120, 200, 400).
+        checkMapping(view, p1, NSMakePoint(50, 100), NSMakePoint(110, 520));
+        checkMapping(view, p1, NSMakePoint(250, 100), NSMakePoint(110, 120));
+        checkMapping(view, p1, NSMakePoint(50, 200), NSMakePoint(310, 520));
+        // p2 (200x100, rot 180): display 200x100 -> pageRect = (110, 120, 400, 200).
+        checkMapping(view, p2, NSMakePoint(0, 0), NSMakePoint(510, 320));
+        checkMapping(view, p2, NSMakePoint(200, 100), NSMakePoint(110, 120));
+        // p3 (200x100, rot 270 CW): display 100x200 -> pageRect = (110, 120, 200, 400).
+        checkMapping(view, p3, NSMakePoint(0, 0), NSMakePoint(310, 120));
+        checkMapping(view, p3, NSMakePoint(0, 100), NSMakePoint(110, 120));
+        checkMapping(view, p3, NSMakePoint(200, 0), NSMakePoint(310, 520));
 
         CHECK([view currentPage] == p0);
         CHECK([[view visiblePages] count] == 1 && [[view visiblePages] objectAtIndex:0] == p0);

@@ -84,7 +84,7 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
     _displayMode = kPDFDisplaySinglePageContinuous;
     _displayBox = kPDFDisplayBoxCropBox;
     _displaysPageBreaks = YES;
-    // Observed on macOS 26.7.3: 8 across and 9.5 down. GUESS: the two sides of each are equal.
+    // Observed on macOS 26.7.3: 4 on the left and right, 4.75 above and below.
     _pageBreakMargins = NSEdgeInsetsMake(4.75, 4.0, 4.75, 4.0);
     _autoScales = NO;
     _scaleFactor = 1.0;
@@ -239,14 +239,6 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
     if (!_autoScales || _currentPage == nil)
         return;
     CGFloat fit = [self scaleFactorForSizeToFit];
-    // Observed on macOS 26.7.3: one page below the other, the width of the view over that of the current page's row.
-    // GUESS: side by side, a page still fits as a whole.
-    if ([self _darlingIsContinuous] && ![self _darlingIsHorizontal]) {
-        NSUInteger index = [_document indexForPage:_currentPage];
-        CGFloat width = index != NSNotFound ? [self _darlingRowSizeForPageAtIndex:index].width : 0;
-        if (width > 0)
-            fit = [self bounds].size.width / width;
-    }
     if (isfinite(fit) && fit > 0.0)
         [self _applyScale:fit];
 }
@@ -265,12 +257,20 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
     // with the old frame. Once per call, and not from within the placing, which guards itself.
     if ([scroll superview] == self && !NSEqualSizes([_documentView frame].size, [self _darlingDocumentSize]))
         [self _layoutPageView];
+    // Observed on macOS 26.7.3: without a document a page stands at the view's origin.
+    if (_document == nil)
+        return NSMakeRect(0, 0, size.width * _scaleFactor, size.height * _scaleFactor);
     if (index != NSNotFound && current != NSNotFound && [scroll superview] == self &&
-        [[scroll contentView] bounds].size.width > 0 &&
-        ([self _darlingIsContinuous] ||
-         NSEqualRanges([self _darlingRowOfPageAtIndex:index], [self _darlingRowOfPageAtIndex:current])))
-        return [self convertRect:[self _darlingPageRectInDocument:index] fromView:_documentView];
-    // Another page: as if it were the one shown, centred.
+        [[scroll contentView] bounds].size.width > 0) {
+        if ([self _darlingIsContinuous] ||
+            NSEqualRanges([self _darlingRowOfPageAtIndex:index], [self _darlingRowOfPageAtIndex:current]))
+            return [self convertRect:[self _darlingPageRectInDocument:index] fromView:_documentView];
+        // Observed on macOS 26.7.3: a page that is not shown stands with its lower left where the shown page's is.
+        NSRect shown = [self _darlingPageRectInDocument:current];
+        return [self convertRect:NSMakeRect(shown.origin.x, shown.origin.y, size.width, size.height)
+                        fromView:_documentView];
+    }
+    // Not measured, a page of another document among others: centred.
     CGFloat w = size.width * _scaleFactor;
     CGFloat h = size.height * _scaleFactor;
     NSRect bounds = [self bounds];
@@ -602,18 +602,28 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
         [self _applyScale:_scaleFactor];
 }
 
+// Observed on macOS 26.7.3: one page below the other, the width of the view over that of the current page's row; in the
+// other modes the smaller of that and the ratio of the heights. Auto scaling gives the same.
+// GUESS: side by side, a page fits as a whole.
 - (CGFloat)scaleFactorForSizeToFit
 {
     if (_currentPage == nil)
         return 1.0;
-    NSSize pageSize = rotatedBoxSize([_currentPage boundsForBox:_displayBox], pageRotation90(_currentPage));
+    NSSize size;
+    if ([self _darlingIsHorizontal]) {
+        size = rotatedBoxSize([_currentPage boundsForBox:_displayBox], pageRotation90(_currentPage));
+    } else {
+        NSUInteger index = [_document indexForPage:_currentPage];
+        size = index != NSNotFound ? [self _darlingRowSizeForPageAtIndex:index] : NSZeroSize;
+    }
     NSRect bounds = [self bounds];
-    if (!isfinite(pageSize.width) || !isfinite(pageSize.height) ||
-        !isfinite(bounds.size.width) || !isfinite(bounds.size.height) ||
-        pageSize.width <= 0.0 || pageSize.height <= 0.0 ||
-        bounds.size.width <= 0.0 || bounds.size.height <= 0.0)
+    if (!isfinite(size.width) || !isfinite(size.height) || !isfinite(bounds.size.width) || !isfinite(bounds.size.height) ||
+        size.width <= 0.0 || size.height <= 0.0 || bounds.size.width <= 0.0 || bounds.size.height <= 0.0)
         return 1.0;
-    return fmin(bounds.size.width / pageSize.width, bounds.size.height / pageSize.height);
+    CGFloat across = bounds.size.width / size.width;
+    if ([self _darlingIsContinuous] && ![self _darlingIsHorizontal])
+        return across;
+    return fmin(across, bounds.size.height / size.height);
 }
 
 - (NSColor *)backgroundColor { return _backgroundColor; }
