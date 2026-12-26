@@ -17,7 +17,7 @@
 
 extern int *__error(void);
 extern int kill(int, int);
-extern long write(int, const void *, unsigned long);
+extern ssize_t write(int, const void *, size_t);
 extern void _exit(int);
 
 struct __libc __libc;
@@ -58,7 +58,13 @@ static volatile unsigned ofl_lock_word;
 FILE **__ofl_lock(void) { libsystem_lock(&ofl_lock_word); return &ofl_head; }
 void __ofl_unlock(void) { libsystem_unlock(&ofl_lock_word); }
 
+#if defined(__ppc__) || defined(__powerpc__)
+/* ppc lseek returns 64-bit off_t across r3:r4; __syscall returns only r3. */
+extern off_t lseek(int, off_t, int);
+off_t __lseek(int fd, off_t off, int whence) { return lseek(fd, off, whence); }
+#else
 off_t __lseek(int fd, off_t off, int whence) { return syscall(SYS_lseek, fd, off, whence); }
+#endif
 
 // ---- the three standard streams. Set up at run time: static initialisers holding pointers would need rebase opcodes,
 // which the in-launcher mapper refuses. The Darwin names are the pointer variables the platform's <stdio.h> macros name.
@@ -125,7 +131,11 @@ void libc_init(int argc, char **argv, char **envp, char **apple)
 	for (char *p = name; *p; p++) if (*p == '/') __progname = p + 1;
 	for (char **a = apple; a && *a; a++)
 		if (!strncmp(*a, "executable_path=", 16)) exec_path = *a + 16;
+#if defined(__ppc__) || defined(__powerpc__)
+	__libc.page_size = 4096;
+#else
 	__libc.page_size = 16384;
+#endif
 	__libc.threaded = 1; // every FILE made from here on takes its lock
 	int saved_errno = *__error(); // isatty in stdio_init leaves ENOTTY behind; main starts with errno 0
 	stdio_init();
@@ -154,6 +164,7 @@ int isatty(int fd)
 
 size_t __ctype_get_mb_cur_max(void) { return 4; } // UTF-8 only, no locales
 
+#ifdef __aarch64__ /* the clock, sleep and rand glue below reads arm64 system registers and needs 64-bit division */
 unsigned int arc4random(void)
 {
 	unsigned int v = 0;
@@ -237,4 +248,42 @@ int rand_r(unsigned int *ctx)
 	*ctx = (unsigned int)x;
 	return (int)x;
 }
+#endif
+#if defined(__ppc__) || defined(__powerpc__)
+/* Mirrors libsystem_dyld.c:53-116 because PPC does not link libsystem_dyld.c. */
+struct exit_handler { void (*fn)(void *); void *arg; void *dso; struct exit_handler *next; };
+static struct exit_handler *exit_handlers;
+extern void __stdio_exit(void);
+
+int __cxa_atexit(void (*fn)(void *), void *arg, void *dso)
+{
+	struct exit_handler *h = malloc(sizeof *h);
+	if (!h) return -1;
+	h->fn = fn; h->arg = arg; h->dso = dso; h->next = exit_handlers;
+	exit_handlers = h;
+	return 0;
+}
+
+int atexit(void (*fn)(void)) { return __cxa_atexit((void (*)(void *))fn, 0, 0); }
+
+void __cxa_finalize(const void *dso)
+{
+	struct exit_handler **pp = &exit_handlers;
+	while (*pp) {
+		struct exit_handler *h = *pp;
+		if (dso && h->dso != dso) { pp = &h->next; continue; }
+		*pp = h->next;
+		h->fn(h->arg);
+		free(h);
+		pp = &exit_handlers;
+	}
+}
+
+void exit(int status)
+{
+	__cxa_finalize(0);
+	__stdio_exit();
+	_exit(status);
+}
+#endif
 
