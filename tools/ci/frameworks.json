@@ -382,6 +382,7 @@
   "pfw-SkyLight": {"dirs": ["src/private-frameworks/SkyLight"], "deps": ["gui-cluster"]},
   "pfw-SnippetKit": {"dirs": ["src/private-frameworks/SnippetKit"], "deps": []},
   "pfw-SnippetUI": {"dirs": ["src/private-frameworks/SnippetUI"], "deps": []},
+  "pfw-SocialServices": {"dirs": ["src/private-frameworks/SocialServices"], "deps": []},
   "pfw-SoftLinking": {"dirs": ["src/private-frameworks/SoftLinking"], "deps": []},
   "pfw-SoftwareUpdate": {"dirs": ["src/private-frameworks/SoftwareUpdate"], "deps": []},
   "pfw-SonicFoundation": {"dirs": ["src/private-frameworks/SonicFoundation"], "deps": []},
