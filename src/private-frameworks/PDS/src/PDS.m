@@ -19,7 +19,7 @@ PDS_EXPORT NSString * const PDSRegistrarErrorDomain = @"com.apple.pds.error.regi
 PDS_EXPORT NSString * const PDSUserErrorDomain = @"com.apple.pds.error.user";
 PDS_EXPORT NSString * const PDSXPCErrorDomain = @"com.apple.pds.error.xpc";
 
-/* GUESS: probe 06b reported NON_OBJC_OR_FAULT; follow-up C-string probe queued for batch8. */
+/* GUESS: Darling guest probe saw NON_OBJC_OR_FAULT; value unknown, needs a C-string probe. */
 PDS_EXPORT const char * const PDSHeartbeatMaintenanceXPCActivityIdentifier = NULL;
 
 static void *pds_stub_log(const char *sym)

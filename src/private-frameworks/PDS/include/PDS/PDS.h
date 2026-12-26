@@ -19,7 +19,7 @@ extern PDS_EXPORT NSString * const PDSRegistrarErrorDomain;
 extern PDS_EXPORT NSString * const PDSUserErrorDomain;
 extern PDS_EXPORT NSString * const PDSXPCErrorDomain;
 
-/* GUESS: probe 06b reported NON_OBJC_OR_FAULT; real type and value unknown. */
+/* GUESS: Darling guest probe saw NON_OBJC_OR_FAULT; value unknown, needs a C-string probe. */
 extern PDS_EXPORT const char * const PDSHeartbeatMaintenanceXPCActivityIdentifier;
 
 /* GUESS: exact C signatures and return types unknown. */

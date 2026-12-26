@@ -17,8 +17,8 @@ generate_sdk_framework(PDS
 	PRIVATE
 )
 
+set(DARLING_LIB_64BIT_ONLY TRUE)
 add_framework(PDS
-	FAT
 	CURRENT_VERSION
 	PRIVATE
 	VERSION ${FRAMEWORK_VERSION}
@@ -33,5 +33,4 @@ add_framework(PDS
 		CoreFoundation
 )
 
-target_compile_options(PDS PRIVATE -fno-objc-arc -fvisibility=hidden)
 target_include_directories(PDS PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
