@@ -369,6 +369,7 @@
   "pfw-ProtocolBuffer": {"dirs": ["src/private-frameworks/ProtocolBuffer"], "deps": []},
   "pfw-PubSub": {"dirs": ["src/private-frameworks/PubSub"], "deps": []},
   "pfw-QueryParser": {"dirs": ["src/private-frameworks/QueryParser"], "deps": []},
+  "pfw-RTCReporting": {"dirs": ["src/private-frameworks/RTCReporting"], "deps": []},
   "pfw-RTTUtilities": {"dirs": ["src/private-frameworks/RTTUtilities"], "deps": []},
   "pfw-Recap": {"dirs": ["src/private-frameworks/Recap"], "deps": ["gui-cluster"]},
   "pfw-RecapPerformanceTesting": {"dirs": ["src/private-frameworks/RecapPerformanceTesting"], "deps": []},
