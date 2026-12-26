@@ -30,6 +30,8 @@ const CFStringRef QLSeamlessOpeningDisplayStateScrollKey = CFSTR("DisplayStateSc
 const CFStringRef QLSeamlessOpeningDisplayStateContentsEDRStrengthKey = CFSTR("DisplayStateContentsEDRStrength");
 const CFStringRef QLSeamlessOpeningDisplayStatePageKey = CFSTR("DisplayStatePage");
 const CFStringRef QLSeamlessOpeningDisplayStatePasswordKey = CFSTR("DisplayStatePassword");
+/* Value observed via clean-room black-box probe (in6-probe7-20261226, p-contactsui-cs) on macOS 26. */
+const CFStringRef QLSeamlessOpeningDisplayStateTimeKey = CFSTR("DisplayStateTime");
 
 // Values read back from the exported constants on macOS 10.14.4.
 const CFStringRef kQLPreviewPropertyAttachmentDataKey = CFSTR("AttachmentData");
