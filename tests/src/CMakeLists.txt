@@ -120,6 +120,7 @@ endif()
 
 # OpenGL and AppKit
 darling_guest_test(opengl_window_surface_visual DISPLAY LIBRARIES AppKit CoreGraphics OpenGL)
+darling_guest_test(opengl_context_set_view DISPLAY LIBRARIES AppKit OpenGL)
 
 # libchannel minimal stub
 if (TARGET channel)
@@ -445,3 +446,25 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET UIKitCore AND "x86_64" IN_LIST DARLING_ARCH
 		darling_uikit_swift_test(uikit_trait_bridged_environment_key)
 	endif()
 endif()
+
+# PhotosUI
+if (TARGET PhotosUI)
+	darling_guest_test(photosui_framework LIBRARIES AppKit)
+	foreach (arch IN ITEMS x86_64 i386)
+		if (TARGET photosui_framework_${arch})
+			add_dependencies(photosui_framework_${arch} PhotosUI)
+		endif()
+	endforeach()
+endif()
+
+# ImageIO destination types
+foreach (arch IN ITEMS x86_64 i386)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+		continue()
+	endif()
+	set(target imageio_destination_types_${arch})
+	add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/imageio_destination_types.c)
+	target_link_libraries(${target} ImageIO CoreGraphics CoreFoundation)
+	add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+endforeach()

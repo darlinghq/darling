@@ -742,6 +742,9 @@ struct _CGLContextObject {
     // initDefaultBuffers): 0 the context was never current, 1 it was first
     // made current without a drawable, 2 settled.
     int default_buffers;
+    // What the host chose as the draw and read buffers of the private pbuffer
+    // that stands in while there is no drawable.
+    GLint viewless_draw, viewless_read;
     struct _CGLContextObject *prev_active;
     struct _CGLContextObject *next_active;
     // Which thread the EGL context is bound to (see the thread hand-off
@@ -3945,12 +3948,21 @@ static void restoreGLErrors(const struct gl_errors *saved) {
 // before it had one; a host EGL may instead keep them at GL_NONE then, so
 // that nothing drawn reaches the drawable (Mesa on Wayland does). They are
 // set when such a context first gets a drawable, unless they are no longer
-// GL_NONE.
+// GL_NONE. The private pbuffer of a drawable-less context (see
+// bindCurrentContext) is no drawable either: a host EGL may draw to it in
+// GL_FRONT (Mesa on Wayland does), which shows nothing in a window, so that
+// choice is replaced the same way.
 static void initDefaultBuffers(CGLContextObj context, EGLSurface surface) {
     if (context->default_buffers == 2)
         return;
-    if (surface == EGL_NO_SURFACE) {
+    if (surface == EGL_NO_SURFACE || surface == context->fallback_pbuffer) {
+        int first = context->default_buffers == 0;
+        // Set first: the queries below may bind the context again.
         context->default_buffers = 1;
+        if (surface != EGL_NO_SURFACE && first) {
+            glGetIntegerv(GL_DRAW_BUFFER, &context->viewless_draw);
+            glGetIntegerv(GL_READ_BUFFER, &context->viewless_read);
+        }
         return;
     }
     int first_without_drawable = context->default_buffers == 1;
@@ -3974,9 +3986,9 @@ static void initDefaultBuffers(CGLContextObj context, EGLSurface surface) {
     GLint draw = GL_NONE, read = GL_NONE;
     glGetIntegerv(GL_DRAW_BUFFER, &draw);
     glGetIntegerv(GL_READ_BUFFER, &read);
-    if (draw == GL_NONE)
+    if (draw == GL_NONE || draw == context->viewless_draw)
         glDrawBuffer(buffer);
-    if (read == GL_NONE)
+    if (read == GL_NONE || read == context->viewless_read)
         glReadBuffer(buffer);
     if (framebuffers[0] != 0)
         host_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint) framebuffers[0]);
