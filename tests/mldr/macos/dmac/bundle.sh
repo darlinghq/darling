@@ -13,6 +13,7 @@ X86="${X86:-$ENG/x86guest}"; I386="${I386:-$ENG/i386guest}"; PPCG="${PPC:-$ENG/p
 DMAC="${DMAC:-$(env -u OUT "$REPO/src/startup/mldr/macos/dmac/build.sh" | tail -1)}"
 rm -rf "$OUT"; mkdir -p "$OUT" && OUT="$(cd "$OUT" && pwd -P)" || exit 2
 bad=0; skipped=()
+. "$HERE/host_engines.sh"
 skip() { echo "SKIP $1: $2"; skipped+=("$1"); }
 lim() { perl -e 'alarm 30; exec @ARGV' -- "$@"; }
 
@@ -96,9 +97,9 @@ mkdir -p "$OUT/notabundle"; "$DMAC" run "$OUT/notabundle" > /dev/null 2>&1; rc=$
 fi
 
 # Part 2: bundle B around guest G; `dmac run B ARGS` and `dmac run <B's executable> ARGS` agree on status,
-# stdout and the engine banner (arm64: all of stderr; ppcg_host prints a per-run window address), and the status is the row's
+# stdout and the engine banner (native: all of stderr, the launcher prints no banner; ppcg_host prints a per-run window address), and the status is the row's
 banner() { grep -E '^(fex_host|ppcg_host): host arch=' "$1" | head -1; }
-same_err() { if [ "$1" = arm64 ]; then cmp -s "$2" "$3"; else [ -n "$(banner "$2")" ] && [ "$(banner "$2")" = "$(banner "$3")" ]; fi; }
+same_err() { if [ "$1" = "$HOST_ARCH" ]; then cmp -s "$2" "$3"; else [ -n "$(banner "$2")" ] && [ "$(banner "$2")" = "$(banner "$3")" ]; fi; }
 erow() { # ARCH NAME STATUS GUEST OPT VAL [ARG...]
 	local arch="$1" name="$2" want="$3" g="$4" opt="$5" val="$6"; shift 6
 	local b="$OUT/$arch-$name.app"; mkdir -p "$b/Contents/MacOS"; cp -p "$g" "$b/Contents/MacOS/$name"
@@ -107,18 +108,22 @@ erow() { # ARCH NAME STATUS GUEST OPT VAL [ARG...]
 	(cd "$OUT" && lim env -i PATH=/usr/bin:/bin "$DMAC" run --engines "$ENG" "$opt" "$val" "$b" "$@" > "$b.1.out" 2> "$b.1.err" < /dev/null); r1=$?
 	(cd "$OUT" && lim env -i PATH=/usr/bin:/bin "$DMAC" run --engines "$ENG" "$opt" "$val" "$x" "$@" > "$b.2.out" 2> "$b.2.err" < /dev/null); r2=$?
 	if [ "$r1" = "$want" ] && [ "$r2" = "$want" ] && [ -s "$b.1.out" ] && cmp -s "$b.1.out" "$b.2.out" && same_err "$arch" "$b.1.err" "$b.2.err"; then
-		echo "ok: $arch $name.app (status $want, same stdout and $([ "$arch" = arm64 ] && echo stderr || echo banner) as its executable)"
+		echo "ok: $arch $name.app (status $want, same stdout and $([ "$arch" = "$HOST_ARCH" ] && echo stderr || echo banner) as its executable)"
 	else echo "FAIL: $arch $name.app rc=$r1/$r2 want $want: $(tail -2 "$b.1.err" | tr '\n' ' ')"; bad=1; fi
 }
 if [ "$PART" != plist ]; then
 for p in "x86_64:$X86" "i386:$I386" "ppc:$PPCG"; do
 	a="${p%%:*}"; d="${p#*:}"; e="$ENG/fex/fex_host"; [ "$a" = ppc ] && e="$ENG/ppc/build/ppcg_host"
+	if why="$(no_engine "$a")"; then skip "$a" "$why"; continue; fi
+	if [ "$a" = "$HOST_ARCH" ]; then skip "$a" "no $a guest dyld is built yet"; continue; fi
 	if [ ! -x "$e" ] || [ ! -f "$d/g/hello" ] || [ ! -f "$d/lib/libSystem.B.dylib" ]; then skip "$a" "the engine and the $a guest harness (see libsys.sh)"; continue; fi
 	if [ "$a" = ppc ]; then erow "$a" hello 7 "$d/g/hello" --libsystem "$d/lib/libSystem.B.dylib" 7
 	else erow "$a" hello 7 "$d/g/hello" --libsystem "$d/lib/libSystem.B.dylib" 0 7; fi
 done
-if [ ! -x "$ENG/dyld/out/test/launch" ] || [ ! -f "$ALIBC/root/app/libc_misc" ]; then skip arm64 "dyld-port/run.sh and libc.sh"
-else R="$(cd "$ALIBC/root" && pwd -P)"; erow arm64 libc_misc 9 "$R/app/libc_misc" --root "$R" "$ALIBC/work" first second; fi
+if why="$(no_engine arm64)"; then skip arm64 "$why"
+elif [ ! -x "$ENG/dyld/out/test/launch" ] || [ ! -f "$ALIBC/root/app/libc_misc" ]; then skip arm64 "dyld-port/run.sh and libc.sh"
+else # libc_misc writes in its work dir, so it gets a copy: the inputs stay as built and runs can overlap
+	R="$(cd "$ALIBC/root" && pwd -P)"; cp -pR "$ALIBC/work" "$OUT/work"; erow arm64 libc_misc 9 "$R/app/libc_misc" --root "$R" "$OUT/work" first second; fi
 fi
 
 if [ "${#skipped[@]}" -gt 0 ]; then echo "SKIPPED: ${skipped[*]}"; else echo "SKIPPED: none"; fi
