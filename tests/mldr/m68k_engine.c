@@ -5,9 +5,8 @@
 // are a big-endian block in guest memory; the addresses below 0x10000 are the block of low-memory globals, never the
 // host's page 0; the engine's memory is above 4 GiB.
 //
-// With M68K_TEST_WINDOW the guest's addresses are not the host's: the guest memory is a window of 4 GiB and a guard page, a
-// PROT_NONE reservation that the engine's m68k_create_window is given, and every access of the test to guest memory goes
-// through G(a). This is the mode for macOS on arm64, where nothing can be mapped below 4 GiB (engine_run.sh builds it).
+// With M68K_TEST_WINDOW the guest memory is in a window at another host address (m68k_test_window.h); engine_run.sh builds it
+// so for macOS.
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
@@ -28,20 +27,7 @@
 #include <unistd.h>
 #include "emu_m68k.h"
 #include "emu_m68k_test.h"
-#ifdef M68K_TEST_WINDOW
-#include "emu_m68k_window.h"
-#endif
-
-// The host address of the guest address a, and the creation of an engine
-#ifdef M68K_TEST_WINDOW
-static uintptr_t window;
-static uint64_t window_size;
-#define G(a) ((void*) (window + (uintptr_t) (a)))
-#define CREATE(model, lowmem, stubs, nstubs) m68k_create_window(model, window, window_size, lowmem, stubs, nstubs)
-#else
-#define G(a) ((void*) (uintptr_t) (a))
-#define CREATE(model, lowmem, stubs, nstubs) m68k_create(model, lowmem, stubs, nstubs)
-#endif
+#include "m68k_test_window.h"
 
 // The guest memory is 2 MiB below 16 MiB, so that the 68000's 24-bit addresses reach all of it. Where exactly is the first
 // of these that the process has free.
@@ -124,17 +110,6 @@ static void regs_init(uint32_t regs, uint32_t at, uint32_t sp, int ret)
 	wr32(regs + 64, at);
 	wr16(regs + 68, 0x2000);
 	wr32(regs + 76, sp);
-}
-
-static void* map(uint32_t at, size_t size)
-{
-#ifdef M68K_TEST_WINDOW
-	// inside the reservation, over its PROT_NONE pages
-	return mmap(G(at), size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
-#else
-	return mmap(G(at), size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE,
-		-1, 0);
-#endif
 }
 
 // Takes the pages away: in the window they become PROT_NONE again, as a window has no holes
@@ -844,24 +819,8 @@ int main(void)
 #endif
 		held = 0;
 	}
-#ifdef M68K_TEST_WINDOW
-	// the window: 4 GiB for the guest's addresses and a page after them, all PROT_NONE, wherever the host has room
-	// The window starts a few pages into the reservation, so that its base is not a multiple of 4 GiB: a guest address then
-	// differs from the low 32 bits of its host address, as it does for any base the engine is given.
-	window_size = (1ull << 32) + page;
-	const size_t lead = 0x123u * (size_t) page;
-	void* reserved = mmap(NULL, lead + window_size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-	check(reserved != MAP_FAILED, "reserving the window");
-	if (reserved == MAP_FAILED)
-		return 1;
-	window = (uintptr_t) reserved + lead;
-	check((uint32_t) window != 0, "the window's base is not a multiple of 4 GiB");
-#endif
-	for (size_t i = 0; i < sizeof(bases) / sizeof(bases[0]) && !base; i++)
-		if (map(bases[i], GUEST_SIZE) == G(bases[i]))
-			base = bases[i];
-	check(base != 0, "mapping the guest memory");
-	if (failures)
+	base = map_guest(bases, sizeof(bases) / sizeof(bases[0]), GUEST_SIZE);
+	if (!base || failures)
 		return 1;
 	stubs_init();
 

@@ -151,7 +151,7 @@ if (EXISTS ${SLJIT_DIR}/sljit_src/sljitLir.c)
 endif()
 add_test(NAME mldr_m68k_engine_window COMMAND mldr_m68k_engine_window_test)
 set_tests_properties(mldr_m68k_engine_window PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>"
-	SKIP_RETURN_CODE 77)
+	SKIP_RETURN_CODE 77 TIMEOUT 120)
 m68k_add_jit_variants(mldr_m68k_engine_window mldr_m68k_engine_window_test)
 
 add_executable(mldr_m68k_sane_test ${M68K_ROOT}/tests/mldr/m68k_sane.c)
@@ -191,6 +191,25 @@ foreach(seed 1 2 3 4)
 	add_test(NAME mldr_m68k_jit_diff_blocks_${seed} COMMAND mldr_m68k_jit_diff_test -n 25000 blocks ${seed})
 	set_tests_properties(mldr_m68k_jit_diff_blocks_${seed} PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>"
 		SKIP_RETURN_CODE 77 TIMEOUT 300)
+endforeach()
+
+# The same tests with guest memory in a window at another host address (tests/mldr/m68k_test_window.h). macOS has no addresses
+# below 4 GiB to give, so there they are always built so.
+foreach(check engine sane sane_pack)
+	set_tests_properties(mldr_m68k_${check} PROPERTIES TIMEOUT 120)
+	if (APPLE)
+		target_compile_definitions(mldr_m68k_${check}_test PRIVATE M68K_TEST_WINDOW)
+	elseif (NOT TARGET mldr_m68k_${check}_window_test)   # the engine test's window program is made above, with its JIT switch and variants
+		add_executable(mldr_m68k_${check}_window_test ${M68K_ROOT}/tests/mldr/m68k_${check}.c)
+		target_include_directories(mldr_m68k_${check}_window_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+		target_compile_definitions(mldr_m68k_${check}_window_test PRIVATE M68K_TEST_WINDOW)
+		target_compile_options(mldr_m68k_${check}_window_test PRIVATE -pthread)
+		target_link_options(mldr_m68k_${check}_window_test PRIVATE -pthread)
+		target_link_libraries(mldr_m68k_${check}_window_test PRIVATE darling-m68k-elf)
+		add_test(NAME mldr_m68k_${check}_window COMMAND mldr_m68k_${check}_window_test)
+		set_tests_properties(mldr_m68k_${check}_window PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>"
+			SKIP_RETURN_CODE 77 TIMEOUT 120)
+	endif()
 endforeach()
 
 # The trap dispatcher in the stub page (src/frameworks/Carbon/Classic/classic_dispatch.s), run on this engine over an image
