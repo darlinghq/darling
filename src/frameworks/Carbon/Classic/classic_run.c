@@ -1994,7 +1994,7 @@ static int descriptor_alloc(void *ctx, uint32_t size, uint8_t **host, uint32_t *
 	if (p == NULL)
 		return 0;
 	*host = p;
-	*guest = (uint32_t)(uintptr_t)p;  /* a guest address is a host address */
+	*guest = cg_guest(&r->l->env, p);
 	return 1;
 }
 
@@ -2866,7 +2866,9 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 		fprintf(err, "LaunchCFMApp: %s: %s\n", path, e.message);
 		return CLASSIC_EXIT_FAILURE;
 	}
-	r.ctx = m68k_create(engine_model(l->model), l->img.lowmem.address, l->img.native_base, l->img.nstubs);
+	r.ctx = l->create_engine != NULL
+		? l->create_engine(&l->env, engine_model(l->model), l->img.lowmem.address, l->img.native_base, l->img.nstubs)
+		: m68k_create(engine_model(l->model), l->img.lowmem.address, l->img.native_base, l->img.nstubs);
 	if (r.ctx == NULL) {
 		fprintf(err, "LaunchCFMApp: %s: the 68k engine could not be created\n", path);
 		return CLASSIC_EXIT_FAILURE;
