@@ -34,7 +34,30 @@ static const char *const kTail = "/GameCenterFoundation.framework/Versions/A/Gam
 static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 / 1.0.0 */
 
 static const char *const kExpectedSyms[] = {
-	"_OBJC_CLASS_$_DefaultGKViceroyNATObserver", "_OBJC_CLASS_$_DefaultGKVoiceChatService", "_OBJC_CLASS_$_GKAPIReporter",
+	"_GCUITester", "_GKAMSGameLayerDashboardAchievements", "_GKAMSGameLayerDashboardArcade", "_GKAMSGameLayerDashboardChallenges",
+	"_GKAMSGameLayerDashboardLeaderboardChicletTapped", "_GKAMSGameLayerDashboardLeaderboardScores", "_GKAMSGameLayerDashboardLocalPlayerProfile",
+	"_GKAMSGameLayerDashboardLocalPlayerProfileContext", "_GKAMSGameLayerDashboardMainScreen", "_GKAMSGameLayerDashboardMainScreenContext",
+	"_GKAcceptGameInviteNotification", "_GKAcceptedGameInviteFromThisFriend", "_GKAcceptedGameInviteFromThisFriendKey",
+	"_GKAcceptedGameInviteNotification", "_GKAcceptedTurnBasedGameEventNotification", "_GKAccountHasPrivacySettingsKey", "_GKAccountIsDefaultNicknameKey",
+	"_GKAccountPrivacyNoticeVersionKey", "_GKAccountPropertyContactsLastUpdated", "_GKAccountsDaemonIdentifier", "_GKAccountsOfTypeGameCenter",
+	"_GKAchievementsThrottleThreshold", "_GKActivityFeedMarkdownURLFormulationPathComponentAchievement",
+	"_GKActivityFeedMarkdownURLFormulationPathComponentDashboard", "_GKActivityFeedMarkdownURLFormulationPathComponentGame",
+	"_GKActivityFeedMarkdownURLFormulationPathComponentGameAvatar", "_GKActivityFeedMarkdownURLFormulationPathComponentLeaderboard",
+	"_GKActivityFeedMarkdownURLFormulationPathComponentPlayer", "_GKActivityFeedMarkdownURLFormulationPathComponentPlayerAvatar",
+	"_GKActivityFeedMarkdownURLFormulationQueryActivityId", "_GKActivityFeedMarkdownURLFormulationQueryActivityType",
+	"_GKActivityFeedMarkdownURLFormulationQueryAdamId", "_GKActivityFeedMarkdownURLFormulationQueryBundleId",
+	"_GKActivityFeedMarkdownURLFormulationQueryIds", "_GKActivityFeedMarkdownURLFormulationQueryName",
+	"_GKActivityFeedMarkdownURLFormulationQueryPlayerId", "_GKActivityFeedMarkdownURLFormulationQueryWidgetFamily", "_GKActivityLayoutTypeMilestone",
+	"_GKActivityLayoutTypeNormal", "_GKActivityLeaderboardTypeFriends", "_GKActivityLeaderboardTypeGlobal", "_GKActivityMetricsTypeAchievement",
+	"_GKActivityMetricsTypeFriend", "_GKActivityMetricsTypeGameWithPlayers", "_GKActivityMetricsTypePlayerWithGame", "_GKActivityMetricsTypeScore",
+	"_GKActivityMetricsTypeScores", "_GKActivitySharingRepromptLimit", "_GKActivitySharingRepromptMinDaysBetween", "_GKActivityTypeAchievement",
+	"_GKActivityTypeFriend", "_GKActivityTypeGameWithPlayers", "_GKActivityTypePlayerWithGame", "_GKActivityTypeScore", "_GKActivityTypeScores",
+	"_GKAddFriendFromFriendList", "_GKAddFriendFromLeaderboard", "_GKAddFriendFromSettings", "_GKAliasKey", "_GKAnonymousGuestPlayerIDSeparator",
+	"_GKAnonymousPlayerID", "_GKAppDataKey", "_GKAppLaunchTime", "_GKAppLevelSignInBannerLimit", "_GKAppLevelSignInSheetLimit",
+	"_GKAppStoreBinaryIdentifier", "_GKAppStoreDaemonIdentifier", "_GKAppStoreGameUISample", "_GKAppStoreIdentifier", "_GKAppStoreKitIdentifier",
+	"_GKAppStoreProductPageExtensionIdentifier", "_GKAppStoreSuscribePageExtensionIdentifier", "_GKAppStoreWidgetIdentifier", "_GKAppleAccountSetupTool",
+	"_GKAppleIDKey", "_GKAppleIDSettings", "_GKAppleIDSetupDaemon", "_GKApplicationStateDisplayIDKey", "_GKApplicationStateKey",
+	"_GKApplicationStatePIDKey", "_OBJC_CLASS_$_DefaultGKViceroyNATObserver", "_OBJC_CLASS_$_DefaultGKVoiceChatService", "_OBJC_CLASS_$_GKAPIReporter",
 	"_OBJC_CLASS_$_GKAccountServiceInterface", "_OBJC_CLASS_$_GKAccountServicePrivateInterface", "_OBJC_CLASS_$_GKAchievementChallenge",
 	"_OBJC_CLASS_$_GKAchievementChallengeInternal", "_OBJC_CLASS_$_GKAchievementDescription", "_OBJC_CLASS_$_GKAchievementDescriptionInternal",
 	"_OBJC_CLASS_$_GKAchievementInternal", "_OBJC_CLASS_$_GKAchievementLeaderboardScoreRangeRequest", "_OBJC_CLASS_$_GKAchievementThatAFriendHasInternal",
@@ -204,7 +227,45 @@ static const char *const kExpectedSyms[] = {
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
-	
+	{"GCUITester", "com.iosframeworksqa.GCUITester"}, {"GKAMSGameLayerDashboardAchievements", "achievementsLanding"},
+	{"GKAMSGameLayerDashboardArcade", "arcadeLanding"}, {"GKAMSGameLayerDashboardChallenges", "challengesLanding"},
+	{"GKAMSGameLayerDashboardLeaderboardChicletTapped", "leaderboardLanding"}, {"GKAMSGameLayerDashboardLeaderboardScores", "scoreDetail"},
+	{"GKAMSGameLayerDashboardLocalPlayerProfile", "profileLanding"}, {"GKAMSGameLayerDashboardLocalPlayerProfileContext", "Profile"},
+	{"GKAMSGameLayerDashboardMainScreen", "dashLanding"}, {"GKAMSGameLayerDashboardMainScreenContext", "Dashboard"},
+	{"GKAcceptGameInviteNotification", "GKInviteeAcceptedGameInvite"}, {"GKAcceptedGameInviteFromThisFriend", "acceptedGameInvitation"},
+	{"GKAcceptedGameInviteFromThisFriendKey", "accepted-game-invitation"}, {"GKAcceptedGameInviteNotification", "GKAcceptedGameInvite"},
+	{"GKAcceptedTurnBasedGameEventNotification", "GKAcceptedTurnBasedGameEvent"}, {"GKAccountHasPrivacySettingsKey", "has-privacy-settings"},
+	{"GKAccountIsDefaultNicknameKey", "is-default-nickname"}, {"GKAccountPrivacyNoticeVersionKey", "privacy-notice-version"},
+	{"GKAccountPropertyContactsLastUpdated", "GKContactsLastUpdated"}, {"GKAccountsDaemonIdentifier", "com.apple.accountsd"},
+	{"GKAccountsOfTypeGameCenter", "com.apple.account.GameCenter"}, {"GKAchievementsThrottleThreshold", "gk-achievements-throttle-threshold"},
+	{"GKActivityFeedMarkdownURLFormulationPathComponentAchievement", "achievement"},
+	{"GKActivityFeedMarkdownURLFormulationPathComponentDashboard", "dashboard"}, {"GKActivityFeedMarkdownURLFormulationPathComponentGame", "game"},
+	{"GKActivityFeedMarkdownURLFormulationPathComponentGameAvatar", "gameAvatar"},
+	{"GKActivityFeedMarkdownURLFormulationPathComponentLeaderboard", "leaderboard"}, {"GKActivityFeedMarkdownURLFormulationPathComponentPlayer", "player"},
+	{"GKActivityFeedMarkdownURLFormulationPathComponentPlayerAvatar", "playerAvatar"},
+	{"GKActivityFeedMarkdownURLFormulationQueryActivityId", "activityId"}, {"GKActivityFeedMarkdownURLFormulationQueryActivityType", "activityType"},
+	{"GKActivityFeedMarkdownURLFormulationQueryAdamId", "adamId"}, {"GKActivityFeedMarkdownURLFormulationQueryBundleId", "bundleId"},
+	{"GKActivityFeedMarkdownURLFormulationQueryIds", "ids"}, {"GKActivityFeedMarkdownURLFormulationQueryName", "name"},
+	{"GKActivityFeedMarkdownURLFormulationQueryPlayerId", "playerId"}, {"GKActivityFeedMarkdownURLFormulationQueryWidgetFamily", "widgetFamily"},
+	{"GKActivityLayoutTypeMilestone", "MILESTONE"}, {"GKActivityLayoutTypeNormal", "NORMAL"}, {"GKActivityLeaderboardTypeFriends", "FRIENDS"},
+	{"GKActivityLeaderboardTypeGlobal", "GLOBAL"}, {"GKActivityMetricsTypeAchievement", "achievement"}, {"GKActivityMetricsTypeFriend", "newFriend"},
+	{"GKActivityMetricsTypeGameWithPlayers", "multiFriendStartedPlaying"}, {"GKActivityMetricsTypePlayerWithGame", "friendStartedPlaying"},
+	{"GKActivityMetricsTypeScore", "leaderboard"}, {"GKActivityMetricsTypeScores", "leaderboard"},
+	{"GKActivitySharingRepromptLimit", "gk-activity-sharing-reprompt-limit"},
+	{"GKActivitySharingRepromptMinDaysBetween", "gk-activity-sharing-reprompt-min-days-between"}, {"GKActivityTypeAchievement", "ACHIEVEMENT"},
+	{"GKActivityTypeFriend", "FRIEND"}, {"GKActivityTypeGameWithPlayers", "GAME_WITH_PLAYERS"}, {"GKActivityTypePlayerWithGame", "PLAYER_WITH_GAME"},
+	{"GKActivityTypeScore", "SCORE"}, {"GKActivityTypeScores", "SCORES"}, {"GKAddFriendFromFriendList", "GKAddFriendFromFriendList"},
+	{"GKAddFriendFromLeaderboard", "GKAddFriendFromLeaderboard"}, {"GKAddFriendFromSettings", "GKAddFriendFromSettings"}, {"GKAliasKey", "alias"},
+	{"GKAnonymousGuestPlayerIDSeparator", "_"}, {"GKAnonymousPlayerID", "AnonymousID"}, {"GKAppDataKey", "a"}, {"GKAppLaunchTime", "GKAppLaunchTime"},
+	{"GKAppLevelSignInBannerLimit", "gk-app-level-sign-in-banner-limit"}, {"GKAppLevelSignInSheetLimit", "gk-app-level-sign-in-sheet-limit"},
+	{"GKAppStoreBinaryIdentifier", "App Store"}, {"GKAppStoreDaemonIdentifier", "com.apple.appstored"},
+	{"GKAppStoreGameUISample", "com.apple.GameUISample"}, {"GKAppStoreIdentifier", "com.apple.AppStore"},
+	{"GKAppStoreKitIdentifier", "com.apple.AppStoreKit"}, {"GKAppStoreProductPageExtensionIdentifier", "com.apple.AppStore.ProductPageExtension"},
+	{"GKAppStoreSuscribePageExtensionIdentifier", "com.apple.AppStore.SubscribePageExtension"},
+	{"GKAppStoreWidgetIdentifier", "com.apple.AppStore.Widgets"}, {"GKAppleAccountSetupTool", "com.apple.internal.appleAccountSetupTool"},
+	{"GKAppleIDKey", "apple-id"}, {"GKAppleIDSettings", "com.apple.systempreferences.AppleIDSettings"},
+	{"GKAppleIDSetupDaemon", "com.apple.appleidsetupd"}, {"GKApplicationStateDisplayIDKey", "GKApplicationStateDisplayIDKey"},
+	{"GKApplicationStateKey", "GKApplicationStateKey"}, {"GKApplicationStatePIDKey", "GKApplicationStatePIDKey"},
 };
 
 enum {
@@ -631,10 +692,12 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
-		for (int i = 0; i < kClassCount; ++i) {
-			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) { fprintf(stderr, "FAIL class table\n"); ++f; continue; }
-			f += check_class(h, hdr, kExpectedSyms[i] + 14);
+		int classes = 0;
+		for (int i = 0; i < kExpectedCount; ++i) {
+			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;
+			f += check_class(h, hdr, kExpectedSyms[i] + 14); ++classes;
 		}
+		if (classes != kClassCount) { fprintf(stderr, "FAIL class table\n"); ++f; }
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL gamecenterfoundation_test: %d\n", f); return 1; }
 		printf("PASS: gamecenterfoundation_test\n");
