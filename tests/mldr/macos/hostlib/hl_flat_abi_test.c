@@ -1,0 +1,263 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Host-only unit driver of the x86_64 and ppc paths of hl_flat.c and hl_abi.c: fake register frames over a 6 GiB
+ * window (guest pointers above 4 GiB), big-endian guest memory for ppc, and the bind limits of both. Builds like
+ * hl_flat_test.c, with hl_abi.c added to the sources. */
+#include "../../../../src/startup/mldr/macos/hostlib/hl_flat.h"
+#include <dlfcn.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/mman.h>
+
+extern const struct emu_hl_library emu_hl_lib_trivial;
+extern void (*malloc_logger)(uint32_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uint32_t);
+
+#define HI 0x100000000ull
+#define LOW_WIN 0x100000u /* the ppc window: the first 1 MiB of the same memory */
+static int checks, bad;
+#define CHECK(c) do { checks++; if (!(c)) { bad++; printf("FAIL line %d: %s\n", __LINE__, #c); } } while (0)
+
+static uint8_t *m;
+static struct hl_win win64, winppc;
+static void *prov;
+
+static int bind(const char *name, int abi, struct hl_bound *b)
+{
+	char err[160];
+	return hl_bind(&emu_hl_lib_trivial, (size_t)hl_find(&emu_hl_lib_trivial, name), abi, b, err, sizeof err);
+}
+
+/* An x86_64 call with the arguments in rdi, rsi, rdx, r10, r8, r9; rcx holds a value the reader must not use. */
+static int32_t x64(const char *name, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3)
+{
+	struct hl_bound b;
+	struct hl_x64_frame f = { a0, a1, a2, 0xdeadbeefdeadbeefull, 0, 0, a3, 0, 0 };
+	if (bind(name, EMU_HL_ABI_X86_64, &b) || !dlsym(prov, name)) { bad++; return 1; }
+	int32_t rc = hl_dispatch(&b, dlsym(prov, name), &win64, &hl_abi_x86_64, &f);
+	CHECK((uint32_t)rc == (uint32_t)f.rax);
+	return rc;
+}
+
+static int32_t ppc(const char *name, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3)
+{
+	struct hl_bound b;
+	struct hl_ppc_frame f = { { 0, 0, 0, a0, a1, a2, a3, 0x11111111, 0x22222222, 0x33333333, 0x44444444 } };
+	if (bind(name, EMU_HL_ABI_PPC32, &b) || !dlsym(prov, name)) { bad++; return 1; }
+	int32_t rc = hl_dispatch(&b, dlsym(prov, name), &winppc, &hl_abi_ppc32, &f);
+	CHECK((uint32_t)rc == f.r[3]);
+	return rc;
+}
+
+static uint32_t rd32(uint64_t g) { return *(uint32_t *)(m + g); }
+static uint32_t rbe32(uint64_t g)
+{
+	return (uint32_t)m[g] << 24 | (uint32_t)m[g + 1] << 16 | (uint32_t)m[g + 2] << 8 | m[g + 3];
+}
+
+/* The limits of bind, exactly: 4 swapped buffers and 256 bytes are fine on ppc, 5 and 257 are not. */
+static void limits(void)
+{
+	static const char strings[] = "\0rec257\0rec256\0bufs5\0bufs4\0args7\0bufs4o";
+	static const struct emu_hl_type types[] = {
+		{ EMU_HL_SINT, 0, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 0 },
+		{ EMU_HL_STRUCT, 0, 0, 0, 1, { 257, 257, 257 }, { 1, 1, 1 }, 0 },
+		{ EMU_HL_POINTER, 0, 1, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 0 },
+		{ EMU_HL_POINTER, 0, 0, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 0 },
+		{ EMU_HL_STRUCT, 0, 0, 0, 1, { 256, 256, 256 }, { 1, 1, 1 }, 0 },
+		{ EMU_HL_POINTER, 0, 4, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 0 },
+		{ EMU_HL_FUNCTION, 0, 0, 0, 1, { 0, 0, 0 }, { 0, 0, 0 }, 0 },
+		{ EMU_HL_FUNCTION, 0, 0, 1, 1, { 0, 0, 0 }, { 0, 0, 0 }, 0 },
+		{ EMU_HL_FUNCTION, 0, 0, 2, 5, { 0, 0, 0 }, { 0, 0, 0 }, 0 },
+		{ EMU_HL_FUNCTION, 0, 0, 7, 4, { 0, 0, 0 }, { 0, 0, 0 }, 0 },
+		{ EMU_HL_FUNCTION, 0, 0, 15, 7, { 0, 0, 0 }, { 0, 0, 0 }, 0 },
+		{ EMU_HL_FUNCTION, 0, 0, 11, 4, { 0, 0, 0 }, { 0, 0, 0 }, 0 },
+	};
+	static const struct emu_hl_field fields[] = { { 0, 0, 0, 0, { 0, 0, 0 }, 0 } };
+	static const uint16_t params[] = { 2, 5, 3, 3, 3, 3, 5, 3, 3, 3, 5, 5, 5, 5, 3, 0, 0, 0, 0, 0, 0, 0 };
+	static const struct emu_hl_ann anns[] = { { 0, 0, 0 } };
+	static const struct emu_hl_func funcs[] = { { 1, 6, 0, 0 }, { 8, 7, 0, 0 }, { 15, 8, 0, 0 }, { 21, 9, 0, 0 },
+		{ 27, 10, 0, 0 }, { 33, 11, 0, 0 } };
+	static const char *why[6][3] = { { 0, 0, "256 bytes" }, { 0 }, { 0, 0, "4 swapped" }, { 0 }, { 0 }, { 0 } };
+	const struct emu_hl_library lib = { .name = "l", .soname = "l", .strings = strings, .types = types, .ntypes = 12,
+		.fields = fields, .params = params, .anns = anns, .funcs = funcs, .nfuncs = 6 };
+	for (size_t i = 0; i < 6; i++)
+		for (int abi = 0; abi < 3; abi++) {
+			struct hl_bound b;
+			char err[160] = "";
+			int rc = hl_bind(&lib, i, abi, &b, err, sizeof err);
+			CHECK(why[i][abi] ? rc == -1 && strstr(err, why[i][abi]) : rc == 0);
+		}
+}
+
+/* Host functions of this driver, for what the provider cannot show: a status with an out value, a partial write,
+ * and arguments 7 and 8. */
+static int32_t setout(int32_t *out, int32_t v) { *out = 0x01020304; return v; }
+static int deny_writes;
+static int32_t partial(int32_t *r) { r[0] = 9; deny_writes = 1; return 0; }
+static int ck(const void *host, uint64_t len, int acc)
+{
+	uint64_t lo = (uint64_t)((const uint8_t *)host - m);
+	(void)len;
+	if (lo >= 0x1400 && lo < 0x1500) return !(acc & HL_ACC_R); /* write-only memory */
+	return !(deny_writes && (acc & HL_ACC_W));
+}
+static int32_t sum7(int32_t a, int32_t b, int32_t c, int32_t d, int32_t e, int32_t f, int32_t g)
+{
+	return a + 2 * b + 3 * c + 4 * d + 5 * e + 6 * f + 7 * g;
+}
+static int32_t sum8(int32_t a, int32_t b, int32_t c, int32_t d, int32_t e, int32_t f, int32_t g, int32_t h)
+{
+	return sum7(a, b, c, d, e, f, g) + 8 * h;
+}
+
+static void host_fns(void)
+{
+	static const char strings[] = "\0partial\0setout\0sum7\0sum8";
+	static const struct emu_hl_type types[] = {
+		{ EMU_HL_SINT, 0, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 0 },
+		{ EMU_HL_STRUCT, 0, 0, 0, 2, { 8, 8, 8 }, { 4, 4, 4 }, 0 },
+		{ EMU_HL_POINTER, 0, 0, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 0 },
+		{ EMU_HL_POINTER, 0, 1, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 0 },
+		{ EMU_HL_FUNCTION, 0, 0, 0, 2, { 0, 0, 0 }, { 0, 0, 0 }, 0 },
+		{ EMU_HL_FUNCTION, 0, 0, 2, 1, { 0, 0, 0 }, { 0, 0, 0 }, 0 },
+		{ EMU_HL_FUNCTION, 0, 0, 3, 7, { 0, 0, 0 }, { 0, 0, 0 }, 0 },
+		{ EMU_HL_FUNCTION, 0, 0, 10, 8, { 0, 0, 0 }, { 0, 0, 0 }, 0 },
+	};
+	static const struct emu_hl_field fields[] = { { 0, 0, 0, 0, { 0, 0, 0 }, 0 }, { 0, 0, 0, 0, { 32, 32, 32 }, 0 } };
+	static const uint16_t params[] = { 2, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+	static const struct emu_hl_ann anns[] = { { 1, EMU_HL_A_OUT, 0 }, { 1, EMU_HL_A_OUT, 0 } };
+	static const struct emu_hl_func funcs[] = { { 1, 5, 0, 1 }, { 9, 4, 1, 1 }, { 16, 6, 2, 0 }, { 21, 7, 2, 0 } };
+	const struct emu_hl_library lib = { .name = "h", .soname = "h", .strings = strings, .types = types, .ntypes = 8,
+		.fields = fields, .params = params, .anns = anns, .funcs = funcs, .nfuncs = 4 };
+	struct hl_bound pt, so, s7, s8;
+	char err[160];
+	CHECK(!hl_bind(&lib, 0, EMU_HL_ABI_PPC32, &pt, err, sizeof err));
+	CHECK(!hl_bind(&lib, 1, EMU_HL_ABI_PPC32, &so, err, sizeof err));
+	/* a provider that sets an out value and fails: the guest sees the value, the same on i386 and ppc */
+	struct hl_i386_frame fi = { 0x8000, 0 };
+	uint32_t *st = (uint32_t *)(m + 0x8000);
+	st[0] = 0; st[1] = 0x1000; st[2] = (uint32_t)-7;
+	struct hl_bound so386;
+	CHECK(!hl_bind(&lib, 1, EMU_HL_ABI_I386, &so386, err, sizeof err));
+	CHECK(hl_dispatch(&so386, (void *)setout, &winppc, &hl_abi_i386, &fi) == -7 && rd32(0x1000) == 0x01020304);
+	struct hl_ppc_frame fp = { { 0, 0, 0, 0x1100, (uint32_t)-7 } };
+	CHECK(hl_dispatch(&so, (void *)setout, &winppc, &hl_abi_ppc32, &fp) == -7 && rbe32(0x1100) == 0x01020304);
+	/* an out-only struct the provider writes in part: the rest keeps the guest's bytes */
+	m[0x1200] = 0x11; m[0x1201] = 0x22; m[0x1202] = 0x33; m[0x1203] = 0x44;
+	memset(m + 0x1204, 0x5a, 4);
+	fp = (struct hl_ppc_frame){ { 0, 0, 0, 0x1200 } };
+	CHECK(hl_dispatch(&pt, (void *)partial, &winppc, &hl_abi_ppc32, &fp) == 0 && rbe32(0x1200) == 9 && m[0x1204] == 0x5a);
+	/* the guest took the memory away during the call: nothing is written back, the status stays */
+	struct hl_win winck = { m, LOW_WIN, ck };
+	deny_writes = 0;
+	memset(m + 0x1300, 0xaa, 8);
+	fp = (struct hl_ppc_frame){ { 0, 0, 0, 0x1300 } };
+	CHECK(hl_dispatch(&pt, (void *)partial, &winck, &hl_abi_ppc32, &fp) == 0 && m[0x1300] == 0xaa);
+	deny_writes = 0;
+	/* an out-only buffer in memory that cannot be read starts zeroed, and is written back whole */
+	deny_writes = 0;
+	memset(m + 0x1400, 0x5a, 8);
+	fp = (struct hl_ppc_frame){ { 0, 0, 0, 0x1400 } };
+	CHECK(hl_dispatch(&pt, (void *)partial, &winck, &hl_abi_ppc32, &fp) == 0 && rbe32(0x1400) == 9 && m[0x1404] == 0);
+	deny_writes = 0;
+	/* x86_64 arguments 7 and 8 come from the stack, at rsp + 8 and rsp + 16 */
+	CHECK(!hl_bind(&lib, 2, EMU_HL_ABI_X86_64, &s7, err, sizeof err));
+	CHECK(!hl_bind(&lib, 3, EMU_HL_ABI_X86_64, &s8, err, sizeof err));
+	uint64_t sp = HI + 0x6000;
+	uint64_t *stk = (uint64_t *)(m + sp);
+	stk[0] = 0; stk[1] = (uint32_t)-7; stk[2] = 0xffffffff00000005ull;
+	struct hl_x64_frame fx = { 1, (uint32_t)-2, 3, 0xdeadbeefull, 5, 6, 4, 0, sp };
+	CHECK(hl_dispatch(&s7, (void *)sum7, &win64, &hl_abi_x86_64, &fx) == sum7(1, -2, 3, 4, 5, 6, -7));
+	CHECK(hl_dispatch(&s8, (void *)sum8, &win64, &hl_abi_x86_64, &fx) == sum8(1, -2, 3, 4, 5, 6, -7, 5));
+	fx.rsp = 6ull * 1024 * 1024 * 1024 - 16; /* the return address and argument 7 fit, argument 8 is past the end */
+	CHECK(hl_dispatch(&s7, (void *)sum7, &win64, &hl_abi_x86_64, &fx) == sum7(1, -2, 3, 4, 5, 6, 0));
+	CHECK(hl_dispatch(&s8, (void *)sum8, &win64, &hl_abi_x86_64, &fx) == HL_E_FAULT);
+	fx.rsp = 0xfffffffffffffff8ull;
+	CHECK(hl_dispatch(&s7, (void *)sum7, &win64, &hl_abi_x86_64, &fx) == HL_E_FAULT);
+	/* ops of another ABI than the binding: refused */
+	CHECK(hl_dispatch(&s7, (void *)sum7, &win64, &hl_abi_ppc32, &fp) == HL_E_FAULT);
+}
+
+static unsigned long allocs;
+static void count_alloc(uint32_t t, uintptr_t a, uintptr_t b, uintptr_t c, uintptr_t r, uint32_t s)
+{
+	(void)a; (void)b; (void)c; (void)r; (void)s;
+	if (t & 2) allocs++;
+}
+
+int main(int argc, char **argv)
+{
+	if (argc < 2 || !(prov = dlopen(argv[1], RTLD_NOW))) {
+		printf("usage: hl_flat_abi_test libtrivial.dylib\n");
+		return 2;
+	}
+	uint64_t size = 6ull << 30;
+	m = mmap(0, size, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE | MAP_NORESERVE, -1, 0);
+	if (m == MAP_FAILED) return 2;
+	win64 = (struct hl_win){ m, size, 0 };
+	winppc = (struct hl_win){ m, LOW_WIN, 0 };
+	limits();
+	host_fns();
+
+	/* x86_64: pointers above 4 GiB, with a different value at the address their low 32 bits name */
+	memset(m + 0x2000, 0xff, 100);
+	for (int i = 0; i < 100; i++) m[HI + 0x2000 + (unsigned)i] = (uint8_t)(i + 1);
+	*(uint32_t *)(m + 0x1000) = 0xabababab;
+	CHECK(x64("th_sum", HI + 0x2000, 100, HI + 0x1000, 0) == 0 && rd32(HI + 0x1000) == 5050 && rd32(0x1000) == 0xabababab);
+	memset(m + 0x4000, 0x77, 16);
+	CHECK(x64("th_fill", HI + 0x4000, 0, 0, 0) == 0 && *(int32_t *)(m + HI + 0x4000) == -2 && m[0x4000] == 0x77);
+	CHECK(m[HI + 0x400c] == 0xa0 && *(int16_t *)(m + HI + 0x4008) == -3);
+	CHECK(x64("th_add", 2, (uint32_t)-5, HI + 0x1000, 0) == 0 && (int32_t)rd32(HI + 0x1000) == -3);
+	CHECK(x64("th_add", 1, 1, 6ull << 30, 0) == HL_E_FAULT && x64("th_add", 1, 1, size - 2, 0) == HL_E_FAULT);
+	CHECK(x64("th_open", 3, HI + 0x1100, 0, 0) == 0);
+	uint32_t h = rd32(HI + 0x1100);
+	CHECK(x64("th_wait", h, 1000000, 0, 0) == 0);
+	CHECK(x64("th_ring_read", h, HI + 0x3000, 16, HI + 0x1004) == 0 && rd32(HI + 0x1004) == 3 && m[HI + 0x3002] == 2);
+	CHECK(x64("th_close", h, 0, 0, 0) == 0);
+
+	/* ppc: big-endian guest memory, values swapped by field width, byte buffers left alone */
+	CHECK(ppc("th_add", 2, (uint32_t)-5, 0x1000, 0) == 0 && rbe32(0x1000) == 0xfffffffdu);
+	CHECK(ppc("th_add", 0x7fffffff, 1, 0x1000, 0) == 0 && rbe32(0x1000) == 0x80000000u);
+	CHECK(ppc("th_fill", 0x4000, 0, 0, 0) == 0);
+	{ static const uint8_t want[16] = { 0xff, 0xff, 0xff, 0xfe, 0x80, 0, 0, 1, 0xff, 0xfd, 0x12, 0x34, 0xa0, 0xa1,
+		0xa2, 0xa3 };
+	  CHECK(memcmp(m + 0x4000, want, 16) == 0); }
+	{ static const uint8_t in[16] = { 0, 0, 0, 5, 0, 0, 0, 7, 0xff, 0xfe, 0, 3, 1, 2, 3, 4 };
+	  static const uint8_t want[16] = { 0, 0, 0, 15, 0, 0, 0, 21, 0xff, 0xfa, 0, 9, 3, 6, 9, 12 };
+	  memcpy(m + 0x4100, in, 16);
+	  CHECK(ppc("th_scale", 0x4100, 3, 0, 0) == 0 && memcmp(m + 0x4100, want, 16) == 0); }
+	memcpy(m + 0x2200, "\x01\x02\x03\x04\x05\x06\x07\x08\x09", 9);
+	CHECK(ppc("th_sum", 0x2200, 9, 0x1000, 0) == 0 && rbe32(0x1000) == 45);
+	memcpy(m + 0x2300, "hello", 6);
+	CHECK(ppc("th_strlen", 0x2300, 0x1000, 0, 0) == 0 && rbe32(0x1000) == 5);
+	CHECK(ppc("th_add", 1, 1, LOW_WIN - 2, 0) == HL_E_FAULT && ppc("th_add", 1, 1, 0, 0) == -1);
+	CHECK(ppc("th_fill", LOW_WIN - 15, 0, 0, 0) == HL_E_FAULT);
+	CHECK(ppc("th_open", 5, 0x1100, 0, 0) == 0);
+	h = rbe32(0x1100);
+	CHECK(ppc("th_wait", h, 1000000, 0, 0) == 0);
+	memset(m + 0x3000, 0x99, 16);
+	CHECK(ppc("th_ring_read", h, 0x3000, 16, 0x1104) == 0 && rbe32(0x1104) == 5);
+	CHECK(m[0x3000] == 0 && m[0x3001] == 1 && m[0x3002] == 2 && m[0x3004] == 4 && m[0x3005] == 0x99);
+	memcpy(m + 0x3100, "\x09\x08\x07\x06\x05", 5);
+	CHECK(ppc("th_ring_write", h, 0x3100, 5, 0x1104) == 0 && rbe32(0x1104) == 5);
+	CHECK(ppc("th_ring_read", h, 0x3200, 16, 0x1104) == 0 && rbe32(0x1104) == 5 && memcmp(m + 0x3200, m + 0x3100, 5) == 0);
+	CHECK(ppc("th_close", h, 0, 0, 0) == 0);
+
+	/* R4: no allocation on the x86_64 and ppc paths */
+	malloc_logger = count_alloc;
+	for (int i = 0; i < 1000; i++) {
+		x64("th_add", 1, 2, HI + 0x1000, 0); x64("th_sum", HI + 0x2000, 100, HI + 0x1000, 0);
+		x64("th_fill", HI + 0x4000, 0, 0, 0); x64("th_strlen", HI + 0x2300, HI + 0x1000, 0, 0);
+		ppc("th_add", 1, 2, 0x1000, 0); ppc("th_sum", 0x2200, 9, 0x1000, 0);
+		ppc("th_fill", 0x4000, 0, 0, 0); ppc("th_scale", 0x4100, 1, 0, 0); ppc("th_strlen", 0x2300, 0x1000, 0, 0);
+	}
+	malloc_logger = 0;
+	CHECK(allocs == 0);
+	printf("hl_flat_abi_test %s: %d checks, %d failed\n",
+#ifdef __arm64__
+		"arm64",
+#else
+		"x86_64",
+#endif
+		checks, bad);
+	return bad != 0;
+}
