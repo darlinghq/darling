@@ -2,6 +2,7 @@
 /* Copyright (C) 2026 Darling Developers */
 
 #import <ContactsFoundation/ContactsFoundation.h>
+#import <objc/runtime.h>
 #import <darling-stub-forwarding.h>
 #include <errno.h>
 
@@ -132,7 +133,6 @@ CONTACTSFOUNDATION_EXPORT NSString * const kDACardDAVAccountDSID = @"DACardDAVAc
 
 /* GUESS: functions. Rung 4 shows only that they are on executable pages; signatures and results are unknown. */
 #define CONTACTSFOUNDATION_STUB_FN(fn) CONTACTSFOUNDATION_EXPORT void *fn(void) { return NULL; }
-CONTACTSFOUNDATION_STUB_FN(CNAbstractMethodException)
 CONTACTSFOUNDATION_STUB_FN(CNAggregateComparator)
 CONTACTSFOUNDATION_STUB_FN(CNAggregateObjectTest)
 CONTACTSFOUNDATION_STUB_FN(CNComparatorForSortingByAuxiliaryValues)
@@ -146,11 +146,105 @@ CONTACTSFOUNDATION_STUB_FN(CNFullMethodName)
 CONTACTSFOUNDATION_STUB_FN(CNFutureThrowProtocolExceptionWithReason)
 CONTACTSFOUNDATION_STUB_FN(CNGetICUCollatorVersions)
 CONTACTSFOUNDATION_STUB_FN(CNGetICUVersion)
-CONTACTSFOUNDATION_STUB_FN(CNInitializerUnavailableException)
 CONTACTSFOUNDATION_STUB_FN(CNIntFromUVersionInfo)
 CONTACTSFOUNDATION_STUB_FN(CNIsArabicString)
 CONTACTSFOUNDATION_STUB_FN(CNIsChineseJapaneseKoreanString)
 CONTACTSFOUNDATION_STUB_FN(CNIsChineseString)
+CONTACTSFOUNDATION_STUB_FN(CNLogicalNot)
+CONTACTSFOUNDATION_STUB_FN(CNMakeErrorHelper)
+CONTACTSFOUNDATION_STUB_FN(CNNameDelimiterForString)
+CONTACTSFOUNDATION_STUB_FN(CNObservableAllObjects)
+CONTACTSFOUNDATION_STUB_FN(CNObservableSubscribeOn)
+CONTACTSFOUNDATION_STUB_FN(CNObservableWithBlock)
+CONTACTSFOUNDATION_STUB_FN(CNObserverCancelableCompletionHandler)
+CONTACTSFOUNDATION_STUB_FN(CNObserverCompletionHandler)
+CONTACTSFOUNDATION_STUB_FN(CNObserverThrowProtocolExceptionWithReason)
+CONTACTSFOUNDATION_STUB_FN(CNPromiseBoolErrorCompletionHandler)
+CONTACTSFOUNDATION_STUB_FN(CNPromiseCompletionHandler)
+CONTACTSFOUNDATION_STUB_FN(CNPromiseCompletionHandlerWithDefaultValue)
+CONTACTSFOUNDATION_STUB_FN(CNPromiseErrorOnlyCompletionHandler)
+CONTACTSFOUNDATION_STUB_FN(CNRangeDividedIntoBalancedStridesOfLength)
+CONTACTSFOUNDATION_STUB_FN(CNRangeDividedIntoStridesOfLength)
+CONTACTSFOUNDATION_STUB_FN(CNReleaseCollator)
+CONTACTSFOUNDATION_STUB_FN(CNResultWithAutoreleasePool)
+CONTACTSFOUNDATION_STUB_FN(CNResultWithLock)
+CONTACTSFOUNDATION_STUB_FN(CNResultWithLocks)
+CONTACTSFOUNDATION_STUB_FN(CNRunWithLock)
+CONTACTSFOUNDATION_STUB_FN(CNRunWithLockCatching)
+CONTACTSFOUNDATION_STUB_FN(CNRunWithLocks)
+CONTACTSFOUNDATION_STUB_FN(CNRunWithQueueName)
+CONTACTSFOUNDATION_STUB_FN(CNSocialProfileEquivalentValues)
+CONTACTSFOUNDATION_STUB_FN(CNSocialProfileIsStandardServiceName)
+CONTACTSFOUNDATION_STUB_FN(CNSocialProfileServiceUsernameURLTemplate)
+CONTACTSFOUNDATION_STUB_FN(CNSocialProfileStandardServices)
+CONTACTSFOUNDATION_STUB_FN(CNSocialProfileURLForUserIdentifier)
+CONTACTSFOUNDATION_STUB_FN(CNSocialProfileURLForUsername)
+CONTACTSFOUNDATION_STUB_FN(CNSortKeyStringForString)
+CONTACTSFOUNDATION_STUB_FN(CNStringContainsChineseJapaneseKoreanCharacters)
+CONTACTSFOUNDATION_STUB_FN(CNStringContainsEmojiCharacters)
+CONTACTSFOUNDATION_STUB_FN(CNStringContainsKoreanCharacters)
+CONTACTSFOUNDATION_STUB_FN(CNStringContainsNonLatinCharacters)
+CONTACTSFOUNDATION_STUB_FN(CNSubstringRangesContainingEmojiInString)
+CONTACTSFOUNDATION_STUB_FN(CNSuspendableSchedulerConditionToString)
+CONTACTSFOUNDATION_STUB_FN(CNUserInfoWithMyProcessInfo)
+CONTACTSFOUNDATION_STUB_FN(CopyViaSecureCoding)
+CONTACTSFOUNDATION_STUB_FN(CopyViaSecureCodingWithAllowedClasses)
+CONTACTSFOUNDATION_STUB_FN(CopyViaXPCCoding)
+CONTACTSFOUNDATION_STUB_FN(CopyViaXPCCodingWithAllowedClasses)
+CONTACTSFOUNDATION_STUB_FN(_CNAggregateObjectTestFromArray)
+CONTACTSFOUNDATION_STUB_FN(_CNToStringFromTypeAndValue)
+CONTACTSFOUNDATION_STUB_FN(cn_fprintf)
+CONTACTSFOUNDATION_STUB_FN(cn_objectResultWithPropertyLock)
+CONTACTSFOUNDATION_STUB_FN(cn_printf)
+CONTACTSFOUNDATION_STUB_FN(cn_runWithObjectLock)
+CONTACTSFOUNDATION_STUB_FN(cn_runWithPropertyLock)
+CONTACTSFOUNDATION_STUB_FN(cn_sprintf)
+CONTACTSFOUNDATION_STUB_FN(cn_vfprintf)
+CONTACTSFOUNDATION_STUB_FN(cn_vprintf)
+
+// Results as seen in a guest probe.
+// GUESS: "+" for a class; the probe used an instance.
+static NSString *MethodName(id self, SEL sel)
+{
+	return [NSString stringWithFormat:@"%c[%@ %@]", class_isMetaClass(object_getClass(self)) ? '+' : '-', [self class], sel ? NSStringFromSelector(sel) : nil];
+}
+
+CONTACTSFOUNDATION_EXPORT NSException *CNAbstractMethodException(id self, SEL sel)
+{
+	return [NSException exceptionWithName:NSInvalidArgumentException
+	                               reason:[NSString stringWithFormat:@"%@: must override selector sent to %p", MethodName(self, sel), self] userInfo:nil];
+}
+CONTACTSFOUNDATION_EXPORT NSException *CNInitializerUnavailableException(id self, SEL sel, SEL designated)
+{
+	return [NSException exceptionWithName:NSInternalInconsistencyException
+	                               reason:[NSString stringWithFormat:@"%@: initializer unavailable; use %@ instead", MethodName(self, sel), MethodName(self, designated)] userInfo:nil];
+}
+CONTACTSFOUNDATION_EXPORT NSException *CNUnimplementedMethodException(id self, SEL sel)
+{
+	return [NSException exceptionWithName:NSInternalInconsistencyException
+	                               reason:[@"selector not implemented: " stringByAppendingString:MethodName(self, sel)] userInfo:nil];
+}
+CONTACTSFOUNDATION_EXPORT id cn_objectResultWithObjectLock(id lock, id (^block)(void))
+{
+	@synchronized (lock) { return block(); }
+}
+
+CONTACTSFOUNDATION_EXPORT BOOL (^const CNIsNull)(id) = ^BOOL(id v) { return v == [NSNull null]; };
+CONTACTSFOUNDATION_EXPORT BOOL (^const CNIsNotNull)(id) = ^BOOL(id v) { return v != [NSNull null]; };
+CONTACTSFOUNDATION_EXPORT BOOL (^const CNIsStringEmpty)(NSString *) = ^BOOL(NSString *v) { return [v length] == 0; };
+CONTACTSFOUNDATION_EXPORT BOOL (^const CNIsStringNonempty)(NSString *) = ^BOOL(NSString *v) { return [v length] != 0; };
+CONTACTSFOUNDATION_EXPORT BOOL (^const CNIsArrayEmpty)(NSArray *) = ^BOOL(NSArray *v) { return [v count] == 0; };
+CONTACTSFOUNDATION_EXPORT BOOL (^const CNIsArrayNonEmpty)(NSArray *) = ^BOOL(NSArray *v) { return [v count] != 0; };
+CONTACTSFOUNDATION_EXPORT BOOL (^const CNIsDictionaryEmpty)(NSDictionary *) = ^BOOL(NSDictionary *v) { return [v count] == 0; };
+CONTACTSFOUNDATION_EXPORT BOOL (^const CNIsDataEmpty)(NSData *) = ^BOOL(NSData *v) { return [v length] == 0; };
+CONTACTSFOUNDATION_EXPORT BOOL (^const CNIsSetEmpty)(NSSet *) = ^BOOL(NSSet *v) { return [v count] == 0; };
+CONTACTSFOUNDATION_EXPORT BOOL (^const CNIsIndexSetEmpty)(NSIndexSet *) = ^BOOL(NSIndexSet *v) { return [v count] == 0; };
+CONTACTSFOUNDATION_EXPORT id (^const CNIdentity)(id) = ^id(id v) { return v; };
+CONTACTSFOUNDATION_EXPORT id (^const CNNilToNull)(id) = ^id(id v) { return v ? v : [NSNull null]; };
+CONTACTSFOUNDATION_EXPORT id (^const CNNullToNil)(id) = ^id(id v) { return v == [NSNull null] ? nil : v; };
+CONTACTSFOUNDATION_EXPORT NSString * (^const CNEmptyStringIfNil)(NSString *) = ^NSString *(NSString *v) { return v ? v : @""; };
+CONTACTSFOUNDATION_EXPORT NSString * (^const CNNilIfEmptyString)(NSString *) = ^NSString *(NSString *v) { return [v length] ? v : nil; };
+CONTACTSFOUNDATION_EXPORT BOOL (^const CNObjectEquals)(id, id) = ^BOOL(id a, id b) { return a == b || [a isEqual:b]; };
 #undef CONTACTSFOUNDATION_STUB_FN
 
 /* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
@@ -172,19 +266,26 @@ CONTACTSFOUNDATION_EXPORT id (^const CNEmailAddressExpandAliasedDomains)(void) =
 CONTACTSFOUNDATION_EXPORT id (^const CNEmailAddressNormalize)(void) = ^id { return nil; };
 CONTACTSFOUNDATION_EXPORT id (^const CNEmailAddressSafeUserVisible)(void) = ^id { return nil; };
 CONTACTSFOUNDATION_EXPORT id (^const CNEmailAddressSanitize)(void) = ^id { return nil; };
-CONTACTSFOUNDATION_EXPORT id (^const CNEmptyStringIfNil)(void) = ^id { return nil; };
 CONTACTSFOUNDATION_EXPORT id (^const CNFamilyMemberIsAdministrativeGuardian)(void) = ^id { return nil; };
 CONTACTSFOUNDATION_EXPORT id (^const CNFamilyMemberIsDelegateChild)(void) = ^id { return nil; };
 CONTACTSFOUNDATION_EXPORT id (^const CNFloatingPointNumberSummationReducer)(void) = ^id { return nil; };
-CONTACTSFOUNDATION_EXPORT id (^const CNIdentity)(void) = ^id { return nil; };
 CONTACTSFOUNDATION_EXPORT id (^const CNIsAddressingGrammarEmpty)(void) = ^id { return nil; };
-CONTACTSFOUNDATION_EXPORT id (^const CNIsArrayEmpty)(void) = ^id { return nil; };
-CONTACTSFOUNDATION_EXPORT id (^const CNIsArrayNonEmpty)(void) = ^id { return nil; };
-CONTACTSFOUNDATION_EXPORT id (^const CNIsDataEmpty)(void) = ^id { return nil; };
-CONTACTSFOUNDATION_EXPORT id (^const CNIsDictionaryEmpty)(void) = ^id { return nil; };
-CONTACTSFOUNDATION_EXPORT id (^const CNIsIndexSetEmpty)(void) = ^id { return nil; };
-CONTACTSFOUNDATION_EXPORT id (^const CNIsNotNull)(void) = ^id { return nil; };
-CONTACTSFOUNDATION_EXPORT id (^const CNIsNull)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT id (^const CNJSONStringFromObject)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT id (^const CNLargestNumberReducer)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT id (^const CNObjectEquator)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT id (^const CNObjectFromJSONString)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT id (^const CNObservedResultIsResultFilter)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT id (^const CNObservedResultValueTransform)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT id (^const CNPairFirst)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT id (^const CNPairNeitherElementIsNil)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT id (^const CNPairSecond)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT id (^const CNRangeShortDescription)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT id (^const CNTimestampedValue)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT const void *CNVirtualSchedulerClockMax = NULL;
+CONTACTSFOUNDATION_EXPORT const void *CNVirtualSchedulerClockUnitsPerSecond = NULL;
+CONTACTSFOUNDATION_EXPORT id (^const CNVirtualSchedulerJobTimeComparator)(void) = ^id { return nil; };
+CONTACTSFOUNDATION_EXPORT const void *kRetryEDEADLKBackoff = NULL;
+CONTACTSFOUNDATION_EXPORT const void *kRetryEDEADMax = NULL;
 
 static inline void ContactsFoundationForwardInvocation(id receiver, NSInvocation *invocation)
 {

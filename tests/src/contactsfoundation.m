@@ -61,22 +61,36 @@ static const char *const kExpectedSyms[] = {
 	"_CNFullMethodName", "_CNFutureThrowProtocolExceptionWithReason", "_CNGetICUCollatorVersions", "_CNGetICUVersion", "_CNIdentity",
 	"_CNInitializerUnavailableException", "_CNIntFromUVersionInfo", "_CNIsAddressingGrammarEmpty", "_CNIsArabicString", "_CNIsArrayEmpty",
 	"_CNIsArrayNonEmpty", "_CNIsChineseJapaneseKoreanString", "_CNIsChineseString", "_CNIsDataEmpty", "_CNIsDictionaryEmpty", "_CNIsIndexSetEmpty",
-	"_CNIsNotNull", "_CNIsNull", "_CNNotFoundRangeDescription", "_CNObserverProtocolExceptionErrorKey", "_CNObserverProtocolExceptionNullMarker",
-	"_CNObserverProtocolExceptionResultKey", "_CNObserverProtocolExceptionStateKey", "_CNPathComponentAddressBook", "_CNPathComponentAddressBookFilename",
+	"_CNIsNotNull", "_CNIsNull", "_CNIsSetEmpty", "_CNIsStringEmpty", "_CNIsStringNonempty", "_CNJSONStringFromObject", "_CNLargestNumberReducer",
+	"_CNLogicalNot", "_CNMakeErrorHelper", "_CNNameDelimiterForString", "_CNNilIfEmptyString", "_CNNilToNull", "_CNNotFoundRangeDescription",
+	"_CNNullToNil", "_CNObjectEquals", "_CNObjectEquator", "_CNObjectFromJSONString", "_CNObservableAllObjects", "_CNObservableSubscribeOn",
+	"_CNObservableWithBlock", "_CNObservedResultIsResultFilter", "_CNObservedResultValueTransform", "_CNObserverCancelableCompletionHandler",
+	"_CNObserverCompletionHandler", "_CNObserverProtocolExceptionErrorKey", "_CNObserverProtocolExceptionNullMarker",
+	"_CNObserverProtocolExceptionResultKey", "_CNObserverProtocolExceptionStateKey", "_CNObserverThrowProtocolExceptionWithReason", "_CNPairFirst",
+	"_CNPairNeitherElementIsNil", "_CNPairSecond", "_CNPathComponentAddressBook", "_CNPathComponentAddressBookFilename",
 	"_CNPathComponentApplicationSupport", "_CNPathComponentCardDAV", "_CNPathComponentContacts", "_CNPathComponentLogs", "_CNPathComponentSources",
 	"_CNPostalAddressFormatsLocalizableCountryNameKey", "_CNPostalAddressFormatsLocalizablePhoneticCountryNameKey", "_CNPostalAddressStringTokenCity",
 	"_CNPostalAddressStringTokenCountry", "_CNPostalAddressStringTokenISOCountryCode", "_CNPostalAddressStringTokenPostalCode",
 	"_CNPostalAddressStringTokenState", "_CNPostalAddressStringTokenStreetAddress", "_CNPostalAddressStringTokenSubAdministrativeArea",
-	"_CNPostalAddressStringTokenSublocality", "_CNSenderProcessIDKey", "_CNSenderProcessNameKey", "_CNSocialProfileServiceFacebook",
+	"_CNPostalAddressStringTokenSublocality", "_CNPromiseBoolErrorCompletionHandler", "_CNPromiseCompletionHandler",
+	"_CNPromiseCompletionHandlerWithDefaultValue", "_CNPromiseErrorOnlyCompletionHandler", "_CNRangeDividedIntoBalancedStridesOfLength",
+	"_CNRangeDividedIntoStridesOfLength", "_CNRangeShortDescription", "_CNReleaseCollator", "_CNResultWithAutoreleasePool", "_CNResultWithLock",
+	"_CNResultWithLocks", "_CNRunWithLock", "_CNRunWithLockCatching", "_CNRunWithLocks", "_CNRunWithQueueName", "_CNSenderProcessIDKey",
+	"_CNSenderProcessNameKey", "_CNSocialProfileEquivalentValues", "_CNSocialProfileIsStandardServiceName", "_CNSocialProfileServiceFacebook",
 	"_CNSocialProfileServiceFlickr", "_CNSocialProfileServiceLinkedIn", "_CNSocialProfileServiceMySpace", "_CNSocialProfileServiceSinaWeibo",
-	"_CNSocialProfileServiceSkype", "_CNSocialProfileServiceTencentWeibo", "_CNSocialProfileServiceTwitter", "_CNSocialProfileServiceYelp",
-	"_CNSocialProfileSyntheticURIScheme", "_CNSwizzleNilResultsDefaultsKey", "_CNThrowOnProtocolViolationsDefaultsKey", "_CNTimestampedTimestampKey",
-	"_CNTimestampedValueKey", "_CNUserUIDKey", "_CNWatchdogEventSuggestionsTimeout", "_OBJC_CLASS_$_CNACAccountProvider",
-	"_OBJC_CLASS_$_CNAbsoluteTimestamped", "_OBJC_CLASS_$_CNApplicationProxy", "_OBJC_CLASS_$_CNArchiver", "_OBJC_CLASS_$_CNAsynchronousCacheEntry",
-	"_OBJC_CLASS_$_CNAsynchronousCacheEntryDelegateObservable", "_OBJC_CLASS_$_CNAtomicToggle", "_OBJC_CLASS_$_CNAtomicUnsignedIntegerGenerator",
-	"_OBJC_CLASS_$_CNAuditToken", "_OBJC_CLASS_$_CNAuditTokenUtilities", "_OBJC_CLASS_$_CNAuthorizationContext",
-	"_OBJC_CLASS_$_CNAuthorizationContextTestDouble", "_OBJC_CLASS_$_CNBehaviorSubject", "_OBJC_CLASS_$_CNBinarySemaphoreLock",
-	"_OBJC_CLASS_$_CNBlockCountingSchedulerDecorator", "_OBJC_CLASS_$_CNBootSession", "_OBJC_CLASS_$_CNBugCapture",
+	"_CNSocialProfileServiceSkype", "_CNSocialProfileServiceTencentWeibo", "_CNSocialProfileServiceTwitter", "_CNSocialProfileServiceUsernameURLTemplate",
+	"_CNSocialProfileServiceYelp", "_CNSocialProfileStandardServices", "_CNSocialProfileSyntheticURIScheme", "_CNSocialProfileURLForUserIdentifier",
+	"_CNSocialProfileURLForUsername", "_CNSortKeyStringForString", "_CNStringContainsChineseJapaneseKoreanCharacters", "_CNStringContainsEmojiCharacters",
+	"_CNStringContainsKoreanCharacters", "_CNStringContainsNonLatinCharacters", "_CNSubstringRangesContainingEmojiInString",
+	"_CNSuspendableSchedulerConditionToString", "_CNSwizzleNilResultsDefaultsKey", "_CNThrowOnProtocolViolationsDefaultsKey", "_CNTimestampedTimestampKey",
+	"_CNTimestampedValue", "_CNTimestampedValueKey", "_CNUnimplementedMethodException", "_CNUserInfoWithMyProcessInfo", "_CNUserUIDKey",
+	"_CNVirtualSchedulerClockMax", "_CNVirtualSchedulerClockUnitsPerSecond", "_CNVirtualSchedulerJobTimeComparator", "_CNWatchdogEventSuggestionsTimeout",
+	"_CopyViaSecureCoding", "_CopyViaSecureCodingWithAllowedClasses", "_CopyViaXPCCoding", "_CopyViaXPCCodingWithAllowedClasses",
+	"_OBJC_CLASS_$_CNACAccountProvider", "_OBJC_CLASS_$_CNAbsoluteTimestamped", "_OBJC_CLASS_$_CNApplicationProxy", "_OBJC_CLASS_$_CNArchiver",
+	"_OBJC_CLASS_$_CNAsynchronousCacheEntry", "_OBJC_CLASS_$_CNAsynchronousCacheEntryDelegateObservable", "_OBJC_CLASS_$_CNAtomicToggle",
+	"_OBJC_CLASS_$_CNAtomicUnsignedIntegerGenerator", "_OBJC_CLASS_$_CNAuditToken", "_OBJC_CLASS_$_CNAuditTokenUtilities",
+	"_OBJC_CLASS_$_CNAuthorizationContext", "_OBJC_CLASS_$_CNAuthorizationContextTestDouble", "_OBJC_CLASS_$_CNBehaviorSubject",
+	"_OBJC_CLASS_$_CNBinarySemaphoreLock", "_OBJC_CLASS_$_CNBlockCountingSchedulerDecorator", "_OBJC_CLASS_$_CNBootSession", "_OBJC_CLASS_$_CNBugCapture",
 	"_OBJC_CLASS_$_CNCFPreferencesPrimitiveUserDefaults", "_OBJC_CLASS_$_CNCache", "_OBJC_CLASS_$_CNCallStackRecordingSchedulerDecorator",
 	"_OBJC_CLASS_$_CNCancelationToken", "_OBJC_CLASS_$_CNChildDelegateAccountsStore", "_OBJC_CLASS_$_CNClientLoggingIdentifier",
 	"_OBJC_CLASS_$_CNCoalescingSchedulerDecorator", "_OBJC_CLASS_$_CNCoalescingTimer", "_OBJC_CLASS_$_CNCollation",
@@ -307,10 +321,12 @@ static const char *const kExpectedSyms[] = {
 	"_OBJC_METACLASS_$__StandardPostalAddressLocalizer", "_OBJC_METACLASS_$__TtC18ContactsFoundation10BugCapture",
 	"_OBJC_METACLASS_$__TtC18ContactsFoundation13CNDataEncoder", "_OBJC_METACLASS_$__TtC18ContactsFoundation15CNDataEncryptor",
 	"_OBJC_METACLASS_$__TtC18ContactsFoundation16CNKeychainFacade", "_OBJC_METACLASS_$__TtC18ContactsFoundation16CNKeychainResult",
-	"_OBJC_METACLASS_$__TtC18ContactsFoundation26CNKeychainFacadeTestDouble", "___CNDateComponentCalendarIdentifier", "___CNDateComponentDay",
-	"___CNDateComponentEra", "___CNDateComponentMonth", "___CNDateComponentYear", "___CNIsLeapMonthKey", "_kCNACAccountPropertyAppleAccountAppleID",
+	"_OBJC_METACLASS_$__TtC18ContactsFoundation26CNKeychainFacadeTestDouble", "__CNAggregateObjectTestFromArray", "__CNToStringFromTypeAndValue",
+	"___CNDateComponentCalendarIdentifier", "___CNDateComponentDay", "___CNDateComponentEra", "___CNDateComponentMonth", "___CNDateComponentYear",
+	"___CNIsLeapMonthKey", "_cn_fprintf", "_cn_objectResultWithObjectLock", "_cn_objectResultWithPropertyLock", "_cn_printf", "_cn_runWithObjectLock",
+	"_cn_runWithPropertyLock", "_cn_sprintf", "_cn_vfprintf", "_cn_vprintf", "_kCNACAccountPropertyAppleAccountAppleID",
 	"_kCNACAccountPropertyAppleAccountAppleIDAliases", "_kCNACAccountPropertyPrimaryAccount", "_kDAAccountPrincipalPath", "_kDACardDAVAccountAltDSID",
-	"_kDACardDAVAccountAppleID", "_kDACardDAVAccountDSID",
+	"_kDACardDAVAccountAppleID", "_kDACardDAVAccountDSID", "_kRetryEDEADLKBackoff", "_kRetryEDEADMax",
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
@@ -378,10 +394,21 @@ static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
 };
 
 static const char *const kFunctions[] = {
-	"CNAbstractMethodException", "CNAggregateComparator", "CNAggregateObjectTest", "CNComparatorForSortingByAuxiliaryValues", "CNContactsFoundationBundle",
-	"CNCopyUserLanguage", "CNCreateCollatorWithPreferredLocale", "CNCreateSortKey", "CNDebugLog", "CNDispatchSemaphoreWait", "CNFullMethodName",
-	"CNFutureThrowProtocolExceptionWithReason", "CNGetICUCollatorVersions", "CNGetICUVersion", "CNInitializerUnavailableException",
-	"CNIntFromUVersionInfo", "CNIsArabicString", "CNIsChineseJapaneseKoreanString", "CNIsChineseString",
+	"CNAggregateComparator", "CNAggregateObjectTest", "CNComparatorForSortingByAuxiliaryValues", "CNContactsFoundationBundle", "CNCopyUserLanguage",
+	"CNCreateCollatorWithPreferredLocale", "CNCreateSortKey", "CNDebugLog", "CNDispatchSemaphoreWait", "CNFullMethodName",
+	"CNFutureThrowProtocolExceptionWithReason", "CNGetICUCollatorVersions", "CNGetICUVersion", "CNIntFromUVersionInfo", "CNIsArabicString",
+	"CNIsChineseJapaneseKoreanString", "CNIsChineseString", "CNLogicalNot", "CNMakeErrorHelper", "CNNameDelimiterForString", "CNObservableAllObjects",
+	"CNObservableSubscribeOn", "CNObservableWithBlock", "CNObserverCancelableCompletionHandler", "CNObserverCompletionHandler",
+	"CNObserverThrowProtocolExceptionWithReason", "CNPromiseBoolErrorCompletionHandler", "CNPromiseCompletionHandler",
+	"CNPromiseCompletionHandlerWithDefaultValue", "CNPromiseErrorOnlyCompletionHandler", "CNRangeDividedIntoBalancedStridesOfLength",
+	"CNRangeDividedIntoStridesOfLength", "CNReleaseCollator", "CNResultWithAutoreleasePool", "CNResultWithLock", "CNResultWithLocks", "CNRunWithLock",
+	"CNRunWithLockCatching", "CNRunWithLocks", "CNRunWithQueueName", "CNSocialProfileEquivalentValues", "CNSocialProfileIsStandardServiceName",
+	"CNSocialProfileServiceUsernameURLTemplate", "CNSocialProfileStandardServices", "CNSocialProfileURLForUserIdentifier",
+	"CNSocialProfileURLForUsername", "CNSortKeyStringForString", "CNStringContainsChineseJapaneseKoreanCharacters", "CNStringContainsEmojiCharacters",
+	"CNStringContainsKoreanCharacters", "CNStringContainsNonLatinCharacters", "CNSubstringRangesContainingEmojiInString",
+	"CNSuspendableSchedulerConditionToString", "CNUserInfoWithMyProcessInfo", "CopyViaSecureCoding", "CopyViaSecureCodingWithAllowedClasses",
+	"CopyViaXPCCoding", "CopyViaXPCCodingWithAllowedClasses", "_CNAggregateObjectTestFromArray", "_CNToStringFromTypeAndValue", "cn_fprintf",
+	"cn_objectResultWithPropertyLock", "cn_printf", "cn_runWithObjectLock", "cn_runWithPropertyLock", "cn_sprintf", "cn_vfprintf", "cn_vprintf",
 };
 
 enum {
@@ -759,6 +786,57 @@ static const struct { const char *name; const char *super; } kSupers[] = {
 	{"_CNTimeProfilingTask", "CNTask"},
 };
 
+static int check_implemented(void)
+{
+	int f = 0;
+	id null = [NSNull null], abc = @"abc";
+#define WANT(...) do { if (!(__VA_ARGS__)) { fprintf(stderr, "FAIL %s\n", #__VA_ARGS__); ++f; } } while (0)
+	WANT(!CNIsNull(nil) && CNIsNull(null) && !CNIsNull(@"") && !CNIsNull(@[]));
+	WANT(CNIsNotNull(nil) && !CNIsNotNull(null) && CNIsNotNull(@"") && CNIsNotNull(@[]));
+	WANT(CNIsStringEmpty(nil) && CNIsStringEmpty(@"") && !CNIsStringEmpty(@" ") && !CNIsStringEmpty(abc));
+	WANT(!CNIsStringNonempty(nil) && !CNIsStringNonempty(@"") && CNIsStringNonempty(@" ") && CNIsStringNonempty(abc));
+	WANT(CNIsArrayEmpty(nil) && CNIsArrayEmpty(@[]) && !CNIsArrayEmpty(@[abc]));
+	WANT(!CNIsArrayNonEmpty(nil) && !CNIsArrayNonEmpty(@[]) && CNIsArrayNonEmpty(@[abc]));
+	WANT(CNIsDictionaryEmpty(nil) && CNIsDictionaryEmpty(@{}) && !CNIsDictionaryEmpty(@{abc: abc}));
+	WANT(CNIsDataEmpty(nil) && CNIsDataEmpty([NSData data]) && !CNIsDataEmpty([abc dataUsingEncoding:NSUTF8StringEncoding]));
+	WANT(CNIsSetEmpty(nil) && CNIsSetEmpty([NSSet set]) && !CNIsSetEmpty([NSSet setWithObject:abc]));
+	WANT(CNIsIndexSetEmpty(nil) && CNIsIndexSetEmpty([NSIndexSet indexSet]) && !CNIsIndexSetEmpty([NSIndexSet indexSetWithIndex:1]));
+	WANT(CNIdentity(nil) == nil && CNIdentity(null) == null && CNIdentity(abc) == abc);
+	WANT(CNNilToNull(nil) == null && CNNilToNull(null) == null && CNNilToNull(abc) == abc);
+	WANT(CNNullToNil(nil) == nil && CNNullToNil(null) == nil && CNNullToNil(abc) == abc);
+	WANT([CNEmptyStringIfNil(nil) isEqual:@""] && [CNEmptyStringIfNil(@" ") isEqual:@" "] && CNEmptyStringIfNil(abc) == abc);
+	WANT(CNNilIfEmptyString(nil) == nil && CNNilIfEmptyString(@"") == nil && [CNNilIfEmptyString(@" ") isEqual:@" "]);
+	WANT(CNObjectEquals(nil, nil) && !CNObjectEquals(nil, abc) && !CNObjectEquals(abc, nil) && !CNObjectEquals(abc, @""));
+	WANT(CNObjectEquals(abc, [NSMutableString stringWithString:abc]));
+	NSObject *o = [[[NSObject alloc] init] autorelease];
+	NSException *e = CNAbstractMethodException(o, @selector(length));
+	WANT([[e name] isEqual:NSInvalidArgumentException]);
+	WANT([[e reason] isEqual:[NSString stringWithFormat:@"-[NSObject length]: must override selector sent to %p", o]]);
+	e = CNInitializerUnavailableException(o, @selector(length), NULL);
+	WANT([[e name] isEqual:NSInternalInconsistencyException]);
+	WANT([[e reason] isEqual:@"-[NSObject length]: initializer unavailable; use -[NSObject (null)] instead"]);
+	e = CNUnimplementedMethodException(o, @selector(length));
+	WANT([[e name] isEqual:NSInternalInconsistencyException] && [[e reason] isEqual:@"selector not implemented: -[NSObject length]"]);
+	WANT([cn_objectResultWithObjectLock(o, ^id { return @"result"; }) isEqual:@"result"]);
+	id proxy = [CNWeakProxy alloc];
+	SEL sel = @selector(respondsToSelector:);
+	WANT([[proxy methodSignatureForSelector:sel] methodReturnLength] == sizeof(BOOL));
+	WANT(![proxy respondsToSelector:@selector(length)] && ![proxy conformsToProtocol:@protocol(NSCopying)]);
+	WANT(![proxy isKindOfClass:[NSString class]] && ![proxy isMemberOfClass:[NSString class]]);
+	[proxy release];
+	id (^const *defaults[])(void) = { // blocks without known behaviour
+		&ACAccountChildAccountsPairsToAccounts, &CNArrayFlatten, &CNCacheMissPolicyNewMutableArray, &CNCancelableCancel, &CNCoreDelegateInfoFromACAccount,
+		&CNCoreDelegateInfoFromFamilyMember, &CNEitherIsLeft, &CNEitherIsRight, &CNEitherLeft, &CNEitherRight, &CNEmailAddressExpandAliasedDomains,
+		&CNEmailAddressNormalize, &CNEmailAddressSafeUserVisible, &CNEmailAddressSanitize, &CNFamilyMemberIsAdministrativeGuardian,
+		&CNFamilyMemberIsDelegateChild, &CNFloatingPointNumberSummationReducer, &CNIsAddressingGrammarEmpty, &CNJSONStringFromObject,
+		&CNLargestNumberReducer, &CNObjectEquator, &CNObjectFromJSONString, &CNObservedResultIsResultFilter, &CNObservedResultValueTransform, &CNPairFirst,
+		&CNPairNeitherElementIsNil, &CNPairSecond, &CNRangeShortDescription, &CNTimestampedValue, &CNVirtualSchedulerJobTimeComparator,
+	};
+	for (size_t i = 0; i < sizeof(defaults) / sizeof(defaults[0]); ++i)
+		if (!*defaults[i] || (*defaults[i])()) { fprintf(stderr, "FAIL default block %zu\n", i); ++f; }
+	return f;
+}
+
 static int check_class(void *h, const void *fbase, const char *name)
 {
 	Class cls = objc_getClass(name);
@@ -812,6 +890,7 @@ int main(void)
 			f += check_sym_owner((void *)fn, hdr, kFunctions[i]);
 			if (fn && fn()) { fprintf(stderr, "FAIL %s returned a value\n", kFunctions[i]); ++f; }
 		}
+		f += check_implemented();
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {
 			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;
