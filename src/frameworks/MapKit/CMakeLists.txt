@@ -20,6 +20,7 @@ add_framework(MapKit
 
     SOURCES
         src/MapKit.m
+        src/MKStringConstants.m
         src/MKGeometry.m
         src/MKMapConfiguration.m
         src/MKPointOfInterestFilter.m

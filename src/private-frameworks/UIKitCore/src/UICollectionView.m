@@ -16,6 +16,7 @@
  You should have received a copy of the GNU General Public License
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
+#import "UIKitPrivate.h"
 #import "UIKitScrolling.h"
 #import "UIKitNibCoding.h"
 #import "UIKitListsPrivate.h"
@@ -1202,16 +1203,16 @@ static NSIndexSet *itemsOfSection(NSArray<NSIndexPath *> *paths, NSInteger secti
 	BOOL _clearsSelection;
 }
 
-- (instancetype)initWithNibName:(NSString *)nibName bundle:(NSBundle *)bundle
+- (instancetype)_initControllerWithNibName:(NSString *)nibName bundle:(NSBundle *)bundle
 {
-	if ((self = [super initWithNibName:nibName bundle:bundle]))
+	if ((self = [super _initControllerWithNibName:nibName bundle:bundle]))
 		_clearsSelection = YES;
 	return self;
 }
 
 - (instancetype)initWithCollectionViewLayout:(UICollectionViewLayout *)layout
 {
-	if ((self = [self initWithNibName:nil bundle:nil]))
+	if ((self = [self _initControllerWithNibName:nil bundle:nil]))
 		_initialLayout = layout;
 	return self;
 }

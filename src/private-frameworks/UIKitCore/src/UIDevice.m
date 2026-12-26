@@ -71,6 +71,13 @@ NSNotificationName const UIDeviceProximityStateDidChangeNotification = @"UIDevic
     return @"iPad";
 }
 
+// "_IPAD" also in an application with the Mac idiom, and for a nil key "(null)_IPAD" (observed on
+// macOS 26.7.3).
++ (NSString *)modelSpecificLocalizedStringKeyForKey:(NSString *)key
+{
+    return [NSString stringWithFormat:@"%@_IPAD", key];
+}
+
 - (NSString *)localizedModel
 {
     return @"iPad";

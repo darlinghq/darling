@@ -18,6 +18,7 @@
 */
 
 #import "CKInternal.h"
+#import "CKSecureDecoding.h"
 
 NSString * const CKRecordTypeUserRecord = @"Users";
 NSString * const CKRecordTypeShare = @"cloudkit.share";
@@ -141,33 +142,47 @@ static id CKCopyValidatedValue(id value)
 
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
-    CKRecordType type = [coder decodeObjectOfClass:[NSString class] forKey:@"RecordType"];
-    CKRecordID *recordID = [coder decodeObjectOfClass:[CKRecordID class] forKey:@"RecordID"];
-    if (type.length == 0 || recordID == nil) {
+    BOOL failed = NO;
+    CKRecordType type = CKDecodeObject(coder, [NSString class], @"RecordType", &failed);
+    CKRecordID *recordID = CKDecodeObject(coder, [CKRecordID class], @"RecordID", &failed);
+    if (failed || type.length == 0 || recordID == nil) {
         return nil;
     }
     if ((self = [self initWithRecordType:type recordID:recordID])) {
-        _recordChangeTag = [[coder decodeObjectOfClass:[NSString class] forKey:@"RecordChangeTag"] copy];
-        _creatorUserRecordID = [[coder decodeObjectOfClass:[CKRecordID class] forKey:@"CreatorUserRecordID"] copy];
-        _creationDate = [[coder decodeObjectOfClass:[NSDate class] forKey:@"CreationDate"] copy];
-        _lastModifiedUserRecordID = [[coder decodeObjectOfClass:[CKRecordID class] forKey:@"LastModifiedUserRecordID"] copy];
-        _modificationDate = [[coder decodeObjectOfClass:[NSDate class] forKey:@"ModificationDate"] copy];
-        _parent = [[coder decodeObjectOfClass:[CKReference class] forKey:@"Parent"] copy];
-        _share = [[coder decodeObjectOfClass:[CKReference class] forKey:@"Share"] copy];
+        _recordChangeTag = [CKDecodeObject(coder, [NSString class], @"RecordChangeTag", &failed) copy];
+        _creatorUserRecordID = [CKDecodeObject(coder, [CKRecordID class], @"CreatorUserRecordID", &failed) copy];
+        _creationDate = [CKDecodeObject(coder, [NSDate class], @"CreationDate", &failed) copy];
+        _lastModifiedUserRecordID = [CKDecodeObject(coder, [CKRecordID class], @"LastModifiedUserRecordID", &failed) copy];
+        _modificationDate = [CKDecodeObject(coder, [NSDate class], @"ModificationDate", &failed) copy];
+        _parent = [CKDecodeObject(coder, [CKReference class], @"Parent", &failed) copy];
+        _share = [CKDecodeObject(coder, [CKReference class], @"Share", &failed) copy];
 
         NSSet *valueClasses = [NSSet setWithObjects:[NSString class], [NSNumber class], [NSData class], [NSDate class],
                                [NSArray class], [CKReference class], [CKAsset class], [CLLocation class], nil];
         NSDictionary *values = [coder decodeObjectOfClasses:[valueClasses setByAddingObject:[NSDictionary class]] forKey:@"Values"];
+        NSSet *changed = [coder decodeObjectOfClasses:[NSSet setWithObjects:[NSSet class], [NSString class], nil] forKey:@"ChangedKeys"];
+        BOOL badValues = values != nil && ![values isKindOfClass:[NSDictionary class]];
+        if (badValues || (changed != nil && ![changed isKindOfClass:[NSSet class]])) {
+            CKFailDecoding(coder, badValues ? @"Values" : @"ChangedKeys");
+            return nil;
+        }
         for (NSString *key in values) {
-            if (![key isKindOfClass:[NSString class]]) {
+            id value = values[key];
+            BOOL valid = [key isKindOfClass:[NSString class]];
+            for (id element in [value isKindOfClass:[NSArray class]] ? value : @[ value ])
+                valid = valid && CKValueKind(element) >= 0;
+            if (!valid) {
+                CKFailDecoding(coder, @"Values");
                 return nil;
             }
-            _values[key] = values[key];
+            _values[key] = value;
         }
-        NSSet *changed = [coder decodeObjectOfClasses:[NSSet setWithObjects:[NSSet class], [NSString class], nil] forKey:@"ChangedKeys"];
         for (NSString *key in changed) {
             if ([key isKindOfClass:[NSString class]])
                 [_changedKeys addObject:key];
+        }
+        if (failed) {
+            return nil;
         }
     }
     return self;

@@ -352,7 +352,7 @@ int main(void)
             }
         }
 
-        // 3. Encrypted ISO 32000-1 R2 PDF (Onyx2D does not decrypt).
+        // 3. Encrypted ISO 32000-1 R2 PDF: locked until its password is given.
         NSData *encData = buildSamplePDF(YES);
         PDFDocument *encDoc = [[PDFDocument alloc] initWithData:encData];
         CHECK(encDoc != nil);
@@ -362,12 +362,16 @@ int main(void)
             CHECK(!encDoc.allowsCopying);
             CHECK(!encDoc.allowsPrinting);
             CHECK(![encDoc unlockWithPassword:@"wrong"]);
-            CHECK(![encDoc unlockWithPassword:@"secret"]);
             CHECK(encDoc.documentAttributes == nil);
             PDFPage *locked = [encDoc pageAtIndex:0];
             CHECK(locked.label == nil);
             CGRect lockedBounds = [locked boundsForBox:kPDFDisplayBoxMediaBox];
             CHECK(lockedBounds.size.width == 612 && lockedBounds.size.height == 792);
+            CHECK([encDoc unlockWithPassword:@"secret"]);
+            CHECK(!encDoc.isLocked);
+            CHECK(encDoc.allowsCopying);
+            CHECK(encDoc.allowsPrinting);
+            CHECK([encDoc pageAtIndex:0] != nil);
             [encDoc release];
         }
     }

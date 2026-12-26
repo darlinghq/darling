@@ -31,6 +31,8 @@ FOUNDATION_EXPORT NSString * const INSearchForMessagesIntentIdentifier;
 FOUNDATION_EXPORT NSString * const INStartCallIntentIdentifier;
 FOUNDATION_EXPORT NSString * const INStartAudioCallIntentIdentifier;
 FOUNDATION_EXPORT NSString * const INStartVideoCallIntentIdentifier;
+FOUNDATION_EXPORT NSString * const INIntentsServiceExtensionPointName;
+FOUNDATION_EXPORT NSString * const INIntentsUIServiceExtensionPointName;
 
 typedef NS_ENUM(NSInteger, INPersonHandleType) {
 	INPersonHandleTypeUnknown = 0,
@@ -300,8 +302,17 @@ typedef NS_ENUM(NSInteger, INRelevantShortcutRole) {
 - (instancetype)initWithStartDate:(NSDate *)startDate endDate:(nullable NSDate *)endDate;
 @end
 
+@interface INDefaultCardTemplate : NSObject <NSCopying, NSSecureCoding>
+@property (copy) NSString *title;
+@property (copy, nullable) NSString *subtitle;
+@property (copy, nullable) INImage *image;
+- (instancetype)initWithTitle:(NSString *)title;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
 @interface INRelevantShortcut : NSObject <NSSecureCoding, NSCopying>
 @property (copy) NSArray<INRelevanceProvider *> *relevanceProviders;
+@property (copy, nullable) INDefaultCardTemplate *watchTemplate;
 @property INRelevantShortcutRole shortcutRole;
 @property (readonly, copy) INShortcut *shortcut;
 @property (nullable, copy) NSString *widgetKind;
@@ -562,6 +573,316 @@ typedef NSInteger INStartCallCallCapabilityUnsupportedReason;
 @end
 
 @interface INShowPersonInteractionsIntent : INIntent
+@end
+
+typedef NS_ENUM(NSInteger, INMediaItemType) {
+	INMediaItemTypeUnknown = 0,
+	INMediaItemTypeSong,
+	INMediaItemTypeAlbum,
+	INMediaItemTypeArtist,
+	INMediaItemTypeGenre,
+	INMediaItemTypePlaylist,
+	INMediaItemTypePodcastShow,
+	INMediaItemTypePodcastEpisode,
+	INMediaItemTypePodcastPlaylist,
+	INMediaItemTypeMusicStation,
+	INMediaItemTypeAudioBook,
+	INMediaItemTypeMovie,
+	INMediaItemTypeTVShow,
+	INMediaItemTypeTVShowEpisode,
+	INMediaItemTypeMusicVideo,
+	INMediaItemTypePodcastStation,
+	INMediaItemTypeRadioStation,
+	INMediaItemTypeStation,
+	INMediaItemTypeMusic,
+	INMediaItemTypeAlgorithmicRadioStation,
+	INMediaItemTypeNews,
+};
+
+typedef NS_ENUM(NSInteger, INPlaybackRepeatMode) {
+	INPlaybackRepeatModeUnknown = 0,
+	INPlaybackRepeatModeNone,
+	INPlaybackRepeatModeAll,
+	INPlaybackRepeatModeOne,
+};
+
+typedef NS_ENUM(NSInteger, INPlaybackQueueLocation) {
+	INPlaybackQueueLocationUnknown = 0,
+	INPlaybackQueueLocationNow,
+	INPlaybackQueueLocationNext,
+	INPlaybackQueueLocationLater,
+};
+
+typedef NS_ENUM(NSInteger, INPlayMediaIntentResponseCode) {
+	INPlayMediaIntentResponseCodeUnspecified = 0,
+	INPlayMediaIntentResponseCodeReady,
+	INPlayMediaIntentResponseCodeContinueInApp,
+	INPlayMediaIntentResponseCodeInProgress,
+	INPlayMediaIntentResponseCodeSuccess,
+	INPlayMediaIntentResponseCodeHandleInApp,
+	INPlayMediaIntentResponseCodeFailure,
+	INPlayMediaIntentResponseCodeFailureRequiringAppLaunch,
+	INPlayMediaIntentResponseCodeFailureUnknownMediaType,
+	INPlayMediaIntentResponseCodeFailureNoUnplayedContent,
+	INPlayMediaIntentResponseCodeFailureRestrictedContent,
+	INPlayMediaIntentResponseCodeFailureMaxStreamLimitReached,
+};
+
+typedef NS_ENUM(NSInteger, INSiriAuthorizationStatus) {
+	INSiriAuthorizationStatusNotDetermined = 0,
+	INSiriAuthorizationStatusRestricted,
+	INSiriAuthorizationStatusDenied,
+	INSiriAuthorizationStatusAuthorized,
+};
+
+typedef NS_ENUM(NSInteger, INUpcomingMediaPredictionMode) {
+	INUpcomingMediaPredictionModeDefault = 0,
+	INUpcomingMediaPredictionModeOnlyPredictSuggestedIntents,
+};
+
+@interface INCurrencyAmount : NSObject <NSCopying, NSSecureCoding>
+@property (readonly, copy, nullable) NSDecimalNumber *amount;
+@property (readonly, copy, nullable) NSString *currencyCode;
+- (instancetype)initWithAmount:(NSDecimalNumber *)amount currencyCode:(NSString *)currencyCode;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
+@interface INPriceRange : NSObject <NSCopying, NSSecureCoding>
+@property (readonly, nullable) NSDecimalNumber *minimumPrice;
+@property (readonly, nullable) NSDecimalNumber *maximumPrice;
+@property (readonly, copy) NSString *currencyCode;
+- (instancetype)initWithRangeBetweenPrice:(NSDecimalNumber *)firstPrice andPrice:(NSDecimalNumber *)secondPrice currencyCode:(NSString *)currencyCode;
+- (instancetype)initWithMaximumPrice:(NSDecimalNumber *)maximumPrice currencyCode:(NSString *)currencyCode;
+- (instancetype)initWithMinimumPrice:(NSDecimalNumber *)minimumPrice currencyCode:(NSString *)currencyCode;
+- (instancetype)initWithPrice:(NSDecimalNumber *)price currencyCode:(NSString *)currencyCode;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
+@interface INMediaItem : NSObject <NSCopying, NSSecureCoding>
+@property (readonly, copy, nullable) NSString *identifier;
+@property (readonly, copy, nullable) NSString *title;
+@property (readonly) INMediaItemType type;
+@property (readonly, copy, nullable) INImage *artwork;
+@property (readonly, copy, nullable) NSString *artist;
+- (instancetype)initWithIdentifier:(nullable NSString *)identifier title:(nullable NSString *)title type:(INMediaItemType)type artwork:(nullable INImage *)artwork artist:(nullable NSString *)artist;
+- (instancetype)initWithIdentifier:(nullable NSString *)identifier title:(nullable NSString *)title type:(INMediaItemType)type artwork:(nullable INImage *)artwork;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
+@class INMediaSearch;
+
+@interface INPlayMediaIntent : INIntent
+@property (readonly, copy, nullable) NSArray<INMediaItem *> *mediaItems;
+@property (readonly, copy, nullable) INMediaItem *mediaContainer;
+@property (readonly, copy, nullable) NSNumber *playShuffled;
+@property (readonly) INPlaybackRepeatMode playbackRepeatMode;
+@property (readonly, copy, nullable) NSNumber *resumePlayback;
+@property (readonly) INPlaybackQueueLocation playbackQueueLocation;
+@property (readonly, copy, nullable) NSNumber *playbackSpeed;
+@property (readonly, copy, nullable) INMediaSearch *mediaSearch;
+- (instancetype)initWithMediaItems:(nullable NSArray<INMediaItem *> *)mediaItems mediaContainer:(nullable INMediaItem *)mediaContainer playShuffled:(nullable NSNumber *)playShuffled playbackRepeatMode:(INPlaybackRepeatMode)playbackRepeatMode resumePlayback:(nullable NSNumber *)resumePlayback playbackQueueLocation:(INPlaybackQueueLocation)playbackQueueLocation playbackSpeed:(nullable NSNumber *)playbackSpeed mediaSearch:(nullable INMediaSearch *)mediaSearch;
+- (instancetype)initWithMediaItems:(nullable NSArray<INMediaItem *> *)mediaItems mediaContainer:(nullable INMediaItem *)mediaContainer playShuffled:(nullable NSNumber *)playShuffled playbackRepeatMode:(INPlaybackRepeatMode)playbackRepeatMode resumePlayback:(nullable NSNumber *)resumePlayback;
+@end
+
+@interface INPlayMediaIntentResponse : INIntentResponse
+@property (readonly) INPlayMediaIntentResponseCode code;
+@property (copy, nullable) NSDictionary<NSString *, id> *nowPlayingInfo;
+- (instancetype)initWithCode:(INPlayMediaIntentResponseCode)code userActivity:(nullable NSUserActivity *)userActivity;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
+@interface INPreferences : NSObject
++ (INSiriAuthorizationStatus)siriAuthorizationStatus;
++ (void)requestSiriAuthorization:(void (^)(INSiriAuthorizationStatus status))handler;
++ (NSString *)siriLanguageCode;
+@end
+
+@interface INUpcomingMediaManager : NSObject
+@property (class, readonly) INUpcomingMediaManager *sharedManager;
+- (void)setSuggestedMediaIntents:(NSOrderedSet<INPlayMediaIntent *> *)intents;
+- (void)setPredictionMode:(INUpcomingMediaPredictionMode)mode forType:(INMediaItemType)type;
+@end
+
+// Restaurants, reservations and the card of a relevant shortcut.
+
+@class CLLocation, INTermsAndConditions;
+
+typedef NS_ENUM(NSInteger, INRestaurantReservationUserBookingStatus) {
+	INRestaurantReservationUserBookingStatusPending = 0,
+	INRestaurantReservationUserBookingStatusConfirmed,
+	INRestaurantReservationUserBookingStatusDenied,
+};
+
+typedef NS_ENUM(NSInteger, INBookRestaurantReservationIntentCode) {
+	INBookRestaurantReservationIntentCodeSuccess = 0,
+	INBookRestaurantReservationIntentCodeDenied,
+	INBookRestaurantReservationIntentCodeFailure,
+	INBookRestaurantReservationIntentCodeFailureRequiringAppLaunch,
+	INBookRestaurantReservationIntentCodeFailureRequiringAppLaunchMustVerifyCredentials,
+	INBookRestaurantReservationIntentCodeFailureRequiringAppLaunchServiceTemporarilyUnavailable,
+};
+
+typedef NS_ENUM(NSInteger, INGetAvailableRestaurantReservationBookingsIntentCode) {
+	INGetAvailableRestaurantReservationBookingsIntentCodeSuccess = 0,
+	INGetAvailableRestaurantReservationBookingsIntentCodeFailure,
+	INGetAvailableRestaurantReservationBookingsIntentCodeFailureRequestUnsatisfiable,
+	INGetAvailableRestaurantReservationBookingsIntentCodeFailureRequestUnspecified,
+};
+
+typedef NS_ENUM(NSInteger, INGetAvailableRestaurantReservationBookingDefaultsIntentResponseCode) {
+	INGetAvailableRestaurantReservationBookingDefaultsIntentResponseCodeSuccess = 0,
+	INGetAvailableRestaurantReservationBookingDefaultsIntentResponseCodeFailure,
+	INGetAvailableRestaurantReservationBookingDefaultsIntentResponseCodeUnspecified,
+};
+
+typedef NS_ENUM(NSInteger, INGetUserCurrentRestaurantReservationBookingsIntentResponseCode) {
+	INGetUserCurrentRestaurantReservationBookingsIntentResponseCodeSuccess = 0,
+	INGetUserCurrentRestaurantReservationBookingsIntentResponseCodeFailure,
+	INGetUserCurrentRestaurantReservationBookingsIntentResponseCodeFailureRequestUnsatisfiable,
+	INGetUserCurrentRestaurantReservationBookingsIntentResponseCodeUnspecified,
+};
+
+typedef NS_ENUM(NSInteger, INGetRestaurantGuestIntentResponseCode) {
+	INGetRestaurantGuestIntentResponseCodeSuccess = 0,
+	INGetRestaurantGuestIntentResponseCodeFailure,
+};
+
+@interface INRestaurant : NSObject <NSCopying, NSSecureCoding>
+@property (copy) CLLocation *location;
+@property (copy) NSString *name;
+@property (copy) NSString *vendorIdentifier;
+@property (copy) NSString *restaurantIdentifier;
+- (instancetype)initWithLocation:(CLLocation *)location name:(NSString *)name vendorIdentifier:(NSString *)vendorIdentifier restaurantIdentifier:(NSString *)restaurantIdentifier;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
+@interface INRestaurantGuest : INPerson
+@property (copy, nullable) NSString *phoneNumber;
+@property (copy, nullable) NSString *emailAddress;
+- (instancetype)initWithNameComponents:(nullable NSPersonNameComponents *)nameComponents phoneNumber:(nullable NSString *)phoneNumber emailAddress:(nullable NSString *)emailAddress;
+@end
+
+@interface INRestaurantGuestDisplayPreferences : NSObject <NSCopying, NSSecureCoding>
+@property BOOL nameFieldFirstNameOptional;
+@property BOOL nameFieldLastNameOptional;
+@property BOOL nameFieldShouldBeDisplayed;
+@property BOOL emailAddressFieldShouldBeDisplayed;
+@property BOOL phoneNumberFieldShouldBeDisplayed;
+@property BOOL nameEditable;
+@property BOOL emailAddressEditable;
+@property BOOL phoneNumberEditable;
+@end
+
+@interface INRestaurantOffer : NSObject <NSCopying, NSSecureCoding>
+@property (copy) NSString *offerTitleText;
+@property (copy) NSString *offerDetailText;
+@property (copy) NSString *offerIdentifier;
+@end
+
+@interface INRestaurantReservationBooking : NSObject <NSCopying, NSSecureCoding>
+@property (copy) INRestaurant *restaurant;
+@property (copy, nullable) NSString *bookingDescription;
+@property (copy) NSDate *bookingDate;
+@property NSUInteger partySize;
+@property (copy) NSString *bookingIdentifier;
+@property (getter=isBookingAvailable) BOOL bookingAvailable;
+@property (copy, nullable) NSArray<INRestaurantOffer *> *offers;
+@property BOOL requiresManualRequest;
+@property BOOL requiresEmailAddress;
+@property BOOL requiresName;
+@property BOOL requiresPhoneNumber;
+- (instancetype)initWithRestaurant:(INRestaurant *)restaurant bookingDate:(NSDate *)bookingDate partySize:(NSUInteger)partySize bookingIdentifier:(NSString *)bookingIdentifier;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
+@interface INRestaurantReservationUserBooking : INRestaurantReservationBooking
+@property (copy) INRestaurantGuest *guest;
+@property (copy, nullable) NSString *advisementText;
+@property (copy, nullable) INRestaurantOffer *selectedOffer;
+@property (copy, nullable) NSString *guestProvidedSpecialRequestText;
+@property INRestaurantReservationUserBookingStatus status;
+@property (copy) NSDate *dateStatusModified;
+- (instancetype)initWithRestaurant:(INRestaurant *)restaurant bookingDate:(NSDate *)bookingDate partySize:(NSUInteger)partySize bookingIdentifier:(NSString *)bookingIdentifier guest:(INRestaurantGuest *)guest status:(INRestaurantReservationUserBookingStatus)status dateStatusModified:(NSDate *)dateStatusModified;
+@end
+
+@interface INBookRestaurantReservationIntent : INIntent
+@property (copy) INRestaurant *restaurant;
+@property (copy) NSDateComponents *bookingDateComponents;
+@property NSUInteger partySize;
+@property (copy, nullable) NSString *bookingIdentifier;
+@property (copy, nullable) INRestaurantGuest *guest;
+@property (copy, nullable) INRestaurantOffer *selectedOffer;
+@property (copy, nullable) NSString *guestProvidedSpecialRequestText;
+- (instancetype)initWithRestaurant:(INRestaurant *)restaurant bookingDateComponents:(NSDateComponents *)bookingDateComponents partySize:(NSUInteger)partySize bookingIdentifier:(nullable NSString *)bookingIdentifier guest:(nullable INRestaurantGuest *)guest selectedOffer:(nullable INRestaurantOffer *)selectedOffer guestProvidedSpecialRequestText:(nullable NSString *)guestProvidedSpecialRequestText;
+@end
+
+@interface INGetAvailableRestaurantReservationBookingsIntent : INIntent
+@property (copy) INRestaurant *restaurant;
+@property NSUInteger partySize;
+@property (copy, nullable) NSDateComponents *preferredBookingDateComponents;
+@property (copy, nullable) NSNumber *maximumNumberOfResults;
+@property (copy, nullable) NSDate *earliestBookingDateForResults;
+@property (copy, nullable) NSDate *latestBookingDateForResults;
+- (instancetype)initWithRestaurant:(INRestaurant *)restaurant partySize:(NSUInteger)partySize preferredBookingDateComponents:(nullable NSDateComponents *)preferredBookingDateComponents maximumNumberOfResults:(nullable NSNumber *)maximumNumberOfResults earliestBookingDateForResults:(nullable NSDate *)earliestBookingDateForResults latestBookingDateForResults:(nullable NSDate *)latestBookingDateForResults;
+@end
+
+@interface INGetAvailableRestaurantReservationBookingDefaultsIntent : INIntent
+@property (copy, nullable) INRestaurant *restaurant;
+- (instancetype)initWithRestaurant:(nullable INRestaurant *)restaurant;
+@end
+
+@interface INGetUserCurrentRestaurantReservationBookingsIntent : INIntent
+@property (copy, nullable) INRestaurant *restaurant;
+@property (copy, nullable) NSString *reservationIdentifier;
+@property (copy, nullable) NSNumber *maximumNumberOfResults;
+@property (copy, nullable) NSDate *earliestBookingDateForResults;
+- (instancetype)initWithRestaurant:(nullable INRestaurant *)restaurant reservationIdentifier:(nullable NSString *)reservationIdentifier maximumNumberOfResults:(nullable NSNumber *)maximumNumberOfResults earliestBookingDateForResults:(nullable NSDate *)earliestBookingDateForResults;
+@end
+
+@interface INGetRestaurantGuestIntent : INIntent
+@end
+
+@interface INBookRestaurantReservationIntentResponse : INIntentResponse
+@property (readonly) INBookRestaurantReservationIntentCode code;
+@property (copy, nullable) INRestaurantReservationUserBooking *userBooking;
+- (instancetype)initWithCode:(INBookRestaurantReservationIntentCode)code userActivity:(nullable NSUserActivity *)userActivity;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
+@interface INGetAvailableRestaurantReservationBookingsIntentResponse : INIntentResponse
+@property (readonly) INGetAvailableRestaurantReservationBookingsIntentCode code;
+@property (readonly, copy) NSArray<INRestaurantReservationBooking *> *availableBookings;
+@property (copy, nullable) NSString *localizedRestaurantDescriptionText;
+@property (copy, nullable) NSString *localizedBookingAdvisementText;
+@property (copy, nullable) INTermsAndConditions *termsAndConditions;
+- (instancetype)initWithAvailableBookings:(NSArray<INRestaurantReservationBooking *> *)availableBookings code:(INGetAvailableRestaurantReservationBookingsIntentCode)code userActivity:(nullable NSUserActivity *)userActivity;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
+@interface INGetAvailableRestaurantReservationBookingDefaultsIntentResponse : INIntentResponse
+@property (readonly) INGetAvailableRestaurantReservationBookingDefaultsIntentResponseCode code;
+@property (readonly) NSUInteger defaultPartySize;
+@property (readonly, copy) NSDate *defaultBookingDate;
+@property (copy, nullable) NSNumber *maximumPartySize;
+@property (copy, nullable) NSNumber *minimumPartySize;
+@property (copy) INImage *providerImage;
+- (instancetype)initWithDefaultPartySize:(NSUInteger)defaultPartySize defaultBookingDate:(NSDate *)defaultBookingDate code:(INGetAvailableRestaurantReservationBookingDefaultsIntentResponseCode)code userActivity:(nullable NSUserActivity *)userActivity;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
+@interface INGetUserCurrentRestaurantReservationBookingsIntentResponse : INIntentResponse
+@property (readonly) INGetUserCurrentRestaurantReservationBookingsIntentResponseCode code;
+@property (copy) NSArray<INRestaurantReservationUserBooking *> *userCurrentBookings;
+- (instancetype)initWithUserCurrentBookings:(NSArray<INRestaurantReservationUserBooking *> *)userCurrentBookings code:(INGetUserCurrentRestaurantReservationBookingsIntentResponseCode)code userActivity:(nullable NSUserActivity *)userActivity;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
+@interface INGetRestaurantGuestIntentResponse : INIntentResponse
+@property (readonly) INGetRestaurantGuestIntentResponseCode code;
+@property (copy, nullable) INRestaurantGuest *guest;
+@property (copy, nullable) INRestaurantGuestDisplayPreferences *guestDisplayPreferences;
+- (instancetype)initWithCode:(INGetRestaurantGuestIntentResponseCode)code userActivity:(nullable NSUserActivity *)userActivity;
+- (instancetype)init NS_UNAVAILABLE;
 @end
 
 NS_ASSUME_NONNULL_END

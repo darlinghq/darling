@@ -37,6 +37,7 @@ PDFKIT_EXPORT NSNotificationName const PDFViewDisplayModeChangedNotification API
 PDFKIT_EXPORT NSNotificationName const PDFViewPrintPermissionNotification API_AVAILABLE(macos(10.4));
 PDFKIT_EXPORT NSNotificationName const PDFViewScaleChangedNotification API_AVAILABLE(macos(10.4));
 PDFKIT_EXPORT NSNotificationName const PDFViewVisiblePagesChangedNotification;
+PDFKIT_EXPORT NSNotificationName const PDFViewAnnotationsDidChangeNotification;
 
 // How a PDF view lays out the pages of its document.
 typedef NS_ENUM(NSInteger, PDFDisplayMode) {
@@ -71,6 +72,7 @@ typedef NS_ENUM(NSInteger, PDFDisplayMode) {
     CGFloat _maxScaleFactor;
     NSColor *_backgroundColor;
     PDFSelection *_currentSelection;
+    NSEdgeInsets _documentMargins;
 }
 
 @property (nonatomic, retain) PDFDocument *document;
@@ -118,4 +120,12 @@ typedef NS_ENUM(NSInteger, PDFDisplayMode) {
 - (NSRect)convertRect:(NSRect)rect fromPage:(PDFPage *)page;
 - (PDFPage *)pageForPoint:(NSPoint)point nearest:(BOOL)nearest;
 
+@end
+
+// Private, called by Preview. Test: tests/src/pdfkit_view_preview.m
+@interface PDFView (PreviewPrivate)
+- (void)setDocument:(PDFDocument *)document waitDuration:(NSTimeInterval)duration;
+- (NSEdgeInsets)documentMargins;
+- (void)setDocumentMargins:(NSEdgeInsets)margins;
+- (CGFloat)autoScaleFactorForPageWithSize:(NSSize)size;
 @end

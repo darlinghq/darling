@@ -108,6 +108,9 @@ int main(void)
 		Rect all = { 0, 0, 10, 10 };
 
 		CHECK(!CheckUpdate(&update) || (WindowRef)update.message == own, "the context asks for no update");
+		// CheckUpdate() reports the frontmost window that has an update: the program's own, which has not been drawn yet, must be done with
+		BeginUpdate(own);
+		EndUpdate(own);
 		InvalWindowRect(GetWindowFromPort(front), &all);
 		busy = false;
 		CHECK(CheckUpdate(&update) && (WindowRef)update.message == GetWindowFromPort(front), "an invalid part of the context");

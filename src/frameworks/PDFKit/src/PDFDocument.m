@@ -57,6 +57,8 @@ PDFDocumentWriteOption const PDFDocumentBurnInAnnotationsOption = @"PDFDocumentB
 PDFDocumentWriteOption const PDFDocumentOptimizeImagesForScreenOption = @"PDFDocumentOptimizeImagesForScreenOption";
 PDFDocumentWriteOption const PDFDocumentSaveImagesAsJPEGOption = @"PDFDocumentSaveImagesAsJPEGOption";
 PDFDocumentWriteOption const PDFDocumentSaveTextFromOCROption = @"PDFDocumentSaveTextFromOCROption";
+// Exported string observed via dlsym on Apple PDFKit. Test: tests/src/pdfkit_preview_constants.m
+PDFDocumentWriteOption const kPDFDocumentWriteOption_UseAppendMode = @"PDFDocumentWriteOption_UseAppendMode";
 
 // The documentation gives no string values for these notification names. They are the strings macOS
 // 26.7.3 and 10.14.4 report for these constants (black-box observation); they do not follow the
@@ -127,7 +129,9 @@ static void loadInfoKeywords(CGPDFDictionaryRef info, NSMutableDictionary *dest)
 {
     size_t count = (_documentRef != NULL) ? CGPDFDocumentGetNumberOfPages(_documentRef) : 0;
     // O2PDFDocument -pageCount returns signed int; negative /Count wraps to huge size_t.
-    if (count > (size_t)INT_MAX || (count > 0 && CGPDFDocumentGetPage(_documentRef, count) == NULL))
+    // A locked document gives no pages to check.
+    BOOL locked = _documentRef != NULL && !CGPDFDocumentIsUnlocked(_documentRef);
+    if (count > (size_t)INT_MAX || (count > 0 && !locked && CGPDFDocumentGetPage(_documentRef, count) == NULL))
         return NO;
     _pages = [[NSMutableArray alloc] initWithCapacity:count];
     NSNull *placeholder = [NSNull null];
@@ -293,6 +297,11 @@ static void loadInfoKeywords(CGPDFDictionaryRef info, NSMutableDictionary *dest)
         return YES;
     const char *cPassword = (password != nil) ? [password UTF8String] : "";
     if (CGPDFDocumentUnlockWithPassword(_documentRef, cPassword)) {
+        // The page count of a locked document may not have been readable.
+        [_pages release];
+        _pages = nil;
+        if (![self _populatePages])
+            _pages = [[NSMutableArray alloc] init];
         [[NSNotificationCenter defaultCenter] postNotificationName:PDFDocumentDidUnlockNotification
                                                             object:self];
         return YES;
@@ -328,9 +337,14 @@ static void loadInfoKeywords(CGPDFDictionaryRef info, NSMutableDictionary *dest)
     if (entry != [NSNull null])
         return entry;
     CGPDFPageRef cgPage = (_documentRef != NULL) ? CGPDFDocumentGetPage(_documentRef, index + 1) : NULL;
-    if (cgPage == NULL)
-        return nil;
-    PDFPage *page = [[[self pageClass] alloc] _initWithCGPDFPage:cgPage document:self];
+    PDFPage *page = nil;
+    if (cgPage != NULL)
+        page = [[[self pageClass] alloc] _initWithCGPDFPage:cgPage document:self];
+    else if ([self isLocked]) {
+        // A locked document still has its pages, with nothing to read in them.
+        page = [[[self pageClass] alloc] init];
+        [page _setDocument:self];
+    }
     if (page == nil)
         return nil;
     [_pages replaceObjectAtIndex:index withObject:page];

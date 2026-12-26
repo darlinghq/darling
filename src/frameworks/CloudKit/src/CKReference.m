@@ -18,6 +18,7 @@
 */
 
 #import "CKInternal.h"
+#import "CKSecureDecoding.h"
 
 @implementation CKReference
 
@@ -46,7 +47,8 @@
 
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
-    CKRecordID *recordID = [coder decodeObjectOfClass:[CKRecordID class] forKey:@"RecordID"];
+    BOOL failed = NO;
+    CKRecordID *recordID = CKDecodeObject(coder, [CKRecordID class], @"RecordID", &failed);
     if (recordID == nil) {
         return nil;
     }
