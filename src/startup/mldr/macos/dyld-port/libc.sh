@@ -27,7 +27,8 @@ guest() { # out source [extra clang flags]: no platform header or library is rea
 	sign "$out"
 }
 ref_build() { # out source: the same probe against the platform's own libSystem, the reference
-	clang -arch arm64 -O1 -Wall -Wno-unused-value -Wno-format-truncation "$2" -o "$1"; sign "$1"
+	# the reference runs the same arm64 probe natively, so it takes the guest arch, not $HOST_ARCH
+	clang -arch arm64 -O1 -Wall -Wno-unused-value -Wno-format-truncation "$2" -o "$1"; sign "$1" # arch-lint: guest
 }
 for p in wcsort printf_conf malloc_stress libc_misc tty_probe strerr_probe; do
 	guest "$R/app/$p" "$HERE/libc/$p.c"
