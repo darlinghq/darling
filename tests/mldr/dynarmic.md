@@ -84,8 +84,18 @@ The program creates and joins a pthread. The worker checks its own
 to the parent.
 
 The ordinary pthread path requires Linux `futex_waitv`. The current backend
-supports caller-allocated pthread objects. Workqueues, signal delivery,
-general ELF symbol calls, and arm64e require further support.
+supports caller-allocated pthread objects. Workqueues, signal delivery, and
+general ELF symbol calls require further support.
+
+## arm64e programs
+
+The emulated CPU has pointer authentication with its address keys off, and mldr
+tells dyld so with `ptrauth_disabled=1` in the apple vector: signed pointers in
+an arm64e image stay plain, and `blraa`, `retaa`, `ldraa` and the like work as
+`blr`, `ret` and `ldr`. An arm64 program can load a library that only has an
+arm64e slice for the same reason. `test_pointer_authentication` in `dynarmic.c` covers the
+instructions, `arm64e-callbacks/` and `../dyld/arm64e-dlsym/` whole programs
+(both need an SDK with arm64e slices to build).
 
 ## Guest signals
 
