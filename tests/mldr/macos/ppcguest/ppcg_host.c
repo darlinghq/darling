@@ -81,6 +81,7 @@
 #define SYS_ftruncate 201
 #define SYS_issetugid 327
 #define SYS_openat 463
+#define SYS_getdirentries64 344
 #define SYS_getentropy 500
 #define TRAP_swtch_pri (-59) /* sched_yield Mach trap; other Mach traps dispatch through ppc_mach_trap() */
 #define FIONREAD_ 0x4004667fu
@@ -266,6 +267,25 @@ static enum emu_ppc_next succeed(struct emu_ppc_cpu *cpu, uint32_t v)
 	return EMU_PPC_CONTINUE;
 }
 
+static ssize_t host_getdirentries64(int fd, void *buf, size_t nbytes, off_t *basep)
+{
+#if defined(__arm64__)
+	register long x16 __asm__("x16") = SYS_getdirentries64;
+	register long x0 __asm__("x0") = fd;
+	register long x1 __asm__("x1") = (long)buf;
+	register long x2 __asm__("x2") = (long)nbytes;
+	register long x3 __asm__("x3") = (long)basep;
+	__asm__ __volatile__("svc #0x80\n\tb.cc 1f\n\tneg x0, x0\n1:"
+		: "+r"(x0), "+r"(x1) : "r"(x16), "r"(x2), "r"(x3) : "memory", "cc");
+	if (x0 < 0) { errno = (int)-x0; return -1; }
+	return (ssize_t)x0;
+#else
+	(void)fd; (void)buf; (void)nbytes; (void)basep;
+	errno = ENOSYS;
+	return -1;
+#endif
+}
+
 static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 {
 	(void)inst;
@@ -435,6 +455,39 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 	}
 	case SYS_issetugid:
 		return succeed(cpu, (uint32_t)issetugid());
+	case SYS_getdirentries64: { /* fd, buf, nbytes, 64-bit BE off_t *basep */
+		if ((fd = host_fd(a0, 0)) < 0 || shares_stdio(a0)) return fail(cpu, EBADF);
+		if (a2 == 0) return fail(cpu, EINVAL);
+		if (!a3 || 8u > WINDOW_SIZE - (uint64_t)a3 || !guest_ok(a3, 8, GMEM_PROT_WRITE)) return fail(cpu, EFAULT);
+		if (!a1 || (uint64_t)a2 > WINDOW_SIZE - (uint64_t)a1 || !guest_ok(a1, a2, GMEM_PROT_WRITE)) return fail(cpu, EFAULT);
+		uint8_t tmp[16384];
+		size_t req = a2 > sizeof tmp ? sizeof tmp : a2;
+		off_t pos = 0;
+		n = host_getdirentries64(fd, tmp, req, &pos);
+		if (n < 0) return fail(cpu, errno);
+		size_t off = 0;
+		while (off < (size_t)n) {
+			size_t rem = (size_t)n - off;
+			if (rem < 21) return fail(cpu, EIO);
+			uint64_t d_ino, d_seekoff;
+			uint16_t d_reclen, d_namlen;
+			memcpy(&d_ino, tmp + off + 0, 8);
+			memcpy(&d_seekoff, tmp + off + 8, 8);
+			memcpy(&d_reclen, tmp + off + 16, 2);
+			memcpy(&d_namlen, tmp + off + 18, 2);
+			if (d_reclen < 21 || d_reclen > rem || d_namlen >= 1024 ||
+			    (size_t)21 + d_namlen >= d_reclen || tmp[off + 21 + d_namlen] != '\0')
+				return fail(cpu, EIO);
+			put64(tmp + off + 0, d_ino);
+			put64(tmp + off + 8, d_seekoff);
+			put16(tmp + off + 16, d_reclen);
+			put16(tmp + off + 18, d_namlen);
+			off += d_reclen;
+		}
+		if (n > 0) memcpy(guest_ptr(a1, (size_t)n), tmp, (size_t)n);
+		put64(guest_ptr(a3, 8), (uint64_t)pos);
+		return succeed(cpu, (uint32_t)n);
+	}
 	case SYS_getentropy:
 		if (a1 > 256) return fail(cpu, EINVAL); /* matches live macOS 26.1 (man 2 getentropy is stale and documents EIO) */
 		if (a1 && (a1 > WINDOW_SIZE - (uint64_t)a0 || !guest_ok(a0, a1, GMEM_PROT_WRITE))) return fail(cpu, EFAULT);
