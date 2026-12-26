@@ -33,5 +33,4 @@ add_framework(Montreal
 		CoreFoundation
 )
 
-target_compile_options(Montreal PRIVATE -std=c11 -fvisibility=hidden)
 target_include_directories(Montreal PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")

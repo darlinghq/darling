@@ -184,7 +184,7 @@ static int dup2_eintr(int oldfd, int newfd) {
 }
 
 static void restore_stderr_or_die(int saved_fd) {
-	if (dup2_eintr(saved_fd, STDERR_FILENO) != 0) {
+	if (dup2_eintr(saved_fd, STDERR_FILENO) == -1) {
 		(void)fprintf(stdout, "FAIL: fatal: restore STDERR_FILENO failed\n");
 		(void)fflush(stdout);
 		_exit(2);
@@ -219,8 +219,9 @@ static int check_macho(const void *base) {
 			return failures + 1;
 		}
 		const struct load_command *lc = (const struct load_command *)(cmds + off);
-		if (lc->cmdsize < sizeof(struct load_command) || lc->cmdsize > mh->sizeofcmds - off) {
-			fprintf(stderr, "FAIL: load command %u cmdsize OOB\n", i);
+		if (lc->cmdsize < sizeof(struct load_command) || lc->cmdsize > mh->sizeofcmds - off ||
+			(lc->cmdsize & 7u) != 0) {
+			fprintf(stderr, "FAIL: load command %u cmdsize OOB or unaligned\n", i);
 			return failures + 1;
 		}
 		switch (lc->cmd) {
@@ -285,7 +286,12 @@ static int check_stub_capture(void *(*fn)(void), const char *name) {
 	if (pipe(pfd) != 0) { fprintf(stderr, "FAIL: pipe %s\n", name); return 1; }
 	(void)fflush(stderr);
 	int saved = dup(STDERR_FILENO);
-	if (saved < 0) { (void)close(pfd[0]); (void)close(pfd[1]); return 1; }
+	if (saved < 0) {
+		fprintf(stderr, "FAIL: dup %s\n", name);
+		(void)close(pfd[0]);
+		(void)close(pfd[1]);
+		return 1;
+	}
 	if (dup2_eintr(pfd[1], STDERR_FILENO) == -1) {
 		(void)close(pfd[0]); (void)close(pfd[1]); (void)close(saved);
 		fprintf(stderr, "FAIL: dup2 redirect %s\n", name);
@@ -308,7 +314,10 @@ static int check_stub_capture(void *(*fn)(void), const char *name) {
 	}
 	buf[total] = '\0';
 	(void)close(pfd[0]);
-	int failures = (ret != NULL) + (got_errno != EDOM) + (strstr(buf, name) == NULL);
+	char want[256];
+	int wlen = snprintf(want, sizeof(want), "STUB: Montreal: %s (unimplemented)\n", name);
+	int bad_line = wlen < 0 || (size_t)wlen >= sizeof(want) || strcmp(buf, want) != 0;
+	int failures = (ret != NULL) + (got_errno != EDOM) + bad_line;
 	if (failures) fprintf(stderr, "FAIL: stub %s ret=%p errno=%d stderr=%s\n", name, ret, got_errno, buf);
 	return failures != 0;
 }
