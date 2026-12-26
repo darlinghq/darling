@@ -601,7 +601,7 @@ if (WITH_DYNARMIC)
 	find_package(FFmpeg REQUIRED)
 	add_subdirectory(emu/arm64)
 	target_include_directories(mldr PRIVATE ${FFMPEG_INCLUDE_DIR})
-	target_sources(mldr PRIVATE emu/arm64/emu_arm64.c emu/arm64/emu_arm64_signals.c emu/arm64/emu_arm64_vm.c
+	target_sources(mldr PRIVATE emu/arm64/emu_arm64.c emu/arm64/emu_arm64_signals.c emu/arm64/emu_arm64_blocking.c emu/arm64/emu_arm64_vm.c
 		emu/arm64/emu_arm64_hostlib.c emu/arm64/emu_arm64_hostcall.c emu/arm64/emu_arm64_sysv.S
 		emu/arm64/emu_arm64_syscalls.c)
 	target_link_libraries(mldr PRIVATE atomic)

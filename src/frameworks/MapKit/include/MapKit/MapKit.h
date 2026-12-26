@@ -401,6 +401,11 @@
 #import <MapKit/MKMultiPoint.h>
 #import <MapKit/MKAttributeUtils.h>
 #import <MapKit/MKPolygon.h>
+#import <MapKit/MKMultiPolygon.h>
+#import <MapKit/MKMultiPolyline.h>
+#import <MapKit/MKGeoJSONObject.h>
+#import <MapKit/MKGeoJSONDecoder.h>
+#import <MapKit/MKGeoJSONFeature.h>
 #import <MapKit/MKWalletMerchantLookupRequest.h>
 #import <MapKit/MKWalletMerchantStylingInfo.h>
 #import <MapKit/MKWalletMerchantResponse.h>

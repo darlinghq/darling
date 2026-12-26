@@ -5,7 +5,7 @@ set(DARLING_TEST_RUNNER "darling;exec" CACHE STRING
 	"Command list used to execute Darwin regression programs")
 
 # darling_guest_test(<name> [DISPLAY] [ARC] [ARCHS <arch>...] LIBRARIES <framework>...)
-# builds tests/src/<name>.m for each enabled slice named and registers one test per slice. A DISPLAY test draws with
+# builds tests/src/<name>.m (or .c) for each enabled slice named and registers one test per slice. A DISPLAY test draws with
 # OpenGL and is skipped without an X11 or Wayland display.
 function(darling_guest_test name)
 	cmake_parse_arguments(T "DISPLAY;ARC" "" "ARCHS;LIBRARIES" ${ARGN})
@@ -16,12 +16,16 @@ function(darling_guest_test name)
 	if (T_DISPLAY)
 		set(runner sh ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/with-display.sh ${DARLING_TEST_RUNNER})
 	endif()
+	set(source ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/${name}.m)
+	if (NOT EXISTS ${source})
+		set(source ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/${name}.c)
+	endif()
 	foreach (arch IN LISTS T_ARCHS)
 		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
 			continue()
 		endif()
 		set(target ${name}_${arch})
-		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/${name}.m)
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${source})
 		target_link_libraries(${target} objc Foundation ${T_LIBRARIES})
 		if (T_ARC)
 			target_compile_options(${target} PRIVATE -fobjc-arc)
@@ -39,6 +43,18 @@ endforeach()
 darling_guest_test(quartzcore_shape_layer_render LIBRARIES QuartzCore CoreGraphics CoreFoundation)
 darling_guest_test(quartzcore_render_in_context_flipped LIBRARIES QuartzCore CoreGraphics CoreFoundation)
 
+# libsystem_kernel: attributes kept in AppleDouble files
+foreach (arch IN ITEMS x86_64 i386)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+		continue()
+	endif()
+	set(target xattr_appledouble_${arch})
+	add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/xattr_appledouble.c")
+	target_link_libraries(${target} CoreServices)
+	add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+endforeach()
+
 # Foundation: NSDecimal arithmetic and scanning, from the foundation submodule's tests
 set(nsdecimal_test "${CMAKE_SOURCE_DIR}/src/external/foundation/tests/nsdecimal-arithmetic.m")
 foreach (arch IN ITEMS x86_64 i386)
@@ -52,6 +68,17 @@ foreach (arch IN ITEMS x86_64 i386)
 	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 endforeach()
 
+# libm: the functions behind the simd round()
+foreach (arch IN ITEMS x86_64 i386 arm64)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+		continue()
+	endif()
+	set(target libm_simd_round_${arch})
+	add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/simd_round.c")
+	add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+	set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+endforeach()
+
 # launchd: the XPC services bundled in an application
 foreach (arch IN ITEMS x86_64 i386 arm64)
 	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
@@ -63,8 +90,23 @@ foreach (arch IN ITEMS x86_64 i386 arm64)
 	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 endforeach()
 
+# darlingserver: EVFILT_PROC exit status, real-time thread policy, special ports, work intervals
+foreach (name IN ITEMS kqueue_exit_status thread_policy_realtime thread_special_port_guarded work_interval_flags)
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target ${name}_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/${name}.c")
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endforeach()
+
 # OpenGL
 darling_guest_test(opengl_iosurface_cpu_writes DISPLAY LIBRARIES OpenGL IOSurface CoreFoundation)
+darling_guest_test(opengl_viewless_flush DISPLAY LIBRARIES AppKit OpenGL)
+darling_guest_test(opengl_viewless_flush_cgl DISPLAY LIBRARIES OpenGL)
 
 # AuthenticationServices
 foreach (name IN ITEMS constants controller web_session_error_domain)
@@ -75,6 +117,18 @@ darling_guest_test(authservices_scope_callback LIBRARIES AuthenticationServices)
 
 # libSystem: fork() and posix_spawn() while other threads are in kevent
 darling_guest_test(kqueue_fork_locks ARCHS x86_64 i386 arm64)
+
+# the host's CPU type, for each architecture a program can run as
+darling_guest_test(host_info_cpu_subtype ARCHS x86_64 i386 arm64)
+
+# libpthread: the work queue features of the emulated kernel
+darling_guest_test(pthread_workqueue_features ARCHS x86_64 i386 arm64)
+
+# a signal to a thread that sleeps in the kernel
+darling_guest_test(signal_interrupts_wait ARCHS x86_64 i386 arm64)
+
+# POSIX named semaphores
+darling_guest_test(posix_named_semaphore ARCHS x86_64 i386 arm64)
 
 # vm_remap() of darlingserver
 darling_guest_test(vm_remap_protection LIBRARIES CoreFoundation)
@@ -141,6 +195,7 @@ endif()
 
 # OpenGL and AppKit
 darling_guest_test(opengl_window_surface_visual DISPLAY LIBRARIES AppKit CoreGraphics OpenGL)
+darling_guest_test(opengl_context_set_view DISPLAY LIBRARIES AppKit OpenGL)
 
 # libchannel minimal stub
 if (TARGET channel)
@@ -190,6 +245,23 @@ if (TARGET CSExattrCrypto)
 	endforeach()
 endif()
 
+# AutoLoop minimal stub
+if (TARGET AutoLoop)
+	foreach (arch IN ITEMS x86_64 arm64)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target autoloop_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch}
+			SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/autoloop.c)
+		target_compile_options(${target} PRIVATE -std=c11)
+		target_link_libraries(${target} CoreFoundation)
+		add_dependencies(${target} AutoLoop)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
 # ChunkingLibrary minimal stub
 if (TARGET ChunkingLibrary)
 	foreach (arch IN ITEMS x86_64 i386 arm64)
@@ -232,6 +304,22 @@ if (TARGET SidecarCore)
 		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/sidecarcore.m)
 		add_dependencies(${target} SidecarCore)
 		target_link_libraries(${target} objc Foundation)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# SidecarUI minimal stub (64-bit only)
+if (TARGET SidecarUI)
+	foreach (arch IN ITEMS x86_64 arm64)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target sidecarui_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/sidecarui.m)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/SidecarUI/include")
+		target_compile_options(${target} PRIVATE -fno-objc-arc)
+		target_link_libraries(${target} system objc Foundation AppKit SidecarUI)
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
 	endforeach()
@@ -416,6 +504,54 @@ endif()
 
 # No data section of a system image lies inside one word (conservative garbage collectors)
 darling_guest_test(image_data_sections_words ARCHS i386)
+# AppKit: a Cocoa window's WindowRef works with AGL
+darling_guest_test(appkit_window_ref DISPLAY LIBRARIES Cocoa Carbon AGL OpenGL CoreGraphics)
+# CoreGraphics: windows that own each other do not end the connection to the window system
+darling_guest_test(cgs_window_owner_cycle DISPLAY LIBRARIES CoreGraphics CoreFoundation)
+# OpenGL: drawing into a surface reaches its memory, whatever the length of its rows
+darling_guest_test(opengl_iosurface_render_rows DISPLAY LIBRARIES IOSurface OpenGL Foundation CoreFoundation)
+# UIKit, the Objective-C tests. Each needs a display.
+foreach (name IN ITEMS
+	uikit_accessibility_controls uikit_accessibility_protocol uikit_alert_controller_model
+	uikit_animation_dynamics_behaviors uikit_animation_dynamics_interactive uikit_animation_dynamics_properties
+	uikit_api_remainder uikit_application_launch uikit_application_state uikit_appservices2_focus_state
+	uikit_appservices2_services uikit_appservices_application uikit_appservices_device_screen
+	uikit_appservices_layout_guides uikit_appservices_pasteboard uikit_appservices_restoration
+	uikit_autolayout_constraints uikit_bar_item_appearance uikit_bitmap_context uikit_button_titles
+	uikit_compositional_repeating uikit_constant_values uikit_content_size_adjusting uikit_control_target_action
+	uikit_controllers_animation uikit_controllers_bars_edges uikit_controllers_bars_items
+	uikit_controllers_bars_presentation uikit_controllers_bars_tabs uikit_controllers_bars_viewcontroller
+	uikit_controllers_containers uikit_controllers_presentation uikit_controls_text_images uikit_coverage_classes
+	uikit_coverage_constants uikit_coverage_legacy uikit_coverage_members uikit_device
+	uikit_documents_pickers_controllers uikit_documents_pickers_document uikit_documents_pickers_more
+	uikit_documents_pickers_printing uikit_documents_pickers_sharing uikit_font_symbolic_width uikit_geometry
+	uikit_graphics_context uikit_hello_window uikit_image_empty uikit_image_values uikit_input_gesture_recognizers
+	uikit_input_menus uikit_input_scroll_physics uikit_insets_offset uikit_key_command_repeat_behavior
+	uikit_keyboard_notifications uikit_label_layout uikit_label_text uikit_layout_margins uikit_layout_values
+	uikit_lists-leftovers_models uikit_lists-leftovers_views uikit_mac_idiom_setting uikit_pasteboard_content_size
+	uikit_presentation_window_resize uikit_private_classes uikit_private_constants uikit_private_functions
+	uikit_private_geometry uikit_remainder_dynamics uikit_remainder_members uikit_scene_configuration uikit_screens
+	uikit_scrolling_collectionview uikit_scrolling_indicators uikit_scrolling_scrollview uikit_scrolling_tableview
+	uikit_text_attachments uikit_text_drawing uikit_text_formatting_configuration uikit_text_input
+	uikit_text_styles uikit_textkit2_navigation uikit_textleft_search uikit_textleft_services
+	uikit_textleft_tokenizer uikit_view_additive uikit_view_descendant uikit_view_hierarchy uikit_view_nil_subview
+	uikit_views_visual uikit_window_scene)
+	if (TARGET UIKitCore AND "x86_64" IN_LIST DARLING_ARCHS)
+		add_darling_executable(${name}_x86_64 ARCHS x86_64 SOURCES ${name}.m)
+		if (NOT name STREQUAL uikit_textkit2_navigation) # written without ARC
+			target_compile_options(${name}_x86_64 PRIVATE -fobjc-arc)
+		endif()
+		target_compile_options(${name}_x86_64 PRIVATE -iframework "${DARLING_SWIFT_SDK}/System/iOSSupport/System/Library/Frameworks")
+		foreach (reexport IN ITEMS UIKitCore PrintKitUI ShareSheet DocumentManager)
+			set_property(TARGET ${name}_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+				" -Wl,-dylib_file,/System/iOSSupport/System/Library/PrivateFrameworks/${reexport}.framework/Versions/A/${reexport}:${CMAKE_BINARY_DIR}/src/private-frameworks/${reexport}/${reexport}")
+		endforeach()
+		add_dependencies(${name}_x86_64 UIKit)
+		target_link_libraries(${name}_x86_64 UIKit Foundation CoreGraphics CoreFoundation QuartzCore objc)
+		add_test(NAME ${name}_x86_64 COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER} $<TARGET_FILE:${name}_x86_64>)
+		set_tests_properties(${name}_x86_64 PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+	endif()
+endforeach()
 # The Swift API of UIKit. Each test is a program with its statements at the top level.
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET UIKitCore AND "x86_64" IN_LIST DARLING_ARCHS)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
@@ -554,6 +690,40 @@ if (TARGET WritingTools AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# IncomingCallFilter minimal stub (LP64-only)
+if (TARGET IncomingCallFilter AND DARLING_ARCHS_64BIT)
+	foreach (arch IN ITEMS x86_64 arm64)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target incomingcallfilter_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/incomingcallfilter.m)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/IncomingCallFilter/include")
+		target_compile_options(${target} PRIVATE -fno-objc-arc)
+		target_link_libraries(${target} system objc Foundation IncomingCallFilter)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# STSXPCHelperClient minimal stub (64-bit Mach-O checker)
+if (TARGET STSXPCHelperClient)
+	foreach (arch IN ITEMS x86_64 arm64)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target stsxpchelperclient_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch}
+			SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/stsxpchelperclient.m)
+		target_include_directories(${target} PRIVATE
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/STSXPCHelperClient/include")
+		target_compile_options(${target} PRIVATE -fno-objc-arc -Wall -Wextra -Werror)
+		target_link_libraries(${target} system objc Foundation STSXPCHelperClient)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
 # CoreSDB minimal stub (dlopen-based test; add_dependencies ensures build ordering)
 if (TARGET CoreSDB)
 	foreach (arch IN ITEMS x86_64 i386 arm64)
@@ -594,6 +764,81 @@ if (TARGET nfshared AND DARLING_ARCHS_64BIT)
 		add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/libnfshared.m")
 		add_dependencies(${target} nfshared)
 		target_link_libraries(${target} objc Foundation)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# PhotosUI (64-bit only, like the framework)
+if (TARGET PhotosUI AND "x86_64" IN_LIST DARLING_ARCHS)
+	darling_guest_test(photosui_framework ARCHS x86_64 LIBRARIES AppKit)
+	add_dependencies(photosui_framework_x86_64 PhotosUI)
+endif()
+
+# ImageIO destination types
+foreach (arch IN ITEMS x86_64 i386)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+		continue()
+	endif()
+	set(target imageio_destination_types_${arch})
+	add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/imageio_destination_types.c)
+	target_link_libraries(${target} ImageIO CoreGraphics CoreFoundation)
+	add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+endforeach()
+
+# CoreVideo, Contacts, Intents, CloudKit, ProtocolBuffer, Vision and QuickLookUI
+darling_guest_test(contacts_constants LIBRARIES Contacts)
+darling_guest_test(intents-object ARC ARCHS x86_64 LIBRARIES Intents)
+darling_guest_test(cloudkit_record_kvc ARC LIBRARIES CloudKit)
+darling_guest_test(cloudkit_expression_value ARC LIBRARIES CloudKit)
+darling_guest_test(protocolbuffer_reader ARC)
+darling_guest_test(vision_track_legacy_facecore LIBRARIES Vision CoreGraphics)
+darling_guest_test(quicklookui_warping_window_effect LIBRARIES QuickLookUI)
+foreach (arch IN ITEMS x86_64 i386)
+	if ("${arch}" IN_LIST DARLING_ARCHS)
+		set(target corevideo_opengl_buffer_and_format_${arch})
+		add_darling_executable(${target} ARCHS ${arch}
+			SOURCES ${CMAKE_CURRENT_LIST_DIR}/corevideo_opengl_buffer_and_format.c)
+		target_link_libraries(${target} system CoreFoundation CoreVideo)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endif()
+endforeach()
+
+# ToneLibrary minimal forwarding stub
+if (ENABLE_TESTS AND DARLING_ARCHS_64BIT AND TARGET ToneLibrary)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target tonelibrary_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/tonelibrary.m)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/ToneLibrary/include")
+		target_compile_options(${target} PRIVATE -fno-objc-arc)
+		target_link_libraries(${target} objc Foundation ToneLibrary)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# PDS minimal stub (LP64 only)
+if (TARGET PDS AND DARLING_ARCHS_64BIT)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target pds_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/pds.m)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/PDS/include")
+		target_link_libraries(${target} system objc Foundation PDS)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# Montreal minimal stub
+if (TARGET Montreal)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target montreal_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch}
+			SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/montreal.c)
+		target_link_libraries(${target} CoreFoundation)
+		add_dependencies(${target} Montreal)
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
 	endforeach()

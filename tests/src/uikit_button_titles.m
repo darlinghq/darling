@@ -80,6 +80,35 @@ int main(void)
         // Buttons are independent.
         UIButton *other = [buttonClass buttonWithType:UIButtonTypeCustom];
         CHECK([other titleForState:UIControlStateNormal] == nil);
+
+        // A configuration's title wraps when the button is narrower than it, unless its line break mode
+        // truncates (observed on macOS 26.7.3, Mac Catalyst). The metrics depend on the font, so only
+        // relations are checked.
+        Class configurationClass = NSClassFromString(@"UIButtonConfiguration");
+        UIButtonConfiguration *configuration = [configurationClass filledButtonConfiguration];
+        configuration.title = @"A rather long title that cannot fit on one line of this button";
+        UIButton *wrapping = [buttonClass buttonWithConfiguration:configuration primaryAction:nil];
+        CGSize whole = wrapping.intrinsicContentSize;
+        CHECK(whole.width > 300);
+        CGSize fitted = [wrapping sizeThatFits:CGSizeMake(200, 1000)];
+        CHECK(fitted.width <= 200 && fitted.height > whole.height);
+        CHECK(CGSizeEqualToSize([wrapping sizeThatFits:CGSizeZero], whole));
+
+        UIView *host = [[NSClassFromString(@"UIView") alloc] initWithFrame:CGRectMake(0, 0, 500, 500)];
+        wrapping.translatesAutoresizingMaskIntoConstraints = NO;
+        [host addSubview:wrapping];
+        [wrapping.widthAnchor constraintLessThanOrEqualToConstant:200].active = YES;
+        [wrapping.topAnchor constraintEqualToAnchor:host.topAnchor].active = YES;
+        [wrapping.leadingAnchor constraintEqualToAnchor:host.leadingAnchor].active = YES;
+        [host layoutIfNeeded];
+        CHECK(wrapping.frame.size.width <= 200 && wrapping.frame.size.height == fitted.height);
+        CHECK(wrapping.titleLabel.numberOfLines == 0 && wrapping.titleLabel.frame.size.height > whole.height / 2);
+
+        configuration.titleLineBreakMode = NSLineBreakByTruncatingTail;
+        UIButton *truncating = [buttonClass buttonWithConfiguration:configuration primaryAction:nil];
+        CHECK([truncating sizeThatFits:CGSizeMake(200, 1000)].height == truncating.intrinsicContentSize.height);
+        CHECK(truncating.intrinsicContentSize.height < fitted.height);
+        CHECK(truncating.titleLabel.numberOfLines == 1);
         printf("PASS button\n");
     }
     return 0;

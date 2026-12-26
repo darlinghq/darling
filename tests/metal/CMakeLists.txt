@@ -9,6 +9,7 @@ set(metal_tests
 	mtl4_argument_table_descriptor
 	mtl4_render_pass_descriptor
 	msl_pixel_sampler
+	msl_struct_opaque_members
 	texture_creation_busy_queue
 )
 
