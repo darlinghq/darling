@@ -1,0 +1,137 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Darling Developers */
+
+#import <ContactsFoundation/ContactsFoundation.h>
+#import <darling-stub-forwarding.h>
+#include <errno.h>
+
+#if __has_feature(objc_arc)
+#error "ContactsFoundation.m must be compiled with MRC (-fno-objc-arc)"
+#endif
+
+static inline void ContactsFoundationForwardInvocation(id receiver, NSInvocation *invocation)
+{
+	int saved_errno = errno;
+	DarlingStubForwardInvocation(receiver, invocation);
+	errno = saved_errno;
+}
+
+#define CONTACTSFOUNDATION_FWD_CLASS(Cls) \
+	CONTACTSFOUNDATION_EXPORT @implementation Cls \
+	+ (NSMethodSignature *)methodSignatureForSelector:(SEL)s { \
+		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
+		return sig ? sig : DarlingStubMethodSignature(s); \
+	} \
+	+ (void)forwardInvocation:(NSInvocation *)inv { ContactsFoundationForwardInvocation(self, inv); } \
+	- (NSMethodSignature *)methodSignatureForSelector:(SEL)s { \
+		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
+		return sig ? sig : DarlingStubMethodSignature(s); \
+	} \
+	- (void)forwardInvocation:(NSInvocation *)inv { ContactsFoundationForwardInvocation(self, inv); } \
+	@end
+
+CONTACTSFOUNDATION_FWD_CLASS(CNACAccountProvider)
+CONTACTSFOUNDATION_FWD_CLASS(CNApplicationProxy)
+CONTACTSFOUNDATION_FWD_CLASS(CNArchiver)
+CONTACTSFOUNDATION_FWD_CLASS(CNAsynchronousCacheEntry)
+CONTACTSFOUNDATION_FWD_CLASS(CNAtomicToggle)
+CONTACTSFOUNDATION_FWD_CLASS(CNAtomicUnsignedIntegerGenerator)
+CONTACTSFOUNDATION_FWD_CLASS(CNAuditToken)
+CONTACTSFOUNDATION_FWD_CLASS(CNAuditTokenUtilities)
+CONTACTSFOUNDATION_FWD_CLASS(CNAuthorizationContext)
+CONTACTSFOUNDATION_FWD_CLASS(CNAuthorizationContextTestDouble)
+CONTACTSFOUNDATION_FWD_CLASS(CNBinarySemaphoreLock)
+CONTACTSFOUNDATION_FWD_CLASS(CNBlockCountingSchedulerDecorator)
+CONTACTSFOUNDATION_FWD_CLASS(CNBootSession)
+CONTACTSFOUNDATION_FWD_CLASS(CNBugCapture)
+CONTACTSFOUNDATION_FWD_CLASS(CNCFPreferencesPrimitiveUserDefaults)
+CONTACTSFOUNDATION_FWD_CLASS(CNCache)
+CONTACTSFOUNDATION_FWD_CLASS(CNCallStackRecordingSchedulerDecorator)
+CONTACTSFOUNDATION_FWD_CLASS(CNCancelationToken)
+CONTACTSFOUNDATION_FWD_CLASS(CNChildDelegateAccountsStore)
+CONTACTSFOUNDATION_FWD_CLASS(CNClientLoggingIdentifier)
+CONTACTSFOUNDATION_FWD_CLASS(CNCoalescingSchedulerDecorator)
+CONTACTSFOUNDATION_FWD_CLASS(CNCoalescingTimer)
+CONTACTSFOUNDATION_FWD_CLASS(CNCollation)
+CONTACTSFOUNDATION_FWD_CLASS(CNCollationLanguage)
+CONTACTSFOUNDATION_FWD_CLASS(CNCollationSection)
+CONTACTSFOUNDATION_FWD_CLASS(CNCoreDelegateInfo)
+CONTACTSFOUNDATION_FWD_CLASS(CNCountdownLatch)
+CONTACTSFOUNDATION_FWD_CLASS(CNData)
+CONTACTSFOUNDATION_FWD_CLASS(CNDate)
+CONTACTSFOUNDATION_FWD_CLASS(CNDateHelper)
+CONTACTSFOUNDATION_FWD_CLASS(CNDebugHelper)
+CONTACTSFOUNDATION_FWD_CLASS(CNDescriptionBuilder)
+CONTACTSFOUNDATION_FWD_CLASS(CNDeviceFirstUnlock)
+CONTACTSFOUNDATION_FWD_CLASS(CNDeviceFirstUnlockFuture)
+CONTACTSFOUNDATION_FWD_CLASS(CNDictionaryPrimitiveUserDefaults)
+CONTACTSFOUNDATION_FWD_CLASS(CNDispatchSource)
+CONTACTSFOUNDATION_FWD_CLASS(CNDoNothingLock)
+CONTACTSFOUNDATION_FWD_CLASS(CNEither)
+CONTACTSFOUNDATION_FWD_CLASS(CNEmailAddressScanner)
+CONTACTSFOUNDATION_FWD_CLASS(CNEmailAddressUtilities)
+CONTACTSFOUNDATION_FWD_CLASS(CNEncodedFetchResponse)
+CONTACTSFOUNDATION_FWD_CLASS(CNEncryptionHelper)
+CONTACTSFOUNDATION_FWD_CLASS(CNEntitlementVerifier)
+CONTACTSFOUNDATION_FWD_CLASS(CNEntitlementVerifierTestDouble)
+CONTACTSFOUNDATION_FWD_CLASS(CNEnumerator)
+CONTACTSFOUNDATION_FWD_CLASS(CNEnvironmentBase)
+CONTACTSFOUNDATION_FWD_CLASS(CNEqualsBuilder)
+CONTACTSFOUNDATION_FWD_CLASS(CNFamilyCircle)
+CONTACTSFOUNDATION_FWD_CLASS(CNFamilyCircleAccountSource)
+CONTACTSFOUNDATION_FWD_CLASS(CNFamilyMember)
+CONTACTSFOUNDATION_FWD_CLASS(CNFeatureFlags)
+CONTACTSFOUNDATION_FWD_CLASS(CNFeatureFlagsTestDouble)
+CONTACTSFOUNDATION_FWD_CLASS(CNFileManager)
+CONTACTSFOUNDATION_FWD_CLASS(CNFileServices)
+CONTACTSFOUNDATION_FWD_CLASS(CNFileUtilities)
+CONTACTSFOUNDATION_FWD_CLASS(CNFoundationError)
+CONTACTSFOUNDATION_FWD_CLASS(CNFoundationSocialProfile)
+CONTACTSFOUNDATION_FWD_CLASS(CNFoundationUserDefaults)
+CONTACTSFOUNDATION_FWD_CLASS(CNFuture)
+CONTACTSFOUNDATION_FWD_CLASS(CNFutureCompletionBlocks)
+CONTACTSFOUNDATION_FWD_CLASS(CNFutureResult)
+CONTACTSFOUNDATION_FWD_CLASS(CNFutureTask)
+CONTACTSFOUNDATION_FWD_CLASS(CNHandleStringClassification)
+CONTACTSFOUNDATION_FWD_CLASS(CNHandleStringClassifier)
+CONTACTSFOUNDATION_FWD_CLASS(CNHandleStringsClassificationBuilder)
+CONTACTSFOUNDATION_FWD_CLASS(CNHashBuilder)
+CONTACTSFOUNDATION_FWD_CLASS(CNHeap)
+CONTACTSFOUNDATION_FWD_CLASS(CNHeapObject)
+CONTACTSFOUNDATION_FWD_CLASS(CNImageCropUtilities)
+CONTACTSFOUNDATION_FWD_CLASS(CNInhibitingSchedulerDecorator)
+CONTACTSFOUNDATION_FWD_CLASS(CNInhibitor)
+CONTACTSFOUNDATION_FWD_CLASS(CNLaunchServices)
+CONTACTSFOUNDATION_FWD_CLASS(CNLaunchServicesLocalAdapter)
+CONTACTSFOUNDATION_FWD_CLASS(CNLazyArray)
+CONTACTSFOUNDATION_FWD_CLASS(CNLocalization)
+CONTACTSFOUNDATION_FWD_CLASS(CNLocalizationServices)
+CONTACTSFOUNDATION_FWD_CLASS(CNLocalizationServicesTestDouble)
+CONTACTSFOUNDATION_FWD_CLASS(CNLogging)
+CONTACTSFOUNDATION_FWD_CLASS(CNObservable)
+CONTACTSFOUNDATION_FWD_CLASS(CNTask)
+CONTACTSFOUNDATION_FWD_CLASS(CNTimestamped)
+CONTACTSFOUNDATION_FWD_CLASS(CNAbsoluteTimestamped)
+CONTACTSFOUNDATION_FWD_CLASS(CNAsynchronousCacheEntryDelegateObservable)
+CONTACTSFOUNDATION_FWD_CLASS(CNBehaviorSubject)
+CONTACTSFOUNDATION_FWD_CLASS(CNCollationHeaderSection)
+CONTACTSFOUNDATION_FWD_CLASS(CNConcatenateCancelationToken)
+CONTACTSFOUNDATION_FWD_CLASS(CNCoreMutableDelegateInfo)
+CONTACTSFOUNDATION_FWD_CLASS(CNDateComponentsFormatter)
+CONTACTSFOUNDATION_FWD_CLASS(CNDelayCancelationToken)
+CONTACTSFOUNDATION_FWD_CLASS(CNDelaySubscriptionCancelationToken)
+CONTACTSFOUNDATION_FWD_CLASS(CNDelegateInfo)
+CONTACTSFOUNDATION_FWD_CLASS(CNDematerializeCancelationToken)
+CONTACTSFOUNDATION_FWD_CLASS(CNEmailAddressSanitizationTask)
+CONTACTSFOUNDATION_FWD_CLASS(CNEnumerateObjectsUsingBlockCancelationToken)
+CONTACTSFOUNDATION_FWD_CLASS(CNEnvironment)
+CONTACTSFOUNDATION_FWD_CLASS(CNFamilyCircleConfigurationUpdateTask)
+CONTACTSFOUNDATION_FWD_CLASS(CNFlatMapSubscribeCancelationToken)
+CONTACTSFOUNDATION_FWD_CLASS(CNFlatMapSubscribeInnerObservableCancelationToken)
+CONTACTSFOUNDATION_FWD_CLASS(CNImmediateSchedulerCancelationToken)
+CONTACTSFOUNDATION_FWD_CLASS(CNInlineSchedulerCancelationToken)
+CONTACTSFOUNDATION_FWD_CLASS(CNMainQueueSchedulerCancelationToken)
+CONTACTSFOUNDATION_FWD_CLASS(CNMainRunLoopSchedulerCancelationToken)
+CONTACTSFOUNDATION_FWD_CLASS(CNEnvironmentTestDouble)
+
+#undef CONTACTSFOUNDATION_FWD_CLASS
