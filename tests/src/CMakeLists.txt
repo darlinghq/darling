@@ -154,6 +154,9 @@ darling_guest_test(signal_interrupts_wait ARCHS x86_64 i386 arm64)
 # POSIX named semaphores
 darling_guest_test(posix_named_semaphore ARCHS x86_64 i386 arm64)
 
+# getsockopt(TCP_CONNECTION_INFO)
+darling_guest_test(tcp_connection_info ARCHS x86_64 i386 arm64)
+
 # vm_remap() of darlingserver
 darling_guest_test(vm_remap_protection LIBRARIES CoreFoundation)
 
