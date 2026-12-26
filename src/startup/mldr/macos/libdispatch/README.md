@@ -1,79 +1,67 @@
-# `libdispatch` Clean-Room Compile Probe (`arm64`, `-O2`)
+# `libdispatch` Private arm64 Dylib & Clean-Room Compile Probe (`-O2`)
 
 SPDX-License-Identifier: GPL-3.0-only
 
-Compiles Apache-2.0 `darlinghq/darling-libdispatch` (`820e37e0e7937d8649e384bf5804f34365ae3646`)
-core C/C++ sources to real arm64 `.o` objects at Release `-O2` with `-nostdinc -nostdinc++`,
-zero `.sdk/` header leaks, and zero patches to upstream `darling-libdispatch`.
+Builds and tests a real arm64 `libdispatch.dylib` at Release `-O2` from pinned Apache-2.0
+`darlinghq/darling-libdispatch` (`820e37e0e7937d8649e384bf5804f34365ae3646`, never vendored,
+zero upstream patches) against clean-room headers and our private `libSystem.B.dylib`
+(`301` exports, zero `.sdk/` leaks).
 
 ## Files
 
-- `config/config_ac.h`: clean-room autoconf header consumed by `src/internal.h` via
-  `__has_include(<config/config_ac.h>)`. Disables Objective-C, Firehose, DTrace, Mach
-  vouchers, and platform workqueues; enables `DISPATCH_USE_INTERNAL_WORKQUEUE=1` and
-  `USE_MACH_SEM=1` (`USE_POSIX_SEM=0`). Defines arm64 `_COMM_PAGE_START_ADDRESS` (`0x0000000fffffc000ULL`)
-  and `_COMM_PAGE_CPU_QUIESCENT_COUNTER` (`+ 0x180ULL`, compile-time only; never
-  dereferenced until mapped or disabled for runtime).
-- `dispatch/private.h`: 1-line forwarder to `darling-libdispatch`'s own `private/private.h`.
-- `objc/objc.h`: minimal clean-room `Class`/`id`/`SEL`/`IMP`/`BOOL` typedefs for `USE_OBJC=0`.
-- `os/atomic_private.h`: minimal clean-room wrapper over C11 `<stdatomic.h>` required by
-  `-DDARLING` (`src/object_internal.h:32`).
-- `mig_defs/mach/{std_types,mach_types}.defs`: minimal clean-room MIG wire types
-  for build-time `migcom` generation of `protocol.{h,User.c}` and
-  `protocolServer.{h,c}` from upstream `src/protocol.defs` (zero checked-in
-  generated files).
-- `compile_probe.sh`: generates the 4 MIG files at build time with `-nostdinc`,
-  builds 20 core sources plus `protocolUser.c` and `protocolServer.c` at `-O2`,
-  enforces anchored `-MD` zero-`.sdk/` / allowed-tree checks (including MIG
-  preprocessing deps), asserts `ok >= 16` and `mok == 2`, diffs `nm -u` against
-  `libSystem.tbd` + `libc++abi.dylib` + `libc++.1.dylib`, and runs a mutation
-  probe removing `config/config_ac.h` (expects 0/20 compiled).
+- `config/config_ac.h`: clean-room autoconf header (`USE_OBJC=0`, `USE_MACH_SEM=1`,
+  `VOUCHER_USE_MACH_VOUCHER=0`, `DISPATCH_USE_INTERNAL_WORKQUEUE=1`, `HAVE_MACH=1`,
+  `HAVE_MACH_APPROXIMATE_TIME=0`, `HAVE_SYS_GUARDED_H=1`).
+- Clean-room `#include_next` wrappers (6):
+  - `os/object_private.h`: hides `-DDARLING` only while reading upstream `os/object_private.h`
+    so `OS_OBJECT_HAVE_OBJC2=0` and pure C vtables are selected.
+  - `pthread.h`: C++ inline overload for `pthread_mach_thread_np(uintptr_t)`.
+  - `limits.h`: defines POSIX `PATH_MAX` (`1024`).
+  - `stdio.h`: declares `dprintf` (exported by `libSystem.B.dylib`).
+  - `stdlib.h`: declares `getprogname` (exported by `libSystem.B.dylib`).
+  - `syslog.h`: declares `vsyslog` (exported by `libSystem.B.dylib`).
+- `dispatch/private.h`, `objc/objc.h`, `os/atomic_private.h`: minimal clean-room headers for
+  `USE_OBJC=0` and `-DDARLING`.
+- `mig_defs/mach/{std_types,mach_types}.defs`: minimal clean-room MIG wire types for build-time
+  `migcom` generation of `protocol.{h,User.c}` and `protocolServer.{h,c}` from `src/protocol.defs`.
+- `glue.c`: `dispatch_priority_key`, `dispatch_r2k_key` (declared in `src/shims/tsd.h:193-194`
+  but omitted from `src/init.c`), `_os_workgroup_tsd_cleanup` no-op stub, and clean-room `__udivti3`.
+- `mach_stub.c`: 16 stubs for uncompiled `src/mach.c` (15 `_dispatch_mach_*` +
+  `_dispatch_xpc_sigterm_merge_evt`) and 7 `__attribute__((visibility("hidden")))` Mach-API
+  fallbacks not yet exported by private `libSystem.B.dylib` (`host_get_special_port`,
+  `host_request_notification`, `mach_port_request_notification`, `mach_msg_destroy`,
+  `mach_make_memory_entry_64`, `mach_vm_allocate`, `mach_vm_deallocate`; the last two delegate
+  to `libSystem`'s real `vm_allocate`/`vm_deallocate`).
+- `build.sh`: compiles 20/20 core sources + `src/voucher.c` (`VOUCHER_USE_MACH_VOUCHER=0`) +
+  `src/BlocksRuntime/{runtime.c,data.c}` (Apache-2.0 with Runtime Library Exception) +
+  2 generated MIG stubs + `glue.c` + `mach_stub.c` at Release `-O2`, with `DISPATCH_ALLOCATOR=0`
+  and `USE_LIBDISPATCH_INIT_CONSTRUCTOR=1`, filters `xcodeconfig/libdispatch.aliases` to defined
+  symbols, enforces anchored `-MD` zero-`.sdk/` checks, and verifies `nm -u` resolves 100% against
+  private `libSystem.tbd`.
+- `compile_probe.sh`: compiles 20/20 core sources + 2/2 MIG stubs at `-O2`, checks zero `.sdk/`
+  leaks, reports `missing_external` vs `libSystem.tbd` + `libc++abi` + `libc++.1`, and runs the
+  `config/config_ac.h` removal mutation probe (`SUMMARY: ok=0 fail=20 total=20`).
 
-Note on flags: `-DDARLING` unlocks upstream's own `dispatch_pthread_root_queue_observer_hooks_s`
-ordering in `src/queue_internal.h:460`; `-Wno-int-conversion` works around Clang 17 rejecting
-upstream `src/shims/tsd.h:332` passing `(uintptr_t)pthread_self()` (via line 321 macro) to `pthread_mach_thread_np`.
+## Why `HAVE_MACH=1` + `DISPATCH_ALLOCATOR=0`
 
-## Results (`compile_probe.sh`, Release `-O2`, zero `.sdk/` leaks)
+Upstream `src/queue.c:7269` contains `#error "runloop support not implemented on this platform"`
+when `TARGET_OS_MAC=1` and `HAVE_MACH=0`, and `src/shims/mach.h` typedefs collide with our
+`mach/` headers. Using `HAVE_MACH=1` with `DISPATCH_ALLOCATOR=0` (avoiding `mach_vm_map`) and
+`mach_stub.c` compiles 20/20 core sources with zero upstream patches and zero edits to
+`libSystem.B.dylib`.
 
-- **Compiled cleanly: 16/20 core sources + 2/2 generated MIG stubs = 18 objects**
-  (`318` defined symbols, `280` undefined total, `145` missing after subtracting
-  the `1100` `libSystem`/`libc++abi`/`libc++.1` exports):
-  - `OK` core (16): `src/allocator.c`, `src/apply.c`, `src/benchmark.c`, `src/event/event.c`,
-    `src/event/event_kevent.c`, `src/event/workqueue.c`, `src/io.c`, `src/once.c`, `src/queue.c`,
-    `src/semaphore.c`, `src/shims.c`, `src/shims/lock.c`, `src/shims/yield.c`, `src/source.c`,
-    `src/time.c`, `src/transform.c`.
-  - `OK` MIG (2): `mig/protocolUser.c`, `mig/protocolServer.c`.
-  - Remaining `FAIL` (4, first error shown): `src/block.cpp` (C++
-    `pthread_mach_thread_np(uintptr_t)`), `src/data.c` & `src/object.c` (ObjC vtable
-    macros), `src/init.c` (ObjC vtable `_os_obj_xref_dispose`).
-- **True external symbol gap across the 18 compiled objects: 49 symbols** (the other
-  96 of 145 are intra-`libdispatch` references, including 12 `__OS_dispatch_*_vtable`
-  symbols):
-  - Blocks runtime (4): `__Block_object_assign`, `__Block_object_dispose`,
-    `__Block_release`, `__NSConcreteStackBlock`.
-  - Compiler runtime (1): `___udivti3`.
-  - Optional workgroup/voucher SPI (5; the 3 `_voucher_*` are defined in
-    `src/voucher.c`, outside the 20 core `SRCS`): `__os_workgroup_key`,
-    `__os_workgroup_tsd_cleanup`, `__voucher_activity_debug_channel_init`,
-    `__voucher_init`, `__voucher_thread_cleanup`.
-  - `libSystem` / Mach / ulock / pthread / POSIX (39): `_NDR_record`, `___ulock_wait`,
-    `___ulock_wake`, `__pthread_workloop_destroy`, `_clock_gettime_nsec_np`,
-    `_guarded_close_np`, `_guarded_kqueue_np`, `_guarded_open_np`,
-    `_host_get_special_port`, `_host_request_notification`, `_kevent_qos`,
-    `_mach_absolute_time`, `_mach_continuous_time`, `_mach_get_times`,
-    `_mach_msg_destroy`, `_mach_port_request_notification`, `_mach_timebase_info`,
-    `_mach_vm_map`, `_madvise`, `_malloc_engaged_nano`, `_posix_memalign`,
-    `_pthread_attr_getschedparam`, `_pthread_attr_getschedpolicy`,
-    `_pthread_attr_setschedparam`, `_pthread_get_stackaddr_np`,
-    `_pthread_qos_max_parallelism`, `_pthread_setschedparam`, `_pthread_sigmask`,
-    `_rand`, `_semaphore_create`, `_semaphore_destroy`, `_semaphore_signal`,
-    `_semaphore_timedwait`, `_semaphore_wait`, `_sigsuspend`, `_sleep`,
-    `_sysctlbyname`, `_thread_switch`, `_vm_page_size`.
+## Known gap (`libSystem` / `src/mach.c`)
 
-## Reproducing
-
-```sh
-EXT=build-macos/userland-probe/ext \
-    CXX_OUT=build-macos/cxx/out CXX_EXT=build-macos/dyld/ext \
-    src/startup/mldr/macos/libdispatch/compile_probe.sh
-```
+- `src/startup/mldr/macos/libsystem/libsystem_mach.c:63`: `mach_absolute_time()` currently returns
+  raw `cntvct_el0` instead of sleep-offset-adjusted uptime ticks (`CLOCK_UPTIME_RAW`). As a result,
+  `EVFILT_TIMER` with `NOTE_ABSOLUTE | NOTE_MACHTIME` (`dispatch_time(DISPATCH_TIME_NOW, ...)`)
+  schedules `host_sleep_time` in the future. `dispatch_walltime` uses
+  `NOTE_NSECONDS | NOTE_MACH_CONTINUOUS_TIME` (`mach_continuous_time()` matches `cntvct_el0`) and
+  fires normally.
+- Remaining unimplemented `src/mach.c` / `libSystem` symbols for full `HAVE_MACH=1` without
+  `mach_stub.c`: the 16 `src/mach.c` symbols and 7 Mach APIs listed above, plus `mach_vm_map` if
+  `DISPATCH_ALLOCATOR=1` is re-enabled.
+- `compile_probe.sh` (`22` objects, `475` defined, `371` undefined total, `40` missing external
+  before `src/voucher.c`, `BlocksRuntime`, `glue.c`, and `mach_stub.c`).
+- `build.sh` (`94` imports, `539` exports, `0` hidden Mach fallbacks or `___udivti3` exported, `nm -u` 100%
+  satisfied by `libSystem.B.dylib`'s `301` exports).
