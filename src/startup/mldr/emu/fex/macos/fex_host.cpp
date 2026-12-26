@@ -156,6 +156,8 @@ struct StartState { uint64_t sp, argc, argv, envp, apple; } g_start;
 std::vector<uint32_t> g_init_fns32;
 uint64_t g_init_entry32;
 uint64_t g_init_sp32;
+std::vector<uint64_t> g_init_fns64;
+uint64_t g_init_entry64;
 uint64_t g_blocks; // block compilations the JIT ran
 uint64_t g_syscalls;
 
@@ -442,7 +444,7 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
     if ((err = guest_sys_path(&g_sys, a0, path, sizeof path))) break;
     if (!a2) {
       n = readlink(path, nullptr, 0);
-    } else if (!guest_ok(a1, a2, GMEM_PROT_WRITE)) {
+    } else if (!a1 || !in_window(a1, a2) || !guest_ok(a1, a2, GMEM_PROT_WRITE)) {
       err = EFAULT;
       break;
     } else {
@@ -460,6 +462,10 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
       err = EBADF;
       break;
     }
+    if (guest_sys_shares_stdio(&g_sys, fdarg(a0))) {
+      err = EBADF;
+      break;
+    }
     if (ftruncate(fd, static_cast<off_t>(a1)) != 0) err = errno;
     break;
   case kSysIssetugid:
@@ -471,7 +477,7 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
       break;
     }
     if (!a1) break;
-    if (!guest_ok(a0, a1, GMEM_PROT_WRITE)) {
+    if (!a0 || !in_window(a0, a1) || !guest_ok(a0, a1, GMEM_PROT_WRITE)) {
       err = EFAULT;
       break;
     }
@@ -569,7 +575,7 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
       memcpy(out + 16, t.c_cc, 20);
       put32(36, t.c_ispeed);
       put32(40, t.c_ospeed);
-      if (!guest_ok(a2, sizeof out, GMEM_PROT_WRITE)) err = EFAULT;
+      if (!a2 || !in_window(a2, sizeof out) || !guest_ok(a2, sizeof out, GMEM_PROT_WRITE)) err = EFAULT;
       else { GuestMemAccess ma(a2, sizeof out); memcpy(guest_ptr(a2, sizeof out), out, sizeof out); }
       break;
     }
@@ -579,7 +585,7 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
         err = errno;
         break;
       }
-      if (!guest_ok(a2, sizeof t, GMEM_PROT_WRITE)) err = EFAULT;
+      if (!a2 || !in_window(a2, sizeof t) || !guest_ok(a2, sizeof t, GMEM_PROT_WRITE)) err = EFAULT;
       else { GuestMemAccess ma(a2, sizeof t); memcpy(guest_ptr(a2, sizeof t), &t, sizeof t); }
       break;
     }
@@ -655,7 +661,7 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
     }
     const uint64_t elem_sz = g_is32 ? 8 : 16;
     const uint64_t arr_sz = static_cast<uint64_t>(iovcnt) * elem_sz;
-    if (!guest_ok(a1, arr_sz, GMEM_PROT_READ)) {
+    if (!a1 || !in_window(a1, arr_sz) || !guest_ok(a1, arr_sz, GMEM_PROT_READ)) {
       err = EFAULT;
       break;
     }
@@ -695,7 +701,7 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
         iov[static_cast<size_t>(idx)] = {nullptr, 0};
         continue;
       }
-      if (!guest_ok(base, len, prot)) {
+      if (!base || !in_window(base, len) || !guest_ok(base, len, prot)) {
         err = EFAULT;
         break;
       }
@@ -713,7 +719,7 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
   }
   case kSysGetrusage: {
     const uint64_t rusize = g_is32 ? kRu32Size : sizeof(struct rusage);
-    if (!guest_ok(a1, rusize, GMEM_PROT_WRITE)) {
+    if (!a1 || !in_window(a1, rusize) || !guest_ok(a1, rusize, GMEM_PROT_WRITE)) {
       err = EFAULT;
       break;
     }
@@ -757,7 +763,7 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
     const struct timeval* tvp = nullptr;
     if (a1) {
       const uint64_t tvsz = g_is32 ? 8 : 16;
-      if (!guest_ok(a1, 2 * tvsz, GMEM_PROT_READ) || !get_timeval(a1, &tv[0]) || !get_timeval(a1 + tvsz, &tv[1])) {
+      if (!in_window(a1, 2 * tvsz) || !guest_ok(a1, 2 * tvsz, GMEM_PROT_READ) || !get_timeval(a1, &tv[0]) || !get_timeval(a1 + tvsz, &tv[1])) {
         err = EFAULT;
         break;
       }
@@ -767,7 +773,7 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
     break;
   }
   case kSysGetrlimit: {
-    if (!guest_ok(a1, sizeof(struct rlimit), GMEM_PROT_WRITE)) {
+    if (!a1 || !in_window(a1, sizeof(struct rlimit)) || !guest_ok(a1, sizeof(struct rlimit), GMEM_PROT_WRITE)) {
       err = EFAULT;
       break;
     }
@@ -1685,9 +1691,92 @@ void collect_mod_init_funcs32(const macho_image& img, std::vector<uint32_t>& out
   }
 }
 
+// Collect rebased S_MOD_INIT_FUNC_POINTERS (0x9) or S_INIT_FUNC_OFFSETS (0x16) entries from a mapped x86_64 Mach-O image.
+void collect_mod_init_funcs64(const macho_image& img, std::vector<uint64_t>& out) {
+  const macho_seg* hdr_seg = nullptr;
+  for (int i = 0; i < img.nsegs; ++i) {
+    if (img.segs[i].mapped && img.segs[i].fileoff == 0 && img.segs[i].filesize >= 32) {
+      hdr_seg = &img.segs[i];
+      break;
+    }
+  }
+  if (!hdr_seg) return;
+  uint32_t hdr_top[8] = {};
+  if (hdr_seg->vmsize < sizeof hdr_top || !guest_ok(hdr_seg->vmaddr, sizeof hdr_top, GMEM_PROT_READ))
+    die("Mach-O header segment not readable");
+  {
+    GuestMemAccess ma(hdr_seg->vmaddr, sizeof hdr_top);
+    memcpy(hdr_top, guest_ptr(hdr_seg->vmaddr, sizeof hdr_top), sizeof hdr_top);
+  }
+  if (hdr_top[0] != 0xfeedfacfu) return;
+  const uint32_t ncmds = hdr_top[4], sizeofcmds = hdr_top[5];
+  if (sizeofcmds > hdr_seg->filesize - sizeof hdr_top || sizeofcmds > hdr_seg->vmsize - sizeof hdr_top)
+    die("Mach-O load commands exceed header segment");
+  std::vector<uint8_t> cmds(sizeofcmds);
+  if (sizeofcmds) {
+    if (!guest_ok(hdr_seg->vmaddr + sizeof hdr_top, sizeofcmds, GMEM_PROT_READ))
+      die("Mach-O load commands not readable");
+    GuestMemAccess ma(hdr_seg->vmaddr + sizeof hdr_top, sizeofcmds);
+    memcpy(cmds.data(), guest_ptr(hdr_seg->vmaddr + sizeof hdr_top, sizeofcmds), sizeofcmds);
+  }
+  uint32_t off = 0;
+  for (uint32_t i = 0; i < ncmds; ++i) {
+    if (off + 8 > sizeofcmds) die("truncated Mach-O load command");
+    uint32_t cmd = 0, cmdsize = 0;
+    memcpy(&cmd, cmds.data() + off, 4);
+    memcpy(&cmdsize, cmds.data() + off + 4, 4);
+    if (cmdsize < 8 || cmdsize > sizeofcmds - off) die("bad Mach-O cmdsize");
+    if (cmd == 0x19 && cmdsize >= 72) { // LC_SEGMENT_64
+      uint32_t nsects = 0;
+      memcpy(&nsects, cmds.data() + off + 64, 4);
+      if (nsects > (cmdsize - 72) / 80) die("bad LC_SEGMENT_64 nsects");
+      for (uint32_t k = 0; k < nsects; ++k) {
+        const uint8_t* sect = cmds.data() + off + 72 + k * 80;
+        uint64_t saddr = 0, ssize = 0;
+        uint32_t sflags = 0;
+        memcpy(&saddr, sect + 32, 8);
+        memcpy(&ssize, sect + 40, 8);
+        memcpy(&sflags, sect + 64, 4);
+        const uint32_t stype = sflags & 0xffu;
+        if (stype != 0x9u && stype != 0x16u) continue; // S_MOD_INIT_FUNC_POINTERS / S_INIT_FUNC_OFFSETS
+        const uint64_t esz = stype == 0x9u ? 8u : 4u;
+        if ((ssize & (esz - 1)) != 0) die("__mod_init_func size not aligned");
+        if (saddr > UINT64_MAX - img.slide) die("__mod_init_func address overflow");
+        const uint64_t base_addr = saddr + img.slide;
+        if (!in_window(base_addr, ssize)) die("__mod_init_func outside guest window");
+        for (uint64_t pos = 0; pos < ssize; pos += esz) {
+          const uint64_t slot = base_addr + pos;
+          if (!guest_ok(slot, esz, GMEM_PROT_READ)) die("__mod_init_func slot not readable");
+          uint64_t fn = 0;
+          if (stype == 0x9u) {
+            GuestMemAccess ma(slot, 8);
+            memcpy(&fn, guest_ptr(slot, 8), 8);
+          } else {
+            uint32_t rel = 0;
+            GuestMemAccess ma(slot, 4);
+            memcpy(&rel, guest_ptr(slot, 4), 4);
+            fn = hdr_seg->vmaddr + rel;
+          }
+          bool exec_ok = false;
+          for (int si = 0; si < img.nsegs; ++si) {
+            const auto& s = img.segs[si];
+            if (s.mapped && (s.prot & 4) && fn >= s.vmaddr && fn < s.vmaddr + s.vmsize) {
+              exec_ok = true;
+              break;
+            }
+          }
+          if (!exec_ok) die("__mod_init_func entry 0x%llx not inside an executable segment", (unsigned long long)fn);
+          out.push_back(fn);
+        }
+      }
+    }
+    off += cmdsize;
+  }
+}
+
 // Return address for main: exit(eax). x86_64: mov edi,eax; mov eax,0x2000001; syscall; ud2.
 // i386: push eax; push eax (the dummy return slot); mov eax,1; int 0x80; ud2 (public encodings).
-// When an i386 Mach-O has __mod_init_func entries, offset 0x100 holds a cdecl init trampoline that calls each
+// When a Mach-O has __mod_init_func entries, offset 0x100 holds an init trampoline that calls each
 // constructor with (argc, argv, envp, apple) and then jumps to img_entry with g_start.sp restored.
 void map_glue(uint64_t img_entry) {
   static const uint8_t code64[] = {0x89, 0xc7, 0xb8, 0x01, 0x00, 0x00, 0x02, 0x0f, 0x05, 0x0f, 0x0b};
@@ -1734,6 +1823,41 @@ void map_glue(uint64_t img_entry) {
     memcpy(g_win + glue + kTrampOff, tramp.data(), tramp.size());
     g_init_entry32 = glue + kTrampOff;
     g_init_sp32 = g_start.sp - 12;
+  } else if (!g_is32 && !g_init_fns64.empty()) {
+    // Entry rsp is g_start.sp (8 mod 16). sub rsp, 40 aligns rsp to 0 mod 16 before every call rax.
+    constexpr uint64_t kTrampOff = 0x100;
+    std::vector<uint8_t> tramp;
+    auto emit = [&](std::initializer_list<uint8_t> bytes) { tramp.insert(tramp.end(), bytes); };
+    auto emit_u64 = [&](uint64_t v) {
+      const size_t at = tramp.size();
+      tramp.resize(at + 8);
+      memcpy(tramp.data() + at, &v, 8);
+    };
+    emit({0x48, 0x83, 0xec, 0x28});             // sub rsp, 40
+    emit({0x48, 0x89, 0x3c, 0x24});             // mov [rsp+0], rdi
+    emit({0x48, 0x89, 0x74, 0x24, 0x08});       // mov [rsp+8], rsi
+    emit({0x48, 0x89, 0x54, 0x24, 0x10});       // mov [rsp+16], rdx
+    emit({0x48, 0x89, 0x4c, 0x24, 0x18});       // mov [rsp+24], rcx
+    for (uint64_t fn : g_init_fns64) {
+      emit({0x48, 0x8b, 0x3c, 0x24});           // mov rdi, [rsp+0]
+      emit({0x48, 0x8b, 0x74, 0x24, 0x08});     // mov rsi, [rsp+8]
+      emit({0x48, 0x8b, 0x54, 0x24, 0x10});     // mov rdx, [rsp+16]
+      emit({0x48, 0x8b, 0x4c, 0x24, 0x18});     // mov rcx, [rsp+24]
+      emit({0x48, 0xb8});                       // movabs rax, fn
+      emit_u64(fn);
+      emit({0xff, 0xd0});                       // call rax
+    }
+    emit({0x48, 0x8b, 0x3c, 0x24});             // mov rdi, [rsp+0]
+    emit({0x48, 0x8b, 0x74, 0x24, 0x08});       // mov rsi, [rsp+8]
+    emit({0x48, 0x8b, 0x54, 0x24, 0x10});       // mov rdx, [rsp+16]
+    emit({0x48, 0x8b, 0x4c, 0x24, 0x18});       // mov rcx, [rsp+24]
+    emit({0x48, 0x83, 0xc4, 0x28});             // add rsp, 40
+    emit({0x48, 0xb8});                         // movabs rax, img_entry
+    emit_u64(img_entry);
+    emit({0xff, 0xe0});                         // jmp rax
+    if (kTrampOff + tramp.size() > GMEM_PAGE) die("too many __mod_init_func entries (%zu)", g_init_fns64.size());
+    memcpy(g_win + glue + kTrampOff, tramp.data(), tramp.size());
+    g_init_entry64 = glue + kTrampOff;
   }
   if (gmem_protect(reinterpret_cast<uint64_t>(g_win) + glue, GMEM_PAGE, GMEM_PROT_READ) < 0) die("protect start glue failed");
 }
@@ -1808,6 +1932,7 @@ size_t load_dylib(const macho_arch* arch, uint64_t base, const char* guest, cons
   load_image_deps(arch, base, g_loaded[idx], my_deps, &nmy_deps);
   binder_link(&g_loaded[idx], my_deps, nmy_deps);
   if (g_is32) collect_mod_init_funcs32(g_loaded[idx], g_init_fns32);
+  else collect_mod_init_funcs64(g_loaded[idx], g_init_fns64);
   g_loading[idx] = 2;
   report_span(strcmp(guest, "/usr/lib/libSystem.B.dylib") == 0 ? "libsystem" : guest, g_loaded[idx]);
   return idx;
@@ -1859,11 +1984,16 @@ uint64_t load_macho(const char* path) {
   g_sys.die_fn = die;
   g_nloaded = 0;
   g_init_fns32.clear();
+  g_init_entry32 = 0;
+  g_init_sp32 = 0;
+  g_init_fns64.clear();
+  g_init_entry64 = 0;
   macho_map_image_as(arch, base, path, &img);
   load_image_deps(arch, base, img, lib_ptrs, &nlibs);
   binder_link(&img, lib_ptrs, nlibs);
   report_span("exe", img);
   if (g_is32) collect_mod_init_funcs32(img, g_init_fns32);
+  else collect_mod_init_funcs64(img, g_init_fns64);
   const uint64_t lo = g_is32 ? kStack32Lo : kStack64Lo, hi = g_is32 ? kStack32Hi : kStack64Hi;
   r = gmem_map(base + lo, hi - lo, GMEM_PROT_READ | GMEM_PROT_WRITE, GMEM_MAP_PRIVATE | GMEM_MAP_ANON, -1, 0);
   if (r < 0) die("map stack failed (%ld)", r);
@@ -1871,7 +2001,7 @@ uint64_t load_macho(const char* path) {
   map_glue(img.entry);
   if (gmem_set_strict(1) < 0) die("gmem_set_strict failed");
   fprintf(stderr, "fex_host: window 0x%llx\n", (unsigned long long)base);
-  return (g_is32 && g_init_entry32) ? g_init_entry32 : img.entry;
+  return (g_is32 && g_init_entry32) ? g_init_entry32 : (!g_is32 && g_init_entry64) ? g_init_entry64 : img.entry;
 }
 
 } // namespace
