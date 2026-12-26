@@ -68,6 +68,18 @@ static NSInteger integerDefault(Class trait)
 	return [trait respondsToSelector:@selector(defaultValue)] ? [(Class<UINSIntegerTraitDefinition>)trait defaultValue] : 0;
 }
 
+BOOL _UIKitTraitValueIsDefault(Class trait, id value)
+{
+	if (![trait respondsToSelector:@selector(defaultValue)])
+		return NO;
+	if ([trait conformsToProtocol:@protocol(UINSIntegerTraitDefinition)])
+		return [value integerValue] == [(Class<UINSIntegerTraitDefinition>)trait defaultValue];
+	if ([trait conformsToProtocol:@protocol(UICGFloatTraitDefinition)])
+		return [value doubleValue] == [(Class<UICGFloatTraitDefinition>)trait defaultValue];
+	return [trait conformsToProtocol:@protocol(UIObjectTraitDefinition)]
+	    && [value isEqual:[(Class<UIObjectTraitDefinition>)trait defaultValue]];
+}
+
 @implementation UITraitCollection (UIKitCoreTraits)
 
 - (id)_valueForTrait:(Class)trait
@@ -111,6 +123,8 @@ static NSInteger integerDefault(Class trait)
 	}
 }
 
+- (UITraitCollection *)darlingTraitsWithoutTrait:(Class)trait { return [self _traitsReplacingValue:nil forTrait:trait]; }
+
 - (NSInteger)valueForNSIntegerTrait:(UINSIntegerTrait)trait
 {
 	NSNumber *value = [self _valueForTrait:trait];
@@ -137,9 +151,7 @@ static NSInteger integerDefault(Class trait)
 	- (type)getter { return (type)[self valueForNSIntegerTrait:(UINSIntegerTrait)[cls class]]; } \
 	+ (UITraitCollection *)factory:(type)value \
 	{ \
-		UITraitCollection *traits = [[UITraitCollection alloc] init]; \
-		[traits _setValue:@((NSInteger)value) forTrait:[cls class]]; \
-		return traits; \
+		return [self traitCollectionWithNSIntegerValue:value forTrait:(UINSIntegerTrait)[cls class]]; \
 	}
 
 NAMED_INTEGER(UIForceTouchCapability, forceTouchCapability, traitCollectionWithForceTouchCapability, UITraitForceTouchCapability)
@@ -201,7 +213,7 @@ NAMED_INTEGER(UITabAccessoryEnvironment, tabAccessoryEnvironment, traitCollectio
 {
 	UITraitCollection *traits = [self _mutableTraits];
 	[traits _setValue:value forTrait:trait];
-	return traits;
+	return [traits _mutableTraits];
 }
 
 + (UITraitCollection *)traitCollectionWithCGFloatValue:(CGFloat)value forTrait:(UICGFloatTrait)trait

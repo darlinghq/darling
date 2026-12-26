@@ -47,6 +47,10 @@
 - (void)_setValue:(nullable id)value forTrait:(Class)trait;
 @end
 
+/* Whether the value of a trait outside the core ones is its default. */
+__attribute__((visibility("hidden")))
+BOOL _UIKitTraitValueIsDefault(Class trait, id value);
+
 /* The mutable traits handed to mutation blocks and kept as overrides. */
 @interface DarlingUIMutableTraits : NSObject <UITraitOverrides> {
 	@public
