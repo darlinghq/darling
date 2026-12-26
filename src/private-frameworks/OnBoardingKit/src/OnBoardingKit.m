@@ -93,6 +93,33 @@ NSString* const OBPrivacyiTunesStoreIdentifier     = @"com.apple.iTunesStore";
 /* ---- Controllers -------------------------------------------------------------- */
 
 @implementation OBTemplateContainerViewController
+{
+	NSString* _firstButtonTitle;
+	NSString* _secondButtonTitle;
+	NSString* _linkButtonTitle;
+}
+
+- (instancetype)initWithFirstButtonTitle:(NSString*)firstButtonTitle
+                       secondButtonTitle:(NSString*)secondButtonTitle
+                         linkButtonTitle:(NSString*)linkButtonTitle
+{
+	if ((self = [super initWithNibName:nil bundle:nil]))
+	{
+		_firstButtonTitle = [firstButtonTitle copy];
+		_secondButtonTitle = [secondButtonTitle copy];
+		_linkButtonTitle = [linkButtonTitle copy];
+	}
+	return self;
+}
+
+- (void)dealloc
+{
+	[_firstButtonTitle release];
+	[_secondButtonTitle release];
+	[_linkButtonTitle release];
+	[super dealloc];
+}
+
 - (void)setBullets:(NSArray*)bullets
 {
 	(void)bullets;
