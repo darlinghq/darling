@@ -1,15 +1,17 @@
-// CFLAGS: -fno-objc-arc -framework Foundation -framework CoreFoundation -F/System/Library/PrivateFrameworks -framework CacheDelete
+// CFLAGS: -fno-objc-arc -framework Foundation -framework CoreFoundation
 // Behavior observed via clean-room black-box probes (in6-probe4-20261226, in6-probe5-20261226) on macOS 26.
-#import <CacheDelete/CacheDelete.h>
 #import <Foundation/Foundation.h>
 #include <CoreFoundation/CoreFoundation.h>
+#include <dlfcn.h>
 #include <stdio.h>
 
-static int check_bad_volume(const char *label, CFDictionaryRef input, NSString *expectedErr)
+typedef CFDictionaryRef (*CopyPurgeableFn)(CFDictionaryRef);
+
+static int check_bad_volume(CopyPurgeableFn fn, const char *label, CFDictionaryRef input, NSString *expectedErr)
 {
     CFDictionaryRef res = NULL;
     @autoreleasepool {
-        res = CacheDeleteCopyPurgeableSpaceWithInfo(input);
+        res = fn(input);
     }
     if (!res) {
         fprintf(stderr, "FAIL: %s returned NULL\n", label);
@@ -32,12 +34,11 @@ static int check_bad_volume(const char *label, CFDictionaryRef input, NSString *
     return 0;
 }
 
-static int check_valid_volume(const char *label, NSString *path)
+static int check_valid_volume(CopyPurgeableFn fn, const char *label, NSString *path)
 {
     CFDictionaryRef res = NULL;
     @autoreleasepool {
-        res = CacheDeleteCopyPurgeableSpaceWithInfo(
-            (CFDictionaryRef)@{@"CACHE_DELETE_VOLUME": path});
+        res = fn((CFDictionaryRef)@{@"CACHE_DELETE_VOLUME": path});
     }
     if (!res) {
         fprintf(stderr, "FAIL: %s returned NULL\n", label);
@@ -70,16 +71,30 @@ static int check_valid_volume(const char *label, NSString *path)
 int main(void)
 {
     @autoreleasepool {
+        void *lib = dlopen("/System/Library/PrivateFrameworks/CacheDelete.framework/CacheDelete", RTLD_NOW);
+        if (!lib) {
+            const char *err = dlerror();
+            fprintf(stderr, "FAIL: dlopen CacheDelete failed: %s\n", err ? err : "<unknown>");
+            return 1;
+        }
+        dlerror();
+        CopyPurgeableFn fn = (CopyPurgeableFn)dlsym(lib, "CacheDeleteCopyPurgeableSpaceWithInfo");
+        if (!fn) {
+            const char *err = dlerror();
+            fprintf(stderr, "FAIL: dlsym failed for CacheDeleteCopyPurgeableSpaceWithInfo: %s\n", err ? err : "<unknown>");
+            return 1;
+        }
+
         int fails = 0;
-        fails += check_bad_volume("NULL", NULL, @"Bad volume: (null)");
-        fails += check_bad_volume("nonexistent",
+        fails += check_bad_volume(fn, "NULL", NULL, @"Bad volume: (null)");
+        fails += check_bad_volume(fn, "nonexistent",
                                   (CFDictionaryRef)@{@"CACHE_DELETE_VOLUME": @"/nonexistent-cachedelete-probe"},
                                   @"Bad volume: /nonexistent-cachedelete-probe");
-        fails += check_bad_volume("non-dict",
+        fails += check_bad_volume(fn, "non-dict",
                                   (CFDictionaryRef)CFSTR("/tmp"),
                                   @"Bad volume: (null)");
-        fails += check_valid_volume("/tmp", @"/tmp");
-        fails += check_valid_volume("/", @"/");
+        fails += check_valid_volume(fn, "/tmp", @"/tmp");
+        fails += check_valid_volume(fn, "/", @"/");
 
         if (fails != 0)
             return 1;

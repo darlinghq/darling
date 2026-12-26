@@ -1,10 +1,12 @@
-// CFLAGS: -fno-objc-arc -framework Foundation -framework CoreFoundation -F/System/Library/PrivateFrameworks -framework CacheDelete
+// CFLAGS: -fno-objc-arc -framework Foundation -framework CoreFoundation
 // Behavior observed via clean-room black-box probes (in6-probe5-20261226, in6-probe6-20261226) on macOS 26.
-#import <CacheDelete/CacheDelete.h>
 #import <Foundation/Foundation.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <dispatch/dispatch.h>
+#include <dlfcn.h>
 #include <stdio.h>
+
+typedef CFStringRef (*PurgeSpaceFn)(CFDictionaryRef, void (^)(CFDictionaryRef));
 
 @interface PurgeCallbackBox : NSObject {
     dispatch_semaphore_t _sem;
@@ -116,11 +118,11 @@ static int validate_token(CFStringRef tok, const char *label)
     return 0;
 }
 
-static int check_null_completion(void)
+static int check_null_completion(PurgeSpaceFn fn)
 {
     CFStringRef tok = NULL;
     @autoreleasepool {
-        tok = CacheDeletePurgeSpaceWithInfo(NULL, NULL);
+        tok = fn(NULL, NULL);
     }
     int fail = validate_token(tok, "NULL-no-block");
     if (tok)
@@ -128,7 +130,7 @@ static int check_null_completion(void)
     return fail;
 }
 
-static int check_invalid_call(const char *label, CFDictionaryRef options, NSString *expectedErr, CFStringRef *outTok)
+static int check_invalid_call(PurgeSpaceFn fn, const char *label, CFDictionaryRef options, NSString *expectedErr, CFStringRef *outTok)
 {
     PurgeCallbackBox *box = [[PurgeCallbackBox alloc] init];
     if (!box) {
@@ -137,7 +139,7 @@ static int check_invalid_call(const char *label, CFDictionaryRef options, NSStri
     }
     CFStringRef tok = NULL;
     @autoreleasepool {
-        tok = CacheDeletePurgeSpaceWithInfo(options, ^(CFDictionaryRef result) {
+        tok = fn(options, ^(CFDictionaryRef result) {
             [box record:result];
         });
     }
@@ -155,19 +157,33 @@ static int check_invalid_call(const char *label, CFDictionaryRef options, NSStri
 int main(void)
 {
     @autoreleasepool {
+        void *lib = dlopen("/System/Library/PrivateFrameworks/CacheDelete.framework/CacheDelete", RTLD_NOW);
+        if (!lib) {
+            const char *err = dlerror();
+            fprintf(stderr, "FAIL: dlopen CacheDelete failed: %s\n", err ? err : "<unknown>");
+            return 1;
+        }
+        dlerror();
+        PurgeSpaceFn fn = (PurgeSpaceFn)dlsym(lib, "CacheDeletePurgeSpaceWithInfo");
+        if (!fn) {
+            const char *err = dlerror();
+            fprintf(stderr, "FAIL: dlsym failed for CacheDeletePurgeSpaceWithInfo: %s\n", err ? err : "<unknown>");
+            return 1;
+        }
+
         int fails = 0;
         CFStringRef tok1 = NULL;
         CFStringRef tok2 = NULL;
 
-        fails += check_null_completion();
-        fails += check_invalid_call("NULL-with-block", NULL, @"Bad volume: (null)", &tok1);
+        fails += check_null_completion(fn);
+        fails += check_invalid_call(fn, "NULL-with-block", NULL, @"Bad volume: (null)", &tok1);
         /* Only pass nonexistent or invalid volume values, never a writable path. */
-        fails += check_invalid_call("nonexistent",
+        fails += check_invalid_call(fn, "nonexistent",
                                     (CFDictionaryRef)@{@"CACHE_DELETE_VOLUME": @"/nonexistent-probe-vol",
                                                        @"CACHE_DELETE_AMOUNT": @0},
                                     @"Bad volume: /nonexistent-probe-vol",
                                     &tok2);
-        fails += check_invalid_call("non-dict",
+        fails += check_invalid_call(fn, "non-dict",
                                     (CFDictionaryRef)CFSTR("not-a-dict"),
                                     @"Bad volume: (null)",
                                     NULL);
