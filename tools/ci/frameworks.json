@@ -380,6 +380,7 @@
   "pfw-ShazamKitUI": {"dirs": ["src/private-frameworks/ShazamKitUI"], "deps": ["fw-ShazamKit"]},
   "pfw-SidecarCore": {"dirs": ["src/private-frameworks/SidecarCore"], "deps": []},
   "pfw-SiriUtilities": {"dirs": ["src/private-frameworks/SiriUtilities"], "deps": []},
+  "pfw-SidecarUI": {"dirs": ["src/private-frameworks/SidecarUI"], "deps": ["gui-cluster"]},
   "pfw-SkyLight": {"dirs": ["src/private-frameworks/SkyLight"], "deps": ["gui-cluster"]},
   "pfw-SnippetKit": {"dirs": ["src/private-frameworks/SnippetKit"], "deps": []},
   "pfw-SnippetUI": {"dirs": ["src/private-frameworks/SnippetUI"], "deps": []},
