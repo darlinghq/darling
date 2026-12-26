@@ -418,6 +418,7 @@
   "pfw-Suggestions": {"dirs": ["src/private-frameworks/Suggestions"], "deps": []},
   "pfw-Symbolication": {"dirs": ["src/private-frameworks/Symbolication"], "deps": []},
   "pfw-SymptomShared": {"dirs": ["src/private-frameworks/SymptomShared"], "deps": []},
+  "pfw-Synapse": {"dirs": ["src/private-frameworks/Synapse"], "deps": []},
   "pfw-SyncedDefaults": {"dirs": ["src/private-frameworks/SyncedDefaults"], "deps": []},
   "pfw-SystemAdministration": {"dirs": ["src/private-frameworks/SystemAdministration"], "deps": []},
   "pfw-SystemPolicy": {"dirs": ["src/private-frameworks/SystemPolicy"], "deps": []},
