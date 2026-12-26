@@ -51,6 +51,19 @@
     return self;
 }
 
+// A PDF view is archived without it, and makes a new one with its next document. NSScrollView cannot be encoded here.
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+    (void)coder;
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+    (void)coder;
+    // an empty one, which the PDF view takes out again
+    return [super initWithFrame:NSZeroRect];
+}
+
 - (void)darlingShowInBounds:(NSRect)bounds scale:(CGFloat)scale topLeft:(NSPoint)topLeft
 {
     if (!NSEqualRects([self frame], bounds))

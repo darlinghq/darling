@@ -125,8 +125,9 @@ int main(void)
         [view setDocument:document];
         CHECK(view->setCalls == 1 && documentN == 3);
 
-        // documentView: none without a document, then the same PDFDocumentView in a scroll view inside the view. With the
-        // default page breaks and two pages of 200x300 it is 208x619, at any scale.
+        // documentView: none without a document, then the same PDFDocumentView inside the view. With the default page breaks
+        // it is 208 points wide for two 200 point pages. Darling only: its height of 619 for them, and the scroll view
+        // that holds it (GUESS until measured).
         CountingPDFView *fresh = [[[CountingPDFView alloc] initWithFrame:NSMakeRect(0, 0, 400, 500)] autorelease];
         CHECK([fresh documentView] == nil);
         [fresh setDocument:document];

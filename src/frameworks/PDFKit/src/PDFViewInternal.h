@@ -40,7 +40,7 @@ struct DarlingPDFViewState {
 };
 
 // Raised when a page is turned or a document unlocked, which a view does not have to be told to redisplay.
-extern unsigned DarlingPDFGeometryGeneration;
+extern unsigned DarlingPDFGeometryGeneration __attribute__((visibility("hidden")));
 
 // PDFViewGeometry.m; all at scale 1.
 @interface PDFView (DarlingGeometry)
