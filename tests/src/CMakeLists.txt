@@ -190,6 +190,23 @@ if (TARGET CSExattrCrypto)
 	endforeach()
 endif()
 
+# AutoLoop minimal stub
+if (TARGET AutoLoop)
+	foreach (arch IN ITEMS x86_64 arm64)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target autoloop_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch}
+			SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/autoloop.c)
+		target_compile_options(${target} PRIVATE -std=c11)
+		target_link_libraries(${target} CoreFoundation)
+		add_dependencies(${target} AutoLoop)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
 # ChunkingLibrary minimal stub
 if (TARGET ChunkingLibrary)
 	foreach (arch IN ITEMS x86_64 i386 arm64)
@@ -232,6 +249,22 @@ if (TARGET SidecarCore)
 		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/sidecarcore.m)
 		add_dependencies(${target} SidecarCore)
 		target_link_libraries(${target} objc Foundation)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# SidecarUI minimal stub (64-bit only)
+if (TARGET SidecarUI)
+	foreach (arch IN ITEMS x86_64 arm64)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target sidecarui_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/sidecarui.m)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/SidecarUI/include")
+		target_compile_options(${target} PRIVATE -fno-objc-arc)
+		target_link_libraries(${target} system objc Foundation AppKit SidecarUI)
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
 	endforeach()
@@ -420,6 +453,50 @@ darling_guest_test(image_data_sections_words ARCHS i386)
 darling_guest_test(appkit_window_ref DISPLAY LIBRARIES Cocoa Carbon AGL OpenGL CoreGraphics)
 # CoreGraphics: windows that own each other do not end the connection to the window system
 darling_guest_test(cgs_window_owner_cycle DISPLAY LIBRARIES CoreGraphics CoreFoundation)
+# OpenGL: drawing into a surface reaches its memory, whatever the length of its rows
+darling_guest_test(opengl_iosurface_render_rows DISPLAY LIBRARIES IOSurface OpenGL Foundation CoreFoundation)
+# UIKit, the Objective-C tests. Each needs a display.
+foreach (name IN ITEMS
+	uikit_accessibility_controls uikit_accessibility_protocol uikit_alert_controller_model
+	uikit_animation_dynamics_behaviors uikit_animation_dynamics_interactive uikit_animation_dynamics_properties
+	uikit_api_remainder uikit_application_launch uikit_application_state uikit_appservices2_focus_state
+	uikit_appservices2_services uikit_appservices_application uikit_appservices_device_screen
+	uikit_appservices_layout_guides uikit_appservices_pasteboard uikit_appservices_restoration
+	uikit_autolayout_constraints uikit_bar_item_appearance uikit_bitmap_context uikit_button_titles
+	uikit_compositional_repeating uikit_constant_values uikit_content_size_adjusting uikit_control_target_action
+	uikit_controllers_animation uikit_controllers_bars_edges uikit_controllers_bars_items
+	uikit_controllers_bars_presentation uikit_controllers_bars_tabs uikit_controllers_bars_viewcontroller
+	uikit_controllers_containers uikit_controllers_presentation uikit_controls_text_images uikit_coverage_classes
+	uikit_coverage_constants uikit_coverage_legacy uikit_coverage_members uikit_device
+	uikit_documents_pickers_controllers uikit_documents_pickers_document uikit_documents_pickers_more
+	uikit_documents_pickers_printing uikit_documents_pickers_sharing uikit_font_symbolic_width uikit_geometry
+	uikit_graphics_context uikit_hello_window uikit_image_empty uikit_image_values uikit_input_gesture_recognizers
+	uikit_input_menus uikit_input_scroll_physics uikit_insets_offset uikit_key_command_repeat_behavior
+	uikit_keyboard_notifications uikit_label_layout uikit_label_text uikit_layout_margins uikit_layout_values
+	uikit_lists-leftovers_models uikit_lists-leftovers_views uikit_mac_idiom_setting uikit_pasteboard_content_size
+	uikit_presentation_window_resize uikit_private_classes uikit_private_constants uikit_private_functions
+	uikit_private_geometry uikit_remainder_dynamics uikit_remainder_members uikit_scene_configuration uikit_screens
+	uikit_scrolling_collectionview uikit_scrolling_indicators uikit_scrolling_scrollview uikit_scrolling_tableview
+	uikit_text_attachments uikit_text_drawing uikit_text_formatting_configuration uikit_text_input
+	uikit_text_styles uikit_textkit2_navigation uikit_textleft_search uikit_textleft_services
+	uikit_textleft_tokenizer uikit_view_additive uikit_view_descendant uikit_view_hierarchy uikit_view_nil_subview
+	uikit_views_visual uikit_window_scene)
+	if (TARGET UIKitCore AND "x86_64" IN_LIST DARLING_ARCHS)
+		add_darling_executable(${name}_x86_64 ARCHS x86_64 SOURCES ${name}.m)
+		if (NOT name STREQUAL uikit_textkit2_navigation) # written without ARC
+			target_compile_options(${name}_x86_64 PRIVATE -fobjc-arc)
+		endif()
+		target_compile_options(${name}_x86_64 PRIVATE -iframework "${DARLING_SWIFT_SDK}/System/iOSSupport/System/Library/Frameworks")
+		foreach (reexport IN ITEMS UIKitCore PrintKitUI ShareSheet DocumentManager)
+			set_property(TARGET ${name}_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+				" -Wl,-dylib_file,/System/iOSSupport/System/Library/PrivateFrameworks/${reexport}.framework/Versions/A/${reexport}:${CMAKE_BINARY_DIR}/src/private-frameworks/${reexport}/${reexport}")
+		endforeach()
+		add_dependencies(${name}_x86_64 UIKit)
+		target_link_libraries(${name}_x86_64 UIKit Foundation CoreGraphics CoreFoundation QuartzCore objc)
+		add_test(NAME ${name}_x86_64 COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER} $<TARGET_FILE:${name}_x86_64>)
+		set_tests_properties(${name}_x86_64 PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+	endif()
+endforeach()
 # The Swift API of UIKit. Each test is a program with its statements at the top level.
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET UIKitCore AND "x86_64" IN_LIST DARLING_ARCHS)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
@@ -553,6 +630,40 @@ if (TARGET WritingTools AND DARLING_ARCHS_64BIT)
 		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/WritingTools/include")
 		target_compile_options(${target} PRIVATE -fno-objc-arc)
 		target_link_libraries(${target} system objc Foundation WritingTools)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# IncomingCallFilter minimal stub (LP64-only)
+if (TARGET IncomingCallFilter AND DARLING_ARCHS_64BIT)
+	foreach (arch IN ITEMS x86_64 arm64)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target incomingcallfilter_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/incomingcallfilter.m)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/IncomingCallFilter/include")
+		target_compile_options(${target} PRIVATE -fno-objc-arc)
+		target_link_libraries(${target} system objc Foundation IncomingCallFilter)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# STSXPCHelperClient minimal stub (64-bit Mach-O checker)
+if (TARGET STSXPCHelperClient)
+	foreach (arch IN ITEMS x86_64 arm64)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target stsxpchelperclient_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch}
+			SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/stsxpchelperclient.m)
+		target_include_directories(${target} PRIVATE
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/STSXPCHelperClient/include")
+		target_compile_options(${target} PRIVATE -fno-objc-arc -Wall -Wextra -Werror)
+		target_link_libraries(${target} system objc Foundation STSXPCHelperClient)
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
 	endforeach()
