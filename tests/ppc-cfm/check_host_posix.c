@@ -384,6 +384,97 @@ static void test_window_mode(void)
 	cfm_posix_destroy_window(&wp);  /* double-destroy must be a safe no-op */
 }
 
+/* cfm_posix_reserve_low in a window: the RAM below 16 MiB of a classic program, zero-filled, whatever the program does with it */
+static void test_window_low_memory(void)
+{
+	static struct cfm_posix wp;
+	struct cfm_host wh;
+	uint32_t page = (uint32_t)sysconf(_SC_PAGESIZE), ga = 0, gb = 0, last = CFM_POSIX_LOW_END - page;
+	uint8_t *ha = NULL, *hb = NULL, *low, *end;
+	void *next;
+	char perms[8];
+
+	if (!cfm_posix_init_window(&wp, 32u << 20, 0, fake_call, &wh)) {
+		CHECK("window for the low memory", 0);
+		return;
+	}
+	cfm_posix_reserve_low(&wp);
+	low = (uint8_t *)wp.guest_base + CFM_POSIX_LOW_START;
+	end = (uint8_t *)wp.guest_base + CFM_POSIX_LOW_END;
+	CHECK("the low memory of a window is readable and writable from end to end", !strncmp(perms_at((uintptr_t)low, perms), "rw-", 3)
+		&& !strncmp(perms_at((uintptr_t)end - 1, perms), "rw-", 3));
+	CHECK("the pages before and after it are not", strncmp(perms_at((uintptr_t)low - 1, perms), "rw-", 3)
+		&& strncmp(perms_at((uintptr_t)end, perms), "rw-", 3));
+	if (failures == 0)
+		CHECK("it is zero-filled", low[0] == 0 && end[-1] == 0);
+	if (failures == 0) {
+		low[0] = end[-1] = 0x5A;  /* the program's stray writes */
+		*((uint8_t *)wp.guest_base + 0x00400000u) = 0x5A;
+	}
+	wh.place_low(wh.ctx);
+	CHECK("a map placed in it is at 4 MiB and zero-filled", wh.map(wh.ctx, page, &ha, &ga) && ga == 0x00400000u && ha[0] == 0);
+	if (failures == 0) {
+		ha[0] = 0x5A;
+		wh.unmap(wh.ctx, ha, page);
+		CHECK("unmapping it gives zero-filled memory back", !strncmp(perms_at((uintptr_t)ha, perms), "rw-", 3) && ha[0] == 0);
+		CHECK("and its place is used again", wh.map(wh.ctx, page, &ha, &ga) && ga == 0x00400000u);
+	}
+	CHECK("a map across 16 MiB is refused", !wh.map(wh.ctx, CFM_POSIX_LOW_END - 0x00400000u, &ha, &ga));
+	CHECK("a map up to 16 MiB is not", wh.map(wh.ctx, last - 0x00400000u, &ha, &ga) && ga == 0x00400000u + page);
+	CHECK("the next one is above the low memory", wh.map(wh.ctx, page, &ha, &ga) && ga == CFM_POSIX_LOW_END);
+	wh.unmap(wh.ctx, ha, page);
+	CHECK("and unmapping that one closes it", strncmp(perms_at((uintptr_t)ha, perms), "rw-", 3));
+	cfm_posix_destroy_window(&wp);
+	CHECK("destroy forgets the low memory", wp.low_start == 0 && wp.low_end == 0);
+
+	/* the launcher's order: no hint, the reservation, the launcher's own maps, and place_low only for a 24-bit application */
+	CHECK("a window without a hint", cfm_posix_init_window(&wp, 64u << 20, 0, fake_call, &wh));
+	cfm_posix_reserve_low(&wp);
+	CHECK("maps above the low memory first", wh.map(wh.ctx, page, &ha, &ga) && ga == CFM_POSIX_LOW_END);
+	CHECK("a map larger than the low memory works", wh.map(wh.ctx, 20u << 20, &hb, &gb) && gb == CFM_POSIX_LOW_END + page);
+	if (failures == 0)
+		ha[0] = hb[0] = 0x5A;
+	wh.place_low(wh.ctx);
+	CHECK("place_low then moves to 4 MiB", wh.map(wh.ctx, CFM_POSIX_LOW_END - 0x00400000u, &low, &ga) && ga == 0x00400000u);
+	CHECK("and a full low memory goes on after the earlier maps", wh.map(wh.ctx, page, &end, &ga) && ga == gb + (20u << 20)
+		&& ha[0] == 0x5A && hb[0] == 0x5A);
+	if (failures == 0)
+		low[0] = 0x5A;
+	wh.place_low(wh.ctx);
+	CHECK("a second place_low does not map over the first one's", wh.map(wh.ctx, page, &end, &ga) && ga == gb + (20u << 20) + page && low[0] == 0x5A);
+	cfm_posix_destroy_window(&wp);
+	if (page < CFM_POSIX_LOW_START) {
+		CHECK("a window with a hint below the low memory", cfm_posix_init_window(&wp, 32u << 20, page, fake_call, &wh));
+		cfm_posix_reserve_low(&wp);
+		CHECK("a map across 64 KiB is refused", !wh.map(wh.ctx, CFM_POSIX_LOW_START, &ha, &ga));
+		CHECK("a map up to 64 KiB is not", wh.map(wh.ctx, CFM_POSIX_LOW_START - page, &ha, &ga) && ga == page);
+		wh.unmap(wh.ctx, ha, CFM_POSIX_LOW_START - page);
+		CHECK("and unmapping it closes it and leaves the low memory open", strncmp(perms_at((uintptr_t)ha, perms), "rw-", 3)
+			&& !strncmp(perms_at(wp.guest_base + CFM_POSIX_LOW_START, perms), "rw-", 3));
+		cfm_posix_destroy_window(&wp);
+	}
+	CHECK("a window of just 16 MiB", cfm_posix_init_window(&wp, CFM_POSIX_LOW_END, 0, fake_call, &wh));
+	cfm_posix_reserve_low(&wp);
+	CHECK("is left alone, as nothing is left above", wp.low_end == 0 && wh.map(wh.ctx, page, &ha, &ga) && ga == page);
+	cfm_posix_destroy_window(&wp);
+
+	CHECK("a window with a map in it", cfm_posix_init_window(&wp, 32u << 20, 0x00800000u, fake_call, &wh) && wh.map(wh.ctx, page, &ha, &ga));
+	ha[0] = 0x5A;
+	cfm_posix_reserve_low(&wp);
+	CHECK("is left alone", wp.low_end == 0 && ha[0] == 0x5A && strncmp(perms_at(wp.guest_base + CFM_POSIX_LOW_START, perms), "rw-", 3));
+	cfm_posix_destroy_window(&wp);
+	CHECK("a window of less than 16 MiB", cfm_posix_init_window(&wp, CFM_POSIX_LOW_END - page, 0, fake_call, &wh));
+	/* something else right after the window (a hint: what is there already stays), which the call must not open */
+	end = (uint8_t *)wp.guest_base + CFM_POSIX_LOW_END - page;
+	next = mmap(end, page, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
+	cfm_posix_reserve_low(&wp);
+	CHECK("does not open what follows it", strncmp(perms_at((uintptr_t)end, perms), "rw-", 3));
+	if (next != MAP_FAILED)
+		munmap(next, page);
+	CHECK("is left alone too", wp.low_end == 0 && strncmp(perms_at(wp.guest_base + CFM_POSIX_LOW_START, perms), "rw-", 3));
+	cfm_posix_destroy_window(&wp);
+}
+
 int main(void)
 {
 	struct cfm_host h;
@@ -412,6 +503,7 @@ int main(void)
 	else
 		cfm_posix_destroy_window(&posix_state);
 	test_window_mode();
+	test_window_low_memory();
 	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures != 0;
 }

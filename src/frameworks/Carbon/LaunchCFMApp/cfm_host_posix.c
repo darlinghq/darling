@@ -75,7 +75,12 @@ static int map_locked(struct cfm_posix *p, uint32_t length, uint8_t **host, uint
 		if (length == 0 || !round_up_checked(length, page, &span))
 			return 0;
 		off = p->next == 0 ? page : (uint64_t)p->next;
+		if (off == p->low_end && p->high > off)  /* the low memory is full: go on after the maps made before place_low */
+			off = p->high;
 		if (off > p->window_size || span > p->window_size - off)
+			return 0;
+		/* as without a window, no map lies across an end of the low memory */
+		if ((off < p->low_end && span > p->low_end - off) || (off < p->low_start && span > p->low_start - off))
 			return 0;
 		at = (void *)(p->guest_base + (uintptr_t)off);
 		m = mmap(at, (size_t)span, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0);
@@ -86,6 +91,7 @@ static int map_locked(struct cfm_posix *p, uint32_t length, uint8_t **host, uint
 			return 0;
 		}
 		p->next = (uintptr_t)(off + span);
+		p->mapped = 1;
 		*host = m;
 		*address = (uint32_t)off;
 		return 1;
@@ -125,8 +131,13 @@ static void posix_place_low(void *ctx)
 	struct cfm_posix *p = ctx;
 
 	pthread_mutex_lock(&p->lock);
-	if (p->next == 0 && (p->window_size == 0 || 0x00400000u < p->window_size))
+	if (p->next == 0 && (p->window_size == 0 || 0x00400000u < p->window_size)) {
 		p->next = 0x00400000u;
+	} else if (p->high != 0 && !p->placed) {  /* a window that holds the low memory, and no hint: nothing is mapped there yet */
+		p->high = p->next;
+		p->next = 0x00400000u;
+		p->placed = 1;
+	}
 	pthread_mutex_unlock(&p->lock);
 }
 
@@ -134,8 +145,20 @@ void cfm_posix_reserve_low(struct cfm_posix *p)
 {
 	void *at = (void *)(uintptr_t)CFM_POSIX_LOW_START;
 	size_t length = CFM_POSIX_LOW_END - CFM_POSIX_LOW_START;
-	void *m = mmap(at, length, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+	void *m;
 
+	if (p->window_size != 0) {
+		/* the pages are the window's own, so nothing else can hold them: only an earlier map of this host */
+		if (p->mapped || p->window_size <= CFM_POSIX_LOW_END
+			|| mprotect((void *)(p->guest_base + CFM_POSIX_LOW_START), length, PROT_READ | PROT_WRITE) != 0)
+			return;
+		p->low_start = CFM_POSIX_LOW_START;
+		p->low_end = CFM_POSIX_LOW_END;
+		if (p->next == 0)  /* no hint: keep out of the program's RAM, as the system does without a window */
+			p->next = p->high = CFM_POSIX_LOW_END;
+		return;
+	}
+	m = mmap(at, length, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
 	if (m == MAP_FAILED)
 		return;
 	if (m != at) {
@@ -159,8 +182,10 @@ static void posix_unmap(void *ctx, uint8_t *host, uint32_t length)
 		if (length != 0 && round_up_checked(length, page, &span) && h >= p->guest_base) {
 			off = (uint64_t)(h - p->guest_base);
 			if (off >= (uint64_t)page && off <= p->window_size && span <= p->window_size - off) {
-				/* restore PROT_NONE instead of munmap so nothing else claims the hole in the window */
-				if (mmap(host, (size_t)span, PROT_NONE, MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0) != MAP_FAILED
+				/* restore PROT_NONE instead of munmap so nothing else claims the hole in the window; the low memory gets zero-filled pages */
+				int prot = off >= p->low_start && off < p->low_end ? PROT_READ | PROT_WRITE : PROT_NONE;
+
+				if (mmap(host, (size_t)span, prot, MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0) != MAP_FAILED
 					&& off + span == (uint64_t)p->next)
 					p->next = (uintptr_t)off;
 			}
@@ -484,6 +509,8 @@ void cfm_posix_destroy_window(struct cfm_posix *p)
 	size = p->window_size;
 	p->guest_base = 0;
 	p->window_size = 0;
+	p->low_start = p->low_end = p->high = 0;
+	p->mapped = p->placed = 0;
 	p->next = 0;
 	p->tvect_page = NULL;
 	p->tvect_address = 0;
