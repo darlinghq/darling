@@ -4,7 +4,8 @@
 // direct subview that fills the PDF view, scales by its magnification with the document view's frame unscaled and not
 // flipped, does not hide its scrollers itself but has one only while the document is larger than the PDF view in that
 // direction, centres a document smaller than what is visible, keeps the centre of what is visible when the scale
-// changes and its origin when the view's size does. macOS's scrollers took 17 points; their style was not printed, so the system's preferred one is used.
+// changes and its origin when the view's size does. macOS's scrollers took 17 points;
+// their style was not printed, so the system's preferred one is used.
 // Test: tests/src/pdfkit_view_mac.m
 
 #import "PDFViewInternal.h"

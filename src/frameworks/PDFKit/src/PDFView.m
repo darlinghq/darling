@@ -308,10 +308,12 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
     }
     NSScrollView *scroll = state->scrollView;
     // What stays: the top left of what is visible; its centre when the scale changes; its origin when the view's size
-    // does, also if the scale changes with it (observed on macOS 26.7.3). Heights from the top of the document, whose
-    // height may change.
+    // does, also if the scale changes with it (observed on macOS 26.7.3 while auto scaling; GUESS without a change of
+    // scale). Heights from the top of the document, whose height may change.
     NSRect visible = [[scroll contentView] bounds];
-    BOOL resized = state->shownScale > 0 && !NSEqualSizes(state->shownSize, [self bounds].size);
+    // An empty view counts as resized: only the origin does not depend on a size of what is visible.
+    BOOL resized = state->shownScale > 0 &&
+                   (!NSEqualSizes(state->shownSize, [self bounds].size) || NSIsEmptyRect([self bounds]));
     BOOL rescaled = !resized && state->shownScale > 0 && fabs(state->shownScale - _scaleFactor) > 1e-9;
     NSPoint at = rescaled ? NSMakePoint(0.5, 0.5) : NSMakePoint(0, resized ? 0 : 1);
     CGFloat x = rescaled ? NSMidX(visible) : visible.origin.x;
@@ -350,8 +352,8 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
                                                      at:at];
     if ([self bounds].size.width > 0 && [self bounds].size.height > 0) {
         state->shownScale = _scaleFactor;
-        state->shownSize = [self bounds].size;
     }
+    state->shownSize = [self bounds].size;
     [_documentView setNeedsDisplay:YES];
     state->layingOut = NO;
 }

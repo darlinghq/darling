@@ -168,9 +168,11 @@ int main(void)
         [view setAutoScales:NO];
         [view setScaleFactor:1.0];
         [view setDisplayMode:kPDFDisplaySinglePage];
-        NEAR(NSMaxY([[scrollView() contentView] bounds]), 801.5, 1);
+        NEAR(NSMaxY([[scrollView() contentView] bounds]), 801.5, 1); // calculated; macOS: 801 in two up, 785 for this single page
+        // the numbers that hold only with scrollers that take room, as macOS's did
+        BOOL legacy = [NSScroller preferredScrollerStyle] == NSScrollerStyleLegacy;
         [view setScaleFactor:2.0];
-        NEAR([[scrollView() contentView] bounds].origin.y, 364, 1.5); // Darling's scroller is 2 points thinner
+        if (legacy) NEAR([[scrollView() contentView] bounds].origin.y, 364, 1.5); // Darling's scroller is 2 points thinner
         [view setScaleFactor:1.0];
 
         // a view that is resized keeps the origin of what is visible, although auto scaling changes the scale with it
@@ -190,9 +192,20 @@ int main(void)
         NEAR([[scrollView() contentView] bounds].origin.y, 259, 1);
         [view setDisplayMode:kPDFDisplaySinglePageContinuous];
         [view setAutoScales:YES];
-        NEAR([[scrollView() contentView] bounds].origin.y, 312.664, 1.2);
+        if (legacy) NEAR([[scrollView() contentView] bounds].origin.y, 312.664, 1.2); // not with overlay scrollers
         [view setFrameSize:NSMakeSize(300, 200)];
-        NEAR([[scrollView() contentView] bounds].origin.y, 313.5, 1.2);
+        if (legacy) NEAR([[scrollView() contentView] bounds].origin.y, 313.5, 1.2);
+
+        // Darling only: collapsed to nothing and opened again, the view keeps the origin, with and without auto scaling
+        for (int i = 0; i < 2; i++) {
+            [view setAutoScales:i == 0];
+            CGFloat keptY = [[scrollView() contentView] bounds].origin.y;
+            [view setFrameSize:NSZeroSize];
+            [view setNeedsDisplay:YES]; // a second layout at no size
+            [view setFrameSize:NSMakeSize(300, 200)];
+            NEAR([[scrollView() contentView] bounds].origin.y, keptY, 1);
+        }
+        [view setAutoScales:YES];
 
         [view setDocument:nil];
         NEAR([view scaleFactor], 1.0, 0.0001);
