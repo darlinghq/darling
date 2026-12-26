@@ -3,12 +3,22 @@
  *
  * A number keeps the integer type it was created with, whatever its value: CFNumberGetType(), CFNumberGetByteSize(),
  * -objCType and the bytes -getValue: writes do not differ between small and large values. Expected values are those
- * of macOS 26.7.3.
+ * of macOS 26.7.3; long and NSInteger are 32-bit numbers in the i386 slice. macOS 10.14.4 answers differently for -1 to 12
+ * (x86_64 and i386): it hands out shared SInt32 numbers, -objCType "i". Darling keeps the type as 26.7.3 does, and the
+ * test accepts either answer for these values when it runs on macOS.
  *
  * Build: clang -framework Foundation -fobjc-arc -o cfnumber_small_types cfnumber_small_types.m
  */
 #import <Foundation/Foundation.h>
 #include <string.h>
+#include <unistd.h>
+
+/* The number made of a long or an NSInteger, which are the same size. */
+#ifdef __LP64__
+#define LONG_NUMBER "q", kCFNumberSInt64Type, 8
+#else
+#define LONG_NUMBER "i", kCFNumberSInt32Type, 4
+#endif
 
 static int failures;
 
@@ -19,6 +29,14 @@ static void expectNumber(const char *what, long long value, NSNumber *number, co
 	long long read = 0;
 
 	memset(bytes, 0xAA, sizeof(bytes));
+	/* Only Darling has /Volumes/SystemRoot. */
+	if (value >= -1 && value <= 12 && access("/Volumes/SystemRoot", F_OK) != 0 && strcmp([number objCType], "i") == 0)
+	{
+		objCType = "i";
+		type = kCFNumberSInt32Type;
+		size = 4;
+	}
+
 	[number getValue: bytes];
 	while (written < sizeof(bytes) && bytes[written] != 0xAA)
 		written++;
@@ -62,15 +80,15 @@ static void checkValue(long long value)
 	checkCreate("SInt8", value, kCFNumberSInt8Type, &i8, "c", kCFNumberSInt8Type, 1);
 	checkCreate("SInt16", value, kCFNumberSInt16Type, &i16, "s", kCFNumberSInt16Type, 2);
 	checkCreate("SInt32", value, kCFNumberSInt32Type, &i32, "i", kCFNumberSInt32Type, 4);
-	checkCreate("long", value, kCFNumberLongType, &l, "q", kCFNumberSInt64Type, 8);
-	checkCreate("NSInteger", value, kCFNumberNSIntegerType, &l, "q", kCFNumberSInt64Type, 8);
+	checkCreate("long", value, kCFNumberLongType, &l, LONG_NUMBER);
+	checkCreate("NSInteger", value, kCFNumberNSIntegerType, &l, LONG_NUMBER);
 
 	expectNumber("numberWithChar", value, [NSNumber numberWithChar: value], "c", kCFNumberSInt8Type, 1);
 	expectNumber("numberWithShort", value, [NSNumber numberWithShort: value], "s", kCFNumberSInt16Type, 2);
 	expectNumber("numberWithInt", value, [NSNumber numberWithInt: value], "i", kCFNumberSInt32Type, 4);
-	expectNumber("numberWithLong", value, [NSNumber numberWithLong: value], "q", kCFNumberSInt64Type, 8);
+	expectNumber("numberWithLong", value, [NSNumber numberWithLong: value], LONG_NUMBER);
 	expectNumber("numberWithLongLong", value, [NSNumber numberWithLongLong: value], "q", kCFNumberSInt64Type, 8);
-	expectNumber("numberWithInteger", value, [NSNumber numberWithInteger: value], "q", kCFNumberSInt64Type, 8);
+	expectNumber("numberWithInteger", value, [NSNumber numberWithInteger: value], LONG_NUMBER);
 	if (value >= 0)
 	{
 		expectNumber("numberWithUnsignedChar", value, [NSNumber numberWithUnsignedChar: value], "s", kCFNumberSInt16Type, 2);

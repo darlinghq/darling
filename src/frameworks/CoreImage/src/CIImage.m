@@ -80,6 +80,8 @@ NSString *const kCIImageColorSpace = @"CIImageColorSpace";
 #endif
 }
 
+// There is no IOSurface framework for ppc (it came with 10.6).
+#ifndef __ppc__
 + (CIImage *) imageWithIOSurface: (IOSurfaceRef) surface {
     return [[[self alloc] initWithIOSurface: surface options: nil] autorelease];
 }
@@ -146,6 +148,7 @@ NSString *const kCIImageColorSpace = @"CIImageColorSpace";
     CGImageRelease(image);
     return self;
 }
+#endif
 
 + (CIImage *) imageWithContentsOfURL: (NSURL *) url {
     return [[[self alloc] initWithContentsOfURL: url] autorelease];
