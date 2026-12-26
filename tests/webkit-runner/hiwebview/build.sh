@@ -18,8 +18,7 @@ W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 mkdir -p "$OUT"
 SDK=$S/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk
-LD=$B/src/external/cctools-port/cctools/ld64/src/x86_64-apple-darwin20-ld
-ln -sf "$LD" "$W/ld"
+ln -sf "$B/src/external/cctools-port/cctools/ld64/src/x86_64-apple-darwin20-ld" "$W/ld"
 
 if [ "$TC" != "-" ]; then
 	T="$TC/bin/powerpc-apple-darwin8"
@@ -47,7 +46,7 @@ if [ "$TC" != "-" ]; then
 		-I"$B/src/external/foundation/ppc-mirror/foundation/include/Foundation" \
 		-I"$SDK/usr/include" -I"$B/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include" \
 		-I"$S/framework-include" -c "$HERE/hiwebview.m" -o "$W/hiwebview.o"
-	"$LD" -arch ppc -macosx_version_min 10.5 -syslibroot "$ROOT" -o "$OUT/ppc_hiwebview" \
+	"$T-ld" -arch ppc -macosx_version_min 10.5 -syslibroot "$ROOT" -o "$OUT/ppc_hiwebview" \
 		"$B/src/external/csu/ppc/crt1.10.5.o" "$W/hiwebview.o" $HELPERS -F"$ROOT/System/Library/Frameworks" \
 		-framework WebKit -framework Carbon -framework AppKit -framework Foundation -framework CoreFoundation \
 		-framework ApplicationServices -lobjc -lSystem "$("$T-gcc" -print-libgcc-file-name)"

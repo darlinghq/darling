@@ -23,6 +23,13 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <stdint.h>
 #include <stdbool.h>
 #include <stdlib.h>
+// what the Mach headers expect from the compiler, and GCC or a Linux target doesn't define
+#if defined(__aarch64__) && !defined(__arm64__)
+#define __arm64__ 1
+#endif
+#ifndef __LITTLE_ENDIAN__
+#define __LITTLE_ENDIAN__ 1
+#endif
 #include <mach-o/loader.h>
 #include <mach-o/fat.h>
 #include <string.h>

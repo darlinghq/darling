@@ -29,10 +29,10 @@ for f in saveFP restFP saveGPR restGPR; do
 	"$T-gcc" -c -x assembler-with-cpp "$S/src/external/compiler-rt/lib/builtins/ppc/$f.S" -o "$W/$f.o"
 	HELPERS="$HELPERS $W/$f.o"
 done
-LD=$B/src/external/cctools-port/cctools/ld64/src/x86_64-apple-darwin20-ld
+LD=$T-ld
 "$LD" -arch ppc -macosx_version_min 10.5 -syslibroot "$ROOT" -o "$OUT" "$B/src/external/csu/ppc/crt1.10.5.o" \
 	"$W/commoncrypto.o" $HELPERS "$ROOT/usr/lib/system/libcorecrypto.dylib" -lSystem "$("$T-gcc" -print-libgcc-file-name)"
 # the same checks on x86_64, which the ppc ones are compared with (the program does not depend on the architecture)
-ln -sf "$LD" "$W/ld"
+ln -sf "$B/src/external/cctools-port/cctools/ld64/src/x86_64-apple-darwin20-ld" "$W/ld"
 clang -target x86_64-apple-macos11 -isysroot "$SDK" -B "$W" -D__DARWIN_ONLY_UNIX_CONFORMANCE=1 -w \
 	-I"$S/src/external/corecrypto/include" -o "${OUT}_x86_64" "$HERE/commoncrypto.c" "$ROOT/usr/lib/system/libcorecrypto.dylib" -Wl,-syslibroot,"$ROOT"

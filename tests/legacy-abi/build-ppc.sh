@@ -30,7 +30,7 @@ for f in saveFP restFP saveGPR restGPR; do
 	"$T-gcc" -c -x assembler-with-cpp "$S/src/external/compiler-rt/lib/builtins/ppc/$f.S" -o "$W/$f.o"
 	HELPERS="$HELPERS $W/$f.o"
 done
-LD=$B/src/external/cctools-port/cctools/ld64/src/x86_64-apple-darwin20-ld
+LD=$T-ld
 F=$ROOT/System/Library/Frameworks
 
 for name in foundation_constant_string_fragile foundation_handler2_fragile foundation_legacy_locale_keys libsystem_kernel_legacy_select foundation_enumerator_mutation quicktime_enter_movies preferencepanes_legacy_abi imageio_source_nil_data imageio_tiff_premultiplied_rgba; do

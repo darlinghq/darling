@@ -32,17 +32,6 @@ for f in saveFP restFP saveGPR restGPR; do
 	"$T-gcc" -c -x assembler-with-cpp "$S/src/external/compiler-rt/lib/builtins/ppc/$f.S" -o "$W/$f.o"
 	HELPERS="$HELPERS $W/$f.o"
 done
-LD=""
-for a in "$(uname -m)" aarch64 x86_64; do
-	c="$B/src/external/cctools-port/cctools/ld64/src/$a-apple-darwin20-ld"
-	if [ -x "$c" ]; then
-		LD="$c"
-		break
-	fi
-done
-if [ -z "$LD" ]; then
-	echo "build.sh: ld64 not found in $B/src/external/cctools-port/cctools/ld64/src" >&2
-	exit 1
-fi
+LD=$T-ld
 "$LD" -arch ppc -macosx_version_min 10.5 -syslibroot "$ROOT" -o "$OUT" "$B/src/external/csu/ppc/crt1.10.5.o" \
 	"$W/$SRC.o" $HELPERS "$ROOT/usr/lib/native/libdarling-m68k.dylib" -lSystem "$("$T-gcc" -print-libgcc-file-name)"

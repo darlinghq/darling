@@ -2,7 +2,7 @@ name: PowerPC slice build
 
 # Builds Darling's PowerPC slice (DARLING_PPC) with the toolchain of tools/ppc-toolchain and runs the PowerPC tests:
 #
-#   - the thin ppc slices (ppc-slices) and the ppc LaunchCFMApp program, linked with Darling's own ld64,
+#   - the thin ppc slices (ppc-slices) and the ppc LaunchCFMApp program, linked with the toolchain's ld64,
 #   - ppc_slice_thin, ppc_slice_thin_fixture and ppc_aggregate_targets, which check the files that produced,
 #   - the interpreter side (darling-ppc) and its mldr_ppc_* tests, configured by DARLING_EMU_GUESTS,
 #   - the 68k engine (Moira, src/external/moira) and its mldr_m68k_engine test, configured by the same guest.
@@ -105,7 +105,7 @@ jobs:
       run: tests/mldr/hostlib-media.sh
 
     # GCC bakes its install prefix in, so the toolchain is restored to the path it was built in. The key is what the
-    # build reads: the recipe, the cctools-port gitlink, the SDK headers and ppc headers as the sysroot stage copies them
+    # build reads: the recipe, the cctools-port-ppc gitlink, the SDK headers and ppc headers as the sysroot stage copies them
     # (dereferenced, most are links into submodules), and the host that compiles it (image, compilers, and the GMP, MPFR
     # and MPC packages the host binaries link against). The selftest (smoke.sh) is not in it: it runs on every use.
     - name: Identify the toolchain inputs
@@ -128,7 +128,7 @@ jobs:
         libs=$(cd /usr/lib/x86_64-linux-gnu && ls libgmp.so.* libmpfr.so.* libmpc.so.* | grep -E '\.so\.[0-9]+$' | sort)
         [[ -n $gcc_major && -n $clang_major && $(wc -l <<<"$libs") -ge 3 ]]
         host=$(printf '%s\n' "$ImageOS" "gcc $gcc_major" "clang $clang_major" "$libs" | sha256sum | cut -c1-12)
-        cctools=$(git rev-parse HEAD:src/external/cctools-port)
+        cctools=$(git rev-parse HEAD:src/external/cctools-port-ppc)
         echo "headers: $(wc -l <"$RUNNER_TEMP/sdk.sha") SDK files, digest $headers; host $host; cctools $cctools"
         echo "inputs=$host-${cctools:0:12}-$headers" >> "$GITHUB_OUTPUT"
 

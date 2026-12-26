@@ -1,6 +1,6 @@
 name: PPC toolchain recipe
 
-# Proves tools/ppc-toolchain/build.sh from scratch: it downloads GCC, builds the pinned cctools-port,
+# Proves tools/ppc-toolchain/build.sh from scratch: it downloads GCC, builds the pinned cctools-port-ppc,
 # and checks the result. `recipe` stops at the stage 1 GCC; `toolchain` builds the final one (the sysroot
 # from the in-tree SDK headers, GCC with the shared libgcc and libstdc++, normalised install names) and
 # runs smoke.sh on it. Kept out of actions.yaml on purpose: that workflow's jobs sit behind the approval
@@ -13,7 +13,7 @@ on:
     - 'tools/ppc-toolchain/**'
     - 'tools/lib/**'
     - 'cmake/ppc/**'
-    - 'src/external/cctools-port'
+    - 'src/external/cctools-port-ppc'
     - '.github/workflows/ppc-toolchain.yaml'
   workflow_dispatch:
 
@@ -35,9 +35,9 @@ jobs:
         submodules: false
         persist-credentials: false
 
-    # Only the pinned cctools-port, at the commit the superproject gitlink names.
-    - name: Checkout cctools-port
-      run: git submodule update --init --depth 1 src/external/cctools-port
+    # Only the pinned cctools-port-ppc, at the commit the superproject gitlink names.
+    - name: Checkout cctools-port-ppc
+      run: git submodule update --init --depth 1 src/external/cctools-port-ppc
 
     - name: Install host packages
       run: sudo apt-get update && sudo apt-get install --no-install-recommends -y build-essential clang libbsd-dev uuid-dev libgmp-dev libmpfr-dev libmpc-dev xz-utils curl
@@ -74,6 +74,9 @@ jobs:
           xargs -r git submodule update --init --recursive --depth 1 --jobs 8 -- <"$RUNNER_TEMP/submodules.txt"
           cp "$RUNNER_TEMP/submodules.txt" "$RUNNER_TEMP/submodules.done"
         done
+
+    - name: Checkout cctools-port-ppc
+      run: git submodule update --init --depth 1 src/external/cctools-port-ppc
 
     - name: Install host packages
       run: sudo apt-get update && sudo apt-get install --no-install-recommends -y build-essential clang libbsd-dev uuid-dev libgmp-dev libmpfr-dev libmpc-dev xz-utils curl

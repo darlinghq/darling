@@ -1,11 +1,11 @@
 # PowerPC cross toolchain for `DARLING_PPC`
 
 `cmake/darling_ppc.cmake` compiles the ppc slice with a GCC cross toolchain
-(`powerpc-apple-darwin8-*`) and links it with Darling's own ld64. This directory builds that
+(`powerpc-apple-darwin8-*`) and links it with its own ld64. This directory builds that
 toolchain from source, so CI does not need a prebuilt one.
 
-Provenance: own scripts; GNU GCC and the cctools-port submodule (`src/external/cctools-port`) are
-the only inputs. No Apple code or binaries.
+Provenance: own scripts; GNU GCC and the cctools-port-ppc submodule (`src/external/cctools-port-ppc`,
+pinned where its ld64, 512.4, still links PowerPC) are the only inputs. No Apple code or binaries.
 
 ## Stages
 
@@ -17,7 +17,7 @@ tools/ppc-toolchain/smoke.sh
 | Stage        | Does                                                                                       |
 |--------------|--------------------------------------------------------------------------------------------|
 | `fetch`      | downloads `gcc-$GCC_VERSION.tar.xz` and checks its sha256 and sha512 against `versions.env` |
-| `cctools`    | builds `libobjc2 libstuff libmacho ar as misc otool ld64` from the pinned cctools-port      |
+| `cctools`    | builds `libobjc2 libstuff libmacho ar as misc otool ld64` from the pinned cctools-port-ppc  |
 | `gcc-stage1` | builds a C-only GCC and a static `libgcc.a` against that assembler and linker; the final stages do not use it, it is the smallest proof of the first two |
 | `sysroot`    | copies the in-tree SDK headers and `cmake/ppc/include` into `$PREFIX/sysroot` and adds stub `libSystem.B.dylib`, `crt1.o`, `dylib1.o`, `bundle1.o` |
 | `gcc-final`  | builds GCC for C, C++, Objective-C and Objective-C++ with the shared `libgcc_s.1.1.dylib` and `libstdc++.6.dylib` (`all-gcc all-target-libgcc all-target-libstdc++-v3`, no libobjc: Darling has objc4) |
@@ -48,7 +48,7 @@ with, because the SDK headers are written for clang.
 ## Pins
 
 - GCC: `versions.env` holds the version and both checksums.
-- cctools-port: the superproject gitlink of `src/external/cctools-port`. `build.sh` refuses to run if the
+- cctools-port-ppc: the superproject gitlink of `src/external/cctools-port-ppc`. `build.sh` refuses to run if the
   checkout is at another commit or has local modifications, so there is no second pin to forget.
 
 ### Where the GCC checksums come from
@@ -76,7 +76,7 @@ cctools are built with host `-O2 -g0` to keep the build tree small (about 220 MB
 
 `PPC_TC_PREFIX` (default `$HOME/ppc-toolchain`), `PPC_TC_WORK` (`$HOME/ppc-toolchain-work`),
 `PPC_TC_JOBS` (`nproc`), `PPC_TC_CCTOOLS_PORT` and `PPC_TC_REPO` (the checkout that supplies the SDK headers, `cmake/ppc`
-and the cctools-port pin; default the one the script is in). GCC bakes the prefix in, so a cached toolchain must
+and the cctools-port-ppc pin; default the one the script is in). GCC bakes the prefix in, so a cached toolchain must
 be restored to the path it was built in.
 
 Host packages: `build-essential clang libbsd-dev uuid-dev libgmp-dev libmpfr-dev libmpc-dev curl xz-utils`

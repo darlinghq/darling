@@ -21,8 +21,7 @@ W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 mkdir -p "$OUT"
 SDK=$S/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk
-LD=$B/src/external/cctools-port/cctools/ld64/src/x86_64-apple-darwin20-ld
-ln -sf "$LD" "$W/ld"
+ln -sf "$B/src/external/cctools-port/cctools/ld64/src/x86_64-apple-darwin20-ld" "$W/ld"
 
 if [ "$2" != "-" ]; then
 	T="$2/bin/powerpc-apple-darwin8"
@@ -36,7 +35,7 @@ if [ "$2" != "-" ]; then
 		-isystem "$S/cmake/ppc/include" -include "$S/cmake/ppc/darling-gcc-compat.h" \
 		-I"$SDK/usr/include" -I"$B/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include" \
 		-c "$HERE/crossipc.c" -o "$W/crossipc.o"
-	"$LD" -arch ppc -macosx_version_min 10.5 -syslibroot "$ROOT" -o "$OUT/ppc_crossipc" \
+	"$T-ld" -arch ppc -macosx_version_min 10.5 -syslibroot "$ROOT" -o "$OUT/ppc_crossipc" \
 		"$B/src/external/csu/ppc/crt1.10.5.o" "$W/crossipc.o" $HELPERS -lSystem "$("$T-gcc" -print-libgcc-file-name)"
 fi
 

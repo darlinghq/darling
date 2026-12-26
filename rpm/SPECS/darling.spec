@@ -304,7 +304,7 @@ popd
 %if %{with macho}
 # tools/rpm/darling.attr runs it from here
 %{__mkdir_p} build/src/buildtools
-clang -Isrc/external/cctools-port/cctools/include src/buildtools/elfdep.c -o build/src/buildtools/elfdep
+clang -Isrc/external/cctools-port/cctools/include -idirafter src/external/cctools-port/cctools/include/foreign src/buildtools/elfdep.c -o build/src/buildtools/elfdep
 %endif
 %endif
 
