@@ -288,6 +288,7 @@
   "pfw-InstallCoordination": {"dirs": ["src/private-frameworks/InstallCoordination"], "deps": []},
   "pfw-IntentsFoundation": {"dirs": ["src/private-frameworks/IntentsFoundation"], "deps": []},
   "pfw-InternationalSupport": {"dirs": ["src/private-frameworks/InternationalSupport"], "deps": []},
+  "pfw-JetPack": {"dirs": ["src/private-frameworks/JetPack"], "deps": []},
   "pfw-KerberosHelper": {"dirs": ["src/private-frameworks/KerberosHelper"], "deps": []},
   "pfw-LiftUI": {"dirs": ["src/private-frameworks/LiftUI"], "deps": []},
   "pfw-LinkPresentationStyleSheetParsing": {"dirs": ["src/private-frameworks/LinkPresentationStyleSheetParsing"], "deps": []},
