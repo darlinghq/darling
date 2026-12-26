@@ -340,6 +340,7 @@
   "pfw-RegulatoryDomain": {"dirs": ["src/private-frameworks/RegulatoryDomain"], "deps": []},
   "pfw-RemoteServiceDiscovery": {"dirs": ["src/private-frameworks/RemoteServiceDiscovery"], "deps": []},
   "pfw-RevealCore": {"dirs": ["src/private-frameworks/RevealCore"], "deps": []},
+  "pfw-STSXPCHelperClient": {"dirs": ["src/private-frameworks/STSXPCHelperClient"], "deps": []},
   "pfw-SafeEjectGPU": {"dirs": ["src/private-frameworks/SafeEjectGPU"], "deps": []},
   "pfw-ServerInformation": {"dirs": ["src/private-frameworks/ServerInformation"], "deps": []},
   "pfw-SharedWebCredentials": {"dirs": ["src/private-frameworks/SharedWebCredentials"], "deps": []},
