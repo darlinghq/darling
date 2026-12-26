@@ -20,6 +20,8 @@
 
 #import <Foundation/Foundation.h>
 
+extern NSString *const CBUUIDHumanInterfaceDeviceServiceString;
+
 @interface CBUUID : NSObject <NSCopying>
 
 + (CBUUID *)UUIDWithString:(NSString *)theString;

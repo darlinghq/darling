@@ -336,6 +336,64 @@ static void test_large_resource_fork(void)
 	free(back);
 }
 
+// A fork that is already in the "._" file is written where it is: appending to it
+// leaves the file the same file (same inode) instead of writing a new one.
+static void test_resource_fork_written_in_pieces(void)
+{
+	const char* f = P("d");
+	unsigned char* fork = pattern(200000, 3);
+	unsigned char* back = malloc(200000);
+	struct stat before, after;
+
+	make_file("d", "data");
+	CHECK(setxattr(f, RF, fork, 100000, 0, 0) == 0);
+	// held open, so that a file written in its place cannot get the same inode number
+	int side = open(P("._d"), O_RDONLY);
+	CHECK(side >= 0 && fstat(side, &before) == 0);
+	for (size_t pos = 100000; pos < 200000; pos += 10000)
+		CHECK(setxattr(f, RF, fork + pos, 10000, pos, 0) == 0);
+	CHECK(stat(P("._d"), &after) == 0);
+	CHECK(before.st_ino == after.st_ino);
+	close(side);
+	CHECK(getxattr(f, RF, back, 200000, 0, 0) == 200000 && !memcmp(back, fork, 200000));
+	CHECK(removexattr(f, RF, 0) == 0);
+	CHECK(unlink(f) == 0);
+	free(fork);
+	free(back);
+}
+
+// QUIRK: an empty write at a position past the end of the fork succeeds and leaves the fork as it is (macOS
+// 26.7.3 and 10.14.4, APFS). The fork and the other attribute are large, so that both are in the "._" file.
+static void test_resource_fork_empty_write(void)
+{
+	const char* f = P("e");
+	unsigned char* fork = pattern(100000, 5);
+	unsigned char* other = pattern(90000, 7);
+	unsigned char* back = malloc(100000);
+
+	make_file("e", "data");
+	CHECK(setxattr(f, RF, fork, 100000, 0, 0) == 0);
+	CHECK(setxattr(f, "com.example.other", other, 90000, 0, 0) == 0);
+	CHECK(setxattr(f, RF, "", 0, 200000, 0) == 0);
+	CHECK(getxattr(f, RF, NULL, 0, 0, 0) == 100000);
+	CHECK(getxattr(f, RF, back, 100000, 0, 0) == 100000 && !memcmp(back, fork, 100000));
+	CHECK(getxattr(f, "com.example.other", back, 100000, 0, 0) == 90000 && !memcmp(back, other, 90000));
+	CHECK(removexattr(f, RF, 0) == 0);
+	CHECK(removexattr(f, "com.example.other", 0) == 0);
+
+	// the same for a fork small enough for the host, and for a file without one
+	CHECK(setxattr(f, RF, "0123456789", 10, 0, 0) == 0);
+	CHECK(setxattr(f, RF, "", 0, 100, 0) == 0);
+	CHECK(getxattr(f, RF, NULL, 0, 0, 0) == 10);
+	CHECK(removexattr(f, RF, 0) == 0);
+	CHECK(setxattr(f, RF, "", 0, 100, 0) == 0);
+	CHECK(getxattr(f, RF, NULL, 0, 0, 0) == -1 && errno == ENOATTR);
+	CHECK(unlink(f) == 0);
+	free(fork);
+	free(other);
+	free(back);
+}
+
 static void test_large_named_attribute(void)
 {
 	const char* f = P("b");
@@ -774,6 +832,8 @@ int main(void)
 	}
 
 	test_large_resource_fork();
+	test_resource_fork_written_in_pieces();
+	test_resource_fork_empty_write();
 	test_large_named_attribute();
 	test_native_attributes_stay_native();
 	test_sidecar_follows_its_file();
