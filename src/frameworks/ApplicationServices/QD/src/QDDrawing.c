@@ -129,6 +129,8 @@ static Boolean bits_is_pixmap_handle(const BitMap *b)
 // BitMap of the screen does not find it, and the copy would be taken for one into a 1-bit BitMap. The same holds for a port that OpenPort
 // made in the program's record. Reference: Inside Macintosh: Imaging With QuickDraw, "CopyBits" (the destination can be the portBits of
 // the current port) and "The GrafPort Record".
+static Boolean is_copy_of(const PixMap *pm, const void *bits);
+
 struct QDPort *QDPortFromPixMap(const void *bits)
 {
 	for (struct QDPort *p = gPorts; p; p = p->next)
@@ -139,7 +141,22 @@ struct QDPort *QDPortFromPixMap(const void *bits)
 		return record;
 	if (bits_is_pixmap_handle((const BitMap *) bits))
 		return QDPortFromPixMapHandle((PixMapHandle) ((const BitMap *) bits)->baseAddr);
-	return NULL;
+	struct QDPort *current = (struct QDPort *) gCurrentPort;
+	return current && bits && QDPortIsLive(current) && is_copy_of(&current->pixMap, bits) ? current : NULL;
+}
+
+// A program may pass a copy of the record of the current port's pixel map: it names the same pixels at the same coordinates, so the copy is
+// one into the current port, clipped to its clipping and visible regions.
+// QUIRK: the reference says only that a copy into the pixel map of the current port is clipped to those regions, not how that pixel map is
+// recognized. Evidence: black-box observation on Mac OS X 10.14.4 i386 (tier 2): CopyBits into a 50-byte copy of the pixel map of a GWorld is
+// clipped to the clipping region when the GWorld is current, and not when another port is.
+// Test: quirk_copy_of_the_pixel_map in tests/src/qd_copybits_port_bits.c
+static Boolean is_copy_of(const PixMap *pm, const void *bits)
+{
+	const PixMap *other = bits;
+
+	return pm->baseAddr != NULL && other->baseAddr == pm->baseAddr && other->rowBytes < 0 && other->rowBytes == pm->rowBytes
+		&& EqualRect(&other->bounds, &pm->bounds) && other->pixelSize == pm->pixelSize;
 }
 
 struct QDPort *QDPortCurrent(void);
