@@ -121,6 +121,37 @@ int main(int argc, char **argv)
 	assert(vchroot_test_resolve("/dev/null/", 1, 1, -2, out, sizeof(out), &err) == 0 && strcmp(out, "/dev/null/") == 0);
 	join2(want, root, "/dev/null");
 	assert(vchroot_test_resolve("/dev/null", 0, 0, -2, out, sizeof(out), &err) == 0 && strcmp(out, want) == 0);
+	join2(want, root, "/dev/null/");
+	assert(vchroot_test_resolve("/dev/null/", 0, 0, -2, out, sizeof(out), &err) == 0 && strcmp(out, want) == 0);
+
+	/* mkdir/rmdir/rename/readlink mode (follow_last=0, allow_dev=0): no-follow, trailing slash, clamp, dual buffers.
+	 * Note: resolve_path collapses trailing "." (e.g. "/sub/.") to "/sub/" rather than rejecting it. */
+	char out2[VCHROOT_MAX];
+	join2(want, root, "/sub/newdir");
+	assert(vchroot_test_resolve("/sub/newdir", 0, 0, -2, out, sizeof(out), &err) == 0 && strcmp(out, want) == 0);
+	join2(want, root, "/sub/newdir/");
+	assert(vchroot_test_resolve("/sub/newdir/", 0, 0, -2, out, sizeof(out), &err) == 0 && strcmp(out, want) == 0);
+	join2(want, root, "/newdir");
+	assert(vchroot_test_resolve("/../../../newdir", 0, 0, -2, out, sizeof(out), &err) == 0 && strcmp(out, want) == 0);
+	join2(want, root, "/sub/newdir");
+	assert(vchroot_test_resolve("/link_dir/newdir", 0, 0, -2, out, sizeof(out), &err) == 0 && strcmp(out, want) == 0);
+	join2(want, root, "/link_dir");
+	assert(vchroot_test_resolve("/link_dir", 0, 0, -2, out, sizeof(out), &err) == 0 && strcmp(out, want) == 0);
+	join2(want, root, "/sub/");
+	assert(vchroot_test_resolve("/link_dir/", 0, 0, -2, out, sizeof(out), &err) == 0 && strcmp(out, want) == 0);
+	assert(vchroot_test_resolve("/sub/.", 0, 0, -2, out, sizeof(out), &err) == 0 && strcmp(out, want) == 0);
+	join2(want, root, "/link_dangling");
+	assert(vchroot_test_resolve("/link_dangling", 0, 0, -2, out, sizeof(out), &err) == 0 && strcmp(out, want) == 0);
+	join2(want, root, "/link_abs");
+	assert(vchroot_test_resolve("/link_abs", 0, 0, -2, out, sizeof(out), &err) == 0 && strcmp(out, want) == 0);
+	assert(vchroot_test_resolve("/sub/in.txt", 0, 0, -2, out2, sizeof(out2), &err) == 0);
+	assert(strcmp(out, out2) != 0 && strcmp(out, want) == 0);
+	/* All root-collapsing forms emit exact g_root (no trailing slash), matching the rmdir/rename root guard. */
+	assert(vchroot_test_resolve("/", 0, 0, -2, out, sizeof(out), &err) == 0 && strcmp(out, root) == 0);
+	assert(vchroot_test_resolve("/.", 0, 0, -2, out, sizeof(out), &err) == 0 && strcmp(out, root) == 0);
+	assert(vchroot_test_resolve("/..", 0, 0, -2, out, sizeof(out), &err) == 0 && strcmp(out, root) == 0);
+	assert(vchroot_test_resolve("/../../../", 0, 0, -2, out, sizeof(out), &err) == 0 && strcmp(out, root) == 0);
+	assert(vchroot_test_resolve("/sub/..", 0, 0, -2, out, sizeof(out), &err) == 0 && strcmp(out, root) == 0);
 	assert(vchroot_test_resolve("/dev/zero", 1, 1, -2, out, sizeof(out), &err) == 0 && strcmp(out, "/dev/zero") == 0);
 	assert(vchroot_test_resolve("/dev/urandom", 1, 1, -2, out, sizeof(out), &err) == 0 && strcmp(out, "/dev/urandom") == 0);
 	assert(vchroot_test_resolve("/dev/random", 1, 1, -2, out, sizeof(out), &err) == 0 && strcmp(out, "/dev/random") == 0);
@@ -200,6 +231,22 @@ int main(int argc, char **argv)
 	assert(vchroot_test_set_root("relative") == -1);
 	assert(vchroot_test_set_root("") == -1);
 	assert(vchroot_test_set_root(huge) == -1);
+
+	/* Empty temp vchroot root: root-collapsing paths match empty_root verbatim and leave it intact. */
+	char empty_root[PATH_MAX];
+	join2(empty_root, root, "/empty_root");
+	assert(mkdir(empty_root, 0755) == 0);
+	snprintf(initbuf, sizeof(initbuf), "darling_vchroot=%s", empty_root);
+	char *eapple[] = { "executable_path=/x", initbuf, NULL };
+	libsystem_vchroot_init(eapple);
+	assert(vchroot_active());
+	assert(vchroot_test_resolve("/", 0, 0, -2, out, sizeof(out), &err) == 0 && strcmp(out, empty_root) == 0);
+	assert(vchroot_test_resolve("/.", 0, 0, -2, out, sizeof(out), &err) == 0 && strcmp(out, empty_root) == 0);
+	assert(vchroot_test_resolve("/..", 0, 0, -2, out, sizeof(out), &err) == 0 && strcmp(out, empty_root) == 0);
+	assert(vchroot_test_resolve("/../../../", 0, 0, -2, out, sizeof(out), &err) == 0 && strcmp(out, empty_root) == 0);
+	struct stat est;
+	assert(stat(empty_root, &est) == 0 && S_ISDIR(est.st_mode));
+	assert(rmdir(empty_root) == 0);
 
 	printf("vchroot_unit OK\n");
 	return 0;

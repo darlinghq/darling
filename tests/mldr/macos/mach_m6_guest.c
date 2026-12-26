@@ -14,6 +14,10 @@ extern int close(int);
 extern ssize_t read(int, void *, size_t);
 extern ssize_t write(int, const void *, size_t);
 extern int unlink(const char *);
+extern int mkdir(const char *, unsigned int);
+extern int rmdir(const char *);
+extern int rename(const char *, const char *);
+extern ssize_t readlink(const char *, char *, size_t);
 extern int chdir(const char *);
 extern int access(const char *, int);
 extern int stat(const char *, struct st *);
@@ -41,11 +45,15 @@ extern FILE *__stdoutp;
 #define O_EXCL 0x800
 #define F_GETPATH 50
 #define S_IFMT 0170000
+#define S_IFDIR 0040000
 #define S_IFREG 0100000
 #define S_IFLNK 0120000
 #define ENOENT 2
+#define EFAULT 14
+#define EBUSY 16
 #define EEXIST 17
 #define ENOTDIR 20
+#define EINVAL 22
 #define ELOOP 62
 #define errno (*__error())
 
@@ -125,6 +133,84 @@ static int run_vchroot(void)
 	CHK("stat_follows", stat("/link_abs", &st1) == 0 && (st1.mode & S_IFMT) == S_IFREG);
 	CHK("lstat_symlink", lstat("/link_abs", &st2) == 0 && (st2.mode & S_IFMT) == S_IFLNK);
 
+	/* mkdir: inside root, clamped .., symlink parent, trailing slash, no-follow dangling, /dev/null rejected. */
+	CHK("mkdir_inside", mkdir("/sub/mk_a", 0755) == 0 && stat("/sub/mk_a", &st1) == 0 && (st1.mode & S_IFMT) == S_IFDIR);
+	CHK("mkdir_clamp", mkdir("/../../../mk_clamp", 0755) == 0 && stat("/mk_clamp", &st1) == 0 && (st1.mode & S_IFMT) == S_IFDIR);
+	CHK("mkdir_sym_parent", mkdir("/link_dir/mk_sym", 0755) == 0 && stat("/sub/mk_sym", &st1) == 0 && (st1.mode & S_IFMT) == S_IFDIR);
+	CHK("mkdir_trailing_slash", mkdir("/sub/mk_sl/", 0755) == 0 && stat("/sub/mk_sl", &st1) == 0 && (st1.mode & S_IFMT) == S_IFDIR);
+	errno = 0;
+	CHK("mkdir_nofollow_dangling", mkdir("/link_dangling", 0755) == -1 && errno == EEXIST);
+	errno = 0;
+	CHK("mkdir_dev_null_enoent", mkdir("/dev/null", 0755) == -1 && errno == ENOENT);
+
+	/* rename: cross-dir, final-component no-follow, symlink parent + clamp, /dev/null rejected on both args. */
+	int mfd = open("/sub/mk_a/f.txt", O_CREAT | O_WRONLY, 0644);
+	ssize_t mwn = mfd >= 0 ? write(mfd, "mv_ok\n", 6) : -1;
+	if (mfd >= 0) close(mfd);
+	CHK("rename_cross_dir", mwn == 6 && rename("/sub/mk_a/f.txt", "/mk_clamp/moved.txt") == 0 &&
+		access("/sub/mk_a/f.txt", 0) == -1 && read_all("/mk_clamp/moved.txt", b, sizeof b) > 0 && strcmp(b, "mv_ok\n") == 0);
+	CHK("rename_nofollow", rename("/link_rel", "/link_rel_mv") == 0 &&
+		lstat("/link_rel_mv", &st2) == 0 && (st2.mode & S_IFMT) == S_IFLNK &&
+		access("/link_rel", 0) == -1 && read_all("/sub/in.txt", b, sizeof b) > 0 && strcmp(b, "sub_ok\n") == 0 &&
+		rename("/link_rel_mv", "/link_rel") == 0);
+	CHK("rename_sym_parent_clamp", rename("/link_dir/mk_sym", "/../../../mk_renamed") == 0 &&
+		access("/sub/mk_sym", 0) == -1 && stat("/mk_renamed", &st1) == 0 && (st1.mode & S_IFMT) == S_IFDIR);
+	errno = 0;
+	CHK("rename_dev_src_enoent", rename("/dev/null", "/dev_mv_bad") == -1 && errno == ENOENT);
+	errno = 0;
+	CHK("rename_dev_dst_enoent", rename("/mk_clamp/moved.txt", "/dev/null") == -1 && errno == ENOENT);
+
+	/* readlink: remaps path, no-follow, raw target untouched, no NUL term, truncation, non-symlink EINVAL, /dev/null rejected. */
+	ssize_t rl;
+	rl = readlink("/link_rel", b, sizeof b - 1);
+	CHK("readlink_rel_raw", rl == 10 && strncmp(b, "sub/in.txt", 10) == 0);
+	for (size_t i = 0; i < sizeof b; i++) b[i] = 'X';
+	rl = readlink("/link_abs", b, sizeof b - 1);
+	CHK("readlink_abs_raw", rl == 11 && strncmp(b, "/sub/in.txt", 11) == 0 && b[11] == 'X');
+	for (size_t i = 0; i < sizeof b; i++) b[i] = 'X';
+	rl = readlink("/link_abs", b, 5);
+	CHK("readlink_trunc", rl == 5 && strncmp(b, "/sub/", 5) == 0 && b[5] == 'X');
+	rl = readlink("/link_esc", b, sizeof b - 1);
+	CHK("readlink_esc_raw", rl == 17 && strncmp(b, "../esc_target.txt", 17) == 0);
+	rl = readlink("/../../../link_abs", b, sizeof b - 1);
+	CHK("readlink_clamp", rl == 11 && strncmp(b, "/sub/in.txt", 11) == 0);
+	rl = readlink("/link_dir/in_link", b, sizeof b - 1);
+	CHK("readlink_sym_parent", rl == 13 && strncmp(b, "/sentinel.txt", 13) == 0);
+	errno = 0;
+	CHK("readlink_nonlink_einval", readlink("/sentinel.txt", b, sizeof b) == -1 && errno == EINVAL);
+	errno = 0;
+	CHK("readlink_dev_null_enoent", readlink("/dev/null", b, sizeof b) == -1 && errno == ENOENT);
+
+	/* rmdir/rename root guards: never pass g_root to host rmdir or rename. */
+	errno = 0;
+	CHK("rmdir_root_ebusy", rmdir("/") == -1 && errno == EBUSY);
+	errno = 0;
+	CHK("rmdir_dotdot_root_ebusy", rmdir("/sub/..") == -1 && errno == EBUSY);
+	errno = 0;
+	CHK("rmdir_clamp_root_ebusy", rmdir("/../../../") == -1 && errno == EBUSY);
+	errno = 0;
+	CHK("rename_root_src_ebusy", rename("/", "/root_mv_bad") == -1 && errno == EBUSY);
+	errno = 0;
+	CHK("rename_root_dst_ebusy", rename("/sentinel.txt", "/") == -1 && errno == EBUSY);
+	errno = 0;
+	CHK("rmdir_null_efault", rmdir(0) == -1 && errno == EFAULT);
+	errno = 0;
+	CHK("rename_null_src_efault", rename(0, "/x") == -1 && errno == EFAULT);
+	errno = 0;
+	CHK("rename_null_dst_efault", rename("/sentinel.txt", 0) == -1 && errno == EFAULT);
+
+	/* rmdir: no-follow symlink, /dev/null rejected, trailing slash, inside, clamped .., symlink parent. */
+	unlink("/mk_clamp/moved.txt");
+	errno = 0;
+	CHK("rmdir_nofollow_sym", rmdir("/link_dir") == -1 && errno == ENOTDIR);
+	errno = 0;
+	CHK("rmdir_dev_null_enoent", rmdir("/dev/null") == -1 && errno == ENOENT);
+	CHK("rmdir_trailing_slash", rmdir("/sub/mk_sl/") == 0 && access("/sub/mk_sl", 0) == -1);
+	CHK("rmdir_inside", rmdir("/sub/mk_a") == 0 && access("/sub/mk_a", 0) == -1);
+	CHK("rmdir_clamp", rmdir("/../../../mk_clamp") == 0 && access("/mk_clamp", 0) == -1);
+	CHK("rmdir_sym_parent", rmdir("/mk_renamed") == 0 && mkdir("/link_dir/mk_rs", 0755) == 0 &&
+		rmdir("/link_dir/mk_rs") == 0 && access("/sub/mk_rs", 0) == -1);
+
 	unsigned sz = (unsigned)sizeof b;
 	CHK("execpath_unexpanded", _NSGetExecutablePath(b, &sz) == 0 && strcmp(b, "/app/m6_guest") == 0);
 	fflush(__stdoutp);
@@ -142,6 +228,20 @@ static int run_off(const char *host_root, const char *outside_path)
 	CHK("off_outside_open", read_all(outside_path, b, sizeof b) > 0 && strcmp(b, "host_outside\n") == 0);
 	errno = 0;
 	CHK("off_root_sentinel_absent", open("/sentinel.txt", O_RDONLY) == -1 && errno == ENOENT);
+	char d1[1024], d2[1024], lk[1024];
+	size_t i;
+	for (i = 0; i < rlen && i < sizeof d1 - 16; i++) d1[i] = d2[i] = lk[i] = host_root[i];
+	const char *s1 = "/off_d1", *s2 = "/off_d2", *sl = "/off_link";
+	for (size_t j = 0; s1[j]; j++) d1[i + j] = s1[j]; d1[i + 7] = '\0';
+	for (size_t j = 0; s2[j]; j++) d2[i + j] = s2[j]; d2[i + 7] = '\0';
+	for (size_t j = 0; sl[j]; j++) lk[i + j] = sl[j]; lk[i + 9] = '\0';
+	CHK("off_mkdir", mkdir(d1, 0755) == 0);
+	CHK("off_rename", rename(d1, d2) == 0 && access(d1, 0) == -1 && access(d2, 0) == 0);
+	ssize_t rl = readlink(lk, b, sizeof b - 1);
+	CHK("off_readlink", rl == 11 && strncmp(b, "outside.txt", 11) == 0);
+	CHK("off_rmdir", rmdir(d2) == 0 && access(d2, 0) == -1);
+	errno = 0;
+	CHK("off_rmdir_enoent", rmdir("/no_such_off_m6") == -1 && errno == ENOENT);
 	fflush(__stdoutp);
 	return ok ? 0 : 1;
 }

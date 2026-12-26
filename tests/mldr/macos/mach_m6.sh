@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 # Mach M6: guest-side vchroot path remapping via launch --vchroot and private libSystem.B.dylib.
-# Runs host unit tests, vchroot + inactive guest checks, CLI negatives, and 5 mutation probes (all in copies under $OUT).
+# Runs host unit tests, vchroot + inactive guest checks, CLI negatives, and 10 mutation probes (all in copies under $OUT).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
@@ -60,16 +60,25 @@ printf 'host_outside\n' > "$M6/outside.txt"
 printf 'host_esc_BAD\n' > "$M6/esc_target.txt"
 ln -s "sub/in.txt" "$R/link_rel"
 ln -s "/sub/in.txt" "$R/link_abs"
+ln -s "/sub" "$R/link_dir"
+ln -s "/sentinel.txt" "$R/sub/in_link"
 ln -s "../esc_target.txt" "$R/link_esc"
 ln -s "/no/such/target" "$R/link_dangling"
 ln -s "/loop_b" "$R/loop_a"
 ln -s "/loop_a" "$R/loop_b"
+ln -s "outside.txt" "$M6/off_link"
+
+reset_mut_fixtures() {
+	rm -rf "$R/mk_clamp" "$R/mk_renamed" "$R/sub/mk_a" "$R/sub/mk_sym" "$R/sub/mk_sl" "$R/sub/mk_rs" "$R/link_rel_mv" "$R/dev_mv_bad"
+	if [ ! -L "$R/link_rel" ]; then ln -s "sub/in.txt" "$R/link_rel"; fi
+}
 
 run_vchroot() { # DYLIB OUTPRE
 	local dylib="$1" pre="$2" rc=0
+	reset_mut_fixtures
 	cp "$dylib" "$R/usr/lib/libSystem.B.dylib" || return 2
 	(cd "$M6" && bound "$M6/launch" --root "$R" --vchroot "$M6/dyld" "$R/app/m6_guest" vchroot) >"$pre.out" 2>"$pre.err" || rc=$?
-	[ "$rc" = 0 ] && ! grep -q '=0$' "$pre.out" && [ "$(grep -c '=1$' "$pre.out")" = 24 ]
+	[ "$rc" = 0 ] && ! grep -q '=0$' "$pre.out" && [ "$(grep -c '=1$' "$pre.out")" = 57 ]
 }
 
 echo "== 3. CLI negatives and vchroot/off guest runs"
@@ -82,14 +91,15 @@ rc=0; GUEST_DARLING_VCHROOT=/tmp bound "$M6/launch" --root "$R" "$M6/dyld" "$R/a
 echo "  ok: CLI negatives rejected loudly"
 
 run_vchroot "$M6/ls/libSystem.B.dylib" "$M6/t_on" || { echo "FAIL: vchroot mode"; cat "$M6/t_on.out" "$M6/t_on.err"; exit 4; }
-echo "  ok: vchroot mode passed all 24 checks (launch started outside root)"
+echo "  ok: vchroot mode passed all 57 checks (launch started outside root)"
 
 rc=0
+rm -rf "$M6/off_d1" "$M6/off_d2"
 cp "$M6/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
 (cd "$M6" && bound "$M6/launch" --root "$R" "$M6/dyld" "$R/app/m6_guest" off "$M6" "$M6/outside.txt") >"$M6/t_off.out" 2>"$M6/t_off.err" || rc=$?
-[ "$rc" = 0 ] && ! grep -q '=0$' "$M6/t_off.out" && [ "$(grep -c '=1$' "$M6/t_off.out")" = 4 ] ||
+[ "$rc" = 0 ] && ! grep -q '=0$' "$M6/t_off.out" && [ "$(grep -c '=1$' "$M6/t_off.out")" = 9 ] ||
 	{ echo "FAIL: off mode (rc=$rc)"; cat "$M6/t_off.out" "$M6/t_off.err"; exit 4; }
-echo "  ok: inactive (no --vchroot) mode passed all 4 checks"
+echo "  ok: inactive (no --vchroot) mode passed all 9 checks"
 
 echo "== 4. mutation probes (each must be caught)"
 mut_ls() { # NAME FILE SED -> builds $MDYLIB
@@ -131,5 +141,37 @@ grep -qx 'loop_eloop=0' "$M6/m_noeloop.out" ||
 	{ echo "FAIL: no_eloop did not trip loop_eloop"; cat "$M6/m_noeloop.out"; exit 6; }
 echo "  ok: mutation 'no_eloop' caught (loop_eloop=0)"
 
+mut_ls no_mkdir_remap libsystem_vchroot.c 's/return vraw_mkdir(p, mode);/return vraw_mkdir(path, mode);/'
+if run_vchroot "$MDYLIB" "$M6/m_nomkdir"; then echo "FAIL: no_mkdir_remap survived"; exit 6; fi
+grep -qx 'mkdir_inside=0' "$M6/m_nomkdir.out" && grep -qx 'mkdir_dev_null_enoent=0' "$M6/m_nomkdir.out" ||
+	{ echo "FAIL: no_mkdir_remap did not trip expected checks"; cat "$M6/m_nomkdir.out"; exit 6; }
+echo "  ok: mutation 'no_mkdir_remap' caught (mkdir_inside=0, mkdir_dev_null_enoent=0)"
+
+mut_ls no_rmdir_remap libsystem_vchroot.c 's/return vraw_rmdir(p);/return vraw_rmdir(path);/'
+if run_vchroot "$MDYLIB" "$M6/m_normdir"; then echo "FAIL: no_rmdir_remap survived"; exit 6; fi
+grep -qx 'rmdir_inside=0' "$M6/m_normdir.out" && grep -qx 'rmdir_dev_null_enoent=0' "$M6/m_normdir.out" ||
+	{ echo "FAIL: no_rmdir_remap did not trip expected checks"; cat "$M6/m_normdir.out"; exit 6; }
+echo "  ok: mutation 'no_rmdir_remap' caught (rmdir_inside=0, rmdir_dev_null_enoent=0)"
+
+mut_ls no_rmdir_root_guard libsystem_vchroot.c 's/if (g_active && p && v_eq(p, g_root)) return v_err_ret(V_EBUSY);/\/\/ mutated/'
+if run_vchroot "$MDYLIB" "$M6/m_normdirroot"; then echo "FAIL: no_rmdir_root_guard survived"; exit 6; fi
+grep -qx 'rmdir_root_ebusy=0' "$M6/m_normdirroot.out" && grep -qx 'rmdir_dotdot_root_ebusy=0' "$M6/m_normdirroot.out" && grep -qx 'rmdir_clamp_root_ebusy=0' "$M6/m_normdirroot.out" ||
+	{ echo "FAIL: no_rmdir_root_guard did not trip expected checks"; cat "$M6/m_normdirroot.out"; exit 6; }
+echo "  ok: mutation 'no_rmdir_root_guard' caught (rmdir_root_ebusy=0, rmdir_dotdot_root_ebusy=0, rmdir_clamp_root_ebusy=0)"
+
+mut_ls rename_alias_buf libsystem_vchroot.c 's/remap_or_self(newpath, 0, 0, V_AT_FDCWD, nbuf, &np)/remap_or_self(newpath, 0, 0, V_AT_FDCWD, obuf, \&np)/'
+if run_vchroot "$MDYLIB" "$M6/m_renalias"; then echo "FAIL: rename_alias_buf survived"; exit 6; fi
+grep -qx 'rename_cross_dir=0' "$M6/m_renalias.out" && grep -qx 'rename_nofollow=0' "$M6/m_renalias.out" ||
+	{ echo "FAIL: rename_alias_buf did not trip expected checks"; cat "$M6/m_renalias.out"; exit 6; }
+echo "  ok: mutation 'rename_alias_buf' caught (rename_cross_dir=0, rename_nofollow=0)"
+
+mut_ls no_readlink_remap libsystem_vchroot.c 's/return vraw_readlink(p, buf, bufsiz);/return vraw_readlink(path, buf, bufsiz);/'
+if run_vchroot "$MDYLIB" "$M6/m_noreadlink"; then echo "FAIL: no_readlink_remap survived"; exit 6; fi
+grep -qx 'readlink_rel_raw=0' "$M6/m_noreadlink.out" && grep -qx 'readlink_abs_raw=0' "$M6/m_noreadlink.out" && grep -qx 'readlink_esc_raw=0' "$M6/m_noreadlink.out" ||
+	{ echo "FAIL: no_readlink_remap did not trip expected checks"; cat "$M6/m_noreadlink.out"; exit 6; }
+echo "  ok: mutation 'no_readlink_remap' caught (readlink_rel_raw=0, readlink_abs_raw=0, readlink_esc_raw=0)"
+
+reset_mut_fixtures
+rm -rf "$M6"/lsrc_*
 cp "$M6/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
 echo "mach_m6 OK"
