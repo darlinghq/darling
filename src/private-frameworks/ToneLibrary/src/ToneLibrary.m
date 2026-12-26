@@ -101,9 +101,9 @@ TONELIBRARY_EXPORT NSString * const kToneStoreItemIdentifierKey = @"Store Item I
 TONELIBRARY_EXPORT NSString * const kToneSyncIdentifierKey = @"PID";
 TONELIBRARY_EXPORT NSString * const kToneTitleKey = @"Name";
 
-/* GUESS: exact C types, widths, signedness, and macOS values unknown. */
-TONELIBRARY_EXPORT const uint32_t kSystemSoundID_InvalidTone = 0;
-TONELIBRARY_EXPORT const uint32_t kSystemSoundID_NoneTone = 0;
+/* Values observed via Darling guest runtime probe (Rung 4). */
+TONELIBRARY_EXPORT const uint32_t kSystemSoundID_InvalidTone = 0xffffffffU;
+TONELIBRARY_EXPORT const uint32_t kSystemSoundID_NoneTone = 0U;
 
 static void *tl_stub_log(const char *sym)
 {

@@ -4,7 +4,7 @@
 
 /* Verifies the Darling forwarding-stub contract for ToneLibrary.framework (MRC, Rung 6).
    NOT VERIFIED: real macOS ToneLibrary.framework behavior, runtime semantics, method
-   signatures, ivar layouts, enum values, kSystemSoundID_* types/values, the 15 unprobed
+   signatures, ivar layouts, enum values, the 15 unprobed
    C/data export signatures/kinds, audio playback, haptics, notifications, preferences,
    and XPC daemon IPC are NOT VERIFIED. */
 
@@ -160,10 +160,10 @@ static int check_str(void *h, const void *base, const char *sym, NSString *const
 	return 0;
 }
 
-static int check_u32(void *h, const void *base, const char *sym, const uint32_t *addr)
+static int check_u32(void *h, const void *base, const char *sym, const uint32_t *addr, uint32_t exp)
 {
 	const uint32_t *p = (const uint32_t *)dlsym(h, sym);
-	if (!addr || p != addr || !same_img(p, base, sym) || *p != 0) {
+	if (!addr || p != addr || !same_img(p, base, sym) || *p != exp) {
 		printf("FAIL const %s\n", sym);
 		return 1;
 	}
@@ -348,8 +348,8 @@ int main(void)
 		};
 		for (size_t i = 0; i < sizeof(strs) / sizeof(strs[0]); ++i, ++total)
 			f += check_str(h, fw.dli_fbase, strs[i].n, strs[i].a, strs[i].v);
-		f += check_u32(h, fw.dli_fbase, "kSystemSoundID_InvalidTone", &kSystemSoundID_InvalidTone); ++total;
-		f += check_u32(h, fw.dli_fbase, "kSystemSoundID_NoneTone", &kSystemSoundID_NoneTone); ++total;
+		f += check_u32(h, fw.dli_fbase, "kSystemSoundID_InvalidTone", &kSystemSoundID_InvalidTone, 0xffffffffU); ++total;
+		f += check_u32(h, fw.dli_fbase, "kSystemSoundID_NoneTone", &kSystemSoundID_NoneTone, 0U); ++total;
 		static const struct { const char *n; void *(*fn)(void); } stubs[] = {
 			F(NSStringFromTLAlertPlaybackCompletionType), F(NSStringFromTLAlertTargetDevice), F(NSStringFromTLAlertType),
 			F(TLAlertPlaybackCompletionTypeFromString), F(TLAlertTargetDeviceFromString), F(TLAlertTypeFromString),
