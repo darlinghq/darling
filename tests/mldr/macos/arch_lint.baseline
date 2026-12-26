@@ -121,7 +121,6 @@ tests/mldr/macos/binder_mutate.py	struct.pack_into("<Q", d, z + 32, 0x4000) # vm
 tests/mldr/macos/binder_run.sh	clang -arch arm64 -O1 -fno-stack-protector -ffreestanding -nostdlib -Wl,-e,_start -Wl,-headerpad,0x1000 \
 tests/mldr/macos/binder_run.sh	clang -arch arm64 -dynamiclib -nostdlib -Wl,-no_fixup_chains -Wl,-headerpad,0x1000 -install_name @rpath/libsys.dylib \
 tests/mldr/macos/driver.c	#if defined(__aarch64__)
-tests/mldr/macos/driver_gm.c	if (!strcmp(n, "arm64")) return &macho_arch_arm64;
 tests/mldr/macos/gmem_test.c	#define FILESZ (6 * 16384 + 5000)
 tests/mldr/macos/gmem_test.c	CHECK(memcmp((void *)pg(16), filebuf + 16384, 8 * P) == 0);
 tests/mldr/macos/gmem_test.c	EQ(gmem_map(pg(0), 4 * P, R, GMEM_MAP_SHARED, fd_rw, 6 * 16384), (long)pg(0));
@@ -235,7 +234,6 @@ tests/mldr/macos/map32_run.sh	"$g" i386 "$d/mut_bss" peek 0x4000 4 hole 0x4000 h
 tests/mldr/macos/map32_run.sh	want "and mapped rw" "hole 0x4000 gmem 3" "$d/bss.out"
 tests/mldr/macos/map32_run.sh	want "bss pages past the file bytes are zero" "peek 0x4000: 00 00 00 00" "$d/bss.out"
 tests/mldr/macos/mutate.py	FAT_OFF = 0x4000 # a multiple of every host page size
-tests/mldr/macos/mutate.py	PC_INDEX = {"arm64": 32, "x86_64": 16} # uint64 index of pc/rip after the 16-byte command header
 tests/mldr/macos/mutate.py	struct.pack_into("<Q", d, data + 40, (len(d) + 0x100000) & ~0x3FFF)
 tests/mldr/macos/mutate32.py	elif kind == "fat_x64_only": out = fat(bytes(d), 0x4000, len(d), 0x01000007)
 tests/mldr/macos/ppcguest/neg.c	fin("statsize: ok\n", ((b[8] << 8 | b[9]) & 0xf000) == 0x4000 ? 0 : 42);
@@ -264,7 +262,6 @@ tests/mldr/macos/probes/toolchain/run.sh	echo "== ppc: C compile, then static li
 tests/mldr/macos/probes/toolchain/run.sh	ldx -arch ppc -static -e start -pagezero_size 0 -image_base 0x4000 -segalign 0x4000 -o hello_ppc start_ppc.o main_ppc.o
 tests/mldr/macos/probes/userland/probe.py	"clang", "-arch", "arm64", "-mmacosx-version-min=11.0", "-O2", "-fPIC", "-w",
 tests/mldr/macos/probes/userland/probe.py	cmd = ["clang", "-arch", "arm64", "-O2", "-nostdinc", "-MD", "-MF", str(dep), "-c", str(tu), "-o", str(obj)]
-tests/mldr/macos/probes/userland/probe.py	ob_srcs = [f"runtime/{s}" for s in ob_all if not s.endswith(".S") or "arm64" in s or s == "objc-sel-table.S"]
 tests/mldr/macos/quirk_exec_mmap.c	int ok = direct == MAP_FAILED && errno == EPERM && ro != MAP_FAILED && mprotect(ro, 0x4000, PROT_READ | PROT_EXEC) == 0;
 tests/mldr/macos/quirk_exec_mmap.c	void *direct = mmap(0, 0x4000, PROT_READ | PROT_EXEC, MAP_PRIVATE, fd, 0);
 tests/mldr/macos/quirk_exec_mmap.c	void *ro = mmap(0, 0x4000, PROT_READ, MAP_PRIVATE, fd, 0);

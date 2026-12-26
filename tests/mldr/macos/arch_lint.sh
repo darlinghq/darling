@@ -19,12 +19,15 @@ EXCLUDE='^(src/startup/mldr/macos/(host|libsystem|libcxx|libcxxabi|libdispatch)/
 # Idioms (plan section 10), matched case-insensitively. Integer suffixes (UL, u, ull) and spaced shifts are covered for the 16 KiB page.
 W='[^0-9A-Za-z_]'
 IDIOMS="tpidrro_el0|cntvct_el0|cntfrq_el0|svc[[:space:]]+#?(0x80|128)($W|\$)|dc[[:space:]]+cvau|ic[[:space:]]+ivau|__darwin_arm_|hw\.optional\.arm"
-IDIOMS+="|uname[[:space:]]+-[mp]|hw\.machine|platform\.machine\(|-arch[[:space:]=]+[\"']?(arm64|aarch64)|-{1,2}target[= ]+(arm64|aarch64)"
+IDIOMS+="|uname[[:space:]]+-[mp]|hw\.machine|platform\.machine\(|(^|[^-])-arch[[:space:]=]+[\"']?(arm64|aarch64)|[\"']-arch[\"'][[:space:]]*,[[:space:]]*[\"'](arm64|aarch64)|-{1,2}target[= ]+(arm64|aarch64)"
 IDIOMS+="|(arm64|aarch64)-apple|CMAKE_OSX_ARCHITECTURES[^#]*arm64|/opt/homebrew|__aarch64__|__arm64__|__arm64e__|__ARM_ARCH|TARGET_CPU_ARM64"
 IDIOMS+="|MAP_JIT|pthread_jit_write_protect_np|sys_icache_invalidate|ARM_THREAD_STATE64|(^|$W)__pc($W|\$)"
 IDIOMS+="|arch[[:space:]]+-(arm64|aarch64)|ARCHS[[:space:]]*[:+?]?=[[:space:]]*[\"']?(arm64|aarch64)|__x\\[|(^|$W)__lr($W|\$)|(^|$W)16[[:space:]]*\\*[[:space:]]*1024([[:space:]]*[^*[:space:]0-9A-Za-z_]|[[:space:]]*\$)"
-# quoted or assigned arm64 is noise in message text: echo and printf lines are skipped for these two patterns only
-SOFT="[\"'](arm64|aarch64)[\"']|=[[:space:]]*[\"']?(arm64|aarch64)($W|\$)"
+# soft patterns are skipped on echo and printf lines (message text). An assigned arm64 counts anywhere else; a quoted "arm64" is a
+# guest arch name (a table row, a --arch value) unless the same line queries the host arch
+SOFT="=[[:space:]]*[\"']?(arm64|aarch64)($W|\$)"
+QUOTED="[\"'](arm64|aarch64)[\"']"
+HOSTQ="uname|machine|sysctl|host_arch|NXGetLocalArchInfo|hw\\.|\\\$\\(arch\\)"
 IDIOMS+="|(^|$W)(16384|16383|0x4000|0x3fff)[uUlL]*($W|\$)|(^|$W)1[uUlL]*[[:space:]]*<<[[:space:]]*14($W|\$)"
 ECHOLINE='^[[:space:]]*(echo|printf)[[:space:]]'
 GUEST_BUILD='(-arch[[:space:]=]+|-{1,2}target[= ]+)(arm64|aarch64)'
@@ -43,7 +46,9 @@ hits() { # prints sorted "file<TAB>normalised line"
 	local f
 	files | while IFS= read -r f; do
 		{ grep -I -i -E -- "$IDIOMS|$SOFT" "$ROOT/$f" 2> /dev/null | { grep -v -E -- "$ECHOLINE" || true; }
-			grep -I -i -E -- "$IDIOMS" "$ROOT/$f" 2> /dev/null | { grep -E -- "$ECHOLINE" || true; }; } | { grep -v 'arch-lint: guest' || true; } | norm | sed "s|^|$f	|" || true
+			grep -I -i -E -- "$IDIOMS" "$ROOT/$f" 2> /dev/null | { grep -E -- "$ECHOLINE" || true; }
+			grep -I -i -E -- "$QUOTED" "$ROOT/$f" 2> /dev/null | { grep -i -E -- "$HOSTQ" || true; } | { grep -v -E -- "$ECHOLINE" || true; } |
+				{ grep -v -i -E -- "$IDIOMS|$SOFT" || true; }; } | { grep -v 'arch-lint: guest' || true; } | norm | sed "s|^|$f	|" || true
 	done | sort
 }
 misuse() { # the guest marker on a line that is not a guest build
@@ -100,6 +105,8 @@ case "${1:-}" in
 	plant p.c 'ctx->__ss.__pc = 1;'
 	plant p.c 'x = ARM_THREAD_STATE64;'
 	plant p.c 'if (strcmp(machine, "arm64") == 0) {}'
+	plant p.c 'if (!strcmp(sysctl_str("hw.machine"), "arm64")) host_is_arm = 1;'
+	plant p.py 'subprocess.run(["clang", "-arch", "arm64", "host.c"])'
 	plant p.c '#ifdef __ARM_ARCH'
 	plant p.c '#if defined(__arm64e__)'
 	plant p.c '#if TARGET_CPU_ARM64'
@@ -144,6 +151,8 @@ case "${1:-}" in
 	printf 'require_host_arch arm64 "FEX is arm64-host only"\nclang -arch "$HOST_ARCH" h.c\n' > "$M/c.sh"
 	printf 'echo "== arm64 guest is raw syscalls only"\nprintf "arm64 = %%s\\n" x\nsysctlbyname("sysctl.proc_translated", 0, 0, 0, 0);\n' > "$M/d.sh"
 	run || die "echo/printf messages naming arm64, or a proc_translated check, failed"
+	printf '{ DMAC_ARM64, "arm64", 0x0100000cu, 14, 0, 1 },\nneg "x" 67 "y" --arch arm64 "$G/fat"\nusage: dmac run [--arch arm64|x86_64|i386|ppc] PROG\n' > "$M/e.c"
+	run || die "guest arch names (a table row, a --arch value, usage text) failed"
 	run || die "guest paths, seam files, a marked guest build or a HOST_ARCH user failed"
 	# the guest marker is only for guest build lines
 	printf '__asm__("svc #0x80"); // arch-lint: guest\n' > "$M/host_code.c"
