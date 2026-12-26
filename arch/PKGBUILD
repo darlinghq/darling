@@ -75,7 +75,7 @@ _set_dependencies() {
 		[libavformat.so]=ffmpeg [libavutil.so]=ffmpeg [libswresample.so]=ffmpeg [libswscale.so]=ffmpeg
 		[libjpeg.so]=libjpeg-turbo [libpng16.so]=libpng [libtiff.so]=libtiff [libgif.so]=giflib
 		[libfreetype.so]=freetype2 [libfontconfig.so]=fontconfig [libdbus-1.so]=dbus [libEGL.so]=libglvnd
-		[libGL.so]=libglvnd [libpulse.so]=libpulse [libwayland-client.so]=wayland
+		[libGL.so]=libglvnd [libpulse.so]=libpulse [libpipewire-0.3.so]=libpipewire [libwayland-client.so]=wayland
 		[libwayland-cursor.so]=wayland [libxkbcommon.so]=libxkbcommon [libvulkan.so]=vulkan-icd-loader)
 	# sonames whose package provides no such name
 	local -A named=(

@@ -36,6 +36,7 @@ typedef NS_ENUM(NSInteger, DarlingShapeKind) {
 	@public
 	DarlingShapeKind _kind;
 	CGFloat _radius;
+	UICornerCurve _curve;
 	UIRectCorner _corners;
 	CGRect _rect;
 	UIBezierPath *_path;
@@ -89,6 +90,34 @@ static UIShape *makeShape(DarlingShapeKind kind)
 
 - (id)copyWithZone:(NSZone *)zone { return self; }
 
+- (BOOL)isEqual:(id)object
+{
+	if (![object isKindOfClass:[UIShape class]])
+		return NO;
+	UIShape *other = object;
+	return _kind == other->_kind && _radius == other->_radius && _curve == other->_curve && _corners == other->_corners
+	    && CGRectEqualToRect(_rect, other->_rect) && UIEdgeInsetsEqualToEdgeInsets(_insets, other->_insets)
+	    && (_path == other->_path || CGPathEqualToPath([_path CGPath], [other->_path CGPath]))
+	    && (_provider == other->_provider || [_provider isEqual:other->_provider]);
+}
+- (NSUInteger)hash { return _kind ^ (NSUInteger)_radius << 3 ^ (NSUInteger)_insets.top << 16; }
+
+- (NSString *)description
+{
+	NSString *name;
+	switch (_kind) {
+	case DarlingShapeCapsule: name = @"UIShape.capsule"; break;
+	case DarlingShapeCircle: name = @"UIShape.circle"; break;
+	case DarlingShapePath: name = [NSString stringWithFormat:@"UIShape.path(%@)", _path]; break;
+	case DarlingShapeProvider: name = [NSString stringWithFormat:@"UIShape.provider(%@)", _provider]; break;
+	default:
+		name = _kind == DarlingShapeRect && _radius == 0 ? @"UIShape.rect"
+			: [NSString stringWithFormat:@"UIShape.%@(cornerRadius: %g)", _kind == DarlingShapeRect ? @"rect" : @"fixedRect", _radius];
+	}
+	return UIEdgeInsetsEqualToEdgeInsets(_insets, UIEdgeInsetsZero) ? name
+		: [NSString stringWithFormat:@"UIShape.inset(%@, %@)", NSStringFromUIEdgeInsets(_insets), name];
+}
+
 + (UIShape *)rectShape { return makeShape(DarlingShapeRect); }
 + (UIShape *)capsuleShape { return makeShape(DarlingShapeCapsule); }
 + (UIShape *)circleShape { return makeShape(DarlingShapeCircle); }
@@ -105,6 +134,7 @@ static UIShape *makeShape(DarlingShapeKind kind)
 {
 	UIShape *shape = makeShape(DarlingShapeRect);
 	shape->_radius = radius;
+	shape->_curve = curve;
 	shape->_corners = corners;
 	return (id)shape;
 }
@@ -121,6 +151,7 @@ static UIShape *makeShape(DarlingShapeKind kind)
 	UIShape *shape = makeShape(DarlingShapeFixedRect);
 	shape->_rect = rect;
 	shape->_radius = radius;
+	shape->_curve = curve;
 	shape->_corners = corners;
 	return (id)shape;
 }
@@ -141,6 +172,7 @@ static UIShape *makeShape(DarlingShapeKind kind)
 {
 	UIShape *shape = makeShape(_kind);
 	shape->_radius = _radius;
+	shape->_curve = _curve;
 	shape->_corners = _corners;
 	shape->_rect = _rect;
 	shape->_path = _path;
@@ -199,6 +231,13 @@ static UIShape *makeShape(DarlingShapeKind kind)
 @implementation UIResolvedShape
 - (instancetype)_initShape { return [super init]; }
 - (id)copyWithZone:(NSZone *)zone { return self; }
+- (BOOL)isEqual:(id)object
+{
+	return [object isKindOfClass:[UIResolvedShape class]] && [_shape isEqual:((UIResolvedShape *)object)->_shape]
+	    && CGRectEqualToRect(_bounding, ((UIResolvedShape *)object)->_bounding);
+}
+- (NSUInteger)hash { return [_shape hash]; }
+- (NSString *)description { return [NSString stringWithFormat:@"%@ in %@", _shape, NSStringFromCGRect(_bounding)]; }
 - (UIShape *)shape { return _shape; }
 - (CGRect)boundingRect { return _bounding; }
 - (UIBezierPath *)path { return _path; }
@@ -207,6 +246,13 @@ static UIShape *makeShape(DarlingShapeKind kind)
 {
 	UIShape *shape = [_shape shapeByApplyingInsets:insets];
 	UIResolvedShape *content = [[UIResolvedShape alloc] _initShape];
+	/* A provider was asked already.  Its answer can come from here, so asking again could recurse without end. */
+	if (_shape->_kind == DarlingShapeProvider) {
+		content->_shape = shape;
+		content->_bounding = applyInsets(_bounding, insets);
+		content->_path = UIEdgeInsetsEqualToEdgeInsets(insets, UIEdgeInsetsZero) ? _path : [UIBezierPath bezierPathWithRect:content->_bounding];
+		return content;
+	}
 	content->_shape = _shape;
 	content->_bounding = applyInsets(_bounding, UIEdgeInsetsMake(-shape->_insets.top + insets.top, -shape->_insets.left + insets.left,
 	                                                              -shape->_insets.bottom + insets.bottom, -shape->_insets.right + insets.right));
@@ -222,6 +268,7 @@ static UIShape *makeShape(DarlingShapeKind kind)
 @end
 
 @implementation UIShapeResolutionContext
++ (instancetype)darlingContextWithContentShape:(UIResolvedShape *)shape { return [[self alloc] _initWithContent:shape]; }
 - (instancetype)_initWithContent:(UIResolvedShape *)content
 {
 	if ((self = [super init]))

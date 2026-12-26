@@ -19,6 +19,16 @@
 
 #include <Foundation/Foundation.h>
 
+@class UTType;
+
+NS_ASSUME_NONNULL_BEGIN
+
+// Refined for Swift: the overlay declares these names with its own UTType.
 @interface NSURL (UTAdditions)
 
+- (NSURL *)URLByAppendingPathComponent:(NSString *)partialName conformingToType:(UTType *)contentType NS_REFINED_FOR_SWIFT;
+- (NSURL *)URLByAppendingPathExtensionForType:(UTType *)contentType NS_REFINED_FOR_SWIFT;
+
 @end
+
+NS_ASSUME_NONNULL_END

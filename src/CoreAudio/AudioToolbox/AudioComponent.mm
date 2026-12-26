@@ -24,8 +24,19 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/MacMemory.h>
 #include "AudioComponentManager.h"
+#include "AudioComponentPlaceholder.h"
 #include "AudioUnitUtilitiesInternal.h"
 #include <iostream>
+#include <vector>
+
+static AudioComponent registerNamed(const AudioComponentDescription *inDesc, CFStringRef inName,
+	UInt32 inVersion, AudioComponentFactoryFunction inFactory, bool placeholder)
+{
+	std::vector<char> name;
+	if (!copyString(inName, name))
+		return nullptr;
+	return AudioComponentManager::instance()->registerComponent(inDesc, name.data(), inVersion, inFactory, placeholder);
+}
 
 AudioComponent AudioComponentRegister(const AudioComponentDescription *inDesc, CFStringRef inName,
 	UInt32 inVersion, AudioComponentFactoryFunction inFactory)
@@ -33,8 +44,15 @@ AudioComponent AudioComponentRegister(const AudioComponentDescription *inDesc, C
 	if (!inDesc || !inName || !inFactory)
 		return nullptr;
 
-	const char* name = CFStringGetCStringPtr(inName, kCFStringEncodingUTF8);
-	return AudioComponentManager::instance()->registerComponent(inDesc, name, inVersion, inFactory);
+	return registerNamed(inDesc, inName, inVersion, inFactory, false);
+}
+
+AudioComponent ATRegisterPlaceholderComponent(const AudioComponentDescription *description, CFStringRef name, UInt32 version)
+{
+	if (!description || !name)
+		return nullptr;
+
+	return registerNamed(description, name, version, nullptr, true);
 }
 
 // iOS's I/O unit, RemoteIO, is the HAL output unit here: output on element 0, input on element 1
@@ -71,6 +89,21 @@ AudioComponent AudioComponentFindNext(AudioComponent inComponent, const AudioCom
 	}
 
 	return (AudioComponent) ::FindNextComponent(Component(inComponent), (ComponentDescription*) desc);
+}
+
+AudioComponent ATFindRealComponent(const AudioComponentDescription *inDesc)
+{
+	AudioComponentDescription storage;
+	const AudioComponentDescription* desc = resolveRemoteIO(inDesc, &storage);
+	AudioComponentManager* manager = AudioComponentManager::instance();
+
+	for (AudioComponent component : manager->findMatching(desc))
+	{
+		if (manager->canOpen(component))
+			return component;
+	}
+
+	return (AudioComponent) ::FindNextComponent(nullptr, (ComponentDescription*) desc);
 }
 
 UInt32 AudioComponentCount(const AudioComponentDescription* inDesc)
