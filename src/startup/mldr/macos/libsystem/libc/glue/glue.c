@@ -131,6 +131,7 @@ int isatty(int fd)
 }
 
 size_t __ctype_get_mb_cur_max(void) { return 4; } // UTF-8 only, no locales
+const char *__lctrans_cur(const char *msg) { return msg; }
 
 #ifdef __i386__
 // Single-threaded LIFO exit handlers for i386 (arm64 carries these in libsystem_dyld.c).
