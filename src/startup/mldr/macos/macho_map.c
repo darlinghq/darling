@@ -136,6 +136,10 @@ static uint64_t pick_slide(const struct macho_arch *arch, const struct mh64 *mh,
 	if (lo == ~0ull) return 0;
 	lo &= ~(arch->page - 1);
 	uint64_t span = (hi - lo + 0x3fffffffull) & ~0x3fffffffull; /* 1 GiB steps */
+	if (arch->guest_hi <= 0x100000000ull) {
+		const uint64_t step = 0x01000000ull; /* 16 MiB steps fit multiple dylibs below the stack */
+		span = (hi - lo + step - 1) & ~(step - 1);
+	}
 	if (!reloc_next) reloc_next = (arch->guest_lo + (arch->guest_hi - arch->guest_lo) / 2) & ~0x3fffffffull;
 	if (span == 0 || span > arch->guest_hi - reloc_next) macho_die("segment outside guest window");
 	uint64_t slide = reloc_next - lo;
