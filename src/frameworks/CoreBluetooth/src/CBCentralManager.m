@@ -24,6 +24,9 @@
 
 NSString *const CBCentralManagerScanOptionAllowDuplicatesKey = @"kCBScanOptionAllowDuplicates";
 NSString *const CBCentralManagerOptionShowPowerAlertKey = @"kCBInitOptionShowPowerAlert"; // value as observed on macOS 26.7.3
+NSString *const CBCentralManagerScanOptionActive = @"kCBScanOptionActiveScan";
+NSString *const CBCentralManagerScanOptionScanInterval = @"kCBScanOptionScanInterval";
+NSString *const CBCentralManagerScanOptionScanWindow = @"kCBScanOptionScanWindow";
 
 #if __LP64__
 

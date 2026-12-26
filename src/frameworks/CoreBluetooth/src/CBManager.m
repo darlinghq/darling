@@ -21,6 +21,8 @@
 #import <CoreBluetooth/CBManager.h>
 #import "CBInternal.h"
 
+NSString *const CBManagerIsPrivilegedDaemonKey = @"kCBMsgArgIsPrivilegedDaemon";
+
 #if __LP64__
 
 @implementation CBManager

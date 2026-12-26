@@ -19,6 +19,8 @@
 
 #import <Foundation/Foundation.h>
 
+extern NSString *const CBManagerIsPrivilegedDaemonKey;
+
 typedef NS_ENUM(NSInteger, CBManagerState) {
     CBManagerStateUnknown = 0,
     CBManagerStatePoweredOff = 1,
