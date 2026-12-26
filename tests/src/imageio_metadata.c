@@ -78,6 +78,51 @@ static void check_remove(void) {
         CFRelease(left);
     expect_cond(CGImageMetadataRemoveTagWithPath(meta, NULL, CFSTR("dc:subject")), "array not removed");
     expect_cond(!has_tag(meta, CFSTR("dc:subject")), "array still there");
+
+    // Elements that are keys of their own move up, with what follows their index
+    set_string(meta, CFSTR("dc:creator"));
+    set_string(meta, CFSTR("dc:subject[0]"));
+    set_string(meta, CFSTR("dc:subject[1]"));
+    set_string(meta, CFSTR("dc:subject[2].field"));
+    set_string(meta, CFSTR("dc:subject[10]?xml:lang"));
+    expect_cond(!CGImageMetadataRemoveTagWithPath(meta, NULL, CFSTR("dc:subject[7]")), "removed a missing element");
+    expect_cond(has_tag(meta, CFSTR("dc:subject[10]?xml:lang")), "renumbered without a removal");
+    expect_cond(CGImageMetadataRemoveTagWithPath(meta, NULL, CFSTR("dc:subject[0]")), "element key not removed");
+    expect_cond(has_tag(meta, CFSTR("dc:subject[0]")) && !has_tag(meta, CFSTR("dc:subject[2].field")),
+          "later elements not moved");
+    expect_cond(has_tag(meta, CFSTR("dc:subject[1].field")) && has_tag(meta, CFSTR("dc:subject[9]?xml:lang")),
+          "field or qualifier not moved");
+    expect_cond(!has_tag(meta, CFSTR("dc:subject[10]?xml:lang")), "old key left");
+
+    // Removing from a copy leaves the original
+    const void *two[2] = { CFSTR("a"), CFSTR("b") };
+    CFArrayRef pair = CFArrayCreate(NULL, two, 2, &kCFTypeArrayCallBacks);
+    CGImageMetadataSetValueWithPath(meta, NULL, CFSTR("dc:type"), pair);
+    CFRelease(pair);
+    CGMutableImageMetadataRef copy = CGImageMetadataCreateMutableCopy(meta);
+    expect_cond(CGImageMetadataRemoveTagWithPath(copy, NULL, CFSTR("dc:creator")), "not removed from the copy");
+    expect_cond(CGImageMetadataRemoveTagWithPath(copy, NULL, CFSTR("dc:type[0]")), "element not removed from the copy");
+    expect_cond(has_tag(meta, CFSTR("dc:creator")), "tag removed from the original");
+    CFStringRef first = CGImageMetadataCopyStringValueWithPath(meta, NULL, CFSTR("dc:type[0]"));
+    check_cfstring(first, "a", "array of the original changed");
+    if (first)
+        CFRelease(first);
+    CFRelease(copy);
+
+    // A tag takes its qualifier with it
+    set_string(meta, CFSTR("dc:title"));
+    set_string(meta, CFSTR("dc:title?xml:lang"));
+    expect_cond(CGImageMetadataRemoveTagWithPath(meta, NULL, CFSTR("dc:title")), "title not removed");
+    expect_cond(!has_tag(meta, CFSTR("dc:title?xml:lang")), "qualifier left");
+
+    // An emptied array stays, and the packet can still be made
+    expect_cond(CGImageMetadataRemoveTagWithPath(meta, NULL, CFSTR("dc:type[1]")) &&
+          CGImageMetadataRemoveTagWithPath(meta, NULL, CFSTR("dc:type[0]")), "array not emptied");
+    expect_cond(has_tag(meta, CFSTR("dc:type")), "emptied array gone");
+    CFDataRef xmp = CGImageMetadataCreateXMPData(meta, NULL);
+    expect_cond(xmp != NULL, "no XMP data with an empty array");
+    if (xmp)
+        CFRelease(xmp);
     CFRelease(meta);
 }
 
