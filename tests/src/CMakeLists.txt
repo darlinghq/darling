@@ -1738,3 +1738,6 @@ darling_guest_test(screencapturekit_stream_outputs DISPLAY ARCHS x86_64 LIBRARIE
 
 # CommonCrypto: one buffer for CCCrypt input and output
 darling_guest_test(commoncrypto_cbc_in_place)
+
+# libkqueue: the child of fork() keeps its standard input whatever the parent's kqueues watch
+darling_guest_test(kqueue_fork_keeps_stdin ARCHS x86_64 i386 arm64)
