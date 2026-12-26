@@ -1,0 +1,29 @@
+project(SonicFoundation)
+
+remove_sdk_framework(SonicFoundation
+	PRIVATE
+)
+
+set(DYLIB_COMPAT_VERSION "0.0.0")
+set(DYLIB_CURRENT_VERSION "0.0.0")
+
+set(FRAMEWORK_VERSION "A")
+
+generate_sdk_framework(SonicFoundation
+	VERSION ${FRAMEWORK_VERSION}
+	HEADER "include/SonicFoundation"
+	PRIVATE
+)
+
+add_framework(SonicFoundation
+	FAT
+	CURRENT_VERSION
+	PRIVATE
+	VERSION ${FRAMEWORK_VERSION}
+
+	SOURCES
+		src/SonicFoundation.c
+
+	DEPENDENCIES
+		system
+)
