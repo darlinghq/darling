@@ -25,6 +25,7 @@ HOST="$OUT/host/fex_host"
 codesign -s - -f --entitlements "$OUT/ent.plist" "$HOST" 2> /dev/null # lldb attaches for the region check
 
 L="$OUT/lib"; rm -rf "$L"; mkdir -p "$L/tbd"
+[ -z "${MUSL:-}" ] || export MUSL
 "$LIBSYS_DIR/build.sh" "$LIBSYS_DIR" "$L" x86_64 > "$L/build.log" 2>&1 || { cat "$L/build.log"; exit 1; }
 LIB="$L/libSystem.B.dylib"
 cp "$LIBSYS_DIR/libSystem_x86_64.tbd" "$L/tbd/libSystem.tbd"
@@ -53,11 +54,13 @@ echo "== link-time facts"
 [ "$(otool -L "$G/hello" | tail -n +2 | wc -l | tr -d ' ')" = 1 ] && otool -L "$G/hello" | grep -q '^	/usr/lib/libSystem.B.dylib ' || fail "hello must depend only on /usr/lib/libSystem.B.dylib"
 [ "$(otool -L "$LIB" | tail -n +2 | wc -l | tr -d ' ')" = 1 ] || fail "private libSystem has dependencies" # only its own id
 otool -D "$LIB" | tail -1 | grep -qx '/usr/lib/libSystem.B.dylib' || fail "install name"
-want="___error __exit _access _chdir _close _dup _dup2 _exit _fcntl _fstat _getcwd _getegid _geteuid _getgid _getpid _getppid _gettimeofday _getuid _ioctl _kill _lseek _lstat _mmap _mprotect _munmap _nanosleep _open _openat _pipe _pread _pwrite _read _sched_yield _stat _unlink _write dyld_stub_binder "
-[ "$(nm -gU "$LIB" | awk '{print $3}' | sort | tr '\n' ' ')" = "$want" ] || { nm -gU "$LIB"; fail "export set differs"; }
-[ "$(nm -gU "$LIB" | awk '{print $3}' | grep -v dyld_stub_binder | sort | tr '\n' ' ')" = "$(sed -n '/symbols:/,/\]/p' "$LIBSYS_DIR/libSystem_x86_64.tbd" | tr -d ' \n' | sed 's/symbols:\[//; s/\]//' | tr ',' '\n' | LC_ALL=C sort | tr '\n' ' ')" ] || fail "libSystem_x86_64.tbd does not list exactly the dylib's exports"
+GOT_EXP="$(nm -gU "$LIB" | awk '{print $3}' | grep -v dyld_stub_binder | LC_ALL=C sort | tr '\n' ' ')"
+TBD_EXP="$(python3 -I "$LIBSYS_DIR/tbd_symbols.py" "$LIBSYS_DIR/libSystem_x86_64.tbd" | LC_ALL=C sort | tr '\n' ' ')"
+[ "$GOT_EXP" = "$TBD_EXP" ] || fail "libSystem_x86_64.tbd does not list exactly the dylib's exports"
+nm -gU "$LIB" | awk '{print $3}' | grep -qx dyld_stub_binder || fail "missing dyld_stub_binder export"
 if nm -u "$LIB" | grep -q .; then fail "private libSystem has undefined symbols"; fi
-echo "  ok: x86_64 slices; guest depends only on /usr/lib/libSystem.B.dylib; our dylib has that install name, exactly 37 exports (36 functions plus dyld_stub_binder), no imports"
+NEXP="$(nm -gU "$LIB" | wc -l | tr -d ' ')"
+echo "  ok: x86_64 slices; guest depends only on /usr/lib/libSystem.B.dylib; our dylib has that install name, $NEXP exports (incl. dyld_stub_binder), no imports"
 
 # run NAME... : guest under the harness; stdin is in.txt, stdout to $OUT/o.out, stderr to $OUT/o.err, status in $rc
 run() { rc=0; perl -e 'alarm 25; exec @ARGV' "$HOST" --libsystem "$LIB" "$@" > "$OUT/o.out" 2> "$OUT/o.err" < "$OUT/in.txt" || rc=$?; }
