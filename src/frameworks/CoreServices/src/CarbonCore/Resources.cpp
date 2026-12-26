@@ -391,7 +391,10 @@ OSErr FSOpenResourceFile(const FSRef* ref, UniCharCount forkNameLength, const Un
 	catch (OSErr e)
 	{
 		*refNum = kResFileNotOpened;
-		g_lastError = e;  // macOS 10.14.4: eofErr for an empty fork is in ResError() too
+		// QUIRK: the result is in ResError() too (eofErr for an empty fork), which is documented for the calls built on
+		// this one only. Evidence: black-box observation on macOS 10.14.4 (tier 2).
+		// Test: tests/src/resource_manager_written_on_close.c
+		g_lastError = e;
 		return e;
 	}
 }
@@ -795,8 +798,9 @@ OSErr FSCreateResourceFile(const FSRef* parentDir, UniCharCount nameLength, cons
 		err = forkFromName(forkNameLength, forkName, resourceFork);
 	if (err == noErr)
 		err = createNamedFile(parentDir, nameLength, name, whichInfo, catalogInfo, path);
-	// An existing file gets the map in the named fork if that fork is empty; dupFNErr only for a fork with something in it
-	// (macOS 10.14.4). createResourceMapInFork says which.
+	// QUIRK: an existing file gets the map in the named fork if that fork is empty, with noErr; dupFNErr only for a fork
+	// with something in it (createResourceMapInFork says which). Not documented. Evidence: black-box observation on macOS
+	// 10.14.4 and 27.3 (tier 2). Test: tests/src/resource_manager_written_on_close.c
 	struct stat st;
 	if (err == noErr || (err == dupFNErr && ::stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode)))
 	{
