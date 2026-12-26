@@ -983,6 +983,7 @@ struct alternate_drawables {
 static void takeAlternateDrawables(CGLContextObj ctx, struct alternate_drawables *taken);
 static void releaseAlternateDrawables(CGLContextObj ctx, struct alternate_drawables *taken);
 static void destroyFullScreen(CGLContextObj ctx, CGSConnectionID connection, CGSWindowID window, EGLSurface surface);
+static CGLError setCurrentContext(CGLContextObj context);
 
 // The fullscreen window of a context, which a window surface given to the context replaces.
 struct fullscreen_drawable {
@@ -1139,6 +1140,9 @@ CGLError CGLSetSurface(CGLContextObj gl, CGSConnectionID cid, CGSWindowID wid, C
     gl->set_surface_window = wid;
     gl->set_surface_id = sid;
     pthread_mutex_unlock(&gl->lock);
+    // A context that is current draws into the new drawable from now on, not only after it is made current again
+    if (surf != EGL_NO_SURFACE && CGLGetCurrentContext() == gl)
+        setCurrentContext(gl);
     releaseAlternateDrawables(gl, &replaced);
     destroyFullScreen(gl, fullscreen.connection, fullscreen.window, fullscreen.surface);
     if (surf == EGL_NO_SURFACE)
