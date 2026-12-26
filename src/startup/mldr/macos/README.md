@@ -104,7 +104,7 @@ Scripts source `host/host_arch.sh`: it sets `HOST_ARCH` (arm64 or x86_64, fails 
 
 `dmac run [--arch arm64|x86_64|i386|ppc] [--engines DIR] [--root DIR] [--libsystem DYLIB] [--alarm S] [--print-engine] PROG [ARG...]`
 reads the Mach-O header (thin or fat) of PROG, picks the engine, and `execv`s it, so the PID and the engine's
-status are the status. Build it with `dmac/build.sh`; tests are `tests/mldr/macos/dmac/{pick.sh,argv_test.sh,run.sh,libsys.sh,bundle.sh}`.
+status are the status. Build it with `dmac/build.sh`; tests are `tests/mldr/macos/dmac/{pick.sh,argv_test.sh,run.sh,libsys.sh,bundle.sh,corpora.sh,diff_test.sh}`.
 
 - Engines come from `--engines`, `$DMAC_ENGINES` or `build-macos`: arm64 `dyld/out/test/launch` with `dyld`
   (`--root` goes to `launch`), x86_64 and i386 `fex/fex_host --mode M`, ppc `ppc/build/ppcg_host`.
@@ -131,11 +131,20 @@ status are the status. Build it with `dmac/build.sh`; tests are `tests/mldr/maco
   `--libsystem` (x86_64, i386, ppc) or `--root` (arm64), and, where one exists, as the host build of the same
   source: x86_64, i386 and ppc `hello` (status 0 and 7, stdout checked against the harness text, no host build)
   and `libsystem_bsd.c` (host build), and three of `dyld-port/libc.sh`'s arm64 programs in four rows (status 0 and
-  9, host builds). Every run must exit with the row's status and print no `FAIL` line, and status and stdout must
-  agree across the runs. Its inputs are the outputs of
+  9, host builds). Every run must exit with the row's status and print no `FAIL` line, and status, stdout and the
+  files left in its work dir must agree across the runs. Its inputs are the outputs of
   `tests/mldr/macos/{x86guest,i386guest,ppcguest}/run.sh` and `dyld-port/run.sh` + `libc.sh`. `bundle.sh` checks the
   plist reading and each refusal without an engine, then runs a bundle around one of those guests per arch through
   dmac with the same status, stdout and banner (arm64: stderr) as its executable.
+- Differential harness `tests/mldr/macos/dmac/diff.sh`, sourced by case lists (`libsys.sh`, `corpora.sh`): a case
+  runs a guest through `dmac run`, optionally straight through its engine, and a host build of the same source (or
+  a fixed text), each with `env -i`, `umask 022` and a fresh copy of a fixture dir as its cwd at the same path, and
+  compares exit status, stdout and the file tree left behind (paths, types, permission bits, file sizes and
+  sha256, symlink targets). Status >= 128, or 70 with an engine message, is reported as an engine fault. The
+  reference must be built for the host CPU; the harness never picks one. `diff_test.sh` checks the harness itself
+  with shell-script guests and mutated copies. `corpora.sh` runs the x86_64, i386 and ppc CLI corpora
+  (`*_cli_corpus.sh`) from `CORPUS_X86_64`, `CORPUS_I386` and `CORPUS_PPC` build dirs, with each corpus run's own
+  engine (ppc under the interpreter and JIT cores).
 
 ## Known limitations
 

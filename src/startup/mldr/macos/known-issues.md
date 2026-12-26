@@ -54,6 +54,10 @@
 - `libsys.sh` reuses the guests the arch harnesses build and does not build them itself; run those first.
   Its `hello` rows have no host build (x86_64 `hello_ref` needs Rosetta), so their stdout is checked against the
   harnesses' literal text.
+- `corpora.sh` needs the CLI corpus builds and engines from the `*_cli_corpus.sh` scripts, which are on another
+  stack; until the stacks meet it SKIPs without `CORPUS_*`, and it carries a copy of their fixture recipe.
+- `diff.sh` does not compare stderr beyond the engine banner (engines print run-specific lines), directory sizes or
+  times, hardlinks, extended attributes or file flags; a guest that differs only there passes.
 - `libsys.sh` runs `libc_misc`, `wcsort` and `printf_conf` of `dyld-port/libc.sh`'s six arm64 programs. It leaves out
   `tty_probe` (needs a pty), `strerr_probe` (checks our own table, not a host diff) and `malloc_stress`, whose host
   build prints FAIL lines on this host: libc.sh's "malloc stress" row compares ours with that output and passes
