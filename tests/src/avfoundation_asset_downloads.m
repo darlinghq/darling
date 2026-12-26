@@ -104,6 +104,8 @@ static void downloads(void)
 	AVAssetDownloadURLSession *session = [AVAssetDownloadURLSession sessionWithConfiguration:background assetDownloadDelegate:delegate delegateQueue:queue];
 	CHECK([session isKindOfClass:[NSURLSession class]] && session.delegate == (id)delegate && [session.configuration.identifier isEqual:background.identifier]);
 	CHECK([raised(^id { return [(NSURLSession *)session dataTaskWithURL:[NSURL URLWithString:@"https://localhost:1/"]]; }) isEqual:NSGenericException]);
+	CHECK([raised(^id { return [(NSURLSession *)session downloadTaskWithURL:[NSURL URLWithString:@"https://localhost:1/"]]; }) isEqual:NSGenericException]);
+	CHECK([raised(^id { return [(NSURLSession *)session dataTaskWithRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://localhost:1/"]]]; }) isEqual:NSGenericException]);
 
 	AVURLAsset *asset = [AVURLAsset URLAssetWithURL:[NSURL URLWithString:@"https://localhost:1/a.m3u8"] options:nil];
 	AVAssetDownloadConfiguration *configuration = [AVAssetDownloadConfiguration downloadConfigurationWithAsset:asset title:@"t"];
