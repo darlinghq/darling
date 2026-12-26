@@ -735,6 +735,9 @@ static const struct cfm_bridge_routine routines[] = {
 	CFM_CLASSIC_PB_ASYNC(PB_ASYNC_ENTRY)
 	CFM_CLASSIC_PB_PLAIN(PB_PLAIN_ENTRY)
 	CFM_CLASSIC_FILE_CALLS(FILE_ENTRY)
+	CFM_CLASSIC_DIR_CALLS(PB_PLAIN_ENTRY)
+	CFM_CLASSIC_SPEC_CALLS(PB_PLAIN_ENTRY)
+	PB_PLAIN_ENTRY(HSetVol)
 	{ "InterfaceLib", "PBOpenAsync", cfm_tb_PBOpenAsync },
 	{ "InterfaceLib", "SysEnvirons", cfm_tb_sys_environs },
 	{ "InterfaceLib", "NGetTrapAddress", cfm_tb_n_get_trap_address },

@@ -254,6 +254,9 @@ static void DarlingUIControlPruneDead(NSMutableArray *actions)
 		[self endTrackingWithTouch:touch withEvent:event];
 	_uiTracking = NO;
 	UIControlEvents events = _uiTouchInside ? UIControlEventTouchUpInside : UIControlEventTouchUpOutside;
+	/* A button's primary action is a touch that ends inside it. */
+	if (_uiTouchInside && [self isKindOfClass:[UIButton class]])
+		events |= UIControlEventPrimaryActionTriggered;
 	[self _sendActionsForControlEvents:events withEvent:event];
 	_uiTouchInside = NO;
 }
