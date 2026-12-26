@@ -122,15 +122,25 @@ static void testRequests(void)
 
     request = [[[MKMapItemRequest alloc] initWithMapItemIdentifier:identifier] autorelease];
     __block int cancelledCalls = 0;
-    [request getMapItemWithCompletionHandler:^(MKMapItem *found, NSError *error) { cancelledCalls++; }];
+    __block NSInteger again = 0;
+    void (^count)(MKMapItem *, NSError *) = ^(MKMapItem *found, NSError *error) { cancelledCalls++; };
+    void (^keep)(MKMapItem *, NSError *) = ^(MKMapItem *found, NSError *error) { again = error.code; };
+    [request getMapItemWithCompletionHandler:count];
     [request cancel];
+    CHECK(request.cancelled && request.loading);
+    [request getMapItemWithCompletionHandler:keep];
+    for (int i = 0; i < 100 && (request.loading || !again); i++)
+        [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+    CHECK(again == 1 && request.cancelled && !request.loading && cancelledCalls == 0);
+
+    // it does not start again
+    [request getMapItemWithCompletionHandler:count];
     [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
     CHECK(request.cancelled && request.loading && cancelledCalls == 0);
-
-    __block NSInteger again = 0;
-    [request getMapItemWithCompletionHandler:^(MKMapItem *found, NSError *error) { again = error.code; }];
+    again = 0;
+    [request getMapItemWithCompletionHandler:keep];
     [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
-    CHECK(again == 1 && request.cancelled && !request.loading && cancelledCalls == 0);
+    CHECK(again == 1 && request.loading && cancelledCalls == 0);
 }
 
 // Darling opens the public map links.
