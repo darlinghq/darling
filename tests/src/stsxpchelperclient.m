@@ -313,7 +313,7 @@ static int check_classes_and_forwarding(void)
 			step = "class-dispatch";
 			errno = EIO; cr = [cls performSelector:csel]; got_cd = errno;
 			step = "inst-dispatch";
-			errno = EBADF; ir = [inst performSelector:isel]; got_id = errno;
+			errno = EXDEV; ir = [inst performSelector:isel]; got_id = errno;
 		} @catch (NSException *e) { (void)e; exc = 1; }
 		int rrc = dup2_eintr(saved_fd, STDERR_FILENO);
 		if (rrc < 0) {
@@ -324,8 +324,8 @@ static int check_classes_and_forwarding(void)
 		}
 		close(saved_fd);
 		[inst release];
-		if (exc || got_c != EDOM || got_i != EINVAL || got_cd != EIO || got_id != EBADF || cr != nil || ir != nil) {
-			fprintf(stderr, "FAIL class %s step=%s exc=%d ec=%d ei=%d ecd=%d eid=%d cr=%p ir=%p\n",
+		if (exc || got_c != EDOM || got_i != EINVAL || got_cd != EIO || got_id != EXDEV || cr != nil || ir != nil) {
+			fprintf(stderr, "FAIL class %s last_step=%s exc=%d ec=%d ei=%d ecd=%d eid=%d cr=%p ir=%p\n",
 				kClasses[i].name, step, exc, got_c, got_i, got_cd, got_id, cr, ir);
 			++f;
 		}
