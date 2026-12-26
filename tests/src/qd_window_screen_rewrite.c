@@ -134,6 +134,55 @@ int main(void)
 	expect("4: the value written again after the event loop shows in the window", pixelIs(10, 10, 5));
 	expect("4: the pixel not written again keeps QuickDraw's color", pixelIs(20, 10, 255));
 
+	// 5. a window that is shown, with nothing drawn in it yet, has the screen: the value that the screen's memory had before the window came
+	// replaces the window's background when the program writes it there now; and so in the part that a larger window gains
+	static const unsigned char second[] = "\005fresh";
+	Rect place = { 220, 80, 260, 180 };
+	uint8_t* first = (uint8_t*) GetPixBaseAddr((*main)->gdPMap) + 230L * GetPixRowBytes((*main)->gdPMap) + 90;
+	uint8_t* gained = (uint8_t*) GetPixBaseAddr((*main)->gdPMap) + 290L * GetPixRowBytes((*main)->gdPMap) + 90;
+	*first = 255;
+	*gained = 255;
+	pump(0.3);
+	WindowPtr fresh = NewCWindow(NULL, &place, second, true, plainDBox, (WindowPtr) -1, false, 0);
+	expect("5: NewCWindow", fresh != NULL);
+	if (fresh != NULL) {
+		SetPortWindowPort(fresh);
+		expect("5: the memory has the background of the shown window", *first == 0);
+		*first = 255;
+		expect("5: the value written into the shown window shows", pixelIs(10, 10, 255));
+		SizeWindow(fresh, 100, 100, true);
+		expect("5: the memory has the background of the part it gained", *gained == 0);
+		*gained = 255;
+		expect("5: the value written into the part it gained shows", pixelIs(10, 70, 255));
+		DisposeWindow(fresh);
+	}
+
+	// 6. what the program wrote into the screen before a window comes in front there stays with the window it was written in (the case of a
+	// 68k program, whose windows' portBits is the screen)
+	void (*bitsAreScreen)(Boolean) = (void (*)(Boolean)) dlsym(RTLD_DEFAULT, "_QDSetPortBitsAreScreen");
+	expect("_QDSetPortBitsAreScreen is served", bitsAreScreen != NULL);
+	if (bitsAreScreen != NULL)
+		bitsAreScreen(true);
+	static const unsigned char third[] = "\005cover";
+	Rect over = { 100, 100, 140, 160 };
+	WindowPtr cover = NewCWindow(NULL, &over, third, false, plainDBox, (WindowPtr) -1, false, 0);
+	expect("6: NewCWindow", cover != NULL);
+	if (cover != NULL) {
+		SetPortWindowPort(window);
+		ForeColor(blackColor);
+		PaintRect(&all);
+		pump(0.3);
+		*screenPixel(main, 40, 30) = 5;
+		ShowWindow(cover);
+		SetPortWindowPort(cover);
+		expect("6: the window that came in front has its background", pixelIs(20, 10, 0));
+		SetPortWindowPort(window);
+		expect("6: the window behind it has the value", pixelIs(40, 30, 5));
+		DisposeWindow(cover);
+	}
+	if (bitsAreScreen != NULL)
+		bitsAreScreen(false);
+
 	DisposeWindow(window);
 	SetDepth(main, 32, 0, 0);
 	request(0);

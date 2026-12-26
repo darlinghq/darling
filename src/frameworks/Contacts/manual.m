@@ -35,4 +35,5 @@ NSString * const CNContactInstantMessageAddressesKey = @"instantMessageAddresses
 // macOS; nothing here posts the notification yet.
 // Test: tests/src/contacts_constants.m
 NSString * const CNContactIdentifierKey = @"identifier";
+NSString * const CNContactCropRectKey = @"cropRect";
 NSString * const CNContactStoreDidChangeNotification = @"CNContactStoreDidChangeNotification";

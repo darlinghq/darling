@@ -306,6 +306,10 @@ void ReleaseEvent(EventRef inEvent);
 OSType GetEventClass(EventRef inEvent);
 UInt32 GetEventKind(EventRef inEvent);
 EventTime GetEventTime(EventRef inEvent);
+#ifndef __LP64__
+struct EventRecord;
+Boolean ConvertEventRefToEventRecord(EventRef inEvent, struct EventRecord* outEvent);
+#endif
 OSStatus GetEventParameter(EventRef inEvent, EventParamName inName, EventParamType inDesiredType, EventParamType* outActualType, ByteCount inBufferSize, ByteCount* outActualSize, void* outData);
 OSStatus SetEventParameter(EventRef inEvent, EventParamName inName, EventParamType inType, ByteCount inSize, const void* inDataPtr);
 

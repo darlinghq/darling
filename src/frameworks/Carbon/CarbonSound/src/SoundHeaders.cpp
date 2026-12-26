@@ -26,6 +26,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <CarbonSound/Sound.h>
 #include <CoreServices/CoreServices.h>
 #include <string.h>
+#include <algorithm>
+#include <vector>
 
 #if !__LP64__
 
@@ -499,5 +501,172 @@ OSErr ParseAIFFHeader(short fRefNum, SoundComponentData* sndInfo, unsigned long*
 	}
 	return kNotAIFF;
 }
+
+
+// ---- The byte order of 'snd ' resources ------------------------------------------------------
+//
+// The flipper of the 'snd ' type, which the Resource Manager runs on the data it reads from a file (big-endian) and on the data it writes
+// to one: a program gets the commands and the sound header in the byte order of the processor, and the samples too when they are the
+// 16-bit samples of an extended sound header. The samples of a compressed sound header keep the byte order that its format names.
+// Observed on macOS 10.14.4 (i386, tier 2), with the errors. There, a list with a command after one that has a sound in the resource is
+// converted as if the command followed the sound; here all the commands of the list are.
+// Test: tests/src/sound_manager_resource_order.c
+namespace
+{
+
+struct SndFlipper
+{
+	UInt8* data;
+	size_t size;
+	bool isNative;
+
+	UInt32 read(size_t at, unsigned width) const
+	{
+#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+		const bool little = isNative;
+#else
+		const bool little = false;
+#endif
+		UInt32 value = 0;
+		for (unsigned i = 0; i < width; i++)
+			value = value << 8 | data[at + (little ? width - 1 - i : i)];
+		return value;
+	}
+
+	void flip(size_t at, unsigned width) const
+	{
+		std::reverse(data + at, data + at + width);
+	}
+
+	// Checks the sound header at `at`, or with `change` converts it
+	OSStatus header(size_t at, bool change) const
+	{
+		static const UInt8 standard[] = { 4, 4, 4, 4, 4, 1, 1 };
+		// after the fields of a standard header: the frames, the rate, the marker chunk
+		static const UInt8 extended[] = { 4, 10, 4, 4, 4, 2, 2, 4, 4, 4 };
+		static const UInt8 compressed[] = { 4, 10, 4, 4, 4, 4, 4, 2, 2, 2, 2 };
+		const size_t kStandardSize = 22, kLongSize = 64;
+
+		if (at > size || size - at < kStandardSize)
+			return errCoreEndianDataTooShortForFormat;
+		const UInt8 encode = data[at + 20];
+		size_t swapped = 0; // the 16-bit samples
+		if (encode == stdSH)
+		{
+			if (read(at, 4) == 0 && read(at + 4, 4) > size - at - kStandardSize)
+				return errCoreEndianDataTooShortForFormat;
+		}
+		else if (encode == extSH || encode == cmpSH)
+		{
+			if (size - at < kLongSize)
+				return errCoreEndianDataTooShortForFormat;
+			if (encode == extSH)
+			{
+				const UInt32 bits = read(at + 48, 2);
+				if (bits != 8 && bits != 16)
+					return errCoreEndianDataDoesNotMatchFormat;
+				const UInt64 samples = (UInt64) read(at + 4, 4) * read(at + 22, 4);
+				if (read(at, 4) == 0)
+				{
+					if (samples > (size - at - kLongSize) / (bits / 8))
+						return errCoreEndianDataTooShortForFormat;
+					swapped = bits == 16 ? (size_t) samples : 0;
+				}
+			}
+		}
+		else
+			return errCoreEndianDataDoesNotMatchFormat;
+		if (!change)
+			return noErr;
+
+		size_t field = at;
+		for (UInt8 width : standard)
+		{
+			flip(field, width);
+			field += width;
+		}
+		if (encode == extSH)
+			for (UInt8 width : extended)
+			{
+				flip(field, width);
+				field += width;
+			}
+		else if (encode == cmpSH)
+			for (UInt8 width : compressed)
+			{
+				flip(field, width);
+				field += width;
+			}
+		for (size_t i = 0; i < swapped; i++)
+			flip(at + kLongSize + 2 * i, 2);
+		return noErr;
+	}
+
+	OSStatus run() const
+	{
+		if (size < 4)
+			return errCoreEndianDataTooShortForFormat;
+		const UInt32 format = read(0, 2);
+		if (format != firstSoundFormat && format != secondSoundFormat)
+			return errCoreEndianDataDoesNotMatchFormat;
+
+		// a first format: the number of modifiers and each of them, a number and its initialization option; a second one: the reference count
+		const UInt32 modifiers = format == firstSoundFormat ? read(2, 2) : 0;
+		const size_t list = 4 + (size_t) modifiers * 6;
+		if (size < list + 2)
+			return errCoreEndianDataTooShortForFormat;
+		const UInt32 commands = read(list, 2);
+		if (size < list + 2 + (size_t) commands * 8)
+			return errCoreEndianDataTooShortForFormat;
+
+		// everything is checked before anything is changed; commands may share a sound
+		std::vector<size_t> sounds;
+		for (UInt32 i = 0; i < commands; i++)
+		{
+			const size_t command = list + 2 + (size_t) i * 8;
+			const UInt32 number = read(command, 2);
+			if (number != (dataOffsetFlag | soundCmd) && number != (dataOffsetFlag | bufferCmd))
+				continue;
+			const size_t at = read(command + 4, 4);
+			OSStatus error = header(at, false);
+			if (error != noErr)
+				return error;
+			if (std::find(sounds.begin(), sounds.end(), at) == sounds.end())
+				sounds.push_back(at);
+		}
+		for (size_t at : sounds)
+			header(at, true);
+
+		for (UInt32 i = 0; i < commands; i++)
+		{
+			const size_t command = list + 2 + (size_t) i * 8;
+			flip(command, 2);
+			flip(command + 2, 2);
+			flip(command + 4, 4);
+		}
+		flip(list, 2);
+		for (UInt32 i = 0; i < modifiers; i++)
+		{
+			flip(4 + (size_t) i * 6, 2);
+			flip(6 + (size_t) i * 6, 4);
+		}
+		flip(2, 2);
+		flip(0, 2);
+		return noErr;
+	}
+};
+
+OSStatus flipSound(uint32_t, uint32_t, int16_t, void* data, unsigned long size, Boolean isNative, void*)
+{
+	const SndFlipper flipper = { (UInt8*) data, size, (bool) isNative };
+	return flipper.run();
+}
+
+__attribute__((constructor)) void installSoundFlipper()
+{
+	CoreEndianInstallFlipper(kCoreEndianResourceManagerDomain, 'snd ', flipSound, nullptr);
+}
+
+} // namespace
 
 #endif

@@ -44,7 +44,8 @@ static NSSet *codedClasses(void)
 			[INIntentDonationMetadata class], [INSendMessageIntentDonationMetadata class], [INIntent class],
 			[INSendMessageAttachment class], [INSendMessageIntent class], [INCallRecordFilter class],
 			[INCallRecord class], [INStartCallIntent class], [INIntentResponse class], [INShortcut class],
-			[INRelevanceProvider class], [INDateRelevanceProvider class], [INRelevantShortcut class], [INMessage class], nil];
+			[INRelevanceProvider class], [INDateRelevanceProvider class], [INRelevantShortcut class], [INMessage class],
+			[INObject class], nil];
 	});
 	return classes;
 }
@@ -125,6 +126,11 @@ IN_BLANK_INIT
 	return [self initWithVocabularyIdentifier: nil spokenPhrase: spokenPhrase pronunciationHint: nil];
 }
 
+- (NSArray<id<INSpeakable>> *)alternativeSpeakableMatches
+{
+	return nil;
+}
+
 @end
 
 @implementation INPersonHandle
@@ -154,6 +160,11 @@ IN_BLANK_INIT
 @property (copy) NSData *imageData;
 @property (copy) NSURL *URL;
 @end
+
+static BOOL sameOrEqual(id a, id b)
+{
+	return a == b || [a isEqual: b];
+}
 
 @implementation INImage
 IN_CODED(@"name", @"systemName", @"imageData", @"URL")
@@ -191,6 +202,114 @@ IN_CODED(@"name", @"systemName", @"imageData", @"URL")
 + (instancetype)imageWithURL:(NSURL *)URL width:(double)width height:(double)height
 {
 	return [self imageWithURL: URL];
+}
+
+- (BOOL)isEqual:(id)object
+{
+	if (![object isKindOfClass: [INImage class]])
+		return NO;
+	INImage *other = object;
+	return sameOrEqual(self.name, other.name) && sameOrEqual(self.systemName, other.systemName)
+		&& sameOrEqual(self.imageData, other.imageData) && sameOrEqual(self.URL, other.URL);
+}
+
+- (NSUInteger)hash
+{
+	return self.name.hash ^ self.systemName.hash ^ self.imageData.hash ^ self.URL.hash;
+}
+
+@end
+
+@implementation INObject
+
+- (instancetype)initWithIdentifier:(NSString *)identifier displayString:(NSString *)displayString pronunciationHint:(NSString *)pronunciationHint
+{
+	if (!(self = [super init]))
+		return nil;
+	_identifier = [identifier copy];
+	_displayString = [displayString copy];
+	_pronunciationHint = [pronunciationHint copy];
+	return self;
+}
+
+- (instancetype)initWithIdentifier:(NSString *)identifier displayString:(NSString *)displayString
+{
+	return [self initWithIdentifier: identifier displayString: displayString pronunciationHint: nil];
+}
+
+- (instancetype)initWithIdentifier:(NSString *)identifier displayString:(NSString *)displayString pronunciationHint:(NSString *)pronunciationHint subtitleString:(NSString *)subtitleString displayImage:(INImage *)displayImage
+{
+	if (!(self = [self initWithIdentifier: identifier displayString: displayString pronunciationHint: pronunciationHint]))
+		return nil;
+	_subtitleString = [subtitleString copy];
+	_displayImage = displayImage;
+	return self;
+}
+
+- (instancetype)initWithIdentifier:(NSString *)identifier displayString:(NSString *)displayString subtitleString:(NSString *)subtitleString displayImage:(INImage *)displayImage
+{
+	if (!(self = [self initWithIdentifier: identifier displayString: displayString pronunciationHint: nil]))
+		return nil;
+	_subtitleString = [subtitleString copy];
+	_displayImage = displayImage;
+	return self;
+}
+
+- (NSString *)spokenPhrase
+{
+	return self.displayString;
+}
+
+- (NSString *)vocabularyIdentifier
+{
+	return self.identifier;
+}
+
++ (NSArray<NSString *> *)darlingCodedKeys
+{
+	return @[@"identifier", @"displayString", @"pronunciationHint", @"subtitleString", @"displayImage", @"alternativeSpeakableMatches"];
+}
+
++ (BOOL)supportsSecureCoding
+{
+	return YES;
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	if (!(self = [super init]))
+		return nil;
+	return decodeKeys(self, coder);
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+	encodeKeys(self, coder);
+}
+
+// As on macOS, although some properties can change.
+- (id)copyWithZone:(NSZone *)zone
+{
+	return self;
+}
+
+// As on macOS, the class and the alternative matches don't count.
+- (BOOL)isEqual:(id)object
+{
+	if (self == object)
+		return YES;
+	if (![object isKindOfClass: [INObject class]])
+		return NO;
+	INObject *other = object;
+	return sameOrEqual(self.identifier, other.identifier) && sameOrEqual(self.displayString, other.displayString)
+		&& sameOrEqual(self.pronunciationHint, other.pronunciationHint) && sameOrEqual(self.subtitleString, other.subtitleString)
+		&& sameOrEqual(self.displayImage, other.displayImage);
+}
+
+// Only what can't change, so that an object can stay in a set.
+- (NSUInteger)hash
+{
+	return (self.identifier.hash * 31 + self.displayString.hash) * 31 + self.pronunciationHint.hash;
 }
 
 @end
@@ -833,6 +952,25 @@ IN_MORE_KEYS(@"code")
 }
 
 + (instancetype)confirmationRequiredWithStringToConfirm:(NSString *)string
+{
+	return [self new];
+}
+
+@end
+
+@implementation INObjectResolutionResult
+
++ (instancetype)successWithResolvedObject:(INObject *)resolvedObject
+{
+	return resolvedObject != nil ? [self new] : nil;
+}
+
++ (instancetype)disambiguationWithObjectsToDisambiguate:(NSArray<INObject *> *)objects
+{
+	return objects.count != 0 ? [self new] : nil;
+}
+
++ (instancetype)confirmationRequiredWithObjectToConfirm:(INObject *)object
 {
 	return [self new];
 }
