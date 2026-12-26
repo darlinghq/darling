@@ -27,8 +27,9 @@
 extern "C" {
 #endif
 
-void* CGDisplayCreateUUIDFromDisplayID(void);
-void* CGDisplayGetDisplayIDFromUUID(void);
+// ColorSyncDevice.h: the UUID of a display and the display of a UUID
+CFUUIDRef CGDisplayCreateUUIDFromDisplayID(uint32_t displayID);
+uint32_t CGDisplayGetDisplayIDFromUUID(CFUUIDRef uuid);
 void* CMProfileFromColorSyncProfile(void);
 void* ColorSyncCMMCopyCMMIdentifier(void);
 void* ColorSyncCMMCopyLocalizedName(void);
