@@ -1,0 +1,15 @@
+--- a/src/time/strftime.c
++++ b/src/time/strftime.c
+@@ -178,9 +178,8 @@
+ 		}
+-		*l = snprintf(*s, sizeof *s, "%+.4ld",
+-			tm->__tm_gmtoff/3600*100 + tm->__tm_gmtoff%3600/60);
+-		return *s;
++		*l = 5;
++		return "+0000";
+ 	case 'Z':
+-		if (tm->tm_isdst < 0) {
++		if (tm->tm_isdst < 0 && !tm->__tm_zone) {
+ 			*l = 0;
+ 			return "";
+ 		}
