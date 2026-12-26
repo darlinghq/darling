@@ -17,8 +17,17 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
 
-@interface CKContainerID : NSObject
+@interface CKContainerID : NSObject <NSSecureCoding, NSCopying> {
+@private
+    NSString *_containerIdentifier;
+    NSInteger _environment;
+}
+
+- (instancetype)initWithContainerIdentifier:(NSString *)containerIdentifier environment:(NSInteger)environment;
+
+@property (nonatomic, readonly, copy) NSString *containerIdentifier;
+@property (nonatomic, readonly, assign) NSInteger environment;
 
 @end

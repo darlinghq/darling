@@ -25,6 +25,9 @@
 
 const CFStringRef kSLSGestureScrollTrackpadDevicesKey = CFSTR("kSLSGestureScrollTrackpadDevicesKey");
 
+// Observed as a CFString with this value via dlsym in a clean-room probe on macOS 26.
+const CFStringRef kSLSConnectionHasPluginPower = CFSTR("ConnectionHasPluginPower");
+
 // Observed in the arm64e cache of macOS 26.6.2: these low 32 bits; the key after kSLSCaptureExtendedRange is 4 bytes later.
 // Inferred: 32-bit width (unproven for the second key); unsigned is our choice.
 const uint32_t kSLSCaptureExtendedRange = 0x200000;
@@ -2762,6 +2765,18 @@ void* SLSDisplayCopyCurrentMetalDevice(void)
 float SLSDisplayGetCurrentHeadroom(uint32_t display)
 {
     return display == kCGNullDirectDisplay || CGDisplayIsOnline(display) ? 1 : 0;
+}
+
+// Observed via clean-room black-box probes (in6-probe6-20261226 p-skylight2,
+// in6-probe7-20261226 p-skylight3) on macOS 26 (arm64e shared cache): calling with
+// display 0 and 0xdeadbeef returned 0 and left a second-argument buffer untouched.
+// Inferred/unproven: argument count, return width/signedness, and behavior for an
+// online display with presets (no Apple WindowServer in probe environment).
+uint32_t SLSDisplayGetPresetCount(uint32_t display)
+{
+    (void)display;
+    if (verbose) puts("STUB: SLSDisplayGetPresetCount called");
+    return 0;
 }
 
 void* SLSDisplayGetRefreshTiming(void)
