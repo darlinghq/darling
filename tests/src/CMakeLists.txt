@@ -432,6 +432,10 @@ endif()
 
 # No data section of a system image lies inside one word (conservative garbage collectors)
 darling_guest_test(image_data_sections_words ARCHS i386)
+# AppKit: a Cocoa window's WindowRef works with AGL
+darling_guest_test(appkit_window_ref DISPLAY LIBRARIES Cocoa Carbon AGL OpenGL CoreGraphics)
+# CoreGraphics: windows that own each other do not end the connection to the window system
+darling_guest_test(cgs_window_owner_cycle DISPLAY LIBRARIES CoreGraphics CoreFoundation)
 # The Swift API of UIKit. Each test is a program with its statements at the top level.
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET UIKitCore AND "x86_64" IN_LIST DARLING_ARCHS)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
@@ -618,8 +622,7 @@ endif()
 # CoreVideo, Contacts, Intents, CloudKit, ProtocolBuffer, Vision and QuickLookUI
 darling_guest_test(contacts_constants LIBRARIES Contacts)
 darling_guest_test(intents-object ARC ARCHS x86_64 LIBRARIES Intents)
-# x86_64: the test subclass relies on a synthesized property, which the i386 runtime does not have.
-darling_guest_test(cloudkit_record_kvc ARC ARCHS x86_64 LIBRARIES CloudKit)
+darling_guest_test(cloudkit_record_kvc ARC LIBRARIES CloudKit)
 darling_guest_test(cloudkit_expression_value ARC LIBRARIES CloudKit)
 darling_guest_test(protocolbuffer_reader ARC)
 darling_guest_test(vision_track_legacy_facecore LIBRARIES Vision CoreGraphics)
@@ -634,3 +637,41 @@ foreach (arch IN ITEMS x86_64 i386)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
 	endif()
 endforeach()
+
+# ToneLibrary minimal forwarding stub
+if (ENABLE_TESTS AND DARLING_ARCHS_64BIT AND TARGET ToneLibrary)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target tonelibrary_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/tonelibrary.m)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/ToneLibrary/include")
+		target_compile_options(${target} PRIVATE -fno-objc-arc)
+		target_link_libraries(${target} objc Foundation ToneLibrary)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# PDS minimal stub (LP64 only)
+if (TARGET PDS AND DARLING_ARCHS_64BIT)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target pds_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/pds.m)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/PDS/include")
+		target_link_libraries(${target} system objc Foundation PDS)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# Montreal minimal stub
+if (TARGET Montreal)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target montreal_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch}
+			SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/montreal.c)
+		target_link_libraries(${target} CoreFoundation)
+		add_dependencies(${target} Montreal)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()

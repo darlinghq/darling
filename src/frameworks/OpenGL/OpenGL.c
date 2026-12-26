@@ -983,6 +983,7 @@ struct alternate_drawables {
 static void takeAlternateDrawables(CGLContextObj ctx, struct alternate_drawables *taken);
 static void releaseAlternateDrawables(CGLContextObj ctx, struct alternate_drawables *taken);
 static void destroyFullScreen(CGLContextObj ctx, CGSConnectionID connection, CGSWindowID window, EGLSurface surface);
+static CGLError setCurrentContext(CGLContextObj context);
 
 // The fullscreen window of a context, which a window surface given to the context replaces.
 struct fullscreen_drawable {
@@ -1139,6 +1140,9 @@ CGLError CGLSetSurface(CGLContextObj gl, CGSConnectionID cid, CGSWindowID wid, C
     gl->set_surface_window = wid;
     gl->set_surface_id = sid;
     pthread_mutex_unlock(&gl->lock);
+    // A context that is current draws into the new drawable from now on, not only after it is made current again
+    if (surf != EGL_NO_SURFACE && CGLGetCurrentContext() == gl)
+        setCurrentContext(gl);
     releaseAlternateDrawables(gl, &replaced);
     destroyFullScreen(gl, fullscreen.connection, fullscreen.window, fullscreen.surface);
     if (surf == EGL_NO_SURFACE)
@@ -2986,6 +2990,15 @@ CGLShareGroupObj CGLGetShareGroup(CGLContextObj ctx) {
 // Whether the two contexts share textures.
 static int sharesTextures(CGLContextObj a, CGLContextObj b) {
     return a == b || a->share_group == b->share_group;
+}
+
+// QUIRK: whether two contexts share objects: 1 for contexts of one share group (in either order, also when they share
+// through a third context, and for a context with itself) and 0 for others. A NULL context is no error: it shares with
+// no context. Not documented. Evidence: black-box observation on macOS 15.8.4, arm64 and x86_64 (tier 2); two NULL
+// contexts were not observed and give 0 here.
+// Test: tests/src/cgl_are_contexts_shared.c
+int CGLAreContextsShared(CGLContextObj a, CGLContextObj b) {
+    return a != NULL && b != NULL && sharesTextures(a, b);
 }
 
 static int contextIsSoftware(CGLContextObj context);

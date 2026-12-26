@@ -43,9 +43,19 @@ static NSString *raised(void (^block)(void))
 }
 
 @interface TitledRecord : CKRecord
+#if !__OBJC2__
+{
+    NSString *_title;
+}
+#endif
 @property (nonatomic, copy) NSString *title;
 @end
 @implementation TitledRecord
+// The i386 runtime does not synthesize properties.
+#if !__OBJC2__
+- (NSString *)title { return _title; }
+- (void)setTitle:(NSString *)title { _title = [title copy]; }
+#endif
 @end
 
 int main(void)
