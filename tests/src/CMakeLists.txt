@@ -1757,3 +1757,6 @@ darling_guest_test(screencapturekit_stream_outputs DISPLAY ARCHS x86_64 LIBRARIE
 
 # CommonCrypto: one buffer for CCCrypt input and output
 darling_guest_test(commoncrypto_cbc_in_place)
+
+# Constants that a single app of macOS imports
+darling_guest_test(single_app_constants LIBRARIES CoreBluetooth UserNotifications Vision Foundation)
