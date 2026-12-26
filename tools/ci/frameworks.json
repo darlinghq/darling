@@ -296,6 +296,7 @@
   "pfw-DisplayServices": {"dirs": ["src/private-frameworks/DisplayServices"], "deps": []},
   "pfw-DistributedEvaluation": {"dirs": ["src/private-frameworks/DistributedEvaluation"], "deps": []},
   "pfw-EAP8021X": {"dirs": ["src/private-frameworks/EAP8021X"], "deps": []},
+  "pfw-EasyConfig": {"dirs": ["src/private-frameworks/EasyConfig"], "deps": []},
   "pfw-EmbeddedOSSupportHost": {"dirs": ["src/private-frameworks/EmbeddedOSSupportHost"], "deps": []},
   "pfw-Espresso": {"dirs": ["src/private-frameworks/Espresso"], "deps": []},
   "pfw-ExchangeSyncExpress": {"dirs": ["src/private-frameworks/ExchangeSyncExpress"], "deps": []},
