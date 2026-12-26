@@ -1060,7 +1060,11 @@ static EGLConfig *copyWindowConfigs(EGLDisplay display, EGLConfig like, EGLint *
 // surfaces of any config. EGL makes a surface for an X11 window only with a config of the window's visual. Mesa gives
 // its configs with an alpha channel the visual of ordinary windows too. NVIDIA's driver gives them only the visual with
 // alpha, so the config of our contexts, which has alpha, can't be the config of an ordinary window's surface.
+// A Wayland window has no visual, so our contexts keep their config there. Mesa (seen with 26.3) also crashes when a
+// context without a config flushes drawing done in a pbuffer on Wayland, as before a drawable is attached.
 static int contextsNeedNoConfig(EGLDisplay display) {
+    if (registered_platform == EGL_PLATFORM_WAYLAND_KHR)
+        return 0;
     if (!extensionListHas(p_eglQueryString(display, EGL_EXTENSIONS), "EGL_KHR_no_config_context"))
         return 0;
     EGLint count = 0;
