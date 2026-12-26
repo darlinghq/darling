@@ -35,7 +35,8 @@ typedef NS_ENUM(NSInteger, UIImageResizingMode) {
 
 @interface UIImage (UIKitCoreExtras)
 + (nullable UIImage *)systemImageNamed:(NSString *)name variableValue:(double)value
-                     withConfiguration:(nullable UIImageConfiguration *)configuration;
+                     withConfiguration:(nullable UIImageConfiguration *)configuration
+    NS_SWIFT_NAME(init(systemName:variableValue:configuration:));
 + (nullable UIImage *)imageNamed:(NSString *)name inBundle:(nullable NSBundle *)bundle
                withConfiguration:(nullable UIImageConfiguration *)configuration;
 + (nullable UIImage *)imageNamed:(NSString *)name inBundle:(nullable NSBundle *)bundle

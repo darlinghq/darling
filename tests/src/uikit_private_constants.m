@@ -114,6 +114,8 @@ static const char *const values[][2] = {
 	{"UIFontTextStyleTitle5", "UICTFontTextStyleTitle5"},
 	{"_UIImagePickerControllerUserDidRejectItemNotification", "_UIImagePickerControllerUserDidRejectItem"},
 	{"UITextFormattingViewControllerBlockquoteComponentKey", "UITextFormattingViewControllerBlockquoteComponent"},
+	{"_UISceneDidCompleteSystemSnapshotSequence", "UISceneDidCompleteSystemSnapshotSequence"},
+	{"_UISceneWillBeginSystemSnapshotSequence", "UISceneWillBeginSystemSnapshotSequence"},
 	{"_UITextViewportLayoutControllerDidLayoutNotification", "_UITextViewportLayoutControllerDidLayout"},
 	{"_UIWindowSceneDidBeginLiveResizeNotification", "UIWindowSceneDidBeginLiveResizeNotification"},
 	{"_UIWindowSceneDidEndLiveResizeNotification", "UIWindowSceneDidEndLiveResizeNotification"},
