@@ -33,6 +33,7 @@
 
 - (instancetype)initWithContainerIdentifier:(NSString *)containerIdentifier environment:(NSInteger)environment
 {
+    // GUESS: the exception; the initialiser has no public documentation.
     if (containerIdentifier == nil || containerIdentifier.length == 0)
         CKRaiseInvalid(@"CKException", @"containerIdentifier can not be nil or empty");
     if ((self = [super init])) {

@@ -55,13 +55,14 @@ static dispatch_once_t containersOnce;
 
 - (instancetype)_initWithContainerIdentifier:(NSString *)containerIdentifier
 {
-    /* 1 corresponds to CKContainerEnvironmentProduction. */
+    // GUESS: that environment 1 is the production one; nothing public names the values.
     CKContainerID *containerID = [[CKContainerID alloc] initWithContainerIdentifier:containerIdentifier environment:1];
     return [self initWithContainerID:containerID options:nil];
 }
 
 - (instancetype)initWithContainerID:(CKContainerID *)containerID options:(CKContainerOptions *)options
 {
+    // GUESS: that a missing or empty identifier raises CKException, here and in CKContainerID.
     if (containerID == nil || ![containerID isKindOfClass:[CKContainerID class]] || containerID.containerIdentifier.length == 0)
         CKRaiseInvalid(@"CKException", @"containerID can not be nil or empty");
     if ((self = [super init])) {

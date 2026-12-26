@@ -153,6 +153,43 @@ int main(void)
                    shared.containerID.environment == 1 &&
                    shared.options != nil);
         }
+
+        // A database holds its container weakly: its operations still end with an error
+        // when the caller has let the container go.
+        if (hasContainerInit && cid != nil) {
+            CKDatabase *database = nil;
+            __weak CKContainer *gone = nil;
+            @autoreleasepool {
+                CKContainer *temporary = [[CKContainer alloc] initWithContainerID:cid options:nil];
+                gone = temporary;
+                database = temporary.privateCloudDatabase;
+            }
+            expect("database does not retain its container", database != nil && gone == nil);
+
+            dispatch_semaphore_t done = dispatch_semaphore_create(0);
+            __block NSError *fetchError = nil;
+            CKRecordID *recordID = [[CKRecordID alloc] initWithRecordName:@"orphan"];
+            [database fetchRecordWithID:recordID completionHandler:^(CKRecord *record, NSError *error) {
+                fetchError = error;
+                dispatch_semaphore_signal(done);
+            }];
+            expect("fetch without a container calls its handler",
+                   dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC)) == 0);
+            expect("fetch without a container reports an error",
+                   [fetchError.domain isEqualToString:CKErrorDomain] && fetchError.code == CKErrorNotAuthenticated);
+
+            __block NSError *operationError = nil;
+            CKFetchRecordsOperation *operation = [[CKFetchRecordsOperation alloc] initWithRecordIDs:@[recordID]];
+            operation.fetchRecordsCompletionBlock = ^(NSDictionary *records, NSError *error) {
+                operationError = error;
+                dispatch_semaphore_signal(done);
+            };
+            [database addOperation:operation];
+            expect("operation without a container calls its handler",
+                   dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC)) == 0);
+            expect("operation without a container reports an error",
+                   operation.configuration.container == nil && operationError.code == CKErrorNotAuthenticated);
+        }
     }
     printf("%s\n", failures ? "FAILED" : "ALL PASSED");
     return failures != 0;
