@@ -388,3 +388,17 @@ if (TARGET DisplayWarpSupport)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
 	endforeach()
 endif()
+
+# Montreal minimal stub
+if (TARGET Montreal)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target montreal_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch}
+			SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/montreal.c)
+		target_compile_options(${target} PRIVATE -std=c11)
+		target_link_libraries(${target} CoreFoundation)
+		add_dependencies(${target} Montreal)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
