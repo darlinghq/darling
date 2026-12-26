@@ -5,6 +5,8 @@
 #include "../libsystem/mach_host_ops.h"
 #include "../macho_map.h"
 #include "../sys_host.h"
+#include "../host/ha_abi.h"
+#include "../host/ha_page.h"
 
 extern int mach_msg(void *msg, int option, uint32_t send_size, uint32_t rcv_size, uint32_t rcv_name, uint32_t timeout, uint32_t notify);
 extern int mach_msg_overwrite(void *msg, int option, uint32_t send_size, uint32_t rcv_size, uint32_t rcv_name, uint32_t timeout, uint32_t notify, void *rcv_msg, uint32_t rcv_limit);
@@ -140,7 +142,7 @@ long start(long argc, char **argv)
 	/* one region: the vector at its middle (sp+8 is 16-aligned at program entry), the strings in its top 32 KiB (a larger environment is refused) */
 	long r = sys_mmap(0, STACK_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
 	if (r < 0 && r > -4096) macho_die("stack mmap failed");
-	if (sys_mprotect((void *)r, 0x4000, 0) < 0) macho_die("guard page failed"); /* the stack grows down from the middle */
+	if (sys_mprotect((void *)r, HA_PAGE_SIZE, 0) < 0) macho_die("guard page failed"); /* the stack grows down from the middle */
 	char **vec = (char **)(r + STACK_SIZE / 2 + 8);
 	char *str = (char *)r + STACK_SIZE - 0x8000, *str_end = (char *)r + STACK_SIZE;
 	if (2 + (gargc + 1) + (nenv + 2) + 5 > 0x2000) macho_die("too many arguments");
@@ -190,6 +192,6 @@ long start(long argc, char **argv)
 	vec[k++] = put(&str, str_end, service_var);
 	vec[k++] = 0;
 
-	__asm__ volatile("mov sp, %0\n\tbr %1" :: "r"(vec), "r"(dyld.entry) : "memory");
+	HA_ABI_JUMP(vec, dyld.entry);
 	__builtin_unreachable();
 }

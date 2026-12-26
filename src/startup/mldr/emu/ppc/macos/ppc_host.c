@@ -21,11 +21,13 @@
 #include <unistd.h>
 
 #include "emu_ppc_backend.h"
+#include "host/ha_cpu.h"
+#include "host/ha_page.h"
 
-#define GUEST_LO 0x4000u        /* leave the first host page unmapped, as a guest null page */
+#define GUEST_LO ((unsigned)HA_PAGE_SIZE)     /* leave the first host page unmapped, as a guest null page */
 #define GUEST_STACK_TOP 0xF0000000u
 #define GUEST_STACK_SIZE 0x100000u
-#define HOST_PAGE 0x4000u
+#define HOST_PAGE ((unsigned)HA_PAGE_SIZE)
 #define SYS_exit 1
 #define SYS_write 4
 #define CR0_SO 0x10000000u
@@ -97,7 +99,7 @@ static void load_image(const char *path, struct emu_ppc_cpu *cpu)
 			if (vmsize == 0 && filesize == 0)
 				goto next;
 			if (vmaddr < GUEST_LO || vmaddr % HOST_PAGE)
-				die("segment at 0x%x: below 0x%x or not 16K aligned (host page size)", vmaddr, GUEST_LO);
+				die("segment at 0x%x: below 0x%x or not aligned to the host page (0x%x)", vmaddr, GUEST_LO, HOST_PAGE);
 			if (vmsize < filesize || vmaddr + (uint64_t)vmsize > GUEST_STACK_TOP - GUEST_STACK_SIZE)
 				die("segment at 0x%x: bad vmsize 0x%x", vmaddr, vmsize);
 			if (fileoff > len || filesize > len - fileoff)
@@ -200,11 +202,7 @@ int main(int argc, char **argv)
 	size_t sz = sizeof translated;
 	if (sysctlbyname("sysctl.proc_translated", &translated, &sz, NULL, 0) != 0)
 		translated = 0;
-#if defined(__arm64__)
-	const char *arch = "arm64";
-#else
-	const char *arch = "other";
-#endif
+	const char *arch = HA_CPU_NAME;
 	fprintf(stderr, "ppc_host: host arch=%s rosetta_translated=%d core=%s\n", arch, translated,
 		getenv("DARLING_PPC_CORE") ? getenv("DARLING_PPC_CORE") : "default");
 	// dolphin-ppc's JIT wants an inaccessible host page right after base + 2^32 (MMU.h in dolphin-ppc). This window

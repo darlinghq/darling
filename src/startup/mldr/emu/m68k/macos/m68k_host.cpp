@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "Moira.h"
+#include "host/ha_cpu.h"
 
 namespace {
 
@@ -136,20 +137,22 @@ private:
     int exit_code_ = 0;
 };
 
-bool native_arm64() {
-#if defined(__aarch64__)
+// Moira is plain C++ and runs on every host; the report says which one (translated=1 means Rosetta).
+bool report_host() {
     int translated = -1;
     size_t len = sizeof translated;
     if (sysctlbyname("sysctl.proc_translated", &translated, &len, nullptr, 0) != 0) {
         std::fprintf(stderr, "m68k: sysctl.proc_translated unavailable\n");
         return false;
     }
-    std::fprintf(stderr, "m68k: arm64 native, sysctl.proc_translated=%d\n", translated);
-    return translated == 0;
-#else
-    std::fprintf(stderr, "m68k: not an arm64 build\n");
-    return false;
-#endif
+    std::fprintf(stderr, "m68k: host %s, sysctl.proc_translated=%d\n", HA_CPU_NAME, translated);
+    // a binary built for the host arch must run natively; only an explicit Rosetta smoke (M68K_ROSETTA=1) may be translated
+    const char* host = std::getenv("HOST_ARCH");
+    if (host && !std::strcmp(host, HA_CPU_NAME) && translated != 0 && !std::getenv("M68K_ROSETTA")) {
+        std::fprintf(stderr, "m68k: %s binary is translated; expected native\n", HA_CPU_NAME);
+        return false;
+    }
+    return true;
 }
 
 }  // namespace
@@ -167,7 +170,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "usage: m68k_host [--regs] [--dis COUNT] guest.bin\n");
         return kExitHost;
     }
-    if (!native_arm64()) return kExitHost;
+    if (!report_host()) return kExitHost;
     std::vector<uint8_t> image;
     if (FILE* f = std::fopen(path, "rb")) {
         uint8_t buf[4096];

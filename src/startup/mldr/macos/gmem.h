@@ -4,9 +4,10 @@
 #define MACMLDR_GMEM_H
 
 #include <stdint.h>
+#include "host/ha_page.h"
 
 #define GMEM_PAGE 4096UL
-#define GMEM_HOST_PAGE 16384UL
+#define GMEM_HOST_PAGE HA_PAGE_SIZE
 
 #define GMEM_PROT_READ  1
 #define GMEM_PROT_WRITE 2

@@ -2,6 +2,7 @@
 /* Guest memory layer: 4K guest pages over 16K host pages. Rules in GMEM.md. */
 #include "gmem.h"
 #include "sys_host.h"
+#include "host/ha_jit.h"
 
 #define S_MAP 8u   /* table byte: bits 0-2 prot, S_MAP mapped, S_SHR shared file mapping */
 #define S_SHR 16u
@@ -99,18 +100,7 @@ static void zero_range(uint64_t a, uint64_t len)
 	for (uint64_t *p = (uint64_t *)a; p < (uint64_t *)(a + len); p++) *p = 0;
 }
 
-static void icache_inval(uint64_t a, uint64_t len)
-{
-#if defined(__aarch64__)
-	uint64_t p, dl = 64, il = 64; /* CTR_EL0 is not readable at EL0 on macOS; a stride of 64 is safe for lines of 64 or more */
-	for (p = a & ~(dl - 1); p < a + len; p += dl) __asm__ volatile("dc cvau, %0" : : "r"(p) : "memory");
-	__asm__ volatile("dsb ish" : : : "memory");
-	for (p = a & ~(il - 1); p < a + len; p += il) __asm__ volatile("ic ivau, %0" : : "r"(p) : "memory");
-	__asm__ volatile("dsb ish\n\tisb" : : : "memory");
-#else
-	(void)a; (void)len;
-#endif
-}
+static void icache_inval(uint64_t a, uint64_t len) { ha_jit_icache_inval(a, len); }
 
 static void commit(const struct op *o, unsigned shr)
 {

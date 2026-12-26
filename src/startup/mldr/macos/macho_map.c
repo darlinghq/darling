@@ -10,6 +10,7 @@
 #include "fat_slice.c" /* the same table walk as the Linux loader, built into this freestanding object */
 #include "gmem.h"
 #include "sys_host.h"
+#include "host/ha_emu.h"
 
 const struct macho_arch macho_arch_arm64 = {
 	"arm64", 0x0100000cu, 6 /* ARM_THREAD_STATE64 */, 68, 32, 0x4000ull,
@@ -41,11 +42,8 @@ const struct macho_arch macho_arch_ppc = {
 	0x1000ull, 0x100000000ull,
 	0xfeedfaceu, 1, 1, 1,
 };
-#if defined(__aarch64__)
-const struct macho_arch *const macho_arch_host = &macho_arch_arm64;
-#else
-const struct macho_arch *const macho_arch_host = &macho_arch_x86_64;
-#endif
+/* the guest arch the host runs natively (HA-emu) is the row the launcher maps at its own addresses */
+const struct macho_arch *const macho_arch_host = HA_EMU_NATIVE_GUEST == HA_GUEST_ARM64 ? &macho_arch_arm64 : &macho_arch_x86_64;
 
 struct mh64 { uint32_t magic, cputype, cpusubtype, filetype, ncmds, sizeofcmds, flags, reserved; }; /* a 32-bit header ends before `reserved` */
 struct lc { uint32_t cmd, cmdsize; };
