@@ -723,6 +723,12 @@ const CFStringRef kCGImagePropertyJFIFYDensity = CFSTR("YDensity");
 const CFStringRef kCGImagePropertyJFIFDensityUnit = CFSTR("DensityUnit");
 const CFStringRef kCGImagePropertyJFIFIsProgressive = CFSTR("IsProgressive");
 
+// An app imports this name, but Apple's documentation index does not list it.
+// GUESS: "{JPEG}", after "{JFIF}" and the other dictionary names above. No keys
+// are known for it, so image sources do not return this dictionary.
+// Test: tests/src/imageio_jpeg_dictionary.c
+const CFStringRef kCGImagePropertyJPEGDictionary = CFSTR("{JPEG}");
+
 const CFStringRef kCGImagePropertyPNGXPixelsPerMeter = CFSTR("XPixelsPerMeter");
 const CFStringRef kCGImagePropertyPNGYPixelsPerMeter = CFSTR("YPixelsPerMeter");
 
