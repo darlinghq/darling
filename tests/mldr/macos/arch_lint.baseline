@@ -210,6 +210,15 @@ tests/mldr/macos/libsystem_run.sh	clang -arch arm64 -O1 -fno-builtin -Wl,-e,_mai
 tests/mldr/macos/libsystem_run.sh	clang -arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -nostdlib -Wl,-e,_main -Wl,-headerpad,0x1000 \
 tests/mldr/macos/libsystem_run.sh	clang -arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -Wl,-bind_at_load \
 tests/mldr/macos/libsystem_thr_mach.sh	clang -arch arm64 -O2 -Wall -Werror -fno-stack-protector -ffreestanding -fno-builtin -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains \
+tests/mldr/macos/libsystem_zone.sh	clang -arch arm64 -O2 -fno-stack-protector -ffreestanding -fno-builtin -Wall -Werror -nostdlib -Wl,-e,_main -DZC_FIRST \
+tests/mldr/macos/libsystem_zone.sh	clang -arch arm64 -O2 -fno-stack-protector -ffreestanding -fno-builtin -Wall -Werror -nostdlib -Wl,-e,_main \
+tests/mldr/macos/libsystem_zone.sh	probe good_size_round libsystem_malloc.c 's/(n + 0x3fff) . ~(size_t)0x3fff;$/(n + 0x1fff) \& ~(size_t)0x1fff;/'
+tests/mldr/macos/libsystem_zone_cases.h	printf("good max: %zu %zu %zu\n", malloc_good_size((size_t)-1), malloc_good_size((size_t)-16384), malloc_good_size(((size_t)1 << 62) + 1));
+tests/mldr/macos/libsystem_zone_cases.h	printf("valloc slot: aligned=%d\n", vp && ((size_t)vp & 16383) == 0);
+tests/mldr/macos/libsystem_zone_cases.h	size_t pg = 16384;
+tests/mldr/macos/libsystem_zone_cases.h	static const size_t aligns[] = { 0, 1, 2, 3, 4, 5, 7, 8, 16, 24, 32, 48, 64, 4096, 16384, 65536, 1048576 };
+tests/mldr/macos/libsystem_zone_cases.h	static const size_t gs[] = { 0, 1, 15, 16, 17, 32, 33, 100, 112, 113, 127, 128, 129, 160, 161, 1000, 1024, 1025, 4096, 4097, 5000, 16384, 16385,
+tests/mldr/macos/libsystem_zone_cases.h	static const size_t huge[] = { (size_t)-1, (size_t)-1 - 15, (size_t)-1 - 0x4000, (size_t)-1 - 0x7fff, (size_t)-1 - 0x8000, (size_t)-1 - 0x8001,
 tests/mldr/macos/mach_common.sh	clang -arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -Wall -Werror -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains \
 tests/mldr/macos/mach_m3.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror "$HERE/rt_mach_unit.c" "$M3/rt.o" -o "$M3/rt_mach_unit"
 tests/mldr/macos/mach_m3.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror -I"$DYLD_DIR/rt" -c "$DYLD_DIR/rt/rt_mach.c" -o "$M3/rt.o"
