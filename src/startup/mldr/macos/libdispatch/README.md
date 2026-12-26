@@ -52,12 +52,10 @@ when `TARGET_OS_MAC=1` and `HAVE_MACH=0`, and `src/shims/mach.h` typedefs collid
 
 ## Known gap (`libSystem` / `src/mach.c`)
 
-- `src/startup/mldr/macos/libsystem/libsystem_mach.c:63`: `mach_absolute_time()` currently returns
-  raw `cntvct_el0` instead of sleep-offset-adjusted uptime ticks (`CLOCK_UPTIME_RAW`). As a result,
-  `EVFILT_TIMER` with `NOTE_ABSOLUTE | NOTE_MACHTIME` (`dispatch_time(DISPATCH_TIME_NOW, ...)`)
-  schedules `host_sleep_time` in the future. `dispatch_walltime` uses
-  `NOTE_NSECONDS | NOTE_MACH_CONTINUOUS_TIME` (`mach_continuous_time()` matches `cntvct_el0`) and
-  fires normally.
+- Resolved: `mach_absolute_time()` (`src/startup/mldr/macos/libsystem/libsystem_mach.c:64`) now uses
+  Mach trap `-3` (`MACH_N_ABSOLUTE_TIME`) to return sleep-adjusted uptime ticks matching the host,
+  so both `dispatch_time(DISPATCH_TIME_NOW, ...)` (`NOTE_ABSOLUTE | NOTE_MACHTIME`) and
+  `dispatch_walltime` (`NOTE_NSECONDS | NOTE_MACH_CONTINUOUS_TIME`) timers fire normally.
 - Remaining unimplemented `src/mach.c` / `libSystem` symbols for full `HAVE_MACH=1` without
   `mach_stub.c`: the 16 `src/mach.c` symbols and 7 Mach APIs listed above, plus `mach_vm_map` if
   `DISPATCH_ALLOCATOR=1` is re-enabled.

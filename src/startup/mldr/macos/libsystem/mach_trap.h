@@ -20,6 +20,7 @@ static inline long mach_trap(long n, long a, long b, long c, long d, long e, lon
 #define MACH_T4(n, a, b, c, d) mach_trap(n, (long)(a), (long)(b), (long)(c), (long)(d), 0, 0, 0, 0)
 
 enum {
+	MACH_N_ABSOLUTE_TIME = -3,
 	MACH_N_VM_ALLOCATE = -10, MACH_N_VM_DEALLOCATE = -12, MACH_N_PORT_ALLOCATE = -16, MACH_N_PORT_DEALLOCATE = -18,
 	MACH_N_PORT_MOD_REFS = -19, MACH_N_PORT_INSERT_RIGHT = -21, MACH_N_PORT_CONSTRUCT = -24, MACH_N_PORT_DESTRUCT = -25,
 	MACH_N_REPLY_PORT = -26, MACH_N_THREAD_SELF = -27, MACH_N_TASK_SELF = -28, MACH_N_HOST_SELF = -29,

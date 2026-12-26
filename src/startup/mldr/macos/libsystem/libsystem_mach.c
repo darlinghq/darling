@@ -59,8 +59,9 @@ static mach_u64 read_cntvct(void)
 	return v;
 }
 
-// Host uptime subtracts a commpage sleep offset; without commpage access both expose raw cntvct_el0.
-mach_u64 mach_absolute_time(void) { return read_cntvct(); }
+// Trap -3 returns sleep-adjusted uptime ticks from the kernel (matching host mach_absolute_time()
+// without commpage access); mach_continuous_time() reads raw cntvct_el0.
+mach_u64 mach_absolute_time(void) { return (mach_u64)MACH_T1(MACH_N_ABSOLUTE_TIME, 0); }
 mach_u64 mach_continuous_time(void) { return read_cntvct(); }
 
 kern_return_t thread_switch(mach_port_t thread_name, int option, mach_u32 option_time)

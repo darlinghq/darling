@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Release -O2 arm64 guest exercising private libdispatch.dylib under dyld + launch. */
 #include <dispatch/dispatch.h>
+#include <mach/mach_time.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -15,6 +16,7 @@ static _Atomic int g_conc_sum = 0;
 static _Atomic int g_group_done = 0;
 static _Atomic int g_group_notify = 0;
 static _Atomic int g_timer_ticks = 0;
+static _Atomic int g_wtimer_ticks = 0;
 static _Atomic int g_sync_val = 0;
 static _Atomic int g_block_val = 0;
 
@@ -65,6 +67,12 @@ sem_poster(void *arg)
 int
 main(void)
 {
+	/* 0. mach_absolute_time / mach_continuous_time snapshot for host drift check */
+	uint64_t t_abs = mach_absolute_time();
+	uint64_t t_cont = mach_continuous_time();
+	printf("mach_times abs=%llu cont=%llu\n", (unsigned long long)t_abs, (unsigned long long)t_cont);
+	fflush(stdout);
+
 	/* 1. dispatch_once (block) + dispatch_once_f */
 	static dispatch_once_t once_tok = 0;
 	static dispatch_once_t once_f_tok = 0;
@@ -169,14 +177,12 @@ main(void)
 		dispatch_release(dd);
 	}
 
-	/* 7. dispatch_source timer */
+	/* 7. dispatch_source timer (dispatch_time / mach_absolute_time) */
 	dispatch_semaphore_t tsem = dispatch_semaphore_create(0);
 	dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, sq);
 	if (timer) {
-		/* Use dispatch_walltime because private libSystem's mach_absolute_time()
-		 * returns raw cntvct_el0 without the host sleep offset (libsystem_mach.c:63). */
 		dispatch_source_set_timer(timer,
-			dispatch_walltime(NULL, 10ULL * NSEC_PER_MSEC),
+			dispatch_time(DISPATCH_TIME_NOW, 10ULL * NSEC_PER_MSEC),
 			20ULL * NSEC_PER_MSEC,
 			5ULL * NSEC_PER_MSEC);
 		dispatch_source_set_event_handler(timer, ^{
@@ -192,6 +198,31 @@ main(void)
 	printf("timer_ok=%d ticks=%d twait=%ld\n", timer_ok, atomic_load(&g_timer_ticks), twait);
 	fflush(stdout);
 
+	/* 8. dispatch_source timer (dispatch_walltime / mach_continuous_time) */
+	dispatch_semaphore_t wtsem = dispatch_semaphore_create(0);
+	dispatch_source_t wtimer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, sq);
+	if (wtimer) {
+		dispatch_source_set_timer(wtimer,
+			dispatch_walltime(NULL, 10ULL * NSEC_PER_MSEC),
+			20ULL * NSEC_PER_MSEC,
+			5ULL * NSEC_PER_MSEC);
+		dispatch_source_set_event_handler(wtimer, ^{
+			if (atomic_fetch_add(&g_wtimer_ticks, 1) + 1 == 2) {
+				dispatch_source_cancel(wtimer);
+				dispatch_semaphore_signal(wtsem);
+			}
+		});
+		dispatch_resume(wtimer);
+	}
+	long wtwait = wtimer ? dispatch_semaphore_wait(wtsem, dispatch_time(DISPATCH_TIME_NOW, 3ULL * NSEC_PER_SEC)) : -1;
+	int wtimer_ok = (wtimer != NULL && wtwait == 0 && atomic_load(&g_wtimer_ticks) == 2);
+	printf("wtimer_ok=%d wticks=%d wtwait=%ld\n", wtimer_ok, atomic_load(&g_wtimer_ticks), wtwait);
+	fflush(stdout);
+
+	dispatch_release(wtsem);
+	if (wtimer) {
+		dispatch_release(wtimer);
+	}
 	dispatch_release(tsem);
 	if (timer) {
 		dispatch_release(timer);
@@ -203,7 +234,7 @@ main(void)
 	dispatch_release(cq);
 	dispatch_release(sq);
 
-	if (!(once_ok && sync_ok && order_ok && group_ok && sem_ok && data_ok && timer_ok)) {
+	if (!(once_ok && sync_ok && order_ok && group_ok && sem_ok && data_ok && timer_ok && wtimer_ok)) {
 		return 1;
 	}
 	printf("ALL_OK=1\n");
