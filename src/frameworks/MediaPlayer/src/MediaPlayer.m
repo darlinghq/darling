@@ -716,6 +716,13 @@ static void MPMediaRemoteAtExit(void) {
 
 @end
 
+// The service never sends a rating command, so no such event is made here.
+@implementation MPRatingCommandEvent
+
+@synthesize rating = _rating;
+
+@end
+
 @implementation MPChangeRepeatModeCommandEvent
 
 @synthesize repeatType = _repeatType;

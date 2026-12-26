@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* The classic 68k back end of the launcher (plan task L5, first half): what LaunchCFMApp does with a classic CODE application,
+/* The classic 68k back end of the launcher (plan task L5, first half): what LaunchCFMApp does with a classic CODE application or desk accessory,
    which it recognises as a regular file whose data fork is not a PEF container (plan 12, "launcher front end"). It opens the
    application's resource fork through cfm_resfork_open, runs the kind check, builds the classic image, and initialises the
    Gestalt answers, the Segment Loader, the Memory Manager and the low-memory mirror. The 68k run loop is the second half
@@ -37,7 +37,7 @@
 #include "classic_addressing.h"
 
 /* classic_launch's results besides an exit status of the application. */
-#define CLASSIC_LAUNCH_NOT_CLASSIC (-1)  /* not a classic CODE application: nothing was printed or changed, the caller goes on as it did */
+#define CLASSIC_LAUNCH_NOT_CLASSIC (-1)  /* not a classic CODE application or DRVR accessory: nothing was printed or changed */
 #define CLASSIC_EXIT_FAILURE 1           /* a classic application that could not be prepared: the message is on err */
 #define CLASSIC_EXIT_RUN_LOOP_PENDING 69 /* prepared, and stopped because the run loop is not built (task L5b); EX_UNAVAILABLE of sysexits.h (GUESS C50) */
 
@@ -85,12 +85,12 @@ struct classic_launch {
 	const struct cfm_host *ppc_host;
 };
 
-/* Prepares the application at path (file is cfm_file_load's unwrapped MacBinary record when loaded, else NULL): 0 if it is ready to
+/* Prepares the program at path (file is cfm_file_load's unwrapped MacBinary record when loaded, else NULL): 0 if it is ready to
    run, CLASSIC_LAUNCH_NOT_CLASSIC, or CLASSIC_EXIT_FAILURE after a message on err ("LaunchCFMApp: <path>: <what>"). Warnings of the
    image builder (a SIZE without the 32-bit flag) go to err too. A classic application is a file with a resource fork that has CODE 0
    and either no cfrg 0 (kind CODE) or one whose fragments are all 68k (CFM-68K, kind CFM68K: its container is prepared here by
    classic_cfm68k_load, with its initialization block; classic_run starts it at its init and main vectors). A cfrg with a PowerPC fragment is the CFM path's; a file with no CODE 0
-   is not an application. */
+   is accepted when it contains DRVR resources and is run by the built-in desk host; otherwise it is not an application. */
 int classic_launch_prepare(struct classic_launch *l, const char *path, const struct cfm_file *file, const struct cfm_host *host,
 	FILE *err);
 void classic_launch_free(struct classic_launch *l);

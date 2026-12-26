@@ -4,7 +4,7 @@
 #ifndef JETPACK_SYMS_H
 #define JETPACK_SYMS_H
 
-/* Exact 161-symbol Mach-O export inventory (Rung 5 export trie), without
+/* The exact 161 exported symbol names (Rung 5), without
  * the single leading underscore stripped by dlsym(). */
 
 #define JP_EXPECTED_EXPORTS 161

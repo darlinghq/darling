@@ -3,7 +3,7 @@
 
 /*
  * Plain-C clean-room stubs for JetPack.framework C exports, version symbols,
- * and C++ ABI exports (Rung 5 export trie, Rung 6 Darling stub contract).
+ * and C++ ABI exports (Rung 5 names, Rung 6 Darling stub contract).
  *
  * WARNING: Real C++ ABI semantics are NOT implemented. Calling any
  * __ZN7JetPack* symbol performs no object construction, destruction, std::__1
@@ -22,7 +22,7 @@
 
 #define JP_EXPORT __attribute__((visibility("default")))
 
-/* GUESS: unprobed version symbols; values follow Rung 5 version 1.0.0. */
+/* GUESS: unprobed version symbols; placeholders matching this stub's version 1.0.0. */
 JP_EXPORT const double JetPackVersionNumber = 1.0;
 JP_EXPORT const unsigned char JetPackVersionString[] = "1.0.0";
 

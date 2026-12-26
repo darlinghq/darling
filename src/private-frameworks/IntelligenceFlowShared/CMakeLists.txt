@@ -5,7 +5,7 @@ remove_sdk_framework(IntelligenceFlowShared
 )
 
 set(DYLIB_COMPAT_VERSION "1.0.0")
-set(DYLIB_CURRENT_VERSION "3525.11.14")
+set(DYLIB_CURRENT_VERSION "1.0.0")
 
 set(FRAMEWORK_VERSION "A")
 

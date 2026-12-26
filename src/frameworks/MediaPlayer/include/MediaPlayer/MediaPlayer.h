@@ -63,6 +63,10 @@ typedef NS_ENUM(NSInteger, MPRepeatType) {
     MPRepeatTypeAll
 };
 
+MP_EXTERN NSString *const MPMediaItemPropertyMediaType;
+MP_EXTERN NSString *const MPMediaItemPropertyPersistentID;
+MP_EXTERN NSString *const MPMediaLibraryDidChangeNotification;
+MP_EXTERN NSString *const MPMusicPlayerControllerPlaybackStateDidChangeNotification;
 MP_EXTERN NSString *const MPMediaItemPropertyAlbumArtist;
 MP_EXTERN NSString *const MPMediaItemPropertyAlbumTitle;
 MP_EXTERN NSString *const MPMediaItemPropertyAlbumTrackCount;
@@ -192,6 +196,12 @@ MP_EXTERN NSString *const MPNowPlayingInfoPropertyAssetURL;
 @property(readonly) NSTimeInterval interval;
 @end
 
+@interface MPRatingCommandEvent : MPRemoteCommandEvent {
+    float _rating;
+}
+@property(readonly) float rating;
+@end
+
 @interface MPChangeRepeatModeCommandEvent : MPRemoteCommandEvent {
     MPRepeatType _repeatType;
     BOOL _preservesRepeatMode;
@@ -254,6 +264,229 @@ MP_EXTERN NSString *const MPNowPlayingInfoPropertyAssetURL;
 @property(readonly) MPFeedbackCommand *dislikeCommand;
 @property(readonly) MPFeedbackCommand *bookmarkCommand;
 
+@end
+
+// The media library and the music player. Darling has neither: the library may not be used, and no player has a queue.
+
+MP_EXTERN NSString *const MPErrorDomain;
+
+typedef NS_ENUM(NSInteger, MPErrorCode) {
+    MPErrorUnknown,
+    MPErrorPermissionDenied,
+    MPErrorCloudServiceCapabilityMissing,
+    MPErrorNetworkConnectionFailed,
+    MPErrorNotFound,
+    MPErrorNotSupported
+};
+
+MP_EXTERN NSString *const MPMediaEntityPropertyPersistentID;
+
+typedef uint64_t MPMediaEntityPersistentID;
+
+typedef NS_OPTIONS(NSUInteger, MPMediaType) {
+    MPMediaTypeMusic = 1 << 0,
+    MPMediaTypePodcast = 1 << 1,
+    MPMediaTypeAudioBook = 1 << 2,
+    MPMediaTypeAudioITunesU = 1 << 3,
+    MPMediaTypeAnyAudio = 0x00ff,
+    MPMediaTypeMovie = 1 << 8,
+    MPMediaTypeTVShow = 1 << 9,
+    MPMediaTypeVideoPodcast = 1 << 10,
+    MPMediaTypeMusicVideo = 1 << 11,
+    MPMediaTypeVideoITunesU = 1 << 12,
+    MPMediaTypeHomeVideo = 1 << 13,
+    MPMediaTypeAnyVideo = 0xff00,
+    MPMediaTypeAny = ~0UL
+};
+
+typedef NS_ENUM(NSInteger, MPMediaGrouping) {
+    MPMediaGroupingTitle,
+    MPMediaGroupingAlbum,
+    MPMediaGroupingArtist,
+    MPMediaGroupingAlbumArtist,
+    MPMediaGroupingComposer,
+    MPMediaGroupingGenre,
+    MPMediaGroupingPlaylist,
+    MPMediaGroupingPodcastTitle
+};
+
+typedef NS_ENUM(NSInteger, MPMediaPredicateComparison) {
+    MPMediaPredicateComparisonEqualTo,
+    MPMediaPredicateComparisonContains
+};
+
+typedef NS_ENUM(NSInteger, MPMediaLibraryAuthorizationStatus) {
+    MPMediaLibraryAuthorizationStatusNotDetermined = 0,
+    MPMediaLibraryAuthorizationStatusDenied,
+    MPMediaLibraryAuthorizationStatusRestricted,
+    MPMediaLibraryAuthorizationStatusAuthorized
+};
+
+@interface MPMediaEntity : NSObject <NSSecureCoding>
++ (BOOL) canFilterByProperty: (NSString *) property;
+@property(readonly) MPMediaEntityPersistentID persistentID;
+- (nullable id) valueForProperty: (NSString *) property;
+- (nullable id) objectForKeyedSubscript: (id) key;
+- (void) enumerateValuesForProperties: (NSSet<NSString *> *) properties usingBlock: (void (^)(NSString *property, id value, BOOL *stop)) block;
+@end
+
+// Without a library there are no items, so the properties that read single values are left out.
+@interface MPMediaItem : MPMediaEntity <NSCopying>
++ (NSString *) persistentIDPropertyForGroupingType: (MPMediaGrouping) groupingType;
++ (NSString *) titlePropertyForGroupingType: (MPMediaGrouping) groupingType;
+@end
+
+@interface MPMediaPredicate : NSObject <NSSecureCoding>
+@end
+
+@interface MPMediaPropertyPredicate : MPMediaPredicate {
+    id _value;
+    NSString *_property;
+    MPMediaPredicateComparison _comparisonType;
+}
++ (MPMediaPropertyPredicate *) predicateWithValue: (nullable id) value forProperty: (NSString *) property;
++ (MPMediaPropertyPredicate *) predicateWithValue: (nullable id) value forProperty: (NSString *) property comparisonType: (MPMediaPredicateComparison) comparisonType;
+@property(readonly, copy) NSString *property;
+@property(readonly, copy, nullable) id value;
+@property(readonly) MPMediaPredicateComparison comparisonType;
+@end
+
+@interface MPMediaQuery : NSObject <NSSecureCoding, NSCopying> {
+    NSSet *_filterPredicates;
+    MPMediaGrouping _groupingType;
+}
+- (instancetype) initWithFilterPredicates: (nullable NSSet<MPMediaPredicate *> *) filterPredicates;
+@property(strong, nullable) NSSet<MPMediaPredicate *> *filterPredicates;
+- (void) addFilterPredicate: (MPMediaPredicate *) predicate;
+- (void) removeFilterPredicate: (MPMediaPredicate *) predicate;
+@property MPMediaGrouping groupingType;
+@property(readonly, nullable) NSArray<MPMediaItem *> *items;
+@property(readonly, nullable) NSArray *collections;
+@property(readonly, nullable) NSArray *itemSections;
+@property(readonly, nullable) NSArray *collectionSections;
++ (MPMediaQuery *) albumsQuery;
++ (MPMediaQuery *) artistsQuery;
++ (MPMediaQuery *) songsQuery;
++ (MPMediaQuery *) playlistsQuery;
++ (MPMediaQuery *) podcastsQuery;
++ (MPMediaQuery *) audiobooksQuery;
++ (MPMediaQuery *) compilationsQuery;
++ (MPMediaQuery *) composersQuery;
++ (MPMediaQuery *) genresQuery;
+@end
+
+@class MPMediaPlaylist, MPMediaPlaylistCreationMetadata;
+
+@interface MPMediaLibrary : NSObject <NSSecureCoding> {
+    NSDate *_lastModifiedDate;
+}
++ (MPMediaLibrary *) defaultMediaLibrary;
+@property(readonly) NSDate *lastModifiedDate;
+- (void) beginGeneratingLibraryChangeNotifications;
+- (void) endGeneratingLibraryChangeNotifications;
++ (MPMediaLibraryAuthorizationStatus) authorizationStatus;
++ (void) requestAuthorization: (void (^)(MPMediaLibraryAuthorizationStatus status)) completionHandler;
+- (void) addItemWithProductID: (NSString *) productID completionHandler: (void (^_Nullable)(NSArray<MPMediaEntity *> *_Nullable entities, NSError *_Nullable error)) completionHandler;
+- (void) getPlaylistWithUUID: (NSUUID *) uuid creationMetadata: (nullable MPMediaPlaylistCreationMetadata *) creationMetadata completionHandler: (void (^)(MPMediaPlaylist *_Nullable playlist, NSError *_Nullable error)) completionHandler;
+@end
+
+typedef NS_ENUM(NSInteger, MPMusicPlaybackState) {
+    MPMusicPlaybackStateStopped,
+    MPMusicPlaybackStatePlaying,
+    MPMusicPlaybackStatePaused,
+    MPMusicPlaybackStateInterrupted,
+    MPMusicPlaybackStateSeekingForward,
+    MPMusicPlaybackStateSeekingBackward
+};
+
+typedef NS_ENUM(NSInteger, MPMusicRepeatMode) {
+    MPMusicRepeatModeDefault,
+    MPMusicRepeatModeNone,
+    MPMusicRepeatModeOne,
+    MPMusicRepeatModeAll
+};
+
+typedef NS_ENUM(NSInteger, MPMusicShuffleMode) {
+    MPMusicShuffleModeDefault,
+    MPMusicShuffleModeOff,
+    MPMusicShuffleModeSongs,
+    MPMusicShuffleModeAlbums
+};
+
+@protocol MPMediaPlayback
+- (void) prepareToPlay;
+@property(readonly) BOOL isPreparedToPlay;
+- (void) play;
+- (void) pause;
+- (void) stop;
+@property NSTimeInterval currentPlaybackTime;
+@property float currentPlaybackRate;
+- (void) beginSeekingForward;
+- (void) beginSeekingBackward;
+- (void) endSeeking;
+@end
+
+@interface MPMusicPlayerQueueDescriptor : NSObject <NSSecureCoding>
+@end
+
+@interface MPMusicPlayerStoreQueueDescriptor : MPMusicPlayerQueueDescriptor {
+    NSArray *_storeIDs;
+    NSString *_startItemID;
+    NSMutableDictionary *_startTimes;
+    NSMutableDictionary *_endTimes;
+}
+- (instancetype) initWithStoreIDs: (nullable NSArray<NSString *> *) storeIDs;
+@property(copy, nullable) NSArray<NSString *> *storeIDs;
+@property(copy, nullable) NSString *startItemID;
+- (void) setStartTime: (NSTimeInterval) startTime forItemWithStoreID: (NSString *) storeID;
+- (void) setEndTime: (NSTimeInterval) endTime forItemWithStoreID: (NSString *) storeID;
+@end
+
+@protocol MPSystemMusicPlayerController <NSObject>
+- (void) openToPlayQueueDescriptor: (MPMusicPlayerQueueDescriptor *) queueDescriptor;
+@end
+
+@class MPMediaItemCollection, MPMusicPlayerApplicationController;
+
+@interface MPMusicPlayerController : NSObject <MPMediaPlayback> {
+    MPMusicRepeatMode _repeatMode;
+    MPMusicShuffleMode _shuffleMode;
+}
+@property(class, readonly) MPMusicPlayerController *applicationMusicPlayer;
+@property(class, readonly) MPMusicPlayerApplicationController *applicationQueuePlayer;
+@property(class, readonly) MPMusicPlayerController<MPSystemMusicPlayerController> *systemMusicPlayer;
+@property(class, readonly) MPMusicPlayerController *iPodMusicPlayer;
+@property(readonly) MPMusicPlaybackState playbackState;
+@property MPMusicRepeatMode repeatMode;
+@property MPMusicShuffleMode shuffleMode;
+@property float volume;
+@property(copy, nullable) MPMediaItem *nowPlayingItem;
+@property(readonly) NSUInteger indexOfNowPlayingItem;
+- (void) setQueueWithQuery: (MPMediaQuery *) query;
+- (void) setQueueWithItemCollection: (MPMediaItemCollection *) itemCollection;
+- (void) setQueueWithStoreIDs: (NSArray<NSString *> *) storeIDs;
+- (void) setQueueWithDescriptor: (MPMusicPlayerQueueDescriptor *) descriptor;
+- (void) prependQueueDescriptor: (MPMusicPlayerQueueDescriptor *) descriptor;
+- (void) appendQueueDescriptor: (MPMusicPlayerQueueDescriptor *) descriptor;
+- (void) prepareToPlayWithCompletionHandler: (void (^)(NSError *_Nullable error)) completionHandler;
+- (void) skipToNextItem;
+- (void) skipToBeginning;
+- (void) skipToPreviousItem;
+- (void) beginGeneratingPlaybackNotifications;
+- (void) endGeneratingPlaybackNotifications;
+@end
+
+@interface MPMusicPlayerControllerQueue : NSObject
+@property(readonly, copy) NSArray<MPMediaItem *> *items;
+@end
+
+@interface MPMusicPlayerControllerMutableQueue : MPMusicPlayerControllerQueue
+- (void) insertQueueDescriptor: (MPMusicPlayerQueueDescriptor *) queueDescriptor afterItem: (nullable MPMediaItem *) item;
+- (void) removeItem: (MPMediaItem *) item;
+@end
+
+@interface MPMusicPlayerApplicationController : MPMusicPlayerController
+- (void) performQueueTransaction: (void (^)(MPMusicPlayerControllerMutableQueue *queue)) queueTransaction completionHandler: (void (^)(MPMusicPlayerControllerQueue *queue, NSError *_Nullable error)) completionHandler;
 @end
 
 NS_ASSUME_NONNULL_END

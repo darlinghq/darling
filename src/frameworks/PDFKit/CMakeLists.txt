@@ -168,6 +168,7 @@ add_framework(PDFKit
         src/PDFAnnotationPopup.m
         src/PDFViewPrivate.m
         src/PDFView.m
+        src/PDFAnnotationController.m
         src/PDFDocumentContentView.m
         src/PDFDocumentViewPrivate.m
         src/PDFDocumentView.m
