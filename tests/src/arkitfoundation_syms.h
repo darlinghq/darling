@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Copyright (C) 2026 Darling Developers */
 
-/* 138 C stub symbols exported by ARKitFoundation.framework (REQ-09).
+/* 138 C stub symbols exported by ARKitFoundation.framework.
  * _ARGazeDataDictionaryClassesSet is assumed callable only under GUESS;
  * its symbol presence and dladdr identity are verified unconditionally.
  * *GetSize returning 0 vs non-zero allocation size is unknown (GUESS). */

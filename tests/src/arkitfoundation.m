@@ -98,7 +98,8 @@ static int check_macho(const void *fw_base)
 	}
 	const uint8_t *base = (const uint8_t *)(mh + 1);
 	size_t off = 0;
-	int has_id = 0, has_sig = 0, other_deps = 0;
+	int has_id = 0, has_sig = 0, has_dysym = 0, other_deps = 0;
+	uint32_t nextdefsym = 0;
 	int seen[4] = { 0, 0, 0, 0 };
 	for (uint32_t i = 0; i < mh->ncmds; ++i) {
 		if (off + sizeof(struct load_command) > mh->sizeofcmds) {
@@ -112,6 +113,14 @@ static int check_macho(const void *fw_base)
 		}
 		if (lc->cmd == LC_CODE_SIGNATURE) {
 			has_sig = 1;
+		} else if (lc->cmd == LC_DYSYMTAB) {
+			const struct dysymtab_command *dt = (const struct dysymtab_command *)lc;
+			if (lc->cmdsize < sizeof(*dt)) {
+				printf("FAIL macho dysymtab size\n");
+				return 1;
+			}
+			has_dysym++;
+			nextdefsym = dt->nextdefsym;
 		} else if (lc->cmd == LC_ID_DYLIB || lc->cmd == LC_LOAD_DYLIB) {
 			const struct dylib_command *dc = (const struct dylib_command *)lc;
 			if (lc->cmdsize < sizeof(*dc) || dc->dylib.name.offset >= lc->cmdsize) {
@@ -148,6 +157,10 @@ static int check_macho(const void *fw_base)
 	int f = 0;
 	if (!has_id) { printf("FAIL LC_ID_DYLIB version mismatch (expected 1.0.0/1.0.0)\n"); ++f; }
 	if (!has_sig) { printf("FAIL missing LC_CODE_SIGNATURE\n"); ++f; }
+	if (has_dysym != 1 || nextdefsym != 157) {
+		printf("FAIL LC_DYSYMTAB count=%d nextdefsym=%u (expected 157)\n", has_dysym, nextdefsym);
+		++f;
+	}
 	if (other_deps != 0 || seen[0] != 1 || seen[1] != 1 || seen[2] != 1 || seen[3] != 1) {
 		printf("FAIL LC_LOAD_DYLIB set [%d,%d,%d,%d] other=%d\n",
 		       seen[0], seen[1], seen[2], seen[3], other_deps);
@@ -219,6 +232,37 @@ static int check_stub_fn(void *h, const void *fw_base, const struct arkitf_stub_
 		++f;
 	}
 	return f;
+}
+
+static int check_stub_closed_stderr_errno(const struct arkitf_stub_entry *e)
+{
+	/* Force stderr write failure (EBADF) to prove errno save/restore is exercised. */
+	if (fflush(stderr) != 0) {
+		printf("FAIL stub fn %s fflush before closed stderr\n", e->name);
+		return 1;
+	}
+	int saved_fd = dup(STDERR_FILENO);
+	if (saved_fd < 0) {
+		printf("FAIL stub fn %s dup stderr\n", e->name);
+		return 1;
+	}
+	close(STDERR_FILENO);
+	errno = EIO;
+	void *ret = e->fn();
+	int after_errno = errno;
+	clearerr(stderr);
+	if (dup2_eintr(saved_fd, STDERR_FILENO) < 0) {
+		close(saved_fd);
+		printf("FAIL stub fn %s restore stderr\n", e->name);
+		return 1;
+	}
+	close(saved_fd);
+	if (ret != NULL || after_errno != EIO) {
+		printf("FAIL stub fn %s closed stderr ret=%p errno=%d (expected NULL/%d)\n",
+		       e->name, ret, after_errno, EIO);
+		return 1;
+	}
+	return 0;
 }
 
 static int sig_eq(NSMethodSignature *a, NSMethodSignature *b)
@@ -369,6 +413,9 @@ int main(void)
 		}
 
 		if (kStubCount != 138) { printf("FAIL stub count %zu != 138\n", kStubCount); ++f; }
+		if (kStubCount > 0) {
+			f += check_stub_closed_stderr_errno(&kStubFns[0]);
+		}
 		for (size_t i = 0; i < kStubCount; ++i) {
 			f += check_stub_fn(h, fw.dli_fbase, &kStubFns[i]);
 			for (size_t j = i + 1; j < kStubCount; ++j) {
