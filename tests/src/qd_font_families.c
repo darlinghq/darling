@@ -189,12 +189,53 @@ static void test_standard_family_numbers(void)
 	DisposeGWorld(world);
 }
 
+// A family with no 'FOND' resource is named by its font name resource, the 'FONT' resource of size 0 (ID 128 times the family number)
+// whose name is the family's: GetFNum, GetFontName and RealFont find it in the resource chain, and a named 'FONT' of a size is not a
+// family (Inside Macintosh volume I, "The Font Manager"; Inside Macintosh: Text, "Font Manager").
+static void test_font_name_resource(void)
+{
+	enum { kFamily = 240 };
+	FSRef dir;
+	FSCatalogInfo info;
+	short number = -1, file;
+	Str255 name;
+
+	CHECK(FSPathMakeRef((const UInt8 *) "/private/tmp", &dir, NULL) == noErr);
+	CHECK(FSGetCatalogInfo(&dir, kFSCatInfoVolume | kFSCatInfoNodeID, &info, NULL, NULL, NULL) == noErr);
+	HCreateResFile(info.volume, (SInt32) info.nodeID, "\pqdfontname.rsrc");
+	CHECK(ResError() == noErr);
+	file = HOpenResFile(info.volume, (SInt32) info.nodeID, "\pqdfontname.rsrc", fsRdWrPerm);
+	CHECK(file > 0);
+	if (file <= 0)
+		return;
+	AddResource(NewHandle(0), 'FONT', kFamily * 128, "\pDarlingOldFamily");
+	AddResource(NewHandleClear(26), 'FONT', kFamily * 128 + 9, "\pDarlingSizeName");
+	CHECK(ResError() == noErr);
+
+	GetFNum("\pDarlingOldFamily", &number);
+	CHECK(number == kFamily);
+	number = -1;
+	GetFNum("\pDarlingSizeName", &number);
+	CHECK(number == 0);
+	GetFontName(kFamily, name);
+	CHECK(same(name, "\pDarlingOldFamily"));
+	CHECK(RealFont(kFamily, 12));
+	GetFontName(kFamily + 1, name);
+	CHECK(name[0] == 0);
+
+	CloseResFile(file);
+	HDelete(info.volume, (SInt32) info.nodeID, "\pqdfontname.rsrc");
+	GetFNum("\pDarlingOldFamily", &number);
+	CHECK(number == 0);
+}
+
 int main(void)
 {
 	test_iterator();
 	test_standard_family_numbers();
 	test_names_and_numbers();
 	test_quirk_classic_family_numbers();
+	test_font_name_resource();
 	printf(g_failures ? "FAIL qd_font_families\n" : "PASS qd_font_families\n");
 	return g_failures != 0;
 }

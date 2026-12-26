@@ -43,7 +43,9 @@ add_framework(UIKitCore
         src/UIStackView.m
         src/UIContentSizeCategory.m
         src/UIPasteboard.m
+        src/UIKitPrivateGeometry.m
         src/UIKitPrivateNames.m
+        src/UIKitPrivateClasses.m
         src/UIViewAnimation.m
         src/UIViewPropertyAnimator.m
         src/UITransitionCoordinator.m
@@ -55,6 +57,10 @@ add_framework(UIKitCore
         src/UINavigationController+Gestures.m
         src/UIBars.m
         src/UIViewControllerItems.m
+        src/UIUpdateLink.m
+        src/UISearchDisplayController.m
+        src/UIViewControllerTransition.m
+        src/UIView+LayoutDebugging.m
         src/UIViewControllerAdditions.m
         src/UIAlertView.m
         src/UIPresentationAdditions.m
@@ -176,6 +182,7 @@ add_framework(UIKitCore
         src/UIKitAdditionalConstants.m
         src/UIGeometryAdditions.m
         src/UIGraphicsAdditions.m
+        src/UIKitPrivateFunctions.m
         src/UIConfigurationColorTransformer.m
         src/UIEventButtonMask.m
         src/UIPointerEffects.m
@@ -209,7 +216,9 @@ add_framework(UIKitCore
         src/UITextInputSupport.m
         src/UITextInteraction.m
         src/UIFindInteraction.m
+        src/UITextAttachmentCell.m
         src/UITextExtras.m
+        src/UITextFormattingConfiguration.m
         src/UIDocumentAdditions.m
         src/UIDocumentMenuViewController.m
         src/UIDocumentLaunch.m
@@ -229,6 +238,7 @@ add_framework(UIKitCore
         UIKitMacHelper
         CoreUI
         AppKit
+        BaseBoard
         CoreAutoLayout
         QuartzCore
         CoreText
@@ -244,6 +254,7 @@ add_framework(UIKitCore
 target_include_directories(UIKitCore PRIVATE
     ${CMAKE_SOURCE_DIR}/src/frameworks/UIKit/include
     ${CMAKE_SOURCE_DIR}/src/private-frameworks/UIKitMacHelper/include
+    ${CMAKE_SOURCE_DIR}/src/private-frameworks/BaseBoard/include
     ${CMAKE_SOURCE_DIR}/src/external/cocotron/CoreAutoLayout
     src)
 target_compile_options(UIKitCore PRIVATE -fobjc-arc)

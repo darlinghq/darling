@@ -7,7 +7,8 @@
 // Pitch"). A sound played at twice the rate lasts half as long, and a rate of 0 stops it until a rate is set again. Run it with no
 // sound server (PULSE_SERVER=/nonexistent) so that the null output paces the channel; with a device it is skipped.
 // rateMultiplierCmd (Sound Manager 3.1) multiplies the rate of every sampled sound of the channel, the next ones included, and
-// getRateMultiplierCmd reads the factor back (1.0 until set); a factor that is not positive is refused. Build for i386.
+// getRateMultiplierCmd reads the factor back (1.0 until set); a factor that is not positive is accepted and changes nothing. Build
+// for i386.
 #include <stdio.h>
 
 #if __LP64__
@@ -127,7 +128,11 @@ int main(void)
 		SndCommand bad = { rateMultiplierCmd, 0, 0 };
 		double doubled;
 		CHECK(SndDoImmediate(chan, &get) == noErr && factor == 0x00010000);
-		CHECK(SndDoImmediate(chan, &bad) == paramErr);
+		CHECK(SndDoImmediate(chan, &bad) == noErr);
+		CHECK(SndDoImmediate(chan, &get) == noErr && factor == 0x00010000);
+		bad.param2 = -0x00010000;
+		CHECK(SndDoImmediate(chan, &bad) == noErr);
+		CHECK(SndDoImmediate(chan, &get) == noErr && factor == 0x00010000);
 		CHECK(SndDoImmediate(chan, &set) == noErr);
 		CHECK(SndDoImmediate(chan, &get) == noErr && factor == 0x00020000);
 		doubled = playUntilIdle(chan, 0);

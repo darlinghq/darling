@@ -38,7 +38,8 @@ static void gli_begin(GLIContext rend, GLenum a0) {
 }
 static void gli_bind_texture(GLIContext rend, GLenum a0, GLuint a1) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLuint)) gli_host(5))(a0, a1);
+    extern void override_glBindTexture(GLenum, GLuint);
+    override_glBindTexture(a0, a1);
     if (acquired == 2)
         gl_release_transient();
 }

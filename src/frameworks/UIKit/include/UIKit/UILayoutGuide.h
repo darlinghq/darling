@@ -45,6 +45,17 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly, strong) NSLayoutDimension *heightAnchor;
 @end
 
+@interface UIView (UIConstraintBasedLayoutDebugging)
+- (NSArray<NSLayoutConstraint *> *)constraintsAffectingLayoutForAxis:(UILayoutConstraintAxis)axis;
+@property (nonatomic, readonly) BOOL hasAmbiguousLayout;
+- (void)exerciseAmbiguityInLayout;
+@end
+
+@interface UILayoutGuide (UIConstraintBasedLayoutDebugging)
+- (NSArray<NSLayoutConstraint *> *)constraintsAffectingLayoutForAxis:(UILayoutConstraintAxis)axis;
+@property (nonatomic, readonly) BOOL hasAmbiguousLayout;
+@end
+
 NS_ASSUME_NONNULL_END
 
 #endif /* UIKIT_UILAYOUTGUIDE_H */

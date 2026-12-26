@@ -25,6 +25,7 @@ add_framework(Accounts
         src/ACProtobufVariableValue.m
         src/ACDManagedAccountType.m
         src/ACAccountStore.m
+        src/ACMonitoredAccountStore.m
         src/ACAccount.m
         src/ACAccountType.m
         src/ACPersonaManager.m

@@ -499,17 +499,18 @@ void upperstring(char* str, Boolean diac)
 	}
 }
 
+// The two copies may be made in place, dst being src, as c2pstr and p2cstr do: the characters are moved, not copied over themselves
 void c2pstrcpy(Str255 dst, const char* src)
 {
 	size_t len = std::min<size_t>(strlen(src), 255);
+	memmove(&dst[1], src, len);
 	dst[0] = len;
-	memcpy(&dst[1], src, len);
 }
 
 void p2cstrcpy(char* dst, const Str255 src)
 {
 	size_t len = src[0];
-	memcpy(dst, &src[1], len);
+	memmove(dst, &src[1], len);
 	dst[len] = 0;
 }
 

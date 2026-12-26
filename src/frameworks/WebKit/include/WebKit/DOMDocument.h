@@ -17,20 +17,4 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <WebKit/DOMNode.h>
-
-@class DOMElement;
-@class DOMHTMLElement;
-
-@interface DOMDocument : DOMNode
-- (DOMElement *)documentElement;
-- (DOMHTMLElement *)body;
-- (NSString *)title;
-- (void)setTitle:(NSString *)value;
-- (DOMElement *)getElementById:(NSString *)elementId;
-- (DOMNodeList *)getElementsByTagName:(NSString *)tagName;
-- (DOMElement *)createElement:(NSString *)tagName;
-- (DOMNode *)createTextNode:(NSString *)data;
-- (DOMElement *)querySelector:(NSString *)selectors;
-- (DOMNodeList *)querySelectorAll:(NSString *)selectors;
-@end
+#import <WebKit/DOMCore.h>

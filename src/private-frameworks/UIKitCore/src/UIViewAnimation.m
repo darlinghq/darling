@@ -465,6 +465,21 @@ static void addTransition(UIView *view, _UIViewAnimationGroup *group, UIViewAnim
 	                     animations:animations completion:completion];
 }
 
++ (void)darlingAnimateWithSpringDuration:(NSTimeInterval)duration bounce:(CGFloat)bounce
+                   initialSpringVelocity:(CGFloat)velocity delay:(NSTimeInterval)delay
+                                 options:(UIViewAnimationOptions)options
+                              animations:(void (NS_NOESCAPE ^)(void))animations
+                              completion:(void (^)(BOOL))completion
+{
+	/* An interactive transition keeps the blocks to scrub them later. This one runs now, without animation. */
+	if (captureBlock(nil, completion)) {
+		animations();
+		return;
+	}
+	[self animateWithSpringDuration:duration bounce:bounce initialSpringVelocity:velocity delay:delay options:options
+	                     animations:animations completion:completion];
+}
+
 + (void)modifyAnimationsWithRepeatCount:(CGFloat)count autoreverses:(BOOL)autoreverses
                              animations:(void (NS_NOESCAPE ^)(void))animations
 {
@@ -514,6 +529,9 @@ static void addTransition(UIView *view, _UIViewAnimationGroup *group, UIViewAnim
 
 static id legacyDelegate;
 static SEL legacyDidStop;
+static SEL legacyWillStart;
+static UIView * __weak legacyTransitionView;
+static UIViewAnimationTransition legacyTransition;
 
 /* Without a duration the block animates with the 0.2 s of the older API. */
 + (void)beginAnimations:(NSString *)animationID context:(void *)context
@@ -521,6 +539,8 @@ static SEL legacyDidStop;
 	_UIViewAnimationGroup *group = pushGroup(0.2, 0, 0);
 	legacyDelegate = nil;
 	legacyDidStop = NULL;
+	legacyWillStart = NULL;
+	legacyTransitionView = nil;
 	objc_setAssociatedObject(group, @selector(beginAnimations:context:),
 	                         @[animationID ?: [NSNull null], [NSValue valueWithPointer:context]],
 	                         OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -534,6 +554,14 @@ static SEL legacyDidStop;
 	id delegate = legacyDelegate;
 	SEL selector = legacyDidStop;
 	NSArray *info = objc_getAssociatedObject(group, @selector(beginAnimations:context:));
+	UIView *transitionView = legacyTransitionView;
+	if (transitionView != nil && legacyTransition != UIViewAnimationTransitionNone && animates(transitionView, group))
+		/* The transitions have the values of the block API's options. */
+		addTransition(transitionView, group, (UIViewAnimationOptions)legacyTransition << 20);
+	if (delegate != nil && legacyWillStart != NULL && info != nil && [delegate respondsToSelector:legacyWillStart]) {
+		void (*send)(id, SEL, NSString *, void *) = (void *)objc_msgSend;
+		send(delegate, legacyWillStart, info[0] == [NSNull null] ? nil : info[0], [info[1] pointerValue]);
+	}
 	if (delegate != nil && selector != NULL && info != nil) {
 		id name = info[0] == [NSNull null] ? nil : info[0];
 		void *context = [info[1] pointerValue];
@@ -545,6 +573,8 @@ static SEL legacyDidStop;
 	}
 	legacyDelegate = nil;
 	legacyDidStop = NULL;
+	legacyWillStart = NULL;
+	legacyTransitionView = nil;
 	popGroup(group);
 }
 
@@ -556,6 +586,42 @@ static SEL legacyDidStop;
 	_UIViewAnimationGroup *group = currentGroup();
 	if (group != nil)
 		group->_duration = duration;
+}
+
++ (void)setAnimationWillStartSelector:(SEL)selector { legacyWillStart = selector; }
+
++ (void)setAnimationStartDate:(NSDate *)date
+{
+	[self setAnimationDelay:MAX(0, [date timeIntervalSinceNow])];
+}
+
++ (void)setAnimationRepeatCount:(float)count
+{
+	_UIViewAnimationGroup *group = currentGroup();
+	if (group != nil)
+		group->_repeatCount = count;
+}
+
++ (void)setAnimationRepeatAutoreverses:(BOOL)autoreverses
+{
+	_UIViewAnimationGroup *group = currentGroup();
+	if (group != nil)
+		group->_options = autoreverses ? group->_options | UIViewAnimationOptionAutoreverse
+		                               : group->_options & ~UIViewAnimationOptionAutoreverse;
+}
+
++ (void)setAnimationBeginsFromCurrentState:(BOOL)fromCurrentState
+{
+	_UIViewAnimationGroup *group = currentGroup();
+	if (group != nil)
+		group->_options = fromCurrentState ? group->_options | UIViewAnimationOptionBeginFromCurrentState
+		                                   : group->_options & ~UIViewAnimationOptionBeginFromCurrentState;
+}
+
++ (void)setAnimationTransition:(UIViewAnimationTransition)transition forView:(UIView *)view cache:(BOOL)cache
+{
+	legacyTransition = transition;
+	legacyTransitionView = view;
 }
 
 + (void)setAnimationDelay:(NSTimeInterval)delay

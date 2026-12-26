@@ -54,6 +54,7 @@
 	UIBarButtonItemStateAppearance *_normal;
 	UIBarButtonItemStateAppearance *_highlighted;
 	UIBarButtonItemStateAppearance *_disabled;
+	UIBarButtonItemStateAppearance *_focused;
 	UIBarButtonItemStyle _style;
 }
 
@@ -72,11 +73,13 @@
 	_normal = [[UIBarButtonItemStateAppearance alloc] init];
 	_highlighted = [[UIBarButtonItemStateAppearance alloc] init];
 	_disabled = [[UIBarButtonItemStateAppearance alloc] init];
+	_focused = [[UIBarButtonItemStateAppearance alloc] init];
 }
 
 - (UIBarButtonItemStateAppearance *)normal { return _normal; }
 - (UIBarButtonItemStateAppearance *)highlighted { return _highlighted; }
 - (UIBarButtonItemStateAppearance *)disabled { return _disabled; }
+- (UIBarButtonItemStateAppearance *)focused { return _focused; }
 
 - (id)copyWithZone:(NSZone *)zone
 {
@@ -84,6 +87,7 @@
 	copy->_normal = [_normal copyState];
 	copy->_highlighted = [_highlighted copyState];
 	copy->_disabled = [_disabled copyState];
+	copy->_focused = [_focused copyState];
 	return copy;
 }
 
@@ -142,6 +146,7 @@
 	UITabBarItemStateAppearance *_normal;
 	UITabBarItemStateAppearance *_selected;
 	UITabBarItemStateAppearance *_disabled;
+	UITabBarItemStateAppearance *_focused;
 	UITabBarItemAppearanceStyle _style;
 }
 
@@ -160,11 +165,13 @@
 	_normal = [[UITabBarItemStateAppearance alloc] init];
 	_selected = [[UITabBarItemStateAppearance alloc] init];
 	_disabled = [[UITabBarItemStateAppearance alloc] init];
+	_focused = [[UITabBarItemStateAppearance alloc] init];
 }
 
 - (UITabBarItemStateAppearance *)normal { return _normal; }
 - (UITabBarItemStateAppearance *)selected { return _selected; }
 - (UITabBarItemStateAppearance *)disabled { return _disabled; }
+- (UITabBarItemStateAppearance *)focused { return _focused; }
 
 - (id)copyWithZone:(NSZone *)zone
 {
@@ -172,6 +179,7 @@
 	copy->_normal = [_normal copyState];
 	copy->_selected = [_selected copyState];
 	copy->_disabled = [_disabled copyState];
+	copy->_focused = [_focused copyState];
 	return copy;
 }
 

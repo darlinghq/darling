@@ -15,7 +15,8 @@ extern "C" {
 #endif
 
 // 11: CNTVCT_EL0 and CNTPCT_EL0 count CLOCK_MONOTONIC in mach time units (24 MHz), and CNTFRQ_EL0 says so.
-#define DARLING_EMU_ARM64_ABI_VERSION 11
+// 12: translations return through the host's stack; saved ones have another format.
+#define DARLING_EMU_ARM64_ABI_VERSION 12
 
 struct darling_emu_arm64;
 struct darling_emu_arm64_process;
@@ -89,6 +90,12 @@ enum {
 	// per process, and a new CPU costs little more than its registers. Without DARLING_EMU_ARM64_DIRECT_MEMORY the
 	// caches are always private.
 	DARLING_EMU_ARM64_PRIVATE_CODE = 2,
+	// With a shared translation cache: a block runs in an interpreter for its first few runs and is translated only
+	// after that. Most code a program runs while it starts runs only a few times, and translating it costs much more
+	// than interpreting it. Instructions the interpreter does not handle (vector and floating-point arithmetic,
+	// exclusive and atomic accesses, system instructions) are always translated. Interpreted loads and stores go
+	// through the memory callbacks; one that faults stops at its instruction like translated code.
+	DARLING_EMU_ARM64_INTERPRET_COLD = 4,
 };
 
 uint32_t darling_emu_arm64_abi_version(void);
@@ -162,6 +169,45 @@ void darling_emu_arm64_map_image(struct darling_emu_arm64_process* process, cons
 // run meanwhile. Also called by the backend itself from time to time while a CPU runs.
 void darling_emu_arm64_cache_save(struct darling_emu_arm64_process* process);
 void darling_emu_arm64_cache_get_stats(struct darling_emu_arm64_process* process, struct darling_emu_arm64_cache_stats* stats);
+
+// Ahead-of-time translations of libraries (tools/darling-aot): translations made before any process runs, one file per
+// library, loaded into any process that maps that library at the address they were made for. Each library's
+// translations sit at their own offset below the shared cache, at the same distance from the code they call in every
+// process, so they need no relocation beyond the host addresses the files list.
+//
+// Opens the store of a process (directory/<backend build name>/<UUID>-<CPU type>.aot), with translations shared between
+// its CPUs. Returns 0, or -1 when this process cannot use one. From then on, darling_emu_arm64_map_image loads the file
+// of a library whose recorded mapping (address, file, offset) is the one reported, and its translations are used.
+long darling_emu_arm64_aot_open(struct darling_emu_arm64_process* process, const char* directory);
+
+struct darling_emu_arm64_aot_stats {
+	uint64_t regions;    // library files loaded
+	uint64_t blocks;     // blocks they hold
+	uint64_t activated;  // blocks made available (their library's code mapped where they were made)
+	uint64_t translated; // blocks the process translated itself that could have been made ahead of time
+};
+void darling_emu_arm64_aot_get_stats(struct darling_emu_arm64_process* process, struct darling_emu_arm64_aot_stats* stats);
+
+// Building the store. The name of the store's subdirectory for this backend build; < 0 without a build identity.
+int darling_emu_arm64_aot_build_name(char* buffer, size_t size);
+// The size of the area for the libraries' code and the byte range of the constant pool open to their constants
+// (all 0: none in this process).
+void darling_emu_arm64_aot_layout(struct darling_emu_arm64_process* process, uint64_t* area_size, uint64_t* pool_begin,
+	uint64_t* pool_end);
+
+struct darling_emu_arm64_aot_region {
+	// In: where the library's code goes in the area, and its slice of the constant pool.
+	uint64_t region_offset, region_size, pool_offset, pool_size;
+	// Out: bytes of each used, blocks translated, bytes of the file written.
+	uint64_t region_used, pool_used, blocks, file_size;
+};
+// Translates the guest code in [code_start, code_end) reachable from seeds (guest addresses: function starts and other
+// entry points) through direct branches and calls, without running it, and writes the library's file for image (the
+// mapping processes will report) into directory/<build name>. The CPU's memory callbacks read the code. No CPU of the
+// process may run. Returns the blocks translated, -1 on failure (nothing written).
+long darling_emu_arm64_aot_translate(struct darling_emu_arm64* cpu, const struct darling_emu_arm64_image* image,
+	uint64_t code_start, uint64_t code_end, const uint64_t* seeds, size_t seed_count,
+	struct darling_emu_arm64_aot_region* region, const char* directory);
 
 #ifdef __cplusplus
 }

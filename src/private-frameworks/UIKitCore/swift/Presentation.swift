@@ -45,6 +45,16 @@ extension UIPopoverPresentationControllerSourceItem {
     }
 }
 
+extension UIZoomTransitionOptions {
+    public typealias AlignmentRectContext = UIZoomTransitionAlignmentRectContext
+
+    // Objective-C has no optional rectangle: the null rectangle stands for none, and is what the getter's provider returns.
+    public var alignmentRectProvider: ((_ context: AlignmentRectContext) -> CGRect?)? {
+        get { return __alignmentRectProvider.map { provider in { provider($0) } } }
+        set { __alignmentRectProvider = newValue.map { provider in { provider($0) ?? .null } } }
+    }
+}
+
 extension UIViewController.Transition {
     public typealias ZoomOptions = UIZoomTransitionOptions
     public typealias ZoomSourceViewProviderContext = UIZoomTransitionSourceViewProviderContext
@@ -53,19 +63,18 @@ extension UIViewController.Transition {
         options: UIViewController.Transition.ZoomOptions? = nil,
         sourceViewProvider: @escaping (_ context: UIViewController.Transition.ZoomSourceViewProviderContext) -> UIView?
     ) -> Self {
-        let transition = self.darlingZoom()
-        transition.darlingOptions = options
-        transition.darlingSourceProvider = _UIBox(sourceViewProvider)
-        return transition
+        return Self.__zoom(with: options, sourceViewProvider: sourceViewProvider)
     }
 
     public static func zoom(
         options: UIViewController.Transition.ZoomOptions? = nil,
         sourceBarButtonItemProvider: @escaping (_ context: UIViewController.Transition.ZoomSourceViewProviderContext) -> UIBarButtonItem?
     ) -> Self {
-        let transition = self.darlingZoom()
-        transition.darlingOptions = options
-        transition.darlingSourceProvider = _UIBox(sourceBarButtonItemProvider)
-        return transition
+        return Self.__zoom(with: options, sourceBarButtonItemProvider: sourceBarButtonItemProvider)
     }
+
+    public static var coverVertical: UIViewController.Transition { return __coverVertical() }
+    public static var flipHorizontal: UIViewController.Transition { return __flipHorizontal() }
+    public static var crossDissolve: UIViewController.Transition { return __crossDissolve() }
+    public static var partialCurl: UIViewController.Transition { return __partialCurl() }
 }

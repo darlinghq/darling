@@ -32,13 +32,73 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <atomic>
 #include <pthread.h>
 
+// The lock of a table. Unlike std::mutex it has no destructor: the tables are still used after the destructors of this library ran
+struct TableLock
+{
+	pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
+
+	void lock() { pthread_mutex_lock(&mutex); }
+	void unlock() { pthread_mutex_unlock(&mutex); }
+};
+
+// The allocator of the tables of this file. A program can replace the global operator new, and may do so with NewPtr() or
+// NewPtrClear(); std::allocator would then come back into the Memory Manager while it holds the lock of the table.
+template <typename T>
+struct TableAllocator
+{
+	using value_type = T;
+
+	TableAllocator() = default;
+	template <typename U>
+	TableAllocator(const TableAllocator<U>&) noexcept {}
+
+	T* allocate(size_t count)
+	{
+		if (count > SIZE_MAX / sizeof(T))
+			throwBadAlloc();
+		void* block = malloc(count * sizeof(T));
+		if (!block)
+			throwBadAlloc();
+		return static_cast<T*>(block);
+	}
+	void deallocate(T* block, size_t) noexcept { free(block); }
+
+	template <typename U>
+	bool operator==(const TableAllocator<U>&) const noexcept { return true; }
+	template <typename U>
+	bool operator!=(const TableAllocator<U>&) const noexcept { return false; }
+
+private:
+	[[noreturn]] static void throwBadAlloc()
+	{
+#if defined(__EXCEPTIONS)
+		throw std::bad_alloc();
+#else
+		abort();
+#endif
+	}
+};
+
+template <typename Key, typename Value>
+using Table = std::unordered_map<Key, Value, std::hash<Key>, std::equal_to<Key>, TableAllocator<std::pair<const Key, Value>>>;
+
+// A table that lives as long as the process: blocks may still be disposed of while the program exits
+template <typename TableType>
+static TableType* makeTable()
+{
+	void* storage = malloc(sizeof(TableType));
+	if (!storage)
+		abort();
+	return ::new (storage) TableType;
+}
+
 // The allocator rounds a block up (to 16 bytes), but GetPtrSize() and
 // GetHandleSize() report the size that was asked for, so the requested size of
 // every block made by this file is remembered here.
-static std::mutex g_blockSizesMutex;
-static std::unordered_map<const void*, long>& blockSizes()
+static TableLock g_blockSizesMutex;
+static Table<const void*, long>& blockSizes()
 {
-	static std::unordered_map<const void*, long>* sizes = new std::unordered_map<const void*, long>;
+	static auto* sizes = makeTable<Table<const void*, long>>();
 	return *sizes;
 }
 
@@ -46,7 +106,7 @@ static void recordBlockSize(const void* p, long size)
 {
 	if (!p)
 		return;
-	std::lock_guard<std::mutex> guard(g_blockSizesMutex);
+	std::lock_guard<TableLock> guard(g_blockSizesMutex);
 	blockSizes()[p] = size;
 }
 
@@ -55,7 +115,7 @@ static bool forgetBlockSize(const void* p)
 {
 	if (!p)
 		return false;
-	std::lock_guard<std::mutex> guard(g_blockSizesMutex);
+	std::lock_guard<TableLock> guard(g_blockSizesMutex);
 	return blockSizes().erase(p) != 0;
 }
 
@@ -186,22 +246,22 @@ enum
 	kHandleResourceBit = 0x20
 };
 
-static std::mutex g_handlesMutex;
-static std::unordered_map<Handle, uint8_t>& handleFlags()
+static TableLock g_handlesMutex;
+static Table<Handle, uint8_t>& handleFlags()
 {
-	static auto* h = new std::unordered_map<Handle, uint8_t>;
+	static auto* h = makeTable<Table<Handle, uint8_t>>();
 	return *h;
 }
-static std::unordered_map<const void*, Handle>& blockOwners()
+static Table<const void*, Handle>& blockOwners()
 {
-	static auto* h = new std::unordered_map<const void*, Handle>;
+	static auto* h = makeTable<Table<const void*, Handle>>();
 	return *h;
 }
 
 // Makes the handle's master pointer point at a new block (or none)
 static void setHandleBlock(Handle h, Ptr block)
 {
-	std::lock_guard<std::mutex> guard(g_handlesMutex);
+	std::lock_guard<TableLock> guard(g_handlesMutex);
 	if (*h)
 		blockOwners().erase(*h);
 	*h = block;
@@ -286,7 +346,14 @@ void DisposeHandle(Handle handle)
 		return;
 	}
 	{
-		std::lock_guard<std::mutex> guard(g_handlesMutex);
+		std::lock_guard<TableLock> guard(g_handlesMutex);
+		// As DisposePtr: what is not a handle of this heap (an address in a block, a handle disposed of already) is left as it is,
+		// with memWZErr. Its first word is not a master pointer, and handing that to free() would end the process.
+		if (handleFlags().find(handle) == handleFlags().end())
+		{
+			setMemErr(memWZErr);
+			return;
+		}
 		if (*handle)
 			blockOwners().erase(*handle);
 		handleFlags().erase(handle);
@@ -301,7 +368,7 @@ void DisposeHandle(Handle handle)
 // Not an Apple API: a private interface to MacRecordHeap.c, which tells a program's handle from a record of Darling's frameworks.
 extern "C" int _MemoryHandleKnown(Handle h)
 {
-	std::lock_guard<std::mutex> guard(g_handlesMutex);
+	std::lock_guard<TableLock> guard(g_handlesMutex);
 	return h && handleFlags().find(h) != handleFlags().end();
 }
 
@@ -317,6 +384,10 @@ Size GetHandleSize(Handle h)
 		return 0;
 	}
 	setMemErr(noErr);
+	// a handle of the record heap (MacRecordHeap.h): a block of the heap that the program's frameworks or the program itself made there
+	long heapSize;
+	if (_RecordHeapHandleSize(h, &heapSize))
+		return heapSize;
 	return GetPtrSize(*h);
 }
 
@@ -328,7 +399,7 @@ void EmptyHandle(Handle h)
 		return;
 	}
 	{
-		std::lock_guard<std::mutex> guard(g_handlesMutex);
+		std::lock_guard<TableLock> guard(g_handlesMutex);
 		auto it = handleFlags().find(h);
 		if (it != handleFlags().end() && (it->second & kHandleLockedBit))
 		{
@@ -449,7 +520,7 @@ long GetPtrSize(Ptr ptr)
 {
 	long allocated = (long) malloc_size(ptr);
 	{
-		std::lock_guard<std::mutex> guard(g_blockSizesMutex);
+		std::lock_guard<TableLock> guard(g_blockSizesMutex);
 		auto it = blockSizes().find(ptr);
 		// A block that was freed behind our back and reused is not trusted
 		if (it != blockSizes().end() && it->second <= allocated)
@@ -491,6 +562,13 @@ void SetHandleSize(Handle h, long newSize)
 	if (newSize < 0)
 	{
 		setMemErr(memSCErr);
+		return;
+	}
+	// a handle of the record heap is resized there (its block is not a malloc block)
+	long heapErr;
+	if (_RecordHeapSetHandleSize(h, newSize, &heapErr))
+	{
+		setMemErr(heapErr ? memFullErr : noErr);
 		return;
 	}
 	Ptr old = *h;
@@ -536,7 +614,7 @@ static bool modifyHandleFlags(Handle h, uint8_t setBits, uint8_t clearBits)
 		setMemErr(nilHandleErr);
 		return false;
 	}
-	std::lock_guard<std::mutex> guard(g_handlesMutex);
+	std::lock_guard<TableLock> guard(g_handlesMutex);
 	uint8_t& flags = handleFlags()[h];
 	flags = (flags | setBits) & ~clearBits;
 	g_memErr = noErr;
@@ -602,7 +680,7 @@ SInt8 HGetState(Handle h)
 		setMemErr(nilHandleErr);
 		return 0;
 	}
-	std::lock_guard<std::mutex> guard(g_handlesMutex);
+	std::lock_guard<TableLock> guard(g_handlesMutex);
 	setMemErr(noErr);
 	auto it = handleFlags().find(h);
 	return it == handleFlags().end() ? 0 : (SInt8) it->second;
@@ -615,14 +693,14 @@ void HSetState(Handle h, SInt8 flags)
 		setMemErr(nilHandleErr);
 		return;
 	}
-	std::lock_guard<std::mutex> guard(g_handlesMutex);
+	std::lock_guard<TableLock> guard(g_handlesMutex);
 	handleFlags()[h] = (uint8_t) flags & (kHandleLockedBit | kHandleResourceBit);
 	g_memErr = noErr;
 }
 
 Handle RecoverHandle(Ptr p)
 {
-	std::lock_guard<std::mutex> guard(g_handlesMutex);
+	std::lock_guard<TableLock> guard(g_handlesMutex);
 	auto it = blockOwners().find(p);
 	if (it == blockOwners().end())
 	{
@@ -637,13 +715,13 @@ Boolean IsHandleValid(Handle h)
 {
 	if (!h)
 		return false;
-	std::lock_guard<std::mutex> guard(g_handlesMutex);
+	std::lock_guard<TableLock> guard(g_handlesMutex);
 	return handleFlags().count(h) && *h;
 }
 
 Boolean IsPointerValid(Ptr p)
 {
-	std::lock_guard<std::mutex> guard(g_blockSizesMutex);
+	std::lock_guard<TableLock> guard(g_blockSizesMutex);
 	return blockSizes().count(p) != 0;
 }
 
@@ -876,7 +954,7 @@ OSErr HandToHand(Handle* h)
 		*h = empty;
 		return setMemErr(noErr);
 	}
-	long size = GetPtrSize(*src);
+	long size = GetHandleSize(src);
 	Handle newHandle = NewHandle(size);
 	if (!newHandle)
 		return g_memErr;
@@ -896,8 +974,8 @@ OSErr HandAndHand(Handle h1, Handle h2)
 		return setMemErr(noErr);
 	if (!*h2)
 		return setMemErr(nilHandleErr);
-	long origSize = GetPtrSize(*h2);
-	long addSize = GetPtrSize(*h1);
+	long origSize = GetHandleSize(h2);
+	long addSize = GetHandleSize(h1);
 
 	SetHandleSize(h2, origSize + addSize);
 	if (g_memErr != noErr)
@@ -916,7 +994,7 @@ OSErr PtrAndHand(const void* ptr1, Handle hand2, long size)
 	if (!*hand2)
 		return setMemErr(nilHandleErr);
 
-	long origSize = GetPtrSize(*hand2);
+	long origSize = GetHandleSize(hand2);
 	SetHandleSize(hand2, origSize + size);
 	if (g_memErr != noErr)
 		return g_memErr;

@@ -88,6 +88,8 @@ __attribute__((visibility("default")))
 @interface UIButtonConfiguration : NSObject <NSCopying, NSSecureCoding>
 /* The Swift UIButton.Configuration value an instance was bridged from. */
 @property (nullable, nonatomic, strong) id darlingValue;
+/* 0 plain, 1 gray, 2 tinted, 3 filled, 4 glass, 5 prominent glass, 6 clear glass. */
+@property (nonatomic, readonly) NSInteger darlingStyle;
 + (instancetype)plainButtonConfiguration;
 + (instancetype)tintedButtonConfiguration;
 + (instancetype)grayButtonConfiguration;

@@ -12,6 +12,7 @@
 
 #include "QDPortPrivate.h"
 #include <CarbonCore/MacMemory.h>
+#include <CarbonCore/MacRecordHeap.h>
 #include <CarbonCore/Resources.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -49,7 +50,7 @@ void GetIndPattern(Pattern *thePattern, short patternListID, short index)
 
 static CTabHandle make_ctab(int entries)
 {
-	CTabHandle t = (CTabHandle) NewHandleClear((long) (offsetof(ColorTable, ctTable) + (size_t) entries * sizeof(ColorSpec)));
+	CTabHandle t = (CTabHandle) _RecordNewMMHandle(offsetof(ColorTable, ctTable) + (size_t) entries * sizeof(ColorSpec));
 	if (t) {
 		(*t)->ctSeed = GetCTSeed();
 		(*t)->ctSize = (short) (entries - 1);
@@ -64,7 +65,7 @@ static CTabHandle make_ctab(int entries)
 static PixMapHandle make_map(short rowBytes, short width, short height, short depth, short cmpCount, short pixelType,
 		OSType format, int entries)
 {
-	PixMapHandle pm = (PixMapHandle) NewHandleClear((long) sizeof(PixMap));
+	PixMapHandle pm = (PixMapHandle) _RecordNewMMHandle(sizeof(PixMap));
 	CTabHandle t = make_ctab(entries);
 	if (!pm || !t) {
 		if (pm) DisposeHandle((Handle) pm);
@@ -103,20 +104,22 @@ static void free_parts(QDPixPatHandle pp)
 static Boolean fill_private(QDPixPatHandle pp)
 {
 	QDPixPatRec *r = *pp;
-	r->patXData = NewHandleClear(0);
-	r->patXMap = NewHandleClear(36);
+	r->patXData = _RecordNewMMHandle(0);
+	r->patXMap = _RecordNewMMHandle(36);
 	r->patXValid = -1;
 	return r->patXData && r->patXMap;
 }
 
 QDPixPatHandle QDPixPatNew(void)
 {
-	QDPixPatHandle pp = (QDPixPatHandle) NewHandleClear((long) sizeof(QDPixPatRec));
+	// the pattern and its parts are handles the program reads (a PixPat record, Imaging With QuickDraw), made where it can reach
+	// them: the record heap (MacRecordHeap.h)
+	QDPixPatHandle pp = (QDPixPatHandle) _RecordNewMMHandle(sizeof(QDPixPatRec));
 	if (!pp)
 		return NULL;
 	QDPixPatRec *r = *pp;
 	r->patType = kPixPatPixMap;
-	r->patData = NewHandleClear(8);
+	r->patData = _RecordNewMMHandle(8);
 	r->patMap = make_map((short) (0x8000 | 32), 4, 4, 32, 4, 16, 0x20, 2);
 	// the pattern the call makes is 50% gray in its bit pattern
 	static const uint8_t gray[8] = {0x55, 0xAA, 0x55, 0xAA, 0x55, 0xAA, 0x55, 0xAA};
@@ -155,7 +158,7 @@ void DisposePixPat(QDPixPatHandle pp)
 static Handle dup_handle(Handle h)
 {
 	long n = GetHandleSize(h);
-	Handle c = NewHandle(n);
+	Handle c = _RecordNewMMHandle(n > 0 ? (size_t) n : 0);
 	if (c && n > 0)
 		memcpy(*c, *h, (size_t) n);
 	return c;
@@ -248,7 +251,7 @@ void MakeRGBPat(QDPixPatHandle pp, const RGBColor *color)
 	if (!pp || !*pp || !color)
 		return;
 	PixMapHandle pm = make_map(2, 8, 8, 2, 1, 0, 0, 5);
-	Handle data = NewHandleClear(16);
+	Handle data = _RecordNewMMHandle(16);
 	if (!pm || !data) {
 		if (pm) { DisposeHandle((Handle) (*pm)->pmTable); DisposeHandle((Handle) pm); }
 		if (data) DisposeHandle(data);
@@ -476,7 +479,7 @@ QDPixPatHandle GetPixPat(short patID)
 		return NULL;
 	const uint8_t *mp = b + mapOff;
 	PixMapHandle pm = make_map(0, 1, 1, 1, 1, 0, 0, 2);
-	Handle data = NewHandle(size - (long) dataOff);
+	Handle data = _RecordNewMMHandle((size_t) (size - (long) dataOff));
 	if (!pm || !data) {
 		if (pm) { DisposeHandle((Handle) (*pm)->pmTable); DisposeHandle((Handle) pm); }
 		if (data) DisposeHandle(data);

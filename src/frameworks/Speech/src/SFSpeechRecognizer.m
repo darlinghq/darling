@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2019 Lubos Dolezel
+ Copyright (C) 2019-2026 Lubos Dolezel
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -18,28 +18,49 @@
 */
 
 #import <Speech/SFSpeechRecognizer.h>
-#import <darling-stub-forwarding.h>
+#include <dispatch/dispatch.h>
+#include <stdatomic.h>
+
+// Darling ships no speech recognition models and no recognition service, which is the case the documentation names for
+// a denied authorization and a recognizer that cannot be created.
+static _Atomic SFSpeechRecognizerAuthorizationStatus authorization = SFSpeechRecognizerAuthorizationStatusNotDetermined;
 
 @implementation SFSpeechRecognizer
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
++ (SFSpeechRecognizerAuthorizationStatus)authorizationStatus
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    return authorization;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
++ (void)requestAuthorization:(void (^)(SFSpeechRecognizerAuthorizationStatus status))handler
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+        authorization = SFSpeechRecognizerAuthorizationStatusDenied;
+        handler(SFSpeechRecognizerAuthorizationStatusDenied);
+    });
 }
 
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
++ (NSSet<NSLocale *> *)supportedLocales
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    return [NSSet set];
 }
 
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
+// No locale is supported, so there is no recognizer to hand out.
+- (instancetype)init
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    [self release];
+    return nil;
+}
+
+- (instancetype)initWithLocale:(NSLocale *)locale
+{
+    [self release];
+    return nil;
+}
+
+- (BOOL)isAvailable
+{
+    return NO;
 }
 
 @end

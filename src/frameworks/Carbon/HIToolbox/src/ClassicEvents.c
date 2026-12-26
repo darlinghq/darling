@@ -54,12 +54,15 @@
 // changed, as the event fetching calls do; at most once in a millisecond, since the program may poll many times in a frame. The calls of
 // other threads and the calls made while such a pass runs leave the run loop alone.
 #ifndef __LP64__
+static void observeMouse(Boolean fresh);
+
 static void servicePoll(void)
 {
 	static __thread bool inside;
 	static uint64_t last;
 	uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
 
+	observeMouse(false);
 	if (inside || !pthread_main_np() || now - __atomic_load_n(&last, __ATOMIC_RELAXED) < 1000000)
 		return;
 	__atomic_store_n(&last, now, __ATOMIC_RELAXED);
@@ -67,6 +70,7 @@ static void servicePoll(void)
 	CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, true);
 	_HIWindowsFlushPorts();
 	inside = false;
+	observeMouse(true);
 }
 #else
 #define servicePoll() ((void) 0)
@@ -170,6 +174,34 @@ static Point globalMouse(void)
 	}
 	pthread_mutex_unlock(&g_stateLock);
 	return where;
+}
+
+// For the classic launcher, whose programs read the position of the mouse from low memory and move the cursor by writing it there
+// (not an Apple API, exported on purpose like _HISetWindowListObserver). The observer is called on the main thread by the calls that ask the
+// Event Manager for events, the mouse, the button or the keys, with the global position; a nonzero result asks for the cursor to be moved to the
+// position it put there. With NULL it only says whether it would ask for that. NULL as the observer removes it.
+static int (*g_mouseObserver)(Point* mouse);
+
+void _HISetMouseObserver(int (*observer)(Point* mouse))
+{
+	g_mouseObserver = observer;
+}
+
+// fresh: the position may have changed since the last time, so the observer gets it; otherwise it is asked for only when the program wants
+// the cursor somewhere else
+static void observeMouse(Boolean fresh)
+{
+	if (!g_mouseObserver || !pthread_main_np() || (!fresh && !g_mouseObserver(NULL)))
+		return;
+
+	Point where = globalMouse();
+
+	if (g_mouseObserver(&where))
+	{
+		// The mouse goes on moving the cursor after the jump, without the pause that CoreGraphics makes after one
+		CGSetLocalEventsSuppressionInterval(0);
+		CGWarpMouseCursorPosition(CGPointMake(where.h, where.v));
+	}
 }
 
 void GetGlobalMouse(Point* globalMouseLocation)
@@ -335,6 +367,81 @@ static bool recordOf(EventRef event, EventRecord* record)
 	return false;
 }
 
+// The classic form of any event of the kinds that have one (CarbonEventsCore.h), whether or not the Event Manager would report it to this
+// program. A null event and false are the answer for the others. The parameters an event must have and the values are those of
+// Mojave 10.14.4 i386 (tests/src/carbon_convert_event.c): a mouse event needs its location and its modifiers, a key its character.
+Boolean ConvertEventRefToEventRecord(EventRef inEvent, EventRecord* outEvent)
+{
+	EventRecord record;
+	UInt32 modifiers = 0;
+
+	if (!inEvent || !outEvent)
+		return false;
+
+	OSType cls = GetEventClass(inEvent);
+	UInt32 kind = GetEventKind(inEvent);
+	Boolean converted = false;
+
+	memset(&record, 0, sizeof(record));
+
+	Boolean haveModifiers = GetEventParameter(inEvent, kEventParamKeyModifiers, typeUInt32, NULL, sizeof(modifiers), NULL, &modifiers) == noErr;
+
+	if (cls == kHIEventClassClassic || cls == kEventClassAppleEvent)
+		// an Apple event becomes the record that AEProcessAppleEvent takes
+		converted = recordOf(inEvent, &record);
+	else if (cls == kEventClassMouse && (kind == kEventMouseDown || kind == kEventMouseUp))
+	{
+		Boolean haveLocation = GetEventParameter(inEvent, kEventParamMouseLocation, typeQDPoint, NULL, sizeof(record.where), NULL, &record.where) == noErr;
+
+		if (haveLocation && haveModifiers)
+		{
+			EventMouseButton button = kEventMouseButtonPrimary;
+
+			GetEventParameter(inEvent, kEventParamMouseButton, typeMouseButton, NULL, sizeof(button), NULL, &button);
+			record.what = kind == kEventMouseDown ? mouseDown : mouseUp;
+			// the secondary button is a click with the Control key
+			record.modifiers = (EventModifiers) modifiers | (button == kEventMouseButtonSecondary ? controlKey : 0);
+			converted = true;
+		}
+	}
+	else if (cls == kEventClassKeyboard && (kind == kEventRawKeyDown || kind == kEventRawKeyRepeat || kind == kEventRawKeyUp))
+	{
+		char ch;
+		UInt32 code;
+
+		if (GetEventParameter(inEvent, kEventParamKeyMacCharCodes, typeChar, NULL, sizeof(ch), NULL, &ch) == noErr &&
+			GetEventParameter(inEvent, kEventParamKeyCode, typeUInt32, NULL, sizeof(code), NULL, &code) == noErr)
+		{
+			record.what = kind == kEventRawKeyDown ? keyDown : (kind == kEventRawKeyRepeat ? autoKey : keyUp);
+			record.message = ((UInt32) (unsigned char) ch) | ((code & 0xFF) << 8);
+			record.modifiers = (EventModifiers) modifiers;
+			record.where = globalMouse();
+			converted = true;
+		}
+	}
+	else if (cls == kEventClassWindow && (kind == kEventWindowUpdate || kind == kEventWindowActivated || kind == kEventWindowDeactivated))
+	{
+		WindowRef window = NULL;
+
+		GetEventParameter(inEvent, kEventParamDirectObject, typeWindowRef, NULL, sizeof(window), NULL, &window);
+		record.what = kind == kEventWindowUpdate ? updateEvt : activateEvt;
+		record.message = (unsigned long) window;
+		record.modifiers = kind == kEventWindowActivated ? activeFlag : 0;
+		record.where = globalMouse();
+		converted = true;
+	}
+	else if (cls == kEventClassApplication && (kind == kEventAppActivated || kind == kEventAppDeactivated))
+	{
+		record.what = osEvt;
+		record.message = ((UInt32) kSuspendResumeMessage << 24) | (kind == kEventAppActivated ? kResumeFlag : 0);
+		record.where = globalMouse();
+		converted = true;
+	}
+	record.when = (UInt32) (GetEventTime(inEvent) * 60 + 0.5);   // in ticks
+	*outEvent = record;
+	return converted;
+}
+
 static int classify(EventRef event, EventMask mask)
 {
 	EventRecord record;
@@ -423,7 +530,7 @@ static Boolean nullRecord(EventRecord* record, RgnHandle mouseRgn, Point* lastMo
 // from the last known position of the mouse (g_lastMouse), which every question about the mouse updates
 static Point g_mouseMovedAt;
 
-Boolean WaitNextEvent(EventMask eventMask, EventRecord* theEvent, UInt32 sleep, void* mouseRgn)
+static Boolean waitNextEvent(EventMask eventMask, EventRecord* theEvent, UInt32 sleep, void* mouseRgn)
 {
 	EventRecord scratch;
 
@@ -488,6 +595,16 @@ Boolean WaitNextEvent(EventMask eventMask, EventRecord* theEvent, UInt32 sleep, 
 	}
 }
 
+Boolean WaitNextEvent(EventMask eventMask, EventRecord* theEvent, UInt32 sleep, void* mouseRgn)
+{
+	observeMouse(false);
+
+	Boolean result = waitNextEvent(eventMask, theEvent, sleep, mouseRgn);
+
+	observeMouse(true);
+	return result;
+}
+
 Boolean GetNextEvent(EventMask eventMask, EventRecord* theEvent)
 {
 	return WaitNextEvent(eventMask, theEvent, 0, NULL);
@@ -502,6 +619,7 @@ Boolean EventAvail(EventMask eventMask, EventRecord* theEvent)
 	if (!theEvent)
 		theEvent = &scratch;
 	enable();
+	observeMouse(true);
 	if (_HIReceiveNextEventMatching(matchEvent, &match, NULL, 0, false, &event) != noErr || !event || !recordOf(event, theEvent))
 	{
 		nullRecord(theEvent, NULL, &g_mouseMovedAt);

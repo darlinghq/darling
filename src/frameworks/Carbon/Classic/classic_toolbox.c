@@ -109,8 +109,18 @@ const char *classic_tb_bind_lowmem(struct classic_tb *tb, uint8_t *block, classi
 	for (i = 0; i < sizeof globals / sizeof globals[0]; i++)
 		memcpy((uint8_t *)tb + globals[i].at, &at[i], sizeof at[i]);
 	tb->lowmem = block;
+	tb->resolve = resolve;
 	classic_tb_set_zones(tb, tb->appl_zone, tb->sys_zone);
 	return NULL;
+}
+
+uint8_t *classic_tb_global(const struct classic_tb *tb, const char *name, uint32_t size)
+{
+	uint32_t at;
+
+	if (tb->lowmem == NULL || tb->resolve == NULL || !tb->resolve(name, size, &at) || at + size > 0x10000u)
+		return NULL;
+	return tb->lowmem + at;
 }
 
 void classic_tb_set_zones(struct classic_tb *tb, uint32_t appl_zone, uint32_t sys_zone)
@@ -1039,16 +1049,20 @@ const char *classic_tb_vremove(struct classic_tb *tb, const struct classic_tb_en
 	return NULL;
 }
 
-const char *classic_tb_vbl_queued(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t task, int *queued)
+const char *classic_tb_vbl_claim(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t task, int *claimed)
 {
 	uint8_t *q = vbl_queue(tb), *e;
 	uint32_t at;
+	uint16_t count;
 	size_t hops;
 
-	*queued = 0;
+	*claimed = 0;
 	for (at = classic_get32(q + QHDR_QHEAD), hops = 0; at != 0; hops++) {
 		if (at == task) {
-			*queued = 1;
+			if ((e = guest(env, at, VBL_SIZE)) != NULL && (count = classic_get16(e + VBL_VBLCOUNT)) != 0) {
+				classic_put16(e + VBL_VBLCOUNT, (uint16_t)(count - 1));
+				*claimed = count == 1;
+			}
 			return NULL;
 		}
 		if (hops >= 65536)
@@ -1063,7 +1077,7 @@ const char *classic_tb_vbl_queued(struct classic_tb *tb, const struct classic_tb
 void classic_tb_vbl_tick(struct classic_tb *tb, const struct classic_tb_env *env, classic_tb_vbl_run_fn run, void *run_ctx)
 {
 	uint8_t *q = vbl_queue(tb), *e;
-	uint32_t at, next;
+	uint32_t at, next, proc;
 	size_t hops = 0;
 
 	for (at = classic_get32(q + QHDR_QHEAD); at != 0 && hops < 65536; at = next, hops++) {
@@ -1075,8 +1089,10 @@ void classic_tb_vbl_tick(struct classic_tb *tb, const struct classic_tb_env *env
 		count = classic_get16(e + VBL_VBLCOUNT);
 		if (count == 0)
 			continue;
-		classic_put16(e + VBL_VBLCOUNT, (uint16_t)(count - 1));
-		if (count == 1 && !run(run_ctx, at, classic_get32(e + VBL_VBLADDR)))
+		proc = classic_get32(e + VBL_VBLADDR);
+		if (count > 1 || proc == 0)
+			classic_put16(e + VBL_VBLCOUNT, (uint16_t)(count - 1));
+		else if (!run(run_ctx, at, proc))  /* it takes the last count off: classic_tb_vbl_claim */
 			break;
 	}
 }

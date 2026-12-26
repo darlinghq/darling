@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2026 Darling Developers
+ Copyright (C) 2026 Lubos Dolezel
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -17,12 +17,4 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <WebKit/DOMHTMLElement.h>
-
-
-@interface DOMHTMLInputElement : DOMHTMLElement
-- (NSString *)value;
-- (void)setValue:(NSString *)value;
-- (BOOL)checked;
-- (void)setChecked:(BOOL)checked;
-@end
+#import <WebKit/DOMHTML.h>

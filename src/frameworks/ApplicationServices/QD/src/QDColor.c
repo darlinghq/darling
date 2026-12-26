@@ -12,6 +12,7 @@
 
 #include "QDPortPrivate.h"
 #include <CarbonCore/MacMemory.h>
+#include <CarbonCore/MacRecordHeap.h>
 #include <CarbonCore/Resources.h>
 #include <stddef.h>
 #include <string.h>
@@ -50,7 +51,9 @@ void CTabChanged(CTabHandle ctab)
 
 static CTabHandle newTable(short entries)
 {
-	CTabHandle t = (CTabHandle) NewHandleClear((long) (offsetof(ColorTable, ctTable) + (size_t) entries * sizeof(ColorSpec)));
+	// a Memory Manager handle that a program of a 24-bit address space can reach: in the record heap when one is installed (the classic
+	// launcher's, in the program's zone), else NewHandleClear
+	CTabHandle t = (CTabHandle) _RecordNewMMHandle(offsetof(ColorTable, ctTable) + (size_t) entries * sizeof(ColorSpec));
 	if (t) {
 		(*t)->ctFlags = (short) kQDColorTableDevice;
 		(*t)->ctSize = (short) (entries - 1);
@@ -657,10 +660,11 @@ void SetClientID(short id)
 // ---------------------------------------------------------------- pixel maps
 
 // A pixel map made by NewPixMap: a PixMap that is zero, with a resolution of 72 dpi, and one byte after it that
-// keeps the state of its pixels (GetPixelsState), then an (empty) color table.
+// keeps the state of its pixels (GetPixelsState), then an (empty) color table. The program dereferences the handle, so it is made
+// where the program can reach it (the record heap, MacRecordHeap.h), like the color table.
 PixMapHandle NewPixMap(void)
 {
-	PixMapHandle pm = (PixMapHandle) NewHandleClear((long) sizeof(PixMap) + 1);
+	PixMapHandle pm = (PixMapHandle) _RecordNewMMHandle(sizeof(PixMap) + 1);
 	if (!pm)
 		return NULL;
 	(*pm)->hRes = (*pm)->vRes = 72 << 16;
