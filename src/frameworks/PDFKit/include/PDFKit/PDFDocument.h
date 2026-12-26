@@ -94,3 +94,8 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 NS_ASSUME_NONNULL_END
+
+// Private, called by Preview. Test: tests/src/pdfkit_view_preview.m
+@interface PDFDocument (PreviewPrivate)
+- (NSIndexSet *)bookmarkedPages;
+@end
