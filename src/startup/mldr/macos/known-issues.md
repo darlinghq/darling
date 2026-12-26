@@ -67,5 +67,11 @@
   top-level dict, matched tags in skipped values) and is lax elsewhere: character references to non-characters,
   attributes and stray declarations inside the document are accepted. Only `CFBundleExecutable` is used: no `LSArchitecturePriority`, `LSMinimumSystemVersion`,
   `NSPrincipalClass`, or LaunchServices behaviour, and nothing GUI-specific.
+- `ci.sh` is a local runner, not a GitHub workflow: no hosted macOS runner has the engines, the ld64 toolchain and
+  the guest builds it needs. `diff_test.sh` takes about 2 minutes natively (about 9 under Rosetta).
+- Some black rows are tied to today's engines and an arm64 host: `run.sh` and `bundle.sh` compare the `fex_host` /
+  `ppcg_host` banner between the direct and the dmac run, `run.sh` checks `rosetta_translated=0`, and the direct runs
+  name `fex_host` for x86_64 and i386. On an Intel host (x86_64 native, arm64 under an emulator) those rows need the
+  host-seam engine table; they are listed for the host-portability work, not changed here.
 - Not run: 68k (refused by design) and hardened or quarantined downloaded binaries.
 - The guest alarm default of 10 s (status 70) belongs to `fex_host` and `ppcg_host`; dmac forwards `--alarm` only.

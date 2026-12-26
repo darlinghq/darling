@@ -104,7 +104,8 @@ Scripts source `host/host_arch.sh`: it sets `HOST_ARCH` (arm64 or x86_64, fails 
 
 `dmac run [--arch arm64|x86_64|i386|ppc] [--engines DIR] [--root DIR] [--libsystem DYLIB] [--alarm S] [--print-engine] PROG [ARG...]`
 reads the Mach-O header (thin or fat) of PROG, picks the engine, and `execv`s it, so the PID and the engine's
-status are the status. Build it with `dmac/build.sh`; tests are `tests/mldr/macos/dmac/{pick.sh,argv_test.sh,run.sh,libsys.sh,bundle.sh,corpora.sh,diff_test.sh}`.
+status are the status. Build it with `dmac/build.sh`; tests are `tests/mldr/macos/dmac/{pick.sh,argv_test.sh,run.sh,libsys.sh,bundle.sh,corpora.sh,diff_test.sh}`,
+all run by `ci.sh`.
 
 - Engines come from `--engines`, `$DMAC_ENGINES` or `build-macos`: arm64 `dyld/out/test/launch` with `dyld`
   (`--root` goes to `launch`), x86_64 and i386 `fex/fex_host --mode M`, ppc `ppc/build/ppcg_host`.
@@ -112,7 +113,8 @@ status are the status. Build it with `dmac/build.sh`; tests are `tests/mldr/maco
 - A fat file is tried in the order arm64, x86_64, i386, ppc; only the first row of a cputype counts and a defective
   row is an error, never a fallback. `--arch` forces one. arm64e is passed through to the launcher.
 - `fex_host` and `ppcg_host` stop a guest after 10 s with status 70; `--alarm S` changes it and
-  `--print-engine` shows the exact argv and the default.
+  `--print-engine` shows the exact argv and the default: a line `arch A`, then one `arg X` line per engine argument
+  (engine, its options, the guest path, the guest's arguments), then a `note:` line for the default alarm.
 - Exit codes, each with a `dmac:` prefix on stderr (guests may exit 64-69 too; the prefix tells them apart):
   64 usage (also `--libsystem` or `--alarm` on arm64, `--root` elsewhere, a PROG starting with `--`),
   65 unrunnable (68k, PEF, ppc64, ELF, scripts, unknown cputype, no runnable slice), 66 malformed (truncated header,
@@ -145,6 +147,14 @@ status are the status. Build it with `dmac/build.sh`; tests are `tests/mldr/maco
   with shell-script guests and mutated copies. `corpora.sh` runs the x86_64, i386 and ppc CLI corpora
   (`*_cli_corpus.sh`) from `CORPUS_X86_64`, `CORPUS_I386` and `CORPUS_PPC` build dirs, with each corpus run's own
   engine (ppc under the interpreter and JIT cores).
+- `tests/mldr/macos/dmac/ci.sh [--set black|white|all] [--out DIR]` builds dmac, refuses to start below
+  `MIN_FREE_GIB` (20) free where `DIR` is, runs every test above under a time bound in its own process group (killed
+  whole on timeout), copies a failing test's log and output to `DIR/fail/`, and exits 0 only if all passed (with
+  `REQUIRE`, a skipped arch or a skipped probe for it fails). It only wipes a `DIR` that is new, empty or an earlier
+  ci.sh output. `black` is the launch path as a user sees it: guest output, status and files through `dmac run` and
+  dmac's documented exit codes and refusals (`run.sh`, `libsys.sh`, `bundle.sh`, `corpora.sh`), the acceptance set a
+  replacement implementation must pass. `white` checks dmac's own implementation (`pick.sh`, `argv_test.sh`,
+  `docs_check.sh`, `diff_test.sh`, `probes.py`).
 
 ## Known limitations
 
