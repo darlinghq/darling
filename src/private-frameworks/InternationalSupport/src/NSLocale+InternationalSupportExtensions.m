@@ -57,4 +57,13 @@ static NSString *languageCode(NSString *language)
     return matched;
 }
 
+// AppleLanguages in the user's global settings as it is, whatever languages the process itself asks for.
+// Observed on macOS 26.7.3, also the "en" for a missing or empty list. Test: tests/nslocale-global-languages.m.
++ (nonnull NSArray<NSString *> *)_globalPreferredLanguages
+{
+    id languages = [(id)CFPreferencesCopyValue(CFSTR("AppleLanguages"), kCFPreferencesAnyApplication,
+                                               kCFPreferencesCurrentUser, kCFPreferencesAnyHost) autorelease];
+    return [languages isKindOfClass: [NSArray class]] && [languages count] > 0 ? languages : @[ @"en" ];
+}
+
 @end
