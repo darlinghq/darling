@@ -9,7 +9,7 @@ set -euo pipefail
 VHERE=$(cd "$(dirname "$0")" && pwd)
 QT_SRC=${QT_SRC:-$VHERE/../../../../src/frameworks/QuickTime/src}
 FFMPEG=${FFMPEG:-$(command -v ffmpeg || true)}
-HOST_ARCH=$(uname -m)
+. "$VHERE/../../../../src/startup/mldr/macos/host/host_arch.sh"
 SMOKE=${V0_HOST_SMOKE:-0}
 
 fail() { echo "v0: $*" >&2; exit 1; }
@@ -18,16 +18,15 @@ fail() { echo "v0: $*" >&2; exit 1; }
 for f in qt_mov_probe.c qt_mov_probe.h; do [ -f "$QT_SRC/$f" ] || fail "missing $QT_SRC/$f"; done
 grep -q qt_mov_track_samples "$QT_SRC/qt_mov_probe.h" || fail "tree lacks qt_mov_track_samples"
 [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || echo 0)" = 1 ] && echo "host: $HOST_ARCH under Rosetta 2"
-if [ "$HOST_ARCH" != arm64 ] && [ "$SMOKE" != 1 ]; then
-	fail "arm64 guests on an x86_64 host need the dynarmic adapter, not available yet"
-fi
+# movdump is an arm64 guest, run natively, so the full run needs an arm64 host; V0_HOST_SMOKE=1 runs the host side elsewhere.
+[ "$SMOKE" = 1 ] || require_host_arch arm64 "arm64 guests on other hosts need the dynarmic adapter, not available yet"
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/v0.XXXXXX")
 trap 'rm -rf "$T"' EXIT
 R=$T/root
 mkdir -p "$R/usr/lib" "$R/app" "$R/data"
 
-if [ "$HOST_ARCH" = arm64 ] && [ "$SMOKE" != 1 ]; then
+if [ "$SMOKE" != 1 ]; then
 	OUT=$T/out
 	. "$VHERE/../mach_common.sh"
 	mach_build
@@ -40,11 +39,11 @@ if [ "$HOST_ARCH" = arm64 ] && [ "$SMOKE" != 1 ]; then
 		PREBUILT_DYLD_DIR=$T/dyld
 	fi
 	# These steps repeat libsystem_helpers.sh, which runs its tests when sourced, so it cannot supply them.
-	CF=(-arch arm64 -O2 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr")
+	CF=(-arch "$HOST_ARCH" -O2 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr")
 	for f in "$MLDR/macho_map.c" "$MLDR/gmem.c" "$DYLD_DIR/launch.c"; do
 		clang "${CF[@]}" -c "$f" -o "$TL/$(basename "$f" .c).o"
 	done
-	clang -arch arm64 -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$TL"/macho_map.o "$TL"/gmem.o "$TL"/launch.o -o "$TL/launch"
+	clang -arch "$HOST_ARCH" -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$TL"/macho_map.o "$TL"/gmem.o "$TL"/launch.o -o "$TL/launch"
 	cp "$PREBUILT_DYLD_DIR/dyld" "$TL/dyld"
 	codesign -s - -f "$TL/launch" "$TL/dyld" 2>/dev/null
 	cp "$MD/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
@@ -62,15 +61,16 @@ build_vidref() { # source output
 }
 
 build_movdump() { # source name: guest binary in the root
-	clang -arch arm64 -O2 -ffreestanding -fno-builtin -nostdlibinc -I"$LIBSYS_DIR/libc/include" \
+	local gf=(-arch arm64 -O2 -ffreestanding -fno-builtin -nostdlibinc) # arch-lint: guest
+	clang "${gf[@]}" -I"$LIBSYS_DIR/libc/include" \
 	    -Wall -Wextra -Werror -fno-stack-protector -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains \
 	    -L"$MD/tbd" -lSystem -I"$QT_SRC" "$1" "$QT_SRC/qt_mov_probe.c" -o "$R/app/$2"
 	codesign -s - -f "$R/app/$2" 2>/dev/null
 }
 
-# The host seam: the guest is arm64, so only an arm64 host runs it natively.
+# The host seam: the arm64 guest runs natively only on an arm64 host.
 run_movdump() { # mode clip
-	[ "$HOST_ARCH" = arm64 ] || fail "arm64 guests on an x86_64 host need the dynarmic adapter, not available yet"
+	require_host_arch arm64 "arm64 guests on other hosts need the dynarmic adapter, not available yet"
 	bound "$TL/launch" --root "$R" "$TL/dyld" "$R/app/$MOVDUMP" "$1" "$2"
 }
 
