@@ -332,6 +332,7 @@
   "pfw-LocalAuthenticationRecoveryUI": {"dirs": ["src/private-frameworks/LocalAuthenticationRecoveryUI"], "deps": []},
   "pfw-LocationLogEncryption": {"dirs": ["src/private-frameworks/LocationLogEncryption"], "deps": []},
   "pfw-LoggingSupport": {"dirs": ["src/private-frameworks/LoggingSupport"], "deps": []},
+  "pfw-MediaServices": {"dirs": ["src/private-frameworks/MediaServices"], "deps": []},
   "pfw-MSUDataAccessor": {"dirs": ["src/private-frameworks/MSUDataAccessor"], "deps": []},
   "pfw-Marco": {"dirs": ["src/private-frameworks/Marco"], "deps": []},
   "pfw-MathTypesetting": {"dirs": ["src/private-frameworks/MathTypesetting"], "deps": []},
