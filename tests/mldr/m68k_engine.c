@@ -4,6 +4,10 @@
 // memory at fixed low addresses, and ends at ILLEGAL words of the stub page, which come back as events; the registers
 // are a big-endian block in guest memory; the addresses below 0x10000 are the block of low-memory globals, never the
 // host's page 0; the engine's memory is above 4 GiB.
+//
+// With M68K_TEST_WINDOW the guest's addresses are not the host's: the guest memory is a window of 4 GiB and a guard page, a
+// PROT_NONE reservation that the engine's m68k_create_window is given, and every access of the test to guest memory goes
+// through G(a). This is the mode for macOS on arm64, where nothing can be mapped below 4 GiB (engine_run.sh builds it).
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
@@ -15,14 +19,29 @@
 #include <time.h>
 #include <string.h>
 #include <stdint.h>
+#include <fcntl.h>
 #include <sys/mman.h>
+#include <sys/time.h>
+#ifdef __linux__
 #include <sys/syscall.h>
+#endif
 #include <unistd.h>
 #include "emu_m68k.h"
 #include "emu_m68k_test.h"
+#ifdef M68K_TEST_WINDOW
+#include "emu_m68k_window.h"
+#endif
 
-// The host address of the guest address a: the same number, until the guest's memory is a window of the host's
+// The host address of the guest address a, and the creation of an engine
+#ifdef M68K_TEST_WINDOW
+static uintptr_t window;
+static uint64_t window_size;
+#define G(a) ((void*) (window + (uintptr_t) (a)))
+#define CREATE(model, lowmem, stubs, nstubs) m68k_create_window(model, window, window_size, lowmem, stubs, nstubs)
+#else
 #define G(a) ((void*) (uintptr_t) (a))
+#define CREATE(model, lowmem, stubs, nstubs) m68k_create(model, lowmem, stubs, nstubs)
+#endif
 
 // The guest memory is 2 MiB below 16 MiB, so that the 68000's 24-bit addresses reach all of it. Where exactly is the first
 // of these that the process has free.
@@ -47,6 +66,11 @@ static uint32_t base;
 
 static int failures;
 static uint32_t page;
+// a check that this platform cannot make, said in the output; it is no failure and no plain SKIP (which ends the run with 77)
+__attribute__((unused)) static void named_skip(const char* what)
+{
+	printf("SKIP(named): %s\n", what);
+}
 static void check(int ok, const char* what)
 {
 	if (!ok)
@@ -104,8 +128,23 @@ static void regs_init(uint32_t regs, uint32_t at, uint32_t sp, int ret)
 
 static void* map(uint32_t at, size_t size)
 {
+#ifdef M68K_TEST_WINDOW
+	// inside the reservation, over its PROT_NONE pages
+	return mmap(G(at), size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
+#else
 	return mmap(G(at), size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE,
 		-1, 0);
+#endif
+}
+
+// Takes the pages away: in the window they become PROT_NONE again, as a window has no holes
+static int unmap(uint32_t at, size_t size)
+{
+#ifdef M68K_TEST_WINDOW
+	return mmap(G(at), size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) == G(at) ? 0 : -1;
+#else
+	return munmap(G(at), size);
+#endif
 }
 
 static void stubs_init(void)
@@ -116,9 +155,23 @@ static void stubs_init(void)
 
 static m68k_ctx* create(uint32_t model)
 {
-	m68k_ctx* ctx = m68k_create(model, LOWMEM, STUBS, NSTUBS);
+	m68k_ctx* ctx = CREATE(model, LOWMEM, STUBS, NSTUBS);
 	check(ctx != NULL, "m68k_create");
 	return ctx;
+}
+
+// The host's page 0 is not mapped by the engine. Darwin maps it itself (the executable's __PAGEZERO), so there is nothing to
+// tell there.
+static void check_host_page_0(const char* what)
+{
+#ifdef __APPLE__
+	(void) what;
+	named_skip("host page 0 is unmapped (Darwin reserves it for every executable)");
+#else
+	unsigned char vec;
+	errno = 0;
+	check(mincore((void*) 0, 4096, (void*) &vec) == -1 && errno == ENOMEM, what);
+#endif
 }
 
 // ILLEGAL outside the stubs takes the guest's vector 4 (at 0x10, with VBR 0) to a handler that sets D5 and ends the run
@@ -145,10 +198,18 @@ static void test_vector_4(uint32_t model, uint32_t frame)
 // counts the signals that are not faults (the engine must pass them on)
 static volatile sig_atomic_t prev_faults, prev_others;
 static volatile uintptr_t watched, prev_fault_address;
+// set while a signal that is not a fault is sent to the thread that runs: Darwin gives such a SIGSEGV si_code 2 and a stale
+// si_addr, so the siginfo alone cannot tell it from a fault
+static volatile sig_atomic_t expect_foreign;
 static void previous_handler(int sig, siginfo_t* info, void* context)
 {
 	(void) sig;
 	(void) context;
+	if (expect_foreign)
+	{
+		prev_others++;
+		return;
+	}
 	if (info->si_code <= 0)
 	{
 		prev_others++;
@@ -223,7 +284,7 @@ static void test_instructions_jit(void)
 		PUT(CODE, 0x203C, 0, 1000, 0x5380, 0x6700, (uint16_t) (bad - (CODE + 10)), 0x60F8);
 		check(M68K_EVENT_KIND(run_code(ctx, 0)) == M68K_EVENT_FAULT && m68k_instructions(ctx) == 2999,
 			"interpreted and compiled code count alike, up to a fault");
-#ifdef M68K_JIT
+#if defined(M68K_JIT) && !defined(M68K_TEST_WINDOW)
 		uint64_t blocks = 0, compiled = 0;
 		if (i)
 			check(m68k_jit_stats(ctx, &blocks, &compiled) && compiled > 2000, "the loop ran in compiled code");
@@ -270,11 +331,18 @@ static int ticks_fit(uint32_t v1, uint32_t v2, double after1, double before2, do
 // the zone the test runs in, TZ=XXX-5: five hours east of UTC, as tm_gmtoff has it
 #define TEST_ZONE 18000
 
-// the formula of TickCount, in Darling's HIToolbox (Events.cpp), over the host's CLOCK_MONOTONIC
+// the formula of TickCount, over the host's CLOCK_MONOTONIC (on Darwin CLOCK_UPTIME_RAW, the clock of mach_absolute_time,
+// which TickCount counts through Microseconds: CarbonCore/OSUtils.cpp:64-71, Timer.cpp:36-47). It does not count sleep, so
+// the two clocks differ by the machine's time asleep, and the engine's clock shows in every Ticks check there.
+#ifdef __APPLE__
+#define TICKS_CLOCK CLOCK_UPTIME_RAW
+#else
+#define TICKS_CLOCK CLOCK_MONOTONIC
+#endif
 static uint32_t host_ticks(void)
 {
 	struct timespec ts;
-	clock_gettime(CLOCK_MONOTONIC, &ts);
+	clock_gettime(TICKS_CLOCK, &ts);
 	const uint64_t ns = (uint64_t) ts.tv_sec * 1000000000ull + (uint64_t) ts.tv_nsec;
 	return (uint32_t) (ns / 1000 * 60 / 1000000);
 }
@@ -404,6 +472,7 @@ static void test_clock(m68k_ctx* ctx)
 		"the clock's offsets are in the private tail");
 }
 
+#ifdef __linux__
 static pid_t sender_target;
 static uint32_t sender_address;
 static void* send_segv(void* arg)
@@ -418,6 +487,27 @@ static void* send_segv(void* arg)
 	syscall(SYS_rt_tgsigqueueinfo, getpid(), sender_target, SIGSEGV, &info);
 	return NULL;
 }
+#endif
+
+#ifndef __linux__
+static pthread_t foreign_thread;
+static void send_foreign_segv(int sig)
+{
+	(void) sig;
+	pthread_kill(foreign_thread, SIGSEGV);
+}
+#endif
+
+#ifdef M68K_TEST_WINDOW
+// A timer signal's handler that touches a page of the host: a fault while the 68k code runs, that is not the guest's
+static volatile uintptr_t touch_address;
+static void touch_handler(int sig)
+{
+	(void) sig;
+	*(volatile uint8_t*) touch_address = 1;
+}
+
+#endif
 
 // An address that is mapped, not readable
 static void* guard_page(uint32_t at)
@@ -480,7 +570,7 @@ static void test_faults(m68k_ctx* ctx)
 
 	// an address that is not mapped at all
 	const uint32_t gone = DATA + 0x20000;
-	check(munmap(G(gone), page) == 0, "unmapping a page");
+	check(unmap(gone, page) == 0, "unmapping a page");
 	PUT(CODE, 0x2039, HI(gone + 4), LO(gone + 4), END);
 	ev = run_code(ctx, 0);
 	check(ev == M68K_EVENT(M68K_EVENT_FAULT, 4) && m68k_fault_address(ctx) == gone + 4 && pc(REGS_A) == CODE, "an unmapped address is a FAULT too");
@@ -498,7 +588,17 @@ static void test_faults(m68k_ctx* ctx)
 	check(map(gone, page) == G(gone), "mapping the page again");
 
 	// SIGBUS: a file mapping that the file no longer covers
+#ifdef __APPLE__
+	// no memfd_create here: a file that is gone from the directory as soon as it is open
+	char bus_path[512];
+	const char* tmpdir = getenv("TMPDIR");
+	snprintf(bus_path, sizeof(bus_path), "%s/m68k_engine_bus_%ld", tmpdir && tmpdir[0] ? tmpdir : ".", (long) getpid());
+	const int fd = open(bus_path, O_RDWR | O_CREAT | O_EXCL, 0600);
+	if (fd >= 0)
+		unlink(bus_path);
+#else
 	const int fd = memfd_create("m68k-engine-test", 0);
+#endif
 	const uint32_t bus = DATA + 0x30000;
 	if (fd >= 0 && ftruncate(fd, page) == 0
 		&& mmap(G(bus), page, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == G(bus)
@@ -506,7 +606,13 @@ static void test_faults(m68k_ctx* ctx)
 	{
 		PUT(CODE, 0x2039, HI(bus), LO(bus), END);
 		ev = run_code(ctx, 0);
+#ifdef __APPLE__
+		// Darwin gives SIGBUS for any inaccessible page, so the engine never marks one (emu_m68k.h, M68K_FAULT_BUS)
+		check(ev == M68K_EVENT(M68K_EVENT_FAULT, 4) && m68k_fault_address(ctx) == bus, "a SIGBUS is a FAULT at its address, unmarked");
+		named_skip("a SIGBUS is marked M68K_FAULT_BUS (Darwin raises SIGBUS for PROT_NONE and read-only pages too)");
+#else
 		check(ev == M68K_EVENT(M68K_EVENT_FAULT, 4 | M68K_FAULT_BUS) && m68k_fault_address(ctx) == bus, "a SIGBUS is a FAULT, marked as one");
+#endif
 		map(bus, page);
 	}
 	else
@@ -540,14 +646,18 @@ static void test_faults(m68k_ctx* ctx)
 		m68k_destroy(other);
 	}
 
-	// outside a run the guard is off: a fault of the host reaches the handler that was there before the engine
+	// outside a run the guard is off: a fault of the host reaches the handler that was there before the engine, even right
+	// after a run, whose guard must be gone by then
 	watched = (uintptr_t) G(bad);
 	guard_page(bad);
+	PUT(CODE, END);
+	run_code(ctx, 0);
 	*(volatile uint8_t*) G(bad) = 1;
 	check(prev_faults == 1 && prev_fault_address == (uintptr_t) G(bad), "a host fault outside a run goes to the previous handler");
 
-	// inside a run, a signal that is not a fault (here one that another thread queues, with the address of a fault in its
-	// siginfo, which one that the kernel raised could not have) goes to the previous handler too, and the run goes on
+	// inside a run, a signal that is not a fault goes to the previous handler too, and the run goes on
+#ifdef __linux__
+	// one that another thread queues, with the address of a fault in its siginfo, which one that the kernel raised could not have
 	sender_target = (pid_t) syscall(SYS_gettid);
 	sender_address = bad + 0x100;
 	pthread_t sender;
@@ -557,6 +667,55 @@ static void test_faults(m68k_ctx* ctx)
 	pthread_join(sender, NULL);
 	check(ev == M68K_EVENT(M68K_EVENT_POLL, 0), "a SIGSEGV that no fault caused does not end the run");
 	check(prev_others == 1, "the previous handler saw it");
+#else
+	// Darwin has no queued signals with an address. A SIGSEGV that a thread sends to itself with pthread_kill, here right after
+	// a hard fault, arrives with si_code 2 and si_addr 0, so this covers the range check for an address of 0 and the run going
+	// on. A stale address, the case that the SIGBUS-only rule is for, is m68k_engine_signals.c's.
+	prev_others = 0;
+	prev_faults = 0;
+	watched = (uintptr_t) G(bad);
+	guard_page(bad);
+	PUT(CODE, 0x60FE);   // BRA.S *
+	regs_init(REGS_A, CODE, STACK_A, 0);
+	foreign_thread = pthread_self();
+	signal(SIGALRM, send_foreign_segv);
+	*(volatile uint8_t*) G(bad) = 1;
+	expect_foreign = 1;
+	// the timer starts after the fault and runs out while the code spins, whatever the speed of the host
+	struct itimerval foreign_timer = { { 0, 0 }, { 0, 20000 } };
+	setitimer(ITIMER_REAL, &foreign_timer, NULL);
+	ev = m68k_run(ctx, REGS_A, 40000000);
+	expect_foreign = 0;
+	signal(SIGALRM, SIG_DFL);
+	check(prev_faults == 1, "the host fault right before the run went to the previous handler");
+	check(ev == M68K_EVENT(M68K_EVENT_POLL, 0), "a SIGSEGV that no fault caused does not end the run");
+	check(prev_others == 1, "the previous handler saw it");
+#endif
+
+#ifdef M68K_TEST_WINDOW
+	// inside a run, a fault of the host that is outside the range of the guest's addresses is not the engine's: the page below
+	// the window, one of the block below 0x10000 (not mapped, it stands in for the low memory) and the page after the 4 GiB.
+	// A timer's handler touches it while the 68k code spins, so that the thread has a guard.
+	const uintptr_t outside[] = { (uintptr_t) G(0) - page, (uintptr_t) G(0x100) / page * page, (uintptr_t) G(0xFFFFFFFFu) / page * page + page };
+	for (size_t i = 0; i < sizeof(outside) / sizeof(outside[0]); i++)
+	{
+		const uintptr_t at = outside[i];
+		char what[100];
+		snprintf(what, sizeof(what), "a host fault at window %+lld during a run is not the engine's, and the run goes on",
+			(long long) ((intptr_t) at - (intptr_t) G(0)));
+		watched = at;
+		prev_faults = 0;
+		touch_address = at;
+		signal(SIGALRM, touch_handler);
+		struct itimerval timer = { { 0, 0 }, { 0, 2000 } };
+		setitimer(ITIMER_REAL, &timer, NULL);
+		PUT(CODE, 0x60FE);   // BRA.S *
+		ev = run_code(ctx, 4000000);
+		check(ev == M68K_EVENT(M68K_EVENT_POLL, 0) && prev_faults == 1, what);
+		mprotect((void*) at, page, PROT_NONE);
+	}
+	signal(SIGALRM, SIG_DFL);
+#endif
 }
 
 // 24-bit addressing on a 68030 (m68k_set_address_bits): the high byte of an address is ignored by loads, stores and
@@ -606,11 +765,39 @@ int main(void)
 	// above the guard page. This has to be first, before the engine allocates anything.
 	const uint64_t taken = (1ull << 32) + 65536;
 	int skipped = 0;
-	if (mmap((void*) taken, 4 << 20, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) != (void*) taken)
+#ifdef MAP_FIXED_NOREPLACE
+	const int taken_flags = MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE;
+#else
+	const int taken_flags = MAP_PRIVATE | MAP_ANONYMOUS;   // the address is only a hint here
+#endif
+	int held = 1;
+	void* held_at = mmap((void*) taken, 4 << 20, PROT_NONE, taken_flags, -1, 0);
+	if (held_at != (void*) taken)
 	{
+#ifdef __APPLE__
+		// the hint was not taken: the executable's own image is at 4 GiB, and the kernel put this somewhere else
+		if (held_at != MAP_FAILED)
+			munmap(held_at, 4 << 20);
+		named_skip("no block of the engine is in a range that something else holds (that range is the executable's on Darwin)");
+#else
 		printf("SKIP: cannot map the range above 4 GiB where the engine's blocks go\n");
 		skipped = 1;
+#endif
+		held = 0;
 	}
+#ifdef M68K_TEST_WINDOW
+	// the window: 4 GiB for the guest's addresses and a page after them, all PROT_NONE, wherever the host has room
+	// The window starts a few pages into the reservation, so that its base is not a multiple of 4 GiB: a guest address then
+	// differs from the low 32 bits of its host address, as it does for any base the engine is given.
+	window_size = (1ull << 32) + page;
+	const size_t lead = 0x123u * (size_t) page;
+	void* reserved = mmap(NULL, lead + window_size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+	check(reserved != MAP_FAILED, "reserving the window");
+	if (reserved == MAP_FAILED)
+		return 1;
+	window = (uintptr_t) reserved + lead;
+	check((uint32_t) window != 0, "the window's base is not a multiple of 4 GiB");
+#endif
 	for (size_t i = 0; i < sizeof(bases) / sizeof(bases[0]) && !base; i++)
 		if (map(bases[i], GUEST_SIZE) == G(bases[i]))
 			base = bases[i];
@@ -635,20 +822,49 @@ int main(void)
 	check(m68k_alloc_count() >= 2, "Moira allocated through the engine's operator new");
 	check(rd32(LOWMEM + M68K_LM_TICKS_OFFSET) == 0 && rd32(LOWMEM + M68K_LM_TIME_OFFSET) == 0
 		&& (int32_t) rd32(LOWMEM + M68K_LM_TIME_ZONE) == TEST_ZONE, "a new engine leaves the offsets alone, so Ticks is TickCount, and reads the zone");
-	check(skipped || m68k_alloc_lowest() >= taken + (4 << 20), "no block of the engine is in the range that something else holds");
+	check(!held || m68k_alloc_lowest() >= taken + (4 << 20), "no block of the engine is in the range that something else holds");
 	check(m68k_alloc_lowest() >= (1ull << 32) + 65536, "every allocation of the engine is above 4 GiB, and the first 64 KiB there are left alone");
 
 	// unknown models and bad addresses fail
-	check(m68k_create(6, LOWMEM, STUBS, NSTUBS) == NULL, "an unknown model fails");
-	check(m68k_create(0xFFFFFFFFu, LOWMEM, STUBS, NSTUBS) == NULL, "another unknown model fails");
-	check(m68k_create(M68K_MODEL_68030, 0x1000, STUBS, NSTUBS) == NULL, "low memory below 0x10000 fails");
-	check(m68k_create(M68K_MODEL_68030, LOWMEM + 2, STUBS, NSTUBS) == NULL, "unaligned low memory fails");
-	check(m68k_create(M68K_MODEL_68030, LOWMEM, STUBS + 1, NSTUBS) == NULL, "an odd stub page fails");
-	check(m68k_create(M68K_MODEL_68030, LOWMEM, STUBS, 0) == NULL, "an empty stub page fails");
-	check(m68k_create(M68K_MODEL_68030, LOWMEM, 0xFFFFFFFEu, 2) == NULL, "a stub page past 4 GiB fails");
-	check(m68k_create(M68K_MODEL_68030, 0xFFFF8000u, STUBS, NSTUBS) == NULL, "low memory that ends past 4 GiB fails");
-	check(m68k_create(M68K_MODEL_68000, LOWMEM, 0x01000000u, NSTUBS) == NULL, "a stub page above 16 MiB fails on a 68000");
-	check(m68k_create(M68K_MODEL_68010, LOWMEM, 0x00FFFFFEu, 2) == NULL, "a stub page across 16 MiB fails on a 68010");
+	check(CREATE(6, LOWMEM, STUBS, NSTUBS) == NULL, "an unknown model fails");
+	check(CREATE(0xFFFFFFFFu, LOWMEM, STUBS, NSTUBS) == NULL, "another unknown model fails");
+	check(CREATE(M68K_MODEL_68030, 0x1000, STUBS, NSTUBS) == NULL, "low memory below 0x10000 fails");
+	check(CREATE(M68K_MODEL_68030, LOWMEM + 2, STUBS, NSTUBS) == NULL, "unaligned low memory fails");
+	check(CREATE(M68K_MODEL_68030, LOWMEM, STUBS + 1, NSTUBS) == NULL, "an odd stub page fails");
+	check(CREATE(M68K_MODEL_68030, LOWMEM, STUBS, 0) == NULL, "an empty stub page fails");
+	check(CREATE(M68K_MODEL_68030, LOWMEM, 0xFFFFFFFEu, 2) == NULL, "a stub page past 4 GiB fails");
+	check(CREATE(M68K_MODEL_68030, 0xFFFF8000u, STUBS, NSTUBS) == NULL, "low memory that ends past 4 GiB fails");
+	check(CREATE(M68K_MODEL_68000, LOWMEM, 0x01000000u, NSTUBS) == NULL, "a stub page above 16 MiB fails on a 68000");
+	check(CREATE(M68K_MODEL_68010, LOWMEM, 0x00FFFFFEu, 2) == NULL, "a stub page across 16 MiB fails on a 68010");
+#ifdef M68K_TEST_WINDOW
+	// the window's own rules: page-aligned base, no wrap-around, the 4 GiB and a page for every model
+	for (uint32_t model = M68K_MODEL_68000; model <= M68K_MODEL_68040; model++)
+	{
+		check(m68k_create_window(model, window + 1, window_size, LOWMEM, STUBS, NSTUBS) == NULL, "a window at an unaligned base fails");
+		check(m68k_create_window(model, window, window_size - page, LOWMEM, STUBS, NSTUBS) == NULL,
+			"a window without the guard page fails, whatever the model");
+		check(m68k_create_window(model, window, 1ull << 24, LOWMEM, STUBS, NSTUBS) == NULL, "a window of 16 MiB fails, even on a 68000");
+		check(m68k_create_window(model, 0 - (uint64_t) page, window_size, LOWMEM, STUBS, NSTUBS) == NULL, "a window that wraps around fails");
+	}
+#endif
+	// a register block that ends past 4 GiB is not run, and nothing is read: its last long word would be past the top of the
+	// guest's addresses, where no fault is the engine's
+	{
+		m68k_ctx* edge = create(M68K_MODEL_68030);
+		// the last block that fits ends at 0xFFFFFFFF, and one 4 bytes on does not
+		const uint32_t last = 0xFFFFFFFFu - (uint32_t) sizeof(struct m68k_regs) + 1;
+		const uint32_t top = last + 4;
+		if (edge && map(-page, page) == G(-page))
+		{
+			PUT(CODE, JMPL, HI(STUB(0)), LO(STUB(0)));
+			regs_init(last, CODE, STACK_A, 0);
+			check(m68k_run(edge, last, 0) == M68K_EVENT(M68K_EVENT_RETURN, 0), "a register block that ends at 4 GiB is run");
+			check(m68k_run(edge, top, 0) == M68K_EVENT(M68K_EVENT_FAULT, 4) && m68k_fault_address(edge) == top,
+				"a register block that ends past 4 GiB is a FAULT of a long word at its address");
+			unmap(-page, page);
+		}
+		m68k_destroy(edge);
+	}
 
 	// the reset sequence does not read the guest's vector 1 (here a pc that is not mapped)
 	wr32(LOWMEM + 4, 0x50000000u);
@@ -708,7 +924,7 @@ int main(void)
 	// the last stub of a page that has nothing mapped after it. Fetching the instruction reads the word after it, which
 	// is the last word of the page here; nothing is fetched beyond it, as the engine sends the CPU on at address 0.
 	const uint32_t end_stubs = page / 2 - 1;
-	m68k_ctx* end_ctx = m68k_create(M68K_MODEL_68030, LOWMEM, STUBS_END, end_stubs);
+	m68k_ctx* end_ctx = CREATE(M68K_MODEL_68030, LOWMEM, STUBS_END, end_stubs);
 	check(end_ctx != NULL, "a stub page that ends one word before the end of the host page");
 	if (end_ctx)
 	{
@@ -724,9 +940,7 @@ int main(void)
 	}
 
 	// the low-memory block: a write to 0x180 lands in it, byte for byte big-endian, and page 0 of the host stays unmapped
-	unsigned char vec;
-	errno = 0;
-	check(mincore((void*) 0, 4096, &vec) == -1 && errno == ENOMEM, "host page 0 is unmapped");
+	check_host_page_0("host page 0 is unmapped");
 	memset(G(LOWMEM), 0, M68K_LOWMEM_SIZE);
 	PUT(CODE, 0x21FC, 0x1234, 0x5678, 0x0180,    // MOVE.L #$12345678,($0180).W
 		0x2438, 0x0180,                          // MOVE.L ($0180).W,D2
@@ -740,8 +954,7 @@ int main(void)
 		"a write to 0x180 lands in the block, big-endian");
 	check(low[0x173] == 0xAB, "a byte write lands in the block");
 	check(d(REGS_A, 2) == 0x12345678, "a read from 0x180 comes back from the block");
-	errno = 0;
-	check(mincore((void*) 0, 4096, &vec) == -1 && errno == ENOMEM, "host page 0 is still unmapped");
+	check_host_page_0("host page 0 is still unmapped");
 
 	// reads: 0x1000 of the block, address 0 and the guest's memory above, all big-endian
 	memcpy(G(LOWMEM + 0x1000), "\xDE\xAD\xBE\xEF", 4);
@@ -847,7 +1060,7 @@ int main(void)
 		check(low[0] == 0x33 && low[1] == 0x44, "the bytes after the wrap are the first of the block");
 		check((d(REGS_A, 3) & 0xFFFF) == 0xABCD, "a word read at 0xFFFFFFFF: its high byte from the top, its low byte from 0");
 		check(d(REGS_A, 4) == 0x11223344u, "a long word read at 0xFFFFFFFE");
-		munmap(G(-page), page);
+		unmap(-page, page);
 	}
 	else
 	{
@@ -872,7 +1085,7 @@ int main(void)
 		check(d(REGS_A, 1) == 0xBBCC, "an odd word read across 0x10000");
 		check(low[0xFFFE] == 0xAA && low[0xFFFF] == 0x55 && ((uint8_t*) G(0x10000))[0] == 0x66 && ((uint8_t*) G(0x10000))[1] == 0xDD,
 			"long word and odd word writes across 0x10000");
-		munmap(G(0x10000), page);
+		unmap(0x10000, page);
 	}
 	else
 	{
@@ -971,6 +1184,14 @@ int main(void)
 			m68k_trace_set_traps(t_on, tbl, 2);
 			// Exceeding kMaxTraps (16384) must be rejected without clobbering prior registered traps
 			m68k_trace_set_traps(t_on, tbl, 16385);
+			// A lowmem map from guest memory replaces the default one: here Ticks and the word at 0x1500 are known
+			const uint32_t bitmap = DATA + 0x1000;
+			memset(G(bitmap), 0, M68K_LOWMEM_SIZE / 8);
+			for (uint32_t b = M68K_LM_TICKS; b < M68K_LM_TICKS + 4; b++)
+				((uint8_t*) G(bitmap))[b >> 3] |= (uint8_t) (1u << (b & 7));
+			for (uint32_t b = 0x1500; b < 0x1502; b++)
+				((uint8_t*) G(bitmap))[b >> 3] |= (uint8_t) (1u << (b & 7));
+			m68k_trace_set_lowmem_map(t_on, bitmap, M68K_LOWMEM_SIZE / 8);
 
 			wr32(LOWMEM + 0x28, HANDLER);
 			PUT(HANDLER, 0x54AF, 0x0002, 0x4E73);   // ADDQ.L #2,2(SP); RTE
@@ -982,6 +1203,7 @@ int main(void)
 				0x3038, 0x1234,                     // MOVE.W ($1234).W,D0 (CODE + 10)
 				0x2238, 0x016A,                     // MOVE.L ($016A).W,D1 (Ticks: known by engine)
 				0x2439, 0x0000, 0x0000,             // MOVE.L (0).L,D2 (CODE + 18)
+				0x3038, 0x1500,                     // MOVE.W ($1500).W,D0 (known by the map)
 				JMPL, HI(STUB(0)), LO(STUB(0)));
 			regs_init(REGS_A, CODE, STACK_A, 0);
 			check(m68k_run(t_on, REGS_A, 0) == M68K_EVENT(M68K_EVENT_RETURN, 0), "traced standalone run");
@@ -1013,6 +1235,7 @@ int main(void)
 				check(strstr(buf, expect_pc) != NULL, "unlisted lowmem read deduplicated with first PC");
 				check(strstr(buf, "0x0000  size=4  count=1") != NULL, "NULL read logged as unlisted");
 				check(strstr(buf, "0x016A") == NULL && strstr(buf, "0x0028") == NULL, "Ticks and vector fetch not logged as unlisted");
+				check(strstr(buf, "0x1500") == NULL, "a read of a global that the lowmem map lists is not logged as unlisted");
 			}
 		}
 		unlink(out_path);
