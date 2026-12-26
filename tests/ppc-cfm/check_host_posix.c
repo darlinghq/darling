@@ -10,7 +10,9 @@
 
 #include <dlfcn.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdlib.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #ifdef __APPLE__
@@ -391,7 +393,6 @@ static void test_window_low_memory(void)
 	struct cfm_host wh;
 	uint32_t page = (uint32_t)sysconf(_SC_PAGESIZE), ga = 0, gb = 0, last = CFM_POSIX_LOW_END - page;
 	uint8_t *ha = NULL, *hb = NULL, *low, *end;
-	void *next;
 	char perms[8];
 
 	if (!cfm_posix_init_window(&wp, 32u << 20, 0, fake_call, &wh)) {
@@ -464,15 +465,97 @@ static void test_window_low_memory(void)
 	CHECK("is left alone", wp.low_end == 0 && ha[0] == 0x5A && strncmp(perms_at(wp.guest_base + CFM_POSIX_LOW_START, perms), "rw-", 3));
 	cfm_posix_destroy_window(&wp);
 	CHECK("a window of less than 16 MiB", cfm_posix_init_window(&wp, CFM_POSIX_LOW_END - page, 0, fake_call, &wh));
-	/* something else right after the window (a hint: what is there already stays), which the call must not open */
-	end = (uint8_t *)wp.guest_base + CFM_POSIX_LOW_END - page;
-	next = mmap(end, page, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
+	end = (uint8_t *)wp.guest_base + CFM_POSIX_LOW_END - page;  /* the window's guard page */
 	cfm_posix_reserve_low(&wp);
 	CHECK("does not open what follows it", strncmp(perms_at((uintptr_t)end, perms), "rw-", 3));
-	if (next != MAP_FAILED)
-		munmap(next, page);
 	CHECK("is left alone too", wp.low_end == 0 && strncmp(perms_at(wp.guest_base + CFM_POSIX_LOW_START, perms), "rw-", 3));
 	cfm_posix_destroy_window(&wp);
+}
+
+enum { FAULT_EXIT = 42 };
+
+static void fault_exit(int sig)
+{
+	(void)sig;
+	_exit(FAULT_EXIT);
+}
+
+/* Whether a child that writes one byte at address takes SIGSEGV or SIGBUS (its handler exits with FAULT_EXIT) */
+static int write_faults(volatile uint8_t *address)
+{
+	int status = 0;
+	pid_t pid = fork();
+
+	if (pid < 0)
+		return 0;
+	if (pid == 0) {
+		/* a handler that exits, so the fault leaves no crash report */
+		signal(SIGSEGV, fault_exit);
+		signal(SIGBUS, fault_exit);
+		*address = 1;
+		_exit(0);
+	}
+	return waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == FAULT_EXIT;
+}
+
+/* The window's trailing guard page, at guest_base + window_size: reserved with no access, never handed out by map, and
+   released with the window */
+static void test_window_guard(uint64_t wsize, const char *name, int skippable)
+{
+	static struct cfm_posix gp;
+	struct cfm_host gh;
+	uint32_t page = (uint32_t)sysconf(_SC_PAGESIZE), ga = 0;
+	uint8_t *ha = NULL;
+	uintptr_t base, guard, last;
+	char msg[96];
+
+	snprintf(msg, sizeof msg, "%s window init succeeds", name);
+	if (skippable) {
+		/* skip only when this process cannot reserve the span at all; otherwise init must accept it */
+		void *probe = mmap(NULL, (size_t)wsize + page, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
+
+		if (probe == MAP_FAILED) {
+			printf("SKIP: no room to reserve a %s window\n", name);
+			return;
+		}
+		munmap(probe, (size_t)wsize + page);
+	}
+	if (!cfm_posix_init_window(&gp, wsize, 0, fake_call, &gh)) {
+		CHECK(msg, 0);
+		return;
+	}
+	CHECK(msg, 1);
+	base = gp.guest_base;
+	guard = base + (uintptr_t)gp.window_size;
+	last = guard - 1;
+	snprintf(msg, sizeof msg, "%s window keeps window_size at the requested size", name);
+	CHECK(msg, gp.window_size == wsize);
+	snprintf(msg, sizeof msg, "%s guard page is reserved with no access", name);
+	CHECK(msg, is_prot_none(guard) && is_prot_none(guard + page - 1));
+	snprintf(msg, sizeof msg, "%s write to the guard page faults", name);
+	CHECK(msg, write_faults((volatile uint8_t *)guard));
+	snprintf(msg, sizeof msg, "%s map reaching past window_size fails", name);
+	gp.next = (uintptr_t)(gp.window_size - page);
+	CHECK(msg, !gh.map(gh.ctx, 2 * page, &ha, &ga) && is_prot_none(guard));
+	gp.next = (uintptr_t)gp.window_size;
+	CHECK(msg, !gh.map(gh.ctx, page, &ha, &ga) && is_prot_none(guard));
+	gp.next = (uintptr_t)(gp.window_size - page);
+	snprintf(msg, sizeof msg, "%s map of the last window page works and leaves the guard alone", name);
+	CHECK(msg, gh.map(gh.ctx, page, &ha, &ga) && ha == (uint8_t *)(base + (uintptr_t)gp.window_size - page)
+		&& strcmp(perms_at(last, (char[8]){0}), "rw-p") == 0 && is_prot_none(guard));
+	snprintf(msg, sizeof msg, "%s protect reaching the guard fails and leaves it PROT_NONE", name);
+	CHECK(msg, !gh.protect(gh.ctx, (uint8_t *)guard, page, CFM_PROT_READ | CFM_PROT_WRITE)
+		&& !gh.protect(gh.ctx, ha, page + 1, CFM_PROT_READ) && is_prot_none(guard));
+	snprintf(msg, sizeof msg, "%s protect at an unaligned address fails", name);
+	CHECK(msg, !gh.protect(gh.ctx, ha + 1, page - 1, CFM_PROT_READ) && strcmp(perms_at(last, (char[8]){0}), "rw-p") == 0);
+	snprintf(msg, sizeof msg, "%s unmap spanning into the guard is refused and leaves the guard alone", name);
+	gh.unmap(gh.ctx, ha, 2 * page);
+	CHECK(msg, strcmp(perms_at(last, (char[8]){0}), "rw-p") == 0 && is_prot_none(guard));
+	gh.unmap(gh.ctx, ha, page);
+	CHECK("unmap of the last window page restores PROT_NONE", is_prot_none(last) && is_prot_none(guard));
+	cfm_posix_destroy_window(&gp);
+	snprintf(msg, sizeof msg, "%s destroy releases the last window page and the guard page", name);
+	CHECK(msg, !is_prot_none(last) && !is_prot_none(guard) && !is_prot_none(guard + page - 1));
 }
 
 int main(void)
@@ -504,6 +587,8 @@ int main(void)
 		cfm_posix_destroy_window(&posix_state);
 	test_window_mode();
 	test_window_low_memory();
+	test_window_guard(512ULL * 1024 * 1024, "512 MiB", 0);
+	test_window_guard(4ULL * 1024 * 1024 * 1024, "4 GiB", 1);
 	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures != 0;
 }

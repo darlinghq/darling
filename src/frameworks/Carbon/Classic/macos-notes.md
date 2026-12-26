@@ -10,7 +10,7 @@ Previously, `cfm_host_posix`, `cfm_file`, `cfm_rm_real`, `cfm_main`, and `cfm_m6
 
 `cfm_host_posix.{h,c}` and `darling_ppc.cpp` now decouple guest 32-bit addresses from host 64-bit pointers while keeping `guest_base == 0` (`window_size == 0` in `struct cfm_posix`) identical to the existing Linux low-4 GiB path:
 
-1. `cfm_posix_init_window` reserves a `PROT_NONE` window of `1..2^32` bytes (rounded up to host page size) at an OS-chosen `uintptr_t guest_base`; `cfm_posix_destroy_window` releases it and destroys its mutex.
+1. `cfm_posix_init_window` reserves a `PROT_NONE` window of `1..2^32` bytes (rounded up to host page size) plus one trailing `PROT_NONE` guard page at `guest_base + window_size` (never mapped, protected or unmapped by the host) at an OS-chosen `uintptr_t guest_base`; `cfm_posix_destroy_window` releases it and destroys its mutex.
 2. Windowed `host->map` uses `MAP_FIXED` inside `[guest_base, guest_base + window_size)` (starting at guest offset `page` when `hint == 0`) and windowed `host->unmap` restores unmapped ranges to `PROT_NONE` so no other mapping can claim the hole.
 3. `cfm_posix_host_to_guest` and `cfm_posix_guest_to_host` translate between 32-bit guest offsets and host pointers; `posix_lookup` validates `dlsym` addresses via `cfm_posix_host_to_guest` (rejecting symbols outside the window). Host-side `cfm_gate_dispatch` / `dlsym` thunks remain unimplemented (`cfm_posix_set_bridge` still takes `uint32_t dispatch`).
 4. On Apple Silicon (`__APPLE__ && __arm64__`), windowed `posix_protect` clears host `PROT_EXEC` on `WX`/`RWX` requests because W^X forbids `RWX` on non-`MAP_JIT` anon pages and emulated guest code is data.
@@ -20,9 +20,9 @@ Previously, `cfm_host_posix`, `cfm_file`, `cfm_rm_real`, `cfm_main`, and `cfm_m6
 
 ## Verification (macOS arm64, Release `-O3`, zero `-O0`, zero `sudo`)
 
-All five previously skipped low-4 GiB host tests pass over `cfm_posix_init_window` (`ctest --test-dir build-macos/pef-tests -R "^(cfm_host_posix|cfm_file|cfm_rm_real|cfm_main|cfm_m68k_launch)$" --output-on-failure -V`, 286/286 checks, 0 failures):
+All five previously skipped low-4 GiB host tests pass over `cfm_posix_init_window` (`ctest --test-dir build-macos/pef-tests -R "^(cfm_host_posix|cfm_file|cfm_rm_real|cfm_main|cfm_m68k_launch)$" --output-on-failure -V`, 310/310 checks, 0 failures):
 
-- `cfm_host_posix`: `PASS: 93 checks, 0 failures` (includes unconditional `test_window_mode()` and `test_window_low_memory()`; the unrelated `test_resources` lookup check skips on hosts with `/System/Library/Frameworks/CoreServices.framework`).
+- `cfm_host_posix`: `PASS: 117 checks, 0 failures` (includes unconditional `test_window_mode()` and `test_window_low_memory()`; the unrelated `test_resources` lookup check skips on hosts with `/System/Library/Frameworks/CoreServices.framework`).
 - `cfm_file`: `PASS: 38 checks, 0 failures`
 - `cfm_rm_real`: `PASS: 28 checks, 0 failures`
 - `cfm_main`: `PASS: 83 checks, 0 failures`
