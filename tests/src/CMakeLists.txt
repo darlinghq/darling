@@ -389,6 +389,63 @@ if (TARGET DisplayWarpSupport)
 	endforeach()
 endif()
 
+# The Swift API of UIKit. Each test is a program with its statements at the top level.
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET UIKitCore AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	set(uikit_frameworks "${DARLING_SWIFT_SDK}/System/iOSSupport/System/Library/Frameworks")
+	# The linker has to find what UIKit re-exports by install name.
+	set(reexports)
+	foreach (name IN ITEMS UIKitCore PrintKitUI ShareSheet DocumentManager)
+		string(APPEND reexports " -Wl,-dylib_file,/System/iOSSupport/System/Library/PrivateFrameworks/${name}.framework/Versions/A/${name}:${CMAKE_BINARY_DIR}/src/private-frameworks/${name}/${name}")
+	endforeach()
+	# darling_uikit_swift_test(<name> [DISPLAY] [ARGS <arg>...])
+	function(darling_uikit_swift_test name)
+		cmake_parse_arguments(T "DISPLAY" "" "ARGS" ${ARGN})
+		set(flags -F "${uikit_frameworks}" -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+		set(frameworks UIKit)
+		if (name STREQUAL uikit_trait_bridged_environment_key)
+			list(APPEND flags "@${CMAKE_BINARY_DIR}/src/external/swift/openswiftui-test-flags.rsp")
+			list(APPEND frameworks swiftSwiftUI)
+		endif()
+		add_darling_swift_object(${name}_object PROGRAM
+			SOURCES "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/${name}.swift"
+			MODULES Foundation CoreGraphics Dispatch CoreFoundation ObjectiveC Darwin Symbols DeveloperToolsSupport
+			SUBDIR_MODULES iOSSupport/UIKit
+			FLAGS ${flags})
+		set(target ${name}_x86_64)
+		add_darling_executable(${target} ARCHS x86_64 SOURCES ${${name}_object_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			"${reexports}")
+		add_dependencies(${target} UIKit swiftFoundation)
+		target_link_libraries(${target} ${frameworks} Foundation objc "${swift_dir}/libswiftCore.dylib" swiftFoundation
+			swiftCoreGraphics swiftCoreFoundation swiftDispatch swiftObjectiveC swiftDarwin swiftSymbols
+			swiftDeveloperToolsSupport)
+		set(runner ${DARLING_TEST_RUNNER})
+		if (T_DISPLAY)
+			set(runner sh ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/with-display.sh ${DARLING_TEST_RUNNER})
+		endif()
+		add_test(NAME ${target} COMMAND ${runner} $<TARGET_FILE:${target}> ${T_ARGS})
+		set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+	endfunction()
+
+	foreach (name IN ITEMS api_remainder_swift swift_configurations swift_overlay)
+		darling_uikit_swift_test(uikit_${name})
+	endforeach()
+	foreach (name IN ITEMS content_unavailable_swift shapes_swift slider_track swift_books swift_books_private
+			swift_small_additions symbol_effects)
+		darling_uikit_swift_test(uikit_${name} DISPLAY)
+	endforeach()
+	darling_uikit_swift_test(uikit_asset_catalog_swift
+		ARGS "/Volumes/SystemRoot${CMAKE_SOURCE_DIR}/tests/coreui-asset-catalog")
+	if (TARGET swiftSwiftUI)
+		darling_uikit_swift_test(uikit_trait_bridged_environment_key)
+	endif()
+endif()
+
 # libnfshared forwarding stub
 if (TARGET nfshared AND DARLING_ARCHS_64BIT)
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
