@@ -1,0 +1,4 @@
+str 42 1 1 1 vec 2016
+err 1 1 1 cc 1
+vocab 1 1 1 1 pmr 1
+thr 1 1 1 1 1 1 1 1
