@@ -385,7 +385,6 @@
   "pfw-ViewBridge": {"dirs": ["src/private-frameworks/ViewBridge"], "deps": []},
   "pfw-_IconServices_SwiftUI": {"dirs": ["src/private-frameworks/_IconServices_SwiftUI"], "deps": []},
   "pfw-iCalendar": {"dirs": ["src/private-frameworks/iCalendar"], "deps": []},
-  "pfw-iCloudQuotaUI": {"dirs": ["src/private-frameworks/iCloudQuotaUI"], "deps": []},
   "pfw-iLifeMediaBrowser": {"dirs": ["src/private-frameworks/iLifeMediaBrowser"], "deps": []},
   "pfw-icloudMCCKit": {"dirs": ["src/private-frameworks/icloudMCCKit"], "deps": []},
   "pfw-kperf": {"dirs": ["src/private-frameworks/kperf"], "deps": []},

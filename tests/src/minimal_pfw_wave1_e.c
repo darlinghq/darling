@@ -9,7 +9,6 @@ static const char *const kImages[] = {
 	"/System/Library/PrivateFrameworks/ChronoKit.framework/Versions/A/ChronoKit",
 	"/System/Library/PrivateFrameworks/ToolKit.framework/Versions/A/ToolKit",
 	"/System/Library/PrivateFrameworks/CommunicationTrust.framework/Versions/A/CommunicationTrust",
-	"/System/Library/PrivateFrameworks/iCloudQuotaUI.framework/Versions/A/iCloudQuotaUI",
 	"/System/Library/PrivateFrameworks/AppleAccountUI.framework/Versions/A/AppleAccountUI",
 	"/System/Library/PrivateFrameworks/SnippetUI.framework/Versions/A/SnippetUI",
 };
