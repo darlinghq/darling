@@ -2,6 +2,7 @@
 // Value observed via clean-room black-box probe (in6-probe7-20261226, p-contactsui-cs) on macOS 26.
 // Only the key string is tested; no behavior is claimed.
 #include <CoreFoundation/CoreFoundation.h>
+#include <LaunchServices/LaunchServicesPriv.h>
 #include <dlfcn.h>
 #include <stdio.h>
 

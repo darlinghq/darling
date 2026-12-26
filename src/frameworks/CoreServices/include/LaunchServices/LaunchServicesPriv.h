@@ -89,6 +89,14 @@ extern const CFStringRef _kLSASNKey;
 extern const CFStringRef _kLSParentASNKey;
 extern const CFStringRef LSReferrerURLKey;
 
+/* Private shared file list types and property keys */
+extern const CFStringRef _kLSSharedFileListFavoriteItems;
+extern const CFStringRef _kLSSharedFileListRecentApplicationItems;
+extern const CFStringRef _kLSSharedFileListRecentDocumentItems;
+extern const CFStringRef _kLSSharedFileListRecentServerItems;
+extern const CFStringRef _kLSSharedFileListRecentItemsMaxAmount;
+extern const CFStringRef kLSSharedFileListApplicationRecentDocuments;
+
 extern const CFStringRef _kLSApplicationForegroundTypeKey;
 extern const CFStringRef _kLSApplicationBackgroundOnlyTypeKey;
 extern const CFStringRef _kLSApplicationUIElementTypeKey;

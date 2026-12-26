@@ -1,6 +1,7 @@
 // CFLAGS: -framework CoreServices -framework CoreFoundation
 // Values observed via dlsym in a clean-room black-box probe (in6-probe5-20261226) on macOS 26.
 #include <CoreServices/CoreServices.h>
+#include <LaunchServices/LaunchServicesPriv.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <dlfcn.h>
 #include <stdio.h>

@@ -51,7 +51,6 @@ extern const CFStringRef kLSSharedFileListFavoriteVolumes;
 extern const CFStringRef kLSSharedFileListFavoriteItems;
 extern const CFStringRef kLSSharedFileListRecentApplicationItems;
 extern const CFStringRef kLSSharedFileListRecentDocumentItems;
-extern const CFStringRef kLSSharedFileListApplicationRecentDocuments;
 extern const CFStringRef kLSSharedFileListRecentServerItems;
 extern const CFStringRef kLSSharedFileListSessionLoginItems;
 extern const CFStringRef kLSSharedFileListGlobalLoginItems;
@@ -63,13 +62,6 @@ extern const CFStringRef kLSSharedFileListVolumesIDiskVisible;
 extern const CFStringRef kLSSharedFileListVolumesNetworkVisible;
 extern const CFStringRef kLSSharedFileListItemHidden;
 extern const CFStringRef kLSSharedFileListLoginItemHidden;
-
-/* Private list type and property key aliases */
-extern const CFStringRef _kLSSharedFileListFavoriteItems;
-extern const CFStringRef _kLSSharedFileListRecentApplicationItems;
-extern const CFStringRef _kLSSharedFileListRecentDocumentItems;
-extern const CFStringRef _kLSSharedFileListRecentServerItems;
-extern const CFStringRef _kLSSharedFileListRecentItemsMaxAmount;
 
 /* Flags */
 enum {
