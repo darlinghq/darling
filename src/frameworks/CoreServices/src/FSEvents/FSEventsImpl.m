@@ -1061,8 +1061,10 @@ static NSString* exclusionPath(NSString* path)
 -(void)_watchSubdirectoriesOf:(NSString*)top
 			reportContents:(BOOL)reportContents
 {
+	// A watched path may lead through a symbolic link, also in its last component. Any other
+	// directory given here has been watched with IN_DONT_FOLLOW.
 	struct stat st;
-	if (lstat([top UTF8String], &st) != 0 || !S_ISDIR(st.st_mode))
+	if (stat([top UTF8String], &st) != 0 || !S_ISDIR(st.st_mode))
 		return;
 
 	NSMutableArray* pending = [[NSMutableArray alloc] initWithObjects: top, nil];
@@ -1076,8 +1078,10 @@ static NSString* exclusionPath(NSString* path)
 // _walkSlice.
 -(void)_startWalkOf:(NSString*)top
 {
+	// A watched path may lead through a symbolic link, also in its last component. Any other
+	// directory given here has been watched with IN_DONT_FOLLOW.
 	struct stat st;
-	if (lstat([top UTF8String], &st) != 0 || !S_ISDIR(st.st_mode))
+	if (stat([top UTF8String], &st) != 0 || !S_ISDIR(st.st_mode))
 		return;
 
 	[_walkPending addObject: top];
