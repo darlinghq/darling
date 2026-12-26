@@ -8,8 +8,10 @@ typedef void *pthread_t;
 
 enum { EPERM = 1, EAGAIN = 35, EBUSY = 16, EINVAL = 22, EDEADLK = 11, ESRCH = 3, ETIMEDOUT = 60, STACK_UNIT = 0x4000 };
 enum { T_NORMAL = 0, T_ERRORCHECK = 1, T_RECURSIVE = 2 };
+enum { SCHED_OTHER = 1, SCHED_RR = 2, SCHED_FIFO = 4 };
 
-typedef struct { size_t stack; int detach; } attr_t;
+typedef struct { size_t stack; int detach; int sched_policy; int sched_prio; } attr_t;
+struct sched_param { int sched_priority; char opaque[4]; };
 typedef struct { int type; } mattr_t;
 typedef struct { u32 word, depth; u64 owner; int type; } mutex_t;
 
@@ -20,6 +22,7 @@ extern pthread_t libsystem_thread_host_self(void);
 extern void libsystem_thread_exit(void *) __attribute__((noreturn));
 extern u64 libsystem_thread_key(void);
 extern u32 libsystem_thread_mach_port(void *);
+extern void *libsystem_thread_stackaddr(void *);
 extern void libsystem_lock(volatile u32 *);
 extern void libsystem_unlock(volatile u32 *);
 extern void libsystem_wait_word(volatile u32 *, u32);
@@ -49,7 +52,7 @@ int pthread_equal(pthread_t a, pthread_t b) { return a == b; }
 u32 pthread_mach_thread_np(pthread_t t) { return libsystem_thread_mach_port(t); }
 void pthread_exit(void *ret) { libsystem_thread_exit(ret); }
 
-int pthread_attr_init(attr_t *a) { a->stack = 0; a->detach = 1; return 0; }
+int pthread_attr_init(attr_t *a) { a->stack = 0; a->detach = 1; a->sched_policy = SCHED_OTHER; a->sched_prio = 0; return 0; }
 int pthread_attr_destroy(attr_t *a) { (void)a; return 0; }
 // Stack sizes are rounded up to the 16 KiB page of this platform, as GMEM.md requires of every mapping.
 int pthread_attr_setstacksize(attr_t *a, size_t n)
@@ -61,6 +64,34 @@ int pthread_attr_setstacksize(attr_t *a, size_t n)
 int pthread_attr_getstacksize(const attr_t *a, size_t *n) { *n = a->stack ? a->stack : 512 * 1024; return 0; }
 int pthread_attr_setdetachstate(attr_t *a, int s) { if (s != 1 && s != 2) return EINVAL; a->detach = s; return 0; }
 int pthread_attr_getdetachstate(const attr_t *a, int *s) { *s = a->detach; return 0; }
+int pthread_attr_getschedpolicy(const attr_t *a, int *policy)
+{
+	if (!a || !policy) return EINVAL;
+	*policy = a->sched_policy;
+	return 0;
+}
+int pthread_attr_getschedparam(const attr_t *a, struct sched_param *param)
+{
+	if (!a || !param) return EINVAL;
+	param->sched_priority = a->sched_prio;
+	return 0;
+}
+int pthread_attr_setschedparam(attr_t *a, const struct sched_param *param)
+{
+	if (!a || !param) return EINVAL;
+	a->sched_prio = param->sched_priority;
+	return 0;
+}
+int pthread_setschedparam(pthread_t t, int policy, const struct sched_param *param)
+{
+	if (!param) return EINVAL;
+	if (policy != SCHED_OTHER && policy != SCHED_RR && policy != SCHED_FIFO) return EINVAL;
+	if (!t || !libsystem_thread_mach_port(t)) return ESRCH;
+	return 0;
+}
+void *pthread_get_stackaddr_np(pthread_t t) { return libsystem_thread_stackaddr(t); }
+int pthread_qos_max_parallelism(unsigned int qos, unsigned long flags) { (void)qos; (void)flags; return -1; }
+int _pthread_workloop_destroy(unsigned long long handle) { (void)handle; return 0; }
 
 int pthread_mutexattr_init(mattr_t *a) { a->type = T_NORMAL; return 0; }
 int pthread_mutexattr_destroy(mattr_t *a) { (void)a; return 0; }

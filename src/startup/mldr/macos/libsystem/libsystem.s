@@ -69,6 +69,10 @@ STUB sysctl, 202
 STUB stat, 338   // the 144-byte struct stat (64-bit inode), the layout the host uses on arm64
 STUB fstat, 339
 STUB lstat, 340
+STUB kevent_qos, 374
+STUBV guarded_open_np, 441, x4
+STUB guarded_close_np, 442
+STUB guarded_kqueue_np, 443
 STUB __ulock_wait, 515
 STUB __ulock_wake, 516
 

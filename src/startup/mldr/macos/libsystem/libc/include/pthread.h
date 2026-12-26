@@ -11,7 +11,7 @@ typedef void *pthread_t;
 typedef unsigned int mach_port_t;
 #endif
 typedef unsigned long pthread_key_t;
-typedef struct { size_t __stack; int __detach; } pthread_attr_t;
+typedef struct { size_t __stack; int __detach; int __sched_policy; int __sched_prio; } pthread_attr_t;
 typedef struct { int __type; } pthread_mutexattr_t;
 typedef struct { unsigned __word, __depth; unsigned long __owner; int __type; } pthread_mutex_t;
 typedef struct { int __pad; } pthread_condattr_t;

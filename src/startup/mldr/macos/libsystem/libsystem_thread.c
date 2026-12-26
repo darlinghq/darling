@@ -21,7 +21,7 @@ struct service {
 };
 
 enum { SLOTS = 256, KEYS = 64, DTOR_ROUNDS = 4 };
-struct thr { u64 key; void *host; unsigned int mach_port; int err; int dl_depth; struct tlv_state tlv; const void *vals[KEYS]; };
+struct thr { u64 key; void *host; unsigned int mach_port; int err; int dl_depth; void *stack_top; struct tlv_state tlv; const void *vals[KEYS]; };
 static int fallback_errno; // before the thread is registered
 static struct thr table[SLOTS]; // key 0 marks a free slot (see known-issues.md, stage 6: a thread whose masked tpidrro_el0 is 0 would not register)
 static volatile int table_lock;  // short critical sections that never block
@@ -45,13 +45,13 @@ static u64 self_key(void)
 static void tlock(void) { while (__atomic_exchange_n(&table_lock, 1, __ATOMIC_ACQUIRE)) {} }
 static void tunlock(void) { __atomic_store_n(&table_lock, 0, __ATOMIC_RELEASE); }
 
-static void register_self(void)
+static void register_self(void *stack_top)
 {
 	u64 k = self_key();
 	unsigned int mp = mach_thread_self();
 	tlock();
 	for (int i = 0; i < SLOTS; i++)
-		if (!table[i].key) { table[i].key = k; table[i].host = svc ? svc->self() : 0; table[i].mach_port = mp; for (int v = 0; v < KEYS; v++) table[i].vals[v] = 0; table[i].err = fallback_errno; table[i].dl_depth = 0; table[i].tlv = (struct tlv_state){ 0, 0, 0 }; tunlock(); return; }
+		if (!table[i].key) { table[i].key = k; table[i].host = svc ? svc->self() : 0; table[i].mach_port = mp; table[i].stack_top = stack_top; for (int v = 0; v < KEYS; v++) table[i].vals[v] = 0; table[i].err = fallback_errno; table[i].dl_depth = 0; table[i].tlv = (struct tlv_state){ 0, 0, 0 }; tunlock(); return; }
 	tunlock();
 	die("libSystem: too many live threads\n");
 }
@@ -62,7 +62,7 @@ static void unregister_self(void)
 	unsigned int mp = 0;
 	tlock();
 	for (int i = 0; i < SLOTS; i++)
-		if (table[i].key == k) { mp = table[i].mach_port; table[i].mach_port = 0; table[i].key = 0; break; }
+		if (table[i].key == k) { mp = table[i].mach_port; table[i].mach_port = 0; table[i].stack_top = 0; table[i].key = 0; break; }
 	tunlock();
 	if (mp) mach_port_deallocate(mach_task_self(), mp);
 }
@@ -75,6 +75,17 @@ unsigned int libsystem_thread_mach_port(void *host)
 		if (table[i].key && table[i].host == host) { mp = table[i].mach_port; break; }
 	tunlock();
 	return mp;
+}
+
+void *libsystem_thread_stackaddr(void *host)
+{
+	void *top = 0;
+	if (!host) return 0;
+	tlock();
+	for (int i = 0; i < SLOTS; i++)
+		if (table[i].key && table[i].host == host) { top = table[i].stack_top; break; }
+	tunlock();
+	return top;
 }
 
 // Whether the calling thread has an entry in the table.
@@ -204,7 +215,8 @@ static void thread_cleanup(void)
 // The first code of every new thread, called by the launcher's start routine.
 void *libsystem_thread_entry(void *fn, void *arg)
 {
-	register_self();
+	volatile char stack_marker = 0;
+	register_self((void *)((u64)&stack_marker & ~15ul));
 	void *r = ((void *(*)(void *))fn)(arg);
 	thread_cleanup();
 	return r;
@@ -231,6 +243,12 @@ void *libsystem_thread_host_self(void) { return svc ? svc->self() : 0; }
 // Reads thread_service=HEX from the apple vector (if any; trusted: only the launcher writes the vector) and registers the main thread.
 __attribute__((visibility("hidden"))) void libsystem_thread_init(char **apple)
 {
+	volatile char stack_marker = 0;
+	u64 sp = (u64)&stack_marker;
+	u64 top = sp & ~15ul;
+	u64 ap = (u64)apple;
+	// launch.c places the apple vector on the main stack above dyld's entry frame.
+	if (ap > sp && ap - sp < (16ul << 20)) top = ap & ~15ul;
 	for (char **a = apple; a && *a; a++) {
 		const char *s = *a, *p = "thread_service=";
 		while (*p && *s == *p) s++, p++;
@@ -239,5 +257,5 @@ __attribute__((visibility("hidden"))) void libsystem_thread_init(char **apple)
 		for (; *s; s++) v = v * 16 + (u64)(*s <= '9' ? *s - '0' : *s - 'a' + 10);
 		svc = (struct service *)v;
 	}
-	register_self();
+	register_self((void *)top);
 }
