@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Directory iteration over Darwin getdirentries64 (64-bit inode ABI; host translates endianness for BE ppc32).
+// Directory iteration over Darwin getdirentries64 (64-bit inode ABI; LE directly on i386/arm64, BE translated in ppcg_host.c).
 #include <errno.h>
 #include <fcntl.h>
 #include <stddef.h>
@@ -100,7 +100,7 @@ struct darwin_dirent *readdir(struct __ls_DIR *d)
 void rewinddir(struct __ls_DIR *d)
 {
 	if (!d) return;
-	/* Call lseek directly so 64-bit off_t is passed across two registers on ppc32. */
+	/* Call lseek directly so 64-bit off_t is passed across two words/registers on 32-bit targets. */
 	lseek(d->fd, 0, SEEK_SET);
 	d->pos = 0;
 	d->off = 0;

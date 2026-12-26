@@ -64,6 +64,37 @@ struct stat {
 	long long st_qspare[2];
 };
 _Static_assert(sizeof(struct stat) == 96, "ppc32 struct stat must be 96 bytes");
+#elif defined(__i386__)
+#include <stddef.h>
+struct ls_timespec {
+	int tv_sec;
+	int tv_nsec;
+};
+/* Mirrors the 108-byte i386 Darwin 64-bit-inode struct stat in fex_host.cpp. */
+struct stat {
+	int st_dev;
+	unsigned short st_mode;
+	unsigned short st_nlink;
+	unsigned long long st_ino;
+	unsigned int st_uid;
+	unsigned int st_gid;
+	int st_rdev;
+	struct ls_timespec st_atimespec;
+	struct ls_timespec st_mtimespec;
+	struct ls_timespec st_ctimespec;
+	struct ls_timespec st_birthtimespec;
+	long long st_size;
+	long long st_blocks;
+	int st_blksize;
+	unsigned int st_flags;
+	unsigned int st_gen;
+	int st_lspare;
+	long long st_qspare[2];
+};
+_Static_assert(sizeof(struct stat) == 108, "i386 struct stat must be 108 bytes");
+_Static_assert(offsetof(struct stat, st_ino) == 8, "st_ino offset");
+_Static_assert(offsetof(struct stat, st_size) == 60, "st_size offset");
+_Static_assert(offsetof(struct stat, st_qspare) == 92, "st_qspare offset");
 #else
 struct stat {
 	dev_t st_dev;

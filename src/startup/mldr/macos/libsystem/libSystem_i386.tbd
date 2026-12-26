@@ -26,5 +26,8 @@ exports:
                        _mach_port_allocate, _mach_port_deallocate, _mach_port_mod_refs, _mach_port_insert_right,
                        _mach_reply_port, _mach_thread_self, _mach_task_self, _mach_host_self, _mach_msg_trap, _mach_msg,
                        _semaphore_create, _semaphore_destroy, _semaphore_signal, _semaphore_signal_all, _semaphore_wait,
-                       _semaphore_timedwait, _swtch_pri, _mach_timebase_info, _host_get_clock_service, _clock_get_time ]
+                       _semaphore_timedwait, _swtch_pri, _mach_timebase_info, _host_get_clock_service, _clock_get_time,
+                       _opendir, _readdir, _closedir, _rewinddir, _dirfd,
+                       _scanf, _fscanf, _sscanf, _vscanf, _vfscanf, _vsscanf,
+                       _getopt, _optarg, _optind, _opterr, _optopt, _optreset ]
 ...
