@@ -5,13 +5,14 @@
 # Status and stdout must agree across a, b and c (hello has no host build: its stdout must equal the harness literal),
 # and the engine banner (arm64: all of stderr) across a and b. Inputs are the outputs the arch harnesses leave behind;
 # a missing one SKIPs loudly, REQUIRE=arm64,x86_64,i386,ppc turns a skip into FAIL.
-# Env: ENGINES, OUT, DMAC, REQUIRE, X86 I386 PPC (x86guest/i386guest/ppcguest OUT), ARM64_LIBC (dyld-port libc.sh OUT/libc).
+# Env: ENGINES (also the default home of the inputs), OUT, DMAC, REQUIRE, X86 I386 PPC (x86guest/i386guest/ppcguest OUT),
+# ARM64_LIBC (dyld-port libc.sh OUT/libc).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../.." && pwd)"
 ENG="${ENGINES:-$REPO/build-macos}"
 OUT="${OUT:-$REPO/build-macos/dmac}/libsys"
-X86="${X86:-$REPO/build-macos/x86guest}"; I386="${I386:-$REPO/build-macos/i386guest}"; PPCG="${PPC:-$REPO/build-macos/ppcguest}"
+X86="${X86:-$ENG/x86guest}"; I386="${I386:-$ENG/i386guest}"; PPCG="${PPC:-$ENG/ppcguest}"
 ALIBC="${ARM64_LIBC:-$ENG/dyld/out/libc}"
 DMAC="${DMAC:-$(env -u OUT "$REPO/src/startup/mldr/macos/dmac/build.sh" | tail -1)}"
 [ -x "$DMAC" ] && DMAC="$(cd "$(dirname "$DMAC")" && pwd -P)/$(basename "$DMAC")" || { echo "FAIL: no dmac at $DMAC"; exit 2; }

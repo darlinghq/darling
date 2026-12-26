@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Mutation probes for run.sh and libsys.sh: each edits a scratch copy of dmac, rebuilds it, and its script must then fail.
+"""Mutation probes for run.sh, libsys.sh and bundle.sh: each edits a scratch copy of dmac, rebuilds it, and its script must then fail.
 Needs the engine each probe exercises; otherwise the probe prints SKIP and is not counted. Usage: probes.py SCRATCH_DIR (python3 -I)"""
 import os, subprocess, sys
 
@@ -11,7 +11,7 @@ ENG = os.environ.get("ENGINES", os.path.join(REPO, "build-macos"))
 scratch = sys.argv[1]
 
 PROBES = [
-    # name, engine file it needs, mutation (old, new) in dmac.c, test script it must break
+    # name, engine file it needs ("" for none), mutation (old, new), test script it must break[, source file, default dmac.c]
     ("ppc sent to fex_host", "ppc/build/ppcg_host", ("else if (c.arch == DMAC_PPC) {", "else if (0) {"), "run.sh"),
     ("engine status 3 mapped to 0", "dyld/out/test/launch",
      ("execv(path, eargv);", "if (fork() == 0) execv(path, eargv);\n\tint w; wait(&w); return WEXITSTATUS(w) == 3 ? 0 : WEXITSTATUS(w);"), "run.sh"),
@@ -20,16 +20,22 @@ PROBES = [
     ("--root not forwarded", "dyld/out/test/launch", ('if (root) { av[n++] = "--root";', 'if (0) { av[n++] = "--root";'), "libsys.sh"),
     ("any engine status mapped to 0", "fex/fex_host",
      ("execv(path, eargv);", "if (fork() == 0) execv(path, eargv);\n\tint w; wait(&w); return 0;"), "libsys.sh"),
+    ("'..' accepted as the executable name", "", ('strcmp(name, "..") == 0', '0'), "bundle.sh", "dmac_bundle.c"),
+    ("bundle containment not checked", "", ("return strncmp(p, dir, n) == 0 && p[n] == '/';", "return n || p;"), "bundle.sh", "dmac_bundle.c"),
+    ("bundle prefix compared without the '/'", "", ("p[n] == '/'", "1"), "bundle.sh", "dmac_bundle.c"),
+    ("NUL bytes accepted", "", ("if (memchr(xml, 0, n))", "if (0)"), "bundle.sh", "dmac_bundle.c"),
+    ("close tags not matched", "", ("if (o->n != t.n || memcmp(o->s, t.s, t.n) != 0)", "if (!o)"), "bundle.sh", "dmac_bundle.c"),
+    ("nested dicts not skipped", "", ("\twhile (depth) {", "\twhile (0) {"), "bundle.sh", "dmac_bundle.c"),
 ]
 fails = 0
-for i, (name, need, (old, new), script) in enumerate(PROBES):
+for i, (name, need, (old, new), script, *src) in enumerate(PROBES):
     if not os.path.exists(os.path.join(ENG, need)):
         print("SKIP probe '%s': %s not built" % (name, need)); continue
     d = os.path.join(scratch, "p%d" % i); os.makedirs(d, exist_ok=True)
     for f in os.listdir(SRC):
         if f.endswith((".c", ".h")):
             open(os.path.join(d, f), "w").write(open(os.path.join(SRC, f)).read())
-    p = os.path.join(d, "dmac.c"); s = open(p).read()
+    p = os.path.join(d, src[0] if src else "dmac.c"); s = open(p).read()
     assert old in s, name
     s = s.replace(old, new)
     if "wait(&w)" in new: s = s.replace("#include <unistd.h>", "#include <unistd.h>\n#include <sys/wait.h>")
