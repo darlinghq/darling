@@ -319,7 +319,7 @@ void* CKContainerEnvironmentString(void);
 void* CKContainerIdentifierIsAppleInternal(void);
 void* CKCreateDirectoryAtPath(void);
 void* CKCreateDirectoryAtPathWithAttributes(void);
-void* CKCreateGUID(void);
+NSString *CKCreateGUID(void);
 void* CKCurrentProcessIsDaemon(void);
 void* CKCurrentQueueIsMainQueue(void);
 void* CKCurrentQueueQualityOfService(void);

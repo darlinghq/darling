@@ -43,7 +43,7 @@
   "fw-Collaboration": {"dirs": ["src/frameworks/Collaboration"], "deps": []},
   "fw-ColorSync": {"dirs": ["src/frameworks/ColorSync"], "deps": []},
   "fw-Contacts": {"dirs": ["src/frameworks/Contacts"], "deps": []},
-  "fw-ContactsUI": {"dirs": ["src/frameworks/ContactsUI"], "deps": []},
+  "fw-ContactsUI": {"dirs": ["src/frameworks/ContactsUI"], "deps": ["gui-cluster"]},
   "fw-CoreAudioKit": {"dirs": ["src/frameworks/CoreAudioKit"], "deps": []},
   "fw-CoreBluetooth": {"dirs": ["src/frameworks/CoreBluetooth"], "deps": ["libcxx"]},
   "fw-CoreDisplay": {"dirs": ["src/frameworks/CoreDisplay"], "deps": []},
