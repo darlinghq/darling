@@ -126,7 +126,7 @@ int main(void)
 	}
 	struct hl_bound b;
 	char err[160];
-	CHECK(hl_bind(&lib, 0, EMU_HL_ABI_PPC32, &b, err, sizeof err) == -1 && strstr(err, "ABI"));
+	CHECK(hl_bind(&lib, 0, -1, &b, err, sizeof err) == -1 && strstr(err, "ABI"));
 	CHECK(hl_bind(&lib, nrefused, EMU_HL_ABI_COUNT, &b, err, sizeof err) == -1);
 	CHECK(hl_bind(&lib, nrefused, EMU_HL_ABI_X86_64, &b, err, sizeof err) == 0);
 	const struct { unsigned i, n; struct hl_param p[3]; } ok[] = {
@@ -160,7 +160,7 @@ int main(void)
 			&& b.p[tv[k].j].len_arg == tv[k].p.len_arg && b.p[tv[k].j].size == tv[k].p.size);
 	}
 	for (size_t i = 0; i < emu_hl_lib_trivial.nfuncs; i++)
-		for (int abi = 0; abi < 2; abi++)
+		for (int abi = 0; abi < 3; abi++)
 			CHECK(hl_bind(&emu_hl_lib_trivial, i, abi, &b, err, sizeof err) == 0);
 	printf("hl_flat_bind_test: %d checks, %d failed\n", checks, bad);
 	return bad != 0;

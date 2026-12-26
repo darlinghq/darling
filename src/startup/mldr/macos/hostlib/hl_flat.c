@@ -79,12 +79,17 @@ int hl_bind(const struct emu_hl_library *l, size_t fi, int abi, struct hl_bound 
 	const struct emu_hl_func *f = &l->funcs[fi];
 	const struct emu_hl_type *ft = ty(l, f->type);
 	memset(out, 0, sizeof *out);
-	if (abi != EMU_HL_ABI_I386 && abi != EMU_HL_ABI_X86_64) return refuse(err, en, l, fi, "guest ABI not supported yet");
-	unsigned nstr = 0;
+	if (abi != EMU_HL_ABI_I386 && abi != EMU_HL_ABI_X86_64 && abi != EMU_HL_ABI_PPC32)
+		return refuse(err, en, l, fi, "guest ABI not supported");
+	unsigned nstr = 0, nbuf = 0;
+	out->abi = (uint8_t)abi;
+	out->lib = l;
 	if (ft->kind != EMU_HL_FUNCTION) return refuse(err, en, l, fi, "not a function");
 	if (ft->flags & EMU_HL_F_VARIADIC) return refuse(err, en, l, fi, "variadic");
 	if (!int4(ty(l, ft->ref), abi)) return refuse(err, en, l, fi, "result is not a 32-bit integer");
 	if (ft->count > HL_MAX_ARGS) return refuse(err, en, l, fi, "more than 8 arguments");
+	/* i386 and x86_64 read arguments 7 and 8 from the guest stack. ppc has r3-r10 and a parameter area beyond them,
+	 * which no function needs: refused above 8, as that path would be untested. */
 	for (unsigned i = 0; i < f->ann_count; i++) {
 		unsigned k = l->anns[f->ann_first + i].kind;
 		if (k != EMU_HL_A_IN && k != EMU_HL_A_OUT && k != EMU_HL_A_INOUT && k != EMU_HL_A_STRING && k != EMU_HL_A_COUNT_ARG)
@@ -121,11 +126,16 @@ int hl_bind(const struct emu_hl_library *l, size_t fi, int abi, struct hl_bound 
 			p->len_arg = (uint8_t)(cnt->value - 1);
 		} else if (int4(pt, abi)) {
 			if (cnt) return refuse(err, en, l, fi, "pointer to an integer array");
+			if (abi == EMU_HL_ABI_PPC32 && ++nbuf > HL_PPC_BUFS)
+				return refuse(err, en, l, fi, "more than 4 swapped buffers");
 			p->kind = HL_P_ONE;
 			p->size = 4;
 		} else if (pt->kind == EMU_HL_STRUCT) {
 			const char *why = cnt ? "array of structs" : rec_why(l, pt, abi);
 			if (why) return refuse(err, en, l, fi, why);
+			if (abi == EMU_HL_ABI_PPC32 && (++nbuf > HL_PPC_BUFS || pt->size[abi] > HL_PPC_MAX))
+				return refuse(err, en, l, fi, nbuf > HL_PPC_BUFS ? "more than 4 swapped buffers" : "struct over 256 bytes on ppc");
+			out->type[i] = t->ref;
 			p->kind = HL_P_REC;
 			p->size = (uint16_t)pt->size[abi];
 		} else
@@ -176,6 +186,25 @@ static int g2h_str(const struct hl_win *w, uint64_t g, char *buf, size_t cap)
 	return HL_E_TOO_BIG;
 }
 
+static void bswap(uint8_t *p, unsigned w)
+{
+	for (unsigned i = 0; i < w / 2; i++) { uint8_t t = p[i]; p[i] = p[w - 1 - i]; p[w - 1 - i] = t; }
+}
+
+/* Swaps a big-endian guest value or struct in place (an involution: it also undoes itself), each integer field by
+ * its width in the PPC32 column; byte arrays and padding stay as they are. */
+static void swap_param(const struct hl_bound *b, unsigned i, uint8_t *buf)
+{
+	if (b->p[i].kind == HL_P_ONE) { bswap(buf, 4); return; }
+	const struct emu_hl_type *t = ty(b->lib, b->type[i]);
+	for (uint32_t k = 0; k < t->count; k++) {
+		const struct emu_hl_field *f = &b->lib->fields[t->first + k];
+		const struct emu_hl_type *ft = ty(b->lib, f->type);
+		if (ft->kind != EMU_HL_ARRAY && ft->size[EMU_HL_ABI_PPC32] > 1)
+			bswap(buf + f->offset_bits[EMU_HL_ABI_PPC32] / 8, ft->size[EMU_HL_ABI_PPC32]);
+	}
+}
+
 typedef int32_t (*hl_fn8)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t);
 
 /* The one call through a cast prototype (ISO C leaves it undefined; both host ABIs ignore the extra registers and
@@ -189,6 +218,9 @@ int32_t hl_call(const struct hl_bound *b, void *fn, const struct hl_win *w, cons
 {
 	uintptr_t v[HL_MAX_ARGS] = { 0 };
 	char str[HL_STR_MAX]; /* the one string argument, copied */
+	uint8_t sb[HL_PPC_BUFS][HL_PPC_MAX]; /* ppc: the swapped copies of flat values, and where they came from */
+	uint8_t si[HL_PPC_BUFS];
+	unsigned ns = 0;
 	for (unsigned i = 0; i < b->nargs; i++) {
 		const struct hl_param *p = &b->p[i];
 		const void *h;
@@ -202,12 +234,32 @@ int32_t hl_call(const struct hl_bound *b, void *fn, const struct hl_win *w, cons
 			h = a[i] ? str : NULL;
 			break;
 		}
-		default: h = a[i] ? hl_g2h(w, a[i], p->size, p->acc) : NULL; break;
+		default:
+			h = a[i] ? hl_g2h(w, a[i], p->size, p->acc) : NULL;
+			if (h && b->abi == EMU_HL_ABI_PPC32) {
+				/* An out-only value keeps its guest bytes where the provider writes none, as on i386. */
+				const void *rd = (p->acc & HL_ACC_R) ? h : hl_g2h(w, a[i], p->size, HL_ACC_R);
+				if (rd) memcpy(sb[ns], rd, p->size); else memset(sb[ns], 0, p->size);
+				swap_param(b, i, sb[ns]);
+				si[ns] = (uint8_t)i;
+				h = sb[ns++];
+			}
+			break;
 		}
 		if (!h && a[i]) return HL_E_FAULT;
 		v[i] = (uintptr_t)h;
 	}
-	return call8(fn, v);
+	int32_t rc = call8(fn, v);
+	/* Whatever the status, what the provider wrote goes back (as on i386, where it wrote the guest directly); the
+	 * guest may have unmapped or reprotected the memory during a blocking call, so it is checked again. */
+	for (unsigned k = 0; k < ns; k++) {
+		if (!(b->p[si[k]].acc & HL_ACC_W)) continue;
+		void *g = hl_g2h(w, a[si[k]], b->p[si[k]].size, HL_ACC_W);
+		if (!g) continue; /* the guest took the memory away during the call: no write-back, the status stays */
+		swap_param(b, si[k], sb[k]);
+		memcpy(g, sb[k], b->p[si[k]].size);
+	}
+	return rc;
 }
 
 int32_t hl_i386_call(const struct hl_bound *b, void *fn, const struct hl_win *w, uint32_t esp)

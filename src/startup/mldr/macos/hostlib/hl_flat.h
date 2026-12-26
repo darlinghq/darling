@@ -12,6 +12,9 @@
 #define HL_ACC_W 2
 #define HL_MAX_ARGS 8
 #define HL_STR_MAX 4096
+#define HL_X64_REGS 6
+#define HL_PPC_BUFS 4 /* swapped copies of ppc values per call, and the bytes of each */
+#define HL_PPC_MAX 256
 
 /* Guest memory is [base, base + size). check, when set, says whether the host range may be accessed (gmem_check). */
 struct hl_win {
@@ -29,6 +32,9 @@ struct hl_param {
 
 struct hl_bound {
 	unsigned nargs;
+	uint8_t abi;
+	const struct emu_hl_library *lib; /* ppc swaps by its field tables */
+	uint16_t type[HL_MAX_ARGS];       /* the struct behind a REC */
 	struct hl_param p[HL_MAX_ARGS];
 };
 
@@ -47,4 +53,26 @@ int hl_read_i386(const struct hl_win *w, uint32_t esp, unsigned n, uint64_t *arg
 /* Translates args (guest values, pointers whole) by b and calls fn: the int32 result, or HL_E_FAULT. */
 int32_t hl_call(const struct hl_bound *b, void *fn, const struct hl_win *w, const uint64_t *args);
 int32_t hl_i386_call(const struct hl_bound *b, void *fn, const struct hl_win *w, uint32_t esp);
+
+/* How one guest ABI hands over its arguments and takes the result. frame is the engine's register file (or, for i386,
+ * the stack pointer); a new guest ABI adds one ops entry. An arm64 reader (x0-x7) also needs a darwin_arm64 layout
+ * column at bind, as emu_hl_abi has none. A read that fails (an unreadable stack) returns -1. */
+struct hl_abi_ops {
+	int abi;
+	int (*read_arg32)(const struct hl_win *w, const void *frame, unsigned i, uint32_t *out);
+	int (*read_arg_ptr)(const struct hl_win *w, const void *frame, unsigned i, uint64_t *out);
+	void (*set_result)(void *frame, int32_t r);
+};
+
+struct hl_i386_frame { uint32_t esp, eax; };
+/* rcx is not read (the syscall instruction clobbers it: arg 4 is r10); it is here so a test can plant a decoy. The
+ * result is zero-extended into rax, as a 32-bit register write is. Arguments 7 and 8 are at rsp + 8 and rsp + 16:
+ * rsp points at the return address when the stub traps. */
+struct hl_x64_frame { uint64_t rdi, rsi, rdx, rcx, r8, r9, r10, rax, rsp; };
+struct hl_ppc_frame { uint32_t r[11]; }; /* r[3]..r[10] are the arguments, r[3] the result */
+extern const struct hl_abi_ops hl_abi_i386, hl_abi_x86_64, hl_abi_ppc32;
+
+/* Reads b's arguments through ops, calls fn and stores the result in the frame: hl_call, with the frame as input. */
+int32_t hl_dispatch(const struct hl_bound *b, void *fn, const struct hl_win *w, const struct hl_abi_ops *ops,
+	void *frame);
 #endif
