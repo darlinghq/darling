@@ -268,6 +268,164 @@ static void testStackGiveWay(void)
     }
 }
 
+static UIScrollView *scrollIn(UIView *host, UIScrollView *scroll)
+{
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    scroll.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    [host addSubview:scroll];
+    [NSLayoutConstraint activateConstraints:@[
+        [scroll.leadingAnchor constraintEqualToAnchor:host.leadingAnchor],
+        [scroll.topAnchor constraintEqualToAnchor:host.topAnchor],
+        [scroll.widthAnchor constraintEqualToConstant:200], [scroll.heightAnchor constraintEqualToConstant:100]]];
+    return scroll;
+}
+
+static NSArray *edges(UIView *view, id to)
+{
+    return @[[view.leadingAnchor constraintEqualToAnchor:[to leadingAnchor]], [view.topAnchor constraintEqualToAnchor:[to topAnchor]],
+        [view.trailingAnchor constraintEqualToAnchor:[to trailingAnchor]], [view.bottomAnchor constraintEqualToAnchor:[to bottomAnchor]]];
+}
+
+static UIView *box(UIView *parent, CGFloat width, CGFloat height)
+{
+    UIView *view = child(parent, [UIView class]);
+    [NSLayoutConstraint activateConstraints:@[[view.widthAnchor constraintEqualToConstant:width],
+        [view.heightAnchor constraintEqualToConstant:height]]];
+    return view;
+}
+
+#define CONTENT(s, w, h) CHECK((s).contentSize.width == (w) && (s).contentSize.height == (h))
+
+/* Constraints between a scroll view's edges and what it scrolls describe the content, not the
+ * frame (Auto Layout Guide, "Working with Scroll Views"); its centre and size stay the frame's.
+ * The expected values were observed on macOS 26.7.3. */
+static void testScrollViewEdges(void)
+{
+    UIView *host = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 500, 500)];
+
+    /* Larger and smaller than the frame. */
+    for (int small = 0; small < 2; small++) {
+        UIScrollView *scroll = scrollIn(host, [[UIScrollView alloc] init]);
+        UIView *content = box(scroll, small ? 50 : 300, small ? 30 : 400);
+        [NSLayoutConstraint activateConstraints:edges(content, scroll)];
+        [host layoutIfNeeded];
+        FRAME(content, 0, 0, small ? 50 : 300, small ? 30 : 400);
+        CONTENT(scroll, small ? 50 : 300, small ? 30 : 400);
+        FRAME(scroll, 0, 0, 200, 100);
+        [scroll removeFromSuperview];
+    }
+
+    /* The width of the frame; a changed constant; a scrolled view. */
+    UIScrollView *scroll = scrollIn(host, [[UIScrollView alloc] init]);
+    UIView *content = child(scroll, [UIView class]);
+    NSLayoutConstraint *bottom = [scroll.bottomAnchor constraintEqualToAnchor:content.bottomAnchor];
+    [NSLayoutConstraint activateConstraints:@[
+        [content.leadingAnchor constraintEqualToAnchor:scroll.leadingAnchor],
+        [content.topAnchor constraintEqualToAnchor:scroll.topAnchor],
+        [content.trailingAnchor constraintEqualToAnchor:scroll.trailingAnchor],
+        bottom, [content.widthAnchor constraintEqualToAnchor:scroll.widthAnchor],
+        [content.heightAnchor constraintEqualToConstant:400]]];
+    [host layoutIfNeeded];
+    FRAME(content, 0, 0, 200, 400);
+    CONTENT(scroll, 200, 400);
+    scroll.contentOffset = CGPointMake(0, 70);
+    bottom.constant = 10;
+    [host layoutIfNeeded];
+    FRAME(content, 0, 0, 200, 400);
+    CONTENT(scroll, 200, 410);
+    CHECK(scroll.contentOffset.y == 70);
+    [scroll removeFromSuperview];
+
+    /* A grandchild. */
+    scroll = scrollIn(host, [[UIScrollView alloc] init]);
+    UIView *middle = box(scroll, 10, 10);
+    UIView *inner = box(middle, 250, 350);
+    [NSLayoutConstraint activateConstraints:@[[middle.leadingAnchor constraintEqualToAnchor:scroll.leadingAnchor],
+        [middle.topAnchor constraintEqualToAnchor:scroll.topAnchor]]];
+    [NSLayoutConstraint activateConstraints:edges(inner, scroll)];
+    [host layoutIfNeeded];
+    FRAME(inner, 0, 0, 250, 350);
+    CONTENT(scroll, 250, 350);
+    [scroll removeFromSuperview];
+
+    /* A view outside sees the frame. */
+    scroll = scrollIn(host, [[UIScrollView alloc] init]);
+    content = box(scroll, 300, 400);
+    [NSLayoutConstraint activateConstraints:edges(content, scroll)];
+    UIView *outside = box(host, 20, 20);
+    [NSLayoutConstraint activateConstraints:@[[outside.topAnchor constraintEqualToAnchor:scroll.bottomAnchor],
+        [outside.leadingAnchor constraintEqualToAnchor:scroll.trailingAnchor]]];
+    [host layoutIfNeeded];
+    FRAME(outside, 200, 100, 20, 20);
+    CONTENT(scroll, 300, 400);
+    [outside removeFromSuperview];
+    [scroll removeFromSuperview];
+
+    /* The content and frame layout guides used directly. */
+    scroll = scrollIn(host, [[UIScrollView alloc] init]);
+    content = child(scroll, [UIView class]);
+    [NSLayoutConstraint activateConstraints:edges(content, scroll.contentLayoutGuide)];
+    [NSLayoutConstraint activateConstraints:@[
+        [content.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor],
+        [content.heightAnchor constraintEqualToConstant:400]]];
+    UIView *stays = box(scroll, 20, 20);
+    [NSLayoutConstraint activateConstraints:@[
+        [stays.bottomAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.bottomAnchor],
+        [stays.trailingAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.trailingAnchor]]];
+    [host layoutIfNeeded];
+    FRAME(content, 0, 0, 200, 400);
+    FRAME(stays, 180, 80, 20, 20);
+    CONTENT(scroll, 200, 400);
+    scroll.contentOffset = CGPointMake(0, 70);
+    [host layoutIfNeeded];
+    FRAME(content, 0, 0, 200, 400);
+    FRAME(stays, 180, 150, 20, 20);
+    [scroll removeFromSuperview];
+
+    /* The centre is the frame's, and says nothing about the content's width. */
+    scroll = scrollIn(host, [[UIScrollView alloc] init]);
+    content = box(scroll, 100, 300);
+    [NSLayoutConstraint activateConstraints:@[[content.centerXAnchor constraintEqualToAnchor:scroll.centerXAnchor],
+        [content.topAnchor constraintEqualToAnchor:scroll.topAnchor],
+        [content.bottomAnchor constraintEqualToAnchor:scroll.bottomAnchor]]];
+    [host layoutIfNeeded];
+    FRAME(content, 50, 0, 100, 300);
+    CONTENT(scroll, 0, 300);
+    [scroll removeFromSuperview];
+
+    /* Table and collection views keep their own content size. */
+    UIScrollView *lists[] = {[[UITableView alloc] init], [[UICollectionView alloc] initWithFrame:CGRectZero
+            collectionViewLayout:[[UICollectionViewFlowLayout alloc] init]]};
+    for (int i = 0; i < 2; i++) {
+        scroll = scrollIn(host, lists[i]);
+        [host layoutIfNeeded];
+        CGSize own = scroll.contentSize;
+        content = box(scroll, 50, 20);
+        [NSLayoutConstraint activateConstraints:@[[content.centerXAnchor constraintEqualToAnchor:scroll.centerXAnchor],
+            [content.centerYAnchor constraintEqualToAnchor:scroll.centerYAnchor]]];
+        UIView *corner = box(scroll, 40, 30);
+        [NSLayoutConstraint activateConstraints:@[[corner.trailingAnchor constraintEqualToAnchor:scroll.trailingAnchor],
+            [corner.bottomAnchor constraintEqualToAnchor:scroll.bottomAnchor]]];
+        [host layoutIfNeeded];
+        FRAME(content, 75, 40, 50, 20);
+        FRAME(corner, -40, -30, 40, 30);
+        CHECK(CGSizeEqualToSize(scroll.contentSize, own));
+        [scroll removeFromSuperview];
+    }
+
+    /* A content size the program sets stays when constraints do not give one. */
+    scroll = scrollIn(host, [[UIScrollView alloc] init]);
+    scroll.contentSize = CGSizeMake(500, 600);
+    content = box(scroll, 50, 20);
+    [host layoutIfNeeded];
+    CONTENT(scroll, 500, 600);
+    [NSLayoutConstraint activateConstraints:@[[content.leadingAnchor constraintEqualToAnchor:scroll.leadingAnchor constant:5],
+        [content.topAnchor constraintEqualToAnchor:scroll.topAnchor constant:6]]];
+    [host layoutIfNeeded];
+    FRAME(content, 5, 6, 50, 20);
+    CONTENT(scroll, 500, 600);
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -282,6 +440,7 @@ int main(void)
         testUpdateConstraints();
         testStack();
         testStackGiveWay();
+        testScrollViewEdges();
         if (failures == 0)
             puts("PASS UIKit Auto Layout");
     }
