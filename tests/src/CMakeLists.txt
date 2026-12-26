@@ -68,6 +68,30 @@ foreach (arch IN ITEMS x86_64 i386)
 	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 endforeach()
 
+# Networking, SystemConfiguration, Foundation and system call guest tests from those submodules
+foreach (entry IN ITEMS
+		"cfnetwork_header_fields|cfnetwork/tests/nsurlrequest-http-header-fields.m|CFNetwork"
+		"configd_keylist_network_set|configd/darling/tests/sc-keylist-and-network-set.c|CoreFoundation,SystemConfiguration"
+		"foundation_nserror_properties|foundation/test/nserror-properties/NSErrorProperties.m|"
+		"posix_spawn_exception_ports|xnu/darling/tests/posix-spawn-exception-ports.c|"
+		"ifreq_path_properties|xnu/darling/tests/ifreq-path-properties.c|")
+	string(REPLACE "|" ";" entry "${entry}")
+	list(GET entry 0 name)
+	list(GET entry 1 source)
+	list(GET entry 2 frameworks)
+	string(REPLACE "," ";" frameworks "${frameworks}")
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target ${name}_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_SOURCE_DIR}/src/external/${source}")
+		target_link_libraries(${target} system objc Foundation ${frameworks})
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
+	endforeach()
+endforeach()
+
 # libm: the functions behind the simd round()
 foreach (arch IN ITEMS x86_64 i386 arm64)
 	if (NOT "${arch}" IN_LIST DARLING_ARCHS)

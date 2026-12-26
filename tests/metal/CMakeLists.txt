@@ -6,6 +6,7 @@ set(metal_tests
 	function_stitching
 	indirect_command_buffer
 	library_file
+	log_state_descriptor
 	mtl4_argument_table_descriptor
 	mtl4_render_pass_descriptor
 	msl_pixel_sampler
