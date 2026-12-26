@@ -20,6 +20,6 @@
 #ifndef _UserActivity_H_
 #define _UserActivity_H_
 
-/* Intentionally empty: see src/UserActivity.c. */
+#import <UserActivity/UAUserActivityProxy.h>
 
 #endif

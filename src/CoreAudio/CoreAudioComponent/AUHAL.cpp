@@ -464,6 +464,9 @@ OSStatus AUHAL::SetProperty(AudioUnitPropertyID inID, AudioUnitScope inScope, Au
 			m_renderQuality = quality > INT32_MAX ? kRenderQuality_Medium : quality;
 			return noErr;
 		}
+		case kAudioDevicePropertyBufferFrameSizeRange:
+			// The device's range is read-only. macOS 27.3 answers 'nope' (black-box observation).
+			return kAudioHardwareIllegalOperationError;
 		case kAudioDevicePropertyBufferFrameSize:
 		{
 			// An input-only unit sizes its input device's IO cycle.
@@ -566,6 +569,12 @@ OSStatus AUHAL::GetPropertyInfo(AudioUnitPropertyID inID, AudioUnitScope inScope
 			outWritable = true;
 			return noErr;
 		}
+		case kAudioDevicePropertyBufferFrameSizeRange:
+		{
+			outDataSize = sizeof(AudioValueRange);
+			outWritable = false;
+			return noErr;
+		}
 		case kAudioOutputUnitProperty_SetInputCallback:
 		{
 			outDataSize = sizeof(AURenderCallbackStruct);
@@ -616,6 +625,14 @@ OSStatus AUHAL::GetProperty(AudioUnitPropertyID inID, AudioUnitScope inScope, Au
 			const bool input = m_enableInput && !m_enableOutput;
 			AudioObjectPropertyAddress address = { inID, input ? kAudioObjectPropertyScopeInput : kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMaster };
 			UInt32 size = sizeof(UInt32);
+			return AudioObjectGetPropertyData(input ? m_inputDevice : m_outputDevice, &address, 0, nullptr, &size, outData);
+		}
+		case kAudioDevicePropertyBufferFrameSizeRange:
+		{
+			// Like the frame size itself, a property of the unit's device, whatever the scope (macOS 27.3).
+			const bool input = m_enableInput && !m_enableOutput;
+			AudioObjectPropertyAddress address = { inID, input ? kAudioObjectPropertyScopeInput : kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMaster };
+			UInt32 size = sizeof(AudioValueRange);
 			return AudioObjectGetPropertyData(input ? m_inputDevice : m_outputDevice, &address, 0, nullptr, &size, outData);
 		}
 		case kAudioOutputUnitProperty_SetInputCallback:

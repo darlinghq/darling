@@ -14,12 +14,18 @@ extension AttributeScopes {
             public static let name = "NSFont"
         }
 
+        public enum ParagraphStyleAttribute: AttributedStringKey {
+            public typealias Value = NSParagraphStyle
+            public static let name = "NSParagraphStyle"
+        }
+
         public enum ForegroundColorAttribute: AttributedStringKey {
             public typealias Value = UIColor
             public static let name = "NSColor"
         }
 
         public let font: FontAttribute
+        public let paragraphStyle: ParagraphStyleAttribute
         public let foregroundColor: ForegroundColorAttribute
     }
 

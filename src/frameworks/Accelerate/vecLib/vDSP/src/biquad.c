@@ -56,15 +56,8 @@ struct vDSP_biquad_SetupStruct {
     vdsp_biquad_sec_t sec[];
 };
 
-vDSP_biquad_Setup vDSP_biquad_CreateSetup(
-    const double *coeffs,
-    vDSP_Length   M)
+static void vdsp_biquad_set_sections(vdsp_biquad_sec_t *secs, const double *coeffs, size_t M)
 {
-    if (!coeffs || M == 0) return NULL;
-    size_t sz = sizeof(struct vDSP_biquad_SetupStruct) + M * sizeof(vdsp_biquad_sec_t);
-    struct vDSP_biquad_SetupStruct *s = (struct vDSP_biquad_SetupStruct *)malloc(sz);
-    if (!s) return NULL;
-    s->M = M;
     for (size_t m = 0; m < M; m++) {
         const double *c = coeffs + m * 5;
         double a1 = c[3];
@@ -76,7 +69,7 @@ vDSP_biquad_Setup vDSP_biquad_CreateSetup(
         hd[3] = -a1 * hd[2] - a2 * hd[1];
         hd[4] = -a1 * hd[3] - a2 * hd[2];
 
-        vdsp_biquad_sec_t *sec = &s->sec[m];
+        vdsp_biquad_sec_t *sec = &secs[m];
         sec->b0  = (float)c[0];
         sec->b1  = (float)c[1];
         sec->b2  = (float)c[2];
@@ -90,7 +83,33 @@ vDSP_biquad_Setup vDSP_biquad_CreateSetup(
             sec->C2[k] = (float)(-a2 * hd[k]);
         }
     }
+}
+
+vDSP_biquad_Setup vDSP_biquad_CreateSetup(
+    const double *coeffs,
+    vDSP_Length   M)
+{
+    if (!coeffs || M == 0) return NULL;
+    size_t sz = sizeof(struct vDSP_biquad_SetupStruct) + M * sizeof(vdsp_biquad_sec_t);
+    struct vDSP_biquad_SetupStruct *s = (struct vDSP_biquad_SetupStruct *)malloc(sz);
+    if (!s) return NULL;
+    s->M = M;
+    vdsp_biquad_set_sections(s->sec, coeffs, M);
     return s;
+}
+
+/* The coefficients are the only thing in a setup; the filter's state is in the caller's Delay buffer, which keeps
+ * its meaning under new coefficients, so a filter in use goes on from its past samples. As everywhere in vDSP, a
+ * call must not run while another thread is filtering with the same setup.
+ * GUESS: a range that does not lie inside the setup changes nothing. */
+void vDSP_biquad_SetCoefficientsDouble(
+    vDSP_biquad_Setup setup,
+    const double     *coeffs,
+    vDSP_Length       start_sec,
+    vDSP_Length       nsec)
+{
+    if (!setup || !coeffs || start_sec > setup->M || nsec > setup->M - start_sec) return;
+    vdsp_biquad_set_sections(setup->sec + start_sec, coeffs, nsec);
 }
 
 void vDSP_biquad_DestroySetup(vDSP_biquad_Setup setup) {
