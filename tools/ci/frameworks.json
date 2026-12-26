@@ -215,6 +215,7 @@
   "pfw-AppStoreUI": {"dirs": ["src/private-frameworks/AppStoreUI"], "deps": []},
   "pfw-AppSupport": {"dirs": ["src/private-frameworks/AppSupport"], "deps": []},
   "pfw-AppleAccount": {"dirs": ["src/private-frameworks/AppleAccount"], "deps": ["fw-Accounts"]},
+  "pfw-AppleCVA": {"dirs": ["src/private-frameworks/AppleCVA"], "deps": []},
   "pfw-AppleFSCompression": {"dirs": ["src/private-frameworks/AppleFSCompression"], "deps": []},
   "pfw-AppleMediaServices": {"dirs": ["src/private-frameworks/AppleMediaServices"], "deps": []},
   "pfw-AppleSRP": {"dirs": ["src/private-frameworks/AppleSRP"], "deps": ["libressl-2.8.3"]},
