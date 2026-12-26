@@ -193,6 +193,7 @@ endif()
 
 # OpenGL and AppKit
 darling_guest_test(opengl_window_surface_visual DISPLAY LIBRARIES AppKit CoreGraphics OpenGL)
+darling_guest_test(opengl_context_set_view DISPLAY LIBRARIES AppKit OpenGL)
 
 # libchannel minimal stub
 if (TARGET channel)
@@ -765,6 +766,24 @@ if (TARGET nfshared AND DARLING_ARCHS_64BIT)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
 	endforeach()
 endif()
+
+# PhotosUI (64-bit only, like the framework)
+if (TARGET PhotosUI AND "x86_64" IN_LIST DARLING_ARCHS)
+	darling_guest_test(photosui_framework ARCHS x86_64 LIBRARIES AppKit)
+	add_dependencies(photosui_framework_x86_64 PhotosUI)
+endif()
+
+# ImageIO destination types
+foreach (arch IN ITEMS x86_64 i386)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+		continue()
+	endif()
+	set(target imageio_destination_types_${arch})
+	add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/imageio_destination_types.c)
+	target_link_libraries(${target} ImageIO CoreGraphics CoreFoundation)
+	add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+endforeach()
 
 # CoreVideo, Contacts, Intents, CloudKit, ProtocolBuffer, Vision and QuickLookUI
 darling_guest_test(contacts_constants LIBRARIES Contacts)
