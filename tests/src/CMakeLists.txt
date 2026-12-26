@@ -55,6 +55,9 @@ foreach (arch IN ITEMS x86_64 i386)
 	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 endforeach()
 
+# libsystem_kernel: the condition flags in the context of a signal
+darling_guest_test(flags_across_signals ARCHS arm64 x86_64 LIBRARIES)
+
 # Foundation: NSDecimal arithmetic and scanning, from the foundation submodule's tests
 set(nsdecimal_test "${CMAKE_SOURCE_DIR}/src/external/foundation/tests/nsdecimal-arithmetic.m")
 foreach (arch IN ITEMS x86_64 i386)
