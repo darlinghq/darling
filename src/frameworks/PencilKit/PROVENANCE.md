@@ -8,4 +8,7 @@
 | The class derives from `NSObject` | 4 | The same kind of program |
 | It returns `YES` where `MTLCreateSystemDefaultDevice()` returns a device | 4 | The same program |
 | It returns `NO` where there is no device | GUESS | From the name; no Mac without a device was measured |
+| Selector `setEnableDrawingAttachmentViews:` of `NSTextView` | 4 | The "unrecognized selector" exception in a Darling guest |
+| `enableDrawingAttachmentViews`, the types of the setter, the first value and the shared storage | 4 | A program that calls the methods by name on macOS 26.7.3 (Intel) |
+| Effect of that value on drawing | - | Not measured; the value is stored only |
 | Versions `A` and `1.0.0` | GUESS | Darling's defaults |

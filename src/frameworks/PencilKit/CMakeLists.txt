@@ -14,12 +14,14 @@ add_framework(PencilKit
 	VERSION A
 
 	SOURCES
+		src/NSTextView+PencilKit.m
 		src/PKMetalUtility.m
 
 	DEPENDENCIES
 		system
 		objc
 		Foundation
+		AppKit
 		Metal
 )
 target_compile_options(PencilKit PRIVATE -fobjc-arc)

@@ -998,6 +998,7 @@ endif()
 # PencilKit (64-bit only)
 if (TARGET PencilKit)
 	darling_guest_test(pencilkit_metal ARC ARCHS x86_64 arm64 LIBRARIES Metal PencilKit)
+	darling_guest_test(pencilkit_textview ARC ARCHS x86_64 arm64 LIBRARIES AppKit)
 endif()
 
 # The Mac Catalyst ContactsUI is 64-bit only
