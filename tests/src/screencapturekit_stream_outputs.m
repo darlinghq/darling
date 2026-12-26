@@ -57,6 +57,16 @@ static void run(SCContentFilter *filter, BOOL addScreen, BOOL addAudio)
 	CHECK([[error domain] isEqualToString:SCStreamErrorDomain]);
 	CHECK(![stream addStreamOutput:output type:(SCStreamOutputType)99 sampleHandlerQueue:nil error:NULL]);
 
+	// The error of a failing call is autoreleased: the only reference left
+	// after the pool is the one taken here.
+	NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+	error = nil;
+	[stream addStreamOutput:output type:(SCStreamOutputType)99 sampleHandlerQueue:nil error:&error];
+	[error retain];
+	[pool drain];
+	CHECK([error retainCount] == 1);
+	[error release];
+
 	dispatch_semaphore_t sem = dispatch_semaphore_create(0);
 	__block NSError *startError = nil;
 	[stream startCaptureWithCompletionHandler:^(NSError *e) {
