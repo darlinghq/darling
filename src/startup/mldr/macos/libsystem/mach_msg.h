@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// mach_msg2 (trap -47) request layout for the private libSystem. Option bits and register layout: PROVENANCE.md, "Mach layer M0".
+#ifndef MACH_MSG_H
+#define MACH_MSG_H
+#include "mach_trap.h"
+
+enum { MACH_N_MSG2 = -47 };
+enum { MACH_OPT_SEND = 0x1, MACH_OPT_RCV = 0x2, MACH_OPT_SEND_TIMEOUT = 0x10, MACH_OPT_RCV_TIMEOUT = 0x100 };
+// destination class the trap needs in its options: a message queue or a kernel object (a wrong or missing class is SIGKILL)
+#define MACH_CLASS_QUEUE 0x400000000UL
+#define MACH_CLASS_KOBJECT 0x200000000UL
+
+enum { MACH_DISP_COPY_SEND = 19, MACH_DISP_MAKE_ONCE = 21, MACH_RIGHT_RECEIVE = 1 };
+
+typedef struct { mach_u32 bits, size, remote, local, voucher; int id; } mach_hdr_t;
+#define MACH_BITS_COMPLEX 0x80000000u
+
+// Header fields travel in registers and must equal the memory copy; x5 = descriptor count | receive name << 32.
+static inline int mach_msg2_trap(void *m, mach_u64 option, mach_u32 send_size, mach_u32 rcv_size, mach_u32 rcv_name, mach_u32 timeout)
+{
+	mach_hdr_t z = { 0 }, *h = (option & MACH_OPT_SEND) ? (mach_hdr_t *)m : &z; // a receive-only call sends no header
+	mach_u32 ndesc = (h->bits & MACH_BITS_COMPLEX) ? ((const mach_u32 *)m)[6] : 0;
+	return (int)mach_trap(MACH_N_MSG2, (long)m, (long)option, (long)((mach_u64)h->bits | ((mach_u64)send_size << 32)),
+		(long)((mach_u64)h->remote | ((mach_u64)h->local << 32)), (long)((mach_u64)h->voucher | ((mach_u64)(mach_u32)h->id << 32)),
+		(long)(ndesc | ((mach_u64)rcv_name << 32)), (long)rcv_size, (long)timeout);
+}
+#endif
