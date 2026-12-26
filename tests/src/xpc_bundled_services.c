@@ -18,6 +18,8 @@
 //    from a different process, and its connections share one instance,
 //  - a child of the application (another process) cannot reach it either,
 //  - a service that is not bundled anywhere is not found,
+//  - a message to a bundled service that ends before it can take it (as one that can't be loaded does) is answered
+//    with XPC_ERROR_CONNECTION_INTERRUPTED,
 //  - the service goes away with the application.
 #include <dispatch/dispatch.h>
 #include <errno.h>
@@ -38,6 +40,7 @@
 extern char** environ;
 
 #define SERVICE_ID "org.darlinghq.test.bundledxpcservice"
+#define BROKEN_ID "org.darlinghq.test.brokenxpcservice"
 #define MISSING_ID "org.darlinghq.test.bundledxpcservice.missing"
 
 static int g_failures = 0;
@@ -55,17 +58,18 @@ static const char* kAppInfo =
 	"<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>\n"
 	"</dict></plist>\n";
 
-static const char* kServiceInfo =
-	"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-	"<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
-	"<plist version=\"1.0\"><dict>\n"
-	"<key>CFBundleExecutable</key><string>fixturesvc</string>\n"
-	"<key>CFBundleIdentifier</key><string>" SERVICE_ID "</string>\n"
-	"<key>CFBundleName</key><string>fixturesvc</string>\n"
-	"<key>CFBundlePackageType</key><string>XPC!</string>\n"
-	"<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>\n"
-	"<key>XPCService</key><dict><key>ServiceType</key><string>Application</string></dict>\n"
-	"</dict></plist>\n";
+// name: of the executable, identifier: of the bundle
+#define SERVICE_INFO(name, identifier) \
+	"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" \
+	"<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n" \
+	"<plist version=\"1.0\"><dict>\n" \
+	"<key>CFBundleExecutable</key><string>" name "</string>\n" \
+	"<key>CFBundleIdentifier</key><string>" identifier "</string>\n" \
+	"<key>CFBundleName</key><string>" name "</string>\n" \
+	"<key>CFBundlePackageType</key><string>XPC!</string>\n" \
+	"<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>\n" \
+	"<key>XPCService</key><dict><key>ServiceType</key><string>Application</string></dict>\n" \
+	"</dict></plist>\n"
 
 // ---- helpers --------------------------------------------------------------
 
@@ -76,9 +80,8 @@ static const char* base_name(const char* path)
 }
 
 // Sends one request over a new connection to `name`. Returns true and fills
-// *pid when the peer replied; false when it did not (*invalid tells whether
-// the connection was reported invalid).
-static bool ask_service(const char* name, const char* text, long long* pid, bool* invalid)
+// *pid when the peer replied; false when it did not (*error is the reply then).
+static bool ask_service_error(const char* name, const char* text, long long* pid, xpc_object_t* error)
 {
 	xpc_connection_t c = xpc_connection_create(name, dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0));
 	xpc_connection_set_event_handler(c, ^(xpc_object_t event) { (void)event; });
@@ -89,9 +92,7 @@ static bool ask_service(const char* name, const char* text, long long* pid, bool
 	xpc_object_t reply = xpc_connection_send_message_with_reply_sync(c, msg);
 
 	bool ok = false;
-	if (invalid) {
-		*invalid = (reply == XPC_ERROR_CONNECTION_INVALID);
-	}
+	*error = xpc_get_type(reply) == XPC_TYPE_ERROR ? reply : NULL; // a constant
 	if (xpc_get_type(reply) == XPC_TYPE_DICTIONARY) {
 		const char* echo = xpc_dictionary_get_string(reply, "echo");
 		if (echo && strcmp(echo, text) == 0) {
@@ -103,6 +104,17 @@ static bool ask_service(const char* name, const char* text, long long* pid, bool
 	xpc_release(reply);
 	xpc_connection_cancel(c);
 	xpc_release(c);
+	return ok;
+}
+
+// *invalid tells whether the connection was reported invalid.
+static bool ask_service(const char* name, const char* text, long long* pid, bool* invalid)
+{
+	xpc_object_t error = NULL;
+	const bool ok = ask_service_error(name, text, pid, &error);
+	if (invalid) {
+		*invalid = (error == XPC_ERROR_CONNECTION_INVALID);
+	}
 	return ok;
 }
 
@@ -201,6 +213,13 @@ static int role_app(const char* dir)
 	CHECK(!ask_service(MISSING_ID, "x", &pid_missing, &invalid));
 	CHECK(invalid);
 
+	// a service that is there but ends before it takes the message (black-box
+	// observation on macOS 27.3; a second message is answered the same way,
+	// but only after about 10 seconds, when the service is started again)
+	xpc_object_t error = NULL;
+	CHECK(!ask_service_error(BROKEN_ID, "x", &pid_missing, &error));
+	CHECK(error == XPC_ERROR_CONNECTION_INTERRUPTED);
+
 	// another process, even one started by the application, is outside the
 	// application's domain
 	int status = -1;
@@ -231,7 +250,7 @@ static int role_probe(void)
 static int role_driver(const char* self)
 {
 	char dir[] = "/private/tmp/xpcbundled.XXXXXX";
-	char app[1024], appexe[1024], svcdir[1024], svcexe[1024], outsider[1024], path[1024];
+	char app[1024], appexe[1024], svcdir[1024], svcexe[1024], brokendir[1024], outsider[1024], path[1024];
 
 	if (!mkdtemp(dir)) {
 		printf("FAIL: mkdtemp: %s\n", strerror(errno));
@@ -241,6 +260,7 @@ static int role_driver(const char* self)
 	snprintf(appexe, sizeof(appexe), "%s/Contents/MacOS/fixtureapp", app);
 	snprintf(svcdir, sizeof(svcdir), "%s/Contents/XPCServices/%s.xpc", app, SERVICE_ID);
 	snprintf(svcexe, sizeof(svcexe), "%s/Contents/MacOS/fixturesvc", svcdir);
+	snprintf(brokendir, sizeof(brokendir), "%s/Contents/XPCServices/%s.xpc", app, BROKEN_ID);
 	snprintf(outsider, sizeof(outsider), "%s/outsider", dir);
 
 	const char* dirs[] = { "Fixture.app", "Fixture.app/Contents", "Fixture.app/Contents/MacOS",
@@ -254,11 +274,20 @@ static int role_driver(const char* self)
 	CHECK(mkdir(path, 0755) == 0);
 	snprintf(path, sizeof(path), "%s/Contents/MacOS", svcdir);
 	CHECK(mkdir(path, 0755) == 0);
+	CHECK(mkdir(brokendir, 0755) == 0);
+	snprintf(path, sizeof(path), "%s/Contents", brokendir);
+	CHECK(mkdir(path, 0755) == 0);
+	snprintf(path, sizeof(path), "%s/Contents/MacOS", brokendir);
+	CHECK(mkdir(path, 0755) == 0);
 
 	snprintf(path, sizeof(path), "%s/Contents/Info.plist", app);
 	CHECK(write_file(path, kAppInfo) == 0);
 	snprintf(path, sizeof(path), "%s/Contents/Info.plist", svcdir);
-	CHECK(write_file(path, kServiceInfo) == 0);
+	CHECK(write_file(path, SERVICE_INFO("fixturesvc", SERVICE_ID)) == 0);
+	snprintf(path, sizeof(path), "%s/Contents/Info.plist", brokendir);
+	CHECK(write_file(path, SERVICE_INFO("fixturebroken", BROKEN_ID)) == 0);
+	snprintf(path, sizeof(path), "%s/Contents/MacOS/fixturebroken", brokendir);
+	CHECK(copy_file(self, path) == 0);
 	CHECK(copy_file(self, appexe) == 0);
 	CHECK(copy_file(self, svcexe) == 0);
 	CHECK(copy_file(self, outsider) == 0);
@@ -323,6 +352,9 @@ int main(int argc, char** argv)
 
 	if (strcmp(name, "fixturesvc") == 0) {
 		return role_service();
+	}
+	if (strcmp(name, "fixturebroken") == 0) {
+		abort(); // before it takes any message
 	}
 	if (strcmp(name, "fixtureapp") == 0 && argc >= 2) {
 		return role_app(argv[1]);
