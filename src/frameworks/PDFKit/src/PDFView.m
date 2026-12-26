@@ -72,6 +72,11 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
 - (void)_darlingSyncAnnotationController;
 @end
 
+// Declared here for the conversions, which come before it.
+@interface PDFView (DarlingLayingOut)
+- (void)_layoutPageView;
+@end
+
 @implementation PDFView
 
 - (void)_initDefaults
@@ -256,6 +261,10 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
     NSUInteger index = _document != nil ? [_document indexForPage:page] : NSNotFound;
     NSUInteger current = _currentPage != nil ? [_document indexForPage:_currentPage] : NSNotFound;
     NSScrollView *scroll = [self _darlingScrollView];
+    // A page turned without a redisplay: the views are placed first, so that the conversion does not mix the new places
+    // with the old frame. Once per call, and not from within the placing, which guards itself.
+    if ([scroll superview] == self && !NSEqualSizes([_documentView frame].size, [self _darlingDocumentSize]))
+        [self _layoutPageView];
     if (index != NSNotFound && current != NSNotFound && [scroll superview] == self &&
         [[scroll contentView] bounds].size.width > 0 &&
         ([self _darlingIsContinuous] ||

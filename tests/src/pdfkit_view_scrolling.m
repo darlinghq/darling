@@ -139,6 +139,15 @@ int main(void)
         CHECK(event != nil);
         [view scrollWheel:event];
         CHECK(top(view) != before);
+        CFRelease(wheel);
+
+        // a page turned without a redisplay: a conversion places the views first
+        [[document pageAtIndex:1] setRotation:90];
+        top(view);
+        CHECK([[view documentView] frame].size.width == 308);
+        [[document pageAtIndex:1] setRotation:0];
+        top(view);
+        CHECK([[view documentView] frame].size.width == 208);
 
         // archived and read back with a document: no views of its own come along
         PDFView *kept = [[[PDFView alloc] initWithFrame:frame] autorelease];

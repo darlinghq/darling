@@ -156,8 +156,10 @@ unsigned DarlingPDFGeometryGeneration;
     if (state == NULL || index >= state->count)
         return NSZeroRect;
     NSEdgeInsets margins = [self _darlingBreakMargins];
-    NSSize page = [self _darlingSizeOfPage:[[self document] pageAtIndex:index]];
+    // out of the state before a page is asked for its size: one that calls back may have the layout made anew
     NSRect row = state->places[index].row;
+    CGFloat widest = state->widest;
+    NSSize page = [self _darlingSizeOfPage:[[self document] pageAtIndex:index]];
     NSRange pages = [self _darlingRowOfPageAtIndex:index];
     // a row shown alone has the margins twice
     CGFloat times = [self _darlingIsContinuous] ? 1 : 2;
@@ -166,7 +168,7 @@ unsigned DarlingPDFGeometryGeneration;
         // GUESS: centred in the height of the tallest page
         x += row.origin.x;
     } else if ([self _darlingIsContinuous]) {
-        CGFloat widest = state->widest, column = widest + margins.left + margins.right;
+        CGFloat column = widest + margins.left + margins.right;
         // as a book, the cover is in the right column
         BOOL right = [self _darlingIsTwoUp] &&
             (pages.location == index ? [self displaysAsBook] && index == 0 : YES);
