@@ -104,7 +104,7 @@ Scripts source `host/host_arch.sh`: it sets `HOST_ARCH` (arm64 or x86_64, fails 
 
 `dmac run [--arch arm64|x86_64|i386|ppc] [--engines DIR] [--root DIR] [--libsystem DYLIB] [--alarm S] [--print-engine] PROG [ARG...]`
 reads the Mach-O header (thin or fat) of PROG, picks the engine, and `execv`s it, so the PID and the engine's
-status are the status. Build it with `dmac/build.sh`; tests are `tests/mldr/macos/dmac/{pick.sh,argv_test.sh,run.sh}`.
+status are the status. Build it with `dmac/build.sh`; tests are `tests/mldr/macos/dmac/{pick.sh,argv_test.sh,run.sh,libsys.sh}`.
 
 - Engines come from `--engines`, `$DMAC_ENGINES` or `build-macos`: arm64 `dyld/out/test/launch` with `dyld`
   (`--root` goes to `launch`), x86_64 and i386 `fex/fex_host --mode M`, ppc `ppc/build/ppcg_host`.
@@ -120,7 +120,13 @@ status are the status. Build it with `dmac/build.sh`; tests are `tests/mldr/maco
   67 engine not found, 68 PROG unreadable, 69 `execv` failed.
 - Verified with all four engines built on an arm64 Mac: `run.sh` runs an arm64 hello, an x86_64 and an i386 hello,
   a fat i386+x86_64 file, and a ppc hello through the engine directly and through dmac with equal stdout, status and
-  banner. Guests linked to libSystem for i386 and ppc are not covered (they need the B1 toolchain).
+  banner. `libsys.sh` runs guests linked to our private libSystem through the engine directly, through dmac with
+  `--libsystem` (x86_64, i386, ppc) or `--root` (arm64), and, where one exists, as the host build of the same
+  source: x86_64, i386 and ppc `hello` (status 0 and 7, stdout checked against the harness text, no host build)
+  and `libsystem_bsd.c` (host build), and three of `dyld-port/libc.sh`'s arm64 programs in four rows (status 0 and
+  9, host builds). Every run must exit with the row's status and print no `FAIL` line, and status and stdout must
+  agree across the runs. Its inputs are the outputs of
+  `tests/mldr/macos/{x86guest,i386guest,ppcguest}/run.sh` and `dyld-port/run.sh` + `libc.sh`.
 
 ## Known limitations
 

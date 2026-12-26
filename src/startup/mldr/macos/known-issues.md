@@ -51,6 +51,12 @@
   engine's own status (66 or 70 from the engine, not from dmac).
 - `fex/macos/mkguest.py` builds an x86_64 Mach-O for hello only, so `run.sh` checks engine status passthrough with
   the i386 exit 3 guest and the arm64 exit 7 and 3 guests.
-- Not run: libSystem-linked i386 and ppc guests (need the B1 ld64 toolchain), `--libsystem` through a real engine
-  (the argv is tested with stub engines only), 68k (refused by design) and hardened or quarantined downloaded binaries.
+- `libsys.sh` reuses the guests the arch harnesses build and does not build them itself; run those first.
+  Its `hello` rows have no host build (x86_64 `hello_ref` needs Rosetta), so their stdout is checked against the
+  harnesses' literal text.
+- `libsys.sh` runs `libc_misc`, `wcsort` and `printf_conf` of `dyld-port/libc.sh`'s six arm64 programs. It leaves out
+  `tty_probe` (needs a pty), `strerr_probe` (checks our own table, not a host diff) and `malloc_stress`, whose host
+  build prints FAIL lines on this host: libc.sh's "malloc stress" row compares ours with that output and passes
+  because both agree, so it does not show that our allocator passes its own checks.
+- Not run: 68k (refused by design), `.app` bundles, and hardened or quarantined downloaded binaries.
 - The guest alarm default of 10 s (status 70) belongs to `fex_host` and `ppcg_host`; dmac forwards `--alarm` only.
