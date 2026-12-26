@@ -104,7 +104,7 @@ Scripts source `host/host_arch.sh`: it sets `HOST_ARCH` (arm64 or x86_64, fails 
 
 `dmac run [--arch arm64|x86_64|i386|ppc] [--engines DIR] [--root DIR] [--libsystem DYLIB] [--alarm S] [--print-engine] PROG [ARG...]`
 reads the Mach-O header (thin or fat) of PROG, picks the engine, and `execv`s it, so the PID and the engine's
-status are the status. Build it with `dmac/build.sh`; tests are `tests/mldr/macos/dmac/{pick.sh,argv_test.sh,run.sh,libsys.sh}`.
+status are the status. Build it with `dmac/build.sh`; tests are `tests/mldr/macos/dmac/{pick.sh,argv_test.sh,run.sh,libsys.sh,bundle.sh}`.
 
 - Engines come from `--engines`, `$DMAC_ENGINES` or `build-macos`: arm64 `dyld/out/test/launch` with `dyld`
   (`--root` goes to `launch`), x86_64 and i386 `fex/fex_host --mode M`, ppc `ppc/build/ppcg_host`.
@@ -117,7 +117,14 @@ status are the status. Build it with `dmac/build.sh`; tests are `tests/mldr/maco
   64 usage (also `--libsystem` or `--alarm` on arm64, `--root` elsewhere, a PROG starting with `--`),
   65 unrunnable (68k, PEF, ppc64, ELF, scripts, unknown cputype, no runnable slice), 66 malformed (truncated header,
   defective fat row, slice header that is not the row's arch or has the wrong byte order or width),
-  67 engine not found, 68 PROG unreadable, 69 `execv` failed.
+  67 engine not found, 68 PROG unreadable, 69 `execv` failed, 71 bundle refused (70 is the engines' own fault status).
+- A PROG that is a directory named `*.app` is a bundle: dmac reads `Contents/Info.plist` (XML), takes the top-level
+  dict's `CFBundleExecutable` string and runs `<bundle as given>/Contents/MacOS/<name>` with the same arguments;
+  that path is the guest's argv[0]. It exits 71 when the plist is missing, binary (convert it with `plutil -convert
+  xml1`), malformed or over 1 MiB, when the key is missing, repeated or not a `<string>`, when the name is empty,
+  `.`, `..` or holds a `/`, when the plist or the executable is not a regular file, and when either resolves
+  outside the bundle's real path. Sources: Apple's Bundle
+  Programming Guide and Information Property List Key Reference (layout and key), and XML 1.0 (syntax).
 - Verified with all four engines built on an arm64 Mac: `run.sh` runs an arm64 hello, an x86_64 and an i386 hello,
   a fat i386+x86_64 file, and a ppc hello through the engine directly and through dmac with equal stdout, status and
   banner. `libsys.sh` runs guests linked to our private libSystem through the engine directly, through dmac with
@@ -126,7 +133,9 @@ status are the status. Build it with `dmac/build.sh`; tests are `tests/mldr/maco
   and `libsystem_bsd.c` (host build), and three of `dyld-port/libc.sh`'s arm64 programs in four rows (status 0 and
   9, host builds). Every run must exit with the row's status and print no `FAIL` line, and status and stdout must
   agree across the runs. Its inputs are the outputs of
-  `tests/mldr/macos/{x86guest,i386guest,ppcguest}/run.sh` and `dyld-port/run.sh` + `libc.sh`.
+  `tests/mldr/macos/{x86guest,i386guest,ppcguest}/run.sh` and `dyld-port/run.sh` + `libc.sh`. `bundle.sh` checks the
+  plist reading and each refusal without an engine, then runs a bundle around one of those guests per arch through
+  dmac with the same status, stdout and banner (arm64: stderr) as its executable.
 
 ## Known limitations
 

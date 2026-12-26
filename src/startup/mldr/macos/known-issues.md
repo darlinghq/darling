@@ -58,5 +58,10 @@
   `tty_probe` (needs a pty), `strerr_probe` (checks our own table, not a host diff) and `malloc_stress`, whose host
   build prints FAIL lines on this host: libc.sh's "malloc stress" row compares ours with that output and passes
   because both agree, so it does not show that our allocator passes its own checks.
-- Not run: 68k (refused by design), `.app` bundles, and hardened or quarantined downloaded binaries.
+- Bundles: only UTF-8 XML `Info.plist` files are read (a byte order mark is allowed); binary plists, UTF-16 files,
+  CDATA sections and DOCTYPE internal subsets are refused (71). The reader checks the structure it uses (root,
+  top-level dict, matched tags in skipped values) and is lax elsewhere: character references to non-characters,
+  attributes and stray declarations inside the document are accepted. Only `CFBundleExecutable` is used: no `LSArchitecturePriority`, `LSMinimumSystemVersion`,
+  `NSPrincipalClass`, or LaunchServices behaviour, and nothing GUI-specific.
+- Not run: 68k (refused by design) and hardened or quarantined downloaded binaries.
 - The guest alarm default of 10 s (status 70) belongs to `fex_host` and `ppcg_host`; dmac forwards `--alarm` only.
