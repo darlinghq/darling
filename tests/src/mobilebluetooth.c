@@ -12,6 +12,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -67,7 +68,14 @@ static int capture_stderr_end(int saved_fd, int pfd[2], char *buf, size_t buf_sz
 	size_t used = 0;
 	int rc = 0;
 	(void)fflush(stderr);
-	if (dup2_eintr(saved_fd, STDERR_FILENO) < 0) rc = -1;
+	if (dup2_eintr(saved_fd, STDERR_FILENO) < 0) {
+		int err = errno;
+		close(saved_fd);
+		close(pfd[0]); pfd[0] = -1;
+		printf("FAIL capture_stderr_end: restore STDERR_FILENO errno=%d\n", err);
+		(void)fflush(stdout);
+		exit(1);
+	}
 	close(saved_fd);
 	while (rc == 0 && used + 1 < buf_sz) {
 		ssize_t n = read(pfd[0], buf + used, buf_sz - 1 - used);
@@ -207,16 +215,19 @@ static int check_macho_headers(const void *fw_base)
 			return f + 1;
 		}
 		if (lc->cmd == LC_ID_DYLIB) {
-			const struct dylib_command *dc = (const struct dylib_command *)lc;
 			const char *name = checked_dylib_name(lc, "LC_ID_DYLIB");
 			id_count++;
-			if (name == NULL || !has_suffix(name, EXPECTED_ID_SUFFIX) ||
-			    dc->dylib.compatibility_version != EXPECTED_VER_1_0_0 ||
-			    dc->dylib.current_version != EXPECTED_VER_1_0_0) {
-				printf("FAIL LC_ID_DYLIB: name=%s compat=0x%x curr=0x%x\n",
-				       name != NULL ? name : "(invalid)",
-				       dc->dylib.compatibility_version, dc->dylib.current_version);
+			if (name == NULL) {
 				f++;
+			} else {
+				const struct dylib_command *dc = (const struct dylib_command *)lc;
+				if (!has_suffix(name, EXPECTED_ID_SUFFIX) ||
+				    dc->dylib.compatibility_version != EXPECTED_VER_1_0_0 ||
+				    dc->dylib.current_version != EXPECTED_VER_1_0_0) {
+					printf("FAIL LC_ID_DYLIB: name=%s compat=0x%x curr=0x%x\n",
+					       name, dc->dylib.compatibility_version, dc->dylib.current_version);
+					f++;
+				}
 			}
 		} else if (lc->cmd == LC_LOAD_DYLIB) {
 			const char *name = checked_dylib_name(lc, "LC_LOAD_DYLIB");

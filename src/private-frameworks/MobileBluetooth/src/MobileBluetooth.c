@@ -32,7 +32,7 @@ static void *mbf_stub_log(const char *name)
 	MBF_EXPORT void *Name(void); \
 	MBF_EXPORT void *Name(void) { return mbf_stub_log(#Name); }
 
-/* 286 C function stubs (Rung 5 export trie; GUESS signatures/return values). */
+/* 286 remaining exports (names from Rung 5 export trie; function classification, signatures, and return values are GUESS). */
 MBF_STUB(BTAccessoryManagerAddCallbacks)
 MBF_STUB(BTAccessoryManagerCancelRequestPeriodically)
 MBF_STUB(BTAccessoryManagerDeregisterCustomMessageClient)
