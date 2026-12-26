@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #define DARLING_MACH_HOST_OPS_MAGIC 0x444d4f50u /* "DMOP" */
+/* bump only on an incompatible change to the prefix rt_mach.c reads; appending fields keeps the version */
 #define DARLING_MACH_HOST_OPS_VER 1u
 
 struct darling_mach_host_ops {
@@ -23,6 +24,8 @@ struct darling_mach_host_ops {
 	int (*mach_port_request_notification_fn)(uint32_t task, uint32_t name, int msgid, uint32_t sync, uint32_t notify, uint32_t notify_poly, uint32_t *previous);
 	int (*mach_make_memory_entry_64_fn)(uint32_t target_task, uint64_t *size, uint64_t offset, int permission, uint32_t *object_handle, uint32_t parent_entry);
 	int (*thread_policy_fn)(uint32_t thread, int policy, const int *base, uint32_t count, int set_limit);
+	int (*mach_vm_map_fn)(uint32_t target, uint64_t *address, uint64_t size, uint64_t mask, int flags, uint32_t object, uint64_t offset, int copy, int cur, int max, int inheritance);
+	int (*mach_vm_remap_fn)(uint32_t target, uint64_t *target_address, uint64_t size, uint64_t mask, int flags, uint32_t src_task, uint64_t src_address, int copy, int *cur, int *max, int inheritance);
 };
 
 #endif

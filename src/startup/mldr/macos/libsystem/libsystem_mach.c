@@ -84,7 +84,7 @@ enum {
 	MIG_TASK_GET_SPECIAL = 3409, MIG_TASK_SET_SPECIAL = 3410,
 	MIG_SEM_CREATE = 3418, MIG_SEM_DESTROY = 3419,
 	MIG_THREAD_POLICY = 3616,
-	MIG_MAKE_MEM_ENTRY_64 = 4817,
+	MIG_VM_MAP = 4811, MIG_VM_REMAP = 4813, MIG_MAKE_MEM_ENTRY_64 = 4817,
 	KOBJECT_NONE = 0xffffffffu, KR_INVALID_ARGUMENT = 4,
 	MACH_PORT_DEAD_VAL = 0xffffffffu,
 	MACH_BITS_REMOTE_MASK = 0x1fu, MACH_BITS_LOCAL_MASK = 0x1f00u, MACH_BITS_VOUCHER_MASK = 0x1f0000u,
@@ -335,6 +335,81 @@ kern_return_t mach_make_memory_entry_64(mach_port_t target_task, mach_u64 *size,
 	return (kern_return_t)m.body[2];
 }
 
+// mach_vm_map(target, *address, size, mask, flags, object, offset, copy, cur, max, inherit): MIG 4811, complex (the object is a port
+// descriptor, so it precedes the NDR). Request words after the NDR: address(2) size(2) mask(2) flags offset(2) copy cur max inherit.
+// Reply {NDR, RetCode, address(2)}. A NULL address is KERN_INVALID_ARGUMENT where the host crashes (deliberate).
+kern_return_t mach_vm_map(mach_port_t target, mach_u64 *address, mach_u64 size, mach_u64 mask, int flags,
+	mach_port_t object, mach_u64 offset, int copy, int cur, int max, int inheritance)
+{
+	if (!address) return KR_INVALID_ARGUMENT;
+	if (g_use_fallback && g_host_ops) {
+		uint64_t a = *address;
+		int kr = g_host_ops->mach_vm_map_fn(target, &a, size, mask, flags, object, offset, copy, cur, max, inheritance);
+		if (!kr) *address = (mach_u64)a;
+		return kr;
+	}
+	mig_msg_t m = { { 0 } };
+	m.body[0] = 1;
+	m.body[1] = object;
+	m.body[2] = 0;
+	m.body[3] = (mach_u32)MACH_DISP_COPY_SEND << 16;
+	m.body[4] = 0; m.body[5] = 1;
+	m.body[6] = (mach_u32)(*address & 0xffffffffu); m.body[7] = (mach_u32)(*address >> 32);
+	m.body[8] = (mach_u32)(size & 0xffffffffu); m.body[9] = (mach_u32)(size >> 32);
+	m.body[10] = (mach_u32)(mask & 0xffffffffu); m.body[11] = (mach_u32)(mask >> 32);
+	m.body[12] = (mach_u32)flags;
+	m.body[13] = (mach_u32)(offset & 0xffffffffu); m.body[14] = (mach_u32)(offset >> 32);
+	m.body[15] = (mach_u32)copy;
+	m.body[16] = (mach_u32)cur;
+	m.body[17] = (mach_u32)max;
+	m.body[18] = (mach_u32)inheritance;
+	int kr = mig_call(target, MIG_VM_MAP, &m, sizeof(mach_hdr_t) + 76, 1);
+	if (kr) return kr;
+	if (m.h.size < sizeof(mach_hdr_t) + 12) return KR_INVALID_ARGUMENT;
+	if (m.body[2]) return (kern_return_t)m.body[2];
+	if (m.h.size < sizeof(mach_hdr_t) + 20) return KR_INVALID_ARGUMENT;
+	*address = (mach_u64)m.body[3] | ((mach_u64)m.body[4] << 32);
+	return 0;
+}
+
+// mach_vm_remap(target, *target_address, size, mask, flags, src_task, src_address, copy, *cur, *max, inherit): MIG 4813, complex (the
+// src_task descriptor precedes the NDR). Request words after the NDR: target_address(2) size(2) mask(2) flags src_address(2) copy
+// inherit. Reply {NDR, RetCode, target_address(2), cur, max}. NULL out-pointers are KERN_INVALID_ARGUMENT where the host crashes.
+kern_return_t mach_vm_remap(mach_port_t target, mach_u64 *target_address, mach_u64 size, mach_u64 mask, int flags,
+	mach_port_t src_task, mach_u64 src_address, int copy, int *cur, int *max, int inheritance)
+{
+	if (!target_address || !cur || !max) return KR_INVALID_ARGUMENT;
+	if (g_use_fallback && g_host_ops) {
+		uint64_t a = *target_address;
+		int c = 0, x = 0;
+		int kr = g_host_ops->mach_vm_remap_fn(target, &a, size, mask, flags, src_task, src_address, copy, &c, &x, inheritance);
+		if (!kr) { *target_address = (mach_u64)a; *cur = c; *max = x; }
+		return kr;
+	}
+	mig_msg_t m = { { 0 } };
+	m.body[0] = 1;
+	m.body[1] = src_task;
+	m.body[2] = 0;
+	m.body[3] = (mach_u32)MACH_DISP_COPY_SEND << 16;
+	m.body[4] = 0; m.body[5] = 1;
+	m.body[6] = (mach_u32)(*target_address & 0xffffffffu); m.body[7] = (mach_u32)(*target_address >> 32);
+	m.body[8] = (mach_u32)(size & 0xffffffffu); m.body[9] = (mach_u32)(size >> 32);
+	m.body[10] = (mach_u32)(mask & 0xffffffffu); m.body[11] = (mach_u32)(mask >> 32);
+	m.body[12] = (mach_u32)flags;
+	m.body[13] = (mach_u32)(src_address & 0xffffffffu); m.body[14] = (mach_u32)(src_address >> 32);
+	m.body[15] = (mach_u32)copy;
+	m.body[16] = (mach_u32)inheritance;
+	int kr = mig_call(target, MIG_VM_REMAP, &m, sizeof(mach_hdr_t) + 68, 1);
+	if (kr) return kr;
+	if (m.h.size < sizeof(mach_hdr_t) + 12) return KR_INVALID_ARGUMENT;
+	if (m.body[2]) return (kern_return_t)m.body[2];
+	if (m.h.size < sizeof(mach_hdr_t) + 28) return KR_INVALID_ARGUMENT;
+	*target_address = (mach_u64)m.body[3] | ((mach_u64)m.body[4] << 32);
+	*cur = (int)m.body[5];
+	*max = (int)m.body[6];
+	return 0;
+}
+
 kern_return_t task_get_special_port(mach_port_t task, int which, mach_port_t *port)
 {
 	if (g_use_fallback && g_host_ops)
@@ -484,7 +559,8 @@ static const struct darling_mach_host_ops *parse_host_ops(const char *s)
 	    !ops->mach_msg_fn || !ops->task_get_special_port_fn || !ops->task_set_special_port_fn ||
 	    !ops->semaphore_create_fn || !ops->semaphore_destroy_fn ||
 	    !ops->host_get_special_port_fn || !ops->host_request_notification_fn ||
-	    !ops->mach_port_request_notification_fn || !ops->mach_make_memory_entry_64_fn || !ops->thread_policy_fn)
+	    !ops->mach_port_request_notification_fn || !ops->mach_make_memory_entry_64_fn || !ops->thread_policy_fn ||
+	    !ops->mach_vm_map_fn || !ops->mach_vm_remap_fn)
 		return 0;
 	return ops;
 }
@@ -531,7 +607,10 @@ void libsystem_mach_init(char **envp, char **apple)
 	if (apple) {
 		for (int i = 0; apple[i]; i++) {
 			const char *v = after_prefix(apple[i], "darling_mach_ops=");
-			if (v) g_host_ops = parse_host_ops(v);
+			if (!v) continue;
+			g_host_ops = parse_host_ops(v);
+			// a launcher/dylib version or table mismatch must stop here, not call through a stale table
+			if (!g_host_ops) { say("libSystem: darling_mach_ops from launcher is invalid or a different version\n"); _exit(70); }
 		}
 	}
 	const char *mode = "auto";

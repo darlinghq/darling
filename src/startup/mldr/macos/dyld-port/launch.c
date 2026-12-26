@@ -19,6 +19,8 @@ extern int host_request_notification(uint32_t host, int notify_type, uint32_t no
 extern int mach_port_request_notification(uint32_t task, uint32_t name, int msgid, uint32_t sync, uint32_t notify, uint32_t notify_poly, uint32_t *previous);
 extern int mach_make_memory_entry_64(uint32_t target_task, uint64_t *size, uint64_t offset, int permission, uint32_t *object_handle, uint32_t parent_entry);
 extern int thread_policy(uint32_t thread, int policy, const int *base, uint32_t count, int set_limit);
+extern int mach_vm_map(uint32_t target, uint64_t *address, uint64_t size, uint64_t mask, int flags, uint32_t object, uint64_t offset, int copy, int cur, int max, int inheritance);
+extern int mach_vm_remap(uint32_t target, uint64_t *target_address, uint64_t size, uint64_t mask, int flags, uint32_t src_task, uint64_t src_address, int copy, int *cur, int *max, int inheritance);
 
 #define STACK_SIZE (1ul << 20)
 
@@ -160,6 +162,8 @@ long start(long argc, char **argv)
 	g_mach_ops.mach_port_request_notification_fn = mach_port_request_notification;
 	g_mach_ops.mach_make_memory_entry_64_fn = mach_make_memory_entry_64;
 	g_mach_ops.thread_policy_fn = thread_policy;
+	g_mach_ops.mach_vm_map_fn = mach_vm_map;
+	g_mach_ops.mach_vm_remap_fn = mach_vm_remap;
 	static char opsvar[40] = "darling_mach_ops=0x";
 	fmt_hex64((uint64_t)(uintptr_t)&g_mach_ops, opsvar + 19);
 	static char modevar[64];
