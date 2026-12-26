@@ -57,6 +57,7 @@ ANNOTATIONKIT_EXPORT @interface AKController : NSObject
 - (AKModelController *)modelController;
 - (NSUInteger)currentPageIndex;
 - (void)setAuthor:(NSString *)author;
+- (void)setAvailableHeadroom:(CGFloat)headroom;
 - (void)beginLogging:(id)log documentType:(NSString *)documentType;
 @end
 

@@ -117,6 +117,19 @@ int main(void)
 	CHECK(PMSetJobNameCFString(settings, CFSTR("a job")) == noErr);
 	CHECK(PMPrintSettingsGetJobName(settings, &name) == noErr && name && CFStringCompare(name, CFSTR("a job"), 0) == kCFCompareEqualTo);
 
+#ifndef __LP64__
+	UInt8 oldName[] = { 7, 'o', 'l', 'd', ' ', 'j', 'o', 'b' };
+	CHECK(PMSetJobName(settings, oldName) == noErr);
+	CHECK(PMPrintSettingsGetJobName(settings, &name) == noErr && name && CFStringCompare(name, CFSTR("old job"), 0) == kCFCompareEqualTo);
+	CHECK(PMSetJobName(settings, NULL) == kPMInvalidParameter);
+
+	PMPrinter printer = NULL;
+	PMResolution unset = { 1, 2 };
+	CHECK(PMSessionGetCurrentPrinter(session, &printer) == noErr && printer);
+	CHECK(PMPrinterGetPrinterResolution(printer, kPMDefaultResolution, &unset) == kPMNotImplemented && unset.hRes == 1 && unset.vRes == 2);
+	CHECK(PMPrinterGetPrinterResolution(printer, kPMDefaultResolution, NULL) == kPMInvalidParameter);
+#endif
+
 	// The default destination is a printer, and there is no queue to print to
 	PMDestinationType destination = 99;
 	CHECK(PMSessionGetDestinationType(session, settings, &destination) == noErr && destination == kPMDestinationPrinter);

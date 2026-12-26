@@ -93,8 +93,11 @@ let limit = EntityIdentifier.valueMaximumLength
 check(limit == 4096, "maximum length")
 let longest = String(repeating: "a", count: limit)
 check(EntityIdentifier(for: Note.self, identifier: longest).identifier == longest, "the maximum length is kept")
-check(EntityIdentifier(for: Note.self, identifier: longest + "b").identifier == longest, "a longer identifier is truncated")
-check(EntityIdentifier(for: Note(id: longest + "b")).identifier == longest, "a longer entity identifier is truncated")
+// The documentation says that a longer one is truncated. macOS 26.7.3 keeps it whole.
+let longer = EntityIdentifier(for: Note.self, identifier: longest + "\u{e9}b")
+check(longer.identifier == longest + "\u{e9}b", "a longer identifier is kept whole")
+check(EntityIdentifier(for: Note(id: longest + "b")).identifier == longest + "b", "a longer entity identifier is kept whole")
+check(longer != EntityIdentifier(for: Note.self, identifier: longest + "\u{e9}c"), "differs after the maximum length")
 
 func query<E: AppEntity>(_ type: E.Type) -> E.DefaultQuery { E.defaultQuery }
 

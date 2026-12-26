@@ -17,7 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// Classic Mac OS applications: single files (not bundles) of Finder type 'APPL'. Internal to LaunchServices.
+// Classic Mac OS programs: applications and stand-alone desk-accessory files. Internal to LaunchServices.
 #ifndef _LS_CLASSIC_H_
 #define _LS_CLASSIC_H_
 
@@ -31,10 +31,10 @@ extern "C" {
 #define LS_CLASSIC_LAUNCHER "/System/Library/Frameworks/Carbon.framework/Versions/A/Support/LaunchCFMApp"
 
 // Whether the file URL names a classic application: a regular file whose Finder type is 'APPL' and that has
-// something to run, a PEF container as its data fork or a CODE or cfrg resource in its resource fork.
+// something to run, a PEF container as its data fork or a CODE, cfrg or DRVR resource in its resource fork.
 Boolean _LSIsClassicApplicationURL(CFURLRef url);
 
-// The same without the Finder type: a regular file with classic code (a PEF data fork, CODE or cfrg resources) is a program the Process Manager can launch.
+// The same without the Finder type: a regular file with a PEF data fork or CODE, cfrg or DRVR resources is launchable.
 Boolean _LSIsClassicProgramURL(CFURLRef url);
 
 #ifdef __cplusplus
