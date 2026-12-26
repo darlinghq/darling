@@ -1091,15 +1091,36 @@ darling_guest_test(launchservices_referrer_url_key LIBRARIES CoreServices CoreFo
 darling_guest_test(mobileasset_constants LIBRARIES MobileAsset)
 darling_guest_test(quicklook_constants LIBRARIES QuickLook CoreFoundation)
 darling_guest_test(avfoundation_quicktime_constants LIBRARIES AVFoundation)
+# AVFoundation re-exports AVFAudio, which the linker has to find in the build tree
+foreach (arch IN ITEMS x86_64 i386)
+	if (TARGET avfoundation_quicktime_constants_${arch})
+		set_property(TARGET avfoundation_quicktime_constants_${arch} APPEND_STRING PROPERTY LINK_FLAGS
+			" -Wl,-dylib_file,/System/Library/Frameworks/AVFAudio.framework/Versions/A/AVFAudio:${CMAKE_BINARY_DIR}/src/frameworks/AVFAudio/AVFAudio")
+		add_dependencies(avfoundation_quicktime_constants_${arch} AVFAudio)
+	endif()
+endforeach()
 darling_guest_test(coremedia_fig_video_alpha LIBRARIES CoreMedia CoreFoundation)
 darling_guest_test(cachedelete_copy_purgeable_space LIBRARIES CacheDelete CoreFoundation)
 darling_guest_test(cachedelete_purge_space LIBRARIES CacheDelete CoreFoundation)
 darling_guest_test(pdfkit_document LIBRARIES PDFKit CoreGraphics)
+# these include headers of private frameworks
+foreach (name IN ITEMS ConfigurationProfiles:configurationprofiles_constants SkyLight:skylight_plugin_power
+		MobileAsset:mobileasset_constants CacheDelete:cachedelete_copy_purgeable_space CacheDelete:cachedelete_purge_space)
+	string(REPLACE ":" ";" name ${name})
+	list(GET name 0 framework)
+	list(GET name 1 test)
+	foreach (arch IN ITEMS x86_64 i386)
+		if (TARGET ${test}_${arch})
+			target_include_directories(${test}_${arch} PRIVATE ${CMAKE_SOURCE_DIR}/src/private-frameworks/${framework}/include)
+		endif()
+	endforeach()
+endforeach()
 
 # Foundation: tests of the foundation submodule
 foreach (name IN ITEMS nsxpc-custom-transport nsstring-resolve-symlinks-cache)
 	foreach (arch IN ITEMS x86_64 i386)
-		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+		# the transport test declares its instance variables in a class extension: no 32-bit layout
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS OR (arch STREQUAL i386 AND name STREQUAL nsxpc-custom-transport))
 			continue()
 		endif()
 		set(target foundation_${name}_${arch})
