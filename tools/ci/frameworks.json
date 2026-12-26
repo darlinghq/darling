@@ -347,6 +347,7 @@
   "pfw-MobileInstallation": {"dirs": ["src/private-frameworks/MobileInstallation"], "deps": []},
   "pfw-MonitorPanel": {"dirs": ["src/private-frameworks/MonitorPanel"], "deps": []},
   "pfw-Montreal": {"dirs": ["src/private-frameworks/Montreal"], "deps": []},
+  "pfw-NetworkServiceProxy": {"dirs": ["src/private-frameworks/NetworkServiceProxy"], "deps": ["pfw-ProtocolBuffer"]},
   "pfw-NLP": {"dirs": ["src/private-frameworks/NLP"], "deps": []},
   "pfw-NeighborhoodActivityConduit": {"dirs": ["src/private-frameworks/NeighborhoodActivityConduit"], "deps": []},
   "pfw-NetAppsUtilities": {"dirs": ["src/private-frameworks/NetAppsUtilities"], "deps": []},
