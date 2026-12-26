@@ -194,7 +194,7 @@ void Resources::ResourceData::releaseHandle(bool freeMemory)
 
 void Resources::ResourceData::dataChanged()
 {
-	if (!data)
+	if (!data || !*data)
 		return;
 	dataBacking.assign(*data, *data + GetHandleSize(data));
 	// back to the big endian order of the file; data that the flipper of its type does not accept is kept as it is
@@ -309,8 +309,9 @@ void Resources::add(ResType type, ResID id, const char* name, Handle data)
 	rd.id = id;
 	rd.type = type;
 	rd.name = name;
-	rd.attributes = 0;
+	rd.attributes = resChanged;  // to be written by UpdateResFile or CloseResFile
 	rd.parent = this;
+	m_changed = true;
 
 	rd.dataChanged();
 	itType->second.resources.push_back(std::make_unique<ResourceData>(std::move(rd)));
@@ -335,6 +336,7 @@ bool Resources::remove(Handle data)
 
 	itType->second.idMap.erase(removed->id);
 	removed->releaseHandle(false);
+	m_changed = true;
 
 	auto& resources = itType->second.resources;
 	for (size_t i = 0; i < resources.size(); i++)
@@ -427,6 +429,12 @@ OSErr Resources::save()
 
 	try
 	{
+		// A resource marked as changed is written with what its handle holds now
+		for (auto& entry : m_resourceTypes)
+			for (auto& resource : entry.second.resources)
+				if (resource->attributes & resChanged)
+					resource->dataChanged();
+
 		std::vector<ResourceTypeData*> types;
 		size_t resourceCount = 0, nameLength = 0, dataLength = 0;
 
@@ -533,6 +541,10 @@ OSErr Resources::save()
 		if (!ok)
 			return ioErr;
 		m_forkLength = fork.size();
+		for (auto& entry : m_resourceTypes)
+			for (auto& resource : entry.second.resources)
+				resource->attributes &= ~resChanged;
+		m_changed = false;
 		return noErr;
 	}
 	catch (const std::bad_alloc&)

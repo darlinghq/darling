@@ -385,11 +385,13 @@ OSErr FSOpenResourceFile(const FSRef* ref, UniCharCount forkNameLength, const Un
 		// The file becomes the current resource file, as with FSOpenResFile (macOS 10.14.4, i386; test: carbonlib_legacy_calls)
 		if (rv == noErr)
 			UseResFile(*refNum);
+		g_lastError = rv;
 		return rv;
 	}
 	catch (OSErr e)
 	{
 		*refNum = kResFileNotOpened;
+		g_lastError = e;  // macOS 10.14.4: eofErr for an empty fork is in ResError() too
 		return e;
 	}
 }
@@ -793,10 +795,13 @@ OSErr FSCreateResourceFile(const FSRef* parentDir, UniCharCount nameLength, cons
 		err = forkFromName(forkNameLength, forkName, resourceFork);
 	if (err == noErr)
 		err = createNamedFile(parentDir, nameLength, name, whichInfo, catalogInfo, path);
-	if (err == noErr)
+	// An existing file gets the map in the named fork if that fork is empty; dupFNErr only for a fork with something in it
+	// (macOS 10.14.4). createResourceMapInFork says which.
+	struct stat st;
+	if (err == noErr || (err == dupFNErr && ::stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode)))
 	{
-		err = createResourceMapInFork(path.c_str(), resourceFork);
-		err = describeNewFile(path, err, newRef, newSpec);
+		OSErr made = createResourceMapInFork(path.c_str(), resourceFork);
+		err = describeNewFile(path, made == errFSForkExists ? dupFNErr : made, newRef, newSpec);
 	}
 	g_lastError = err;
 	return err;
@@ -1038,17 +1043,21 @@ void CloseResFile(ResFileRefNum refNum)
 
 	if (it != g_resources.end())
 	{
+		// Pending changes are written first (More Macintosh Toolbox, "CloseResFile")
+		OSErr written = noErr;
+		if (it->second->changed() && it->second->openMode() != fsRdPerm)
+			written = it->second->save();
 		delete it->second;
 		g_resources.erase(it);
 		g_chain.erase(std::remove(g_chain.begin(), g_chain.end(), refNum), g_chain.end());
 		if (g_appResFile == refNum)
 			g_appResFile = kResFileNotOpened;
-		g_lastError = noErr;
+		g_lastError = written;
 		clearCaches();
 	}
 	else
 		g_lastError = resFNotFound;
-	if (g_lastError == noErr)
+	if (g_lastError != resFNotFound)
 	{
 		l.unlock();
 		_FSResourceFileClosed(refNum);
@@ -1344,6 +1353,7 @@ void SetResInfo(Handle res, ResID theID, ConstStr255Param name)
 	// Pascal string
 	std::string cname((char*) &name[1], name[0]);
 	data->name = cname;
+	resources->markChanged();
 }
 
 void SetResAttrs(Handle res, ResAttributes attrs)
@@ -1359,6 +1369,7 @@ void SetResAttrs(Handle res, ResAttributes attrs)
 
 	g_lastError = noErr;
 	data->attributes = attrs;
+	data->parent->markChanged();
 }
 
 void GetIndType(ResType* type, ResourceIndex index)
@@ -1738,6 +1749,8 @@ void ChangedResource(Handle res)
 		return; // g_lastError is resNotFound
 
 	data->dataChanged();
+	data->attributes |= resChanged;
+	data->parent->markChanged();
 	g_lastError = noErr;
 }
 
@@ -1811,6 +1824,8 @@ void DetachResource(Handle res)
 	if (!data)
 		return; // g_lastError is resNotFound
 
+	if (data->attributes & resChanged)
+		data->dataChanged();
 	data->releaseHandle(false);
 	g_lastError = noErr;
 }
@@ -1844,6 +1859,8 @@ void ReleaseResource(Handle res)
 	if (!data)
 		return; // g_lastError is resNotFound
 
+	if (data->attributes & resChanged)
+		data->dataChanged();
 	data->releaseHandle(true);
 	g_lastError = noErr;
 }
