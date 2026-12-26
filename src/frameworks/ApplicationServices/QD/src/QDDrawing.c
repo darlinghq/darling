@@ -2138,6 +2138,16 @@ void _QDWindowPortsShownChanged(void)
 	__atomic_add_fetch(&gShownGeneration, 1, __ATOMIC_RELAXED);
 }
 
+// For the Window Manager, before it changes which window shows what (a window is shown, hidden, moved or collapsed): what the program has
+// written into the screen until now belongs to the windows that are there now, not to the one that comes in front of them.
+void _QDWindowPortsTakeScreenWrites(void)
+{
+	CGDirectDisplayID display = CGMainDisplayID();
+
+	if (QDWindowPortsAreScreenMemory())
+		_CGSDisplayCollectFramebufferDamage(display, CGRectMake(0, 0, CGDisplayPixelsWide(display), CGDisplayPixelsHigh(display)));
+}
+
 // Copies the pixels of the port in `area` (global coordinates, inside the display) that the window shows into the screen's memory
 static void composePort(struct QDPort *p, const Rect *area, char *screen, size_t screenRowBytes, size_t depth)
 {

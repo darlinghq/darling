@@ -157,6 +157,32 @@ int main(void)
 		DisposeWindow(fresh);
 	}
 
+	// 6. what the program wrote into the screen before a window comes in front there stays with the window it was written in (the case of a
+	// 68k program, whose windows' portBits is the screen)
+	void (*bitsAreScreen)(Boolean) = (void (*)(Boolean)) dlsym(RTLD_DEFAULT, "_QDSetPortBitsAreScreen");
+	expect("_QDSetPortBitsAreScreen is served", bitsAreScreen != NULL);
+	if (bitsAreScreen != NULL)
+		bitsAreScreen(true);
+	static const unsigned char third[] = "\005cover";
+	Rect over = { 100, 100, 140, 160 };
+	WindowPtr cover = NewCWindow(NULL, &over, third, false, plainDBox, (WindowPtr) -1, false, 0);
+	expect("6: NewCWindow", cover != NULL);
+	if (cover != NULL) {
+		SetPortWindowPort(window);
+		ForeColor(blackColor);
+		PaintRect(&all);
+		pump(0.3);
+		*screenPixel(main, 40, 30) = 5;
+		ShowWindow(cover);
+		SetPortWindowPort(cover);
+		expect("6: the window that came in front has its background", pixelIs(20, 10, 0));
+		SetPortWindowPort(window);
+		expect("6: the window behind it has the value", pixelIs(40, 30, 5));
+		DisposeWindow(cover);
+	}
+	if (bitsAreScreen != NULL)
+		bitsAreScreen(false);
+
 	DisposeWindow(window);
 	SetDepth(main, 32, 0, 0);
 	request(0);

@@ -80,6 +80,8 @@ extern void _QDPortUsePixels(CGrafPtr port, PixMapHandle pixels);
 extern Boolean _QDFlushDirtyPorts(void);
 // What the windows show changed: QuickDraw composes the screen's memory of a classic program again from them (QDDrawing.c)
 extern void _QDWindowPortsShownChanged(void);
+// ... and before that change, what the program wrote into the screen goes into the windows that show it now
+extern void _QDWindowPortsTakeScreenWrites(void);
 
 // The room that the window's record has for its port (the port record is what QuickDraw says it needs, which
 // _QDPortInitInStorage checks), and where the WindowRecord fields are in it
@@ -110,8 +112,10 @@ struct ClassicWindowFields
 #pragma pack(pop)
 _Static_assert(sizeof(struct ClassicWindowFields) == 48, "a CWindowRecord has 48 bytes after its CGrafPort");
 #define windowsShownChanged() _QDWindowPortsShownChanged()
+#define takeScreenWrites() _QDWindowPortsTakeScreenWrites()
 #else
 #define windowsShownChanged() ((void) 0)
+#define takeScreenWrites() ((void) 0)
 #endif
 
 #define kWindowMagic 0x57494e44 // 'WIND'
@@ -902,6 +906,8 @@ static void windowBoundsChanged(WindowRef window, const Rect* now, UInt32 flags)
 
 	// a window of the window system that shares the screen uncovers what it leaves of the windows behind it (on the classic screen
 	// applyBounds sees to it)
+	if (!window->screen)
+		takeScreenWrites();
 	struct ScreenVisibility* before = !window->screen && sharesScreen(window) ? screenVisibility() : NULL;
 
 	window->content = *now;
@@ -2327,6 +2333,7 @@ void ShowWindow(WindowRef window)
 	takePortSize(window);
 #endif
 
+	takeScreenWrites();
 	struct ScreenVisibility* before = sharesScreen(window) ? screenVisibility() : NULL;
 
 	window->visible = true;
@@ -2382,6 +2389,7 @@ void HideWindow(WindowRef window)
 
 	sendWindowEvent(window, kEventWindowHiding);
 
+	takeScreenWrites();
 	struct ScreenVisibility* before = sharesScreen(window) ? screenVisibility() : NULL;
 
 	window->visible = false;
@@ -2420,6 +2428,7 @@ void SelectWindow(WindowRef window)
 	if (!IsValidWindowPtr(window))
 		return;
 
+	takeScreenWrites();
 	pthread_mutex_lock(&g_lock);
 	struct ScreenVisibility* before = screenVisibilityLocked();
 	unlinkWindow(window);
@@ -2483,6 +2492,7 @@ void BringToFront(WindowRef window)
 	if (!IsValidWindowPtr(window))
 		return;
 
+	takeScreenWrites();
 	pthread_mutex_lock(&g_lock);
 	struct ScreenVisibility* before = screenVisibilityLocked();
 	unlinkWindow(window);
@@ -2498,6 +2508,7 @@ void SendBehind(WindowRef window, WindowRef behindWindow)
 	if (!IsValidWindowPtr(window))
 		return;
 
+	takeScreenWrites();
 	pthread_mutex_lock(&g_lock);
 	struct ScreenVisibility* before = screenVisibilityLocked();
 	unlinkWindow(window);
@@ -2781,6 +2792,7 @@ OSStatus CollapseWindow(WindowRef window, Boolean collapse)
 	if (window->collapsed == (bool) collapse)
 		return noErr;
 
+	takeScreenWrites();
 	struct ScreenVisibility* before = sharesScreen(window) ? screenVisibility() : NULL;
 
 	window->collapsed = collapse;
