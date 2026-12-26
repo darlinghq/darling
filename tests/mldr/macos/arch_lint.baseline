@@ -42,11 +42,38 @@ src/startup/mldr/emu/fex/macos/fex_host.cpp	f.SupportsRCPC = has("hw.optional.ar
 src/startup/mldr/emu/fex/macos/fex_host.cpp	f.SupportsSHA = has("hw.optional.arm.FEAT_SHA1") && has("hw.optional.arm.FEAT_SHA256");
 src/startup/mldr/emu/fex/macos/fex_host.cpp	f.SupportsTSOImm9 = has("hw.optional.arm.FEAT_LRCPC2");
 src/startup/mldr/emu/fex/macos/fex_host.cpp	static_assert(offsetof(__darwin_arm_thread_state64, __sp) == 31 * sizeof(uint64_t), "x0..x30 and sp must be contiguous");
+src/startup/mldr/emu/fex/macos/fex_mem_emu.h	__darwin_arm_neon_state64* ns) {
+src/startup/mldr/emu/fex/macos/fex_mem_emu.h	bool do_wb, uint64_t wb_val, __darwin_arm_thread_state64* ss,
+src/startup/mldr/emu/fex/macos/fex_mem_emu.h	if (!V && size == 2 && opc == 3) { ss->__pc += 4; return EmuResult::kEmulated; } // PRFM
+src/startup/mldr/emu/fex/macos/fex_mem_emu.h	if (!V && size == 2 && opc == 3) { ss->__pc += 4; return EmuResult::kEmulated; } // PRFM reg
+src/startup/mldr/emu/fex/macos/fex_mem_emu.h	if (!V && size == 2 && opc == 3) { ss->__pc += 4; return EmuResult::kEmulated; } // PRFUM
+src/startup/mldr/emu/fex/macos/fex_mem_emu.h	if (r < 31) reinterpret_cast<uint64_t*>(&ss->__x[0])[r] = v;
+src/startup/mldr/emu/fex/macos/fex_mem_emu.h	if (rn < 31) reinterpret_cast<uint64_t*>(&ss->__x[0])[rn] = wb;
+src/startup/mldr/emu/fex/macos/fex_mem_emu.h	if (rn < 31) reinterpret_cast<uint64_t*>(&ss->__x[0])[rn] = wb_val;
+src/startup/mldr/emu/fex/macos/fex_mem_emu.h	if (rn < 31) reinterpret_cast<uint64_t*>(&ss->__x[0])[rn] = wb_val;
+src/startup/mldr/emu/fex/macos/fex_mem_emu.h	inline EmuResult emu_mixed_access(uint32_t insn, __darwin_arm_thread_state64* ss, __darwin_arm_neon_state64* ns) {
+src/startup/mldr/emu/fex/macos/fex_mem_emu.h	inline EmuResult try_atomic_and_tso(uint32_t insn, __darwin_arm_thread_state64* ss) {
+src/startup/mldr/emu/fex/macos/fex_mem_emu.h	inline EmuResult try_pair(uint32_t insn, __darwin_arm_thread_state64* ss, __darwin_arm_neon_state64* ns) {
+src/startup/mldr/emu/fex/macos/fex_mem_emu.h	inline EmuResult try_single(uint32_t insn, __darwin_arm_thread_state64* ss, __darwin_arm_neon_state64* ns) {
+src/startup/mldr/emu/fex/macos/fex_mem_emu.h	inline uint64_t gpr_read(const __darwin_arm_thread_state64* ss, unsigned r, bool r31_is_sp) {
+src/startup/mldr/emu/fex/macos/fex_mem_emu.h	inline void gpr_write(__darwin_arm_thread_state64* ss, unsigned r, uint64_t v) {
+src/startup/mldr/emu/fex/macos/fex_mem_emu.h	inline void simd_read(const __darwin_arm_neon_state64* ns, unsigned rt, void* out, unsigned sz) {
+src/startup/mldr/emu/fex/macos/fex_mem_emu.h	inline void simd_write(__darwin_arm_neon_state64* ns, unsigned rt, const void* in, unsigned sz) {
+src/startup/mldr/emu/fex/macos/fex_mem_emu.h	return reinterpret_cast<const uint64_t*>(&ss->__x[0])[r];
+src/startup/mldr/emu/fex/macos/fex_mem_emu.h	ss->__pc += 4;
+src/startup/mldr/emu/fex/macos/fex_mem_emu.h	ss->__pc += 4;
+src/startup/mldr/emu/fex/macos/fex_mem_emu.h	ss->__pc += 4;
+src/startup/mldr/emu/fex/macos/fex_mem_emu.h	ss->__pc += 4;
+src/startup/mldr/emu/fex/macos/fex_mem_emu.h	ss->__pc += 4;
+src/startup/mldr/emu/fex/macos/fex_mem_emu.h	ss->__pc += 4;
+src/startup/mldr/emu/fex/macos/fex_mem_emu.h	ss->__pc += 4;
+src/startup/mldr/emu/fex/macos/fex_mem_emu.h	ss->__pc += 4;
 src/startup/mldr/emu/fex/macos/mkguest.py	padded = data.ljust((len(data) + 0x3FFF) & ~0x3FFF, b"\0")
 src/startup/mldr/emu/fex/macos/mkguest.py	return (struct.pack(">II", 0xCAFEBABE, len(slices)) + rows).ljust(0x4000, b"\0") + body
 src/startup/mldr/emu/fex/macos/mkguest.py	rows, body, off = b"", b"", 0x4000
+src/startup/mldr/emu/fex/macos/patches/0001-x86_64-guestbase-sandbox.patch	+ const bool Const_16K = A.Offset > -16384 && A.Offset < 16384 && GPRSizeMatchesAddrSize;
+src/startup/mldr/emu/fex/macos/patches/0001-x86_64-guestbase-sandbox.patch	const bool Const_16K = A.Offset > -16384 && A.Offset < 16384 && GPRSizeMatchesAddrSize && Is32Bit;
 src/startup/mldr/emu/fex/macos/run.sh	-DCMAKE_DISABLE_FIND_PACKAGE_unordered_dense=ON -DCMAKE_IGNORE_PREFIX_PATH=/opt/homebrew \
-src/startup/mldr/emu/fex/macos/run.sh	clang -arch arm64 -O1 -Wall -Wextra -Werror -fno-builtin -fno-stack-protector -ffreestanding -I"$MLDR" -I"$REPO/src/startup/mldr" -c "$MLDR/$f.c" -o "$HOST_OUT/$f.o"
 src/startup/mldr/emu/fex/macos/run.sh	grep -q "host arch=arm64 rosetta_translated=0" "$G/err" || check "hello: not native arm64"
 src/startup/mldr/emu/fex/macos/run.sh	grep -q "host arch=arm64 rosetta_translated=0" "$G/err" || check "i386 hello: not native arm64"
 src/startup/mldr/emu/ppc/macos/dolphin-ppc-darwin.patch	+ flags |= MAP_JIT; // macOS only gives executable anonymous memory with MAP_JIT
@@ -114,6 +141,7 @@ src/startup/mldr/macos/dyld-port/unwind_sections.sh	clang -arch arm64 -O2 -fexce
 src/startup/mldr/macos/dyld-port/unwind_sections.sh	printf '#include <mach-o/dyld.h>\nstruct dyld_unwind_sections { int ok; };\n' | clang++ -arch arm64 -std=c++17 -fsyntax-only -nostdinc -nostdinc++ -isystem "$LS/libc/include" -isystem "$RES" -x c++ -
 src/startup/mldr/macos/macho_map.c	"arm64", 0x0100000cu, 6 /* ARM_THREAD_STATE64 */, 68, 32, 0x4000ull,
 src/startup/mldr/macos/machsrv/xpc_dict.h	enum xd_tag { XD_I64 = 0x3000, XD_U64 = 0x4000, XD_STR = 0x9000, XD_UUID = 0xa000, XD_SEND = 0xd000 };
+src/startup/mldr/macos/ppc_mach.c	GUEST_MIN_FIXED_ADDR = 0x4000u,
 tests/mldr/macos/binder_libsys.s	svc #0x80
 tests/mldr/macos/binder_libsys.s	svc #0x80
 tests/mldr/macos/binder_mutate.py	add_cmds(d, b"".join(struct.pack("<II16sQQQQIIII", LC_SEGMENT_64, 72, b"__X%d" % i, end + 0x4000 * i, 0x4000, 0, 0, 3, 3, 0, 0)
@@ -121,6 +149,24 @@ tests/mldr/macos/binder_mutate.py	struct.pack_into("<Q", d, z + 32, 0x4000) # vm
 tests/mldr/macos/binder_run.sh	clang -arch arm64 -O1 -fno-stack-protector -ffreestanding -nostdlib -Wl,-e,_start -Wl,-headerpad,0x1000 \
 tests/mldr/macos/binder_run.sh	clang -arch arm64 -dynamiclib -nostdlib -Wl,-no_fixup_chains -Wl,-headerpad,0x1000 -install_name @rpath/libsys.dylib \
 tests/mldr/macos/driver.c	#if defined(__aarch64__)
+tests/mldr/macos/fex_gdt_bounds.sh	# Mutation: shrink kGdtEntries from 8192 to 32 (kGdtBytes = 16 KiB) so selector 0x4000 hits PROT_NONE guard page.
+tests/mldr/macos/fex_gdt_bounds.sh	# Verifies high/edge GDT/LDT selectors (0x4000, 0x0000, 0x0100, 0x0104, 0xfff8, 0xfffc, 0xffff) resolve to zero base without
+tests/mldr/macos/fex_gdt_bounds.sh	code = b"\x66\xB8" + struct.pack("<H", 0x4000) + op + b"\x0F\x0B"
+tests/mldr/macos/fex_gdt_bounds.sh	echo " ok: i386 selectors (0x4000, 0x0000, 0x0100, 0x0104, 0xfff8, 0xfffc, 0xffff) on ds/es/fs/gs resolved base=0; x86_64 ds/fs=0x4000 raised #GP at rip 0x10004"
+tests/mldr/macos/fex_gdt_bounds.sh	selectors = (0x4000, 0x0000, 0x0100, 0x0104, 0xfff8, 0xfffc, 0xffff)
+tests/mldr/macos/fex_gdt_bounds.sh	{ [ "$rc" = 0 ] && grep -q '^fex_host: host arch=arm64 rosetta_translated=0$' "$SB/i386_gdt.err" && grep -q 'translated_blocks=[1-9]' "$SB/i386_gdt.err"; } || {
+tests/mldr/macos/fex_gdt_bounds.sh	{ [ "$rc" = 70 ] && grep -q '^fex_host: host arch=arm64 rosetta_translated=0$' "$SB/$name.err" && grep -q '^fex_host: guest exception: trap 13 signal 11 si_code 128 at guest rip 0x10004 ' "$SB/$name.err"; } || {
+tests/mldr/macos/fex_harden.sh	[ "$(uname -m)" = "arm64" ] || { echo "FAIL: arm64 host expected"; exit 2; }
+tests/mldr/macos/fex_harden.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror -I"$MLDR" "$OUT/path_unit.c" "$MLDR/guest_sys.c" "$HOST_OUT/gmem.o" -o "$OUT/path_unit"
+tests/mldr/macos/fex_harden.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror -I"$mdir" -c "$mdir/guest_sys.c" -o "$odir/guest_sys.o"
+tests/mldr/macos/fex_harden.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror -fno-builtin -fno-stack-protector -ffreestanding \
+tests/mldr/macos/fex_i386_abi.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror -I"$MLDR" -c "$MLDR/guest_sys.c" -o "$OUT/host/guest_sys.o"
+tests/mldr/macos/fex_i386_abi.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror -fno-builtin -fno-stack-protector -ffreestanding \
+tests/mldr/macos/fex_i386_abi.sh	grep -q "host arch=arm64 rosetta_translated=0" "$OUT/abi32.err" || { echo "FAIL: not native arm64"; exit 4; }
+tests/mldr/macos/fex_i386_mach.sh	[ "$(uname -m)" = "arm64" ] || { echo "FAIL: arm64 host expected"; exit 2; }
+tests/mldr/macos/fex_i386_mach.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror "$OUT/tb_ref.c" -o "$OUT/tb_ref"
+tests/mldr/macos/fex_i386_mach.sh	grep -q '^fex_host: host arch=arm64 rosetta_translated=0$' "$OUT/gst.err" || fail "not native arm64"
+tests/mldr/macos/fex_sandbox.sh	-DCMAKE_DISABLE_FIND_PACKAGE_unordered_dense=ON -DCMAKE_IGNORE_PREFIX_PATH=/opt/homebrew \
 tests/mldr/macos/gmem_test.c	#define FILESZ (6 * 16384 + 5000)
 tests/mldr/macos/gmem_test.c	CHECK(memcmp((void *)pg(16), filebuf + 16384, 8 * P) == 0);
 tests/mldr/macos/gmem_test.c	EQ(gmem_map(pg(0), 4 * P, R, GMEM_MAP_SHARED, fd_rw, 6 * 16384), (long)pg(0));
@@ -141,7 +187,30 @@ tests/mldr/macos/gmem_test.c	int hp = host_prot(BASE + h * 16384ULL);
 tests/mldr/macos/gmem_test.c	munmap(busy, 16384);
 tests/mldr/macos/gmem_test.c	sys_icache_invalidate((void *)pg(0), 8);
 tests/mldr/macos/gmem_test.c	void *busy = mmap((void *)BASE, 16384, PROT_READ, MAP_PRIVATE | MAP_ANON, -1, 0);
+tests/mldr/macos/guest_sys_run.sh	"$PPC_PREFIX/bin/$T-ld" -arch ppc -macosx_version_min 10.6 -e start -pagezero_size 0x4000 -o "$OUT/ppc_neg" "$OUT/ppc_crt.o" "$OUT/ppc_neg.o" "$PL/libSystem.B.dylib"
+tests/mldr/macos/guest_sys_run.sh	[ "$(uname -m)" = "arm64" ] || { echo "FAIL: arm64 host expected"; exit 2; }
+tests/mldr/macos/guest_sys_run.sh	assert(guest_sys_ptr(&gs, 0x4000, 4) == win + 0x4000);
+tests/mldr/macos/guest_sys_run.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror -I"$MLDR" "$OUT/unit.c" "$MLDR/guest_sys.c" "$OUT/gmem.o" -o "$OUT/unit"
+tests/mldr/macos/guest_sys_run.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror -fno-builtin -fno-stack-protector -ffreestanding -I"$MLDR" -c "$MLDR/gmem.c" -o "$OUT/gmem.o"
+tests/mldr/macos/guest_sys_run.sh	filler = "\n".join(f"[0x{0x100000000 + i * 0x10000:016x}-0x{0x100000000 + i * 0x10000 + 0x4000:016x}) r--" for i in range(25)) + "\n"
+tests/mldr/macos/guest_sys_run.sh	open(bad_r, "w").write(reg_txt + f"[0x{w + foreign:016x}-0x{w + foreign + 0x4000:016x}) rw-\n")
+tests/mldr/macos/guest_sys_run.sh	reg_txt += f"[0x{w + foreign:016x}-0x{w + foreign + 0x4000:016x}) ---\n" # PROT_NONE hole allowed
 tests/mldr/macos/host_lookup.c	p = key(p, "type"); *p++ = 0x4000; *p++ = 7; *p++ = 0;
+tests/mldr/macos/i386_cli_corpus.sh	[ "$(uname -m)" = "arm64" ] || { echo "FAIL: arm64 host expected"; exit 2; }
+tests/mldr/macos/i386_cli_corpus.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror "$IG/cli_corpus.c" "$IG/cli_corpus_fs.c" -o "$OUT/g/cli_corpus_ref"
+tests/mldr/macos/i386_cli_corpus.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror -I"$MLDR" -c "$MLDR/guest_sys.c" -o "$OUT/host/guest_sys.o"
+tests/mldr/macos/i386_cli_corpus.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror -fno-builtin -fno-stack-protector -ffreestanding \
+tests/mldr/macos/i386_cli_corpus.sh	grep -q '^fex_host: host arch=arm64 rosetta_translated=0$' "$OUT/corpus_gst.err" || fail "not native arm64"
+tests/mldr/macos/i386_libc.sh	[ "$(uname -m)" = "arm64" ] || { echo "FAIL: arm64 host expected"; exit 2; }
+tests/mldr/macos/i386_libc.sh	clang -arch arm64 -O2 -fno-builtin -Wall -Wextra -Wno-deprecated-declarations "$HERE/i386guest/libc_test.c" -o "$OUT/libc_test_ref"
+tests/mldr/macos/i386_libc.sh	grep -q '^fex_host: host arch=arm64 rosetta_translated=0$' "$OUT/gst.err" || fail "not native arm64"
+tests/mldr/macos/i386_multidylib.sh	[ "$(uname -m)" = "arm64" ] || { echo "FAIL: arm64 host expected"; exit 2; }
+tests/mldr/macos/i386_multidylib.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror "$IG/libdmath.c" "$IG/multidylib_test.c" -o "$OUT/g/multidylib_test_ref"
+tests/mldr/macos/i386_multidylib.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror -I"$mdir" -c "$mdir/guest_sys.c" -o "$OUT/host/guest_sys.o"
+tests/mldr/macos/i386_multidylib.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror -fno-builtin -fno-stack-protector -ffreestanding \
+tests/mldr/macos/i386_multidylib.sh	grep -q '^fex_host: host arch=arm64 rosetta_translated=0$' "$err" || fail "($err): not native arm64"
+tests/mldr/macos/i386guest/abi32.c	r = sc_mmap_fixed(mixed, 0x4000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_FIXED | MAP_ANON, &cf);
+tests/mldr/macos/i386guest/cli_corpus_fs.c	__asm__ __volatile__("svc #0x80\n\tb.cc 1f\n\tneg x0, x0\n1:"
 tests/mldr/macos/i386guest/craft.py	assert o < 0x4000
 tests/mldr/macos/i386guest/run.sh	clang -arch arm64 -O1 -fno-builtin -w -DNARROW -DNO_SCHED_YIELD -Wl,-e,_main "$HERE/../libsystem_bsd.c" -o "$G/bsd_ref"; codesign -s - -f "$G/bsd_ref" 2> /dev/null
 tests/mldr/macos/i386guest/run.sh	grep -q '^fex_host: host arch=arm64 rosetta_translated=0$' "$OUT/o.err" || fail "not native arm64: $(head -1 "$OUT/o.err")"
@@ -224,6 +293,20 @@ tests/mldr/macos/mach_m3.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror "$HERE/r
 tests/mldr/macos/mach_m3.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror -I"$DYLD_DIR/rt" -c "$DYLD_DIR/rt/rt_mach.c" -o "$M3/rt.o"
 tests/mldr/macos/mach_m3.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror -I"$LIBSYS_DIR" "$HERE/mach_m3_probe.c" -o "$M3/mach_m3_probe"
 tests/mldr/macos/mach_m3.sh	clang -arch arm64 -O2 -fno-stack-protector -ffreestanding -fno-builtin -Wall -Werror -nostdlib \
+tests/mldr/macos/mach_m4.sh	CF=(-arch arm64 -O2 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr")
+tests/mldr/macos/mach_m4.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror "$HERE/mach_m4_spawn.c" -o "$M4/mach_m4_spawn"
+tests/mldr/macos/mach_m4.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror -I"$MS" "$HERE/mach_m4_unit.c" \
+tests/mldr/macos/mach_m4.sh	clang -arch arm64 -O2 -fno-stack-protector -ffreestanding -fno-builtin -Wall -Wextra -Werror -nostdlib \
+tests/mldr/macos/mach_m4.sh	clang -arch arm64 -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$M4/macho_map.o" "$M4/gmem.o" "$M4/launch.o" -o "$M4/launch"
+tests/mldr/macos/mach_m5.sh	"$T-ld" -arch ppc -macosx_version_min 10.6 -e start -pagezero_size 0x4000 -o "$M5/g/mach_m5_guest" "$M5/g/crt.o" "$M5/g/mach_m5_guest.o" "$LIB"
+tests/mldr/macos/mach_m5.sh	[ "$(uname -m)" = "arm64" ] || { echo "FAIL: arm64 host expected"; exit 2; }
+tests/mldr/macos/mach_m5.sh	clang -arch arm64 -O2 -Wall -Werror -I"$MS" "$MS/test/echo_service.c" "$MS/machsrv.c" "$MS/xpc_dict.c" "$MS/xpc_lookup.c" "$MS/proxy.c" -o "$M5/echo_service"
+tests/mldr/macos/mach_m5.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror -Wcast-align -Wstrict-aliasing=2 \
+tests/mldr/macos/mach_m5.sh	grep -q '^ppcg_host: host arch=arm64 rosetta_translated=0 ' "$pre.err" || return 1
+tests/mldr/macos/mach_m6.sh	CF=(-arch arm64 -O2 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr")
+tests/mldr/macos/mach_m6.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror -DVCHROOT_HOST_UNIT -I"$LS" \
+tests/mldr/macos/mach_m6.sh	clang -arch arm64 -O2 -fno-stack-protector -ffreestanding -fno-builtin -Wall -Wextra -Werror -nostdlib \
+tests/mldr/macos/mach_m6.sh	clang -arch arm64 -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$M6/macho_map.o" "$M6/gmem.o" "$M6/launch.o" -o "$M6/launch"
 tests/mldr/macos/machsrv_e5_register.c	__asm__ volatile("svc #0x80" : "=r"(x0), "=r"(x1) : "r"(x16) : "memory", "cc");
 tests/mldr/macos/machsrv_e5_register.c	enum { ID_REGISTER = 0x400000cc, ID_CHECK_IN = 0x400000ce, ID_LOOKUP = 0x400000cf, T_DICT = 0xf000, T_U64 = 0x4000, T_STR = 0x9000, T_SEND = 0xd000 };
 tests/mldr/macos/map32_probes.py	("page is 16K for i386", '"i386", 7u, 1 /* i386_THREAD_STATE */, 16, 10, 0x1000ull,', '"i386", 7u, 1 /* i386_THREAD_STATE */, 16, 10, 0x4000ull,'),
@@ -233,10 +316,27 @@ tests/mldr/macos/map32_run.sh	want "bss pages past the file bytes are zero" "pee
 tests/mldr/macos/mutate.py	FAT_OFF = 0x4000 # a multiple of every host page size
 tests/mldr/macos/mutate.py	struct.pack_into("<Q", d, data + 40, (len(d) + 0x100000) & ~0x3FFF)
 tests/mldr/macos/mutate32.py	elif kind == "fat_x64_only": out = fat(bytes(d), 0x4000, len(d), 0x01000007)
+tests/mldr/macos/ppc_cli_corpus.sh	"$T-ld" -arch ppc -macosx_version_min 10.6 -e start -pagezero_size 0x4000 \
+tests/mldr/macos/ppc_cli_corpus.sh	[ "$(uname -m)" = "arm64" ] || { echo "FAIL: arm64 host expected"; exit 2; }
+tests/mldr/macos/ppc_cli_corpus.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror "$PG/cli_corpus.c" "$PG/cli_corpus_fs.c" -o "$OUT/g/cli_corpus_ref"
+tests/mldr/macos/ppc_cli_corpus.sh	grep -q '^ppcg_host: host arch=arm64 rosetta_translated=0 ' "$OUT/corpus_${core}_gst.err" || fail "$core: not native arm64"
+tests/mldr/macos/ppc_libc.sh	"$T-ld" -arch ppc -macosx_version_min 10.6 -e start -pagezero_size 0x4000 \
+tests/mldr/macos/ppc_libc.sh	[ "$(uname -m)" = "arm64" ] || { echo "FAIL: arm64 host expected"; exit 2; }
+tests/mldr/macos/ppc_libc.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror "$PG/libc_test.c" -o "$OUT/g/libc_test_ref"
+tests/mldr/macos/ppc_libc.sh	grep -q '^ppcg_host: host arch=arm64 rosetta_translated=0 ' "$OUT/main_${core}_gst.err" || fail "$core: not native arm64"
+tests/mldr/macos/ppc_mach_unit.c	gr = gmem_map((uint64_t)(win + DATA_AT), 0x4000, GMEM_PROT_READ | GMEM_PROT_WRITE, GMEM_MAP_PRIVATE | GMEM_MAP_ANON, -1, 0);
+tests/mldr/macos/ppc_multidylib.sh	"$T-ld" -arch ppc -macosx_version_min 10.6 -e start -pagezero_size 0x4000 \
+tests/mldr/macos/ppc_multidylib.sh	"$T-ld" -arch ppc -macosx_version_min 10.6 -e start -pagezero_size 0x4000 \
+tests/mldr/macos/ppc_multidylib.sh	"$T-ld" -arch ppc -macosx_version_min 10.6 -e start -pagezero_size 0x4000 \
+tests/mldr/macos/ppc_multidylib.sh	"$T-ld" -arch ppc -macosx_version_min 10.6 -e start -pagezero_size 0x4000 \
+tests/mldr/macos/ppc_multidylib.sh	[ "$(uname -m)" = "arm64" ] || { echo "FAIL: arm64 host expected"; exit 2; }
+tests/mldr/macos/ppc_multidylib.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror "$PG/libdmath.c" "$PG/multidylib_test.c" -o "$OUT/g/multidylib_test_ref"
+tests/mldr/macos/ppc_multidylib.sh	grep -q '^ppcg_host: host arch=arm64 rosetta_translated=0 ' "$err" || fail "$core ($err): not native arm64"
+tests/mldr/macos/ppcguest/cli_corpus_fs.c	__asm__ __volatile__("svc #0x80\n\tb.cc 1f\n\tneg x0, x0\n1:"
+tests/mldr/macos/ppcguest/mach_m5_guest.c	T_DICT = 0xf000u, T_I64 = 0x3000u, T_U64 = 0x4000u, T_STR = 0x9000u, T_SEND = 0xd000u,
 tests/mldr/macos/ppcguest/neg.c	fin("statsize: ok\n", ((b[8] << 8 | b[9]) & 0xf000) == 0x4000 ? 0 : 42);
 tests/mldr/macos/ppcguest/ppcg_host.c	#if defined(__arm64__)
 tests/mldr/macos/ppcguest/ppcg_host.c	const char *arch = "arm64";
-tests/mldr/macos/ppcguest/regions.py	own = {n: (W + a & ~0x3fff, (W + b + 0x3fff) & ~0x3fff) for n, (a, b) in own.items()}
 tests/mldr/macos/ppcguest/run.sh	clang -arch arm64 -O1 -fno-builtin -w "${BSDF[@]}" -Wl,-e,_main "$HERE/../libsystem_bsd.c" -o "$G/bsd_ref"; codesign -s - -f "$G/bsd_ref" 2> /dev/null
 tests/mldr/macos/ppcguest/run.sh	grep -q '^ppcg_host: host arch=arm64 rosetta_translated=0 ' "$OUT/o.err" || fail "$core: not native arm64: $(head -1 "$OUT/o.err")"
 tests/mldr/macos/ppcguest/run.sh	ld -e start -pagezero_size 0x4000 -o "$G/$g" "$G/crt.o" "$G/$g.o" "$LIB"
@@ -262,6 +362,7 @@ tests/mldr/macos/probes/userland/probe.py	cmd = ["clang", "-arch", "arm64", "-O2
 tests/mldr/macos/quirk_exec_mmap.c	int ok = direct == MAP_FAILED && errno == EPERM && ro != MAP_FAILED && mprotect(ro, 0x4000, PROT_READ | PROT_EXEC) == 0;
 tests/mldr/macos/quirk_exec_mmap.c	void *direct = mmap(0, 0x4000, PROT_READ | PROT_EXEC, MAP_PRIVATE, fd, 0);
 tests/mldr/macos/quirk_exec_mmap.c	void *ro = mmap(0, 0x4000, PROT_READ, MAP_PRIVATE, fd, 0);
+tests/mldr/macos/regions.py	own = {n: ((W + a) & ~0x3fff, (W + b + 0x3fff) & ~0x3fff) for n, (a, b) in own.items()}
 tests/mldr/macos/rt_mach_unit.c	/* mach_absolute_time must match host sleep-adjusted uptime (trap -3, not raw cntvct_el0). */
 tests/mldr/macos/run.sh	-Wl,-pagezero_size,0x4000 "$HERE/images.c" -I"$MLDR" -o "$d/imga_other" # foreign slice, never run
 tests/mldr/macos/run.sh	clang -arch arm64 "$HERE/quirk_exec_mmap.c" -o "$d/quirk_exec_mmap"
@@ -271,6 +372,20 @@ tests/mldr/macos/run.sh	if [ "$arch" = "arm64" ]; then
 tests/mldr/macos/run.sh	if [ "$arch" = "arm64" ]; then
 tests/mldr/macos/run.sh	if [ "$arch" = "arm64" ]; then # dynamic exe (kernel rejects static arm64), own entry; libSystem linked only for dyld
 tests/mldr/macos/run.sh	local other="x86_64"; [ "$arch" = "x86_64" ] && other="arm64"
+tests/mldr/macos/x86_64_cli_corpus.sh	[ "$(uname -m)" = "arm64" ] || { echo "FAIL: arm64 host expected"; exit 2; }
+tests/mldr/macos/x86_64_cli_corpus.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror "$CG/cli_corpus.c" "$CG/cli_corpus_fs.c" -o "$OUT/g/cli_corpus_ref"
+tests/mldr/macos/x86_64_cli_corpus.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror -I"$MLDR" -c "$MLDR/guest_sys.c" -o "$OUT/host/guest_sys.o"
+tests/mldr/macos/x86_64_cli_corpus.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror -fno-builtin -fno-stack-protector -ffreestanding \
+tests/mldr/macos/x86_64_cli_corpus.sh	grep -q '^fex_host: host arch=arm64 rosetta_translated=0$' "$err" || fail "($err): not native arm64"
+tests/mldr/macos/x86_64_libc.sh	[ "$(uname -m)" = "arm64" ] || { echo "FAIL: arm64 host expected"; exit 2; }
+tests/mldr/macos/x86_64_libc.sh	clang -arch arm64 -O2 -fno-builtin -Wall -Wextra -Werror -Wno-deprecated-declarations \
+tests/mldr/macos/x86_64_libc.sh	grep -q '^fex_host: host arch=arm64 rosetta_translated=0$' "$OUT/main_gst.err" || fail "not native arm64"
+tests/mldr/macos/x86_64_multidylib.sh	[ "$(uname -m)" = "arm64" ] || { echo "FAIL: arm64 host expected"; exit 2; }
+tests/mldr/macos/x86_64_multidylib.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror "$XG/libdmath64.c" "$XG/libdextra64.c" "$XG/multidylib_main.c" -o "$OUT/g/multidylib_ref"
+tests/mldr/macos/x86_64_multidylib.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror -I"$mdir" -c "$mdir/guest_sys.c" -o "$HOST_OUT/guest_sys.o"
+tests/mldr/macos/x86_64_multidylib.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror -fno-builtin -fno-stack-protector -ffreestanding \
+tests/mldr/macos/x86_64_multidylib.sh	grep -q '^fex_host: host arch=arm64 rosetta_translated=0$' "$err" || fail "($err): not native arm64"
+tests/mldr/macos/x86guest/libc_test.c	__asm__ __volatile__("svc #0x80\n\tb.cc 1f\n\tneg x0, x0\n1:"
 tests/mldr/macos/x86guest/neg.c	char *q = (char *)(((unsigned long)b + 16383) & ~16383ul);
 tests/mldr/macos/x86guest/neg.c	else __asm__ volatile("movl %1, (%0)" ::"r"(p + (is(m, "pnone_cross") ? 0x4000 - 2 : 0x4000)), "r"(x) : "memory");
 tests/mldr/macos/x86guest/neg.c	else if (is(m, "pnone_lock")) __asm__ volatile("lock xaddl %0, (%1)" : "+r"(x) : "r"(p + 0x4000 - 2) : "memory", "cc");
@@ -279,7 +394,8 @@ tests/mldr/macos/x86guest/neg.c	if (is(m, "pnone_load")) __asm__ volatile("movl 
 tests/mldr/macos/x86guest/neg.c	if (mmap(q, 16384, 3, 0x11, fd, 0) != (void *)-1 || *__error() != 13 || q[0] != 7) exit(41);
 tests/mldr/macos/x86guest/probes.py	("harness: misaligned JIT access resumes past the retry", "host", "__ss.__pc = pc + *skip;", "__ss.__pc = pc + 4;"),
 tests/mldr/macos/x86guest/probes.py	("harness: misaligned handler reads GPRs from x1", "host", "&ctx->uc_mcontext->__ss.__x[0]", "&ctx->uc_mcontext->__ss.__x[1]"),
-tests/mldr/macos/x86guest/regions.py	own = {n: (W + a & ~0x3fff, (W + b + 0x3fff) & ~0x3fff) for n, (a, b) in own.items()}
+tests/mldr/macos/x86guest/prot4k.c	unsigned char *m = p + 0x4000;
+tests/mldr/macos/x86guest/prot4k.c	unsigned char *p = (unsigned char *)mmap(0, 0x4000, 3, 0x1002, -1, 0);
 tests/mldr/macos/x86guest/run.sh	clang -arch arm64 -O1 -fno-builtin -w -Wl,-e,_main "$HERE/../libsystem_bsd.c" -o "$G/bsd_ref"
 tests/mldr/macos/x86guest/run.sh	grep -q '^fex_host: host arch=arm64 rosetta_translated=0$' "$OUT/o.err" || fail "not native arm64: $(head -1 "$OUT/o.err")"
 tests/mldr/macos/x86guest/unalign.c	for (b = 0x1000; b <= 0x4000; b += 0x3000) /* 4K and 16K page boundaries */

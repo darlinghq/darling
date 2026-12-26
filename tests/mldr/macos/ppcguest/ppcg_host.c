@@ -209,23 +209,10 @@ static enum emu_ppc_next succeed(struct emu_ppc_cpu *cpu, uint32_t v)
 	return EMU_PPC_CONTINUE;
 }
 
+extern ssize_t __getdirentries64(int fd, void *buf, size_t nbytes, off_t *basep); /* libSystem, any host arch */
 static ssize_t host_getdirentries64(int fd, void *buf, size_t nbytes, off_t *basep)
 {
-#if defined(__arm64__)
-	register long x16 __asm__("x16") = SYS_getdirentries64;
-	register long x0 __asm__("x0") = fd;
-	register long x1 __asm__("x1") = (long)buf;
-	register long x2 __asm__("x2") = (long)nbytes;
-	register long x3 __asm__("x3") = (long)basep;
-	__asm__ __volatile__("svc #0x80\n\tb.cc 1f\n\tneg x0, x0\n1:"
-		: "+r"(x0), "+r"(x1) : "r"(x16), "r"(x2), "r"(x3) : "memory", "cc");
-	if (x0 < 0) { errno = (int)-x0; return -1; }
-	return (ssize_t)x0;
-#else
-	(void)fd; (void)buf; (void)nbytes; (void)basep;
-	errno = ENOSYS;
-	return -1;
-#endif
+	return __getdirentries64(fd, buf, nbytes, basep);
 }
 
 static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
@@ -380,7 +367,7 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 		if (a2 == 0) return fail(cpu, EINVAL);
 		if (!a3 || 8u > WINDOW_SIZE - (uint64_t)a3 || !guest_ok(a3, 8, GMEM_PROT_WRITE)) return fail(cpu, EFAULT);
 		if (!a1 || (uint64_t)a2 > WINDOW_SIZE - (uint64_t)a1 || !guest_ok(a1, a2, GMEM_PROT_WRITE)) return fail(cpu, EFAULT);
-		uint8_t tmp[16384];
+		uint8_t tmp[4 * 4096]; /* getdirentries64 buffer, not a page size */
 		size_t req = a2 > sizeof tmp ? sizeof tmp : a2;
 		off_t pos = 0;
 		n = host_getdirentries64(fd, tmp, req, &pos);
