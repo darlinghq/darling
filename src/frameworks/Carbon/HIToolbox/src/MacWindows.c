@@ -2394,6 +2394,10 @@ void HideWindow(WindowRef window)
 
 	window->visible = false;
 	syncRecord(window);
+	// Only visible windows get update events (Inside Macintosh volume I, Window Manager, CheckUpdate): one that is still queued is
+	// taken back. ShowWindow asks for the whole content to be drawn.
+	if (window->updatePending)
+		cancelWindowUpdate(window);
 	orderWindowSystem(window, kCGSOrderOut);
 	screenUncovered(before);
 	_HIMenuStripsChanged();
