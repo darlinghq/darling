@@ -212,6 +212,13 @@ foreach(check engine sane sane_pack)
 	endif()
 endforeach()
 
+# The 68000 instruction tests of SingleStepTests, whose files tests/mldr/m68k_conform.sh fetches: no ctest entry, as they are
+# not in this repository
+add_executable(mldr_m68k_conform ${M68K_ROOT}/tests/mldr/m68k_conform.c)
+target_include_directories(mldr_m68k_conform PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(mldr_m68k_conform PRIVATE M68K_TEST_WINDOW)
+target_link_libraries(mldr_m68k_conform PRIVATE darling-m68k-elf)
+
 # The trap dispatcher in the stub page (src/frameworks/Carbon/Classic/classic_dispatch.s), run on this engine over an image
 # from the classic image builder.
 if (TARGET classic_image)
