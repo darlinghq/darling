@@ -157,6 +157,7 @@ add_framework(PDFKit
         src/PDFAnnotationCGPDFObject.m
         src/PDFAnnotationPrivateVars.m
         src/PDFAnnotation.m
+        src/PDFAnnotationAppearance.m
         src/PDFActionResetFormPrivateVars.m
         src/PDFActionResetForm.m
         src/PDFRenderingPropertiesPrivate.m

@@ -37,6 +37,17 @@ struct DarlingPDFPageState {
     BOOL hidesAnnotations;
 };
 
+// From the space of a box of this unrotated size, its origin at zero, to the page turned by rotation.
+static inline CGAffineTransform DarlingPDFPageTurn(NSInteger rotation, CGSize size)
+{
+    switch (rotation) {
+        case 90:  return CGAffineTransformMake(0, -1, 1, 0, 0, size.width);
+        case 180: return CGAffineTransformMake(-1, 0, 0, -1, size.width, size.height);
+        case 270: return CGAffineTransformMake(0, 1, -1, 0, size.height, 0);
+        default:  return CGAffineTransformIdentity;
+    }
+}
+
 @interface PDFDocument (PDFKitInternal)
 - (PDFDocumentReader *)_reader;
 // Adds a selection for each match on the page, in the order of the text.
@@ -53,6 +64,8 @@ struct DarlingPDFPageState {
 - (NSUInteger)_pageIndex;
 - (void)_setPageIndex:(NSUInteger)index;
 - (nullable PDFPageText *)_pageText;
+// Over the drawn page, into a box of this unrotated size.
+- (void)_drawAnnotationsWithBox:(PDFDisplayBox)box size:(CGSize)size context:(CGContextRef)context;
 // Of the characters fully inside the rectangle, the one closest to its upper left corner, or with
 // atEnd to its lower right corner; lines come first. NSNotFound when there is none.
 - (NSUInteger)_characterIndexInRect:(CGRect)rect atEnd:(BOOL)atEnd;

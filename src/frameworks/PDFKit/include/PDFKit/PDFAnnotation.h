@@ -18,10 +18,11 @@
 */
 
 #import <PDFKit/PDFKitExport.h>
+#import <PDFKit/PDFPage.h>
 #include <Foundation/Foundation.h>
 #include <CoreGraphics/CoreGraphics.h>
 
-@class NSColor, PDFAction, PDFBorder, PDFDestination, PDFDocumentReader, PDFPage;
+@class NSColor, PDFAction, PDFBorder, PDFDestination, PDFDocumentReader;
 
 typedef NSString * const PDFAnnotationKey;
 typedef NSString * const PDFAnnotationSubtype;
@@ -177,4 +178,10 @@ PDFKIT_EXPORT NSNotificationName const PDFAnnotationPropertiesChangedNotificatio
 @property (nonatomic, readonly) NSURL *URL;
 @property (nonatomic, readonly) NSDictionary *annotationKeyValues;
 - (id)valueForAnnotationKey:(PDFAnnotationKey)key;
+@end
+
+@interface PDFAnnotation (Drawing)
+// In page space relative to the origin of the box. -[PDFPage drawWithBox:toContext:] calls this for
+// each annotation it displays; a subclass may override it.
+- (void)drawWithBox:(PDFDisplayBox)box inContext:(CGContextRef)context;
 @end

@@ -313,17 +313,18 @@ static NSDictionary *annotationValues(CGPDFDictionaryRef dictionary, DarlingPDFR
 }
 
 // /AP /N is a stream, or a dictionary of one for each state, of which /AS names one.
-static BOOL hasNormalAppearance(CGPDFDictionaryRef dictionary)
+static CGPDFStreamRef normalAppearance(CGPDFDictionaryRef dictionary)
 {
     CGPDFDictionaryRef appearances, states;
     CGPDFStreamRef stream;
     const char *state;
     if (!CGPDFDictionaryGetDictionary(dictionary, "AP", &appearances))
-        return NO;
+        return NULL;
     if (CGPDFDictionaryGetStream(appearances, "N", &stream))
-        return YES;
+        return stream;
     return CGPDFDictionaryGetDictionary(appearances, "N", &states)
-        && CGPDFDictionaryGetName(dictionary, "AS", &state) && CGPDFDictionaryGetStream(states, state, &stream);
+        && CGPDFDictionaryGetName(dictionary, "AS", &state) && CGPDFDictionaryGetStream(states, state, &stream)
+        ? stream : NULL;
 }
 
 // The numbers of an array of exactly this many, else NO.
@@ -363,17 +364,6 @@ static id deepCopy(id value, NSUInteger depth)
         return [[value copy] autorelease];
     return value;
 }
-
-struct DarlingPDFAnnotationState {
-    PDFPage *page; // a weak reference: the page keeps its annotations
-    NSDictionary *values;
-    PDFBorder *border;
-    PDFAction *action;
-    // of an annotation read from a file; the reader keeps the document the dictionary is in
-    PDFDocumentReader *reader;
-    CGPDFDictionaryRef dictionary; // until the action has been read from it
-    BOOL hasAppearanceStream;
-};
 
 @implementation PDFAnnotation
 
@@ -425,7 +415,7 @@ struct DarlingPDFAnnotationState {
         _darlingState->reader = [reader retain];
         _darlingState->dictionary = dictionary;
         @try {
-            _darlingState->hasAppearanceStream = hasNormalAppearance(dictionary);
+            _darlingState->appearance = normalAppearance(dictionary);
         } @catch (NSException *exception) {
             NSLog(@"PDFKit: appearance of an annotation not read: %@", exception);
         }
@@ -445,6 +435,11 @@ struct DarlingPDFAnnotationState {
         free(_darlingState);
     }
     [super dealloc];
+}
+
+- (void)_setLeftOut:(BOOL)leftOut
+{
+    _darlingState->leftOut = leftOut;
 }
 
 - (PDFPage *)page
@@ -613,7 +608,7 @@ static NSArray *dashPattern(id value)
 
 - (BOOL)hasAppearanceStream
 {
-    return _darlingState->hasAppearanceStream;
+    return _darlingState->appearance != NULL;
 }
 
 // Read on first use, as it may ask the document for another page. nil when the document is gone first.

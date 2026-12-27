@@ -24,6 +24,7 @@
 #import <PDFKit/PDFSelection.h>
 #import <PDFKit/PDFViewLayout.h>
 #import "PDFViewInternal.h"
+#import "PDFPageInternal.h"
 #import <darling-stub-forwarding.h>
 #import <objc/runtime.h>
 #include <math.h>
@@ -1053,12 +1054,7 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
         return;
     CGSize size = [page boundsForBox:_displayBox].size;
     CGContextSaveGState(ctx);
-    switch (pageRotation90(page)) {
-        case 90:  CGContextConcatCTM(ctx, CGAffineTransformMake(0, -1, 1, 0, 0, size.width)); break;
-        case 180: CGContextConcatCTM(ctx, CGAffineTransformMake(-1, 0, 0, -1, size.width, size.height)); break;
-        case 270: CGContextConcatCTM(ctx, CGAffineTransformMake(0, 1, -1, 0, size.height, 0)); break;
-        default: break;
-    }
+    CGContextConcatCTM(ctx, DarlingPDFPageTurn(pageRotation90(page), size));
     for (PDFSelection *selection in _darlingState->highlighted)
         [selection drawForPage:page withBox:_displayBox active:YES];
     [_currentSelection drawForPage:page withBox:_displayBox active:YES];

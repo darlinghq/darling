@@ -6,6 +6,7 @@
 
 #import <PDFKit/PDFPage.h>
 #import <PDFKit/PDFAnnotation.h>
+#import <AppKit/NSPrintOperation.h>
 #import "PDFAnnotationInternal.h"
 #import "PDFTargetReader.h"
 #import "PDFPageInternal.h"
@@ -14,6 +15,7 @@
 static const size_t maximumAnnotations = 10000;
 static const NSUInteger maximumValuesOfPage = 200000;
 static const NSUInteger maximumBytesOfPage = 16 << 20;
+static const NSTimeInterval maximumSecondsOfPage = 10;
 
 @implementation PDFPage (Annotations)
 
@@ -53,6 +55,44 @@ static const NSUInteger maximumBytesOfPage = 16 << 20;
     if (failure)
         NSLog(@"PDFKit: annotations not fully read: %@", failure);
     return result;
+}
+
+- (void)_drawAnnotationsWithBox:(PDFDisplayBox)box size:(CGSize)size context:(CGContextRef)context
+{
+    if (![self displaysAnnotations])
+        return;
+    CGAffineTransform turn = DarlingPDFPageTurn([self rotation], size);
+    CGRect shown = CGRectApplyAffineTransform(CGRectMake(0, 0, size.width, size.height), turn);
+    // GUESS: the print flag counts during a print operation only; a bitmap is a display
+    BOOL printing = [NSPrintOperation currentOperation] != nil;
+    NSTimeInterval deadline = [[NSProcessInfo processInfo] systemUptime] + maximumSecondsOfPage;
+    BOOL late = NO;
+    for (PDFAnnotation *annotation in [self annotations]) {
+        @autoreleasepool {
+            // each appearance has its own limits, so many of them could still hold up the application
+            if (!late && [[NSProcessInfo processInfo] systemUptime] > deadline) {
+                late = YES;
+                NSLog(@"PDFKit: drawing a page's annotations took too long; the others are left out");
+            }
+            // an override that raises with unmatched saves leaves them, and a surplus restore pops the caller's
+            CGContextSaveGState(context);
+            @try {
+                if (![[annotation type] isEqualToString: @"Popup"]
+                        && (printing ? [annotation shouldPrint] : [annotation shouldDisplay])) {
+                    CGContextClipToRect(context, shown);
+                    CGContextConcatCTM(context, turn);
+                    [annotation _setLeftOut: late];
+                    [annotation drawWithBox: box inContext: context];
+                }
+            } @catch (NSException *exception) {
+                NSLog(@"PDFKit: an annotation not drawn: %@", exception);
+            } @finally {
+                [annotation _setLeftOut: NO];
+                CGContextRestoreGState(context);
+                CGContextBeginPath(context);
+            }
+        }
+    }
 }
 
 - (NSArray<PDFAnnotation *> *)annotations

@@ -415,6 +415,7 @@ static BOOL isWordUnit(NSString *string, NSUInteger index)
     if (context == NULL || [self _isUnreadable])
         return;
 
+    CGSize size;
     @synchronized (_reader) {
         CGRect boxRect = CGPDFPageGetBoxRect(_pageRef, cgBox);
         if (CGRectIsEmpty(boxRect) && cgBox != kCGPDFMediaBox) {
@@ -437,7 +438,10 @@ static BOOL isWordUnit(NSString *string, NSUInteger index)
         CGContextConcatCTM(context, transform);
         CGContextDrawPDFPage(context, _pageRef);
         CGContextRestoreGState(context);
+        size = boxRect.size;
     }
+    // outside the lock: an override may wait for a thread that reads the document
+    [self _drawAnnotationsWithBox: box size: size context: context];
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
