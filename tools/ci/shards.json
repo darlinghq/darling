@@ -249,6 +249,8 @@
   "pfw-CoreUtils": 3,
   "pfw-CrashReporterSupport": 1,
   "pfw-CVNLP": 0,
+  "pfw-DataAccess": 0,
+  "pfw-DataAccessExpress": 0,
   "pfw-DataDetectors": 1,
   "pfw-DataDetectorsCore": 2,
   "pfw-DataDetectorsNaturalLanguage": 3,
