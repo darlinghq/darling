@@ -493,6 +493,18 @@ foreach (entry IN ITEMS
 		"appkit_draw_trailing_spacing|cocotron/tests/appkit-draw-trailing-spacing.m|AppKit|DISPLAY"
 		"appkit_fix_font_sequences|cocotron/tests/appkit-fix-font-sequences.m|Cocoa|DISPLAY"
 		"coretext_emoji_sequences|cocotron/tests/coretext-emoji-sequences.m|Foundation,CoreGraphics,CoreText|"
+		"appkit_popup_cell_perform_click|cocotron/tests/appkit-popup-cell-perform-click.m|AppKit|DISPLAY"
+		"appkit_post_event_to_process|cocotron/tests/appkit-post-event-to-process.m|Foundation,AppKit,ApplicationServices|DISPLAY"
+		"coregraphics_post_event_ended_process|cocotron/tests/coregraphics-post-event-ended-process.c|ApplicationServices|DISPLAY"
+		"appkit_responder_accessibility_actions|cocotron/tests/appkit-responder-accessibility-actions.m|AppKit|DISPLAY"
+		"appkit_accessibility_entry_points|cocotron/tests/appkit-accessibility-entry-points.m|AppKit|DISPLAY"
+		"appkit_window_sharing_type|cocotron/tests/appkit-window-sharing-type.m|Foundation,AppKit,CoreGraphics,CoreFoundation|DISPLAY"
+		"corefoundation_percent_escapes_at_end|corefoundation/tests/percent-escapes-at-end.m|Foundation|"
+		"foundation_nsstring_number_value_bounds|foundation/tests/nsstring-number-value-bounds.m|Foundation|"
+		"foundation_nstask_launch_after_failure|foundation/tests/nstask-launch-after-failure.m|Foundation|"
+		"xnu_f_setnosigpipe_pipe|xnu/darling/tests/f-setnosigpipe-pipe.c||"
+		"libxpc_endpoint_connection_end|libxpc/test/endpoint-connection-end.c||"
+		"objc4_tagged_pointer_class|objc4/tests/tagged-pointer-class.m|Foundation|"
 		"xpc_string_wire|libxpc/test/string-wire.c||")
 	string(REPLACE "|" ";" entry "${entry};")
 	list(GET entry 0 name)
@@ -3622,3 +3634,19 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftCoreMedia AND TARGET swiftCoreText AND
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
 endif()
+
+# CoreMedia H.264 parameter sets, VideoToolbox compression sizes
+darling_guest_test(coremedia_h264_parameter_sets LIBRARIES CoreMedia CoreFoundation)
+darling_guest_test(videotoolbox_compression_sizes LIBRARIES VideoToolbox CoreMedia CoreVideo CoreFoundation)
+
+# UIFoundation: the width of a wrapped line (the source is in tests/)
+foreach (arch IN ITEMS x86_64 i386)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+		continue()
+	endif()
+	set(target uifoundation_wrapped_line_width_${arch})
+	add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../uifoundation-wrapped-line-width.m)
+	target_link_libraries(${target} system objc Foundation AppKit)
+	add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+endforeach()
