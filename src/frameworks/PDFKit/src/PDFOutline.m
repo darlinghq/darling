@@ -24,21 +24,40 @@
 #import <objc/runtime.h>
 #import "PDFOutlineInternal.h"
 
+struct DarlingPDFOutlineState {
+    NSMutableArray *children;
+    PDFOutline *parent; // weak
+    PDFDocument *document; // weak, set on a root only
+    NSString *label;
+    PDFAction *action;
+    BOOL isOpen;
+};
+
 @implementation PDFOutline
+
+- (instancetype)init
+{
+    if ((self = [super init]))
+        _darlingState = calloc(1, sizeof *_darlingState);
+    return self;
+}
 
 - (void)dealloc
 {
-    objc_storeWeak(&_parent, nil);
-    objc_storeWeak(&_document, nil);
-    [_children release];
-    [_label release];
-    [_action release];
+    if (_darlingState) {
+        objc_storeWeak(&_darlingState->parent, nil);
+        objc_storeWeak(&_darlingState->document, nil);
+        [_darlingState->children release];
+        [_darlingState->label release];
+        [_darlingState->action release];
+        free(_darlingState);
+    }
     [super dealloc];
 }
 
 - (PDFOutline *)parent
 {
-    return objc_loadWeak(&_parent);
+    return objc_loadWeak(&_darlingState->parent);
 }
 
 // The root knows the document. insertChild:atIndex: refuses cycles, so the walk ends.
@@ -47,33 +66,33 @@
     PDFOutline *item = self;
     while ([item parent] != nil)
         item = [item parent];
-    return objc_loadWeak(&item->_document);
+    return objc_loadWeak(&item->_darlingState->document);
 }
 
 - (void)_setDocument:(PDFDocument *)document
 {
-    objc_storeWeak(&_document, document);
+    objc_storeWeak(&_darlingState->document, document);
 }
 
 - (NSUInteger)numberOfChildren
 {
-    return [_children count];
+    return [_darlingState->children count];
 }
 
 // Raises past the last child, as documented. Autoreleased, so that a child can be removed and used on.
 - (PDFOutline *)childAtIndex:(NSUInteger)index
 {
-    if (index >= [_children count])
+    if (index >= [_darlingState->children count])
         [NSException raise: NSRangeException format: @"child index %lu out of range %lu",
-            (unsigned long)index, (unsigned long)[_children count]];
-    return [[[_children objectAtIndex: index] retain] autorelease];
+            (unsigned long)index, (unsigned long)[_darlingState->children count]];
+    return [[[_darlingState->children objectAtIndex: index] retain] autorelease];
 }
 
 // GUESS: 0 for the root.
 - (NSUInteger)index
 {
     PDFOutline *parent = [self parent];
-    return parent ? [parent->_children indexOfObjectIdenticalTo: self] : 0;
+    return parent ? [parent->_darlingState->children indexOfObjectIdenticalTo: self] : 0;
 }
 
 // GUESS: a child leaves its old parent first; nil, the item itself and its ancestors are not
@@ -85,7 +104,7 @@
             return;
     if (child == nil)
         return;
-    NSUInteger count = [_children count] - ([child parent] == self ? 1 : 0);
+    NSUInteger count = [_darlingState->children count] - ([child parent] == self ? 1 : 0);
     if (index > count)
         [NSException raise: NSRangeException format: @"child index %lu out of range %lu",
             (unsigned long)index, (unsigned long)count];
@@ -93,10 +112,10 @@
     [child removeFromParent];
     // GUESS: a document's root that goes into a tree is no longer that document's root
     [[child document] setOutlineRoot: nil];
-    if (!_children)
-        _children = [[NSMutableArray alloc] init];
-    [_children insertObject: child atIndex: index];
-    objc_storeWeak(&child->_parent, self);
+    if (!_darlingState->children)
+        _darlingState->children = [[NSMutableArray alloc] init];
+    [_darlingState->children insertObject: child atIndex: index];
+    objc_storeWeak(&child->_darlingState->parent, self);
     [child release];
 }
 
@@ -105,50 +124,51 @@
     PDFOutline *parent = [self parent];
     if (!parent)
         return;
-    objc_storeWeak(&_parent, nil);
-    [parent->_children removeObjectIdenticalTo: self];
+    objc_storeWeak(&_darlingState->parent, nil);
+    [parent->_darlingState->children removeObjectIdenticalTo: self];
 }
 
 - (NSString *)label
 {
-    return _label;
+    return _darlingState->label;
 }
 
 - (void)setLabel:(NSString *)label
 {
     NSString *copy = [label copy];
-    [_label release];
-    _label = copy;
+    [_darlingState->label release];
+    _darlingState->label = copy;
 }
 
 // Documented: YES for the root of a document, NO without children. The set value is kept.
 - (BOOL)isOpen
 {
-    if (objc_loadWeak(&_document) != nil)
+    if (objc_loadWeak(&_darlingState->document) != nil)
         return YES;
-    return _isOpen && [_children count] > 0;
+    return _darlingState->isOpen && [_darlingState->children count] > 0;
 }
 
 - (void)setIsOpen:(BOOL)isOpen
 {
-    _isOpen = isOpen;
+    _darlingState->isOpen = isOpen;
 }
 
 - (PDFAction *)action
 {
-    return _action;
+    return _darlingState->action;
 }
 
 - (void)setAction:(PDFAction *)action
 {
     [action retain];
-    [_action release];
-    _action = action;
+    [_darlingState->action release];
+    _darlingState->action = action;
 }
 
 - (PDFDestination *)destination
 {
-    return [_action isKindOfClass: [PDFActionGoTo class]] ? [(PDFActionGoTo *)_action destination] : nil;
+    PDFAction *action = _darlingState->action;
+    return [action isKindOfClass: [PDFActionGoTo class]] ? [(PDFActionGoTo *)action destination] : nil;
 }
 
 - (void)setDestination:(PDFDestination *)destination
