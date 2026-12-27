@@ -450,10 +450,18 @@ for files that a process still has mapped.
 
 The server stops it after 15 minutes or at 1.5 GiB of memory, and it ends with
 the server. A stopped update leaves no half file behind that a program would
-use; until the next one the programs translate for themselves.
-`DARLING_ARM64_AOT=0` or `DARLING_ARM64_PERSISTENT_CACHE=0` in the environment
-of the first `darling` command, the one that starts the container, turns the job
-off.
+use; until the next one the programs translate for themselves. The server also
+does not start the job with less than 2.5 GiB of available memory.
+
+    sudo defaults write /Library/Preferences/org.darlinghq.translation TranslateSharedCaches -bool false
+
+turns the job off, also while it runs; translations that exist are still used.
+
+The space for translations of shared caches is 256 MiB of code, for each cache
+of its own. One iPhone's worth of records takes up most of it. The blocks that
+were needed last are left out when it is full, and each process translates
+them for itself, as it does without the job. With several runtimes installed each
+has its own files, and a process maps those of the cache it runs with.
 
 The `mldr_aot_update` CTest runs updates with a small made-up cache: when they
 translate and when they do not, stopped updates, failed writes, little free space,
