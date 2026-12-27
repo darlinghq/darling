@@ -13,6 +13,13 @@ APPLEMEDIASERVICESUI_EXPORT NSString * const AMSUIDynamicClientOptionsKeyMarketi
 APPLEMEDIASERVICESUI_EXPORT NSString * const AMSUIEngagementTaskErrorDomain = @"AMSUIEngagementTaskErrorDomain";
 APPLEMEDIASERVICESUI_EXPORT NSString * const AMSUIWebPluginPurchaseContentTypeApp = @"app";
 
+/* GUESS: functions. Rung 4 shows only that they are on executable pages; signatures and results are unknown. */
+#define APPLEMEDIASERVICESUI_STUB_FN(fn) APPLEMEDIASERVICESUI_EXPORT void *fn(void) { return NULL; }
+APPLEMEDIASERVICESUI_STUB_FN(AMSStringFromSize)
+APPLEMEDIASERVICESUI_STUB_FN(AMSUIPaymentRemoteHostInterface)
+APPLEMEDIASERVICESUI_STUB_FN(AMSUIPaymentViewServiceInterface)
+#undef APPLEMEDIASERVICESUI_STUB_FN
+
 static inline void AppleMediaServicesUIForwardInvocation(id receiver, NSInvocation *invocation)
 {
 	int saved_errno = errno;

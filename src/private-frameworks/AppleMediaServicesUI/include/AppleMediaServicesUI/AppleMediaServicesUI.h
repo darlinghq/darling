@@ -15,6 +15,11 @@ APPLEMEDIASERVICESUI_EXPORT extern NSString * const AMSUIDynamicClientOptionsKey
 APPLEMEDIASERVICESUI_EXPORT extern NSString * const AMSUIEngagementTaskErrorDomain;
 APPLEMEDIASERVICESUI_EXPORT extern NSString * const AMSUIWebPluginPurchaseContentTypeApp;
 
+/* GUESS: signatures unknown. */
+APPLEMEDIASERVICESUI_EXPORT void *AMSStringFromSize(void);
+APPLEMEDIASERVICESUI_EXPORT void *AMSUIPaymentRemoteHostInterface(void);
+APPLEMEDIASERVICESUI_EXPORT void *AMSUIPaymentViewServiceInterface(void);
+
 APPLEMEDIASERVICESUI_EXPORT @interface AMSEngagementOfflineBag : NSObject @end
 APPLEMEDIASERVICESUI_EXPORT @interface AMSPaymentVerificationTokenResult : NSObject @end
 APPLEMEDIASERVICESUI_EXPORT @interface AMSUIActionContext : NSObject @end

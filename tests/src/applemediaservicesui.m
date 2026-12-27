@@ -34,11 +34,12 @@ static const char *const kTail = "/AppleMediaServicesUI.framework/Versions/A/App
 static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 / 1.0.0 */
 
 static const char *const kExpectedSyms[] = {
-	"_AMSUIDynamicClientOptionsKeyMarketingItemQueryParams", "_AMSUIEngagementTaskErrorDomain", "_AMSUIWebPluginPurchaseContentTypeApp",
-	"_OBJC_CLASS_$_AMSEngagementOfflineBag", "_OBJC_CLASS_$_AMSPaymentVerificationTokenResult", "_OBJC_CLASS_$_AMSUIAccountMessageAppearance",
-	"_OBJC_CLASS_$_AMSUIAccountMessageViewController", "_OBJC_CLASS_$_AMSUIActionContext", "_OBJC_CLASS_$_AMSUIActionRunner",
-	"_OBJC_CLASS_$_AMSUIAddFundsViewController", "_OBJC_CLASS_$_AMSUIAlertDialogTask", "_OBJC_CLASS_$_AMSUIAlertDialogWithInfoViewFactory",
-	"_OBJC_CLASS_$_AMSUIAppearance", "_OBJC_CLASS_$_AMSUIAssetLoader", "_OBJC_CLASS_$_AMSUIAuthenticateTask", "_OBJC_CLASS_$_AMSUIBannerAppearance",
+	"_AMSStringFromSize", "_AMSUIDynamicClientOptionsKeyMarketingItemQueryParams", "_AMSUIEngagementTaskErrorDomain", "_AMSUIPaymentRemoteHostInterface",
+	"_AMSUIPaymentViewServiceInterface", "_AMSUIWebPluginPurchaseContentTypeApp", "_OBJC_CLASS_$_AMSEngagementOfflineBag",
+	"_OBJC_CLASS_$_AMSPaymentVerificationTokenResult", "_OBJC_CLASS_$_AMSUIAccountMessageAppearance", "_OBJC_CLASS_$_AMSUIAccountMessageViewController",
+	"_OBJC_CLASS_$_AMSUIActionContext", "_OBJC_CLASS_$_AMSUIActionRunner", "_OBJC_CLASS_$_AMSUIAddFundsViewController",
+	"_OBJC_CLASS_$_AMSUIAlertDialogTask", "_OBJC_CLASS_$_AMSUIAlertDialogWithInfoViewFactory", "_OBJC_CLASS_$_AMSUIAppearance",
+	"_OBJC_CLASS_$_AMSUIAssetLoader", "_OBJC_CLASS_$_AMSUIAuthenticateTask", "_OBJC_CLASS_$_AMSUIBannerAppearance",
 	"_OBJC_CLASS_$_AMSUIBannerMessageViewController", "_OBJC_CLASS_$_AMSUIBaseMessageViewController", "_OBJC_CLASS_$_AMSUIBubbleTipAppearance",
 	"_OBJC_CLASS_$_AMSUIBubbleTipInlineAnchorInfo", "_OBJC_CLASS_$_AMSUIBubbleTipViewController", "_OBJC_CLASS_$_AMSUIBundleViewController",
 	"_OBJC_CLASS_$_AMSUICGRectHelper", "_OBJC_CLASS_$_AMSUICodeRedeemerViewController", "_OBJC_CLASS_$_AMSUICommonBarButtonItem",
@@ -93,9 +94,14 @@ static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
 	{"AMSUIEngagementTaskErrorDomain", "AMSUIEngagementTaskErrorDomain"}, {"AMSUIWebPluginPurchaseContentTypeApp", "app"},
 };
 
+static const char *const kFunctions[] = {
+	"AMSStringFromSize", "AMSUIPaymentRemoteHostInterface", "AMSUIPaymentViewServiceInterface",
+};
+
 enum {
 	kExpectedCount = (int)(sizeof(kExpectedSyms) / sizeof(kExpectedSyms[0])),
 	kStringCount = (int)(sizeof(kExpectedStrings) / sizeof(kExpectedStrings[0])),
+	kFunctionCount = (int)(sizeof(kFunctions) / sizeof(kFunctions[0])),
 	kClassCount = 74,
 };
 
@@ -427,6 +433,11 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
+		for (int i = 0; i < kFunctionCount; ++i) {
+			void *(*fn)(void) = (void *(*)(void))dlsym(h, kFunctions[i]);
+			f += check_sym_owner((void *)fn, hdr, kFunctions[i]);
+			if (fn && fn()) { fprintf(stderr, "FAIL %s returned a value\n", kFunctions[i]); ++f; }
+		}
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {
 			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;
