@@ -203,6 +203,7 @@ static void forwardEventToPort(mach_port_t port, xpc_connection_t peer, xpc_obje
 		}
 	}
 	if (reply != NULL) {
+		xpc_dictionary_set_data(reply, LSD_KEY_AUDIT_TOKEN, "", 0);
 		xpc_dictionary_set_int64(reply, LSD_KEY_ERR, err);
 		xpc_connection_send_message(peer, reply);
 		xpc_release(reply);
@@ -308,6 +309,7 @@ static void openBridge(xpc_object_t endpoint, mach_port_t* outPort)
 
 			xpc_object_t request = xpc_dictionary_create(NULL, NULL, 0);
 			xpc_dictionary_set_data(request, LSD_KEY_EVENT, CFDataGetBytePtr(event), CFDataGetLength(event));
+			xpc_dictionary_set_data(request, LSD_KEY_AUDIT_TOKEN, "", 0);
 			CFRelease(dictionary);
 			xpc_connection_send_message_with_reply(connection, request, g_machQueue, ^(xpc_object_t reply) {
 				if (replyPort == MACH_PORT_NULL)
@@ -347,7 +349,9 @@ static void handleRequest(mach_msg_header_t* message)
 	}
 
 	@autoreleasepool {
-		NSString* op = [(NSDictionary*) dictionary objectForKey:@LSD_KEY_OP];
+		id op = [(NSDictionary*) dictionary objectForKey:@LSD_KEY_OP];
+		if (![op isKindOfClass:[NSString class]])
+			op = nil; // any process can send any property list
 		Boolean isCheckIn = [op isEqualToString:@LSD_OP_AE_CHECKIN];
 		Boolean isLookup = [op isEqualToString:@LSD_OP_AE_LOOKUP];
 		xpc_object_t request = createXPCDictionary(dictionary);
