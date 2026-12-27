@@ -16,7 +16,7 @@ cleanup() { for p in $PIDS; do kill -9 "$p" 2>/dev/null || true; done; }
 trap cleanup EXIT
 alive() { kill -0 "$1" 2>/dev/null; }
 wait_gone() { local i; for i in $(seq 1 "$2"); do alive "$1" || return 0; sleep 0.2; done; return 1; }
-bound45() { perl -e 'alarm 45; exec @ARGV' -- "$@"; }
+bound60() { perl -e 'alarm 60; exec @ARGV' -- "$@"; } # an isolated client waits 2 x 10 s
 
 "$MS/build.sh" "$MS" "$MO/real" >"$MO/real.build" 2>&1 || { cat "$MO/real.build"; exit 2; }
 MACHSRV="$MO/real/machsrv"
@@ -72,7 +72,7 @@ echo "  ok: sibling client/server rendezvous passed in raw and fallback modes"
 
 echo "== 2. posix_spawn inheritance matrix (plain, attr, fork, isolated dummy)"
 rc=0
-bound45 "$MACHSRV" --allowlist "$MS/allowlist.txt" \
+bound60 "$MACHSRV" --allowlist "$MS/allowlist.txt" \
 	--run "$M4/mach_m4_spawn" darling.m4.spawn "$M4/launch" "$R" "$M4/dyld" "$R/app/m4_guest" \
 	--also "$M4/launch" --root "$R" "$M4/dyld" "$R/app/m4_guest" server darling.m4.spawn 3 \
 	>"$M4/t2.out" 2>"$M4/t2.err" || rc=$?
@@ -180,9 +180,9 @@ mut_ms() { # NAME FILE SED -> sets $MBIN
 
 mut_ms no_specialport machsrv.c 's/int rc = posix_spawnattr_setspecialport_np(&at, s->service, TASK_BOOTSTRAP_PORT);/int rc = 0; (void)s;/'
 # Use lookup-only isolated mode (never sends bootstrap_register to real launchd).
-bound "$MACHSRV" --allowlist "$MS/allowlist.txt" --run "$M4/launch" --root "$R" "$M4/dyld" "$R/app/m4_guest" isolated darling.m4.mut_nsp >"$M4/m_nsp_ok.out" 2>"$M4/m_nsp_ok.err"
+bound60 "$MACHSRV" --allowlist "$MS/allowlist.txt" --run "$M4/launch" --root "$R" "$M4/dyld" "$R/app/m4_guest" isolated darling.m4.mut_nsp >"$M4/m_nsp_ok.out" 2>"$M4/m_nsp_ok.err"
 nsp_rc=0
-bound "$MBIN" --allowlist "$MS/allowlist.txt" --run "$M4/launch" --root "$R" "$M4/dyld" "$R/app/m4_guest" isolated darling.m4.mut_nsp >"$M4/m_nsp.out" 2>"$M4/m_nsp.err" || nsp_rc=$?
+bound60 "$MBIN" --allowlist "$MS/allowlist.txt" --run "$M4/launch" --root "$R" "$M4/dyld" "$R/app/m4_guest" isolated darling.m4.mut_nsp >"$M4/m_nsp.out" 2>"$M4/m_nsp.err" || nsp_rc=$?
 [ "$nsp_rc" != 0 ] && grep -qx 'iso_denied_nonzero=0x0000000000000001' "$M4/m_nsp.out" || { echo "FAIL: no_specialport survived (rc=$nsp_rc)"; cat "$M4/m_nsp.out" "$M4/m_nsp.err"; exit 6; }
 echo "  ok: mutation 'no_specialport' caught (lookup reached real launchd, zero register sent)"
 

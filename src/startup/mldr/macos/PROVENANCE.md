@@ -674,8 +674,10 @@ Clean-room as in M0: public SDK headers and black-box observation only; no xnu, 
 | register descriptor order (service port 0, domain port 1) | observed: descriptor 1 is the receiving port, the client's bootstrap port; the other of the two is the service port | row E4 (`domdesc=1`) |
 | `bootstrap_register2` | not in the public header; never called | n/a |
 
-No register or check_in reached the real launchd: the client's bootstrap port was ours. Replies to register and check_in are NOT
-observed (answering them for real changes launchd state): they are ours, arbitrary and unverified, and a test that passes proves
+The requests above were observed with our own port as the client's bootstrap port, so none of them reached the real launchd. A review
+probe (2026-12-27) later sent check_in to the real launchd from a guest and from a host build, for an unknown name and for
+`com.apple.system.notification_center`; both returned 0. The automated tests do not send check_in there. The reply layouts of
+register and check_in are not observed (the probe recorded only the result): ours are arbitrary, and a test that passes proves
 self-consistency only, never a match with launchd.
 
 Register and check_in handling (`machsrv.c`, `xpc_lookup.c`; unit test `tests/mldr/macos/machsrv_table_unit.c`):

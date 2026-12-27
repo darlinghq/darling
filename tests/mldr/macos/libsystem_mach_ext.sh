@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Release -O2 guest test for the 9 Mach APIs in private libSystem.B.dylib (raw and launcher
 # fallback modes), plus 36 strict mutation probes. Then mach_msg under signals, compared with the host's libSystem
-# (mach_restart_guest.c), with 7 more probes.
+# (mach_restart_guest.c), and the release of unexpected bootstrap replies (libsystem_bootstrap_reply.c), with 15 more probes.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -61,7 +61,7 @@ clang -arch arm64 -O2 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding 
 	-L"$LS_OUT/tbd" -lSystem "$HERE/libsystem_mach_ext.c" -o "$R/app/mach_ext"
 codesign -s - -f "$R/app/mach_ext" 2> /dev/null
 GF=(-O2 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding -fno-builtin -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -Wl,-bind_at_load)
-for g in mach_restart_guest:restart; do
+for g in mach_restart_guest:restart libsystem_bootstrap_reply:reply; do
 	clang -arch arm64 "${GF[@]}" -L"$LS_OUT/tbd" -lSystem -I"$HERE" "$HERE/${g%:*}.c" -o "$R/app/${g#*:}" # arch-lint: guest
 	codesign -s - -f "$R/app/${g#*:}" 2> /dev/null
 done
@@ -133,6 +133,10 @@ for l in rcv_signals=0x0000000000000005 send_copies=0x0000000000000001 send_intr
 	rcv_intr_kr=0x0000000010004005 timeout_kr=0x0000000010004003 timeout_signals=0x0000000000000001 rpc_signals=0x0000000000000005 rpc_sent_again=0x0000000000000000 mig_signalled=0x0000000000000001; do
 	grep -qxF "$l" "$TM/restart_host.out" || { echo "FAIL: host run lacks $l" >&2; cat "$TM/restart_host.out" >&2; exit 4; }
 done
+REPLY_EXPECT=()
+for k in wrong_id plain two short once receive ool register checkin_send null_name dead_name; do REPLY_EXPECT+=("${k}_kr=5" "${k}_refs=1"); done
+REPLY_EXPECT+=(once_released=1 receive_released=1 large_kr=10004004 large_refs=1 checkin_kr=0 checkin_receive_right=1 checkin_refs=1 good_kr=0 good_name=1 good_refs=1 late_kr=0 late_name=1 late_refs=1)
+reply_line() { printf '%s=0x%016x' "${1%%=*}" "0x${1#*=}"; }
 for mode in raw fallback; do
 	run_mode "$LS_OUT/libSystem.B.dylib" "$mode" "restart_$mode" restart
 	[ "$rc" = 0 ] && same_as_host "$TM/restart_$mode.out" >&2 ||
@@ -147,6 +151,13 @@ for mode in raw fallback; do
 		done
 		echo "  ok: restarted sends made one header right of each kind"
 	fi
+	run_mode "$LS_OUT/libSystem.B.dylib" "$mode" "reply_$mode" reply
+	[ "$rc" = 0 ] || { echo "FAIL: reply $mode rc=$rc" >&2; cat "$TM/reply_$mode.out" "$TM/reply_$mode.err" >&2; exit 4; }
+	for kv in "${REPLY_EXPECT[@]}"; do
+		grep -qxF "$(reply_line "$kv")" "$TM/reply_$mode.out" ||
+			{ echo "FAIL: reply $mode lacks $kv" >&2; cat "$TM/reply_$mode.out" >&2; exit 4; }
+	done
+	echo "  ok: unexpected bootstrap replies, $mode mode: ${#REPLY_EXPECT[@]} checks"
 done
 echo "== mutation probes (36 total)"
 # build_mutant NAME NEEDLE REPL FILE: the dylib with that one edit, in $mout
@@ -296,7 +307,7 @@ mutate_ls bootstrap_self_uncached raw 'mach_port_mod_refs(libsystem_self_port(),
 mutate_ls srp_self_uncached raw $'	mach_port_t self = libsystem_self_port();\n	switch (rights) {' $'	mach_port_t self = mach_task_self();\n	switch (rights) {' 'self_refs_ok=0'
 mutate_ls thread_port_unreleased raw '	if (mp) mach_port_deallocate(libsystem_self_port(), mp);' '	(void)mp;' 'thread_refs_ok=0' libsystem_thread.c
 
-echo "== mutation probes of the check above (7 total)"
+echo "== mutation probes of the two checks above (15 total)"
 # mutate_msg NAME APP NEEDLE REPL KEY FILE: the guest must report KEY wrong; a hang (the alarm, 142) is not a catch
 mutate_msg() {
 	local name="$1" app="$2" needle="$3" repl="$4" key="$5" file="$6" mout good
@@ -314,5 +325,18 @@ mutate_msg send_original_header restart 'do kr = mach_msg2_trap(m, o, send_size,
 mutate_msg rcv_repeat_no_timeout restart 'o & ~(mach_u64)MACH_OPT_SEND, 0,' 'o & ~(mach_u64)(MACH_OPT_SEND | MACH_OPT_RCV_TIMEOUT), 0,' timeout_kr mach_msg.h
 mutate_msg send_intr_ignored restart ' && !(option & MACH_OPT_SEND_INTERRUPT)' '' send_intr_kr mach_msg.h
 mutate_msg rcv_intr_ignored restart ' && !(option & MACH_OPT_RCV_INTERRUPT)' '' rcv_intr_kr mach_msg.h
+mutate_msg reply_not_released reply $'	mach_msg_destroy(h);\n' '' wrong_id_refs libsystem_bootstrap.c
+# without the type check an array of ports is handed out as a port, and its cut address kills the guest when it is released
+build_mutant reply_any_descriptor ' || m[9] >> 24 != PORT_DESCRIPTOR' '' libsystem_bootstrap.c
+run_mode "$mout/libSystem.B.dylib" raw mut_reply_any_descriptor reply
+[ "$rc" = 139 ] && grep -q '^receive_released=' "$TM/mut_reply_any_descriptor.out" && ! grep -q '^ool_kr=' "$TM/mut_reply_any_descriptor.out" ||
+	{ echo "FAIL: mutation reply_any_descriptor: rc=$rc, wanted a crash in the port-array case" >&2; cat "$TM/mut_reply_any_descriptor.out" "$TM/mut_reply_any_descriptor.err" >&2; exit 6; }
+echo "  ok: mutation 'reply_any_descriptor' caught (crash in the port-array case)"
+mutate_msg reply_any_right reply ' || ((m[9] >> 16) & 0xff) != right' ' || !right' once_kr libsystem_bootstrap.c
+mutate_msg reply_checkin_wants_send reply 'id == CHECKIN_ID ? PORT_RECEIVE : PORT_SEND' 'id ? PORT_SEND : PORT_RECEIVE' checkin_kr libsystem_bootstrap.c
+mutate_msg reply_null_name reply '!m[7] || ' '' null_name_kr libsystem_bootstrap.c
+mutate_msg reply_dead_name reply ' || m[7] == ~0u' '' dead_name_kr libsystem_bootstrap.c
+mutate_msg reply_short_wait reply 'TIMEOUT_MS = 10000' 'TIMEOUT_MS = 3000' late_kr libsystem_bootstrap.c
+mutate_msg reply_name_released reply $'		m[7] = 0;\n' '' good_refs libsystem_bootstrap.c
 
 echo "libsystem_mach_ext OK"
