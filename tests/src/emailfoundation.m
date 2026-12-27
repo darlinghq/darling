@@ -503,6 +503,15 @@ int main(void)
 		NSURL *home = EFNonContainerizedHomeDirectory();
 		if (![home isKindOfClass:NSURL.class] || !home.isFileURL || ![home.path isEqual:NSHomeDirectory()]) { fprintf(stderr, "FAIL home directory\n"); ++f; }
 		if (_EFLocalizedString(a) != a || _EFLocalizedStringFromTable(a) != a) { fprintf(stderr, "FAIL localized string\n"); ++f; }
+		BOOL (^isA)(id) = ^BOOL(id object) { return [object isEqual:@"a"]; };
+		array = [NSMutableArray arrayWithObjects:@"a", @"b", nil];
+		NSMutableSet *set = [NSMutableSet setWithArray:array];
+		if ([array ef_all:isA] || ![@[@"a", @"a"] ef_all:isA] || ![@[] ef_all:isA] || ![array ef_any:isA] || [@[@"b"] ef_any:isA] || [@[] ef_any:isA]
+			|| ![[array ef_filter:isA] isEqual:@[@"a"]] || ![[set ef_filter:isA] isEqual:[NSSet setWithObject:@"a"]]
+			|| ![[array ef_compactMap:^id(id object) { return isA(object) ? @1 : nil; }] isEqual:@[@1]]) { fprintf(stderr, "FAIL tests of collections\n"); ++f; }
+		[array ef_addOptionalObject:nil]; [array ef_addOptionalObject:@"b"]; [set ef_removeObjectsInArray:@[@"a", @"c"]];
+		if (![array isEqual:(@[@"a", @"b", @"b"])] || ![set isEqual:[NSSet setWithObject:@"b"]]) { fprintf(stderr, "FAIL changes of collections\n"); ++f; }
+		if (EFIsNotNull(nil) || EFIsNotNull(NSNull.null) || !EFIsNotNull(a) || !EFIsNull(nil) || !EFIsNull(NSNull.null) || EFIsNull(a)) { fprintf(stderr, "FAIL null blocks\n"); ++f; }
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {
 			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;

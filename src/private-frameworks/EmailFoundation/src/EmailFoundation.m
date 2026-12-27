@@ -111,8 +111,8 @@ NSString *_EFLocalizedString(NSString *key) { return key; }
 NSString *_EFLocalizedStringFromTable(NSString *key) { return key; }
 
 /* Rung 4: blocks, by a guest probe. GUESS: their signatures and results (see PROVENANCE.md). */
-EMAILFOUNDATION_EXPORT id (^const EFIsNotNull)(void) = ^id { return nil; };
-EMAILFOUNDATION_EXPORT id (^const EFIsNull)(void) = ^id { return nil; };
+BOOL (^const EFIsNotNull)(id) = ^BOOL(id object) { return object && object != NSNull.null; };
+BOOL (^const EFIsNull)(id) = ^BOOL(id object) { return !object || object == NSNull.null; };
 
 static inline void EmailFoundationForwardInvocation(id receiver, NSInvocation *invocation)
 {
@@ -271,12 +271,57 @@ EMAILFOUNDATION_FWD_CLASS(_EFSamplingObservable)
 
 #undef EMAILFOUNDATION_FWD_CLASS
 
-@implementation NSMutableArray (EmailFoundationAdditions)
 // GUESS: PROVENANCE.md says why.
+@implementation NSArray (EmailFoundationAdditions)
+- (BOOL)ef_all:(BOOL (^)(id object))test
+{
+	for (id object in self) if (!test(object)) return NO;
+	return YES;
+}
+- (BOOL)ef_any:(BOOL (^)(id object))test
+{
+	for (id object in self) if (test(object)) return YES;
+	return NO;
+}
+- (NSArray *)ef_filter:(BOOL (^)(id object))test
+{
+	NSMutableArray *result = [NSMutableArray array];
+	for (id object in self) if (test(object)) [result addObject:object];
+	return result;
+}
+- (NSArray *)ef_compactMap:(id (^)(id object))map
+{
+	NSMutableArray *result = [NSMutableArray array];
+	for (id object in self) [result ef_addOptionalObject:map(object)];
+	return result;
+}
+@end
+
+@implementation NSMutableArray (EmailFoundationAdditions)
 - (BOOL)ef_addObjectIfAbsent:(id)object
 {
 	if ([self containsObject:object]) return NO;
 	[self addObject:object];
 	return YES;
+}
+- (void)ef_addOptionalObject:(id)object
+{
+	if (object) [self addObject:object];
+}
+@end
+
+@implementation NSSet (EmailFoundationAdditions)
+- (NSSet *)ef_filter:(BOOL (^)(id object))test
+{
+	NSMutableSet *result = [NSMutableSet set];
+	for (id object in self) if (test(object)) [result addObject:object];
+	return result;
+}
+@end
+
+@implementation NSMutableSet (EmailFoundationAdditions)
+- (void)ef_removeObjectsInArray:(NSArray *)array
+{
+	for (id object in array) [self removeObject:object];
 }
 @end

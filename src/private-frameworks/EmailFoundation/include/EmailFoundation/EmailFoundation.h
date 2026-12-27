@@ -108,8 +108,8 @@ EMAILFOUNDATION_EXPORT void *test_setUse32BitMurmurHash3(void);
 EMAILFOUNDATION_EXPORT void *test_unsetUse32BitMurmurHash3(void);
 
 /* Rung 4: blocks, by a guest probe. GUESS: their signatures and results (see PROVENANCE.md). */
-EMAILFOUNDATION_EXPORT extern id (^const EFIsNotNull)(void);
-EMAILFOUNDATION_EXPORT extern id (^const EFIsNull)(void);
+EMAILFOUNDATION_EXPORT extern BOOL (^const EFIsNotNull)(id object);
+EMAILFOUNDATION_EXPORT extern BOOL (^const EFIsNull)(id object);
 
 EMAILFOUNDATION_EXPORT @interface EFAutoBugCaptureReporter : NSObject @end
 EMAILFOUNDATION_EXPORT @interface EFBloomFilter : NSObject @end
@@ -245,8 +245,24 @@ EMAILFOUNDATION_EXPORT @interface _EFSQLInt64Binding : EFSQLBinding @end
 EMAILFOUNDATION_EXPORT @interface _EFSQLStringBinding : EFSQLBinding @end
 EMAILFOUNDATION_EXPORT @interface _EFSamplingObservable : EFObservable @end
 
+@interface NSArray (EmailFoundationAdditions)
+- (BOOL)ef_all:(BOOL (^)(id object))test;
+- (BOOL)ef_any:(BOOL (^)(id object))test;
+- (NSArray *)ef_filter:(BOOL (^)(id object))test;
+- (NSArray *)ef_compactMap:(id (^)(id object))map;
+@end
+
 @interface NSMutableArray (EmailFoundationAdditions)
 - (BOOL)ef_addObjectIfAbsent:(id)object;
+- (void)ef_addOptionalObject:(id)object;
+@end
+
+@interface NSSet (EmailFoundationAdditions)
+- (NSSet *)ef_filter:(BOOL (^)(id object))test;
+@end
+
+@interface NSMutableSet (EmailFoundationAdditions)
+- (void)ef_removeObjectsInArray:(NSArray *)array;
 @end
 
 #endif
