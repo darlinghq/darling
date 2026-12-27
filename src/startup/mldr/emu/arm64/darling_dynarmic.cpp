@@ -1451,6 +1451,29 @@ int darling_emu_arm64_shared_cache_record_name(const darling_emu_arm64_image* im
 	return rest > 0 && static_cast<size_t>(rest) < size - n ? static_cast<int>(n) + rest : -1;
 }
 
+void darling_emu_arm64_shared_cache_remember_file(darling_emu_arm64_process* process, const darling_emu_arm64_image* image,
+	int fd)
+{
+	char name[64], path[PATH_MAX], known[PATH_MAX];
+	if (!process || !image || !process->aot || process->aot->shared_directory.empty() ||
+		darling_emu_arm64_shared_cache_record_name(image, name, sizeof(name)) <= 0)
+		return;
+	const ssize_t length = readlink(("/proc/self/fd/" + std::to_string(fd)).c_str(), path, sizeof(path) - 1);
+	if (length <= 0 || length >= static_cast<ssize_t>(sizeof(path)) - 1 || path[0] != '/')
+		return;
+	path[length] = 0;
+	const std::string base = process->aot->shared_directory + "/" + std::string(name, std::strcspn(name, "."));
+	const std::string link = base + ".file";
+	if (symlink(path, link.c_str()) == 0 || errno != EEXIST)
+		return;
+	const ssize_t old = readlink(link.c_str(), known, sizeof(known));
+	if (old == length && std::memcmp(known, path, static_cast<size_t>(length)) == 0)
+		return;
+	const std::string temporary = base + ".file.tmp." + std::to_string(getpid());
+	if (symlink(path, temporary.c_str()) == 0 && rename(temporary.c_str(), link.c_str()) != 0)
+		unlink(temporary.c_str());
+}
+
 void darling_emu_arm64_map_shared_cache(darling_emu_arm64_process* process, const darling_emu_arm64_image* image)
 {
 	if (!process || !image || !image->size)
