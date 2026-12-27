@@ -202,6 +202,8 @@ endforeach()
 
 # libdispatch: data objects are destroyed with their last reference, dispatch's or Objective-C's
 darling_guest_test(libdispatch_data_release LIBRARIES CoreFoundation)
+# libdispatch: global and created queues run their work with the class that was asked for
+darling_guest_test(libdispatch_queue_classes ARCHS x86_64 i386 arm64)
 
 # libm: the functions behind the simd round()
 foreach (arch IN ITEMS x86_64 i386 arm64)
