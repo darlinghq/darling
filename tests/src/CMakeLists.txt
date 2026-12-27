@@ -1587,6 +1587,26 @@ if (ENABLE_TESTS AND DARLING_ARCHS_64BIT AND TARGET ToneLibrary)
 	endforeach()
 endif()
 
+# The protocols of PaperKit that applications conform to
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftPaperKit AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(paperkit_protocols_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/paperkit_protocols.swift"
+		MODULES PaperKit Foundation CoreGraphics
+		FLAGS -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	add_darling_executable(paperkit_protocols_x86_64 ARCHS x86_64 SOURCES ${paperkit_protocols_test_OBJECT})
+	set_target_properties(paperkit_protocols_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET paperkit_protocols_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+	add_dependencies(paperkit_protocols_x86_64 swiftPaperKit swiftFoundation swiftCoreGraphics)
+	target_link_libraries(paperkit_protocols_x86_64 swiftPaperKit CoreGraphics Foundation objc
+		"${swift_dir}/libswiftCore.dylib" swiftFoundation swiftCoreGraphics)
+	add_test(NAME paperkit_protocols_x86_64
+		COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:paperkit_protocols_x86_64>)
+	set_tests_properties(paperkit_protocols_x86_64 PROPERTIES TIMEOUT 120)
+endif()
+
 # PDS minimal stub (LP64 only)
 if (TARGET PDS AND DARLING_ARCHS_64BIT)
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
