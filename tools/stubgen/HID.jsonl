@@ -1,0 +1,9 @@
+{"stubgen": 1, "name": "HID", "install_name": "/System/Library/PrivateFrameworks/HID.framework/Versions/A/HID", "out_dir": "src/private-frameworks/HID", "register": {"file": "src/private-frameworks/CMakeLists.txt", "line": "darling_add_unit(pfw-HID HID)"}, "kind": "framework", "parent": null, "framework_version": "A", "current_version": null, "compat_version": null, "ld_directives_dropped": 0, "probe": {}}
+["s", "_kHIDUserDevicePropertyCreateInactiveKey"]
+["n", "_HIDVersionNumber"]
+["v", "_HIDVersionString"]
+["c", "HIDEventSystemClient", "NSObject", []]
+["c", "HIDManager", "NSObject", []]
+["c", "HIDTimeSync", "NSObject", []]
+["c", "HIDUserDevice", "NSObject", []]
+["c", "HIDVirtualEventService", "NSObject", []]
