@@ -58,6 +58,20 @@ target_link_options(darling-m68k-elf PRIVATE -Wl,--no-undefined -Wl,--version-sc
 # soname finds it there through dlopen_host (src/startup/mldr/elfcalls/dlopen_host.c).
 install(TARGETS darling-m68k-elf DESTINATION libexec/darling/lib)
 
+# The code generator of the 68k JIT: SLJIT (BSD-2-Clause) from the submodule src/external/sljit, built into the library with
+# hidden symbols and configured by sljitConfigPre.h. Without the submodule the engine is built without the JIT.
+set(SLJIT_DIR ${M68K_ROOT}/src/external/sljit)
+if (EXISTS ${SLJIT_DIR}/sljit_src/sljitLir.c)
+	target_sources(darling-m68k-elf PRIVATE ${SLJIT_DIR}/sljit_src/sljitLir.c)
+	set_target_properties(darling-m68k-elf PROPERTIES C_VISIBILITY_PRESET hidden)
+	target_include_directories(darling-m68k-elf PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${SLJIT_DIR}/sljit_src)
+	target_compile_definitions(darling-m68k-elf PRIVATE SLJIT_HAVE_CONFIG_PRE=1)
+	install(FILES ${SLJIT_DIR}/LICENSE DESTINATION libexec/darling/usr/share/licenses/darling-sljit)
+else()
+	message(STATUS "src/external/sljit is not checked out (git submodule update --init src/external/sljit): "
+		"the 68k engine is built without the JIT")
+endif()
+
 add_executable(mldr_m68k_engine_test ${M68K_ROOT}/tests/mldr/m68k_engine.c)
 target_include_directories(mldr_m68k_engine_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 # -pthread, not find_package(Threads): see src/libpef/tests/CMakeLists.txt (FindThreads fails under the Darwin target flags).

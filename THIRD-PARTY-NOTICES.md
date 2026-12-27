@@ -350,3 +350,12 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
 - Licence: the "Old MIT" licence (`src/external/harfbuzz/COPYING`); individual files carry their copyright notices.
 - Use: built as a static library with hidden symbols, to be linked into CoreText for text shaping.
   The tests run the shaping cases and fonts in `test/shape/data/in-house`, which are not installed.
+
+## SLJIT, `src/external/sljit` (submodule)
+
+- Copyright Zoltan Herczeg.
+- Source: <https://github.com/zherczeg/sljit>, commit `763ae05ee8d75f6ba15aca28273fca5ffb5a31b1`, unmodified.
+- Licence: BSD 2-clause (`src/external/sljit/LICENSE`).
+- Use: the code generator of the 68k JIT. `sljit_src/sljitLir.c` and the files it includes are built into
+  `libdarling-m68k.so`, configured by `src/startup/mldr/emu/m68k/sljitConfigPre.h`, with hidden symbols. The build
+  installs the licence text under `usr/share/licenses/darling-sljit`.
