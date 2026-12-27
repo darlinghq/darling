@@ -16,4 +16,21 @@ struct HKCategoryLimits {
 @property struct HKCategoryLimits limits;
 @end
 
+@interface HKObject ()
+- (instancetype)initWithMetadata:(nullable NSDictionary<NSString *, id> *)metadata;
+- (nullable instancetype)initWithCoder:(NSCoder *)coder;
+// Why the object is not allowed, or nil.
+- (nullable NSString *)validationFailure;
+// Raises if the object is not allowed.
+- (instancetype)validated;
+@end
+
+@interface HKSample ()
+- (instancetype)initWithType:(HKSampleType *)type
+                   startDate:(NSDate *)startDate
+                     endDate:(NSDate *)endDate
+                    metadata:(nullable NSDictionary<NSString *, id> *)metadata;
+- (nullable instancetype)initWithCoder:(NSCoder *)coder;
+@end
+
 NS_ASSUME_NONNULL_END
