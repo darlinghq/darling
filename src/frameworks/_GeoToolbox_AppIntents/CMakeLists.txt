@@ -24,7 +24,6 @@ if (TARGET swiftAppIntents AND TARGET swiftGeoToolbox)
 		LINK_FLAGS
 			"\"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\""
 			"\"-Wl,-L,${CMAKE_BINARY_DIR}/src/frameworks/AppIntents\""
-			"\"-Wl,-L,${CMAKE_BINARY_DIR}/src/frameworks/GeoToolbox\""
 		LIBRARIES
 			CoreLocation
 			Foundation
