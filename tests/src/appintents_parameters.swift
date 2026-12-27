@@ -97,6 +97,35 @@ struct Open: AppIntent {
 	func perform() async throws -> some IntentResult { .result() }
 }
 
+struct Turn: AppIntent {
+	static var title: LocalizedStringResource = "Turn"
+	@Parameter(title: "Rotation", default: .left) var rotation: Rotation
+
+	static var parameterSummary: some ParameterSummary {
+		Switch(\.$rotation) {
+			Case(Rotation.left) { Summary("Turn left, to \(\.$rotation)") }
+			Case([Rotation.right]) { Summary("Turn right, to \(\.$rotation)") }
+			DefaultCase { Summary("Turn") }
+		}
+	}
+
+	func perform() async throws -> some IntentResult { .result() }
+}
+
+struct Flip: AppIntent {
+	static var title: LocalizedStringResource = "Flip"
+	@Parameter(title: "Flips", default: 1) var flips: Int
+
+	static var parameterSummary: some ParameterSummary {
+		Switch(\.$flips) {
+			Case(1) { Summary("Flip once") }
+			DefaultCase { Summary("Flip \(\.$flips) times") }
+		}
+	}
+
+	func perform() async throws -> some IntentResult { .result() }
+}
+
 // Runs a closure when it goes away.
 final class Watcher: @unchecked Sendable {
 	let whenGone: () -> Void
@@ -169,6 +198,8 @@ tag.times = 5
 check(tag.times == 5, "an optional whole number")
 
 // The content of a summary cannot be read back: this only checks that the summaries can be built.
+_ = summary(Turn.self)
+_ = summary(Flip.self)
 _ = summary(Rotate.self)
 _ = summary(Annotate.self)
 _ = summary(Tag.self)
