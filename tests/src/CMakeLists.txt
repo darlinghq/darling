@@ -1157,6 +1157,12 @@ if (TARGET AccountsUI AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# PencilKit (64-bit only)
+if (TARGET PencilKit)
+	darling_guest_test(pencilkit_metal ARC ARCHS x86_64 arm64 LIBRARIES Metal PencilKit)
+	darling_guest_test(pencilkit_textview ARC ARCHS x86_64 arm64 LIBRARIES AppKit)
+endif()
+
 # The Mac Catalyst ContactsUI is 64-bit only
 if (TARGET ContactsUI_iOSSupport)
 	darling_guest_test(contactsui_catalyst_names ARCHS x86_64)
