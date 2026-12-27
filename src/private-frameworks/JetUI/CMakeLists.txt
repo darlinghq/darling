@@ -47,11 +47,14 @@ if (TARGET swiftAppKit)
 	add_darling_swift_object(JetUI
 		SOURCES
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Dimensions.swift"
+			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Extensions.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Flow.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Fonts.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Geometry.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Measuring.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Positions.swift"
+			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Reuse.swift"
+			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Separator.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Stacks.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Text.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Traits.swift"
