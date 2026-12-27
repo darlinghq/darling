@@ -75,6 +75,7 @@ add_framework(WebKit
         src/DOMXPath.m
         src/WebView.m
         src/WebArchive.m
+        src/WebAppStringConstants.m
         src/WebBackForwardList.m
         src/WebDataSource.m
         src/WebDownload.m
