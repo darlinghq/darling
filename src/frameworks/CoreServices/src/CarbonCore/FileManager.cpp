@@ -47,6 +47,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <pwd.h>
 #include <sys/mount.h>
 #include <sys/stdio.h>
+#include <copyfile.h>
 #include <mutex>
 #include <errno.h>
 #include <darling/emulation/linux_premigration/ext/file_handle.h>
@@ -2122,109 +2123,106 @@ OSErr PBMakeFSRefSync(FSRefParam* paramBlock)
 	return err;
 }
 
-static bool copyFileContents(const char* src, const char* dst, mode_t mode)
+// Whether the file is an AppleDouble file (errno EINVAL if not) and if so whether it has Darling's overflow mark, which
+// Darling writes beside native attributes only
+static bool readAppleDouble(const std::string& path, bool& marked)
 {
-	int inFd = open(src, O_RDONLY);
-	if (inFd < 0)
+	const int fd = open(path.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+	if (fd < 0)
 		return false;
-
-	int outFd = open(dst, O_WRONLY | O_CREAT | O_TRUNC, mode);
-	if (outFd < 0)
-	{
-		close(inFd);
+	char head[24];
+	const ssize_t got = read(fd, head, sizeof(head));
+	close(fd);
+	errno = EINVAL;
+	// magic number and version, then 16 bytes that name the writer
+	if (got != (ssize_t) sizeof(head) || memcmp(head, "\x00\x05\x16\x07\x00\x02\x00\x00", 8) != 0)
 		return false;
-	}
-
-	char buf[65536];
-	ssize_t bytes;
-	bool ok = true;
-	while (true)
-	{
-		bytes = read(inFd, buf, sizeof(buf));
-		if (bytes < 0)
-		{
-			if (errno == EINTR) continue;
-			ok = false;
-			break;
-		}
-		if (bytes == 0) break;
-
-		ssize_t written = 0;
-		while (written < bytes)
-		{
-			ssize_t w = write(outFd, buf + written, bytes - written);
-			if (w <= 0)
-			{
-				if (w < 0 && errno == EINTR) continue;
-				ok = false;
-				break;
-			}
-			written += w;
-		}
-		if (!ok)
-			break;
-	}
-
-	close(inFd);
-	// a file system that writes late reports the failure here
-	if (close(outFd) != 0)
-		ok = false;
-	return ok;
+	marked = memcmp(head + 8, "Darling overflow", 16) == 0;
+	return true;
 }
 
+// copyfile() goes on after an attribute it cannot write and may still return 0
+static int stopAtError(int what, int stage, copyfile_state_t state, const char* src, const char* dst, void* context)
+{
+	return stage == COPYFILE_ERR ? COPYFILE_QUIT : COPYFILE_CONTINUE;
+}
+
+// copyfile(3) of one item. It fails when data or an attribute cannot be written or the copy cannot be closed; copyfile()
+// ignores errors in reading an attribute and in setting flags, mode and dates.
+static bool copyItem(const std::string& src, const std::string& dst, copyfile_flags_t what)
+{
+	copyfile_state_t state = copyfile_state_alloc();
+	if (!state)
+		return false;
+	const uint32_t blockSize = 1 << 20;
+	const bool copied = copyfile_state_set(state, COPYFILE_STATE_STATUS_CB, (const void*) stopAtError) == 0
+		&& copyfile_state_set(state, COPYFILE_STATE_BSIZE, &blockSize) == 0
+		&& copyfile(src.c_str(), dst.c_str(), state, what | COPYFILE_NOFOLLOW) >= 0;
+	// the state holds the descriptors: a late write error shows when they close
+	return copyfile_state_free(state) == 0 && copied;
+}
+
+// Copies an item with its data, extended attributes (the resource fork and Finder information among them), mode, flags
+// and dates
 static bool copyRecursive(const std::string& src, const std::string& dst)
 {
 	struct stat st;
 	if (lstat(src.c_str(), &st) != 0)
 		return false;
 
+	copyfile_flags_t what = COPYFILE_ALL;
 	if (S_ISDIR(st.st_mode))
 	{
-		mode_t dirMode = (st.st_mode & 0777) | S_IWUSR;
-		if (mkdir(dst.c_str(), dirMode) != 0 && errno != EEXIST)
+		if (mkdir(dst.c_str(), S_IRWXU) != 0 && errno != EEXIST)
 			return false;
 
 		DIR* dir = opendir(src.c_str());
 		if (!dir)
 			return false;
 
-		struct dirent* entry;
 		bool ok = true;
-		while (errno = 0, (entry = readdir(dir)) != nullptr)
+		// "._" files go last: copying their file may have made the one that holds what the host could not keep
+		for (int sidecars = 0; ok && sidecars < 2; sidecars++)
 		{
-			if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
-				continue;
-
-			std::string subSrc = src + "/" + entry->d_name;
-			std::string subDst = dst + "/" + entry->d_name;
-			if (!copyRecursive(subSrc, subDst))
+			rewinddir(dir);
+			struct dirent* entry = nullptr;
+			while (ok && (errno = 0, entry = readdir(dir)) != nullptr)
 			{
-				ok = false;
-				break;
+				if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0
+						|| (strncmp(entry->d_name, "._", 2) == 0) != sidecars)
+					continue;
+
+				std::string subSrc = src + "/" + entry->d_name;
+				std::string subDst = dst + "/" + entry->d_name;
+				struct stat made;
+				// The copy of an item made this "._" file. Only that item's own "._" file may be left out, anything else
+				// would be lost.
+				if (sidecars && lstat(subDst.c_str(), &made) == 0)
+				{
+					bool marked;
+					ok = lstat((src + "/" + (entry->d_name + 2)).c_str(), &made) == 0 && readAppleDouble(subSrc, marked);
+					continue;
+				}
+				ok = copyRecursive(subSrc, subDst);
 			}
+			// NULL with errno set is a failed read, not the end of the folder
+			if (ok && errno != 0)
+				ok = false;
 		}
-		// NULL with errno set is a failed read, not the end of the folder
-		if (!entry && errno != 0)
-			ok = false;
 		closedir(dir);
-		chmod(dst.c_str(), st.st_mode & 0777);
-		return ok;
-	}
-	else if (S_ISLNK(st.st_mode))
-	{
-		char target[PATH_MAX];
-		ssize_t len = readlink(src.c_str(), target, sizeof(target) - 1);
-		if (len < 0)
+		if (!ok)
 			return false;
-		target[len] = '\0';
-		unlink(dst.c_str());
-		return symlink(target, dst.c_str()) == 0;
+		// after the items, which change the folder's dates and which its own mode may not let in
+		what = COPYFILE_METADATA;
 	}
-	else if (S_ISREG(st.st_mode))
-	{
-		return copyFileContents(src.c_str(), dst.c_str(), st.st_mode & 0777);
-	}
-	return false;
+	if (!copyItem(src, dst, what))
+		return false;
+	if (!S_ISLNK(st.st_mode))
+		return true;
+	// copyfile() sets a link's dates through a descriptor, which Darling cannot do. As there, a failure is ignored.
+	const struct timespec times[2] = { st.st_atimespec, st.st_mtimespec };
+	(void) utimensat(AT_FDCWD, dst.c_str(), times, AT_SYMLINK_NOFOLLOW);
+	return true;
 }
 
 static bool unicodeNameToUTF8(UniCharCount length, const UniChar* name, std::string& out);
@@ -2346,6 +2344,23 @@ static bool unusedName(const std::string& dir, std::string& out)
 	return mkdtemp(&out[0]) != nullptr && rmdir(out.c_str()) == 0;
 }
 
+// rename() takes a staged item's "._" file along, but not over one that is not Darling's: one without the mark, on a
+// file system with native attributes (where the staged one has it). The copy then fails rather than lose attributes.
+static bool sidecarCanFollow(const std::string& dir, const std::string& staged, const std::string& leaf)
+{
+	const std::string from = dir + "/._" + staged.substr(dir.size() + 1);
+	struct stat st;
+	if (lstat(from.c_str(), &st) != 0)
+		return true;
+	// names that can have no "._" file
+	if (leaf.size() > 252 || leaf.compare(0, 2, "._") == 0)
+		return false;
+	bool targetMarked = false, stagedMarked = false;
+	if (!readAppleDouble(dir + "/._" + leaf, targetMarked))
+		return errno == ENOENT;
+	return targetMarked || (readAppleDouble(from, stagedMarked) && !stagedMarked);
+}
+
 // Renames item to target. A target that exists is replaced in one step, or with aside (a folder is involved) renamed
 // aside first, removed only once item is in its place and renamed back if item cannot take it, so that a failure loses
 // neither. An old item that cannot be fully removed stays as .fsop.* beside the new one, and the call still succeeds.
@@ -2460,7 +2475,8 @@ static OSStatus transferItem(const std::string& source, const std::string& destD
 	std::string staged;
 	if (!unusedName(destDir, staged))
 		return fsSpecError(errno);
-	err = copyRecursive(source, staged) ? putInPlace(staged, target, destDir, exists, aside, dirStat.st_dev) : ioErr;
+	err = copyRecursive(source, staged) && sidecarCanFollow(destDir, staged, leaf)
+		? putInPlace(staged, target, destDir, exists, aside, dirStat.st_dev) : ioErr;
 	if (err != noErr)
 		removeTree(staged, dirStat.st_dev);
 	return err;
