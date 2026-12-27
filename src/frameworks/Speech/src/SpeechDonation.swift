@@ -84,7 +84,9 @@ public struct AudioBufferSequence: AsyncSequence, AsyncIteratorProtocol {
 }
 
 public enum TaskHint: Sendable, Hashable {
-    // The cases are inferred, from SFSpeechRecognitionTaskHint: applications import none by name.
+    case liveTranscription
+    case offlineTranscription
+    // Inferred from SFSpeechRecognitionTaskHint: applications import only the two above.
     case unspecified
     case dictation
     case search
