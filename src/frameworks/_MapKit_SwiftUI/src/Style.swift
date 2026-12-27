@@ -64,7 +64,12 @@ public struct MapStyle {
 struct MapStyleKey: EnvironmentKey { static var defaultValue: MapStyle { .standard } }
 
 struct MapCameraActionsKey: EnvironmentKey {
-	static var defaultValue: [@MainActor (MapCameraUpdateContext) -> Void] { [] }
+	static var defaultValue: [MapCameraAction] { [] }
+}
+
+struct MapCameraAction {
+	let isContinuous: Bool
+	let action: @MainActor (MapCameraUpdateContext) -> Void
 }
 
 extension EnvironmentValues {
@@ -73,7 +78,7 @@ extension EnvironmentValues {
 		set { self[MapStyleKey.self] = newValue }
 	}
 
-	var mapCameraActions: [@MainActor (MapCameraUpdateContext) -> Void] {
+	var mapCameraActions: [MapCameraAction] {
 		get { self[MapCameraActionsKey.self] }
 		set { self[MapCameraActionsKey.self] = newValue }
 	}
@@ -88,12 +93,12 @@ extension View {
 	@MainActor @preconcurrency public func onMapCameraChange(
 		frequency: MapCameraUpdateFrequency = .onEnd, _ action: @escaping (MapCameraUpdateContext) -> Void
 	) -> some View {
-		transformEnvironment(\.mapCameraActions) { $0.append(action) }
+		transformEnvironment(\.mapCameraActions) { $0.append(MapCameraAction(isContinuous: frequency.continuously, action: action)) }
 	}
 
 	@MainActor @preconcurrency public func onMapCameraChange(
 		frequency: MapCameraUpdateFrequency = .onEnd, _ action: @escaping () -> Void
 	) -> some View {
-		transformEnvironment(\.mapCameraActions) { $0.append { _ in action() } }
+		transformEnvironment(\.mapCameraActions) { $0.append(MapCameraAction(isContinuous: frequency.continuously) { _ in action() }) }
 	}
 }

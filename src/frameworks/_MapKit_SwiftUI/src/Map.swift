@@ -115,10 +115,10 @@ public struct MapContentView<SelectionValue: Hashable, Content: MapContent>: Vie
 		case .initial(let position): position
 		case .bound(let position): position.wrappedValue
 		}
-		var followsPosition = false
-		if case .bound = position { followsPosition = true }
+		var setPosition: ((MapCameraPosition) -> Void)?
+		if case .bound(let position) = position { setPosition = { position.wrappedValue = $0 } }
 		return MapHost(
-			position: current, followsPosition: followsPosition, bounds: bounds, modes: modes, list: list, environment: environment,
+			position: current, setPosition: setPosition, bounds: bounds, modes: modes, list: list, environment: environment,
 			selection: selection.map { selection in
 				MapHost.Selection(get: { selection.wrappedValue.map { AnyHashable($0) } }) { selection.wrappedValue = $0?.base as? SelectionValue }
 			})

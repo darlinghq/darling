@@ -34,7 +34,7 @@ struct MapHost {
 	}
 
 	let position: MapCameraPosition
-	let followsPosition: Bool
+	let setPosition: ((MapCameraPosition) -> Void)?
 	let bounds: MapCameraBounds?
 	let modes: MapInteractionModes
 	let list: MapContentList
@@ -74,6 +74,7 @@ final class HostedMapView: MKMapView {
 	/// Whether the map has had a size in a window. Before that, it moves by itself on macOS.
 	private(set) var isReady = false
 	private var lastSize = CGSize.zero
+	private(set) var isMovedByUser = false
 
 	private func sizeMayHaveChanged() {
 		let becomesReady = !isReady && window != nil && bounds.width > 0 && bounds.height > 0
@@ -98,6 +99,18 @@ final class HostedMapView: MKMapView {
 			super.layout()
 			sizeMayHaveChanged()
 		}
+
+		private func moveByUser(_ body: () -> Void) {
+			isMovedByUser = true
+			body()
+			isMovedByUser = false
+		}
+
+		// Here Darling's MKMapView moves.
+		override func mouseDown(with event: NSEvent) { moveByUser { super.mouseDown(with: event) } }
+		override func mouseDragged(with event: NSEvent) { moveByUser { super.mouseDragged(with: event) } }
+		override func mouseUp(with event: NSEvent) { moveByUser { super.mouseUp(with: event) } }
+		override func scrollWheel(with event: NSEvent) { moveByUser { super.scrollWheel(with: event) } }
 	#endif
 }
 
@@ -156,7 +169,7 @@ final class MapCoordinator: NSObject, @preconcurrency MKMapViewDelegate {
 			contentChanged = !places.elementsEqual(marks.map(\.coordinate)) { $0.latitude == $1.latitude && $0.longitude == $1.longitude }
 				|| overlays != shapes.map { ObjectIdentifier($0.overlay) }
 		}
-		if isFirst || (host.followsPosition && host.position != requestedPosition) {
+		if isFirst || (host.setPosition != nil && host.position != requestedPosition) {
 			requestedPosition = host.position
 			shownPosition = host.position
 			applyPosition(in: map, animated: animated && !isFirst)
@@ -205,15 +218,32 @@ final class MapCoordinator: NSObject, @preconcurrency MKMapViewDelegate {
 			// GUESS: the size of the area around a place.
 			map.setRegion(MKCoordinateRegion(center: item.placemark.coordinate, latitudinalMeters: 1000, longitudinalMeters: 1000), animated: animated)
 		case .userLocation(_, let fallback): apply(fallback, to: map, animated: animated) // Nothing locates the user.
+		case .user: break // It keeps no place: a map that is made again shows its default area, as on macOS 26.7.3.
 		}
+	}
+
+	// QUIRK: when somebody moves the map, the binding gets a new position with the first move, and the map does not
+	// frame new content any more. Tier 2 (black-box), macOS 26.7.3, tests/src/mapkit_swiftui_mouse.swift.
+	func mapViewDidChangeVisibleRegion(_ map: MKMapView) {
+		if !changing, let map = map as? HostedMapView, map.isMovedByUser, requestedPosition != MapCameraPosition(.user) {
+			// GUESS: a binding that does not take the new value moves the map back with the next update.
+			requestedPosition = MapCameraPosition(.user)
+			shownPosition = nil
+			host?.setPosition?(MapCameraPosition(.user))
+		}
+		callActions(map, continuous: true)
 	}
 
 	func mapView(_ map: MKMapView, regionDidChangeAnimated animated: Bool) {
 		if !changing, (map as? HostedMapView)?.isReady == true { shownPosition = nil }
-		guard let actions = host?.environment.mapCameraActions, !actions.isEmpty else { return }
+		callActions(map, continuous: false)
+	}
+
+	private func callActions(_ map: MKMapView, continuous: Bool) {
+		guard let actions = host?.environment.mapCameraActions.filter({ $0.isContinuous == continuous }), !actions.isEmpty else { return }
 		let context = MapCameraUpdateContext(camera: MapCamera(map.camera), region: map.region, rect: map.visibleMapRect)
 		// The map can change while SwiftUI updates its views, when a program may not change its state.
-		DispatchQueue.main.async { for action in actions { action(context) } }
+		DispatchQueue.main.async { for action in actions { action.action(context) } }
 	}
 
 	// MARK: Markers and annotations

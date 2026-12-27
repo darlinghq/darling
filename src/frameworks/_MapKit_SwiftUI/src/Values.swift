@@ -77,11 +77,12 @@ public struct MapCameraPosition: Equatable {
 		case rect(MKMapRect)
 		case item(MKMapItem, allowsAutomaticPitch: Bool)
 		case userLocation(followsHeading: Bool, fallback: MapCameraPosition)
+		case user
 	}
 
 	let kind: Kind
-	/// Nobody can move a map with gestures yet.
-	public var positionedByUser: Bool { false }
+	/// Whether somebody moved the map with the mouse. Such a position has no other values, as on macOS 26.7.3.
+	public var positionedByUser: Bool { if case .user = kind { true } else { false } }
 
 	init(_ kind: Kind) { self.kind = kind }
 
@@ -116,7 +117,7 @@ public struct MapCameraPosition: Equatable {
 
 	public static func == (a: MapCameraPosition, b: MapCameraPosition) -> Bool {
 		switch (a.kind, b.kind) {
-		case (.automatic, .automatic): return true
+		case (.automatic, .automatic), (.user, .user): return true // GUESS: the second one.
 		case (.camera(let x), .camera(let y)): return x == y
 		case (.region(let x), .region(let y)):
 			return x.center.latitude == y.center.latitude && x.center.longitude == y.center.longitude
@@ -130,7 +131,7 @@ public struct MapCameraPosition: Equatable {
 	}
 }
 
-/// When onMapCameraChange calls its action. Darling's map moves at once, so both are the same.
+/// When onMapCameraChange calls its action. They differ only while somebody drags the map.
 public struct MapCameraUpdateFrequency: Hashable, Sendable {
 	let continuously: Bool
 	public static var continuous: MapCameraUpdateFrequency { MapCameraUpdateFrequency(continuously: true) }
