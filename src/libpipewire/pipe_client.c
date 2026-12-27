@@ -79,6 +79,7 @@ extern locale_t uselocale(locale_t locale);
 #define PW_KEY_AUDIO_POSITION "audio.position"
 #endif
 #include <spa/buffer/meta.h>
+#include <spa/node/io.h>
 #include <spa/pod/builder.h>
 #include <spa/pod/parser.h>
 #include <spa/utils/defs.h>
@@ -101,6 +102,8 @@ struct darling_pw_stream
 	/* There was a process event, a change of the state or a darling_pw_stream_wake() (guarded by the loop lock). */
 	int woken;
 	size_t bytes_per_frame;
+	/* The clock of the graph, or NULL (guarded by the loop lock). */
+	const struct spa_io_position* position;
 
 	pthread_mutex_t format_mutex;
 	struct darling_pw_format format;
@@ -1274,10 +1277,20 @@ static void on_state_changed(void* data, enum pw_stream_state old_state,
 		stream->events.state_changed(stream->user_data, (int) state);
 }
 
+/* PipeWire calls this on the loop, before it unmaps a previous area. */
+static void on_io_changed(void* data, uint32_t id, void* area, uint32_t size)
+{
+	struct darling_pw_stream* stream = data;
+
+	if (id == SPA_IO_Position)
+		stream->position = size >= sizeof(struct spa_io_position) ? area : NULL;
+}
+
 static const struct pw_stream_events stream_events = {
 	.version = PW_VERSION_STREAM_EVENTS,
 	.process = on_process,
 	.state_changed = on_state_changed,
+	.io_changed = on_io_changed,
 	.param_changed = on_param_changed,
 };
 
@@ -1578,6 +1591,28 @@ static uint32_t default_video_stride(const struct darling_pw_format* format, uin
 	}
 }
 
+static int is_audio_playback(const struct darling_pw_stream* stream)
+{
+	return stream->config.media == DARLING_PW_MEDIA_AUDIO && !stream->config.capture;
+}
+
+/* The stream frames that one cycle of the graph takes, rounded up; 0 when unknown. */
+static uint32_t cycle_frames(const struct darling_pw_stream* stream)
+{
+	const struct spa_io_clock* clock;
+	uint64_t frames;
+
+	if (!stream->position)
+		return 0;
+	clock = &stream->position->clock;
+	/* The bound keeps the multiplications below from overflowing. */
+	if (!clock->rate.denom || (clock->rate.num && clock->duration > UINT32_MAX / clock->rate.num))
+		return 0;
+	frames = (clock->duration * clock->rate.num * stream->config.rate + clock->rate.denom - 1)
+		/ clock->rate.denom;
+	return (uint32_t) frames;
+}
+
 int darling_pw_stream_dequeue(struct darling_pw_stream* stream,
 	struct darling_pw_buffer* out, void** cookie)
 {
@@ -1636,6 +1671,13 @@ int darling_pw_stream_dequeue(struct darling_pw_stream* stream,
 	out->data = out->planes[0];
 	out->stride = out->plane_strides[0];
 	out->requested_frames = buffer->requested > UINT32_MAX ? UINT32_MAX : (uint32_t) buffer->requested;
+	/* PipeWire asks nothing of a second free buffer, or less than the cycle will take. */
+	if (is_audio_playback(stream))
+	{
+		const uint32_t cycle = cycle_frames(stream);
+		if (out->requested_frames < cycle)
+			out->requested_frames = cycle;
+	}
 
 	/* Prefer the producer's presentation timestamp; fall back to the graph
 	 * cycle time (also monotonic nanoseconds) when no header is enabled. */
