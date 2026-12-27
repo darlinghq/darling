@@ -129,3 +129,97 @@ NSString * const PKPassLibraryDidChangeNotification = @"PKPassLibraryDidChangeNo
 }
 
 @end
+
+@implementation PKPaymentRequest
+
+- (instancetype)init
+{
+	if (!(self = [super init]))
+		return nil;
+	_supportedNetworks = @[];
+	_paymentSummaryItems = @[];
+	_requiredBillingContactFields = [NSSet set];
+	_requiredShippingContactFields = [NSSet set];
+	return self;
+}
+
+@end
+
+@implementation PKPaymentAuthorizationResult
+
+- (instancetype)initWithStatus:(PKPaymentAuthorizationStatus)status errors:(NSArray<NSError *> *)errors
+{
+	if (!(self = [super init]))
+		return nil;
+	_status = status;
+	_errors = [errors copy] ?: @[];
+	return self;
+}
+
+- (void)setErrors:(NSArray<NSError *> *)errors
+{
+	_errors = [errors copy] ?: @[];
+}
+
+@end
+
+@implementation PKPaymentMerchantSession {
+	NSDictionary *_dictionary;
+}
+
+- (instancetype)initWithDictionary:(NSDictionary *)dictionary
+{
+	if (!(self = [super init]))
+		return nil;
+	_dictionary = [dictionary copy];
+	return self;
+}
+
+@end
+
+@implementation PKPaymentRequestUpdate
+
+- (instancetype)initWithPaymentSummaryItems:(NSArray<PKPaymentSummaryItem *> *)paymentSummaryItems
+{
+	if (!(self = [super init]))
+		return nil;
+	_paymentSummaryItems = [paymentSummaryItems copy];
+	_status = PKPaymentAuthorizationStatusSuccess;
+	return self;
+}
+
+@end
+
+@implementation PKPaymentRequestShippingContactUpdate
+
+- (instancetype)initWithErrors:(NSArray<NSError *> *)errors paymentSummaryItems:(NSArray<PKPaymentSummaryItem *> *)paymentSummaryItems shippingMethods:(NSArray<PKShippingMethod *> *)shippingMethods
+{
+	if (!(self = [super initWithPaymentSummaryItems: paymentSummaryItems]))
+		return nil;
+	_errors = [errors copy] ?: @[];
+	_shippingMethods = [shippingMethods copy];
+	return self;
+}
+
+- (void)setErrors:(NSArray<NSError *> *)errors
+{
+	_errors = [errors copy] ?: @[];
+}
+
+@end
+
+@implementation PKPaymentRequestShippingMethodUpdate
+@end
+
+@implementation PKPaymentRequestMerchantSessionUpdate
+
+- (instancetype)initWithStatus:(PKPaymentAuthorizationStatus)status merchantSession:(PKPaymentMerchantSession *)session
+{
+	if (!(self = [super init]))
+		return nil;
+	_status = status;
+	_session = session;
+	return self;
+}
+
+@end
