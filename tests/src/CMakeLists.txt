@@ -1531,6 +1531,16 @@ if (TARGET ApplePushService AND TARGET ApplicationFirewall AND TARGET AskPermiss
 	endforeach()
 endif()
 
+# The same for frameworks that use AppKit or exist only for Mac Catalyst
+if (TARGET AOSUI AND TARGET CallsSearch AND TARGET CharacterPicker AND TARGET ContactsAutocompleteUI AND TARGET IntentsCore
+		AND TARGET LoginUIKit AND TARGET TeaSnappy AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_stub_views ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES AppKit CoreGraphics)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_views_${arch} AOSUI CallsSearch CharacterPicker ContactsAutocompleteUI IntentsCore
+			LoginUIKit TeaSnappy)
+	endforeach()
+endif()
+
 # The functions of PhotosFormats
 if (TARGET PhotosFormats AND DARLING_ARCHS_64BIT)
 	darling_guest_test(photosformats_functions ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES UniformTypeIdentifiers)
