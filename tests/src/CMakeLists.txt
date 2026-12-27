@@ -1964,6 +1964,14 @@ if (TARGET ScreenReaderCore AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# Names, texts and functions of ScreenReader and the frameworks in it
+if (TARGET ScreenReaderFramework AND DARLING_ARCHS_64BIT)
+	darling_guest_test(screenreader ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES CoreGraphics)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(screenreader_${arch} ScreenReaderFramework ScreenReaderOutput BrailleTranslation)
+	endforeach()
+endif()
+
 # The functions of PhotosFormats
 if (TARGET PhotosFormats AND DARLING_ARCHS_64BIT)
 	darling_guest_test(photosformats_functions ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES UniformTypeIdentifiers)
