@@ -2160,7 +2160,11 @@ bool AVPEMediaHasHiddenContent(const AVPEMedia *media)
 		const AVCodecParameters *par = stream->codecpar;
 		if (stream->disposition & AV_DISPOSITION_ATTACHED_PIC)
 			shown++;
+#if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(60, 31, 102)
 		if (av_packet_side_data_get(par->coded_side_data, par->nb_coded_side_data, AV_PKT_DATA_DISPLAYMATRIX) != NULL)
+#else // FFmpeg before 6.1 keeps the side data on the stream
+		if (av_stream_get_side_data(stream, AV_PKT_DATA_DISPLAYMATRIX, NULL) != NULL)
+#endif
 			return true;
 	}
 	return shown != media->format->nb_streams;
