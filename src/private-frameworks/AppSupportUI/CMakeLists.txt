@@ -26,3 +26,5 @@ add_framework(AppSupportUI
 		AppKit
 )
 target_compile_options(AppSupportUI PRIVATE -fobjc-arc -fvisibility=hidden)
+
+add_subdirectory(iOSSupport)
