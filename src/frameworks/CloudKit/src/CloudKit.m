@@ -40,20 +40,13 @@ static NSString *systemVersionValue(CFStringRef key)
 }
 
 // The name of a value that counts up from 0, and the name for all other values.
+// Where there are public constants, the names are the ends of theirs. Other values are described by their
+// number. The exceptions are "Unknown" for scope 0 and the environments, which are called as in the public
+// entitlement.
 #define CK_NAME(value, other, ...) ({ \
     static NSString *const names[] = {__VA_ARGS__}; \
-    (NSUInteger)(value) < sizeof(names) / sizeof(*names) ? names[value] : (other); \
+    (NSUInteger)(value) < sizeof(names) / sizeof(*names) ? names[value] : [NSString stringWithFormat:@"%@ %ld", (other), (long)(value)]; \
 })
-
-// The names of the bits that are set, in this order. Only the exact value 0 is "none".
-static NSString *namesOfBits(NSUInteger value, NSString *separator, NSArray<NSNumber *> *bits, NSArray<NSString *> *names)
-{
-    if (value == 0) return @"(none)";
-    NSMutableArray<NSString *> *set = [NSMutableArray array];
-    for (NSUInteger i = 0; i < bits.count; i++)
-        if (value & bits[i].unsignedIntegerValue) [set addObject:names[i]];
-    return [NSString stringWithFormat:@"(%@)", [set componentsJoinedByString:separator]];
-}
 
 void* CKAbsoluteHostTime(void)
 {
@@ -150,13 +143,13 @@ BOOL CKCanRetryForError(NSError *error)
 
 int CKContainerEnvironmentFromString(NSString *name)
 {
-    // 1 is production, also for nil; everything else is the sandbox.
+    // 1 is production, also for nil; everything else is development.
     return [name caseInsensitiveCompare:@"production"] == NSOrderedSame ? 1 : 2;
 }
 
 NSString *CKContainerEnvironmentString(NSInteger environment)
 {
-    return CK_NAME(environment, @"UNKNOWN ENVIRONMENT", @"UNKNOWN ENVIRONMENT", @"Production", @"Sandbox");
+    return CK_NAME(environment, @"container environment", @"Unknown", @"Production", @"Development");
 }
 
 void* CKContainerIdentifierIsAppleInternal(void)
@@ -256,13 +249,12 @@ CKDatabaseScope CKDatabaseScopeFromString(NSString *name)
     if ([name caseInsensitiveCompare:@"public"] == NSOrderedSame) return CKDatabaseScopePublic;
     if ([name caseInsensitiveCompare:@"private"] == NSOrderedSame) return CKDatabaseScopePrivate;
     if ([name caseInsensitiveCompare:@"shared"] == NSOrderedSame) return CKDatabaseScopeShared;
-    if ([name caseInsensitiveCompare:@"organization"] == NSOrderedSame) return 4;
     return 0;
 }
 
 NSString *CKDatabaseScopeString(NSInteger scope)
 {
-    return CK_NAME(scope, @"INVALID_SCOPE", @"UNKNOWN_SCOPE", @"Public", @"Private", @"Shared", @"Organization");
+    return CK_NAME(scope, @"database scope", @"Unknown", @"Public", @"Private", @"Shared");
 }
 
 void* CKDatasAreBothNilOrEqual(void)
@@ -558,7 +550,7 @@ int CKServerEnvironmentFromString(NSString *name)
 {
     for (NSInteger environment = 1; environment <= 3; environment++)
         if ([CKStringFromServerEnvironment(environment) caseInsensitiveCompare:name ?: @""] == NSOrderedSame) return environment;
-    return 0;
+    return 0; // also for production
 }
 
 void* CKShareURLSlugForiWorkShareTitle(void)
@@ -593,13 +585,12 @@ void* CKShouldWrapErrorFetchingRecords(void)
 
 NSString *CKStringForDiscretionaryNetworkBehavior(NSInteger behavior)
 {
-    return CK_NAME(behavior, @"Unknown", @"Non-Disc", @"Infers Disc", @"Disc");
+    return [NSString stringWithFormat:@"discretionary network behavior %ld", (long)behavior];
 }
 
 NSString *CKStringForNetworkServiceType(NSInteger type)
 {
-    return CK_NAME(type, @"Unknown",
-                   @"Default", @"VOIP", @"Video", @"Background", @"Voice", @"Background System", @"Responsive Data", @"OAM", @"AVStreaming", @"ResponsiveAV", @"Network Control", @"Call Signaling");
+    return [NSString stringWithFormat:@"network service type %ld", (long)type];
 }
 
 NSString *CKStringForQOS(NSQualityOfService qos)
@@ -611,85 +602,88 @@ NSString *CKStringForQOS(NSQualityOfService qos)
     case NSQualityOfServiceUserInitiated: return @"UserInitiated";
     case NSQualityOfServiceUserInteractive: return @"UserInteractive";
     }
-    return [NSString stringWithFormat:@"Unknown (%ld)", (long)qos];
+    return [NSString stringWithFormat:@"quality of service %ld", (long)qos];
 }
 
 NSString *CKStringForTransferSize(NSInteger size)
 {
-    return CK_NAME(size, @"Unknown",
-                   @"Unknown", @"Kilobytes", @"Megabytes", @"10s of Megabytes", @"100s of Megabytes", @"Gigabytes", @"10s of Gigabytes", @"100s of Gigabytes");
+    return [NSString stringWithFormat:@"transfer size %ld", (long)size];
 }
 
 NSString *CKStringForXPCActivityState(NSInteger state)
 {
-    return CK_NAME(state, @"Unknown", @"Check-In", @"Wait", @"Run", @"Defer", @"Continue", @"Done");
+    return [NSString stringWithFormat:@"activity state %ld", (long)state];
 }
 
 NSString *CKStringFromAccountChangeType(NSInteger type)
 {
-    return CK_NAME(type, @"Unknown", @"Unknown", @"Added", @"Modified", @"Deleted", @"SaveFailed", @"WarmingUp");
+    return [NSString stringWithFormat:@"account change %ld", (long)type];
 }
 
 NSString *CKStringFromAccountStatus(NSInteger status)
 {
-    return CK_NAME(status, @"Unknown status",
-                   @"Could not determine", @"Available", @"Restricted", @"No account", @"Temporarily Unavailable");
+    return CK_NAME(status, @"account status", @"CouldNotDetermine", @"Available", @"Restricted", @"NoAccount", @"TemporarilyUnavailable");
 }
 
 NSString *CKStringFromApplicationPermissionStatus(NSInteger status)
 {
-    return CK_NAME(status, @"Unknown status", @"Initial state", @"Could not complete", @"Denied", @"Granted");
+    return CK_NAME(status, @"permission status", @"InitialState", @"CouldNotComplete", @"Denied", @"Granted");
 }
 
 NSString *CKStringFromCKMMCSEncryptionSupport(NSInteger support)
 {
-    return CK_NAME(support, @"unknown", @"unknown", @"v1", @"v2", @"v1-and-v2");
+    return [NSString stringWithFormat:@"encryption support %ld", (long)support];
 }
 
 NSString *CKStringFromCapabilities(NSUInteger capabilities)
 {
-    return namesOfBits(capabilities, @",", @[@2, @1, @4, @8], @[@"Atomic", @"Sync", @"Share", @"Zone-Wide Sharing"]);
+    return [NSString stringWithFormat:@"capabilities 0x%lx", (unsigned long)capabilities];
 }
 
 NSString *CKStringFromDeviceToDeviceEncryptionStatus(NSUInteger status)
 {
-    return namesOfBits(status, @"|", @[@1, @2], @[@"account", @"device"]);
+    return [NSString stringWithFormat:@"device encryption 0x%lx", (unsigned long)status];
 }
 
 NSString *CKStringFromParticipantAcceptanceStatus(NSInteger status)
 {
-    return CK_NAME(status, @"Removed", @"Unknown", @"Pending", @"Accepted", @"Removed", @"Unsubscribed");
+    return CK_NAME(status, @"acceptance status", @"Unknown", @"Pending", @"Accepted", @"Removed");
 }
 
 NSString *CKStringFromParticipantInvitationTokenStatus(NSInteger status)
 {
-    return CK_NAME(status, @"Unknown", @"Unknown", @"Healthy", @"Expired", @"NeedsNewToken");
+    return [NSString stringWithFormat:@"invitation token status %ld", (long)status];
 }
 
 NSString *CKStringFromParticipantPermission(NSInteger permission)
 {
-    return CK_NAME(permission, @"unknown", @"unknown", @"none", @"readOnly", @"readWrite");
+    return CK_NAME(permission, @"permission", @"Unknown", @"None", @"ReadOnly", @"ReadWrite");
 }
 
 NSString *CKStringFromParticipantRole(NSInteger role)
 {
-    return CK_NAME(role, ([NSString stringWithFormat:@"unknown %ld", (long)role]), @"unknown", @"owner", @"administrator", @"user", @"public user");
+    switch (role) {
+    case CKShareParticipantRoleUnknown: return @"Unknown";
+    case CKShareParticipantRoleOwner: return @"Owner";
+    case CKShareParticipantRolePrivateUser: return @"PrivateUser";
+    case CKShareParticipantRolePublicUser: return @"PublicUser";
+    }
+    return [NSString stringWithFormat:@"role %ld", (long)role];
 }
 
 NSString *CKStringFromPartition(NSInteger partition)
 {
-    return CK_NAME(partition, @"Unknown Partition Type", @"Unknown Partition Type", @"Prod", @"Carry");
+    return [NSString stringWithFormat:@"partition %ld", (long)partition];
 }
 
 NSString *CKStringFromServerEnvironment(NSInteger environment)
 {
-    return CK_NAME(environment, @"Unknown", @"Production", @"iCloud1", @"iCloud2", @"iCloud3");
+    return CK_NAME(environment, @"server environment", @"Production");
 }
 
 NSString *CKStringFromShareParticipantVisibility(NSInteger visibility)
 {
-    return CK_NAME(visibility, @"Unknown",
-                   @"Default", @"ReadOnlyParticipantsSeeSelfAndOwner", @"AllParticipantsSeeSelfAndOwner", @"OwnerSeesSelfAndParticipantsSeeSelfAndOwner");
+    return [NSString stringWithFormat:@"participant visibility %ld", (long)visibility];
 }
 
 void* CKStringWithArray(void)

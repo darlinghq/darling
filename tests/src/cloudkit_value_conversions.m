@@ -17,6 +17,7 @@ CKOperationGroupTransferSize CKOperationGroupTransferSizeForBytes(uint64_t);
 CKErrorCode CKErrorCodeForNSURLErrorCode(NSInteger);
 CKDatabaseScope CKDatabaseScopeFromString(NSString *);
 int CKContainerEnvironmentFromString(NSString *), CKServerEnvironmentFromString(NSString *);
+NSString *CKStringFromServerEnvironment(NSInteger);
 
 static int failures;
 #define CHECK(condition) do { BOOL ok = (condition); printf("%s line %d: %s\n", ok ? "PASS" : "FAIL", __LINE__, #condition); failures += !ok; } while (0)
@@ -83,12 +84,12 @@ int main(void)
 		for (int i = 0; i < 10; i++) CHECK(CKErrorCodeForNSURLErrorCode(failure[i]) == CKErrorNetworkFailure);
 
 		CHECK(CKDatabaseScopeFromString(@"public") == 1 && CKDatabaseScopeFromString(@"PUBLIC") == 1 && CKDatabaseScopeFromString(nil) == 1);
-		CHECK(CKDatabaseScopeFromString(@"Private") == 2 && CKDatabaseScopeFromString(@"SHARED") == 3 && CKDatabaseScopeFromString(@"Organization") == 4);
+		CHECK(CKDatabaseScopeFromString(@"Private") == 2 && CKDatabaseScopeFromString(@"SHARED") == 3);
 		CHECK(CKDatabaseScopeFromString(@"") == 0 && CKDatabaseScopeFromString(@"production") == 0);
 		CHECK(CKContainerEnvironmentFromString(@"Production") == 1 && CKContainerEnvironmentFromString(@"PRODUCTION") == 1 && CKContainerEnvironmentFromString(nil) == 1);
-		CHECK(CKContainerEnvironmentFromString(@"sandbox") == 2 && CKContainerEnvironmentFromString(@"") == 2);
-		CHECK(CKServerEnvironmentFromString(@"iCloud1") == 1 && CKServerEnvironmentFromString(@"icloud1") == 1 && CKServerEnvironmentFromString(@"iCloud2") == 2 && CKServerEnvironmentFromString(@"iCloud3") == 3);
-		CHECK(CKServerEnvironmentFromString(@"iCloud4") == 0 && CKServerEnvironmentFromString(@"Production") == 0 && CKServerEnvironmentFromString(@"") == 0 && CKServerEnvironmentFromString(nil) == 0);
+		CHECK(CKContainerEnvironmentFromString(@"Development") == 2 && CKContainerEnvironmentFromString(@"") == 2);
+		for (NSInteger i = 1; i <= 3; i++) CHECK(CKServerEnvironmentFromString(CKStringFromServerEnvironment(i)) == i);
+		CHECK(CKServerEnvironmentFromString(@"Production") == 0 && CKServerEnvironmentFromString(@"other") == 0 && CKServerEnvironmentFromString(@"") == 0 && CKServerEnvironmentFromString(nil) == 0);
 	}
 	printf("%d failures\n", failures);
 	return failures != 0;
