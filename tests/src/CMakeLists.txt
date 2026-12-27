@@ -707,7 +707,7 @@ if (TARGET swiftGeoToolbox AND DARLING_ARCHS_64BIT)
 	add_darling_swift_object(geotoolbox_place_descriptor_test
 		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/geotoolbox_place_descriptor.swift"
 		MODULES CoreLocation Foundation GeoToolbox
-		FLAGS -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+		FLAGS -D DARLING -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
 		set(target geotoolbox_place_descriptor_${arch})
 		add_darling_executable(${target} ARCHS ${arch} SOURCES ${geotoolbox_place_descriptor_test_OBJECT})

@@ -106,6 +106,7 @@ extension PlaceDescriptor.PlaceRepresentation: Equatable {
 }
 
 // QUIRK: an address is encoded as a string, a coordinate as a dictionary and a device location as a keyed archive.
+// macOS reads that archive back as an address. Here it becomes a location again.
 // Evidence: black-box observation on macOS 26.7.3 (tier 2). Test: tests/src/geotoolbox_place_descriptor.swift
 extension PlaceDescriptor.PlaceRepresentation: Codable {
 	private enum CoordinateKeys: String, CodingKey {
