@@ -70,8 +70,6 @@ std::string hfsDefaultDirectory()
 	return getcwd(cwd, sizeof(cwd)) ? std::string(cwd) : std::string("/");
 }
 
-std::string utf8ToHFSName(const std::string& name);
-
 static std::string convertName(const char* bytes, size_t length, CFStringEncoding from, CFStringEncoding to, bool precompose)
 {
 	const std::string given(bytes, length);
