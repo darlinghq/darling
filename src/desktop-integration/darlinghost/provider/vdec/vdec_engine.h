@@ -96,6 +96,12 @@ int vdec_engine_wait_background(int secs);
  * drain waits for them) until release(), which also resets the hook. */
 void vdec_engine_test_hold(unsigned from);
 void vdec_engine_test_release(void);
+/* A gate on START: a feed thread parks just before it reports its START, until release_start(). parked() counts the threads in it. */
+void vdec_engine_test_hold_start(void);
+void vdec_engine_test_release_start(void);
+unsigned vdec_engine_test_start_parked(void);
+/* The n-th thread the next vdec_engine_create starts fails to start (1: deliver, 2: feed); 0 clears it. */
+void vdec_engine_test_fail_spawn(int n);
 #endif
 int vdec_engine_live_threads(void);
 
