@@ -541,6 +541,22 @@ static int check_observing(void)
 	return f;
 }
 
+static int check_locked(void)
+{
+	NSMutableArray *object = [NSMutableArray array];
+	EFLocked *locked = [[NSClassFromString(@"EFLocked") alloc] initWithObject:object], *empty = [[NSClassFromString(@"EFLocked") alloc] initWithObject:nil];
+	int f = 0;
+	if ([locked getObject] != object || [empty getObject]) { fprintf(stderr, "FAIL locked object\n"); ++f; }
+	dispatch_apply(100, dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^(size_t i) {
+		[locked performWhileLocked:^(NSMutableArray *outer) {
+			[locked performWhileLocked:^(NSMutableArray *inner) { if (inner == outer) [inner addObject:@(i)]; }];
+		}];
+	});
+	if (object.count != 100) { fprintf(stderr, "FAIL changes under the lock: %lu\n", (unsigned long)object.count); ++f; }
+	[locked release]; [empty release];
+	return f;
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -602,6 +618,9 @@ int main(void)
 		NSError *error = [NSError errorWithDomain:a code:3 userInfo:nil];
 		if (!error.ef_match(@"a", 3) || error.ef_match(@"a", 4) || error.ef_match(@"b", 3)) { fprintf(stderr, "FAIL ef_match\n"); ++f; }
 		f += check_observing();
+		f += check_locked();
+		EFDevice *device = [NSClassFromString(@"EFDevice") currentDevice];
+		if (!device || device != [NSClassFromString(@"EFDevice") currentDevice] || device.isInternal || !device.isRunningNative) { fprintf(stderr, "FAIL device\n"); ++f; }
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {
 			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;

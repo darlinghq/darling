@@ -251,6 +251,18 @@ EMAILFOUNDATION_EXPORT @interface _EFSamplingObservable : EFObservable @end
 - (void)cancel;
 @end
 
+@interface EFLocked (Object)
+- (instancetype)initWithObject:(id)object;
+- (id)getObject;
+- (void)performWhileLocked:(void (^)(id object))block;
+@end
+
+@interface EFDevice (Current)
++ (EFDevice *)currentDevice;
+- (BOOL)isInternal;
+- (BOOL)isRunningNative;
+@end
+
 @interface NSObject (EmailFoundationAdditions)
 - (EFCancelationToken *)ef_observeKeyPath:(NSString *)keyPath options:(NSKeyValueObservingOptions)options autoCancelToken:(BOOL)autoCancel usingBlock:(void (^)(NSDictionary *change))block;
 @end

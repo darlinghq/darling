@@ -294,6 +294,36 @@ EMAILFOUNDATION_FWD_CLASS(_EFSamplingObservable)
 }
 @end
 
+// GUESS: PROVENANCE.md says why.
+@implementation EFLocked (Object)
+- (instancetype)initWithObject:(id)object
+{
+	if ((self = [super init])) objc_setAssociatedObject(self, @selector(getObject), object, OBJC_ASSOCIATION_RETAIN);
+	return self;
+}
+- (id)getObject
+{
+	@synchronized (self) { return objc_getAssociatedObject(self, @selector(getObject)); }
+}
+- (void)performWhileLocked:(void (^)(id object))block
+{
+	@synchronized (self) { block(objc_getAssociatedObject(self, @selector(getObject))); }
+}
+@end
+
+// GUESS: PROVENANCE.md says why.
+@implementation EFDevice (Current)
++ (EFDevice *)currentDevice
+{
+	static EFDevice *device;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{ device = [self new]; });
+	return device;
+}
+- (BOOL)isInternal { return NO; }
+- (BOOL)isRunningNative { return YES; }
+@end
+
 // The observed object, not retained. DarlingEFObservedEnd clears it.
 __attribute__((visibility("hidden"))) @interface DarlingEFObserved : NSObject {
 @public
