@@ -21,6 +21,7 @@
 #import <Contacts/CNContainer.h>
 #import <Contacts/CNGroup.h>
 #import <Contacts/CNPredicate.h>
+#import <Contacts/CNSaveRequest.h>
 
 typedef NS_ENUM(NSInteger, CNPredicateKind) {
 	CNPredicateKindContactsWithName,
@@ -50,4 +51,15 @@ typedef NS_ENUM(NSInteger, CNPredicateKind) {
 
 @interface CNContainer ()
 - (instancetype)initWithIdentifier:(NSString *)identifier name:(NSString *)name type:(CNContainerType)type;
+@end
+
+// One step of a save request: what to do and with which objects.
+typedef enum {
+	CNSaveAddContact, CNSaveUpdateContact, CNSaveDeleteContact, CNSaveAddGroup, CNSaveUpdateGroup, CNSaveDeleteGroup,
+	CNSaveAddSubgroup, CNSaveRemoveSubgroup, CNSaveAddMember, CNSaveRemoveMember,
+} CNSaveAction;
+
+@interface CNSaveRequest ()
+// Calls the block for each step in the order they were added; other is the container identifier or the group.
+- (void)enumerateSteps:(void (^)(CNSaveAction action, id object, id other, BOOL *stop))block;
 @end
