@@ -347,7 +347,9 @@ static void handleRequest(mach_msg_header_t* message)
 	}
 
 	@autoreleasepool {
-		NSString* op = [(NSDictionary*) dictionary objectForKey:@LSD_KEY_OP];
+		id op = [(NSDictionary*) dictionary objectForKey:@LSD_KEY_OP];
+		if (![op isKindOfClass:[NSString class]])
+			op = nil; // any process can send any property list
 		Boolean isCheckIn = [op isEqualToString:@LSD_OP_AE_CHECKIN];
 		Boolean isLookup = [op isEqualToString:@LSD_OP_AE_LOOKUP];
 		xpc_object_t request = createXPCDictionary(dictionary);
