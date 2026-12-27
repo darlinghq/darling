@@ -138,5 +138,26 @@ preferences[scope].removeValue(forKey: number)
 LocalPreferences.currentApplication.removeValue(forKey: scope)
 check(preferences[number] == nil && preferences[scope][number] == nil, "removeValue")
 
+// Events.
+final class Sink {
+	var got: [Int] = []
+	func take(_ value: Int) { got.append(value) }
+}
+let event = SyncEvent<Int>()
+var sink: Sink? = Sink()
+let kept = Sink()
+_ = event.addObserver(on: queue, target: sink!, method: Sink.take)
+let removed = event.addObserver(on: queue, target: kept, method: Sink.take)
+event.post(1)
+check(sink!.got == [1] && kept.got == [1], "post reaches observers at once")
+event.removeObserver(removed)
+event.post(2)
+check(sink!.got == [1, 2] && kept.got == [1], "removeObserver")
+weak var gone = sink
+sink = nil
+event.post(3)
+check(gone == nil, "the event does not retain the target")
+check(SyncEvent<Int>.defaultScheduler as AnyObject === DispatchQueue.main, "default scheduler")
+
 print("failures \(failures)")
 exit(failures == 0 ? 0 : 1)
