@@ -86,9 +86,12 @@ static const char *const kExpectedSyms[] = {
 	"_CNVCardSocialProfileServiceFacebook", "_CNVCardSocialProfileServiceFlickr", "_CNVCardSocialProfileServiceKey",
 	"_CNVCardSocialProfileServiceLinkedIn", "_CNVCardSocialProfileServiceMySpace", "_CNVCardSocialProfileServiceSinaWeibo",
 	"_CNVCardSocialProfileServiceTwitter", "_CNVCardSocialProfileSyntheticURIScheme", "_CNVCardSocialProfileTeamIdentifierKey",
-	"_CNVCardSocialProfileURLKey", "_CNVCardSocialProfileUserIdentifierKey", "_CNVCardSocialProfileUsernameKey", "_OBJC_CLASS_$_CGImageRefWithFormat",
-	"_OBJC_CLASS_$_CNMECARDParser", "_OBJC_CLASS_$_CNVCard30CardBuilder", "_OBJC_CLASS_$_CNVCard30PHOTOHelper", "_OBJC_CLASS_$_CNVCardADRParser",
-	"_OBJC_CLASS_$_CNVCardActivityAlertEscapingSerializationStrategy", "_OBJC_CLASS_$_CNVCardActivityAlertLineGenerator",
+	"_CNVCardSocialProfileURLKey", "_CNVCardSocialProfileUserIdentifierKey", "_CNVCardSocialProfileUsernameKey", "_CNVCardTokenAppleWatch",
+	"_CNVCardTokenCell", "_CNVCardTokenFax", "_CNVCardTokenHome", "_CNVCardTokenIPhone", "_CNVCardTokenMain", "_CNVCardTokenMobileMe",
+	"_CNVCardTokenOther", "_CNVCardTokenPager", "_CNVCardTokenVoice", "_CNVCardTokenWork", "_CNVCardUIDKey", "_CNVCardURLHomePageLabel", "_CNVCardURLsKey",
+	"_CNVCardUnknownLabel", "_CNVCardUnknownYear", "_CNVCardValueKey", "_CNVCardWorkLabel", "_CNVCardYearlessDateMagicInterval",
+	"_OBJC_CLASS_$_CGImageRefWithFormat", "_OBJC_CLASS_$_CNMECARDParser", "_OBJC_CLASS_$_CNVCard30CardBuilder", "_OBJC_CLASS_$_CNVCard30PHOTOHelper",
+	"_OBJC_CLASS_$_CNVCardADRParser", "_OBJC_CLASS_$_CNVCardActivityAlertEscapingSerializationStrategy", "_OBJC_CLASS_$_CNVCardActivityAlertLineGenerator",
 	"_OBJC_CLASS_$_CNVCardActivityAlertQuotingSerializationStrategy", "_OBJC_CLASS_$_CNVCardActivityAlertScanner",
 	"_OBJC_CLASS_$_CNVCardActivityAlertSerialization", "_OBJC_CLASS_$_CNVCardActivityAlertSerializer",
 	"_OBJC_CLASS_$_CNVCardAlternateDateComponentsLineGenerator", "_OBJC_CLASS_$_CNVCardData", "_OBJC_CLASS_$_CNVCardDataAnalyzer",
@@ -141,7 +144,8 @@ static const char *const kExpectedSyms[] = {
 	"_OBJC_METACLASS_$_CNVCardValueEncoder", "_OBJC_METACLASS_$_CNVCardVersionPlaceholderLine", "_OBJC_METACLASS_$_CNVCardWriting",
 	"_OBJC_METACLASS_$_CNVCardWritingOptions", "_OBJC_METACLASS_$_CNVCardXABPHOTOParser", "_OBJC_METACLASS_$_CNVCardXACTIVITYALERTParser",
 	"_OBJC_METACLASS_$_CNVCardXSOCIALPROFILEParser", "_OBJC_METACLASS_$__CNVCardParsedResultBuilderBlockFactory",
-	"_OBJC_METACLASS_$__CNVCardParsingConcurrentStrategy", "_OBJC_METACLASS_$__CNVCardParsingSerialStrategy",
+	"_OBJC_METACLASS_$__CNVCardParsingConcurrentStrategy", "_OBJC_METACLASS_$__CNVCardParsingSerialStrategy", "_byteBufferWithCapacity",
+	"_sFilterIMPPsForService",
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
@@ -232,12 +236,21 @@ static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
 	{"CNVCardSocialProfileServiceSinaWeibo", "SinaWeibo"}, {"CNVCardSocialProfileServiceTwitter", "Twitter"},
 	{"CNVCardSocialProfileSyntheticURIScheme", "x-apple"}, {"CNVCardSocialProfileTeamIdentifierKey", "teamIdentifier"},
 	{"CNVCardSocialProfileURLKey", "urlString"}, {"CNVCardSocialProfileUserIdentifierKey", "userIdentifier"},
-	{"CNVCardSocialProfileUsernameKey", "username"},
+	{"CNVCardSocialProfileUsernameKey", "username"}, {"CNVCardTokenAppleWatch", "APPLEWATCH"}, {"CNVCardTokenCell", "CELL"}, {"CNVCardTokenFax", "FAX"},
+	{"CNVCardTokenHome", "HOME"}, {"CNVCardTokenIPhone", "IPHONE"}, {"CNVCardTokenMain", "MAIN"}, {"CNVCardTokenMobileMe", "MOBILEME"},
+	{"CNVCardTokenOther", "OTHER"}, {"CNVCardTokenPager", "PAGER"}, {"CNVCardTokenVoice", "VOICE"}, {"CNVCardTokenWork", "WORK"}, {"CNVCardUIDKey", "UID"},
+	{"CNVCardURLHomePageLabel", "_$!<HomePage>!$_"}, {"CNVCardURLsKey", "URLs"}, {"CNVCardUnknownLabel", ""}, {"CNVCardValueKey", "value"},
+	{"CNVCardWorkLabel", "_$!<Work>!$_"},
+};
+
+static const char *const kFunctions[] = {
+	"byteBufferWithCapacity",
 };
 
 enum {
 	kExpectedCount = (int)(sizeof(kExpectedSyms) / sizeof(kExpectedSyms[0])),
 	kStringCount = (int)(sizeof(kExpectedStrings) / sizeof(kExpectedStrings[0])),
+	kFunctionCount = (int)(sizeof(kFunctions) / sizeof(kFunctions[0])),
 	kClassCount = 79,
 };
 
@@ -541,6 +554,12 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
+		for (int i = 0; i < kFunctionCount; ++i) {
+			void *(*fn)(void) = (void *(*)(void))dlsym(h, kFunctions[i]);
+			f += check_sym_owner((void *)fn, hdr, kFunctions[i]);
+			if (fn && fn()) { fprintf(stderr, "FAIL %s returned a value\n", kFunctions[i]); ++f; }
+		}
+		if (CNVCardUnknownYear != 1604 || CNVCardYearlessDateMagicInterval != -12513873600.0 || sFilterIMPPsForService() != nil) { fprintf(stderr, "FAIL C constants\n"); ++f; }
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {
 			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;

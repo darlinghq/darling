@@ -225,6 +225,31 @@ VCARD_EXPORT extern NSString * const CNVCardSocialProfileTeamIdentifierKey;
 VCARD_EXPORT extern NSString * const CNVCardSocialProfileURLKey;
 VCARD_EXPORT extern NSString * const CNVCardSocialProfileUserIdentifierKey;
 VCARD_EXPORT extern NSString * const CNVCardSocialProfileUsernameKey;
+VCARD_EXPORT extern NSString * const CNVCardTokenAppleWatch;
+VCARD_EXPORT extern NSString * const CNVCardTokenCell;
+VCARD_EXPORT extern NSString * const CNVCardTokenFax;
+VCARD_EXPORT extern NSString * const CNVCardTokenHome;
+VCARD_EXPORT extern NSString * const CNVCardTokenIPhone;
+VCARD_EXPORT extern NSString * const CNVCardTokenMain;
+VCARD_EXPORT extern NSString * const CNVCardTokenMobileMe;
+VCARD_EXPORT extern NSString * const CNVCardTokenOther;
+VCARD_EXPORT extern NSString * const CNVCardTokenPager;
+VCARD_EXPORT extern NSString * const CNVCardTokenVoice;
+VCARD_EXPORT extern NSString * const CNVCardTokenWork;
+VCARD_EXPORT extern NSString * const CNVCardUIDKey;
+VCARD_EXPORT extern NSString * const CNVCardURLHomePageLabel;
+VCARD_EXPORT extern NSString * const CNVCardURLsKey;
+VCARD_EXPORT extern NSString * const CNVCardUnknownLabel;
+VCARD_EXPORT extern NSString * const CNVCardValueKey;
+VCARD_EXPORT extern NSString * const CNVCardWorkLabel;
+
+/* GUESS: signatures unknown. */
+VCARD_EXPORT void *byteBufferWithCapacity(void);
+
+/* The year is from a guest probe (Rung 4), the interval is worked out from one. GUESS: the types, and the result of the block (see PROVENANCE.md). */
+VCARD_EXPORT extern const long CNVCardUnknownYear;
+VCARD_EXPORT extern const double CNVCardYearlessDateMagicInterval;
+VCARD_EXPORT extern id (^const sFilterIMPPsForService)(void);
 
 VCARD_EXPORT @interface CGImageRefWithFormat : NSObject @end
 VCARD_EXPORT @interface CNMECARDParser : NSObject @end

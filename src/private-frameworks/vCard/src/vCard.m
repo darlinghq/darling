@@ -224,6 +224,33 @@ VCARD_EXPORT NSString * const CNVCardSocialProfileTeamIdentifierKey = @"teamIden
 VCARD_EXPORT NSString * const CNVCardSocialProfileURLKey = @"urlString";
 VCARD_EXPORT NSString * const CNVCardSocialProfileUserIdentifierKey = @"userIdentifier";
 VCARD_EXPORT NSString * const CNVCardSocialProfileUsernameKey = @"username";
+VCARD_EXPORT NSString * const CNVCardTokenAppleWatch = @"APPLEWATCH";
+VCARD_EXPORT NSString * const CNVCardTokenCell = @"CELL";
+VCARD_EXPORT NSString * const CNVCardTokenFax = @"FAX";
+VCARD_EXPORT NSString * const CNVCardTokenHome = @"HOME";
+VCARD_EXPORT NSString * const CNVCardTokenIPhone = @"IPHONE";
+VCARD_EXPORT NSString * const CNVCardTokenMain = @"MAIN";
+VCARD_EXPORT NSString * const CNVCardTokenMobileMe = @"MOBILEME";
+VCARD_EXPORT NSString * const CNVCardTokenOther = @"OTHER";
+VCARD_EXPORT NSString * const CNVCardTokenPager = @"PAGER";
+VCARD_EXPORT NSString * const CNVCardTokenVoice = @"VOICE";
+VCARD_EXPORT NSString * const CNVCardTokenWork = @"WORK";
+VCARD_EXPORT NSString * const CNVCardUIDKey = @"UID";
+VCARD_EXPORT NSString * const CNVCardURLHomePageLabel = @"_$!<HomePage>!$_";
+VCARD_EXPORT NSString * const CNVCardURLsKey = @"URLs";
+VCARD_EXPORT NSString * const CNVCardUnknownLabel = @"";
+VCARD_EXPORT NSString * const CNVCardValueKey = @"value";
+VCARD_EXPORT NSString * const CNVCardWorkLabel = @"_$!<Work>!$_";
+
+/* GUESS: functions. Rung 4 shows only that they are on executable pages; signatures and results are unknown. */
+#define VCARD_STUB_FN(fn) VCARD_EXPORT void *fn(void) { return NULL; }
+VCARD_STUB_FN(byteBufferWithCapacity)
+#undef VCARD_STUB_FN
+
+/* The year is from a guest probe (Rung 4), the interval is worked out from one. GUESS: the types, and the result of the block (see PROVENANCE.md). */
+VCARD_EXPORT const long CNVCardUnknownYear = 1604;
+VCARD_EXPORT const double CNVCardYearlessDateMagicInterval = -12513873600.0;
+VCARD_EXPORT id (^const sFilterIMPPsForService)(void) = ^id { return nil; };
 
 static inline void vCardForwardInvocation(id receiver, NSInvocation *invocation)
 {
