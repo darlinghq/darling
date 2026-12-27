@@ -1600,6 +1600,7 @@ endforeach()
 # CoreVideo, Contacts, Intents, CloudKit, ProtocolBuffer, Vision and QuickLookUI
 darling_guest_test(contacts_constants LIBRARIES Contacts)
 darling_guest_test(contacts_contact ARC ARCHS x86_64 LIBRARIES Contacts)
+darling_guest_test(contacts_store ARC ARCHS x86_64 LIBRARIES Contacts)
 darling_guest_test(contacts_private_symbols LIBRARIES Contacts)
 darling_guest_test(corelocation_placemarks ARCHS x86_64 LIBRARIES CoreLocation Contacts MapKit)
 darling_guest_test(intents-object ARC ARCHS x86_64 LIBRARIES Intents)
