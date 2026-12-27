@@ -53,6 +53,7 @@ if (TARGET swiftAppKit)
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Measuring.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Positions.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Stacks.swift"
+			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Text.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Traits.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Views.swift"
 		MODULES AppKit Foundation
