@@ -107,7 +107,6 @@ src/startup/mldr/macos/dyld-port/lazy.sh	[ -s "$2/binder.s" ] && clang -arch arm
 src/startup/mldr/macos/dyld-port/lazy.sh	unit() { clang -arch arm64 -O1 -Wno-everything "$1" -o "$2" && "$2"; }
 src/startup/mldr/macos/dyld-port/lazy_unit.c	check(helpers.vm_alloc(mach_task_self_, &va, 16384, 1) == 0 && va, "vm_alloc\n");
 src/startup/mldr/macos/dyld-port/lazy_unit.c	void *m = helpers.mmap(0, 16384, 3, 0x1002, -1, 0);
-src/startup/mldr/macos/dyld-port/libc.sh	clang -arch arm64 -O1 -Wall -Wno-unused-value -Wno-format-truncation -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains \
 src/startup/mldr/macos/dyld-port/libc/x1_probe.sh	clang -target arm64-apple-macos11 -O2 -c "$W/x1.c" -o "$W/x1.o"
 src/startup/mldr/macos/dyld-port/libc_threads.sh	clang -arch arm64 -O2 -Wall -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$LS" -lSystem "$HERE/thr_libc.c" -o "$R/app/thr_libc"
 src/startup/mldr/macos/dyld-port/libcxx.sh	CXXF=(-arch arm64 -O2 -std=c++23 -fexceptions -frtti -fno-aligned-allocation -Wall -Wextra
