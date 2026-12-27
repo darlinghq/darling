@@ -208,6 +208,8 @@ MAILCORE_EXPORT NSString * const MimePartOptionParseTextOnly = @"MimePartOptionP
 MAILCORE_EXPORT NSString * const sCommandSpecTable = @"bold";
 MAILCORE_EXPORT NSString * const sStringKeyMimeAttachmentFilename = @"MimeAttachmentFilename";
 
+MAILCORE_EXPORT const char *MCLogSubsystem(void) { return "com.apple.mail"; }
+
 /* GUESS: functions. Rung 4 shows only that they are on executable pages; signatures and results are unknown. */
 #define MAILCORE_STUB_FN(fn) MAILCORE_EXPORT void *fn(void) { return NULL; }
 MAILCORE_STUB_FN(MCAllowInternalDiagnostics)
@@ -225,7 +227,6 @@ MAILCORE_STUB_FN(MCFlagChangeObjectForFlagChangeDictionary)
 MAILCORE_STUB_FN(MCFlagsObjectForFlags)
 MAILCORE_STUB_FN(MCGetFlagsAndMaskForFlagChange)
 MAILCORE_STUB_FN(MCGetFlagsAndMaskForFlagChangeDictionary)
-MAILCORE_STUB_FN(MCLogSubsystem)
 MAILCORE_STUB_FN(MCMessageFlagColorFromECMessageFlagColor)
 MAILCORE_STUB_FN(MCMessageFlagsForECMessageFlags)
 MAILCORE_STUB_FN(MCNoUsageInfo)

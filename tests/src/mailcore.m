@@ -271,7 +271,7 @@ static const char *const kFunctions[] = {
 	"MCAllowInternalDiagnostics", "MCByteBufferAbandonBuffer", "MCByteBufferAppendCString", "MCByteBufferData", "MCByteBufferWithCapacity",
 	"MCCreateFlagChangeDictionary", "MCCreateStringFromHeaderData", "MCDescriptionForMessageFlags", "MCDescriptionForMessagePriority",
 	"MCFlagChangeDictionaryForFlagChange", "MCFlagChangeDictionaryStrippingServerFlags", "MCFlagChangeObjectForFlagChangeDictionary",
-	"MCFlagsObjectForFlags", "MCGetFlagsAndMaskForFlagChange", "MCGetFlagsAndMaskForFlagChangeDictionary", "MCLogSubsystem",
+	"MCFlagsObjectForFlags", "MCGetFlagsAndMaskForFlagChange", "MCGetFlagsAndMaskForFlagChangeDictionary",
 	"MCMessageFlagColorFromECMessageFlagColor", "MCMessageFlagsForECMessageFlags", "MCNoUsageInfo", "MCQuoteIndent", "MCRegisterDiagnostics",
 	"MCSnippetCalculationThreshold", "MFOldRangeOfBytes", "MFRangeOfBytes", "StringWriterNewString", "_ef_log_MCProgressGroup",
 	"createInternetMessageDateFormatter", "kQuotingColorListExpectedCount", "mf_stat",
@@ -621,6 +621,8 @@ int main(void)
 			f += check_sym_owner((void *)fn, hdr, kFunctions[i]);
 			if (fn && fn()) { fprintf(stderr, "FAIL %s returned a value\n", kFunctions[i]); ++f; }
 		}
+		const char *subsystem = MCLogSubsystem();
+		if (!subsystem || strcmp(subsystem, "com.apple.mail")) { fprintf(stderr, "FAIL MCLogSubsystem\n"); ++f; }
 		if (MCUnifiedFractionDoneIndeterminateValue != -1.0 || MCUnifiedFractionDoneInvisibleValue != 2.0) { fprintf(stderr, "FAIL C constants\n"); ++f; }
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {
