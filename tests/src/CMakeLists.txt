@@ -292,6 +292,20 @@ foreach (arch IN ITEMS x86_64 i386 arm64)
 	set_tests_properties(${target} PROPERTIES TIMEOUT 90)
 endforeach()
 
+# mldr: no process outlives its darlingserver (kills the server of a private prefix without a PID namespace)
+list(GET DARLING_TEST_RUNNER 0 darling_launcher)
+foreach (arch IN ITEMS x86_64 i386 arm64)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+		continue()
+	endif()
+	set(target mldr_server_death_${arch})
+	add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/mldr_server_death.c)
+	# /bin/bash: "bash" alone would name the guest's bash target
+	add_test(NAME ${target} COMMAND /bin/bash ${CMAKE_CURRENT_SOURCE_DIR}/../mldr-server-death-host.sh
+		${darling_launcher} $<TARGET_FILE:${target}>)
+	set_tests_properties(${target} PROPERTIES TIMEOUT 600)
+endforeach()
+
 # OpenGL
 darling_guest_test(opengl_iosurface_cpu_writes DISPLAY LIBRARIES OpenGL IOSurface CoreFoundation)
 darling_guest_test(opengl_viewless_flush DISPLAY LIBRARIES AppKit OpenGL)
@@ -2552,3 +2566,5 @@ if (TARGET swiftSwiftUI AND TARGET SharedWithYou AND "x86_64" IN_LIST DARLING_AR
 		COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER} $<TARGET_FILE:sharedwithyou_swift_x86_64>)
 	set_tests_properties(sharedwithyou_swift_x86_64 PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
 endif()
+# vchroot: a rename onto a name that another process is replacing
+darling_guest_test(rename_replaced_target)
