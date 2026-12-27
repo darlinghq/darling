@@ -6,13 +6,18 @@ import AppIntents
 import AppKit
 import Foundation
 import RemindersAppIntents
+import RemindersAppIntentsShim
+
+// Everything here holds in Darling only; without the flag the test must not pass empty.
+#if !DARLING
+#error("build with -D DARLING")
+#endif
 
 var failures = 0
 func expect(_ condition: Bool, _ what: String) {
     if !condition { print("FAIL: \(what)"); failures += 1 }
 }
 
-#if DARLING
 final class Delegate: RemindersInCalendarReminderEditingModuleDelegate,
     RemindersInCalendarReminderCreationModuleDelegate {
     var cancels = 0, commits = 0
@@ -48,10 +53,10 @@ let module = RemindersInCalendarUtilities.makeReminderEditingModule(configuratio
 module.moduleInterface.moduleDelegate = delegate
 let button = (module.viewController.view as? NSStackView)?.views.compactMap { $0 as? NSButton }.first
 expect(button != nil, "the editor has a button")
-if let button, let action = button.action {
-    _ = (button.target as? NSObject)?.perform(action, with: button)
+if let button {
+    for _ in 1...2 { _ = (button.target as? NSObject)?.perform(button.action, with: button) }
 }
-expect(delegate.cancels == 3, "the button cancels")
+expect(delegate.cancels == 3, "the button cancels, once")
 
 for type in [SmartListType.all, .today, .flagged, .assigned, .completed, .scheduled] {
     expect(SmartListType(remSmartListType: type.remSmartListType) == type, "\(type) is read back")
@@ -73,6 +78,5 @@ for section in [SectionEntity.sectioned(from: REMListSection(), deferredProperty
     if case .sectioned = section.id {} else { expect(false, "a section is a sectioned one") }
     expect(String(localized: section.displayRepresentation.title).isEmpty, "a section has no name")
 }
-#endif
 
 exit(failures == 0 ? 0 : 1)

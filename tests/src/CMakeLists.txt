@@ -1084,7 +1084,8 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftRemindersAppIntents AND "x86_64" IN_LI
 		MODULES Foundation AppKit AppIntents RemindersAppIntents
 		FLAGS
 			-Xcc -fmodule-map-file=${rai_dir}/shims/module.modulemap
-			-Xcc -I${rai_dir}/../ReminderKit/include)
+			-Xcc -I${rai_dir}/../ReminderKit/include
+			-D DARLING)
 	add_darling_executable(remindersappintents_swift_x86_64 ARCHS x86_64 SOURCES ${remindersappintents_swift_test_OBJECT})
 	set_target_properties(remindersappintents_swift_x86_64 PROPERTIES LINKER_LANGUAGE C)
 	set_property(TARGET remindersappintents_swift_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
