@@ -28,8 +28,7 @@ NS_ASSUME_NONNULL_BEGIN
 @interface PDFSelection : NSObject <NSCopying>
 {
 @private
-    PDFDocument * _Nullable _document; // weak reference, see PDFSelection.m
-    NSMutableArray * _Nullable _selectionPages;
+    struct DarlingPDFSelectionState * _Nullable _darlingState; // see PDFSelection.m
 }
 
 - (instancetype)initWithDocument:(nullable PDFDocument *)document;

@@ -83,14 +83,20 @@ void PDFAppendText(NSMutableString *string, NSString *part)
         [string appendString:part];
 }
 
+struct DarlingPDFSelectionState {
+    PDFDocument *document; // weak
+    NSMutableArray *selectionPages;
+};
+
 @implementation PDFSelection
 
 // The selection keeps its pages; the document keeps neither.
 - (instancetype)initWithDocument:(PDFDocument *)document
 {
     if ((self = [super init])) {
-        objc_storeWeak(&_document, document);
-        _selectionPages = [[NSMutableArray alloc] init];
+        _darlingState = calloc(1, sizeof *_darlingState);
+        objc_storeWeak(&_darlingState->document, document);
+        _darlingState->selectionPages = [[NSMutableArray alloc] init];
     }
     return self;
 }
@@ -102,19 +108,22 @@ void PDFAppendText(NSMutableString *string, NSString *part)
 
 - (void)dealloc
 {
-    objc_storeWeak(&_document, nil);
-    [_selectionPages release];
+    if (_darlingState) {
+        objc_storeWeak(&_darlingState->document, nil);
+        [_darlingState->selectionPages release];
+        free(_darlingState);
+    }
     [super dealloc];
 }
 
 - (id)copyWithZone:(NSZone *)zone
 {
-    PDFSelection *copy = [[[self class] allocWithZone:zone] initWithDocument:objc_loadWeak(&_document)];
-    for (PDFSelectionPage *entry in _selectionPages) {
+    PDFSelection *copy = [[[self class] allocWithZone:zone] initWithDocument:objc_loadWeak(&_darlingState->document)];
+    for (PDFSelectionPage *entry in _darlingState->selectionPages) {
         PDFSelectionPage *other = [[PDFSelectionPage alloc] init];
         other->_page = [entry->_page retain];
         other->_ranges = [entry->_ranges mutableCopy];
-        [copy->_selectionPages addObject:other];
+        [copy->_darlingState->selectionPages addObject:other];
         [other release];
     }
     return copy;
@@ -124,17 +133,17 @@ void PDFAppendText(NSMutableString *string, NSString *part)
 - (PDFSelectionPage *)_entryForPage:(PDFPage *)page add:(BOOL)add
 {
     NSUInteger pageIndex = [page _pageIndex];
-    NSUInteger low = 0, high = [_selectionPages count];
+    NSUInteger low = 0, high = [_darlingState->selectionPages count];
     while (low < high) {
         NSUInteger middle = low + (high - low) / 2;
-        PDFSelectionPage *entry = [_selectionPages objectAtIndex:middle];
+        PDFSelectionPage *entry = [_darlingState->selectionPages objectAtIndex:middle];
         if ([entry->_page _pageIndex] < pageIndex)
             low = middle + 1;
         else
             high = middle;
     }
-    for (; low < [_selectionPages count]; low++) {
-        PDFSelectionPage *entry = [_selectionPages objectAtIndex:low];
+    for (; low < [_darlingState->selectionPages count]; low++) {
+        PDFSelectionPage *entry = [_darlingState->selectionPages objectAtIndex:low];
         if (entry->_page == page)
             return entry;
         if ([entry->_page _pageIndex] != pageIndex)
@@ -145,7 +154,7 @@ void PDFAppendText(NSMutableString *string, NSString *part)
     PDFSelectionPage *entry = [[[PDFSelectionPage alloc] init] autorelease];
     entry->_page = [page retain];
     entry->_ranges = [[NSMutableData alloc] init];
-    [_selectionPages insertObject:entry atIndex:low];
+    [_darlingState->selectionPages insertObject:entry atIndex:low];
     return entry;
 }
 
@@ -161,7 +170,8 @@ void PDFAppendText(NSMutableString *string, NSString *part)
 
 - (BOOL)_getPage:(PDFPage **)page location:(NSUInteger *)location atEnd:(BOOL)atEnd
 {
-    PDFSelectionPage *entry = atEnd ? [_selectionPages lastObject] : [_selectionPages firstObject];
+    NSArray *entries = _darlingState->selectionPages;
+    PDFSelectionPage *entry = atEnd ? [entries lastObject] : [entries firstObject];
     if (entry == nil)
         return NO;
     *page = entry->_page;
@@ -171,8 +181,8 @@ void PDFAppendText(NSMutableString *string, NSString *part)
 
 - (NSArray *)pages
 {
-    NSMutableArray *pages = [NSMutableArray arrayWithCapacity:[_selectionPages count]];
-    for (PDFSelectionPage *entry in _selectionPages)
+    NSMutableArray *pages = [NSMutableArray arrayWithCapacity:[_darlingState->selectionPages count]];
+    for (PDFSelectionPage *entry in _darlingState->selectionPages)
         [pages addObject:entry->_page];
     return pages;
 }
@@ -181,7 +191,7 @@ void PDFAppendText(NSMutableString *string, NSString *part)
 - (NSString *)string
 {
     NSMutableString *result = [NSMutableString string];
-    for (PDFSelectionPage *entry in _selectionPages) {
+    for (PDFSelectionPage *entry in _darlingState->selectionPages) {
         @autoreleasepool {
             NSString *string = [[entry->_page _pageText] string];
             for (NSUInteger i = 0; i < [entry count]; i++)
@@ -218,8 +228,8 @@ void PDFAppendText(NSMutableString *string, NSString *part)
 {
     if (selection == nil || selection == self)
         return;
-    PDFDocument *document = objc_loadWeak(&_document);
-    for (PDFSelectionPage *entry in selection->_selectionPages) {
+    PDFDocument *document = objc_loadWeak(&_darlingState->document);
+    for (PDFSelectionPage *entry in selection->_darlingState->selectionPages) {
         PDFDocument *other = [entry->_page document];
         if (document != nil && other != nil && other != document)
             continue;
@@ -239,7 +249,7 @@ void PDFAppendText(NSMutableString *string, NSString *part)
 - (NSArray *)selectionsByLine
 {
     NSMutableArray *lines = [NSMutableArray array];
-    for (PDFSelectionPage *entry in _selectionPages) {
+    for (PDFSelectionPage *entry in _darlingState->selectionPages) {
         @autoreleasepool {
             NSString *string = [[entry->_page _pageText] string];
             PDFSelection *line = nil;
@@ -253,7 +263,7 @@ void PDFAppendText(NSMutableString *string, NSString *part)
                     if (end > start) {
                         if (line == nil || [string rangeOfString:@"\n" options:NSLiteralSearch
                                 range:NSMakeRange(lineEnd, start - lineEnd)].location != NSNotFound) {
-                            line = [[[PDFSelection alloc] initWithDocument:objc_loadWeak(&_document)] autorelease];
+                            line = [[[PDFSelection alloc] initWithDocument:objc_loadWeak(&_darlingState->document)] autorelease];
                             [lines addObject:line];
                         }
                         [line _addRange:NSMakeRange(start, end - start) onPage:entry->_page];
@@ -287,7 +297,7 @@ void PDFAppendText(NSMutableString *string, NSString *part)
     NSUInteger location;
     if (count <= 0 || ![self _getPage:&page location:&location atEnd:atEnd])
         return;
-    PDFDocument *document = objc_loadWeak(&_document);
+    PDFDocument *document = objc_loadWeak(&_darlingState->document);
     NSUInteger remaining = count;
     while (page != nil) {
         @autoreleasepool {
