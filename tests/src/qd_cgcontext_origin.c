@@ -94,6 +94,16 @@ int main(void)
 	CGContextSetRGBFillColor(c, 1, 1, 1, 1);
 	expect("a new context follows the origin", whereFill(g, c, -3, -2) == 5);
 	QDEndCGContext(g, &c);
+	// CreateCGContextForPort: the context is the caller's to release; only 32-bit ports are served
+	expect("CreateCGContextForPort", CreateCGContextForPort(g, &c) == noErr && c != NULL);
+	CGContextSetRGBFillColor(c, 1, 1, 1, 1);
+	expect("its drawing is in the port's pixels", whereFill(g, c, -3, -2) == 5);
+	CGContextRelease(c);
+	expect("CreateCGContextForPort NULL", CreateCGContextForPort(NULL, &c) == paramErr && CreateCGContextForPort(g, NULL) == paramErr);
+	GWorldPtr deep = NULL;
+	expect("CreateCGContextForPort of 16 bits", NewGWorld(&deep, 16, &r, NULL, NULL, 0) == noErr
+			&& CreateCGContextForPort(deep, &c) == cDepthErr);
+	DisposeGWorld(deep);
 	DisposeGWorld(g);
 	if (failures == 0)
 		printf("PASS\n");

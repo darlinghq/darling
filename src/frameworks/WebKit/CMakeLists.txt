@@ -75,6 +75,7 @@ add_framework(WebKit
         src/DOMXPath.m
         src/WebView.m
         src/WebArchive.m
+        src/WebAppStringConstants.m
         src/WebBackForwardList.m
         src/WebDataSource.m
         src/WebDownload.m
@@ -84,6 +85,7 @@ add_framework(WebKit
         src/WebHistoryItem.m
         src/WebIconDatabase.m
         src/WebPolicyDelegate.m
+        src/WebPrivateClasses.m
         src/WebResource.m
         src/WebScriptObject.m
         src/WKCustomProtocolLoader.m
@@ -153,6 +155,7 @@ add_framework(WebKit
         src/WKObject.m
         src/WKOpenPanelParameters.m
         src/WKObservablePageState.m
+        src/WKPDFConfiguration.m
         src/WKPreferences.m
         src/WKWebpagePreferences.m
         src/WKPrintingView.m
@@ -254,8 +257,10 @@ target_include_directories(${WEBKIT_STUB_TARGET} PRIVATE
 darling_xarch_flags(webkit_arc ARCHS ${DARLING_ARCHS_64BIT} OPTIONS -fobjc-arc)
 set_source_files_properties(
     src/WKNavigation.m
+    src/WKPDFConfiguration.m
     src/WKPreferences.m
     src/WKScriptMessage.m
+    src/WKSnapshotConfiguration.m
     src/WKUnavailableWebViewBackend.m
     src/WKUserContentController.m
     src/WKUserScript.m

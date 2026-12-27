@@ -29,6 +29,27 @@ NSString * const ACAccountDataclassNotes = @"com.apple.Dataclass.Notes";
 
 @implementation ACAccountStore
 
++ (ACAccountStore *)defaultStore
+{
+    static ACAccountStore *store;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        store = [ACAccountStore new];
+    });
+    return store;
+}
+
+// Mail asks this while it starts and waits for the answer. Darling has no accounts of any type.
+- (void)accountsWithAccountTypeIdentifiers:(NSArray<NSString *> *)typeIdentifiers
+                                completion:(void (^)(NSArray *accounts, NSError *error))completion
+{
+    if (completion == nil)
+        return;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+        completion([NSArray array], nil);
+    });
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

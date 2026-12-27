@@ -4,9 +4,10 @@
 
 /*
  * Bundles for codesign: finding the main executable and Info.plist, and sealing the other files of the
- * bundle in <Contents>/_CodeSignature/CodeResources. Two layouts are understood: a macOS bundle
- * (Contents/Info.plist, Contents/MacOS/<executable>) and a flat one (Info.plist and the executable
- * next to each other). A framework with versions is not.
+ * bundle in <Contents>/_CodeSignature/CodeResources. The layouts that are understood: a macOS bundle
+ * (Contents/Info.plist, Contents/MacOS/<executable>), a flat one (Info.plist and the executable next to
+ * each other), a framework without versions or one version of a framework (Resources/Info.plist next to
+ * the executable), and a framework with versions, which stands for the version Versions/Current links to.
  */
 
 #include <limits.h>
@@ -20,12 +21,13 @@
 
 struct bundle {
 	char root[PATH_MAX];
-	char contents[PATH_MAX];        /* the directory that holds Info.plist */
+	char contents[PATH_MAX];        /* the directory that is sealed: Contents, Versions/Current or the bundle itself */
 	char info_plist[PATH_MAX];
 	char executable[PATH_MAX];
 	char resources_file[PATH_MAX];  /* <contents>/_CodeSignature/CodeResources */
 	char identifier[256];           /* CFBundleIdentifier, or the bundle's file name if there is none */
 	bool macos_layout;
+	bool versioned;                 /* a framework with versions */
 };
 
 /*
@@ -44,8 +46,13 @@ int bundle_seal(const struct bundle* bundle, struct adhoc_buffer* resources, uin
 /* writes @p resources as the CodeResources file of @p bundle, replacing the old one atomically */
 int bundle_write_resources(const struct bundle* bundle, const struct adhoc_buffer* resources, char error[BUNDLE_ERROR_SIZE]);
 
-/* Checks the files of the bundle against its CodeResources file, whose SHA-256 has to be @p resources_hash. */
-int bundle_verify(const struct bundle* bundle, const uint8_t resources_hash[32], char error[BUNDLE_ERROR_SIZE]);
+struct collect;
+
+/*
+ * Checks the files of the bundle against its CodeResources file, whose SHA-256 has to be @p resources_hash. @p outer is
+ * the walk through the code that the bundle is nested in, or NULL.
+ */
+int bundle_verify(const struct bundle* bundle, const struct collect* outer, const uint8_t resources_hash[32], char error[BUNDLE_ERROR_SIZE]);
 
 /* the CDHash of every slice of some code */
 struct code_hashes {

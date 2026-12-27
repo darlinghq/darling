@@ -18,6 +18,7 @@
 */
 
 #import <MapKit/MKMarkerAnnotationView.h>
+#import "MKAnnotationViewSize.h"
 
 // GUESS: both visibilities start as adaptive and there is no glyph; only the
 // nil tint colors and animatesWhenAdded = NO are documented.
@@ -36,8 +37,13 @@
 - (instancetype)initWithAnnotation:(id<MKAnnotation>)annotation reuseIdentifier:(NSString *)reuseIdentifier
 {
     if ((self = [super initWithAnnotation:annotation reuseIdentifier:reuseIdentifier])) {
-        [self setFrameSize:NSMakeSize(40, 44.6065)];
+#if MAPKIT_UIKIT
+        MKSetAnnotationViewSize(self, CGSizeMake(33, 36.8003));
+        self.centerOffset = CGPointMake(0, -18.4002);
+#else
+        MKSetAnnotationViewSize(self, CGSizeMake(40, 44.6065));
         self.centerOffset = CGPointMake(0, -22.3032);
+#endif
     }
     return self;
 }

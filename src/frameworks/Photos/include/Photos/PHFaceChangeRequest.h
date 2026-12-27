@@ -17,8 +17,8 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Photos/PHChangeRequest.h>
 
-@interface PHFaceChangeRequest : NSObject
+@interface PHFaceChangeRequest : PHChangeRequest
 
 @end

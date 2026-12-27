@@ -115,13 +115,17 @@ bool fsMakeFileOfSidecar(const std::string& path);
 std::string bsdNameOfHFSName(std::string name);
 std::string hfsNameOfBSDName(std::string name);
 
-#if !__LP64__
-std::string fsSpecDirectory(SInt16 vRefNum, SInt32 dirID, bool* ok);
 // The names that the HFS calls and FSSpecs hold are Pascal strings in Mac OS Roman, while the file system's names are UTF-8.
 // hfsNameToUTF8 is the UTF-8 of the bytes of such a name; utf8ToHFSName gives the Mac OS Roman of a UTF-8 name, or the name's own bytes
 // when it has a character that Mac OS Roman lacks (or is not UTF-8), so that it can still be told apart and opened (hfsNameToUTF8 takes such bytes back as they are).
 std::string hfsNameToUTF8(const unsigned char* bytes, size_t length);
 std::string utf8ToHFSName(const std::string& name);
+// CFString's UTF-8 decoder reads a lone byte A9 as U+FFFD instead of failing, so only bytes that come back unchanged are UTF-8.
+// It drops a leading byte order mark, which is part of a name.
+bool isUTF8(const unsigned char* bytes, size_t length);
+
+#if !__LP64__
+std::string fsSpecDirectory(SInt16 vRefNum, SInt32 dirID, bool* ok);
 
 bool fsSpecIsRootName(ConstStr255Param name, FSVolume* volume);
 void fillRootFSSpec(FSSpec* spec, const FSVolume& volume);

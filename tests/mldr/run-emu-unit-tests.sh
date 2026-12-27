@@ -221,7 +221,7 @@ run_test mldr_i386_loader_test "$cc" "${mldr_cflags[@]}" "-I$out/include" "-I$ro
 	"$root/tests/mldr/i386_loader.c" "$root/src/startup/mldr/exec_policy.c" "$root/src/startup/mldr/commpage.c" \
 	"$root/src/startup/mldr/dylinker_path.c" "$root/src/startup/mldr/fat_slice.c" \
 	"$emu_dir/emu_space32.c" "$emu_dir/emu_guest_alloc32.c" "$emu_dir/emu_elfcalls32.c" "$emu_dir/emu_hostobj32.c" \
-	"$root/src/startup/mldr/macho_swap.c" "$emu_dir/ppc/emu_ppc_commpage.c"
+	"$root/src/startup/mldr/macho_swap.c" "$emu_dir/ppc/emu_ppc_commpage.c" "$emu_dir/ppc/emu_ppc_model.c"
 covered_ctest+=(mldr_i386_loader)
 
 # emu_engine.cpp is C++; the C sources are compiled by the C compiler first
@@ -289,8 +289,16 @@ fi
 
 # the commpage of a PowerPC process: plain C, needs no backend
 run_test mldr_ppc_commpage_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/ppc_commpage.c" \
-	"$emu_dir/ppc/emu_ppc_commpage.c" "$emu_dir/emu_guest_alloc32.c"
-covered_ctest+=(mldr_ppc_commpage)
+	"$emu_dir/ppc/emu_ppc_commpage.c" "$emu_dir/ppc/emu_ppc_model.c" "$emu_dir/emu_guest_alloc32.c"
+covered_ctest+=(mldr_ppc_commpage mldr_ppc_commpage_)
+for cpu in G3 G4; do
+	DARLING_PPC_CPU=$cpu run_test mldr_ppc_commpage_${cpu}_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/ppc_commpage.c" \
+		"$emu_dir/ppc/emu_ppc_commpage.c" "$emu_dir/ppc/emu_ppc_model.c" "$emu_dir/emu_guest_alloc32.c"
+done
+
+# the processor of a PowerPC process
+run_test mldr_ppc_model_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/ppc_model.c" "$emu_dir/ppc/emu_ppc_model.c"
+covered_ctest+=(mldr_ppc_model)
 
 # the PowerPC backend, libdarling-ppc.so: the dolphin-ppc cores and emu/ppc/backend/darling_ppc.cpp. The sources are the
 # ones dolphin-ppc's CMakeLists.txt builds for aarch64: DOLPHIN_PPC_SOURCES and the list its aarch64 branch adds (the JIT,
