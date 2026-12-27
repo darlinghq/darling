@@ -18,6 +18,170 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#if defined(__ppc__)
+
+#import <QTKit/QTMovie.h>
+#import <QTKit/QTTimeValue.h>
+#import <darling-stub-forwarding.h>
+
+static const NSInteger QTMovieOpenErrorCode = -2000;
+
+static NSError *QTMovieOpenError(NSString *description)
+{
+    NSDictionary *userInfo = [NSDictionary dictionaryWithObject:description forKey:NSLocalizedDescriptionKey];
+    return [NSError errorWithDomain:NSOSStatusErrorDomain code:QTMovieOpenErrorCode userInfo:userInfo];
+}
+
+@interface QTMovieState : NSObject {
+@public
+    float rate;
+    float volume;
+    BOOL muted;
+    QTTime currentTime;
+}
+@end
+
+@implementation QTMovieState
+@end
+
+#define STATE ((QTMovieState *)_movieState)
+
+@implementation QTMovie
+
++ (BOOL)canInitWithFile:(NSString *)fileName { return NO; }
++ (BOOL)canInitWithURL:(NSURL *)url { return NO; }
++ (NSArray *)movieFileTypes:(QTIncludeFlags)types
+{
+    return [NSArray arrayWithObjects:@"mov", @"qt", @"mp4", @"m4v", @"mpg", @"mpeg", nil];
+}
++ (NSArray *)movieUnregisteredFileTypes:(QTIncludeFlags)types { return [NSArray array]; }
++ (instancetype)movieWithFile:(NSString *)fileName error:(NSError **)errorPtr
+{
+    return [[[self alloc] initWithFile:fileName error:errorPtr] autorelease];
+}
++ (instancetype)movieWithURL:(NSURL *)url error:(NSError **)errorPtr
+{
+    return [[[self alloc] initWithURL:url error:errorPtr] autorelease];
+}
++ (instancetype)movieWithData:(NSData *)data error:(NSError **)errorPtr
+{
+    return [[[self alloc] initWithData:data error:errorPtr] autorelease];
+}
++ (instancetype)movieWithAttributes:(NSDictionary *)attributes error:(NSError **)errorPtr
+{
+    return [[[self alloc] initWithAttributes:attributes error:errorPtr] autorelease];
+}
++ (instancetype)movie { return [[[self alloc] init] autorelease]; }
+
+- (instancetype)init
+{
+    if ((self = [super init])) {
+        _movieState = [[QTMovieState alloc] init];
+        STATE->volume = 1.0f;
+        STATE->currentTime = QTZeroTime;
+    }
+    return self;
+}
+
+- (instancetype)_failToOpen:(NSError **)errorPtr
+{
+    if (errorPtr != NULL)
+        *errorPtr = QTMovieOpenError(@"The movie could not be opened");
+    [self release];
+    return nil;
+}
+
+- (instancetype)initWithFile:(NSString *)fileName error:(NSError **)errorPtr
+{
+    return [self _failToOpen:errorPtr];
+}
+- (instancetype)initWithURL:(NSURL *)url error:(NSError **)errorPtr { return [self _failToOpen:errorPtr]; }
+- (instancetype)initWithData:(NSData *)data error:(NSError **)errorPtr { return [self _failToOpen:errorPtr]; }
+- (instancetype)initWithAttributes:(NSDictionary *)attributes error:(NSError **)errorPtr { return [self _failToOpen:errorPtr]; }
+
+- (void)dealloc
+{
+    [_movieState release];
+    [super dealloc];
+}
+
+- (NSDictionary *)movieAttributes
+{
+    NSMutableDictionary *attributes = [NSMutableDictionary dictionary];
+    [attributes setObject:[NSNumber numberWithFloat:STATE->rate] forKey:QTMovieRateAttribute];
+    [attributes setObject:[NSNumber numberWithFloat:STATE->volume] forKey:QTMovieVolumeAttribute];
+    [attributes setObject:[NSNumber numberWithBool:STATE->muted] forKey:QTMovieMutedAttribute];
+    [attributes setObject:[NSNumber numberWithInteger:QTMovieLoadStateComplete] forKey:QTMovieLoadStateAttribute];
+    return attributes;
+}
+- (void)setMovieAttributes:(NSDictionary *)attributes
+{
+    NSEnumerator *keys = [attributes keyEnumerator];
+    NSString *key;
+    while ((key = [keys nextObject]) != nil)
+        [self setAttribute:[attributes objectForKey:key] forKey:key];
+}
+- (id)attributeForKey:(NSString *)attributeKey { return [[self movieAttributes] objectForKey:attributeKey]; }
+- (void)setAttribute:(id)value forKey:(NSString *)attributeKey
+{
+    if ([attributeKey isEqualToString:QTMovieRateAttribute])
+        [self setRate:[value floatValue]];
+    else if ([attributeKey isEqualToString:QTMovieVolumeAttribute])
+        [self setVolume:[value floatValue]];
+    else if ([attributeKey isEqualToString:QTMovieMutedAttribute])
+        [self setMuted:[value boolValue]];
+}
+
+- (void)play { [self setRate:1.0f]; }
+- (void)stop { [self setRate:0.0f]; }
+- (float)rate { return STATE->rate; }
+- (void)setRate:(float)value { STATE->rate = value; }
+- (float)volume { return STATE->volume; }
+- (void)setVolume:(float)value { STATE->volume = value; }
+- (BOOL)muted { return STATE->muted; }
+- (void)setMuted:(BOOL)value { STATE->muted = value; }
+- (QTTime)duration { return QTZeroTime; }
+- (QTTime)currentTime { return STATE->currentTime; }
+- (void)setCurrentTime:(QTTime)value { STATE->currentTime = value; }
+- (void)gotoBeginning { STATE->currentTime = QTZeroTime; }
+- (void)gotoEnd { STATE->currentTime = [self duration]; }
+- (void)stepForward {}
+- (void)stepBackward {}
+- (NSSize)currentSize { return NSZeroSize; }
+- (NSImage *)currentFrameImage { return nil; }
+- (NSImage *)posterImage { return nil; }
+- (NSImage *)frameImageAtTime:(QTTime)time { return nil; }
+- (NSImage *)frameImageAtTime:(QTTime)time withAttributes:(NSDictionary *)attributes error:(NSError **)errorPtr
+{
+    if (errorPtr != NULL)
+        *errorPtr = QTMovieOpenError(@"The movie has no frame");
+    return nil;
+}
+- (BOOL)isIdling { return YES; }
+- (void)setIdling:(BOOL)idling {}
+- (BOOL)autoIdles { return YES; }
+- (void)setAutoIdles:(BOOL)autoIdles {}
+- (NSInteger)loadState { return QTMovieLoadStateComplete; }
+- (QTTimeRange)availableRanges { return QTMakeTimeRange(QTZeroTime, QTZeroTime); }
+- (QTTimeRange)loadedRanges { return QTMakeTimeRange(QTZeroTime, QTZeroTime); }
+
+- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+{
+    NSMethodSignature *signature = [super methodSignatureForSelector:aSelector];
+    return signature ? signature : DarlingStubMethodSignature(aSelector);
+}
+- (void)forwardInvocation:(NSInvocation *)invocation { DarlingStubForwardInvocation(self, invocation); }
++ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+{
+    NSMethodSignature *signature = [super methodSignatureForSelector:aSelector];
+    return signature ? signature : DarlingStubMethodSignature(aSelector);
+}
++ (void)forwardInvocation:(NSInvocation *)invocation { DarlingStubForwardInvocation(self, invocation); }
+
+@end
+
+#else
+
 #import <QTKit/QTMovie.h>
 #import <QTKit/QTKit.h>
 #import <QTKit/QTTimeValue.h>
@@ -556,3 +720,5 @@ static CGImageRef QTCreateImageFromPixelBuffer(CVPixelBufferRef pixelBuffer)
 }
 
 @end
+
+#endif

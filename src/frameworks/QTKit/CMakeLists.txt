@@ -12,12 +12,7 @@ generate_sdk_framework(QTKit
     HEADER "include/QTKit"
 )
 
-add_framework(QTKit
-    FAT
-    CURRENT_VERSION
-    VERSION ${FRAMEWORK_VERSION}
-
-    SOURCES
+set(qtkit_sources
         src/QTKit.m
         src/QTKitConstants.m
         src/QTTime.m
@@ -224,6 +219,15 @@ add_framework(QTKit
         src/QTHUDMediaTimelineTracksView.m
         src/QTHUDMediaTimelineView.m
         src/QTHUDDetentFunction.m
+)
+
+add_framework(QTKit
+    FAT
+    CURRENT_VERSION
+    VERSION ${FRAMEWORK_VERSION}
+
+    SOURCES
+        ${qtkit_sources}
 
     DEPENDENCIES
         system
@@ -235,3 +239,41 @@ add_framework(QTKit
         AVFAudio
         AVFoundation
 )
+
+if (DARLING_PPC)
+    set(qtkit_ppc_mirror "${CMAKE_CURRENT_BINARY_DIR}/ppc-mirror/qtkit")
+    set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
+    set(fnd_ppc_mirror "${CMAKE_BINARY_DIR}/src/external/foundation/ppc-mirror/foundation")
+    set(appkit_ppc_mirror_root "${CMAKE_BINARY_DIR}/src/external/cocotron/AppKit/ppc-mirror/cocotron")
+    set(appkit_ppc_mirror "${appkit_ppc_mirror_root}/AppKit")
+    set(qc_ppc_mirror "${CMAKE_BINARY_DIR}/src/external/cocotron/QuartzCore/ppc-mirror/quartzcore")
+    set(qtkit_ppc_sources "")
+    foreach (source IN LISTS qtkit_sources)
+        list(APPEND qtkit_ppc_sources "${qtkit_ppc_mirror}/${source}")
+    endforeach ()
+    darling_ppc_mirror(qtkit_ppc_mirror_target "${CMAKE_CURRENT_SOURCE_DIR}" "${qtkit_ppc_mirror}"
+        BYPRODUCTS ${qtkit_ppc_sources})
+    darling_ppc_library(QTKit
+        SOURCES ${qtkit_ppc_sources}
+        COMPILE_DEPENDS "${qtkit_ppc_mirror}.stamp" "${cf_ppc_mirror_dir}/corefoundation.stamp"
+            "${fnd_ppc_mirror}.stamp" "${appkit_ppc_mirror_root}.stamp" "${qc_ppc_mirror}.stamp"
+        DEFINITIONS -DDEPLOYMENT_TARGET_MACOSX=1 -D__CONSTANT_CFSTRINGS__=1 -D__CONSTANT_STRINGS__=1
+            -DOBJC_OLD_DISPATCH_PROTOTYPES=1
+        INCLUDE_DIRECTORIES
+            "${qtkit_ppc_mirror}" "${qtkit_ppc_mirror}/include" "${qtkit_ppc_mirror}/src"
+            "${appkit_ppc_mirror}" "${appkit_ppc_mirror_root}" "${appkit_ppc_mirror}/include"
+            "${qc_ppc_mirror}/include" "${qc_ppc_mirror}/private-include"
+            "${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
+            "${fnd_ppc_mirror}/include" "${fnd_ppc_mirror}/include/Foundation"
+        COMPILE_OPTIONS -x objective-c -fnext-runtime -fobjc-exceptions -fconstant-cfstrings
+            -include math.h -include stdlib.h -include CoreFoundation/CoreFoundation.h -include Foundation/Foundation.h
+        OUTPUT_NAME QTKit
+        INSTALL_NAME /System/Library/Frameworks/QTKit.framework/Versions/A/QTKit
+        COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
+        CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
+        LIBRARIES system objc Foundation AppKit QuartzCore
+        STATIC_LIBGCC)
+    add_dependencies(QTKit_ppc qtkit_ppc_mirror_target appkit_ppc_mirror_target
+        quartzcore_ppc_mirror_target cf_ppc_mirror foundation_ppc_mirror_target)
+    darling_ppc_merge(QTKit QTKit)
+endif ()
