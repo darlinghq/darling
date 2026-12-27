@@ -20,11 +20,11 @@ mkdir -p "$root/usr/lib" "$root/private/var/db"
 python3 -I - "$root/usr/lib" <<'EOF' || exit 1
 import struct, sys
 
-def library(name, uuid, functions):
+def library(name, uuid, functions, body=(0x52800000, 0x11000400, 0xd65f03c0, 0xd503201f)):
     install = ("/usr/lib/" + name).encode() + b"\0"
     install = install.ljust((len(install) + 7) & ~7, b"\0")
     # mov w0, #n; add w0, w0, #1; ret; nop
-    code = b"".join(struct.pack("<4I", 0x52800000 | (n % 65536) << 5, 0x11000400, 0xd65f03c0, 0xd503201f) for n in range(functions))
+    code = b"".join(struct.pack("<4I", body[0] and body[0] | (n % 65536) << 5, *body[1:]) for n in range(functions))
     text = 4096 + ((len(code) + 4095) & ~4095)
     starts = b"\x80\x20" + b"\x10" * (functions - 1) + b"\0"  # the first at 4096, then every 16 bytes
     starts = starts.ljust((len(starts) + 7) & ~7, b"\0")
@@ -42,6 +42,7 @@ def library(name, uuid, functions):
 
 library("libsmall.dylib", 1, 100)
 library("liblarge.dylib", 2, 30000)
+library("libnothing.dylib", 3, 1, (0, 0, 0, 0))  # udf #0: a block that is not kept
 EOF
 
 run() { "$aot" -v "$@" "$root" usr/lib/libsmall.dylib usr/lib/liblarge.dylib > "$work/out" 2>&1; }
@@ -70,6 +71,13 @@ for workers in 1 2; do
 	check "the other library has its file" [ "$(written)" = 1 ]
 	check "no half file is left" no_leftovers
 done
+
+# A library whose blocks are not kept has no file, as Cocoa and other umbrella frameworks: that is no error.
+"$aot" -v "$root" usr/lib/libsmall.dylib usr/lib/libnothing.dylib > "$work/out" 2>&1
+check "a library without translations is no error" [ $? = 0 ]
+check "it was looked at" grep -q "^usr/lib/libnothing.dylib: 1 seeds" "$work/out"
+check "the other library has its file" [ "$(written)" = 1 ]
+check "nothing else is left" no_leftovers
 
 # The store cannot be made or written: an error that names it, before any translation.
 refused() { # refused <directory in the message>

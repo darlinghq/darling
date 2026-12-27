@@ -1645,9 +1645,14 @@ long darling_emu_arm64_aot_translate(darling_emu_arm64* cpu, const darling_emu_a
 			bool ok = std::fwrite(&header, sizeof(header), 1, file) == 1 &&
 				std::fwrite(zeros, 1, aot_region_offset - sizeof(header), file) == aot_region_offset - sizeof(header);
 			const size_t written = ok ? A64::Jit::SaveImageRegion(*process.code, file, key, header.build_id) : 0;
+			// None of the blocks can be kept, as in a library without functions of its own: that is no write error.
+			const bool nothing = ok && !written && !std::ferror(file);
 			ok = written != 0 && std::fflush(file) == 0;
 			ok = std::fclose(file) == 0 && ok;
-			if (ok && rename(temporary.c_str(), path.c_str()) == 0) {
+			if (nothing) {
+				result = -1;
+				unlink(temporary.c_str());
+			} else if (ok && rename(temporary.c_str(), path.c_str()) == 0) {
 				region->file_size = aot_region_offset + written;
 				result = translated;
 			} else {
