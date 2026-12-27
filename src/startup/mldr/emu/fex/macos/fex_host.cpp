@@ -864,7 +864,7 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
       }
       long r = gmem_protect(reinterpret_cast<uint64_t>(g_win) + a0, plen, static_cast<unsigned>(a2 & 3) | (a2 & 4 ? GMEM_PROT_READ : 0));
       if (r < 0) err = static_cast<int>(-r);
-      else guest_sys_invalidate(&g_sys, a0, plen); // any change: FEX runs non-executable pages too
+      if (r >= 0 || r == GMEM_EIO) guest_sys_invalidate(&g_sys, a0, plen); // any change, also a half-done one: FEX runs non-executable pages too
       break;
     }
     // The host page is 16 KiB: a 4 KiB guest subrange cannot be protected by the host.
