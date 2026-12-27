@@ -13,7 +13,8 @@ static void forward(id receiver, NSInvocation *invocation)
 	errno = saved_errno;
 }
 
-#define CORESUGGESTIONSUI_CLASS(Cls, Super) \
+/* The last argument is an initializer that does not call another one of the subclass, as init of UIKit does. */
+#define CORESUGGESTIONSUI_CLASS(Cls, Super, ...) \
 	__attribute__((visibility("default"))) @interface Cls : Super @end \
 	@implementation Cls \
 	+ (NSMethodSignature *)methodSignatureForSelector:(SEL)s { \
@@ -25,8 +26,11 @@ static void forward(id receiver, NSInvocation *invocation)
 		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
 		return sig ? sig : DarlingStubMethodSignature(s); \
 	} \
-	- (void)forwardInvocation:(NSInvocation *)inv { forward(self, inv); } \
+	- (void)forwardInvocation:(NSInvocation *)inv { \
+		forward(self, inv); \
+		if (DarlingStubIsInitializer(inv.selector)) { id made = [super __VA_ARGS__]; [inv setReturnValue:&made]; } \
+	} \
 	@end
 
-CORESUGGESTIONSUI_CLASS(SGSuggestionAction, NSObject)
-CORESUGGESTIONSUI_CLASS(SGBannerView, UIView)
+CORESUGGESTIONSUI_CLASS(SGSuggestionAction, NSObject, init)
+CORESUGGESTIONSUI_CLASS(SGBannerView, UIView, initWithFrame:CGRectZero)

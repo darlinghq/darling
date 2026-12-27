@@ -13,7 +13,8 @@ static void forward(id receiver, NSInvocation *invocation)
 	errno = saved_errno;
 }
 
-#define APPLEMEDIASERVICESUI_CLASS(Cls, Super) \
+/* The last argument is an initializer that does not call another one of the subclass, as init of UIKit does. */
+#define APPLEMEDIASERVICESUI_CLASS(Cls, Super, ...) \
 	__attribute__((visibility("default"))) @interface Cls : Super @end \
 	@implementation Cls \
 	+ (NSMethodSignature *)methodSignatureForSelector:(SEL)s { \
@@ -25,14 +26,17 @@ static void forward(id receiver, NSInvocation *invocation)
 		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
 		return sig ? sig : DarlingStubMethodSignature(s); \
 	} \
-	- (void)forwardInvocation:(NSInvocation *)inv { forward(self, inv); } \
+	- (void)forwardInvocation:(NSInvocation *)inv { \
+		forward(self, inv); \
+		if (DarlingStubIsInitializer(inv.selector)) { id made = [super __VA_ARGS__]; [inv setReturnValue:&made]; } \
+	} \
 	@end
 
-APPLEMEDIASERVICESUI_CLASS(AMSUIAlertDialogTask, NSObject)
-APPLEMEDIASERVICESUI_CLASS(AMSUIAuthenticateTask, NSObject)
-APPLEMEDIASERVICESUI_CLASS(AMSUIEngagementTask, NSObject)
-APPLEMEDIASERVICESUI_CLASS(AMSUIMessageRequest, NSObject)
-APPLEMEDIASERVICESUI_CLASS(AMSUIOnboardingFeature, NSObject)
-APPLEMEDIASERVICESUI_CLASS(AMSUIDynamicViewController, UIViewController)
-APPLEMEDIASERVICESUI_CLASS(AMSUIEngagementTaskViewController, UIViewController)
-APPLEMEDIASERVICESUI_CLASS(AMSUIOnboardingViewController, UIViewController)
+APPLEMEDIASERVICESUI_CLASS(AMSUIAlertDialogTask, NSObject, init)
+APPLEMEDIASERVICESUI_CLASS(AMSUIAuthenticateTask, NSObject, init)
+APPLEMEDIASERVICESUI_CLASS(AMSUIEngagementTask, NSObject, init)
+APPLEMEDIASERVICESUI_CLASS(AMSUIMessageRequest, NSObject, init)
+APPLEMEDIASERVICESUI_CLASS(AMSUIOnboardingFeature, NSObject, init)
+APPLEMEDIASERVICESUI_CLASS(AMSUIDynamicViewController, UIViewController, initWithNibName:nil bundle:nil)
+APPLEMEDIASERVICESUI_CLASS(AMSUIEngagementTaskViewController, UIViewController, initWithNibName:nil bundle:nil)
+APPLEMEDIASERVICESUI_CLASS(AMSUIOnboardingViewController, UIViewController, initWithNibName:nil bundle:nil)

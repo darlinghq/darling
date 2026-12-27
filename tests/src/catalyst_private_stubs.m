@@ -4,12 +4,27 @@
 
 // The classes that Books, Podcasts and Weather link from private frameworks of /System/iOSSupport: each comes from the
 // framework there, has the expected superclass and answers an unknown message.
+// Podcasts has subclasses of two of them, so a subclass must get its object from an unknown initializer too.
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
 #include <stdio.h>
 #include <string.h>
+
+static int calledBack;
+
+static id initWithNib(id self, SEL selector, id name, id bundle)
+{
+	calledBack++;
+	return self;
+}
+
+static id initWithFrame(id self, SEL selector, CGRect frame)
+{
+	calledBack++;
+	return self;
+}
 
 int main(void)
 {
@@ -54,8 +69,19 @@ int main(void)
 			} else if (((id (*)(id, SEL))objc_msgSend)((id)class, sel_registerName("darlingUnknownMessage")) != nil) {
 				printf("FAIL %s: unknown message\n", name);
 				failures++;
-			} else if (strcmp(classes[i][2], "NSObject") == 0) {
-				id object = [[class alloc] init];
+			} else {
+				char subclassName[128];
+				snprintf(subclassName, sizeof(subclassName), "Darling%s", name);
+				Class subclass = objc_allocateClassPair(class, subclassName, 0);
+				class_addMethod(subclass, sel_registerName("initWithNibName:bundle:"), (IMP)initWithNib, "@@:@@");
+				class_addMethod(subclass, sel_registerName("initWithFrame:"), (IMP)initWithFrame, "@@:{CGRect={CGPoint=dd}{CGSize=dd}}");
+				objc_registerClassPair(subclass);
+				struct objc_super super = { [subclass alloc], class };
+				id object = ((id (*)(struct objc_super *, SEL, id))objc_msgSendSuper)(&super, sel_registerName("initWithDarling:"), nil);
+				if (object == nil || object_getClass(object) != subclass || calledBack) {
+					printf("FAIL %s: unknown initializer of a subclass\n", name);
+					failures++;
+				}
 				if (((id (*)(id, SEL))objc_msgSend)(object, sel_registerName("darlingUnknownMessage")) != nil) {
 					printf("FAIL %s: unknown message to an instance\n", name);
 					failures++;
