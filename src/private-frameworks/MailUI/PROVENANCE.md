@@ -1,0 +1,23 @@
+# MailUI.framework Clean-Room Provenance
+
+Minimal LP64 Darling forwarding-stub implementation (`version A`, `compatibility_version 1.0.0`, `current_version 1.0.0`). Provides link/load compatibility, 179 `NSString` constants, 13 other symbols, and minimal catch-all forwarding for 63 classes only, not MailUI functionality.
+
+| Fact | Rung | Source |
+|---|---|---|
+| Framework name `MailUI` | Rung 5 | The SDK's `MailUI.tbd` |
+| `compatibility_version 1.0.0`, `current_version 1.0.0` | GUESS | Darling's default; not a claim about Apple's version |
+| Bundle version `A` | Rung 5 | The install name in the SDK's `MailUI.tbd` |
+| Linked libraries: `libSystem` (C library), `libobjc` (class runtime, `NSObject`), `Foundation` (`NSString`, `NSInvocation`, and the class of constant strings through its re-export of `CoreFoundation`), `AppKit` (superclasses `NSControl`, `NSMenuItem`, `NSTableCellView`, `NSTableRowView`, `NSTextField`, `NSTokenAttachmentCell`, `NSView`, `NSViewController`, `NSWindowController`), `MailSupport` (superclass `MSAttachmentInfo`), `OnBoardingKit` (superclass `OBTemplateContainerViewController`) | Own code | What this stub's source uses |
+| Exact 318 exported symbol names (63 classes, 63 metaclasses, 179 `NSString` constants, 13 other symbols, 0 ivars) | Rung 5 | The names in the SDK's `MailUI.tbd`, except those named at the end |
+| Values of 178 `NSString` constants | Rung 4 | Darling guest black-box runtime probe (collected in a Darling guest) |
+| Text of `MUIMessageListTableCellViewLayoutString` | Own text | A sample for measuring a row, so the exact text does not matter |
+| 12 functions without known signature (`EMCategoryTypeForBucket`, `MUIAccessibilityIdentifierForBucket`, `MUIBucketAllowsPriorityMessageDisplay`, `MUIBucketFromEMCategoryType`, `MUILocalizedOnboardingStringPrimaryInformation`, `MUILocalizedStringFromBucket`, `MUIOnboardingTipFromBucket`, `MUIOnboardingTipKeyForTip`, `MUIPlatformTextColorForBucket`, `MUISolariumFeatureEnabled`, `MUIStringFromBucket`, `MUITimeSensitiveImageNameForCategoryType`), returning `NULL` | Rung 4 for the page kind, GUESS for being functions, signatures and results | Darling guest black-box runtime probe: executable page |
+| `MUICGRectFromNSDictionary` returns an empty rectangle | Rung 4 for the page kind, GUESS for the signature (by the name) and the result | Darling guest black-box runtime probe: executable page |
+| Direct superclass `NSObject` of 39 classes; `MSAttachmentInfo` of 1; `MUIMessageListTableCellView` of 1; `MUIResultSuggestion` of 3; `MUIRichMessageCellBase` of 2; `MUISearchAtomSuggestion` of 2; `MUISearchSuggestion` of 3; `NSControl` of 1; `NSMenuItem` of 1; `NSTableCellView` of 1; `NSTableRowView` of 1; `NSTextField` of 1; `NSTokenAttachmentCell` of 1; `NSView` of 3; `NSViewController` of 1; `NSWindowController` of 1; `OBTemplateContainerViewController` of 1 (`include/MailUI/MailUI.h` declares which) | Rung 4 | Darling guest black-box runtime probe (collected in a Darling guest) |
+| Observed LP64 `instanceSize` values (`8` to `1232` bytes across the 63 classes; 51 classes exceed `8` bytes) | Rung 4 | Darling guest black-box runtime probe (reference note only; NOT mimicked or padded in this stub; zero-ivar `8`-byte layout is `GUESS`) |
+| Forwarding-stub behavior: an unknown method is logged and returns zero, and `errno` is kept | Rung 6 / GUESS | Darling repository convention (`<darling-stub-forwarding.h>`) |
+
+Zero ivars, properties, protocols, or methods beyond forwarding are fabricated.
+The guest probe saw 6 of the classes conform to `NSCopying`, `NSCoding` or `NSSecureCoding` (`MUIOriginalMessageInfo`, `MUISearchSuggestion`, `MUISearchSuggestionCategory`, `MUITokenAddress`, `MUIWebAttachment`, `MUIWebDocument`); in this stub they do not.
+Internal layout, properties, protocols, methods of all 63 classes, and the meaning of the 13 other symbols remain unknown. The other functions return `NULL`, so a caller that expects a structure or a floating-point result gets an undefined value.
+The stub has the Objective-C and C names that the Mail app imports, not the rest of the `.tbd`. `MFImageGlyphComposePlainText` and `MFImageGlyphComposeRichText` are not in the `.tbd`; their names come from the imports of the app, and the guest had them. The Swift names that Mail imports are not here yet.

@@ -99,6 +99,118 @@ MAILUI_EXPORT NSString * const MFImageGlyphMessageViewerMute = @"bell.slash";
 MAILUI_EXPORT NSString * const MFImageGlyphMessageViewerNotJunk = @"arrow.up.bin";
 MAILUI_EXPORT NSString * const MFImageGlyphMessageViewerUnmute = @"bell";
 MAILUI_EXPORT NSString * const MFImageGlyphPasteAndMatchStyle = @"document.on.clipboard";
+MAILUI_EXPORT NSString * const MFImageGlyphQuickReplySend = @"paperplane";
+MAILUI_EXPORT NSString * const MFImageGlyphQuoteLevel = @"quotelevel";
+MAILUI_EXPORT NSString * const MFImageGlyphReadLater = @"clock";
+MAILUI_EXPORT NSString * const MFImageGlyphSearchDefaultLink = @"safari";
+MAILUI_EXPORT NSString * const MFImageGlyphSearchDefaultLocation = @"mappin.circle.fill";
+MAILUI_EXPORT NSString * const MFImageGlyphSendLater = @"arrow.up.circle.badge.clock";
+MAILUI_EXPORT NSString * const MFImageGlyphShowWritingTools = @"apple.writing.tools";
+MAILUI_EXPORT NSString * const MFImageGlyphSidebarAddMailbox = @"folder.badge.plus";
+MAILUI_EXPORT NSString * const MFImageGlyphSidebarAllInboxes = @"tray.2";
+MAILUI_EXPORT NSString * const MFImageGlyphSidebarAllMailboxes = @"tray.2";
+MAILUI_EXPORT NSString * const MFImageGlyphSidebarArchive = @"archivebox";
+MAILUI_EXPORT NSString * const MFImageGlyphSidebarBusinesses = @"cart";
+MAILUI_EXPORT NSString * const MFImageGlyphSidebarDrafts = @"doc";
+MAILUI_EXPORT NSString * const MFImageGlyphSidebarError = @"exclamationmark.triangle";
+MAILUI_EXPORT NSString * const MFImageGlyphSidebarFlagFilled = @"flag.fill";
+MAILUI_EXPORT NSString * const MFImageGlyphSidebarFlagged = @"flag";
+MAILUI_EXPORT NSString * const MFImageGlyphSidebarFolder = @"folder";
+MAILUI_EXPORT NSString * const MFImageGlyphSidebarFollowUp = @"envelope.open.badge.clock";
+MAILUI_EXPORT NSString * const MFImageGlyphSidebarInbox = @"tray";
+MAILUI_EXPORT NSString * const MFImageGlyphSidebarJunk = @"xmark.bin";
+MAILUI_EXPORT NSString * const MFImageGlyphSidebarOutbox = @"tray.and.arrow.up";
+MAILUI_EXPORT NSString * const MFImageGlyphSidebarReadLater = @"clock";
+MAILUI_EXPORT NSString * const MFImageGlyphSidebarSendLater = @"calendar";
+MAILUI_EXPORT NSString * const MFImageGlyphSidebarSent = @"paperplane";
+MAILUI_EXPORT NSString * const MFImageGlyphSidebarSmartMailbox = @"gearshape";
+MAILUI_EXPORT NSString * const MFImageGlyphSidebarTrash = @"trash";
+MAILUI_EXPORT NSString * const MFImageGlyphSidebarVIPs = @"star";
+MAILUI_EXPORT NSString * const MFImageGlyphToolbarInsertAttachment = @"paperclip";
+MAILUI_EXPORT NSString * const MFImageGlyphToolbarInsertOriginalAttachment = @"rectangle.and.paperclip";
+MAILUI_EXPORT NSString * const MFImageGlyphToolbarInsertPhoto = @"photo.on.rectangle";
+MAILUI_EXPORT NSString * const MFImageGlyphToolbarViewOptions = @"ellipsis";
+MAILUI_EXPORT NSString * const MFImageGlyphToolbarViewOptionsCircle = @"ellipsis.circle";
+MAILUI_EXPORT NSString * const MFImageGlyphTouchBarArchive = @"archivebox";
+MAILUI_EXPORT NSString * const MFImageGlyphTouchBarCompose = @"square.and.pencil";
+MAILUI_EXPORT NSString * const MFImageGlyphTouchBarDrafts = @"doc";
+MAILUI_EXPORT NSString * const MFImageGlyphTouchBarFlagClear = @"flag.slash.fill";
+MAILUI_EXPORT NSString * const MFImageGlyphTouchBarForward = @"arrowshape.turn.up.forward";
+MAILUI_EXPORT NSString * const MFImageGlyphTouchBarGenericMailbox = @"folder";
+MAILUI_EXPORT NSString * const MFImageGlyphTouchBarGoBack = @"chevron.backward";
+MAILUI_EXPORT NSString * const MFImageGlyphTouchBarInbox = @"tray";
+MAILUI_EXPORT NSString * const MFImageGlyphTouchBarJunk = @"xmark.bin";
+MAILUI_EXPORT NSString * const MFImageGlyphTouchBarMarkAsRead = @"envelope.open";
+MAILUI_EXPORT NSString * const MFImageGlyphTouchBarMarkAsUnread = @"envelope.badge";
+MAILUI_EXPORT NSString * const MFImageGlyphTouchBarMarkup = @"pencil.tip.crop.circle";
+MAILUI_EXPORT NSString * const MFImageGlyphTouchBarMoveChevron = @"chevron.forward";
+MAILUI_EXPORT NSString * const MFImageGlyphTouchBarMoveTo = @"folder";
+MAILUI_EXPORT NSString * const MFImageGlyphTouchBarRelatedMessages = @"mail.stack";
+MAILUI_EXPORT NSString * const MFImageGlyphTouchBarReply = @"arrowshape.turn.up.backward";
+MAILUI_EXPORT NSString * const MFImageGlyphTouchBarReplyAll = @"arrowshape.turn.up.backward.2";
+MAILUI_EXPORT NSString * const MFImageGlyphTouchBarSend = @"paperplane.fill";
+MAILUI_EXPORT NSString * const MFImageGlyphTouchBarSent = @"paperplane";
+MAILUI_EXPORT NSString * const MFImageGlyphTouchBarSidebar = @"sidebar.leading";
+MAILUI_EXPORT NSString * const MFImageGlyphTouchBarTrash = @"trash";
+MAILUI_EXPORT NSString * const MUIAddressPasteboardType = @"MUIAddressPasteboardType";
+MAILUI_EXPORT NSString * const MUIComposeGroupIdentifier = @"compose";
+MAILUI_EXPORT NSString * const MUIContextMenuAbsoluteLinkURLKey = @"SelectionContextDictionaryKeyAbsoluteLinkURL";
+MAILUI_EXPORT NSString * const MUIContextMenuAttachmentIdentifierKey = @"AttachmentIdentifier";
+MAILUI_EXPORT NSString * const MUIContextMenuSelectedAttachmentIdentifiersKey = @"SelectedAttachmentIdentifiers";
+MAILUI_EXPORT NSString * const MUIContextMenuSelectionIsRichLinkKey = @"SelectionIsRichLink";
+MAILUI_EXPORT NSString * const MUIContextMenuSelectionIsWebAddressKey = @"SelectionIsWebAddress";
+MAILUI_EXPORT NSString * const MUICustomImageGlyphNameEditLink = @"link.badge.ellipsis";
+MAILUI_EXPORT NSString * const MUICustomImageGlyphNameRemoveLink = @"link.badge.minus";
+MAILUI_EXPORT NSString * const MUICustomImageGlyphNameRemoveStyle = @"paintbrush.badge.minus";
+MAILUI_EXPORT NSString * const MUICustomImageGlyphNameUnsubscribe = @"envelope.badge.minus";
+MAILUI_EXPORT NSString * const MUIKeyPathAddresses = @"addresses";
+MAILUI_EXPORT NSString * const MUIManagedDeviceRestrictionApplicationAccessDomain = @"com.apple.applicationaccess";
+MAILUI_EXPORT NSString * const MUIMessageListObjectProxyGeneratedNoSenderNotification = @"MUIMessageListObjectProxyGeneratedNoSenderNotification";
+MAILUI_EXPORT NSString * const MUIMessageListObjectProxyKeyPathAttachmentString = @"attachmentsString";
+MAILUI_EXPORT NSString * const MUIMessageListObjectProxyKeyPathFirstFlagName = @"firstFlagName";
+MAILUI_EXPORT NSString * const MUIMessageListTableCellViewLayoutString = @"Agjy";
+MAILUI_EXPORT NSString * const MUIRichMessageCellBaseKeyPathDateLabelTextEncapsulation = @"dateLabelTextEncapsulation";
+MAILUI_EXPORT NSString * const MUIRichMessageCellBaseKeyPathDateTimeString = @"dateTimeString";
+MAILUI_EXPORT NSString * const MUIRichMessageCellBaseKeyPathFirstFlagImage = @"firstFlagImage";
+MAILUI_EXPORT NSString * const MUIStringKeyOpenMultipleAttachmentTitle = @"OpenMultipleAttachmentTitle";
+MAILUI_EXPORT NSString * const MUIStringKeyOpenOneAttachmentTitle = @"OpenOneAttachmentTitle";
+MAILUI_EXPORT NSString * const MUIStringKeyQuickLookMultipleAttachmentsTitle = @"QuickLookMultipleAttachmentsTitle";
+MAILUI_EXPORT NSString * const MUIStringKeyQuickLookOneAttachmentTitle = @"QuickLookOneAttachmentTitle";
+MAILUI_EXPORT NSString * const MUIStringKeySaveButton = @"SaveButton";
+MAILUI_EXPORT NSString * const MUIStringKeySaveMultipleAttachmentsTitle = @"SaveMultipleAttachmentsTitle";
+MAILUI_EXPORT NSString * const MUIStringKeySaveOneAttachmentTitle = @"SaveOneAttachmentTitle";
+MAILUI_EXPORT NSString * const MUIStringKeyShare = @"ShareMenuItem";
+MAILUI_EXPORT NSString * const MUIStringKeyViewAttachmentAsIconTitle = @"ViewAttachmentAsIconTitle";
+MAILUI_EXPORT NSString * const MUIStringKeyViewAttachmentInPlaceTitle = @"ViewAttachmentInPlaceTitle";
+MAILUI_EXPORT NSString * const MUISuggestionsPasteboardType = @"com.apple.mail.mailUI.SuggestionsPasteboardType";
+MAILUI_EXPORT NSString * const MUIUserFontChangedNotification = @"MUIUserFontChangedNotification";
+MAILUI_EXPORT NSString * const MUIWebDocumentContextKeyLocalizedStrings = @"localizedStrings";
+MAILUI_EXPORT NSString * const MUIWebDocumentPasteboardType = @"MUIWebDocumentPasteboardType";
+MAILUI_EXPORT NSString * const MessageViewAppearanceChangedNotification = @"MessageViewAppearanceChanged";
+MAILUI_EXPORT NSString * const sStringKeyAXFlaggedWithName = @"AXFlaggedWithName%1$@";
+
+/* GUESS: functions. Rung 4 shows only that they are on executable pages; signatures and results are unknown. */
+#define MAILUI_STUB_FN(fn) MAILUI_EXPORT void *fn(void) { return NULL; }
+MAILUI_STUB_FN(EMCategoryTypeForBucket)
+MAILUI_STUB_FN(MUIAccessibilityIdentifierForBucket)
+MAILUI_STUB_FN(MUIBucketAllowsPriorityMessageDisplay)
+MAILUI_STUB_FN(MUIBucketFromEMCategoryType)
+MAILUI_STUB_FN(MUILocalizedOnboardingStringPrimaryInformation)
+MAILUI_STUB_FN(MUILocalizedStringFromBucket)
+MAILUI_STUB_FN(MUIOnboardingTipFromBucket)
+MAILUI_STUB_FN(MUIOnboardingTipKeyForTip)
+MAILUI_STUB_FN(MUIPlatformTextColorForBucket)
+MAILUI_STUB_FN(MUISolariumFeatureEnabled)
+MAILUI_STUB_FN(MUIStringFromBucket)
+MAILUI_STUB_FN(MUITimeSensitiveImageNameForCategoryType)
+#undef MAILUI_STUB_FN
+
+// A function that returns NULL would leave the four values of the rectangle undefined.
+CGRect MUICGRectFromNSDictionary(NSDictionary *dictionary)
+{
+	(void)dictionary;
+	return CGRectZero;
+}
 
 static inline void MailUIForwardInvocation(id receiver, NSInvocation *invocation)
 {
