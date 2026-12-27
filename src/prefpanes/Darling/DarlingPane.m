@@ -975,6 +975,7 @@ static BOOL ValuesEqual(id a, id b)
         // the section hangs from the top of the area
         [view setFrame:NSMakeRect(0, height - contentHeight, kContentWidth, contentHeight)];
         [_content addSubview:view];
+        [self linkKeyViews];
         return;
     }
 
@@ -1000,6 +1001,15 @@ static BOOL ValuesEqual(id a, id b)
     [_sectionScroll setDocumentView:view];
     [_content addSubview:_sectionScroll];
     [view scrollPoint:NSZeroPoint];
+    [self linkKeyViews];
+}
+
+// A window does not take views that are added while it is shown into its key view loop, so Tab
+// would not reach the controls of the section.
+- (void)linkKeyViews
+{
+    if ([self isSelected])
+        [[[self mainView] window] recalculateKeyViewLoop];
 }
 
 #pragma mark Sound
@@ -1027,6 +1037,7 @@ static BOOL IsSoundSection(NSInteger index)
 {
     [super didSelect];
     [self sectionEntered:_selectedSection];
+    [[[self mainView] window] recalculateKeyViewLoop];
     _observedWindow = [[self mainView] window];
     [_observedWindow addObserver:self forKeyPath:@"firstResponder" options:0 context:NULL];
 }
