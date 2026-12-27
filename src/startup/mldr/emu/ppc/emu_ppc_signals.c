@@ -310,7 +310,8 @@ static int ppc_sigreturn(uint64_t* guest_mask)
 		cpu->fpr[i] = get_be64(fs + 8 * i);
 	cpu->fpscr = get_be32(fs + FS_FPSCR);
 	const uint8_t* vs = uc + MC_VS;
-	cpu->vector_valid = (get_le32(uc + UC_FLAGS) & UC_FLAG_VECTORS) != 0;
+	// a G3 has no vector registers, whatever thread_set_state() was asked to put there
+	cpu->vector_valid = (get_le32(uc + UC_FLAGS) & UC_FLAG_VECTORS) != 0 && emu_ppc_model() == EMU_PPC_MODEL_G4;
 	if (cpu->vector_valid) {
 		memcpy(cpu->vr, vs, sizeof(cpu->vr));
 		cpu->vscr = get_be32(vs + VS_VSCR + 12);
