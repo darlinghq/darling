@@ -2651,3 +2651,35 @@ if ("x86_64" IN_LIST DARLING_ARCHS)
 endif()
 # vchroot: a rename onto a name that another process is replacing
 darling_guest_test(rename_replaced_target)
+
+# HarfBuzz: the copy built into Darling shapes its own test cases as upstream expects, on every slice
+if (TARGET harfbuzz_darling)
+	set(harfbuzz_data "${CMAKE_SOURCE_DIR}/src/external/harfbuzz/test/shape/data/in-house")
+	file(GLOB harfbuzz_cases RELATIVE "${harfbuzz_data}/tests" "${harfbuzz_data}/tests/*.tests")
+	# these need backends that are not built
+	list(FILTER harfbuzz_cases EXCLUDE REGEX "^(coretext|directwrite|graphite2|harfbust|kbts|macos)")
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		add_darling_executable(harfbuzz_shape_${arch} ARCHS ${arch} SOURCES harfbuzz_shape.c)
+		target_link_libraries(harfbuzz_shape_${arch} harfbuzz_darling)
+		add_test(NAME harfbuzz_shape_${arch} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:harfbuzz_shape_${arch}>
+			"/Volumes/SystemRoot${harfbuzz_data}" ${harfbuzz_cases})
+		set_tests_properties(harfbuzz_shape_${arch} PROPERTIES TIMEOUT 600)
+	endforeach()
+	if (TARGET harfbuzz_darling_ppc)
+		darling_ppc_executable(harfbuzz_shape_ppc
+			SOURCES harfbuzz_shape.c
+			INCLUDE_DIRECTORIES "${CMAKE_SOURCE_DIR}/src/external/harfbuzz/src"
+			START_FILE crt1.10.5
+			STATIC_LIBRARIES harfbuzz_darling
+			LIBRARIES system cxx gcc_s_1)
+		add_custom_target(harfbuzz_shape_ppc_build ALL)
+		add_dependencies(harfbuzz_shape_ppc_build harfbuzz_shape_ppc_ppc)
+		add_test(NAME harfbuzz_shape_ppc COMMAND ${DARLING_TEST_RUNNER}
+			"$<TARGET_PROPERTY:harfbuzz_shape_ppc_ppc,PPC_FILE>"
+			"/Volumes/SystemRoot${harfbuzz_data}" ${harfbuzz_cases})
+		set_tests_properties(harfbuzz_shape_ppc PROPERTIES TIMEOUT 600)
+	endif()
+endif()

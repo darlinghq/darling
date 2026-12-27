@@ -342,3 +342,11 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
   (`d6f1f6a172d9e588438db9f986fd5cfad7b30f644374080a8a9d4d91e344586f`) and `LICENSE.txt`, all unmodified.
 - Licence: SIL Open Font License 1.1 (`src/fonts/inter/LICENSE.txt`, installed next to the fonts).
 - Use: installed to `/usr/share/darling/fonts/Inter`, where Onyx2D opens it as the system font.
+
+## HarfBuzz, `src/external/harfbuzz` (submodule)
+
+- Source: <https://github.com/harfbuzz/harfbuzz>, release 15.2.0, through the <https://github.com/darlinghq/darling-harfbuzz>
+  fork, whose `darling` branch adds only the build files in `darling/`.
+- Licence: the "Old MIT" licence (`src/external/harfbuzz/COPYING`); individual files carry their copyright notices.
+- Use: built as a static library with hidden symbols, to be linked into CoreText for text shaping.
+  The tests run the shaping cases and fonts in `test/shape/data/in-house`, which are not installed.
