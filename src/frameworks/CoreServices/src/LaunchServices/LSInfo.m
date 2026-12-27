@@ -1624,6 +1624,30 @@ static CFStringRef copyKindStringForExtension(CFStringRef extension)
 	return kind;
 }
 
+// A file without an extension has the kind of its Finder type, if it has one (macOS 10.14 and 26, black box: 'APPL'
+// gives "Application", 'TEXT' "SimpleText Document"); an extension goes before the type.
+static CFStringRef copyKindStringForFinderType(const char *path)
+{
+	FSRef ref;
+	FSCatalogInfo info;
+	OSType type = 0;
+
+	if (FSPathMakeRef((const UInt8 *) path, &ref, NULL) == noErr &&
+			FSGetCatalogInfo(&ref, kFSCatInfoFinderInfo, &info, NULL, NULL, NULL) == noErr)
+		memcpy(&type, info.finderInfo, sizeof(type));
+	if (type == 0)
+		return CFRetain(CFSTR("Document"));
+
+	CFStringRef code = UTCreateStringForOSType(type);
+	// The type of a file, not one of a package that has the same code (com.apple.application-bundle has 'APPL' too)
+	CFStringRef uti = UTTypeCreatePreferredIdentifierForTag(kUTTagClassOSType, code, kUTTypeData);
+	CFStringRef kind = copyKindStringForUTI(uti);
+	if (uti != NULL)
+		CFRelease(uti);
+	CFRelease(code);
+	return kind != NULL ? kind : (CFStringRef) CFRetain(CFSTR("Document"));
+}
+
 OSStatus LSCopyKindStringForURL(CFURLRef inURL, CFStringRef *outKindString)
 {
 	if (!inURL || !outKindString)
@@ -1668,7 +1692,7 @@ OSStatus LSCopyKindStringForURL(CFURLRef inURL, CFStringRef *outKindString)
 	else if (extension && CFStringGetLength(extension) > 0)
 		kind = copyKindStringForExtension(extension);
 	else
-		kind = CFRetain(CFSTR("Document"));
+		kind = copyKindStringForFinderType((const char *) path);
 
 	if (extension)
 		CFRelease(extension);

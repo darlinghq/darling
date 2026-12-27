@@ -67,6 +67,10 @@ IMAGEIO_EXTERN const CFStringRef kCGImageSourceDecodeRequest;
 IMAGEIO_EXTERN const CFStringRef kCGImageSourceDecodeRequestOptions;
 IMAGEIO_EXTERN const CFStringRef kCGImageSourceDecodeToHDR;
 IMAGEIO_EXTERN const CFStringRef kCGImageSourceDecodeToSDR;
+IMAGEIO_EXTERN const CFStringRef kCGImageSourceAddJPEGQualityInformation;
+IMAGEIO_EXTERN const CFStringRef kCGImageSourcePreferredThreadCount;
+IMAGEIO_EXTERN const CFStringRef kCGImageSourceRawReconstructionDefaults;
+IMAGEIO_EXTERN const CFStringRef kCGImageSourceShouldExtendRaw;
 
 IMAGEIO_EXTERN CFDictionaryRef CGImageSourceCopyAuxiliaryDataInfoAtIndex(CGImageSourceRef isrc, size_t index, CFStringRef auxiliaryImageDataType);
 
