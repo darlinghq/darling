@@ -62,6 +62,7 @@ EMAIL_EXPORT NSString * const EMHideMyEmailErrorDomain = @"EMHideMyEmailErrorDom
 EMAIL_EXPORT NSString * const EMHideMyEmailTwoFactorSystemPreferenceURL = @"x-apple.systempreferences:com.apple.systempreferences.AppleIDSettings?loadPasswordSecurityUI";
 EMAIL_EXPORT NSString * const EMHideMyEmailmacOSSystemPreferencesURL = @"https://setup.icloud.com/private/email?flow=PRIVATE_EMAIL_MANAGE";
 EMAIL_EXPORT NSString * const EMMailAppBundleIdentifier = @"com.apple.mail";
+// Darling's own markup; only the type and order of the format specifiers are from a guest probe (see PROVENANCE.md).
 EMAIL_EXPORT NSString * const EMMailDropAttachmentMarkupFormat = @"<div>%@ %@ %lu %f %@ %@ %@ %@</div>";
 EMAIL_EXPORT NSString * const EMMailDropBannerClass = @"x-apple-maildropbanner";
 EMAIL_EXPORT NSString * const EMMailDropImageArchiveName = @"Images.zip";
@@ -359,6 +360,132 @@ EMAIL_EXPORT NSString * const EMVIPsRemovedKey = @"VIPsRemoved";
 EMAIL_EXPORT NSString * const EMVIPsUpdatedKey = @"VIPsUpdated";
 EMAIL_EXPORT NSString * const MFMailDropiCloudURL = @"https://www.icloud.com/attachment/";
 EMAIL_EXPORT NSString * const kBiomeStream = @"BiomeStream";
+EMAIL_EXPORT NSString * const kEMBiomeBlackPearlStreamIdentifier = @"Mail.Categorization";
+EMAIL_EXPORT NSString * const kEMBiomeStreamIdentifier = @"mailIntelligence";
+EMAIL_EXPORT NSString * const kEMEventNameAppBackground = @"app_background";
+EMAIL_EXPORT NSString * const kEMEventNameAppLaunch = @"app_launch";
+EMAIL_EXPORT NSString * const kEMEventNameAppResume = @"app_resume";
+EMAIL_EXPORT NSString * const kEMEventNameForwardDraftStarted = @"forward_draft_started";
+EMAIL_EXPORT NSString * const kEMEventNameLinkClicked = @"link_clicked";
+EMAIL_EXPORT NSString * const kEMEventNameMessageListDisplayEnded = @"message_list_display_ended";
+EMAIL_EXPORT NSString * const kEMEventNameMessageListDisplayStarted = @"message_list_display_started";
+EMAIL_EXPORT NSString * const kEMEventNameMessageMoved = @"message_moved";
+EMAIL_EXPORT NSString * const kEMEventNameMessageViewEnd = @"message_view_end";
+EMAIL_EXPORT NSString * const kEMEventNameMessageViewStart = @"message_view_start";
+EMAIL_EXPORT NSString * const kEMEventNameReplyDraftStarted = @"reply_draft_started";
+EMAIL_EXPORT NSString * const kEMPayloadKeyAccountID = @"accountID";
+EMAIL_EXPORT NSString * const kEMPayloadKeyCategorizationEnabled = @"categorization_enabled";
+EMAIL_EXPORT NSString * const kEMPayloadKeyCellStyle = @"cell_style";
+EMAIL_EXPORT NSString * const kEMPayloadKeyConversationID = @"conversationID";
+EMAIL_EXPORT NSString * const kEMPayloadKeyDuration = @"duration";
+EMAIL_EXPORT NSString * const kEMPayloadKeyGlobalMessageID = @"globalMessageID";
+EMAIL_EXPORT NSString * const kEMPayloadKeyMailboxType = @"mailbox_type";
+EMAIL_EXPORT NSString * const kEMPayloadKeyMessageListType = @"message_list_type";
+EMAIL_EXPORT NSString * const kEMPayloadKeyPersistentID = @"persistentID";
+EMAIL_EXPORT NSString * const kEMPayloadKeyPosition = @"position";
+EMAIL_EXPORT NSString * const kEMPayloadKeyScheme = @"scheme";
+EMAIL_EXPORT NSString * const kEMPayloadKeyScrolledToEnd = @"scrolled_to_end";
+EMAIL_EXPORT NSString * const kEMSearchableIndexAttachmentIdentifierPrefix = @"attachment:";
+EMAIL_EXPORT NSString * const kEMSearchableIndexRichLinkIdentifierPrefix = @"richLink:";
+
+/* GUESS: functions. Rung 4 shows only that they are on executable pages; signatures and results are unknown. */
+#define EMAIL_STUB_FN(fn) EMAIL_EXPORT void *fn(void) { return NULL; }
+EMAIL_STUB_FN(EMBIMIIncomingServerHighLevelDomainIsAllowlisted)
+EMAIL_STUB_FN(EMBIMIIncomingServerIsAllowlisted)
+EMAIL_STUB_FN(EMBIMIMailProviderDisplayNameForIncomingMailServer)
+EMAIL_STUB_FN(EMBlackPearlIsFeatureEnabled)
+EMAIL_STUB_FN(EMBlackPearlIsLanguageSupported)
+EMAIL_STUB_FN(EMCategoryFromSubtype)
+EMAIL_STUB_FN(EMCategoryTypeFromString)
+EMAIL_STUB_FN(EMDatabaseIDUndefined)
+EMAIL_STUB_FN(EMFeatureOverride)
+EMAIL_STUB_FN(EMFetchTypeBackground)
+EMAIL_STUB_FN(EMFetchTypeCompacting)
+EMAIL_STUB_FN(EMFetchTypeForced)
+EMAIL_STUB_FN(EMFetchTypeForcedAll)
+EMAIL_STUB_FN(EMFetchTypeLaunch)
+EMAIL_STUB_FN(EMFetchTypePowerNap)
+EMAIL_STUB_FN(EMFetchTypePush)
+EMAIL_STUB_FN(EMFetchTypeResume)
+EMAIL_STUB_FN(EMFetchTypeScheduled)
+EMAIL_STUB_FN(EMFetchTypeStandardMailbox)
+EMAIL_STUB_FN(EMFetchTypeUserInitiatedMailbox)
+EMAIL_STUB_FN(EMFetchTypeUserInitiatedUpdateMailboxList)
+EMAIL_STUB_FN(EMGroupedSenderGroupingDescription)
+EMAIL_STUB_FN(EMInstantAnswersDefaultLimit)
+EMAIL_STUB_FN(EMInvalidCount)
+EMAIL_STUB_FN(EMIsGreymatterAvailable)
+EMAIL_STUB_FN(EMIsGreymatterSupported)
+EMAIL_STUB_FN(EMLogAttachments)
+EMAIL_STUB_FN(EMLogBIMI)
+EMAIL_STUB_FN(EMLogCategoryMessageLoading)
+EMAIL_STUB_FN(EMLogCompose)
+EMAIL_STUB_FN(EMLogMailDrop)
+EMAIL_STUB_FN(EMLogSearch)
+EMAIL_STUB_FN(EMLogSearchableIndexStatus)
+EMAIL_STUB_FN(EMLogUtilities)
+EMAIL_STUB_FN(EMMailCleanupIsFeatureEnabled)
+EMAIL_STUB_FN(EMMarkAsReadBehaviorExplanation)
+EMAIL_STUB_FN(EMMessageListDefaultSectionIndex)
+EMAIL_STUB_FN(EMPrivacyProxyIsDisabledForNetwork)
+EMAIL_STUB_FN(EMRecodeDataToNetwork)
+EMAIL_STUB_FN(EMResetFeatureOverrides)
+EMAIL_STUB_FN(EMSetFeatureOverride)
+EMAIL_STUB_FN(EMShortStringForCategory)
+EMAIL_STUB_FN(EMShortStringFromCategoryType)
+EMAIL_STUB_FN(EMShortStringFromSubtype)
+EMAIL_STUB_FN(EMStringFromCategorizationState)
+EMAIL_STUB_FN(EMStringFromCategoryType)
+EMAIL_STUB_FN(EMStringFromSubtype)
+EMAIL_STUB_FN(EMTopHitsQueryDefaultLimit)
+EMAIL_STUB_FN(NSStringFromEMSmartMailboxType)
+EMAIL_STUB_FN(_EMGenerativeModelsAvailabilityFeature)
+EMAIL_STUB_FN(_ef_log_EMBlockedSenderManager)
+EMAIL_STUB_FN(_ef_log_EMCategorizationSyncManager)
+EMAIL_STUB_FN(_ef_log_EMFocusController)
+EMAIL_STUB_FN(_ef_log_EMGroupedSenderCollectionItemID)
+EMAIL_STUB_FN(_ef_log_EMMailboxCategoryCloudStorage)
+EMAIL_STUB_FN(_ef_log_EMRemoteContentURLSession)
+EMAIL_STUB_FN(_ef_log_EMSMIMEUtilities)
+EMAIL_STUB_FN(_ef_log_EMServerConfiguration)
+EMAIL_STUB_FN(_groupedSenderMessageListItemsPropertiesAreEqual)
+EMAIL_STUB_FN(combineSets)
+EMAIL_STUB_FN(combinedMailboxScopeForMailboxScopes)
+EMAIL_STUB_FN(combinedMailboxScopeForMailboxScopesHelper)
+EMAIL_STUB_FN(expectedNumberEmbeddingDistances)
+EMAIL_STUB_FN(hasMailboxPredicates)
+EMAIL_STUB_FN(hashForPredicate)
+EMAIL_STUB_FN(isExclusionPredicate)
+EMAIL_STUB_FN(kBiomeDataVersion)
+EMAIL_STUB_FN(kDaysInAMonth)
+EMAIL_STUB_FN(mailboxObjectIDForConstantValue)
+EMAIL_STUB_FN(mailboxScopeForComparisonPredicate)
+EMAIL_STUB_FN(mailboxScopeForCompoundPredicate)
+EMAIL_STUB_FN(mailboxScopeForMailboxObjectIDValue)
+EMAIL_STUB_FN(mailboxScopeForMailboxTypeValue)
+EMAIL_STUB_FN(mailboxScopeForMessageObjectIDConstantValue)
+EMAIL_STUB_FN(mailboxScopeForNotPredicate)
+EMAIL_STUB_FN(mailboxScopeForPredicate)
+EMAIL_STUB_FN(mailboxScopeForThreadWithPredicate)
+EMAIL_STUB_FN(maxValidSqDistance)
+EMAIL_STUB_FN(minValidSqDistance)
+EMAIL_STUB_FN(normalizedForNotCompoundPredicate)
+EMAIL_STUB_FN(otherMailboxScopeForSpecialMailboxScope)
+EMAIL_STUB_FN(predicateFromComparisonPredicateIgnoringKeyPaths)
+EMAIL_STUB_FN(predicateFromCompoundPredicateWithChangeBlock)
+EMAIL_STUB_FN(predicateFromPredicateIgnoringKeyPaths)
+EMAIL_STUB_FN(predicateFromPredicateIgnoringPredicates)
+EMAIL_STUB_FN(predicatesAreEqual)
+EMAIL_STUB_FN(predicatesByHashAreEqual)
+EMAIL_STUB_FN(predicatesByHashForPredicates)
+EMAIL_STUB_FN(resolveSetsForAnd)
+EMAIL_STUB_FN(resolveSetsForOr)
+EMAIL_STUB_FN(spotlightRetrievalTypeSemantic)
+EMAIL_STUB_FN(spotlightRetrievalTypeSyntactic)
+#undef EMAIL_STUB_FN
+
+/* Rung 4: values from a guest probe (see PROVENANCE.md). GUESS: const and the exact type. */
+EMAIL_EXPORT const long kEMMailSearchUIBiomeLoggerMaximumMessagesCountInSection = 100;
 
 static inline void EmailForwardInvocation(id receiver, NSInvocation *invocation)
 {
