@@ -135,7 +135,7 @@ __attribute__((visibility("hidden")))
 	if (_contentView && ![_popoverView.arrangedSubviews containsObject: _contentView])
 		[_popoverView addArrangedSubview: _contentView];
 	if (_showsManageButton) {
-		NSButton *manage = [NSButton buttonWithTitle: _manageButtonTitle ?: @"Manage Share" target: self action: @selector(_manage:)];
+		NSButton *manage = [NSButton buttonWithTitle: _manageButtonTitle ?: @"Change sharing" target: self action: @selector(_manage:)];
 		manage.enabled = [self _manageService] != nil;
 		[_popoverView addArrangedSubview: manage];
 	}
