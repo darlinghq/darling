@@ -1,0 +1,101 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Darling Developers */
+
+#ifndef MAILSUPPORT_H
+#define MAILSUPPORT_H
+
+#import <Foundation/Foundation.h>
+
+#ifndef MAILSUPPORT_EXPORT
+#define MAILSUPPORT_EXPORT __attribute__((visibility("default")))
+#endif
+
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierBCCField;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierCCField;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierDatePickerCalendar;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierDatePickerStepper;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierInstantAnswersFlightArrivalAirport;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierInstantAnswersFlightArrivalTime;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierInstantAnswersFlightArrowImage;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierInstantAnswersFlightCell;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierInstantAnswersFlightDepartureAirport;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierInstantAnswersFlightDepartureDate;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierInstantAnswersFlightDepartureTime;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierInstantAnswersFlightImageIcon;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierInstantAnswersFlightOpenLinkButton;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierInstantAnswersHotelCell;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierInstantAnswersHotelCheckInDate;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierInstantAnswersHotelCityName;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierInstantAnswersHotelImageIcon;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierInstantAnswersHotelName;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierInstantAnswersHotelOpenMapsButton;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierInstantAnswersViewMessageButton;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierMailMessageCellViewAddressLabel;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierMailMessageCellViewAttachment;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierMailMessageCellViewBlockedSender;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierMailMessageCellViewDateLabel;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierMailMessageCellViewDateSentLabel;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierMailMessageCellViewDisclosureButton;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierMailMessageCellViewFlagged;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierMailMessageCellViewFollowUpStatus;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierMailMessageCellViewMailboxLocation;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierMailMessageCellViewMute;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierMailMessageCellViewPriority;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierMailMessageCellViewReceiverLabel;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierMailMessageCellViewRemindMeDate;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierMailMessageCellViewReplyButton;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierMailMessageCellViewSendLaterDate;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierMailMessageCellViewSize;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierMailMessageCellViewSubjectLabel;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierMailMessageCellViewUnread;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierMailMessageCellViewVIP;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierMailMessageList;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierMailMessageViewMailboxesChooserMenu;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierMailMessageViewMailboxesChooserMenuMailboxMenuItem;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierMailSearchSuggestionTokenFormat;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierMailSearchSuggestions;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierMailSearchSuggestionsCell;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierMailSearchSuggestionsCellContactImage;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierMailSearchSuggestionsCellDocumentImage;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierMailSearchSuggestionsCellLinkImage;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierMailSearchSuggestionsCellListRowImage;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierMailSearchSuggestionsCellLocationImage;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierRemindMeTimeSelectionMenu;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierReplyToField;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierSubjectField;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierTextFormatBoldButton;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierTextFormatFontButton;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierTextFormatFontSizeButton;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierTextFormatIndentPopUpButton;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierTextFormatItalicButton;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierTextFormatJustifyCenterButton;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierTextFormatJustifyLeftButton;
+MAILSUPPORT_EXPORT extern NSString * const MSAccessibilityIdentifierTextFormatJustifyRightButton;
+
+/* GUESS: signatures unknown. */
+MAILSUPPORT_EXPORT void *MSUserNotificationsLog(void);
+
+MAILSUPPORT_EXPORT @interface MSAttachmentInfo : NSObject @end
+MAILSUPPORT_EXPORT @interface MSComposeAnalytics : NSObject @end
+MAILSUPPORT_EXPORT @interface MSCustomProtocolURLSchemeHandler : NSObject @end
+MAILSUPPORT_EXPORT @interface MSInputContextHistory : NSObject @end
+MAILSUPPORT_EXPORT @interface MSMessageListItemSelection : NSObject @end
+MAILSUPPORT_EXPORT @interface MSRadarInteraction : NSObject @end
+MAILSUPPORT_EXPORT @interface MSRadarURLBuilder : NSObject @end
+MAILSUPPORT_EXPORT @interface MSRichLinkGenerator : NSObject @end
+MAILSUPPORT_EXPORT @interface MSSearchFeedbackProxy : NSObject @end
+MAILSUPPORT_EXPORT @interface MSSendLaterContext : NSObject @end
+MAILSUPPORT_EXPORT @interface MSSiriIntelligenceSettings : NSObject @end
+MAILSUPPORT_EXPORT @interface MSTriageAction : NSObject @end
+MAILSUPPORT_EXPORT @interface MSUserNotificationCenterAnalyticsLogger : NSObject @end
+MAILSUPPORT_EXPORT @interface MSWebKitWebViewConfigurationFactory : NSObject @end
+MAILSUPPORT_EXPORT @interface MSFlagChangeTriageAction : MSTriageAction @end
+MAILSUPPORT_EXPORT @interface MSMoveTriageAction : MSTriageAction @end
+MAILSUPPORT_EXPORT @interface MSRemoveFollowUpTriageAction : MSTriageAction @end
+MAILSUPPORT_EXPORT @interface MSRestoreModelCategoryForAllMessagesTriageAction : MSTriageAction @end
+MAILSUPPORT_EXPORT @interface MSSenderBlockingTriageAction : MSTriageAction @end
+MAILSUPPORT_EXPORT @interface MSFlagTriageAction : MSFlagChangeTriageAction @end
+MAILSUPPORT_EXPORT @interface MSJunkTriageAction : MSMoveTriageAction @end
+MAILSUPPORT_EXPORT @interface MSReadTriageAction : MSFlagChangeTriageAction @end
+
+#endif
