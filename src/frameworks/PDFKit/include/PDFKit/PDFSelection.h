@@ -17,11 +17,46 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
+#import <CoreGraphics/CoreGraphics.h>
+#import <AppKit/NSColor.h>
+#import <PDFKit/PDFPage.h>
 
-@interface PDFSelection : NSObject
+@class PDFDocument, PDFPage;
 
+NS_ASSUME_NONNULL_BEGIN
+
+// Ranges of the text of pages, sorted by page and position; overlapping and touching ones are one.
+@interface PDFSelection : NSObject <NSCopying>
+{
+@private
+    struct DarlingPDFSelectionState * _Nullable _darlingState; // see PDFSelection.m
+}
+
+- (instancetype)initWithDocument:(nullable PDFDocument *)document;
+
+@property (nonatomic, readonly) NSArray<PDFPage *> *pages;
 // The text of the selection.
-@property (nonatomic, readonly) NSString *string;
+@property (nonatomic, readonly, nullable) NSString *string;
+// In page space; CGRectZero for a page that is not selected.
+- (CGRect)boundsForPage:(PDFPage *)page;
+
+- (void)addSelection:(PDFSelection *)selection;
+- (void)addSelections:(NSArray<PDFSelection *> *)selections;
+- (NSArray<PDFSelection *> *)selectionsByLine;
+
+- (NSUInteger)numberOfTextRangesOnPage:(PDFPage *)page;
+- (NSRange)rangeAtIndex:(NSUInteger)index onPage:(PDFPage *)page;
+
+// The colour of the highlight; without one the system's colours for selected text.
+@property (nonatomic, copy, nullable) NSColor *color;
+// Into the current graphics context, in page space measured from the origin of the box.
+- (void)drawForPage:(PDFPage *)page active:(BOOL)active;
+- (void)drawForPage:(PDFPage *)page withBox:(PDFDisplayBox)box active:(BOOL)active;
+
+- (void)extendSelectionAtEnd:(NSInteger)succeed;
+- (void)extendSelectionAtStart:(NSInteger)precede;
 
 @end
+
+NS_ASSUME_NONNULL_END

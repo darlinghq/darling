@@ -371,7 +371,7 @@ static BOOL FinderSameApplication(NSURL *a, NSURL *b)
 // A row of the panel: a label on the left, and a value
 - (NSTextField *)addRow:(NSString *)row label:(NSString *)label at:(CGFloat *)y in:(NSView *)content
 {
-    const CGFloat margin = 16, labelWidth = 84, rowHeight = 20;
+    const CGFloat margin = 16, labelWidth = 92, rowHeight = 20;
     NSRect bounds = content.bounds;
     *y -= rowHeight;
     [content addSubview:FinderInfoText(label, NSMakeRect(margin, *y, labelWidth, rowHeight - 4), NSTextAlignmentRight)];
@@ -385,7 +385,7 @@ static BOOL FinderSameApplication(NSURL *a, NSURL *b)
 // A resource or bundle string may contain line breaks or need wrapping; show up to six lines and give them room.
 - (NSTextField *)addTextRow:(NSString *)row label:(NSString *)label value:(NSString *)text at:(CGFloat *)y in:(NSView *)content
 {
-    const CGFloat margin = 16, labelWidth = 84;
+    const CGFloat margin = 16, labelWidth = 92;
     CGFloat valueWidth = NSWidth(content.bounds) - labelWidth - margin * 2 - 6;
     NSFont *font = [NSFont systemFontOfSize:[NSFont smallSystemFontSize]];
     CGFloat lineHeight = ceil([font ascender] - [font descender] + [font leading]);
@@ -511,7 +511,7 @@ static BOOL FinderSameApplication(NSURL *a, NSURL *b)
         if (exists && (S_ISREG(st.st_mode) || S_ISDIR(st.st_mode)) && chflags([item fileSystemRepresentation], st.st_flags) == 0) {
             y -= 22;
             _lockedButton = [NSButton checkboxWithTitle:@"Locked" target:self action:@selector(lockedChanged:)];
-            _lockedButton.frame = NSMakeRect(margin + 90, y, 200, 18);
+            _lockedButton.frame = NSMakeRect(margin + 98, y, 200, 18);
             [content addSubview:_lockedButton];
         }
 
@@ -534,12 +534,13 @@ static BOOL FinderSameApplication(NSURL *a, NSURL *b)
 
 - (void)addOpenWithAt:(CGFloat *)y in:(NSView *)content
 {
-    const CGFloat margin = 16, labelWidth = 84;
+    const CGFloat margin = 16, labelWidth = 92;
     *y -= 26;
-    [content addSubview:FinderInfoText(@"Open with:", NSMakeRect(margin, *y + 2, labelWidth, 16), NSTextAlignmentRight)];
-    _openWithPopUp = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(margin + labelWidth + 6, *y, 150, 24) pullsDown:NO];
+    [content addSubview:FinderInfoText(@"Open with:", NSMakeRect(margin, *y + 4, labelWidth, 16), NSTextAlignmentRight)];
+    _openWithPopUp = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(margin + labelWidth + 6, *y, NSWidth(content.bounds) - margin * 2 - labelWidth - 6, 24) pullsDown:NO];
     [content addSubview:_openWithPopUp];
-    _changeAllButton = [[NSButton alloc] initWithFrame:NSMakeRect(margin + labelWidth + 6 + 156, *y, 100, 24)];
+    *y -= 32;
+    _changeAllButton = [[NSButton alloc] initWithFrame:NSMakeRect(margin + labelWidth + 6, *y, 130, 32)];
     _changeAllButton.title = @"Change All…";
     _changeAllButton.bezelStyle = NSBezelStyleRounded;
     _changeAllButton.target = self;
@@ -573,20 +574,20 @@ static BOOL FinderSameApplication(NSURL *a, NSURL *b)
 
 - (void)addPermissionsAt:(CGFloat *)y in:(NSView *)content
 {
-    const CGFloat margin = 16, labelWidth = 84, column = 70;
+    const CGFloat margin = 16, labelWidth = 92, column = 56, rowTitle = 54;
     *y -= 22;
     NSArray<NSString *> *columns = @[ @"Read", @"Write", @"Execute" ];
     for (NSUInteger c = 0; c < 3; c++)
-        [content addSubview:FinderInfoText(columns[c], NSMakeRect(margin + labelWidth + 6 + 66 + c * column, *y, column, 16), NSTextAlignmentLeft)];
+        [content addSubview:FinderInfoText(columns[c], NSMakeRect(margin + labelWidth + 6 + rowTitle + c * column, *y, column, 16), NSTextAlignmentLeft)];
     NSMutableArray<NSButton *> *buttons = [NSMutableArray array];
     NSArray<NSString *> *rows = @[ @"Owner", @"Group", @"Others" ];
     for (NSUInteger r = 0; r < 3; r++) {
         *y -= 20;
         [content addSubview:FinderInfoText(r == 0 ? @"Permissions:" : @"", NSMakeRect(margin, *y, labelWidth, 16), NSTextAlignmentRight)];
-        [content addSubview:FinderInfoText(rows[r], NSMakeRect(margin + labelWidth + 6, *y, 60, 16), NSTextAlignmentLeft)];
+        [content addSubview:FinderInfoText(rows[r], NSMakeRect(margin + labelWidth + 6, *y, rowTitle - 4, 16), NSTextAlignmentLeft)];
         for (NSUInteger c = 0; c < 3; c++) {
             NSButton *box = [NSButton checkboxWithTitle:@"" target:self action:@selector(permissionChanged:)];
-            box.frame = NSMakeRect(margin + labelWidth + 6 + 66 + c * column, *y, 24, 18);
+            box.frame = NSMakeRect(margin + labelWidth + 6 + rowTitle + c * column, *y, 24, 18);
             box.tag = (NSInteger) (r * 3 + c);
             [content addSubview:box];
             [buttons addObject:box];

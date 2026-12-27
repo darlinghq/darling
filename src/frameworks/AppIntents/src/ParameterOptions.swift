@@ -102,3 +102,51 @@ extension String {
         }
     }
 }
+
+/// The values that parameters of an intent have, without optionals.
+@available(macOS 14.0, iOS 17.0, watchOS 10.0, tvOS 17.0, *)
+@dynamicMemberLookup
+public final class IntentProjection<Intent> where Intent: AppIntent {
+    let intent: Intent
+
+    init(_ intent: Intent) { self.intent = intent }
+
+    /// The value at the key path.
+    public subscript<Value>(dynamicMember keyPath: KeyPath<Intent, Value>) -> Value.UnwrappedType
+        where Value: _IntentValue {
+        intent[keyPath: keyPath] as! Value.UnwrappedType
+    }
+}
+
+/// The parameter of an intent that a provider of options depends on.
+// Unchecked, because key paths are not declared Sendable; this one does not change.
+@available(macOS 14.0, iOS 17.0, watchOS 10.0, tvOS 17.0, *)
+@propertyWrapper
+public final class IntentParameterDependency<Intent>: Hashable, CustomDebugStringConvertible, @unchecked Sendable
+    where Intent: AppIntent {
+    let keyPath: PartialKeyPath<Intent>
+
+    /// Depends on the parameter at the key path.
+    public convenience init<Value, Parameter>(_ keyPath: KeyPath<Intent, Parameter>)
+        where Value: _IntentValue, Value: Sendable, Parameter: IntentParameter<Value> {
+        self.init(partial: keyPath)
+    }
+
+    private init(partial keyPath: PartialKeyPath<Intent>) { self.keyPath = keyPath }
+
+    /// The values of the intent that is being edited, or nil.
+    // Nothing in Darling edits an intent while it asks a provider for options, so there is none.
+    public var wrappedValue: IntentProjection<Intent>? { nil }
+
+    // GUESS (equality, hash and description): not documented; dependencies on the same parameter are equal.
+    /// Whether both depend on the same parameter.
+    public static func == (lhs: IntentParameterDependency, rhs: IntentParameterDependency) -> Bool {
+        lhs.keyPath == rhs.keyPath
+    }
+
+    /// Hashes the parameter.
+    public func hash(into hasher: inout Hasher) { hasher.combine(keyPath) }
+
+    /// The type and the parameter.
+    public var debugDescription: String { "IntentParameterDependency(\(keyPath))" }
+}

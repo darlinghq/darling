@@ -205,6 +205,16 @@ static bool host_access(const struct emu_arm64_vm* vm, uintptr_t address, size_t
 {
 	if ((prot & PROT_EXEC) || !host_range(vm, address, size))
 		return false;
+	if (!(prot & (PROT_READ | PROT_WRITE))) {
+		// Only whether something is mapped there: mincore() fails for a page without a mapping.
+		const uintptr_t page = (uintptr_t)sysconf(_SC_PAGESIZE);
+		for (uintptr_t p = address & ~(page - 1); p < address + size; p += page) {
+			unsigned char resident;
+			if (mincore((void*)p, page, &resident) != 0)
+				return false;
+		}
+		return true;
+	}
 	if (prot & PROT_READ) {
 		uint8_t buffer[256];
 		for (size_t done = 0; done < size;) {
@@ -825,12 +835,85 @@ long emu_arm64_vm_protect(struct emu_arm64_vm* vm, uintptr_t addr, size_t size, 
 	return result;
 }
 
+// Whether the advice may change what the memory contains.
+static bool discards(int advice)
+{
+	return advice == MADV_FREE || advice == MADV_DONTNEED;
+}
+
+static bool has_code(const struct emu_arm64_vm* vm, uintptr_t start, uintptr_t end)
+{
+	for (size_t i = first_overlap(vm, start); i < vm->count && vm->regions[i].start < end; ++i)
+		if (vm->regions[i].prot & PROT_EXEC)
+			return true;
+	return false;
+}
+
+// Advice that needs no record: Linux gets it for the guest's own mappings only. As madvise(2) does, it is applied to
+// all of them before a hole is reported.
+static long hint_locked(struct emu_arm64_vm* vm, uintptr_t addr, size_t size, int advice)
+{
+	const uintptr_t end = addr + size;
+	bool hole = false;
+	for (size_t i = first_overlap(vm, addr); addr < end; ++i) {
+		if (i == vm->count || vm->regions[i].start >= end) {
+			hole = true;
+			break;
+		}
+		const uintptr_t start = vm->regions[i].start > addr ? vm->regions[i].start : addr;
+		const uintptr_t limit = vm->regions[i].end < end ? vm->regions[i].end : end;
+		hole |= start > addr;
+		if (madvise((void*)start, limit - start, advice) < 0)
+			return -errno;
+		if (discards(advice) && (vm->regions[i].prot & PROT_EXEC))
+			invalidate(vm, start, limit - start);
+		addr = limit;
+	}
+	return hole ? -ENOMEM : 0;
+}
+
 long emu_arm64_vm_advise(struct emu_arm64_vm* vm, uintptr_t addr, size_t size, int advice)
 {
-	if (advice != MADV_DONTFORK && advice != MADV_DOFORK)
-		return -ENOSYS;
-	lock_vm(vm, true);
-	const long result = advise_locked(vm, addr, size, advice);
+	bool record = false;
+	switch (advice) {
+	case MADV_DONTFORK:
+	case MADV_DOFORK:
+		record = true;
+		break;
+	case MADV_NORMAL:
+	case MADV_RANDOM:
+	case MADV_SEQUENTIAL:
+	case MADV_WILLNEED:
+	case MADV_DONTNEED:
+	case MADV_FREE:
+	case MADV_COLD:
+	case MADV_PAGEOUT:
+	case MADV_POPULATE_READ:
+	case MADV_POPULATE_WRITE:
+		break;
+	default:
+		return -EINVAL;
+	}
+	if (!record && !size)
+		return madvise((void*)addr, 0, advice) < 0 ? -errno : 0;
+	if (!record && !page_span(addr, &size))
+		return -EINVAL;
+	// Dropping translations needs the exclusive lock, a hint about data does not.
+	bool exclusive = record;
+	long result;
+	for (;;) {
+		lock_vm(vm, exclusive);
+		if (record) {
+			result = advise_locked(vm, addr, size, advice);
+			break;
+		}
+		if (exclusive || !discards(advice) || !has_code(vm, addr, addr + size)) {
+			result = hint_locked(vm, addr, size, advice);
+			break;
+		}
+		unlock_vm(vm);
+		exclusive = true;
+	}
 	unlock_vm(vm);
 	return result;
 }

@@ -108,6 +108,8 @@ static void drawInBitmapContext(RecordingLayoutManager *lm,
         [NSGraphicsContext graphicsContextWithGraphicsPort:cg flipped:flipped];
     [NSGraphicsContext setCurrentContext:gc];
     lm->shownCount = 0;
+    // The offset of the cell counts when the text is laid out.
+    [lm invalidateLayoutForCharacterRange:NSMakeRange(0, [[lm textStorage] length]) actualCharacterRange:NULL];
     [lm drawGlyphsForGlyphRange:glyphs atPoint:drawOrigin];
     [NSGraphicsContext restoreGraphicsState];
     CGContextRelease(cg);
@@ -139,7 +141,7 @@ int main(void)
         // Cases 1 & 2: flipped context with no NSTextView (NSStringDrawer / NSTextField path).
         {
             ProbeAttachmentCell *cell = [[[ProbeAttachmentCell alloc] initTextCell:@""] autorelease];
-            cell->cellSizeValue = NSMakeSize(12, 12);
+            cell->cellSizeValue = NSMakeSize(12, 6); // lower than the text, so that an offset does not move the baseline
             cell->baselineOffsetValue = NSZeroPoint;
 
             NSTextStorage *storage = makeAttachmentStorage(cell, font);
@@ -153,8 +155,8 @@ int main(void)
             drawInBitmapContext(lm, glyphs, NSZeroPoint, YES, 40.0);
             NSRect plainRect = lm->shownRect;
             CHECK(lm->shownCount == 1, "case 1: shown once (got %d)", lm->shownCount);
-            CHECK(fabs(plainRect.size.width - 12.0) < 0.5 && fabs(plainRect.size.height - 12.0) < 0.5,
-                  "case 1: size is 12x12 (got %s)", [NSStringFromRect(plainRect) UTF8String]);
+            CHECK(fabs(plainRect.size.width - 12.0) < 0.5 && fabs(plainRect.size.height - 6.0) < 0.5,
+                  "case 1: size is 12x6 (got %s)", [NSStringFromRect(plainRect) UTF8String]);
             CHECK(plainRect.origin.y < baselineY,
                   "case 1: attachment top sits above baseline (origin.y=%g baseline=%g)",
                   plainRect.origin.y, baselineY);
@@ -188,7 +190,7 @@ int main(void)
         // Cases 3 & 4: attached flipped NSTextView drawn into unflipped and flipped contexts.
         {
             ProbeAttachmentCell *cell = [[[ProbeAttachmentCell alloc] initTextCell:@""] autorelease];
-            cell->cellSizeValue = NSMakeSize(12, 12);
+            cell->cellSizeValue = NSMakeSize(12, 6); // lower than the text, so that an offset does not move the baseline
             cell->baselineOffsetValue = NSZeroPoint;
 
             NSTextStorage *storage = makeAttachmentStorage(cell, font);

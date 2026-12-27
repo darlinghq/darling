@@ -18,7 +18,6 @@
 */
 
 #import <MapKit/MKLookAroundViewController.h>
-#import <AppKit/NSView.h>
 #import <objc/runtime.h>
 
 static NSString *const kMKLookAroundSceneKey = @"scene";
@@ -111,7 +110,7 @@ static NSString *const kMKLookAroundBadgePositionKey = @"badgePosition";
 
 - (void)loadView
 {
-    NSView *view = [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 320.0, 240.0)];
+    MKPlatformView *view = [[MKPlatformView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 320.0, 240.0)];
     [self setView:view];
     [view release];
 }

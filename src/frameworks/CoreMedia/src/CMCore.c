@@ -26,6 +26,7 @@
 #include "CMClass.h"
 #include <CoreFoundation/CFRuntime.h>
 #include <CoreVideo/CoreVideo.h>
+#include <Block.h>
 #include <dispatch/dispatch.h>
 #include <mach/mach_time.h>
 #include <stdint.h>
@@ -505,15 +506,29 @@ OSStatus CMBlockBufferCreateEmpty(CFAllocatorRef structureAllocator, uint32_t su
 	return newBlockBuffer(structureAllocator, subBlockCapacity, blockBufferOut);
 }
 
-/* On failure the buffer is unchanged and the memory block still belongs to the caller. */
-static OSStatus appendMemoryBlock(CMBlockBufferRef theBuffer, void *memoryBlock, size_t blockLength,
+/* Whether a range starts in, and does not reach past, the bytes there are. The errors are the ones of macOS
+   26.7.3 (black-box). Test: tests/src/coremedia_block_buffer_ranges.c */
+static OSStatus checkRange(size_t available, size_t offset, size_t length)
+{
+	if (offset >= available)
+		return kCMBlockBufferBadOffsetParameterErr;
+	return length > available - offset ? kCMBlockBufferBadLengthParameterErr : kCMBlockBufferNoErr;
+}
+
+/* On failure the buffer is unchanged and the memory block still belongs to the caller. A data length of 0
+   is refused. */
+OSStatus CMBlockBufferAppendMemoryBlock(CMBlockBufferRef theBuffer, void *memoryBlock, size_t blockLength,
 	CFAllocatorRef blockAllocator, const CMBlockBufferCustomBlockSource *customBlockSource, size_t offsetToData,
 	size_t dataLength, CMBlockBufferFlags flags)
 {
 	if (theBuffer == NULL)
 		return kCMBlockBufferBadPointerParameterErr;
-	if (blockLength == 0 || offsetToData > blockLength || dataLength > blockLength - offsetToData
-		|| dataLength > SIZE_MAX - theBuffer->dataLength)
+	if (blockLength == 0 || dataLength == 0)
+		return kCMBlockBufferBadLengthParameterErr;
+	OSStatus status = checkRange(blockLength, offsetToData, dataLength);
+	if (status != kCMBlockBufferNoErr)
+		return status;
+	if (dataLength > SIZE_MAX - theBuffer->dataLength)
 		return kCMBlockBufferBadLengthParameterErr;
 	/* measured: a source that would have to allocate and cannot is refused at once */
 	if (customBlockSource != NULL && (customBlockSource->version != kCMBlockBufferCustomBlockSourceVersion
@@ -530,7 +545,7 @@ static OSStatus appendMemoryBlock(CMBlockBufferRef theBuffer, void *memoryBlock,
 		segment.blockAllocator = CFRetain(blockAllocator != NULL ? blockAllocator : CFAllocatorGetDefault());
 	}
 	if ((flags & kCMBlockBufferAssureMemoryNowFlag) != 0) {
-		OSStatus status = assureSegment(&segment);
+		status = assureSegment(&segment);
 		if (status != kCMBlockBufferNoErr) {
 			if (segment.blockAllocator != NULL)
 				CFRelease(segment.blockAllocator);
@@ -541,18 +556,6 @@ static OSStatus appendMemoryBlock(CMBlockBufferRef theBuffer, void *memoryBlock,
 	return kCMBlockBufferNoErr;
 }
 
-/* Measured: appending a data length of 0 is refused. GUESS: creating a buffer with one, which was
-   not measured, stays accepted. */
-OSStatus CMBlockBufferAppendMemoryBlock(CMBlockBufferRef theBuffer, void *memoryBlock, size_t blockLength,
-	CFAllocatorRef blockAllocator, const CMBlockBufferCustomBlockSource *customBlockSource, size_t offsetToData,
-	size_t dataLength, CMBlockBufferFlags flags)
-{
-	if (theBuffer != NULL && dataLength == 0)
-		return kCMBlockBufferBadLengthParameterErr;
-	return appendMemoryBlock(theBuffer, memoryBlock, blockLength, blockAllocator, customBlockSource,
-		offsetToData, dataLength, flags);
-}
-
 OSStatus CMBlockBufferCreateWithMemoryBlock(CFAllocatorRef structureAllocator, void *memoryBlock, size_t blockLength,
 	CFAllocatorRef blockAllocator, const CMBlockBufferCustomBlockSource *customBlockSource, size_t offsetToData,
 	size_t dataLength, CMBlockBufferFlags flags, CMBlockBufferRef *blockBufferOut)
@@ -560,7 +563,7 @@ OSStatus CMBlockBufferCreateWithMemoryBlock(CFAllocatorRef structureAllocator, v
 	OSStatus status = newBlockBuffer(structureAllocator, 1, blockBufferOut);
 	if (status != kCMBlockBufferNoErr)
 		return status;
-	status = appendMemoryBlock(*blockBufferOut, memoryBlock, blockLength, blockAllocator,
+	status = CMBlockBufferAppendMemoryBlock(*blockBufferOut, memoryBlock, blockLength, blockAllocator,
 		customBlockSource, offsetToData, dataLength, flags);
 	if (status != kCMBlockBufferNoErr) {
 		CFRelease(*blockBufferOut);
@@ -718,10 +721,14 @@ OSStatus CMBlockBufferCopyDataBytes(CMBlockBufferRef theSourceBuffer, size_t off
 {
 	if (theSourceBuffer == NULL || destination == NULL)
 		return kCMBlockBufferBadPointerParameterErr;
-	/* measured: copying nothing is a bad length */
-	if (dataLength == 0 || offsetToData > theSourceBuffer->dataLength
-		|| dataLength > theSourceBuffer->dataLength - offsetToData)
+	/* measured: copying nothing is a bad length, also from an empty buffer */
+	if (dataLength == 0)
 		return kCMBlockBufferBadLengthParameterErr;
+	if (theSourceBuffer->dataLength == 0)
+		return kCMBlockBufferEmptyBBufErr;
+	OSStatus status = checkRange(theSourceBuffer->dataLength, offsetToData, dataLength);
+	if (status != kCMBlockBufferNoErr)
+		return status;
 	for (size_t done = 0; done < dataLength;) {
 		struct blockPiece piece = pieceAt(theSourceBuffer, offsetToData + done, dataLength - done);
 		if (piece.bytes == NULL)
@@ -754,12 +761,12 @@ OSStatus CMBlockBufferFillDataBytes(char fillByte, CMBlockBufferRef destinationB
 {
 	if (destinationBuffer == NULL)
 		return kCMBlockBufferBadPointerParameterErr;
-	if (offsetIntoDestination > destinationBuffer->dataLength
-		|| dataLength > destinationBuffer->dataLength - offsetIntoDestination)
-		return kCMBlockBufferBadLengthParameterErr;
-	if (dataLength == 0)
-		return kCMBlockBufferNoErr;	// GUESS: unlike replacing nothing, filling nothing succeeds
-	OSStatus status = prepareWrite(destinationBuffer, offsetIntoDestination, dataLength);
+	if (destinationBuffer->dataLength == 0)
+		return kCMBlockBufferEmptyBBufErr;
+	OSStatus status = checkRange(destinationBuffer->dataLength, offsetIntoDestination, dataLength);
+	if (status != kCMBlockBufferNoErr || dataLength == 0)
+		return status;	// measured: unlike replacing nothing, filling nothing succeeds
+	status = prepareWrite(destinationBuffer, offsetIntoDestination, dataLength);
 	if (status != kCMBlockBufferNoErr)
 		return status;
 	for (size_t done = 0; done < dataLength;) {
@@ -823,14 +830,17 @@ OSStatus CMBlockBufferAccessDataBytes(CMBlockBufferRef theBuffer, size_t offset,
 		return kCMBlockBufferBadPointerParameterErr;
 	/* The measured error. Differs from macOS: for a length of 0 it leaves the pointer as it was; it is
 	   NULL here. */
-	if (length == 0 || offset > theBuffer->dataLength || length > theBuffer->dataLength - offset)
+	if (length == 0)
 		return kCMBlockBufferBadLengthParameterErr;
+	OSStatus status = checkRange(theBuffer->dataLength, offset, length);
+	if (status != kCMBlockBufferNoErr)
+		return status;
 	struct blockPiece piece = pieceAt(theBuffer, offset, length);
 	if (piece.bytes != NULL && piece.length == length) {
 		*returnedPointerOut = piece.bytes;
 		return kCMBlockBufferNoErr;
 	}
-	OSStatus status = CMBlockBufferCopyDataBytes(theBuffer, offset, length, temporaryBlock);
+	status = CMBlockBufferCopyDataBytes(theBuffer, offset, length, temporaryBlock);
 	if (status == kCMBlockBufferNoErr)
 		*returnedPointerOut = temporaryBlock;
 	return status;
@@ -842,11 +852,15 @@ OSStatus CMBlockBufferReplaceDataBytes(const void *sourceBytes, CMBlockBufferRef
 {
 	if (sourceBytes == NULL || destinationBuffer == NULL)
 		return kCMBlockBufferBadPointerParameterErr;
-	/* replacing nothing is a bad length (measured on an empty buffer) */
-	if (dataLength == 0 || offsetIntoDestination > destinationBuffer->dataLength
-		|| dataLength > destinationBuffer->dataLength - offsetIntoDestination)
+	/* measured: replacing nothing is a bad length, also in an empty buffer */
+	if (dataLength == 0)
 		return kCMBlockBufferBadLengthParameterErr;
-	OSStatus status = prepareWrite(destinationBuffer, offsetIntoDestination, dataLength);
+	if (destinationBuffer->dataLength == 0)
+		return kCMBlockBufferEmptyBBufErr;
+	OSStatus status = checkRange(destinationBuffer->dataLength, offsetIntoDestination, dataLength);
+	if (status != kCMBlockBufferNoErr)
+		return status;
+	status = prepareWrite(destinationBuffer, offsetIntoDestination, dataLength);
 	if (status != kCMBlockBufferNoErr)
 		return status;
 	for (size_t done = 0; done < dataLength;) {
@@ -871,8 +885,11 @@ struct opaqueCMSampleBuffer {
 	CMItemCount numSizes;
 	CFMutableArrayRef attachments;
 	Boolean dataReady;
+	OSStatus dataFailure;	// noErr until the data has failed
+	CMSampleBufferRef tracked;	// the original of a copy made before the data was ready
 	CMSampleBufferMakeDataReadyCallback makeDataReady;
 	void *makeDataReadyRefcon;
+	CMSampleBufferMakeDataReadyHandler makeDataReadyHandler;
 	CMAttachmentStore bearerAttachments;
 };
 
@@ -887,6 +904,10 @@ static void sampleBufferFinalize(CFTypeRef cf)
 		CFRelease(sbuf->formatDescription);
 	if (sbuf->attachments != NULL)
 		CFRelease(sbuf->attachments);
+	if (sbuf->tracked != NULL)
+		CFRelease(sbuf->tracked);
+	if (sbuf->makeDataReadyHandler != NULL)
+		Block_release(sbuf->makeDataReadyHandler);
 	free(sbuf->timing);
 	free(sbuf->sizes);
 	CMAttachmentStoreRelease(&sbuf->bearerAttachments);
@@ -963,6 +984,55 @@ OSStatus CMSampleBufferCreateReady(CFAllocatorRef allocator, CMBlockBufferRef da
 		numSampleTimingEntries, sampleTimingArray, numSampleSizeEntries, sampleSizeArray, sampleBufferOut);
 }
 
+OSStatus CMSampleBufferCreateWithMakeDataReadyHandler(CFAllocatorRef allocator, CMBlockBufferRef dataBuffer,
+	Boolean dataReady, CMFormatDescriptionRef formatDescription, CMItemCount numSamples,
+	CMItemCount numSampleTimingEntries, const CMSampleTimingInfo *sampleTimingArray, CMItemCount numSampleSizeEntries,
+	const size_t *sampleSizeArray, CMSampleBufferRef *sampleBufferOut,
+	CMSampleBufferMakeDataReadyHandler makeDataReadyHandler)
+{
+	OSStatus status = CMSampleBufferCreate(allocator, dataBuffer, dataReady, NULL, NULL, formatDescription, numSamples,
+		numSampleTimingEntries, sampleTimingArray, numSampleSizeEntries, sampleSizeArray, sampleBufferOut);
+	if (status == noErr && !dataReady && makeDataReadyHandler != NULL)
+		(*sampleBufferOut)->makeDataReadyHandler = Block_copy(makeDataReadyHandler);
+	return status;
+}
+
+/* The status codes and the readiness of a copy are the ones of macOS 26.7.3 (black-box).
+   Test: tests/src/coremedia_sample_buffer_data.c */
+OSStatus CMSampleBufferCreateCopyWithNewTiming(CFAllocatorRef allocator, CMSampleBufferRef originalSBuf,
+	CMItemCount numSampleTimingEntries, const CMSampleTimingInfo *sampleTimingArray, CMSampleBufferRef *sampleBufferOut)
+{
+	if (sampleBufferOut != NULL)
+		*sampleBufferOut = NULL;
+	if (originalSBuf == NULL || sampleBufferOut == NULL || (numSampleTimingEntries > 0 && sampleTimingArray == NULL))
+		return kCMSampleBufferError_RequiredParameterMissing;
+	OSStatus status;
+	struct opaqueCMSampleBuffer *copy = newSampleBuffer(allocator, originalSBuf->formatDescription,
+		originalSBuf->numSamples, numSampleTimingEntries, sampleTimingArray, originalSBuf->numSizes,
+		originalSBuf->sizes, &status);
+	if (copy == NULL)
+		return status;
+	if (originalSBuf->dataBuffer != NULL)
+		copy->dataBuffer = (CMBlockBufferRef)CFRetain(originalSBuf->dataBuffer);
+	if (originalSBuf->imageBuffer != NULL)
+		copy->imageBuffer = (CVImageBufferRef)CFRetain(originalSBuf->imageBuffer);
+	copy->dataReady = CMSampleBufferDataIsReady(originalSBuf);
+	if (!copy->dataReady)
+		copy->tracked = (CMSampleBufferRef)CFRetain(originalSBuf);
+	if (originalSBuf->attachments != NULL) {
+		CFArrayRef attachments = CMSampleBufferGetSampleAttachmentsArray(copy, true);
+		for (CMItemCount i = 0; i < originalSBuf->numSamples; i++) {
+			CFMutableDictionaryRef dict = CFDictionaryCreateMutableCopy(NULL, 0,
+				CFArrayGetValueAtIndex(originalSBuf->attachments, i));
+			CFArraySetValueAtIndex((CFMutableArrayRef)attachments, i, dict);
+			CFRelease(dict);
+		}
+	}
+	CMPropagateAttachments(originalSBuf, copy);
+	*sampleBufferOut = copy;
+	return noErr;
+}
+
 OSStatus CMSampleBufferCreateForImageBuffer(CFAllocatorRef allocator, CVImageBufferRef imageBuffer,
 	Boolean dataReady, CMSampleBufferMakeDataReadyCallback makeDataReadyCallback, void *makeDataReadyRefcon,
 	CMVideoFormatDescriptionRef formatDescription, const CMSampleTimingInfo *sampleTiming,
@@ -992,20 +1062,248 @@ OSStatus CMSampleBufferCreateReadyWithImageBuffer(CFAllocatorRef allocator, CVIm
 		sampleTiming, sampleBufferOut);
 }
 
-Boolean CMSampleBufferDataIsReady(CMSampleBufferRef sbuf) { return sbuf != NULL && sbuf->dataReady; }
+/* A copy made before the data was ready follows its original until it is marked itself. */
+Boolean CMSampleBufferDataIsReady(CMSampleBufferRef sbuf)
+{
+	while (sbuf != NULL && !sbuf->dataReady && sbuf->dataFailure == noErr)
+		sbuf = sbuf->tracked;
+	return sbuf != NULL && sbuf->dataReady;
+}
+
+/* The status is only written for data that has failed. */
+Boolean CMSampleBufferHasDataFailed(CMSampleBufferRef sbuf, OSStatus *statusOut)
+{
+	while (sbuf != NULL && !sbuf->dataReady && sbuf->dataFailure == noErr)
+		sbuf = sbuf->tracked;
+	if (sbuf == NULL || sbuf->dataReady)
+		return false;
+	if (statusOut != NULL)
+		*statusOut = sbuf->dataFailure;
+	return true;
+}
+
+/* Neither function below posts its notification: Darling has no CMNotificationCenter to post it to. */
+OSStatus CMSampleBufferSetDataReady(CMSampleBufferRef sbuf)
+{
+	if (sbuf == NULL)
+		return kCMSampleBufferError_RequiredParameterMissing;
+	OSStatus failure;
+	if (CMSampleBufferHasDataFailed(sbuf, &failure))
+		return failure;
+	sbuf->dataReady = true;
+	return noErr;
+}
+
+OSStatus CMSampleBufferSetDataFailed(CMSampleBufferRef sbuf, OSStatus status)
+{
+	if (sbuf == NULL)
+		return kCMSampleBufferError_RequiredParameterMissing;
+	if (CMSampleBufferDataIsReady(sbuf))
+		return kCMSampleBufferError_AlreadyHasDataBuffer;
+	if (CMSampleBufferHasDataFailed(sbuf, NULL))
+		return kCMSampleBufferError_DataFailed;
+	sbuf->dataFailure = status != noErr ? status : kCMSampleBufferError_DataFailed;
+	return noErr;
+}
 
 OSStatus CMSampleBufferMakeDataReady(CMSampleBufferRef sbuf)
 {
 	if (sbuf == NULL)
 		return kCMSampleBufferError_RequiredParameterMissing;
-	struct opaqueCMSampleBuffer *mutable = (struct opaqueCMSampleBuffer *)sbuf;
-	if (mutable->dataReady)
+	if (CMSampleBufferDataIsReady(sbuf))
 		return noErr;
-	if (mutable->makeDataReady == NULL)
+	OSStatus status;
+	if (CMSampleBufferHasDataFailed(sbuf, &status))
+		return status;
+	if (sbuf->tracked != NULL)
+		return CMSampleBufferMakeDataReady(sbuf->tracked);
+	if (sbuf->makeDataReadyHandler != NULL)
+		status = sbuf->makeDataReadyHandler(sbuf);
+	else if (sbuf->makeDataReady != NULL)
+		status = sbuf->makeDataReady(sbuf, sbuf->makeDataReadyRefcon);
+	else
 		return kCMSampleBufferError_BufferNotReady;
-	OSStatus status = mutable->makeDataReady(sbuf, mutable->makeDataReadyRefcon);
 	if (status == noErr)
-		mutable->dataReady = true;
+		sbuf->dataReady = true;
+	return status;
+}
+
+OSStatus CMSampleBufferSetDataBuffer(CMSampleBufferRef sbuf, CMBlockBufferRef dataBuffer)
+{
+	if (sbuf == NULL || dataBuffer == NULL)
+		return kCMSampleBufferError_RequiredParameterMissing;
+	if (sbuf->dataBuffer != NULL || sbuf->imageBuffer != NULL)
+		return kCMSampleBufferError_AlreadyHasDataBuffer;
+	sbuf->dataBuffer = (CMBlockBufferRef)CFRetain(dataBuffer);
+	return noErr;
+}
+
+/* Whether a list has the buffers of so many frames of PCM audio: one for all channels, or one per
+   channel if they are not interleaved. */
+static Boolean matchesFrames(const AudioBufferList *list, const AudioStreamBasicDescription *asbd, uint64_t numFrames)
+{
+	Boolean planar = (asbd->mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0;
+	if (list->mNumberBuffers != (planar ? asbd->mChannelsPerFrame : 1))
+		return false;
+	for (UInt32 i = 0; i < list->mNumberBuffers; i++) {
+		const AudioBuffer *buffer = &list->mBuffers[i];
+		if (buffer->mData == NULL || buffer->mNumberChannels != (planar ? 1 : asbd->mChannelsPerFrame)
+			|| buffer->mDataByteSize != numFrames * asbd->mBytesPerFrame)
+			return false;
+	}
+	return true;
+}
+
+/* The buffers follow each other in one block of memory. When they have to be aligned, each has a block of its
+   own, whose data starts at the first aligned address. The data is ready afterwards, unless it was marked as failed.
+   Differs from macOS: it refuses PCM audio for a sample buffer without timing (observed, not documented). */
+OSStatus CMSampleBufferSetDataBufferFromAudioBufferList(CMSampleBufferRef sbuf,
+	CFAllocatorRef blockBufferStructureAllocator, CFAllocatorRef blockBufferBlockAllocator, uint32_t flags,
+	const AudioBufferList *bufferList)
+{
+	if (sbuf == NULL || bufferList == NULL)
+		return kCMSampleBufferError_RequiredParameterMissing;
+	if (sbuf->dataBuffer != NULL || sbuf->imageBuffer != NULL)
+		return kCMSampleBufferError_AlreadyHasDataBuffer;
+	const AudioStreamBasicDescription *asbd = CMAudioFormatDescriptionGetStreamBasicDescription(sbuf->formatDescription);
+	if (asbd == NULL)
+		return kCMFormatDescriptionError_InvalidParameter;
+	const AudioBuffer *buffers = bufferList->mBuffers;
+	if (asbd->mFormatID == kAudioFormatLinearPCM ? !matchesFrames(bufferList, asbd, sbuf->numSamples)
+		: bufferList->mNumberBuffers != 1 || buffers[0].mData == NULL)
+		return kCMSampleBufferError_RequiredParameterMissing;
+	size_t total = 0;
+	for (UInt32 i = 0; i < bufferList->mNumberBuffers; i++)
+		total += buffers[i].mDataByteSize;
+	if (total == 0)
+		return kCMSampleBufferError_RequiredParameterMissing;
+
+	Boolean align = (flags & kCMSampleBufferFlag_AudioBufferList_Assure16ByteAlignment) != 0;
+	CMBlockBufferRef block;
+	OSStatus status = CMBlockBufferCreateEmpty(blockBufferStructureAllocator, align ? bufferList->mNumberBuffers : 1, 0, &block);
+	size_t done = 0;
+	for (UInt32 i = 0; i < bufferList->mNumberBuffers && status == noErr; i++) {
+		if (align || i == 0) {
+			size_t length = align ? buffers[i].mDataByteSize : total, blockLength = length + (align ? 15 : 0);
+			char *memory = CFAllocatorAllocate(blockBufferBlockAllocator, blockLength, 0);
+			if (memory == NULL) {
+				status = kCMBlockBufferBlockAllocationFailedErr;
+				break;
+			}
+			status = CMBlockBufferAppendMemoryBlock(block, memory, blockLength, blockBufferBlockAllocator, NULL,
+				align ? -(uintptr_t)memory & 15 : 0, length, 0);
+			if (status != noErr) {
+				CFAllocatorDeallocate(blockBufferBlockAllocator, memory);
+				break;
+			}
+		}
+		status = CMBlockBufferReplaceDataBytes(buffers[i].mData, block, done, buffers[i].mDataByteSize);
+		done += buffers[i].mDataByteSize;
+	}
+	if (status == noErr) {
+		sbuf->dataBuffer = (CMBlockBufferRef)CFRetain(block);
+		CMSampleBufferSetDataReady(sbuf);
+	}
+	if (block != NULL)
+		CFRelease(block);
+	return status;
+}
+
+/* The channels of audio that is not interleaved follow each other in the data.
+   Differs from macOS: it reports success, and copies nothing, for a list with another number of buffers
+   than the format has. */
+OSStatus CMSampleBufferCopyPCMDataIntoAudioBufferList(CMSampleBufferRef sbuf, int32_t frameOffset, int32_t numFrames,
+	AudioBufferList *bufferList)
+{
+	if (sbuf == NULL || bufferList == NULL)
+		return kCMSampleBufferError_RequiredParameterMissing;
+	const AudioStreamBasicDescription *asbd = CMAudioFormatDescriptionGetStreamBasicDescription(sbuf->formatDescription);
+	if (asbd == NULL)
+		return kCMSampleBufferError_InvalidMediaTypeForOperation;
+	if (asbd->mFormatID != kAudioFormatLinearPCM)
+		return kCMSampleBufferError_InvalidSampleData;
+	if (sbuf->dataBuffer == NULL || !CMSampleBufferDataIsReady(sbuf))
+		return kCMSampleBufferError_BufferNotReady;
+	if (numFrames < 0)
+		return kCMSampleBufferError_RequiredParameterMissing;
+	if (frameOffset >= sbuf->numSamples || numFrames > sbuf->numSamples - frameOffset)
+		return kCMSampleBufferError_SampleIndexOutOfRange;
+	if (numFrames == 0 || !matchesFrames(bufferList, asbd, numFrames))
+		return kCMSampleBufferError_RequiredParameterMissing;
+	if (frameOffset < 0)
+		return kCMBlockBufferBadOffsetParameterErr;
+	OSStatus status = noErr;
+	for (UInt32 i = 0; i < bufferList->mNumberBuffers && status == noErr; i++) {
+		AudioBuffer *buffer = &bufferList->mBuffers[i];
+		status = CMBlockBufferCopyDataBytes(sbuf->dataBuffer,
+			((size_t)i * sbuf->numSamples + frameOffset) * asbd->mBytesPerFrame, buffer->mDataByteSize, buffer->mData);
+	}
+	return status;
+}
+
+/* The list has one buffer for all channels, or one per channel if they are not interleaved. A buffer points into the
+   data of the sample buffer if its part of that is contiguous, and aligned when asked for, and to a copy otherwise.
+   Differs from macOS: it also refuses a list that is larger than needed (observed, not documented). */
+OSStatus CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(CMSampleBufferRef sbuf, size_t *bufferListSizeNeededOut,
+	AudioBufferList *bufferListOut, size_t bufferListSize, CFAllocatorRef blockBufferStructureAllocator,
+	CFAllocatorRef blockBufferBlockAllocator, uint32_t flags, CMBlockBufferRef *blockBufferOut)
+{
+	if (sbuf == NULL)
+		return kCMSampleBufferError_RequiredParameterMissing;
+	const AudioStreamBasicDescription *asbd = CMAudioFormatDescriptionGetStreamBasicDescription(sbuf->formatDescription);
+	if (asbd == NULL)
+		return kCMFormatDescriptionError_InvalidParameter;
+	Boolean planar = asbd->mFormatID == kAudioFormatLinearPCM && (asbd->mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0;
+	UInt32 count = planar ? asbd->mChannelsPerFrame : 1;
+	if (count == 0)
+		return kCMSampleBufferError_InvalidMediaFormat;
+	size_t sizeNeeded = offsetof(AudioBufferList, mBuffers) + count * sizeof(AudioBuffer);
+	if (bufferListSizeNeededOut != NULL)
+		*bufferListSizeNeededOut = sizeNeeded;
+	if (bufferListOut == NULL)
+		return noErr;
+	if (bufferListSize < sizeNeeded)
+		return kCMSampleBufferError_ArrayTooSmall;
+	if (blockBufferOut == NULL)
+		return kCMSampleBufferError_RequiredParameterMissing;
+	if (sbuf->dataBuffer == NULL || !CMSampleBufferDataIsReady(sbuf))
+		return kCMSampleBufferError_BufferNotReady;
+
+	Boolean align = (flags & kCMSampleBufferFlag_AudioBufferList_Assure16ByteAlignment) != 0, copied = false;
+	size_t length = CMBlockBufferGetDataLength(sbuf->dataBuffer) / count;
+	CMBlockBufferRef block;
+	OSStatus status = CMBlockBufferCreateEmpty(blockBufferStructureAllocator, count, 0, &block);
+	for (UInt32 i = 0; i < count && status == noErr; i++) {
+		char *data = NULL;
+		size_t contiguous = 0;
+		if (length > 0)
+			status = CMBlockBufferGetDataPointer(sbuf->dataBuffer, i * length, &contiguous, NULL, &data);
+		if (status == noErr && (contiguous < length || (align && ((uintptr_t)data & 15) != 0))) {
+			char *memory = CFAllocatorAllocate(blockBufferBlockAllocator, length + 15, 0);
+			if (memory == NULL) {
+				status = kCMBlockBufferBlockAllocationFailedErr;
+				break;
+			}
+			size_t padding = -(uintptr_t)memory & 15;
+			data = memory + padding;
+			copied = true;
+			status = CMBlockBufferCopyDataBytes(sbuf->dataBuffer, i * length, length, data);
+			if (status == noErr)
+				status = CMBlockBufferAppendMemoryBlock(block, memory, length + 15, blockBufferBlockAllocator, NULL,
+					padding, length, 0);
+			if (status != noErr)
+				CFAllocatorDeallocate(blockBufferBlockAllocator, memory);
+		} else if (status == noErr && length > 0) {
+			status = CMBlockBufferAppendBufferReference(block, sbuf->dataBuffer, i * length, length, 0);
+		}
+		bufferListOut->mBuffers[i] = (AudioBuffer){ planar ? 1 : asbd->mChannelsPerFrame, (UInt32)length, data };
+	}
+	if (status == noErr) {
+		bufferListOut->mNumberBuffers = count;
+		*blockBufferOut = (CMBlockBufferRef)CFRetain(copied ? block : sbuf->dataBuffer);
+	}
+	if (block != NULL)
+		CFRelease(block);
 	return status;
 }
 
