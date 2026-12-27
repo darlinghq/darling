@@ -93,7 +93,7 @@ extension IntentResult {
 }
 
 /// The description of an intent that the system shows to people.
-public struct IntentDescription: Sendable {
+public struct IntentDescription: ExpressibleByStringLiteral, Sendable {
     let descriptionText: LocalizedStringResource
     let categoryName: LocalizedStringResource?
     let searchKeywords: [LocalizedStringResource]
@@ -103,6 +103,11 @@ public struct IntentDescription: Sendable {
         self.descriptionText = descriptionText
         self.categoryName = categoryName
         self.searchKeywords = searchKeywords
+    }
+
+    /// A description with the literal as its text.
+    public init(stringLiteral value: String) {
+        self.init(LocalizedStringResource(stringLiteral: value))
     }
 }
 
@@ -119,6 +124,24 @@ public struct IntentModes: OptionSet, Sendable {
 
     public init(rawValue: Int) {
         self.rawValue = rawValue
+    }
+
+    /// When an application is brought to the foreground.
+    // The documented dynamic is not here yet.
+    public struct ForegroundMode: Hashable, Sendable {
+        let mode: Int
+
+        // GUESS: the documentation gives no raw values; these only keep the two modes apart.
+        /// Right after the parameters are resolved.
+        public static var immediate: ForegroundMode { ForegroundMode(mode: 1 << 1) }
+
+        /// While the intent runs, or shortly before it ends.
+        public static var deferred: ForegroundMode { ForegroundMode(mode: 1 << 2) }
+    }
+
+    /// Running in the foreground, brought there as the mode says.
+    public static func foreground(_ foregroundMode: ForegroundMode) -> IntentModes {
+        IntentModes(rawValue: foregroundMode.mode)
     }
 }
 
