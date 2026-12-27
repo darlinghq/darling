@@ -40,7 +40,10 @@ struct vdec_engine {
 	uint32_t qcap;
 	pthread_t feed, deliver;
 	atomic_int stop;
-	atomic_uint inflight, decode_calls, cb_calls, drain_timeouts, bad_release, published;
+	atomic_uint inflight, decode_calls, cb_calls, drain_timeouts, bad_release, published, fmt_accepted, fmt_recreated;
+#ifdef DH_TEST_HOOKS
+	int fail_recreate;
+#endif
 	vdec_vt *vt;
 	node *q;
 	uint32_t qhead, qcount;
