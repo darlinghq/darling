@@ -300,7 +300,8 @@ foreach (arch IN ITEMS x86_64 i386 arm64)
 	endif()
 	set(target mldr_server_death_${arch})
 	add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/mldr_server_death.c)
-	add_test(NAME ${target} COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/../mldr-server-death-host.sh
+	# /bin/bash: "bash" alone would name the guest's bash target
+	add_test(NAME ${target} COMMAND /bin/bash ${CMAKE_CURRENT_SOURCE_DIR}/../mldr-server-death-host.sh
 		${darling_launcher} $<TARGET_FILE:${target}>)
 	set_tests_properties(${target} PROPERTIES TIMEOUT 600)
 endforeach()
