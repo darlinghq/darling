@@ -987,8 +987,30 @@ static CFTypeRef value_of(CFDictionaryRef dictionary, const char* key) {
 	return value;
 }
 
-/* one sealed entry against what the bundle holds now */
-static bool entry_matches(CFDictionaryRef stored, const struct seal_entry* now) {
+/*
+ * Nested code against an entry as the signing tool of the platform writes it: every slice has to satisfy the requirement, and
+ * the CDHash is that of one of the slices. macOS looks at the requirement only; a CDHash of other code is refused here too.
+ */
+static bool nested_code_matches(const struct bundle* bundle, CFDictionaryRef stored, const struct seal_entry* now) {
+	CFTypeRef cdhash = value_of(stored, "cdhash"), text = value_of(stored, "requirement");
+	SecRequirementRef requirement = NULL;
+	char path[PATH_MAX];
+	bool known = false, satisfied;
+
+	for (size_t slice = 0; slice < now->code.count && !known; ++slice) {
+		known = data_equals(cdhash, now->code.cdhash[slice], 20);
+	}
+	if (!known || !text || CFGetTypeID(text) != CFStringGetTypeID() || !join(path, bundle->contents, now->path) ||
+	    SecRequirementCreateWithString(text, kSecCSDefaultFlags, &requirement) != errSecSuccess) {
+		return false;
+	}
+	satisfied = certificate_test_requirement(path, requirement) == 1;
+	CFRelease(requirement);
+	return satisfied;
+}
+
+/* one sealed entry against what @p bundle holds now */
+static bool entry_matches(const struct bundle* bundle, CFDictionaryRef stored, const struct seal_entry* now) {
 	switch (now->kind) {
 		case SEAL_FILE:
 			return data_equals(value_of(stored, "hash2"), now->sha256, sizeof(now->sha256));
@@ -1000,11 +1022,11 @@ static bool entry_matches(CFDictionaryRef stored, const struct seal_entry* now) 
 		case SEAL_NESTED: {
 			CFTypeRef all = value_of(stored, "cdhashes");
 
+			if (!all) {
+				return nested_code_matches(bundle, stored, now);
+			}
 			if (!data_equals(value_of(stored, "cdhash"), now->code.cdhash[0], 20)) {
 				return false;
-			}
-			if (!all) {
-				return now->code.count <= 1;
 			}
 			if (CFGetTypeID(all) != CFArrayGetTypeID() || (size_t)CFArrayGetCount(all) != now->code.count) {
 				return false;
@@ -1123,7 +1145,7 @@ int bundle_verify(const struct bundle* bundle, const struct collect* outer, cons
 			fail(error, "file added: %s", seal.entries[i].path);
 			goto done;
 		}
-		if (!entry_matches(entry, &seal.entries[i])) {
+		if (!entry_matches(bundle, entry, &seal.entries[i])) {
 			fail(error, "file modified: %s", seal.entries[i].path);
 			goto done;
 		}

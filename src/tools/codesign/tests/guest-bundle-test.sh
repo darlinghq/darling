@@ -148,6 +148,68 @@ rm "$O/PlugIns/Inner.bundle"
 mv "$WORK/Inner.bundle.bak" "$O/PlugIns/Inner.bundle"
 expect_ok "nested bundle back" codesign -v "$N"
 
+# nested code sealed as Apple's codesign does it: a requirement, and the CDHash of one slice
+B=$WORK/Universal.app
+H=$B/Contents/MacOS/helper
+HELPER='identifier "org.test.helper"'
+mkdir -p "$B/Contents/MacOS"
+cp "$FIXTURES/unsigned" "$B/Contents/MacOS/host"
+plist "$B/Contents" host org.test.universal
+for name in helper other; do
+	cp "$FIXTURES/fat-adhoc" "$WORK/$name"
+	codesign -f -s - -i "org.test.$name" "$WORK/$name" 2> /dev/null
+	for arch in x86_64 arm64; do lipo -thin $arch "$WORK/$name" -output "$WORK/$name.$arch"; done
+done
+cdhash() { codesign -d -vvv "$1" 2>&1 | sed -n 's/^CDHash=//p'; }
+X=$(cdhash "$WORK/helper.x86_64")
+Y=$(cdhash "$WORK/helper.arm64")
+
+# sealed CODE CDHASH [REQUIREMENT]: the application with CODE as its helper, and with such an entry for it
+sealed() {
+	cp "$1" "$H"
+	codesign -f -s - "$B" 2> /dev/null
+	resources=$B/Contents/_CodeSignature/CodeResources
+	old=$(shasum -a 256 < "$resources" | cut -c1-64)
+	HASH=$(echo "$2" | xxd -r -p | base64) REQUIREMENT=${3-none} perl -0777 -pi -e '
+		my $entry = "<key>cdhash</key><data>$ENV{HASH}</data>";
+		$entry .= "<key>requirement</key><string>$ENV{REQUIREMENT}</string>" if $ENV{REQUIREMENT} ne "none";
+		s{(<key>MacOS/helper</key>\s*<dict>).*?(</dict>)}{$1$entry$2}s' "$resources"
+	# the ad-hoc signature of the application holds the hash of CodeResources
+	OLD=$old NEW=$(shasum -a 256 < "$resources" | cut -c1-64) perl -0777 -pi -e '
+		my ($old, $new) = map { pack "H*", $_ } @ENV{"OLD", "NEW"};
+		s/\Q$old\E/$new/g' "$B/Contents/MacOS/host"
+}
+# accepted NAME CODE CDHASH [REQUIREMENT] and refused NAME CODE CDHASH [REQUIREMENT]
+accepted() { name=$1; shift; sealed "$@"; expect_ok "$name" codesign --verify --deep --strict "$B"; }
+refused() { name=$1; shift; sealed "$@"; expect_fail "$name" "file modified: MacOS/helper" codesign --verify --deep --strict "$B"; }
+
+U=$WORK/helper
+accepted "universal nested code, CDHash of the first slice" "$U" "$X" "$HELPER"
+accepted "universal nested code, CDHash of the second slice" "$U" "$Y" "$HELPER"
+accepted "requirement that names both slices" "$U" "$X" "cdhash H\"$X\" or cdhash H\"$Y\""
+refused "requirement that names the first slice only" "$U" "$X" "cdhash H\"$X\""
+refused "requirement that names the second slice only" "$U" "$Y" "cdhash H\"$Y\""
+refused "requirement for other code" "$U" "$X" 'identifier "org.test.other"'
+refused "requirement for a certificate" "$U" "$X" "$HELPER and anchor apple generic"
+refused "requirement that does not parse" "$U" "$X" "nonsense here"
+refused "requirement that is empty" "$U" "$X" ""
+refused "no requirement" "$U" "$X"
+refused "CDHash of no slice" "$U" 0000000000000000000000000000000000000000 "$HELPER"
+T=$WORK/helper.x86_64
+accepted "nested code with one slice" "$T" "$X" "$HELPER"
+refused "one slice, requirement for other code" "$T" "$X" 'identifier "org.test.other"'
+refused "one slice, requirement that does not parse" "$T" "$X" "nonsense here"
+refused "one slice, no requirement" "$T" "$X"
+
+# the helper changes after the application is signed
+sealed "$U" "$X" "$HELPER"
+lipo -create "$WORK/helper.x86_64" "$WORK/other.arm64" -output "$H"
+expect_fail "second slice replaced by other signed code" "file modified: MacOS/helper" codesign -v "$B"
+lipo -create "$WORK/other.x86_64" "$WORK/helper.arm64" -output "$H"
+expect_fail "first slice replaced by other signed code" "file modified: MacOS/helper" codesign -v "$B"
+lipo -create "$WORK/helper.x86_64" "$WORK/helper.arm64" -output "$H"
+expect_ok "the slices of the sealed code put together again" codesign -v "$B"
+
 # a failed signing leaves the bundle as it was: here the executable is a script, which cannot be signed
 M=$WORK/Script.app
 mkdir -p "$M/Contents/MacOS"
