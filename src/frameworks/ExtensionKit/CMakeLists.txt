@@ -37,7 +37,8 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
     set(DARLING_SWIFT_STDLIB_MODULES "${DARLING_SWIFT_SOURCE_DIR}/stdlib-modules")
     add_darling_swift_object(ExtensionKit
         SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/Configuration.swift"
-        MODULES Foundation
+        # AppKit: the SDK's headers import it, and its overlay is taken only if it is built by then.
+        MODULES Foundation AppKit
         MODULE_SUBDIR iOSSupport
         FLAGS -F "${DARLING_SWIFT_SDK}/System/iOSSupport/System/Library/Frameworks"
             -import-underlying-module -enable-library-evolution -module-link-name ExtensionKit)
