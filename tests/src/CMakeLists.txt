@@ -278,7 +278,7 @@ foreach (entry IN ITEMS
 		"coretext_line_bidi|cocotron/tests/coretext-line-bidi.m|CoreText|"
 		"nsstring_ascii_search|foundation/tests/nsstring-ascii-search.m|CoreFoundation|"
 		"appkit_accessibility_entry_point_names|cocotron/tests/appkit-accessibility-entry-point-names.m|AppKit|DISPLAY"
-		"appkit_accessibility_window_attributes|cocotron/tests/appkit-accessibility-window-attributes.m|AppKit|X11"
+		"appkit_accessibility_window_attributes|cocotron/tests/appkit-accessibility-window-attributes.m|AppKit|DISPLAY"
 		"appkit_arraycontroller_predicate_keypaths|cocotron/tests/appkit-arraycontroller-predicate-keypaths.m|AppKit|"
 		"appkit_bezier_path_cgpath|cocotron/tests/appkit-bezier-path-cgpath.m|AppKit|"
 		"appkit_bezier_path_close|cocotron/tests/appkit-bezier-path-close.m|AppKit|"
@@ -413,7 +413,42 @@ foreach (entry IN ITEMS
 		"foundation_tilde_user_paths|foundation/tests/tilde-user-paths.m||"
 		"foundation_userdefaults_volatile_domains_cfpreferences|foundation/tests/userdefaults-volatile-domains-cfpreferences.m||"
 		"foundation_userdefaults_volatile_domains|foundation/tests/userdefaults-volatile-domains.m||"
+		"appkit_activate_focused_application|cocotron/tests/appkit-activate-focused-application.m|AppKit,ApplicationServices|X11"
+		"appkit_arraycontroller_selection_range|cocotron/tests/appkit-arraycontroller-selection-range.m|AppKit|"
+		"appkit_bitmap_size_in_points|cocotron/tests/appkit-bitmap-size-in-points.m|AppKit|DISPLAY"
+		"appkit_bitmapimagerep_integer_types|cocotron/tests/appkit-bitmapimagerep-integer-types.m|AppKit|"
+		"appkit_colorlist_insert_color|cocotron/tests/appkit-colorlist-insert-color.m|AppKit|"
+		"appkit_control_events|cocotron/tests/appkit-control-events.m|AppKit|DISPLAY"
+		"appkit_dash_from_context|cocotron/tests/appkit-dash-from-context.m|AppKit,QuartzCore,CoreGraphics|DISPLAY"
+		"appkit_glass_content_layout|cocotron/tests/appkit-glass-content-layout.m|AppKit|DISPLAY"
+		"appkit_glyph_arrays|cocotron/tests/appkit-glyph-arrays.m|AppKit|DISPLAY"
+		"appkit_graphics_state_without_context|cocotron/tests/appkit-graphics-state-without-context.m|AppKit|"
+		"appkit_imagerep_integer_types|cocotron/tests/appkit-imagerep-integer-types.m|AppKit|"
+		"appkit_layout_anchor_distances|cocotron/tests/appkit-layout-anchor-distances.m|AppKit|DISPLAY"
+		"appkit_panel_named_key_while_made|cocotron/tests/appkit-panel-named-key-while-made.m|AppKit|DISPLAY"
+		"appkit_split_view_missing_divider|cocotron/tests/appkit-split-view-missing-divider.m|AppKit|DISPLAY"
+		"appkit_svg_image|cocotron/tests/appkit-svg-image.m|AppKit,CoreGraphics|"
+		"appkit_viewcontroller_add_existing_child|cocotron/tests/appkit-viewcontroller-add-existing-child.m|AppKit|DISPLAY"
+		"appkit_window_key_status_overridden_application|cocotron/tests/appkit-window-key-status-overridden-application.m|AppKit|DISPLAY"
+		"appkit_window_size_from_first_layout|cocotron/tests/appkit-window-size-from-first-layout.m|AppKit|X11"
+		"appkit_window_undo_first_responder|cocotron/tests/appkit-window-undo-first-responder.m|AppKit|DISPLAY"
+		"coregraphics_cgs_window_notifications|cocotron/tests/coregraphics-cgs-window-notifications.m|AppKit|X11"
+		"coregraphics_cps_key_focus|cocotron/tests/coregraphics-cps-key-focus.m|AppKit|X11"
+		"coregraphics_dash_odd_count|cocotron/tests/coregraphics-dash-odd-count.c|CoreGraphics,CoreFoundation|"
+		"coregraphics_wayland_minimize_before_configure|cocotron/tests/coregraphics-wayland-minimize-before-configure.m|CoreGraphics|WAYLAND"
+		"coregraphics_window_titles_of_other_processes|cocotron/tests/coregraphics-window-titles-of-other-processes.m|AppKit,CoreGraphics,CoreFoundation|X11"
+		"quartzcore_animation_copy|cocotron/tests/quartzcore-animation-copy.m|QuartzCore,CoreGraphics|"
+		"quartzcore_animation_values_released|cocotron/tests/quartzcore-animation-values-released.m|QuartzCore|"
 		"appkit_tabview_item_controllers|cocotron/tests/appkit-tabview-item-controllers.m|AppKit|DISPLAY"
+		"coregraphics_wayland_window_list|cocotron/tests/coregraphics-wayland-window-list.m|AppKit,CoreGraphics,CoreFoundation|DISPLAY"
+		"onyx2d_inline_image|cocotron/tests/onyx2d-inline-image.m|CoreGraphics|"
+		"quartzcore_animation_timing_function|cocotron/tests/quartzcore-animation-timing-function.m|QuartzCore,CoreGraphics,OpenGL|"
+		"quartzcore_spring_settling_duration|cocotron/tests/quartzcore-spring-settling-duration.m|QuartzCore|"
+		"viewcontroller_without_nib|cocotron/tests/viewcontroller-without-nib.m|AppKit|DISPLAY"
+		"foundation_appleevent_descriptor_round_trip|foundation/tests/appleevent-descriptor-round-trip.m|Foundation|"
+		"network_nw_protocol_stack|libnetwork/tests/nw-protocol-stack.c|Network|"
+		"xnu_local_peerpid|xnu/darling/tests/local-peerpid.c||"
+		"xnu_open_lock|xnu/darling/tests/open-lock.c||"
 		"xpc_string_wire|libxpc/test/string-wire.c||")
 	string(REPLACE "|" ";" entry "${entry};")
 	list(GET entry 0 name)
@@ -428,6 +463,10 @@ foreach (entry IN ITEMS
 	# An X11 test is skipped on Wayland, where a program cannot restack its windows.
 	if (options MATCHES X11)
 		set(runner sh ${CMAKE_CURRENT_SOURCE_DIR}/with-x11.sh ${DARLING_TEST_RUNNER})
+	endif()
+	# A Wayland test is skipped without a Wayland compositor.
+	if (options MATCHES WAYLAND)
+		set(runner sh ${CMAKE_CURRENT_SOURCE_DIR}/with-wayland.sh ${DARLING_TEST_RUNNER})
 	endif()
 	set(archs x86_64 i386)
 	# The exception test knows 64-bit thread states only, so it is built for x86_64 alone.
@@ -449,6 +488,12 @@ foreach (entry IN ITEMS
 		add_test(NAME ${target} COMMAND ${runner} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
 	endforeach()
+endforeach()
+
+foreach (arch IN ITEMS x86_64 i386)
+	if (TARGET appkit_activate_focused_application_${arch})
+		set_tests_properties(appkit_activate_focused_application_${arch} PROPERTIES RUN_SERIAL TRUE)
+	endif()
 endforeach()
 
 # AppKit: screen fonts are the default of a layout manager only in programs linked against an SDK older than 10.8, so
@@ -3035,7 +3080,6 @@ if ("i386" IN_LIST DARLING_ARCHS)
 	darling_guest_test(sound_manager_info ARCHS i386 LIBRARIES Carbon CoreFoundation)
 endif()
 
-
 # ScreenCaptureKit: stream outputs, applications and windows
 darling_guest_test(screencapturekit_stream_outputs DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit CoreGraphics CoreMedia CoreVideo Foundation)
 darling_guest_test(screencapturekit_shareable_content DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit AppKit)
@@ -3097,7 +3141,6 @@ foreach (name IN ITEMS getattrlist-extended-attributes dup2-during-open)
 		endif()
 	endforeach()
 endforeach()
-
 
 # System Preferences: panes taller than the screen. The window controller of the application is compiled into the test
 # (its instance variables are declared by their properties, which only the 64-bit runtime allows).
@@ -3166,6 +3209,33 @@ if (TARGET harfbuzz_darling)
 		set_tests_properties(harfbuzz_shape_ppc PROPERTIES TIMEOUT 600)
 	endif()
 endif()
+
+# AVFoundation: sample buffer video renderer, and the source format hint of an asset writer input
+darling_guest_test(avfoundation_sample_buffer_video_renderer LIBRARIES AVFoundation CoreMedia CoreVideo QuartzCore)
+darling_guest_test(avfoundation_asset_writer_input_hint LIBRARIES AVFoundation CoreMedia CoreVideo)
+foreach (target IN ITEMS avfoundation_sample_buffer_video_renderer_x86_64 avfoundation_sample_buffer_video_renderer_i386
+		avfoundation_asset_writer_input_hint_x86_64 avfoundation_asset_writer_input_hint_i386)
+	if (TARGET ${target})
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -Wl,-dylib_file,/System/Library/Frameworks/AVFAudio.framework/Versions/A/AVFAudio:${CMAKE_BINARY_DIR}/src/frameworks/AVFAudio/AVFAudio")
+		add_dependencies(${target} AVFAudio)
+	endif()
+endforeach()
+
+# UIFoundation: no container for an extra line fragment that is not there
+darling_guest_test(uifoundation_layoutmanager_extra_line_fragment LIBRARIES AppKit)
+
+# UIFoundation: kerning and tracking in the layout manager (the source is in tests/)
+foreach (arch IN ITEMS x86_64 i386)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+		continue()
+	endif()
+	set(target uifoundation_layoutmanager_kerning_${arch})
+	add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../uifoundation-layoutmanager-kerning.m)
+	target_link_libraries(${target} system objc Foundation AppKit CoreText)
+	add_test(NAME ${target} COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+	set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+endforeach()
 
 # EmailFoundation minimal stub (LP64-only)
 if (TARGET EmailFoundation AND DARLING_ARCHS_64BIT)
@@ -3429,3 +3499,65 @@ foreach (arch IN ITEMS x86_64 i386)
 	add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 endforeach()
+
+# Security: static code resources, and the validity of a running program whose file is replaced. Each takes an empty
+# directory of its own on the root volume.
+list(GET DARLING_TEST_RUNNER 0 darling_launcher)
+foreach (name IN ITEMS static-code-resources code-validity-replaced-program)
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		string(REPLACE "-" "_" test "security_${name}_${arch}")
+		add_darling_executable(${test} ARCHS ${arch} SOURCES "${CMAKE_SOURCE_DIR}/src/external/security/tests/${name}.c")
+		target_link_libraries(${test} system Security CoreFoundation)
+		add_test(NAME ${test} COMMAND ${darling_launcher} shell /bin/bash -c
+			"d=$(mktemp -d /tmp/${test}.XXXXXX) && exec /Volumes/SystemRoot$<TARGET_FILE:${test}> \"$d\"")
+		set_tests_properties(${test} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+	endforeach()
+endforeach()
+
+# IOKit HID access requests and accessibility values
+darling_guest_test(iohid_request_access LIBRARIES IOKit CoreFoundation)
+foreach (arch IN ITEMS x86_64 i386)
+	if (TARGET iohid_request_access_${arch})
+		target_compile_definitions(iohid_request_access_${arch} PRIVATE DARLING=1)
+	endif()
+endforeach()
+darling_guest_test(accessibility_value LIBRARIES CoreFoundation ApplicationServices)
+
+# The Swift overlays of CoreMedia, CoreGraphics paths and CoreText line heights
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftCoreMedia AND TARGET swiftCoreText AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	foreach (entry IN ITEMS
+			"coremedia_format_description|CoreAudio,CoreMedia,CoreVideo,Foundation"
+			"coremedia_sample_buffer|CoreAudio,CoreMedia,CoreVideo,Foundation"
+			"coregraphics_path_boolean|CoreGraphics"
+			"coretext_line_height_distance|CoreText,Foundation")
+		string(REPLACE "|" ";" entry "${entry}")
+		list(GET entry 0 name)
+		list(GET entry 1 modules)
+		string(REPLACE "," ";" modules "${modules}")
+		set(target ${name}_swift_x86_64)
+		add_darling_swift_object(${name}_swift_test PROGRAM
+			SOURCES "${swift_dir}/overlays/tests/${name}.swift"
+			MODULES ${modules}
+			FLAGS -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+		add_darling_executable(${target} ARCHS x86_64 SOURCES ${${name}_swift_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		set(libraries Foundation objc "${swift_dir}/libswiftCore.dylib")
+		foreach (module IN LISTS modules)
+			list(APPEND libraries ${module})
+			if (TARGET swift${module})
+				list(APPEND libraries swift${module})
+			endif()
+		endforeach()
+		list(REMOVE_DUPLICATES libraries)
+		target_link_libraries(${target} ${libraries})
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
