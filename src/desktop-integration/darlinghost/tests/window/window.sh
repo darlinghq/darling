@@ -90,6 +90,42 @@ for s in "${SECTIONS[@]}"; do
 		mut evq_test dh_evq.h "the same size and scale again is no event" 'if (g.w == q->told.w &&' 'if (0 && g.w == q->told.w &&'
 		mut evq_test dh_evq.h "a RESIZE above the maximum is clamped" 'dhq_geom g = { dhq_clampd(w, q->max_w), dhq_clampd(h, q->max_h), scale_pct };' 'dhq_geom g = { w, h, scale_pct };'
 		;;
+	proto)
+		section proto proto_test 188
+		LS="$REPO/src/startup/mldr/macos/libsystem"; RES="$(clang -print-resource-dir)/include"
+		GA=(-arch arm64 -mmacosx-version-min=11.0) # arch-lint: guest
+		if clang "${GA[@]}" -O2 -fPIC -fno-stack-protector -ffreestanding -fno-builtin -Wall -Wextra -Werror -nostdinc \
+			-isystem "$LS/libc/include" -isystem "$RES" -I"$D/include" -c "$D/tests/window/guest_hdr.c" -o "$RUN/guest_hdr.o" 2> "$RUN/guest_hdr.log"; then echo "ok   guest: the headers build with the private libc"; n=$((n + 1))
+		else echo "FAIL guest: the headers do not build with the private libc: $(head -3 "$RUN/guest_hdr.log")"; bad=$((bad + 1)); fi
+		T=$'\t' # remove each check in turn: the test must name the case that needed it
+		del() { mut proto_test dh_window_proto.h "$1" "$2" ''; }
+		del "create: max_w 4097" 'if (d->max_w < 1 || d->max_w > 4096) return DH_E_INVAL;'
+		del "create: max_h 4097" 'if (d->max_h < 1 || d->max_h > 4096) return DH_E_INVAL;'
+		del "create: w max+1" 'if (d->w < 1 || d->w > d->max_w) return DH_E_INVAL;'
+		del "create: scale 49" 'if (!dhw_scale_valid(d->scale_pct)) return DH_E_INVAL;'
+		del "create: order 0" 'if (d->pixel_order != DH_PIX_BGRA_LE && d->pixel_order != DH_PIX_ARGB_BE) return DH_E_INVAL;'
+		del "create: alpha 0" 'if (d->alpha != DH_ALPHA_PREMUL && d->alpha != DH_ALPHA_OPAQUE_X) return DH_E_INVAL;'
+		del "create: style unknown bit" 'if (d->style & ~DHW_STYLE_ALL) return DH_E_INVAL;'
+		del "create: x 1" 'if (d->x != 0 || d->y != 0) return DH_E_INVAL;'
+		del "create: a second queue" 'if (c->has_queue) return DH_E_INVAL;'
+		mut proto_test dh_window_proto.h "create: a window on a connection that is not offscreen" "if (!c->offscreen) return DH_E_UNSUPPORTED;"$'\n\t'"if (d->max_w" 'if (d->max_w'
+		mut proto_test dh_window_proto.h "create: queue with desc word" 'for (uint32_t i = 0; i < sizeof *d / 4; i++) if (w[i]) return DH_E_INVAL;' '(void)w;'
+		del "set: title_len 513" 'if (b->title_len > DHW_TITLE_MAX) return DH_E_INVAL;'
+		del "set: FRAME x -1000001" 'if (b->x < -DHW_COORD_MAX || b->x > DHW_COORD_MAX) return DH_E_INVAL;'
+		del "set: FRAME h 601" 'if (b->h < 1 || b->h > c->max_h) return DH_E_INVAL;'
+		mut proto_test dh_window_proto.h "screen: index 1 of 1" 'if (b->index >= c->n_screens) return DH_E_INVAL;' '(void)b;'
+		mut proto_test dh_window_proto.h "screen: a window handle" 'if (!c->is_queue) return DH_E_INVAL;
+	if (b->index' 'if (b->index'
+		del "inject: a target on a connection that is not DH_TEST" "${T}${T}if (!c->test) return DH_E_INVAL;"
+		del "inject: a target through a window handle" "${T}${T}if (!c->is_queue) return DH_E_INVAL;"
+		del "inject: RESIZE scale 49" 'if (!dhw_scale_valid(e->code)) return DH_E_INVAL;'
+		mut proto_test dh_window_proto.h "attach: a queue as the target" 'if (b->target.win == 0) return DH_E_INVAL;' '(void)b;'
+		mut proto_test dh_window_proto.h "utf8: E0 80 80 overlong" 'if (cp < min) return 0;' '(void)min;'
+		del "utf8: above U+10FFFF" 'if (cp > 0x10FFFF) return 0;'
+		del "utf8: surrogate" 'if (cp >= 0xD800 && cp <= 0xDFFF) return 0;'
+		mut proto_test dh_window_proto.h "inject: own window, type 10" ' && t != DH_EV_APP_ACTIVATE;' ';'
+		mut proto_test dh_window_proto.h "set: bad UTF-8 after title_len is not looked at" 'dhw_utf8_ok(b->title, b->title_len)' 'dhw_utf8_ok(b->title, DHW_TITLE_MAX)'
+		;;
 	esac
 done
 echo "== $n cases ok, $bad failed"
