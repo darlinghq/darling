@@ -5,6 +5,8 @@
 #import <Foundation/Foundation.h>
 #import <PDFKit/PDFKit.h>
 #import "pdfkit_text_helpers.h"
+#import "pdfkit_encrypted_file.h"
+#include <dispatch/dispatch.h>
 #include <math.h>
 #include <sys/resource.h>
 #include <unistd.h>
@@ -34,6 +36,13 @@ static NSString *line(NSString *text)
 
 // "Hello world\nsecond, don't"
 static NSString *const twoLines = @"BT /F1 10 Tf 10 50 Td (Hello world) Tj 0 -20 Td (second, don't) Tj ET";
+
+// "abc abc\nxyz", an empty page, "ABC end"
+static NSArray *threePages(void)
+{
+    return [NSArray arrayWithObjects:@"BT /F1 10 Tf 10 50 Td (abc abc) Tj 0 -20 Td (xyz) Tj ET", @"",
+        line(@"ABC end"), nil];
+}
 
 static void checkText(int at, NSString *got, NSString *expected)
 {
@@ -194,13 +203,270 @@ static void testRanges(void)
     CHECK([empty pages].count == 0);
 }
 
+static void testPages(void)
+{
+    PDFDocument *document = documentOf([PDFDocument class], threePages(), @"");
+    PDFPage *first = [document pageAtIndex:0], *last = [document pageAtIndex:2];
+    checkText(__LINE__, [document string], @"abc abc\nxyz\nABC end");
+
+    PDFSelection *all = [document selectionForEntireDocument];
+    CHECK(([[all pages] isEqual:[NSArray arrayWithObjects:first, last, nil]]));
+    TEXT(all, @"abc abc\nxyz\nABC end");
+    PDFDocument *blank = documentOf([PDFDocument class], [NSArray arrayWithObject:@""], @"");
+    checkText(__LINE__, [blank string], @"");
+    CHECK([blank selectionForEntireDocument] == nil);
+    NSArray *lines = [all selectionsByLine];
+    CHECK(lines.count == 3);
+    TEXT([lines objectAtIndex:0], @"abc abc");
+    TEXT([lines objectAtIndex:1], @"xyz");
+    TEXT([lines objectAtIndex:2], @"ABC end");
+
+    // two ranges of one line are one selection of it; a line break alone is no line
+    PDFSelection *selection = [first selectionForRange:NSMakeRange(0, 1)];
+    [selection addSelection:[first selectionForRange:NSMakeRange(4, 1)]];
+    CHECK([selection selectionsByLine].count == 1);
+    TEXT([[selection selectionsByLine] lastObject], @"a\na");
+    CHECK([[first selectionForRange:NSMakeRange(7, 1)] selectionsByLine].count == 0);
+
+    // pages are kept in the order of the document; another document is left out
+    selection = [last selectionForRange:NSMakeRange(0, 1)];
+    [selection addSelection:[first selectionForRange:NSMakeRange(0, 1)]];
+    [selection addSelection:[textPage(twoLines) selectionForRange:NSMakeRange(0, 1)]];
+    CHECK(([[selection pages] isEqual:[NSArray arrayWithObjects:first, last, nil]]));
+
+    selection = [first selectionForRange:NSMakeRange(8, 3)];
+    [selection extendSelectionAtEnd:0];
+    [selection extendSelectionAtStart:-1];
+    TEXT(selection, @"xyz");
+    [selection extendSelectionAtEnd:2];
+    TEXT(selection, @"xyz\nAB");
+    RANGE(selection, last, 0, 2);
+    [selection extendSelectionAtEnd:NSIntegerMax];
+    RANGE(selection, last, 0, 7);
+    [selection extendSelectionAtStart:3];
+    RANGE(selection, first, 5, 6);
+    selection = [last selectionForRange:NSMakeRange(0, 1)];
+    [selection extendSelectionAtStart:4];
+    RANGE(selection, first, 7, 4);
+    TEXT(selection, @"\nxyz\nA");
+
+#define FROM(p, i, q, j) [document selectionFromPage:p atCharacterIndex:i toPage:q atCharacterIndex:j]
+    TEXT(FROM(first, 8, last, 2), @"xyz\nABC");
+    TEXT(FROM(last, 2, first, 8), @"xyz\nABC");
+    TEXT(FROM(first, 4, first, 2), @"c a");
+    TEXT(FROM(first, 100, last, 0), @"A");
+    RANGE(FROM(last, 0, last, NSUIntegerMax), last, 0, 7);
+    PDFPage *none = nil;
+    CHECK(FROM(first, 0, none, 0) == nil);
+    CHECK(FROM(first, 0, textPage(twoLines), 0) == nil);
+#define POINTS(p, a, q, b) [document selectionFromPage:p atPoint:a toPage:q atPoint:b]
+    // a point between two lines takes whole lines, a point in a line splits it
+    TEXT(POINTS(first, CGPointMake(14, 39), last, CGPointMake(21, 47)), @"xyz\nABC end");
+    TEXT(POINTS(last, CGPointMake(21, 47), first, CGPointMake(14, 39)), @"xyz\nABC end");
+    TEXT(POINTS(first, CGPointMake(16, 30), last, CGPointMake(21, 50)), @"yz\nAB");
+    TEXT(POINTS(first, CGPointMake(60, 90), last, CGPointMake(21, 50)), @"abc abc\nxyz\nAB");
+    TEXT(POINTS([document pageAtIndex:1], CGPointMake(0, 90), last, CGPointMake(21, 47)), @"ABC end");
+    TEXT(POINTS(first, CGPointMake(14, 39), [document pageAtIndex:1], CGPointMake(99, 0)), @"xyz");
+    CHECK(POINTS(first, CGPointMake(80, 9), [document pageAtIndex:1], CGPointZero) == nil);
+    TEXT(POINTS(first, CGPointMake(14, 39), first, CGPointMake(26, 27)), @"yz");
+}
+
+static void testFind(void)
+{
+    PDFDocument *document = documentOf([PDFDocument class], threePages(), @"");
+    PDFPage *first = [document pageAtIndex:0], *last = [document pageAtIndex:2];
+    NSArray *found = [document findString:@"abc" withOptions:0];
+    CHECK(found.count == 2);
+    RANGE([found lastObject], first, 4, 3);
+    found = [document findString:@"abc" withOptions:NSCaseInsensitiveSearch | NSBackwardsSearch];
+    CHECK(found.count == 3);
+    RANGE([found lastObject], last, 0, 3);
+    CHECK([document findString:@"ABC" withOptions:0].count == 1);
+    CHECK([document findString:@"q" withOptions:0].count == 0);
+    CHECK([document findString:@"" withOptions:0].count == 0);
+    CHECK([document findString:@"abc\nxyz" withOptions:0].count == 1);
+    // a match across a page break is not found
+    CHECK([document findString:@"xyz\nABC" withOptions:0].count == 0);
+    CHECK([[documentOf([PDFDocument class], [NSArray arrayWithObject:line(@"aaaa")], @"")
+        findString:@"aa" withOptions:0] count] == 2);
+
+#define NEXT(string, from, options) [document findString:string fromSelection:from withOptions:options]
+    PDFSelection *selection = NEXT(@"abc", nil, 0);
+    RANGE(selection, first, 0, 3);
+    selection = NEXT(@"abc", selection, 0);
+    RANGE(selection, first, 4, 3);
+    CHECK(NEXT(@"abc", selection, 0) == nil);
+    selection = NEXT(@"abc", selection, NSCaseInsensitiveSearch);
+    RANGE(selection, last, 0, 3);
+    CHECK(NEXT(@"abc", selection, NSCaseInsensitiveSearch) == nil);
+
+    NSStringCompareOptions back = NSBackwardsSearch | NSCaseInsensitiveSearch;
+    selection = NEXT(@"abc", nil, back);
+    RANGE(selection, last, 0, 3);
+    selection = NEXT(@"abc", selection, back);
+    RANGE(selection, first, 4, 3);
+    selection = NEXT(@"abc", selection, back);
+    RANGE(selection, first, 0, 3);
+    CHECK(NEXT(@"abc", selection, back) == nil);
+
+    RANGE(NEXT(@"end", nil, 0), last, 4, 3);
+    CHECK(NEXT(@"q", nil, 0) == nil);
+    CHECK(NEXT(@"q", nil, NSBackwardsSearch) == nil);
+    CHECK(NEXT(@"", nil, 0) == nil);
+    // an empty selection, or one of another document, is no starting point
+    RANGE(NEXT(@"abc", [[[PDFSelection alloc] initWithDocument:document] autorelease], 0), first, 0, 3);
+    RANGE(NEXT(@"abc", [textPage(twoLines) selectionForRange:NSMakeRange(20, 1)], 0), first, 0, 3);
+}
+
+static void testOptions(void)
+{
+    PDFDocument *document = documentOf([PDFDocument class], [NSArray arrayWithObject:line(@"caf\\351 cafe")], @"");
+    CHECK([document findString:@"cafe" withOptions:0].count == 1);
+    CHECK([document findString:@"cafe" withOptions:NSDiacriticInsensitiveSearch].count == 2);
+
+    PDFPage *wide = pageWith(line(@"AB"), @"/Font << /F1 5 0 R >>", NO,
+        [NSArray arrayWithObject:font(@"/Encoding << /Differences [65 /uniFF21] >>")]);
+    CHECK([[wide document] findString:@"A" withOptions:0].count == 0);
+    CHECK([[wide document] findString:@"A" withOptions:NSWidthInsensitiveSearch].count == 1);
+
+    // ours: anchored and regular expression searches are not offered, the options change nothing
+    document = documentOf([PDFDocument class], threePages(), @"");
+    CHECK([document findString:@"abc" withOptions:NSAnchoredSearch].count == 2);
+    CHECK([document findString:@"xyz" fromSelection:nil withOptions:NSAnchoredSearch] != nil);
+    CHECK([document findString:@"a.c" withOptions:NSRegularExpressionSearch].count == 0);
+}
+
+static void testOutlives(void)
+{
+    PDFSelection *selection;
+    @autoreleasepool {
+        selection = [[documentOf([PDFDocument class], threePages(), @"") selectionForEntireDocument] retain];
+    }
+    PDFPage *first = [[selection pages] objectAtIndex:0];
+    CHECK([first document] == nil);
+    TEXT(selection, @"abc abc\nxyz\nABC end");
+    CHECK([selection selectionsByLine].count == 3);
+    BOUNDS([selection boundsForPage:first], 10, 28, 32.5, 30);
+    // without the document a selection grows on its own page only
+    PDFSelection *middle = [[selection selectionsByLine] objectAtIndex:1];
+    [middle extendSelectionAtStart:1];
+    [middle extendSelectionAtEnd:1];
+    TEXT([[middle copy] autorelease], @"\nxyz");
+    [selection release];
+}
+
+// Only 200 page texts are kept: a page read again gives the same text, with and without its document.
+static void testReadAgain(void)
+{
+    NSMutableArray *contents = [NSMutableArray array];
+    NSMutableString *expected = [NSMutableString string];
+    for (int i = 0; i < 250; i++) {
+        NSString *text = [NSString stringWithFormat:@"the text of page number %d", i];
+        [contents addObject:line(text)];
+        [expected appendFormat:@"%@%@", i > 0 ? @"\n" : @"", text];
+    }
+    PDFSelection *selection;
+    @autoreleasepool {
+        PDFDocument *document = documentOf([PDFDocument class], contents, @"");
+        PDFPage *first = [document pageAtIndex:0];
+        NSString *before = [[first string] retain];
+        CHECK([first string] == before);
+        checkText(__LINE__, [document string], expected);
+        // read again, so another object
+        CHECK([first string] != before);
+        checkText(__LINE__, [first string], before);
+        [before release];
+        selection = [[document selectionForEntireDocument] retain];
+    }
+    CHECK([[[selection pages] objectAtIndex:0] document] == nil);
+    TEXT(selection, expected);
+    TEXT(selection, expected);
+    BOUNDS([selection boundsForPage:[[selection pages] objectAtIndex:0]], 10, 48, 112.5, 10);
+    [selection release];
+}
+
+static void testLocked(void)
+{
+    NSData *data = [[[NSData alloc] initWithBase64EncodedString:@(file) options:0] autorelease];
+    PDFDocument *document = [[[PDFDocument alloc] initWithData:data] autorelease];
+    CHECK([document isLocked]);
+    CHECK([document string] == nil);
+    CHECK([document selectionForEntireDocument] == nil);
+    CHECK([document findString:@"a" withOptions:0].count == 0);
+    CHECK([document findString:@"a" fromSelection:nil withOptions:0] == nil);
+}
+
+// Notes the last page that was asked for.
+@interface CountingDocument : PDFDocument
+{
+@public
+    NSUInteger highest;
+}
+@end
+@implementation CountingDocument
+- (PDFPage *)pageAtIndex:(NSUInteger)index
+{
+    highest = MAX(highest, index);
+    return [super pageAtIndex:index];
+}
+@end
+
+// Two threads and more read different pages of one document at once.
+static void testThreads(void)
+{
+    NSMutableArray *contents = [NSMutableArray array];
+    for (int i = 0; i < 100; i++)
+        [contents addObject:line([NSString stringWithFormat:@"page %d", i])];
+    PDFDocument *document = documentOf([PDFDocument class], contents, @"");
+    BOOL right[100], *results = right;
+    dispatch_apply(100, dispatch_get_global_queue(0, 0), ^(size_t i) {
+        @autoreleasepool {
+            PDFPage *page = [document pageAtIndex:i];
+            results[i] = [[page string] isEqualToString:[NSString stringWithFormat:@"page %d", (int)i]] &&
+                [page boundsForBox:kPDFDisplayBoxMediaBox].size.width == 100;
+        }
+    });
+    for (int i = 0; i < 100; i++)
+        CHECK(right[i]);
+}
+
+static void testManyPagesAndThreads(void)
+{
+    NSMutableArray *contents = [NSMutableArray array];
+    for (int i = 0; i < 3000; i++)
+        [contents addObject:line(@"word")];
+    CountingDocument *document = (CountingDocument *)documentOf([CountingDocument class], contents, @"");
+
+    CHECK([document findString:@"word" fromSelection:nil withOptions:0] != nil);
+    CHECK(document->highest == 0);
+
+    PDFPage *pages[8], **results = pages;
+    dispatch_apply(8, dispatch_get_global_queue(0, 0), ^(size_t i) {
+        @autoreleasepool {
+            results[i] = [document pageAtIndex:1];
+            if (![[results[i] string] isEqualToString:@"word"])
+                results[i] = nil;
+        }
+    });
+    for (int i = 0; i < 8; i++)
+        CHECK(pages[i] != nil && pages[i] == [document pageAtIndex:1]);
+
+    NSArray *found = [document findString:@"word" withOptions:0];
+    CHECK(found.count == 3000);
+    PDFSelection *all = [[[PDFSelection alloc] initWithDocument:document] autorelease];
+    [all addSelections:found];
+    CHECK([all pages].count == 3000);
+    CHECK([[all pages] lastObject] == [document pageAtIndex:2999]);
+}
+
 int main(void)
 {
     struct rlimit core = {0, 0};
     setrlimit(RLIMIT_CORE, &core);
     setvbuf(stdout, NULL, _IONBF, 0);
     alarm(100);
-    void (*tests[])(void) = { testPage, testRotatedText, testRanges };
+    void (*tests[])(void) = { testPage, testRotatedText, testRanges, testPages, testFind, testOptions,
+        testOutlives, testReadAgain, testLocked, testThreads, testManyPagesAndThreads };
     for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
         @autoreleasepool {
             tests[i]();
