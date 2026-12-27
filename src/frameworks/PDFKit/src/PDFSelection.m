@@ -20,6 +20,7 @@
 #import <PDFKit/PDFSelection.h>
 #import <PDFKit/PDFDocument.h>
 #import <PDFKit/PDFPage.h>
+#import <AppKit/NSGraphicsContext.h>
 #import "PDFPageInternal.h"
 #import "PDFPageText.h"
 #import "PDFSelectionInternal.h"
@@ -86,6 +87,7 @@ void PDFAppendText(NSMutableString *string, NSString *part)
 struct DarlingPDFSelectionState {
     PDFDocument *document; // weak
     NSMutableArray *selectionPages;
+    NSColor *color;
 };
 
 @implementation PDFSelection
@@ -111,6 +113,7 @@ struct DarlingPDFSelectionState {
     if (_darlingState) {
         objc_storeWeak(&_darlingState->document, nil);
         [_darlingState->selectionPages release];
+        [_darlingState->color release];
         free(_darlingState);
     }
     [super dealloc];
@@ -119,6 +122,7 @@ struct DarlingPDFSelectionState {
 - (id)copyWithZone:(NSZone *)zone
 {
     PDFSelection *copy = [[[self class] allocWithZone:zone] initWithDocument:objc_loadWeak(&_darlingState->document)];
+    copy->_darlingState->color = [_darlingState->color copy];
     for (PDFSelectionPage *entry in _darlingState->selectionPages) {
         PDFSelectionPage *other = [[PDFSelectionPage alloc] init];
         other->_page = [entry->_page retain];
@@ -221,6 +225,54 @@ struct DarlingPDFSelectionState {
         }
     }
     return result;
+}
+
+- (NSColor *)color
+{
+    return _darlingState->color;
+}
+
+- (void)setColor:(NSColor *)color
+{
+    NSColor *next = [color copy];
+    [_darlingState->color release];
+    _darlingState->color = next;
+}
+
+- (void)drawForPage:(PDFPage *)page active:(BOOL)active
+{
+    [self drawForPage:page withBox:kPDFDisplayBoxCropBox active:active];
+}
+
+// One rectangle for the selected part of each line, multiplied onto what is there, so that black
+// text stays black and white paper takes the colour.
+- (void)drawForPage:(PDFPage *)page withBox:(PDFDisplayBox)box active:(BOOL)active
+{
+    PDFSelectionPage *entry = [self _entryForPage:page add:NO];
+    CGContextRef context = [[NSGraphicsContext currentContext] CGContext];
+    if (entry == nil || context == NULL)
+        return;
+    PDFPageText *text = [entry->_page _pageText];
+    NSString *string = [text string];
+    CGPoint origin = [page boundsForBox:box].origin;
+    CGContextSaveGState(context);
+    CGContextSetBlendMode(context, kCGBlendModeMultiply);
+    CGContextTranslateCTM(context, -origin.x, -origin.y);
+    [(_darlingState->color ?: (active ? [NSColor selectedTextBackgroundColor] : [NSColor secondarySelectedControlColor])) setFill];
+    for (NSUInteger i = 0; i < [entry count]; i++) {
+        NSRange range = [entry rangeAtIndex:i];
+        CGRect line = CGRectZero;
+        for (NSUInteger u = range.location; u <= NSMaxRange(range); u++) {
+            if (u < NSMaxRange(range) && [string characterAtIndex:u] != '\n') {
+                CGRect bounds = [text boundsAtIndex:u];
+                line = CGRectIsEmpty(line) ? bounds : CGRectUnion(line, bounds);
+            } else if (!CGRectIsEmpty(line)) {
+                CGContextFillRect(context, line);
+                line = CGRectZero;
+            }
+        }
+    }
+    CGContextRestoreGState(context);
 }
 
 // A selection of another document is not added.

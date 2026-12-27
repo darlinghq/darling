@@ -24,6 +24,12 @@ typedef struct {
     NSSize size;
 } DarlingPDFPagePlace;
 
+// A place between characters: the page and the number of characters of it that come before.
+typedef struct {
+    NSUInteger page;
+    NSUInteger caret;
+} DarlingPDFPosition;
+
 struct DarlingPDFViewState {
     NSScrollView *scrollView;
     // the page the scroll view was last moved to; not retained, only compared
@@ -42,6 +48,11 @@ struct DarlingPDFViewState {
     NSUInteger currentIndex; // of the current page, as of the last layout or scroll
     NSArray *notedPages;     // the visible pages last told of
     int holdingNotes;        // while an operation is under way, which tells of them at its end
+    NSArray *highlighted;    // highlightedSelections
+    // of the mouse: what stays selected while dragging, and what it last selected
+    DarlingPDFPosition anchorStart, anchorEnd, selectedStart, selectedEnd;
+    BOOL anchored; // by a click in the document shown
+    BOOL dragging;
 };
 
 // Raised when a page is turned or a document unlocked, which a view does not have to be told to redisplay.
@@ -75,6 +86,12 @@ extern unsigned DarlingPDFGeometryGeneration __attribute__((visibility("hidden")
 // PDFView.m: the user has scrolled, which is what turns the current page.
 @interface PDFView (DarlingScrolling)
 - (void)_darlingUserScrolled;
+@end
+
+// PDFView.m, for its categories.
+@interface PDFView (DarlingSelecting)
+- (void)_darlingPlaceIfStale;
+- (void)_postNotification:(NSNotificationName)name;
 @end
 
 // PDFViewScrollView.m

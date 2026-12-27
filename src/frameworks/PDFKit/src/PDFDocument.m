@@ -137,6 +137,7 @@ static void loadInfoKeywords(CGPDFDictionaryRef info, NSMutableDictionary *dest)
 
 - (void)dealloc
 {
+    [_find release];
     [_pageTexts release];
     CGPDFDocumentRelease(_documentRef);
     [super dealloc];
@@ -475,6 +476,21 @@ static const NSStringCompareOptions PDFFindOptions = NSCaseInsensitiveSearch | N
     return selection;
 }
 
+- (void)_addMatchesOfString:(NSString *)string options:(NSStringCompareOptions)options
+                     onPage:(PDFPage *)page to:(NSMutableArray *)found
+{
+    NSString *text = [page string];
+    for (NSUInteger start = 0; [string length] > 0 && start < [text length]; ) {
+        NSRange match = [text rangeOfString:string options:options & PDFFindOptions
+                                      range:NSMakeRange(start, [text length] - start)];
+        if (match.location == NSNotFound)
+            break;
+        match.length = MAX(match.length, 1);
+        [found addObject:[self _selectionWithRange:match onPage:page]];
+        start = NSMaxRange([text rangeOfComposedCharacterSequencesForRange:match]);
+    }
+}
+
 - (NSArray *)findString:(NSString *)string withOptions:(NSStringCompareOptions)options
 {
     NSMutableArray *found = [NSMutableArray array];
@@ -483,17 +499,7 @@ static const NSStringCompareOptions PDFFindOptions = NSCaseInsensitiveSearch | N
         return found;
     for (NSUInteger i = 0; i < count; i++) {
         @autoreleasepool {
-            PDFPage *page = [self pageAtIndex:i];
-            NSString *text = [page string];
-            for (NSUInteger start = 0; start < [text length]; ) {
-                NSRange match = [text rangeOfString:string options:options & PDFFindOptions
-                                              range:NSMakeRange(start, [text length] - start)];
-                if (match.location == NSNotFound)
-                    break;
-                match.length = MAX(match.length, 1);
-                [found addObject:[self _selectionWithRange:match onPage:page]];
-                start = NSMaxRange([text rangeOfComposedCharacterSequencesForRange:match]);
-            }
+            [self _addMatchesOfString:string options:options onPage:[self pageAtIndex:i] to:found];
         }
     }
     return found;
