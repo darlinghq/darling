@@ -758,6 +758,53 @@ static void t_raise_count(void)
 	teardown();
 }
 
+/* turning strict mode on does not close a page a pin holds open */
+static void t_strict_pinned(void)
+{
+	setup();
+	EQ(gmem_map(pg(0), P, R | W, PRIV, -1, 0), (long)pg(0));
+	EQ(gmem_map(pg(1), P, 0, PRIV, -1, 0), (long)pg(1));
+	EQ(gmem_pin(pg(0), P, W), 0);
+	EQ(gmem_set_strict(1), 0);
+	CHECK(!write_faults(pg(0)));
+	gmem_unpin(pg(0), P);
+	CHECK(write_faults(pg(0)));
+	teardown();
+}
+
+#define RACERS 4
+#define RACE_ROUNDS 3000
+static _Atomic unsigned race_round, race_done, race_won;
+
+static void *race_map(void *arg)
+{
+	(void)arg;
+	for (unsigned i = 1; i <= RACE_ROUNDS; i++) {
+		while (race_round < i) {}
+		if (gmem_map(pg(0), 4 * P, R | W, PRIV, -1, 0) == (long)pg(0)) race_won++;
+		race_done++;
+	}
+	return 0;
+}
+
+/* several threads map the same range at once: exactly one gets it */
+static void t_map_race(void)
+{
+	setup();
+	race_round = race_done = race_won = 0;
+	pthread_t t[RACERS];
+	for (int i = 0; i < RACERS; i++) CHECK(pthread_create(&t[i], 0, race_map, 0) == 0);
+	for (unsigned i = 1; i <= RACE_ROUNDS; i++) {
+		race_round = i;
+		while (race_done < i * RACERS) {}
+		if (race_won != i) break;
+		EQ(gmem_unmap(pg(0), 4 * P), 0);
+	}
+	EQ(race_won, RACE_ROUNDS);
+	for (int i = 0; i < RACERS; i++) CHECK(pthread_join(t[i], 0) == 0);
+	teardown();
+}
+
 static void t_pin_undo(void)
 {
 	setup();
@@ -775,11 +822,91 @@ static void t_pin_undo(void)
 	teardown();
 }
 
+static void refault(int sig) { (void)sig; (void)gmem_query(pg(0)); }
+
+/* a child that must end with gmem's exit 70 */
+static void expect_exit70(void (*body)(void))
+{
+	fflush(stdout);
+	pid_t k = fork();
+	CHECK(k >= 0);
+	if (!k) {
+		alarm(5);
+		body();
+		_exit(1);
+	}
+	int st = 0;
+	CHECK(waitpid(k, &st, 0) == k);
+	CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 70);
+}
+
+static void do_underflow(void) { gmem_unpin(pg(0), P); }
+
+static void do_fault_locked(void)
+{
+	signal(SIGBUS, refault);
+	signal(SIGSEGV, refault);
+	mprotect((void *)pg(0), GMEM_HOST_PAGE, PROT_NONE); /* behind gmem's back: its zero fill now faults */
+	gmem_unmap(pg(1), P);
+}
+
+static void t_die(void)
+{
+	setup();
+	EQ(gmem_map(pg(0), 4 * P, R | W, PRIV, -1, 0), (long)pg(0));
+	expect_exit70(do_underflow);
+	expect_exit70(do_fault_locked);
+	teardown();
+}
+
+#define STRESS_THREADS 8
+#define STRESS_ROUNDS 100000
+static _Atomic int stress_stop, stress_bad;
+
+static void *stress_worker(void *arg)
+{
+	volatile uint64_t *slot = (volatile uint64_t *)pg(0) + (uintptr_t)arg * 8;
+	for (uint64_t i = 1; i <= STRESS_ROUNDS; i++) {
+		if (gmem_host_sync(pg(0), P, 1)) stress_bad++;
+		*slot = i;
+		if (gmem_host_sync(pg(0), P, 0)) stress_bad++;
+	}
+	return 0;
+}
+
+static void *stress_churn(void *arg)
+{
+	(void)arg;
+	for (unsigned i = 0; !stress_stop; i++)
+		if (gmem_protect(pg(2), P, i & 1 ? R | W : 0)) stress_bad++;
+	return 0;
+}
+
+static void t_stress(void)
+{
+	setup();
+	EQ(gmem_set_strict(1), 0);
+	EQ(gmem_map(pg(0), 4 * P, R | W, PRIV, -1, 0), (long)pg(0));
+	EQ(gmem_protect(pg(1), P, 0), 0); /* stays mixed whatever the neighbour does */
+	stress_stop = stress_bad = 0;
+	pthread_t t[STRESS_THREADS], churn;
+	CHECK(pthread_create(&churn, 0, stress_churn, 0) == 0);
+	for (uintptr_t i = 0; i < STRESS_THREADS; i++) CHECK(pthread_create(&t[i], 0, stress_worker, (void *)i) == 0);
+	for (int i = 0; i < STRESS_THREADS; i++) CHECK(pthread_join(t[i], 0) == 0);
+	stress_stop = 1;
+	CHECK(pthread_join(churn, 0) == 0);
+	EQ(stress_bad, 0);
+	CHECK(write_faults(pg(0))); /* every raise was lowered */
+	EQ(gmem_protect(pg(1), 2 * P, R | W), 0);
+	for (unsigned i = 0; i < STRESS_THREADS; i++) EQ(((uint64_t *)pg(0))[i * 8], STRESS_ROUNDS);
+	teardown();
+}
+
 static const struct { const char *name; void (*fn)(void); } thread_tests[] = {
 	{ "raise_count", t_raise_count },   
-	  
-	 
-	{ "pin_undo", t_pin_undo },  
+	  { "strict_pinned", t_strict_pinned },
+	 { "map_race", t_map_race },
+	{ "pin_undo", t_pin_undo }, { "die", t_die }, { "stress", t_stress },
 };
 
 int main(int argc, char **argv)

@@ -71,7 +71,12 @@ M = [
 # threads (counts and the table lock): (name, old, new, the GMEM_TEST that must fail, 5 runs of 5)
 T = [
  ("no refcount", "if (--g_ref[h]) continue;", "--g_ref[h];", "raise_count"),
+ ("no lock in gmem_host_sync", "lock();\n\tlong r = span_check(addr, len);\n\tif (!r) {\n\t\tuint64_t h0 = hindex(addr), h1 = hindex(addr + len - 1);\n\t\tr = use_union ? raise_locked(h0, h1) : lower_locked(h0, h1);\n\t}\n\tunlock();",
+  "long r = span_check(addr, len);\n\tif (!r) {\n\t\tuint64_t h0 = hindex(addr), h1 = hindex(addr + len - 1);\n\t\tr = use_union ? raise_locked(h0, h1) : lower_locked(h0, h1);\n\t}", "stress"),
+ ("no lock owner check", "if (seen == me) DIE(\"fault while holding the table lock\");", "", "die"),
  ("failed raise not undone", "if (h > h0) lower_locked(h0, h - 1);", "", "pin_undo"),
+ ("no lock in gmem_map", "lock();\n\tlong r = map_locked(addr, len, prot, flags, fd, off);\n\tunlock();", "long r = map_locked(addr, len, prot, flags, fd, off);", "map_race"),
+ ("strict mode ignores pins", "GMEM_HOST_PAGE, hprot(h, 0));\n\t\tif (is_err(r) && !err) err = r;", "GMEM_HOST_PAGE, inter);\n\t\tif (is_err(r) && !err) err = r;", "strict_pinned"),
 ]
 
 def run(srcdir, out, only=None):
