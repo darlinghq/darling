@@ -6,6 +6,22 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <pthread.h>
+#include <time.h>
+typedef unsigned int u32;
+typedef unsigned long long u64;
+/* the calls under test by their own prototypes: no mach headers on either side */
+extern u32 mach_task_self(void);
+extern u32 mk_timer_create(void);
+extern int mk_timer_destroy(u32), mk_timer_arm(u32, u64), mk_timer_cancel(u32, u64 *);
+extern u64 mach_absolute_time(void);
+struct tb { u32 numer, denom; };
+extern int mach_timebase_info(struct tb *);
+extern int mach_msg(void *, int, u32, u32, u32, u32, u32);
+extern int mach_port_allocate(u32, u32, u32 *), mach_port_deallocate(u32, u32), mach_port_insert_right(u32, u32, u32, u32);
+extern int mach_port_insert_member(u32, u32, u32), mach_port_extract_member(u32, u32, u32);
+extern int task_threads(u32, u32 **, u32 *), thread_get_state(u32, int, u32 *, u32 *), vm_deallocate(u32, u64, u64);
+extern u32 pthread_mach_thread_np(pthread_t);
 #ifdef HOST
 #include <execinfo.h>
 #else
@@ -17,9 +33,12 @@ extern void _simple_asl_log(int, const char *, const char *);
 extern int os_feature_enabled_simple(const char *, const char *, int);
 extern int os_variant_has_internal_diagnostics(const char *);
 extern int pipe(int[2]);
+extern int vm_remap(u32, u64 *, u64, u64, int, u32, u64, int, int *, int *, int);
 extern long read(int, void *, unsigned long);
 extern void _exit(int);
 #endif
+
+__attribute__((unused)) static void res(const char *name, int ok) { printf("priv.%s=%s\n", name, ok ? "ok" : "bad"); }
 
 static void *pcs[16];
 static int depth;
@@ -56,8 +75,97 @@ static void pub_cases(void)
 	printf("pub.bt_zero_size=%d\n", backtrace(pcs, 0));
 }
 
+typedef struct { u32 bits, size, remote, local, voucher; int id; } hdr_t;
+enum { RCV = 2, RCV_TIMEOUT = 0x100, SEND = 1, TIMED_OUT = 0x10004003 };
+static u64 now_ns(void)
+{
+	struct tb t;
+	mach_timebase_info(&t);
+	return mach_absolute_time() * t.numer / t.denom;
+}
+static int recv_ms(u32 port, int ms)
+{
+	char buf[512];
+	return mach_msg(buf, RCV | RCV_TIMEOUT, 0, sizeof buf, port, (u32)ms, 0);
+}
+
+static void timer_cases(void)
+{
+	struct tb t;
+	mach_timebase_info(&t);
+	u32 tm = mk_timer_create();
+	u64 start = now_ns();
+	mk_timer_arm(tm, mach_absolute_time() + 30000000ull * t.denom / t.numer);
+	int early = recv_ms(tm, 5);
+	int fired = recv_ms(tm, 500);
+	u64 ms = (now_ns() - start) / 1000000;
+	printf("pub.mk_timer_not_early=%s\n", early == TIMED_OUT ? "ok" : "bad");
+	printf("pub.mk_timer_fires_on_time=%s\n", fired == 0 && ms >= 25 && ms < 200 ? "ok" : "bad");
+	u64 left = 0;
+	mk_timer_arm(tm, mach_absolute_time() + 5000000000ull * t.denom / t.numer);
+	printf("pub.mk_timer_cancel=%d\n", mk_timer_cancel(tm, &left));
+	printf("pub.mk_timer_cancelled_silent=%s\n", recv_ms(tm, 20) == TIMED_OUT ? "ok" : "bad");
+	printf("pub.mk_timer_destroy=%d\n", mk_timer_destroy(tm));
+}
+
+static void pset_cases(void)
+{
+	u32 self = mach_task_self(), port = 0, pset = 0;
+	mach_port_allocate(self, 1, &port);
+	mach_port_allocate(self, 3, &pset);
+	mach_port_insert_right(self, port, port, 20);
+	hdr_t m = { 20, sizeof(hdr_t), port, 0, 0, 77 };
+	printf("pub.pset_insert=%d\n", mach_port_insert_member(self, port, pset));
+	mach_msg(&m, SEND, sizeof m, 0, 0, 0, 0);
+	char buf[512];
+	int kr = mach_msg(buf, RCV | RCV_TIMEOUT, 0, sizeof buf, pset, 500, 0);
+	printf("pub.pset_receives_member_message=%s\n", kr == 0 && ((hdr_t *)buf)->id == 77 ? "ok" : "bad");
+	printf("pub.pset_extract=%d\n", mach_port_extract_member(self, port, pset));
+	mach_msg(&m, SEND, sizeof m, 0, 0, 0, 0);
+	printf("pub.pset_extracted_silent=%s\n", recv_ms(pset, 20) == TIMED_OUT ? "ok" : "bad");
+	printf("pub.pset_extract_twice=%d\n", mach_port_extract_member(self, port, pset));
+	mach_port_deallocate(self, port);
+}
+
+static int gate[2];
+static void *park(void *arg) { char c; (void)arg; read(gate[0], &c, 1); return 0; }
+
+static void thread_cases(void)
+{
+	pthread_t t[3];
+	pipe(gate);
+	for (int i = 0; i < 3; i++) pthread_create(&t[i], 0, park, 0);
+	nanosleep(&(struct timespec){ 0, 100000000 }, 0); /* let them reach the read */
+	u32 *list = 0, n = 0, self = mach_task_self();
+	int kr = task_threads(self, &list, &n);
+	printf("pub.task_threads_kr=%d\n", kr);
+	printf("pub.task_threads_count=%s\n", n >= 4 ? "ge4" : "lt4");
 #ifndef HOST
-static void res(const char *name, int ok) { printf("priv.%s=%s\n", name, ok ? "ok" : "bad"); }
+	res("task_threads_exact", n == 4);
+#endif
+	u32 st[300], cnt = sizeof st / sizeof st[0];
+#if defined(__x86_64__)
+#define ALIGNED_PC(pc) 1
+	int flavor = 4, want = 42, sp_word = 7, pc_word = 16;
+#else
+#define ALIGNED_PC(pc) (!((pc) & 3))
+	int flavor = 6, want = 68, sp_word = 62, pc_word = 64;
+#endif
+	cnt = (u32)want;
+	kr = thread_get_state(pthread_mach_thread_np(t[0]), flavor, st, &cnt);
+	u64 sp = ((u64)st[sp_word + 1] << 32) | st[sp_word], pc = ((u64)st[pc_word + 1] << 32) | st[pc_word];
+	printf("pub.thread_get_state=%s\n", kr == 0 && cnt == (u32)want && sp > 0x1000 && !(sp & 15) && pc > 0x1000 && ALIGNED_PC(pc) ? "ok" : "bad");
+	cnt = 2;
+	printf("pub.thread_get_state_small_count=%d\n", thread_get_state(pthread_mach_thread_np(t[0]), flavor, st, &cnt));
+	cnt = 4;
+	printf("pub.thread_get_state_bad_flavor=%d\n", thread_get_state(pthread_mach_thread_np(t[0]), 999, st, &cnt));
+	for (u32 i = 0; i < n; i++) mach_port_deallocate(self, list[i]);
+	vm_deallocate(self, (u64)(unsigned long)list, n * sizeof(u32));
+	write(gate[1], "xxx", 3);
+	for (int i = 0; i < 3; i++) pthread_join(t[i], 0);
+}
+
+#ifndef HOST
 
 static void support_cases(void)
 {
@@ -70,6 +178,7 @@ static void support_cases(void)
 	res("bt_symbol_unknown_pc", s && strstr(s[0], "???") && strstr(s[0], "0x0000000000000010"));
 	free(s);
 	_simple_asl_log(5, "objcsup", "asl line for stderr");
+	res("vm_remap_fails", vm_remap(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) == 5);
 	res("feature_false", os_feature_enabled_simple("a", "b", 1) == 0 && os_variant_has_internal_diagnostics("x") == 0);
 }
 #endif
@@ -82,6 +191,9 @@ int main(int argc, char **argv)
 	(void)argc; (void)argv;
 #endif
 	pub_cases();
+	timer_cases();
+	pset_cases();
+	thread_cases();
 #ifndef HOST
 	support_cases();
 #endif

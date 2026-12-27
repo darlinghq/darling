@@ -93,7 +93,7 @@ enum {
 	MACH_DESC_OOL_VOLATILE = 3u, MACH_DESC_GUARDED_PORT = 4u,
 	MACH_GUARD_UNGUARDED_ON_SEND = 0x2u
 };
-typedef struct { mach_hdr_t h; mach_u32 body[24]; } mig_msg_t;
+typedef struct { mach_hdr_t h; mach_u32 body[80]; } mig_msg_t; // 80 words: room for a 68-word ARM_THREAD_STATE64 reply
 
 // One request/reply to a kernel object: the request is in *m (header filled here), the reply replaces it. Returns the mach_msg result.
 static int mig_call(mach_port_t dest, int id, mig_msg_t *m, mach_u32 size, int complex)
@@ -469,6 +469,69 @@ kern_return_t libsystem_thread_policy(mach_port_t thread, int policy, const int 
 	int kr = mig_call(thread, MIG_THREAD_POLICY, &m, sizeof(mach_hdr_t) + 4 * (5 + count), 0);
 	return kr ? kr : (kern_return_t)m.body[2];
 }
+
+// ---- task, thread-state and port-set calls for objc4 and CoreFoundation (message ids from the public subsystems 3400, 3600 and 3200,
+// confirmed by libsystem_objcsup.sh). The host's mach_msg cannot reach kernel objects, so launcher fallback mode answers KERN_FAILURE.
+enum { MIG_TASK_THREADS = 3402, MIG_THREAD_GET_STATE = 3603, MIG_PORT_INSERT_MEMBER = 3226, MIG_PORT_EXTRACT_MEMBER = 3227,
+	KR_FAILURE = 5, MIG_ARRAY_TOO_LARGE = -307, THREAD_STATE_WORDS = 76 };
+
+// reply: complex, one out-of-line port array (address, flags, count) whose ports are send rights; the caller vm_deallocates the array
+kern_return_t task_threads(mach_port_t task, mach_port_t **threads, mach_u32 *count)
+{
+	if (!threads || !count) return KR_INVALID_ARGUMENT;
+	if (g_use_fallback && g_host_ops) return KR_FAILURE;
+	mig_msg_t m = { { 0 } };
+	int kr = mig_call(task, MIG_TASK_THREADS, &m, sizeof(mach_hdr_t), 0);
+	if (kr) return kr;
+	if (!(m.h.bits & MACH_BITS_COMPLEX)) return (kern_return_t)m.body[2];
+	*threads = (mach_port_t *)(((mach_u64)m.body[2] << 32) | m.body[1]);
+	*count = m.body[4];
+	return 0;
+}
+
+// A state larger than THREAD_STATE_WORDS (ARM_NEON_STATE64 and up) does not fit the reply buffer: the call fails in mach_msg.
+kern_return_t thread_get_state(mach_port_t thread, int flavor, mach_u32 *state, mach_u32 *count)
+{
+	if (!state || !count) return KR_INVALID_ARGUMENT;
+	if (g_use_fallback && g_host_ops) return KR_FAILURE;
+	mig_msg_t m = { { 0 } };
+	ndr(&m); m.body[2] = (mach_u32)flavor; m.body[3] = *count;
+	int kr = mig_call(thread, MIG_THREAD_GET_STATE, &m, sizeof(mach_hdr_t) + 16, 0);
+	if (kr) return kr;
+	if (m.body[2]) return (kern_return_t)m.body[2];
+	mach_u32 n = m.body[3], cap = *count;
+	if (n > THREAD_STATE_WORDS) return KR_FAILURE;
+	for (mach_u32 i = 0; i < n && i < cap; i++) state[i] = m.body[4 + i];
+	*count = n;
+	return n > cap ? MIG_ARRAY_TOO_LARGE : 0;
+}
+
+static kern_return_t port_member_call(int id, mach_port_t task, mach_port_t name, mach_port_t pset)
+{
+	if (g_use_fallback && g_host_ops) return KR_FAILURE;
+	mig_msg_t m = { { 0 } };
+	ndr(&m); m.body[2] = name; m.body[3] = pset;
+	int kr = mig_call(task, id, &m, sizeof(mach_hdr_t) + 16, 0);
+	return kr ? kr : (kern_return_t)m.body[2];
+}
+kern_return_t mach_port_insert_member(mach_port_t task, mach_port_t name, mach_port_t pset) { return port_member_call(MIG_PORT_INSERT_MEMBER, task, name, pset); }
+kern_return_t mach_port_extract_member(mach_port_t task, mach_port_t name, mach_port_t pset) { return port_member_call(MIG_PORT_EXTRACT_MEMBER, task, name, pset); }
+
+// objc's block trampolines map pages with vm_remap only for the Qt and Steam executables (objc-block-trampolines.mm); a caller that
+// reaches it gets KERN_FAILURE and falls back to copying.
+kern_return_t vm_remap(mach_port_t target, mach_u64 *address, mach_u64 size, mach_u64 mask, int flags, mach_port_t src_task,
+	mach_u64 src_address, int copy, int *cur_prot, int *max_prot, int inheritance)
+{
+	(void)target; (void)address; (void)size; (void)mask; (void)flags; (void)src_task; (void)src_address; (void)copy;
+	(void)cur_prot; (void)max_prot; (void)inheritance;
+	return KR_FAILURE;
+}
+
+// mk_timer traps (-91 to -94): the timer is a port that receives a message at the absolute deadline (mach_absolute_time ticks).
+mach_port_t mk_timer_create(void) { return (mach_port_t)MACH_T1(-91, 0); }
+kern_return_t mk_timer_destroy(mach_port_t timer) { return (kern_return_t)MACH_T1(-92, timer); }
+kern_return_t mk_timer_arm(mach_port_t timer, mach_u64 expire_time) { return (kern_return_t)MACH_T2(-93, timer, expire_time); }
+kern_return_t mk_timer_cancel(mach_port_t timer, mach_u64 *result_time) { return (kern_return_t)MACH_T2(-94, timer, result_time); }
 
 // ---- self-test (D4): the mach_msg2 layout is per kernel release, so a loopback runs in a forked child. A wrong layout is a SIGKILL
 // of the child, which this reports loudly (naming the kernel build) and exits 70, instead of the guest dying silently later.

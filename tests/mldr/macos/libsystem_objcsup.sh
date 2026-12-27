@@ -1,8 +1,9 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 # -O2 guest under dyld + launch for the libSystem calls objc4 and CoreFoundation need beyond libc: backtrace and its symbols,
-# abort_with_reason, the asl and feature stubs. The public lines must equal a host probe's against the live libSystem (on HOST_ARCH;
-# the arm64 host also smoke-runs an x86_64 build under Rosetta 2). Every run is bounded; mutation probes must fail.
+# abort_with_reason, the asl and feature stubs, task_threads and thread_get_state, port-set members and mk_timer. The public lines must equal a
+# host probe's against the live libSystem (on HOST_ARCH; the arm64 host also smoke-runs an x86_64 build under Rosetta 2). Every run is bounded;
+# mutation probes must fail.
 . "$(dirname "$0")/mach_common.sh"
 GUEST_ARCH=(-arch arm64) # arch-lint: guest
 DYLD_DIR="$MLDR/dyld-port"
@@ -46,7 +47,7 @@ clang "${GUEST_ARCH[@]}" -O1 -fno-inline -fno-stack-protector -ffreestanding -fn
 codesign -s - -f "$R/app/objcsup" 2> /dev/null
 R="$(cd "$R" && pwd -P)"
 
-PRIV=(bt_symbol_names_libsystem bt_symbol_unknown_pc feature_false)
+PRIV=(bt_symbol_names_libsystem bt_symbol_unknown_pc vm_remap_fails feature_false task_threads_exact)
 
 # guest_run DYLIB [SECONDS] [ARGS...]: stdout in $TM/guest.out, stderr in $TM/guest.err, status in $rc
 guest_run() {
@@ -81,6 +82,10 @@ probe() { # NAME FILE SED [SECONDS]
 	! guest_ok "$MUT" "${4:-30}" || { echo "FAIL: mutation $1 not caught"; exit 6; }
 	echo "  ok: $1 caught (rc=$rc)"
 }
+probe timer_ignores_deadline libsystem_mach.c 's/MACH_T2(-93, timer, expire_time)/MACH_T2(-93, timer, 1)/'
+probe threads_one libsystem_mach.c 's/\*count = m.body\[4\];/*count = 1;/'
+probe state_words_shifted libsystem_mach.c 's/state\[i\] = m.body\[4 + i\];/state[i] = m.body[5 + i];/'
+probe member_insert_noop libsystem_mach.c 's/MIG_PORT_INSERT_MEMBER, task, name, pset/MIG_PORT_EXTRACT_MEMBER, task, name, pset/'
 probe bt_skips_frame libsystem_objcsup.c 's/u64 \*fp = __builtin_frame_address(0);/u64 *fp = (u64 *)((u64 *)__builtin_frame_address(0))[0];/'
 probe bt_ignores_size libsystem_objcsup.c 's/while (n < size \&\& fp/while (fp/' 10
 probe symbols_unknown_blank libsystem_objcsup.c 's/"%-4d%-35s 0x%016lx", i, "???"/"%-4d%-35s 0x%016lx", i, "?"/'
