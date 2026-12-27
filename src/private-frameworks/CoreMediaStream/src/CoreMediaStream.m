@@ -3,4 +3,4 @@
 
 #import <Foundation/Foundation.h>
 
-NSString *const kMSASModelErrorDomain = @"MSASModelErrorDomain";
+NSString *const kMSASModelErrorDomain = @"kMSASModelErrorDomain";

@@ -5,6 +5,6 @@ They were looked up with `dlopen`, `dlsym` and the public Objective-C runtime on
 
 | Fact | Status |
 |---|---|
-| Value of `kMSASModelErrorDomain` | measured |
+| Value of `kMSASModelErrorDomain` | GUESS: the symbol's own name; the value is not taken from macOS |
 | Other names of the framework | missing |
 | Dylib versions `1.0.0`, 64-bit only | guess |
