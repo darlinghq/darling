@@ -2436,6 +2436,104 @@ static void check_irq(enum classic_model model, const char *label)
 	teardown(&s);
 }
 
+/* A routine that is called back between two slices of the application's run, when the last instruction of the slice was a STOP or was traced: the
+   STOP and the trace exception are the application's, and the routine's block, a copy of the application's, does not get them. GetKeys, which the run
+   loop calls after each slice, calls the routine: on the engine's thread, or on another thread, which gets the
+   engine when the run loop lets go of it right after. */
+enum slice_call { SLICE_CALL, SLICE_CALL_THREAD, SLICE_CALLS };
+static struct {
+	enum slice_call how;
+	int called;
+	const char *why;
+	pthread_t th;
+	volatile int started;
+	unsigned map;       /* the index of the application's register block in the host's maps: the first that classic_run makes */
+	uint32_t pc;        /* what the block held at the first poll */
+	uint16_t pending;
+} slice;
+
+static void *slice_thread(void *p)
+{
+	uint32_t arg = 0, result;
+	struct classic_launch *l = &current->l;
+
+	(void)p;
+	slice.started = 1;
+	slice.why = l->env.call68k(l->env.call_ctx, CB_B(current), IRQ_PROC_INFO, &arg, NULL, 0, &result);
+	return NULL;
+}
+
+static void slice_hook(void)
+{
+	uint32_t arg = 0, result;
+	struct classic_launch *l = &current->l;
+
+	if (slice.called || l->env.call68k == NULL)
+		return;
+	slice.called = 1;
+	slice.pc = rd32(current, current->e.host.maps[slice.map].at + (uint32_t)offsetof(struct m68k_regs, pc));
+	slice.pending = rd16(current, current->e.host.maps[slice.map].at + (uint32_t)offsetof(struct m68k_regs, pending));
+	if (slice.how == SLICE_CALL)
+		slice.why = l->env.call68k(l->env.call_ctx, CB_B(current), IRQ_PROC_INFO, &arg, NULL, 0, &result);
+	else if (pthread_create(&slice.th, NULL, slice_thread, NULL) == 0)
+		waited(&slice.started, 1);  /* and 100 ms for it to wait for the engine; when it is later than that, the application waits for the routine */
+}
+
+static void check_slice_end(enum classic_model model, const char *label)
+{
+	static const char *const hows[SLICE_CALLS] = { "a routine", "a routine on another thread" };
+	static struct sc s;
+	char what[200];
+	int how, stop;
+
+	for (how = 0; how < SLICE_CALLS; how++)
+		for (stop = 0; stop <= 1; stop++) {
+			uint32_t at, trace, loops, i;
+
+			if (stop && how == SLICE_CALL_THREAD)
+				continue;  /* the run ends with the STOP, so a thread that is late would find it over */
+			if (setup(&s, model)) {
+				at = APP(&s);
+				trace = at + 0x200;
+				for (i = 0; i < 0x30; i += 4)
+					wr32(&s, OUT(&s) + i, 0);
+				s.l.img.sr = 0x2000;
+				/* the trace handler: counts in OUT+0x20 and stores the pc of the frame in OUT+0x24; RTE */
+				PUT(&s, trace, 0x52B9, HI(OUT(&s) + 0x20), LO(OUT(&s) + 0x20), 0x23EF, 2, HI(OUT(&s) + 0x24), LO(OUT(&s) + 0x24), 0x4E73);
+				PUT(&s, CB_B(&s), 0x23FC, 0, 0x1234, HI(OUT(&s)), LO(OUT(&s)), 0x4E75);  /* MOVE.L #$1234,OUT; RTS */
+				/* MOVE.L #trace,($24).W; MOVE.W #n,D1; DBRA D1,*: the slice has room for the STOP, or for the two instructions of the else */
+				loops = CLASSIC_RUN_BUDGET - 2 - (stop ? 1 : 2);
+				PUT(&s, at, 0x21FC, HI(trace), LO(trace), 0x0024, 0x323C, (uint16_t)(loops - 1), 0x51C9, 0xFFFE);
+				at += 16;
+				if (stop)
+					PUT(&s, at, 0x4E72, 0x2000, 0x4E75);
+				else  /* MOVE #$A000,SR; MOVE #$2000,SR, which is traced and clears T1, so that the routine does not start with T1; then wait for OUT */
+					PUT(&s, at, 0x46FC, 0xA000, 0x46FC, 0x2000, 0x223C, 0x0400, 0x0000, 0x4AB9, HI(OUT(&s)), LO(OUT(&s)), 0x6604, 0x5381, 0x66F4, 0x4E75);
+				memset(&slice, 0, sizeof slice);
+				slice.how = (enum slice_call)how;
+				slice.map = s.e.host.nmaps;
+				ev.keys_hook = slice_hook;
+				i = (uint32_t)run_at(&s, APP(&s));
+				ev.keys_hook = NULL;
+				if (how == SLICE_CALL_THREAD && slice.started)
+					pthread_join(slice.th, NULL);
+				snprintf(what, sizeof what, "%s: %s: the slice ends right after the instruction that it is for", label, hows[how]);
+				CHECK(what, slice.called && slice.pc == at + (stop ? 4 : 8) && slice.pending == (stop ? M68K_PENDING_STOP : M68K_PENDING_TRACE));
+				if (stop) {
+					snprintf(what, sizeof what, "%s: %s after a slice that ends with STOP runs, and the application is stopped still", label, hows[how]);
+					CHECK(what, i == CLASSIC_EXIT_FAILURE && said(&s, "executed STOP") && slice.called && slice.why == NULL
+						&& rd32(&s, OUT(&s)) == 0x1234 && rd32(&s, OUT(&s) + 0x20) == 0);
+				} else {
+					snprintf(what, sizeof what, "%s: %s after a slice whose last instruction is traced runs, and the trace exception is the application's", label,
+						hows[how]);
+					CHECK(what, i == 0 && slice.called && slice.why == NULL && rd32(&s, OUT(&s)) == 0x1234 && rd32(&s, OUT(&s) + 0x20) == 1
+						&& rd32(&s, OUT(&s) + 0x24) == at + 8);
+				}
+			}
+			teardown(&s);
+		}
+}
+
 /* A thread that outlives its run must not feed a later run its state. Two runs from this one function, so that classic_run's frame (and with it
    the run structure) is at the same address in both. In run 1 the keeper thread calls a routine, which gives it a state whose registers are
    mapped in run 1's host; the host goes with the run. Variant 1: the keeper ends in run 2 and a thread of run 2 calls a routine (it must not
@@ -3171,6 +3269,8 @@ int main(int argc, char **argv)
 	check_cfm_dispatch(CLASSIC_MODEL_68030, "68030");
 	check_irq(CLASSIC_MODEL_68000, "68000");
 	check_irq(CLASSIC_MODEL_68030, "68030");
+	check_slice_end(CLASSIC_MODEL_68000, "68000");
+	check_slice_end(CLASSIC_MODEL_68030, "68030");
 	check_is_68k_address(CLASSIC_MODEL_68000, "68000");
 	check_is_68k_address(CLASSIC_MODEL_68030, "68030");
 	check_tmgr(CLASSIC_MODEL_68000, "68000");

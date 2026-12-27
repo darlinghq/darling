@@ -38,6 +38,7 @@ struct ev_mock {
 	const uint8_t *probe_master;
 	uint8_t probe_byte;
 	unsigned probe_set;
+	void (*keys_hook)(void);     /* called by GetKeys, which the run loop calls at each poll of the host, on the engine's thread */
 };
 static struct ev_mock ev;
 
@@ -76,6 +77,8 @@ void GetKeys(uint32_t *keys)
 	unsigned k;
 
 	ev_log(EV_GETKEYS);
+	if (ev.keys_hook)
+		ev.keys_hook();
 	if (ev.probe_master) {
 		ev.probe_byte = ev.probe_master[0];
 		ev.probe_set++;
