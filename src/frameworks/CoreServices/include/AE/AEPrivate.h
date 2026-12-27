@@ -29,6 +29,10 @@
 extern "C" {
 #endif
 
+// The ID of the event this process was launched with: the first open-application, reopen, open-documents, print-documents
+// or get-URL event that this process did not send itself. 0 until the event is dispatched.
+AEEventID _AEGetLaunchEvent(void);
+
 // While queueing is on, an Apple event that is received from another process is kept instead of being dispatched as soon as it arrives; the event loop then processes it with
 // AEProcessAppleEvent(). `notify` is called, on any thread, when an event was queued. Turning queueing off
 // dispatches what is queued.

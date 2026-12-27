@@ -436,9 +436,24 @@ static OSErr runTransaction(AppleEvent* event, AEAnswerTarget target, Boolean fr
 	return err;
 }
 
+static Boolean eventClassAndID(const AppleEvent* event, AEEventClass* eventClass, AEEventID* eventID);
+static AEEventID g_launchEvent;  // written on the main thread; 0 until the event is dispatched
+
+AEEventID _AEGetLaunchEvent(void)
+{
+	return g_launchEvent;
+}
+
 // Runs the handler of an event that another process sent, or that is treated so
 static OSErr processEvent(AppleEvent* event, AEAnswerTarget target)
 {
+	AEEventClass eventClass;
+	AEEventID eventID;
+	if (g_launchEvent == 0 && eventClassAndID(event, &eventClass, &eventID) &&
+		((eventClass == kInternetEventClass && eventID == kAEGetURL) ||
+		(eventClass == kCoreEventClass && (eventID == kAEOpenApplication || eventID == kAEReopenApplication ||
+		eventID == kAEOpenDocuments || eventID == kAEPrintDocuments))))
+		g_launchEvent = eventID;
 	return runTransaction(event, target, false, NULL);
 }
 
