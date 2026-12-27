@@ -234,6 +234,7 @@ if (COMPONENT_gui_stubs)
 	darling_add_unit(fw-ReplayKit ReplayKit)
 	darling_add_unit(fw-Social Social)
 	darling_add_unit(fw-WatchConnectivity WatchConnectivity)
+	darling_add_unit(fw-WeatherKit WeatherKit)
 endif()
 
 # Xcode also needs WebKit, even on the CLI! it may be a weak dependency (i didn't check that),
