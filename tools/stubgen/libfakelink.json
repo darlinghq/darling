@@ -1,0 +1,38 @@
+{
+ "stubgen": 1,
+ "name": "libfakelink",
+ "install_name": "/usr/lib/libfakelink.dylib",
+ "out_dir": "src/libfakelink",
+ "register": {
+  "file": "src/CMakeLists.txt",
+  "line": "darling_add_unit(libfakelink libfakelink)"
+ },
+ "kind": "dylib",
+ "parent": null,
+ "framework_version": null,
+ "current_version": null,
+ "compat_version": null,
+ "ld_directives_dropped": 0,
+ "functions": [
+  "__fakelink_destination_void",
+  "_fakelink_get_property",
+  "_fakelink_group_add",
+  "_fakelink_group_free",
+  "_fakelink_group_iterate_mappings",
+  "_fakelink_group_iterate_mappings_with_filter",
+  "_fakelink_group_new",
+  "_fakelink_group_resolve",
+  "_fakelink_group_set_manifest_path",
+  "_fakelink_group_set_synthetic_conf_path",
+  "_fakelink_group_unresolve",
+  "_fakelink_volume_free",
+  "_fakelink_volume_new"
+ ],
+ "pointers": [],
+ "strings": [],
+ "weak": [],
+ "reexported": [],
+ "doubtful": [],
+ "probe": {},
+ "classes": []
+}
