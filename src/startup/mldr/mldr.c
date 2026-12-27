@@ -559,8 +559,14 @@ static void load_fat(int fd, cpu_type_t forced_arch, bool expect_dylinker, char*
 		exit(1);
 	}
 
+#if DARLING_EMU_GUEST_PPC
+	const uint32_t ppc_subtype = emu_ppc_model() == EMU_PPC_MODEL_G4 ? MLDR_PPC_SUBTYPE_7400 : MLDR_PPC_SUBTYPE_750;
+#else
+	const uint32_t ppc_subtype = 0;
+#endif
+
 	switch (mldr_fat_select_chain(header, (size_t) got, (uint64_t) st.st_size, lr->bprefs, (uint32_t) forced_arch,
-			native, fallbacks, nfallbacks, &slice))
+			native, fallbacks, nfallbacks, ppc_subtype, &slice))
 	{
 		case MLDR_FAT_OK:
 			// a slice picked by preference or force that only an external emulator runs, or one whose

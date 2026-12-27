@@ -37,7 +37,7 @@
 {
     CKValidateName(recordName, @"recordName");
     if (zoneID == nil)
-        CKRaiseInvalid(@"CKException", @"zoneID can not be nil");
+        CKRaiseInvalid(@"CKException", @"A record ID needs a zone");
     if ((self = [super init])) {
         _recordName = [recordName copy];
         _zoneID = [zoneID copy];
