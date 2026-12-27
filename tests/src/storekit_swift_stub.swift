@@ -119,9 +119,12 @@ struct StoreKitSwiftStubTest {
         }
 
 #if canImport(UIKit)
-        // Mac Catalyst only. There is no scene to pass here, so this covers loading and linking.
-        let review: @MainActor (UIWindowScene) -> Void = AppStore.requestReview(in:)
-        _ = review
+        // Mac Catalyst only. There is no scene to pass here, so this covers linking and loading: the reference
+        // is kept by a branch that the optimizer cannot prove dead.
+        if CommandLine.arguments.contains("--never-run-instance-helpers") {
+            let review: @MainActor (UIWindowScene) -> Void = AppStore.requestReview(in:)
+            print(String(describing: review))
+        }
 #endif
 
         await drain(Transaction.unfinished, name: "Transaction.unfinished")
