@@ -2226,6 +2226,31 @@ static bool copyRecursive(const std::string& src, const std::string& dst)
 	return false;
 }
 
+static bool unicodeNameToUTF8(UniCharCount length, const UniChar* name, std::string& out);
+
+// QUIRK: the new name is an HFS name: a colon gives bdNamErr, more than 255 characters errFSNameTooLong, "." and ".."
+// dupFNErr, and an empty name ioErr for a move and dupFNErr for a copy. Not documented. Evidence: black-box
+// observation on macOS 26.7.3 (tier 2). Test: tests/src/fs_move_copy_options.c
+static OSStatus leafOfNewName(const std::string& source, CFStringRef name, bool copy, std::string& leaf)
+{
+	if (name)
+	{
+		UniChar chars[255];
+		CFIndex length = CFStringGetLength(name);
+		if (length > 255)
+			return errFSNameTooLong;
+		CFStringGetCharacters(name, CFRangeMake(0, length), chars);
+		if (!unicodeNameToUTF8(length, chars, leaf) || leaf.find(':') != std::string::npos)
+			return bdNamErr;
+		if (leaf.empty())
+			return copy ? dupFNErr : ioErr;
+		leaf = bsdNameOfHFSName(leaf);
+	}
+	else
+		leaf = source.substr(source.rfind('/') + 1);
+	return leaf.empty() || leaf == "." || leaf == ".." ? dupFNErr : noErr;
+}
+
 extern "C" OSStatus FSCopyObjectSync(const FSRef *source, const FSRef *destinationDir, CFStringRef copyName, FSRef *newRef, OptionBits whichInfo)
 {
 	std::string srcPath;
@@ -2240,26 +2265,15 @@ extern "C" OSStatus FSCopyObjectSync(const FSRef *source, const FSRef *destinati
 	if (!FSRefMakePath(destinationDir, dstDirPath))
 		return fnfErr;
 
+	std::string leaf;
+	OSStatus err = leafOfNewName(srcPath, copyName, true, leaf);
+	if (err != noErr)
+		return err;
+
 	std::string targetPath = dstDirPath;
 	if (targetPath.back() != '/')
 		targetPath += '/';
-
-	if (copyName)
-	{
-		char nameBuf[4096];
-		if (CFStringGetCString(copyName, nameBuf, sizeof(nameBuf), kCFStringEncodingUTF8))
-			targetPath += nameBuf;
-		else
-			return paramErr;
-	}
-	else
-	{
-		size_t slash = srcPath.rfind('/');
-		if (slash != std::string::npos)
-			targetPath += srcPath.substr(slash + 1);
-		else
-			targetPath += srcPath;
-	}
+	targetPath += leaf;
 
 	struct stat targetStat;
 	if (lstat(targetPath.c_str(), &targetStat) == 0)
@@ -2299,26 +2313,15 @@ extern "C" OSStatus FSMoveObjectSync(const FSRef *source, const FSRef *destinati
 	if (!FSRefMakePath(destinationDir, dstDirPath))
 		return fnfErr;
 
+	std::string leaf;
+	OSStatus err = leafOfNewName(srcPath, moveName, false, leaf);
+	if (err != noErr)
+		return err;
+
 	std::string targetPath = dstDirPath;
 	if (targetPath.back() != '/')
 		targetPath += '/';
-
-	if (moveName)
-	{
-		char nameBuf[4096];
-		if (CFStringGetCString(moveName, nameBuf, sizeof(nameBuf), kCFStringEncodingUTF8))
-			targetPath += nameBuf;
-		else
-			return paramErr;
-	}
-	else
-	{
-		size_t slash = srcPath.rfind('/');
-		if (slash != std::string::npos)
-			targetPath += srcPath.substr(slash + 1);
-		else
-			targetPath += srcPath;
-	}
+	targetPath += leaf;
 
 	struct stat targetStat;
 	if (lstat(targetPath.c_str(), &targetStat) == 0)
@@ -2555,7 +2558,7 @@ extern "C" OSStatus FSMoveObjectToTrashSync(const FSRef* source, FSRef* target, 
 	if (status != noErr)
 		return status;
 
-	CFStringRef cfName = CFStringCreateWithCString(NULL, name.c_str(), kCFStringEncodingUTF8);
+	CFStringRef cfName = CFStringCreateWithCString(NULL, hfsNameOfBSDName(name).c_str(), kCFStringEncodingUTF8);
 	if (!cfName)
 		return paramErr;
 	status = FSMoveObjectSync(source, &trashRef, cfName, target, 0);
