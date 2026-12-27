@@ -34,6 +34,23 @@ static const char *const kTail = "/CoreDAV.framework/Versions/A/CoreDAV";
 static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 / 1.0.0 */
 
 static const char *const kExpectedSyms[] = {
+	"_CalDAVHTTPHeader_XAppleDAVPushToken", "_CoreDAVErrorDomain", "_CoreDAVHTTPHeader_Accept", "_CoreDAVHTTPHeader_AcceptCharset",
+	"_CoreDAVHTTPHeader_AcceptEncoding", "_CoreDAVHTTPHeader_AcceptLanguage", "_CoreDAVHTTPHeader_AcceptRanges", "_CoreDAVHTTPHeader_Age",
+	"_CoreDAVHTTPHeader_Allow", "_CoreDAVHTTPHeader_AppleClientInfo", "_CoreDAVHTTPHeader_Authorization", "_CoreDAVHTTPHeader_Brief",
+	"_CoreDAVHTTPHeader_CacheControl", "_CoreDAVHTTPHeader_Connection", "_CoreDAVHTTPHeader_ContentDisposition", "_CoreDAVHTTPHeader_ContentEncoding",
+	"_CoreDAVHTTPHeader_ContentLanguage", "_CoreDAVHTTPHeader_ContentLength", "_CoreDAVHTTPHeader_ContentLocation", "_CoreDAVHTTPHeader_ContentMD5",
+	"_CoreDAVHTTPHeader_ContentRange", "_CoreDAVHTTPHeader_ContentType", "_CoreDAVHTTPHeader_DAV", "_CoreDAVHTTPHeader_Date", "_CoreDAVHTTPHeader_Depth",
+	"_CoreDAVHTTPHeader_Destination", "_CoreDAVHTTPHeader_ETag", "_CoreDAVHTTPHeader_Expect", "_CoreDAVHTTPHeader_Expires", "_CoreDAVHTTPHeader_From",
+	"_CoreDAVHTTPHeader_Host", "_CoreDAVHTTPHeader_If", "_CoreDAVHTTPHeader_IfMatch", "_CoreDAVHTTPHeader_IfModifiedSince",
+	"_CoreDAVHTTPHeader_IfNoneMatch", "_CoreDAVHTTPHeader_IfRange", "_CoreDAVHTTPHeader_IfUnmodifiedSince", "_CoreDAVHTTPHeader_Label",
+	"_CoreDAVHTTPHeader_LastModified", "_CoreDAVHTTPHeader_Location", "_CoreDAVHTTPHeader_LockToken", "_CoreDAVHTTPHeader_MaxForwards",
+	"_CoreDAVHTTPHeader_Overwrite", "_CoreDAVHTTPHeader_Position", "_CoreDAVHTTPHeader_Pragma", "_CoreDAVHTTPHeader_Prefer",
+	"_CoreDAVHTTPHeader_ProxyAuthenticate", "_CoreDAVHTTPHeader_ProxyAuthorization", "_CoreDAVHTTPHeader_Range", "_CoreDAVHTTPHeader_Referer",
+	"_CoreDAVHTTPHeader_RetryAfter", "_CoreDAVHTTPHeader_Server", "_CoreDAVHTTPHeader_TE", "_CoreDAVHTTPHeader_TimeOut", "_CoreDAVHTTPHeader_Trailer",
+	"_CoreDAVHTTPHeader_TransferEncoding", "_CoreDAVHTTPHeader_Upgrade", "_CoreDAVHTTPHeader_UserAgent", "_CoreDAVHTTPHeader_Vary",
+	"_CoreDAVHTTPHeader_Via", "_CoreDAVHTTPHeader_WWWAuthenticate", "_CoreDAVHTTPHeader_Warning", "_CoreDAVHTTPHeader_XAcceptClientEncoding",
+	"_CoreDAVHTTPHeader_XClientToken", "_CoreDAVHTTPHeader_XClientTokenRequest", "_CoreDAVHTTPHeader_XGuardianRestrictedRelaxed",
+	"_CoreDAVHTTPHeader_XMobileMeDAVOptions", "_CoreDAVHTTPHeader_XWebLoginRequired", "_CoreDAVHTTPHeaders", "_CoreDAVHTTPStatusErrorDomain",
 	"_OBJC_CLASS_$_CardDAVAddressBookContainer", "_OBJC_CLASS_$_CardDAVBulkChangeTask", "_OBJC_CLASS_$_CardDAVBulkUploadTaskGroup",
 	"_OBJC_CLASS_$_CardDAVFolderGetTask", "_OBJC_CLASS_$_CardDAVFolderInfoTaskGroup", "_OBJC_CLASS_$_CardDAVFolderMultiGetTask",
 	"_OBJC_CLASS_$_CardDAVFolderQueryTask", "_OBJC_CLASS_$_CardDAVFolderSyncTaskGroup", "_OBJC_CLASS_$_CardDAVGetAccountPropertiesTaskGroup",
@@ -109,11 +126,49 @@ static const char *const kExpectedSyms[] = {
 	"_OBJC_METACLASS_$_CoreDAVSyncReportTask", "_OBJC_METACLASS_$_CoreDAVTask", "_OBJC_METACLASS_$_CoreDAVTaskGroup",
 	"_OBJC_METACLASS_$_CoreDAVURLAuthenticationChallengeProxy", "_OBJC_METACLASS_$_CoreDAVUpdateACLTaskGroup",
 	"_OBJC_METACLASS_$_CoreDAVValidatePrincipalsTaskGroup", "_OBJC_METACLASS_$_CoreDAVXMLData", "_OBJC_METACLASS_$_CoreDAVXMLData_Impl",
-	"_OBJC_METACLASS_$_CoreDAVXMLElementAttribute", "_OBJC_METACLASS_$_CoreDAVXMLElementGenerator", "_OBJC_METACLASS_$_CoreDAVXMLParser",
+	"_OBJC_METACLASS_$_CoreDAVXMLElementAttribute", "_OBJC_METACLASS_$_CoreDAVXMLElementGenerator", "_OBJC_METACLASS_$_CoreDAVXMLParser", "_cdXMLACE",
+	"_cdXMLACL", "_cdXMLACLPrincipalPropertySet", "_cdXMLAddMember", "_cdXMLAll", "_cdXMLAllProp", "_cdXMLAppleBookmarksURI", "_cdXMLAppleExtraAttributes",
+	"_cdXMLApplyToPrincipalCollectionSet", "_cdXMLAuthenticated", "_cdXMLBind", "_cdXMLCalDAVAnyOf", "_cdXMLCalDAVCalendarFreeBusyReport",
+	"_cdXMLCalDAVCalendarHomeSet", "_cdXMLCalDAVCalendarMultiGetReport", "_cdXMLCalDAVCalendarQueryReport", "_cdXMLCalDAVCalendarSearchReport",
+	"_cdXMLCalDAVInboxURL", "_cdXMLCalDAVLimit", "_cdXMLCalDAVNResults",
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
-	
+	{"CalDAVHTTPHeader_XAppleDAVPushToken", "X-Apple-DAV-Pushtoken"}, {"CoreDAVErrorDomain", "CoreDAVErrorDomain"}, {"CoreDAVHTTPHeader_Accept", "Accept"},
+	{"CoreDAVHTTPHeader_AcceptCharset", "Accept-Charset"}, {"CoreDAVHTTPHeader_AcceptEncoding", "Accept-Encoding"},
+	{"CoreDAVHTTPHeader_AcceptLanguage", "Accept-Language"}, {"CoreDAVHTTPHeader_AcceptRanges", "Accept-Ranges"}, {"CoreDAVHTTPHeader_Age", "Age"},
+	{"CoreDAVHTTPHeader_Allow", "Allow"}, {"CoreDAVHTTPHeader_AppleClientInfo", "X-Apple-Client-Info"},
+	{"CoreDAVHTTPHeader_Authorization", "Authorization"}, {"CoreDAVHTTPHeader_Brief", "Brief"}, {"CoreDAVHTTPHeader_CacheControl", "Cache-Control"},
+	{"CoreDAVHTTPHeader_Connection", "Connection"}, {"CoreDAVHTTPHeader_ContentDisposition", "Content-Disposition"},
+	{"CoreDAVHTTPHeader_ContentEncoding", "Content-Encoding"}, {"CoreDAVHTTPHeader_ContentLanguage", "Content-Language"},
+	{"CoreDAVHTTPHeader_ContentLength", "Content-Length"}, {"CoreDAVHTTPHeader_ContentLocation", "Content-Location"},
+	{"CoreDAVHTTPHeader_ContentMD5", "Content-MD5"}, {"CoreDAVHTTPHeader_ContentRange", "Content-Range"},
+	{"CoreDAVHTTPHeader_ContentType", "Content-Type"}, {"CoreDAVHTTPHeader_DAV", "DAV"}, {"CoreDAVHTTPHeader_Date", "Date"},
+	{"CoreDAVHTTPHeader_Depth", "Depth"}, {"CoreDAVHTTPHeader_Destination", "Destination"}, {"CoreDAVHTTPHeader_ETag", "ETag"},
+	{"CoreDAVHTTPHeader_Expect", "Expect"}, {"CoreDAVHTTPHeader_Expires", "Expires"}, {"CoreDAVHTTPHeader_From", "From"},
+	{"CoreDAVHTTPHeader_Host", "Host"}, {"CoreDAVHTTPHeader_If", "If"}, {"CoreDAVHTTPHeader_IfMatch", "If-Match"},
+	{"CoreDAVHTTPHeader_IfModifiedSince", "If-Modified-Since"}, {"CoreDAVHTTPHeader_IfNoneMatch", "If-None-Match"},
+	{"CoreDAVHTTPHeader_IfRange", "If-Range"}, {"CoreDAVHTTPHeader_IfUnmodifiedSince", "If-Unmodified-Since"}, {"CoreDAVHTTPHeader_Label", "Label"},
+	{"CoreDAVHTTPHeader_LastModified", "Last-Modified"}, {"CoreDAVHTTPHeader_Location", "Location"}, {"CoreDAVHTTPHeader_LockToken", "Lock-Token"},
+	{"CoreDAVHTTPHeader_MaxForwards", "Max-Forwards"}, {"CoreDAVHTTPHeader_Overwrite", "Overwrite"}, {"CoreDAVHTTPHeader_Position", "Position"},
+	{"CoreDAVHTTPHeader_Pragma", "Pragma"}, {"CoreDAVHTTPHeader_Prefer", "Prefer"}, {"CoreDAVHTTPHeader_ProxyAuthenticate", "Proxy-Authenticate"},
+	{"CoreDAVHTTPHeader_ProxyAuthorization", "Proxy-Authorization"}, {"CoreDAVHTTPHeader_Range", "Range"}, {"CoreDAVHTTPHeader_Referer", "Referer"},
+	{"CoreDAVHTTPHeader_RetryAfter", "Retry-After"}, {"CoreDAVHTTPHeader_Server", "Server"}, {"CoreDAVHTTPHeader_TE", "TE"},
+	{"CoreDAVHTTPHeader_TimeOut", "TimeOut"}, {"CoreDAVHTTPHeader_Trailer", "Trailer"}, {"CoreDAVHTTPHeader_TransferEncoding", "Transfer-Encoding"},
+	{"CoreDAVHTTPHeader_Upgrade", "Upgrade"}, {"CoreDAVHTTPHeader_UserAgent", "User-Agent"}, {"CoreDAVHTTPHeader_Vary", "Vary"},
+	{"CoreDAVHTTPHeader_Via", "Via"}, {"CoreDAVHTTPHeader_WWWAuthenticate", "WWW-Authenticate"}, {"CoreDAVHTTPHeader_Warning", "Warning"},
+	{"CoreDAVHTTPHeader_XAcceptClientEncoding", "X-Accept-Client-Encoding"}, {"CoreDAVHTTPHeader_XClientToken", "X-ClientToken"},
+	{"CoreDAVHTTPHeader_XClientTokenRequest", "X-ClientToken-Request"},
+	{"CoreDAVHTTPHeader_XGuardianRestrictedRelaxed", "X-mme-guardian-restricted-relaxed"},
+	{"CoreDAVHTTPHeader_XMobileMeDAVOptions", "X-MobileMe-DAV-Options"}, {"CoreDAVHTTPHeader_XWebLoginRequired", "X-Web-Login-Required"},
+	{"CoreDAVHTTPHeaders", "CoreDAVHTTPHeaders"}, {"CoreDAVHTTPStatusErrorDomain", "CoreDAVHTTPStatusErrorDomain"}, {"cdXMLACE", "ace"},
+	{"cdXMLACL", "acl"}, {"cdXMLACLPrincipalPropertySet", "acl-principal-prop-set"}, {"cdXMLAddMember", "add-member"}, {"cdXMLAll", "all"},
+	{"cdXMLAllProp", "allprop"}, {"cdXMLAppleBookmarksURI", "urn:apple:bookmarks"}, {"cdXMLAppleExtraAttributes", "extra-attributes"},
+	{"cdXMLApplyToPrincipalCollectionSet", "apply-to-principal-collection-set"}, {"cdXMLAuthenticated", "authenticated"}, {"cdXMLBind", "bind"},
+	{"cdXMLCalDAVAnyOf", "anyof"}, {"cdXMLCalDAVCalendarFreeBusyReport", "free-busy-query"}, {"cdXMLCalDAVCalendarHomeSet", "calendar-home-set"},
+	{"cdXMLCalDAVCalendarMultiGetReport", "calendar-multiget"}, {"cdXMLCalDAVCalendarQueryReport", "calendar-query"},
+	{"cdXMLCalDAVCalendarSearchReport", "calendar-search"}, {"cdXMLCalDAVInboxURL", "schedule-inbox-URL"}, {"cdXMLCalDAVLimit", "limit"},
+	{"cdXMLCalDAVNResults", "nresults"},
 };
 
 enum {
@@ -497,10 +552,12 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
-		for (int i = 0; i < kClassCount; ++i) {
-			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) { fprintf(stderr, "FAIL class table\n"); ++f; continue; }
-			f += check_class(h, hdr, kExpectedSyms[i] + 14);
+		int classes = 0;
+		for (int i = 0; i < kExpectedCount; ++i) {
+			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;
+			f += check_class(h, hdr, kExpectedSyms[i] + 14); ++classes;
 		}
+		if (classes != kClassCount) { fprintf(stderr, "FAIL class table\n"); ++f; }
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL coredav_test: %d\n", f); return 1; }
 		printf("PASS: coredav_test\n");
