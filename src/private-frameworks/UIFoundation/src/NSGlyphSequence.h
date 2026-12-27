@@ -15,6 +15,8 @@
 
  You should have received a copy of the GNU General Public License
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
 
 // Characters that one glyph, or a few glyphs placed by CoreText, stand for together: an emoji sequence. As NSLayoutManager
 // does on macOS 26.7.3 (black-box), glyph indexes stay character indexes; the first character has the glyph, the others

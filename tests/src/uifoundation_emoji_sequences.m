@@ -15,6 +15,7 @@
 
  You should have received a copy of the GNU General Public License
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
 
 
 // Emoji sequences in NSLayoutManager. The expected values are those observed on macOS 26.7.3 (black-box): glyph indexes
