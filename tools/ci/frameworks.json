@@ -340,7 +340,7 @@
   "pfw-MailCore": {"dirs": ["src/private-frameworks/MailCore"], "deps": ["gui-cluster", "pfw-EmailFoundation"]},
   "pfw-MailService": {"dirs": ["src/private-frameworks/MailService"], "deps": []},
   "pfw-MailSupport": {"dirs": ["src/private-frameworks/MailSupport"], "deps": []},
-  "pfw-MailUI": {"dirs": ["src/private-frameworks/MailUI"], "deps": ["gui-cluster", "pfw-MailSupport", "pfw-OnBoardingKit"]},
+  "pfw-MailUI": {"dirs": ["src/private-frameworks/MailUI"], "deps": ["fw-CoreLocation", "gui-cluster", "pfw-EmailCore", "pfw-EmailFoundation", "pfw-MailSupport", "pfw-OnBoardingKit"]},
   "pfw-MediaRemote": {"dirs": ["src/private-frameworks/MediaRemote"], "deps": ["pfw-MediaServices", "pfw-ProtocolBuffer"]},
   "pfw-VectorKit": {"dirs": ["src/private-frameworks/VectorKit"], "deps": ["gui-cluster"]},
   "pfw-iTunesCloud": {"dirs": ["src/private-frameworks/iTunesCloud"], "deps": ["pfw-ProtocolBuffer"]},

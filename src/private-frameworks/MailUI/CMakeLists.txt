@@ -43,3 +43,29 @@ target_include_directories(MailUI PRIVATE
 	"${CMAKE_SOURCE_DIR}/src/private-frameworks/MailSupport/include"
 	"${CMAKE_SOURCE_DIR}/src/private-frameworks/OnBoardingKit/include"
 )
+
+# The Swift API is part of the framework, as on macOS. It takes SwiftUI views and AppIntents types.
+if (TARGET swiftSwiftUI AND TARGET swiftAppIntents AND TARGET swiftCoreLocation)
+	set(DARLING_SWIFT_STDLIB_MODULES "${DARLING_SWIFT_SOURCE_DIR}/stdlib-modules")
+	# What importing the module SwiftUI needs; set where SwiftUI is built.
+	get_directory_property(swiftui_flags DIRECTORY "${DARLING_SWIFT_SOURCE_DIR}" DEFINITION osui_swiftui_test_flags)
+	add_darling_swift_object(MailUI
+		SOURCES
+			swift/Query.swift
+			swift/Text.swift
+		MODULES SwiftUI AppIntents AppKit CoreLocation Foundation os
+		MODULE_SUBDIR MailUI
+		FLAGS -enable-library-evolution -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
+			-Xcc "-fmodule-map-file=${CMAKE_CURRENT_SOURCE_DIR}/swift/shims/module.modulemap" ${swiftui_flags})
+	target_sources(MailUI PRIVATE ${MailUI_OBJECT})
+	set_property(TARGET MailUI APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\"")
+	target_link_libraries(MailUI PRIVATE
+		"${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib" "${DARLING_SWIFT_SOURCE_DIR}/libswift_Concurrency.dylib"
+		CoreGraphics CoreLocation CoreSpotlight EmailCore EmailFoundation)
+	# By file: the targets would also link the libraries that they link themselves.
+	foreach (module IN ITEMS Foundation ObjectiveC UniformTypeIdentifiers os CoreLocation AppKit SwiftUI AppIntents)
+		target_link_libraries(MailUI PRIVATE "$<TARGET_FILE:swift${module}>")
+		add_dependencies(MailUI swift${module})
+	endforeach()
+endif()
