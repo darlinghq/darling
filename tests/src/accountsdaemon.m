@@ -34,6 +34,15 @@ static const char *const kTail = "/AccountsDaemon.framework/Versions/A/AccountsD
 static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 / 1.0.0 */
 
 static const char *const kExpectedSyms[] = {
+	"_ACAccountSyncClientID", "_ACAccountSyncDataclassKeychainExtension", "_ACAccountSyncDevices", "_ACAccountSyncHostnameKeychainExtension",
+	"_ACAccountSyncKeychainExtension", "_ACAccountSyncMailClassKey", "_ACAccountSyncMailProtocolKey", "_ACAccountSyncModificationDate",
+	"_ACAccountSyncQualifiedUsername", "_ACDAccountSyncAccountIsSyncable", "_ACDAccountSyncDevices", "_ACDAccountSyncEnabled",
+	"_ACDAccountSyncMarkAccountCreated", "_ACDAccountSyncMarkAccountDeleted", "_ACDAccountSyncRemoveTombstones", "_ACDLogAccessRequest",
+	"_ACDPersistentAccountTypeCredentialProtectionPolicy", "_ACDPersistentAccountTypeCredentialType", "_ACDPersistentAccountTypeDisplayName",
+	"_ACDPersistentAccountTypeSupportedDataclasses", "_ACDPersistentAccountTypeSupportsAuthentication",
+	"_ACDPersistentAccountTypeSupportsMultipleAccounts", "_ACDPersistentAccountTypeSyncableDataclasses", "_ACDPersistentAccountTypeVisibility",
+	"_ACDStringFromChangeType", "_ACDisableAccountSync", "_ACErrorAccountSyncDomain", "_ACOneTimeMigrateAccountSync", "_ACOneTimeSMTPFixAccountSync",
+	"_CopyAccountNamesEnabledForDataType", "_CopyExternalSourcesEnabledForDataType", "_GetTetheredSyncingDisabledForDataType",
 	"_OBJC_CLASS_$_ACDAccessPluginManager", "_OBJC_CLASS_$_ACDAccountCache", "_OBJC_CLASS_$_ACDAccountNotifier", "_OBJC_CLASS_$_ACDAccountStore",
 	"_OBJC_CLASS_$_ACDAccountSync", "_OBJC_CLASS_$_ACDAuthenticationPluginLoader", "_OBJC_CLASS_$_ACDAuthenticationPluginManager",
 	"_OBJC_CLASS_$_ACDClient", "_OBJC_CLASS_$_ACDClientAuthorization", "_OBJC_CLASS_$_ACDClientAuthorizationManager", "_OBJC_CLASS_$_ACDClientProvider",
@@ -54,16 +63,41 @@ static const char *const kExpectedSyms[] = {
 	"_OBJC_METACLASS_$_ACDKeychainManager", "_OBJC_METACLASS_$_ACDLazyArray", "_OBJC_METACLASS_$_ACDOAuthSigner", "_OBJC_METACLASS_$_ACDPreferences",
 	"_OBJC_METACLASS_$_ACDQueueDictionary", "_OBJC_METACLASS_$_ACDServer", "_OBJC_METACLASS_$_ACDTCCUtilities", "_OBJC_METACLASS_$_ACDTestManager",
 	"_OBJC_METACLASS_$_ACDTimeMachineAccountStore", "_OBJC_METACLASS_$_ACDTransientDatabase", "_OBJC_METACLASS_$_ACDUserNotification",
-	"_OBJC_METACLASS_$_ACRemoteDeviceProxy",
+	"_OBJC_METACLASS_$_ACRemoteDeviceProxy", "_SetAccountNameEnabledForDataType", "_SetExternalSourceEnabledForDataType",
+	"_SetTetheredSyncingDisabledForDatatype", "__ACDConnectionLogSystem", "__ACDLogSystem", "_kACDSyncDataTypeBookmarks", "_kACDSyncDataTypeCalendars",
+	"_kACDSyncDataTypeContacts", "_kACDSyncDataTypeMailAccounts", "_kACDSyncDataTypeNotes", "_syncDataTypeForDataclass",
+	"_tetheredSyncSourceTypeForDataType",
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
-	
+	{"ACAccountSyncClientID", "AccountSync"}, {"ACAccountSyncDataclassKeychainExtension", ".dasync"}, {"ACAccountSyncDevices", "devices"},
+	{"ACAccountSyncHostnameKeychainExtension", ".asynchost"}, {"ACAccountSyncKeychainExtension", ".accountsync"}, {"ACAccountSyncMailClassKey", "Class"},
+	{"ACAccountSyncMailProtocolKey", "Protocol"}, {"ACAccountSyncModificationDate", "modificationDate"},
+	{"ACAccountSyncQualifiedUsername", "qualifiedUsername"},
+	{"ACDPersistentAccountTypeCredentialProtectionPolicy", "ACDAccountTypeCredentialProtectionPolicy"},
+	{"ACDPersistentAccountTypeCredentialType", "ACDAccountTypeCredentialType"}, {"ACDPersistentAccountTypeDisplayName", "ACDAccountTypeDisplayName"},
+	{"ACDPersistentAccountTypeSupportedDataclasses", "ACDAccountTypeSupportedDataclasses"},
+	{"ACDPersistentAccountTypeSupportsAuthentication", "ACDAccountTypeSupportsAuthentication"},
+	{"ACDPersistentAccountTypeSupportsMultipleAccounts", "ACDAccountTypeSupportsMultipleAccounts"},
+	{"ACDPersistentAccountTypeSyncableDataclasses", "ACDAccountTypeSyncableDataclasses"},
+	{"ACDPersistentAccountTypeVisibility", "ACDAccountTypeVisibility"}, {"ACDisableAccountSync", "ACDisableAccountSync"},
+	{"ACErrorAccountSyncDomain", "com.apple.accounts.accountsync"}, {"ACOneTimeMigrateAccountSync", "ACOneTimeMigrateAccountSync"},
+	{"ACOneTimeSMTPFixAccountSync", "ACOneTimeSMTPFixAccountSync"}, {"kACDSyncDataTypeBookmarks", "Bookmarks"}, {"kACDSyncDataTypeCalendars", "Calendars"},
+	{"kACDSyncDataTypeContacts", "Contacts"}, {"kACDSyncDataTypeMailAccounts", "Mail Accounts"}, {"kACDSyncDataTypeNotes", "Notes"},
+};
+
+static const char *const kFunctions[] = {
+	"ACDAccountSyncAccountIsSyncable", "ACDAccountSyncDevices", "ACDAccountSyncEnabled", "ACDAccountSyncMarkAccountCreated",
+	"ACDAccountSyncMarkAccountDeleted", "ACDAccountSyncRemoveTombstones", "ACDLogAccessRequest", "ACDStringFromChangeType",
+	"CopyAccountNamesEnabledForDataType", "CopyExternalSourcesEnabledForDataType", "GetTetheredSyncingDisabledForDataType",
+	"SetAccountNameEnabledForDataType", "SetExternalSourceEnabledForDataType", "SetTetheredSyncingDisabledForDatatype", "_ACDConnectionLogSystem",
+	"_ACDLogSystem", "syncDataTypeForDataclass", "tetheredSyncSourceTypeForDataType",
 };
 
 enum {
 	kExpectedCount = (int)(sizeof(kExpectedSyms) / sizeof(kExpectedSyms[0])),
 	kStringCount = (int)(sizeof(kExpectedStrings) / sizeof(kExpectedStrings[0])),
+	kFunctionCount = (int)(sizeof(kFunctions) / sizeof(kFunctions[0])),
 	kClassCount = 34,
 };
 
@@ -354,10 +388,17 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
-		for (int i = 0; i < kClassCount; ++i) {
-			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) { fprintf(stderr, "FAIL class table\n"); ++f; continue; }
-			f += check_class(h, hdr, kExpectedSyms[i] + 14);
+		for (int i = 0; i < kFunctionCount; ++i) {
+			void *(*fn)(void) = (void *(*)(void))dlsym(h, kFunctions[i]);
+			f += check_sym_owner((void *)fn, hdr, kFunctions[i]);
+			if (fn && fn()) { fprintf(stderr, "FAIL %s returned a value\n", kFunctions[i]); ++f; }
 		}
+		int classes = 0;
+		for (int i = 0; i < kExpectedCount; ++i) {
+			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;
+			f += check_class(h, hdr, kExpectedSyms[i] + 14); ++classes;
+		}
+		if (classes != kClassCount) { fprintf(stderr, "FAIL class table\n"); ++f; }
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL accountsdaemon_test: %d\n", f); return 1; }
 		printf("PASS: accountsdaemon_test\n");

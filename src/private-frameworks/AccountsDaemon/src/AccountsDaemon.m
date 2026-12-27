@@ -9,6 +9,55 @@
 #error "AccountsDaemon.m must be compiled with MRC (-fno-objc-arc)"
 #endif
 
+ACCOUNTSDAEMON_EXPORT NSString * const ACAccountSyncClientID = @"AccountSync";
+ACCOUNTSDAEMON_EXPORT NSString * const ACAccountSyncDataclassKeychainExtension = @".dasync";
+ACCOUNTSDAEMON_EXPORT NSString * const ACAccountSyncDevices = @"devices";
+ACCOUNTSDAEMON_EXPORT NSString * const ACAccountSyncHostnameKeychainExtension = @".asynchost";
+ACCOUNTSDAEMON_EXPORT NSString * const ACAccountSyncKeychainExtension = @".accountsync";
+ACCOUNTSDAEMON_EXPORT NSString * const ACAccountSyncMailClassKey = @"Class";
+ACCOUNTSDAEMON_EXPORT NSString * const ACAccountSyncMailProtocolKey = @"Protocol";
+ACCOUNTSDAEMON_EXPORT NSString * const ACAccountSyncModificationDate = @"modificationDate";
+ACCOUNTSDAEMON_EXPORT NSString * const ACAccountSyncQualifiedUsername = @"qualifiedUsername";
+ACCOUNTSDAEMON_EXPORT NSString * const ACDPersistentAccountTypeCredentialProtectionPolicy = @"ACDAccountTypeCredentialProtectionPolicy";
+ACCOUNTSDAEMON_EXPORT NSString * const ACDPersistentAccountTypeCredentialType = @"ACDAccountTypeCredentialType";
+ACCOUNTSDAEMON_EXPORT NSString * const ACDPersistentAccountTypeDisplayName = @"ACDAccountTypeDisplayName";
+ACCOUNTSDAEMON_EXPORT NSString * const ACDPersistentAccountTypeSupportedDataclasses = @"ACDAccountTypeSupportedDataclasses";
+ACCOUNTSDAEMON_EXPORT NSString * const ACDPersistentAccountTypeSupportsAuthentication = @"ACDAccountTypeSupportsAuthentication";
+ACCOUNTSDAEMON_EXPORT NSString * const ACDPersistentAccountTypeSupportsMultipleAccounts = @"ACDAccountTypeSupportsMultipleAccounts";
+ACCOUNTSDAEMON_EXPORT NSString * const ACDPersistentAccountTypeSyncableDataclasses = @"ACDAccountTypeSyncableDataclasses";
+ACCOUNTSDAEMON_EXPORT NSString * const ACDPersistentAccountTypeVisibility = @"ACDAccountTypeVisibility";
+ACCOUNTSDAEMON_EXPORT NSString * const ACDisableAccountSync = @"ACDisableAccountSync";
+ACCOUNTSDAEMON_EXPORT NSString * const ACErrorAccountSyncDomain = @"com.apple.accounts.accountsync";
+ACCOUNTSDAEMON_EXPORT NSString * const ACOneTimeMigrateAccountSync = @"ACOneTimeMigrateAccountSync";
+ACCOUNTSDAEMON_EXPORT NSString * const ACOneTimeSMTPFixAccountSync = @"ACOneTimeSMTPFixAccountSync";
+ACCOUNTSDAEMON_EXPORT NSString * const kACDSyncDataTypeBookmarks = @"Bookmarks";
+ACCOUNTSDAEMON_EXPORT NSString * const kACDSyncDataTypeCalendars = @"Calendars";
+ACCOUNTSDAEMON_EXPORT NSString * const kACDSyncDataTypeContacts = @"Contacts";
+ACCOUNTSDAEMON_EXPORT NSString * const kACDSyncDataTypeMailAccounts = @"Mail Accounts";
+ACCOUNTSDAEMON_EXPORT NSString * const kACDSyncDataTypeNotes = @"Notes";
+
+/* GUESS: functions. Rung 4 shows only that they are on executable pages; signatures and results are unknown. */
+#define ACCOUNTSDAEMON_STUB_FN(fn) ACCOUNTSDAEMON_EXPORT void *fn(void) { return NULL; }
+ACCOUNTSDAEMON_STUB_FN(ACDAccountSyncAccountIsSyncable)
+ACCOUNTSDAEMON_STUB_FN(ACDAccountSyncDevices)
+ACCOUNTSDAEMON_STUB_FN(ACDAccountSyncEnabled)
+ACCOUNTSDAEMON_STUB_FN(ACDAccountSyncMarkAccountCreated)
+ACCOUNTSDAEMON_STUB_FN(ACDAccountSyncMarkAccountDeleted)
+ACCOUNTSDAEMON_STUB_FN(ACDAccountSyncRemoveTombstones)
+ACCOUNTSDAEMON_STUB_FN(ACDLogAccessRequest)
+ACCOUNTSDAEMON_STUB_FN(ACDStringFromChangeType)
+ACCOUNTSDAEMON_STUB_FN(CopyAccountNamesEnabledForDataType)
+ACCOUNTSDAEMON_STUB_FN(CopyExternalSourcesEnabledForDataType)
+ACCOUNTSDAEMON_STUB_FN(GetTetheredSyncingDisabledForDataType)
+ACCOUNTSDAEMON_STUB_FN(SetAccountNameEnabledForDataType)
+ACCOUNTSDAEMON_STUB_FN(SetExternalSourceEnabledForDataType)
+ACCOUNTSDAEMON_STUB_FN(SetTetheredSyncingDisabledForDatatype)
+ACCOUNTSDAEMON_STUB_FN(_ACDConnectionLogSystem)
+ACCOUNTSDAEMON_STUB_FN(_ACDLogSystem)
+ACCOUNTSDAEMON_STUB_FN(syncDataTypeForDataclass)
+ACCOUNTSDAEMON_STUB_FN(tetheredSyncSourceTypeForDataType)
+#undef ACCOUNTSDAEMON_STUB_FN
+
 static inline void AccountsDaemonForwardInvocation(id receiver, NSInvocation *invocation)
 {
 	int saved_errno = errno;
