@@ -68,6 +68,9 @@ func lifetimes() async throws {
 	own.start()
 	let after = await errorCode(own)
 	expect(after == -2002, "reading a started query is an error", after as Any)
+	expect(done.wait(timeout: .now() + 5) == .success, "the caller's query completes")
+	// -start copied the handler, so ask the query for the one it holds now.
+	own.completionHandler?(nil)
 	expect(done.wait(timeout: .now() + 5) == .success, "the caller's handler stays")
 
 	let cancelled = SlowQuery(queryString: "*", queryContext: nil)
