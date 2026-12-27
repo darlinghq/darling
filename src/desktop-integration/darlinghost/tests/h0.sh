@@ -1,12 +1,14 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
-# H0 proof: provider wire tests, dh-run and host-side client cases.
+# H0 proof: provider wire tests, dh-run, host-side client cases (both hosts) and native arm64 guest cases (arm64 host only).
 # Usage: h0.sh [--host arm64|x86_64] [--quick] [--asan]   --quick: stress batches of 100 instead of 1000; --asan: host tools under ASan
 # Prints one line per case (ok, or FAIL name: got, want), keeps going after a failure, and exits 1 if any case failed or the number of
 # cases run is not the expected one. A missing prerequisite is a FAIL naming the variable to set.
+#   DH_TEST_DYLD       the prebuilt dyld (default build-macos/dyld/out/dyld)
+#   DH_TEST_LIBSYSTEM  the private libSystem.B.dylib (default build-macos/libsystem/libSystem.B.dylib)
 # Each run builds into a fresh build-macos/darlinghost/run-* directory; old ones are left alone.
 set -uo pipefail
-EXPECT_COMMON=142 # provider 85, dh-run 20, host-side 37
+EXPECT_COMMON=142 # provider 85, dh-run 20, host-side 37; the native guest section adds 42
 D="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; MLDR="$REPO/src/startup/mldr/macos"; LS="$MLDR/libsystem"; MS="$MLDR/machsrv"
 . "$MLDR/host/host_arch.sh"
 ARCH=$HOST_ARCH; BATCH=1000; SAN=()
@@ -110,8 +112,50 @@ echo "== host-side client (DH_HOST_SIDE build)"
 for c in resolve resolve-nopv resolve-big resolve-x resolve-noname died rights pingfull mode stall; do
 	H0_LOG="$RUN/host-$c.log" bound 150 "$RUN/out-host-$c" "$B/h0_host_client" "$B/dh-provider" $c 2> "$RUN/host-$c.log"; rc=$?; relay "host-client $c" $rc < "$RUN/out-host-$c"
 done
+echo "== native arm64 guest"
+case "$ARCH" in
+arm64)
+	DYLD="${DH_TEST_DYLD:-$REPO/build-macos/dyld/out/dyld}"; LSDYLIB="${DH_TEST_LIBSYSTEM:-$REPO/build-macos/libsystem/libSystem.B.dylib}"
+	[ -x "$DYLD" ] || fail "DH_TEST_DYLD: no dyld at $DYLD, set DH_TEST_DYLD"
+	[ -f "$LSDYLIB" ] || fail "DH_TEST_LIBSYSTEM: no libSystem.B.dylib at $LSDYLIB, set DH_TEST_LIBSYSTEM"
+	if [ -x "$DYLD" ] && [ -f "$LSDYLIB" ] && build guestlib "$D/tools/build_client.sh" guest "$RUN/guestlib"; then
+		SDK="$(xcrun --sdk macosx --show-sdk-path)"; RES="$(clang -print-resource-dir)/include"; R="$RUN/root"; mkdir -p "$R/usr/lib" "$R/app"
+		cp "$LSDYLIB" "$R/usr/lib/libSystem.B.dylib"; cp "$RUN/guestlib/libdarlinghost.dylib" "$R/usr/lib/"; cp "$DYLD" "$RUN/dyld"; codesign -s - -f "$RUN/dyld" 2> /dev/null
+		LCF=(-arch "$ARCH" -O2 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$MLDR/..")
+		ok=1; for f in macho_map gmem; do clang "${LCF[@]}" -c "$MLDR/$f.c" -o "$RUN/$f.o" || ok=0; done
+		clang "${LCF[@]}" -c "$MLDR/dyld-port/launch.c" -o "$RUN/launch.o" || ok=0
+		clang -arch "$ARCH" -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$RUN"/{macho_map,gmem,launch}.o -o "$RUN/launch" && codesign -s - -f "$RUN/launch" 2> /dev/null || ok=0
+		for c in 1 2 3 4 6; do
+			clang -arch arm64 -mmacosx-version-min=11.0 -O2 -DCASE=$c -Wall -Wextra -Wno-unused -Werror -fno-stack-protector -ffreestanding -fno-builtin -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -I"$D/include" -c "$D/tests/h0_guest.c" -o "$RUN/g$c.o" || ok=0 # arch-lint: guest
+			clang -arch arm64 -mmacosx-version-min=11.0 -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$LS" -lSystem -L"$RUN/guestlib" -ldarlinghost "$RUN/g$c.o" -o "$R/app/g$c" && codesign -s - -f "$R/app/g$c" 2> /dev/null || ok=0 # arch-lint: guest
+		done
+		[ $ok = 1 ] || fail "build guests (launch or the guest programs)"
+	fi
+	export H0_NCALLS=$(($(grep -c '^int32_t dh_' "$D/include/darlinghost.h") - 2))
+	LG=("$RUN/launch" --root "$R" "$RUN/dyld")
+	guest() { bound 90 "$RUN/out-guest" "$@" 2>> "$RUN/guest.log"; relay "guest" $? < "$RUN/out-guest"; }
+	gen() { local name=$1 want=$2 flags=$3 mode=$4; shift 4; H0_NAME="$name" H0_WANT=$want H0_FLAGS=$flags H0_MODE=$mode guest "$@" "${LG[@]}" "$R/app/g2"; }
+	guest "${DR[@]}" -- "${LG[@]}" "$R/app/g1"
+	guest "${DR[@]}" -- "${LG[@]}" "$R/app/g3"
+	gen "no DH_PROVIDER_PIDVERSION" -9 0 "" "${DR[@]}" -- $E -u DH_PROVIDER_PIDVERSION
+	gen "garbage DH_PROVIDER_PIDVERSION" -9 0 "" "${DR[@]}" -- $E DH_PROVIDER_PIDVERSION=abc
+	gen "DH_PROVIDER_PIDVERSION of another process" -9 0 "" "${DR[@]}" -- $E DH_PROVIDER_PIDVERSION=4294967295
+	gen "real DH_PROVIDER_PIDVERSION plus 2^32" -9 0 "" "${DR[@]}" -- /bin/sh -c 'DH_PROVIDER_PIDVERSION=$((DH_PROVIDER_PIDVERSION + 4294967296)); export DH_PROVIDER_PIDVERSION; exec "$@"' sh
+	gen "real DH_PROVIDER_PIDVERSION followed by x" -9 0 "" "${DR[@]}" -- /bin/sh -c 'DH_PROVIDER_PIDVERSION=${DH_PROVIDER_PIDVERSION}x; export DH_PROVIDER_PIDVERSION; exec "$@"' sh
+	gen "offscreen provider, flags 0 refused" -9 0 "" "${DR[@]}" --offscreen -- 
+	gen "offscreen provider, DH_OFFSCREEN accepted" 0 1 2 "${DR[@]}" --offscreen --
+	gen "test provider reached through SERVICE and MODE" 0 0 3 "${DR[@]}" --test --
+	gen "test provider not reached by a production lookup" -9 0 "" "${DR[@]}" --test -- $E -u DH_PROVIDER_MODE
+	gen "DH_TEST to a production provider refused" -1 2 "" "${DR[@]}" --
+	gen "DH_TEST from a process that is not the driver refused" -1 2 "" "${DR[@]}" --test --
+	H0_NAME="DH_TEST from the named driver accepted" H0_WANT=0 H0_FLAGS=2 guest "$B/dh-run" --test --driver "${LG[@]}" "$R/app/g2" -- --provider "$B/dh-provider" -- /bin/sh -c "while pgrep -f '$R/[a]pp/g2' > /dev/null; do $RUN/sleeper 0.2; done" # the guest outlives the driver, a process of its own
+	for c in 4 6; do guest "$B/h0_host_client" "$B/dh-provider" guest "${LG[@]}" "$R/app/g$c"; done
+	H0_NAME="no provider running" H0_WANT=-9 H0_FLAGS=0 guest "$B/h0_host_client" "$B/dh-provider" guest-noprov "${LG[@]}" "$R/app/g2"
+	;;
+*) echo "n/a on $ARCH: native arm64 guests need an arm64 host (no emulated arm64 core yet)" ;;
+esac
 if [ ${#SAN[@]} -gt 0 ]; then check "asan: no report in any provider, dh-run, host-client or guest log" "$(cat "$RUN"/provider-*.log "$RUN"/err-* "$RUN"/host-*.log "$RUN"/guest.log 2> /dev/null | grep -c AddressSanitizer)" 0; fi
-want=$EXPECT_COMMON
+case "$ARCH" in arm64) want=$((EXPECT_COMMON + 42)) ;; *) want=$EXPECT_COMMON ;; esac
 [ ${#SAN[@]} -gt 0 ] && want=$((want + 1))
 echo "== $n cases run (expected $want), $bad failed"
 [ "$n" -eq "$want" ] || { echo "FAIL case count: ran $n, expected $want"; bad=$((bad + 1)); }
