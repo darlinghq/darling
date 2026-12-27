@@ -752,6 +752,61 @@ static void test_faults(m68k_ctx* ctx)
 #endif
 }
 
+// A STOP that begins with T1 set is followed by a trace exception, which ends the stopped state (M68000 Family Programmer's
+// Reference Manual, STOP, whose text swaps the names: by its figure 1-8, T1 = 1 and T0 = 0 is what traces every
+// instruction). The exception stacks the SR that the STOP loaded and the address after it. T1 in the operand
+// alone traces nothing: the CPU stays stopped. The frame has 6 bytes on a 68000, 8 on a 68010 (format 0), and 12 on the later
+// models (format 2), with the address of the STOP.
+static void test_stop_trace(uint32_t model, uint32_t frame)
+{
+	static const struct { const char* name; uint16_t before, operand; int traced; } cases[] = {
+		{ "T1 before, not after", 0xA000, 0x2300, 1 },
+		{ "T1 before and after", 0xA000, 0xA300, 1 },
+		{ "T1 before, and the operand leaves supervisor mode", 0xA000, 0x0000, 1 },
+		{ "T1 only in the operand", 0x2000, 0xA300, 0 },
+		{ "no T1", 0x2000, 0x2300, 0 },
+	};
+	m68k_ctx* ctx = create(model);
+	char what[160];
+	if (!ctx)
+		return;
+	PUT(HANDLER, 0x7AFF, JMPL, HI(STUB(0)), LO(STUB(0)));   // MOVEQ #-1,D5; JMP stub 0
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+	{
+		wr32(LOWMEM + 0x24, HANDLER);   // vector 9, trace
+		PUT(CODE, 0x4E72, cases[i].operand, 0x7C01, JMPL, HI(STUB(0)), LO(STUB(0)));   // STOP; MOVEQ #1,D6; JMP stub 0
+		memset(G(STACK_A - 16), 0xEE, 16);
+		regs_init(REGS_A, CODE, STACK_A, 0);
+		wr16(REGS_A + 68, cases[i].before);
+		wr32(REGS_A + 72, STACK_B);   // usp
+		const uint32_t ev = m68k_run(ctx, REGS_A, 100);   // a CPU that neither stops nor goes on ends too
+		int ok = d(REGS_A, 6) == 0;   // the instruction after the STOP never runs
+		if (cases[i].traced)
+			ok = ok && ev == M68K_EVENT(M68K_EVENT_RETURN, 0) && d(REGS_A, 5) == 0xFFFFFFFFu && ssp(REGS_A) == STACK_A - frame
+				&& rd16(STACK_A - frame) == cases[i].operand && rd32(STACK_A - frame + 2) == CODE + 4
+				&& (frame < 8 || rd16(STACK_A - frame + 6) == (frame == 12 ? 0x2024 : 0x0024))
+				&& (frame < 12 || rd32(STACK_A - frame + 8) == CODE)
+				&& rd16(REGS_A + 68) == ((cases[i].operand & 0x0700) | 0x2008);   // T1 off, supervisor; N is the handler's MOVEQ
+		else
+			ok = ok && ev == M68K_EVENT(M68K_EVENT_HALT, 1) && d(REGS_A, 5) == 0 && pc(REGS_A) == CODE + 4
+				&& ssp(REGS_A) == STACK_A && rd16(REGS_A + 68) == cases[i].operand;
+		snprintf(what, sizeof(what), "model %u, STOP and trace: %s", model, cases[i].name);
+		check(ok, what);
+		if (!cases[i].traced || !(cases[i].operand & 0x2000))
+			continue;
+		wr32(LOWMEM + 0x24, HANDLER + 0x100);
+		PUT(HANDLER + 0x100, 0x5287, 0x4E73);   // ADDQ.L #1,D7; RTE
+		regs_init(REGS_A, CODE, STACK_A, 0);
+		wr16(REGS_A + 68, cases[i].before);
+		// the handler returns to the instruction after the STOP; with T1 in the operand that one and the JMP are traced too
+		snprintf(what, sizeof(what), "model %u, STOP and trace: %s, and the handler returns", model, cases[i].name);
+		check(m68k_run(ctx, REGS_A, 100) == M68K_EVENT(M68K_EVENT_RETURN, 0) && d(REGS_A, 6) == 1
+			&& d(REGS_A, 7) == (cases[i].operand & 0x8000 ? 3 : 1) && ssp(REGS_A) == STACK_A
+			&& rd16(REGS_A + 68) == cases[i].operand, what);
+	}
+	m68k_destroy(ctx);
+}
+
 // 24-bit addressing on a 68030 (m68k_set_address_bits): the high byte of an address is ignored by loads, stores and
 // instruction fetches, as on a 68000. Without it the same store goes to the address as it is.
 static void test_address_bits(void)
@@ -1149,6 +1204,11 @@ int main(void)
 	test_vector_4(M68K_MODEL_68030, 8);
 	test_vector_4(M68K_MODEL_68LC040, 8);
 	test_vector_4(M68K_MODEL_68040, 8);
+
+	test_stop_trace(M68K_MODEL_68000, 6);
+	test_stop_trace(M68K_MODEL_68010, 8);
+	for (uint32_t model = M68K_MODEL_68020; model <= M68K_MODEL_68040; model++)
+		test_stop_trace(model, 12);
 
 	// the last engine is gone: the handlers are the ones from before
 	struct sigaction now;

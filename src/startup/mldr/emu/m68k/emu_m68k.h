@@ -142,7 +142,8 @@ M68K_STATIC_ASSERT(sizeof(struct m68k_regs) == 192);
 // The instruction budget of m68k_run is used up
 #define M68K_EVENT_POLL 3U
 // The CPU executed STOP, and nothing can wake it: there is nothing to run until the caller changes the registers. The
-// argument is 1 (other values are reserved).
+// argument is 1 (other values are reserved). A STOP that began with T1 set is no HALT: the guest's trace exception
+// follows it, unless the budget ends at the STOP.
 #define M68K_EVENT_HALT 4U
 // A host fault in a memory access of the guest ended the run: an address that is not mapped, or not readable or writable
 // (a SIGSEGV or SIGBUS of the host). The argument is the size of the access (1, 2 or 4) with M68K_FAULT_WRITE for a

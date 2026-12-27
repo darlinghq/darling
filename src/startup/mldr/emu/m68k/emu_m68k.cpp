@@ -792,7 +792,8 @@ uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 	{
 		if (!m_left)
 			m_event = M68K_EVENT(M68K_EVENT_POLL, 0);
-		else if (isStopped())
+		// a trace exception that is due after the STOP ends the stopped state: execute() takes it
+		else if (isStopped() && !(flags & moira::State::TRACE_EXC))
 			m_event = M68K_EVENT(M68K_EVENT_HALT, 1);
 		else if (!RunCompiled())
 			Step();
