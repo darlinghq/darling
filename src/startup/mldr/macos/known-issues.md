@@ -54,6 +54,13 @@
 - `vm_remap` always returns KERN_FAILURE. `abort_with_reason` and `abort_with_payload` print the reason and abort; there is no crash reporter.
 - `backtrace` stops at a null, misaligned or non-ascending frame pointer, or one at or above the thread's stack top; code built without frame pointers ends the walk early. A thread whose stack top is unknown (not in the thread table) gets its first frame only.
 
+# Known issues: the dyld calls objc4 makes (`libsystem/libsystem_dyld_objc.c`)
+
+- There is no shared cache: `_dyld_get_objc_selector` returns NULL, `_dyld_for_each_objc_class` and `_dyld_for_each_objc_protocol` never call their block, `_dyld_get_shared_cache_range` returns NULL with length 0 and `dyld_shared_cache_some_image_overridden` is false.
+- `dyld_program_sdk_at_least` knows two os-version sets, `dyld_fall_2018_os_versions` and `dyld_fall_2020_os_versions` (the ones objc4 asks about); another set prints a message and exits 72. A program with no build-version load command, or one for another platform than the asked one, answers false.
+- `dyld_get_program_sdk_version` and `dyld_get_active_platform` are not exported: objc4 does not call them, and the G3 symbol audit lists only CoreFoundation, Foundation and AppKit as callers (the ICU and libxml2 sources were not available to check). They come with the task that needs them.
+- A second `_dyld_objc_notify_register` replaces the callbacks, does not announce images again with mapped (dyld2 remembers which it announced) and sends init again to every image that is already initialised.
+
 # Known issues: locale and directories (`libsystem/libc/glue/misc.c`, `glue/dirent.c`)
 
 - `setlocale` knows only "C" and "POSIX", and keeps one flag for all categories: setting LC_CTYPE to "POSIX" makes every category (and every query) answer "POSIX". "" means "C" (the environment's locale is not consulted), "C.UTF-8" and every other name return NULL, where the host accepts an installed locale. No locale data exists, so `localeconv`, `strcoll` and the ctype tables stay "C".
