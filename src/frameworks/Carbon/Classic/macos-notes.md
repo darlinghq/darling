@@ -50,6 +50,9 @@ All four remaining `tests/ppc-cfm/` files that used Linux-only `MAP_FIXED_NOREPL
 - `check_pkg3` `Status` check: `src/frameworks/Carbon/LaunchCFMApp/cfm_classic_calls.c:video_driver_pb` needs `env->guest` translation instead of raw `(uint8_t *)(uintptr_t)pb`.
 - `check_m68k_call` / `check_m68k_imports`: `src/external/moira` is an empty directory (0 entries) in this worktree, and `emu_m68k.cpp` (`libdarling-m68k`) plus `cfm_m68k.c` still assume `host == guest` below 4 GiB (no `guest_base` hook yet).
 - `pefrun.c`: `darling-dolphin-ppc` (`PEF_RUN_DOLPHIN_DIR`) is not checked out on this machine.
+- `pefrun.c` in a window (Linux with the window forced on): `pef_run`, the three `pef_classic_tb` tests and their four mutants crash.
+  Two places use a guest address as a host pointer: `run_fixture.c` hands one to `cfm_callable_proc`, which reads it in
+  `cfm_upp_static_descriptor_vector`, and `video_driver_pb` casts `pb` (see `check_pkg3` above). Linux at base 0 is not affected.
 
 ## `cfm_resfork` and `cfm_memfrag` on macOS
 
