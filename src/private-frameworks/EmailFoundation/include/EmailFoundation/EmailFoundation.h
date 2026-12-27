@@ -257,6 +257,15 @@ EMAILFOUNDATION_EXPORT @interface _EFSamplingObservable : EFObservable @end
 - (void)performWhileLocked:(void (^)(id object))block;
 @end
 
+@interface EFScheduler (Queues)
++ (EFScheduler *)mainThreadScheduler;
++ (EFScheduler *)globalAsyncScheduler;
++ (EFScheduler *)dispatchQueueSchedulerWithQueue:(dispatch_queue_t)queue;
++ (EFScheduler *)serialDispatchQueueSchedulerWithName:(NSString *)name qualityOfService:(NSQualityOfService)qualityOfService;
+- (void)performBlock:(dispatch_block_t)block;
+- (void)performSyncBlock:(dispatch_block_t)block;
+@end
+
 @interface EFDevice (Current)
 + (EFDevice *)currentDevice;
 - (BOOL)isInternal;

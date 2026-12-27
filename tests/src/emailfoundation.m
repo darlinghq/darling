@@ -557,6 +557,40 @@ static int check_locked(void)
 	return f;
 }
 
+static int check_schedulers(void)
+{
+	Class cls = NSClassFromString(@"EFScheduler");
+	dispatch_queue_t queue = dispatch_queue_create("test", DISPATCH_QUEUE_SERIAL);
+	static char key;
+	dispatch_queue_set_specific(queue, &key, &key, NULL);
+	__block int f = 0;
+	__block BOOL ran = NO;
+	[[cls mainThreadScheduler] performSyncBlock:^{ ran = NSThread.isMainThread; }];
+	if (!ran) { fprintf(stderr, "FAIL sync on the main thread\n"); ++f; }
+	ran = NO;
+	[[cls dispatchQueueSchedulerWithQueue:queue] performSyncBlock:^{ ran = dispatch_get_specific(&key) == &key; }];
+	if (!ran) { fprintf(stderr, "FAIL sync on a queue\n"); ++f; }
+	dispatch_group_t group = dispatch_group_create();
+	NSMutableArray *order = [NSMutableArray array];
+	EFScheduler *serial = [cls serialDispatchQueueSchedulerWithName:@"serial" qualityOfService:NSQualityOfServiceUtility];
+	EFScheduler *plain = [cls serialDispatchQueueSchedulerWithName:nil qualityOfService:NSQualityOfServiceDefault];
+	for (int i = 0; i < 50; ++i) { dispatch_group_enter(group); [serial performBlock:^{ [order addObject:@(i)]; dispatch_group_leave(group); }]; }
+	for (EFScheduler *scheduler in @[plain ?: (id)@"", [cls globalAsyncScheduler] ?: (id)@""]) {
+		if (![scheduler isKindOfClass:cls]) { fprintf(stderr, "FAIL no scheduler\n"); ++f; continue; }
+		dispatch_group_enter(group);
+		[scheduler performBlock:^{ if (NSThread.isMainThread) abort(); dispatch_group_leave(group); }];
+	}
+	if (dispatch_group_wait(group, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC))) { fprintf(stderr, "FAIL blocks did not run\n"); ++f; }
+	for (int i = 0; i < 50; ++i) if ((int)order.count != 50 || [order[i] intValue] != i) { fprintf(stderr, "FAIL order of a serial scheduler\n"); ++f; break; }
+	ran = NO;
+	[[cls mainThreadScheduler] performBlock:^{ ran = NSThread.isMainThread; }];
+	if (ran) { fprintf(stderr, "FAIL block on the main thread ran at once\n"); ++f; }
+	for (int i = 0; i < 100 && !ran; ++i) [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+	if (!ran) { fprintf(stderr, "FAIL block on the main thread\n"); ++f; }
+	dispatch_release(group); dispatch_release(queue);
+	return f;
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -619,6 +653,7 @@ int main(void)
 		if (!error.ef_match(@"a", 3) || error.ef_match(@"a", 4) || error.ef_match(@"b", 3)) { fprintf(stderr, "FAIL ef_match\n"); ++f; }
 		f += check_observing();
 		f += check_locked();
+		f += check_schedulers();
 		EFDevice *device = [NSClassFromString(@"EFDevice") currentDevice];
 		if (!device || device != [NSClassFromString(@"EFDevice") currentDevice] || device.isInternal || !device.isRunningNative) { fprintf(stderr, "FAIL device\n"); ++f; }
 		int classes = 0;

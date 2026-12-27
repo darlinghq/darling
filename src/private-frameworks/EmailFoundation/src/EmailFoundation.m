@@ -312,6 +312,33 @@ EMAILFOUNDATION_FWD_CLASS(_EFSamplingObservable)
 @end
 
 // GUESS: PROVENANCE.md says why.
+@implementation EFScheduler (Queues)
++ (EFScheduler *)dispatchQueueSchedulerWithQueue:(dispatch_queue_t)queue
+{
+	EFScheduler *scheduler = [[self new] autorelease];
+	objc_setAssociatedObject(scheduler, @selector(performBlock:), queue, OBJC_ASSOCIATION_RETAIN);
+	return scheduler;
+}
++ (EFScheduler *)mainThreadScheduler { return [self dispatchQueueSchedulerWithQueue:dispatch_get_main_queue()]; }
++ (EFScheduler *)globalAsyncScheduler { return [self dispatchQueueSchedulerWithQueue:dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0)]; }
++ (EFScheduler *)serialDispatchQueueSchedulerWithName:(NSString *)name qualityOfService:(NSQualityOfService)qualityOfService
+{
+	qos_class_t qos = qualityOfService == NSQualityOfServiceDefault ? QOS_CLASS_DEFAULT : (qos_class_t)qualityOfService; // the other values are the same
+	dispatch_queue_t queue = dispatch_queue_create(name.UTF8String, dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, qos, 0));
+	EFScheduler *scheduler = [self dispatchQueueSchedulerWithQueue:queue];
+	dispatch_release(queue);
+	return scheduler;
+}
+- (void)performBlock:(dispatch_block_t)block { dispatch_async(objc_getAssociatedObject(self, @selector(performBlock:)), block); }
+- (void)performSyncBlock:(dispatch_block_t)block
+{
+	dispatch_queue_t queue = objc_getAssociatedObject(self, @selector(performBlock:));
+	if (queue == dispatch_get_main_queue() && NSThread.isMainThread) block();
+	else dispatch_sync(queue, block);
+}
+@end
+
+// GUESS: PROVENANCE.md says why.
 @implementation EFDevice (Current)
 + (EFDevice *)currentDevice
 {
