@@ -1,0 +1,18 @@
+# JetEngine.framework provenance
+
+Without Swift the framework is a load-only image. With Swift it has the Swift module `JetEngine` (`swift/`), a part of the names that the App Store imports.
+
+| Fact | Source |
+|---|---|
+| The exported names, the kind of every type, argument and result types | The App Store's import list, demangled |
+| `TaskScheduler` is not class-bound; `Promise` has one type parameter without requirements | Probe on a hosted macOS 26 runner: the runtime asked for the types by name (runs 52181769277, 52182978911) |
+| `BaseObjectGraph.inject` and `injectIfAvailable` are exported under names that place them in an extension of `_JetEngine_SwiftUI` | The App Store's import list; here ld64 `-alias_list` (`swift/aliases.txt`) |
+| A graph never changes, `adding` returns a new one and a later registration wins | GUESS from the names |
+| `inject` of a type that nothing registered stops the program with the type's name; `injectIfAvailable` and `optional` return nil | GUESS; there is no value to return |
+| `current` is an empty process-wide graph | GUESS; no imported name replaces it |
+| The first `resolve` or `reject` of a `Promise` wins; callbacks run once, on the scheduler given | GUESS |
+| `OpaqueMetatype` compares and hashes by type and describes itself as the type | GUESS |
+
+Declarations that the imported signatures force and that have no imported name: the protocol `TaskScheduler` with `schedule(_:)` (our own requirement), the protocol `Injectable` with `associatedtype MemberObjectGraph: BaseObjectGraph` (the constraint is a GUESS), and an internal designated initializer of `BaseObjectGraph`. `Promise` does not conform to `Future`: the App Store imports no name of it.
+
+Tests: `tests/jetengine.swift`, run on a hosted Mac against this module built there.
