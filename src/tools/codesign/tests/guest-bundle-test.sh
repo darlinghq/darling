@@ -300,9 +300,24 @@ expect_fail "directory with a dot" "not signed at all" codesign -f -s - "$P"
 # requests that are refused
 expect_fail "no matching identity" "no matching signing identity" codesign -s org.darling.codesign.tests.MissingIdentity "$N"
 expect_fail "keychain with ad-hoc identity" "requires a certificate identity" codesign --keychain "$WORK/unused.keychain" -s - "$N"
-expect_fail "hardened runtime" "not supported" codesign -f -o runtime -s - "$N"
 expect_fail "--deep when signing" "not supported" codesign -f --deep -s - "$N"
 expect_fail "signing option when verifying" "only goes with signing" codesign -v -f "$N"
+
+# Signing with a code flag runs /usr/bin/codesign_allocate, which looks for the tool in the developer directory. In a
+# prefix without developer tools that search fails, so point it at the copy that comes with Darling. (CODESIGN_ALLOCATE
+# does not help: a helper named there has to carry Apple's signature.)
+if ! xcrun --find codesign_allocate > /dev/null 2>&1; then
+	export DEVELOPER_DIR=/Library/Developer/DarlingCLT
+fi
+# a bundle of its own: the outer one has been tampered with, and has universal nested code
+H=$WORK/Flags.app
+mkdir -p "$H/Contents/MacOS"
+cp "$FIXTURES/unsigned" "$H/Contents/MacOS/host"
+plist "$H/Contents" host org.test.flags
+expect_ok "signs with the hardened runtime flag" codesign -f -o runtime -s - "$H"
+codesign -d -v "$H" 2> "$WORK/out.txt"
+grep -q "flags=0x10002(" "$WORK/out.txt" && pass "the flag is displayed" || fail "the flag is not displayed: $(grep flags= "$WORK/out.txt")"
+expect_ok "the bundle signed with the flag verifies" codesign -v "$H"
 
 echo "$failures failures"
 [ "$failures" -eq 0 ]
