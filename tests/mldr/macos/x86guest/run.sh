@@ -95,7 +95,7 @@ run "$G/unalign" "$OUT/ua.bin"
 echo "  ok: the JIT's atomic stores and loads that fault on a misaligned address are emulated; the guest reads back every value"
 
 echo "== translated code the guest replaces, rewrites or takes away: the new bytes must run, not the old translation"
-for v in A B E; do # A: MAP_FIXED of a file, B: rewrite while RW then PROT_READ, E: the same on two pages, code in page 2
+for v in A B E G H; do # A: MAP_FIXED of a file, B: rewrite while RW then PROT_READ, E: the same on two pages, code in page 2, G: store into a RW page, H: read() into it
 	run "$G/stale" $v "$OUT/stale.bin"
 	[ "$rc" = 12 ] || fail "stale $v: rc=$rc (11 means the old translation ran): $(tail -2 "$OUT/o.err")"
 done
@@ -103,7 +103,7 @@ for v in C F; do # the page is gone (munmap, mprotect NONE): calling it must fau
 	run "$G/stale" $v
 	[ "$rc" = 70 ] || fail "stale $v: rc=$rc (11 means the old translation ran): $(tail -2 "$OUT/o.err")"
 done
-echo "  ok: stale A, B, E run the new code; C and F fault"
+echo "  ok: stale A, B, E, G, H run the new code; C and F fault"
 
 echo "== BSD calls: libsystem_bsd.c on this libSystem vs the same source on the arm64 host libSystem (stdout, status)"
 bsd_scratch() { rm -rf "$1"; mkdir -p "$1"; (cd "$1" && pwd -P); }

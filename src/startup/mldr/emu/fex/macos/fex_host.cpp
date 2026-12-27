@@ -1394,6 +1394,19 @@ public:
   FEXCore::HLE::ExecutableRangeInfo QueryGuestExecutableRange(FEXCore::Core::InternalThreadState*, uint64_t) override {
     return {0, g_win_size, true};
   }
+  // Pages the guest can write get their instructions checked before they run: a store, a read() or a host write
+  // changes them with no map or protect call to hook. FEX calls InvalidateGuestCodeRange from running JIT code
+  // (no code-invalidation lock held there), from MonoBackpatcherWrite after it released the mutex, and from
+  // RemoveCustomIREntrypoint (unused here) holding only the custom-IR mutex; none holds the mutex fex_invalidate takes.
+  void InvalidateGuestCodeRange(FEXCore::Core::InternalThreadState*, uint64_t Start, uint64_t Length) override { fex_invalidate(Start, Length); }
+  bool NeedsCodeValidation(uint64_t Start, uint64_t Length) override {
+    if (!g_macho) return false;
+    for (uint64_t p = Start & ~(GMEM_PAGE - 1); p < Start + Length; p += GMEM_PAGE) {
+      const long q = in_window(p, 1) ? gmem_query(reinterpret_cast<uint64_t>(g_win) + p) : 0;
+      if (q > 0 && (q & GMEM_PROT_WRITE)) return true;
+    }
+    return false;
+  }
   bool CanReadGuestCode(uint64_t Start, uint64_t Length) override {
     if (!g_macho) return true;
     if (!Length) return in_window(Start, 0);

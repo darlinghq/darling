@@ -3,11 +3,19 @@
 - 4K-over-16K page protection enforcement (`gmem_set_strict(1)`, `fex_mem_emu.h`, `GuardedCodeViews`, `CanReadGuestCode`, `GuestMemAccess`) is now wired for Mach-O `x86_64` and `i386` guests (`tests/mldr/macos/x86guest/prot4k_run.sh`). Flat non-Mach-O test images still bypass `gmem`, split-lock cross-thread atomicity stays single-threaded, and x86_64 `GuestBase` address masking / sandboxing remains open (`PROVENANCE.md`).
 - Misaligned locked operations that split a cache line use FEX's dual CAS (`StrictInProcessSplitLocks` is not set), which is not
   atomic across threads. See PROVENANCE.md. The harness runs a single guest thread, so nothing observes it.
-- x86_64 and i386: translated code stays stale when the bytes change without a map, unmap or protect call. Reproducers give 11
-  here, where new code gives 12: `stale G` (a store into code on a page that stays RW) and `stale H` (read() into it), which
-  only the ppc suite runs; and `stale_known MODE FILE`, built like `stale.c` and run by no suite: `S` writes through a second
-  MAP_SHARED mapping of the file, `F` does the same with clflush and cpuid, `P` uses pwrite on the mapped file. ppc runs G and
-  H correctly, because Dolphin verifies every block at entry; S, F and P were not run there.
+- x86_64 and i386: a block on a page the guest can write is verified against its bytes at every entry (`NeedsCodeValidation`), so
+  a store or read() into it is seen (`stale G`, `stale H`). Translated code still goes stale when the page is not writable through
+  its own mapping: `stale_known MODE FILE`, built like `stale.c` and run by no suite, gives 11 where macOS gives 12 for `S` (a
+  store through a second MAP_SHARED mapping of the file), `F` (the same with clflush and cpuid) and `P` (pwrite to the mapped
+  file). ppc runs G and H correctly because Dolphin verifies every block at entry; S, F and P were not run there.
+- Cost of that check: it reads the code through gmem. When the guest has mapped all four 4K pages of the code's 16K host page, a
+  one-block loop run 200000 times takes 0.01 s of CPU on RW code, as on RX. When only some are mapped, strict mode leaves the host
+  page PROT_NONE and every load of the check is emulated: the same loop takes 2.6 to 4.3 s of CPU on x86_64 and on i386 (13 to 22 us
+  per entry; 0.01 s before the check). Code on RW pages that shares its 16K host page with unmapped pages (a small JIT arena, packed
+  code in a data segment) is slow here. i386 `__IMPORT` stubs would be too, but `macho_map.c` refuses every segment that is both
+  writable and executable; when it learns to load them, bind eagerly and then make `__IMPORT` read-only.
+- x86_64 and i386: a branch compiled while its target page is unmapped keeps faulting after mmap or vm_allocate maps code there
+  (status 70, macOS runs it), because a map into free space does not call the invalidate hook.
 - `stale_known X`: an RX page changed to PROT_READ and then called runs, where macOS faults (status 70 wanted, 11 seen). FEX runs
   non-executable pages and gmem never passes X to the host.
 - ppc: an mprotect NONE of a 4K page inside a readable 16K host page does not fault on a call (gmem union mode). x86_64 and i386

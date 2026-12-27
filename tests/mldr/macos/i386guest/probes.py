@@ -150,6 +150,9 @@ M = _nums() + _st32() + [
  ("harness: only the first page invalidated", "host", "  g_ctx->InvalidateCodeBuffersCodeRange(lo, hi - lo);\n  g_ctx->InvalidateThreadCachedCodeRange(g_thread, lo, hi - lo);", "  g_ctx->InvalidateCodeBuffersCodeRange(lo, GMEM_PAGE);\n  g_ctx->InvalidateThreadCachedCodeRange(g_thread, lo, GMEM_PAGE);"),
  ("harness: invalidate hook not installed", "host", "  g_sys.invalidate = fex_invalidate;\n", ""),
  ("harness: vm_deallocate not invalidated", "host", "  guest_sys_invalidate(&g_sys, args[1], rlen);\n", ""),
+ # code on writable pages (stale.c G and H)
+ ("harness: writable pages not validated", "host", "      if (q > 0 && (q & GMEM_PROT_WRITE)) return true;\n", ""),
+ ("harness: validation failure does not drop the translation", "host", "override { fex_invalidate(Start, Length); }", "override {}"),
 ]
 
 def run(edits, out):

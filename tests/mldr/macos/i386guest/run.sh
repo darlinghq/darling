@@ -125,7 +125,7 @@ run "$G/ptrs"
 echo "  ok: pointers after 0x40-class and 0xb0-class opcodes are right"
 
 echo "== translated code the guest replaces, rewrites or takes away: the new bytes must run, not the old translation"
-for v in A B E; do # A: MAP_FIXED of a file, B: rewrite while RW then PROT_READ, E: the same on two pages, code in page 2
+for v in A B E G H; do # A: MAP_FIXED of a file, B: rewrite while RW then PROT_READ, E: the same on two pages, code in page 2, G: store into a RW page, H: read() into it
 	run "$G/stale" $v "$OUT/stale.bin"
 	[ "$rc" = 12 ] || fail "stale $v: rc=$rc (11 means the old translation ran): $(tail -2 "$OUT/o.err")"
 done
@@ -133,7 +133,7 @@ for v in C D F; do # the page is gone (munmap, vm_deallocate, mprotect NONE): ca
 	run "$G/stale" $v
 	[ "$rc" = 70 ] || fail "stale $v: rc=$rc (11 means the old translation ran): $(tail -2 "$OUT/o.err")"
 done
-echo "  ok: stale A, B, E run the new code; C and D and F fault"
+echo "  ok: stale A, B, E, G, H run the new code; C and D and F fault"
 
 echo "== BSD calls: libsystem_bsd.c (-DNARROW) on this libSystem vs the same source on the arm64 host libSystem (stdout, status)"
 bsd_scratch() { rm -rf "$1"; mkdir -p "$1"; (cd "$1" && pwd -P); }

@@ -161,6 +161,9 @@ M = _nums() + [
  ("harness: only the first page invalidated", "host", "  g_ctx->InvalidateCodeBuffersCodeRange(lo, hi - lo);\n  g_ctx->InvalidateThreadCachedCodeRange(g_thread, lo, hi - lo);", "  g_ctx->InvalidateCodeBuffersCodeRange(lo, GMEM_PAGE);\n  g_ctx->InvalidateThreadCachedCodeRange(g_thread, lo, GMEM_PAGE);"),
  ("harness: invalidate hook not installed", "host", "  g_sys.invalidate = fex_invalidate;\n", ""),
  ("harness: cwd /dev/fd not checked for a bare name", "gsys", "\tif (full[0] != '/' && realpath(\".\", res) && is_dev_fd_path(res)) return true;\n", ""),
+ # code on writable pages (stale.c G and H)
+ ("harness: writable pages not validated", "host", "      if (q > 0 && (q & GMEM_PROT_WRITE)) return true;\n", ""),
+ ("harness: validation failure does not drop the translation", "host", "override { fex_invalidate(Start, Length); }", "override {}"),
 ]
 
 def run(edits, out):
