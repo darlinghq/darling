@@ -36,6 +36,15 @@ public protocol OpensIntent: IntentResult {
 public protocol ProvidesDialog: IntentResult where Self.Dialog == IntentDialog {
 }
 
+/// Whether the system shows that the result opens another intent.
+// The type, this case and the factory that takes it are not in the public SDK; the names are those Notes imports.
+// GUESS: what the hint means, and the versions.
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+public enum OpensIntentHint: Sendable {
+    /// It is not shown.
+    case disable
+}
+
 @available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
 extension IntentResultContainer: ReturnsValue, OpensIntent {
 }
@@ -67,6 +76,14 @@ extension IntentResult {
     // The forms of macOS 13 name the type of the intent in the result, those of macOS 15.2 do not. A call that fits both
     // takes the newer one, as in the applications whose imported names are known. All of them keep the intent only for
     // whoever performs the intent, and leave opensIntent nil, as macOS does.
+
+    /// A result with a value and an intent to open, and a hint about showing that.
+    // There is no system interface, so the hint changes nothing.
+    public static func result<Value, OpensAppIntent>(value: Value, opensIntent: OpensAppIntent, hint: OpensIntentHint)
+        -> Self where Self == IntentResultContainer<Value, Never, Never, Never>, Value: _IntentValue,
+                      OpensAppIntent: AppIntent {
+        IntentResultContainer(value: value, nextIntent: opensIntent)
+    }
 
     /// A result with an intent to open.
     @_disfavoredOverload

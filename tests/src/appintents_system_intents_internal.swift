@@ -1,7 +1,8 @@
 // Copyright (C) 2026 Darling Developers
 //
 // AppIntents: what is known only from the names that applications import: the intents that create, close, file,
-// favorite and change a setting. For Darling only: Apple's public SDK refuses to compile this. No display needed.
+// favorite and change a setting, the hint of a result, the components of a representation, and the kind and source of
+// a run. For Darling only: Apple's public SDK refuses to compile this. No display needed.
 import AppIntents
 import Foundation
 
@@ -95,6 +96,16 @@ check(FavoriteOperation.allCases.contains(.add) && FavoriteOperation.allCases.co
 check([ChangeOperation.enable, .disable, .toggle].allSatisfy { ChangeOperation.allCases.contains($0) }, "change operations")
 check(FavoriteOperation(rawValue: FavoriteOperation.add.rawValue) == .add, "a raw value of a favorite operation")
 check(ChangeOperation(rawValue: ChangeOperation.enable.rawValue) == .enable, "a raw value of a change operation")
+
+let hinted: IntentResultContainer<Int, Never, Never, Never> = .result(value: 7, opensIntent: CloseNote(), hint: .disable)
+check(hinted.value == 7 && hinted.dialog == nil, "a value, an intent to open and a hint")
+var parts: DisplayRepresentation.Components = .text
+check(!parts.contains(.image), "the text alone")
+parts.insert(.image)
+check(parts == [.text, .image], "both components")
+func isShortcut(_ kind: IntentSystemContext.Kind?) -> Bool { kind == .userShortcut }
+check(!isShortcut(CloseNote().systemContext.kind), "no kind of run is known")
+check(IntentSystemContext.Source.actionButton != .shortcuts, "the sources")
 
 let sem = DispatchSemaphore(value: 0)
 Task {

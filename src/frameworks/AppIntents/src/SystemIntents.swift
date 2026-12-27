@@ -146,12 +146,25 @@ public protocol ChangeBinarySettingIntent: SystemIntent {
 @available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
 public struct IntentSystemContext {
     /// Where the intent was started.
-    // GUESS: the type is not documented. Its name, this case and the conformance are read from the names that
+    // GUESS: the type is not documented. Its name, these cases and the conformance are read from the names that
     // applications import; macOS may have other cases.
     public enum Source: Equatable, Sendable {
         /// The Shortcuts application.
         case shortcuts
+        /// The Action button.
+        case actionButton
     }
+
+    /// What kind of run it is.
+    // Not in the public SDK; the names are those Notes imports.
+    // GUESS: that userShortcut means a shortcut that a person made.
+    public enum Kind: Equatable, Sendable {
+        /// A shortcut that a person made.
+        case userShortcut
+    }
+
+    /// What kind of run it is, or nil if that is not known.
+    public let kind: Kind?
 
     /// Where the intent was started, or nil if that is not known.
     // GUESS: not documented; the signature is read from the names that applications import.
@@ -165,5 +178,5 @@ public struct IntentSystemContext {
 extension AppIntent {
     /// What the system says about the current run.
     // Nothing in Darling runs intents, so nothing is known about a run.
-    public var systemContext: IntentSystemContext { IntentSystemContext(source: nil, preciseTimestamp: nil) }
+    public var systemContext: IntentSystemContext { IntentSystemContext(kind: nil, source: nil, preciseTimestamp: nil) }
 }
