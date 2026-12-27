@@ -44,9 +44,57 @@ VISIONKITCORE_EXPORT void *VKCDistanceSquared(void), *VKCFlipPoint(void), *VKCNo
 	*vk_transformToImageOrientation(void);
 
 /* The declarations from here to VKC_CLASS follow VisionKitCoreSPI.h in WebKit's published source. */
+typedef int32_t VKImageAnalysisRequestID;
+typedef NSUInteger VKAnalysisTypes;
+
 /* The completion handlers get no image: Darling finds no subject in any image. */
 VISIONKITCORE_EXPORT void vk_cgImageRemoveBackground(CGImageRef image, BOOL cropToFit, void (^completion)(CGImageRef image, CGRect cropRect, NSError *error));
 VISIONKITCORE_EXPORT void vk_cgImageRemoveBackgroundWithDownsizing(CGImageRef image, BOOL canDownsize, BOOL cropToFit, void (^completion)(CGImageRef image, NSError *error));
+
+/* What was found in an image: nothing, as Darling does not recognize text or anything else. */
+VISIONKITCORE_EXPORT @interface VKImageAnalysis : NSObject <NSSecureCoding>
+{
+@private
+	BOOL _hasLines;
+}
+- (BOOL)hasResultsForAnalysisTypes:(VKAnalysisTypes)types;
+@property (nonatomic, readonly) NSArray *allLines;
+@property (nonatomic, readonly) NSArray *textDataDetectors;
+@end
+
+VISIONKITCORE_EXPORT @interface VKCImageAnalysis : VKImageAnalysis
+- (NSAttributedString *)_attributedStringForRange:(NSRange)range;
+@end
+
+VISIONKITCORE_EXPORT @interface VKCImageAnalyzerRequest : NSObject <NSCopying>
+{
+@private
+	CGImageRef _image;
+	NSInteger _orientation;
+	VKAnalysisTypes _types;
+	NSURL *_imageURL;
+	NSURL *_pageURL;
+	NSUInteger _imageSource;
+}
+- (instancetype)initWithCGImage:(CGImageRef)image orientation:(NSInteger)orientation requestType:(VKAnalysisTypes)types;
+@property (nonatomic, copy) NSURL *imageURL;
+@property (nonatomic, copy) NSURL *pageURL;
+@property (nonatomic) NSUInteger imageSource;
+@end
+
+VISIONKITCORE_EXPORT @interface VKCImageAnalyzer : NSObject
+{
+@private
+	dispatch_queue_t _callbackQueue;
+	NSMutableIndexSet *_running; // the numbers of the requests that have not been cancelled
+}
+@property (class, nonatomic, readonly) NSArray *supportedRecognitionLanguages;
+@property (nonatomic, retain) dispatch_queue_t callbackQueue; // nil: the main queue
+- (VKImageAnalysisRequestID)processRequest:(VKCImageAnalyzerRequest *)request progressHandler:(void (^)(double progress))progressHandler
+	completionHandler:(void (^)(VKCImageAnalysis *analysis, NSError *error))completionHandler;
+- (void)cancelAllRequests;
+- (void)cancelRequestID:(VKImageAnalysisRequestID)requestID;
+@end
 
 VISIONKITCORE_EXPORT @interface VKCRemoveBackgroundRequest : NSObject
 {
@@ -64,8 +112,6 @@ VISIONKITCORE_EXPORT @interface VKCRemoveBackgroundRequestHandler : NSObject
 @end
 
 #define VKC_CLASS(Cls, Super) VISIONKITCORE_EXPORT @interface Cls : Super @end
-VKC_CLASS(VKCImageAnalyzer, NSObject) VKC_CLASS(VKCImageAnalyzerRequest, NSObject)
-VKC_CLASS(VKImageAnalysis, NSObject) VKC_CLASS(VKCImageAnalysis, VKImageAnalysis)
 VKC_CLASS(VKCImageAnalysisOverlayView, NSView)
 VKC_CLASS(VKAnalysisExecutionDurations, NSObject) VKC_CLASS(VKAnalyticsEvent, NSObject)
 VKC_CLASS(VKCFormRegion, NSObject)

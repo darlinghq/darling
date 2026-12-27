@@ -50,8 +50,7 @@ VISIONKITCORE_EXPORT void *vk_swapLeftAndRightImageOrientation(void) { return NU
 VISIONKITCORE_EXPORT void *vk_transformFromImageOrientation(void) { return NULL; }
 VISIONKITCORE_EXPORT void *vk_transformToImageOrientation(void) { return NULL; }
 
-VKC_FWD_CLASS(VKCImageAnalysisOverlayView) VKC_FWD_CLASS(VKCImageAnalyzer) VKC_FWD_CLASS(VKCImageAnalyzerRequest)
-VKC_FWD_CLASS(VKImageAnalysis) VKC_FWD_CLASS(VKCImageAnalysis)
+VKC_FWD_CLASS(VKCImageAnalysisOverlayView)
 VKC_FWD_CLASS(VKAnalysisExecutionDurations) VKC_FWD_CLASS(VKAnalyticsEvent) VKC_FWD_CLASS(VKCFormRegion)
 VKC_FWD_CLASS(VKCImageAnalysisTranslation)
 VKC_FWD_CLASS(VKCImageAnalyzerRequestVIConfiguration)
