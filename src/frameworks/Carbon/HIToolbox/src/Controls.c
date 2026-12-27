@@ -2916,7 +2916,10 @@ static void drawButtonLike(ControlRef c, CGContextRef ctx)
 			// Evidence: black-box observation on macOS 26.7.3 (tier 2): a 20 point high button of any width with a title too long for it shows
 			// ink from 9 points inside its left edge to 10 inside its right edge, where HIThemeGetButtonContentBounds gives 12 and 12 (14 and
 			// 11/12 at a height of 21 and 22). Test: test_quirk_push_button_title_cut_outset (tests/src/hitoolbox_push_button_title.c)
-			drawStringCut(ctx, title, label, 0, c, dim ? 0.5 : 0, false, CGRectInset(label, -kPushButtonTitleCutOutset, 0));
+			// white on the blue of an active or pressed default button, as in AppKit
+			bool white = info.adornment == kThemeAdornmentDefault && (info.state == kThemeStateActive || info.state == kThemeStatePressed);
+
+			drawStringCut(ctx, title, label, 0, c, white ? 1 : (dim ? 0.5 : 0), false, CGRectInset(label, -kPushButtonTitleCutOutset, 0));
 		}
 		else
 			drawString(ctx, title, label, (c->cls == kClassCheckBox || c->cls == kClassRadioButton) ? -1 : (c->cls == kClassPopupButton ? -1 : 0), c, dim);

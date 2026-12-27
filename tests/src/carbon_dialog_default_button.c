@@ -75,6 +75,40 @@ static int isAccent(const unsigned char* pixels, size_t width, int x, int y)
 	return p[2] > 150 && p[2] > p[0] + 60;
 }
 
+// The colour half way down the blue of AppKit's default button, or half way down its pressed blue
+static int isBlue(const unsigned char* pixels, size_t width, int x, int y, bool pressed)
+{
+	const unsigned char* p = pixels + ((size_t) y * width + x) * 4;
+	const int want[2][3] = { { 62, 130, 252 }, { 45, 113, 242 } };
+
+	for (int i = 0; i < 3; i++)
+	{
+		if (abs(p[i] - want[pressed][i]) > 9)
+			return 0;
+	}
+	return 1;
+}
+
+// Pixels of the title, in the middle of the button, that pass the test
+static int titlePixels(const unsigned char* pixels, size_t width, int (*test)(const unsigned char*, size_t, int, int))
+{
+	int count = 0;
+
+	for (int y = 44; y < 57; y++)
+	{
+		for (int x = 88; x < 113; x++)
+			count += test(pixels, width, x, y) != 0;
+	}
+	return count;
+}
+
+static int isWhite(const unsigned char* pixels, size_t width, int x, int y)
+{
+	const unsigned char* p = pixels + ((size_t) y * width + x) * 4;
+
+	return p[0] > 225 && p[1] > 225 && p[2] > 225;
+}
+
 static void put16(unsigned char** p, int v) { *(*p)++ = (v >> 8) & 255; *(*p)++ = v & 255; }
 
 // One button, "OK", of the frame 40 (top), 60 (left), 60, 140
@@ -92,6 +126,47 @@ static DialogRef makeDialog(void)
 
 	memcpy(*items, bytes, (size_t) (p - bytes));
 	return NewDialog(NULL, &bounds, "\p", true, plainDBox, (WindowRef) -1, false, 0, items);
+}
+
+// The default button of a Carbon dialog: blue with a white title, pressed darker, and gray with a black title while another
+// window is the active one
+static void checkStates(void)
+{
+	DialogRef dialog = makeDialog(), other;
+	ControlRef button = NULL;
+	size_t width = 0, height = 0;
+	unsigned char* pixels;
+
+	CHECK(dialog != NULL && SetDialogDefaultItem(dialog, 1) == noErr);
+	CHECK(GetDialogItemAsControl(dialog, 1, &button) == noErr);
+	SelectWindow(GetDialogWindow(dialog));
+	DrawDialog(dialog);
+
+#define SHOT() (spin(600), pixels = readPixels(GetDialogWindow(dialog), &width, &height))
+	SHOT();
+	CHECK(pixels && isBlue(pixels, width, 70, 50, false) && titlePixels(pixels, width, isWhite) > 5);
+	free(pixels);
+
+	HiliteControl(button, kControlButtonPart);
+	SHOT();
+	CHECK(pixels && isBlue(pixels, width, 70, 50, true) && titlePixels(pixels, width, isWhite) > 5);
+	free(pixels);
+	HiliteControl(button, 0);
+
+	other = makeDialog();
+	MoveWindow(GetDialogWindow(other), 400, 300, false);
+	SelectWindow(GetDialogWindow(other));
+	SHOT();
+	CHECK(pixels && isLight(pixels, width, 70, 50) && titlePixels(pixels, width, isBlack) > 5);
+	free(pixels);
+
+	SelectWindow(GetDialogWindow(dialog));
+	SHOT();
+	CHECK(pixels && isBlue(pixels, width, 70, 50, false) && titlePixels(pixels, width, isWhite) > 5);
+	free(pixels);
+#undef SHOT
+	DisposeDialog(other);
+	DisposeDialog(dialog);
 }
 
 // What is shown: the outline (round corner, gap to the button), the button in the default look, or a plain button
@@ -134,6 +209,7 @@ int main(void)
 {
 	checkDialog(false, false);
 	checkDialog(false, true);
+	checkStates();
 	void (*setClassic)(Boolean) = (void (*)(Boolean)) dlsym(RTLD_DEFAULT, "_HIDialogsSetClassicProgram");
 
 	CHECK(setClassic != NULL);
