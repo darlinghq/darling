@@ -234,6 +234,19 @@ int main(void) {
                 }
             }
 
+            // The spaces before a word that does not fit keep the width of their own font.
+            NSMutableParagraphStyle *right = styleWith(0, 0, 0);
+            [right setAlignment: NSRightTextAlignment];
+            layOut(@"WWW   WWWW", right);
+            NSFont *large = [NSFont fontWithName: [font fontName] size: [font pointSize] * 4];
+            [storage addAttribute: NSFontAttributeName value: large range: NSMakeRange(6, 4)];
+            [manager glyphRangeForTextContainer: container];
+            expectNear("larger next word", "first line", endOf(0), width - padding);
+            if (lineOf(0).length != 6) {
+                failures++;
+                printf("FAIL larger next word: the first line has %lu letters\n", (unsigned long) lineOf(0).length);
+            }
+
             // A container without a width.
             [container setContainerSize: NSMakeSize(0, 10000)];
             layOut(@"WWW WWW\nWW", styleWith(20, 40, 0));
