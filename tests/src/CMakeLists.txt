@@ -1049,6 +1049,16 @@ if (TARGET AOSUI AND TARGET CallsSearch AND TARGET CharacterPicker AND TARGET Co
 	endforeach()
 endif()
 
+# The names and functions of GeoServices
+if (TARGET GeoServices AND DARLING_ARCHS_64BIT)
+	foreach (test geoservices)
+		darling_guest_test(${test} ARCHS ${DARLING_ARCHS_64BIT})
+		foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+			add_dependencies(${test}_${arch} GeoServices)
+		endforeach()
+	endforeach()
+endif()
+
 # The functions of PhotosFormats
 if (TARGET PhotosFormats AND DARLING_ARCHS_64BIT)
 	darling_guest_test(photosformats_functions ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES UniformTypeIdentifiers)
