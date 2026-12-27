@@ -1,4 +1,5 @@
-// FSMoveObjectSync and FSCopyObjectSync take an HFS name for the new item (as on macOS 26.7.3).
+// FSMoveObjectSync and FSCopyObjectSync: HFS new names, kFSFileOperationOverwrite and an item onto itself
+// (as on macOS 26.7.3), and that nothing is lost when a call refuses or fails.
 #include <CoreServices/CoreServices.h>
 #include <dirent.h>
 #include <stdio.h>
@@ -51,6 +52,17 @@ static void fresh(void)
 	mkdir("D", 0755);
 }
 
+// kind 0: a file holding text; 1: an empty folder; 2: a folder holding one such file, named after the text
+static void item(const char* path, int kind, const char* text)
+{
+	char inner[64];
+	snprintf(inner, sizeof(inner), "%s/%s", path, text);
+	if (kind)
+		mkdir(path, 0755);
+	if (kind != 1)
+		put(kind ? inner : path, text);
+}
+
 // Moves or copies source into dir and checks the status and what is there afterwards (NULL: nothing changed)
 static void expect(int line, int copy, const char* source, const char* dir, const char* name, OptionBits options,
 	OSStatus expected, const char* after)
@@ -95,6 +107,58 @@ int main(void)
 			snprintf(tree, sizeof(tree), "D/ D/%s=src S/ %s", cases[i].made, copy ? "S/item=src " : "");
 			expect(__LINE__, copy, "S/item", "D", cases[i].name, 0, copy ? cases[i].copy : cases[i].move,
 				cases[i].made ? tree : NULL);
+		}
+		// existing targets: a file, an empty folder, a full folder; the source is a file or a folder
+		for (int folder = 0; folder < 2; folder++)
+			for (int target = 0; target < 3; target++)
+			{
+				fresh();
+				item("S/item", folder * 2, "new");
+				item("D/item", target, "old");
+				expect(__LINE__, copy, "S/item", "D", NULL, 0, dupFNErr, NULL);
+				snprintf(tree, sizeof(tree), "D/ %s S/ %s", folder ? "D/item/ D/item/new=new" : "D/item=new",
+					!copy ? "" : folder ? "S/item/ S/item/new=new " : "S/item=new ");
+				expect(__LINE__, copy, "S/item", "D", NULL, kFSFileOperationOverwrite, noErr, tree);
+			}
+		// onto itself, into itself, and a target that contains the source
+		fresh();
+		mkdir("S/item", 0755);
+		mkdir("S/item/item", 0755);
+		expect(__LINE__, copy, "S/item", "S", NULL, kFSFileOperationOverwrite, copy ? dupFNErr : noErr, NULL);
+		expect(__LINE__, copy, "S/item", "S/item", NULL, kFSFileOperationOverwrite, paramErr, NULL);
+		expect(__LINE__, copy, "S/item", "S/item/item", NULL, kFSFileOperationOverwrite, paramErr, NULL);
+		expect(__LINE__, copy, "S/item/item", "S", NULL, kFSFileOperationOverwrite, paramErr, NULL);
+		// another hard link of the source is an existing target like any other
+		fresh();
+		put("S/item", "x");
+		link("S/item", "D/item");
+		expect(__LINE__, copy, "S/item", "D", NULL, 0, dupFNErr, NULL);
+		expect(__LINE__, copy, "S/item", "D", NULL, kFSFileOperationOverwrite, noErr,
+			copy ? "D/ D/item=x S/ S/item=x " : "D/ D/item=x S/ ");
+		// links are replaced or removed, never followed
+		const char* replaced = copy ? "D/ D/item=src S/ S/item=src outside/ outside/keep=k "
+			: "D/ D/item=src S/ outside/ outside/keep=k ";
+		fresh();
+		item("outside", 1, "");
+		put("outside/keep", "k");
+		put("S/item", "src");
+		symlink("../outside", "D/item");
+		expect(__LINE__, copy, "S/item", "D", NULL, kFSFileOperationOverwrite, noErr, replaced);
+		unlink("D/item");
+		mkdir("D/item", 0755);
+		symlink("../../outside", "D/item/link");
+		put("S/item", "src");
+		expect(__LINE__, copy, "S/item", "D", NULL, kFSFileOperationOverwrite, noErr, replaced);
+		symlink("../D/item", "S/link");
+		expect(__LINE__, copy, "S/link", "D", "item", kFSFileOperationOverwrite, paramErr, NULL);
+		// a copy that fails halfway (a FIFO cannot be copied) leaves the old target and nothing else
+		if (copy)
+		{
+			fresh();
+			item("S/item", 2, "a");
+			mkfifo("S/item/b", 0644);
+			put("D/item", "old");
+			expect(__LINE__, copy, "S/item", "D", NULL, kFSFileOperationOverwrite, ioErr, NULL);
 		}
 	}
 	printf("%s\n", failures ? "FAILED" : "PASS");
