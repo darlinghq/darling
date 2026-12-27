@@ -2658,7 +2658,7 @@ if (TARGET harfbuzz_darling)
 	file(GLOB harfbuzz_cases RELATIVE "${harfbuzz_data}/tests" "${harfbuzz_data}/tests/*.tests")
 	# these need backends that are not built
 	list(FILTER harfbuzz_cases EXCLUDE REGEX "^(coretext|directwrite|graphite2|harfbust|kbts|macos)")
-	foreach (arch IN ITEMS x86_64 i386)
+	foreach (arch IN ITEMS x86_64 i386 arm64)
 		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
 			continue()
 		endif()

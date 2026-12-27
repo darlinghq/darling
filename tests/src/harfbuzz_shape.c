@@ -20,13 +20,13 @@
 // Runs the shaping tests that come with HarfBuzz through the copy built into Darling. Usage:
 //     harfbuzz_shape <directory with fonts/ and tests/> <test file name>...
 // A line of a test file is "font;options;code points;expected glyphs"; lines with options are left out, as they are
-// options of HarfBuzz's command line tool.
+// options of HarfBuzz's command line tool. Their number is printed with the result.
 #include <hb.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-static int passed, failed;
+static int passed, failed, skipped;
 
 static void runLine(const char *directory, char *line)
 {
@@ -40,8 +40,12 @@ static void runLine(const char *directory, char *line)
             *line++ = 0;
         }
     }
-    if (fields[0][0] == '#' || fields[1][0] != 0)
+    if (fields[0][0] == '#')
         return;
+    if (fields[1][0] != 0) {
+        skipped++;
+        return;
+    }
     char *hash = strchr(fields[0], '@'); // a checksum of the font
     if (hash != NULL)
         *hash = 0;
@@ -110,6 +114,7 @@ int main(int argc, char **argv)
             runLine(argv[1], line);
         fclose(file);
     }
-    printf("harfbuzz %s: %d passed, %d failed\n", hb_version_string(), passed, failed);
+    printf("harfbuzz %s: %d passed, %d failed, %d cases with command line options not run\n", hb_version_string(), passed, failed,
+           skipped);
     return failed || passed == 0;
 }
