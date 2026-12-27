@@ -219,7 +219,8 @@ static inline void MailUIForwardInvocation(id receiver, NSInvocation *invocation
 	errno = saved_errno;
 }
 
-// The class is asked, not super: NSTokenAttachmentCell gives a void signature for every selector.
+// The class is asked, not super: NSTokenAttachmentCell gives a void signature for every selector until
+// darlinghq/darling-cocotron#2490 is merged.
 #define MAILUI_FWD_CLASS(Cls) \
 	MAILUI_EXPORT @implementation Cls \
 	+ (NSMethodSignature *)methodSignatureForSelector:(SEL)s { \

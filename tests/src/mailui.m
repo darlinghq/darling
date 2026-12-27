@@ -514,10 +514,11 @@ static int check_class(void *h, const void *fbase, const char *name)
 	if (ivc != 0) { fprintf(stderr, "FAIL ivars %s=%u\n", name, ivc); ++f; }
 	f += check_fwd_pipe((id)cls, NSSelectorFromString(@"muiPipeClsDirSel"), 1, name) + check_fwd_pipe((id)cls, NSSelectorFromString(@"muiPipeClsIndSel"), 0, name);
 	f += check_fwd_closed((id)cls, NSSelectorFromString(@"muiClosedClsDirSel"), 1, name) + check_fwd_closed((id)cls, NSSelectorFromString(@"muiClosedClsIndSel"), 0, name);
-	BOOL gui = [cls isSubclassOfClass:[NSResponder class]];
 	id inst = nil;
-	@try { inst = [[cls alloc] init]; } @catch (NSException *e) { fprintf(stderr, "%s init: %s\n", name, [[e name] UTF8String]); }
-	if (!inst && gui) { printf("SKIP instance of %s: init failed (no window server?)\n", name); ++skipped; return f; }
+	@try { inst = [[cls alloc] init]; } @catch (NSException *e) {
+		if ([[e name] isEqual:@"NSWindowServerCommunicationException"]) { printf("SKIP instance of %s: no window server\n", name); ++skipped; return f; }
+		fprintf(stderr, "%s init: %s\n", name, [[e name] UTF8String]);
+	}
 	if (!inst || object_getClass(inst) != cls) { if (inst) [inst release]; fprintf(stderr, "FAIL alloc %s\n", name); return f + 1; }
 	f += check_fwd_pipe(inst, NSSelectorFromString(@"muiPipeInstDirSel"), 1, name) + check_fwd_pipe(inst, NSSelectorFromString(@"muiPipeInstIndSel"), 0, name);
 	f += check_fwd_closed(inst, NSSelectorFromString(@"muiClosedInstDirSel"), 1, name) + check_fwd_closed(inst, NSSelectorFromString(@"muiClosedInstIndSel"), 0, name);

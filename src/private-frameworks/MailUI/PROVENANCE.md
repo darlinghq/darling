@@ -2,6 +2,8 @@
 
 Minimal LP64 Darling forwarding-stub implementation (`version A`, `compatibility_version 1.0.0`, `current_version 1.0.0`). Provides link/load compatibility, 179 `NSString` constants, 13 other symbols, and minimal catch-all forwarding for 63 classes only, not MailUI functionality.
 
+The guest probes below loaded the MailUI of the macOS 26.6.2 (25G83) dyld shared cache in a Darling guest and read exported symbols by name; the superclasses and sizes of the classes come from the Objective-C runtime. They were not repeated on another version of macOS.
+
 | Fact | Rung | Source |
 |---|---|---|
 | Framework name `MailUI` | Rung 5 | The SDK's `MailUI.tbd` |
@@ -15,9 +17,10 @@ Minimal LP64 Darling forwarding-stub implementation (`version A`, `compatibility
 | `MUICGRectFromNSDictionary` returns an empty rectangle | Rung 4 for the page kind, GUESS for the signature (by the name) and the result | Darling guest black-box runtime probe: executable page |
 | Direct superclass `NSObject` of 39 classes; `MSAttachmentInfo` of 1; `MUIMessageListTableCellView` of 1; `MUIResultSuggestion` of 3; `MUIRichMessageCellBase` of 2; `MUISearchAtomSuggestion` of 2; `MUISearchSuggestion` of 3; `NSControl` of 1; `NSMenuItem` of 1; `NSTableCellView` of 1; `NSTableRowView` of 1; `NSTextField` of 1; `NSTokenAttachmentCell` of 1; `NSView` of 3; `NSViewController` of 1; `NSWindowController` of 1; `OBTemplateContainerViewController` of 1 (`include/MailUI/MailUI.h` declares which) | Rung 4 | Darling guest black-box runtime probe (collected in a Darling guest) |
 | Observed LP64 `instanceSize` values (`8` to `1232` bytes across the 63 classes; 51 classes exceed `8` bytes) | Rung 4 | Darling guest black-box runtime probe (reference note only; NOT mimicked or padded in this stub; zero-ivar `8`-byte layout is `GUESS`) |
-| Forwarding-stub behavior: an unknown method is logged and returns zero, and `errno` is kept | Rung 6 / GUESS | Darling repository convention (`<darling-stub-forwarding.h>`) |
+| Forwarding-stub behavior: an unknown method is logged and leaves zero in the integer result register, and `errno` is kept | Rung 6 / GUESS | Darling repository convention (`<darling-stub-forwarding.h>`) |
 
 Zero ivars, properties, protocols, or methods beyond forwarding are fabricated.
 The guest probe saw 6 of the classes conform to `NSCopying`, `NSCoding` or `NSSecureCoding` (`MUIOriginalMessageInfo`, `MUISearchSuggestion`, `MUISearchSuggestionCategory`, `MUITokenAddress`, `MUIWebAttachment`, `MUIWebDocument`); in this stub they do not.
+Results in other places are not set: a floating-point result or an `NSRect` on arm64, which come back in floating-point registers, and a structure returned in memory, such as an `NSRect` on x86_64.
 Internal layout, properties, protocols, methods of all 63 classes, and the meaning of the 13 other symbols remain unknown. The other functions return `NULL`, so a caller that expects a structure or a floating-point result gets an undefined value.
 The stub has the Objective-C and C names that the Mail app imports, not the rest of the `.tbd`. `MFImageGlyphComposePlainText` and `MFImageGlyphComposeRichText` are not in the `.tbd`; their names come from the imports of the app, and the guest had them. The Swift names that Mail imports are not here yet.
