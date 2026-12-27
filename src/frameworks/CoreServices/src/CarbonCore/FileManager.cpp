@@ -2493,6 +2493,38 @@ extern "C" OSStatus FSMoveObjectSync(const FSRef *source, const FSRef *destinati
 	return transferObject(source, destinationDir, moveName, newRef, options, false);
 }
 
+// The same on paths: the caller frees the path of the new item, which is NULL after an error
+static OSStatus transferPath(const char* sourcePath, const char* destDirPath, CFStringRef name, char** targetPath,
+	OptionBits options, bool copy)
+{
+	if (targetPath)
+		*targetPath = nullptr;
+	if (!sourcePath || !destDirPath)
+		return paramErr;
+
+	// "folder/" names the folder, and a link written that way is still the link
+	std::string source = sourcePath, target;
+	while (source.size() > 1 && source.back() == '/')
+		source.pop_back();
+
+	OSStatus err = transferItem(source, destDirPath, name, options, copy, target);
+	if (err == noErr && targetPath)
+		*targetPath = strdup(target.c_str());
+	return err;
+}
+
+extern "C" OSStatus FSPathCopyObjectSync(const char* sourcePath, const char* destDirPath, CFStringRef destName,
+	char** targetPath, OptionBits options)
+{
+	return transferPath(sourcePath, destDirPath, destName, targetPath, options, true);
+}
+
+extern "C" OSStatus FSPathMoveObjectSync(const char* sourcePath, const char* destDirPath, CFStringRef destName,
+	char** targetPath, OptionBits options)
+{
+	return transferPath(sourcePath, destDirPath, destName, targetPath, options, false);
+}
+
 
 // Converts a UTF-16 name as taken by the FS*Unicode calls to UTF-8. These names are HFS names, in which the slash is
 // a character like any other and the colon is not one; the BSD name has the two swapped (bsdNameOfHFSName).

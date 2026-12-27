@@ -1,5 +1,6 @@
-// FSMoveObjectSync and FSCopyObjectSync: HFS new names, kFSFileOperationOverwrite and an item onto itself
-// (as on macOS 26.7.3), and that nothing is lost when a call refuses or fails.
+// FSMoveObjectSync, FSCopyObjectSync and their FSPath variants: HFS new names,
+// kFSFileOperationOverwrite and an item onto itself (as on macOS 26.7.3), and that
+// nothing is lost when a call refuses or fails.
 #include <CoreServices/CoreServices.h>
 #include <dirent.h>
 #include <stdio.h>
@@ -89,6 +90,26 @@ static void expect(int line, int copy, const char* source, const char* dir, cons
 	}
 }
 
+// The path calls: the status, what is there afterwards and the returned path
+static void paths(int copy, const char* name, OSStatus expected, const char* after, const char* made)
+{
+	char* target = NULL;
+	CFStringRef newName = CFStringCreateWithCString(NULL, name, kCFStringEncodingUTF8);
+	fresh();
+	put("S/item", "src");
+	OSStatus err = copy ? FSPathCopyObjectSync("S/item", "D", newName, &target, 0)
+		: FSPathMoveObjectSync("S/item", "D", newName, &target, 0);
+	names[0] = 0;
+	list(".");
+	if (err != expected || strcmp(names, after) != 0 || (made ? !target || strcmp(target, made) != 0 : target != NULL))
+	{
+		printf("FAIL path %s %s: status %d, tree %s, path %s\n", copy ? "copy" : "move", name, (int) err, names,
+			target ? target : "NULL");
+		failures++;
+	}
+	free(target);
+}
+
 int main(void)
 {
 	static const struct { const char* name; OSStatus move, copy; const char* made; } cases[] = {
@@ -161,6 +182,14 @@ int main(void)
 			expect(__LINE__, copy, "S/item", "D", NULL, kFSFileOperationOverwrite, ioErr, NULL);
 		}
 	}
+	paths(0, "a/b", noErr, "D/ D/a:b=src S/ ", "D/a:b");
+	paths(1, "a/b", noErr, "D/ D/a:b=src S/ S/item=src ", "D/a:b");
+	paths(0, "a:b", bdNamErr, "D/ S/ S/item=src ", NULL);
+	paths(1, "a:b", bdNamErr, "D/ S/ S/item=src ", NULL);
+	fresh();
+	put("S/item", "src");
+	if (FSPathMoveObjectSync("S/item", "D", NULL, NULL, 0) != noErr || access("D/item", F_OK) != 0)
+		failures++, puts("FAIL path move with no name and no returned path");
 	printf("%s\n", failures ? "FAILED" : "PASS");
 	return failures != 0;
 }
