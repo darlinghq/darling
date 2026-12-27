@@ -9,11 +9,14 @@
 /*
  DARLING_STUB_CLASS(name) defines a stub class with the superclass NSObject. The class and its objects answer every
  message that NSObject does not have with nil, NO or 0, and log it.
- DARLING_STUB_SUBCLASS(name, parent) defines a subclass, which forwards with the methods of its superclass.
+ DARLING_STUB_CLASS_OF(name, parent) does the same with a superclass that is not a stub.
+ DARLING_STUB_SUBCLASS(name, parent) defines a subclass of a stub class, which forwards with the methods of its superclass.
 */
-#define DARLING_STUB_CLASS(name) \
+#define DARLING_STUB_CLASS(name) DARLING_STUB_CLASS_OF(name, NSObject)
+
+#define DARLING_STUB_CLASS_OF(name, parent) \
 	__attribute__((visibility("default"))) \
-	@interface name : NSObject \
+	@interface name : parent \
 	@end \
 	@implementation name \
 	- (NSMethodSignature *)methodSignatureForSelector:(SEL)selector \
