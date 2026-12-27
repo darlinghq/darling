@@ -3129,7 +3129,7 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
         NSRange fragmentGlyphs;
         NSRect lineUsed =
             [self lineFragmentUsedRectForGlyphAtIndex: range.location effectiveRange: &fragmentGlyphs];
-        CGFloat fontHeight = ceilf([runFont defaultLineHeightForFont]);
+        CGFloat fontHeight = ceilf([self _lineHeightForFont: runFont]);
         // Widen across every fragment of the same line using usedRect (last fragment's
         // lineFragmentRect includes paragraphSpacingBefore/After while usedRect shares origin.y/height).
         NSUInteger glyphCount = [self numberOfGlyphs];
@@ -3171,7 +3171,7 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
                                                          inRange: fragmentChars];
             NSFont *lineFont = [charAttrs objectForKey: NSFontAttributeName];
             if (lineFont != nil) {
-                fontHeight = MAX(fontHeight, ceilf([lineFont defaultLineHeightForFont]));
+                fontHeight = MAX(fontHeight, ceilf([self _lineHeightForFont: lineFont]));
                 ascent = MAX(ascent, NSLineBaselineOffsetForFont(lineFont));
                 descent = MAX(descent, ceil(-[lineFont descender]));
             }
@@ -3637,6 +3637,11 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
 #endif
 
     return [self characterRangeForGlyphRange: result actualGlyphRange: NULL];
+}
+
+// The height of a line of the font in this layout manager. The one that strings are drawn with in AppKit overrides it.
+- (CGFloat) _lineHeightForFont: (NSFont *) font {
+    return [font defaultLineHeightForFont];
 }
 
 - (CGFloat) defaultLineHeightForFont: (NSFont *) font {

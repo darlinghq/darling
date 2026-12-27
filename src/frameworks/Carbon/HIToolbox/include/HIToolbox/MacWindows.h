@@ -416,6 +416,7 @@ OSStatus SetWindowProxyCreatorAndType(WindowRef window, OSType fileCreator, OSTy
 #ifndef __LP64__
 OSStatus SetWindowProxyFSSpec(WindowRef window, const FSSpec* inFile);
 OSStatus GetWindowProxyFSSpec(WindowRef window, FSSpec* outFile);
+OSStatus TrackWindowProxyDrag(WindowRef window, Point startPt);
 #endif
 OSStatus HIWindowSetProxyFSRef(WindowRef window, const FSRef* inRef);
 OSStatus HIWindowGetProxyFSRef(WindowRef window, FSRef* outRef);

@@ -41,7 +41,7 @@ func progress(of reporter: NSProgressReporting) -> Progress {
 
 // The same for Foundation's NSCacheDelegate and NSFilePresenter. OperationQueue adopts NSProgressReporting.
 func foundation(_ delegate: NSCacheDelegate, _ presenter: NSFilePresenter) {
-    NSCache().setDelegate(delegate)
+    NSCache().delegate = delegate
     _ = NSFileCoordinator(filePresenter: presenter)
     _ = OperationQueue().progress
 }

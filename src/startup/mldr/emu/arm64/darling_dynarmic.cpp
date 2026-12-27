@@ -782,6 +782,8 @@ A64::UserConfig darling_emu_arm64_process::config() const
 	config.persist_svc_lo = 0;
 	config.persist_svc_hi = UINT64_MAX;
 	config.check_halt_on_memory_access = true;
+	// A load or store has its offset or index in the host's address; the state at a fault is the same.
+	config.fold_addresses_with_halt_check = true;
 	config.enable_cycle_counting = false;
 	// Returns and other indirect branches continue in translated code through the return stack buffer and the fast
 	// dispatch table. They check the halt word first, so a loop made only of indirect branches still stops for
@@ -792,9 +794,10 @@ A64::UserConfig darling_emu_arm64_process::config() const
 	// ends the block, so a loop stays one block linked to itself.
 	config.max_side_exits = 16;
 	config.side_exits_forward_only = true;
-	// A compare always leaves its flags where the code after the block finds them: guest code need not keep to a calling
-	// convention, so nothing is concluded from how code usually reads them.
-	config.flags_look_ahead = false;
+	// A compare doesn't store its flags where the next block writes them before it reads them. Nothing is assumed about how
+	// guest code uses them. The flags are right in every state that a signal handler or debugger can see, except after a
+	// fault of a load or store between a compare and the next write of flags: there they may be old until that write.
+	config.flags_look_ahead = true;
 	// The guest's NZCV, X0, X1 and X8 stay in host registers from one block to the next instead of being stored to and
 	// loaded from the CPU state at every block edge: compares, arguments and return values (objc_msgSend's receiver
 	// and selector), and the indirect result and syscall number register. Translated code writes them to the state
@@ -1060,6 +1063,7 @@ uint64_t config_hash(const A64::UserConfig& config, uint32_t flags)
 	hash_value(hash, config.define_unpredictable_behaviour);
 	hash_value(hash, config.wall_clock_cntpct);
 	hash_value(hash, config.check_halt_on_memory_access);
+	hash_value(hash, config.fold_addresses_with_halt_check);
 	hash_value(hash, config.check_halt_on_indirect_branch);
 	hash_value(hash, config.max_side_exits);
 	hash_value(hash, config.side_exits_forward_only);

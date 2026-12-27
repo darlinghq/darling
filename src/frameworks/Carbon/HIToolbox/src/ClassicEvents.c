@@ -76,6 +76,13 @@ static void servicePoll(void)
 #define servicePoll() ((void) 0)
 #endif
 
+// For the classic layer's calls that let time pass without looking at the input (Delay): what the program drew is on a
+// Mac's screen at once, so it is shown before the wait.
+void _HIClassicShowDrawing(void)
+{
+	servicePoll();
+}
+
 // The state of the keys: bit n of the map, counted from the lowest bit of the first byte, is set while the key
 // with the virtual key code n is down. The keyboard is read once for all the keys: programs poll this for every
 // frame, and on a slow processor (an emulated one) a question for each of the 128 keys is most of a frame.
@@ -95,6 +102,7 @@ void GetKeys(KeyMap theKeys)
 #include <AE/AEPrivate.h>
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/MixedModeCallable.h>
+#include <HIServices/Processes.h>
 #include <pthread.h>
 #include <stdatomic.h>
 
@@ -442,6 +450,33 @@ Boolean ConvertEventRefToEventRecord(EventRef inEvent, EventRecord* outEvent)
 	return converted;
 }
 
+static void postClassicMouse(EventKind kind, Point where, UInt16 modifiers)
+{
+	EventRef event;
+	UInt32 message = 0;
+
+	if (CreateEvent(NULL, kHIEventClassClassic, kind, 0, kEventAttributeNone, &event) != noErr)
+		return;
+	SetEventParameter(event, kHIParamClassicMessage, typeUInt32, sizeof(message), &message);
+	SetEventParameter(event, kHIParamClassicWhere, typeQDPoint, sizeof(where), &where);
+	SetEventParameter(event, kHIParamClassicModifiers, typeUInt16, sizeof(modifiers), &modifiers);
+	PostEventToQueue(GetMainEventQueue(), event, kEventPriorityStandard);
+	ReleaseEvent(event);
+}
+
+// A close request of the window system that no handler took, for a classic window (see _HIWindowClickGoAway)
+static void postGoAwayClick(EventRef close)
+{
+	WindowRef window = NULL;
+	Point where;
+
+	if (GetEventParameter(close, kEventParamDirectObject, typeWindowRef, NULL, sizeof(window), NULL, &window) != noErr ||
+		!_HIWindowClickGoAway(window, &where))
+		return;
+	postClassicMouse(mouseDown, where, 0);
+	postClassicMouse(mouseUp, where, btnState);
+}
+
 static int classify(EventRef event, EventMask mask)
 {
 	EventRecord record;
@@ -490,6 +525,13 @@ static void aePoll(EventQueueRef queue, void* info)
 		SetEventParameter(event, kEventParamAEEventID, typeType, sizeof(eventID), &eventID);
 		PostEventToQueue(queue, event, kEventPriorityStandard);
 		ReleaseEvent(event);
+		// An application that is opened again comes to the front, whether or not it looks at the event
+		if (eventClass == kCoreEventClass && eventID == kAEReopenApplication)
+		{
+			ProcessSerialNumber current = { 0, kCurrentProcess };
+
+			SetFrontProcess(&current);
+		}
 	}
 }
 
@@ -590,7 +632,9 @@ static Boolean waitNextEvent(EventMask eventMask, EventRecord* theEvent, UInt32 
 			ReleaseEvent(event);
 			return true;
 		}
-		SendEventToEventTarget(event, GetEventDispatcherTarget());
+		if (SendEventToEventTarget(event, GetEventDispatcherTarget()) == eventNotHandledErr &&
+			GetEventClass(event) == kEventClassWindow && GetEventKind(event) == kEventWindowClose)
+			postGoAwayClick(event);
 		ReleaseEvent(event);
 	}
 }

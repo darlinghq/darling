@@ -19,18 +19,11 @@
 #define SMC_STUB_ERR(name) SMC_EXPORT int name(void) { return 1; }
 #define SMC_DATA_ZERO(name) SMC_EXPORT _Alignas(8) const uintptr_t name[4] = { 0 };
 
-/* Group A: connection and key functions (6 symbols; 5 ERR, 1 ZERO). */
-SMC_STUB_ERR(SMCCloseConnection)
-SMC_STUB_ZERO(SMCMakeUInt32Key)
-SMC_STUB_ERR(SMCOpenConnection)
-SMC_STUB_ERR(SMCReadKey)
-SMC_STUB_ERR(SMCReadKeyAsNumeric)
-SMC_STUB_ERR(SMCWriteKey)
-
-/* Group B1: function stubs returning 1 (GUESS error; 32 symbols). */
+/* Function stubs returning 1 (GUESS error; 37 symbols). */
 SMC_STUB_ERR(SMCAEPopulatePlatform)
 SMC_STUB_ERR(SMCAccumGetChannelInfoForKey)
 SMC_STUB_ERR(SMCCloseAppleSMC)
+SMC_STUB_ERR(SMCCloseConnection)
 SMC_STUB_ERR(SMCConvertNumericToBytes)
 SMC_STUB_ERR(SMCGetAccumStatus)
 SMC_STUB_ERR(SMCGetAccumStatusFor)
@@ -39,12 +32,15 @@ SMC_STUB_ERR(SMCGetKeyInfo)
 SMC_STUB_ERR(SMCKextCall)
 SMC_STUB_ERR(SMCOSAccumSampleChannel)
 SMC_STUB_ERR(SMCOpenAppleSMC)
+SMC_STUB_ERR(SMCOpenConnection)
 SMC_STUB_ERR(SMCOpenConnectionWithDefaultService)
 SMC_STUB_ERR(SMCParseBytesForNumeric)
 SMC_STUB_ERR(SMCProgramAccum)
 SMC_STUB_ERR(SMCProgramAccum1Channel)
 SMC_STUB_ERR(SMCProgramAccumDefaults)
 SMC_STUB_ERR(SMCProgramAccumWithoutReset)
+SMC_STUB_ERR(SMCReadKey)
+SMC_STUB_ERR(SMCReadKeyAsNumeric)
 SMC_STUB_ERR(SMCReadKeyAsNumericWithKnownKeyInfo)
 SMC_STUB_ERR(SMCReadKeyWithKnownSize)
 SMC_STUB_ERR(SMCReadPKey)
@@ -58,11 +54,12 @@ SMC_STUB_ERR(SMCSetAccumMode)
 SMC_STUB_ERR(SMCStartAccum)
 SMC_STUB_ERR(SMCStopAccum)
 SMC_STUB_ERR(SMCUnregisterForNotification)
+SMC_STUB_ERR(SMCWriteKey)
 SMC_STUB_ERR(SMCWriteKeyAsNumeric)
 SMC_STUB_ERR(SMCWriteKeyWithKnownSize)
 
 /*
- * Group B2: function stubs returning 0 (GUESS false/NULL/zero; 16 symbols).
+ * Function stubs returning 0 (GUESS false/NULL/zero; 17 symbols).
  * Leading single underscore on _smcNotificationCallback and
  * _unregisterForNotification maps to double-underscore Mach-O exports.
  */
@@ -74,6 +71,7 @@ SMC_STUB_ZERO(SMCAccumIsSupported)
 SMC_STUB_ZERO(SMCCreateAccumProgrammableChannelsDict1ms)
 SMC_STUB_ZERO(SMCCreateAccumProgrammableChannelsDict1sec)
 SMC_STUB_ZERO(SMCGetTypeDescriptionForNumericType)
+SMC_STUB_ZERO(SMCMakeUInt32Key)
 SMC_STUB_ZERO(SMCOSAccumIsSupported)
 SMC_STUB_ZERO(SMCReadBigEndianArrayToUIntMax)
 SMC_STUB_ZERO(SMCReadLittleEndianArrayToUIntMax)
@@ -83,10 +81,10 @@ SMC_STUB_ZERO(_smcNotificationCallback)
 SMC_STUB_ZERO(_unregisterForNotification)
 SMC_STUB_ZERO(getSMCQueue)
 
-/* Group B3: read-only zero-initialized lookup array (GUESS data; 1 symbol). */
+/* Read-only zero-initialized lookup array (GUESS data; 1 symbol). */
 SMC_DATA_ZERO(AccumulatorPlatformStructLookupArray)
 
-/* Group C1: atmam 1ms lookup symbols (GUESS data; 10 symbols). */
+/* atmam 1ms lookup symbols (GUESS data; 10 symbols). */
 SMC_DATA_ZERO(atmamDataAccumLookupSt1ms_K17)
 SMC_DATA_ZERO(atmamDataAccumLookupSt1ms_K19)
 SMC_DATA_ZERO(atmamDataAccumLookupSt1ms_K6)
@@ -98,7 +96,7 @@ SMC_DATA_ZERO(atmamDataAccumLookupSt1ms_k18)
 SMC_DATA_ZERO(atmamDataAccumLookupSt1ms_m87)
 SMC_DATA_ZERO(atmamDataAccumLookupSt1ms_m98)
 
-/* Group C2: atmas 1ms lookup symbols (GUESS data; 33 symbols). */
+/* atmas 1ms lookup symbols (GUESS data; 33 symbols). */
 SMC_DATA_ZERO(atmasDataAccumLookupSt1ms_D1)
 SMC_DATA_ZERO(atmasDataAccumLookupSt1ms_D2)
 SMC_DATA_ZERO(atmasDataAccumLookupSt1ms_D7)
@@ -133,7 +131,7 @@ SMC_DATA_ZERO(atmasDataAccumLookupSt1ms_K90I)
 SMC_DATA_ZERO(atmasDataAccumLookupSt1ms_K91F)
 SMC_DATA_ZERO(atmasDataAccumLookupSt1ms_K92)
 
-/* Group C3: atmas 1sec lookup symbols (GUESS data; 43 symbols). */
+/* atmas 1sec lookup symbols (GUESS data; 43 symbols). */
 SMC_DATA_ZERO(atmasDataAccumLookupSt1sec_D1)
 SMC_DATA_ZERO(atmasDataAccumLookupSt1sec_D2)
 SMC_DATA_ZERO(atmasDataAccumLookupSt1sec_D7)

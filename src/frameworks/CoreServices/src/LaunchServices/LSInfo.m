@@ -534,6 +534,16 @@ OSStatus LSGetApplicationForURL(CFURLRef inURL, LSRolesMask inRoleMask, FSRef *o
 	NSURL* url = (NSURL*) inURL;
 	NSNumber* isDirectory = nil;
 	NSString* type = nil;
+	// A single-file application of the classic system is its own application too (macOS 10.14.4: a file of Finder type
+	// 'APPL' without an extension; tested by tests/launchservices-application-bundle-handler.m).
+	if ([url isFileURL] && _LSIsClassicApplicationURL(inURL))
+	{
+		if (outAppURL)
+			*outAppURL = (CFURLRef) CFRetain(inURL);
+		if (outAppRef)
+			CFURLGetFSRef(inURL, (struct FSRef*) outAppRef);
+		return noErr;
+	}
 	BOOL typedDirectory = [url isFileURL] && [url getResourceValue: &isDirectory forKey: NSURLIsDirectoryKey error: NULL]
 		&& [isDirectory boolValue] && [url getResourceValue: &type forKey: NSURLTypeIdentifierKey error: NULL]
 		&& type != nil;
