@@ -2654,6 +2654,19 @@ if ("x86_64" IN_LIST DARLING_ARCHS)
 endif()
 # vchroot: a rename onto a name that another process is replacing
 darling_guest_test(rename_replaced_target)
+# libsystem_kernel: getattrlist()'s attributes that identify and place an object, dup2() during another thread's open()
+foreach (name IN ITEMS getattrlist-extended-attributes dup2-during-open)
+	foreach (arch IN ITEMS x86_64 i386 arm64)
+		if ("${arch}" IN_LIST DARLING_ARCHS)
+			string(REPLACE "-" "_" target ${name}_${arch})
+			add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_SOURCE_DIR}/src/external/xnu/darling/tests/${name}.c")
+			target_link_libraries(${target} system)
+			add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+			set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+		endif()
+	endforeach()
+endforeach()
+
 
 # System Preferences: panes taller than the screen. The window controller of the application is compiled into the test
 # (its instance variables are declared by their properties, which only the 64-bit runtime allows).
