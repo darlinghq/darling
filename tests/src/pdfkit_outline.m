@@ -76,7 +76,13 @@ static void testReading(void)
     CHECK(root != nil && [doc outlineRoot] == root);
     CHECK([root document] == doc && [root parent] == nil && [root index] == 0);
     CHECK([root numberOfChildren] == 6);
-    CHECK([root childAtIndex:6] == nil);
+    BOOL raised = NO;
+    @try {
+        [root childAtIndex:6];
+    } @catch (NSException *exception) {
+        raised = [[exception name] isEqualToString:NSRangeException];
+    }
+    CHECK(raised && [root isOpen]);
 
     PDFOutline *one = [root childAtIndex:0];
     CHECK([[one label] isEqualToString:@"One"] && [one isOpen]);
@@ -360,8 +366,20 @@ static void testTree(void)
     [c setLabel:text];
     [text appendString:@" two"];
     CHECK([[c label] isEqualToString:@"one"]);
+    // closed without children, whatever was set
     [c setIsOpen:YES];
+    CHECK(![c isOpen]);
+    [c insertChild:makeOutline(@"e") atIndex:0];
     CHECK([c isOpen]);
+    [[c childAtIndex:0] removeFromParent];
+    CHECK(![c isOpen]);
+    raised = NO;
+    @try {
+        [c childAtIndex:0];
+    } @catch (NSException *exception) {
+        raised = [[exception name] isEqualToString:NSRangeException];
+    }
+    CHECK(raised);
 
     PDFDestination *destination = [[[PDFDestination alloc] initWithPage:[doc pageAtIndex:1]
                                                                 atPoint:CGPointMake(1, 2)] autorelease];
@@ -373,8 +391,10 @@ static void testTree(void)
     [c setDestination:nil];
     CHECK([c action] == nil);
 
+    [root setIsOpen:NO];
+    CHECK([root isOpen]);
     [doc setOutlineRoot:nil];
-    CHECK([doc outlineRoot] == nil && [root document] == nil);
+    CHECK([doc outlineRoot] == nil && [root document] == nil && ![root isOpen]);
 
     // a child of the old root, held by nothing else, becomes the root
     PDFOutline *top = [[TestOutline alloc] init];
