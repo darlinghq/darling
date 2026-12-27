@@ -39,8 +39,9 @@ static void label(mach_port_t name, const char* text)
 	name_count++;
 }
 
-// stands for this process's pid in the audit token of a received trailer, which differs between runs
+// stand for this process's pid and pid version in the audit token of a received trailer, which differ between runs
 #define PID_MARK 0x7e50d1d0u
+#define PIDVERSION_MARK 0x7e50d1d1u
 
 static void print_word(uint32_t value)
 {
@@ -55,6 +56,11 @@ static void print_word(uint32_t value)
 	if (value == PID_MARK)
 	{
 		printf(" <pid>");
+		return;
+	}
+	if (value == PIDVERSION_MARK)
+	{
+		printf(" <pidversion>");
 		return;
 	}
 	printf(" %08x", value);
@@ -82,24 +88,32 @@ static uint32_t received_length(const sq_buffer_t* buffer)
 	return length > sizeof(*buffer) ? sizeof(*buffer) : length;
 }
 
+// puts `mark` in place of a word of the buffer that has the expected value
+static void mark_word(sq_buffer_t* buffer, uint32_t offset, uint32_t expected, uint32_t mark)
+{
+	uint32_t value;
+	memcpy(&value, (uint8_t*) buffer + offset, 4);
+	if (value == expected)
+		memcpy((uint8_t*) buffer + offset, &mark, 4);
+}
+
 static void dump_received(const char* what, mach_msg_return_t mr, const sq_buffer_t* buffer)
 {
 	if (mr == MACH_MSG_SUCCESS)
 	{
-		// the audit token's pid (its sixth word, at trailer offset 40) printed symbolically, if it is ours
+		// the audit token's pid and pid version (its sixth and eighth words, at trailer offsets 40 and 48) printed
+		// symbolically, if they are ours
 		sq_buffer_t copy = *buffer;
 		uint32_t length = received_length(buffer);
 		uint32_t offset = buffer->header.msgh_size + 40;
 		const mach_msg_trailer_t* trailer = (const mach_msg_trailer_t*) ((const uint8_t*) buffer + buffer->header.msgh_size);
-		uint32_t pid;
-		if (trailer->msgh_trailer_size >= 44 && offset + 4 <= length)
+		if (trailer->msgh_trailer_size >= 52 && offset + 12 <= length)
 		{
-			memcpy(&pid, (uint8_t*) &copy + offset, 4);
-			if (pid == (uint32_t) getpid())
-			{
-				pid = PID_MARK;
-				memcpy((uint8_t*) &copy + offset, &pid, 4);
-			}
+			audit_token_t own;
+			mach_msg_type_number_t count = TASK_AUDIT_TOKEN_COUNT;
+			SQ_KR(task_info(mach_task_self(), TASK_AUDIT_TOKEN, (task_info_t) &own, &count), "TASK_AUDIT_TOKEN");
+			mark_word(&copy, offset, (uint32_t) getpid(), PID_MARK);
+			mark_word(&copy, offset + 8, own.val[7], PIDVERSION_MARK);
 		}
 		dump(what, mr, &copy, length);
 	}

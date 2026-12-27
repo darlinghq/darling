@@ -21,11 +21,9 @@
 #ifndef _Collaboration_H_
 #define _Collaboration_H_
 
+#import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
 
-#import <Collaboration/NSControlTextEditingDelegate.h>
-#import <Collaboration/NSTableViewDataSource.h>
-#import <Collaboration/NSTableViewDelegate.h>
 #import <Collaboration/CBIdentityAuthority.h>
 #import <Collaboration/CBIdentityPicker.h>
 #import <Collaboration/CBIdentity.h>

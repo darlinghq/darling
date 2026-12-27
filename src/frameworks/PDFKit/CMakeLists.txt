@@ -26,6 +26,7 @@ add_framework(PDFKit
         src/PDFAnnotationFreeText.m
         src/PDFDocumentPrivate.m
         src/PDFDocument.m
+        src/PDFDocumentFind.m
         src/SelectionRectInfo.m
         src/PDFPageLayerEffectPrivate.m
         src/PDFSelectionLayer.m
@@ -61,6 +62,10 @@ add_framework(PDFKit
         src/PDFMarkupStylePickerCell.m
         src/PDFMarkupStylePickerPrivate.m
         src/PDFMarkupStylePicker.m
+        src/PDFViewGeometry.m
+        src/PDFViewMouse.m
+        src/PDFViewSelection.m
+        src/PDFViewScrollView.m
         src/PDFClipView.m
         src/PDFScrollViewPrivate.m
         src/PDFScrollView.m
@@ -68,6 +73,10 @@ add_framework(PDFKit
         src/PDFAnnotationCircle.m
         src/PDFTileSurface.m
         src/TileRenderRequest.m
+        src/PDFTextCMap.m
+        src/PDFTextEncoding.m
+        src/PDFTextFont.m
+        src/PDFPageText.m
         src/PDFTilePoolPrivate.m
         src/PDFTilePool.m
         src/PDFAnnotationStampPrivateVars.m
@@ -192,4 +201,5 @@ add_framework(PDFKit
         Foundation
         CoreGraphics
         AppKit
+        Onyx2D
 )

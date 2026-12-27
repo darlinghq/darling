@@ -129,7 +129,7 @@ void AudioHardwareStreamPAInput::paStreamReadCB(pa_stream* s, size_t length, voi
 			// This->m_dump.flush();
 			// A real HAL ignores the IOProc's result; one failed callback must not
 			// silence the microphone for the rest of the session.
-			This->m_callback(This->m_hw->id(), &now, abl, &input, nullptr, nullptr, This->m_clientData);
+			This->m_callback(This->m_hw->id(), &now, abl, &input, &This->m_noBuffers, &This->m_noTime, This->m_clientData);
 
 			if (!This->m_running) return;
 			This->m_frames += piece / frameBytes;

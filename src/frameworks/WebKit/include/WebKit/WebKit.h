@@ -149,6 +149,7 @@
 #import <WebKit/WKObject.h>
 #import <WebKit/WKOpenPanelParameters.h>
 #import <WebKit/WKObservablePageState.h>
+#import <WebKit/WKPDFConfiguration.h>
 #import <WebKit/WKPreferences.h>
 #import <WebKit/WKPrintingView.h>
 #import <WebKit/WKProcessGroup.h>

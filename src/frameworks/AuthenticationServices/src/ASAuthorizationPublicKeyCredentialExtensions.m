@@ -184,6 +184,12 @@
 
 @implementation ASAuthorizationWebBrowserPublicKeyCredentialManager
 
++ (BOOL)isDeviceConfiguredForPasskeys
+{
+	// There is no passkey provider.
+	return NO;
+}
+
 - (ASAuthorizationWebBrowserPublicKeyCredentialManagerAuthorizationState)authorizationStateForPlatformCredentials
 {
 	return ASAuthorizationWebBrowserPublicKeyCredentialManagerAuthorizationStateDenied;

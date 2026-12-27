@@ -1449,7 +1449,30 @@ GESTURE_CODING(UIScreenEdgePanGestureRecognizer)
 
 #pragma mark - Colours, effects and images
 
+/* Gray and alpha, or RGB and alpha: the count of the components. */
+static int decodeComponents(NSCoder *coder, CGFloat c[4])
+{
+	NSInteger count = [coder decodeIntegerForKey:@"UIColorComponentCount"];
+	CGFloat alpha = [coder containsValueForKey:@"UIAlpha"] ? [coder decodeDoubleForKey:@"UIAlpha"] : 1;
+	if (count == 2 || ([coder containsValueForKey:@"UIWhite"] && ![coder containsValueForKey:@"UIRed"])) {
+		c[0] = [coder decodeDoubleForKey:@"UIWhite"];
+		c[1] = alpha;
+		return 2;
+	}
+	/* The "-Double" keys keep the precision the float ones lose. */
+	c[0] = [coder containsValueForKey:@"UIRed-Double"] ? [coder decodeDoubleForKey:@"UIRed-Double"] : [coder decodeDoubleForKey:@"UIRed"];
+	c[1] = [coder containsValueForKey:@"UIGreen-Double"] ? [coder decodeDoubleForKey:@"UIGreen-Double"] : [coder decodeDoubleForKey:@"UIGreen"];
+	c[2] = [coder containsValueForKey:@"UIBlue-Double"] ? [coder decodeDoubleForKey:@"UIBlue-Double"] : [coder decodeDoubleForKey:@"UIBlue"];
+	c[3] = [coder containsValueForKey:@"UIAlpha-Double"] ? [coder decodeDoubleForKey:@"UIAlpha-Double"] : alpha;
+	return 4;
+}
+
+@interface UIColor (DarlingSystemColorNames)
++ (UIColor *)_darlingSystemColorNamed:(NSString *)name;
+@end
+
 @implementation UIColor (UINibCoding)
++ (BOOL)supportsSecureCoding { return YES; }
 
 /* A named system colour decodes as that colour (dynamic where UIKit's is); a
  * colour of an asset catalog as the catalog's colour (from the nib's bundle,
@@ -1457,7 +1480,7 @@ GESTURE_CODING(UIScreenEdgePanGestureRecognizer)
  * Interface Builder stores with both as a fallback. */
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
-	NSString *catalogName = [coder decodeObjectForKey:@"UIDynamicCatalogName"];
+	NSString *catalogName = [coder decodeObjectOfClass:[NSString class] forKey:@"UIDynamicCatalogName"];
 	if ([catalogName isKindOfClass:[NSString class]]) {
 		NSBundle *bundle = [coder decodeBoolForKey:@"UIDynamicCatalogUseNibBundle"]
 			? [UINibInstantiationContext current].bundle : nil;
@@ -1466,26 +1489,24 @@ GESTURE_CODING(UIScreenEdgePanGestureRecognizer)
 		if (color != nil)
 			return color;
 	}
-	NSString *systemName = [coder decodeObjectForKey:@"UISystemColorName"];
+	NSString *systemName = [coder decodeObjectOfClass:[NSString class] forKey:@"UISystemColorName"];
 	if ([systemName isKindOfClass:[NSString class]]) {
-		SEL selector = NSSelectorFromString(systemName);
-		if ([UIColor respondsToSelector:selector]) {
-			id color = ((id (*)(id, SEL))objc_msgSend)([UIColor class], selector);
-			if ([color isKindOfClass:[UIColor class]])
-				return color;
-		}
+		UIColor *color = [UIColor _darlingSystemColorNamed:systemName];
+		if (color != nil)
+			return color;
 	}
-	NSInteger components = [coder decodeIntegerForKey:@"UIColorComponentCount"];
-	CGFloat alpha = [coder containsValueForKey:@"UIAlpha"] ? [coder decodeDoubleForKey:@"UIAlpha"] : 1;
-	if (components == 2 || ([coder containsValueForKey:@"UIWhite"] && ![coder containsValueForKey:@"UIRed"]))
-		return [self initWithWhite:[coder decodeDoubleForKey:@"UIWhite"] alpha:alpha];
-	/* The "-Double" keys keep the precision the float ones lose. */
-	CGFloat red = [coder containsValueForKey:@"UIRed-Double"] ? [coder decodeDoubleForKey:@"UIRed-Double"] : [coder decodeDoubleForKey:@"UIRed"];
-	CGFloat green = [coder containsValueForKey:@"UIGreen-Double"] ? [coder decodeDoubleForKey:@"UIGreen-Double"] : [coder decodeDoubleForKey:@"UIGreen"];
-	CGFloat blue = [coder containsValueForKey:@"UIBlue-Double"] ? [coder decodeDoubleForKey:@"UIBlue-Double"] : [coder decodeDoubleForKey:@"UIBlue"];
-	if ([coder containsValueForKey:@"UIAlpha-Double"])
-		alpha = [coder decodeDoubleForKey:@"UIAlpha-Double"];
-	return [self initWithRed:red green:green blue:blue alpha:alpha];
+	CGFloat c[4];
+	int count = decodeComponents(coder, c);
+	/* The dark half of a dynamic color; the components are the light one. */
+	UIColor *dark = [coder decodeObjectOfClass:[UIColor class] forKey:@"DarlingDarkColor"];
+	if (dark != nil && object_getClass(dark) == [UIColor class]) {
+		UIColor *light = count == 2 ? [UIColor colorWithWhite:c[0] alpha:c[1]] : [UIColor colorWithRed:c[0] green:c[1] blue:c[2] alpha:c[3]];
+		return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+			return traits.userInterfaceStyle == UIUserInterfaceStyleDark ? dark : light;
+		}];
+	}
+	/* On self: an application's subclass goes on with the result. */
+	return count == 2 ? [self initWithWhite:c[0] alpha:c[1]] : [self initWithRed:c[0] green:c[1] blue:c[2] alpha:c[3]];
 }
 
 - (void)encodeWithCoder:(NSCoder *)coder

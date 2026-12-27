@@ -427,18 +427,45 @@ long Entry2Index(short entry)
 	return Color2Index(&c);
 }
 
+// The color and, where the entry has an index of the device to itself (the explicit and the animated ones), that index for a
+// palette entry of the current port: an explicit entry is whatever the device holds at its number, any other has the color of
+// the palette, whether or not the palette is active (Advanced Color Imaging, "Palette Manager", PmForeColor).
+static Boolean portColor(short entry, RGBColor *color, Boolean *ownIndex)
+{
+	GrafPtr port = NULL;
+	GetPort(&port);
+	PaletteHandle palette = port ? GetPalette((WindowRef) port) : NULL;
+	*ownIndex = false;
+	if (!palette || !*palette || entry < 0 || entry >= (*palette)->pmEntries)
+		return entryColor(entry, color);
+	short usage = (*palette)->pmInfo[entry].ciUsage;
+	*ownIndex = (usage & (pmExplicit | pmAnimated)) != 0;
+	if (usage & pmExplicit)
+		return entryColor(entry, color);
+	*color = (*palette)->pmInfo[entry].ciRGB;
+	return true;
+}
+
 void PmForeColor(short dstEntry)
 {
 	RGBColor c;
-	if (entryColor(dstEntry, &c))
-		RGBForeColor(&c);
+	Boolean ownIndex;
+	if (!portColor(dstEntry, &c, &ownIndex))
+		return;
+	RGBForeColor(&c);
+	if (ownIndex)
+		QDPortUsePaletteIndex(true, dstEntry);
 }
 
 void PmBackColor(short dstEntry)
 {
 	RGBColor c;
-	if (entryColor(dstEntry, &c))
-		RGBBackColor(&c);
+	Boolean ownIndex;
+	if (!portColor(dstEntry, &c, &ownIndex))
+		return;
+	RGBBackColor(&c);
+	if (ownIndex)
+		QDPortUsePaletteIndex(false, dstEntry);
 }
 
 // Not Apple API, and exported on purpose: the Window Manager (HIToolbox) says that a window is gone.

@@ -41,6 +41,7 @@ int main(void)
 	CHECK("MouseMask is all ones and MouseOffset 0, an identity (GUESS C44)", classic_get32(lm + 0x8D6) == 0xFFFFFFFFu && classic_get32(lm + 0x8DA) == 0);
 	CHECK("an unlisted address stays 0", classic_get32(lm + 0x1FFC) == 0);
 	CHECK("MinusOne is the Memory Manager's long constant -1", classic_get32(lm + 0xA06) == 0xFFFFFFFFu);
+	CHECK("OneOne is the long constant $00010001", classic_get32(lm + 0xA02) == 0x00010001u);
 	CHECK("SoundGlue starts as the unavailable sentinel (QUIRK C158)", classic_get32(lm + 0xAE8) == 0xFFFFFFFFu);
 	/* SoundBase is the main sound buffer, in guest memory above low memory, silent; the alternate buffer is 0x5C00 below it (GUESS SD1) */
 	{
@@ -71,6 +72,7 @@ int main(void)
 			&& classic_get32(block + 0x8DA) == 0);
 		CHECK("an unlisted address of it stays 0", classic_get32(block + 0x1FFC) == 0);
 		CHECK("its MinusOne is the Memory Manager's long constant -1", classic_get32(block + 0xA06) == 0xFFFFFFFFu);
+		CHECK("its OneOne is the long constant $00010001", classic_get32(block + 0xA02) == 0x00010001u);
 		CHECK("its SoundGlue is the unavailable sentinel (QUIRK C158)", classic_get32(block + 0xAE8) == 0xFFFFFFFFu);
 		CHECK("SoundBase of a PEF process is set to the main sound buffer", classic_lowmem_set_sound_base(block, 0x00A00000u, &err) == CLASSIC_OK
 			&& classic_get32(block + 0x266) == 0x00A00000u);
