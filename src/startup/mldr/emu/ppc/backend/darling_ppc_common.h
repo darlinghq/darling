@@ -33,6 +33,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <mutex>
 
 #include "Core/PowerPC/CPUContext.h"
@@ -44,6 +45,19 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 namespace darling_ppc_backend
 {
+// The VSCR bits: non-Java mode (denormalized numbers are taken as zero), and saturation
+constexpr u32 VSCR_NON_JAVA = 0x00010000;
+constexpr u32 VSCR_SATURATION = 0x00000001;
+
+// Between the byte order of the guest's memory and the emulator's, which is the reverse
+inline void CopyVectorReversed(void* out, const void* in)
+{
+	u64 half[2];
+	std::memcpy(half, in, sizeof(half));
+	const u64 reversed[2] = {__builtin_bswap64(half[1]), __builtin_bswap64(half[0])};
+	std::memcpy(out, reversed, sizeof(reversed));
+}
+
 inline void ToCpu(const PowerPC::PowerPCState& state, u32 pc, emu_ppc_cpu* cpu)
 {
 	for (int i = 0; i < 32; i++)
@@ -59,6 +73,17 @@ inline void ToCpu(const PowerPC::PowerPCState& state, u32 pc, emu_ppc_cpu* cpu)
 	cpu->fpscr = state.fpscr.Hex;
 	cpu->vrsave = state.spr[256];
 	cpu->tsd_base = state.spr[SPR_SPRG3];
+	if (state.vector_used)
+	{
+		for (int reg = 0; reg < 32; reg++)
+			CopyVectorReversed(cpu->vr[reg], state.vr[reg].bytes);
+		cpu->vscr = state.vscr;
+		cpu->vector_valid = 1;
+	}
+	else
+	{
+		cpu->vector_valid = 0;
+	}
 }
 
 // Returns where execution goes on.
@@ -80,6 +105,19 @@ inline u32 FromCpu(const emu_ppc_cpu& cpu, PowerPC::PowerPCState* state)
 	}
 	state->spr[256] = cpu.vrsave;
 	state->spr[SPR_SPRG3] = cpu.tsd_base;
+	if (cpu.vector_valid)
+	{
+		for (int reg = 0; reg < 32; reg++)
+			CopyVectorReversed(state->vr[reg].bytes, cpu.vr[reg]);
+		state->vscr = cpu.vscr & (VSCR_NON_JAVA | VSCR_SATURATION);
+		state->vector_used = true;
+	}
+	else
+	{
+		// what a thread that has not used AltiVec starts with: non-Java mode
+		state->vscr = VSCR_NON_JAVA;
+		state->vector_used = false;
+	}
 	return cpu.pc;
 }
 

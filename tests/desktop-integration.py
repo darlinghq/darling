@@ -25,6 +25,10 @@ ID = "org.darlinghq.Darling.DiskImageMounter"
 FINDER_ID = "org.darlinghq.Darling.Finder"
 PREFERENCES_ID = "org.darlinghq.Darling.SystemPreferences"
 TYPE = "application/x-apple-diskimage"
+MACINTOSH_TYPE = "application/x-macintosh-disk-image"
+DC42_TYPE = "application/x-diskcopy42-image"
+TYPES = (TYPE, MACINTOSH_TYPE, DC42_TYPE)
+IMAGES = Path(__file__).resolve().parent / "fixtures" / "make-classic-images.py"
 SIZES = (16, 32, 128, 256, 512)
 FREEDESKTOP = Path("/usr/share/mime/packages/freedesktop.org.xml")
 HAVE_MIME = shutil.which("update-mime-database") is not None
@@ -120,7 +124,7 @@ class DesktopIntegration(unittest.TestCase):
                 self.assertEqual(keys.get("Terminal"), "false")
                 self.assertEqual(keys.get("Icon"), icon)
                 self.assertEqual(keys.get("NoDisplay"), "true" if desktop_id == ID else None)
-                self.assertEqual(keys.get("MimeType"), TYPE + ";" if desktop_id == ID else None)
+                self.assertEqual(keys.get("MimeType"), "".join(t + ";" for t in TYPES) if desktop_id == ID else None)
                 self.assertEqual(desktop_exec_args(keys.get("Exec", "")), launcher + operands)
 
     @unittest.skipUnless(HAVE_MIME, "no update-mime-database (shared-mime-info)")
@@ -147,8 +151,40 @@ class DesktopIntegration(unittest.TestCase):
         subprocess.run(["update-desktop-database", str(share / "applications")], check=True)
         env = dict(os.environ, XDG_DATA_HOME=str(share), XDG_DATA_DIRS=str(share), XDG_CONFIG_HOME=str(share / "config"),
                    XDG_CONFIG_DIRS=str(share / "config"))
-        result = subprocess.run(["gio", "mime", TYPE], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        self.assertIn(ID + ".desktop", result.stdout)
+        for mime_type in TYPES:
+            with self.subTest(mime_type=mime_type):
+                result = subprocess.run(["gio", "mime", mime_type], env=env, stdout=subprocess.PIPE,
+                                        stderr=subprocess.STDOUT, text=True)
+                self.assertIn(ID + ".desktop", result.stdout)
+
+    @unittest.skipUnless(HAVE_MIME and FREEDESKTOP.is_file() and shutil.which("gio"),
+                         "no gio or shared-mime-info on this host")
+    def test_classic_images_by_content(self):
+        share = self.scratch_mime(True).parent
+        images = Path(tempfile.mkdtemp(dir=self.dest))
+        subprocess.run([sys.executable, "-I", str(IMAGES), str(images)], check=True)
+        env = dict(os.environ, XDG_DATA_HOME=str(share), XDG_DATA_DIRS=str(share))
+
+        def type_of(name):
+            result = subprocess.run(["gio", "info", "-a", "standard::content-type", str(images / name)], env=env,
+                                    check=True, stdout=subprocess.PIPE, text=True)
+            return result.stdout.split("content-type: ")[1].strip()
+
+        # by content alone: a name no type claims
+        shutil.copy(images / "mfs.dsk", images / "volume")
+        shutil.copy(images / "mfs.dc42", images / "diskcopy")
+        self.assertEqual(type_of("volume"), MACINTOSH_TYPE)
+        self.assertEqual(type_of("diskcopy"), DC42_TYPE)
+        self.assertEqual(type_of("mfs.dc42"), DC42_TYPE)
+        # *.dsk and *.image are not ours: where the host's database names them for another type (a newer
+        # shared-mime-info has *.dsk for Amstrad and Spectrum floppies), that type stays
+        globs = (share / "mime" / "globs2").read_text().splitlines()
+        for name in ("mfs.dsk", "mfs.image"):
+            if not any(line.endswith(":*" + Path(name).suffix) for line in globs):
+                self.assertEqual(type_of(name), MACINTOSH_TYPE, name)
+        # *.img is named for every system's images: the desktop's own type stays, ours is not taken from it
+        for name in ("mfs.img", "pc.img"):
+            self.assertNotIn(type_of(name), TYPES, name)
 
 
 if __name__ == "__main__":

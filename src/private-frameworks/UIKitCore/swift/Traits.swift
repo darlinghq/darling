@@ -102,7 +102,8 @@ extension UITraitCollection {
         let custom = _UITraitValues(copying: _customValues)
         let result: UITraitCollection
         if let builtin = T.self as? _UIBuiltinTrait.Type, let single = builtin.single(value) {
-            result = UITraitCollection(traitsFrom: [self, single])
+            // Merging alone would keep the old value when the new one is unspecified.
+            result = UITraitCollection(traitsFrom: [darlingTraitsWithoutTrait(builtin.objcTrait), single])
         } else {
             result = UITraitCollection(traitsFrom: [self])
             custom.values[ObjectIdentifier(T.self)] = value
@@ -813,6 +814,93 @@ extension UIMutableTraits {
     }
 }
 
+public struct UITraitForceTouchCapability: UITraitDefinition {
+    public static let defaultValue: UIForceTouchCapability = .unknown
+    public static let name: String = "ForceTouchCapability"
+    public static let identifier: String = "UITraitForceTouchCapability"
+    public static let affectsColorAppearance: Bool = false
+    public static let _defaultValueRepresentsUnspecified: Bool = true
+    public static let _isPrivate: Bool = false
+    public typealias Value = UIForceTouchCapability
+}
+
+extension UITraitForceTouchCapability: _UIBuiltinTrait {
+    static var objcTrait: AnyClass { return __UITraitForceTouchCapability.self }
+    static func read(_ traits: UITraitCollection) -> Value { return traits.forceTouchCapability }
+    static func single(_ value: Any) -> UITraitCollection? {
+        return (value as? UIForceTouchCapability).map { UITraitCollection(forceTouchCapability: $0) }
+    }
+}
+
+extension UIMutableTraits {
+    public var forceTouchCapability: UIForceTouchCapability {
+        get { return self[UITraitForceTouchCapability.self] }
+        set { self[UITraitForceTouchCapability.self] = newValue }
+    }
+}
+
+public struct UITraitLegibilityWeight: UITraitDefinition {
+    public static let defaultValue: UILegibilityWeight = .unspecified
+    public static let name: String = "LegibilityWeight"
+    public static let identifier: String = "UITraitLegibilityWeight"
+    public static let affectsColorAppearance: Bool = false
+    public static let _defaultValueRepresentsUnspecified: Bool = true
+    public static let _isPrivate: Bool = false
+    public typealias Value = UILegibilityWeight
+}
+
+extension UITraitLegibilityWeight: _UIBuiltinTrait {
+    static var objcTrait: AnyClass { return __UITraitLegibilityWeight.self }
+    static func read(_ traits: UITraitCollection) -> Value { return traits.legibilityWeight }
+    static func single(_ value: Any) -> UITraitCollection? {
+        return (value as? UILegibilityWeight).map { UITraitCollection(legibilityWeight: $0) }
+    }
+}
+
+extension UIMutableTraits {
+    public var legibilityWeight: UILegibilityWeight {
+        get { return self[UITraitLegibilityWeight.self] }
+        set { self[UITraitLegibilityWeight.self] = newValue }
+    }
+}
+
+public struct UITraitToolbarItemPresentationSize: UITraitDefinition {
+    public static let defaultValue: UINSToolbarItemPresentationSize = .unspecified
+    public static let name: String = "ToolbarItemPresentationSize"
+    public static let identifier: String = "UITraitToolbarItemPresentationSize"
+    public static let affectsColorAppearance: Bool = false
+    public static let _defaultValueRepresentsUnspecified: Bool = true
+    public static let _isPrivate: Bool = false
+    public typealias Value = UINSToolbarItemPresentationSize
+}
+
+extension UITraitToolbarItemPresentationSize: _UIBuiltinTrait {
+    static var objcTrait: AnyClass { return __UITraitToolbarItemPresentationSize.self }
+    static func read(_ traits: UITraitCollection) -> Value { return traits.toolbarItemPresentationSize }
+    static func single(_ value: Any) -> UITraitCollection? {
+        return (value as? UINSToolbarItemPresentationSize).map { UITraitCollection(toolbarItemPresentationSize: $0) }
+    }
+}
+
+extension UIMutableTraits {
+    public var toolbarItemPresentationSize: UINSToolbarItemPresentationSize {
+        get { return self[UITraitToolbarItemPresentationSize.self] }
+        set { self[UITraitToolbarItemPresentationSize.self] = newValue }
+    }
+}
+
+// Not in the public API. BookCore sets it, and nothing in Darling reads it.
+private struct PresentationSemanticContextTrait: UITraitDefinition {
+    static let defaultValue = _UIUserInterfacePresentationSemanticContext.unspecified
+}
+
+extension UIMutableTraits {
+    public var _presentationSemanticContext: _UIUserInterfacePresentationSemanticContext {
+        get { return self[PresentationSemanticContextTrait.self] }
+        set { self[PresentationSemanticContextTrait.self] = newValue }
+    }
+}
+
 extension UITraitCollection {
     // Those of macOS that Darling has.
     public static var systemTraitsAffectingColorAppearance: [UITrait] {
@@ -838,12 +926,16 @@ private let builtinTraits: [UITrait] = [
     UITraitUserInterfaceIdiom.self, UITraitUserInterfaceStyle.self, UITraitLayoutDirection.self, UITraitDisplayScale.self,
     UITraitHorizontalSizeClass.self, UITraitVerticalSizeClass.self, UITraitPreferredContentSizeCategory.self,
     UITraitDisplayGamut.self, UITraitAccessibilityContrast.self, UITraitUserInterfaceLevel.self, UITraitActiveAppearance.self,
+    UITraitForceTouchCapability.self, UITraitLegibilityWeight.self, UITraitToolbarItemPresentationSize.self,
 ]
 
 private func differs<T: UITraitDefinition>(_ trait: T.Type, _ a: UITraitCollection, _ b: UITraitCollection) -> Bool {
     // Not by the cast below: Swift does not record that an imported enumeration is Equatable unless its type is used so.
     if let builtin = T.self as? any _UIBuiltinTrait.Type {
         return builtin.differs(a, b)
+    }
+    if T.self == PresentationSemanticContextTrait.self {
+        return a._value(PresentationSemanticContextTrait.self) != b._value(PresentationSemanticContextTrait.self)
     }
     let first = a._value(trait), second = b._value(trait)
     func equal<E: Equatable>(_ first: E) -> Bool { return first == second as? E }

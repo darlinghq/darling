@@ -216,14 +216,15 @@ static DialogItem* itemOf(Dialog* d, DialogItemIndex itemNo)
 	return d && itemNo >= 1 && itemNo <= d->count ? &d->items[itemNo - 1] : NULL;
 }
 
-// The item whose text or control is the handle GetDialogItem() returned
+// The item that the handle names: the one GetDialogItem() gives, or the control GetDialogItemAsControl() gives, which a program passes to
+// GetDialogItemText() and SetDialogItemText() when the dialog has an embedding hierarchy (Dialog Manager Reference, SetDialogItemText)
 static DialogItem* itemOfHandle(Handle h, Dialog** owner)
 {
 	for (Dialog* d = g_dialogs; d && h; d = d->next)
 	{
 		for (int i = 0; i < d->count; i++)
 		{
-			if (d->items[i].text == h || (Handle) d->items[i].control == h)
+			if (d->items[i].text == h || (Handle) d->items[i].control == h || (Handle) d->items[i].data == h)
 			{
 				if (owner)
 					*owner = d;
@@ -1739,6 +1740,13 @@ static Dialog* makeDialogOfItems(const Rect* bounds, WindowClass cls, WindowAttr
 		return NULL;
 	}
 #ifndef __LP64__
+	// The font of SetDialogFont is the font of the dialog's graphics port, so it is also that of what the program draws in the dialog
+	// (Inside Macintosh volume I, Dialog Manager, SetDAFont)
+	GrafPtr saved;
+	GetPort(&saved);
+	SetPortWindowPort(d->window);
+	TextFont(d->font);
+	SetPort(saved);
 	// Like the windows of NewWindow, the program gets the events of a dialog (WaitNextEvent) and passes them on to
 	// DialogSelect; a modal dialog is run by ModalDialog, which takes them itself
 	_HIWindowSetClassic(d->window);
@@ -1931,8 +1939,13 @@ void GetDialogItemText(Handle item, Str255 text)
 	if (it && d && d->te && d->teItem == (int) (it - d->items))
 		saveTE(d);
 	if (it && it->control)
+	{
 		GetControlTitle(it->control, text);
-	else if (item && *item)
+		return;
+	}
+	if (it && (Handle) it->data == item)
+		item = it->text;	// NULL for an item without text
+	if (item && *item)
 	{
 		Size n = _RecordGetMMHandleSize(item);
 
@@ -1958,8 +1971,9 @@ void SetDialogItemText(Handle item, ConstStr255Param text)
 	}
 	if (!item)
 		return;
-	if (it && d && it->text == item)
+	if (it && d && (it->text == item || (Handle) it->data == item))
 	{
+		// an item without text (a picture, an icon) is left as it is: its control's handle is not storage for a string
 		setItemBytes(d, it, text + 1, text[0]);
 		return;
 	}
@@ -2200,6 +2214,14 @@ DialogRef NewDialog(void* dStorage, const Rect* boundsRect, ConstStr255Param tit
 DialogRef NewColorDialog(void* dStorage, const Rect* boundsRect, ConstStr255Param title, Boolean visible, SInt16 procID, WindowRef behind, Boolean goAwayFlag, SInt32 refCon, Handle items)
 {
 	return newDialog(boundsRect, title, visible, procID, behind, goAwayFlag, refCon, items);
+}
+
+// The flags ask for the Appearance Manager's look and controls and for the control hierarchy, which every dialog has here, and for
+// ModalDialog() to move a movable modal dialog, which it always does (Dialog Manager Reference, Dialog Feature Flag Constants).
+DialogRef NewFeaturesDialog(void* inStorage, const Rect* inBoundsRect, ConstStr255Param inTitle, Boolean inIsVisible, SInt16 inProcID, WindowRef inBehind, Boolean inGoAwayFlag, SInt32 inRefCon, Handle inItemListHandle, UInt32 inFlags)
+{
+	(void) inFlags;
+	return newDialog(inBoundsRect, inTitle, inIsVisible, inProcID, inBehind, inGoAwayFlag, inRefCon, inItemListHandle);
 }
 
 // The extent of a list of items: the largest right and bottom of the rectangles

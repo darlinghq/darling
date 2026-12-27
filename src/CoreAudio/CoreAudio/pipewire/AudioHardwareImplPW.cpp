@@ -949,8 +949,22 @@ void monitorDevices()
 		darling_pw_audio_monitor* monitor = nullptr;
 		if (darling_pw_audio_monitor_start(&monitor) == 0)
 		{
-			while (darling_pw_audio_monitor_wait(monitor) > 0)
+			const int fd = darling_pw_audio_monitor_fd(monitor);
+			char bytes[64];
+			int changed;
+			// read() is interrupted and resumed by thread_suspend(); a call that blocked in the host library would not be.
+			for (;;)
 			{
+				const ssize_t n = read(fd, bytes, sizeof(bytes));
+				if (n < 0 && errno == EINTR)
+					continue;
+				if (n <= 0)
+					break;
+				changed = darling_pw_audio_monitor_check(monitor);
+				if (changed < 0)
+					break;
+				if (changed == 0)
+					continue;
 				// A change comes as several events (the node, then the new default).
 				usleep(100000);
 				if (applyDeviceChanges() && restarted)

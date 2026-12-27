@@ -1,0 +1,69 @@
+/*
+ This file is part of Darling.
+
+ Copyright (C) 2026 Lubos Dolezel
+
+ Darling is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ Darling is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#import <Foundation/Foundation.h>
+#import <CoreGraphics/CoreGraphics.h>
+#import <CoreImage/CIImage.h>
+
+@class CIColor;
+
+/* A colour in the working space of the CPU renderer: linear sRGB, premultiplied by alpha. */
+typedef struct {
+    float r, g, b, a;
+} CIPixel;
+
+/* An image that is computed when it is rendered, so that it can be infinite: a node gives the colour
+   of any point. Images made from a CGImage have no node until one of these operations is used on them. */
+@interface CIImageNode : NSObject {
+@public
+    CGRect _extent;
+}
+- (CIPixel) pixelAtX: (double) x y: (double) y;
+
++ (CIImageNode *) nodeWithColor: (CIColor *) color;
++ (CIImageNode *) nodeWithCGImage: (CGImageRef) image origin: (CGPoint) origin nearest: (BOOL) nearest;
++ (CIImageNode *) linearGradientFrom: (CGPoint) point0 to: (CGPoint) point1
+                              color0: (CIColor *) color0 color1: (CIColor *) color1 smooth: (BOOL) smooth;
++ (CIImageNode *) radialGradientAt: (CGPoint) center radius0: (double) radius0 radius1: (double) radius1
+                            color0: (CIColor *) color0 color1: (CIColor *) color1;
++ (CIImageNode *) gaussianGradientAt: (CGPoint) center radius: (double) radius
+                              color0: (CIColor *) color0 color1: (CIColor *) color1;
++ (CIImageNode *) patternAt: (CGPoint) center width: (double) width sharpness: (double) sharpness
+                     color0: (CIColor *) color0 color1: (CIColor *) color1 checkerboard: (BOOL) checkerboard;
+/* nil if the transform cannot be inverted. */
+- (CIImageNode *) nodeByApplyingTransform: (CGAffineTransform) transform;
+/* The part inside rect, which is finite and not empty. */
+- (CIImageNode *) nodeByCroppingToRect: (CGRect) rect;
+- (CIImageNode *) nodeByCompositingOverNode: (CIImageNode *) background;
+@end
+
+/* The area, whose sides are whole numbers, as premultiplied 8-bit or float pixels, the top row first.
+   format is one of kCIFormatRGBA8, BGRA8, ARGB8, ABGR8 and RGBAf; linear leaves out the sRGB transfer curve.
+   Returns NO for another format. */
+BOOL CIImageNodeRender(CIImageNode *node, CGRect area, void *data, size_t rowBytes, CIFormat format, BOOL linear);
+/* The area as a new image in device RGB, or NULL if it is too large to allocate. */
+CGImageRef CIImageNodeCreateCGImage(CIImageNode *node, CGRect area);
+
+@interface CIImage (CIImageNodePrivate)
+- (instancetype) _initWithNode: (CIImageNode *) node;
+/* The node of this image; a new one for an image made from a CGImage; nil for the empty image. */
+- (CIImageNode *) _node;
+/* Whether the pixels have to be computed to be had. */
+- (BOOL) _isComputed;
+@end

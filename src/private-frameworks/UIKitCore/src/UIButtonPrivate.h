@@ -28,7 +28,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 /* The button's content, size and layout, with or without a configuration. */
 void _UIKitButtonUpdate(UIButton *button) __attribute__((visibility("hidden")));
-CGSize _UIKitButtonSize(UIButton *button) __attribute__((visibility("hidden")));
+CGSize _UIKitButtonSize(UIButton *button, CGFloat width) __attribute__((visibility("hidden")));
+BOOL _UIKitButtonWraps(UIButton *button) __attribute__((visibility("hidden")));
 void _UIKitButtonLayout(UIButton *button) __attribute__((visibility("hidden")));
 /* A touch ended inside: selection toggle and menu as primary action. */
 void _UIKitButtonPrimaryAction(UIButton *button) __attribute__((visibility("hidden")));

@@ -10,6 +10,7 @@
 #include "fixture_cdef.h"
 #include "fixture_ldef.h"
 #include "fixture_wdef.h"
+#include "fixture_curapref.h"
 #include "fixture_fcb.h"
 #include "fixture_auxwin.h"
 #include "fixture_drvq.h"
@@ -37,7 +38,7 @@ int main(int argc, char **argv)
 	FILE *f;
 
 	if (argc != 3) {
-		fprintf(stderr, "usage: make_fixture <hello|lifecycle|init-fails|missing-lib|missing-sym|weak-lib|setjmp|foreign-range|foreign-key|slots|toolbox-first|mace|carbonlib|quesa|rave|bundle|port|window|window-update|wincoords|sysres|cdef|ldef|wdef|fcb|drvq|vbl|vbl-rd|auxwin|alert|stdfile|screenmode|depthkeep|mbar|fileold|qtmovie> <out.pef>\n");
+		fprintf(stderr, "usage: make_fixture <hello|lifecycle|init-fails|missing-lib|missing-sym|weak-lib|setjmp|foreign-range|foreign-key|slots|toolbox-first|mace|carbonlib|quesa|rave|bundle|port|window|window-update|wincoords|sysres|cdef|ldef|wdef|fcb|drvq|vbl|vbl-rd|auxwin|alert|stdfile|screenmode|depthkeep|mbar|fileold|qtmovie|curapref> <out.pef>\n");
 		return 2;
 	}
 	/* larger than the others, and with a second file */
@@ -72,6 +73,8 @@ int main(int argc, char **argv)
 		len = fx_sysres(b);
 	else if (strcmp(argv[1], "alert") == 0)
 		len = fx_alert(b);
+	else if (strcmp(argv[1], "curapref") == 0)
+		len = fx_curapref(b);
 	else if (strcmp(argv[1], "fcb") == 0)
 		len = fx_fcb(b);
 	else if (strcmp(argv[1], "drvq") == 0)

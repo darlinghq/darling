@@ -55,6 +55,7 @@
 #import <MapKit/MKActivityItemSocialSource.h>
 #import <MapKit/MKActivityItemSource.h>
 #import <MapKit/MKAnnotation.h>
+#import <MapKit/MKTypes.h>
 #import <MapKit/MKAnnotationContainerViewDelegate.h>
 #import <MapKit/MKAnnotationManagerDelegate.h>
 #import <MapKit/MKAnnotationMarkerContainer.h>
@@ -328,6 +329,8 @@
 #import <MapKit/_MKMapViewSuspendedEffectsToken.h>
 #import <MapKit/MKPlaceSectionRowView.h>
 #import <MapKit/MKMapItemIdentifier.h>
+#import <MapKit/MKMapItemRequest.h>
+#import <MapKit/MKReverseGeocodingRequest.h>
 #import <MapKit/MKBlurBackingLayer.h>
 #import <MapKit/_MXExtensionHostContext.h>
 #import <MapKit/MKEmptyTextAttachmentCell.h>
@@ -401,6 +404,11 @@
 #import <MapKit/MKMultiPoint.h>
 #import <MapKit/MKAttributeUtils.h>
 #import <MapKit/MKPolygon.h>
+#import <MapKit/MKMultiPolygon.h>
+#import <MapKit/MKMultiPolyline.h>
+#import <MapKit/MKGeoJSONObject.h>
+#import <MapKit/MKGeoJSONDecoder.h>
+#import <MapKit/MKGeoJSONFeature.h>
 #import <MapKit/MKWalletMerchantLookupRequest.h>
 #import <MapKit/MKWalletMerchantStylingInfo.h>
 #import <MapKit/MKWalletMerchantResponse.h>

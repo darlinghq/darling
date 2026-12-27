@@ -150,8 +150,13 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 			-enable-library-evolution -module-link-name AuthenticationServices -import-underlying-module
 			-Xcc "-fmodule-map-file=${CMAKE_CURRENT_SOURCE_DIR}/swift/module.modulemap"
 			-Xcc "-I${CMAKE_CURRENT_SOURCE_DIR}/include")
+	list(GET DARLING_ARCHS_64BIT 0 first_arch)
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
 		target_sources(AuthenticationServices_${arch} PRIVATE ${AuthenticationServices_OBJECT})
+		# The slices share the object, and with Makefiles both would compile it at the same time.
+		if (NOT arch STREQUAL first_arch)
+			add_dependencies(AuthenticationServices_${arch} AuthenticationServices_${first_arch})
+		endif()
 		set_property(TARGET AuthenticationServices_${arch} APPEND_STRING PROPERTY LINK_FLAGS
 			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\"")
 		target_link_libraries(AuthenticationServices_${arch} PRIVATE

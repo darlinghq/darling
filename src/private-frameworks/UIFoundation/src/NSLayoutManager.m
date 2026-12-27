@@ -1634,7 +1634,8 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
             _extraLineFragmentUsedRect.origin.y += shift;
         }
         // Lines moved down past the end of the container are not lines of it.
-        if (laidOutMaxY(self) > [container containerSize].height)
+        CGFloat limit = [container containerSize].height;
+        if (limit > 0 && laidOutMaxY(self) > limit)
             truncateLayout(self, start);
     }
     return laidOutGlyphEnd(self) >= length;
@@ -3128,7 +3129,7 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
         NSRange fragmentGlyphs;
         NSRect lineUsed =
             [self lineFragmentUsedRectForGlyphAtIndex: range.location effectiveRange: &fragmentGlyphs];
-        CGFloat fontHeight = ceilf([runFont defaultLineHeightForFont]);
+        CGFloat fontHeight = ceilf([self _lineHeightForFont: runFont]);
         // Widen across every fragment of the same line using usedRect (last fragment's
         // lineFragmentRect includes paragraphSpacingBefore/After while usedRect shares origin.y/height).
         NSUInteger glyphCount = [self numberOfGlyphs];
@@ -3160,7 +3161,7 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
         // For attachments that give their bounds: what the line needs above
         // and below its baseline.
         BOOL hasBoundedAttachment = NO;
-        CGFloat ascent = ceil([runFont ascender]), descent = ceil(-[runFont descender]);
+        CGFloat ascent = NSLineBaselineOffsetForFont(runFont), descent = ceil(-[runFont descender]);
         NSUInteger charIndex = fragmentChars.location;
         while (storage != nil && charIndex < NSMaxRange(fragmentChars) &&
                charIndex < [storage length]) {
@@ -3170,8 +3171,8 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
                                                          inRange: fragmentChars];
             NSFont *lineFont = [charAttrs objectForKey: NSFontAttributeName];
             if (lineFont != nil) {
-                fontHeight = MAX(fontHeight, ceilf([lineFont defaultLineHeightForFont]));
-                ascent = MAX(ascent, ceil([lineFont ascender]));
+                fontHeight = MAX(fontHeight, ceilf([self _lineHeightForFont: lineFont]));
+                ascent = MAX(ascent, NSLineBaselineOffsetForFont(lineFont));
                 descent = MAX(descent, ceil(-[lineFont descender]));
             }
             NSTextAttachment *lineAtt = [charAttrs objectForKey: NSAttachmentAttributeName];
@@ -3638,12 +3639,17 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
     return [self characterRangeForGlyphRange: result actualGlyphRange: NULL];
 }
 
+// The height of a line of the font in this layout manager. The one that strings are drawn with in AppKit overrides it.
+- (CGFloat) _lineHeightForFont: (NSFont *) font {
+    return [font defaultLineHeightForFont];
+}
+
 - (CGFloat) defaultLineHeightForFont: (NSFont *) font {
     return [font defaultLineHeightForFont];
 }
 
 - (CGFloat) defaultBaselineOffsetForFont: (NSFont *) font {
-    return [font ascender];
+    return NSLineBaselineOffsetForFont(font);
 }
 
 - (NSDictionary *)

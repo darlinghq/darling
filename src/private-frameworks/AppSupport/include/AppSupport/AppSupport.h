@@ -21,6 +21,7 @@ extern "C" {
 #endif
 
 void CPLoggingFlush(void);
+CFStringRef CPCopySharedResourcesPreferencesDomainForDomain(CFStringRef domain);
 CFArrayRef CPBitmapCreateImagesFromPath(CFStringRef path, CFDictionaryRef options);
 Boolean CPBitmapWriteImagesToPath(CFArrayRef images, CFStringRef path, CFDictionaryRef options);
 

@@ -160,7 +160,8 @@ void (*classic_glue_import(const char *name))(void)
 
 /* ---- The mock Dialog Manager: a dialog of the items the package asks for, driven by a script of what the user does ---- */
 enum { MAXI = 16, STEPS = 16 };
-struct mitem { uint8_t text[256]; int16_t type; uint8_t box[8]; void *proc; };
+struct mitem {
+	int16_t hilite; uint8_t text[256]; int16_t type; uint8_t box[8]; void *proc; };
 struct mdialog { int count; struct mitem item[MAXI]; int visible, disposed; };
 static struct mdialog dlgs[4];
 static int ndlg;
@@ -261,6 +262,7 @@ static void mock_modaldialog(void *filter, int16_t *item)
 		} else if (st->kind == S_KEY) {
 			classic_put16(ev, 3);
 			classic_put32(ev + 2, (uint32_t)st->item);
+			classic_put16(ev + 14, (uint16_t)st->h);  /* the modifier keys */
 		}
 		if (!f(d, ev, item))
 			*item = 0;
@@ -276,6 +278,8 @@ static void mock_getdialogitem(void *dialog, int16_t n, int16_t *type, void **ha
 	*handle = (it->type & 0x7F) == 0 ? it->proc : (void *)it;
 	memcpy(box, it->box, 8);
 }
+static void mock_hilitecontrol(void *control, int16_t state) { ((struct mitem *)control)->hilite = state; }
+static int16_t mock_getcontrolhilite(void *control) { return ((struct mitem *)control)->hilite; }
 static void mock_setdialogitem(void *dialog, int16_t n, int16_t type, void *handle, const void *box)
 {
 	struct mdialog *d = dialog;
@@ -318,7 +322,7 @@ static void mock_globaltolocal(void *point) { (void)point; }
 /* The folder: volume -100, directory 100: alpha (TEXT, 5 bytes), hide (TEXT, 9), beta (PICT), the folder sub (directory 200) */
 static const struct { const char *name; uint32_t type; uint8_t dir; int32_t id; uint32_t size; } cat[] = {
 	{ "alpha", 0x54455854u, 0, 0, 5 }, { "hide", 0x54455854u, 0, 0, 9 }, { "beta", 0x50494354u, 0, 0, 7 }, { "sub", 0, 1, 200, 0 } };
-static int cat_dir_seen[8], cat_dirs_seen;
+static int cat_dir_seen[64], cat_dirs_seen;
 static int16_t last_cat_vol;
 static int16_t mock_getcatinfo(void *block)
 {
@@ -328,7 +332,7 @@ static int16_t mock_getcatinfo(void *block)
 	uint8_t *name = pb + 108;      /* the package puts the name buffer right after the record, in one block (the address in the record is 32-bit) */
 
 	last_cat_vol = (int16_t)classic_get16(pb + 22);
-	if (cat_dirs_seen < 8)
+	if (cat_dirs_seen < 64)
 		cat_dir_seen[cat_dirs_seen++] = dir;
 	if (index == -1) {
 		const char *own = dir == 200 ? "sub" : "folder";
@@ -394,6 +398,7 @@ static void (*dialog_mock(const char *name))(void)
 		{ "GetDialogItem", (void (*)(void))mock_getdialogitem }, { "SetDialogItem", (void (*)(void))mock_setdialogitem },
 		{ "GetDialogItemText", (void (*)(void))mock_getitemtext }, { "SetDialogItemText", (void (*)(void))mock_setitemtext },
 		{ "SelectDialogItemText", (void (*)(void))mock_selecttext }, { "DrawDialog", (void (*)(void))mock_drawdialog },
+		{ "HiliteControl", (void (*)(void))mock_hilitecontrol }, { "GetControlHilite", (void (*)(void))mock_getcontrolhilite },
 		{ "SetDialogDefaultItem", (void (*)(void))mock_ok }, { "SetDialogCancelItem", (void (*)(void))mock_ok },
 		{ "GetDialogWindow", (void (*)(void))mock_ok }, { "ShowWindow", mock_nop }, { "SelectWindow", mock_nop }, { "MoveWindow", mock_movewindow },
 		{ "RepositionWindow", (void (*)(void))mock_repositionwindow }, { "SetPortDialogPort", (void (*)(void))mock_setportdialogport }, { "GlobalToLocal", (void (*)(void))mock_globaltolocal },
@@ -621,6 +626,31 @@ static void dialog_tests(void)
 		}
 		CHECK("the file in the folder is chosen: the specification has directory 200 and the name", std[0] == 1 && last_spec_dir == 200 && std[12] == 3
 			&& !memcmp(std + 13, "inn", 3));
+	/* With nothing selected (a folder without a file of the type) the Open button is dimmed: the Return key does nothing, and the hook does not hear of it */
+	{
+		uint8_t none[4] = { 'z', 'z', 'z', 'z' };
+		struct step empty[] = { { S_CLICK, 0, NULL, 40, 20, 100 }, { S_CLICK, 0, NULL, 40, 20, 105 }, { S_ITEM, 1 }, { S_ITEM, 3 } };
+
+		begin(empty, 4);
+		memset(sf, 0xEE, sizeof sf);
+		classic_sf_SFGetFile(0, NULL, NULL, 1, none, (void *)dhook, sf);
+		CHECK("Open with nothing selected does nothing: the dialog goes on until it is cancelled", sf[0] == 0 && dlgs[0].item[0].hilite == 255);
+		CHECK("the hook is not given the item of the dimmed button", nhook > 2 && hook_items[nhook - 1] == -2 && hook_items[nhook - 2] == 3 && hook_items[nhook - 3] != 1);
+	}
+	/* A click in the folder's name and Command-Up Arrow show the folder that has the folder shown */
+	{
+		struct step up[] = { { S_CLICK, 0, NULL, 70, 20, 100 }, { S_CLICK, 0, NULL, 70, 20, 105 }, { S_CLICK, 0, NULL, 16, 20, 300 },
+			{ S_CLICK, 0, NULL, 70, 20, 900 }, { S_CLICK, 0, NULL, 70, 20, 905 }, { S_KEY, 0x1E, NULL, 0, 0x100, 0 }, { S_ITEM, 3 } };
+		static const int dirs[] = { 100, 200, 100, 200, 100 };
+		int shown[64], n = 0, k;
+
+		begin(up, 7);
+		classic_sf_SFGetFile(0, NULL, NULL, 1, types, (void *)dhook, sf);
+		for (k = 0; k < cat_dirs_seen; k++)
+			if (n == 0 || shown[n - 1] != cat_dir_seen[k])
+				shown[n++] = cat_dir_seen[k];
+		CHECK("a click in the folder's name goes to its parent, and so does Command-Up Arrow", n == 5 && !memcmp(shown, dirs, sizeof dirs));
+	}
 	/* the reply of a Custom call describes the selection while its hook runs (sfFile, sfIsFolder), and (-1,-1) centers the dialog */
 	{
 		struct step look[] = { { S_CLICK, 0, NULL, 70, 20, 100 }, { S_CLICK, 0, NULL, 56, 20, 500 }, { S_ITEM, 2 } };

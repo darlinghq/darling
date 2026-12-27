@@ -41,8 +41,8 @@ endif()
 if (COMPONENT_dev_gui_stubs_common)
 	darling_swift_sdk_overlay(Contacts)
 	darling_swift_sdk_overlay(GLKit)
-	# AVFoundation links AVFAudio, which is in fw-AVFAudio.
-	if (NOT "fw-AVFAudio" IN_LIST DARLING_SKIP_UNITS)
+	# AVFoundation links AVFAudio and AVRouting, which are in fw-AVFAudio and fw-AVRouting.
+	if (NOT "fw-AVFAudio" IN_LIST DARLING_SKIP_UNITS AND NOT "fw-AVRouting" IN_LIST DARLING_SKIP_UNITS)
 		darling_swift_sdk_overlay(AVFoundation)
 	endif()
 	darling_swift_sdk_overlay(SafariServices)
@@ -850,6 +850,12 @@ add_subdirectory(tools)
 darling_add_stub_pch()
 add_subdirectory(frameworks)
 add_subdirectory(private-frameworks)
+
+if (COMPONENT_gui_stubs)
+	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "gui_stubs")
+
+	darling_add_unit(libnfshared libnfshared)
+endif()
 
 # The guest tests of tests/src, after the frameworks they link
 if (ENABLE_TESTS)

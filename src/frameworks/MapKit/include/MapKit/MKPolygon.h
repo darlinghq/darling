@@ -17,8 +17,28 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef _MKPolygon_H_
+#define _MKPolygon_H_
 
-@interface MKPolygon : NSObject
+#import <MapKit/MKMultiPoint.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+@interface MKPolygon : MKMultiPoint
+{
+@private
+    NSArray<MKPolygon *> *_interiorPolygons;
+}
+
++ (instancetype)polygonWithCoordinates:(const CLLocationCoordinate2D *)coords count:(NSUInteger)count;
++ (instancetype)polygonWithCoordinates:(const CLLocationCoordinate2D *)coords
+                                 count:(NSUInteger)count
+                      interiorPolygons:(nullable NSArray<MKPolygon *> *)interiorPolygons;
+
+@property (readonly, nullable) NSArray<MKPolygon *> *interiorPolygons;
 
 @end
+
+NS_ASSUME_NONNULL_END
+
+#endif

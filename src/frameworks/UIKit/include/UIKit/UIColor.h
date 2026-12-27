@@ -65,4 +65,7 @@
 
 @end
 
+@interface UIColor (UINibCoding) <NSSecureCoding>
+@end
+
 #endif /* UIKIT_UIColor_H */

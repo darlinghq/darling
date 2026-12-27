@@ -83,10 +83,18 @@ static void matrix(struct output *o)
     put32(o, 0); put32(o, 0); put32(o, 0x40000000);
 }
 
+/* Bytes of a sample of one channel */
+static uint32_t sample_width(const struct qt_mov_write_track *t)
+{
+    if (t->bits)
+        return t->bits / 8;
+    return t->format == FCC('r', 'a', 'w', ' ') ? 1 : 2;
+}
+
 static void sound_track(struct output *o, const struct qt_mov_write_track *t,
                         uint32_t id, uint32_t duration, uint32_t offset)
 {
-    uint32_t stride = (uint32_t)t->channels * (t->format == FCC('r', 'a', 'w', ' ') ? 1 : 2);
+    uint32_t stride = (uint32_t)t->channels * sample_width(t);
     uint32_t edts = (uint32_t)edts_size(t);
 
     header(o, TRAK_SIZE + edts, FCC('t', 'r', 'a', 'k'));
@@ -146,7 +154,7 @@ static void sound_track(struct output *o, const struct qt_mov_write_track *t,
 
     header(o, STBL_SIZE, FCC('s', 't', 'b', 'l'));
 
-    /* Version 0 sound description, uncompressed 16-bit samples. */
+    /* Version 0 sound description, uncompressed samples. */
     header(o, STSD_SIZE, FCC('s', 't', 's', 'd'));
     put32(o, 0);
     put32(o, 1);
@@ -155,7 +163,7 @@ static void sound_track(struct output *o, const struct qt_mov_write_track *t,
     put16(o, 1);                /* data reference index */
     zero(o, 8);                 /* version, revision, vendor */
     put16(o, t->channels);
-    put16(o, t->format == FCC('r', 'a', 'w', ' ') ? 8 : 16);
+    put16(o, sample_width(t) * 8);
     zero(o, 4);                 /* compression ID, packet size */
     put32(o, t->rate << 16);
 
@@ -238,7 +246,9 @@ int qt_mov_write(const struct qt_mov_write_track *tracks, size_t count,
             (t->channels != 1 && t->channels != 2) ||
             (t->format != FCC('t', 'w', 'o', 's') &&
              t->format != FCC('s', 'o', 'w', 't') &&
-             t->format != FCC('r', 'a', 'w', ' ')))
+             t->format != FCC('r', 'a', 'w', ' ')) ||
+            (t->bits && t->bits != 8 &&
+             (t->bits != 16 || t->format == FCC('r', 'a', 'w', ' '))))
             return QT_MOV_WRITE_UNSUPPORTED;
 
         duration = track_duration(t, movie_scale, &invalid);
@@ -249,7 +259,7 @@ int qt_mov_write(const struct qt_mov_write_track *tracks, size_t count,
         if (duration > longest)
             longest = duration;
 
-        payload += (uint64_t)t->frames * t->channels * (t->format == FCC('r', 'a', 'w', ' ') ? 1 : 2);
+        payload += (uint64_t)t->frames * t->channels * sample_width(t);
         traks += TRAK_SIZE + edts_size(t);
         if (payload > QT_MOV_WRITE_MAX_BYTES || traks > QT_MOV_WRITE_MAX_BYTES)
             return QT_MOV_WRITE_TOO_LARGE;
@@ -274,7 +284,7 @@ int qt_mov_write(const struct qt_mov_write_track *tracks, size_t count,
     if (count) {
         header(&o, (uint32_t)(8 + payload), FCC('m', 'd', 'a', 't'));
         for (size_t i = 0; i < count; ++i) {
-            size_t bytes = (size_t)tracks[i].frames * tracks[i].channels * (tracks[i].format == FCC('r', 'a', 'w', ' ') ? 1 : 2);
+            size_t bytes = (size_t)tracks[i].frames * tracks[i].channels * sample_width(&tracks[i]);
             memcpy(o.p + o.n, tracks[i].pcm, bytes);
             o.n += bytes;
         }
@@ -302,7 +312,7 @@ int qt_mov_write(const struct qt_mov_write_track *tracks, size_t count,
                                                      &invalid);
 
         sound_track(&o, t, (uint32_t)i + 1, duration, offset);
-        offset += t->frames * (uint32_t)t->channels * (t->format == FCC('r', 'a', 'w', ' ') ? 1 : 2);
+        offset += t->frames * (uint32_t)t->channels * sample_width(t);
     }
 
     *out = o.p;

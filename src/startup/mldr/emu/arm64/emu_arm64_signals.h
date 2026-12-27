@@ -66,10 +66,11 @@ void emu_arm64_signal_install_fault_handlers(void);
 
 long emu_arm64_signal_stack(struct emu_arm64_vm* vm, struct emu_arm64_sigstack* stack,
 	uintptr_t sp, uintptr_t new_stack, uintptr_t old_stack);
+// call_errno: the errno of the thread's last elfcall, which the frame keeps while the handler runs.
 bool emu_arm64_signal_frame(struct emu_arm64_vm* vm, struct emu_arm64_sigstack* stack,
 	struct darling_emu_arm64_state* state, const struct emu_arm64_sigaction* action,
-	const siginfo_t* info, uint64_t mask, uintptr_t default_restorer);
+	const siginfo_t* info, uint64_t mask, uintptr_t default_restorer, int call_errno);
 bool emu_arm64_signal_restore(struct emu_arm64_vm* vm, struct emu_arm64_sigstack* stack,
-	struct darling_emu_arm64_state* state, uint64_t* mask);
+	struct darling_emu_arm64_state* state, uint64_t* mask, int* call_errno);
 
 #endif

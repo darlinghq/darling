@@ -51,6 +51,8 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 	uint32_t block_address, result;
 	int loaded, status;
 	enum cfm_resfork_status sysres;
+	int16_t (*current_resource_file)(void);
+	int16_t app_refnum = 0;
 
 	if (argc != 2) {
 		fprintf(err, "usage: LaunchCFMApp <file.pef>\n");
@@ -60,6 +62,14 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 	loaded = cfm_file_load(path, host, &file, msg, sizeof msg);
 	if (!loaded && !file.regular)
 		return fail(err, path, msg);
+	/* 68k and PowerPC programs run here get the classic Resource Manager's ResError after a lookup that finds nothing */
+	{
+		typedef void (*set_classic_fn)(unsigned char);
+		set_classic_fn set = host->find_routine != NULL ? (set_classic_fn)host->find_routine(host->ctx, "_ResourceManagerSetClassicLookupErrors") : NULL;
+
+		if (set != NULL)
+			set(1);
+	}
 	/* Darling's System resources go into the chain first, so that the application's own file, opened after it, is above it and
 	   is the current one, as the System file was after every application's file */
 	sysmsg[0] = '\0';
@@ -79,13 +89,23 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 	}
 	if (cfm_prepare(file.data, file.length, host, &fragment, &e) != CFM_OK)
 		return fail_error(err, path, &e);
-	if (cfm_resfork_open(path, &file, host, msg, sizeof msg) == CFM_RESFORK_FAILED)
+	switch (cfm_resfork_open(path, &file, host, msg, sizeof msg)) {
+	case CFM_RESFORK_FAILED:
 		return fail(err, path, msg);
+	case CFM_RESFORK_OPENED:
+		/* the application's resource file is now the current one */
+		current_resource_file = (int16_t (*)(void))(host->find_routine != NULL ? host->find_routine(host->ctx, "CurResFile") : NULL);
+		if (current_resource_file != NULL)
+			app_refnum = current_resource_file();
+		break;
+	default:
+		break;
+	}
 	if (!host->map(host->ctx, CFM_PAGE_SIZE, &block, &block_address))
 		return fail(err, path, "cannot map memory for the fragment initialization block");
 	base = strrchr(path, '/');
 	cfm_init_block_fill(block, block_address, file.address, (uint32_t)file.length, base != NULL ? base + 1 : path);
-	if (!classic_process_lowmem(path, host, err))
+	if (!classic_process_lowmem(path, host, app_refnum, err))
 		return 1;
 	classic_process_screen(path, &file, host, imports_carbonlib(&fragment));
 	cfm_host_window_ports_on_screen(host);

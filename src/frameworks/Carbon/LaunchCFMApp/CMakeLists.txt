@@ -62,7 +62,7 @@ if (EXISTS ${classic_defs})
 				${classic_dir}/classic_grafport.c ${classic_dir}/classic_grafport_traps.c ${classic_dir}/classic_grafport_sync.c ${classic_dir}/classic_qdprocs.c
 				${classic_dir}/classic_menus.c ${classic_dir}/classic_menus_record.c ${classic_dir}/classic_scrap.c ${classic_dir}/classic_stdfile.c ${classic_dir}/classic_nav.c ${classic_dir}/classic_print.c ${classic_dir}/classic_files.c ${CMAKE_CURRENT_SOURCE_DIR}/cfm_classic_files.c ${classic_dir}/classic_video.c ${classic_dir}/classic_pack6.c ${classic_dir}/classic_diskinit.c ${classic_dir}/classic_components.c
 				${classic_dir}/classic_trapcall.c ${CMAKE_CURRENT_SOURCE_DIR}/cfm_trap_export.c ${classic_dir}/classic_glue.c ${classic_dir}/classic_callback.c ${classic_dir}/classic_events.c ${classic_dir}/classic_time.c
-				${classic_dir}/classic_adb.c ${classic_dir}/classic_vbl.c ${classic_dir}/classic_callable.c ${classic_dir}/classic_tmgr.c ${classic_dir}/classic_notify.c ${classic_dir}/classic_sound.c ${classic_dir}/classic_sounddrv.c ${classic_dir}/classic_run.c ${classic_dir}/classic_mm.c ${classic_dir}/classic_trace.c ${classic_dir}/classic_windows.c ${classic_dir}/classic_lists.c ${classic_dir}/classic_procs.c ${classic_dir}/classic_controls.c ${classic_dir}/classic_fstables.c ${classic_dir}/classic_init.c ${classic_dir}/classic_qd_carbon.c ${classic_dir}/classic_trapaddr.c ${classic_dir}/classic_strings.c ${classic_dir}/classic_fixconv.c ${classic_dir}/classic_toolutil.c
+				${classic_dir}/classic_adb.c ${classic_dir}/classic_vbl.c ${classic_dir}/classic_callable.c ${classic_dir}/classic_tmgr.c ${classic_dir}/classic_notify.c ${classic_dir}/classic_sound.c ${classic_dir}/classic_sounddrv.c ${classic_dir}/classic_driver.c ${classic_dir}/classic_run.c ${classic_dir}/classic_mm.c ${classic_dir}/classic_trace.c ${classic_dir}/classic_windows.c ${classic_dir}/classic_lists.c ${classic_dir}/classic_procs.c ${classic_dir}/classic_controls.c ${classic_dir}/classic_fstables.c ${classic_dir}/classic_init.c ${classic_dir}/classic_qd_carbon.c ${classic_dir}/classic_trapaddr.c ${classic_dir}/classic_strings.c ${classic_dir}/classic_fixconv.c ${classic_dir}/classic_toolutil.c
 				${classic_gen_dir}/classic_glue_gen.c)
 			list(APPEND classic_includes ${classic_gen_dir})
 			set(classic_depends ${classic_gen_headers} ${classic_gen_dir}/classic_glue_gen.c ${classic_gen_dir}/classic_glue_check.c
@@ -78,7 +78,7 @@ darling_ppc_executable(LaunchCFMApp
 		cfm_mixedmode.c cfm_adapt.c cfm_toolbox.c cfm_fragments.c cfm_fragments_carbon.c cfm_call.s
 		cfm_trace.c cfm_trace_entry.s
 		cfm_m68k.c cfm_m68k_marshal.c cfm_m68k_dyn.c cfm_mm68k.c cfm_native_m68k.c
-		${classic_sources} cfm_classic_calls.c ${classic_dir}/classic_toolbox.c cfm_classic_absent.c
+		${classic_sources} cfm_classic_calls.c ${classic_dir}/classic_toolbox.c cfm_classic_absent.c cfm_lm.c
 		cfm_pkg1.c cfm_pkg2.c cfm_pkg3.c cfm_pkg4.c cfm_pkg5.c cfm_pkg6.c cfm_pkg7.c
 		${libpef_dir}/pef.c ${libpef_dir}/pef_pidata.c ${libpef_dir}/pef_loader.c ${libpef_dir}/pef_reloc.c
 		${libpef_dir}/pef_prepare.c ${libpef_dir}/pef_exports.c
@@ -89,8 +89,9 @@ darling_ppc_executable(LaunchCFMApp
 		${CMAKE_SOURCE_DIR}/src/frameworks/CoreServices/src/CarbonCore ${classic_includes}
 	# an argument of the wrong structure type is an error here; the options of the other ppc slices let it pass without a word
 	COMPILE_OPTIONS -Werror=incompatible-pointer-types
-	# -pie lets mldr slide LaunchCFMApp above Linux vm.mmap_min_addr and 16 KiB host pages
-	LINK_OPTIONS -pie
+	# The image lies at 16 MiB, above the low memory that it gives the program as RAM (cfm_posix_reserve_low); -pie lets
+	# mldr load it elsewhere if that address is taken
+	LINK_OPTIONS -pie -image_base 0x01000000
 	START_FILE crt1.10.5
 	LIBRARIES system)
 

@@ -23,6 +23,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+@class CKContainerID;
+@class CKContainerOptions;
 @class CKOperation;
 @class CKRecordID;
 @class CKShare;
@@ -58,6 +60,8 @@ extern NSNotificationName const CKAccountChangedNotification;
 @interface CKContainer : NSObject {
 @private
     NSString *_containerIdentifier;
+    CKContainerID *_containerID;
+    CKContainerOptions *_options;
     CKDatabase *_publicCloudDatabase;
     CKDatabase *_privateCloudDatabase;
     CKDatabase *_sharedCloudDatabase;

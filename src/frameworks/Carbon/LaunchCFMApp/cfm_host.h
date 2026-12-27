@@ -139,6 +139,8 @@ struct cfm_host {
    display's memory (above 16 MiB) is out of the reach of (the 68k launcher puts a 24-bit application's screen below 16 MiB). */
 static inline void cfm_host_window_ports_on_screen(const struct cfm_host *host)
 {
+	if (host->find_routine == NULL)
+		return;
 	void (*set)(int) = (void (*)(int))host->find_routine(host->ctx, "_QDSetWindowPortsOnScreen");
 
 	if (set != NULL)
@@ -150,6 +152,8 @@ static inline void cfm_host_window_ports_on_screen(const struct cfm_host *host)
    draws through it, and what it writes into the screen's memory shows over its windows. */
 static inline void cfm_host_port_bits_on_screen(const struct cfm_host *host)
 {
+	if (host->find_routine == NULL)
+		return;
 	void (*set)(int) = (void (*)(int))host->find_routine(host->ctx, "_QDSetPortBitsAreScreen");
 
 	if (set != NULL)
@@ -161,6 +165,8 @@ static inline void cfm_host_port_bits_on_screen(const struct cfm_host *host)
    application, not the 0xFF a Mac OS X program sees. Called by the launch of every classic application. */
 static inline void cfm_host_classic_pixels(const struct cfm_host *host)
 {
+	if (host->find_routine == NULL)
+		return;
 	void (*set)(int) = (void (*)(int))host->find_routine(host->ctx, "_QDSetUnusedPixelByteZero");
 
 	if (set != NULL)

@@ -35,16 +35,29 @@ void* CKAbsoluteHostTime(void)
     return NULL;
 }
 
-void* CKAcceptablePredicateValueClasses(void)
+NSSet<Class> *CKAcceptablePredicateValueClasses(void)
 {
-    if (verbose) puts("STUB: CKAcceptablePredicateValueClasses called");
-    return NULL;
+    static NSSet<Class> *classes;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        classes = [CKAcceptableValueClasses() setByAddingObjectsFromArray:@[[CKRecord class], [CKRecordID class], [NSPredicate class]]];
+    });
+    return classes;
 }
 
-void* CKAcceptableValueClasses(void)
+NSSet<Class> *CKAcceptableValueClasses(void)
 {
-    if (verbose) puts("STUB: CKAcceptableValueClasses called");
-    return NULL;
+    static NSSet<Class> *classes;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        classes = [NSSet setWithObjects:[NSString class], [NSNumber class], [NSData class], [NSDate class], [NSArray class],
+                   [CLLocation class], [CKReference class], [CKAsset class], [CKStreamingAsset class], [CKPackage class],
+                   [CKEncryptedString class], [CKEncryptedLongLong class], [CKEncryptedDouble class], [CKEncryptedData class],
+                   [CKEncryptedDate class], [CKEncryptedLocation class], [CKEncryptedReference class],
+                   [CKEncryptedStringArray class], [CKEncryptedLongLongArray class], [CKEncryptedDoubleArray class],
+                   [CKEncryptedDateArray class], [CKEncryptedLocationArray class], [CKEncryptedEmptyArray class], nil];
+    });
+    return classes;
 }
 
 void* CKAllClientEntitlementKeys(void)
@@ -89,10 +102,24 @@ void* CKCFDictionaryForEach(void)
     return NULL;
 }
 
-void* CKCanRetryForError(void)
+BOOL CKCanRetryForError(NSError *error)
 {
-    if (verbose) puts("STUB: CKCanRetryForError called");
-    return NULL;
+    if (![error.domain isEqualToString:CKErrorDomain]) return NO;
+    switch (error.code) {
+    case CKErrorNetworkUnavailable:
+    case CKErrorNetworkFailure:
+    case CKErrorBadContainer:
+    case CKErrorServiceUnavailable:
+    case CKErrorRequestRateLimited:
+    case CKErrorNotAuthenticated:
+    case CKErrorOperationCancelled:
+    case CKErrorZoneBusy:
+    case CKErrorQuotaExceeded:
+    case 115: // a private code
+        return YES;
+    default:
+        return NO;
+    }
 }
 
 void* CKContainerEnvironmentFromString(void)
@@ -125,10 +152,9 @@ void* CKCreateDirectoryAtPathWithAttributes(void)
     return NULL;
 }
 
-void* CKCreateGUID(void)
+NSString *CKCreateGUID(void)
 {
-    if (verbose) puts("STUB: CKCreateGUID called");
-    return NULL;
+    return [[NSUUID UUID] UUIDString];
 }
 
 void* CKCurrentProcessIsDaemon(void)
@@ -137,10 +163,13 @@ void* CKCurrentProcessIsDaemon(void)
     return NULL;
 }
 
-void* CKCurrentQueueIsMainQueue(void)
+BOOL CKCurrentQueueIsMainQueue(void)
 {
-    if (verbose) puts("STUB: CKCurrentQueueIsMainQueue called");
-    return NULL;
+    // True on the main queue and on queues that target it, not for other queues that borrow the main thread.
+    static char key;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ dispatch_queue_set_specific(dispatch_get_main_queue(), &key, &key, NULL); });
+    return dispatch_get_specific(&key) != NULL;
 }
 
 void* CKCurrentQueueQualityOfService(void)
@@ -251,10 +280,9 @@ void* CKErrorCodeForNSURLErrorCode(void)
     return NULL;
 }
 
-void* CKErrorIsCode(void)
+BOOL CKErrorIsCode(NSError *error, CKErrorCode code)
 {
-    if (verbose) puts("STUB: CKErrorIsCode called");
-    return NULL;
+    return [error.domain isEqualToString:CKErrorDomain] && error.code == code;
 }
 
 void* CKFetchAPSEnvironmentFromServerOrEntitlements(void)
@@ -377,6 +405,11 @@ void* CKNSQualityOfServiceFromQoSClass(void)
     return NULL;
 }
 
+BOOL CKObjectsAreBothNilOrEqual(id first, id second)
+{
+    return first == second || [first isEqual:second];
+}
+
 void* CKOperationGroupTransferSizeForBytes(void)
 {
     if (verbose) puts("STUB: CKOperationGroupTransferSizeForBytes called");
@@ -431,10 +464,9 @@ void* CKQoSClassFromNSQualityOfService(void)
     return NULL;
 }
 
-void* CKQoSIsBackground(void)
+BOOL CKQoSIsBackground(qos_class_t qosClass)
 {
-    if (verbose) puts("STUB: CKQoSIsBackground called");
-    return NULL;
+    return qosClass == QOS_CLASS_BACKGROUND || qosClass == QOS_CLASS_UTILITY;
 }
 
 void* CKQualityOfServiceOrdering(void)
@@ -443,10 +475,17 @@ void* CKQualityOfServiceOrdering(void)
     return NULL;
 }
 
-void* CKRetryAfterSecondsForError(void)
+NSTimeInterval CKRetryAfterSecondsForError(NSError *error)
 {
-    if (verbose) puts("STUB: CKRetryAfterSecondsForError called");
-    return NULL;
+    if (![error.domain isEqualToString:CKErrorDomain]) return 0;
+    if (error.code != CKErrorPartialFailure) return [error.userInfo[CKErrorRetryAfterKey] doubleValue];
+    // The shortest delay among the items that have one; the partial failure's own does not count.
+    NSNumber *shortest = nil;
+    for (NSError *itemError in [error.userInfo[CKPartialErrorsByItemIDKey] allValues]) {
+        NSNumber *delay = itemError.userInfo[CKErrorRetryAfterKey];
+        if (delay != nil && (shortest == nil || delay.doubleValue < shortest.doubleValue)) shortest = delay;
+    }
+    return shortest.doubleValue;
 }
 
 void* CKSDKVersion(void)
@@ -731,10 +770,12 @@ void* CKValueIsAcceptableClass(void)
     return NULL;
 }
 
-void* CKValueIsAcceptablePredicateClass(void)
+BOOL CKValueIsAcceptablePredicateClass(id value)
 {
-    if (verbose) puts("STUB: CKValueIsAcceptablePredicateClass called");
-    return NULL;
+    for (Class cls in CKAcceptablePredicateValueClasses()) {
+        if ([value isKindOfClass:cls]) return YES;
+    }
+    return NO;
 }
 
 void* CKWarnForIncorrectServiceIdentity(void)

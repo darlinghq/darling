@@ -16,6 +16,7 @@
  You should have received a copy of the GNU General Public License
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
+#import "UIKitPrivate.h"
 #import "UIKitScrolling.h"
 #import "UIKitNibCoding.h"
 #import "UIKitListsPrivate.h"
@@ -273,6 +274,7 @@ static NSArray *viewKey(UICollectionElementCategory category, NSString *kind, NS
 	BOOL _needsReload;
 	BOOL _needsPrepare;
 	BOOL _tiling;
+	BOOL _derivesVisibleBounds;
 
 	NSInteger _batch;
 	NSMutableArray<NSIndexPath *> *_deletedItems, *_insertedItems, *_movedFrom, *_movedTo;
@@ -282,6 +284,66 @@ static NSArray *viewKey(UICollectionElementCategory category, NSString *kind, NS
 @dynamic delegate;
 @synthesize allowsSelection = _allowsSelection;
 @synthesize allowsMultipleSelection = _allowsMultipleSelection;
+
+#pragma mark Visible part
+
+/* The collection views that show only what their containing scroll view shows. */
+static NSHashTable<UICollectionView *> *derivingViews;
+
+void UICollectionViewContainerBoundsChanged(UIScrollView *container)
+{
+	for (UICollectionView *view in [derivingViews allObjects])
+		if ([view _containingScrollView] == container)
+			[view setNeedsLayout];
+}
+
+- (UIScrollView *)_containingScrollView
+{
+	UIView *view = [self superview];
+	while (view != nil && ![view isKindOfClass:[UIScrollView class]])
+		view = [view superview];
+	return (UIScrollView *)view;
+}
+
+- (BOOL)_shouldDeriveVisibleBoundsFromContainingScrollView { return _derivesVisibleBounds; }
+
+- (void)_setShouldDeriveVisibleBoundsFromContainingScrollView:(BOOL)derives
+{
+	if (derives == _derivesVisibleBounds)
+		return;
+	_derivesVisibleBounds = derives;
+	if (derivingViews == nil)
+		derivingViews = [NSHashTable weakObjectsHashTable];
+	if (derives)
+		[derivingViews addObject:self];
+	else
+		[derivingViews removeObject:self];
+	[self setNeedsLayout];
+}
+
+- (void)setScrollEnabled:(BOOL)enabled
+{
+	[super setScrollEnabled:enabled];
+	if (_derivesVisibleBounds)
+		[self setNeedsLayout];
+}
+
+- (BOOL)_canDeriveVisibleBoundsFromContainingScrollView
+{
+	return _derivesVisibleBounds && ![self isScrollEnabled] && [self _containingScrollView] != nil;
+}
+
+/* The part of the bounds whose elements are loaded. */
+- (CGRect)_visibleBounds
+{
+	CGRect bounds = [self bounds];
+	if (![self _canDeriveVisibleBoundsFromContainingScrollView])
+		return bounds;
+	UIScrollView *container = [self _containingScrollView];
+	CGRect visible = CGRectIntersection(bounds, [self convertRect:[container bounds] fromView:container]);
+	/* Out of sight, a corner stays loaded, as in UIKit. */
+	return CGRectIsEmpty(visible) ? (CGRect){ bounds.origin, { 44, 44 } } : visible;
+}
 
 - (void)_collectionInit
 {
@@ -620,7 +682,7 @@ static NSArray *viewKey(UICollectionElementCategory category, NSString *kind, NS
 - (BOOL)_tile
 {
 	BOOL resized = NO;
-	NSArray<UICollectionViewLayoutAttributes *> *all = [_layout layoutAttributesForElementsInRect:[self bounds]];
+	NSArray<UICollectionViewLayoutAttributes *> *all = [_layout layoutAttributesForElementsInRect:[self _visibleBounds]];
 	NSMutableSet *keep = [NSMutableSet set];
 	id<UICollectionViewDelegate> delegate = [self delegate];
 	for (UICollectionViewLayoutAttributes *attributes in all) {
@@ -1202,16 +1264,16 @@ static NSIndexSet *itemsOfSection(NSArray<NSIndexPath *> *paths, NSInteger secti
 	BOOL _clearsSelection;
 }
 
-- (instancetype)initWithNibName:(NSString *)nibName bundle:(NSBundle *)bundle
+- (instancetype)_initControllerWithNibName:(NSString *)nibName bundle:(NSBundle *)bundle
 {
-	if ((self = [super initWithNibName:nibName bundle:bundle]))
+	if ((self = [super _initControllerWithNibName:nibName bundle:bundle]))
 		_clearsSelection = YES;
 	return self;
 }
 
 - (instancetype)initWithCollectionViewLayout:(UICollectionViewLayout *)layout
 {
-	if ((self = [self initWithNibName:nil bundle:nil]))
+	if ((self = [self _initControllerWithNibName:nil bundle:nil]))
 		_initialLayout = layout;
 	return self;
 }

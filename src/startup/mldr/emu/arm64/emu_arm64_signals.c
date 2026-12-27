@@ -49,6 +49,8 @@ struct arm64_signal_frame {
 	siginfo_t info;
 	struct arm64_signal_context context;
 	uint64_t frame_link[2];
+	// Not part of the Linux frame: behind it, where a guest does not look.
+	_Alignas(16) int call_errno;
 };
 
 _Static_assert(sizeof(siginfo_t) == 128, "Linux LP64 siginfo size");
@@ -501,7 +503,7 @@ long emu_arm64_signal_stack(struct emu_arm64_vm* vm, struct emu_arm64_sigstack* 
 
 bool emu_arm64_signal_frame(struct emu_arm64_vm* vm, struct emu_arm64_sigstack* stack,
 	struct darling_emu_arm64_state* state, const struct emu_arm64_sigaction* action,
-	const siginfo_t* info, uint64_t mask, uintptr_t default_restorer)
+	const siginfo_t* info, uint64_t mask, uintptr_t default_restorer, int call_errno)
 {
 	struct arm64_signal_frame frame = {
 		.info = *info,
@@ -510,6 +512,7 @@ bool emu_arm64_signal_frame(struct emu_arm64_vm* vm, struct emu_arm64_sigstack* 
 			.sp = state->sp, .pc = state->pc, .pstate = state->pstate,
 		},
 		.frame_link = {state->x[29], state->x[30]},
+		.call_errno = call_errno,
 	};
 	if (info->si_code > 0 && (info->si_signo == SIGSEGV || info->si_signo == SIGBUS ||
 		info->si_signo == SIGILL || info->si_signo == SIGTRAP || info->si_signo == SIGFPE))
@@ -549,13 +552,16 @@ bool emu_arm64_signal_frame(struct emu_arm64_vm* vm, struct emu_arm64_sigstack* 
 }
 
 bool emu_arm64_signal_restore(struct emu_arm64_vm* vm, struct emu_arm64_sigstack* stack,
-	struct darling_emu_arm64_state* state, uint64_t* mask)
+	struct darling_emu_arm64_state* state, uint64_t* mask, int* call_errno)
 {
 	if ((state->sp & 15) || state->sp > UINTPTR_MAX - sizeof(struct arm64_signal_frame))
 		return false;
 	struct arm64_signal_context context;
 	const uintptr_t address = state->sp + offsetof(struct arm64_signal_frame, context);
+	int saved_errno;
 	if (!emu_arm64_vm_read(vm, address, &context, sizeof(context), false) ||
+		!emu_arm64_vm_read(vm, state->sp + offsetof(struct arm64_signal_frame, call_errno),
+			&saved_errno, sizeof(saved_errno), false) ||
 		(context.pstate & ~((uint64_t)ARM64_PSTATE_NZCV)) || (context.pc & 3))
 		return false;
 
@@ -570,6 +576,7 @@ bool emu_arm64_signal_restore(struct emu_arm64_vm* vm, struct emu_arm64_sigstack
 
 	update_stack(stack, &context.stack, state->sp);
 	*mask = context.mask;
+	*call_errno = saved_errno;
 	memcpy(state->x, context.x, sizeof(state->x));
 	memcpy(state->v, fpsimd.v, sizeof(state->v));
 	state->pc = context.pc;

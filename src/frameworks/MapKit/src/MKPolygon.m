@@ -18,28 +18,35 @@
 */
 
 #import <MapKit/MKPolygon.h>
-#import <darling-stub-forwarding.h>
+#import "MKMultiPointInternal.h"
 
 @implementation MKPolygon
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
++ (instancetype)polygonWithCoordinates:(const CLLocationCoordinate2D *)coords count:(NSUInteger)count
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    return [self polygonWithCoordinates:coords count:count interiorPolygons:nil];
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
++ (instancetype)polygonWithCoordinates:(const CLLocationCoordinate2D *)coords
+                                 count:(NSUInteger)count
+                      interiorPolygons:(NSArray<MKPolygon *> *)interiorPolygons
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    MKPolygon *polygon = [[self alloc] _initWithCoordinates:coords count:count];
+    // GUESS: without interior polygons the property is nil, not an empty array.
+    if (polygon != nil && [interiorPolygons count] > 0)
+        polygon->_interiorPolygons = [interiorPolygons copy];
+    return [polygon autorelease];
 }
 
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (void)dealloc
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    [_interiorPolygons release];
+    [super dealloc];
 }
 
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
+- (NSArray<MKPolygon *> *)interiorPolygons
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    return _interiorPolygons;
 }
 
 @end

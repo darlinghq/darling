@@ -829,6 +829,91 @@ static void test_direct_memory(void)
 	CHECK(pthread_rwlock_destroy(&direct.lock) == 0);
 }
 
+// Loads and stores with an offset or an index, which translated code has in the host instruction's address. The registers
+// hold what they held before an access that faults, and the fault has the whole address.
+static const uint32_t folded_code[] = {
+	0xf9400804, // ldr x4, [x0, #16]
+	0xf9000c24, // str x4, [x1, #24]
+	0xf86a7925, // ldr x5, [x9, x10, lsl #3]
+	0xa97f9d26, // ldp x6, x7, [x9, #-8]
+	0x3cc08120, // ldur q0, [x9, #8]
+	0xf8008d25, // str x5, [x9, #8]!
+	0xd4000001, // svc #0
+};
+
+// Runs folded_code in a new process, twice, so that nothing is left of an access that faulted before, and the second time
+// it has. at: the instruction that faults at `address`, or that of the svc.
+static void folded_check(uint64_t x0, uint64_t x1, uint64_t x9, uint64_t x10, unsigned at,
+	enum darling_emu_arm64_stop reason, uint64_t address)
+{
+	struct darling_emu_arm64_process* process =
+		darling_emu_arm64_create_process(1, DARLING_EMU_ARM64_DIRECT_MEMORY | code_flags, 0);
+	CHECK(process);
+	const struct darling_emu_arm64_memory callbacks = {NULL, direct_read, direct_write, direct_exchange,
+		(uintptr_t)direct_page(7)};
+	struct darling_emu_arm64* cpu = darling_emu_arm64_create(process, &callbacks);
+	CHECK(cpu);
+	const uint64_t untagged = UINT64_C(0x00ffffffffffffff);
+	for (int round = 0; round < 2; ++round) {
+		struct darling_emu_arm64_state state = {.x = {x0, x1, [4] = 4, 5, 6, 7, [9] = x9, x10},
+			.pc = (uintptr_t)direct.code, .pstate = UINT32_C(9) << 28};
+		const struct darling_emu_arm64_exit stop = darling_emu_arm64_run(cpu, &state);
+		CHECK(stop.reason == reason && (reason == DARLING_EMU_ARM64_SVC || stop.address == address));
+		CHECK(state.pc == (uintptr_t)direct.code + 4 * (at + (reason == DARLING_EMU_ARM64_SVC)));
+		CHECK(state.x[0] == x0 && state.x[1] == x1 && state.x[10] == x10 && state.pstate == UINT32_C(9) << 28);
+		CHECK(state.x[9] == x9 + (at > 5 ? 8 : 0));
+		const uint64_t* const base = (const uint64_t*)(uintptr_t)(x9 & untagged);
+		CHECK(state.x[4] == (at > 0 ? *(const uint64_t*)(uintptr_t)((x0 & untagged) + 16) : 4));
+		CHECK(at < 2 || *(const uint64_t*)(uintptr_t)((x1 & untagged) + 24) == state.x[4]);
+		CHECK(state.x[5] == (at > 2 ? *(const uint64_t*)((uintptr_t)base + x10 * 8) : 5));
+		if (at > 3)
+			CHECK(state.x[6] == base[-1] && (at > 5 || state.x[7] == base[0]));
+		if (at > 4)
+			CHECK(state.v[0][1] == base[2] && (at > 5 || state.v[0][0] == base[1]));
+		CHECK(at < 6 || base[1] == state.x[5]);
+	}
+	darling_emu_arm64_destroy(cpu);
+	darling_emu_arm64_destroy_process(process);
+}
+
+static void test_folded_addresses(void)
+{
+	CHECK(pthread_rwlock_init(&direct.lock, NULL) == 0);
+	direct.code = mmap(NULL, DIRECT_PAGE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	direct.pages = mmap(NULL, DIRECT_PAGES * DIRECT_PAGE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	CHECK(direct.code != MAP_FAILED && direct.pages != MAP_FAILED);
+	memcpy(direct.code, folded_code, sizeof(folded_code));
+	for (unsigned i = 0; i < DIRECT_PAGES; ++i)
+		direct.prot[i] = PROT_READ | PROT_WRITE;
+	for (size_t i = 0; i < 7 * DIRECT_PAGE / sizeof(uint64_t); ++i)
+		((uint64_t*)direct.pages)[i] = UINT64_C(0x9e3779b97f4a7c15) * (i + 1);
+	direct_protect(2, PROT_READ);
+	direct_protect(3, -1);
+	const uint64_t good = (uintptr_t)direct_page(0) + 256, other = good + 512, third = good + 1024;
+	const uint64_t read_only = (uintptr_t)direct_page(2), unmapped = (uintptr_t)direct_page(3);
+	const uint64_t tag = UINT64_C(0xa5) << 56;
+
+	folded_check(good, other, third, 5, 6, DARLING_EMU_ARM64_SVC, 0);
+	// The host refuses a tagged address: the callback does the access, and execution goes on.
+	folded_check(good | tag, other, third, 5, 6, DARLING_EMU_ARM64_SVC, 0);
+	folded_check(good, other | tag, third, 5, 6, DARLING_EMU_ARM64_SVC, 0);
+	folded_check(good, other, third | tag, 5, 6, DARLING_EMU_ARM64_SVC, 0);
+	folded_check(good, other, third, (uint64_t)-3, 6, DARLING_EMU_ARM64_SVC, 0);
+
+	folded_check(unmapped, other, third, 5, 0, DARLING_EMU_ARM64_READ_FAULT, unmapped + 16);
+	folded_check(unmapped | tag, other, third, 5, 0, DARLING_EMU_ARM64_READ_FAULT, (unmapped + 16) | tag);
+	folded_check(good, read_only, third, 5, 1, DARLING_EMU_ARM64_WRITE_FAULT, read_only + 24);
+	folded_check(good, other, unmapped - 64, 8, 2, DARLING_EMU_ARM64_READ_FAULT, unmapped);
+	folded_check(good, other, read_only + 64, 5, 5, DARLING_EMU_ARM64_WRITE_FAULT, read_only + 72);
+	// The second register of the pair, and the second half of the vector, are on the unmapped page.
+	folded_check(good, other, unmapped, (uint64_t)-2, 3, DARLING_EMU_ARM64_READ_FAULT, unmapped);
+	folded_check(good, other, unmapped - 16, 1, 4, DARLING_EMU_ARM64_READ_FAULT, unmapped - 8);
+
+	CHECK(munmap(direct.pages, DIRECT_PAGES * DIRECT_PAGE) == 0);
+	CHECK(munmap(direct.code, DIRECT_PAGE) == 0);
+	CHECK(pthread_rwlock_destroy(&direct.lock) == 0);
+}
+
 // Cold code runs in the interpreter (DARLING_EMU_ARM64_INTERPRET_COLD) for its first runs and is translated after
 // that; every run gives the same result. Interpreted loads and stores go through the memory callbacks, translated ones
 // to memory directly, which shows which of the two ran. A load or a store that faults in an interpreted block stops at
@@ -2285,6 +2370,72 @@ static void test_registers_across_blocks(void)
 	darling_emu_arm64_destroy_process(process);
 }
 
+// A compare's flags reach the code that reads them, where other code would let it leave them out: after a fault or a
+// breakpoint that the caller handles, after a function that does not return to the instruction after its call, and after a
+// change of the code that follows.
+static void test_flags_ahead(void)
+{
+	struct memory memory = {
+		.code = {
+			0xeb03005f, // cmp x2, x3
+			0x14000002, // b CODE + 12
+			0xd4200040, // brk #2
+			0xf94000a4, // ldr x4, [x5] (CODE + 12)
+			0xd4200020, // brk #1
+			0x9a9f17e6, // cset x6, eq
+			0xf100041f, // cmp x0, #1
+			0x9a9f17e7, // cset x7, eq
+			0xd4000001, // svc #0
+			0xeb03005f, // cmp x2, x3 (CODE + 36)
+			0x94000004, // bl CODE + 56
+			0xf100041f, // cmp x0, #1: data, which the function skips
+			0x9a9f17e6, // cset x6, eq
+			0xd4000001, // svc #0
+			0x910013de, // add x30, x30, #4 (CODE + 56)
+			0xd65f03c0, // ret
+			0xeb03005f, // cmp x2, x3 (CODE + 64)
+			0x14000001, // b CODE + 72
+			0x91000400, // add x0, x0, #1 (CODE + 72)
+			0xf100041f, // cmp x0, #1
+			0x9a9f17e6, // cset x6, eq
+			0xd4000001, // svc #0
+		},
+		.data = 77,
+	};
+	const struct darling_emu_arm64_memory callbacks = {&memory, read_memory, write_memory, compare_exchange};
+	struct darling_emu_arm64_process* process = darling_emu_arm64_create_process(1, code_flags, 0);
+	CHECK(process);
+	struct darling_emu_arm64* cpu = darling_emu_arm64_create(process, &callbacks);
+	CHECK(cpu);
+	for (int round = 0; round < 4; ++round) {
+		const uint64_t equal = round & 1;
+		struct darling_emu_arm64_state state = {.x = {1, [2] = 5, 5 + !equal, [5] = DATA + 0x800}, .pc = CODE};
+		struct darling_emu_arm64_exit stop = darling_emu_arm64_run(cpu, &state);
+		CHECK(stop.reason == DARLING_EMU_ARM64_READ_FAULT && state.pc == CODE + 12);
+		state.x[5] = DATA;
+		stop = darling_emu_arm64_run(cpu, &state);
+		CHECK(stop.reason == DARLING_EMU_ARM64_BREAKPOINT);
+		state.pc = CODE + 20;
+		stop = darling_emu_arm64_run(cpu, &state);
+		CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[4] == 77 && state.x[6] == equal && state.x[7] == 1);
+
+		state = (struct darling_emu_arm64_state){.x = {1, [2] = 5, 5 + !equal}, .pc = CODE + 36};
+		stop = darling_emu_arm64_run(cpu, &state);
+		CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.pc == CODE + 56 && state.x[6] == equal);
+	}
+
+	struct darling_emu_arm64_state state = {.x = {5, [2] = 5, 5}, .pc = CODE + 64};
+	struct darling_emu_arm64_exit stop = darling_emu_arm64_run(cpu, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[0] == 6 && state.x[6] == 0);
+	memory.code[19] = 0xd503201f; // nop: the cset reads the flags of the first compare now
+	darling_emu_arm64_invalidate(process, CODE + 76, 4);
+	state = (struct darling_emu_arm64_state){.x = {5, [2] = 5, 5}, .pc = CODE + 64};
+	stop = darling_emu_arm64_run(cpu, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[0] == 6 && state.x[6] == 1);
+	darling_emu_arm64_destroy(cpu);
+	darling_emu_arm64_destroy_process(process);
+}
+
 static struct memory deferred_memory;
 
 static uint64_t deferred_swap(uint64_t address, uint64_t value)
@@ -2624,6 +2775,7 @@ static void test_process(void)
 	test_lse(cpu, second, &memory);
 	test_destroy_during_exclusive_store();
 	test_direct_memory();
+	test_folded_addresses();
 
 	darling_emu_arm64_destroy(cpu);
 	cpu = darling_emu_arm64_create(process, &callbacks);
@@ -2639,6 +2791,7 @@ static void test_process(void)
 	test_counter();
 	test_forward_branches();
 	test_registers_across_blocks();
+	test_flags_ahead();
 	test_deferred_stores();
 	test_superblocks();
 	test_calls();

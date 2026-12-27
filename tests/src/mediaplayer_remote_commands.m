@@ -8,6 +8,7 @@
 #import <AppKit/AppKit.h>
 #import <MediaPlayer/MediaPlayer.h>
 #include <stdio.h>
+#include <string.h>
 
 static int failures = 0;
 #define check(cond) do { int ok_ = (cond) ? 1 : 0; printf("%s: %s\n", ok_ ? "PASS" : "FAIL", #cond); if (!ok_) failures++; } while (0)
@@ -46,6 +47,12 @@ int main(void)
 		check([[center changeShuffleModeCommand] isKindOfClass:NSClassFromString(@"MPChangeShuffleModeCommand")]);
 		check([[center changePlaybackRateCommand] isKindOfClass:NSClassFromString(@"MPChangePlaybackRateCommand")]);
 		check([[center likeCommand] isKindOfClass:NSClassFromString(@"MPFeedbackCommand")]);
+
+		// The event of the rating command is a command event with a float rating.
+		check([MPRatingCommandEvent superclass] == [MPRemoteCommandEvent class]);
+		MPRatingCommandEvent *ratingEvent = [[[MPRatingCommandEvent alloc] init] autorelease];
+		check([ratingEvent rating] == 0.0f);
+		check(strcmp([[ratingEvent methodSignatureForSelector:@selector(rating)] methodReturnType], @encode(float)) == 0);
 
 		// Commands start enabled and can be switched off.
 		check([[center playCommand] isEnabled]);

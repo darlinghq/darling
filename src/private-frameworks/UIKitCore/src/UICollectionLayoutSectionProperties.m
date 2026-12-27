@@ -21,11 +21,6 @@
 #import <UIKit/UICollectionViewCompositionalLayout.h>
 #import <objc/runtime.h>
 
-/* Darling's own markers; only their distinctness matters here. */
-const UICollectionLayoutSectionOrthogonalScrollingDecelerationRate UICollectionLayoutSectionOrthogonalScrollingDecelerationRateAutomatic = -1;
-const UICollectionLayoutSectionOrthogonalScrollingDecelerationRate UICollectionLayoutSectionOrthogonalScrollingDecelerationRateNormal = 0.998;
-const UICollectionLayoutSectionOrthogonalScrollingDecelerationRate UICollectionLayoutSectionOrthogonalScrollingDecelerationRateFast = 0.99;
-
 @implementation UICollectionLayoutSectionOrthogonalScrollingProperties
 
 @synthesize decelerationRate = _decelerationRate, bounce = _bounce;

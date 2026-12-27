@@ -185,6 +185,21 @@ void CVOpenGLTextureGetCleanTexCoords(CVOpenGLTextureRef image, GLfloat lowerLef
 
 // ── OpenGL buffers ──
 
+static const CFRuntimeClass openGLBufferClass = {
+	.version = 0,
+	.className = "CVOpenGLBuffer",
+};
+
+CFTypeID CVOpenGLBufferGetTypeID(void)
+{
+	static CFTypeID typeID = _kCFRuntimeNotATypeID;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		typeID = _CFRuntimeRegisterClass(&openGLBufferClass);
+	});
+	return typeID;
+}
+
 CVOpenGLBufferRef CVOpenGLBufferRetain(CVOpenGLBufferRef buffer)
 {
 	if (buffer)
@@ -196,6 +211,13 @@ void CVOpenGLBufferRelease(CVOpenGLBufferRef buffer)
 {
 	if (buffer)
 		CFRelease(buffer);
+}
+
+CFDictionaryRef CVOpenGLBufferGetAttributes(CVOpenGLBufferRef openGLBuffer)
+{
+	// Darling creates no OpenGL buffers; macOS also returns NULL for NULL and a BGRA CVPixelBuffer.
+	(void) openGLBuffer;
+	return NULL;
 }
 
 // ── The cache ──

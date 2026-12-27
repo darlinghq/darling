@@ -203,6 +203,19 @@ CMVideoCodecType CMVideoFormatDescriptionGetCodecType(CMVideoFormatDescriptionRe
 	return videoDesc->subType;
 }
 
+/* Only NULL -> false was observed via clean-room probe (in6-probe7-20261226) on macOS 26;
+   the kCMFormatDescriptionExtension_ContainsAlphaChannel boolean lookup is inferred. */
+Boolean FigVideoFormatDescriptionContainsAlphaChannel(CMFormatDescriptionRef videoDesc)
+{
+	if (videoDesc == NULL || videoDesc->mediaType != kCMMediaType_Video)
+		return false;
+	CFPropertyListRef value = CMFormatDescriptionGetExtension(videoDesc,
+		kCMFormatDescriptionExtension_ContainsAlphaChannel);
+	if (value == NULL || CFGetTypeID(value) != CFBooleanGetTypeID())
+		return false;
+	return CFBooleanGetValue((CFBooleanRef)value);
+}
+
 /* The parameter sets of an avcC atom among the extensions' sample description atoms. */
 OSStatus CMVideoFormatDescriptionGetH264ParameterSetAtIndex(CMFormatDescriptionRef videoDesc, size_t parameterSetIndex,
 	const uint8_t **parameterSetPointerOut, size_t *parameterSetSizeOut, size_t *parameterSetCountOut,

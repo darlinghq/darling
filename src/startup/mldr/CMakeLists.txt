@@ -27,6 +27,7 @@ set(mldr_sources
 	fat_slice.c
 	exec_target.c
 	emu/emu_external.c
+	emu/ppc/emu_ppc_model.c
 	exec_policy.c
 	commpage.c
 	tsd_rewrite.c
@@ -432,6 +433,24 @@ if (DARLING_EMU_GUESTS)
 	target_link_libraries(mldr_emu_hostlib32_indeterminate_ptr_test PRIVATE ${CMAKE_DL_LIBS} m)
 	add_test(NAME mldr_emu_hostlib32_indeterminate_ptr COMMAND mldr_emu_hostlib32_indeterminate_ptr_test)
 
+	# a string of a file that a host library has mapped above 4 GiB, with the host heap below it
+	add_executable(mldr_emu_hostlib32_mapped_string_test
+		${CMAKE_SOURCE_DIR}/tests/mldr/emu_hostlib32_mapped_string.c
+		emu/emu_x11_thunks.c emu/emu_dlsym32.c emu/emu_dlsym32_sigs.c emu/emu_dlsym32_gl_sigs.c emu/emu_guest_alloc32.c
+		emu/emu_hostobj32.c emu/emu_x11_layout.c emu/emu_lowheap32.c ${MLDR_EMU_HOSTLIB_SOURCES})
+	if (CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
+		target_sources(mldr_emu_hostlib32_mapped_string_test PRIVATE emu/emu_aapcs64_invoke.S)
+	else()
+		target_sources(mldr_emu_hostlib32_mapped_string_test PRIVATE emu/emu_sysv64_invoke.S
+			emu/emu_hostlib32_x86_64.S)
+	endif()
+	target_include_directories(mldr_emu_hostlib32_mapped_string_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_compile_options(mldr_emu_hostlib32_mapped_string_test PRIVATE -pthread)
+	target_link_options(mldr_emu_hostlib32_mapped_string_test PRIVATE -pthread
+		-Wl,--dynamic-list=${CMAKE_CURRENT_SOURCE_DIR}/emu/lowheap.dynlist)
+	target_link_libraries(mldr_emu_hostlib32_mapped_string_test PRIVATE ${CMAKE_DL_LIBS} m)
+	add_test(NAME mldr_emu_hostlib32_mapped_string COMMAND mldr_emu_hostlib32_mapped_string_test)
+
 	# Wayland and xkbcommon opaque handles above 4 GiB with lowheap32 disabled
 	add_library(mldr_mock_wl SHARED ${CMAKE_SOURCE_DIR}/tests/mldr/emu_hostlib32_wayland_handles.c)
 	target_compile_definitions(mldr_mock_wl PRIVATE MOCK_WL_LIB=1)
@@ -533,7 +552,7 @@ if (DARLING_EMU_GUESTS)
 	set_tests_properties(mldr_i386_loader PROPERTIES SKIP_RETURN_CODE 77)
 	if (DARLING_EMU_PPC)
 		# the guest space of a PowerPC process has its own commpage
-		target_sources(mldr_i386_loader_test PRIVATE emu/ppc/emu_ppc_commpage.c)
+		target_sources(mldr_i386_loader_test PRIVATE emu/ppc/emu_ppc_commpage.c emu/ppc/emu_ppc_model.c)
 	endif()
 endif()
 
@@ -658,11 +677,22 @@ if (DARLING_EMU_PPC)
 	# in the DARLING_EMU_GUESTS block: ppc guests run on x86_64 hosts only, and tests/mldr/run-emu-unit-tests.sh (aarch64)
 	# runs every test of that block.
 	add_executable(mldr_ppc_commpage_test ${CMAKE_SOURCE_DIR}/tests/mldr/ppc_commpage.c
-		emu/ppc/emu_ppc_commpage.c emu/emu_guest_alloc32.c)
+		emu/ppc/emu_ppc_commpage.c emu/ppc/emu_ppc_model.c emu/emu_guest_alloc32.c)
 	target_include_directories(mldr_ppc_commpage_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 	target_compile_options(mldr_ppc_commpage_test PRIVATE -pthread)
 	target_link_options(mldr_ppc_commpage_test PRIVATE -pthread)
 	add_test(NAME mldr_ppc_commpage COMMAND mldr_ppc_commpage_test)
+	foreach (cpu G3 G4)
+		add_test(NAME mldr_ppc_commpage_${cpu} COMMAND mldr_ppc_commpage_test)
+		set_tests_properties(mldr_ppc_commpage_${cpu} PROPERTIES ENVIRONMENT "DARLING_PPC_CPU=${cpu}")
+	endforeach()
+
+	# the processor of a PowerPC process: DARLING_PPC_CPU, or the default of the host
+	add_executable(mldr_ppc_model_test ${CMAKE_SOURCE_DIR}/tests/mldr/ppc_model.c emu/ppc/emu_ppc_model.c)
+	target_include_directories(mldr_ppc_model_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_compile_options(mldr_ppc_model_test PRIVATE -pthread)
+	target_link_options(mldr_ppc_model_test PRIVATE -pthread)
+	add_test(NAME mldr_ppc_model COMMAND mldr_ppc_model_test)
 
 	# the 68k engine of the classic Mac OS layer, which runs inside a PowerPC process
 	add_subdirectory(emu/m68k)

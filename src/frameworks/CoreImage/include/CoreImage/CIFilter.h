@@ -82,6 +82,8 @@ extern NSString *const kCICategoryTransition;
 @property (nonatomic, readonly) CIImage *outputImage;
 
 @property (nonatomic, readonly) NSArray<NSString *> *inputKeys;
+@property (nonatomic, readonly) NSArray<NSString *> *outputKeys;
+@property (nonatomic, readonly) NSDictionary<NSString *, id> *attributes;
 
 - (void) setDefaults;
 

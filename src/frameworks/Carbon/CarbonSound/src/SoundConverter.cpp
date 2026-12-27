@@ -677,8 +677,25 @@ OSErr SoundConverterGetInfo(SoundConverter sc, OSType selector, void* infoPtr)
 
 OSErr SoundConverterSetInfo(SoundConverter sc, OSType selector, void* infoPtr)
 {
-	if (!sc || !infoPtr)
+	if (!sc)
 		return paramErr;
+	if (selector == siDecompressionParams)
+		return setDecompressionParams(sc, infoPtr);
+	if (!infoPtr)
+	{
+		// an unknown selector is one with no information too
+		switch (selector)
+		{
+			case siSampleRate:
+			case siRateMultiplier:
+			case siVolume:
+			case siQuality:
+			case siRateConverterRollOffSlope:
+			case siSoundClock:
+				return paramErr;
+		}
+		return siUnknownInfoType;
+	}
 	switch (selector)
 	{
 		case siSampleRate:
@@ -699,8 +716,6 @@ OSErr SoundConverterSetInfo(SoundConverter sc, OSType selector, void* infoPtr)
 		case siSoundClock:
 			sc->clock = *(SInt32*) infoPtr;
 			return noErr;
-		case siDecompressionParams:
-			return setDecompressionParams(sc, infoPtr);
 	}
 	return siUnknownInfoType;
 }

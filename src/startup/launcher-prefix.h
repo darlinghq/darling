@@ -73,6 +73,19 @@ bool launcherDirSocketPath(char* out, size_t size, int dirfd, const char* suffix
 // connected descriptor, or -1 with errno set.
 int launcherConnectUnixSocket(const struct sockaddr_un* addr, unsigned int waitMs);
 
+// Whether something answers on the socket `suffix` in `prefix` (normally
+// shellspawn's, SHELLSPAWN_SOCKPATH). The socket file is in the prefix, so it
+// reaches whatever is listening there from any process that reaches the prefix,
+// including one that cannot see the container's processes: every `flatpak run`
+// of an application gets a PID namespace of its own, and the darlingserver the
+// run before started is not in /proc of the next one while its socket is still
+// in the prefix. A socket file a server left behind when it exited refuses the
+// connection, so a connection is what tells a live container from a stale file;
+// it is made and closed, which a server sees as a client that came and went.
+// waitMs bounds the attempts, as in launcherConnectUnixSocket(): 0 asks once,
+// which is what an existing container answers.
+bool launcherPrefixSocketAnswers(const char* prefix, const char* suffix, unsigned int waitMs);
+
 enum launcher_socket_wait
 {
 	LAUNCHER_SOCKET_READY,

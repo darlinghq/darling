@@ -7,7 +7,7 @@
 //   - ReadLocation: the offset from GMT of the time zone;
 //   - LMSetResLoad and LMGetResLoad, LMGetSysMap;
 //   - UnregisterComponent and CallComponentFunctionWithStorage (Component Manager);
-//   - CreateNewPort, DisposePort and GetQDGlobalsThePort, GetCCursor of a cursor that does not exist;
+//   - CreateNewPort, CreateNewPortForCGDisplayID, DisposePort and GetQDGlobalsThePort, GetCCursor of a cursor that does not exist;
 //   - LMGetTheMenu with no menu highlighted, the UPP routines of Navigation Services as functions.
 //
 //   carbon_toolbox_utilities   prints PASS carbon_toolbox_utilities, or FAIL lines
@@ -174,6 +174,19 @@ static void testQuickDraw(void)
 	}
 	DisposePort(NULL);
 	CHECK(GetQDGlobalsThePort() == before);
+
+	CGDirectDisplayID display = CGMainDisplayID();
+	port = CreateNewPortForCGDisplayID((UInt32) display);
+	CHECK(port != NULL);
+	if (port)
+	{
+		Rect bounds;
+		CGRect cg = CGDisplayBounds(display);
+		GetPortBounds(port, &bounds);
+		CHECK(bounds.right - bounds.left == (int) cg.size.width && bounds.bottom - bounds.top == (int) cg.size.height);
+		DisposePort(port);
+	}
+	CHECK(CreateNewPortForCGDisplayID(0) == NULL);
 
 	// No 'crsr' resource of that number
 	CHECK(GetCCursor(32123) == NULL);

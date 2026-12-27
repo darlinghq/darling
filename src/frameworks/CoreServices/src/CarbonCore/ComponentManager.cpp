@@ -133,6 +133,13 @@ OSStatus ComponentManager::resFileForComponent(Component c, ResFileRefNum* resFi
 
 ResFileRefNum ComponentManager::resFileForBundle(CFBundleRef bundle)
 {
+	// The program's current resource file stays the current one
+	struct CurrentResFile
+	{
+		ResFileRefNum refNum = CurResFile();
+		~CurrentResFile() { UseResFile(refNum); }
+	} current;
+
 	OSStatus status;
 	FSRef fsref;
 

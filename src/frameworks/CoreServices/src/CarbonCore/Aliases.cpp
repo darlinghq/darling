@@ -264,10 +264,10 @@ static OSErr resolveClassicAlias(const FSRef* fromFile, const ClassicAliasBody& 
 	const std::vector<std::string> parts = carbonPathComponents(body.carbonPath);
 	if (parts.size() > 1) {
 		FSVolume volume;
-		if (fsVolumeByName(parts.front(), volume)) {
+		if (fsVolumeByName(bsdNameOfHFSName(parts.front()), volume)) {
 			std::string absolute = volume.mountPoint;
 			for (size_t i = 1; i < parts.size(); i++)
-				absolute += "/" + parts[i];
+				absolute += "/" + bsdNameOfHFSName(parts[i]);
 			if (resolveClassicPath(absolute, target))
 				return noErr;
 		}
@@ -299,7 +299,7 @@ static OSErr resolveClassicAlias(const FSRef* fromFile, const ClassicAliasBody& 
 		}
 		if (body.levelsTo > 0 && (size_t)body.levelsTo <= parts.size()) {
 			for (size_t i = parts.size() - (size_t)body.levelsTo; i < parts.size(); i++)
-				relative += (relative == "/" ? "" : "/") + parts[i];
+				relative += (relative == "/" ? "" : "/") + bsdNameOfHFSName(parts[i]);
 		} else if (body.levelsTo == 1 && !body.targetName.empty()) {
 			relative += (relative == "/" ? "" : "/") + bsdNameOfHFSName(body.targetName);
 		} else if (body.levelsTo != 0) {
@@ -459,8 +459,9 @@ OSErr aliasFileKind(const FSRef* ref, bool* isAlias, bool* isLink)
 	OSErr err = FSGetCatalogInfo(ref, kFSCatInfoFinderInfo, &info, NULL, NULL, NULL);
 	if (err != noErr)
 		return err;
-	// the Finder flags of a file are the 2 bytes after the file type and the creator, big-endian
-	UInt16 flags = (UInt16) ((info.finderInfo[8] << 8) | info.finderInfo[9]);
+	// the Finder flags of a file are the 2 bytes after the file type and the creator
+	UInt16 flags;
+	memcpy(&flags, &info.finderInfo[8], sizeof(flags));
 	*isAlias = (flags & kFinderAliasFlag) != 0;
 	return noErr;
 }
@@ -506,7 +507,6 @@ OSErr followAliasFile(const FSRef* ref, bool isLink, FSRef* target, std::string*
 	OSErr err = FSOpenResourceFile(ref, forkName.length, forkName.unicode, fsRdPerm, &refNum);
 	if (err != noErr)
 		return eofErr;
-	UseResFile(refNum);
 	Handle record = Get1Resource('alis', 0);
 	if (record == NULL)
 	{
@@ -731,7 +731,7 @@ OSErr NewAliasMinimalFromFullPath(short fullPathLength, const void* fullPath, Co
         size_t next = rest.find(':', pos);
         std::string part = rest.substr(pos, next == std::string::npos ? std::string::npos : next - pos);
         if (!part.empty())
-            path += (path.back() == '/' ? "" : "/") + part;
+            path += (path.back() == '/' ? "" : "/") + bsdNameOfHFSName(part);
         if (next == std::string::npos)
             break;
         pos = next + 1;
@@ -849,28 +849,6 @@ OSErr IsAliasFile(const FSSpec* fileFSSpec, Boolean* aliasFileFlag, Boolean* fol
 	return FSIsAliasFile(&ref, aliasFileFlag, folderFlag);
 }
 
-// Makes the FSSpec of an item that may not exist: the parent folder has to
-static OSErr specOfMissingItem(const std::string& path, FSSpec* spec)
-{
-	size_t slash = path.rfind('/');
-	if (slash == std::string::npos || slash + 1 >= path.size())
-		return paramErr;
-	std::string dir = slash == 0 ? "/" : path.substr(0, slash);
-	std::string leaf = path.substr(slash + 1);
-	FSRef dirRef;
-	FSCatalogInfo info;
-	Str255 name;
-
-	const std::string hfsName = utf8ToHFSName(leaf);
-	if (hfsName.size() > 255 || fsRefOfItem((const UInt8*) dir.c_str(), &dirRef, NULL) != noErr)
-		return paramErr;
-	if (FSGetCatalogInfo(&dirRef, kFSCatInfoNodeID | kFSCatInfoVolume, &info, NULL, NULL, NULL) != noErr)
-		return paramErr;
-	name[0] = (unsigned char) hfsName.size();
-	memcpy(name + 1, hfsName.data(), hfsName.size());
-	return FSMakeFSSpec(info.volume, info.nodeID, name, spec);
-}
-
 OSErr ResolveAliasFileWithMountFlags(FSSpec* theSpec, Boolean resolveAliasChains, Boolean* targetIsFolder,
 	Boolean* wasAliased, unsigned long mountFlags)
 {
@@ -892,8 +870,7 @@ OSErr ResolveAliasFileWithMountFlags(FSSpec* theSpec, Boolean resolveAliasChains
 	if (err == fnfErr && !missing.empty())
 	{
 		FSSpec named;
-		OSErr made = specOfMissingItem(missing, &named);
-		if (made == noErr || made == fnfErr)
+		if (fsSpecForPath(missing, &named) == noErr)
 			*theSpec = named;
 	}
 	return err;

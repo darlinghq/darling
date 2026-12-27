@@ -142,7 +142,11 @@ int main(void) {
         [tc release];
     }
 
-    // P50 C2: legacy sweepDirection:movementDirection: override still reached via default atIndex:
+    // P50 C2: legacy sweepDirection:movementDirection: override still reached via default atIndex:.
+    // Apple's public docs for isSimpleRectangularTextContainer cover only the modern
+    // atIndex:writingDirection:remainingRect: override, and macOS 26.1 returns YES for a
+    // legacy-only subclass (while still delegating layout through it); Darling conservatively
+    // returns NO, so isSimpleRectangularTextContainer is not asserted on LegacyTC here.
     {
         NSTextStorage *ts = [[NSTextStorage alloc] initWithString: @"Row 0\nRow 1" attributes: attrs];
         NSLayoutManager *lm = [[NSLayoutManager alloc] init];
@@ -150,8 +154,6 @@ int main(void) {
         tc->bumpY = 36.0;
         [lm addTextContainer: tc];
         [ts addLayoutManager: lm];
-        CHECK(![tc isSimpleRectangularTextContainer],
-              "P50 C2 isSimpleRectangularTextContainer returns NO for legacy subclass");
         [lm ensureLayoutForTextContainer: tc];
         NSRect lf1 = [lm lineFragmentRectForGlyphAtIndex: 6 effectiveRange: NULL];
         CHECK(tc->legacyCalls >= 2 && near(lf1.origin.y, 36.0),
@@ -195,7 +197,9 @@ int main(void) {
         [tc release];
     }
 
-    // P50 C5: NSATSTypesetter subclass + ModernTC work together across Pass 1 and Pass 2
+    // P50 C5: NSATSTypesetter subclass + ModernTC compose and forward writingDirection
+    // (3 Pass-1 calls on macOS 26.1 with zero spacing, 6 Pass-1/2 calls on Darling;
+    // Pass 1+2 with non-zero spacing is pinned by P48 C1 in uifoundation-atstypesetter-subclass.m).
     {
         NSMutableParagraphStyle *rtlPS = [[NSMutableParagraphStyle alloc] init];
         [rtlPS setBaseWritingDirection: NSWritingDirectionRightToLeft];
@@ -213,7 +217,7 @@ int main(void) {
         [lm ensureLayoutForTextContainer: tc];
         NSRect lf1 = [lm lineFragmentRectForGlyphAtIndex: 7 effectiveRange: NULL];
         NSRect lf2 = [lm lineFragmentRectForGlyphAtIndex: 14 effectiveRange: NULL];
-        CHECK(ats->atsCalls >= 6 && tc->calls >= 6 && tc->dirs[0] == NSWritingDirectionRightToLeft &&
+        CHECK(ats->atsCalls >= 3 && tc->calls >= 3 && tc->dirs[0] == NSWritingDirectionRightToLeft &&
               near(lf1.origin.y, 40.0) && near(lf2.origin.y, 40.0 + lf1.size.height),
               "P50 C5 NSATSTypesetter + ModernTC compose and forward writingDirection");
         [ts release];

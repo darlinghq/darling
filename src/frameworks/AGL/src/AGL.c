@@ -25,7 +25,8 @@
 // the full-screen display (CGLSetFullScreenOnDisplay, after AGL captured the display); AGL and CGL give the same
 // error codes. An HIView drawable is a surface of the view's window that covers the bounds of the view, and follows
 // the view when it moves, is resized or hidden. Context copying is CGLCopyContext.
-// A surface texture (aglSurfaceTexture) is a copy of the window or view of another context, made by CGL.
+// A surface texture (aglSurfaceTexture) takes its image from the window or view of another context, and follows it;
+// CGL does both.
 
 #include <AGL/agl.h>
 #include <OpenGL/OpenGL.h>
@@ -47,6 +48,7 @@
 
 // The window server window behind a Carbon window (HIToolbox)
 CGSWindowID _HIWindowGetCGSWindowID(WindowRef window);
+CGPoint _HIWindowGetSurfaceOrigin(WindowRef window);
 
 static __thread GLenum t_error = AGL_NO_ERROR;
 // The AGL context of the CGL context current on the thread
@@ -632,7 +634,8 @@ static CGRect surfaceArea(AGLContext ctx)
 			ctx->bufferRect[2], ctx->bufferRect[3]);
 		area = CGRectIntersection(buffer, area);
 	}
-	return area;
+	CGPoint origin = _HIWindowGetSurfaceOrigin(ctx->window);
+	return CGRectIsNull(area) ? area : CGRectOffset(area, origin.x, origin.y);
 }
 
 // Puts the surface where the drawable is now: its bounds are those of the area, and it is shown unless the area is
@@ -753,6 +756,13 @@ static GLboolean attachWindow(AGLContext ctx, WindowRef window, HIViewRef view)
 	if (!wid) {
 		failed(AGL_BAD_WINDOW);
 		return GL_FALSE;
+	}
+	// The drawable that the context has already: the surface stays, with what it shows. A program may set the drawable before every
+	// frame, and a new surface shows nothing until the next swap.
+	if (ctx->surface && ctx->surfaceWindow == wid && window == previousWindow && view == previousView) {
+		ctx->drawable = NULL;
+		sizeSurface(ctx);
+		return cglSucceeded(CGLUpdateContext(ctx->cgl));
 	}
 	if (CGSAddSurface(CGSMainConnectionID(), wid, &surface) != kCGErrorSuccess || !surface) {
 		failed(AGL_BAD_WINDOW);
@@ -1327,7 +1337,7 @@ AGL_EXPORT GLboolean aglGetPBuffer(AGLContext ctx, AGLPbuffer *pbuffer, GLint *f
 }
 
 // Makes the drawable of another context, which has to be a window or a view, the image of the texture bound in the
-// context (see _CGLTexImageDrawable). The errors are checked in this order: the contexts, then the drawable of the
+// context, now and as the drawable is redrawn (see _CGLTexImageDrawable). The errors are checked in this order: the contexts, then the drawable of the
 // surface context (AGL_BAD_DRAWABLE for a pixel buffer, an off-screen area, a full-screen display or no drawable).
 // The texture target, internal format and size are as for glTexImage2D, which reports them as GL errors.
 AGL_EXPORT GLboolean aglSurfaceTexture(AGLContext context, GLenum target, GLenum internalformat, AGLContext surfacecontext)

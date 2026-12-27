@@ -12,6 +12,7 @@
 #include "pipe_client.h"
 #include "pipe_audio_info.h"
 
+#include <fcntl.h>
 #include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -817,12 +818,22 @@ struct darling_pw_audio_monitor
 	/* Guarded by the loop lock. */
 	int changed;
 	int lost;
+	/* Written when changed or lost is set; the caller's thread waits on the read end. */
+	int wake[2];
 };
+
+static void monitor_wake(struct darling_pw_audio_monitor* monitor)
+{
+	const char byte = 0;
+
+	/* A full pipe wakes the reader already. */
+	(void) !write(monitor->wake[1], &byte, 1);
+}
 
 static void monitor_changed(struct darling_pw_audio_monitor* monitor)
 {
 	monitor->changed = 1;
-	pw_thread_loop_signal(monitor->loop, false);
+	monitor_wake(monitor);
 }
 
 static int monitor_metadata_property(void* data, uint32_t subject, const char* key,
@@ -925,7 +936,7 @@ static void monitor_error(void* data, uint32_t id, int seq, int res, const char*
 	if (id == PW_ID_CORE && res == -EPIPE)
 	{
 		monitor->lost = 1;
-		pw_thread_loop_signal(monitor->loop, false);
+		monitor_wake(monitor);
 	}
 }
 
@@ -955,6 +966,10 @@ void darling_pw_audio_monitor_stop(struct darling_pw_audio_monitor* monitor)
 		pw_context_destroy(monitor->context);
 	if (monitor->loop)
 		pw_thread_loop_destroy(monitor->loop);
+	if (monitor->wake[0] >= 0)
+		close(monitor->wake[0]);
+	if (monitor->wake[1] >= 0)
+		close(monitor->wake[1]);
 	free(monitor->nodes);
 	free(monitor);
 }
@@ -970,6 +985,11 @@ int darling_pw_audio_monitor_start(struct darling_pw_audio_monitor** out)
 	monitor = calloc(1, sizeof(*monitor));
 	if (!monitor)
 		return -ENOMEM;
+	monitor->wake[0] = monitor->wake[1] = -1;
+	/* The read end stays blocking: it is what the caller waits on. */
+	if (pipe2(monitor->wake, O_CLOEXEC) != 0
+		|| fcntl(monitor->wake[1], F_SETFL, O_NONBLOCK) != 0)
+		goto fail;
 	monitor->loop = pw_thread_loop_new("darling-pipewire-audio-monitor", NULL);
 	if (!monitor->loop)
 		goto fail;
@@ -995,16 +1015,19 @@ fail:
 	return -ECONNREFUSED;
 }
 
-int darling_pw_audio_monitor_wait(struct darling_pw_audio_monitor* monitor)
+int darling_pw_audio_monitor_fd(struct darling_pw_audio_monitor* monitor)
+{
+	return monitor ? monitor->wake[0] : -EINVAL;
+}
+
+int darling_pw_audio_monitor_check(struct darling_pw_audio_monitor* monitor)
 {
 	int result;
 
 	if (!monitor)
 		return -EINVAL;
 	pw_thread_loop_lock(monitor->loop);
-	while (!monitor->changed && !monitor->lost)
-		pw_thread_loop_wait(monitor->loop);
-	result = monitor->lost ? -EPIPE : 1;
+	result = monitor->lost ? -EPIPE : monitor->changed;
 	monitor->changed = 0;
 	pw_thread_loop_unlock(monitor->loop);
 	return result;

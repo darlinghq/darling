@@ -216,6 +216,117 @@ static bool _CGImageMetadataSetEntry(CGMutableImageMetadataRef metadata, CGImage
    return true;
 }
 
+// The index of "[n]" where n is a number, at "open" in the path; NSNotFound otherwise.
+// *end is set to the position after the "]".
+static NSUInteger _CGImageMetadataIndexAt(NSString *path, NSUInteger open, NSUInteger *end) {
+   NSUInteger position = open + 1, index = 0;
+   if (open >= [path length] || [path characterAtIndex:open] != '[') {
+      return NSNotFound;
+   }
+   while (position < [path length]) {
+      unichar digit = [path characterAtIndex:position++];
+      if (digit == ']' && position > open + 2) {
+         *end = position;
+         return index;
+      }
+      if (digit < '0' || digit > '9' || index > 100000000) {
+         break;
+      }
+      // "[01]" is no index: it would collide with "[1]"
+      if (index == 0 && position > open + 2) {
+         break;
+      }
+      index = index * 10 + (digit - '0');
+   }
+   return NSNotFound;
+}
+
+// "name[n]" is the element n (0-based) of the array stored at "name"
+static bool _CGImageMetadataRemoveElement(NSMutableDictionary *values, NSString *name, NSUInteger element) {
+   NSArray *array = [values objectForKey:name];
+   if (![array isKindOfClass:[NSArray class]] || element >= [array count]) {
+      return false;
+   }
+   NSMutableArray *rest = [NSMutableArray arrayWithArray:array];
+   [rest removeObjectAtIndex:element];
+   [values setObject:rest forKey:name];
+   return true;
+}
+
+// Elements that are keys of their own move down over a removed one, as in an
+// array, with whatever follows their "[n]". GUESS: macOS renumbers them so.
+static void _CGImageMetadataRenumber(NSMutableDictionary *values, NSString *name, NSUInteger removedIndex) {
+   NSString *prefix = [name stringByAppendingString:@"["];
+   NSMutableArray *keys = [NSMutableArray array];
+   NSMutableArray *moved = [NSMutableArray array];
+   NSMutableArray *kept = [NSMutableArray array];
+   NSUInteger end = 0;
+   // No for...in, literals or Blocks: the ppc slice is built without them
+   NSArray *all = [values allKeys];
+   for (NSUInteger i = 0; i < [all count]; i++) {
+      NSString *key = [all objectAtIndex:i];
+      if (![key hasPrefix:prefix]) {
+         continue;
+      }
+      NSUInteger index = _CGImageMetadataIndexAt(key, [name length], &end);
+      if (index != NSNotFound && index > removedIndex) {
+         [keys addObject:key];
+         [moved addObject:[NSString stringWithFormat:@"%@[%lu]%@", name, (unsigned long)(index - 1),
+                                                     [key substringFromIndex:end]]];
+         [kept addObject:[values objectForKey:key]];
+      }
+   }
+   // All out before any goes back in, so that no key is overwritten
+   [values removeObjectsForKeys:keys];
+   for (NSUInteger i = 0; i < [moved count]; i++) {
+      [values setObject:[kept objectAtIndex:i] forKey:[moved objectAtIndex:i]];
+   }
+}
+
+// The setter keeps a whole path as one key, so the fields ("."), elements ("[")
+// and qualifiers ("?") of a tag are the keys that extend its path. GUESS: they go
+// with the tag, and a path that only has such extensions counts as present. GUESS:
+// an array whose last element is removed stays, empty. A parent tag is rejected,
+// as in the setters.
+// Test: tests/src/imageio_metadata.c
+bool CGImageMetadataRemoveTagWithPath(CGMutableImageMetadataRef metadata, CGImageMetadataTagRef parent, CFStringRef path) {
+   if (!_CGImageMetadataIsOwnedDict(metadata) || !path || CFGetTypeID(path) != CFStringGetTypeID() || parent != NULL) {
+      return false;
+   }
+   NSMutableDictionary *values = (NSMutableDictionary *)metadata;
+   NSString *target = (NSString *)path;
+   bool removed = false;
+   NSArray *keys = [values allKeys];
+   for (NSUInteger i = 0; i < [keys count]; i++) {
+      NSString *key = [keys objectAtIndex:i];
+      if (![key hasPrefix:target]) {
+         continue;
+      }
+      if ([key length] != [target length]) {
+         unichar next = [key characterAtIndex:[target length]];
+         if (next != '.' && next != '[' && next != '?') {
+            continue;
+         }
+      }
+      [values removeObjectForKey:key];
+      removed = true;
+   }
+   NSRange open = [target rangeOfString:@"[" options:NSBackwardsSearch];
+   NSUInteger end = 0;
+   NSUInteger index = open.location == NSNotFound ? NSNotFound : _CGImageMetadataIndexAt(target, open.location, &end);
+   if (index == NSNotFound || end != [target length]) {
+      return removed;
+   }
+   NSString *name = [target substringToIndex:open.location];
+   // Not a short circuit: "name[n]" may be both a key of its own and an element
+   bool element = _CGImageMetadataRemoveElement(values, name, index);
+   if (!removed && !element) {
+      return false;
+   }
+   _CGImageMetadataRenumber(values, name, index);
+   return true;
+}
+
 CGMutableImageMetadataRef CGImageMetadataCreateMutable(void) {
    CFMutableDictionaryRef dict = CFDictionaryCreateMutable(
       kCFAllocatorDefault, 0, &kCFCopyStringDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);

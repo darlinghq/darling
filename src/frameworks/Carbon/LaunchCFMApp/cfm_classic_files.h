@@ -13,15 +13,19 @@
 #define CFM_CLASSIC_PB_BOTH(X) \
 	X(PBOpenRF) X(PBOpenDF) X(PBCreate) X(PBRename) X(PBGetFInfo) X(PBSetFInfo) \
 	X(PBSetFLock) X(PBRstFLock) X(PBSetFVers) X(PBGetVol) X(PBSetVol) X(PBOpenWD) \
-	X(PBCloseWD) X(PBGetVInfo) X(PBSetVInfo) X(PBMakeFSSpec)
+	X(PBCloseWD) X(PBGetVInfo) X(PBSetVInfo) X(PBMakeFSSpec) \
+	CFM_CLASSIC_PB_VOLUME(X)
+/* the HFS calls that name a file, a directory or a volume: Darling's Carbon exports the Sync form, but it does not know the working directory
+   reference numbers that a classic program may have in ioVRefNum */
+#define CFM_CLASSIC_PB_VOLUME(X) \
+	X(PBFlushVol) X(PBHGetVInfo) X(PBHSetVol) X(PBHGetVolParms) X(PBHOpen) X(PBHOpenRF) X(PBHOpenDF) \
+	X(PBHCreate) X(PBHDelete) X(PBHRename) X(PBHGetFInfo) X(PBHSetFInfo) X(PBHSetFLock) \
+	X(PBHRstFLock) X(PBCatMove) X(PBDirCreate) X(PBHOpenDeny) X(PBHOpenRFDeny) X(PBGetCatInfo) X(PBSetCatInfo)
 /* only PBxxxAsync is bridged: PBxxxSync is Carbon's or has a bridge routine of its own */
 #define CFM_CLASSIC_PB_ASYNC(X) \
 	X(PBClose) X(PBRead) X(PBWrite) X(PBGetFPos) X(PBSetFPos) X(PBGetEOF) \
-	X(PBSetEOF) X(PBAllocate) X(PBAllocContig) X(PBFlushFile) X(PBFlushVol) X(PBHGetVInfo) \
-	X(PBHGetVol) X(PBHSetVol) X(PBHGetVolParms) X(PBHOpen) X(PBHOpenRF) X(PBHOpenDF) \
-	X(PBHCreate) X(PBHDelete) X(PBHRename) X(PBHGetFInfo) X(PBHSetFInfo) X(PBHSetFLock) \
-	X(PBHRstFLock) X(PBDelete) X(PBGetWDInfo) X(PBCatMove) X(PBDirCreate) X(PBHOpenDeny) \
-	X(PBHOpenRFDeny) X(PBExchangeFiles) X(PBHCopyFile) X(PBHMoveRename) X(PBLockRange) X(PBUnlockRange) \
+	X(PBSetEOF) X(PBAllocate) X(PBAllocContig) X(PBFlushFile) \
+	X(PBHGetVol) X(PBDelete) X(PBGetWDInfo) X(PBExchangeFiles) X(PBHCopyFile) X(PBHMoveRename) X(PBLockRange) X(PBUnlockRange) \
 	X(PBHGetDirAccess) X(PBHSetDirAccess) X(PBHMapID) X(PBHMapName) X(PBCreateFileIDRef) X(PBResolveFileIDRef) \
 	X(PBDeleteFileIDRef)
 /* calls with no Sync or Async form of their own name */
@@ -41,6 +45,16 @@
 	X(Eject, cfm_tb_eject) \
 	X(OpenRFPerm, cfm_tb_open_rf_perm)
 
+/* The high-level calls whose first two parameters are vRefNum and dirID, and those whose first one is an FSSpec, whose first two fields these are.
+   They are Darling's Carbon's, given the volume and the directory that a working directory reference number stands for. */
+#define CFM_CLASSIC_DIR_CALLS(X) \
+	X(FSMakeFSSpec) X(HOpen) X(HOpenDF) X(HOpenRF) X(HCreate) X(HDelete) \
+	X(HRename) X(HGetFInfo) X(HSetFInfo) X(HSetFLock) X(HRstFLock) X(HOpenResFile) \
+	X(HCreateResFile) X(DirCreate) X(CatMove)
+#define CFM_CLASSIC_SPEC_CALLS(X) \
+	X(FSpOpenDF) X(FSpOpenRF) X(FSpCreate) X(FSpDirCreate) X(FSpDelete) X(FSpGetFInfo) \
+	X(FSpSetFInfo) X(FSpRename) X(FSpSetFLock) X(FSpRstFLock) X(FSpOpenResFile) X(FSpCreateResFile)
+
 #define CFM_DECLARE_BOTH(name) CFM_TOOLBOX_ROUTINE(cfm_tb_##name##Sync); CFM_TOOLBOX_ROUTINE(cfm_tb_##name##Async);
 #define CFM_DECLARE_ASYNC(name) CFM_TOOLBOX_ROUTINE(cfm_tb_##name##Async);
 #define CFM_DECLARE_PLAIN(name) CFM_TOOLBOX_ROUTINE(cfm_tb_##name);
@@ -50,6 +64,9 @@ CFM_CLASSIC_PB_BOTH(CFM_DECLARE_BOTH)
 CFM_CLASSIC_PB_ASYNC(CFM_DECLARE_ASYNC)
 CFM_CLASSIC_PB_PLAIN(CFM_DECLARE_PLAIN)
 CFM_CLASSIC_FILE_CALLS(CFM_DECLARE_HIGH)
+CFM_CLASSIC_DIR_CALLS(CFM_DECLARE_PLAIN)
+CFM_CLASSIC_SPEC_CALLS(CFM_DECLARE_PLAIN)
+CFM_TOOLBOX_ROUTINE(cfm_tb_HSetVol);
 CFM_TOOLBOX_ROUTINE(cfm_tb_PBOpenAsync);
 
 #endif

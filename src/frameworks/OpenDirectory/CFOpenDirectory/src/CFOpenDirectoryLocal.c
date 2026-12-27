@@ -659,9 +659,28 @@ CFArrayRef ODRecordCopyValues(ODRecordRef record, ODAttributeType attribute, CFE
 	return values;
 }
 
+struct copyDetailsContext
+{
+	CFMutableDictionaryRef details;
+	bool standard;
+	bool native;
+};
+
+static void copyMatchingAttribute(const void* key, const void* value, void* rawContext)
+{
+	struct copyDetailsContext* ctx = rawContext;
+	if (!isA(key, CFStringGetTypeID()))
+		return;
+	if ((ctx->standard && CFStringHasPrefix(key, CFSTR("dsAttrTypeStandard:")))
+		|| (ctx->native && CFStringHasPrefix(key, CFSTR("dsAttrTypeNative:"))))
+	{
+		CFDictionarySetValue(ctx->details, key, value);
+	}
+}
+
 CFDictionaryRef ODRecordCopyDetails(ODRecordRef record, CFArrayRef attributes, CFErrorRef* error)
 {
-	if (!isA(record, ODRecordGetTypeID()))
+	if (!isA(record, ODRecordGetTypeID()) || (attributes != NULL && !isA(attributes, CFArrayGetTypeID())))
 	{
 		setError(error, kODErrorRecordParameterError);
 		return NULL;
@@ -669,22 +688,59 @@ CFDictionaryRef ODRecordCopyDetails(ODRecordRef record, CFArrayRef attributes, C
 
 	clearError(error);
 	pthread_mutex_lock(&recordLock);
-	if (attributes == NULL)
+	bool all = (attributes == NULL);
+	CFIndex count = all ? 0 : CFArrayGetCount(attributes);
+	bool standard = false;
+	bool native = false;
+	for (CFIndex i = 0; !all && i < count; i++)
 	{
-		CFDictionaryRef all = CFDictionaryCreateCopy(kCFAllocatorDefault, record->attributes);
+		CFTypeRef attribute = CFArrayGetValueAtIndex(attributes, i);
+		if (!isA(attribute, CFStringGetTypeID()))
+			continue;
+		if (CFEqual(attribute, kODAttributeTypeAllAttributes))
+		{
+			all = true;
+			break;
+		}
+		if (CFEqual(attribute, kODAttributeTypeStandardOnly))
+			standard = true;
+		else if (CFEqual(attribute, kODAttributeTypeNativeOnly))
+			native = true;
+	}
+
+	if (all)
+	{
+		CFDictionaryRef copy = CFDictionaryCreateCopy(kCFAllocatorDefault, record->attributes);
 		pthread_mutex_unlock(&recordLock);
-		return all;
+		return copy;
 	}
 
 	CFMutableDictionaryRef details = CFDictionaryCreateMutable(kCFAllocatorDefault, 0,
 			&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-	for (CFIndex i = 0; i < CFArrayGetCount(attributes); i++)
+	if (details == NULL)
+	{
+		pthread_mutex_unlock(&recordLock);
+		return NULL;
+	}
+
+	for (CFIndex i = 0; i < count; i++)
 	{
 		CFTypeRef attribute = CFArrayGetValueAtIndex(attributes, i);
+		if (!isA(attribute, CFStringGetTypeID())
+			|| CFEqual(attribute, kODAttributeTypeStandardOnly)
+			|| CFEqual(attribute, kODAttributeTypeNativeOnly))
+			continue;
 		CFTypeRef values = CFDictionaryGetValue(record->attributes, attribute);
 		if (values != NULL)
 			CFDictionarySetValue(details, attribute, values);
 	}
+
+	if (standard || native)
+	{
+		struct copyDetailsContext ctx = { details, standard, native };
+		CFDictionaryApplyFunction(record->attributes, copyMatchingAttribute, &ctx);
+	}
+
 	pthread_mutex_unlock(&recordLock);
 	return details;
 }

@@ -56,6 +56,11 @@ const CGSize UILayoutFittingExpandedSize = {10000, 10000};
 	return [CALayer class];
 }
 
+/* Private. A plain view ignores the setting; UIButton, UISlider and UISwitch each keep their own, as on
+ * macOS 26.7.3. Nothing reads it here: UIDevice reports the iPad idiom. */
++ (void)_setAllowsUnsupportedMacIdiomBehavior:(BOOL)allows { }
++ (BOOL)_allowsUnsupportedMacIdiomBehavior { return NO; }
+
 /* A view has backing content only when its class overrides drawRect:;
  * otherwise its layer shows just the background color and sublayers. */
 static BOOL overridesDrawRect(Class cls)
@@ -263,7 +268,7 @@ static BOOL overridesDrawRect(Class cls)
 - (void)invalidateIntrinsicContentSize
 {
 	_UIViewIntrinsicSizeDidInvalidate(self);
-	[[self superview] setNeedsLayout];
+	[[[self superview] layer] setNeedsLayout];
 }
 
 - (UIEdgeInsets)layoutMargins { return _UIViewEffectiveLayoutMargins(self, _layoutMargins); }

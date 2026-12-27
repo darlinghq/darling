@@ -22,6 +22,9 @@
 #import <ModelIO/MDLObject.h>
 #import <ModelIO/MDLVertexDescriptor.h>
 
+// The key of a loading option that asks for the topology of the file to be kept as it is.
+FOUNDATION_EXPORT NSString * const MDLAssetLoadingOptionPreserveTopology;
+
 // A collection of objects, usually read from a file.
 @interface MDLAsset : NSObject <NSFastEnumeration>
 
