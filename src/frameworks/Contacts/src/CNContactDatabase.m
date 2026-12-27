@@ -262,6 +262,176 @@ static void reportUnreadable(NSString *identifier, NSError *reason)
 	return identifier != nil ? [[_tables objectForKey:kSubgroups] objectForKey:identifier] : nil;
 }
 
+- (void)_setIdentifier:(NSString *)identifier inGroup:(NSString *)group ofTable:(NSString *)name present:(BOOL)present
+{
+	NSMutableDictionary *table = [_tables objectForKey:name];
+	NSMutableSet *set = [NSMutableSet setWithSet:[table objectForKey:group] ?: [NSSet set]];
+	if (present)
+		[set addObject:identifier];
+	else
+		[set removeObject:identifier];
+	[table setObject:set forKey:group];
+}
+
+- (void)_removeIdentifier:(NSString *)identifier fromAllGroupsOfTable:(NSString *)name
+{
+	for (NSString *group in [[_tables objectForKey:name] allKeys])
+		[self _setIdentifier:identifier inGroup:group ofTable:name present:NO];
+}
+
+- (BOOL)_group:(NSString *)group contains:(NSString *)other
+{
+	NSMutableArray *groups = [NSMutableArray arrayWithObject:group];
+	for (NSUInteger i = 0; i < [groups count]; i++)
+	{
+		if ([[groups objectAtIndex:i] isEqual:other])
+			return YES;
+		for (NSString *subgroup in [self subgroupIdentifiersOfGroup:[groups objectAtIndex:i]])
+			if (![groups containsObject:subgroup])
+				[groups addObject:subgroup];
+	}
+	return NO;
+}
+
+// The stored contact with the keys that the given one has. Keys that were not fetched keep their stored value.
+- (CNContact *)_contactByUpdatingWith:(CNContact *)contact
+{
+	NSMutableDictionary *values = [NSMutableDictionary dictionaryWithDictionary:[[self contactWithIdentifier:[contact identifier]] _values]];
+	for (NSString *key in CNContactAllKeys())
+	{
+		if (![contact isKeyAvailable:key])
+			continue;
+		id value = [[contact _values] objectForKey:key];
+		if (value != nil)
+			[values setObject:value forKey:key];
+		else
+			[values removeObjectForKey:key];
+	}
+	// Both follow from the image; see CNContactStore.m.
+	[values removeObjectForKey:CNContactImageDataAvailableKey];
+	[values removeObjectForKey:CNContactThumbnailImageDataKey];
+	return [[[CNContact alloc] initWithIdentifier:[contact identifier] values:values availableKeys:nil] autorelease];
+}
+
+// An existing record that is added and a missing one that is changed have a documented code. GUESS: the others are chosen by
+// their names, and removing something that is not in the group is no error.
+- (NSInteger)_errorOfAction:(CNSaveAction)action object:(id)object other:(id)other
+{
+	NSString *identifier = [object identifier];
+	BOOL isContact = action <= CNSaveDeleteContact || action >= CNSaveAddMember;
+	BOOL exists = isContact ? [self contactWithIdentifier:identifier] != nil : [self groupWithIdentifier:identifier] != nil;
+	if (action == CNSaveAddContact || action == CNSaveAddGroup)
+	{
+		// Also when the stored one cannot be read: it is not replaced.
+		if (exists || [[_tables objectForKey:kContacts] objectForKey:identifier] != nil || [[_tables objectForKey:kGroups] objectForKey:identifier] != nil)
+			return CNErrorCodeInsertedRecordAlreadyExists;
+		return other == nil || [other isEqual:[[CNContactDatabase container] identifier]] ? 0 : CNErrorCodeParentRecordDoesNotExist;
+	}
+	if (!exists)
+		return CNErrorCodeRecordDoesNotExist;
+	if (action >= CNSaveAddSubgroup && [self groupWithIdentifier:[other identifier]] == nil)
+		return CNErrorCodeParentRecordDoesNotExist;
+	if (action == CNSaveAddSubgroup && [self _group:identifier contains:[other identifier]])
+		return CNErrorCodeContainmentCycle;
+	return 0;
+}
+
+- (BOOL)_storeRecord:(id)record inTable:(NSString *)name
+{
+	NSError *reason = nil;
+	NSData *data = [NSKeyedArchiver archivedDataWithRootObject:record requiringSecureCoding:YES error:&reason];
+	// Only what can be read again is saved.
+	record = data != nil ? [NSKeyedUnarchiver unarchivedObjectOfClass:name == kContacts ? [CNContact class] : [CNGroup class] fromData:data error:&reason] : nil;
+	if (record == nil)
+	{
+		NSLog(@"Contacts: a record cannot be saved: %@", reason);
+		return NO;
+	}
+	[[_tables objectForKey:name] setObject:data forKey:[record identifier]];
+	[_records setObject:record forKey:[record identifier]];
+	return YES;
+}
+
+- (void)_removeRecord:(NSString *)identifier fromTable:(NSString *)name
+{
+	[[_tables objectForKey:name] removeObjectForKey:identifier];
+	[_records removeObjectForKey:identifier];
+}
+
+- (BOOL)_performAction:(CNSaveAction)action object:(id)object other:(id)other
+{
+	NSString *identifier = [object identifier];
+	switch (action)
+	{
+		case CNSaveAddContact:
+		case CNSaveUpdateContact:
+			return [self _storeRecord:[self _contactByUpdatingWith:object] inTable:kContacts];
+		case CNSaveDeleteContact:
+			[self _removeRecord:identifier fromTable:kContacts];
+			[self _removeIdentifier:identifier fromAllGroupsOfTable:kMembers];
+			break;
+		case CNSaveAddGroup:
+		case CNSaveUpdateGroup:
+			return [self _storeRecord:[[object copy] autorelease] inTable:kGroups];
+		case CNSaveDeleteGroup:
+			[self _removeRecord:identifier fromTable:kGroups];
+			[[_tables objectForKey:kMembers] removeObjectForKey:identifier];
+			[[_tables objectForKey:kSubgroups] removeObjectForKey:identifier];
+			[self _removeIdentifier:identifier fromAllGroupsOfTable:kSubgroups];
+			break;
+		case CNSaveAddSubgroup:
+		case CNSaveRemoveSubgroup:
+			[self _setIdentifier:identifier inGroup:[other identifier] ofTable:kSubgroups present:action == CNSaveAddSubgroup];
+			break;
+		case CNSaveAddMember:
+		case CNSaveRemoveMember:
+			[self _setIdentifier:identifier inGroup:[other identifier] ofTable:kMembers present:action == CNSaveAddMember];
+			break;
+	}
+	return YES;
+}
+
++ (BOOL)executeSaveRequest:(CNSaveRequest *)request error:(NSError **)error
+{
+	int lock = lockDatabase(error);
+	if (lock < 0)
+		return NO;
+	__block NSError *failure = nil;
+	@try
+	{
+		CNContactDatabase *database = [self databaseWithError:&failure];
+		if (database != nil)
+		{
+			[request enumerateSteps:^(CNSaveAction action, id object, id other, BOOL *stop) {
+				NSInteger code = [database _errorOfAction:action object:object other:other];
+				if (code == 0 && ![database _performAction:action object:object other:other])
+					code = CNErrorCodeValidationTypeMismatch;
+				if (code == 0)
+					return;
+				failure = CNContactStoreError(code, [object identifier], object);
+				*stop = YES;
+			}];
+		}
+		if (failure == nil)
+		{
+			NSError *reason = nil;
+			NSData *data = [NSKeyedArchiver archivedDataWithRootObject:database->_tables requiringSecureCoding:YES error:&reason];
+			int code = data != nil ? writeDatabase(data) : 0;
+			if (data == nil)
+				failure = [NSError errorWithDomain:CNErrorDomain code:CNErrorCodeCommunicationError userInfo:reason != nil ? @{NSUnderlyingErrorKey: reason} : nil];
+			else if (code != 0)
+				failure = fileError(code);
+		}
+	}
+	@finally
+	{
+		close(lock);
+	}
+	if (failure != nil && error != NULL)
+		*error = failure;
+	return failure == nil;
+}
+
 @end
 
 #endif
