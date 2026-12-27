@@ -17,12 +17,17 @@
 
 #import "PDFPageText.h"
 #import "PDFTextFont.h"
+#import <Onyx2D/O2PDFStream.h>
 #include <math.h>
 
 // Limits against hostile files, tested in tests/src/pdfkit_text.m.
+#define PDFTextMaxFormDepth 16
+static const NSUInteger PDFTextMaxForms = 4096;
 static const NSUInteger PDFTextMaxOperators = 250000;
 static const NSUInteger PDFTextMaxCharacters = 200000;
 static const NSUInteger PDFTextMaxFonts = 256;
+// The decoded bytes of forms, counted each time one is drawn.
+static const size_t PDFTextMaxFormBytes = 64 << 20;
 
 // Fractions of the font size: a baseline that moves further across the writing direction starts a
 // new line, and a wider gap along it (or a jump back by more than a size) separates two words.
@@ -39,12 +44,16 @@ typedef struct {
     TextState state;
     CGAffineTransform textMatrix, lineMatrix;
     CGPDFOperatorTableRef table;
+    NSMutableData *saved; // TextState for each q
+    NSUInteger savedFloor;
     NSMutableDictionary *fonts;
     PDFTextShared shared;
+    size_t formBytes;
     PDFTextFont *noFont;
     NSMutableString *string;
     NSMutableData *bounds;
-    NSUInteger operators, glyphs;
+    CGPDFDictionaryRef activeForms[PDFTextMaxFormDepth];
+    NSUInteger depth, forms, operators, glyphs;
     BOOL stopped;
     // the end of the last glyph that had text
     BOOL hasPrevious;
@@ -195,6 +204,27 @@ static void showPoppedString(CGPDFScannerRef scanner, Reader *r)
     } \
     static void function(CGPDFScannerRef scanner, Reader *r)
 
+OPERATOR(saveState)
+{
+    [r->saved appendBytes:&r->state length:sizeof(r->state)];
+}
+
+OPERATOR(restoreState)
+{
+    NSUInteger count = [r->saved length] / sizeof(r->state);
+    if (count <= r->savedFloor)
+        return;
+    [r->saved getBytes:&r->state range:NSMakeRange((count - 1) * sizeof(r->state), sizeof(r->state))];
+    [r->saved setLength:(count - 1) * sizeof(r->state)];
+}
+
+OPERATOR(concatMatrix)
+{
+    CGFloat m[6];
+    if (popNumbers(scanner, m, 6))
+        r->state.ctm = CGAffineTransformConcat(CGAffineTransformMake(m[0], m[1], m[2], m[3], m[4], m[5]), r->state.ctm);
+}
+
 OPERATOR(beginText)
 {
     r->textMatrix = r->lineMatrix = CGAffineTransformIdentity;
@@ -282,6 +312,39 @@ OPERATOR(showText)
     showPoppedString(scanner, r);
 }
 
+OPERATOR(showTextNextLine)
+{
+    moveLine(r, 0, -r->state.leading);
+    showPoppedString(scanner, r);
+}
+
+OPERATOR(showTextWithSpacing)
+{
+    CGPDFStringRef string;
+    CGFloat spacing[2];
+    if (!CGPDFScannerPopString(scanner, &string) || !popNumbers(scanner, spacing, 2))
+        return;
+    r->state.wordSpace = spacing[0];
+    r->state.charSpace = spacing[1];
+    moveLine(r, 0, -r->state.leading);
+    showString(r, string);
+}
+
+OPERATOR(showTextArray)
+{
+    CGPDFArrayRef array;
+    if (!CGPDFScannerPopArray(scanner, &array))
+        return;
+    for (size_t i = 0; i < CGPDFArrayGetCount(array) && !r->stopped; i++) {
+        CGPDFStringRef string;
+        CGPDFReal number;
+        if (CGPDFArrayGetString(array, i, &string))
+            showString(r, string);
+        else if (CGPDFArrayGetNumber(array, i, &number) && isfinite(number))
+            moveAlong(r, -number / 1000 * r->state.size * r->state.scale);
+    }
+}
+
 static void scanContent(Reader *r, CGPDFContentStreamRef content)
 {
     CGPDFScannerRef scanner = CGPDFScannerCreate(content, r->table, r);
@@ -292,13 +355,73 @@ static void scanContent(Reader *r, CGPDFContentStreamRef content)
     }
 }
 
+// Do, for a form XObject (8.10). A form that is being read is not entered again.
+OPERATOR(drawObject)
+{
+    const char *name, *subtype;
+    if (!CGPDFScannerPopName(scanner, &name))
+        return;
+    CGPDFContentStreamRef parent = CGPDFScannerGetContentStream(scanner);
+    CGPDFObjectRef object = CGPDFContentStreamGetResource(parent, "XObject", name);
+    CGPDFStreamRef stream;
+    if (object == NULL || !CGPDFObjectGetValue(object, kCGPDFObjectTypeStream, &stream))
+        return;
+    CGPDFDictionaryRef dictionary = CGPDFStreamGetDictionary(stream);
+    if (!CGPDFDictionaryGetName(dictionary, "Subtype", &subtype) || strcmp(subtype, "Form") != 0 ||
+            r->depth >= PDFTextMaxFormDepth || r->forms >= PDFTextMaxForms)
+        return;
+    for (NSUInteger i = 0; i < r->depth; i++) {
+        if (r->activeForms[i] == dictionary)
+            return;
+    }
+    // What the scanner will parse, all filters decoded. The stream keeps it.
+    r->formBytes += [[(O2PDFStream *)stream data] length];
+    if (r->formBytes > PDFTextMaxFormBytes) {
+        r->stopped = YES;
+        return;
+    }
+
+    TextState state = r->state;
+    CGAffineTransform textMatrix = r->textMatrix, lineMatrix = r->lineMatrix;
+    NSUInteger savedFloor = r->savedFloor;
+    r->savedFloor = [r->saved length] / sizeof(r->state);
+    CGPDFArrayRef matrix;
+    if (CGPDFDictionaryGetArray(dictionary, "Matrix", &matrix)) {
+        CGPDFReal m[6];
+        int count = 0;
+        while (count < 6 && CGPDFArrayGetNumber(matrix, count, &m[count]) && isfinite(m[count]))
+            count++;
+        if (count == 6)
+            r->state.ctm = CGAffineTransformConcat(CGAffineTransformMake(m[0], m[1], m[2], m[3], m[4], m[5]), r->state.ctm);
+    }
+    CGPDFDictionaryRef resources = NULL;
+    CGPDFDictionaryGetDictionary(dictionary, "Resources", &resources);
+    CGPDFContentStreamRef content = CGPDFContentStreamCreateWithStream(stream, resources, parent);
+    r->forms++;
+    r->activeForms[r->depth++] = dictionary;
+    @try {
+        scanContent(r, content);
+    } @finally {
+        CGPDFContentStreamRelease(content);
+        r->depth--;
+        [r->saved setLength:r->savedFloor * sizeof(r->state)];
+        r->savedFloor = savedFloor;
+        r->state = state;
+        r->textMatrix = textMatrix;
+        r->lineMatrix = lineMatrix;
+    }
+}
+
 static CGPDFOperatorTableRef createOperatorTable(void)
 {
     static const struct { const char *name; CGPDFOperatorCallback callback; } operators[] = {
+        {"q", saveStateCallback}, {"Q", restoreStateCallback}, {"cm", concatMatrixCallback},
         {"BT", beginTextCallback}, {"Tf", setFontCallback}, {"Td", moveTextCallback},
         {"TD", moveTextSetLeadingCallback}, {"Tm", setTextMatrixCallback}, {"T*", nextLineCallback},
         {"Tc", setCharSpaceCallback}, {"Tw", setWordSpaceCallback}, {"Tz", setScaleCallback},
         {"TL", setLeadingCallback}, {"Ts", setRiseCallback}, {"Tj", showTextCallback},
+        {"TJ", showTextArrayCallback}, {"'", showTextNextLineCallback},
+        {"\"", showTextWithSpacingCallback}, {"Do", drawObjectCallback},
     };
     CGPDFOperatorTableRef table = CGPDFOperatorTableCreate();
     for (size_t i = 0; i < sizeof(operators) / sizeof(operators[0]); i++)
@@ -320,6 +443,7 @@ static CGPDFOperatorTableRef createOperatorTable(void)
     @autoreleasepool {
         reader.string = [NSMutableString string];
         reader.bounds = [NSMutableData data];
+        reader.saved = [NSMutableData data];
         reader.fonts = [NSMutableDictionary dictionary];
         reader.shared.cMaps = [NSMutableDictionary dictionary];
         reader.noFont = [[[PDFTextFont alloc] initWithDictionary:NULL shared:&reader.shared] autorelease];
