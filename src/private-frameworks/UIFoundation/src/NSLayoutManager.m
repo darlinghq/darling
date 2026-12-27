@@ -2920,14 +2920,34 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
     CGPathRelease(path);
 }
 
+// The part of glyphRange without the white space that starts and ends its line. Space between words stays, also at the end of
+// the range.
+- (NSRange) _rangeWithoutOuterSpace: (NSRange) glyphRange inLine: (NSRange) line {
+    NSString *string = [[self textStorage] string];
+    NSCharacterSet *space = [NSCharacterSet whitespaceAndNewlineCharacterSet];
+    BOOL (^isSpace)(NSUInteger) = ^BOOL(NSUInteger glyph) {
+        unichar c = [string characterAtIndex: [self characterIndexForGlyphAtIndex: glyph]];
+        return c != 0x00A0 && [space characterIsMember: c];
+    };
+    while (line.length > 0 && isSpace(line.location)) {
+        line.location++;
+        line.length--;
+    }
+    while (line.length > 0 && isSpace(NSMaxRange(line) - 1))
+        line.length--;
+    return NSIntersectionRange(glyphRange, line);
+}
+
 - (void) underlineGlyphRange: (NSRange) glyphRange
                  underlineType: (NSInteger) underlineVal
               lineFragmentRect: (NSRect) lineRect
         lineFragmentGlyphRange: (NSRange) lineGlyphRange
                containerOrigin: (NSPoint) containerOrigin
 {
-    // A full implementation would honor options like breaking the underline for
-    // whitespace.
+    // A full implementation would honor options like NSUnderlineByWord.
+    glyphRange = [self _rangeWithoutOuterSpace: glyphRange inLine: lineGlyphRange];
+    if (glyphRange.length == 0)
+        return;
     [self drawUnderlineForGlyphRange: glyphRange
                        underlineType: underlineVal
                       baselineOffset: 0
@@ -3004,8 +3024,10 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
           lineFragmentGlyphRange: (NSRange) lineGlyphRange
                  containerOrigin: (NSPoint) containerOrigin
 {
-    // A full implementation would honor options like breaking the strikethrough
-    // for whitespace.
+    // A full implementation would honor options like NSUnderlineByWord.
+    glyphRange = [self _rangeWithoutOuterSpace: glyphRange inLine: lineGlyphRange];
+    if (glyphRange.length == 0)
+        return;
     [self drawStrikethroughForGlyphRange: glyphRange
                        strikethroughType: strikethroughVal
                           baselineOffset: 0
@@ -3128,6 +3150,13 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
         NSRect lineRect =
                 [self lineFragmentRectForGlyphAtIndex: glyphRange.location
                                        effectiveRange: &lineGlyphRange];
+        // That range is only the run's.
+        CGFloat left, right;
+        lineGlyphRange = [self _lineOfFragment: fragmentAtGlyphIndex(self, glyphRange.location, NULL)
+                                         range: lineGlyphRange
+                                      forRange: NSMakeRange(0, [self numberOfGlyphs])
+                                      leftmost: &left
+                                     rightmost: &right];
 
         if (underline) {
             [self underlineGlyphRange: glyphRange
