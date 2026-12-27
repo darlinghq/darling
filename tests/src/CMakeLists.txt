@@ -2450,6 +2450,7 @@ foreach (arch IN ITEMS x86_64 i386)
 	endif()
 endforeach()
 darling_guest_test(pdfkit_page_image_options LIBRARIES PDFKit)
+darling_guest_test(pdfkit_text LIBRARIES PDFKit CoreGraphics)
 # Classes and constants that the tests look up with dlopen
 foreach (entry IN ITEMS Accounts:accounts-extra-constants AuthKit:authkit-symbols
 		DataDetectors:datadetectors-constants DataDetectorsCore:datadetectorscore-constants
