@@ -28,8 +28,8 @@
     _pdfView = view;
 }
 
-// GUESS: a click on the page itself is the PDFView's, so that a subclass of it still decides about first mouse, panels,
-// first responder and menus. Views inside this one get their own clicks. Not measured on macOS.
+// GUESS: a click on the page itself is the PDFView's, see -[PDFView hitTest:]. Views inside this one get their own
+// clicks. Not measured on macOS.
 - (NSView *)hitTest:(NSPoint)point
 {
     NSView *hit = [super hitTest:point];
@@ -38,10 +38,9 @@
 
 - (void)drawRect:(NSRect)dirtyRect
 {
-    (void)dirtyRect;
     CGContextRef context = [[NSGraphicsContext currentContext] CGContext];
     if (context != NULL)
-        [_pdfView _darlingDrawCurrentPageInView:self context:context];
+        [_pdfView _darlingDrawPagesInContext:context rect:dirtyRect];
 }
 
 

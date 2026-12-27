@@ -453,6 +453,8 @@ add_framework(AVFoundation
         src/AVAggregateAssetDownloadTask.m
         src/AVAssetDownloadSessionInternal.m
         src/AVAssetDownloadSession.m
+        src/AVAssetDownloadTask.m
+        src/AVAssetVariant.m
         src/AVPlayerItemOutputInternal.m
         src/AVPlayerItemOutput.m
         src/AVPlayerItemVideoOutputInternal.m
