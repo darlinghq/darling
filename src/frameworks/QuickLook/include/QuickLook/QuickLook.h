@@ -351,6 +351,8 @@ void* QLThumbnailGetContentRect(void);
 void* QLThumbnailGetMaximumSize(void);
 void* QLThumbnailGetRepresentedObject(void);
 void* QLThumbnailGetTypeID(void);
+extern const CFStringRef kQLThumbnailOptionScaleFactorKey;
+extern const CFStringRef kQLThumbnailOptionIconModeKey;
 CGImageRef QLThumbnailImageCreate(CFAllocatorRef allocator, CFURLRef url, CGSize maxThumbnailSize, CFDictionaryRef options);
 void* QLThumbnailInvalidateCacheForURL(void);
 void* QLThumbnailInvalidateCacheForURLs(void);
