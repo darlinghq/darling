@@ -57,16 +57,24 @@ NSString *CNUITitleOfProperty(CNContactProperty *property)
 	return [label length] ? [CNLabeledValue localizedStringForLabel:label] : [CNContact localizedStringForKey:[property key]];
 }
 
+// The address as its country writes it. The parts that this leaves out follow: the card hides nothing of a contact.
 static NSString *textOfAddress(CNPostalAddress *address)
 {
-	NSMutableArray *lines = [NSMutableArray array];
-	NSArray *rows = @[@[[address street] ?: @""], @[[address subLocality] ?: @""], @[[address postalCode] ?: @"", [address city] ?: @"", [address state] ?: @""], @[[address country] ?: @""]];
-	for (NSArray *row in rows)
+	NSAttributedString *mailing = [CNPostalAddressFormatter attributedStringFromPostalAddress:address style:CNPostalAddressFormatterStyleMailingAddress withDefaultAttributes:@{}];
+	NSMutableSet *shown = [NSMutableSet set];
+	NSRange range;
+	for (NSUInteger i = 0; i < [mailing length]; i = NSMaxRange(range))
 	{
-		NSString *line = [[row filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"length > 0"]] componentsJoinedByString:@" "];
-		if ([line length])
-			[lines addObject:line];
+		NSString *key = [mailing attribute:CNPostalAddressPropertyAttribute atIndex:i effectiveRange:&range];
+		if (key != nil)
+			[shown addObject:key];
 	}
+	NSMutableArray *lines = [NSMutableArray array];
+	if ([mailing length])
+		[lines addObject:[mailing string]];
+	for (NSString *key in @[CNPostalAddressSubLocalityKey, CNPostalAddressSubAdministrativeAreaKey, CNPostalAddressStateKey])
+		if (![shown containsObject:key] && [[address valueForKey:key] length])
+			[lines addObject:[address valueForKey:key]];
 	return [lines componentsJoinedByString:@"\n"];
 }
 
