@@ -63,6 +63,9 @@ foreach (arch IN ITEMS x86_64 i386 arm64)
 	endif()
 endforeach()
 
+# LaunchServices: the accessibility ports that launchservicesd keeps
+darling_guest_test(launchservices_accessibility_ports LIBRARIES CoreServices CoreFoundation)
+
 # HIToolbox: a window has at most one activate event waiting for the program
 darling_guest_test(classic_activate_events DISPLAY ARCHS i386 LIBRARIES Carbon)
 
@@ -3121,9 +3124,15 @@ if ("i386" IN_LIST DARLING_ARCHS)
 	darling_guest_test(sound_manager_info ARCHS i386 LIBRARIES Carbon CoreFoundation)
 endif()
 
+# ScreenCaptureKit: a new configuration while an output is busy
+darling_guest_test(screencapturekit_restart DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit CoreGraphics CoreMedia CoreVideo Foundation)
 # ScreenCaptureKit: stream outputs, applications and windows
 darling_guest_test(screencapturekit_stream_outputs DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit CoreGraphics CoreMedia CoreVideo Foundation)
+darling_guest_test(screencapturekit_pixel_scale_type DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit CoreGraphics Foundation)
 darling_guest_test(screencapturekit_shareable_content DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit AppKit)
+# The rectangles in the attachments of a frame
+darling_guest_test(screencapturekit_frame_rectangles DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit AppKit CoreGraphics
+	CoreMedia CoreVideo)
 
 # CommonCrypto: one buffer for CCCrypt input and output
 darling_guest_test(commoncrypto_cbc_in_place)

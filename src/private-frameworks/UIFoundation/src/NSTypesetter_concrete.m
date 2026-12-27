@@ -616,11 +616,11 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
                           _scanRect.size.width);
 #endif
                     if (wordWrapWidth > 0) {
-                        // Break the line at previously found wrap location
+                        // Break the line at previously found wrap location, which is after the space
                         _lineRange.length =
                                 NSMaxRange(wordWrapRange) - _lineRange.location;
                         fragmentRange = wordWrapRange;
-                        fragmentWidth = wordWrapWidth;
+                        fragmentWidth = wordWrapWidth + [self _spaceWidthAtCharacterIndex: NSMaxRange(wordWrapRange) - 1];
                         _previousGlyph = wordWrapPreviousGlyph;
                         wordWrapWidth = _wordWrapWidth = 0;
                     } else {
@@ -654,7 +654,8 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
                                     [self _addHeightOfGlyphs: [_glyphRangesInLine rangeAtIndex: i]];
                                 _scanRect = _wordWrapScanRect;
                                 fragmentRange = _wordWrapRange;
-                                fragmentWidth = _wordWrapWidth;
+                                fragmentWidth = _wordWrapWidth +
+                                                [self _spaceWidthAtCharacterIndex: NSMaxRange(_wordWrapRange) - 1];
                                 _previousGlyph = _wordWrapPreviousGlyph;
                                 wordWrapWidth = _wordWrapWidth = 0;
                             } else {
@@ -742,7 +743,6 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
             NSLog(@"exiting fragment");
 #endif
             _previousGlyph = NSNullGlyph;
-            fragmentWidth += glyphAdvance;
             break;
         }
         _previousGlyph = glyph;

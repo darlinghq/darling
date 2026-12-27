@@ -1306,11 +1306,6 @@ void* CMVideoFormatDescriptionCreateFromBigEndianImageDescriptionData(void) {
     return NULL;
 }
 
-void* CMVideoFormatDescriptionCreateFromH264ParameterSets(void) {
-    if (verbose) puts("STUB: CMVideoFormatDescriptionCreateFromH264ParameterSets called");
-    return NULL;
-}
-
 void* CMVideoFormatDescriptionCreateFromHEVCParameterSets(void) {
     if (verbose) puts("STUB: CMVideoFormatDescriptionCreateFromHEVCParameterSets called");
     return NULL;
