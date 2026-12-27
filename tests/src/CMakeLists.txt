@@ -230,8 +230,6 @@ foreach (entry IN ITEMS
 		"appkit_textview_marked_undo|cocotron/tests/appkit-textview-marked-undo.m|AppKit|DISPLAY"
 		"appkit_textview_character_steps|cocotron/tests/appkit-textview-character-steps.m|AppKit|DISPLAY"
 		"appkit_table_modifier_clicks|cocotron/tests/appkit-table-modifier-clicks.m|AppKit|DISPLAY"
-		"appkit_frame_rect|cocotron/tests/appkit-frame-rect.m|AppKit|DISPLAY"
-		"appkit_ruler_mark_color|cocotron/tests/appkit-ruler-mark-color.m|AppKit|DISPLAY"
 		"appkit_tab_view_controller|cocotron/tests/appkit-tab-view-controller.m|AppKit|DISPLAY"
 		"appkit_tab_view_controller_window|cocotron/tests/appkit-tab-view-controller-window.m|AppKit|DISPLAY"
 		"appkit_tab_view_controller_toolbar|cocotron/tests/appkit-tab-view-controller-toolbar.m|AppKit|DISPLAY"
@@ -239,18 +237,183 @@ foreach (entry IN ITEMS
 		"appkit_control_writing_direction|cocotron/tests/appkit-control-writing-direction.m|AppKit|DISPLAY"
 		"appkit_view_extended_range_gl_surface|cocotron/tests/appkit-view-extended-range-gl-surface.m|AppKit,CoreGraphics|DISPLAY"
 		"quartzcore_animation_transforms|cocotron/tests/quartzcore-animation-transforms.m|AppKit,QuartzCore|DISPLAY,X86_64"
-		"quartzcore_animation_values|cocotron/tests/quartzcore-animation-values.m|AppKit,QuartzCore|DISPLAY"
 		"quartzcore_keyframe_animation_render|cocotron/tests/quartzcore-keyframe-animation-render.m|AppKit,QuartzCore,OpenGL|DISPLAY"
 		"quartzcore_shape_layer_stroke_range|cocotron/tests/quartzcore-shape-layer-stroke-range.m|AppKit,QuartzCore|DISPLAY"
 		"appkit_button_redraws_background|cocotron/tests/appkit-button-redraws-background.m|AppKit|DISPLAY,ARC"
 		"appkit_menu_wheel_scroll|cocotron/tests/appkit-menu-wheel-scroll.m|AppKit,ApplicationServices|DISPLAY,ARC"
 		"coregraphics_text_clip_mask|cocotron/tests/coregraphics-text-clip-mask.m|ApplicationServices|ARC"
-		"coregraphics_pdf_broken_file|cocotron/tests/coregraphics-pdf-broken-file.m|CoreGraphics|"
 		"coregraphics_pdf_text_scan|cocotron/tests/coregraphics-pdf-text-scan.m|CoreGraphics|"
 		"cfstring_find_joiner|corefoundation/tests/cfstring-find-joiner.c|CoreFoundation|"
 		"cfstring_find_canonical|corefoundation/tests/cfstring-find-canonical.c|CoreFoundation|"
 		"foundation_date_interval_formatter|foundation/tests/date-interval-formatter.m|Foundation|"
 		"libmalloc_huge_free|libmalloc/tests/darling_huge_free.c||"
+		"appkit_box_title_geometry|cocotron/tests/appkit-box-title-geometry.m|AppKit|DISPLAY"
+		"appkit_draw_first_line|cocotron/tests/appkit-draw-first-line.m|AppKit|DISPLAY"
+		"appkit_fix_paragraph_style|cocotron/tests/appkit-fix-paragraph-style.m|AppKit|"
+		"appkit_image_flipped_draw|cocotron/tests/appkit-image-flipped-draw.m|AppKit|DISPLAY"
+		"appkit_path_exact_box|cocotron/tests/appkit-path-exact-box.m|AppKit|"
+		"appkit_path_huge_curves|cocotron/tests/appkit-path-huge-curves.m|AppKit|"
+		"appkit_rtf_strikethrough|cocotron/tests/appkit-rtf-strikethrough.m|AppKit|"
+		"appkit_rtf_superscript|cocotron/tests/appkit-rtf-superscript.m|AppKit|"
+		"appkit_services_menu_updater|cocotron/tests/appkit-services-menu-updater.m|AppKit|"
+		"appkit_textview_paragraph_style_edit|cocotron/tests/appkit-textview-paragraph-style-edit.m|AppKit|DISPLAY"
+		"coredata_context_gone|cocotron/tests/coredata-context-gone.m|CoreData|ARC"
+		"coredata_object_id_gone|cocotron/tests/coredata-object-id-gone.m|CoreData|ARC"
+		"coredata_remove_foreign_store|cocotron/tests/coredata-remove-foreign-store.m|CoreData|ARC"
+		"coregraphics_context_path_space|cocotron/tests/coregraphics-context-path-space.c|CoreFoundation,CoreGraphics|"
+		"coregraphics_ellipse_points|cocotron/tests/coregraphics-ellipse-points.c|CoreFoundation,CoreGraphics|"
+		"coregraphics_path_moves|cocotron/tests/coregraphics-path-moves.c|CoreFoundation,CoreGraphics|"
+		"coregraphics_path_negative_size|cocotron/tests/coregraphics-path-negative-size.c|CoreFoundation,CoreGraphics|"
+		"coregraphics_pdf_curves|cocotron/tests/coregraphics-pdf-curves.c|CoreFoundation,CoreGraphics|"
+		"coretext_emoji_fallback|cocotron/tests/coretext-emoji-fallback.m|AppKit,CoreText|"
+		"coretext_font_variation_axes_internal|cocotron/tests/coretext-font-variation-axes-internal.m|CoreText|"
+		"nsstringcomparenonliteral|foundation/test/nsstring-compare-nonliteral/NSStringCompareNonliteral.m||"
+		"nsstringrangenonliteral|foundation/test/nsstring-range-nonliteral/NSStringRangeNonliteral.m||"
+		"foundation_hashtable_nil|foundation/tests/hashtable-nil.m||"
+		"cfstring_compare_nul|corefoundation/tests/cfstring-compare-nul.c|CoreFoundation|"
+		"cfstring_find_bounds|corefoundation/tests/cfstring-find-bounds.c|CoreFoundation|"
+		"cftimezone_reset_env|corefoundation/tests/cftimezone-reset-env.c|CoreFoundation|"
+		"methodsignature_unique|corefoundation/tests/methodsignature-unique.m||"
+		"appkit_push_button_bezel_height|cocotron/tests/appkit-push-button-bezel-height.m|AppKit|DISPLAY,ARC"
+		"coretext_line_bidi|cocotron/tests/coretext-line-bidi.m|CoreText|"
+		"nsstring_ascii_search|foundation/tests/nsstring-ascii-search.m|CoreFoundation|"
+		"appkit_accessibility_entry_point_names|cocotron/tests/appkit-accessibility-entry-point-names.m|AppKit|DISPLAY"
+		"appkit_accessibility_window_attributes|cocotron/tests/appkit-accessibility-window-attributes.m|AppKit|X11"
+		"appkit_arraycontroller_predicate_keypaths|cocotron/tests/appkit-arraycontroller-predicate-keypaths.m|AppKit|"
+		"appkit_bezier_path_cgpath|cocotron/tests/appkit-bezier-path-cgpath.m|AppKit|"
+		"appkit_bezier_path_close|cocotron/tests/appkit-bezier-path-close.m|AppKit|"
+		"appkit_bezier_path_keyed_coding|cocotron/tests/appkit-bezier-path-keyed-coding.m|AppKit|"
+		"appkit_bezier_path_quadratic|cocotron/tests/appkit-bezier-path-quadratic.m|AppKit,CoreGraphics|"
+		"appkit_box_content_tiling|cocotron/tests/appkit-box-content-tiling.m|AppKit|DISPLAY"
+		"appkit_button_perform_click_disabled|cocotron/tests/appkit-button-perform-click-disabled.m|AppKit|DISPLAY"
+		"appkit_button_rounded_disclosure|cocotron/tests/appkit-button-rounded-disclosure.m|AppKit|DISPLAY"
+		"appkit_cache_display_scaled_bounds|cocotron/tests/appkit-cache-display-scaled-bounds.m|AppKit|DISPLAY"
+		"appkit_child_window_shown_with_parent|cocotron/tests/appkit-child-window-shown-with-parent.m|AppKit|DISPLAY"
+		"appkit_ciimage_drawing|cocotron/tests/appkit-ciimage-drawing.m|AppKit,CoreGraphics,QuartzCore|"
+		"appkit_control_ignores_multi_click|cocotron/tests/appkit-control-ignores-multi-click.m|Cocoa|DISPLAY"
+		"appkit_cursor_seed|cocotron/tests/appkit-cursor-seed.m|AppKit,CoreGraphics|DISPLAY"
+		"appkit_datepicker_default_date|cocotron/tests/appkit-datepicker-default-date.m|AppKit|ARC"
+		"appkit_default_accent_color|cocotron/tests/appkit-default-accent-color.m|AppKit|"
+		"appkit_document_controller_autosave_directory|cocotron/tests/appkit-document-controller-autosave-directory.m|AppKit|"
+		"appkit_document_windows_did_show|cocotron/tests/appkit-document-windows-did-show.m|AppKit|"
+		"appkit_escape_key_equivalent|cocotron/tests/appkit-escape-key-equivalent.m|AppKit|DISPLAY"
+		"appkit_event_context|cocotron/tests/appkit-event-context.m|AppKit,CoreGraphics|DISPLAY"
+		"appkit_font_line_height|cocotron/tests/appkit-font-line-height.m|AppKit,CoreText|"
+		"appkit_font_width_constants|cocotron/tests/appkit-font-width-constants.m|AppKit|"
+		"appkit_frame_rect|cocotron/tests/appkit-frame-rect.m|AppKit,CoreGraphics|"
+		"appkit_gesture_recognizer_timed_failure|cocotron/tests/appkit-gesture-recognizer-timed-failure.m|AppKit|DISPLAY"
+		"appkit_glass_adaptive_appearance|cocotron/tests/appkit-glass-adaptive-appearance.m|AppKit|"
+		"appkit_image_resource_capital_extension|cocotron/tests/appkit-image-resource-capital-extension.m|AppKit|DISPLAY"
+		"appkit_label_whole_pixels|cocotron/tests/appkit-label-whole-pixels.m|AppKit|DISPLAY"
+		"appkit_launch_own_event_handlers|cocotron/tests/appkit-launch-own-event-handlers.m|AppKit,CoreServices|DISPLAY"
+		"appkit_layer_backed_translucent_window|cocotron/tests/appkit-layer-backed-translucent-window.m|AppKit,QuartzCore|DISPLAY"
+		"appkit_mail_constants|cocotron/tests/appkit-mail-constants.m|AppKit|DISPLAY"
+		"appkit_mail_private_classes|cocotron/tests/appkit-mail-private-classes.m|AppKit,CoreGraphics|DISPLAY"
+		"appkit_menu_bar_first_screen|cocotron/tests/appkit-menu-bar-first-screen.m|AppKit|DISPLAY"
+		"appkit_menu_bar_overflow|cocotron/tests/appkit-menu-bar-overflow.m|AppKit|DISPLAY"
+		"appkit_menu_minimum_width|cocotron/tests/appkit-menu-minimum-width.m|AppKit|DISPLAY"
+		"appkit_menu_top_bar_click|cocotron/tests/appkit-menu-top-bar-click.m|AppKit|DISPLAY"
+		"appkit_nsimage_nowin_selectors|cocotron/tests/appkit-nsimage-nowin-selectors.m|AppKit|"
+		"appkit_opengl_swap_while_main_thread_waits|cocotron/tests/appkit-opengl-swap-while-main-thread-waits.m|AppKit,OpenGL|DISPLAY"
+		"appkit_outline_view_column_indentation|cocotron/tests/appkit-outline-view-column-indentation.m|AppKit|DISPLAY"
+		"appkit_posted_pointer_event_window|cocotron/tests/appkit-posted-pointer-event-window.m|AppKit,ApplicationServices,CoreGraphics|DISPLAY"
+		"appkit_print_info_settings|cocotron/tests/appkit-print-info-settings.m|AppKit|"
+		"appkit_progress_intrinsic_size|cocotron/tests/appkit-progress-intrinsic-size.m|AppKit|DISPLAY"
+		"appkit_ruler_mark_color|cocotron/tests/appkit-ruler-mark-color.m|AppKit|"
+		"appkit_screen_display_link|cocotron/tests/appkit-screen-display-link.m|AppKit,QuartzCore|DISPLAY"
+		"appkit_screen_visible_frame_menu_bar|cocotron/tests/appkit-screen-visible-frame-menu-bar.m|AppKit|DISPLAY"
+		"appkit_screens_have_separate_spaces|cocotron/tests/appkit-screens-have-separate-spaces.m|AppKit|DISPLAY"
+		"appkit_scroll_view_content_under_legacy_scrollers|cocotron/tests/appkit-scroll-view-content-under-legacy-scrollers.m|AppKit|DISPLAY"
+		"appkit_scroll_view_live_scroll_notification|cocotron/tests/appkit-scroll-view-live-scroll-notification.m|AppKit|DISPLAY,ARC"
+		"appkit_segmented_control_constructors|cocotron/tests/appkit-segmented-control-constructors.m|AppKit|DISPLAY"
+		"appkit_splitviewitem_accessories|cocotron/tests/appkit-splitviewitem-accessories.m|AppKit|DISPLAY,ARC"
+		"appkit_string_draw_in_rect|cocotron/tests/appkit-string-draw-in-rect.m|Cocoa,CoreGraphics|"
+		"appkit_string_drawing_baselines|cocotron/tests/appkit-string-drawing-baselines.m|AppKit,CoreGraphics|"
+		"appkit_tabview_archived_selected_view|cocotron/tests/appkit-tabview-archived-selected-view.m|AppKit|DISPLAY"
+		"appkit_textkit2_container_layout_manager|cocotron/tests/appkit-textkit2-container-layout-manager.m|AppKit|DISPLAY"
+		"appkit_textview_programmatic_undo|cocotron/tests/appkit-textview-programmatic-undo.m|AppKit|DISPLAY"
+		"appkit_theme_widget_placeholder|cocotron/tests/appkit-theme-widget-placeholder.m|AppKit|DISPLAY"
+		"appkit_toolbar_sidebar_separator|cocotron/tests/appkit-toolbar-sidebar-separator.m|AppKit|DISPLAY,ARC,X86_64"
+		"appkit_view_controller_preferred_size|cocotron/tests/appkit-view-controller-preferred-size.m|AppKit|DISPLAY"
+		"appkit_view_shadow|cocotron/tests/appkit-view-shadow.m|AppKit,CoreGraphics,QuartzCore|DISPLAY"
+		"appkit_viewcontroller_transition|cocotron/tests/appkit-viewcontroller-transition.m|AppKit|DISPLAY"
+		"appkit_wayland_after_dispatch_raise|cocotron/tests/appkit-wayland-after-dispatch-raise.m|AppKit|DISPLAY"
+		"appkit_window_aspect_ratio_and_increments|cocotron/tests/appkit-window-aspect-ratio-and-increments.m|Cocoa|DISPLAY"
+		"appkit_window_buttons_over_layer_content|cocotron/tests/appkit-window-buttons-over-layer-content.m|AppKit,CoreGraphics,OpenGL,QuartzCore|DISPLAY"
+		"appkit_window_close_widget_action|cocotron/tests/appkit-window-close-widget-action.m|AppKit|DISPLAY"
+		"appkit_window_init_frame|cocotron/tests/appkit-window-init-frame.m|AppKit|DISPLAY"
+		"appkit_window_restorable_state_encoding|cocotron/tests/appkit-window-restorable-state-encoding.m|AppKit|DISPLAY"
+		"appkit_workspace_application_for_content_type|cocotron/tests/appkit-workspace-application-for-content-type.m|AppKit,CoreServices,UniformTypeIdentifiers|"
+		"appkit_workspace_desktop_image|cocotron/tests/appkit-workspace-desktop-image.m|AppKit|DISPLAY"
+		"appkit_workspace_running_applications|cocotron/tests/appkit-workspace-running-applications.m|AppKit|DISPLAY"
+		"cg_screen_capture_window|cocotron/tests/cg-screen-capture-window.m|Cocoa,CoreGraphics,IOSurface|X11"
+		"cgbitmapcontext_16bit|cocotron/tests/cgbitmapcontext-16bit.m|CoreGraphics|"
+		"coredata_accessor_race|cocotron/tests/coredata-accessor-race.m|CoreData|"
+		"coregraphics_glyph_origin_row|cocotron/tests/coregraphics-glyph-origin-row.c|CoreGraphics,CoreText|"
+		"coregraphics_pdf_broken_file|cocotron/tests/coregraphics-pdf-broken-file.m|CoreGraphics|"
+		"coregraphics_pdf_context_tags|cocotron/tests/coregraphics-pdf-context-tags.m|CoreGraphics|"
+		"coregraphics_pdf_context_text|cocotron/tests/coregraphics-pdf-context-text.m|CoreGraphics|"
+		"coregraphics_pdf_decryption|cocotron/tests/coregraphics-pdf-decryption.m|CoreGraphics|"
+		"coregraphics_pdf_version_and_printing|cocotron/tests/coregraphics-pdf-version-and-printing.m|CoreGraphics|"
+		"coregraphics_preview_spi|cocotron/tests/coregraphics-preview-spi.c|CoreFoundation,CoreGraphics|"
+		"coregraphics_rect_infinite|cocotron/tests/coregraphics-rect-infinite.m|CoreGraphics|"
+		"coregraphics_rect_intersects|cocotron/tests/coregraphics-rect-intersects.c|CoreGraphics|"
+		"coregraphics_rect_negative_size|cocotron/tests/coregraphics-rect-negative-size.c|CoreGraphics|"
+		"coregraphics_shading_alpha|cocotron/tests/coregraphics-shading-alpha.c|CoreGraphics|"
+		"coretext_color_glyphs|cocotron/tests/coretext-color-glyphs.m|CoreGraphics,CoreText|"
+		"coretext_font_book_names|cocotron/tests/coretext-font-book-names.m|CoreGraphics,CoreText|"
+		"coretext_font_collection_copy_attribute|cocotron/tests/coretext-font-collection-copy-attribute.m|CoreText|"
+		"coretext_font_compare|cocotron/tests/coretext-font-compare.m|CoreText|X86_64"
+		"coretext_font_for_uncovered_text|cocotron/tests/coretext-font-for-uncovered-text.c|CoreGraphics,CoreText|"
+		"coretext_font_weight_class|cocotron/tests/coretext-font-weight-class.m|CoreText|"
+		"coretext_line_kerning|cocotron/tests/coretext-line-kerning.m|CoreGraphics,CoreText|"
+		"coretext_quartzcore_names|cocotron/tests/coretext-quartzcore-names.m|CoreText,QuartzCore|"
+		"coretext_sample_strings|cocotron/tests/coretext-sample-strings.m|CoreText|"
+		"coretext_standard_postscript_names|cocotron/tests/coretext-standard-postscript-names.m|CoreText|"
+		"imageio_gif_properties|cocotron/tests/imageio-gif-properties.m|ImageIO|"
+		"quartzcore_animation_frame_rate_range|cocotron/tests/quartzcore-animation-frame-rate-range.m|QuartzCore|"
+		"quartzcore_animation_values|cocotron/tests/quartzcore-animation-values.m|AppKit,CoreGraphics,QuartzCore|DISPLAY"
+		"quartzcore_corner_radii_equal|cocotron/tests/quartzcore-corner-radii-equal.m|QuartzCore|"
+		"quartzcore_emitter_cell_key_paths|cocotron/tests/quartzcore-emitter-cell-key-paths.m|CoreGraphics,QuartzCore|"
+		"quartzcore_emitter_cell|cocotron/tests/quartzcore-emitter-cell.m|AppKit,CoreGraphics,QuartzCore|"
+		"quartzcore_layer_mask|cocotron/tests/quartzcore-layer-mask.m|CoreGraphics,OpenGL,QuartzCore|"
+		"quartzcore_layer_own_surface_copy|cocotron/tests/quartzcore-layer-own-surface-copy.m|CoreGraphics,QuartzCore|"
+		"quartzcore_layer_shadow|cocotron/tests/quartzcore-layer-shadow.m|CoreGraphics,OpenGL,QuartzCore|"
+		"quartzcore_metal_layer_busy_main_thread|cocotron/tests/quartzcore-metal-layer-busy-main-thread.m|AppKit,CoreGraphics,Metal,QuartzCore|DISPLAY"
+		"quartzcore_metal_layer_no_window|cocotron/tests/quartzcore-metal-layer-no-window.m|AppKit,CoreGraphics,Metal,QuartzCore|DISPLAY"
+		"quartzcore_named_key_paths|cocotron/tests/quartzcore-named-key-paths.m|CoreGraphics,QuartzCore|"
+		"quartzcore_opengl_layer_flipped|cocotron/tests/quartzcore-opengl-layer-flipped.m|AppKit,CoreGraphics,OpenGL,QuartzCore|DISPLAY"
+		"quartzcore_opengl_layer_gravity|cocotron/tests/quartzcore-opengl-layer-gravity.m|AppKit,CoreGraphics,OpenGL,QuartzCore|DISPLAY"
+		"quartzcore_opengl_layer_keeps_frame|cocotron/tests/quartzcore-opengl-layer-keeps-frame.m|AppKit,CoreGraphics,OpenGL,QuartzCore|DISPLAY"
+		"quartzcore_render_in_context_shadow|cocotron/tests/quartzcore-render-in-context-shadow.m|CoreGraphics,QuartzCore|"
+		"quartzcore_scroll_layer|cocotron/tests/quartzcore-scroll-layer.m|CoreGraphics,QuartzCore|"
+		"quartzcore_spring_perceptual_duration|cocotron/tests/quartzcore-spring-perceptual-duration.m|QuartzCore|"
+		"foundation_abbreviate_tilde_paths|foundation/tests/abbreviate-tilde-paths.m||"
+		"foundation_allocate_scanned_uncollectable|foundation/tests/allocate-scanned-uncollectable.m||"
+		"foundation_extension_point_ui_services|foundation/tests/extension-point-ui-services.m||"
+		"foundation_filecoordinator_non_file_url|foundation/tests/filecoordinator-non-file-url.m||"
+		"foundation_function_expression_format|foundation/tests/function-expression-format.m||"
+		"foundation_home_directory_override|foundation/tests/home-directory-override.m||"
+		"foundation_json_number_digits|foundation/tests/json-number-digits.m||"
+		"foundation_kvc_set_values_null|foundation/tests/kvc-set-values-null.m||X86_64"
+		"nsfilecoordinator_access_rules|foundation/tests/nsfilecoordinator-access-rules.m||"
+		"nsfilecoordinator_error|foundation/tests/nsfilecoordinator-error.m||"
+		"nsfilecoordinator_presenter_order|foundation/tests/nsfilecoordinator-presenter-order.m||"
+		"nsfilehandle_close_in_handler|foundation/tests/nsfilehandle-close-in-handler.m||"
+		"nsfilewrapper_subclass_alloc|foundation/tests/nsfilewrapper-subclass-alloc.m||"
+		"nspredicate_properties|foundation/tests/nspredicate-properties.m||"
+		"nsstring_resolve_symlinks_cache|foundation/tests/nsstring-resolve-symlinks-cache.m||"
+		"nstask_inherited_stdio|foundation/tests/nstask-inherited-stdio.m||"
+		"nsxpc_custom_transport|foundation/tests/nsxpc-custom-transport.m||ARC,X86_64"
+		"foundation_predicate_bit_operators|foundation/tests/predicate-bit-operators.m||"
+		"foundation_predicate_format_functions|foundation/tests/predicate-format-functions.m||"
+		"foundation_predicate_format_values|foundation/tests/predicate-format-values.m||"
+		"foundation_predicate_operator_precedence|foundation/tests/predicate-operator-precedence.m||"
+		"foundation_predicate_string_literals|foundation/tests/predicate-string-literals.m||"
+		"foundation_tilde_user_paths|foundation/tests/tilde-user-paths.m||"
+		"foundation_userdefaults_volatile_domains_cfpreferences|foundation/tests/userdefaults-volatile-domains-cfpreferences.m||"
+		"foundation_userdefaults_volatile_domains|foundation/tests/userdefaults-volatile-domains.m||"
+		"appkit_tabview_item_controllers|cocotron/tests/appkit-tabview-item-controllers.m|AppKit|DISPLAY"
 		"xpc_string_wire|libxpc/test/string-wire.c||")
 	string(REPLACE "|" ";" entry "${entry};")
 	list(GET entry 0 name)
@@ -278,6 +441,8 @@ foreach (entry IN ITEMS
 		set(target ${name}_${arch})
 		add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_SOURCE_DIR}/src/external/${source}")
 		target_link_libraries(${target} system objc Foundation ${frameworks})
+		# Tests may name their own functions check(), which AssertMacros.h would take over.
+		target_compile_definitions(${target} PRIVATE __ASSERT_MACROS_DEFINE_VERSIONS_WITHOUT_UNDERSCORES=0)
 		if (options MATCHES ARC)
 			target_compile_options(${target} PRIVATE -fobjc-arc)
 		endif()
@@ -1755,6 +1920,16 @@ if (TARGET AudioToolboxCore AND TARGET CallsDialer AND TARGET NewsUI AND TARGET 
 	endforeach()
 endif()
 
+# The names and functions of GeoServices
+if (TARGET GeoServices AND DARLING_ARCHS_64BIT)
+	foreach (test geoservices geoservices_names)
+		darling_guest_test(${test} ARCHS ${DARLING_ARCHS_64BIT})
+		foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+			add_dependencies(${test}_${arch} GeoServices)
+		endforeach()
+	endforeach()
+endif()
+
 # Private frameworks of Migration Assistant, Audio MIDI Setup, Disk Utility and System Information
 if (TARGET AboutSettings AND TARGET ExpansionSlotSupport AND TARGET FindMyDeviceUI AND TARGET MobileObliteration AND TARGET Restore
 		AND TARGET SPSupport AND TARGET Seeding AND TARGET SetupAssistantFramework AND TARGET apfs_boot_mount AND TARGET caulk
@@ -2958,3 +3133,16 @@ endif()
 darling_guest_test(uifoundation_text_storage_edited_range DISPLAY ARCHS x86_64 i386 arm64 LIBRARIES AppKit)
 # libAccessibility: the settings that applications read and change
 darling_guest_test(libaccessibility_settings ARCHS x86_64 i386 arm64 LIBRARIES CoreFoundation)
+
+# CGPDFStringCopyDate and unlocking, from the cocotron submodule; DARLING selects the rows that only Darling has
+foreach (arch IN ITEMS x86_64 i386)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+		continue()
+	endif()
+	set(target coregraphics_pdf_date_and_password_${arch})
+	add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/coregraphics-pdf-date-and-password.c")
+	target_compile_definitions(${target} PRIVATE DARLING=1)
+	target_link_libraries(${target} system objc CoreFoundation CoreGraphics)
+	add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+endforeach()
