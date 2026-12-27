@@ -55,10 +55,12 @@ build_lib() { # LIBSYS_DIR HOST_DIR OUT_LIB_DIR
 	ARCH=ppc PPC_PREFIX="$PPC_PREFIX" JOBS="${JOBS:-4}" /bin/bash "$ls_dir/libc/build_libc.sh" "$MUSL" "$out_l" > "$OUT/libc.log" 2>&1 || { tail -30 "$OUT/libc.log"; return 1; }
 	"$T-gcc" -O2 -mlong-double-64 -fPIC -fno-common -fno-stack-protector -ffreestanding -fno-builtin \
 		-c "$ls_dir/libsystem_malloc.c" -o "$out_l/libsystem_malloc.o"
+	"$T-gcc" -O2 -mlong-double-64 -fPIC -fno-common -fno-stack-protector -ffreestanding -fno-builtin \
+		-c "$ls_dir/libsystem_st.c" -o "$out_l/libsystem_st.o"
 	"$T-as" -arch ppc -o "$out_l/libsystem_ppc.o" "$PG/libsystem_ppc.s"
 	"$T-as" -arch ppc -o "$out_l/setjmp_ppc.o" "$ls_dir/libc/glue/setjmp_ppc.s"
 	"$T-ld" -arch ppc -dylib -macosx_version_min 10.6 -install_name /usr/lib/libSystem.B.dylib \
-		-o "$out_l/libSystem.B.dylib" "$out_l/libsystem_ppc.o" "$out_l/libsystem_malloc.o" "$out_l/setjmp_ppc.o" $(cat "$out_l/libc/gen/objs.txt")
+		-o "$out_l/libSystem.B.dylib" "$out_l/libsystem_ppc.o" "$out_l/libsystem_malloc.o" "$out_l/libsystem_st.o" "$out_l/setjmp_ppc.o" $(cat "$out_l/libc/gen/objs.txt")
 }
 build_lib "$LIBSYS" "$MLDR" "$OUT/lib"
 LIB="$OUT/lib/libSystem.B.dylib"
