@@ -447,7 +447,7 @@ static void AEPlayerAppend(AEPlayerCore *core, AEPlayerItem *item)
 
 // The file is opened again, so its framePosition stays and it can be scheduled more than once. It is read
 // in the format that the player's output has now, which converts the sample rate and the channels.
-// GUESS: a part that cannot be read is dropped, and its handler called.
+// GUESS: a part that cannot be read plays nothing, and its handler is called at its turn.
 - (void)_scheduleFile:(AVAudioFile *)file from:(AVAudioFramePosition)start count:(SInt64)count
 	atTime:(AVAudioTime *)when completionHandler:(AVAudioNodeCompletionHandler)completionHandler
 {
@@ -471,6 +471,7 @@ static void AEPlayerAppend(AEPlayerCore *core, AEPlayerItem *item)
 	AVAudioFormat *format = [[[AVAudioFormat alloc] initStandardFormatWithSampleRate:output.sampleRate
 		channels:output.channelCount] autorelease];
 	item->channels = output.channelCount;
+	item->stride = 1;
 
 	AEPlayerStream *stream = item->stream = calloc(1, sizeof(AEPlayerStream));
 	OSStatus status = stream ? noErr : kAudio_MemFullError;
@@ -494,18 +495,18 @@ static void AEPlayerAppend(AEPlayerCore *core, AEPlayerItem *item)
 	if (status == noErr && start > 0)
 		status = ExtAudioFileSeek(stream->file, start);
 	if (status == noErr)
-		stream->left = (SInt64)ceil(count * (format.sampleRate / fileRate));
+		stream->left = (SInt64)ceil(count * format.sampleRate / fileRate);
 	else
 		NSLog(@"AVAudioPlayerNode: %@ cannot be played (%d)", file.url.lastPathComponent, (int)status);
 
 	pthread_mutex_lock(&core->lock);
-	if (status != noErr)
+	if (!stream)
 		AEPlayerFinish(core, item);
 	else
 	{
 		stream->ended = stream->left <= 0;
 		AEPlayerAppend(core, item);
-		for (int i = 0; i < 2; i++)
+		for (int i = 0; i < 2 && !stream->ended; i++)
 			dispatch_async_f(core->reader, item, AEPlayerFill);
 	}
 	pthread_mutex_unlock(&core->lock);
@@ -519,13 +520,11 @@ static void AEPlayerAppend(AEPlayerCore *core, AEPlayerItem *item)
 	// A handler can call this while the engine is being deallocated: the load then gives nil.
 	AVAudioEngine *engine = objc_loadWeakRetained(&AVAudioNodeGetImpl(self)->weakEngine);
 	const BOOL accepted = [engine isRunning]; // NO also while paused
-	const BOOL offline = [engine isInManualRenderingMode];
 	if (accepted)
 	{
 		AEPlayerCore *core = _private;
 		pthread_mutex_lock(&core->lock);
 		core->playing = true;
-		core->offline = offline;
 		pthread_mutex_unlock(&core->lock);
 	}
 	[engine release]; // last, with no lock held: this can deallocate the engine and its nodes
@@ -548,6 +547,14 @@ static void AEPlayerAppend(AEPlayerCore *core, AEPlayerItem *item)
 	pthread_mutex_lock(&core->lock);
 	AEPlayerClear(core);
 	core->playing = false;
+	pthread_mutex_unlock(&core->lock);
+}
+
+- (void)_setOffline:(BOOL)offline
+{
+	AEPlayerCore *core = _private;
+	pthread_mutex_lock(&core->lock);
+	core->offline = offline;
 	pthread_mutex_unlock(&core->lock);
 }
 

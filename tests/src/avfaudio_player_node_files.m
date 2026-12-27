@@ -23,9 +23,10 @@ static float ramp(int64_t frame)
 	return (frame % 4001 + 1) / 8192.0f;
 }
 
-static float constant(int64_t frame)
+// At 24 kHz. Slow enough to survive the resampler, and it rises all the time.
+static float slope(int64_t frame)
 {
-	return 0.25f;
+	return 0.1f + frame / 100000.0f;
 }
 
 // Any channel but the first has the opposite sign.
@@ -169,21 +170,33 @@ static void testSegments(void)
 static void testConversion(void)
 {
 	printf("== another sample rate and channel count\n");
-	AVAudioFile* file = makeFile(@"slow", 24000, 1, FRAMES / 2, constant);
+	AVAudioFile* file = makeFile(@"slow", 24000, 1, FRAMES / 2, slope);
 	AVAudioPlayerNode* player = [[[AVAudioPlayerNode alloc] init] autorelease];
 	AVAudioEngine* engine = startEngine(player);
-	[player scheduleFile:file atTime:nil completionHandler:nil];
-	[player play];
-	const int total = FRAMES + 5000;
-	const float* out = render(engine, total);
-	for (int i = 1000; i < FRAMES - 1000; i++)
-		if (!(out[i] > 0.1f) || fabsf(out[i] - out[1000]) > 0.001f || out[total + i] != out[i])
+	const struct { int start, count; } parts[] = { { 0, FRAMES / 2 }, { 20000, 10000 } };
+	for (int p = 0; p < 2; p++)
+	{
+		[player scheduleSegment:file startingFrame:parts[p].start frameCount:parts[p].count atTime:nil completionHandler:nil];
+		[player play];
+		const int total = 2 * parts[p].count + 5000;
+		const float* out = render(engine, total);
+		// A mono file may be played more quietly on two channels, so the first part sets the gain.
+		static float gain;
+		if (p == 0)
+			gain = out[50000] / slope(25000);
+		CHECK(gain > 0.5f && gain < 1.1f);
+		for (int i = 1000; i < 2 * parts[p].count - 1000; i++)
 		{
-			printf("frame %d is %f %f\n", i, out[i], out[total + i]);
-			CHECK(!"the converted file");
-			break;
+			const float want = gain * slope(parts[p].start + i / 2);
+			if (fabsf(out[i] - want) > 0.002f || out[total + i] != out[i])
+			{
+				printf("part %d frame %d is %f %f, not %f\n", p, i, out[i], out[total + i], want);
+				CHECK(!"the converted file");
+				break;
+			}
 		}
-	CHECK(silent(out, total, FRAMES + 1000));
+		CHECK(silent(out, total, 2 * parts[p].count + 1000));
+	}
 	unlink(file.url.fileSystemRepresentation);
 }
 
@@ -204,11 +217,36 @@ static void testStop(void)
 		CHECK(signalled(done, 1000));
 		CHECK(!player.playing && silent(render(engine, 100), 100, 0));
 	}
-	unlink(file.url.fileSystemRepresentation);
-	[player scheduleFile:file atTime:nil completionHandler:^{ dispatch_semaphore_signal(done); }];
-	CHECK(signalled(done, 1000)); // GUESS
+	// A part that cannot be read keeps its place: its handler waits for the part before it.
+	dispatch_semaphore_t gone = dispatch_semaphore_create(0);
+	AVAudioFile* missing = makeFile(@"gone", 48000, 2, 100, ramp);
+	unlink(missing.url.fileSystemRepresentation);
+	[player scheduleSegment:file startingFrame:0 frameCount:1000 atTime:nil completionHandler:^{ dispatch_semaphore_signal(done); }];
+	[player scheduleFile:missing atTime:nil completionHandler:^{ dispatch_semaphore_signal(gone); }];
 	[player play];
-	CHECK(silent(render(engine, 100), 100, 0));
+	CHECK(isRamp(render(engine, 500), 500, 0, 500, 0) && !signalled(gone, 100));
+	CHECK(silent(render(engine, 1000), 1000, 500));
+	CHECK(signalled(done, 1000) && signalled(gone, 1000)); // GUESS
+	dispatch_release(gone);
+
+	// stop from another thread while the render is busy with files
+	for (int i = 0; i < 20; i++)
+	{
+		[player scheduleFile:file atTime:nil completionHandler:^{ dispatch_semaphore_signal(done); }];
+		[player play];
+		dispatch_async(dispatch_get_global_queue(0, 0), ^{ [player stop]; });
+		render(engine, 2 * STEP);
+		CHECK(signalled(done, 1000));
+	}
+
+	// play lasts through a stop of the engine, and so does the waiting of an offline render
+	[player play];
+	[engine stop];
+	NSError* error = nil;
+	CHECK([engine startAndReturnError:&error] && player.playing);
+	[player scheduleFile:file atTime:nil completionHandler:nil];
+	CHECK(isRamp(render(engine, STEP), STEP, 0, STEP, 0));
+	unlink(file.url.fileSystemRepresentation);
 	dispatch_release(done);
 }
 
