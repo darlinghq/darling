@@ -209,31 +209,249 @@ static void flow_place(uint16_t* words, int i, int n, const uint32_t* off)
 	}
 }
 
-// ADDQ.L #1,D2; RTS to targets that are compiled or not: the return is left to the interpreter for an odd one, and faults
-// for one whose two words cannot be read, the first or the second
-static void flow_directed(void)
+// One of the instructions that go elsewhere, at CODE + 2, aimed at `target`, behind MOVE.L (A1)+,D2: that one leaves
+// its address for a replay and must not run twice
+enum { J_JSR, J_JMP, J_BSR_W, J_BSR_L, J_BRA_L, J_RTS, J_RTD, J_RTR, J_COUNT };
+
+static void lay(int kind, uint32_t target)
+{
+	const uint32_t disp = target - (CODE + 4);
+	PUT(CODE, 0x2419);
+	switch (kind)
+	{
+		case J_JSR: PUT(CODE + 2, JSR | 0x10); break;   // (A0)
+		case J_JMP: PUT(CODE + 2, JMP | 0x10); break;
+		case J_BSR_W: PUT(CODE + 2, BSR, (uint16_t) disp); break;
+		case J_BSR_L: PUT(CODE + 2, BSR | 0xFF, HI(disp), LO(disp)); break;
+		case J_BRA_L: PUT(CODE + 2, 0x60FF, HI(disp), LO(disp)); break;
+		case J_RTS: PUT(CODE + 2, RTS); break;
+		case J_RTD: PUT(CODE + 2, RTD, 8); break;
+		default: PUT(CODE + 2, RTR); break;
+	}
+}
+
+// The registers for a case of `lay`, with A7 at `sp`; a return finds its target on the stack when `sp` is in the window
+static void aim(int kind, uint32_t target, uint32_t sp)
+{
+	start(CODE);
+	wr16(R_SR, 0x2000 | (rnd() & 0x1F));
+	wr32(R_A(0), target);
+	stack_at(sp);
+	if (kind >= J_RTS && sp >= DATA && sp < STACK)
+	{
+		if (kind == J_RTR)
+			wr16(sp, (uint16_t) rnd());
+		wr32(sp + (kind == J_RTR ? 2 : 0), target);
+	}
+}
+
+// Targets that are compiled or not, in the stubs, odd, and whose two words cannot be read
+static void directed_targets(void)
 {
 	// a page with nothing mapped before it
 	const uint32_t lone = base + 0x90000u;
-	const uint32_t targets[] = { CODE + 0x100, 0x2000, CODE + 0x101, base + 0xA0000u, EDGE + page - 2, lone - 2 };
-	const uint64_t done[] = { 2, 2, 1, 1, 1, 1 };
+	const uint32_t targets[] = { CODE + 0x100, 0x2000, STUBS, STUBS + 2 * 5, STUBS + 2 * (NSTUBS - 1), EDGE + page - 4,
+		CODE + 0x101, base + 0xA0000u, EDGE + page - 2, EDGE + page, lone - 2 };
 	if (!map_at(lone, page))
 		return;
-	for (size_t t = 0; t < 6; t++)
-		for (uint32_t budget = 0; budget < 4; budget++)
+	for (int kind = 0; kind < J_COUNT; kind++)
+		for (size_t t = 0; t < sizeof(targets) / sizeof(targets[0]); t++)
+			for (uint32_t budget = 0; budget < 4; budget++)
+			{
+				// BSR.W does not reach all of them
+				if (kind == J_BSR_W && targets[t] - (CODE + 4) + 0x8000 > 0xFFFF)
+					continue;
+				memcpy(at(base), pristine, GUEST_SIZE);
+				lay(kind, targets[t]);
+				END(CODE + 0x100);
+				END(LOWMEM + 0x2000);
+				wr16(EDGE + page - 4, ILLEGAL);
+				wr16(EDGE + page - 2, NOP);
+				aim(kind, targets[t], DATA + 0x100);
+				const uint64_t count = compiled_instructions();
+				compare(budget);
+				// only the first six are readable and even; a static branch to an odd address is not compiled
+				if (!budget)
+					check(compiled_instructions() - count >= (t < 6 ? 2u : 1u), "a jump in compiled code");
+				if (!budget && t == 3)
+					check(M68K_EVENT_KIND(event) == M68K_EVENT_NATIVE, "a jump into the stubs");
+				if (!budget && t >= 7)
+					check(M68K_EVENT_KIND(event) == M68K_EVENT_FAULT, "a jump to an unreadable target");
+			}
+	munmap(at(lone), page);
+}
+
+// Stacks that fault, partly or wholly, are in low memory, or wrap; with a good target and with one that faults too
+static void directed_stacks(void)
+{
+	// the stacks at the edge are outside the window: compared and put back with each case
+	extra = EDGE;
+	for (int kind = 0; kind < J_COUNT; kind++)
+	{
+		if (kind == J_JMP || kind == J_BRA_L)
+			continue;
+		uint32_t stacks[40];
+		int n = 0;
+		for (uint32_t k = 0; k <= 8; k++)
+			stacks[n++] = EDGE + page - 4 + k;
+		for (uint32_t k = 1; k <= 4; k++)
+			stacks[n++] = EDGE + page - 4 - k;
+		for (uint32_t k = 0; k <= 6; k++)
+			stacks[n++] = 0xFFFD + k;
+		stacks[n++] = 0x1000;
+		stacks[n++] = 2;
+		stacks[n++] = 0;
+		stacks[n++] = base + 0xA0000u;
+		stacks[n++] = DATA + 0x101;
+		for (int s = 0; s < n; s++)
+			for (int bad = 0; bad < 2; bad++)
+			{
+				const uint32_t target = bad ? base + 0xA0000u : CODE + 0x100;
+				memcpy(at(base), pristine, GUEST_SIZE);
+				memset(at(EDGE), 0x5A, page);
+				lay(kind, target);
+				END(CODE + 0x100);
+				// the returns read their target from the stack, as far as it is there
+				for (uint32_t k = 0; k < 16; k += 4)
+					wr32(EDGE + page - 16 + k, target);
+				wr32(LOWMEM + 0x1000, target);
+				wr32(LOWMEM + 0x1002, target);
+				aim(kind, target, stacks[s]);
+				compare(0);
+			}
+	}
+	extra = 0;
+}
+
+// ADDQ.L #1,D2, then words, from CODE, with A0 and A7 as given and code that ends the run at `a` and at `b`
+static void one_case(const uint16_t* words, size_t n, uint32_t a0, uint32_t sp, uint32_t a, uint32_t b)
+{
+	for (uint32_t budget = 0; budget < 4; budget++)
+	{
+		memcpy(at(base), pristine, GUEST_SIZE);
+		PUT(CODE, 0x5282);
+		put(CODE + 2, words, n);
+		END(a);
+		END(b);
+		start(CODE);
+		wr32(R_D(0), 8);
+		wr32(R_A(0), a0);
+		stack_at(sp);
+		const uint64_t count = compiled_instructions();
+		compare(budget);
+		if (!budget)
+			check(compiled_instructions() >= count + 2, "a call through A7 in compiled code");
+	}
+}
+
+// The operand is read with A7 as it is before the push, which may then overwrite the target
+static void directed_through_a7(void)
+{
+	const uint32_t sp = DATA + 0x200;
+	static const uint16_t calls[][2] = {
+		{ JSR | 0x17, NOP },           // JSR (A7)
+		{ JMP | 0x17, NOP },           // JMP (A7)
+		{ JSR | 0x2F, 8 },             // JSR 8(A7)
+		{ JSR | 0x37, 0x0000 },        // JSR (0,A7,D0.W)
+		{ JSR | 0x30, 0xF800 },        // JSR (0,A0,A7.L)
+		{ JSR | 0x2F, 0xFFFC },        // JSR -4(A7): the push writes the target
+		{ JSR | 0x2F, 0xFFFE },        // JSR -2(A7)
+	};
+	static const int32_t offsets[] = { 0, 0, 8, 8, 0, -4, -2 };
+	for (size_t i = 0; i < 7; i++)
+	{
+		const uint32_t a0 = i == 4 ? CODE + 0x200 - sp : 0;
+		one_case(calls[i], 2, a0, sp, i == 4 ? CODE + 0x200 : sp + offsets[i], sp + 0x40);
+	}
+	// RTD with a negative displacement
+	static const uint16_t rtd[] = { RTD, 0xFFF8 };
+	memcpy(at(base), pristine, GUEST_SIZE);
+	PUT(CODE, 0x5282);
+	put(CODE + 2, rtd, 2);
+	END(CODE + 0x100);
+	start(CODE);
+	stack_at(sp);
+	wr32(sp, CODE + 0x100);
+	compare(0);
+	check(rd32(R_A(7)) == sp - 4, "RTD with a negative displacement");
+}
+
+// Pushes into the running block, into the block that is called, and over the words behind the call
+static void directed_push_into_code(void)
+{
+	static const uint16_t self[] = { 0x5282, BSR | 0xFC };          // ADDQ.L #1,D2; BSR.B back to it
+	static const uint16_t next[] = { 0x5282, BSR, 0x0006, NOP, NOP, 0x5283 };
+	static const uint16_t jsr[] = { 0x5282, JSR | 0x10, 0x5283, 0x5284 };
+	for (uint32_t sp = 0; sp <= 16; sp += 2)
+	{
+		for (uint32_t budget = 1; budget < 8; budget++)
+		{
+			const uint16_t* const programs[] = { self, next, jsr };
+			const size_t lengths[] = { 2, 6, 4 };
+			for (int p = 0; p < 3; p++)
+			{
+				memcpy(at(base), pristine, GUEST_SIZE);
+				put(CODE, programs[p], lengths[p]);
+				END(CODE + 2 * (uint32_t) lengths[p]);
+				start(CODE);
+				stack_at(CODE + sp);
+				wr32(R_A(0), CODE + 4);
+				for (int step = 0; step < 4; step++)
+				{
+					compare(budget);
+					if (M68K_EVENT_KIND(event) != M68K_EVENT_POLL)
+						break;
+				}
+			}
+		}
+	}
+}
+
+// BRA.L and BSR with each budget, around a loop that stays in its block for BRA.L
+static void directed_budget_loop(void)
+{
+	static const uint16_t bra[] = { 0x5281, 0x60FF, 0xFFFF, 0xFFFC };   // ADDQ.L #1,D1; BRA.L back to it
+	static const uint16_t bsr[] = { 0x5281, BSR, 0xFFFC };
+	for (uint32_t budget = 1; budget < 12; budget++)
+		for (int p = 0; p < 2; p++)
 		{
 			memcpy(at(base), pristine, GUEST_SIZE);
-			PUT(CODE, 0x5282, RTS);
-			END(CODE + 0x100);
-			END(LOWMEM + 0x2000);
+			put(CODE, p ? bsr : bra, p ? 3 : 4);
 			start(CODE);
-			stack_at(DATA + 0x100);
-			wr32(DATA + 0x100, targets[t]);
 			const uint64_t count = compiled_instructions();
 			compare(budget);
-			check(budget == 1 || compiled_instructions() == count + done[t], "RTS in compiled code");
+			check(budget == 1 || compiled_instructions() > count, "a loop by a jump ran in compiled code");
 		}
-	munmap(at(lone), page);
+}
+
+// With 24 address bits, the high byte of a target and of the pc is kept in what is pushed and in the pc
+static void directed_24bit(void)
+{
+	fresh("eager", 24);
+	for (int kind = 0; kind < J_COUNT; kind++)
+	{
+		memcpy(at(base), pristine, GUEST_SIZE);
+		const uint32_t target = 0x55000000u | (CODE + 0x100);
+		lay(kind, target);
+		END(CODE + 0x100);
+		aim(kind, target, DATA + 0x100);
+		wr32(R_PC, 0x7F000000u | CODE);
+		const uint64_t count = compiled_instructions();
+		// stopped at the target, which shows as the pc
+		compare(2);
+		check(compiled_instructions() >= count + 2, "a jump with 24 address bits");
+	}
+	fresh("eager", 32);
+}
+
+static void flow_directed(void)
+{
+	directed_targets();
+	directed_stacks();
+	directed_through_a7();
+	directed_push_into_code();
+	directed_budget_loop();
+	directed_24bit();
 }
 
 const struct family flow_family = { "flow", KINDS, flow_sweep, flow_random, flow_place, flow_directed };
