@@ -81,7 +81,8 @@ static int parseOptions(char *text, struct options *options)
     options->serializeFlags = HB_BUFFER_SERIALIZE_FLAG_DEFAULT;
     for (char *word = strtok(text, " "); word != NULL; word = strtok(NULL, " ")) {
         const char *v;
-        if ((v = value(word, "--features")) != NULL || (v = value(word, "--variations")) != NULL) {
+        if ((v = value(word, "--features")) != NULL || (v = value(word, "--variations")) != NULL ||
+                (strcmp(word, "--variations") == 0 && (v = strtok(NULL, " ")) != NULL)) {
             int features = word[2] == 'f';
             while (*v != 0) {
                 size_t length = strcspn(v, ",");
@@ -117,8 +118,8 @@ static int parseOptions(char *text, struct options *options)
         } else if ((v = value(word, "--unicodes-after")) != NULL) {
             options->afterCount = codePoints(v, options->after, 32);
         } else if (strcmp(word, "--font-funcs=ot") == 0 || strcmp(word, "--shapers=ot") == 0 ||
-                strcmp(word, "--shaper=ot") == 0) {
-            // what is built
+                strcmp(word, "--shaper=ot") == 0 || strcmp(word, "--verify") == 0) {
+            // what is built; --verify has the shaper check itself and does not change the expected glyphs
         } else if (strcmp(word, "--no-glyph-names") == 0) {
             options->serializeFlags |= HB_BUFFER_SERIALIZE_FLAG_NO_GLYPH_NAMES;
         } else if (strcmp(word, "--no-positions") == 0) {
