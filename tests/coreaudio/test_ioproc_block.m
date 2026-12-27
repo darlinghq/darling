@@ -8,13 +8,21 @@
 #include <unistd.h>
 
 static volatile int freed;
+static AudioDeviceID device;
+static volatile BOOL deallocCallsDevice;
 @interface Probe : NSObject
 @end
 @implementation Probe
-- (void) dealloc { freed++; [super dealloc]; }
+- (void) dealloc
+{
+	// Takes the device's lock, which must not be held while the block is released.
+	if (deallocCallsDevice)
+		AudioDeviceDestroyIOProcID(device, (AudioDeviceIOProcID) 0x7ffffff0);
+	freed++;
+	[super dealloc];
+}
 @end
 
-static AudioDeviceID device;
 static volatile int calls, onQueue, nullArguments, afterStop;
 static volatile BOOL stopped;
 static char queueKey;
@@ -146,6 +154,16 @@ int main(int argc, char** argv)
 	if (argc < 2)
 		testCallsFromQueue(queue);
 	dispatch_release(queue);
+
+	// Releasing the block runs a dealloc that calls the device; if that hangs there is no way back.
+	printf("a captured object calls the device when the block is released\n");
+	freed = 0;
+	deallocCallsDevice = YES;
+	CHECK(create(&proc, NULL) == noErr, "create");
+	dispatch_queue_t other = dispatch_queue_create("destroy", NULL);
+	onQueueInTime(other, "AudioDeviceDestroyIOProcID", ^{ CHECK(AudioDeviceDestroyIOProcID(device, proc) == noErr, "destroy"); });
+	CHECK(reaches(&freed, 1), "the block was not released");
+	dispatch_release(other);
 
 	printf(failures ? "test_ioproc_block: FAILED\n" : "test_ioproc_block: OK\n");
 	return failures != 0;
