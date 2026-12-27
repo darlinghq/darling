@@ -18,6 +18,7 @@ add_framework(ClassKit
     VERSION A
 
     SOURCES
+        src/ClassKit.m
         src/CLSQuery.m
 
     DEPENDENCIES
@@ -27,3 +28,5 @@ add_framework(ClassKit
         CoreGraphics
 )
 target_compile_options(ClassKit PRIVATE -fvisibility=hidden)
+# darling-stub-forwarding.h, which CLSQuery.m uses, is not for ARC.
+set_source_files_properties(src/ClassKit.m PROPERTIES COMPILE_OPTIONS -fobjc-arc)
