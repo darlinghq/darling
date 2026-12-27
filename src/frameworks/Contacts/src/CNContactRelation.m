@@ -19,6 +19,7 @@
 
 #import <Contacts/CNContactRelation.h>
 #import <darling-stub-forwarding.h>
+#import "CNContactInternal.h"
 
 // The strings are the ones Apple's library holds, read with dlsym.
 // Test: tests/src/contacts_key_constants.m
@@ -301,7 +302,7 @@ static BOOL sameString(NSString *a, NSString *b)
 
 - (NSString *)description
 {
-	return [NSString stringWithFormat:@"<%@: %p: name=%@>", [self class], self, _name];
+	return CNDescribe(self, self, @[@"name"]);
 }
 
 + (BOOL)supportsSecureCoding

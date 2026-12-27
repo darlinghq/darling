@@ -112,7 +112,7 @@ static BOOL sameString(NSString *a, NSString *b)
 
 - (NSString *)description
 {
-	return [NSString stringWithFormat:@"<%@: %p: username=%@, service=%@>", [self class], self, _username, _service];
+	return CNDescribe(self, self, @[@"service", @"username"]);
 }
 
 + (BOOL)supportsSecureCoding

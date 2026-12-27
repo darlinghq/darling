@@ -24,6 +24,7 @@
 #import <Contacts/CNPostalAddress.h>
 #import <Contacts/CNSocialProfile.h>
 #import <darling-stub-forwarding.h>
+#import "CNContactInternal.h"
 
 // The strings are the ones Apple's library holds, read with dlsym.
 // Test: tests/src/contacts_key_constants.m
@@ -46,12 +47,13 @@ static NSString * const kIdentifierKey = @"_identifier";
 static NSString * const kLabelKey = @"_label";
 static NSString * const kValueKey = @"_value";
 
-// The name of the exception is the one macOS 10.14.4 raises for a labeled value without a value (observed; macOS 26.7.3 accepts a nil value, which is
-// not followed here because a value is declared non-optional and 10.14.4 is the strictest).
+// QUIRK: a labeled value without a value raises an exception, as on macOS 10.14.4 (observed). macOS 26.7.3 accepts nil, which
+// is not followed because a value is declared non-optional. macOS uses a name of its own that has no public source.
+// Test: tests/src/contacts_labeled_value.m
 static void requireValue(id value)
 {
 	if (value == nil)
-		[NSException raise:@"CNPropertyInvalidTypeException" format:@"A labeled value needs a value; nil was given."];
+		[NSException raise:NSInvalidArgumentException format:@"A labeled value needs a value; nil was given."];
 }
 
 static BOOL sameObject(id a, id b)
@@ -164,10 +166,9 @@ static CNLabeledValue *makeLabeledValue(Class cls, NSString *identifier, NSStrin
 	return [_identifier hash] ^ ([_label hash] * 31) ^ ([_value hash] * 961);
 }
 
-// The text of macOS 10.14.4: the class, the address and the three parts (nil prints as "(nil)").
 - (NSString *)description
 {
-	return [NSString stringWithFormat:@"<%@: %p: identifier=%@, label=%@, value=%@>", [self class], self, _identifier, _label ?: @"(nil)", _value ?: @"(nil)"];
+	return CNDescribe(self, self, @[@"label", @"value", @"identifier"]);
 }
 
 + (BOOL)supportsSecureCoding

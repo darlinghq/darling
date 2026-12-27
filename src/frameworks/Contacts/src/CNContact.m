@@ -114,6 +114,19 @@ static BOOL isValidValue(NSString *key, id value)
 	return YES;
 }
 
+NSString *CNDescribe(id object, id source, NSArray *keys)
+{
+	NSMutableString *text = [NSMutableString stringWithFormat:@"<%@ %p", [object class], object];
+	for (NSString *key in keys)
+	{
+		id value = [source valueForKey:key];
+		if (value != nil && ![value isEqual:@""])
+			[text appendFormat:@"; %@: %@", key, value];
+	}
+	[text appendString:@">"];
+	return text;
+}
+
 NSString *CNNameFromKey(NSString *key)
 {
 	NSMutableString *name = [NSMutableString string];
@@ -380,8 +393,7 @@ static NSArray *sortingNames(CNContact *contact, BOOL givenNameFirst)
 
 - (NSString *)description
 {
-	return [NSString stringWithFormat:@"<%@: %p: identifier=%@, givenName=%@, familyName=%@, organizationName=%@>", [self class], self, _identifier,
-		[_values objectForKey:CNContactGivenNameKey] ?: @"", [_values objectForKey:CNContactFamilyNameKey] ?: @"", [_values objectForKey:CNContactOrganizationNameKey] ?: @""];
+	return CNDescribe(self, _values, @[CNContactGivenNameKey, CNContactFamilyNameKey, CNContactOrganizationNameKey]);
 }
 
 + (BOOL)supportsSecureCoding

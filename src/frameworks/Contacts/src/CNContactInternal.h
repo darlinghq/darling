@@ -30,6 +30,9 @@ __attribute__((visibility("hidden"))) NSSet *CNContactKeysOfDescriptors(NSArray 
 // An acronym may only start a key.
 __attribute__((visibility("hidden"))) NSString *CNNameFromKey(NSString *key);
 
+// A description for debugging, in Darling's own format: the object and those of the keys that have a value in the source.
+__attribute__((visibility("hidden"))) NSString *CNDescribe(id object, id source, NSArray *keys);
+
 // A descriptor for several keys.
 __attribute__((visibility("hidden"))) id<CNKeyDescriptor> CNContactDescriptorForKeys(NSArray *keys);
 

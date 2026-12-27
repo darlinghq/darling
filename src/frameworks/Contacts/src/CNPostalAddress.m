@@ -143,11 +143,9 @@ static void copyParts(CNPostalAddress *destination, CNPostalAddress *source)
 		[_ISOCountryCode isEqualToString:other->_ISOCountryCode];
 }
 
-// The text of macOS 10.14.4 and 26.7.3 (the ISO country code is printed as "countryCode").
 - (NSString *)description
 {
-	return [NSString stringWithFormat:@"<%@: %p: street=%@, subLocality=%@, city=%@, subAdministrativeArea=%@, state=%@, postalCode=%@, country=%@, countryCode=%@>",
-		[self class], self, _street, _subLocality, _city, _subAdministrativeArea, _state, _postalCode, _country, _ISOCountryCode];
+	return CNDescribe(self, self, @[@"street", @"subLocality", @"city", @"subAdministrativeArea", @"state", @"postalCode", @"country", @"ISOCountryCode"]);
 }
 
 - (NSUInteger)hash
