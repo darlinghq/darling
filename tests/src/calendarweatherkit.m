@@ -39,7 +39,13 @@ static const char *const kExpectedSyms[] = {
 	"_OBJC_METACLASS_$_WMTypes", "_OBJC_METACLASS_$_WMWeatherData", "_OBJC_METACLASS_$_WMWeatherStore", "_WMLocationCodingCity",
 	"_WMLocationCodingCountry", "_WMLocationCodingCountryAbbreviation", "_WMLocationCodingCounty", "_WMLocationCodingCreationDate",
 	"_WMLocationCodingGeoLocation", "_WMLocationCodingGeoLocationLat", "_WMLocationCodingGeoLocationLong", "_WMLocationCodingLocationID",
-	"_WMLocationCodingState", "_WMLocationCodingStateAbbreviation", "_WMLocationCodingTimeZone",
+	"_WMLocationCodingState", "_WMLocationCodingStateAbbreviation", "_WMLocationCodingTimeZone", "_WMLocationCodingWoeid",
+	"_WMWeatherDataCodingConditionCode", "_WMWeatherDataCodingConditionLocalizedString", "_WMWeatherDataCodingCreationDate",
+	"_WMWeatherDataCodingImageLargeURL", "_WMWeatherDataCodingImageSmallURL", "_WMWeatherDataCodingLocationLatitude",
+	"_WMWeatherDataCodingLocationLongitude", "_WMWeatherDataCodingLocationObject", "_WMWeatherDataCodingNaturalLanguageStringCelsius",
+	"_WMWeatherDataCodingNaturalLanguageStringFahrenheit", "_WMWeatherDataCodingRepresentedDate", "_WMWeatherDataCodingTemperatureCelsius",
+	"_WMWeatherDataCodingTemperatureHighCelsius", "_WMWeatherDataCodingTemperatureHighColor", "_WMWeatherDataCodingTemperatureLowCelsius",
+	"_WMWeatherDataCodingTemperatureLowColor", "_WMWeatherDataCodingWeatherDataType",
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
@@ -49,6 +55,22 @@ static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
 	{"WMLocationCodingGeoLocationLat", "WMLocationCodingGeoLocationLat"}, {"WMLocationCodingGeoLocationLong", "WMLocationCodingGeoLocationLong"},
 	{"WMLocationCodingLocationID", "WMLocationCodingLocationID"}, {"WMLocationCodingState", "WMLocationCodingState"},
 	{"WMLocationCodingStateAbbreviation", "WMLocationCodingStateAbbreviation"}, {"WMLocationCodingTimeZone", "WMLocationCodingTimeZone"},
+	{"WMLocationCodingWoeid", "WMLocationCodingWoeid"}, {"WMWeatherDataCodingConditionCode", "WMWeatherDataCodingConditionCode"},
+	{"WMWeatherDataCodingConditionLocalizedString", "@WMWeatherDataCodingConditionLocalizedString"},
+	{"WMWeatherDataCodingCreationDate", "WMWeatherDataCodingCreationDate"}, {"WMWeatherDataCodingImageLargeURL", "WMWeatherDataCodingImageLargeURL"},
+	{"WMWeatherDataCodingImageSmallURL", "WMWeatherDataCodingImageSmallURL"},
+	{"WMWeatherDataCodingLocationLatitude", "WMWeatherDataCodingLocationLatitude"},
+	{"WMWeatherDataCodingLocationLongitude", "WMWeatherDataCodingLocationLongitude"},
+	{"WMWeatherDataCodingLocationObject", "WMWeatherDataCodingLocationObject"},
+	{"WMWeatherDataCodingNaturalLanguageStringCelsius", "WMWeatherDataCodingNaturalLanguageStringCelsius"},
+	{"WMWeatherDataCodingNaturalLanguageStringFahrenheit", "WMWeatherDataCodingNaturalLanguageStringFahrenheit"},
+	{"WMWeatherDataCodingRepresentedDate", "WMWeatherDataCodingRepresentedDate"},
+	{"WMWeatherDataCodingTemperatureCelsius", "WMWeatherDataCodingTemperatureCelsius"},
+	{"WMWeatherDataCodingTemperatureHighCelsius", "WMWeatherDataCodingTemperatureHighCelsius"},
+	{"WMWeatherDataCodingTemperatureHighColor", "WMWeatherDataCodingTemperatureHighColor"},
+	{"WMWeatherDataCodingTemperatureLowCelsius", "WMWeatherDataCodingTemperatureLowCelsius"},
+	{"WMWeatherDataCodingTemperatureLowColor", "WMWeatherDataCodingTemperatureLowColor"},
+	{"WMWeatherDataCodingWeatherDataType", "WMWeatherDataCodingWeatherDataType"},
 };
 
 enum {

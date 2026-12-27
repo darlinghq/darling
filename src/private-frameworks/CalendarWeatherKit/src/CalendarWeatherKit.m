@@ -21,6 +21,24 @@ CALENDARWEATHERKIT_EXPORT NSString * const WMLocationCodingLocationID = @"WMLoca
 CALENDARWEATHERKIT_EXPORT NSString * const WMLocationCodingState = @"WMLocationCodingState";
 CALENDARWEATHERKIT_EXPORT NSString * const WMLocationCodingStateAbbreviation = @"WMLocationCodingStateAbbreviation";
 CALENDARWEATHERKIT_EXPORT NSString * const WMLocationCodingTimeZone = @"WMLocationCodingTimeZone";
+CALENDARWEATHERKIT_EXPORT NSString * const WMLocationCodingWoeid = @"WMLocationCodingWoeid";
+CALENDARWEATHERKIT_EXPORT NSString * const WMWeatherDataCodingConditionCode = @"WMWeatherDataCodingConditionCode";
+CALENDARWEATHERKIT_EXPORT NSString * const WMWeatherDataCodingConditionLocalizedString = @"@WMWeatherDataCodingConditionLocalizedString";
+CALENDARWEATHERKIT_EXPORT NSString * const WMWeatherDataCodingCreationDate = @"WMWeatherDataCodingCreationDate";
+CALENDARWEATHERKIT_EXPORT NSString * const WMWeatherDataCodingImageLargeURL = @"WMWeatherDataCodingImageLargeURL";
+CALENDARWEATHERKIT_EXPORT NSString * const WMWeatherDataCodingImageSmallURL = @"WMWeatherDataCodingImageSmallURL";
+CALENDARWEATHERKIT_EXPORT NSString * const WMWeatherDataCodingLocationLatitude = @"WMWeatherDataCodingLocationLatitude";
+CALENDARWEATHERKIT_EXPORT NSString * const WMWeatherDataCodingLocationLongitude = @"WMWeatherDataCodingLocationLongitude";
+CALENDARWEATHERKIT_EXPORT NSString * const WMWeatherDataCodingLocationObject = @"WMWeatherDataCodingLocationObject";
+CALENDARWEATHERKIT_EXPORT NSString * const WMWeatherDataCodingNaturalLanguageStringCelsius = @"WMWeatherDataCodingNaturalLanguageStringCelsius";
+CALENDARWEATHERKIT_EXPORT NSString * const WMWeatherDataCodingNaturalLanguageStringFahrenheit = @"WMWeatherDataCodingNaturalLanguageStringFahrenheit";
+CALENDARWEATHERKIT_EXPORT NSString * const WMWeatherDataCodingRepresentedDate = @"WMWeatherDataCodingRepresentedDate";
+CALENDARWEATHERKIT_EXPORT NSString * const WMWeatherDataCodingTemperatureCelsius = @"WMWeatherDataCodingTemperatureCelsius";
+CALENDARWEATHERKIT_EXPORT NSString * const WMWeatherDataCodingTemperatureHighCelsius = @"WMWeatherDataCodingTemperatureHighCelsius";
+CALENDARWEATHERKIT_EXPORT NSString * const WMWeatherDataCodingTemperatureHighColor = @"WMWeatherDataCodingTemperatureHighColor";
+CALENDARWEATHERKIT_EXPORT NSString * const WMWeatherDataCodingTemperatureLowCelsius = @"WMWeatherDataCodingTemperatureLowCelsius";
+CALENDARWEATHERKIT_EXPORT NSString * const WMWeatherDataCodingTemperatureLowColor = @"WMWeatherDataCodingTemperatureLowColor";
+CALENDARWEATHERKIT_EXPORT NSString * const WMWeatherDataCodingWeatherDataType = @"WMWeatherDataCodingWeatherDataType";
 
 static inline void CalendarWeatherKitForwardInvocation(id receiver, NSInvocation *invocation)
 {
