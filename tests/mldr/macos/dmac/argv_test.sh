@@ -65,6 +65,8 @@ if [ "$HOST_ARCH" = x86_64 ]; then N="$G/x64"; M="$G/ppc"; MV="ppcg_host"; ME="$
 else N="$G/arm64"; M="$G/x64"; MV="fex_host|--mode|x86_64"; ME="$E/fex/fex_host"; fi
 run "a native guest goes to launch with dyld" 0 "launch|$L|$N|a|b" "$N" a b
 run "native --root" 0 "launch|--root|/r|$L|$N" --root /r "$N"
+run "native --vchroot comes before dyld" 0 "launch|--root|/r|--vchroot|$L|$N|--vchroot" --root /r --vchroot "$N" --vchroot
+run "--vchroot before --root, twice" 0 "launch|--root|/r|--vchroot|$L|$N" --vchroot --root /r --vchroot "$N"
 run "fat prefers the native slice" 0 "launch|$L|$G/fat" "$G/fat"
 if [ "$HOST_ARCH" != x86_64 ]; then
 run "--arch x86_64 forces the x86_64 slice" 0 "fex_host|--mode|x86_64|$G/fat" --arch x86_64 "$G/fat"
@@ -83,6 +85,12 @@ fi
 run "--arch ppc forces the ppc slice" 0 "ppcg_host|$G/fat-arm64-ppc" --arch ppc "$G/fat-arm64-ppc"
 run "ppc forwards --libsystem and --alarm" 0 "ppcg_host|--libsystem|/l|--alarm|5|$G/ppc" --libsystem /l --alarm 5 "$G/ppc"
 run "ppc goes to ppcg_host" 0 "ppcg_host|--libsystem|/l|$G/ppc" --libsystem /l "$G/ppc"
+run "one --dylib" 0 "$MV|--dylib|/g/a=/h/a|$M" --dylib /g/a=/h/a "$M"
+run "several --dylib keep their order around the other options" 0 "$MV|--libsystem|/l|--dylib|/g/b=/h/b|--dylib|/g/a=/h/a|--dylib|/g/c=/h/c|--alarm|5|$M|--dylib|x" \
+	--dylib /g/b=/h/b --alarm 5 --dylib /g/a=/h/a --libsystem /l --dylib /g/c=/h/c "$M" --dylib x
+run "a --dylib spec is the engine's to check" 0 "$MV|--dylib||--dylib|--root|--dylib|a b=c=d|$M" --dylib "" --dylib --root --dylib "a b=c=d" "$M"
+many=(); manyv=""; for k in $(seq 1 40); do many+=(--dylib "/g/$k=/h/$k"); manyv="$manyv|--dylib|/g/$k=/h/$k"; done
+run "40 --dylib" 0 "$MV$manyv|$M|x" "${many[@]}" "$M" x
 run "guest args verbatim" 0 "$MV|$M|a b||--x|--|-n" "$M" "a b" "" --x -- -n
 RC=3; run "status 3 unchanged" 3 "$MV|$M" "$M"
 RC=70; run "status 70 unchanged" 70 "$MV|$M" "$M"
@@ -100,6 +108,10 @@ neg "slice shorter than its header" 66 "truncated Mach-O header: 16 bytes" --arc
 neg "--arch forces a missing slice" 65 "no runnable slice for --arch ppc" --arch ppc "$G/fat"
 neg "--libsystem on a native guest" 64 "--libsystem is not accepted for a native ($HOST_ARCH)" --libsystem /x "$N"
 neg "--alarm on a native guest" 64 "--alarm is not accepted for a native ($HOST_ARCH)" --alarm 3 "$N"
+neg "--dylib on a native guest" 64 "--dylib is not accepted for a native ($HOST_ARCH)" --dylib /g=/h "$N"
+neg "--dylib without a value" 64 "--dylib needs a value" --dylib /g=/h --dylib
+neg "--vchroot without --root" 64 "--vchroot needs --root" --vchroot "$N"
+neg "--vchroot on an emulated guest" 64 "--vchroot is only accepted for a native ($HOST_ARCH)" --vchroot "$M"
 neg "--root on an emulated guest" 64 "--root is only accepted for a native ($HOST_ARCH)" --root /r "$M"
 neg "PROG starting with --" 64 "unknown option" --weird
 neg "no PROG" 64 "missing PROG"

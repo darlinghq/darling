@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# Differential harness for dmac, sourced by the case lists (libsys.sh, corpora.sh). One case runs a guest through
+# Differential harness for dmac, sourced by the case lists (libsys.sh, multidylib.sh, corpora.sh). One case runs a guest through
 # `dmac run`, the same guest straight through its engine (optional) and a host build of the same source (or a
 # literal stdout), each in a fresh copy of the fixture as its cwd, and compares exit status, stdout and the file
 # tree the run leaves behind. The reference must be built for the host CPU; this file never picks one.
