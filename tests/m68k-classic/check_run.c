@@ -816,6 +816,8 @@ static int reported_offset(const struct sc *s)
 	return p != NULL && sscanf(p, "(CODE 3:0x%x)", &off) == 1 ? (int)off : -1;
 }
 
+extern int classic_test_goodbyes;
+
 static void check_model(enum classic_model model, const char *label)
 {
 	static struct sc s;
@@ -835,7 +837,10 @@ static void check_model(enum classic_model model, const char *label)
 	if (setup(&s, model)) {
 		PUT(&s, APP(&s), 0xA9F4);
 		snprintf(what, sizeof what, "%s: _ExitToShell exits with status 0", label);
+		classic_test_goodbyes = 0;
 		CHECK(what, run_at(&s, APP(&s)) == 0 && s.msglen == 0);
+		snprintf(what, sizeof what, "%s: the quit tells the desk accessories goodBye once", label);
+		CHECK(what, classic_test_goodbyes == 1);
 	}
 	teardown(&s);
 

@@ -73,6 +73,9 @@ add_framework(HIToolbox
 		OpenGL
 		system
 		cxx
+
+	RESOURCES
+		Info.plist Info.plist
 )
 
 # The ppc slice (opt-in, see cmake/darling_ppc.cmake): the same sources, from a copy without the annotations GCC does

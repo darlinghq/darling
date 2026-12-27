@@ -17,8 +17,8 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <AppKit/AppKit.h>
 
-@interface IKImageView2ScrollView : NSObject
-
+// Not documented by Apple. The superclass is a GUESS from the name.
+@interface IKImageView2ScrollView : NSScrollView
 @end

@@ -88,6 +88,10 @@ const CFStringRef kCGImageSourceDecodeRequest = CFSTR("kCGImageSourceDecodeReque
 const CFStringRef kCGImageSourceDecodeRequestOptions = CFSTR("kCGImageSourceDecodeRequestOptions");
 const CFStringRef kCGImageSourceDecodeToHDR = CFSTR("kCGImageSourceDecodeToHDR");
 const CFStringRef kCGImageSourceDecodeToSDR = CFSTR("kCGImageSourceDecodeToSDR");
+const CFStringRef kCGImageSourceAddJPEGQualityInformation = CFSTR("kCGImageSourceAddJPEGQualityInformation");
+const CFStringRef kCGImageSourcePreferredThreadCount = CFSTR("kCGImageSourcePreferredThreadCount");
+const CFStringRef kCGImageSourceRawReconstructionDefaults = CFSTR("kCGImageSourceRawReconstructionDefaults");
+const CFStringRef kCGImageSourceShouldExtendRaw = CFSTR("kCGImageSourceShouldExtendRaw");
 
 @interface _O2ImageSource : O2ImageSource
 @end
@@ -157,6 +161,10 @@ static O2ImageSourceRef newImageSourceWithData(CFDataRef data, CFDictionaryRef o
 
 - (CFStringRef) type {
     return _decoder != nil ? [_decoder type] : NULL;
+}
+
+- (CFDataRef) copyEncodedData {
+    return [_decoder copyEncodedData];
 }
 
 - (CFDictionaryRef) copyPropertiesAtIndex: (NSUInteger) index options: (CFDictionaryRef) options {
@@ -458,4 +466,11 @@ OSStatus CGImageSourceDisableHardwareDecoding(void)
 OSStatus CGImageSourceEnableRestrictedDecoding(void)
 {
     return noErr;
+}
+
+// Private, called by Mail. macOS 26.7.3 answers false for every image tried, also for one written with
+// kCGImageDestinationOptimizeColorForSharing.
+bool CGImageSourceIsColorOptimizedForSharing(CGImageSourceRef source)
+{
+    return false;
 }
