@@ -6,6 +6,8 @@ set -euo pipefail
 SRC="$1"; OUT="$2"; ARCH="${3:-arm64}"
 case "$ARCH" in arm64) ASM=libsystem.s ;; x86_64) ASM=libsystem_x86_64.s ;;
 	i386) ASM=libsystem_i386.s ;; *) echo "build.sh: bad arch $ARCH" >&2; exit 2 ;; esac
+. "$SRC/libc/shared_cache.sh"
+refuse_shared "$OUT"
 mkdir -p "$OUT/stub"
 if [ "$ARCH" = i386 ]; then
 	: "${LD64:?LD64 must name the cctools-port ld64 (tests/mldr/macos/probes/toolchain/run.sh builds it)}"

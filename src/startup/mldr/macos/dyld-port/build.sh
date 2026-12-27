@@ -12,6 +12,8 @@ JOBS="${JOBS:-4}"
 ONLY="${ONLY:-link}"
 . "$HERE/../host/host_arch.sh"
 require_host_arch arm64 "the guest dyld is built and run by the arm64-native path"
+. "$HERE/../libsystem/libc/shared_cache.sh"
+refuse_shared "$OUT" "$OUT/dyld-build"
 mkdir -p "$OUT"
 # the only place this script deletes in: a directory it created, named dyld-build, carrying a marker file
 W="$OUT/dyld-build"
@@ -25,8 +27,9 @@ fi
 mkdir -p "$W/obj" "$W/shim"
 SRC="$W/src"
 # a fresh patched copy each run: the patches are the only change to the fetched sources
+for d in "$W/src.partial" "$W/src"; do [ ! -d "$d" ] || chmod -R u+w "$d"; done
 rm -rf "$W/src.partial" "$W/src"
-cp -R "$EXT/dyld" "$W/src.partial"
+copy_tree "$EXT/dyld" "$W/src.partial"
 for p in "$HERE"/patches/*.patch; do [ -e "$p" ] && patch -s -p1 -d "$W/src.partial" < "$p"; done
 mv "$W/src.partial" "$SRC"
 

@@ -14,6 +14,8 @@ T=powerpc-apple-darwin8
 . "$HERE/../../../../../src/startup/mldr/macos/host/host_arch.sh"
 require_host_arch arm64 "the probes run arm64 host tools"
 for t in git clang make file otool; do command -v "$t" >/dev/null || { echo "FAIL: $t not found"; exit 2; }; done
+. "$HERE/../../../../../src/startup/mldr/macos/libsystem/libc/shared_cache.sh"
+refuse_shared "$OUT"
 mkdir -p "$OUT"
 fail=0; skipped=""
 check() { echo "FAIL: $*"; fail=1; }

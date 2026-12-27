@@ -18,6 +18,9 @@ SDK="${SDK%/}"
 
 . "$HERE/../../../src/startup/mldr/macos/host/host_arch.sh"
 require_host_arch arm64 "arm64-native guests run in-process (co-residence path)"
+. "$HERE/need_dyld.sh"
+need_dyld "$PREBUILT_DYLD_DIR"
+refuse_shared "$OUT"
 mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd -P)"
 LS_OUT="$OUT/ls"
@@ -43,16 +46,13 @@ rb_bad="$(otool -l "$LS_OUT/libSystem.B.dylib" | awk '$1 == "rebase_size" || $1 
 mkdir -p "$LS_OUT/tbd"
 cp "$LIBSYS_DIR/libSystem.tbd" "$LS_OUT/tbd/libSystem.tbd"
 
-if [ ! -x "$PREBUILT_DYLD_DIR/dyld" ]; then
-	OUT="$PREBUILT_DYLD_DIR" env -u EXT "$DYLD_DIR/build.sh" > "$TM/dyld.build" 2>&1 || { tail -20 "$TM/dyld.build" >&2; exit 2; }
-fi
 CF=(-arch "$HOST_ARCH" -O2 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr")
 clang "${CF[@]}" -c "$MLDR/macho_map.c" -o "$TM/macho_map.o"
 clang "${CF[@]}" -c "$MLDR/gmem.c" -o "$TM/gmem.o"
 clang "${CF[@]}" -c "$DYLD_DIR/launch.c" -o "$TM/launch.o"
 clang -arch "$HOST_ARCH" -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$TM/macho_map.o" "$TM/gmem.o" "$TM/launch.o" -o "$TM/launch"
 clang -arch "$HOST_ARCH" -O2 -Wall -Werror -I"$MS" "$MS/machsrv_main.c" "$MS/machsrv.c" "$MS/xpc_lookup.c" "$MS/xpc_dict.c" "$MS/proxy.c" -o "$TM/machsrv"
-cp "$PREBUILT_DYLD_DIR/dyld" "$TM/dyld"
+copy_dyld "$TM/dyld"
 codesign -s - -f "$TM/launch" "$TM/machsrv" "$TM/dyld" 2> /dev/null
 
 clang -arch arm64 -O2 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding -fno-builtin \

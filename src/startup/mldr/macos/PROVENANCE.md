@@ -795,7 +795,7 @@ Clean-room GPL-3.0-only work; zero APSL-2.0 source touched, zero Apple private S
   - Explicit `posix_spawnattr_setspecialport_np` with a dummy receive/send port (run while the sibling server is still alive and registered in `machsrv`) isolates the child (nonzero `bootstrap_port`, both lookups time out with `0x10004003`).
   - Direct sibling client/server rendezvous under `machsrv --run ... --also ...` passes in both `raw` (`-47`) and `fallback` (`darling_mach_ops`) modes; `SIGTERM` exits `143` and `SIGINT` exits `130` with both sleep children terminated; partial spawn failure exits `3` with the first child reaped; early-exit child reap followed by `SIGTERM` exits `143` and kills the surviving sibling.
   - Mutation probes in `mach_m4.sh` catch `no_specialport` (lookup-only `isolated` mode so no `bootstrap_register` reaches host `launchd`), `no_also_spawn` (`ncmds = 1`, exit `20` with `lookup_kr=0x44e`), `serve_only_first`, and `sigterm_first_only`.
-- Environment note (macOS SIP): `/bin/bash` exec strips `DYLD_*` variables (including `DYLD_OUT`), so `tests/mldr/macos/mach_m4.sh` relies on the default `$REPO/build-macos/dyld/out/dyld` path (build or seed it inside the worktree rather than exporting `DYLD_OUT`).
+- Environment note (macOS SIP): `/bin/bash` exec strips `DYLD_*` variables (including `DYLD_OUT`), so `tests/mldr/macos/mach_m4.sh` relies on the default `$REPO/build-macos/dyld/out/dyld` path (build or seed it inside the worktree, or set `PREBUILT_DYLD_DIR` to another build; exporting `DYLD_OUT` has no effect).
 
 ## Mach layer M5 (PPC Mach translation and echo-service round trip, checked 2026-12-24)
 

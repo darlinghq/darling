@@ -6,6 +6,9 @@ set -euo pipefail
 [ -n "${HOST_ARCH:-}" ] || . "$(dirname "${BASH_SOURCE[0]}")/../host/host_arch.sh"
 case "$HOST_ARCH" in arm64|x86_64) ;; *) echo "FAIL: HOST_ARCH must be arm64 or x86_64, got '$HOST_ARCH'" >&2; exit 2 ;; esac
 SRC="$1"; OUT="$2"
+# the same scratch copy has no libsystem/ beside it either; the script in the repository always does
+GUARD="$(dirname "${BASH_SOURCE[0]}")/../libsystem/libc/shared_cache.sh"
+if [ -f "$GUARD" ]; then . "$GUARD"; refuse_shared "$OUT"; fi
 mkdir -p "$OUT"
 for c in xpc_dict xpc_lookup machsrv proxy; do
 	clang -arch "$HOST_ARCH" -O2 -Wall -Werror -c "$SRC/$c.c" -o "$OUT/$c.o"

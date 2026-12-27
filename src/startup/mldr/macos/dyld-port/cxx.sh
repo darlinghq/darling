@@ -4,6 +4,7 @@
 # Env: OUT (build-macos/dyld/out), EXT (build-macos/dyld/ext), MUSL. Prints "cxx PASS".
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/../libsystem/libc/shared_cache.sh"
 REPO="$(cd "$HERE/../../../../.." && pwd)"
 OUT="${OUT:-$REPO/build-macos/dyld/out}"
 EXT="${EXT:-$REPO/build-macos/dyld/ext}"
@@ -84,8 +85,8 @@ mut_cxxabi() {
 	mkdir -p "$M/ext/libcxxabi/include" "$M/ext/libcxxabi/src" "$M/cxxabi" "$M/root/usr/lib" "$M/root/app/lib"
 	ln -sfn "$EXT/libcxx" "$M/ext/libcxx"
 	ln -sfn "$EXT/libunwind" "$M/ext/libunwind"
-	cp -R "$EXT/libcxxabi/include/." "$M/ext/libcxxabi/include/"
-	cp -R "$EXT/libcxxabi/src/." "$M/ext/libcxxabi/src/"
+	copy_tree "$EXT/libcxxabi/include" "$M/ext/libcxxabi/include"
+	copy_tree "$EXT/libcxxabi/src" "$M/ext/libcxxabi/src"
 	cp "$M/ext/libcxxabi/src/$file" "$M/ext/libcxxabi/src/$file.orig"
 	sed -i '' -e "$expr" "$M/ext/libcxxabi/src/$file"
 	cmp -s "$M/ext/libcxxabi/src/$file" "$M/ext/libcxxabi/src/$file.orig" && { echo "FAIL: mutation $name changed nothing"; exit 1; }
@@ -146,8 +147,8 @@ mut_cxxabi_t6() {
 	mkdir -p "$M/ext/libcxxabi/include" "$M/ext/libcxxabi/src" "$M/cxxabi" "$M/root/usr/lib" "$M/root/app/lib"
 	ln -sfn "$EXT/libcxx" "$M/ext/libcxx"
 	ln -sfn "$EXT/libunwind" "$M/ext/libunwind"
-	cp -R "$EXT/libcxxabi/include/." "$M/ext/libcxxabi/include/"
-	cp -R "$EXT/libcxxabi/src/." "$M/ext/libcxxabi/src/"
+	copy_tree "$EXT/libcxxabi/include" "$M/ext/libcxxabi/include"
+	copy_tree "$EXT/libcxxabi/src" "$M/ext/libcxxabi/src"
 	cp "$M/ext/libcxxabi/src/$file" "$M/ext/libcxxabi/src/$file.orig"
 	sed -i '' -e "$expr" "$M/ext/libcxxabi/src/$file"
 	cmp -s "$M/ext/libcxxabi/src/$file" "$M/ext/libcxxabi/src/$file.orig" && { echo "FAIL: mutation $name changed nothing"; exit 1; }

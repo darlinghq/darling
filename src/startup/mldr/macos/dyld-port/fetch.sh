@@ -2,15 +2,20 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Fetches the pinned Darling sources the dyld port reads into EXT/<name> at exact commits (blobless, sparse); none is executed.
 # Usage: fetch.sh EXT. A re-run only compares HEAD with the pin (it does not re-hash the tree) and refreshes the sparse paths of a
-# checkout it made sparse; a full checkout at the pin is left as it is.
+# checkout it made sparse; a full checkout at the pin is left as it is. A shared tree (shared_cache.sh) is only verified.
 set -euo pipefail
 EXT="${1:?usage: fetch.sh EXT}"
 BASE=https://github.com/darlinghq
+. "$(dirname "${BASH_SOURCE[0]}")/../libsystem/libc/shared_cache.sh"
 
 # name repo sha paths... (paths are sparse-checkout patterns; none means the whole tree)
 fetch_at() {
 	local name="$1" repo="$2" sha="$3"; shift 3
 	local d="$EXT/$name"
+	if shared_root "$d" > /dev/null; then
+		shared_verify "$d" "$sha" "$@" || exit 1
+		echo "ok $name $sha"; return
+	fi
 	if [ -d "$d/.git" ] && [ "$(git -C "$d" rev-parse HEAD 2>/dev/null)" = "$sha" ]; then
 		# refresh only a checkout this script made sparse (the path list may have grown); a full checkout is a superset that other
 		# trees build from, so it is never narrowed
@@ -34,7 +39,7 @@ fetch_at() {
 
 # FETCH_SH_LIB=1: sourced for fetch_at only (tests/mldr/macos/fetch_sparse.sh)
 [ "${FETCH_SH_LIB:-0}" = 1 ] && return 0
-mkdir -p "$EXT"
+shared_root "$EXT" > /dev/null || mkdir -p "$EXT"
 fetch_at dyld darling-dyld 94acd89299a124d630e202bb9b9d7e0c204d5306
 fetch_at xnu darling-xnu 88f3e1a5f9b24614e04d465d9144d535de4544e6 \
 	/bsd /osfmk /libkern /libsyscall /EXTERNAL_HEADERS /pexpert /gen /darling/src/libsystem_kernel

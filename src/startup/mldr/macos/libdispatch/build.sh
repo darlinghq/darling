@@ -16,8 +16,10 @@ HAVE_MACH="${HAVE_MACH:-1}"
 if [ "$HAVE_MACH" = 1 ]; then
 	MIGCOM="${MIGCOM:-$(cd "$(dirname "$(xcrun -f mig)")/../libexec" && pwd -P)/migcom}"
 fi
+. "$HERE/../libsystem/libc/shared_cache.sh"
+refuse_shared "$OUT"
 mkdir -p "$OUT"
-OUT="$(cd "$OUT" && pwd -P)"
+OUT="$(cd -P "$OUT" && pwd -P)" # the directory mkdir made, also where OUT has ".." after a symlink
 
 LD="$EXT/libdispatch"
 LS="$REPO/src/startup/mldr/macos/libsystem"

@@ -4,9 +4,11 @@
 # Env: ARCH (arm64|x86_64|i386|ppc, default arm64; the third argument wins over it), PPC_PREFIX (required for ARCH=ppc), JOBS (4). The musl tree comes from fetch.sh; nothing in it is modified (the generated bits/alltypes.h goes to OUT/libc/gen).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/shared_cache.sh"
 M="$(cd "${1:?usage: build_libc.sh MUSL OUT}" && pwd)"; OUT="${2:?usage: build_libc.sh MUSL OUT}"
 ARCH="${3:-${ARCH:-arm64}}"
 G="$OUT/libc/gen"; O="$OUT/libc/obj"
+refuse_shared "$OUT"
 mkdir -p "$G/bits" "$O"
 case "$ARCH" in
 arm64)
@@ -47,7 +49,7 @@ sed -f "$M/tools/mkalltypes.sed" "$M/arch/$M_ARCH/bits/alltypes.h.in" "$M/includ
 P="$G/patched"; mkdir -p "$P"
 for pf in "$HERE"/patches/*.patch; do
 	[ -e "$pf" ] || continue
-	grep '^+++ b/' "$pf" | sed 's#^+++ b/##' | while read -r rel; do mkdir -p "$P/$(dirname "$rel")"; cp "$M/$rel" "$P/$rel"; done
+	grep '^+++ b/' "$pf" | sed 's#^+++ b/##' | while read -r rel; do mkdir -p "$P/$(dirname "$rel")"; copy_file "$M/$rel" "$P/$rel"; done
 	patch -s -p1 -d "$P" < "$pf"
 done
 {

@@ -15,6 +15,10 @@ JOBS="${JOBS:-4}"
 PIN=ea5cd565957966dd12e8404cd955861b459e332f # keep in sync with fetch.sh
 . "$HERE/../../../macos/host/host_arch.sh"
 require_host_arch arm64 "FEX is arm64-host only"
+. "$HERE/../../../macos/libsystem/libc/shared_cache.sh"
+# fetch.sh writes its SRC_DIR; the refusal is here because a change to fetch.sh changes the stamp of every existing fetch
+refuse_shared "$OUT" "$HOST_OUT" "${FEX_PATCHED_SRC:-$OUT/fex-src-patched}" "$OUT/build"
+[ -f "$OUT/fex-src/.fetched" ] || refuse_shared "$OUT/fex-src"
 for t in cmake ninja python3 git c++ perl; do command -v "$t" >/dev/null || { echo "FAIL: $t not found"; exit 2; }; done
 mkdir -p "$OUT" "$HOST_OUT"
 
@@ -42,7 +46,7 @@ if [ ! -f "$PSRC/.patched" ] || [ "$(cat "$PSRC/.patched")" != "$PSTAMP" ]; then
 		echo "FAIL: $PSRC exists without a patch stamp; move it away"; exit 1
 	fi
 	rm -rf "$PSRC"
-	cp -R "$SRC" "$PSRC"
+	copy_tree "$SRC" "$PSRC"
 	for pf in "$PATCH_DIR"/*.patch; do
 		[ -e "$pf" ] || continue
 		patch -s --batch --fuzz=0 -p1 -d "$PSRC" <"$pf"

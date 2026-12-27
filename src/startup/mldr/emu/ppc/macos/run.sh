@@ -13,6 +13,8 @@ CORES="${CORES:-interpreter cached jit}"
 PIN=2abecd8f1c760292f37faed921a5844cd79efb1f
 . "$HERE/../../../macos/host/host_arch.sh"
 require_host_arch arm64 "the ppc engine build and harness are arm64-host only until Jit64 is wired"
+. "$HERE/../../../macos/libsystem/libc/shared_cache.sh"
+refuse_shared "$OUT"
 mkdir -p "$OUT"
 
 SRC="$OUT/dolphin-ppc"

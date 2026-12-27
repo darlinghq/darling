@@ -17,6 +17,8 @@ SDK="${SDK%/}"
 RES="$(clang -print-resource-dir)/include"
 . "$HERE/../host/host_arch.sh"
 require_host_arch arm64 "the guest libc++ is built and run by the arm64-native path"
+. "$HERE/../libsystem/libc/shared_cache.sh"
+refuse_shared "$OUT"
 mkdir -p "$OUT"
 W="$OUT/libcxx-build"
 if [ ! -e "$W/.libcxx-build" ]; then

@@ -1,10 +1,18 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 # Fetches musl (MIT) at the pinned tag commit into DIR; nothing is vendored. Usage: fetch.sh DIR. A re-run checks HEAD and a clean tree.
+# A shared tree (shared_cache.sh) is only verified.
 set -euo pipefail
 DIR="${1:?usage: fetch.sh DIR}"
 SHA=0784374d561435f7c787a555aeab8ede699ed298 # musl v1.2.5
 URL=https://git.musl-libc.org/git/musl
+. "$(dirname "${BASH_SOURCE[0]}")/shared_cache.sh"
+if shared_root "$DIR" > /dev/null; then
+	shared_verify "$DIR" "$SHA" || exit 1
+	changes="$(GIT_NO_LAZY_FETCH=1 git --no-optional-locks -C "$DIR" status --porcelain -- . ':(exclude).shared-cache')" && [ -z "$changes" ] ||
+		{ shared_fail "$DIR" "has local changes"; exit 1; }
+	echo "ok musl $SHA"; exit 0
+fi
 if [ -d "$DIR/.git" ]; then
 	[ "$(git -C "$DIR" rev-parse HEAD 2> /dev/null)" = "$SHA" ] || { echo "FAIL: $DIR is not at $SHA; move it away"; exit 1; }
 	[ -z "$(git -C "$DIR" status --porcelain)" ] || { echo "FAIL: $DIR has local changes; the build needs the pristine tree"; exit 1; }

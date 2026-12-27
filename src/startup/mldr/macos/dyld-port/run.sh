@@ -8,6 +8,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/launcher_imports.sh"
 REPO="$(cd "$HERE/../../../../.." && pwd)"
 OUT="${OUT:-$REPO/build-macos/dyld/out}"
+. "$HERE/../libsystem/libc/shared_cache.sh"; refuse_shared "$OUT" "$OUT/test" # test is written even with SKIP_BUILD=1
 SDK="$(xcrun --show-sdk-path)"
 [ "${SKIP_BUILD:-0}" = 1 ] || "$HERE/build.sh"
 T="$OUT/test"; mkdir -p "$T"
@@ -31,7 +32,7 @@ clang -arch arm64 -O2 -ffreestanding -nostdlib -static -Wl,-e,_start -Wl,-header
 	"$HERE/hello.c" -o "$T/hello"
 python3 -I "$HERE/mkguest.py" "$T/hello"
 codesign -s - -f "$T/hello"
-cp "$OUT/dyld" "$T/dyld"; codesign -s - -f "$T/dyld"
+copy_file "$OUT/dyld" "$T/dyld"; codesign -s - -f "$T/dyld"
 run() { # status expected, args...: stdout in hello.out
 	local want="$1" rc=0; shift
 	limit "$T/launch" "$T/dyld" "$T/hello" "$@" > "$T/hello.out" 2> "$T/hello.err" || rc=$?

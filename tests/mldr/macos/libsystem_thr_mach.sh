@@ -6,13 +6,12 @@
 . "$(dirname "$0")/mach_common.sh"
 MS="$REPO/src/startup/mldr/macos/machsrv"
 DYLD_DIR="$REPO/src/startup/mldr/macos/dyld-port"
-DYLD_OUT="${DYLD_OUT:-$REPO/build-macos/dyld/out}"
+DYLD_OUT="${PREBUILT_DYLD_DIR:-${DYLD_OUT:-$REPO/build-macos/dyld/out}}"
+. "$(dirname "$0")/need_dyld.sh"
+need_dyld "$DYLD_OUT"
 TM="$OUT/thr_mach"; MO="$TM/srv"; R="$TM/root"
 mkdir -p "$MO" "$R/usr/lib" "$R/app"
 mach_build
-if [ ! -x "$DYLD_OUT/dyld" ]; then
-	OUT="$DYLD_OUT" env -u EXT "$DYLD_DIR/build.sh" > "$TM/dyld.build" 2>&1 || { tail -20 "$TM/dyld.build"; exit 2; }
-fi
 clang -arch "$HOST_ARCH" -O2 -Wall -Werror -I"$MS" "$MS/machsrv_main.c" "$MS/machsrv.c" "$MS/xpc_lookup.c" "$MS/xpc_dict.c" "$MS/proxy.c" -o "$MO/machsrv"
 CF=(-arch "$HOST_ARCH" -O2 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr")
 clang "${CF[@]}" -c "$MLDR/macho_map.c" -o "$TM/macho_map.o"
@@ -26,7 +25,7 @@ sed -e 's/"darling_mach_ops=0x"/"darling_no_ops=0x"/' -e 's|#include "../|#inclu
 clang "${CF[@]}" -c "$TM/launch_no_ops.c" -o "$TM/launch_no_ops.o"
 clang -arch "$HOST_ARCH" -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$TM/macho_map.o" "$TM/gmem.o" "$TM/launch_no_ops.o" -o "$TM/launch_no_ops"
 codesign -s - -f "$TM/launch_no_ops" 2>/dev/null
-cp "$DYLD_OUT/dyld" "$TM/dyld"; codesign -s - -f "$TM/dyld" 2>/dev/null
+copy_dyld "$TM/dyld"; codesign -s - -f "$TM/dyld" 2>/dev/null
 guest_build() { # DYLIB-STUB-DIR: the guest linked against that libSystem stub
 	clang -arch arm64 -O2 -Wall -Werror -fno-stack-protector -ffreestanding -fno-builtin -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains \
 		-L"$MD/tbd" -lSystem -I"$HERE" "$DYLD_DIR/thr_mach.c" -o "$R/app/thr_mach" && codesign -s - -f "$R/app/thr_mach" 2>/dev/null

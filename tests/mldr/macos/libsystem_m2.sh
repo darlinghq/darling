@@ -5,7 +5,9 @@
 . "$(dirname "$0")/mach_common.sh"
 MS="$REPO/src/startup/mldr/macos/machsrv"
 DYLD_DIR="$REPO/src/startup/mldr/macos/dyld-port"
-DYLD_OUT="${DYLD_OUT:-$REPO/build-macos/dyld/out}"
+DYLD_OUT="${PREBUILT_DYLD_DIR:-${DYLD_OUT:-$REPO/build-macos/dyld/out}}"
+. "$(dirname "$0")/need_dyld.sh"
+need_dyld "$DYLD_OUT"
 M2="$OUT/mach_m2"; MO="$M2/srv"; R="$M2/root"
 mkdir -p "$MO" "$R/usr/lib" "$R/app"
 mach_build
@@ -46,9 +48,6 @@ codesign -s - -f "$R/app/m2" 2>/dev/null
 cp "$MD/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
 R="$(cd "$R" && pwd -P)"
 
-if [ ! -x "$DYLD_OUT/dyld" ]; then
-	OUT="$DYLD_OUT" env -u EXT "$DYLD_DIR/build.sh" >"$M2/dyld.build" 2>&1 || { tail -20 "$M2/dyld.build"; exit 2; }
-fi
 if [ ! -x "$DYLD_OUT/test/launch" ]; then
 	CF=(-arch "$HOST_ARCH" -O2 -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr")
 	clang "${CF[@]}" -c "$MLDR/macho_map.c" -o "$M2/macho_map.o"
@@ -60,7 +59,7 @@ if [ ! -x "$DYLD_OUT/test/launch" ]; then
 else
 	LAUNCH="$DYLD_OUT/test/launch"
 fi
-cp "$DYLD_OUT/dyld" "$M2/dyld"; codesign -s - -f "$M2/dyld" 2>/dev/null
+copy_dyld "$M2/dyld"; codesign -s - -f "$M2/dyld" 2>/dev/null
 
 SEED_KVS=(bootstrap_nz=1 reg_kr=0 reg_dup_kr=44d lookup_reg_kr=0 lookup_reg_nz=1 ping_send_kr=0 ping_rcv_kr=0 ping_payload=4d325049
 	denied_kr=44e denied_untouched=1 checkin_kr=0 checkin_nz=1 ci_send_kr=0 ci_rcv_kr=0 ci_payload=53454544

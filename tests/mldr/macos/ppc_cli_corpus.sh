@@ -6,6 +6,7 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
+. "$REPO/src/startup/mldr/macos/libsystem/libc/shared_cache.sh"
 OUT="${OUT:-$REPO/build-macos/ppc_cli_corpus}"
 MUSL="${MUSL:-$REPO/build-macos/musl}"
 PPC_OUT="${PPC_OUT:-$REPO/build-macos/ppc}"
@@ -219,7 +220,7 @@ mut_lib_patch() { # NAME MUSL_REL SED_EXPR
 	local md="$OUT/mut_ls_$name"
 	rm -rf "$md"; cp -R "$LIBSYS" "$md"
 	local pcopy="$OUT/mut_musl_$name.c"
-	cp "$MUSL/$musl_rel" "$pcopy"
+	copy_file "$MUSL/$musl_rel" "$pcopy"
 	sed -i '' -e "$expr" "$pcopy"
 	cmp -s "$MUSL/$musl_rel" "$pcopy" && fail "mutation $name changed nothing"
 	diff -u "$MUSL/$musl_rel" "$pcopy" | sed "s#^--- .*#--- a/$musl_rel#; s#^+++ .*#+++ b/$musl_rel#" > "$md/libc/patches/9999-mut.patch" || true

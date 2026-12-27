@@ -5,7 +5,9 @@
 MS="$REPO/src/startup/mldr/macos/machsrv"
 DYLD_DIR="$REPO/src/startup/mldr/macos/dyld-port"
 . "$DYLD_DIR/launcher_imports.sh"
-DYLD_OUT="${DYLD_OUT:-$REPO/build-macos/dyld/out}"
+DYLD_OUT="${PREBUILT_DYLD_DIR:-${DYLD_OUT:-$REPO/build-macos/dyld/out}}"
+. "$(dirname "$0")/need_dyld.sh"
+need_dyld "$DYLD_OUT"
 M3="$OUT/mach_m3"; MO="$M3/srv"; R="$M3/root"
 mkdir -p "$MO" "$R/usr/lib" "$R/app"
 mach_build
@@ -43,10 +45,7 @@ clang "${CF[@]}" -c "$M3/launch_no_ops.c" -o "$M3/launch_no_ops.o"
 clang -arch "$HOST_ARCH" -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$M3/macho_map.o" "$M3/gmem.o" "$M3/launch_no_ops.o" -o "$M3/launch_no_ops"
 codesign -s - -f "$M3/launch_no_ops" 2>/dev/null
 
-if [ ! -x "$DYLD_OUT/dyld" ]; then
-	OUT="$DYLD_OUT" env -u EXT "$DYLD_DIR/build.sh" >"$M3/dyld.build" 2>&1 || { tail -20 "$M3/dyld.build"; exit 2; }
-fi
-cp "$DYLD_OUT/dyld" "$M3/dyld"; codesign -s - -f "$M3/dyld" 2>/dev/null
+copy_dyld "$M3/dyld"; codesign -s - -f "$M3/dyld" 2>/dev/null
 
 clang -arch arm64 -O2 -fno-stack-protector -ffreestanding -fno-builtin -Wall -Werror -nostdlib \
 	-Wl,-e,_main -Wl,-no_fixup_chains -L"$MD/tbd" -lSystem -I"$HERE" "$HERE/libsystem_m2_guest.c" -o "$R/app/m2"

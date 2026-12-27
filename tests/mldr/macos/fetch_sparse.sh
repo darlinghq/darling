@@ -47,7 +47,9 @@ run_fetch "$FETCH" sparse
 echo "ok: a sparse checkout gets the grown pattern list (os/ added, src/ still absent)"
 
 # regression: the pre-fix fetch.sh (unconditional sparse-checkout set on reuse) must fail the first check
-OLD="$T/fetch_old.sh"
+mkdir -p "$T/dyld-port" "$T/libsystem/libc" # the copy sources shared_cache.sh relative to itself
+cp "$REPO/src/startup/mldr/macos/libsystem/libc/shared_cache.sh" "$T/libsystem/libc/"
+OLD="$T/dyld-port/fetch_old.sh"
 sed 's/^\t\tif \[ "\$#" -gt 0 \] && \[ "\$(git -C "\$d" config --bool core.sparseCheckout 2>\/dev\/null)" = true \]; then$/\t\tif [ "$#" -gt 0 ]; then/' "$FETCH" > "$OLD"
 cmp -s "$OLD" "$FETCH" && { echo "FAIL: regression probe changed nothing"; exit 6; }
 if full_stays_full "$OLD"; then echo "FAIL: the unconditional sparse refresh was not caught"; exit 6; fi

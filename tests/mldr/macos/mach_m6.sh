@@ -8,10 +8,13 @@ REPO="$(cd "$HERE/../../.." && pwd)"
 MLDR="$REPO/src/startup/mldr/macos"
 LS="$MLDR/libsystem"
 DYLD_DIR="$MLDR/dyld-port"
-DYLD_OUT="${DYLD_OUT:-$REPO/build-macos/dyld/out}"
+DYLD_OUT="${PREBUILT_DYLD_DIR:-${DYLD_OUT:-$REPO/build-macos/dyld/out}}"
+. "$HERE/need_dyld.sh"
+need_dyld "$DYLD_OUT"
 OUT="${OUT:-$REPO/build-macos/tests}"
 SDK="$(xcrun --show-sdk-path)"
 M6="$OUT/mach_m6"; R="$M6/root"; U="$M6/u_root"
+refuse_shared "$OUT" "$M6"
 rm -rf "$M6"
 mkdir -p "$M6/ls" "$R/usr/lib" "$R/app" "$R/sub" "$U"
 
@@ -31,10 +34,7 @@ clang "${CF[@]}" -c "$DYLD_DIR/launch.c" -o "$M6/launch.o"
 clang -arch arm64 -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$M6/macho_map.o" "$M6/gmem.o" "$M6/launch.o" -o "$M6/launch"
 codesign -s - -f "$M6/launch" 2>/dev/null
 
-if [ ! -x "$DYLD_OUT/dyld" ]; then
-	"$DYLD_DIR/build.sh" >"$M6/dyld.build" 2>&1 || { tail -20 "$M6/dyld.build"; exit 2; }
-fi
-cp "$DYLD_OUT/dyld" "$M6/dyld"; codesign -s - -f "$M6/dyld" 2>/dev/null
+copy_dyld "$M6/dyld"; codesign -s - -f "$M6/dyld" 2>/dev/null
 
 "$LS/build.sh" "$LS" "$M6/ls" arm64 >"$M6/ls.build" 2>&1 || { cat "$M6/ls.build"; exit 2; }
 [ "$(otool -l "$M6/ls/libSystem.B.dylib" | awk '/rebase_size/{print $2}')" = 0 ] ||

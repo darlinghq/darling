@@ -4,6 +4,7 @@
 # Env: OUT (build-macos/dyld/out), EXT (build-macos/dyld/ext), MUSL. Prints "libcxx PASS".
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/../libsystem/libc/shared_cache.sh"
 REPO="$(cd "$HERE/../../../../.." && pwd)"
 OUT="${OUT:-$REPO/build-macos/dyld/out}"
 EXT="${EXT:-$REPO/build-macos/dyld/ext}"
@@ -93,7 +94,7 @@ M4="$D/mut/barrier_noop"
 mkdir -p "$M4/ext/libcxx/src" "$M4/out" "$M4/root/usr/lib" "$M4/root/app"
 ln -sfn "$EXT/libcxx/include" "$M4/ext/libcxx/include"
 ln -sfn "$EXT/libcxxabi" "$M4/ext/libcxxabi"
-cp -R "$EXT/libcxx/src/." "$M4/ext/libcxx/src/"
+copy_tree "$EXT/libcxx/src" "$M4/ext/libcxx/src"
 cp "$M4/ext/libcxx/src/barrier.cpp" "$M4/ext/libcxx/src/barrier.cpp.orig"
 sed -i '' -e 's/bool __arrive(__barrier_phase_t __old_phase) {/bool __arrive(__barrier_phase_t __old_phase) { return true;/' "$M4/ext/libcxx/src/barrier.cpp"
 cmp -s "$M4/ext/libcxx/src/barrier.cpp" "$M4/ext/libcxx/src/barrier.cpp.orig" && { echo "FAIL: mutation barrier_noop changed nothing"; exit 1; }

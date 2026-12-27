@@ -4,6 +4,7 @@
 # the same sources on the host libSystem, plus own checks and mutation probes. Needs run.sh's $OUT/test/{launch,dyld}; env OUT, MUSL.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/../libsystem/libc/shared_cache.sh"
 REPO="$(cd "$HERE/../../../../.." && pwd)"
 OUT="${OUT:-$REPO/build-macos/dyld/out}"
 T="$OUT/test"
@@ -161,7 +162,7 @@ mutate() { # name where file sed-expression: where is ours (this repo's libsyste
 	local src="$M/src" mus="$MUSL"
 	mkdir -p "$src"; cp -R "$LS/." "$src/"
 	if [ "$where" = musl ]; then
-		mus="$M/musl"; mkdir -p "$mus"; cp -R "$MUSL/src" "$MUSL/include" "$MUSL/arch" "$MUSL/tools" "$mus/"
+		mus="$M/musl"; mkdir -p "$mus"; for d in src include arch tools; do copy_tree "$MUSL/$d" "$mus/$d"; done
 		cp "$mus/$file" "$mus/$file.orig"; sed -i '' -e "$expr" "$mus/$file"
 		cmp -s "$mus/$file" "$mus/$file.orig" && { echo "FAIL: mutation $name changed nothing"; exit 1; }
 	else

@@ -21,6 +21,9 @@ RES="$(cd "$(clang -print-resource-dir)/include" && pwd -P)"
 
 . "$HERE/../../../src/startup/mldr/macos/host/host_arch.sh"
 require_host_arch arm64 "arm64-native guests run in-process (co-residence path)"
+. "$HERE/need_dyld.sh"
+need_dyld "$PREBUILT_DYLD_DIR"
+refuse_shared "$OUT"
 [ -d "$EXT/libdispatch/src" ] || { echo "FAIL: missing darling-libdispatch in $EXT" >&2; exit 2; }
 [ -d "$CXX_EXT/libcxx/include" ] && [ -d "$CXX_EXT/libcxxabi/include" ] || { echo "FAIL: missing CXX_EXT in $CXX_EXT" >&2; exit 2; }
 
@@ -65,17 +68,13 @@ done
 echo "  ok: nm -u resolved 100% against libSystem.B.dylib ($ls_cnt exports), 0 hidden fallbacks leaked"
 
 echo "== prepare dyld + launch"
-if [ ! -x "$PREBUILT_DYLD_DIR/dyld" ]; then
-	# EXT here names the userland-probe tree; dyld-port/build.sh would fetch into (and sparsify) whatever EXT it inherits
-	OUT="$PREBUILT_DYLD_DIR" env -u EXT "$DYLD_DIR/build.sh" > "$TM/dyld.build" 2>&1 || { tail -20 "$TM/dyld.build" >&2; exit 2; }
-fi
 LCF=(-arch "$HOST_ARCH" -O2 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr")
 clang "${LCF[@]}" -c "$MLDR/macho_map.c" -o "$TM/macho_map.o"
 clang "${LCF[@]}" -c "$MLDR/gmem.c" -o "$TM/gmem.o"
 clang "${LCF[@]}" -c "$DYLD_DIR/launch.c" -o "$TM/launch.o"
 clang -arch "$HOST_ARCH" -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$TM/macho_map.o" "$TM/gmem.o" "$TM/launch.o" -o "$TM/launch"
 codesign -s - -f "$TM/launch" 2> /dev/null
-cp "$PREBUILT_DYLD_DIR/dyld" "$TM/dyld"
+copy_dyld "$TM/dyld"
 codesign -s - -f "$TM/dyld" 2> /dev/null
 
 echo "== build -O2 C/Blocks guest (zero .sdk/ leaks)"
@@ -178,7 +177,7 @@ mutate_ld() {
 	local name="$1" rel="$2" needle="$3" repl="$4" want="$5"
 	local mdir="$MUT_BASE/$name"
 	mkdir -p "$mdir/ext" "$mdir/out"
-	cp -R "$EXT/libdispatch" "$mdir/ext/libdispatch"
+	copy_tree "$EXT/libdispatch" "$mdir/ext/libdispatch"
 	python3 -I - "$mdir/ext/libdispatch/$rel" "$needle" "$repl" <<'PY'
 import pathlib, sys
 p = pathlib.Path(sys.argv[1])

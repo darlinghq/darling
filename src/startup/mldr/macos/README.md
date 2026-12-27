@@ -41,16 +41,40 @@ sources at run time (pinned by commit, see `PROVENANCE.md`); the Darling build i
 All scripts write to `build-macos/` in the repository (ignored by git) unless `OUT` says otherwise, and do
 not install anything. Run them from any directory.
 
+The suites that run guests under the guest dyld (`libdispatch_run.sh`, `mach_m3.sh`, `mach_m4.sh`, `mach_m6.sh`
+and the `libsystem_*.sh` ones that need it) do not build it. Build it with `dyld-port/build.sh` first, or set
+`PREBUILT_DYLD_DIR` to the directory of an existing build. (macOS drops `DYLD_OUT` from the environment of
+`/bin/bash` scripts, as it does every `DYLD_*` variable.)
+
+### Shared source caches
+
+A tree with a file `.shared-cache` in it, or in a parent directory, is shared: the `fetch.sh` scripts only
+verify it. These refuse a shared output directory: the dyld, libc++abi, libc++, libdispatch, libSystem and
+machsrv builds and `build_libc.sh`; `dyld-port/run.sh`; the ppc `run.sh` and the toolchain probe; the FEX
+`run.sh` (any shared `OUT` or `HOST_OUT`); and among the suites in `tests/mldr/macos/`, `run.sh`, those that
+source `mach_common.sh`, `libdispatch_run.sh`, `libsystem_mach_ext.sh` and `mach_m6.sh`. The other scripts are
+not guarded: only the write protection stops them. FEX's `fetch.sh` does not check either; it only creates a
+new tree, and its `run.sh` refuses to have it create one in a shared tree.
+`refresh_cache.sh --protect DIR` marks `DIR` and removes write permission. `refresh_cache.sh DIR` is how to
+update it: it runs the fetch scripts on `DIR/dyld-ext` and `DIR/musl` and removes write permission again, also
+when they fail. It does not replace a source that is at another commit: after a pin moves, `chmod u+w` the old
+source and the directory that holds it, rename the source, and refresh. An interrupted fetch leaves a
+`NAME.partial` beside the sources, which the next refresh reports: `chmod -R u+w` it and the directory that
+holds it, remove it, and refresh. A refresh that was ended with SIGKILL leaves the cache writable; running it
+again protects it. A second refresh of the same directory at the same time is refused (the lock is
+`DIR.refresh-lock`).
+
 ## Building and testing each part
 
 Each script prints `FAIL:` lines and exits non-zero on failure. Times are rough.
 
 | Part | Command | What it does |
 |---|---|---|
-| mapper, binder, libsystem | `tests/mldr/macos/run.sh` | Builds `macho_map.c` for arm64 (and x86_64 with `RUN_X86_ROSETTA=1`), checks the object has no undefined symbols, maps crafted valid and invalid images (overlaps, W+X, bad load commands, fat tables), then runs the binder and libsystem legs below. |
+| mapper, binder, libsystem | `tests/mldr/macos/run.sh` | Builds `macho_map.c` for arm64 (and x86_64 with `RUN_X86_ROSETTA=1`), checks the object has no undefined symbols, maps crafted valid and invalid images (overlaps, W+X, bad load commands, fat tables), then runs the binder and libsystem legs below. Needs a prebuilt guest dyld (`PREBUILT_DYLD_DIR`, above), and stops at once without one. |
 | mapper `QUIRK` | included in the above (`quirk_exec_mmap.c`) | Pins the host behaviour behind the one `QUIRK:` in `macho_map.c`. |
 | binder only | `tests/mldr/macos/binder_run.sh` | Binder tests and, with `python3 -I tests/mldr/macos/binder_probes.py`, the mutation probes. |
 | libsystem only | `tests/mldr/macos/libsystem_run.sh` | Builds `libsystem/` and runs a guest against it; `libsystem_probes.sh` holds mutation probes. |
+| shared cache guard | `tests/mldr/macos/shared_cache.sh` | Offline, on repositories it makes itself: shared trees are only read, suites without a prebuilt dyld refuse, `refresh_cache.sh` protects again. Under a minute. |
 | gmem | `tests/mldr/macos/gmem_run.sh` | Builds `gmem.c` freestanding and runs randomized operation tests (`GMEM_OPS`, default 20000); mutation probes with `python3 -I tests/mldr/macos/gmem_probes.py`. |
 | m68k | `src/startup/mldr/emu/m68k/macos/run.sh` | Builds Moira from the submodule, builds `m68k_host`, runs the hand-assembled guests and mutation probes. |
 | ppc | `src/startup/mldr/emu/ppc/macos/run.sh` | Clones darling-dolphin-ppc at the pinned commit, applies `dolphin-ppc-darwin.patch`, builds `ppc_host` with CMake and Ninja, runs the guests on the interpreter, cached and JIT cores (`CORES="interpreter"` to limit). Set `DOLPHIN_PPC_SRC` to reuse a local clone (it is copied). A few minutes. |
