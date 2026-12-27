@@ -32,7 +32,8 @@
     [_scrollView setAutohidesScrollers: YES];
     _canvas = [[IKDarlingImageCanvas alloc] initWithScrollView: _scrollView];
     [_scrollView setDocumentView: _canvas];
-    [self addSubview: _scrollView];
+    // Below any subviews an archive brought, so that they stay in front of the image.
+    [self addSubview: _scrollView positioned: NSWindowBelow relativeTo: nil];
     [_canvas relayout];
 }
 

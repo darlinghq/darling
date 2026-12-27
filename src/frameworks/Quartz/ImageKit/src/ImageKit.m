@@ -104,6 +104,8 @@ void* const IKImageCompletedTileLoadNotification = (void*)0;
 void* const IKImageFlowSubtitleAttributesKey = (void*)0;
 void* const IKImageFlowTitleAttributesKey = (void*)0;
 void* const IKImageViewLoadingDidFailNotification = (void*)0;
+// The values of the overlay type and tool mode constants below are our own choice (each
+// constant's name), not Apple's.
 NSString * const IKOverlayTypeBackground = @"IKOverlayTypeBackground";
 NSString * const IKOverlayTypeImage = @"IKOverlayTypeImage";
 void* const IKPictureTakerAllowsEditingKey = (void*)0;
@@ -154,6 +156,7 @@ void* const IKSlideshowStartIndex = (void*)0;
 void* const IKSlideshowStartPaused = (void*)0;
 void* const IKSlideshowWrapAround = (void*)0;
 void* IKTaskManagerTaskDoneNotification = (void*)0;
+// Our own values. Apple's documentation calls SelectRect the same tool as Select.
 NSString * const IKToolModeAnnotate = @"IKToolModeAnnotate";
 NSString * const IKToolModeCrop = @"IKToolModeCrop";
 NSString * const IKToolModeMove = @"IKToolModeMove";
@@ -162,7 +165,7 @@ NSString * const IKToolModeRotate = @"IKToolModeRotate";
 NSString * const IKToolModeSelect = @"IKToolModeSelect";
 NSString * const IKToolModeSelectEllipse = @"IKToolModeSelectEllipse";
 NSString * const IKToolModeSelectLasso = @"IKToolModeSelectLasso";
-NSString * const IKToolModeSelectRect = @"IKToolModeSelect";
+NSString * const IKToolModeSelectRect = @"IKToolModeSelectRect";
 NSString * const IKToolModeSelectRectImageCapture = @"IKToolModeSelectRectImageCapture";
 void* IKUIFlavorAllowFallback = (void*)0;
 void* IKUISizeFlavor = (void*)0;

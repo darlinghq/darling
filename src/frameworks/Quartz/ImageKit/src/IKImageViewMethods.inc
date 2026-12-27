@@ -41,6 +41,12 @@
     DarlingStubForwardInvocation(self, anInvocation);
 }
 
+// The canvas reports changes of the zoom factor itself: fitting and zooming change it too.
++ (BOOL)automaticallyNotifiesObserversForKey:(NSString *)key
+{
+    return ![key isEqualToString: @"zoomFactor"] && [super automaticallyNotifiesObserversForKey: key];
+}
+
 - (instancetype)initWithFrame:(NSRect)frame
 {
     if ((self = [super initWithFrame: frame]))
@@ -71,8 +77,11 @@
 {
     // The scroll view is made again on decoding, so it stays out of the archive.
     [_scrollView removeFromSuperview];
-    [super encodeWithCoder: coder];
-    [self addSubview: _scrollView];
+    @try {
+        [super encodeWithCoder: coder];
+    } @finally {
+        [self addSubview: _scrollView positioned: NSWindowBelow relativeTo: nil];
+    }
     if ([coder allowsKeyedCoding]) {
         [coder encodeBool: [self autoresizes] forKey: @"IKDarlingAutoresizes"];
         [coder encodeBool: [self hasHorizontalScroller] forKey: @"IKDarlingHorizontalScroller"];

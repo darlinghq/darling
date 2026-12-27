@@ -1,4 +1,8 @@
-// The documented IKImageView API, shared by IKImageView and IKImageView2.
+// The documented IKImageView API, shared by IKImageView and IKImageView2:
+// https://developer.apple.com/documentation/quartz/ikimageview
+// Missing: imageCorrection, setImageCorrection: and crop: (there is no selection to crop).
+// They are left to forwarding, so that a run of an application shows their use.
+// The rectangle conversions give bounding boxes.
 - (void)setImage:(CGImageRef)image imageProperties:(NSDictionary *)metaData;
 - (void)setImageWithURL:(NSURL *)url;
 - (CGImageRef)image;

@@ -21,7 +21,27 @@
 #import <ImageIO/ImageIO.h>
 #include <math.h>
 
+// GUESS: the range of zoom factors, so that the document view keeps a finite size.
+static const CGFloat IKDarlingMinimumZoom = 0.01;
+static const CGFloat IKDarlingMaximumZoom = 100;
+
 @implementation IKDarlingImageCanvas
+
+// Every change of the zoom factor goes through here: it is limited, what is not a positive
+// finite number is refused, and observers of the host view are told.
+- (BOOL)takeZoom:(CGFloat)zoom
+{
+    if (!isfinite(zoom) || zoom <= 0)
+        return NO;
+    zoom = MIN(MAX(zoom, IKDarlingMinimumZoom), IKDarlingMaximumZoom);
+    if (zoom != _zoom) {
+        NSView *host = [_scroll superview];
+        [host willChangeValueForKey: @"zoomFactor"];
+        _zoom = zoom;
+        [host didChangeValueForKey: @"zoomFactor"];
+    }
+    return YES;
+}
 
 - (instancetype)initWithScrollView:(NSScrollView *)scroll
 {
@@ -53,8 +73,9 @@
 {
     CGAffineTransform t = CGAffineTransformRotate(CGAffineTransformMakeScale(zoom, zoom), _angle);
     CGRect r = CGRectApplyAffineTransform(CGRectMake(0, 0, size.width, size.height), t);
-    // Quarter turns leave rounding noise that must not produce a scroller.
-    return NSMakeSize(ceil(r.size.width - 1e-4), ceil(r.size.height - 1e-4));
+    // Not rounded up: a fitted image must not get larger than a view of fractional size.
+    // Rounding noise of quarter turns must not produce a scroller either.
+    return NSMakeSize(MAX(r.size.width - 1e-4, 0), MAX(r.size.height - 1e-4, 0));
 }
 
 - (CGAffineTransform)imageTransform
@@ -119,9 +140,7 @@
             : [self imagePointFromCanvasPoint: NSMakePoint(NSMidX(visible), NSMidY(visible))];
     [_scroll setFrame: [[_scroll superview] bounds]];
     if (_fits && _autoresizes && _image) {
-        CGFloat zoom = [self zoomFittingSize: [self imageBounds].size];
-        if (zoom > 0)
-            _zoom = zoom;
+        [self takeZoom: [self zoomFittingSize: [self imageBounds].size]];
     }
     [self tileDocument];
     if (_image)
@@ -168,26 +187,30 @@
 - (CGFloat)rotationAngle { return _angle; }
 
 // Applies a zoom and an angle, keeping an image point (by default the one in the middle
-// of the visible area) where it was, as far as the scroll range allows.
+// of the visible area) where it was, as far as the scroll range allows. The offset from the
+// visible origin is taken in the coordinates of this view: those of the scroll view are
+// flipped.
 - (void)changeZoom:(CGFloat)zoom angle:(CGFloat)angle center:(const NSPoint *)imagePoint
 {
     NSPoint keep = NSZeroPoint;
     NSRect visible = [[_scroll contentView] bounds];
+    if (imagePoint && !(isfinite(imagePoint->x) && isfinite(imagePoint->y)))
+        imagePoint = NULL;
     if (_image)
         keep = imagePoint ? *imagePoint
             : [self imagePointFromCanvasPoint: NSMakePoint(NSMidX(visible), NSMidY(visible))];
-    NSPoint before = [self convertPoint: [self canvasPointFromImagePoint: keep] toView: _scroll];
-    _zoom = zoom;
+    NSPoint before = [self canvasPointFromImagePoint: keep];
+    NSSize offset = NSMakeSize(before.x - visible.origin.x, before.y - visible.origin.y);
     _angle = angle;
+    [self takeZoom: zoom];
     [self tileDocument];
-    NSPoint after = [self convertPoint: [self canvasPointFromImagePoint: keep] toView: _scroll];
-    NSPoint origin = [[_scroll contentView] bounds].origin;
-    [self scrollClipToOrigin: NSMakePoint(origin.x + after.x - before.x, origin.y + after.y - before.y)];
+    NSPoint after = [self canvasPointFromImagePoint: keep];
+    [self scrollClipToOrigin: NSMakePoint(after.x - offset.width, after.y - offset.height)];
 }
 
 - (void)setZoomFactor:(CGFloat)zoom center:(const NSPoint *)imagePoint
 {
-    if (!(zoom > 0) || isinf(zoom))
+    if (!isfinite(zoom) || zoom <= 0)
         return;
     _fits = NO;
     [self changeZoom: zoom angle: _angle center: imagePoint];
@@ -202,19 +225,16 @@
 - (void)zoomToFit
 {
     _fits = YES;
-    CGFloat zoom = _image ? [self zoomFittingSize: [self imageBounds].size] : 0;
-    if (zoom > 0)
-        _zoom = zoom;
+    if (_image)
+        [self takeZoom: [self zoomFittingSize: [self imageBounds].size]];
     [self tileDocument];
 }
 
 - (void)zoomToImageRect:(NSRect)rect
 {
-    CGFloat zoom = _image ? [self zoomFittingSize: rect.size] : 0;
-    if (zoom <= 0)
+    if (!_image || ![self takeZoom: [self zoomFittingSize: rect.size]])
         return;
     _fits = NO;
-    _zoom = zoom;
     [self tileDocument];
     [self centerCanvasPoint: [self canvasPointFromImagePoint: NSMakePoint(NSMidX(rect), NSMidY(rect))]];
 }
@@ -269,8 +289,11 @@
 
 - (void)drawRect:(NSRect)dirtyRect
 {
-    [(_background ?: [NSColor windowBackgroundColor]) set];
-    NSRectFill(dirtyRect);
+    // Without a background color nothing is filled: a subclass of the host view may draw.
+    if (_background) {
+        [_background set];
+        NSRectFillUsingOperation(dirtyRect, NSCompositeSourceOver);
+    }
     if (!_image)
         return;
     CGContextRef context = (CGContextRef)[[NSGraphicsContext currentContext] graphicsPort];

@@ -19,5 +19,6 @@
 
 #import <AppKit/AppKit.h>
 
+// Not documented by Apple. The superclass is a GUESS from the name.
 @interface IKImageView2ScrollView : NSScrollView
 @end

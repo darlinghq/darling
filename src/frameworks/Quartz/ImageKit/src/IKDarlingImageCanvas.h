@@ -25,7 +25,8 @@
 // Apple's documentation gives the names and signatures. Everything else here is a GUESS:
 // image coordinates are pixels with the origin at the lower left, a zoom factor is view
 // points per pixel, angles are radians (counter-clockwise), flips apply to the image
-// before its rotation, and centerPoint: names an image point to keep in place.
+// before its rotation, and centerPoint: names an image point to keep in place. The rectangle
+// conversions give the bounding box, which at an oblique angle is larger than the rectangle.
 @interface IKDarlingImageCanvas : NSView {
     CGImageRef _image;
     NSDictionary *_imageProperties;
