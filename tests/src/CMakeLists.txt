@@ -279,6 +279,17 @@ foreach (name IN ITEMS kqueue_exit_status thread_policy_realtime thread_special_
 	endforeach()
 endforeach()
 
+# launchd: a registered service outlasts the per-user launchd's idle exit
+foreach (arch IN ITEMS x86_64 i386 arm64)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+		continue()
+	endif()
+	set(target launchd_registration_idle_exit_${arch})
+	add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/launchd_registration_idle_exit.c)
+	add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+	set_tests_properties(${target} PROPERTIES TIMEOUT 90)
+endforeach()
+
 # OpenGL
 darling_guest_test(opengl_iosurface_cpu_writes DISPLAY LIBRARIES OpenGL IOSurface CoreFoundation)
 darling_guest_test(opengl_viewless_flush DISPLAY LIBRARIES AppKit OpenGL)
