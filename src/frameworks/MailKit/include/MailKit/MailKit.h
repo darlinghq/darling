@@ -11,6 +11,23 @@
 #define MAILKIT_EXPORT __attribute__((visibility("default")))
 #endif
 
+MAILKIT_EXPORT extern NSString * const MEComposeSessionErrorDomain;
+MAILKIT_EXPORT extern NSString * const MEContentBlockerMangerReload;
+MAILKIT_EXPORT extern NSString * const MEMailAppExtensionsEnabledStateChanged;
+MAILKIT_EXPORT extern NSString * const MEMailExtensionCapabilitiesKey;
+MAILKIT_EXPORT extern NSString * const MEMailExtensionCapabilityComposeSession;
+MAILKIT_EXPORT extern NSString * const MEMailExtensionCapabilityContentBlocking;
+MAILKIT_EXPORT extern NSString * const MEMailExtensionCapabilityMessageActions;
+MAILKIT_EXPORT extern NSString * const MEMailExtensionCapabilityMessageSecurity;
+MAILKIT_EXPORT extern NSString * const MEMailExtensionErrorDomain;
+MAILKIT_EXPORT extern NSString * const MEMailExtensionErrorExtensionIdentifierKey;
+MAILKIT_EXPORT extern NSString * const MEMailExtensionIsErrorHandlerKey;
+MAILKIT_EXPORT extern NSString * const MEMessageSecurityErrorDomain;
+MAILKIT_EXPORT extern NSString * const MEVisibleMessagesReload;
+
+/* GUESS: signatures unknown. */
+MAILKIT_EXPORT void *MEMailExtensionsLog(void);
+
 MAILKIT_EXPORT @interface MEAddressAnnotation : NSObject @end
 MAILKIT_EXPORT @interface MEAppExtensionsController : NSObject @end
 MAILKIT_EXPORT @interface MEComposeContext : NSObject @end

@@ -9,6 +9,25 @@
 #error "MailKit.m must be compiled with MRC (-fno-objc-arc)"
 #endif
 
+MAILKIT_EXPORT NSString * const MEComposeSessionErrorDomain = @"MEComposeSessionErrorDomain";
+MAILKIT_EXPORT NSString * const MEContentBlockerMangerReload = @"MEContentBlockerMangerReload";
+MAILKIT_EXPORT NSString * const MEMailAppExtensionsEnabledStateChanged = @"MEMailAppExtensionsEnabledStateChanged";
+MAILKIT_EXPORT NSString * const MEMailExtensionCapabilitiesKey = @"MEExtensionCapabilities";
+MAILKIT_EXPORT NSString * const MEMailExtensionCapabilityComposeSession = @"MEComposeSessionHandler";
+MAILKIT_EXPORT NSString * const MEMailExtensionCapabilityContentBlocking = @"MEContentBlocker";
+MAILKIT_EXPORT NSString * const MEMailExtensionCapabilityMessageActions = @"MEMessageActionHandler";
+MAILKIT_EXPORT NSString * const MEMailExtensionCapabilityMessageSecurity = @"MEMessageSecurityHandler";
+MAILKIT_EXPORT NSString * const MEMailExtensionErrorDomain = @"MEMailExtensionErrorDomain";
+MAILKIT_EXPORT NSString * const MEMailExtensionErrorExtensionIdentifierKey = @"MEMailExtensionErrorExtensionIdentifierKey";
+MAILKIT_EXPORT NSString * const MEMailExtensionIsErrorHandlerKey = @"MEMailExtensionIsErrorHandlerKey";
+MAILKIT_EXPORT NSString * const MEMessageSecurityErrorDomain = @"MEMessageSecurityErrorDomain";
+MAILKIT_EXPORT NSString * const MEVisibleMessagesReload = @"MEVisibleMessagesReload";
+
+/* GUESS: functions. Rung 4 shows only that they are on executable pages; signatures and results are unknown. */
+#define MAILKIT_STUB_FN(fn) MAILKIT_EXPORT void *fn(void) { return NULL; }
+MAILKIT_STUB_FN(MEMailExtensionsLog)
+#undef MAILKIT_STUB_FN
+
 static inline void MailKitForwardInvocation(id receiver, NSInvocation *invocation)
 {
 	int saved_errno = errno;

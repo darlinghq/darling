@@ -35,6 +35,10 @@ static const char *const kTail = "/MailKit.framework/Versions/A/MailKit"; /* als
 static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 / 1.0.0 */
 
 static const char *const kExpectedSyms[] = {
+	"_MEComposeSessionErrorDomain", "_MEContentBlockerMangerReload", "_MEMailAppExtensionsEnabledStateChanged", "_MEMailExtensionCapabilitiesKey",
+	"_MEMailExtensionCapabilityComposeSession", "_MEMailExtensionCapabilityContentBlocking", "_MEMailExtensionCapabilityMessageActions",
+	"_MEMailExtensionCapabilityMessageSecurity", "_MEMailExtensionErrorDomain", "_MEMailExtensionErrorExtensionIdentifierKey",
+	"_MEMailExtensionIsErrorHandlerKey", "_MEMailExtensionsLog", "_MEMessageSecurityErrorDomain", "_MEVisibleMessagesReload",
 	"_OBJC_CLASS_$_MEAddressAnnotation", "_OBJC_CLASS_$_MEAppExtensionsController", "_OBJC_CLASS_$_MEComposeContext",
 	"_OBJC_CLASS_$_MEComposeExtensionValidationError", "_OBJC_CLASS_$_MEComposeExtensionsHelper", "_OBJC_CLASS_$_MEComposeSession",
 	"_OBJC_CLASS_$_MEContentRuleListManager", "_OBJC_CLASS_$_MEDecodeContext", "_OBJC_CLASS_$_MEDecodedMessage", "_OBJC_CLASS_$_MEDecodedMessageBanner",
@@ -57,12 +61,24 @@ static const char *const kExpectedSyms[] = {
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
-	
+	{"MEComposeSessionErrorDomain", "MEComposeSessionErrorDomain"}, {"MEContentBlockerMangerReload", "MEContentBlockerMangerReload"},
+	{"MEMailAppExtensionsEnabledStateChanged", "MEMailAppExtensionsEnabledStateChanged"}, {"MEMailExtensionCapabilitiesKey", "MEExtensionCapabilities"},
+	{"MEMailExtensionCapabilityComposeSession", "MEComposeSessionHandler"}, {"MEMailExtensionCapabilityContentBlocking", "MEContentBlocker"},
+	{"MEMailExtensionCapabilityMessageActions", "MEMessageActionHandler"}, {"MEMailExtensionCapabilityMessageSecurity", "MEMessageSecurityHandler"},
+	{"MEMailExtensionErrorDomain", "MEMailExtensionErrorDomain"},
+	{"MEMailExtensionErrorExtensionIdentifierKey", "MEMailExtensionErrorExtensionIdentifierKey"},
+	{"MEMailExtensionIsErrorHandlerKey", "MEMailExtensionIsErrorHandlerKey"}, {"MEMessageSecurityErrorDomain", "MEMessageSecurityErrorDomain"},
+	{"MEVisibleMessagesReload", "MEVisibleMessagesReload"},
+};
+
+static const char *const kFunctions[] = {
+	"MEMailExtensionsLog",
 };
 
 enum {
 	kExpectedCount = (int)(sizeof(kExpectedSyms) / sizeof(kExpectedSyms[0])),
 	kStringCount = (int)(sizeof(kExpectedStrings) / sizeof(kExpectedStrings[0])),
+	kFunctionCount = (int)(sizeof(kFunctions) / sizeof(kFunctions[0])),
 	kClassCount = 30,
 };
 
@@ -354,10 +370,17 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
-		for (int i = 0; i < kClassCount; ++i) {
-			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) { fprintf(stderr, "FAIL class table\n"); ++f; continue; }
-			f += check_class(h, hdr, kExpectedSyms[i] + 14);
+		for (int i = 0; i < kFunctionCount; ++i) {
+			void *(*fn)(void) = (void *(*)(void))dlsym(h, kFunctions[i]);
+			f += check_sym_owner((void *)fn, hdr, kFunctions[i]);
+			if (fn && fn()) { fprintf(stderr, "FAIL %s returned a value\n", kFunctions[i]); ++f; }
 		}
+		int classes = 0;
+		for (int i = 0; i < kExpectedCount; ++i) {
+			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;
+			f += check_class(h, hdr, kExpectedSyms[i] + 14); ++classes;
+		}
+		if (classes != kClassCount) { fprintf(stderr, "FAIL class table\n"); ++f; }
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL mailkit_test: %d\n", f); return 1; }
 		printf("PASS: mailkit_test\n");
