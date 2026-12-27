@@ -117,6 +117,7 @@
 #import <ContactsUI/CNEditAuthorizationViewController.h>
 #import <ContactsUI/CNDelegateRetainingEditAuthorizationViewController.h>
 #import <ContactsUI/CNContactPicker.h>
+#import <ContactsUI/CNContactPickerDelegate.h>
 #import <ContactsUI/CNUISavePanel.h>
 #import <ContactsUI/CNAvatarImageLoadingOptions.h>
 #import <ContactsUI/CNUserActionTouchBar.h>
