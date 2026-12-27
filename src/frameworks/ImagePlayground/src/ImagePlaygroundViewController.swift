@@ -57,7 +57,7 @@ open class ImagePlaygroundViewController: NSViewController {
 	/// A delegate that is told dismisses the controller itself.
 	@objc private func cancel(_ sender: Any?) {
 		if delegate?.imagePlaygroundViewControllerDidCancel?(self) == nil {
-			dismissController(sender)
+			dismiss(sender)
 		}
 	}
 }
