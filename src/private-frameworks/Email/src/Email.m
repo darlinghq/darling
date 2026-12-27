@@ -3,6 +3,7 @@
 
 #import <Email/Email.h>
 #import <darling-stub-forwarding.h>
+#include <dispatch/dispatch.h>
 #include <errno.h>
 
 #if __has_feature(objc_arc)
@@ -681,3 +682,14 @@ EMAIL_FWD_CLASS(EMSmartMailbox)
 EMAIL_FWD_CLASS(EMThread)
 
 #undef EMAIL_FWD_CLASS
+
+@implementation NSUserDefaults (EmailAdditions)
+// GUESS: the defaults of Mail's app group; PROVENANCE.md says why.
++ (NSUserDefaults *)em_userDefaults
+{
+	static NSUserDefaults *defaults;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{ defaults = [[NSUserDefaults alloc] initWithSuiteName:EMUserDefaultsMailAppGroup]; });
+	return defaults;
+}
+@end

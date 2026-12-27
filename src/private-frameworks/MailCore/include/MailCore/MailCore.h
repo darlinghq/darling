@@ -211,6 +211,8 @@ MAILCORE_EXPORT extern NSString * const MimePartOptionParseTextOnly;
 MAILCORE_EXPORT extern NSString * const sCommandSpecTable;
 MAILCORE_EXPORT extern NSString * const sStringKeyMimeAttachmentFilename;
 
+MAILCORE_EXPORT const char *MCLogSubsystem(void);
+
 /* GUESS: signatures unknown. */
 MAILCORE_EXPORT void *MCAllowInternalDiagnostics(void);
 MAILCORE_EXPORT void *MCByteBufferAbandonBuffer(void);
@@ -227,7 +229,6 @@ MAILCORE_EXPORT void *MCFlagChangeObjectForFlagChangeDictionary(void);
 MAILCORE_EXPORT void *MCFlagsObjectForFlags(void);
 MAILCORE_EXPORT void *MCGetFlagsAndMaskForFlagChange(void);
 MAILCORE_EXPORT void *MCGetFlagsAndMaskForFlagChangeDictionary(void);
-MAILCORE_EXPORT void *MCLogSubsystem(void);
 MAILCORE_EXPORT void *MCMessageFlagColorFromECMessageFlagColor(void);
 MAILCORE_EXPORT void *MCMessageFlagsForECMessageFlags(void);
 MAILCORE_EXPORT void *MCNoUsageInfo(void);
