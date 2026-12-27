@@ -104,6 +104,9 @@ struct TaggedQuery: EntityQuery {
 	func entities(for identifiers: [Int]) async throws -> [Tagged] { identifiers.map { Tagged(id: $0) } }
 }
 
+// For the checks of what only Darling does: it has the host's files under this path.
+let darling = FileManager.default.fileExists(atPath: "/Volumes/SystemRoot")
+
 var failures = 0
 func check(_ ok: Bool, _ what: String) { if !ok { print("FAIL: \(what)"); failures += 1 } }
 func summary<I: AppIntent>(_ type: I.Type) -> I.SummaryContent { I.parameterSummary }
@@ -146,23 +149,34 @@ check(tag.times == 5, "an optional whole number")
 _ = summary(Rotate.self)
 _ = summary(Annotate.self)
 _ = summary(Tag.self)
-check(AppIntentError.restartPerform == intent.$note.needsValueError(), "the error that asks for a value (not documented)")
+// Measured on macOS 26.7.3: https://github.com/cristim/darling/actions/runs/52049124150
+check(AppIntentError.restartPerform != intent.$note.needsValueError(), "asking for a value is not restartPerform")
 check(AppIntentError.Unrecoverable.notAllowed != AppIntentError.Unrecoverable.unknown, "errors that differ")
 
 let sem = DispatchSemaphore(value: 0)
 Task {
 	do {
+		var released = false
 		var seen: Int?
-		tag.tag = Tagged(id: 1, watcher: Watcher { seen = tag.tag?.id })
+		// Reading the parameter here is Darling's own choice: on macOS it aborts.
+		tag.tag = Tagged(id: 1, watcher: Watcher {
+			released = true
+			if darling { seen = tag.tag?.id }
+		})
 		tag.tag = Tagged(id: 2)
-		check(seen == 2, "the old value goes away when the new one can be read (not documented)")
+		check(released, "the old value goes away")
+		if darling { check(seen == 2, "Darling only: the new value can be read while the old one goes away") }
 
 		_ = try await intent.perform()
 		intent.pages = []
 		do {
 			_ = try await intent.perform()
 			check(false, "an intent without pages")
-		} catch { check(error as? AppIntentError == .restartPerform, "the error of an intent") }
+		} catch {
+			check(error is AppIntentError, "the error of an intent")
+			// Not measured for an error with a dialog.
+			if darling { check(error as? AppIntentError != .restartPerform, "Darling only: it is not restartPerform") }
+		}
 		// Nobody can be asked: outside an intent that the system runs, and in Darling.
 		check((try? await intent.$name.requestValue("Which name?")) == nil, "a request that nobody answers (not documented)")
 	} catch {
