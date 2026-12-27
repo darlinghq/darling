@@ -969,15 +969,6 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
             free(resolved);
             NSBidiHelperReorder(indexes, NULL, levels, count);
 
-            // Where the line ends, for the fragment that is displayed last.
-            CGFloat lineRight = 0;
-            for (NSInteger i = 0; i < count; ++i) {
-                NSRect rect = [UIF_EXTRA_NSTypesetter(self)->_layoutManager
-                        lineFragmentRectForGlyphAtIndex: [_glyphRangesInLine rangeAtIndex: i].location
-                                         effectiveRange: NULL];
-                lineRight = MAX(lineRight, NSMaxX(rect));
-            }
-
             NSRange range = [_glyphRangesInLine rangeAtIndex: 0];
             NSPoint currentLocation =
                     [UIF_EXTRA_NSTypesetter(self)->_layoutManager _fragmentLocationForGlyphAtIndex: range.location];
@@ -996,8 +987,6 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
                         lineFragmentRectForGlyphAtIndex: range.location
                                          effectiveRange: NULL];
                 usedRect.origin = currentLocation;
-                rect.origin = currentLocation;
-                rect.size.width = i + 1 < count ? usedRect.size.width : lineRight - currentLocation.x;
                 [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLineFragmentRect: rect
                                       forGlyphRange: range
                                            usedRect: usedRect];
@@ -1160,11 +1149,8 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
                 usedRect.origin.x += alignmentDelta;
                 location.x += alignmentDelta;
             }
-            // Every part of a line is as high as the line, with its spacing. The first and the last reach the ends of the line,
-            // whatever the padding, the indents and the alignment.
-            CGFloat left = i == 0 ? NSMinX(finalRect) : NSMinX(usedRect);
-            CGFloat right = i + 1 == count ? NSMaxX(finalRect) : NSMaxX(usedRect);
-            [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLineFragmentRect: NSMakeRect(left, finalY, right - left, totalH)
+            // Every part of a line has the rect of the whole line, with its spacing.
+            [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLineFragmentRect: NSMakeRect(NSMinX(finalRect), finalY, NSWidth(finalRect), totalH)
                                   forGlyphRange: range
                                        usedRect: usedRect];
             [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLocation: location forStartOfGlyphRange: range];
