@@ -18,7 +18,18 @@
 */
 
 #import <PDFKit/PDFAnnotation.h>
+#import <PDFKit/PDFActionGoTo.h>
+#import <PDFKit/PDFActionURL.h>
+#import <PDFKit/PDFDestination.h>
+#import <PDFKit/PDFDocument.h>
+#import <PDFKit/PDFPage.h>
+#import <AppKit/NSColor.h>
 #import <darling-stub-forwarding.h>
+#import <objc/runtime.h>
+#import "PDFAnnotationInternal.h"
+#import "PDFTargetReader.h"
+#import "PDFPageInternal.h"
+#include <math.h>
 
 // The strings are the ones Apple's library holds, read with dlsym.
 // Test: tests/src/pdfkit_documented_constants.m
@@ -148,7 +159,331 @@ PDFAnnotationSubtype PDFAnnotationSubtypeWidget = @"/Widget";
 // Test: tests/src/pdfkit_preview_constants.m
 NSNotificationName const PDFAnnotationPropertiesChangedNotification = @"PDFAnnotationPropertiesChangedNotificationNotification";
 
+// GUESS: limits far above what a real annotation has.
+static const NSUInteger maximumNesting = 8;
+
+// The flags of ISO 32000-1 table 165.
+enum { flagHidden = 1 << 1, flagPrint = 1 << 2, flagNoView = 1 << 5 };
+
+// The numbers of an array of exactly this many, else NO.
+static BOOL getNumbers(id value, CGFloat *numbers, NSUInteger count)
+{
+    if (![value isKindOfClass: [NSArray class]] || [value count] != count)
+        return NO;
+    for (NSUInteger i = 0; i < count; i++) {
+        id number = [value objectAtIndex: i];
+        if (![number isKindOfClass: [NSNumber class]] || !isfinite([number doubleValue]))
+            return NO;
+        numbers[i] = [number doubleValue];
+    }
+    return YES;
+}
+
+static id deepCopy(id value, NSUInteger depth)
+{
+    if (depth > maximumNesting)
+        return nil;
+    if ([value isKindOfClass: [NSArray class]]) {
+        NSMutableArray *copy = [NSMutableArray array];
+        for (id element in value)
+            [copy addObject: deepCopy(element, depth + 1) ?: (id)[NSNull null]];
+        return [[copy copy] autorelease];
+    }
+    if ([value isKindOfClass: [NSDictionary class]]) {
+        NSMutableDictionary *copy = [NSMutableDictionary dictionary];
+        for (id key in value) {
+            id element = deepCopy([value objectForKey: key], depth + 1);
+            if (element)
+                [copy setObject: element forKey: key];
+        }
+        return [[copy copy] autorelease];
+    }
+    if ([value isKindOfClass: [NSString class]])
+        return [[value copy] autorelease];
+    return value;
+}
+
+struct DarlingPDFAnnotationState {
+    PDFPage *page; // a weak reference: the page keeps its annotations
+    NSDictionary *values;
+    PDFBorder *border;
+    PDFAction *action;
+    // of an annotation read from a file; the reader keeps the document the dictionary is in
+    PDFDocumentReader *reader;
+    CGPDFDictionaryRef dictionary; // until the action has been read from it
+    BOOL hasAppearanceStream;
+};
+
 @implementation PDFAnnotation
+
+- (instancetype)init
+{
+    if ((self = [super init]))
+        _darlingState = calloc(1, sizeof *_darlingState);
+    return self;
+}
+
+- (instancetype)initWithBounds:(NSRect)bounds forType:(PDFAnnotationSubtype)annotationType
+                withProperties:(NSDictionary *)properties
+{
+    NSMutableDictionary *values = [NSMutableDictionary dictionaryWithDictionary: properties ?: [NSDictionary dictionary]];
+    if (annotationType)
+        [values setObject: [annotationType hasPrefix: @"/"] ? annotationType
+            : [@"/" stringByAppendingString: annotationType] forKey: PDFAnnotationKeySubtype];
+    [values setObject: [NSArray arrayWithObjects:
+        [NSNumber numberWithDouble: NSMinX(bounds)], [NSNumber numberWithDouble: NSMinY(bounds)],
+        [NSNumber numberWithDouble: NSMaxX(bounds)], [NSNumber numberWithDouble: NSMaxY(bounds)], nil]
+        forKey: PDFAnnotationKeyRect];
+    return [self initWithDictionary: values forPage: nil];
+}
+
+- (instancetype)initWithDictionary:(NSDictionary *)dictionary forPage:(PDFPage *)page
+{
+    if ((self = [super init])) {
+        _darlingState = calloc(1, sizeof *_darlingState);
+        _darlingState->values = [dictionary copy];
+        objc_storeWeak(&_darlingState->page, page);
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    if (_darlingState) {
+        objc_storeWeak(&_darlingState->page, nil);
+        [_darlingState->values release];
+        [_darlingState->border release];
+        [_darlingState->action release];
+        [_darlingState->reader release];
+        free(_darlingState);
+    }
+    [super dealloc];
+}
+
+- (PDFPage *)page
+{
+    return objc_loadWeak(&_darlingState->page);
+}
+
+- (NSString *)stringForKey:(PDFAnnotationKey)key
+{
+    id value = [_darlingState->values objectForKey: key];
+    return [value isKindOfClass: [NSString class]] ? value : nil;
+}
+
+- (NSString *)type
+{
+    NSString *subtype = [self stringForKey: PDFAnnotationKeySubtype];
+    return [subtype hasPrefix: @"/"] ? [subtype substringFromIndex: 1] : subtype;
+}
+
+- (NSRect)bounds
+{
+    CGFloat corners[4];
+    if (!getNumbers([_darlingState->values objectForKey: PDFAnnotationKeyRect], corners, 4))
+        return NSZeroRect;
+    return NSMakeRect(MIN(corners[0], corners[2]), MIN(corners[1], corners[3]),
+        fabs(corners[2] - corners[0]), fabs(corners[3] - corners[1]));
+}
+
+- (NSString *)contents
+{
+    return [self stringForKey: PDFAnnotationKeyContents];
+}
+
+// GUESS: nil without a color; an empty array, which the specification calls transparent, too.
+- (NSColor *)color
+{
+    id value = [_darlingState->values objectForKey: PDFAnnotationKeyColor];
+    if ([value isKindOfClass: [NSColor class]])
+        return value;
+    CGFloat c[4];
+    if (getNumbers(value, c, 1))
+        return [NSColor colorWithDeviceWhite: c[0] alpha: 1];
+    if (getNumbers(value, c, 3))
+        return [NSColor colorWithDeviceRed: c[0] green: c[1] blue: c[2] alpha: 1];
+    if (getNumbers(value, c, 4))
+        return [NSColor colorWithDeviceCyan: c[0] magenta: c[1] yellow: c[2] black: c[3] alpha: 1];
+    return nil;
+}
+
+// Border and action are made on first use and stored under this lock; the first one stays.
+- (id)_darlingLock
+{
+    return _darlingState->reader ?: (id)self;
+}
+
+// The finite, non-negative numbers of a dash array; nil, a solid line, when none is above zero
+// (ISO 32000-1, 8.4.3.6).
+static NSArray *dashPattern(id value)
+{
+    if (![value isKindOfClass: [NSArray class]])
+        return nil;
+    NSMutableArray *kept = [NSMutableArray array];
+    BOOL dashed = NO;
+    for (id number in value) {
+        if ([number isKindOfClass: [NSNumber class]] && isfinite([number doubleValue]) && [number doubleValue] >= 0) {
+            [kept addObject: number];
+            dashed = dashed || [number doubleValue] > 0;
+        }
+    }
+    return dashed ? kept : nil;
+}
+
+// /BS, else /Border [horizontal vertical width dashes]; nil when the file has neither.
+- (PDFBorder *)border
+{
+    @synchronized ([self _darlingLock]) {
+        if (_darlingState->border)
+            return [[_darlingState->border retain] autorelease];
+    }
+    id style = [_darlingState->values objectForKey: PDFAnnotationKeyBorderStyle];
+    id array = [_darlingState->values objectForKey: PDFAnnotationKeyBorder];
+    // an application gives the object itself
+    if ([style isKindOfClass: [PDFBorder class]])
+        return style;
+    if ([array isKindOfClass: [PDFBorder class]])
+        return array;
+    CGFloat width = 1;
+    PDFBorderStyle kind = kPDFBorderStyleSolid;
+    id dashes = nil;
+    if ([style isKindOfClass: [NSDictionary class]]) {
+        id number = [style objectForKey: @"/W"], name = [style objectForKey: @"/S"];
+        if ([number isKindOfClass: [NSNumber class]])
+            width = [number doubleValue];
+        if ([name isKindOfClass: [NSString class]]) {
+            kind = [name isEqualToString: @"/D"] ? kPDFBorderStyleDashed
+                : [name isEqualToString: @"/B"] ? kPDFBorderStyleBeveled
+                : [name isEqualToString: @"/I"] ? kPDFBorderStyleInset
+                : [name isEqualToString: @"/U"] ? kPDFBorderStyleUnderline : kPDFBorderStyleSolid;
+        }
+        if (kind == kPDFBorderStyleDashed)
+            dashes = [style objectForKey: @"/D"] ?: [NSArray arrayWithObject: [NSNumber numberWithInt: 3]];
+    } else if ([array isKindOfClass: [NSArray class]] && [array count] >= 3) {
+        id number = [array objectAtIndex: 2];
+        if ([number isKindOfClass: [NSNumber class]])
+            width = [number doubleValue];
+        if ([array count] > 3) {
+            dashes = [array objectAtIndex: 3];
+            kind = kPDFBorderStyleDashed;
+        }
+    } else {
+        return nil;
+    }
+    NSArray *pattern = dashPattern(dashes);
+    if (!pattern && kind == kPDFBorderStyleDashed)
+        kind = kPDFBorderStyleSolid;
+    PDFBorder *border = [[[PDFBorder alloc] _initWithLineWidth: width > 0 ? width : 0 style: kind
+        dashPattern: pattern] autorelease];
+    @synchronized ([self _darlingLock]) {
+        if (!_darlingState->border)
+            _darlingState->border = [border retain];
+        return [[_darlingState->border retain] autorelease];
+    }
+}
+
+// The file gives page coordinates; values an application gave are points already.
+- (NSArray<NSValue *> *)quadrilateralPoints
+{
+    id value = [_darlingState->values objectForKey: PDFAnnotationKeyQuadPoints];
+    if (![value isKindOfClass: [NSArray class]] || [value count] == 0)
+        return nil;
+    if ([[value objectAtIndex: 0] isKindOfClass: [NSValue class]]
+            && ![[value objectAtIndex: 0] isKindOfClass: [NSNumber class]])
+        return value;
+    NSUInteger count = [value count];
+    if (count % 8 != 0)
+        return nil;
+    NSPoint origin = [self bounds].origin;
+    NSMutableArray *points = [NSMutableArray arrayWithCapacity: count / 2];
+    for (NSUInteger i = 0; i < count; i += 2) {
+        CGFloat xy[2];
+        if (!getNumbers([value subarrayWithRange: NSMakeRange(i, 2)], xy, 2))
+            return nil;
+        [points addObject: [NSValue valueWithPoint: NSMakePoint(xy[0] - origin.x, xy[1] - origin.y)]];
+    }
+    return points;
+}
+
+// GUESS: one made by an application prints until its flags say otherwise; in a file no /F means no flag.
+- (NSUInteger)flags
+{
+    id value = [_darlingState->values objectForKey: PDFAnnotationKeyFlags];
+    if ([value isKindOfClass: [NSNumber class]])
+        return [value unsignedIntegerValue];
+    return _darlingState->reader ? 0 : flagPrint;
+}
+
+- (BOOL)shouldDisplay
+{
+    return ([self flags] & (flagHidden | flagNoView)) == 0;
+}
+
+- (BOOL)shouldPrint
+{
+    return ([self flags] & (flagHidden | flagPrint)) == flagPrint;
+}
+
+- (BOOL)hasAppearanceStream
+{
+    return _darlingState->hasAppearanceStream;
+}
+
+// Read on first use, as it may ask the document for another page. nil when the document is gone first.
+- (PDFAction *)action
+{
+    CGPDFDictionaryRef dictionary;
+    @synchronized ([self _darlingLock]) {
+        if (_darlingState->action)
+            return [[_darlingState->action retain] autorelease];
+        dictionary = _darlingState->dictionary;
+    }
+    // outside the lock: the document and its pages may be an application's
+    PDFAction *action = nil;
+    if (dictionary) {
+        PDFDocument *document = [[self page] document];
+        DarlingPDFTargetReader *targets = [document _reader] == _darlingState->reader ? [document _targets] : nil;
+        if (!targets)
+            return nil;
+        action = [targets actionOfDictionary: dictionary];
+    } else if (!_darlingState->reader) {
+        id given = [_darlingState->values objectForKey: PDFAnnotationKeyAction];
+        id destination = [_darlingState->values objectForKey: PDFAnnotationKeyDestination];
+        if ([given isKindOfClass: [PDFAction class]])
+            action = given;
+        else if ([destination isKindOfClass: [PDFDestination class]])
+            action = [[[PDFActionGoTo alloc] initWithDestination: destination] autorelease];
+    }
+    @synchronized ([self _darlingLock]) {
+        if (!_darlingState->action)
+            _darlingState->action = [action retain];
+        _darlingState->dictionary = NULL;
+        return [[_darlingState->action retain] autorelease];
+    }
+}
+
+- (PDFDestination *)destination
+{
+    PDFAction *action = [self action];
+    return [action isKindOfClass: [PDFActionGoTo class]] ? [(PDFActionGoTo *)action destination] : nil;
+}
+
+- (NSURL *)URL
+{
+    PDFAction *action = [self action];
+    return [action isKindOfClass: [PDFActionURL class]] ? [(PDFActionURL *)action URL] : nil;
+}
+
+- (NSDictionary *)annotationKeyValues
+{
+    return deepCopy(_darlingState->values ?: [NSDictionary dictionary], 0);
+}
+
+- (id)valueForAnnotationKey:(PDFAnnotationKey)key
+{
+    NSString *name = !key || [key hasPrefix: @"/"] ? key : [@"/" stringByAppendingString: key];
+    return name ? deepCopy([_darlingState->values objectForKey: name], 0) : nil;
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {

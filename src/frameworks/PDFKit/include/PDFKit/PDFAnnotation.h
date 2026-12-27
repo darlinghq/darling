@@ -19,6 +19,9 @@
 
 #import <PDFKit/PDFKitExport.h>
 #include <Foundation/Foundation.h>
+#include <CoreGraphics/CoreGraphics.h>
+
+@class NSColor, PDFAction, PDFBorder, PDFDestination, PDFDocumentReader, PDFPage;
 
 typedef NSString * const PDFAnnotationKey;
 typedef NSString * const PDFAnnotationSubtype;
@@ -145,6 +148,33 @@ PDFKIT_EXPORT PDFAnnotationWidgetSubtype PDFAnnotationWidgetSubtypeText API_AVAI
 
 PDFKIT_EXPORT NSNotificationName const PDFAnnotationPropertiesChangedNotification;
 
+// An annotation of a page. Its values are kept by the keys of the PDF specification.
+// https://developer.apple.com/documentation/pdfkit/pdfannotation
 @interface PDFAnnotation : NSObject
-
+{
+@private
+    struct DarlingPDFAnnotationState *_darlingState; // see PDFAnnotation.m
+}
+- (instancetype)initWithBounds:(NSRect)bounds forType:(PDFAnnotationSubtype)annotationType
+                withProperties:(NSDictionary *)properties;
+- (instancetype)initWithDictionary:(NSDictionary *)dictionary forPage:(PDFPage *)page
+    API_DEPRECATED("Use initWithBounds:forType:withProperties:.", macos(10.12, 10.13));
+@property (nonatomic, readonly) PDFPage *page;
+// The subtype without its slash, such as "Link".
+@property (nonatomic, readonly) NSString *type;
+// In page space.
+@property (nonatomic, readonly) NSRect bounds;
+@property (nonatomic, readonly) NSString *contents;
+@property (nonatomic, readonly) NSColor *color;
+@property (nonatomic, readonly) PDFBorder *border;
+// Four points to a quadrilateral, relative to the origin of the bounds.
+@property (nonatomic, readonly) NSArray<NSValue *> *quadrilateralPoints;
+@property (nonatomic, readonly) BOOL shouldDisplay;
+@property (nonatomic, readonly) BOOL shouldPrint;
+@property (nonatomic, readonly) BOOL hasAppearanceStream;
+@property (nonatomic, readonly) PDFAction *action;
+@property (nonatomic, readonly) PDFDestination *destination;
+@property (nonatomic, readonly) NSURL *URL;
+@property (nonatomic, readonly) NSDictionary *annotationKeyValues;
+- (id)valueForAnnotationKey:(PDFAnnotationKey)key;
 @end
