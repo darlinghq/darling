@@ -34,7 +34,10 @@ add_framework(_MapKit_SwiftUI
 set_target_properties(_MapKit_SwiftUI_iOSSupport PROPERTIES LINKER_LANGUAGE C)
 set_property(TARGET _MapKit_SwiftUI_iOSSupport APPEND_STRING PROPERTY LINK_FLAGS
 	" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\"")
-set(modules swiftFoundation swiftObjectiveC swiftCoreGraphics swiftCoreFoundation swiftCoreLocation swiftDispatch swiftDarwin)
+# swiftCoreTransferable has Never.body; what SwiftUI re-exports in the build tree is an empty stand-in for it.
+set(modules swiftCoreTransferable swiftFoundation swiftObjectiveC swiftCoreGraphics swiftCoreFoundation swiftCoreLocation swiftDispatch swiftDarwin)
 target_link_libraries(_MapKit_SwiftUI_iOSSupport PRIVATE "${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib"
 	"${DARLING_SWIFT_SOURCE_DIR}/libswift_Concurrency.dylib" swiftSwiftUI_iOSSupport ${modules})
 add_dependencies(_MapKit_SwiftUI_iOSSupport swiftSwiftUI_iOSSupport MapKit_iOSSupport ${modules})
+# Where the linker finds that stand-in and SwiftUICore; only the macOS SwiftUI passes this on.
+target_link_options(_MapKit_SwiftUI_iOSSupport PRIVATE "$<TARGET_PROPERTY:swiftSwiftUI,INTERFACE_LINK_OPTIONS>")

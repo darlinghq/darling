@@ -2177,7 +2177,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swift_MapKit_SwiftUI)
 		add_darling_swift_object(${test}_test PROGRAM
 			SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/${test}.swift"
 			MODULES _MapKit_SwiftUI MapKit CoreLocation SwiftUI AppKit Foundation Darwin
-			FLAGS "@${CMAKE_BINARY_DIR}/src/external/swift/openswiftui-test-flags.rsp")
+			FLAGS "@${CMAKE_BINARY_DIR}/src/external/swift/openswiftui-test-flags.rsp" -DDARLING)
 		foreach (arch IN ITEMS x86_64 arm64)
 			if (NOT "${arch}" IN_LIST DARLING_ARCHS)
 				continue()

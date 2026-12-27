@@ -53,9 +53,17 @@ struct Content: View {
 
 func find(_ view: NSView) -> MKMapView? { (view as? MKMapView) ?? view.subviews.lazy.compactMap(find).first }
 
+@MainActor func nextEvent() -> NSEvent? {
+#if DARLING // its headers give the method another name in Swift
+	NSApp.nextEvent(matchingMask: -1, until: nil, inMode: .default, dequeue: true)
+#else
+	NSApp.nextEvent(matching: .any, until: nil, inMode: .default, dequeue: true)
+#endif
+}
+
 @MainActor func run(_ seconds: Double) {
 	RunLoop.current.run(until: Date(timeIntervalSinceNow: seconds))
-	while let event = NSApp.nextEvent(matching: .any, until: nil, inMode: .default, dequeue: true) { NSApp.sendEvent(event) }
+	while let event = nextEvent() { NSApp.sendEvent(event) }
 }
 
 @MainActor func test() {
