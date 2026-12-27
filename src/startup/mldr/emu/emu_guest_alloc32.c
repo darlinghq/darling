@@ -22,8 +22,8 @@
 // system's globals of a classic process (ppc/emu_ppc_lowmem.c), which a mapping of the program's own would hide
 #define LOWEST_HINT     0x10000u
 
-// On a host with 16 KiB pages the kernel answers EINVAL to a 4 KiB-aligned fixed mapping; the backend refuses such hosts
-// too, so an i386 guest needs a 4 KiB-page kernel (a muvm guest).
+// On a host with 16 KiB pages the kernel answers EINVAL to a 4 KiB-aligned fixed mapping. FEX refuses such hosts, so an
+// i386 guest needs a 4 KiB-page kernel (a muvm guest); a PowerPC guest runs on them, see `released`.
 static uint64_t unit(void)
 {
 	long page = sysconf(_SC_PAGESIZE);
@@ -90,6 +90,11 @@ static struct range_list taken_ranges(struct emu_guest_space32* space)
 	return (struct range_list){ &space->taken, &space->taken_count, &space->taken_cap };
 }
 
+static struct range_list released_pieces(struct emu_guest_space32* space)
+{
+	return (struct range_list){ &space->released, &space->released_count, &space->released_cap };
+}
+
 static long range_reserve_slot(struct range_list list)
 {
 	if (*list.count < *list.cap)
@@ -139,8 +144,9 @@ static long list_add(struct range_list list, uint64_t start, uint64_t end)
 	return 0;
 }
 
-// Forgets [start, end). A range split in two whose upper half cannot be recorded stays unrecorded: that only
-// makes the search try it and be refused by the kernel (placements never replace a mapping).
+// Forgets [start, end). A range split in two whose upper half cannot be recorded stays unrecorded: for `taken` that
+// only makes the search try it and be refused by the kernel (placements never replace a mapping), and for `released`
+// it leaks the host page, never loses it.
 static void list_remove(struct range_list list, uint64_t start, uint64_t end)
 {
 	for (size_t i = 0; i < *list.count;) {
@@ -183,6 +189,7 @@ static void range_remove(struct emu_guest_space32* space, uint64_t start, uint64
 {
 	list_remove(own_ranges(space), start, end);
 	list_remove(taken_ranges(space), start, end);
+	list_remove(released_pieces(space), start, end);
 }
 
 // A placement at [start, end) was refused because something the allocator does not own is there. Without this,
@@ -194,13 +201,65 @@ static void note_taken(struct emu_guest_space32* space, uint64_t start, uint64_t
 	list_add(taken_ranges(space), start, end);
 }
 
-// Whether [start, end) lies in one range of ours (the ranges are merged, so no gap hides between two).
-static int range_covered(const struct emu_guest_space32* space, uint64_t start, uint64_t end)
+// Whether [start, end) lies in one range of a list (the ranges are merged, so no gap hides between two).
+static int list_covers(const struct emu_guest_range* ranges, size_t count, uint64_t start, uint64_t end)
 {
-	for (size_t i = 0; i < space->count; i++) {
-		if (space->ranges[i].start <= start && space->ranges[i].end >= end)
+	for (size_t i = 0; i < count; i++) {
+		if (ranges[i].start <= start && ranges[i].end >= end)
 			return 1;
 	}
+	return 0;
+}
+
+static int range_covered(const struct emu_guest_space32* space, uint64_t start, uint64_t end)
+{
+	return list_covers(space->ranges, space->count, start, end);
+}
+
+// Bookkeeping for a mapping of host pages [start, end) of which the guest asked for [start, used): it will only
+// give that much back. A last page that was mapped before keeps what is known of its other pieces, as the guest may
+// still count them as its own.
+static void note_pieces(struct emu_guest_space32* space, uint64_t start, uint64_t used, uint64_t end,
+	int last_was_mapped)
+{
+	list_remove(released_pieces(space), start, used);
+	if (used < end && !last_was_mapped)
+		list_add(released_pieces(space), used, end);
+}
+
+// Whether the guest uses nothing of the host page at `page` outside [start, end), which covers only part of it: never
+// so for a page that is not ours, as nothing of it is in `released`.
+static int page_unused_outside(const struct emu_guest_space32* space, uint64_t page, uint64_t start, uint64_t end)
+{
+	return (start <= page || list_covers(space->released, space->released_count, page, start)) &&
+		(end >= page + unit() || list_covers(space->released, space->released_count, end, page + unit()));
+}
+
+// Records pieces of a host page that stays. If that fails the page is never unmapped, which only leaks it.
+static void release_pieces(struct emu_guest_space32* space, uint64_t start, uint64_t end)
+{
+	if (range_covered(space, start, end))
+		list_add(released_pieces(space), start, end);
+}
+
+// The guest gives back [start, end), in its own 4 KiB pages: the host pages that nothing uses any more are
+// unmapped, the pieces in the others are remembered. Returns 0 or -errno.
+static long unmap_pieces(struct emu_guest_space32* space, uint64_t start, uint64_t end)
+{
+	uint64_t lo = start & ~(unit() - 1), hi = align_up(end, unit());
+	if (start > lo && !page_unused_outside(space, lo, start, end))
+		lo += unit();
+	if (end < hi && lo < hi && !page_unused_outside(space, hi - unit(), start, end))
+		hi -= unit();
+	if (lo < hi) {
+		if (munmap((void*)(uintptr_t)lo, hi - lo) != 0)
+			return -errno;
+		range_remove(space, lo, hi);
+	}
+	if (start < lo)
+		release_pieces(space, start, end < lo ? end : lo);
+	if (end > hi)
+		release_pieces(space, hi, end);
 	return 0;
 }
 
@@ -327,6 +386,7 @@ long emu_guest32_mmap(struct emu_guest_space32* space, uint32_t addr, uint32_t l
 	if (size >= EMU_GUEST32_TOP)
 		return -ENOMEM;
 
+	const uint64_t asked = align_up(len, GUEST_PAGE);
 	long ret;
 	pthread_mutex_lock(&space->lock);
 	if (flags & (MAP_FIXED | MAP_FIXED_NOREPLACE)) {
@@ -334,11 +394,19 @@ long emu_guest32_mmap(struct emu_guest_space32* space, uint32_t addr, uint32_t l
 			ret = -ENOMEM;
 		} else {
 			// MAP_FIXED replaces what is there; MAP_FIXED_NOREPLACE cannot, the kernel refuses it.
+			// Known limits on a host with larger pages: MAP_FIXED over part of a host page replaces the other pieces,
+			// and MAP_FIXED_NOREPLACE at a piece given back while its host page stays gets -EEXIST (the page's
+			// protection and sharing are not known here, so it cannot be handed out again in place).
 			ret = (flags & MAP_FIXED_NOREPLACE) ? 0 : refuse_host_range(space, "mmap", addr, addr + size, -ENOMEM);
+			const int last_was_mapped = range_covered(space, addr + size - unit(), addr + size);
 			if (ret == 0)
 				ret = map_at(addr, size, prot, flags, fd, offset);
 			if (ret == 0)
-				ret = range_add(space, addr, addr + size) ?: (long)addr;
+				ret = range_add(space, addr, addr + size);
+			if (ret == 0) {
+				note_pieces(space, addr, addr + asked, addr + size, last_was_mapped);
+				ret = addr;
+			}
 		}
 		pthread_mutex_unlock(&space->lock);
 		return ret;
@@ -366,7 +434,11 @@ long emu_guest32_mmap(struct emu_guest_space32* space, uint32_t addr, uint32_t l
 		}
 		ret = map_at(at, size, prot, flags | MAP_FIXED_NOREPLACE, fd, offset);
 		if (ret == 0) {
-			ret = range_add(space, at, at + size) ?: (long)at;
+			ret = range_add(space, at, at + size);
+			if (ret == 0) {
+				note_pieces(space, at, at + asked, at + size, 0);
+				ret = (long)at;
+			}
 			break;
 		}
 		if (hinted) {
@@ -386,15 +458,13 @@ long emu_guest32_munmap(struct emu_guest_space32* space, uint32_t addr, uint32_t
 {
 	if ((addr & (GUEST_PAGE - 1)) || len == 0)
 		return -EINVAL;
-	const uint64_t size = align_up(len, unit());
+	const uint64_t size = align_up(len, GUEST_PAGE);
 	if ((uint64_t)addr + size > EMU_GUEST32_TOP)
 		return -EINVAL;
 	pthread_mutex_lock(&space->lock);
 	long ret = space->guest_maps_directly ? 0 : refuse_host_range(space, "munmap", addr, (uint64_t)addr + size, -EINVAL);
 	if (ret == 0)
-		ret = munmap((void*)(uintptr_t)addr, size) == 0 ? 0 : -errno;
-	if (ret == 0)
-		range_remove(space, addr, (uint64_t)addr + size);
+		ret = unmap_pieces(space, addr, (uint64_t)addr + size);
 	pthread_mutex_unlock(&space->lock);
 	return ret;
 }
@@ -416,6 +486,8 @@ long emu_guest32_mremap(struct emu_guest_space32* space, uint32_t old_addr, uint
 	const uint64_t new_size = align_up(new_len, unit());
 	if ((uint64_t)old_addr + old_size > EMU_GUEST32_TOP || new_size >= EMU_GUEST32_TOP)
 		return -EINVAL;
+	const uint64_t old_asked = align_up(old_len, GUEST_PAGE);
+	const uint64_t new_asked = align_up(new_len, GUEST_PAGE);
 
 	pthread_mutex_lock(&space->lock);
 	uint64_t at = old_addr;
@@ -424,8 +496,22 @@ long emu_guest32_mremap(struct emu_guest_space32* space, uint32_t old_addr, uint
 		pthread_mutex_unlock(&space->lock);
 		return ret;
 	}
-	if (flags & MREMAP_FIXED) {
+	// Known limits on a host with larger pages: growing or moving a piece of a host page shared with other pieces takes
+	// the whole host page or overlaps them, and grown bytes may hold old data, also after a shrink of the same mapping.
+	// A shrink is an munmap of the tail; the kernel's own would drop whole host pages.
+	if (unit() > GUEST_PAGE && !(flags & MREMAP_FIXED) && new_asked != 0 && new_asked < old_asked &&
+	    !(old_addr & (unit() - 1))) {
+		if (msync((void*)(uintptr_t)old_addr, unit(), MS_ASYNC) != 0)
+			ret = -EFAULT;
+		else
+			ret = unmap_pieces(space, old_addr + new_asked, old_addr + old_asked) ?: (long)old_addr;
+		pthread_mutex_unlock(&space->lock);
+		return ret;
+	}
+	if (flags & MREMAP_FIXED)
 		at = new_addr;
+	int last_was_mapped = new_size != 0 && range_covered(space, at + new_size - unit(), at + new_size);
+	if (flags & MREMAP_FIXED) {
 		if ((new_addr & (GUEST_PAGE - 1)) || at + new_size > EMU_GUEST32_TOP)
 			ret = -EINVAL;
 		else
@@ -440,6 +526,7 @@ long emu_guest32_mremap(struct emu_guest_space32* space, uint32_t old_addr, uint
 		if (ret == -ENOMEM && (flags & MREMAP_MAYMOVE)) {
 			uint64_t ceiling = EMU_GUEST32_TOP;
 			ret = -ENOMEM;
+			last_was_mapped = 0; // the target is a gap
 			while ((at = find_gap(space, new_size, ceiling)) != 0) {
 				ret = map_at(at, new_size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
 				if (ret == -EEXIST) {
@@ -457,8 +544,14 @@ long emu_guest32_mremap(struct emu_guest_space32* space, uint32_t old_addr, uint
 		}
 	}
 	if (ret == 0) {
-		range_remove(space, old_addr, (uint64_t)old_addr + old_size);
-		ret = range_add(space, at, at + new_size) ?: (long)at;
+		// A mapping that stays in place and does not shrink keeps its released pieces.
+		if (at != old_addr || new_size < old_size)
+			range_remove(space, old_addr, (uint64_t)old_addr + old_size);
+		ret = range_add(space, at, at + new_size);
+	}
+	if (ret == 0) {
+		note_pieces(space, at, at + new_asked, at + new_size, last_was_mapped);
+		ret = (long)at;
 	}
 	pthread_mutex_unlock(&space->lock);
 	return ret;
