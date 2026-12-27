@@ -1956,6 +1956,14 @@ if (TARGET CallHistory AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# Names and texts of ScreenReaderCore
+if (TARGET ScreenReaderCore AND DARLING_ARCHS_64BIT)
+	darling_guest_test(screenreadercore ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(screenreadercore_${arch} ScreenReaderCore)
+	endforeach()
+endif()
+
 # The functions of PhotosFormats
 if (TARGET PhotosFormats AND DARLING_ARCHS_64BIT)
 	darling_guest_test(photosformats_functions ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES UniformTypeIdentifiers)
