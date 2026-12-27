@@ -26,6 +26,9 @@ __attribute__((visibility("hidden"))) NSArray *CNContactAllKeys(void);
 // The keys that a list of descriptors stands for.
 __attribute__((visibility("hidden"))) NSSet *CNContactKeysOfDescriptors(NSArray *descriptors);
 
+// An English name for a key, made from the key: "exampleKeyName" gives "Example key name". Darling's own wording.
+__attribute__((visibility("hidden"))) NSString *CNNameFromKey(NSString *key);
+
 // A descriptor for several keys.
 __attribute__((visibility("hidden"))) id<CNKeyDescriptor> CNContactDescriptorForKeys(NSArray *keys);
 

@@ -18,6 +18,7 @@
 */
 
 #import <Contacts/CNInstantMessageAddress.h>
+#import "CNContactInternal.h"
 #import <darling-stub-forwarding.h>
 
 // The strings are the ones Apple's library holds, read with dlsym.
@@ -76,17 +77,16 @@ static BOOL sameString(NSString *a, NSString *b)
 	[super dealloc];
 }
 
-// The English names of macOS 26.7.3; other strings come back as they are (observed).
+// Darling's own names. Any other key comes back as it is (observed on macOS 26.7.3).
 + (NSString *)localizedStringForKey:(NSString *)key
 {
-	NSDictionary *names = @{CNInstantMessageAddressUsernameKey: @"Address", CNInstantMessageAddressServiceKey: @"Service"};
-	return [names objectForKey:key] ?: key;
+	return [@[CNInstantMessageAddressUsernameKey, CNInstantMessageAddressServiceKey] containsObject:key] ? CNNameFromKey(key) : key;
 }
 
+// The names of the services are brands, so the constant is the name.
 + (NSString *)localizedStringForService:(NSString *)service
 {
-	NSDictionary *names = @{CNInstantMessageServiceGaduGadu: @"Gadu-Gadu", CNInstantMessageServiceGoogleTalk: @"Google Talk"};
-	return [names objectForKey:service] ?: service;
+	return service;
 }
 
 - (id)copyWithZone:(NSZone *)zone

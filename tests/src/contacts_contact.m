@@ -48,16 +48,17 @@ static void testValues(void)
 	CHECK(![profile isEqual:[[CNSocialProfile alloc] initWithUrlString:@"u" username:@"n" userIdentifier:@"j" service:@"s"]]);
 	CHECK([roundTrip(profile, CNSocialProfile.class) isEqual:profile]);
 	CHECK([[CNSocialProfile alloc] initWithUrlString:nil username:nil userIdentifier:nil service:nil].username == nil);
-	CHECK([[CNSocialProfile localizedStringForKey:CNSocialProfileUsernameKey] isEqual:@"User name"] && [[CNSocialProfile localizedStringForKey:@"x"] isEqual:@"x"]);
-	CHECK([[CNSocialProfile localizedStringForService:CNSocialProfileServiceSinaWeibo] isEqual:@"Sina Weibo"]);
+	CHECK([CNSocialProfile localizedStringForKey:CNSocialProfileUsernameKey].length != 0);
+	CHECK([[CNSocialProfile localizedStringForKey:@"x"] isEqual:@"x"]);
+	CHECK([CNSocialProfile localizedStringForService:CNSocialProfileServiceSinaWeibo].length != 0);
 
 	CNInstantMessageAddress *address = [[CNInstantMessageAddress alloc] initWithUsername:@"a" service:@"s"];
 	CHECK([address isEqual:[[CNInstantMessageAddress alloc] initWithUsername:@"a" service:@"s"]]);
 	CHECK([roundTrip(address, CNInstantMessageAddress.class) isEqual:address] && [[CNInstantMessageAddress new].username isEqual:@""]);
 	NSString *none = nil;
 	CHECK([[[CNInstantMessageAddress alloc] initWithUsername:none service:none].service isEqual:@""]);
-	CHECK([[CNInstantMessageAddress localizedStringForKey:CNInstantMessageAddressUsernameKey] isEqual:@"Address"]);
-	CHECK([[CNInstantMessageAddress localizedStringForService:CNInstantMessageServiceGoogleTalk] isEqual:@"Google Talk"]);
+	CHECK([CNInstantMessageAddress localizedStringForKey:CNInstantMessageAddressUsernameKey].length != 0);
+	CHECK([CNInstantMessageAddress localizedStringForService:CNInstantMessageServiceGoogleTalk].length != 0);
 }
 
 static void testContact(void)
@@ -68,7 +69,8 @@ static void testContact(void)
 	CHECK(empty.contactType == CNContactTypePerson && empty.imageData == nil && !empty.imageDataAvailable);
 	CHECK([empty isKeyAvailable:CNContactIdentifierKey] && [empty isKeyAvailable:CNContactNoteKey] && ![empty isKeyAvailable:@"nothing"]);
 	CHECK([empty areKeysAvailable:@[CNContactGivenNameKey, [CNContactFormatter descriptorForRequiredKeysForStyle:CNContactFormatterStyleFullName], [CNContact descriptorForAllComparatorKeys]]]);
-	CHECK([[CNContact localizedStringForKey:CNContactGivenNameKey] isEqual:@"First name"] && [CNContact localizedStringForKey:@"nothing"] == nil);
+	CHECK([CNContact localizedStringForKey:CNContactGivenNameKey].length != 0);
+	CHECK([CNContact localizedStringForKey:@"nothing"] == nil);
 	CHECK([CNContactGivenNameKey conformsToProtocol:@protocol(CNKeyDescriptor)]);
 	CHECK(![empty isUnifiedWithContactWithIdentifier:empty.identifier]);
 

@@ -114,6 +114,22 @@ static BOOL isValidValue(NSString *key, id value)
 	return YES;
 }
 
+NSString *CNNameFromKey(NSString *key)
+{
+	NSMutableString *name = [NSMutableString string];
+	NSCharacterSet *upper = [NSCharacterSet uppercaseLetterCharacterSet];
+	for (NSUInteger i = 0; i < [key length]; i++)
+	{
+		NSString *letter = [key substringWithRange:NSMakeRange(i, 1)];
+		if (i == 0)
+			letter = [letter uppercaseString];
+		else if ([upper characterIsMember:[key characterAtIndex:i]])
+			letter = [@" " stringByAppendingString:[letter lowercaseString]];
+		[name appendString:letter];
+	}
+	return name;
+}
+
 static void storeValue(NSMutableDictionary *values, NSString *key, id value)
 {
 	if ([value isEqual:@""] || [value isEqual:@[]] || ([key isEqual:CNContactTypeKey] && [value integerValue] == CNContactTypePerson))
@@ -261,40 +277,13 @@ ARRAY(dates, CNContactDatesKey)
 	return YES;
 }
 
-// The English names of macOS 26.7.3. It has none for the identifier, the thumbnail and imageDataAvailable, and for a key
-// it does not know (observed).
+// Darling's own names. nil for the identifier, the thumbnail, imageDataAvailable and a key that is not one of a contact, as on
+// macOS 26.7.3 (observed).
 + (NSString *)localizedStringForKey:(NSString *)key
 {
-	NSDictionary *names = @{
-		CNContactTypeKey: @"Contact type",
-		CNContactNamePrefixKey: @"Prefix",
-		CNContactGivenNameKey: @"First name",
-		CNContactMiddleNameKey: @"Middle name",
-		CNContactFamilyNameKey: @"Last name",
-		CNContactPreviousFamilyNameKey: @"Maiden name",
-		CNContactNameSuffixKey: @"Suffix",
-		CNContactNicknameKey: @"Nickname",
-		CNContactOrganizationNameKey: @"Company",
-		CNContactDepartmentNameKey: @"Department",
-		CNContactJobTitleKey: @"Job title",
-		CNContactPhoneticGivenNameKey: @"Phonetic first name",
-		CNContactPhoneticMiddleNameKey: @"Phonetic middle name",
-		CNContactPhoneticFamilyNameKey: @"Phonetic last name",
-		CNContactPhoneticOrganizationNameKey: @"Phonetic company name",
-		CNContactBirthdayKey: @"Birthday",
-		CNContactNonGregorianBirthdayKey: @"Alternate calendar birthday",
-		CNContactNoteKey: @"Note",
-		CNContactImageDataKey: @"Image",
-		CNContactPhoneNumbersKey: @"Phone",
-		CNContactEmailAddressesKey: @"Email",
-		CNContactPostalAddressesKey: @"Address",
-		CNContactDatesKey: @"Date",
-		CNContactUrlAddressesKey: @"URL",
-		CNContactRelationsKey: @"Related name",
-		CNContactSocialProfilesKey: @"Social profile",
-		CNContactInstantMessageAddressesKey: @"Instant message",
-	};
-	return [names objectForKey:key];
+	if ([@[CNContactIdentifierKey, CNContactThumbnailImageDataKey, CNContactImageDataAvailableKey] containsObject:key] || ![CNContactAllKeys() containsObject:key])
+		return nil;
+	return CNNameFromKey(key);
 }
 
 + (id<CNKeyDescriptor>)descriptorForAllComparatorKeys
