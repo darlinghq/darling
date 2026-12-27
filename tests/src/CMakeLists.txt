@@ -1072,6 +1072,33 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET PencilKit_iOSSupport)
 	endforeach()
 endif()
 
+# The Mac Catalyst PaperKit. UIKit asks for a screen, so the test needs a display.
+if (TARGET PaperKit_iOSSupport)
+	add_darling_swift_object(paperkit_markup_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/paperkit_markup.swift"
+		MODULES Foundation CoreGraphics
+		SUBDIR_MODULES iOSSupport/PaperKit iOSSupport/PencilKit iOSSupport/UIKit
+		FLAGS -F "${DARLING_SWIFT_SDK}/System/iOSSupport/System/Library/Frameworks"
+			-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	set(previous)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target paperkit_markup_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${paperkit_markup_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${target} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${target})
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\" ${reexports}")
+		target_link_libraries(${target} PaperKit_iOSSupport PencilKit_iOSSupport UIKit CoreGraphics Foundation objc
+			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" swiftFoundation swiftCoreGraphics)
+		add_test(NAME ${target}
+			COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
+	endforeach()
+endif()
+
 # The Mac Catalyst ContactsUI is 64-bit only
 if (TARGET ContactsUI_iOSSupport)
 	darling_guest_test(contactsui_catalyst_names ARCHS x86_64)
