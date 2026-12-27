@@ -1,18 +1,14 @@
 project(libpipewire)
 darling_use_pipewire()
 
-# Shared client code for the PipeWire audio backend, the Camera portal capture
-# path and ScreenCast-backed screen capture. PipeWire itself is a wrapped host
-# library (see cmake/PipeWire.cmake).
+# The portal parts of camera and ScreenCast-backed screen capture. The PipeWire client they use,
+# as the audio backend does, is the host library darling-pwclient (src/startup/mldr/CMakeLists.txt).
 add_darling_static_library(darling_pipewire_client FAT
 	SOURCES
 		camera_portal.c
 		portal_common.c
 		screencast_portal.c
 		screen_capture_backend.c
-		pipe_client.c
-		pipe_audio_info.c
-		pipe_volume.c
 )
 
 target_include_directories(darling_pipewire_client BEFORE PRIVATE
@@ -33,6 +29,10 @@ target_compile_options(darling_pipewire_client PRIVATE -fvisibility=hidden)
 
 target_link_libraries(darling_pipewire_client PUBLIC
 	darling_dbus_loader
+	# The PipeWire client is a host library: its callbacks run on PipeWire's threads, which are not
+	# threads of macOS code and must not run it.
+	darling-pwclient
+	# for darling_pipewire_available, which tells whether the host has the library at all
 	pipewire
 )
 

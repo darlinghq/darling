@@ -193,6 +193,10 @@ void darling_emu_arm64_map_shared_cache(struct darling_emu_arm64_process* proces
 // The name of the record of a cache file: guest addresses (uint64_t) in the order they were first needed, with a few
 // duplicates where processes wrote at the same time.
 int darling_emu_arm64_shared_cache_record_name(const struct darling_emu_arm64_image* image, char* buffer, size_t size);
+// Leaves a symbolic link to the cache file open as fd next to its record (<UUID>-<CPU type>.file), for darling-aot
+// --update. The path is this process's; a link to a cache file that moved is replaced.
+void darling_emu_arm64_shared_cache_remember_file(struct darling_emu_arm64_process* process,
+	const struct darling_emu_arm64_image* image, int fd);
 
 struct darling_emu_arm64_aot_stats {
 	uint64_t regions;    // library files loaded
