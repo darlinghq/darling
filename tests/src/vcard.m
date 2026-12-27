@@ -34,6 +34,33 @@ static const char *const kTail = "/vCard.framework/Versions/A/vCard";
 static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 / 1.0.0 */
 
 static const char *const kExpectedSyms[] = {
+	"_CNUseVCard21Format", "_CNVCard21Encoding", "_CNVCardABPersonFlagsProperty", "_CNVCardActivityAlertCallKey", "_CNVCardActivityAlertIgnoreMuteKey",
+	"_CNVCardActivityAlertKey", "_CNVCardActivityAlertKeyCall", "_CNVCardActivityAlertKeyIgnoreMute", "_CNVCardActivityAlertKeySound",
+	"_CNVCardActivityAlertKeyText", "_CNVCardActivityAlertKeyType", "_CNVCardActivityAlertKeyVibration", "_CNVCardActivityAlertSoundKey",
+	"_CNVCardActivityAlertTextKey", "_CNVCardActivityAlertTypeKey", "_CNVCardActivityAlertVibrationKey", "_CNVCardAddressCityKey",
+	"_CNVCardAddressCountryCodeKey", "_CNVCardAddressCountryKey", "_CNVCardAddressExtendedStreetKey", "_CNVCardAddressPostOfficeBoxKey",
+	"_CNVCardAddressPostalCodeKey", "_CNVCardAddressStateKey", "_CNVCardAddressStreetKey", "_CNVCardAddressSubAdministrativeAreaKey",
+	"_CNVCardAddressSubLocalityKey", "_CNVCardAlternateBirthdayComponentsKey", "_CNVCardBirthdayComponentsKey", "_CNVCardCalendarURIsKey",
+	"_CNVCardCardDAVUIDKey", "_CNVCardDepartmentNameKey", "_CNVCardEmailKey", "_CNVCardFirstNameKey", "_CNVCardGuardianWhitelistAuthorizationAllowed",
+	"_CNVCardGuardianWhitelistAuthorizationDisallowed", "_CNVCardGuardianWhitelistedKey", "_CNVCardGuardianWhitelistedPropertyLineFalse",
+	"_CNVCardGuardianWhitelistedPropertyLineTrue", "_CNVCardHomeLabel", "_CNVCardImageHashKey", "_CNVCardImageTypeKey",
+	"_CNVCardInstantMessageBundleIdentifiersKey", "_CNVCardInstantMessageKey", "_CNVCardInstantMessageKeyBundleIdentifiers",
+	"_CNVCardInstantMessageKeyService", "_CNVCardInstantMessageKeyTeamIdentifier", "_CNVCardInstantMessageKeyUserIdentifier",
+	"_CNVCardInstantMessageKeyUsername", "_CNVCardInstantMessageServiceAIM", "_CNVCardInstantMessageServiceFacebook",
+	"_CNVCardInstantMessageServiceGaduGadu", "_CNVCardInstantMessageServiceGoogleTalk", "_CNVCardInstantMessageServiceICQ",
+	"_CNVCardInstantMessageServiceJabber", "_CNVCardInstantMessageServiceKey", "_CNVCardInstantMessageServiceMSN", "_CNVCardInstantMessageServiceQQ",
+	"_CNVCardInstantMessageServiceSkype", "_CNVCardInstantMessageServiceYahoo", "_CNVCardInstantMessageTeamIdentifierKey",
+	"_CNVCardInstantMessageUserIdentifierKey", "_CNVCardInstantMessageUsernameKey", "_CNVCardIsPrimaryKey", "_CNVCardJobTitleKey",
+	"_CNVCardKeyABPersonFlags", "_CNVCardKeyActivityAlert", "_CNVCardKeyAddressingGrammar", "_CNVCardKeyAlternateBirthdayComponents",
+	"_CNVCardKeyBirthdayComponents", "_CNVCardKeyCalendarURIs", "_CNVCardKeyCardDAVUID", "_CNVCardKeyDepartmentName", "_CNVCardKeyEmail",
+	"_CNVCardKeyFirstName", "_CNVCardKeyFormattedName", "_CNVCardKeyGuardianWhitelisted", "_CNVCardKeyImageBackgroundColorsData", "_CNVCardKeyImageHash",
+	"_CNVCardKeyImageType", "_CNVCardKeyInstantMessage", "_CNVCardKeyJobTitle", "_CNVCardKeyLastName", "_CNVCardKeyMaidenName",
+	"_CNVCardKeyMemojiMetadata", "_CNVCardKeyMiddleName", "_CNVCardKeyNameSuffix", "_CNVCardKeyNameTitle", "_CNVCardKeyNickname", "_CNVCardKeyNote",
+	"_CNVCardKeyOrganizationName", "_CNVCardKeyOriginalImageData", "_CNVCardKeyOtherDateComponents", "_CNVCardKeyParentGroups", "_CNVCardKeyPhoneNumber",
+	"_CNVCardKeyPhonemeData", "_CNVCardKeyPhoneticFirstName", "_CNVCardKeyPhoneticLastName", "_CNVCardKeyPhoneticMiddleName",
+	"_CNVCardKeyPhoneticOrganizationName", "_CNVCardKeyPostalAddress", "_CNVCardKeyPosterIdentifier", "_CNVCardKeyPreferredApplePersonaID",
+	"_CNVCardKeyPreferredLikenessSource", "_CNVCardKeyPronunciationFirstName", "_CNVCardKeyPronunciationLastName", "_CNVCardKeyRelatedNames",
+	"_CNVCardKeySensitiveContentConfiguration", "_CNVCardKeySharedPhotoDisplayPreference", "_CNVCardKeySocialProfile", "_CNVCardKeyThumbnailImageData",
 	"_OBJC_CLASS_$_CGImageRefWithFormat", "_OBJC_CLASS_$_CNMECARDParser", "_OBJC_CLASS_$_CNVCard30CardBuilder", "_OBJC_CLASS_$_CNVCard30PHOTOHelper",
 	"_OBJC_CLASS_$_CNVCardADRParser", "_OBJC_CLASS_$_CNVCardActivityAlertEscapingSerializationStrategy", "_OBJC_CLASS_$_CNVCardActivityAlertLineGenerator",
 	"_OBJC_CLASS_$_CNVCardActivityAlertQuotingSerializationStrategy", "_OBJC_CLASS_$_CNVCardActivityAlertScanner",
@@ -92,7 +119,53 @@ static const char *const kExpectedSyms[] = {
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
-	
+	{"CNUseVCard21Format", "ABUse21vCardFormat"}, {"CNVCard21Encoding", "AB21vCardEncoding"}, {"CNVCardABPersonFlagsProperty", "ABPersonFlags"},
+	{"CNVCardActivityAlertCallKey", "com.apple.activityalert.call"}, {"CNVCardActivityAlertIgnoreMuteKey", "ignoreMute"},
+	{"CNVCardActivityAlertKey", "ActivityAlert"}, {"CNVCardActivityAlertKeyCall", "com.apple.activityalert.call"},
+	{"CNVCardActivityAlertKeyIgnoreMute", "ignoreMute"}, {"CNVCardActivityAlertKeySound", "sound"},
+	{"CNVCardActivityAlertKeyText", "com.apple.activityalert.text"}, {"CNVCardActivityAlertKeyType", "type"},
+	{"CNVCardActivityAlertKeyVibration", "vibration"}, {"CNVCardActivityAlertSoundKey", "sound"},
+	{"CNVCardActivityAlertTextKey", "com.apple.activityalert.text"}, {"CNVCardActivityAlertTypeKey", "type"},
+	{"CNVCardActivityAlertVibrationKey", "vibration"}, {"CNVCardAddressCityKey", "city"}, {"CNVCardAddressCountryCodeKey", "ISOCountryCode"},
+	{"CNVCardAddressCountryKey", "country"}, {"CNVCardAddressExtendedStreetKey", "extendedStreet"}, {"CNVCardAddressPostOfficeBoxKey", "postOfficeBox"},
+	{"CNVCardAddressPostalCodeKey", "postalCode"}, {"CNVCardAddressStateKey", "state"}, {"CNVCardAddressStreetKey", "street"},
+	{"CNVCardAddressSubAdministrativeAreaKey", "subAdministrativeArea"}, {"CNVCardAddressSubLocalityKey", "subLocality"},
+	{"CNVCardAlternateBirthdayComponentsKey", "AlternateBirthdayComponents"}, {"CNVCardBirthdayComponentsKey", "BirthdayComponents"},
+	{"CNVCardCalendarURIsKey", "calendarURIs"}, {"CNVCardCardDAVUIDKey", "externalUUID"}, {"CNVCardDepartmentNameKey", "ABDepartment"},
+	{"CNVCardEmailKey", "Email"}, {"CNVCardFirstNameKey", "First"}, {"CNVCardGuardianWhitelistAuthorizationAllowed", "true"},
+	{"CNVCardGuardianWhitelistAuthorizationDisallowed", "false"}, {"CNVCardGuardianWhitelistedKey", "GuardianWhitelisted"},
+	{"CNVCardGuardianWhitelistedPropertyLineFalse", "X-APPLE-GUARDIAN-WHITELISTED:false"},
+	{"CNVCardGuardianWhitelistedPropertyLineTrue", "X-APPLE-GUARDIAN-WHITELISTED:true"}, {"CNVCardHomeLabel", "_$!<Home>!$_"},
+	{"CNVCardImageHashKey", "imageHash"}, {"CNVCardImageTypeKey", "imageType"}, {"CNVCardInstantMessageBundleIdentifiersKey", "bundleIdentifiers"},
+	{"CNVCardInstantMessageKey", "InstantMessage"}, {"CNVCardInstantMessageKeyBundleIdentifiers", "bundleIdentifiers"},
+	{"CNVCardInstantMessageKeyService", "service"}, {"CNVCardInstantMessageKeyTeamIdentifier", "teamIdentifier"},
+	{"CNVCardInstantMessageKeyUserIdentifier", "userIdentifier"}, {"CNVCardInstantMessageKeyUsername", "username"},
+	{"CNVCardInstantMessageServiceAIM", "AIMInstant"}, {"CNVCardInstantMessageServiceFacebook", "FacebookInstant"},
+	{"CNVCardInstantMessageServiceGaduGadu", "GaduGaduInstant"}, {"CNVCardInstantMessageServiceGoogleTalk", "GoogleTalkInstant"},
+	{"CNVCardInstantMessageServiceICQ", "ICQInstant"}, {"CNVCardInstantMessageServiceJabber", "JabberInstant"},
+	{"CNVCardInstantMessageServiceKey", "service"}, {"CNVCardInstantMessageServiceMSN", "MSNInstant"}, {"CNVCardInstantMessageServiceQQ", "QQInstant"},
+	{"CNVCardInstantMessageServiceSkype", "SkypeInstant"}, {"CNVCardInstantMessageServiceYahoo", "YahooInstant"},
+	{"CNVCardInstantMessageTeamIdentifierKey", "teamIdentifier"}, {"CNVCardInstantMessageUserIdentifierKey", "userIdentifier"},
+	{"CNVCardInstantMessageUsernameKey", "username"}, {"CNVCardIsPrimaryKey", "isPrimary"}, {"CNVCardJobTitleKey", "JobTitle"},
+	{"CNVCardKeyABPersonFlags", "ABPersonFlags"}, {"CNVCardKeyActivityAlert", "ActivityAlert"}, {"CNVCardKeyAddressingGrammar", "AddressingGrammar"},
+	{"CNVCardKeyAlternateBirthdayComponents", "AlternateBirthdayComponents"}, {"CNVCardKeyBirthdayComponents", "BirthdayComponents"},
+	{"CNVCardKeyCalendarURIs", "calendarURIs"}, {"CNVCardKeyCardDAVUID", "externalUUID"}, {"CNVCardKeyDepartmentName", "ABDepartment"},
+	{"CNVCardKeyEmail", "Email"}, {"CNVCardKeyFirstName", "First"}, {"CNVCardKeyFormattedName", "Formatted Name"},
+	{"CNVCardKeyGuardianWhitelisted", "GuardianWhitelisted"}, {"CNVCardKeyImageBackgroundColorsData", "imageBackgroundColorsData"},
+	{"CNVCardKeyImageHash", "imageHash"}, {"CNVCardKeyImageType", "imageType"}, {"CNVCardKeyInstantMessage", "InstantMessage"},
+	{"CNVCardKeyJobTitle", "JobTitle"}, {"CNVCardKeyLastName", "Last"}, {"CNVCardKeyMaidenName", "MaidenName"},
+	{"CNVCardKeyMemojiMetadata", "memojiMetadata"}, {"CNVCardKeyMiddleName", "Middle"}, {"CNVCardKeyNameSuffix", "Suffix"},
+	{"CNVCardKeyNameTitle", "Title"}, {"CNVCardKeyNickname", "Nickname"}, {"CNVCardKeyNote", "Note"}, {"CNVCardKeyOrganizationName", "Organization"},
+	{"CNVCardKeyOriginalImageData", "com.apple.image.original"}, {"CNVCardKeyOtherDateComponents", "ABDateComponents"},
+	{"CNVCardKeyParentGroups", "ABParentGroups"}, {"CNVCardKeyPhoneNumber", "Phone"}, {"CNVCardKeyPhonemeData", "PhonemeData"},
+	{"CNVCardKeyPhoneticFirstName", "FirstPhonetic"}, {"CNVCardKeyPhoneticLastName", "LastPhonetic"}, {"CNVCardKeyPhoneticMiddleName", "MiddlePhonetic"},
+	{"CNVCardKeyPhoneticOrganizationName", "OrganizationPhonetic"}, {"CNVCardKeyPostalAddress", "Address"},
+	{"CNVCardKeyPosterIdentifier", "posterIdentifier"}, {"CNVCardKeyPreferredApplePersonaID", "PreferredApplePersonaIdentifier"},
+	{"CNVCardKeyPreferredLikenessSource", "PreferredLikenessSource"}, {"CNVCardKeyPronunciationFirstName", "FirstPronunciation"},
+	{"CNVCardKeyPronunciationLastName", "LastPronunciation"}, {"CNVCardKeyRelatedNames", "ABRelatedNames"},
+	{"CNVCardKeySensitiveContentConfiguration", "sensitiveContentConfiguration"},
+	{"CNVCardKeySharedPhotoDisplayPreference", "sharedPhotoDisplayPreference"}, {"CNVCardKeySocialProfile", "SocialProfile"},
+	{"CNVCardKeyThumbnailImageData", "com.apple.image.thumbnail"},
 };
 
 enum {
@@ -401,10 +474,12 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
-		for (int i = 0; i < kClassCount; ++i) {
-			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) { fprintf(stderr, "FAIL class table\n"); ++f; continue; }
-			f += check_class(h, hdr, kExpectedSyms[i] + 14);
+		int classes = 0;
+		for (int i = 0; i < kExpectedCount; ++i) {
+			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;
+			f += check_class(h, hdr, kExpectedSyms[i] + 14); ++classes;
 		}
+		if (classes != kClassCount) { fprintf(stderr, "FAIL class table\n"); ++f; }
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL vcard_test: %d\n", f); return 1; }
 		printf("PASS: vcard_test\n");
