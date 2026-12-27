@@ -17,8 +17,16 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <AppKit/AppKit.h>
+#import <ImageKit/IKImageView2ScrollView.h>
 
-@interface IKImageView2 : NSObject
+@class CALayer, IKDarlingImageCanvas;
 
+// Not documented by Apple. GUESS: an NSView with the API of IKImageView whose _scrollView,
+// which subclasses in applications use, is the scroll view that shows the image.
+@interface IKImageView2 : NSView {
+    IKImageView2ScrollView *_scrollView;
+    IKDarlingImageCanvas *_canvas;
+}
+#include <ImageKit/IKImageViewAPI.h>
 @end
