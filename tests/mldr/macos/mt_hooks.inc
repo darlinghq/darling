@@ -47,6 +47,15 @@ static void mt_start() {
   if (mode && pthread_create(&t, nullptr, mt_churn, mode)) die("mt hooks: no thread");
 }
 
+// the guest marks a result word to have its page turn read-only between the call and the copy of the result
+static void mt_before_copyout(uint32_t addr) {
+  const uint64_t p = reinterpret_cast<uint64_t>(g_win) + addr;
+  if (gmem_pin(p, 4, GMEM_PROT_READ) != 0) return;
+  const bool marked = *reinterpret_cast<const uint32_t*>(p) == 0x5a17c10eu;
+  gmem_unpin(p, 4);
+  if (marked) (void)gmem_protect(p & ~(GMEM_PAGE - 1), GMEM_PAGE, GMEM_PROT_READ);
+}
+
 static void mt_after_rcv(uint32_t option, uint32_t msg_addr, kern_return_t kr) {
   if (getenv("MT_CLOSE_RCV") && (option & MACH_RCV_MSG) && kr == KERN_SUCCESS)
     (void)gmem_unmap(reinterpret_cast<uint64_t>(g_win) + (msg_addr & ~(GMEM_PAGE - 1)), GMEM_PAGE);

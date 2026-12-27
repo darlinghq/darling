@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Thread tests of the macOS FEX harness: FEXCore with many threads, the emulated atomics, and the fault paths of fex_host.
 # Env: OUT (default build-macos/mt), FEX_OUT (FEXCore build), MLDR_DIR. mt_probes.py sets MT_SRC, MT_HOST_SRC and
-# MT_EMU_DIR (mutated fex_mt_test.cpp, fex_host.cpp and the directory of fex_mem_emu.h),
-# MT_BUILD_ONLY=1, MT_NO_BUILD=1 (run the cases against what is already in OUT) and MT_ONLY='case|case' (run those only).
+# MT_EMU_DIR (mutated copies of fex_mt_test.cpp, fex_host.cpp and the directory of fex_mem_emu.h), MT_BUILD_ONLY=1,
+# MT_NO_BUILD=1 (run the cases against what is already in OUT) and MT_ONLY='case|case' (run those cases only). The i386 guest needs LD64, as fex_i386_mach.sh does.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
@@ -13,9 +13,11 @@ FEX_DIR="$REPO/src/startup/mldr/emu/fex/macos"
 MLDR="${MLDR_DIR:-$REPO/src/startup/mldr/macos}"
 EMU_DIR="${MT_EMU_DIR:-$FEX_DIR}"
 HOST_SRC="${MT_HOST_SRC:-$FEX_DIR/fex_host.cpp}"
+LD64="${LD64:-$REPO/build-macos/toolchain/prefix/bin/powerpc-apple-darwin8-ld}"
+export LD64
 . "$REPO/src/startup/mldr/macos/host/host_arch.sh"
 require_host_arch arm64 "FEX is arm64-host only"
-mkdir -p "$OUT/fexmt" "$OUT/atomics" "$OUT/host" "$OUT/unmix" "$OUT/unpinned" "$OUT/hooks" "$OUT/g/tbd"
+mkdir -p "$OUT/fexmt" "$OUT/atomics" "$OUT/host" "$OUT/unmix" "$OUT/unpinned" "$OUT/hooks" "$OUT/g/tbd" "$OUT/g32"
 
 build() {
 # run.sh links any harness source against FEXCore with the flags FEXCore was built with
@@ -56,8 +58,12 @@ sed -e 's/^kern_return_t handle_mach_msg32(.*/#include "mt_hooks.inc"\
 	-e 's/^  if (gmem_set_strict(1) < 0) die(.*/&\
   mt_start();/' \
 	-e 's/^  if ((option \& MACH_RCV_MSG) \&\& kr == KERN_SUCCESS) {$/  mt_after_rcv(option, msg_addr, kr);\
+&/' \
+	-e 's/^  if (!write_guest_mem(args\[1\], \&out, 4)) {.*/  mt_before_copyout(args[1]);\
+&/' \
+	-e 's/^      if (!write_guest_mem(args\[2\], \&v, 4)) {.*/      mt_before_copyout(args[2]);\
 &/' "$HOST_SRC" >"$OUT/hooks/hooked.cpp"
-[ "$(grep -cE 'mt_hooks\.inc|mt_note\(|^  mt_start\(\);$|mt_after_rcv\(' "$OUT/hooks/hooked.cpp")" = 4 ] || { echo "FAIL: the thread hooks did not apply"; exit 1; }
+[ "$(grep -cE 'mt_hooks\.inc|mt_note\(|^  mt_start\(\);$|mt_after_rcv\(|mt_before_copyout\(' "$OUT/hooks/hooked.cpp")" = 6 ] || { echo "FAIL: the thread hooks did not apply"; exit 1; }
 host_build "$OUT/hooks" "$OUT/hooks/hooked.cpp"
 
 "$MLDR/libsystem/build.sh" "$MLDR/libsystem" "$OUT/g" x86_64 >"$OUT/g/build.log" 2>&1 || { cat "$OUT/g/build.log"; exit 1; }
@@ -66,6 +72,10 @@ clang -arch x86_64 -O2 -Wall -Wextra -fno-stack-protector -ffreestanding -fno-bu
 	-L"$OUT/g/tbd" -lSystem "$HERE/x86guest/mt_fault.c" -o "$OUT/g/mt_fault"
 codesign -s - -f "$OUT/g/mt_fault" 2>/dev/null
 
+[ -x "$LD64" ] || { echo "FAIL: no cctools-port ld64 at $LD64"; exit 2; }
+"$MLDR/libsystem/build.sh" "$MLDR/libsystem" "$OUT/g32" i386 >"$OUT/g32/build.log" 2>&1 || { cat "$OUT/g32/build.log"; exit 1; }
+clang -target i386-apple-macos10.6 -O2 -Wall -Wextra -Werror -ffreestanding -fno-builtin -fno-stack-protector -fPIC -c "$HERE/i386guest/mt_mach.c" -o "$OUT/g32/mt_mach.o"
+"$LD64" -arch i386 -macosx_version_min 10.6 -e _main -bind_at_load -headerpad 0x1000 -o "$OUT/g32/mt_mach" "$OUT/g32/mt_mach.o" "$OUT/g32/libSystem.B.dylib"
 }
 [ -n "${MT_NO_BUILD:-}" ] || build
 [ -z "${MT_BUILD_ONLY:-}" ] || exit 0
@@ -102,5 +112,9 @@ for m in prot map; do
 	done
 done
 MT_CHURN=far guest "$OUT/hooks" trunc_store 70 "guest memory fault:" "far churn"
+if want "guest closed_rcv"; then
+	rc=0; MT_CLOSE_RCV=1 perl -e 'alarm 60; exec @ARGV' "$OUT/hooks/fex_host" --mode i386 --libsystem "$OUT/g32/libSystem.B.dylib" "$OUT/g32/mt_mach" >/dev/null 2>"$OUT/g32/err" || rc=$?
+	if [ "$rc" = 0 ]; then echo "  ok: guest closed_rcv"; else echo "FAIL: guest closed_rcv: rc=$rc $(tail -3 "$OUT/g32/err")"; fail=1; fi
+fi
 [ "$fail" = 0 ] || exit 1
 echo "mt OK"
