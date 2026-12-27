@@ -55,6 +55,12 @@ darling_guest_test(classic_file_icon LIBRARIES AppKit ApplicationServices CoreSe
 
 # AE: the sender attributes of received Apple events
 darling_guest_test(ae_sender_attributes LIBRARIES CoreServices CoreFoundation)
+# Each slice takes the Mach name of launchservicesd in its session for a moment, so they must not run at once.
+foreach (arch IN ITEMS x86_64 i386 arm64)
+	if (TEST ae_sender_attributes_${arch})
+		set_tests_properties(ae_sender_attributes_${arch} PROPERTIES RESOURCE_LOCK launchservicesd_name)
+	endif()
+endforeach()
 
 # HIToolbox: a window has at most one activate event waiting for the program
 darling_guest_test(classic_activate_events DISPLAY ARCHS i386 LIBRARIES Carbon)
