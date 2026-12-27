@@ -50,6 +50,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (void) _updateBidiLevelsForRange: (NSRange) range;
 - (uint8_t) _bidiBaseLevelOfParagraph: (NSRange) paragraph;
 - (CGFloat) _spaceWidthAtCharacterIndex: (NSUInteger) characterIndex;
+- (BOOL) _spaceBetweenFragment: (NSRange) left andFragment: (NSRange) right;
 @end
 
 // Text with no font attribute uses the fallback font AppKit provides. Without
@@ -293,6 +294,16 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
     *above = MAX(*above, CGRectGetMaxY(bounds) + MAX(raise, 0));
     *below = MAX(*below, MAX(-raise, 0) - bounds.origin.y);
     return raise + bounds.origin.y;
+}
+
+// Whether a space is between two fragments that are next to each other on a line, left first. A space that ends a fragment
+// is on its right when the text reads left to right, on its left when it reads right to left.
+- (BOOL) _spaceBetweenFragment: (NSRange) left andFragment: (NSRange) right {
+    NSString *string = UIF_EXTRA_NSTypesetter(self)->_string;
+    BOOL leftIsRightToLeft = _bidiLevels != NULL && (_bidiLevels[left.location] & 1);
+    BOOL rightIsRightToLeft = _bidiLevels != NULL && (_bidiLevels[right.location] & 1);
+    return (!leftIsRightToLeft && [string characterAtIndex: NSMaxRange(left) - 1] == ' ') ||
+           (rightIsRightToLeft && [string characterAtIndex: NSMaxRange(right) - 1] == ' ');
 }
 
 - (void) _addHeightOfGlyphs: (NSRange) range {
@@ -1054,16 +1065,8 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
                     NSInteger blankCount = 0;
                     // Find the number of fragments ending with a ' '
                     for (i = 1; i < count; i++) {
-                        NSRange range = [_glyphRangesInLine rangeAtIndex: i];
-                        if (!NSLocationInRange(range.location,
-                                               _glyphCacheRange))
-                            loadGlyphAndCharacterCacheForLocation(
-                                    self, range.location - 1);
-
-                        int character =
-                                _characterCache[range.location - 1 -
-                                                _glyphCacheRange.location];
-                        if (character == ' ') {
+                        if ([self _spaceBetweenFragment: [_glyphRangesInLine rangeAtIndex: i - 1]
+                                            andFragment: [_glyphRangesInLine rangeAtIndex: i]]) {
                             blankCount++;
                         }
                     }
@@ -1133,14 +1136,7 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
                 NSLog(@"    NSJustifiedTextAlignment");
 #endif
                 if (i > 0) {
-                    if (!NSLocationInRange(range.location, _glyphCacheRange))
-                        loadGlyphAndCharacterCacheForLocation(
-                                self, range.location - 1);
-
-                    NSInteger character =
-                            _characterCache[range.location - 1 -
-                                            _glyphCacheRange.location];
-                    if (character == ' ') {
+                    if ([self _spaceBetweenFragment: [_glyphRangesInLine rangeAtIndex: i - 1] andFragment: range]) {
                         // Add some more pixels from here
                         blankCount++;
                     }
