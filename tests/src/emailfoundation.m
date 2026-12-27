@@ -34,28 +34,44 @@ static const char *const kTail = "/EmailFoundation.framework/Versions/A/EmailFou
 static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 / 1.0.0 */
 
 static const char *const kExpectedSyms[] = {
-	"_OBJC_CLASS_$_EFAutoBugCaptureReporter", "_OBJC_CLASS_$_EFBloomFilter", "_OBJC_CLASS_$_EFByteSet", "_OBJC_CLASS_$_EFCancelationToken",
-	"_OBJC_CLASS_$_EFCoalescer", "_OBJC_CLASS_$_EFDeallocInvocationToken", "_OBJC_CLASS_$_EFDebouncer", "_OBJC_CLASS_$_EFDevice",
-	"_OBJC_CLASS_$_EFFileCompression", "_OBJC_CLASS_$_EFFileLogger", "_OBJC_CLASS_$_EFFileWrapper", "_OBJC_CLASS_$_EFFuture",
-	"_OBJC_CLASS_$_EFHTMLUtilities", "_OBJC_CLASS_$_EFImmediateScheduler", "_OBJC_CLASS_$_EFInt64Set", "_OBJC_CLASS_$_EFInvocationToken",
-	"_OBJC_CLASS_$_EFLRUCache", "_OBJC_CLASS_$_EFLazyCache", "_OBJC_CLASS_$_EFLazyFuture", "_OBJC_CLASS_$_EFLinearFunction",
-	"_OBJC_CLASS_$_EFListStateCapturer", "_OBJC_CLASS_$_EFLocked", "_OBJC_CLASS_$_EFMainThreadScheduler", "_OBJC_CLASS_$_EFManualCancelationToken",
-	"_OBJC_CLASS_$_EFMeasuredObject", "_OBJC_CLASS_$_EFMutableBloomFilter", "_OBJC_CLASS_$_EFMutableByteSet", "_OBJC_CLASS_$_EFMutableIndexMap",
-	"_OBJC_CLASS_$_EFMutableInt64Set", "_OBJC_CLASS_$_EFMutableOrderedDictionary", "_OBJC_CLASS_$_EFNSSetDifference",
-	"_OBJC_CLASS_$_EFNetworkDomainUtilities", "_OBJC_CLASS_$_EFNetworkStatus", "_OBJC_CLASS_$_EFObservable", "_OBJC_CLASS_$_EFObserver",
-	"_OBJC_CLASS_$_EFOperationQueueScheduler", "_OBJC_CLASS_$_EFOrderedCollectionGroupedInsertion",
-	"_OBJC_CLASS_$_EFOrderedCollectionGroupedInsertionByObject", "_OBJC_CLASS_$_EFOrderedDictionary", "_OBJC_CLASS_$_EFPair",
-	"_OBJC_CLASS_$_EFParenthesizedSQLExpression", "_OBJC_CLASS_$_EFPathComponent", "_OBJC_CLASS_$_EFPriorityDesignator", "_OBJC_CLASS_$_EFPrivacy",
-	"_OBJC_CLASS_$_EFProcessTransaction", "_OBJC_CLASS_$_EFPromise", "_OBJC_CLASS_$_EFProtectedFile", "_OBJC_CLASS_$_EFProtectedFileGroup",
-	"_OBJC_CLASS_$_EFQueryLogger", "_OBJC_CLASS_$_EFQueryStatistics", "_OBJC_CLASS_$_EFQueue", "_OBJC_CLASS_$_EFQueueScheduler",
-	"_OBJC_CLASS_$_EFResource", "_OBJC_CLASS_$_EFResourcePool", "_OBJC_CLASS_$_EFSQLAggregateFunction", "_OBJC_CLASS_$_EFSQLAndExpression",
-	"_OBJC_CLASS_$_EFSQLBetweenExpression", "_OBJC_CLASS_$_EFSQLBinaryExpression", "_OBJC_CLASS_$_EFSQLBinding", "_OBJC_CLASS_$_EFSQLBitExpression",
-	"_OBJC_CLASS_$_EFSQLBlockValueSource", "_OBJC_CLASS_$_EFSQLCaseExpression", "_OBJC_CLASS_$_EFSQLColumn", "_OBJC_CLASS_$_EFSQLColumnExpression",
-	"_OBJC_CLASS_$_EFSQLColumnSchema", "_OBJC_CLASS_$_EFSQLColumnValueSource", "_OBJC_CLASS_$_EFSQLConnection", "_OBJC_CLASS_$_EFSQLDeleteStatement",
-	"_OBJC_CLASS_$_EFSQLDisqualifiedColumnExpression", "_OBJC_CLASS_$_EFSQLFunction", "_OBJC_CLASS_$_EFSQLGeneratorComparisonPredicateNode",
-	"_OBJC_CLASS_$_EFSQLGeneratorCompoundPredicateNode", "_OBJC_CLASS_$_EFSQLIndexSchema", "_OBJC_CLASS_$_EFSQLIndexedColumnSchema",
-	"_OBJC_CLASS_$_EFSQLInsertStatement", "_OBJC_CLASS_$_EFSQLLikeEscapedExpression", "_OBJC_CLASS_$_EFSQLNotExpression",
-	"_OBJC_CLASS_$_EFSQLObjectPropertyMapper", "_OBJC_CLASS_$_EFSQLOrExpression", "_OBJC_CLASS_$_EFSQLOrderExpression",
+	"_EFARC4NormallyDistributedRandomDouble", "_EFARC4NormallyDistributedRandomDoubleInRange", "_EFARC4NormallyDistributedRandomDoubleWithMinimum",
+	"_EFArraysAreEqual", "_EFAtomicObjectLoad", "_EFAtomicObjectRelease", "_EFAtomicObjectReleaseIfIdentical", "_EFAtomicObjectSetIfIdentical",
+	"_EFAtomicObjectSetIfNil", "_EFAtomicSetOnceObjectLoad", "_EFAtomicSetOnceObjectRelease", "_EFAttributedStringsAreEqual",
+	"_EFBundleIdentifierForXPCConnection", "_EFComparatorFromSortDescriptors", "_EFContentProtectionDumpDiagnosticState",
+	"_EFContentProtectionGetDeviceLockState", "_EFContentProtectionGetObservedState", "_EFContentProtectionSimulateState",
+	"_EFContentProtectionStateDescription", "_EFContentProtectionValidateObservedStateIsUnlocked", "_EFCopyResponseDataForURLRequest", "_EFDataAreEqual",
+	"_EFDecodeCacheableInstance", "_EFDefaultsKeyLogWithPII", "_EFDeviceUnlockedSinceBoot", "_EFDictionarysAreEqual", "_EFDirectionalLeftToRightMark",
+	"_EFDirectionalRightToLeftMark", "_EFEmailMessageUTType", "_EFEncodeCacheableInstance", "_EFErrorDomain", "_EFFetchSignpostLog", "_EFFrameworkVersion",
+	"_EFGetFileIsPurgeableFD", "_EFHEICImageUTType", "_EFInt64RangeMax", "_EFIsCustomerBuild", "_EFIsNotNull", "_EFIsNull", "_EFIsRunningUnitTests",
+	"_EFIsSeedBuild", "_EFLogRegisterStateCaptureBlock", "_EFMarkFileAsPurgeable", "_EFMarkFileAsPurgeableFD", "_EFMurmurHash3Data", "_EFMurmurHash3Mix",
+	"_EFMurmurHash3String", "_EFNonContainerizedHomeDirectory", "_EFNumbersAreEqual", "_EFObjectsAreEqual", "_EFPostUTF8FormData",
+	"_EFPriorityDesignatorKey", "_EFProductName", "_EFProtectedDataAvailable", "_EFProtectedDataAvailableInState", "_EFPublicErrorInfoKey",
+	"_EFRegisterContentProtectionObserver", "_EFRoundUnsignedInteger", "_EFSQLSchemaColumnNameRowID", "_EFSQLSchemaDatabaseNameMain",
+	"_EFSQLStringForCollation", "_EFSQLStringForConflictResolution", "_EFSQLStringForOrderDirection", "_EFSQLVerboseDebugLoggingEnabled",
+	"_EFSQLiteErrorDomain", "_EFSQLiteExtendedErrorCodeKey", "_EFSaveTailspin", "_EFSetsAreEqual", "_EFStringWithInt", "_EFStringWithInt64",
+	"_EFStringWithUInt64", "_EFStringWithUnsignedInteger", "_EFStringsAreEqual", "_EFSystemBuildVersion", "_EFSystemVersion",
+	"_EFUnregisterContentProtectionObserver", "_EFVerboseVersion", "_EFVerifyFileProtectionType", "_OBJC_CLASS_$_EFAutoBugCaptureReporter",
+	"_OBJC_CLASS_$_EFBloomFilter", "_OBJC_CLASS_$_EFByteSet", "_OBJC_CLASS_$_EFCancelationToken", "_OBJC_CLASS_$_EFCoalescer",
+	"_OBJC_CLASS_$_EFDeallocInvocationToken", "_OBJC_CLASS_$_EFDebouncer", "_OBJC_CLASS_$_EFDevice", "_OBJC_CLASS_$_EFFileCompression",
+	"_OBJC_CLASS_$_EFFileLogger", "_OBJC_CLASS_$_EFFileWrapper", "_OBJC_CLASS_$_EFFuture", "_OBJC_CLASS_$_EFHTMLUtilities",
+	"_OBJC_CLASS_$_EFImmediateScheduler", "_OBJC_CLASS_$_EFInt64Set", "_OBJC_CLASS_$_EFInvocationToken", "_OBJC_CLASS_$_EFLRUCache",
+	"_OBJC_CLASS_$_EFLazyCache", "_OBJC_CLASS_$_EFLazyFuture", "_OBJC_CLASS_$_EFLinearFunction", "_OBJC_CLASS_$_EFListStateCapturer",
+	"_OBJC_CLASS_$_EFLocked", "_OBJC_CLASS_$_EFMainThreadScheduler", "_OBJC_CLASS_$_EFManualCancelationToken", "_OBJC_CLASS_$_EFMeasuredObject",
+	"_OBJC_CLASS_$_EFMutableBloomFilter", "_OBJC_CLASS_$_EFMutableByteSet", "_OBJC_CLASS_$_EFMutableIndexMap", "_OBJC_CLASS_$_EFMutableInt64Set",
+	"_OBJC_CLASS_$_EFMutableOrderedDictionary", "_OBJC_CLASS_$_EFNSSetDifference", "_OBJC_CLASS_$_EFNetworkDomainUtilities",
+	"_OBJC_CLASS_$_EFNetworkStatus", "_OBJC_CLASS_$_EFObservable", "_OBJC_CLASS_$_EFObserver", "_OBJC_CLASS_$_EFOperationQueueScheduler",
+	"_OBJC_CLASS_$_EFOrderedCollectionGroupedInsertion", "_OBJC_CLASS_$_EFOrderedCollectionGroupedInsertionByObject", "_OBJC_CLASS_$_EFOrderedDictionary",
+	"_OBJC_CLASS_$_EFPair", "_OBJC_CLASS_$_EFParenthesizedSQLExpression", "_OBJC_CLASS_$_EFPathComponent", "_OBJC_CLASS_$_EFPriorityDesignator",
+	"_OBJC_CLASS_$_EFPrivacy", "_OBJC_CLASS_$_EFProcessTransaction", "_OBJC_CLASS_$_EFPromise", "_OBJC_CLASS_$_EFProtectedFile",
+	"_OBJC_CLASS_$_EFProtectedFileGroup", "_OBJC_CLASS_$_EFQueryLogger", "_OBJC_CLASS_$_EFQueryStatistics", "_OBJC_CLASS_$_EFQueue",
+	"_OBJC_CLASS_$_EFQueueScheduler", "_OBJC_CLASS_$_EFResource", "_OBJC_CLASS_$_EFResourcePool", "_OBJC_CLASS_$_EFSQLAggregateFunction",
+	"_OBJC_CLASS_$_EFSQLAndExpression", "_OBJC_CLASS_$_EFSQLBetweenExpression", "_OBJC_CLASS_$_EFSQLBinaryExpression", "_OBJC_CLASS_$_EFSQLBinding",
+	"_OBJC_CLASS_$_EFSQLBitExpression", "_OBJC_CLASS_$_EFSQLBlockValueSource", "_OBJC_CLASS_$_EFSQLCaseExpression", "_OBJC_CLASS_$_EFSQLColumn",
+	"_OBJC_CLASS_$_EFSQLColumnExpression", "_OBJC_CLASS_$_EFSQLColumnSchema", "_OBJC_CLASS_$_EFSQLColumnValueSource", "_OBJC_CLASS_$_EFSQLConnection",
+	"_OBJC_CLASS_$_EFSQLDeleteStatement", "_OBJC_CLASS_$_EFSQLDisqualifiedColumnExpression", "_OBJC_CLASS_$_EFSQLFunction",
+	"_OBJC_CLASS_$_EFSQLGeneratorComparisonPredicateNode", "_OBJC_CLASS_$_EFSQLGeneratorCompoundPredicateNode", "_OBJC_CLASS_$_EFSQLIndexSchema",
+	"_OBJC_CLASS_$_EFSQLIndexedColumnSchema", "_OBJC_CLASS_$_EFSQLInsertStatement", "_OBJC_CLASS_$_EFSQLLikeEscapedExpression",
+	"_OBJC_CLASS_$_EFSQLNotExpression", "_OBJC_CLASS_$_EFSQLObjectPropertyMapper", "_OBJC_CLASS_$_EFSQLOrExpression", "_OBJC_CLASS_$_EFSQLOrderExpression",
 	"_OBJC_CLASS_$_EFSQLPreparedStatement", "_OBJC_CLASS_$_EFSQLPropertyMapper", "_OBJC_CLASS_$_EFSQLQueryGenerator", "_OBJC_CLASS_$_EFSQLRow",
 	"_OBJC_CLASS_$_EFSQLSchema", "_OBJC_CLASS_$_EFSQLSelectStatement", "_OBJC_CLASS_$_EFSQLTableRelationship", "_OBJC_CLASS_$_EFSQLTableSchema",
 	"_OBJC_CLASS_$_EFSQLUpdateStatement", "_OBJC_CLASS_$_EFSQLUpsertStatement", "_OBJC_CLASS_$_EFSQLValueSource", "_OBJC_CLASS_$_EFSandboxedURLWrapper",
@@ -114,15 +130,46 @@ static const char *const kExpectedSyms[] = {
 	"_OBJC_METACLASS_$__EFSQLInsertStatementFirstValue", "_OBJC_METACLASS_$__EFSQLInsertStatementFollowUpValue",
 	"_OBJC_METACLASS_$__EFSQLInsertStatementValue", "_OBJC_METACLASS_$__EFSQLInt64Binding", "_OBJC_METACLASS_$__EFSQLJoinExpression",
 	"_OBJC_METACLASS_$__EFSQLStringBinding", "_OBJC_METACLASS_$__EFSamplingObservable", "_OBJC_METACLASS_$__EFURLConnectionDelegate",
+	"__DiagnosticStateDictionary", "__EFARC4NormallyDistributedRandomDouble", "__EFLocalizedString", "__EFLocalizedStringFromTable", "__EFRepairString",
+	"__ef_log_EFNetworkStatus", "__ef_log_EFObservable", "__ef_log_EFProtectedFile", "__ef_log_EFSQLQueryGenerator", "__ef_xpc_activity_register",
+	"_describableObjectForExpression", "_ef_xpc_activity_register", "_ef_xpc_activity_register_withcriteria", "_ef_xpc_activity_run_if_necessary",
+	"_kEFSQLQueryGeneratorAdditionalMapperSpecialKey", "_operatorDescriptionForPredicate", "_test_setUse32BitMurmurHash3",
+	"_test_unsetUse32BitMurmurHash3",
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
-	
+	{"EFDefaultsKeyLogWithPII", "LogWithPII"}, {"EFDirectionalLeftToRightMark", "\xe2\x80\x8e"}, {"EFDirectionalRightToLeftMark", "\xe2\x80\x8f"},
+	{"EFEmailMessageUTType", "com.apple.mail.email"}, {"EFErrorDomain", "EFErrorDomain"}, {"EFHEICImageUTType", "public.heic"},
+	{"EFPriorityDesignatorKey", "EFThreadPriorityDesignator"}, {"EFPublicErrorInfoKey", "EFPublicErrorInfoKey"}, {"EFSQLSchemaColumnNameRowID", "ROWID"},
+	{"EFSQLSchemaDatabaseNameMain", "main"}, {"EFSQLiteErrorDomain", "EFSQLiteErrorDomain"},
+	{"EFSQLiteExtendedErrorCodeKey", "EFSQLiteExtendedErrorCodeKey"}, {"kEFSQLQueryGeneratorAdditionalMapperSpecialKey", "additionalMapper"},
+};
+
+static const char *const kFunctions[] = {
+	"EFARC4NormallyDistributedRandomDouble", "EFARC4NormallyDistributedRandomDoubleInRange", "EFARC4NormallyDistributedRandomDoubleWithMinimum",
+	"EFArraysAreEqual", "EFAtomicObjectLoad", "EFAtomicObjectRelease", "EFAtomicObjectReleaseIfIdentical", "EFAtomicObjectSetIfIdentical",
+	"EFAtomicObjectSetIfNil", "EFAtomicSetOnceObjectLoad", "EFAtomicSetOnceObjectRelease", "EFAttributedStringsAreEqual",
+	"EFBundleIdentifierForXPCConnection", "EFComparatorFromSortDescriptors", "EFContentProtectionDumpDiagnosticState",
+	"EFContentProtectionGetDeviceLockState", "EFContentProtectionGetObservedState", "EFContentProtectionSimulateState",
+	"EFContentProtectionStateDescription", "EFContentProtectionValidateObservedStateIsUnlocked", "EFCopyResponseDataForURLRequest", "EFDataAreEqual",
+	"EFDecodeCacheableInstance", "EFDeviceUnlockedSinceBoot", "EFDictionarysAreEqual", "EFEncodeCacheableInstance", "EFFetchSignpostLog",
+	"EFFrameworkVersion", "EFGetFileIsPurgeableFD", "EFInt64RangeMax", "EFIsCustomerBuild", "EFIsRunningUnitTests", "EFIsSeedBuild",
+	"EFLogRegisterStateCaptureBlock", "EFMarkFileAsPurgeable", "EFMarkFileAsPurgeableFD", "EFMurmurHash3Data", "EFMurmurHash3Mix", "EFMurmurHash3String",
+	"EFNonContainerizedHomeDirectory", "EFNumbersAreEqual", "EFObjectsAreEqual", "EFPostUTF8FormData", "EFProductName", "EFProtectedDataAvailable",
+	"EFProtectedDataAvailableInState", "EFRegisterContentProtectionObserver", "EFRoundUnsignedInteger", "EFSQLStringForCollation",
+	"EFSQLStringForConflictResolution", "EFSQLStringForOrderDirection", "EFSQLVerboseDebugLoggingEnabled", "EFSaveTailspin", "EFSetsAreEqual",
+	"EFStringWithInt", "EFStringWithInt64", "EFStringWithUInt64", "EFStringWithUnsignedInteger", "EFStringsAreEqual", "EFSystemBuildVersion",
+	"EFSystemVersion", "EFUnregisterContentProtectionObserver", "EFVerboseVersion", "EFVerifyFileProtectionType", "_DiagnosticStateDictionary",
+	"_EFARC4NormallyDistributedRandomDouble", "_EFLocalizedString", "_EFLocalizedStringFromTable", "_EFRepairString", "_ef_log_EFNetworkStatus",
+	"_ef_log_EFObservable", "_ef_log_EFProtectedFile", "_ef_log_EFSQLQueryGenerator", "_ef_xpc_activity_register", "describableObjectForExpression",
+	"ef_xpc_activity_register", "ef_xpc_activity_register_withcriteria", "ef_xpc_activity_run_if_necessary", "operatorDescriptionForPredicate",
+	"test_setUse32BitMurmurHash3", "test_unsetUse32BitMurmurHash3",
 };
 
 enum {
 	kExpectedCount = (int)(sizeof(kExpectedSyms) / sizeof(kExpectedSyms[0])),
 	kStringCount = (int)(sizeof(kExpectedStrings) / sizeof(kExpectedStrings[0])),
+	kFunctionCount = (int)(sizeof(kFunctions) / sizeof(kFunctions[0])),
 	kClassCount = 133,
 };
 
@@ -440,10 +487,17 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
-		for (int i = 0; i < kClassCount; ++i) {
-			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) { fprintf(stderr, "FAIL class table\n"); ++f; continue; }
-			f += check_class(h, hdr, kExpectedSyms[i] + 14);
+		for (int i = 0; i < kFunctionCount; ++i) {
+			void *(*fn)(void) = (void *(*)(void))dlsym(h, kFunctions[i]);
+			f += check_sym_owner((void *)fn, hdr, kFunctions[i]);
+			if (fn && fn()) { fprintf(stderr, "FAIL %s returned a value\n", kFunctions[i]); ++f; }
 		}
+		int classes = 0;
+		for (int i = 0; i < kExpectedCount; ++i) {
+			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;
+			f += check_class(h, hdr, kExpectedSyms[i] + 14); ++classes;
+		}
+		if (classes != kClassCount) { fprintf(stderr, "FAIL class table\n"); ++f; }
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL emailfoundation_test: %d\n", f); return 1; }
 		printf("PASS: emailfoundation_test\n");

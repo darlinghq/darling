@@ -9,6 +9,109 @@
 #error "EmailFoundation.m must be compiled with MRC (-fno-objc-arc)"
 #endif
 
+EMAILFOUNDATION_EXPORT NSString * const EFDefaultsKeyLogWithPII = @"LogWithPII";
+EMAILFOUNDATION_EXPORT NSString * const EFDirectionalLeftToRightMark = @"\xe2\x80\x8e";
+EMAILFOUNDATION_EXPORT NSString * const EFDirectionalRightToLeftMark = @"\xe2\x80\x8f";
+EMAILFOUNDATION_EXPORT NSString * const EFEmailMessageUTType = @"com.apple.mail.email";
+EMAILFOUNDATION_EXPORT NSString * const EFErrorDomain = @"EFErrorDomain";
+EMAILFOUNDATION_EXPORT NSString * const EFHEICImageUTType = @"public.heic";
+EMAILFOUNDATION_EXPORT NSString * const EFPriorityDesignatorKey = @"EFThreadPriorityDesignator";
+EMAILFOUNDATION_EXPORT NSString * const EFPublicErrorInfoKey = @"EFPublicErrorInfoKey";
+EMAILFOUNDATION_EXPORT NSString * const EFSQLSchemaColumnNameRowID = @"ROWID";
+EMAILFOUNDATION_EXPORT NSString * const EFSQLSchemaDatabaseNameMain = @"main";
+EMAILFOUNDATION_EXPORT NSString * const EFSQLiteErrorDomain = @"EFSQLiteErrorDomain";
+EMAILFOUNDATION_EXPORT NSString * const EFSQLiteExtendedErrorCodeKey = @"EFSQLiteExtendedErrorCodeKey";
+EMAILFOUNDATION_EXPORT NSString * const kEFSQLQueryGeneratorAdditionalMapperSpecialKey = @"additionalMapper";
+
+/* GUESS: functions. Rung 4 shows only that they are on executable pages; signatures and results are unknown. */
+#define EMAILFOUNDATION_STUB_FN(fn) EMAILFOUNDATION_EXPORT void *fn(void) { return NULL; }
+EMAILFOUNDATION_STUB_FN(EFARC4NormallyDistributedRandomDouble)
+EMAILFOUNDATION_STUB_FN(EFARC4NormallyDistributedRandomDoubleInRange)
+EMAILFOUNDATION_STUB_FN(EFARC4NormallyDistributedRandomDoubleWithMinimum)
+EMAILFOUNDATION_STUB_FN(EFArraysAreEqual)
+EMAILFOUNDATION_STUB_FN(EFAtomicObjectLoad)
+EMAILFOUNDATION_STUB_FN(EFAtomicObjectRelease)
+EMAILFOUNDATION_STUB_FN(EFAtomicObjectReleaseIfIdentical)
+EMAILFOUNDATION_STUB_FN(EFAtomicObjectSetIfIdentical)
+EMAILFOUNDATION_STUB_FN(EFAtomicObjectSetIfNil)
+EMAILFOUNDATION_STUB_FN(EFAtomicSetOnceObjectLoad)
+EMAILFOUNDATION_STUB_FN(EFAtomicSetOnceObjectRelease)
+EMAILFOUNDATION_STUB_FN(EFAttributedStringsAreEqual)
+EMAILFOUNDATION_STUB_FN(EFBundleIdentifierForXPCConnection)
+EMAILFOUNDATION_STUB_FN(EFComparatorFromSortDescriptors)
+EMAILFOUNDATION_STUB_FN(EFContentProtectionDumpDiagnosticState)
+EMAILFOUNDATION_STUB_FN(EFContentProtectionGetDeviceLockState)
+EMAILFOUNDATION_STUB_FN(EFContentProtectionGetObservedState)
+EMAILFOUNDATION_STUB_FN(EFContentProtectionSimulateState)
+EMAILFOUNDATION_STUB_FN(EFContentProtectionStateDescription)
+EMAILFOUNDATION_STUB_FN(EFContentProtectionValidateObservedStateIsUnlocked)
+EMAILFOUNDATION_STUB_FN(EFCopyResponseDataForURLRequest)
+EMAILFOUNDATION_STUB_FN(EFDataAreEqual)
+EMAILFOUNDATION_STUB_FN(EFDecodeCacheableInstance)
+EMAILFOUNDATION_STUB_FN(EFDeviceUnlockedSinceBoot)
+EMAILFOUNDATION_STUB_FN(EFDictionarysAreEqual)
+EMAILFOUNDATION_STUB_FN(EFEncodeCacheableInstance)
+EMAILFOUNDATION_STUB_FN(EFFetchSignpostLog)
+EMAILFOUNDATION_STUB_FN(EFFrameworkVersion)
+EMAILFOUNDATION_STUB_FN(EFGetFileIsPurgeableFD)
+EMAILFOUNDATION_STUB_FN(EFInt64RangeMax)
+EMAILFOUNDATION_STUB_FN(EFIsCustomerBuild)
+EMAILFOUNDATION_STUB_FN(EFIsRunningUnitTests)
+EMAILFOUNDATION_STUB_FN(EFIsSeedBuild)
+EMAILFOUNDATION_STUB_FN(EFLogRegisterStateCaptureBlock)
+EMAILFOUNDATION_STUB_FN(EFMarkFileAsPurgeable)
+EMAILFOUNDATION_STUB_FN(EFMarkFileAsPurgeableFD)
+EMAILFOUNDATION_STUB_FN(EFMurmurHash3Data)
+EMAILFOUNDATION_STUB_FN(EFMurmurHash3Mix)
+EMAILFOUNDATION_STUB_FN(EFMurmurHash3String)
+EMAILFOUNDATION_STUB_FN(EFNonContainerizedHomeDirectory)
+EMAILFOUNDATION_STUB_FN(EFNumbersAreEqual)
+EMAILFOUNDATION_STUB_FN(EFObjectsAreEqual)
+EMAILFOUNDATION_STUB_FN(EFPostUTF8FormData)
+EMAILFOUNDATION_STUB_FN(EFProductName)
+EMAILFOUNDATION_STUB_FN(EFProtectedDataAvailable)
+EMAILFOUNDATION_STUB_FN(EFProtectedDataAvailableInState)
+EMAILFOUNDATION_STUB_FN(EFRegisterContentProtectionObserver)
+EMAILFOUNDATION_STUB_FN(EFRoundUnsignedInteger)
+EMAILFOUNDATION_STUB_FN(EFSQLStringForCollation)
+EMAILFOUNDATION_STUB_FN(EFSQLStringForConflictResolution)
+EMAILFOUNDATION_STUB_FN(EFSQLStringForOrderDirection)
+EMAILFOUNDATION_STUB_FN(EFSQLVerboseDebugLoggingEnabled)
+EMAILFOUNDATION_STUB_FN(EFSaveTailspin)
+EMAILFOUNDATION_STUB_FN(EFSetsAreEqual)
+EMAILFOUNDATION_STUB_FN(EFStringWithInt)
+EMAILFOUNDATION_STUB_FN(EFStringWithInt64)
+EMAILFOUNDATION_STUB_FN(EFStringWithUInt64)
+EMAILFOUNDATION_STUB_FN(EFStringWithUnsignedInteger)
+EMAILFOUNDATION_STUB_FN(EFStringsAreEqual)
+EMAILFOUNDATION_STUB_FN(EFSystemBuildVersion)
+EMAILFOUNDATION_STUB_FN(EFSystemVersion)
+EMAILFOUNDATION_STUB_FN(EFUnregisterContentProtectionObserver)
+EMAILFOUNDATION_STUB_FN(EFVerboseVersion)
+EMAILFOUNDATION_STUB_FN(EFVerifyFileProtectionType)
+EMAILFOUNDATION_STUB_FN(_DiagnosticStateDictionary)
+EMAILFOUNDATION_STUB_FN(_EFARC4NormallyDistributedRandomDouble)
+EMAILFOUNDATION_STUB_FN(_EFLocalizedString)
+EMAILFOUNDATION_STUB_FN(_EFLocalizedStringFromTable)
+EMAILFOUNDATION_STUB_FN(_EFRepairString)
+EMAILFOUNDATION_STUB_FN(_ef_log_EFNetworkStatus)
+EMAILFOUNDATION_STUB_FN(_ef_log_EFObservable)
+EMAILFOUNDATION_STUB_FN(_ef_log_EFProtectedFile)
+EMAILFOUNDATION_STUB_FN(_ef_log_EFSQLQueryGenerator)
+EMAILFOUNDATION_STUB_FN(_ef_xpc_activity_register)
+EMAILFOUNDATION_STUB_FN(describableObjectForExpression)
+EMAILFOUNDATION_STUB_FN(ef_xpc_activity_register)
+EMAILFOUNDATION_STUB_FN(ef_xpc_activity_register_withcriteria)
+EMAILFOUNDATION_STUB_FN(ef_xpc_activity_run_if_necessary)
+EMAILFOUNDATION_STUB_FN(operatorDescriptionForPredicate)
+EMAILFOUNDATION_STUB_FN(test_setUse32BitMurmurHash3)
+EMAILFOUNDATION_STUB_FN(test_unsetUse32BitMurmurHash3)
+#undef EMAILFOUNDATION_STUB_FN
+
+/* Rung 4: blocks, by a guest probe. GUESS: their signatures and results (see PROVENANCE.md). */
+EMAILFOUNDATION_EXPORT id (^const EFIsNotNull)(void) = ^id { return nil; };
+EMAILFOUNDATION_EXPORT id (^const EFIsNull)(void) = ^id { return nil; };
+
 static inline void EmailFoundationForwardInvocation(id receiver, NSInvocation *invocation)
 {
 	int saved_errno = errno;

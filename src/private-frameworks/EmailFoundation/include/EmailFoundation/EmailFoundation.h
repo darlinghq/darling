@@ -10,6 +10,107 @@
 #define EMAILFOUNDATION_EXPORT __attribute__((visibility("default")))
 #endif
 
+EMAILFOUNDATION_EXPORT extern NSString * const EFDefaultsKeyLogWithPII;
+EMAILFOUNDATION_EXPORT extern NSString * const EFDirectionalLeftToRightMark;
+EMAILFOUNDATION_EXPORT extern NSString * const EFDirectionalRightToLeftMark;
+EMAILFOUNDATION_EXPORT extern NSString * const EFEmailMessageUTType;
+EMAILFOUNDATION_EXPORT extern NSString * const EFErrorDomain;
+EMAILFOUNDATION_EXPORT extern NSString * const EFHEICImageUTType;
+EMAILFOUNDATION_EXPORT extern NSString * const EFPriorityDesignatorKey;
+EMAILFOUNDATION_EXPORT extern NSString * const EFPublicErrorInfoKey;
+EMAILFOUNDATION_EXPORT extern NSString * const EFSQLSchemaColumnNameRowID;
+EMAILFOUNDATION_EXPORT extern NSString * const EFSQLSchemaDatabaseNameMain;
+EMAILFOUNDATION_EXPORT extern NSString * const EFSQLiteErrorDomain;
+EMAILFOUNDATION_EXPORT extern NSString * const EFSQLiteExtendedErrorCodeKey;
+EMAILFOUNDATION_EXPORT extern NSString * const kEFSQLQueryGeneratorAdditionalMapperSpecialKey;
+
+/* GUESS: signatures unknown. */
+EMAILFOUNDATION_EXPORT void *EFARC4NormallyDistributedRandomDouble(void);
+EMAILFOUNDATION_EXPORT void *EFARC4NormallyDistributedRandomDoubleInRange(void);
+EMAILFOUNDATION_EXPORT void *EFARC4NormallyDistributedRandomDoubleWithMinimum(void);
+EMAILFOUNDATION_EXPORT void *EFArraysAreEqual(void);
+EMAILFOUNDATION_EXPORT void *EFAtomicObjectLoad(void);
+EMAILFOUNDATION_EXPORT void *EFAtomicObjectRelease(void);
+EMAILFOUNDATION_EXPORT void *EFAtomicObjectReleaseIfIdentical(void);
+EMAILFOUNDATION_EXPORT void *EFAtomicObjectSetIfIdentical(void);
+EMAILFOUNDATION_EXPORT void *EFAtomicObjectSetIfNil(void);
+EMAILFOUNDATION_EXPORT void *EFAtomicSetOnceObjectLoad(void);
+EMAILFOUNDATION_EXPORT void *EFAtomicSetOnceObjectRelease(void);
+EMAILFOUNDATION_EXPORT void *EFAttributedStringsAreEqual(void);
+EMAILFOUNDATION_EXPORT void *EFBundleIdentifierForXPCConnection(void);
+EMAILFOUNDATION_EXPORT void *EFComparatorFromSortDescriptors(void);
+EMAILFOUNDATION_EXPORT void *EFContentProtectionDumpDiagnosticState(void);
+EMAILFOUNDATION_EXPORT void *EFContentProtectionGetDeviceLockState(void);
+EMAILFOUNDATION_EXPORT void *EFContentProtectionGetObservedState(void);
+EMAILFOUNDATION_EXPORT void *EFContentProtectionSimulateState(void);
+EMAILFOUNDATION_EXPORT void *EFContentProtectionStateDescription(void);
+EMAILFOUNDATION_EXPORT void *EFContentProtectionValidateObservedStateIsUnlocked(void);
+EMAILFOUNDATION_EXPORT void *EFCopyResponseDataForURLRequest(void);
+EMAILFOUNDATION_EXPORT void *EFDataAreEqual(void);
+EMAILFOUNDATION_EXPORT void *EFDecodeCacheableInstance(void);
+EMAILFOUNDATION_EXPORT void *EFDeviceUnlockedSinceBoot(void);
+EMAILFOUNDATION_EXPORT void *EFDictionarysAreEqual(void);
+EMAILFOUNDATION_EXPORT void *EFEncodeCacheableInstance(void);
+EMAILFOUNDATION_EXPORT void *EFFetchSignpostLog(void);
+EMAILFOUNDATION_EXPORT void *EFFrameworkVersion(void);
+EMAILFOUNDATION_EXPORT void *EFGetFileIsPurgeableFD(void);
+EMAILFOUNDATION_EXPORT void *EFInt64RangeMax(void);
+EMAILFOUNDATION_EXPORT void *EFIsCustomerBuild(void);
+EMAILFOUNDATION_EXPORT void *EFIsRunningUnitTests(void);
+EMAILFOUNDATION_EXPORT void *EFIsSeedBuild(void);
+EMAILFOUNDATION_EXPORT void *EFLogRegisterStateCaptureBlock(void);
+EMAILFOUNDATION_EXPORT void *EFMarkFileAsPurgeable(void);
+EMAILFOUNDATION_EXPORT void *EFMarkFileAsPurgeableFD(void);
+EMAILFOUNDATION_EXPORT void *EFMurmurHash3Data(void);
+EMAILFOUNDATION_EXPORT void *EFMurmurHash3Mix(void);
+EMAILFOUNDATION_EXPORT void *EFMurmurHash3String(void);
+EMAILFOUNDATION_EXPORT void *EFNonContainerizedHomeDirectory(void);
+EMAILFOUNDATION_EXPORT void *EFNumbersAreEqual(void);
+EMAILFOUNDATION_EXPORT void *EFObjectsAreEqual(void);
+EMAILFOUNDATION_EXPORT void *EFPostUTF8FormData(void);
+EMAILFOUNDATION_EXPORT void *EFProductName(void);
+EMAILFOUNDATION_EXPORT void *EFProtectedDataAvailable(void);
+EMAILFOUNDATION_EXPORT void *EFProtectedDataAvailableInState(void);
+EMAILFOUNDATION_EXPORT void *EFRegisterContentProtectionObserver(void);
+EMAILFOUNDATION_EXPORT void *EFRoundUnsignedInteger(void);
+EMAILFOUNDATION_EXPORT void *EFSQLStringForCollation(void);
+EMAILFOUNDATION_EXPORT void *EFSQLStringForConflictResolution(void);
+EMAILFOUNDATION_EXPORT void *EFSQLStringForOrderDirection(void);
+EMAILFOUNDATION_EXPORT void *EFSQLVerboseDebugLoggingEnabled(void);
+EMAILFOUNDATION_EXPORT void *EFSaveTailspin(void);
+EMAILFOUNDATION_EXPORT void *EFSetsAreEqual(void);
+EMAILFOUNDATION_EXPORT void *EFStringWithInt(void);
+EMAILFOUNDATION_EXPORT void *EFStringWithInt64(void);
+EMAILFOUNDATION_EXPORT void *EFStringWithUInt64(void);
+EMAILFOUNDATION_EXPORT void *EFStringWithUnsignedInteger(void);
+EMAILFOUNDATION_EXPORT void *EFStringsAreEqual(void);
+EMAILFOUNDATION_EXPORT void *EFSystemBuildVersion(void);
+EMAILFOUNDATION_EXPORT void *EFSystemVersion(void);
+EMAILFOUNDATION_EXPORT void *EFUnregisterContentProtectionObserver(void);
+EMAILFOUNDATION_EXPORT void *EFVerboseVersion(void);
+EMAILFOUNDATION_EXPORT void *EFVerifyFileProtectionType(void);
+EMAILFOUNDATION_EXPORT void *_DiagnosticStateDictionary(void);
+EMAILFOUNDATION_EXPORT void *_EFARC4NormallyDistributedRandomDouble(void);
+EMAILFOUNDATION_EXPORT void *_EFLocalizedString(void);
+EMAILFOUNDATION_EXPORT void *_EFLocalizedStringFromTable(void);
+EMAILFOUNDATION_EXPORT void *_EFRepairString(void);
+EMAILFOUNDATION_EXPORT void *_ef_log_EFNetworkStatus(void);
+EMAILFOUNDATION_EXPORT void *_ef_log_EFObservable(void);
+EMAILFOUNDATION_EXPORT void *_ef_log_EFProtectedFile(void);
+EMAILFOUNDATION_EXPORT void *_ef_log_EFSQLQueryGenerator(void);
+EMAILFOUNDATION_EXPORT void *_ef_xpc_activity_register(void);
+EMAILFOUNDATION_EXPORT void *describableObjectForExpression(void);
+EMAILFOUNDATION_EXPORT void *ef_xpc_activity_register(void);
+EMAILFOUNDATION_EXPORT void *ef_xpc_activity_register_withcriteria(void);
+EMAILFOUNDATION_EXPORT void *ef_xpc_activity_run_if_necessary(void);
+EMAILFOUNDATION_EXPORT void *operatorDescriptionForPredicate(void);
+EMAILFOUNDATION_EXPORT void *test_setUse32BitMurmurHash3(void);
+EMAILFOUNDATION_EXPORT void *test_unsetUse32BitMurmurHash3(void);
+
+/* Rung 4: blocks, by a guest probe. GUESS: their signatures and results (see PROVENANCE.md). */
+EMAILFOUNDATION_EXPORT extern id (^const EFIsNotNull)(void);
+EMAILFOUNDATION_EXPORT extern id (^const EFIsNull)(void);
+
 EMAILFOUNDATION_EXPORT @interface EFAutoBugCaptureReporter : NSObject @end
 EMAILFOUNDATION_EXPORT @interface EFBloomFilter : NSObject @end
 EMAILFOUNDATION_EXPORT @interface EFByteSet : NSObject @end
