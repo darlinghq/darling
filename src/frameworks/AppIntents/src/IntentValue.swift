@@ -38,6 +38,17 @@ public protocol _IntentValue {
     static var defaultResolverSpecification: Specification { get }
 }
 
+/// A value that is a list of values.
+// Not documented: the name is in the constraints of an initializer that applications import (ContainsComparator).
+// GUESS: that arrays are the only such values.
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+public protocol _SequenceIntentValue: _IntentValue {
+}
+
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+extension Array: _SequenceIntentValue where Element: _IntentValue {
+}
+
 /// Converts a value of one type to another.
 // The documented resolve(from:context:) is not here: it takes an IntentParameterContext, which Darling does not have
 // yet. Nothing in Darling resolves values.

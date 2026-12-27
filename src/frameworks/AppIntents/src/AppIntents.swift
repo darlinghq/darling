@@ -203,6 +203,15 @@ public struct AppShortcutPhrase<Intent>: ExpressibleByStringInterpolation, Senda
             text += literal
         }
 
+        /// Adds the value of the parameter at the key path.
+        // GUESS: what the phrase holds for it is not documented; here the key path's description, in the way that the
+        // application's name is held. Nothing in Darling reads phrases.
+        @available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+        public mutating func appendInterpolation<Value, Path>(_ keyPath: Path)
+            where Value: _IntentValue, Value: Sendable, Path: KeyPath<Intent, IntentParameter<Value>> {
+            text += "${\(keyPath)}"
+        }
+
         public mutating func appendInterpolation(_ token: AppShortcutPhraseToken) {
             switch token {
             case .applicationName:
@@ -228,6 +237,7 @@ public struct AppShortcut: Sendable {
     let phrases: [String]
     let shortTitle: LocalizedStringResource?
     let systemImageName: String?
+    var parameterPresentation: (any Sendable)? = nil
 
     public init<Intent>(intent: Intent, phrases: [AppShortcutPhrase<Intent>], shortTitle: LocalizedStringResource? = nil,
                         systemImageName: _const String? = nil) where Intent: AppIntent {
@@ -250,12 +260,25 @@ public struct AppShortcut: Sendable {
 /// Builds the list of an application's App Shortcuts.
 @resultBuilder
 public enum AppShortcutsBuilder {
+    // The blocks of single shortcuts give way to the documented ones of lists, or a builder could use either.
+    @_disfavoredOverload
     public static func buildBlock(_ components: AppShortcut...) -> [AppShortcut] {
         return components
     }
 
+    @_disfavoredOverload
     public static func buildExpression(_ expression: AppShortcut) -> AppShortcut {
         return expression
+    }
+
+    @available(macOS 14.4, iOS 17.4, watchOS 10.4, tvOS 17.4, *)
+    public static func buildBlock(_ components: [AppShortcut]...) -> [AppShortcut] {
+        return components.flatMap { $0 }
+    }
+
+    @available(macOS 14.4, iOS 17.4, watchOS 10.4, tvOS 17.4, *)
+    public static func buildExpression(_ expression: AppShortcut) -> [AppShortcut] {
+        return [expression]
     }
 }
 
