@@ -19,8 +19,54 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import "UIFoundation-ExtraIvars.h"
 #import <AppKit/NSTextTable.h>
+#import <Foundation/NSCoder.h>
+#import <Foundation/NSException.h>
+#include <limits.h>
+
+@interface NSTextBlock (UIFoundationCoding)
+- initWithCoder: (NSCoder *) coder;
+- (void) encodeWithCoder: (NSCoder *) coder;
+@end
 
 @implementation NSTextTable
+
++ (BOOL) supportsSecureCoding {
+    return YES;
+}
+
+- initWithCoder: (NSCoder *) coder {
+    if ((self = [super initWithCoder: coder]) != nil) {
+        @try {
+            int64_t columns = [coder decodeInt64ForKey: @"NSNumCols"];
+            int64_t flags = [coder decodeInt64ForKey: @"NSTableFlags"];
+            if (columns < 0 || (uint64_t) columns > UINT_MAX || flags < 0 || flags > 7)
+                [NSException raise: NSInvalidArgumentException format: @"invalid NSTextTable archive"];
+            UIF_EXTRA_NSTextTable(self)->_numberOfColumns = (unsigned) columns;
+            // QUIRK: table flags use bits 0, 1 and 2 for collapsed borders, hidden empty cells and fixed layout.
+            // Evidence: public-API archives from macOS 26.7.3 (tier 2), interpreted with the public enum values.
+            // Test: uifoundation_paragraph_style_coding.
+            UIF_EXTRA_NSTextTable(self)->_collapsesBorders = (flags & 1) != 0;
+            UIF_EXTRA_NSTextTable(self)->_hidesEmptyCells = (flags & 2) != 0;
+            UIF_EXTRA_NSTextTable(self)->_layoutAlgorithm = (flags & 4) != 0
+                    ? NSTextTableFixedLayoutAlgorithm : NSTextTableAutomaticLayoutAlgorithm;
+        } @catch (NSException *exception) {
+            [self release];
+            @throw;
+        }
+    }
+    return self;
+}
+
+- (void) encodeWithCoder: (NSCoder *) coder {
+    int flags = (UIF_EXTRA_NSTextTable(self)->_collapsesBorders ? 1 : 0) |
+                (UIF_EXTRA_NSTextTable(self)->_hidesEmptyCells ? 2 : 0) |
+                (UIF_EXTRA_NSTextTable(self)->_layoutAlgorithm == NSTextTableFixedLayoutAlgorithm ? 4 : 0);
+    [super encodeWithCoder: coder];
+    // QUIRK: both fields are present even when their values are zero. Evidence: a public-API archive from macOS
+    // 26.7.3 (tier 2). Test: uifoundation_paragraph_style_coding.
+    [coder encodeInteger: UIF_EXTRA_NSTextTable(self)->_numberOfColumns forKey: @"NSNumCols"];
+    [coder encodeInt: flags forKey: @"NSTableFlags"];
+}
 
 - (unsigned) numberOfColumns {
     return UIF_EXTRA_NSTextTable(self)->_numberOfColumns;
