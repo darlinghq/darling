@@ -54,11 +54,12 @@ int main(void) {
         [text addAttribute: NSAttachmentAttributeName value: attachment range: NSMakeRange(1, 2)];
         [storage setAttributedString: text];
         [manager glyphRangeForTextContainer: container];
-        expect("an image", manager, 1, 4.5, 64.5);
-        expect("a second image", manager, 2, 64.5, 124.5);
+        CGFloat letter = [@"i" sizeWithAttributes: attributes].width;
+        expect("an image", manager, 1, letter, letter + 60);
+        expect("a second image", manager, 2, letter + 60, letter + 120);
         for (NSUInteger i = 1; i <= 2; i++) {
             NSRect rect = [manager boundingRectForGlyphRange: NSMakeRange(i, 1) inTextContainer: container];
-            CGFloat left = i == 1 ? 4.4 : 64.4, location = [manager locationForGlyphAtIndex: i].x;
+            CGFloat left = letter + (i == 1 ? 0 : 60), location = [manager locationForGlyphAtIndex: i].x;
             if (fabs(NSMinX(rect) - left) > 0.7 || fabs(NSWidth(rect) - 60) > 0.7 || fabs(location - left) > 0.7) {
                 failures++;
                 printf("FAIL image %lu: from %.2f, width %.2f, location %.2f\n", (unsigned long) i, NSMinX(rect), NSWidth(rect), location);
@@ -76,12 +77,29 @@ int main(void) {
             printf("FAIL a tab that ends the text: fraction %.3f, expected 0.4\n", fraction);
         }
 
+        // Tab stops are measured from the end of the padding, whatever the indent.
+        for (int i = 0; i < 4; i++) {
+            NSMutableParagraphStyle *stops = [[style mutableCopy] autorelease];
+            [stops setFirstLineHeadIndent: i % 2 ? 30 : 0];
+            if (i >= 2)
+                [stops setTabStops: [NSArray arrayWithObject: [[[NSTextTab alloc] initWithType: NSLeftTabStopType location: 150] autorelease]]];
+            NSMutableAttributedString *tabbed = [[[NSMutableAttributedString alloc] initWithString: @"a\tb" attributes: attributes] autorelease];
+            [tabbed addAttribute: NSParagraphStyleAttributeName value: stops range: NSMakeRange(0, 3)];
+            [storage setAttributedString: tabbed];
+            [manager glyphRangeForTextContainer: container];
+            CGFloat location = [manager locationForGlyphAtIndex: 2].x, stop = i >= 2 ? 170 : 120;
+            if (fabs(location - stop) > 0.5) {
+                failures++;
+                printf("FAIL tab stop %d: text at %.2f, expected %.0f\n", i, location, stop);
+            }
+        }
+
         // A tab that does not end its line, in a paragraph with space before it, reaches all the way to the tab stop.
         [style setParagraphSpacingBefore: 10];
         [storage setAttributedString: [[[NSAttributedString alloc] initWithString: @"x\n\tcd" attributes: attributes] autorelease]];
         [manager glyphRangeForTextContainer: container];
-        NSRect letter = [manager boundingRectForGlyphRange: NSMakeRange(3, 1) inTextContainer: container];
-        NSUInteger found = [manager glyphIndexForPoint: NSMakePoint(NSMinX(letter) - 3, NSMidY(letter)) inTextContainer: container
+        NSRect after = [manager boundingRectForGlyphRange: NSMakeRange(3, 1) inTextContainer: container];
+        NSUInteger found = [manager glyphIndexForPoint: NSMakePoint(NSMinX(after) - 3, NSMidY(after)) inTextContainer: container
                         fractionOfDistanceThroughGlyph: &fraction];
         if (found != 2 || fraction < 0.9) {
             failures++;

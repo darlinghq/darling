@@ -464,13 +464,16 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
 #if DEBUG_GETLINEFRAGMENTRECT
                     NSLog(@"action: NSTypesetterHorizontalTabAction");
 #endif
-                    CGFloat x = _scanRect.origin.x + fragmentWidth;
+                    // Tab stops are measured from where text without an indent starts, after the line fragment padding
+                    // (black-box observation on macOS 26; test: uifoundation_hit_test_tabs).
+                    CGFloat margin = _container.lineFragmentPadding;
+                    CGFloat x = _scanRect.origin.x + fragmentWidth - margin;
                     NSTextTab *tab =
                             [target textTabForGlyphLocation: x
                                            writingDirection:
                                                    [UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle
                                                            baseWritingDirection]
-                                                maxLocation: NSMaxX(_scanRect)];
+                                                maxLocation: NSMaxX(_scanRect) - margin];
                     CGFloat nextx;
 
                     if (tab != nil)
