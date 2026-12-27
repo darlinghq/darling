@@ -23,6 +23,76 @@
 // The new implementation is 64-bit only, like WebKit2 on macOS; the 32-bit slice keeps the stub.
 #if __LP64__
 
+@implementation WKContentWorld {
+    NSString *_name;
+}
+
+@synthesize name = _name;
+
+- (instancetype)_initWithName:(NSString *)name {
+    if ((self = [super init])) {
+        _name = [name copy];
+    }
+    return self;
+}
+
++ (WKContentWorld *)pageWorld {
+    static WKContentWorld *world;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ world = [[WKContentWorld alloc] _initWithName:nil]; });
+    return world;
+}
+
++ (WKContentWorld *)defaultClientWorld {
+    static WKContentWorld *world;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ world = [[WKContentWorld alloc] _initWithName:nil]; });
+    return world;
+}
+
++ (WKContentWorld *)worldWithName:(NSString *)name {
+    static NSMutableDictionary<NSString *, WKContentWorld *> *worlds;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ worlds = [NSMutableDictionary new]; });
+    @synchronized(worlds) {
+        NSString *key = name ?: @"";
+        WKContentWorld *world = worlds[key];
+        if (!world) {
+            world = [[WKContentWorld alloc] _initWithName:name];
+            worlds[key] = world;
+        }
+        return world;
+    }
+}
+
+WK_FORWARD_UNIMPLEMENTED_SELECTORS
+
+@end
+
+@implementation WKWebpagePreferences
+
+@synthesize preferredContentMode = _preferredContentMode;
+@synthesize allowsContentJavaScript = _allowsContentJavaScript;
+
+- (instancetype)init {
+    if ((self = [super init])) {
+        _preferredContentMode = WKContentModeRecommended;
+        _allowsContentJavaScript = YES;
+    }
+    return self;
+}
+
+- (id)copyWithZone:(NSZone *)zone {
+    WKWebpagePreferences *copy = [[[self class] allocWithZone:zone] init];
+    copy.preferredContentMode = _preferredContentMode;
+    copy.allowsContentJavaScript = _allowsContentJavaScript;
+    return copy;
+}
+
+WK_FORWARD_UNIMPLEMENTED_SELECTORS
+
+@end
+
 @implementation WKWebViewConfiguration {
     NSMutableDictionary<NSString *, id <WKURLSchemeHandler>> *_schemeHandlers;
     BOOL _allowUniversalAccess;
@@ -32,9 +102,12 @@
 @synthesize preferences = _preferences;
 @synthesize userContentController = _userContentController;
 @synthesize websiteDataStore = _websiteDataStore;
+@synthesize defaultWebpagePreferences = _defaultWebpagePreferences;
 @synthesize suppressesIncrementalRendering = _suppressesIncrementalRendering;
 @synthesize applicationNameForUserAgent = _applicationNameForUserAgent;
 @synthesize allowsAirPlayForMediaPlayback = _allowsAirPlayForMediaPlayback;
+@synthesize allowsInlineMediaPlayback = _allowsInlineMediaPlayback;
+@synthesize allowsPictureInPictureMediaPlayback = _allowsPictureInPictureMediaPlayback;
 @synthesize mediaTypesRequiringUserActionForPlayback = _mediaTypesRequiringUserActionForPlayback;
 @synthesize limitsNavigationsToAppBoundDomains = _limitsNavigationsToAppBoundDomains;
 
@@ -44,6 +117,8 @@
         _preferences = [WKPreferences new];
         _userContentController = [WKUserContentController new];
         _websiteDataStore = [WKWebsiteDataStore defaultDataStore];
+        _defaultWebpagePreferences = [WKWebpagePreferences new];
+        _allowsPictureInPictureMediaPlayback = YES;
         _schemeHandlers = [NSMutableDictionary new];
     }
     return self;
@@ -56,9 +131,12 @@
     copy.preferences = _preferences;
     copy.userContentController = _userContentController;
     copy.websiteDataStore = _websiteDataStore;
+    copy.defaultWebpagePreferences = _defaultWebpagePreferences;
     copy.suppressesIncrementalRendering = _suppressesIncrementalRendering;
     copy.applicationNameForUserAgent = _applicationNameForUserAgent;
     copy.allowsAirPlayForMediaPlayback = _allowsAirPlayForMediaPlayback;
+    copy.allowsInlineMediaPlayback = _allowsInlineMediaPlayback;
+    copy.allowsPictureInPictureMediaPlayback = _allowsPictureInPictureMediaPlayback;
     copy.mediaTypesRequiringUserActionForPlayback = _mediaTypesRequiringUserActionForPlayback;
     copy.limitsNavigationsToAppBoundDomains = _limitsNavigationsToAppBoundDomains;
     [copy->_schemeHandlers addEntriesFromDictionary:_schemeHandlers];

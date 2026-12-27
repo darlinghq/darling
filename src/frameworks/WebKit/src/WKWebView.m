@@ -52,6 +52,7 @@ static Class <WKWebViewBackend> gBackendClass;
     WKWebViewConfiguration *_configuration;
     id <WKWebViewBackend> _backend;
     WKBackForwardList *_backForwardList;
+    id _scrollView;
     // The URL of the committed page, which is what URL reports once nothing is loading.
     NSURL *_committedURL;
     NSUInteger _pendingNavigationCount;
@@ -124,6 +125,22 @@ static Class <WKWebViewBackend> gBackendClass;
         _backForwardList = [WKBackForwardList new];
     }
     return _backForwardList;
+}
+
+- (id)scrollView {
+    if (!_scrollView) {
+        Class cls = NSClassFromString(@"UIScrollView");
+        if (cls) {
+            _scrollView = [[cls alloc] initWithFrame:self.bounds];
+        }
+    }
+    return _scrollView;
+}
+
+- (void)evaluateJavaScript:(NSString *)javaScriptString inFrame:(id)frame inContentWorld:(WKContentWorld *)contentWorld completionHandler:(void (^)(id, NSError *))completionHandler {
+    (void)frame;
+    (void)contentWorld;
+    [self evaluateJavaScript:javaScriptString completionHandler:completionHandler];
 }
 
 - (BOOL)hasOnlySecureContent {
