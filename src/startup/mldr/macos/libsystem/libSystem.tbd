@@ -62,5 +62,6 @@ exports:
                        _acos, _asin, _atan, _atan2, _cos, _sin, _tan, _expf, _fmod, _log, _log10, _modf, _pow, _tanhf, ___exp10, ___sincos_stret,
                        _opendir, _readdir, _closedir,
                        __dyld_objc_notify_register, __dyld_get_dlopen_image_header, __dyld_get_image_slide, _dyld_image_header_containing_address, _dyld_image_path_containing_address, __dyld_is_memory_immutable, __dyld_get_shared_cache_range, _dyld_shared_cache_some_image_overridden, __NSGetMachExecuteHeader,
+                       __dyld_get_objc_selector, __dyld_for_each_objc_class, __dyld_for_each_objc_protocol, _dyld_program_sdk_at_least,
                        _time, _setlocale, _memset_pattern16, _sscanf ]
 ...

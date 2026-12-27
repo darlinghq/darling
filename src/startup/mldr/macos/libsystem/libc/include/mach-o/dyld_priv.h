@@ -6,6 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 struct mach_header;
+typedef struct { uint32_t platform; uint32_t version; } dyld_build_version_t;
 struct dyld_unwind_sections {
 	const struct mach_header *mh;
 	const void *dwarf_section;
@@ -31,6 +32,12 @@ bool _dyld_is_memory_immutable(const void *, size_t);
 /* there is no shared cache: NULL with *length 0, and false */
 const void *_dyld_get_shared_cache_range(size_t *length);
 bool dyld_shared_cache_some_image_overridden(void);
+/* the class and protocol callbacks are blocks, `void (^)(void *ptr, bool isLoaded, bool *stop)`, and never run: nothing is preoptimised */
+const void *_dyld_get_objc_selector(const char *name);
+void _dyld_for_each_objc_class(const char *name, void *callback);
+void _dyld_for_each_objc_protocol(const char *name, void *callback);
+/* version.platform 0xffffffff names an os-version set (dyld_fall_2018_os_versions, dyld_fall_2020_os_versions); another set exits 72 */
+bool dyld_program_sdk_at_least(dyld_build_version_t version);
 #ifdef __cplusplus
 }
 #endif
