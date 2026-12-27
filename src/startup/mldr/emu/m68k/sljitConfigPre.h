@@ -25,5 +25,13 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define SLJIT_VERBOSE 0
 #define SLJIT_UTIL_STACK 0
 #define SLJIT_EXECUTABLE_ALLOCATOR 0
+// The compiler's work memory comes from the context's pool (emu_m68k_jit.cpp), which is above 4 GiB and is emptied
+// before each block
+#ifdef __cplusplus
+extern "C"
+#endif
+void* m68k_jit_malloc(__SIZE_TYPE__ size, void* pool);
+#define SLJIT_MALLOC(size, data) m68k_jit_malloc((size), (data))
+#define SLJIT_FREE(ptr, data) ((void) 0)
 #define SLJIT_MALLOC_EXEC(size, data) NULL
 #define SLJIT_FREE_EXEC(ptr, data) ((void) 0)

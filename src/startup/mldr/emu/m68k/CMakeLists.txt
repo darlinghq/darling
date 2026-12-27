@@ -62,10 +62,10 @@ install(TARGETS darling-m68k-elf DESTINATION libexec/darling/lib)
 # hidden symbols and configured by sljitConfigPre.h. Without the submodule the engine is built without the JIT.
 set(SLJIT_DIR ${M68K_ROOT}/src/external/sljit)
 if (EXISTS ${SLJIT_DIR}/sljit_src/sljitLir.c)
-	target_sources(darling-m68k-elf PRIVATE ${SLJIT_DIR}/sljit_src/sljitLir.c)
+	target_sources(darling-m68k-elf PRIVATE ${SLJIT_DIR}/sljit_src/sljitLir.c emu_m68k_jit.cpp emu_m68k_jit_emit.cpp)
 	set_target_properties(darling-m68k-elf PROPERTIES C_VISIBILITY_PRESET hidden)
 	target_include_directories(darling-m68k-elf PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${SLJIT_DIR}/sljit_src)
-	target_compile_definitions(darling-m68k-elf PRIVATE SLJIT_HAVE_CONFIG_PRE=1)
+	target_compile_definitions(darling-m68k-elf PRIVATE SLJIT_HAVE_CONFIG_PRE=1 M68K_JIT=1)
 	install(FILES ${SLJIT_DIR}/LICENSE DESTINATION libexec/darling/usr/share/licenses/darling-sljit)
 else()
 	message(STATUS "src/external/sljit is not checked out (git submodule update --init src/external/sljit): "
