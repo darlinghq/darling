@@ -1,0 +1,4 @@
+module MailUIShims {
+    header "MailUIShims.h"
+    export *
+}

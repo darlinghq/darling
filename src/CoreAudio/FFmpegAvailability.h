@@ -45,7 +45,7 @@ int darling_swresample_available_for(const char* const* names, size_t count);
 // that Darling was built with, even one that nothing here calls. FFmpeg adds functions without a new library
 // version, so these ask again for the functions that are called, and for av_log_set_callback: every FFmpeg has it, but
 // it is not available to ARM64 code on an x86_64 host, where the structures that this code writes to are not either.
-// tests/coreaudio-ffmpeg-functions.py compares the lists with the calls.
+// tests/ffmpeg-functions.py compares the lists with the calls.
 
 // FFmpeg writes its diagnostics for damaged or unrecognized media to stderr ("moov atom not found" and the like),
 // but a library reports such things in its results only. Every use of FFmpeg starts with one of the checks below,

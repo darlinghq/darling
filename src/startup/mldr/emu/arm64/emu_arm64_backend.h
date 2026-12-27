@@ -224,7 +224,8 @@ struct darling_emu_arm64_aot_region {
 // Translates the guest code in [code_start, code_end) reachable from seeds (guest addresses: function starts and other
 // entry points) through direct branches and calls, without running it, and writes the library's file for image (the
 // mapping processes will report) into directory/<build name>. The CPU's memory callbacks read the code. No CPU of the
-// process may run. Returns the blocks translated, -1 on failure (nothing written).
+// process may run. Returns the blocks translated, -1 on failure (nothing written), -2 when it was translated but the
+// file could not be written (errno says why; an older file stays).
 long darling_emu_arm64_aot_translate(struct darling_emu_arm64* cpu, const struct darling_emu_arm64_image* image,
 	uint64_t code_start, uint64_t code_end, const uint64_t* seeds, size_t seed_count,
 	struct darling_emu_arm64_aot_region* region, const char* directory);
