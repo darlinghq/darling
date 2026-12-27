@@ -3698,7 +3698,8 @@ foreach (arch IN ITEMS x86_64 i386)
 	target_link_libraries(${target} system objc Foundation AppKit CoreServices)
 	add_test(NAME ${target} COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER}
 		$<TARGET_FILE:${target}>)
-	set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+	# Both slices register applications with the same bundle identifiers.
+	set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 endforeach()
 
 # AppKit: a window that ignores mouse events before it is shown, under a window manager. The driver clicks with XTest.
