@@ -27,6 +27,7 @@
 #include <unistd.h>
 
 #import <CoreGraphics/CGDisplayStream.h>
+#import <CoreGraphics/CGSWindow.h>
 #import <IOSurface/IOSurfaceRef.h>
 #import <LaunchServices/LaunchServicesPriv.h>
 
@@ -481,10 +482,8 @@ static SCShareableContent *SCBuildContent(BOOL excludeDesktopWindows, BOOL onScr
 {
     self = [self initWithDisplay: display window: nil style: SCShareableContentStyleDisplay
                     includeMenu: NO];
-    if (self != nil && [excluded count] > 0) {
+    if (self != nil)
         _filterExcludedWindows = [excluded copy];
-        _unsupportedFilter = YES;
-    }
     return self;
 }
 
@@ -496,10 +495,7 @@ static SCShareableContent *SCBuildContent(BOOL excludeDesktopWindows, BOOL onScr
         return nil;
     _filterIncludedWindows = [included copy];
     self.includedWindows = included;
-    if ([included count] == 1)
-        _targetWindow = [(SCWindow *) [included objectAtIndex: 0] retain];
-    else
-        _unsupportedFilter = [included count] != 0;
+    _unsupportedFilter = YES;
     return self;
 }
 
@@ -526,8 +522,6 @@ static SCShareableContent *SCBuildContent(BOOL excludeDesktopWindows, BOOL onScr
     if (self != nil) {
         _filterExcludedApplications = [applications copy];
         _filterExcludedWindows = [exceptingWindows copy];
-        /* With no application to leave out, the whole display is asked for. */
-        _unsupportedFilter = [applications count] > 0 || [exceptingWindows count] > 0;
     }
     return self;
 }
@@ -705,8 +699,10 @@ static CGRect SCSourceRect(SCContentFilter *filter, SCStreamConfiguration *confi
         CGDirectDisplayID displays[32];
         uint32_t count = 0;
 
+        /* A window is captured beyond the displays as well. */
         if (CGGetDisplaysWithRect(windowFrame, 32, displays, &count) == kCGErrorSuccess && count > 0)
-            { display = displays[0]; bounds = CGDisplayBounds(display); }
+            display = displays[0];
+        bounds = CGDisplayBounds(display);
     } else if (filter->_targetDisplay != nil) {
         { display = filter->_targetDisplay.displayID; bounds = CGDisplayBounds(display); }
     } else {
@@ -724,7 +720,8 @@ static CGRect SCSourceRect(SCContentFilter *filter, SCStreamConfiguration *confi
             source.origin.y + configuration.sourceRect.origin.y,
             configuration.sourceRect.size.width, configuration.sourceRect.size.height);
     }
-    source = CGRectIntersection(source, bounds);
+    if (filter->_targetWindow == nil)
+        source = CGRectIntersection(source, bounds);
     if (CGRectIsNull(source))
         source = CGRectZero;
 
@@ -1248,8 +1245,22 @@ static void SCDisplayStreamStopped(SCStream *stream, CGDisplayStreamRef displayS
         return SCMakeError(SCStreamErrorInvalidParameter, @"The output size is empty.");
 
     properties = [NSMutableDictionary dictionary];
-    {
-        CFDictionaryRef dictionary = CGRectCreateDictionaryRepresentation(source);
+    if (_filter->_targetWindow != nil) {
+        [properties setObject: [NSNumber numberWithUnsignedInt: _filter->_targetWindow.windowID]
+                       forKey: (id) _kCGSDisplayStreamWindow];
+    } else {
+        /* An excepted window is shown when its application is left out, and left out otherwise: an
+         * excluded window is an exception where no application is excluded. */
+        if ([_filter->_filterExcludedApplications count] > 0)
+            [properties setObject: [_filter->_filterExcludedApplications valueForKey: @"processID"]
+                           forKey: (id) _kCGSDisplayStreamExcludedProcesses];
+        if ([_filter->_filterExcludedWindows count] > 0)
+            [properties setObject: [_filter->_filterExcludedWindows valueForKey: @"windowID"]
+                           forKey: (id) _kCGSDisplayStreamExceptedWindows];
+    }
+    if (_filter->_targetWindow == nil || !CGRectIsEmpty(_configuration.sourceRect)) {
+        CFDictionaryRef dictionary = CGRectCreateDictionaryRepresentation(
+            _filter->_targetWindow != nil ? _configuration.sourceRect : source);
         [properties setObject: (id) dictionary forKey: (id) kCGDisplayStreamSourceRect];
         CFRelease(dictionary);
     }
