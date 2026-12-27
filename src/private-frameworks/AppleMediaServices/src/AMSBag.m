@@ -59,6 +59,15 @@ NSString *NSStringFromBagValueType(AMSBagValueType type)
 	});
 }
 
+- (AMSPromise *)valuePromise
+{
+	AMSMutablePromise *promise = [AMSMutablePromise new];
+	[self valueWithCompletion:^(id value, BOOL flag, NSError *error) {
+		[promise finishWithResult:value error:error];
+	}];
+	return promise;
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
 	return [super methodSignatureForSelector:aSelector] ?: DarlingStubMethodSignature(aSelector);

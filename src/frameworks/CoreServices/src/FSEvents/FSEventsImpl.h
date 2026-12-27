@@ -35,6 +35,9 @@ extern uint64_t _FSEventsAllocateEventID(void) __attribute__((visibility("hidden
 {
 	NSArray<NSString*>* _pathsToWatch;
 	NSMutableArray* _roots;
+	// Directories below which nothing is watched or reported (FSEventStreamSetExclusionPaths). While the
+	// stream runs, it does not change.
+	NSArray<NSString*>* _exclusions;
 	NSMutableDictionary<NSNumber*, NSString*>* _wdMap;
 	NSMutableSet<NSNumber*>* _rootWds;
 	// Watches on directories above a root, kept for the events that change the path to it: for a root
@@ -94,6 +97,7 @@ extern uint64_t _FSEventsAllocateEventID(void) __attribute__((visibility("hidden
 -(void)unscheduleWithRunLoop:(CFRunLoopRef)rl
 					mode:(CFStringRef)rlMode;
 -(void)invalidate;
+-(Boolean)setExclusionPaths:(NSArray*)paths;
 -(void)start;
 -(void)stop;
 -(FSEventStreamEventId)lastEventID;

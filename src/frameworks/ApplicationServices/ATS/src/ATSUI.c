@@ -10,6 +10,7 @@
 #include "ATSInternal.h"
 #include <CoreGraphics/CoreGraphics.h>
 #include <math.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -1023,6 +1024,96 @@ static double controlFract(struct OpaqueATSUTextLayout *l, UniCharArrayOffset li
 	return f < 0 ? 0 : (f > 1 ? 1 : f);
 }
 
+// The fonts that ATSUSetFontFallbacks() gave the process for characters that the font of a style does not have.
+static pthread_mutex_t gFallbackLock = PTHREAD_MUTEX_INITIALIZER;
+static ATSUFontFallbackMethod gFallbackMethod = kATSUDefaultFontFallbacks;
+static ATSUFontID *gFallbackFonts;
+static ItemCount gFallbackCount;
+
+OSStatus ATSUSetFontFallbacks(ItemCount iFontFallbacksCount, const ATSUFontID iFontIDs[], ATSUFontFallbackMethod iFontFallbackMethod)
+{
+	if (iFontFallbackMethod > kATSUSequentialFallbacksExclusive || (iFontFallbacksCount && !iFontIDs))
+		return paramErr;
+	for (ItemCount i = 0; i < iFontFallbacksCount; i++)
+		if (!ATSFontDescriptorFromID(iFontIDs[i]))
+			return kATSUInvalidFontErr;
+	ATSUFontID *fonts = NULL;
+	if (iFontFallbacksCount) {
+		fonts = calloc(iFontFallbacksCount, sizeof(*fonts));
+		if (!fonts)
+			return memFullErr;
+		memcpy(fonts, iFontIDs, iFontFallbacksCount * sizeof(*fonts));
+	}
+	pthread_mutex_lock(&gFallbackLock);
+	ATSUFontID *old = gFallbackFonts;
+	gFallbackFonts = fonts;
+	gFallbackCount = iFontFallbacksCount;
+	gFallbackMethod = iFontFallbackMethod;
+	pthread_mutex_unlock(&gFallbackLock);
+	free(old);
+	return noErr;
+}
+
+OSStatus ATSUGetFontFallbacks(ItemCount iMaxFontFallbacksCount, ATSUFontID oFontIDs[], ATSUFontFallbackMethod *oFontFallbackMethod,
+		ItemCount *oActualFallbacksCount)
+{
+	pthread_mutex_lock(&gFallbackLock);
+	if (oFontIDs)
+		for (ItemCount i = 0; i < gFallbackCount && i < iMaxFontFallbacksCount; i++)
+			oFontIDs[i] = gFallbackFonts[i];
+	if (oFontFallbackMethod)
+		*oFontFallbackMethod = gFallbackMethod;
+	if (oActualFallbacksCount)
+		*oActualFallbacksCount = gFallbackCount;
+	pthread_mutex_unlock(&gFallbackLock);
+	return noErr;
+}
+
+// Font attributes with the fallback fonts as the cascade list, which Core Text tries before the fonts of the system. NULL
+// when the method does not use the list. Core Text then goes on with the fonts of the system, and there is no last-resort
+// font, so with the last-resort and the exclusive method a character can still be drawn in a font of the system.
+static CTFontDescriptorRef copyFallbackAttributes(void)
+{
+	CFMutableArrayRef list = NULL;
+	pthread_mutex_lock(&gFallbackLock);
+	if (gFallbackMethod == kATSUSequentialFallbacksPreferred || gFallbackMethod == kATSUSequentialFallbacksExclusive)
+		list = gFallbackCount ? CFArrayCreateMutable(kCFAllocatorDefault, 0, &kCFTypeArrayCallBacks) : NULL;
+	if (list)
+		for (ItemCount i = 0; i < gFallbackCount; i++) {
+			CTFontDescriptorRef d = ATSFontDescriptorFromID(gFallbackFonts[i]);
+			if (d)
+				CFArrayAppendValue(list, d);
+		}
+	pthread_mutex_unlock(&gFallbackLock);
+	if (!list)
+		return NULL;
+	CTFontDescriptorRef result = NULL;
+	if (CFArrayGetCount(list)) {
+		const void *key = kCTFontCascadeListAttribute, *value = list;
+		CFDictionaryRef attributes = CFDictionaryCreate(kCFAllocatorDefault, &key, &value, 1, &kCFTypeDictionaryKeyCallBacks,
+				&kCFTypeDictionaryValueCallBacks);
+		if (attributes) {
+			result = CTFontDescriptorCreateWithAttributes(attributes);
+			CFRelease(attributes);
+		}
+	}
+	CFRelease(list);
+	return result;
+}
+
+// Whether the method lets a font replace the one of a style: the last-resort method allows none, the exclusive one only
+// those of the list.
+static Boolean fallbackAllowed(ATSUFontID font)
+{
+	pthread_mutex_lock(&gFallbackLock);
+	Boolean allowed = gFallbackMethod == kATSUDefaultFontFallbacks || gFallbackMethod == kATSUSequentialFallbacksPreferred;
+	if (gFallbackMethod == kATSUSequentialFallbacksExclusive)
+		for (ItemCount i = 0; i < gFallbackCount && !allowed; i++)
+			allowed = gFallbackFonts[i] == font;
+	pthread_mutex_unlock(&gFallbackLock);
+	return allowed;
+}
+
 static CTFontRef makeFont(ATSUStyle style)
 {
 	ATSUFontID id = kATSUInvalidFontID;
@@ -1048,6 +1139,15 @@ static CTFontRef makeFont(ATSUStyle style)
 			CFRelease(font);
 			font = styled;
 		}
+	}
+	CTFontDescriptorRef fallbacks = font ? copyFallbackAttributes() : NULL;
+	if (fallbacks) {
+		CTFontRef cascaded = CTFontCreateCopyWithAttributes(font, points, NULL, fallbacks);
+		if (cascaded) {
+			CFRelease(font);
+			font = cascaded;
+		}
+		CFRelease(fallbacks);
 	}
 	return font;
 }
@@ -1573,6 +1673,8 @@ OSStatus ATSUMatchFontsToText(ATSUTextLayout iTextLayout, UniCharArrayOffset iTe
 			ATSUFontID id = other ? ATSFontIDFromCTFont(other) : kATSUInvalidFontID;
 			if (other)
 				CFRelease(other);
+			if (id && !fallbackAllowed(id))
+				id = kATSUInvalidFontID;
 			if (oFontID) *oFontID = id;
 			if (oChangedOffset) *oChangedOffset = at;
 			if (oChangedLength) *oChangedLength = surrogate ? 2 : 1;

@@ -266,14 +266,17 @@ MEDIASERVICES_FWD_CLASS(MSVOPACKEncoder)
 MEDIASERVICES_FWD_CLASS(MSVSQLRowEnumerator)
 MEDIASERVICES_FWD_CLASS(MSVSegmentedDecoder)
 MEDIASERVICES_FWD_CLASS(MSVSegmentedEncoder)
-// -[NSProxy methodSignatureForSelector:] raises, so the instance side does not ask it.
+// -[NSProxy methodSignatureForSelector:] raises. NSProxy also asks for the signatures of NSObject methods that return BOOL.
 MEDIASERVICES_EXPORT @implementation MSVWeakProxy
 + (NSMethodSignature *)methodSignatureForSelector:(SEL)s {
 	NSMethodSignature *sig = [super methodSignatureForSelector:s];
 	return sig ? sig : DarlingStubMethodSignature(s);
 }
 + (void)forwardInvocation:(NSInvocation *)inv { MediaServicesForwardInvocation(self, inv); }
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)s { return DarlingStubMethodSignature(s); }
+- (NSMethodSignature *)methodSignatureForSelector:(SEL)s {
+	NSMethodSignature *sig = [NSObject instanceMethodSignatureForSelector:s];
+	return sig ? sig : DarlingStubMethodSignature(s);
+}
 - (void)forwardInvocation:(NSInvocation *)inv { MediaServicesForwardInvocation(self, inv); }
 @end
 MEDIASERVICES_FWD_CLASS(MSVXPCConnection)
