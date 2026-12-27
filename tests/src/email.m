@@ -34,11 +34,39 @@ static const char *const kTail = "/Email.framework/Versions/A/Email";
 static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 / 1.0.0 */
 
 static const char *const kExpectedSyms[] = {
-	"_OBJC_CLASS_$_EMAccount", "_OBJC_CLASS_$_EMAccountAuthentication", "_OBJC_CLASS_$_EMAccountRepository", "_OBJC_CLASS_$_EMActivity",
-	"_OBJC_CLASS_$_EMActivityObjectID", "_OBJC_CLASS_$_EMActivityRegistry", "_OBJC_CLASS_$_EMActivityStateObserver", "_OBJC_CLASS_$_EMAddressMetadata",
-	"_OBJC_CLASS_$_EMAttachmentData", "_OBJC_CLASS_$_EMBaseMessageListItem", "_OBJC_CLASS_$_EMBiomeEvent", "_OBJC_CLASS_$_EMBiomeMessage",
-	"_OBJC_CLASS_$_EMBiomeStreamDirectory", "_OBJC_CLASS_$_EMBlockedSenderManager", "_OBJC_CLASS_$_EMBusinessExternalID",
-	"_OBJC_CLASS_$_EMCSLoggingAdditions", "_OBJC_CLASS_$_EMCachingContactStore", "_OBJC_CLASS_$_EMCategorizationSyncManager", "_OBJC_CLASS_$_EMCategory",
+	"_EMAccountSchemeDataAccess", "_EMAccountSchemeEWS", "_EMAccountSchemeIMAP", "_EMAccountSchemeLocal", "_EMAccountSchemePOP",
+	"_EMAccountsChangedNotification", "_EMAccountsChangedNotificationAccountsKey", "_EMActivityFetchStateKey", "_EMActivityKindFetch",
+	"_EMActivityLastSuccessfulUpdateKey", "_EMActivityMailboxObjectIDKey", "_EMActivityUseIsIndeterminateForFetchStateKey", "_EMAppleMailForwardURLScheme",
+	"_EMAppleMailHandoffPayloadURLScheme", "_EMAppleMailReplyURLScheme", "_EMAppleMailShowVIPMessagesURLScheme", "_EMAppleMailShowVIPSettingsURLScheme",
+	"_EMAppleMailURLScheme", "_EMAppleMailboxURLScheme", "_EMBlockedSenderManagerAddedBlockedSendersKey",
+	"_EMBlockedSenderManagerBlockedListDidChangeNotification", "_EMBlockedSenderManagerBlockedSendersKey",
+	"_EMBlockedSenderManagerIsBlockedSenderEnabledKey", "_EMBlockedSenderManagerRemovedBlockedSendersKey", "_EMBlockedSenderOptionsDidChangeNotification",
+	"_EMContactStoreErrorDomain", "_EMContactStoreErrorKeyAddress", "_EMContentRepresentationNetworkTransportKey",
+	"_EMContentRepresentationTypeEmailMessage", "_EMContentRepresentationTypeHTML", "_EMContentRepresentationTypePlainText",
+	"_EMContentRepresentationTypeRaw", "_EMDaemonMailAppConfiguredNotification", "_EMDaemonServiceAvailabilityNotification", "_EMDaemonServiceName",
+	"_EMDirectoryNameLostAndFound", "_EMDirectoryNameMail", "_EMDirectoryNameV1MailData", "_EMDirectoryNameVersionedMailData", "_EMErrorDomain",
+	"_EMFileNamePersistenceInfo", "_EMGenerativeModelsOnDemandSummarizationAvailabilityDidChange", "_EMGenerativeModelsSmartReplyAvailabilityDidChange",
+	"_EMGenerativeModelsSummarizationAvailabilityDidChange", "_EMGroupedSenderKeyPathUnseenCount", "_EMHeaderTagHMEAddress",
+	"_EMHeaderTagHMEForwardingAddress", "_EMHeaderTagHMESenderAddress", "_EMHeaderTagIsHMEReply", "_EMHideMyEmailErrorDomain",
+	"_EMHideMyEmailTwoFactorSystemPreferenceURL", "_EMHideMyEmailmacOSSystemPreferencesURL", "_EMMailAppBundleIdentifier",
+	"_EMMailDropAttachmentMarkupFormat", "_EMMailDropBannerClass", "_EMMailDropImageArchiveName", "_EMMailDropItemClass", "_EMMailDropMetadataClass",
+	"_EMMailDropMetadataExpiration", "_EMMailDropMetadataFilename", "_EMMailDropMetadataSize", "_EMMailDropMetadataURL", "_EMMailDropThumbnailClass",
+	"_EMMailToURLScheme", "_EMMailboxObjectIDURLSchemeEphemeral", "_EMMessageIDURLScheme", "_EMMessageListAddedItemsExtraInfoKeySnippetHintsByObjectID",
+	"_EMMessageListAddedItemsExtraInfoKeyUnreadMessageIDs", "_EMMessageListChangedItemsExtraInfoKeyChangesByObjectID",
+	"_EMMessageListChangedItemsExtraInfoKeyInstantAnswer", "_EMMessageListChangedItemsExtraInfoKeyPrecachedItems",
+	"_EMMessageListExtraInfoKeyCollectionItemIDBySections", "_EMMessageListExtraInfoKeyLocalSearchInfo", "_EMMessageListItemKeyPathAttachmentCount",
+	"_EMMessageListItemKeyPathAuthenticationState", "_EMMessageListItemKeyPathBccAddress", "_EMMessageListItemKeyPathBccDisplayName",
+	"_EMMessageListItemKeyPathBrandIndicatorLocation", "_EMMessageListItemKeyPathBusinessID", "_EMMessageListItemKeyPathBusinessLogoID",
+	"_EMMessageListItemKeyPathCCList", "_EMMessageListItemKeyPathCategoryHighImpact", "_EMMessageListItemKeyPathCategorySubtype",
+	"_EMMessageListItemKeyPathCategoryType", "_EMMessageListItemKeyPathCcAddress", "_EMMessageListItemKeyPathCcDisplayName",
+	"_EMMessageListItemKeyPathConversationID", "_EMMessageListItemKeyPathConversationNotificationLevel", "_EMMessageListItemKeyPathCount",
+	"_EMMessageListItemKeyPathDate", "_EMMessageListItemKeyPathDisplayDate", "_EMMessageListItemKeyPathDisplayMessageItemID",
+	"_EMMessageListItemKeyPathFlagColors", "_EMMessageListItemKeyPathFlags", "_EMMessageListItemKeyPathFollowUpEndDate", "_OBJC_CLASS_$_EMAccount",
+	"_OBJC_CLASS_$_EMAccountAuthentication", "_OBJC_CLASS_$_EMAccountRepository", "_OBJC_CLASS_$_EMActivity", "_OBJC_CLASS_$_EMActivityObjectID",
+	"_OBJC_CLASS_$_EMActivityRegistry", "_OBJC_CLASS_$_EMActivityStateObserver", "_OBJC_CLASS_$_EMAddressMetadata", "_OBJC_CLASS_$_EMAttachmentData",
+	"_OBJC_CLASS_$_EMBaseMessageListItem", "_OBJC_CLASS_$_EMBiomeEvent", "_OBJC_CLASS_$_EMBiomeMessage", "_OBJC_CLASS_$_EMBiomeStreamDirectory",
+	"_OBJC_CLASS_$_EMBlockedSenderManager", "_OBJC_CLASS_$_EMBusinessExternalID", "_OBJC_CLASS_$_EMCSLoggingAdditions",
+	"_OBJC_CLASS_$_EMCachingContactStore", "_OBJC_CLASS_$_EMCategorizationSyncManager", "_OBJC_CLASS_$_EMCategory",
 	"_OBJC_CLASS_$_EMCertificateTrustInformation", "_OBJC_CLASS_$_EMClientState", "_OBJC_CLASS_$_EMCollectionItemIDStateCapturer",
 	"_OBJC_CLASS_$_EMContentRepresentation", "_OBJC_CLASS_$_EMContentRequestOptions", "_OBJC_CLASS_$_EMCoreAnalyticsCollector",
 	"_OBJC_CLASS_$_EMCoreAnalyticsEvent", "_OBJC_CLASS_$_EMCreateMailboxChangeAction", "_OBJC_CLASS_$_EMDaemonBooster", "_OBJC_CLASS_$_EMDaemonInterface",
@@ -146,7 +174,56 @@ static const char *const kExpectedSyms[] = {
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
-	
+	{"EMAccountSchemeDataAccess", "as"}, {"EMAccountSchemeEWS", "ews"}, {"EMAccountSchemeIMAP", "imap"}, {"EMAccountSchemeLocal", "local"},
+	{"EMAccountSchemePOP", "pop"}, {"EMAccountsChangedNotification", "EMAccountsChangedNotification"},
+	{"EMAccountsChangedNotificationAccountsKey", "EMAccountsChangedNotificationAccountsKey"}, {"EMActivityFetchStateKey", "activityFetchState"},
+	{"EMActivityKindFetch", "com.apple.mail.activity.fetch"}, {"EMActivityLastSuccessfulUpdateKey", "lastSuccessfulUpdate"},
+	{"EMActivityMailboxObjectIDKey", "mailboxObjectID"}, {"EMActivityUseIsIndeterminateForFetchStateKey", "useIsIndeterminateForFetchState"},
+	{"EMAppleMailForwardURLScheme", "x-apple-mail-forward"}, {"EMAppleMailHandoffPayloadURLScheme", "x-mail-handoff-payload"},
+	{"EMAppleMailReplyURLScheme", "x-apple-mail-reply"}, {"EMAppleMailShowVIPMessagesURLScheme", "x-apple-mail-vip-messages"},
+	{"EMAppleMailShowVIPSettingsURLScheme", "x-apple-mail-vip-settings"}, {"EMAppleMailURLScheme", "x-apple-mail"},
+	{"EMAppleMailboxURLScheme", "x-apple-mail-mailbox"}, {"EMBlockedSenderManagerAddedBlockedSendersKey", "EMBlockedSenderManagerAddedBlockedSendersKey"},
+	{"EMBlockedSenderManagerBlockedListDidChangeNotification", "EMBlockedSenderManagerBlockedListDidChangeNotification"},
+	{"EMBlockedSenderManagerBlockedSendersKey", "EMBlockedSenderManagerBlockedSendersKey"},
+	{"EMBlockedSenderManagerIsBlockedSenderEnabledKey", "EMBlockedSenderManagerIsBlockedSenderEnabledKey"},
+	{"EMBlockedSenderManagerRemovedBlockedSendersKey", "EMBlockedSenderManagerRemovedBlockedSendersKey"},
+	{"EMBlockedSenderOptionsDidChangeNotification", "com.apple.mail.EMBlockedSenderOptionsDidChangeNotification"},
+	{"EMContactStoreErrorDomain", "EMContactStoreErrorDomain"}, {"EMContactStoreErrorKeyAddress", "EMContactStoreErrorKeyAddress"},
+	{"EMContentRepresentationNetworkTransportKey", "EMContentRepresentationNetworkTransport"}, {"EMContentRepresentationTypeEmailMessage", "email"},
+	{"EMContentRepresentationTypeHTML", "text/html"}, {"EMContentRepresentationTypePlainText", "text/plain"}, {"EMContentRepresentationTypeRaw", "raw"},
+	{"EMDaemonMailAppConfiguredNotification", "EMDaemonMailAppConfiguredNotification"},
+	{"EMDaemonServiceAvailabilityNotification", "com.apple.email.maild.launched"}, {"EMDaemonServiceName", "com.apple.email.maild"},
+	{"EMDirectoryNameLostAndFound", "Mail Lost+Found"}, {"EMDirectoryNameMail", "Mail"}, {"EMDirectoryNameV1MailData", "Metadata"},
+	{"EMDirectoryNameVersionedMailData", "MailData"}, {"EMErrorDomain", "EMErrorDomain"}, {"EMFileNamePersistenceInfo", "PersistenceInfo.plist"},
+	{"EMGenerativeModelsOnDemandSummarizationAvailabilityDidChange", "EMGenerativeModelsOnDemandSummarizationAvailabilityDidChange"},
+	{"EMGenerativeModelsSmartReplyAvailabilityDidChange", "EMGenerativeModelsSmartReplyAvailabilityDidChange"},
+	{"EMGenerativeModelsSummarizationAvailabilityDidChange", "EMGenerativeModelsSummarizationAvailabilityDidChange"},
+	{"EMGroupedSenderKeyPathUnseenCount", "unseenCount"}, {"EMHeaderTagHMEAddress", "p"}, {"EMHeaderTagHMEForwardingAddress", "f"},
+	{"EMHeaderTagHMESenderAddress", "s"}, {"EMHeaderTagIsHMEReply", "r"}, {"EMHideMyEmailErrorDomain", "EMHideMyEmailErrorDomain"},
+	{"EMHideMyEmailTwoFactorSystemPreferenceURL", "x-apple.systempreferences:com.apple.systempreferences.AppleIDSettings?loadPasswordSecurityUI"},
+	{"EMHideMyEmailmacOSSystemPreferencesURL", "https://setup.icloud.com/private/email?flow=PRIVATE_EMAIL_MANAGE"},
+	{"EMMailAppBundleIdentifier", "com.apple.mail"}, {"EMMailDropAttachmentMarkupFormat", "<div>%@ %@ %lu %f %@ %@ %@ %@</div>"},
+	{"EMMailDropBannerClass", "x-apple-maildropbanner"}, {"EMMailDropImageArchiveName", "Images.zip"}, {"EMMailDropItemClass", "x-apple-maildrop"},
+	{"EMMailDropMetadataClass", "class"}, {"EMMailDropMetadataExpiration", "data-expiration"}, {"EMMailDropMetadataFilename", "data-filename"},
+	{"EMMailDropMetadataSize", "data-size"}, {"EMMailDropMetadataURL", "data-url"}, {"EMMailDropThumbnailClass", "maildrop-thumbnail"},
+	{"EMMailToURLScheme", "mailto"}, {"EMMailboxObjectIDURLSchemeEphemeral", "ephemeral"}, {"EMMessageIDURLScheme", "message"},
+	{"EMMessageListAddedItemsExtraInfoKeySnippetHintsByObjectID", "snippetHintsByObjectID"},
+	{"EMMessageListAddedItemsExtraInfoKeyUnreadMessageIDs", "unreadMessageIDs"},
+	{"EMMessageListChangedItemsExtraInfoKeyChangesByObjectID", "changesByObjectID"},
+	{"EMMessageListChangedItemsExtraInfoKeyInstantAnswer", "instantAnswer"}, {"EMMessageListChangedItemsExtraInfoKeyPrecachedItems", "precachedItems"},
+	{"EMMessageListExtraInfoKeyCollectionItemIDBySections", "collectionItemIDBySections"}, {"EMMessageListExtraInfoKeyLocalSearchInfo", "localSearchInfo"},
+	{"EMMessageListItemKeyPathAttachmentCount", "attachmentCount"}, {"EMMessageListItemKeyPathAuthenticationState", "AuthenticationState"},
+	{"EMMessageListItemKeyPathBccAddress", "bccList.emailAddressValue.simpleAddress"},
+	{"EMMessageListItemKeyPathBccDisplayName", "bccList.emailAddressValue.displayName"},
+	{"EMMessageListItemKeyPathBrandIndicatorLocation", "brandIndicatorLocation"}, {"EMMessageListItemKeyPathBusinessID", "businessID"},
+	{"EMMessageListItemKeyPathBusinessLogoID", "businessLogoID"}, {"EMMessageListItemKeyPathCCList", "ccList"},
+	{"EMMessageListItemKeyPathCategoryHighImpact", "category.isHighImpact"}, {"EMMessageListItemKeyPathCategorySubtype", "category.subCategory"},
+	{"EMMessageListItemKeyPathCategoryType", "category.type"}, {"EMMessageListItemKeyPathCcAddress", "ccList.emailAddressValue.simpleAddress"},
+	{"EMMessageListItemKeyPathCcDisplayName", "ccList.emailAddressValue.displayName"}, {"EMMessageListItemKeyPathConversationID", "conversationID"},
+	{"EMMessageListItemKeyPathConversationNotificationLevel", "conversationNotificationLevel"}, {"EMMessageListItemKeyPathCount", "count"},
+	{"EMMessageListItemKeyPathDate", "date"}, {"EMMessageListItemKeyPathDisplayDate", "displayDate"},
+	{"EMMessageListItemKeyPathDisplayMessageItemID", "displayMessageItemID"}, {"EMMessageListItemKeyPathFlagColors", "flagColors"},
+	{"EMMessageListItemKeyPathFlags", "flags"}, {"EMMessageListItemKeyPathFollowUpEndDate", "followUp.endDate"},
 };
 
 enum {
@@ -492,10 +569,12 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
-		for (int i = 0; i < kClassCount; ++i) {
-			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) { fprintf(stderr, "FAIL class table\n"); ++f; continue; }
-			f += check_class(h, hdr, kExpectedSyms[i] + 14);
+		int classes = 0;
+		for (int i = 0; i < kExpectedCount; ++i) {
+			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;
+			f += check_class(h, hdr, kExpectedSyms[i] + 14); ++classes;
 		}
+		if (classes != kClassCount) { fprintf(stderr, "FAIL class table\n"); ++f; }
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL email_test: %d\n", f); return 1; }
 		printf("PASS: email_test\n");
