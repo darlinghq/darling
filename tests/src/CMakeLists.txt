@@ -5,7 +5,7 @@ set(DARLING_TEST_RUNNER "darling;exec" CACHE STRING
 	"Command list used to execute Darwin regression programs")
 
 # darling_guest_test(<name> [DISPLAY] [ARC] [ARCHS <arch>...] LIBRARIES <framework>...)
-# builds tests/src/<name>.m (or .c) for each enabled slice named and registers one test per slice. A DISPLAY test draws with
+# builds tests/src/<name>.m (or .c, .mm) for each enabled slice named and registers one test per slice. A DISPLAY test draws with
 # OpenGL and is skipped without an X11 or Wayland display.
 function(darling_guest_test name)
 	cmake_parse_arguments(T "DISPLAY;ARC" "" "ARCHS;LIBRARIES" ${ARGN})
@@ -19,6 +19,9 @@ function(darling_guest_test name)
 	set(source ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/${name}.m)
 	if (NOT EXISTS ${source})
 		set(source ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/${name}.c)
+	endif()
+	if (NOT EXISTS ${source})
+		set(source ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/${name}.mm)
 	endif()
 	foreach (arch IN LISTS T_ARCHS)
 		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
@@ -40,10 +43,18 @@ if (COMPONENT_gui)
 	darling_guest_test(disk_image_type_tags LIBRARIES CoreServices CoreFoundation)
 endif()
 
+# launchservicesd: requests with missing or wrong contents
+darling_guest_test(launchservicesd_malformed_requests LIBRARIES CoreFoundation)
+
 # LaunchServices: applications and documents named by relative paths, by open(1) and by the API
 darling_guest_test(launchservices_open_relative_path LIBRARIES AppKit CoreServices)
 # LaunchServices: the kind of a file without an extension follows its Finder type
 darling_guest_test(launchservices_kind_type_code ARC LIBRARIES Foundation CoreServices)
+# Icon Services and NSWorkspace: the icons in the resources of a file of the classic Mac OS
+darling_guest_test(classic_file_icon LIBRARIES AppKit ApplicationServices CoreServices)
+
+# AE: the sender attributes of received Apple events
+darling_guest_test(ae_sender_attributes LIBRARIES CoreServices CoreFoundation)
 
 # HIToolbox: a window has at most one activate event waiting for the program
 darling_guest_test(classic_activate_events DISPLAY ARCHS i386 LIBRARIES Carbon)
@@ -66,6 +77,9 @@ darling_guest_test(classic_screen_dialog DISPLAY ARCHS i386 LIBRARIES Carbon)
 if (TARGET classic_screen_dialog_i386)
 	target_link_options(classic_screen_dialog_i386 PRIVATE -Wl,-sdk_version,10.5)
 endif()
+
+# UIFoundation: NSLayoutManager lays out bidirectional text in display order
+darling_guest_test(uifoundation_bidi_layout DISPLAY LIBRARIES AppKit)
 
 # HIToolbox: the colors and metrics of Carbon menus as HITheme draws and reports them
 darling_guest_test(carbon_menu_look LIBRARIES Carbon)
@@ -351,6 +365,9 @@ darling_guest_test(opengl_viewless_flush_cgl DISPLAY LIBRARIES OpenGL)
 
 # AppKit: view to backing store conversions
 darling_guest_test(appkit_view_backing_flipped DISPLAY LIBRARIES AppKit Foundation)
+# Headers that must not hide the protocols of AppKit
+darling_guest_test(coreaudiokit_appkit_protocols LIBRARIES AppKit Foundation)
+darling_guest_test(iobluetoothui_appkit_protocols LIBRARIES AppKit Foundation)
 darling_guest_test(appkit_text_content_type DISPLAY LIBRARIES AppKit Foundation)
 darling_guest_test(mapkit_pitch_button DISPLAY LIBRARIES MapKit AppKit Foundation)
 
@@ -396,6 +413,14 @@ darling_guest_test(auhal_buffer_frame_size_range LIBRARIES AudioToolbox AudioUni
 
 # libsqlite3
 darling_guest_test(sqlite_wal_synchronous LIBRARIES sqlite3)
+
+# AddressBookCore re-exports AddressBook
+if (TARGET AddressBookCore AND DARLING_ARCHS_64BIT)
+	darling_guest_test(addressbookcore_names ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(addressbookcore_names_${arch} AddressBookCore)
+	endforeach()
+endif()
 
 # EAP8021X
 if (TARGET EAP8021X)
@@ -1231,6 +1256,32 @@ if (TARGET PhotosUI_macOS AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# FinderKit stub (LP64-only)
+if (TARGET FinderKit AND DARLING_ARCHS_64BIT)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target finderkit_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/finderkit.m)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/FinderKit/include")
+		target_compile_options(${target} PRIVATE -fno-objc-arc)
+		target_link_libraries(${target} system objc Foundation AppKit FinderKit)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# Hydra stub (LP64-only)
+if (TARGET Hydra AND DARLING_ARCHS_64BIT)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target hydra_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/hydra.m)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/Hydra/include")
+		target_compile_options(${target} PRIVATE -fno-objc-arc)
+		target_link_libraries(${target} system objc Foundation Hydra)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
 # InAppMessagesCore minimal stub (LP64-only)
 if (TARGET InAppMessagesCore AND DARLING_ARCHS_64BIT)
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
@@ -1279,6 +1330,20 @@ if (TARGET LocalAuthenticationUI AND DARLING_ARCHS_64BIT)
 		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/LocalAuthenticationUI/include")
 		target_compile_options(${target} PRIVATE -fno-objc-arc)
 		target_link_libraries(${target} system objc Foundation AppKit QuartzCore ViewBridge LocalAuthenticationUI)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# CalendarUIKit minimal stub (LP64-only)
+if (TARGET CalendarUIKit AND DARLING_ARCHS_64BIT)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target calendaruikit_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/calendaruikit.m)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/CalendarUIKit/include"
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/CalendarFoundation/include")
+		target_compile_options(${target} PRIVATE -fno-objc-arc)
+		target_link_libraries(${target} system objc Foundation AppKit CalendarFoundation IconServices CalendarUIKit)
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
 	endforeach()
@@ -1356,6 +1421,19 @@ if (TARGET MediaStream AND DARLING_ARCHS_64BIT)
 		target_compile_options(${target} PRIVATE -fno-objc-arc -Wall -Wextra -Werror)
 		target_link_libraries(${target} system objc Foundation MediaStream)
 		add_dependencies(${target} MediaStream)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# AVFoundationCF minimal stub (LP64-only)
+if (TARGET AVFoundationCF AND DARLING_ARCHS_64BIT)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target avfoundationcf_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/avfoundationcf.m)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/AVFoundationCF/include")
+		target_compile_options(${target} PRIVATE -fno-objc-arc)
+		target_link_libraries(${target} system objc Foundation MediaToolbox QuartzCore AVFoundationCF)
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
 	endforeach()
@@ -1654,6 +1732,50 @@ if (TARGET GeoServices AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# Private frameworks of Migration Assistant, Audio MIDI Setup, Disk Utility and System Information
+if (TARGET AboutSettings AND TARGET ExpansionSlotSupport AND TARGET FindMyDeviceUI AND TARGET MobileObliteration AND TARGET Restore
+		AND TARGET SPSupport AND TARGET Seeding AND TARGET SetupAssistantFramework AND TARGET apfs_boot_mount AND TARGET caulk
+		AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_stub_utilities ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES cxx)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_utilities_${arch} AboutSettings ExpansionSlotSupport FindMyDeviceUI MobileObliteration Restore
+			SPSupport Seeding SetupAssistantFramework apfs_boot_mount caulk)
+	endforeach()
+endif()
+
+# Private frameworks of Clock
+if (TARGET MobileTimer AND TARGET MobileTimerSupport AND TARGET MobileTimerUI AND TARGET NetAppsUtilitiesUI AND DARLING_ARCHS_64BIT)
+	# DISPLAY: UIKit asks the screen for its scale.
+	darling_guest_test(private_stub_clock DISPLAY ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_clock_${arch} MobileTimer MobileTimerSupport MobileTimerUI NetAppsUtilitiesUI)
+	endforeach()
+endif()
+
+# Private frameworks of Print Center
+if (TARGET PrintKit AND TARGET LinkMetadata AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_stub_print ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_print_${arch} PrintKit LinkMetadata)
+	endforeach()
+endif()
+
+# Private frameworks of Tips, Messages, System Settings and TV
+if (TARGET CoreFollowUpUI AND TARGET FTServices AND TARGET HelpData AND TARGET IDSFoundation AND TARGET PreferencePanesSupport AND TARGET SymptomDiagnosticReporter AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_stub_help ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_help_${arch} CoreFollowUpUI FTServices HelpData IDSFoundation PreferencePanesSupport SymptomDiagnosticReporter)
+	endforeach()
+endif()
+
+# CallHistory, for Phone and FaceTime
+if (TARGET CallHistory AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_stub_callhistory ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_callhistory_${arch} CallHistory)
+	endforeach()
+endif()
+
 # The functions of PhotosFormats
 if (TARGET PhotosFormats AND DARLING_ARCHS_64BIT)
 	darling_guest_test(photosformats_functions ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES UniformTypeIdentifiers)
@@ -1892,6 +2014,31 @@ if (TARGET CoreDAV AND DARLING_ARCHS_64BIT)
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
 	endforeach()
+endif()
+
+# The Swift API of ScreenSharingUI
+if (TARGET swiftSwiftUI AND TARGET ScreenSharingUI AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	get_directory_property(swiftui_flags DIRECTORY "${swift_dir}" DEFINITION osui_swiftui_test_flags)
+	add_darling_swift_object(screensharingui_swift_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/screensharingui_swift.swift"
+		MODULES SwiftUI AppKit Foundation
+		SUBDIR_MODULES ScreenSharingUI/ScreenSharingUI
+		PROGRAM
+		FLAGS -Xcc "-fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/ScreenSharingUI/swift/shims/module.modulemap"
+			-Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols ${swiftui_flags})
+	add_darling_executable(screensharingui_swift_x86_64 ARCHS x86_64 SOURCES ${screensharingui_swift_test_OBJECT})
+	set_target_properties(screensharingui_swift_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET screensharingui_swift_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+	add_dependencies(screensharingui_swift_x86_64 ScreenSharingUI swiftSwiftUI swiftAppKit swiftFoundation)
+	target_link_libraries(screensharingui_swift_x86_64 ScreenSharingUI AppKit CoreGraphics Foundation CoreFoundation objc
+		"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib"
+		swiftFoundation swiftAppKit swiftSwiftUI)
+	add_test(NAME screensharingui_swift_x86_64
+		COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:screensharingui_swift_x86_64>)
+	set_tests_properties(screensharingui_swift_x86_64 PROPERTIES TIMEOUT 120)
 endif()
 
 # MailKit minimal stub (LP64-only)
@@ -2209,6 +2356,8 @@ darling_guest_test(cloudkit_acceptable_values ARC LIBRARIES CloudKit CoreLocatio
 darling_guest_test(cloudkit_yes_no_functions ARC LIBRARIES CloudKit)
 darling_guest_test(cloudkit_container_init_options ARC LIBRARIES CloudKit)
 darling_guest_test(cloudkit_serialize_modifications ARC LIBRARIES CloudKit CoreLocation)
+darling_guest_test(cloudkit_value_names ARC LIBRARIES CloudKit)
+darling_guest_test(cloudkit_value_conversions ARC LIBRARIES CloudKit)
 darling_guest_test(protocolbuffer_reader ARC)
 darling_guest_test(vision_track_legacy_facecore LIBRARIES Vision CoreGraphics)
 darling_guest_test(quicklookui_warping_window_effect LIBRARIES QuickLookUI)
@@ -2528,7 +2677,8 @@ set_tests_properties(xnu_mount_table_host PROPERTIES TIMEOUT 300)
 
 # Foundation: tests of the foundation submodule
 foreach (name IN ITEMS nsxpc-custom-transport nsstring-resolve-symlinks-cache filecoordinator-non-file-url
-		nsfilecoordinator-error home-directory-override tilde-user-paths)
+		nsfilecoordinator-error home-directory-override tilde-user-paths nsfilecoordinator-access-rules
+		nsfilecoordinator-presenter-order abbreviate-tilde-paths)
 	foreach (arch IN ITEMS x86_64 i386)
 		# the transport test declares its instance variables in a class extension: no 32-bit layout
 		if (NOT "${arch}" IN_LIST DARLING_ARCHS OR (arch STREQUAL i386 AND name STREQUAL nsxpc-custom-transport))
@@ -2611,8 +2761,9 @@ if ("i386" IN_LIST DARLING_ARCHS)
 endif()
 
 
-# ScreenCaptureKit: stream outputs
-darling_guest_test(screencapturekit_stream_outputs DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit CoreMedia Foundation)
+# ScreenCaptureKit: stream outputs, applications and windows
+darling_guest_test(screencapturekit_stream_outputs DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit CoreGraphics CoreMedia CoreVideo Foundation)
+darling_guest_test(screencapturekit_shareable_content DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit AppKit)
 
 # CommonCrypto: one buffer for CCCrypt input and output
 darling_guest_test(commoncrypto_cbc_in_place)
@@ -2659,3 +2810,84 @@ if ("x86_64" IN_LIST DARLING_ARCHS)
 endif()
 # vchroot: a rename onto a name that another process is replacing
 darling_guest_test(rename_replaced_target)
+# libsystem_kernel: getattrlist()'s attributes that identify and place an object, dup2() during another thread's open()
+foreach (name IN ITEMS getattrlist-extended-attributes dup2-during-open)
+	foreach (arch IN ITEMS x86_64 i386 arm64)
+		if ("${arch}" IN_LIST DARLING_ARCHS)
+			string(REPLACE "-" "_" target ${name}_${arch})
+			add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_SOURCE_DIR}/src/external/xnu/darling/tests/${name}.c")
+			target_link_libraries(${target} system)
+			add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+			set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+		endif()
+	endforeach()
+endforeach()
+
+
+# System Preferences: panes taller than the screen. The window controller of the application is compiled into the test
+# (its instance variables are declared by their properties, which only the 64-bit runtime allows).
+if (TARGET PreferencePanes AND TARGET DarlingPane AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(preferences_dir ${CMAKE_SOURCE_DIR}/src/SystemPreferences)
+	add_darling_executable(darling_prefpane_scroll_x86_64 ARCHS x86_64 SOURCES darling_prefpane_scroll.m
+		${preferences_dir}/SPWindowController.m ${preferences_dir}/SPGridView.m ${preferences_dir}/SPPane.m
+		${preferences_dir}/SPPaneCatalog.m)
+	target_compile_options(darling_prefpane_scroll_x86_64 PRIVATE -fobjc-arc)
+	target_include_directories(darling_prefpane_scroll_x86_64 PRIVATE ${preferences_dir})
+	target_link_libraries(darling_prefpane_scroll_x86_64 system objc Foundation Cocoa PreferencePanes)
+	add_dependencies(darling_prefpane_scroll_x86_64 DarlingPane)
+	add_test(NAME darling_prefpane_scroll_x86_64 COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER}
+		$<TARGET_FILE:darling_prefpane_scroll_x86_64>)
+	# It writes a preference that the classic tests use, and puts it back.
+	set_tests_properties(darling_prefpane_scroll_x86_64 PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+endif()
+
+# AppIntents: IntentPerson and its handles
+if (TARGET swiftAppIntents AND TARGET swiftFoundation AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(appintents_person_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/appintents_person.swift"
+		MODULES AppIntents Foundation
+		FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
+	add_darling_executable(appintents_person_x86_64 ARCHS x86_64 SOURCES ${appintents_person_test_OBJECT})
+	set_target_properties(appintents_person_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET appintents_person_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+	add_dependencies(appintents_person_x86_64 swiftAppIntents swiftFoundation)
+	target_link_libraries(appintents_person_x86_64 swiftAppIntents Foundation objc
+		"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" swiftFoundation)
+	add_test(NAME appintents_person_x86_64 COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:appintents_person_x86_64>)
+	set_tests_properties(appintents_person_x86_64 PROPERTIES TIMEOUT 60)
+endif()
+
+# HarfBuzz: the copy built into Darling shapes its own test cases as upstream expects, on every slice
+if (TARGET harfbuzz_darling)
+	set(harfbuzz_data "${CMAKE_SOURCE_DIR}/src/external/harfbuzz/test/shape/data/in-house")
+	file(GLOB harfbuzz_cases RELATIVE "${harfbuzz_data}/tests" "${harfbuzz_data}/tests/*.tests")
+	# these need backends that are not built
+	list(FILTER harfbuzz_cases EXCLUDE REGEX "^(coretext|directwrite|graphite2|harfbust|kbts|macos)")
+	foreach (arch IN ITEMS x86_64 i386 arm64)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		add_darling_executable(harfbuzz_shape_${arch} ARCHS ${arch} SOURCES harfbuzz_shape.c)
+		target_link_libraries(harfbuzz_shape_${arch} harfbuzz_darling)
+		add_test(NAME harfbuzz_shape_${arch} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:harfbuzz_shape_${arch}>
+			"/Volumes/SystemRoot${harfbuzz_data}" ${harfbuzz_cases})
+		set_tests_properties(harfbuzz_shape_${arch} PROPERTIES TIMEOUT 600)
+	endforeach()
+	if (TARGET harfbuzz_darling_ppc)
+		darling_ppc_executable(harfbuzz_shape_ppc
+			SOURCES harfbuzz_shape.c
+			INCLUDE_DIRECTORIES "${CMAKE_SOURCE_DIR}/src/external/harfbuzz/src"
+			START_FILE crt1.10.5
+			STATIC_LIBRARIES harfbuzz_darling
+			LIBRARIES system cxx gcc_s_1)
+		add_custom_target(harfbuzz_shape_ppc_build ALL)
+		add_dependencies(harfbuzz_shape_ppc_build harfbuzz_shape_ppc_ppc)
+		add_test(NAME harfbuzz_shape_ppc COMMAND ${DARLING_TEST_RUNNER}
+			"$<TARGET_PROPERTY:harfbuzz_shape_ppc_ppc,PPC_FILE>"
+			"/Volumes/SystemRoot${harfbuzz_data}" ${harfbuzz_cases})
+		set_tests_properties(harfbuzz_shape_ppc PROPERTIES TIMEOUT 600)
+	endif()
+endif()
