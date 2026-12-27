@@ -52,7 +52,7 @@
 
 - (NSString *)description
 {
-    return [NSString stringWithFormat:@"<CLCircularRegion %@: %g m around %.8f, %.8f>",
+    return [NSString stringWithFormat:@"<CLCircularRegion %@: %.2f m around %.8f, %.8f>",
             self.identifier, _radius, _center.latitude, _center.longitude];
 }
 
