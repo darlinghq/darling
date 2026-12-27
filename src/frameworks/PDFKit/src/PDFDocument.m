@@ -21,6 +21,7 @@
 #import <PDFKit/PDFDocument.h>
 #import <PDFKit/PDFPage.h>
 #import "PDFPageInternal.h"
+#import "PDFSelectionInternal.h"
 #import <darling-stub-forwarding.h>
 #import <objc/runtime.h>
 #include <limits.h>
@@ -427,6 +428,162 @@ static void loadInfoKeywords(CGPDFDictionaryRef info, NSMutableDictionary *dest)
             return i;
     }
     return NSNotFound;
+}
+
+// The string of the selection of the entire document, with each page read once.
+- (NSString *)string
+{
+    if ([self isLocked])
+        return nil;
+    NSMutableString *result = [NSMutableString string];
+    NSUInteger count = [self pageCount];
+    for (NSUInteger i = 0; i < count; i++) {
+        @autoreleasepool {
+            PDFAppendText(result, [[self pageAtIndex:i] string]);
+        }
+    }
+    return result;
+}
+
+- (PDFSelection *)selectionForEntireDocument
+{
+    PDFSelection *selection = [[[PDFSelection alloc] initWithDocument:self] autorelease];
+    NSUInteger count = [self pageCount];
+    for (NSUInteger i = 0; i < count; i++) {
+        @autoreleasepool {
+            [selection _addRange:NSMakeRange(0, NSUIntegerMax) onPage:[self pageAtIndex:i]];
+        }
+    }
+    return [[selection pages] count] > 0 ? selection : nil;
+}
+
+// The comparison options a search takes; anchored and regular expression searches are not offered.
+static const NSStringCompareOptions PDFFindOptions = NSCaseInsensitiveSearch | NSLiteralSearch |
+    NSDiacriticInsensitiveSearch | NSWidthInsensitiveSearch;
+
+- (PDFSelection *)_selectionWithRange:(NSRange)range onPage:(PDFPage *)page
+{
+    PDFSelection *selection = [[[PDFSelection alloc] initWithDocument:self] autorelease];
+    [selection _addRange:range onPage:page];
+    return selection;
+}
+
+- (NSArray *)findString:(NSString *)string withOptions:(NSStringCompareOptions)options
+{
+    NSMutableArray *found = [NSMutableArray array];
+    NSUInteger count = [self pageCount];
+    if ([string length] == 0)
+        return found;
+    for (NSUInteger i = 0; i < count; i++) {
+        @autoreleasepool {
+            PDFPage *page = [self pageAtIndex:i];
+            NSString *text = [page string];
+            for (NSUInteger start = 0; start < [text length]; ) {
+                NSRange match = [text rangeOfString:string options:options & PDFFindOptions
+                                              range:NSMakeRange(start, [text length] - start)];
+                if (match.location == NSNotFound)
+                    break;
+                match.length = MAX(match.length, 1);
+                [found addObject:[self _selectionWithRange:match onPage:page]];
+                start = NSMaxRange([text rangeOfComposedCharacterSequencesForRange:match]);
+            }
+        }
+    }
+    return found;
+}
+
+// The first match after the selection, or before it when searching backwards. No wrapping around.
+- (PDFSelection *)findString:(NSString *)string
+               fromSelection:(PDFSelection *)selection
+                 withOptions:(NSStringCompareOptions)options
+{
+    NSUInteger count = [self pageCount];
+    if ([string length] == 0 || count == 0)
+        return nil;
+    BOOL backwards = (options & NSBackwardsSearch) != 0;
+    NSUInteger index = backwards ? count - 1 : 0;
+    PDFPage *from = nil;
+    NSUInteger location = 0;
+    if ([selection _getPage:&from location:&location atEnd:!backwards] && [self pageAtIndex:[from _pageIndex]] == from)
+        index = [from _pageIndex];
+    else
+        from = nil;
+    // backwards, an index below 0 wraps to one that is not below count
+    for (; index < count; index += backwards ? -1 : 1) {
+        PDFSelection *result = nil;
+        @autoreleasepool {
+            PDFPage *page = [self pageAtIndex:index];
+            NSString *text = [page string];
+            NSRange within = NSMakeRange(0, [text length]);
+            if (page != nil && page == from) {
+                NSUInteger edge = MIN(location, within.length);
+                within = backwards ? NSMakeRange(0, edge) : NSMakeRange(edge, within.length - edge);
+            }
+            if (within.length > 0) {
+                NSRange match = [text rangeOfString:string
+                    options:options & (PDFFindOptions | NSBackwardsSearch) range:within];
+                if (match.location != NSNotFound) {
+                    match.length = MAX(match.length, 1);
+                    result = [[self _selectionWithRange:match onPage:page] retain];
+                }
+            }
+        }
+        if (result != nil)
+            return [result autorelease];
+    }
+    return nil;
+}
+
+// From one character to another, both included, in either order.
+- (PDFSelection *)selectionFromPage:(PDFPage *)startPage atCharacterIndex:(NSUInteger)startCharacter
+                             toPage:(PDFPage *)endPage atCharacterIndex:(NSUInteger)endCharacter
+{
+    NSUInteger first = [startPage _pageIndex], last = [endPage _pageIndex];
+    if (startPage == nil || endPage == nil || [self pageAtIndex:first] != startPage ||
+            [self pageAtIndex:last] != endPage)
+        return nil;
+    if (first > last || (first == last && startCharacter > endCharacter)) {
+        NSUInteger index = first, character = startCharacter;
+        first = last;
+        last = index;
+        startCharacter = endCharacter;
+        endCharacter = character;
+    }
+    PDFSelection *selection = [[[PDFSelection alloc] initWithDocument:self] autorelease];
+    for (NSUInteger i = first; i <= last; i++) {
+        @autoreleasepool {
+            PDFPage *page = [self pageAtIndex:i];
+            NSUInteger start = i == first ? startCharacter : 0;
+            NSUInteger length = [[page string] length];
+            NSUInteger end = i == last && endCharacter < length ? endCharacter + 1 : length;
+            if (end > start)
+                [selection _addRange:NSMakeRange(start, end - start) onPage:page];
+        }
+    }
+    return [[selection pages] count] > 0 ? selection : nil;
+}
+
+// On one page, as the page does it. Over several, in reading order: from the start point to the end
+// of its page, the pages between, and the last page up to the end point.
+- (PDFSelection *)selectionFromPage:(PDFPage *)startPage atPoint:(CGPoint)startPoint
+                             toPage:(PDFPage *)endPage atPoint:(CGPoint)endPoint
+{
+    NSUInteger first = [startPage _pageIndex], last = [endPage _pageIndex];
+    if (startPage == nil || endPage == nil || [self pageAtIndex:first] != startPage ||
+            [self pageAtIndex:last] != endPage)
+        return nil;
+    if (first == last)
+        return [startPage selectionFromPoint:startPoint toPoint:endPoint];
+    if (first > last)
+        return [self selectionFromPage:endPage atPoint:endPoint toPage:startPage atPoint:startPoint];
+
+    NSUInteger start = [startPage _characterIndexFromPoint:startPoint atEnd:NO];
+    NSUInteger end = [endPage _characterIndexFromPoint:endPoint atEnd:YES];
+    if (end == NSNotFound) {
+        endPage = [self pageAtIndex:last - 1];
+        end = NSUIntegerMax;
+    }
+    return [self selectionFromPage:startPage atCharacterIndex:start toPage:endPage atCharacterIndex:end];
 }
 
 - (id)delegate
