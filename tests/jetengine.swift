@@ -119,5 +119,24 @@ check(!lines.lines.joined().contains(secret), "no sensitive value in a line")
 check(LogMessage.identity(lines).description.hasPrefix("<Lines 0x"), "identity")
 OSLogger(subsystem: OSLogger.Subsystem(rawValue: "org.darlinghq.test"), category: "c").error("SY oslogger line")
 
+// Preferences.
+let preferences: Preferences = LocalPreferences.currentApplication
+let number = PreferenceKey<Int>("org.darlinghq.test.number")
+let object = PreferenceKey<AnyObject>("org.darlinghq.test.object")
+let scope = PreferenceKey<Preferences>("org.darlinghq.test.group")
+preferences[number] = 3
+check(preferences[number] == 3 && number.lookupName == "org.darlinghq.test.number", "preference set and read")
+check(preferences[scope][number] == nil, "a group has its own names")
+preferences[scope][number] = 4
+check(preferences[scope][number] == 4 && preferences[number] == 3, "group value")
+preferences[object] = lines
+check(preferences[object] === lines, "a value that is not a property list")
+preferences[object] = nil
+check(preferences[object] == nil, "nil removes")
+preferences.removeValue(forKey: number)
+preferences[scope].removeValue(forKey: number)
+LocalPreferences.currentApplication.removeValue(forKey: scope)
+check(preferences[number] == nil && preferences[scope][number] == nil, "removeValue")
+
 print("failures \(failures)")
 exit(failures == 0 ? 0 : 1)

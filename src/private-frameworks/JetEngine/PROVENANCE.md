@@ -14,7 +14,8 @@ Without Swift the framework is a load-only image. With Swift it has the Swift mo
 | `OpaqueMetatype` compares and hashes by type and describes itself as the type | GUESS |
 | `sensitive` values appear as `<private>`, `traceableSensitive` ones with a per-process hash; lines go to `NSLog` | GUESS |
 | `ReplayLogger` keeps nothing | GUESS; no imported name reads it back |
+| `LocalPreferences` is the standard user defaults; a group prefixes its name and a dot; a value that is not a property list stays in memory | GUESS |
 
-Declarations that the imported signatures force and that have no imported name: the protocol `TaskScheduler` with `schedule(_:)` (our own requirement), the protocol `Injectable` with `associatedtype MemberObjectGraph: BaseObjectGraph` (the constraint is a GUESS), and an internal designated initializer of `BaseObjectGraph`. `Promise` does not conform to `Future`: the App Store imports no name of it. Also: `Logger.write(_:level:)` and `LogMessage.description`.
+Declarations that the imported signatures force and that have no imported name: the protocol `TaskScheduler` with `schedule(_:)` (our own requirement), the protocol `Injectable` with `associatedtype MemberObjectGraph: BaseObjectGraph` (the constraint is a GUESS), and an internal designated initializer of `BaseObjectGraph`. `Promise` does not conform to `Future`: the App Store imports no name of it. Also: `Logger.write(_:level:)` and `LogMessage.description`. Also: `Preferences.object(forKey:)`, `Preferences.set(_:forKey:)` and `AnyPreferenceKey.lookupName`.
 
 Tests: `tests/jetengine.swift`, run on a hosted Mac against this module built there.
