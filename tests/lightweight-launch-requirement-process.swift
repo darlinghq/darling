@@ -39,4 +39,13 @@ let identifierOnly = try LaunchCodeRequirement.allOf { SigningIdentifier(identif
 let approved = try attempt("identifier allowed", identifierOnly)
 precondition(approved.terminationReason == .exit && approved.terminationStatus == 0)
 precondition(FileManager.default.fileExists(atPath: marker.path))
+
+let wrongHash = try LaunchCodeRequirement(OnDiskCodeRequirement.allOf {
+    SigningIdentifier(identifier)
+    CodeDirectoryHash(Data(repeating: 7, count: 20))
+})
+try FileManager.default.removeItem(at: marker)
+let mismatched = try attempt("hash denied", wrongHash)
+precondition(mismatched.terminationReason == .uncaughtSignal && mismatched.terminationStatus == SIGKILL)
+precondition(!FileManager.default.fileExists(atPath: marker.path))
 print("PASS requirement denial precedes execution and the matching identifier controls the ad hoc launch")
