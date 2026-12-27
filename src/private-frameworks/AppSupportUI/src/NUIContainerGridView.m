@@ -91,7 +91,7 @@ SETTER(setColumnSpacing, CGFloat, _columnSpacing)
 #pragma mark Rows and columns
 
 // QUIRK: on macOS 26.7.3 showing a row shows also its views that were hidden on their own, unless their column is hidden, and a
-// view that comes into a hidden row stays visible (run 52027940890 in PROVENANCE.md, tests/src/appsupportui_grid.m).
+// view that comes into a hidden row stays visible (tests/src/appsupportui_grid.m).
 - (void)_updateHiddenViewsOfDimension:(NUIGridDimension *)dimension
 {
 	for (NSUInteger row = 0; row < _rows.count; row++)

@@ -6,11 +6,13 @@ Behavior was observed from outside on macOS 26.7.3 (x86_64, hosted runners), for
 
 - [run 52016925775](https://github.com/cristim/darling/actions/runs/52016925775): superclasses
 - [run 52017779827](https://github.com/cristim/darling/actions/runs/52017779827): the four constants
-- [run 52019400376](https://github.com/cristim/darling/actions/runs/52019400376), [run 52020872399](https://github.com/cristim/darling/actions/runs/52020872399): stack views, too little space, hidden views, defaults
+- [run 52019400376](https://github.com/cristim/darling/actions/runs/52019400376): stack views, too little space, hidden views, defaults
 - [run 52021445621](https://github.com/cristim/darling/actions/runs/52021445621), [run 52022783271](https://github.com/cristim/darling/actions/runs/52022783271): box views, margins, the base class, rows of a grid, flipped views
 - [run 52023099842](https://github.com/cristim/darling/actions/runs/52023099842), [run 52023912294](https://github.com/cristim/darling/actions/runs/52023912294): rows and columns of a grid, alignment of single views
 - [run 52023808839](https://github.com/cristim/darling/actions/runs/52023808839): the limits that the UIKit copy passes to `sizeThatFits:`, and its rounding
-- [run 52027940890](https://github.com/cristim/darling/actions/runs/52027940890): changes after the first layout, hidden rows and columns together, indexes that are too large, equal centering, proportional filling without sizes
+- [run 52028899802](https://github.com/cristim/darling/actions/runs/52028899802) (grid) and [run 52052864306](https://github.com/cristim/darling/actions/runs/52052864306) (layout), the tests: changes after the first layout, hidden rows and columns together, indexes that are too large, equal centering, proportional filling without sizes
+
+The logs of two earlier runs of the last and the third point were deleted, because they also held texts of macOS.
 
 | Fact | Status |
 |---|---|

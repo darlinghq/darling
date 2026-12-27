@@ -87,7 +87,7 @@ CGFloat NUIHeightIn(NUIPlatformView *view, CGSize own, CGSize limit)
 	NSUInteger place = index;
 	if ([_arranged indexOfObjectIdenticalTo:view] != NSNotFound) {
 		// QUIRK: on macOS 26.7.3 a view that is arranged already goes to the end for any index that is too large or negative
-		// (run 52027940890 in PROVENANCE.md, tests/src/appsupportui_layout.m).
+		// (tests/src/appsupportui_layout.m).
 		[_arranged removeObjectIdenticalTo:view];
 		place = MIN(place, _arranged.count);
 	}

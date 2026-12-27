@@ -107,8 +107,7 @@ SETTER(setSpacing, CGFloat, _spacing)
 	for (NSUInteger i = 0; i < count; i++) sum += [self _length:sizes[i]];
 	CGFloat first = [self _length:sizes[0]], last = [self _length:sizes[count - 1]];
 
-	// QUIRK: macOS 26.7.3 does not move the views when there is nothing to scale (run 52027940890 in PROVENANCE.md,
-	// tests/src/appsupportui_layout.m).
+	// QUIRK: macOS 26.7.3 does not move the views when there is nothing to scale (tests/src/appsupportui_layout.m).
 	if (_distribution == DistributionFillProportionally && sum <= 0) return;
 
 	// Without free space, and with one view, the spacing distributions fill as well.
