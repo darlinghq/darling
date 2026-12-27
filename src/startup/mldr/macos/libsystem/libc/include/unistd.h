@@ -37,6 +37,7 @@ int getpagesize(void);
 unsigned int sleep(unsigned int);
 void _exit(int) __attribute__((__noreturn__));
 int fsync(int);
+ssize_t readlink(const char *__restrict, char *__restrict, size_t);
 int ftruncate(int, off_t);
 int issetugid(void);
 int getopt(int, char *const *, const char *);
