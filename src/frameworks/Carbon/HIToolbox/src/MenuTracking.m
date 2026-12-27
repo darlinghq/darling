@@ -46,6 +46,7 @@
 #include <CoreGraphics/CoreGraphics.h>
 #include <CoreGraphics/CoreGraphicsPrivate.h>
 #import <CoreGraphics/CGSNativeConnection.h>
+#import <CoreGraphics/CGSWindow.h>
 #include <CoreText/CoreText.h>
 #include <OpenGL/OpenGL.h>
 #include <OpenGL/CGLInternal.h>
@@ -843,6 +844,16 @@ static void drawClassicMenu(struct MenuWindow* win, MenuRef menu, const struct M
 	}
 }
 
+// The line around an open menu, as AppKit draws it (see kCGSWindowEdgeGrayLight): over the outermost pixels of the
+// menu's window, after the items, so that the menu keeps its size and its items their places.
+static void drawMenuEdge(CGContextRef ctx, CGFloat width, CGFloat height)
+{
+	fillGray(ctx, CGRectMake(0, 0, width, 1), kCGSWindowEdgeGrayLight);
+	fillGray(ctx, CGRectMake(0, height - 1, width, 1), kCGSWindowEdgeGrayLight);
+	fillGray(ctx, CGRectMake(0, 0, 1, height), kCGSWindowEdgeGrayLight);
+	fillGray(ctx, CGRectMake(width - 1, 0, 1, height), kCGSWindowEdgeGrayLight);
+}
+
 static void drawMenu(struct MenuWindow* win, MenuRef menu, const struct MenuLayout* layout, MenuItemIndex hilited)
 {
 	CGContextRef ctx = win->bitmap;
@@ -904,6 +915,7 @@ static void drawMenu(struct MenuWindow* win, MenuRef menu, const struct MenuLayo
 			CFRelease(key);
 		}
 	}
+	drawMenuEdge(ctx, win->width, win->height);
 }
 
 // ---------------------------------------------------------------------------------------
@@ -1640,7 +1652,9 @@ static void openBarMenu(struct Tracking* tracking, ItemCount title)
 	pullDown = pullDown || _HIClassicEventsEnabled();
 #endif
 	if (pullDown)
-		openLevel(tracking, tracking->barSelected, CGPointMake(tracking->barOrigin.x + tracking->titles[title].left, tracking->barOrigin.y + barHeight() - menuPadding()), 0);
+		openLevel(tracking, tracking->barSelected, CGPointMake(tracking->barOrigin.x + tracking->titles[title].left,
+		// below the bar, not over the title that is lit; on the classic screen the frame shares the bar's last line
+		tracking->barOrigin.y + barHeight() - (_HIClassicScreenOn() ? menuPadding() : 0)), 0);
 }
 
 static void setHilite(struct Tracking* tracking, int depth, MenuItemIndex item)
