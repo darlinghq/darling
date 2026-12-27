@@ -98,7 +98,9 @@ static kern_return_t send_simple(mach_port_t port, int32_t id)
 	mach_msg_header_t h = { 0 };
 	h.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0);
 	h.msgh_size = sizeof h; h.msgh_remote_port = port; h.msgh_id = id;
-	return mach_msg(&h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof h, 0, MACH_PORT_NULL, 0, MACH_PORT_NULL);
+	kern_return_t kr = mach_msg(&h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof h, 0, MACH_PORT_NULL, 0, MACH_PORT_NULL);
+	if (kr == MACH_SEND_TIMED_OUT) drop_send(h.msgh_remote_port); // the kernel hands the copied right back in the header
+	return kr;
 }
 
 // Handle validation plus the liveness probe: a dead connection port stays dead (DH_E_PROVIDER_GONE) for every later call.
@@ -160,10 +162,11 @@ int32_t dh_connect(uint32_t api_version, uint32_t flags, uint32_t *conn, uint32_
 	q.client = (mach_msg_port_descriptor_t){ .name = client, .disposition = MACH_MSG_TYPE_MAKE_SEND, .type = MACH_MSG_PORT_DESCRIPTOR };
 	q.body = (dh_connect_body){ api_version, flags };
 	kern_return_t kr = mach_msg(&q.h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof q, 0, MACH_PORT_NULL, CALL_MS, MACH_PORT_NULL);
-	if (kr == MACH_SEND_TIMED_OUT) {
+	if (kr == MACH_SEND_TIMED_OUT || kr == MACH_SEND_INTERRUPTED) { // both hand every right back; the private libSystem does not retry after a signal
 		mach_msg_destroy(&q.h);
 		if (MACH_MSGH_BITS_LOCAL(q.h.msgh_bits) == MACH_MSG_TYPE_MOVE_SEND_ONCE) drop_send(q.h.msgh_local_port); // the unsent reply right comes back to us
-		r = DH_E_TIMEOUT; goto out;
+		if (kr == MACH_SEND_TIMED_OUT) r = DH_E_TIMEOUT;
+		goto out;
 	}
 	if (kr) goto out; // the right is not consumed on failure but the receive right is all we own, destroyed below
 	rcv_t m;

@@ -1,8 +1,9 @@
 # libdarlinghost known issues
 
 - Exact port-count equality across connect/teardown stress holds on arm64, native and ASan. Under Rosetta 2 (x86_64
-  host build on an arm64 Mac) the provider's port count wobbles by 1-3, with no trend over 12000 cycles: dead names and
-  send rights trade places, so the stress checks only bound the count there. It is attributed to Rosetta's own port use.
+  host build on an arm64 Mac) the provider's port count wobbles by up to 4, with no trend over 12000 cycles, so the
+  provider stress checks only bound its growth there. Cause: the port of an exited thread stays behind as a dead name until
+  a later thread is created (12 threads created and joined leave 12 dead names, unchanged after 3 s; arm64 leaves none).
   To re-check on an Intel host when one is available.
 - Interim launcher: until the base's machsrv has `--also`, `dh-run` hosts machsrv through its library (the
   test/seed_service.c pattern), because plain machsrv refuses check-in for an undeclared name.

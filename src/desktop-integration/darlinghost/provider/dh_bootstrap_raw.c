@@ -9,6 +9,8 @@ enum { ID_CHECK_IN = 0x400000ce, ID_LOOKUP = 0x400000cf, T_DICT = 0xf000, T_U64 
 static uint32_t *key(uint32_t *p, const char *k) { size_t n = strlen(k) + 1; memset(p, 0, (n + 3) & ~(size_t)3); memcpy(p, k, n); return p + ((n + 3) >> 2); }
 static uint32_t *u64kv(uint32_t *p, const char *k, uint64_t v) { p = key(p, k); *p++ = T_U64; memcpy(p, &v, 8); return p + 2; }
 
+enum { ASK_MS = 10000 }; // as long as dh-run waits for a check-in: a loaded machine can take more than 3 s
+
 static int32_t ask(mach_port_t bs, uint32_t id, const char *name, mach_port_t *port)
 {
 	_Alignas(8) uint32_t m[160] = { 0 }; // the reply overwrites the request in this buffer
@@ -29,7 +31,7 @@ static int32_t ask(mach_port_t bs, uint32_t id, const char *name, mach_port_t *p
 	mach_msg_header_t *h = (mach_msg_header_t *)m;
 	h->msgh_bits = MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, MACH_MSG_TYPE_MAKE_SEND_ONCE);
 	h->msgh_size = (uint32_t)((char *)p - (char *)m); h->msgh_remote_port = bs; h->msgh_local_port = rp; h->msgh_id = (mach_msg_id_t)id;
-	kern_return_t kr = mach_msg(h, MACH_SEND_MSG | MACH_RCV_MSG | MACH_RCV_TIMEOUT, h->msgh_size, sizeof m, rp, 3000, MACH_PORT_NULL);
+	kern_return_t kr = mach_msg(h, MACH_SEND_MSG | MACH_RCV_MSG | MACH_RCV_TIMEOUT, h->msgh_size, sizeof m, rp, ASK_MS, MACH_PORT_NULL);
 	mach_port_mod_refs(mach_task_self(), rp, MACH_PORT_RIGHT_RECEIVE, -1);
 	if (kr) return -(int32_t)kr;
 	if (h->msgh_bits & MACH_MSGH_BITS_COMPLEX) { // exactly one port descriptor with the right the request asks for

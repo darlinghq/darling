@@ -61,6 +61,13 @@ static int checked_in(const char *name)
 	return 0;
 }
 
+// A send that times out hands its rights back in the header: the copied service right and, for a request, the unsent reply right.
+static void drop_unsent(const mach_msg_header_t *h)
+{
+	if (MACH_PORT_VALID(h->msgh_remote_port)) mach_port_deallocate(mach_task_self(), h->msgh_remote_port);
+	if (MACH_PORT_VALID(h->msgh_local_port)) mach_port_deallocate(mach_task_self(), h->msgh_local_port);
+}
+
 // PING the service; reply audit pid/pidversion out. 0 ok, else -1 (no reply or malformed).
 static int ping(mach_port_t svc, int32_t *pid, uint32_t *pv)
 {
@@ -71,6 +78,7 @@ static int ping(mach_port_t svc, int32_t *pid, uint32_t *pv)
 	q.h.msgh_size = sizeof q; q.h.msgh_remote_port = svc; q.h.msgh_local_port = rp; q.h.msgh_id = DH_MSG_PING;
 	union { mach_msg_header_t h; char b[sizeof(dh_msg_ping_reply) + 128]; } r;
 	kern_return_t kr = mach_msg(&q.h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof q, 0, 0, 3000, 0);
+	if (kr == MACH_SEND_TIMED_OUT) drop_unsent(&q.h);
 	if (!kr) kr = mach_msg(&r.h, MACH_RCV_MSG | MACH_RCV_TIMEOUT | MACH_RCV_TRAILER_TYPE(MACH_MSG_TRAILER_FORMAT_0) | MACH_RCV_TRAILER_ELEMENTS(MACH_RCV_TRAILER_AUDIT), 0, sizeof r, rp, 3000, 0);
 	mach_port_mod_refs(mach_task_self(), rp, MACH_PORT_RIGHT_RECEIVE, -1);
 	if (kr) { fprintf(stderr, "dh-run: PING failed kr=%x\n", kr); return -1; }
@@ -87,7 +95,9 @@ static int send_driver(mach_port_t svc, pid_t d)
 	m.h.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0);
 	m.h.msgh_size = sizeof m; m.h.msgh_remote_port = svc; m.h.msgh_id = DH_MSG_TEST_DRIVER;
 	m.body.driver_pid = (uint32_t)d;
-	return mach_msg(&m.h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof m, 0, 0, 3000, 0);
+	kern_return_t kr = mach_msg(&m.h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof m, 0, 0, 3000, 0);
+	if (kr == MACH_SEND_TIMED_OUT) drop_unsent(&m.h);
+	return kr;
 }
 
 // Replaces environ by a copy without any DH_PROVIDER_* / GUEST_DH_PROVIDER_* entry (names of any length), plus the NULL-terminated
