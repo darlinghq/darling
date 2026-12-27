@@ -1208,6 +1208,11 @@ if (TARGET PencilKit)
 	darling_guest_test(pencilkit_textview ARC ARCHS x86_64 arm64 LIBRARIES AppKit)
 endif()
 
+# Private AddressBook names that Contacts links
+if (TARGET AddressBook)
+	darling_guest_test(addressbook_contacts_names ARCHS x86_64 LIBRARIES AddressBook)
+endif()
+
 # The Mac Catalyst ContactsUI is 64-bit only
 if (TARGET ContactsUI_iOSSupport)
 	darling_guest_test(contactsui_catalyst_names ARCHS x86_64)
