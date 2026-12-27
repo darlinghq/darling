@@ -2885,6 +2885,9 @@ static void drawButtonLike(ControlRef c, CGContextRef ctx)
 		}
 		return;
 	}
+	// The default button changes between blue and gray where it is: without its background first, the edge of the old look stays
+	if (info.adornment == kThemeAdornmentDefault && !_HIWindowIsCompositing(c->window))
+		drawBackgroundOf(c, ctx, bounds);
 	HIThemeDrawButton(&bounds, &info, ctx, kHIThemeOrientationNormal, &label);
 
 	if (c->cls == kClassDisclosureTriangle)
