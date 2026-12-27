@@ -8,6 +8,7 @@
 // Build: clang -fobjc-arc -framework Foundation -framework Contacts contacts_contact.m
 #import <Contacts/Contacts.h>
 #include <stdio.h>
+#include <unistd.h>
 
 static int failures;
 #define CHECK(...) do { if (!(__VA_ARGS__)) { failures++; printf("FAIL line %d: %s\n", __LINE__, #__VA_ARGS__); } } while (0)
@@ -69,7 +70,8 @@ static void testContact(void)
 	CHECK(empty.contactType == CNContactTypePerson && empty.imageData == nil && !empty.imageDataAvailable);
 	CHECK([empty isKeyAvailable:CNContactIdentifierKey] && [empty isKeyAvailable:CNContactNoteKey] && ![empty isKeyAvailable:@"nothing"]);
 	CHECK([empty areKeysAvailable:@[CNContactGivenNameKey, [CNContactFormatter descriptorForRequiredKeysForStyle:CNContactFormatterStyleFullName], [CNContact descriptorForAllComparatorKeys]]]);
-	CHECK([CNContact localizedStringForKey:CNContactGivenNameKey].length != 0);
+	NSString *title = [CNContact localizedStringForKey:CNContactGivenNameKey];
+	CHECK(title.length != 0 && ![title isEqual:CNContactGivenNameKey]);
 	CHECK([CNContact localizedStringForKey:@"nothing"] == nil);
 	CHECK([CNContactGivenNameKey conformsToProtocol:@protocol(CNKeyDescriptor)]);
 	CHECK(![empty isUnifiedWithContactWithIdentifier:empty.identifier]);
@@ -138,6 +140,12 @@ static void testFormatter(void)
 	CNContact *chinese = make(@{@"givenName": @"小明", @"familyName": @"王"}), *english = make(full);
 	CHECK([CNContactFormatter nameOrderForContact:chinese] == CNContactDisplayNameOrderFamilyNameFirst && [[CNContactFormatter delimiterForContact:chinese] isEqual:@""]);
 	CHECK([CNContactFormatter nameOrderForContact:english] == CNContactDisplayNameOrderGivenNameFirst && [[CNContactFormatter delimiterForContact:english] isEqual:@" "]);
+	// Apple documents an empty string for nil and without a name; macOS 26.7.3 gives a space.
+	CNContact *none = nil;
+	CHECK([[CNContactFormatter delimiterForContact:none] isEqual:@" "]);
+	CHECK([[CNContactFormatter delimiterForContact:make(@{})] isEqual:@" "]);
+	CHECK([[CNContactFormatter delimiterForContact:make(@{@"organizationName": @"Shop"})] isEqual:@" "]);
+	CHECK([[CNContactFormatter delimiterForContact:make(@{@"middleName": @"Bea"})] isEqual:@" "]);
 
 	NSAttributedString *text = [CNContactFormatter attributedStringFromContact:english style:CNContactFormatterStyleFullName defaultAttributes:@{@"x": @1}];
 	CHECK([[text attributesAtIndex:0 effectiveRange:NULL] isEqual:@{@"x": @1, CNContactPropertyAttribute: CNContactNamePrefixKey}]);
@@ -171,6 +179,45 @@ static void testOrder(void)
 	CHECK([sorted(contacts, CNContactSortOrderFamilyName) isEqual:@"Zz, Bb, Bn, Cg, De La Cruz, Ad De La Cruz, Zo de la Cruz"]);
 }
 
+static BOOL onDarling(void)
+{
+	return access("/Volumes/SystemRoot", F_OK) == 0;
+}
+
+// Writes what an archive of a contact has, with the values it is given.
+@interface Impostor : NSObject <NSSecureCoding>
+@property NSDictionary *values;
+@end
+
+@implementation Impostor
++ (BOOL)supportsSecureCoding { return YES; }
+- (instancetype)initWithCoder:(NSCoder *)coder { return nil; }
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+	[coder encodeObject:@"id" forKey:@"_identifier"];
+	[coder encodeObject:self.values forKey:@"_values"];
+}
+@end
+
+static CNContact *unarchived(NSDictionary *values)
+{
+	Impostor *impostor = [Impostor new];
+	impostor.values = values;
+	NSKeyedArchiver *archiver = [[NSKeyedArchiver alloc] initRequiringSecureCoding:YES];
+	[archiver setClassName:@"CNContact" forClass:[Impostor class]];
+	[archiver encodeObject:impostor forKey:NSKeyedArchiveRootObjectKey];
+	[archiver finishEncoding];
+	return [NSKeyedUnarchiver unarchivedObjectOfClass:[CNContact class] fromData:archiver.encodedData error:NULL];
+}
+
+// Darling's own archive: a wrong value makes the whole contact unreadable.
+static void testArchive(void)
+{
+	CHECK([unarchived(@{@"givenName": @"Ann"}).givenName isEqual:@"Ann"]);
+	CHECK(unarchived((id)@"text") == nil);
+	CHECK(unarchived(@{@"givenName": @5}) == nil && unarchived(@{@"phoneNumbers": @[@"1"]}) == nil && unarchived(@{@"unknown": @"x"}) == nil);
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -178,6 +225,8 @@ int main(void)
 		testContact();
 		testFormatter();
 		testOrder();
+		if (onDarling())
+			testArchive();
 	}
 	printf("%s\n", failures ? "FAIL" : "PASS");
 	return failures != 0;
