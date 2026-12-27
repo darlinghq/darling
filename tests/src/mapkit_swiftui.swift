@@ -139,7 +139,7 @@ var windows: [NSWindow] = []
 		guard map.overlays.count == 2, let line = map.renderer(for: map.overlays[0]) as? MKPolylineRenderer else { return false }
 		return map.overlays[1] is MKCircle && line.lineWidth == 3 && isRegion(map, 10.5456, 20.477, 1.4513, 0.03)
 	}
-	let gradient = LinearGradient(colors: [.red, .blue], startPoint: .top, endPoint: .bottom)
+	let gradient = LinearGradient(gradient: Gradient(colors: [.red, .blue]), startPoint: .top, endPoint: .bottom)
 	cases.add("gradients", Map { Marker("abc", coordinate: one).tint(gradient); Marker("abc", coordinate: two).tint(Color.red.gradient) }) { map in
 		map.annotations.count == 2 && map.annotations.allSatisfy {
 			guard let color = (map.view(for: $0) as? MKMarkerAnnotationView)?.markerTintColor?.usingColorSpace(.sRGB) else { return false }

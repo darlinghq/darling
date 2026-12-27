@@ -314,7 +314,7 @@ final class MapCoordinator: NSObject, @preconcurrency MKMapViewDelegate {
 			let hosted = view.subviews.first as? UIImageView ?? UIImageView()
 			let renderer = ImageRenderer(content: content)
 			renderer.scale = max(1, environment.displayScale)
-			let picture = renderer.cgImage.map { UIImage(cgImage: $0, scale: renderer.scale, orientation: .up) }
+			let picture = renderer.cgImage.flatMap { UIImage(cgImage: $0, scale: renderer.scale, orientation: .up) }
 			hosted.image = picture
 			size = picture?.size ?? .zero
 		#else
