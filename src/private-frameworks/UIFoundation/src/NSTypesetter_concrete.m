@@ -1067,7 +1067,9 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
 #if DEBUG_GETLINEFRAGMENTRECT
                 NSLog(@"setting fragment rect");
 #endif
-                [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLineFragmentRect: usedRect
+                // Every part of a line is as high as the line, with its spacing.
+                NSRect fragmentRect = NSMakeRect(usedRect.origin.x, finalY, usedRect.size.width, totalH);
+                [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLineFragmentRect: fragmentRect
                                       forGlyphRange: range
                                            usedRect: usedRect];
             } else {
