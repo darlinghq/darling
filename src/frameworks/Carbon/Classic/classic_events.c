@@ -12,6 +12,15 @@
 #include "classic_internal.h"
 #include "emu_m68k.h"
 
+/* The event-only host tests do not link the Device Manager. A full launch supplies these hooks. */
+extern int16_t classic_desk_open(const uint8_t *name) __attribute__((weak));
+extern void classic_desk_close(int16_t ref_num) __attribute__((weak));
+extern uint8_t classic_desk_event(void *event) __attribute__((weak));
+extern void classic_desk_click(void *event, void *window) __attribute__((weak));
+extern void classic_desk_task(void) __attribute__((weak));
+extern void classic_desk_menu(int32_t selection) __attribute__((weak));
+extern uint8_t classic_desk_edit(int16_t command) __attribute__((weak));
+
 #ifdef CLASSIC_LATE_BIND
 /* LaunchCFMApp links no framework: Darling's functions are found by name when first called (classic_late.h). */
 #include "classic_late.h"
@@ -189,26 +198,42 @@ void ClassicGetKeys(void *keys)
 void ClassicSystemTask(void)
 {
 	poll();
+	if (classic_desk_task != NULL)
+		classic_desk_task();
 }
 
 void ClassicSystemClick(void *event, void *window)
 {
-	(void)event;
-	(void)window;
+	if (classic_desk_click != NULL)
+		classic_desk_click(event, window);
 }
 
 uint8_t ClassicSystemEdit(int16_t command)
 {
-	(void)command;
-	return 0;
+	return classic_desk_edit != NULL ? classic_desk_edit(command) : 0;
 }
 
-/* Inside Macintosh Volume I, Desk Manager: OpenDeskAcc answers the reference number of the accessory's driver, or 0 when the
-   accessory cannot be opened. Darling has no desk accessories, so no name can be opened. */
+/* Inside Macintosh Volume I, Desk Manager: OpenDeskAcc answers the reference number of the accessory's driver, or 0 when it cannot open. */
 int16_t ClassicOpenDeskAcc(const void *name)
 {
-	(void)name;
-	return 0;
+	return classic_desk_open != NULL ? classic_desk_open(name) : 0;
+}
+
+void ClassicCloseDeskAcc(int16_t ref_num)
+{
+	if (classic_desk_close != NULL)
+		classic_desk_close(ref_num);
+}
+
+uint8_t ClassicSystemEvent(void *event)
+{
+	return classic_desk_event != NULL ? classic_desk_event(event) : 0;
+}
+
+void ClassicSystemMenu(int32_t selection)
+{
+	if (classic_desk_menu != NULL)
+		classic_desk_menu(selection);
 }
 
 /* Toolbox Essentials 2-103 to 2-105: only the kinds of the Operating System queue can be posted, and only those the system event
