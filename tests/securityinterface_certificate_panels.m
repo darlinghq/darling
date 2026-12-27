@@ -1,5 +1,6 @@
 // SFCertificateView, SFCertificatePanel and SFCertificateTrustPanel: defaults, content, and the answer of each way to leave a panel.
 // clang -framework AppKit -framework Security -framework SecurityInterface securityinterface_certificate_panels.m
+// With the argument "save" it also changes the trust settings of its own certificate for the current user, and removes them again.
 #import <AppKit/AppKit.h>
 #import <Security/Security.h>
 #import <SecurityInterface/SFCertificatePanel.h>
@@ -367,7 +368,104 @@ static void testSheets(void)
     [window release];
 }
 
-int main(void)
+static BOOL trusted(void)
+{
+    SecTrustRef trust = newTrust();
+    BOOL result = SecTrustEvaluateWithError(trust, NULL);
+    CFRelease(trust);
+    return result;
+}
+
+static NSArray *settingsOf(SecCertificateRef which)
+{
+    CFArrayRef settings = NULL;
+    SecTrustSettingsCopyTrustSettings(which, kSecTrustSettingsDomainUser, &settings);
+    return [(NSArray *)settings autorelease];
+}
+
+// Chooses an entry of the trust menu the way a user does: 0 as before, 1 always, 2 never.
+static void choose(NSView *view, NSInteger entry)
+{
+    NSMutableArray *menus = [NSMutableArray array];
+    collect(view, [NSPopUpButton class], menus);
+    holds("one trust menu", [menus count] == 1);
+    [[[menus firstObject] menu] performActionForItemAtIndex:entry];
+}
+
+// A trust panel for a host. The user makes a choice for the leaf and for the root, and leaves with the button.
+static NSInteger chooseInPanel(NSInteger forLeaf, NSInteger forRoot, NSString *button)
+{
+    id policy = [(id)SecPolicyCreateSSL(true, CFSTR("leaf.example")) autorelease];
+    SecTrustRef trust = NULL;
+    SecTrustCreateWithCertificates((CFArrayRef)@[(id)leaf, (id)root], policy, &trust);
+    SFCertificateTrustPanel *panel = [[[SFCertificateTrustPanel alloc] init] autorelease];
+    [panel setDefaultButtonTitle:@"our default"];
+    [panel setAlternateButtonTitle:@"our other"];
+    [[panel certificateView] setPoliciesDisclosed:YES];
+    onceModal(^(NSWindow *window) {
+        choose([panel certificateView], forLeaf);
+        [buttonIn(window, @"Show certificates") performClick:nil];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+            [[viewsIn(window, [NSTableView class]) firstObject] selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
+            holds("the root is shown", CFEqual([[panel certificateView] certificate], root));
+            choose([panel certificateView], forRoot);
+            holds("nothing saved before the answer", settingsOf(root) == nil || forRoot == 0);
+            [buttonIn(window, button) performClick:nil];
+        });
+    });
+    NSInteger code = [panel runModalForTrust:trust message:@"our message"];
+    session++;
+    CFRelease(trust);
+    return code;
+}
+
+static BOOL isForHostOnly(NSArray *settings, SecTrustSettingsResult result)
+{
+    NSDictionary *setting = [settings firstObject];
+    return [settings count] == 1 && [setting objectForKey:(id)kSecTrustSettingsPolicy] != nil && [[setting objectForKey:(id)kSecTrustSettingsPolicyString] isEqual:@"leaf.example"]
+        && [[setting objectForKey:(id)kSecTrustSettingsResult] unsignedIntValue] == result;
+}
+
+static void testSaving(void)
+{
+    if (settingsOf(leaf) != nil || settingsOf(root) != nil) {
+        printf("SKIP save: there are trust settings already\n");
+        return;
+    }
+    SFCertificateView *view = [[[SFCertificateView alloc] initWithFrame:NSMakeRect(0, 0, 400, 300)] autorelease];
+    [view setCertificate:leaf];
+    [view setEditableTrust:YES];
+    [view setPoliciesDisclosed:YES];
+    holds("not trusted before", !trusted());
+    choose(view, 1);
+    holds("not saved yet", settingsOf(leaf) == nil);
+    [view saveTrustSettings];
+    holds("always trusted", trusted());
+    holds("for the policy of the view only", [[settingsOf(leaf) firstObject] objectForKey:(id)kSecTrustSettingsPolicy] != nil);
+    choose(view, 2);
+    [view saveTrustSettings];
+    holds("never trusted", !trusted() && [settingsOf(leaf) count] == 1);
+    choose(view, 0);
+    [view saveTrustSettings];
+    holds("as before", !trusted() && settingsOf(leaf) == nil);
+
+    holds("refused", chooseInPanel(1, 1, @"our other") == NSModalResponseCancel);
+    holds("nothing saved when refused", settingsOf(leaf) == nil && settingsOf(root) == nil);
+    holds("accepted", chooseInPanel(2, 1, @"our default") == NSModalResponseOK);
+    holds("leaf never trusted for the host", isForHostOnly(settingsOf(leaf), kSecTrustSettingsResultDeny));
+    holds("root trusted for the host", isForHostOnly(settingsOf(root), kSecTrustSettingsResultTrustRoot));
+    [view setCertificate:root];
+    choose(view, 2);
+    [view saveTrustSettings];
+    holds("other settings are kept", [settingsOf(root) count] == 2);
+    choose(view, 0);
+    [view saveTrustSettings];
+    holds("only the setting for the host is left", isForHostOnly(settingsOf(root), kSecTrustSettingsResultTrustRoot));
+    chooseInPanel(0, 0, @"our default");
+    holds("all removed", settingsOf(leaf) == nil && settingsOf(root) == nil);
+}
+
+int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0);
     @autoreleasepool {
@@ -383,6 +481,8 @@ int main(void)
             testContent();
             testHelp();
             testSheets();
+            if (argc > 1 && strcmp(argv[1], "save") == 0)
+                testSaving();
         }
     }
     printf(failures ? "FAIL %d\n" : "PASS\n", failures);
