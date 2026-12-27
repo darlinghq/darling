@@ -9,8 +9,20 @@
 #import <Foundation/Foundation.h>
 #import <PDFKit/PDFKit.h>
 #include <math.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
+
+extern char **environ;
+
+// Darling's NSScrollView, through which the user's scrolls go: a rename there has to fail here.
+@interface NSScrollView (DarlingUserScrolls)
+- (void)_motionMoveTo:(NSPoint)origin;
+- (void)_verticalScroll:(NSScroller *)scroller;
+- (void)_horizontalScroll:(NSScroller *)scroller;
+@end
 
 static int g_failures = 0;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL line %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
@@ -198,13 +210,100 @@ static void released(void)
         CHECK(deallocated == 0);
     }
     CHECK(deallocated == 1);
+
+    // the same from within a wheel step
+    @autoreleasepool {
+        view = [[CountedPDFView alloc] initWithFrame:NSMakeRect(0, 0, 500, 600)];
+        [view setDocument:document];
+        id observer = [[NSNotificationCenter defaultCenter]
+            addObserverForName:PDFViewPageChangedNotification object:view queue:nil
+                    usingBlock:^(NSNotification *note) { [[note object] release]; }];
+        wheel(-90);
+        [[NSNotificationCenter defaultCenter] removeObserver:observer];
+        CHECK(deallocated == 1);
+    }
+    CHECK(deallocated == 2);
+}
+
+// The other ways of the user's scrolls, called as the scroll view's own code calls them.
+static void hooks(void)
+{
+    document = fivePages();
+    view = [[PDFView alloc] initWithFrame:NSMakeRect(0, 0, 500, 900)];
+    [view setDocument:document];
+    legacyScrollers();
+    [scroller() _motionMoveTo:NSMakePoint(0, 300)];
+    CHECK(current() == 2);
+    [view goToPage:[document pageAtIndex:0]];
+    // half way down: what is visible starts 324 points above the end
+    [[scroller() verticalScroller] setDoubleValue:0.5];
+    [scroller() _verticalScroll:[scroller() verticalScroller]];
+    CHECK(current() == 2);
+    // across only, after a scroll by code that left another page under the centre
+    [view goToPage:[document pageAtIndex:0]];
+    [view setScaleFactor:4.0];
+    scrollTo(1000);
+    CHECK(current() == 0);
+    [[scroller() horizontalScroller] setDoubleValue:1.0];
+    [scroller() _horizontalScroll:[scroller() horizontalScroller]];
+    CHECK(current() == 1);
+    [view release];
+}
+
+static void spin(void)
+{
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:1.0]];
+}
+
+// With smooth scrolling, which a process reads once: run by the test as a second process.
+static void smooth(void)
+{
+    document = fivePages();
+    NSRect frame = NSMakeRect(0, 0, 500, 600);
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:frame styleMask:NSWindowStyleMaskTitled
+                                                     backing:NSBackingStoreBuffered defer:YES];
+    view = [[PDFView alloc] initWithFrame:frame];
+    [[window contentView] addSubview:view];
+    [view setDocument:document];
+    legacyScrollers();
+    id observer = [[NSNotificationCenter defaultCenter] addObserverForName:PDFViewPageChangedNotification object:view
+                                                                     queue:nil usingBlock:^(NSNotification *note) { pageNotes++; }];
+    // a wheel notch eases: nothing turns until something has moved
+    [scroller() setVerticalLineScroll:10];
+    CGEventRef notch = CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitLine, 1, -1);
+    [scroller() scrollWheel:[NSEvent eventWithCGEvent:notch]];
+    CFRelease(notch);
+    CHECK(current() == 0 && pageNotes == 0);
+    spin();
+    CHECK(current() == 1 && pageNotes == 1);
+    // a touchpad step moves at once, and tells once
+    [view goToPage:[document pageAtIndex:0]];
+    pageNotes = 0;
+    wheel(-20);
+    CHECK(current() == 1 && pageNotes == 1);
+    // a finger that rests moves nothing, so it turns nothing
+    scrollTo(300);
+    pageNotes = 0;
+    wheel(0);
+    spin();
+    CHECK(current() == 1 && pageNotes == 0);
+    [[NSNotificationCenter defaultCenter] removeObserver:observer];
+    [view release];
+    [window release];
 }
 
 #define NOTES(pages, visibles) do { CHECK(pageNotes == (pages)); CHECK(visibleNotes == (visibles)); \
     pageNotes = visibleNotes = 0; } while (0)
 
-int main(void)
+int main(int argc, char **argv)
 {
+    if (argc > 1 && strcmp(argv[1], "smooth") == 0) {
+        @autoreleasepool {
+            [NSApplication sharedApplication];
+            smooth();
+        }
+        return g_failures > 0 ? 1 : 0;
+    }
     // a wheel event scrolls at once instead of over some frames
     setenv("DARLING_APPKIT_SMOOTH_SCROLL", "0", 1);
     @autoreleasepool {
@@ -367,7 +466,15 @@ int main(void)
         [center removeObserver:visibleObserver];
         [view release];
         measured();
+        hooks();
         released();
+
+        setenv("DARLING_APPKIT_SMOOTH_SCROLL", "1", 1);
+        char *arguments[] = {argv[0], "smooth", NULL};
+        pid_t child = 0;
+        int status = 0;
+        CHECK(posix_spawn(&child, argv[0], NULL, NULL, arguments, environ) == 0 && waitpid(child, &status, 0) == child &&
+              WIFEXITED(status) && WEXITSTATUS(status) == 0);
     }
 
     if (g_failures > 0) {
