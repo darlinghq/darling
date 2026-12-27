@@ -49,5 +49,15 @@
 # Known issues: libSystem additions for objc4 (`libsystem/libsystem_objcsup.c`, `libsystem_mach.c`)
 
 - `thread_get_state` takes every arm64 flavor (the reply buffer holds the largest, ARM_NEON_STATE64 at 132 words); a too-small `*count` gets the kernel's KERN_INVALID_ARGUMENT. In the launcher's fallback mode `task_threads`, `thread_get_state` and the port-member calls return KERN_FAILURE, because the host `mach_msg` cannot reach kernel objects.
+- `pthread_getname_np` with a zero size returns ERANGE (34) where macOS returns 0, and `backtrace` with a negative size returns 0 where macOS still
+  writes frames.
 - `vm_remap` always returns KERN_FAILURE. `abort_with_reason` and `abort_with_payload` print the reason and abort; there is no crash reporter.
 - `backtrace` stops at a null, misaligned or non-ascending frame pointer, or one at or above the thread's stack top; code built without frame pointers ends the walk early.
+
+# Known issues: existing Darling code that will need a change on macOS hosts
+
+- `src/frameworks/WebKit/Runner/WKRHostedView.m:256-265` shares its two frame buffers with `mach_make_memory_entry_64` over one plain
+  `vm_allocate` region and never compares the returned entry size with the one it asked for. On XNU an entry made this way can come back
+  only 128 MiB long and still report success, so a surface above about 16.7 million pixels (a 6K window; a 5K one fits) would be cut
+  short. Not reproduced here: the code runs only on Linux Darling today. Fix: create the memory as the entry itself
+  (`MAP_MEM_NAMED_CREATE`), map it, and check the size.

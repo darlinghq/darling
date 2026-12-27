@@ -117,7 +117,7 @@ defaults and the host libSystem are the D0 reference (stdout, stderr and exit st
 ## Stage 6 (threads in the private libSystem, arm64)
 
 What exists: `pthread_create/join/detach/self/equal/exit`, attributes (stack size, detach state), mutexes (normal, errorcheck, recursive), condition variables
-(timed wait added in stage 7 via `ulock_wait2`), `pthread_once`, 64 thread-specific keys with destructors (up to four rounds); per-thread errno, thread-local storage and dlerror buffer; locks for the
+(timed wait added in stage 7 via `ulock_wait2`), `pthread_once`, 128 thread-specific keys (21 of them reserved) with destructors (up to four rounds); per-thread errno, thread-local storage and dlerror buffer; locks for the
 heap, stdio, the exit-handler list and the global dyld lock; a per-call request buffer in `bootstrap_look_up`. Each piece has a script and mutation probes:
 `threads.sh` (thread start, thread table unit), `lock.sh` (locks and the `ulock` constants), `pthread.sh` (POSIX calls against the host, exit, cond, keys),
 `libc_threads.sh` (heap, stdio, errno), `tlv.sh` (thread-local storage, 40 dlopen'ed images with variables tested, alignments of 32 and 4096 tested, 500 threads leave
@@ -168,7 +168,7 @@ the Mach one.
   (mutation `dlclose_unlocked`); the check order (lock, then count) is pinned by `dl_threads closerace`.
 - **`pthread_exit` inside an `atexit` handler on the main thread** ends the process with status 0 and skips the remaining handlers (POSIX leaves it undefined; it does
   not hang).
-- **Limits**: 256 live threads (a static table keyed by `tpidrro_el0`, searched linearly), 64 keys, 4096 images with thread-local variables (`tlv.sh` tests 40). Past them the process stops with a message (or `pthread_key_create` returns EAGAIN).
+- **Limits**: 256 live threads (a static table keyed by `tpidrro_el0`, searched linearly), 128 keys of which 0 and 40-59 are reserved (macOS allows 512), 4096 images with thread-local variables (`tlv.sh` tests 40). Past them the process stops with a message (or `pthread_key_create` returns EAGAIN).
 - **Not provided**: barriers, `pthread_attr_setguardsize`, thread names, cancellation, `pthread_kill`, process-shared mutexes, `fork`
   in a threaded guest, `pthread_exit` on the main thread (its behaviour inside an `atexit` handler is the entry above). `pthread.h` types are our own layouts, not the
   platform ABI. Mutex fairness is not promised.
