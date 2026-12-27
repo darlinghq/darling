@@ -67,6 +67,7 @@ static const NSTimeInterval maximumSecondsOfPage = 10;
     BOOL printing = [NSPrintOperation currentOperation] != nil;
     NSTimeInterval deadline = [[NSProcessInfo processInfo] systemUptime] + maximumSecondsOfPage;
     BOOL late = NO;
+    IMP builtIn = [PDFAnnotation instanceMethodForSelector: @selector(drawWithBox:inContext:)];
     for (PDFAnnotation *annotation in [self annotations]) {
         @autoreleasepool {
             // each appearance has its own limits, so many of them could still hold up the application
@@ -74,6 +75,8 @@ static const NSTimeInterval maximumSecondsOfPage = 10;
                 late = YES;
                 NSLog(@"PDFKit: drawing a page's annotations took too long; the others are left out");
             }
+            if (late && [annotation methodForSelector: @selector(drawWithBox:inContext:)] == builtIn)
+                continue;
             // an override that raises with unmatched saves leaves them, and a surplus restore pops the caller's
             CGContextSaveGState(context);
             @try {
@@ -81,13 +84,11 @@ static const NSTimeInterval maximumSecondsOfPage = 10;
                         && (printing ? [annotation shouldPrint] : [annotation shouldDisplay])) {
                     CGContextClipToRect(context, shown);
                     CGContextConcatCTM(context, turn);
-                    [annotation _setLeftOut: late];
                     [annotation drawWithBox: box inContext: context];
                 }
             } @catch (NSException *exception) {
                 NSLog(@"PDFKit: an annotation not drawn: %@", exception);
             } @finally {
-                [annotation _setLeftOut: NO];
                 CGContextRestoreGState(context);
                 CGContextBeginPath(context);
             }

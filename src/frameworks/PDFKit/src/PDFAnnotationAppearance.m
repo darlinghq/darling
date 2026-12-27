@@ -36,9 +36,8 @@ static BOOL isFiniteRect(CGRect rect)
 }
 
 // Nothing of the rectangle is inside the clip. An empty or infinite clip box says nothing.
-static BOOL isOutsideClip(CGContextRef context, CGRect rect)
+static BOOL isOutsideClip(CGRect clip, CGRect rect)
 {
-    CGRect clip = CGContextGetClipBoundingBox(context);
     return !CGRectIsEmpty(clip) && !CGRectIsInfinite(clip) && !CGRectIntersectsRect(clip, rect);
 }
 
@@ -85,8 +84,8 @@ static void setPaintState(CGContextRef context, CGBlendMode blend)
 }
 
 // The points of a quadrilateral are in the order top left, top right, bottom left, bottom right of its
-// text, as files write them, which is not the order of ISO 32000-1 (GUESS). A highlight is the upright box
-// around them; a line lies along the bottom or through the middle, a fourteenth of the height thick and
+// text, as files write them, or around the outline from the bottom left, the order of ISO 32000-1 (GUESS).
+// A highlight is the upright box around them; a line lies along the bottom or through the middle, a fourteenth of the height thick and
 // at least 1 point (GUESS).
 - (void)_drawMarkup:(NSString *)type inContext:(CGContextRef)context
 {
@@ -99,6 +98,7 @@ static void setPaintState(CGContextRef context, CGBlendMode blend)
     CGContextSetRGBFillColor(context, [color redComponent], [color greenComponent], [color blueComponent],
         [color alphaComponent]);
     NSPoint origin = [self bounds].origin;
+    CGRect clip = CGContextGetClipBoundingBox(context);
     CGContextBeginPath(context);
     for (NSUInteger i = 0; i + 4 <= [points count]; i += 4) {
         CGPoint p[4];
@@ -111,6 +111,11 @@ static void setPaintState(CGContextRef context, CGBlendMode blend)
         if (!finite)
             continue;
         if (!highlight) {
+            // around the outline, the two sides point opposite ways
+            if ((p[1].x - p[0].x) * (p[3].x - p[2].x) + (p[1].y - p[0].y) * (p[3].y - p[2].y) < 0) {
+                CGPoint left = p[0], right = p[1];
+                p[0] = p[3], p[1] = p[2], p[2] = left, p[3] = right;
+            }
             CGFloat dx = p[0].x - p[2].x, dy = p[0].y - p[2].y, height = hypot(dx, dy);
             if (!(height > 0 && isfinite(height)))
                 continue;
@@ -129,7 +134,7 @@ static void setPaintState(CGContextRef context, CGBlendMode blend)
             minY = MIN(minY, p[j].y), maxY = MAX(maxY, p[j].y);
         }
         CGRect box = CGRectMake(minX, minY, maxX - minX, maxY - minY);
-        if (!isFiniteRect(box) || isOutsideClip(context, box))
+        if (!isFiniteRect(box) || isOutsideClip(clip, box))
             continue;
         if (highlight) {
             // all in one path, filled once: where two overlap, the colour is not multiplied twice
@@ -156,7 +161,7 @@ static void setPaintState(CGContextRef context, CGBlendMode blend)
     CGFloat width = MIN([border lineWidth], MIN(NSWidth(bounds), NSHeight(bounds)));
     NSColor *color = [self _drawingColor: [NSColor blackColor]];
     if (!(width > 0 && isFiniteRect(NSRectToCGRect(bounds))) || !color
-            || isOutsideClip(context, NSRectToCGRect(bounds)))
+            || isOutsideClip(CGContextGetClipBoundingBox(context), NSRectToCGRect(bounds)))
         return;
     setPaintState(context, kCGBlendModeNormal);
     CGContextSetRGBStrokeColor(context, [color redComponent], [color greenComponent], [color blueComponent],
@@ -188,7 +193,7 @@ static void setPaintState(CGContextRef context, CGBlendMode blend)
 {
     NSRect bounds = [self bounds];
     // the matrix below fits the form into the bounds, so this is where it would be drawn
-    if (!isFiniteRect(NSRectToCGRect(bounds)) || isOutsideClip(context, NSRectToCGRect(bounds)))
+    if (!isFiniteRect(NSRectToCGRect(bounds)) || isOutsideClip(CGContextGetClipBoundingBox(context), NSRectToCGRect(bounds)))
         return;
     @synchronized (_darlingState->reader) {
         CGPDFDictionaryRef form = CGPDFStreamGetDictionary(_darlingState->appearance);
@@ -218,7 +223,7 @@ static void setPaintState(CGContextRef context, CGBlendMode blend)
 
 - (void)drawWithBox:(PDFDisplayBox)box inContext:(CGContextRef)context
 {
-    if (!context || _darlingState->leftOut)
+    if (!context)
         return;
     PDFPage *page = [self page];
     CGPoint origin = page ? [page boundsForBox: box].origin : CGPointZero;

@@ -239,15 +239,18 @@ static void testMarkups(void)
     BLACK(15, 15); BLACK(30, 15); YELLOW(5, 5); YELLOW(20, 50); WHITE(20, 35); WHITE(50, 15);
 
     // the height 28 makes lines of 2; an empty color is transparent; a highlight without one is yellow
-    page = annotatedPage(@"/Annots [5 0 R 6 0 R 7 0 R 8 0 R]", @"", [NSArray arrayWithObjects:
+    // the last goes around the outline, as ISO 32000-1 has it
+    page = annotatedPage(@"/Annots [5 0 R 6 0 R 7 0 R 8 0 R 9 0 R]", @"", [NSArray arrayWithObjects:
         @"<< /Subtype /Underline /Rect [0 10 30 38] /C [1 0 0] /QuadPoints [0 38 30 38 0 10 30 10] >>",
         @"<< /Subtype /StrikeOut /Rect [40 10 70 38] /C [1 0 0] /QuadPoints [40 38 70 38 40 10 70 10] >>",
         @"<< /Subtype /Highlight /Rect [0 60 30 80] /C [] /QuadPoints [0 80 30 80 0 60 30 60] >>",
-        @"<< /Subtype /Highlight /Rect [40 60 70 80] /QuadPoints [40 80 70 80 40 60 70 60] >>", nil]);
+        @"<< /Subtype /Highlight /Rect [40 60 70 80] /QuadPoints [40 80 70 80 40 60 70 60] >>",
+        @"<< /Subtype /Underline /Rect [75 10 95 38] /C [1 0 0] /QuadPoints [75 10 95 10 95 38 75 38] >>", nil]);
     draw(page, kPDFDisplayBoxMediaBox);
     RED(15, 10); RED(15, 11); WHITE(15, 13); WHITE(15, 24);
     RED(55, 23); RED(55, 24); WHITE(55, 11); WHITE(55, 30);
     WHITE(15, 70); YELLOW(55, 70);
+    RED(77, 10); RED(93, 11); WHITE(85, 13); WHITE(77, 36);
 
     // text that reads upwards has its bottom at the right; quadrilaterals of one highlight that overlap
     // multiply once; the caller's alpha does not fade either

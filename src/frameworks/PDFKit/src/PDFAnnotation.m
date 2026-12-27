@@ -437,11 +437,6 @@ static id deepCopy(id value, NSUInteger depth)
     [super dealloc];
 }
 
-- (void)_setLeftOut:(BOOL)leftOut
-{
-    _darlingState->leftOut = leftOut;
-}
-
 - (PDFPage *)page
 {
     return objc_loadWeak(&_darlingState->page);
