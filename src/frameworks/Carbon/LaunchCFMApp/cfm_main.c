@@ -8,6 +8,7 @@
 #include "cfm_initblock.h"
 #include "cfm_resfork.h"
 #include "cfm_run.h"
+#include "cfm_toolbox.h"
 #include "classic_launch.h"
 
 static int fail(FILE *err, const char *path, const char *what)
@@ -34,6 +35,24 @@ static int imports_carbonlib(const struct cfm_fragment *f)
 		if (pef_loader_library(&f->loader, i, &library) == PEF_OK && !strcmp(library.name, "CarbonLib"))
 			return 1;
 	return 0;
+}
+
+/* A classic program (one that imports InterfaceLib, not CarbonLib) runs in the partition that its 'SIZE' resource -1 asks for */
+static void set_partition(const struct cfm_fragment *f, const struct cfm_host *host)
+{
+	uint8_t **(*get)(uint32_t type, int16_t id);
+	uint8_t **size;
+
+	if (imports_carbonlib(f) || host->find_routine == NULL)
+		return;
+	get = (uint8_t **(*)(uint32_t, int16_t))host->find_routine(host->ctx, "Get1Resource");
+	/* flags (2 bytes), preferred size, minimum size (4 bytes each, big endian) */
+	if (get != NULL && (size = get(0x53495A45 /* 'SIZE' */, -1)) != NULL && *size != NULL) {
+		const uint8_t *s = *size;
+
+		cfm_tb_set_partition((uint32_t)s[2] << 24 | (uint32_t)s[3] << 16 | (uint32_t)s[4] << 8 | s[5],
+			(long (*)(void))host->find_routine(host->ctx, "_MemoryBytesInUse"));
+	}
 }
 
 static int is_pef(const struct cfm_file *file)
@@ -113,6 +132,7 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 		return fail(err, path, "cannot map memory for the fragment initialization block");
 	base = strrchr(path, '/');
 	cfm_init_block_fill(block, block_address, file.address, (uint32_t)file.length, base != NULL ? base + 1 : path);
+	set_partition(&fragment, host);
 	if (!classic_process_lowmem(path, host, app_refnum, err))
 		return 1;
 	classic_process_screen(path, &file, host, imports_carbonlib(&fragment));

@@ -34,6 +34,9 @@
 extern int darling_avformat_available(void);
 extern int darling_avcodec_available(void);
 extern int darling_avutil_available(void);
+extern int darling_avformat_available_for(const char *const *names, size_t count);
+extern int darling_avcodec_available_for(const char *const *names, size_t count);
+extern int darling_avutil_available_for(const char *const *names, size_t count);
 
 #define IO_BUFFER_SIZE 65536
 #define MAX_STREAMS 8
@@ -101,9 +104,31 @@ static void mux_free(AVAWMux *mux)
 	free(mux);
 }
 
+// The host's FFmpeg can lack functions that Darling was built with and nobody calls: then ask for the called ones
+// (see CoreAudio/FFmpegAvailability.h, also for av_log_set_callback).
+// tests/ffmpeg-functions.py compares the lists with the calls.
+static int ffmpeg_available(void)
+{
+	static const char *const format[] = {
+		"av_interleaved_write_frame", "av_write_trailer", "avformat_alloc_output_context2",
+		"avformat_free_context", "avformat_new_stream", "avformat_write_header", "avio_alloc_context",
+		"avio_context_free", "avio_flush",
+	};
+	static const char *const codec[] = {
+		"av_new_packet", "av_packet_alloc", "av_packet_free", "av_packet_rescale_ts",
+	};
+	static const char *const util[] = {
+		"av_channel_layout_default", "av_free", "av_freep", "av_log_set_callback", "av_malloc", "av_mallocz",
+	};
+
+	return (darling_avformat_available() || darling_avformat_available_for(format, sizeof(format) / sizeof(*format))) &&
+		(darling_avcodec_available() || darling_avcodec_available_for(codec, sizeof(codec) / sizeof(*codec))) &&
+		(darling_avutil_available() || darling_avutil_available_for(util, sizeof(util) / sizeof(*util)));
+}
+
 AVAWMux *AVAWMuxCreate(const char *path, AVAWMuxFormat format, char *errorOut, size_t errorSize)
 {
-	if (!darling_avformat_available() || !darling_avcodec_available() || !darling_avutil_available()) {
+	if (!ffmpeg_available()) {
 		set_error(errorOut, errorSize, "the host FFmpeg libraries are not available");
 		return NULL;
 	}
