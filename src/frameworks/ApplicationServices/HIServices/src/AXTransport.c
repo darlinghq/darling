@@ -445,20 +445,250 @@ Boolean AXServerGetToken(AXUIElementRef element, AXServerToken *token)
 
 // --- The client ---
 
+// QUIRK: a request to a process that does not answer fails after 1.5 seconds if no timeout was set.
+// The default is not documented. Evidence: black-box observation on macOS 26.7.3 (tier 2), requests to a stopped process.
+// Test: accessibility_requests, "a stopped process"
+static const double kDefaultTimeout = 1.5;
+
+// The port of a process that answers requests
+typedef struct {
+	mach_port_t port;
+	UInt32 pidVersion;
+	int users; // the table is one
+} Server;
+
+static pthread_mutex_t serversLock = PTHREAD_MUTEX_INITIALIZER;
+static CFMutableDictionaryRef servers; // by process ID
+
+// With the lock
+static void releaseServer(Server *server)
+{
+	if (server != NULL && --server->users == 0) {
+		mach_port_deallocate(mach_task_self(), server->port);
+		free(server);
+	}
+}
+
+// NULL if the process does not answer requests. known: one that was found before will do.
+static Server *copyServer(pid_t pid, Boolean known, uint64_t deadline)
+{
+	const void *key = (const void *) (intptr_t) pid;
+	Server *server = NULL;
+	mach_port_t port;
+	UInt32 pidVersion;
+
+	if (known) {
+		pthread_mutex_lock(&serversLock);
+		if (servers != NULL && (server = (Server *) CFDictionaryGetValue(servers, key)) != NULL)
+			server->users++;
+		pthread_mutex_unlock(&serversLock);
+		if (server != NULL)
+			return server;
+	}
+	if (_LSCopyAccessibilityPort(pid, timeLeft(deadline) / 1000.0, &port, &pidVersion) == noErr) {
+		server = malloc(sizeof *server);
+		*server = (Server) { port, pidVersion, 2 };
+	}
+	pthread_mutex_lock(&serversLock);
+	if (servers == NULL)
+		servers = CFDictionaryCreateMutable(NULL, 0, NULL, NULL);
+	releaseServer((Server *) CFDictionaryGetValue(servers, key));
+	if (server != NULL)
+		CFDictionarySetValue(servers, key, server);
+	else
+		CFDictionaryRemoveValue(servers, key);
+	pthread_mutex_unlock(&serversLock);
+	return server;
+}
+
+// The next request looks the port up again. The process may have another port by now, or have ended and left this one to a
+// process that keeps it.
+static void forgetServer(pid_t pid, Server *server)
+{
+	const void *key = (const void *) (intptr_t) pid;
+	pthread_mutex_lock(&serversLock);
+	if (CFDictionaryGetValue(servers, key) == server) {
+		CFDictionaryRemoveValue(servers, key);
+		releaseServer(server);
+	}
+	pthread_mutex_unlock(&serversLock);
+}
+
+static Boolean isResult(AXOperation operation, CFTypeRef argument, CFTypeRef result)
+{
+	CFIndex count;
+	switch (operation) {
+		case kAXOperationAttributeNames:
+		case kAXOperationParameterizedNames:
+		case kAXOperationActionNames:
+			if (!isType(result, CFArrayGetTypeID()))
+				return false;
+			for (CFIndex i = 0; i < CFArrayGetCount(result); i++)
+				if (!isType(CFArrayGetValueAtIndex(result, i), CFStringGetTypeID()))
+					return false;
+			return true;
+		case kAXOperationAttributeValues:
+			return isType(result, CFArrayGetTypeID());
+		case kAXOperationMultipleValues:
+		case kAXOperationMultipleValuesStopOnError:
+			return isType(result, CFArrayGetTypeID()) && CFArrayGetCount(result) == CFArrayGetCount(argument);
+		case kAXOperationAttributeValueCount:
+			return isType(result, CFNumberGetTypeID()) && !CFNumberIsFloatType(result) &&
+				CFNumberGetValue(result, kCFNumberCFIndexType, &count) && count >= 0;
+		case kAXOperationIsSettable:
+			return isType(result, CFBooleanGetTypeID());
+		case kAXOperationActionDescription:
+			return isType(result, CFStringGetTypeID());
+		case kAXOperationElementAtPosition:
+			return isType(result, AXUIElementGetTypeID());
+		case kAXOperationSetValue:
+		case kAXOperationPerformAction:
+			return result == kCFNull;
+		default:
+			return true;
+	}
+}
+
+// *answered: the process that was asked has sent this, whatever it says
+static AXError readReply(const mach_msg_header_t *header, const Server *server, pid_t pid, AXOperation operation,
+	CFTypeRef argument, CFTypeRef *result, Boolean *answered)
+{
+	const mach_msg_audit_trailer_t *trailer =
+		(const mach_msg_audit_trailer_t *) ((const UInt8 *) header + round_msg(header->msgh_size));
+	AXReader reader = { NULL, NULL, pid, server->pidVersion };
+	UInt32 code;
+	uint64_t token;
+
+	// The process that got the request could have passed on the right for the reply
+	if (trailer->msgh_trailer_size < sizeof *trailer || (pid_t) trailer->msgh_audit.val[5] != pid ||
+			trailer->msgh_audit.val[7] != server->pidVersion ||
+			!parseMessage(header, kAXMessageReply, &reader, &code, &token))
+		return kAXErrorCannotComplete;
+	*answered = true;
+	const AXError error = (AXError) code;
+	if (error != kAXErrorSuccess)
+		return error <= kAXErrorFailure && error >= kAXErrorNotEnoughPrecision ? error : kAXErrorCannotComplete;
+
+	CFTypeRef value = axReadValue(&reader);
+	if (value == NULL)
+		return kAXErrorCannotComplete;
+	if (reader.next != reader.end || !isResult(operation, argument, value)) {
+		CFRelease(value);
+		return kAXErrorCannotComplete;
+	}
+	if (operation == kAXOperationSetValue || operation == kAXOperationPerformAction) {
+		CFRelease(value);
+		value = NULL;
+	}
+	*result = value;
+	return kAXErrorSuccess;
+}
+
+// A reply port is used again only after its message has arrived. Otherwise it is destroyed: a late reply cannot be taken
+// for that to another request then, and the process sees that the request has been given up.
+static mach_port_t spareReplyPort; // with serversLock
+
+static mach_port_t takeReplyPort(void)
+{
+	pthread_mutex_lock(&serversLock);
+	mach_port_t port = spareReplyPort;
+	spareReplyPort = MACH_PORT_NULL;
+	pthread_mutex_unlock(&serversLock);
+	if (port == MACH_PORT_NULL && mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &port) != KERN_SUCCESS)
+		return MACH_PORT_NULL;
+	return port;
+}
+
+static void giveReplyPort(mach_port_t port, Boolean clean)
+{
+	if (clean) {
+		pthread_mutex_lock(&serversLock);
+		const mach_port_t other = spareReplyPort;
+		spareReplyPort = port;
+		pthread_mutex_unlock(&serversLock);
+		port = other;
+	}
+	if (port != MACH_PORT_NULL)
+		mach_port_mod_refs(mach_task_self(), port, MACH_PORT_RIGHT_RECEIVE, -1);
+}
+
+// Waits for the reply
+static AXError receiveReply(mach_port_t replyPort, uint64_t deadline, const Server *server, pid_t pid,
+	AXOperation operation, CFTypeRef argument, CFTypeRef *result, Boolean *arrived, Boolean *answered)
+{
+	MessageBuffer buffer;
+	mach_msg_header_t *message = receiveMessage(replyPort, deadline, &buffer);
+	if (message == NULL)
+		return kAXErrorCannotComplete;
+	*arrived = true;
+	// If the process ends, this is the notification that the right for the reply is gone
+	const AXError error = readReply(message, server, pid, operation, argument, result, answered);
+	mach_msg_destroy(message);
+	if (message != &buffer.header)
+		free(message);
+	return error;
+}
+
 AXError axRequest(AXUIElementRef element, AXOperation operation, CFStringRef name, CFTypeRef argument, CFTypeRef *result)
 {
-	AXServerToken token;
 	*result = NULL;
 	if (CFGetTypeID(element) != AXUIElementGetTypeID() || (!element->systemWide && element->pid <= 0))
 		return kAXErrorInvalidUIElement;
-	// Nothing is sent to other processes yet
-	if (element->systemWide || element->pid != getpid())
+	const pid_t pid = element->pid;
+	if (element->systemWide)
 		return kAXErrorCannotComplete;
-	if (serverCallbacks == NULL)
-		return kAXErrorNotImplemented;
-	// QUIRK: a request to the own process is answered on the thread that makes it, even if the main thread is busy.
-	// Not documented. Evidence: black-box observation on macOS 26.7.3 (tier 2).
-	// Test: accessibility_server, "the own process on another thread"
-	return AXServerGetToken(element, &token) ? perform(operation, token, name, argument, result) :
-		kAXErrorInvalidUIElement;
+	if (pid == getpid()) {
+		AXServerToken token;
+		if (serverCallbacks == NULL)
+			return kAXErrorNotImplemented;
+		// QUIRK: a request to the own process is answered on the thread that makes it, even if the main thread is busy.
+		// Not documented. Evidence: black-box observation on macOS 26.7.3 (tier 2).
+		// Test: accessibility_server, "the own process on another thread"
+		return AXServerGetToken(element, &token) ? perform(operation, token, name, argument, result) :
+			kAXErrorInvalidUIElement;
+	}
+
+	const double timeout = element->timeout > 0 ? element->timeout : axGlobalTimeout > 0 ? axGlobalTimeout : kDefaultTimeout;
+	const uint64_t deadline = now() + (uint64_t) ((timeout < INT32_MAX / 1000 ? timeout : INT32_MAX / 1000) * 1e9);
+	AXError error = kAXErrorCannotComplete;
+	// The second time the port is looked up again: the process can have ended, and another one have its ID
+	for (int attempt = 0; attempt < 2; attempt++) {
+		Server *server = copyServer(pid, attempt == 0, deadline);
+		if (server == NULL)
+			return kAXErrorCannotComplete;
+		mach_msg_return_t status = MACH_SEND_INVALID_DEST;
+		if (element->token != 0 && element->pidVersion != server->pidVersion) {
+			error = kAXErrorInvalidUIElement;
+		} else {
+			AXWriter writer = { NULL, 0, 0, pid, server->pidVersion };
+			mach_port_t replyPort = MACH_PORT_NULL;
+			Boolean arrived = false, answered = false;
+			error = beginMessage(&writer) ? axWriteValue(&writer, name) : kAXErrorFailure;
+			if (error == kAXErrorSuccess)
+				error = axWriteValue(&writer, argument);
+			if (error == kAXErrorSuccess) {
+				error = kAXErrorCannotComplete;
+				if ((replyPort = takeReplyPort()) != MACH_PORT_NULL)
+					status = sendMessage(&writer, kAXMessageRequest, operation, element->token, server->port,
+						MACH_MSG_TYPE_COPY_SEND, replyPort, timeLeft(deadline));
+				else
+					status = KERN_RESOURCE_SHORTAGE;
+			} else {
+				status = KERN_INVALID_ARGUMENT;
+			}
+			free(writer.bytes);
+			if (status == MACH_MSG_SUCCESS)
+				error = receiveReply(replyPort, deadline, server, pid, operation, argument, result, &arrived, &answered);
+			if (replyPort != MACH_PORT_NULL)
+				giveReplyPort(replyPort, arrived);
+			if (!answered)
+				forgetServer(pid, server);
+		}
+		pthread_mutex_lock(&serversLock);
+		releaseServer(server);
+		pthread_mutex_unlock(&serversLock);
+		if (status != MACH_SEND_INVALID_DEST)
+			break;
+	}
+	return error;
 }

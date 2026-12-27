@@ -95,6 +95,9 @@ darling_guest_test(carbon_wait_for_new_event LIBRARIES Carbon)
 # HIServices: a process that answers accessibility requests
 darling_guest_test(accessibility_server LIBRARIES ApplicationServices CoreServices CoreFoundation)
 
+# HIServices: accessibility requests to other processes
+darling_guest_test(accessibility_requests LIBRARIES ApplicationServices CoreServices CoreFoundation)
+
 # HIToolbox: a window has at most one activate event waiting for the program
 darling_guest_test(classic_activate_events DISPLAY ARCHS i386 LIBRARIES Carbon)
 
