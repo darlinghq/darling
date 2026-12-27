@@ -1617,6 +1617,7 @@ long darling_emu_arm64_aot_translate(darling_emu_arm64* cpu, const darling_emu_a
 	region->blocks = static_cast<uint64_t>(translated);
 	region->file_size = 0;
 	long result = -1;
+	int error = 0;
 	if (!failed && translated) {
 		aot_file_header header{};
 		std::memcpy(header.magic, aot_magic, sizeof(header.magic));
@@ -1636,7 +1637,10 @@ long darling_emu_arm64_aot_translate(darling_emu_arm64* cpu, const darling_emu_a
 		const std::string temporary = path + ".tmp." + std::to_string(getpid());
 		const int fd = open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0644);
 		FILE* file = fd >= 0 ? fdopen(fd, "wb") : nullptr;
+		result = -2;
+		error = errno;
 		if (file) {
+			errno = 0;
 			static const char zeros[aot_region_offset] = {};
 			bool ok = std::fwrite(&header, sizeof(header), 1, file) == 1 &&
 				std::fwrite(zeros, 1, aot_region_offset - sizeof(header), file) == aot_region_offset - sizeof(header);
@@ -1647,6 +1651,7 @@ long darling_emu_arm64_aot_translate(darling_emu_arm64* cpu, const darling_emu_a
 				region->file_size = aot_region_offset + written;
 				result = translated;
 			} else {
+				error = errno ? errno : EIO;
 				unlink(temporary.c_str());
 			}
 		} else if (fd >= 0) {
@@ -1655,6 +1660,8 @@ long darling_emu_arm64_aot_translate(darling_emu_arm64* cpu, const darling_emu_a
 		}
 	}
 	A64::Jit::EndImageRegion(*process.code);
+	if (result == -2)
+		errno = error;
 	return result;
 }
 
