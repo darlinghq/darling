@@ -2891,6 +2891,7 @@ if (TARGET harfbuzz_darling)
 			"/Volumes/SystemRoot${harfbuzz_data}" ${harfbuzz_cases})
 		set_tests_properties(harfbuzz_shape_ppc PROPERTIES TIMEOUT 600)
 	endif()
+endif()
 
 # EmailFoundation minimal stub (LP64-only)
 if (TARGET EmailFoundation AND DARLING_ARCHS_64BIT)
