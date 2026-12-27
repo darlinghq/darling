@@ -232,10 +232,10 @@ static long mouseMotion(const struct ISpElement *e, const struct ISpInput *in)
 		return (long) in->dx * 65536 / MOUSE_COUNTS_PER_INCH;
 	if (e->label == kISpElementLabel_Delta_Y || e->label == kISpElementLabel_Delta_Cursor_Y)
 		/* QUIRK: a Y delta is positive away from the user (up), against the screen's direction. Neither Apple's Game Sprockets Guide
-		   nor the MacTech article gives a sign. Evidence: two independent programs written for Mac OS InputSprocket agree (one
-		   turns the value's sign round for its screen direction, the other moves its own cursor by it as up); an inference about
-		   InputSprocket from its users. Absolute axis elements are left as they were: nothing states or shows their direction.
-		   Test: tests/ppc-inputsprocket/bindings.c */
+		   nor the MacTech article gives a sign. Evidence: two independent programs written for Mac OS InputSprocket agree (the
+		   published driver of one turns the value's sign round for its screen direction; the default, not inverted mouse look of the
+		   other follows the mouse only with this sign); an inference about InputSprocket from its users. Absolute axis elements are
+		   left as they were: nothing states or shows their direction. Test: tests/ppc-inputsprocket/bindings.c */
 		return -(long) in->dy * 65536 / MOUSE_COUNTS_PER_INCH;
 	return 0;
 }
