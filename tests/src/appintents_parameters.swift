@@ -21,6 +21,9 @@ struct Page: AppEntity {
 	@Property(title: "Name") var name: String
 	@Property(title: "Rotation") var rotation: Rotation?
 	@Property() var number: Int
+	@Property(title: "Made") var made: Date
+	@Property(title: "Text") var text: AttributedString
+	@Property(title: "Scan") var scan: IntentFile?
 	var displayRepresentation: DisplayRepresentation { "A page" }
 	init(id: Int, name: String) {
 		self.id = id
@@ -85,6 +88,44 @@ struct Tag: AppIntent {
 	func perform() async throws -> some IntentResult { .result() }
 }
 
+struct Open: AppIntent {
+	static var title: LocalizedStringResource = "Open"
+	@Parameter(title: "Link", default: URL(string: "https://example.com/")) var link: URL?
+	@Parameter(title: "Text", description: "With its style.") var text: AttributedString?
+	@Parameter(title: "Page", query: PageQuery()) var page: Page?
+
+	func perform() async throws -> some IntentResult { .result() }
+}
+
+struct Turn: AppIntent {
+	static var title: LocalizedStringResource = "Turn"
+	@Parameter(title: "Rotation", default: .left) var rotation: Rotation
+
+	static var parameterSummary: some ParameterSummary {
+		Switch(\.$rotation) {
+			Case(Rotation.left) { Summary("Turn left, to \(\.$rotation)") }
+			Case([Rotation.right]) { Summary("Turn right, to \(\.$rotation)") }
+			DefaultCase { Summary("Turn") }
+		}
+	}
+
+	func perform() async throws -> some IntentResult { .result() }
+}
+
+struct Flip: AppIntent {
+	static var title: LocalizedStringResource = "Flip"
+	@Parameter(title: "Flips", default: 1) var flips: Int
+
+	static var parameterSummary: some ParameterSummary {
+		Switch(\.$flips) {
+			Case(1) { Summary("Flip once") }
+			DefaultCase { Summary("Flip \(\.$flips) times") }
+		}
+	}
+
+	func perform() async throws -> some IntentResult { .result() }
+}
+
 // Runs a closure when it goes away.
 final class Watcher: @unchecked Sendable {
 	let whenGone: () -> Void
@@ -140,12 +181,28 @@ check(title(page.$name) == "Name", "title of a property")
 page.rotation = .left
 check(page.rotation == .left, "an optional property")
 
+page.made = Date(timeIntervalSince1970: 60)
+page.text = AttributedString("styled")
+check(page.made.timeIntervalSince1970 == 60 && String(page.text.characters) == "styled" && page.scan == nil,
+      "dates, attributed text and files as properties")
+check(title(page.$made) == "Made" && title(page.$text) == "Text" && title(page.$scan) == "Scan", "their titles")
+
+let open = Open()
+check(open.link?.absoluteString == "https://example.com/" && open.$link.defaultValue == open.link, "a URL by default")
+check(open.text == nil && open.page == nil, "no attributed text and no entity yet")
+open.text = AttributedString("a")
+open.page = Page(id: 4, name: "Four")
+check(open.text.map { String($0.characters) } == "a" && open.page?.name == "Four", "values that were set")
+check(title(open.$text) == "Text" && title(open.$page) == "Page", "their titles as parameters")
+
 let tag = Tag()
 check(tag.count == 2 && tag.$count.controlStyle == .field && tag.times == nil, "whole numbers")
 tag.times = 5
 check(tag.times == 5, "an optional whole number")
 
 // The content of a summary cannot be read back: this only checks that the summaries can be built.
+_ = summary(Turn.self)
+_ = summary(Flip.self)
 _ = summary(Rotate.self)
 _ = summary(Annotate.self)
 _ = summary(Tag.self)

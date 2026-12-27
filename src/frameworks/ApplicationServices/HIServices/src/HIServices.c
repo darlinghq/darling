@@ -24,6 +24,7 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <LaunchServices/LaunchServicesPriv.h>
 #include <CoreGraphics/CoreGraphicsPrivate.h>
+#include <CoreGraphics/CGEvent.h>
 
 const CFStringRef kAXUIElementCopyHierarchyArrayAttributesKey = CFSTR("AXCHAA");
 const CFStringRef kAXUIElementCopyHierarchyMaxArrayCountKey = CFSTR("AXCHMAC");
@@ -75,16 +76,17 @@ void* AXAPIEnabled(void)
     return NULL;
 }
 
-void* AXIsProcessTrusted(void)
+// The accessibility right is what lets a program post input to others. There is no right to grant here, so
+// the answer is whether posting works (CGPreflightPostEventAccess), and there is nothing to prompt for.
+Boolean AXIsProcessTrusted(void)
 {
-    if (verbose) puts("STUB: AXIsProcessTrusted called");
-    return NULL;
+    return CGPreflightPostEventAccess();
 }
 
-void* AXIsProcessTrustedWithOptions(void)
+Boolean AXIsProcessTrustedWithOptions(CFDictionaryRef options)
 {
-    if (verbose) puts("STUB: AXIsProcessTrustedWithOptions called");
-    return NULL;
+    (void) options;
+    return CGPreflightPostEventAccess();
 }
 
 AXError AXMakeProcessTrusted(void)
