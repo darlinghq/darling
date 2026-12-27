@@ -49,6 +49,19 @@ static NSString *UNStringForDelivery(NSString *string)
 static xpc_connection_t s_usernoted_conn = NULL;
 static dispatch_once_t s_conn_once;
 
+// Completion handlers run in the background, one at a time, so the main thread may wait for them. Observed on macOS
+// 26.7.3. Test: usernotifications_handler_thread
+static dispatch_queue_t handler_queue(void)
+{
+    static dispatch_queue_t queue;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        queue = dispatch_queue_create("org.darlinghq.UserNotifications.handlers",
+            dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));
+    });
+    return queue;
+}
+
 static NSString *main_bundle_identifier(void)
 {
     return [[NSBundle mainBundle] bundleIdentifier] ?: [[NSProcessInfo processInfo] processName];
@@ -298,7 +311,7 @@ static xpc_connection_t get_usernoted_connection(void)
     xpc_object_t msg = xpc_dictionary_create(NULL, NULL, 0);
     xpc_dictionary_set_string(msg, UN_KEY_OP, UN_OP_REQUEST_AUTH);
 
-    xpc_connection_send_message_with_reply(conn, msg, dispatch_get_main_queue(), ^(xpc_object_t reply) {
+    xpc_connection_send_message_with_reply(conn, msg, handler_queue(), ^(xpc_object_t reply) {
         if (completionHandler) {
             completionHandler(YES, nil);
         }
@@ -315,7 +328,7 @@ static xpc_connection_t get_usernoted_connection(void)
 - (void) getNotificationSettingsWithCompletionHandler: (void (^)(UNNotificationSettings *settings)) completionHandler
 {
     if (completionHandler) {
-        dispatch_async(dispatch_get_main_queue(), ^{
+        dispatch_async(handler_queue(), ^{
             completionHandler([self notificationSettings]);
         });
     }
@@ -326,7 +339,7 @@ static xpc_connection_t get_usernoted_connection(void)
 {
     if (!request) {
         if (completionHandler) {
-            dispatch_async(dispatch_get_main_queue(), ^{
+            dispatch_async(handler_queue(), ^{
                 completionHandler(nil);
             });
         }
@@ -381,7 +394,7 @@ static xpc_connection_t get_usernoted_connection(void)
         /* Category actions & custom dismiss */
         NSSet *cats = nil;
         @synchronized (self) {
-            cats = objc_getAssociatedObject(self, &kCategoriesKey);
+            cats = [[objc_getAssociatedObject(self, &kCategoriesKey) retain] autorelease];
         }
         if (cats && content.categoryIdentifier) {
             for (UNNotificationCategory *cat in cats) {
@@ -425,7 +438,7 @@ static xpc_connection_t get_usernoted_connection(void)
 
     xpc_dictionary_set_bool(msg, UN_KEY_IS_NSUSER, false);
 
-    xpc_connection_send_message_with_reply(conn, msg, dispatch_get_main_queue(), ^(xpc_object_t reply) {
+    xpc_connection_send_message_with_reply(conn, msg, handler_queue(), ^(xpc_object_t reply) {
         if (completionHandler) {
             completionHandler(nil);
         }
@@ -444,7 +457,7 @@ static xpc_connection_t get_usernoted_connection(void)
 
     if (_bundleIdentifier) xpc_dictionary_set_string(msg, UN_KEY_BUNDLE_ID, [_bundleIdentifier UTF8String]);
 
-    xpc_connection_send_message_with_reply(conn, msg, dispatch_get_main_queue(), ^(xpc_object_t reply) {
+    xpc_connection_send_message_with_reply(conn, msg, handler_queue(), ^(xpc_object_t reply) {
         NSMutableArray<UNNotificationRequest *> *results = [NSMutableArray array];
         if (reply && xpc_get_type(reply) == XPC_TYPE_DICTIONARY) {
             xpc_object_t arr = xpc_dictionary_get_value(reply, UN_KEY_PENDING_REQUESTS);
@@ -526,7 +539,7 @@ static xpc_connection_t get_usernoted_connection(void)
 
     if (_bundleIdentifier) xpc_dictionary_set_string(msg, UN_KEY_BUNDLE_ID, [_bundleIdentifier UTF8String]);
 
-    xpc_connection_send_message_with_reply(conn, msg, dispatch_get_main_queue(), ^(xpc_object_t reply) {
+    xpc_connection_send_message_with_reply(conn, msg, handler_queue(), ^(xpc_object_t reply) {
         NSMutableArray<UNNotification *> *results = [NSMutableArray array];
         if (reply && xpc_get_type(reply) == XPC_TYPE_DICTIONARY) {
             xpc_object_t arr = xpc_dictionary_get_value(reply, UN_KEY_DELIVERED_NOTIFICATIONS);
@@ -608,7 +621,7 @@ static xpc_connection_t get_usernoted_connection(void)
         @synchronized (self) {
             snapshot = [objc_getAssociatedObject(self, &kCategoriesKey) copy];
         }
-        dispatch_async(dispatch_get_main_queue(), ^{
+        dispatch_async(handler_queue(), ^{
             completionHandler(snapshot ? snapshot : [NSSet set]);
             [snapshot release];
         });
@@ -621,7 +634,7 @@ static xpc_connection_t get_usernoted_connection(void)
 {
     if (completionHandler) {
         void (^handler)(NSError *) = [completionHandler copy];
-        dispatch_async(dispatch_get_main_queue(), ^{
+        dispatch_async(handler_queue(), ^{
             handler(nil);
             [handler release];
         });
