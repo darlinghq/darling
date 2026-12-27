@@ -14,6 +14,7 @@ add_framework(VoiceMemos
 	VERSION "A"
 
 	SOURCES
+		src/RCTimeRange.m
 		src/VoiceMemos.m
 
 	DEPENDENCIES
