@@ -1208,6 +1208,11 @@ if (TARGET PencilKit)
 	darling_guest_test(pencilkit_textview ARC ARCHS x86_64 arm64 LIBRARIES AppKit)
 endif()
 
+# Private names that the Photos app links, and the parents of the Photos classes
+if (TARGET Photos)
+	darling_guest_test(photos_app_names ARCHS x86_64 LIBRARIES Photos)
+endif()
+
 # The Mac Catalyst ContactsUI is 64-bit only
 if (TARGET ContactsUI_iOSSupport)
 	darling_guest_test(contactsui_catalyst_names ARCHS x86_64)
