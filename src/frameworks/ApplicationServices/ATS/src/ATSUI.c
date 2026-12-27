@@ -1491,11 +1491,13 @@ OSStatus ATSUGetGlyphBounds(ATSUTextLayout iTextLayout, ATSUTextMeasurement iTex
 	if (oActualNumberOfBounds)
 		*oActualNumberOfBounds = 1;
 	if (oGlyphBounds && iMaxNumberOfBounds >= 1) {
-		double bx = UNFIXED(iTextBasePointX), by = UNFIXED(iTextBasePointY);
-		oGlyphBounds[0].upperLeft = (FixedPoint) {FIXED(bx + x0), FIXED(by - ascent)};
-		oGlyphBounds[0].upperRight = (FixedPoint) {FIXED(bx + x1), FIXED(by - ascent)};
-		oGlyphBounds[0].lowerRight = (FixedPoint) {FIXED(bx + x1), FIXED(by + descent)};
-		oGlyphBounds[0].lowerLeft = (FixedPoint) {FIXED(bx + x0), FIXED(by + descent)};
+		// added as fixed-point numbers, so that the box agrees with the caret and with the ascent and descent of the line
+		const Fixed left = iTextBasePointX + FIXED(x0), right = iTextBasePointX + FIXED(x1);
+		const Fixed top = iTextBasePointY - FIXED(ascent), bottom = iTextBasePointY + FIXED(descent);
+		oGlyphBounds[0].upperLeft = (FixedPoint) {left, top};
+		oGlyphBounds[0].upperRight = (FixedPoint) {right, top};
+		oGlyphBounds[0].lowerRight = (FixedPoint) {right, bottom};
+		oGlyphBounds[0].lowerLeft = (FixedPoint) {left, bottom};
 	}
 	return noErr;
 }
