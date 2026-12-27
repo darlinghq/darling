@@ -317,3 +317,14 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
   720f62bddb7226106071d4728c292cb1df519ceb; `c/qrcodegen.c` and `c/qrcodegen.h`, unmodified.
 - Licence: MIT, in the header of both files.
 - Use: compiled into CoreImage for `CIQRCodeGenerator`.
+
+## Inter, `src/fonts/inter`
+
+- Copyright (c) 2016 The Inter Project Authors.
+- Source: <https://github.com/rsms/inter>, release 4.1,
+  <https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip> (SHA-256
+  `9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e`); `InterVariable.ttf`
+  (`4989b125924991b90d05b2d16e0e388c48f7d5bb8b30539bbf9c755278d0ccaf`), `InterVariable-Italic.ttf`
+  (`d6f1f6a172d9e588438db9f986fd5cfad7b30f644374080a8a9d4d91e344586f`) and `LICENSE.txt`, all unmodified.
+- Licence: SIL Open Font License 1.1 (`src/fonts/inter/LICENSE.txt`, installed next to the fonts).
+- Use: installed to `/usr/share/darling/fonts/Inter`, where Onyx2D opens it as the system font.

@@ -17,6 +17,9 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <stddef.h>
+#include <CommerceKit/CommerceKit.h>
 
 /* Load-only stub: lets dyld load apps that link this framework; add symbols as repros show them (see darlinghq/darling#4449). */
+
+// Read through the symbols on macOS 26.7.3. Test: tests/src/app_string_constants_6.m
+const CFStringRef CKMacAppStoreClientIdentifier = CFSTR("com.apple.appstore");
