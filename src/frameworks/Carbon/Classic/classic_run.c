@@ -2399,6 +2399,23 @@ static void desk_pstr(uint8_t out[256], const char *text)
 	memcpy(out + 1, text, n);
 }
 
+/* A classic application that is opened again gets the reopen event, and comes to the front (HIToolbox). The handler makes
+   the process one that Apple events reach; a program that handles the event itself installs its own over it. */
+static int16_t reopened(const void *event, void *reply, void *refcon)
+{
+	(void)event; (void)reply; (void)refcon;
+	return 0;
+}
+
+static void take_reopen_events(void)
+{
+	int16_t (*install)(uint32_t, uint32_t, int16_t (*)(const void *, void *, void *), void *, uint8_t) =
+		(void *)classic_glue_import("AEInstallEventHandler");
+
+	if (install != NULL)
+		install(0x61657674u /* 'aevt' */, 0x72617070u /* 'rapp' */, reopened, NULL, 1);
+}
+
 static void desk_host_selection(int32_t selection, void *apple, int *quit)
 {
 	uint16_t menu = (uint16_t)((uint32_t)selection >> 16), item = (uint16_t)selection;
@@ -2422,34 +2439,6 @@ static void desk_host_selection(int32_t selection, void *apple, int *quit)
 
 /* System 7 supplied an application shell when a stand-alone desk accessory was opened. This is that shell:
    the DRVR remains the program, and all interaction reaches it through the public Desk Manager entry points. */
-/* With windows of the window system an accessory's close box is the host window's. Its close request reaches the
-   program as the Carbon event kEventWindowClose ('wind', 72), of which a classic window has no handler. */
-static int16_t desk_close_request;  /* the accessory whose window is to close, or 0 */
-
-static int32_t desk_window_close(void *next, void *event, void *context)
-{
-	int32_t (*parameter)(void *, uint32_t, uint32_t, uint32_t *, unsigned long, unsigned long *, void *) =
-		(void *)classic_glue_import("GetEventParameter");
-	void *window = NULL;
-
-	(void)next; (void)context;
-	if (parameter == NULL || parameter(event, 0x2D2D2D2Du /* '----' */, 0x77696E64u /* 'wind' */, NULL, sizeof window, NULL, &window) != 0
-		|| !classic_desk_window(window, &desk_close_request))
-		return -9874;  /* eventNotHandledErr */
-	return 0;
-}
-
-static void desk_watch_close_boxes(void)
-{
-	void *(*target)(void) = (void *)classic_glue_import("GetApplicationEventTarget");
-	int32_t (*install)(void *, int32_t (*)(void *, void *, void *), unsigned long, const void *, void *, void **) =
-		(void *)classic_glue_import("InstallEventHandler");
-	static const uint32_t close_event[2] = { 0x77696E64u /* kEventClassWindow */, 72 /* kEventWindowClose */ };
-
-	if (target != NULL && install != NULL)
-		install(target(), desk_window_close, 1, close_event, NULL, NULL);
-}
-
 static int run_desk_host(struct run *r)
 {
 	typedef void (*draw_fn)(void);
@@ -2490,7 +2479,6 @@ static int run_desk_host(struct run *r)
 	classic_menu_InsertMenu(edit, 0);
 	if (draw != NULL)
 		draw();
-	desk_watch_close_boxes();
 	if (classic_desk_open_index(1, accessory_name) == 0)
 		return CLASSIC_EXIT_FAILURE;
 	if (classic_lowmem_address("CurApName", 32, &name_at, &(struct classic_error){ 0 }) == CLASSIC_OK) {
@@ -2505,11 +2493,6 @@ static int run_desk_host(struct run *r)
 
 		if (!classic_desk_any_window())
 			break;
-		if (desk_close_request != 0) {
-			classic_desk_close(desk_close_request);
-			desk_close_request = 0;
-			continue;
-		}
 		ClassicSystemTask();
 		if (!classic_WaitNextEventRaw((int16_t)0xFFFF, event, 1, NULL))
 			continue;
@@ -2589,6 +2572,7 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	classic_callable_begin(&l->env);
 	route_mixed_mode(&r);
 	engine_lock(&r);
+	take_reopen_events();
 	if (l->kind == CLASSIC_KIND_DESK) {
 		status = run_desk_host(&r);
 	} else if (l->kind == CLASSIC_KIND_CFM68K) {
