@@ -31,6 +31,12 @@
 - (instancetype)initWithDocumentRef:(nullable CGPDFDocumentRef)documentRef;
 @end
 
+// What PDFPage keeps besides what its header declares.
+struct DarlingPDFPageState {
+    NSArray *annotations; // read on first use
+    BOOL hidesAnnotations;
+};
+
 @interface PDFDocument (PDFKitInternal)
 - (PDFDocumentReader *)_reader;
 // Adds a selection for each match on the page, in the order of the text.
@@ -41,6 +47,8 @@
 @interface PDFPage (PDFKitInternal)
 - (nullable instancetype)_initWithCGPDFPage:(CGPDFPageRef)pageRef document:(nullable PDFDocument *)document;
 - (void)_setDocument:(nullable PDFDocument *)document;
+// Without a page, or in a locked document, nothing can be read.
+- (BOOL)_isUnreadable;
 // The place of the page in its document, NSNotFound without one.
 - (NSUInteger)_pageIndex;
 - (void)_setPageIndex:(NSUInteger)index;

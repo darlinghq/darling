@@ -93,6 +93,7 @@ static CGPDFBox displayBoxToCGBox(PDFDisplayBox box, NSString *method)
     if ((self = [super init])) {
         _rotation = 0;
         _pageIndex = NSNotFound;
+        _darlingState = calloc(1, sizeof *_darlingState);
     }
     return self;
 }
@@ -123,6 +124,10 @@ static CGPDFBox displayBoxToCGBox(PDFDisplayBox box, NSString *method)
     if (_pageRef != NULL) {
         CGPDFPageRelease(_pageRef);
         _pageRef = NULL;
+    }
+    if (_darlingState != NULL) {
+        [_darlingState->annotations release];
+        free(_darlingState);
     }
     [_reader release]; // after the page: it keeps the CGPDFDocument
     [super dealloc];

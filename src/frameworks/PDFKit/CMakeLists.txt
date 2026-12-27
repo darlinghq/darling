@@ -149,6 +149,7 @@ add_framework(PDFKit
         src/PDFPrintView.m
         src/PDFPagePrivate.m
         src/PDFPage.m
+        src/PDFPageAnnotations.m
         src/PDFPasswordLayerControllerPrivate.m
         src/PDFPasswordLayerController.m
         src/PDFPageRangePrivate.m
