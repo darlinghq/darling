@@ -175,7 +175,7 @@ void ppc_kernel_main(int argc, const char** argv, const char** envp, const char*
 	byte_order_calls();
 	layout_calls();
 
-	// stat (the struct with a 32-bit inode number) and stat64: st_mode is at offset 8 and 4, st_size at 48 and 96
+	// stat (the struct with a 32-bit inode number) and stat64: st_mode is at offset 8 and 4, st_size at 48 and 60
 	static const char lib[] = "/usr/lib/libSystem.B.dylib";
 	uint32_t st[36];
 	memset(st, 0xff, sizeof(st));
@@ -183,7 +183,7 @@ void ppc_kernel_main(int argc, const char** argv, const char** envp, const char*
 	CHECK(sr == 0 && (((uint16_t*) st)[4] & 0170000) == 0100000 && st[13] > 0);
 	memset(st, 0xff, sizeof(st));
 	sr = ppc_kernel_bsd(338 /* SYS_stat64 */, (long) lib, (long) st, 0);
-	CHECK(sr == 0 && (((uint16_t*) st)[2] & 0170000) == 0100000 && st[25] > 0);
+	CHECK(sr == 0 && (((uint16_t*) st)[2] & 0170000) == 0100000 && st[15] == 0 && st[16] > 0);
 
 	struct { long sec, nsec; } ts = { 0, 0 };
 	CHECK(clock_gettime(1 /* CLOCK_MONOTONIC */, &ts) == 0 && ts.nsec >= 0 && ts.nsec < 1000000000 && ts.sec >= 0);

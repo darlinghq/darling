@@ -34,7 +34,7 @@ NSString *const MPMediaEntityPropertyPersistentID = @"persistentID";
 
 - (id) valueForProperty: (NSString *) property {
     [NSException raise: NSInternalInconsistencyException
-                format: @"Subclass %@ must implement -%@ defined in [%@ class].", [self class], NSStringFromSelector(_cmd), [self class]];
+                format: @"%@ has no -%@ of its own", [self class], NSStringFromSelector(_cmd)];
     return nil;
 }
 

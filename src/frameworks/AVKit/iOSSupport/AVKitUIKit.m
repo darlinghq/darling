@@ -18,6 +18,7 @@
 */
 
 #import <UIKit/UIKit.h>
+#import <darling-stub-forwarding.h>
 
 // The AVKit classes of Mac Catalyst that are built on UIKit. Picture in picture is not supported: the controllers
 // report it unsupported and impossible, which the documentation asks apps to check, and starting it does nothing.
@@ -207,6 +208,34 @@ NS_ASSUME_NONNULL_END
 		[self.view addSubview: _overlay];
 	}
 	return _overlay;
+}
+
+@end
+
+// Private, Books links it. A plain view here, which logs unknown messages and answers them with nil.
+@interface AVBackgroundView : UIView
+@end
+
+@implementation AVBackgroundView
+
+- (NSMethodSignature *)methodSignatureForSelector:(SEL)selector
+{
+	return [super methodSignatureForSelector: selector] ?: DarlingStubMethodSignature(selector);
+}
+
+- (void)forwardInvocation:(NSInvocation *)invocation
+{
+	DarlingStubForwardInvocation(self, invocation);
+}
+
++ (NSMethodSignature *)methodSignatureForSelector:(SEL)selector
+{
+	return [super methodSignatureForSelector: selector] ?: DarlingStubMethodSignature(selector);
+}
+
++ (void)forwardInvocation:(NSInvocation *)invocation
+{
+	DarlingStubForwardInvocation(self, invocation);
 }
 
 @end

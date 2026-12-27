@@ -2575,7 +2575,7 @@ std::string fsSpecDirectory(SInt16 vRefNum, SInt32 dirID, bool* ok)
 bool fsSpecIsRootName(ConstStr255Param name, FSVolume* volume)
 {
 	FSVolume vol;
-	if (!name || name[0] == 0 || !fsVolumeByName(hfsNameToUTF8(name + 1, name[0]), vol))
+	if (!name || name[0] == 0 || !fsVolumeByName(bsdNameOfHFSName(hfsNameToUTF8(name + 1, name[0])), vol))
 		return false;
 	if (volume)
 		*volume = vol;
@@ -2585,7 +2585,7 @@ bool fsSpecIsRootName(ConstStr255Param name, FSVolume* volume)
 // The root directory of a volume is described by the volume's name, with fsRtParID as its parent.
 void fillRootFSSpec(FSSpec* spec, const FSVolume& volume)
 {
-	const std::string name = utf8ToHFSName(volume.name);
+	const std::string name = utf8ToHFSName(hfsNameOfBSDName(volume.name));
 	const size_t length = std::min<size_t>(name.size(), sizeof(spec->name) - 1);
 
 	memset(spec, 0, sizeof(*spec));
