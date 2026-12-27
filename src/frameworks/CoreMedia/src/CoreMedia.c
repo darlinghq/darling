@@ -314,6 +314,8 @@ const CFStringRef kCMFormatDescriptionExtension_FormatName = CFSTR("FormatName")
 const CFStringRef kCMFormatDescriptionExtension_FullRangeVideo = CFSTR("FullRangeVideo");
 const CFStringRef kCMFormatDescriptionExtension_MasteringDisplayColorVolume = CFSTR("MasteringDisplayColorVolume");
 const CFStringRef kCMFormatDescriptionExtension_BitsPerComponent = CFSTR("BitsPerComponent");
+// Value observed via clean-room black-box probe (in6-probe7-20261226) on macOS 26.
+const CFStringRef kFigFormatDescriptionExtension_BitsPerComponent = CFSTR("BitsPerComponent");
 const CFStringRef kCMFormatDescriptionExtension_AmbientViewingEnvironment = CFSTR("AmbientViewingEnvironment");
 const CFStringRef kCMSampleAttachmentKey_IsDependedOnByOthers = CFSTR("IsDependedOnByOthers");
 
@@ -959,11 +961,6 @@ void* CMSampleBufferCallBlockForEachSample(void) {
     return NULL;
 }
 
-void* CMSampleBufferCopyPCMDataIntoAudioBufferList(void) {
-    if (verbose) puts("STUB: CMSampleBufferCopyPCMDataIntoAudioBufferList called");
-    return NULL;
-}
-
 void* CMSampleBufferCopySampleBufferForRange(void) {
     if (verbose) puts("STUB: CMSampleBufferCopySampleBufferForRange called");
     return NULL;
@@ -971,11 +968,6 @@ void* CMSampleBufferCopySampleBufferForRange(void) {
 
 void* CMSampleBufferCreateCopy(void) {
     if (verbose) puts("STUB: CMSampleBufferCreateCopy called");
-    return NULL;
-}
-
-void* CMSampleBufferCreateCopyWithNewTiming(void) {
-    if (verbose) puts("STUB: CMSampleBufferCreateCopyWithNewTiming called");
     return NULL;
 }
 
@@ -1004,11 +996,6 @@ void* CMSampleBufferGetOutputDuration(void) {
     return NULL;
 }
 
-void* CMSampleBufferGetOutputPresentationTimeStamp(void) {
-    if (verbose) puts("STUB: CMSampleBufferGetOutputPresentationTimeStamp called");
-    return NULL;
-}
-
 void* CMSampleBufferGetOutputSampleTimingInfoArray(void) {
     if (verbose) puts("STUB: CMSampleBufferGetOutputSampleTimingInfoArray called");
     return NULL;
@@ -1034,43 +1021,8 @@ void* CMSampleBufferGetSampleTimingInfoArray(void) {
     return NULL;
 }
 
-void* CMSampleBufferGetTotalSampleSize(void) {
-    if (verbose) puts("STUB: CMSampleBufferGetTotalSampleSize called");
-    return NULL;
-}
-
-void* CMSampleBufferHasDataFailed(void) {
-    if (verbose) puts("STUB: CMSampleBufferHasDataFailed called");
-    return NULL;
-}
-
 void* CMSampleBufferInvalidate(void) {
     if (verbose) puts("STUB: CMSampleBufferInvalidate called");
-    return NULL;
-}
-
-void* CMSampleBufferIsValid(void) {
-    if (verbose) puts("STUB: CMSampleBufferIsValid called");
-    return NULL;
-}
-
-void* CMSampleBufferSetDataBuffer(void) {
-    if (verbose) puts("STUB: CMSampleBufferSetDataBuffer called");
-    return NULL;
-}
-
-void* CMSampleBufferSetDataBufferFromAudioBufferList(void) {
-    if (verbose) puts("STUB: CMSampleBufferSetDataBufferFromAudioBufferList called");
-    return NULL;
-}
-
-void* CMSampleBufferSetDataFailed(void) {
-    if (verbose) puts("STUB: CMSampleBufferSetDataFailed called");
-    return NULL;
-}
-
-void* CMSampleBufferSetDataReady(void) {
-    if (verbose) puts("STUB: CMSampleBufferSetDataReady called");
     return NULL;
 }
 
@@ -1336,16 +1288,6 @@ void* CMTimebaseGetTimeClampedAboveAnchorTime(void) {
 
 void* CMTimebaseNotificationBarrier(void) {
     if (verbose) puts("STUB: CMTimebaseNotificationBarrier called");
-    return NULL;
-}
-
-void* CMTimebaseSetMasterClock(void) {
-    if (verbose) puts("STUB: CMTimebaseSetMasterClock called");
-    return NULL;
-}
-
-void* CMTimebaseSetMasterTimebase(void) {
-    if (verbose) puts("STUB: CMTimebaseSetMasterTimebase called");
     return NULL;
 }
 

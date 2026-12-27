@@ -1,0 +1,138 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Lubos Dolezel */
+/* The InterfaceLib accessors of the low-memory globals that Carbon does not have (the Carbon specification lists them as
+   unsupported; names and types: Apple's LowMem.h). They read and write the classic low-memory block, so that a PowerPC
+   program sees the value the Toolbox keeps there and the one 68K code reads at the address. A global the Toolbox does not
+   keep reads as what was last set, zero at the start. */
+#include "cfm_lm.h"
+
+#include <string.h>
+
+#include "classic_toolbox.h"
+
+/* The global in the block; NULL with *why set when there is none */
+static uint8_t *global(const struct cfm_bridge_env *env, const char *name, uint32_t size, const char **why)
+{
+	uint8_t *at = env->classic != NULL ? classic_tb_global(env->classic, name, size) : NULL;
+
+	*why = at != NULL ? NULL : "LaunchCFMApp: there is no low-memory global for this accessor";
+	return at;
+}
+
+/* Big endian, as the globals are; a signed word is sign-extended into the result register */
+static const char *get(const struct cfm_bridge_env *env, const char *name, uint32_t size, int is_signed, uint32_t *result)
+{
+	const char *why;
+	const uint8_t *at = global(env, name, size, &why);
+	uint32_t value = 0, i;
+
+	if (at == NULL)
+		return why;
+	for (i = 0; i < size; i++)
+		value = value << 8 | at[i];
+	*result = is_signed && size == 2 ? (uint32_t)(int32_t)(int16_t)value : value;
+	return NULL;
+}
+
+static const char *set(const struct cfm_bridge_env *env, const char *name, uint32_t size, uint32_t value)
+{
+	const char *why;
+	uint8_t *at = global(env, name, size, &why);
+	uint32_t i;
+
+	if (at == NULL)
+		return why;
+	for (i = 0; i < size; i++)
+		at[i] = (uint8_t)(value >> 8 * (size - 1 - i));
+	return NULL;
+}
+
+/* The accessors of the blocks and patterns take the address of the program's copy */
+static const char *copy(const struct cfm_bridge_env *env, const char *name, uint32_t size, uint32_t pointer, int to_global)
+{
+	const char *why;
+	uint8_t *at = global(env, name, size, &why);
+	uint8_t *other = env->guest != NULL ? env->guest(env->ctx, pointer, size) : NULL;
+
+	if (at == NULL)
+		return why;
+	if (other == NULL)
+		return "LaunchCFMApp: the block of a low-memory accessor is not in guest memory";
+	memmove(to_global ? at : other, to_global ? other : at, size);
+	return NULL;
+}
+
+#define LM_GET(name, variable, size, is_signed) \
+	CFM_TOOLBOX_ROUTINE(cfm_lm_get_##name) \
+	{ \
+		(void)args; \
+		return get(env, variable, size, is_signed, result); \
+	}
+#define LM_SET(name, variable, size) \
+	CFM_TOOLBOX_ROUTINE(cfm_lm_set_##name) \
+	{ \
+		(void)result; \
+		return set(env, variable, size, args[0]); \
+	}
+#define LM_COPY(name, variable, size) \
+	CFM_TOOLBOX_ROUTINE(cfm_lm_get_##name) \
+	{ \
+		(void)result; \
+		return copy(env, variable, size, args[0], 0); \
+	} \
+	CFM_TOOLBOX_ROUTINE(cfm_lm_set_##name) \
+	{ \
+		(void)result; \
+		return copy(env, variable, size, args[0], 1); \
+	}
+#include "cfm_lm_globals.inc"
+
+/* A Carbon call for what the classic setter also does; NULL when Carbon has it */
+static const char *carbon(const struct cfm_bridge_env *env, const char *name, uint32_t argument)
+{
+	struct classic_tb_env classic;
+	uint32_t args[CFM_BRIDGE_ARGS] = { argument }, result;
+
+	cfm_tb_classic_env(env, &classic);
+	return classic.carbon(classic.ctx, name, args, &result) ? NULL : "LaunchCFMApp: Carbon has no routine for this accessor";
+}
+
+/* The Carbon specification names SetControlFontStyle as the replacement; SetDialogFont is what it replaced, and it sets the
+   font of the dialogs */
+CFM_TOOLBOX_ROUTINE(cfm_lm_set_DlgFont)
+{
+	const char *why = set(env, "DlgFont", 2, args[0]);
+
+	(void)result;
+	return why != NULL ? why : carbon(env, "SetDialogFont", args[0]);
+}
+
+/* ACount counts the stages of an alert: ResetAlertStage is the Carbon call for starting over (a count of zero or -1).
+   GUESS: another count is only kept, since Carbon has no call that sets the stage. */
+CFM_TOOLBOX_ROUTINE(cfm_lm_set_ACount)
+{
+	const char *why = set(env, "ACount", 2, args[0]);
+
+	(void)result;
+	if (why != NULL)
+		return why;
+	return (int16_t)args[0] <= 0 ? carbon(env, "ResetAlertStage", 0) : NULL;
+}
+
+/* GNEFilter (the filter procedure of GetNextEvent) has no global in the list of low-memory globals used here, and nothing
+   calls a filter: the accessors keep what was set. */
+static uint32_t gne_filter;
+
+CFM_TOOLBOX_ROUTINE(cfm_lm_get_GNEFilter)
+{
+	(void)env; (void)args;
+	*result = gne_filter;
+	return NULL;
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_lm_set_GNEFilter)
+{
+	(void)env; (void)result;
+	gne_filter = args[0];
+	return NULL;
+}

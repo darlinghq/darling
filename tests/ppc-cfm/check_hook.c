@@ -50,6 +50,48 @@ static int16_t fake_find(void *ctx, void *connection, const char *name, void **a
 	return s->find_result;
 }
 
+static int16_t fake_count(void *ctx, void *connection, uint32_t *count)
+{
+	(void)ctx;
+	if (connection != connection_object)
+		return CFM_HOOK_CONNECTION_ID_ERR;
+	*count = 3;
+	return 0;
+}
+
+static int16_t fake_ind(void *ctx, void *connection, uint32_t index, char name[256], void **address, uint8_t *symbol_class)
+{
+	(void)ctx; (void)connection;
+	if (index >= 3)
+		return CFM_HOOK_NO_SYMBOL_ERR;
+	strcpy(name, "main");
+	*address = (void *)(uintptr_t)(0x100u + index);
+	*symbol_class = SYMBOL_CLASS_TVECT;
+	return 0;
+}
+
+/* CountSymbols and GetIndSymbol, with a loader that lists three */
+static void symbol_lists(void)
+{
+	static const struct cfm_fragment_loader lists = { .count_symbols = fake_count, .get_ind_symbol = fake_ind };
+	uint8_t name[256], cls = 0xEE;
+	void *address = NULL;
+	int32_t count = -1;
+
+	__cfm_register_fragment_loader(NULL);
+	CHECK("no loader: CountSymbols has no connection", __cfm_count_symbols(connection_object, &count) == CFM_HOOK_CONNECTION_ID_ERR
+		&& count == -1);
+	__cfm_register_fragment_loader(&lists);
+	CHECK("CountSymbols", __cfm_count_symbols(connection_object, &count) == 0 && count == 3);
+	CHECK("CountSymbols with no place for the count", __cfm_count_symbols(connection_object, NULL) == CFM_HOOK_PARAM_ERR);
+	CHECK("GetIndSymbol gives a Pascal name", __cfm_get_ind_symbol(connection_object, 2, name, &address, &cls) == 0 && name[0] == 4
+		&& memcmp(name + 1, "main", 4) == 0 && address == (void *)(uintptr_t)0x102u && cls == SYMBOL_CLASS_TVECT);
+	CHECK("GetIndSymbol past the end", __cfm_get_ind_symbol(connection_object, 3, name, &address, &cls) == CFM_HOOK_NO_SYMBOL_ERR);
+	CHECK("GetIndSymbol of a negative index", __cfm_get_ind_symbol(connection_object, -1, name, &address, &cls)
+		== CFM_HOOK_NO_SYMBOL_ERR);
+	__cfm_register_fragment_loader(NULL);
+}
+
 /* a Pascal string of n bytes of c */
 static void pascal_of(uint8_t *out, unsigned n, char c)
 {
@@ -148,6 +190,7 @@ int main(void)
 		&connection, err) == CFM_HOOK_NO_LIBRARY_ERR && __cfm_find_symbol(connection_object, sym,
 		&address, &cls) == CFM_HOOK_CONNECTION_ID_ERR);
 
+	symbol_lists();
 	printf("%d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

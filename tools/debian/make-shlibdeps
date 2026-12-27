@@ -12,7 +12,10 @@ OPTIONAL="$WORK/optional"
 touch "$REQUIRED" "$OPTIONAL" "$WORK/dummy.c"
 
 if [ -d "debian/tmp/${DEB_SUFFIX}" ]; then
-    find "debian/tmp/${DEB_SUFFIX}" -type f -exec tools/debian/make-shlibdeps-file "$REQUIRED" "$OPTIONAL" {} \;
+    # not "-exec make-shlibdeps-file ... \;", which would ignore its exit status
+    find "debian/tmp/${DEB_SUFFIX}" -type f -exec sh -ec \
+        'r=$1 o=$2; shift 2; for f; do tools/debian/make-shlibdeps-file "$r" "$o" "$f"; done' \
+        sh "$REQUIRED" "$OPTIONAL" {} +
 fi
 
 shlibdeps()

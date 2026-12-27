@@ -69,6 +69,14 @@ NSString *const AVAudioSessionPortLineIn = @"LineIn";
 NSString *const AVAudioSessionPortLineOut = @"LineOut";
 NSString *const AVAudioSessionPortHDMI = @"HDMIOutput";
 NSString *const AVAudioSessionPortDisplayPort = @"DisplayPort";
+// The seven below as reported by macOS 26.7.3 (black-box observation). Test: tests/src/avfaudio-session-route.m
+NSString *const AVAudioSessionPortHeadsetMic = @"MicrophoneWired";
+NSString *const AVAudioSessionPortUSBAudio = @"USBAudio";
+NSString *const AVAudioSessionPortPCI = @"PCI";
+NSString *const AVAudioSessionPortFireWire = @"FireWire";
+NSString *const AVAudioSessionPortVirtual = @"Virtual";
+NSString *const AVAudioSessionPortAVB = @"AVB";
+NSString *const AVAudioSessionPortThunderbolt = @"Thunderbolt";
 
 /* Orientations */
 NSString *const AVAudioSessionOrientationBack = @"Back";

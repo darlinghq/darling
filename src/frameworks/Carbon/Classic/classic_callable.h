@@ -25,8 +25,9 @@ const char *classic_callable_register(uint32_t proc, void *native);
 /* The same, but a refusal ends the run: the message on stderr and exit(CLASSIC_EXIT_FAILURE) */
 void classic_callable_register_or_end(uint32_t proc, void *native);
 
-/* classic_run, once per run, after the environment is complete: opens the gate that classic_callable_end closes. env must stay valid until the
-   end; its is_68k_address, while the engine runs, says which addresses are the 68k program's. */
+/* classic_run, once per run, after the environment is complete, and the 68K side of a PowerPC application (cfm_native_m68k.c), once: opens the
+   gate that classic_callable_end closes. env must stay valid until the end; its is_68k_address, while the engine runs, says which addresses
+   are the 68k program's. */
 void classic_callable_begin(const struct classic_glue_env *env);
 
 /* The engine's environment for a thread of Darling's (Timer's service thread, the Sound Manager's callback thread through classic_cb_invoke), or

@@ -17,8 +17,22 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <CoreUI/CUINamedImage.h>
 
-@interface CUINamedVectorImage : NSObject
+// A vector rendition of an image set (one whose vector data is preserved).
+@interface CUINamedVectorImage : CUINamedLookup {
+    NSData *_document;
+    double _scale;
+    CGSize _size;
+    BOOL _template;
+}
+
+- (double)scale;
+// The size in points.
+- (CGSize)size;
+- (BOOL)isTemplate;
+- (CUIRenderMode)templateRenderingMode;
+// The PDF document of a PDF rendition, NULL for other kinds. Not retained beyond the lookup's lifetime.
+- (CGPDFDocumentRef)pdfDocument;
 
 @end

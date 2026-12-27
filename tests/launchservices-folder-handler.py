@@ -18,10 +18,18 @@ source = pathlib.Path(sys.argv.pop(1)) if len(sys.argv) == 2 else ls / "LSInfo.m
 text = source.read_text()
 match = re.search(r'kDirectoryTypeHandlerQuery = (.*?);', text, re.S)
 query = "".join(re.findall(r'@"([^"\n]*)"', match.group(1))) if match else None
+order_match = re.search(r'kHandlerOrderSQL = (.*?);', text, re.S)
+order_sql = "".join(re.findall(r'@"([^"\n]*)"', order_match.group(1))) if order_match else None
+ext_match = re.search(
+    r'extensionFilterSQL.*?stringWithFormat:(.*?),\s*escaped,\s*escaped\];',
+    text, re.S)
+ext_template = "".join(re.findall(r'@"([^"\n]*)"', ext_match.group(1))) if ext_match else None
 # launchservicesd's upgrade of an existing database to schema version 3 (LSBundle.m, or the file in $LSBUNDLE)
 bundle_source = pathlib.Path(os.environ.get("LSBUNDLE", ls / "launchservicesd/LSBundle.m")).read_text()
 upgrade = re.search(r'static void upgradeDBSchemaTo3\(void\)\s*\{.*?sqlite3_exec\([^,]*,(.*?),\s*NULL, NULL', bundle_source, re.S)
 upgrade_sql = "".join(re.findall(r'"((?:[^"\\\n]|\\.)*)"', upgrade.group(1))) if upgrade else None
+ensure_match = re.search(r'static void ensureSearchIndexes\(void\)\s*\{.*?sqlite3_exec\([^,]*,(.*?),\s*NULL, NULL', bundle_source, re.S)
+ensure_sql = "".join(re.findall(r'"((?:[^"\\\n]|\\.)*)"', ensure_match.group(1))) if ensure_match else None
 
 
 class DirectoryTypeQuery(unittest.TestCase):
@@ -112,6 +120,62 @@ class DirectoryTypeQuery(unittest.TestCase):
         self.document(6, "Owner", "BNDL")
         self.db.execute("INSERT INTO app_doc_ostype(doc,ostype) VALUES(6,'fold')")
         self.assertEqual(self.lookup("public.folder"), ["/Apps/5.app", "/Apps/4.app"])
+
+    def test_case_insensitive_and_deduped_across_branches(self):
+        self.document(10)
+        self.db.execute("INSERT INTO app_doc_uti(doc,uti) VALUES(10,'PUBLIC.FOLDER')")
+        self.db.execute("INSERT INTO app_doc_ostype(doc,ostype) VALUES(10,'FOLD')")
+        self.document(11)
+        self.db.execute("INSERT INTO app_doc_extension(doc,extension) VALUES(11,'RTFD')")
+        self.assertEqual(self.lookup("Public.Folder"), ["/Apps/10.app"])
+        self.assertEqual(self.lookup("COM.APPLE.RTFD"), ["/Apps/11.app"])
+
+    def test_query_plan_uncorrelated_and_indexed(self):
+        self.assertIsNotNone(query)
+        plan = "\n".join(str(r) for r in self.db.execute(
+            "EXPLAIN QUERY PLAN " + query.replace("%@", ""), ("public.folder",) * 3))
+        self.assertNotIn("CORRELATED SCALAR SUBQUERY", plan)
+        for idx in ("app_doc_uti_nocase_index", "uti_ident_index", "uti_tag_uti_index",
+                    "app_doc_ostype_nocase_index", "app_doc_extension_nocase_index"):
+            self.assertIn(idx, plan)
+
+    def test_extension_query_uncorrelated_and_indexed(self):
+        self.assertIsNotNone(ext_template)
+        self.assertIsNotNone(order_sql)
+        self.document(20)
+        self.db.execute("INSERT INTO app_doc_extension(doc,extension) VALUES(20,'rtfd')")
+        self.db.execute("INSERT INTO app_doc_uti(doc,uti) VALUES(20,'COM.APPLE.RTFD')")
+        self.document(21)
+        self.db.execute("INSERT INTO app_doc_uti(doc,uti) VALUES(21,'com.apple.rtfd')")
+        sql = ("select path, AD.rank from bundle INNER JOIN app_doc AD on AD.bundle=bundle.id where bundle.package_type='APPL'"
+               + ext_template.replace("%@", "rtfd") + order_sql)
+        self.assertEqual([row[0] for row in self.db.execute(sql)], ["/Apps/20.app", "/Apps/21.app"])
+        plan = "\n".join(str(r) for r in self.db.execute("EXPLAIN QUERY PLAN " + sql))
+        self.assertNotIn("CORRELATED SCALAR SUBQUERY", plan)
+        for idx in ("app_doc_extension_index", "uti_tag_index2", "SEARCH uti USING INTEGER PRIMARY KEY", "app_doc_uti_nocase_index"):
+            self.assertIn(idx, plan)
+
+
+class EnsureSearchIndexes(unittest.TestCase):
+    """ensureSearchIndexes adds the COLLATE NOCASE indexes to existing v3 DBs without bumping version or rescanning."""
+
+    def test_ensure_indexes_on_existing_v3_db(self):
+        self.assertIsNotNone(ensure_sql, "LSBundle.m has no ensureSearchIndexes")
+        db = sqlite3.connect(":memory:", isolation_level=None)
+        self.addCleanup(db.close)
+        db.executescript((ls / "launchservicesd/schema.sql").read_text())
+        db.executescript(
+            "DROP INDEX app_doc_uti_nocase_index;"
+            "DROP INDEX app_doc_ostype_nocase_index;"
+            "DROP INDEX app_doc_extension_nocase_index;"
+        )
+        db.execute("INSERT INTO bundle(id,path,bundle_id,checksum,package_type) VALUES(1,'/Apps/1.app','test.1',42,'APPL')")
+        db.executescript(ensure_sql)
+        db.executescript(ensure_sql)  # idempotent
+        names = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+        self.assertTrue({"app_doc_uti_nocase_index", "app_doc_ostype_nocase_index", "app_doc_extension_nocase_index"} <= names)
+        self.assertEqual(db.execute("SELECT value FROM globals WHERE key='version'").fetchone(), ("3",))
+        self.assertEqual(db.execute("SELECT checksum FROM bundle").fetchall(), [(42,)])
 
 
 class UpgradeToVersion3(unittest.TestCase):

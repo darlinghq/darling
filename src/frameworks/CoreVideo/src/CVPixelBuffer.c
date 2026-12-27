@@ -111,6 +111,7 @@ static const struct __CVFormat formats[] = {
 	{ 'BGRA', 0, { 4 }, { 1 }, { 1 } },
 	{ 'RGBA', 0, { 4 }, { 1 }, { 1 } },
 	{ 'ABGR', 0, { 4 }, { 1 }, { 1 } },
+	{ 'l10r', 0, { 4 }, { 1 }, { 1 } }, // kCVPixelFormatType_ARGB2101010LEPacked
 	{ 0x00000018, 0, { 3 }, { 1 }, { 1 } }, // kCVPixelFormatType_24RGB
 	{ '24BG', 0, { 3 }, { 1 }, { 1 } },
 	{ 'L008', 0, { 1 }, { 1 }, { 1 } },
@@ -411,6 +412,20 @@ size_t CVPixelBufferGetBytesPerRow(CVPixelBufferRef buffer)
 OSType CVPixelBufferGetPixelFormatType(CVPixelBufferRef buffer)
 {
 	return buffer ? buffer->pixelFormat : 0;
+}
+
+// CVOpenGLTexture and CVOpenGLESTexture embed struct __CVBuffer at offset 0 in Darling;
+// the 07r macOS probe directly checked CVPixelBuffer (BGRA/2vuy/420v) and NULL.
+OSType CVImageBufferGetPixelFormatType(CVImageBufferRef imageBuffer)
+{
+	if (!imageBuffer)
+		return 0;
+	CFTypeID typeID = CFGetTypeID(imageBuffer);
+	if (typeID == CVPixelBufferGetTypeID()
+		|| typeID == CVOpenGLTextureGetTypeID()
+		|| typeID == CVOpenGLESTextureGetTypeID())
+		return imageBuffer->pixelFormat;
+	return 0;
 }
 
 size_t CVPixelBufferGetDataSize(CVPixelBufferRef buffer)

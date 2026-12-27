@@ -8,6 +8,7 @@ add_darling_library(LAPACK SHARED
     src/LAPACK.c
     src/lapack_posv_syev.c
     src/lapack_sysv_gesvd.c
+    src/lapack_double_solvers.c
 )
 make_fat(LAPACK)
 target_link_libraries(LAPACK system)
@@ -20,3 +21,7 @@ InstallSymlink(
 	Versions/A/libLAPACK.dylib
 	${CMAKE_INSTALL_PREFIX}/libexec/darling/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/libLAPACK.dylib
 )
+
+accelerate_ppc_dylib(LAPACK
+	SOURCES src/LAPACK.c src/lapack_posv_syev.c src/lapack_sysv_gesvd.c
+		src/lapack_double_solvers.c)

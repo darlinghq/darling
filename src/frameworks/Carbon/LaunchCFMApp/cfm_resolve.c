@@ -211,13 +211,36 @@ static int check_m68k_callbacks(struct cfm_resolve *r, const struct pef_import_l
 static const char *system_heap_name(const char *name)
 {
 	static const char *const names[][2] = { { "RecoverHandleSys", "RecoverHandle" }, { "NewPtrSys", "NewPtr" },
-		{ "NewPtrSysClear", "NewPtrClear" }, { "NewHandleSys", "NewHandle" }, { "NewHandleSysClear", "NewHandleClear" } };
+		{ "NewPtrSysClear", "NewPtrClear" }, { "NewHandleSys", "NewHandle" }, { "NewHandleSysClear", "NewHandleClear" },
+#include "cfm_pkg1_aliases.inc"
+#include "cfm_pkg2_aliases.inc"
+#include "cfm_pkg3_aliases.inc"
+#include "cfm_pkg4_aliases.inc"
+#include "cfm_pkg5_aliases.inc"
+#include "cfm_pkg6_aliases.inc"
+#include "cfm_pkg7_aliases.inc"
+	};
 	unsigned i;
 
 	for (i = 0; i < sizeof names / sizeof names[0]; i++)
 		if (strcmp(name, names[i][0]) == 0)
 			return names[i][1];
 	return name;
+}
+
+/* CodeFragmentMgr shares CarbonCore with other libraries. Keep FindSymbol
+   and PEF imports within the public API (IM: PowerPC System Software, 3-34). */
+static int cfm_manager_symbol(const char *name)
+{
+	static const char *const names[] = {
+		"GetSharedLibrary", "GetDiskFragment", "GetMemFragment", "CloseConnection",
+		"FindSymbol", "CountSymbols", "GetIndSymbol"
+	};
+
+	for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
+		if (strcmp(name, names[i]) == 0)
+			return 1;
+	return 0;
 }
 
 static int find_symbol(void *ctx, const struct pef_import_library *lib, const struct pef_import_symbol *sym,
@@ -233,7 +256,13 @@ static int find_symbol(void *ctx, const struct pef_import_library *lib, const st
 	uint8_t *vector;
 	int found;
 
-	if (kind != CFM_STDCLIB_NONE) {
+	if (!m68k && sym->symbol_class != PEF_SYMBOL_DATA && r->host->program_routine != NULL && group != NULL
+		&& group == cfm_library_group("InterfaceLib") && r->host->program_routine(r->host->ctx, sym->name, &p)) {
+		routine = NULL;
+		found = 1;
+	} else if (strcmp(lib->name, "CodeFragmentMgr") == 0 && !cfm_manager_symbol(sym->name)) {
+		found = 0;
+	} else if (kind != CFM_STDCLIB_NONE) {
 		/* runtime_address has recorded its own miss */
 		if (!runtime_address(r, lib, sym, kind, &p))
 			return 0;

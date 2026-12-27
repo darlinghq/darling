@@ -1,0 +1,10 @@
+id	area	what was open	chosen behaviour	basis	status
+K6-1	Event Manager	high-level events other than Apple events: what Accept, GetSpecific and PostHighLevelEvent answer	noOutstandingHLE (-608); FALSE with noErr; noPortErr (-903)	Darling delivers no such events; codes of the Interapplication Communication result lists	guess
+K6-2	Window Manager	DragTheRgn outline pattern	the gray outline of DragGrayRgn; DragPattern is not applied (as GUESS WB1 of the 68K path)	Toolbox Essentials, DragGrayRgn	guess
+K6-3	Translation Manager	result codes with no translation system	CanDocBeOpened domCannot and noTranslationPathErr (-3030), also TranslateFile and the native-types call; paramErr for the progress and advertisement calls; ExtendFileTypeList returns the original list	More Macintosh Toolbox, Translation Manager	guess
+K6-4	Printing	PrDlgMain for a PowerPC program, whose initialization procedure the classic layer cannot call	FALSE (not confirmed)	PrDlgMain returns FALSE for cancel	guess
+K6-5	Cursor control	InitCursorCtl, RotateCursor, SpinCursor animation	the watch cursor at the documented steps; acur frames not animated	MPW CursorCtl.h comments	guess
+K6-6	Help Manager	balloon calls with no balloons	hmHelpDisabled for showing and picturing; resNotFound for help messages; noErr for scanning templates	More Macintosh Toolbox, Help Manager result codes	guess
+K6-7	Sound components	the Audio* component calls with no component instance	badComponentInstance, as the other sound component calls of CarbonSound answer	CarbonSound SoundInput.cpp	guess
+K6-8	Sound input	SPBRecordToFile and SndRecordToFile with no input device	as SPBRecord and SndRecord answer (noHardwareErr; -2004)	SoundInput.cpp observations	guess
+K6-9	Dialog, Menu, Control, Window, Desk, cursor allocation	CouldAlert, CouldDialog, FreeAlert, FreeDialog, SetControlColor, SetDeskCPat, SetMenuFlash, SystemMenu, AllocCursor, ColorBit	accepted with no effect: resources are read when needed, and nothing here keeps a control color table, a desktop pattern, a menu flash, a desk accessory or a color plane	as classic_init.c for the Could/Free calls; Inside Macintosh for the rest	guess

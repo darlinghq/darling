@@ -94,7 +94,7 @@ def main():
                 failures += 1
                 break
             time.sleep(6)  # the window is up and has the keyboard focus
-            press_keys(mode, ["Down", "Return"])
+            press_keys(mode, ["Down", "Up", "Return"])
         wait_step(result, 3, guest, 60)
     finally:
         try:

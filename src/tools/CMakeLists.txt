@@ -27,7 +27,7 @@ if (COMPONENT_cli)
 	install(TARGETS softwareupdate spctl system_profiler DESTINATION libexec/darling/usr/sbin)
 
 	target_link_libraries(sw_vers CoreFoundation)
-	target_link_libraries(system_profiler CoreFoundation)
+	target_link_libraries(system_profiler CoreFoundation IOKit)
 	target_link_libraries(derq CoreFoundation)
 	target_link_libraries(codesign CoreFoundation Security)
 endif()

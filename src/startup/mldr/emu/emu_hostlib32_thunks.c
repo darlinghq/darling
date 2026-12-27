@@ -348,10 +348,10 @@ static uint32_t guest_field_offset(const struct emu_hl_library* lib, const char*
 {
 	for (size_t i = 0; i < lib->ntypes; i++) {
 		const struct emu_hl_type* t = &lib->types[i];
-		if (t->kind != EMU_HL_STRUCT || strcmp(t->name, type) != 0)
+		if (t->kind != EMU_HL_STRUCT || strcmp(emu_hl_name(lib, t->name), type) != 0)
 			continue;
 		for (uint32_t f = 0; f < t->count; f++)
-			if (strcmp(lib->fields[t->first + f].name, field) == 0)
+			if (strcmp(emu_hl_name(lib, lib->fields[t->first + f].name), field) == 0)
 				return lib->fields[t->first + f].offset_bits[emu_hostlib32_guest_abi()] / 8;
 	}
 	return UINT32_MAX;
@@ -370,7 +370,7 @@ static int jpeg_create(struct emu_i386_state* st, void* host_fn, const char* nam
 	const uint32_t data_at = guest_field_offset(lib, type, "client_data");
 	uint32_t size = 0;
 	for (size_t i = 0; i < lib->ntypes; i++)
-		if (lib->types[i].kind == EMU_HL_STRUCT && strcmp(lib->types[i].name, type) == 0)
+		if (lib->types[i].kind == EMU_HL_STRUCT && strcmp(emu_hl_name(lib, lib->types[i].name), type) == 0)
 			size = lib->types[i].size[emu_hostlib32_guest_abi()];
 	if (a[0] == 0 || size == 0 || err_at == UINT32_MAX || data_at == UINT32_MAX)
 		return -EINVAL;

@@ -139,6 +139,46 @@
 - (UIGraphicsRendererFormat *)format { return _format; }
 - (BOOL)allowsImageOutput { return NO; }
 
++ (Class)rendererContextClass
+{
+	return [UIGraphicsRendererContext class];
+}
+
++ (CGContextRef)contextWithFormat:(UIGraphicsRendererFormat *)format
+{
+	return NULL;
+}
+
++ (void)prepareCGContext:(CGContextRef)context withRendererContext:(UIGraphicsRendererContext *)rendererContext
+{
+}
+
+- (BOOL)runDrawingActions:(NS_NOESCAPE UIGraphicsDrawingActions)actions
+        completionActions:(NS_NOESCAPE UIGraphicsDrawingActions)completion
+                    error:(NSError **)error
+{
+	CGContextRef context = [[self class] contextWithFormat:_format];
+	if (context == NULL) {
+		if (error != NULL)
+			*error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFeatureUnsupportedError userInfo:nil];
+		return NO;
+	}
+	UIGraphicsRendererContext *rendererContext =
+		[[[[self class] rendererContextClass] alloc] _initWithContext:context format:_format];
+	[[self class] prepareCGContext:context withRendererContext:rendererContext];
+	UIGraphicsPushContext(context);
+	@try {
+		if (actions != nil)
+			actions(rendererContext);
+		if (completion != nil)
+			completion(rendererContext);
+	} @finally {
+		UIGraphicsPopContext();
+	}
+	CGContextRelease(context);
+	return YES;
+}
+
 @end
 
 @implementation UIGraphicsImageRenderer
@@ -165,9 +205,13 @@
 
 - (BOOL)allowsImageOutput { return YES; }
 
-- (UIImage *)imageWithActions:(NS_NOESCAPE UIGraphicsImageDrawingActions)actions
++ (Class)rendererContextClass
 {
-	UIGraphicsImageRendererFormat *format = [self format];
+	return [UIGraphicsImageRendererContext class];
+}
+
++ (CGContextRef)contextWithFormat:(UIGraphicsImageRendererFormat *)format
+{
 	CGRect bounds = [format bounds];
 	CGFloat scale = [format scale] > 0 ? [format scale] : 1;
 	size_t width = (size_t)MAX(1, ceil(bounds.size.width * scale));
@@ -176,23 +220,26 @@
 	CGContextRef context = CGBitmapContextCreate(NULL, width, height, 8, 0, space,
 		kCGBitmapByteOrder32Host | ([format opaque] ? kCGImageAlphaNoneSkipFirst : kCGImageAlphaPremultipliedFirst));
 	CGColorSpaceRelease(space);
-	if (context == NULL)
-		return nil;
-	/* Top-left origin in points, as UIKit drawing expects. */
-	CGContextTranslateCTM(context, 0, height);
+	return context;
+}
+
+/* Top-left origin in points, as UIKit drawing expects. */
++ (void)prepareCGContext:(CGContextRef)context withRendererContext:(UIGraphicsImageRendererContext *)rendererContext
+{
+	UIGraphicsImageRendererFormat *format = [rendererContext format];
+	CGRect bounds = [format bounds];
+	CGFloat scale = [format scale] > 0 ? [format scale] : 1;
+	CGContextTranslateCTM(context, 0, CGBitmapContextGetHeight(context));
 	CGContextScaleCTM(context, scale, -scale);
 	CGContextTranslateCTM(context, -bounds.origin.x, -bounds.origin.y);
-	UIGraphicsImageRendererContext *rendererContext =
-		[[UIGraphicsImageRendererContext alloc] _initWithContext:context format:format];
-	UIGraphicsPushContext(context);
-	@try {
-		if (actions != nil)
-			actions(rendererContext);
-	} @finally {
-		UIGraphicsPopContext();
-	}
-	UIImage *image = [rendererContext currentImage];
-	CGContextRelease(context);
+}
+
+- (UIImage *)imageWithActions:(NS_NOESCAPE UIGraphicsImageDrawingActions)actions
+{
+	__block UIImage *image = nil;
+	[self runDrawingActions:(UIGraphicsDrawingActions)actions completionActions:^(UIGraphicsRendererContext *context) {
+		image = [(UIGraphicsImageRendererContext *)context currentImage];
+	} error:NULL];
 	return image;
 }
 

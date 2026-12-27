@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include <cstddef>
 #include <cstring>
 #include "ComponentManager.h"
 #include <CarbonCore/MacErrors.h>
@@ -46,8 +47,10 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 ComponentManager* ComponentManager::instance()
 {
-	static ComponentManager inst;
-	return &inst;
+	// Never destroyed: an atexit() handler or a termination routine registered before the first call, and other threads,
+	// a sound thread for one, still use the Component Manager while exit() runs static destructors.
+	static ComponentManager* inst = new ComponentManager;
+	return inst;
 }
 
 ComponentManager::ComponentManager()
@@ -130,6 +133,13 @@ OSStatus ComponentManager::resFileForComponent(Component c, ResFileRefNum* resFi
 
 ResFileRefNum ComponentManager::resFileForBundle(CFBundleRef bundle)
 {
+	// The program's current resource file stays the current one
+	struct CurrentResFile
+	{
+		ResFileRefNum refNum = CurResFile();
+		~CurrentResFile() { UseResFile(refNum); }
+	} current;
+
 	OSStatus status;
 	FSRef fsref;
 
@@ -362,6 +372,7 @@ Component ComponentManager::registerComponent(const ComponentDescription* cd, SI
 	dataPtr->component = c;
 
 	m_componentsMap.insert(std::make_pair(c, dataPtr));
+	m_listSeed++;
 
 	return c;
 }
@@ -402,6 +413,7 @@ Component ComponentManager::registerComponent(const ComponentDescription* cd, Co
 	dataPtr->component = c;
 
 	m_componentsMap.insert(std::make_pair(c, dataPtr));
+	m_listSeed++;
 
 	return c;
 }
@@ -423,6 +435,7 @@ void ComponentManager::setDefault(Component c, SInt16 flags)
 		{
 			// TODO: Check whether element address is unchanged after this!
 			m_components.splice(m_components.begin(), m_components, it);
+			m_listSeed++;
 			break;
 		}
 	}
@@ -439,17 +452,22 @@ OSStatus ComponentManager::unregisterComponent(Component c)
 	if (itMap->second->instances != 0)
 		return validInstancesExist;
 
+	ComponentData* data = itMap->second;
+	Component id = data->component, alias = data->captureAlias;
+
 	for (auto it = m_components.begin(); it != m_components.end(); it++)
 	{
-		ComponentData* d = &(*it);
-		if (d == itMap->second)
+		if (&(*it) == data)
 		{
 			m_components.erase(it);
 			break;
 		}
 	}
 
-	m_componentsMap.erase(itMap);
+	m_componentsMap.erase(id);
+	if (alias != nullptr)
+		m_componentsMap.erase(alias);
+	m_listSeed++;
 	return noErr;
 }
 
@@ -461,6 +479,9 @@ std::vector<Component> ComponentManager::findMatching(const ComponentDescription
 
 	for (const ComponentData& d : m_components)
 	{
+		if (d.captureAlias != nullptr)
+			continue;
+
 		if (!cd->componentManufacturer || cd->componentManufacturer == d.cd.componentManufacturer)
 		{
 			if (!cd->componentSubType || cd->componentSubType == d.cd.componentSubType)
@@ -559,7 +580,7 @@ OSStatus ComponentManager::instantiate(Component c, ComponentInstance* out)
 
 	ComponentInstanceData cid;
 
-	cid.component = c;
+	cid.component = cd->component;
 	cid.componentData = cd;
 	cid.componentData->instances++;
 	cid.storage = nullptr;
@@ -587,45 +608,68 @@ OSStatus ComponentManager::instantiate(Component c, ComponentInstance* out)
 
 OSStatus ComponentManager::dispose(ComponentInstance c)
 {
-	std::unique_lock<std::recursive_mutex> l(m_componentInstancesMutex);
+	Component component;
+	{
+		std::unique_lock<std::recursive_mutex> l(m_componentInstancesMutex);
 
-	auto it = m_componentInstances.find(c);
-	if (it == m_componentInstances.end())
-		return badComponentInstance;
+		auto it = m_componentInstances.find(c);
+		if (it == m_componentInstances.end() || it->second.closing)
+			return badComponentInstance;
+		it->second.closing = true;
+		component = it->second.component;
+	}
 
 	InstanceRequest request;
 	OSStatus status = dispatch(instanceRequest(&request, kComponentCloseSelect, c));
 
-	Component component = it->second.component;
-	auto itMap = m_componentsMap.find(component);
-	if (itMap != m_componentsMap.end())
 	{
-		ComponentData* cd = itMap->second;
-		cd->instances--;
-
-		// If this was a dynamically loaded component
-		// and there are not instances left, release the bundle.
-		if (cd->instances == 0 && cd->loadedBundle)
-		{
-			cd->entryPoint = nullptr;
-			CFRelease(cd->loadedBundle);
-			cd->loadedBundle = nullptr;
-		}
+		std::unique_lock<std::recursive_mutex> l(m_componentInstancesMutex);
+		m_componentInstances.erase(c);
 	}
 
-	m_componentInstances.erase(it);
+	CFBundleRef unused = nullptr;
+	{
+		std::unique_lock<std::recursive_mutex> l(m_componentsMutex);
+
+		auto itMap = m_componentsMap.find(component);
+		if (itMap != m_componentsMap.end())
+		{
+			ComponentData* cd = itMap->second;
+			cd->instances--;
+
+			// If this was a dynamically loaded component
+			// and there are not instances left, release the bundle.
+			if (cd->instances == 0 && cd->loadedBundle)
+			{
+				cd->entryPoint = nullptr;
+				unused = cd->loadedBundle;
+				cd->loadedBundle = nullptr;
+			}
+		}
+	}
+	if (unused)
+		CFRelease(unused);
+
 	return status;
 }
 
+// The component's code runs without any lock of the Component Manager. A call can last as long as it likes and wait for
+// another thread that calls a component too: AudioOutputUnitStop() waits for the render callback, which calls AudioUnitRender().
 OSStatus ComponentManager::dispatch(ComponentParameters* cp)
 {
-	std::unique_lock<std::recursive_mutex> l(m_componentInstancesMutex);
+	ComponentRoutineUPP entryPoint;
+	Handle storage;
+	{
+		std::unique_lock<std::recursive_mutex> l(m_componentInstancesMutex);
 
-	auto it = m_componentInstances.find(getComponentInstance(cp));
-	if (it == m_componentInstances.end())
-		return badComponentInstance;
+		auto it = m_componentInstances.find(getComponentInstance(cp));
+		if (it == m_componentInstances.end())
+			return badComponentInstance;
+		entryPoint = it->second.componentData->entryPoint;
+		storage = it->second.storage;
+	}
 
-	return it->second.componentData->entryPoint(cp, it->second.storage);
+	return entryPoint(cp, storage);
 }
 
 Handle ComponentManager::getStorage(ComponentInstance ci)
@@ -707,4 +751,112 @@ Component ComponentManager::componentID(ComponentInstance ci)
 	if (it == m_componentInstances.end())
 		return nullptr;
 	return it->second.component;
+}
+
+Component ComponentManager::capture(Component c)
+{
+	std::unique_lock<std::recursive_mutex> l(m_componentsMutex);
+
+	auto itMap = m_componentsMap.find(c);
+	if (itMap == m_componentsMap.end() || itMap->second->captureAlias != nullptr)
+		return nullptr;
+
+	ComponentData* data = itMap->second;
+	Component alias = Component(uintptr_t(nextComponentId++));
+	data->captureAlias = alias;
+	m_componentsMap.insert(std::make_pair(alias, data));
+	m_listSeed++;
+	return alias;
+}
+
+OSStatus ComponentManager::uncapture(Component alias)
+{
+	std::unique_lock<std::recursive_mutex> l(m_componentsMutex);
+
+	auto itMap = m_componentsMap.find(alias);
+	if (itMap == m_componentsMap.end())
+		return invalidComponentID;
+
+	ComponentData* data = itMap->second;
+	if (data->captureAlias != alias)
+		return componentNotCaptured;
+
+	data->captureAlias = nullptr;
+	m_componentsMap.erase(itMap);
+	m_listSeed++;
+	return noErr;
+}
+
+long ComponentManager::listSeed()
+{
+	std::unique_lock<std::recursive_mutex> l(m_componentsMutex);
+
+	return m_listSeed;
+}
+
+ComponentResult ComponentManager::setTarget(ComponentInstance ci, ComponentInstance target)
+{
+	// one parameter, the target; on 32-bit machines it precedes the instance, on 64-bit ones it follows it
+	InstanceRequest request;
+	request.cp.flags = 0;
+	request.cp.paramSize = sizeof(long);
+	request.cp.what = kComponentTargetSelect;
+#if __LP64__
+	request.cp.params[0] = long(ci);
+	request.more = long(target);
+#else
+	request.cp.params[0] = long(target);
+	request.more = long(ci);
+#endif
+	return dispatch(&request.cp);
+}
+
+ComponentResult ComponentManager::delegate(const ComponentParameters* cp, ComponentInstance delegateInstance)
+{
+	// the request with the instance replaced: it follows the parameters (32-bit) or precedes them (64-bit)
+	union
+	{
+		ComponentParameters cp;
+		char bytes[sizeof(ComponentParameters) + 255 + sizeof(ComponentInstance)];
+	} copy;
+	memcpy(copy.bytes, cp, offsetof(ComponentParameters, params) + cp->paramSize + sizeof(ComponentInstance));
+#if __LP64__
+	copy.cp.params[0] = long(delegateInstance);
+#else
+	memcpy((char*) copy.cp.params + cp->paramSize, &delegateInstance, sizeof(delegateInstance));
+#endif
+	return dispatch(&copy.cp);
+}
+
+ComponentResult ComponentManager::version(ComponentInstance ci)
+{
+	// no parameters: the instance is the only word
+	ComponentParameters request;
+	request.flags = 0;
+	request.paramSize = 0;
+	request.what = kComponentVersionSelect;
+	request.params[0] = long(ci);
+	return dispatch(&request);
+}
+
+OSErr ComponentManager::takeError(ComponentInstance ci)
+{
+	std::unique_lock<std::recursive_mutex> l(m_componentInstancesMutex);
+
+	auto it = m_componentInstances.find(ci);
+	if (it == m_componentInstances.end())
+		return invalidComponentID;
+
+	OSErr error = it->second.lastError;
+	it->second.lastError = noErr;
+	return error;
+}
+
+void ComponentManager::setError(ComponentInstance ci, OSErr error)
+{
+	std::unique_lock<std::recursive_mutex> l(m_componentInstancesMutex);
+
+	auto it = m_componentInstances.find(ci);
+	if (it != m_componentInstances.end())
+		it->second.lastError = error;
 }

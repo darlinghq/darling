@@ -20,10 +20,7 @@
 #ifndef MACWINDOWS_H
 #define MACWINDOWS_H
 
-#include <CarbonCore/MacErrors.h>
-#include <CarbonCore/Aliases.h>
-#include <CarbonCore/Files.h>
-#include <LaunchServices/IconsCore.h>
+#include <CoreServices/CoreServices.h>
 #include <HIToolbox/HIGeometry.h>
 #include <HIToolbox/CarbonEventsCore.h>
 #include "CoreServices/MacTypes.h"
@@ -419,6 +416,7 @@ OSStatus SetWindowProxyCreatorAndType(WindowRef window, OSType fileCreator, OSTy
 #ifndef __LP64__
 OSStatus SetWindowProxyFSSpec(WindowRef window, const FSSpec* inFile);
 OSStatus GetWindowProxyFSSpec(WindowRef window, FSSpec* outFile);
+OSStatus TrackWindowProxyDrag(WindowRef window, Point startPt);
 #endif
 OSStatus HIWindowSetProxyFSRef(WindowRef window, const FSRef* inRef);
 OSStatus HIWindowGetProxyFSRef(WindowRef window, FSRef* outRef);

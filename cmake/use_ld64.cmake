@@ -1,4 +1,5 @@
 include(swift_dylib_map)
+include("${CMAKE_CURRENT_LIST_DIR}/darling_interface.cmake")
 
 FUNCTION(use_ld64 target)
 	# CMAKE_SKIP_RPATH does not hold on the first configure: project() replaces it with CMake's cached default.
@@ -221,6 +222,13 @@ FUNCTION(use_ld64 target)
 		)
 		add_dependencies(${target} adhoc-sign)
 	endif (ADHOC_CODESIGN)
+
+	# The images that link a dylib depend on its interface file, not on the dylib (darling_interface.cmake)
+	darling_link_through_interfaces(${target})
+	get_target_property(target_type ${target} TYPE)
+	if (target_type STREQUAL "SHARED_LIBRARY" OR target_type STREQUAL "MODULE_LIBRARY")
+		darling_add_interface(${target})
+	endif ()
 
 ENDFUNCTION(use_ld64)
 

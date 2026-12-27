@@ -27,6 +27,8 @@ PADeviceRegistry::PADeviceRegistry(uint32_t firstId)
 
 uint32_t PADeviceRegistry::idForName(const std::string& name)
 {
+	std::lock_guard<std::mutex> lock(m_mutex);
+
 	if (m_inRefresh)
 		m_touchedThisRefresh.insert(name);
 
@@ -42,6 +44,8 @@ uint32_t PADeviceRegistry::idForName(const std::string& name)
 
 std::string PADeviceRegistry::nameForId(uint32_t id) const
 {
+	std::lock_guard<std::mutex> lock(m_mutex);
+
 	auto it = m_idToName.find(id);
 	if (it == m_idToName.end())
 		return std::string();
@@ -50,12 +54,16 @@ std::string PADeviceRegistry::nameForId(uint32_t id) const
 
 void PADeviceRegistry::beginRefresh()
 {
+	std::lock_guard<std::mutex> lock(m_mutex);
+
 	m_inRefresh = true;
 	m_touchedThisRefresh.clear();
 }
 
 void PADeviceRegistry::endRefresh()
 {
+	std::lock_guard<std::mutex> lock(m_mutex);
+
 	// Guard against misuse: calling endRefresh() without a preceding
 	// beginRefresh() (or calling it twice in a row) would otherwise wipe
 	// the entire registry, since m_touchedThisRefresh would be empty and
@@ -82,6 +90,8 @@ void PADeviceRegistry::endRefresh()
 
 std::vector<uint32_t> PADeviceRegistry::allIds() const
 {
+	std::lock_guard<std::mutex> lock(m_mutex);
+
 	std::vector<uint32_t> ids;
 	ids.reserve(m_idToName.size());
 	for (const auto& kv : m_idToName)

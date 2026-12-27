@@ -2,7 +2,7 @@
 #define _CARBON_IB_CARBON_RUNTIME_H_
 
 #include <CoreFoundation/CoreFoundation.h>
-#include <CarbonCore/MacErrors.h>
+#include <CoreServices/CoreServices.h>
 #include <CoreFoundation/CFBase.h>
 #include <HIToolbox/Menus.h>
 #include <HIToolbox/MacWindows.h>

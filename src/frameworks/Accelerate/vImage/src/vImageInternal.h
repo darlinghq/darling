@@ -30,6 +30,10 @@
 // The functions shared between the files of the library are not exported.
 #define VI_PRIVATE __attribute__((visibility("hidden")))
 
+// Where an element of 1, 2 or 4 bytes goes in (or comes from) a uint32_t variable that holds its value: the low bytes.
+#define VI_LOW_BYTES(value, size) \
+    ((uint8_t *)&(value) + (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__ ? sizeof(uint32_t) - (size) : 0))
+
 // binary16 (vImageLegacy.c): nearest, ties to even; a NaN comes out quiet with its top payload bits.
 VI_PRIVATE float half_to_float(uint16_t half);
 VI_PRIVATE uint16_t float_to_half(float value);

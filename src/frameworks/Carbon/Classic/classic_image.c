@@ -105,8 +105,9 @@ enum classic_status classic_build_image(const struct classic_host *host, const s
 			"Architectures, p. 3-10); the model is %d", opt->app_name, (int)opt->model);
 	if (classic_read_size(host, opt->res, out, err) || classic_read_code0(opt->res, &code0, err))
 		return err->status;
-	if (classic_addressing_choose(opt->model, out->size_found, out->size_flags, opt->addressing, &out->addr24, err))
+	if (classic_addressing_choose(opt->model, out->size_found, out->size_flags, opt->carries_powerpc, opt->addressing, &out->addr24, err))
 		return err->status;
+	classic_warn_addressing(host, opt, out);
 	/* 24 address bits before the 68020, and for an application that is not 32-bit clean on a later one */
 	out->address_limit = out->addr24 ? 1ull << 24 : 1ull << 32;
 	if (host->low)  /* the guest memory of a 32-bit application is low too: the address space of the Macs of its time, see classic_launch.c */

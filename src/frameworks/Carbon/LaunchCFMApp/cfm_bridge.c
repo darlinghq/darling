@@ -1,16 +1,26 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "cfm_bridge.h"
 #include "cfm_classic_files.h"
+#include "cfm_pkg1.h"
+#include "cfm_pkg2.h"
+#include "cfm_pkg3.h"
+#include "cfm_pkg4.h"
+#include "cfm_pkg5.h"
+#include "cfm_pkg6.h"
+#include "cfm_pkg7.h"
 #include "cfm_toolbox.h"
 #include "cfm_trap_export.h"
 
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
 
 #include "cfm_adapt.h"
 #include "cfm_fragments.h"
 #include "cfm_libmap.h"
+#include "cfm_lm.h"
 #include "cfm_upp.h"
 #include "classic_toolbox.h"
 
@@ -97,6 +107,14 @@ static const char *new_routine_descriptor(const struct cfm_bridge_env *env, cons
 			return mm_refusal("NewRoutineDescriptor", st);
 		return env->m68k->new_descriptor(env->m68k->ctx, args[0], args[1], result) ? NULL
 			: "NewRoutineDescriptor: no memory for the descriptor of a 68K routine";
+	}
+	/* a PowerPC routine of a 68K program that loaded PowerPC code: a descriptor the 68K engine can run */
+	if ((args[2] & 0xFFu) == CFM_ISA_POWERPC && args[0] != 0 && env->m68k != NULL && env->m68k->new_powerpc_descriptor != NULL) {
+		st = cfm_procinfo_decode(args[1], &info);
+		if (st != CFM_MM_OK)
+			return mm_refusal("NewRoutineDescriptor", st);
+		return env->m68k->new_powerpc_descriptor(env->m68k->ctx, args[0], args[1], result) ? NULL
+			: "NewRoutineDescriptor: no memory for the descriptor of a PowerPC routine";
 	}
 	st = cfm_new_routine_descriptor(env->upp, args[0], args[1], args[2] & 0xFFu, result);
 	/* the procedure information of a PowerPC routine is what 68K code that calls it will need */
@@ -261,6 +279,23 @@ static const char *call_static_descriptor(const struct cfm_bridge_env *env, cons
 	return st == CFM_MM_OK ? NULL : mm_refusal("CallUniversalProc", st);
 }
 
+/* Whether a routine descriptor, served or not, starts at address */
+static int starts_with_mixed_mode_trap(const struct cfm_bridge_env *env, uint32_t address)
+{
+	const uint8_t *word = env->guest != NULL ? env->guest(env->ctx, address, 2) : NULL;
+
+	return word != NULL && word[0] == (CFM_RD_TRAP_WORD >> 8) && word[1] == (CFM_RD_TRAP_WORD & 0xFF);
+}
+
+/* Whether there is memory at address for a routine or a descriptor to start at */
+static int is_mapped(const struct cfm_bridge_env *env, uint32_t address)
+{
+	const uint8_t *word = env->guest != NULL ? env->guest(env->ctx, address, 2) : NULL;
+	uintptr_t page_size = (uintptr_t)sysconf(_SC_PAGESIZE);
+
+	return word != NULL && msync((void *)((uintptr_t)word & ~(page_size - 1)), 1, MS_ASYNC) == 0;
+}
+
 /* CallUniversalProc(proc, procInfo, ...): the parameters are r5 to r10 */
 static const char *call_universal_proc(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS],
 	uint32_t *result)
@@ -272,16 +307,32 @@ static const char *call_universal_proc(const struct cfm_bridge_env *env, const u
 		return "CallUniversalProc: this environment has no routine descriptor pool or no way to call code";
 	if (env->classic != NULL && (trap = classic_tb_trap_of_descriptor(env->classic, args[0])) != NULL)
 		return call_trap(env, trap, args, result);
-	/* 68K code: a descriptor of a 68K routine, or a pointer that no descriptor of this process made, which on a real system is 68K code
-	   too (a RoutineDescriptor record is looked at, a bare address is not run: nothing says it is code) */
+	/* 68K code: a descriptor of a 68K routine */
 	if (env->m68k != NULL && env->m68k->is_68k(env->m68k->ctx, args[0]))
 		return env->m68k->call(env->m68k->ctx, args[0], args[1], args + 2, result);
 	if (!cfm_upp_is_thunk(env->upp, args[0])) {
+		static _Thread_local char message[80];
 		int handled;
-		const char *why = call_static_descriptor(env, args, result, &handled);
+		const char *why;
+
+		if (args[0] != 0 && env->guest != NULL && !is_mapped(env, args[0])) {
+			snprintf(message, sizeof message, "CallUniversalProc: there is no routine at 0x%08x, which is not mapped", (unsigned)args[0]);
+			return message;
+		}
+		why = call_static_descriptor(env, args, result, &handled);
 
 		if (handled)
 			return why;
+		/* A universal procedure pointer is the address of a routine descriptor or an ordinary 68K procedure pointer, and a
+		   PowerPC program calls the latter through CallUniversalProc too ("Inside Macintosh: PowerPC System Software", chapter 2) */
+		if (env->m68k != NULL && args[0] != 0 && !starts_with_mixed_mode_trap(env, args[0])) {
+			/* 68K instructions start at even addresses */
+			if (args[0] & 1) {
+				snprintf(message, sizeof message, "CallUniversalProc: there is no routine at 0x%08x, an odd address", (unsigned)args[0]);
+				return message;
+			}
+			return env->m68k->call_code(env->m68k->ctx, args[0], args[1], args + 2, result);
+		}
 	}
 	st = cfm_call_universal(env->upp, env->call, env->ctx, args[0], args[1], args + 2, result);
 	return st == CFM_MM_OK ? NULL : mm_refusal("CallUniversalProc", st);
@@ -443,7 +494,7 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "LMGetFinderName", cfm_tb_get_finder_name },
 	{ "InterfaceLib", "GetDefFontSize", cfm_tb_get_def_font_size },
 	{ "InterfaceLib", "MeasureText", cfm_tb_measure_text },
-	{ "InterfaceLib", "SystemTask", nothing_to_do },  /* no desk accessories (GUESS T5) */
+	{ "InterfaceLib", "SystemTask", nothing_to_do },  /* PowerPC bridge limitation (GUESS T5) */
 	{ "InterfaceLib", "SystemClick", nothing_to_do },
 	{ "InterfaceLib", "CloseDeskAcc", nothing_to_do },
 	{ "InterfaceLib", "SystemEdit", cfm_tb_system_edit },
@@ -465,7 +516,7 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "SetA5", cfm_tb_return_zero },
 	{ "InterfaceLib", "SetCurrentA5", cfm_tb_return_zero },
 	{ "InterfaceLib", "FlushFonts", cfm_tb_return_zero },
-	/* SystemEvent (Desk Manager): there are no desk accessories, so no event is one's; FALSE is 0 */
+	/* SystemEvent is not yet connected to the 68K Device Manager from a PowerPC process (GUESS T5). */
 	{ "InterfaceLib", "SystemEvent", cfm_tb_return_zero },
 	{ "InterfaceLib", "LMSetMBarHeight", cfm_tb_lm_set_mbar_height },
 	{ "InterfaceLib", "LMGetSysEvtMask", cfm_tb_lm_get_sys_evt_mask },
@@ -538,8 +589,6 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "DiskEject", cfm_tb_no_such_drive },
 	{ "InterfaceLib", "DriveStatus", cfm_tb_no_such_drive },
 	{ "InterfaceLib", "SetTagBuffer", cfm_tb_no_error },
-	{ "InterfaceLib", "DMRegisterNotifyProc", cfm_tb_no_error },
-	{ "DisplayLib", "DMRegisterNotifyProc", cfm_tb_no_error },
 	/* the machine is not shut down, restarted or reconfigured by a program */
 	{ "InterfaceLib", "ShutDwnPower", nothing_to_do },
 	{ "InterfaceLib", "ShutDwnStart", nothing_to_do },
@@ -561,6 +610,8 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "GetVBLQHdr", cfm_tb_get_vbl_q_hdr },
 	{ "InterfaceLib", "GetFSQHdr", cfm_tb_get_fs_q_hdr },
 	{ "InterfaceLib", "MakeDataExecutable", cfm_tb_make_data_executable },
+	/* CarbonLib programs that generate code import it too; the frameworks do not export it (Mac OS X 10.14.4 has none) */
+	{ "CarbonLib", "MakeDataExecutable", cfm_tb_make_data_executable },
 	{ "InterfaceLib", "SetUpA5", cfm_tb_return_zero },
 	{ "InterfaceLib", "RestoreA5", cfm_tb_return_zero },
 	{ "InterfaceLib", "Environs", cfm_tb_environs },
@@ -633,6 +684,15 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "CMIdle", cfm_tb_return_zero },
 	{ "InterfaceLib", "CMReset", cfm_tb_unimplemented },
 	{ "InterfaceLib", "CMIOKill", cfm_tb_unimplemented },
+	{ "InterfaceLib", "CMAbort", cfm_tb_unimplemented },
+	{ "InterfaceLib", "CMActivate", cfm_tb_unimplemented },
+	{ "InterfaceLib", "CMResume", cfm_tb_unimplemented },
+	{ "InterfaceLib", "CMEvent", cfm_tb_unimplemented },
+	{ "InterfaceLib", "CMGetConnEnvirons", cfm_tb_unimplemented },
+	{ "InterfaceLib", "CMSetConfig", cfm_tb_unimplemented },
+	{ "InterfaceLib", "CMGetConfig", cfm_tb_return_zero },
+	{ "InterfaceLib", "CMMenu", cfm_tb_return_zero },
+	{ "InterfaceLib", "CMGetToolName", cfm_tb_cm_get_tool_name },
 	{ "InterfaceLib", "CMGetUserData", cfm_tb_return_zero },
 	{ "InterfaceLib", "CMSetUserData", cfm_tb_return_zero },
 	{ "InterfaceLib", "SerStatus", cfm_tb_close_driver },
@@ -643,8 +703,8 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "PRelRspCB", cfm_tb_appletalk_no_driver },
 	{ "InterfaceLib", "SVersion", cfm_tb_slot_out_of_bounds },
 	{ "InterfaceLib", "SGetBlock", cfm_tb_slot_out_of_bounds },
-	{ "InterfaceLib", "SGetSRsrc", cfm_tb_slot_out_of_bounds },
-	{ "InterfaceLib", "SGetTypeSRsrc", cfm_tb_slot_out_of_bounds },
+	{ "InterfaceLib", "SGetSRsrc", cfm_tb_slot_no_more_resources },
+	{ "InterfaceLib", "SGetTypeSRsrc", cfm_tb_slot_no_more_resources },
 	{ "InterfaceLib", "SFindStruct", cfm_tb_slot_out_of_bounds },
 	{ "InterfaceLib", "Control", cfm_tb_close_driver },
 	{ "InterfaceLib", "KillIO", cfm_tb_close_driver },
@@ -675,6 +735,8 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "LMGetKeyRepThresh", cfm_tb_lm_get_key_rep_thresh },
 	{ "CarbonLib", "LMGetKeyThresh", cfm_tb_lm_get_key_thresh },
 	{ "CarbonLib", "LMGetKeyRepThresh", cfm_tb_lm_get_key_rep_thresh },
+	/* GetFormatOrder is a CarbonLib call too (QuickdrawText.h: CarbonLib 1.0 and later); its direction procedure is the program's code */
+	{ "CarbonLib", "GetFormatOrder", cfm_tb_pkg1_get_format_order },
 	{ "InterfaceLib", "LMGetMainDevice", cfm_tb_lm_get_main_device },
 	{ "InterfaceLib", "LMGetApplZone", cfm_tb_application_zone },
 	{ "InterfaceLib", "LMGetWindowList", cfm_tb_lm_get_window_list },
@@ -717,6 +779,9 @@ static const struct cfm_bridge_routine routines[] = {
 	CFM_CLASSIC_PB_ASYNC(PB_ASYNC_ENTRY)
 	CFM_CLASSIC_PB_PLAIN(PB_PLAIN_ENTRY)
 	CFM_CLASSIC_FILE_CALLS(FILE_ENTRY)
+	CFM_CLASSIC_DIR_CALLS(PB_PLAIN_ENTRY)
+	CFM_CLASSIC_SPEC_CALLS(PB_PLAIN_ENTRY)
+	PB_PLAIN_ENTRY(HSetVol)
 	{ "InterfaceLib", "PBOpenAsync", cfm_tb_PBOpenAsync },
 	{ "InterfaceLib", "SysEnvirons", cfm_tb_sys_environs },
 	{ "InterfaceLib", "NGetTrapAddress", cfm_tb_n_get_trap_address },
@@ -747,6 +812,20 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "OTClientUtilLib", "OTExitPatchPriv", nothing_to_do },  /* the process ends with its endpoints (GUESS T22) */
 	{ "OTClientLib", "OTOpenEndpointPriv", cfm_tb_open_endpoint },
 	{ "OTClientLib", "OTCloseProviderPriv", cfm_tb_close_provider },
+	/* package 1: Script Manager, Text Utilities (and their old names), Text Services Manager, Dictionary Manager */
+#include "cfm_pkg1_rows.inc"
+	/* package 2: AppleTalk and Ethernet, Slot Manager */
+#include "cfm_pkg2_rows.inc"
+	/* package 3: Power Manager, SCSI Manager, Data Access Manager, PPC Toolbox, Device Manager, Sound Driver */
+#include "cfm_pkg3_rows.inc"
+	/* package 4: File Manager, Desktop Manager, Resource Manager */
+#include "cfm_pkg4_rows.inc"
+	/* package 5: Memory Manager, virtual memory and caches, OS and Toolbox utilities, traps, Gestalt, Mixed Mode, Segment Loader, Code Fragment Manager */
+#include "cfm_pkg5_rows.inc"
+	/* package 6: Window, Dialog, Control, Menu, Event and Desk Managers, Component, Translation and Help Managers, QuickDraw, fonts, printing, cursors, Sound Manager and input, Apple events */
+#include "cfm_pkg6_rows.inc"
+#include "cfm_pkg7_rows.inc"
+#include "cfm_lm_rows.inc"
 	{ "MixedMode", CFM_BRIDGE_CALL_68K, call_68k_direct },
 	{ NEW_UPP_LIBRARY, "New<X>UPP", new_upp },
 	{ DISPOSE_UPP_LIBRARY, "Dispose<X>UPP", nothing_to_do },

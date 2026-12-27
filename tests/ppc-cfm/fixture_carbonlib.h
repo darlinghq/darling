@@ -9,7 +9,10 @@
      Dequeue(element, header) with an empty queue              qErr (-1)
      NMRemove(request) with a qType that is not nmType         nmTypErr (-299)
      CountDragItems(0, &count)                                 badDragRefErr (-1850)
-   and writes the five results, a big-endian word each, to file 1 with StdCLib's write. The results of the calls that return
+     ApplyThemeBackground(99, &rect, active, 8, true)         paramErr (-50): 99 is no theme background kind
+     AppendDialogItemList(NULL, 128, appendDITLBottom)        paramErr (-50)
+   It also imports the image well accessors, SetControlSupervisor, GetFormatOrder and __inf (MathLib's INFINITY), which a
+   Carbon program imports from CarbonLib, and writes the seven results, a big-endian word each, to file 1 with StdCLib's write. The results of the calls that return
    a short are checked in their low 16 bits. Checked by tests/ppc-cfm/check_carbonlib_pef.sh. Built like fixture_mace.h. */
 #ifndef FIXTURE_CARBONLIB_H
 #define FIXTURE_CARBONLIB_H
@@ -18,7 +21,7 @@
 
 /* The names that are called come first, in this order; write (StdCLib) is the last import */
 static const char *const fxcl_names[] = {
-	"VisibleLength", "CompareString", "Dequeue", "NMRemove", "CountDragItems",
+	"VisibleLength", "CompareString", "Dequeue", "NMRemove", "CountDragItems", "ApplyThemeBackground", "AppendDialogItemList",
 	/* Drag Manager */
 	"NewDrag", "DisposeDrag", "AddDragItemFlavor", "SetDragItemFlavorData", "GetFlavorData", "GetFlavorDataSize",
 	"GetFlavorFlags", "GetDragItemReferenceNumber", "SetDragSendProc", "SetDragImage", "TrackDrag", "GetDragMouse",
@@ -31,6 +34,8 @@ static const char *const fxcl_names[] = {
 	"UnregisterComponent", "GetCCursor", "SetCCursor", "DisposeCCursor", "CreateNewPort", "DisposePort",
 	"DrawThemeButton", "AutoSizeDialog", "AutoSleepControl",
 	"GetQDGlobalsThePort", "CalcVisBehind", "PaintOne", "GetColor",
+	/* Control Manager, QuickDraw text and MathLib names of CarbonLib */
+	"SetImageWellContentInfo", "GetImageWellContentInfo", "SetImageWellTransform", "SetControlSupervisor", "GetFormatOrder", "__inf",
 	"write",
 };
 
@@ -38,6 +43,7 @@ enum {
 	FXCL_MAX = FX_MAX,
 	FXCL_IMPORTS = sizeof fxcl_names / sizeof fxcl_names[0],
 	FXCL_SLOT_VISIBLE = 8, FXCL_SLOT_COMPARE = 12, FXCL_SLOT_DEQUEUE = 16, FXCL_SLOT_NMREMOVE = 20, FXCL_SLOT_COUNT = 24,
+	FXCL_SLOT_THEMEBG = 28, FXCL_SLOT_APPENDDITL = 32,
 	FXCL_SLOT_WRITE = 8 + 4 * (FXCL_IMPORTS - 1),
 	FXCL_TEXT_AT = 8 + 4 * FXCL_IMPORTS + 8,          /* "ab  " */
 	FXCL_S1_AT = FXCL_TEXT_AT + 8,                     /* "\pabc" */
@@ -46,7 +52,8 @@ enum {
 	FXCL_QHDR_AT = FXCL_QELEM_AT + 16,                 /* 12 zero bytes: an empty queue */
 	FXCL_NMREC_AT = FXCL_QHDR_AT + 16,                 /* 40 zero bytes: qType 0 */
 	FXCL_COUNT_AT = FXCL_NMREC_AT + 40,
-	FXCL_OUT_AT = FXCL_COUNT_AT + 8, FXCL_OUT_LEN = 20,
+	FXCL_RECT_AT = FXCL_COUNT_AT + 8,                  /* 8 zero bytes: a rectangle */
+	FXCL_OUT_AT = FXCL_RECT_AT + 8, FXCL_OUT_LEN = 28,
 	FXCL_DATA_LEN = FXCL_OUT_AT + FXCL_OUT_LEN + 8,
 };
 
@@ -95,8 +102,18 @@ static size_t fx_carbonlib(uint8_t *b)
 	fxcl_li(&a, 3, 0);                                      /* CountDragItems(0, &count) */
 	fxcl_data(&a, 4, FXCL_COUNT_AT);
 	fxcl_call_store(&a, FXCL_SLOT_COUNT, FXCL_OUT_AT + 16);
+	fxcl_li(&a, 3, 99);                                     /* ApplyThemeBackground(99, &rect, kThemeStateActive, 8, true) */
+	fxcl_data(&a, 4, FXCL_RECT_AT);
+	fxcl_li(&a, 5, 1);
+	fxcl_li(&a, 6, 8);
+	fxcl_li(&a, 7, 1);
+	fxcl_call_store(&a, FXCL_SLOT_THEMEBG, FXCL_OUT_AT + 20);
+	fxcl_li(&a, 3, 0);                                      /* AppendDialogItemList(NULL, 128, appendDITLBottom) */
+	fxcl_li(&a, 4, 128);
+	fxcl_li(&a, 5, 2);
+	fxcl_call_store(&a, FXCL_SLOT_APPENDDITL, FXCL_OUT_AT + 24);
 
-	fxcl_li(&a, 3, 1);                                      /* write(1, results, 20) */
+	fxcl_li(&a, 3, 1);                                      /* write(1, results, 28) */
 	fxcl_data(&a, 4, FXCL_OUT_AT);
 	fxcl_li(&a, 5, FXCL_OUT_LEN);
 	fx_call(&a, FXCL_SLOT_WRITE);

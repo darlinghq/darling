@@ -3,7 +3,7 @@
 # Copyright (C) 2026 Lubos Dolezel
 #
 # The Standard File keyboard test: a pure 68k application (sfkeys1) is launched by the classic launcher in the guest of an installed Darling that
-# has ppc in DARLING_EMU_GUESTS. It calls SFGetFile twice (with a dialog hook, and without); drive.py presses Down and then Return in each dialog, and
+# has ppc in DARLING_EMU_GUESTS. It calls SFGetFile twice (with a dialog hook, and without); drive.py presses Down, Up and Return in each dialog, and
 # the application writes the replies to a result record that check_result.py checks. Needs a window system (X11 with a window manager and
 # xdotool, or a headless sway: see drive.py).
 #

@@ -2,6 +2,7 @@
  This file is part of Darling.
 
  Copyright (C) 2017 Lubos Dolezel
+ Copyright (C) 2026 Lubos Dolezel
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -17,8 +18,14 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <CoreImage/CIFilter.h>
 
-@interface CISmoothLinearGradient : NSObject
+@class CIColor, CIImage, CIVector;
 
+@interface CISmoothLinearGradient : CIFilter {
+    CIVector *inputPoint0;
+    CIVector *inputPoint1;
+    CIColor *inputColor0;
+    CIColor *inputColor1;
+}
 @end

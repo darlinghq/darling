@@ -36,7 +36,7 @@ AudioHardwareImpl::AudioHardwareImpl(AudioObjectID myId)
 	m_asbd.mSampleRate = 44100;
 	m_asbd.mBitsPerChannel = 32;
 	m_asbd.mFormatID = kAudioFormatLinearPCM;
-	m_asbd.mFormatFlags = kLinearPCMFormatFlagIsFloat | kAudioFormatFlagsNativeEndian;
+	m_asbd.mFormatFlags = kAudioFormatFlagsNativeFloatPacked;
 	m_asbd.mFramesPerPacket = 1;
 	m_asbd.mBytesPerFrame = UInt32(m_asbd.mBytesPerPacket = m_asbd.mChannelsPerFrame * m_asbd.mBitsPerChannel / 8);
 }
@@ -52,7 +52,7 @@ void AudioHardwareImpl::show()
 }
 
 OSStatus AudioHardwareImpl::createIOProcID(AudioDeviceIOProc inProc, void* inClientData,
-		AudioDeviceIOProcID* outIOProcID)
+		AudioDeviceIOProcID* outIOProcID, std::shared_ptr<void> owner)
 {
 	std::lock_guard<std::mutex> guard(m_procMutex);
 	
@@ -65,19 +65,23 @@ OSStatus AudioHardwareImpl::createIOProcID(AudioDeviceIOProc inProc, void* inCli
 	else
 		procId = inProc;
 
-	m_proc[procId] = std::make_pair(inProc, inClientData);
+	m_proc[procId] = { inProc, inClientData, std::move(owner) };
 	
 	return noErr;
 }
 
 OSStatus AudioHardwareImpl::destroyIOProcID(AudioDeviceIOProcID inIOProcID)
 {
+	// Declared before the lock, so that the owner is released after it: releasing a block can run
+	// dealloc methods of what it captured, and those may call back into the device.
+	std::shared_ptr<void> owner;
 	std::lock_guard<std::mutex> guard(m_procMutex);
 	auto it = m_proc.find(inIOProcID);
 	
 	if (it == m_proc.end())
 		return paramErr;
 	
+	owner = std::move(it->second.owner);
 	m_proc.erase(it);
 	return noErr;
 }
@@ -96,9 +100,10 @@ OSStatus AudioHardwareImpl::start(AudioDeviceIOProcID inProcID,
 	if (it == m_proc.end())
 		return paramErr;
 	
-	stream = createStream(it->second.first, it->second.second);
+	stream = createStream(it->second.proc, it->second.clientData);
 	if (!stream)
 		return kAudioHardwareBadStreamError;
+	stream->m_clientDataOwner = it->second.owner;
 	m_streams.emplace(std::make_pair(inProcID, std::unique_ptr<AudioHardwareStream>(stream)));
 	
 	// TODO: time

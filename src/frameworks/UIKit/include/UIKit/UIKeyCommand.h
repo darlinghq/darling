@@ -40,6 +40,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) BOOL wantsPriorityOverSystemBehavior;
 @property (nonatomic) BOOL allowsAutomaticLocalization;
 @property (nonatomic) BOOL allowsAutomaticMirroring;
+@property (nonatomic) UIMenuElementRepeatBehavior repeatBehavior;
 @end
 
 UIKIT_EXTERN NSString *const UIKeyInputPageDown;

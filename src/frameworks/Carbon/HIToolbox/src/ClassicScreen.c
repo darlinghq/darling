@@ -167,8 +167,11 @@ WindowPartCode _HIClassicFrameHit(const struct HIClassicFrame* frame, const Rect
 // (QDPorts.c) the window ports are the display's memory, here the screen's
 extern void _QDSetWindowPortsOnScreen(Boolean on);
 extern void _QDSetPortBitsAreScreen(Boolean on);
+extern void _QDSetClassicScreen(Boolean on);
 // (QDPorts.c) the pixel map of the window's own pixels, which a port that draws into a BitMap of the program (SetPortBits) still has
 extern PixMapHandle _QDPortPixMap(CGrafPtr port);
+// A world for the system's own drawing, whose pixels take no room from the program's heap (QuickDraw, QDPorts.c)
+extern QDErr _QDNewSystemGWorld(GWorldPtr* offscreenGWorld, short PixelDepth, const Rect* boundsRect);
 
 static struct
 {
@@ -576,10 +579,68 @@ static uint32_t mapPixel(const PixMap* map, int x, int y)
 	}
 }
 
+// Whether the pixel (x, y) is inside the rectangle with corners rounded to the diameter (QuickDraw's round rectangles: a quarter
+// of an ellipse of the diameter in each corner)
+static bool insideRounded(const Rect* r, int diameter, int x, int y)
+{
+	if (x < r->left || x >= r->right || y < r->top || y >= r->bottom)
+		return false;
+	if (diameter <= 1)
+		return true;
+
+	double radius = diameter / 2.0;
+	double cx = x + 0.5 < r->left + radius ? r->left + radius : (x + 0.5 > r->right - radius ? r->right - radius : x + 0.5);
+	double cy = y + 0.5 < r->top + radius ? r->top + radius : (y + 0.5 > r->bottom - radius ? r->bottom - radius : y + 0.5);
+	double dx = x + 0.5 - cx, dy = y + 0.5 - cy;
+
+	return dx * dx + dy * dy <= radius * radius;
+}
+
+// The outline of a rounded window follows its curve into the two lower corners of the content rectangle. The number of
+// content pixels at each end of the row y that are on or beyond the curve: what the program draws is kept off them, or
+// its background would wipe the curve out. 0 for a row without such pixels and for other frames.
+// GUESS: Inside Macintosh says nothing of the content pixels beyond the curve.
+static int cornerInset(const struct HIClassicFrame* frame, const Rect* content, int y)
+{
+	if (frame->kind != kHIClassicFrameRounded || y < content->bottom - frame->diameter / 2 || y >= content->bottom)
+		return 0;
+
+	Rect o = outlineOf(frame, content);
+	int n = 0;
+
+	while (n < frame->diameter / 2 && !(insideRounded(&o, frame->diameter, content->left + n - 1, y) &&
+		insideRounded(&o, frame->diameter, content->left + n, y + 1)))
+		n++;
+	return n;
+}
+
+void _HIClassicFrameClipContent(const struct HIClassicFrame* frame, const Rect* content, RgnHandle visible)
+{
+	if (frame->kind != kHIClassicFrameRounded)
+		return;
+
+	RgnHandle outside = NewRgn(), row = NewRgn();
+
+	for (int y = content->bottom - frame->diameter / 2; y < content->bottom; y++)
+	{
+		int n = cornerInset(frame, content, y);
+
+		if (n == 0)
+			continue;
+		SetRectRgn(row, content->left, (short) y, (short) (content->left + n), (short) (y + 1));
+		UnionRgn(outside, row, outside);
+		SetRectRgn(row, (short) (content->right - n), (short) y, content->right, (short) (y + 1));
+		UnionRgn(outside, row, outside);
+	}
+	DiffRgn(visible, outside, visible);
+	DisposeRgn(row);
+	DisposeRgn(outside);
+}
+
 // Puts the part of the window's content that is in clip (global coordinates) on the screen. A port of the depth of the
 // screen is copied a row at a time; a port of another depth goes through QuickDraw's CopyBits,
 // which converts the colors.
-static void copyContent(const struct ScreenPixels* s, const struct HIScreenWindow* w, const Rect* clip)
+static void copyContentRect(const struct ScreenPixels* s, const struct HIScreenWindow* w, const Rect* clip)
 {
 	Rect area;
 	PixMapHandle handle = w->port ? _QDPortPixMap(w->port) : NULL;
@@ -624,6 +685,30 @@ static void copyContent(const struct ScreenPixels* s, const struct HIScreenWindo
 	CopyBits((const BitMap*) map, (const BitMap*) *(*device)->gdPMap, &from, &area, srcCopy, NULL);
 }
 
+// The content without the pixels on and beyond the curve of a rounded window: the rows of its lower corners one by one
+static void copyContent(const struct ScreenPixels* s, const struct HIScreenWindow* w, const Rect* clip)
+{
+	int curved = w->frame.kind == kHIClassicFrameRounded ? w->content.bottom - w->frame.diameter / 2 : w->content.bottom;
+	Rect part = *clip;
+
+	if (part.bottom > curved)
+		part.bottom = (short) curved;
+	if (part.top < part.bottom)
+		copyContentRect(s, w, &part);
+	for (int y = clip->top > curved ? clip->top : curved; y < clip->bottom && y < w->content.bottom; y++)
+	{
+		int n = cornerInset(&w->frame, &w->content, y);
+		Rect row = { (short) y, (short) (w->content.left + n), (short) (y + 1), (short) (w->content.right - n) };
+
+		if (row.left < clip->left)
+			row.left = clip->left;
+		if (row.right > clip->right)
+			row.right = clip->right;
+		if (row.left < row.right)
+			copyContentRect(s, w, &row);
+	}
+}
+
 // Draws the window's title in the system font, centred in the title bar on a space a little wider than the text: black text on
 // white, or white text on black (inverted, the active title bar of a rounded window). QuickDraw draws it into an offscreen world,
 // whose dark pixels are the text on the screen (at any depth of the screen).
@@ -647,7 +732,7 @@ static void drawTitle(const struct ScreenPixels* s, const struct HIScreenWindow*
 	CGrafPtr savedPort;
 	GDHandle savedDevice;
 
-	if (height <= 0 || room <= 0 || NewGWorld(&offscreen, 32, &world, NULL, NULL, 0) != noErr)
+	if (height <= 0 || room <= 0 || _QDNewSystemGWorld(&offscreen, 32, &world) != noErr)
 		return;
 	GetGWorld(&savedPort, &savedDevice);
 	SetGWorld(offscreen, NULL);
@@ -666,7 +751,7 @@ static void drawTitle(const struct ScreenPixels* s, const struct HIScreenWindow*
 	GetFontInfo(&info);
 	MoveTo(0, (short) ((height + info.ascent - info.descent) / 2));
 	DrawText(text, 1, text[0]);
-	SetGWorld(savedPort, savedDevice);
+	_HIRestorePortAndDevice(savedPort, savedDevice);
 
 	// the space, then the text's dark pixels
 	short left = (short) ((bar->left + bar->right - width) / 2), top = bar->top;
@@ -694,23 +779,6 @@ static void drawTitle(const struct ScreenPixels* s, const struct HIScreenWindow*
 		}
 	}
 	DisposeGWorld(offscreen);
-}
-
-// Whether the pixel (x, y) is inside the rectangle with corners rounded to the diameter (QuickDraw's round rectangles: a quarter
-// of an ellipse of the diameter in each corner)
-static bool insideRounded(const Rect* r, int diameter, int x, int y)
-{
-	if (x < r->left || x >= r->right || y < r->top || y >= r->bottom)
-		return false;
-	if (diameter <= 1)
-		return true;
-
-	double radius = diameter / 2.0;
-	double cx = x + 0.5 < r->left + radius ? r->left + radius : (x + 0.5 > r->right - radius ? r->right - radius : x + 0.5);
-	double cy = y + 0.5 < r->top + radius ? r->top + radius : (y + 0.5 > r->bottom - radius ? r->bottom - radius : y + 0.5);
-	double dx = x + 0.5 - cx, dy = y + 0.5 - cy;
-
-	return dx * dx + dy * dy <= radius * radius;
 }
 
 // A box of the title bar (close or zoom): white space around it, then its outline; the zoom box has a smaller box in its top left
@@ -1003,6 +1071,8 @@ static bool shadowEnsure(const struct ScreenPixels* s)
 	return true;
 }
 
+static void pullOutside(const struct ScreenPixels* s, const Rect* area, const struct HIScreenWindow* list, ItemCount count);
+
 // The Window Manager drew in area (global coordinates): what is there is what it left
 static void acceptScreen(const struct ScreenPixels* s, const Rect* r)
 {
@@ -1016,6 +1086,7 @@ static void acceptScreen(const struct ScreenPixels* s, const Rect* r)
 
 	for (int y = area.top; y < area.bottom; y++)
 		memcpy(g_screen.shadow + (size_t) y * s->rowBytes + first, s->base + (size_t) y * s->rowBytes + first, last - first);
+	pullOutside(s, &area, NULL, 0);
 }
 
 static bool underMenu(int x, int y)
@@ -1088,6 +1159,233 @@ static bool rowsEqual(const uint8_t* a, const uint8_t* b, size_t length)
 	return true;
 }
 
+// A window's port has the screen's pixels laid out for it (QDPorts.c: a window of the classic launcher gets a buffer of the display's
+// size, its pixel map's bounds the display in the window's local coordinates), because on a Mac a window's pixel map is the screen's
+// memory (Inside Macintosh: Imaging With QuickDraw, "The PixMap Record"): a program that computes the address of a pixel from the pixel
+// map of its window may write anywhere on the screen through it, also outside the window. Here only the window's content of that buffer
+// is shown, so the rest of it is kept equal to the screen: it takes what the screen has wherever the screen is accepted (pullOutside),
+// and a pixel there that differs from what the screen had (the shadow) is one the program wrote, which goes into the screen's block as a
+// direct write does (pushOutside, from syncDirect). A window whose buffer, place or size changed takes the whole screen again first.
+
+// The pixel map of a window's port when it has the screen's depth, and what to add to a global point to have the map's local one
+static const PixMap* outsideMap(const struct ScreenPixels* s, const struct HIScreenWindow* w, int* dx, int* dy)
+{
+	PixMapHandle handle = w->port ? _QDPortPixMap(w->port) : NULL;
+	Rect portRect;
+
+	if (!handle || !*handle || !(*handle)->baseAddr || (*handle)->pixelSize != s->depth)
+		return NULL;
+	GetPortBounds(w->port, &portRect);
+	*dx = portRect.left - w->content.left;
+	*dy = portRect.top - w->content.top;
+	return *handle;
+}
+
+// The spans of row y between x0 and x1 (global) that are outside the window's content and inside its pixel map: up to two, in spans[]
+static int outsideSpans(const struct HIScreenWindow* w, const PixMap* map, int dx, int dy, int y, int x0, int x1, int spans[2][2])
+{
+	int ly = y + dy, n = 0;
+
+	if (ly < map->bounds.top || ly >= map->bounds.bottom)
+		return 0;
+	if (x0 < map->bounds.left - dx)
+		x0 = map->bounds.left - dx;
+	if (x1 > map->bounds.right - dx)
+		x1 = map->bounds.right - dx;
+	if (x0 >= x1)
+		return 0;
+	if (y < w->content.top || y >= w->content.bottom || x1 <= w->content.left || x0 >= w->content.right)
+	{
+		spans[0][0] = x0, spans[0][1] = x1;
+		return 1;
+	}
+	if (x0 < w->content.left)
+		spans[n][0] = x0, spans[n][1] = w->content.left, n++;
+	if (x1 > w->content.right)
+		spans[n][0] = w->content.right, spans[n][1] = x1, n++;
+	return n;
+}
+
+static uint8_t* mapRow(const PixMap* map, int ly)
+{
+	return (uint8_t*) map->baseAddr + (size_t) (ly - map->bounds.top) * (size_t) (map->rowBytes & 0x3FFF);
+}
+
+// The window ports whose buffers outside the content are known to hold the screen, with what they were when they took it
+enum { kMaxOutside = 64 };
+static struct OutsideState
+{
+	CGrafPtr port;
+	const void* base;
+	int originH, originV;  // the global point of the map's top left
+	Rect content;
+} g_outside[kMaxOutside];
+static unsigned g_outsideCount;
+
+static struct OutsideState* outsideState(CGrafPtr port)
+{
+	for (unsigned i = 0; i < g_outsideCount; i++)
+		if (g_outside[i].port == port)
+			return &g_outside[i];
+	return NULL;
+}
+
+// Whether the window's buffer took the screen and is where it was then
+static bool outsideCurrent(const struct HIScreenWindow* w, const PixMap* map, int dx, int dy)
+{
+	const struct OutsideState* o = outsideState(w->port);
+
+	return o && o->base == map->baseAddr && o->originH == map->bounds.left - dx && o->originV == map->bounds.top - dy &&
+		EqualRect(&o->content, &w->content);
+}
+
+static void outsideRemember(const struct HIScreenWindow* w, const PixMap* map, int dx, int dy)
+{
+	struct OutsideState* o = outsideState(w->port);
+
+	if (!o)
+	{
+		if (g_outsideCount == kMaxOutside)
+			memmove(&g_outside[0], &g_outside[1], (kMaxOutside - 1) * sizeof(g_outside[0]));
+		else
+			g_outsideCount++;
+		o = &g_outside[g_outsideCount - 1];
+	}
+	*o = (struct OutsideState) { w->port, map->baseAddr, map->bounds.left - dx, map->bounds.top - dy, w->content };
+}
+
+// Copies the screen in area (global) into the buffers of the windows outside their content (all the windows of the screen when list is NULL)
+static void pullOutside(const struct ScreenPixels* s, const Rect* area, const struct HIScreenWindow* list, ItemCount count)
+{
+	struct HIScreenWindow* own = NULL;
+	Rect r;
+
+	if (!intersect(area, &(Rect) { 0, 0, (short) s->height, (short) s->width }, &r))
+		return;
+	if (!list)
+	{
+		count = _HIWindowsCopyScreenList(&own);
+		list = own;
+	}
+	for (ItemCount i = 0; i < count; i++)
+	{
+		int dx, dy, spans[2][2];
+		const PixMap* map = outsideMap(s, &list[i], &dx, &dy);
+
+		if (!map)
+			continue;
+		for (int y = r.top; y < r.bottom; y++)
+		{
+			int n = outsideSpans(&list[i], map, dx, dy, y, r.left, r.right, spans);
+			uint8_t* row = n ? mapRow(map, y + dy) : NULL;
+			const uint8_t* screen = s->base + (size_t) y * s->rowBytes;
+
+			for (int k = 0; k < n; k++)
+			{
+				size_t from = (size_t) (spans[k][0] + dx - map->bounds.left) * (size_t) s->depth;
+
+				if (s->depth < 8)
+					copyBitRun(row, from, screen, (size_t) spans[k][0] * (size_t) s->depth, (size_t) (spans[k][1] - spans[k][0]) * (size_t) s->depth);
+				else
+					memcpy(row + from / 8, screen + (size_t) spans[k][0] * (size_t) s->depth / 8,
+						(size_t) (spans[k][1] - spans[k][0]) * (size_t) s->depth / 8);
+			}
+		}
+	}
+	free(own);
+}
+
+// Puts the pixels the program wrote into the windows' buffers outside their content into the screen's block (the shadow is what the screen
+// had); a window that has not taken the screen, or whose buffer or place changed, takes it now instead. Says whether it wrote any.
+static bool pushPixels(const struct ScreenPixels* s, const struct ScreenPixels* shadow, const PixMap* map, int dx, int dy, int y, int x0, int x1)
+{
+	bool wrote = false;
+
+	for (int x = x0; x < x1; x++)
+	{
+		uint32_t value = mapPixel(map, x + dx, y + dy);
+
+		if (value != screenPixel(shadow, x, y))
+		{
+			putPixel(s, x, y, value);
+			wrote = true;
+		}
+	}
+	return wrote;
+}
+
+static bool pushOutside(const struct ScreenPixels* s)
+{
+	struct HIScreenWindow* list = NULL;
+	ItemCount count = _HIWindowsCopyScreenList(&list);
+	Rect all = { 0, 0, (short) s->height, (short) s->width };
+	struct ScreenPixels shadow = *s;
+	bool wrote = false;
+	const size_t depth = (size_t) s->depth;
+
+	shadow.base = g_screen.shadow;
+	for (ItemCount i = 0; i < count; i++)
+	{
+		int dx, dy, spans[2][2];
+		const PixMap* map = outsideMap(s, &list[i], &dx, &dy);
+
+		if (!map)
+			continue;
+		if (!outsideCurrent(&list[i], map, dx, dy))
+		{
+			pullOutside(s, &all, &list[i], 1);
+			outsideRemember(&list[i], map, dx, dy);
+			continue;
+		}
+		// the bit of the map where a global x is, less the screen's: the same in both when it is a multiple of 8
+		bool aligned = (((size_t) (dx - map->bounds.left) * depth) & 7) == 0 && dx >= map->bounds.left;
+
+		for (int y = 0; y < s->height; y++)
+		{
+			int n = outsideSpans(&list[i], map, dx, dy, y, 0, s->width, spans);
+			const uint8_t* row = n ? mapRow(map, y + dy) : NULL;
+			const uint8_t* then = g_screen.shadow + (size_t) y * s->rowBytes;
+
+			for (int k = 0; k < n; k++)
+			{
+				int x = spans[k][0], x1 = spans[k][1];
+
+				if (!aligned)
+				{
+					wrote |= pushPixels(s, &shadow, map, dx, dy, y, x, x1);
+					continue;
+				}
+				// pixels up to a byte boundary, then whole bytes compared at once, then the rest
+				int head = x;
+
+				while (head < x1 && ((size_t) head * depth) & 7)
+					head++;
+				wrote |= pushPixels(s, &shadow, map, dx, dy, y, x, head);
+				int tail = head + (int) ((((size_t) (x1 - head) * depth) / 8) * 8 / depth);
+
+				if (tail > head && memcmp(row + ((size_t) (head + dx - map->bounds.left) * depth) / 8, then + ((size_t) head * depth) / 8,
+						((size_t) (tail - head) * depth) / 8) != 0)
+					wrote |= pushPixels(s, &shadow, map, dx, dy, y, head, tail);
+				wrote |= pushPixels(s, &shadow, map, dx, dy, y, tail, x1);
+			}
+		}
+	}
+	// the windows that are not on the screen take it again when they are
+	for (unsigned j = 0; j < g_outsideCount;)
+	{
+		ItemCount i;
+
+		for (i = 0; i < count && list[i].port != g_outside[j].port; i++)
+			;
+		if (i == count)
+			g_outside[j] = g_outside[--g_outsideCount];
+		else
+			j++;
+	}
+	free(list);
+	return wrote;
+}
+
 // Says whether the program had written into the block
 static bool syncDirect(void)
 {
@@ -1098,11 +1396,12 @@ static bool syncDirect(void)
 
 	if (!g_screen.on || !screenPixels(&s) || !shadowEnsure(&s))
 		return false;
+	bool pushed = pushOutside(&s);
 
 	// asked before the comparison, so that a write made during it counts for the next one
 	uint64_t writes = _CGSDisplayFramebufferWrites(s.display);
 
-	if (writes && writes == g_screen.comparedWrites)
+	if (writes && writes == g_screen.comparedWrites && !pushed)
 		return false;
 	g_screen.comparedWrites = writes;
 	for (int y = 0; y < s.height; y++)
@@ -1130,6 +1429,8 @@ static bool syncDirect(void)
 			x1 = s.width;
 		takeDirectRow(&s, y, x0, x1, list, count);
 		memcpy(then, now, s.rowBytes);
+		// and the windows' buffers outside their content have it, as they have the rest of the screen
+		pullOutside(&s, &(Rect) { (short) y, (short) x0, (short) (y + 1), (short) x1 }, list, count);
 	}
 	free(list);
 	if (changed)
@@ -1435,16 +1736,16 @@ void _HIClassicScreenWindowDrew(WindowRef window, const Rect* global)
 
 // Each time through the event loop: a screen whose pixels changed under the Window Manager (a new depth, which clears them) is
 // painted again as a whole
-// What the Toolbox drew into the screen's block during a call (the Window Manager's port is the block, and the windows' buffers are
-// painted into it) is not the program's: the block is what the Window Manager left, until the program writes into it.
+// The end of a call of the program. What the Window Manager painted into the screen's block is already accepted (paint,
+// acceptScreen). What else changed there during the call the program drew, through a port whose bit image is the screen (Inside
+// Macintosh volume I, QuickDraw, "GrafPorts"): it goes into the windows that show those pixels, as the program's own writes into
+// the block do, so that a later paint of the windows keeps it.
 void _HIClassicScreenAcceptBlock(void)
 {
-	struct ScreenPixels s;
-
-	if (!g_screen.on || !screenPixels(&s) || !shadowEnsure(&s))
+	if (!g_screen.on)
 		return;
-	memcpy(g_screen.shadow, s.base, s.rowBytes * (size_t) s.height);
-	// the end of a call of the program: what it drew is shown even while it does not come back to its event loop
+	syncDirect();
+	// what was drawn is shown even while the program does not come back to its event loop
 	_CGSDisplayFramebufferPresentDue();
 }
 
@@ -1680,6 +1981,7 @@ OSStatus _HIClassicScreenBegin(SInt16 width, SInt16 height, SInt16 scale, const 
 
 	_QDSetWindowPortsOnScreen(true);
 	_QDSetPortBitsAreScreen(true);
+	_QDSetClassicScreen(true);
 	g_screen.on = true;
 	g_screen.surface = wid;
 	memset(&g_close, 0, sizeof(g_close));

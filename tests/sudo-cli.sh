@@ -208,10 +208,10 @@ reject "list mode does not PATH-search a command containing a slash" \
 reject "missing executable" "$SUDO" DARLING_SUDO_TEST=value "$T/nonexistent"
 
 # -u and -g take an account name, a numeric ID after '#', or a bare numeric ID
-# (sudo(8) "-u user", "-g group"). root and wheel exist in every Darling prefix.
+# (sudo(8) "-u user", "-g group"). root's group is wheel in Darling, but not on every host.
 check "user name" 0 ran "$SUDO" -n -u root /bin/sh -c 'printf ran'
 check "user ID after #" 0 ran "$SUDO" -n -u '#0' /bin/sh -c 'printf ran'
-check "group name" 0 ran "$SUDO" -n -g wheel /bin/sh -c 'printf ran'
+check "group name" 0 ran "$SUDO" -n -g "$(id -gn root)" /bin/sh -c 'printf ran'
 check "group ID after #" 0 ran "$SUDO" -n -g '#0' /bin/sh -c 'printf ran'
 for option in -u -g; do
     for value in darling-sudo-no-such-account '#' '#x' '#-1' '#4294967296'; do

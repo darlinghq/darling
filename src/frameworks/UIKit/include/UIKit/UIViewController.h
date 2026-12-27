@@ -21,11 +21,40 @@
 
 #import <UIKit/UIResponder.h>
 #import <UIKit/UIKitDefines.h>
+#import <UIKit/NSLayoutConstraint.h>
 #import <CoreGraphics/CoreGraphics.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
 @class UIView, UINavigationController, UINavigationItem;
+
+typedef NS_ENUM(NSInteger, UIModalPresentationStyle) {
+	UIModalPresentationAutomatic = -2,
+	UIModalPresentationNone = -1,
+	UIModalPresentationFullScreen = 0,
+	UIModalPresentationPageSheet,
+	UIModalPresentationFormSheet,
+	UIModalPresentationCurrentContext,
+	UIModalPresentationCustom,
+	UIModalPresentationOverFullScreen,
+	UIModalPresentationOverCurrentContext,
+	UIModalPresentationPopover,
+};
+
+typedef NS_ENUM(NSInteger, UIModalTransitionStyle) {
+	UIModalTransitionStyleCoverVertical = 0,
+	UIModalTransitionStyleFlipHorizontal,
+	UIModalTransitionStyleCrossDissolve,
+	UIModalTransitionStylePartialCurl,
+};
+
+/* The top and bottom layout guides (deprecated for the safe area). */
+@protocol UILayoutSupport <NSObject>
+@property (nonatomic, readonly) CGFloat length;
+@property (nonatomic, readonly, strong) NSLayoutYAxisAnchor *topAnchor;
+@property (nonatomic, readonly, strong) NSLayoutYAxisAnchor *bottomAnchor;
+@property (nonatomic, readonly, strong) NSLayoutDimension *heightAnchor;
+@end
 
 @interface UIViewController : UIResponder <NSCoding>
 
@@ -59,12 +88,27 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)willMoveToParentViewController:(nullable UIViewController *)parent;
 - (void)didMoveToParentViewController:(nullable UIViewController *)parent;
 
+@property (nonatomic, readonly, getter=isMovingFromParentViewController) BOOL movingFromParentViewController;
+@property (nonatomic, readonly, getter=isMovingToParentViewController) BOOL movingToParentViewController;
+
+@property (nonatomic, readonly, strong) id<UILayoutSupport> topLayoutGuide;
+@property (nonatomic, readonly, strong) id<UILayoutSupport> bottomLayoutGuide;
+@end
+
+@interface UIViewController (UIPresentation)
 @property (nullable, nonatomic, readonly) UIViewController *presentedViewController;
 @property (nullable, nonatomic, readonly) UIViewController *presentingViewController;
 
-@property (nonatomic, readonly, getter=isBeingPresented) BOOL beingPresented;
-@property (nonatomic, readonly, getter=isMovingToParentViewController) BOOL movingToParentViewController;
+@property (nonatomic) UIModalPresentationStyle modalPresentationStyle;
+@property (nonatomic) UIModalTransitionStyle modalTransitionStyle;
+@property (nonatomic, getter=isModalInPresentation) BOOL modalInPresentation;
+@property (nonatomic) BOOL definesPresentationContext;
+@property (nonatomic) BOOL providesPresentationContextTransitionStyle;
 
+@property (nonatomic, readonly, getter=isBeingPresented) BOOL beingPresented;
+@property (nonatomic, readonly, getter=isBeingDismissed) BOOL beingDismissed;
+- (void)presentViewController:(UIViewController *)viewControllerToPresent animated:(BOOL)flag completion:(void (^ __nullable)(void))completion;
+- (void)dismissViewControllerAnimated:(BOOL)flag completion:(void (^ __nullable)(void))completion;
 @end
 
 NS_ASSUME_NONNULL_END

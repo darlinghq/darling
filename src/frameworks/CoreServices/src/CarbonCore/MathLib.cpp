@@ -665,3 +665,13 @@ double_t randomx(double_t* x)
 	*x = next;
 	return next;
 }
+
+#if defined(__ppc__)
+// The positive infinity of a double, the INFINITY of MathLib's fp.h. On PowerPC this function is CarbonCore's: the PowerPC libm leaves
+// the double version to its CarbonCore build (BUILDING_FOR_CARBONCORE_LEGACY in src/libm/Source/PowerPC/fpmacros.c) and has only
+// __inff, so a CFM program that imports __inf from CarbonLib or MathLib finds it here. The Intel libm has its own.
+extern "C" double __inf(void)
+{
+	return HUGE_VAL;
+}
+#endif

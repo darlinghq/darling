@@ -24,9 +24,8 @@
 #include <MacTypes.h>
 #include <QuickTime/ImageCompression.h>
 #if !__LP64__
-#include <CarbonCore/Components.h>
-#include <CarbonCore/Files.h>
-#include <HIToolbox/Events.h>
+#include <CoreServices/CoreServices.h>
+#include <Carbon/Carbon.h>
 #include <QD/QD.h>
 #endif
 
@@ -139,6 +138,17 @@ typedef struct SoundDescription {
     SInt16 packetSize;
     UInt32 sampleRate;
 } SoundDescription;
+
+/* Version 1: how compressed packets relate to samples (QuickTime File Format, "Sound Sample Description (Version 1)") */
+typedef struct SoundDescriptionV1 {
+    SoundDescription desc;
+    UInt32 samplesPerPacket;
+    UInt32 bytesPerPacket;    /* of one channel */
+    UInt32 bytesPerFrame;     /* a packet of each channel */
+    UInt32 bytesPerSample;    /* uncompressed */
+} SoundDescriptionV1;
+typedef SoundDescriptionV1 *SoundDescriptionV1Ptr;
+typedef SoundDescriptionV1Ptr *SoundDescriptionV1Handle;
 #pragma pack(pop)
 
 typedef SoundDescription *SoundDescriptionPtr;

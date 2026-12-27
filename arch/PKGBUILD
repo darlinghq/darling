@@ -15,7 +15,8 @@ conflicts=(darling-bin darling-git darling-{cli,cli-devenv,cli-devenv-gui-common
 	darling-{jsc,jsc-webkit-common,perl,pyobjc,python2,ruby,system})
 install=darling.install
 # depends comes from the files themselves, see _set_dependencies
-optdepends=('ocl-icd: OpenCL programs' 'pulse-native-provider: sound')
+optdepends=('ocl-icd: OpenCL programs' 'pulse-native-provider: sound'
+	'libxtst: Mac programs sending mouse and keyboard input to other programs on X11')
 # Mach-O files must stay as built, and the *.pod, .packlist, *.a, *.la and empty directories that
 # makepkg would drop are part of the guest system
 options=('!strip' '!debug' '!zipman' '!purge' 'staticlibs' 'libtool' 'emptydirs')
@@ -74,7 +75,7 @@ _set_dependencies() {
 		[libavformat.so]=ffmpeg [libavutil.so]=ffmpeg [libswresample.so]=ffmpeg [libswscale.so]=ffmpeg
 		[libjpeg.so]=libjpeg-turbo [libpng16.so]=libpng [libtiff.so]=libtiff [libgif.so]=giflib
 		[libfreetype.so]=freetype2 [libfontconfig.so]=fontconfig [libdbus-1.so]=dbus [libEGL.so]=libglvnd
-		[libGL.so]=libglvnd [libpulse.so]=libpulse [libwayland-client.so]=wayland
+		[libGL.so]=libglvnd [libpulse.so]=libpulse [libpipewire-0.3.so]=libpipewire [libwayland-client.so]=wayland
 		[libwayland-cursor.so]=wayland [libxkbcommon.so]=libxkbcommon [libvulkan.so]=vulkan-icd-loader)
 	# sonames whose package provides no such name
 	local -A named=(

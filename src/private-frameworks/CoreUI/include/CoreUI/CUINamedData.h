@@ -17,8 +17,16 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <CoreUI/CUINamedLookup.h>
 
-@interface CUINamedData : NSObject
+// A data set's data.
+@interface CUINamedData : CUINamedLookup {
+    NSData *_data;
+    NSString *_utiType;
+}
+
+- (NSData *)data;
+// The uniform type identifier the data set gives ("public.data" if none).
+- (NSString *)utiType;
 
 @end

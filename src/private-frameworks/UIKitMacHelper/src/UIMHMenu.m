@@ -106,6 +106,11 @@ NSMenu *UIMHCreateMenu(NSString *title, NSArray<UIMHMenuItem *> *items)
 
 @implementation UIMHMenu
 
++ (id)nativeMenuWithTitle:(NSString *)title items:(NSArray<UIMHMenuItem *> *)items
+{
+	return UIMHCreateMenu(title, items);
+}
+
 + (void)setMainMenuItems:(NSArray<UIMHMenuItem *> *)items
 {
 	[NSApp setMainMenu:UIMHCreateMenu(@"", items)];

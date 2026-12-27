@@ -99,8 +99,37 @@ typedef NS_ENUM(NSInteger, UIReturnKeyType) {
 	UIReturnKeyContinue,
 };
 
+typedef NS_ENUM(NSInteger, UITextInlinePredictionType) {
+	UITextInlinePredictionTypeDefault,
+	UITextInlinePredictionTypeNo,
+	UITextInlinePredictionTypeYes,
+};
+
+typedef NS_ENUM(NSInteger, UITextMathExpressionCompletionType) {
+	UITextMathExpressionCompletionTypeDefault,
+	UITextMathExpressionCompletionTypeNo,
+	UITextMathExpressionCompletionTypeYes,
+};
+
+typedef NS_ENUM(NSInteger, UIWritingToolsBehavior) {
+	UIWritingToolsBehaviorNone = -1,
+	UIWritingToolsBehaviorDefault,
+	UIWritingToolsBehaviorComplete,
+	UIWritingToolsBehaviorLimited,
+};
+
+typedef NS_OPTIONS(NSUInteger, UIWritingToolsResultOptions) {
+	UIWritingToolsResultDefault = 0,
+	UIWritingToolsResultPlainText = 1 << 0,
+	UIWritingToolsResultRichText = 1 << 1,
+	UIWritingToolsResultList = 1 << 2,
+	UIWritingToolsResultTable = 1 << 3,
+};
+
 typedef NSString *UITextContentType NS_TYPED_ENUM;
 UIKIT_EXTERN UITextContentType const UITextContentTypeName;
+UIKIT_EXTERN UITextContentType const UITextContentTypeCellularEID;
+UIKIT_EXTERN UITextContentType const UITextContentTypeCellularIMEI;
 UIKIT_EXTERN UITextContentType const UITextContentTypeNamePrefix;
 UIKIT_EXTERN UITextContentType const UITextContentTypeGivenName;
 UIKIT_EXTERN UITextContentType const UITextContentTypeMiddleName;

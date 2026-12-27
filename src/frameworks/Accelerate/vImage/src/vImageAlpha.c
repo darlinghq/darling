@@ -215,16 +215,16 @@ static inline __attribute__((always_inline)) vImage_Error convert(const vImage_B
         for (vImagePixelCount x = 0; x < dest->width; x++) {
             uint32_t pixel[4] = { 0 }, a = 0;
             for (unsigned c = 0; c < channels; c++)
-                memcpy(&pixel[c], in + (x * channels + c) * size, size);
+                memcpy(VI_LOW_BYTES(pixel[c], size), in + (x * channels + c) * size, size);
             if (layout == PLANAR)
-                memcpy(&a, plane + x * size, size);
+                memcpy(VI_LOW_BYTES(a, size), plane + x * size, size);
             else
                 a = pixel[layout];
             for (unsigned c = 0; c < channels; c++) {
                 uint32_t value = layout != PLANAR && c == (unsigned)layout
                                      ? alpha_out(type, op, a, x >= tailStart)
                                      : colour(type, op, layout, pixel[c], a, x >= tailStart);
-                memcpy(out + (x * channels + c) * size, &value, size);
+                memcpy(out + (x * channels + c) * size, VI_LOW_BYTES(value, size), size);
             }
         }
     }

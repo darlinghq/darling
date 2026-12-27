@@ -37,10 +37,33 @@ static void palettes(void)
 	CHECK(table && back && p);
 	if (!table || !back || !p)
 		return;
+	// CTab2Palette and Palette2CTab resize their target to the other's number of entries (Inside Macintosh: Advanced Color Imaging Reference,
+	// "CTab2Palette", "Palette2CTab")
 	CTab2Palette(table, p, pmTolerant, 0x1000);
+	CHECK((*p)->pmEntries == 256);
 	Palette2CTab(p, back);
-	for (int i = 0; i < 16; i++)
+	for (int i = 0; i < 256; i++)
 		CHECK(same((*back)->ctTable[i].rgb, (*table)->ctTable[i].rgb));
+	PaletteHandle four = NewPalette(4, NULL, pmCourteous, 0);
+	CTabHandle small = (CTabHandle) NewHandleClear(8);
+	CHECK(four && small);
+	if (four && small) {
+		SetEntryColor(four, 3, &blue);
+		Palette2CTab(four, small);
+		CHECK(GetHandleSize((Handle) small) == 8 + 4 * 8);
+		CHECK((*small)->ctSize == 3);
+		CHECK(same((*small)->ctTable[3].rgb, blue) && (*small)->ctTable[3].value == 3);
+		Palette2CTab(four, back);
+		CHECK(GetHandleSize((Handle) back) == 8 + 4 * 8 && (*back)->ctSize == 3);
+		CTab2Palette(small, p, pmTolerant, 0x1000);
+		CHECK((*p)->pmEntries == 4);
+		CTab2Palette(table, p, pmTolerant, 0x1000);
+		CHECK((*p)->pmEntries == 256);
+	}
+	if (four)
+		DisposePalette(four);
+	if (small)
+		DisposeCTable(small);
 
 	short usage = 0, tolerance = 0;
 	SetEntryUsage(p, 3, pmAnimated | pmExplicit, 0x2000);
@@ -50,10 +73,10 @@ static void palettes(void)
 	CHECK(usage == pmTolerant && tolerance == 0x1000);
 
 	RGBColor c;
-	ResizePalette(p, 20);
-	CHECK((*p)->pmEntries == 20);
-	GetEntryColor(p, 19, &c);
-	GetEntryUsage(p, 19, &usage, &tolerance);
+	ResizePalette(p, 260);
+	CHECK((*p)->pmEntries == 260);
+	GetEntryColor(p, 259, &c);
+	GetEntryUsage(p, 259, &usage, &tolerance);
 	CHECK(c.red == 0 && c.green == 0 && c.blue == 0 && usage == pmCourteous && tolerance == 0);
 
 	SetPaletteUpdates(p, (short) pmAllUpdates);

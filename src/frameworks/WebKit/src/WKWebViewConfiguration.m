@@ -25,6 +25,7 @@
 
 @implementation WKWebViewConfiguration {
     NSMutableDictionary<NSString *, id <WKURLSchemeHandler>> *_schemeHandlers;
+    BOOL _allowUniversalAccess;
 }
 
 @synthesize processPool = _processPool;
@@ -61,6 +62,7 @@
     copy.mediaTypesRequiringUserActionForPlayback = _mediaTypesRequiringUserActionForPlayback;
     copy.limitsNavigationsToAppBoundDomains = _limitsNavigationsToAppBoundDomains;
     [copy->_schemeHandlers addEntriesFromDictionary:_schemeHandlers];
+    copy->_allowUniversalAccess = _allowUniversalAccess;
     return copy;
 }
 
@@ -77,17 +79,95 @@
     return _schemeHandlers[[urlScheme lowercaseString]];
 }
 
+// Programs reach this by key-value coding, as "allowUniversalAccessFromFileURLs"; on macOS
+// only the underscored accessors exist. The value is only stored: the renderer is not told.
+- (BOOL)_allowUniversalAccessFromFileURLs { return _allowUniversalAccess; }
+- (void)_setAllowUniversalAccessFromFileURLs:(BOOL)flag { _allowUniversalAccess = flag; }
+
 WK_FORWARD_UNIMPLEMENTED_SELECTORS
 
 @end
 
 #else
 
-// The properties and methods of the public headers have no implementation in the 32-bit stub.
+// The 32-bit slice has the fragile Objective-C runtime (no instance variables beyond the public
+// header's, which has none) and manual reference counting: the values are associated objects.
 #pragma clang diagnostic ignored "-Wobjc-property-implementation"
 #pragma clang diagnostic ignored "-Wincomplete-implementation"
+#import <objc/runtime.h>
+
+static char kProcessPool, kPreferences, kContentController, kDataStore, kSchemeHandlers, kApplicationName,
+    kSuppresses, kAirPlay, kMediaTypes, kAppBound, kUniversalAccess;
+
+#define WKR_SET(key, value, policy) objc_setAssociatedObject(self, &(key), (value), (policy))
+#define WKR_SET_NUMBER(key, number) WKR_SET(key, (number), OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+#define WKR_GET(key) objc_getAssociatedObject(self, &(key))
 
 @implementation WKWebViewConfiguration
+
+- (instancetype)init {
+    if ((self = [super init])) {
+        WKR_SET(kProcessPool, [[[WKProcessPool alloc] init] autorelease], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        WKR_SET(kPreferences, [[[WKPreferences alloc] init] autorelease], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        WKR_SET(kContentController, [[[WKUserContentController alloc] init] autorelease], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        // there is no data store object in this slice; the runner uses WebKit's default
+        WKR_SET(kSchemeHandlers, [NSMutableDictionary dictionary], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    return self;
+}
+
+- (WKProcessPool *)processPool { return WKR_GET(kProcessPool); }
+- (void)setProcessPool:(WKProcessPool *)pool { WKR_SET(kProcessPool, pool, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+- (WKPreferences *)preferences { return WKR_GET(kPreferences); }
+- (void)setPreferences:(WKPreferences *)preferences { WKR_SET(kPreferences, preferences, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+- (WKUserContentController *)userContentController { return WKR_GET(kContentController); }
+- (void)setUserContentController:(WKUserContentController *)controller { WKR_SET(kContentController, controller, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+- (WKWebsiteDataStore *)websiteDataStore { return WKR_GET(kDataStore); }
+- (void)setWebsiteDataStore:(WKWebsiteDataStore *)store { WKR_SET(kDataStore, store, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+- (NSString *)applicationNameForUserAgent { return WKR_GET(kApplicationName); }
+- (void)setApplicationNameForUserAgent:(NSString *)name { WKR_SET(kApplicationName, name, OBJC_ASSOCIATION_COPY_NONATOMIC); }
+- (BOOL)suppressesIncrementalRendering { return [WKR_GET(kSuppresses) boolValue]; }
+- (void)setSuppressesIncrementalRendering:(BOOL)flag { WKR_SET_NUMBER(kSuppresses, [NSNumber numberWithBool:flag]); }
+- (BOOL)allowsAirPlayForMediaPlayback { return [WKR_GET(kAirPlay) boolValue]; }
+- (void)setAllowsAirPlayForMediaPlayback:(BOOL)flag { WKR_SET_NUMBER(kAirPlay, [NSNumber numberWithBool:flag]); }
+- (WKAudiovisualMediaTypes)mediaTypesRequiringUserActionForPlayback { return (WKAudiovisualMediaTypes)[WKR_GET(kMediaTypes) unsignedIntegerValue]; }
+- (void)setMediaTypesRequiringUserActionForPlayback:(WKAudiovisualMediaTypes)types { WKR_SET_NUMBER(kMediaTypes, [NSNumber numberWithUnsignedInteger:types]); }
+- (BOOL)limitsNavigationsToAppBoundDomains { return [WKR_GET(kAppBound) boolValue]; }
+- (void)setLimitsNavigationsToAppBoundDomains:(BOOL)flag { WKR_SET_NUMBER(kAppBound, [NSNumber numberWithBool:flag]); }
+
+// Only stored, see above.
+- (BOOL)_allowUniversalAccessFromFileURLs { return [WKR_GET(kUniversalAccess) boolValue]; }
+- (void)_setAllowUniversalAccessFromFileURLs:(BOOL)flag { WKR_SET_NUMBER(kUniversalAccess, [NSNumber numberWithBool:flag]); }
+
+// A copy refers to the same process pool, preferences, content controller and data store.
+- (id)copyWithZone:(NSZone *)zone {
+    WKWebViewConfiguration *copy = [[[self class] allocWithZone:zone] init];
+    [copy setProcessPool:[self processPool]];
+    [copy setPreferences:[self preferences]];
+    [copy setUserContentController:[self userContentController]];
+    [copy setWebsiteDataStore:[self websiteDataStore]];
+    [copy setApplicationNameForUserAgent:[self applicationNameForUserAgent]];
+    [copy setSuppressesIncrementalRendering:[self suppressesIncrementalRendering]];
+    [copy setAllowsAirPlayForMediaPlayback:[self allowsAirPlayForMediaPlayback]];
+    [copy setMediaTypesRequiringUserActionForPlayback:[self mediaTypesRequiringUserActionForPlayback]];
+    [copy setLimitsNavigationsToAppBoundDomains:[self limitsNavigationsToAppBoundDomains]];
+    [objc_getAssociatedObject(copy, &kSchemeHandlers) addEntriesFromDictionary:WKR_GET(kSchemeHandlers)];
+    [copy _setAllowUniversalAccessFromFileURLs:[self _allowUniversalAccessFromFileURLs]];
+    return copy;
+}
+
+- (void)setURLSchemeHandler:(id <WKURLSchemeHandler>)urlSchemeHandler forURLScheme:(NSString *)urlScheme {
+    NSString *scheme = [urlScheme lowercaseString];
+    if (urlSchemeHandler) {
+        [WKR_GET(kSchemeHandlers) setObject:urlSchemeHandler forKey:scheme];
+    } else {
+        [WKR_GET(kSchemeHandlers) removeObjectForKey:scheme];
+    }
+}
+
+- (id <WKURLSchemeHandler>)urlSchemeHandlerForURLScheme:(NSString *)urlScheme {
+    return [WKR_GET(kSchemeHandlers) objectForKey:[urlScheme lowercaseString]];
+}
 
 WK_FORWARD_UNIMPLEMENTED_SELECTORS
 

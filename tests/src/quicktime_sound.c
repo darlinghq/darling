@@ -103,6 +103,8 @@ int main(int argc, char **argv)
         DisposeHandle(description);
 
     StartMovie(movie);
+    /* Opening the output, however slow, is not playing time (600ths). */
+    CHECK(GetMovieTime(movie, NULL) < 120);
     took = run(movie, 10);
     CHECK(IsMovieDone(movie));
     CHECK(took > duration / 600.0 - 0.2 && took < duration / 600.0 + 1);

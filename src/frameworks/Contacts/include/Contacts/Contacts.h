@@ -57,8 +57,6 @@
 #import <Contacts/CNVCardParsedResultBuilderFactory.h>
 #import <Contacts/CNVCardPerson.h>
 #import <Contacts/CNXPCDataMapperService.h>
-#import <Contacts/NSItemProviderReading.h>
-#import <Contacts/NSItemProviderWriting.h>
 #import <Contacts/NSPredicateVisitor.h>
 #import <Contacts/ProgressiveResultsCancellationProtocol.h>
 #import <Contacts/ProgressiveResultsHandlerProtocol.h>

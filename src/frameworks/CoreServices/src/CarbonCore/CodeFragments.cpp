@@ -55,6 +55,22 @@ OSErr FindSymbol(CFragConnectionID connID, ConstStr255Param symName, Ptr* symAdd
 	return err;
 }
 
+// The exports of a fragment prepared from a container, by an index from 0
+OSErr CountSymbols(CFragConnectionID connID, long* symCount)
+{
+	int32_t count;
+	OSErr err = __cfm_count_symbols(connID, symCount ? &count : nullptr);
+
+	if (err == noErr)
+		*symCount = count;
+	return err;
+}
+
+OSErr GetIndSymbol(CFragConnectionID connID, long symIndex, Str255 symName, Ptr* symAddr, CFragSymbolClass* symClass)
+{
+	return __cfm_get_ind_symbol(connID, symIndex, symName, reinterpret_cast<void**>(symAddr), symClass);
+}
+
 OSErr GetMemFragment(void* memAddr, UInt32 length, ConstStr63Param fragName, CFragLoadOptions options, CFragConnectionID* connID,
 	Ptr* mainAddr, Str255 errMessage)
 {
@@ -181,6 +197,16 @@ OSErr GetDiskFragment(const struct FSSpec* fileSpec, UInt32 offset, UInt32 lengt
 }
 
 OSErr CloseConnection(CFragConnectionID* connID)
+{
+	return unimpErr;
+}
+
+OSErr CountSymbols(CFragConnectionID connID, long* symCount)
+{
+	return unimpErr;
+}
+
+OSErr GetIndSymbol(CFragConnectionID connID, long symIndex, Str255 symName, Ptr* symAddr, CFragSymbolClass* symClass)
 {
 	return unimpErr;
 }

@@ -24,6 +24,7 @@
 #import <UIKit/UIFont.h>
 #import <UIKit/UITraitCollection.h>
 #import <UIKit/UIImageView.h>
+#import <UIKit/UIFontTextStyle.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -54,12 +55,32 @@ typedef NS_ENUM(NSInteger, UIImageSymbolWeight) {
 	UIImageSymbolWeightBlack,
 };
 
+typedef NS_ENUM(NSInteger, UIImageSymbolVariableValueMode) {
+	UIImageSymbolVariableValueModeAutomatic,
+	UIImageSymbolVariableValueModeColor,
+	UIImageSymbolVariableValueModeDraw,
+};
+
+typedef NS_ENUM(NSInteger, UIImageSymbolColorRenderingMode) {
+	UIImageSymbolColorRenderingModeAutomatic,
+	UIImageSymbolColorRenderingModeFlat,
+	UIImageSymbolColorRenderingModeGradient,
+};
+
 UIKIT_EXTERN UIImageSymbolWeight UIImageSymbolWeightForFontWeight(CGFloat fontWeight);
 UIKIT_EXTERN CGFloat UIFontWeightForImageSymbolWeight(UIImageSymbolWeight symbolWeight);
 
-@interface UIImageConfiguration : NSObject <NSCopying>
+@interface UIImageConfiguration : NSObject <NSCopying, NSSecureCoding>
 @property (nullable, nonatomic, readonly) UITraitCollection *traitCollection;
 - (instancetype)configurationByApplyingConfiguration:(nullable UIImageConfiguration *)otherConfiguration;
+@end
+
+@interface UIImageConfiguration (UIKitCoreTraitsAndLocale)
+- (instancetype)configurationWithTraitCollection:(nullable UITraitCollection *)traitCollection;
++ (instancetype)configurationWithTraitCollection:(nullable UITraitCollection *)traitCollection;
+@property (nullable, nonatomic, readonly) NSLocale *locale;
+- (instancetype)configurationWithLocale:(nullable NSLocale *)locale;
++ (instancetype)configurationWithLocale:(nullable NSLocale *)locale;
 @end
 
 @interface UIImageSymbolConfiguration : UIImageConfiguration
@@ -74,13 +95,25 @@ UIKIT_EXTERN CGFloat UIFontWeightForImageSymbolWeight(UIImageSymbolWeight symbol
 + (instancetype)configurationWithHierarchicalColor:(UIColor *)hierarchicalColor;
 + (instancetype)configurationWithPaletteColors:(NSArray<UIColor *> *)paletteColors;
 + (instancetype)configurationPreferringMulticolor;
++ (instancetype)configurationPreferringMonochrome;
++ (instancetype)configurationWithVariableValueMode:(UIImageSymbolVariableValueMode)variableValueMode;
++ (instancetype)configurationWithColorRenderingMode:(UIImageSymbolColorRenderingMode)mode;
++ (instancetype)configurationWithTextStyle:(UIFontTextStyle)textStyle;
++ (instancetype)configurationWithTextStyle:(UIFontTextStyle)textStyle scale:(UIImageSymbolScale)scale;
+- (instancetype)configurationWithoutTextStyle;
+- (instancetype)configurationWithoutScale;
+- (instancetype)configurationWithoutWeight;
+- (instancetype)configurationWithoutPointSizeAndWeight;
+- (BOOL)isEqualToConfiguration:(nullable UIImageSymbolConfiguration *)otherConfiguration;
 @end
 
 /* System symbols are drawn with Darling's replacement glyphs. */
 @interface UIImage (UISymbolImages)
-+ (nullable UIImage *)systemImageNamed:(NSString *)name;
-+ (nullable UIImage *)systemImageNamed:(NSString *)name withConfiguration:(nullable UIImageConfiguration *)configuration;
-+ (nullable UIImage *)systemImageNamed:(NSString *)name compatibleWithTraitCollection:(nullable UITraitCollection *)traitCollection;
++ (nullable UIImage *)systemImageNamed:(NSString *)name NS_SWIFT_NAME(init(systemName:));
++ (nullable UIImage *)systemImageNamed:(NSString *)name withConfiguration:(nullable UIImageConfiguration *)configuration
+    NS_SWIFT_NAME(init(systemName:withConfiguration:));
++ (nullable UIImage *)systemImageNamed:(NSString *)name compatibleWithTraitCollection:(nullable UITraitCollection *)traitCollection
+    NS_SWIFT_NAME(init(systemName:compatibleWith:));
 @property (nonatomic, readonly, getter=isSymbolImage) BOOL symbolImage;
 @property (nonatomic, readonly) UIImageRenderingMode renderingMode;
 @property (nullable, nonatomic, readonly, copy) UIImageConfiguration *configuration;
@@ -93,7 +126,12 @@ UIKIT_EXTERN CGFloat UIFontWeightForImageSymbolWeight(UIImageSymbolWeight symbol
 @end
 
 /* Variants of one image for different traits. */
-@interface UIImageAsset : NSObject
+@interface UIImageAsset : NSObject <NSSecureCoding>
+- (instancetype)init;
+- (nullable instancetype)initWithCoder:(NSCoder *)coder;
+- (UIImage *)imageWithConfiguration:(UIImageConfiguration *)configuration;
+- (void)registerImage:(UIImage *)image withConfiguration:(UIImageConfiguration *)configuration;
+- (void)unregisterImageWithConfiguration:(UIImageConfiguration *)configuration;
 - (UIImage *)imageWithTraitCollection:(UITraitCollection *)traitCollection;
 - (void)registerImage:(UIImage *)image withTraitCollection:(UITraitCollection *)traitCollection;
 - (void)unregisterImageWithTraitCollection:(UITraitCollection *)traitCollection;

@@ -25,12 +25,23 @@ int main(void)
 	CHECK("CurrentA5", classic_get32(classic_image_at(&img, 0x904, 4)) == img.a5);
 	CHECK("CurJTOffset", classic_get16(classic_image_at(&img, 0x934, 2)) == 32);
 	CHECK("a stack of 1 MiB", img.stack.length == 1024 * KB && img.a7 == img.stack.address + img.stack.length);
-	CHECK("ApplLimit is the bottom of the stack", classic_get32(classic_image_at(&img, 0x130, 4)) == img.stack.address);
+	CHECK("the heap's room is directly under the stack: the partition, then the headroom", img.heap.host != NULL
+		&& img.heap.length == 384 * KB + CLASSIC_ZONE_HEADROOM && img.heap.address + img.heap.length == img.stack.address
+		&& img.heap.host + img.heap.length == img.stack.host);
+	CHECK("ApplLimit is the end of the partition part, under the stack", classic_get32(classic_image_at(&img, 0x130, 4)) == img.heap.address + 384 * KB
+		&& img.heap.address + 384 * KB < img.stack.address);
 	CHECK("the stack is mapped, and the A5 world follows it directly", classic_image_at(&img, img.a7 - 4, 4) != NULL
 		&& img.world.address == img.a7 && classic_image_at(&img, img.a7, 1) == img.world.host);
 	CHECK("CurStackBase is where the globals below A5 begin", classic_get32(classic_image_at(&img, 0x908, 4)) == img.a5 - FBELOW);
 	CHECK("SIZE gives the partition", img.partition_size == 384 * KB && img.partition_min == 256 * KB && img.size_flags == SIZE_32BIT);
 	CHECK("the supervisor starts with the mask clear", img.sr == 0x2000);
+	classic_image_free(&img);
+
+	fx_init(&x);
+	x.host.fail_map = 3;  /* lowmem, stub page, then the heap's room with the stack and the world */
+	CHECK("where the heap's room cannot be mapped, the stack and the world are mapped alone", build(&x, &img, &err) == CLASSIC_OK
+		&& img.heap.length == 0 && img.heap.host == NULL);
+	CHECK("and ApplLimit is the bottom of the stack", classic_get32(classic_image_at(&img, 0x130, 4)) == img.stack.address);
 	classic_image_free(&img);
 
 	fx_init(&x);
@@ -162,7 +173,8 @@ int main(void)
 	classic_image_free(&img);
 
 	fx_init(&x);
-	x.host.at_top = 3;  /* lowmem, stub page, then the stack with the A5 world above it */
+	x.host.fail_map = 3;  /* lowmem, stub page, the heap's room with the stack (refused), then the stack with the A5 world above it */
+	x.host.at_top = 4;
 	CHECK("a world that ends at the top of the guest is refused", build(&x, &img, &err) == CLASSIC_ERR_HOST && strstr(err.message, "very top"));
 	classic_image_free(&img);
 

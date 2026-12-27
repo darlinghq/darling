@@ -20,11 +20,13 @@
 #import <AppKit/AppKit.h>
 
 // Finder's Get Info panel for one item: its name (editable), kind, size (on disk and in bytes), where it is, when it
-// was created, modified and last opened, for a classic Mac file its file type and creator code (the Finder info), the
+// was created, modified and last opened; a bundle's version and copyright; a classic file's version, product, file
+// type and creator code, and, for an application, its memory sizes; whether a classic file is a stationery pad; the
 // application that opens it (with Change All… for every file of its type), the Finder comment, whether it is locked,
 // and its owner, group and permissions. What can be changed is changed with the calls that do it (rename, chflags,
 // chmod, chown, the comment's extended attribute); what such a call refuses stays as it was, without further messages.
-// A folder's size is counted off the main thread; the panel says "Calculating…" until then.
+// Classic resource and stationery values are read-only. A folder's size is counted off the main thread; the panel
+// says "Calculating…" until then.
 @interface FinderInfoPanelController : NSWindowController
 
 // Shows the item's panel; one per item, so asking again brings the open one forward. It is released when closed.
@@ -33,8 +35,9 @@
 // The item shown; after a rename in the panel, at its new name
 @property (readonly) NSURL *item;
 
-// The row's value as shown: name, kind, size, where, created, modified, opened, and, when the item has them, type
-// (the file type), creator, owner, group and comments
+// The row's value as shown: name, kind, size, where, created, modified, opened, and, when the item has them, version,
+// product, copyright, memorySuggested, memoryMinimum, memoryPreferred, stationery, type (the file type), creator,
+// owner, group and comments
 - (NSString *)valueForRow:(NSString *)row;
 
 // A folder's size is still being counted

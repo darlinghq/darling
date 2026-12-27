@@ -50,6 +50,20 @@ void vDSP_ztoc(const DSPSplitComplex* __Z, vDSP_Stride __IZ, DSPComplex* __C, vD
 	}
 }
 
+// Every float is exactly representable as a double, so widening is lossless.
+void vDSP_vspdp(const float* __A, vDSP_Stride __IA, double* __C, vDSP_Stride __IC, vDSP_Length __N)
+{
+	for (vDSP_Length n = 0; n < __N; n++)
+		__C[(long) n * __IC] = (double) __A[(long) n * __IA];
+}
+
+// Narrowing rounds with the current floating-point rounding mode, as a C conversion does.
+void vDSP_vdpsp(const double* __A, vDSP_Stride __IA, float* __C, vDSP_Stride __IC, vDSP_Length __N)
+{
+	for (vDSP_Length n = 0; n < __N; n++)
+		__C[(long) n * __IC] = (float) __A[(long) n * __IA];
+}
+
 // __Conjugate >= 0 computes C = A * B; __Conjugate < 0 computes C = conj(A) * B.
 // Explicit FMA ordering matches macOS ARM64 Accelerate to 0 ULP.
 void vDSP_zvmul(const DSPSplitComplex* __A, vDSP_Stride __IA, const DSPSplitComplex* __B, vDSP_Stride __IB, const DSPSplitComplex* __C, vDSP_Stride __IC, vDSP_Length __N, int __Conjugate)

@@ -11,6 +11,7 @@
 
 #include "QDPortPrivate.h"
 #include <CarbonCore/MacMemory.h>
+#include <CarbonCore/MacRecordHeap.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -250,7 +251,7 @@ void CopyPixMap(PixMapHandle srcPM, PixMapHandle dstPM)
 	CTabHandle t = (*srcPM)->pmTable;
 	if (t && *t) {
 		long size = GetHandleSize((Handle) t);
-		copy = (CTabHandle) NewHandle(size);
+		copy = (CTabHandle) _RecordNewMMHandle(size > 0 ? (size_t) size : 0);
 		if (!copy) {
 			gQDError = cNoMemErr;
 			return;

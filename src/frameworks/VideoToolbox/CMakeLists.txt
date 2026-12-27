@@ -26,6 +26,7 @@ add_framework(VideoToolbox
 
     SOURCES
         src/VideoToolbox.m
+        src/VTLowLatencySuperResolutionScaler.m
         src/VTCompressionProperties.c
         src/VTDecompressionProperties.c
         src/VTPixelRotationSession.c

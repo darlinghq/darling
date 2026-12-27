@@ -29,3 +29,6 @@ InstallSymlink(
 	Versions/A/libvDSP.dylib
 	${CMAKE_INSTALL_PREFIX}/libexec/darling/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/libvDSP.dylib
 )
+
+accelerate_ppc_dylib(vDSP
+	SOURCES src/vDSP.c src/extrema.c src/arith.c src/reduce.c src/conv.c src/biquad.c src/biquadm.c src/convert.c src/fft.c src/vDSP_legacy.c)

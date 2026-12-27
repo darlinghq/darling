@@ -129,7 +129,7 @@ void AudioHardwareStreamPAInput::paStreamReadCB(pa_stream* s, size_t length, voi
 			// This->m_dump.flush();
 			// A real HAL ignores the IOProc's result; one failed callback must not
 			// silence the microphone for the rest of the session.
-			This->m_callback(This->m_hw->id(), &now, abl, &input, nullptr, nullptr, This->m_clientData);
+			This->m_callback(This->m_hw->id(), &now, abl, &input, &This->m_noBuffers, &This->m_noTime, This->m_clientData);
 
 			if (!This->m_running) return;
 			This->m_frames += piece / frameBytes;
@@ -163,7 +163,8 @@ void AudioHardwareStreamPAInput::start()
 
 	pa_stream_set_read_callback(m_stream, paStreamReadCB, this);
 
-	int rv = pa_stream_connect_record(m_stream, static_cast<AudioHardwareImplPA*>(m_hw)->paDeviceName(), &battr,
+	m_bufferAttr = battr;
+	m_connected = 0 <= pa_stream_connect_record(m_stream, static_cast<AudioHardwareImplPA*>(m_hw)->paDeviceName(), &battr,
 		pa_stream_flags_t(PA_STREAM_INTERPOLATE_TIMING | PA_STREAM_ADJUST_LATENCY | PA_STREAM_AUTO_TIMING_UPDATE)
 	);
 	// std::cout << "AudioHardwareStreamPAInput::start() rv = " << rv << std::endl;

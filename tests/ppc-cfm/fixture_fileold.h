@@ -158,6 +158,59 @@ static unsigned fxo_refblock(struct fxo *f, unsigned block)
 	return at;
 }
 
+/* The calls with a vRefNum and a dirID, and those with an FSSpec, given a working directory reference number and the directory ID 0 (Inside Macintosh:
+   Files, "Working Directories"): the item is in the directory of the working directory, which is not the default directory. all is a parameter block
+   that has the number of a working directory for the default directory in ioVRefNum. */
+static void fxo_working_directory(struct fxo *f, unsigned all)
+{
+	enum { FNF = -43, TEXT = 0x54455854, V = FXO_HALF, N = FXO_ADDR << 2 };
+	unsigned folder = fxo_string(f, "old_wd"), in = fxo_string(f, "in"), in2 = fxo_string(f, "in2"), res = fxo_string(f, "res");
+	unsigned path = fxo_string(f, ":old_wd:in"), dirid = fxo_alloc(f, 4), info = fxo_alloc(f, 16), spec = fxo_alloc(f, 72), wd, b, i;
+	static const char *const pb[] = { "PBHGetFInfoSync", "PBHSetFLockSync", "PBHRstFLockSync", "PBGetCatInfoSync", "PBHGetVInfoSync", "PBFlushVolSync" };
+
+	fxo_step(f, fxo_import(f, "DirCreate"), V | N | FXO_ADDR << 3, all + 22, 0, folder, dirid, "err", 0, "DirCreate");
+	wd = fxo_block(f, 0, 0);
+	fxo_step(f, FXO_COPYH, 0, wd + 48, dirid, 0, 0, "any", 0, "copy");
+	fxo_step(f, FXO_COPYH, 0, wd + 50, dirid + 2, 0, 0, "any", 0, "copy");
+	fxo_w(f, wd + 28, 0x6F6C6477);
+	fxo_pb(f, "PBOpenWDSync", wd, 0);
+	/* the fifth argument, the type, is whatever is in the register */
+	fxo_step(f, fxo_import(f, "HCreate"), V | N, wd + 22, 0, in, TEXT, "err", 0, "HCreate, working directory");
+	fxo_pb(f, "PBGetFInfoSync", fxo_block(f, path, 0), 0);
+	fxo_pb(f, "PBGetFInfoSync", fxo_block(f, in, 0), FNF);
+	fxo_step(f, fxo_import(f, "HGetFInfo"), V | N | FXO_ADDR << 3, wd + 22, 0, in, info, "err", 0, "HGetFInfo, working directory");
+	fxo_step(f, fxo_import(f, "HSetFInfo"), V | N | FXO_ADDR << 3, wd + 22, 0, in, info, "err", 0, "HSetFInfo, working directory");
+	fxo_step(f, fxo_import(f, "HSetFLock"), V | N, wd + 22, 0, in, 0, "err", 0, "HSetFLock, working directory");
+	fxo_step(f, fxo_import(f, "HRstFLock"), V | N, wd + 22, 0, in, 0, "err", 0, "HRstFLock, working directory");
+	fxo_step(f, fxo_import(f, "HRename"), V | N | FXO_ADDR << 3, wd + 22, 0, in, in2, "err", 0, "HRename, working directory");
+	fxo_step(f, fxo_import(f, "HRename"), V | N | FXO_ADDR << 3, wd + 22, 0, in2, in, "err", 0, "HRename back, working directory");
+	fxo_step(f, fxo_import(f, "FSMakeFSSpec"), V | N | FXO_ADDR << 3, wd + 22, 0, in, spec, "err", 0, "FSMakeFSSpec, working directory");
+	fxo_step(f, fxo_import(f, "HCreateResFile"), V | N, wd + 22, 0, res, 0, "any", 0, "HCreateResFile, working directory");
+	fxo_step(f, fxo_import(f, "HOpenResFile"), V | N, wd + 22, 0, res, 1, "positive", 0, "HOpenResFile, working directory");
+	for (i = 0; i < sizeof pb / sizeof pb[0]; i++) {
+		b = fxo_block(f, i < 4 ? in : 0, 0);
+		fxo_step(f, FXO_COPYH, 0, b + 22, wd + 22, 0, 0, "any", 0, "copy");
+		fxo_pb(f, pb[i], b, 0);
+	}
+	/* a specification made of the number, 0 and the name */
+	spec = fxo_alloc(f, 72);
+	f->init[spec + 6] = 2;
+	memcpy(f->init + spec + 7, "in", 2);
+	fxo_step(f, FXO_COPYH, 0, spec, wd + 22, 0, 0, "any", 0, "copy");
+	fxo_step(f, fxo_import(f, "FSpGetFInfo"), FXO_ADDR | FXO_ADDR << 1, spec, info, 0, 0, "err", 0, "FSpGetFInfo, working directory");
+	fxo_step(f, fxo_import(f, "FSpSetFLock"), FXO_ADDR, spec, 0, 0, 0, "err", 0, "FSpSetFLock, working directory");
+	fxo_step(f, fxo_import(f, "FSpRstFLock"), FXO_ADDR, spec, 0, 0, 0, "err", 0, "FSpRstFLock, working directory");
+	fxo_step(f, fxo_import(f, "FSpDelete"), FXO_ADDR, spec, 0, 0, 0, "err", 0, "FSpDelete, working directory");
+	fxo_step(f, fxo_import(f, "HDelete"), V | N, wd + 22, 0, in, 0, "err", FNF, "HDelete, working directory, no such file");
+	/* the default directory, there and back */
+	fxo_step(f, fxo_import(f, "HSetVol"), FXO_HALF << 1, 0, wd + 22, 0, 0, "err", 0, "HSetVol, working directory");
+	fxo_pb(f, "PBGetFInfoSync", fxo_block(f, res, 0), 0);
+	fxo_step(f, fxo_import(f, "HSetVol"), FXO_HALF << 1, 0, all + 22, 0, 0, "err", 0, "HSetVol back");
+	fxo_pb(f, "PBGetFInfoSync", fxo_block(f, res, 0), FNF);
+	fxo_pb(f, "PBCloseWDSync", wd, 0);
+	fxo_step(f, fxo_import(f, "HDelete"), V | N, wd + 22, 0, res, 0, "err", -35, "HDelete, closed working directory");
+}
+
 static void fxo_scenario(struct fxo *f)
 {
 	enum { TEXT = 0x54455854, TTXT = 0x74747874, FBSY = -47, DUPFN = -48, FNF = -43, NSV = -35, PARAM = -50, NSDRV = -56, AFPDENIED = -5000,
@@ -258,6 +311,7 @@ static void fxo_scenario(struct fxo *f)
 	b = fxo_block(f, 0, 0);
 	fxo_step(f, FXO_COPYH, 0, b + 22, wd + 22, 0, 0, "any", 0, "copy");
 	fxo_async(f, "PBGetWDInfoAsync", b, 0);
+	fxo_working_directory(f, wd);
 	fxo_pb(f, "PBCloseWDSync", wd, 0);
 	fxo_step(f, fxo_import(f, "OpenRF"), FXO_ADDR | FXO_HALF << 1 | FXO_ADDR << 2, t1, wd + 22, ref, 0, "err", NSV, "OpenRF, closed working directory");
 	b = fxo_block(f, 0, 0);

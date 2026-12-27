@@ -4,6 +4,7 @@
  */
 
 #include "emu_arm64_signals.h"
+#include "emu_arm64_blocking.h"
 #include "emu_arm64_vm.h"
 
 #include <errno.h>
@@ -11,6 +12,7 @@
 #include <setjmp.h>
 #include <unistd.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/syscall.h>
 #include <ucontext.h>
@@ -47,6 +49,8 @@ struct arm64_signal_frame {
 	siginfo_t info;
 	struct arm64_signal_context context;
 	uint64_t frame_link[2];
+	// Not part of the Linux frame: behind it, where a guest does not look.
+	_Alignas(16) int call_errno;
 };
 
 _Static_assert(sizeof(siginfo_t) == 128, "Linux LP64 siginfo size");
@@ -67,14 +71,38 @@ static uint64_t signal_bit(int signum)
 	return UINT64_C(1) << (signum - 1);
 }
 
+// Signals the host raises for faulting instructions. Their host handler is installed once, before the CPU backend's
+// handler, which passes on the faults that are not its own (DARLING_EMU_ARM64_DIRECT_MEMORY). The guest's actions for
+// them are kept here only, and the host never blocks them: the kernel kills a thread that faults with the signal
+// blocked. Both are standard signals, so a second instance sent while one is captured merges with it, as on a host.
+#define FAULT_SIGNALS (signal_bit(SIGSEGV) | signal_bit(SIGBUS))
+
+static bool fault_signal(int signum)
+{
+	return signum == SIGSEGV || signum == SIGBUS;
+}
+
+static void prepare_fault_signals_for_exec(bool exec);
+
+static uint64_t host_mask_of(struct emu_arm64_signals* thread)
+{
+	return (thread->mask | atomic_load(&thread->captured)) & ~FAULT_SIGNALS;
+}
+
 void emu_arm64_signal_adopt(struct emu_arm64_signals* thread)
 {
 	if (thread) {
 		syscall(SYS_rt_sigprocmask, SIG_SETMASK, NULL, &thread->mask, sizeof(thread->mask));
+		// An inherited mask can block the fault signals, which the host must not.
+		if (thread->mask & FAULT_SIGNALS) {
+			const uint64_t host_mask = thread->mask & ~FAULT_SIGNALS;
+			syscall(SYS_rt_sigprocmask, SIG_SETMASK, &host_mask, NULL, sizeof(host_mask));
+		}
 	} else {
 		const uint64_t all = UINT64_MAX;
 		syscall(SYS_rt_sigprocmask, SIG_SETMASK, &all, NULL, sizeof(all));
 	}
+	emu_arm64_blocking_adopt(thread ? &thread->captured : NULL, thread ? &thread->mask : NULL);
 	current_signals = thread;
 }
 
@@ -86,7 +114,7 @@ bool emu_arm64_signal_set_mask(struct emu_arm64_signals* thread, uint64_t mask)
 	if (syscall(SYS_rt_sigprocmask, SIG_SETMASK, &all, NULL, sizeof(all)) < 0)
 		return false;
 	thread->mask = mask & ~(signal_bit(SIGKILL) | signal_bit(SIGSTOP));
-	const uint64_t host_mask = thread->mask | atomic_load(&thread->captured);
+	const uint64_t host_mask = host_mask_of(thread);
 	return syscall(SYS_rt_sigprocmask, SIG_SETMASK, &host_mask, NULL, sizeof(host_mask)) == 0;
 }
 
@@ -143,15 +171,18 @@ long emu_arm64_signal_exec(struct emu_arm64_signals* thread, const char* path,
 	// kernel accepting the exec. The caller delivers it before retrying.
 	sigjmp_buf boundary;
 	if (sigsetjmp(boundary, 1)) {
+		prepare_fault_signals_for_exec(false);
 		atomic_store(&exec_boundary, NULL);
 		emu_arm64_signal_set_mask(thread, thread->mask);
 		return -EINTR;
 	}
 
 	atomic_store(&exec_boundary, &boundary);
+	prepare_fault_signals_for_exec(true);
 	if (syscall(SYS_rt_sigprocmask, SIG_SETMASK, &thread->mask, NULL, sizeof(thread->mask)) == 0)
 		syscall(SYS_execve, path, argv, envp);
 	const int error = errno;
+	prepare_fault_signals_for_exec(false);
 	atomic_store(&exec_boundary, NULL);
 	emu_arm64_signal_set_mask(thread, thread->mask);
 	return -error;
@@ -192,6 +223,14 @@ static void reset_host_signal(int signum)
 	sigaction(signum, &action, NULL);
 }
 
+void emu_arm64_signal_default(int signum)
+{
+	// The fault signals' host handler would capture the signal again.
+	if (fault_signal(signum))
+		emu_arm64_signal_fatal(signum);
+	raise(signum);
+}
+
 void emu_arm64_signal_fatal(int signum)
 {
 	reset_host_signal(signum);
@@ -206,20 +245,69 @@ void emu_arm64_signal_fatal(int signum)
 static void handle_host_signal(int signum, siginfo_t* info, void* context)
 {
 	struct emu_arm64_signals* thread = current_signals;
-	if (!thread || (info->si_code > 0 && (signum == SIGSEGV || signum == SIGBUS ||
-		signum == SIGILL || signum == SIGTRAP || signum == SIGFPE)))
+	if (info->si_code <= 0 && fault_signal(signum)) {
+		// Sent, not raised by a fault. The host handler stays installed whatever the guest's action is.
+		const uint64_t handler = __atomic_load_n(&actions[signum].handler, __ATOMIC_RELAXED);
+		if (handler == 1)
+			return;
+		if (!thread || (!handler && !(thread->mask & signal_bit(signum))))
+			emu_arm64_signal_fatal(signum);
+	} else if (!thread || (info->si_code > 0 && (signum == SIGSEGV || signum == SIGBUS ||
+		signum == SIGILL || signum == SIGTRAP || signum == SIGFPE))) {
 		emu_arm64_signal_fatal(signum);
+	}
 
 	// Keep subsequent instances in the host kernel until this record is
 	// consumed. This preserves kernel queue limits and realtime ordering
 	// without allocating memory in the signal handler.
 	memcpy(&thread->pending[signum - 1], info, sizeof(*info));
 	atomic_fetch_or(&thread->captured, signal_bit(signum));
-	sigaddset(&((ucontext_t*)context)->uc_sigmask, signum);
+	if (!fault_signal(signum))
+		sigaddset(&((ucontext_t*)context)->uc_sigmask, signum);
 	thread->interrupt(thread->cpu);
+	emu_arm64_blocking_interrupt(context);
 	sigjmp_buf* boundary = atomic_load(&exec_boundary);
 	if (boundary)
 		siglongjmp(*boundary, 1);
+}
+
+void emu_arm64_signal_install_fault_handlers(void)
+{
+	struct sigaction host = {0};
+	sigfillset(&host.sa_mask);
+	host.sa_sigaction = handle_host_signal;
+	host.sa_flags = SA_SIGINFO | SA_RESTART;
+	const int signals[] = {SIGSEGV, SIGBUS};
+	for (size_t i = 0; i < sizeof(signals) / sizeof(*signals); ++i) {
+		struct sigaction previous;
+		if (sigaction(signals[i], &host, &previous) < 0) {
+			perror("mldr: cannot install the ARM64 fault handlers");
+			_exit(1);
+		}
+		// An ignored signal stays ignored across exec.
+		if (!(previous.sa_flags & SA_SIGINFO) && previous.sa_handler == SIG_IGN)
+			actions[signals[i]].handler = 1;
+	}
+}
+
+// exec keeps ignored signals ignored. The fault signals' host handler stands for the guest action, so hand the
+// guest's SIG_IGN to the host for the exec (or restore the handler when it fails).
+static void prepare_fault_signals_for_exec(bool exec)
+{
+	const int signals[] = {SIGSEGV, SIGBUS};
+	for (size_t i = 0; i < sizeof(signals) / sizeof(*signals); ++i) {
+		if (actions[signals[i]].handler != 1)
+			continue;
+		struct sigaction host = {0};
+		sigfillset(&host.sa_mask);
+		if (exec) {
+			host.sa_handler = SIG_IGN;
+		} else {
+			host.sa_sigaction = handle_host_signal;
+			host.sa_flags = SA_SIGINFO | SA_RESTART;
+		}
+		sigaction(signals[i], &host, NULL);
+	}
 }
 
 long emu_arm64_signal_action(struct emu_arm64_vm* vm, int signum, uintptr_t new_action,
@@ -235,6 +323,14 @@ long emu_arm64_signal_action(struct emu_arm64_vm* vm, int signum, uintptr_t new_
 	struct emu_arm64_sigaction old = actions[signum];
 	struct sigaction host_previous;
 	int error = 0;
+	if (fault_signal(signum)) {
+		if (new_action)
+			actions[signum] = next;
+		pthread_mutex_unlock(&actions_lock);
+		if (old_action && !emu_arm64_vm_write(vm, old_action, &old, sizeof(old)))
+			return -EFAULT;
+		return 0;
+	}
 	if (new_action) {
 		struct sigaction host = {0};
 		sigfillset(&host.sa_mask);
@@ -265,7 +361,8 @@ bool emu_arm64_signal_get_action(int signum, struct emu_arm64_sigaction* action)
 	pthread_mutex_lock(&actions_lock);
 	*action = actions[signum];
 	if (action->handler > 1 && (action->flags & SA_RESETHAND)) {
-		reset_host_signal(signum);
+		if (!fault_signal(signum))
+			reset_host_signal(signum);
 		actions[signum] = (struct emu_arm64_sigaction){0};
 	}
 	pthread_mutex_unlock(&actions_lock);
@@ -302,6 +399,20 @@ bool emu_arm64_signal_pending(struct emu_arm64_signals* thread, siginfo_t* info)
 	return true;
 }
 
+enum emu_arm64_signal_wait emu_arm64_signal_waiting(struct emu_arm64_signals* thread)
+{
+	uint64_t available = atomic_load(&thread->captured) & ~thread->mask;
+	enum emu_arm64_signal_wait result = available ? EMU_ARM64_SIGNAL_RESTARTS : EMU_ARM64_SIGNAL_NONE;
+	pthread_mutex_lock(&actions_lock);
+	for (; available; available &= available - 1) {
+		const struct emu_arm64_sigaction* action = &actions[__builtin_ctzll(available) + 1];
+		if (action->handler > 1 && !(action->flags & SA_RESTART))
+			result = EMU_ARM64_SIGNAL_INTERRUPTS;
+	}
+	pthread_mutex_unlock(&actions_lock);
+	return result;
+}
+
 long emu_arm64_signal_suspend(struct emu_arm64_vm* vm, struct emu_arm64_signals* thread,
 	uintptr_t mask_address, size_t mask_size, struct emu_arm64_sigaction* action, siginfo_t* info)
 {
@@ -323,7 +434,7 @@ long emu_arm64_signal_suspend(struct emu_arm64_vm* vm, struct emu_arm64_signals*
 			if (emu_arm64_signal_get_action(info->si_signo, action))
 				return 0;
 			if (!action->handler)
-				raise(info->si_signo);
+				emu_arm64_signal_default(info->si_signo);
 		}
 
 		const uint64_t host_mask = thread->mask | atomic_load(&thread->captured);
@@ -392,7 +503,7 @@ long emu_arm64_signal_stack(struct emu_arm64_vm* vm, struct emu_arm64_sigstack* 
 
 bool emu_arm64_signal_frame(struct emu_arm64_vm* vm, struct emu_arm64_sigstack* stack,
 	struct darling_emu_arm64_state* state, const struct emu_arm64_sigaction* action,
-	const siginfo_t* info, uint64_t mask, uintptr_t default_restorer)
+	const siginfo_t* info, uint64_t mask, uintptr_t default_restorer, int call_errno)
 {
 	struct arm64_signal_frame frame = {
 		.info = *info,
@@ -401,6 +512,7 @@ bool emu_arm64_signal_frame(struct emu_arm64_vm* vm, struct emu_arm64_sigstack* 
 			.sp = state->sp, .pc = state->pc, .pstate = state->pstate,
 		},
 		.frame_link = {state->x[29], state->x[30]},
+		.call_errno = call_errno,
 	};
 	if (info->si_code > 0 && (info->si_signo == SIGSEGV || info->si_signo == SIGBUS ||
 		info->si_signo == SIGILL || info->si_signo == SIGTRAP || info->si_signo == SIGFPE))
@@ -440,13 +552,16 @@ bool emu_arm64_signal_frame(struct emu_arm64_vm* vm, struct emu_arm64_sigstack* 
 }
 
 bool emu_arm64_signal_restore(struct emu_arm64_vm* vm, struct emu_arm64_sigstack* stack,
-	struct darling_emu_arm64_state* state, uint64_t* mask)
+	struct darling_emu_arm64_state* state, uint64_t* mask, int* call_errno)
 {
 	if ((state->sp & 15) || state->sp > UINTPTR_MAX - sizeof(struct arm64_signal_frame))
 		return false;
 	struct arm64_signal_context context;
 	const uintptr_t address = state->sp + offsetof(struct arm64_signal_frame, context);
+	int saved_errno;
 	if (!emu_arm64_vm_read(vm, address, &context, sizeof(context), false) ||
+		!emu_arm64_vm_read(vm, state->sp + offsetof(struct arm64_signal_frame, call_errno),
+			&saved_errno, sizeof(saved_errno), false) ||
 		(context.pstate & ~((uint64_t)ARM64_PSTATE_NZCV)) || (context.pc & 3))
 		return false;
 
@@ -461,6 +576,7 @@ bool emu_arm64_signal_restore(struct emu_arm64_vm* vm, struct emu_arm64_sigstack
 
 	update_stack(stack, &context.stack, state->sp);
 	*mask = context.mask;
+	*call_errno = saved_errno;
 	memcpy(state->x, context.x, sizeof(state->x));
 	memcpy(state->v, fpsimd.v, sizeof(state->v));
 	state->pc = context.pc;

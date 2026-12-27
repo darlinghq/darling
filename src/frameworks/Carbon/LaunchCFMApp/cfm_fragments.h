@@ -32,6 +32,7 @@ enum {
 	CFM_FRAG_NO_MEMORY = -2809,     /* fragNoMem: bookkeeping memory */
 	CFM_FRAG_LIB_CONN = -2817,      /* fragLibConnErr: found, but the host cannot load it */
 	CFM_FRAG_FORMAT = -2806,        /* fragFragmentFormatErr: not a PEF container the host can prepare */
+	CFM_FRAG_ARCHITECTURE = -2823,  /* cfragArchitectureErr: a container of an architecture the caller cannot use */
 };
 
 /* The loading options (the findFlags of the reference: kLoadLib, kFindLib, kLoadNewCopy) and the architectures */

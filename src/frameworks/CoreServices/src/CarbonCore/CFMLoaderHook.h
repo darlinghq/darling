@@ -32,6 +32,10 @@ struct cfm_fragment_loader {
 		void **main_address);
 	/* one use of the connection ends; the last use runs the fragment's termination routine and removes the connection. NULL as above */
 	int16_t (*close_connection)(void *ctx, void *connection);
+	/* the number of exports of a connection to a fragment prepared from a container, and the one at index (0 to count - 1): name gets a
+	   C string of at most 255 bytes. NULL in a loader that cannot list them */
+	int16_t (*count_symbols)(void *ctx, void *connection, uint32_t *count);
+	int16_t (*get_ind_symbol)(void *ctx, void *connection, uint32_t index, char name[256], void **address, uint8_t *symbol_class);
 };
 
 /* Registers loader, which must stay valid until it is replaced; NULL removes it. Not thread safe against calls in
@@ -62,6 +66,12 @@ int16_t __cfm_get_mem_fragment(const void *memory, uint32_t length, const uint8_
 	void **main_address, uint8_t *err_message);
 __attribute__((visibility("hidden")))
 int16_t __cfm_close_connection(void *connection);
+
+/* CountSymbols and GetIndSymbol through the loader: sym_name is a Pascal string of 256 bytes. Outputs are written on success only. */
+__attribute__((visibility("hidden")))
+int16_t __cfm_count_symbols(void *connection, int32_t *count);
+__attribute__((visibility("hidden")))
+int16_t __cfm_get_ind_symbol(void *connection, int32_t index, uint8_t *sym_name, void **address, uint8_t *symbol_class);
 
 #ifdef __cplusplus
 }

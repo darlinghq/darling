@@ -19,6 +19,12 @@
 
 #include <Foundation/Foundation.h>
 
-@protocol ASAuthorizationControllerDelegate
+@class ASAuthorization;
+@class ASAuthorizationController;
+
+@protocol ASAuthorizationControllerDelegate <NSObject>
+@optional
+- (void)authorizationController:(ASAuthorizationController *)controller didCompleteWithAuthorization:(ASAuthorization *)authorization;
+- (void)authorizationController:(ASAuthorizationController *)controller didCompleteWithError:(NSError *)error;
 
 @end

@@ -21,5 +21,16 @@ int16_t classic_VRemove(void *task);
    and the same queue, whatever the slot */
 int16_t classic_SlotVInstall(void *task, int16_t slot);
 int16_t classic_SlotVRemove(void *task, int16_t slot);
+/* SIntInstall(sIntQElemPtr, theSlot) and SIntRemove(sIntQElemPtr, theSlot) (Inside Macintosh: Devices, "Slot Manager"): the slot interrupt queue. A
+   video card interrupts at every vertical retrace, and Darling's one display is no slot of its own, so the routines of the elements of every slot run
+   at the tick of the VBL tasks (GUESS C108), with A1 = sqParm, highest sqPrio first; their D0 result (whether they serviced the interrupt) is not
+   needed. The element is the address as the 68k gave it; the result is the OSErr. */
+int16_t classic_SIntInstall(void *element, int16_t slot);
+int16_t classic_SIntRemove(void *element, int16_t slot);
+
+/* When the tick after the one of time due comes, at time now (both in ns). The ticks keep to the schedule of the display's vertical retrace,
+   which comes about 60 times a second (Inside Macintosh: Processes, "Vertical Retrace Manager"), whatever time the tasks took or waited for.
+   A tick whose time has passed while the tasks of the one before ran is not made up for: an interrupt is pending once. */
+int64_t classic_vbl_next(int64_t due, int64_t now);
 
 #endif

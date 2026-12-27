@@ -11,7 +11,7 @@
 #include "classic_image.h"
 #include "classic_reshandle.h"
 
-#define CLASSIC_CARBON_ROUTINES 52
+#define CLASSIC_CARBON_ROUTINES 55
 
 struct classic_carbon_host {
 	struct classic_carbon carbon;  /* ctx is this struct; every member but res_load is set once bound */
@@ -29,6 +29,11 @@ struct classic_carbon_host {
 /* Looks up every routine the seam needs. CLASSIC_ERR_HOST naming the routine that CarbonCore lacks, or if the host has no
    find_routine; LMGetResLoad is optional (res_load stays NULL, as classic_carbon.h allows). */
 enum classic_status classic_carbon_host_bind(struct classic_carbon_host *c, const struct cfm_host *host, struct classic_error *err);
+
+/* Count1Types, Get1IndType (0 for an index out of range) and Count1Resources of the current resource file; 0 where CarbonCore lacks them */
+int16_t classic_carbon_host_count1_types(struct classic_carbon_host *c);
+uint32_t classic_carbon_host_get1_ind_type(struct classic_carbon_host *c, int16_t index);
+int16_t classic_carbon_host_count1_resources(struct classic_carbon_host *c, uint32_t type);
 
 /* Closes a resource file opened by cfm_resfork_open when a launch aborts or finishes. */
 void classic_carbon_host_close_res_file(struct classic_carbon_host *c, int16_t ref);

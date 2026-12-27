@@ -24,6 +24,7 @@
 #import <AVFAudio/AVAudioNode.h>
 #import <AVFAudio/AVAudioOutputNode.h>
 #import <AVFAudio/AVAudioPlayerNode.h>
+#import <AVFAudio/AVAudioSinkNode.h>
 #import <AVFAudio/AVAudioSourceNode.h>
 #import <AVFAudio/AVAudioFormat.h>
 #import <AudioToolbox/AudioToolbox.h>
@@ -42,6 +43,7 @@ typedef struct AVAudioNodeImpl {
 	AudioUnit audioUnit;
 	AVAudioSourceNodeRenderBlock renderBlock;
 	AVAudioFormat *blockFormat; // retained; nil if the block follows the connection's format
+	AVAudioSinkNodeReceiverBlock receiverBlock;
 	int64_t sampleTime;
 } AVAudioNodeImpl;
 

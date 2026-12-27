@@ -19,3 +19,6 @@ InstallSymlink(
 	Versions/A/libBNNS.dylib
 	${CMAKE_INSTALL_PREFIX}/libexec/darling/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/libBNNS.dylib
 )
+
+accelerate_ppc_dylib(BNNS
+	SOURCES src/BNNS.c src/BNNSRandom.c)

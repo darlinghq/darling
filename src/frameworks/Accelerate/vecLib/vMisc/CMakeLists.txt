@@ -18,3 +18,6 @@ InstallSymlink(
 	Versions/A/libvMisc.dylib
 	${CMAKE_INSTALL_PREFIX}/libexec/darling/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/libvMisc.dylib
 )
+
+accelerate_ppc_dylib(vMisc
+	SOURCES src/libvMisc.c src/vforce.c)

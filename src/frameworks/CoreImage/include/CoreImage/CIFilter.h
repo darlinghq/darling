@@ -75,12 +75,15 @@ extern NSString *const kCICategoryTransition;
 
 // The filter of that name: only the ones that are implemented (CILanczosScaleTransform); nil for any other name.
 + (CIFilter *) filterWithName: (NSString *) name;
++ (CIFilter *) filterWithName: (NSString *) name withInputParameters: (NSDictionary *) parameters;
 // NO leaves the input parameters without values, YES is what +filterWithName: does.
 + (CIFilter *) filterWithName: (NSString *) name setDefaults: (BOOL) setDefaults;
 // Nil for a filter that has no output (the base class).
 @property (nonatomic, readonly) CIImage *outputImage;
 
 @property (nonatomic, readonly) NSArray<NSString *> *inputKeys;
+@property (nonatomic, readonly) NSArray<NSString *> *outputKeys;
+@property (nonatomic, readonly) NSDictionary<NSString *, id> *attributes;
 
 - (void) setDefaults;
 

@@ -19,6 +19,9 @@ typedef bool (*emu_arm64_hostlib_callback)(const struct darling_emu_arm64_state*
 
 uintptr_t emu_arm64_hostlib_open(struct emu_arm64_vm* vm, uintptr_t name);
 uintptr_t emu_arm64_hostlib_symbol(struct emu_arm64_vm* vm, uintptr_t token, uintptr_t name);
+// dlclose(): 0 for a handle emu_arm64_hostlib_open() gave, -1 (with a dlerror() message) for any other. The library
+// stays loaded: stubs, symbols and callbacks the guest got from it refer to it for the life of the process.
+int emu_arm64_hostlib_close(uintptr_t token);
 // dlerror(): a guest copy of the last open or lookup failure of this thread, or 0 if none; reading clears it.
 uintptr_t emu_arm64_hostlib_error(struct emu_arm64_vm* vm);
 // A read-only guest copy of a host string, one per distinct string for the life of the process; 0 for NULL or when

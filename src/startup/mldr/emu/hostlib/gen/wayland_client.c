@@ -3,122 +3,300 @@
 
 #include "../../emu_hostlib.h"
 
+static const char strings[] =
+	"\0"
+	"void *(struct wl_array *, unsigned long)\0"
+	"void *\0"
+	"void\0"
+	"struct wl_array *\0"
+	"struct wl_array\0"
+	"unsigned long\0"
+	"int (struct wl_array *, struct wl_array *)\0"
+	"int\0"
+	"void (struct wl_array *)\0"
+	"void (struct wl_display *)\0"
+	"struct wl_display *\0"
+	"struct wl_display\0"
+	"struct wl_display *(const char *)\0"
+	"const char *\0"
+	"const char\0"
+	"struct wl_display *(int)\0"
+	"struct wl_event_queue *(struct wl_display *)\0"
+	"struct wl_event_queue *\0"
+	"struct wl_event_queue\0"
+	"struct wl_event_queue *(struct wl_display *, const char *)\0"
+	"int (struct wl_display *)\0"
+	"int (struct wl_display *, struct wl_event_queue *)\0"
+	"int (struct wl_display *, struct wl_event_queue *, const struct timespec *)\0"
+	"const struct timespec *\0"
+	"const struct timespec\0"
+	"int (struct wl_display *, const struct timespec *)\0"
+	"unsigned int (struct wl_display *, const struct wl_interface **, unsigned int *)\0"
+	"unsigned int\0"
+	"const struct wl_interface **\0"
+	"const struct wl_interface *\0"
+	"const struct wl_interface\0"
+	"const struct wl_message *\0"
+	"const struct wl_message\0"
+	"unsigned int *\0"
+	"void (struct wl_display *, unsigned long)\0"
+	"void (struct wl_event_queue *)\0"
+	"const char *(const struct wl_event_queue *)\0"
+	"const struct wl_event_queue *\0"
+	"int (const struct wl_list *)\0"
+	"const struct wl_list *\0"
+	"const struct wl_list\0"
+	"struct wl_list *\0"
+	"void (struct wl_list *)\0"
+	"void (struct wl_list *, struct wl_list *)\0"
+	"void (void (*)(const char *, struct __va_list_tag *))\0"
+	"void (*)(const char *, struct __va_list_tag *)\0"
+	"void (const char *, struct __va_list_tag *)\0"
+	"struct __va_list_tag *\0"
+	"struct __va_list_tag\0"
+	"int (struct wl_proxy *, int (*)(const void *, void *, unsigned int, const struct wl_message *, union wl_argument *), const void *, void *)\0"
+	"struct wl_proxy *\0"
+	"struct wl_proxy\0"
+	"int (*)(const void *, void *, unsigned int, const struct wl_message *, union wl_argument *)\0"
+	"int (const void *, void *, unsigned int, const struct wl_message *, union wl_argument *)\0"
+	"const void *\0"
+	"const void\0"
+	"union wl_argument *\0"
+	"union wl_argument\0"
+	"struct wl_object *\0"
+	"struct wl_object\0"
+	"int (struct wl_proxy *, void (**)(void), void *)\0"
+	"void (**)(void)\0"
+	"void (*)(void)\0"
+	"void (void)\0"
+	"struct wl_proxy *(struct wl_proxy *, const struct wl_interface *)\0"
+	"void *(void *)\0"
+	"void (struct wl_proxy *)\0"
+	"const char *(struct wl_proxy *)\0"
+	"struct wl_display *(struct wl_proxy *)\0"
+	"unsigned int (struct wl_proxy *)\0"
+	"const struct wl_interface *(struct wl_proxy *)\0"
+	"const void *(struct wl_proxy *)\0"
+	"struct wl_event_queue *(const struct wl_proxy *)\0"
+	"const struct wl_proxy *\0"
+	"const char *const *(struct wl_proxy *)\0"
+	"const char *const *\0"
+	"const char *const\0"
+	"void *(struct wl_proxy *)\0"
+	"void (struct wl_proxy *, unsigned int, ...)\0"
+	"void (struct wl_proxy *, unsigned int, union wl_argument *)\0"
+	"struct wl_proxy *(struct wl_proxy *, unsigned int, union wl_argument *, const struct wl_interface *)\0"
+	"struct wl_proxy *(struct wl_proxy *, unsigned int, union wl_argument *, const struct wl_interface *, unsigned int)\0"
+	"struct wl_proxy *(struct wl_proxy *, unsigned int, const struct wl_interface *, unsigned int, unsigned int, union wl_argument *)\0"
+	"struct wl_proxy *(struct wl_proxy *, unsigned int, const struct wl_interface *, ...)\0"
+	"struct wl_proxy *(struct wl_proxy *, unsigned int, const struct wl_interface *, unsigned int, ...)\0"
+	"struct wl_proxy *(struct wl_proxy *, unsigned int, const struct wl_interface *, unsigned int, unsigned int, ...)\0"
+	"void (struct wl_proxy *, struct wl_event_queue *)\0"
+	"void (struct wl_proxy *, const char *const *)\0"
+	"void (struct wl_proxy *, void *)\0"
+	"void (void *)\0"
+	"size\0"
+	"alloc\0"
+	"data\0"
+	"name\0"
+	"signature\0"
+	"types\0"
+	"version\0"
+	"method_count\0"
+	"methods\0"
+	"event_count\0"
+	"events\0"
+	"prev\0"
+	"next\0"
+	"i\0"
+	"u\0"
+	"f\0"
+	"s\0"
+	"o\0"
+	"n\0"
+	"a\0"
+	"h\0"
+	"wl_array_add\0"
+	"wl_array_copy\0"
+	"wl_array_init\0"
+	"wl_array_release\0"
+	"wl_display_cancel_read\0"
+	"wl_display_connect\0"
+	"wl_display_connect_to_fd\0"
+	"wl_display_create_queue\0"
+	"wl_display_create_queue_with_name\0"
+	"wl_display_disconnect\0"
+	"wl_display_dispatch\0"
+	"wl_display_dispatch_pending\0"
+	"wl_display_dispatch_pending_single\0"
+	"wl_display_dispatch_queue\0"
+	"wl_display_dispatch_queue_pending\0"
+	"wl_display_dispatch_queue_pending_single\0"
+	"wl_display_dispatch_queue_timeout\0"
+	"wl_display_dispatch_timeout\0"
+	"wl_display_flush\0"
+	"wl_display_get_error\0"
+	"wl_display_get_fd\0"
+	"wl_display_get_protocol_error\0"
+	"wl_display_prepare_read\0"
+	"wl_display_prepare_read_queue\0"
+	"wl_display_read_events\0"
+	"wl_display_roundtrip\0"
+	"wl_display_roundtrip_queue\0"
+	"wl_display_set_max_buffer_size\0"
+	"wl_event_queue_destroy\0"
+	"wl_event_queue_get_name\0"
+	"wl_list_empty\0"
+	"wl_list_init\0"
+	"wl_list_insert\0"
+	"wl_list_insert_list\0"
+	"wl_list_length\0"
+	"wl_list_remove\0"
+	"wl_log_set_handler_client\0"
+	"wl_proxy_add_dispatcher\0"
+	"wl_proxy_add_listener\0"
+	"wl_proxy_create\0"
+	"wl_proxy_create_wrapper\0"
+	"wl_proxy_destroy\0"
+	"wl_proxy_get_class\0"
+	"wl_proxy_get_display\0"
+	"wl_proxy_get_id\0"
+	"wl_proxy_get_interface\0"
+	"wl_proxy_get_listener\0"
+	"wl_proxy_get_queue\0"
+	"wl_proxy_get_tag\0"
+	"wl_proxy_get_user_data\0"
+	"wl_proxy_get_version\0"
+	"wl_proxy_marshal\0"
+	"wl_proxy_marshal_array\0"
+	"wl_proxy_marshal_array_constructor\0"
+	"wl_proxy_marshal_array_constructor_versioned\0"
+	"wl_proxy_marshal_array_flags\0"
+	"wl_proxy_marshal_constructor\0"
+	"wl_proxy_marshal_constructor_versioned\0"
+	"wl_proxy_marshal_flags\0"
+	"wl_proxy_set_queue\0"
+	"wl_proxy_set_tag\0"
+	"wl_proxy_set_user_data\0"
+	"wl_proxy_wrapper_destroy\0"
+	;
+
 static const struct emu_hl_type types[] = {
-	/* 0 */ { EMU_HL_FUNCTION, 0, 1, 0, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void *(struct wl_array *, unsigned long)" },
-	/* 1 */ { EMU_HL_POINTER, 0, 2, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void *" },
-	/* 2 */ { EMU_HL_VOID, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "void" },
-	/* 3 */ { EMU_HL_POINTER, 0, 4, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct wl_array *" },
-	/* 4 */ { EMU_HL_STRUCT, 0, 0, 0, 3, { 12, 24, 12 }, { 4, 8, 4 }, "struct wl_array" },
-	/* 5 */ { EMU_HL_UINT, 0, 0, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "unsigned long" },
-	/* 6 */ { EMU_HL_FUNCTION, 0, 7, 2, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct wl_array *, struct wl_array *)" },
-	/* 7 */ { EMU_HL_SINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "int" },
-	/* 8 */ { EMU_HL_FUNCTION, 0, 2, 4, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct wl_array *)" },
-	/* 9 */ { EMU_HL_FUNCTION, 0, 2, 5, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct wl_display *)" },
-	/* 10 */ { EMU_HL_POINTER, 0, 11, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct wl_display *" },
-	/* 11 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct wl_display" },
-	/* 12 */ { EMU_HL_FUNCTION, 0, 10, 6, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct wl_display *(const char *)" },
-	/* 13 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 14, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const char *" },
-	/* 14 */ { EMU_HL_SINT, EMU_HL_F_CHAR | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 0, 0, { 1, 1, 1 }, { 1, 1, 1 }, "const char" },
-	/* 15 */ { EMU_HL_FUNCTION, 0, 10, 7, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct wl_display *(int)" },
-	/* 16 */ { EMU_HL_FUNCTION, 0, 17, 8, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct wl_event_queue *(struct wl_display *)" },
-	/* 17 */ { EMU_HL_POINTER, 0, 18, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct wl_event_queue *" },
-	/* 18 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct wl_event_queue" },
-	/* 19 */ { EMU_HL_FUNCTION, 0, 17, 9, 2, { 0, 0, 0 }, { 0, 0, 0 }, "struct wl_event_queue *(struct wl_display *, const char *)" },
-	/* 20 */ { EMU_HL_FUNCTION, 0, 7, 11, 1, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct wl_display *)" },
-	/* 21 */ { EMU_HL_FUNCTION, 0, 7, 12, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct wl_display *, struct wl_event_queue *)" },
-	/* 22 */ { EMU_HL_FUNCTION, 0, 7, 14, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct wl_display *, struct wl_event_queue *, const struct timespec *)" },
-	/* 23 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 24, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct timespec *" },
-	/* 24 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "const struct timespec" },
-	/* 25 */ { EMU_HL_FUNCTION, 0, 7, 17, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct wl_display *, const struct timespec *)" },
-	/* 26 */ { EMU_HL_FUNCTION, 0, 27, 19, 3, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned int (struct wl_display *, const struct wl_interface **, unsigned int *)" },
-	/* 27 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "unsigned int" },
-	/* 28 */ { EMU_HL_POINTER, 0, 29, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct wl_interface **" },
-	/* 29 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 30, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct wl_interface *" },
-	/* 30 */ { EMU_HL_STRUCT, 0, 0, 6, 6, { 24, 40, 24 }, { 4, 8, 4 }, "const struct wl_interface" },
-	/* 31 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 32, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct wl_message *" },
-	/* 32 */ { EMU_HL_STRUCT, 0, 0, 3, 3, { 12, 24, 12 }, { 4, 8, 4 }, "const struct wl_message" },
-	/* 33 */ { EMU_HL_POINTER, 0, 27, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "unsigned int *" },
-	/* 34 */ { EMU_HL_FUNCTION, 0, 2, 22, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct wl_display *, unsigned long)" },
-	/* 35 */ { EMU_HL_FUNCTION, 0, 2, 24, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct wl_event_queue *)" },
-	/* 36 */ { EMU_HL_FUNCTION, 0, 13, 25, 1, { 0, 0, 0 }, { 0, 0, 0 }, "const char *(const struct wl_event_queue *)" },
-	/* 37 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 18, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct wl_event_queue *" },
-	/* 38 */ { EMU_HL_FUNCTION, 0, 7, 26, 1, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct wl_list *)" },
-	/* 39 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 40, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct wl_list *" },
-	/* 40 */ { EMU_HL_STRUCT, 0, 0, 12, 2, { 8, 16, 8 }, { 4, 8, 4 }, "const struct wl_list" },
-	/* 41 */ { EMU_HL_POINTER, 0, 40, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct wl_list *" },
-	/* 42 */ { EMU_HL_FUNCTION, 0, 2, 27, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct wl_list *)" },
-	/* 43 */ { EMU_HL_FUNCTION, 0, 2, 28, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct wl_list *, struct wl_list *)" },
-	/* 44 */ { EMU_HL_FUNCTION, 0, 2, 32, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (void (*)(const char *, struct __va_list_tag *))" },
-	/* 45 */ { EMU_HL_POINTER, 0, 46, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(const char *, struct __va_list_tag *)" },
-	/* 46 */ { EMU_HL_FUNCTION, 0, 2, 30, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void (const char *, struct __va_list_tag *)" },
-	/* 47 */ { EMU_HL_POINTER, 0, 48, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct __va_list_tag *" },
-	/* 48 */ { EMU_HL_FOREIGN, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct __va_list_tag" },
-	/* 49 */ { EMU_HL_FUNCTION, 0, 7, 38, 4, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct wl_proxy *, int (*)(const void *, void *, unsigned int, const struct wl_message *, union wl_argument *), const void *, void *)" },
-	/* 50 */ { EMU_HL_POINTER, 0, 51, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct wl_proxy *" },
-	/* 51 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct wl_proxy" },
-	/* 52 */ { EMU_HL_POINTER, 0, 53, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "int (*)(const void *, void *, unsigned int, const struct wl_message *, union wl_argument *)" },
-	/* 53 */ { EMU_HL_FUNCTION, 0, 7, 33, 5, { 0, 0, 0 }, { 0, 0, 0 }, "int (const void *, void *, unsigned int, const struct wl_message *, union wl_argument *)" },
-	/* 54 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 55, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const void *" },
-	/* 55 */ { EMU_HL_VOID, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "const void" },
-	/* 56 */ { EMU_HL_POINTER, 0, 57, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "union wl_argument *" },
-	/* 57 */ { EMU_HL_UNION, 0, 0, 14, 8, { 4, 8, 4 }, { 4, 8, 4 }, "union wl_argument" },
-	/* 58 */ { EMU_HL_POINTER, 0, 59, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct wl_object *" },
-	/* 59 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct wl_object" },
-	/* 60 */ { EMU_HL_FUNCTION, 0, 7, 42, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct wl_proxy *, void (**)(void), void *)" },
-	/* 61 */ { EMU_HL_POINTER, 0, 62, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (**)(void)" },
-	/* 62 */ { EMU_HL_POINTER, 0, 63, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(void)" },
-	/* 63 */ { EMU_HL_FUNCTION, 0, 2, 42, 0, { 0, 0, 0 }, { 0, 0, 0 }, "void (void)" },
-	/* 64 */ { EMU_HL_FUNCTION, 0, 50, 45, 2, { 0, 0, 0 }, { 0, 0, 0 }, "struct wl_proxy *(struct wl_proxy *, const struct wl_interface *)" },
-	/* 65 */ { EMU_HL_FUNCTION, 0, 1, 47, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void *(void *)" },
-	/* 66 */ { EMU_HL_FUNCTION, 0, 2, 48, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct wl_proxy *)" },
-	/* 67 */ { EMU_HL_FUNCTION, 0, 13, 49, 1, { 0, 0, 0 }, { 0, 0, 0 }, "const char *(struct wl_proxy *)" },
-	/* 68 */ { EMU_HL_FUNCTION, 0, 10, 50, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct wl_display *(struct wl_proxy *)" },
-	/* 69 */ { EMU_HL_FUNCTION, 0, 27, 51, 1, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned int (struct wl_proxy *)" },
-	/* 70 */ { EMU_HL_FUNCTION, 0, 29, 52, 1, { 0, 0, 0 }, { 0, 0, 0 }, "const struct wl_interface *(struct wl_proxy *)" },
-	/* 71 */ { EMU_HL_FUNCTION, 0, 54, 53, 1, { 0, 0, 0 }, { 0, 0, 0 }, "const void *(struct wl_proxy *)" },
-	/* 72 */ { EMU_HL_FUNCTION, 0, 17, 54, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct wl_event_queue *(const struct wl_proxy *)" },
-	/* 73 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 51, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct wl_proxy *" },
-	/* 74 */ { EMU_HL_FUNCTION, 0, 75, 55, 1, { 0, 0, 0 }, { 0, 0, 0 }, "const char *const *(struct wl_proxy *)" },
-	/* 75 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 76, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const char *const *" },
-	/* 76 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 14, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const char *const" },
-	/* 77 */ { EMU_HL_FUNCTION, 0, 1, 56, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void *(struct wl_proxy *)" },
-	/* 78 */ { EMU_HL_FUNCTION, EMU_HL_F_VARIADIC, 2, 57, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct wl_proxy *, unsigned int, ...)" },
-	/* 79 */ { EMU_HL_FUNCTION, 0, 2, 59, 3, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct wl_proxy *, unsigned int, union wl_argument *)" },
-	/* 80 */ { EMU_HL_FUNCTION, 0, 50, 62, 4, { 0, 0, 0 }, { 0, 0, 0 }, "struct wl_proxy *(struct wl_proxy *, unsigned int, union wl_argument *, const struct wl_interface *)" },
-	/* 81 */ { EMU_HL_FUNCTION, 0, 50, 66, 5, { 0, 0, 0 }, { 0, 0, 0 }, "struct wl_proxy *(struct wl_proxy *, unsigned int, union wl_argument *, const struct wl_interface *, unsigned int)" },
-	/* 82 */ { EMU_HL_FUNCTION, 0, 50, 71, 6, { 0, 0, 0 }, { 0, 0, 0 }, "struct wl_proxy *(struct wl_proxy *, unsigned int, const struct wl_interface *, unsigned int, unsigned int, union wl_argument *)" },
-	/* 83 */ { EMU_HL_FUNCTION, EMU_HL_F_VARIADIC, 50, 77, 3, { 0, 0, 0 }, { 0, 0, 0 }, "struct wl_proxy *(struct wl_proxy *, unsigned int, const struct wl_interface *, ...)" },
-	/* 84 */ { EMU_HL_FUNCTION, EMU_HL_F_VARIADIC, 50, 80, 4, { 0, 0, 0 }, { 0, 0, 0 }, "struct wl_proxy *(struct wl_proxy *, unsigned int, const struct wl_interface *, unsigned int, ...)" },
-	/* 85 */ { EMU_HL_FUNCTION, EMU_HL_F_VARIADIC, 50, 84, 5, { 0, 0, 0 }, { 0, 0, 0 }, "struct wl_proxy *(struct wl_proxy *, unsigned int, const struct wl_interface *, unsigned int, unsigned int, ...)" },
-	/* 86 */ { EMU_HL_FUNCTION, 0, 2, 89, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct wl_proxy *, struct wl_event_queue *)" },
-	/* 87 */ { EMU_HL_FUNCTION, 0, 2, 91, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct wl_proxy *, const char *const *)" },
-	/* 88 */ { EMU_HL_FUNCTION, 0, 2, 93, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct wl_proxy *, void *)" },
-	/* 89 */ { EMU_HL_FUNCTION, 0, 2, 95, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (void *)" },
+	/* 0 */ { EMU_HL_FUNCTION, 0, 1, 0, 2, { 0, 0, 0 }, { 0, 0, 0 }, 1 /* void *(struct wl_array *, unsigned long) */ },
+	/* 1 */ { EMU_HL_POINTER, 0, 2, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 42 /* void * */ },
+	/* 2 */ { EMU_HL_VOID, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 49 /* void */ },
+	/* 3 */ { EMU_HL_POINTER, 0, 4, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 54 /* struct wl_array * */ },
+	/* 4 */ { EMU_HL_STRUCT, 0, 0, 0, 3, { 12, 24, 12 }, { 4, 8, 4 }, 72 /* struct wl_array */ },
+	/* 5 */ { EMU_HL_UINT, 0, 0, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 88 /* unsigned long */ },
+	/* 6 */ { EMU_HL_FUNCTION, 0, 7, 2, 2, { 0, 0, 0 }, { 0, 0, 0 }, 102 /* int (struct wl_array *, struct wl_array *) */ },
+	/* 7 */ { EMU_HL_SINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 145 /* int */ },
+	/* 8 */ { EMU_HL_FUNCTION, 0, 2, 4, 1, { 0, 0, 0 }, { 0, 0, 0 }, 149 /* void (struct wl_array *) */ },
+	/* 9 */ { EMU_HL_FUNCTION, 0, 2, 5, 1, { 0, 0, 0 }, { 0, 0, 0 }, 174 /* void (struct wl_display *) */ },
+	/* 10 */ { EMU_HL_POINTER, 0, 11, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 201 /* struct wl_display * */ },
+	/* 11 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 221 /* struct wl_display */ },
+	/* 12 */ { EMU_HL_FUNCTION, 0, 10, 6, 1, { 0, 0, 0 }, { 0, 0, 0 }, 239 /* struct wl_display *(const char *) */ },
+	/* 13 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 14, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 273 /* const char * */ },
+	/* 14 */ { EMU_HL_SINT, EMU_HL_F_CHAR | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 0, 0, { 1, 1, 1 }, { 1, 1, 1 }, 286 /* const char */ },
+	/* 15 */ { EMU_HL_FUNCTION, 0, 10, 7, 1, { 0, 0, 0 }, { 0, 0, 0 }, 297 /* struct wl_display *(int) */ },
+	/* 16 */ { EMU_HL_FUNCTION, 0, 17, 8, 1, { 0, 0, 0 }, { 0, 0, 0 }, 322 /* struct wl_event_queue *(struct wl_display *) */ },
+	/* 17 */ { EMU_HL_POINTER, 0, 18, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 367 /* struct wl_event_queue * */ },
+	/* 18 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 391 /* struct wl_event_queue */ },
+	/* 19 */ { EMU_HL_FUNCTION, 0, 17, 9, 2, { 0, 0, 0 }, { 0, 0, 0 }, 413 /* struct wl_event_queue *(struct wl_display *, const char *) */ },
+	/* 20 */ { EMU_HL_FUNCTION, 0, 7, 11, 1, { 0, 0, 0 }, { 0, 0, 0 }, 472 /* int (struct wl_display *) */ },
+	/* 21 */ { EMU_HL_FUNCTION, 0, 7, 12, 2, { 0, 0, 0 }, { 0, 0, 0 }, 498 /* int (struct wl_display *, struct wl_event_queue *) */ },
+	/* 22 */ { EMU_HL_FUNCTION, 0, 7, 14, 3, { 0, 0, 0 }, { 0, 0, 0 }, 549 /* int (struct wl_display *, struct wl_event_queue *, const struct timespec *) */ },
+	/* 23 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 24, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 625 /* const struct timespec * */ },
+	/* 24 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 649 /* const struct timespec */ },
+	/* 25 */ { EMU_HL_FUNCTION, 0, 7, 17, 2, { 0, 0, 0 }, { 0, 0, 0 }, 671 /* int (struct wl_display *, const struct timespec *) */ },
+	/* 26 */ { EMU_HL_FUNCTION, 0, 27, 19, 3, { 0, 0, 0 }, { 0, 0, 0 }, 722 /* unsigned int (struct wl_display *, const struct wl_interface **, unsigned int *) */ },
+	/* 27 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 803 /* unsigned int */ },
+	/* 28 */ { EMU_HL_POINTER, 0, 29, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 816 /* const struct wl_interface ** */ },
+	/* 29 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 30, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 845 /* const struct wl_interface * */ },
+	/* 30 */ { EMU_HL_STRUCT, 0, 0, 6, 6, { 24, 40, 24 }, { 4, 8, 4 }, 873 /* const struct wl_interface */ },
+	/* 31 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 32, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 899 /* const struct wl_message * */ },
+	/* 32 */ { EMU_HL_STRUCT, 0, 0, 3, 3, { 12, 24, 12 }, { 4, 8, 4 }, 925 /* const struct wl_message */ },
+	/* 33 */ { EMU_HL_POINTER, 0, 27, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 949 /* unsigned int * */ },
+	/* 34 */ { EMU_HL_FUNCTION, 0, 2, 22, 2, { 0, 0, 0 }, { 0, 0, 0 }, 964 /* void (struct wl_display *, unsigned long) */ },
+	/* 35 */ { EMU_HL_FUNCTION, 0, 2, 24, 1, { 0, 0, 0 }, { 0, 0, 0 }, 1006 /* void (struct wl_event_queue *) */ },
+	/* 36 */ { EMU_HL_FUNCTION, 0, 13, 25, 1, { 0, 0, 0 }, { 0, 0, 0 }, 1037 /* const char *(const struct wl_event_queue *) */ },
+	/* 37 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 18, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1081 /* const struct wl_event_queue * */ },
+	/* 38 */ { EMU_HL_FUNCTION, 0, 7, 26, 1, { 0, 0, 0 }, { 0, 0, 0 }, 1111 /* int (const struct wl_list *) */ },
+	/* 39 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 40, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1140 /* const struct wl_list * */ },
+	/* 40 */ { EMU_HL_STRUCT, 0, 0, 12, 2, { 8, 16, 8 }, { 4, 8, 4 }, 1163 /* const struct wl_list */ },
+	/* 41 */ { EMU_HL_POINTER, 0, 40, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1184 /* struct wl_list * */ },
+	/* 42 */ { EMU_HL_FUNCTION, 0, 2, 27, 1, { 0, 0, 0 }, { 0, 0, 0 }, 1201 /* void (struct wl_list *) */ },
+	/* 43 */ { EMU_HL_FUNCTION, 0, 2, 28, 2, { 0, 0, 0 }, { 0, 0, 0 }, 1225 /* void (struct wl_list *, struct wl_list *) */ },
+	/* 44 */ { EMU_HL_FUNCTION, 0, 2, 32, 1, { 0, 0, 0 }, { 0, 0, 0 }, 1267 /* void (void (*)(const char *, struct __va_list_tag *)) */ },
+	/* 45 */ { EMU_HL_POINTER, 0, 46, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1321 /* void (*)(const char *, struct __va_list_tag *) */ },
+	/* 46 */ { EMU_HL_FUNCTION, 0, 2, 30, 2, { 0, 0, 0 }, { 0, 0, 0 }, 1368 /* void (const char *, struct __va_list_tag *) */ },
+	/* 47 */ { EMU_HL_POINTER, 0, 48, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1412 /* struct __va_list_tag * */ },
+	/* 48 */ { EMU_HL_FOREIGN, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 1435 /* struct __va_list_tag */ },
+	/* 49 */ { EMU_HL_FUNCTION, 0, 7, 38, 4, { 0, 0, 0 }, { 0, 0, 0 }, 1456 /* int (struct wl_proxy *, int (*)(const void *, void *, unsigned int, const struct wl_message *, union wl_argument *), const void *, void *) */ },
+	/* 50 */ { EMU_HL_POINTER, 0, 51, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1595 /* struct wl_proxy * */ },
+	/* 51 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 1613 /* struct wl_proxy */ },
+	/* 52 */ { EMU_HL_POINTER, 0, 53, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1629 /* int (*)(const void *, void *, unsigned int, const struct wl_message *, union wl_argument *) */ },
+	/* 53 */ { EMU_HL_FUNCTION, 0, 7, 33, 5, { 0, 0, 0 }, { 0, 0, 0 }, 1721 /* int (const void *, void *, unsigned int, const struct wl_message *, union wl_argument *) */ },
+	/* 54 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 55, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1810 /* const void * */ },
+	/* 55 */ { EMU_HL_VOID, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 1823 /* const void */ },
+	/* 56 */ { EMU_HL_POINTER, 0, 57, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1834 /* union wl_argument * */ },
+	/* 57 */ { EMU_HL_UNION, 0, 0, 14, 8, { 4, 8, 4 }, { 4, 8, 4 }, 1854 /* union wl_argument */ },
+	/* 58 */ { EMU_HL_POINTER, 0, 59, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1872 /* struct wl_object * */ },
+	/* 59 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 1891 /* struct wl_object */ },
+	/* 60 */ { EMU_HL_FUNCTION, 0, 7, 42, 3, { 0, 0, 0 }, { 0, 0, 0 }, 1908 /* int (struct wl_proxy *, void (**)(void), void *) */ },
+	/* 61 */ { EMU_HL_POINTER, 0, 62, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1957 /* void (**)(void) */ },
+	/* 62 */ { EMU_HL_POINTER, 0, 63, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1973 /* void (*)(void) */ },
+	/* 63 */ { EMU_HL_FUNCTION, 0, 2, 42, 0, { 0, 0, 0 }, { 0, 0, 0 }, 1988 /* void (void) */ },
+	/* 64 */ { EMU_HL_FUNCTION, 0, 50, 45, 2, { 0, 0, 0 }, { 0, 0, 0 }, 2000 /* struct wl_proxy *(struct wl_proxy *, const struct wl_interface *) */ },
+	/* 65 */ { EMU_HL_FUNCTION, 0, 1, 47, 1, { 0, 0, 0 }, { 0, 0, 0 }, 2066 /* void *(void *) */ },
+	/* 66 */ { EMU_HL_FUNCTION, 0, 2, 48, 1, { 0, 0, 0 }, { 0, 0, 0 }, 2081 /* void (struct wl_proxy *) */ },
+	/* 67 */ { EMU_HL_FUNCTION, 0, 13, 49, 1, { 0, 0, 0 }, { 0, 0, 0 }, 2106 /* const char *(struct wl_proxy *) */ },
+	/* 68 */ { EMU_HL_FUNCTION, 0, 10, 50, 1, { 0, 0, 0 }, { 0, 0, 0 }, 2138 /* struct wl_display *(struct wl_proxy *) */ },
+	/* 69 */ { EMU_HL_FUNCTION, 0, 27, 51, 1, { 0, 0, 0 }, { 0, 0, 0 }, 2177 /* unsigned int (struct wl_proxy *) */ },
+	/* 70 */ { EMU_HL_FUNCTION, 0, 29, 52, 1, { 0, 0, 0 }, { 0, 0, 0 }, 2210 /* const struct wl_interface *(struct wl_proxy *) */ },
+	/* 71 */ { EMU_HL_FUNCTION, 0, 54, 53, 1, { 0, 0, 0 }, { 0, 0, 0 }, 2257 /* const void *(struct wl_proxy *) */ },
+	/* 72 */ { EMU_HL_FUNCTION, 0, 17, 54, 1, { 0, 0, 0 }, { 0, 0, 0 }, 2289 /* struct wl_event_queue *(const struct wl_proxy *) */ },
+	/* 73 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 51, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 2338 /* const struct wl_proxy * */ },
+	/* 74 */ { EMU_HL_FUNCTION, 0, 75, 55, 1, { 0, 0, 0 }, { 0, 0, 0 }, 2362 /* const char *const *(struct wl_proxy *) */ },
+	/* 75 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 76, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 2401 /* const char *const * */ },
+	/* 76 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 14, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 2421 /* const char *const */ },
+	/* 77 */ { EMU_HL_FUNCTION, 0, 1, 56, 1, { 0, 0, 0 }, { 0, 0, 0 }, 2439 /* void *(struct wl_proxy *) */ },
+	/* 78 */ { EMU_HL_FUNCTION, EMU_HL_F_VARIADIC, 2, 57, 2, { 0, 0, 0 }, { 0, 0, 0 }, 2465 /* void (struct wl_proxy *, unsigned int, ...) */ },
+	/* 79 */ { EMU_HL_FUNCTION, 0, 2, 59, 3, { 0, 0, 0 }, { 0, 0, 0 }, 2509 /* void (struct wl_proxy *, unsigned int, union wl_argument *) */ },
+	/* 80 */ { EMU_HL_FUNCTION, 0, 50, 62, 4, { 0, 0, 0 }, { 0, 0, 0 }, 2569 /* struct wl_proxy *(struct wl_proxy *, unsigned int, union wl_argument *, const struct wl_interface *) */ },
+	/* 81 */ { EMU_HL_FUNCTION, 0, 50, 66, 5, { 0, 0, 0 }, { 0, 0, 0 }, 2670 /* struct wl_proxy *(struct wl_proxy *, unsigned int, union wl_argument *, const struct wl_interface *, unsigned int) */ },
+	/* 82 */ { EMU_HL_FUNCTION, 0, 50, 71, 6, { 0, 0, 0 }, { 0, 0, 0 }, 2785 /* struct wl_proxy *(struct wl_proxy *, unsigned int, const struct wl_interface *, unsigned int, unsigned int, union wl_argument *) */ },
+	/* 83 */ { EMU_HL_FUNCTION, EMU_HL_F_VARIADIC, 50, 77, 3, { 0, 0, 0 }, { 0, 0, 0 }, 2914 /* struct wl_proxy *(struct wl_proxy *, unsigned int, const struct wl_interface *, ...) */ },
+	/* 84 */ { EMU_HL_FUNCTION, EMU_HL_F_VARIADIC, 50, 80, 4, { 0, 0, 0 }, { 0, 0, 0 }, 2999 /* struct wl_proxy *(struct wl_proxy *, unsigned int, const struct wl_interface *, unsigned int, ...) */ },
+	/* 85 */ { EMU_HL_FUNCTION, EMU_HL_F_VARIADIC, 50, 84, 5, { 0, 0, 0 }, { 0, 0, 0 }, 3098 /* struct wl_proxy *(struct wl_proxy *, unsigned int, const struct wl_interface *, unsigned int, unsigned int, ...) */ },
+	/* 86 */ { EMU_HL_FUNCTION, 0, 2, 89, 2, { 0, 0, 0 }, { 0, 0, 0 }, 3211 /* void (struct wl_proxy *, struct wl_event_queue *) */ },
+	/* 87 */ { EMU_HL_FUNCTION, 0, 2, 91, 2, { 0, 0, 0 }, { 0, 0, 0 }, 3261 /* void (struct wl_proxy *, const char *const *) */ },
+	/* 88 */ { EMU_HL_FUNCTION, 0, 2, 93, 2, { 0, 0, 0 }, { 0, 0, 0 }, 3307 /* void (struct wl_proxy *, void *) */ },
+	/* 89 */ { EMU_HL_FUNCTION, 0, 2, 95, 1, { 0, 0, 0 }, { 0, 0, 0 }, 3340 /* void (void *) */ },
 };
 
 static const struct emu_hl_field fields[] = {
-	{ 5, 0, 0, 0, { 0, 0, 0 }, "size" },
-	{ 5, 0, 0, 0, { 32, 64, 32 }, "alloc" },
-	{ 1, 0, 0, 0, { 64, 128, 64 }, "data" },
-	{ 13, 0, 0, 0, { 0, 0, 0 }, "name" },
-	{ 13, 0, 0, 0, { 32, 64, 32 }, "signature" },
-	{ 28, 0, 0, 0, { 64, 128, 64 }, "types" },
-	{ 13, 0, 0, 0, { 0, 0, 0 }, "name" },
-	{ 7, 0, 0, 0, { 32, 64, 32 }, "version" },
-	{ 7, 0, 0, 0, { 64, 96, 64 }, "method_count" },
-	{ 31, 0, 0, 0, { 96, 128, 96 }, "methods" },
-	{ 7, 0, 0, 0, { 128, 192, 128 }, "event_count" },
-	{ 31, 0, 0, 0, { 160, 256, 160 }, "events" },
-	{ 41, 0, 0, 0, { 0, 0, 0 }, "prev" },
-	{ 41, 0, 0, 0, { 32, 64, 32 }, "next" },
-	{ 7, 0, 0, 0, { 0, 0, 0 }, "i" },
-	{ 27, 0, 0, 0, { 0, 0, 0 }, "u" },
-	{ 7, 0, 0, 0, { 0, 0, 0 }, "f" },
-	{ 13, 0, 0, 0, { 0, 0, 0 }, "s" },
-	{ 58, 0, 0, 0, { 0, 0, 0 }, "o" },
-	{ 27, 0, 0, 0, { 0, 0, 0 }, "n" },
-	{ 3, 0, 0, 0, { 0, 0, 0 }, "a" },
-	{ 7, 0, 0, 0, { 0, 0, 0 }, "h" },
+	{ 5, 0, 0, 0, { 0, 0, 0 }, 3354 /* size */ },
+	{ 5, 0, 0, 0, { 32, 64, 32 }, 3359 /* alloc */ },
+	{ 1, 0, 0, 0, { 64, 128, 64 }, 3365 /* data */ },
+	{ 13, 0, 0, 0, { 0, 0, 0 }, 3370 /* name */ },
+	{ 13, 0, 0, 0, { 32, 64, 32 }, 3375 /* signature */ },
+	{ 28, 0, 0, 0, { 64, 128, 64 }, 3385 /* types */ },
+	{ 13, 0, 0, 0, { 0, 0, 0 }, 3370 /* name */ },
+	{ 7, 0, 0, 0, { 32, 64, 32 }, 3391 /* version */ },
+	{ 7, 0, 0, 0, { 64, 96, 64 }, 3399 /* method_count */ },
+	{ 31, 0, 0, 0, { 96, 128, 96 }, 3412 /* methods */ },
+	{ 7, 0, 0, 0, { 128, 192, 128 }, 3420 /* event_count */ },
+	{ 31, 0, 0, 0, { 160, 256, 160 }, 3432 /* events */ },
+	{ 41, 0, 0, 0, { 0, 0, 0 }, 3439 /* prev */ },
+	{ 41, 0, 0, 0, { 32, 64, 32 }, 3444 /* next */ },
+	{ 7, 0, 0, 0, { 0, 0, 0 }, 3449 /* i */ },
+	{ 27, 0, 0, 0, { 0, 0, 0 }, 3451 /* u */ },
+	{ 7, 0, 0, 0, { 0, 0, 0 }, 3453 /* f */ },
+	{ 13, 0, 0, 0, { 0, 0, 0 }, 3455 /* s */ },
+	{ 58, 0, 0, 0, { 0, 0, 0 }, 3457 /* o */ },
+	{ 27, 0, 0, 0, { 0, 0, 0 }, 3459 /* n */ },
+	{ 3, 0, 0, 0, { 0, 0, 0 }, 3461 /* a */ },
+	{ 7, 0, 0, 0, { 0, 0, 0 }, 3463 /* h */ },
 };
 
 static const uint16_t params[] = {
@@ -139,69 +317,69 @@ static const struct emu_hl_named named[] = {
 };
 
 static const struct emu_hl_func funcs[] = {
-	{ "wl_array_add", 0, 0, 0 },
-	{ "wl_array_copy", 6, 0, 0 },
-	{ "wl_array_init", 8, 0, 0 },
-	{ "wl_array_release", 8, 0, 0 },
-	{ "wl_display_cancel_read", 9, 0, 0 },
-	{ "wl_display_connect", 12, 0, 0 },
-	{ "wl_display_connect_to_fd", 15, 0, 0 },
-	{ "wl_display_create_queue", 16, 0, 0 },
-	{ "wl_display_create_queue_with_name", 19, 0, 0 },
-	{ "wl_display_disconnect", 9, 0, 0 },
-	{ "wl_display_dispatch", 20, 0, 0 },
-	{ "wl_display_dispatch_pending", 20, 0, 0 },
-	{ "wl_display_dispatch_pending_single", 20, 0, 0 },
-	{ "wl_display_dispatch_queue", 21, 0, 0 },
-	{ "wl_display_dispatch_queue_pending", 21, 0, 0 },
-	{ "wl_display_dispatch_queue_pending_single", 21, 0, 0 },
-	{ "wl_display_dispatch_queue_timeout", 22, 0, 0 },
-	{ "wl_display_dispatch_timeout", 25, 0, 0 },
-	{ "wl_display_flush", 20, 0, 0 },
-	{ "wl_display_get_error", 20, 0, 0 },
-	{ "wl_display_get_fd", 20, 0, 0 },
-	{ "wl_display_get_protocol_error", 26, 0, 0 },
-	{ "wl_display_prepare_read", 20, 0, 0 },
-	{ "wl_display_prepare_read_queue", 21, 0, 0 },
-	{ "wl_display_read_events", 20, 0, 0 },
-	{ "wl_display_roundtrip", 20, 0, 0 },
-	{ "wl_display_roundtrip_queue", 21, 0, 0 },
-	{ "wl_display_set_max_buffer_size", 34, 0, 0 },
-	{ "wl_event_queue_destroy", 35, 0, 0 },
-	{ "wl_event_queue_get_name", 36, 0, 0 },
-	{ "wl_list_empty", 38, 0, 0 },
-	{ "wl_list_init", 42, 0, 0 },
-	{ "wl_list_insert", 43, 0, 0 },
-	{ "wl_list_insert_list", 43, 0, 0 },
-	{ "wl_list_length", 38, 0, 0 },
-	{ "wl_list_remove", 42, 0, 0 },
-	{ "wl_log_set_handler_client", 44, 0, 0 },
-	{ "wl_proxy_add_dispatcher", 49, 0, 0 },
-	{ "wl_proxy_add_listener", 60, 0, 0 },
-	{ "wl_proxy_create", 64, 0, 0 },
-	{ "wl_proxy_create_wrapper", 65, 0, 0 },
-	{ "wl_proxy_destroy", 66, 0, 0 },
-	{ "wl_proxy_get_class", 67, 0, 0 },
-	{ "wl_proxy_get_display", 68, 0, 0 },
-	{ "wl_proxy_get_id", 69, 0, 0 },
-	{ "wl_proxy_get_interface", 70, 0, 0 },
-	{ "wl_proxy_get_listener", 71, 0, 0 },
-	{ "wl_proxy_get_queue", 72, 0, 0 },
-	{ "wl_proxy_get_tag", 74, 0, 0 },
-	{ "wl_proxy_get_user_data", 77, 0, 0 },
-	{ "wl_proxy_get_version", 69, 0, 0 },
-	{ "wl_proxy_marshal", 78, 0, 0 },
-	{ "wl_proxy_marshal_array", 79, 0, 0 },
-	{ "wl_proxy_marshal_array_constructor", 80, 0, 0 },
-	{ "wl_proxy_marshal_array_constructor_versioned", 81, 0, 0 },
-	{ "wl_proxy_marshal_array_flags", 82, 0, 0 },
-	{ "wl_proxy_marshal_constructor", 83, 0, 0 },
-	{ "wl_proxy_marshal_constructor_versioned", 84, 0, 0 },
-	{ "wl_proxy_marshal_flags", 85, 0, 0 },
-	{ "wl_proxy_set_queue", 86, 0, 0 },
-	{ "wl_proxy_set_tag", 87, 0, 0 },
-	{ "wl_proxy_set_user_data", 88, 0, 0 },
-	{ "wl_proxy_wrapper_destroy", 89, 0, 0 },
+	{ 3465 /* wl_array_add */, 0, 0, 0 },
+	{ 3478 /* wl_array_copy */, 6, 0, 0 },
+	{ 3492 /* wl_array_init */, 8, 0, 0 },
+	{ 3506 /* wl_array_release */, 8, 0, 0 },
+	{ 3523 /* wl_display_cancel_read */, 9, 0, 0 },
+	{ 3546 /* wl_display_connect */, 12, 0, 0 },
+	{ 3565 /* wl_display_connect_to_fd */, 15, 0, 0 },
+	{ 3590 /* wl_display_create_queue */, 16, 0, 0 },
+	{ 3614 /* wl_display_create_queue_with_name */, 19, 0, 0 },
+	{ 3648 /* wl_display_disconnect */, 9, 0, 0 },
+	{ 3670 /* wl_display_dispatch */, 20, 0, 0 },
+	{ 3690 /* wl_display_dispatch_pending */, 20, 0, 0 },
+	{ 3718 /* wl_display_dispatch_pending_single */, 20, 0, 0 },
+	{ 3753 /* wl_display_dispatch_queue */, 21, 0, 0 },
+	{ 3779 /* wl_display_dispatch_queue_pending */, 21, 0, 0 },
+	{ 3813 /* wl_display_dispatch_queue_pending_single */, 21, 0, 0 },
+	{ 3854 /* wl_display_dispatch_queue_timeout */, 22, 0, 0 },
+	{ 3888 /* wl_display_dispatch_timeout */, 25, 0, 0 },
+	{ 3916 /* wl_display_flush */, 20, 0, 0 },
+	{ 3933 /* wl_display_get_error */, 20, 0, 0 },
+	{ 3954 /* wl_display_get_fd */, 20, 0, 0 },
+	{ 3972 /* wl_display_get_protocol_error */, 26, 0, 0 },
+	{ 4002 /* wl_display_prepare_read */, 20, 0, 0 },
+	{ 4026 /* wl_display_prepare_read_queue */, 21, 0, 0 },
+	{ 4056 /* wl_display_read_events */, 20, 0, 0 },
+	{ 4079 /* wl_display_roundtrip */, 20, 0, 0 },
+	{ 4100 /* wl_display_roundtrip_queue */, 21, 0, 0 },
+	{ 4127 /* wl_display_set_max_buffer_size */, 34, 0, 0 },
+	{ 4158 /* wl_event_queue_destroy */, 35, 0, 0 },
+	{ 4181 /* wl_event_queue_get_name */, 36, 0, 0 },
+	{ 4205 /* wl_list_empty */, 38, 0, 0 },
+	{ 4219 /* wl_list_init */, 42, 0, 0 },
+	{ 4232 /* wl_list_insert */, 43, 0, 0 },
+	{ 4247 /* wl_list_insert_list */, 43, 0, 0 },
+	{ 4267 /* wl_list_length */, 38, 0, 0 },
+	{ 4282 /* wl_list_remove */, 42, 0, 0 },
+	{ 4297 /* wl_log_set_handler_client */, 44, 0, 0 },
+	{ 4323 /* wl_proxy_add_dispatcher */, 49, 0, 0 },
+	{ 4347 /* wl_proxy_add_listener */, 60, 0, 0 },
+	{ 4369 /* wl_proxy_create */, 64, 0, 0 },
+	{ 4385 /* wl_proxy_create_wrapper */, 65, 0, 0 },
+	{ 4409 /* wl_proxy_destroy */, 66, 0, 0 },
+	{ 4426 /* wl_proxy_get_class */, 67, 0, 0 },
+	{ 4445 /* wl_proxy_get_display */, 68, 0, 0 },
+	{ 4466 /* wl_proxy_get_id */, 69, 0, 0 },
+	{ 4482 /* wl_proxy_get_interface */, 70, 0, 0 },
+	{ 4505 /* wl_proxy_get_listener */, 71, 0, 0 },
+	{ 4527 /* wl_proxy_get_queue */, 72, 0, 0 },
+	{ 4546 /* wl_proxy_get_tag */, 74, 0, 0 },
+	{ 4563 /* wl_proxy_get_user_data */, 77, 0, 0 },
+	{ 4586 /* wl_proxy_get_version */, 69, 0, 0 },
+	{ 4607 /* wl_proxy_marshal */, 78, 0, 0 },
+	{ 4624 /* wl_proxy_marshal_array */, 79, 0, 0 },
+	{ 4647 /* wl_proxy_marshal_array_constructor */, 80, 0, 0 },
+	{ 4682 /* wl_proxy_marshal_array_constructor_versioned */, 81, 0, 0 },
+	{ 4727 /* wl_proxy_marshal_array_flags */, 82, 0, 0 },
+	{ 4756 /* wl_proxy_marshal_constructor */, 83, 0, 0 },
+	{ 4785 /* wl_proxy_marshal_constructor_versioned */, 84, 0, 0 },
+	{ 4824 /* wl_proxy_marshal_flags */, 85, 0, 0 },
+	{ 4847 /* wl_proxy_set_queue */, 86, 0, 0 },
+	{ 4866 /* wl_proxy_set_tag */, 87, 0, 0 },
+	{ 4883 /* wl_proxy_set_user_data */, 88, 0, 0 },
+	{ 4906 /* wl_proxy_wrapper_destroy */, 89, 0, 0 },
 };
 
 static const struct emu_hl_type_layout arm64_types[] = {
@@ -233,7 +411,7 @@ static const struct emu_hl_layout darwin_arm64 = {
 };
 
 const struct emu_hl_library emu_hl_lib_wayland_client = {
-	"wayland_client", "libwayland-client.so.0",
+	"wayland_client", "libwayland-client.so.0", strings,
 	types, sizeof(types) / sizeof(types[0]),
 	fields, params, anns,
 	funcs, sizeof(funcs) / sizeof(funcs[0]),

@@ -186,6 +186,7 @@ darling_thread_create_callbacks_t emu_wrap_guest_thread_callbacks(darling_thread
 
 struct emu_unsupported_callback { const char* name; unsigned mask; const char* reason; };
 struct emu_callback_struct { const char* name; unsigned arg; unsigned words; unsigned fields; };
+struct emu_proc_address_lookup { const char* name; unsigned name_arg; };
 // What the bridge does to the arguments of one host function, decided from its name when it is wrapped
 // so that a call does no name lookups.
 enum emu_x_handler { EMU_X_HANDLER_NONE, EMU_X_ERROR_HANDLER, EMU_X_IO_ERROR_HANDLER };
@@ -198,7 +199,7 @@ struct emu_callback_rules {
 	const struct emu_unsupported_callback* unsupported; // its g_callback_unsupported entry, if any
 	const struct emu_callback_struct* callback_struct; // its g_callback_structs entry, if any
 	unsigned xim_list; // first argument of its g_xim_value_lists (name, value) list, 0 if none
-	bool returns_function; // it returns a host function named by its first argument (g_proc_address_lookups)
+	const struct emu_proc_address_lookup* lookup; // its g_proc_address_lookups entry, if any
 	enum emu_jpeg_rule jpeg;
 	bool jpeg_method; // one of the methods jpeg_std_error puts in an error manager
 	bool jpeg_creates; // it initialises the libjpeg object, whose fields other than err are not set before it runs
@@ -470,6 +471,9 @@ static const struct emu_callback_struct g_callback_structs[] = {
 	// FT_Outline_Decompose(outline, funcs, user): FT_Outline_Funcs is
 	// { move_to, line_to, conic_to, cubic_to, int shift, FT_Pos delta }, six words.
 	{ "FT_Outline_Decompose", 1, 6, 0xf },
+	// vkCreateDebugUtilsMessengerEXT(instance, info, allocator, messenger): pfnUserCallback is the fifth of the
+	// six words of VkDebugUtilsMessengerCreateInfoEXT, which the library copies during the call.
+	{ "vkCreateDebugUtilsMessengerEXT", 1, 6, 0x10 },
 };
 
 // Xlib input method functions that take a NULL-terminated list of (name, value) pairs from argument
@@ -517,11 +521,13 @@ static uint64_t host_xim_callback_for(uint64_t guest_struct)
 	return (uint64_t)(uintptr_t)c;
 }
 
-// Host functions that return a host function named by their first argument. The guest calls what they
+// Host functions that return the host function named by argument `name_arg`. The guest calls what they
 // return, so it gets the bridge's stub for that function, with the callback rules of its name.
-static const char* const g_proc_address_lookups[] = {
+static const struct emu_proc_address_lookup g_proc_address_lookups[] = {
 	// Callers: OpenGL.framework (OpenGL.c), IOSurface (gpubuffer.c) and OpenGLES (EAGLContext.m).
-	"eglGetProcAddress",
+	{ "eglGetProcAddress", 0 },
+	// Callers: Metal's Indium (dynamic-vk.cpp).
+	{ "vkGetInstanceProcAddr", 1 },
 };
 
 // libjpeg error managers. jpeg_std_error fills the guest's struct jpeg_error_mgr with five host methods,
@@ -1143,8 +1149,8 @@ static struct emu_callback_rules callback_rules_for(const char* name)
 		if (strcmp(name, g_xim_value_lists[i].name) == 0)
 			r.xim_list = g_xim_value_lists[i].first;
 	for (size_t i = 0; i < sizeof(g_proc_address_lookups) / sizeof(g_proc_address_lookups[0]); i++)
-		if (strcmp(name, g_proc_address_lookups[i]) == 0)
-			r.returns_function = true;
+		if (strcmp(name, g_proc_address_lookups[i].name) == 0)
+			r.lookup = &g_proc_address_lookups[i];
 	if (strcmp(name, "jpeg_std_error") == 0)
 		r.jpeg = EMU_JPEG_STD_ERROR;
 	else if (strncmp(name, "jpeg_", 5) == 0)
@@ -1270,10 +1276,11 @@ long emu_dlsym_dispatch(uint32_t slot, struct emu_x86_64_state* state)
 	}
 	// Holds the host copy of a struct of callbacks until the host function returns.
 	uint64_t struct_copy[EMU_CALLBACK_STRUCT_MAX_WORDS];
+	uint64_t* args[6 + EMU_STACK_ARG_WORDS] = {&state->rdi, &state->rsi, &state->rdx, &state->r10, &state->r8, &state->r9};
+	for (int w = 0; w < EMU_STACK_ARG_WORDS; w++)
+		args[6 + w] = &st[w];
+	const char* proc_name = rules.lookup ? (const char*)(uintptr_t)*args[rules.lookup->name_arg] : NULL;
 	if (!guest_handler) {
-		uint64_t* args[6 + EMU_STACK_ARG_WORDS] = {&state->rdi, &state->rsi, &state->rdx, &state->r10, &state->r8, &state->r9};
-		for (int w = 0; w < EMU_STACK_ARG_WORDS; w++)
-			args[6 + w] = &st[w];
 		translate_guest_callbacks(&rules, args, 6 + EMU_STACK_ARG_WORDS, struct_copy);
 	}
 	uint64_t s0 = st[0], s1 = st[1];
@@ -1353,8 +1360,8 @@ long emu_dlsym_dispatch(uint32_t slot, struct emu_x86_64_state* state)
 	}
 	if (rules.jpeg == EMU_JPEG_STD_ERROR)
 		jpeg_wrap_std_error(state->rdi);
-	if (rules.returns_function && x0 != 0)
-		x0 = (uint64_t)(uintptr_t)emu_dlsym_wrap_if_func((void*)(uintptr_t)x0, (const char*)(uintptr_t)state->rdi);
+	if (rules.lookup && x0 != 0)
+		x0 = (uint64_t)(uintptr_t)emu_dlsym_wrap_if_func((void*)(uintptr_t)x0, proc_name);
 	state->rax = x0;
 	state->rdx = x1;
 	v0 = d0;

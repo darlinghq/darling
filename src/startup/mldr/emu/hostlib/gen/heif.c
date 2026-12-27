@@ -3,37 +3,74 @@
 
 #include "../../emu_hostlib.h"
 
+static const char strings[] =
+	"\0"
+	"void (struct DarlingHEIFSource *)\0"
+	"void\0"
+	"struct DarlingHEIFSource *\0"
+	"struct DarlingHEIFSource\0"
+	"unsigned int (struct DarlingHEIFSource *, unsigned int, void *, unsigned int)\0"
+	"unsigned int\0"
+	"void *\0"
+	"unsigned int (struct DarlingHEIFSource *, unsigned int, DarlingHEIFImageInfo *)\0"
+	"DarlingHEIFImageInfo *\0"
+	"DarlingHEIFImageInfo\0"
+	"struct DarlingHEIFSource *(const void *, unsigned int, DarlingHEIFSourceInfo *)\0"
+	"const void *\0"
+	"const void\0"
+	"DarlingHEIFSourceInfo *\0"
+	"DarlingHEIFSourceInfo\0"
+	"unsigned int (unsigned int)\0"
+	"width\0"
+	"height\0"
+	"orientation\0"
+	"depth\0"
+	"alpha\0"
+	"premultiplied\0"
+	"profile_length\0"
+	"display_p3\0"
+	"type\0"
+	"count\0"
+	"primary_index\0"
+	"darling_heif_close\0"
+	"darling_heif_copy_profile\0"
+	"darling_heif_decode\0"
+	"darling_heif_image_info\0"
+	"darling_heif_open\0"
+	"darling_heif_supported\0"
+	;
+
 static const struct emu_hl_type types[] = {
-	/* 0 */ { EMU_HL_FUNCTION, 0, 1, 0, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct DarlingHEIFSource *)" },
-	/* 1 */ { EMU_HL_VOID, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "void" },
-	/* 2 */ { EMU_HL_POINTER, 0, 3, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct DarlingHEIFSource *" },
-	/* 3 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct DarlingHEIFSource" },
-	/* 4 */ { EMU_HL_FUNCTION, 0, 5, 1, 4, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned int (struct DarlingHEIFSource *, unsigned int, void *, unsigned int)" },
-	/* 5 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "unsigned int" },
-	/* 6 */ { EMU_HL_POINTER, 0, 1, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void *" },
-	/* 7 */ { EMU_HL_FUNCTION, 0, 5, 5, 3, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned int (struct DarlingHEIFSource *, unsigned int, DarlingHEIFImageInfo *)" },
-	/* 8 */ { EMU_HL_POINTER, 0, 9, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "DarlingHEIFImageInfo *" },
-	/* 9 */ { EMU_HL_STRUCT, EMU_HL_F_SAME, 0, 0, 8, { 32, 32, 32 }, { 4, 4, 4 }, "DarlingHEIFImageInfo" },
-	/* 10 */ { EMU_HL_FUNCTION, 0, 2, 8, 3, { 0, 0, 0 }, { 0, 0, 0 }, "struct DarlingHEIFSource *(const void *, unsigned int, DarlingHEIFSourceInfo *)" },
-	/* 11 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 12, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const void *" },
-	/* 12 */ { EMU_HL_VOID, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "const void" },
-	/* 13 */ { EMU_HL_POINTER, 0, 14, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "DarlingHEIFSourceInfo *" },
-	/* 14 */ { EMU_HL_STRUCT, EMU_HL_F_SAME, 0, 8, 3, { 12, 12, 12 }, { 4, 4, 4 }, "DarlingHEIFSourceInfo" },
-	/* 15 */ { EMU_HL_FUNCTION, 0, 5, 11, 1, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned int (unsigned int)" },
+	/* 0 */ { EMU_HL_FUNCTION, 0, 1, 0, 1, { 0, 0, 0 }, { 0, 0, 0 }, 1 /* void (struct DarlingHEIFSource *) */ },
+	/* 1 */ { EMU_HL_VOID, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 35 /* void */ },
+	/* 2 */ { EMU_HL_POINTER, 0, 3, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 40 /* struct DarlingHEIFSource * */ },
+	/* 3 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 67 /* struct DarlingHEIFSource */ },
+	/* 4 */ { EMU_HL_FUNCTION, 0, 5, 1, 4, { 0, 0, 0 }, { 0, 0, 0 }, 92 /* unsigned int (struct DarlingHEIFSource *, unsigned int, void *, unsigned int) */ },
+	/* 5 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 170 /* unsigned int */ },
+	/* 6 */ { EMU_HL_POINTER, 0, 1, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 183 /* void * */ },
+	/* 7 */ { EMU_HL_FUNCTION, 0, 5, 5, 3, { 0, 0, 0 }, { 0, 0, 0 }, 190 /* unsigned int (struct DarlingHEIFSource *, unsigned int, DarlingHEIFImageInfo *) */ },
+	/* 8 */ { EMU_HL_POINTER, 0, 9, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 270 /* DarlingHEIFImageInfo * */ },
+	/* 9 */ { EMU_HL_STRUCT, EMU_HL_F_SAME, 0, 0, 8, { 32, 32, 32 }, { 4, 4, 4 }, 293 /* DarlingHEIFImageInfo */ },
+	/* 10 */ { EMU_HL_FUNCTION, 0, 2, 8, 3, { 0, 0, 0 }, { 0, 0, 0 }, 314 /* struct DarlingHEIFSource *(const void *, unsigned int, DarlingHEIFSourceInfo *) */ },
+	/* 11 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 12, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 394 /* const void * */ },
+	/* 12 */ { EMU_HL_VOID, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 407 /* const void */ },
+	/* 13 */ { EMU_HL_POINTER, 0, 14, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 418 /* DarlingHEIFSourceInfo * */ },
+	/* 14 */ { EMU_HL_STRUCT, EMU_HL_F_SAME, 0, 8, 3, { 12, 12, 12 }, { 4, 4, 4 }, 442 /* DarlingHEIFSourceInfo */ },
+	/* 15 */ { EMU_HL_FUNCTION, 0, 5, 11, 1, { 0, 0, 0 }, { 0, 0, 0 }, 464 /* unsigned int (unsigned int) */ },
 };
 
 static const struct emu_hl_field fields[] = {
-	{ 5, 0, 0, 0, { 0, 0, 0 }, "width" },
-	{ 5, 0, 0, 0, { 32, 32, 32 }, "height" },
-	{ 5, 0, 0, 0, { 64, 64, 64 }, "orientation" },
-	{ 5, 0, 0, 0, { 96, 96, 96 }, "depth" },
-	{ 5, 0, 0, 0, { 128, 128, 128 }, "alpha" },
-	{ 5, 0, 0, 0, { 160, 160, 160 }, "premultiplied" },
-	{ 5, 0, 0, 0, { 192, 192, 192 }, "profile_length" },
-	{ 5, 0, 0, 0, { 224, 224, 224 }, "display_p3" },
-	{ 5, 0, 0, 0, { 0, 0, 0 }, "type" },
-	{ 5, 0, 0, 0, { 32, 32, 32 }, "count" },
-	{ 5, 0, 0, 0, { 64, 64, 64 }, "primary_index" },
+	{ 5, 0, 0, 0, { 0, 0, 0 }, 492 /* width */ },
+	{ 5, 0, 0, 0, { 32, 32, 32 }, 498 /* height */ },
+	{ 5, 0, 0, 0, { 64, 64, 64 }, 505 /* orientation */ },
+	{ 5, 0, 0, 0, { 96, 96, 96 }, 517 /* depth */ },
+	{ 5, 0, 0, 0, { 128, 128, 128 }, 523 /* alpha */ },
+	{ 5, 0, 0, 0, { 160, 160, 160 }, 529 /* premultiplied */ },
+	{ 5, 0, 0, 0, { 192, 192, 192 }, 543 /* profile_length */ },
+	{ 5, 0, 0, 0, { 224, 224, 224 }, 558 /* display_p3 */ },
+	{ 5, 0, 0, 0, { 0, 0, 0 }, 569 /* type */ },
+	{ 5, 0, 0, 0, { 32, 32, 32 }, 574 /* count */ },
+	{ 5, 0, 0, 0, { 64, 64, 64 }, 580 /* primary_index */ },
 };
 
 static const uint16_t params[] = {
@@ -51,16 +88,16 @@ static const struct emu_hl_named named[] = {
 };
 
 static const struct emu_hl_func funcs[] = {
-	{ "darling_heif_close", 0, 0, 1 },
-	{ "darling_heif_copy_profile", 4, 1, 0 },
-	{ "darling_heif_decode", 4, 1, 0 },
-	{ "darling_heif_image_info", 7, 1, 1 },
-	{ "darling_heif_open", 10, 2, 1 },
-	{ "darling_heif_supported", 15, 3, 0 },
+	{ 594 /* darling_heif_close */, 0, 0, 1 },
+	{ 613 /* darling_heif_copy_profile */, 4, 1, 0 },
+	{ 639 /* darling_heif_decode */, 4, 1, 0 },
+	{ 659 /* darling_heif_image_info */, 7, 1, 1 },
+	{ 683 /* darling_heif_open */, 10, 2, 1 },
+	{ 701 /* darling_heif_supported */, 15, 3, 0 },
 };
 
 const struct emu_hl_library emu_hl_lib_heif = {
-	"heif", "libdarling-heif.so",
+	"heif", "libdarling-heif.so", strings,
 	types, sizeof(types) / sizeof(types[0]),
 	fields, params, anns,
 	funcs, sizeof(funcs) / sizeof(funcs[0]),

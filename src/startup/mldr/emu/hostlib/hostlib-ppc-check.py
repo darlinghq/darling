@@ -68,24 +68,20 @@ def read_hostlib(path, cfg=None):
     return cfg
 
 
-def unquote(s):
-    return s[1:-1].replace('\\"', '"').replace("\\\\", "\\")
-
-
 def read_tables(path):
     text = open(path).read()
     types, fields = [], []
     type_re = re.compile(r'\{ EMU_HL_(\w+), ([^,]+), (\d+), (\d+), (\d+), \{ (\d+), (\d+), (\d+) \}, '
-                         r'\{ (\d+), (\d+), (\d+) \}, ("(?:[^"\\]|\\.)*") \},')
-    field_re = re.compile(r'^\t\{ (\d+), (\d+), (\w+), (\d+), \{ (\d+), (\d+), (\d+) \}, ("(?:[^"\\]|\\.)*") \},',
+                         r'\{ (\d+), (\d+), (\d+) \}, \d+ /\* (.*) \*/ \},')
+    field_re = re.compile(r'^\t\{ (\d+), (\d+), (\w+), (\d+), \{ (\d+), (\d+), (\d+) \}, \d+ /\* (.*) \*/ \},',
                           re.M)
     for m in type_re.finditer(text):
         types.append({"kind": m.group(1), "flags": m.group(2), "ref": int(m.group(3)), "first": int(m.group(4)),
                       "count": int(m.group(5)), "size": [int(m.group(i)) for i in (6, 7, 8)],
-                      "align": [int(m.group(i)) for i in (9, 10, 11)], "name": unquote(m.group(12))})
+                      "align": [int(m.group(i)) for i in (9, 10, 11)], "name": m.group(12)})
     for m in field_re.finditer(text):
         fields.append({"type": int(m.group(1)), "bits": int(m.group(2)),
-                       "off": [int(m.group(i)) for i in (5, 6, 7)], "name": unquote(m.group(8))})
+                       "off": [int(m.group(i)) for i in (5, 6, 7)], "name": m.group(8)})
     if not types:
         die("%s: no types" % path)
     return types, fields

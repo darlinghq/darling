@@ -87,6 +87,7 @@ enum { CLASSIC_TB_OS_SLOTS = 256, CLASSIC_TB_TOOL_SLOTS = 1024 };
 
 struct classic_tb {
 	uint8_t *lowmem;  /* the host address of low-memory address 0 (the window's backing store), or NULL */
+	classic_tb_resolve_fn resolve;  /* the list the block was bound with */
 	uint16_t at_cur_dir_store, at_sf_save_disk, at_window_list, at_rom85, at_appl_zone, at_sys_zone, at_the_zone,
 		at_wmgr_port, at_vbl_queue;
 	uint32_t appl_zone, sys_zone;  /* the guest addresses of the two zone records */
@@ -119,6 +120,9 @@ const struct classic_tb_trap *classic_trap_list(size_t *count);
 /* Binds the low-memory globals to their addresses in block, a 64 KiB block that stands for the addresses below 0x10000.
    Returns NULL, or the message that says which global resolve does not know. */
 const char *classic_tb_bind_lowmem(struct classic_tb *tb, uint8_t *block, classic_tb_resolve_fn resolve);
+
+/* The global of that name and size in the bound block; NULL before the block is bound or for a name the list lacks */
+uint8_t *classic_tb_global(const struct classic_tb *tb, const char *name, uint32_t size);
 
 /* The guest addresses of the application zone record and the system zone record. Stores them and, when the low-memory block is
    bound, ApplZone, SysZone and TheZone with them (TheZone is the application zone until SetZone says otherwise). */
@@ -215,14 +219,16 @@ const struct classic_tb_trap *classic_tb_trap_of_descriptor(const struct classic
 uint32_t classic_tb_unimplemented_address(const struct classic_tb *tb);
 
 /* Vertical Retrace Manager. The queue is VBLQueue in low memory, linked through the tasks' qLink fields in guest memory.
-   run is called for a task whose count has reached zero, with the task's guest address and the address in its vblAddr; it
-   returns nonzero to go on. */
+   run is called for a task whose count is down to 1, with the task's guest address and the address in its vblAddr; it calls
+   classic_tb_vbl_claim when the routine can run, and returns nonzero to go on. */
 typedef int (*classic_tb_vbl_run_fn)(void *ctx, uint32_t task, uint32_t proc);
 const char *classic_tb_vinstall(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t task, int32_t *err);
 const char *classic_tb_vremove(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t task, int32_t *err);
-/* Whether the task is in the VBL queue now (a task removed while it waited to run must not run) */
+/* The last step of the countdown, when nothing can come between it and the task's routine: *claimed says that the count reached 0 now and the
+   routine must run. A task that was removed while it waited to run must not run, and keeps its count, so that it runs when it is installed
+   again: the decrement and the call are one interrupt (Inside Macintosh: Processes, "Vertical Retrace Manager"). */
 /* NULL, or what is wrong with the queue (a loop, a link outside guest memory) */
-const char *classic_tb_vbl_queued(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t task, int *queued);
+const char *classic_tb_vbl_claim(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t task, int *claimed);
 /* One 60 Hz tick: every task with a nonzero vblCount counts down and runs when it reaches zero (the task may reload it) */
 void classic_tb_vbl_tick(struct classic_tb *tb, const struct classic_tb_env *env, classic_tb_vbl_run_fn run, void *run_ctx);
 

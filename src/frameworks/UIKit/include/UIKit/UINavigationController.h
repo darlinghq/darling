@@ -20,6 +20,8 @@
 #define UIKIT_UINAVIGATIONCONTROLLER_H
 
 #import <UIKit/UIViewController.h>
+#import <UIKit/UIBars.h>
+#import <UIKit/UIViewControllerTransitioning.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -29,11 +31,24 @@ NS_ASSUME_NONNULL_BEGIN
 @optional
 - (void)navigationController:(UINavigationController *)navigationController willShowViewController:(UIViewController *)viewController animated:(BOOL)animated;
 - (void)navigationController:(UINavigationController *)navigationController didShowViewController:(UIViewController *)viewController animated:(BOOL)animated;
+- (nullable id<UIViewControllerAnimatedTransitioning>)navigationController:(UINavigationController *)navigationController animationControllerForOperation:(NSInteger)operation fromViewController:(UIViewController *)fromVC toViewController:(UIViewController *)toVC;
+- (nullable id<UIViewControllerInteractiveTransitioning>)navigationController:(UINavigationController *)navigationController interactionControllerForAnimationController:(id<UIViewControllerAnimatedTransitioning>)animationController;
 @end
 
-/* A stack of view controllers; the top one's view fills the controller's
- * view.  No navigation bar or toolbar is drawn yet. */
-@interface UINavigationController : UIViewController
+typedef NS_ENUM(NSInteger, UINavigationControllerOperation) {
+	UINavigationControllerOperationNone,
+	UINavigationControllerOperationPush,
+	UINavigationControllerOperationPop,
+};
+
+/* A stack of view controllers; the top one's view is shown between the
+ * navigation bar and the toolbar. */
+@interface UINavigationController : UIViewController <UINavigationBarDelegate>
+
+@property (nonatomic, readonly) UINavigationBar *navigationBar;
+@property (nonatomic, readonly) UIToolbar *toolbar;
+@property (nonatomic, getter=isToolbarHidden) BOOL toolbarHidden;
+- (void)setToolbarHidden:(BOOL)hidden animated:(BOOL)animated;
 
 - (instancetype)initWithRootViewController:(UIViewController *)rootViewController;
 

@@ -63,6 +63,12 @@ struct OpaqueEventRef
 // previous value, to be restored.
 EventRef _HISetCurrentEvent(EventRef event);
 
+#ifndef __LP64__
+// Installs the handlers of a class and of its base classes on the target of a new object (ToolboxObjectClass.c). paramErr if there is no such class
+struct OpaqueToolboxObjectClassRef;
+OSStatus _HIToolboxObjectClassAttach(struct OpaqueToolboxObjectClassRef* cls, EventTargetRef target);
+#endif
+
 // Time now, in the unit of EventTime
 EventTime _HICurrentTime(void);
 
@@ -143,6 +149,7 @@ EventTargetRef _HIApplicationEventTarget(void);
 // The classic Event Manager (ClassicEvents.c, MacWindows.c)
 Boolean _HIClassicEventsEnabled(void);
 Boolean _HIWindowIsClassic(WindowRef window);
+Boolean _HIWindowClickGoAway(WindowRef window, Point* where);
 void _HIWindowSetClassic(WindowRef window);
 void _HIWindowUpdateReported(WindowRef window);
 // Whether WaitNextEvent() reports updateEvt for the window, and offers its paint or update event to the handlers first
@@ -160,6 +167,8 @@ Boolean _HIKeyUpIsOfferedToHandlers(void);
 Boolean _HIEventIsForCarbonWindow(EventRef event);
 // Queues the activate event record of a window for WaitNextEvent()
 void _HIPostActivateRecord(WindowRef window, Boolean active);
+// Takes the activate or deactivate event of the window that the program has not read yet out of the queue
+void _HIDropPendingActivation(WindowRef window);
 
 // Whether the mouse event is over a window that is not one of HIToolbox's, such as an AppKit panel of the application
 // (MacWindows.c). The Window Manager, the menu bar and the Event Manager leave such a click to the window's owner.
@@ -256,6 +265,7 @@ WindowPartCode _HIClassicFrameHit(const struct HIClassicFrame* frame, const Rect
 // and draws or takes away (it is its own inverse) a dotted gray outline of r, with a line along titleRow, scrollColumn and
 // scrollRow (-1: none), as the outlines of DragWindow and GrowWindow
 void _HIClassicScreenInvert(const Rect* r);
+void _HIClassicFrameClipContent(const struct HIClassicFrame* frame, const Rect* content, RgnHandle visible);
 void _HIClassicScreenGrayOutline(const Rect* r, short titleRow, short scrollColumn, short scrollRow);
 
 // For the Menu Manager on the classic screen. The menu bar: its picture (32-bit pixels, B, G, R and A in memory, width by height),
@@ -271,6 +281,14 @@ void _HIClassicScreenRestoreBits(void* saved);
 // into a Quartz context whose origin is at the top left, its left (or right) edge at x and the middle of its line at midY, in the
 // color. False when the text has a character the system font does not have (the caller draws it as it would elsewhere).
 bool _HIClassicTextWidth(CFStringRef text, CGFloat* width);
+
+// Restores what GetGWorld gave before the Toolbox drew somewhere else. Not SetGWorld, which sets the device of the port over the
+// one given for an offscreen world: the program may have had another device current with that port (SetPort leaves the device).
+static inline void _HIRestorePortAndDevice(CGrafPtr port, GDHandle device)
+{
+	SetPort((GrafPtr) port);
+	SetGDevice(device);
+}
 bool _HIClassicTextDraw(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat midY, CGColorRef color, bool rightAligned);
 
 // A window of the screen as the painter sees it, from the back to the front (MacWindows.c)

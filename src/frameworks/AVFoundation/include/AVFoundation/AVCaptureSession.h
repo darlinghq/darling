@@ -43,6 +43,7 @@ extern const AVCaptureSessionPreset AVCaptureSessionPresetiFrame1280x720;
 extern const AVCaptureSessionPreset AVCaptureSessionPresetiFrame960x540;
 extern const AVCaptureSessionPreset AVCaptureSessionPresetPhoto;
 extern const AVCaptureSessionPreset AVCaptureSessionPresetHigh;
+extern const AVCaptureSessionPreset AVCaptureSessionPresetInputPriority;
 extern const AVCaptureSessionPreset AVCaptureSessionPresetLow;
 extern const AVCaptureSessionPreset AVCaptureSessionPresetMedium;
 extern NSNotificationName const AVCaptureSessionInterruptionEndedNotification API_AVAILABLE(macos(10.14));

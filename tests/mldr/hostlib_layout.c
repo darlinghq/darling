@@ -21,7 +21,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // and field offsets of the generated tables are what this compiler says they are, and every library's functions can be
 // found by name. (The i386 columns come from the same headers parsed for i386: i386_host_libs.c uses them in a guest.)
 
+#include <link.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <ft2build.h>
@@ -50,7 +52,7 @@ static int failures;
 static const struct emu_hl_type* find_type(const struct emu_hl_library* lib, const char* name)
 {
 	for (size_t i = 0; i < lib->ntypes; i++)
-		if (strcmp(lib->types[i].name, name) == 0)
+		if (strcmp(emu_hl_name(lib, lib->types[i].name), name) == 0)
 			return &lib->types[i];
 	return NULL;
 }
@@ -69,7 +71,7 @@ static void check_field(const struct emu_hl_library* lib, const char* type, cons
 	const struct emu_hl_type* t = find_type(lib, type);
 	for (uint32_t i = 0; t != NULL && i < t->count; i++) {
 		const struct emu_hl_field* f = &lib->fields[t->first + i];
-		if (strcmp(f->name, field) == 0) {
+		if (strcmp(emu_hl_name(lib, f->name), field) == 0) {
 			if (f->offset_bits[EMU_HL_ABI_X86_64] != offset * 8) {
 				printf("FAIL: %s %s.%s: offset %u, the compiler says %zu\n", lib->name, type, field,
 					f->offset_bits[EMU_HL_ABI_X86_64] / 8, offset);
@@ -147,8 +149,41 @@ static void check_x11(void)
 }
 #endif
 
+// Whether p points into the data of this program that the loader relocates, and makes read-only afterwards
+static int in_relro(struct dl_phdr_info* info, size_t size, void* p)
+{
+	for (int i = 0; i < info->dlpi_phnum; i++) {
+		const ElfW(Phdr)* ph = &info->dlpi_phdr[i];
+		if (ph->p_type == PT_GNU_RELRO && (uintptr_t)p - (info->dlpi_addr + ph->p_vaddr) < ph->p_memsz)
+			return 1;
+	}
+	return 0;
+}
+
+// mldr is in every process. A table with pointers in it needs load-time relocations, which turn its pages into private
+// memory of each process; these tables have none.
+static void check_tables_are_shared(void)
+{
+	// the list of libraries consists of pointers: it shows that relocated data is recognised at all
+	if (!dl_iterate_phdr(in_relro, (void*)emu_hl_libraries)) {
+		printf("SKIP: this program has no relocated read-only data\n");
+		return;
+	}
+	for (size_t i = 0; i < emu_hl_library_count; i++) {
+		const struct emu_hl_library* lib = emu_hl_libraries[i];
+		const void* const tables[] = { lib->strings, lib->types, lib->fields, lib->params, lib->anns, lib->funcs, lib->named };
+		for (size_t t = 0; t < sizeof(tables) / sizeof(tables[0]); t++) {
+			if (dl_iterate_phdr(in_relro, (void*)tables[t])) {
+				printf("FAIL: %s: table %zu of the description has relocations\n", lib->name, t);
+				failures++;
+			}
+		}
+	}
+}
+
 int main(void)
 {
+	check_tables_are_shared();
 	TYPE(FreeType, "struct FT_FaceRec_", FT_FaceRec);
 	FIELD(FreeType, "struct FT_FaceRec_", FT_FaceRec, glyph);
 	FIELD(FreeType, "struct FT_FaceRec_", FT_FaceRec, charmaps);

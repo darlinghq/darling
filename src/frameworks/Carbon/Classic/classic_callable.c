@@ -81,6 +81,19 @@ static int in_68k_memory(uint32_t address)
 	return yes;
 }
 
+/* A routine of a PowerPC fragment the 68k program loaded: what native code calls for it, else NULL */
+static void *powerpc_routine(uint32_t address)
+{
+	const struct classic_glue_env *env = classic_callable_enter();
+	void *native;
+
+	if (env == NULL)
+		return NULL;
+	native = env->powerpc_callable != NULL && env->call_ctx != NULL ? env->powerpc_callable(env->call_ctx, address) : NULL;
+	classic_callable_leave();
+	return native;
+}
+
 static void *callable(void *ctx, void *proc)
 {
 	uintptr_t key = (uintptr_t)proc;
@@ -96,6 +109,8 @@ static void *callable(void *ctx, void *proc)
 		}
 	pthread_mutex_unlock(&reg.lock);
 	if (native != NULL)
+		return native;
+	if (key <= UINT32_MAX && (native = powerpc_routine((uint32_t)key)) != NULL)
 		return native;
 	if (key <= UINT32_MAX && in_68k_memory((uint32_t)key)) {
 		fprintf(stderr, "LaunchCFMApp: the Toolbox was given the 68k routine at 0x%08x, which no Time Manager or Notification Manager call registered\n",

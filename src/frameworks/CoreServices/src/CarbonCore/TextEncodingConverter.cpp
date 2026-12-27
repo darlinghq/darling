@@ -21,6 +21,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <unicode/ucnv.h>
 #include <unicode/normalizer2.h>
 #include <CarbonCore/MacErrors.h>
+#include <CarbonCore/MacMemory.h>
 #include <ctype.h>
 #include <string.h>
 
@@ -258,6 +259,27 @@ OSStatus TECClearConverterContextInfo(TECObjectRef conv)
 		ucnv_reset(conv->inputConverter);
 	if (conv->outputConverter)
 		ucnv_reset(conv->outputConverter);
+	return noErr;
+}
+
+// A converter information structure in a new handle of the application heap, which the caller disposes of (Text Encoding
+// Conversion Manager Reference, TECGetInfo and TECInfo). The values are the ones Mojave 10.14.4 i386 returns (observed):
+// version 0x0500 (5.0), Unicode Converter feature bits 0xFF, no other feature bits, empty folder and extension names, and
+// 0x0500 as the lowest and the highest file version.
+OSStatus TECGetInfo(TECInfoHandle *tecInfo)
+{
+	if (tecInfo == NULL)
+		return paramErr;
+	*tecInfo = (TECInfoHandle) NewHandle(sizeof(TECInfo));
+	if (*tecInfo == NULL || **tecInfo == NULL)
+		return memFullErr;
+	TECInfo *info = **tecInfo;
+	memset(info, 0, sizeof(*info));
+	info->format = kTECInfoCurrentFormat;
+	info->tecVersion = 0x0500;
+	info->tecUnicodeConverterFeatures = 0xFF;
+	info->tecLowestTEFileVersion = 0x0500;
+	info->tecHighestTEFileVersion = 0x0500;
 	return noErr;
 }
 

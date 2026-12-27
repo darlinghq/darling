@@ -56,6 +56,7 @@ long FreeMem(void);
 Size MaxMem(Size* grow);
 Size CompactMemSys(Size cbNeeded);
 Size MaxMemSys(Size* grow);
+Handle GZSaveHnd(void);
 void MoveHHi(Handle h);
 void HSetRBit(Handle h);
 void HClrRBit(Handle h);

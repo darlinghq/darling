@@ -154,8 +154,17 @@ OSStatus CreateStandardSheet(AlertType alertType, CFStringRef error, CFStringRef
 // 'DITL' resources, or from a list of items in memory
 OSErr StandardAlert(AlertType inAlertType, ConstStr255Param inError, ConstStr255Param inExplanation, const AlertStdAlertParamRec* inAlertParam, SInt16* outItemHit);
 DialogRef NewDialog(void* dStorage, const Rect* boundsRect, ConstStr255Param title, Boolean visible, SInt16 procID, WindowRef behind, Boolean goAwayFlag, SInt32 refCon, Handle items);
+// The feature flags of NewFeaturesDialog(), and of a 'dlgx' resource
+enum {
+	kDialogFlagsUseThemeBackground = 1 << 0,
+	kDialogFlagsUseControlHierarchy = 1 << 1,
+	kDialogFlagsHandleMovableModal = 1 << 2,
+	kDialogFlagsUseThemeControls = 1 << 3
+};
+DialogRef NewFeaturesDialog(void* inStorage, const Rect* inBoundsRect, ConstStr255Param inTitle, Boolean inIsVisible, SInt16 inProcID, WindowRef inBehind, Boolean inGoAwayFlag, SInt32 inRefCon, Handle inItemListHandle, UInt32 inFlags);
 DialogRef NewColorDialog(void* dStorage, const Rect* boundsRect, ConstStr255Param title, Boolean visible, SInt16 procID, WindowRef behind, Boolean goAwayFlag, SInt32 refCon, Handle items);
 void AppendDITL(DialogRef theDialog, Handle theHandle, DITLMethod method);
+OSErr AppendDialogItemList(DialogRef dialog, SInt16 ditlID, DITLMethod method);
 void ShortenDITL(DialogRef theDialog, DialogItemIndex numberItems);
 void SelectDialogItemText(DialogRef theDialog, DialogItemIndex strtItem, SInt16 selStart, SInt16 selEnd);
 TEHandle GetDialogTextEditHandle(DialogRef dialog);

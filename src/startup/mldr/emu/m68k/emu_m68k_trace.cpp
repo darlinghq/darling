@@ -30,6 +30,7 @@ namespace
 {
 constexpr uint64_t kFourGiB = 1ull << 32;
 constexpr size_t kMaxTrapName = 127;
+constexpr time_t M68K_TRACE_SNAPSHOT_SECONDS = 2;
 
 uint32_t Load32(const uint8_t* p)
 {
@@ -104,6 +105,7 @@ uint32_t m68k_parse_trace_env()
 
 m68k_trace_state::m68k_trace_state()
 {
+	clock_gettime(CLOCK_MONOTONIC, &last_dump);
 	names.reserve(32768);
 	names.push_back('\0');
 	lowmem_buckets.assign(1024, -1);
@@ -322,4 +324,16 @@ void m68k_trace_state::Dump()
 	if (close_out)
 		std::fclose(out);
 	dumped = true;
+	traps_dumped = traps_recorded;
+	clock_gettime(CLOCK_MONOTONIC, &last_dump);
+}
+
+void m68k_trace_state::DumpIfDue()
+{
+	if (traps_recorded == traps_dumped)
+		return;
+	timespec now;
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	if (now.tv_sec - last_dump.tv_sec >= M68K_TRACE_SNAPSHOT_SECONDS)
+		Dump();
 }

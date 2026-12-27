@@ -628,15 +628,22 @@ static enum classic_native get_app_parms(struct classic_segloader *sl, uint8_t *
 
 /* _SwapMMUMode (an OS trap, register-based): D0.B is the mode asked for, 0 for 24-bit and 1 for 32-bit addressing, and D0.B comes back
    as the mode that was in force (Inside Macintosh: Memory, "Address Mode"). The addressing of a program is fixed when it starts (GUESS A1:
-   classic_addressing.h), so the mode that comes back is the program's own and the request changes nothing (GUESS C67). */
+   classic_addressing.h), so the mode that comes back is the program's own and the request changes nothing (GUESS C67).
+
+   QUIRK: the whole of D0 is the mode: its upper bytes are cleared, not left as the caller had them.
+   Not documented: only the byte is, and D0 is not a register an OS trap preserves (Inside Macintosh: Operating System Utilities,
+   "Trap Manager"). Evidence: inference (tier 5) from a shipping 68k application that puts a pointer in D0 before the call and
+   counts with D0 as a long after loading its low word, which works only if the call cleared the upper word.
+   Affected versions: the 68k Mac OS; no 68k Mac to observe.
+   Test: tests/ppc-cfm/run_mm68k.c, "quirk: SwapMMUMode leaves no upper bytes of D0". */
 static enum classic_native swap_mmu_mode(struct classic_segloader *sl, uint8_t *regs, struct classic_error *err)
 {
-	uint32_t sp = classic_get32(regs + CLASSIC_REG_A7), d0 = classic_get32(regs + CLASSIC_REG_D0);
+	uint32_t sp = classic_get32(regs + CLASSIC_REG_A7);
 	const uint8_t *stack = guest(sl, sp, 4, "_SwapMMUMode", err);
 
 	if (!stack)
 		return CLASSIC_NATIVE_FAILED;
-	classic_put32(regs + CLASSIC_REG_D0, (d0 & ~0xFFu) | (sl->img->addr24 ? 0u : 1u));
+	classic_put32(regs + CLASSIC_REG_D0, sl->img->addr24 ? 0u : 1u);
 	classic_put32(regs + CLASSIC_REG_PC, classic_get32(stack));
 	classic_put32(regs + CLASSIC_REG_A7, sp + 4);
 	return CLASSIC_NATIVE_DONE;

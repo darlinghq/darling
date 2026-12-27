@@ -7,7 +7,7 @@
 
 MODE is x11 (the X server in $DISPLAY, with a window manager and xdotool) or wayland ($WAYLAND_DISPLAY and $XDG_RUNTIME_DIR name a headless sway;
 wtype gives it the key). APPDIR holds the fixture (sf2, sf2.rsrc). The application writes SF2.result before the dialog (the step word); this script
-waits for it and presses Return, the Open button, with nothing selected in the list. DARLING names the launcher (default: darling);
+waits for it and presses Return, the Open button, with nothing selected: the list, of files of a type that no file has, is empty. DARLING names the launcher (default: darling);
 DARLING_M68K_MODEL is set from MODEL.
 """
 import os

@@ -34,6 +34,8 @@ typedef UIWindow *ASPresentationAnchor;
 @interface ASAuthorizationController : NSObject {
     id<ASAuthorizationControllerDelegate> _delegate;
     id<ASAuthorizationControllerPresentationContextProviding> _presentationContextProvider;
+    NSArray<ASAuthorizationRequest *> *_authorizationRequests;
+    BOOL _pending;
 }
 
 #ifndef DARLING
@@ -44,7 +46,10 @@ typedef UIWindow *ASPresentationAnchor;
 @property(nonatomic, assign, nullable) id<ASAuthorizationControllerPresentationContextProviding> presentationContextProvider;
 #endif
 
+@property(nonatomic, readonly, copy) NSArray<ASAuthorizationRequest *> *authorizationRequests;
+
 - (instancetype)initWithAuthorizationRequests:(NSArray<ASAuthorizationRequest *> *)authorizationRequests;
 - (void)performRequests;
+- (void)cancel;
 
 @end

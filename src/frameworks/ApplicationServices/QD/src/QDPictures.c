@@ -390,7 +390,7 @@ static Boolean quicktime_image(struct reader *r, struct QDPort *port, const stru
 	GWorldPtr tmp = NULL;
 	Rect bounds;
 	SetRect(&bounds, 0, 0, width, height);
-	if (NewGWorld(&tmp, 32, &bounds, NULL, NULL, 0) != noErr) { DisposeHandle(desc); return false; }
+	if (_QDNewSystemGWorld(&tmp, 32, &bounds) != noErr) { DisposeHandle(desc); return false; }
 	struct QDPort *t = PORT_FROM(tmp);
 	CGrafPtr savedPort;
 	GDHandle savedDevice;
@@ -596,7 +596,8 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 				skip(&r, n);
 				if (r.bad) break;
 				if (gStats) QDPictStatsComment(gStats, kind);
-				Handle h = NewHandle((Size) n);
+				// the comment's data goes to the program's comment procedure, which reads it
+				Handle h = _RecordNewMMHandle(n);
 				if (!h) return cNoMemErr;
 				if (n) memcpy(*h, bytes, n);
 				if (procs && procs->commentProc) procs->commentProc(kind, (short) n, h);
@@ -683,6 +684,26 @@ PicHandle OpenPicture(const Rect *picFrame)
 	return OpenCPicture(&params);
 }
 
+// The frame of a picture as a rectangle in the byte order of the program: the picture's own data, picFrame with it, is big-endian
+// (the picture format, Inside Macintosh: Imaging With QuickDraw, appendix A; Mojave 10.14.4 i386 reads it so too). Returns outRect.
+Rect *QDGetPictureBounds(PicHandle picH, Rect *outRect)
+{
+	if (!outRect)
+		return NULL;
+	memset(outRect, 0, sizeof(*outRect));
+	if (!picH || !*picH || _RecordGetMMHandleSize((Handle) picH) < (Size) (2 + sizeof(Rect))) {
+		gQDError = paramErr;
+		return outRect;
+	}
+	const uint8_t *frame = (const uint8_t *) *picH + 2;   // after picSize
+	short sides[4];
+
+	for (int i = 0; i < 4; i++)
+		sides[i] = (short) (frame[2 * i] << 8 | frame[2 * i + 1]);
+	SetRect(outRect, sides[1], sides[0], sides[3], sides[2]);
+	return outRect;
+}
+
 void KillPicture(PicHandle myPicture)
 {
 	if (myPicture)
@@ -696,7 +717,7 @@ QDErr QDPictPlayForStats(PicHandle pic, struct QDPictStats *s)
 		return paramErr;
 	GWorldPtr scratch = NULL;
 	Rect bounds = { 0, 0, 1, 1 };
-	if (NewGWorld(&scratch, 32, &bounds, NULL, NULL, 0) != noErr)
+	if (_QDNewSystemGWorld(&scratch, 32, &bounds) != noErr)
 		return cNoMemErr;
 	GrafPtr saved = gCurrentPort;
 	QDErr savedError = gQDError;
@@ -725,7 +746,7 @@ short _QDPictureGetPixelDepth(QDPicHandle pic)
 		return 0;
 	GWorldPtr scratch = NULL;
 	Rect bounds = { 0, 0, height, width };
-	if (NewGWorld(&scratch, 32, &bounds, NULL, NULL, 0) != noErr)
+	if (_QDNewSystemGWorld(&scratch, 32, &bounds) != noErr)
 		return 0;
 	GrafPtr saved = gCurrentPort;
 	QDErr savedError = gQDError;

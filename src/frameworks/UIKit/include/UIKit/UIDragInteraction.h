@@ -22,10 +22,16 @@
 
 #import <UIKit/UIDragDropSession.h>
 #import <UIKit/UIInteraction.h>
+#import <UIKit/UIViewPropertyAnimator.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
 @class UIDragInteraction;
+
+@protocol UIDragAnimating <NSObject>
+- (void)addAnimations:(void (^)(void))animations;
+- (void)addCompletion:(void (^)(UIViewAnimatingPosition finalPosition))completion;
+@end
 
 @protocol UIDragInteractionDelegate <NSObject>
 - (NSArray<UIDragItem *> *)dragInteraction:(UIDragInteraction *)interaction

@@ -165,22 +165,73 @@ void classic_cfm_destroy(struct classic_cfm *c)
 		for (j = 0; j < c->registered[i].count; j++)
 			classic_mm_unregister_world(c->registered[i].starts[j]);
 	cfm_fragments_destroy(&c->fragments);
+	if (c->ppc_ready)
+		cfm_fragments_destroy(&c->ppc);
 	free(c->ids);
 	free(c->registered);
 }
 
-struct cfm_connection *classic_cfm_connection(const struct classic_cfm *c, uint32_t id)
+void classic_cfm_set_powerpc(struct classic_cfm *c, const struct cfm_host *host, int addr24)
+{
+	c->ppc_host = host;
+	c->ppc_refused = addr24 != 0;
+}
+
+void classic_cfm_set_lowmem(struct classic_cfm *c, uint32_t lowmem_at)
+{
+	c->lowmem_at = lowmem_at;
+}
+
+/* The PowerPC table, made at its first use; NULL when the program has no PowerPC host, runs with 24-bit addressing, or there is no memory. Its
+   PowerPC code shares the program's low memory (classic_cfm_set_lowmem); a host that cannot serve the window leaves loads below 0x10000 unserved. */
+static struct cfm_fragments *ppc_table(struct classic_cfm *c)
+{
+	if (c->ppc_host == NULL || c->ppc_refused)
+		return NULL;
+	if (!c->ppc_ready) {
+		if (!cfm_fragments_init(&c->ppc, c->ppc_host))
+			return NULL;
+		c->ppc_ready = 1;
+		if (c->lowmem_at != 0 && c->ppc_host->register_lowmem != NULL)
+			(void)c->ppc_host->register_lowmem(c->ppc_host->ctx, c->lowmem_at, CLASSIC_LOWMEM_SIZE);
+	}
+	return &c->ppc;
+}
+
+static int table_free(struct cfm_fragments *f)
+{
+	return !cfm_fragments_busy(f) || cfm_fragments_own_init(f);
+}
+
+void classic_cfm_release_all(struct classic_cfm *c)
+{
+	if (table_free(&c->fragments))
+		cfm_fragments_release_all(&c->fragments);
+	if (c->ppc_ready && table_free(&c->ppc))
+		cfm_fragments_release_all(&c->ppc);
+}
+
+/* The connection and its table for an ID; NULL for 0 and for an ID that was never given */
+static struct cfm_connection *lookup(const struct classic_cfm *c, uint32_t id, struct cfm_fragments **table)
 {
 	size_t i;
 
 	for (i = 0; id != 0 && i < c->count; i++)
-		if (c->ids[i].id == id)
+		if (c->ids[i].id == id) {
+			if (table != NULL)
+				*table = c->ids[i].table;
 			return c->ids[i].connection;
+		}
 	return NULL;
 }
 
+struct cfm_connection *classic_cfm_connection(const struct classic_cfm *c, uint32_t id)
+{
+	return lookup(c, id, NULL);
+}
+
 /* The ID of a connection: the one it has, else the next of the counter. 0 if there is no memory or the counter is spent (an ID is never reused). */
-static uint32_t id_of(struct classic_cfm *c, struct cfm_connection *connection)
+static uint32_t id_of(struct classic_cfm *c, struct cfm_fragments *table, struct cfm_connection *connection)
 {
 	struct classic_cfm_id *grown;
 	size_t i;
@@ -200,6 +251,7 @@ static uint32_t id_of(struct classic_cfm *c, struct cfm_connection *connection)
 		c->capacity = capacity;
 	}
 	c->ids[c->count].id = ++c->last_id;
+	c->ids[c->count].table = table;
 	c->ids[c->count++].connection = connection;
 	return c->last_id;
 }
@@ -223,9 +275,11 @@ static void forget_gone(struct classic_cfm *c)
 	size_t i, j, kept = 0;
 
 	for (i = 0; i < c->count; i++) {
-		for (j = 0; j < c->fragments.count && c->fragments.connections[j] != c->ids[i].connection; j++)
+		const struct cfm_fragments *f = c->ids[i].table;
+
+		for (j = 0; j < f->count && f->connections[j] != c->ids[i].connection; j++)
 			;
-		if (j < c->fragments.count)
+		if (j < f->count)
 			c->ids[kept++] = c->ids[i];
 	}
 	c->count = kept;
@@ -233,12 +287,12 @@ static void forget_gone(struct classic_cfm *c)
 
 /* The ID for a connection the core has just made or used. With none, the use that call took is given back before it fails (the call
    with kFindCFrag took none), so that a failed call leaves the table as it was. */
-static uint32_t id_or_release(struct classic_cfm *c, struct cfm_connection *connection, uint32_t options)
+static uint32_t id_or_release(struct classic_cfm *c, struct cfm_fragments *table, struct cfm_connection *connection, uint32_t options)
 {
-	uint32_t id = id_of(c, connection);
+	uint32_t id = id_of(c, table, connection);
 
 	if (id == 0 && options != CFM_LOAD_FIND)
-		cfm_close_connection(&c->fragments, connection);
+		cfm_close_connection(table, connection);
 	return id;
 }
 
@@ -248,15 +302,19 @@ static int16_t get_shared_library(struct classic_cfm *c, const struct classic_gl
 	const uint8_t *library = cg_ptr(env, a[0]);
 	uint8_t *cidp = cg_ptr(env, a[3]), *mainp = cg_ptr(env, a[4]), *err_name = cg_ptr(env, a[5]);
 	struct cfm_connection *connection = NULL;
+	struct cfm_fragments *table = &c->fragments, *ppc;
 	char name[CFM_NAME_MAX + 1];
 	uint32_t id;
 	int16_t result;
 
 	if (cidp == NULL || !pascal_name(library, CFM_NAME_MAX, name))
 		return CFM_FRAG_PARAM;
-	result = cfm_get_shared_library(&c->fragments, name, a[1], a[2], &connection);
+	/* a PowerPC library goes to the PowerPC side, when the program has one (classic_cfm_set_powerpc) */
+	if (a[1] == CFM_ARCH_POWERPC && (ppc = ppc_table(c)) != NULL)
+		table = ppc;
+	result = cfm_get_shared_library(table, name, a[1], a[2], &connection);
 	if (result == CFM_FRAG_OK) {
-		if ((id = id_or_release(c, connection, a[2])) == 0)
+		if ((id = id_or_release(c, table, connection, a[2])) == 0)
 			return CFM_FRAG_NO_MEMORY;
 		classic_put32(cidp, id);
 		if (mainp != NULL)
@@ -270,17 +328,36 @@ static int16_t get_shared_library(struct classic_cfm *c, const struct classic_gl
 
 /* The tail every load of a container in memory shares: the core's load, the ID, the outputs, and on a failure the reason and errName. load is
    c->loads as the call took it, before its own init routine could load anything. fragment_name is the caller's Pascal name, or NULL. */
+static int is_powerpc_container(const uint8_t *memory, uint32_t length)
+{
+	return memory != NULL && length >= 12 && memcmp(memory, "Joy!peffpwpc", 12) == 0;
+}
+
 static int16_t load_container(struct classic_cfm *c, const uint8_t *memory, uint32_t length, const char *name, uint32_t options,
 	const uint8_t *fragment_name, uint8_t *cidp, uint8_t *mainp, uint8_t *err_name, unsigned load)
 {
 	struct cfm_connection *connection = NULL;
+	struct cfm_fragments *table = &c->fragments, *ppc;
 	uint32_t main_at = 0, id;
 	int16_t result;
 
-	result = cfm_get_mem_fragment(&c->fragments, memory, length, name, options, &connection, &main_at);
+	if (is_powerpc_container(memory, length) && c->ppc_host != NULL && c->ppc_refused) {
+		c->ppc_refusals++;
+		snprintf(c->load_error, sizeof c->load_error, "a PowerPC container is not loaded by a program that runs with 24-bit addressing");
+		result = CFM_FRAG_ARCHITECTURE;
+		goto failed;
+	}
+	if (is_powerpc_container(memory, length) && (ppc = ppc_table(c)) != NULL)
+		table = ppc;
+	result = cfm_get_mem_fragment(table, memory, length, name, options, &connection, &main_at);
+	/* kFindCFrag has no container: a fragment of that name is looked for on the PowerPC side too */
+	if (result == CFM_FRAG_NO_LIBRARY && options == CFM_LOAD_FIND && memory == NULL && c->ppc_ready && !c->ppc_refused) {
+		table = &c->ppc;
+		result = cfm_get_mem_fragment(table, memory, length, name, options, &connection, &main_at);
+	}
 	if (result == CFM_FRAG_OK) {
 		if (cidp != NULL) {
-			if ((id = id_or_release(c, connection, options)) == 0)
+			if ((id = id_or_release(c, table, connection, options)) == 0)
 				return CFM_FRAG_NO_MEMORY;
 			classic_put32(cidp, id);
 		}
@@ -292,7 +369,8 @@ static int16_t load_container(struct classic_cfm *c, const uint8_t *memory, uint
 	if (c->loads != load)
 		c->load_error[0] = 0;   /* its init routine ran and loaded something: what is there is that load's reason, and this one's is init's error */
 	if (c->load_error[0] == 0)
-		snprintf(c->load_error, sizeof c->load_error, "%s", c->fragments.last_error);
+		snprintf(c->load_error, sizeof c->load_error, "%s", table->last_error);
+failed:
 	if (err_name != NULL && fragment_name != NULL) {
 		err_name[0] = fragment_name[0];
 		memcpy(err_name + 1, name, fragment_name[0]);
@@ -369,13 +447,14 @@ static int16_t close_connection(struct classic_cfm *c, const struct classic_glue
 {
 	uint8_t *cidp = cg_ptr(env, a[0]);
 	struct cfm_connection *connection;
+	struct cfm_fragments *table;
 	int16_t result;
 
 	if (cidp == NULL)
 		return CFM_FRAG_PARAM;
-	if ((connection = classic_cfm_connection(c, classic_get32(cidp))) == NULL)
+	if ((connection = lookup(c, classic_get32(cidp), &table)) == NULL)
 		return CFM_FRAG_CONNECTION;
-	result = cfm_close_connection(&c->fragments, connection);
+	result = cfm_close_connection(table, connection);
 	if (result == CFM_FRAG_OK) {
 		forget_gone(c);
 		classic_put32(cidp, 0);
@@ -388,7 +467,8 @@ static void find_symbol(struct classic_cfm *c, const struct classic_glue_env *en
 {
 	const uint8_t *symbol = cg_ptr(env, a[1]);
 	uint8_t *addressp = cg_ptr(env, a[2]), *classp = cg_ptr(env, a[3]);
-	struct cfm_connection *connection = classic_cfm_connection(c, a[0]);
+	struct cfm_fragments *table = NULL;
+	struct cfm_connection *connection = lookup(c, a[0], &table);
 	char name[CFM_SYMBOL_MAX + 1];
 	uint32_t address;
 	uint8_t symbol_class;
@@ -397,9 +477,9 @@ static void find_symbol(struct classic_cfm *c, const struct classic_glue_env *en
 		*result = CFM_FRAG_PARAM;
 	else if (connection == NULL)
 		*result = CFM_FRAG_CONNECTION;
-	else if (connection->fragment == NULL)
-		*result = CFM_FRAG_NO_SYMBOL;   /* a table library lists and serves nothing (GUESS C94) */
-	else if ((*result = cfm_find_symbol(&c->fragments, connection, name, &address, &symbol_class)) == CFM_FRAG_OK) {
+	else if (connection->fragment == NULL && table == &c->fragments)
+		*result = CFM_FRAG_NO_SYMBOL;   /* a library of the 68k table lists and serves nothing (GUESS C94); a PowerPC one has its images' symbols */
+	else if ((*result = cfm_find_symbol(table, connection, name, &address, &symbol_class)) == CFM_FRAG_OK) {
 		if (addressp != NULL)
 			classic_put32(addressp, address);
 		if (classp != NULL)
@@ -411,7 +491,8 @@ static void find_symbol(struct classic_cfm *c, const struct classic_glue_env *en
 static void count_symbols(struct classic_cfm *c, const struct classic_glue_env *env, const uint32_t a[], int16_t *result)
 {
 	uint8_t *countp = cg_ptr(env, a[1]);
-	struct cfm_connection *connection = classic_cfm_connection(c, a[0]);
+	struct cfm_fragments *table = NULL;
+	struct cfm_connection *connection = lookup(c, a[0], &table);
 	uint32_t count;
 
 	if (countp == NULL)
@@ -421,7 +502,7 @@ static void count_symbols(struct classic_cfm *c, const struct classic_glue_env *
 	else if (connection->fragment == NULL) {
 		classic_put32(countp, 0);   /* a table library lists nothing (GUESS C94) */
 		*result = CFM_FRAG_OK;
-	} else if ((*result = cfm_count_symbols(&c->fragments, connection, &count)) == CFM_FRAG_OK)
+	} else if ((*result = cfm_count_symbols(table, connection, &count)) == CFM_FRAG_OK)
 		classic_put32(countp, count);
 }
 
@@ -429,7 +510,8 @@ static void count_symbols(struct classic_cfm *c, const struct classic_glue_env *
 static void get_ind_symbol(struct classic_cfm *c, const struct classic_glue_env *env, const uint32_t a[], int16_t *result)
 {
 	uint8_t *namep = cg_ptr(env, a[2]), *addressp = cg_ptr(env, a[3]), *classp = cg_ptr(env, a[4]);
-	struct cfm_connection *connection = classic_cfm_connection(c, a[0]);
+	struct cfm_fragments *table = NULL;
+	struct cfm_connection *connection = lookup(c, a[0], &table);
 	char name[CFM_EXPORT_NAME_MAX];
 	uint32_t address;
 	uint8_t symbol_class;
@@ -438,7 +520,7 @@ static void get_ind_symbol(struct classic_cfm *c, const struct classic_glue_env 
 		*result = CFM_FRAG_CONNECTION;
 	else if (connection->fragment == NULL)
 		*result = CFM_FRAG_NO_SYMBOL;   /* a table library has no symbol at any index (GUESS C94) */
-	else if ((*result = cfm_get_ind_symbol(&c->fragments, connection, a[1], name, &address, &symbol_class)) == CFM_FRAG_OK) {
+	else if ((*result = cfm_get_ind_symbol(table, connection, a[1], name, &address, &symbol_class)) == CFM_FRAG_OK) {
 		if (namep != NULL) {
 			namep[0] = (uint8_t)strlen(name);
 			memcpy(namep + 1, name, namep[0]);
@@ -473,7 +555,7 @@ int classic_cfm_serve(struct classic_cfm *c, const struct classic_glue_env *env,
 		snprintf(why, cap, "CodeFragmentDispatch selector %u is not a Code Fragment Manager routine", selector);
 		return 0;
 	}
-	if (cfm_fragments_busy(&c->fragments) && !cfm_fragments_own_init(&c->fragments)) {
+	if (!table_free(&c->fragments) || (c->ppc_ready && !table_free(&c->ppc))) {
 		snprintf(why, cap, "%s was called from a fragment's term routine, or by another thread while an init or term routine runs: "
 			"the CFM API is not reentrant there (C99)", classic_cfm_name(selector));
 		return 0;

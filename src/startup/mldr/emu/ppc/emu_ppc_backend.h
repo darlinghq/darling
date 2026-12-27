@@ -20,6 +20,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef _MLDR_EMU_PPC_BACKEND_H_
 #define _MLDR_EMU_PPC_BACKEND_H_
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -43,7 +44,14 @@ extern "C" {
 // Version 4 adds darling_ppc_thread_id and darling_ppc_interrupt_thread, so that a host thread can ask the guest code
 // that runs on another thread for the interrupt callback (mldr's tick for the vertical retrace tasks of a classic
 // program, emu_ppc_tick.c).
-#define EMU_PPC_BACKEND_ABI_VERSION 4U
+//
+// Version 5 adds darling_ppc_copy, so that mldr can read and write the guest's memory for a system call without a
+// system call of its own.
+//
+// Version 6 adds AltiVec: the vector registers and the VSCR of a thread, and the processor model that mldr selected.
+#define EMU_PPC_BACKEND_ABI_VERSION 6U
+#define EMU_PPC_CPU_MODEL_G3 3U
+#define EMU_PPC_CPU_MODEL_G4 4U
 
 // The registers of a guest thread, as the backend hands them to mldr and takes them back.
 struct emu_ppc_cpu {
@@ -60,6 +68,14 @@ struct emu_ppc_cpu {
 	uint32_t tsd_base;
 	// the floating-point registers, as the IEEE double bits
 	uint64_t fpr[32];
+	// EMU_PPC_CPU_MODEL_G3 or EMU_PPC_CPU_MODEL_G4: set by mldr when it runs guest code
+	uint32_t ppc_model;
+	// Whether vr and vscr hold the thread's vector registers: 0 until the thread has used AltiVec, so that a program
+	// without vector code does not pay for them at each system call. mldr sets it for registers it gives the thread.
+	uint32_t vector_valid;
+	uint32_t vscr;
+	// the vector registers, each as stvx stores it
+	uint8_t vr[32][16];
 };
 
 // What stopped the guest besides a system call.
@@ -125,6 +141,12 @@ typedef void (*emu_ppc_invalidate_fn)(uint64_t start, uint64_t length);
 // mprotect, munmap (PROT_NONE) or mremap. Pages known to be read-only run without a check for their code changing,
 // because that takes an mprotect, so report every change. Any thread may call it.
 typedef void (*emu_ppc_protect_fn)(uint64_t start, uint64_t length, int prot);
+
+// Copies `length` bytes from `src` to `dst`, one of which is guest memory (the part below 4 GiB): 0, or -EFAULT if
+// the guest memory is not mapped there, or not with the access the copy needs (the bytes before the fault may have
+// been copied). The backend's fault handler takes the fault, so any thread may call it, one that never ran guest
+// code included; not a signal handler.
+typedef int (*emu_ppc_copy_fn)(void* dst, const void* src, size_t length);
 
 #ifdef __cplusplus
 }

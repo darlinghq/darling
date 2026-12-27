@@ -160,7 +160,8 @@ static bool nativeImage(CGImageRef image, vImage_CGImageFormat *format, CFDataRe
     if (d == NULL)
         return false;
     size_t height = CGImageGetHeight(image), rb = CGImageGetBytesPerRow(image);
-    if (height == 0 || (size_t)CFDataGetLength(d) < rb * (height - 1) + (CGImageGetWidth(image) * CGImageGetBitsPerPixel(image) + 7) / 8) {
+    size_t used = (CGImageGetWidth(image) * CGImageGetBitsPerPixel(image) + 7) / 8;
+    if (height == 0 || rb < used || (size_t)CFDataGetLength(d) < rb * (height - 1) + used) {
         CFRelease(d);
         return false;
     }
@@ -176,7 +177,7 @@ static bool nativeImage(CGImageRef image, vImage_CGImageFormat *format, CFDataRe
     return true;
 }
 
-vImage_Error vImageBuffer_InitWithCGImage(vImage_Buffer *buf, vImage_CGImageFormat *format, const CGFloat *backgroundColor, CGImageRef image, vImage_Flags flags) {
+static vImage_Error initWithCGImage(vImage_Buffer *buf, vImage_CGImageFormat *format, bool fillFormat, const CGFloat *backgroundColor, CGImageRef image, vImage_Flags flags) {
     if (buf == NULL || format == NULL || image == NULL)
         return kvImageNullPointerArgument;
     if (flags & ~(vImage_Flags)(kvImageNoAllocate | kvImagePrintDiagnosticsToConsole)) {
@@ -200,7 +201,12 @@ vImage_Error vImageBuffer_InitWithCGImage(vImage_Buffer *buf, vImage_CGImageForm
     vImageConverterRef converter = NULL;
     vImage_Error error = kvImageNoError;
     if (nativeImage(image, &srcFormat, &data, &srcRowBytes)) {
-        converter = vImageConverter_CreateWithCGImageFormat(&srcFormat, format, backgroundColor, flags & kvImageDoNotTile, &error);
+        if (fillFormat) {
+            *format = srcFormat;
+            format->decode = NULL;      // the image owns it: the converter applies it instead
+        }
+        if (!fillFormat || srcFormat.colorSpace != NULL)
+            converter = vImageConverter_CreateWithCGImageFormat(&srcFormat, format, backgroundColor, flags & kvImageDoNotTile, &error);
         if (converter == NULL && data != NULL) {
             CFRelease(data);
             data = NULL;
@@ -226,6 +232,8 @@ vImage_Error vImageBuffer_InitWithCGImage(vImage_Buffer *buf, vImage_CGImageForm
         srcFormat.bitsPerPixel = 32;
         srcFormat.colorSpace = drawSpace;
         srcFormat.bitmapInfo = kCGImageAlphaPremultipliedLast | kCGBitmapByteOrderDefault;
+        if (fillFormat)
+            *format = srcFormat;
         error = kvImageNoError;
         converter = vImageConverter_CreateWithCGImageFormat(&srcFormat, format, backgroundColor, flags & kvImageDoNotTile, &error);
     }
@@ -244,15 +252,21 @@ vImage_Error vImageBuffer_InitWithCGImage(vImage_Buffer *buf, vImage_CGImageForm
     if (ownsBuffer && sameFormat) {
         size_t size = srcRowBytes * height;
         void *p = NULL;
+        buf->data = NULL;
         if (posix_memalign(&p, 16, size ? size : 16) != 0) {
             error = kvImageMemoryAllocationError;
         } else {
-            memcpy(p, CFDataGetBytePtr(data), size);
+            // The data may end with the last pixel instead of the last row.
+            size_t length = (size_t)CFDataGetLength(data) < size ? (size_t)CFDataGetLength(data) : size;
+            memcpy(p, CFDataGetBytePtr(data), length);
+            memset((uint8_t *)p + length, 0, size - length);
             buf->data = p;
             buf->width = width;
             buf->height = height;
             buf->rowBytes = srcRowBytes;
             error = kvImageNoError;
+            if (fillFormat)
+                CGColorSpaceRetain(format->colorSpace);
             vImageConverter_Release(converter);
             CFRelease(data);
             return kvImageNoError;
@@ -272,6 +286,8 @@ vImage_Error vImageBuffer_InitWithCGImage(vImage_Buffer *buf, vImage_CGImageForm
             free(buf->data);
         }
         buf->data = NULL;
+    } else if (fillFormat) {
+        CGColorSpaceRetain(format->colorSpace);
     }
     vImageConverter_Release(converter);
     if (data)
@@ -279,6 +295,17 @@ vImage_Error vImageBuffer_InitWithCGImage(vImage_Buffer *buf, vImage_CGImageForm
     free(drawn);
     if (drawSpace)
         CGColorSpaceRelease(drawSpace);
+    return error;
+}
+
+vImage_Error vImageBuffer_InitWithCGImage(vImage_Buffer *buf, vImage_CGImageFormat *format, const CGFloat *backgroundColor, CGImageRef image, vImage_Flags flags) {
+    static const vImage_CGImageFormat empty;
+    if (format == NULL || format->bitsPerComponent || format->bitsPerPixel || format->colorSpace || format->bitmapInfo)
+        return initWithCGImage(buf, format, false, backgroundColor, image, flags);
+    // An empty format receives the format of the buffer. The caller owns its colour space.
+    vImage_Error error = initWithCGImage(buf, format, true, backgroundColor, image, flags);
+    if (error != kvImageNoError)
+        *format = empty;
     return error;
 }
 
@@ -388,12 +415,14 @@ CGImageRef vImageCreateCGImageFromBuffer(const vImage_Buffer *buf, const vImage_
     } else {
         // A copy, so that the buffer may be reused: as it is if CoreGraphics takes the format, else converted.
         size_t size = height * buf->rowBytes;
-        void *pixels = malloc(size ? size : 1);
+        void *pixels = calloc(size ? size : 1, 1);
         if (pixels == NULL) {
             *error = kvImageMemoryAllocationError;
         } else {
+            // The memory of the caller may end with the last pixel, as it does for a region of a larger image.
+            size_t used = (width * format->bitsPerPixel + 7) / 8;
             if (size)
-                memcpy(pixels, buf->data, size);
+                memcpy(pixels, buf->data, size - buf->rowBytes + (used < buf->rowBytes ? used : buf->rowBytes));
             BufferOwner *owner = calloc(1, sizeof *owner);
             image = owner ? imageFromPixels(pixels, buf->rowBytes, width, height, format, space, owner) : NULL;
             if (image == NULL) {

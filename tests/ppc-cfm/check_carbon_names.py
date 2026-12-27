@@ -6,6 +6,7 @@ start; a routine that the classic layer asks for by name and the list lacks ends
 This checks that each HIToolbox routine (a "_HI..." name) that classic_toolbox.c, which serves the PowerPC programs' classic Toolbox calls,
 passes to the name lookup as a string is in the list.
 Usage: check_carbon_names.py cfm_toolbox.c classic_toolbox.c"""
+import os
 import re
 import sys
 
@@ -15,7 +16,11 @@ body = re.search(r"cfm_toolbox_carbon_names\[\]\s*=\s*\{(.*?)\n\};", text, re.S)
 if not body:
     print("FAIL: no cfm_toolbox_carbon_names list in %s" % toolbox)
     sys.exit(1)
-listed = set(re.findall(r"\"(\w+)\"", re.sub(r"/\*.*?\*/", "", body.group(1), flags=re.S)))
+names = body.group(1)
+# the packages' names are in files the list includes
+for inc in re.findall(r"^#include \"([\w.]+)\"", names, re.M):
+    names += open(os.path.join(os.path.dirname(toolbox), inc)).read()
+listed = set(re.findall(r"\"(\w+)\"", re.sub(r"/\*.*?\*/|^#include.*?$", "", names, flags=re.S | re.M)))
 wanted = sorted(set(re.findall(r"\"(_HI\w+)\"", open(classic).read())))
 if not wanted:
     print("FAIL: no _HI name found in %s: the check looks at nothing" % classic)

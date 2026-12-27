@@ -158,7 +158,7 @@ typedef void (^UITraitChangeHandler)(id traitEnvironment, UITraitCollection *pre
 @interface UIScreen (UITraitEnvironment) <UITraitEnvironment>
 @end
 
-@interface UIWindowScene (UITraitEnvironment) <UITraitEnvironment>
+@interface UIWindowScene (UITraitEnvironment) <UITraitEnvironment, UITraitChangeObservable>
 @end
 
 NS_ASSUME_NONNULL_END

@@ -36,10 +36,29 @@
 			<key>LSItemContentTypes</key>
 			<array>
 				<string>com.apple.disk-image-udif</string>
+				<string>com.apple.disk-image-ndif</string>
+				<string>com.apple.disk-image-dc42</string>
+				<string>com.apple.disk-image-smi</string>
+				<string>com.apple.disk-image-raw</string>
 				<string>public.disk-image</string>
 			</array>
 		</dict>
+		<!-- .dsk and .image have no type on macOS 10.14.4: DarlingFallback keeps any other
+		     application that claims them ahead of this one (LaunchServices, kHandlerOrderSQL). -->
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Disk Image</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>DarlingFallback</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>org.darlinghq.disk-image-classic</string>
+			</array>
+		</dict>
 	</array>
+	<!-- The identifiers, names and tags are those macOS 10.14.4 reports (UTTypeCopyDeclaration), except for the last. -->
 	<key>UTExportedTypeDeclarations</key>
 	<array>
 		<dict>
@@ -58,10 +77,119 @@
 				<array>
 					<string>dmg</string>
 					<string>udif</string>
-					<string>img</string>
+				</array>
+				<key>com.apple.ostype</key>
+				<array>
+					<string>devi</string>
 				</array>
 				<key>public.mime-type</key>
 				<string>application/x-apple-diskimage</string>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.apple.disk-image-ndif</string>
+			<key>UTTypeDescription</key>
+			<string>Classic Disk Image</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>com.apple.disk-image</string>
+				<string>public.disk-image</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>ndif</string>
+					<string>img</string>
+				</array>
+				<key>com.apple.ostype</key>
+				<array>
+					<string>dimg</string>
+					<string>hdro</string>
+					<string>rohd</string>
+					<string>hdcm</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.apple.disk-image-dc42</string>
+			<key>UTTypeDescription</key>
+			<string>Disk Copy 4.2 Image</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>com.apple.disk-image</string>
+				<string>public.disk-image</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>dc42</string>
+					<string>diskcopy42</string>
+				</array>
+				<key>com.apple.ostype</key>
+				<array>
+					<string>dImg</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.apple.disk-image-smi</string>
+			<key>UTTypeDescription</key>
+			<string>Self-Mounting Disk Image</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>com.apple.disk-image</string>
+				<string>public.disk-image</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>smi</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.apple.disk-image-raw</string>
+			<key>UTTypeDescription</key>
+			<string>Generic Disk Image</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>com.apple.disk-image</string>
+				<string>public.disk-image</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>com.apple.ostype</key>
+				<array>
+					<string>hdrv</string>
+					<string>DDim</string>
+					<string>devr</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>org.darlinghq.disk-image-classic</string>
+			<key>UTTypeDescription</key>
+			<string>Classic Disk Image</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>com.apple.disk-image</string>
+				<string>public.disk-image</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>dsk</string>
+					<string>image</string>
+				</array>
 			</dict>
 		</dict>
 	</array>

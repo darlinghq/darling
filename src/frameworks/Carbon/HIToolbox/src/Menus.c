@@ -1048,6 +1048,29 @@ Boolean IsShowContextualMenuClick(const EventRecord* event)
 	return event && event->what == mouseDown && (event->modifiers & ~btnState) == controlKey;
 }
 
+#ifndef __LP64__
+static bool g_contextualMenuClient;
+
+// InitContextualMenus registers the process as a client of contextual menus, which ProcessIsContextualMenuClient then
+// reports (Menu Manager Reference). Other processes are not known to be clients. Observed on Mojave 10.14.4 i386: the
+// call returns noErr, and the current process is a client after it and not before.
+OSStatus InitContextualMenus(void)
+{
+	g_contextualMenuClient = true;
+	return noErr;
+}
+
+Boolean ProcessIsContextualMenuClient(ProcessSerialNumber* inPSN)
+{
+	ProcessSerialNumber self;
+	Boolean same = false;
+
+	if (!inPSN || GetCurrentProcess(&self) != noErr || SameProcess(inPSN, &self, &same) != noErr)
+		return false;
+	return same && g_contextualMenuClient;
+}
+#endif
+
 // The menu of the application's Dock tile: kept (and retained) for GetApplicationDockTileMenu(); there is no Dock to
 // show it in (retain counts observed on Mojave 10.14.4 i386).
 static MenuRef g_dockTileMenu;

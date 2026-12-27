@@ -4,9 +4,12 @@
 #import <AppKit/NSAttributedString.h>
 #import <AppKit/NSParagraphStyle.h>
 #import <Foundation/NSRaise.h>
+#import <AppKit/NSTextAttachment.h>
+#import <AppKit/NSTextStorage.h>
 #import <AppKit/NSTextTab.h>
 #import <AppKit/NSTypesetter.h>
 #import <AppKit/NSATSTypesetter.h>
+#import "NSTextAttachment-Private.h"
 
 @class NSAttributedString;
 
@@ -333,7 +336,23 @@
     case '\t':
         return NSTypesetterHorizontalTabAction;
 
-    case 0x200B:
+    // Default-ignorable and bidirectional control characters take no room.
+    // Test: tests/coretext-default-ignorables.m in darling-cocotron.
+    case 0x00AD:
+    case 0x034F:
+    case 0x061C:
+    case 0x115F:
+    case 0x1160:
+    case 0x17B4:
+    case 0x17B5:
+    case 0x200B ... 0x200F:
+    case 0x202A ... 0x202E:
+    case 0x2060 ... 0x206F:
+    case 0x3164:
+    case 0xFE00 ... 0xFE0F:
+    case 0xFEFF:
+    case 0xFFA0:
+    case 0xFFF0 ... 0xFFFB:
         return NSTypesetterZeroAdvancementAction;
 
     default:
@@ -383,8 +402,21 @@
 - (CGFloat) baselineOffsetInLayoutManager: (NSLayoutManager *) layoutManager
                                glyphIndex: (NSUInteger) glyphIndex
 {
-    NSInvalidAbstractInvocation();
-    return 0;
+    // The glyph's location is its own bottom, which a baseline offset or the bounds of an attachment raise.
+    NSUInteger index = [layoutManager characterIndexForGlyphAtIndex: glyphIndex];
+    NSTextStorage *text = [layoutManager textStorage];
+    NSDictionary *attributes = [text attributesAtIndex: index effectiveRange: NULL];
+    CGFloat raise = [[attributes objectForKey: NSBaselineOffsetAttributeName] doubleValue];
+    NSTextAttachment *attachment = [attributes objectForKey: NSAttachmentAttributeName];
+    if (attachment != nil && [[text string] characterAtIndex: index] == NSAttachmentCharacter) {
+        id<NSTextAttachmentCell> cell = [attachment attachmentCell];
+        CGRect bounds;
+        if (!NSTextAttachmentLayoutBounds(attachment, cell, attributes, index, &bounds))
+            bounds.origin = NSPointToCGPoint([cell cellBaselineOffset]);
+        raise += bounds.origin.y;
+    }
+    NSRect line = [layoutManager lineFragmentRectForGlyphAtIndex: glyphIndex effectiveRange: NULL];
+    return NSMaxY(line) - [layoutManager locationForGlyphAtIndex: glyphIndex].y - raise;
 }
 
 - (NSTextTab *) textTabForGlyphLocation: (CGFloat) location

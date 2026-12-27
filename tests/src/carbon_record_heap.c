@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Lubos Dolezel
 // The heap of the records that Darling's frameworks make for a program that reads them through pointers: with a heap installed
 // (CarbonCore's _MemorySetRecordHeap, a private interface between Darling's frameworks, used by the classic layer for a 24-bit
-// application), the regions' handles, the pixels and ports of a graphics world, and the window's record, title and port come from
+// application), the regions' handles, the port and the pixel image (a handle) of a graphics world, and the window's record, title and port come from
 // it and go back to it (and so do a picture, a TextEdit record with its text, a control's record and the text handle of a dialog item),
 // and a record made before it was installed is released the way it was made. 32-bit only (QuickDraw and the
 // Window Manager of Carbon are not in 64-bit).
@@ -35,6 +35,7 @@ static struct {
 	void **handle[MAX_BLOCKS];
 	long size[MAX_BLOCKS];
 	int nptr, nhandle;
+	long handle_limit;   /* a handle larger than this is refused (0: no limit), as a full heap refuses it */
 	int new_ptr, dispose_ptr, new_handle, set_size, dispose_handle;
 } h;
 static int failures, checks;
@@ -71,8 +72,11 @@ static void heap_dispose_ptr(void *ctx, void *p)
 }
 static void **heap_new_handle(void *ctx, long size)
 {
-	void **handle = malloc(sizeof(void *));
+	void **handle;
 	(void)ctx;
+	if (h.handle_limit && size > h.handle_limit)
+		return NULL;
+	handle = malloc(sizeof(void *));
 	h.new_handle++;
 	*handle = calloc(1, size ? size : 1);
 	if (h.nhandle < MAX_BLOCKS) {
@@ -159,12 +163,35 @@ int main(void)
 	DisposeRgn(acc);
 	CHECK("DisposeRgn gives the handles back to the heap", h.dispose_handle == 3 && h.nhandle == 0);
 
-	int ptrs = h.new_ptr;
+	int ptrs = h.new_ptr, handles0 = h.new_handle, disposed0 = h.dispose_handle;
 	CHECK("NewGWorld succeeds", NewGWorld(&world, 32, &bounds, NULL, NULL, 0) == noErr && world != NULL);
-	CHECK("its port and its pixels are records of the heap", h.new_ptr - ptrs == 2 && heap_owns_ptr(NULL, world)
-		&& heap_owns_ptr(NULL, GetPixBaseAddr(GetGWorldPixMap(world))));
+	CHECK("its port is a record of the heap", h.new_ptr - ptrs == 1 && heap_owns_ptr(NULL, world));
+	{
+		// The pixel image is a block of the Memory Manager in the program's heap (Inside Macintosh: Imaging With QuickDraw, "Offscreen
+		// Graphics Worlds"), the heap's handle, not a record next to the port: writing past its end does not reach QuickDraw's records.
+		PixMapHandle pm = GetGWorldPixMap(world);
+		Ptr base = LockPixels(pm) ? GetPixBaseAddr(pm) : NULL;
+		void **image = NULL;
+		for (int i = 0; i < h.nhandle; i++)
+			if (*h.handle[i] == base)
+				image = h.handle[i];
+		CHECK("its pixel image is the block of a handle of the heap", base != NULL && image != NULL
+			&& !heap_owns_ptr(NULL, base));
+		CHECK("which holds every row", image != NULL && heap_handle_size(NULL, image) >= GetPixRowBytes(pm) * 16);
+		UnlockPixels(pm);
+	}
 	DisposeGWorld(world);
-	CHECK("DisposeGWorld gives both back", h.dispose_ptr == 2 && h.nptr == 0);
+	CHECK("DisposeGWorld gives them all back", h.dispose_ptr == 1 && h.nptr == 0
+		&& h.dispose_handle - disposed0 == h.new_handle - handles0 && h.nhandle == 0);
+	{
+		// A heap with no room for the pixel image: NewGWorld fails, as it does on a Mac when the partition is full, and gives back what it took
+		Rect big = { 0, 0, 64, 64 };
+		GWorldPtr none = (GWorldPtr)1;
+		h.handle_limit = 4096;
+		CHECK("NewGWorld fails when the heap has no room for its pixel image", NewGWorld(&none, 32, &big, NULL, NULL, 0) != noErr && none == NULL);
+		CHECK("and leaves nothing in the heap", h.nptr == 0 && h.nhandle == 0);
+		h.handle_limit = 0;
+	}
 
 	{
 		Rect wr = { 50, 50, 150, 150 };
@@ -277,6 +304,29 @@ int main(void)
 		DisposeDialog(dialog);
 		CHECK("DisposeDialog gives the text back (the list the program gave is Carbon's: it goes back the way it was made)",
 			!heap_owns_handle(NULL, (void **)item));
+	}
+
+	{
+		// a device made with NewGDevice(0, -1): a program may replace its pixel map's color table, disposing of the one the device came
+		// with, with DisposeCTable (Inside Macintosh: Imaging With QuickDraw, "Graphics Devices") or with DisposeHandle, which
+		// DisposeCTable is built on (the Memory Manager disposes of any handle)
+		GDHandle gd = NewGDevice(0, -1);
+		CTabHandle table = gd && *gd && (**gd).gdPMap && *(**gd).gdPMap ? (**(**gd).gdPMap).pmTable : NULL;
+		int dh0 = h.dispose_handle;
+
+		CHECK("NewGDevice's color table is a handle of the heap", table != NULL && heap_owns_handle(NULL, (void **)table));
+		DisposeCTable(table);
+		CHECK("DisposeCTable gives it back to the heap", h.dispose_handle == dh0 + 1 && !heap_owns_handle(NULL, (void **)table));
+		if (gd && *gd && (**gd).gdPMap && *(**gd).gdPMap)
+			(**(**gd).gdPMap).pmTable = GetCTable(8);
+		DisposeGDevice(gd);
+
+		RgnHandle mine = NewRgn();
+		dh0 = h.dispose_handle;
+		CHECK("a region's handle is a handle of the heap", mine != NULL && heap_owns_handle(NULL, (void **)mine));
+		DisposeHandle((Handle)mine);
+		CHECK("DisposeHandle gives a handle of the heap back to the heap", h.dispose_handle == dh0 + 1 && MemError() == noErr
+			&& !heap_owns_handle(NULL, (void **)mine));
 	}
 
 	_MemorySetRecordHeap(NULL);

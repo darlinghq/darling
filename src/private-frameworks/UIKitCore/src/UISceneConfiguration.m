@@ -7,6 +7,7 @@ UISceneSessionRole const UIWindowSceneSessionRoleVolumetricApplication = @"UIWin
 @implementation UISceneConfiguration
 @synthesize sceneClass = _sceneClass;
 @synthesize delegateClass = _delegateClass;
+@synthesize storyboard = _storyboard;
 - (instancetype)init
 {
     self = nil;
@@ -36,6 +37,7 @@ UISceneSessionRole const UIWindowSceneSessionRoleVolumetricApplication = @"UIWin
     UISceneConfiguration *copy = [[[self class] allocWithZone:zone] initWithName:_name sessionRole:_role];
     copy.sceneClass = self.sceneClass;
     copy.delegateClass = self.delegateClass;
+    copy.storyboard = self.storyboard;
     return copy;
 }
 @end

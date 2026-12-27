@@ -44,6 +44,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nullable, nonatomic, weak) id<UIPickerViewDataSource> dataSource;
 @property (nullable, nonatomic, weak) id<UIPickerViewDelegate> delegate;
 @property (nonatomic, readonly) NSInteger numberOfComponents;
+/* Without effect since iOS 7. */
+@property (nonatomic) BOOL showsSelectionIndicator;
 - (NSInteger)numberOfRowsInComponent:(NSInteger)component;
 - (CGSize)rowSizeForComponent:(NSInteger)component;
 - (nullable UIView *)viewForRow:(NSInteger)row forComponent:(NSInteger)component;

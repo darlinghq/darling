@@ -38,7 +38,7 @@
 #include <stdlib.h>
 
 static const struct { const char *name; uint32_t type; } types[] = {
-    { "f32", MPSGraphDTFloat32 }, { "f16", MPSGraphDTFloat16 },
+    { "f32", MPSGraphDTFloat32 }, { "f16", MPSGraphDTFloat16 }, { "bf16", MPSGraphDTBFloat16 },
     { "i8", MPSGraphDTInt8 }, { "i16", MPSGraphDTInt16 }, { "i32", MPSGraphDTInt32 }, { "i64", MPSGraphDTInt64 },
     { "u8", MPSGraphDTUInt8 }, { "u16", MPSGraphDTUInt16 }, { "u32", MPSGraphDTUInt32 }, { "u64", MPSGraphDTUInt64 },
     { "bool", MPSGraphDTBool },
@@ -69,8 +69,7 @@ static void emitIndexKernels(const char *dir)
 {
     static const size_t sizes[] = { 1, 2, 4, 8 };
     static const uint32_t indexTypes[] = { MPSGraphDTInt32, MPSGraphDTInt64 };
-    // (no bfloat: mslc does not know the MSL type yet)
-    static const uint32_t floats[] = { MPSGraphDTFloat32, MPSGraphDTFloat16 };
+    static const uint32_t floats[] = { MPSGraphDTFloat32, MPSGraphDTFloat16, MPSGraphDTBFloat16 };
     char name[256];
     for (size_t s = 0; s < 4; s++) {
         for (size_t i = 0; i < 2; i++) {
@@ -92,6 +91,7 @@ static void emitIndexKernels(const char *dir)
     }
     emit(dir, "dropout_f32", MPSGraphMSLRandom(MPSGraphRandomDropout, MPSGraphDTFloat32, 4));
     emit(dir, "dropout_f16", MPSGraphMSLRandom(MPSGraphRandomDropout, MPSGraphDTFloat16, 2));
+    emit(dir, "dropout_bf16", MPSGraphMSLRandom(MPSGraphRandomDropout, MPSGraphDTBFloat16, 2));
     for (size_t i = 0; i < NTYPES; i++) {
         uint32_t type = types[i].type;
         const char *tn = types[i].name;
@@ -112,12 +112,12 @@ static void emitIndexKernels(const char *dir)
         snprintf(name, sizeof(name), "inverse_%s", tn);
         emit(dir, name, MPSGraphMSLInverse(type));
     }
-    for (size_t i = 0; i < 2; i++) {
+    for (size_t i = 0; i < 3; i++) {
         for (int kind = 0; kind < MPSGraphRandomDropout; kind++) {
             snprintf(name, sizeof(name), "random_%d_%zu", kind, i);
             emit(dir, name, MPSGraphMSLRandom((MPSGraphRandomKind)kind, floats[i], 0));
         }
-        for (size_t j = 0; j < 2; j++) {
+        for (size_t j = 0; j < 3; j++) {
             snprintf(name, sizeof(name), "quantize_i8_%zu_%zu", i, j);
             emit(dir, name, MPSGraphMSLQuantize(0, floats[i], floats[j], MPSGraphDTInt8));
             snprintf(name, sizeof(name), "quantize_u8_%zu_%zu", i, j);
@@ -192,8 +192,7 @@ int main(int argc, char **argv)
     emit(dir, "rnn_backward", MPSGraphMSLRNNBackward());
     emit(dir, "rnn_weights", MPSGraphMSLRNNWeights());
     // image operations: floating-point types, and every type for padding
-    // (not bfloat16: mslc has no bfloat type yet)
-    for (size_t i = 0; i < 2; i++) {
+    for (size_t i = 0; i < 3; i++) {
         uint32_t type = types[i].type;
         const char *tn = types[i].name;
 #define EMIT(prefix, index, source) do { snprintf(name, sizeof(name), prefix "_%u_%s", (unsigned)(index), tn); \

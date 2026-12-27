@@ -269,10 +269,12 @@ int cfm_find_export(const struct cfm_fragment *f, const char *name, uint32_t *tv
 		&& e.kind == PEF_EXPORT_IN_SECTION && e.symbol_class == PEF_SYMBOL_TVECT && export_address(f, &e, tvect);
 }
 
-/* classes 0 to 2 only: the ones the Code Fragment Manager reports (kCodeSymbol, kDataSymbol, kTVectSymbol) */
+/* classes 0 to 4: the classes of PEF's export table (RT Table 8-3) are the CFragSymbolClass values FindSymbol reports (CodeFragments.h:
+   kCodeCFragSymbol to kGlueCFragSymbol), so a direct data area (TOC) or glue export is found with its class and its address in its section
+   (GUESS G11); a value above 4 is undefined and not found */
 static int symbol_of(const struct cfm_fragment *f, const struct pef_export *e, uint32_t *address, uint8_t *symbol_class)
 {
-	if (e->symbol_class > PEF_SYMBOL_TVECT || !export_address(f, e, address))
+	if (e->symbol_class > PEF_SYMBOL_GLUE || !export_address(f, e, address))
 		return 0;
 	*symbol_class = e->symbol_class;
 	return 1;

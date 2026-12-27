@@ -406,9 +406,13 @@ enum {
 	kFSFileOperationSkipPreflight = 8
 };
 
-OSStatus FSCopyObjectSync(const FSRef *source, const FSRef *destinationDir, CFStringRef copyName, FSRef *newRef, OptionBits whichInfo);
-OSStatus FSMoveObjectSync(const FSRef *source, const FSRef *destinationDir, CFStringRef moveName, FSRef *newRef, OptionBits whichInfo);
+OSStatus FSCopyObjectSync(const FSRef *source, const FSRef *destinationDir, CFStringRef copyName, FSRef *newRef, OptionBits options);
+OSStatus FSMoveObjectSync(const FSRef *source, const FSRef *destinationDir, CFStringRef moveName, FSRef *newRef, OptionBits options);
 OSStatus FSMoveObjectToTrashSync(const FSRef *source, FSRef *target, OptionBits options);
+OSStatus FSPathCopyObjectSync(const char *sourcePath, const char *destDirPath, CFStringRef destName,
+	char **targetPath, OptionBits options);
+OSStatus FSPathMoveObjectSync(const char *sourcePath, const char *destDirPath, CFStringRef destName,
+	char **targetPath, OptionBits options);
 
 OSErr FSCreateFileUnicode(const FSRef* parentRef, UniCharCount nameLength, const UniChar* name,
 	FSCatalogInfoBitmap whichInfo, const FSCatalogInfo* catalogInfo, FSRef* newRef, FSSpecPtr newSpec);
@@ -953,6 +957,15 @@ OSErr PBDTGetIconInfoSync(DTPBPtr paramBlock);
 OSErr PBDTGetAPPLSync(DTPBPtr paramBlock);
 OSErr PBDTGetCommentSync(DTPBPtr paramBlock);
 OSErr PBDTSetCommentSync(DTPBPtr paramBlock);
+OSErr PBDTAddAPPLSync(DTPBPtr paramBlock);
+OSErr PBDTAddIconSync(DTPBPtr paramBlock);
+OSErr PBDTCloseDown(DTPBPtr paramBlock);
+OSErr PBDTDeleteSync(DTPBPtr paramBlock);
+OSErr PBDTFlushSync(DTPBPtr paramBlock);
+OSErr PBDTGetInfoSync(DTPBPtr paramBlock);
+OSErr PBDTRemoveAPPLSync(DTPBPtr paramBlock);
+OSErr PBDTRemoveCommentSync(DTPBPtr paramBlock);
+OSErr PBDTResetSync(DTPBPtr paramBlock);
 
 // The calls with the arguments spelled out
 OSErr HGetVol(StringPtr volName, FSVolumeRefNum* vRefNum, SInt32* dirID);

@@ -247,7 +247,7 @@ public:
 /*! @method SaveState */
 	void						SaveState(CFMutableDataRef data);
 /*! @method RestoreState */
-	const UInt8 *				RestoreState(const UInt8 *state);
+	const UInt8 *				RestoreState(const UInt8 *state, const UInt8 *end);
 /*! @method GetName */
 	CFStringRef					GetName () const { return mElementName; }
 /*! @method SetName */
@@ -534,7 +534,7 @@ public:
     void            SaveState(CFMutableDataRef data);
 
 /*! @method RestoreState */
-    const UInt8 *	RestoreState(const UInt8 *state);
+    const UInt8 *	RestoreState(const UInt8 *state, const UInt8 *end, bool apply);
 	
 private:
 	typedef std::vector<AUElement *> ElementVector;

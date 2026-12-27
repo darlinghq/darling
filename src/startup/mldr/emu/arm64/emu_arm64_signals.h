@@ -51,18 +51,26 @@ long emu_arm64_signal_action(struct emu_arm64_vm* vm, int signum, uintptr_t new_
 long emu_arm64_signal_pending_mask(struct emu_arm64_vm* vm, struct emu_arm64_signals* thread,
 	uintptr_t address, size_t size);
 bool emu_arm64_signal_pending(struct emu_arm64_signals* thread, siginfo_t* info);
+// Whether a recorded signal waits for the guest, and what its handler means for an interrupted call (SA_RESTART).
+enum emu_arm64_signal_wait { EMU_ARM64_SIGNAL_NONE, EMU_ARM64_SIGNAL_RESTARTS, EMU_ARM64_SIGNAL_INTERRUPTS };
+enum emu_arm64_signal_wait emu_arm64_signal_waiting(struct emu_arm64_signals* thread);
 bool emu_arm64_signal_get_action(int signum, struct emu_arm64_sigaction* action);
 // On success the guest mask stays temporary and the caller enters the handler.
 long emu_arm64_signal_suspend(struct emu_arm64_vm* vm, struct emu_arm64_signals* thread,
 	uintptr_t mask_address, size_t mask_size, struct emu_arm64_sigaction* action, siginfo_t* info);
 void emu_arm64_signal_fatal(int signum) __attribute__((noreturn));
+// The default action of a signal the guest left at SIG_DFL.
+void emu_arm64_signal_default(int signum);
+// Installs the host handlers for SIGSEGV and SIGBUS. Call once, before the first CPU exists.
+void emu_arm64_signal_install_fault_handlers(void);
 
 long emu_arm64_signal_stack(struct emu_arm64_vm* vm, struct emu_arm64_sigstack* stack,
 	uintptr_t sp, uintptr_t new_stack, uintptr_t old_stack);
+// call_errno: the errno of the thread's last elfcall, which the frame keeps while the handler runs.
 bool emu_arm64_signal_frame(struct emu_arm64_vm* vm, struct emu_arm64_sigstack* stack,
 	struct darling_emu_arm64_state* state, const struct emu_arm64_sigaction* action,
-	const siginfo_t* info, uint64_t mask, uintptr_t default_restorer);
+	const siginfo_t* info, uint64_t mask, uintptr_t default_restorer, int call_errno);
 bool emu_arm64_signal_restore(struct emu_arm64_vm* vm, struct emu_arm64_sigstack* stack,
-	struct darling_emu_arm64_state* state, uint64_t* mask);
+	struct darling_emu_arm64_state* state, uint64_t* mask, int* call_errno);
 
 #endif

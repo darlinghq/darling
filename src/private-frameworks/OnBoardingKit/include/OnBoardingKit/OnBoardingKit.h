@@ -51,6 +51,9 @@ extern NSString* const OBPrivacyiTunesStoreIdentifier;
 @end
 
 @interface OBTemplateContainerViewController : NSViewController
+- (instancetype)initWithFirstButtonTitle:(NSString*)firstButtonTitle
+                       secondButtonTitle:(NSString*)secondButtonTitle
+                         linkButtonTitle:(NSString*)linkButtonTitle;
 - (void)setBullets:(NSArray*)bullets;
 @end
 

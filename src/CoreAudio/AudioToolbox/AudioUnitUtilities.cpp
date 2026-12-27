@@ -118,25 +118,26 @@ struct PropertyHook
 	AudioUnitPropertyID property;
 };
 
+// The registry is never destroyed: audio units are still disposed of while exit() runs (AudioComponentManager::instance).
 std::mutex& registryLock()
 {
-	static std::mutex m;
+	static std::mutex& m = *new std::mutex;
 	return m;
 }
 // guarded by registryLock()
 std::set<AUListenerBase*>& liveListeners()
 {
-	static std::set<AUListenerBase*> s;
+	static std::set<AUListenerBase*>& s = *new std::set<AUListenerBase*>;
 	return s;
 }
 std::vector<Registration>& registrations()
 {
-	static std::vector<Registration> r;
+	static std::vector<Registration>& r = *new std::vector<Registration>;
 	return r;
 }
 std::set<PropertyHook*>& liveHooks()
 {
-	static std::set<PropertyHook*> s;
+	static std::set<PropertyHook*>& s = *new std::set<PropertyHook*>;
 	return s;
 }
 

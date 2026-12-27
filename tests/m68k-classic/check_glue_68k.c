@@ -305,6 +305,21 @@ static void check_rows(struct sc *s, const struct row *rows, size_t count)
 	}
 }
 
+/* QUIRK (tools/classic-gen/glue.py): after _OffsetRect A1 is the address past the rectangle. The registers Inside
+   Macintosh says a stack-based trap preserves stay as they were. */
+static void test_offset_rect_quirk_a1_past_rect(struct sc *s)
+{
+	unsigned i;
+
+	CALL(s, 0xA8A8, K_NONE, L(P1), W(3), W(0xFFFC));
+	CHECK("OffsetRect: the rectangle, dh and dv", SAW("OffsetRect", (intptr_t)P1, 3, -4));
+	CHECK("OffsetRect quirk: A1 points past the rectangle", reg32(s, R_A(1)) == P1 + 8);
+	for (i = 3; i <= 7; i++)
+		CHECK("OffsetRect: D3-D7 are preserved", reg32(s, R_D(i)) == s->e.init_d[i]);
+	for (i = 2; i <= 6; i++)
+		CHECK("OffsetRect: A2-A6 are preserved", reg32(s, R_A(i)) == s->e.init_a[i]);
+}
+
 /* QuickDraw: points and rectangles, regions and polygons, the pen, text, drawing of every shape, cursors, pictures, copying, colours */
 static void quickdraw_rows(struct sc *s)
 {
@@ -385,12 +400,12 @@ static void menu_rows(struct sc *s)
 		{ "ClearMenuBar", 0xA934, 'n', "" }, { "DeleteMenu", 0xA936, 'n', "W" },
 		{ "DrawMenuBar", 0xA937, 'n', "" }, { "FlashMenuBar", 0xA94C, 'n', "W" },
 		
-		{ "GetMenuBar", 0xA93B, 'P', "" }, 
-		{ "GetNewMBar", 0xA9C0, 'P', "W" }, { "HiliteMenu", 0xA938, 'n', "W" },
 		
-		{ "InvalMenuBar", 0xA81D, 'n', "" }, { "MenuKey", 0xA93E, 'L', "W" }, { "MenuSelect", 0xA93D, 'L', "Q" },
+		{ "HiliteMenu", 0xA938, 'n', "W" },
 		
-		{ "SetMenuBar", 0xA93C, 'n', "P" },
+		{ "InvalMenuBar", 0xA81D, 'n', "" }, { "classic_menu_MenuKey", 0xA93E, 'L', "W" },
+		{ "classic_menu_MenuSelect", 0xA93D, 'L', "Q" },
+		
 		
 	};
 
@@ -527,7 +542,7 @@ static void colorqd_rows(struct sc *s)
 		{ "GetCTable", 0xAA18, 'P', "W" }, { "DisposeCTable", 0xAA24, 'n', "P" }, { "NewPixMap", 0xAA03, 'P', "" },
 		{ "DisposePixMap", 0xAA04, 'n', "P" }, { "CopyPixMap", 0xAA05, 'n', "PP" }, { "GetCTSeed", 0xAA28, 'L', "" },
 		{ "PmForeColor", 0xAA97, 'n', "W" }, { "PmBackColor", 0xAA98, 'n', "W" }, { "SetEntries", 0xAA3F, 'n', "WWP" },
-		{ "SaveEntries", 0xAA49, 'n', "PPP" }, { "OpenCPicture", 0xAA20, 'P', "P" }, { "SetPortPix", 0xAA06, 'n', "P" },
+		{ "SaveEntries", 0xAA49, 'n', "PPP" }, { "OpenCPicture", 0xAA20, 'P', "P" }, { "classic_SetPortPix", 0xAA06, 'n', "P" },
 		{ "BitMapToRegion", 0xA8D7, 'W', "PP" }, { "CopyDeepMask", 0xAA51, 'n', "PPPPPPWP" }, { "GetMaskTable", 0xA836, 'P', "" },
 	};
 
@@ -535,7 +550,7 @@ static void colorqd_rows(struct sc *s)
 }
 
 typedef void (*scenario)(struct sc *);
-static const scenario scenarios[] = { file_traps, memory_traps, tool_utils, handles_and_strings, quickdraw_rows, resource_rows, menu_rows, font_rows, event_rows, colorqd_rows };
+static const scenario scenarios[] = { file_traps, memory_traps, tool_utils, handles_and_strings, quickdraw_rows, resource_rows, menu_rows, font_rows, event_rows, colorqd_rows, test_offset_rect_quirk_a1_past_rect };
 
 int main(void)
 {

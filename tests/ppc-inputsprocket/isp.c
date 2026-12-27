@@ -28,11 +28,11 @@ int main(void)
 	ISpDeviceReference devices[4];
 	ISpNumVersion v = ISpGetVersion();
 	unsigned long count = 99, state = 77;
-	unsigned char was = 1;
+	ISpBoolean was = 1;
 	int i;
 
 	CHECK(v.majorRev == 1 && v.minorAndBugRev >= 0x30 && v.stage == 0x80, "ISpGetVersion is 1.3 or later (%u.%02x)", v.majorRev, v.minorAndBugRev);
-	CHECK(ISpInit(0, NULL, NULL, 0, 0, 0, 0, 0) == -3, "ISpInit before ISpStartup is notInitErr");
+	CHECK(ISpInit(0, NULL, NULL, 0, 0, 0, 0, 0) == 0, "ISpInit needs no ISpStartup");
 	CHECK(ISpStartup() == 0, "ISpStartup");
 
 	memset(needs, 0, sizeof needs);

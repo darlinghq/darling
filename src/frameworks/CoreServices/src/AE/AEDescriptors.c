@@ -1304,6 +1304,39 @@ OSErr AEDeleteParam(AERecord* record, AEKeyword keyword)
 	return noErr;
 }
 
+/* The record forms of the parameter calls (Inside Macintosh: Interapplication Communication, "Apple Event Manager"): an AE record
+   is what the parameters of an Apple event are kept in. */
+OSErr AEPutKeyDesc(AERecord* record, AEKeyword keyword, const AEDesc* desc)
+{
+	return AEPutParamDesc(record, keyword, desc);
+}
+
+OSErr AEPutKeyPtr(AERecord* record, AEKeyword keyword, DescType typeCode, const void* dataPtr, Size dataSize)
+{
+	return AEPutParamPtr(record, keyword, typeCode, dataPtr, dataSize);
+}
+
+OSErr AEGetKeyDesc(const AERecord* record, AEKeyword keyword, DescType desiredType, AEDesc* result)
+{
+	return AEGetParamDesc(record, keyword, desiredType, result);
+}
+
+OSErr AEGetKeyPtr(const AERecord* record, AEKeyword keyword, DescType desiredType, DescType* typeCode,
+	void* dataPtr, Size maximumSize, Size* actualSize)
+{
+	return AEGetParamPtr(record, keyword, desiredType, typeCode, dataPtr, maximumSize, actualSize);
+}
+
+OSErr AESizeOfKeyDesc(const AERecord* record, AEKeyword keyword, DescType* typeCode, Size* dataSize)
+{
+	return AESizeOfParam(record, keyword, typeCode, dataSize);
+}
+
+OSErr AEDeleteKeyDesc(AERecord* record, AEKeyword keyword)
+{
+	return AEDeleteParam(record, keyword);
+}
+
 // --- Apple Events ---
 
 OSErr AECreateAppleEvent(AEEventClass theAEEventClass, AEEventID theAEEventID, const AEAddressDesc* target,

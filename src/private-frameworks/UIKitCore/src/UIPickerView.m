@@ -20,6 +20,7 @@
  * selects a row and a vertical drag steps through them. */
 #import "UIKitPrivate.h"
 #import "UIKitCoreAppearancePrivate.h"
+#import "UIKitNibCoding.h"
 
 static const CGFloat defaultRowHeight = 32;
 
@@ -51,6 +52,8 @@ static const CGFloat defaultRowHeight = 32;
 {
 	if ((self = [super initWithCoder:coder]))
 		[self _pickerInit];
+	if (self != nil)
+		UINibDecodePickerView(self, coder);
 	return self;
 }
 

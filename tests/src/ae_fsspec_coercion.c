@@ -45,7 +45,8 @@ static void spec_of(const char *path, FSSpec *spec)
 int main(void)
 {
 	CHECK(typeFSS == 'fss ');
-	char path[] = "/tmp/darling-aefss-XXXXXX";
+	// the path without links, as FSRefMakePath gives it back
+	char path[] = "/private/tmp/darling-aefss-XXXXXX";
 	int fd = mkstemp(path);
 	if (fd < 0)
 		return 2;

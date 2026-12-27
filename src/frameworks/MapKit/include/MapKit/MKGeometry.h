@@ -22,6 +22,7 @@
 
 #import <Foundation/Foundation.h>
 #import <CoreLocation/CLLocation.h>
+#include <math.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -60,6 +61,49 @@ static inline MKCoordinateRegion MKCoordinateRegionMake(CLLocationCoordinate2D c
     region.center = centerCoordinate;
     region.span = span;
     return region;
+}
+
+// A point, size and rectangle on the two-dimensional map projection.
+typedef struct {
+    double x;
+    double y;
+} MKMapPoint;
+
+typedef struct {
+    double width;
+    double height;
+} MKMapSize;
+
+typedef struct {
+    MKMapPoint origin;
+    MKMapSize size;
+} MKMapRect;
+
+FOUNDATION_EXPORT const MKMapSize MKMapSizeWorld;
+FOUNDATION_EXPORT const MKMapRect MKMapRectWorld;
+FOUNDATION_EXPORT const MKMapRect MKMapRectNull;
+
+static inline MKMapPoint MKMapPointMake(double x, double y)
+{
+    MKMapPoint point = { x, y };
+    return point;
+}
+
+static inline MKMapSize MKMapSizeMake(double width, double height)
+{
+    MKMapSize size = { width, height };
+    return size;
+}
+
+static inline MKMapRect MKMapRectMake(double x, double y, double width, double height)
+{
+    MKMapRect rect = { { x, y }, { width, height } };
+    return rect;
+}
+
+static inline BOOL MKMapRectIsNull(MKMapRect rect)
+{
+    return isinf(rect.origin.x) || isinf(rect.origin.y);
 }
 
 #ifdef __cplusplus

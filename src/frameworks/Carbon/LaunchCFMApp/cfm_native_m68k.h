@@ -12,4 +12,8 @@
    cfm_native_init, before the first routine descriptor is made. The state it makes lives as long as the process. */
 const char *cfm_native_attach_m68k(struct cfm_native *n);
 
+/* Routes the 68K side of the bridge's Mixed Mode (cfm_bridge_env.m68k) of the environment cfm_native_attach_m68k was given to ops, or, for NULL,
+   back to the table that call made (none when it attached no engine). For cfm_host.route_mixed_mode_68k. */
+void cfm_native_route_m68k(const struct cfm_mm68k_ops *ops);
+
 #endif

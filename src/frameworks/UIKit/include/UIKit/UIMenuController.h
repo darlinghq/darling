@@ -53,6 +53,14 @@ UIKIT_EXTERN NSNotificationName const UIMenuControllerWillHideMenuNotification;
 UIKIT_EXTERN NSNotificationName const UIMenuControllerDidHideMenuNotification;
 UIKIT_EXTERN NSNotificationName const UIMenuControllerMenuFrameDidChangeNotification;
 
+typedef NS_ENUM(NSInteger, UIMenuControllerArrowDirection) {
+	UIMenuControllerArrowDefault = 0,
+	UIMenuControllerArrowUp = 1,
+	UIMenuControllerArrowDown = 2,
+	UIMenuControllerArrowLeft = 3,
+	UIMenuControllerArrowRight = 4,
+};
+
 NS_ASSUME_NONNULL_END
 
 #endif /* UIKIT_UIMENUCONTROLLER_H */

@@ -36,6 +36,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <deque>
 #include <map>
@@ -240,8 +241,11 @@ struct Channel
 	std::deque<SndDoubleBufferPtr> doubleBackDue; // buffers whose double-back routine is to be called
 	bool paused = false;
 	short amplitude = 255;     // ampCmd: 0 to 255, for the sound in progress and the next one
+	uint32_t voice = 0;        // soundCmd: the sampled sound header the note commands play (0: none installed)
+	double notePitch = 1;      // freqCmd: the factor the sound that is playing was pitched by
 	Fixed rate = 0x00010000;   // the rate of the sampled sound of the channel, relative to 22254.5 Hz (getRateCmd, rateCmd)
 	Fixed rateBeforePause = 0; // the rate a rateCmd of 0 stopped the sound at
+	Fixed rateMultiplier = 0x00010000; // rateMultiplierCmd: the factor every sampled sound of the channel plays at
 	bool disposing = false;
 	float volumeLeft = 1, volumeRight = 1;
 	Float64 outputRate = 44100;
@@ -260,8 +264,10 @@ struct Channel
 	std::atomic<bool> clockRunning{false};
 };
 
-std::mutex g_channelsLock;
-std::map<SndChannelPtr, std::shared_ptr<Channel>> g_channels;
+// Never destroyed: sound channels are still disposed of by atexit() handlers and termination routines, which may run after
+// the destructors of this library's statics.
+std::mutex& g_channelsLock = *new std::mutex;
+std::map<SndChannelPtr, std::shared_ptr<Channel>>& g_channels = *new std::map<SndChannelPtr, std::shared_ptr<Channel>>;
 
 std::shared_ptr<Channel> findChannel(SndChannelPtr chan)
 {
@@ -804,8 +810,8 @@ void callbackLoop(std::shared_ptr<Channel> ch)
 // ---- Sound headers ---------------------------------------------------------------------------
 
 // The sample formats of a compressed sound header that holds plain samples: unsigned 8-bit ('raw '), signed big-endian ('twos'), signed
-// little-endian ('sowt'); a format of 0 or 'NONE' (kSoundNotCompressed) is what an extended header holds (unsigned 8-bit, signed
-// big-endian 16-bit)
+// little-endian ('sowt'); a format of 0 or 'NONE' (kSoundNotCompressed) means unsigned 8-bit or signed
+// big-endian 16-bit samples
 enum
 {
 	kRawSampleFormat = 'raw ',
@@ -819,13 +825,13 @@ struct SoundDescription
 	uint64_t frames;
 	unsigned channels, bits;
 	const uint8_t* data;
-	OSType coding;	// the sample format of a compressed header: 'raw ', 'twos', 'sowt' or a compressed one
+	OSType coding;	// the sample format: 'raw ', 'twos', 'sowt' or a compressed one, 0 for that of a standard header
 	uint64_t packets;	// of each channel, when the format is compressed (else 0)
 	Float64 sourceRate;
 };
 
 // Reads the header fields of the sound header at `param2` and checks them. Standard headers hold unsigned 8-bit mono; extended
-// headers 8-bit unsigned or 16-bit signed big-endian samples in one or two channels; compressed headers plain samples, or MACE 3:1 and
+// headers 8-bit unsigned or 16-bit signed samples in one or two channels; compressed headers plain samples, or MACE 3:1 and
 // 6:1, IMA 4:1, uLaw and aLaw. Other sample sizes and formats and sounds found through an offset into a resource are not supported.
 OSErr describeSound(const SndCommand& cmd, SoundDescription* out)
 {
@@ -857,6 +863,13 @@ OSErr describeSound(const SndCommand& cmd, SoundDescription* out)
 		frames = ext->numFrames;
 		channels = ext->numChannels;
 		bits = ext->sampleSize;
+#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+		// The 16-bit samples are in the byte order of the processor. Inference from two observations on macOS 10.14.4 (i386): the Resource Manager
+		// puts the samples of this header, and of no other, into that order, and GetCompressionInfo calls uncompressed 16-bit samples 'sowt'.
+		// Test: sound_manager_resource_order
+		if (bits == 16)
+			coding = kLittleEndianSampleFormat;
+#endif
 		data = ext->samplePtr ? (const uint8_t*) ext->samplePtr : ext->sampleArea;
 	}
 	else if (header->encode == cmpSH)
@@ -1040,7 +1053,7 @@ OSErr enqueue(Channel* ch, Item item, bool noWait, bool atFront)
 
 // The commands that change and read the pitch and the amplitude of a sampled sound are documented in Inside Macintosh: Sound ("Sound Command Numbers") but
 // are not in the public header. How macOS answers them is not observed here; the behaviour below is the documented one.
-enum { ampCmd = 43, getAmpCmd = 45, rateCmd = 82, getRateCmd = 85 };
+enum { freqCmd = 42, ampCmd = 43, getAmpCmd = 45, rateCmd = 82, getRateCmd = 85 };
 
 OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 {
@@ -1148,10 +1161,69 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 		case soundCmd:
 		{
 			// Inside Macintosh: Sound, "Sound Command Numbers": soundCmd installs a sampled sound as a voice of the channel, and does
-			// not play it; the sound is played by the note commands (freqCmd, noteCmd), which are not implemented. The samples are
-			// not read: the program may build the header ahead of a note, and its sample memory is not yet (or no longer) its own.
+			// not play it; the sound is played by the note commands (freqCmd; noteCmd is not implemented). The samples are read when
+			// a note plays, not here: the program may build the header ahead of a note, and its sample memory is not yet its own.
 			SoundDescription sound;
-			return describeSound(cmd, &sound);
+			OSErr err = describeSound(cmd, &sound);
+			if (err == noErr)
+			{
+				std::lock_guard<std::mutex> lock(ch->mutex);
+				ch->voice = (uint32_t) cmd.param2;
+			}
+			return err;
+		}
+
+		case freqCmd:
+		{
+			// Inside Macintosh: Sound, "Sound Command Numbers": freqCmd sets the pitch of a note, given in param2 as a MIDI note value (60
+			// is middle C). With a sampled sound installed as the voice of the channel (soundCmd) and nothing playing, the voice starts to
+			// play at that pitch; while a sound plays, the rest of it takes the new pitch. A sampled sound plays at its own rate at its
+			// base frequency, and each semitone is a factor of the twelfth root of 2. The voice is played once (its loop is not repeated).
+			// A channel without a sampled voice would play the square-wave synthesizer, which is not implemented, nor are the values of
+			// param2 past 127.
+			uint32_t voice;
+			{
+				std::lock_guard<std::mutex> lock(ch->mutex);
+				voice = ch->voice;
+			}
+			if (voice == 0 || cmd.param2 < 0 || cmd.param2 > 127)
+				return unimpErr;
+			// GUESS: a header whose base frequency is 0 is taken as middle C, the value the documentation gives as the usual one
+			const unsigned stored = ((const SoundHeader*) (uintptr_t) voice)->baseFrequency, base = stored != 0 ? stored : 60;
+			const double pitch = std::pow(2.0, ((double) cmd.param2 - (double) base) / 12.0);
+			{
+				std::lock_guard<std::mutex> lock(ch->mutex);
+				if (!ch->items.empty() && ch->items.front().kind == Kind::Audio)
+				{
+					if (pitch != ch->notePitch)
+					{
+						Item& front = ch->items.front();
+						std::vector<float> rest(front.frames.begin() + (std::ptrdiff_t) std::min(front.frames.size(), 2 * front.position), front.frames.end());
+						front.frames = resample(rest, pitch, ch->notePitch);
+						front.position = 0;
+						ch->notePitch = pitch;
+						ch->changed.notify_all();
+					}
+					return noErr;
+				}
+			}
+			SndCommand play = cmd;
+			play.cmd = bufferCmd;
+			play.param2 = (SInt32) voice;
+			Float64 sourceRate = 0;
+			std::vector<float> samples;
+			OSErr err = parseSound(play, &sourceRate, &samples);
+			if (err != noErr)
+				return err;
+			Item item;
+			{
+				std::lock_guard<std::mutex> lock(ch->mutex);
+				if (ch->items.empty() && !ch->started)
+					ch->outputRate = sourceRate;
+				item.frames = resample(samples, sourceRate * pitch, ch->outputRate);
+				ch->notePitch = pitch;
+			}
+			return enqueue(ch, std::move(item), noWait, immediate);
 		}
 
 		case bufferCmd:
@@ -1168,7 +1240,7 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 				std::lock_guard<std::mutex> lock(ch->mutex);
 				if (ch->items.empty() && !ch->started)
 					ch->outputRate = sourceRate;
-				item.frames = resample(samples, sourceRate, ch->outputRate);
+				item.frames = resample(samples, sourceRate * ((Float64) ch->rateMultiplier / 65536.0), ch->outputRate);
 				ch->rate = (Fixed) (sourceRate / 22254.5454 * 65536.0 + 0.5);
 			}
 			return enqueue(ch, std::move(item), noWait, immediate);
@@ -1222,6 +1294,46 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 			ch->paused = false;
 			ch->changed.notify_all();
 			return noErr;
+		}
+
+		case rateMultiplierCmd:
+		{
+			// Sound Manager 3.1 and later: param2 is a Fixed factor for the rate of every sampled sound the channel plays, the one in
+			// progress and the next ones, on top of each sound's own rate (1.0 plays the sounds as they are, 2.0 an octave higher and
+			// in half the time). The rest of the sound in progress takes the new factor at once.
+			// GUESS: a factor that is not positive has no effect, and the command succeeds: the documentation names no meaning for
+			// it, and programs that compute the factor (from a speed, say) pass 0 and stop when the command fails. Refusing it with
+			// paramErr, the earlier guess, ended such a program.
+			// Test: tests/src/sound_manager_rate_cmd.c
+			const Fixed wanted = (Fixed) cmd.param2;
+			if (wanted <= 0)
+				return noErr;
+			std::lock_guard<std::mutex> lock(ch->mutex);
+			const Fixed before = ch->rateMultiplier;
+			if (before != wanted && !ch->items.empty() && ch->items.front().kind == Kind::Audio)
+			{
+				Item& front = ch->items.front();
+				std::vector<float> rest(front.frames.begin() + (std::ptrdiff_t) std::min(front.frames.size(), 2 * front.position), front.frames.end());
+				front.frames = resample(rest, (Float64) wanted, (Float64) before);
+				front.position = 0;
+				ch->changed.notify_all();
+			}
+			ch->rateMultiplier = wanted;
+			return noErr;
+		}
+
+		case getRateMultiplierCmd:
+		{
+#if __LP64__
+			return unimpErr;
+#else
+			// the factor rateMultiplierCmd set (1.0 until set) goes to the Fixed that param2 points at
+			if (cmd.param2 == 0)
+				return paramErr;
+			std::lock_guard<std::mutex> lock(ch->mutex);
+			*(Fixed*) (uintptr_t) cmd.param2 = ch->rateMultiplier;
+			return noErr;
+#endif
 		}
 
 		case ampCmd:
@@ -1601,7 +1713,9 @@ namespace
 // i386 (tier 2), vd-upstream/mac-probes/rl1203-host5/sn1.c.
 // Test: tests/src/sound_manager_info.c
 
-std::mutex g_settingsLock;
+// Never destroyed: sound channels are still disposed of by atexit() handlers and termination routines, which may run after
+// the destructors of this library's statics.
+std::mutex& g_settingsLock = *new std::mutex;
 short g_sysBeepState = 1;
 long g_sysBeepVolume = 0x01000100;
 long g_defaultOutputVolume = 0x01000100;
@@ -1651,11 +1765,12 @@ NumVersion SndSoundManagerVersion(void)
 {
 	// The fields, not the bytes of one byte order: the ppc slice is big-endian, where the same bytes make another version
 	NumVersion version;
-	// Sound Manager 3.8, a final release: the stage byte is 0x80 (the NumVersion of MacTypes.h: major revision in BCD, minor and bug fix
-	// revisions a nibble each in the second byte)
+	// QUIRK: Sound Manager 3.8 with a stage byte of 0, not the 0x80 of a final release (the NumVersion of MacTypes.h).
+	// Evidence: black-box observation on Mac OS X 10.14.4, i386 (tier 2): the call returns 0x03800000.
+	// Test: tests/src/sound_manager_info.c
 	version.majorRev = 3;
 	version.minorAndBugRev = 0x80;
-	version.stage = 0x80;
+	version.stage = 0;
 	version.nonRelRev = 0;
 	return version;
 }
@@ -1995,6 +2110,18 @@ OSErr SndGetInfo(SndChannelPtr chan, OSType selector, void* infoPtr)
 			v[1] = (short) (ch->volumeRight * 256.0f + 0.5f);
 			return noErr;
 		}
+		// The format the channel's sound comes out in: that of the output device (Inside Macintosh: Sound, "Sound Input and
+		// Output Information Selectors"). A channel with the null output has no device to ask.
+		case siSampleRate:
+		case siSampleSize:
+		case siNumberChannels:
+			if (!ch->nullOutput)
+				return GetSoundOutputInfo(nullptr, selector, infoPtr);
+			if (selector == siSampleRate)
+				*(UnsignedFixed*) infoPtr = (UnsignedFixed) (ch->unitRate * 65536.0);
+			else
+				*(short*) infoPtr = selector == siSampleSize ? 16 : 2;
+			return noErr;
 	}
 	return siUnknownInfoType;
 }
@@ -2022,8 +2149,10 @@ OSErr SndSetInfo(SndChannelPtr chan, OSType selector, const void* infoPtr)
 
 namespace
 {
-std::mutex g_prefsLock;
-std::map<std::pair<OSType, std::string>, std::vector<uint8_t>> g_prefs;
+// Never destroyed: sound channels are still disposed of by atexit() handlers and termination routines, which may run after
+// the destructors of this library's statics.
+std::mutex& g_prefsLock = *new std::mutex;
+std::map<std::pair<OSType, std::string>, std::vector<uint8_t>>& g_prefs = *new std::map<std::pair<OSType, std::string>, std::vector<uint8_t>>;
 }
 
 // The preferences live as long as the process.

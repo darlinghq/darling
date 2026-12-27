@@ -18,6 +18,8 @@
 */
 
 #include <AudioToolbox/AudioServices.h>
+#include <Block.h>
+#include <dispatch/dispatch.h>
 
 OSStatus AudioServicesAddSystemSoundCompletion(SystemSoundID inSystemSoundID, CFRunLoopRef inRunLoop, CFStringRef inRunLoopMode, AudioServicesSystemSoundCompletionProc inCompletionRoutine, void *inClientData)
 {
@@ -50,6 +52,27 @@ void AudioServicesPlaySystemSound(SystemSoundID inSystemSoundID)
 {
     printf("STUB %s\n", __PRETTY_FUNCTION__);
 }
+
+#ifdef __BLOCKS__
+// Darling plays no system sounds, so a sound is over as soon as it is asked for.
+static void completeSoundAsync(void (^inCompletionBlock)(void))
+{
+    if (inCompletionBlock != NULL)
+        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), inCompletionBlock);
+}
+
+void AudioServicesPlayAlertSoundWithCompletion(SystemSoundID inSystemSoundID, void (^inCompletionBlock)(void))
+{
+    AudioServicesPlayAlertSound(inSystemSoundID);
+    completeSoundAsync(inCompletionBlock);
+}
+
+void AudioServicesPlaySystemSoundWithCompletion(SystemSoundID inSystemSoundID, void (^inCompletionBlock)(void))
+{
+    AudioServicesPlaySystemSound(inSystemSoundID);
+    completeSoundAsync(inCompletionBlock);
+}
+#endif
 
 void AudioServicesRemoveSystemSoundCompletion(SystemSoundID inSystemSoundID)
 {

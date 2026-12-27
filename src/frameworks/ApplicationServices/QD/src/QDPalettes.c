@@ -211,12 +211,15 @@ void GetEntryUsage(PaletteHandle srcPalette, short srcEntry, short *dstUsage, sh
 	}
 }
 
-// The entries of the table, in order, become the entries of the palette (as many as both have), with the usage and
-// tolerance given.
+// The colors of the table become the palette's, with the usage and tolerance given; a palette of another size than the table is resized to
+// the table's number of entries first (Inside Macintosh: Advanced Color Imaging Reference, "Palette Manager", CTab2Palette).
 void CTab2Palette(CTabHandle srcCTab, PaletteHandle dstPalette, short srcUsage, short srcTolerance)
 {
 	if (!srcCTab || !*srcCTab || !dstPalette || !*dstPalette)
 		return;
+	short entries = (short) ((*srcCTab)->ctSize + 1);
+	if (entries >= 1 && entries != (*dstPalette)->pmEntries)
+		ResizePalette(dstPalette, entries);
 	for (short i = 0; i < (*dstPalette)->pmEntries && i <= (*srcCTab)->ctSize; i++) {
 		(*dstPalette)->pmInfo[i].ciRGB = (*srcCTab)->ctTable[i].rgb;
 		(*dstPalette)->pmInfo[i].ciUsage = srcUsage;
@@ -224,12 +227,23 @@ void CTab2Palette(CTabHandle srcCTab, PaletteHandle dstPalette, short srcUsage, 
 	}
 }
 
-// The colors of the palette go into the table (as many entries as both have), keeping its size.
+// The colors of the palette go into the table, entry i at value i; a table of another size than the palette is resized to the palette's
+// number of entries first (Advanced Color Imaging Reference, Palette2CTab), so a program can hand it a handle of any size and get
+// the whole palette. The handle is resized through the Memory Manager, which also knows the handles of a classic
+// program's heap.
 void Palette2CTab(PaletteHandle srcPalette, CTabHandle dstCTab)
 {
 	if (!srcPalette || !*srcPalette || !dstCTab || !*dstCTab)
 		return;
-	for (short i = 0; i < (*srcPalette)->pmEntries && i <= (*dstCTab)->ctSize; i++) {
+	short entries = (*srcPalette)->pmEntries;
+	long wanted = (long) offsetof(ColorTable, ctTable) + (long) entries * (long) sizeof(ColorSpec);
+	if (GetHandleSize((Handle) dstCTab) != wanted || (*dstCTab)->ctSize + 1 != entries) {
+		SetHandleSize((Handle) dstCTab, wanted);
+		if (MemError() != noErr || !*dstCTab)
+			return;
+		(*dstCTab)->ctSize = (short) (entries - 1);
+	}
+	for (short i = 0; i < entries; i++) {
 		(*dstCTab)->ctTable[i].value = i;
 		(*dstCTab)->ctTable[i].rgb = (*srcPalette)->pmInfo[i].ciRGB;
 	}
@@ -371,7 +385,7 @@ void RestoreDeviceClut(GDHandle gd)
 	CTabHandle table = screenTable(NULL);
 	if (!table || !gd || gd != GetMainDevice())
 		return;
-	CTabHandle standard = GetCTable((*(*gd)->gdPMap)->pixelSize);
+	CTabHandle standard = QDStandardColorTable((*(*gd)->gdPMap)->pixelSize); // the system's, not a 'clut' of the program
 	if (!standard)
 		return;
 	memcpy(*table, *standard, (size_t) GetHandleSize((Handle) standard));
@@ -413,18 +427,45 @@ long Entry2Index(short entry)
 	return Color2Index(&c);
 }
 
+// The color and, where the entry has an index of the device to itself (the explicit and the animated ones), that index for a
+// palette entry of the current port: an explicit entry is whatever the device holds at its number, any other has the color of
+// the palette, whether or not the palette is active (Advanced Color Imaging, "Palette Manager", PmForeColor).
+static Boolean portColor(short entry, RGBColor *color, Boolean *ownIndex)
+{
+	GrafPtr port = NULL;
+	GetPort(&port);
+	PaletteHandle palette = port ? GetPalette((WindowRef) port) : NULL;
+	*ownIndex = false;
+	if (!palette || !*palette || entry < 0 || entry >= (*palette)->pmEntries)
+		return entryColor(entry, color);
+	short usage = (*palette)->pmInfo[entry].ciUsage;
+	*ownIndex = (usage & (pmExplicit | pmAnimated)) != 0;
+	if (usage & pmExplicit)
+		return entryColor(entry, color);
+	*color = (*palette)->pmInfo[entry].ciRGB;
+	return true;
+}
+
 void PmForeColor(short dstEntry)
 {
 	RGBColor c;
-	if (entryColor(dstEntry, &c))
-		RGBForeColor(&c);
+	Boolean ownIndex;
+	if (!portColor(dstEntry, &c, &ownIndex))
+		return;
+	RGBForeColor(&c);
+	if (ownIndex)
+		QDPortUsePaletteIndex(true, dstEntry);
 }
 
 void PmBackColor(short dstEntry)
 {
 	RGBColor c;
-	if (entryColor(dstEntry, &c))
-		RGBBackColor(&c);
+	Boolean ownIndex;
+	if (!portColor(dstEntry, &c, &ownIndex))
+		return;
+	RGBBackColor(&c);
+	if (ownIndex)
+		QDPortUsePaletteIndex(false, dstEntry);
 }
 
 // Not Apple API, and exported on purpose: the Window Manager (HIToolbox) says that a window is gone.

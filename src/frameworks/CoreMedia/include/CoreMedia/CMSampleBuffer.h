@@ -47,6 +47,10 @@ enum {
 	kCMSampleBufferError_DataCanceled = -16751,
 };
 
+enum {
+	kCMSampleBufferFlag_AudioBufferList_Assure16ByteAlignment = (1L << 0),
+};
+
 typedef struct CF_BRIDGED_TYPE(id) opaqueCMSampleBuffer *CMSampleBufferRef;
 
 #pragma pack(push, 4)
@@ -60,6 +64,9 @@ typedef struct {
 CM_EXPORT const CMSampleTimingInfo kCMTimingInfoInvalid;
 
 typedef OSStatus (*CMSampleBufferMakeDataReadyCallback)(CMSampleBufferRef sbuf, void *makeDataReadyRefcon);
+#if __BLOCKS__
+typedef OSStatus (^CMSampleBufferMakeDataReadyHandler)(CMSampleBufferRef sbuf);
+#endif
 
 CM_EXPORT const CFStringRef kCMSampleAttachmentKey_NotSync;
 CM_EXPORT const CFStringRef kCMSampleAttachmentKey_PartialSync;
@@ -129,6 +136,17 @@ CM_EXPORT OSStatus CMSampleBufferCreateReady(CFAllocatorRef allocator, CMBlockBu
 	CMFormatDescriptionRef formatDescription, CMItemCount numSamples, CMItemCount numSampleTimingEntries,
 	const CMSampleTimingInfo *sampleTimingArray, CMItemCount numSampleSizeEntries, const size_t *sampleSizeArray,
 	CF_RETURNS_RETAINED CMSampleBufferRef *sampleBufferOut);
+#if __BLOCKS__
+CM_EXPORT OSStatus CMSampleBufferCreateWithMakeDataReadyHandler(CFAllocatorRef allocator, CMBlockBufferRef dataBuffer,
+	Boolean dataReady, CMFormatDescriptionRef formatDescription, CMItemCount numSamples,
+	CMItemCount numSampleTimingEntries, const CMSampleTimingInfo *sampleTimingArray, CMItemCount numSampleSizeEntries,
+	const size_t *sampleSizeArray, CF_RETURNS_RETAINED CMSampleBufferRef *sampleBufferOut,
+	CMSampleBufferMakeDataReadyHandler makeDataReadyHandler) API_AVAILABLE(macos(10.14.4));
+#endif
+CM_EXPORT OSStatus CMSampleBufferCreateCopyWithNewTiming(CFAllocatorRef allocator, CMSampleBufferRef originalSBuf,
+	CMItemCount numSampleTimingEntries, const CMSampleTimingInfo *sampleTimingArray,
+	CF_RETURNS_RETAINED CMSampleBufferRef *sampleBufferOut)
+	CF_SWIFT_NAME(CMSampleBufferCreateCopyWithNewTiming(allocator:sampleBuffer:sampleTimingEntryCount:sampleTimingArray:sampleBufferOut:));
 CM_EXPORT OSStatus CMSampleBufferCreateForImageBuffer(CFAllocatorRef allocator, CVImageBufferRef imageBuffer,
 	Boolean dataReady, CMSampleBufferMakeDataReadyCallback makeDataReadyCallback, void *makeDataReadyRefcon,
 	CMVideoFormatDescriptionRef formatDescription, const CMSampleTimingInfo *sampleTiming,
@@ -139,7 +157,24 @@ CM_EXPORT OSStatus CMSampleBufferCreateReadyWithImageBuffer(CFAllocatorRef alloc
 CM_EXPORT CVImageBufferRef CMSampleBufferGetImageBuffer(CMSampleBufferRef sbuf);
 CM_EXPORT Boolean CMSampleBufferDataIsReady(CMSampleBufferRef sbuf);
 CM_EXPORT OSStatus CMSampleBufferMakeDataReady(CMSampleBufferRef sbuf);
+CM_EXPORT OSStatus CMSampleBufferSetDataReady(CMSampleBufferRef sbuf);
+CM_EXPORT OSStatus CMSampleBufferSetDataFailed(CMSampleBufferRef sbuf, OSStatus status)
+	CF_SWIFT_NAME(CMSampleBufferSetDataFailed(_:status:)) API_AVAILABLE(macos(10.10));
+CM_EXPORT Boolean CMSampleBufferHasDataFailed(CMSampleBufferRef sbuf, OSStatus *statusOut)
+	CF_SWIFT_NAME(CMSampleBufferHasDataFailed(_:statusOut:)) API_AVAILABLE(macos(10.10));
+CM_EXPORT OSStatus CMSampleBufferSetDataBuffer(CMSampleBufferRef sbuf, CMBlockBufferRef dataBuffer)
+	CF_SWIFT_NAME(CMSampleBufferSetDataBuffer(_:newValue:));
+CM_EXPORT OSStatus CMSampleBufferSetDataBufferFromAudioBufferList(CMSampleBufferRef sbuf,
+	CFAllocatorRef blockBufferStructureAllocator, CFAllocatorRef blockBufferBlockAllocator, uint32_t flags,
+	const AudioBufferList *bufferList)
+	CF_SWIFT_NAME(CMSampleBufferSetDataBufferFromAudioBufferList(_:blockBufferAllocator:blockBufferMemoryAllocator:flags:bufferList:));
+CM_EXPORT OSStatus CMSampleBufferCopyPCMDataIntoAudioBufferList(CMSampleBufferRef sbuf, int32_t frameOffset,
+	int32_t numFrames, AudioBufferList *bufferList)
+	CF_SWIFT_NAME(CMSampleBufferCopyPCMDataIntoAudioBufferList(_:at:frameCount:into:)) API_AVAILABLE(macos(10.9));
 CM_EXPORT CMBlockBufferRef CMSampleBufferGetDataBuffer(CMSampleBufferRef sbuf);
+CM_EXPORT CMTime CMSampleBufferGetOutputPresentationTimeStamp(CMSampleBufferRef sbuf);
+CM_EXPORT size_t CMSampleBufferGetTotalSampleSize(CMSampleBufferRef sbuf);
+CM_EXPORT Boolean CMSampleBufferIsValid(CMSampleBufferRef sbuf);
 CM_EXPORT CMTime CMSampleBufferGetDecodeTimeStamp(CMSampleBufferRef sbuf);
 CM_EXPORT CMTime CMSampleBufferGetPresentationTimeStamp(CMSampleBufferRef sbuf);
 CM_EXPORT CMTime CMSampleBufferGetDuration(CMSampleBufferRef sbuf);

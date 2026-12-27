@@ -63,3 +63,6 @@ UITextContentType const UITextContentTypeBirthdate = @"bday";
 UITextContentType const UITextContentTypeBirthdateDay = @"bday-day";
 UITextContentType const UITextContentTypeBirthdateMonth = @"bday-month";
 UITextContentType const UITextContentTypeBirthdateYear = @"bday-year";
+
+UITextContentType const UITextContentTypeCellularEID = @"esim-eid";
+UITextContentType const UITextContentTypeCellularIMEI = @"esim-imei";

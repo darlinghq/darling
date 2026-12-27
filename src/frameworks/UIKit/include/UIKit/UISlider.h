@@ -42,6 +42,11 @@ NS_ASSUME_NONNULL_BEGIN
 - (CGRect)thumbRectForBounds:(CGRect)bounds trackRect:(CGRect)rect value:(float)value;
 @end
 
+typedef NS_ENUM(NSInteger, UISliderStyle) {
+	UISliderStyleDefault = 0,
+	UISliderStyleThumbless = 1,
+};
+
 NS_ASSUME_NONNULL_END
 
 #endif

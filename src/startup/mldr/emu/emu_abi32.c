@@ -336,3 +336,37 @@ long emu_cmsg_host_to_i386(const void* host, size_t host_len, void* guest, size_
 	}
 	return (long)wr;
 }
+
+void emu_semid64_i386_to_host(const struct i386_semid64_ds* guest, struct semid64_ds* host)
+{
+	memset(host, 0, sizeof(*host));
+	host->sem_perm.key = guest->sem_perm.key;
+	host->sem_perm.uid = guest->sem_perm.uid;
+	host->sem_perm.gid = guest->sem_perm.gid;
+	host->sem_perm.cuid = guest->sem_perm.cuid;
+	host->sem_perm.cgid = guest->sem_perm.cgid;
+	host->sem_perm.mode = guest->sem_perm.mode;
+	host->sem_perm.seq = guest->sem_perm.seq;
+	host->sem_otime = (long)(((uint64_t)guest->sem_otime_high << 32) | guest->sem_otime);
+	host->sem_ctime = (long)(((uint64_t)guest->sem_ctime_high << 32) | guest->sem_ctime);
+	host->sem_nsems = guest->sem_nsems;
+}
+
+void emu_semid64_host_to_i386(const struct semid64_ds* host, struct i386_semid64_ds* guest)
+{
+	const uint64_t otime = (uint64_t)host->sem_otime;
+	const uint64_t ctime = (uint64_t)host->sem_ctime;
+	memset(guest, 0, sizeof(*guest));
+	guest->sem_perm.key = host->sem_perm.key;
+	guest->sem_perm.uid = host->sem_perm.uid;
+	guest->sem_perm.gid = host->sem_perm.gid;
+	guest->sem_perm.cuid = host->sem_perm.cuid;
+	guest->sem_perm.cgid = host->sem_perm.cgid;
+	guest->sem_perm.mode = (uint16_t)host->sem_perm.mode;
+	guest->sem_perm.seq = host->sem_perm.seq;
+	guest->sem_otime = (uint32_t)otime;
+	guest->sem_otime_high = (uint32_t)(otime >> 32);
+	guest->sem_ctime = (uint32_t)ctime;
+	guest->sem_ctime_high = (uint32_t)(ctime >> 32);
+	guest->sem_nsems = (uint32_t)host->sem_nsems;
+}

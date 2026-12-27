@@ -28,6 +28,7 @@
 #import "UIGestureRecognizerPrivate.h"
 #import <objc/message.h>
 #import <objc/runtime.h>
+#import "UIKitNibCoding.h"
 
 static const void *const kRecognizersKey = &kRecognizersKey;
 static const void *const kTouchStateKey = &kTouchStateKey;
@@ -130,6 +131,8 @@ static BOOL hasRecognized(UIGestureRecognizerState state)
 
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
+	if (self != nil)
+		UINibDecodeGestureRecognizer(self, coder);
 	return [self initWithTarget:nil action:NULL];
 }
 

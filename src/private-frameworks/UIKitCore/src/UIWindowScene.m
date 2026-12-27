@@ -101,6 +101,7 @@ static const CGSize defaultSceneSize = { 1024, 768 };
 		NSString *title = [super title];
 		if ([title length] > 0)
 			[_host setTitle:title];
+		[self _hostWasCreated];
 	}
 	return _host;
 }
@@ -255,18 +256,29 @@ static UIPressType pressTypeForUsage(UIKeyboardHIDUsage usage)
 	}
 }
 
+- (BOOL)hostWindow:(UIMHHostWindow *)host performKeyCommand:(UIMHKeyEvent *)keyEvent
+{
+	UIWindow *window = _keyWindow ?: [self _frontWindow];
+	if (window == nil)
+		return NO;
+	UIResponder *responder = _UIKitCurrentFirstResponder();
+	if (responder == nil || ([responder isKindOfClass:[UIView class]] && [(UIView *)responder window] != window))
+		responder = window;
+	return _UIKitPerformKeyCommand(window, responder, keyEvent);
+}
+
 - (void)hostWindow:(UIMHHostWindow *)host keyEvent:(UIMHKeyEvent *)keyEvent
 {
-	if ([keyEvent isRepeat])
-		return;
 	UIWindow *window = _keyWindow ?: [self _frontWindow];
 	if (window == nil)
 		return;
 	UIResponder *responder = _UIKitCurrentFirstResponder();
 	if (responder == nil || ([responder isKindOfClass:[UIView class]] && [(UIView *)responder window] != window))
 		responder = window;
-	/* A key command takes the key press. */
+	/* A key command takes the key press. A repeat runs only a repeatable key command; it makes no press. */
 	if ([keyEvent down] && _UIKitPerformKeyCommand(window, responder, keyEvent))
+		return;
+	if ([keyEvent isRepeat])
 		return;
 	UIKeyboardHIDUsage usage = _UIKitHIDUsageForMacKeyCode([keyEvent keyCode]);
 	UIKeyModifierFlags flags = (UIKeyModifierFlags)[keyEvent modifierFlags];
@@ -280,11 +292,27 @@ static UIPressType pressTypeForUsage(UIKeyboardHIDUsage usage)
 	                                                modifierFlags:flags buttonMask:0];
 	[event _setPresses:[NSSet setWithObject:press]];
 	[[UIApplication sharedApplication] sendEvent:event];
+	/* Text input takes the paging keys itself. */
+	if ([keyEvent down] && (flags & ~UIKeyModifierNumericPad) == 0 && ![responder conformsToProtocol:@protocol(UIKeyInput)])
+		_UIKitScrollContentByKey(window, usage);
 }
 
 - (BOOL)hostWindowAcceptsTextInput:(UIMHHostWindow *)window
 {
 	return [_UIKitCurrentFirstResponder() conformsToProtocol:@protocol(UIKeyInput)];
+}
+
+- (CGRect)hostWindowCaretRect:(UIMHHostWindow *)window
+{
+	UIResponder *responder = _UIKitCurrentFirstResponder();
+	if (![responder conformsToProtocol:@protocol(UITextInput)])
+		return CGRectZero;
+	id<UITextInput> input = (id<UITextInput>)responder;
+	UITextRange *selected = [input selectedTextRange];
+	UIView *view = [responder isKindOfClass:[UIView class]] ? (UIView *)responder : nil;
+	if (selected == nil || view == nil)
+		return CGRectZero;
+	return [view convertRect:[input caretRectForPosition:[selected start]] toView:nil];
 }
 
 - (void)hostWindow:(UIMHHostWindow *)window insertText:(NSString *)text
@@ -311,6 +339,10 @@ static UIPressType pressTypeForUsage(UIKeyboardHIDUsage usage)
 - (void)hostWindow:(UIMHHostWindow *)window performTextCommand:(NSString *)command
 {
 	UIResponder *responder = _UIKitCurrentFirstResponder();
+	/* Tab leaves a single-line text input. */
+	if (([command isEqualToString:@"insertTab:"] && _UIKitFocusTab(NO))
+	    || ([command isEqualToString:@"insertBacktab:"] && _UIKitFocusTab(YES)))
+		return;
 	if ([responder respondsToSelector:@selector(_performTextCommand:)]) {
 		[(id)responder _performTextCommand:command];
 		return;
@@ -348,8 +380,13 @@ static UIPressType pressTypeForUsage(UIKeyboardHIDUsage usage)
 {
 }
 
-- (void)hostWindow:(UIMHHostWindow *)window scrollBy:(CGPoint)delta at:(CGPoint)location
+- (void)hostWindow:(UIMHHostWindow *)host scrollEvent:(UIMHScrollEvent *)scroll
 {
+	UIWindow *window = [self _frontWindow];
+	if (window == nil)
+		return;
+	UIView *view = [window hitTest:[window convertPoint:[scroll location] fromView:nil] withEvent:nil];
+	_UIKitDispatchScroll(view, scroll);
 }
 
 - (BOOL)hostWindowShouldClose:(UIMHHostWindow *)window

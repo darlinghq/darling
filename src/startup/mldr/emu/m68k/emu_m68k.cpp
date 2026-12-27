@@ -592,6 +592,8 @@ uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 	t_guard = guard.outer;
 	if (m_loaded)
 		Store(r);
+	if (m_trace)
+		m_trace->DumpIfDue();
 	return m_event;
 }
 

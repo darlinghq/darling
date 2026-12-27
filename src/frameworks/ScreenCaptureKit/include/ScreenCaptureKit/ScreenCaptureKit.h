@@ -272,6 +272,7 @@ typedef NS_OPTIONS(NSUInteger, SCContentSharingPickerMode) {
 	SCContentSharingPickerModeSingleDisplay = 1 << 4,
 };
 
+NS_REFINED_FOR_SWIFT
 @interface SCContentSharingPickerConfiguration : NSObject <NSCopying>
 @property (nonatomic) SCContentSharingPickerMode allowedPickerModes;
 @property (nonatomic, copy) NSArray<NSNumber *> *excludedWindowIDs;
@@ -289,7 +290,7 @@ typedef NS_OPTIONS(NSUInteger, SCContentSharingPickerMode) {
 
 @interface SCContentSharingPicker : NSObject
 @property (class, readonly, strong) SCContentSharingPicker *sharedPicker;
-@property (nonatomic, copy) SCContentSharingPickerConfiguration *defaultConfiguration;
+@property (nonatomic, copy) SCContentSharingPickerConfiguration *defaultConfiguration NS_REFINED_FOR_SWIFT;
 @property (nonatomic, copy) NSNumber *maximumStreamCount;
 @property (nonatomic, getter=isActive) BOOL active;
 - (void)addObserver:(id<SCContentSharingPickerObserver>)observer;

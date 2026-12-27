@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Lubos Dolezel
 """Checks the result record of the Standard File keyboard fixture (sfkeys1): usage check_result.py RESULT [EXIT_STATUS]. In each of the two SFGetFile dialogs
-the user pressed Down and then Return: the first file of the list, alpha.txt (the folder zdir sorts after it), is selected and opened, so the reply is good
+the user pressed Down, Up and then Return: the dialog comes up with the first file of the list selected, alpha.txt (the folder zdir sorts after it), and it is
+selected again and opened, so the reply is good
 with that name and its Finder type 'TEXT'. Prints PASS or FAIL lines and exits 0 or 1."""
 import struct
 import sys
@@ -28,9 +29,9 @@ if u16(4) != 3:
     bad.append("the application stopped at dialog %d: it did not get past it" % u16(4))
 for label, good, name in (("SFGetFile with a dialog hook", 6, 8), ("SFGetFile without a hook", 42, 44)):
     if u16(good) != 1:
-        bad.append("%s: good is %d after Down and Return, not 1 (the first file chosen)" % (label, u16(good)))
+        bad.append("%s: good is %d after Down, Up and Return, not 1 (the first file chosen)" % (label, u16(good)))
     if pstr(name) != b"alpha.txt":
-        bad.append("%s: fName is %r after Down and Return, not 'alpha.txt' (the first file of the list)" % (label, pstr(name)))
+        bad.append("%s: fName is %r after Down, Up and Return, not 'alpha.txt' (the first file of the list)" % (label, pstr(name)))
 if d[76:80] != b"TEXT":
     bad.append("SFGetFile with a dialog hook: fType is %r, not 'TEXT'" % d[76:80])
 if u16(40) & 3 != 3:

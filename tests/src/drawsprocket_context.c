@@ -11,14 +11,40 @@
 
 #include <DrawSprocket/DrawSprocket.h>
 #include <HIToolbox/MacWindows.h>
+#include <CoreGraphics/CGWindow.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 static int failures;
 
 #define CHECK(condition, message) do { \
 	if (!(condition)) { fprintf(stderr, "FAIL: %s\n", message); failures++; } \
 } while (0)
+
+// Whether the window system has the window on the screen: a window of its width (no two windows here have the same) of this process
+static Boolean onScreen(WindowRef window)
+{
+	CFArrayRef list = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID);
+	Boolean found = false;
+
+	for (CFIndex i = 0; list && i < CFArrayGetCount(list); i++) {
+		CFDictionaryRef info = CFArrayGetValueAtIndex(list, i);
+		CFNumberRef owner = CFDictionaryGetValue(info, kCGWindowOwnerPID);
+		CFDictionaryRef dictionary = CFDictionaryGetValue(info, kCGWindowBounds);
+		CGRect frame;
+		Rect content;
+		SInt32 pid = 0;
+
+		GetWindowBounds(window, kWindowContentRgn, &content);
+		if (owner && CFNumberGetValue(owner, kCFNumberSInt32Type, &pid) && pid == getpid() && dictionary &&
+			CGRectMakeWithDictionaryRepresentation(dictionary, &frame) && frame.size.width == content.right - content.left)
+			found = true;
+	}
+	if (list)
+		CFRelease(list);
+	return found;
+}
 
 int main(void)
 {
@@ -28,6 +54,11 @@ int main(void)
 	DisplayIDType display = 0;
 	CGrafPtr front = NULL;
 	Boolean busy = true;
+
+	// The final release 2.0.3, as on Mac OS X 10.14.4
+	NumVersion version = DSpGetVersion();
+	CHECK(version.majorRev == 2 && version.minorAndBugRev == 0x03 && version.stage == finalStage && version.nonRelRev == 0,
+		"DrawSprocket is version 2.0.3");
 
 	CHECK(DSpContext_FadeGamma(kDSpEveryContext, 100, NULL) == noErr,
 		"fade can apply to every context");
@@ -52,6 +83,55 @@ int main(void)
 		CHECK(DSpContext_IsBusy(context, &busy) == noErr && !busy, "get busy state");
 		CHECK(DSpContext_GetFrontBuffer(context, &front) == noErr && front != NULL, "get front buffer");
 		CHECK(front && GetWindowFromPort(front) != NULL, "front buffer is a window port");
+
+		// The display is the active context's, wherever the program's own windows are in the order of the windows; an alert is in front
+		Rect bounds = { 40, 60, 140, 260 };
+		WindowRef own = NULL, alert = NULL;
+		Point sprocket = { -1, -1 }, global = { -2, -2 };
+		CGrafPtr port;
+		GDHandle device;
+		WindowRef cover = GetWindowFromPort(front);
+
+		CHECK(CreateNewWindow(kDocumentWindowClass, kWindowNoAttributes, &bounds, &own) == noErr, "create a window");
+		ShowWindow(own);
+		BringToFront(own);
+		CHECK(IsWindowVisible(own) && FrontWindow() == own && GetNextWindow(own) == cover, "the program's window is the front one");
+		CHECK(!onScreen(own) && onScreen(cover), "but the context has the display");
+		bounds.right += 20;
+		CHECK(CreateNewWindow(kMovableAlertWindowClass, kWindowNoAttributes, &bounds, &alert) == noErr, "create an alert");
+		ShowWindow(alert);
+		CHECK(onScreen(alert) && onScreen(cover) && !onScreen(own), "an alert is in front of the context");
+		DisposeWindow(alert);
+
+		// The context's window has no updates for the program; one that comes all the same is DrawSprocket's
+		EventRecord update = { 0 };
+		Rect all = { 0, 0, 10, 10 };
+
+		CHECK(!CheckUpdate(&update) || (WindowRef)update.message == own, "the context asks for no update");
+		// CheckUpdate() reports the frontmost window that has an update: the program's own, which has not been drawn yet, must be done with
+		BeginUpdate(own);
+		EndUpdate(own);
+		InvalWindowRect(GetWindowFromPort(front), &all);
+		busy = false;
+		CHECK(CheckUpdate(&update) && (WindowRef)update.message == GetWindowFromPort(front), "an invalid part of the context");
+		CHECK(DSpProcessEvent(&update, &busy) == noErr && busy, "DrawSprocket processes the update of its window");
+		CHECK(!CheckUpdate(&update) || (WindowRef)update.message == own, "the update is done");
+		update.what = updateEvt;
+		update.message = (UInt32)own;
+		busy = true;
+		CHECK(DSpProcessEvent(&update, &busy) == noErr && !busy, "an update of the program's window is the program's");
+		CHECK(DSpProcessEvent(NULL, &busy) == paramErr && DSpProcessEvent(&update, NULL) == paramErr, "DSpProcessEvent without an argument");
+
+		// DSpGetMouse is in global coordinates, also with the port of a window that is not at the origin
+		GetGWorld(&port, &device);
+		SetPortWindowPort(own);
+		GetGlobalMouse(&global);
+		CHECK(DSpGetMouse(&sprocket) == noErr && sprocket.h == global.h && sprocket.v == global.v, "the mouse is in global coordinates");
+		SetGWorld(port, device);
+		CHECK(DSpContext_SetState(context, kDSpContextState_Inactive) == noErr, "make the context inactive");
+		CHECK(onScreen(own) && !onScreen(cover), "the display is the program's windows' again");
+		CHECK(FrontWindow() == own, "the program's window is in front once the context is inactive");
+		DisposeWindow(own);
 		CHECK(DSpContext_Release(context) == noErr, "release context");
 		CHECK(DSpContext_Dispose(context) == noErr, "dispose context");
 	}

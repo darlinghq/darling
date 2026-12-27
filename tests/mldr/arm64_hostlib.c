@@ -79,14 +79,47 @@ static const struct emu_hl_type types[NTYPES] = {
 	[F_FORMAT] = { .kind = EMU_HL_FUNCTION, .flags = EMU_HL_F_VARIADIC, .ref = I32, .first = P_FORMAT, .count = 3 },
 };
 
+// The names of the description, each in a slot of its own; a name is the offset of its slot
+#define NAME_SIZE 32
+#define NAME(slot) ((slot) * NAME_SIZE)
+static const char names[][NAME_SIZE] = {
+	[0] = "mixed_args",
+	[1] = "greeting",
+	[2] = "pair_value",
+	[3] = "pair_make",
+	[4] = "vec3_scale",
+	[5] = "big_sum",
+	[6] = "big_make",
+	[7] = "mixed_value",
+	[8] = "apply",
+	[9] = "hand_over",
+	[10] = "use_ops",
+	[11] = "span_end",
+	[12] = "span_grow",
+	[13] = "sum_list",
+	[14] = "format_text",
+	[15] = "a",
+	[16] = "b",
+	[17] = "x",
+	[18] = "y",
+	[19] = "z",
+	[20] = "v",
+	[21] = "i",
+	[22] = "f",
+	[23] = "op",
+	[24] = "bias",
+	[25] = "start",
+	[26] = "length",
+};
+
 static const struct emu_hl_field fields[FL_END] = {
-	[FL_PAIR] = { .type = I64, .offset_bits = {0, 0}, .name = "a" }, { .type = I64, .offset_bits = {0, 64}, .name = "b" },
-	[FL_VEC3] = { .type = DOUBLE, .offset_bits = {0, 0}, .name = "x" }, { .type = DOUBLE, .offset_bits = {0, 64}, .name = "y" },
-	{ .type = DOUBLE, .offset_bits = {0, 128}, .name = "z" },
-	[FL_BIG] = { .type = ARR5, .offset_bits = {0, 0}, .name = "v" },
-	[FL_MIXED] = { .type = I32, .offset_bits = {0, 0}, .name = "i" }, { .type = FLOAT, .offset_bits = {0, 32}, .name = "f" },
-	[FL_OPS] = { .type = OP_PTR, .offset_bits = {0, 0}, .name = "op" }, { .type = I64, .offset_bits = {0, 64}, .name = "bias" },
-	[FL_SPAN] = { .type = I64, .offset_bits = {0, 0}, .name = "start" }, { .type = I64, .offset_bits = {0, 64}, .name = "length" },
+	[FL_PAIR] = { .type = I64, .offset_bits = {0, 0}, .name = NAME(15) }, { .type = I64, .offset_bits = {0, 64}, .name = NAME(16) },
+	[FL_VEC3] = { .type = DOUBLE, .offset_bits = {0, 0}, .name = NAME(17) }, { .type = DOUBLE, .offset_bits = {0, 64}, .name = NAME(18) },
+	{ .type = DOUBLE, .offset_bits = {0, 128}, .name = NAME(19) },
+	[FL_BIG] = { .type = ARR5, .offset_bits = {0, 0}, .name = NAME(20) },
+	[FL_MIXED] = { .type = I32, .offset_bits = {0, 0}, .name = NAME(21) }, { .type = FLOAT, .offset_bits = {0, 32}, .name = NAME(22) },
+	[FL_OPS] = { .type = OP_PTR, .offset_bits = {0, 0}, .name = NAME(23) }, { .type = I64, .offset_bits = {0, 64}, .name = NAME(24) },
+	[FL_SPAN] = { .type = I64, .offset_bits = {0, 0}, .name = NAME(25) }, { .type = I64, .offset_bits = {0, 64}, .name = NAME(26) },
 };
 
 static const uint32_t guest_field_offsets[FL_END] = { 0, 64, 0, 64, 128, 0, 0, 32, 0, 64, 0, 64 };
@@ -118,16 +151,16 @@ static const struct emu_hl_ann annotations[] = {
 };
 
 static const struct emu_hl_func functions[] = {
-	{ .name = "mixed_args", .type = FUNCTION },
-	{ .name = "greeting", .type = GREETING, .ann_first = 0, .ann_count = 1 },
-	{ .name = "pair_value", .type = F_PAIR_VALUE }, { .name = "pair_make", .type = F_PAIR_MAKE },
-	{ .name = "vec3_scale", .type = F_VEC3_SCALE }, { .name = "big_sum", .type = F_BIG_SUM },
-	{ .name = "big_make", .type = F_BIG_MAKE }, { .name = "mixed_value", .type = F_MIXED_VALUE },
-	{ .name = "apply", .type = F_APPLY }, { .name = "hand_over", .type = F_HAND_OVER },
-	{ .name = "use_ops", .type = F_USE_OPS }, { .name = "span_end", .type = F_SPAN_END },
-	{ .name = "span_grow", .type = F_SPAN_GROW },
-	{ .name = "sum_list", .type = F_SUM_LIST, .ann_first = 1, .ann_count = 1 },
-	{ .name = "format_text", .type = F_FORMAT, .ann_first = 2, .ann_count = 1 },
+	{ .name = NAME(0), .type = FUNCTION },
+	{ .name = NAME(1), .type = GREETING, .ann_first = 0, .ann_count = 1 },
+	{ .name = NAME(2), .type = F_PAIR_VALUE }, { .name = NAME(3), .type = F_PAIR_MAKE },
+	{ .name = NAME(4), .type = F_VEC3_SCALE }, { .name = NAME(5), .type = F_BIG_SUM },
+	{ .name = NAME(6), .type = F_BIG_MAKE }, { .name = NAME(7), .type = F_MIXED_VALUE },
+	{ .name = NAME(8), .type = F_APPLY }, { .name = NAME(9), .type = F_HAND_OVER },
+	{ .name = NAME(10), .type = F_USE_OPS }, { .name = NAME(11), .type = F_SPAN_END },
+	{ .name = NAME(12), .type = F_SPAN_GROW },
+	{ .name = NAME(13), .type = F_SUM_LIST, .ann_first = 1, .ann_count = 1 },
+	{ .name = NAME(14), .type = F_FORMAT, .ann_first = 2, .ann_count = 1 },
 };
 #define NFUNCS (sizeof(functions) / sizeof(functions[0]))
 
@@ -137,7 +170,7 @@ static const struct emu_hl_layout layout = {
 	.field_bytes = guest_field_bytes,
 };
 static const struct emu_hl_library library = {
-	.name = "arm64_hostlib_test", .soname = "libdarling-arm64-hostlib-test.so.1",
+	.name = "arm64_hostlib_test", .soname = "libdarling-arm64-hostlib-test.so.1", .strings = names[0],
 	.types = types, .ntypes = NTYPES, .fields = fields, .params = params,
 	.anns = annotations, .funcs = functions, .nfuncs = NFUNCS, .darwin_arm64 = &layout,
 };
@@ -147,7 +180,7 @@ const size_t emu_hl_library_count = 1;
 const struct emu_hl_func* emu_hl_find(const char* name, const struct emu_hl_library** out)
 {
 	for (size_t i = 0; i < NFUNCS; ++i) {
-		if (strcmp(name, functions[i].name) == 0) {
+		if (strcmp(name, emu_hl_name(&library, functions[i].name)) == 0) {
 			*out = &library;
 			return &functions[i];
 		}
@@ -461,6 +494,23 @@ static void test_host_memory(void)
 	dlclose(fixture);
 }
 
+// dlclose(): an open handle closes, and the library stays usable through what the guest already has from it, and
+// through the same handle when it is opened again; any other handle is refused with a dlerror() message.
+static void test_close(void)
+{
+	assert(emu_arm64_hostlib_close(token) == 0);
+	assert(!emu_arm64_hostlib_error(&vm));
+	test_scalars_and_strings();
+	const uintptr_t library_name = page + 256;
+	assert(emu_arm64_hostlib_open(&vm, library_name) == token);
+
+	static int not_a_library;
+	assert(emu_arm64_hostlib_close((uintptr_t)&not_a_library) == -1);
+	assert(emu_arm64_hostlib_error(&vm));
+	assert(emu_arm64_hostlib_close(0) == -1);
+	assert(emu_arm64_hostlib_error(&vm));
+}
+
 int main(void)
 {
 	page = emu_arm64_vm_map(&vm, 0, 4 * EMU_ARM64_PAGE_SIZE, PROT_READ | PROT_WRITE,
@@ -501,5 +551,6 @@ int main(void)
 	test_translated_struct();
 	test_variadic();
 	test_host_memory();
+	test_close();
 	return 0;
 }

@@ -17,6 +17,10 @@ unsigned int CGMainDisplayID(void) { return 1; }
 unsigned long CGDisplayPixelsWide(unsigned int d) { (void) d; return 1001; }
 unsigned long CGDisplayPixelsHigh(unsigned int d) { (void) d; return 501; }
 
+static unsigned long long fakeNow = 1000;
+ISpAbsoluteTime UpTime(void) { ISpAbsoluteTime t = { (unsigned int) (fakeNow >> 32), (unsigned int) fakeNow }; fakeNow += 1000; return t; }
+ISpAbsoluteTime AbsoluteToNanoseconds(ISpAbsoluteTime t) { return t; }
+
 static int failures;
 #define CHECK(cond, ...) do { int ok_ = (cond); printf("%s: ", ok_ ? "ok" : "FAIL"); printf(__VA_ARGS__); printf("\n"); \
 	if (!ok_) failures++; } while (0)
@@ -43,8 +47,9 @@ int main(void)
 	ISpElementListReference list;
 	ISpElementEvent ev;
 	ISpDeviceReference kb[2], mo[2];
+	ISpBoolean active;
 	unsigned long n, s;
-	unsigned char was;
+	ISpBoolean was;
 
 	needs[kFire] = need(kISpElementKind_Button, kISpElementLabel_Btn_Fire, kISpNeedFlag_PolledOnly);
 	needs[kPad] = need(kISpElementKind_DPad, kISpElementLabel_Pad_POV, kISpNeedFlag_PolledOnly | kISpNeedFlag_NoMultiConfig);
@@ -139,6 +144,53 @@ int main(void)
 	ISpElement_DisposeVirtual(kCount, el);
 	ISpElementList_Dispose(list);
 	ISpShutdown();
+	// added: extraction counts the devices of the system, classes, events, deltas, device element lists
+	{
+		ISpNeed n2[3];
+		ISpElementReference e2[3], dev[32];
+		ISpElementListReference dl;
+		ISpElementInfo info;
+		ISpMovementData mv;
+		ISpAbsoluteTime t = { 0, 5000 }, us;
+		ISpDPadConfigurationInfo dc;
+
+		ISpStartup();
+		CHECK(ISpDevices_Extract(0, &n, NULL) == 0 && n == 2, "two devices counted with no buffer");
+		CHECK(ISpDevices_ActivateClass(kISpDeviceClass_Keyboard) == 0 && ISpDevice_IsActive(kb[0], &active) == 0 && active,
+			"ActivateClass activates the keyboard");
+		ISpDevices_ActivateClass(kISpDeviceClass_Mouse);
+		n2[0] = need(kISpElementKind_Delta, kISpElementLabel_Delta_X, 0);
+		n2[1] = need(kISpElementKind_Button, kISpElementLabel_Btn_Jump, 0);
+		n2[2] = need(kISpElementKind_Movement, kISpElementLabel_None, 0);
+		CHECK(ISpElement_NewVirtualFromNeeds(3, n2, e2, 0) == 0, "more needs");
+		CHECK(ISpTickle() == 0, "tickle");
+		key(0x08, 1); ISpTickle(); key(0x08, 0); ISpTickle();
+		CHECK(ISpElement_GetNextEvent(e2[1], sizeof ev, &ev, &was) == 0 && was && ev.data == 1 && ev.when.lo,
+			"a press seen by ISpTickle is queued");
+		CHECK(ISpElement_GetNextEvent(e2[1], 4, &ev, &was) == -50 && was, "a short buffer errors");
+		CHECK(ISpElement_GetNextEvent(e2[1], sizeof ev, &ev, &was) == 0 && !was, "and the event is gone");
+		fakeX += 3; ISpElement_GetSimpleState(e2[0], &s);
+		CHECK(s == 3ul << 16, "delta is the mouse movement (%lx)", s);
+		ISpElement_GetSimpleState(e2[0], &s);
+		CHECK(s == 0, "a delta read consumes it");
+		key(kKeyRight, 1);
+		CHECK(ISpElement_GetComplexState(e2[2], sizeof mv, &mv) == 0 && mv.direction == kISpPadRight &&
+			mv.xAxis == (unsigned long) kISpAxisMaximum, "movement data");
+		key(kKeyRight, 0);
+		CHECK(ISpDevice_GetElementList(kb[0], &dl) == 0 && ISpElementList_ExtractByLabel(dl, kISpElementLabel_Btn_Fire, 32, &n, dev) == 0
+			&& n == 1 && ISpElement_GetInfo(dev[0], &info) == 0 && info.theKind == kISpElementKind_Button, "keyboard element list");
+		CHECK(ISpElementList_Dispose(dl) == -50, "a device list is read-only");
+		key(kKeySpace, 1);
+		ISpElement_GetSimpleState(dev[0], &s); CHECK(s == 1, "the device element follows its key");
+		key(kKeySpace, 0);
+		CHECK(ISpGetGlobalElementList(&dl) == 0 && ISpElementList_Extract(dl, 0, &n, NULL) == 0 && n == 14, "global list");
+		CHECK(ISpElement_GetConfigurationInfo(e2[2], 2, &dc) == -50, "short configuration buffer");
+		CHECK(ISpTimeToMicroseconds(&t, &us) == 0 && us.lo == 5 && us.hi == 0, "time in microseconds");
+		CHECK(ISpDevices_DeactivateClass(kISpDeviceClass_Keyboard) == 0 && ISpDevice_IsActive(kb[0], &active) == 0 && !active,
+			"DeactivateClass");
+		ISpElement_DisposeVirtual(3, e2);
+		ISpShutdown();
+	}
 	printf("%s\n", failures ? "FAIL" : "PASS");
 	return failures != 0;
 }

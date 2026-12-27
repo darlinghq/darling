@@ -5,6 +5,7 @@
    'CODE' 0 is four longs (size above A5, size of globals, length of the jump table, A5 offset of the jump
    table) followed by the jump table, which is copied to that offset from A5. */
 #include <limits.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "classic_be.h"
@@ -30,7 +31,6 @@ enum classic_status classic_read_size(const struct classic_host *host, const str
 
 	if (!res->get(res->ctx, CLASSIC_RES_SIZE, 0, &d, &len) && !res->get(res->ctx, CLASSIC_RES_SIZE, -1, &d, &len)) {
 		img->partition_size = img->partition_min = CLASSIC_DEFAULT_PARTITION;
-		host->warn(host->ctx, "the application has no SIZE resource: partition 512 KB, not marked is32BitCompatible, so it runs with 24-bit addressing (DARLING_M68K_ADDRESSING=32 says otherwise)");
 		return CLASSIC_OK;
 	}
 	if (!res->get(res->ctx, CLASSIC_RES_SIZE, 1, &m, &mlen) && !res->get(res->ctx, CLASSIC_RES_SIZE, -1, &m, &mlen))
@@ -45,11 +45,30 @@ enum classic_status classic_read_size(const struct classic_host *host, const str
 	if (img->partition_size > (uint32_t)INT32_MAX || img->partition_min > (uint32_t)INT32_MAX)
 		return classic_fail(err, CLASSIC_ERR_RESOURCE, "the SIZE resource asks for a partition over 2 GiB (preferred %u, minimum %u), "
 			"which does not fit a signed 32-bit Size", img->partition_size, img->partition_min);
-	if (!(img->size_flags & SIZE_32BIT_COMPATIBLE))
-		host->warn(host->ctx, "the SIZE resource does not set is32BitCompatible: it runs with 24-bit addressing (DARLING_M68K_ADDRESSING=32 says otherwise)");
 	if (img->partition_size == 0 || img->partition_size < img->partition_min)
 		host->warn(host->ctx, "the SIZE resource's preferred size is 0 or below its minimum: using the sizes as given");
 	return CLASSIC_OK;
+}
+
+/* Says, after the addressing mode is chosen, what the SIZE resource (or its absence) did: one warning for no SIZE resource, and one for a SIZE
+   without is32BitCompatible when that made the application 24-bit; the mode is named as chosen, so an override or PowerPC code is not
+   contradicted */
+void classic_warn_addressing(const struct classic_host *host, const struct classic_options *opt, const struct classic_image *img)
+{
+	const char *mode = !img->addr24 ? (opt->addressing ? "it runs with 32-bit addressing (DARLING_M68K_ADDRESSING=32)"
+		: "its file carries PowerPC code, so it runs with 32-bit addressing")
+		: opt->model < CLASSIC_MODEL_68020 ? "it runs with 24-bit addressing (the CPU model has 24 address lines)"
+		: opt->addressing ? "it runs with 24-bit addressing (DARLING_M68K_ADDRESSING=24)"
+		: "it runs with 24-bit addressing (DARLING_M68K_ADDRESSING=32 says otherwise)";
+	char text[256];
+
+	if (!img->size_found)
+		snprintf(text, sizeof text, "the application has no SIZE resource: partition 512 KB, not marked is32BitCompatible; %s", mode);
+	else if (!(img->size_flags & SIZE_32BIT_COMPATIBLE))
+		snprintf(text, sizeof text, "the SIZE resource does not set is32BitCompatible: %s", mode);
+	else
+		return;
+	host->warn(host->ctx, text);
 }
 
 enum classic_status classic_read_code0(const struct classic_res *res, struct classic_code0 *c, struct classic_error *err)
@@ -94,13 +113,17 @@ static uint32_t rounded(uint32_t length)
    copied). The stack lies under the application's globals and grows down from there, away from them (Inside Macintosh: Memory,
    "Organization of Memory"), so the low-memory global CurStackBase is where the globals begin, the stack lying under them: a
    program that walks its globals from CurStackBase up to A5, as the data initialisation code of some development systems does, finds
-   them there. */
+   them there. The application heap lies under the stack in the same figure, from ApplZone up to ApplLimit, so the room of the zone
+   (img->heap) is mapped directly under the stack, in one region with it, where the zone must be (below 16 MiB for 24-bit addressing,
+   below 2 GiB for 32-bit, classic_launch.c): a program that measures its heap as ApplLimit minus ApplZone finds its partition. Where the
+   three do not fit there together, the stack and the world are mapped alone and the zone finds its own room. */
 static enum classic_status build_stack_and_world(const struct classic_host *host, const struct classic_options *opt,
 	const struct classic_code0 *c, struct classic_image *img, struct classic_error *err)
 {
 	uint32_t a5_at = (c->below + 3) & ~3u;  /* A5 is long aligned; below is whatever the linker said */
 	uint32_t size = opt->stack_size ? opt->stack_size : CLASSIC_DEFAULT_STACK;
-	uint32_t stack_len, world_len;
+	uint32_t stack_len, world_len, heap_len;
+	uint64_t room;
 	struct classic_region all;
 
 	if (size < STACK_MIN)
@@ -110,7 +133,15 @@ static enum classic_status build_stack_and_world(const struct classic_host *host
 	if (!stack_len || !world_len || stack_len > UINT32_MAX - world_len)
 		return classic_fail(err, CLASSIC_ERR_HOST, "a stack of %u bytes and an A5 world of %u bytes do not fit the 32-bit guest", size,
 			a5_at + c->above);
-	if (classic_map(host, img->address_limit, stack_len + world_len, &all, err))
+	heap_len = rounded(img->partition_size);
+	room = (uint64_t)heap_len + CLASSIC_ZONE_HEADROOM;
+	img->heap = (struct classic_region){ 0 };
+	if (heap_len && room + stack_len + world_len <= UINT32_MAX - CLASSIC_PAGE_SIZE + 1
+		&& !classic_map(host, img->addr24 ? img->address_limit : CLASSIC_RAM_LIMIT, (uint32_t)(room + stack_len + world_len), &all, err)) {
+		img->heap = (struct classic_region){ all.host, all.address, (uint32_t)room };
+		all.host += room;
+		all.address += (uint32_t)room;
+	} else if (classic_map(host, img->address_limit, stack_len + world_len, &all, err))
 		return err->status;
 	img->stack = (struct classic_region){ all.host, all.address, stack_len };
 	img->world = (struct classic_region){ all.host + stack_len, all.address + stack_len, world_len };
@@ -126,7 +157,9 @@ static enum classic_status build_stack_and_world(const struct classic_host *host
 	   multiple of 4 (A5 stays long aligned). The data initialisation of some development systems expands the initial values from
 	   CurStackBase and stops when its pointer reaches A5 exactly, so a base 2 bytes too low lets it run on past A5. */
 	img->stack_base = img->a5 - c->below;
-	img->appl_limit = img->stack.address;  /* the heap may not grow into the stack: StackSpace is SP - ApplLimit */
+	/* the heap may not grow into the stack: StackSpace is SP - ApplLimit. With the heap under the stack, ApplLimit is the end of its
+	   partition, and the headroom above it is free for the stack until SetApplLimit gives it to the heap. */
+	img->appl_limit = img->heap.length ? img->heap.address + heap_len : img->stack.address;
 	return CLASSIC_OK;
 }
 

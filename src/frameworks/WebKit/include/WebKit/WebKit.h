@@ -149,6 +149,7 @@
 #import <WebKit/WKObject.h>
 #import <WebKit/WKOpenPanelParameters.h>
 #import <WebKit/WKObservablePageState.h>
+#import <WebKit/WKPDFConfiguration.h>
 #import <WebKit/WKPreferences.h>
 #import <WebKit/WKPrintingView.h>
 #import <WebKit/WKProcessGroup.h>
@@ -192,21 +193,10 @@
 #import <WebKit/WKWebViewConfiguration.h>
 #import <WebKit/WKWindowFeatures.h>
 #import <WebKit/WebScriptObject.h>
+#import <WebKit/DOM.h>
 #import <WebKit/WebView.h>
 
 extern NSString *WebKitErrorDomain;
-
-@protocol DOMEventListener
-@end
-
-@protocol DOMEventTarget
-@end
-
-@protocol DOMNodeFilter
-@end
-
-@protocol DOMXPathNSResolver
-@end
 
 @protocol WebDocumentRepresentation
 @end

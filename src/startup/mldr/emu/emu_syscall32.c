@@ -10,15 +10,20 @@
 #include "emu_syscall_shared.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <linux/futex.h>
+#include <linux/sem.h>
+#include <net/if.h>
 #include <pthread.h>
 #include <signal.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <sys/epoll.h>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/stat.h>
@@ -51,7 +56,7 @@ static int guest_range_ok(uint32_t addr, uint32_t len)
 
 // One stderr line per distinct (kind, key) the guest triggers, so that a loop of failing calls cannot flood it: the first
 // DIAG_SLOTS distinct ones are kept, then one notice and silence. kind: 0 syscall, 1 ioctl, 2 fcntl, 3 sigaction,
-// 4 socketcall, 5 socket option.
+// 4 socketcall, 5 socket option, 6 ipc.
 #define DIAG_SLOTS 256
 static int diag_first(uint32_t kind, uint32_t key)
 {
@@ -402,6 +407,14 @@ static long sys_ftruncate64(struct emu_i386_state* st, const uint32_t a[6])
 	(void)st;
 	int64_t len = (int64_t)(((uint64_t)a[2] << 32) | a[1]);
 	return emu_host_syscall(SYS_ftruncate, (int32_t)a[0], len, 0, 0, 0, 0);
+}
+
+static long sys_fallocate(struct emu_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	int64_t offset = (int64_t)(((uint64_t)a[3] << 32) | a[2]);
+	int64_t len = (int64_t)(((uint64_t)a[5] << 32) | a[4]);
+	return emu_host_syscall(SYS_fallocate, (int32_t)a[0], (int32_t)a[1], offset, len, 0, 0);
 }
 
 static long sys_getdents64(struct emu_i386_state* st, const uint32_t a[6])
@@ -1066,13 +1079,22 @@ static long sys_xattr(struct emu_i386_state* st, const uint32_t a[6])
 		a[1], a[2], a[3], (int32_t)a[4], 0);
 }
 
+// The clocks go through the C library, which reads them in the vDSO without entering the kernel (and makes the
+// system call for a clock the vDSO does not have)
+static long host_clock_gettime(int32_t clock, struct timespec* ts)
+{
+	return clock_gettime((clockid_t)clock, ts) == 0 ? 0 : -errno;
+}
+
 static long sys_gettimeofday(struct emu_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
-	struct timeval host;
-	long r = emu_host_syscall(SYS_gettimeofday, HPTR(&host), 0, 0, 0, 0, 0);
+	struct timespec now;
+	long r = host_clock_gettime(CLOCK_REALTIME, &now);
 	if (r != 0)
 		return r;
+	// what the kernel's gettimeofday returns: CLOCK_REALTIME in whole microseconds
+	const struct timeval host = { .tv_sec = now.tv_sec, .tv_usec = now.tv_nsec / 1000 };
 	if (a[0]) {
 		struct i386_timeval guest;
 		r = emu_timeval_host_to_i386(&host, &guest);
@@ -1091,7 +1113,7 @@ static long sys_time(struct emu_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
 	struct timespec host;
-	long r = emu_host_syscall(SYS_clock_gettime, CLOCK_REALTIME, HPTR(&host), 0, 0, 0, 0);
+	long r = host_clock_gettime(CLOCK_REALTIME, &host);
 	if (r != 0)
 		return r;
 	if (host.tv_sec > INT32_MAX)
@@ -1103,7 +1125,8 @@ static long sys_time(struct emu_i386_state* st, const uint32_t a[6])
 static long clock_call(long host_nr, const uint32_t a[6])
 {
 	struct timespec host;
-	long r = emu_host_syscall(host_nr, (int32_t)a[0], HPTR(&host), 0, 0, 0, 0);
+	long r = host_nr == SYS_clock_gettime ? host_clock_gettime((int32_t)a[0], &host)
+		: emu_host_syscall(host_nr, (int32_t)a[0], HPTR(&host), 0, 0, 0, 0);
 	if (r != 0 || !a[1])
 		return r;
 	struct i386_timespec guest;
@@ -1164,8 +1187,129 @@ static long sys_uname(struct emu_i386_state* st, const uint32_t a[6])
 	return copy_out(a[0] + 4 * 65, "i686", 5);
 }
 
-// The terminal and descriptor ioctls whose argument is an int, a termios or a winsize: the same bytes on both ABIs.
-// The size of the argument is known per request, so that it can be checked to lie below 4 GiB.
+#define EMU_I386_IFREQ_SIZE 32u
+
+struct i386_ifconf {
+	int32_t len;
+	uint32_t buf;
+};
+
+static long sys_ioctl_ifreq(int fd, uint32_t req, uint32_t guest_addr)
+{
+	_Static_assert(sizeof(struct ifreq) >= EMU_I386_IFREQ_SIZE && offsetof(struct ifreq, ifr_ifru) == 16,
+		"struct ifreq layout");
+	struct ifreq host_ifr;
+	memset(&host_ifr, 0, sizeof(host_ifr));
+	long rc = copy_in(&host_ifr, guest_addr, EMU_I386_IFREQ_SIZE);
+	if (rc != 0)
+		return rc;
+	long r = emu_guest_host_syscall(SYS_ioctl, fd, req, HPTR(&host_ifr), 0, 0, 0);
+	if (r != 0)
+		return r;
+	return copy_out(guest_addr, &host_ifr, EMU_I386_IFREQ_SIZE);
+}
+
+static long sys_ioctl_ifconf(int fd, uint32_t guest_addr)
+{
+	_Static_assert(sizeof(struct i386_ifconf) == 8, "i386 struct ifconf size");
+	struct i386_ifconf g_ifc;
+	long rc = copy_in(&g_ifc, guest_addr, sizeof(g_ifc));
+	if (rc != 0)
+		return rc;
+
+	if (g_ifc.buf == 0) {
+		struct ifconf h_ifc = { .ifc_len = 0, .ifc_buf = NULL };
+		long r = emu_guest_host_syscall(SYS_ioctl, fd, SIOCGIFCONF, HPTR(&h_ifc), 0, 0, 0);
+		if (r != 0)
+			return r;
+		if (h_ifc.ifc_len < 0)
+			return -EIO;
+		size_t count = (size_t)h_ifc.ifc_len / sizeof(struct ifreq);
+		if (count > (size_t)INT32_MAX / EMU_I386_IFREQ_SIZE)
+			return -EOVERFLOW;
+		g_ifc.len = (int32_t)(count * EMU_I386_IFREQ_SIZE);
+		return copy_out(guest_addr, &g_ifc, sizeof(g_ifc));
+	}
+
+	if (g_ifc.len > 0 && !guest_range_ok(g_ifc.buf, (uint32_t)g_ifc.len))
+		return -EFAULT;
+	size_t max_entries = g_ifc.len > 0 ? (size_t)g_ifc.len / EMU_I386_IFREQ_SIZE : 0;
+	if (max_entries == 0) {
+		struct ifreq dummy;
+		memset(&dummy, 0, sizeof(dummy));
+		struct ifconf h_ifc = { .ifc_len = 0, .ifc_buf = (char*)&dummy };
+		long r = emu_guest_host_syscall(SYS_ioctl, fd, SIOCGIFCONF, HPTR(&h_ifc), 0, 0, 0);
+		if (r != 0)
+			return r;
+		g_ifc.len = 0;
+		return copy_out(guest_addr, &g_ifc, sizeof(g_ifc));
+	}
+
+	const size_t entry_cap = 32768u;
+	size_t alloc_entries = max_entries;
+	if (alloc_entries > 256u) {
+		struct ifconf probe = { .ifc_len = 0, .ifc_buf = NULL };
+		long pr = emu_guest_host_syscall(SYS_ioctl, fd, SIOCGIFCONF, HPTR(&probe), 0, 0, 0);
+		if (pr != 0)
+			return pr;
+		if (probe.ifc_len < 0)
+			return -EIO;
+		size_t actual = (size_t)probe.ifc_len / sizeof(struct ifreq);
+		alloc_entries = actual + 16u;
+		if (alloc_entries > max_entries)
+			alloc_entries = max_entries;
+		if (alloc_entries > entry_cap)
+			alloc_entries = entry_cap;
+	}
+
+	for (;;) {
+		struct ifreq* host_buf = calloc(alloc_entries, sizeof(struct ifreq));
+		if (!host_buf)
+			return -ENOMEM;
+		struct ifconf h_ifc = {
+			.ifc_len = (int)(alloc_entries * sizeof(struct ifreq)),
+			.ifc_buf = (char*)host_buf,
+		};
+		long r = emu_guest_host_syscall(SYS_ioctl, fd, SIOCGIFCONF, HPTR(&h_ifc), 0, 0, 0);
+		if (r != 0) {
+			free(host_buf);
+			return r;
+		}
+		if (h_ifc.ifc_len < 0) {
+			free(host_buf);
+			return -EIO;
+		}
+		size_t got = (size_t)h_ifc.ifc_len / sizeof(struct ifreq);
+		if (got == alloc_entries && alloc_entries < max_entries && alloc_entries < entry_cap) {
+			free(host_buf);
+			size_t next = alloc_entries > entry_cap / 2u ? entry_cap : alloc_entries * 2u;
+			if (next > max_entries)
+				next = max_entries;
+			alloc_entries = next;
+			continue;
+		}
+		if (got > alloc_entries)
+			got = alloc_entries;
+		if (got > max_entries)
+			got = max_entries;
+		if (got > 0) {
+			uint8_t* packed = (uint8_t*)host_buf;
+			for (size_t i = 1; i < got; i++)
+				memmove(packed + i * EMU_I386_IFREQ_SIZE, &host_buf[i], EMU_I386_IFREQ_SIZE);
+			rc = copy_out(g_ifc.buf, packed, got * EMU_I386_IFREQ_SIZE);
+			if (rc != 0) {
+				free(host_buf);
+				return rc;
+			}
+		}
+		free(host_buf);
+		g_ifc.len = (int32_t)(got * EMU_I386_IFREQ_SIZE);
+		return copy_out(guest_addr, &g_ifc, sizeof(g_ifc));
+	}
+}
+
+// The terminal, descriptor and network ioctls. Fixed-size ones whose bytes match on both ABIs are checked
+// to lie below 4 GiB and passed through; ifreq/ifconf convert between 32-byte i386 and 40-byte host struct ifreq.
 static long sys_ioctl(struct emu_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
@@ -1198,8 +1342,21 @@ static long sys_ioctl(struct emu_i386_state* st, const uint32_t a[6])
 	case 0x5452: // FIOASYNC
 	case 0x80045430: // TIOCGPTN
 	case 0x40045431: // TIOCSPTLCK
+	case 0x8901: // FIOSETOWN
+	case 0x8903: // FIOGETOWN
 		size = 4; // an int
 		break;
+	case 0x8912: // SIOCGIFCONF
+		return sys_ioctl_ifconf((int32_t)a[0], a[2]);
+	case 0x8913: // SIOCGIFFLAGS
+	case 0x8915: // SIOCGIFADDR
+	case 0x8917: // SIOCGIFDSTADDR
+	case 0x8919: // SIOCGIFBRDADDR
+	case 0x891b: // SIOCGIFNETMASK
+	case 0x8921: // SIOCGIFMTU
+	case 0x8927: // SIOCGIFHWADDR
+	case 0x8933: // SIOCGIFINDEX
+		return sys_ioctl_ifreq((int32_t)a[0], a[1], a[2]);
 	case 0x540c: // TIOCEXCL
 	case 0x540d: // TIOCNXCL
 	case 0x540e: // TIOCSCTTY (the argument is a value)
@@ -2073,6 +2230,165 @@ static long sys_socketcall(struct emu_i386_state* st, const uint32_t a[6])
 	return -ENOSYS;
 }
 
+_Static_assert(sizeof(struct sembuf) == 6, "struct sembuf is 6 bytes on both ABIs");
+_Static_assert(sizeof(struct seminfo) == 40, "struct seminfo is 40 bytes on both ABIs");
+_Static_assert(sizeof(struct timespec) == 16 && offsetof(struct timespec, tv_nsec) == 8,
+	"struct timespec is 16 bytes with tv_nsec at offset 8");
+
+static long sys_semget(struct emu_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	return emu_host_syscall(SYS_semget, (int32_t)a[0], (int32_t)a[1], (int32_t)a[2], 0, 0, 0);
+}
+
+static long semop_common(int32_t semid, uint32_t sops_addr, uint32_t nsops, uint32_t ts_addr, int time64)
+{
+	if (nsops == 0 || semid < 0)
+		return -EINVAL;
+	const uint64_t bytes = (uint64_t)nsops * sizeof(struct sembuf);
+	if (bytes > EMU_GUEST32_TOP || (uint64_t)sops_addr + bytes > EMU_GUEST32_TOP) {
+		struct seminfo hinfo;
+		memset(&hinfo, 0, sizeof(hinfo));
+		long info_rc = emu_host_syscall(SYS_semctl, 0, 0, IPC_INFO, HPTR(&hinfo), 0, 0);
+		if (info_rc >= 0 && hinfo.semopm > 0 && nsops > (uint32_t)hinfo.semopm)
+			return -E2BIG;
+		return -EFAULT;
+	}
+	struct timespec hts;
+	if (ts_addr != 0) {
+		if (time64) {
+			if (copy_in(&hts, ts_addr, sizeof(hts)) != 0)
+				return -EFAULT;
+		} else {
+			struct i386_timespec gts;
+			if (copy_in(&gts, ts_addr, sizeof(gts)) != 0)
+				return -EFAULT;
+			emu_timespec_i386_to_host(&gts, &hts);
+		}
+	}
+	return emu_guest_host_syscall(SYS_semtimedop, semid, sops_addr, nsops, ts_addr ? HPTR(&hts) : 0, 0, 0);
+}
+
+static long sys_semtimedop_time64(struct emu_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	return semop_common((int32_t)a[0], a[1], a[2], a[3], 1);
+}
+
+static long semctl_common(int32_t semid, int32_t semnum, int32_t cmd, uint32_t arg_u32, int from_ipc)
+{
+	const int has_ipc64 = (cmd & IPC_64) != 0;
+	const int32_t base_cmd = cmd & ~IPC_64;
+
+	switch (base_cmd) {
+	case IPC_RMID:
+	case GETPID:
+	case GETVAL:
+	case GETNCNT:
+	case GETZCNT:
+		return emu_host_syscall(SYS_semctl, semid, semnum, base_cmd, 0, 0, 0);
+	case SETVAL:
+		return emu_host_syscall(SYS_semctl, semid, semnum, SETVAL, (long)(int32_t)arg_u32, 0, 0);
+	case IPC_SET: {
+		if (from_ipc && !has_ipc64) {
+			if (diag_first(6, 0x10000u | (uint32_t)base_cmd))
+				dprintf(2, "[mldr/emu32] i386 legacy ipc semctl cmd %d without IPC_64 is not translated: returning ENOSYS\n", base_cmd);
+			return -ENOSYS;
+		}
+		struct i386_semid64_ds gds;
+		if (copy_in(&gds, arg_u32, sizeof(gds)) != 0)
+			return -EFAULT;
+		struct semid64_ds hds;
+		emu_semid64_i386_to_host(&gds, &hds);
+		return emu_host_syscall(SYS_semctl, semid, semnum, IPC_SET, HPTR(&hds), 0, 0);
+	}
+	case IPC_STAT:
+	case SEM_STAT:
+	case SEM_STAT_ANY: {
+		if (from_ipc && !has_ipc64) {
+			if (diag_first(6, 0x10000u | (uint32_t)base_cmd))
+				dprintf(2, "[mldr/emu32] i386 legacy ipc semctl cmd %d without IPC_64 is not translated: returning ENOSYS\n", base_cmd);
+			return -ENOSYS;
+		}
+		struct semid64_ds hds;
+		memset(&hds, 0, sizeof(hds));
+		long rc = emu_host_syscall(SYS_semctl, semid, semnum, base_cmd, HPTR(&hds), 0, 0);
+		if (rc < 0)
+			return rc;
+		struct i386_semid64_ds gds;
+		emu_semid64_host_to_i386(&hds, &gds);
+		return copy_out(arg_u32, &gds, sizeof(gds)) != 0 ? -EFAULT : rc;
+	}
+	case IPC_INFO:
+	case SEM_INFO: {
+		struct seminfo hinfo;
+		memset(&hinfo, 0, sizeof(hinfo));
+		long rc = emu_host_syscall(SYS_semctl, semid, semnum, base_cmd, HPTR(&hinfo), 0, 0);
+		if (rc < 0)
+			return rc;
+		return copy_out(arg_u32, &hinfo, sizeof(hinfo)) != 0 ? -EFAULT : rc;
+	}
+	case GETALL:
+	case SETALL: {
+		struct semid64_ds hds;
+		memset(&hds, 0, sizeof(hds));
+		long stat_rc = emu_host_syscall(SYS_semctl, semid, 0, IPC_STAT, HPTR(&hds), 0, 0);
+		uint64_t nsems = hds.sem_nsems;
+		if (stat_rc < 0) {
+			if (stat_rc != -EACCES || base_cmd != SETALL)
+				return stat_rc;
+			// Write-only set: sem_nsems is unreadable, so fail closed against the live semmsl ceiling.
+			struct seminfo hinfo;
+			memset(&hinfo, 0, sizeof(hinfo));
+			long info_rc = emu_host_syscall(SYS_semctl, 0, 0, IPC_INFO, HPTR(&hinfo), 0, 0);
+			if (info_rc < 0 || hinfo.semmsl <= 0)
+				return -EFAULT;
+			nsems = (uint64_t)hinfo.semmsl;
+		}
+		if (arg_u32 == 0 || nsems > EMU_GUEST32_TOP / sizeof(uint16_t))
+			return -EFAULT;
+		const uint64_t bytes = nsems * sizeof(uint16_t);
+		if ((uint64_t)arg_u32 + bytes > EMU_GUEST32_TOP)
+			return -EFAULT;
+		return emu_host_syscall(SYS_semctl, semid, semnum, base_cmd, arg_u32, 0, 0);
+	}
+	default:
+		return -EINVAL;
+	}
+}
+
+static long sys_semctl(struct emu_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	return semctl_common((int32_t)a[0], (int32_t)a[1], (int32_t)a[2], a[3], 0);
+}
+
+static long sys_ipc(struct emu_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	const uint32_t op = a[0] & 0xffffu;
+	switch (op) {
+	case SEMOP:
+		return semop_common((int32_t)a[1], a[4], a[2], 0, 0);
+	case SEMGET:
+		return emu_host_syscall(SYS_semget, (int32_t)a[1], (int32_t)a[2], (int32_t)a[3], 0, 0, 0);
+	case SEMCTL: {
+		if (a[4] == 0)
+			return -EINVAL;
+		uint32_t arg_u32 = 0;
+		if (copy_in(&arg_u32, a[4], sizeof(arg_u32)) != 0)
+			return -EFAULT;
+		return semctl_common((int32_t)a[1], (int32_t)a[2], (int32_t)a[3], arg_u32, 1);
+	}
+	case SEMTIMEDOP:
+		return semop_common((int32_t)a[1], a[4], a[2], a[5], 0);
+	default:
+		if (diag_first(6, op))
+			dprintf(2, "[mldr/emu32] i386 ipc op %u is not translated: returning ENOSYS\n", op);
+		return -ENOSYS;
+	}
+}
+
 #define CUSTOM(nr, name, fn) [nr] = { name, fn, -1, -1, -1 }
 #define DIRECT(nr, name, host) [nr] = { name, NULL, host, -1, -1 }
 // A direct call that reads or writes a buffer: its address and length arguments.
@@ -2140,6 +2456,7 @@ static const struct sys32_entry g_table[EMU_SYSCALL32_MAX] = {
 	CUSTOM(191, "ugetrlimit", sys_ugetrlimit),
 	CUSTOM(187, "sendfile", sys_sendfile),
 	CUSTOM(239, "sendfile64", sys_sendfile64),
+	CUSTOM(324, "fallocate", sys_fallocate),
 	CUSTOM(383, "statx", sys_statx),
 	CUSTOM(193, "truncate64", sys_truncate64),
 	CUSTOM(194, "ftruncate64", sys_ftruncate64),
@@ -2229,7 +2546,11 @@ static const struct sys32_entry g_table[EMU_SYSCALL32_MAX] = {
 	CUSTOM(54, "ioctl", sys_ioctl),
 	CUSTOM(57, "setpgid", sys_pgrp_prio),
 	CUSTOM(102, "socketcall", sys_socketcall),
+	CUSTOM(117, "ipc", sys_ipc),
 	CUSTOM(122, "uname", sys_uname),
+	CUSTOM(393, "semget", sys_semget),
+	CUSTOM(394, "semctl", sys_semctl),
+	CUSTOM(420, "semtimedop_time64", sys_semtimedop_time64),
 	CUSTOM(55, "fcntl", sys_fcntl),
 	CUSTOM(221, "fcntl64", sys_fcntl),
 	CUSTOM(243, "set_thread_area", sys_set_thread_area),
@@ -2261,7 +2582,6 @@ static const struct sys32_entry g_table[EMU_SYSCALL32_MAX] = {
 	UNSUPPORTED(101, "ioperm"),
 	UNSUPPORTED(110, "iopl"),
 	UNSUPPORTED(115, "swapoff"),
-	UNSUPPORTED(117, "ipc"),
 	UNSUPPORTED(119, "sigreturn"),
 	UNSUPPORTED(120, "clone"),
 	UNSUPPORTED(123, "modify_ldt"),

@@ -17,8 +17,15 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <CoreUI/CUINamedVectorImage.h>
 
-@interface CUINamedVectorPDFImage : NSObject
+// A PDF rendition of an image set.
+@interface CUINamedVectorPDFImage : CUINamedVectorImage {
+    CGPDFDocumentRef _pdfDocument;
+}
+
+- (CGPDFDocumentRef)pdfDocument;
+// Darling: the PDF file.
+- (NSData *)_pdfData;
 
 @end

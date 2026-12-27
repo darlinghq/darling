@@ -41,6 +41,7 @@
  */
 
 #import <UIKit/UIColor.h>
+#import <objc/runtime.h>
 #import <Foundation/NSException.h>
 #import <UIKit/UIGraphicsContext.h>
 
@@ -139,6 +140,28 @@
 - (id)copyWithZone:(NSZone *)zone
 {
 	return self;
+}
+
+/* Two plain colors are equal when they have the same components in the same
+ * (gray or RGB) space; dynamic, pattern and other subclassed colors are equal
+ * only to themselves. */
+- (BOOL)isEqual:(id)other
+{
+	if (other == self)
+		return YES;
+	if (object_getClass(self) != [UIColor class] || object_getClass(other) != [UIColor class])
+		return NO;
+	UIColor *color = other;
+	return _isGray == color->_isGray && _red == color->_red && _green == color->_green && _blue == color->_blue
+	       && _alpha == color->_alpha;
+}
+
+- (NSUInteger)hash
+{
+	if (object_getClass(self) != [UIColor class])
+		return [super hash];
+	return (NSUInteger)(_red * 255) << 24 ^ (NSUInteger)(_green * 255) << 16 ^ (NSUInteger)(_blue * 255) << 8
+	       ^ (NSUInteger)(_alpha * 255) ^ (_isGray ? 0x5a5a : 0);
 }
 
 + (UIColor *)blackColor { return [self colorWithWhite:0 alpha:1]; }

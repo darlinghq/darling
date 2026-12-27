@@ -40,4 +40,11 @@ void UIRectFill(CGRect rect);
 void UIRectFillUsingBlendMode(CGRect rect, CGBlendMode blendMode);
 #ifdef __cplusplus
 }
+FOUNDATION_EXPORT void UIRectFrame(CGRect rect);
+FOUNDATION_EXPORT void UIRectFrameUsingBlendMode(CGRect rect, CGBlendMode blendMode);
+FOUNDATION_EXPORT void UIRectClip(CGRect rect);
+FOUNDATION_EXPORT void UIGraphicsSetPDFContextURLForRect(NSURL *url, CGRect rect);
+FOUNDATION_EXPORT void UIGraphicsAddPDFContextDestinationAtPoint(NSString *name, CGPoint point);
+FOUNDATION_EXPORT void UIGraphicsSetPDFContextDestinationForRect(NSString *name, CGRect rect);
+
 #endif

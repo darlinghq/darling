@@ -4,6 +4,7 @@
    Darling's own code (GetKeys' bit packing, StillDown's queue test, KeyTranslate's KCHR walk) is not under test here. */
 #include <signal.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "events_mock.h"
@@ -14,8 +15,14 @@
 #define SYSEVTMASK_AT 0x144u
 #define MOUSELOC_AT 0x82Cu
 #define TICKS_OFFSET_AT 0xFF04u
+#define MBARHEIGHT_AT 0xBAAu
 
-static void reset(void) { memset(&ev, 0, sizeof ev); }
+/* HIToolbox's, which classic_events.c calls as a program hides and shows the menu bar */
+static int menu_bar_hidden_calls, menu_bar_shown_calls;
+void HideMenuBar(void) { menu_bar_hidden_calls++; }
+void ShowMenuBar(void) { menu_bar_shown_calls++; }
+
+static void reset(void) { memset(&ev, 0, sizeof ev); classic_events_forget_pass(); }
 
 /* The mocks ran in exactly this order (the polling pass first, then Darling). */
 static int ran(unsigned n, ...)
@@ -105,6 +112,7 @@ int main(void)
 	CHECK("PostEvent before classic_events_init aborts", pre_init_aborts(3));
 	CHECK("GetOSEvent before classic_events_init aborts", pre_init_aborts(4));
 	CHECK("OSEventAvail before classic_events_init aborts", pre_init_aborts(5));
+	classic_put16(lowmem(MBARHEIGHT_AT), 20);  /* as the launcher leaves it */
 	CHECK("init binds the globals", classic_events_init(arena + LOWMEM_AT, &err) == CLASSIC_OK);
 	set_mask(0x00AE);  /* what classic_lowmem_init stores: check_lowmem.c */
 
@@ -163,6 +171,30 @@ int main(void)
 	thread_call(&t);
 	run_trap(&t, 0xA972);
 	CHECK("GetMouse into a low-memory global goes to the block", ev.mouse_dest == lowmem(MOUSELOC_AT));
+
+	/* The pass is made at most once a tick (GUESS C159), whichever polling call asks: a second call at once asks Darling
+	   alone, and one after a tick has passed makes the pass again */
+	reset();
+	(void)pascal0(0xA975, 4);
+	(void)pascal0(0xA974, 2);
+	(void)pascal0(0xA973, 2);
+	(void)pascal0(0xA975, 4);
+	CHECK("polling calls within a tick: one pass, then Darling for each",
+		ran(5, EV_POLL, EV_TICKCOUNT, EV_BUTTON, EV_STILLDOWN, EV_TICKCOUNT));
+	{
+		struct timespec tick = { 0, 20 * 1000 * 1000 };
+
+		nanosleep(&tick, NULL);
+	}
+	ev.n = 0;
+	(void)pascal0(0xA974, 2);
+	CHECK("a polling call after a tick makes the pass again", ran(2, EV_POLL, EV_BUTTON));
+	ev.n = 0;
+	(void)pascal0(0xA9B4, 0);
+	CHECK("SystemTask in the same tick asks for no second pass", ev.n == 0);
+	classic_events_forget_pass();
+	(void)pascal0(0xA9B4, 0);
+	CHECK("SystemTask after classic_events_forget_pass makes the pass", ran(1, EV_POLL));
 
 	/* Desk Manager */
 	reset();
@@ -322,6 +354,19 @@ int main(void)
 		ran(1, EV_KEYTRANSLATE) && ev.kt_data == gm(0x70000) && ev.kt_code == 0x0E0E && ev.kt_state == gm(0x71000));
 	CHECK("KeyTranslate: the long result is in the slot, 10 bytes of arguments popped",
 		classic_get32(gm(cg_a(&t.r, 7))) == 0x00AB0065u && cg_a(&t.r, 7) == STACK_TOP - 4);
+
+	/* MBarHeight: a program hides the menu bar by writing 0 there and shows it again with the bar's height */
+	classic_events_refresh_keymap();
+	CHECK("MBarHeight 20: the menu bar is left as it is", menu_bar_hidden_calls == 0 && menu_bar_shown_calls == 0);
+	classic_put16(lowmem(MBARHEIGHT_AT), 0);
+	ClassicButton();
+	CHECK("MBarHeight 0 hides the menu bar when the program asks for events", menu_bar_hidden_calls == 1 && menu_bar_shown_calls == 0);
+	ClassicButton();
+	classic_events_refresh_keymap();
+	CHECK("MBarHeight still 0: hidden once", menu_bar_hidden_calls == 1);
+	classic_put16(lowmem(MBARHEIGHT_AT), 20);
+	classic_events_refresh_keymap();
+	CHECK("MBarHeight given back shows the menu bar", menu_bar_hidden_calls == 1 && menu_bar_shown_calls == 1);
 
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures ? 1 : 0;

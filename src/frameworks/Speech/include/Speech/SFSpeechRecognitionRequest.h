@@ -19,6 +19,20 @@
 
 #include <Foundation/Foundation.h>
 
-@interface SFSpeechRecognitionRequest : NSObject
+@interface SFSpeechRecognitionRequest : NSObject {
+    NSInteger _taskHint;
+    BOOL _shouldReportPartialResults;
+    NSArray<NSString *> *_contextualStrings;
+    NSString *_interactionIdentifier;
+    BOOL _requiresOnDeviceRecognition;
+    BOOL _addsPunctuation;
+}
+
+@property (nonatomic) NSInteger taskHint;
+@property (nonatomic) BOOL shouldReportPartialResults;
+@property (nonatomic, copy) NSArray<NSString *> *contextualStrings;
+@property (nonatomic, copy) NSString *interactionIdentifier;
+@property (nonatomic) BOOL requiresOnDeviceRecognition;
+@property (nonatomic) BOOL addsPunctuation;
 
 @end

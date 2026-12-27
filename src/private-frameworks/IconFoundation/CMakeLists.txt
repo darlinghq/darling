@@ -3,7 +3,7 @@
 
 add_framework(IconFoundation
 	FAT PRIVATE VERSION A CURRENT_VERSION
-	SOURCES IFIconSpecification.m IFImage.m IFImageBag.m
+	SOURCES IFIconSpecification.m IFImage.m IFImageBag.m IFSymbolStubs.m
 	DEPENDENCIES system objc Foundation CoreGraphics ImageIO
 )
 target_compile_options(IconFoundation PRIVATE -fobjc-arc)

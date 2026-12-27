@@ -20,6 +20,14 @@ extension _UIKitNumericRawRepresentable {
         return Self(rawValue: lhs.rawValue - rhs)!
     }
 
+    public static func + (lhs: RawValue, rhs: Self) -> Self {
+        return Self(rawValue: lhs + rhs.rawValue)!
+    }
+
+    public static func - (lhs: Self, rhs: Self) -> RawValue {
+        return lhs.rawValue - rhs.rawValue
+    }
+
     public static func += (lhs: inout Self, rhs: RawValue) {
         lhs = lhs + rhs
     }

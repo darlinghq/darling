@@ -88,9 +88,11 @@ struct Play
 	uint8_t maceState[2][128] = {};
 };
 
-std::mutex g_lock;
-std::condition_variable g_finished;
-std::map<SndChannelPtr, std::shared_ptr<Play>> g_plays;
+// Never destroyed: sound channels are still disposed of by atexit() handlers and termination routines, which may run after
+// the destructors of this library's statics.
+std::mutex& g_lock = *new std::mutex;
+std::condition_variable& g_finished = *new std::condition_variable;
+std::map<SndChannelPtr, std::shared_ptr<Play>>& g_plays = *new std::map<SndChannelPtr, std::shared_ptr<Play>>;
 
 std::shared_ptr<Play> findPlay(SndChannelPtr chan)
 {
@@ -222,11 +224,14 @@ OSErr openResource(Source* s, short resNum)
 	HLock(handle);
 	SoundComponentData info;
 	unsigned long frames = 0, offset = 0;
+	bool nativeSamples = false;
 	OSErr error = ParseSndHeader((SndListHandle) handle, &info, &frames, &offset);
 	if (error == noErr)
 	{
 		const size_t size = GetHandleSize(handle);
 		s->resource.assign((const uint8_t*) *handle, (const uint8_t*) *handle + size);
+		// the samples of an extended sound header are in the byte order of the processor (see SoundHeaders.cpp), whatever ParseSndHeader calls them
+		nativeSamples = offset >= 64 && offset <= size && s->resource[offset - 64 + 20] == extSH;
 	}
 	HSetState(handle, state);
 	if (error != noErr)
@@ -240,6 +245,12 @@ OSErr openResource(Source* s, short resNum)
 		s->format = 'twos';
 	else if (s->format == 0)
 		s->format = info.sampleSize == 8 ? (OSType) 'raw ' : (OSType) 'twos';
+#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+	if (nativeSamples && info.sampleSize == 16)
+		s->format = 'sowt';
+#else
+	(void) nativeSamples;
+#endif
 	s->channels = info.numChannels;
 	s->bits = info.sampleSize;
 	s->rate = info.sampleRate;
@@ -254,7 +265,7 @@ OSErr openResource(Source* s, short resNum)
 }
 
 // Reads the next piece of the sound and converts it to the samples of an extended sound header (8-bit offset binary or 16-bit
-// big-endian, interleaved). `out` holds only the frames that belong to the selection. False at the end of the sound.
+// in the byte order of the processor, interleaved). `out` holds only the frames that belong to the selection. False at the end of the sound.
 bool nextChunk(Play& play, std::vector<uint8_t>& own, std::vector<uint8_t>& out, unsigned* outBits)
 {
 	const Source& s = play.source;
@@ -316,8 +327,9 @@ bool nextChunk(Play& play, std::vector<uint8_t>& own, std::vector<uint8_t>& out,
 			else
 			{
 				const bool little = s.format == 'sowt';
-				samples[2 * i] = little ? p[width - 1] : p[0];
-				samples[2 * i + 1] = little ? p[width - 2] : p[1];
+				const uint8_t high = little ? p[width - 1] : p[0], low = little ? p[width - 2] : p[1];
+				const uint16_t sample = (uint16_t) (high << 8 | low);
+				memcpy(&samples[2 * i], &sample, sizeof(sample));
 			}
 		}
 	}

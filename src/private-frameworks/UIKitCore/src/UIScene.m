@@ -17,6 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 #import "UIKitPrivate.h"
+#import <objc/runtime.h>
 
 /* The notification names are the symbol names: the documentation types them
  * as NSNotificationName and gives no other value. */
@@ -34,10 +35,17 @@ NSNotificationName const UISceneDidEnterBackgroundNotification = @"UISceneDidEnt
 	return [super init];
 }
 
-- (NSSet *)URLContexts { return [NSSet set]; }
+- (void)_setURLContexts:(NSSet *)contexts userActivities:(NSSet *)activities
+{
+	objc_setAssociatedObject(self, @selector(URLContexts), contexts, OBJC_ASSOCIATION_COPY_NONATOMIC);
+	objc_setAssociatedObject(self, @selector(userActivities), activities, OBJC_ASSOCIATION_COPY_NONATOMIC);
+}
+
+- (NSSet *)URLContexts { return objc_getAssociatedObject(self, @selector(URLContexts)) ?: [NSSet set]; }
 - (NSString *)sourceApplication { return nil; }
 - (NSString *)handoffUserActivityType { return nil; }
-- (NSSet *)userActivities { return [NSSet set]; }
+- (NSSet *)userActivities { return objc_getAssociatedObject(self, @selector(userActivities)) ?: [NSSet set]; }
+- (UIApplicationShortcutItem *)shortcutItem { return nil; }
 
 @end
 
@@ -126,6 +134,14 @@ NSNotificationName const UISceneDidEnterBackgroundNotification = @"UISceneDidEnt
 {
 	NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
 	id<UISceneDelegate> delegate = _delegate;
+	/* A scene leaves the foreground before it is detached; there are no
+	 * calls for the detaching itself. */
+	if (target == UISceneActivationStateUnattached) {
+		if (_activationState != UISceneActivationStateUnattached)
+			[self _setActivationState:UISceneActivationStateBackground];
+		_activationState = UISceneActivationStateUnattached;
+		return;
+	}
 	while (_activationState != target) {
 		switch (_activationState) {
 		case UISceneActivationStateUnattached:
@@ -155,8 +171,6 @@ NSNotificationName const UISceneDidEnterBackgroundNotification = @"UISceneDidEnt
 			_activationState = UISceneActivationStateForegroundInactive;
 			break;
 		}
-		if (target == UISceneActivationStateUnattached)
-			break;
 	}
 }
 

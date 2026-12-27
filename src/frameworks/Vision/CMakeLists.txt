@@ -61,6 +61,7 @@ add_framework(Vision
         src/VNTranslationalImageRegistrationRequest.m
         src/VNSequenceRequestHandler.m
         src/VNImageRequestHandler.m
+        src/VNDetectContoursRequest.m
         src/VNCalculateImageAestheticsScoresRequest.m
         src/VNImageAestheticsScoresObservation.m
         src/VNGenerateForegroundInstanceMaskRequest.m
@@ -320,6 +321,7 @@ add_framework(Vision
         src/VNFaceLandmarkDetectorRevision2.m
         src/VNTrackRectangleRequest.m
         src/VNTrackObjectRequest.m
+        src/VNTrackLegacyFaceCoreObjectRequest.m
         src/VNCreateFaceprintRequestConfiguration.m
         src/VNCreateFaceprintRequest.m
         src/VNTracker.m

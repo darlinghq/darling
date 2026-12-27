@@ -120,6 +120,27 @@ OSStatus SetThemeBackground(ThemeBrush inBrush, SInt16 inDepth, Boolean inIsColo
 	return noErr;
 }
 
+// The background of an embedding element (a tab pane, a placard, a window header, a secondary group box) for what is drawn inside
+// it (Appearance Manager Reference, ApplyThemeBackground). In this theme those elements have the color of the dialog behind them
+// (HIThemeApplyBackground), active or inactive by the state; only the textured kind has a color of its own, the light gray of
+// HIThemeDrawBackground. An unknown kind is a paramErr.
+OSStatus ApplyThemeBackground(ThemeBackgroundKind inKind, const Rect *bounds, ThemeDrawState inState, SInt16 inDepth, Boolean inColorDev)
+{
+	if (inKind < kThemeBackgroundTabPane || inKind > kThemeBackgroundMetal || bounds == NULL)
+		return paramErr;
+	Boolean active = inState != kThemeStateInactive && inState != kThemeStateUnavailableInactive;
+	if (inKind == kThemeBackgroundMetal)
+	{
+		CGFloat gray[4] = { active ? 0.80 : 0.90, active ? 0.80 : 0.90, active ? 0.80 : 0.90, 1 };
+		RGBColor color = toRGBColor(gray, inDepth, inColorDev);
+		Pattern white;
+		BackPat(GetQDGlobalsWhite(&white));
+		RGBBackColor(&color);
+		return noErr;
+	}
+	return SetThemeBackground(active ? kThemeBrushDialogBackgroundActive : kThemeBrushDialogBackgroundInactive, inDepth, inColorDev);
+}
+
 OSStatus SetThemePen(ThemeBrush inBrush, SInt16 inDepth, Boolean inIsColorDevice)
 {
 	RGBColor color;

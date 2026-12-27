@@ -22,7 +22,20 @@
 - (BOOL)hasText { return [[_editor string] length] > 0; }
 - (void)insertText:(NSString *)text { [_editor insertText:text]; }
 - (void)deleteBackward { [_editor deleteBackward]; }
-- (void)_performTextCommand:(NSString *)command { [_editor performCommand:command]; }
+
+/* Escape ends editing; the paging keys move a view's text, not its caret. */
+- (void)_performTextCommand:(NSString *)command
+{
+	/* QUIRK: Escape ends editing of a field.  Not documented.  Evidence:
+	 * black-box observation on macOS 26.7.3 (tier 2).  Test: tests/src/uikit_input_text.m */
+	if ([command isEqualToString:@"cancelOperation:"]) {
+		[self resignFirstResponder];
+		return;
+	}
+	if ([self _scrollTextByCommand:command])
+		return;
+	[_editor performCommand:command];
+}
 
 static NSUInteger indexOf(UITextPosition *position)
 {
@@ -121,7 +134,98 @@ static NSUInteger indexOf(UITextPosition *position)
 
 - (NSArray<UITextSelectionRect *> *)selectionRectsForRange:(UITextRange *)range
 {
-	return @[];
+	CGPoint origin = [self _textOrigin];
+	NSArray<NSValue *> *rects = [_editor rectsForRange:[(_UITextRange *)range range]];
+	NSMutableArray<UITextSelectionRect *> *result = [NSMutableArray array];
+	for (NSUInteger i = 0; i < [rects count]; i++)
+		[result addObject:[_UITextSelectionRect
+			rectWithRect:CGRectOffset(NSRectToCGRect([rects[i] rectValue]), origin.x, origin.y)
+			       start:i == 0 end:i + 1 == [rects count]]];
+	return result;
+}
+
+- (id<UITextInputTokenizer>)tokenizer
+{
+	if (_tokenizer == nil)
+		_tokenizer = [[UITextInputStringTokenizer alloc] initWithTextInput:(id)self];
+	return _tokenizer;
+}
+
+- (UITextPosition *)positionWithinRange:(UITextRange *)range farthestInDirection:(UITextLayoutDirection)direction
+{
+	return direction == UITextLayoutDirectionLeft || direction == UITextLayoutDirectionUp ? [range start] : [range end];
+}
+
+- (UITextRange *)characterRangeByExtendingPosition:(UITextPosition *)position inDirection:(UITextLayoutDirection)direction
+{
+	NSRange line = NSMakeRange(indexOf(position), 0);
+	NSString *string = [_editor string];
+	if (direction == UITextLayoutDirectionLeft || direction == UITextLayoutDirectionUp) {
+		if (line.location == 0)
+			return nil;
+		return [_UITextRange rangeWithRange:[string rangeOfComposedCharacterSequenceAtIndex:line.location - 1]];
+	}
+	if (line.location >= [string length])
+		return nil;
+	return [_UITextRange rangeWithRange:[string rangeOfComposedCharacterSequenceAtIndex:line.location]];
+}
+
+/* The direction is the paragraph style's, as set on the text. */
+- (NSWritingDirection)baseWritingDirectionForPosition:(UITextPosition *)position
+					   inDirection:(UITextStorageDirection)direction
+{
+	NSParagraphStyle *style = [_editor attributesAtIndex:indexOf(position)][NSParagraphStyleAttributeName];
+	return style != nil ? [style baseWritingDirection] : NSWritingDirectionNatural;
+}
+
+- (void)setBaseWritingDirection:(NSWritingDirection)writingDirection forRange:(UITextRange *)range
+{
+	NSString *string = [_editor string];
+	NSRange paragraphs = [string paragraphRangeForRange:[(_UITextRange *)range range]];
+	NSMutableParagraphStyle *style = [[[_editor attributesAtIndex:paragraphs.location]
+		objectForKey:NSParagraphStyleAttributeName] mutableCopy] ?: [[NSMutableParagraphStyle alloc] init];
+	[style setBaseWritingDirection:writingDirection];
+	[_editor addAttribute:NSParagraphStyleAttributeName value:style range:paragraphs];
+	[self setNeedsDisplay];
+}
+
+- (UIView *)textInputView { return (UIView *)self; }
+
+#pragma mark - Standard edit actions
+
+- (void)copy:(id)sender { [_editor performCommand:@"copy:"]; }
+- (void)cut:(id)sender { [_editor performCommand:@"cut:"]; }
+- (void)paste:(id)sender { [_editor performCommand:@"paste:"]; }
+- (void)delete:(id)sender { if ([_editor selectedRange].length > 0) [_editor deleteBackward]; }
+- (void)selectAll:(id)sender { [_editor performCommand:@"selectAll:"]; }
+- (void)undo:(id)sender { [_editor performCommand:@"undo:"]; }
+- (void)redo:(id)sender { [_editor performCommand:@"redo:"]; }
+
+- (void)select:(id)sender
+{
+	UITextPosition *here = [_UITextPosition positionWithIndex:[_editor selectedRange].location];
+	UITextRange *word = [[self tokenizer] rangeEnclosingPosition:here withGranularity:UITextGranularityWord
+							 inDirection:UITextStorageDirectionForward];
+	if (word != nil)
+		[self setSelectedTextRange:word];
+}
+
+/* The insertion point is a cursor view placed over the text. */
+- (void)_updateCursor
+{
+	NSRange selected = [_editor selectedRange];
+	BOOL show = [self _showsCursor] && selected.length == 0;
+	if (!show) {
+		[_cursor setHidden:YES];
+		return;
+	}
+	if (_cursor == nil) {
+		_cursor = [[UIStandardTextCursorView alloc] initWithFrame:CGRectZero];
+		[self addSubview:_cursor];
+	}
+	CGPoint origin = [self _textOrigin];
+	[_cursor setFrame:CGRectOffset([_editor caretRectForIndex:selected.location], origin.x, origin.y)];
+	[_cursor setHidden:NO];
 }
 
 - (UITextPosition *)closestPositionToPoint:(CGPoint)point

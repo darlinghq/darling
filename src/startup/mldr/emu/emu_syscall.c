@@ -17,6 +17,7 @@
 #include <string.h>
 #include <sys/epoll.h>
 #include <sys/ioctl.h>
+#include <sys/ipc.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
@@ -73,6 +74,18 @@ struct __attribute__((packed)) x86_64_epoll_event {
 };
 
 _Static_assert(sizeof(struct x86_64_epoll_event) == 12, "x86_64 epoll_event must be 12 bytes");
+
+// What semctl(IPC_STAT) fills in: x86_64 has an unused word after each of the two times, arm64 does not.
+struct arm64_semid_ds {
+	uint8_t sem_perm[48];
+	uint64_t sem_otime, sem_ctime, sem_nsems, unused[2];
+};
+struct x86_64_semid_ds {
+	uint8_t sem_perm[48];
+	uint64_t sem_otime, unused1, sem_ctime, unused2, sem_nsems, unused[2];
+};
+_Static_assert(sizeof(struct arm64_semid_ds) == 88, "arm64 semid64_ds must be 88 bytes");
+_Static_assert(sizeof(struct x86_64_semid_ds) == 104, "x86_64 semid64_ds must be 104 bytes");
 
 static __thread uint64_t t_current_gs_base = 0;
 
@@ -296,7 +309,8 @@ static int map_x86_64_nr_to_arm64(uint64_t x86_nr)
 		case 60:  return 93;
 		case 61:  return 260;
 		case 62:  return 129;
-		case 63:  return 160;
+		case 64:  return 190;
+		case 65:  return 193;
 		case 72:  return 25;
 		case 73:  return 32;
 		case 74:  return 82;
@@ -314,6 +328,7 @@ static int map_x86_64_nr_to_arm64(uint64_t x86_nr)
 		case 98:  return 165;
 		case 99:  return 179;
 		case 102: return 174;
+		case 103: return 116;
 		case 104: return 176;
 		case 105: return 146;
 		case 106: return 144;
@@ -335,6 +350,7 @@ static int map_x86_64_nr_to_arm64(uint64_t x86_nr)
 		case 129: return 138;
 		case 130: return 133;
 		case 131: return 132;
+		case 135: return 92;
 		case 137: return 43;
 		case 138: return 44;
 		case 140: return 141;
@@ -342,8 +358,13 @@ static int map_x86_64_nr_to_arm64(uint64_t x86_nr)
 		case 149: return 228;
 		case 150: return 229;
 		case 157: return 167;
+		case 159: return 171;
 		case 160: return 164;
+		case 161: return 51;
 		case 162: return 81;
+		case 166: return 39;
+		case 170: return 161;
+		case 171: return 162;
 		case 186: return 178;
 		case 188: return 5;
 		case 189: return 6;
@@ -363,12 +384,15 @@ static int map_x86_64_nr_to_arm64(uint64_t x86_nr)
 		case 204: return 123;
 		case 217: return 61;
 		case 218: return 96;
+		case 221: return 223;
 		case 228: return 113;
 		case 229: return 114;
 		case 230: return 115;
 		case 231: return 94;
 		case 234: return 131;
 		case 247: return 95;
+		case 254: return 27;
+		case 255: return 28;
 		case 257: return 56;
 		case 258: return 34;
 		case 259: return 33;
@@ -385,22 +409,36 @@ static int map_x86_64_nr_to_arm64(uint64_t x86_nr)
 		case 273: return 99;
 		case 274: return 100;
 		case 280: return 88;
+		case 283: return 85;
+		case 285: return 47;
+		case 286: return 86;
+		case 287: return 87;
 		case 288: return 242;
 		case 290: return 19;
 		case 291: return 20;
 		case 292: return 24;
 		case 293: return 59;
+		case 294: return 26;
 		case 295: return 69;
 		case 296: return 70;
 		case 297: return 240;
+		case 301: return 263;
 		case 302: return 261;
+		case 306: return 267;
+		case 309: return 168;
+		case 310: return 270;
+		case 311: return 271;
 		case 316: return 276;
 		case 318: return 278;
 		case 319: return 279;
+		case 325: return 284;
 		case 326: return 285;
 		case 332: return 291;
 		case 424: return 424;
 		case 434: return 434;
+		case 439: return 439;
+		case 449: return 449;
+		case 462: return 462;
 		default:  return -1;
 	}
 }
@@ -1517,6 +1555,55 @@ static long dispatch_syscall(struct emu_x86_64_state* state)
 				if (a2 == F_GETFL && ret >= 0)
 					ret = open_flags_host_to_x86(ret);
 			}
+			break;
+		case 63: { // uname: the guest is an x86_64 program, so it is told so (`uname -m` comes from here)
+			struct utsname host_name;
+			ret = raw_host_syscall(160, (long)(uintptr_t)&host_name, 0, 0, 0, 0, 0);
+			if (ret == 0) {
+				memset(host_name.machine, 0, sizeof(host_name.machine));
+				strcpy(host_name.machine, "x86_64");
+				ret = emu_copy_to_guest((void*)(uintptr_t)a1, &host_name, sizeof(host_name));
+			}
+			break;
+		}
+		case 66: { // semctl(semid, semnum, cmd, arg)
+			if ((int)a3 != IPC_STAT) {
+				ret = guest_host_syscall(191, a1, a2, a3, a4, 0, 0);
+				break;
+			}
+			struct arm64_semid_ds host_ds;
+			ret = guest_host_syscall(191, a1, a2, a3, (long)(uintptr_t)&host_ds, 0, 0);
+			if (ret == 0) {
+				struct x86_64_semid_ds guest_ds = { .sem_otime = host_ds.sem_otime,
+					.sem_ctime = host_ds.sem_ctime, .sem_nsems = host_ds.sem_nsems };
+				memcpy(guest_ds.sem_perm, host_ds.sem_perm, sizeof(guest_ds.sem_perm));
+				ret = emu_copy_to_guest((void*)(uintptr_t)a4, &guest_ds, sizeof(guest_ds));
+			}
+			break;
+		}
+		case 111: // getpgrp -> getpgid(0)
+			ret = raw_host_syscall(155, 0, 0, 0, 0, 0, 0);
+			break;
+		case 253: // inotify_init -> inotify_init1(0)
+			ret = raw_host_syscall(26, 0, 0, 0, 0, 0, 0);
+			break;
+		case 284: // eventfd(count) -> eventfd2(count, 0)
+			ret = raw_host_syscall(19, a1, 0, 0, 0, 0, 0);
+			break;
+		case 289: { // signalfd4(fd, mask, sigsetsize, flags)
+			uint64_t mask;
+			ret = a3 == sizeof(mask) ? emu_copy_from_guest(&mask, (const void*)(uintptr_t)a2, sizeof(mask)) : -EINVAL;
+			if (ret != 0)
+				break;
+			mask &= ~EMU_BACKEND_SIGNALS;
+			ret = raw_host_syscall(74, a1, (long)(uintptr_t)&mask, sizeof(mask), a4, 0, 0);
+			break;
+		}
+		case 300: // fanotify_init: the second argument holds open flags
+			ret = raw_host_syscall(262, a1, open_flags_x86_to_host(a2), 0, 0, 0, 0);
+			break;
+		case 304: // open_by_handle_at
+			ret = guest_host_syscall(265, a1, a2, open_flags_x86_to_host(a3), 0, 0, 0);
 			break;
 		case 85: // creat -> openat(AT_FDCWD, path, O_CREAT|O_WRONLY|O_TRUNC, mode)
 			ret = guest_host_syscall(56, AT_FDCWD, a1, O_CREAT | O_WRONLY | O_TRUNC, a2, 0, 0);

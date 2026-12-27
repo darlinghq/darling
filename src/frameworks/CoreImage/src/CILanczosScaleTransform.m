@@ -24,8 +24,8 @@
 @implementation CILanczosScaleTransform
 
 - (void) setDefaults {
-    [self setValue: @1.0 forKey: kCIInputScaleKey];
-    [self setValue: @1.0 forKey: kCIInputAspectRatioKey];
+    [self setValue: [NSNumber numberWithDouble: 1.0] forKey: kCIInputScaleKey];
+    [self setValue: [NSNumber numberWithDouble: 1.0] forKey: kCIInputAspectRatioKey];
 }
 
 - (CIImage *) outputImage {

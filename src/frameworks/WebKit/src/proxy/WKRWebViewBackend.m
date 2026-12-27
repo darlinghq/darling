@@ -1,0 +1,822 @@
+/*
+ This file is part of Darling.
+
+ Copyright (C) 2026 Lubos Dolezel
+
+ Darling is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ Darling is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#import "WKRWebViewBackend.h"
+
+#if !__LP64__ && !defined(__ppc__)
+
+#import "WKRClient.h"
+#import "WKRWebViewValue.h"
+#import <WebKit/WKError.h>
+#import <WebKit/WKFrameInfo.h>
+#import <WebKit/WKNavigationAction.h>
+#import <WebKit/WKNavigationResponse.h>
+#import <WebKit/WKPreferences.h>
+#import <WebKit/WKUserScript.h>
+#import <WebKit/WKWindowFeatures.h>
+
+// The public classes of these objects declare nothing in this slice; the delegates get subclasses
+// that answer the documented properties.
+
+@interface WKRFrameInfo : WKFrameInfo {
+@public
+    BOOL mainFrame;
+    NSURLRequest *request;
+}
+@end
+
+@implementation WKRFrameInfo
+- (BOOL)isMainFrame { return mainFrame; }
+- (NSURLRequest *)request { return request; }
+- (void)dealloc
+{
+    [request release];
+    [super dealloc];
+}
+@end
+
+static WKRFrameInfo *frameInfo(BOOL mainFrame, NSString *URLString)
+{
+    WKRFrameInfo *info = [[[WKRFrameInfo alloc] init] autorelease];
+    NSURL *URL = URLString ? [NSURL URLWithString:URLString] : nil;
+    info->mainFrame = mainFrame;
+    info->request = URL ? [[NSURLRequest alloc] initWithURL:URL] : nil;
+    return info;
+}
+
+@interface WKRNavigationAction : WKNavigationAction {
+@public
+    NSURLRequest *request;
+    WKRFrameInfo *sourceFrame;
+    WKRFrameInfo *targetFrame;
+    NSInteger navigationType;
+    NSUInteger modifierFlags;
+    NSInteger buttonNumber;
+}
+@end
+
+@implementation WKRNavigationAction
+- (NSURLRequest *)request { return request; }
+- (WKFrameInfo *)sourceFrame { return sourceFrame; }
+- (WKFrameInfo *)targetFrame { return targetFrame; }
+- (NSInteger)navigationType { return navigationType; }
+- (NSUInteger)modifierFlags { return modifierFlags; }
+- (NSInteger)buttonNumber { return buttonNumber; }
+- (void)dealloc
+{
+    [request release];
+    [sourceFrame release];
+    [targetFrame release];
+    [super dealloc];
+}
+@end
+
+@interface WKRNavigationResponse : WKNavigationResponse {
+@public
+    NSURLResponse *response;
+    BOOL forMainFrame;
+    BOOL canShowMIMEType;
+}
+@end
+
+@implementation WKRNavigationResponse
+- (NSURLResponse *)response { return response; }
+- (BOOL)isForMainFrame { return forMainFrame; }
+- (BOOL)canShowMIMEType { return canShowMIMEType; }
+- (void)dealloc
+{
+    [response release];
+    [super dealloc];
+}
+@end
+
+@interface WKRWindowFeatures : WKWindowFeatures {
+@public
+    NSNumber *x, *y, *width, *height;
+}
+@end
+
+@implementation WKRWindowFeatures
+- (NSNumber *)x { return x; }
+- (NSNumber *)y { return y; }
+- (NSNumber *)width { return width; }
+- (NSNumber *)height { return height; }
+- (void)dealloc
+{
+    [x release];
+    [y release];
+    [width release];
+    [height release];
+    [super dealloc];
+}
+@end
+
+static WKRNavigationAction *readNavigationAction(WKRReader *r)
+{
+    WKRNavigationAction *action = [[[WKRNavigationAction alloc] init] autorelease];
+    NSString *URLString = WKRReadString(r);
+    NSString *method = WKRReadString(r);
+    int32_t type = WKRReadI32(r);
+    uint32_t modifiers = WKRReadU32(r);
+    int32_t button = WKRReadI32(r);
+    uint32_t sourceMain = WKRReadU32(r);
+    uint32_t hasTarget = WKRReadU32(r);
+    uint32_t targetMain = WKRReadU32(r);
+    NSDictionary *headers = WKRReadHeaderFields(r);
+    NSURL *URL = URLString ? [NSURL URLWithString:URLString] : nil;
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:URL];
+    if (method != nil) {
+        [request setHTTPMethod:method];
+    }
+    [request setAllHTTPHeaderFields:headers];
+    action->request = [request copy];
+    action->navigationType = type;
+    action->modifierFlags = modifiers;
+    action->buttonNumber = button;
+    action->sourceFrame = [frameInfo(sourceMain != 0, nil) retain];
+    action->targetFrame = hasTarget ? [frameInfo(targetMain != 0, nil) retain] : nil;
+    return action;
+}
+
+@interface NSObject (WKRBackendAccess)
+// implemented by the 32-bit WKWebView
+- (id)_wkr_backend;
+@end
+
+@interface WKRWebViewBackend (Messages)
+- (BOOL)handleModernMessage:(WKRMessage *)message;
+- (void)sendConfiguration;
+@end
+
+@interface WKRRemoteView (WKRPrivateMethods)
+- (uint32_t)_ensureRemoteView;
+- (uint32_t)_nextNavigationID;
+- (double)_backingScale;
+@end
+
+// What WKWebView needs of a remote view beyond loading URLs; a category, to reach the view ID.
+@interface WKRRemoteView (WKRWebView)
+- (uint32_t)wkr_viewID;
+// Takes a view ID for a view the runner creates itself (a window the page opens).
+- (uint32_t)wkr_adoptViewID;
+@end
+
+@implementation WKRRemoteView (WKRWebView)
+
+- (uint32_t)wkr_viewID
+{
+    return _viewID;
+}
+
+- (uint32_t)wkr_adoptViewID
+{
+    if (_viewID != 0 || WKRClientCurrentChannel() == NULL) {
+        return 0;
+    }
+    _viewID = WKRClientRegisterView(self);
+    return _viewID;
+}
+
+@end
+
+@interface WKRWebViewRemoteView : WKRRemoteView {
+@public
+    WKRWebViewBackend *backend;   // not retained: it owns us
+}
+@end
+
+@implementation WKRWebViewRemoteView
+
+// Every view the runner creates is configured before anything else is asked of it.
+- (uint32_t)_ensureRemoteView
+{
+    BOOL created = ([self wkr_viewID] == 0);
+    uint32_t viewID = [super _ensureRemoteView];
+    if (created && viewID != 0) {
+        [backend sendConfiguration];
+    }
+    return viewID;
+}
+
+- (void)handleMessage:(WKRMessage *)message
+{
+    if (![backend handleModernMessage:message]) {
+        [super handleMessage:message];
+    }
+}
+
+@end
+
+// the request of a navigation that the view did not ask for
+static NSURLRequest *noRequest;   // always nil
+
+@implementation WKRWebViewBackend
+
++ (BOOL)isAvailable
+{
+    return [WKRRemoteView isAvailable];
+}
+
+- (id)initWithClient:(id <WKWebViewBackendClient>)client configuration:(WKWebViewConfiguration *)configuration
+{
+    self = [super init];
+    if (self != nil) {
+        _client = (id <WKWebViewRemoteBackendClient>)client;
+        _view = (NSView *)client;
+        _configuration = [configuration retain];
+        _navigations = [[NSMutableDictionary alloc] init];
+        _evaluations = [[NSMutableDictionary alloc] init];
+        _questions = [[NSMutableSet alloc] init];
+        _remote = [[WKRWebViewRemoteView alloc] initWithHostView:_view owner:self kind:WKR_VIEW_KIND_MODERN
+                                                       frameName:nil groupName:nil];
+        _remote->backend = self;
+        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(userContentDidChange:)
+                                                     name:WKRUserContentControllerDidChangeNotification object:nil];
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    [self invalidate];
+    [_configuration release];
+    [_navigations release];
+    [_pageNavigation release];
+    [_evaluations release];
+    [_questions release];
+    [super dealloc];
+}
+
+- (void)invalidate
+{
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [NSObject cancelPreviousPerformRequestsWithTarget:self];
+    _client = nil;
+    _view = nil;
+    if (_remote != nil) {
+        _remote->backend = nil;
+        [_remote invalidate];
+        [_remote release];
+        _remote = nil;
+    }
+}
+
+- (WKRChannel *)channel
+{
+    return [_remote wkr_viewID] != 0 ? WKRClientCurrentChannel() : NULL;
+}
+
+#pragma mark - Configuration
+
+- (void)sendConfiguration
+{
+    WKRChannel *channel = [self channel];
+    WKRWriter w;
+    WKPreferences *preferences = [_configuration preferences];
+    WKUserContentController *controller = [_configuration userContentController];
+    NSArray *scripts = [controller userScripts];
+    NSArray *names = [[controller scriptMessageHandlers] allKeys];
+    NSUInteger i, count;
+
+    if (channel == NULL || _view == nil) {
+        return;
+    }
+    WKRChannelBeginMessage(channel, &w, [_remote wkr_viewID], 0);
+    WKRWriteU32(&w, [preferences javaScriptEnabled] ? 1 : 0);
+    WKRWriteU32(&w, [preferences javaScriptCanOpenWindowsAutomatically] ? 1 : 0);
+    WKRWriteF64(&w, (double)[preferences minimumFontSize]);
+    WKRWriteString(&w, [(id)_view customUserAgent]);
+    WKRWriteF64(&w, (double)[(id)_view pageZoom]);
+    count = [scripts count];
+    WKRWriteU32(&w, (uint32_t)count);
+    for (i = 0; i < count; i++) {
+        WKUserScript *script = [scripts objectAtIndex:i];
+        WKRWriteString(&w, [script source]);
+        WKRWriteU32(&w, (uint32_t)[script injectionTime]);
+        WKRWriteU32(&w, [script isForMainFrameOnly] ? 1 : 0);
+    }
+    count = [names count];
+    WKRWriteU32(&w, (uint32_t)count);
+    for (i = 0; i < count; i++) {
+        WKRWriteString(&w, [names objectAtIndex:i]);
+    }
+    WKRChannelSend(channel, WKR_MSG_MODERN_CONFIGURE, &w, MACH_PORT_NULL, 0);
+}
+
+- (void)configurationDidChange
+{
+    [self sendConfiguration];
+}
+
+- (void)userContentDidChange:(NSNotification *)notification
+{
+    if ([notification object] == [_configuration userContentController]) {
+        [self sendConfiguration];
+    }
+}
+
+#pragma mark - Display
+
+- (void)drawRect:(NSRect)rect
+{
+    [_remote drawRect:rect];
+}
+
+- (void)hostViewGeometryDidChange
+{
+    [_remote hostViewGeometryDidChange];
+}
+
+#pragma mark - Loading
+
+- (void)_failToStart:(WKNavigation *)navigation
+{
+    NSURL *URL = [[navigation request] URL];
+    NSMutableDictionary *userInfo = [NSMutableDictionary dictionaryWithObject:@"Could not connect to the server."
+                                                                       forKey:NSLocalizedDescriptionKey];
+    NSError *error;
+    if (URL != nil) {
+        [userInfo setObject:URL forKey:NSURLErrorFailingURLErrorKey];
+        [userInfo setObject:[URL absoluteString] forKey:NSURLErrorFailingURLStringErrorKey];
+    }
+    error = [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorCannotConnectToHost userInfo:userInfo];
+    [[self retain] autorelease];
+    [_client backendDidStartProvisionalNavigation:navigation];
+    [_client backendDidFailProvisionalNavigation:navigation error:error];
+    [_client backendDidChangeURL:nil loading:NO];
+}
+
+// LOAD_REQUEST with the whole request.
+- (uint32_t)_sendRequest:(NSURLRequest *)request
+{
+    WKRWriter w;
+    WKRChannel *channel;
+    uint32_t navigationID, viewID;
+    NSData *body = [request HTTPBody];
+
+    viewID = [_remote _ensureRemoteView];
+    channel = [self channel];
+    if (viewID == 0 || channel == NULL) {
+        return 0;
+    }
+    navigationID = [_remote _nextNavigationID];
+    WKRChannelBeginMessage(channel, &w, viewID, 0);
+    WKRWriteU32(&w, navigationID);
+    WKRWriteString(&w, [[request URL] absoluteString]);
+    WKRWriteString(&w, [request HTTPMethod]);
+    if (body != nil) {
+        WKRWriteBytes(&w, [body length] ? [body bytes] : "", (uint32_t)[body length]);
+    } else {
+        WKRWriteNullBytes(&w);
+    }
+    WKRWriteHeaderFields(&w, [request allHTTPHeaderFields]);
+    WKRWriteU32(&w, (uint32_t)[request cachePolicy]);
+    WKRWriteF64(&w, (double)[request timeoutInterval]);
+    return WKRChannelSend(channel, WKR_MSG_LOAD_REQUEST, &w, MACH_PORT_NULL, 0) == 0 ? navigationID : 0;
+}
+
+- (uint32_t)_sendFileURL:(NSURL *)URL readAccessURL:(NSURL *)readAccessURL
+{
+    WKRWriter w;
+    WKRChannel *channel;
+    uint32_t navigationID, viewID;
+
+    viewID = [_remote _ensureRemoteView];
+    channel = [self channel];
+    if (viewID == 0 || channel == NULL) {
+        return 0;
+    }
+    navigationID = [_remote _nextNavigationID];
+    WKRChannelBeginMessage(channel, &w, viewID, 0);
+    WKRWriteU32(&w, navigationID);
+    WKRWriteString(&w, [URL absoluteString]);
+    WKRWriteString(&w, [readAccessURL absoluteString]);
+    return WKRChannelSend(channel, WKR_MSG_MODERN_LOAD_FILE, &w, MACH_PORT_NULL, 0) == 0 ? navigationID : 0;
+}
+
+- (void)startNavigation:(WKNavigation *)navigation
+{
+    uint32_t navigationID;
+    // preferences have no change notification: send what they are now
+    [self sendConfiguration];
+    if ([navigation wkr_steps] != 0) {
+        navigationID = [_remote goBy:[navigation wkr_steps]];
+    } else if ([navigation wkr_reload] != 0) {
+        navigationID = [_remote reloadFromOrigin:([navigation wkr_reload] == 2)];
+    } else if ([navigation contentData] != nil) {
+        navigationID = [_remote loadData:[navigation contentData] MIMEType:[navigation contentMIMEType]
+                            encodingName:[navigation contentEncodingName] baseURL:[[navigation request] URL]];
+    } else if ([navigation wkr_readAccessURL] != nil) {
+        navigationID = [self _sendFileURL:[[navigation request] URL] readAccessURL:[navigation wkr_readAccessURL]];
+    } else {
+        navigationID = [self _sendRequest:[navigation request]];
+    }
+    if (navigationID == 0) {
+        [self performSelector:@selector(_failToStart:) withObject:navigation afterDelay:0];
+        return;
+    }
+    [_navigations setObject:navigation forKey:[NSNumber numberWithUnsignedInt:navigationID]];
+}
+
+- (void)stopLoading
+{
+    [_remote stopLoading];
+}
+
+- (WKNavigation *)_historyNavigation:(int)steps
+{
+    WKNavigation *navigation;
+    if (steps < 0 ? ![(id)_view canGoBack] : ![(id)_view canGoForward]) {
+        return nil;
+    }
+    navigation = [[[WKNavigation alloc] initWithRequest:noRequest] autorelease];
+    [navigation setWkr_steps:steps];
+    return navigation;
+}
+
+- (WKNavigation *)goBack
+{
+    return [self _historyNavigation:-1];
+}
+
+- (WKNavigation *)goForward
+{
+    return [self _historyNavigation:1];
+}
+
+- (WKNavigation *)reload
+{
+    WKNavigation *navigation;
+    if ([(id)_view URL] == nil) {
+        return nil;
+    }
+    navigation = [[[WKNavigation alloc] initWithRequest:noRequest] autorelease];
+    [navigation setWkr_reload:1];
+    return navigation;
+}
+
+#pragma mark - Script
+
+- (void)evaluateJavaScript:(NSString *)script completionHandler:(void (^)(id, NSError *))completionHandler
+{
+    WKRWriter w;
+    WKRChannel *channel;
+    uint32_t viewID, requestID;
+    int sent = 0;
+    id handler = [[completionHandler copy] autorelease];
+
+    viewID = [_remote _ensureRemoteView];
+    channel = [self channel];
+    if (++_nextRequestID == 0) {
+        _nextRequestID = 1;
+    }
+    requestID = _nextRequestID;
+    if (handler != nil) {
+        [_evaluations setObject:handler forKey:[NSNumber numberWithUnsignedInt:requestID]];
+    }
+    if (viewID != 0 && channel != NULL) {
+        WKRChannelBeginMessage(channel, &w, viewID, 0);
+        WKRWriteU32(&w, requestID);
+        WKRWriteString(&w, script);
+        sent = (WKRChannelSend(channel, WKR_MSG_MODERN_EVALUATE, &w, MACH_PORT_NULL, 0) == 0);
+    }
+    if (!sent) {
+        [self performSelector:@selector(_failEvaluation:) withObject:[NSNumber numberWithUnsignedInt:requestID] afterDelay:0];
+    }
+}
+
+- (void)_finishEvaluation:(NSNumber *)key result:(id)result error:(NSError *)error
+{
+    void (^handler)(id, NSError *) = [[[_evaluations objectForKey:key] retain] autorelease];
+    if (handler != nil) {
+        [_evaluations removeObjectForKey:key];
+        handler(result, error);
+    }
+}
+
+- (void)_failEvaluation:(NSNumber *)key
+{
+    [[self retain] autorelease];
+    [self _finishEvaluation:key result:nil
+                      error:[NSError errorWithDomain:WKErrorDomain code:WKErrorWebContentProcessTerminated userInfo:nil]];
+}
+
+#pragma mark - Questions
+
+- (void)answerPolicyQuestion:(uint32_t)question allow:(BOOL)allow
+{
+    WKRWriter w;
+    WKRChannel *channel = [self channel];
+    NSNumber *key = [NSNumber numberWithUnsignedInt:question];
+    // answered twice, or asked by a runner that is gone
+    if (channel == NULL || ![_questions containsObject:key]) {
+        return;
+    }
+    [_questions removeObject:key];
+    WKRChannelBeginMessage(channel, &w, [_remote wkr_viewID], 0);
+    WKRWriteU32(&w, question);
+    WKRWriteU32(&w, allow ? 1 : 0);
+    WKRChannelSend(channel, WKR_MSG_MODERN_POLICY_DECISION, &w, MACH_PORT_NULL, 0);
+}
+
+- (void)answerPanelQuestion:(uint32_t)question ok:(BOOL)ok text:(NSString *)text
+{
+    WKRWriter w;
+    WKRChannel *channel = [self channel];
+    NSNumber *key = [NSNumber numberWithUnsignedInt:question];
+    if (channel == NULL || ![_questions containsObject:key]) {
+        return;
+    }
+    [_questions removeObject:key];
+    WKRChannelBeginMessage(channel, &w, [_remote wkr_viewID], 0);
+    WKRWriteU32(&w, question);
+    WKRWriteU32(&w, ok ? 1 : 0);
+    WKRWriteString(&w, text);
+    WKRChannelSend(channel, WKR_MSG_MODERN_PANEL_RESULT, &w, MACH_PORT_NULL, 0);
+}
+
+- (void)_createView:(WKRMessage *)message
+{
+    WKRReader *r = &message->body;
+    WKRNavigationAction *action = readNavigationAction(r);
+    WKRWindowFeatures *features = [[[WKRWindowFeatures alloc] init] autorelease];
+    NSNumber *values[4];
+    WKRChannel *channel;
+    WKRWebViewBackend *child = nil;
+    NSView *childView = nil;
+    uint32_t viewID = 0;
+    NSSize size = NSZeroSize;
+    double scale = 1.0;
+    WKRWriter w;
+    int i;
+
+    for (i = 0; i < 4; i++) {
+        uint32_t present = WKRReadU32(r);
+        double value = WKRReadF64(r);
+        values[i] = present ? [NSNumber numberWithDouble:value] : nil;
+    }
+    features->x = [values[0] retain];
+    features->y = [values[1] retain];
+    features->width = [values[2] retain];
+    features->height = [values[3] retain];
+
+    if (!r->failed) {
+        childView = (NSView *)[_client backendCreateWebViewForNavigationAction:action windowFeatures:features];
+    }
+    if (childView != nil && [childView respondsToSelector:@selector(_wkr_backend)]) {
+        id candidate = [(id)childView _wkr_backend];
+        if ([candidate isKindOfClass:[WKRWebViewBackend class]]) {
+            child = candidate;
+        }
+    }
+    if (child != nil) {
+        viewID = [child->_remote wkr_adoptViewID];
+        size = [childView bounds].size;
+        scale = [child->_remote _backingScale];
+    }
+    // the delegate may have run a nested loop in which the runner died
+    channel = WKRClientCurrentChannel();
+    if (channel == NULL) {
+        return;
+    }
+    WKRChannelBeginReply(channel, &w, message, r->failed ? WKR_STATUS_BAD_MESSAGE : WKR_STATUS_OK);
+    WKRWriteU32(&w, viewID);
+    WKRWriteF64(&w, (double)size.width);
+    WKRWriteF64(&w, (double)size.height);
+    WKRWriteF64(&w, scale);
+    WKRChannelSend(channel, WKR_MSG_REPLY, &w, MACH_PORT_NULL, 0);
+    if (viewID != 0) {
+        // queued behind the reply: handled once the runner has made the view
+        [child sendConfiguration];
+    }
+}
+
+#pragma mark - Messages
+
+- (WKNavigation *)_navigationForID:(uint32_t)navigationID
+{
+    if (navigationID != 0) {
+        return [_navigations objectForKey:[NSNumber numberWithUnsignedInt:navigationID]];
+    }
+    if (_pageNavigation == nil) {
+        _pageNavigation = [[WKNavigation alloc] initWithRequest:noRequest];
+    }
+    return _pageNavigation;
+}
+
+- (void)_endNavigation:(uint32_t)navigationID
+{
+    if (navigationID != 0) {
+        [_navigations removeObjectForKey:[NSNumber numberWithUnsignedInt:navigationID]];
+    } else {
+        [_pageNavigation release];
+        _pageNavigation = nil;
+    }
+}
+
+- (BOOL)handleModernMessage:(WKRMessage *)message
+{
+    WKRReader *r = &message->body;
+    [[self retain] autorelease];
+    switch (message->msgID) {
+    case WKR_MSG_PROGRESS: {
+        double progress = WKRReadF64(r);
+        if (!r->failed) {
+            [_client backendDidChangeEstimatedProgress:progress];
+        }
+        return YES;
+    }
+    case WKR_MSG_MODERN_STATE: {
+        NSString *URLString = WKRReadString(r);
+        uint32_t loading = WKRReadU32(r);
+        if (!r->failed) {
+            [_client backendDidChangeURL:(URLString ? [NSURL URLWithString:URLString] : nil) loading:(loading != 0)];
+        }
+        return YES;
+    }
+    case WKR_MSG_MODERN_DID_REDIRECT: {
+        uint32_t navigationID = WKRReadU32(r);
+        if (!r->failed) {
+            [_client backendDidReceiveServerRedirectForNavigation:[self _navigationForID:navigationID]];
+        }
+        return YES;
+    }
+    case WKR_MSG_MODERN_EVALUATE_RESULT: {
+        uint32_t requestID = WKRReadU32(r);
+        uint32_t ok = WKRReadU32(r);
+        id result = nil;
+        NSError *error = nil;
+        if (ok) {
+            result = WKRReadValue(r);
+        } else {
+            NSString *domain = WKRReadString(r);
+            int64_t code = WKRReadI64(r);
+            NSString *description = WKRReadString(r);
+            error = [NSError errorWithDomain:(domain ? domain : WKErrorDomain) code:(NSInteger)code
+                                    userInfo:(description ? [NSDictionary dictionaryWithObject:description
+                                                                                        forKey:NSLocalizedDescriptionKey] : nil)];
+        }
+        if (!r->failed) {
+            [self _finishEvaluation:[NSNumber numberWithUnsignedInt:requestID] result:result error:error];
+        }
+        return YES;
+    }
+    case WKR_MSG_MODERN_POLICY_ACTION: {
+        uint32_t question = WKRReadU32(r);
+        WKRNavigationAction *action = readNavigationAction(r);
+        if (!r->failed) {
+            [_questions addObject:[NSNumber numberWithUnsignedInt:question]];
+            [_client backendDecidePolicyForNavigationAction:action question:question];
+        }
+        return YES;
+    }
+    case WKR_MSG_MODERN_POLICY_RESPONSE: {
+        uint32_t question = WKRReadU32(r);
+        NSString *URLString = WKRReadString(r);
+        NSString *MIMEType = WKRReadString(r);
+        int64_t length = WKRReadI64(r);
+        int32_t status = WKRReadI32(r);
+        uint32_t mainFrame = WKRReadU32(r);
+        uint32_t canShow = WKRReadU32(r);
+        NSDictionary *headers = WKRReadHeaderFields(r);
+        NSURL *URL = URLString ? [NSURL URLWithString:URLString] : nil;
+        WKRNavigationResponse *response = [[[WKRNavigationResponse alloc] init] autorelease];
+        if (r->failed) {
+            return YES;
+        }
+        if (status != 0) {
+            response->response = [[NSHTTPURLResponse alloc] initWithURL:URL statusCode:status HTTPVersion:@"HTTP/1.1"
+                                                           headerFields:headers];
+        } else {
+            response->response = [[NSURLResponse alloc] initWithURL:URL MIMEType:MIMEType
+                                              expectedContentLength:(NSInteger)length textEncodingName:nil];
+        }
+        response->forMainFrame = (mainFrame != 0);
+        response->canShowMIMEType = (canShow != 0);
+        [_questions addObject:[NSNumber numberWithUnsignedInt:question]];
+        [_client backendDecidePolicyForNavigationResponse:response canShowMIMEType:(canShow != 0) question:question];
+        return YES;
+    }
+    case WKR_MSG_MODERN_PANEL: {
+        uint32_t question = WKRReadU32(r);
+        uint32_t kind = WKRReadU32(r);
+        NSString *text = WKRReadString(r);
+        NSString *defaultText = WKRReadString(r);
+        NSString *frameURL = WKRReadString(r);
+        uint32_t mainFrame = WKRReadU32(r);
+        if (!r->failed) {
+            [_questions addObject:[NSNumber numberWithUnsignedInt:question]];
+            [_client backendRunPanel:kind message:(text ? text : @"") defaultText:defaultText
+                               frame:frameInfo(mainFrame != 0, frameURL) question:question];
+        }
+        return YES;
+    }
+    case WKR_MSG_MODERN_SCRIPT_MESSAGE: {
+        NSString *name = WKRReadString(r);
+        id body = WKRReadValue(r);
+        NSString *frameURL = WKRReadString(r);
+        uint32_t mainFrame = WKRReadU32(r);
+        if (!r->failed && name != nil && body != nil) {
+            [_client backendDidReceiveScriptMessageBody:body name:name frameInfo:frameInfo(mainFrame != 0, frameURL)];
+        }
+        return YES;
+    }
+    case WKR_MSG_MODERN_CREATE_VIEW:
+        [self _createView:message];
+        return YES;
+    case WKR_MSG_MODERN_DID_CLOSE:
+        [_client backendDidClose];
+        return YES;
+    case WKR_MSG_MODERN_PROCESS_GONE:
+        [_questions removeAllObjects];
+        [_client backendWebContentProcessDidTerminate];
+        return YES;
+    default:
+        return NO;
+    }
+}
+
+#pragma mark - WKRRemoteViewOwner
+
+- (void)remoteView:(WKRRemoteView *)view didStartProvisionalNavigation:(uint32_t)navigationID URL:(NSString *)URL
+{
+    if (navigationID == 0) {
+        [self _endNavigation:0];
+    }
+    [_client backendDidStartProvisionalNavigation:[self _navigationForID:navigationID]];
+}
+
+- (void)remoteView:(WKRRemoteView *)view didCommitNavigation:(uint32_t)navigationID URL:(NSString *)URL MIMEType:(NSString *)MIMEType
+{
+    [_client backendDidCommitNavigation:[self _navigationForID:navigationID]
+                                    URL:(URL ? [NSURL URLWithString:URL] : nil)];
+}
+
+- (void)remoteView:(WKRRemoteView *)view didFinishNavigation:(uint32_t)navigationID
+{
+    WKNavigation *navigation = [[[self _navigationForID:navigationID] retain] autorelease];
+    [[self retain] autorelease];
+    [self _endNavigation:navigationID];
+    [_client backendDidFinishNavigation:navigation];
+}
+
+- (void)remoteView:(WKRRemoteView *)view didFailNavigation:(uint32_t)navigationID error:(NSError *)error provisional:(BOOL)provisional
+{
+    WKNavigation *navigation = [[[self _navigationForID:navigationID] retain] autorelease];
+    [[self retain] autorelease];
+    [self _endNavigation:navigationID];
+    if (provisional) {
+        [_client backendDidFailProvisionalNavigation:navigation error:error];
+    } else {
+        [_client backendDidFailNavigation:navigation error:error];
+    }
+}
+
+- (void)remoteView:(WKRRemoteView *)view didReceiveTitle:(NSString *)title
+{
+    [_client backendDidChangeTitle:title];
+}
+
+- (void)remoteView:(WKRRemoteView *)view canGoBack:(BOOL)canGoBack canGoForward:(BOOL)canGoForward
+{
+    [_client backendDidChangeCanGoBack:canGoBack canGoForward:canGoForward];
+}
+
+// The runner died: pending evaluations fail, questions are moot, and the delegate learns that the
+// content process ended.
+- (void)remoteViewDidDisconnect:(WKRRemoteView *)view
+{
+    NSArray *keys = [_evaluations allKeys];
+    NSUInteger i, count = [keys count];
+    [[self retain] autorelease];
+    [_questions removeAllObjects];
+    [_navigations removeAllObjects];
+    [self _endNavigation:0];
+    for (i = 0; i < count; i++) {
+        [self _failEvaluation:[keys objectAtIndex:i]];
+    }
+    [_client backendDidChangeURL:[(id)_view URL] loading:NO];
+    [_client backendDidChangeEstimatedProgress:0];
+    [_client backendDidChangeCanGoBack:NO canGoForward:NO];
+    [_client backendWebContentProcessDidTerminate];
+}
+
+@end
+
+#endif

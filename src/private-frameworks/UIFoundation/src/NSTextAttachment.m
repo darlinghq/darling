@@ -251,7 +251,7 @@ static NSMutableDictionary *attachmentClasses;
                     proposedLineFragment: (CGRect) proposedLineFragment
                                 position: (CGPoint) position
 {
-    if (!CGRectIsEmpty(UIF_EXTRA_NSTextAttachment(self)->_bounds))
+    if (!CGRectEqualToRect(UIF_EXTRA_NSTextAttachment(self)->_bounds, CGRectZero))
         return UIF_EXTRA_NSTextAttachment(self)->_bounds;
     NSImage *image = [self imageForBounds: UIF_EXTRA_NSTextAttachment(self)->_bounds
                                attributes: attributes

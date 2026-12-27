@@ -34,6 +34,9 @@
 #include <stdint.h>
 #endif
 
+#define USER_TIMEBASE_NONE   0
+#define USER_TIMEBASE_SPEC   1
+
 /*
  * Bit definitions for _cpu_capabilities:
  */

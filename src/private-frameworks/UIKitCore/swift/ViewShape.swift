@@ -59,6 +59,18 @@ private final class CornerState {
     }
 }
 
+// Private in UIKit. Its members are those that applications use.
+public struct _UICornerMaskingConfiguration {
+    fileprivate let corners: UICornerConfiguration
+
+    public static var capsule: _UICornerMaskingConfiguration { return .init(corners: .capsule()) }
+
+    public static func fixed(_ radius: CGFloat) -> _UICornerMaskingConfiguration {
+        return .init(corners: .corners(radius: .fixed(Double(radius))))
+    }
+}
+
+private var cornerMaskingKey: UInt8 = 0
 private var cornerStateKey: UInt8 = 0
 
 extension UIView {
@@ -79,6 +91,15 @@ extension UIView {
             }
             objc_setAssociatedObject(self, &cornerStateKey, state, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
             state.apply(to: layer)
+        }
+    }
+
+    public var cornerMaskingConfiguration: _UICornerMaskingConfiguration? {
+        get { return _associated(&cornerMaskingKey, _UICornerMaskingConfiguration.self) }
+        set {
+            guard newValue != nil || cornerMaskingConfiguration != nil else { return }
+            _associate(&cornerMaskingKey, newValue)
+            cornerConfiguration = newValue?.corners ?? .corners(radius: 0)
         }
     }
 

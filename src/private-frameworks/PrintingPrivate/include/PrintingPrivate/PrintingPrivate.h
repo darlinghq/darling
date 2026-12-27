@@ -20,6 +20,28 @@
 #ifndef _PrintingPrivate_H_
 #define _PrintingPrivate_H_
 
-/* Intentionally empty: see src/PrintingPrivate.c. */
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+void *PMCreatePKPrinterInfoControllerPrivate(void *printer);
+void *PMCreatePrinterInfoControllerPrivate(void *printer);
+int32_t PMRemovePMPrinter(void *printer);
+
+#ifdef __cplusplus
+}
+#endif
+
+#ifdef __OBJC__
+#import <AppKit/AppKit.h>
+
+@interface PKQueueCreationController : NSWindowController
+@end
+
+@interface PMXPCSupport : NSObject
+@end
+#endif
 
 #endif

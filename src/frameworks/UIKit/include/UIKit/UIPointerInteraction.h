@@ -39,9 +39,9 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 @interface UIPointerRegion : NSObject <NSCopying>
-+ (instancetype)regionWithRect:(CGRect)rect identifier:(nullable id<NSObject>)identifier;
++ (instancetype)regionWithRect:(CGRect)rect identifier:(nullable id<NSObject>)identifier NS_REFINED_FOR_SWIFT;
 @property (nonatomic, readonly) CGRect rect;
-@property (nullable, nonatomic, readonly) id<NSObject> identifier;
+@property (nullable, nonatomic, readonly) id<NSObject> identifier NS_REFINED_FOR_SWIFT;
 @end
 
 @interface UIPointerRegionRequest : NSObject

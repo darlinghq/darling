@@ -1,0 +1,5 @@
+framework module Accessibility [system] {
+  umbrella header "Accessibility.h"
+  export *
+  module * { export * }
+}

@@ -201,10 +201,10 @@ OSStatus AudioHardwareCreateAggregateDevice(CFDictionaryRef, AudioObjectID* outD
 OSStatus AudioHardwareDestroyAggregateDevice(AudioObjectID inDeviceID);
 
 typedef OSStatus (*AudioDeviceIOProc)(AudioObjectID inObjectID,
-		const AudioTimeStamp* inNow, const AudioBufferList* inInputData,
-		const AudioTimeStamp* inInputTime,
-		AudioBufferList* outOutputData, const AudioTimeStamp* inOutputTime,
-		void* inClientData);
+		const AudioTimeStamp* _Nonnull inNow, const AudioBufferList* _Nonnull inInputData,
+		const AudioTimeStamp* _Nonnull inInputTime,
+		AudioBufferList* _Nonnull outOutputData, const AudioTimeStamp* _Nonnull inOutputTime,
+		void* _Nullable inClientData);
 
 typedef AudioDeviceIOProc AudioDeviceIOProcID;
 
@@ -215,9 +215,9 @@ OSStatus AudioDeviceAddIOProc(AudioDeviceID inDevice, AudioDeviceIOProc inProc, 
 
 #ifdef __BLOCKS__
 
-typedef void (^AudioDeviceIOBlock)(const AudioTimeStamp* inNow, const AudioBufferList* inInputData,
-		const AudioTimeStamp* inInputTime,
-		AudioBufferList* outOutputData, const AudioTimeStamp* inOutputTime);
+typedef void (^AudioDeviceIOBlock)(const AudioTimeStamp* _Nonnull inNow, const AudioBufferList* _Nonnull inInputData,
+		const AudioTimeStamp* _Nonnull inInputTime,
+		AudioBufferList* _Nonnull outOutputData, const AudioTimeStamp* _Nonnull inOutputTime);
 
 OSStatus AudioDeviceCreateIOProcIDWithBlock(AudioDeviceIOProcID* outIOProcID,
 		AudioObjectID inDevice, dispatch_queue_t inDispatchQueue,
@@ -254,6 +254,10 @@ OSStatus AudioDeviceTranslateTime(AudioObjectID inDevice, const AudioTimeStamp* 
 
 OSStatus AudioDeviceGetNearestStartTime(AudioObjectID inDevice,
 		AudioTimeStamp* ioRequestedStartTime, UInt32 inFlags);
+
+// Cross-process output ducking is not supported; invalid device IDs fail with kAudioHardwareBadDeviceError.
+OSStatus AudioDeviceDuck(AudioDeviceID inDevice, Float32 inDuckedLevel,
+		const AudioTimeStamp* inStartTime, Float32 inRampDuration);
 
 OSStatus AudioHardwareGetProperty(AudioHardwarePropertyID inPropId, UInt32* ioPropertyDataSize, void* outPropertyData);
 OSStatus AudioHardwareGetPropertyInfo(AudioHardwarePropertyID inPropertyID, UInt32* outSize, Boolean* outWritable);

@@ -29,8 +29,15 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)_traitsMayHaveChanged;
 @end
 
+@interface UIWindowScene (DarlingTraits)
+/* Tells those who registered for the scene's traits, then its windows. */
+- (void)_traitsMayHaveChanged;
+@end
+
 /* Applies the recorded UIAppearance customisations to a view that entered a window. */
 FOUNDATION_EXPORT void _UIKitApplyAppearance(UIView *view) __attribute__((visibility("hidden")));
+/* A bar calls this for each item before it makes the item's view. */
+FOUNDATION_EXPORT void _UIKitApplyBarItemAppearance(UIBarItem *item, UIView *bar) __attribute__((visibility("hidden")));
 /* The traits of the system, without any override. */
 FOUNDATION_EXPORT UITraitCollection *_UIKitSystemTraits(void) __attribute__((visibility("hidden")));
 FOUNDATION_EXPORT void _UIKitSystemTraitsDidChange(void) __attribute__((visibility("hidden")));

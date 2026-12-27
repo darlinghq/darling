@@ -9,7 +9,7 @@
 #define _ATSUNICODE_H_
 
 #include <MacTypes.h>
-#include <CarbonCore/MacErrors.h>  /* kATSU...Err */
+#include <CoreServices/CoreServices.h>  /* kATSU...Err */
 #include <CoreGraphics/CGAffineTransform.h>
 
 #ifdef __cplusplus
@@ -28,6 +28,7 @@ typedef UInt32 UniCharArrayOffset;
 typedef const UniChar *ConstUniCharArrayPtr;
 typedef FourCharCode ATSUFontVariationAxis;
 typedef Fixed ATSUFontVariationValue;
+typedef UInt16 ATSUFontFallbackMethod;
 typedef UInt32 FontNameCode;
 typedef UInt32 FontPlatformCode;
 typedef UInt32 FontScriptCode;
@@ -54,6 +55,13 @@ struct ATSTrapezoid {
 	FixedPoint lowerLeft;
 };
 typedef struct ATSTrapezoid ATSTrapezoid;
+
+enum {
+	kATSUDefaultFontFallbacks = 0,
+	kATSULastResortOnlyFallback = 1,
+	kATSUSequentialFallbacksPreferred = 2,
+	kATSUSequentialFallbacksExclusive = 3,
+};
 
 enum {
 	// the tags of line and layout controls
@@ -219,6 +227,9 @@ OSStatus ATSUGetLineControl(ATSUTextLayout iTextLayout, UniCharArrayOffset iLine
 OSStatus ATSUCopyLineControls(ATSUTextLayout iSourceTextLayout, UniCharArrayOffset iSourceLineStart,
 		ATSUTextLayout iDestTextLayout, UniCharArrayOffset iDestLineStart);
 OSStatus ATSUSetTransientFontMatching(ATSUTextLayout iTextLayout, Boolean iTransientFontMatching);
+OSStatus ATSUSetFontFallbacks(ItemCount iFontFallbacksCount, const ATSUFontID iFontIDs[], ATSUFontFallbackMethod iFontFallbackMethod);
+OSStatus ATSUGetFontFallbacks(ItemCount iMaxFontFallbacksCount, ATSUFontID oFontIDs[], ATSUFontFallbackMethod *oFontFallbackMethod,
+		ItemCount *oActualFallbacksCount);
 OSStatus ATSUMatchFontsToText(ATSUTextLayout iTextLayout, UniCharArrayOffset iTextStart, UniCharCount iTextLength,
 		ATSUFontID *oFontID, UniCharArrayOffset *oChangedOffset, UniCharCount *oChangedLength);
 

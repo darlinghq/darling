@@ -23,6 +23,8 @@ add_framework(ImageIO
 
     SOURCES
 	    src/CGImageDestination.m
+	    src/CGImageMetadata.c
+	    src/CGImageMetadataXMP.m
 	    src/CGImageProperties.m
 	    src/CGImageSource.m
 	    src/ImageIOASTC.m
@@ -77,4 +79,19 @@ if (DARLING_PPC)
 	add_dependencies(ImageIO_ppc imageio_ppc_mirror_target coregraphics_ppc_mirror_target onyx2d_ppc_mirror_target
 		cf_ppc_mirror foundation_ppc_mirror_target)
 	darling_ppc_merge(ImageIO ImageIO)
+endif ()
+
+if (ENABLE_TESTS)
+	set(DARLING_TEST_RUNNER "darling;exec" CACHE STRING
+		"Command list used to execute Darwin regression programs")
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif ()
+		set(test imageio_metadata_xmp_${arch})
+		add_darling_executable(${test} ARCHS ${arch} SOURCES ${CMAKE_SOURCE_DIR}/tests/src/imageio_metadata_xmp.m)
+		target_link_libraries(${test} objc Foundation CoreFoundation ImageIO)
+		add_test(NAME ${test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${test}>)
+		set_tests_properties(${test} PROPERTIES TIMEOUT 90)
+	endforeach ()
 endif ()

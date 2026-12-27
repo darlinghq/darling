@@ -3,6 +3,7 @@
    which names, which classes, what is mapped and protected, and the bytes written. What the code does when it
    runs is checked on the PowerPC interpreter (run_fixture.c, scenario setjmp). `check_stdclib --dump` prints the
    words of the code page for check_stdclib_asm.sh. */
+#include <ctype.h>
 #include <stdlib.h>
 
 #include "cfm_resolve.h"
@@ -139,12 +140,36 @@ static void test_names(void)
 		== CFM_STDCLIB_NONE && cfm_stdclib_kind("__C_phas") == CFM_STDCLIB_NONE && cfm_stdclib_kind("") == CFM_STDCLIB_NONE);
 }
 
+/* The classification the macros of a C program of the era compile to (GUESS S9): one bit per ISO C 7.4.1 class */
+static void test_ctype(void)
+{
+	int c, ok = 1;
+
+	for (c = 0; c < 256; c++) {
+		uint8_t b = cfm_stdclib_ctype(c);
+		int ascii = c < 128;
+
+		ok &= !!(b & CFM_CTYPE_UPPER) == (ascii && isupper(c)) && !!(b & CFM_CTYPE_LOWER) == (ascii && islower(c))
+			&& !!(b & CFM_CTYPE_DIGIT) == (ascii && isdigit(c)) && !!(b & CFM_CTYPE_SPACE) == (ascii && isspace(c))
+			&& !!(b & CFM_CTYPE_PUNCT) == (ascii && ispunct(c)) && !!(b & CFM_CTYPE_CNTRL) == (ascii && iscntrl(c))
+			&& !!(b & CFM_CTYPE_XDIGIT) == (ascii && isxdigit(c)) && !!(b & CFM_CTYPE_BLANK) == (c == ' ');
+	}
+	CHECK("each character of the C locale has the bits of its classes, and 128 to 255 none", ok);
+	CHECK("EOF has no class", cfm_stdclib_ctype(-1) == 0);
+	CHECK("space is a space and blank, tab a space and control, A upper and hex digit, 7 digit and hex digit, ! punctuation",
+		cfm_stdclib_ctype(' ') == (CFM_CTYPE_SPACE | CFM_CTYPE_BLANK) && cfm_stdclib_ctype('\t') == (CFM_CTYPE_SPACE | CFM_CTYPE_CNTRL)
+		&& cfm_stdclib_ctype('A') == (CFM_CTYPE_UPPER | CFM_CTYPE_XDIGIT) && cfm_stdclib_ctype('7') == (CFM_CTYPE_DIGIT | CFM_CTYPE_XDIGIT)
+		&& cfm_stdclib_ctype('!') == CFM_CTYPE_PUNCT);
+	CHECK("the bit values (GUESS S9)", CFM_CTYPE_UPPER == 1 && CFM_CTYPE_LOWER == 2 && CFM_CTYPE_DIGIT == 4 && CFM_CTYPE_SPACE == 8
+		&& CFM_CTYPE_PUNCT == 0x10 && CFM_CTYPE_CNTRL == 0x20 && CFM_CTYPE_BLANK == 0x40 && CFM_CTYPE_XDIGIT == 0x80);
+}
+
 static void test_install(void)
 {
 	struct rig g;
-	uint32_t sj = 0, lj = 0, ph = 0, tg = 0, vec, ie = 0, es = 0, nb = 0;
+	uint32_t sj = 0, lj = 0, ph = 0, tg = 0, vec, ie = 0, es = 0, nb = 0, ct = 0, table;
 	unsigned i;
-	int zero = 1;
+	int zero = 1, table_ok = 1;
 
 	rig_init(&g);
 	CHECK("__setjmp (class 2) is found", find_sym(&g, "StdCLib", "__setjmp", PEF_SYMBOL_TVECT, 0, &sj) == 1);
@@ -177,9 +202,19 @@ static void test_install(void)
 		&& ie >= tg + 3840 && es >= ie + 4 && nb >= es + 4 && nb + 1024 <= g.f.address[1] + g.f.length[1]);
 	CHECK("a name asked for twice is at the same place", find_sym(&g, "StdCLib", "__C_phase", PEF_SYMBOL_DATA, 0, &vec) == 1 && vec == ph);
 	CHECK("all four were served by one install", g.f.maps == 2 && g.f.protects == 1 && g.r.miss.reason == CFM_MISS_NONE);
+	CHECK("__p_CType (class 1) is data after __NubAt3", cfm_stdclib_kind("__p_CType") == CFM_STDCLIB_DATA
+		&& find_sym(&g, "StdCLib", "__p_CType", PEF_SYMBOL_DATA, 0, &ct) == 1 && ct >= nb + 1024
+		&& ct + 4 + 257 <= g.f.address[1] + g.f.length[1]);
+	table = ct + 4;
+	CHECK("it holds the address of the entry for character 0, after the one for EOF",
+		be32(g.f.region[1] + (ct - g.f.address[1])) == table + 1);
+	for (i = 0; i < 257; i++)
+		table_ok &= g.f.region[1][table - g.f.address[1] + i] == cfm_stdclib_ctype((int)i - 1);
+	CHECK("the table is the C locale's classification of EOF and of 0 to 255", table_ok);
 	for (i = 0; i < g.f.length[1]; i++)
-		zero &= g.f.region[1][i] == 0;
-	CHECK("the data starts as zeros", zero);
+		if (g.f.address[1] + i < ct || g.f.address[1] + i >= table + 257)
+			zero &= g.f.region[1][i] == 0;
+	CHECK("the other data starts as zeros", zero);
 	CHECK("the code is the words of cfm_setjmp.s but for the table address, which is the data region's second page",
 		be32(g.f.region[0]) == cfm_stdclib_code[0] && be32(g.f.region[0] + 4 * 54) == cfm_stdclib_code[54]
 		&& be32(g.f.region[0] + 4 * 95) == g.f.address[1] + 4096 && be32(g.f.region[0] + 4 * 94) == cfm_stdclib_code[94]);
@@ -257,6 +292,7 @@ int main(int argc, char **argv)
 		return 0;
 	}
 	test_names();
+	test_ctype();
 	test_install();
 	test_refusals();
 	test_failures();

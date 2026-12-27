@@ -20,20 +20,6 @@
 #ifndef UIKIT_UILARGECONTENTVIEWERINTERACTION_H
 #define UIKIT_UILARGECONTENTVIEWERINTERACTION_H
 
-#import <UIKit/UIInteraction.h>
-
-NS_ASSUME_NONNULL_BEGIN
-
-@protocol UILargeContentViewerInteractionDelegate <NSObject>
-@end
-
-/* The large content viewer is an iOS accessibility aid; a Mac shows none. */
-@interface UILargeContentViewerInteraction : NSObject <UIInteraction>
-- (instancetype)initWithDelegate:(nullable id<UILargeContentViewerInteractionDelegate>)delegate;
-@property (nullable, nonatomic, readonly, weak) id<UILargeContentViewerInteractionDelegate> delegate;
-@property (class, nonatomic, readonly, getter=isEnabled) BOOL enabled;
-@end
-
-NS_ASSUME_NONNULL_END
+#import <UIKit/UILargeContentViewer.h>
 
 #endif /* UIKIT_UILARGECONTENTVIEWERINTERACTION_H */

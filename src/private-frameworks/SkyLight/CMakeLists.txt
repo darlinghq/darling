@@ -41,4 +41,5 @@ add_framework(SkyLight
 		system
 		objc
 		Foundation
+		CoreGraphics
 )

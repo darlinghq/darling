@@ -177,12 +177,17 @@ static UIMenu *standardMenu(void)
 		                                @"_uikitNative_orderFrontStandardAboutPanel:", nil, 0) ]),
 		section(UIMenuPreferences, @[]),
 		section(UIMenuServices, @[]),
-		section(UIMenuHide, @[ command([@"Hide " stringByAppendingString:name], @"_uikitNative_hide:", @"h", cmd) ]),
+		section(UIMenuHide, @[
+			command([@"Hide " stringByAppendingString:name], @"_uikitNative_hide:", @"h", cmd),
+			command(@"Hide Others", @"_uikitNative_hideOtherApplications:", @"h", cmd | UIKeyModifierAlternate),
+			command(@"Show All", @"_uikitNative_unhideAllApplications:", nil, 0),
+		]),
 		section(UIMenuQuit, @[ command([@"Quit " stringByAppendingString:name], @"_uikitNative_terminate:", @"q",
 		                               cmd) ]),
 	]);
 	UIMenu *file = titled(@"File", UIMenuFile, @[
-		section(UIMenuNewScene, @[]),
+		section(UIMenuNewScene, [[UIApplication sharedApplication] supportsMultipleScenes]
+			? @[ command(@"New Window", @"_uikitRequestNewScene:", @"n", cmd) ] : @[]),
 		section(UIMenuOpenRecent, @[]),
 		section(UIMenuClose, @[ command(@"Close", @"_uikitNative_performClose:", @"w", cmd) ]),
 		section(UIMenuPrint, @[]),
@@ -196,11 +201,46 @@ static UIMenu *standardMenu(void)
 			command(@"Cut", @"cut:", @"x", cmd),
 			command(@"Copy", @"copy:", @"c", cmd),
 			command(@"Paste", @"paste:", @"v", cmd),
+			command(@"Paste and Match Style", @"pasteAndMatchStyle:", @"v",
+			        cmd | UIKeyModifierShift | UIKeyModifierAlternate),
 			command(@"Delete", @"delete:", nil, 0),
 			command(@"Select All", @"selectAll:", @"a", cmd),
 		]),
+		titled(@"Find", UIMenuFind, @[
+			command(@"Find\u2026", @"find:", @"f", cmd),
+			command(@"Find & Replace", @"findAndReplace:", @"f", cmd | UIKeyModifierAlternate),
+			command(@"Find Next", @"findNext:", @"g", cmd),
+			command(@"Find Previous", @"findPrevious:", @"g", cmd | UIKeyModifierShift),
+			command(@"Use Selection for Find", @"useSelectionForFind:", @"e", cmd),
+		]),
+		/* Empty menus are not shown; they are there for applications that add
+		 * to them or place their own beside them. */
+		titled(@"Spelling and Grammar", UIMenuSpelling, @[]),
+		titled(@"Substitutions", UIMenuSubstitutions, @[]),
+		titled(@"Transformations", UIMenuTransformations, @[]),
+		titled(@"Speech", UIMenuSpeech, @[]),
 	]);
-	UIMenu *view = titled(@"View", UIMenuView, @[]);
+	UIMenu *format = titled(@"Format", UIMenuFormat, @[
+		titled(@"Font", UIMenuFont, @[
+			command(@"Bold", @"toggleBoldface:", @"b", cmd),
+			command(@"Italic", @"toggleItalics:", @"i", cmd),
+			command(@"Underline", @"toggleUnderline:", @"u", cmd),
+		]),
+		titled(@"Text", UIMenuText, @[
+			section(UIMenuAlignment, @[
+				command(@"Align Left", @"alignLeft:", nil, 0),
+				command(@"Center", @"alignCenter:", nil, 0),
+				command(@"Justify", @"alignJustified:", nil, 0),
+				command(@"Align Right", @"alignRight:", nil, 0),
+			]),
+		]),
+	]);
+	UIMenu *view = titled(@"View", UIMenuView, @[
+		section(UIMenuToolbar, @[]),
+		section(UIMenuSidebar, @[]),
+		section(UIMenuFullscreen, @[ command(@"Enter Full Screen", @"_uikitNative_toggleFullScreen:", @"f",
+		                                     cmd | UIKeyModifierControl) ]),
+	]);
 	UIMenu *window = titled(@"Window", UIMenuWindow, @[
 		section(UIMenuMinimizeAndZoom, @[
 			command(@"Minimize", @"_uikitNative_performMiniaturize:", @"m", cmd),
@@ -209,7 +249,23 @@ static UIMenu *standardMenu(void)
 		section(UIMenuBringAllToFront, @[ command(@"Bring All to Front", @"_uikitNative_arrangeInFront:", nil, 0) ]),
 	]);
 	UIMenu *help = titled(@"Help", UIMenuHelp, @[]);
-	return titled(@"", UIMenuRoot, @[ application, file, edit, view, window, help ]);
+	return titled(@"", UIMenuRoot, @[ application, file, edit, format, view, window, help ]);
+}
+
+/* The menu without the submenus that have nothing in them. */
+static UIMenu *pruned(UIMenu *menu)
+{
+	NSMutableArray<UIMenuElement *> *children = [NSMutableArray array];
+	for (UIMenuElement *each in [menu children]) {
+		if (![each isKindOfClass:[UIMenu class]]) {
+			[children addObject:each];
+			continue;
+		}
+		UIMenu *child = pruned((UIMenu *)each);
+		if ([[child children] count] > 0)
+			[children addObject:child];
+	}
+	return [menu menuByReplacingChildren:children];
 }
 
 @implementation UIMenuSystem {
@@ -253,8 +309,8 @@ static UIMenu *standardMenu(void)
 	if ([delegate respondsToSelector:@selector(buildMenuWithBuilder:)])
 		[delegate buildMenuWithBuilder:builder];
 	NSMutableArray<UIMenuElement *> *top = [NSMutableArray array];
-	for (UIMenuElement *each in [builder->root children])
-		if ([each isKindOfClass:[UIMenu class]] && [[(UIMenu *)each children] count] > 0)
+	for (UIMenuElement *each in [pruned(builder->root) children])
+		if ([each isKindOfClass:[UIMenu class]])
 			[top addObject:each];
 	NSArray<UIMHMenuItem *> *items = _UIKitMenuItems(top, nil);
 	[UIMHMenu setMainMenuItems:items];

@@ -37,6 +37,12 @@ static CGRect topLeftRect(NSRect rect, CGFloat mainHeight)
 
 @implementation UIMHDisplay
 
++ (void)setConfigurationChangeHandler:(void (^)(void))handler
+{
+	[[NSNotificationCenter defaultCenter] addObserverForName:NSApplicationDidChangeScreenParametersNotification
+		object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *note) { handler(); }];
+}
+
 + (NSArray<UIMHDisplay *> *)displays
 {
 	NSArray<NSScreen *> *screens = [NSScreen screens];

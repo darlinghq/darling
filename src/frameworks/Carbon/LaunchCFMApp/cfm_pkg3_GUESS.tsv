@@ -1,0 +1,14 @@
+id	area	what was open	chosen behaviour	basis	status
+K3-1	Power Manager	BatteryStatus on a machine with no battery	status 0x01 (charger connected), power 255, noErr	the book describes portables only	open
+K3-2	SCSI Manager	results with an empty bus	SCSIReset/SCSIGet noErr, selection and transfers scCommErr, SCSIStat 0, SCSIAction scsiBusInvalid except nop and the XPT inquiry	result code tables; a desktop machine here has no SCSI bus	open
+K3-3	Power Manager	timeouts and control queries without power saving	timeouts 0 and setters ignored; automatic sleep, dimming and spindown reported disabled	inference	open
+K3-4	Power Manager	PMSelectorCount and PMFeatures	0 and 0	only selectors up to the count are implemented; inference	open
+K3-5	Power Manager	wakeup timer result	pmBusyErr -13000 (the book's table prints -13001 next to the name)	GetWUTime result codes	open
+K3-6	Power Manager	HardDiskQInstall/Remove with a disk that never spins down	noErr, the element is never called; hdQType is not checked	inference	open
+K3-7	Power Manager	processor speed	Gestalt 'pclk' in MHz, 100 if Gestalt has none	inference	open
+K3-8	Data Access Manager	result of every call, InitDBPack included	rcDBPackNotInited, outputs untouched	result code names	open
+K3-9	PPC Toolbox	how an absent PPC Toolbox answers	PPCInit noGlobalsErr, others notInitErr, PPCBrowser userCanceledErr, GetDefaultUser noDefaultUserErr, DeleteUserIdentity noUserRecErr	documented result codes	open
+K3-10	PPC Toolbox / Device Manager	completion routine of a rejected asynchronous PPC or OpenSlot call	run before the call returns	as PBControlAsync here; inference	open
+K3-11	Start Manager	startup timeout	kept in the process, 0 at start	inference	open
+K3-12	Sound Driver	StartSound in a PowerPC program	silent, completion run at once, SoundDone true	the classic .Sound driver is bound for 68K programs only	open
+K3-13	Device Manager	DriverInstall result	unitTblFullErr as DrvrInstall (the same trap; the book lists badUnitErr)	consistency	open

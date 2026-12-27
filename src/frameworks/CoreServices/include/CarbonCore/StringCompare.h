@@ -28,7 +28,7 @@ extern "C" {
 
 // ScriptOrder is in the 64-bit CarbonCore as well, although the header of Apple hides it there
 short ScriptOrder(ScriptCode script1, ScriptCode script2);
-#if !__LP64__
+#if !__LP64__ || defined(CARBONCORE_IMPLEMENTATION)
 short LanguageOrder(LangCode language1, LangCode language2);
 short TextOrder(const void* aPtr, const void* bPtr, short aLen, short bLen, ScriptCode aScript, ScriptCode bScript, LangCode aLang, LangCode bLang);
 Boolean EqualString(ConstStr255Param str1, ConstStr255Param str2, Boolean caseSensitive, Boolean diacSensitive);
@@ -36,6 +36,11 @@ Boolean EqualString(ConstStr255Param str1, ConstStr255Param str2, Boolean caseSe
 // levels of TextOrder. itl2Handle is not used.
 short CompareText(const void* aPtr, const void* bPtr, short aLen, short bLen, Handle itl2Handle);
 short CompareString(ConstStr255Param aStr, ConstStr255Param bStr, Handle itl2Handle);
+
+// The order of two Pascal strings of the given scripts and languages, as TextOrder
+short StringOrder(ConstStr255Param aStr, ConstStr255Param bStr, ScriptCode aScript, ScriptCode bScript, LangCode aLang, LangCode bLang);
+// 0 if CompareString finds the strings equal, 1 if not
+short IdenticalString(ConstStr255Param aStr, ConstStr255Param bStr, Handle itl2Handle);
 #endif
 
 // RelString and relstring are in the 64-bit CarbonCore as well, although the header of Apple hides them there:

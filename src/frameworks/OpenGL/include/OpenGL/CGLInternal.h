@@ -48,6 +48,8 @@ CGLError CGLSetSurface(CGLContextObj gl, CGSConnectionID cid, CGSWindowID wid, C
 // it has none. NULL output pointers are skipped. Private in macOS, but real applications use it
 // together with CGSGetSurfaceBounds() and CGSGetWindowBounds().
 CGLError CGLGetSurface(CGLContextObj gl, CGSConnectionID *cid, CGSWindowID *wid, CGSSurfaceID *sid);
+// Whether the contexts share objects (textures, buffers, shaders, ...): 1 or 0, and 0 when either is NULL. Private in macOS.
+CGL_EXPORT int CGLAreContextsShared(CGLContextObj a, CGLContextObj b);
 
 // Copies level 0 of the texture last specified from ioSurface with
 // CGLTexImageIOSurface2D back into the surface plane, in that call's format

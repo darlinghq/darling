@@ -130,6 +130,17 @@ static void **cc_Get1Resource(uint32_t type, int16_t id)
 	return NULL;
 }
 
+static int16_t cc_Count1Resources(uint32_t type)
+{
+	struct cc_rfile *rf = find_rfile(cc.cur_res);
+	int16_t count = 0;
+
+	if (rf)
+		for (unsigned i = 0; i < rf->nres; i++)
+			count += rf->res[i].type == type;
+	return count;
+}
+
 static cfm_routine fake_find_routine(void *ctx, const char *name)
 {
 	static const struct { const char *n; cfm_routine fn; } tab[] = {
@@ -140,6 +151,7 @@ static cfm_routine fake_find_routine(void *ctx, const char *name)
 		{ "NewPtrClear", (cfm_routine)cc_NewPtrClear }, { "DisposeHandle", (cfm_routine)cc_Dispose }, { "DisposePtr", (cfm_routine)cc_Dispose },
 		{ "SetHandleSize", (cfm_routine)cc_SetHandleSize }, { "GetHandleSize", (cfm_routine)cc_GetHandleSize },
 		{ "ReleaseResource", (cfm_routine)cc_ReleaseResource }, { "Get1Resource", (cfm_routine)cc_Get1Resource },
+		{ "Count1Resources", (cfm_routine)cc_Count1Resources },
 		{ "HLock", (cfm_routine)cc_HLock }, { "HUnlock", (cfm_routine)cc_HUnlock },
 	};
 	(void)ctx;
@@ -313,7 +325,12 @@ static void check_m1_launch(const char *app_path)
 		&& classic_get16(classic_image_at(&l.img, l.img.a5 + 34, 6)) == 0x3F3C && classic_get16(classic_image_at(&l.img, l.img.a5 + 38, 2)) == 0xA9F0);
 	CHECK("stack is 1 MiB with CurStackBase at top and ApplLimit at bottom",
 		l.img.stack.length == CLASSIC_DEFAULT_STACK && l.img.stack_base == l.img.stack.address + l.img.stack.length
-		&& l.img.appl_limit == l.img.stack.address && l.img.a7 == l.img.stack_base && l.img.sr == 0x2000);
+		&& l.img.a7 == l.img.stack_base && l.img.sr == 0x2000);
+	CHECK("the heap is under the stack: ApplLimit ends M1's 128 KB partition, which begins at ApplZone, and the stack is above it",
+		l.img.heap.length != 0 && l.img.appl_limit == l.img.heap.address + 0x20000 && l.img.appl_limit < l.img.stack.address
+		&& classic_LMGetApplLimit(&l.lm) == l.img.appl_limit && classic_LMGetApplZone(&l.lm) >= l.img.heap.address
+		&& classic_LMGetApplZone(&l.lm) < l.img.appl_limit && l.img.appl_limit - classic_LMGetApplZone(&l.lm) > 0x20000 - 0x100
+		&& classic_LMGetHeapEnd(&l.lm) <= l.img.appl_limit && l.mem.zone != NULL && l.mem.zone->base == l.img.heap.address);
 	CHECK("SIZE -1 partition is 128 KB preferred, 96 KB minimum, flags 0x0080",
 		l.img.partition_size == 0x20000u && l.img.partition_min == 0x18000u && l.img.size_flags == 0x0080);
 	CHECK("low memory holds CurrentA5, CurJTOffset, AppParmHandle, CurApName, ResLoad=1, CurMap, TheZone=ApplZone and ResErr=MemErr=0",
@@ -325,6 +342,11 @@ static void check_m1_launch(const char *app_path)
 		&& classic_LMGetResErr(&l.lm) == 0 && classic_LMGetMemErr(&l.lm) == 0);
 	CHECK("classic_mem caps allocations at M1's 128 KB SIZE partition",
 		classic_FreeMem() <= 0x20000 && classic_FreeMem() > 0x18000 && classic_NewHandle(0x20001) == NULL && cc_MemError() == -108);
+	CHECK("SetApplLimit can put ApplLimit a little under CurStackBase, giving the heap the stack's room above the headroom",
+		(classic_SetApplLimit((void *)(uintptr_t)(l.img.stack_base - 0x10000)), cc_MemError() == 0)
+		&& l.mem.zone->size == l.img.stack_base - 0x10000 - l.mem.zone->base);
+	CHECK("but not into the last bytes of the stack", (classic_SetApplLimit((void *)(uintptr_t)(l.img.stack_base - 0x1000)), cc_MemError() == -108));
+	classic_SetApplLimit((void *)(uintptr_t)l.img.appl_limit);
 	CHECK("M1's heap, a 32-bit application's, is the zone below 2 GiB", l.mem.zone != NULL && classic_mem_in_zone(&l.mem, (uint32_t)(uintptr_t)classic_NewPtr(16))
 		&& (uintptr_t)l.mem.zone->base + l.mem.zone->size <= CLASSIC_RAM_LIMIT);
 	CHECK("segment loader locks and releases CODE 1 in guest memory",
@@ -443,6 +465,25 @@ static void check_edges(const char *app, const uint8_t *m1_rsrc, size_t m1_len)
 		classic_launch_prepare(&l, p1, NULL, &h, f) == CLASSIC_LAUNCH_NOT_CLASSIC
 		&& cc_CurResFile() == 7 && cc_ResError() == -50 && cc.open_files == 1 && cc.files[0].open);
 	fclose(f);
+
+	{
+		uint8_t driver[42] = { 0 };
+
+		classic_put16(driver + 8, 32); classic_put16(driver + 10, 34); classic_put16(driver + 12, 36);
+		classic_put16(driver + 14, 38); classic_put16(driver + 16, 40);
+		driver[18] = 4; memcpy(driver + 19, "Desk", 4);
+		tmp_write("desk", NULL, 0, p1);
+		tmp_write("desk.rsrc", aux, make_rsrc(aux, (const struct ritem[]){
+			{ CLASSIC_FOURCC('D', 'R', 'V', 'R'), 20, driver, sizeof driver },
+		}, 1), p2);
+		new_host_at(&h, LOW_HINT + 0x00400000u); f = tmpfile();
+		int desk_status = classic_launch_prepare(&l, p1, NULL, &h, f);
+		CHECK("a DRVR-only resource file prepares the built-in desk-accessory host image", desk_status == 0);
+		CHECK("the DRVR-only launch uses the desk host and its inert jump table", desk_status != 0
+			|| (l.kind == CLASSIC_KIND_DESK && l.img.jt_length == 8 && l.img.a5 - l.img.world.address == 0x400));
+		fclose(f);
+		classic_launch_free(&l);
+	}
 
 	/* Finding 3: CurApName >31-byte truncation and non-ASCII '?' replacement (GUESS C51). */
 	tmp_write("abcdefghijklmnopqrstuvwxyz0123456789", NULL, 0, p1);

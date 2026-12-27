@@ -1,7 +1,8 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
 // AGL: aglSurfaceTexture makes the window or HIView of another context the image of the texture bound in a context,
-// as glTexImage2D does (AGL Reference, 2007-10-31): the image is a copy made by the call, the target is GL_TEXTURE_2D
+// as glTexImage2D does (AGL Reference, 2007-10-31), and the texture follows what the source draws afterwards: the
+// call is made once (as in Apple's AGLSurfaceTexture sample). The target is GL_TEXTURE_2D
 // (the window is of power-of-two size), GL_TEXTURE_RECTANGLE_EXT or a face of a cube map (the window is square), the
 // internal format GL_RGB or GL_RGBA. A pattern is drawn into a window context and into an HIView context, taken into
 // the texture of a context that renders to a pixel buffer (one that shares objects with the source and one that does
@@ -152,8 +153,9 @@ static AGLContext makeReader(AGLPixelFormat pf, AGLContext share, AGLPbuffer *pb
 	return reader;
 }
 
-// Takes the drawable of source into the texture of reader and checks the quad. The source holds
-// lower/upper half colors; the quad shows them at the bottom and the top.
+// Takes the drawable of source into the texture of reader and checks the quad. The source holds lower/upper half
+// colors. QUIRK test (test_quirk_surface_texture_top_row_at_t0, see OpenGL.c): the window's top row is at t = 0, so
+// the quad, which has t = 0 at its bottom, shows the halves exchanged.
 static void takeAndCheck(AGLContext reader, AGLContext source, GLenum target, GLenum format, int width, int height,
                          const int low[3], const int up[3])
 {
@@ -169,10 +171,10 @@ static void takeAndCheck(AGLContext reader, AGLContext source, GLenum target, GL
 		drawQuad(target, 1, 1);
 	else
 		drawQuad(target, (float) width, (float) height);
-	CHECK(pixelIs(10, 4, low[0], low[1], low[2]));
-	CHECK(pixelIs(QW - 10, QH - 4, up[0], up[1], up[2]));
+	CHECK(pixelIs(10, 4, up[0], up[1], up[2]));
+	CHECK(pixelIs(QW - 10, QH - 4, low[0], low[1], low[2]));
 	CHECK(glGetError() == GL_NO_ERROR);
-	// the texture is the image of the call: it does not follow what the source draws afterwards
+	// the texture follows what the source draws afterwards
 	CHECK(aglSetCurrentContext(source));
 	fillHalves(width, height, 1, 1, 1, 1, 1, 1);
 	CHECK(aglSetCurrentContext(reader));
@@ -180,7 +182,7 @@ static void takeAndCheck(AGLContext reader, AGLContext source, GLenum target, GL
 		drawQuad(target, 1, 1);
 	else
 		drawQuad(target, (float) width, (float) height);
-	CHECK(pixelIs(10, 4, low[0], low[1], low[2]));
+	CHECK(pixelIs(10, 4, 255, 255, 255));
 	glDeleteTextures(1, &texture);
 	CHECK(aglSetCurrentContext(NULL));
 }
@@ -277,6 +279,84 @@ static void windowSource(WindowRef window, int width, int height, AGLPixelFormat
 	CHECK(aglDestroyPBuffer(sharedBuffer));
 }
 
+// Draws the whole drawable of source in one color and returns to reader
+static void redraw(AGLContext source, AGLContext reader, float r, float g, float b, void (*finish)(AGLContext))
+{
+	CHECK(aglSetCurrentContext(source));
+	fillHalves(256, 128, r, g, b, r, g, b);
+	if (finish)
+		finish(source);
+	CHECK(aglSetCurrentContext(reader));
+}
+
+static void flushSource(AGLContext source) { glFlush(); }
+
+static int quadIs(int r, int g, int b)
+{
+	drawQuad(GL_TEXTURE_RECTANGLE_EXT, 256, 128);
+	return pixelIs(QW / 2, QH / 2, r, g, b);
+}
+
+// One call, then the source is redrawn again and again
+static void followsSource(WindowRef window, AGLPixelFormat pf, int share)
+{
+	AGLContext source = aglCreateContext(pf, NULL);
+	AGLPbuffer buffer = NULL;
+	AGLContext reader = makeReader(pf, share ? source : NULL, &buffer);
+	CHECK(source && reader);
+	if (!source || !reader)
+		return;
+	CHECK(aglSetWindowRef(source, window));
+	redraw(source, reader, 0, 0, 0, flushSource);
+	GLuint textures[2] = { 0, 0 };
+	glGenTextures(2, textures);
+	for (int i = 0; i < 2; i++) {
+		glBindTexture(GL_TEXTURE_RECTANGLE_EXT, textures[i]);
+		CHECK(aglSurfaceTexture(reader, GL_TEXTURE_RECTANGLE_EXT, GL_RGBA, source));
+	}
+	CHECK(quadIs(0, 0, 0));
+
+	// flushed, and the texture left bound
+	redraw(source, reader, 1, 0, 0, flushSource);
+	CHECK(quadIs(255, 0, 0));
+	// neither flushed nor swapped: the source was left. Bound again.
+	redraw(source, reader, 0, 1, 0, NULL);
+	glBindTexture(GL_TEXTURE_RECTANGLE_EXT, 0);
+	glBindTexture(GL_TEXTURE_RECTANGLE_EXT, textures[1]);
+	CHECK(quadIs(0, 255, 0));
+	glBindTexture(GL_TEXTURE_RECTANGLE_EXT, textures[0]);
+	CHECK(quadIs(0, 255, 0));
+	// swapped
+	redraw(source, reader, 0, 0, 1, aglSwapBuffers);
+	glBindTexture(GL_TEXTURE_RECTANGLE_EXT, textures[0]);
+	CHECK(quadIs(0, 0, 255));
+	CHECK(glGetError() == GL_NO_ERROR);
+	CHECK(textureSizeIs(GL_TEXTURE_RECTANGLE_EXT, 256, 128));
+
+	// a texture that is given another image stays as it is
+	static unsigned char yellow[256 * 128 * 4];
+	for (int i = 0; i < 256 * 128; i++) {
+		yellow[4 * i] = yellow[4 * i + 1] = yellow[4 * i + 3] = 255;
+		yellow[4 * i + 2] = 0;
+	}
+	glTexImage2D(GL_TEXTURE_RECTANGLE_EXT, 0, GL_RGBA, 256, 128, 0, GL_RGBA, GL_UNSIGNED_BYTE, yellow);
+	redraw(source, reader, 1, 0, 1, flushSource);
+	glBindTexture(GL_TEXTURE_RECTANGLE_EXT, textures[0]);
+	CHECK(quadIs(255, 255, 0));
+	glBindTexture(GL_TEXTURE_RECTANGLE_EXT, textures[1]);
+	CHECK(quadIs(255, 0, 255));
+
+	// without the source, the texture keeps the last frame
+	CHECK(aglDestroyContext(source));
+	glBindTexture(GL_TEXTURE_RECTANGLE_EXT, textures[1]);
+	CHECK(quadIs(255, 0, 255));
+	CHECK(glGetError() == GL_NO_ERROR);
+	glDeleteTextures(2, textures);
+	CHECK(aglSetCurrentContext(NULL));
+	CHECK(aglDestroyContext(reader));
+	CHECK(aglDestroyPBuffer(buffer));
+}
+
 static void viewSource(WindowRef window, AGLPixelFormat pf)
 {
 	AGLContext source = aglCreateContext(pf, NULL);
@@ -336,8 +416,8 @@ static void cubeMap(WindowRef squareWindow, WindowRef wideWindow, AGLPixelFormat
 	CHECK(texels != NULL);
 	if (texels) {
 		glGetTexImage(GL_TEXTURE_CUBE_MAP_NEGATIVE_Z, 0, GL_RGBA, GL_UNSIGNED_BYTE, texels);
-		CHECK(closeTo(texels[(10 * 128 + 10) * 4], 255) && closeTo(texels[(10 * 128 + 10) * 4 + 2], 0));
-		CHECK(closeTo(texels[(120 * 128 + 10) * 4], 0) && closeTo(texels[(120 * 128 + 10) * 4 + 2], 255));
+		CHECK(closeTo(texels[(10 * 128 + 10) * 4], 0) && closeTo(texels[(10 * 128 + 10) * 4 + 2], 255));
+		CHECK(closeTo(texels[(120 * 128 + 10) * 4], 255) && closeTo(texels[(120 * 128 + 10) * 4 + 2], 0));
 		free(texels);
 	}
 	// the cube map target itself is not one of glTexImage2D's, and a window that is not square does not suit a face
@@ -517,6 +597,8 @@ int main(void)
 	if (pf && otherPf) {
 		windowSource(window, 256, 128, pf, otherPf);
 		windowSource(oddWindow, 200, 120, pf, otherPf);
+		followsSource(window, pf, 0);
+		followsSource(window, pf, 1);
 		viewSource(window, pf);
 		cubeMap(squareWindow, window, pf);
 		notWindowed(window, pf);

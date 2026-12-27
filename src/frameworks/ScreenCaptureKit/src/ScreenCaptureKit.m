@@ -481,7 +481,8 @@ static SCShareableContent *SCBuildContent(BOOL excludeDesktopWindows, BOOL onScr
     if (self != nil) {
         _filterExcludedApplications = [applications copy];
         _filterExcludedWindows = [exceptingWindows copy];
-        _unsupportedFilter = YES;
+        /* With no application to leave out, the whole display is asked for. */
+        _unsupportedFilter = [applications count] > 0 || [exceptingWindows count] > 0;
     }
     return self;
 }
@@ -640,6 +641,7 @@ static BOOL SCPixelFormatIsSupported(OSType format)
         case kCVPixelFormatType_32RGBA:
         case kCVPixelFormatType_32ARGB:
         case kCVPixelFormatType_32ABGR:
+        case kCVPixelFormatType_ARGB2101010LEPacked:
             return YES;
         default:
             return NO;
@@ -720,7 +722,10 @@ static CMSampleBufferRef SCCreateScreenSampleBuffer(SCStream *stream, IOSurfaceR
         IOSurfaceGetHeight(surface) < (size_t) outputSize.height)
         return NULL;
     if (CVPixelBufferCreate(NULL, (size_t) outputSize.width, (size_t) outputSize.height,
-            configuration.pixelFormat, NULL, &pixelBuffer) != kCVReturnSuccess)
+            configuration.pixelFormat,
+            /* A screen sample is backed by an IOSurface, which consumers draw from. */
+            (CFDictionaryRef) @{ (id) kCVPixelBufferIOSurfacePropertiesKey : @{} },
+            &pixelBuffer) != kCVReturnSuccess)
         return NULL;
     if (CVPixelBufferLockBaseAddress(pixelBuffer, 0) != kCVReturnSuccess) {
         CVPixelBufferRelease(pixelBuffer);
@@ -925,10 +930,15 @@ static void SCDisplayStreamStopped(SCStream *stream)
             *error = SCMakeError(SCStreamErrorFailedToStart, @"A stream output is required.");
         return NO;
     }
-    if (type != SCStreamOutputTypeScreen) {
+    /* An audio output is accepted, so that a client which records sound next to
+     * the screen keeps its picture, but no audio samples are delivered to it:
+     * no system audio is captured. */
+    if (type != SCStreamOutputTypeScreen && type != SCStreamOutputTypeAudio) {
         if (error != NULL)
-            *error = SCMakeError(SCStreamErrorFailedToStart,
-                @"Audio and microphone stream outputs are not supported by this backend.");
+            *error = type == SCStreamOutputTypeMicrophone
+                ? SCMakeError(SCStreamErrorFailedToStartMicrophoneCapture,
+                    @"Microphone stream outputs are not supported by this backend.")
+                : SCMakeError(SCStreamErrorInvalidParameter, @"Unknown stream output type.");
         return NO;
     }
 

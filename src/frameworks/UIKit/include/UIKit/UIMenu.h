@@ -35,7 +35,7 @@ typedef NS_OPTIONS(NSUInteger, UIMenuOptions) {
 
 @interface UIMenu : UIMenuElement
 + (UIMenu *)menuWithTitle:(NSString *)title image:(nullable UIImage *)image identifier:(nullable UIMenuIdentifier)identifier
-                  options:(UIMenuOptions)options children:(NSArray<UIMenuElement *> *)children;
+                  options:(UIMenuOptions)options children:(NSArray<UIMenuElement *> *)children NS_REFINED_FOR_SWIFT;
 + (UIMenu *)menuWithTitle:(NSString *)title children:(NSArray<UIMenuElement *> *)children;
 + (UIMenu *)menuWithChildren:(NSArray<UIMenuElement *> *)children;
 @property (nonatomic, readonly) UIMenuIdentifier identifier;
@@ -91,6 +91,18 @@ UIKIT_EXTERN UIMenuIdentifier const UIMenuBringAllToFront;
 UIKIT_EXTERN UIMenuIdentifier const UIMenuSidebar;
 UIKIT_EXTERN UIMenuIdentifier const UIMenuRoot;
 UIKIT_EXTERN UIMenuIdentifier const UIMenuAutoFill;
+
+typedef NS_ENUM(NSInteger, UIMenuElementSize) {
+	UIMenuElementSizeSmall = 0,
+	UIMenuElementSizeMedium = 1,
+	UIMenuElementSizeLarge = 2,
+	UIMenuElementSizeAutomatic = -1,
+};
+
+FOUNDATION_EXPORT UIMenuIdentifier const UIMenuDocument;
+FOUNDATION_EXPORT UIMenuIdentifier const UIMenuFindPanel;
+FOUNDATION_EXPORT UIMenuIdentifier const UIMenuNewItem;
+FOUNDATION_EXPORT UIMenuIdentifier const UIMenuOpen;
 
 NS_ASSUME_NONNULL_END
 

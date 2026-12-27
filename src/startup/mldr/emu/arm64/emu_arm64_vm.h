@@ -15,9 +15,15 @@
 #include "emu_arm64_backend.h"
 
 #define EMU_ARM64_PAGE_SIZE 16384UL
-// Preferred range for anonymous mappings without a usable hint. The upper
-// bound matches the default non-extended iPhoneOS ARM64 Mach VM limit.
-#define EMU_ARM64_ANON_BASE UINT64_C(0x200000000)
+// Where the shared region of an ARM64 process starts (SHARED_REGION_BASE_ARM64 of XNU's mach/shared_region.h). dyld maps
+// a shared cache there, also that of a Simulator runtime. Its size depends on the system, so more is kept free than the
+// 4 GiB of SHARED_REGION_SIZE_ARM64.
+#define EMU_ARM64_SHARED_REGION_START UINT64_C(0x180000000)
+#define EMU_ARM64_SHARED_REGION_END UINT64_C(0x400000000)
+
+// Preferred range for anonymous mappings without a usable hint: behind the shared region, whose mapping would fail
+// when something is in its place. The upper bound matches the default non-extended iPhoneOS ARM64 Mach VM limit.
+#define EMU_ARM64_ANON_BASE EMU_ARM64_SHARED_REGION_END
 #define EMU_ARM64_ANON_LIMIT UINT64_C(0xfc0000000)
 
 struct emu_arm64_region;
@@ -35,6 +41,9 @@ struct emu_arm64_vm {
 	uintptr_t next_anonymous;
 	uint64_t next_owner;
 	void (*invalidate)(void* context, uint64_t address, size_t size);
+	// Called instead of invalidate for a mapping of a file that allows execution, fixed or not: it drops the
+	// translations of other code in the range. NULL: invalidate as for any other fixed mapping.
+	void (*map_code)(void* context, uint64_t address, size_t size, int fd, off_t offset);
 	void* context;
 	// Host memory is visible to the guest: memory no guest mapping covers, above the guest's 4 GiB __PAGEZERO, can be
 	// read and written as far as the host has it mapped (the data of host libraries the guest calls).

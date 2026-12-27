@@ -21,6 +21,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <cstring>
 #include <cstdio>
 #include <sys/sysctl.h>
+#include <mach/machine.h>
 #include <CarbonCore/Gestalt.h>
 #include <map>
 #include <mutex>
@@ -61,11 +62,14 @@ static int packedSystemVersion(int maj, int min, int patch)
 // the version the QuickTime framework of this implementation stands for.
 // The Drag Manager (drag: all six attribute bits, from gestaltDragMgrPresent to gestaltSetDragImageUpdates) and the Folder Manager
 // (fold: gestaltFindFolderPresent and the folder descriptor bit) answer the same way: observed black-box on macOS 10.14.4 i386 (tier 2).
+// The Carbon version (cbon, gestaltCarbonVersion) is 0x160, noErr, to i386 and x86_64 processes of macOS 10.14.4 and to x86_64
+// processes of macOS 26.7.3 (black-box observation, tier 2); Carbon programs refuse to start when it is not answered.
 // Test: tests/src/gestalt_standard_selectors.c
 static const struct { OSType selector; SInt32 value; } kStandardSelectors[] = {
 	{ 'addr', 0x00000007 },
 	{ 'apvr', 0x00000300 },
 	{ 'bclk', 0x7fffffff },
+	{ 'cbon', 0x00000160 },
 	{ 'cfrg', 0x00000001 },
 	{ 'cmtc', 0x00000450 },
 	{ 'dply', 0x00000099 },
@@ -97,6 +101,52 @@ static const struct { OSType selector; SInt32 value; } kStandardSelectors[] = {
 	{ 'wind', 0x000001ff },
 };
 
+#ifdef __ppc__
+// Whether the system answers an integer sysctl, and its value. hw.optional has only what the processor has.
+static bool processorProperty(const char* name, int* property)
+{
+	size_t size = sizeof(*property);
+	return sysctlbyname(name, property, &size, nullptr, 0) == 0;
+}
+
+// The selectors that describe a PowerPC processor. They are those of Mac OS X for PowerPC: Gestalt.h of its SDKs gives
+// the selectors, the processors and the feature bits.
+// Test: tests/ppc-altivec/altivec.c
+static bool processorSelector(OSType type, SInt32* value)
+{
+	int property;
+
+	switch (type)
+	{
+	case gestaltNativeCPUtype:
+	case gestaltNativeCPUfamily:
+		*value = processorProperty("hw.cpusubtype", &property) && property == CPU_SUBTYPE_POWERPC_7400
+			? gestaltCPUG4 : gestaltCPU750;
+		return true;
+	case gestaltPowerPCProcessorFeatures:
+	{
+		static const struct { const char* property; int bit; } features[] = {
+			{ "hw.optional.graphicsops", gestaltPowerPCHasGraphicsInstructions },
+			{ "hw.optional.stfiwx", gestaltPowerPCHasSTFIWXInstruction },
+			{ "hw.optional.fsqrt", gestaltPowerPCHasSquareRootInstructions },
+			{ "hw.optional.dcba", gestaltPowerPCHasDCBAInstruction },
+			{ "hw.optional.altivec", gestaltPowerPCHasVectorInstructions },
+			{ "hw.optional.datastreams", gestaltPowerPCHasDataStreams },
+		};
+		*value = 0;
+		for (const auto& feature : features)
+		{
+			if (processorProperty(feature.property, &property))
+				*value |= 1 << feature.bit;
+		}
+		return true;
+	}
+	default:
+		return false;
+	}
+}
+#endif
+
 // Selectors an application installs or replaces. They are the process's own: nothing is shared with
 // other processes.
 static std::mutex g_gestaltLock;
@@ -106,10 +156,53 @@ static std::map<OSType, SInt32>& gestaltOverrides()
 	return *m;
 }
 
+static std::map<OSType, SelectorFunctionUPP>& gestaltFunctions()
+{
+	static auto* m = new std::map<OSType, SelectorFunctionUPP>;
+	return *m;
+}
+
+static bool hasFunction(OSType selector)
+{
+	std::lock_guard<std::mutex> lock(g_gestaltLock);
+	return gestaltFunctions().count(selector) != 0;
+}
+
+OSErr NewGestalt(OSType selector, SelectorFunctionUPP gestaltFunction)
+{
+	SInt32 existing;
+	if (!gestaltFunction)
+		return paramErr;
+	if (hasFunction(selector) || Gestalt(selector, &existing) == noErr)
+		return gestaltDupSelectorErr;
+	std::lock_guard<std::mutex> lock(g_gestaltLock);
+	gestaltFunctions()[selector] = gestaltFunction;
+	return noErr;
+}
+
+// A selector that only has a value has no function to hand back: *oldGestaltFunction is NULL then
+OSErr ReplaceGestalt(OSType selector, SelectorFunctionUPP gestaltFunction, SelectorFunctionUPP* oldGestaltFunction)
+{
+	SInt32 existing;
+	if (oldGestaltFunction)
+		*oldGestaltFunction = nullptr;
+	if (!gestaltFunction)
+		return paramErr;
+	if (!hasFunction(selector) && Gestalt(selector, &existing) != noErr)
+		return gestaltUndefSelectorErr;
+	std::lock_guard<std::mutex> lock(g_gestaltLock);
+	auto it = gestaltFunctions().find(selector);
+	if (it != gestaltFunctions().end() && oldGestaltFunction)
+		*oldGestaltFunction = it->second;
+	gestaltFunctions()[selector] = gestaltFunction;
+	gestaltOverrides().erase(selector);
+	return noErr;
+}
+
 OSErr NewGestaltValue(OSType selector, SInt32 newValue)
 {
 	SInt32 existing;
-	if (Gestalt(selector, &existing) == noErr)
+	if (hasFunction(selector) || Gestalt(selector, &existing) == noErr)
 		return gestaltDupSelectorErr;
 	std::lock_guard<std::mutex> lock(g_gestaltLock);
 	gestaltOverrides()[selector] = newValue;
@@ -120,9 +213,10 @@ OSErr NewGestaltValue(OSType selector, SInt32 newValue)
 OSErr ReplaceGestaltValue(OSType selector, SInt32 replacementValue)
 {
 	SInt32 existing;
-	if (Gestalt(selector, &existing) != noErr)
+	if (!hasFunction(selector) && Gestalt(selector, &existing) != noErr)
 		return gestaltUndefSelectorErr;
 	std::lock_guard<std::mutex> lock(g_gestaltLock);
+	gestaltFunctions().erase(selector);
 	gestaltOverrides()[selector] = replacementValue;
 	return noErr;
 }
@@ -130,6 +224,7 @@ OSErr ReplaceGestaltValue(OSType selector, SInt32 replacementValue)
 OSErr SetGestaltValue(OSType selector, SInt32 newValue)
 {
 	std::lock_guard<std::mutex> lock(g_gestaltLock);
+	gestaltFunctions().erase(selector);
 	gestaltOverrides()[selector] = newValue;
 	return noErr;
 }
@@ -138,6 +233,7 @@ OSErr SetGestaltValue(OSType selector, SInt32 newValue)
 OSErr DeleteGestaltValue(OSType selector)
 {
 	std::lock_guard<std::mutex> lock(g_gestaltLock);
+	gestaltFunctions().erase(selector);
 	gestaltOverrides().erase(selector);
 	return noErr;
 }
@@ -159,6 +255,19 @@ OSErr Gestalt(OSType type, SInt32* value)
 			return noErr;
 		}
 	}
+	SelectorFunctionUPP function = nullptr;
+	{
+		std::lock_guard<std::mutex> lock(g_gestaltLock);
+		auto it = gestaltFunctions().find(type);
+		if (it != gestaltFunctions().end())
+			function = it->second;
+	}
+	if (function)  // called without the lock: it may call Gestalt itself
+		return function(type, value);
+#ifdef __ppc__
+	if (processorSelector(type, value))
+		return noErr;
+#endif
 	switch (type)
 	{
 	case gestaltSystemVersion:

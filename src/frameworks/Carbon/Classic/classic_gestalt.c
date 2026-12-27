@@ -22,6 +22,9 @@ enum { NO_MMU = 0, MMU_68030 = 3, MMU_68040 = 4 };
 enum { ADDR_32_BIT_ADDRESSING = 1u << 0, ADDR_32_BIT_SYS_ZONE = 1u << 1, ADDR_32_BIT_CAPABLE = 1u << 2 };
 /* gestaltMachineType values (Inside Macintosh Operating System Utilities, Gestalt Manager, "Machine Type") */
 enum { MACH_PLUS = 4, MACH_II = 6, MACH_II_CI = 11, MACH_QUADRA_700 = 22 };
+/* SysEnvRec machineType values (Inside Macintosh Operating System Utilities, Gestalt Manager, "The System Environment Record"): a model
+   after the Macintosh IIfx, the Quadra 700 among them, is envMachUnknown */
+enum { ENV_MACH_UNKNOWN = 0, ENV_MAC_PLUS = 2, ENV_MAC_II = 4, ENV_MAC_II_CI = 9 };
 enum { SYSA_68K = 1 };  /* Multiversal Gestalt.yaml: gestalt68k */
 /* gestaltVersion ('vers'): the version of the Gestalt Manager, in the low-order word; "the current version is 1" (Inside Macintosh: Operating
    System Utilities, Gestalt Manager, Environmental Selectors) */
@@ -51,12 +54,14 @@ static const struct {
 	uint8_t cput, proc, fpu, mmu;
 	uint8_t addr;
 	uint8_t machine;  /* 'mach': the machine type that the model stands for, GUESS C79 */
+	uint8_t env_machine;  /* SysEnvRec machineType of the same machine, in SysEnvirons' own numbering (GUESS C29) */
 } MODELS[] = {
-	{ CLASSIC_MODEL_68000, 0, 1, NO_FPU, NO_MMU, 0, MACH_PLUS },
-	{ CLASSIC_MODEL_68010, 1, 2, NO_FPU, NO_MMU, 0, MACH_PLUS },
-	{ CLASSIC_MODEL_68020, 2, 3, FPU_68881, NO_MMU, ADDR_32_BIT_ADDRESSING | ADDR_32_BIT_SYS_ZONE | ADDR_32_BIT_CAPABLE, MACH_II },
-	{ CLASSIC_MODEL_68030, 3, 4, FPU_68882, MMU_68030, ADDR_32_BIT_ADDRESSING | ADDR_32_BIT_SYS_ZONE | ADDR_32_BIT_CAPABLE, MACH_II_CI },
-	{ CLASSIC_MODEL_68040, 4, 5, FPU_68040, MMU_68040, ADDR_32_BIT_ADDRESSING | ADDR_32_BIT_SYS_ZONE | ADDR_32_BIT_CAPABLE, MACH_QUADRA_700 },
+	{ CLASSIC_MODEL_68000, 0, 1, NO_FPU, NO_MMU, 0, MACH_PLUS, ENV_MAC_PLUS },
+	{ CLASSIC_MODEL_68010, 1, 2, NO_FPU, NO_MMU, 0, MACH_PLUS, ENV_MAC_PLUS },
+	{ CLASSIC_MODEL_68020, 2, 3, FPU_68881, NO_MMU, ADDR_32_BIT_ADDRESSING | ADDR_32_BIT_SYS_ZONE | ADDR_32_BIT_CAPABLE, MACH_II, ENV_MAC_II },
+	{ CLASSIC_MODEL_68030, 3, 4, FPU_68882, MMU_68030, ADDR_32_BIT_ADDRESSING | ADDR_32_BIT_SYS_ZONE | ADDR_32_BIT_CAPABLE, MACH_II_CI, ENV_MAC_II_CI },
+	{ CLASSIC_MODEL_68040, 4, 5, FPU_68040, MMU_68040, ADDR_32_BIT_ADDRESSING | ADDR_32_BIT_SYS_ZONE | ADDR_32_BIT_CAPABLE, MACH_QUADRA_700,
+		ENV_MACH_UNKNOWN },
 };
 
 static struct {
@@ -275,7 +280,7 @@ int16_t ClassicGestalt(int32_t selector, int32_t *response)
    padded to a word each. */
 enum { ENV_VERSION_AT = 0, ENV_MACHINE_AT = 2, ENV_SYSTEM_VERSION_AT = 4, ENV_PROCESSOR_AT = 6, ENV_HAS_FPU_AT = 8,
 	ENV_HAS_COLOR_QD_AT = 9, ENV_KEYBOARD_AT = 10, ENV_APPLETALK_AT = 12, ENV_SYS_VREFNUM_AT = 14 };
-enum { CUR_SYS_ENV_VERS = 2, ENV_MACH_UNKNOWN = 0, DEFAULT_VOLUME_VREFNUM = 0 };
+enum { CUR_SYS_ENV_VERS = 2, DEFAULT_VOLUME_VREFNUM = 0 };
 
 /* Gestalt as a classic System answers it, 0 where the selector has no answer. */
 static int32_t gestalt_or_0(uint32_t selector)
@@ -298,7 +303,8 @@ int16_t ClassicSysEnvirons(int16_t versionRequested, void *theWorld)
 	/* A version above 2 is answered with the version 2 record and its own version, as the book says a later revision
 	   would (GUESS C37). */
 	classic_put16(w + ENV_VERSION_AT, (uint16_t)(versionRequested > CUR_SYS_ENV_VERS ? CUR_SYS_ENV_VERS : versionRequested));
-	classic_put16(w + ENV_MACHINE_AT, ENV_MACH_UNKNOWN);
+	/* the machine the CPU model stands for, as 'mach' names it; a CFM-68K process is on a PowerPC machine (GUESS TB4) */
+	classic_put16(w + ENV_MACHINE_AT, env.cfm68k ? ENV_MACH_UNKNOWN : MODELS[env.model].env_machine);
 	classic_put16(w + ENV_SYSTEM_VERSION_AT, (uint16_t)gestalt_or_0(SEL('s', 'y', 's', 'v')));
 	classic_put16(w + ENV_PROCESSOR_AT, (uint16_t)gestalt_or_0(SEL('p', 'r', 'o', 'c')));
 	w[ENV_HAS_FPU_AT] = gestalt_or_0(SEL('f', 'p', 'u', ' ')) != NO_FPU;

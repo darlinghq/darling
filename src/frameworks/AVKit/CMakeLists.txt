@@ -13,7 +13,6 @@ generate_sdk_framework(AVKit
 )
 
 add_framework(AVKit
-    IOSSUPPORT_ALIAS
     FAT
     CURRENT_VERSION
     VERSION ${FRAMEWORK_VERSION}
@@ -185,6 +184,10 @@ add_framework(AVKit
         src/AVVolumeButton.m
         src/AVVolumeButtonContentView.m
         src/AVVolumeImageValueTransformer.m
+        src/AVAssetIdentifier.m
+        src/AVTimecode.m
+        src/AVVolumeControlView.m
+        src/AVVolumeControlSlider.m
 
     DEPENDENCIES
         system
@@ -192,3 +195,6 @@ add_framework(AVKit
         Foundation
         AppKit
 )
+
+# The Mac Catalyst framework of the same name: the classes that exist only on UIKit, over this framework.
+add_subdirectory(iOSSupport)

@@ -82,6 +82,31 @@ typedef NS_ENUM(NSInteger, UIMHPointerPhase) {
 @property (nonatomic) NSTimeInterval timestamp;
 @end
 
+/* One scroll wheel or trackpad event.  delta is in points, with AppKit's sign
+ * (positive moves the content right or down, after the user's natural-scrolling
+ * setting); a coarse wheel notch is converted to points.  phase and
+ * momentumPhase carry NSEventPhase bits, 0 for a device that reports none. */
+typedef NS_OPTIONS(NSUInteger, UIMHScrollPhase) {
+	UIMHScrollPhaseNone      = 0,
+	UIMHScrollPhaseBegan     = 1 << 0,
+	UIMHScrollPhaseStationary = 1 << 1,
+	UIMHScrollPhaseChanged   = 1 << 2,
+	UIMHScrollPhaseEnded     = 1 << 3,
+	UIMHScrollPhaseCancelled = 1 << 4,
+	UIMHScrollPhaseMayBegin  = 1 << 5,
+};
+
+@interface UIMHScrollEvent : NSObject
+@property (nonatomic) CGPoint location;
+@property (nonatomic) CGPoint delta;
+/* A continuous device (trackpad, Magic Mouse) with point deltas. */
+@property (nonatomic) BOOL precise;
+@property (nonatomic) UIMHScrollPhase phase;
+@property (nonatomic) UIMHScrollPhase momentumPhase;
+@property (nonatomic) UIMHModifierFlags modifierFlags;
+@property (nonatomic) NSTimeInterval timestamp;
+@end
+
 @class UIMHHostWindow;
 
 /* Receives what happens to a host window.  Called on the main thread. */
@@ -91,9 +116,13 @@ typedef NS_ENUM(NSInteger, UIMHPointerPhase) {
 - (void)hostWindowDidResignKey:(UIMHHostWindow *)window;
 - (void)hostWindow:(UIMHHostWindow *)window pointerEvent:(UIMHPointerEvent *)event;
 - (void)hostWindow:(UIMHHostWindow *)window keyEvent:(UIMHKeyEvent *)event;
+@optional
+/* Runs the key command for these keys, if a responder has one. */
+- (BOOL)hostWindow:(UIMHHostWindow *)window performKeyCommand:(UIMHKeyEvent *)event;
+@required
 /* Modifier keys changed without another key. */
 - (void)hostWindow:(UIMHHostWindow *)window modifierFlagsChanged:(UIMHModifierFlags)flags;
-- (void)hostWindow:(UIMHHostWindow *)window scrollBy:(CGPoint)delta at:(CGPoint)location;
+- (void)hostWindow:(UIMHHostWindow *)window scrollEvent:(UIMHScrollEvent *)event;
 /* The user asked to close the window; return NO to keep it. */
 - (BOOL)hostWindowShouldClose:(UIMHHostWindow *)window;
 - (void)hostWindowWillClose:(UIMHHostWindow *)window;
@@ -104,6 +133,9 @@ typedef NS_ENUM(NSInteger, UIMHPointerPhase) {
 - (void)hostWindow:(UIMHHostWindow *)window insertText:(NSString *)text;
 - (void)hostWindow:(UIMHHostWindow *)window setMarkedText:(NSString *)text selectedRange:(NSRange)selectedRange;
 - (void)hostWindowUnmarkText:(UIMHHostWindow *)window;
+/* Where the insertion point is, from the top left corner of the content, so
+ * that an input method can show its candidates there. */
+- (CGRect)hostWindowCaretRect:(UIMHHostWindow *)window;
 /* A key binding or Edit menu command, named by its AppKit selector. */
 - (void)hostWindow:(UIMHHostWindow *)window performTextCommand:(NSString *)command;
 /* The pointer left the window with no button held. */
@@ -138,6 +170,8 @@ typedef NS_ENUM(NSInteger, UIMHPointerPhase) {
 @interface UIMHMenu : NSObject
 /* The titled submenus of the menu bar, in order. */
 + (void)setMainMenuItems:(NSArray<UIMHMenuItem *> *)items;
+/* An NSMenu showing the items, for AppKit objects that take one. */
++ (id)nativeMenuWithTitle:(nullable NSString *)title items:(NSArray<UIMHMenuItem *> *)items;
 @end
 
 /* A native window whose content is a layer tree supplied by UIKitCore.  The
@@ -179,10 +213,40 @@ typedef NS_ENUM(NSInteger, UIMHPointerPhase) {
 + (void)popCGContext;
 @end
 
+/* Window chrome and state that only some UIKit APIs need.  The toolbar is an
+ * NSToolbar; the style values are those of UITitlebar. */
+@interface UIMHHostWindow (Titlebar)
+- (void)setToolbar:(nullable id)toolbar;
+- (void)setToolbarStyle:(NSInteger)style;
+- (void)setSeparatorStyle:(NSInteger)style;
+- (void)setTitleHidden:(BOOL)hidden;
+- (void)setRepresentedURL:(nullable NSURL *)url;
+- (void)setSubtitle:(nullable NSString *)subtitle;
+/* Points, with the origin at the top-left of the main display. */
+- (CGRect)frameOnScreen;
+- (void)setFrameOnScreen:(CGRect)frame;
+- (BOOL)isFullScreen;
+@end
+
+@interface UIMHHostWindow (Controls)
+- (void)setClosable:(BOOL)closable miniaturizable:(BOOL)miniaturizable;
+/* Moves the window with the pointer, from the current mouse event. */
+- (void)performWindowDrag;
+@end
+
+/* System services. */
+@interface UIMHSystem : NSObject
++ (BOOL)openURL:(NSURL *)url;
++ (BOOL)canOpenURL:(NSURL *)url;
++ (void)setDockBadgeLabel:(nullable NSString *)label;
+@end
+
 /* A display, as AppKit reports it. */
 @interface UIMHDisplay : NSObject
 /* The main display first. */
 + (NSArray<UIMHDisplay *> *)displays;
+/* Called on the main thread after the display configuration changes. */
++ (void)setConfigurationChangeHandler:(void (^)(void))handler;
 @property (nonatomic, readonly) uint32_t displayID;
 /* Points, with the origin at the top-left of the main display. */
 @property (nonatomic, readonly) CGRect frame;
@@ -202,6 +266,16 @@ typedef NS_ENUM(NSInteger, UIMHPointerPhase) {
 - (void)applicationWillTerminate;
 /* The user reopened the application (dock click) with no visible window. */
 - (void)applicationShouldReopen;
+/* URLs, including files, the system asks the application to open. */
+- (void)applicationOpenURLs:(NSArray<NSURL *> *)urls;
+@optional
+/* The items of the Dock menu, asked for each time it opens. */
+- (NSArray<UIMHMenuItem *> *)applicationDockMenuItems;
+/* Handoff and other continued activities. */
+- (void)applicationWillContinueUserActivityWithType:(NSString *)type;
+- (BOOL)applicationContinueUserActivity:(NSUserActivity *)activity;
+- (void)applicationDidFailToContinueUserActivityWithType:(NSString *)type error:(NSError *)error;
+- (void)applicationDidUpdateUserActivity:(NSUserActivity *)activity;
 @end
 
 @interface UIMHApplication : NSObject

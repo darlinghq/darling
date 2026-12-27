@@ -4,12 +4,20 @@ set -e
 
 PATH="$(pwd)/debbuild/src/buildtools:${PATH}"
 
-if ! DEPS="$(elfdep --classify "$3" 2>/dev/null)"; then
+# elfdep exits with 1 for a file that is not Mach-O; a missing or crashing elfdep gives 126 or more
+status=0
+DEPS="$(elfdep --classify "$3" 2>/dev/null)" || status=$?
+if [ "$status" -eq 1 ]; then
     exit 0
+elif [ "$status" -ne 0 ]; then
+    echo "$0: elfdep failed with status $status on $3" >&2
+    exit 1
 fi
 
 if [ -n "${DEPS}" ]; then
     printf '%s\n' "${DEPS}" | while read -r kind lib; do
+        # libdarling-*.so are host libraries of Darling itself, in the darling-core-native package
+        case "$lib" in libdarling-*.so) continue ;; esac
         case "$kind" in
             required) printf ' -l:%s' "$lib" >> "$1" ;;
             optional) printf ' -l:%s' "$lib" >> "$2" ;;

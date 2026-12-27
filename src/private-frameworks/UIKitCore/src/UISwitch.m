@@ -20,6 +20,7 @@
  * toggles it and sends Value Changed. */
 #import "UIKitPrivate.h"
 #import "UIKitCoreAppearancePrivate.h"
+#import "UIKitNibCoding.h"
 
 /* The sizes a Mac Catalyst process on macOS 27.3 reports. */
 static const CGSize switchSize = { 63, 28 };
@@ -32,6 +33,10 @@ static const CGSize switchIntrinsicSize = { 61, 28 };
 	NSString *_title;
 	UISwitchStyle _preferredStyle;
 }
+
+static BOOL allowsUnsupportedMacIdiomBehavior;
++ (void)_setAllowsUnsupportedMacIdiomBehavior:(BOOL)allows { allowsUnsupportedMacIdiomBehavior = allows; }
++ (BOOL)_allowsUnsupportedMacIdiomBehavior { return allowsUnsupportedMacIdiomBehavior; }
 
 /* The frame's size is ignored: a switch has one size. */
 - (instancetype)initWithFrame:(CGRect)frame
@@ -49,6 +54,8 @@ static const CGSize switchIntrinsicSize = { 61, 28 };
 		[self setOpaque:NO];
 		[self setBounds:CGRectMake(0, 0, switchSize.width, switchSize.height)];
 	}
+	if (self != nil)
+		UINibDecodeSwitch(self, coder);
 	return self;
 }
 

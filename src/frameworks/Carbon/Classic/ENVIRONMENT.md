@@ -6,7 +6,7 @@ These are read by `LaunchCFMApp` when it runs a 68K program. None of them is nee
 |---|---|---|
 | `DARLING_M68K_MODEL` | `68000` to `68040` | the CPU model the program runs on (default 68030) |
 | `DARLING_M68K_ADDRESSING` | `24`, `32` | the addressing mode, over the rule of `classic_addressing.h` |
-| `DARLING_M68K_TRACE` | `traps` | the engine names each trap and says how it is served |
+| `DARLING_M68K_TRACE` | `traps` | the engine names each trap and says how it is served: a cumulative summary every few seconds while the program runs, and at its end, to standard error or to the file `DARLING_M68K_TRACE_OUT` names (appended) |
 | `DARLING_M68K_UNSERVED` | `report` | the untranslated-trap report, below |
 
 ## The untranslated-trap report

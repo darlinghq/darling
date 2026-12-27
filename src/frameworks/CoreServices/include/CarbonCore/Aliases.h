@@ -104,6 +104,7 @@ OSStatus FSMatchAliasBulk(const FSRef* fromFile, unsigned long rulesMask, AliasH
 
 
 #ifndef __LP64__
+OSErr UpdateAlias(const FSSpec* fromFile, const FSSpec* target, AliasHandle alias, Boolean* wasChanged);
 OSErr NewAlias( const FSSpec* fromFile, const FSSpec* target, AliasHandle* result);
 OSErr NewAliasMinimal(const FSSpec* target, AliasHandle* alias);
 OSErr NewAliasMinimalFromFullPath(short fullPathLength, const void* fullPath, ConstStr32Param zoneName, ConstStr31Param serverName, AliasHandle* alias);

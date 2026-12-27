@@ -18,6 +18,7 @@
 */
 #import "UIKitPrivate.h"
 #import "UIGestureRecognizerPrivate.h"
+#import "UIKitNibCoding.h"
 
 // The values were read from a Mac Catalyst process on macOS 27.3; the documentation gives only
 // their order (normal below status bar below alert).
@@ -70,6 +71,8 @@ NSNotificationName const UIWindowDidResignKeyNotification = @"UIWindowDidResignK
 {
 	if ((self = [super initWithCoder:coder]))
 		[super setHidden:YES];
+	if (self != nil)
+		UINibDecodeWindow(self, coder);
 	return self;
 }
 
@@ -138,7 +141,16 @@ NSNotificationName const UIWindowDidResignKeyNotification = @"UIWindowDidResignK
 
 - (void)_hostDidResize:(CGSize)size
 {
-	[self setFrame:CGRectMake(0, 0, size.width, size.height)];
+	if (!CGSizeEqualToSize(size, [self frame].size)) {
+		/* Sizes change at once, so the coordinator is not an animated one. */
+		_UITransition *transition = [[_UITransition alloc] initWithContainer:self from:nil to:nil
+		                                                               style:UIModalPresentationNone animated:NO];
+		[_rootViewController viewWillTransitionToSize:size withTransitionCoordinator:transition];
+		[self setFrame:CGRectMake(0, 0, size.width, size.height)];
+		[self layoutIfNeeded];
+		[transition finishCoordinating];
+		return;
+	}
 	[self layoutIfNeeded];
 }
 

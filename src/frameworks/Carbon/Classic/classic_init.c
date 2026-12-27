@@ -24,6 +24,7 @@ CLASSIC_LATE(void *, GetMainDevice, (void), ())
 CLASSIC_LATE(int16_t, MemError, (void), ())
 CLASSIC_LATE_VOID(ParamText, (const uint8_t *p0, const uint8_t *p1, const uint8_t *p2, const uint8_t *p3), (p0, p1, p2, p3))
 CLASSIC_LATE(int16_t, FontScript, (void), ())
+CLASSIC_LATE_VOID(SetDialogFont, (int16_t font), (font))
 CLASSIC_LATE(int16_t, CharacterByteType, (void *text, int16_t offset, int16_t script), (text, offset, script))
 CLASSIC_LATE(int16_t, CharacterType, (void *text, int16_t offset, int16_t script), (text, offset, script))
 CLASSIC_LATE(uint8_t, FillParseTable, (void *table, int16_t script), (table, script))
@@ -49,6 +50,7 @@ void *GetMainDevice(void);
 int16_t MemError(void);
 void ParamText(const uint8_t *p0, const uint8_t *p1, const uint8_t *p2, const uint8_t *p3);
 int16_t FontScript(void);
+void SetDialogFont(int16_t font);
 int16_t CharacterByteType(void *text, int16_t offset, int16_t script);
 int16_t CharacterType(void *text, int16_t offset, int16_t script);
 uint8_t FillParseTable(void *table, int16_t script);
@@ -68,7 +70,7 @@ static struct classic_grafport *bound_gp;
 static uint32_t bound_a5;
 static uint8_t *bound_lowmem;
 static uint8_t *bound_qd;   /* the application's QuickDraw globals that InitGraf filled (cfm_qd_init's block), NULL before InitGraf */
-static int bound_depth = 1; /* the depth InitGraf gives the main screen */
+static int bound_depth = 1; /* the depth the main screen has when the application starts */
 
 void classic_init_bind(struct classic_grafport *gp, uint32_t a5, uint8_t *lowmem, int depth)
 {
@@ -109,10 +111,11 @@ static void src_screen_bits(void *ctx, uint8_t out[CFM_QD_BITMAP_SIZE])
 }
 
 /* The screen of a 68k application has the depth the launcher chose for it (classic_screen.h: the user's ClassicScreenDepth, else
-   the Automatic rule of GUESS.tsv S1: 256 colours for a program of Color QuickDraw's time, 1 bit for one from before it), and InitGraf
-   sets the main graphics device to that depth (a PowerPC application keeps the display's depth unless a setting gives another). On
-   the Macs with Color QuickDraw the user chose the depth in the Monitors control panel and a program found the screen at it; on the
-   Macs without, the screen was 1 bit. SetDepth gives the device the pixel map of that depth over the display's memory, which is
+   the Automatic rule of GUESS.tsv S1: 256 colours for a program of Color QuickDraw's time, 1 bit for one from before it), and the launch
+   sets the main graphics device to that depth before the application runs (a PowerPC application keeps the display's depth unless a
+   setting gives another). On the Macs with Color QuickDraw the user chose the depth in the Monitors control panel and a program found
+   the screen at it, also when it looked at the device before InitGraf; on the Macs without, the screen was 1 bit. InitGraf does not
+   change the depth. SetDepth gives the device the pixel map of that depth over the display's memory, which is
    shown (QuickDraw, CoreGraphics CGDisplayBaseAddress); the device has none when the SDK of the process is too new for that, and
    then qd.screenBits keeps its bounds only. qd.screenBits describes the main screen as QuickDraw does (GetQDGlobalsScreenBits):
    at 1 bit it is the screen's BitMap (Imaging With QuickDraw, "The BitMap Record": the pixels of the main screen on a machine without
@@ -120,13 +123,12 @@ static void src_screen_bits(void *ctx, uint8_t out[CFM_QD_BITMAP_SIZE])
    as classic_SetDepth keeps it. The low-memory globals that describe the screen follow it: ScrnBase (the base address), ScreenRow
    (the row size), ScrVRes and ScrHRes (72 dots per inch, Imaging With QuickDraw, "Graphics Devices": hRes and vRes of a pixel
    map). */
-static void classic_screen_setup(void)
+static void describe_screen(void)
 {
 	uint8_t bits[CFM_QD_BITMAP_SIZE];
 	uint32_t at;
 	uint8_t *p;
 
-	SetDepth(GetMainDevice(), (int16_t)bound_depth, 0, 0);
 	GetQDGlobalsScreenBits(bits);
 	if (bound_lowmem == NULL)
 		return;
@@ -137,6 +139,12 @@ static void classic_screen_setup(void)
 	LM_PUT("ScrVRes", 2, classic_put16, 72);
 	LM_PUT("ScrHRes", 2, classic_put16, 72);
 #undef LM_PUT
+}
+
+void classic_init_screen(void)
+{
+	SetDepth(GetMainDevice(), (int16_t)bound_depth, 0, 0);
+	describe_screen();
 }
 
 /* SetDepth(gd, depth, whichFlags, flags): Darling's SetDepth and then, when the device is the main one, the low-memory globals that describe the
@@ -180,7 +188,7 @@ void classic_InitGraf(void *the_port_address)
 		fputs("classic: InitGraf ran with no launch bound, or its pointer is not above the QuickDraw globals\n", stderr);
 		return;
 	}
-	classic_screen_setup();
+	describe_screen();
 	/* a guest address is a host address, below 4 GiB */
 	bound_qd = (uint8_t *)(uintptr_t)(at - CFM_QD_BELOW_THEPORT);
 	cfm_qd_init(bound_qd, &src);
@@ -200,6 +208,23 @@ void classic_InitWindows(void)
 
 void classic_InitMenus(void)
 {
+}
+
+/* Before a Toolbox call: the low-memory global DlgFont is the number of the font of the dialogs and alerts made afterwards. A program sets it by
+   storing into the global, which is all the 68k SetDAFont does (Inside Macintosh volume I, Dialog Manager, SetDAFont). */
+void classic_dialog_font_before(void)
+{
+	static int16_t current;
+	static uint32_t at;
+	int16_t font;
+
+	if (bound_lowmem == NULL || (at == 0 && classic_lowmem_address("DlgFont", 2, &at, &(struct classic_error){ 0 }) != CLASSIC_OK))
+		return;
+	font = (int16_t)classic_get16(bound_lowmem + at);
+	if (font != current) {
+		current = font;
+		SetDialogFont(font);
+	}
 }
 
 void classic_DebugStr(const uint8_t *message)

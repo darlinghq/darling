@@ -15,6 +15,7 @@
 
 #include "loader.h"
 #include "exec_policy.h"
+#include "dylinker_path.h"
 #if defined(GEN_64BIT) && DARLING_EMU_GUEST_ARM64
 #include "emu/arm64/emu_arm64.h"
 #endif
@@ -629,12 +630,6 @@ void FUNCTION_NAME(int fd, bool expect_dylinker, struct load_results* lr)
 			exit(1);
 		}
 		lr->cputype = header.cputype;
-#if DARLING_EMU_GUEST_ARM64
-		if (lr->emulated_arm64 && (header.cpusubtype & ~CPU_SUBTYPE_MASK) == CPU_SUBTYPE_ARM64E) {
-			fputs("mldr: the ARM64 backend does not yet support arm64e guests\n", stderr);
-			exit(1);
-		}
-#endif
 		setup_space(lr, true);
 #elif defined(GEN_32BIT)
 #if DARLING_EMU_GUEST32
@@ -763,6 +758,9 @@ void FUNCTION_NAME(int fd, bool expect_dylinker, struct load_results* lr)
 		void* mmap_hint = (void*) base;
 		size_t reservation_size = mmapSize;
 #if defined(GEN_64BIT) && DARLING_EMU_GUEST_ARM64
+		// A hint only: the kernel picks another address when this one is taken.
+		if (lr->emulated_arm64 && base == 0 && header.filetype == MH_DYLINKER)
+			mmap_hint = (void*)emu_arm64_dylinker_address();
 		const size_t slide_alignment = lr->emulated_arm64 ? mldr_get_macho_page_size(header.cputype) : 1;
 		if (slide_alignment > 1) {
 			const size_t padding = slide_alignment - mldr_get_host_page_size();
@@ -1070,6 +1068,11 @@ no_slide:;
 				if ((useprot & PROT_EXEC) && header.cputype == CPU_TYPE_ARM64)
 					mldr_rewrite_tsd_reads(fd, file_offset, subpage_fallback, seg, seg_addr, useprot, host_ps);
 #endif
+#if defined(GEN_64BIT) && DARLING_EMU_GUEST_ARM64
+				// Translations of an emulated image's code can be kept across processes: say which file it comes from.
+				if (lr->emulated_arm64 && (initprot & PROT_EXEC) && seg->filesize > 0)
+					emu_arm64_note_image(seg_addr, seg_end - seg_addr, fd, file_offset);
+#endif
 
 				// Zero-fill-only segments also have fileoff == 0.
 				if (mappedHeader == NULL && seg->fileoff == 0 &&
@@ -1192,46 +1195,8 @@ no_slide:;
 				}
 
 				struct dylinker_command* dy = (struct dylinker_command*) lc;
-				char* path = NULL;
-				size_t length;
-				static char path_buffer[4096];
-
-				if (lr->root_path != NULL)
-				{
-					const size_t root_len = strlen(lr->root_path);
-					const size_t linker_len = dy->cmdsize - dy->name.offset;
-
-					length = linker_len + root_len;
-					if (length > sizeof(path_buffer) - 1) {
-						fprintf(stderr, "Dynamic loader path too long");
-						exit(1);
-					}
-					path = path_buffer;
-
-					// Concat root path and linker path
-					memcpy(path, lr->root_path, root_len);
-					memcpy(path + root_len, ((char*) dy) + dy->name.offset, linker_len);
-					path[length] = '\0';
-				}
-
-				if (path == NULL)
-				{
-					length = dy->cmdsize - dy->name.offset;
-					if (length > sizeof(path_buffer) - 1) {
-						fprintf(stderr, "Dynamic loader path too long");
-						exit(1);
-					}
-					path = path_buffer;
-
-					memcpy(path, ((char*) dy) + dy->name.offset, length);
-					path[length] = '\0';
-				}
-
-				if (path == NULL)
-				{
-					fprintf(stderr, "Failed to load dynamic linker for executable\n");
-					exit(1);
-				}
+				const char* path = mldr_dylinker_path(lr, ((char*) dy) + dy->name.offset,
+				                                      dy->cmdsize - dy->name.offset, header.cputype);
 
 				lr->has_dylinker = true;
 				load(path, header.cputype, true, NULL, lr);

@@ -25,6 +25,11 @@
 // The string is not documented; it was read from the exported constant on macOS 26.7.3 and 10.14.4 (black-box observation).
 const CFStringRef kAXSEnhanceTextLegibilityChangedNotification = CFSTR("com.apple.accessibility.text.legibility.status");
 
+// The preferences domain of the accessibility settings, and the notification for the setting that lets other
+// programs control this one. The strings were read from the exported constants on macOS 26.7.3 (black-box observation).
+const CFStringRef kAXSAccessibilityPreferenceDomain = CFSTR("com.apple.Accessibility");
+const CFStringRef kAXSApplicationAccessibilityEnabledNotification = CFSTR("com.apple.accessibility.application.status");
+
 // Keys of the display settings in the accessibility preferences, as a change
 // notification names them. The strings were read from the exported constants
 // on macOS 26.7.3 (black-box observation).

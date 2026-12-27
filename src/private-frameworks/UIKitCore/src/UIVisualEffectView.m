@@ -19,6 +19,7 @@
 /* A blur effect without a blur: a translucent backdrop in the effect's tone,
  * below the content view. */
 #import "UIKitPrivate.h"
+#import "UIKitNibCoding.h"
 
 @implementation UIVisualEffect
 - (id)copyWithZone:(NSZone *)zone { return self; }
@@ -75,6 +76,8 @@
 {
 	if ((self = [super initWithCoder:coder]))
 		[self _effectViewInit];
+	if (self != nil)
+		UINibDecodeVisualEffectView(self, coder);
 	return self;
 }
 
@@ -105,7 +108,9 @@
 {
 	if ([_effect isKindOfClass:[UIGlassEffect class]]) {
 		UIColor *tint = [(UIGlassEffect *)_effect tintColor];
-		[self setBackgroundColor:tint != nil ? [tint colorWithAlphaComponent:0.5] : [UIColor colorWithWhite:0.96 alpha:0.6]];
+		/* The tint keeps its own alpha: applications put light titles on an opaque tint, which must not wash out.
+		 * GUESS: how opaque macOS draws tinted glass was not measured. Test: tests/src/uikit_glass_effect_tint.m */
+		[self setBackgroundColor:tint != nil ? tint : [UIColor colorWithWhite:0.96 alpha:0.6]];
 		return;
 	}
 	if (![_effect isKindOfClass:[UIBlurEffect class]]) {

@@ -251,6 +251,23 @@ OSErr PBReadForkSync(struct FSForkIOParam *paramBlock);
 OSErr PBWriteForkSync(struct FSForkIOParam *paramBlock);
 OSErr PBIterateForksSync(struct FSForkIOParam *paramBlock);
 OSErr PBCloseForkSync(struct FSForkIOParam *paramBlock);
+OSErr PBGetForkSizeSync(struct FSForkIOParam *paramBlock);
+OSErr PBSetForkSizeSync(struct FSForkIOParam *paramBlock);
+OSErr PBGetForkPositionSync(struct FSForkIOParam *paramBlock);
+OSErr PBSetForkPositionSync(struct FSForkIOParam *paramBlock);
+OSErr PBFlushForkSync(struct FSForkIOParam *paramBlock);
+OSErr PBAllocateForkSync(struct FSForkIOParam *paramBlock);
+void PBOpenForkAsync(struct FSForkIOParam *paramBlock);
+void PBReadForkAsync(struct FSForkIOParam *paramBlock);
+void PBWriteForkAsync(struct FSForkIOParam *paramBlock);
+void PBIterateForksAsync(struct FSForkIOParam *paramBlock);
+void PBCloseForkAsync(struct FSForkIOParam *paramBlock);
+void PBGetForkSizeAsync(struct FSForkIOParam *paramBlock);
+void PBSetForkSizeAsync(struct FSForkIOParam *paramBlock);
+void PBGetForkPositionAsync(struct FSForkIOParam *paramBlock);
+void PBSetForkPositionAsync(struct FSForkIOParam *paramBlock);
+void PBFlushForkAsync(struct FSForkIOParam *paramBlock);
+void PBAllocateForkAsync(struct FSForkIOParam *paramBlock);
 
 #ifdef __cplusplus
 }

@@ -85,7 +85,7 @@ For build instructions, visit [Darling Docs](https://docs.darlinghq.org/build-in
 
 ### SwiftUI.framework
 
-`SwiftUI.framework` is built from [OpenSwiftUI](https://github.com/OpenSwiftUIProject/OpenSwiftUI) and its support libraries, which are the submodules `src/external/OpenSwiftUI`, `OpenAttributeGraph`, `OpenRenderBox`, `OpenObservation`, `OpenCoreGraphics`, `swift-log` and `swift-runtime-headers` (Darling's changes to them are commits on their `master` branches; see `src/external/swift/overlays/OpenSwiftUI/README.md`). It needs the Swift toolchain above and a build with a 64-bit slice (x86_64, arm64 or both; the libraries are fat). The `SwiftUI` workflow builds it for both and uploads it. `-DDARLING_BUILD_OPENSWIFTUI=AUTO` (the default) builds it when both are there and the submodules are checked out (`git submodule update --init --jobs 8`), and otherwise prints one line that says what is missing; `ON` makes that an error and `OFF` leaves it out.
+`SwiftUI.framework` and `SwiftUICore.framework`, which it re-exports, are built from [OpenSwiftUI](https://github.com/OpenSwiftUIProject/OpenSwiftUI) and its support libraries, which are the submodules `src/external/OpenSwiftUI`, `OpenAttributeGraph`, `OpenRenderBox`, `OpenObservation`, `OpenCoreGraphics`, `swift-log` and `swift-runtime-headers` (Darling's changes to them are commits on their `master` branches; see `src/external/swift/overlays/OpenSwiftUI/README.md`). It needs the Swift toolchain above and a build with a 64-bit slice (x86_64, arm64 or both; the libraries are fat). The `SwiftUI` workflow builds it for both and uploads it. `-DDARLING_BUILD_OPENSWIFTUI=AUTO` (the default) builds it when both are there and the submodules are checked out (`git submodule update --init --jobs 8`), and otherwise prints one line that says what is missing; `ON` makes that an error and `OFF` leaves it out.
 
 ### PowerPC programs
 
@@ -124,7 +124,9 @@ test. `--json` prints one object for scripts, and the directory may be given on 
 `darling status` reports what the launcher is, where it is installed, which mode it would run in, and
 what would stop it, without creating or changing anything: it reads the prefix, the system image and
 the host, and it answers in the situations where starting a container is refused. `--json` prints it
-as one JSON object for launchers and scripts (`darling --version --json` prints the same document):
+as one JSON object for launchers and scripts (`darling --version --json` prints the same document).
+Inside a Flatpak application sandbox the `sandbox` object names it, and what the sandbox refuses is
+said in the warnings:
 
 ````
 $ darling status --json
@@ -133,6 +135,7 @@ $ darling status --json
   "darling": { "branch": "master", "commit": "c3c9276", "install_prefix": "/opt/darling", … },
   "mode": { "selected": "rootless", "reason": "DARLING_ROOTLESS", "privilege": "unprivileged" },
   "host": { "userns_allowed": true, … },
+  "sandbox": { "type": null, … },
   "prefix": { "path": "/home/user/.darling", "state": "initialized", "fs_mode": { … } },
   "image": { "path": "/opt/darling/libexec/darling", "slices": ["i386", "x86_64", "ppc", "arm64"], … },
   "container": { "running": false, … },

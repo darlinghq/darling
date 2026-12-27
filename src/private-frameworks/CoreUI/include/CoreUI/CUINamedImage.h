@@ -17,8 +17,51 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <CoreUI/CUINamedLookup.h>
+#import <CoreGraphics/CoreGraphics.h>
 
-@interface CUINamedImage : NSObject
+// The stretchable edges of a sliced image, in points.
+typedef struct {
+    double top;
+    double left;
+    double bottom;
+    double right;
+} CUIEdgeInsets;
+
+// How the middle of a sliced image fills a larger size.
+typedef NS_ENUM(NSInteger, CUIImageResizingMode) {
+    CUIImageResizingModeTile = 0,
+    CUIImageResizingModeStretch = 1,
+};
+
+// How an image is drawn: as it is, or as a template (its alpha only, in the color it is drawn with).
+typedef NS_ENUM(NSInteger, CUIRenderMode) {
+    CUIRenderModeDefault = 0,
+    CUIRenderModeOriginal = 1,
+    CUIRenderModeTemplate = 2,
+};
+
+// A bitmap rendition of an image set.
+@interface CUINamedImage : CUINamedLookup {
+    CGImageRef _image;
+    double _scale;
+    CGSize _size;
+    BOOL _template;
+    BOOL _hasSlices;
+    CUIEdgeInsets _edgeInsets;
+    CUIImageResizingMode _resizingMode;
+}
+
+// The pixels, premultiplied RGBA.
+- (CGImageRef)image;
+- (double)scale;
+// The size in points: the pixel size over the scale.
+- (CGSize)size;
+- (BOOL)isTemplate;
+- (CUIRenderMode)templateRenderingMode;
+- (BOOL)isVectorBased;
+- (BOOL)hasSliceInformation;
+- (CUIEdgeInsets)edgeInsets;
+- (CUIImageResizingMode)resizingMode;
 
 @end

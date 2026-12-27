@@ -49,7 +49,20 @@ static NSString *UNStringForDelivery(NSString *string)
 static xpc_connection_t s_usernoted_conn = NULL;
 static dispatch_once_t s_conn_once;
 
+static NSString *main_bundle_identifier(void)
+{
+    return [[NSBundle mainBundle] bundleIdentifier] ?: [[NSProcessInfo processInfo] processName];
+}
+
+@interface UNUserNotificationCenter ()
+@property (nonatomic, copy) NSString *bundleIdentifier;
+// Told about changed settings and opened apps on macOS. Only kept here: the daemon reports neither.
+@property (nonatomic, assign) id privateDelegate;
+@end
+
 @implementation UNUserNotificationCenter
+
+@synthesize bundleIdentifier = _bundleIdentifier;
 
 @synthesize delegate = _delegate;
 
@@ -211,7 +224,7 @@ static xpc_connection_t get_usernoted_connection(void)
 
         /* Check in with daemon */
         NSBundle *bundle = [NSBundle mainBundle];
-        NSString *bid = [bundle bundleIdentifier] ? [bundle bundleIdentifier] : [[NSProcessInfo processInfo] processName];
+        NSString *bid = main_bundle_identifier();
         NSString *bpath = [bundle bundlePath];
         NSString *epath = [bundle executablePath];
 
@@ -239,11 +252,38 @@ static xpc_connection_t get_usernoted_connection(void)
 
 - (instancetype) init
 {
+    return [self initWithBundleIdentifier: main_bundle_identifier()];
+}
+
+- (instancetype) initWithBundleIdentifier: (NSString *) bundleIdentifier
+{
+    if (bundleIdentifier == nil) {
+        [self release];
+        [NSException raise: NSInternalInconsistencyException format: @"A notification center belongs to an application, so it needs a bundle identifier"];
+    }
     self = [super init];
     if (self) {
+        _bundleIdentifier = [bundleIdentifier copy];
         get_usernoted_connection();
     }
     return self;
+}
+
+- (id) privateDelegate
+{
+    return objc_loadWeak(&_privateDelegate);
+}
+
+- (void) setPrivateDelegate: (id) privateDelegate
+{
+    objc_storeWeak(&_privateDelegate, privateDelegate);
+}
+
+- (void) dealloc
+{
+    objc_storeWeak(&_privateDelegate, nil);
+    [_bundleIdentifier release];
+    [super dealloc];
 }
 
 - (BOOL) supportsContentExtensions
@@ -266,11 +306,17 @@ static xpc_connection_t get_usernoted_connection(void)
     xpc_release(msg);
 }
 
+// Not in the public headers: the same settings, returned at once.
+- (UNNotificationSettings *) notificationSettings
+{
+    return [[[UNNotificationSettings alloc] init] autorelease];
+}
+
 - (void) getNotificationSettingsWithCompletionHandler: (void (^)(UNNotificationSettings *settings)) completionHandler
 {
     if (completionHandler) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            completionHandler([[[UNNotificationSettings alloc] init] autorelease]);
+            completionHandler([self notificationSettings]);
         });
     }
 }
@@ -291,9 +337,7 @@ static xpc_connection_t get_usernoted_connection(void)
     xpc_object_t msg = xpc_dictionary_create(NULL, NULL, 0);
     xpc_dictionary_set_string(msg, UN_KEY_OP, UN_OP_POST);
 
-    NSBundle *bundle = [NSBundle mainBundle];
-    NSString *bid = [bundle bundleIdentifier] ? [bundle bundleIdentifier] : [[NSProcessInfo processInfo] processName];
-    if (bid) xpc_dictionary_set_string(msg, UN_KEY_BUNDLE_ID, [bid UTF8String]);
+    if (_bundleIdentifier) xpc_dictionary_set_string(msg, UN_KEY_BUNDLE_ID, [_bundleIdentifier UTF8String]);
 
     if (request.identifier) xpc_dictionary_set_string(msg, UN_KEY_NOTIFICATION_ID, [request.identifier UTF8String]);
 
@@ -398,9 +442,7 @@ static xpc_connection_t get_usernoted_connection(void)
     xpc_object_t msg = xpc_dictionary_create(NULL, NULL, 0);
     xpc_dictionary_set_string(msg, UN_KEY_OP, UN_OP_GET_PENDING);
 
-    NSBundle *bundle = [NSBundle mainBundle];
-    NSString *bid = [bundle bundleIdentifier] ? [bundle bundleIdentifier] : [[NSProcessInfo processInfo] processName];
-    if (bid) xpc_dictionary_set_string(msg, UN_KEY_BUNDLE_ID, [bid UTF8String]);
+    if (_bundleIdentifier) xpc_dictionary_set_string(msg, UN_KEY_BUNDLE_ID, [_bundleIdentifier UTF8String]);
 
     xpc_connection_send_message_with_reply(conn, msg, dispatch_get_main_queue(), ^(xpc_object_t reply) {
         NSMutableArray<UNNotificationRequest *> *results = [NSMutableArray array];
@@ -446,9 +488,7 @@ static xpc_connection_t get_usernoted_connection(void)
     xpc_object_t msg = xpc_dictionary_create(NULL, NULL, 0);
     xpc_dictionary_set_string(msg, UN_KEY_OP, UN_OP_REMOVE_PENDING);
 
-    NSBundle *bundle = [NSBundle mainBundle];
-    NSString *bid = [bundle bundleIdentifier] ? [bundle bundleIdentifier] : [[NSProcessInfo processInfo] processName];
-    if (bid) xpc_dictionary_set_string(msg, UN_KEY_BUNDLE_ID, [bid UTF8String]);
+    if (_bundleIdentifier) xpc_dictionary_set_string(msg, UN_KEY_BUNDLE_ID, [_bundleIdentifier UTF8String]);
 
     if (identifiers.count > 0) {
         xpc_object_t arr = xpc_array_create(NULL, 0);
@@ -469,9 +509,7 @@ static xpc_connection_t get_usernoted_connection(void)
     xpc_object_t msg = xpc_dictionary_create(NULL, NULL, 0);
     xpc_dictionary_set_string(msg, UN_KEY_OP, UN_OP_REMOVE_ALL_PENDING);
 
-    NSBundle *bundle = [NSBundle mainBundle];
-    NSString *bid = [bundle bundleIdentifier] ? [bundle bundleIdentifier] : [[NSProcessInfo processInfo] processName];
-    if (bid) xpc_dictionary_set_string(msg, UN_KEY_BUNDLE_ID, [bid UTF8String]);
+    if (_bundleIdentifier) xpc_dictionary_set_string(msg, UN_KEY_BUNDLE_ID, [_bundleIdentifier UTF8String]);
 
     xpc_connection_send_message(conn, msg);
     xpc_release(msg);
@@ -486,9 +524,7 @@ static xpc_connection_t get_usernoted_connection(void)
     xpc_object_t msg = xpc_dictionary_create(NULL, NULL, 0);
     xpc_dictionary_set_string(msg, UN_KEY_OP, UN_OP_GET_DELIVERED);
 
-    NSBundle *bundle = [NSBundle mainBundle];
-    NSString *bid = [bundle bundleIdentifier] ? [bundle bundleIdentifier] : [[NSProcessInfo processInfo] processName];
-    if (bid) xpc_dictionary_set_string(msg, UN_KEY_BUNDLE_ID, [bid UTF8String]);
+    if (_bundleIdentifier) xpc_dictionary_set_string(msg, UN_KEY_BUNDLE_ID, [_bundleIdentifier UTF8String]);
 
     xpc_connection_send_message_with_reply(conn, msg, dispatch_get_main_queue(), ^(xpc_object_t reply) {
         NSMutableArray<UNNotification *> *results = [NSMutableArray array];
@@ -529,9 +565,7 @@ static xpc_connection_t get_usernoted_connection(void)
     xpc_object_t msg = xpc_dictionary_create(NULL, NULL, 0);
     xpc_dictionary_set_string(msg, UN_KEY_OP, UN_OP_REMOVE_DELIVERED);
 
-    NSBundle *bundle = [NSBundle mainBundle];
-    NSString *bid = [bundle bundleIdentifier] ? [bundle bundleIdentifier] : [[NSProcessInfo processInfo] processName];
-    if (bid) xpc_dictionary_set_string(msg, UN_KEY_BUNDLE_ID, [bid UTF8String]);
+    if (_bundleIdentifier) xpc_dictionary_set_string(msg, UN_KEY_BUNDLE_ID, [_bundleIdentifier UTF8String]);
 
     if (identifiers.count > 0) {
         xpc_object_t arr = xpc_array_create(NULL, 0);
@@ -552,9 +586,7 @@ static xpc_connection_t get_usernoted_connection(void)
     xpc_object_t msg = xpc_dictionary_create(NULL, NULL, 0);
     xpc_dictionary_set_string(msg, UN_KEY_OP, UN_OP_REMOVE_ALL_DELIVERED);
 
-    NSBundle *bundle = [NSBundle mainBundle];
-    NSString *bid = [bundle bundleIdentifier] ? [bundle bundleIdentifier] : [[NSProcessInfo processInfo] processName];
-    if (bid) xpc_dictionary_set_string(msg, UN_KEY_BUNDLE_ID, [bid UTF8String]);
+    if (_bundleIdentifier) xpc_dictionary_set_string(msg, UN_KEY_BUNDLE_ID, [_bundleIdentifier UTF8String]);
 
     xpc_connection_send_message(conn, msg);
     xpc_release(msg);
@@ -579,6 +611,19 @@ static xpc_connection_t get_usernoted_connection(void)
         dispatch_async(dispatch_get_main_queue(), ^{
             completionHandler(snapshot ? snapshot : [NSSet set]);
             [snapshot release];
+        });
+    }
+}
+
+// macOS 13. The count is accepted and the handler told so, asynchronously. Darling's Dock shows no badges
+// yet, so nothing is displayed.
+- (void) setBadgeCount: (NSInteger) newBadgeCount withCompletionHandler: (void (^)(NSError *error)) completionHandler
+{
+    if (completionHandler) {
+        void (^handler)(NSError *) = [completionHandler copy];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            handler(nil);
+            [handler release];
         });
     }
 }

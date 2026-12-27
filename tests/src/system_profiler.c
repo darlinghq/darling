@@ -1,8 +1,13 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
 // system_profiler reports what the system itself reports (hw.model,
-// gethostuuid(), kern.osproductversion), prints nothing for a data type it
-// does not know, and /System/Volumes/Data is the root tree.
+// gethostuuid(), kern.osproductversion, the GPUs of the IORegistry), prints
+// nothing for a data type it does not know, and /System/Volumes/Data is the root
+// tree.
+//
+// Link with -framework IOKit -framework CoreFoundation.
+#include <CoreFoundation/CoreFoundation.h>
+#include <IOKit/IOKitLib.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,6 +38,55 @@ static char* run(const char* command, int* status)
 	fread(out, 1, 16383, pipe);
 	*status = pclose(pipe);
 	return out;
+}
+
+// Each IOAccelerator's memory and each PCI GPU's model are in the report
+static void check_gpus(const char* report)
+{
+	io_iterator_t iterator = 0;
+	if (IOServiceGetMatchingServices(kIOMasterPortDefault, IOServiceMatching("IOAccelerator"), &iterator) != KERN_SUCCESS)
+	{
+		check(0, "the IOAccelerators can be listed");
+		return;
+	}
+
+	io_service_t service;
+	while ((service = IOIteratorNext(iterator)) != 0)
+	{
+		uint32_t megabytes = 0;
+		CFTypeRef value = IORegistryEntryCreateCFProperty(service, CFSTR("VRAM,totalMB"), NULL, 0);
+		if (value != NULL && CFGetTypeID(value) == CFNumberGetTypeID()
+			&& CFNumberGetValue((CFNumberRef) value, kCFNumberSInt32Type, &megabytes))
+		{
+			char expected[64];
+			if (megabytes >= 1024 && megabytes % 1024 == 0)
+				snprintf(expected, sizeof(expected), "VRAM (Total): %u GB\n", megabytes / 1024);
+			else
+				snprintf(expected, sizeof(expected), "VRAM (Total): %u MB\n", megabytes);
+			check(strstr(report, expected) != NULL, "the VRAM of an IOAccelerator is listed");
+		}
+		if (value != NULL)
+			CFRelease(value);
+
+		io_registry_entry_t parent = 0;
+		if (IORegistryEntryGetParentEntry(service, kIOServicePlane, &parent) == KERN_SUCCESS)
+		{
+			value = IORegistryEntryCreateCFProperty(parent, CFSTR("model"), NULL, 0);
+			if (value != NULL && CFGetTypeID(value) == CFDataGetTypeID())
+			{
+				char expected[320];
+				snprintf(expected, sizeof(expected), "Chipset Model: %.*s\n",
+					(int) strnlen((const char*) CFDataGetBytePtr(value), CFDataGetLength(value)),
+					(const char*) CFDataGetBytePtr(value));
+				check(strstr(report, expected) != NULL, "the model of a PCI GPU is listed");
+			}
+			if (value != NULL)
+				CFRelease(value);
+			IOObjectRelease(parent);
+		}
+		IOObjectRelease(service);
+	}
+	IOObjectRelease(iterator);
 }
 
 int main(void)
@@ -81,9 +135,15 @@ int main(void)
 	check(strstr(out, "Kernel Version: Darwin ") != NULL, "Kernel Version is listed");
 	free(out);
 
+	out = run("/usr/sbin/system_profiler SPDisplaysDataType", &status);
+	check(status == 0, "system_profiler SPDisplaysDataType succeeds");
+	check(strncmp(out, "Graphics/Displays:\n", 19) == 0, "the report starts with the Graphics/Displays: heading");
+	check_gpus(out);
+	free(out);
+
 	out = run("/usr/sbin/system_profiler", &status);
-	check(strstr(out, "Hardware:\n") != NULL && strstr(out, "Software:\n") != NULL,
-		"with no arguments both overviews are printed");
+	check(strstr(out, "Hardware:\n") != NULL && strstr(out, "Software:\n") != NULL
+		&& strstr(out, "Graphics/Displays:\n") != NULL, "with no arguments all reports are printed");
 	free(out);
 
 	out = run("/usr/sbin/system_profiler SPNoSuchDataType", &status);

@@ -26,3 +26,8 @@ set_target_properties(gcc_s PROPERTIES OUTPUT_NAME "gcc_s.1")
 InstallSymlink("libgcc_s.1.dylib" "${CMAKE_INSTALL_PREFIX}/libexec/darling/usr/lib/libgcc_s.dylib")
 
 install(TARGETS gcc_s DESTINATION libexec/darling/usr/lib)
+
+# its ppc slice is merged from src/external/libstdcxx (darling_ppc_merge()); here the link ends with it too
+if (DARLING_PPC)
+	darling_ppc_merge_after_link(gcc_s gcc_s_1)
+endif ()

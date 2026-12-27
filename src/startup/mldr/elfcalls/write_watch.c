@@ -21,6 +21,10 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // write protection (Linux 6.7) lets the first write to a page through by itself and records it, and PAGEMAP_SCAN reads
 // that record and protects the written pages again in one step. It works whatever made the write (guest code, host
 // libraries, the kernel) and raises no signal.
+//
+// The kernel's record is one per page, and a scan clears it, so two callers whose ranges share a page (two buffers
+// next to each other in one heap) would each take the other's writes away. The ranges callers ask about are kept,
+// and a scan that finds written pages inside another caller's range tells that range, whose next call answers 1.
 
 #include <fcntl.h>
 #include <pthread.h>
@@ -46,6 +50,54 @@ static int g_uffd = -1, g_pagemap = -1;
 static pid_t g_owner;
 static int g_unsupported;
 
+// The ranges callers asked about (page aligned; the one asked about longest ago goes when the table is full); `missed`
+// says that a scan for another range found a write in this one since its last call
+#define RANGES 64
+static struct range
+{
+	uintptr_t from, to;
+	uint64_t asked;
+	int missed;
+} g_ranges[RANGES];
+static unsigned g_range_count;
+static uint64_t g_asks;
+
+static struct range* range_for(uintptr_t from, uintptr_t to)
+{
+	struct range* oldest = NULL;
+
+	for (unsigned i = 0; i < g_range_count; i++)
+	{
+		if (g_ranges[i].from == from && g_ranges[i].to == to)
+		{
+			g_ranges[i].asked = ++g_asks;
+			return &g_ranges[i];
+		}
+		if (oldest == NULL || g_ranges[i].asked < oldest->asked)
+			oldest = &g_ranges[i];
+	}
+	if (g_range_count < RANGES)
+		oldest = &g_ranges[g_range_count++];
+	// a range that was dropped is new again when it comes back, and a new range answers 1 at its first call
+	*oldest = (struct range) { from, to, ++g_asks, 1 };
+	return oldest;
+}
+
+// A scan for `self` found the pages [from, to) written: every other range that has one of them misses that write
+static void tell_others(const struct range* self, uintptr_t from, uintptr_t to)
+{
+	for (unsigned i = 0; i < g_range_count; i++)
+		if (&g_ranges[i] != self && g_ranges[i].from < to && from < g_ranges[i].to)
+			g_ranges[i].missed = 1;
+}
+
+// Every range missed what happened while the record was not kept
+static void all_missed(void)
+{
+	for (unsigned i = 0; i < g_range_count; i++)
+		g_ranges[i].missed = 1;
+}
+
 // Whether the descriptor is still the file it was opened as: the program may have closed the number and opened its own
 static int still_is(int fd, const char* prefix)
 {
@@ -67,6 +119,7 @@ static void forget(void)
 	if (g_pagemap >= 0 && still_is(g_pagemap, "/proc/"))
 		close(g_pagemap);
 	g_uffd = g_pagemap = -1;
+	all_missed();
 }
 
 static int start(void)
@@ -88,8 +141,9 @@ static int start(void)
 	return g_uffd >= 0 && g_pagemap >= 0;
 }
 
-// 1 if any page of [from, to) was written since the last scan, 0 if none, -1 if the range is not all watched
-static int scan(uintptr_t from, uintptr_t to)
+// 1 if any page of [from, to) was written since the last scan, 0 if none, -1 if the range is not all watched. The other
+// ranges that have a written page are told.
+static int scan(const struct range* self, uintptr_t from, uintptr_t to)
 {
 	int written = 0;
 
@@ -112,6 +166,8 @@ static int scan(uintptr_t from, uintptr_t to)
 			return -1;
 		if (count > 0)
 			written = 1;
+		for (int i = 0; i < count; i++)
+			tell_others(self, (uintptr_t) regions[i].start, (uintptr_t) regions[i].end);
 		if (arg.walk_end <= from)
 			return -1;
 		from = arg.walk_end;
@@ -126,6 +182,8 @@ static int written_locked(uintptr_t from, uintptr_t to)
 		forget();
 		g_owner = getpid();
 	}
+
+	struct range* self = range_for(from, to);
 	if (g_uffd < 0 && !start())
 	{
 		forget();
@@ -133,17 +191,22 @@ static int written_locked(uintptr_t from, uintptr_t to)
 		return -1;
 	}
 
-	int written = scan(from, to);
+	int written = scan(self, from, to);
 	if (written >= 0)
+	{
+		written |= self->missed;
+		self->missed = 0;
 		return written;
+	}
 
 	// not watched yet: a new range, or new memory mapped where a watched one was
 	struct uffdio_register watch = { .range = { .start = from, .len = to - from }, .mode = UFFDIO_REGISTER_MODE_WP };
-	if (ioctl(g_uffd, UFFDIO_REGISTER, &watch) != 0 || scan(from, to) < 0)
+	if (ioctl(g_uffd, UFFDIO_REGISTER, &watch) != 0 || scan(self, from, to) < 0)
 	{
 		forget(); // the next call starts afresh
 		return -1;
 	}
+	self->missed = 0;
 	return 1;
 }
 

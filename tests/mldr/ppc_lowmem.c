@@ -20,7 +20,7 @@ void darling_ppc_run(struct emu_ppc_cpu* cpu, const struct emu_ppc_host_ops* ops
 
 #define CODE 0x30000000u
 #define BACKING 0x30002000u
-#define WINDOW 0x3000u
+#define WINDOW 0x10000u
 
 static int failures;
 static void check(int ok, const char* what)
@@ -131,7 +131,7 @@ static uint32_t get_be32(uint32_t offset)
 
 int main(void)
 {
-	uint8_t* page = mmap((void*) (uintptr_t) CODE, 0x5000, PROT_READ | PROT_WRITE | PROT_EXEC,
+	uint8_t* page = mmap((void*) (uintptr_t) CODE, 0x2000 + WINDOW, PROT_READ | PROT_WRITE | PROT_EXEC,
 		MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
 	if (page != (void*) (uintptr_t) CODE)
 	{
@@ -210,13 +210,32 @@ int main(void)
 	check(later_ticks - first_ticks >= 5 && later_ticks - first_ticks <= 12,
 		"Ticks counts sixtieths of a second between two reads");
 	// 2024-01-01 is 3786825600 seconds after 1904-01-01, and 2100-01-01 is 6311520000 (wrapped to 32 bits: 2016552704)
+	const uint32_t first_time = cpu.gpr[5];
 	check(cpu.gpr[5] > 3786825600u && cpu.gpr[5] < 4294967295u, "Time is seconds since 1904 (after 2024)");
 
+	// a program that sets Ticks moves it, and the offset is where the 68k engine keeps its own
+	cpu.gpr[6] = 1000;
+	const uint32_t set_ticks[] = { STW(6, 0x16A, 0), LWZ(4, 0x16A, 0) };
+	run(set_ticks, 2, &cpu);
+	check(cpu.gpr[4] - 1000u <= 2, "Ticks reads back what the program set");
+	const uint32_t offset = get_be32(0xFF04);
+	put_be32(0xFF04, offset + 500);
+	const uint32_t read_ticks[] = { LWZ(4, 0x16A, 0) };
+	run(read_ticks, 1, &cpu);
+	check(cpu.gpr[4] - 1500u <= 4, "Ticks follows the offset at 0xFF04");
+	const uint32_t before_time = first_time;
+	put_be32(0xFF08, 3600);
+	const uint32_t read_time[] = { LWZ(4, 0x20C, 0) };
+	run(read_time, 1, &cpu);
+	check(cpu.gpr[4] - before_time - 3600u <= 5, "Time follows the offset at 0xFF08");
+
 	// outside the window, and across its end, the access is an invalid access
-	const uint32_t outside[] = { LWZ(4, 0x3000, 0) };
+	cpu.gpr[10] = WINDOW;
+	const uint32_t outside[] = { LWZ(4, 0, 10) };
 	run(outside, 1, &cpu);
 	check(refused == 1 && cpu.pc == CODE, "an access past the end of the window is an invalid access");
-	const uint32_t across[] = { LWZ(4, 0x2FFE, 0) };
+	cpu.gpr[10] = WINDOW - 2;
+	const uint32_t across[] = { LWZ(4, 0, 10) };
 	run(across, 1, &cpu);
 	check(refused == 1, "an access that starts in the window and ends outside it is an invalid access");
 

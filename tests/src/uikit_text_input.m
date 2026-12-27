@@ -49,6 +49,9 @@ int main(void)
 		CHECK(notified == 0 && delegate.changes == 0);
 		CHECK([field becomeFirstResponder]);
 		CHECK(field.editing && delegate.begins == 1);
+		/* Focus selects all of a field's text (observed on macOS 26.7.3); typing goes on at the end here. */
+		CHECK([field offsetFromPosition:field.selectedTextRange.start toPosition:field.selectedTextRange.end] == 2);
+		field.selectedTextRange = [field textRangeFromPosition:field.endOfDocument toPosition:field.endOfDocument];
 		[field insertText:@"c"];
 		CHECK([field.text isEqualToString:@"abc"] && notified == 1);
 		[field insertText:@"!"];

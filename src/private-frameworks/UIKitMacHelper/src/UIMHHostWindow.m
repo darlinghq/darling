@@ -18,6 +18,7 @@
 */
 
 #import <UIKitMacHelper/UIKitMacHelper.h>
+#import <UIKitMacHelper/UIMHAccessibility.h>
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
 #import "UIMHMenuPrivate.h"
@@ -27,6 +28,13 @@
 
 @implementation UIMHKeyEvent
 @end
+
+@implementation UIMHScrollEvent
+@end
+
+/* Points per line for a device that reports line deltas (a choice: AppKit
+ * documents only that such deltas are not in points). */
+static const CGFloat pointsPerScrollLine = 10;
 
 /* The native view that hosts the layer tree and turns AppKit input into the
  * bridge's event objects.  Flipped, so locations are top-left based. */
@@ -57,6 +65,17 @@ static NSString *plainString(id string)
 - (BOOL)isFlipped
 {
 	return YES;
+}
+
+/* UIKit's elements are the host view's accessibility children. */
+- (BOOL)isAccessibilityElement
+{
+	return NO;
+}
+
+- (NSArray *)accessibilityChildren
+{
+	return [UIMHAccessibility elementsForHostWindow:_owner view:self];
 }
 
 - (BOOL)acceptsFirstResponder
@@ -104,12 +123,8 @@ static NSString *plainString(id string)
 - (void)otherMouseDragged:(NSEvent *)event { [self sendPointer:event phase:UIMHPointerPhaseDragged]; }
 - (void)otherMouseUp:(NSEvent *)event { [self sendPointer:event phase:UIMHPointerPhaseUp]; }
 
-- (void)sendKey:(NSEvent *)event down:(BOOL)down
+static UIMHKeyEvent *keyEventFrom(NSEvent *event, BOOL down)
 {
-	UIMHHostWindow *owner = _owner;
-	id<UIMHHostWindowClient> client = [owner client];
-	if (client == nil)
-		return;
 	UIMHKeyEvent *key = [[UIMHKeyEvent alloc] init];
 	key.down = down;
 	key.isRepeat = down && [event isARepeat];
@@ -118,7 +133,29 @@ static NSString *plainString(id string)
 	key.charactersIgnoringModifiers = [event charactersIgnoringModifiers];
 	key.modifierFlags = modifierFlagsOf([event modifierFlags]);
 	key.timestamp = [event timestamp];
-	[client hostWindow:owner keyEvent:key];
+	return key;
+}
+
+- (void)sendKey:(NSEvent *)event down:(BOOL)down
+{
+	UIMHHostWindow *owner = _owner;
+	[[owner client] hostWindow:owner keyEvent:keyEventFrom(event, down)];
+}
+
+/* QUIRK: a key command of a responder wins over the menu item with the same
+ * keys, so it is tried before the menu bar.  Not documented.  Evidence:
+ * black-box observation of Mac Catalyst on macOS 26.7.3 (tier 2).
+ * Test: tests/src/uikit_input_pointer.m */
+- (BOOL)performKeyEquivalent:(NSEvent *)event
+{
+	UIMHHostWindow *owner = _owner;
+	id<UIMHHostWindowClient> client = [owner client];
+	if ([[self window] isKeyWindow]
+	    && ([event modifierFlags] & (NSEventModifierFlagCommand | NSEventModifierFlagControl))
+	    && [client respondsToSelector:@selector(hostWindow:performKeyCommand:)]
+	    && [client hostWindow:owner performKeyCommand:keyEventFrom(event, YES)])
+		return YES;
+	return [super performKeyEquivalent:event];
 }
 
 /* A key press goes to UIKit as a press first; when a responder takes text,
@@ -188,7 +225,12 @@ static NSString *plainString(id string)
 
 - (NSRect)firstRectForCharacterRange:(NSRange)range actualRange:(NSRangePointer)actual
 {
-	return [[self window] convertRectToScreen:[self convertRect:NSMakeRect(0, 0, 0, 0) toView:nil]];
+	UIMHHostWindow *owner = _owner;
+	id<UIMHHostWindowClient> client = [owner client];
+	NSRect caret = NSZeroRect;
+	if ([client respondsToSelector:@selector(hostWindowCaretRect:)])
+		caret = NSRectFromCGRect([client hostWindowCaretRect:owner]);
+	return [[self window] convertRectToScreen:[self convertRect:caret toView:nil]];
 }
 
 /* The Edit menu. */
@@ -254,8 +296,19 @@ static NSString *plainString(id string)
 - (void)scrollWheel:(NSEvent *)event
 {
 	UIMHHostWindow *owner = _owner;
-	CGPoint location = NSPointToCGPoint([self convertPoint:[event locationInWindow] fromView:nil]);
-	[[owner client] hostWindow:owner scrollBy:CGPointMake([event deltaX], [event deltaY]) at:location];
+	id<UIMHHostWindowClient> client = [owner client];
+	if (client == nil)
+		return;
+	UIMHScrollEvent *scroll = [[UIMHScrollEvent alloc] init];
+	scroll.location = NSPointToCGPoint([self convertPoint:[event locationInWindow] fromView:nil]);
+	scroll.precise = [event hasPreciseScrollingDeltas];
+	CGFloat scale = scroll.precise ? 1 : pointsPerScrollLine;
+	scroll.delta = CGPointMake([event scrollingDeltaX] * scale, [event scrollingDeltaY] * scale);
+	scroll.phase = (UIMHScrollPhase)[event phase];
+	scroll.momentumPhase = (UIMHScrollPhase)[event momentumPhase];
+	scroll.modifierFlags = modifierFlagsOf([event modifierFlags]);
+	scroll.timestamp = [event timestamp];
+	[client hostWindow:owner scrollEvent:scroll];
 }
 
 @end
@@ -303,6 +356,11 @@ static NSString *plainString(id string)
 {
 	[_window setDelegate:nil];
 	[_window close];
+}
+
+- (NSWindow *)nativeWindow
+{
+	return _window;
 }
 
 - (CALayer *)rootLayer

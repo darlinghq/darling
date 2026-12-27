@@ -11,6 +11,17 @@
 // re-exports this framework, so a lookup there would end in the framework's own entry points.
 #define GL_HOST_LIBRARY "/usr/lib/native/libGL.dylib"
 
+// The integer arguments after the eighth of a host GL function go on the stack. An arm64 host's libGL reads each from an
+// 8-byte slot, where the Apple arm64 convention packs 4-byte ones: `direct` is the call that passes them as 8-byte
+// types. `bridged` passes the real types, for mldr's bridge to an x86_64 host's libGL and for all other code
+// (gen/gl_host_args.py).
+#ifdef __arm64__
+#include <elfcalls.h>
+#define GL_HOST_CALL(direct, bridged) (elfcalls_bridged() ? (bridged) : (direct))
+#else
+#define GL_HOST_CALL(direct, bridged) (bridged)
+#endif
+
 // The context whose host binding the calling thread holds, or NULL. Only the
 // thread itself changes it (when it binds, or gives its binding up).
 extern __thread void *gl_tls_bound;

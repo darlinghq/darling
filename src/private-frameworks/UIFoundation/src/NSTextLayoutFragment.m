@@ -41,6 +41,11 @@ static CGRect sanitizeAttachmentRect(CGRect r) {
     return r;
 }
 
+@interface NSTextContainer (UIFoundationExclusions)
+- (NSArray *) exclusionPaths;
+- (NSRect) _darlingRect: (NSRect) rect outsideExclusionsWithRemaining: (NSRectPointer) remaining;
+@end
+
 @implementation NSTextLayoutFragment
 
 @synthesize layoutQueue = _layoutQueue;
@@ -386,6 +391,22 @@ static NSUInteger lineEndWithAttachments(NSAttributedString *text, NSString *str
     do {
         CGFloat left = lines.count == 0 ? [style firstLineHeadIndent] : [style headIndent];
         CGFloat available = MAX(0, rightEdge - left);
+        // Exclusion paths narrow the lines they cross; a line's height is estimated from the one before it.
+        CGFloat shift = 0;
+        if ([[textContainer exclusionPaths] count] > 0) {
+            CGFloat estimate = lines.count > 0 ? [[lines lastObject] typographicBounds].size.height : 14;
+            NSRect wanted = NSMakeRect(padding + left, originY + y, available, estimate);
+            NSRect rest = NSZeroRect;
+            NSRect free = [textContainer _darlingRect: wanted outsideExclusionsWithRemaining: &rest];
+            if (rest.size.width > free.size.width)
+                free = rest;
+            if (free.size.width <= 0 && start < NSMaxRange(range) && y < 100000) {
+                y += estimate;
+                continue;
+            }
+            shift = free.origin.x - wanted.origin.x;
+            available = free.size.width;
+        }
         NSUInteger end = NSMaxRange(range);
         NSTextLineFragment *line = nil;
         if (wraps && start < end) {
@@ -423,7 +444,7 @@ static NSUInteger lineEndWithAttachments(NSAttributedString *text, NSString *str
         if ([style maximumLineHeight] > 0)
             height = MIN(height, [style maximumLineHeight]);
 
-        CGFloat x = padding + left;
+        CGFloat x = padding + left + shift;
         NSTextAlignment alignment = [style alignment];
         if (alignment == NSTextAlignmentRight)
             x += available - bounds.size.width;

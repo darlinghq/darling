@@ -55,11 +55,13 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "socket_bitmap.h"
 #include "image_protection.h"
 #include "interpreter_path.h"
+#include "dylinker_path.h"
 #include "fat_slice.h"
 #include "exec_target.h"
 #include "emu/emu_external.h"
 #include "exec_policy.h"
 #include <sys/resource.h>
+#include <limits.h>
 #include <sys/prctl.h>
 #include <sys/personality.h>
 #include <sys/socket.h>
@@ -135,6 +137,13 @@ static bool maybe_disable_ptrauth(bool arm64e)
 static bool maybe_disable_ptrauth(bool arm64e) { return false; }
 #endif
 
+bool mldr_translate_shared_caches(void)
+{
+	dserver_system_config_t config;
+
+	return dserver_rpc_get_system_config(&config, sizeof(config)) != 0 || !config.disable_shared_cache_translation;
+}
+
 static const char* dyld_path = INSTALL_PREFIX "/libexec/darling/usr/lib/dyld";
 
 struct sockaddr_un __dserver_socket_address_data = {
@@ -167,6 +176,8 @@ static void setup_space(struct load_results* lr, bool is_64_bit);
 static int code_signing_gate(int fd, uint64_t image_offset, struct load_results* lr);
 static void seal_segment(const char* name, uintptr_t address, uint64_t file_size, int prot);
 static void process_special_env(struct load_results* lr);
+static void reserve_descriptor_space(void);
+static int pass_nofile_on_reexec(void);
 static void start_thread(struct load_results* lr);
 static bool is_kernel_at_least(int major, int minor);
 static void* compatible_mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset);
@@ -364,7 +375,7 @@ int main(int argc, char** argv, char** envp)
 		// root (the container's first program). dyld gets it under a private name, __DARLING_SYSTEM_ROOT,
 		// not as DYLD_ROOT_PATH: that variable is the simulators' and applies only to simulator programs,
 		// while Darling's root must apply to every program. The two names have the same length, so the
-		// string is renamed in place.
+		// string is renamed in place. Children inherit it, and their mldr takes dyld from it too.
 		else if (ENV_VAR_MATCHES("__mldr_DYLD_ROOT_PATH=")) {
 			_Static_assert(sizeof("__mldr_DYLD_ROOT_PATH") == sizeof("__DARLING_SYSTEM_ROOT"), "names of equal length");
 			memcpy(mldr_load_results.envp[i], "__DARLING_SYSTEM_ROOT", sizeof("__DARLING_SYSTEM_ROOT") - 1);
@@ -375,6 +386,13 @@ int main(int argc, char** argv, char** envp)
 	// that tells dyld the outcome; it needs the darlingserver connection, and it must be
 	// called from main() (see the helper).
 	mldr_load_results.ptrauth_disabled = maybe_disable_ptrauth(mldr_load_results.arm64e);
+#if DARLING_EMU_GUEST_ARM64
+	// The emulated CPU always has the address keys off (darling_dynarmic.cpp), the state the helper
+	// above gives a native arm64e process. dyld is told for arm64 programs too: it then accepts a library
+	// that has no arm64 slice but an arm64e one.
+	if (mldr_load_results.emulated_arm64)
+		mldr_load_results.ptrauth_disabled = true;
+#endif
 
 #if DARLING_EMU_GUEST_ARM64
 	if (mldr_load_results.emulated_arm64)
@@ -548,8 +566,14 @@ static void load_fat(int fd, cpu_type_t forced_arch, bool expect_dylinker, char*
 		exit(1);
 	}
 
+#if DARLING_EMU_GUEST_PPC
+	const uint32_t ppc_subtype = emu_ppc_model() == EMU_PPC_MODEL_G4 ? MLDR_PPC_SUBTYPE_7400 : MLDR_PPC_SUBTYPE_750;
+#else
+	const uint32_t ppc_subtype = 0;
+#endif
+
 	switch (mldr_fat_select_chain(header, (size_t) got, (uint64_t) st.st_size, lr->bprefs, (uint32_t) forced_arch,
-			native, fallbacks, nfallbacks, &slice))
+			native, fallbacks, nfallbacks, ppc_subtype, &slice))
 	{
 		case MLDR_FAT_OK:
 			// a slice picked by preference or force that only an external emulator runs, or one whose
@@ -764,7 +788,7 @@ static void maybe_exec_external_emulator(uint32_t cputype, char** argv)
 
 	// The emulator sets the loader's argv[0] itself, so a path given after the '!' in argv[0] travels in the
 	// environment. A path taken from argv[1] is still argv[1] for the loader.
-	if (setenv(EMU_EXTERNAL_GUEST_ENV, arch, 1) != 0 ||
+	if (pass_nofile_on_reexec() != 0 || setenv(EMU_EXTERNAL_GUEST_ENV, arch, 1) != 0 ||
 			(exec_path_explicit && setenv(EMU_EXTERNAL_EXEC_PATH_ENV, exec_path, 1) != 0))
 	{
 		perror("mldr: cannot set the environment for the external emulator");
@@ -775,6 +799,49 @@ static void maybe_exec_external_emulator(uint32_t cputype, char** argv)
 
 	fprintf(stderr, "mldr: cannot execute the %s emulator %s: %s\n", arch, nargv[0], strerror(errno));
 	exit(1);
+}
+
+// Every thread of a Darling process holds a socket to darlingserver, which the socket
+// bitmap numbers counting down from the Linux soft limit. A Darwin thread holds no
+// descriptor and RLIMIT_NOFILE doesn't count the kernel's own resources, but with the
+// usual soft limit of 1024 the sockets took numbers the guest could otherwise use, and
+// a process could not have more than about a thousand threads (macOS allows thousands,
+// see kern.num_taskthreads). So the limit the guest sees stays the one the process was
+// started with (libsystem_kernel keeps and enforces it, see its nofile_limit.c), and the
+// Linux soft limit is raised to the top of the bitmap's range where the hard limit allows.
+static void reserve_descriptor_space(void) {
+	struct rlimit limit;
+
+	if (getrlimit(RLIMIT_NOFILE, &limit) != 0) {
+		return;
+	}
+
+	if (!have_inherited_nofile) {
+		// the first Darling process of its tree: the guest gets the limit it was started with
+		inherited_nofile[0] = limit.rlim_cur > UINT_MAX ? UINT_MAX : (unsigned int) limit.rlim_cur;
+		inherited_nofile[1] = limit.rlim_max > UINT_MAX ? UINT_MAX : (unsigned int) limit.rlim_max;
+		have_inherited_nofile = true;
+	}
+
+	rlim_t wanted = limit.rlim_max < SOCKET_BITMAP_MAX_LIMIT ? limit.rlim_max : SOCKET_BITMAP_MAX_LIMIT;
+	if (limit.rlim_cur < wanted) {
+		limit.rlim_cur = wanted;
+		// if it fails, the sockets count down from the old limit as before
+		setrlimit(RLIMIT_NOFILE, &limit);
+	}
+}
+
+// Before mldr executes itself or another loader for the same program, so that the new
+// run doesn't take the Linux limit raised by reserve_descriptor_space() for the guest's.
+static int pass_nofile_on_reexec(void) {
+	char value[32];
+
+	if (!have_inherited_nofile) {
+		return 0;
+	}
+
+	snprintf(value, sizeof(value), "%u,%u", inherited_nofile[0], inherited_nofile[1]);
+	return setenv("__mldr_nofile", value, 1);
 }
 
 // Given that there's no proper way of passing special parameters to the binary loader
@@ -823,6 +890,8 @@ static void process_special_env(struct load_results* lr) {
 		}
 	}
 
+	reserve_descriptor_space();
+
 	str = getenv("__mldr_DYLD_ROOT_PATH");
 
 	if (str != NULL && lr->root_path == NULL) {
@@ -831,6 +900,9 @@ static void process_special_env(struct load_results* lr) {
 		lr->root_path = root_path;
 		lr->root_path_length = strlen(lr->root_path);
 	}
+
+	// root_path stays the prefix for such a child: executable paths are made relative to it
+	lr->dylinker_root = mldr_inherited_dylinker_root(str, getenv("__DARLING_SYSTEM_ROOT"));
 };
 
 static void unset_special_env() {
@@ -841,6 +913,9 @@ static void unset_special_env() {
 	unsetenv(LAYOUT_RETRY_ENV);
 	unsetenv(EMU_EXTERNAL_GUEST_ENV);
 	unsetenv(EMU_EXTERNAL_EXEC_PATH_ENV);
+	// main() renames the explicit root to the inherited one's name, and dyld takes the first of two
+	if (getenv("__mldr_DYLD_ROOT_PATH"))
+		unsetenv("__DARLING_SYSTEM_ROOT");
 };
 
 int __mldr_inherited_nofile_limit(unsigned int limits[2]) {
@@ -945,11 +1020,62 @@ void __mldr_close_rpc_socket(int socket) {
 	socket_bitmap_put(&socket_bitmap, socket);
 };
 
+// Blocking calls wait in recvmsg() on a datagram socket, which is not told that darlingserver died. So that no
+// process outlives it, the kernel is asked to kill this one when the server's end of its life FIFO closes (without
+// a PID namespace nothing else ends the container's processes). The descriptor is the watch: the guest guards it
+// and hands it on across execve() in place of the lifetime pipe, and a forked child opens its own.
+// Returns -1 when the server has no such FIFO.
+static int __mldr_open_server_watch(void) {
+	char path[sizeof(__dserver_socket_address_data.sun_path) + sizeof(".darlingserver.alive")];
+	const char* socket_path = __dserver_socket_address_data.sun_path;
+	const char* slash = strrchr(socket_path, '/');
+	if (slash == NULL)
+		return -1;
+	snprintf(path, sizeof(path), "%.*s/.darlingserver.alive", (int)(slash - socket_path), socket_path);
+
+	int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+	if (fd < 0)
+		return -1;
+
+	struct stat st;
+	if (fstat(fd, &st) != 0 || !S_ISFIFO(st.st_mode)) {
+		close(fd);
+		return -1;
+	}
+
+	int placed = socket_bitmap_place(&socket_bitmap, fd);
+	if (placed < 0)
+		placed = fd;
+	else if (placed != fd)
+		close(fd);
+
+	// F_DUPFD does not copy the flag
+	fcntl(placed, F_SETFD, FD_CLOEXEC);
+
+	if (fcntl(placed, F_SETOWN, getpid()) != 0 || fcntl(placed, F_SETSIG, SIGKILL) != 0
+		|| fcntl(placed, F_SETFL, O_NONBLOCK | O_ASYNC) != 0) {
+		close(placed);
+		socket_bitmap_put(&socket_bitmap, placed);
+		return -1;
+	}
+
+	// No signal comes for a server that was gone before this: end now then. Reading finds end of file when there is
+	// no writer left (poll() would not report POLLHUP, there having been none since the open).
+	char none;
+	if (read(placed, &none, 1) == 0) {
+		fprintf(stderr, "darlingserver is gone\n");
+		raise(SIGKILL);
+	}
+
+	return placed;
+}
+
 int __mldr_create_process_lifetime_pipe(int* fds) {
 	// These pipes are not required for Linux 5.3 or newer,
-	// we already have pidfd_open.
+	// we already have pidfd_open. The process keeps its watch on the server in their place.
 	if (is_kernel_at_least(5, 3)) {
-		fds[0] = fds[1] = -1;
+		fds[0] = -1;
+		fds[1] = __mldr_open_server_watch();
 		return 0;
 	}
 
@@ -995,11 +1121,42 @@ void __mldr_close_process_lifetime_pipe(int fd) {
 	}
 }
 
+// Whether nothing is mapped in a range. An error other than a conflict counts as free: the mappings that follow report it.
+static bool is_range_free(unsigned long start, unsigned long length) {
+	void* probe = compatible_mmap((void*)start, length, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+	if (probe == MAP_FAILED)
+		return errno != EEXIST;
+
+	munmap(probe, length);
+	return probe == (void*)start;
+}
+
+#if defined(__x86_64__)
+// Where the shared region of a 64-bit Intel process starts since macOS 11. dyld maps a shared cache (that of a Simulator
+// runtime, for one) there at the fixed addresses it was built for, over whatever is in the way.
+#define SHARED_REGION_START 0x7ff800000000UL
+
+// Whether the kernel has kept the host's libraries and the vdso out of the shared region. The Linux stack always is in the
+// upper part of the region; nothing of it is needed once the program runs, so it does not count.
+static bool is_shared_region_free(void) {
+	const unsigned long stack_margin = 1024 * 1024;
+	unsigned long end = ((unsigned long)__builtin_frame_address(0) - stack_margin) & ~(PAGE_SIZE - 1UL);
+
+	// Without address space randomization the libraries are always right below the stack, where no cache reaches.
+	int persona = personality(0xffffffff);
+	if (persona != -1 && (persona & ADDR_NO_RANDOMIZE))
+		return true;
+
+	return end <= SHARED_REGION_START || is_range_free(SHARED_REGION_START, end - SHARED_REGION_START);
+}
+#endif
+
 // The Linux stack, the vdso and other early mappings land at a random place
 // near the top of the address space, which is where the Darwin commpage and the
 // main thread stack below it have to go (on every architecture, the commpage
 // address is fixed). Now and then the kernel puts one of them in that range. If
-// it is taken, execute ourselves again to get another placement.
+// it is taken, execute ourselves again to get another placement. The same goes
+// for host libraries in the shared region of a 64-bit Intel process.
 static void ensure_top_range_free(struct load_results* lr, bool is_64_bit, unsigned long stack_size) {
 #if DARLING_EMU_GUEST32
 	// An emulated 32-bit guest is not a 32-bit host process: the host's stack is far above 4 GiB, and
@@ -1017,14 +1174,13 @@ static void ensure_top_range_free(struct load_results* lr, bool is_64_bit, unsig
 	unsigned long start = commpage_address(is_64_bit) - stack_size;
 	unsigned long length = commpage_length(is_64_bit) + stack_size;
 
-	void* probe = compatible_mmap((void*)start, length, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-	if (probe != MAP_FAILED) {
-		munmap(probe, length);
-		if (probe == (void*)start)
-			return;
-	} else if (errno != EEXIST) {
-		return; // let the mappings below report the error
-	}
+	bool is_free = is_range_free(start, length);
+#if defined(__x86_64__)
+	if (is_free && is_64_bit)
+		is_free = is_shared_region_free();
+#endif
+	if (is_free)
+		return;
 
 	const char* str = getenv(LAYOUT_RETRY_ENV);
 	int retries = 0;
@@ -1055,7 +1211,7 @@ static void ensure_top_range_free(struct load_results* lr, bool is_64_bit, unsig
 
 	char count[16];
 	snprintf(count, sizeof(count), "%d", retries + 1);
-	if (setenv(LAYOUT_RETRY_ENV, count, 1) != 0)
+	if (pass_nofile_on_reexec() != 0 || setenv(LAYOUT_RETRY_ENV, count, 1) != 0)
 		return;
 
 	execv(selfpath, lr->argv);
@@ -1157,6 +1313,9 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
 		}
 
 		lifetime_pipe[0] = -1;
+		// execve() in the guest cleared the flag to hand the descriptor over
+		if (is_kernel_at_least(5, 3))
+			fcntl(lifetime_pipe[1], F_SETFD, FD_CLOEXEC);
 	} else {
 		if (__mldr_create_process_lifetime_pipe(lifetime_pipe) == -1) {
 			fprintf(stderr, "Failed to create process lifetime pipe: %d (%s)\n", errno, strerror(errno));

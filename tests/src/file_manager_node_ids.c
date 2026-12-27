@@ -64,11 +64,14 @@ static int walkUp(const char* path, char* out, size_t cap, SInt32* firstID)
 	return 1;
 }
 
-// The walk up from `path` gives the path that names the directory without a symbolic link in it (/tmp is one on this system)
+// The walk up from `path` gives a path of the same directory. The spelling may differ from realpath()'s: a
+// directory of the host that the container links to from the top level ("/dev") keeps the name of the link.
 static int walkMatches(const char* path, SInt32* firstID)
 {
 	char walked[2048], real[PATH_MAX];
-	return realpath(path, real) != NULL && walkUp(real, walked, sizeof(walked), firstID) && strcmp(walked, real) == 0;
+	struct stat wanted, got;
+	return realpath(path, real) != NULL && walkUp(real, walked, sizeof(walked), firstID) && stat(real, &wanted) == 0
+		&& stat(walked, &got) == 0 && wanted.st_dev == got.st_dev && wanted.st_ino == got.st_ino;
 }
 
 int main(void)
