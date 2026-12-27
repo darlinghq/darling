@@ -722,6 +722,26 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET CloudKit_x86_64 AND TARGET swiftCloudKit AN
 	set_tests_properties(cloudkitcode_swift_x86_64 PROPERTIES TIMEOUT 120)
 endif()
 
+# The Swift API of DeviceRegulatoryInfo
+if (TARGET swiftDeviceRegulatoryInfo AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(deviceregulatoryinfo_swift_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/deviceregulatoryinfo_swift.swift"
+		MODULES DeviceRegulatoryInfo Foundation
+		FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
+	add_darling_executable(deviceregulatoryinfo_swift_x86_64 ARCHS x86_64 SOURCES ${deviceregulatoryinfo_swift_test_OBJECT})
+	set_target_properties(deviceregulatoryinfo_swift_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET deviceregulatoryinfo_swift_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+	add_dependencies(deviceregulatoryinfo_swift_x86_64 swiftDeviceRegulatoryInfo swiftFoundation)
+	target_link_libraries(deviceregulatoryinfo_swift_x86_64 swiftDeviceRegulatoryInfo Foundation objc
+		"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" swiftFoundation)
+	add_test(NAME deviceregulatoryinfo_swift_x86_64
+		COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:deviceregulatoryinfo_swift_x86_64>)
+	set_tests_properties(deviceregulatoryinfo_swift_x86_64 PROPERTIES TIMEOUT 60)
+endif()
+
 # The classes and constants of TelephonyUtilities
 if (TARGET swiftTelephonyUtilities)
 	darling_guest_test(telephonyutilities_names ARCHS ${DARLING_ARCHS_64BIT})
@@ -1613,6 +1633,16 @@ if (TARGET AOSUI AND TARGET CallsSearch AND TARGET CharacterPicker AND TARGET Co
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
 		add_dependencies(private_stub_views_${arch} AOSUI CallsSearch CharacterPicker ContactsAutocompleteUI IntentsCore
 			LoginUIKit TeaSnappy)
+	endforeach()
+endif()
+
+# Private frameworks of News, Stocks, FaceTime, Phone, Books and VoiceMemos
+if (TARGET AudioToolboxCore AND TARGET CallsDialer AND TARGET NewsUI AND TARGET PhoneKit
+		AND TARGET Silex AND TARGET UIAccessibility AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_stub_apps ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_apps_${arch} AudioToolboxCore CallsDialer NewsUI PhoneKit Silex
+			UIAccessibility)
 	endforeach()
 endif()
 
