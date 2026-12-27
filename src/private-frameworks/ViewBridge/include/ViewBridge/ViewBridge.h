@@ -21,6 +21,7 @@
 #ifndef _ViewBridge_H_
 #define _ViewBridge_H_
 
+#import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
 
 #import <ViewBridge/AuxiliaryCallsClient.h>
@@ -33,14 +34,12 @@
 #import <ViewBridge/NSRemoteViewMarshal.h>
 #import <ViewBridge/NSRendezvousWindowDelegate.h>
 #import <ViewBridge/NSServiceViewControllerActionResponder.h>
-#import <ViewBridge/NSTouchBarDelegate.h>
 #import <ViewBridge/NSTouchBarProvider.h>
 #import <ViewBridge/NSVBDeallocOnAppKitThread.h>
 #import <ViewBridge/NSVBRedactedProtocol.h>
 #import <ViewBridge/NSVBXPCConnectionClient.h>
 #import <ViewBridge/NSViewBridgeKVOBuddy.h>
 #import <ViewBridge/NSViewServiceMarshal.h>
-#import <ViewBridge/NSWindowDelegate.h>
 #import <ViewBridge/NSXPCConnectionDelegate.h>
 #import <ViewBridge/NSXPCListenerDelegate.h>
 #import <ViewBridge/NSXPCSharedListenerDelegate.h>

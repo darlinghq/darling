@@ -43,12 +43,18 @@ if (COMPONENT_gui)
 	darling_guest_test(disk_image_type_tags LIBRARIES CoreServices CoreFoundation)
 endif()
 
+# launchservicesd: requests with missing or wrong contents
+darling_guest_test(launchservicesd_malformed_requests LIBRARIES CoreFoundation)
+
 # LaunchServices: applications and documents named by relative paths, by open(1) and by the API
 darling_guest_test(launchservices_open_relative_path LIBRARIES AppKit CoreServices)
 # LaunchServices: the kind of a file without an extension follows its Finder type
 darling_guest_test(launchservices_kind_type_code ARC LIBRARIES Foundation CoreServices)
 # Icon Services and NSWorkspace: the icons in the resources of a file of the classic Mac OS
 darling_guest_test(classic_file_icon LIBRARIES AppKit ApplicationServices CoreServices)
+
+# AE: the sender attributes of received Apple events
+darling_guest_test(ae_sender_attributes LIBRARIES CoreServices CoreFoundation)
 
 # HIToolbox: a window has at most one activate event waiting for the program
 darling_guest_test(classic_activate_events DISPLAY ARCHS i386 LIBRARIES Carbon)
@@ -74,6 +80,7 @@ endif()
 
 # UIFoundation: NSLayoutManager lays out bidirectional text in display order
 darling_guest_test(uifoundation_bidi_layout DISPLAY LIBRARIES AppKit)
+darling_guest_test(uifoundation_writing_direction LIBRARIES AppKit)
 
 # HIToolbox: the colors and metrics of Carbon menus as HITheme draws and reports them
 darling_guest_test(carbon_menu_look LIBRARIES Carbon)
@@ -359,6 +366,9 @@ darling_guest_test(opengl_viewless_flush_cgl DISPLAY LIBRARIES OpenGL)
 
 # AppKit: view to backing store conversions
 darling_guest_test(appkit_view_backing_flipped DISPLAY LIBRARIES AppKit Foundation)
+# Headers that must not hide the protocols of AppKit
+darling_guest_test(coreaudiokit_appkit_protocols LIBRARIES AppKit Foundation)
+darling_guest_test(iobluetoothui_appkit_protocols LIBRARIES AppKit Foundation)
 darling_guest_test(appkit_text_content_type DISPLAY LIBRARIES AppKit Foundation)
 darling_guest_test(mapkit_pitch_button DISPLAY LIBRARIES MapKit AppKit Foundation)
 
@@ -404,6 +414,14 @@ darling_guest_test(auhal_buffer_frame_size_range LIBRARIES AudioToolbox AudioUni
 
 # libsqlite3
 darling_guest_test(sqlite_wal_synchronous LIBRARIES sqlite3)
+
+# AddressBookCore re-exports AddressBook
+if (TARGET AddressBookCore AND DARLING_ARCHS_64BIT)
+	darling_guest_test(addressbookcore_names ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(addressbookcore_names_${arch} AddressBookCore)
+	endforeach()
+endif()
 
 # EAP8021X
 if (TARGET EAP8021X)
@@ -1716,6 +1734,39 @@ if (TARGET AboutSettings AND TARGET ExpansionSlotSupport AND TARGET FindMyDevice
 	endforeach()
 endif()
 
+# Private frameworks of Clock
+if (TARGET MobileTimer AND TARGET MobileTimerSupport AND TARGET MobileTimerUI AND TARGET NetAppsUtilitiesUI AND DARLING_ARCHS_64BIT)
+	# DISPLAY: UIKit asks the screen for its scale.
+	darling_guest_test(private_stub_clock DISPLAY ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_clock_${arch} MobileTimer MobileTimerSupport MobileTimerUI NetAppsUtilitiesUI)
+	endforeach()
+endif()
+
+# Private frameworks of Print Center
+if (TARGET PrintKit AND TARGET LinkMetadata AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_stub_print ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_print_${arch} PrintKit LinkMetadata)
+	endforeach()
+endif()
+
+# Private frameworks of Tips, Messages, System Settings and TV
+if (TARGET CoreFollowUpUI AND TARGET FTServices AND TARGET HelpData AND TARGET IDSFoundation AND TARGET PreferencePanesSupport AND TARGET SymptomDiagnosticReporter AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_stub_help ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_help_${arch} CoreFollowUpUI FTServices HelpData IDSFoundation PreferencePanesSupport SymptomDiagnosticReporter)
+	endforeach()
+endif()
+
+# CallHistory, for Phone and FaceTime
+if (TARGET CallHistory AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_stub_callhistory ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_callhistory_${arch} CallHistory)
+	endforeach()
+endif()
+
 # The functions of PhotosFormats
 if (TARGET PhotosFormats AND DARLING_ARCHS_64BIT)
 	darling_guest_test(photosformats_functions ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES UniformTypeIdentifiers)
@@ -1967,6 +2018,31 @@ if (TARGET CoreDAV AND DARLING_ARCHS_64BIT)
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
 	endforeach()
+endif()
+
+# The Swift API of ScreenSharingUI
+if (TARGET swiftSwiftUI AND TARGET ScreenSharingUI AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	get_directory_property(swiftui_flags DIRECTORY "${swift_dir}" DEFINITION osui_swiftui_test_flags)
+	add_darling_swift_object(screensharingui_swift_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/screensharingui_swift.swift"
+		MODULES SwiftUI AppKit Foundation
+		SUBDIR_MODULES ScreenSharingUI/ScreenSharingUI
+		PROGRAM
+		FLAGS -Xcc "-fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/ScreenSharingUI/swift/shims/module.modulemap"
+			-Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols ${swiftui_flags})
+	add_darling_executable(screensharingui_swift_x86_64 ARCHS x86_64 SOURCES ${screensharingui_swift_test_OBJECT})
+	set_target_properties(screensharingui_swift_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET screensharingui_swift_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+	add_dependencies(screensharingui_swift_x86_64 ScreenSharingUI swiftSwiftUI swiftAppKit swiftFoundation)
+	target_link_libraries(screensharingui_swift_x86_64 ScreenSharingUI AppKit CoreGraphics Foundation CoreFoundation objc
+		"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib"
+		swiftFoundation swiftAppKit swiftSwiftUI)
+	add_test(NAME screensharingui_swift_x86_64
+		COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:screensharingui_swift_x86_64>)
+	set_tests_properties(screensharingui_swift_x86_64 PROPERTIES TIMEOUT 120)
 endif()
 
 # MailKit minimal stub (LP64-only)
@@ -2605,7 +2681,8 @@ set_tests_properties(xnu_mount_table_host PROPERTIES TIMEOUT 300)
 
 # Foundation: tests of the foundation submodule
 foreach (name IN ITEMS nsxpc-custom-transport nsstring-resolve-symlinks-cache filecoordinator-non-file-url
-		nsfilecoordinator-error home-directory-override tilde-user-paths)
+		nsfilecoordinator-error home-directory-override tilde-user-paths nsfilecoordinator-access-rules
+		nsfilecoordinator-presenter-order abbreviate-tilde-paths)
 	foreach (arch IN ITEMS x86_64 i386)
 		# the transport test declares its instance variables in a class extension: no 32-bit layout
 		if (NOT "${arch}" IN_LIST DARLING_ARCHS OR (arch STREQUAL i386 AND name STREQUAL nsxpc-custom-transport))
@@ -2688,8 +2765,9 @@ if ("i386" IN_LIST DARLING_ARCHS)
 endif()
 
 
-# ScreenCaptureKit: stream outputs
+# ScreenCaptureKit: stream outputs, applications and windows
 darling_guest_test(screencapturekit_stream_outputs DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit CoreGraphics CoreMedia CoreVideo Foundation)
+darling_guest_test(screencapturekit_shareable_content DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit AppKit)
 
 # CommonCrypto: one buffer for CCCrypt input and output
 darling_guest_test(commoncrypto_cbc_in_place)
