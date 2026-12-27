@@ -101,5 +101,23 @@ for (ours, theirs) in [("$s9JetEngine15BaseObjectGraphC6injectyxxmlF", "$s9JetEn
 	check(a != nil && a == b, "alias \(theirs)")
 }
 
+// Logging.
+final class Lines: Logger {
+	var lines: [String] = []
+	func write(_ message: LogMessage, level: String) { lines.append("\(level): \(message)") }
+}
+let lines = Lines()
+let secret = "s3cret"
+let logger: Logger = CompoundLogger(loggers: [lines, ReplayLogger()])
+logger.debug("a \(safe: 5) \(safe: nil) \(sensitive: secret)")
+logger.info("b", LogMessage.safe("x"))
+logger.warning(LogMessage.sensitive(secret))
+logger.error(LogMessage.traceableSensitive(secret), LogMessage.traceableSensitive(secret), LogMessage.traceableSensitive("other"))
+check(Array(lines.lines.prefix(4)) == ["debug: a 5 nil <private>", "info: b", "info: x", "warning: <private>"], "levels and redaction")
+check(lines.lines.count == 7 && lines.lines[4] == lines.lines[5] && lines.lines[4] != lines.lines[6], "traceable values match")
+check(!lines.lines.joined().contains(secret), "no sensitive value in a line")
+check(LogMessage.identity(lines).description.hasPrefix("<Lines 0x"), "identity")
+OSLogger(subsystem: OSLogger.Subsystem(rawValue: "org.darlinghq.test"), category: "c").error("SY oslogger line")
+
 print("failures \(failures)")
 exit(failures == 0 ? 0 : 1)
