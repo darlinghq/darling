@@ -13,6 +13,11 @@ int main(void)
 	QTMovie* movie = [QTMovie movieWithFile:@"/a/path/that/does/not/exist.mov" error:&error];
 	if (movie || !error)
 		return 1;
+#if defined(__ppc__)
+	// No movie can be opened on PowerPC, so no file type is listed.
+	if ([QTMovie canInitWithFile:@"/a.mov"] || [[QTMovie movieFileTypes:0] count] != 0)
+		return 1;
+#endif
 
 	QTTime sum = QTTimeIncrement(QTMakeTime(1, 2), QTMakeTime(1, 3));
 	if (sum.timeValue != 5 || sum.timeScale != 6 || sum.flags != 0)

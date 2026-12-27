@@ -7,6 +7,27 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
+
+static volatile int frames;
+
+static CVReturn frame(CVDisplayLinkRef link, const CVTimeStamp* now, const CVTimeStamp* output,
+	CVOptionFlags flags_in, CVOptionFlags* flags_out, void* context)
+{
+	if (context == &frames && now->hostTime != 0 && output->hostTime > now->hostTime)
+		frames++;
+	return kCVReturnSuccess;
+}
+
+static int check_frames(CVDisplayLinkRef link)
+{
+	if (CVDisplayLinkSetOutputCallback(link, frame, (void*)&frames) != kCVReturnSuccess ||
+		CVDisplayLinkStart(link) != kCVReturnSuccess)
+		return 0;
+	for (int i = 0; i < 500 && frames < 3; i++)
+		usleep(10000);
+	return CVDisplayLinkStop(link) == kCVReturnSuccess && frames >= 3;
+}
 
 struct format_test {
 	OSType format;
@@ -55,6 +76,8 @@ int main(void)
 
 	CVDisplayLinkRef display_link = NULL;
 	if (CVDisplayLinkCreateWithActiveCGDisplays(&display_link) != kCVReturnSuccess || !display_link)
+		return 1;
+	if (!check_frames(display_link))
 		return 1;
 	CVDisplayLinkRelease(display_link);
 	puts("PASS");

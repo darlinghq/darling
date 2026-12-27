@@ -6,6 +6,9 @@
 #include <panel.h>
 #include <stdio.h>
 
+// The ncurses 6.0 entry point switches the calling thread's ABI version for the length of the call.
+extern int addstr60(const char*) __asm("_addstr$NCURSES60");
+
 int main(void)
 {
 	FILE* input = fopen("/dev/null", "r");
@@ -27,6 +30,9 @@ int main(void)
 	FIELD* fields[] = { field, NULL };
 	FORM* form = field ? new_form(fields) : NULL;
 	if (!window || !item || !menu || !panel || !field || !form)
+		return 1;
+
+	if (addstr60("x") != OK || (mvinch(0, 0) & A_CHARTEXT) != 'x')
 		return 1;
 
 	free_form(form);
