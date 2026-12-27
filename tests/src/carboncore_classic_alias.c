@@ -105,18 +105,27 @@ int main(void)
 	if (alias)
 		DisposeHandle((Handle)alias);
 
-	// The names of an HFS path may hold a slash, which the BSD names store as a colon
-	const struct { const char *hfsFolder, *bsdFolder, *hfsFile, *bsdFile; } names[] = {
-		{ "Plain Folder", "Plain Folder", "plain.3df", "plain.3df" },
-		{ "In/Out", "In:Out", "tar/get.3df", "tar:get.3df" },
+	// The names of an HFS path may hold a slash, which the BSD names store as a colon. An alias record holds them in Mac OS Roman
+	// (byte 8E is e with an acute accent), except that macOS writes a non-ASCII path in UTF-8 and other writers the name too.
+	const struct { const char *label, *hfsFolder, *bsdFolder, *hfsFile, *bsdFile, *targetName; } names[] = {
+		{ "plain", "Plain Folder", "Plain Folder", "plain.3df", "plain.3df", "plain.3df" },
+		{ "slashes", "In/Out", "In:Out", "tar/get.3df", "tar:get.3df", "tar/get.3df" },
+		{ "Mac OS Roman", "Caf\x8e", "Caf\xc3\xa9", "r\x8esum\x8e.3df", "r\xc3\xa9sum\xc3\xa9.3df", "r\x8esum\x8e.3df" },
+		{ "UTF-8 path", "Th\xc3\xa9", "Th\xc3\xa9", "\xc3\xa9t\xc3\xa9.3df", "\xc3\xa9t\xc3\xa9.3df", "\x8et\x8e.3df" },
+		{ "copyright sign", "Disk\xa9", "Disk\xc2\xa9", "\xa9.3df", "\xc2\xa9.3df", "\xa9.3df" },
+		{ "UTF-8", "Na\xc3\xafve", "Na\xc3\xafve", "Caf\xc3\xa9.3df", "Caf\xc3\xa9.3df", "Caf\xc3\xa9.3df" },
 	};
 	HFSUniStr255 volumeName;
 	char volume[256] = "";
 	CHECK(FSGetVolumeInfo(-100, 0, NULL, kFSVolInfoNone, NULL, &volumeName, NULL) == noErr, "startup volume has a name");
 	for (int i = 0; i < volumeName.length && i < 255; i++)
 		volume[i] = (char)volumeName.unicode[i];
-	for (int i = 0; i < 2; i++) {
-		char folder[300], file[400], relative[300], absolute[600];
+	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+		char folder[300], file[400], relative[300], absolute[600], message[100];
+#define CHECK_NAMES(condition, what) do { \
+	snprintf(message, sizeof(message), "%s (%s names)", what, names[i].label); \
+	CHECK(condition, message); \
+} while (0)
 		snprintf(folder, sizeof(folder), "%s/%s", directory, names[i].bsdFolder);
 		snprintf(file, sizeof(file), "%s/%s", folder, names[i].bsdFile);
 		CHECK(mkdir(folder, 0700) == 0, "folder is created");
@@ -128,21 +137,28 @@ int main(void)
 		CHECK(FSPathMakeRef((const UInt8 *)file, &ref, NULL) == noErr, "file in the folder has an FSRef");
 
 		snprintf(relative, sizeof(relative), "Old Disk:%s:%s", names[i].hfsFolder, names[i].hfsFile);
-		CHECK(resolvesTo(makeClassicAlias(names[i].hfsFile, relative, 1, 2), &originSpec, &ref),
-			i ? "relative classic alias with slashes resolves" : "relative classic alias resolves");
+		CHECK_NAMES(resolvesTo(makeClassicAlias(names[i].targetName, relative, 1, 2), &originSpec, &ref),
+			"relative classic alias resolves");
+
+		// no HFS path: the target's name is all there is, next to the source file
+		FSSpec fileSpec;
+		CHECK(FSGetCatalogInfo(&ref, kFSCatInfoNone, NULL, NULL, &fileSpec, NULL) == noErr, "file in the folder has an FSSpec");
+		CHECK_NAMES(resolvesTo(makeClassicAlias(names[i].targetName, "", 1, 1), &fileSpec, &ref),
+			"classic alias with a target name only resolves");
 
 		// no relative levels: only the absolute HFS path can find the file
 		snprintf(absolute, sizeof(absolute), "%s%s:%s:%s", volume, directory, names[i].hfsFolder, names[i].hfsFile);
 		for (char *c = absolute; *c; c++)
 			if (*c == '/' && c < absolute + strlen(volume) + strlen(directory))
 				*c = ':';
-		CHECK(resolvesTo(makeClassicAlias(names[i].hfsFile, absolute, -1, -1), NULL, &ref),
-			i ? "absolute classic alias with slashes resolves" : "absolute classic alias resolves");
+		CHECK_NAMES(resolvesTo(makeClassicAlias(names[i].targetName, absolute, -1, -1), NULL, &ref),
+			"absolute classic alias resolves");
 
 		AliasHandle minimal = NULL;
-		CHECK(NewAliasMinimalFromFullPath((short)strlen(absolute), absolute, NULL, NULL, &minimal) == noErr
+		CHECK_NAMES(NewAliasMinimalFromFullPath((short)strlen(absolute), absolute, NULL, NULL, &minimal) == noErr
 			&& resolvesTo(minimal, NULL, &ref),
-			i ? "alias from a full path with slashes resolves" : "alias from a full path resolves");
+			"alias from a full path resolves");
+#undef CHECK_NAMES
 
 		unlink(file);
 		rmdir(folder);

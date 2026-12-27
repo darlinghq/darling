@@ -195,6 +195,13 @@ static uint16_t aliasBE16(const uint8_t* bytes)
 	return (uint16_t)(((uint16_t)bytes[0] << 8) | bytes[1]);
 }
 
+// Classic Mac OS writes Mac OS Roman, macOS the name so and the path in UTF-8, other writers UTF-8 for both. Mac OS Roman
+// text that happens to be valid UTF-8 (rare, e.g. a curly apostrophe before an accented letter) is read as UTF-8.
+static std::string utf8OfAliasText(const uint8_t* bytes, size_t length)
+{
+	return isUTF8(bytes, length) ? std::string((const char*)bytes, length) : hfsNameToUTF8(bytes, length);
+}
+
 // QUIRK: ResolveAlias accepts the opaque version-2 Alias Manager records made by
 // classic Mac OS, including their relative from/to levels when the recorded volume
 // and absolute path no longer exist. The public API treats AliasRecord as opaque.
@@ -215,7 +222,7 @@ bool parseClassicAlias(AliasHandle alias, ClassicAliasBody* out)
 	const size_t nameLength = bytes[50];
 	if (nameLength > 63)
 		return false;
-	out->targetName.assign((const char*)bytes + 51, nameLength);
+	out->targetName = utf8OfAliasText(bytes + 51, nameLength);
 	out->carbonPath.clear();
 	out->posixPath.clear();
 	out->levelsFrom = (int16_t)aliasBE16(bytes + 130);
@@ -229,7 +236,7 @@ bool parseClassicAlias(AliasHandle alias, ClassicAliasBody* out)
 		if (length > recordSize - offset)
 			return false;
 		if (tag == 2)
-			out->carbonPath.assign((const char*)bytes + offset, length);
+			out->carbonPath = utf8OfAliasText(bytes + offset, length);
 		else if (tag == 18)
 			out->posixPath.assign((const char*)bytes + offset, length);
 		offset += ((size_t)length + 1) & ~(size_t)1;
@@ -720,7 +727,7 @@ OSErr NewAliasMinimalFromFullPath(short fullPathLength, const void* fullPath, Co
     if (!fullPath || fullPathLength <= 0)
         return paramErr;
 
-    std::string hfs((const char*) fullPath, (size_t) fullPathLength);
+    std::string hfs = utf8OfAliasText((const uint8_t*) fullPath, (size_t) fullPathLength);
     size_t colon = hfs.find(':');
     // The volume comes first; Darling has the one, named like the startup volume
     std::string rest = colon == std::string::npos ? std::string() : hfs.substr(colon + 1);
