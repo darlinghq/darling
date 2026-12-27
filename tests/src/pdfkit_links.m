@@ -119,7 +119,7 @@ static void testValues(void)
     NSDictionary *values = [text annotationKeyValues];
     CHECK([[values objectForKey:PDFAnnotationKeySubtype] isEqualToString:PDFAnnotationSubtypeText]);
     CHECK([[values objectForKey:PDFAnnotationKeyRect] count] == 4);
-    CHECK([values objectForKey:PDFAnnotationKeyPopup] == nil);
+    CHECK([values objectForKey:PDFAnnotationKeyPopup] == [all objectAtIndex:2]);
     CHECK([[text valueForAnnotationKey:PDFAnnotationKeyContents] isEqualToString:@"note"]);
     CHECK([[text valueForAnnotationKey:(PDFAnnotationKey)@"NM"] isEqualToString:@"n1"]);
     CHECK([text valueForAnnotationKey:PDFAnnotationKeyDate] == nil);

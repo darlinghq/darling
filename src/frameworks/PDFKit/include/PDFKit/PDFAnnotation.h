@@ -170,6 +170,9 @@ PDFKIT_EXPORT NSNotificationName const PDFAnnotationPropertiesChangedNotificatio
 @property (nonatomic, readonly) PDFBorder *border;
 // Four points to a quadrilateral, relative to the origin of the bounds.
 @property (nonatomic, readonly) NSArray<NSValue *> *quadrilateralPoints;
+@property (nonatomic, readonly) NSString *userName;
+@property (nonatomic, readonly) NSDate *modificationDate;
+@property (nonatomic, readonly) PDFAnnotation *popup;
 @property (nonatomic, readonly) BOOL shouldDisplay;
 @property (nonatomic, readonly) BOOL shouldPrint;
 @property (nonatomic, readonly) BOOL hasAppearanceStream;

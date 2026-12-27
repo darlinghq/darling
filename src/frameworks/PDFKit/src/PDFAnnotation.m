@@ -24,6 +24,7 @@
 #import <PDFKit/PDFDocument.h>
 #import <PDFKit/PDFPage.h>
 #import <AppKit/NSColor.h>
+#import <Onyx2D/O2PDFString.h>
 #import <darling-stub-forwarding.h>
 #import <objc/runtime.h>
 #import "PDFAnnotationInternal.h"
@@ -442,9 +443,33 @@ static id deepCopy(id value, NSUInteger depth)
     return objc_loadWeak(&_darlingState->page);
 }
 
+// Border and action are made on first use and stored under this lock; the first one stays. The values
+// are never changed where they are: other ones are put in their place, under this lock too.
+- (id)_darlingLock
+{
+    return _darlingState->reader ?: (id)self;
+}
+
+- (NSDictionary *)_darlingValues
+{
+    @synchronized ([self _darlingLock]) {
+        return [[_darlingState->values retain] autorelease];
+    }
+}
+
+- (id)_darlingValue:(NSString *)key
+{
+    return [[self _darlingValues] objectForKey: key];
+}
+
+- (void)_darlingSetPage:(PDFPage *)page
+{
+    objc_storeWeak(&_darlingState->page, page);
+}
+
 - (NSString *)stringForKey:(PDFAnnotationKey)key
 {
-    id value = [_darlingState->values objectForKey: key];
+    id value = [self _darlingValue: key];
     return [value isKindOfClass: [NSString class]] ? value : nil;
 }
 
@@ -457,7 +482,7 @@ static id deepCopy(id value, NSUInteger depth)
 - (NSRect)bounds
 {
     CGFloat corners[4];
-    if (!getNumbers([_darlingState->values objectForKey: PDFAnnotationKeyRect], corners, 4))
+    if (!getNumbers([self _darlingValue: PDFAnnotationKeyRect], corners, 4))
         return NSZeroRect;
     return NSMakeRect(MIN(corners[0], corners[2]), MIN(corners[1], corners[3]),
         fabs(corners[2] - corners[0]), fabs(corners[3] - corners[1]));
@@ -471,7 +496,7 @@ static id deepCopy(id value, NSUInteger depth)
 // GUESS: nil without a color; an empty array, which the specification calls transparent, too.
 - (NSColor *)color
 {
-    id value = [_darlingState->values objectForKey: PDFAnnotationKeyColor];
+    id value = [self _darlingValue: PDFAnnotationKeyColor];
     if ([value isKindOfClass: [NSColor class]])
         return value;
     CGFloat c[4];
@@ -482,12 +507,6 @@ static id deepCopy(id value, NSUInteger depth)
     if (getNumbers(value, c, 4))
         return [NSColor colorWithDeviceCyan: c[0] magenta: c[1] yellow: c[2] black: c[3] alpha: 1];
     return nil;
-}
-
-// Border and action are made on first use and stored under this lock; the first one stays.
-- (id)_darlingLock
-{
-    return _darlingState->reader ?: (id)self;
 }
 
 // The finite, non-negative numbers of a dash array; nil, a solid line, when none is above zero
@@ -514,8 +533,9 @@ static NSArray *dashPattern(id value)
         if (_darlingState->border)
             return [[_darlingState->border retain] autorelease];
     }
-    id style = [_darlingState->values objectForKey: PDFAnnotationKeyBorderStyle];
-    id array = [_darlingState->values objectForKey: PDFAnnotationKeyBorder];
+    NSDictionary *values = [self _darlingValues];
+    id style = [values objectForKey: PDFAnnotationKeyBorderStyle];
+    id array = [values objectForKey: PDFAnnotationKeyBorder];
     // an application gives the object itself
     if ([style isKindOfClass: [PDFBorder class]])
         return style;
@@ -562,7 +582,7 @@ static NSArray *dashPattern(id value)
 // The file gives page coordinates; values an application gave are points already.
 - (NSArray<NSValue *> *)quadrilateralPoints
 {
-    id value = [_darlingState->values objectForKey: PDFAnnotationKeyQuadPoints];
+    id value = [self _darlingValue: PDFAnnotationKeyQuadPoints];
     if (![value isKindOfClass: [NSArray class]] || [value count] == 0)
         return nil;
     if ([[value objectAtIndex: 0] isKindOfClass: [NSValue class]]
@@ -585,7 +605,7 @@ static NSArray *dashPattern(id value)
 // GUESS: one made by an application prints until its flags say otherwise; in a file no /F means no flag.
 - (NSUInteger)flags
 {
-    id value = [_darlingState->values objectForKey: PDFAnnotationKeyFlags];
+    id value = [self _darlingValue: PDFAnnotationKeyFlags];
     if ([value isKindOfClass: [NSNumber class]])
         return [value unsignedIntegerValue];
     return _darlingState->reader ? 0 : flagPrint;
@@ -599,6 +619,29 @@ static NSArray *dashPattern(id value)
 - (BOOL)shouldPrint
 {
     return ([self flags] & (flagHidden | flagPrint)) == flagPrint;
+}
+
+- (NSString *)userName
+{
+    return [self stringForKey: PDFAnnotationKeyTextLabel];
+}
+
+// A file, and an application that sets the key, may give a PDF date string (ISO 32000-1, 7.9.4).
+- (NSDate *)modificationDate
+{
+    id value = [self _darlingValue: PDFAnnotationKeyDate];
+    if ([value isKindOfClass: [NSDate class]])
+        return value;
+    const char *text = [value isKindOfClass: [NSString class]] ? [value UTF8String] : NULL;
+    if (!text)
+        return nil;
+    return [(NSDate *)CGPDFStringCopyDate((CGPDFStringRef)[O2PDFString pdfObjectWithCString: text]) autorelease];
+}
+
+- (PDFAnnotation *)popup
+{
+    id value = [self _darlingValue: PDFAnnotationKeyPopup];
+    return [value isKindOfClass: [PDFAnnotation class]] ? value : nil;
 }
 
 - (BOOL)hasAppearanceStream
@@ -624,8 +667,9 @@ static NSArray *dashPattern(id value)
             return nil;
         action = [targets actionOfDictionary: dictionary];
     } else if (!_darlingState->reader) {
-        id given = [_darlingState->values objectForKey: PDFAnnotationKeyAction];
-        id destination = [_darlingState->values objectForKey: PDFAnnotationKeyDestination];
+        NSDictionary *values = [self _darlingValues];
+        id given = [values objectForKey: PDFAnnotationKeyAction];
+        id destination = [values objectForKey: PDFAnnotationKeyDestination];
         if ([given isKindOfClass: [PDFAction class]])
             action = given;
         else if ([destination isKindOfClass: [PDFDestination class]])
@@ -653,13 +697,22 @@ static NSArray *dashPattern(id value)
 
 - (NSDictionary *)annotationKeyValues
 {
-    return deepCopy(_darlingState->values ?: [NSDictionary dictionary], 0);
+    return deepCopy([self _darlingValues] ?: [NSDictionary dictionary], 0);
 }
 
 - (id)valueForAnnotationKey:(PDFAnnotationKey)key
 {
     NSString *name = !key || [key hasPrefix: @"/"] ? key : [@"/" stringByAppendingString: key];
-    return name ? deepCopy([_darlingState->values objectForKey: name], 0) : nil;
+    return name ? deepCopy([self _darlingValue: name], 0) : nil;
+}
+
+// The pop-up of a file's annotation, while the page is read: nothing is told of it.
+- (void)_darlingLinkPopup:(PDFAnnotation *)popup
+{
+    NSMutableDictionary *values = [NSMutableDictionary dictionaryWithDictionary: _darlingState->values];
+    [values setObject: popup forKey: PDFAnnotationKeyPopup];
+    [_darlingState->values release];
+    _darlingState->values = [values copy];
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector

@@ -25,6 +25,9 @@ static const NSTimeInterval maximumSecondsOfPage = 10;
     NSMutableArray *result = [NSMutableArray array];
     // one that is listed again is not read again
     CFMutableSetRef seen = CFSetCreateMutable(NULL, 0, NULL);
+    // the annotation of each dictionary, and the pop-up dictionary of each that names one
+    CFMutableDictionaryRef made = CFDictionaryCreateMutable(NULL, 0, NULL, NULL);
+    CFMutableDictionaryRef popups = CFDictionaryCreateMutable(NULL, 0, NULL, NULL);
     NSException *failure = nil;
     @try {
         CGPDFDictionaryRef page = CGPDFPageGetDictionary(_pageRef), dictionary;
@@ -38,8 +41,14 @@ static const NSTimeInterval maximumSecondsOfPage = 10;
                     if (CGPDFArrayGetDictionary(array, i, &dictionary) && DarlingPDFVisit(seen, dictionary)) {
                         PDFAnnotation *annotation = [[PDFAnnotation alloc] _initWithCGPDFDictionary: dictionary
                             reader: _reader page: self budget: &budget];
-                        if (annotation)
+                        if (annotation) {
                             [result addObject: annotation];
+                            CFDictionaryAddValue(made, dictionary, annotation);
+                            CGPDFDictionaryRef popup;
+                            if (![[annotation type] isEqualToString: @"Popup"]
+                                    && CGPDFDictionaryGetDictionary(dictionary, "Popup", &popup))
+                                CFDictionaryAddValue(popups, annotation, popup);
+                        }
                         [annotation release];
                     }
                 } @catch (NSException *exception) {
@@ -49,8 +58,20 @@ static const NSTimeInterval maximumSecondsOfPage = 10;
         }
     } @catch (NSException *exception) {
         failure = exception;
+    }
+    @try {
+        for (PDFAnnotation *annotation in result) {
+            const void *dictionary = CFDictionaryGetValue(popups, annotation);
+            PDFAnnotation *popup = dictionary ? (PDFAnnotation *)CFDictionaryGetValue(made, dictionary) : nil;
+            if ([[popup type] isEqualToString: @"Popup"])
+                [annotation _darlingLinkPopup: popup];
+        }
+    } @catch (NSException *exception) {
+        failure = exception;
     } @finally {
         CFRelease(seen);
+        CFRelease(made);
+        CFRelease(popups);
     }
     if (failure)
         NSLog(@"PDFKit: annotations not fully read: %@", failure);

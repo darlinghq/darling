@@ -27,6 +27,8 @@ typedef struct {
 // Inside the lock of the reader. nil for a dictionary without a subtype.
 - (nullable instancetype)_initWithCGPDFDictionary:(CGPDFDictionaryRef)dictionary
     reader:(PDFDocumentReader *)reader page:(PDFPage *)page budget:(DarlingPDFReadBudget *)budget;
+- (void)_darlingSetPage:(nullable PDFPage *)page;
+- (void)_darlingLinkPopup:(PDFAnnotation *)popup;
 @end
 
 @interface PDFBorder (PDFKitInternal)
