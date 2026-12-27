@@ -41,6 +41,8 @@ public struct WatchlistDiff {}
 
 public struct StockPriceData {}
 
+// GUESS: not class-bound. If wrong, a client that stores such a value uses the layout from our descriptor
+// (2 words against 5) and would corrupt memory or crash.
 public protocol StockMetadataManagerType {}
 
 // GUESS: not class-bound. If wrong, a client that stores such a value uses the layout from our descriptor

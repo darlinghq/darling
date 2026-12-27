@@ -467,5 +467,6 @@ endif()
 
 # After UIKitCore and AppAnalytics above; AppIntents is only added with gui_stubs.
 if (COMPONENT_gui_stubs AND DARLING_ARCHS_64BIT)
+	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "gui_stubs")
 	add_subdirectory(StocksAnalytics)
 endif()
