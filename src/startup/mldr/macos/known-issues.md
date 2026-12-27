@@ -6,6 +6,10 @@
   makes that copy fault (exit 70). A blocked `read` returns EFAULT if the whole host page closes, and succeeds into the
   closed 4K page if a neighbour keeps the host page open.
 - `fldt` and `fstpt` on a mixed page exit 70 (insn 0x4d404002 is not emulated).
+- A `vm_allocate` or `mach_port_allocate` result word that is not writable already at entry gives KERN_INVALID_ADDRESS; macOS
+  gives 0xa (KERN_MEMORY_ERROR).
+- Raise counts are 16 bits: 64 threads in `readv`/`writev` with 1024 iovecs on one host page would use them up and get a
+  false EFAULT.
 - x86_64 and i386: a block on a page the guest can write is verified against its bytes at every entry (`NeedsCodeValidation`), so
   a store or read() into it is seen (`stale G`, `stale H`). Translated code still goes stale when the page is not writable through
   its own mapping: `stale_known MODE FILE`, built like `stale.c` and run by no suite, gives 11 where macOS gives 12 for `S` (a

@@ -134,7 +134,7 @@ mut_probe mig_wrong_bad_id 12 mig_ok \
 	'import sys,pathlib; p=pathlib.Path(sys.argv[1]); s=p.read_text(); s1=s.replace("kMigErrBadId = -303;", "kMigErrBadId = -302;", 1); assert s1!=s; p.write_text(s1)'
 
 mut_probe vm_alloc_skip_write 13 vm_ok \
-	'import sys,pathlib; p=pathlib.Path(sys.argv[1]); s=p.read_text(); s1=s.replace("write_guest_mem(args[1], &out, 4);", "/* mutated: skip out addr */", 1); assert s1!=s; p.write_text(s1)'
+	'import sys,pathlib; p=pathlib.Path(sys.argv[1]); s=p.read_text(); s1=s.replace("!write_guest_mem(args[1], &out, 4)", "false /* mutated: skip out addr */", 1); assert s1!=s; p.write_text(s1)'
 
 mut_probe timebase_wrong_numer 14 timebase_ok \
 	'import sys,pathlib; p=pathlib.Path(sys.argv[1]); s=p.read_text(); s1=s.replace("if (kr == KERN_SUCCESS) write_guest_mem(args[0], &tb, sizeof tb);", "if (kr == KERN_SUCCESS) { tb.numer = 0; write_guest_mem(args[0], &tb, sizeof tb); }", 1); assert s1!=s; p.write_text(s1)'

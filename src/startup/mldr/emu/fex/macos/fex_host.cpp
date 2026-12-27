@@ -950,8 +950,7 @@ kern_return_t reply_mig_scalar(uint32_t msg_addr, const mach_msg_header_t& req, 
   rep[24 + offsetof(NDR_record_t, int_rep)] = 1; // LE int_rep
   memcpy(rep + 32, &rcode, 4);
   if (extra && extra_len) memcpy(rep + 36, extra, extra_len);
-  write_guest_mem(msg_addr, rep, rh.msgh_size);
-  return KERN_SUCCESS;
+  return write_guest_mem(msg_addr, rep, rh.msgh_size) ? KERN_SUCCESS : MACH_RCV_INVALID_DATA;
 }
 
 kern_return_t reply_mig_port(uint32_t msg_addr, const mach_msg_header_t& req, mach_port_t port) {
@@ -971,8 +970,17 @@ kern_return_t reply_mig_port(uint32_t msg_addr, const mach_msg_header_t& req, ma
   d.disposition = MACH_MSG_TYPE_PORT_SEND;
   d.type = MACH_MSG_PORT_DESCRIPTOR;
   memcpy(rep + 28, &d, sizeof d);
-  write_guest_mem(msg_addr, rep, sizeof rep);
-  return KERN_SUCCESS;
+  return write_guest_mem(msg_addr, rep, sizeof rep) ? KERN_SUCCESS : MACH_RCV_INVALID_DATA;
+}
+
+// The guest never saw the right this reply carries if the reply fails: drop it again.
+kern_return_t reply_mig_new_port(uint32_t msg_addr, const mach_msg_header_t& req, mach_port_t port) {
+  const kern_return_t kr = reply_mig_port(msg_addr, req, port);
+  if (kr != KERN_SUCCESS) {
+    mach_port_deallocate(mach_task_self(), port);
+    sweep_kobject_ports();
+  }
+  return kr;
 }
 
 // Intercepts kobject MIG calls to task_self, host_self, thread_self, and clock_serv_t so host 7-arg mach_msg() never hits EXC_GUARD on macOS 26.1.
@@ -993,7 +1001,7 @@ kern_return_t handle_task_mig32(uint32_t msg_addr, uint32_t option, uint32_t sen
     sweep_kobject_ports();
     const mach_port_t hp = mach_host_self();
     g_host_port = hp;
-    return reply_mig_port(msg_addr, h, hp);
+    return reply_mig_new_port(msg_addr, h, hp);
   }
   if (h.msgh_id == kMigSemCreate) {
     if ((h.msgh_bits & MACH_MSGH_BITS_COMPLEX) || send_size != 40 || !can_reply || rcv_size < 40 ||
@@ -1005,7 +1013,10 @@ kern_return_t handle_task_mig32(uint32_t msg_addr, uint32_t option, uint32_t sen
     memcpy(&value, hbuf + 36, 4);
     semaphore_t sem = MACH_PORT_NULL;
     kern_return_t kr = semaphore_create(mach_task_self(), &sem, policy, value);
-    return kr == KERN_SUCCESS ? reply_mig_port(msg_addr, h, sem) : reply_mig_scalar(msg_addr, h, kr, nullptr, 0);
+    if (kr != KERN_SUCCESS) return reply_mig_scalar(msg_addr, h, kr, nullptr, 0);
+    const kern_return_t rr = reply_mig_port(msg_addr, h, sem);
+    if (rr != KERN_SUCCESS) semaphore_destroy(mach_task_self(), sem);
+    return rr;
   }
   if (h.msgh_id == kMigSemDestroy) {
     if (!(h.msgh_bits & MACH_MSGH_BITS_COMPLEX) || send_size != 40 || !can_reply || rcv_size < 36)
@@ -1046,7 +1057,7 @@ kern_return_t handle_host_mig32(uint32_t msg_addr, uint32_t option, uint32_t sen
     clock_serv_t cs = MACH_PORT_NULL;
     kern_return_t kr = host_get_clock_service(g_host_port, cid, &cs);
     if (kr == KERN_SUCCESS && !is_clock_port(cs)) g_clock_ports.push_back(cs);
-    return kr == KERN_SUCCESS ? reply_mig_port(msg_addr, h, cs) : reply_mig_scalar(msg_addr, h, kr, nullptr, 0);
+    return kr == KERN_SUCCESS ? reply_mig_new_port(msg_addr, h, cs) : reply_mig_scalar(msg_addr, h, kr, nullptr, 0);
   }
   if (can_reply && rcv_size >= 36) return reply_mig_scalar(msg_addr, h, kMigErrBadId, nullptr, 0);
   return KERN_NOT_SUPPORTED;
@@ -1089,14 +1100,19 @@ kern_return_t handle_vm_allocate32(const uint32_t* args) {
   uint64_t at = 0;
   uint32_t req = 0;
   if (!(args[3] & 1u)) {
-    read_guest_mem(args[1], &req, 4);
+    if (!read_guest_mem(args[1], &req, 4)) return KERN_MEMORY_ERROR;
     if (req < kGuestMinFixedAddr || (req & (GMEM_PAGE - 1))) return KERN_INVALID_ADDRESS;
     if (!in_window(req, rlen)) return KERN_NO_SPACE;
   }
   const int e = guest_sys_vm_alloc(&g_sys, (args[3] & 1u) != 0, req, rlen, 0, &at);
   if (e) return e == ENOMEM || e == EEXIST ? KERN_NO_SPACE : KERN_FAILURE;
   const uint32_t out = static_cast<uint32_t>(at);
-  write_guest_mem(args[1], &out, 4);
+  // QUIRK: the macOS trap gives 0xa for an unwritable result word, as here; it keeps the mapping, we do not. Evidence:
+  // black-box, macOS 26.1 (tier 2). Test: mt_run.sh closed_rcv.
+  if (!write_guest_mem(args[1], &out, 4)) {
+    (void)guest_sys_vm_free(&g_sys, at, rlen); // unmaps, runs the hook and gives the range back
+    return KERN_MEMORY_ERROR;
+  }
   return KERN_SUCCESS;
 }
 
@@ -1128,7 +1144,8 @@ kern_return_t handle_mach_msg32(const uint32_t* args) {
   }
   alignas(8) uint8_t hbuf[kMachMsgMax] = {};
   if (option & MACH_SEND_MSG) {
-    read_guest_mem(msg_addr, hbuf, eff_send);
+    // QUIRK: 0x10000002 for a send buffer that cannot be read (black-box, macOS 26.1, tier 2). No test.
+    if (!read_guest_mem(msg_addr, hbuf, eff_send)) return MACH_SEND_INVALID_DATA;
     const kern_return_t vkr = validate_mach_msg_buf(hbuf, eff_send, false);
     if (vkr != KERN_SUCCESS) return vkr;
     mach_msg_header_t h;
@@ -1156,7 +1173,12 @@ kern_return_t handle_mach_msg32(const uint32_t* args) {
     mach_msg_header_t h;
     memcpy(&h, hbuf, sizeof h);
     // Omitting the 8-byte mach_msg_trailer_t on receive is intentional (minimal copy).
-    write_guest_mem(msg_addr, hbuf, h.msgh_size);
+    // QUIRK: 0x10004008, and the message is gone (black-box, macOS 26.1, tier 2). Test: mt_run.sh closed_rcv.
+    if (!write_guest_mem(msg_addr, hbuf, h.msgh_size)) { // the guest cannot learn the names, so give the rights back
+      mach_msg_destroy(reinterpret_cast<mach_msg_header_t*>(hbuf));
+      sweep_kobject_ports();
+      return MACH_RCV_INVALID_DATA;
+    }
   }
   if (option & MACH_SEND_MSG) sweep_kobject_ports();
   return kr;
@@ -1177,7 +1199,11 @@ uint64_t handle_mach_trap32(int32_t trap_no, const uint32_t* args, uint64_t pc) 
     const kern_return_t kr = mach_port_allocate(args[0], args[1], &name);
     if (kr == KERN_SUCCESS) {
       const uint32_t v = static_cast<uint32_t>(name);
-      write_guest_mem(args[2], &v, 4);
+      // QUIRK: 0xa, as for vm_allocate (black-box, macOS 26.1, tier 2). Test: mt_run.sh closed_rcv.
+      if (!write_guest_mem(args[2], &v, 4)) {
+        mach_port_mod_refs(args[0], name, args[1], -1);
+        return static_cast<uint32_t>(KERN_MEMORY_ERROR);
+      }
     }
     return static_cast<uint32_t>(kr);
   }
@@ -1230,6 +1256,7 @@ uint64_t handle_mach_trap32(int32_t trap_no, const uint32_t* args, uint64_t pc) 
     if (!guest_ok_safe(args[0], 8, GMEM_PROT_WRITE)) return static_cast<uint32_t>(KERN_INVALID_ADDRESS);
     mach_timebase_info_data_t tb = {};
     const kern_return_t kr = mach_timebase_info(&tb);
+    // QUIRK: the macOS trap returns 0 when the copy fails (black-box, macOS 26.1, tier 2). No test.
     if (kr == KERN_SUCCESS) write_guest_mem(args[0], &tb, sizeof tb);
     return static_cast<uint32_t>(kr);
   }
