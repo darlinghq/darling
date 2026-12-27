@@ -860,6 +860,10 @@ static CMSampleBufferRef SCCreateScreenSampleBuffer(SCStream *stream, IOSurfaceR
         }
         /* The content, bounding and dirty rectangles lie in the frame, the screen rectangle on the
          * screen. With a scale factor of 1 the points of the frame are its pixels. */
+        /* QUIRK: the dirty rectangles are dictionaries like the other rectangles, and the bounding rectangle lies
+         * in the frame. Apple documents neither. Evidence: WebRTC's ScreenCaptureKit capturer reads them so
+         * (webrtc.googlesource.com/src, modules/desktop_capture/mac/screen_capturer_sck.mm), inference tier.
+         * Test: screencapturekit_frame_rectangles. */
         CGRect content = SCContentRect(configuration, source);
         size_t dirtyCount = 0;
         const CGRect *dirty = CGDisplayStreamUpdateGetRects(update, kCGDisplayStreamUpdateDirtyRects, &dirtyCount);
