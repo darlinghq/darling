@@ -648,6 +648,9 @@ int main(void)
 			Class cls = NSClassFromString(shared[0]); id object = [cls performSelector:NSSelectorFromString(shared[1])];
 			if (![object isKindOfClass:cls] || object != [cls performSelector:NSSelectorFromString(shared[1])]) { fprintf(stderr, "FAIL shared %s\n", [shared[0] UTF8String]); ++f; }
 		}
+		NSDictionary *numbers = @{@"n": @3, @"s": @"4", @"no": @NO, @"a": @[]};
+		if ([numbers integerForKey:@"n"] != 3 || [numbers integerForKey:@"s"] != 4 || [numbers integerForKey:@"a"] || [numbers integerForKey:@"none"]
+			|| ![numbers boolForKey:@"n"] || [numbers boolForKey:@"no"] || [numbers boolForKey:@"a"] || [numbers boolForKey:@"none"]) { fprintf(stderr, "FAIL numbers of a dictionary\n"); ++f; }
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {
 			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;

@@ -386,3 +386,14 @@ MAILCORE_FWD_CLASS(MCRemotePlaceholderFileWrapper)
 @implementation MCProgressManager (Shared)
 + (MCProgressManager *)sharedInstance { return DarlingStubSharedObject(self); }
 @end
+
+// GUESS: PROVENANCE.md says why.
+@implementation NSDictionary (MailCoreAdditions)
+static id numberForKey(NSDictionary *dictionary, id key, SEL value)
+{
+	id object = [dictionary objectForKey:key];
+	return [object respondsToSelector:value] ? object : nil;
+}
+- (NSInteger)integerForKey:(id)key { return [numberForKey(self, key, @selector(integerValue)) integerValue]; }
+- (BOOL)boolForKey:(id)key { return [numberForKey(self, key, @selector(boolValue)) boolValue]; }
+@end

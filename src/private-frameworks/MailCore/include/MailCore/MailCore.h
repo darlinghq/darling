@@ -361,6 +361,11 @@ MAILCORE_EXPORT @interface MCRemotePlaceholderFileWrapper : MCPlaceholderFileWra
 + (MCDisplayNameManager *)sharedInstance;
 @end
 
+@interface NSDictionary (MailCoreAdditions)
+- (NSInteger)integerForKey:(id)key;
+- (BOOL)boolForKey:(id)key;
+@end
+
 @interface MCProgressManager (Shared)
 + (MCProgressManager *)sharedInstance;
 @end
