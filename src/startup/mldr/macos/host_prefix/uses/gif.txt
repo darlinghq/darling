@@ -1,0 +1,13 @@
+ColorMapObject	1	Onyx2D/O2ImageSource_GIF.m:121
+DGifCloseFile	1	Onyx2D/O2ImageSource_GIF.m:67
+DGifOpen	1	Onyx2D/O2ImageSource_GIF.m:56
+DGifSavedExtensionToGCB	2	Onyx2D/O2ImageSource_GIF.m:90
+DGifSlurp	1	Onyx2D/O2ImageSource_GIF.m:61
+GIF_ERROR	10	Onyx2D/O2LZW.m:33
+GIF_OK	5	Onyx2D/O2LZW.m:34
+GifByteType	1	Onyx2D/O2ImageSource_GIF.m:26
+GifColorType	2	Onyx2D/O2ImageSource_GIF.m:125
+GifFileType	2	Onyx2D/O2ImageSource_GIF.m:26
+GifImageDesc	1	Onyx2D/O2ImageSource_GIF.m:88
+GraphicsControlBlock	2	Onyx2D/O2ImageSource_GIF.m:89
+SavedImage	1	Onyx2D/O2ImageSource_GIF.m:120
