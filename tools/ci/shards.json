@@ -221,6 +221,7 @@
   "pfw-BackBoardServices": 3,
   "pfw-Bom": 3,
   "pfw-ContactsFoundation": 0,
+  "pfw-ContactsPersistence": 0,
   "pfw-CoreRecognition": 0,
   "pfw-CPAnalytics": 1,
   "pfw-Calculate": 1,
