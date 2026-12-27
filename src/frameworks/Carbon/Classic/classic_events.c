@@ -26,6 +26,8 @@ extern uint8_t classic_desk_edit(int16_t command) __attribute__((weak));
 #include "classic_late.h"
 
 CLASSIC_LATE(uint32_t, TickCount, (void), ())
+CLASSIC_LATE_VOID(HideMenuBar, (void), ())
+CLASSIC_LATE_VOID(ShowMenuBar, (void), ())
 CLASSIC_LATE(uint8_t, Button, (void), ())
 CLASSIC_LATE(uint8_t, StillDown, (void), ())
 CLASSIC_LATE(uint8_t, WaitMouseUp, (void), ())
@@ -50,6 +52,8 @@ static const void *default_mode(void)
 #else
 /* Darling's functions (HIToolbox ClassicEvents.c, CarbonCore OSUtils.cpp), declared here as the generated glue declares what it calls. */
 extern uint32_t TickCount(void);
+extern void HideMenuBar(void) __attribute__((weak));
+extern void ShowMenuBar(void) __attribute__((weak));
 extern uint8_t Button(void);
 extern uint8_t StillDown(void);
 extern uint8_t WaitMouseUp(void);
@@ -80,18 +84,23 @@ static struct {
 	uint8_t *block;
 	uint8_t *keymap;
 	uint8_t *sys_evt_mask;
+	uint8_t *mbar_height;
+	int bar_hidden;    /* by the program's write of 0 to MBarHeight */
 } ev;
 
 enum classic_status classic_events_init(uint8_t *lowmem, struct classic_error *err)
 {
-	uint32_t keymap, mask;
+	uint32_t keymap, mask, mbar;
 
 	if (classic_lowmem_address("KeyMap", KEYMAP_SIZE, &keymap, err) != CLASSIC_OK
-		|| classic_lowmem_address("SysEvtMask", 2, &mask, err) != CLASSIC_OK)
+		|| classic_lowmem_address("SysEvtMask", 2, &mask, err) != CLASSIC_OK
+		|| classic_lowmem_address("MBarHeight", 2, &mbar, err) != CLASSIC_OK)
 		return err->status;
 	ev.block = lowmem;
 	ev.keymap = lowmem + keymap;
 	ev.sys_evt_mask = lowmem + mask;
+	ev.mbar_height = lowmem + mbar;
+	ev.bar_hidden = 0;
 	return CLASSIC_OK;
 }
 
@@ -113,9 +122,35 @@ enum { PASS_INTERVAL_NS = 1000000000 / 60 };
 static struct timespec last_pass;
 static int passed;
 
+/* A program hides the menu bar by setting the low-memory global MBarHeight to 0 and shows it again by giving it the bar's height back
+   ("Menu Bar Hide & Seek", MacTech volume 7 issue 2; GetMBarHeight reads the global: Inside Macintosh: Macintosh Toolbox
+   Essentials, Menu Manager). LMSetMBarHeight of a PowerPC application does the same (cfm_classic_calls.c). A 68k program writes the
+   global without a call, so the value is looked at when the program next asks for events. */
+static void follow_mbar_height(void)
+{
+	int hidden;
+
+	if (!ev.mbar_height)
+		return;
+	hidden = classic_get16(ev.mbar_height) == 0;
+	if (hidden == ev.bar_hidden)
+		return;
+	ev.bar_hidden = hidden;
+#ifndef CLASSIC_LATE_BIND
+	if (!HideMenuBar || !ShowMenuBar)
+		return;
+#endif
+	if (hidden)
+		HideMenuBar();
+	else
+		ShowMenuBar();
+}
+
 static void poll(void)
 {
 	struct timespec now;
+
+	follow_mbar_height();
 
 	if (clock_gettime(CLOCK_MONOTONIC, &now) == 0) {
 		int64_t since = (int64_t)(now.tv_sec - last_pass.tv_sec) * 1000000000 + (now.tv_nsec - last_pass.tv_nsec);
@@ -183,6 +218,7 @@ void classic_events_refresh_keymap(void)
 {
 	uint32_t map[KEYMAP_SIZE / 4];
 
+	follow_mbar_height();
 	read_keys(map);
 }
 

@@ -21,6 +21,9 @@
 #import <CoreMedia/CoreMedia.h>
 #import <CoreVideo/CoreVideo.h>
 
+// The layer makes its video renderer, a class of macOS 14, whatever version this is compiled for.
+#pragma clang diagnostic ignored "-Wunguarded-availability-new"
+
 NSNotificationName const AVSampleBufferDisplayLayerFailedToDecodeNotification =
     @"AVSampleBufferDisplayLayerFailedToDecodeNotification";
 NSString *const AVSampleBufferDisplayLayerFailedToDecodeNotificationErrorKey =
@@ -76,9 +79,15 @@ static CGImageRef createImageFromPixelBuffer(CVPixelBufferRef buffer)
     BOOL _preventsDisplaySleepDuringVideoPlayback;
     dispatch_queue_t _requestQueue;
     void (^_requestBlock)(void);
+    AVSampleBufferVideoRenderer *_renderer;
+    int _removals; // counts the removals of the image; a frame enqueued before one is not shown after it
 }
 @end
 @implementation _AVSampleBufferDisplayLayerState
+@end
+
+@interface AVSampleBufferVideoRenderer (DisplayLayer)
+- (instancetype)_initWithDisplayLayer:(AVSampleBufferDisplayLayer *)layer;
 @end
 
 #define STATE(self_) (((_AVSampleBufferDisplayLayerState *)(self_)->_internal))
@@ -91,6 +100,7 @@ static CGImageRef createImageFromPixelBuffer(CVPixelBufferRef buffer)
         _internal = [[_AVSampleBufferDisplayLayerState alloc] init];
         STATE(self)->_videoGravity = [AVLayerVideoGravityResizeAspect copy];
         STATE(self)->_preventsDisplaySleepDuringVideoPlayback = YES;
+        STATE(self)->_renderer = [[AVSampleBufferVideoRenderer alloc] _initWithDisplayLayer:self];
     }
     return self;
 }
@@ -102,6 +112,7 @@ static CGImageRef createImageFromPixelBuffer(CVPixelBufferRef buffer)
         CFRelease(STATE(self)->_controlTimebase);
     [STATE(self)->_videoGravity release];
     [STATE(self)->_error release];
+    [STATE(self)->_renderer release];
     [_internal release];
     [super dealloc];
 }
@@ -135,7 +146,31 @@ static CGImageRef createImageFromPixelBuffer(CVPixelBufferRef buffer)
 }
 
 - (AVQueuedSampleBufferRenderingStatus)status { return STATE(self)->_status; }
-- (NSError *)error { return STATE(self)->_error; }
+
+- (NSError *)error
+{
+    @synchronized (STATE(self)) {
+        return [[STATE(self)->_error retain] autorelease];
+    }
+}
+
+- (AVSampleBufferVideoRenderer *)sampleBufferRenderer { return STATE(self)->_renderer; }
+
+// The renderer reports the same status, and it may be told to enqueue on any thread.
+- (void)setStatus:(AVQueuedSampleBufferRenderingStatus)status error:(NSError *)error
+{
+    AVSampleBufferVideoRenderer *renderer = STATE(self)->_renderer;
+    [self willChangeValueForKey:@"status"];
+    [renderer willChangeValueForKey:@"status"];
+    @synchronized (STATE(self)) {
+        STATE(self)->_status = status;
+        [STATE(self)->_error autorelease];
+        STATE(self)->_error = [error retain];
+    }
+    [renderer didChangeValueForKey:@"status"];
+    [self didChangeValueForKey:@"status"];
+}
+
 - (BOOL)preventsCapture { return STATE(self)->_preventsCapture; }
 - (void)setPreventsCapture:(BOOL)prevents { STATE(self)->_preventsCapture = prevents; }
 - (BOOL)preventsDisplaySleepDuringVideoPlayback { return STATE(self)->_preventsDisplaySleepDuringVideoPlayback; }
@@ -147,15 +182,15 @@ static CGImageRef createImageFromPixelBuffer(CVPixelBufferRef buffer)
 
 - (void)failWithDescription:(NSString *)description
 {
-    [self willChangeValueForKey:@"status"];
-    STATE(self)->_status = AVQueuedSampleBufferRenderingStatusFailed;
-    [STATE(self)->_error release];
-    STATE(self)->_error = [[NSError alloc] initWithDomain:@"AVFoundationErrorDomain" code:-11821 /* AVErrorDecodeFailed */
-                                    userInfo:@{ NSLocalizedDescriptionKey: description }];
-    [self didChangeValueForKey:@"status"];
+    NSError *error = [NSError errorWithDomain:@"AVFoundationErrorDomain" code:-11821 /* AVErrorDecodeFailed */
+                                     userInfo:@{ NSLocalizedDescriptionKey: description }];
+    [self setStatus:AVQueuedSampleBufferRenderingStatusFailed error:error];
+    [[NSNotificationCenter defaultCenter]
+        postNotificationName:AVSampleBufferVideoRendererDidFailToDecodeNotification object:STATE(self)->_renderer
+                    userInfo:@{ AVSampleBufferVideoRendererDidFailToDecodeNotificationErrorKey: error }];
     [[NSNotificationCenter defaultCenter]
         postNotificationName:AVSampleBufferDisplayLayerFailedToDecodeNotification object:self
-                    userInfo:@{ AVSampleBufferDisplayLayerFailedToDecodeNotificationErrorKey: STATE(self)->_error }];
+                    userInfo:@{ AVSampleBufferDisplayLayerFailedToDecodeNotificationErrorKey: error }];
 }
 
 - (void)enqueueSampleBuffer:(CMSampleBufferRef)sampleBuffer
@@ -167,39 +202,40 @@ static CGImageRef createImageFromPixelBuffer(CVPixelBufferRef buffer)
         [self failWithDescription:@"The sample buffer has no image buffer to display"];
         return;
     }
+    int removals = __atomic_load_n(&STATE(self)->_removals, __ATOMIC_SEQ_CST);
     CGImageRef image = createImageFromPixelBuffer(imageBuffer);
     if (image == NULL) {
         [self failWithDescription:@"The image buffer's pixel format cannot be displayed"];
         return;
     }
-    if (STATE(self)->_status != AVQueuedSampleBufferRenderingStatusRendering) {
-        [self willChangeValueForKey:@"status"];
-        STATE(self)->_status = AVQueuedSampleBufferRenderingStatusRendering;
-        [self didChangeValueForKey:@"status"];
-    }
+    if (STATE(self)->_status != AVQueuedSampleBufferRenderingStatusRendering)
+        [self setStatus:AVQueuedSampleBufferRenderingStatusRendering error:nil];
     dispatch_async(dispatch_get_main_queue(), ^{
-        [CATransaction begin];
-        [CATransaction setDisableActions:YES];
-        self.contents = (id)image;
-        [CATransaction commit];
+        if (removals == __atomic_load_n(&STATE(self)->_removals, __ATOMIC_SEQ_CST)) {
+            [CATransaction begin];
+            [CATransaction setDisableActions:YES];
+            self.contents = (id)image;
+            [CATransaction commit];
+        }
         CGImageRelease(image);
     });
 }
 
 - (void)flush
 {
-    if (STATE(self)->_status == AVQueuedSampleBufferRenderingStatusFailed) {
-        [self willChangeValueForKey:@"status"];
-        STATE(self)->_status = AVQueuedSampleBufferRenderingStatusUnknown;
-        [STATE(self)->_error release];
-        STATE(self)->_error = nil;
-        [self didChangeValueForKey:@"status"];
-    }
+    if (STATE(self)->_status == AVQueuedSampleBufferRenderingStatusFailed)
+        [self setStatus:AVQueuedSampleBufferRenderingStatusUnknown error:nil];
 }
 
 - (void)flushAndRemoveImage
 {
     [self flush];
+    __atomic_add_fetch(&STATE(self)->_removals, 1, __ATOMIC_SEQ_CST);
+    // At once on the main thread, which may wait for the completion handler of the renderer's flush.
+    if ([NSThread isMainThread]) {
+        self.contents = nil;
+        return;
+    }
     dispatch_async(dispatch_get_main_queue(), ^{
         self.contents = nil;
     });
