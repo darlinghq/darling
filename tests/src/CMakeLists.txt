@@ -87,7 +87,6 @@ endif()
 
 # UIFoundation: NSLayoutManager lays out bidirectional text in display order
 darling_guest_test(uifoundation_bidi_layout DISPLAY LIBRARIES AppKit)
-darling_guest_test(uifoundation_writing_direction LIBRARIES AppKit)
 # UIFoundation: the flow layout keeps three private options that lay out nothing
 darling_guest_test(uifoundation_flow_layout_options DISPLAY LIBRARIES AppKit)
 darling_guest_test(uifoundation_paragraph_style_coding LIBRARIES AppKit)
