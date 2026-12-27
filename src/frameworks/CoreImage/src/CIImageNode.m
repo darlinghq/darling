@@ -651,6 +651,11 @@ static CGRect circleExtent(CGPoint center, double radius)
     if (!(radius >= 0.16)) {
         return self;
     }
+    // macOS 26.7.3 blurs with 10000 for any larger radius (the extent of the output grows no further). Without the
+    // limit the sizes of the buffers overflow.
+    if (radius > 10000) {
+        radius = 10000;
+    }
     CIBlurNode *node = [[[CIBlurNode alloc] init] autorelease];
     node->_input = [self retain];
     node->_radius = radius;

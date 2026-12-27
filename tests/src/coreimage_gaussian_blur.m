@@ -171,6 +171,14 @@ int main(void)
                 failures++;
             }
         }
+        // A radius above 10000 blurs as 10000 does.
+        const double huge[] = {1e5, 1e9, INFINITY};
+        for (int i = 0; i < 3; i++) {
+            CIImage *far = blur(rectangle(CGRectMake(0, 0, 16, 16), 1, 0, 0, 1), @(huge[i]));
+            extent(__LINE__, far, CGRectMake(-30000, -30000, 60016, 60016));
+            uint8_t pixel[4] = {0, 0, 0, 0};
+            [context render: far toBitmap: pixel rowBytes: 4 bounds: CGRectMake(8, 8, 1, 1) format: kCIFormatRGBA8 colorSpace: srgb];
+        }
         CGColorSpaceRelease(srgb);
     }
     if (failures == 0) {
