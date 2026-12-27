@@ -515,6 +515,8 @@ foreach (entry IN ITEMS
 		"foundation_nsxml_namespace_lifetime|foundation/tests/nsxml-namespace-lifetime.m|Foundation|"
 		"foundation_text_checking_result_adjust_ranges|foundation/tests/text-checking-result-adjust-ranges.m|Foundation|"
 		"xnu_local_peertoken|xnu/darling/tests/local-peertoken.c||"
+		"coregraphics_screen_capture_access|cocotron/tests/coregraphics-screen-capture-access.m|AppKit,ApplicationServices|DISPLAY"
+		"appkit_visual_format|cocotron/tests/appkit-visual-format.m|Foundation,AppKit|DISPLAY"
 		"xpc_string_wire|libxpc/test/string-wire.c||")
 	string(REPLACE "|" ";" entry "${entry};")
 	list(GET entry 0 name)
@@ -554,6 +556,13 @@ foreach (entry IN ITEMS
 		add_test(NAME ${target} COMMAND ${runner} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
 	endforeach()
+endforeach()
+
+# With the capture backend built in, a capture can still fail where access is granted.
+foreach (arch IN ITEMS x86_64 i386)
+	if (HAVE_PIPEWIRE AND TARGET coregraphics_screen_capture_access_${arch})
+		target_compile_definitions(coregraphics_screen_capture_access_${arch} PRIVATE CAPTURE_BACKEND)
+	endif()
 endforeach()
 
 foreach (arch IN ITEMS x86_64 i386)
