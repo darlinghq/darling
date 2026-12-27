@@ -88,5 +88,5 @@ for ARCH in "${ARCHES[@]}"; do
 		    { echo "FAIL engine leaks"; bad=1; }
 	fi
 	[ $bad = 0 ] || fail "$ARCH: mismatches"
-	echo "v2 host $ARCH OK (3 formats x 8 clips)"
+	echo "v2 host $ARCH OK (3 formats x $(echo $CLIPS | wc -w | tr -d " ") clips)"
 done

@@ -157,7 +157,7 @@ int main(int argc, char **argv)
 
 		for (NSUInteger i = 0; i < samples.count; i++) {
 			ClipSample *cs = samples[i];
-			vdec_sample smp = { cs.pts, cs.dts, cs.sync, cs.data.bytes, cs.data.length };
+			vdec_sample smp = { cs.pts, cs.dts, cs.sync, cs.data.bytes, cs.data.length, 0 };
 			CMSampleBufferRef sb;
 			e = vdec_fmt_make_sample(&smp, fd, &sb);
 			if (e)

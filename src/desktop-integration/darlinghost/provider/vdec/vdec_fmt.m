@@ -89,6 +89,9 @@ OSStatus vdec_fmt_make_sample(const vdec_sample *s, CMFormatDescriptionRef fd, C
 		CFDictionarySetValue((CFMutableDictionaryRef)CFArrayGetValueAtIndex(att, 0), kCMSampleAttachmentKey_NotSync,
 		    kCFBooleanTrue);
 	}
+	if (s->discontinuity)
+		CMSetAttachment(sb, kCMSampleBufferAttachmentKey_ResetDecoderBeforeDecoding, kCFBooleanTrue,
+		    kCMAttachmentMode_ShouldPropagate);
 	*out = sb;
 	return noErr;
 }
