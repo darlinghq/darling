@@ -356,6 +356,7 @@ if (COMPONENT_gui_stubs)
 	darling_add_unit(pfw-PosterModel PosterModel)
 	darling_add_unit(pfw-RegulatoryDomain RegulatoryDomain)
 	darling_add_unit(pfw-ReminderKit ReminderKit)
+	darling_add_unit(pfw-RemindersAppIntents RemindersAppIntents)
 	darling_add_unit(pfw-RemoteUI RemoteUI)
 	darling_add_unit(pfw-RTTUtilities RTTUtilities)
 
