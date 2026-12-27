@@ -54,11 +54,12 @@ mut() { # test file expect old new [old new]: one mutation, built fresh
 for s in "${SECTIONS[@]}"; do
 	case $s in
 	shm)
-		section shm shm_test 48
+		section shm shm_test 67
 		mut shm_test dh_window_shm.h "16 rects: those pixels" 'int full = n_rects == 0 ||' 'int full = 1 ||'
 		mut shm_test dh_window_shm.h "a new width alone" '|| cw != w || ch != h ||' '|| ch != h ||'
 		mut shm_test dh_window_shm.h "a new height alone" '|| cw != w || ch != h ||' '|| cw != w || ch == 12345u ||'
 		mut shm_test dh_window_shm.h "a new scale copies the whole frame" '|| cs != d->scale_pct || cw == 0' '|| cs == 12345u || cw == 0'
+		mut shm_test dh_window_shm.h "a present holds the lock during the copy" '	uint32_t ds = dhw_stride(max_w), ss = sp * 4;' '	dhw_unlock(r, DHW_LOCK_GUEST); uint32_t ds = dhw_stride(max_w), ss = sp * 4;'
 		mut shm_test dh_window_shm.h "take while the lock is held" 'if (!dhw_lock_try(r, DHW_LOCK_PROVIDER)) return DHW_BUSY;' ''
 		mut shm_test dh_window_shm.h "take: box past the frame is clipped" '	if (f.x1 > f.w) f.x1 = f.w;
 	if (f.y1 > f.h) f.y1 = f.h;
@@ -67,6 +68,10 @@ for s in "${SECTIONS[@]}"; do
 		mut shm_test dh_window_shm.h "merged presents" 'if (notify) DHW_STORE(&r->notify, DHW_LOAD(&r->notify) | 1u);' 'DHW_STORE(&r->notify, notify ? 1u : 0u);'
 		mut shm_test dh_window_shm.h "hostile present: buffer one byte short" '> src_bytes) return DH_E_INVAL;' '> (uint64_t)src_bytes + 1) return DH_E_INVAL;'
 		mut shm_test dh_window_shm.h "hostile present: rect x + w past the frame" '(int64_t)q->x + q->w > w' '(int64_t)q->x > w'
+		mut shm_test dh_window_shm.h "garbage written while the provider holds" '__atomic_compare_exchange_n(&r->lock, &e, DHW_LOCK_FREE, 0, __ATOMIC_RELEASE, __ATOMIC_RELAXED);' '(void)e; __atomic_store_n(&r->lock, DHW_LOCK_FREE, __ATOMIC_RELEASE);'
+		mut shm_test dh_window_shm.h "readback ARGB_BE gives" 'a = s[0]; r = s[1]; g = s[2]; b = s[3];' 'a = s[3]; r = s[2]; g = s[1]; b = s[0];'
+		mut shm_test dh_window_shm.h "readback OPAQUE_X sets alpha" 'alpha == DH_ALPHA_OPAQUE_X ? 255 : a' 'a'
+		mut shm_test dh_window_shm.h "readback into 31 bytes" '> out_bytes)' '> (uint64_t)out_bytes + 64)'
 		;;
 	esac
 done
