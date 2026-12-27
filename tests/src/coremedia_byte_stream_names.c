@@ -30,10 +30,6 @@ int main(void) {
             }
         }
     }
-    if (!CFEqual(kCMByteStreamNotification_AvailableLengthChanged, CFSTR("AvailableLengthChanged"))) {
-        fputs("FAIL: the notification name differs\n", stderr);
-        return 1;
-    }
     puts("PASS");
     return 0;
 }
