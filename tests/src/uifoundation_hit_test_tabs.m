@@ -7,7 +7,7 @@
 static int failures;
 
 // A point in the left part of the character finds it with a fraction below a half, one in its right part with a fraction above.
-static void check(const char *what, NSLayoutManager *manager, NSUInteger index, CGFloat left, CGFloat right) {
+static void expect(const char *what, NSLayoutManager *manager, NSUInteger index, CGFloat left, CGFloat right) {
     NSTextContainer *container = [[manager textContainers] objectAtIndex: 0];
     NSRect line = [manager lineFragmentRectForGlyphAtIndex: index effectiveRange: NULL];
     for (int i = 0; i < 2; i++) {
@@ -39,10 +39,10 @@ int main(void) {
                 NSFontAttributeName, style, NSParagraphStyleAttributeName, nil];
         [storage setAttributedString: [[[NSAttributedString alloc] initWithString: @"\tcd\n\t\tef\nii\tx" attributes: attributes] autorelease]];
         [manager glyphRangeForTextContainer: container];
-        check("a tab at the start of a line", manager, 0, 0, 100);
-        check("the first of two tabs", manager, 4, 0, 100);
-        check("the second of two tabs", manager, 5, 100, 200);
-        check("a tab in the last line", manager, 11, 10, 100);
+        expect("a tab at the start of a line", manager, 0, 0, 100);
+        expect("the first of two tabs", manager, 4, 0, 100);
+        expect("the second of two tabs", manager, 5, 100, 200);
+        expect("a tab in the last line", manager, 11, 10, 100);
 
         // One attachment 60 points wide, twice in a row, between letters.
         NSImage *image = [[[NSImage alloc] initWithSize: NSMakeSize(60, 20)] autorelease];
@@ -54,8 +54,8 @@ int main(void) {
         [text addAttribute: NSAttachmentAttributeName value: attachment range: NSMakeRange(1, 2)];
         [storage setAttributedString: text];
         [manager glyphRangeForTextContainer: container];
-        check("an image", manager, 1, 4.5, 64.5);
-        check("a second image", manager, 2, 64.5, 124.5);
+        expect("an image", manager, 1, 4.5, 64.5);
+        expect("a second image", manager, 2, 64.5, 124.5);
         for (NSUInteger i = 1; i <= 2; i++) {
             NSRect rect = [manager boundingRectForGlyphRange: NSMakeRange(i, 1) inTextContainer: container];
             CGFloat left = i == 1 ? 4.4 : 64.4, location = [manager locationForGlyphAtIndex: i].x;
