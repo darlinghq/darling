@@ -21,7 +21,7 @@
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 
-@class PDFPage;
+@class PDFDocumentReader, PDFPage, PDFSelection;
 
 typedef NSString *PDFDocumentAttribute;
 typedef NSString *PDFDocumentWriteOption;
@@ -68,6 +68,7 @@ NS_ASSUME_NONNULL_BEGIN
     NSMutableDictionary * _Nullable _attributes;
     BOOL _attributesLoaded;
     id _Nullable _delegate; // weak reference, see PDFDocument.m
+    PDFDocumentReader * _Nullable _reader;
 }
 
 - (instancetype)init;
@@ -88,6 +89,19 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) Class pageClass;
 - (nullable PDFPage *)pageAtIndex:(NSUInteger)index;
 - (NSUInteger)indexForPage:(PDFPage *)page;
+
+// The text of all pages, joined by line feeds; nil for a locked document.
+@property (nonatomic, readonly, nullable) NSString *string;
+@property (nonatomic, readonly, nullable) PDFSelection *selectionForEntireDocument;
+// A match is within one page: one that crosses a page break is not found.
+- (NSArray<PDFSelection *> *)findString:(NSString *)string withOptions:(NSStringCompareOptions)options;
+- (nullable PDFSelection *)findString:(NSString *)string
+                        fromSelection:(nullable PDFSelection *)selection
+                          withOptions:(NSStringCompareOptions)options;
+- (nullable PDFSelection *)selectionFromPage:(PDFPage *)startPage atPoint:(CGPoint)startPoint
+                                      toPage:(PDFPage *)endPage atPoint:(CGPoint)endPoint;
+- (nullable PDFSelection *)selectionFromPage:(PDFPage *)startPage atCharacterIndex:(NSUInteger)startCharacter
+                                      toPage:(PDFPage *)endPage atCharacterIndex:(NSUInteger)endCharacter;
 // Weak reference in PDFKit's interface; clears to nil when the delegate is deallocated.
 @property (nonatomic, assign, nullable) id delegate;
 

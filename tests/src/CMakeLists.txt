@@ -2841,6 +2841,7 @@ foreach (arch IN ITEMS x86_64 i386)
 endforeach()
 darling_guest_test(pdfkit_page_image_options LIBRARIES PDFKit)
 darling_guest_test(pdfkit_text LIBRARIES PDFKit CoreGraphics)
+darling_guest_test(pdfkit_selection LIBRARIES PDFKit CoreGraphics)
 # Accounts: a request for accounts gets an answer
 darling_guest_test(accounts_store_completion ARCHS x86_64 i386 arm64 LIBRARIES Accounts)
 # Classes and constants that the tests look up with dlopen

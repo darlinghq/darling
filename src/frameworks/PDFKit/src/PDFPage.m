@@ -22,8 +22,10 @@
 #import <PDFKit/PDFDocument.h>
 #import "PDFPageInternal.h"
 #import "PDFPageText.h"
+#import "PDFSelectionInternal.h"
 #import <darling-stub-forwarding.h>
 #import <objc/runtime.h>
+#include <math.h>
 
 // The four image initialization option keys of PDFPage (macOS 13). The documentation gives no string values; reading the exported
 // constants on macOS 26.7.3 shows each is its own symbol name, as for the PDFDocument write options.
@@ -90,6 +92,7 @@ static CGPDFBox displayBoxToCGBox(PDFDisplayBox box, NSString *method)
 {
     if ((self = [super init])) {
         _rotation = 0;
+        _pageIndex = NSNotFound;
     }
     return self;
 }
@@ -103,6 +106,7 @@ static CGPDFBox displayBoxToCGBox(PDFDisplayBox box, NSString *method)
     if ((self = [self init])) {
         _rotation = normalizeRotation(CGPDFPageGetRotationAngle(pageRef));
         _pageRef = CGPDFPageRetain(pageRef);
+        _reader = [[document _reader] retain];
         objc_storeWeak(&_document, document);
     }
     return self;
@@ -116,11 +120,11 @@ static CGPDFBox displayBoxToCGBox(PDFDisplayBox box, NSString *method)
 - (void)dealloc
 {
     objc_storeWeak(&_document, nil);
-    [_pageText release];
     if (_pageRef != NULL) {
         CGPDFPageRelease(_pageRef);
         _pageRef = NULL;
     }
+    [_reader release]; // after the page: it keeps the CGPDFDocument
     [super dealloc];
 }
 
@@ -134,26 +138,40 @@ static CGPDFBox displayBoxToCGBox(PDFDisplayBox box, NSString *method)
     return objc_loadWeak(&_document);
 }
 
+- (NSUInteger)_pageIndex
+{
+    return _pageIndex;
+}
+
+- (void)_setPageIndex:(NSUInteger)index
+{
+    _pageIndex = index;
+}
+
 // The content of a locked document cannot be read: Onyx2D does not decrypt.
 - (BOOL)_isUnreadable
 {
-    BOOL locked;
-    @autoreleasepool {
-        PDFDocument *doc = objc_loadWeak(&_document);
-        locked = [doc isLocked];
+    if (_pageRef == NULL)
+        return YES;
+    // not through the document, which the page may outlive
+    @synchronized (_reader) {
+        return _reader != nil && _reader->_documentRef != NULL && !CGPDFDocumentIsUnlocked(_reader->_documentRef);
     }
-    return _pageRef == NULL || locked;
 }
 
-// Read on first use and kept. nil for a page without content that can be read.
+// Read on first use. nil for a page without content that can be read.
 - (PDFPageText *)_pageText
 {
     if ([self _isUnreadable])
         return nil;
-    @synchronized (self) {
-        if (_pageText == nil)
-            _pageText = [[PDFPageText alloc] initWithPage:_pageRef];
-        return _pageText;
+    @synchronized (_reader) {
+        NSNumber *key = [NSNumber numberWithUnsignedInteger:_pageIndex];
+        PDFPageText *text = [_reader->_pageTexts objectForKey:key];
+        if (text == nil) {
+            text = [[[PDFPageText alloc] initWithPage:_pageRef] autorelease];
+            [_reader->_pageTexts setObject:text forKey:key];
+        }
+        return text;
     }
 }
 
@@ -175,6 +193,169 @@ static CGPDFBox displayBoxToCGBox(PDFDisplayBox box, NSString *method)
     return [text boundsAtIndex:index];
 }
 
+// Of the boxes that hold the point (they overlap in rotated text), the one with the nearest middle.
+- (NSInteger)characterIndexAtPoint:(CGPoint)point
+{
+    PDFPageText *text = [self _pageText];
+    NSString *string = [text string];
+    NSInteger found = -1;
+    CGFloat nearest = INFINITY;
+    for (NSUInteger i = 0; i < [string length]; i++) {
+        CGRect bounds = [text boundsAtIndex:i];
+        if ([string characterAtIndex:i] == '\n' || CGRectIsEmpty(bounds) || !CGRectContainsPoint(bounds, point))
+            continue;
+        CGFloat distance = hypot(point.x - CGRectGetMidX(bounds), point.y - CGRectGetMidY(bounds));
+        if (distance < nearest) {
+            found = i;
+            nearest = distance;
+        }
+    }
+    return found;
+}
+
+- (NSUInteger)_characterIndexInRect:(CGRect)rect atEnd:(BOOL)atEnd
+{
+    PDFPageText *text = [self _pageText];
+    NSString *string = [text string];
+    NSUInteger found = NSNotFound;
+    CGRect best = CGRectZero;
+    for (NSUInteger i = 0; i < [string length]; i++) {
+        CGRect bounds = [text boundsAtIndex:i];
+        if ([string characterAtIndex:i] == '\n' || CGRectIsEmpty(bounds) || !CGRectContainsRect(rect, bounds))
+            continue;
+        CGFloat above = CGRectGetMidY(bounds) - CGRectGetMidY(best);
+        BOOL sameLine = fabs(above) < 0.5 * fmin(bounds.size.height, best.size.height);
+        BOOL better = sameLine
+            ? (atEnd ? CGRectGetMaxX(bounds) > CGRectGetMaxX(best) : CGRectGetMinX(bounds) < CGRectGetMinX(best))
+            : (atEnd ? above < 0 : above > 0);
+        if (found == NSNotFound || better) {
+            found = i;
+            best = bounds;
+        }
+    }
+    return found;
+}
+
+- (NSUInteger)_characterIndexFromPoint:(CGPoint)point atEnd:(BOOL)atEnd
+{
+    PDFPageText *text = [self _pageText];
+    NSString *string = [text string];
+    NSUInteger found = NSNotFound;
+    for (NSUInteger i = 0; i < [string length]; i++) {
+        CGRect bounds = [text boundsAtIndex:i];
+        if ([string characterAtIndex:i] == '\n' || CGRectIsEmpty(bounds))
+            continue;
+        BOOL inLine = CGRectGetMinY(bounds) <= point.y && point.y <= CGRectGetMaxY(bounds);
+        CGFloat middle = CGRectGetMidX(bounds);
+        if (atEnd) {
+            if (CGRectGetMinY(bounds) >= point.y || (inLine && middle <= point.x))
+                found = i;
+        } else if (CGRectGetMaxY(bounds) <= point.y || (inLine && middle >= point.x)) {
+            return i;
+        }
+    }
+    return found;
+}
+
+// nil when nothing of the range is on the page.
+static PDFSelection *selectionWithRange(PDFPage *page, NSRange range)
+{
+    PDFSelection *selection = [[[PDFSelection alloc] initWithDocument:[page document]] autorelease];
+    [selection _addRange:range onPage:page];
+    return [[selection pages] count] > 0 ? selection : nil;
+}
+
+- (PDFSelection *)selectionForRange:(NSRange)range
+{
+    NSUInteger length = [self numberOfCharacters];
+    if (range.length == 0 || range.location >= length || range.length > length - range.location)
+        [NSException raise:NSRangeException format:@"selectionForRange: %@ of %lu characters",
+            NSStringFromRange(range), (unsigned long)length];
+    return selectionWithRange(self, range);
+}
+
+// The characters whose middle is in the rectangle.
+- (PDFSelection *)selectionForRect:(CGRect)rect
+{
+    PDFPageText *text = [self _pageText];
+    NSString *string = [text string];
+    PDFSelection *selection = [[[PDFSelection alloc] initWithDocument:[self document]] autorelease];
+    NSUInteger start = NSNotFound, length = [string length];
+    for (NSUInteger i = 0; i <= length; i++) {
+        BOOL inside = NO;
+        if (i < length && [string characterAtIndex:i] != '\n') {
+            CGRect bounds = [text boundsAtIndex:i];
+            inside = CGRectContainsPoint(rect, CGPointMake(CGRectGetMidX(bounds), CGRectGetMidY(bounds)));
+        }
+        if (inside && start == NSNotFound) {
+            start = i;
+        } else if (!inside && start != NSNotFound) {
+            [selection _addRange:NSMakeRange(start, i - start) onPage:self];
+            start = NSNotFound;
+        }
+    }
+    return [[selection pages] count] > 0 ? selection : nil;
+}
+
+// Letters, digits and symbols; an apostrophe belongs to the word it stands inside.
+static BOOL isWordUnit(NSString *string, NSUInteger index)
+{
+    NSCharacterSet *white = [NSCharacterSet whitespaceAndNewlineCharacterSet];
+    NSCharacterSet *punctuation = [NSCharacterSet punctuationCharacterSet];
+    unichar unit = [string characterAtIndex:index];
+    if (unit == '\'' || unit == 0x2019) {
+        if (index == 0 || index + 1 >= [string length])
+            return NO;
+        unichar before = [string characterAtIndex:index - 1], after = [string characterAtIndex:index + 1];
+        return ![white characterIsMember:before] && ![punctuation characterIsMember:before] &&
+            ![white characterIsMember:after] && ![punctuation characterIsMember:after];
+    }
+    return ![white characterIsMember:unit] && ![punctuation characterIsMember:unit];
+}
+
+- (PDFSelection *)selectionForWordAtPoint:(CGPoint)point
+{
+    NSInteger index = [self characterIndexAtPoint:point];
+    NSString *string = [self string];
+    if (index < 0 || [[NSCharacterSet whitespaceAndNewlineCharacterSet]
+            characterIsMember:[string characterAtIndex:index]])
+        return nil;
+    NSUInteger start = index, end = index + 1;
+    if (isWordUnit(string, index)) {
+        while (start > 0 && isWordUnit(string, start - 1))
+            start--;
+        while (end < [string length] && isWordUnit(string, end))
+            end++;
+    }
+    return selectionWithRange(self, NSMakeRange(start, end - start));
+}
+
+- (PDFSelection *)selectionForLineAtPoint:(CGPoint)point
+{
+    NSInteger index = [self characterIndexAtPoint:point];
+    if (index < 0)
+        return nil;
+    NSString *string = [self string];
+    NSUInteger start = index, end = index + 1;
+    while (start > 0 && [string characterAtIndex:start - 1] != '\n')
+        start--;
+    while (end < [string length] && [string characterAtIndex:end] != '\n')
+        end++;
+    return selectionWithRange(self, NSMakeRange(start, end - start));
+}
+
+// From the first to the last character inside the rectangle that the two points span.
+- (PDFSelection *)selectionFromPoint:(CGPoint)startPoint toPoint:(CGPoint)endPoint
+{
+    CGRect rect = CGRectStandardize(CGRectMake(startPoint.x, startPoint.y,
+        endPoint.x - startPoint.x, endPoint.y - startPoint.y));
+    NSUInteger first = [self _characterIndexInRect:rect atEnd:NO];
+    if (first == NSNotFound)
+        return nil;
+    NSUInteger last = [self _characterIndexInRect:rect atEnd:YES];
+    return selectionWithRange(self, NSMakeRange(MIN(first, last), MAX(first, last) - MIN(first, last) + 1));
+}
+
 - (NSString *)label
 {
     if ([self _isUnreadable])
@@ -188,7 +369,10 @@ static CGPDFBox displayBoxToCGBox(PDFDisplayBox box, NSString *method)
     if (idx != NSNotFound)
         return [NSString stringWithFormat:@"%lu", (unsigned long)(idx + 1)];
     if (_pageRef != NULL) {
-        size_t pageNumber = CGPDFPageGetPageNumber(_pageRef);
+        size_t pageNumber;
+        @synchronized (_reader) {
+            pageNumber = CGPDFPageGetPageNumber(_pageRef);
+        }
         if (pageNumber > 0)
             return [NSString stringWithFormat:@"%zu", pageNumber];
     }
@@ -212,10 +396,12 @@ static CGPDFBox displayBoxToCGBox(PDFDisplayBox box, NSString *method)
     if ([self _isUnreadable])
         return defaultPageBounds;
 
-    CGRect rect = CGPDFPageGetBoxRect(_pageRef, cgBox);
-    if (CGRectIsEmpty(rect) && cgBox != kCGPDFMediaBox)
-        rect = CGPDFPageGetBoxRect(_pageRef, kCGPDFMediaBox);
-    return rect;
+    @synchronized (_reader) {
+        CGRect rect = CGPDFPageGetBoxRect(_pageRef, cgBox);
+        if (CGRectIsEmpty(rect) && cgBox != kCGPDFMediaBox)
+            rect = CGPDFPageGetBoxRect(_pageRef, kCGPDFMediaBox);
+        return rect;
+    }
 }
 
 - (void)drawWithBox:(PDFDisplayBox)box toContext:(CGContextRef)context
@@ -224,27 +410,29 @@ static CGPDFBox displayBoxToCGBox(PDFDisplayBox box, NSString *method)
     if (context == NULL || [self _isUnreadable])
         return;
 
-    CGRect boxRect = CGPDFPageGetBoxRect(_pageRef, cgBox);
-    if (CGRectIsEmpty(boxRect) && cgBox != kCGPDFMediaBox) {
-        cgBox = kCGPDFMediaBox;
-        boxRect = CGPDFPageGetBoxRect(_pageRef, cgBox);
+    @synchronized (_reader) {
+        CGRect boxRect = CGPDFPageGetBoxRect(_pageRef, cgBox);
+        if (CGRectIsEmpty(boxRect) && cgBox != kCGPDFMediaBox) {
+            cgBox = kCGPDFMediaBox;
+            boxRect = CGPDFPageGetBoxRect(_pageRef, cgBox);
+        }
+        if (CGRectIsEmpty(boxRect))
+            return;
+
+        NSInteger turns = (_rotation / 90) % 4;
+        CGRect targetRect = (turns % 2)
+            ? CGRectMake(0, 0, boxRect.size.height, boxRect.size.width)
+            : CGRectMake(0, 0, boxRect.size.width, boxRect.size.height);
+        int pageMod = CGPDFPageGetRotationAngle(_pageRef) % 360;
+        int delta = (int)((_rotation - pageMod + 720) % 360);
+
+        CGContextSaveGState(context);
+        CGContextClipToRect(context, targetRect);
+        CGAffineTransform transform = CGPDFPageGetDrawingTransform(_pageRef, cgBox, targetRect, delta, true);
+        CGContextConcatCTM(context, transform);
+        CGContextDrawPDFPage(context, _pageRef);
+        CGContextRestoreGState(context);
     }
-    if (CGRectIsEmpty(boxRect))
-        return;
-
-    NSInteger turns = (_rotation / 90) % 4;
-    CGRect targetRect = (turns % 2)
-        ? CGRectMake(0, 0, boxRect.size.height, boxRect.size.width)
-        : CGRectMake(0, 0, boxRect.size.width, boxRect.size.height);
-    int pageMod = CGPDFPageGetRotationAngle(_pageRef) % 360;
-    int delta = (int)((_rotation - pageMod + 720) % 360);
-
-    CGContextSaveGState(context);
-    CGContextClipToRect(context, targetRect);
-    CGAffineTransform transform = CGPDFPageGetDrawingTransform(_pageRef, cgBox, targetRect, delta, true);
-    CGContextConcatCTM(context, transform);
-    CGContextDrawPDFPage(context, _pageRef);
-    CGContextRestoreGState(context);
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
