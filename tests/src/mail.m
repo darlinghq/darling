@@ -615,6 +615,13 @@ int main(void)
 			Class cls = NSClassFromString(shared[0]); id object = [cls performSelector:NSSelectorFromString(shared[1])];
 			if (![object isKindOfClass:cls] || object != [cls performSelector:NSSelectorFromString(shared[1])]) { fprintf(stderr, "FAIL shared %s\n", [shared[0] UTF8String]); ++f; }
 		}
+		Class special = NSClassFromString(@"MFSpecialMailbox");
+		NSMutableSet *mailboxes = [NSMutableSet set];
+		for (NSString *name in @[@"inboxMailbox", @"outboxMailbox", @"draftsMailbox", @"sentMessagesMailbox", @"junkMailbox", @"trashMailbox", @"archiveMailbox", @"flagsMailbox", @"VIPSendersMailbox", @"readLaterMailbox", @"followUpMailbox", @"sendLaterMailbox"]) {
+			id mailbox = [special performSelector:NSSelectorFromString(name)]; NSValue *pointer = [NSValue valueWithNonretainedObject:mailbox];
+			if (![mailbox isKindOfClass:special] || [mailboxes containsObject:pointer] || mailbox != [special performSelector:NSSelectorFromString(name)]) { fprintf(stderr, "FAIL special mailbox %s\n", name.UTF8String); ++f; }
+			[mailboxes addObject:pointer];
+		}
 		NSString *uuid = [[NSClassFromString(@"MFLibrary") defaultLibrary] databaseUUIDString];
 		if (!uuid || ![[[[NSUUID alloc] initWithUUIDString:uuid] autorelease].UUIDString isEqual:uuid] || ![uuid isEqual:[[[NSClassFromString(@"MFLibrary") new] autorelease] databaseUUIDString]]) { fprintf(stderr, "FAIL UUID of the database\n"); ++f; }
 		int classes = 0;

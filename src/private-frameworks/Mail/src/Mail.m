@@ -356,6 +356,21 @@ MAIL_FWD_CLASS(MFLibraryIMAPStore)
 }
 @end
 
+@implementation MFSpecialMailbox (Shared)
++ (MFSpecialMailbox *)inboxMailbox { return DarlingStubSharedObjectForSelector(self, _cmd); }
++ (MFSpecialMailbox *)outboxMailbox { return DarlingStubSharedObjectForSelector(self, _cmd); }
++ (MFSpecialMailbox *)draftsMailbox { return DarlingStubSharedObjectForSelector(self, _cmd); }
++ (MFSpecialMailbox *)sentMessagesMailbox { return DarlingStubSharedObjectForSelector(self, _cmd); }
++ (MFSpecialMailbox *)junkMailbox { return DarlingStubSharedObjectForSelector(self, _cmd); }
++ (MFSpecialMailbox *)trashMailbox { return DarlingStubSharedObjectForSelector(self, _cmd); }
++ (MFSpecialMailbox *)archiveMailbox { return DarlingStubSharedObjectForSelector(self, _cmd); }
++ (MFSpecialMailbox *)flagsMailbox { return DarlingStubSharedObjectForSelector(self, _cmd); }
++ (MFSpecialMailbox *)VIPSendersMailbox { return DarlingStubSharedObjectForSelector(self, _cmd); }
++ (MFSpecialMailbox *)readLaterMailbox { return DarlingStubSharedObjectForSelector(self, _cmd); }
++ (MFSpecialMailbox *)followUpMailbox { return DarlingStubSharedObjectForSelector(self, _cmd); }
++ (MFSpecialMailbox *)sendLaterMailbox { return DarlingStubSharedObjectForSelector(self, _cmd); }
+@end
+
 @implementation MFSnippetManager (Shared)
 + (MFSnippetManager *)sharedInstance { return DarlingStubSharedObject(self); }
 @end
