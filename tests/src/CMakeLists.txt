@@ -314,6 +314,14 @@ darling_guest_test(auhal_buffer_frame_size_range LIBRARIES AudioToolbox AudioUni
 # libsqlite3
 darling_guest_test(sqlite_wal_synchronous LIBRARIES sqlite3)
 
+# AddressBookCore re-exports AddressBook
+if (TARGET AddressBookCore AND DARLING_ARCHS_64BIT)
+	darling_guest_test(addressbookcore_names ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(addressbookcore_names_${arch} AddressBookCore)
+	endforeach()
+endif()
+
 # EAP8021X
 if (TARGET EAP8021X)
 	foreach (arch IN ITEMS x86_64 i386)
