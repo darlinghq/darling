@@ -239,6 +239,68 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
 
 #define DEBUG_TYPESETTER 0
 
+// The height that the paragraph style gives a line of this natural height. As observed on macOS 26 (black-box), the maximum wins
+// over the minimum, and a multiple that is not positive counts as none.
+- (CGFloat) _lineHeightForNaturalHeight: (CGFloat) height {
+    NSParagraphStyle *style = UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle;
+    if ([style lineHeightMultiple] > 0)
+        height *= [style lineHeightMultiple];
+    height = MAX(height, [style minimumLineHeight]);
+    return [style maximumLineHeight] > 0 ? MIN(height, [style maximumLineHeight]) : height;
+}
+
+// How far the glyphs of a fragment are raised above the baseline of their line, and the room that they need above and below it.
+// As observed on macOS 26 (black-box), the origin of an attachment is raised by its bounds too.
+- (CGFloat) _raiseOfGlyphs: (NSRange) range above: (CGFloat *) above below: (CGFloat *) below {
+    NSDictionary *attributes = [UIF_EXTRA_NSTypesetter(self)->_attributedString attributesAtIndex: range.location
+                                                                                  effectiveRange: NULL];
+    CGFloat raise = [[attributes objectForKey: NSBaselineOffsetAttributeName] doubleValue];
+    NSLayoutManager *layoutManager = UIF_EXTRA_NSTypesetter(self)->_layoutManager;
+    NSTextAttachment *attachment = [attributes objectForKey: NSAttachmentAttributeName];
+    if ([UIF_EXTRA_NSTypesetter(self)->_string characterAtIndex: range.location] != NSAttachmentCharacter)
+        attachment = nil;
+
+    *above = *below = 0;
+    if (attachment == nil || [layoutManager _attachmentLinesHaveFontRoom]) {
+        NSTypesetter *target = _targetTypesetter != nil ? _targetTypesetter : self;
+        NSFont *font = [target substituteFontForFont: NSFontAttributeInDictionary(attributes)];
+        *above = _fontAscender;
+        CGFloat height = _fontDefaultLineHeight;
+        if (font != _font) {
+            *above = NSLineBaselineOffsetForFont(font);
+            height = ceilf([layoutManager _lineHeightForFont: font]);
+        }
+        *below = height - *above;
+    }
+    if (attachment == nil) {
+        *above += MAX(raise, 0);
+        *below += MAX(-raise, 0);
+        return raise;
+    }
+
+    id<NSTextAttachmentCell> cell = [attachment attachmentCell];
+    CGRect bounds;
+    if (!NSTextAttachmentLayoutBounds(attachment, cell, attributes, range.location, &bounds)) {
+        bounds.origin = NSPointToCGPoint([cell cellBaselineOffset]);
+        bounds.size = NSSizeToCGSize([cell cellSize]);
+    }
+    *above = MAX(*above, CGRectGetMaxY(bounds) + MAX(raise, 0));
+    *below = MAX(*below, MAX(-raise, 0) - bounds.origin.y);
+    return raise + bounds.origin.y;
+}
+
+- (void) _addHeightOfGlyphs: (NSRange) range {
+    // The newline after other glyphs adds nothing, whatever its font.
+    if ((_maxAscender != 0 || _maxDescender != 0) && range.length == 1 &&
+        [[NSCharacterSet newlineCharacterSet]
+                characterIsMember: [UIF_EXTRA_NSTypesetter(self)->_string characterAtIndex: range.location]])
+        return;
+    CGFloat above, below;
+    [self _raiseOfGlyphs: range above: &above below: &below];
+    _maxAscender = MAX(_maxAscender, above);
+    _maxDescender = MAX(_maxDescender, below);
+}
+
 - (void) _scanLineFragmentForProposedRect: (NSRect) proposedRect
                               remainingRect: (NSRectPointer) remainingRect
 {
@@ -253,7 +315,7 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
 
     _scanRect = proposedRect;
 
-    CGFloat fragmentHeight = _fontDefaultLineHeight;
+    CGFloat fragmentHeight = [self _lineHeightForNaturalHeight: _fontDefaultLineHeight];
     CGFloat wantedHeight = MAX(proposedRect.size.height, fragmentHeight);
     _scanRect.size.height = wantedHeight;
 
@@ -417,12 +479,8 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
             CGRect bounds;
             if (NSTextAttachmentLayoutBounds(attachment, cell, _attributes, glyphIndex, &bounds)) {
                 size = NSMakeSize(bounds.size.width, bounds.size.height);
-                // Room above and below the baseline, for the attachment and the font.
-                fragmentHeight = MAX(_fontAscender, ceil(CGRectGetMaxY(bounds))) +
-                        MAX(ceil(-[_font descender]), ceil(-bounds.origin.y));
             } else {
                 size = [cell cellSize];
-                fragmentHeight = size.height;
             }
 
             [self setAttachmentSize: size forGlyphRange: NSMakeRange(glyphIndex, 1)];
@@ -581,6 +639,9 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
                                         break;
                                     }
                                 } while ([_glyphRangesInLine count]);
+                                _maxAscender = _maxDescender = 0;
+                                for (NSInteger i = 0; i < [_glyphRangesInLine count]; i++)
+                                    [self _addHeightOfGlyphs: [_glyphRangesInLine rangeAtIndex: i]];
                                 _scanRect = _wordWrapScanRect;
                                 fragmentRange = _wordWrapRange;
                                 fragmentWidth = _wordWrapWidth;
@@ -730,7 +791,10 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
                 // Break because of full justification
             }
         }
-        CGFloat height = MAX(_scanRect.size.height, fragmentHeight);
+        [self _addHeightOfGlyphs: fragmentRange];
+        // A line of nothing but an attachment without a size still is a line.
+        CGFloat naturalHeight = _maxAscender + _maxDescender;
+        CGFloat height = _lineHeight = [self _lineHeightForNaturalHeight: naturalHeight > 0 ? naturalHeight : _fontDefaultLineHeight];
         if (_scanRect.size.height != height) {
 #if DEBUG_GETLINEFRAGMENTRECT
             NSLog(@"_scanRect height changed");
@@ -753,7 +817,6 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
             NSLog(@"setting the fragment");
 #endif
             [_glyphRangesInLine addRange: fragmentRange];
-            _maxAscender = MAX(_maxAscender, _fontAscender);
             [UIF_EXTRA_NSTypesetter(self)->_layoutManager setTextContainer: _container
                                forGlyphRange: fragmentRange];
             fragmentRect = _scanRect;
@@ -770,6 +833,9 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
             // Can't fit any more text
             return;
         }
+    } else if ([_glyphRangesInLine count] > 0) {
+        // The whole fragment goes to the next line: this one stays as high as it was.
+        _scanRect.size.height = proposedRect.size.height;
     }
 
     CGFloat finalY = _scanRect.origin.y;
@@ -993,7 +1059,9 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
             backRect.origin.y = finalY;
             backRect.size.height = totalH;
             location.x += dx;
-            location.y = usedY + _maxAscender;
+            CGFloat above, below;
+            // Room that the paragraph style adds or takes is above the glyphs.
+            location.y = usedY + _lineHeight - _maxDescender - [self _raiseOfGlyphs: range above: &above below: &below];
             // The line fragment padding is part of the line: the used rect
             // covers it on both ends of the line, around the glyphs. The
             // fragment rect itself is widened below, once its final extent
@@ -1099,7 +1167,7 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
         _scanRect.origin.y = finalY + totalH;
         _scanRect.size.width = 1e7; // That's what Cocoa is sending
         _scanRect.size.height = 0;
-        _maxAscender = 0;
+        _maxAscender = _maxDescender = 0;
 #if DEBUG_GETLINEFRAGMENTRECT
         NSLog(@"advanced to next line, set _scanRect to: %@",
               NSStringFromRect(_scanRect));
@@ -1301,7 +1369,7 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
     }
     _scanRect.size.width = 1e7; // That's what Cocoa is sending
     _scanRect.size.height = 0;
-    _maxAscender = 0;
+    _maxAscender = _maxDescender = 0;
     _wordWrapWidth = 0;
     NSUInteger lines = 0;
     while (_nextGlyphLocation < _numberOfGlyphs) {
@@ -1368,16 +1436,7 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
             NSRect remainingRect; // Ignored for now
             _scanRect.size.height =
                     MAX(_scanRect.size.height, _fontDefaultLineHeight);
-            if (UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle) {
-                if (UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle.maximumLineHeight != 0) {
-                    _scanRect.size.height =
-                            MIN(_scanRect.size.height,
-                                UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle.maximumLineHeight);
-                }
-                _scanRect.size.height =
-                        MAX(_scanRect.size.height,
-                            UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle.minimumLineHeight);
-            }
+            _scanRect.size.height = [self _lineHeightForNaturalHeight: _scanRect.size.height];
             NSUInteger extraCharIndex = [UIF_EXTRA_NSTypesetter(self)->_string length];
             NSWritingDirection dir = resolvedWritingDirection(UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle,
                                                               _currentParagraphBidiLevel);
