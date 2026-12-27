@@ -177,6 +177,39 @@ static bool contains_wide_gamut(xmlNodePtr root)
     return wide;
 }
 
+/*
+ * The time that librsvg needs for characters without an element between them
+ * grows with the square of their number, so a longer text could block the
+ * program. The limit is a choice of Darling, macOS draws much longer texts.
+ * 2048 bytes take up to about 0.3 s, and some seconds with a few characters
+ * that have very many edges.
+ */
+enum { MAX_TEXT_RUN = 2048 };
+
+static bool has_long_text(xmlNodePtr node, bool in_text, size_t *run)
+{
+    for (; node; node = node->next) {
+        if (node->type == XML_TEXT_NODE || node->type == XML_CDATA_SECTION_NODE) {
+            *run += xmlStrlen(node->content);
+            if (in_text && *run > MAX_TEXT_RUN) {
+                return true;
+            }
+        } else if (node->type == XML_ENTITY_REF_NODE) {
+            xmlEntityPtr entity = xmlGetDocEntity(node->doc, node->name);
+            if (entity && has_long_text(entity->children, in_text, run)) {
+                return true;
+            }
+        } else if (node->type == XML_ELEMENT_NODE) {
+            *run = 0;
+            if (has_long_text(node->children, in_text || xmlStrEqual(node->name, BAD_CAST "text"), run)) {
+                return true;
+            }
+            *run = 0;
+        }
+    }
+    return false;
+}
+
 static double points(RsvgLength length, double reference)
 {
     switch (length.unit) {
@@ -226,7 +259,8 @@ DarlingSVGRenderer *darling_svg_create(const uint8_t *bytes, uint32_t length)
     xmlDocPtr xml = xmlReadMemory((const char *)bytes, (int)length, NULL, NULL,
         XML_PARSE_NONET | XML_PARSE_NOERROR | XML_PARSE_NOWARNING);
     xmlNodePtr root = xml ? xmlDocGetRootElement(xml) : NULL;
-    if (!root || !xmlStrEqual(root->name, BAD_CAST "svg")) {
+    size_t run = 0;
+    if (!root || !xmlStrEqual(root->name, BAD_CAST "svg") || has_long_text(root, false, &run)) {
         xmlFreeDoc(xml);
         return NULL;
     }
