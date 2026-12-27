@@ -224,8 +224,8 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_max_block);
 CFM_TOOLBOX_ROUTINE(cfm_tb_max_mem);
 CFM_TOOLBOX_ROUTINE(cfm_tb_purge_space);
 CFM_TOOLBOX_ROUTINE(cfm_tb_compact_mem);
-/* The preferred partition of the program's 'SIZE' resource, when it is larger than Carbon's figures (cfm_classic_calls.c) */
-void cfm_tb_set_partition(uint32_t bytes);
+/* The preferred partition of the program's 'SIZE' resource and the Memory Manager's count of allocated bytes (cfm_classic_calls.c) */
+void cfm_tb_set_partition(uint32_t bytes, long (*in_use)(void));
 CFM_TOOLBOX_ROUTINE(cfm_tb_fs_open);
 CFM_TOOLBOX_ROUTINE(cfm_tb_fs_delete);
 CFM_TOOLBOX_ROUTINE(cfm_tb_create);

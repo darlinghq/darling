@@ -49,7 +49,8 @@ static void set_partition(const struct cfm_fragment *f, const struct cfm_host *h
 	if (get != NULL && (size = get(0x53495A45 /* 'SIZE' */, -1)) != NULL && *size != NULL) {
 		const uint8_t *s = *size;
 
-		cfm_tb_set_partition((uint32_t)s[2] << 24 | (uint32_t)s[3] << 16 | (uint32_t)s[4] << 8 | s[5]);
+		cfm_tb_set_partition((uint32_t)s[2] << 24 | (uint32_t)s[3] << 16 | (uint32_t)s[4] << 8 | s[5],
+			(long (*)(void))host->find_routine(host->ctx, "_MemoryBytesInUse"));
 	}
 }
 

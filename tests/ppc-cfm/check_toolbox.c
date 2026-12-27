@@ -1088,7 +1088,15 @@ static void test_table(void)
 }
 
 /* cfm_toolbox_carbon_names is what a host binds at start (cfm_native.c): it is exactly the names that the routines ask Carbon for */
-/* A classic program's heap is its partition: the free memory reports are never less than the preferred size of its 'SIZE' resource */
+/* A classic program's heap is its partition: the free memory reports start at the preferred size of its 'SIZE' resource and fall
+   with what is allocated */
+static long fake_allocated;
+
+static long fake_bytes_in_use(void)
+{
+	return fake_allocated;
+}
+
 static void test_partition_reports(void)
 {
 	enum { TOTAL = GUEST_BASE + 0x100, CONTIG = GUEST_BASE + 0x104, MIB = 1024 * 1024 };
@@ -1101,7 +1109,8 @@ static void test_partition_reports(void)
 	g.f.returns = 20 * MIB;  /* what Carbon's Memory Manager reports */
 	for (i = 0; i < 3; i++)
 		CHECK(names[i], call(&g, names[i], 0, 0, 0, 0, &result) == NULL && result == 20 * MIB);
-	cfm_tb_set_partition(100 * MIB);
+	fake_allocated = 3 * MIB;  /* in use at launch: not the program's */
+	cfm_tb_set_partition(100 * MIB, fake_bytes_in_use);
 	for (i = 0; i < 3; i++)
 		CHECK(names[i], call(&g, names[i], 0, 0, 0, 0, &result) == NULL && result == 100 * MIB);
 	put32(fake_guest(&g.f, TOTAL, 4), 20 * MIB);
@@ -1111,9 +1120,21 @@ static void test_partition_reports(void)
 	CHECK("CompactMem gives what is asked for", call(&g, "CompactMem", 64 * MIB, 0, 0, 0, &result) == NULL && result == 64 * MIB);
 	CHECK("CompactMem gives no more than the partition", call(&g, "CompactMem", 200 * MIB, 0, 0, 0, &result) == NULL
 		&& result == 100 * MIB);
-	cfm_tb_set_partition(8 * MIB);
-	CHECK("a smaller partition changes nothing", call(&g, "FreeMem", 0, 0, 0, 0, &result) == NULL && result == 20 * MIB);
-	cfm_tb_set_partition(0);
+	fake_allocated += 30 * MIB;
+	for (i = 0; i < 3; i++)
+		CHECK(names[i], call(&g, names[i], 0, 0, 0, 0, &result) == NULL && result == 70 * MIB);
+	CHECK("CompactMem counts the allocations", call(&g, "CompactMem", 80 * MIB, 0, 0, 0, &result) == NULL && result == 70 * MIB);
+	fake_allocated += 100 * MIB;
+	CHECK("a full partition has nothing free", call(&g, "FreeMem", 0, 0, 0, 0, &result) == NULL && result == 0);
+	fake_allocated = 0;
+	CHECK("disposing of launch blocks adds nothing", call(&g, "FreeMem", 0, 0, 0, 0, &result) == NULL && result == 100 * MIB);
+	cfm_tb_set_partition(8 * MIB, fake_bytes_in_use);
+	CHECK("a smaller partition leaves Carbon's figure", call(&g, "FreeMem", 0, 0, 0, 0, &result) == NULL && result == 20 * MIB);
+	fake_allocated = 5 * MIB;
+	CHECK("which falls with the allocations too", call(&g, "FreeMem", 0, 0, 0, 0, &result) == NULL && result == 15 * MIB);
+	cfm_tb_set_partition(0, fake_bytes_in_use);
+	fake_allocated += 5 * MIB;
+	CHECK("without a partition Carbon's figure stays", call(&g, "FreeMem", 0, 0, 0, 0, &result) == NULL && result == 20 * MIB);
 }
 
 static void test_carbon_names(void)
