@@ -1,0 +1,388 @@
+### undefined_variable_in_a_source_list
+@file CMakeLists.txt
+set(s a.c ${EXTRA} b.c)
+add_library(x SHARED ${s})
+@fail CMake warned about the library's own files
+### undefined_variable_in_the_target_call
+@file CMakeLists.txt
+add_library(x SHARED a.c ${MORE_SRCS})
+@fail CMake warned about the library's own files
+### if_expanded_variable
+@file CMakeLists.txt
+set(s a.c)
+if(${WANT_B})
+ list(APPEND s b.c)
+endif()
+add_library(x SHARED ${s})
+@fail CMake warned about the library's own files
+### if_quoted_variable
+@file CMakeLists.txt
+set(s a.c)
+if("${MODE}" STREQUAL "full")
+ list(APPEND s b.c)
+endif()
+add_library(x SHARED ${s})
+@fail CMake warned about the library's own files
+### if_defined_operand
+@file CMakeLists.txt
+set(s a.c)
+if(DEFINED WANT_B)
+ list(APPEND s b.c)
+endif()
+add_library(x SHARED ${s})
+@fail a condition names a variable nothing sets
+### if_target_operand
+@file CMakeLists.txt
+set(s a.c)
+if(TARGET Other)
+ list(APPEND s b.c)
+endif()
+add_library(x SHARED ${s})
+@fail tests a target the library has not created
+### if_command_operand
+@file CMakeLists.txt
+set(s a.c)
+if(COMMAND add_more)
+ list(APPEND s b.c)
+endif()
+add_library(x SHARED ${s})
+@fail a condition names a variable nothing sets
+### if_exists_cmake_source_dir
+@file CMakeLists.txt
+set(s a.c)
+if(EXISTS ${CMAKE_SOURCE_DIR}/src/external/foo)
+ list(APPEND s b.c)
+endif()
+add_library(x SHARED ${s})
+@fail CMAKE_SOURCE_DIR
+### unknown_command_creating_another_target
+@file CMakeLists.txt
+add_darling_nothing(y a.c)
+add_library(x SHARED b.c)
+@fail Unknown CMake command
+### builtin_cannot_be_stubbed
+@file CMakeLists.txt
+set(s a.c)
+list(APPEND s b.c)
+add_library(x SHARED ${s})
+@cfg stub = list
+@fail unknown key
+### recorder_list_is_not_extensible
+@file CMakeLists.txt
+add_library(x SHARED a.c)
+@cfg record = list
+@fail unknown key
+### subdirectory_key_is_gone
+@file CMakeLists.txt
+add_library(x SHARED a.c)
+@cfg subdirectory = sub : a daemon
+@fail unknown key
+### set_target_properties_replaces_the_sources
+@file CMakeLists.txt
+add_library(x SHARED a.c)
+set_target_properties(x PROPERTIES SOURCES b.c)
+@expect b.c
+### set_property_appends_sources
+@file CMakeLists.txt
+add_library(x SHARED a.c)
+set_property(TARGET x APPEND PROPERTY SOURCES b.c)
+@expect a.c b.c
+### set_property_other_is_fine
+@file CMakeLists.txt
+add_library(x SHARED a.c)
+set_property(TARGET x APPEND_STRING PROPERTY LINK_FLAGS " -v")
+@expect a.c
+### object_library_objects_are_expanded
+@file CMakeLists.txt
+add_library(objs OBJECT b.c)
+add_library(x SHARED a.c $<TARGET_OBJECTS:objs>)
+@nogt a plain configure keeps $<TARGET_OBJECTS:objs> as it is; capture expands it through objs
+@expect a.c b.c
+### alias_target
+@file CMakeLists.txt
+add_library(x ALIAS b)
+@fail ALIAS
+### imported_target
+@file CMakeLists.txt
+add_library(x SHARED IMPORTED)
+@fail did not create
+### target_sources_public_scope
+@file CMakeLists.txt
+add_library(x SHARED a.c)
+target_sources(x PUBLIC b.c)
+@cfg target = x
+@expect a.c b.c
+### target_created_twice
+@file CMakeLists.txt
+add_library(x SHARED a.c)
+add_library(x SHARED b.c)
+@fail cannot create target
+### allow_with_found_flag_unlisted
+@file CMakeLists.txt
+set(s a.c)
+find_package(Foo)
+if(Foo_FOUND)
+ list(APPEND s b.c)
+endif()
+add_library(x SHARED ${s})
+@cfg allow = find_package(Foo) : link flags only
+@fail a condition names a variable nothing sets
+### allow_with_found_flag_off
+@file CMakeLists.txt
+set(s a.c)
+find_package(Foo)
+if(Foo_FOUND)
+ list(APPEND s b.c)
+endif()
+add_library(x SHARED ${s})
+@cfg allow = find_package(Foo) : link flags only
+@cfg off = Foo_FOUND : Foo is not part of this build
+@expect a.c
+### allow_result_variable_in_the_list
+@file CMakeLists.txt
+find_package(Foo)
+add_library(x SHARED a.c ${Foo_SOURCES})
+@cfg allow = find_package(Foo) : link flags only
+@fail CMake warned about the library's own files
+### off_needs_a_reason
+@file CMakeLists.txt
+if(FEATURE)
+endif()
+add_library(x SHARED a.c)
+@cfg off = FEATURE
+@fail has no reason
+### allow_needs_a_reason
+@file CMakeLists.txt
+find_package(Foo)
+add_library(x SHARED a.c)
+@cfg allow = find_package(Foo)
+@fail allow =
+### cfg_set_value_is_not_code
+@file CMakeLists.txt
+add_library(x SHARED a.c ${V})
+@cfg set = 'V=b"c${Z}d' : set by the case
+@expect a.c b"c${Z}d
+### keyword_value_is_not_a_source
+@file CMakeLists.txt
+add_framework(x FAT SOURCES a.c VERSION A DEPENDENCIES objc)
+@cfg target = x_A
+@expect a.c
+### return_after_the_first_call
+@file CMakeLists.txt
+add_library(x SHARED a.c)
+return()
+target_sources(x PRIVATE b.c)
+@expect a.c
+### cmake_source_dir_is_the_throwaway_project
+@file CMakeLists.txt
+add_library(x SHARED ${CMAKE_SOURCE_DIR}/a.c)
+@fail throwaway
+### cmake_binary_dir_is_not_a_place
+@file CMakeLists.txt
+add_library(x SHARED ${CMAKE_BINARY_DIR}/gen.c)
+@fail generated in the build
+### cmake_current_source_dir_is_the_library
+@file CMakeLists.txt
+add_library(x SHARED ${CMAKE_CURRENT_SOURCE_DIR}/a.c)
+@expect a.c
+### relative_include
+@file CMakeLists.txt
+include(more.cmake)
+add_library(x SHARED ${more})
+@file more.cmake
+set(more a.c)
+@expect a.c
+### defined_env_is_refused
+@file CMakeLists.txt
+if(DEFINED ENV{HOME})
+ add_library(x SHARED a.c)
+else()
+ add_library(x SHARED b.c)
+endif()
+@fail a condition names a variable nothing sets
+### defined_env_declared
+@file CMakeLists.txt
+if(DEFINED ENV{HOME})
+ add_library(x SHARED a.c)
+else()
+ add_library(x SHARED b.c)
+endif()
+@cfg off = ENV{HOME} : real build: set by the shell; the capture runs with an empty environment
+@expect b.c
+### defined_cache_is_refused
+@file CMakeLists.txt
+if(DEFINED CACHE{WANT})
+ add_library(x SHARED a.c)
+else()
+ add_library(x SHARED b.c)
+endif()
+@fail a condition names a variable nothing sets
+### empty_cfg_value_cannot_make_a_path
+@file CMakeLists.txt
+add_library(x SHARED ${V}/a.c)
+@cfg set = V= : real build: a path the capture does not know
+@fail TP-UNSET-V
+### empty_cfg_value_unused_in_sources
+@file CMakeLists.txt
+set(w "${V} -flag")
+add_library(x SHARED a.c)
+@cfg set = V= : real build: a flag the capture does not know
+@expect a.c
+### option_keyword_ends_the_source_list
+@file CMakeLists.txt
+add_framework(x SOURCES a.c CURRENT_VERSION b.c VERSION A)
+@cfg target = x
+@expect a.c
+### positional_sources_after_a_library_type
+@file CMakeLists.txt
+add_library(x SHARED a.c b.c)
+@expect a.c b.c
+### set_needs_a_reason
+@file CMakeLists.txt
+add_library(x SHARED a.c)
+@cfg set = FEATURE=1
+@fail has no reason
+### set_value_with_an_open_quote
+@file CMakeLists.txt
+add_library(x SHARED a.c)
+@cfg set = 'FEATURE=1 : reason
+@fail No closing quotation
+### set_entry_without_a_value_sign
+@file CMakeLists.txt
+add_library(x SHARED a.c)
+@cfg set = FEATURE : reason
+@fail every entry is NAME=VALUE
+### sentinel_in_the_middle_of_a_path
+@file CMakeLists.txt
+add_library(x SHARED a/${V}/b.c)
+@cfg set = V= : real build: a directory the capture does not know
+@fail TP-UNSET-V
+### system_processor_is_aarch64
+@file CMakeLists.txt
+set(s a.c)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "arm|aarch64")
+ list(APPEND s arm.c)
+endif()
+add_library(x SHARED ${s})
+@nogt a plain configure takes the processor from this Mac
+@expect a.c arm.c
+### host_processor_is_fixed
+@file CMakeLists.txt
+add_library(x SHARED a.c ${CMAKE_HOST_SYSTEM_PROCESSOR}.c)
+@nogt a plain configure takes the processor from this Mac
+@expect a.c aarch64.c
+### host_processor_test_is_fixed
+@file CMakeLists.txt
+set(s a.c)
+if(CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL "arm64" OR CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL "x86_64")
+ list(APPEND s mac.c)
+endif()
+add_library(x SHARED ${s})
+@nogt a plain configure takes the processor from this Mac
+@expect a.c
+### host_system_is_linux
+@file CMakeLists.txt
+add_library(x SHARED a.c ${CMAKE_HOST_SYSTEM_NAME}.c)
+@nogt a plain configure takes the system from this Mac
+@expect a.c Linux.c
+### compiler_id_is_not_defined
+@file CMakeLists.txt
+set(s a.c)
+if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
+ list(APPEND s b.c)
+endif()
+add_library(x SHARED ${s})
+@fail a condition names a variable nothing sets
+### compiler_id_declared_off
+@file CMakeLists.txt
+set(s a.c)
+if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
+ list(APPEND s b.c)
+endif()
+add_library(x SHARED ${s})
+@cfg off = CMAKE_C_COMPILER_ID : real build: Clang; the capture runs no compiler, so the cfg decides
+@expect a.c
+### empty_platform_variable_is_not_a_value
+@file CMakeLists.txt
+set(s a.c)
+if(CMAKE_HOST_SYSTEM_VERSION)
+ list(APPEND s b.c)
+endif()
+add_library(x SHARED ${s})
+@fail a condition names a variable nothing sets
+### host_system_information_is_refused
+@file CMakeLists.txt
+cmake_host_system_information(RESULT n QUERY NUMBER_OF_LOGICAL_CORES)
+add_library(x SHARED a.c b${n}.c)
+@fail cmake_host_system_information() reads or runs something on this host
+### cmake_version_in_a_source
+@file CMakeLists.txt
+add_library(x SHARED a.c v${CMAKE_VERSION}.c)
+@fail contains CMAKE_ROOT or CMAKE_VERSION
+### cmake_root_in_a_source
+@file CMakeLists.txt
+add_library(x SHARED a.c ${CMAKE_ROOT}/b.c)
+@fail contains CMAKE_ROOT or CMAKE_VERSION
+### right_operand_variable_of_streql
+@file CMakeLists.txt
+set(A x)
+if(A STREQUAL WANTED_MODE)
+ add_library(x SHARED a.c)
+else()
+ add_library(x SHARED b.c)
+endif()
+@fail a condition names a variable nothing sets
+### right_operand_variable_of_equal
+@file CMakeLists.txt
+if(8 EQUAL PTR_SIZE)
+ add_library(x SHARED a.c)
+else()
+ add_library(x SHARED b.c)
+endif()
+@fail a condition names a variable nothing sets
+### right_operand_variable_of_version_less
+@file CMakeLists.txt
+if(1.0 VERSION_LESS MIN_VERSION)
+ add_library(x SHARED a.c)
+else()
+ add_library(x SHARED b.c)
+endif()
+@fail a condition names a variable nothing sets
+### right_operand_declared_in_the_cfg
+@file CMakeLists.txt
+set(A x)
+if(A STREQUAL WANTED_MODE)
+ add_library(x SHARED a.c)
+else()
+ add_library(x SHARED b.c)
+endif()
+@cfg set = WANTED_MODE=y : real build: the mode the cfg pins
+@nogt a plain configure has no cfg
+@expect b.c
+### right_operand_quoted_literal
+@file CMakeLists.txt
+set(A arm64)
+if(A STREQUAL "arm64")
+ add_library(x SHARED a.c)
+else()
+ add_library(x SHARED b.c)
+endif()
+@expect a.c
+### right_operand_quoted_name_is_a_literal
+@file CMakeLists.txt
+set(A x)
+if(A STREQUAL "WANTED_MODE")
+ add_library(x SHARED a.c)
+else()
+ add_library(x SHARED b.c)
+endif()
+@expect b.c
+### right_operand_of_matches_is_a_pattern
+@file CMakeLists.txt
+set(A arm64)
+if(A MATCHES arm)
+ add_library(x SHARED a.c)
+else()
+ add_library(x SHARED b.c)
+endif()
+@expect a.c
