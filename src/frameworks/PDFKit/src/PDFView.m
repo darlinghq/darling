@@ -595,8 +595,10 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
     BOOL selChanged = (oldSel != nil);
     [self _darlingHoldingNotes:^{
         [self _darlingForgetShownPage];
-        if (_darlingState != NULL)
+        if (_darlingState != NULL) {
             _darlingState->shownScale = 0;
+            _darlingState->anchored = NO;
+        }
         _currentSelection = nil;
         [oldDoc release];
         [oldPage release];
@@ -667,6 +669,11 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
 {
     [_currentPage release];
     _currentPage = ([_document pageCount] > 0) ? [[_document pageAtIndex:0] retain] : nil;
+    if (_darlingState != NULL) {
+        _darlingState->anchored = NO;
+        [_darlingState->highlighted release];
+        _darlingState->highlighted = nil;
+    }
     [_currentSelection release];
     _currentSelection = nil;
     [self _darlingHoldingNotes:^{

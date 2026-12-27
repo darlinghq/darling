@@ -1,0 +1,308 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Darling Developers
+// Selecting with the mouse: a click and drag, a word with two clicks, a line with three, and shift
+// to extend. Each point stands for a caret beside the character nearest to it; the rectangle of two
+// points would hold no character on a straight drag.
+// Test: tests/src/pdfkit_view_selection.m
+
+#import <PDFKit/PDFDocument.h>
+#import <PDFKit/PDFPage.h>
+#import <PDFKit/PDFSelection.h>
+#import "PDFPageInternal.h"
+#import "PDFPageText.h"
+#import "PDFSelectionInternal.h"
+#import "PDFViewInternal.h"
+#import <AppKit/NSClipView.h>
+#import <AppKit/NSEvent.h>
+#include <math.h>
+
+static BOOL comesBefore(DarlingPDFPosition a, DarlingPDFPosition b)
+{
+    return a.page != b.page ? a.page < b.page : a.caret < b.caret;
+}
+
+static BOOL samePosition(DarlingPDFPosition a, DarlingPDFPosition b)
+{
+    return a.page == b.page && a.caret == b.caret;
+}
+
+static BOOL hasBox(PDFPageText *text, NSUInteger index)
+{
+    return [[text string] characterAtIndex:index] != '\n' && !CGRectIsEmpty([text boundsAtIndex:index]);
+}
+
+static CGFloat distanceTo(CGRect box, CGPoint point)
+{
+    return hypot(fmax(0, fmax(CGRectGetMinX(box) - point.x, point.x - CGRectGetMaxX(box))),
+                 fmax(0, fmax(CGRectGetMinY(box) - point.y, point.y - CGRectGetMaxY(box))));
+}
+
+typedef struct {
+    CGRect first, last, bounds;
+    NSUInteger end; // the index of its line feed, or the length of the text
+} Line;
+
+// The line of the text that starts at an index. NO when none of its characters has a box.
+static BOOL lineAt(PDFPageText *text, NSUInteger start, Line *line)
+{
+    NSString *string = [text string];
+    BOOL found = NO;
+    NSUInteger i = start;
+    for (; i < [string length] && [string characterAtIndex:i] != '\n'; i++) {
+        if (!hasBox(text, i))
+            continue;
+        line->last = [text boundsAtIndex:i];
+        if (!found)
+            line->first = line->bounds = line->last;
+        line->bounds = CGRectUnion(line->bounds, line->last);
+        found = YES;
+    }
+    line->end = i;
+    return found;
+}
+
+// The character of a line whose box is nearest to a point, of several boxes that hold it the one with
+// the nearest middle. With level, only a box that is level with the point where the text runs that way.
+static NSUInteger nearestInLine(PDFPageText *text, NSUInteger start, NSUInteger end, CGPoint point, BOOL level,
+    BOOL upright, CGFloat *least, CGFloat *leastToMiddle)
+{
+    NSUInteger nearest = NSNotFound;
+    for (NSUInteger i = start; i < end; i++) {
+        if (!hasBox(text, i))
+            continue;
+        CGRect box = [text boundsAtIndex:i];
+        if (level && (upright ? point.x < CGRectGetMinX(box) || point.x > CGRectGetMaxX(box)
+                              : point.y < CGRectGetMinY(box) || point.y > CGRectGetMaxY(box)))
+            continue;
+        CGFloat away = distanceTo(box, point);
+        CGFloat toMiddle = hypot(point.x - CGRectGetMidX(box), point.y - CGRectGetMidY(box));
+        if (away < *least || (away == *least && toMiddle < *leastToMiddle)) {
+            nearest = i;
+            *least = away;
+            *leastToMiddle = toMiddle;
+        }
+    }
+    return nearest;
+}
+
+// The number of characters before the caret a point of the page stands for: beside the character box
+// nearest to it, after that one when past its middle in the way its line runs. A line level with the
+// point goes before a nearer one that it lies above or below of, so that a short line can be selected
+// from beyond its end, but not from another column.
+static NSUInteger caretAtPoint(PDFPage *page, CGPoint point)
+{
+    PDFPageText *text = [page _pageText];
+    NSUInteger length = [[text string] length], nearest = NSNotFound;
+    CGFloat least = INFINITY, toMiddle = INFINITY;
+    Line line, other;
+    for (NSUInteger start = 0; start < length; start = other.end + 1) {
+        if (!lineAt(text, start, &other))
+            continue;
+        NSUInteger found = nearestInLine(text, start, other.end, point, NO, NO, &least, &toMiddle);
+        if (found != NSNotFound) {
+            nearest = found;
+            line = other;
+        }
+    }
+    if (nearest == NSNotFound)
+        return 0;
+
+    // left to right for a character alone
+    CGFloat dx = CGRectGetMidX(line.last) - CGRectGetMidX(line.first);
+    CGFloat dy = CGRectGetMidY(line.last) - CGRectGetMidY(line.first);
+    BOOL upright = fabs(dy) > fabs(dx);
+    CGRect along = line.bounds;
+    least = toMiddle = INFINITY;
+    for (NSUInteger start = 0; start < length; start = other.end + 1) {
+        if (!lineAt(text, start, &other))
+            continue;
+        if (upright ? CGRectGetMinY(other.bounds) >= CGRectGetMaxY(along) ||
+                          CGRectGetMaxY(other.bounds) <= CGRectGetMinY(along)
+                    : CGRectGetMinX(other.bounds) >= CGRectGetMaxX(along) ||
+                          CGRectGetMaxX(other.bounds) <= CGRectGetMinX(along))
+            continue;
+        NSUInteger found = nearestInLine(text, start, other.end, point, YES, upright, &least, &toMiddle);
+        if (found != NSNotFound) {
+            nearest = found;
+            line = other;
+        }
+    }
+
+    dx = CGRectGetMidX(line.last) - CGRectGetMidX(line.first);
+    dy = CGRectGetMidY(line.last) - CGRectGetMidY(line.first);
+    CGRect box = [text boundsAtIndex:nearest];
+    CGFloat past = fabs(dy) > fabs(dx) ? (point.y - CGRectGetMidY(box)) * copysign(1, dy)
+                                       : (point.x - CGRectGetMidX(box)) * copysign(1, dx);
+    if (past <= 0)
+        return nearest;
+    // the characters of a ligature share one box
+    do
+        nearest++;
+    while (nearest < line.end && CGRectEqualToRect([text boundsAtIndex:nearest], box));
+    return nearest;
+}
+
+@implementation PDFView (DarlingMouse)
+
+- (BOOL)acceptsFirstResponder
+{
+    return YES;
+}
+
+// The position nearest to a point of the view.
+- (DarlingPDFPosition)_darlingPositionAtPoint:(NSPoint)point
+{
+    PDFPage *page = [self pageForPoint:point nearest:YES];
+    if (page == nil)
+        return (DarlingPDFPosition){0, 0};
+    NSPoint inPage = [self convertPoint:point toPage:page];
+    return (DarlingPDFPosition){[[self document] indexForPage:page], caretAtPoint(page, NSPointToCGPoint(inPage))};
+}
+
+// Where the current selection starts and ends; NO without one in this document.
+- (BOOL)_darlingSelectionStart:(DarlingPDFPosition *)start end:(DarlingPDFPosition *)end
+{
+    PDFPage *first = nil, *last = nil;
+    NSUInteger from = 0, to = 0;
+    PDFSelection *selection = [self currentSelection];
+    if (![selection _getPage:&first location:&from atEnd:NO] || ![selection _getPage:&last location:&to atEnd:YES])
+        return NO;
+    *start = (DarlingPDFPosition){[[self document] indexForPage:first], from};
+    *end = (DarlingPDFPosition){[[self document] indexForPage:last], to};
+    return start->page != NSNotFound && end->page != NSNotFound;
+}
+
+// Selects from one position to the other, without line feeds and page ends at the edges.
+- (void)_darlingSelectFrom:(DarlingPDFPosition)start to:(DarlingPDFPosition)end
+{
+    PDFDocument *document = [self document];
+    while (comesBefore(start, end)) {
+        NSString *string = [[document pageAtIndex:start.page] string];
+        if (start.caret >= [string length])
+            start = (DarlingPDFPosition){start.page + 1, 0};
+        else if ([string characterAtIndex:start.caret] == '\n')
+            start.caret++;
+        else
+            break;
+    }
+    while (comesBefore(start, end)) {
+        if (end.caret == 0) {
+            end.page--;
+            end.caret = [[[document pageAtIndex:end.page] string] length];
+        } else if ([[[document pageAtIndex:end.page] string] characterAtIndex:end.caret - 1] == '\n') {
+            end.caret--;
+        } else {
+            break;
+        }
+    }
+    _darlingState->selectedStart = start;
+    _darlingState->selectedEnd = end;
+    PDFSelection *selection = nil;
+    if (comesBefore(start, end)) {
+        // not again while the pointer stays between the same characters
+        DarlingPDFPosition first, last;
+        if ([self _darlingSelectionStart:&first end:&last] && samePosition(first, start) && samePosition(last, end))
+            return;
+        selection = [document selectionFromPage:[document pageAtIndex:start.page] atCharacterIndex:start.caret
+                                         toPage:[document pageAtIndex:end.page] atCharacterIndex:end.caret - 1];
+    }
+    [self setCurrentSelection:selection];
+}
+
+// Selects the anchor and on to the position.
+- (void)_darlingExtendTo:(DarlingPDFPosition)position
+{
+    struct DarlingPDFViewState *state = _darlingState;
+    [self _darlingSelectFrom:comesBefore(position, state->anchorStart) ? position : state->anchorStart
+                          to:comesBefore(state->anchorEnd, position) ? position : state->anchorEnd];
+}
+
+- (void)mouseDown:(NSEvent *)event
+{
+    struct DarlingPDFViewState *state = _darlingState;
+    if (state == NULL || [self document] == nil) {
+        [super mouseDown:event];
+        return;
+    }
+    NSPoint point = [self convertPoint:[event locationInWindow] fromView:nil];
+    DarlingPDFPosition position = [self _darlingPositionAtPoint:point];
+    state->dragging = YES;
+    DarlingPDFPosition start, end;
+    if (([event modifierFlags] & NSShiftKeyMask) != 0) {
+        if ([self _darlingSelectionStart:&start end:&end]) {
+            // the anchor of the last click stays, unless the selection was set in another way since
+            if (!state->anchored || !samePosition(start, state->selectedStart) ||
+                !samePosition(end, state->selectedEnd)) {
+                state->anchorStart = state->selectedStart = start;
+                state->anchorEnd = state->selectedEnd = end;
+                state->anchored = YES;
+            }
+            [self _darlingExtendTo:position];
+            return;
+        }
+        // a click selects nothing, and shift with the next one selects from there
+        if (state->anchored && samePosition(state->selectedStart, state->selectedEnd)) {
+            [self _darlingExtendTo:position];
+            return;
+        }
+    }
+    start = end = position;
+    PDFPage *page = [event clickCount] > 1 ? [self pageForPoint:point nearest:NO] : nil;
+    if (page != nil) {
+        CGPoint inPage = NSPointToCGPoint([self convertPoint:point toPage:page]);
+        PDFSelection *unit = [event clickCount] == 2 ? [page selectionForWordAtPoint:inPage]
+                                                     : [page selectionForLineAtPoint:inPage];
+        if (unit != nil) {
+            NSRange range = [unit rangeAtIndex:0 onPage:page];
+            start.caret = range.location;
+            end.caret = NSMaxRange(range);
+        }
+    }
+    state->anchorStart = start;
+    state->anchorEnd = end;
+    state->anchored = YES;
+    [self _darlingSelectFrom:start to:end];
+}
+
+// Scrolls by as much as the point is outside the view. Only a drag event does: nothing goes on while
+// the pointer rests.
+- (void)_darlingScrollTowards:(NSPoint)point
+{
+    NSScrollView *scroll = _darlingState->scrollView;
+    NSRect bounds = [self bounds];
+    CGFloat x = point.x - fmin(fmax(point.x, NSMinX(bounds)), NSMaxX(bounds));
+    CGFloat y = point.y - fmin(fmax(point.y, NSMinY(bounds)), NSMaxY(bounds));
+    if ((x == 0 && y == 0) || [scroll superview] != self)
+        return;
+    NSClipView *clip = [scroll contentView];
+    NSPoint before = [clip bounds].origin;
+    CGFloat scale = [self scaleFactor];
+    NSPoint origin = [clip constrainScrollPoint:NSMakePoint(before.x + x / scale, before.y + y / scale)];
+    if (NSEqualPoints(origin, before))
+        return;
+    [clip setBoundsOrigin:origin];
+    [scroll reflectScrolledClipView:clip];
+    [self _darlingUserScrolled];
+}
+
+- (void)mouseDragged:(NSEvent *)event
+{
+    // also not after another document was set in the middle of a drag
+    if (_darlingState == NULL || !_darlingState->dragging || !_darlingState->anchored) {
+        [super mouseDragged:event];
+        return;
+    }
+    NSPoint point = [self convertPoint:[event locationInWindow] fromView:nil];
+    [self _darlingScrollTowards:point];
+    [self _darlingExtendTo:[self _darlingPositionAtPoint:point]];
+}
+
+- (void)mouseUp:(NSEvent *)event
+{
+    if (_darlingState == NULL || !_darlingState->dragging)
+        [super mouseUp:event];
+    else
+        _darlingState->dragging = NO;
+}
+
+@end
