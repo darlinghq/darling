@@ -3,6 +3,8 @@ project(AppSupportUI)
 set(DARLING_LIB_64BIT_ONLY TRUE)
 
 set(AppSupportUI_sources
+	src/NUIContainerBoxView.m
+	src/NUIContainerStackView.m
 	src/NUIContainerView.m
 )
 
@@ -13,6 +15,7 @@ add_framework(AppSupportUI
 
 	SOURCES
 		${AppSupportUI_sources}
+		src/NUICollectionViewContainerCell.m
 
 	DEPENDENCIES
 		system
