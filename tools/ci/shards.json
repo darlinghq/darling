@@ -200,6 +200,7 @@
   "pfw-AVFoundationCF": 0,
   "pfw-AccessibilitySharedUISupport": 1,
   "pfw-AccessibilitySupport": 1,
+  "pfw-AccountsDaemon": 0,
   "pfw-ActionKit": 1,
   "pfw-ActionKitUI": 1,
   "pfw-AdPlatforms": 3,

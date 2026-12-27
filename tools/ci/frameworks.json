@@ -211,6 +211,7 @@
   "pfw-AVFoundationCF": {"dirs": ["src/private-frameworks/AVFoundationCF"], "deps": ["fw-MediaToolbox", "gui-cluster"]},
   "pfw-AccessibilitySharedUISupport": {"dirs": ["src/private-frameworks/AccessibilitySharedUISupport"], "deps": []},
   "pfw-AccessibilitySupport": {"dirs": ["src/private-frameworks/AccessibilitySupport"], "deps": []},
+  "pfw-AccountsDaemon": {"dirs": ["src/private-frameworks/AccountsDaemon"], "deps": ["fw-Accounts"]},
   "pfw-AccountsUI": {"dirs": ["src/private-frameworks/AccountsUI"], "deps": ["gui-cluster"]},
   "pfw-AcousticMaterials": {"dirs": ["src/private-frameworks/AcousticMaterials"], "deps": []},
   "pfw-ActionKit": {"dirs": ["src/private-frameworks/ActionKit"], "deps": []},
