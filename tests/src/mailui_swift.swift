@@ -6,6 +6,7 @@
 
 import AppIntents
 import AppKit
+import EmailDaemon
 import Foundation
 import MailUI
 import MailUIShims
@@ -19,6 +20,8 @@ final class Item: MUIOpenMailboxQuicklyItem {
 }
 
 final class Delegate: NSObject, MUIOpenMailboxQuicklyDelegate {}
+
+final class Address: NSObject, ECEmailAddressConvertible {}
 
 final class Bar: BucketsViewControllerProtocol {}
 
@@ -117,6 +120,32 @@ struct Test {
 		heading.updateWithTitle(title: "B")
 		check(heading.subviews.count == 1 && (heading.subviews.first as? NSTextField)?.stringValue == "B", "heading")
 		check(SectionTitleSupplementaryView_macOS.reuseIdentifier.rawValue == SectionTitleSupplementaryView_macOS.reuseIdentifierString, "identifier")
+
+		let ada = IntentPerson(identifier: .unknown, name: .displayName("Ada"), handle: .init(emailAddress: "a@example.com"))
+		let phone = IntentPerson(handle: .init(phoneNumber: "123"))
+		check(ada.displayString == "Ada" && ada.rawEmailAddress == "a@example.com", "name and address of a person")
+		check(IntentPerson(handle: .init(emailAddress: "b@example.com")).displayString == "b@example.com", "a person without a name")
+		check(phone.rawEmailAddress == nil && [phone, ada].emailAddresses == ["a@example.com"], "only email addresses")
+		let nobody = Address().intentPerson
+		check(nobody.handle == nil && nobody.name == .unknown && nobody.identifier == .unknown, "an address that cannot be read")
+
+		let id = MailMessageEntityID(mailMessageID: "m1", uniqueIdentifier: "u1", fileProtectionType: .complete)
+		check(id.encodedID.mailMessageID == "m1" && id.encodedID.uniqueIdentifier == "u1", "parts of an identifier")
+		check("m2".mailMessageID == "m2" && "m2".uniqueIdentifier == "m2", "text that is no identifier")
+		let item = CSSearchableItem()
+		item.uniqueIdentifier = id.encodedID
+		check(item.mailMessageEntityID.mailMessageID == "m1" && String.encodeMessageID(using: item) == id.encodedID, "message of an item")
+		let other = CSSearchableItem()
+		other.uniqueIdentifier = "m3"
+		check(other.mailMessageEntityID.mailMessageID == "m3" && String.encodeMessageID(using: other).mailMessageID == "m3", "item with another identifier")
+		check(other.mailMessageEntityID.uniqueIdentifier == "" && other.mailMessageEntityID.protectionClass == .completeUntilFirstUserAuthentication, "what another identifier does not say")
+		check(item.senderIntentPerson == nil && (item.toIntentPersons + item.ccIntentPersons + item.bccIntentPersons).isEmpty, "no recipients")
+		check(CSSearchableItemAttributeSet().additionalRecipientEmailAddresses == nil
+			&& CSSearchableItemAttributeSet().hiddenAdditionalRecipientEmailAddresses == nil, "no more recipients")
+		var found = true
+		do { _ = try EMMessageRepository().message(forMailMessageEntityID: id) } catch { found = (error as? AppIntentError) != .noMessagesFound }
+		check(!found, "no message")
+		check((try? EMMessageRepository().messageObjectIDs(forMailMessageEntityIDs: [id]).isEmpty) == true, "no messages")
 
 		print(failures == 0 ? "PASS: mailui_swift" : "\(failures) checks failed")
 		exit(failures == 0 ? 0 : 1)
