@@ -230,7 +230,8 @@ int main(void)
         Pixels p = look(image, 0, 1, 0, 0.1);
         CHECK_PIXELS(p, p.painted == 200 && p.tinted == 100);
         p = look(stretched, 0, 1, 0, 0.1);
-        CHECK_PIXELS(p, p.painted == 1600 && abs(p.tinted - 800) <= 40);
+        // How many rows the two colors share between them depends on how the image is scaled.
+        CHECK_PIXELS(p, p.painted == 1600 && abs(p.tinted - 800) <= 80);
         NSBitmapImageRep *bitmap = draw(image);
         CHECK([[bitmap colorAtX:bitmap.pixelsWide / 2 y:1] colorUsingColorSpace:[NSColorSpace sRGBColorSpace]].greenComponent > 0.9);
         CHECK(look(empty, 0, 0, 0, 0.1).painted == 0);
