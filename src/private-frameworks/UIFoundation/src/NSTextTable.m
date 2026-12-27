@@ -22,7 +22,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 @implementation NSTextTable
 
-- (unsigned) numberOfColumns {
+- (NSUInteger) numberOfColumns {
     return UIF_EXTRA_NSTextTable(self)->_numberOfColumns;
 }
 
@@ -38,7 +38,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     return UIF_EXTRA_NSTextTable(self)->_layoutAlgorithm;
 }
 
-- (void) setNumberOfColumns: (unsigned) numberOfColumns {
+- (void) setNumberOfColumns: (NSUInteger) numberOfColumns {
     UIF_EXTRA_NSTextTable(self)->_numberOfColumns = numberOfColumns;
 }
 

@@ -23,10 +23,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 @implementation NSTextTableBlock
 
 - initWithTable: (NSTextTable *) table
-           startingRow: (int) startingRow
-               rowSpan: (int) rowSpan
-        startingColumn: (int) startingColumn
-            columnSpan: (int) columnSpan
+           startingRow: (NSInteger) startingRow
+               rowSpan: (NSInteger) rowSpan
+        startingColumn: (NSInteger) startingColumn
+            columnSpan: (NSInteger) columnSpan
 {
     UIF_EXTRA_NSTextTableBlock(self)->_table = table;
     UIF_EXTRA_NSTextTableBlock(self)->_startingRow = startingRow;
@@ -40,19 +40,19 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     return UIF_EXTRA_NSTextTableBlock(self)->_table;
 }
 
-- (int) startingRow {
+- (NSInteger) startingRow {
     return UIF_EXTRA_NSTextTableBlock(self)->_startingRow;
 }
 
-- (int) rowSpan {
+- (NSInteger) rowSpan {
     return UIF_EXTRA_NSTextTableBlock(self)->_rowSpan;
 }
 
-- (int) startingColumn {
+- (NSInteger) startingColumn {
     return UIF_EXTRA_NSTextTableBlock(self)->_startingColumn;
 }
 
-- (int) columnSpan {
+- (NSInteger) columnSpan {
     return UIF_EXTRA_NSTextTableBlock(self)->_columnSpan;
 }
 

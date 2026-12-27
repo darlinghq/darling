@@ -50,7 +50,7 @@ NSString *const NSTextListMarkerUppercaseRoman = @"{upper-roman}";
 
 // Item numbers in letters, as in CSS's lower-alpha counter style: a ... z,
 // aa ... az, ba ...
-static NSString *alphabeticMarker(int number, unichar first) {
+static NSString *alphabeticMarker(NSInteger number, unichar first) {
     unichar letters[16];
     int count = 0;
     while (number > 0 && count < 16) {
@@ -96,37 +96,37 @@ static void makeBullets(void) {
             nil];
 }
 
-static NSString *markerForKeyword(NSString *keyword, int number) {
+static NSString *markerForKeyword(NSString *keyword, NSInteger number) {
     static pthread_once_t once = PTHREAD_ONCE_INIT;
     pthread_once(&once, makeBullets);
     NSString *bullet = [bullets objectForKey: keyword];
     if (bullet)
         return bullet;
     if ([keyword isEqualToString:@"decimal"])
-        return [NSString stringWithFormat:@"%d", number];
+        return [NSString stringWithFormat:@"%ld", (long) number];
     if ([keyword isEqualToString:@"octal"])
-        return number >= 0 ? [NSString stringWithFormat:@"%o", number] : [NSString stringWithFormat:@"%d", number];
+        return number >= 0 ? [NSString stringWithFormat:@"%lo", (unsigned long) number] : [NSString stringWithFormat:@"%ld", (long) number];
     if ([keyword isEqualToString:@"lower-hexadecimal"])
-        return number >= 0 ? [NSString stringWithFormat:@"%x", number] : [NSString stringWithFormat:@"%d", number];
+        return number >= 0 ? [NSString stringWithFormat:@"%lx", (unsigned long) number] : [NSString stringWithFormat:@"%ld", (long) number];
     if ([keyword isEqualToString:@"upper-hexadecimal"])
-        return number >= 0 ? [NSString stringWithFormat:@"%X", number] : [NSString stringWithFormat:@"%d", number];
+        return number >= 0 ? [NSString stringWithFormat:@"%lX", (unsigned long) number] : [NSString stringWithFormat:@"%ld", (long) number];
 
     BOOL lowerLetters = [keyword isEqualToString:@"lower-alpha"] || [keyword isEqualToString:@"lower-latin"];
     BOOL upperLetters = [keyword isEqualToString:@"upper-alpha"] || [keyword isEqualToString:@"upper-latin"];
     if (lowerLetters || upperLetters)
-        return number >= 1 ? alphabeticMarker(number, lowerLetters ? 'a' : 'A') : [NSString stringWithFormat:@"%d", number];
+        return number >= 1 ? alphabeticMarker(number, lowerLetters ? 'a' : 'A') : [NSString stringWithFormat:@"%ld", (long) number];
 
     BOOL lowerRoman = [keyword isEqualToString:@"lower-roman"];
     if (lowerRoman || [keyword isEqualToString:@"upper-roman"])
-        return number >= 1 && number <= 3999 ? romanMarker(number, !lowerRoman) : [NSString stringWithFormat:@"%d", number];
+        return number >= 1 && number <= 3999 ? romanMarker((int) number, !lowerRoman) : [NSString stringWithFormat:@"%ld", (long) number];
     return nil;
 }
 
 @implementation NSTextList
 
-- initWithMarkerFormat: (NSString *) format options: (unsigned) options {
+- initWithMarkerFormat: (NSString *) format options: (NSUInteger) options {
     _markerFormat = [format copy];
-    _options = options;
+    _options = (unsigned) options;
     UIF_EXTRA_NSTextList(self)->_startingItemNumber = 1;
     return self;
 }
@@ -140,7 +140,7 @@ static NSString *markerForKeyword(NSString *keyword, int number) {
     return _markerFormat;
 }
 
-- (unsigned) listOptions {
+- (NSUInteger) listOptions {
     return _options;
 }
 
@@ -155,7 +155,7 @@ static NSString *markerForKeyword(NSString *keyword, int number) {
 // The marker format with each "{keyword}" in it replaced by the item's
 // marker; the rest of the format is kept as it is, as is a keyword that is
 // not a marker one.
-- (NSString *) markerForItemNumber: (int) index {
+- (NSString *) markerForItemNumber: (NSInteger) index {
     NSString *format = _markerFormat ?: @"";
     NSMutableString *result = [NSMutableString string];
     NSUInteger position = 0, length = [format length];
@@ -180,7 +180,7 @@ static NSString *markerForKeyword(NSString *keyword, int number) {
     return NO;
 }
 
-- initWithMarkerFormat: (NSString *) format options: (unsigned) options startingItemNumber: (NSInteger) number {
+- initWithMarkerFormat: (NSString *) format options: (NSUInteger) options startingItemNumber: (NSInteger) number {
     self = [self initWithMarkerFormat: format options: options];
     if (self != nil)
         [self setStartingItemNumber: number];
@@ -200,7 +200,7 @@ static NSString *markerForKeyword(NSString *keyword, int number) {
 // Darling's archive keys; reading a list that macOS archived is not supported yet.
 - initWithCoder: (NSCoder *) coder {
     return [self initWithMarkerFormat: [coder decodeObjectForKey: @"NSMarkerFormat"]
-                              options: (unsigned) [coder decodeIntegerForKey: @"NSOptions"]
+                              options: (NSUInteger) [coder decodeIntegerForKey: @"NSOptions"]
                    startingItemNumber: [coder containsValueForKey: @"NSStartingItemNumber"]
                                                ? [coder decodeIntegerForKey: @"NSStartingItemNumber"] : 1];
 }
