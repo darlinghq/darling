@@ -45,9 +45,16 @@ int main(void)
         CHECK(button.mapView == map);
     }
     [map release];
-    @autoreleasepool {
-        CHECK(button.mapView == nil);
+    // On macOS a released map view goes away only once the run loop has run, with or without a button.
+    BOOL gone = NO;
+    for (int i = 0; i < 50 && !gone; i++) {
+        @autoreleasepool {
+            gone = button.mapView == nil;
+            if (!gone)
+                [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+        }
     }
+    CHECK(gone);
     [button release];
     puts(failures ? "FAILED" : "PASS");
     return failures != 0;
