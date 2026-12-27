@@ -30,6 +30,26 @@
 #error "mailkit.m must be compiled with MRC (-fno-objc-arc)"
 #endif
 
+// The two documented requests answer their completion handler once, with an error, and not before they return.
+static int check_reload_handlers(void)
+{
+	dispatch_semaphore_t done = dispatch_semaphore_create(0);
+	__block int failed = 0;
+	__block int calls = 0;
+	void (^handler)(NSError *) = ^(NSError *error) {
+		++calls;
+		if (![[error domain] isEqualToString: NSCocoaErrorDomain] || [error code] != NSFeatureUnsupportedError)
+			failed = 1;
+		dispatch_semaphore_signal(done);
+	};
+	[MEExtensionManager reloadContentBlockerWithIdentifier: @"org.example.blocker" completionHandler: handler];
+	if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC))) return 1;
+	[MEExtensionManager reloadVisibleMessagesWithCompletionHandler: handler];
+	if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC))) return 1;
+	dispatch_release(done);
+	return failed || calls != 2;
+}
+
 static const char *const kInstallName = "/System/Library/Frameworks/MailKit.framework/Versions/A/MailKit";
 static const char *const kTail = "/MailKit.framework/Versions/A/MailKit"; /* also when loaded from another folder */
 static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 / 1.0.0 */
@@ -383,6 +403,7 @@ int main(void)
 		if (classes != kClassCount) { fprintf(stderr, "FAIL class table\n"); ++f; }
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL mailkit_test: %d\n", f); return 1; }
+		if (check_reload_handlers()) { fprintf(stderr, "FAIL completion handlers\n"); return 1; }
 		printf("PASS: mailkit_test\n");
 		return 0;
 	}

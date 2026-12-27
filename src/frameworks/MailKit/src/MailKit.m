@@ -62,6 +62,29 @@ MAILKIT_FWD_CLASS(MEDecodedMessageBanner)
 MAILKIT_FWD_CLASS(MEEmailAddress)
 MAILKIT_FWD_CLASS(MEEncodedOutgoingMessage)
 MAILKIT_FWD_CLASS(MEExtensionManager)
+
+/* Darling has no Mail extensions, so neither request can be carried out. The handler is still answered,
+   as its caller waits for it. The documentation names no error for these methods. */
+static void MailKitReportUnsupported(void (^handler)(NSError *))
+{
+	if (handler == nil) {
+		return;
+	}
+	dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+		@autoreleasepool {
+			handler([NSError errorWithDomain: NSCocoaErrorDomain code: NSFeatureUnsupportedError userInfo: nil]);
+		}
+	});
+}
+
+@implementation MEExtensionManager (CompletionHandlers)
++ (void)reloadContentBlockerWithIdentifier:(NSString *)identifier completionHandler:(void (^)(NSError *))completionHandler {
+	MailKitReportUnsupported(completionHandler);
+}
++ (void)reloadVisibleMessagesWithCompletionHandler:(void (^)(NSError *))completionHandler {
+	MailKitReportUnsupported(completionHandler);
+}
+@end
 MAILKIT_FWD_CLASS(MEMailComposeToolbarItemInfo)
 MAILKIT_FWD_CLASS(MEMessage)
 MAILKIT_FWD_CLASS(MEMessageAction)

@@ -40,7 +40,10 @@ MAILKIT_EXPORT @interface MEDecodedMessage : NSObject @end
 MAILKIT_EXPORT @interface MEDecodedMessageBanner : NSObject @end
 MAILKIT_EXPORT @interface MEEmailAddress : NSObject @end
 MAILKIT_EXPORT @interface MEEncodedOutgoingMessage : NSObject @end
-MAILKIT_EXPORT @interface MEExtensionManager : NSObject @end
+MAILKIT_EXPORT @interface MEExtensionManager : NSObject
++ (void)reloadContentBlockerWithIdentifier:(NSString *)identifier completionHandler:(void (^)(NSError *error))completionHandler;
++ (void)reloadVisibleMessagesWithCompletionHandler:(void (^)(NSError *error))completionHandler;
+@end
 MAILKIT_EXPORT @interface MEMailComposeToolbarItemInfo : NSObject @end
 MAILKIT_EXPORT @interface MEMessage : NSObject @end
 MAILKIT_EXPORT @interface MEMessageAction : NSObject @end
