@@ -249,6 +249,8 @@ foreach (entry IN ITEMS
 		"coregraphics_pdf_text_scan|cocotron/tests/coregraphics-pdf-text-scan.m|CoreGraphics|"
 		"cfstring_find_joiner|corefoundation/tests/cfstring-find-joiner.c|CoreFoundation|"
 		"cfstring_find_canonical|corefoundation/tests/cfstring-find-canonical.c|CoreFoundation|"
+		"foundation_date_interval_formatter|foundation/tests/date-interval-formatter.m|Foundation|"
+		"libmalloc_huge_free|libmalloc/tests/darling_huge_free.c||"
 		"xpc_string_wire|libxpc/test/string-wire.c||")
 	string(REPLACE "|" ";" entry "${entry};")
 	list(GET entry 0 name)
