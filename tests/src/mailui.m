@@ -34,28 +34,53 @@ static const char *const kTail = "/MailUI.framework/Versions/A/MailUI";
 static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 / 1.0.0 */
 
 static const char *const kExpectedSyms[] = {
-	"_OBJC_CLASS_$_MUIAboutCategoriesViewController", "_OBJC_CLASS_$_MUIAddressField", "_OBJC_CLASS_$_MUIAddressTokenAttachmentCell",
-	"_OBJC_CLASS_$_MUIAppleIntelligenceOnboardingViewController", "_OBJC_CLASS_$_MUIAppleIntelligenceOnboardingWindowController",
-	"_OBJC_CLASS_$_MUIAttachmentInfo", "_OBJC_CLASS_$_MUIAvatarViewController", "_OBJC_CLASS_$_MUICatchUpFeedbackController",
-	"_OBJC_CLASS_$_MUICategoryMailboxCountHelper", "_OBJC_CLASS_$_MUICollectionCellView", "_OBJC_CLASS_$_MUICollectionView",
-	"_OBJC_CLASS_$_MUIContactSuggestion", "_OBJC_CLASS_$_MUIDocumentSuggestion", "_OBJC_CLASS_$_MUIFlagIconFactory", "_OBJC_CLASS_$_MUIFramework",
-	"_OBJC_CLASS_$_MUIGenericSuggestion", "_OBJC_CLASS_$_MUIHighlightedMessagesController", "_OBJC_CLASS_$_MUIHighlightedMessagesViewControllerFactory",
-	"_OBJC_CLASS_$_MUILinkSuggestion", "_OBJC_CLASS_$_MUILocalizedAccessibilityStrings", "_OBJC_CLASS_$_MUILocalizedBlackPearlStrings",
-	"_OBJC_CLASS_$_MUILocalizedBocceBallStrings", "_OBJC_CLASS_$_MUILocalizedDialogStrings", "_OBJC_CLASS_$_MUILocalizedMessageListStrings",
-	"_OBJC_CLASS_$_MUILocationSuggestion", "_OBJC_CLASS_$_MUIMailboxFilter", "_OBJC_CLASS_$_MUIManagedDeviceRestrictions",
-	"_OBJC_CLASS_$_MUIManualSummaryController", "_OBJC_CLASS_$_MUIManualSummaryViewManager", "_OBJC_CLASS_$_MUIManualSummaryViewModel",
-	"_OBJC_CLASS_$_MUIMenuItem", "_OBJC_CLASS_$_MUIMessageListObjectProxy", "_OBJC_CLASS_$_MUIMessageListTableCellView",
-	"_OBJC_CLASS_$_MUIOpenWithApplicationHelper", "_OBJC_CLASS_$_MUIOriginalMessageInfo", "_OBJC_CLASS_$_MUIRecategorizationMenuController",
-	"_OBJC_CLASS_$_MUIRecategorizationViewModel", "_OBJC_CLASS_$_MUIRemoteImageCollector", "_OBJC_CLASS_$_MUIResultSuggestion",
-	"_OBJC_CLASS_$_MUIRichMessageCellBase", "_OBJC_CLASS_$_MUIRichTableRowView", "_OBJC_CLASS_$_MUISearchAtomSuggestion",
-	"_OBJC_CLASS_$_MUISearchInAllMailboxesSuggestion", "_OBJC_CLASS_$_MUISearchInstantAnswersSuggestion", "_OBJC_CLASS_$_MUISearchRankedSuggester",
-	"_OBJC_CLASS_$_MUISearchRecentSuggester", "_OBJC_CLASS_$_MUISearchResultsSuggester", "_OBJC_CLASS_$_MUISearchSenderQueryManager",
-	"_OBJC_CLASS_$_MUISearchSuggestion", "_OBJC_CLASS_$_MUISearchSuggestionCategory", "_OBJC_CLASS_$_MUISearchSuggestionPhraseManager",
-	"_OBJC_CLASS_$_MUISearchSuggestionsGenerator", "_OBJC_CLASS_$_MUISuggestionToken", "_OBJC_CLASS_$_MUITokenAddress",
-	"_OBJC_CLASS_$_MUIWKWebViewConfigurationManager", "_OBJC_CLASS_$_MUIWebAttachment", "_OBJC_CLASS_$_MUIWebDocument", "_OBJC_CLASS_$_MUIWebDocumentView",
-	"_OBJC_CLASS_$_MUIiCloudMailCleanupService", "_OBJC_CLASS_$_MessageListCellLayoutValuesHelper", "_OBJC_CLASS_$_RichMessageCellView",
-	"_OBJC_CLASS_$_RichMessageChildCellView", "_OBJC_CLASS_$_ToCCIndicator", "_OBJC_METACLASS_$_MUIAboutCategoriesViewController",
-	"_OBJC_METACLASS_$_MUIAddressField", "_OBJC_METACLASS_$_MUIAddressTokenAttachmentCell",
+	"_DefaultsKeyViewMessagesWithDarkBackgrounds", "_MFImageGlyphAccountInfoUnread", "_MFImageGlyphAccountInfoUnreadHeader", "_MFImageGlyphAddLink",
+	"_MFImageGlyphAddressHistoryPerson", "_MFImageGlyphCloseXMark", "_MFImageGlyphCommonAlert", "_MFImageGlyphCommonAscendingSort",
+	"_MFImageGlyphCommonBlockedSender", "_MFImageGlyphCommonDescendingSort", "_MFImageGlyphCommonOffline", "_MFImageGlyphCommonScrollArrowDown",
+	"_MFImageGlyphCommonScrollArrowUp", "_MFImageGlyphComposeAttachmentsPlaceholder", "_MFImageGlyphComposeEncryptionOff",
+	"_MFImageGlyphComposeEncryptionOn", "_MFImageGlyphComposeExcludeAttachments", "_MFImageGlyphComposeIncludeAttachments", "_MFImageGlyphComposeMailDrop",
+	"_MFImageGlyphComposePlainText", "_MFImageGlyphComposeReply", "_MFImageGlyphComposeReplyAll", "_MFImageGlyphComposeRichText",
+	"_MFImageGlyphComposeSignature", "_MFImageGlyphComposeSignatureOff", "_MFImageGlyphComposeSignatureOn", "_MFImageGlyphDecreaseQuoteLevel",
+	"_MFImageGlyphFavoritesDropDown", "_MFImageGlyphFavoritesToolbarMore", "_MFImageGlyphFilter", "_MFImageGlyphFilterFollowUpMailbox",
+	"_MFImageGlyphFilterToggleSystemImage", "_MFImageGlyphFilterTouchedByCleanupMailbox", "_MFImageGlyphFilteringAttachments",
+	"_MFImageGlyphFilteringDisabled", "_MFImageGlyphFilteringEnabled", "_MFImageGlyphFilteringFlagged", "_MFImageGlyphFilteringMailbox",
+	"_MFImageGlyphFilteringUnread", "_MFImageGlyphFilteringVIP", "_MFImageGlyphFocusCircle", "_MFImageGlyphHME", "_MFImageGlyphIncreaseQuoteLevel",
+	"_MFImageGlyphInsertDrawing", "_MFImageGlyphInstantAnswersArrowForward", "_MFImageGlyphInstantAnswersFlightIcon",
+	"_MFImageGlyphInstantAnswersHotelIcon", "_MFImageGlyphLink", "_MFImageGlyphLoadBlockedContent", "_MFImageGlyphMessageDisplayAttachment",
+	"_MFImageGlyphMessageDisplayEncrypted", "_MFImageGlyphMessageDisplayEncryptionError", "_MFImageGlyphMessageDisplayFlag",
+	"_MFImageGlyphMessageDisplayFoundInMailbox", "_MFImageGlyphMessageDisplayFoundInSent", "_MFImageGlyphMessageDisplayInfo",
+	"_MFImageGlyphMessageDisplayMailboxHeader", "_MFImageGlyphMessageDisplaySignatureError", "_MFImageGlyphMessageDisplaySigned",
+	"_MFImageGlyphMessageDisplayUnread", "_MFImageGlyphMessageDisplayVIPFilled", "_MFImageGlyphMessageDisplayVIPOutline",
+	"_MFImageGlyphMessageDisplayVerified", "_MFImageGlyphMessageListAttachment", "_MFImageGlyphMessageListBlocked", "_MFImageGlyphMessageListFlag",
+	"_MFImageGlyphMessageListFlagFilled", "_MFImageGlyphMessageListFollowUp", "_MFImageGlyphMessageListHideMyEmailWarningSign",
+	"_MFImageGlyphMessageListHighPriority", "_MFImageGlyphMessageListMuteFilled", "_MFImageGlyphMessageListMuteOutline",
+	"_MFImageGlyphMessageListSwipeAddReadLater", "_MFImageGlyphMessageListSwipeArchive", "_MFImageGlyphMessageListSwipeDelete",
+	"_MFImageGlyphMessageListSwipeRead", "_MFImageGlyphMessageListSwipeRemoveFollowUp", "_MFImageGlyphMessageListSwipeRemoveReadLater",
+	"_MFImageGlyphMessageListSwipeUnread", "_MFImageGlyphMessageListSwipeUpdateReadLater", "_MFImageGlyphMessageListThread",
+	"_MFImageGlyphMessageListUnread", "_MFImageGlyphMessageListUnreadOutline", "_MFImageGlyphMessageListVIPFilled", "_MFImageGlyphMessageListVIPOutline",
+	"_MFImageGlyphMessageViewerJunk", "_MFImageGlyphMessageViewerMute", "_MFImageGlyphMessageViewerNotJunk", "_MFImageGlyphMessageViewerUnmute",
+	"_MFImageGlyphPasteAndMatchStyle", "_OBJC_CLASS_$_MUIAboutCategoriesViewController", "_OBJC_CLASS_$_MUIAddressField",
+	"_OBJC_CLASS_$_MUIAddressTokenAttachmentCell", "_OBJC_CLASS_$_MUIAppleIntelligenceOnboardingViewController",
+	"_OBJC_CLASS_$_MUIAppleIntelligenceOnboardingWindowController", "_OBJC_CLASS_$_MUIAttachmentInfo", "_OBJC_CLASS_$_MUIAvatarViewController",
+	"_OBJC_CLASS_$_MUICatchUpFeedbackController", "_OBJC_CLASS_$_MUICategoryMailboxCountHelper", "_OBJC_CLASS_$_MUICollectionCellView",
+	"_OBJC_CLASS_$_MUICollectionView", "_OBJC_CLASS_$_MUIContactSuggestion", "_OBJC_CLASS_$_MUIDocumentSuggestion", "_OBJC_CLASS_$_MUIFlagIconFactory",
+	"_OBJC_CLASS_$_MUIFramework", "_OBJC_CLASS_$_MUIGenericSuggestion", "_OBJC_CLASS_$_MUIHighlightedMessagesController",
+	"_OBJC_CLASS_$_MUIHighlightedMessagesViewControllerFactory", "_OBJC_CLASS_$_MUILinkSuggestion", "_OBJC_CLASS_$_MUILocalizedAccessibilityStrings",
+	"_OBJC_CLASS_$_MUILocalizedBlackPearlStrings", "_OBJC_CLASS_$_MUILocalizedBocceBallStrings", "_OBJC_CLASS_$_MUILocalizedDialogStrings",
+	"_OBJC_CLASS_$_MUILocalizedMessageListStrings", "_OBJC_CLASS_$_MUILocationSuggestion", "_OBJC_CLASS_$_MUIMailboxFilter",
+	"_OBJC_CLASS_$_MUIManagedDeviceRestrictions", "_OBJC_CLASS_$_MUIManualSummaryController", "_OBJC_CLASS_$_MUIManualSummaryViewManager",
+	"_OBJC_CLASS_$_MUIManualSummaryViewModel", "_OBJC_CLASS_$_MUIMenuItem", "_OBJC_CLASS_$_MUIMessageListObjectProxy",
+	"_OBJC_CLASS_$_MUIMessageListTableCellView", "_OBJC_CLASS_$_MUIOpenWithApplicationHelper", "_OBJC_CLASS_$_MUIOriginalMessageInfo",
+	"_OBJC_CLASS_$_MUIRecategorizationMenuController", "_OBJC_CLASS_$_MUIRecategorizationViewModel", "_OBJC_CLASS_$_MUIRemoteImageCollector",
+	"_OBJC_CLASS_$_MUIResultSuggestion", "_OBJC_CLASS_$_MUIRichMessageCellBase", "_OBJC_CLASS_$_MUIRichTableRowView",
+	"_OBJC_CLASS_$_MUISearchAtomSuggestion", "_OBJC_CLASS_$_MUISearchInAllMailboxesSuggestion", "_OBJC_CLASS_$_MUISearchInstantAnswersSuggestion",
+	"_OBJC_CLASS_$_MUISearchRankedSuggester", "_OBJC_CLASS_$_MUISearchRecentSuggester", "_OBJC_CLASS_$_MUISearchResultsSuggester",
+	"_OBJC_CLASS_$_MUISearchSenderQueryManager", "_OBJC_CLASS_$_MUISearchSuggestion", "_OBJC_CLASS_$_MUISearchSuggestionCategory",
+	"_OBJC_CLASS_$_MUISearchSuggestionPhraseManager", "_OBJC_CLASS_$_MUISearchSuggestionsGenerator", "_OBJC_CLASS_$_MUISuggestionToken",
+	"_OBJC_CLASS_$_MUITokenAddress", "_OBJC_CLASS_$_MUIWKWebViewConfigurationManager", "_OBJC_CLASS_$_MUIWebAttachment", "_OBJC_CLASS_$_MUIWebDocument",
+	"_OBJC_CLASS_$_MUIWebDocumentView", "_OBJC_CLASS_$_MUIiCloudMailCleanupService", "_OBJC_CLASS_$_MessageListCellLayoutValuesHelper",
+	"_OBJC_CLASS_$_RichMessageCellView", "_OBJC_CLASS_$_RichMessageChildCellView", "_OBJC_CLASS_$_ToCCIndicator",
+	"_OBJC_METACLASS_$_MUIAboutCategoriesViewController", "_OBJC_METACLASS_$_MUIAddressField", "_OBJC_METACLASS_$_MUIAddressTokenAttachmentCell",
 	"_OBJC_METACLASS_$_MUIAppleIntelligenceOnboardingViewController", "_OBJC_METACLASS_$_MUIAppleIntelligenceOnboardingWindowController",
 	"_OBJC_METACLASS_$_MUIAttachmentInfo", "_OBJC_METACLASS_$_MUIAvatarViewController", "_OBJC_METACLASS_$_MUICatchUpFeedbackController",
 	"_OBJC_METACLASS_$_MUICategoryMailboxCountHelper", "_OBJC_METACLASS_$_MUICollectionCellView", "_OBJC_METACLASS_$_MUICollectionView",
@@ -81,7 +106,49 @@ static const char *const kExpectedSyms[] = {
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
-	
+	{"DefaultsKeyViewMessagesWithDarkBackgrounds", "ViewMessagesWithDarkBackgrounds"}, {"MFImageGlyphAccountInfoUnread", "circlebadge.fill"},
+	{"MFImageGlyphAccountInfoUnreadHeader", "circlebadge.fill"}, {"MFImageGlyphAddLink", "link.badge.plus"},
+	{"MFImageGlyphAddressHistoryPerson", "person.crop.circle"}, {"MFImageGlyphCloseXMark", "xmark"},
+	{"MFImageGlyphCommonAlert", "exclamationmark.triangle.fill"}, {"MFImageGlyphCommonAscendingSort", "chevron.up"},
+	{"MFImageGlyphCommonBlockedSender", "nosign"}, {"MFImageGlyphCommonDescendingSort", "chevron.down"},
+	{"MFImageGlyphCommonOffline", "bolt.horizontal.circle.fill"}, {"MFImageGlyphCommonScrollArrowDown", "arrowtriangle.down.fill"},
+	{"MFImageGlyphCommonScrollArrowUp", "arrowtriangle.up.fill"}, {"MFImageGlyphComposeAttachmentsPlaceholder", "arrow.down.circle"},
+	{"MFImageGlyphComposeEncryptionOff", "lock.open.fill"}, {"MFImageGlyphComposeEncryptionOn", "lock.fill"},
+	{"MFImageGlyphComposeExcludeAttachments", "rectangle.dashed.and.paperclip"}, {"MFImageGlyphComposeIncludeAttachments", "rectangle.and.paperclip"},
+	{"MFImageGlyphComposeMailDrop", "icloud.and.arrow.down"}, {"MFImageGlyphComposePlainText", "text.document"},
+	{"MFImageGlyphComposeReply", "arrowshape.turn.up.backward"}, {"MFImageGlyphComposeReplyAll", "arrowshape.turn.up.backward.2"},
+	{"MFImageGlyphComposeRichText", "richtext.page"}, {"MFImageGlyphComposeSignature", "checkmark.circle.fill"},
+	{"MFImageGlyphComposeSignatureOff", "xmark.seal.fill"}, {"MFImageGlyphComposeSignatureOn", "checkmark.seal.fill"},
+	{"MFImageGlyphDecreaseQuoteLevel", "decrease.quotelevel"}, {"MFImageGlyphFavoritesDropDown", "chevron.down"},
+	{"MFImageGlyphFavoritesToolbarMore", "chevron.forward.2"}, {"MFImageGlyphFilter", "line.3.horizontal.decrease"},
+	{"MFImageGlyphFilterFollowUpMailbox", "envelope.open.badge.clock"}, {"MFImageGlyphFilterToggleSystemImage", "line.3.horizontal.decrease.circle"},
+	{"MFImageGlyphFilterTouchedByCleanupMailbox", "tray.badge.sparkles"}, {"MFImageGlyphFilteringAttachments", "paperclip"},
+	{"MFImageGlyphFilteringDisabled", "line.horizontal.3.decrease.circle"}, {"MFImageGlyphFilteringEnabled", "line.horizontal.3.decrease.circle.fill"},
+	{"MFImageGlyphFilteringFlagged", "flag"}, {"MFImageGlyphFilteringMailbox", "tray"}, {"MFImageGlyphFilteringUnread", "envelope.badge"},
+	{"MFImageGlyphFilteringVIP", "star"}, {"MFImageGlyphFocusCircle", "moon.circle.fill"}, {"MFImageGlyphHME", "envelope.badge.shield.half.filled"},
+	{"MFImageGlyphIncreaseQuoteLevel", "increase.quotelevel"}, {"MFImageGlyphInsertDrawing", "pencil.tip.crop.circle"},
+	{"MFImageGlyphInstantAnswersArrowForward", "arrow.forward"}, {"MFImageGlyphInstantAnswersFlightIcon", "airplane.circle.fill"},
+	{"MFImageGlyphInstantAnswersHotelIcon", "bed.double.circle.fill"}, {"MFImageGlyphLink", "link"}, {"MFImageGlyphLoadBlockedContent", "link.icloud"},
+	{"MFImageGlyphMessageDisplayAttachment", "paperclip"}, {"MFImageGlyphMessageDisplayEncrypted", "lock.fill"},
+	{"MFImageGlyphMessageDisplayEncryptionError", "lock.fill"}, {"MFImageGlyphMessageDisplayFlag", "flag.fill"},
+	{"MFImageGlyphMessageDisplayFoundInMailbox", "folder.fill"}, {"MFImageGlyphMessageDisplayFoundInSent", "paperplane.fill"},
+	{"MFImageGlyphMessageDisplayInfo", "info.circle"}, {"MFImageGlyphMessageDisplayMailboxHeader", "folder"},
+	{"MFImageGlyphMessageDisplaySignatureError", "xmark.seal"}, {"MFImageGlyphMessageDisplaySigned", "checkmark.seal.fill"},
+	{"MFImageGlyphMessageDisplayUnread", "circlebadge.fill"}, {"MFImageGlyphMessageDisplayVIPFilled", "star.fill"},
+	{"MFImageGlyphMessageDisplayVIPOutline", "star"}, {"MFImageGlyphMessageDisplayVerified", "checkmark.circle.fill"},
+	{"MFImageGlyphMessageListAttachment", "paperclip"}, {"MFImageGlyphMessageListBlocked", "nosign"}, {"MFImageGlyphMessageListFlag", "flag"},
+	{"MFImageGlyphMessageListFlagFilled", "flag.fill"}, {"MFImageGlyphMessageListFollowUp", "envelope.open.badge.clock"},
+	{"MFImageGlyphMessageListHideMyEmailWarningSign", "exclamationmark.circle.fill"}, {"MFImageGlyphMessageListHighPriority", "exclamationmark.2"},
+	{"MFImageGlyphMessageListMuteFilled", "bell.slash.fill"}, {"MFImageGlyphMessageListMuteOutline", "bell.slash"},
+	{"MFImageGlyphMessageListSwipeAddReadLater", "clock.fill"}, {"MFImageGlyphMessageListSwipeArchive", "archivebox.fill"},
+	{"MFImageGlyphMessageListSwipeDelete", "trash.fill"}, {"MFImageGlyphMessageListSwipeRead", "envelope.open.fill"},
+	{"MFImageGlyphMessageListSwipeRemoveFollowUp", "bell.slash.fill"}, {"MFImageGlyphMessageListSwipeRemoveReadLater", "clock.badge.xmark.fill"},
+	{"MFImageGlyphMessageListSwipeUnread", "envelope.badge.fill"}, {"MFImageGlyphMessageListSwipeUpdateReadLater", "clock.badge.checkmark.fill"},
+	{"MFImageGlyphMessageListThread", "arrow.up.arrow.down"}, {"MFImageGlyphMessageListUnread", "circlebadge.fill"},
+	{"MFImageGlyphMessageListUnreadOutline", "circlebadge"}, {"MFImageGlyphMessageListVIPFilled", "star.fill"},
+	{"MFImageGlyphMessageListVIPOutline", "star"}, {"MFImageGlyphMessageViewerJunk", "xmark.bin"}, {"MFImageGlyphMessageViewerMute", "bell.slash"},
+	{"MFImageGlyphMessageViewerNotJunk", "arrow.up.bin"}, {"MFImageGlyphMessageViewerUnmute", "bell"},
+	{"MFImageGlyphPasteAndMatchStyle", "document.on.clipboard"},
 };
 
 enum {
@@ -404,10 +471,12 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
-		for (int i = 0; i < kClassCount; ++i) {
-			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) { fprintf(stderr, "FAIL class table\n"); ++f; continue; }
-			f += check_class(h, hdr, kExpectedSyms[i] + 14);
+		int classes = 0;
+		for (int i = 0; i < kExpectedCount; ++i) {
+			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;
+			f += check_class(h, hdr, kExpectedSyms[i] + 14); ++classes;
 		}
+		if (classes != kClassCount) { fprintf(stderr, "FAIL class table\n"); ++f; }
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL mailui_test: %d\n", f); return 1; }
 		printf("PASS: mailui_test (%d classes without an instance)\n", skipped);
