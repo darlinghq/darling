@@ -205,6 +205,7 @@ if (COMPONENT_gui_stubs)
 	darling_add_unit(fw-VisionKit VisionKit)
 	add_subdirectory(ImmersiveMediaSupport)
 	add_subdirectory(PaperKit)
+	add_subdirectory(ImagePlayground) # after PencilKit
 	add_subdirectory(WidgetKit)
 	add_subdirectory(AppIntents)
 	add_subdirectory(_AppIntents_AppKit)
