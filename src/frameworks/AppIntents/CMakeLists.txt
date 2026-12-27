@@ -17,6 +17,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 			src/EntityIdentifierConvertible.swift
 			src/IntentValue.swift
 			src/EntityIdentifier.swift
+			src/AppEntityVisualState.swift
 			src/AppEntity.swift
 			src/EntityQuery.swift
 			src/AppEnum.swift
