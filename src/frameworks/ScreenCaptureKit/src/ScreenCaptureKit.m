@@ -641,6 +641,7 @@ static BOOL SCPixelFormatIsSupported(OSType format)
         case kCVPixelFormatType_32RGBA:
         case kCVPixelFormatType_32ARGB:
         case kCVPixelFormatType_32ABGR:
+        case kCVPixelFormatType_ARGB2101010LEPacked:
             return YES;
         default:
             return NO;
@@ -721,7 +722,10 @@ static CMSampleBufferRef SCCreateScreenSampleBuffer(SCStream *stream, IOSurfaceR
         IOSurfaceGetHeight(surface) < (size_t) outputSize.height)
         return NULL;
     if (CVPixelBufferCreate(NULL, (size_t) outputSize.width, (size_t) outputSize.height,
-            configuration.pixelFormat, NULL, &pixelBuffer) != kCVReturnSuccess)
+            configuration.pixelFormat,
+            /* A screen sample is backed by an IOSurface, which consumers draw from. */
+            (CFDictionaryRef) @{ (id) kCVPixelBufferIOSurfacePropertiesKey : @{} },
+            &pixelBuffer) != kCVReturnSuccess)
         return NULL;
     if (CVPixelBufferLockBaseAddress(pixelBuffer, 0) != kCVReturnSuccess) {
         CVPixelBufferRelease(pixelBuffer);
