@@ -783,7 +783,8 @@ foreach (name IN ITEMS
 	uikit_appservices2_services uikit_appservices_application uikit_appservices_device_screen
 	uikit_appservices_layout_guides uikit_appservices_pasteboard uikit_appservices_restoration
 	uikit_autolayout_constraints uikit_bar_item_appearance uikit_bitmap_context uikit_button_titles
-	uikit_compositional_repeating uikit_constant_values uikit_content_size_adjusting uikit_control_target_action
+	uikit_color_archive uikit_compositional_repeating uikit_constant_values uikit_content_size_adjusting
+	uikit_control_target_action
 	uikit_controller_initializers uikit_controllers_animation uikit_controllers_bars_edges uikit_controllers_bars_items
 	uikit_controllers_bars_presentation uikit_controllers_bars_tabs uikit_controllers_bars_viewcontroller
 	uikit_controllers_containers uikit_controllers_presentation uikit_controls_text_images uikit_coverage_classes
@@ -805,6 +806,9 @@ foreach (name IN ITEMS
 		add_darling_executable(${name}_x86_64 ARCHS x86_64 SOURCES ${name}.m)
 		if (NOT name STREQUAL uikit_textkit2_navigation) # written without ARC
 			target_compile_options(${name}_x86_64 PRIVATE -fobjc-arc)
+		endif()
+		if (name STREQUAL uikit_color_archive)
+			target_compile_options(${name}_x86_64 PRIVATE -DDARLING_ONLY)
 		endif()
 		target_compile_options(${name}_x86_64 PRIVATE -iframework "${DARLING_SWIFT_SDK}/System/iOSSupport/System/Library/Frameworks")
 		foreach (reexport IN ITEMS UIKitCore PrintKitUI ShareSheet DocumentManager)
