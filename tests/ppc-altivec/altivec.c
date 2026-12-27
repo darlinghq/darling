@@ -290,6 +290,15 @@ static void* spin(void* arg)
 	return NULL;
 }
 
+static void* wait_scalar(void* arg)
+{
+	struct spinner* s = arg;
+	s->ready = 1;
+	while (!s->go_on)
+		;
+	return NULL;
+}
+
 static struct spinner* start_spinner(int use_vectors, uint32_t seed)
 {
 	struct spinner* s = calloc(1, sizeof(*s));
@@ -502,8 +511,47 @@ static void ill_handler(int sig, siginfo_t* info, void* context)
 	siglongjmp(g_escape, 1);
 }
 
+// The registers and the start of the context are where they always were, and the context ends before the vector state
+static void old_layout_handler(int sig, siginfo_t* info, void* context)
+{
+	ucontext_t* uc = context;
+	g_mcsize = uc->uc_mcsize;
+	g_change = offsetof(struct __darwin_mcontext, __ss) == 32 && offsetof(struct __darwin_mcontext, __fs) == 32 + 160 &&
+		SIZE_WITHOUT_VECTORS == 456 && uc->uc_mcontext->__ss.__srr0 != 0 && (uc->uc_mcontext->__ss.__r1 & 15) == 0 &&
+		uc->uc_mcontext->__fs.__fpregs[14] == 1234.5;
+	uc->uc_mcontext->__fs.__fpregs[14] = -2.25;
+}
+
 static void test_no_altivec(void)
 {
+	install(SIGUSR2, old_layout_handler);
+	register double f14 __asm__("fr14") = 1234.5;
+	__asm__ volatile("" : "+f"(f14));
+	raise(SIGUSR2);
+	__asm__ volatile("" : "+f"(f14));
+	expect(g_change && g_mcsize == 456 && f14 == -2.25, "the machine context without vector state: 456 bytes, both ways");
+	signal(SIGUSR2, SIG_DFL);
+
+	// XNU has no error for this: a thread without vector registers has the state of one that has not used them
+	uint32_t state[VECTOR_STATE_COUNT];
+	mach_msg_type_number_t count = VECTOR_STATE_COUNT;
+	struct spinner* s = calloc(1, sizeof(*s));
+	pthread_create(&s->thread, NULL, wait_scalar, s);
+	while (!s->ready)
+		usleep(1000);
+	s->port = pthread_mach_thread_np(s->thread);
+	thread_suspend(s->port);
+	int unused = thread_get_state(s->port, PPC_VECTOR_STATE, (thread_state_t)state, &count) == KERN_SUCCESS;
+	for (int i = 0; i < 128; i++)
+		unused &= state[i] == 0x7fffdead;
+	expect(unused && state[4 * 32 + 3] == NON_JAVA && state[136] == 0, "PPC_VECTOR_STATE on a processor without AltiVec");
+	count = VECTOR_STATE_COUNT - 1;
+	expect(thread_get_state(s->port, PPC_VECTOR_STATE, (thread_state_t)state, &count) == KERN_INVALID_ARGUMENT,
+		"PPC_VECTOR_STATE with a count that is too small");
+	thread_resume(s->port);
+	end_spinner(s);
+	free(s);
+
 	static struct vectors set;
 	int raised = 0;
 	install(SIGILL, ill_handler);
