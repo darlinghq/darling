@@ -22,6 +22,8 @@
 
 #import <CoreLocation/CLRegion.h>
 
+NS_ASSUME_NONNULL_BEGIN
+
 @interface CLCircularRegion : CLRegion
 {
 @private
@@ -37,5 +39,7 @@
 @property(readonly, nonatomic) CLLocationDistance radius;
 
 @end
+
+NS_ASSUME_NONNULL_END
 
 #endif
