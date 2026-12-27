@@ -165,6 +165,138 @@ plist "$E/Contents" ../../../outside-exe org.test.escape
 expect_fail "CFBundleExecutable with a path" "not a file name" codesign -f -s - "$E"
 expect_ok "the file outside is untouched" cmp "$FIXTURES/unsigned" "$WORK/outside-exe"
 
+# a framework with versions, on its own and in an application
+F=$WORK/Kit.framework
+framework() { # framework DIR: a signed framework with the version A
+	mkdir -p "$1/Versions/A/Resources"
+	cp "$FIXTURES/unsigned" "$1/Versions/A/Kit"
+	echo hello > "$1/Versions/A/Resources/r.txt"
+	plist "$1/Versions/A/Resources" Kit org.test.kit
+	ln -s A "$1/Versions/Current"
+	ln -s Versions/Current/Kit "$1/Kit"
+	ln -s Versions/Current/Resources "$1/Resources"
+	codesign -f -s - "$1"
+}
+expect_ok "framework signs" framework "$F"
+[ -f "$F/Versions/A/_CodeSignature/CodeResources" ] && pass "the seal is in the version" || fail "no CodeResources in the version"
+expect_ok "framework verifies" codesign --verify --deep --strict "$F"
+expect_ok "version of a framework verifies" codesign -v "$F/Versions/A"
+expect_ok "framework is displayed" codesign -d -v "$F"
+grep -q '^Identifier=org.test.kit$' "$WORK/out.txt" && pass "identifier of the framework" || fail "wrong identifier of the framework"
+A=$WORK/Host.app
+K=$A/Contents/Frameworks/Kit.framework
+mkdir -p "$A/Contents/MacOS" "$A/Contents/Frameworks" "$A/Contents/Resources"
+cp "$FIXTURES/unsigned" "$A/Contents/MacOS/host"
+plist "$A/Contents" host org.test.host
+cp -R "$F" "$K"
+expect_ok "application with a framework signs" codesign -f -s - "$A"
+expect_ok "application with a framework verifies" codesign --verify --deep --strict "$A"
+
+echo changed > "$K/Versions/A/Resources/r.txt"
+expect_fail "resource of the framework modified" "file modified: Resources/r.txt" codesign -v "$A"
+echo hello > "$K/Versions/A/Resources/r.txt"
+printf '\001' | dd of="$K/Versions/A/Kit" bs=1 seek=100 conv=notrunc 2> /dev/null
+expect_fail "executable of the framework modified" "code page was modified" codesign -v "$A"
+cp "$F/Versions/A/Kit" "$K/Versions/A/Kit"
+echo '<!-- -->' >> "$K/Versions/A/Resources/Info.plist"
+expect_fail "Info.plist of the framework modified" "Info.plist was modified" codesign -v "$A"
+cp "$F/Versions/A/Resources/Info.plist" "$K/Versions/A/Resources/Info.plist"
+mv "$K/Versions/A/Kit" "$WORK/Kit.moved"
+ln -s ../../../../../../Kit.moved "$K/Versions/A/Kit"
+expect_fail "executable of the framework is a link" "not a regular file" codesign -v "$A"
+rm "$K/Versions/A/Kit"
+mv "$WORK/Kit.moved" "$K/Versions/A/Kit"
+
+# what may be next to the current version
+for extra in extra .hidden Versions/extra; do
+	touch "$K/$extra"
+	expect_fail "file $extra in the framework" "unsealed contents" codesign -v "$A"
+	rm "$K/$extra"
+done
+for extra in Extra .DS_Store; do
+	mkdir "$K/$extra"
+	expect_fail "directory $extra in the framework" "unsealed contents" codesign -v "$A"
+	rmdir "$K/$extra"
+done
+for target in /usr/bin/true Versions/Current/Kit Versions/Current/../../../Headers Versions/Current//Headers Versions/B/Headers ././Versions/Current/Headers; do
+	ln -s "$target" "$K/Headers"
+	expect_fail "link Headers -> $target in the framework" "unsealed contents" codesign -v "$A"
+	rm "$K/Headers"
+done
+ln -s A "$K/Versions/B"
+expect_fail "version that is a link" "unsealed contents" codesign -v "$A"
+rm "$K/Versions/B"
+ln -s Versions/Current/Headers "$K/Headers"
+ln -s ./Versions/A/Modules "$K/Modules"
+touch "$K/.DS_Store" "$K/Versions/.DS_Store"
+expect_ok "link to a missing directory, and .DS_Store" codesign -v "$A"
+rm "$K/Headers" "$K/Modules" "$K/.DS_Store" "$K/Versions/.DS_Store"
+
+# the link Current
+for target in A/ ../Versions/A ././A; do
+	ln -sfn "$target" "$K/Versions/Current"
+	expect_fail "Current -> $target" "unsealed contents" codesign -v "$A"
+done
+cp -R "$K/Versions/A" "$WORK/moved"
+ln -sfn ../../../../../moved "$K/Versions/Current"
+expect_fail "Current leads out of the framework" "unsealed contents" codesign -v "$A"
+rm "$K/Versions/Current"
+expect_fail "no current version" "bundle format unrecognized" codesign -v "$A"
+ln -s ./A "$K/Versions/Current"
+expect_ok "Current -> ./A" codesign -v "$A"
+ln -sfn A "$K/Versions/Current"
+
+# other versions: only the code that is sealed
+cp -R "$K/Versions/A" "$K/Versions/B"
+expect_ok "second version that is the same code" codesign -v "$A"
+echo changed > "$K/Versions/B/Resources/r.txt"
+expect_fail "second version modified" "modified or invalid version" codesign -v "$A"
+codesign -f -s - "$K/Versions/B" 2> /dev/null
+expect_ok "second version with a signature of its own" codesign -v "$K/Versions/B"
+expect_fail "second version that is other code" "modified or invalid version" codesign -v "$A"
+rm -r "$K/Versions/B"
+mkdir "$K/Versions/B"
+expect_fail "second version that is empty" "modified or invalid version" codesign -v "$A"
+rmdir "$K/Versions/B"
+expect_ok "framework restored" codesign --verify --deep --strict "$A"
+
+# where sealed links may lead: signing takes any, verifying does not
+R=$K/Versions/A/Resources
+sealed_link() { # sealed_link TARGET: the application, sealed again with this link in its framework
+	ln -sfn "$1" "$R/link"
+	codesign -f -s - "$K" 2> /dev/null && codesign -f -s - "$A" 2> /dev/null
+}
+echo data > "$A/Contents/Resources/o.txt"
+echo data > "$WORK/outside.txt"
+for target in ../../../../../../../outside.txt /usr/bin/true ../../../../../../../../../../../../../../../usr/bin/true missing ../_CodeSignature/CodeResources ../../../../../Info.plist ../../../../../..; do
+	sealed_link "$target" || fail "signing with the link $target"
+	expect_fail "link out of the framework: $target" "invalid destination" codesign -v "$A"
+done
+for target in r.txt Info.plist .. ../Kit ../../../Kit ../../../../../Resources/o.txt /System/Library/CoreServices/SystemVersion.plist; do
+	sealed_link "$target" || fail "signing with the link $target"
+	expect_ok "link that may be there: $target" codesign -v "$A"
+done
+
+# a framework without versions keeps its Info.plist in Resources too
+U=$WORK/Flat.framework
+mkdir -p "$U/Resources"
+cp "$FIXTURES/unsigned" "$U/Kit"
+plist "$U/Resources" Kit org.test.flat
+expect_ok "framework without versions signs" codesign -f -s - "$U"
+expect_ok "framework without versions verifies" codesign -v "$U"
+
+# in a place for nested code, a directory with a dot in its name is a bundle and any other is not
+P=$WORK/Plain.app
+mkdir -p "$P/Contents/MacOS" "$P/Contents/plain"
+cp "$FIXTURES/unsigned" "$P/Contents/MacOS/host"
+plist "$P/Contents" host org.test.plain
+cp "$FIXTURES/unsigned" "$P/Contents/plain/data"
+plist "$P/Contents/plain" data org.test.data
+expect_ok "directory without a dot" codesign -f -s - "$P"
+grep -q '<key>plain/Info.plist</key>' "$P/Contents/_CodeSignature/CodeResources" && pass "its files are sealed" || fail "the files of the directory are not sealed"
+mv "$P/Contents/plain" "$P/Contents/plain.bundle"
+expect_fail "directory with a dot" "not signed at all" codesign -f -s - "$P"
+
 # requests that are refused
 expect_fail "no matching identity" "no matching signing identity" codesign -s org.darling.codesign.tests.MissingIdentity "$N"
 expect_fail "keychain with ad-hoc identity" "requires a certificate identity" codesign --keychain "$WORK/unused.keychain" -s - "$N"
