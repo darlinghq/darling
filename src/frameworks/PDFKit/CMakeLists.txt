@@ -73,6 +73,7 @@ add_framework(PDFKit
         src/PDFTextCMap.m
         src/PDFTextEncoding.m
         src/PDFTextFont.m
+        src/PDFPageText.m
         src/PDFTilePoolPrivate.m
         src/PDFTilePool.m
         src/PDFAnnotationStampPrivateVars.m

@@ -1,0 +1,303 @@
+/*
+ This file is part of Darling.
+
+ Darling is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ Darling is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#import "PDFPageText.h"
+#import "PDFTextFont.h"
+#include <math.h>
+
+// Limits against hostile files, tested in tests/src/pdfkit_text.m.
+static const NSUInteger PDFTextMaxOperators = 250000;
+static const NSUInteger PDFTextMaxCharacters = 200000;
+static const NSUInteger PDFTextMaxFonts = 256;
+
+typedef struct {
+    CGAffineTransform ctm;
+    CGFloat charSpace, wordSpace, scale, leading, size, rise;
+    PDFTextFont *font; // owned by the reader
+} TextState;
+
+typedef struct {
+    TextState state;
+    CGAffineTransform textMatrix, lineMatrix;
+    CGPDFOperatorTableRef table;
+    NSMutableDictionary *fonts;
+    PDFTextShared shared;
+    PDFTextFont *noFont;
+    NSMutableString *string;
+    NSMutableData *bounds;
+    NSUInteger operators, glyphs;
+    BOOL stopped;
+} Reader;
+
+static BOOL popNumbers(CGPDFScannerRef scanner, CGFloat *numbers, int count)
+{
+    for (int i = count - 1; i >= 0; i--) {
+        CGPDFReal number;
+        if (!CGPDFScannerPopNumber(scanner, &number) || !isfinite(number))
+            return NO;
+        numbers[i] = number;
+    }
+    return YES;
+}
+
+static void appendUnit(Reader *r, unichar unit, CGRect bounds)
+{
+    if ([r->string length] >= PDFTextMaxCharacters) {
+        r->stopped = YES;
+        return;
+    }
+    if (!isfinite(bounds.origin.x) || !isfinite(bounds.origin.y) || !isfinite(bounds.size.width) ||
+            !isfinite(bounds.size.height))
+        bounds = CGRectZero;
+    CFStringAppendCharacters((CFMutableStringRef)r->string, &unit, 1);
+    [r->bounds appendBytes:&bounds length:sizeof(bounds)];
+}
+
+static void moveAlong(Reader *r, CGFloat distance)
+{
+    r->textMatrix = CGAffineTransformConcat(CGAffineTransformMakeTranslation(distance, 0), r->textMatrix);
+}
+
+// The advance of 9.4.4.
+static void showString(Reader *r, CGPDFStringRef string)
+{
+    const uint8_t *bytes = CGPDFStringGetBytePtr(string);
+    size_t length = CGPDFStringGetLength(string);
+    PDFTextFont *font = r->state.font;
+    CGFloat ascent = [font ascent], descent = [font descent];
+    for (size_t i = 0; i < length && !r->stopped; ) {
+        if (++r->glyphs > PDFTextMaxCharacters) {
+            r->stopped = YES;
+            break;
+        }
+        uint32_t code;
+        size_t taken = [font readCode:&code bytes:bytes + i length:length - i];
+        i += taken;
+        CGFloat width = [font widthForCode:code];
+        NSString *text = [font stringForCode:code];
+        CGAffineTransform rendering = CGAffineTransformConcat(CGAffineTransformConcat(
+            CGAffineTransformMake(r->state.size * r->state.scale, 0, 0, r->state.size, 0, r->state.rise),
+            r->textMatrix), r->state.ctm);
+        if ([text length] > 0) {
+            CGRect bounds = CGRectApplyAffineTransform(CGRectMake(0, descent, width, ascent - descent), rendering);
+            for (NSUInteger u = 0; u < [text length] && !r->stopped; u++)
+                appendUnit(r, [text characterAtIndex:u], bounds);
+        }
+        CGFloat wordSpace = taken == 1 && code == 32 ? r->state.wordSpace : 0;
+        moveAlong(r, (width * r->state.size + r->state.charSpace + wordSpace) * r->state.scale);
+    }
+}
+
+static void moveLine(Reader *r, CGFloat x, CGFloat y)
+{
+    r->lineMatrix = CGAffineTransformConcat(CGAffineTransformMakeTranslation(x, y), r->lineMatrix);
+    r->textMatrix = r->lineMatrix;
+}
+
+static void showPoppedString(CGPDFScannerRef scanner, Reader *r)
+{
+    CGPDFStringRef string;
+    if (CGPDFScannerPopString(scanner, &string))
+        showString(r, string);
+}
+
+// An operator callback: counted against the limit, and no exception gets into the scanner.
+#define OPERATOR(function) \
+    static void function(CGPDFScannerRef scanner, Reader *r); \
+    static void function##Callback(CGPDFScannerRef scanner, void *info) \
+    { \
+        Reader *r = info; \
+        if (r->stopped || ++r->operators > PDFTextMaxOperators) { \
+            r->stopped = YES; \
+            return; \
+        } \
+        @try { \
+            function(scanner, r); \
+        } @catch (id exception) { \
+            NSLog(@"PDFKit: reading the text of a page: %@", exception); \
+            r->stopped = YES; \
+        } \
+    } \
+    static void function(CGPDFScannerRef scanner, Reader *r)
+
+OPERATOR(beginText)
+{
+    r->textMatrix = r->lineMatrix = CGAffineTransformIdentity;
+}
+
+OPERATOR(setFont)
+{
+    CGFloat size;
+    const char *name;
+    if (!popNumbers(scanner, &size, 1) || !CGPDFScannerPopName(scanner, &name))
+        return;
+    r->state.size = size;
+    r->state.font = r->noFont;
+    CGPDFObjectRef object = CGPDFContentStreamGetResource(CGPDFScannerGetContentStream(scanner), "Font", name);
+    CGPDFDictionaryRef dictionary;
+    if (object == NULL || !CGPDFObjectGetValue(object, kCGPDFObjectTypeDictionary, &dictionary))
+        return;
+    NSValue *key = [NSValue valueWithPointer:dictionary];
+    PDFTextFont *font = [r->fonts objectForKey:key];
+    if (font == nil && [r->fonts count] < PDFTextMaxFonts) {
+        font = [[[PDFTextFont alloc] initWithDictionary:dictionary shared:&r->shared] autorelease];
+        [r->fonts setObject:font forKey:key];
+    }
+    if (font != nil)
+        r->state.font = font;
+}
+
+OPERATOR(moveText)
+{
+    CGFloat t[2];
+    if (popNumbers(scanner, t, 2))
+        moveLine(r, t[0], t[1]);
+}
+
+OPERATOR(moveTextSetLeading)
+{
+    CGFloat t[2];
+    if (popNumbers(scanner, t, 2)) {
+        r->state.leading = -t[1];
+        moveLine(r, t[0], t[1]);
+    }
+}
+
+OPERATOR(setTextMatrix)
+{
+    CGFloat m[6];
+    if (popNumbers(scanner, m, 6))
+        r->textMatrix = r->lineMatrix = CGAffineTransformMake(m[0], m[1], m[2], m[3], m[4], m[5]);
+}
+
+OPERATOR(nextLine)
+{
+    moveLine(r, 0, -r->state.leading);
+}
+
+OPERATOR(setCharSpace)
+{
+    popNumbers(scanner, &r->state.charSpace, 1);
+}
+
+OPERATOR(setWordSpace)
+{
+    popNumbers(scanner, &r->state.wordSpace, 1);
+}
+
+OPERATOR(setScale)
+{
+    CGFloat percent;
+    if (popNumbers(scanner, &percent, 1))
+        r->state.scale = percent / 100;
+}
+
+OPERATOR(setLeading)
+{
+    popNumbers(scanner, &r->state.leading, 1);
+}
+
+OPERATOR(setRise)
+{
+    popNumbers(scanner, &r->state.rise, 1);
+}
+
+OPERATOR(showText)
+{
+    showPoppedString(scanner, r);
+}
+
+static void scanContent(Reader *r, CGPDFContentStreamRef content)
+{
+    CGPDFScannerRef scanner = CGPDFScannerCreate(content, r->table, r);
+    @try {
+        CGPDFScannerScan(scanner);
+    } @finally {
+        CGPDFScannerRelease(scanner);
+    }
+}
+
+static CGPDFOperatorTableRef createOperatorTable(void)
+{
+    static const struct { const char *name; CGPDFOperatorCallback callback; } operators[] = {
+        {"BT", beginTextCallback}, {"Tf", setFontCallback}, {"Td", moveTextCallback},
+        {"TD", moveTextSetLeadingCallback}, {"Tm", setTextMatrixCallback}, {"T*", nextLineCallback},
+        {"Tc", setCharSpaceCallback}, {"Tw", setWordSpaceCallback}, {"Tz", setScaleCallback},
+        {"TL", setLeadingCallback}, {"Ts", setRiseCallback}, {"Tj", showTextCallback},
+    };
+    CGPDFOperatorTableRef table = CGPDFOperatorTableCreate();
+    for (size_t i = 0; i < sizeof(operators) / sizeof(operators[0]); i++)
+        CGPDFOperatorTableSetCallback(table, operators[i].name, operators[i].callback);
+    return table;
+}
+
+@implementation PDFPageText
+
+- (instancetype)initWithPage:(CGPDFPageRef)page
+{
+    if (!(self = [super init]))
+        return nil;
+    Reader reader = {
+        .state = { .ctm = CGAffineTransformIdentity, .scale = 1 },
+        .textMatrix = CGAffineTransformIdentity,
+        .lineMatrix = CGAffineTransformIdentity,
+    };
+    @autoreleasepool {
+        reader.string = [NSMutableString string];
+        reader.bounds = [NSMutableData data];
+        reader.fonts = [NSMutableDictionary dictionary];
+        reader.shared.cMaps = [NSMutableDictionary dictionary];
+        reader.noFont = [[[PDFTextFont alloc] initWithDictionary:NULL shared:&reader.shared] autorelease];
+        reader.state.font = reader.noFont;
+        reader.table = createOperatorTable();
+        CGPDFContentStreamRef content = NULL;
+        @try {
+            content = CGPDFContentStreamCreateWithPage(page);
+            scanContent(&reader, content);
+        } @catch (NSException *exception) {
+            // what was read so far stays
+            NSLog(@"PDFKit: reading the text of a page: %@", exception);
+        } @finally {
+            CGPDFContentStreamRelease(content);
+            CGPDFOperatorTableRelease(reader.table);
+        }
+        _string = [reader.string copy];
+        _bounds = [reader.bounds copy];
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    [_string release];
+    [_bounds release];
+    [super dealloc];
+}
+
+- (NSString *)string
+{
+    return _string;
+}
+
+- (CGRect)boundsAtIndex:(NSUInteger)index
+{
+    if (index >= [_bounds length] / sizeof(CGRect))
+        return CGRectZero;
+    return ((const CGRect *)[_bounds bytes])[index];
+}
+
+@end
