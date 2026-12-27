@@ -310,9 +310,11 @@ static void update_host_session(void)
                 broadcast_error(0); // kCLErrorLocationUnknown
             }
         }
-        else
+        else if (locationd_dbus_update_parameters(best_accuracy, min_distance) != 0)
         {
-            locationd_dbus_update_parameters(best_accuracy, min_distance);
+            // The session is gone and could not be started again. The next request tries once more.
+            s_dbus_active = NO;
+            broadcast_error(0); // kCLErrorLocationUnknown
         }
     }
     else
