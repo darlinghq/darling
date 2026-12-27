@@ -48,7 +48,7 @@ fi
 # both 32-bit harnesses build the same three programs
 multi32() { # ARCH DIR THREE_TEXT HUGE_TEXT
 	local d="$2" ref; ref="$(lipo -archs "$d/g/multidylib_test_ref" 2>&1)"
-	if [ "$ref" != "$HOST_ARCH" ]; then dskip "$1.two" "its reference build is for '$ref', this host is $HOST_ARCH"
+	if [ "$ref" != "$HOST_ARCH" ]; then dskip "$1" "rows two and libsystem-as-dylib: reference build is for '$ref', this host is $HOST_ARCH"
 	else
 		opts "$d" libdmath; D_REF="$d/g/multidylib_test_ref"; dcase "$1.two" "$d/g/multidylib_test"
 		D_OPTS=(--dylib "/usr/lib/libSystem.B.dylib=$d/lib/libSystem.B.dylib" --dylib "/usr/lib/libdmath.dylib=$d/lib/libdmath.dylib")

@@ -5,6 +5,7 @@
 # a case end differently. Env: OUT.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
+unset D_ONLY REQUIRE
 REPO="$(cd "$HERE/../../../.." && pwd)"
 T="${OUT:-$REPO/build-macos/dmac}/diff_test"
 [ ! -e "$T" ] || chmod -R u+rwx "$T"; rm -rf "$T"; mkdir -p "$T/bin" && T="$(cd "$T" && pwd -P)" || exit 2
@@ -65,6 +66,10 @@ selftest() (
 	D_DIRECT=("$T/bin/engfail"); c direct_status 0 ref same
 	D_DIRECT=("$T/bin/engfault"); c direct_fault 0 ref same
 	D_STDERR=all; c stderr_all 0 errx erry
+	only() { # NAME: cases a and b with D_ONLY=NAME, then the totals
+		local n; D_ONLY="$1"; echo "only $1: $({ for n in a b; do D_STATUS=0; dliteral hello; dcase "$n" "$T/bin/same" @W@; done; dsummary; echo "rc=$?"; } 2>&1 | sed 's/ (m + .*//' | tr '\n' ';')"
+	}
+	only b; only c
 )
 WANT='same: ok
 bytes: FAIL files left by
@@ -92,7 +97,9 @@ direct: ok
 direct_banner: FAIL banner '"'"'fex_host: host
 direct_status: FAIL want status 0,
 direct_fault: FAIL engine fault: d
-stderr_all: FAIL stderr of r'
+stderr_all: FAIL stderr of r
+only b: ok: b;diff: 1 ok, 0 fail (0 engine fault), 0 skip (only b);rc=0;
+only c: FAIL: no case c was run;diff: 0 ok, 0 fail (0 engine fault), 0 skip (only c);rc=1;'
 got="$(selftest "$HERE" "$T/run")"
 if [ "$got" = "$WANT" ]; then echo "ok: diff.sh self-test ($(echo "$WANT" | wc -l | tr -d ' ') cases)"
 else echo "FAIL: diff.sh self-test"; diff <(echo "$WANT") <(echo "$got"); exit 1; fi
@@ -138,6 +145,8 @@ mut "banner not compared" diff.sh '[ -n "$(d_banner "$t.m.err")" ] && [ "$(d_ban
 mut "D_STDERR=all ignored" diff.sh 'if [ -z "$why" ] && [ "$D_STDERR" = all ]; then' 'if false; then'
 mut "dotfiles not listed" difftree.py 'for n in dirs + files:' 'for n in [x for x in dirs + files if not x.startswith(".")]:'
 mut "unreadable files dropped" difftree.py 'digest = "unreadable"' 'continue'
+mut "D_ONLY ignored" diff.sh '[ "${D_ONLY:-$name}" = "$name" ] ||' 'true ||'
+mut "D_ONLY without its case accepted" diff.sh '[ -z "${D_ONLY:-}" ] || [ $((D_OK + D_BAD)) -gt 0 ] ||' 'true ||'
 mut "fixture failure ignored" diff.sh '|| { echo "cannot set up $w from' '|| true || { echo "cannot set up $w from'
 wait
 bad=0

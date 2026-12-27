@@ -40,6 +40,7 @@ free="$(df -k "$CI_OUT" | awk 'NR == 2 { print int($4 / 1048576) }')"
 DMAC="$(OUT="$CI_OUT/dmac" "$REPO/src/startup/mldr/macos/dmac/build.sh" 2> "$CI_OUT/build.log" | tail -1)"
 [ -x "$DMAC" ] || { cat "$CI_OUT/build.log"; echo "ci: dmac build failed"; exit 1; }
 export DMAC
+unset D_ONLY # diff.sh would run a single case
 
 ok=0; bad=0
 # step SET NAME SECONDS CMD...: runs one test with OUT=$CI_OUT/NAME, bounded; its log is $CI_OUT/NAME.log

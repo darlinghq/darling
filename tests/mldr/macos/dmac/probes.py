@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 """Mutation probes for argv_test.sh, run.sh, libsys.sh, multidylib.sh and bundle.sh: each edits a scratch copy of dmac, rebuilds it, and its script must then fail.
-A probe that runs a real engine names the row that must fail; any other failure is a probe error, not a kill. It needs that row's engine
+A probe that runs a real engine names the row that must fail; any other failure, or a row that already fails
+without the mutation, is a probe error, not a kill. It needs that row's engine
 and guest, otherwise it prints SKIP and is not counted. Usage: probes.py SCRATCH_DIR (python3 -I)"""
 import os, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
@@ -14,7 +15,7 @@ scratch = sys.argv[1]
 
 def files(var, default, *names):
     """NAMES under $VAR, or under DEFAULT in the engines dir, as the test scripts resolve them."""
-    return [os.path.join(os.environ.get(var) or os.path.join(ENG, default), n) for n in names]
+    return tuple(os.path.join(os.environ.get(var) or os.path.join(ENG, default), n) for n in names)
 
 FEX, PPC = files("", "fex", "fex_host"), files("", "ppc", "build/ppcg_host")
 LAUNCH = files("", "dyld/out/test", "launch", "dyld")
@@ -61,9 +62,8 @@ HOST = subprocess.run(["/bin/bash", "-c", '. "$1"; echo "$HOST_ARCH"', "-", os.p
 # the test scripts must not fail on a skip of their own, nor run another selection of rows
 ENV = {k: v for k, v in os.environ.items() if k not in ("REQUIRE", "D_ONLY")}
 
-# the direct run ("d", "direct rc=") or the host build ("r") failed, or a run hit the test's alarm (142) or the engine's:
-# a broken row or a slow machine, not the mutation, which only changes dmac's run ("m")
-NOT_A_KILL = re.compile(r" [dr] (status|exited) |direct rc=(\d+) dmac rc=\d+ want (?!\2 )|(status |exited |rc=)142|ran too long")
+# a run hit the test's own alarm (142) or the engine's: a slow machine, not the mutation
+TIMEOUT = re.compile(r"(status |exited |rc=)142|ran too long")
 
 def missing(need):
     """Why a probe that needs NEED cannot run, or ""."""
@@ -74,14 +74,47 @@ def missing(need):
         return "not run as root"
     return next(("%s is not built" % p for p in paths if not os.path.exists(p)), "")
 
+def tail(out):
+    return " / ".join(out.splitlines()[-2:])
+
+def baseline_error(script, need, rc, out):
+    """Why the row does not pass without a mutation, or "". run.sh has no row filter, so only its ok line counts."""
+    if (rc == 0 or script == "run.sh") and (not need or any(l.startswith("ok: " + need[1][:-1] + " ") for l in out.splitlines())):
+        return ""
+    return "%s %s fails without the mutation: status %d (%s)" % (script, need[1][:-1] if need else "", rc, tail(out))
+
 def verdict(name, need, rc, out):
     """(failed, line) for a test script that exited RC with stdout OUT under the mutation."""
     if rc == 0:
         return True, "PROBE SURVIVED: %s" % name
-    fail = next((l for l in out.splitlines() if l.startswith("FAIL: " + need[1] if need else "FAIL")), "")
-    if need and (not fail or NOT_A_KILL.search(fail)):
-        return True, "PROBE ERROR: %s: status %d without a real 'FAIL: %s' (%s)" % (name, rc, need[1].strip(), fail or " / ".join(out.splitlines()[-2:]))
+    want = "FAIL: " + need[1] if need else "FAIL"
+    fail = next((l for l in out.splitlines() if l.startswith(want)), "")
+    if not fail or TIMEOUT.search(fail):
+        return True, "PROBE ERROR: %s: status %d without a real '%s' (%s)" % (name, rc, want.strip(), fail or tail(out))
     return False, "probe killed: %s (%s)" % (name, fail[:90])
+
+def build(d, name="", old="", new="", src="dmac.c"):
+    """Builds a copy of dmac in D, with OLD replaced by NEW in SRC; returns its path."""
+    os.makedirs(d, exist_ok=True)
+    for f in os.listdir(SRC):
+        if f.endswith((".c", ".h")):
+            open(os.path.join(d, f), "w").write(open(os.path.join(SRC, f)).read())
+    if old:
+        p = os.path.join(d, src); s = open(p).read()
+        assert old in s, name
+        s = s.replace(old, new)
+        if "wait(&w)" in new: s = s.replace("#include <unistd.h>", "#include <unistd.h>\n#include <sys/wait.h>")
+        open(p, "w").write(s)
+    env = dict(ENV, DMAC_SRC=d, OUT=os.path.join(d, "o"))
+    return subprocess.run([os.path.join(SRC, "build.sh")], env=env, capture_output=True, text=True, check=True).stdout.split()[-1]
+
+def run(script, need, dmac, out):
+    """Runs SCRIPT with DMAC; returns its status and stdout."""
+    # the bundle probes need no engine: only part 1 of bundle.sh, the plist and refusal rows
+    env = dict(ENV, DMAC=dmac, OUT=out, PART="plist")
+    if need: env["D_ONLY"] = need[1][:-1] # the diff.sh scripts then run that case only
+    r = subprocess.run([os.path.join(HERE, script)], env=env, capture_output=True, text=True)
+    return r.returncode, r.stdout
 
 def probe(i):
     """Runs probe i; returns (failed, line)."""
@@ -91,25 +124,17 @@ def probe(i):
         if need[0] in REQ:
             return True, "FAIL probe '%s': %s and REQUIRE=%s" % (name, why, ",".join(sorted(REQ)))
         return False, "SKIP probe '%s': %s" % (name, why)
-    d = os.path.join(scratch, "p%d" % i); os.makedirs(d, exist_ok=True)
-    for f in os.listdir(SRC):
-        if f.endswith((".c", ".h")):
-            open(os.path.join(d, f), "w").write(open(os.path.join(SRC, f)).read())
-    p = os.path.join(d, src[0] if src else "dmac.c"); s = open(p).read()
-    assert old in s, name
-    s = s.replace(old, new)
-    if "wait(&w)" in new: s = s.replace("#include <unistd.h>", "#include <unistd.h>\n#include <sys/wait.h>")
-    open(p, "w").write(s)
-    env = dict(ENV, DMAC_SRC=d, OUT=os.path.join(d, "o"))
-    dm = subprocess.run([os.path.join(SRC, "build.sh")], env=env, capture_output=True, text=True, check=True).stdout.split()[-1]
-    # the bundle probes need no engine: only part 1 of bundle.sh, the plist and refusal rows
-    env = dict(ENV, DMAC=dm, OUT=os.path.join(d, "e"), PART="plist")
-    if need: env["D_ONLY"] = need[1][:-1] # the diff.sh scripts then run that case only
-    r = subprocess.run([os.path.join(HERE, script)], env=env, capture_output=True, text=True)
-    return verdict(name, need, r.returncode, r.stdout)
+    if broken[script, need]:
+        return True, "PROBE ERROR: %s: %s" % (name, broken[script, need])
+    d = os.path.join(scratch, "p%d" % i)
+    return verdict(name, need, *run(script, need, build(d, name, old, new, *src), os.path.join(d, "e")))
 
 fails = 0
-with ThreadPoolExecutor(4) as pool: # each probe has its own dir and dmac
+with ThreadPoolExecutor(4) as pool: # each run has its own dir
+    # every row must pass with the unmutated dmac first
+    rows = list(dict.fromkeys((p[3], p[1]) for p in PROBES if not (p[1] and missing(p[1]))))
+    good = build(os.path.join(scratch, "base"))
+    broken = dict(zip(rows, pool.map(lambda k: baseline_error(*rows[k], *run(*rows[k], good, os.path.join(scratch, "base%d" % k))), range(len(rows)))))
     for failed, line in pool.map(probe, range(len(PROBES))):
         print(line, flush=True); fails += failed
 sys.exit(1 if fails else 0)
