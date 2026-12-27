@@ -1,0 +1,224 @@
+# SPDX-License-Identifier: MIT
+# Modifies Zagrios/FEX at ea5cd565957966dd12e8404cd955861b459e332f (MIT).
+# Confines x86_64 guest memory accesses to the 64 GiB (2^36) guest window under FEX_GUEST_BASE.
+--- a/FEXCore/Source/Interface/Core/JIT/JITClass.h	2026-12-24 17:17:54.645543805 +0100
++++ b/FEXCore/Source/Interface/Core/JIT/JITClass.h	2026-12-24 17:17:54.645689598 +0100
+@@ -137,12 +137,13 @@
+   }
+ 
+ 
+-  // Darwin port: guest base offset. Translates a guest address register into a host address register
+-  // (GUESTBASE + guest address). Tmp must be a register the caller is not using.
++  // Darwin port: guest base offset with 64 GiB (2^36) sandbox check in 64-bit mode (defined in MemoryOps.cpp).
++  void GuestPtrChecked(ARMEmitter::Register Dst, ARMEmitter::Register Guest, ARMEmitter::Register Scratch);
++
+   [[nodiscard]]
+   ARMEmitter::Register GuestPtr(ARMEmitter::Register Guest, [[maybe_unused]] ARMEmitter::Register Tmp) {
+ #ifdef FEX_GUEST_BASE
+-    add(ARMEmitter::Size::i64Bit, Tmp, GUESTBASE, Guest, ARMEmitter::ShiftType::LSL, 0);
++    GuestPtrChecked(Tmp, Guest, Tmp);
+     return Tmp;
+ #else
+     return Guest;
+--- a/FEXCore/Source/Interface/Core/JIT/MemoryOps.cpp	2026-12-24 17:17:54.652656594 +0100
++++ b/FEXCore/Source/Interface/Core/JIT/MemoryOps.cpp	2026-12-24 17:17:54.652820637 +0100
+@@ -349,12 +349,38 @@
+   }
+ }
+ 
++// Darwin port: redirects out-of-window addresses to GUESTBASE - 0x80000 (center of the 1 MiB PROT_NONE guard
++// below the window, keeping peeled offsets [-16 KiB, +128 KiB] inside PROT_NONE) without clobbering NZCV.
++void Arm64JITCore::GuestPtrChecked(ARMEmitter::Register Dst, ARMEmitter::Register Guest, ARMEmitter::Register Scratch) {
++#ifdef FEX_GUEST_BASE
++  if (CTX->Config.Is64BitMode()) {
++    const auto S = (Dst != Guest) ? Dst : Scratch;
++    LOGMAN_THROW_A_FMT(S != Guest, "GuestPtrChecked needs a scratch register distinct from Guest");
++    ARMEmitter::ForwardLabel Oob {}, Done {};
++    lsr(ARMEmitter::Size::i64Bit, S, Guest, 36);
++    (void)cbnz(ARMEmitter::Size::i64Bit, S, &Oob);
++    add(ARMEmitter::Size::i64Bit, Dst, GUESTBASE, Guest, ARMEmitter::ShiftType::LSL, 0);
++    (void)b(&Done);
++    (void)Bind(&Oob);
++    sub(ARMEmitter::Size::i64Bit, Dst, GUESTBASE, 0x80000);
++    (void)Bind(&Done);
++  } else {
++    add(ARMEmitter::Size::i64Bit, Dst, GUESTBASE, Guest, ARMEmitter::ShiftType::LSL, 0);
++  }
++#else
++  (void)Scratch;
++  if (Dst != Guest) {
++    mov(ARMEmitter::Size::i64Bit, Dst, Guest);
++  }
++#endif
++}
++
+ DEF_OP(GuestToHost) {
+   const auto Op = IROp->C<IR::IROp_GuestToHost>();
+   const auto Dst = GetReg(Node);
+   const auto Src = GetReg(Op->Addr);
+ #ifdef FEX_GUEST_BASE
+-  add(ARMEmitter::Size::i64Bit, Dst, GUESTBASE, Src, ARMEmitter::ShiftType::LSL, 0);
++  GuestPtrChecked(Dst, Src, TMP1);
+ #else
+   mov(ARMEmitter::Size::i64Bit, Dst, Src);
+ #endif
+@@ -1164,7 +1190,7 @@
+     }
+ 
+ #ifdef FEX_GUEST_BASE
+-    add(ARMEmitter::Size::i64Bit, TempMemReg, TempMemReg, GUESTBASE, ARMEmitter::ShiftType::LSL, 0);
++    GuestPtrChecked(TempMemReg, TempMemReg, WorkingReg);
+ #endif
+     // Now that the address is calculated. Do the load.
+     switch (ElementSize) {
+@@ -1504,7 +1530,8 @@
+   const auto Dst = GetReg(Node);
+ 
+   sub(ARMEmitter::Size::i64Bit, TMP1, AddrSrc, ValueSize);
+-  const ARMEmitter::ExtendedMemOperand Mem(GUESTBASE, TMP1, ARMEmitter::ExtendedType::LSL_64, 0);
++  GuestPtrChecked(TMP2, TMP1, TMP2);
++  const ARMEmitter::ExtendedMemOperand Mem(TMP2, ARMEmitter::IndexType::OFFSET, 0);
+   switch (ValueSize) {
+   case 1: strb(Src.W(), Mem); break;
+   case 2: strh(Src.W(), Mem); break;
+@@ -1608,7 +1635,7 @@
+   const auto Dst = GetReg(Op->Addr);
+ 
+   sub(ARMEmitter::Size::i64Bit, TMP1, Dst, 2 * ValueSize);
+-  add(ARMEmitter::Size::i64Bit, TMP2, GUESTBASE, TMP1, ARMEmitter::ShiftType::LSL, 0);
++  GuestPtrChecked(TMP2, TMP1, TMP2);
+   switch (ValueSize) {
+   case 4: stp<ARMEmitter::IndexType::OFFSET>(Src1.W(), Src2.W(), TMP2, 0); break;
+   case 8: stp<ARMEmitter::IndexType::OFFSET>(Src1.X(), Src2.X(), TMP2, 0); break;
+@@ -1648,7 +1675,8 @@
+ 
+   LOGMAN_THROW_A_FMT(Dst != Addr, "Invalid");
+ 
+-  const ARMEmitter::ExtendedMemOperand Mem(GUESTBASE, Addr.X(), ARMEmitter::ExtendedType::LSL_64, 0);
++  GuestPtrChecked(TMP1, Addr, TMP1);
++  const ARMEmitter::ExtendedMemOperand Mem(TMP1, ARMEmitter::IndexType::OFFSET, 0);
+   switch (Size) {
+   case 1: ldrb(Dst.W(), Mem); break;
+   case 2: ldrh(Dst.W(), Mem); break;
+@@ -1706,7 +1734,7 @@
+   LOGMAN_THROW_A_FMT(Dst1 != Addr && Dst2 != Addr, "Invalid");
+   LOGMAN_THROW_A_FMT(Dst1 != Dst2, "Invalid");
+ 
+-  add(ARMEmitter::Size::i64Bit, TMP1, GUESTBASE, Addr, ARMEmitter::ShiftType::LSL, 0);
++  GuestPtrChecked(TMP1, Addr, TMP1);
+   switch (Size) {
+   case 4: ldp<ARMEmitter::IndexType::OFFSET>(Dst1.W(), Dst2.W(), TMP1, 0); break;
+   case 8: ldp<ARMEmitter::IndexType::OFFSET>(Dst1.X(), Dst2.X(), TMP1, 0); break;
+@@ -1995,9 +2023,11 @@
+ #endif
+   } else {
+     const auto Prefix = GetReg(Op->Prefix);
+-    add(TMP2, Prefix.X(), MemReg.X());
+ #ifdef FEX_GUEST_BASE
+-    add(ARMEmitter::Size::i64Bit, TMP2, TMP2, GUESTBASE, ARMEmitter::ShiftType::LSL, 0);
++    add(TMP3, Prefix.X(), MemReg.X());
++    GuestPtrChecked(TMP2, TMP3, TMP2);
++#else
++    add(TMP2, Prefix.X(), MemReg.X());
+ #endif
+   }
+ 
+@@ -2233,8 +2263,8 @@
+ 
+   mov(TMP1, Length.X());
+ #ifdef FEX_GUEST_BASE
+-  add(ARMEmitter::Size::i64Bit, TMP2, GUESTBASE, MemRegDest, ARMEmitter::ShiftType::LSL, 0);
+-  add(ARMEmitter::Size::i64Bit, TMP3, GUESTBASE, MemRegSrc, ARMEmitter::ShiftType::LSL, 0);
++  GuestPtrChecked(TMP2, MemRegDest, TMP2);
++  GuestPtrChecked(TMP3, MemRegSrc, TMP3);
+ #else
+   mov(TMP2, MemRegDest.X());
+   mov(TMP3, MemRegSrc.X());
+--- a/FEXCore/Source/Interface/Core/JIT/AtomicOps.cpp	2026-12-24 17:17:54.658369409 +0100
++++ b/FEXCore/Source/Interface/Core/JIT/AtomicOps.cpp	2026-12-24 17:17:54.658549452 +0100
+@@ -51,11 +51,17 @@
+       const bool InPlace = Desired0 == TMP1 && CaspalDst0 == TMP3;
+       const auto HostMem = Desired0 != TMP1 ? TMP1.R() : (CaspalDst0 != TMP3 ? TMP3.R() : MemSrc);
+       if (InPlace) {
+-        add(ARMEmitter::Size::i64Bit, MemSrc, MemSrc, GUESTBASE, ARMEmitter::ShiftType::LSL, 0);
++        if (CTX->Config.Is64BitMode()) {
++          str<ARMEmitter::IndexType::PRE>(TMP1, ARMEmitter::Reg::rsp, -16);
++          GuestPtrChecked(MemSrc, MemSrc, TMP1);
++          ldr<ARMEmitter::IndexType::POST>(TMP1, ARMEmitter::Reg::rsp, 16);
++        } else {
++          add(ARMEmitter::Size::i64Bit, MemSrc, MemSrc, GUESTBASE, ARMEmitter::ShiftType::LSL, 0);
++        }
+         caspal(EmitSize, CaspalDst0, CaspalDst1, Desired0, Desired1, MemSrc);
+         sub(ARMEmitter::Size::i64Bit, MemSrc, MemSrc, GUESTBASE, ARMEmitter::ShiftType::LSL, 0);
+       } else {
+-        add(ARMEmitter::Size::i64Bit, HostMem, GUESTBASE, MemSrc, ARMEmitter::ShiftType::LSL, 0);
++        GuestPtrChecked(HostMem, MemSrc, HostMem);
+         caspal(EmitSize, CaspalDst0, CaspalDst1, Desired0, Desired1, HostMem);
+       }
+     }
+--- a/FEXCore/Source/Interface/Core/JIT/BranchOps.cpp	2026-12-24 17:17:54.663054503 +0100
++++ b/FEXCore/Source/Interface/Core/JIT/BranchOps.cpp	2026-12-24 17:17:54.663187421 +0100
+@@ -366,7 +366,7 @@
+   auto BaseReg = TMP2;
+   auto TmpDataReg = TMP3;
+ #ifdef FEX_GUEST_BASE
+-  add(ARMEmitter::Size::i64Bit, BaseReg, GUESTBASE, Base, ARMEmitter::ShiftType::LSL, 0);
++  GuestPtrChecked(BaseReg, Base, BaseReg);
+ #else
+   mov(ARMEmitter::Size::i64Bit, BaseReg, Base);
+ #endif
+--- a/FEXCore/Source/Interface/Core/Addressing.cpp	2026-12-24 17:17:54.667919392 +0100
++++ b/FEXCore/Source/Interface/Core/Addressing.cpp	2026-12-24 17:17:54.668097477 +0100
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: MIT
+ #include "Interface/Core/Addressing.h"
+ 
++#include <FEXCore/Utils/GuestBase.h>
+ #include "Interface/IR/IREmitter.h"
+ #include "FEXCore/Utils/MathUtils.h"
+ #include "Interface/IR/IR.h"
+@@ -110,7 +111,11 @@
+ 
+   if (AtomicTSO) {
+     // TODO: LRCPC3 support for vector Imm9.
++#ifdef FEX_GUEST_BASE
++  } else if (false) {
++#else
+   } else if (!Is32Bit && A.Base && (A.Index || A.Segment) && !A.Offset && (A.IndexScale == 1 || A.IndexScale == AccessSizeAsImm)) {
++#endif
+     AddressMode B = A;
+ 
+     // ScaledRegisterLoadstore
+@@ -126,9 +131,15 @@
+ 
+   if (Vector || !AtomicTSO) {
+     if ((A.Base || A.Segment) && A.Offset) {
++#ifdef FEX_GUEST_BASE
++      const bool Const_16K = A.Offset > -16384 && A.Offset < 16384 && GPRSizeMatchesAddrSize;
++
++      if (Const_16K) {
++#else
+       const bool Const_16K = A.Offset > -16384 && A.Offset < 16384 && GPRSizeMatchesAddrSize && Is32Bit;
+ 
+       if (!Is32Bit || Const_16K) {
++#endif
+         // Peel off the offset
+         AddressMode B = A;
+         B.Offset = 0;
+--- a/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp	2026-12-24 17:17:54.673944085 +0100
++++ b/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp	2026-12-24 17:17:54.674206296 +0100
+@@ -4353,11 +4353,10 @@
+   auto SegmentOffset = _And(OpSize::i32Bit, Selector, _Constant(OffsetMask));
+   Ref SegmentBase = _LoadContextGPRIndexed(GDT, OpSize::i64Bit, offsetof(FEXCore::Core::CPUState, segment_arrays[0]), 8);
+ #ifdef FEX_GUEST_BASE
+-  // Darwin port: the descriptor table is host memory but LoadMem adds the guest base to its address; remove it first so
+-  // the access lands on the host table (a segment register load otherwise faults at a random host address).
+-  SegmentBase = _Sub(OpSize::i64Bit, SegmentBase, _Constant(FEXCore::GuestBase));
+-#endif
++  return _LoadMemGPR(OpSize::i64Bit, SegmentBase, SegmentOffset, OpSize::i8Bit, MemOffsetType::UXTW, 1 | IR::OffsetScaleHostBase);
++#else
+   return _LoadMemGPR(OpSize::i64Bit, SegmentBase, SegmentOffset, OpSize::i8Bit, MemOffsetType::UXTW, 1);
++#endif
+ }
+ 
+ // The 32-bit base of a descriptor, zero-extended.

@@ -322,8 +322,11 @@ struct HostThreadEmulator {
   // Guest stack for callbacks made while no guest code runs on the host thread; mapped on first use.
   void* callback_stack;
   // FEX keeps the GDT per thread; with a zeroed CPUState segment_arrays stays null and the decoder
-  // dereferences null when it reads the CS descriptor.
-  FEXCore::Core::CPUState::gdt_segment gdt[32];
+  // dereferences null when it reads the CS descriptor. LoadSegmentDescriptor masks selectors with
+  // 0xfff8 (8192 8-byte entries, 64 KiB); keep it RW for set_thread_area TLS slots and guard both ends.
+  void* gdt_alloc;
+  size_t gdt_alloc_size;
+  FEXCore::Core::CPUState::gdt_segment* gdt;
   // Intrusive list of live FEX threads, guarded by g_threads_mutex (global lock order:
   // g_threads_mutex -> CodeInvalidationMutex -> g_smc_mutex).
   HostThreadEmulator* prev;
@@ -597,6 +600,7 @@ static void destroy_host_thread_emulator(void* p) {
     emu->prev = emu->next = nullptr;
   }
   g_ctx->DestroyThread(emu->thread);
+  ::munmap(emu->gdt_alloc, emu->gdt_alloc_size);
   ::munmap(emu->callret_alloc, emu->callret_alloc_size);
   if (emu->callback_stack) {
     if (g_mode == GuestMode::I386 && g_low_munmap) {
@@ -623,7 +627,8 @@ static HostThreadEmulator* host_thread_emulator() {
   // State.callret_sp; a zero value faults at -8. Guarded allocation mirrors
   // LinuxSyscalls/ThreadManager.cpp:170-196.
   constexpr size_t kCallRetSize = FEXCore::Core::InternalThreadState::CALLRET_STACK_SIZE;
-  const size_t host_page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+  const long ps = sysconf(_SC_PAGESIZE);
+  const size_t host_page = ps > 0 ? static_cast<size_t>(ps) : 4096;
   const size_t callret_alloc_size = kCallRetSize + 2 * host_page;
   void* callret_alloc = ::mmap(nullptr, callret_alloc_size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
   if (callret_alloc == MAP_FAILED) {
@@ -638,7 +643,25 @@ static HostThreadEmulator* host_thread_emulator() {
   }
   thread->CallRetStackBase = callret_base;
 
-  auto* emu = new HostThreadEmulator {thread, callret_alloc, callret_alloc_size, nullptr, {}, nullptr, nullptr};
+  static_assert(sizeof(FEXCore::Core::CPUState::gdt_segment) == 8, "gdt_segment must be 8 bytes");
+  constexpr size_t kGdtEntries = 8192;
+  const size_t gdt_bytes = ((kGdtEntries * sizeof(FEXCore::Core::CPUState::gdt_segment) + host_page - 1) / host_page) * host_page;
+  const size_t gdt_alloc_size = gdt_bytes + 2 * host_page;
+  void* gdt_alloc = ::mmap(nullptr, gdt_alloc_size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (gdt_alloc == MAP_FAILED) {
+    ::munmap(callret_alloc, callret_alloc_size);
+    g_ctx->DestroyThread(thread);
+    return nullptr;
+  }
+  auto* gdt = reinterpret_cast<FEXCore::Core::CPUState::gdt_segment*>(static_cast<uint8_t*>(gdt_alloc) + host_page);
+  if (::mprotect(gdt, gdt_bytes, PROT_READ | PROT_WRITE) != 0) {
+    ::munmap(gdt_alloc, gdt_alloc_size);
+    ::munmap(callret_alloc, callret_alloc_size);
+    g_ctx->DestroyThread(thread);
+    return nullptr;
+  }
+
+  auto* emu = new HostThreadEmulator {thread, callret_alloc, callret_alloc_size, nullptr, gdt_alloc, gdt_alloc_size, gdt, nullptr, nullptr};
 
   // Mirrors the default setup in FEX's ThreadManager.cpp for a thread that inherits nothing.
   auto* frame = thread->CurrentFrame;
