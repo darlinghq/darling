@@ -16,10 +16,11 @@ static const char *const known[] = { "EnableMenuItem", "DisableMenuItem", "Check
 	"MemError", "TickCount", "CopyWindowTitleAsCFString", "CFStringGetPascalString", "CFRelease", "DrawDialog",
 	"SetControlFontStyle", "InitOpenTransportInContext", "CloseOpenTransportInContext", "OTOpenEndpointInContext", "OTCloseProvider",
 	"OTAllocMemInContext", "SndSoundManagerVersion", "SPBVersion", "TextOrder", "CloseDialog",
-	"GetMCInfo", "SetMCInfo", "DisposeMCInfo" };
+	"GetMCInfo", "SetMCInfo", "DisposeMCInfo", "FreeMem", "MaxBlock", "MaxMem", "PurgeSpace", "CompactMem" };
 enum { CODE_BASE = 0x7000u, I_ENABLE = 0, I_DISABLE, I_CHECK, I_COUNT, I_WINDOW_OF_PORT, I_WINDOW_PORT, I_INVAL, I_VALID, I_PB_FCB, I_TEXTWIDTH,
 	I_CUR_SCRAP, I_SCRAP_SIZE, I_SCRAP_DATA, I_PUT_FLAVOR, I_CLEAR_SCRAP, I_SET_HSIZE, I_MEM_ERROR, I_TICKCOUNT, I_COPY_TITLE, I_PASCAL_STRING, I_CF_RELEASE, I_DRAW_DIALOG, I_SET_CTL_STYLE, I_OT_INIT, I_OT_CLOSE, I_OT_OPEN, I_OT_CLOSE_PROV, I_OT_ALLOC, I_SND_VERSION, I_SPB_VERSION, I_TEXT_ORDER, I_CLOSE_DIALOG,
-	I_GET_MCINFO, I_SET_MCINFO, I_DISPOSE_MCINFO };
+	I_GET_MCINFO, I_SET_MCINFO, I_DISPOSE_MCINFO,
+	I_FREE_MEM, I_MAX_BLOCK, I_MAX_MEM, I_PURGE_SPACE, I_COMPACT_MEM };
 enum { SCRAP_REF = 0x5C5C0001, SCRAP_TYPE = 0x54455854 /* 'TEXT' */ };
 #define NO_TYPE_ERR 0xFFFFFF9Au
 enum { FCB_SIZE = 62, FCB_AT_IOREFNUM = 24, FCB_AT_IOFCBVREFNUM = 52 };
@@ -1087,6 +1088,34 @@ static void test_table(void)
 }
 
 /* cfm_toolbox_carbon_names is what a host binds at start (cfm_native.c): it is exactly the names that the routines ask Carbon for */
+/* A classic program's heap is its partition: the free memory reports are never less than the preferred size of its 'SIZE' resource */
+static void test_partition_reports(void)
+{
+	enum { TOTAL = GUEST_BASE + 0x100, CONTIG = GUEST_BASE + 0x104, MIB = 1024 * 1024 };
+	static const char *const names[] = { "FreeMem", "MaxBlock", "MaxMem" };
+	struct rig g;
+	uint32_t result;
+	unsigned i;
+
+	rig_init(&g);
+	g.f.returns = 20 * MIB;  /* what Carbon's Memory Manager reports */
+	for (i = 0; i < 3; i++)
+		CHECK(names[i], call(&g, names[i], 0, 0, 0, 0, &result) == NULL && result == 20 * MIB);
+	cfm_tb_set_partition(100 * MIB);
+	for (i = 0; i < 3; i++)
+		CHECK(names[i], call(&g, names[i], 0, 0, 0, 0, &result) == NULL && result == 100 * MIB);
+	put32(fake_guest(&g.f, TOTAL, 4), 20 * MIB);
+	put32(fake_guest(&g.f, CONTIG, 4), 20 * MIB);
+	CHECK("PurgeSpace reports the partition", call(&g, "PurgeSpace", TOTAL, CONTIG, 0, 0, &result) == NULL
+		&& get32(fake_guest(&g.f, TOTAL, 4)) == 100 * MIB && get32(fake_guest(&g.f, CONTIG, 4)) == 100 * MIB);
+	CHECK("CompactMem gives what is asked for", call(&g, "CompactMem", 64 * MIB, 0, 0, 0, &result) == NULL && result == 64 * MIB);
+	CHECK("CompactMem gives no more than the partition", call(&g, "CompactMem", 200 * MIB, 0, 0, 0, &result) == NULL
+		&& result == 100 * MIB);
+	cfm_tb_set_partition(8 * MIB);
+	CHECK("a smaller partition changes nothing", call(&g, "FreeMem", 0, 0, 0, 0, &result) == NULL && result == 20 * MIB);
+	cfm_tb_set_partition(0);
+}
+
 static void test_carbon_names(void)
 {
 	unsigned i, j;
@@ -1139,6 +1168,7 @@ int main(void)
 	test_title_dialog_control();
 	test_desktop_manager();
 	test_open_transport();
+	test_partition_reports();
 	test_carbon_names();
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;

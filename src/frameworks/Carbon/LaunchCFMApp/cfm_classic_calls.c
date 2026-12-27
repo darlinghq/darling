@@ -90,6 +90,82 @@ static void os_err(uint32_t *result, int32_t err)
 
 /* ---- Memory Manager ---- */
 
+/* The application partition of a classic program: the preferred size of its 'SIZE' resource, which the Process Manager gives it
+   (Inside Macintosh: Processes, "The Size Resource"), and so what the free memory of its heap is at launch. 0 when it has none or it is
+   no more than what Carbon's Memory Manager reports, whose figures then stay. Memory is not counted against it. */
+static uint32_t partition;
+
+void cfm_tb_set_partition(uint32_t bytes)
+{
+	partition = bytes;
+}
+
+/* Carbon's routine for the MemError and the NIL arguments, and then the partition where it is the larger figure */
+static const char *heap_report(const struct cfm_bridge_env *env, const uint32_t *args, uint32_t *result, const char *name)
+{
+	if (!tbe_carbon((void *)env, name, args, result))
+		return refusal(name, "Darling's Carbon has no such routine here");
+	return NULL;
+}
+
+static void at_least_partition(const struct cfm_bridge_env *env, uint32_t address)
+{
+	uint8_t *size = address == 0 ? NULL : tbe_guest((void *)env, address, 4);
+
+	if (size != NULL && classic_get32(size) < partition)
+		classic_put32(size, partition);
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_free_mem)
+{
+	const char *m = heap_report(env, args, result, "FreeMem");
+
+	if (m == NULL && *result < partition)
+		*result = partition;
+	return m;
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_max_block)
+{
+	const char *m = heap_report(env, args, result, "MaxBlock");
+
+	if (m == NULL && *result < partition)
+		*result = partition;
+	return m;
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_max_mem)
+{
+	const char *m = heap_report(env, args, result, "MaxMem");
+
+	if (m == NULL && *result < partition)
+		*result = partition;
+	return m;
+}
+
+/* PurgeSpace(VAR total, VAR contig) */
+CFM_TOOLBOX_ROUTINE(cfm_tb_purge_space)
+{
+	const char *m = heap_report(env, args, result, "PurgeSpace");
+
+	if (m == NULL) {
+		at_least_partition(env, args[0]);
+		at_least_partition(env, args[1]);
+	}
+	return m;
+}
+
+/* CompactMem(cbNeeded): the largest free block, of which no more than the size asked for matters */
+CFM_TOOLBOX_ROUTINE(cfm_tb_compact_mem)
+{
+	const char *m = heap_report(env, args, result, "CompactMem");
+	uint32_t could = args[0] < partition ? args[0] : partition;
+
+	if (m == NULL && *result < could)
+		*result = could;
+	return m;
+}
+
 CFM_TOOLBOX_ROUTINE(cfm_tb_new_ptr_sys_clear)
 {
 	NEED_CLASSIC("NewPtrSysClear");
