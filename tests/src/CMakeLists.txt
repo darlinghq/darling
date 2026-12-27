@@ -46,6 +46,15 @@ darling_guest_test(launchservices_open_relative_path LIBRARIES AppKit CoreServic
 # HIToolbox: a window has at most one activate event waiting for the program
 darling_guest_test(classic_activate_events DISPLAY ARCHS i386 LIBRARIES Carbon)
 
+# QuickDraw: what a picture records of CopyBits
+darling_guest_test(qd_picture_bitmap_copy ARCHS i386 LIBRARIES Carbon)
+
+# HIToolbox: a window that comes in front on the classic screen has its own background
+darling_guest_test(classic_screen_dialog DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET classic_screen_dialog_i386)
+	target_link_options(classic_screen_dialog_i386 PRIVATE -Wl,-sdk_version,10.5)
+endif()
+
 # HIToolbox: the colors and metrics of Carbon menus as HITheme draws and reports them
 darling_guest_test(carbon_menu_look LIBRARIES Carbon)
 
@@ -229,6 +238,8 @@ endforeach()
 
 # libdispatch: data objects are destroyed with their last reference, dispatch's or Objective-C's
 darling_guest_test(libdispatch_data_release LIBRARIES CoreFoundation)
+# libdispatch: global and created queues run their work with the class that was asked for
+darling_guest_test(libdispatch_queue_classes ARCHS x86_64 i386 arm64)
 
 # libm: the functions behind the simd round()
 foreach (arch IN ITEMS x86_64 i386 arm64)
@@ -790,7 +801,8 @@ foreach (name IN ITEMS
 	uikit_appservices2_services uikit_appservices_application uikit_appservices_device_screen
 	uikit_appservices_layout_guides uikit_appservices_pasteboard uikit_appservices_restoration
 	uikit_autolayout_constraints uikit_bar_item_appearance uikit_bitmap_context uikit_button_titles
-	uikit_compositional_repeating uikit_constant_values uikit_content_size_adjusting uikit_control_target_action
+	uikit_color_archive uikit_compositional_repeating uikit_constant_values uikit_content_size_adjusting
+	uikit_control_target_action
 	uikit_controller_initializers uikit_controllers_animation uikit_controllers_bars_edges uikit_controllers_bars_items
 	uikit_controllers_bars_presentation uikit_controllers_bars_tabs uikit_controllers_bars_viewcontroller
 	uikit_controllers_containers uikit_controllers_presentation uikit_controls_text_images uikit_coverage_classes
@@ -812,6 +824,9 @@ foreach (name IN ITEMS
 		add_darling_executable(${name}_x86_64 ARCHS x86_64 SOURCES ${name}.m)
 		if (NOT name STREQUAL uikit_textkit2_navigation) # written without ARC
 			target_compile_options(${name}_x86_64 PRIVATE -fobjc-arc)
+		endif()
+		if (name STREQUAL uikit_color_archive)
+			target_compile_options(${name}_x86_64 PRIVATE -DDARLING_ONLY)
 		endif()
 		target_compile_options(${name}_x86_64 PRIVATE -iframework "${DARLING_SWIFT_SDK}/System/iOSSupport/System/Library/Frameworks")
 		foreach (reexport IN ITEMS UIKitCore PrintKitUI ShareSheet DocumentManager)
@@ -843,10 +858,19 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET UIKitCore AND "x86_64" IN_LIST DARLING_ARCH
 			list(APPEND flags "@${CMAKE_BINARY_DIR}/src/external/swift/openswiftui-test-flags.rsp")
 			list(APPEND frameworks swiftSwiftUI)
 		endif()
+		set(modules)
+		set(subdir_modules iOSSupport/UIKit)
+		if (name STREQUAL appintents_uikit)
+			set(modules AppIntents)
+			list(APPEND subdir_modules iOSSupport/_AppIntents_UIKit)
+			list(APPEND flags -D PRIVATE_API)
+			list(APPEND frameworks swiftAppIntents _AppIntents_UIKit)
+		endif()
 		add_darling_swift_object(${name}_object PROGRAM
 			SOURCES "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/${name}.swift"
-			MODULES Foundation CoreGraphics Dispatch CoreFoundation ObjectiveC Darwin Symbols DeveloperToolsSupport
-			SUBDIR_MODULES iOSSupport/UIKit
+			MODULES ${modules} Foundation CoreGraphics Dispatch CoreFoundation ObjectiveC Darwin Symbols
+				DeveloperToolsSupport
+			SUBDIR_MODULES ${subdir_modules}
 			FLAGS ${flags})
 		set(target ${name}_x86_64)
 		add_darling_executable(${target} ARCHS x86_64 SOURCES ${${name}_object_OBJECT})
@@ -878,6 +902,9 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET UIKitCore AND "x86_64" IN_LIST DARLING_ARCH
 		ARGS "/Volumes/SystemRoot${CMAKE_SOURCE_DIR}/tests/coreui-asset-catalog")
 	if (TARGET swiftSwiftUI)
 		darling_uikit_swift_test(uikit_trait_bridged_environment_key)
+	endif()
+	if (TARGET _AppIntents_UIKit)
+		darling_uikit_swift_test(appintents_uikit DISPLAY)
 	endif()
 endif()
 
@@ -2070,7 +2097,7 @@ set_tests_properties(xnu_mount_table_host PROPERTIES TIMEOUT 300)
 
 # Foundation: tests of the foundation submodule
 foreach (name IN ITEMS nsxpc-custom-transport nsstring-resolve-symlinks-cache filecoordinator-non-file-url
-		nsfilecoordinator-error)
+		nsfilecoordinator-error home-directory-override tilde-user-paths)
 	foreach (arch IN ITEMS x86_64 i386)
 		# the transport test declares its instance variables in a class extension: no 32-bit layout
 		if (NOT "${arch}" IN_LIST DARLING_ARCHS OR (arch STREQUAL i386 AND name STREQUAL nsxpc-custom-transport))
@@ -2124,6 +2151,9 @@ if ("arm64" IN_LIST DARLING_ARCHS)
 	add_test(NAME dynarmic_fault_access_arm64 COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:dynarmic_fault_access_arm64>)
 	set_tests_properties(dynarmic_fault_access_arm64 PROPERTIES TIMEOUT 240)
 endif()
+
+# the signal for an access to an address without a mapping, and to one whose protection forbids it
+darling_guest_test(bad_address_signal ARCHS x86_64 arm64)
 
 if ("i386" IN_LIST DARLING_ARCHS)
 	darling_guest_test(sound_manager_info ARCHS i386 LIBRARIES Carbon CoreFoundation)

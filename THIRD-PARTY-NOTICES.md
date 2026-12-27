@@ -202,6 +202,20 @@ The original file headers and Apache License 2.0 with Runtime Library Exception 
   `MachPort.swift`. The source checkout retains its original notices and the build installs
   `LICENSE.txt` under `share/licenses/darling-swift-system`.
 
+## swift-protobuf, swift-collections and swift-async-algorithms, `src/external` (submodules)
+
+- Source: <https://github.com/apple/swift-protobuf>, tag `1.33.3`, commit
+  `c169a5744230951031770e27e475ff6eefe51f9d`; <https://github.com/apple/swift-collections>, tag `1.3.0`, commit
+  `7b847a3b7008b2dc2f47ca3110d8c782fb2e5c7e`; <https://github.com/apple/swift-async-algorithms>, tag `1.0.4`, commit
+  `042e1c4d9d19748c9c228f8d4ebc97bb1e339b0b`.
+- Copyright (c) Apple Inc. and the authors of each project. Apache License 2.0 with Runtime Library Exception
+  (`LICENSE.txt` in each).
+- Built as the private frameworks `InternalSwiftProtobuf`, `CollectionsInternal` and `AsyncAlgorithmsInternal` by
+  darling-swift. The build changes copies of some sources, as the `PROVENANCE.md` of each overlay says. The source
+  checkouts retain their original notices and the build installs each `LICENSE.txt` under
+  `share/licenses/darling-swift-protobuf`, `share/licenses/darling-swift-collections` and
+  `share/licenses/darling-swift-async-algorithms`.
+
 ## SwiftUI sources, `src/external/OpenSwiftUI` and its companions (submodules)
 
 Not part of this repository's own files; listed here because `SwiftUI.framework` is built from them

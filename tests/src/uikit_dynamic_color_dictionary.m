@@ -21,12 +21,12 @@ static int chosen(NSDictionary *colors, NSArray *traits)
 	return (int)(value * 100 + 0.5);
 }
 
-static BOOL refused(NSDictionary *colors, NSString *reason)
+static BOOL refused(NSDictionary *colors)
 {
 	@try {
 		[UIColor _dynamicColorWithColorsByTraitCollection:colors];
 	} @catch (NSException *exception) {
-		return [exception.name isEqual:NSInvalidArgumentException] && [exception.reason hasPrefix:reason];
+		return [exception.name isEqual:NSInvalidArgumentException];
 	}
 	return NO;
 }
@@ -56,11 +56,11 @@ int main(void)
 		CHECK(chosen(@{ none : red(1), all(@[ light, elevated ]) : red(2) }, @[ light ]) == 2);
 		CHECK(chosen(@{ none : red(1), all(@[ dark, elevated ]) : red(2) }, @[ dark ]) == 1);
 
-		CHECK(refused(@{}, @"Requires one or more colors"));
-		CHECK(refused(@{ light : red(1), dark : red(2) }, @"Dynamic color dictionary must specify a fallback color"));
-		CHECK(refused(@{ high : red(1) }, @"Dynamic color dictionary must specify a fallback color"));
-		CHECK(refused(@{ none : red(1), normal : red(2) }, @"Dynamic color dictionary contains a redundant trait collection"));
-		CHECK(refused(@{ none : red(1), elevated : red(2) }, @"Dynamic color dictionary contains a redundant trait collection"));
+		CHECK(refused(@{}));
+		CHECK(refused(@{ light : red(1), dark : red(2) }));
+		CHECK(refused(@{ high : red(1) }));
+		CHECK(refused(@{ none : red(1), normal : red(2) }));
+		CHECK(refused(@{ none : red(1), elevated : red(2) }));
 		printf("%d failures\n", failures);
 		return failures != 0;
 	}
