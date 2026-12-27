@@ -3730,3 +3730,17 @@ if (TARGET swiftNotesShared)
 		HEADERS NotesShared
 		LIBRARIES CoreData)
 endif()
+
+# NotesUI (LP64-only)
+if (TARGET swiftNotesUI AND DARLING_ARCHS_64BIT)
+	darling_guest_test(notesui ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES swiftNotesUI AppKit system)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		target_include_directories(notesui_${arch} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/NotesUI/include")
+	endforeach()
+endif()
+
+if (TARGET swiftNotesUI)
+	darling_swift_framework_test(notesui_swift NotesUI SWIFTUI
+		HEADERS NotesUI NotesShared NotesHTML
+		LIBRARIES swiftNotesShared AppKit)
+endif()
