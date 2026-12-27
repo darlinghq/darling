@@ -8,6 +8,19 @@ These are read by `LaunchCFMApp` when it runs a 68K program. None of them is nee
 | `DARLING_M68K_ADDRESSING` | `24`, `32` | the addressing mode, over the rule of `classic_addressing.h` |
 | `DARLING_M68K_TRACE` | `traps` | the engine names each trap and says how it is served: a cumulative summary every few seconds while the program runs, and at its end, to standard error or to the file `DARLING_M68K_TRACE_OUT` names (appended) |
 | `DARLING_M68K_UNSERVED` | `report` | the untranslated-trap report, below |
+| `DARLING_CLASSIC_IDLE_TRACE` | any | how the program polls, below |
+
+## The polling trace
+
+With `DARLING_CLASSIC_IDLE_TRACE` set, every 5 s (and for the rest when the run returns or the program quits, not after a failed callback) lines that start with `classic-idle:` go to standard
+error: the time they cover, the calls of each polling trap, how often `GetNextEvent` waited (`waited`), was not yet the 8th poll in a row
+(`streak`) or had a reason not to wait, and the program's own time between two traps (`gap-us`). For the count of every trap, set
+`DARLING_M68K_TRACE=traps` as well.
+
+- Reasons overlap: one poll can count under several.
+- `event` says that a poll returned an event and reset the streak; it does not explain that poll.
+- Only the main thread is counted, its callbacks included.
+- `gap-us` includes Darling's own work at the engine's event-poll slices and the SANE packs that the engine serves.
 
 ## The untranslated-trap report
 

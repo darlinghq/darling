@@ -550,6 +550,8 @@ static int quit_case(const char *gen, const char *prebuilt, const uint16_t *init
 
 		close(fds[0]);
 		child_fd = fds[1];
+		if (getenv("DARLING_CLASSIC_IDLE_TRACE") != NULL)
+			dup2(fds[1], 2);
 		if (!setup(&child, gen, prebuilt, "rseg1_noimports.bin"))
 			_exit(98);
 		install(&child, init, ni, main_, nm, term, nt);
@@ -668,6 +670,10 @@ static void quit_paths(const char *gen, const char *prebuilt)
 	CHECK("main returns: classic_run returns, status 0, and the term ran once", st == 0 && returned == 1 && terms == 1);
 	st = quit_case(gen, prebuilt, ok_init, 2, exit_, 1, tm, 4, &terms, &returned);
 	CHECK("ExitToShell in main: the process exits with 0 and the term ran once", st == 0 && returned == 0 && terms == 1);
+	setenv("DARLING_CLASSIC_IDLE_TRACE", "1", 1);
+	st = quit_case(gen, prebuilt, ok_init, 2, exit_, 1, tm, 4, &terms, &returned);
+	unsetenv("DARLING_CLASSIC_IDLE_TRACE");
+	CHECK("ExitToShell in main: the idle trace prints its last report", st == 0 && returned == 0 && strstr(q_said, "classic-idle:") != NULL);
 	st = quit_case(gen, prebuilt, exit_, 1, main0, 2, tm, 4, &terms, &returned);
 	CHECK("ExitToShell during init: exit 0 and no term ran, none being registered yet", st == 0 && returned == 0 && terms == 0);
 	st = quit_case(gen, prebuilt, ok_init, 2, main0, 2, te, 4, &terms, &returned);

@@ -818,6 +818,41 @@ static int reported_offset(const struct sc *s)
 
 extern int classic_test_goodbyes;
 
+/* DARLING_CLASSIC_IDLE_TRACE (classic_idle_trace.h): the run counts the traps it serves and prints them when it ends */
+static void check_idle_trace(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[160], got[4096];
+	int fd, real_stderr, rc;
+	ssize_t n;
+
+	if (setup(&s, model)) {
+		/* twice: SUBQ.L #4,SP; _TickCount; ADDQ.L #4,SP; then RTS */
+		PUT(&s, APP(&s), 0x598F, 0xA975, 0x588F, 0x598F, 0xA975, 0x588F, 0x4E75);
+		setenv("DARLING_CLASSIC_IDLE_TRACE", "1", 1);
+		fflush(stderr);
+		fd = memfd_create("classic-idle", 0);
+		real_stderr = dup(2);
+		dup2(fd, 2);
+		rc = run_at(&s, APP(&s));
+		dup2(real_stderr, 2);
+		close(real_stderr);
+		unsetenv("DARLING_CLASSIC_IDLE_TRACE");
+		n = pread(fd, got, sizeof got - 1, 0);
+		got[n > 0 ? n : 0] = 0;
+		close(fd);
+		snprintf(what, sizeof what, "%s: the idle trace of a run counts its traps and the gap between them", label);
+		/* one gap between the two traps, in whatever bucket the host's speed puts it */
+		const char *gaps = strstr(got, "gap-us");
+		unsigned total = 0;
+
+		for (const char *p = gaps; p != NULL && (p = strpbrk(p, "=\n")) != NULL && *p == '='; p++)
+			total += (unsigned)strtoul(p + 1, NULL, 10);
+		CHECK(what, rc == 0 && strstr(got, " TickCount=2 ") != NULL && total == 1);
+	}
+	teardown(&s);
+}
+
 static void check_model(enum classic_model model, const char *label)
 {
 	static struct sc s;
@@ -2878,6 +2913,7 @@ int main(int argc, char **argv)
 			return nm_refused_scenario();
 	}
 	check_vbl_schedule();
+	check_idle_trace(CLASSIC_MODEL_68000, "68000");
 	check_model(CLASSIC_MODEL_68000, "68000");
 	check_model(CLASSIC_MODEL_68030, "68030");
 	check_mixedmode(CLASSIC_MODEL_68000, "68000");
