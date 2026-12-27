@@ -980,9 +980,10 @@ static void decode_packet(AVPEEngine *engine, const AVPacket *packet)
 	if (status != noErr || !sample)
 		return;
 
-	// Synchronous: the frames this packet completes come out through decoded_frame before it returns (those
-	// the decoder's threads and B-frame reordering hold back come out with later packets, or in flush_decoder).
-	VTDecompressionSessionDecodeFrame(engine->session, sample, 0, NULL, NULL);
+	// Synchronous, with temporal processing: the frames this packet completes come out through decoded_frame, in
+	// presentation order, before it returns (those the decoder's threads and B-frame reordering hold back come
+	// out with later packets, or in flush_decoder).
+	VTDecompressionSessionDecodeFrame(engine->session, sample, kVTDecodeFrame_EnableTemporalProcessing, NULL, NULL);
 	CFRelease(sample);
 }
 
