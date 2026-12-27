@@ -802,6 +802,309 @@ static void DarlingCheckRegion(MKCoordinateRegion region)
     return MKCoordinateRegionForMapRect(result);
 }
 
+// MARK: Annotations
+
+- (NSArray *)annotations
+{
+    return [[_state->_annotations copy] autorelease];
+}
+
+- (CGRect)annotationVisibleRect
+{
+    return self.bounds;
+}
+
+- (void)_darlingObserve:(id<MKAnnotation>)annotation add:(BOOL)add
+{
+    if (![(id)annotation isKindOfClass:[NSObject class]])
+        return;
+    if (add)
+        [(NSObject *)annotation addObserver:self forKeyPath:@"coordinate" options:0 context:&DarlingCoordinateContext];
+    else
+        [(NSObject *)annotation removeObserver:self forKeyPath:@"coordinate" context:&DarlingCoordinateContext];
+}
+
+- (void)observeValueForKeyPath:(NSString *)path ofObject:(id)object change:(NSDictionary *)change context:(void *)context
+{
+    if (context != &DarlingCoordinateContext)
+    {
+        [super observeValueForKeyPath:path ofObject:object change:change context:context];
+        return;
+    }
+    if ([NSThread isMainThread])
+        [self _darlingPlaceViews];
+    else
+        [self performSelectorOnMainThread:@selector(_darlingPlaceViews) withObject:nil waitUntilDone:NO];
+    [self _darlingScheduleUpdate];
+}
+
+- (void)addAnnotation:(id<MKAnnotation>)annotation
+{
+    if (annotation == nil || [_state->_annotations indexOfObjectIdenticalTo:annotation] != NSNotFound)
+        return;
+    [_state->_annotations addObject:annotation];
+    [self _darlingObserve:annotation add:YES];
+    [self _darlingScheduleUpdate];
+}
+
+- (void)addAnnotations:(NSArray *)annotations
+{
+    for (id<MKAnnotation> annotation in [[annotations copy] autorelease])
+        [self addAnnotation:annotation];
+}
+
+- (void)removeAnnotation:(id<MKAnnotation>)annotation
+{
+    NSUInteger index = annotation != nil ? [_state->_annotations indexOfObjectIdenticalTo:annotation] : NSNotFound;
+    if (index == NSNotFound)
+        return;
+    [[(id)annotation retain] autorelease];
+    [self _darlingObserve:annotation add:NO];
+    [_state->_annotations removeObjectAtIndex:index];
+    // The delegate can change the annotations here.
+    [self deselectAnnotation:annotation animated:NO];
+    MKAnnotationView *view = [_state->_views objectForKey:annotation];
+    if (view != nil)
+    {
+        [view removeFromSuperview];
+        if (view.reuseIdentifier != nil)
+            [_state->_unusedViews addObject:view];
+        if ([_state->_unusedViews count] > DarlingMaximumUnusedViews)
+            [_state->_unusedViews removeObjectAtIndex:0];
+        [_state->_views removeObjectForKey:annotation];
+    }
+}
+
+- (void)removeAnnotations:(NSArray *)annotations
+{
+    for (id<MKAnnotation> annotation in [[annotations copy] autorelease])
+        [self removeAnnotation:annotation];
+}
+
+- (NSSet *)annotationsInMapRect:(MKMapRect)mapRect
+{
+    NSMutableSet *result = [NSMutableSet set];
+    for (id<MKAnnotation> annotation in _state->_annotations)
+    {
+        if (DarlingRectContains(mapRect, annotation.coordinate))
+            [result addObject:annotation];
+    }
+    return result;
+}
+
+// GUESS: the space around the annotations, which is about that of macOS 26.7.3 for markers. An invalid coordinate is left
+// out here; macOS shows a place that has nothing to do with it. GUESS: all places are taken from the copy of the world that is
+// nearest to the first one.
+- (void)showAnnotations:(NSArray *)annotations animated:(BOOL)animated
+{
+    MKMapRect rect = MKMapRectNull;
+    double first = NAN;
+    [self addAnnotations:annotations];
+    for (id<MKAnnotation> annotation in annotations)
+    {
+        if (!CLLocationCoordinate2DIsValid(annotation.coordinate))
+            continue;
+        MKMapPoint point = MKMapPointForCoordinate(annotation.coordinate);
+        if (isnan(first))
+            first = point.x;
+        point.x = DarlingNearestX(point.x, first);
+        rect = MKMapRectUnion(rect, MKMapRectMake(point.x, point.y, 0.0, 0.0));
+    }
+    [self setVisibleMapRect:rect edgePadding:(MKPlatformEdgeInsets){ 70.0, 35.0, 35.0, 35.0 } animated:animated];
+}
+
+- (MKAnnotationView *)viewForAnnotation:(id<MKAnnotation>)annotation
+{
+    return annotation != nil ? [_state->_views objectForKey:annotation] : nil;
+}
+
+- (void)registerClass:(Class)viewClass forAnnotationViewWithReuseIdentifier:(NSString *)identifier
+{
+    if (viewClass != nil)
+        [_state->_viewClasses setObject:viewClass forKey:identifier];
+    else
+        [_state->_viewClasses removeObjectForKey:identifier];
+}
+
+- (MKAnnotationView *)dequeueReusableAnnotationViewWithIdentifier:(NSString *)identifier
+{
+    for (MKAnnotationView *view in _state->_unusedViews)
+    {
+        if ([view.reuseIdentifier isEqual:identifier])
+        {
+            [[view retain] autorelease];
+            [_state->_unusedViews removeObjectIdenticalTo:view];
+            [view prepareForReuse];
+            return view;
+        }
+    }
+    return nil;
+}
+
+// GUESS: an identifier without a class raises.
+- (MKAnnotationView *)dequeueReusableAnnotationViewWithIdentifier:(NSString *)identifier forAnnotation:(id<MKAnnotation>)annotation
+{
+    MKAnnotationView *view = [self dequeueReusableAnnotationViewWithIdentifier:identifier];
+    if (view != nil)
+    {
+        view.annotation = annotation;
+        return view;
+    }
+    Class viewClass = [_state->_viewClasses objectForKey:identifier];
+    if (viewClass == nil && ([identifier isEqual:MKMapViewDefaultAnnotationViewReuseIdentifier] || [identifier isEqual:MKMapViewDefaultClusterAnnotationViewReuseIdentifier]))
+        viewClass = [MKMarkerAnnotationView class];
+    if (viewClass == nil)
+        [NSException raise:NSInvalidArgumentException format:@"MKMapView: no class is registered for the identifier %@", identifier];
+    return [[[viewClass alloc] initWithAnnotation:annotation reuseIdentifier:identifier] autorelease];
+}
+
+// Views are asked for when the program gets back to its run loop.
+- (void)_darlingScheduleUpdate
+{
+    if (![NSThread isMainThread])
+    {
+        [self performSelectorOnMainThread:_cmd withObject:nil waitUntilDone:NO];
+        return;
+    }
+    if (_state->_updateScheduled)
+        return;
+    _state->_updateScheduled = YES;
+    [self performSelector:@selector(_darlingUpdate) withObject:nil afterDelay:0.0 inModes:@[NSRunLoopCommonModes]];
+}
+
+- (void)_darlingUpdate
+{
+    _state->_updateScheduled = NO;
+    [self _darlingAddViewsAndFor:nil];
+}
+
+- (MKAnnotationView *)_darlingMakeViewForAnnotation:(id<MKAnnotation>)annotation
+{
+    id<MKMapViewDelegate> delegate = self.delegate;
+    MKAnnotationView *view = nil;
+    if ([delegate respondsToSelector:@selector(mapView:viewForAnnotation:)])
+        view = [delegate mapView:self viewForAnnotation:annotation];
+    if (view == nil)
+        view = [self dequeueReusableAnnotationViewWithIdentifier:MKMapViewDefaultAnnotationViewReuseIdentifier forAnnotation:annotation];
+    // The delegate may have removed the annotation, or this may have been called again meanwhile.
+    if ([_state->_annotations indexOfObjectIdenticalTo:annotation] == NSNotFound || [_state->_views objectForKey:annotation] != nil)
+        return nil;
+    [_state->_views setObject:view forKey:annotation];
+    [self _darlingPlaceView:view forAnnotation:annotation];
+    [self addSubview:view];
+    // It was selected before the map had a size. GUESS: the delegate does not hear about that.
+    if (annotation == _state->_selected)
+        [view setSelected:YES animated:NO];
+    return view;
+}
+
+// Only annotations in the visible part of the map get a view, and one that is selected. It stays when the map moves on.
+- (void)_darlingAddViewsAndFor:(id<MKAnnotation>)selected
+{
+    if (![self _darlingIsReady])
+        return;
+    NSMutableArray *added = [NSMutableArray array];
+    MKMapRect visible = self.visibleMapRect;
+    for (id<MKAnnotation> annotation in self.annotations)
+    {
+        if ([_state->_views objectForKey:annotation] != nil || !(annotation == selected ? CLLocationCoordinate2DIsValid(annotation.coordinate) : DarlingRectContains(visible, annotation.coordinate)))
+            continue;
+        MKAnnotationView *view = [self _darlingMakeViewForAnnotation:annotation];
+        if (view != nil)
+            [added addObject:view];
+    }
+    id<MKMapViewDelegate> delegate = self.delegate;
+    if ([added count] > 0 && [delegate respondsToSelector:@selector(mapView:didAddAnnotationViews:)])
+        [delegate mapView:self didAddAnnotationViews:added];
+}
+
+// The middle of the view is at the coordinate, moved by its offset. The corner is on a whole point.
+- (void)_darlingPlaceView:(MKAnnotationView *)view forAnnotation:(id<MKAnnotation>)annotation
+{
+    CGPoint point = [self _darlingPointForCoordinate:annotation.coordinate], offset = view.centerOffset;
+    CGRect frame = view.frame;
+    frame.origin = CGPointMake(floor(point.x + offset.x - frame.size.width / 2.0), floor(point.y + offset.y - frame.size.height / 2.0));
+    // A subclass may set its offset whenever it gets a frame.
+    if (!CGRectEqualToRect(frame, view.frame))
+        view.frame = frame;
+}
+
+- (void)_darlingPlaceAnnotationView:(MKAnnotationView *)view
+{
+    id<MKAnnotation> annotation = view.annotation;
+    if (annotation != nil && [self _darlingIsReady] && [_state->_views objectForKey:annotation] == view && CLLocationCoordinate2DIsValid(annotation.coordinate))
+        [self _darlingPlaceView:view forAnnotation:annotation];
+}
+
+- (void)_darlingPlaceViews
+{
+    if (_state == nil || ![self _darlingIsReady])
+        return;
+    for (id<MKAnnotation> annotation in _state->_annotations)
+    {
+        MKAnnotationView *view = [_state->_views objectForKey:annotation];
+        if (view != nil && CLLocationCoordinate2DIsValid(annotation.coordinate))
+            [self _darlingPlaceView:view forAnnotation:annotation];
+    }
+}
+
+// MARK: Selection
+
+- (NSArray *)selectedAnnotations
+{
+    return _state->_selected != nil ? @[_state->_selected] : @[];
+}
+
+// QUIRK: only the first of several annotations is selected.
+// Tier 2 (black-box), macOS 26.7.3, tests/src/mapkit_map_view_state.m.
+- (void)setSelectedAnnotations:(NSArray *)annotations
+{
+    if ([annotations count] > 0)
+        [self selectAnnotation:[annotations objectAtIndex:0] animated:NO];
+    else
+        [self deselectAnnotation:_state->_selected animated:NO];
+}
+
+// QUIRK: selecting an annotation that the map does not have deselects the current one.
+// Tier 2 (black-box), macOS 26.7.3, tests/src/mapkit_map_view_state.m.
+- (void)selectAnnotation:(id<MKAnnotation>)annotation animated:(BOOL)animated
+{
+    if (annotation == nil || annotation == _state->_selected)
+        return;
+    [[(id)annotation retain] autorelease];
+    [self deselectAnnotation:_state->_selected animated:animated];
+    [self _darlingAddViewsAndFor:annotation];
+    // The delegate may have removed the annotation or selected one meanwhile. This call counts, as on macOS 26.7.3.
+    // GUESS: the delegate does not hear that the other one is not selected any more. On macOS, its view stays selected.
+    if (_state->_selected == annotation || [_state->_annotations indexOfObjectIdenticalTo:annotation] == NSNotFound)
+        return;
+    if (_state->_selected != nil)
+    {
+        [[_state->_views objectForKey:_state->_selected] setSelected:NO animated:animated];
+        [(id)_state->_selected release];
+        _state->_selected = nil;
+    }
+    _state->_selected = [(id)annotation retain];
+    MKAnnotationView *view = [[[_state->_views objectForKey:annotation] retain] autorelease];
+    [view setSelected:YES animated:animated];
+    id<MKMapViewDelegate> delegate = self.delegate;
+    if (view != nil && [delegate respondsToSelector:@selector(mapView:didSelectAnnotationView:)])
+        [delegate mapView:self didSelectAnnotationView:view];
+}
+
+- (void)deselectAnnotation:(id<MKAnnotation>)annotation animated:(BOOL)animated
+{
+    if (annotation == nil || annotation != _state->_selected)
+        return;
+    [(id)annotation autorelease];
+    _state->_selected = nil;
+    MKAnnotationView *view = [[[_state->_views objectForKey:annotation] retain] autorelease];
+    [view setSelected:NO animated:animated];
+    id<MKMapViewDelegate> delegate = self.delegate;
+    if (view != nil && [delegate respondsToSelector:@selector(mapView:didDeselectAnnotationView:)])
+        [delegate mapView:self didDeselectAnnotationView:view];
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
