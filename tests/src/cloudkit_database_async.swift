@@ -110,7 +110,7 @@ func finish(_ modify: CKModifyRecordsOperation, _ saved: [CKRecord]?, _ deleted:
         check(await thrown { _ = try await database.modifyRecords(saving: [], deleting: all) }
               == CKError.Code.notAuthenticated.rawValue, "modify: an error of the whole operation is thrown")
 
-        let value = try await database.configuredWith { inner in inner === database ? 7 : 0 }
+        let value = try await database.configuredWith { (inner) async in inner === database ? 7 : 0 }
         check(value == 7, "configuredWith: the block gets the database and its value is returned")
         print(failures == 0 ? "PASS" : "FAIL: \(failures)")
         exit(failures == 0 ? 0 : 1)
