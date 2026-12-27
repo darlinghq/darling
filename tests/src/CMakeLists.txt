@@ -1723,6 +1723,16 @@ if (TARGET AudioToolboxCore AND TARGET CallsDialer AND TARGET NewsUI AND TARGET 
 	endforeach()
 endif()
 
+# The names and functions of GeoServices
+if (TARGET GeoServices AND DARLING_ARCHS_64BIT)
+	foreach (test geoservices geoservices_names)
+		darling_guest_test(${test} ARCHS ${DARLING_ARCHS_64BIT})
+		foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+			add_dependencies(${test}_${arch} GeoServices)
+		endforeach()
+	endforeach()
+endif()
+
 # Private frameworks of Migration Assistant, Audio MIDI Setup, Disk Utility and System Information
 if (TARGET AboutSettings AND TARGET ExpansionSlotSupport AND TARGET FindMyDeviceUI AND TARGET MobileObliteration AND TARGET Restore
 		AND TARGET SPSupport AND TARGET Seeding AND TARGET SetupAssistantFramework AND TARGET apfs_boot_mount AND TARGET caulk
