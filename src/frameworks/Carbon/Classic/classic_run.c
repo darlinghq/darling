@@ -2399,6 +2399,23 @@ static void desk_pstr(uint8_t out[256], const char *text)
 	memcpy(out + 1, text, n);
 }
 
+/* A classic application that is opened again gets the reopen event, and comes to the front (HIToolbox). The handler makes
+   the process one that Apple events reach; a program that handles the event itself installs its own over it. */
+static int16_t reopened(const void *event, void *reply, void *refcon)
+{
+	(void)event; (void)reply; (void)refcon;
+	return 0;
+}
+
+static void take_reopen_events(void)
+{
+	int16_t (*install)(uint32_t, uint32_t, int16_t (*)(const void *, void *, void *), void *, uint8_t) =
+		(void *)classic_glue_import("AEInstallEventHandler");
+
+	if (install != NULL)
+		install(0x61657674u /* 'aevt' */, 0x72617070u /* 'rapp' */, reopened, NULL, 1);
+}
+
 static void desk_host_selection(int32_t selection, void *apple, int *quit)
 {
 	uint16_t menu = (uint16_t)((uint32_t)selection >> 16), item = (uint16_t)selection;
@@ -2589,6 +2606,7 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	classic_callable_begin(&l->env);
 	route_mixed_mode(&r);
 	engine_lock(&r);
+	take_reopen_events();
 	if (l->kind == CLASSIC_KIND_DESK) {
 		status = run_desk_host(&r);
 	} else if (l->kind == CLASSIC_KIND_CFM68K) {

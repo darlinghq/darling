@@ -62,6 +62,7 @@ struct launch_parameters
 };
 
 static OSStatus launch_application_pid(CFURLRef appPath, const struct launch_parameters *params, pid_t *outPid);
+static pid_t find_classic_instance(CFURLRef appURL);
 
 // The requests to launchservicesd: an operation dictionary of LSDProtocol.h, over XPC, or as a Mach message
 // (LSDMachProtocol.h) where there is no XPC.
@@ -515,6 +516,8 @@ static OSStatus deliver_items(CFURLRef appURL, CFArrayRef urls, Boolean newInsta
 
 	if (!newInstance && bundleID[0] != 0)
 		pid = find_running_instance(bundleID);
+	else if (!newInstance && _LSIsClassicApplicationURL(appURL))
+		pid = find_classic_instance(appURL);
 	if (pid == 0)
 	{
 		status = launch_application_pid(appURL, params, &pid);
@@ -682,7 +685,47 @@ OSStatus LSOpenFromURLSpec(const LSLaunchURLSpec *inLaunchSpec, CFURLRef *outLau
 	return _LSOpenFromURLSpecWithParameters(inLaunchSpec, NULL, NULL, outLaunchedURL, NULL);
 }
 
+static OSStatus open_from_url_spec(const LSLaunchURLSpec *inLaunchSpec, CFArrayRef argv,
+	CFDictionaryRef environment, CFURLRef *outLaunchedURL, pid_t *outApplicationPID);
+
+/*
+ * A URL may be relative to a base URL (a path relative to the caller's current folder, such as open gives). What leaves
+ * the process, a launched program's path and the URLs of its events, has no base to resolve it against.
+ */
 OSStatus _LSOpenFromURLSpecWithParameters(const LSLaunchURLSpec *inLaunchSpec, CFArrayRef argv,
+	CFDictionaryRef environment, CFURLRef *outLaunchedURL, pid_t *outApplicationPID)
+{
+	LSLaunchURLSpec spec;
+	CFURLRef app = NULL;
+	CFMutableArrayRef items = NULL;
+	OSStatus status;
+
+	if (inLaunchSpec == NULL)
+		return open_from_url_spec(inLaunchSpec, argv, environment, outLaunchedURL, outApplicationPID);
+	spec = *inLaunchSpec;
+	if (spec.appURL != NULL)
+		spec.appURL = app = CFURLCopyAbsoluteURL(spec.appURL);
+	if (spec.itemURLs != NULL)
+	{
+		items = CFArrayCreateMutable(kCFAllocatorDefault, 0, &kCFTypeArrayCallBacks);
+		for (CFIndex i = 0; i < CFArrayGetCount(spec.itemURLs); i++)
+		{
+			CFURLRef absolute = CFURLCopyAbsoluteURL(CFArrayGetValueAtIndex(spec.itemURLs, i));
+
+			CFArrayAppendValue(items, absolute);
+			CFRelease(absolute);
+		}
+		spec.itemURLs = items;
+	}
+	status = open_from_url_spec(&spec, argv, environment, outLaunchedURL, outApplicationPID);
+	if (app != NULL)
+		CFRelease(app);
+	if (items != NULL)
+		CFRelease(items);
+	return status;
+}
+
+static OSStatus open_from_url_spec(const LSLaunchURLSpec *inLaunchSpec, CFArrayRef argv,
 	CFDictionaryRef environment, CFURLRef *outLaunchedURL, pid_t *outApplicationPID)
 {
 	const struct launch_parameters params = { argv, environment };
@@ -1173,11 +1216,65 @@ static OSStatus ls_check_executable(const char *path)
  * the path of the file. The launcher takes nothing else, so arguments are not passed on; documents reach an
  * application as Apple events, and the launcher does not take any yet.
  */
+/*
+ * A classic application is one file without a bundle identifier, so its running processes are known by the file: the
+ * label of its launchd job starts with the file's device and inode numbers.
+ */
+static Boolean classic_job_prefix(const char *path, char *prefix, size_t size)
+{
+	struct stat st;
+
+	if (stat(path, &st) != 0)
+		return false;
+	snprintf(prefix, size, "application.classic.%llu.%llu.", (unsigned long long) st.st_dev, (unsigned long long) st.st_ino);
+	return true;
+}
+
+struct classic_search
+{
+	const char *prefix;
+	pid_t pid;
+};
+
+static void match_classic_job(const launch_data_t job, const char *label, void *context)
+{
+	struct classic_search *search = context;
+	launch_data_t pid;
+
+	if (search->pid != 0 || strncmp(label, search->prefix, strlen(search->prefix)) != 0 ||
+			launch_data_get_type(job) != LAUNCH_DATA_DICTIONARY)
+		return;
+	/* a job whose process has exited has no PID */
+	pid = launch_data_dict_lookup(job, LAUNCH_JOBKEY_PID);
+	if (pid != NULL)
+		search->pid = (pid_t) launch_data_get_integer(pid);
+}
+
+/* The process that runs the classic application of the file, or 0. */
+static pid_t find_classic_instance(CFURLRef appURL)
+{
+	char path[PATH_MAX], prefix[128];
+	struct classic_search search = { prefix, 0 };
+	launch_data_t request, reply;
+
+	if (!CFURLGetFileSystemRepresentation(appURL, true, (UInt8 *) path, sizeof(path)) ||
+			!classic_job_prefix(path, prefix, sizeof(prefix)))
+		return 0;
+	request = launch_data_new_string(LAUNCH_KEY_GETJOBS);
+	reply = launch_msg(request);
+	launch_data_free(request);
+	if (reply == NULL)
+		return 0;
+	if (launch_data_get_type(reply) == LAUNCH_DATA_DICTIONARY)
+		launch_data_dict_iterate(reply, match_classic_job, &search);
+	launch_data_free(reply);
+	return search.pid;
+}
+
 static OSStatus launch_classic_pid(CFURLRef appPath, const struct launch_parameters *params, pid_t *outPid)
 {
 	char path[PATH_MAX], **env = NULL, *label = NULL, *argv[3];
 	struct spawn_via_launchd_attr attr;
-	const char *name;
 	pid_t pid;
 	OSStatus status = paramErr;
 
@@ -1186,10 +1283,17 @@ static OSStatus launch_classic_pid(CFURLRef appPath, const struct launch_paramet
 	env = copy_environment(params != NULL ? params->environment : NULL);
 	if (env == NULL)
 		goto cleanup;
-	name = strrchr(path, '/');
-	name = name != NULL ? name + 1 : path;
 	status = memFullErr;
-	label = copy_job_label(appPath, name);
+	{
+		char prefix[128];
+		uuid_t uuid;
+		uuid_string_t text;
+
+		uuid_generate_random(uuid);
+		uuid_unparse_upper(uuid, text);
+		if (!classic_job_prefix(path, prefix, sizeof(prefix)) || asprintf(&label, "%s%s", prefix, text) < 0)
+			label = NULL;
+	}
 	if (label == NULL)
 		goto cleanup;
 
