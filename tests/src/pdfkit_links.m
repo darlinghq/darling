@@ -1,0 +1,310 @@
+// CFLAGS: -fno-objc-arc -framework Foundation -framework AppKit -framework CoreGraphics -framework PDFKit -lobjc
+// Annotations and links of files made here: their values, and which one is at a point. What needs a
+// window server says SKIP without one.
+#import <AppKit/AppKit.h>
+#import <Foundation/Foundation.h>
+#import <PDFKit/PDFKit.h>
+#import "pdfkit_text_helpers.h"
+#include <math.h>
+#include <sys/resource.h>
+#include <unistd.h>
+
+// Pages are objects 4, 6, 8, ..., each followed by its content; extra objects start after the last.
+static PDFDocument *linkedDocument(NSString *catalog, NSArray *pageEntries, NSArray *others)
+{
+    NSMutableString *kids = [NSMutableString string];
+    NSMutableArray *objects = [NSMutableArray arrayWithObjects:
+        [NSString stringWithFormat:@"<< /Type /Catalog /Pages 2 0 R %@ >>", catalog], @"",
+        font(@"/Encoding /WinAnsiEncoding"), nil];
+    for (NSString *entries in pageEntries) {
+        NSUInteger number = [objects count] + 1;
+        [kids appendFormat:@"%lu 0 R ", (unsigned long)number];
+        [objects addObject:[NSString stringWithFormat:@"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            @"/Resources << /Font << /F1 3 0 R >> >> /Contents %lu 0 R %@ >>", (unsigned long)number + 1, entries]];
+        [objects addObject:stream(@"", @"BT /F1 10 Tf 10 50 Td (abc abc) Tj ET")];
+    }
+    [objects replaceObjectAtIndex:1 withObject:[NSString stringWithFormat:@"<< /Type /Pages /Kids [%@] /Count %lu >>",
+        kids, (unsigned long)[pageEntries count]]];
+    [objects addObjectsFromArray:others];
+    return [[[PDFDocument alloc] initWithData:fileWithObjects(objects)] autorelease];
+}
+
+static BOOL sameRect(NSRect a, CGFloat x, CGFloat y, CGFloat width, CGFloat height)
+{
+    return NSEqualRects(a, NSMakeRect(x, y, width, height));
+}
+
+static void checkTarget(PDFDocument *document, PDFDestination *destination)
+{
+    CHECK(destination != nil);
+    CHECK([document indexForPage:[destination page]] == 1);
+    CHECK([destination point].x == 10 && [destination point].y == 50);
+}
+
+// Three pages; the first has one annotation of each kind.
+static PDFDocument *kinds(void)
+{
+    // three pages: the others start at object 10
+    return linkedDocument(
+        @"/Names << /Dests << /Names [(target) [6 0 R /XYZ 10 50 0]] >> >> /Outlines 19 0 R",
+        [NSArray arrayWithObjects:@"/Annots [10 0 R 11 0 R 12 0 R 13 0 R 14 0 R 15 0 R 16 0 R 18 0 R 21 0 R]",
+            @"", @"", nil],
+        [NSArray arrayWithObjects:
+            @"<< /Type /Annot /Subtype /Link /Rect [10 10 30 20] /Dest (target) /Border [0 0 2 [4 2]] >>",
+            @"<< /Subtype /Text /Rect [60 60 40 40] /Contents (note) /C [1 0 0] /F 4 /Popup 12 0 R /NM (n1) >>",
+            @"<< /Subtype /Popup /Rect [40 40 90 90] /Parent 11 0 R >>",
+            @"<< /Subtype /Highlight /Rect [10 40 40 60] /QuadPoints [10 60 40 60 10 40 40 40] "
+                @"/BS << /W 3 /S /D >> >>",
+            @"<< /Subtype /Underline /Rect [0 0 5 5] /F 2 >>",
+            @"<< /Subtype /StrikeOut /Rect [0 0 5 5] /F 32 >>",
+            @"<< /Subtype /Widget /FT /Tx /Rect [0 0 5 5] /AP << /N 17 0 R >> >>",   // 16
+            stream(@"/Type /XObject /Subtype /Form /BBox [0 0 1 1]", @"q Q"),
+            @"<< /Subtype /Stamp /Rect [0 0 5 5] /AS /On /AP << /N << /On 17 0 R >> >> >>",
+            @"<< /First 20 0 R >>",                                                  // 19
+            @"<< /Title (t) /Dest (target) >>",
+            @"<< /Subtype /Link /Rect [0 90 5 95] /A << /S /URI /URI (https://example.org/) >> >>",
+            nil]);
+}
+
+static void testValues(void)
+{
+    PDFDocument *document = kinds();
+    PDFPage *page = [document pageAtIndex:0];
+    NSArray *all = [page annotations];
+    CHECK([all count] == 9 && [page annotations] == all);
+    if ([all count] != 9)
+        return;
+    NSArray *types = [NSArray arrayWithObjects:@"Link", @"Text", @"Popup", @"Highlight", @"Underline", @"StrikeOut",
+        @"Widget", @"Stamp", @"Link", nil];
+    for (NSUInteger i = 0; i < 9; i++) {
+        CHECK([[(PDFAnnotation *)[all objectAtIndex:i] type] isEqualToString:[types objectAtIndex:i]]);
+        CHECK([(PDFAnnotation *)[all objectAtIndex:i] page] == page);
+    }
+
+    PDFAnnotation *link = [all objectAtIndex:0], *text = [all objectAtIndex:1], *highlight = [all objectAtIndex:3];
+    CHECK(sameRect([link bounds], 10, 10, 20, 10));
+    // any two opposite corners
+    CHECK(sameRect([text bounds], 40, 40, 20, 20));
+    CHECK([[text contents] isEqualToString:@"note"] && [link contents] == nil);
+    CHECK([[text color] redComponent] == 1 && [[text color] greenComponent] == 0 && [link color] == nil);
+
+    // one reader of targets: the link and the outline item lead to the same place through the same name
+    checkTarget(document, [link destination]);
+    CHECK([[link action] isKindOfClass:[PDFActionGoTo class]] && [link URL] == nil);
+    checkTarget(document, [[[document outlineRoot] childAtIndex:0] destination]);
+    PDFAnnotation *web = [all objectAtIndex:8];
+    CHECK([[[web URL] absoluteString] isEqualToString:@"https://example.org/"] && [web destination] == nil);
+    CHECK([[web action] isKindOfClass:[PDFActionURL class]] && [text action] == nil);
+
+    CHECK([[link border] lineWidth] == 2 && [[link border] style] == kPDFBorderStyleDashed);
+    CHECK([[[link border] dashPattern] count] == 2);
+    CHECK([[highlight border] lineWidth] == 3 && [[highlight border] style] == kPDFBorderStyleDashed);
+    CHECK([[[[highlight border] dashPattern] lastObject] intValue] == 3);
+    CHECK([text border] == nil);
+    NSArray *quads = [highlight quadrilateralPoints];
+    CHECK([quads count] == 4 && [link quadrilateralPoints] == nil);
+    if ([quads count] == 4) {
+        CHECK(NSEqualPoints([[quads objectAtIndex:0] pointValue], NSMakePoint(0, 20)));
+        CHECK(NSEqualPoints([[quads objectAtIndex:1] pointValue], NSMakePoint(30, 20)));
+        CHECK(NSEqualPoints([[quads objectAtIndex:3] pointValue], NSMakePoint(30, 0)));
+    }
+
+    CHECK([text shouldDisplay] && [text shouldPrint]);
+    CHECK([link shouldDisplay] && ![link shouldPrint]);
+    for (NSUInteger i = 4; i < 6; i++)
+        CHECK(![[all objectAtIndex:i] shouldDisplay] && ![[all objectAtIndex:i] shouldPrint]);
+    CHECK([[all objectAtIndex:6] hasAppearanceStream] && [[all objectAtIndex:7] hasAppearanceStream]);
+    CHECK(![link hasAppearanceStream]);
+
+    NSDictionary *values = [text annotationKeyValues];
+    CHECK([[values objectForKey:PDFAnnotationKeySubtype] isEqualToString:PDFAnnotationSubtypeText]);
+    CHECK([[values objectForKey:PDFAnnotationKeyRect] count] == 4);
+    CHECK([values objectForKey:PDFAnnotationKeyPopup] == nil);
+    CHECK([[text valueForAnnotationKey:PDFAnnotationKeyContents] isEqualToString:@"note"]);
+    CHECK([[text valueForAnnotationKey:(PDFAnnotationKey)@"NM"] isEqualToString:@"n1"]);
+    CHECK([text valueForAnnotationKey:PDFAnnotationKeyDate] == nil);
+
+    PDFAnnotation *made = [[[PDFAnnotation alloc] initWithBounds:NSMakeRect(1, 2, 3, 4)
+        forType:PDFAnnotationSubtypeHighlight withProperties:[NSDictionary dictionaryWithObject:@"mine"
+        forKey:PDFAnnotationKeyContents]] autorelease];
+    CHECK([[made type] isEqualToString:@"Highlight"] && sameRect([made bounds], 1, 2, 3, 4));
+    CHECK([[made contents] isEqualToString:@"mine"] && [made page] == nil && [made action] == nil);
+    CHECK([made shouldDisplay] && [made shouldPrint] && ![made hasAppearanceStream]);
+    PDFActionURL *action = [[[PDFActionURL alloc] initWithURL:[NSURL URLWithString:@"https://a.example/"]] autorelease];
+    made = [[[PDFAnnotation alloc] initWithDictionary:[NSDictionary dictionaryWithObjectsAndKeys:
+        PDFAnnotationSubtypeLink, PDFAnnotationKeySubtype, action, PDFAnnotationKeyAction, nil] forPage:page]
+        autorelease];
+    CHECK([made page] == page && [[made type] isEqualToString:@"Link"] && [made action] == action);
+    CHECK([[made URL] isEqual:[action URL]]);
+}
+
+static void testBroken(void)
+{
+    // one page: the others start at object 6
+    PDFDocument *document = linkedDocument(@"", [NSArray arrayWithObject:
+        @"/Annots [6 0 R 7 0 R 8 0 R 42 6 0 R 9 0 R 11 0 R 12 0 R]"], [NSArray arrayWithObjects:
+        @"<< /Subtype /Square >>",                                                   // 6
+        @"<< /Subtype /Square /Rect (no) /C /Red /F (x) /Contents 5 /QuadPoints [1 2 3] /Border 7 /A [1 2] >>",
+        @"<< /Rect [0 0 9 9] >>",                                                    // 8, no subtype
+        // Parent and Popup in circles, a value that holds itself and an array of ten of itself
+        @"<< /Subtype /Text /Rect [0 0 9 9] /Popup 11 0 R /Parent 11 0 R /Loop 9 0 R /Ring 10 0 R >>",
+        @"[10 0 R 10 0 R 10 0 R 10 0 R 10 0 R 10 0 R 10 0 R 10 0 R 10 0 R 10 0 R]",
+        @"<< /Subtype /Popup /Rect [0 0 9 9] /Parent 9 0 R /Popup 9 0 R >>",         // 11
+        @"<< /Subtype /Text /Rect [0 0 9 9] /Contents (after) >>", nil]);
+    NSArray *all = [[document pageAtIndex:0] annotations];
+    CHECK([all count] == 5);
+    if ([all count] != 5)
+        return;
+    for (NSUInteger i = 0; i < 2; i++) {
+        PDFAnnotation *square = [all objectAtIndex:i];
+        CHECK(NSIsEmptyRect([square bounds]) && [square shouldDisplay]);
+        CHECK([square color] == nil && [square contents] == nil && [square quadrilateralPoints] == nil);
+        CHECK([square border] == nil && [square action] == nil);
+    }
+    CHECK([[all objectAtIndex:2] annotationKeyValues] != nil);
+    CHECK([[all objectAtIndex:2] valueForAnnotationKey:PDFAnnotationKeyParent] == nil);
+    // what one annotation uses up is not taken from the next
+    CHECK([[[all objectAtIndex:4] contents] isEqualToString:@"after"]);
+
+    document = linkedDocument(@"", [NSArray arrayWithObject:@"/Annots 5"], [NSArray array]);
+    CHECK([[[document pageAtIndex:0] annotations] count] == 0);
+    CHECK([[[[[PDFPage alloc] init] autorelease] annotations] count] == 0);
+}
+
+// An object that Onyx2D raises for when it is first used.
+static NSString *const g_raising = @"<< /Length 999999999 >>\nstream\n\nendstream";
+
+static void testReplies(void)
+{
+    // one page: the others start at object 6. Thirty replies lead to each other, to the page tree and
+    // to an array of ten of itself, which uses up what a page may copy; the link after them works.
+    NSMutableString *annots = [NSMutableString stringWithString:@"/Annots ["];
+    NSMutableArray *others = [NSMutableArray arrayWithObject:
+        @"[6 0 R 6 0 R 6 0 R 6 0 R 6 0 R 6 0 R 6 0 R 6 0 R 6 0 R 6 0 R]"];
+    for (NSUInteger i = 0; i < 30; i++) {
+        [annots appendFormat:@"%lu 0 R ", (unsigned long)(7 + i)];
+        [others addObject:@"<< /Subtype /Text /Rect [0 0 5 5] /P 4 0 R /IRT 7 0 R /Kids [2 0 R] /Ring 6 0 R >>"];
+    }
+    [annots appendString:@"37 0 R]"];
+    [others addObject:@"<< /Subtype /Link /Rect [10 10 20 20] /Dest [4 0 R /Fit] >>"];
+    PDFDocument *document = linkedDocument(@"", [NSArray arrayWithObject:annots], others);
+    NSArray *all = [[document pageAtIndex:0] annotations];
+    CHECK([all count] == 31);
+    if ([all count] != 31)
+        return;
+    CHECK([[all objectAtIndex:0] valueForAnnotationKey:(PDFAnnotationKey)@"/IRT"] == nil);
+    CHECK([[all objectAtIndex:0] valueForAnnotationKey:(PDFAnnotationKey)@"/Kids"] == nil);
+    PDFAnnotation *link = [all lastObject];
+    CHECK([[link type] isEqualToString:@"Link"] && sameRect([link bounds], 10, 10, 10, 10));
+    CHECK([document indexForPage:[[link destination] page]] == 0);
+
+    // an entry and an appearance that raise: the annotation keeps the rest
+    document = linkedDocument(@"", [NSArray arrayWithObject:@"/Annots [6 0 R 7 0 R]"], [NSArray arrayWithObjects:
+        @"<< /Subtype /Square /Rect [0 0 9 9] /Contents (kept) /Extra 8 0 R >>",
+        @"<< /Subtype /Square /Rect [0 0 9 9] /Contents (kept) /AP << /N 9 0 R >> >>", g_raising, g_raising, nil]);
+    all = [[document pageAtIndex:0] annotations];
+    CHECK([all count] == 2);
+    for (PDFAnnotation *square in all) {
+        CHECK([[square type] isEqualToString:@"Square"] && sameRect([square bounds], 0, 0, 9, 9));
+        CHECK([[square contents] isEqualToString:@"kept"] && ![square hasAppearanceStream]);
+    }
+
+    // an empty dash array is a solid line (ISO 32000-1, 8.4.3.6), as is one of zeros; what is no
+    // finite number of at least zero is left out
+    document = linkedDocument(@"", [NSArray arrayWithObject:@"/Annots [6 0 R 7 0 R 8 0 R]"], [NSArray arrayWithObjects:
+        @"<< /Subtype /Link /Border [0 0 1 []] >>",
+        @"<< /Subtype /Link /BS << /S /D /D [0 0] >> >>",
+        @"<< /Subtype /Link /Border [0 0 1 [4 /x null -1 2]] >>", nil]);
+    all = [[document pageAtIndex:0] annotations];
+    CHECK([all count] == 3);
+    if ([all count] != 3)
+        return;
+    for (NSUInteger i = 0; i < 2; i++) {
+        PDFBorder *border = [(PDFAnnotation *)[all objectAtIndex:i] border];
+        CHECK([border style] == kPDFBorderStyleSolid && [border dashPattern] == nil && [border lineWidth] == 1);
+    }
+    PDFBorder *border = [(PDFAnnotation *)[all objectAtIndex:2] border];
+    NSArray *dashes = [NSArray arrayWithObjects:[NSNumber numberWithInt:4], [NSNumber numberWithInt:2], nil];
+    CHECK([border style] == kPDFBorderStyleDashed && [[border dashPattern] isEqualToArray:dashes]);
+    CHECK([(PDFAnnotation *)[all objectAtIndex:2] border] == border);
+}
+
+// An annotation outlives its page and document; a target not asked for before is then gone.
+static void testLifetime(void)
+{
+    PDFAnnotation *asked = nil, *unasked = nil;
+    @autoreleasepool {
+        NSArray *all = [[kinds() pageAtIndex:0] annotations];
+        asked = [[all objectAtIndex:0] retain];
+        unasked = [[all lastObject] retain];
+        CHECK([asked destination] != nil);
+    }
+    CHECK([asked page] == nil && [unasked page] == nil);
+    CHECK(sameRect([asked bounds], 10, 10, 20, 10) && [[asked type] isEqualToString:@"Link"]);
+    CHECK([[asked border] lineWidth] == 2);
+    CHECK([asked action] != nil && [[asked destination] page] == nil);
+    CHECK([unasked action] == nil && [unasked URL] == nil);
+    [asked release];
+    [unasked release];
+}
+
+static void testPoints(void)
+{
+    // two annotations that overlap, under a pop-up and a hidden one
+    PDFDocument *document = linkedDocument(@"",
+        [NSArray arrayWithObject:@"/Annots [6 0 R 7 0 R 8 0 R 9 0 R 10 0 R]"], [NSArray arrayWithObjects:
+        @"<< /Subtype /Square /Rect [10 10 50 50] /Contents (low) >>",               // 6
+        @"<< /Subtype /Square /Rect [30 30 70 70] /Contents (high) >>",
+        @"<< /Subtype /Popup /Rect [0 0 100 100] >>",
+        @"<< /Subtype /Square /Rect [0 0 100 100] /F 2 >>",
+        @"<< /Subtype /Square /Rect [0 0 100 100] /F 32 >>", nil]);
+    PDFPage *page = [document pageAtIndex:0];
+    CHECK([[[page annotationAtPoint:CGPointMake(40, 40)] contents] isEqualToString:@"high"]);
+    CHECK([[[page annotationAtPoint:CGPointMake(15, 40)] contents] isEqualToString:@"low"]);
+    CHECK([page annotationAtPoint:CGPointMake(90, 20)] == nil);
+    CHECK([page displaysAnnotations]);
+    [page setDisplaysAnnotations:NO];
+    CHECK(![page displaysAnnotations]);
+}
+
+// What AppKit raises without a window server.
+extern NSString *NSWindowServerCommunicationException;
+static BOOL haveServer;
+
+// Runs a part of the test, which ends with SKIP where it asks for the window server and there is none.
+static void run(const char *name, void (*part)(void))
+{
+    @try {
+        @autoreleasepool {
+            part();
+        }
+    } @catch (NSException *exception) {
+        if (haveServer || ![[exception name] isEqualToString:NSWindowServerCommunicationException])
+            @throw;
+        printf("SKIP %s: no window server\n", name);
+    }
+}
+
+static void startApplication(void)
+{
+    [NSApplication sharedApplication];
+    haveServer = [[NSScreen screens] count] > 0;
+}
+
+int main(void)
+{
+    struct rlimit rl = {0, 0};
+    setrlimit(RLIMIT_CORE, &rl);
+    alarm(60);
+    @autoreleasepool {
+        run("NSApplication", startApplication);
+        run("values", testValues);
+        run("broken files", testBroken);
+        run("lifetime", testLifetime);
+        run("replies, errors and dashes", testReplies);
+        run("points", testPoints);
+    }
+    if (failures == 0)
+        printf("pdfkit links passed\n");
+    return failures != 0;
+}
