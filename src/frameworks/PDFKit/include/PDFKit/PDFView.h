@@ -23,7 +23,7 @@
 #import <PDFKit/PDFPage.h>
 #import <PDFKit/PDFDestination.h>
 
-@class PDFDocumentView, PDFSelection, PDFView, PDFViewLayout;
+@class PDFAction, PDFDocumentView, PDFSelection, PDFView, PDFViewLayout;
 
 PDFKIT_EXPORT NSNotificationName const PDFViewDocumentChangedNotification;
 PDFKIT_EXPORT NSNotificationName const PDFViewPageChangedNotification;
@@ -58,6 +58,7 @@ typedef NS_ENUM(NSInteger, PDFDisplayDirection) {
 - (void)PDFViewWillClickOnLink:(PDFView *)sender withURL:(NSURL *)url;
 - (void)PDFViewPerformFind:(PDFView *)sender;
 - (void)PDFViewPerformGoToPage:(PDFView *)sender;
+- (void)PDFViewPerformPrint:(PDFView *)sender;
 - (void)PDFViewOpenPDF:(PDFView *)sender forRemoteGoToAction:(id)action;
 @end
 
@@ -113,6 +114,7 @@ typedef NS_ENUM(NSInteger, PDFDisplayDirection) {
 
 - (void)goToPage:(PDFPage *)page;
 - (void)goToDestination:(PDFDestination *)destination;
+- (void)performAction:(PDFAction *)action;
 - (void)goToFirstPage:(id)sender;
 - (void)goToLastPage:(id)sender;
 - (void)goToNextPage:(id)sender;

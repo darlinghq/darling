@@ -18,6 +18,9 @@
 */
 
 #import <PDFKit/PDFView.h>
+#import <PDFKit/PDFActionGoTo.h>
+#import <PDFKit/PDFActionNamed.h>
+#import <PDFKit/PDFActionURL.h>
 #import <PDFKit/PDFSelection.h>
 #import <PDFKit/PDFViewLayout.h>
 #import "PDFViewInternal.h"
@@ -875,6 +878,44 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
 {
     if ([destination page] != nil)
         [self goToPage:[destination page]];
+}
+
+- (void)performAction:(PDFAction *)action
+{
+    if ([action isKindOfClass:[PDFActionGoTo class]])
+        [self goToDestination:[(PDFActionGoTo *)action destination]];
+    else if ([action isKindOfClass:[PDFActionURL class]]) {
+        NSURL *url = [(PDFActionURL *)action URL];
+        id<PDFViewDelegate> delegate = [self delegate];
+        if ([delegate respondsToSelector:@selector(PDFViewWillClickOnLink:withURL:)])
+            [delegate PDFViewWillClickOnLink:self withURL:url];
+        // GUESS: without a delegate only web and mail links are opened, as the file is not trusted
+        else if ([[NSArray arrayWithObjects:@"http", @"https", @"mailto", nil] containsObject:[[url scheme] lowercaseString]])
+            [[NSWorkspace sharedWorkspace] openURL:url];
+    } else if ([action isKindOfClass:[PDFActionNamed class]]) {
+        id<PDFViewDelegate> delegate = [self delegate];
+        switch ([(PDFActionNamed *)action name]) {
+        case kPDFActionNamedNextPage: [self goToNextPage:nil]; break;
+        case kPDFActionNamedPreviousPage: [self goToPreviousPage:nil]; break;
+        case kPDFActionNamedFirstPage: [self goToFirstPage:nil]; break;
+        case kPDFActionNamedLastPage: [self goToLastPage:nil]; break;
+        case kPDFActionNamedZoomIn: [self zoomIn:nil]; break;
+        case kPDFActionNamedZoomOut: [self zoomOut:nil]; break;
+        case kPDFActionNamedFind:
+            if ([delegate respondsToSelector:@selector(PDFViewPerformFind:)])
+                [delegate PDFViewPerformFind:self];
+            break;
+        case kPDFActionNamedGoToPage:
+            if ([delegate respondsToSelector:@selector(PDFViewPerformGoToPage:)])
+                [delegate PDFViewPerformGoToPage:self];
+            break;
+        case kPDFActionNamedPrint:
+            if ([delegate respondsToSelector:@selector(PDFViewPerformPrint:)])
+                [delegate PDFViewPerformPrint:self];
+            break;
+        default: break; // there is no history
+        }
+    }
 }
 
 - (NSUInteger)_currentPageIndex
