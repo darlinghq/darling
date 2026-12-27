@@ -49,6 +49,12 @@ darling_guest_test(classic_activate_events DISPLAY ARCHS i386 LIBRARIES Carbon)
 # QuickDraw: what a picture records of CopyBits
 darling_guest_test(qd_picture_bitmap_copy ARCHS i386 LIBRARIES Carbon)
 
+# HIToolbox: a window that comes in front on the classic screen has its own background
+darling_guest_test(classic_screen_dialog DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET classic_screen_dialog_i386)
+	target_link_options(classic_screen_dialog_i386 PRIVATE -Wl,-sdk_version,10.5)
+endif()
+
 # HIToolbox: the colors and metrics of Carbon menus as HITheme draws and reports them
 darling_guest_test(carbon_menu_look LIBRARIES Carbon)
 
