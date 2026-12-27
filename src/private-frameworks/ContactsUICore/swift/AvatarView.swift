@@ -6,7 +6,7 @@ import Contacts
 import SwiftUI
 
 /// Hears when the picture of a contact is there.
-// GUESS: bound to classes, like a delegate. The symbols do not show it.
+// Bound to classes: PROVENANCE.md has the probe.
 public protocol AvatarViewRenderingEventListener: AnyObject {
     func avatarViewDidFinishRendering()
 }
