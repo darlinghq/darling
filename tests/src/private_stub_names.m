@@ -49,6 +49,14 @@ static const char *const classes[][3] = {
 	{ "PhotosFormats", "PFVideoMetadata", "NSObject" },
 	{ "PhotosFormats", "PFVideoMetadataBuilder", "PFMetadataBuilder" },
 	{ "PhotosFormats", "PFXMPMetadataBuilder", "PFMetadataBuilder" },
+	{ "BiomeLibrary", "BMAppInFocus", "BMEventBase" },
+	{ "BiomeLibrary", "BMAppWebUsage", "BMEventBase" },
+	{ "BiomeLibrary", "BMDiscoverabilitySignals", "BMEventBase" },
+	{ "BiomeLibrary", "BMFindMyContactActivity", "BMEventBase" },
+	{ "BiomeLibrary", "BMSystemSettingsSearchTerms", "BMEventBase" },
+	{ "BiomeLibrary", "BMSystemSettingsSearchTermsSearchResultClickedOn", "BMEventBase" },
+	{ "IntlPreferences", "IntlUtility", "NSObject" },
+	{ "SystemDesktopAppearance", "SystemDesktopAppearance", "NSObject" },
 };
 
 static const char *const strings[][3] = {
@@ -60,6 +68,7 @@ static const char *const strings[][3] = {
 	{ "PhotosFormats", "PFApertureVaultExtension", "apvault" },
 	{ "PhotosFormats", "PFiPhotoLibraryExtension", "photolibrary" },
 	{ "PhotosFormats", "PFPhotoLibraryExtension", "photoslibrary" },
+	{ "IntlPreferences", "NSPersonNamePreferencesDidChangeNotification", "NSPersonNamePreferencesDidChangeNotification" },
 };
 
 static void *address(const char *framework, const char *prefix, const char *name)
@@ -99,6 +108,17 @@ int main(void)
 			printf("FAIL: %s is %s\n", strings[i][1], text);
 			failures++;
 		}
+	}
+
+	id (*library)(void) = (id (*)(void))address("BiomeLibrary", "", "BiomeLibrary");
+	if (!library || !library() || library() != library() || strcmp(class_getName([library() class]), "_BMRootLibraryNode")) {
+		puts("FAIL: BiomeLibrary() is not always the same _BMRootLibraryNode");
+		failures++;
+	}
+	int (*state)(CFStringRef) = (int (*)(CFStringRef))address("ApplicationFirewall", "", "AFGetAppStateByBundleID");
+	if (!state || state(CFSTR("org.example.missing"))) {
+		puts("FAIL: the firewall has a state for an unknown application");
+		failures++;
 	}
 	puts(failures ? "FAILED" : "PASS");
 	return failures != 0;
