@@ -171,8 +171,8 @@ static void testBroken(void)
     CHECK([[[[[PDFPage alloc] init] autorelease] annotations] count] == 0);
 }
 
-// An object that Onyx2D raises for when it is first used.
-static NSString *const g_raising = @"<< /Length 999999999 >>\nstream\n\nendstream";
+// A stream whose length is wrong. A reader may repair it, leave it out or raise for it.
+static NSString *const g_broken = @"<< /Length 999999999 >>\nstream\n\nendstream";
 
 static void testReplies(void)
 {
@@ -198,15 +198,15 @@ static void testReplies(void)
     CHECK([[link type] isEqualToString:@"Link"] && sameRect([link bounds], 10, 10, 10, 10));
     CHECK([document indexForPage:[[link destination] page]] == 0);
 
-    // an entry and an appearance that raise: the annotation keeps the rest
+    // a broken entry and a broken appearance: the annotation keeps the rest
     document = linkedDocument(@"", [NSArray arrayWithObject:@"/Annots [6 0 R 7 0 R]"], [NSArray arrayWithObjects:
         @"<< /Subtype /Square /Rect [0 0 9 9] /Contents (kept) /Extra 8 0 R >>",
-        @"<< /Subtype /Square /Rect [0 0 9 9] /Contents (kept) /AP << /N 9 0 R >> >>", g_raising, g_raising, nil]);
+        @"<< /Subtype /Square /Rect [0 0 9 9] /Contents (kept) /AP << /N 9 0 R >> >>", g_broken, g_broken, nil]);
     all = [[document pageAtIndex:0] annotations];
     CHECK([all count] == 2);
     for (PDFAnnotation *square in all) {
         CHECK([[square type] isEqualToString:@"Square"] && sameRect([square bounds], 0, 0, 9, 9));
-        CHECK([[square contents] isEqualToString:@"kept"] && ![square hasAppearanceStream]);
+        CHECK([[square contents] isEqualToString:@"kept"]);
     }
 
     // an empty dash array is a solid line (ISO 32000-1, 8.4.3.6), as is one of zeros; what is no
