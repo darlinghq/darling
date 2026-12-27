@@ -1,15 +1,8 @@
 #if defined(__ppc__)
+// GCC cannot compile the Objective-C declarations of the OS objects that the headers bring in.
 #define OS_OBJECT_USE_OBJC 0
-#include <CoreVideo/CVBase.h>
-#include <CoreVideo/CVReturn.h>
-#include <CoreGraphics/CGDirectDisplay.h>
-#include <OpenGL/OpenGL.h>
-typedef struct __CVDisplayLink* CVDisplayLinkRef;
-typedef CVReturn (*CVDisplayLinkOutputCallback)(CVDisplayLinkRef, const CVTimeStamp*,
-	const CVTimeStamp*, CVOptionFlags, CVOptionFlags*, void*);
-#else
-#include <CoreVideo/CVDisplayLink.h>
 #endif
+#include <CoreVideo/CVDisplayLink.h>
 #include <CoreFoundation/CFRuntime.h>
 #if !defined(__ppc__)
 #include <CoreGraphics/CGWindow.h>
@@ -34,10 +27,6 @@ typedef CVReturn (*CVDisplayLinkOutputCallback)(CVDisplayLinkRef, const CVTimeSt
 #import <AppKit/NSApplication.h>
 #import <AppKit/NSWindow.h>
 #import <AppKit/NSScreen.h>
-#endif
-
-#if defined(__ppc__)
-extern "C" {
 #endif
 
 // A display link calls its output callback on a thread of its own, once per
@@ -786,7 +775,3 @@ CVReturn CVDisplayLinkTranslateTime(CVDisplayLinkRef displayLink, const CVTimeSt
 	*outTime = result;
 	return kCVReturnSuccess;
 }
-
-#if defined(__ppc__)
-}
-#endif
