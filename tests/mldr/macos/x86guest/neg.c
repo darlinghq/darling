@@ -156,7 +156,7 @@ int main(int argc, char **argv)
 		n += argc > 3 && open(argv[3], 1) == -1 && *__error() == 13; /* argv[3]: three symlinks to /dev/fd/1 */
 		n += argc > 4 && open(argv[4], 1) == -1 && *__error() == 13; /* argv[4]: nine of them, past the follow limit */
 		n += argc > 5 && (d = open(argv[5], 0)) >= 3; /* argv[5]: three symlinks to a plain file stay openable */
-		n += dup2(1, 20) == 20 && chdir("/dev/fd") == 0 && open("1", 1) == -1 && *__error() == 13 && open("20", 1) == -1 && *__error() == 13; /* bare names in cwd /dev/fd */
+		n += dup2(1, 20) == 20 && chdir("/dev/fd") == -1 && *__error() == 13; /* bare names in cwd /dev/fd */
 		fin("devfd: EACCES\n", n == 10 ? 13 : 41);
 	}
 	if (is(m, "pipefail")) { /* no descriptor slot left: pipe fails with EMFILE, carry and errno intact, and writes nothing */

@@ -36,7 +36,7 @@ LIB="$L/libSystem.B.dylib"
 # a second dylib with another install name, for the binder's ordinal check
 "$LD64" -arch i386 -dylib -macosx_version_min 10.6 -install_name /usr/lib/libother.dylib \
 	-exported_symbols_list "$L/exports.txt" -o "$L/libother.dylib" \
-	"$L/libsystem_i386.o" "$L/libsystem_malloc.o" "$L/setjmp_i386.o" $(cat "$L/libc/gen/objs.txt")
+	"$L/libsystem_i386.o" "$L/libsystem_malloc.o" "$L/libsystem_st.o" "$L/setjmp_i386.o" $(cat "$L/libc/gen/objs.txt")
 G="$OUT/g"; rm -rf "$G"; mkdir -p "$G"
 CC=(clang -target i386-apple-macos10.6 -O1 -ffreestanding -fno-builtin -fno-stack-protector)
 # link NAME OBJECT DYLIB [ld flags]: min OS 10.6 gives compressed dyld info; -bind_at_load folds lazy binds into the main bind stream

@@ -298,6 +298,7 @@ echo "== 3. Cross-harness single-mutation proof (one edit in guest_sys.c breaks 
 MUT_MLDR="$OUT/mut_mldr"
 rm -rf "$MUT_MLDR"; mkdir -p "$MUT_MLDR"
 cp "$MLDR"/*.c "$MLDR"/*.h "$MUT_MLDR/"
+cp -R "$MLDR/host" "$MUT_MLDR/"
 python3 -I - "$MUT_MLDR/guest_sys.c" <<'PY'
 import sys
 p = sys.argv[1]
@@ -335,7 +336,8 @@ if [ -n "${PPC_OUT:-}" ] && [ -x "$PPC_OUT/build/ppcg_host" ] && [ -x "$PPC_PREF
 	ran=$((ran + 1))
 	PL="$OUT/ppclib"; rm -rf "$PL"; mkdir -p "$PL"
 	"$PPC_PREFIX/bin/$T-as" -arch ppc -o "$PL/libsystem.o" "$HERE/ppcguest/libsystem_ppc.s"
-	"$PPC_PREFIX/bin/$T-ld" -arch ppc -macosx_version_min 10.6 -dylib -install_name /usr/lib/libSystem.B.dylib -o "$PL/libSystem.B.dylib" "$PL/libsystem.o"
+	"$PPC_PREFIX/bin/$T-as" -arch ppc -o "$PL/libsystem_exit.o" "$HERE/ppcguest/libsystem_exit_ppc.s"
+	"$PPC_PREFIX/bin/$T-ld" -arch ppc -macosx_version_min 10.6 -dylib -install_name /usr/lib/libSystem.B.dylib -o "$PL/libSystem.B.dylib" "$PL/libsystem.o" "$PL/libsystem_exit.o"
 	"$PPC_PREFIX/bin/$T-as" -arch ppc -o "$OUT/ppc_crt.o" "$HERE/ppcguest/crt_ppc.s"
 	"$PPC_PREFIX/bin/$T-gcc" -c -O2 -Wall -Werror -ffreestanding -fno-builtin -fno-stack-protector -I"$HERE/ppcguest" "$HERE/ppcguest/neg.c" -o "$OUT/ppc_neg.o"
 	"$PPC_PREFIX/bin/$T-ld" -arch ppc -macosx_version_min 10.6 -e start -pagezero_size 0x4000 -o "$OUT/ppc_neg" "$OUT/ppc_crt.o" "$OUT/ppc_neg.o" "$PL/libSystem.B.dylib"
