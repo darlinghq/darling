@@ -127,6 +127,58 @@ static void pset_cases(void)
 	mach_port_deallocate(self, port);
 }
 
+/* Section and segment lookups against the linker's own table: the sh passes `otool -l` of this very binary as S:seg:vmaddr:vmsize and
+ * T:seg:sect:addr:size arguments. */
+extern const char *getsectiondata(const void *, const char *, const char *, unsigned long *);
+extern const char *getsegmentdata(const void *, const char *, unsigned long *);
+extern const char *getsectdatafromheader_64(const void *, const char *, const char *, u64 *);
+extern char _mh_execute_header;
+
+static char fld[8][40];
+static int split(const char *a)
+{
+	int n = 0, k = 0;
+	for (; *a && n < 8; a++) {
+		if (*a == ':') { fld[n++][k] = 0; k = 0; continue; }
+		if (k < 39) fld[n][k++] = *a;
+	}
+	fld[n][k] = 0;
+	return n + 1;
+}
+
+static void getsect_cases(int argc, char **argv)
+{
+	u64 text = 0;
+	for (int i = 1; i < argc; i++)
+		if (argv[i][0] == 'S' && split(argv[i]) == 4 && !strcmp(fld[1], "__TEXT")) text = strtoull(fld[2], 0, 0);
+	int checked = 0, bad = 0;
+	for (int i = 1; i < argc; i++) {
+		int n = split(argv[i]);
+		unsigned long size = 0;
+		u64 usize = 0;
+		if (argv[i][0] == 'S' && n == 4) {
+			u64 vm = strtoull(fld[2], 0, 0), vsize = strtoull(fld[3], 0, 0);
+			const char *p = getsegmentdata(&_mh_execute_header, fld[1], &size);
+			int ok = p == (strcmp(fld[1], "__PAGEZERO") ? (const char *)&_mh_execute_header + (vm - text) : 0) && size == vsize;
+			if (!ok) fprintf(stderr, "getsect mismatch: %s\n", argv[i]);
+			bad += !ok;
+		} else if (argv[i][0] == 'T' && n == 5) {
+			u64 addr = strtoull(fld[3], 0, 0), sz = strtoull(fld[4], 0, 0);
+			const char *p = getsectiondata(&_mh_execute_header, fld[1], fld[2], &size);
+			const char *q = getsectdatafromheader_64(&_mh_execute_header, fld[1], fld[2], &usize);
+			int ok = p == (const char *)&_mh_execute_header + (addr - text) && size == sz && (u64)q == addr && usize == sz;
+			if (!ok) fprintf(stderr, "getsect mismatch: %s\n", argv[i]);
+			bad += !ok;
+		} else continue;
+		checked++;
+	}
+	unsigned long none = 7;
+	u64 unone = 7;
+	printf("pub.getsect_all=%s\n", checked >= 6 && !bad ? "ok" : "bad");
+	printf("pub.getsect_missing=%s\n", !getsectiondata(&_mh_execute_header, "__TEXT", "__nosuch", &none) && !getsectiondata(&_mh_execute_header, "__NOSUCH", "__text", &none)
+		&& !getsegmentdata(&_mh_execute_header, "__NOSUCH", &none) && !getsectdatafromheader_64(&_mh_execute_header, "__text", "__TEXT", &unone) && none == 7 && unone == 0 ? "ok" : "bad");
+}
+
 static int gate[2];
 static void *park(void *arg) { char c; (void)arg; read(gate[0], &c, 1); return 0; }
 
@@ -187,13 +239,12 @@ int main(int argc, char **argv)
 {
 #ifndef HOST
 	if (argc > 1 && !strcmp(argv[1], "abort_reason")) { abort_with_reason(5, 0x1234, "boom", 0); printf("survived\n"); fflush(stdout); _exit(0); }
-#else
-	(void)argc; (void)argv;
 #endif
 	pub_cases();
 	timer_cases();
 	pset_cases();
 	thread_cases();
+	getsect_cases(argc, argv);
 #ifndef HOST
 	support_cases();
 #endif

@@ -1,9 +1,8 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 # -O2 guest under dyld + launch for the libSystem calls objc4 and CoreFoundation need beyond libc: backtrace and its symbols,
-# abort_with_reason, the asl and feature stubs, task_threads and thread_get_state, port-set members and mk_timer. The public lines must equal a
-# host probe's against the live libSystem (on HOST_ARCH; the arm64 host also smoke-runs an x86_64 build under Rosetta 2). Every run is bounded;
-# mutation probes must fail.
+# abort_with_reason, the asl and feature stubs, section and segment lookups, task_threads and thread_get_state, port-set members and mk_timer. The public lines must equal a host probe's against the live libSystem (on HOST_ARCH;
+# the arm64 host also smoke-runs an x86_64 build under Rosetta 2). Every run is bounded; mutation probes must fail.
 . "$(dirname "$0")/mach_common.sh"
 GUEST_ARCH=(-arch arm64) # arch-lint: guest
 DYLD_DIR="$MLDR/dyld-port"
@@ -31,13 +30,34 @@ codesign -s - -f "$TM/launch" 2> /dev/null
 cp "$PREBUILT_DYLD_DIR/dyld" "$TM/dyld"
 codesign -s - -f "$TM/dyld" 2> /dev/null
 
+# macho_args FILE: the segments and sections the linker recorded (otool -l), as S:seg:vmaddr:vmsize and T:seg:sect:addr:size
+macho_args() {
+	otool -l "$1" | python3 -I -c '
+import sys
+seg = sec = None
+for l in sys.stdin:
+    f = l.split()
+    if len(f) < 2: continue
+    if f[0] == "cmd": seg = sec = None
+    elif f[0] == "segname" and seg is None and sec is None: seg = {"n": f[1]}
+    elif f[0] == "sectname": sec = {"s": f[1]}
+    elif f[0] == "segname" and sec is not None: sec["g"] = f[1]
+    elif f[0] == "addr" and sec is not None: sec["a"] = f[1]
+    elif f[0] == "size" and sec is not None:
+        print("T:%s:%s:%s:%s" % (sec["g"], sec["s"], sec["a"], f[1])); sec = None
+    elif f[0] == "vmaddr" and seg is not None: seg["v"] = f[1]
+    elif f[0] == "vmsize" and seg is not None:
+        print("S:%s:%s:%s" % (seg["n"], seg["v"], f[1])); seg = None
+'
+}
+
 echo "== host probe ($HOST_ARCH)"
 clang -arch "$HOST_ARCH" -O1 -fno-inline -Wall -Werror -DHOST "$HERE/libsystem_objcsup.c" -o "$TM/objcsup_host"
-bound "$TM/objcsup_host" > "$TM/host.out" || { echo "FAIL: host probe rc=$?"; cat "$TM/host.out"; exit 4; }
+bound "$TM/objcsup_host" $(macho_args "$TM/objcsup_host") > "$TM/host.out" || { echo "FAIL: host probe rc=$?"; cat "$TM/host.out"; exit 4; }
 grep -qx 'pub.bt_chain=ok' "$TM/host.out" || { echo "FAIL: host probe chain"; cat "$TM/host.out"; exit 4; }
 if arch -x86_64 /usr/bin/true 2> /dev/null; then # smoke: the same probe as x86_64 under Rosetta 2
 	clang -arch x86_64 -O1 -fno-inline -Wall -Werror -DHOST "$HERE/libsystem_objcsup.c" -o "$TM/objcsup_host_x86"
-	bound arch -x86_64 "$TM/objcsup_host_x86" > "$TM/host_x86.out" || { echo "FAIL: x86_64 host probe rc=$?"; exit 4; }
+	bound arch -x86_64 "$TM/objcsup_host_x86" $(macho_args "$TM/objcsup_host_x86") > "$TM/host_x86.out" || { echo "FAIL: x86_64 host probe rc=$?"; exit 4; }
 	grep -qx 'pub.bt_chain=ok' "$TM/host_x86.out" || { echo "FAIL: x86_64 host probe chain"; exit 4; }
 	echo "  ok: x86_64 probe under Rosetta runs"
 fi
@@ -47,6 +67,7 @@ clang "${GUEST_ARCH[@]}" -O1 -fno-inline -fno-stack-protector -ffreestanding -fn
 codesign -s - -f "$R/app/objcsup" 2> /dev/null
 R="$(cd "$R" && pwd -P)"
 
+GUEST_ARGS=($(macho_args "$R/app/objcsup"))
 PRIV=(bt_symbol_names_libsystem bt_symbol_unknown_pc vm_remap_fails feature_false task_threads_exact)
 
 # guest_run DYLIB [SECONDS] [ARGS...]: stdout in $TM/guest.out, stderr in $TM/guest.err, status in $rc
@@ -54,7 +75,7 @@ guest_run() {
 	local dylib="$1" secs="${2:-30}"; shift; shift || true
 	rc=0
 	cp "$dylib" "$R/usr/lib/libSystem.B.dylib" || return 1
-	perl -e 'alarm shift; exec @ARGV' -- "$secs" "$TM/launch" --root "$R" "$TM/dyld" "$R/app/objcsup" "$@" > "$TM/guest.out" 2> "$TM/guest.err" || rc=$?
+	perl -e 'alarm shift; exec @ARGV' -- "$secs" "$TM/launch" --root "$R" "$TM/dyld" "$R/app/objcsup" "$@" "${GUEST_ARGS[@]}" > "$TM/guest.out" 2> "$TM/guest.err" || rc=$?
 }
 # guest_ok DYLIB [SECONDS]: clean exit, the public lines equal the host's, every priv line present and ok
 guest_ok() {
@@ -82,6 +103,9 @@ probe() { # NAME FILE SED [SECONDS]
 	! guest_ok "$MUT" "${4:-30}" || { echo "FAIL: mutation $1 not caught"; exit 6; }
 	echo "  ok: $1 caught (rc=$rc)"
 }
+probe sect_walk_off_by_one libsystem_objcsup.c 's/for (u32 i = 0; i < s->nsects; i++)/for (u32 i = 0; i + 1 < s->nsects; i++)/'
+probe segment_size_filesize libsystem_objcsup.c 's/if (size) \*size = s->vmsize;/if (size) *size = s->filesize;/'
+probe section_unslid libsystem_objcsup.c 's/return (unsigned char \*)(s->addr + (u64)slide_of(mh));/return (unsigned char *)s->addr;/'
 probe timer_ignores_deadline libsystem_mach.c 's/MACH_T2(-93, timer, expire_time)/MACH_T2(-93, timer, 1)/'
 probe threads_one libsystem_mach.c 's/\*count = m.body\[4\];/*count = 1;/'
 probe state_words_shifted libsystem_mach.c 's/state\[i\] = m.body\[4 + i\];/state[i] = m.body[5 + i];/'

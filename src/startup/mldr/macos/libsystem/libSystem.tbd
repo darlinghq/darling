@@ -56,5 +56,6 @@ exports:
                        _os_unfair_recursive_lock_trylock, _os_unfair_recursive_lock_unlock, _os_unfair_recursive_lock_tryunlock4objc,
                        _pthread_key_init_np, _pthread_main_np, _pthread_is_threaded_np, _pthread_getname_np,
                        _backtrace, _backtrace_symbols, _backtrace_symbols_fd, _abort_with_reason, _abort_with_payload, __simple_asl_log, _os_feature_enabled_simple, _os_variant_has_internal_diagnostics,
-                       _task_threads, _thread_get_state, _vm_remap, _mach_port_insert_member, _mach_port_extract_member, _mk_timer_create, _mk_timer_destroy, _mk_timer_arm, _mk_timer_cancel ]
+                       _task_threads, _thread_get_state, _vm_remap, _mach_port_insert_member, _mach_port_extract_member, _mk_timer_create, _mk_timer_destroy, _mk_timer_arm, _mk_timer_cancel,
+                       _getsectiondata, _getsegmentdata, _getsectdatafromheader_64 ]
 ...

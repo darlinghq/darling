@@ -96,3 +96,80 @@ void _simple_asl_log(int level, const char *facility, const char *msg)
 
 int os_feature_enabled_simple(const char *domain, const char *feature, int default_value) { (void)domain; (void)feature; (void)default_value; return 0; }
 int os_variant_has_internal_diagnostics(const char *subsystem) { (void)subsystem; return 0; }
+
+// ---- Mach-O section and segment lookup (a header the caller got from dyld; layouts from <mach-o/loader.h>'s documented fields)
+typedef struct { u32 magic, cputype, cpusubtype, filetype, ncmds, sizeofcmds, flags, reserved; } macho_header;
+typedef struct { u32 cmd, cmdsize; char segname[16]; u64 vmaddr, vmsize, fileoff, filesize; u32 maxprot, initprot, nsects, flags; } macho_segment;
+typedef struct { char sectname[16], segname[16]; u64 addr, size; u32 offset, align, reloff, nreloc, flags, reserved1, reserved2, reserved3; } macho_section;
+enum { MACHO_MAGIC_64 = 0xfeedfacf, MACHO_LC_SEGMENT_64 = 0x19 };
+
+static int name_eq(const char *a, const char *b)
+{
+	for (int i = 0; i < 16; i++) {
+		if (a[i] != b[i]) return 0;
+		if (!a[i]) return 1;
+	}
+	return 1;
+}
+
+static const macho_segment *next_segment(const macho_header *mh, const macho_segment *prev)
+{
+	const char *p = prev ? (const char *)prev + prev->cmdsize : (const char *)(mh + 1);
+	const char *end = (const char *)(mh + 1) + mh->sizeofcmds;
+	if (mh->magic != MACHO_MAGIC_64) return 0;
+	for (; p + 8 <= end; p += ((const macho_segment *)p)->cmdsize) {
+		if (((const macho_segment *)p)->cmdsize < 8) return 0;
+		if (((const macho_segment *)p)->cmd == MACHO_LC_SEGMENT_64) return (const macho_segment *)p;
+	}
+	return 0;
+}
+
+static const macho_segment *find_segment(const macho_header *mh, const char *seg)
+{
+	for (const macho_segment *s = next_segment(mh, 0); s; s = next_segment(mh, s))
+		if (name_eq(s->segname, seg)) return s;
+	return 0;
+}
+
+// The load slide is where the header sits minus where __TEXT was linked.
+static long slide_of(const macho_header *mh)
+{
+	const macho_segment *t = find_segment(mh, "__TEXT");
+	return t ? (long)((u64)mh - t->vmaddr) : 0;
+}
+
+static const macho_section *find_section(const macho_header *mh, const char *seg, const char *sect)
+{
+	const macho_segment *s = find_segment(mh, seg);
+	if (!s) return 0;
+	const macho_section *sec = (const macho_section *)(s + 1);
+	for (u32 i = 0; i < s->nsects; i++)
+		if (name_eq(sec[i].sectname, sect) && name_eq(sec[i].segname, seg)) return &sec[i];
+	return 0;
+}
+
+unsigned char *getsectiondata(const void *mh, const char *seg, const char *sect, unsigned long *size)
+{
+	const macho_section *s = find_section(mh, seg, sect);
+	if (!s) return 0;
+	if (size) *size = s->size;
+	return (unsigned char *)(s->addr + (u64)slide_of(mh));
+}
+
+unsigned char *getsegmentdata(const void *mh, const char *seg, unsigned long *size)
+{
+	const macho_segment *s = find_segment(mh, seg);
+	if (!s) return 0;
+	if (size) *size = s->vmsize;
+	if (!s->filesize) return 0; // __PAGEZERO: the size is reported, there is no data
+	return (unsigned char *)(s->vmaddr + (u64)slide_of(mh));
+}
+
+// the unslid address, as the linker recorded it
+unsigned char *getsectdatafromheader_64(const void *mh, const char *seg, const char *sect, u64 *size)
+{
+	const macho_section *s = find_section(mh, seg, sect);
+	if (!s) { if (size) *size = 0; return 0; } // the host zeroes it here and leaves the other two alone
+	if (size) *size = s->size;
+	return (unsigned char *)s->addr;
+}
