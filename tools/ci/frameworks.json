@@ -250,6 +250,7 @@
   "pfw-Bom": {"dirs": ["src/private-frameworks/Bom"], "deps": []},
   "pfw-BulkSymbolication": {"dirs": ["src/private-frameworks/BulkSymbolication"], "deps": []},
   "pfw-CalendarUIKit": {"dirs": ["src/private-frameworks/CalendarUIKit"], "deps": ["gui-cluster", "pfw-CalendarFoundation", "pfw-IconServices"]},
+  "pfw-CalendarWeatherKit": {"dirs": ["src/private-frameworks/CalendarWeatherKit"], "deps": []},
   "pfw-ContactsFoundation": {"dirs": ["src/private-frameworks/ContactsFoundation"], "deps": []},
   "pfw-CoreRecognition": {"dirs": ["src/private-frameworks/CoreRecognition"], "deps": ["gui-cluster"]},
   "pfw-CPAnalytics": {"dirs": ["src/private-frameworks/CPAnalytics"], "deps": []},
