@@ -25,12 +25,14 @@ add_framework(VisionKitCore
 
 	SOURCES
 		src/VisionKitCore.m
+		src/VKCRemoveBackground.m
 
 	DEPENDENCIES
 		system
 		objc
 		Foundation
 		AppKit
+		CoreGraphics
 
 	LINK_FLAGS "-Wl,-no_implicit_dylibs"
 )
