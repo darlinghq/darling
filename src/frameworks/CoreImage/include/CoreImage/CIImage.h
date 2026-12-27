@@ -137,6 +137,7 @@ extern NSString *const kCIImageCacheImmediately;
 extern NSString *const kCIImageContentAverageLightLevel;
 extern NSString *const kCIImageContentHeadroom;
 extern NSString *const kCIImageExpandToHDR;
+extern NSString *const kCIImageGenerateFlexGTC;
 extern NSString *const kCIImageNearestSampling;
 extern NSString *const kCIImageProperties;
 extern NSString *const kCIImageTextureFormat;

@@ -4,9 +4,12 @@
 #import <AppKit/NSAttributedString.h>
 #import <AppKit/NSParagraphStyle.h>
 #import <Foundation/NSRaise.h>
+#import <AppKit/NSTextAttachment.h>
+#import <AppKit/NSTextStorage.h>
 #import <AppKit/NSTextTab.h>
 #import <AppKit/NSTypesetter.h>
 #import <AppKit/NSATSTypesetter.h>
+#import "NSTextAttachment-Private.h"
 
 @class NSAttributedString;
 
@@ -399,8 +402,21 @@
 - (CGFloat) baselineOffsetInLayoutManager: (NSLayoutManager *) layoutManager
                                glyphIndex: (NSUInteger) glyphIndex
 {
-    NSInvalidAbstractInvocation();
-    return 0;
+    // The glyph's location is its own bottom, which a baseline offset or the bounds of an attachment raise.
+    NSUInteger index = [layoutManager characterIndexForGlyphAtIndex: glyphIndex];
+    NSTextStorage *text = [layoutManager textStorage];
+    NSDictionary *attributes = [text attributesAtIndex: index effectiveRange: NULL];
+    CGFloat raise = [[attributes objectForKey: NSBaselineOffsetAttributeName] doubleValue];
+    NSTextAttachment *attachment = [attributes objectForKey: NSAttachmentAttributeName];
+    if (attachment != nil && [[text string] characterAtIndex: index] == NSAttachmentCharacter) {
+        id<NSTextAttachmentCell> cell = [attachment attachmentCell];
+        CGRect bounds;
+        if (!NSTextAttachmentLayoutBounds(attachment, cell, attributes, index, &bounds))
+            bounds.origin = NSPointToCGPoint([cell cellBaselineOffset]);
+        raise += bounds.origin.y;
+    }
+    NSRect line = [layoutManager lineFragmentRectForGlyphAtIndex: glyphIndex effectiveRange: NULL];
+    return NSMaxY(line) - [layoutManager locationForGlyphAtIndex: glyphIndex].y - raise;
 }
 
 - (NSTextTab *) textTabForGlyphLocation: (CGFloat) location
