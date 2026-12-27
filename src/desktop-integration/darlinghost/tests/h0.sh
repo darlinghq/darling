@@ -8,7 +8,7 @@
 #   DH_TEST_LIBSYSTEM  the private libSystem.B.dylib (default build-macos/libsystem/libSystem.B.dylib)
 # Each run builds into a fresh build-macos/darlinghost/run-* directory; old ones are left alone.
 set -uo pipefail
-EXPECT_COMMON=142 # provider 85, dh-run 20, host-side 37; the native guest section adds 42
+EXPECT_COMMON=145 # provider 88, dh-run 20, host-side 37; the native guest section adds 42
 D="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; MLDR="$REPO/src/startup/mldr/macos"; LS="$MLDR/libsystem"; MS="$MLDR/machsrv"
 . "$MLDR/host/host_arch.sh"
 ARCH=$HOST_ARCH; BATCH=1000; SAN=()

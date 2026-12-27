@@ -239,6 +239,8 @@ int main(int argc, char **argv)
 	}
 	if (!main_mode) goto done;
 
+	// before the first CONNECT: after one, naming is refused for that reason and a missing --test check would not show
+	send_driver(svc, getpid()); expect("test gate: naming ignored without --test", wait_for("test driver message ignored", 1) && count("test driver named") == 0, 1);
 	for (int i = 0; i < 50; i++) cycle(svc, 2); // warm-up: dispatch's own ports settle before the baseline
 	for (int i = 0, n; i < 12; i++) { pump(500); n = nthreads(); if (!floor_threads || n < floor_threads) floor_threads = n; } // the idle thread count
 	rebase(); expect("baseline: no connections", conns, 0);
@@ -291,7 +293,6 @@ int main(int argc, char **argv)
 	for (int k = 0; k < 3; k++) { char n[64]; snprintf(n, sizeof n, "flags: unknown bits %#x refused", badflags[k]); expect(n, connect_st(svc, DH_API_VERSION, badflags[k]), DH_E_INVAL); }
 	expect("flags: DH_OFFSCREEN accepted", connect_ex(svc, newport(), DH_API_VERSION, DH_OFFSCREEN, &r) ? 1000 : r.st, 0); drop(r.conn); pump(300);
 	expect("test gate: DH_TEST refused without --test", connect_st(svc, DH_API_VERSION, DH_TEST), DH_E_INVAL);
-	send_driver(svc, getpid()); pump(100); expect("test gate: naming ignored without --test", count("test driver named"), 0);
 	expect("version, flags, gate: no connections, no port growth", quiet(0), 0);
 
 	rebase(); { mach_port_t held[8]; // per-pid cap: 8 held, the 9th is refused
@@ -332,16 +333,25 @@ int main(int argc, char **argv)
 			{ "oversized (8192 bytes)", svc, DH_MSG_PING, 8192, 0, 0 }, { "complex bit with an out-of-line descriptor", svc, DH_MSG_CONNECT, 48, MACH_MSGH_BITS_COMPLEX, 1 },
 			{ "complex bit with a receive right", svc, DH_MSG_CONNECT, 48, MACH_MSGH_BITS_COMPLEX, 2 } };
 		for (size_t i = 0; i < sizeof h / sizeof h[0]; i++) {
-			char n[96]; snprintf(n, sizeof n, "hostile: %s", h[i].name); memset(&B, 0, sizeof B);
+			char n[96]; static char ool[16]; int before = count("teardown conn="); snprintf(n, sizeof n, "hostile: %s", h[i].name); memset(&B, 0, sizeof B);
 			if (h[i].mode) { fill_connect(MACH_PORT_NULL, DH_API_VERSION, 0, MACH_MSG_TYPE_PORT_SEND); dh_msg_connect *q = (dh_msg_connect *)&B;
-				if (h[i].mode == 1) { q->client.type = MACH_MSG_OOL_DESCRIPTOR; q->body = (dh_connect_body){ 0, 0 }; /* the 16-byte descriptor's size field overlaps it */ } else { q->client.name = newport(); q->client.disposition = MACH_MSG_TYPE_MOVE_RECEIVE; } }
+				if (h[i].mode == 1) { mach_msg_ool_descriptor_t o = { .address = ool, .size = sizeof ool, .type = MACH_MSG_OOL_DESCRIPTOR }; memcpy(&q->client, &o, sizeof o); /* 4 bytes longer: its size lands in api_version, 16, a valid major 0 */ } else { q->client.name = newport(); q->client.disposition = MACH_MSG_TYPE_MOVE_RECEIVE; } }
 			int sent2, seen2 = reply_seen(h[i].to, h[i].id, h[i].size, h[i].bits, &sent2);
-			expect(n, seen2 + sent2 + quiet(0), 0);
+			int q = quiet(0); expect(n, seen2 + sent2 + q + count("teardown conn=") - before, 0);
+		}
+		// The kernel translates port names only in counted descriptors. Without them the name is the sender's raw number, so the provider must not
+		// even start a connection for it (it would log a teardown).
+		for (int i = 0; i < 2; i++) {
+			int before = count("teardown conn="); fill_connect(0xdead03, DH_API_VERSION, 0, MACH_MSG_TYPE_PORT_SEND); ((dh_msg_connect *)&B)->b.msgh_descriptor_count = i ? 0 : 1;
+			int sent2, seen2 = reply_seen(svc, DH_MSG_CONNECT, sizeof(dh_msg_connect), i ? MACH_MSGH_BITS_COMPLEX : 0, &sent2), q = quiet(0);
+			expect(i ? "hostile: raw port name, complex bit but no descriptors" : "hostile: raw port name, no complex bit", seen2 + sent2 + q + count("teardown conn=") - before, 0);
 		}
 		mach_port_t c1, c2, cc1 = newport(), cc2 = newport(); // a forged dead-name notice to one connection port: dropped, the other client survives
 		connect_ex(svc, cc1, DH_API_VERSION, 0, &r); c1 = r.conn; connect_ex(svc, cc2, DH_API_VERSION, 0, &r); c2 = r.conn; rebase(); // the baseline includes both connections' ports
 		memset(&B, 0, sizeof B); int s3, seen3 = reply_seen(c1, MACH_NOTIFY_DEAD_NAME, 40, 0, &s3); pump(300);
 		expect("hostile: forged dead-name on a connection port, both connections survive", seen3 + s3 + quiet(2), 0);
+		memset(&B, 0, sizeof B); seen3 = reply_seen(c1, DH_MSG_DISCONNECT, 32, 0, &s3); pump(300);
+		expect("hostile: wrong-size disconnect on a connection port, both connections survive", seen3 + s3 + quiet(2), 0);
 		drop(c1); drop(c2); pump(300); freeport(cc1); freeport(cc2); }
 
 	bad_options(p);
