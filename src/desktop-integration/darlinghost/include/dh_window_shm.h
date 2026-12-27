@@ -76,6 +76,19 @@ static inline int32_t dhw_lock_wait(dhw_region *r, uint32_t who, const dhw_wait 
 
 static inline int dhw_scale_ok(uint32_t s) { return s >= 50 && s <= 400; }
 
+// Rows of BGRA out of one row of the window's pixel order. 0 for an unknown order or alpha mode.
+static inline int dhw_row_to_bgra(uint8_t *dst, const uint8_t *src, uint32_t w, uint32_t order, uint32_t alpha) {
+	if ((order != DH_PIX_BGRA_LE && order != DH_PIX_ARGB_BE) || (alpha != DH_ALPHA_PREMUL && alpha != DH_ALPHA_OPAQUE_X)) return 0;
+	for (uint32_t i = 0; i < w; i++) {
+		const uint8_t *s = src + (size_t)i * 4;
+		uint8_t b, g, r, a;
+		if (order == DH_PIX_BGRA_LE) { b = s[0]; g = s[1]; r = s[2]; a = s[3]; }
+		else { a = s[0]; r = s[1]; g = s[2]; b = s[3]; }
+		dst[i * 4 + 0] = b; dst[i * 4 + 1] = g; dst[i * 4 + 2] = r; dst[i * 4 + 3] = alpha == DH_ALPHA_OPAQUE_X ? 255 : a;
+	}
+	return 1;
+}
+
 static inline void dhw_copy_rect(uint8_t *dst, uint32_t dst_stride, const uint8_t *src, uint32_t src_stride, uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
 	for (uint32_t j = y; j < y + h; j++) DHW_COPY(dst + (size_t)j * dst_stride + (size_t)x * 4, src + (size_t)j * src_stride + (size_t)x * 4, (size_t)w * 4);
 }
@@ -147,4 +160,23 @@ static inline int dhw_take(dhw_region *r, uint32_t max_w, uint32_t max_h, dhw_fr
 	return f.w < 1 || f.w > max_w || f.h < 1 || f.h > max_h || !dhw_scale_ok(f.scale_pct) ? DHW_BAD : DHW_TAKEN;
 }
 
+// Copies the frame out as packed BGRA rows (w * 4 bytes each) under the lock. Too small a buffer is DH_E_TOO_BIG with w and h set;
+// a window nobody has presented to yields 0x0. The lock is taken as a guest, so a provider reader and a driver exclude each other.
+static inline int32_t dhw_readback(dhw_region *r, uint32_t max_w, uint32_t max_h, uint32_t order, uint32_t alpha, void *out, uint32_t out_bytes,
+                                   uint32_t *w, uint32_t *h, uint32_t *count, const dhw_wait *wt) {
+	int32_t st = dhw_lock_wait(r, DHW_LOCK_GUEST, wt);
+	if (st != DH_OK) return st;
+	uint32_t fw = DHW_LOAD(&r->w), fh = DHW_LOAD(&r->h), fc = DHW_LOAD(&r->present_count);
+	if (fw == 0 && fh == 0) st = DH_OK;
+	else if (fw < 1 || fw > max_w || fh < 1 || fh > max_h) st = DH_E_FAULT;
+	else if ((uint64_t)fw * fh * 4 > out_bytes) st = DH_E_TOO_BIG;
+	else {
+		const uint8_t *px = (const uint8_t *)r + DHW_OFF_PIXELS;
+		for (uint32_t j = 0; j < fh && st == DH_OK; j++)
+			if (!dhw_row_to_bgra((uint8_t *)out + (size_t)j * fw * 4, px + (size_t)j * dhw_stride(max_w), fw, order, alpha)) st = DH_E_INVAL;
+	}
+	dhw_unlock(r, DHW_LOCK_GUEST);
+	if (st == DH_OK || st == DH_E_TOO_BIG) { *w = fw; *h = fh; *count = fc; }
+	return st;
+}
 #endif
