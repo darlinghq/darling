@@ -806,7 +806,6 @@ static void drawIcon(CGContextRef ctx, const DialogItem* item)
 	free(checked);
 }
 
-// The items the Dialog Manager draws (not the controls), into the dialog's port; only: one item, or -1 for all
 // The bold outline of the default button of a classic program: a round-cornered frame with a pen of 3 pixels whose outer edge is 4
 // pixels outside the button, its corner diameter half the frame's height and 2; gray while the button cannot be used ("Macintosh
 // Toolbox Essentials", "Using an Application-Defined Item to Draw the Bold Outline for a Default Button"). The Dialog Manager
@@ -834,7 +833,8 @@ static void markDefaultButton(Dialog* d)
 		SetWindowDefaultButton(d->window, item && kindOf(item) == kButtonDialogItem ? item->control : NULL);
 }
 
-static void drawItems(
+// The items the Dialog Manager draws (not the controls), into the dialog's port; only: one item, or -1 for all
+static void drawItems(Dialog* d, int only)
 {
 	CGrafPtr port = GetWindowPort(d->window);
 	GrafPtr saved = NULL;
