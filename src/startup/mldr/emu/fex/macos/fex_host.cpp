@@ -214,45 +214,32 @@ void fex_invalidate(uint64_t addr, uint64_t len) {
   g_ctx->InvalidateThreadCachedCodeRange(g_thread, lo, hi - lo);
 }
 
-// Temporarily raises mixed 16K host pages around valid 4K-checked host accesses to guest memory.
+// Pins a guest range around a host access to it: 4K permissions checked, mixed 16K host pages raised and counted. Not ok
+// means the range no longer allows the access (another thread changed it since guest_ok), so the caller reports EFAULT.
 struct GuestMemAccess {
   uint64_t addr, len;
-  explicit GuestMemAccess(uint64_t g, uint64_t n)
+  bool ok = true;
+  GuestMemAccess(uint64_t g, uint64_t n, unsigned access)
       : addr(g_macho && n ? reinterpret_cast<uint64_t>(g_win) + g : 0), len(g_macho ? n : 0) {
-    if (len) (void)gmem_host_sync(addr, len, 1);
+    if (len) ok = gmem_pin(addr, len, access) == 0;
   }
   ~GuestMemAccess() {
-    if (len) (void)gmem_host_sync(addr, len, 0);
+    if (len && ok) gmem_unpin(addr, len);
   }
 };
 
-// Raises unique mixed 16K host pages covering multiple guest ranges (gmem_host_sync is not refcounted).
+// The same for several ranges at once; pins count, so ranges may share host pages.
 struct MultiGuestMemAccess {
-  std::vector<uint64_t> pages;
-  bool locked = false;
-  void add(uint64_t g, uint64_t n) {
-    if (!g_macho || !n) return;
-    const uint64_t base = reinterpret_cast<uint64_t>(g_win);
-    const uint64_t p0 = (base + g) & ~(kHostPage - 1);
-    const uint64_t p1 = (base + g + n - 1) & ~(kHostPage - 1);
-    for (uint64_t p = p0; p <= p1; p += kHostPage) pages.push_back(p);
-  }
-  bool lock() {
-    std::sort(pages.begin(), pages.end());
-    pages.erase(std::unique(pages.begin(), pages.end()), pages.end());
-    for (size_t i = 0; i < pages.size(); ++i) {
-      if (gmem_host_sync(pages[i], kHostPage, 1) != 0) {
-        for (size_t j = i; j > 0; --j) (void)gmem_host_sync(pages[j - 1], kHostPage, 0);
-        return false;
-      }
-    }
-    locked = true;
+  std::vector<std::pair<uint64_t, uint64_t>> pinned;
+  bool add(uint64_t g, uint64_t n, unsigned access) {
+    if (!g_macho || !n) return true;
+    const uint64_t a = reinterpret_cast<uint64_t>(g_win) + g;
+    if (gmem_pin(a, n, access) != 0) return false;
+    pinned.push_back({a, n});
     return true;
   }
   ~MultiGuestMemAccess() {
-    if (locked) {
-      for (uint64_t p : pages) (void)gmem_host_sync(p, kHostPage, 0);
-    }
+    for (const auto& r : pinned) gmem_unpin(r.first, r.second);
   }
 };
 
@@ -260,16 +247,16 @@ class Delegator final : public FEXCore::SignalDelegator {}; // FEXCore only need
 
 bool fetch16(uint64_t g, uint16_t* v) {
   const void* p = guest_ptr(g, 2);
-  if (gmem_check(reinterpret_cast<uint64_t>(p), 2, GMEM_PROT_READ) != 0) return false;
-  GuestMemAccess ma(g, 2);
+  GuestMemAccess ma(g, 2, GMEM_PROT_READ);
+  if (!ma.ok) return false;
   memcpy(v, p, 2);
   return true;
 }
 
 bool fetch32(uint64_t g, uint32_t* v) {
   const void* p = guest_ptr(g, 4);
-  if (gmem_check(reinterpret_cast<uint64_t>(p), 4, GMEM_PROT_READ) != 0) return false;
-  GuestMemAccess ma(g, 4);
+  GuestMemAccess ma(g, 4, GMEM_PROT_READ);
+  if (!ma.ok) return false;
   memcpy(v, p, 4);
   return true;
 }
@@ -297,18 +284,31 @@ static_assert(TIOCGETA == GS_TIOCGETA_64 && sizeof(struct termios) == 72 &&
               sizeof(((struct termios*)nullptr)->c_cc) == 20, "unexpected host termios layout");
 constexpr uint64_t kRu32Size = 72;
 
+// Copies under a pin; false (and nothing copied) if the range no longer allows it.
+bool write_guest_mem(uint64_t g, const void* src, size_t n) {
+  GuestMemAccess ma(g, n, GMEM_PROT_WRITE);
+  if (ma.ok) memcpy(guest_ptr(g, n), src, n);
+  return ma.ok;
+}
+
+bool read_guest_mem(uint64_t g, void* dst, size_t n) {
+  GuestMemAccess ma(g, n, GMEM_PROT_READ);
+  if (ma.ok) memcpy(dst, guest_ptr(g, n), n);
+  return ma.ok;
+}
+
 // Guest timeval to host: two longs of the guest's width; false if not readable.
 bool get_timeval(uint64_t g, struct timeval* tv) {
   const uint64_t tvlen = g_is32 ? 8 : 16;
   if (!guest_ok(g, tvlen, GMEM_PROT_READ)) return false;
   if (g_is32) {
     int32_t tvw[2];
-    { GuestMemAccess ma(g, tvlen); memcpy(tvw, guest_ptr(g, tvlen), sizeof tvw); }
+    if (!read_guest_mem(g, tvw, sizeof tvw)) return false;
     tv->tv_sec = static_cast<time_t>(tvw[0]);
     tv->tv_usec = static_cast<suseconds_t>(tvw[1]);
   } else {
     int64_t tvw[2];
-    { GuestMemAccess ma(g, tvlen); memcpy(tvw, guest_ptr(g, tvlen), sizeof tvw); }
+    if (!read_guest_mem(g, tvw, sizeof tvw)) return false;
     tv->tv_sec = static_cast<time_t>(tvw[0]);
     tv->tv_usec = static_cast<suseconds_t>(static_cast<int32_t>(tvw[1]));
   }
@@ -316,16 +316,13 @@ bool get_timeval(uint64_t g, struct timeval* tv) {
 }
 
 // Host timeval to the guest's: two longs of the guest's width (the caller checked the range).
-void put_timeval(uint64_t g, const struct timeval& tv) {
+bool put_timeval(uint64_t g, const struct timeval& tv) {
   if (g_is32) {
     const int32_t w[2] = {static_cast<int32_t>(tv.tv_sec), static_cast<int32_t>(tv.tv_usec)};
-    GuestMemAccess ma(g, sizeof w);
-    memcpy(guest_ptr(g, sizeof w), w, sizeof w);
-  } else {
-    const int64_t w[2] = {tv.tv_sec, tv.tv_usec}; // tv_usec is an int: the high half of its slot is zero
-    GuestMemAccess ma(g, sizeof w);
-    memcpy(guest_ptr(g, sizeof w), w, sizeof w);
+    return write_guest_mem(g, w, sizeof w);
   }
+  const int64_t w[2] = {tv.tv_sec, tv.tv_usec}; // tv_usec is an int: the high half of its slot is zero
+  return write_guest_mem(g, w, sizeof w);
 }
 
 // The i386 guest's 108-byte struct stat (64-bit inode): the host's fields in order, 32-bit time_t, 8-byte fields 4-aligned.
@@ -337,9 +334,7 @@ constexpr uint64_t kSt32Size = 108, kSt32Dev = 0, kSt32Mode = 4, kSt32Nlink = 6,
 int put_stat(uint64_t g, const struct stat& st) {
   if (!g_is32) {
     if (!guest_ok(g, sizeof st, GMEM_PROT_WRITE)) return EFAULT;
-    GuestMemAccess ma(g, sizeof st);
-    memcpy(guest_ptr(g, sizeof st), &st, sizeof st);
-    return 0;
+    return write_guest_mem(g, &st, sizeof st) ? 0 : EFAULT;
   }
   uint8_t b[kSt32Size] = {};
   auto put = [&](uint64_t off, uint64_t v, size_t n) { memcpy(b + off, &v, n); }; // little endian
@@ -367,9 +362,7 @@ int put_stat(uint64_t g, const struct stat& st) {
   put(kSt32Qspare, static_cast<uint64_t>(st.st_qspare[0]), 8);
   put(kSt32Qspare + 8, static_cast<uint64_t>(st.st_qspare[1]), 8);
   if (!guest_ok(g, sizeof b, GMEM_PROT_WRITE)) return EFAULT;
-  GuestMemAccess ma(g, sizeof b);
-  memcpy(guest_ptr(g, sizeof b), b, sizeof b);
-  return 0;
+  return write_guest_mem(g, b, sizeof b) ? 0 : EFAULT;
 }
 
 // One Darwin BSD call, arguments already in x86_64 register order; `pc` is for the unsupported-call message.
@@ -394,7 +387,11 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
     }
     if (!a2) n = 0;
     else if (!guest_ok(a1, a2, GMEM_PROT_READ)) { n = -1; errno = EFAULT; }
-    else { GuestMemAccess ma(a1, a2); n = write(fd, guest_ptr(a1, a2), a2); }
+    else {
+      GuestMemAccess ma(a1, a2, GMEM_PROT_READ);
+      if (!ma.ok) { n = -1; errno = EFAULT; }
+      else n = write(fd, guest_ptr(a1, a2), a2);
+    }
     if (n < 0) err = errno; else ret = n;
     break;
   case kSysRead:
@@ -404,7 +401,11 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
     }
     if (!a2) n = 0;
     else if (!guest_ok(a1, a2, GMEM_PROT_WRITE)) { n = -1; errno = EFAULT; }
-    else { GuestMemAccess ma(a1, a2); n = read(fd, guest_ptr(a1, a2), a2); }
+    else {
+      GuestMemAccess ma(a1, a2, GMEM_PROT_WRITE);
+      if (!ma.ok) { n = -1; errno = EFAULT; }
+      else n = read(fd, guest_ptr(a1, a2), a2);
+    }
     if (n < 0) err = errno; else ret = n;
     break;
   case kSysOpen: {
@@ -463,7 +464,11 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
       err = EFAULT;
       break;
     } else {
-      GuestMemAccess ma(a1, a2);
+      GuestMemAccess ma(a1, a2, GMEM_PROT_WRITE);
+      if (!ma.ok) {
+        err = EFAULT;
+        break;
+      }
       n = readlink(path, static_cast<char*>(guest_ptr(a1, a2)), static_cast<size_t>(a2));
     }
     if (n < 0) err = errno; else ret = static_cast<uint64_t>(n);
@@ -498,7 +503,7 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
     }
     uint8_t buf[256];
     if (getentropy(buf, static_cast<size_t>(a1)) != 0) err = errno;
-    else { GuestMemAccess ma(a0, a1); memcpy(guest_ptr(a0, a1), buf, static_cast<size_t>(a1)); }
+    else if (!write_guest_mem(a0, buf, static_cast<size_t>(a1))) err = EFAULT;
     break;
   }
   case kSysKill:
@@ -522,7 +527,8 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
     if (!a2) n = 0;
     else if (!guest_ok(a1, a2, rd ? GMEM_PROT_WRITE : GMEM_PROT_READ)) { n = -1; errno = EFAULT; }
     else {
-      GuestMemAccess ma(a1, a2);
+      GuestMemAccess ma(a1, a2, rd ? GMEM_PROT_WRITE : GMEM_PROT_READ);
+      if (!ma.ok) { err = EFAULT; break; }
       n = rd ? pread(fd, guest_ptr(a1, a2), a2, static_cast<off_t>(a3)) : pwrite(fd, guest_ptr(a1, a2), a2, static_cast<off_t>(a3));
     }
     if (n < 0) err = errno; else ret = n;
@@ -558,12 +564,11 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
       err = errno;
       break;
     }
-    if (a0) put_timeval(a0, tv);
+    if (a0 && !put_timeval(a0, tv)) err = EFAULT;
     if (a1) {
       tz[0] = htz.tz_minuteswest;
       tz[1] = htz.tz_dsttime;
-      GuestMemAccess ma(a1, sizeof tz);
-      memcpy(guest_ptr(a1, sizeof tz), tz, sizeof tz);
+      if (!write_guest_mem(a1, tz, sizeof tz)) err = EFAULT;
     }
     break;
   }
@@ -592,7 +597,7 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
       put32(36, t.c_ispeed);
       put32(40, t.c_ospeed);
       if (!a2 || !in_window(a2, sizeof out) || !guest_ok(a2, sizeof out, GMEM_PROT_WRITE)) err = EFAULT;
-      else { GuestMemAccess ma(a2, sizeof out); memcpy(guest_ptr(a2, sizeof out), out, sizeof out); }
+      else if (!write_guest_mem(a2, out, sizeof out)) err = EFAULT;
       break;
     }
     if (cmd == GS_TIOCGETA_64) {
@@ -602,7 +607,7 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
         break;
       }
       if (!a2 || !in_window(a2, sizeof t) || !guest_ok(a2, sizeof t, GMEM_PROT_WRITE)) err = EFAULT;
-      else { GuestMemAccess ma(a2, sizeof t); memcpy(guest_ptr(a2, sizeof t), &t, sizeof t); }
+      else if (!write_guest_mem(a2, &t, sizeof t)) err = EFAULT;
       break;
     }
     const uint32_t len = (cmd >> 16) & 0x1fff;
@@ -614,14 +619,16 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
         err = EFAULT;
         break;
       }
-      GuestMemAccess ma(a2, len);
-      memcpy(tmp, guest_ptr(a2, len), len);
+      if (!read_guest_mem(a2, tmp, len)) {
+        err = EFAULT;
+        break;
+      }
     }
     if (ioctl(fd, cmd, tmp) != 0) {
       err = errno;
     } else if (out) {
       if (!guest_ok(a2, len, GMEM_PROT_WRITE)) err = EFAULT;
-      else { GuestMemAccess ma(a2, len); memcpy(guest_ptr(a2, len), tmp, len); }
+      else if (!write_guest_mem(a2, tmp, len)) err = EFAULT;
     }
     break;
   }
@@ -636,8 +643,7 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
         err = EFAULT;
       } else {
         const size_t plen = strlen(path) + 1;
-        GuestMemAccess ma(a2, plen);
-        memcpy(guest_ptr(a2, plen), path, plen);
+        if (!write_guest_mem(a2, path, plen)) err = EFAULT;
       }
     }
     break;
@@ -677,7 +683,10 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
       break;
     }
     std::vector<uint8_t> raw(arr_sz);
-    { GuestMemAccess ma(a1, arr_sz); memcpy(raw.data(), guest_ptr(a1, arr_sz), arr_sz); }
+    if (!read_guest_mem(a1, raw.data(), arr_sz)) {
+      err = EFAULT;
+      break;
+    }
     std::vector<struct iovec> iov(static_cast<size_t>(iovcnt));
     std::vector<std::pair<uint64_t, uint64_t>> ranges(static_cast<size_t>(iovcnt));
     const size_t limit = g_is32 ? static_cast<size_t>(INT32_MAX) : static_cast<size_t>(SSIZE_MAX);
@@ -717,13 +726,12 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
         break;
       }
       iov[static_cast<size_t>(idx)] = {guest_ptr(base, len), static_cast<size_t>(len)};
-      mma.add(base, len);
+      if (!mma.add(base, len, prot)) {
+        err = EFAULT;
+        break;
+      }
     }
     if (err) break;
-    if (!mma.lock()) {
-      err = EFAULT;
-      break;
-    }
     n = rd ? ::readv(fd, iov.data(), iovcnt) : ::writev(fd, iov.data(), iovcnt);
     if (n < 0) err = errno; else ret = static_cast<uint64_t>(n);
     break;
@@ -740,11 +748,9 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
       break;
     }
     if (!g_is32) {
-      GuestMemAccess ma(a1, sizeof ru);
-      memcpy(guest_ptr(a1, sizeof ru), &ru, sizeof ru);
+      if (!write_guest_mem(a1, &ru, sizeof ru)) err = EFAULT;
     } else {
-      put_timeval(a1, ru.ru_utime);
-      put_timeval(a1 + 8, ru.ru_stime);
+      if (!put_timeval(a1, ru.ru_utime) || !put_timeval(a1 + 8, ru.ru_stime)) err = EFAULT;
       const int32_t fields[14] = {
           static_cast<int32_t>(ru.ru_maxrss),  static_cast<int32_t>(ru.ru_ixrss),
           static_cast<int32_t>(ru.ru_idrss),   static_cast<int32_t>(ru.ru_isrss),
@@ -755,8 +761,7 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
           static_cast<int32_t>(ru.ru_nvcsw),   static_cast<int32_t>(ru.ru_nivcsw),
       };
       static_assert(sizeof fields == 56 && 16 + sizeof fields == kRu32Size, "i386 rusage tail size mismatch");
-      GuestMemAccess ma(a1 + 16, sizeof fields);
-      memcpy(guest_ptr(a1 + 16, sizeof fields), fields, sizeof fields);
+      if (!write_guest_mem(a1 + 16, fields, sizeof fields)) err = EFAULT;
     }
     break;
   }
@@ -794,8 +799,7 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
       err = errno;
       break;
     }
-    GuestMemAccess ma(a1, sizeof rl);
-    memcpy(guest_ptr(a1, sizeof rl), &rl, sizeof rl);
+    if (!write_guest_mem(a1, &rl, sizeof rl)) err = EFAULT;
     break;
   }
   case kSysGetdirentries64: {
@@ -814,14 +818,18 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
     }
     int64_t pos = 0;
     {
-      GuestMemAccess ma(a1, a2);
+      GuestMemAccess ma(a1, a2, GMEM_PROT_WRITE);
+      if (!ma.ok) {
+        err = EFAULT;
+        break;
+      }
       n = __getdirentries64(fd, guest_ptr(a1, a2), static_cast<size_t>(a2), &pos);
     }
     if (n < 0) {
       err = errno;
+    } else if (!write_guest_mem(a3, &pos, sizeof pos)) {
+      err = EFAULT;
     } else {
-      GuestMemAccess ma(a3, sizeof pos);
-      memcpy(guest_ptr(a3, sizeof pos), &pos, sizeof pos);
       ret = static_cast<uint64_t>(n);
     }
     break;
@@ -924,16 +932,6 @@ kern_return_t validate_mach_msg_buf(const uint8_t* buf, uint32_t size, bool is_r
     }
   }
   return KERN_SUCCESS;
-}
-
-void write_guest_mem(uint64_t g, const void* src, size_t n) {
-  GuestMemAccess ma(g, n);
-  memcpy(guest_ptr(g, n), src, n);
-}
-
-void read_guest_mem(uint64_t g, void* dst, size_t n) {
-  GuestMemAccess ma(g, n);
-  memcpy(dst, guest_ptr(g, n), n);
 }
 
 // Post-receive copyout header layout; omitting the 8-byte mach_msg_trailer_t is intentional (minimal copy).
@@ -1666,10 +1664,7 @@ void collect_mod_init_funcs32(const macho_image& img, std::vector<uint32_t>& out
   uint32_t hdr_top[7] = {};
   if (hdr_seg->vmsize < sizeof hdr_top || !guest_ok(hdr_seg->vmaddr, sizeof hdr_top, GMEM_PROT_READ))
     die("Mach-O header segment not readable");
-  {
-    GuestMemAccess ma(hdr_seg->vmaddr, sizeof hdr_top);
-    memcpy(hdr_top, guest_ptr(hdr_seg->vmaddr, sizeof hdr_top), sizeof hdr_top);
-  }
+  if (!read_guest_mem(hdr_seg->vmaddr, hdr_top, sizeof hdr_top)) die("Mach-O header segment not readable");
   if (hdr_top[0] != 0xfeedfaceu) return;
   const uint32_t ncmds = hdr_top[4], sizeofcmds = hdr_top[5];
   if (sizeofcmds > hdr_seg->filesize - sizeof hdr_top || sizeofcmds > hdr_seg->vmsize - sizeof hdr_top)
@@ -1678,8 +1673,7 @@ void collect_mod_init_funcs32(const macho_image& img, std::vector<uint32_t>& out
   if (sizeofcmds) {
     if (!guest_ok(hdr_seg->vmaddr + sizeof hdr_top, sizeofcmds, GMEM_PROT_READ))
       die("Mach-O load commands not readable");
-    GuestMemAccess ma(hdr_seg->vmaddr + sizeof hdr_top, sizeofcmds);
-    memcpy(cmds.data(), guest_ptr(hdr_seg->vmaddr + sizeof hdr_top, sizeofcmds), sizeofcmds);
+    if (!read_guest_mem(hdr_seg->vmaddr + sizeof hdr_top, cmds.data(), sizeofcmds)) die("Mach-O load commands not readable");
   }
   uint32_t off = 0;
   for (uint32_t i = 0; i < ncmds; ++i) {
@@ -1705,7 +1699,7 @@ void collect_mod_init_funcs32(const macho_image& img, std::vector<uint32_t>& out
           const uint64_t slot = base_addr + pos;
           if (!guest_ok(slot, 4, GMEM_PROT_READ)) die("__mod_init_func slot not readable");
           uint32_t fn = 0;
-          { GuestMemAccess ma(slot, 4); memcpy(&fn, guest_ptr(slot, 4), 4); }
+          if (!read_guest_mem(slot, &fn, 4)) die("__mod_init_func slot not readable");
           bool exec_ok = false;
           for (int si = 0; si < img.nsegs; ++si) {
             const auto& s = img.segs[si];
@@ -1736,10 +1730,7 @@ void collect_mod_init_funcs64(const macho_image& img, std::vector<uint64_t>& out
   uint32_t hdr_top[8] = {};
   if (hdr_seg->vmsize < sizeof hdr_top || !guest_ok(hdr_seg->vmaddr, sizeof hdr_top, GMEM_PROT_READ))
     die("Mach-O header segment not readable");
-  {
-    GuestMemAccess ma(hdr_seg->vmaddr, sizeof hdr_top);
-    memcpy(hdr_top, guest_ptr(hdr_seg->vmaddr, sizeof hdr_top), sizeof hdr_top);
-  }
+  if (!read_guest_mem(hdr_seg->vmaddr, hdr_top, sizeof hdr_top)) die("Mach-O header segment not readable");
   if (hdr_top[0] != 0xfeedfacfu) return;
   const uint32_t ncmds = hdr_top[4], sizeofcmds = hdr_top[5];
   if (sizeofcmds > hdr_seg->filesize - sizeof hdr_top || sizeofcmds > hdr_seg->vmsize - sizeof hdr_top)
@@ -1748,8 +1739,7 @@ void collect_mod_init_funcs64(const macho_image& img, std::vector<uint64_t>& out
   if (sizeofcmds) {
     if (!guest_ok(hdr_seg->vmaddr + sizeof hdr_top, sizeofcmds, GMEM_PROT_READ))
       die("Mach-O load commands not readable");
-    GuestMemAccess ma(hdr_seg->vmaddr + sizeof hdr_top, sizeofcmds);
-    memcpy(cmds.data(), guest_ptr(hdr_seg->vmaddr + sizeof hdr_top, sizeofcmds), sizeofcmds);
+    if (!read_guest_mem(hdr_seg->vmaddr + sizeof hdr_top, cmds.data(), sizeofcmds)) die("Mach-O load commands not readable");
   }
   uint32_t off = 0;
   for (uint32_t i = 0; i < ncmds; ++i) {
@@ -1781,12 +1771,10 @@ void collect_mod_init_funcs64(const macho_image& img, std::vector<uint64_t>& out
           if (!guest_ok(slot, esz, GMEM_PROT_READ)) die("__mod_init_func slot not readable");
           uint64_t fn = 0;
           if (stype == 0x9u) {
-            GuestMemAccess ma(slot, 8);
-            memcpy(&fn, guest_ptr(slot, 8), 8);
+            if (!read_guest_mem(slot, &fn, 8)) die("__mod_init_func slot not readable");
           } else {
             uint32_t rel = 0;
-            GuestMemAccess ma(slot, 4);
-            memcpy(&rel, guest_ptr(slot, 4), 4);
+            if (!read_guest_mem(slot, &rel, 4)) die("__mod_init_func slot not readable");
             fn = hdr_seg->vmaddr + rel;
           }
           bool exec_ok = false;

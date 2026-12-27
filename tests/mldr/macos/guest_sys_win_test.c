@@ -50,7 +50,8 @@ long gmem_unmap(uint64_t addr, uint64_t len)
 }
 
 long gmem_check(uint64_t addr, uint64_t len, unsigned access) { (void)addr; (void)len; (void)access; return 0; }
-long gmem_host_sync(uint64_t addr, uint64_t len, int use_union) { (void)addr; (void)len; (void)use_union; return 0; }
+long gmem_pin(uint64_t addr, uint64_t len, unsigned access) { (void)addr; (void)len; (void)access; return 0; }
+void gmem_unpin(uint64_t addr, uint64_t len) { (void)addr; (void)len; }
 
 static struct guest_sys gs;
 static void on_alarm(int sig)

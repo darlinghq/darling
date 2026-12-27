@@ -96,11 +96,10 @@ int guest_sys_path(const struct guest_sys *gs, uint64_t g, char *out, size_t cap
 	if (!g) return EFAULT;
 	for (size_t i = 0; i < cap; i++) {
 		if (i > UINT64_MAX - g || !guest_sys_in_window(gs, g + i, 1)) return EFAULT;
-		if (!guest_sys_ok(gs, g + i, 1, GMEM_PROT_READ)) return EFAULT;
 		const void *p = guest_sys_ptr(gs, g + i, 1);
-		if (gs->use_gmem) (void)gmem_host_sync((uint64_t)p, 1, 1);
+		if (gs->use_gmem && gmem_pin((uint64_t)p, 1, GMEM_PROT_READ) != 0) return EFAULT;
 		out[i] = *(const char *)p;
-		if (gs->use_gmem) (void)gmem_host_sync((uint64_t)p, 1, 0);
+		if (gs->use_gmem) gmem_unpin((uint64_t)p, 1);
 		if (!out[i]) return 0;
 	}
 	return ENAMETOOLONG;

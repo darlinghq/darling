@@ -136,12 +136,12 @@ mut_probe() { # NAME WANT_RC PY_SUB
 }
 
 mut_probe rusage_canary_overrun 51 \
-	'import sys,pathlib; p=pathlib.Path(sys.argv[1]); s=p.read_text(); s1=s.replace("memcpy(guest_ptr(a1 + 16, sizeof fields), fields, sizeof fields);", "memcpy(guest_ptr(a1 + 16, sizeof fields), fields, sizeof fields); memset(guest_ptr(a1 + 72, 1), 0, 1);", 1); assert s1!=s; p.write_text(s1)'
+	'import sys,pathlib; p=pathlib.Path(sys.argv[1]); s=p.read_text(); s1=s.replace("if (!write_guest_mem(a1 + 16, fields, sizeof fields)) err = EFAULT;", "if (!write_guest_mem(a1 + 16, fields, sizeof fields)) err = EFAULT; memset(guest_ptr(a1 + 72, 1), 0, 1);", 1); assert s1!=s; p.write_text(s1)'
 
 mut_probe iov_no_overflow_check 40 \
 	'import sys,pathlib; p=pathlib.Path(sys.argv[1]); s=p.read_text(); s1=s.replace("if (len > limit - total) {", "if (0) {", 1); assert s1!=s; p.write_text(s1)'
 
 mut_probe basep_4byte_check 101 \
-	'import sys,pathlib; p=pathlib.Path(sys.argv[1]); s=p.read_text(); s1=s.replace("guest_ok(a3, sizeof(int64_t), GMEM_PROT_WRITE)", "guest_ok(a3, 4, GMEM_PROT_WRITE)", 1); assert s1!=s; p.write_text(s1)'
+	'import sys,pathlib; p=pathlib.Path(sys.argv[1]); s=p.read_text(); s1=s.replace("guest_ok(a3, sizeof(int64_t), GMEM_PROT_WRITE)", "guest_ok(a3, 4, GMEM_PROT_WRITE)", 1).replace("!write_guest_mem(a3, &pos, sizeof pos)", "[&] { GuestMemAccess ma(a3, 4, GMEM_PROT_WRITE); memcpy(guest_ptr(a3, sizeof pos), &pos, sizeof pos); return false; }()", 1); assert s1!=s; p.write_text(s1)'
 
 echo "fex_i386_abi OK"

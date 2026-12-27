@@ -243,9 +243,9 @@ PY
 
 mut_host tiocgeta64_corrupt pty \
 	'if (!a2 || !in_window(a2, sizeof t) || !guest_ok(a2, sizeof t, GMEM_PROT_WRITE)) err = EFAULT;
-      else { GuestMemAccess ma(a2, sizeof t); memcpy(guest_ptr(a2, sizeof t), &t, sizeof t); }' \
+      else if (!write_guest_mem(a2, &t, sizeof t)) err = EFAULT;' \
 	'if (!a2 || !in_window(a2, sizeof t) || !guest_ok(a2, sizeof t, GMEM_PROT_WRITE)) err = EFAULT;
-      else { t.c_ispeed += 1; GuestMemAccess ma(a2, sizeof t); memcpy(guest_ptr(a2, sizeof t), &t, sizeof t); }'
+      else if (t.c_ispeed += 1; !write_guest_mem(a2, &t, sizeof t)) err = EFAULT;'
 mut_host getentropy_allow_257 main \
 	'err = EINVAL; // live macOS 26 returns EINVAL for buflen > 256 (man 2 getentropy says EIO)' \
 	'break; /* mutated: allow >256 */'

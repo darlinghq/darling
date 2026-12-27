@@ -283,11 +283,11 @@ mut_host gdir_drop_bp_in_window gdir_guards \
 	'!a3 || !guest_ok(a3, sizeof(int64_t), GMEM_PROT_WRITE)) {' \
 	5 'outside the guest window'
 mut_host gdir_basep_corrupt gdir \
-	'memcpy(guest_ptr(a3, sizeof pos), &pos, sizeof pos);' \
-	'{ int64_t bad_ = 1; memcpy(guest_ptr(a3, sizeof pos), &bad_, sizeof pos); }'
+	'} else if (!write_guest_mem(a3, &pos, sizeof pos)) {' \
+	'} else if (int64_t bad_ = 1; !write_guest_mem(a3, &bad_, sizeof pos)) {'
 mut_host gdir_zero_ret gdir \
-	$'memcpy(guest_ptr(a3, sizeof pos), &pos, sizeof pos);\n      ret = static_cast<uint64_t>(n);' \
-	$'memcpy(guest_ptr(a3, sizeof pos), &pos, sizeof pos);\n      ret = 0;'
+	$'err = EFAULT;\n    } else {\n      ret = static_cast<uint64_t>(n);' \
+	$'err = EFAULT;\n    } else {\n      ret = 0;'
 mut_lib_patch sscanf_drop_match src/stdio/vfscanf.c \
 	'if (dest) matches++;' \
 	'if (0) matches++;'

@@ -176,7 +176,7 @@ M = [
  ("harness: mmap offset from r9:r8", "host", "(int64_t)(((uint64_t)cpu->gpr[8] << 32) | cpu->gpr[9])", "(int64_t)(((uint64_t)cpu->gpr[9] << 32) | cpu->gpr[8])"),
  ("harness: write may use fd 0", "host", "if ((fd = host_fd(a0, 6)) < 0) return fail(cpu, EBADF);\n\t\tn = !a2 ? 0 : guest_ok(a1, a2, GMEM_PROT_READ)", "if ((fd = host_fd(a0, 7)) < 0) return fail(cpu, EBADF);\n\t\tn = !a2 ? 0 : guest_ok(a1, a2, GMEM_PROT_READ)"),
  ("harness: read may use fd 1", "host", "if ((fd = host_fd(a0, 1)) < 0) return fail(cpu, EBADF);", "if ((fd = host_fd(a0, 3)) < 0) return fail(cpu, EBADF);"),
- ("harness: open path bytes unchecked", "gsys", "\t\tif (!guest_sys_ok(gs, g + i, 1, GMEM_PROT_READ)) return EFAULT;\n", ""),
+ ("harness: open path bytes unchecked", "gsys", "\t\tif (gs->use_gmem && gmem_pin((uint64_t)p, 1, GMEM_PROT_READ) != 0) return EFAULT;\n\t\tout[i] = *(const char *)p;\n\t\tif (gs->use_gmem) gmem_unpin((uint64_t)p, 1);\n", "\t\tout[i] = *(const char *)p;\n"),
  ("harness: select timeout pointer unchecked", "host", "\t\tif (!guest_ok(a4, 8, GMEM_PROT_READ)) return fail(cpu, EFAULT);\n", ""),
  ("harness: select drops tv_usec", "host", "(suseconds_t)(int32_t)be32(tvw + 4)", "0"),
  ("binder: read-only segments stay writable", "binder", "if (!s->mapped || !(s->flags & SG_READ_ONLY)", "if (!s->mapped || 1"),
