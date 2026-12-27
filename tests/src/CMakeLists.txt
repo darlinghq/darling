@@ -69,6 +69,9 @@ if (TARGET classic_screen_dialog_i386)
 	target_link_options(classic_screen_dialog_i386 PRIVATE -Wl,-sdk_version,10.5)
 endif()
 
+# UIFoundation: NSLayoutManager lays out bidirectional text in display order
+darling_guest_test(uifoundation_bidi_layout DISPLAY LIBRARIES AppKit)
+
 # HIToolbox: the colors and metrics of Carbon menus as HITheme draws and reports them
 darling_guest_test(carbon_menu_look LIBRARIES Carbon)
 
