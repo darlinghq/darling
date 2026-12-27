@@ -266,6 +266,7 @@
   "pfw-GeoKit": 3,
   "pfw-HomeKitFeatures": 1,
   "pfw-IASUtilities": 1,
+  "pfw-IMAP": 0,
   "pfw-IOPlatformPluginFamily": 0,
   "pfw-IconServices": 3,
   "pfw-IdleTimerServices": 1,

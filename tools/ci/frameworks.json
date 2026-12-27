@@ -324,6 +324,7 @@
   "pfw-HeroDataClient": {"dirs": ["src/private-frameworks/HeroDataClient"], "deps": ["pfw-ProtocolBuffer"]},
   "pfw-HomeKitFeatures": {"dirs": ["src/private-frameworks/HomeKitFeatures"], "deps": []},
   "pfw-IASUtilities": {"dirs": ["src/private-frameworks/IASUtilities"], "deps": []},
+  "pfw-IMAP": {"dirs": ["src/private-frameworks/IMAP"], "deps": ["gui-cluster", "pfw-MailCore"]},
   "pfw-IMTransferServices": {"dirs": ["src/private-frameworks/IMTransferServices"], "deps": []},
   "pfw-IOPlatformPluginFamily": {"dirs": ["src/private-frameworks/IOPlatformPluginFamily"], "deps": []},
   "pfw-IconServices": {"dirs": ["src/private-frameworks/IconServices"], "deps": ["fw-CoreServices", "gui-cluster"]},
