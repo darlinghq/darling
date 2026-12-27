@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""Mutation probes for tests/mldr/macos/mt_run.sh: each mutant must fail its listed cases in 5 runs of 5 and no other case.
+Run with python3 -I, env as for mt_run.sh (OUT is taken for the mutants' builds). Exit 1 on any surviving mutant."""
+import os, re, shutil, subprocess, sys, tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+FEX = os.path.join(REPO, "src/startup/mldr/emu/fex/macos")
+RUN = os.path.join(HERE, "mt_run.sh")
+RUNS = 5
+MLDR = os.path.join(REPO, "src/startup/mldr/macos")
+TEST, HOST, EMU, GMEM = "fex_mt_test.cpp", "fex_host.cpp", "fex_mem_emu.h", "gmem.c"
+
+# (name, file, old, new, cases that must fail[, cases that may: the outcome depends on which thread compiled the block])
+M = [
+    ("no InvalidateThreadCachedCodeRange", TEST, "for (auto* t : g_live) g_ctx->InvalidateThreadCachedCodeRange(t, start, len);", "",
+     ["chg indirect"]),
+    ("no InvalidateCodeBuffersCodeRange", TEST, "g_ctx->InvalidateCodeBuffersCodeRange(start, len);", "", ["chg direct"],
+     ["chg indirect"]),
+    ("split-lock option off", TEST, 'CONFIG_STRICTINPROCESSSPLITLOCKS, "1"', 'CONFIG_STRICTINPROCESSSPLITLOCKS, "0"',
+     ["split 14", "split 62"]),
+    ("DestroyThread skipped", TEST, "g_ctx->DestroyThread(t);", "", ["churn", "inval"]),
+]
+
+
+def main():
+    only = sys.argv[1:]
+    unknown = set(only) - {m[0] for m in M}
+    if unknown:
+        print("no such mutant: %s" % ", ".join(sorted(unknown)))
+        return 2
+    out = os.path.join(os.environ.get("OUT", os.path.join(REPO, "build-macos", "mt")), "probes")
+    bad = 0
+    for name, target, old, new, red, *may in M:
+        if only and name not in only:
+            continue
+        path = os.path.join(MLDR if target == GMEM else FEX, target)
+        src = open(path).read()
+        if src.count(old) != 1:
+            print("BAD PROBE %s: pattern occurs %d times" % (name, src.count(old)))
+            return 2
+        with tempfile.TemporaryDirectory(prefix="mt_probes_") as tmp:
+            shutil.copy(os.path.join(FEX, EMU), tmp)
+            mutant = os.path.join(tmp, target)
+            open(mutant, "w").write(src.replace(old, new))
+            env = dict(os.environ, OUT=out, MT_EMU_DIR=tmp)
+            if target == GMEM:
+                shutil.copytree(MLDR, os.path.join(tmp, "mldr"))
+                mutant = os.path.join(tmp, "mldr", GMEM)
+                open(mutant, "w").write(src.replace(old, new))
+                env["MLDR_DIR"] = os.path.dirname(mutant)
+            if target == TEST:
+                env["MT_SRC"] = mutant
+            if target == HOST:
+                env["MT_HOST_SRC"] = mutant
+            b = subprocess.run([RUN], env=dict(env, MT_BUILD_ONLY="1"), capture_output=True, text=True)
+            if b.returncode:
+                print("BUILD FAILED %s: %s" % (name, (b.stdout + b.stderr)[-800:]))
+                return 2
+            fails = {}
+            for i in range(RUNS):
+                # the first run has every case, to see that no other one fails; the rest repeat the ones that must or may
+                only_cases = "|".join(red + [c for m in may for c in m]) if i else ""
+                p = subprocess.run([RUN], env=dict(env, MT_NO_BUILD="1", MT_ONLY=only_cases), capture_output=True, text=True, timeout=1500)
+                for case in re.findall(r"^FAIL: ([^:]+):", p.stdout, re.M):
+                    fails[case] = fails.get(case, 0) + 1
+        ok = all(fails.get(c, 0) == RUNS for c in red) and set(fails) <= set(red).union(*may)
+        bad += not ok
+        print("%-8s %-42s %s" % ("killed" if ok else "SURVIVED", name, ", ".join("%s %d/%d" % (c, fails.get(c, 0), RUNS)
+                                                                              for c in sorted(set(red) | set(fails)))), flush=True)
+    print("%d mutants, %d problems" % (len([m for m in M if not only or m[0] in only]), bad))
+    return 1 if bad else 0
+
+
+sys.exit(main())
