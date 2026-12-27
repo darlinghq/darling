@@ -22,6 +22,17 @@
 
 @implementation PDFAction
 
+- (NSString *)type
+{
+    return @"";
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    return [[[self class] allocWithZone: zone] init];
+}
+
+// The subclasses inherit the forwarding of unknown messages.
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

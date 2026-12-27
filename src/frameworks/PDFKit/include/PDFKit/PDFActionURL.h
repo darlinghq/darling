@@ -17,8 +17,19 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <PDFKit/PDFAction.h>
 
-@interface PDFActionURL : NSObject
+NS_ASSUME_NONNULL_BEGIN
+
+@interface PDFActionURL : PDFAction
+{
+@private
+    NSURL *_url;
+}
+
+- (instancetype)initWithURL:(NSURL *)url;
+@property (nonatomic, copy) NSURL *URL;
 
 @end
+
+NS_ASSUME_NONNULL_END

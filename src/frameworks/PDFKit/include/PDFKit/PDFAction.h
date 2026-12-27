@@ -17,8 +17,19 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <PDFKit/PDFKitExport.h>
+#import <Foundation/Foundation.h>
 
-@interface PDFAction : NSObject
+NS_ASSUME_NONNULL_BEGIN
+
+// The base class of the actions of links and outline items.
+// https://developer.apple.com/documentation/pdfkit/pdfaction
+@interface PDFAction : NSObject <NSCopying>
+
+// The name of the action in the PDF specification. Apple documents "URI" (and "Launch") for
+// PDFActionURL; the other values are a GUESS.
+@property (nonatomic, readonly) NSString *type;
 
 @end
+
+NS_ASSUME_NONNULL_END

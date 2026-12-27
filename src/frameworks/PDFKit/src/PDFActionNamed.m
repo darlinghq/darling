@@ -18,28 +18,36 @@
 */
 
 #import <PDFKit/PDFActionNamed.h>
-#import <darling-stub-forwarding.h>
 
 @implementation PDFActionNamed
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (instancetype)initWithName:(PDFActionNamedName)name
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    if ((self = [super init]))
+        _name = name;
+    return self;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
+- (PDFActionNamedName)name
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    return _name;
 }
 
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (void)setName:(PDFActionNamedName)name
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    _name = name;
 }
 
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
+- (NSString *)type
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    return @"Named";
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    PDFActionNamed *copy = [super copyWithZone: zone];
+    [copy setName: _name];
+    return copy;
 }
 
 @end

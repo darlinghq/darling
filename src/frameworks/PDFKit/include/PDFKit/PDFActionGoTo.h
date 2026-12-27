@@ -17,8 +17,21 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <PDFKit/PDFAction.h>
 
-@interface PDFActionGoTo : NSObject
+@class PDFDestination;
+
+NS_ASSUME_NONNULL_BEGIN
+
+@interface PDFActionGoTo : PDFAction
+{
+@private
+    PDFDestination *_destination;
+}
+
+- (instancetype)initWithDestination:(PDFDestination *)destination;
+@property (nonatomic, retain) PDFDestination *destination;
 
 @end
+
+NS_ASSUME_NONNULL_END
