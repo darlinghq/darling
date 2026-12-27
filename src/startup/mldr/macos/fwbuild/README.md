@@ -33,12 +33,6 @@ compiler. `remove_sdk_framework` and `generate_sdk_framework` are stubs (with `R
 `--warn-uninitialized --check-system-vars` and an empty environment, and any warning attributed to a library file fails.
 A bare name in an `if`/`elseif`/`while` of a library file that is neither defined when the library starts, nor set by the library, nor
 given with `set` or `off` was silently false, so it fails (`if(DEFINED ENV{X})` and `$CACHE{X}` included).
-Known limits of the checks (what they do not see, so a library using them can capture a list that differs from the real build's): a variable set only
-inside a function's local scope and read outside it counts as known (the trace shows only the `set`); the right-hand side of `MATCHES` (a
-pattern) is not checked; and lookups below the throwaway root through `include(... OPTIONAL)`, `aux_source_directory`, `find_file`/`find_path`
-and `file(READ|STRINGS)` of a path there, or an `IS_NEWER_THAN` test against one (only `EXISTS`, `IS_DIRECTORY`, `IS_SYMLINK` and `GLOB` are
-refused). The root's variables are found by reading `set`, `option` and `list` commands in Darling's root and `src/` CMakeLists.txt and in the
-CMakeLists.txt files above the library, not by running them.
 The committed lists were made with the cmake version in `tests/.../real/expected/CMAKE_VERSION`; a different cmake may change them, and
 `fwbuild_real.sh` warns when it runs under another version. `execute_process` and `cmake_host_system_information` in a library file fail unless
 `allow = execute_process : reason`, and `CMAKE_VERSION` or `CMAKE_ROOT` in a captured source fails. A bare right operand of a comparison other
@@ -55,12 +49,24 @@ expanded); `set` or `off` with a reason in macos.cfg resolves it. `if(TARGET t)`
 create are lifted by `off = t : reason`, `allow = target(t) : reason` (a stub target is created) and `allow = global_property(NAME) : reason`.
 The target is the arm64 slice target (`CoreFoundation_arm64`), which holds the object library's sources, so framework OBJECTS are included.
 `set = NAME=VALUE... : reason` values are data; an empty value is `TP-UNSET-NAME`, and a source containing that fails.
+### Known limits
+In these cases a list can differ from the real build's without an error. None was found in a `CMakeLists.txt` under Darling's `src/`.
+- A parent variable the capture does not know about. Parent files are searched for `set`, `option` and `list` commands; they are not run.
+  So a bare read of a name goes unnoticed when a parent gets it from a file it includes, from `PARENT_SCOPE` in a function or a sibling
+  directory, or from `string()`.
+- A lookup in Darling's root directory, which is empty here, through `include(... OPTIONAL)`, `aux_source_directory`, `find_file`,
+  `find_path` or `IS_NEWER_THAN`.
+- A `find_program` result copied with `set` and then tested: it depends on the machine that runs the capture.
+- A variable set only inside a function and read outside it.
+- The right-hand side of `MATCHES`, which is a pattern and is not checked.
+- A `set`, `off` or `allow` whose stated reason is wrong. Reasons are required, not verified.
+
 Tests: `fwbuild_real.sh` (the committed ordered lists for CF, Foundation, AppKit, CoreGraphics, Onyx2D and ICU at their pins) and
 `fwbuild/adv_*.txt` (every list also equals a plain CMake configure).
 
 ## macos.cfg
 `[library]` keys: `name`, `kind` (dylib, framework, tool), `arch` (guest for dylib and framework, host for tool), `version`, `target` (the
-CMake target whose SOURCES are built, for example `CoreFoundation_obj`), `set`, `off`, `allow`, `install_name`, `current_version`,
+CMake target whose SOURCES are built, for example `CoreFoundation_arm64`), `set`, `off`, `allow`, `install_name`, `current_version`,
 `compat_version`, `define`, `include`, `sysinclude` (before the C headers, for libc++), `cflags`, `cxxflags`, `ldflags`, `exports`,
 `deps`, `reexport`, `plist KEY=VALUE`, `resource SRC > DEST` (DEST stays inside Resources and cannot replace the generated Info.plist),
 `exclude PATH : reason`, `add PATH : reason`, `file PATH : lang=... flags=...` (the path must be a built source), `upward NAME...`.
