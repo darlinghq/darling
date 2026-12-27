@@ -687,7 +687,20 @@ void m68k_ctx::Load(const uint8_t* r)
 	// new registers end a STOP, a loop mode and a trace exception that the last instruction of the previous run left
 	// pending: it belongs to the old registers
 	flags &= ~(moira::State::STOPPED | moira::State::LOOPING | moira::State::TRACE_EXC);
-	jump(Load32(r + 64));
+	const uint16_t pending = Load16(r + 70);
+	if (!(pending & (M68K_PENDING_STOP | M68K_PENDING_TRACE)))
+		return jump(Load32(r + 64));
+	// but a POLL left it in the block. The instruction at pc does not run next, so it is not fetched: a stopped 68000 has not
+	// fetched it either, and it may be unmapped
+	setPC(Load32(r + 64) & ~1u);
+	setPC0(getPC());
+	if (pending & M68K_PENDING_STOP)
+		flags |= moira::State::STOPPED;
+	if (pending & M68K_PENDING_TRACE)
+	{
+		flags |= moira::State::TRACE_EXC;
+		reg.prev_pc0 = Load32(r + 192);
+	}
 }
 
 void m68k_ctx::Store(uint8_t* r) const
@@ -702,7 +715,20 @@ void m68k_ctx::Store(uint8_t* r) const
 	Store32(r + 64, M68K_EVENT_KIND(m_event) == M68K_EVENT_NATIVE || M68K_EVENT_KIND(m_event) == M68K_EVENT_RETURN
 		? m_after_stub : getPC());
 	Store16(r + 68, getSR());
-	Store16(r + 70, 0);
+	// what the next run of the block takes up: only a POLL ends a run between two instructions with nothing to serve. The trace
+	// exception is the flag's, not T1's: the instruction may have changed T1, and T0 traces a change of flow
+	uint16_t pending = 0;
+	if (M68K_EVENT_KIND(m_event) == M68K_EVENT_POLL)
+	{
+		if (isStopped())
+			pending |= M68K_PENDING_STOP;
+		if (flags & moira::State::TRACE_EXC)
+		{
+			pending |= M68K_PENDING_TRACE;
+			Store32(r + 192, getPrevPC0());
+		}
+	}
+	Store16(r + 70, pending);
 	Store32(r + 72, getUSP());
 	Store32(r + 76, getISP());
 	Store32(r + 80, getVBR());

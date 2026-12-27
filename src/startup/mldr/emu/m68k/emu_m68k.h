@@ -89,6 +89,10 @@ extern "C" {
 
 // The registers of a 68k thread, in guest memory in big-endian byte order, as m68k_run loads and stores them. The
 // block is at an address of 4-byte alignment, above M68K_LOWMEM_SIZE.
+//
+// `pending` is what the last instruction of a run that ended with POLL left for the next run of the same block: every other
+// event stores 0, and a trace exception that is pending there is dropped. It belongs to pc. A caller that runs the block
+// from another pc after a POLL, or copies a block to start a nested run from it, stores 0 in `pending`: that starts fresh.
 struct m68k_regs {
 	uint32_t d[8];
 	// a[7] is the active stack pointer. On a load it overrides the one of usp and ssp that sr makes the active one; the
@@ -97,7 +101,8 @@ struct m68k_regs {
 	// the address of the next instruction
 	uint32_t pc;
 	uint16_t sr;
-	uint16_t reserved;
+	// M68K_PENDING_* bits; a load ignores the others
+	uint16_t pending;
 	// ssp is the interrupt stack pointer; the master stack pointer of the 68020 and later models is not carried, so the
 	// M bit of sr must be clear
 	uint32_t usp;
@@ -110,7 +115,15 @@ struct m68k_regs {
 	uint32_t fpcr;
 	uint32_t fpsr;
 	uint32_t fpiar;
+	// the address of the instruction that the pending trace exception is for, which the 68020 and later models stack. Read and
+	// written only with M68K_PENDING_TRACE.
+	uint32_t trace_address;
 };
+
+// The CPU executed STOP: the next run ends with HALT, before any instruction, unless a trace exception is pending too
+#define M68K_PENDING_STOP 1U
+// The next run begins with the guest's trace exception, which ends the stopped state
+#define M68K_PENDING_TRACE 2U
 
 #ifdef __cplusplus
 #define M68K_STATIC_ASSERT(c) static_assert(c, #c)
@@ -120,13 +133,15 @@ struct m68k_regs {
 M68K_STATIC_ASSERT(offsetof(struct m68k_regs, a) == 32);
 M68K_STATIC_ASSERT(offsetof(struct m68k_regs, pc) == 64);
 M68K_STATIC_ASSERT(offsetof(struct m68k_regs, sr) == 68);
+M68K_STATIC_ASSERT(offsetof(struct m68k_regs, pending) == 70);
 M68K_STATIC_ASSERT(offsetof(struct m68k_regs, usp) == 72);
 M68K_STATIC_ASSERT(offsetof(struct m68k_regs, ssp) == 76);
 M68K_STATIC_ASSERT(offsetof(struct m68k_regs, vbr) == 80);
 M68K_STATIC_ASSERT(offsetof(struct m68k_regs, fp) == 84);
 M68K_STATIC_ASSERT(offsetof(struct m68k_regs, fpcr) == 180);
 M68K_STATIC_ASSERT(offsetof(struct m68k_regs, fpiar) == 188);
-M68K_STATIC_ASSERT(sizeof(struct m68k_regs) == 192);
+M68K_STATIC_ASSERT(offsetof(struct m68k_regs, trace_address) == 192);
+M68K_STATIC_ASSERT(sizeof(struct m68k_regs) == 196);
 
 // What m68k_run returns: the kind in the top byte, an argument in the low 24 bits
 #define M68K_EVENT(kind, arg) (((uint32_t) (kind) << 24) | ((arg) & 0xffffffU))
@@ -139,11 +154,12 @@ M68K_STATIC_ASSERT(sizeof(struct m68k_regs) == 192);
 #define M68K_EVENT_NATIVE 1U
 // The ILLEGAL instruction at stub 0: the end of a nested run
 #define M68K_EVENT_RETURN 2U
-// The instruction budget of m68k_run is used up
+// The instruction budget of m68k_run is used up. A STOP or a trace exception that the last instruction left behind is in
+// `pending` of the block, for the next run.
 #define M68K_EVENT_POLL 3U
 // The CPU executed STOP, and nothing can wake it: there is nothing to run until the caller changes the registers. The
 // argument is 1 (other values are reserved). A STOP that began with T1 set is no HALT: the guest's trace exception
-// follows it, unless the budget ends at the STOP.
+// follows it.
 #define M68K_EVENT_HALT 4U
 // A host fault in a memory access of the guest ended the run: an address that is not mapped, or not readable or writable
 // (a SIGSEGV or SIGBUS of the host). The argument is the size of the access (1, 2 or 4) with M68K_FAULT_WRITE for a
@@ -152,9 +168,13 @@ M68K_STATIC_ASSERT(sizeof(struct m68k_regs) == 192);
 // A0 to A7 and SR as they were, and pc its address, so the caller can report where it happened, or repair the cause
 // (map the page) and run again. The floating-point registers, FPCR, FPSR and FPIAR are not rolled back: an FPU
 // instruction that faulted on its memory operand may have changed them. A pc that is not mapped is a fault of the run's
-// first fetch, or of the fetch that the jump to it makes: the former leaves the block as it was. So does an unreadable
-// register block, a fault of size 4 at its address (an unwritable one is the caller's: the registers are stored after the
-// guard is off, and a fault there kills the process).
+// first fetch, or of the fetch that the jump to it makes: the former leaves the block as it was. A run that starts with
+// something pending does not fetch at pc first, so an unmapped pc is no fault until the CPU goes on there. An unreadable
+// register block leaves the block as it was too, with a fault of size 4 at its address (an unwritable one is the caller's:
+// the registers are stored after the guard is off, and a fault there kills the process).
+// A fault while a trace exception is taken, in writing its frame say, drops it, whether the traced instruction was in this run or
+// a POLL left the exception pending: `pending` is 0 and pc is the next instruction. A run after the repair goes on there,
+// without the exception, and without the STOP if the traced instruction was one.
 #define M68K_EVENT_FAULT 5U
 #define M68K_FAULT_WRITE 0x100U
 // M68K_FAULT_BUS is set on Linux only. Darwin raises SIGBUS for an inaccessible page, a read-only page and a page past the end

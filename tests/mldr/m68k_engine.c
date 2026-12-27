@@ -176,6 +176,8 @@ static volatile uintptr_t watched, prev_fault_address;
 // set while a signal that is not a fault is sent to the thread that runs: Darwin gives such a SIGSEGV si_code 2 and a stale
 // si_addr, so the siginfo alone cannot tell it from a fault
 static volatile sig_atomic_t expect_foreign;
+// what a check runs that a wrong engine could end with a fault outside its guard, for the message of that fault
+static const char* volatile running;
 static void previous_handler(int sig, siginfo_t* info, void* context)
 {
 	(void) sig;
@@ -191,7 +193,14 @@ static void previous_handler(int sig, siginfo_t* info, void* context)
 		return;
 	}
 	if ((uintptr_t) info->si_addr / page * page != watched)
+	{
+		// only write is safe here
+		const char* const parts[] = { "FAIL: an unexpected host fault, in: ", running ? running : "(a check that has not said)", "\n" };
+		for (size_t i = 0; i < sizeof(parts) / sizeof(parts[0]); i++)
+			if (write(STDOUT_FILENO, parts[i], strlen(parts[i])) < 0)
+				break;
 		_exit(99);
+	}
 	prev_faults++;
 	prev_fault_address = (uintptr_t) info->si_addr;
 	mprotect((void*) watched, page, PROT_READ | PROT_WRITE);
@@ -807,6 +816,284 @@ static void test_stop_trace(uint32_t model, uint32_t frame)
 	m68k_destroy(ctx);
 }
 
+// The budget ends right after an instruction that leaves something to the CPU's next step: STOP, or an instruction that is
+// traced. The next run of the block takes it up (struct m68k_regs, pending), whatever other blocks ran on the context between
+// them, and every other event leaves nothing behind. Every run has a budget, so that an engine that goes wrong ends.
+#define PENDING(regs) rd16((regs) + (uint32_t) offsetof(struct m68k_regs, pending))
+#define SET_PENDING(regs, v) wr16((regs) + (uint32_t) offsetof(struct m68k_regs, pending), (v))
+#define TRACE_ADDRESS(regs) rd32((regs) + (uint32_t) offsetof(struct m68k_regs, trace_address))
+#define RUNS 100u
+#define POLL M68K_EVENT(M68K_EVENT_POLL, 0)
+#define HALT M68K_EVENT(M68K_EVENT_HALT, 1)
+#define RETURN M68K_EVENT(M68K_EVENT_RETURN, 0)
+
+// a block that starts at `at` with SR `status`, and no address of a traced instruction that a run could have left
+static void pending_init(uint32_t regs, uint32_t at, uint32_t sp, uint16_t status)
+{
+	regs_init(regs, at, sp, 0);
+	wr16(regs + 68, status);
+	wr32(regs + (uint32_t) offsetof(struct m68k_regs, trace_address), 0xEEEEEEEEu);
+	memset(G(sp - 16), 0xEE, 16);
+}
+
+// whether the trace exception of the instruction at `traced` was taken: SR and pc in its frame are `status` and `next`
+static int trace_frame(uint32_t sp, uint32_t frame, uint16_t status, uint32_t next, uint32_t traced)
+{
+	return rd16(sp - frame) == status && rd32(sp - frame + 2) == next
+		&& (frame < 8 || rd16(sp - frame + 6) == (frame == 12 ? 0x2024 : 0x0024)) && (frame < 12 || rd32(sp - frame + 8) == traced);
+}
+
+static void pending_check(int ok, uint32_t model, const char* what)
+{
+	char text[200];
+	snprintf(text, sizeof(text), "model %u, end of a budget: %s", model, what);
+	check(ok, text);
+}
+
+static void test_budget_pending(uint32_t model, uint32_t frame)
+{
+	m68k_ctx* ctx = create(model);
+	if (!ctx)
+		return;
+	const int later = model >= M68K_MODEL_68020;
+	wr32(LOWMEM + 0x24, HANDLER);   // vector 9, trace
+	PUT(HANDLER, 0x7AFF, JMPL, HI(STUB(0)), LO(STUB(0)));   // MOVEQ #-1,D5; JMP stub 0
+
+	// STOP is the last instruction of the budget: POLL now, HALT next, and only then the instruction after it
+	PUT(CODE, 0x4E72, 0x2300, 0x7C01, JMPL, HI(STUB(0)), LO(STUB(0)));   // STOP #$2300; MOVEQ #1,D6; JMP stub 0
+	pending_init(REGS_A, CODE, STACK_A, 0x2000);
+	pending_check(m68k_run(ctx, REGS_A, 1) == POLL && pc(REGS_A) == CODE + 4 && PENDING(REGS_A) == M68K_PENDING_STOP
+		&& TRACE_ADDRESS(REGS_A) == 0xEEEEEEEEu, model, "STOP is POLL, with the STOP pending and no trace address");
+	pending_check(m68k_run(ctx, REGS_A, 1) == HALT && pc(REGS_A) == CODE + 4 && d(REGS_A, 6) == 0 && sr(REGS_A) == 0x2300
+		&& PENDING(REGS_A) == 0, model, "the next run is HALT, after the STOP, and leaves nothing pending");
+	pending_check(m68k_run(ctx, REGS_A, RUNS) == RETURN && d(REGS_A, 6) == 1, model, "a run after the HALT goes on");
+	pending_init(REGS_A, CODE, STACK_A, 0x2000);
+	m68k_run(ctx, REGS_A, 1);
+	SET_PENDING(REGS_A, 0);
+	pending_check(m68k_run(ctx, REGS_A, RUNS) == RETURN && d(REGS_A, 6) == 1, model, "a caller that clears `pending` ends the STOP");
+
+	// the traced instruction is a branch, so that its address does not follow from pc; T1 and T0 are what they were at its start
+	static const struct { const char* name; uint16_t before, after; uint16_t code[4]; uint32_t next; int t0; } traced[] = {
+		{ "a traced BRA", 0xA000, 0xA000, { 0x6000, 0x001E, NOP, NOP }, 0x20, 0 },
+		{ "a traced BRA with T0", 0x6000, 0x6000, { 0x6000, 0x001E, NOP, NOP }, 0x20, 1 },
+		{ "a traced MOVE to SR that clears T1", 0xA000, 0x2000, { 0x46FC, 0x2000, NOP, NOP }, 4, 0 },
+		{ "a traced STOP", 0xA000, 0x2300, { 0x4E72, 0x2300, NOP, NOP }, 4, 0 },
+	};
+	for (size_t i = 0; i < sizeof(traced) / sizeof(traced[0]); i++)
+	{
+		const int stop = traced[i].code[0] == 0x4E72;
+		char what[160];
+		if (traced[i].t0 && !later)
+			continue;
+		put(CODE, traced[i].code, 4);
+		PUT(CODE + traced[i].next, 0x7C01, JMPL, HI(STUB(0)), LO(STUB(0)));   // MOVEQ #1,D6; JMP stub 0
+		// a second block that is traced too, somewhere else, and one that stops: whose turn comes between the two runs
+		PUT(CODE_B, 0x6000, 0x003E);   // BRA CODE_B + $40
+		PUT(CODE_B + 0x40, 0x7E01, JMPL, HI(STUB(0)), LO(STUB(0)));   // MOVEQ #1,D7; JMP stub 0
+		pending_init(REGS_A, CODE, STACK_A, traced[i].before);
+		pending_init(REGS_B, CODE_B, STACK_B, 0xA000);
+		snprintf(what, sizeof(what), "%s is POLL before its trace exception, which is pending", traced[i].name);
+		pending_check(m68k_run(ctx, REGS_A, 1) == POLL && pc(REGS_A) == CODE + traced[i].next && a(REGS_A, 7) == STACK_A
+			&& sr(REGS_A) == traced[i].after && TRACE_ADDRESS(REGS_A) == CODE
+			&& PENDING(REGS_A) == (M68K_PENDING_TRACE | (stop ? M68K_PENDING_STOP : 0)), model, what);
+		snprintf(what, sizeof(what), "%s, then another block, which does not take its trace exception but has its own", traced[i].name);
+		pending_check(m68k_run(ctx, REGS_B, 1) == POLL && PENDING(REGS_B) == M68K_PENDING_TRACE && TRACE_ADDRESS(REGS_B) == CODE_B
+			&& pc(REGS_B) == CODE_B + 0x40 && d(REGS_B, 5) == 0, model, what);
+		snprintf(what, sizeof(what), "%s, then the exception comes first in the next run, with its frame", traced[i].name);
+		pending_check(m68k_run(ctx, REGS_A, RUNS) == RETURN && d(REGS_A, 5) == 0xFFFFFFFFu && d(REGS_A, 6) == 0
+			&& ssp(REGS_A) == STACK_A - frame && trace_frame(STACK_A, frame, traced[i].after, CODE + traced[i].next, CODE)
+			&& PENDING(REGS_A) == 0, model, what);
+		snprintf(what, sizeof(what), "%s, and the other block's exception is still its own", traced[i].name);
+		pending_check(m68k_run(ctx, REGS_B, RUNS) == RETURN && d(REGS_B, 5) == 0xFFFFFFFFu && d(REGS_B, 7) == 0
+			&& trace_frame(STACK_B, frame, 0xA000, CODE_B + 0x40, CODE_B), model, what);
+	}
+
+	// one block stopped, the other one not: the STOP is the block's, not the context's
+	PUT(CODE, 0x4E72, 0x2000, 0x7C01, JMPL, HI(STUB(0)), LO(STUB(0)));
+	PUT(CODE_B, NOP, 0x7E01, JMPL, HI(STUB(0)), LO(STUB(0)));
+	pending_init(REGS_A, CODE, STACK_A, 0x2000);
+	pending_init(REGS_B, CODE_B, STACK_B, 0x2000);
+	int ok = m68k_run(ctx, REGS_A, 1) == POLL && m68k_run(ctx, REGS_B, 1) == POLL && PENDING(REGS_B) == 0
+		&& m68k_run(ctx, REGS_B, RUNS) == RETURN && d(REGS_B, 7) == 1 && m68k_run(ctx, REGS_A, RUNS) == HALT && d(REGS_A, 6) == 0;
+	pending_check(ok, model, "a block that is stopped does not stop another one, and stays stopped");
+
+	// what is not a M68K_PENDING_* bit means nothing
+	const uint16_t unknown = (uint16_t) ~(M68K_PENDING_STOP | M68K_PENDING_TRACE);
+	pending_init(REGS_B, CODE_B, STACK_B, 0x2000);
+	SET_PENDING(REGS_B, unknown);
+	pending_check(m68k_run(ctx, REGS_B, RUNS) == RETURN && d(REGS_B, 7) == 1 && PENDING(REGS_B) == 0, model, "unknown bits are ignored");
+	pending_init(REGS_A, CODE, STACK_A, 0x2000);
+	m68k_run(ctx, REGS_A, 1);
+	SET_PENDING(REGS_A, unknown | PENDING(REGS_A));
+	pending_check(m68k_run(ctx, REGS_A, RUNS) == HALT && PENDING(REGS_A) == 0, model, "unknown bits next to a pending STOP are ignored");
+
+	// Every end of a run but a POLL leaves nothing, also after a traced instruction, and no run but one that ends with a trace
+	// exception pending touches what is after the first 192 bytes: here a page that is not accessible
+	const uint32_t bad = DATA + 0x10000, small = bad - (uint32_t) offsetof(struct m68k_regs, trace_address);
+	const struct { const char* name; uint16_t status, code[3]; uint32_t at, budget, event; uint16_t pending; } ends[] = {
+		{ "HALT", 0x2000, { 0x4E72, 0xA000, NOP }, CODE, RUNS, HALT, 0 },
+		{ "RETURN with T1 set", 0xA000, { NOP, NOP, NOP }, STUB(0), RUNS, RETURN, 0 },
+		{ "NATIVE with T1 set", 0xA000, { NOP, NOP, NOP }, STUB(3), RUNS, M68K_EVENT(M68K_EVENT_NATIVE, 3), 0 },
+		{ "FAULT with T1 set", 0xA000, { 0x3010, NOP, NOP }, CODE, RUNS, M68K_EVENT(M68K_EVENT_FAULT, 2), 0 },   // MOVE.W (A0),D0
+		{ "POLL with nothing pending", 0x2000, { NOP, NOP, NOP }, CODE, 1, POLL, 0 },
+		{ "POLL with a STOP pending", 0x2000, { 0x4E72, 0xA000, NOP }, CODE, 1, POLL, M68K_PENDING_STOP },
+	};
+	guard_page(bad);
+	for (size_t i = 0; i < sizeof(ends) / sizeof(ends[0]); i++)
+	{
+		char what[160];
+		memset(G(small), 0, bad - small);
+		put(CODE, ends[i].code, 3);
+		wr32(small + 32, bad + 64);   // a0
+		wr32(small + 32 + 4 * 7, STACK_A);
+		wr32(small + 64, ends[i].at);
+		wr16(small + 68, ends[i].status);
+		wr32(small + 76, STACK_A);
+		snprintf(what, sizeof(what), "%s stores what is pending and nothing after the first 192 bytes", ends[i].name);
+		running = what;
+		const uint32_t ev = m68k_run(ctx, small, ends[i].budget);
+		running = NULL;
+		pending_check(ev == ends[i].event && PENDING(small) == ends[i].pending, model, what);
+	}
+	pending_check(m68k_run(ctx, small, RUNS) == HALT, model, "a pending STOP is read without what is after the first 192 bytes");
+	unguard_page(bad);
+
+	// a pending trace exception whose frame cannot be written is a FAULT, and gone: a run after the repair goes on at pc
+	for (int stop = 0; stop < 2; stop++)
+	{
+		PUT(CODE, stop ? 0x4E72 : 0x46FC, 0x2000, 0x7C01, JMPL, HI(STUB(0)), LO(STUB(0)));   // STOP or MOVE to SR, #$2000; MOVEQ #1,D6; JMP stub 0
+		pending_init(REGS_A, CODE, bad + 64, 0xA000);
+		ok = m68k_run(ctx, REGS_A, 1) == POLL && (PENDING(REGS_A) & M68K_PENDING_TRACE);
+		guard_page(bad);
+		ok = ok && M68K_EVENT_KIND(m68k_run(ctx, REGS_A, RUNS)) == M68K_EVENT_FAULT && PENDING(REGS_A) == 0 && pc(REGS_A) == CODE + 4
+			&& a(REGS_A, 7) == bad + 64;
+		unguard_page(bad);
+		ok = ok && m68k_run(ctx, REGS_A, RUNS) == RETURN && d(REGS_A, 6) == 1 && d(REGS_A, 5) == 0;
+		pending_check(ok, model, stop ? "a traced STOP whose frame faults is a FAULT, then goes on" : "a trace exception whose frame faults is a FAULT, then goes on");
+	}
+
+	// the instruction after the STOP need not be mapped: a 68000 has not fetched it when it stops, and it never runs
+	if (model == M68K_MODEL_68000)
+	{
+		PUT(bad - 4, 0x4E72, 0x2000);
+		guard_page(bad);
+		pending_init(REGS_A, bad - 4, STACK_A, 0x2000);
+		pending_check(m68k_run(ctx, REGS_A, 1) == POLL && m68k_run(ctx, REGS_A, RUNS) == HALT && pc(REGS_A) == bad, model,
+			"a STOP before a page that is not accessible");
+		unguard_page(bad);
+	}
+	m68k_destroy(ctx);
+}
+
+#if defined(M68K_JIT) && !defined(M68K_TEST_WINDOW)
+// whether this run must have compiled code for `model`: a JIT with the switch not 0, and a model that gets one
+static int jit_expected(uint32_t model)
+{
+	const char* env = getenv("DARLING_M68K_JIT");
+	return (!env || strcmp(env, "0") != 0) && model >= M68K_MODEL_68020;
+}
+#else
+static int jit_expected(uint32_t model)
+{
+	(void) model;
+	return 0;
+}
+#endif
+
+// A program with traced instructions of several kinds does the same in one run and in slices of any budget, with a traced
+// block of its own between the slices. The trace handler writes each frame to memory.
+// With `hot` the program starts with a loop of 400 rounds (800 instructions), then MOVE USP, which is never compiled and so ends the
+// block. With the JIT on (base 0 only: a window has none) the loop is compiled, in blocks that the budget decides: a slice starts
+// wherever the last one ended, so a budget of 1 can run a block of one instruction (the DBRA), and one of 2 or more runs the ADDQ and
+// the DBRA together. The STOP and the trace exceptions that follow must come out the same as after the interpreter alone, whatever the
+// slices. Every slice runs at most its budget of instructions, and all slices together run as many as the one run does: a compiled block
+// that is entered with fewer instructions left than it has would run past the budget and be seen there. A 68020 or later gets a JIT
+// (m68k_create_window makes none for the two older models)
+static void test_budget_slices(uint32_t model, int hot)
+{
+	enum { LOG = 512, SLICES = 5000 };
+	static uint8_t log_one[LOG], block_one[sizeof(struct m68k_regs)];
+	uint64_t total_one = 0;
+	m68k_ctx* ctx = create(model);
+	if (!ctx)
+		return;
+	wr32(LOWMEM + 0x24, HANDLER);           // vector 9, trace
+	wr32(LOWMEM + 0x80, HANDLER + 0x100);   // TRAP #0
+	// ADDQ.L #1,D7; MOVE.W (SP),(A1)+; MOVE.L 2(SP),(A1)+; MOVE.L 8(SP),(A1)+; RTE. (a short frame has nothing at 8, but the
+	// stack is the same in all runs)
+	PUT(HANDLER, 0x5287, 0x32D7, 0x22EF, 0x0002, 0x22EF, 0x0008, 0x4E73);
+	PUT(HANDLER + 0x100, 0x4E73);   // RTE
+	const uint32_t at = hot ? CODE + 12 : CODE;
+	if (hot)
+		PUT(CODE, 0x383C, 0x018F, 0x5285, 0x51CC, 0xFFFC, 0x4E68);   // MOVE.W #399,D4; ADDQ.L #1,D5; DBRA D4,*-2; MOVE USP,A0
+	PUT(at, 0x46FC, 0xA000,         // MOVE #$A000,SR
+		0x7202,                     // MOVEQ #2,D1
+		0x51C9, 0xFFFE,             // DBRA D1,*
+		0x6002, ILLEGAL,            // BRA.S over the ILLEGAL
+		0x4E40,                     // TRAP #0
+		0x4E72, 0xA300,             // STOP #$A300, traced
+		0x46FC, 0x6000,             // MOVE #$6000,SR, traced; T0 from here on (a 68000 and a 68010 do not have it)
+		0x7C01, 0x6002, ILLEGAL,    // MOVEQ #1,D6; BRA.S over the ILLEGAL
+		0x4E72, 0x2000);            // STOP #$2000, not traced
+	PUT(CODE_B, 0x60FE);            // BRA *
+	static const uint32_t budgets[] = { 0, 1, 2, 3, 4, 5, 7, 64 };
+	for (size_t bi = 0; bi < sizeof(budgets) / sizeof(budgets[0]); bi++)
+	{
+		const uint32_t budget = budgets[bi];
+		if (!hot && budget > 7)   // the short program is shorter than a slice of 64
+			continue;
+		uint32_t ev = POLL, slices = 0, wrong = 0;
+		uint64_t total = 0;
+		uint64_t blocks = 0, compiled = 0, compiled_before = 0;
+		char what[160];
+		const int jit_wanted = hot && jit_expected(model);
+		if (jit_wanted)
+			m68k_jit_stats(ctx, &blocks, &compiled_before);
+		memset(G(DATA), 0, 2 * LOG);
+		pending_init(REGS_A, hot ? CODE : at, STACK_A, 0x2000);
+		wr32(REGS_A + 32 + 4, DATA);         // a1
+		pending_init(REGS_B, CODE_B, STACK_B, 0xA000);
+		wr32(REGS_B + 32 + 4, DATA + LOG);   // its log goes to the end of the page and further, away from the other
+		for (; ev == POLL && slices < SLICES; slices++)
+		{
+			const uint64_t before = m68k_instructions(ctx);
+			ev = m68k_run(ctx, REGS_A, budget ? budget : SLICES);
+			const uint64_t ran = m68k_instructions(ctx) - before;
+			total += ran;
+			wrong += budget && ran > budget;
+			if (budget)
+				m68k_run(ctx, REGS_B, 1);
+		}
+		wr32(REGS_A + (uint32_t) offsetof(struct m68k_regs, trace_address), 0);
+		if (budget == 0)
+		{
+			// one frame each for MOVEQ, the 3 rounds of DBRA, BRA, TRAP (after its handler has returned on some models, before it on
+			// others) or nothing for it, STOP and MOVE, and with T0 for the second BRA
+			memcpy(log_one, G(DATA), LOG);
+			memcpy(block_one, G(REGS_A), sizeof(block_one));
+			total_one = total;
+			snprintf(what, sizeof(what), "the %sprogram in one run ends at its STOP, with %u trace exceptions", hot ? "hot " : "", d(REGS_A, 7));
+			pending_check(ev == HALT && d(REGS_A, 6) == 1 && d(REGS_A, 7) == (model >= M68K_MODEL_68020 ? 9u : 8u) && (!hot || d(REGS_A, 5) == 400), model, what);
+			if (jit_wanted)
+				check(m68k_jit_stats(ctx, &blocks, &compiled) && compiled > compiled_before + 300, "the hot loop before the STOP ran in compiled code");
+#if defined(M68K_JIT) && !defined(M68K_TEST_WINDOW)
+			else if (hot && model < M68K_MODEL_68020)
+				check(!m68k_jit_stats(ctx, &blocks, &compiled), "a 68000 or 68010 has no JIT");
+#endif
+			continue;
+		}
+		snprintf(what, sizeof(what), "a %sprogram in slices of %u with another block between them does what it does in one run", hot ? "hot " : "", budget);
+		pending_check(ev == HALT && slices > 1 && wrong == 0 && total == total_one && memcmp(log_one, G(DATA), LOG) == 0
+			&& memcmp(block_one, G(REGS_A), sizeof(block_one)) == 0, model, what);
+		if (jit_wanted && budget >= 2)
+			check(m68k_jit_stats(ctx, &blocks, &compiled) && compiled > compiled_before + 300, "and the slices of 2 or more ran the loop in compiled code");
+	}
+	m68k_destroy(ctx);
+}
+#undef POLL
+#undef HALT
+#undef RETURN
+
 // 24-bit addressing on a 68030 (m68k_set_address_bits): the high byte of an address is ignored by loads, stores and
 // instruction fetches, as on a 68000. Without it the same store goes to the address as it is.
 static void test_address_bits(void)
@@ -847,6 +1134,7 @@ static void test_address_bits(void)
 
 int main(void)
 {
+	setvbuf(stdout, NULL, _IOLBF, 0);   // the failures before an unexpected fault are seen
 	page = (uint32_t) sysconf(_SC_PAGESIZE);
 	setenv("TZ", "XXX-5", 1);
 	tzset();
@@ -1209,6 +1497,13 @@ int main(void)
 	test_stop_trace(M68K_MODEL_68010, 8);
 	for (uint32_t model = M68K_MODEL_68020; model <= M68K_MODEL_68040; model++)
 		test_stop_trace(model, 12);
+
+	for (uint32_t model = M68K_MODEL_68000; model <= M68K_MODEL_68040; model++)
+	{
+		test_budget_pending(model, model == M68K_MODEL_68000 ? 6 : model == M68K_MODEL_68010 ? 8 : 12);
+		test_budget_slices(model, 0);
+		test_budget_slices(model, 1);
+	}
 
 	// the last engine is gone: the handlers are the ones from before
 	struct sigaction now;

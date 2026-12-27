@@ -302,7 +302,7 @@ enum cfm_m68k_status cfm_m68k_write_guest(struct cfm_m68k *m, uint32_t addr, con
 	return st;
 }
 
-/* the registers block of run number depth: 192 bytes each, in the register page */
+/* the registers block of run number depth, one after the other in the register page */
 static uint32_t regs_at(const struct cfm_m68k *m, unsigned depth)
 {
 	return m->regs + depth * (uint32_t)sizeof(struct m68k_regs);
