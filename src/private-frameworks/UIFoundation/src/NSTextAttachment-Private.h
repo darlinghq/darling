@@ -2,6 +2,7 @@
 
 #import <AppKit/NSImage.h>
 #import <AppKit/NSTextAttachment.h>
+#import <UIFoundation/UIFoundationGraphicsContext.h>
 
 // The box an attachment takes in a line when its cell does not decide it: a cell that
 // computes bounds is asked; otherwise, for an attachment with an image, bounds other

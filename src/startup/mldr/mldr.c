@@ -1013,11 +1013,62 @@ void __mldr_close_rpc_socket(int socket) {
 	socket_bitmap_put(&socket_bitmap, socket);
 };
 
+// Blocking calls wait in recvmsg() on a datagram socket, which is not told that darlingserver died. So that no
+// process outlives it, the kernel is asked to kill this one when the server's end of its life FIFO closes (without
+// a PID namespace nothing else ends the container's processes). The descriptor is the watch: the guest guards it
+// and hands it on across execve() in place of the lifetime pipe, and a forked child opens its own.
+// Returns -1 when the server has no such FIFO.
+static int __mldr_open_server_watch(void) {
+	char path[sizeof(__dserver_socket_address_data.sun_path) + sizeof(".darlingserver.alive")];
+	const char* socket_path = __dserver_socket_address_data.sun_path;
+	const char* slash = strrchr(socket_path, '/');
+	if (slash == NULL)
+		return -1;
+	snprintf(path, sizeof(path), "%.*s/.darlingserver.alive", (int)(slash - socket_path), socket_path);
+
+	int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+	if (fd < 0)
+		return -1;
+
+	struct stat st;
+	if (fstat(fd, &st) != 0 || !S_ISFIFO(st.st_mode)) {
+		close(fd);
+		return -1;
+	}
+
+	int placed = socket_bitmap_place(&socket_bitmap, fd);
+	if (placed < 0)
+		placed = fd;
+	else if (placed != fd)
+		close(fd);
+
+	// F_DUPFD does not copy the flag
+	fcntl(placed, F_SETFD, FD_CLOEXEC);
+
+	if (fcntl(placed, F_SETOWN, getpid()) != 0 || fcntl(placed, F_SETSIG, SIGKILL) != 0
+		|| fcntl(placed, F_SETFL, O_NONBLOCK | O_ASYNC) != 0) {
+		close(placed);
+		socket_bitmap_put(&socket_bitmap, placed);
+		return -1;
+	}
+
+	// No signal comes for a server that was gone before this: end now then. Reading finds end of file when there is
+	// no writer left (poll() would not report POLLHUP, there having been none since the open).
+	char none;
+	if (read(placed, &none, 1) == 0) {
+		fprintf(stderr, "darlingserver is gone\n");
+		raise(SIGKILL);
+	}
+
+	return placed;
+}
+
 int __mldr_create_process_lifetime_pipe(int* fds) {
 	// These pipes are not required for Linux 5.3 or newer,
-	// we already have pidfd_open.
+	// we already have pidfd_open. The process keeps its watch on the server in their place.
 	if (is_kernel_at_least(5, 3)) {
-		fds[0] = fds[1] = -1;
+		fds[0] = -1;
+		fds[1] = __mldr_open_server_watch();
 		return 0;
 	}
 
@@ -1255,6 +1306,9 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
 		}
 
 		lifetime_pipe[0] = -1;
+		// execve() in the guest cleared the flag to hand the descriptor over
+		if (is_kernel_at_least(5, 3))
+			fcntl(lifetime_pipe[1], F_SETFD, FD_CLOEXEC);
 	} else {
 		if (__mldr_create_process_lifetime_pipe(lifetime_pipe) == -1) {
 			fprintf(stderr, "Failed to create process lifetime pipe: %d (%s)\n", errno, strerror(errno));
