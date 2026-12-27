@@ -118,3 +118,8 @@ void *AXAttributeForXCAttribute(void)
 {
     return NULL;
 }
+
+int AXRequestingClient(void)
+{
+	return 0;
+}
