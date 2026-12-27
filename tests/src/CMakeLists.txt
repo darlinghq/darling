@@ -3557,6 +3557,7 @@ endif()
 
 # UIFoundation: a layout manager is given the range of a text storage edit
 darling_guest_test(uifoundation_text_storage_edited_range DISPLAY ARCHS x86_64 i386 arm64 LIBRARIES AppKit)
+darling_guest_test(uifoundation_line_separator_spacing DISPLAY ARCHS x86_64 i386 arm64 LIBRARIES AppKit)
 # libAccessibility: the settings that applications read and change
 darling_guest_test(libaccessibility_settings ARCHS x86_64 i386 arm64 LIBRARIES CoreFoundation)
 
