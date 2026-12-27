@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* The vdec engine against an in-process fake transport (no rings). Two modes:
+/* The vdec engine against an in-process fake transport (no rings). Three modes:
  *   vdec_engine_test equiv 420v|420f|BGRA <clip>  frames through the engine, printed in vref_nv12's line format, descriptor order
+ *   vdec_engine_test splice 420v|420f|BGRA <clip>...  clips back to back through FORMAT records, per segment sorted by pts
  *   vdec_engine_test self <clip>                  credit, stall, barrier order and close() under load
  * Build with -DDH_TEST_HOOKS: the barrier test holds every VT callback back through DH_VDEC_TEST_CB_DELAY_US. */
 
@@ -274,6 +275,73 @@ static NSString *frame_line(Fake *f, const vdec_desc *d)
 	    d->cicp[0], d->cicp[1], d->cicp[2], (unsigned long long)h];
 }
 
+static NSArray<NSString *> *sort_by_pts(NSArray<NSString *> *in)
+{
+	return [in sortedArrayUsingComparator:^NSComparisonResult(NSString *x, NSString *y) {
+		long long xn = 0, xd = 1, yn = 0, yd = 1;
+		CHECK(sscanf([x componentsSeparatedByString:@" "][1].UTF8String, "%lld/%lld", &xn, &xd) == 2 &&
+		    sscanf([y componentsSeparatedByString:@" "][1].UTF8String, "%lld/%lld", &yn, &yd) == 2, @"bad pts in a frame line");
+		__int128 l = (__int128)xn * yd, r = (__int128)yn * xd;
+		return l < r ? NSOrderedAscending : l > r ? NSOrderedDescending : NSOrderedSame;
+	}];
+}
+
+/* Clips back to back, a FORMAT record with the next clip's avcC between them and tokens segment * 1000 + index. Prints, per
+ * segment, its frames sorted by pts without the token ("-- k" first), then "-- stats accepted recreated". */
+static void splice(vdec_out_fmt fmt, NSArray<NSString *> *paths)
+{
+	NSMutableArray<AVURLAsset *> *as = [NSMutableArray array];
+	NSMutableArray<NSArray<ClipSample *> *> *sm = [NSMutableArray array];
+	uint32_t sb = 0;
+	for (NSString *pth in paths) {
+		AVURLAsset *a = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:pth] options:nil];
+		[as addObject:a];
+		[sm addObject:clip_samples(a)];
+		sb = MAX(sb, slot_bytes_for(a, fmt));
+	}
+	Fake *f = fake_new(64, 8, sb);
+	submit(f, VDEC_REC_FORMAT, 0, nil, clip_avcc(as[0]));
+	vdec_engine *e;
+	CHECK(!start_ex(f, 8, fmt, &e), @"start");
+	NSUInteger total = 0;
+	for (NSUInteger k = 0; k < as.count; k++) {
+		if (k)
+			submit(f, VDEC_REC_FORMAT, 0, nil, clip_avcc(as[k]));
+		for (NSUInteger i = 0; i < sm[k].count; i++)
+			submit(f, sm[k][i].sync ? VDEC_REC_KEYFRAME : 0, k * 1000 + i, sm[k][i], nil);
+		total += sm[k].count;
+	}
+	submit(f, VDEC_REC_BARRIER, 100000, nil, nil);
+	NSMutableArray<NSMutableArray<NSString *> *> *seg = [NSMutableArray array];
+	for (NSUInteger k = 0; k < as.count; k++)
+		[seg addObject:[NSMutableArray array]];
+	vdec_desc d;
+	NSUInteger n = 0;
+	for (;;) {
+		CHECK(consume(f, &d, 10), @"timeout after %lu frames", (unsigned long)n);
+		if (d.kind == VDEC_FRAME_BARRIER)
+			break;
+		CHECK(d.kind == VDEC_FRAME_FRAME && !d.status && !d.host_status, @"token %llu kind %u status %d", d.token, d.kind, d.status);
+		CHECK(d.token / 1000 < as.count && d.token % 1000 < sm[d.token / 1000].count, @"stray token %llu", d.token);
+		[seg[d.token / 1000] addObject:frame_line(f, &d)];
+		release_slot(f, &d);
+		n++;
+	}
+	CHECK(n == total, @"%lu of %lu frames", (unsigned long)n, (unsigned long)total);
+	for (NSUInteger k = 0; k < as.count; k++) {
+		CHECK(seg[k].count == sm[k].count, @"segment %lu has %lu of %lu frames", (unsigned long)k, (unsigned long)seg[k].count,
+		    (unsigned long)sm[k].count);
+		printf("-- %lu\n", (unsigned long)k);
+		for (NSString *l in sort_by_pts(seg[k]))
+			printf("%s\n", [l substringFromIndex:[l rangeOfString:@" "].location + 1].UTF8String);
+	}
+	vdec_engine_stats st;
+	vdec_engine_stats_get(e, &st);
+	printf("-- stats %u %u\n", st.fmt_accepted, st.fmt_recreated);
+	vdec_engine_close(e);
+	fake_free(f);
+}
+
 static void equiv(vdec_out_fmt fmt, NSString *path)
 {
 	AVURLAsset *a = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:path] options:nil];
@@ -529,11 +597,86 @@ static void t_close(AVURLAsset *a, NSArray<ClipSample *> *smp)
 	}
 }
 
+static NSArray<NSValue *> *collect(Fake *f, uint64_t token)
+{
+	NSMutableArray *out = [NSMutableArray array];
+	vdec_desc d;
+	for (;;) {
+		CHECK(consume(f, &d, 10), @"timeout after %lu descriptors", (unsigned long)out.count);
+		[out addObject:[NSValue valueWithBytes:&d objCType:@encode(vdec_desc)]];
+		if (d.kind == VDEC_FRAME_FRAME)
+			release_slot(f, &d);
+		if (d.kind == VDEC_FRAME_BARRIER && d.token == token)
+			return out;
+	}
+}
+
 static vdec_desc at(NSArray<NSValue *> *a, NSUInteger i)
 {
 	vdec_desc d;
 	[a[i] getValue:&d];
 	return d;
+}
+
+/* END flushes like a barrier and reports as one with its own token; the session decodes on afterwards. */
+static void t_end(AVURLAsset *a, NSArray<ClipSample *> *smp)
+{
+	Fake *f = fake_new(64, 8, slot_bytes_for(a, VDEC_OUT_420V));
+	submit(f, VDEC_REC_FORMAT, 0, nil, clip_avcc(a));
+	setenv("DH_VDEC_TEST_CB_DELAY_US", "20000", 1);
+	vdec_engine *e;
+	CHECK(!start_ex(f, 8, VDEC_OUT_420V, &e), @"start");
+	unsetenv("DH_VDEC_TEST_CB_DELAY_US");
+	for (NSUInteger i = 0; i < 10; i++)
+		submit_sample(f, smp, i);
+	submit(f, VDEC_REC_END, 777, nil, nil);
+	for (NSUInteger i = 10; i < 15; i++)
+		submit_sample(f, smp, i);
+	submit(f, VDEC_REC_BARRIER, 100000, nil, nil);
+	NSArray<NSValue *> *all = collect(f, 100000);
+	CHECK(all.count == 17, @"%lu descriptors, want 17", (unsigned long)all.count);
+	for (NSUInteger i = 0; i < 17; i++) {
+		vdec_desc d = at(all, i);
+		BOOL end = i == 10;
+		CHECK(end ? (d.kind == VDEC_FRAME_BARRIER && d.token == 777) : (i < 16 ? d.kind == VDEC_FRAME_FRAME : d.kind == VDEC_FRAME_BARRIER),
+		    @"descriptor %lu is kind %u token %llu", (unsigned long)i, d.kind, d.token);
+	}
+	vdec_engine_close(e);
+	fake_free(f);
+}
+
+/* BARRIER|FORMAT and the other double actions are dropped as invalid, one record each, and nothing else is disturbed. */
+static void t_bad_records(AVURLAsset *a, NSArray<ClipSample *> *smp)
+{
+	Fake *f = fake_new(64, 8, slot_bytes_for(a, VDEC_OUT_420V));
+	vdec_engine *e = start(f, 8, VDEC_OUT_420V, a);
+	NSData *avcc = clip_avcc(a);
+	for (NSUInteger i = 0; i < 3; i++)
+		submit_sample(f, smp, i);
+	submit(f, VDEC_REC_BARRIER | VDEC_REC_FORMAT, 55, nil, avcc);
+	submit(f, VDEC_REC_BARRIER | VDEC_REC_END, 56, nil, nil);
+	submit(f, VDEC_REC_FORMAT | VDEC_REC_KEYFRAME, 57, nil, avcc);
+	submit(f, VDEC_REC_END, 58, nil, [NSData dataWithBytes:"x" length:1]);
+	submit(f, 0x100, 59, smp[3], nil);
+	submit(f, VDEC_REC_FORMAT, 60, nil, [NSData dataWithBytes:"\1\2\3" length:3]);
+	for (NSUInteger i = 3; i < 6; i++)
+		submit_sample(f, smp, i);
+	submit(f, VDEC_REC_BARRIER, 100000, nil, nil);
+	NSArray<NSValue *> *all = collect(f, 100000);
+	unsigned frames = 0, dropped = 0;
+	for (NSUInteger i = 0; i + 1 < all.count; i++) {
+		vdec_desc d = at(all, i);
+		if (d.kind == VDEC_FRAME_FRAME) {
+			frames++;
+		} else {
+			dropped++;
+			CHECK(d.kind == VDEC_FRAME_DROPPED && d.status == VDEC_E_INVAL && d.token >= 55 && d.token <= 60 && (d.token < 60 || d.host_status != 0), @"token %llu kind %u status %d host %d",
+			    d.token, d.kind, d.status, d.host_status);
+		}
+	}
+	CHECK(frames == 6 && dropped == 6, @"%u frames and %u dropped", frames, dropped);
+	vdec_engine_close(e);
+	fake_free(f);
 }
 
 /* A drain that times out leaves late callbacks behind. The gate parks every callback after the first, so one frame is delivered and
@@ -595,8 +738,17 @@ int main(int argc, char **argv)
 			equiv(fmt, @(argv[3]));
 			return 0;
 		}
+		if (argc >= 5 && !strcmp(argv[1], "splice")) {
+			NSMutableArray *paths = [NSMutableArray array];
+			for (int i = 3; i < argc; i++)
+				[paths addObject:@(argv[i])];
+			if (strcmp(argv[2], "420v") && strcmp(argv[2], "420f") && strcmp(argv[2], "BGRA"))
+				die(@"unknown format");
+			splice(!strcmp(argv[2], "420v") ? VDEC_OUT_420V : !strcmp(argv[2], "420f") ? VDEC_OUT_420F : VDEC_OUT_BGRA, paths);
+			return 0;
+		}
 		if (argc != 3 || strcmp(argv[1], "self"))
-			die(@"usage: vdec_engine_test equiv 420v|420f|BGRA <clip> | self <clip>");
+			die(@"usage: vdec_engine_test equiv|splice 420v|420f|BGRA <clip>... | self <clip>");
 		AVURLAsset *a = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:@(argv[2])] options:nil];
 		NSArray<ClipSample *> *smp = clip_samples(a);
 		t_flushes(a);
@@ -606,6 +758,8 @@ int main(int argc, char **argv)
 		t_start_errors(a, smp);
 		t_releases(a, smp);
 		t_small_slot(a, smp);
+		t_end(a, smp);
+		t_bad_records(a, smp);
 		t_abandon(a, smp);
 		t_close(a, smp);
 		t_slow_close(a, smp);

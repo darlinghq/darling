@@ -252,22 +252,81 @@ static void drain(vdec_engine *e)
 	drain_unref(d);
 }
 
-static void marker(vdec_engine *e, uint32_t kind, uint64_t token, int32_t status)
+static void marker(vdec_engine *e, uint32_t kind, uint64_t token, int32_t status, int32_t host)
 {
 	take_credit(e);
-	node n = { kind, 0, token, kCMTimeInvalid, NULL, status, 0 };
+	node n = { kind, 0, token, kCMTimeInvalid, NULL, status, host };
 	vdec_push(e, &n);
+}
+
+static int same_ext(CFTypeRef a, CFTypeRef b)
+{
+	return a == b || (a && b && CFEqual(a, b));
+}
+
+/* VT accepts a description that only changes the colour tags but then, for 420v output, keeps stamping frames with the old ones
+ * (420f and BGRA were seen to follow the new tags), so a change in them starts a new session whatever the format. */
+static int same_colour(CMVideoFormatDescriptionRef x, CMVideoFormatDescriptionRef y)
+{
+	CFStringRef keys[] = { kCMFormatDescriptionExtension_ColorPrimaries, kCMFormatDescriptionExtension_TransferFunction,
+		kCMFormatDescriptionExtension_YCbCrMatrix, kCMFormatDescriptionExtension_FullRangeVideo };
+	for (int i = 0; i < 4; i++)
+		if (!same_ext(CMFormatDescriptionGetExtension(x, keys[i]), CMFormatDescriptionGetExtension(y, keys[i])))
+			return 0;
+	return 1;
+}
+
+/* A new avcC mid-stream. VT keeps its session when it can take the new description; otherwise the frames before it are drained
+ * out, the session is replaced, and frames of a new size above slot_bytes are dropped by deliver. */
+static void format_change(vdec_engine *e, const vdec_rec *r)
+{
+	CMVideoFormatDescriptionRef nfd = NULL;
+	OSStatus st = vdec_fmt_create_desc(r->data, r->len, &nfd);
+	if (st)
+		return marker(e, VDEC_FRAME_DROPPED, r->token, st == paramErr ? VDEC_E_INVAL : VDEC_E_PROVIDER, st);
+	if (e->dead) {
+		CFRelease(nfd);
+		return marker(e, VDEC_FRAME_DROPPED, r->token, VDEC_E_PROVIDER, 0);
+	}
+	if (VTDecompressionSessionCanAcceptFormatDescription(e->sess, nfd) && same_colour(e->fd, nfd)) {
+		atomic_fetch_add(&e->fmt_accepted, 1);
+	} else {
+		drain(e);
+		if (e->dead) { /* the drain timed out and the session now belongs to its block */
+			CFRelease(nfd);
+			return marker(e, VDEC_FRAME_DROPPED, r->token, VDEC_E_PROVIDER, 0);
+		}
+		VTDecompressionSessionInvalidate(e->sess);
+		CFRelease(e->sess);
+		e->sess = NULL;
+		/* The new session inherits the old one's reference to the callback context. */
+#ifdef DH_TEST_HOOKS
+		st = e->fail_recreate ? kVTVideoDecoderUnsupportedDataFormatErr : 0;
+		if (!st)
+#endif
+			st = vdec_fmt_session_create(nfd, e->cfg.fmt, e->cfg.low_latency, vt_cb, e->vt, &e->sess);
+		if (st) {
+			CFRelease(nfd);
+			vt_release(e->vt);
+			e->dead = 1;
+			return marker(e, VDEC_FRAME_DROPPED, r->token, VDEC_E_PROVIDER, st);
+		}
+		atomic_fetch_add(&e->fmt_recreated, 1);
+	}
+	CFRelease(e->fd);
+	e->fd = nfd;
 }
 
 static void feed_record(vdec_engine *e, const vdec_rec *r)
 {
-	uint32_t f = r->flags;
-	if (f & (VDEC_REC_FORMAT | VDEC_REC_END)) /* T3b */
-		return marker(e, VDEC_FRAME_DROPPED, r->token, VDEC_E_UNSUPPORTED);
-	if ((f & ~(VDEC_REC_KEYFRAME | VDEC_REC_BARRIER | VDEC_REC_DISCONTINUITY)) ||
-	    ((f & VDEC_REC_BARRIER) && (r->len || (f & ~VDEC_REC_BARRIER))))
-		return marker(e, VDEC_FRAME_DROPPED, r->token, VDEC_E_INVAL);
-	if (f & VDEC_REC_BARRIER) {
+	uint32_t f = r->flags, act = f & (VDEC_REC_FORMAT | VDEC_REC_BARRIER | VDEC_REC_END);
+	/* One record, one action: FORMAT, BARRIER and END stand alone, and the last two carry no payload. */
+	if ((f & ~(VDEC_REC_KEYFRAME | VDEC_REC_DISCONTINUITY | act)) || (act & (act - 1)) || (act && f != act) ||
+	    (act & (VDEC_REC_BARRIER | VDEC_REC_END) && r->len))
+		return marker(e, VDEC_FRAME_DROPPED, r->token, VDEC_E_INVAL, 0);
+	if (f & VDEC_REC_FORMAT)
+		return format_change(e, r);
+	if (act) { /* BARRIER, and END as the end of the stream: both leave the session usable */
 		take_credit(e);
 		if (!e->dead)
 			drain(e);
@@ -277,7 +336,7 @@ static void feed_record(vdec_engine *e, const vdec_rec *r)
 	if (f & VDEC_REC_DISCONTINUITY && !e->dead)
 		drain(e);
 	if (e->dead || !r->len)
-		return marker(e, VDEC_FRAME_DROPPED, r->token, e->dead ? VDEC_E_PROVIDER : VDEC_E_INVAL);
+		return marker(e, VDEC_FRAME_DROPPED, r->token, e->dead ? VDEC_E_PROVIDER : VDEC_E_INVAL, 0);
 	take_credit(e);
 	pthread_mutex_lock(&e->vt->lock);
 	uint32_t idx = e->freel[--e->nfree];
@@ -374,7 +433,8 @@ int vdec_engine_started(vdec_engine *e, int32_t *status, int32_t *host_status)
 void vdec_engine_stats_get(vdec_engine *e, vdec_engine_stats *s)
 {
 	*s = (vdec_engine_stats){ atomic_load(&e->inflight), atomic_load(&e->decode_calls), atomic_load(&e->cb_calls),
-		atomic_load(&e->drain_timeouts), atomic_load(&e->bad_release), atomic_load(&e->published) };
+		atomic_load(&e->drain_timeouts), atomic_load(&e->bad_release), atomic_load(&e->published), atomic_load(&e->fmt_accepted),
+		atomic_load(&e->fmt_recreated) };
 }
 
 static void destroy(vdec_engine *e)
@@ -440,6 +500,7 @@ OSStatus vdec_engine_create(const vdec_engine_cfg *cfg, const vdec_io *io, vdec_
 	e->credit_sem = dispatch_semaphore_create(0);
 #ifdef DH_TEST_HOOKS
 	/* Lets a test hold every VT callback back, so a barrier that skips Wait is caught almost surely and a slow drain is reproducible. */
+	e->fail_recreate = getenv("DH_VDEC_TEST_FAIL_RECREATE") != NULL; /* makes the next session replacement fail */
 	if (getenv("DH_VDEC_TEST_CB_DELAY_US"))
 		e->vt->cb_delay_us = (uint32_t)atoi(getenv("DH_VDEC_TEST_CB_DELAY_US"));
 #endif

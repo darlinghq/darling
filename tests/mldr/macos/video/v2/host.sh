@@ -6,6 +6,7 @@
 # It also runs the avcC unit test (ASan, UBSan).
 # It also checks that the in-process decode driver equals the reference.
 # The engine test runs the clips through the decode engine (equal to the VT callback order).
+# Clips spliced through FORMAT records (a+b, a+c, a+e+pal, e_pc+pal+a) must equal each clip's own reference per segment.
 # It also runs the engine's self tests (credit, stall, barrier order, releases, slot bounds, close) plain, under ASan, and under
 # TSan and `leaks` on the native arch.
 # Usage: host.sh [ARCH...] (default: this host's); a foreign arch runs under `arch` (Rosetta 2 for x86_64).
@@ -76,6 +77,21 @@ for ARCH in "${ARCHES[@]}"; do
 				echo "FAIL $ARCH $fmt $c:$why"
 				bad=1
 			fi
+		done
+	done
+	for fmt in 420v 420f BGRA; do
+		for group in "a b" "a c" "a e pal" "e_pc pal a"; do
+			args=
+			for c in $group; do args="$args $T/clips/$c.mov"; done
+			# shellcheck disable=SC2086
+			run "$B/engine" splice "$fmt" $args >"$B/sp" || { echo "FAIL $ARCH $fmt splice $group"; bad=1; continue; }
+			k=0
+			for c in $group; do
+				run "$B/vref" reader "$fmt" "$T/clips/$c.mov" | cut -d' ' -f2- >"$B/ref"
+				awk -v k="$k" '/^-- stats/ { s = 0; next } /^-- / { s = ($2 == k); next } s' "$B/sp" >"$B/seg"
+				cmp -s "$B/ref" "$B/seg" || { echo "FAIL $ARCH $fmt splice $group: segment $k ($c) != reader"; bad=1; }
+				k=$((k + 1))
+			done
 		done
 	done
 	run "$B/engine" self "$T/clips/a.mov" >/dev/null || { echo "FAIL $ARCH engine self test"; bad=1; }
