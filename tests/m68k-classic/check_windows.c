@@ -6,15 +6,18 @@
 #define _GNU_SOURCE
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <pthread.h>
 #include <sched.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/time.h>
+#include <unistd.h>
 
 #include "classic_be.h"
 #include "classic_glue.h"
 #include "classic_grafport.h"
+#include "classic_idle_trace.h"
 #include "classic_mem.h"
 #include "classic_zone.h"
 #include "classic_test.h"
@@ -47,6 +50,17 @@ static int fail_realloc;
 int __real_gettimeofday(struct timeval *tv, void *tz);
 static int fake_clock;
 static uint64_t fake_time_us;
+
+int __real_clock_gettime(clockid_t clock, struct timespec *ts);
+
+int __wrap_clock_gettime(clockid_t clock, struct timespec *ts)
+{
+	if (!fake_clock || clock != CLOCK_MONOTONIC)
+		return __real_clock_gettime(clock, ts);
+	ts->tv_sec = (time_t)(fake_time_us / 1000000u);
+	ts->tv_nsec = (long)(fake_time_us % 1000000u) * 1000;
+	return 0;
+}
 
 int __wrap_gettimeofday(struct timeval *tv, void *tz)
 {
@@ -367,6 +381,187 @@ static void poll_empty(unsigned n, uint64_t step_us, int16_t mask, uint8_t *even
 		fake_time_us += step_us;
 		classic_GetNextEvent(mask, event);
 	}
+}
+
+/* one trap of the application, gap_us of its own time after the trap before */
+static void traced_trap(const char *name, uint64_t gap_us)
+{
+	fake_time_us += gap_us;
+	classic_idle_trace_enter(name);
+	classic_idle_trace_exit();
+}
+
+/* what went to the descriptor 2 since the last call */
+static const char *trace_log(int fd)
+{
+	static char got[4096];
+	ssize_t n = pread(fd, got, sizeof got - 1, 0);
+
+	got[n > 0 ? n : 0] = 0;
+	if (ftruncate(fd, 0) != 0 || lseek(fd, 0, SEEK_SET) != 0)
+		got[0] = 0;
+	return got;
+}
+
+static void check_log(const char *name, int fd, const char *want)
+{
+	const char *got = trace_log(fd);
+
+	CHECK(name, strcmp(got, want) == 0);
+	if (strcmp(got, want) != 0)
+		printf("%s", got);
+}
+
+/* one screen call that changes the screen by the check before it, the repaint or the flush after it, then a poll */
+static void changed_poll(int check, int repaint, int flush, uint8_t *event)
+{
+	mock_screen_check = check;
+	classic_screen_before();
+	mock_screen_check = 0;
+	mock_screen_repaint = repaint;
+	mock_qd_flush = flush;
+	classic_screen_after();
+	mock_screen_repaint = mock_qd_flush = 0;
+	poll_empty(1, 1000, -1, event);
+}
+
+static void *count_elsewhere(void *event)
+{
+	classic_idle_trace_count(CLASSIC_IDLE_EVENT);
+	classic_idle_trace_wne(0);
+	(void)event;
+	return NULL;
+}
+
+#define IDLE_POLLS_LINE(a, b, c, d, e, f, g, h, i, j) "classic-idle: polls GetNextEvent=" #a " EventAvail=" #b " Button=" #c \
+	" StillDown=" #d " WaitMouseUp=" #e " GetMouse=" #f " GetKeys=" #g " TickCount=" #h " WaitNextEvent(0)=" #i " WaitNextEvent(sleep)=" #j "\n"
+#define IDLE_WAIT_LINE(a, b, c, d, e, f, g) "classic-idle: idle-wait screen-off=" #a " screen-check=" #b " port-flush=" #c \
+	" between-polls=" #d " event=" #e " waited=" #f " streak=" #g "\n"
+
+static void test_idle_trace(uint8_t *event)
+{
+	static const char *const polls[] = { "GetNextEvent", "EventAvail", "Button", "StillDown", "WaitMouseUp", "GetMouse", "GetKeys", "TickCount" };
+	/* the first trap has none before it; then one on each bound, which is in the bucket above, and one below the first */
+	static const uint64_t gaps[] = { 0, 9, 10, 30, 100, 150, 300, 1000, 5000, 20000 };
+	pthread_t other;
+	unsigned i, k, t = 0, explained = 0;
+	int log_fd, real_stderr;
+
+	fake_clock = 1;
+	unsetenv("DARLING_CLASSIC_IDLE_TRACE");
+	classic_idle_trace_init();
+	CHECK("idle-trace: off without the variable", classic_idle_traced == 0);
+	setenv("DARLING_CLASSIC_IDLE_TRACE", "1", 1);
+	classic_idle_trace_init();
+	CHECK("idle-trace: on with the variable", classic_idle_traced == 1);
+	/* what was counted before init, and the trap that ended before it, are gone */
+	classic_idle_trace_count(CLASSIC_IDLE_EVENT);
+	traced_trap("Button", 0);
+	classic_idle_trace_init();
+
+	fflush(stderr);
+	log_fd = memfd_create("classic-idle", 0);
+	real_stderr = dup(2);
+	dup2(log_fd, 2);
+
+	for (i = 0; i < 8; i++)
+		for (k = 0; k <= i; k++, t++)
+			traced_trap(polls[i], t < sizeof gaps / sizeof gaps[0] ? gaps[t] : 0);
+	traced_trap("WaitNextEvent", 0);  /* counted by classic_WaitNextEvent, with its sleep time */
+	traced_trap(NULL, 0);             /* a trap without a name */
+	/* a trap inside a trap (a callback): no time of the program's own between the two entries, and the time after the outer trap counts
+	   from its exit */
+	classic_idle_trace_enter("Button");
+	classic_idle_trace_enter("Button");
+	classic_idle_trace_exit();
+	fake_time_us += 200;
+	classic_idle_trace_exit();
+	traced_trap("Random", 5);
+
+	event_got = 0;
+	mock_screen_check = mock_screen_repaint = mock_qd_flush = 0;
+	wne_advance_us = 0;
+	classic_WaitNextEvent(-1, event, 0, NULL);
+	classic_WaitNextEvent(-1, event, 0, NULL);
+	classic_WaitNextEvent(-1, event, 6, NULL);
+	pthread_create(&other, NULL, count_elsewhere, event);
+	pthread_join(other, NULL);
+	mock_screen_on = 0;
+	poll_empty(1, 30000, -1, event);  /* screen off, and long after the poll before */
+	mock_screen_on = 1;
+	changed_poll(1, 0, 0, event);
+	changed_poll(0, 1, 0, event);
+	changed_poll(0, 0, 1, event);
+	changed_poll(0, 0, 1, event);
+	changed_poll(0, 0, 1, event);
+	changed_poll(1, 0, 1, event);
+	poll_empty(1, 20000, -1, event);
+	event_got = 1;
+	set_event(MOUSE_DOWN_EVT, NULL);
+	poll_empty(1, 1000, -1, event);  /* a streak of one poll, which returns an event */
+	event_got = 0;
+	poll_empty(8, 1000, -1, event);
+
+	CHECK("idle-trace: nothing before 5 s", trace_log(log_fd)[0] == 0);
+	fake_time_us += 5000000;
+	classic_idle_trace_enter("Button");
+	classic_idle_trace_exit();
+	/* the 5 s, and the 91 ms of the gaps and polls above */
+	check_log("idle-trace: exact counts after 5 s", log_fd,
+		"classic-idle: interval-ms=5091\n"
+		IDLE_POLLS_LINE(1, 2, 5, 4, 5, 6, 7, 8, 2, 1)
+		IDLE_WAIT_LINE(1, 3, 4, 2, 1, 1, 8)
+		"classic-idle: gap-us <10=31 <30=1 <100=1 <150=1 <300=1 <1000=1 <5000=1 <20000=1 more=1\n");
+
+	traced_trap("TickCount", 4999999);
+	CHECK("idle-trace: nothing more before the next 5 s", trace_log(log_fd)[0] == 0);
+	fake_time_us += 2000001;
+	classic_idle_trace_enter("Button");
+	check_log("idle-trace: each interval starts from zero, with its own time", log_fd,
+		"classic-idle: interval-ms=7000\n"
+		IDLE_POLLS_LINE(0, 0, 1, 0, 0, 0, 0, 1, 0, 0)
+		IDLE_WAIT_LINE(0, 0, 0, 0, 0, 0, 0)
+		"classic-idle: gap-us <10=0 <30=0 <100=0 <150=0 <300=0 <1000=0 <5000=0 <20000=0 more=2\n");
+	fake_time_us += 1500000;
+	classic_idle_trace_end();
+	check_log("idle-trace: the end prints the partial interval", log_fd,
+		"classic-idle: interval-ms=1500\n"
+		IDLE_POLLS_LINE(0, 0, 1, 0, 0, 0, 0, 0, 0, 0)
+		IDLE_WAIT_LINE(0, 0, 0, 0, 0, 0, 0)
+		"classic-idle: gap-us <10=0 <30=0 <100=0 <150=0 <300=0 <1000=0 <5000=0 <20000=0 more=1\n");
+
+	/* every poll that reaches program_is_waiting is explained: it waited, was in the streak or had a reason (not only an event) */
+	for (i = 0; i < 64; i++) {
+		unsigned long long n[7] = { 0 };
+		const char *line;
+
+		classic_idle_trace_init();
+		mock_screen_on = (i & 1) == 0;
+		mock_screen_check = (i & 2) != 0;
+		classic_screen_before();
+		mock_screen_check = 0;
+		mock_qd_flush = (i & 4) != 0;
+		classic_screen_after();
+		mock_qd_flush = 0;
+		event_got = (i & 16) != 0;
+		set_event(MOUSE_DOWN_EVT, NULL);
+		poll_empty(1, (i & 8) ? 30000 : 1000, -1, event);
+		classic_idle_trace_end();
+		line = strstr(trace_log(log_fd), "idle-wait ");
+		if (line && sscanf(line, "idle-wait screen-off=%llu screen-check=%llu port-flush=%llu between-polls=%llu event=%llu waited=%llu streak=%llu",
+				&n[0], &n[1], &n[2], &n[3], &n[4], &n[5], &n[6]) == 7)
+			explained += n[0] + n[1] + n[2] + n[3] + n[5] + n[6] > 0;
+	}
+	CHECK("idle-trace: each poll is a wait, part of the streak or has a reason", explained == 64);
+
+	dup2(real_stderr, 2);
+	close(real_stderr);
+	close(log_fd);
+	unsetenv("DARLING_CLASSIC_IDLE_TRACE");
+	classic_idle_trace_init();
+	event_got = 0;
+	mock_screen_on = 0;
+	fake_clock = 0;
 }
 
 static void test_idle_wait(uint8_t *iw, uint8_t *is, uint8_t *event)
@@ -937,6 +1132,7 @@ int main(void)
 		CHECK("GetAuxWin: a NIL VAR argument is allowed", classic_GetAuxWin(w1, NULL) == 0);
 	}
 	test_idle_wait(make_window(88), carve(RECORD), event);
+	test_idle_trace(event);
 
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;

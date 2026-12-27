@@ -15,6 +15,7 @@
 #include "classic_glue.h"
 #include "classic_grafport.h"
 #include "classic_grafport_internal.h"
+#include "classic_idle_trace.h"
 #include "classic_internal.h"
 #include "classic_late.h"
 #include "classic_mem.h"
@@ -72,6 +73,7 @@ enum { UPDATE_EVT = 6, ACTIVATE_EVT = 8 };
 static int screen_depth;
 /* Whether the screen changed since the last poll for events (classic_GetNextEvent), by what the program drew or by what it wrote into it */
 static int screen_changed;
+enum { SCREEN_CHECKED = 1, SCREEN_FLUSHED = 2 };
 
 static void check_definitions(void);
 static void unwatch_definition(void *window);
@@ -81,7 +83,7 @@ void classic_screen_before(void)
 	if (screen_depth == 0)
 		check_definitions();
 	if (screen_depth++ == 0 && _HIClassicScreenOn() && _HIClassicScreenCheck())
-		screen_changed = 1;
+		screen_changed |= SCREEN_CHECKED;
 }
 
 void classic_screen_after(void)
@@ -92,9 +94,9 @@ void classic_screen_after(void)
 		/* a call that changed the screen's depth (SetDepth) has the screen painted again now, not at the next call, where it would clear
 		   what the program wrote into the new screen in between */
 		if (_HIClassicScreenRepaintChanged())
-			screen_changed = 1;
+			screen_changed |= SCREEN_CHECKED;
 		if (_QDFlushChangedPorts())
-			screen_changed = 1;
+			screen_changed |= SCREEN_FLUSHED;
 		_HIClassicScreenAcceptBlock();
 	} else if (screen_depth == 0) {
 		/* with windows of the window system the windows' pixels are buffers of their own: what QuickDraw drew in them during the call
@@ -431,11 +433,25 @@ static uint64_t monotonic_ns(void)
 static int program_is_waiting(void)
 {
 	uint64_t now = monotonic_ns();
-	int waiting = _HIClassicScreenOn() && !screen_changed && now - last_poll_ns < IDLE_POLL_BUSY_NS;
+	int on = _HIClassicScreenOn();
+	int waiting = on && !screen_changed && now - last_poll_ns < IDLE_POLL_BUSY_NS;
+
+	if (classic_idle_traced) {
+		if (!on)
+			classic_idle_trace_count(CLASSIC_IDLE_SCREEN_OFF);
+		if (screen_changed & SCREEN_CHECKED)
+			classic_idle_trace_count(CLASSIC_IDLE_SCREEN_CHECK);
+		if (screen_changed & SCREEN_FLUSHED)
+			classic_idle_trace_count(CLASSIC_IDLE_PORT_FLUSH);
+		if (now - last_poll_ns >= IDLE_POLL_BUSY_NS)
+			classic_idle_trace_count(CLASSIC_IDLE_BETWEEN_POLLS);
+	}
 
 	screen_changed = 0;
 	last_poll_ns = now;
 	idle_polls = waiting ? idle_polls + 1 : 0;
+	if (classic_idle_traced && waiting && idle_polls < IDLE_POLLS)
+		classic_idle_trace_count(CLASSIC_IDLE_STREAK);
 	return waiting && idle_polls >= IDLE_POLLS;
 }
 
@@ -444,6 +460,8 @@ uint8_t classic_GetNextEvent(int16_t mask, void *event)
 	uint8_t got;
 
 	if (program_is_waiting()) {
+		if (classic_idle_traced)
+			classic_idle_trace_count(CLASSIC_IDLE_WAITED);
 		got = WaitNextEvent(mask, event, IDLE_WAIT_TICKS, NULL);
 		last_poll_ns = monotonic_ns();
 	} else {
@@ -451,6 +469,8 @@ uint8_t classic_GetNextEvent(int16_t mask, void *event)
 	}
 	if (got)
 		idle_polls = 0;
+	if (got && classic_idle_traced)
+		classic_idle_trace_count(CLASSIC_IDLE_EVENT);
 	if (got && event)
 		event_window(event);
 	if (got && event && classic_desk_event != NULL && classic_desk_event(event))
@@ -460,7 +480,11 @@ uint8_t classic_GetNextEvent(int16_t mask, void *event)
 
 uint8_t classic_WaitNextEvent(int16_t mask, void *event, int32_t sleep, void *mouse_rgn)
 {
-	uint8_t got = classic_WaitNextEventRaw(mask, event, sleep, mouse_rgn);
+	uint8_t got;
+
+	if (classic_idle_traced)
+		classic_idle_trace_wne(sleep);
+	got = classic_WaitNextEventRaw(mask, event, sleep, mouse_rgn);
 
 	if (got && event && classic_desk_event != NULL && classic_desk_event(event))
 		return 0;
