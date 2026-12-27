@@ -86,7 +86,7 @@ static DialogRef makeDialog(void)
 	put16(&p, 0);                                                             // one item
 	put16(&p, 0); put16(&p, 0);
 	put16(&p, 40); put16(&p, 60); put16(&p, 60); put16(&p, 140);
-	*p++ = kControlDialogItem | kButtonDialogItem; *p++ = 2; *p++ = 'O'; *p++ = 'K';
+	*p++ = kButtonDialogItem; *p++ = 2; *p++ = 'O'; *p++ = 'K';
 
 	Handle items = NewHandle((Size) (p - bytes));
 
