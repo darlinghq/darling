@@ -26,6 +26,7 @@ add_framework(VisionKitCore
 	SOURCES
 		src/VisionKitCore.m
 		src/VKCImageAnalyzer.m
+		src/VKCImageAnalysisOverlayView.m
 		src/VKCRemoveBackground.m
 
 	DEPENDENCIES

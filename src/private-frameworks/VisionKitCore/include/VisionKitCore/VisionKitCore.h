@@ -46,6 +46,7 @@ VISIONKITCORE_EXPORT void *VKCDistanceSquared(void), *VKCFlipPoint(void), *VKCNo
 /* The declarations from here to VKC_CLASS follow VisionKitCoreSPI.h in WebKit's published source. */
 typedef int32_t VKImageAnalysisRequestID;
 typedef NSUInteger VKAnalysisTypes;
+typedef NSUInteger VKImageAnalysisInteractionTypes;
 
 /* The completion handlers get no image: Darling finds no subject in any image. */
 VISIONKITCORE_EXPORT void vk_cgImageRemoveBackground(CGImageRef image, BOOL cropToFit, void (^completion)(CGImageRef image, CGRect cropRect, NSError *error));
@@ -111,8 +112,28 @@ VISIONKITCORE_EXPORT @interface VKCRemoveBackgroundRequestHandler : NSObject
 - (void)performRequest:(VKCRemoveBackgroundRequest *)request completion:(void (^)(VKCRemoveBackgroundResult *result, NSError *error))completion;
 @end
 
+/* Lies over an image and makes what an analysis found selectable. It is an empty view as long as nothing is found. */
+VISIONKITCORE_EXPORT @interface VKCImageAnalysisOverlayView : NSView
+{
+@private
+	VKCImageAnalysis *_analysis;
+	id _delegate; // not retained; zeroed
+	VKImageAnalysisInteractionTypes _activeInteractionTypes;
+	BOOL _actionInfoLiveTextButtonDisabled;
+	BOOL _actionInfoQuickActionsDisabled;
+	BOOL _wantsAutomaticContentsRectCalculation;
+}
+@property (nonatomic, retain) VKCImageAnalysis *analysis;
+@property (nonatomic, assign) id delegate;
+@property (nonatomic) VKImageAnalysisInteractionTypes activeInteractionTypes;
+@property (nonatomic) BOOL actionInfoLiveTextButtonDisabled;
+@property (nonatomic) BOOL actionInfoQuickActionsDisabled;
+@property (nonatomic) BOOL wantsAutomaticContentsRectCalculation;
+- (BOOL)interactableItemExistsAtPoint:(CGPoint)point;
+- (void)setActionInfoViewHidden:(BOOL)hidden animated:(BOOL)animated;
+@end
+
 #define VKC_CLASS(Cls, Super) VISIONKITCORE_EXPORT @interface Cls : Super @end
-VKC_CLASS(VKCImageAnalysisOverlayView, NSView)
 VKC_CLASS(VKAnalysisExecutionDurations, NSObject) VKC_CLASS(VKAnalyticsEvent, NSObject)
 VKC_CLASS(VKCFormRegion, NSObject)
 VKC_CLASS(VKCImageAnalysisTranslation, NSObject)
