@@ -191,8 +191,8 @@ static id decodeParagraphCollection(NSCoder *coder, NSString *key, Class memberC
                     [coder decodeIntegerForKey: @"NSLineBreakStrategy"];
             UIF_EXTRA_NSParagraphStyle(self)->_compositionLanguage =
                     [coder decodeIntegerForKey: @"NSCompositionLanguage"];
-            UIF_EXTRA_NSParagraphStyle(self)->_secondaryLineBreakMode =
-                    [coder decodeIntegerForKey: @"NSSecondaryLineBreakMode"];
+            // QUIRK: NSSecondaryLineBreakMode is written but not read back. Evidence: public-API observation on macOS
+            // 26.7.3 (tier 2). Test: uifoundation_paragraph_style_coding.
             UIF_EXTRA_NSParagraphStyle(self)->_spansAllLines = [coder decodeBoolForKey: @"NSSpansAllLines"];
         } else {
             // Earlier Darling releases wrote these names. Keep reading them so their documents remain usable.

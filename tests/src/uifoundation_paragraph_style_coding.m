@@ -5,12 +5,28 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 @interface NSObject (ParagraphStyleSecureCodingTest)
 + (BOOL) supportsSecureCoding;
 @end
 
+// private properties, which macOS has but does not declare
+@interface NSParagraphStyle (ParagraphStylePrivateTest)
+- (BOOL) isFullyJustified;
+- (BOOL) spansAllLines;
+- (NSInteger) compositionLanguage;
+- (NSLineBreakMode) secondaryLineBreakMode;
+- (NSInteger) headerLevel;
+@end
+
 static int failures;
+
+// Some checks cover what only Darling does: reading its earlier documents, and keeping what macOS would drop.
+static BOOL onDarling(void)
+{
+    return access("/Volumes/SystemRoot", F_OK) == 0;
+}
 
 static void expect(BOOL condition, const char *format, ...) __attribute__((format(printf, 2, 3)));
 static void expect(BOOL condition, const char *format, ...)
@@ -357,7 +373,7 @@ static void test_additional_paragraph_fields(void)
         case 1: loadedValue = [loaded lineBreakStrategy] == 1; break;
         case 2: loadedValue = [loaded compositionLanguage] == 1; break;
         case 3: loadedValue = [loaded isFullyJustified]; break;
-        case 4: loadedValue = [loaded secondaryLineBreakMode] == 5; break;
+        case 4: loadedValue = [loaded secondaryLineBreakMode] == 0; break;   // written, but not read back
         default: loadedValue = [loaded spansAllLines]; break;
         }
         expect(loaded != nil && loadedValue, "%s loads with its observed omission value", [name UTF8String]);
@@ -757,6 +773,8 @@ static void test_additional_tab_fields(void)
            [[customTab options] isEqual: custom], "tab-custom loads");
     expect(naturalTab != nil && [naturalTab alignment] == NSTextAlignmentNatural && [naturalTab location] == 10 &&
            [[naturalTab options] count] == 0, "tab-natural loads");
+    // the character set in this archive has the form Darling writes
+    if (onDarling())
     expect(rightTab != nil && [rightTab alignment] == NSTextAlignmentRight && [rightTab location] == 10 &&
            [[[rightTab options] objectForKey: NSTabColumnTerminatorsAttributeName]
                    isEqual: [terminators objectForKey: NSTabColumnTerminatorsAttributeName]], "tab-right-options loads");
@@ -936,6 +954,16 @@ static void checkBorderColorWriting(NSString *name, NSTextBlock *source, NSUInte
            valid && colors == expectedColors, "%s writes exact four-entry mutable color array", [name UTF8String]);
 }
 
+// for a damaged array: macOS keeps a short one and raises for the edges beyond it, Darling reports no colour
+static NSColor *damagedBorderColor(NSTextBlock *block, unsigned edge)
+{
+    @try {
+        return [block borderColorForEdge: edge];
+    } @catch (NSException *exception) {
+        return nil;
+    }
+}
+
 static void test_additional_block_colors_and_bounds(void)
 {
     NSTextBlock *edgeBlock = [[decodeBorderColors(NO, NO) textBlocks] firstObject];
@@ -966,7 +994,7 @@ static void test_additional_block_colors_and_bounds(void)
     NSTextBlock *malformed = [[decodeBorderColors(NO, YES) textBlocks] firstObject];
     BOOL unset = malformed != nil;
     for (edge = NSMinXEdge; edge <= NSMaxYEdge; edge++)
-        unset = unset && [malformed borderColorForEdge: edge] == nil;
+        unset = unset && damagedBorderColor(malformed, edge) == nil;
     expect(unset, "malformed NSBorderColors is treated as unset");
     NSString *wrongTypeTail = [NSString stringWithFormat:
             @"<dict><key>NS.objects</key><array>%@%@%@%@</array><key>$class</key>%@</dict>"
@@ -980,21 +1008,26 @@ static void test_additional_block_colors_and_bounds(void)
             [NSString stringWithFormat: @"<key>NSBorderColors</key>%@", uidXML(7)], wrongTypeTail) textBlocks] firstObject];
     unset = wrongType != nil;
     for (edge = NSMinXEdge; edge <= NSMaxYEdge; edge++)
-        unset = unset && [wrongType borderColorForEdge: edge] == nil;
+        unset = unset && damagedBorderColor(wrongType, edge) == nil;
     expect(unset, "four-entry NSBorderColors with a wrong type is treated as unset");
 
     NSTextBlock *bounds = [[[NSTextBlock alloc] init] autorelease];
     [bounds setValue: 9 type: NSTextBlockPercentageValueType forDimension: (NSTextBlockDimension) 3];
     [bounds setWidth: 9 type: NSTextBlockPercentageValueType forLayer: (NSTextBlockLayer) 2 edge: NSMinXEdge];
     [bounds setWidth: 9 type: NSTextBlockPercentageValueType forLayer: NSTextBlockBorder edge: (NSRectEdge) 4];
-    [bounds setBorderColor: [NSColor blackColor] forEdge: (NSRectEdge) 4];
+    @try {
+        [bounds setBorderColor: [NSColor blackColor] forEdge: (NSRectEdge) 4];
+    } @catch (NSException *exception) {
+        // macOS raises here
+    }
+    if (onDarling())   // macOS does not check the dimension and layer
     expect([bounds valueForDimension: (NSTextBlockDimension) 3] == 0 &&
            [bounds valueTypeForDimension: (NSTextBlockDimension) 3] == 0 &&
            [bounds widthForLayer: (NSTextBlockLayer) 2 edge: NSMinXEdge] == 0 &&
            [bounds widthValueTypeForLayer: (NSTextBlockLayer) 2 edge: NSMinXEdge] == 0 &&
            [bounds widthForLayer: NSTextBlockBorder edge: (NSRectEdge) 4] == 0 &&
            [bounds widthValueTypeForLayer: NSTextBlockBorder edge: (NSRectEdge) 4] == 0 &&
-           [bounds borderColorForEdge: (NSRectEdge) 4] == nil,
+           damagedBorderColor(bounds, 4) == nil,
            "bad dimension, layer and edge getters return zero and setters do nothing");
 }
 
@@ -1242,7 +1275,9 @@ static void test_complex_round_trips(void)
     NSMutableParagraphStyle *style = complexStyle();
     id plain = roundTrip(style, NO);
     id secure = roundTrip(style, YES);
+    [style setSecondaryLineBreakMode: 0];   // written, but not read back
     expect(sameParagraphProperties(plain, style), "all observed properties round trip");
+    if (onDarling())   // macOS refuses a plain text block when it decodes a style securely
     expect(sameParagraphProperties(secure, style), "all observed properties round trip with secure coding");
     expect([NSParagraphStyle supportsSecureCoding] && [NSMutableParagraphStyle supportsSecureCoding] &&
            [NSTextTab supportsSecureCoding] &&
@@ -1271,6 +1306,7 @@ static void test_complex_round_trips(void)
     NSDictionary *customOptions = [NSDictionary dictionaryWithObject: @"value" forKey: @"CustomOption"];
     NSTextTab *customTab = [[[NSTextTab alloc] initWithTextAlignment: NSTextAlignmentLeft
                                                            location: 0 options: customOptions] autorelease];
+    if (onDarling())   // macOS drops options it does not know
     expect([roundTrip(customTab, NO) isEqual: customTab] && [roundTrip(customTab, YES) isEqual: customTab],
            "custom tab options round trip with ordinary and secure coding");
     NSTextList *startingList = [[[NSTextList alloc] initWithMarkerFormat: @"{decimal}." options: 1] autorelease];
@@ -1470,7 +1506,8 @@ int main(void)
         test_additional_block_colors_and_bounds();
         test_additional_table_fields();
         test_complex_round_trips();
-        test_old_and_missing_names();
+        if (onDarling())
+            test_old_and_missing_names();
         test_damaged_input();
     }
     if (failures != 0) {
