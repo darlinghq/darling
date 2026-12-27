@@ -34,18 +34,37 @@ static const char *const kTail = "/EmailCore.framework/Versions/A/EmailCore";
 static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 / 1.0.0 */
 
 static const char *const kExpectedSyms[] = {
-	"_OBJC_CLASS_$_ECAPOPAuthScheme", "_OBJC_CLASS_$_ECAccount", "_OBJC_CLASS_$_ECAccountFactory", "_OBJC_CLASS_$_ECAccountsObserver",
-	"_OBJC_CLASS_$_ECAngleBracketIDHash", "_OBJC_CLASS_$_ECAppleToken2AuthScheme", "_OBJC_CLASS_$_ECAppleTokenAuthScheme", "_OBJC_CLASS_$_ECAuthScheme",
-	"_OBJC_CLASS_$_ECAuthenticationScheme", "_OBJC_CLASS_$_ECBIMIInfo", "_OBJC_CLASS_$_ECCMSDecoder", "_OBJC_CLASS_$_ECCMSEncoder",
-	"_OBJC_CLASS_$_ECCMSRecipient", "_OBJC_CLASS_$_ECCramMD5AuthScheme", "_OBJC_CLASS_$_ECDKIMCryptoUtil", "_OBJC_CLASS_$_ECDKIMMessageHeader",
-	"_OBJC_CLASS_$_ECDKIMPublicKey", "_OBJC_CLASS_$_ECDKIMServerStatement", "_OBJC_CLASS_$_ECDKIMVerifiableMessage",
-	"_OBJC_CLASS_$_ECDKIMVerificationContext", "_OBJC_CLASS_$_ECDKIMVerifier", "_OBJC_CLASS_$_ECDMARCVerifier", "_OBJC_CLASS_$_ECDNSClient",
-	"_OBJC_CLASS_$_ECDigestMD5AuthScheme", "_OBJC_CLASS_$_ECEmailAddress", "_OBJC_CLASS_$_ECEmailAddressComponents",
-	"_OBJC_CLASS_$_ECEmailAddressFormatter", "_OBJC_CLASS_$_ECEmailAddressLists", "_OBJC_CLASS_$_ECEmailAddressParser",
-	"_OBJC_CLASS_$_ECEmailCoreFramework", "_OBJC_CLASS_$_ECEncodedWordDecoder", "_OBJC_CLASS_$_ECEncodedWordEncoder", "_OBJC_CLASS_$_ECExchangeAccount",
-	"_OBJC_CLASS_$_ECExternalAuthScheme", "_OBJC_CLASS_$_ECFlagChangeMessageAction", "_OBJC_CLASS_$_ECFlagChangeMessageActionResults",
-	"_OBJC_CLASS_$_ECFlagChangeMessageActionResultsBuilder", "_OBJC_CLASS_$_ECFlagChangeUndownloadedMessageAction", "_OBJC_CLASS_$_ECGSSAPIAuthScheme",
-	"_OBJC_CLASS_$_ECGmailLabelChangeReplayer", "_OBJC_CLASS_$_ECHTMLStringAndMIMECharset", "_OBJC_CLASS_$_ECHeaderAuthenticationResultProperty",
+	"_ECAccountCacheKeyEnabled", "_ECAccountCacheKeyParentAccount", "_ECAuthSchemeAPOP", "_ECAuthSchemeAppleToken", "_ECAuthSchemeAppleToken2",
+	"_ECAuthSchemeClearText", "_ECAuthSchemeCramMD5", "_ECAuthSchemeDigestMD5", "_ECAuthSchemeExternal", "_ECAuthSchemeGSSAPI", "_ECAuthSchemeKPop",
+	"_ECAuthSchemeKerberos4", "_ECAuthSchemeNTLM", "_ECAuthSchemeNoAuthentication", "_ECAuthSchemeOAuth2", "_ECAuthenticationErrorDomain",
+	"_ECAuthenticationSchemeAPOP", "_ECAuthenticationSchemeCramMD5", "_ECAuthenticationSchemeDigestMD5", "_ECAuthenticationSchemeGSSAPI",
+	"_ECAuthenticationSchemeKerberos4", "_ECAuthenticationSchemeNTLM", "_ECCMSErrorDomain", "_ECCMSRecipientErrorsKey",
+	"_ECDKIMMessageHeaderParseErrorDomain", "_ECDKIMVerifierErrorDomain", "_ECEmailAddressAttributedStringKey", "_ECGmailLabelDrafts",
+	"_ECGmailLabelImportant", "_ECGmailLabelInbox", "_ECGmailLabelSent", "_ECGmailLabelSpam", "_ECGmailLabelStarred", "_ECGmailLabelTrash",
+	"_ECHeaderAuthenticationResultPropertyTypeBody", "_ECHeaderAuthenticationResultPropertyTypeHeader", "_ECHeaderAuthenticationResultPropertyTypePolicy",
+	"_ECHeaderAuthenticationResultPropertyTypeSMTP", "_ECLocalActionReplayErrorDomain", "_ECMIMEDispositionAttachment", "_ECMIMEDispositionInline",
+	"_ECMIMEParameterAccessType", "_ECMIMEParameterAutoArchive", "_ECMIMEParameterBoundary", "_ECMIMEParameterCharset", "_ECMIMEParameterCreatorCode",
+	"_ECMIMEParameterDelSp", "_ECMIMEParameterExpirationDate", "_ECMIMEParameterFilename", "_ECMIMEParameterFilesize", "_ECMIMEParameterFormat",
+	"_ECMIMEParameterHideExtension", "_ECMIMEParameterICloudImage", "_ECMIMEParameterID", "_ECMIMEParameterImageBytes", "_ECMIMEParameterImageSize",
+	"_ECMIMEParameterMICAlg", "_ECMIMEParameterMethod", "_ECMIMEParameterMimeType", "_ECMIMEParameterName", "_ECMIMEParameterNumber",
+	"_ECMIMEParameterPreserveFidelity", "_ECMIMEParameterProtocol", "_ECMIMEParameterRemoteICloudImage", "_ECMIMEParameterRemoteImage",
+	"_ECMIMEParameterReportType", "_ECMIMEParameterSMIMEType", "_ECMIMEParameterSize", "_ECMIMEParameterStartPart", "_ECMIMEParameterTotal",
+	"_ECMIMEParameterType", "_ECMIMEParameterTypeCode", "_ECMIMEParameterUNIXMode", "_ECMIMEParameterURL", "_ECMIMESubtypeAlternative",
+	"_ECMIMESubtypeAppleDouble", "_ECMIMESubtypeAppleFile", "_ECMIMESubtypeBasic", "_ECMIMESubtypeCalendar", "_ECMIMESubtypeDeliveryStatus",
+	"_ECMIMESubtypeDigest", "_ECMIMESubtypeDirectory", "_ECMIMESubtypeEarthlinkXML", "_ECMIMESubtypeEnriched", "_ECMIMESubtypeExternalBody",
+	"_ECMIMESubtypeFolder", "_ECMIMESubtypeGIF", "_ECMIMESubtypeHTML", "_ECMIMESubtypeJPEG", "_ECMIMESubtypeMPEG", "_OBJC_CLASS_$_ECAPOPAuthScheme",
+	"_OBJC_CLASS_$_ECAccount", "_OBJC_CLASS_$_ECAccountFactory", "_OBJC_CLASS_$_ECAccountsObserver", "_OBJC_CLASS_$_ECAngleBracketIDHash",
+	"_OBJC_CLASS_$_ECAppleToken2AuthScheme", "_OBJC_CLASS_$_ECAppleTokenAuthScheme", "_OBJC_CLASS_$_ECAuthScheme", "_OBJC_CLASS_$_ECAuthenticationScheme",
+	"_OBJC_CLASS_$_ECBIMIInfo", "_OBJC_CLASS_$_ECCMSDecoder", "_OBJC_CLASS_$_ECCMSEncoder", "_OBJC_CLASS_$_ECCMSRecipient",
+	"_OBJC_CLASS_$_ECCramMD5AuthScheme", "_OBJC_CLASS_$_ECDKIMCryptoUtil", "_OBJC_CLASS_$_ECDKIMMessageHeader", "_OBJC_CLASS_$_ECDKIMPublicKey",
+	"_OBJC_CLASS_$_ECDKIMServerStatement", "_OBJC_CLASS_$_ECDKIMVerifiableMessage", "_OBJC_CLASS_$_ECDKIMVerificationContext",
+	"_OBJC_CLASS_$_ECDKIMVerifier", "_OBJC_CLASS_$_ECDMARCVerifier", "_OBJC_CLASS_$_ECDNSClient", "_OBJC_CLASS_$_ECDigestMD5AuthScheme",
+	"_OBJC_CLASS_$_ECEmailAddress", "_OBJC_CLASS_$_ECEmailAddressComponents", "_OBJC_CLASS_$_ECEmailAddressFormatter", "_OBJC_CLASS_$_ECEmailAddressLists",
+	"_OBJC_CLASS_$_ECEmailAddressParser", "_OBJC_CLASS_$_ECEmailCoreFramework", "_OBJC_CLASS_$_ECEncodedWordDecoder", "_OBJC_CLASS_$_ECEncodedWordEncoder",
+	"_OBJC_CLASS_$_ECExchangeAccount", "_OBJC_CLASS_$_ECExternalAuthScheme", "_OBJC_CLASS_$_ECFlagChangeMessageAction",
+	"_OBJC_CLASS_$_ECFlagChangeMessageActionResults", "_OBJC_CLASS_$_ECFlagChangeMessageActionResultsBuilder",
+	"_OBJC_CLASS_$_ECFlagChangeUndownloadedMessageAction", "_OBJC_CLASS_$_ECGSSAPIAuthScheme", "_OBJC_CLASS_$_ECGmailLabelChangeReplayer",
+	"_OBJC_CLASS_$_ECHTMLStringAndMIMECharset", "_OBJC_CLASS_$_ECHeaderAuthenticationResultProperty",
 	"_OBJC_CLASS_$_ECHeaderAuthenticationResultStatement", "_OBJC_CLASS_$_ECHeaderAuthenticationResults", "_OBJC_CLASS_$_ECIDNADecoder",
 	"_OBJC_CLASS_$_ECIDNAEncoder", "_OBJC_CLASS_$_ECIMAPAccount", "_OBJC_CLASS_$_ECIMAPAppendInfo", "_OBJC_CLASS_$_ECIMAPCopyInfo",
 	"_OBJC_CLASS_$_ECIMAPFlagChangeActionReplayer", "_OBJC_CLASS_$_ECIMAPFlagChangeUndownloadedActionReplayer", "_OBJC_CLASS_$_ECLabelChangeMessageAction",
@@ -102,7 +121,37 @@ static const char *const kExpectedSyms[] = {
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
-	
+	{"ECAccountCacheKeyEnabled", "ECAccountCacheKeyEnabled"}, {"ECAccountCacheKeyParentAccount", "ECAccountCacheKeyParentAccount"},
+	{"ECAuthSchemeAPOP", "X-APOP"}, {"ECAuthSchemeAppleToken", "ATOKEN"}, {"ECAuthSchemeAppleToken2", "ATOKEN2"}, {"ECAuthSchemeClearText", ""},
+	{"ECAuthSchemeCramMD5", "CRAM-MD5"}, {"ECAuthSchemeDigestMD5", "DIGEST-MD5"}, {"ECAuthSchemeExternal", "EXTERNAL"}, {"ECAuthSchemeGSSAPI", "GSSAPI"},
+	{"ECAuthSchemeKPop", "X-KPOP"}, {"ECAuthSchemeKerberos4", "KERBEROS_V4"}, {"ECAuthSchemeNTLM", "NTLM"}, {"ECAuthSchemeNoAuthentication", "X-NONE"},
+	{"ECAuthSchemeOAuth2", "XOAUTH2"}, {"ECAuthenticationErrorDomain", "ECAuthenticationErrorDomain"}, {"ECAuthenticationSchemeAPOP", "X-APOP"},
+	{"ECAuthenticationSchemeCramMD5", "CRAM-MD5"}, {"ECAuthenticationSchemeDigestMD5", "DIGEST-MD5"}, {"ECAuthenticationSchemeGSSAPI", "GSSAPI"},
+	{"ECAuthenticationSchemeKerberos4", "KERBEROS_V4"}, {"ECAuthenticationSchemeNTLM", "NTLM"}, {"ECCMSErrorDomain", "ECCMSErrorDomain"},
+	{"ECCMSRecipientErrorsKey", "ECCMS_Recipient"}, {"ECDKIMMessageHeaderParseErrorDomain", "ECDKIMMessageHeaderParseError"},
+	{"ECDKIMVerifierErrorDomain", "ECDKIMVerifier"}, {"ECEmailAddressAttributedStringKey", "ECEmailAddressAttributedStringKey"},
+	{"ECGmailLabelDrafts", "\\Drafts"}, {"ECGmailLabelImportant", "\\Important"}, {"ECGmailLabelInbox", "\\Inbox"}, {"ECGmailLabelSent", "\\Sent"},
+	{"ECGmailLabelSpam", "\\Spam"}, {"ECGmailLabelStarred", "\\Starred"}, {"ECGmailLabelTrash", "\\Trash"},
+	{"ECHeaderAuthenticationResultPropertyTypeBody", "body"}, {"ECHeaderAuthenticationResultPropertyTypeHeader", "header"},
+	{"ECHeaderAuthenticationResultPropertyTypePolicy", "policy"}, {"ECHeaderAuthenticationResultPropertyTypeSMTP", "smtp"},
+	{"ECLocalActionReplayErrorDomain", "ECLocalActionReplayErrorDomain"}, {"ECMIMEDispositionAttachment", "attachment"},
+	{"ECMIMEDispositionInline", "inline"}, {"ECMIMEParameterAccessType", "access-type"}, {"ECMIMEParameterAutoArchive", "x-mac-auto-archive"},
+	{"ECMIMEParameterBoundary", "boundary"}, {"ECMIMEParameterCharset", "charset"}, {"ECMIMEParameterCreatorCode", "x-mac-creator"},
+	{"ECMIMEParameterDelSp", "delsp"}, {"ECMIMEParameterExpirationDate", "expiration-date"}, {"ECMIMEParameterFilename", "filename"},
+	{"ECMIMEParameterFilesize", "filesize"}, {"ECMIMEParameterFormat", "format"}, {"ECMIMEParameterHideExtension", "x-mac-hide-extension"},
+	{"ECMIMEParameterICloudImage", "x-icloud-image"}, {"ECMIMEParameterID", "id"}, {"ECMIMEParameterImageBytes", "image-bytes"},
+	{"ECMIMEParameterImageSize", "image-size"}, {"ECMIMEParameterMICAlg", "micalg"}, {"ECMIMEParameterMethod", "method"},
+	{"ECMIMEParameterMimeType", "mimeType"}, {"ECMIMEParameterName", "name"}, {"ECMIMEParameterNumber", "number"},
+	{"ECMIMEParameterPreserveFidelity", "x-mac-preserve-fidelity"}, {"ECMIMEParameterProtocol", "protocol"},
+	{"ECMIMEParameterRemoteICloudImage", "remote-icloud-image"}, {"ECMIMEParameterRemoteImage", "remote-image"},
+	{"ECMIMEParameterReportType", "report-type"}, {"ECMIMEParameterSMIMEType", "smime-type"}, {"ECMIMEParameterSize", "size"},
+	{"ECMIMEParameterStartPart", "start"}, {"ECMIMEParameterTotal", "total"}, {"ECMIMEParameterType", "type"}, {"ECMIMEParameterTypeCode", "x-mac-type"},
+	{"ECMIMEParameterUNIXMode", "x-unix-mode"}, {"ECMIMEParameterURL", "url"}, {"ECMIMESubtypeAlternative", "alternative"},
+	{"ECMIMESubtypeAppleDouble", "appledouble"}, {"ECMIMESubtypeAppleFile", "applefile"}, {"ECMIMESubtypeBasic", "basic"},
+	{"ECMIMESubtypeCalendar", "calendar"}, {"ECMIMESubtypeDeliveryStatus", "delivery-status"}, {"ECMIMESubtypeDigest", "digest"},
+	{"ECMIMESubtypeDirectory", "directory"}, {"ECMIMESubtypeEarthlinkXML", "earthlink-xml"}, {"ECMIMESubtypeEnriched", "enriched"},
+	{"ECMIMESubtypeExternalBody", "external-body"}, {"ECMIMESubtypeFolder", "vnd.apple.folder"}, {"ECMIMESubtypeGIF", "gif"},
+	{"ECMIMESubtypeHTML", "html"}, {"ECMIMESubtypeJPEG", "jpeg"}, {"ECMIMESubtypeMPEG", "mpeg"},
 };
 
 enum {
@@ -432,10 +481,12 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
-		for (int i = 0; i < kClassCount; ++i) {
-			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) { fprintf(stderr, "FAIL class table\n"); ++f; continue; }
-			f += check_class(h, hdr, kExpectedSyms[i] + 14);
+		int classes = 0;
+		for (int i = 0; i < kExpectedCount; ++i) {
+			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;
+			f += check_class(h, hdr, kExpectedSyms[i] + 14); ++classes;
 		}
+		if (classes != kClassCount) { fprintf(stderr, "FAIL class table\n"); ++f; }
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL emailcore_test: %d\n", f); return 1; }
 		printf("PASS: emailcore_test\n");
