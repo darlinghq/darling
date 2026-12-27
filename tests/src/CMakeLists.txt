@@ -2291,6 +2291,7 @@ if (TARGET IconFoundation)
 endif()
 darling_guest_test(videotoolbox_decoder_extension_props LIBRARIES VideoToolbox CoreFoundation)
 darling_guest_test(file_manager_unicode LIBRARIES CoreServices CoreFoundation)
+darling_guest_test(fs_move_copy_options LIBRARIES CoreServices CoreFoundation)
 # Both architectures move files of the same names to the one Trash of the prefix.
 foreach (arch IN ITEMS x86_64 i386)
 	if (TEST file_manager_unicode_${arch})
