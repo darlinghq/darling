@@ -13,6 +13,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 			src/AirQuality.swift
 			src/Conditions.swift
 			src/Forecasts.swift
+			src/WeatherService.swift
 		MODULES
 			CoreLocation
 			Foundation
