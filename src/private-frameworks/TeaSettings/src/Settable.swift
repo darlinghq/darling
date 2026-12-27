@@ -34,7 +34,7 @@ extension Bool: Settable {
 extension Int: Settable, RangeType {
 	public func toData() -> Any { self }
 	public static func convert(from data: Any) -> Int? {
-		(data as? NSNumber)?.integerValue ?? (data as? NSString)?.integerValue
+		(data as? NSNumber)?.intValue ?? (data as? NSString)?.integerValue
 	}
 	public static var dataType: DataType { .value }
 }
@@ -42,7 +42,7 @@ extension Int: Settable, RangeType {
 extension Int64: Settable, RangeType {
 	public func toData() -> Any { self }
 	public static func convert(from data: Any) -> Int64? {
-		(data as? NSNumber)?.longLongValue ?? (data as? NSString)?.longLongValue
+		(data as? NSNumber)?.int64Value ?? (data as? NSString)?.longLongValue
 	}
 	public static var dataType: DataType { .value }
 }
