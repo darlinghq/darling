@@ -210,6 +210,7 @@
   "pfw-AccessibilitySharedUISupport": {"dirs": ["src/private-frameworks/AccessibilitySharedUISupport"], "deps": []},
   "pfw-AccessibilitySupport": {"dirs": ["src/private-frameworks/AccessibilitySupport"], "deps": []},
   "pfw-AccountsUI": {"dirs": ["src/private-frameworks/AccountsUI"], "deps": ["gui-cluster"]},
+  "pfw-AccountsUISettings": {"dirs": ["src/private-frameworks/AccountsUISettings"], "deps": []},
   "pfw-AcousticMaterials": {"dirs": ["src/private-frameworks/AcousticMaterials"], "deps": []},
   "pfw-ActionKit": {"dirs": ["src/private-frameworks/ActionKit"], "deps": []},
   "pfw-ActionKitUI": {"dirs": ["src/private-frameworks/ActionKitUI"], "deps": []},
