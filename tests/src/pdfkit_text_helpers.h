@@ -1,4 +1,4 @@
-// Shared by the pdfkit_text and pdfkit_selection tests: checks and PDF files built from their objects.
+// Shared by the pdfkit tests of text, selections and searching: checks and PDF files built from their objects.
 #import <Foundation/Foundation.h>
 #import <PDFKit/PDFKit.h>
 #include <stdio.h>
@@ -68,3 +68,21 @@ static inline PDFPage *textPage(NSString *content)
         [NSArray arrayWithObject:font(@"/Encoding /WinAnsiEncoding")]);
 }
 
+
+// A document with a page for each content stream; entries go into every page.
+static inline PDFDocument *documentOf(Class class, NSArray *contents, NSString *entries)
+{
+    NSMutableString *kids = [NSMutableString string];
+    NSMutableArray *objects = [NSMutableArray arrayWithObjects:@"<< /Type /Catalog /Pages 2 0 R >>", @"",
+        font(@"/Encoding /WinAnsiEncoding"), nil];
+    for (NSString *content in contents) {
+        NSUInteger number = [objects count] + 1;
+        [kids appendFormat:@"%lu 0 R ", (unsigned long)number];
+        [objects addObject:[NSString stringWithFormat:@"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            @"/Resources << /Font << /F1 3 0 R >> >> /Contents %lu 0 R %@ >>", (unsigned long)number + 1, entries]];
+        [objects addObject:stream(@"", content)];
+    }
+    [objects replaceObjectAtIndex:1 withObject:[NSString stringWithFormat:@"<< /Type /Pages /Kids [%@] /Count %lu >>",
+        kids, (unsigned long)[contents count]]];
+    return [[[class alloc] initWithData:fileWithObjects(objects)] autorelease];
+}
