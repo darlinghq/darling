@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: MIT
+# Modifies Zagrios/FEX at ea5cd565957966dd12e8404cd955861b459e332f (MIT).
+# Translates i386 INT 0x81 (CD 81) to SyscallOp(false) in 32-bit mode while leaving 64-bit mode unchanged (#GP).
+
+--- a/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp
++++ b/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp
+@@ -5069,13 +5069,14 @@
+ 
+     if (CTX->HostFeatures.ProcessFeatures.HostType == FEXCore::HostFeatures::HostTypeEnum::Linux) {
+       constexpr uint8_t SYSCALL_LITERAL = 0x80;
+-      if (Literal == SYSCALL_LITERAL) {
++      constexpr uint8_t MACH_TRAP_LITERAL = 0x81;
++      if (Literal == SYSCALL_LITERAL || (!Is64BitMode && Literal == MACH_TRAP_LITERAL)) {
+         if (Is64BitMode) [[unlikely]] {
+           LogMan::Msg::EFmt("[Unsupported] Trying to execute 32-bit syscall from a 64-bit process.");
+           UnhandledOp(Op);
+           return;
+         }
+-        // Syscall on linux
++        // Syscall on linux (or i386 Darwin Mach trap 0x81)
+         SyscallOp(Op, false);
+         return;
+       }
