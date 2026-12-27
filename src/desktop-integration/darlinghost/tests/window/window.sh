@@ -99,17 +99,21 @@ for s in "${SECTIONS[@]}"; do
 	uint8_t *px'
 		;;
 	evq)
-		section evq evq_test 33
+		section evq evq_test 40
 		mut evq_test dh_evq.h "a drag of another button does not join" 'return l->type == e->type && l->code == e->code;' 'return l->type == e->type;'
 		mut evq_test dh_evq.h "two moves with nothing waiting stay two" 'if (!q->blocked || q->count == 0 ||' 'if (q->count == 0 ||'
 		mut evq_test dh_evq.h "keys and button downs never join" '(e->type != DH_EV_MOUSE_MOVE && e->type != DH_EV_MOUSE_DRAG)) return 0;' '0) return 0;'
 		mut evq_test dh_evq.h "4096 events are accepted" 'if (q->count >= DHQ_MAX) return' 'if (q->count >= DHQ_MAX - 1) return'
 		mut evq_test dh_evq.h "the 4097th reports overflow" 'if (q->count >= DHQ_MAX) return' 'if (q->count > DHQ_MAX) return'
 		mut evq_test dh_evq.h "a RESIZE changes the clamping only for later events" '	dhq_clamp(&e, &q->told);
-' '' 'if (!push(ctx, &q->ev[q->head]))' 'if (dhq_clamp(&q->ev[q->head], &q->told), !push(ctx, &q->ev[q->head]))'
-		mut evq_test dh_evq.h "the present-done is the newest count" 'q->done_count = count;' 'if (!q->done_pending) q->done_count = count;'
-		mut evq_test dh_evq.h "it is delivered once" 'if (push(ctx, &e)) { q->done_pending = 0; n++; }' 'if (push(ctx, &e)) { n++; }'
-		mut evq_test dh_evq.h "a refused flush keeps the present-done pending" 'if (push(ctx, &e)) { q->done_pending = 0; n++; }' 'q->done_pending = 0; if (push(ctx, &e)) { n++; }'
+	if (dhq_joins' '	if (dhq_joins' 'r = push(ctx, &q->ev[q->head]);' 'dhq_clamp(&q->ev[q->head], &q->told); r = push(ctx, &q->ev[q->head]);'
+		mut evq_test dh_evq.h "one report per window" 'q->done[i].x != x) i++;' '0) i++;'
+		mut evq_test dh_evq.h "they are delivered once" '		q->n_done--; n++;' '		n++;'
+		mut evq_test dh_evq.h "a push that returns -1 is reported" 'if (r <= 0) { q->blocked = 1; return r < 0 ? r : n; }' 'if (r <= 0) { q->blocked = 1; return n; }'
+		mut evq_test dh_evq.h "with no events, a report refused as invalid" 'if (r <= 0) return r < 0 ? r : n;' 'if (r == 0) return n;'
+		mut evq_test dh_evq.h "a RESIZE pushed like any event" 'if (e.type == DH_EV_RESIZE) return dhq_resize(' 'if (0) return dhq_resize('
+		mut evq_test dh_evq.h "a move that joins a waiting move is clamped too" '{ q->ev[(q->head + q->count - 1) % DHQ_MAX] = e; return DHQ_OK; }' '{ q->ev[(q->head + q->count - 1) % DHQ_MAX] = *ev; return DHQ_OK; }'
+		mut evq_test dh_evq.h "the report table holds DHQ_DONE_MAX windows" 'if (i >= DHQ_DONE_MAX) return DHQ_OVERFLOW;' 'if (i > DHQ_DONE_MAX) return DHQ_OVERFLOW;'
 		mut evq_test dh_evq.h "a FRAME updates the told size" 'q->told.w = dhq_clampd(w, q->max_w); q->told.h = dhq_clampd(h, q->max_h); }' '(void)q; (void)w; (void)h; }'
 		mut evq_test dh_evq.h "the same size and scale again is no event" 'if (g.w == q->told.w &&' 'if (0 && g.w == q->told.w &&'
 		mut evq_test dh_evq.h "a RESIZE above the maximum is clamped" 'dhq_geom g = { dhq_clampd(w, q->max_w), dhq_clampd(h, q->max_h), scale_pct };' 'dhq_geom g = { w, h, scale_pct };'
