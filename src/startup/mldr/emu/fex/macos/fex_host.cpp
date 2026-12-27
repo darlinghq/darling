@@ -32,6 +32,7 @@
 #include <mach/clock.h>
 #include <mach/mach.h>
 #include <mach/mach_time.h>
+#include <pthread.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/random.h>
@@ -1462,6 +1463,29 @@ bool is_mixed_page(uint64_t addr) {
   return gmem_host_prot(addr, &u, &inter) == 0 && u != inter;
 }
 
+// The fault last retried, per thread. A second one with no gmem change between would repeat forever: a shared file
+// mapping truncated under its pages faults like a protection fault.
+struct Retry {
+  uint64_t pc, addr, changes;
+};
+pthread_key_t g_retry_key;
+
+// The next page counts too where an access can reach into it. Read before the checks: a change still in progress is then
+// one the checks wait for, so an unchanged count means the protection they saw is the one the retry ran under.
+uint64_t changes_near(uint64_t addr) {
+  const bool spill = (addr & (kHostPage - 1)) >= kHostPage - 32;
+  return gmem_changes(addr) + (spill ? gmem_changes(addr + kHostPage) : 0);
+}
+
+bool retry_once(uint64_t pc, uint64_t addr, uint64_t changes) {
+  auto* r = static_cast<Retry*>(pthread_getspecific(g_retry_key));
+  if (!r) return false;
+  const Retry now {pc, addr, changes};
+  if (r->pc == now.pc && r->addr == now.addr && r->changes == now.changes) return false;
+  *r = now;
+  return true;
+}
+
 // An atomic or ordered access across 16 bytes: FEX does it under its split-lock mutex, with the pages held raised.
 bool misaligned_access(void* uc, uint64_t pc, uint64_t addr) {
   unsigned sz = 0, access = 0;
@@ -1474,6 +1498,29 @@ bool misaligned_access(void* uc, uint64_t pc, uint64_t addr) {
   if (span) gmem_unpin(addr, sz);
   if (skip) ha_fault_set_pc(uc, pc + *skip);
   return skip.has_value();
+}
+
+// A protection fault on a guest page: emulate while the host page is mixed, retry once it no longer is (another thread
+// changed it between the fault and here). False means the guest really may not do this.
+bool page_access(ucontext_t* ctx, uint64_t pc, uint64_t addr, uint64_t base) {
+  const uint64_t changes = changes_near(addr);
+  bool mixed = is_mixed_page(addr);
+  if (!mixed && (addr & (kHostPage - 1)) >= kHostPage - 32 && addr - base + kHostPage < g_win_size)
+    mixed = is_mixed_page(addr + kHostPage);
+  if (mixed) {
+    const uint32_t insn = *reinterpret_cast<const uint32_t*>(pc);
+    const EmuResult res = emu_mixed_access(insn, &ctx->uc_mcontext->__ss, &ctx->uc_mcontext->__ns);
+    if (res == EmuResult::kEmulated) return true;
+    if (res == EmuResult::kDenied) return false;
+    if (is_mixed_page(addr)) {
+      put("fex_host: unsupported arm64 insn ");
+      puthex(insn);
+      put(" on mixed 4K page\n");
+      return false;
+    }
+  }
+  const unsigned access = ha_fault_is_write(ctx) ? GMEM_PROT_WRITE : GMEM_PROT_READ;
+  return gmem_check(addr, 1, access) == 0 && retry_once(pc, addr, changes);
 }
 
 // A host fault while running translated code, or a runaway guest (SIGALRM): fatal, exit 70.
@@ -1494,19 +1541,7 @@ void on_signal(int sig, siginfo_t* si, void* uc) {
     if (ha_fault_status(ctx) == HA_FAULT_ALIGN) {
       if (misaligned_access(ctx, pc, addr)) return;
     } else if (g_macho && addr >= base && addr - base < g_win_size) {
-      bool mixed = is_mixed_page(addr);
-      if (!mixed && (addr & (kHostPage - 1)) >= kHostPage - 32 && addr - base + kHostPage < g_win_size)
-        mixed = is_mixed_page(addr + kHostPage);
-      if (mixed) {
-        const uint32_t insn = *reinterpret_cast<const uint32_t*>(pc);
-        const EmuResult res = emu_mixed_access(insn, &ctx->uc_mcontext->__ss, &ctx->uc_mcontext->__ns);
-        if (res == EmuResult::kEmulated) return;
-        if (res == EmuResult::kNotDecoded) {
-          put("fex_host: unsupported arm64 insn ");
-          puthex(insn);
-          put(" on mixed 4K page\n");
-        }
-      }
+      if (page_access(ctx, pc, addr, base)) return;
     }
   }
   if (sig == SIGILL) {
@@ -2163,6 +2198,9 @@ int main(int argc, char** argv) {
     frame->State.gregs[FEXCore::X86State::REG_RCX] = g_start.apple;
   }
   g_ctx->SetFlagsFromCompactedEFLAGS(g_thread, 0x202);
+
+  static Retry retry {};
+  if (pthread_key_create(&g_retry_key, nullptr) || pthread_setspecific(g_retry_key, &retry)) die("no per-thread key");
 
   // Host fault handlers on an alternate stack (the guest runs on the main thread's stack via the JIT).
   static uint8_t altstack[1 << 16];

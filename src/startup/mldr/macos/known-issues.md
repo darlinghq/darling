@@ -1,8 +1,11 @@
 # Known issues: FEX x86 harness (`emu/fex/macos/fex_host.cpp`)
 
-- 4K-over-16K page protection enforcement (`gmem_set_strict(1)`, `fex_mem_emu.h`, `GuardedCodeViews`, `CanReadGuestCode`, `GuestMemAccess`) is now wired for Mach-O `x86_64` and `i386` guests (`tests/mldr/macos/x86guest/prot4k_run.sh`). Flat non-Mach-O test images still bypass `gmem`, split-lock cross-thread atomicity stays single-threaded, and x86_64 `GuestBase` address masking / sandboxing remains open (`PROVENANCE.md`).
-- Misaligned locked operations that split a cache line use FEX's dual CAS (`StrictInProcessSplitLocks` is not set), which is not
-  atomic across threads. See PROVENANCE.md. The harness runs a single guest thread, so nothing observes it.
+- 4K-over-16K page protection enforcement (`gmem_set_strict(1)`, `fex_mem_emu.h`, `GuardedCodeViews`, `CanReadGuestCode`, `GuestMemAccess`) is now wired for Mach-O `x86_64` and `i386` guests (`tests/mldr/macos/x86guest/prot4k_run.sh`). Flat non-Mach-O test images still bypass `gmem`, the harness still runs one guest thread, and x86_64 `GuestBase` address masking / sandboxing remains open (`PROVENANCE.md`).
+- While one thread holds a mixed page raised, a forbidden access by another thread to a neighbouring 4K page succeeds. A
+  `mprotect` that closes a page while a host call holds it pinned is not deferred. A change inside a short user-mode copy
+  makes that copy fault (exit 70). A blocked `read` returns EFAULT if the whole host page closes, and succeeds into the
+  closed 4K page if a neighbour keeps the host page open.
+- `fldt` and `fstpt` on a mixed page exit 70 (insn 0x4d404002 is not emulated).
 - x86_64 and i386: a block on a page the guest can write is verified against its bytes at every entry (`NeedsCodeValidation`), so
   a store or read() into it is seen (`stale G`, `stale H`). Translated code still goes stale when the page is not writable through
   its own mapping: `stale_known MODE FILE`, built like `stale.c` and run by no suite, gives 11 where macOS gives 12 for `S` (a

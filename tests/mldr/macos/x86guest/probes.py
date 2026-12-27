@@ -68,8 +68,6 @@ M = _nums() + [
  ("harness: misaligned JIT access resumes past the retry", "host", "ha_fault_set_pc(uc, pc + *skip);", "ha_fault_set_pc(uc, pc + 4);"),
  ("harness: misaligned handler reads GPRs from x1", "host", "pc, ha_fault_gprs(uc));", "pc, ha_fault_gprs(uc) + 1);"),
  ("harness: misaligned handler takes every fault", "host", "if (ha_fault_status(ctx) == HA_FAULT_ALIGN) {", "if (true) {"),
- ("harness: misaligned handler also for faults outside JIT code", "host", "if ((sig == SIGSEGV || sig == SIGBUS) && g_ctx && g_ctx->IsAddressInCodeBuffer(g_thread, pc)) {", "if (sig == SIGSEGV || sig == SIGBUS) {"),
- ("harness: faults inside the emulation stay blocked", "host", " | SA_NODEFER", ""),
  ("harness: error does not set CF", "host", "set_carry(r.err != 0);", "set_carry(false);"),
  ("harness: errno not returned in rax", "host", "= r.err ? static_cast<uint64_t>(r.err) : r.ret;", "= r.err ? 0 : r.ret;"),
  ("harness: 4th argument from rcx, not r10", "host", "s.gregs[FEXCore::X86State::REG_R10]", "s.gregs[FEXCore::X86State::REG_RCX]"),

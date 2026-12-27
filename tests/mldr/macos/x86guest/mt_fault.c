@@ -2,6 +2,9 @@
 /* x86_64 guest for the fault paths of fex_host that threads make reachable. Run by tests/mldr/macos/mt_run.sh. */
 extern void *mmap(void *addr, unsigned long len, int prot, int flags, int fd, long off);
 extern int mprotect(void *addr, unsigned long len, int prot);
+extern int open(const char *path, int flags, ...);
+extern int ftruncate(int fd, long len);
+extern int gettimeofday(void *tv, void *tz);
 extern void exit(int code);
 
 #define K4 0x1000ul
@@ -53,6 +56,20 @@ static void split(unsigned char *p) {
 	if (pair[0] != 7 || pair[1] != 8) exit(17);
 }
 
+#define CHURN_ROUNDS 20000u
+
+/* plain stores, locked increments and vector stores while the host flips or remaps the neighbouring 4K page */
+static void churn(unsigned char *p, int kind) {
+	volatile unsigned *w = (volatile unsigned *)p;
+	for (unsigned i = 1; i <= CHURN_ROUNDS; i++) {
+		if (kind == 0) *w = i;
+		else if (kind == 1) __asm__ volatile("lock incl (%0)" : : "r"(p) : "memory", "cc");
+		else __asm__ volatile("movd %1, %%xmm0\n\tmovdqu %%xmm0, (%0)" : : "r"(p), "r"(i) : "xmm0", "memory");
+		if (*w != i) exit(11);
+	}
+	exit(0);
+}
+
 int main(int argc, char **argv) {
 	const char *mode = argc > 1 ? argv[1] : "";
 	if (streq(mode, "split")) {
@@ -63,6 +80,30 @@ int main(int argc, char **argv) {
 	}
 	if (streq(mode, "split_none") || streq(mode, "split_ro")) { /* the second half is on the closed page */
 		lock_add32(mixed(streq(mode, "split_ro")) + K4 - 2, 1);
+		exit(41);
+	}
+	if (streq(mode, "unmix")) {
+		unsigned char *p = mixed(0);
+		/* a vector store is a plain one in the JIT: an ordered store would be backpatched and hide a wrong decision */
+		__asm__ volatile("pcmpeqd %%xmm0, %%xmm0\n\tmovdqu %%xmm0, (%0)" : : "r"(p + 32) : "xmm0", "memory");
+		exit(*(volatile unsigned *)(p + 32) == ~0u ? 0 : 11);
+	}
+	if (streq(mode, "churn_store") || streq(mode, "churn_inc") || streq(mode, "churn_vec"))
+		churn(mixed(0), streq(mode, "churn_store") ? 0 : streq(mode, "churn_inc") ? 1 : 2);
+	if (streq(mode, "hostwrite")) { /* the harness copy under test writes this page from host code without a pin */
+		gettimeofday(mixed(0), 0);
+		exit(0);
+	}
+	if (streq(mode, "trunc_store") || streq(mode, "trunc_load") || streq(mode, "trunc_split")) { /* a shared mapping past the new end of its file */
+		int fd = open("mt_trunc.bin", 0x602 /* O_RDWR | O_CREAT | O_TRUNC */, 0600);
+		if (fd < 0 || ftruncate(fd, 2 * HP) != 0) exit(4);
+		volatile unsigned char *p = (volatile unsigned char *)mmap(0, 2 * HP, 3, 1 /* MAP_SHARED */, fd, 0);
+		if ((long)p == -1) exit(5);
+		p[HP] = 1;
+		if (ftruncate(fd, HP) != 0) exit(6);
+		if (streq(mode, "trunc_store")) p[HP + 8] = 2;
+		else if (streq(mode, "trunc_load")) (void)p[HP + 8];
+		else lock_add32((unsigned char *)p + HP + 14, 1); /* the fault comes from inside the split-lock handler */
 		exit(41);
 	}
 	return 9;

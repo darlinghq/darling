@@ -92,7 +92,7 @@ The host's own facts live in `host/`, one header per seam, each selecting on `__
 | `ha_jit.h` | instruction-cache maintenance for written code | `gmem.c` |
 | `ha_abi.h` | the jump into a guest entry point | `dyld-port/launch.c` |
 | `ha_cpu.h` | CPU name (`HA_CPU_NAME`), spinlock pause, thread identity | `ppc_host.c`, `gmem.c` |
-| `ha_fault.h` | what a fault context says (status, pc, registers); arm64 only | `fex_mt_test.cpp` |
+| `ha_fault.h` | what a fault context says (status, pc, registers); arm64 only | `fex_host.cpp`, `fex_mt_test.cpp` |
 | `ha_emu.h` | the guest arch that runs natively (`HA_EMU_NATIVE_GUEST`); the engine matrix stays prose (plan 9.2) | `macho_map.c` (host row) |
 
 `ha_time.h` and `ha_tsd.h` do not exist yet: every timebase and TSD reader on this base is arm64 guest code (`libsystem`, `rt`), which is a guest fact and stays out of the seams. The first host-side reader adds the header.
