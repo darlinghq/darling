@@ -22,6 +22,7 @@
 
 #include <HIServices/AXError.h>
 #include <HIServices/AXUIElement.h>
+#include <HIServices/AXValue.h>
 #include <HIServices/AXAttributeConstants.h>
 #include <HIServices/AXNotificationConstants.h>
 #include <HIServices/AXTextAttributedString.h>
