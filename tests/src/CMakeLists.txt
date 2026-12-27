@@ -2113,6 +2113,16 @@ foreach (name IN ITEMS nsxpc-custom-transport nsstring-resolve-symlinks-cache fi
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
 endforeach()
+# libsystem_kernel: the last byte of accessx_np()'s table
+foreach (arch IN ITEMS x86_64 i386 arm64)
+	if ("${arch}" IN_LIST DARLING_ARCHS)
+		add_darling_executable(accessx_last_byte_${arch} ARCHS ${arch} SOURCES "${CMAKE_SOURCE_DIR}/src/external/xnu/darling/tests/accessx-last-byte.c")
+		target_link_libraries(accessx_last_byte_${arch} system)
+		add_test(NAME accessx_last_byte_${arch} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:accessx_last_byte_${arch}>)
+		set_tests_properties(accessx_last_byte_${arch} PROPERTIES TIMEOUT 120)
+	endif()
+endforeach()
+
 # libsystem_kernel: mach_vm_purgable_control()
 foreach (arch IN ITEMS x86_64 i386 arm64)
 	if ("${arch}" IN_LIST DARLING_ARCHS)
