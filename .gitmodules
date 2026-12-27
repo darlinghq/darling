@@ -578,3 +578,9 @@
 	path = src/external/skcms
 	url = ../darling-skcms.git
 	branch = darling-v0.13.0
+[submodule "src/external/swift-protobuf"]
+	path = src/external/swift-protobuf
+	url = https://github.com/apple/swift-protobuf.git
+[submodule "src/external/swift-collections"]
+	path = src/external/swift-collections
+	url = https://github.com/apple/swift-collections.git

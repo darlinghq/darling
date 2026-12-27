@@ -58,7 +58,9 @@ final class ValueStorage<Value>: @unchecked Sendable {
             let old = stored
             stored = newValue
             lock.unlock()
-            // Released only now: a deinitializer that it runs may read the value again.
+            // Released only now: a deinitializer that it runs may read the value again. Our own choice: on macOS 26.7.3
+            // such a read of a parameter aborts (exclusive access, as the old value goes away while the parameter is
+            // being modified), so an application that works there does not do it.
             withExtendedLifetime(old) {}
         }
     }
@@ -161,13 +163,13 @@ extension IntentParameter {
 
     /// The error with which an intent asks for a value and to be performed again.
     public func needsValueError(_ dialog: IntentDialog? = nil) -> AppIntentError {
-        AppIntentError(kind: .restartPerform, dialog: dialog ?? requestValueDialog)
+        AppIntentError(kind: .needsValue, dialog: dialog ?? requestValueDialog)
     }
 
     /// The error with which an intent asks which value is meant and to be performed again.
     public func needsDisambiguationError(among itemsToDisambiguate: [Value.ValueType], dialog: IntentDialog? = nil)
         -> AppIntentError {
-        AppIntentError(kind: .restartPerform, dialog: dialog ?? requestDisambiguationDialog)
+        AppIntentError(kind: .needsDisambiguation, dialog: dialog ?? requestDisambiguationDialog)
     }
 }
 

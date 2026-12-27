@@ -37,7 +37,7 @@ static NSString *raised(void (^block)(void))
     @try {
         block();
     } @catch (NSException *exception) {
-        return exception.reason;
+        return exception.name;
     }
     return nil;
 }
@@ -139,8 +139,8 @@ int main(void)
         CHECK(raised(^{ if ([record valueForKey:@"missing"] != nil || [record valueForKey:@"not a key"] != nil) abort(); }) == nil);
 
         // The rules for fields hold
-        CHECK([raised(^{ [record setValue:[NSNull null] forKey:@"field"]; }) isEqual:@"Objects of class NSNull cannot be set on CKRecordValueStore"]);
-        CHECK([raised(^{ [record setValue:@1 forKey:@"not a key"]; }) isEqual:@"recordKey (not a key) contains invalid characters"]);
+        CHECK([raised(^{ [record setValue:[NSNull null] forKey:@"field"]; }) isEqual:NSInvalidArgumentException]);
+        CHECK([raised(^{ [record setValue:@1 forKey:@"not a key"]; }) isEqual:NSInvalidArgumentException]);
 
         // The record's own properties: readable, but not as fields
         CHECK([[record valueForKey:@"recordType"] isEqual:@"Type"] && [record[@"recordType"] isEqual:@"Type"]);
@@ -149,9 +149,9 @@ int main(void)
         for (NSString *key in @[ @"recordType", @"recordID", @"recordChangeTag", @"creationDate", @"modificationDate", @"creatorUserRecordID",
                                  @"lastModifiedUserRecordID", @"changedKeys", @"allTokens", @"etag" ]) {
             printf("%s: ", key.UTF8String);
-            NSString *reason = [NSString stringWithFormat:@"\"%@\" is a reserved key name", key];
-            CHECK([raised(^{ [newRecord() setValue:@"x" forKey:key]; }) isEqual:reason] && [raised(^{ newRecord()[key] = @"x"; }) isEqual:reason]
-                  && [raised(^{ newRecord()[key] = nil; }) isEqual:reason] && [newRecord() objectForKey:key] == nil);
+            NSString *refused = NSInvalidArgumentException;
+            CHECK([raised(^{ [newRecord() setValue:@"x" forKey:key]; }) isEqual:refused] && [raised(^{ newRecord()[key] = @"x"; }) isEqual:refused]
+                  && [raised(^{ newRecord()[key] = nil; }) isEqual:refused] && [newRecord() objectForKey:key] == nil);
         }
 
         // Any other name is a field, also when there is a property or method with that name

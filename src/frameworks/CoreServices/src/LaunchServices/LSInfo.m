@@ -157,8 +157,9 @@ LSFindApplicationForInfo(
 
 		if (inCreator != kLSUnknownCreator)
 			query = [query stringByAppendingFormat:@" and creator = '%@'", fourcc(inCreator)];
+		// Bundle identifiers are compared without regard to case
 		if (inBundleID != NULL)
-			query = [query stringByAppendingFormat:@" and bundle_id = '%@'", escape((NSString*) inBundleID)];
+			query = [query stringByAppendingFormat:@" and bundle_id = '%@' COLLATE NOCASE", escape((NSString*) inBundleID)];
 		if (inName != NULL)
 			query = [query stringByAppendingFormat:@" and path like '%%%@'", escape((NSString*) inName)];
 		
@@ -203,7 +204,7 @@ CFArrayRef LSCopyApplicationURLsForBundleIdentifier(CFStringRef inBundleIdentifi
 	}
 
 	LS_IN_DATABASE(dq, db) {
-		FMResultSet* rs = [db executeQuery:@"select path from bundle where package_type='APPL' and bundle_id = ?", inBundleIdentifier];
+		FMResultSet* rs = [db executeQuery:@"select path from bundle where package_type='APPL' and bundle_id = ? COLLATE NOCASE", inBundleIdentifier];
 
 		NSMutableArray* mut = [[NSMutableArray alloc] init];
 		while ([rs next])
