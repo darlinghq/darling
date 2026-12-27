@@ -38,6 +38,8 @@ IMAGEIO_EXTERN const CFStringRef kCGImageDestinationEncodeToISOGainmap;
 IMAGEIO_EXTERN const CFStringRef kCGImageDestinationMergeMetadata;
 IMAGEIO_EXTERN const CFStringRef kCGImageDestinationMetadata;
 IMAGEIO_EXTERN const CFStringRef kCGImageMetadataShouldExcludeGPS;
+IMAGEIO_EXTERN const CFStringRef kCGImageCopyFileSetOrientation;
+IMAGEIO_EXTERN const CFStringRef kCGImageDestinationICCProfile;
 
 IMAGEIO_EXTERN CFTypeID CGImageDestinationGetTypeID(void);
 

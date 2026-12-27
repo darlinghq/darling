@@ -88,6 +88,10 @@ const CFStringRef kCGImageSourceDecodeRequest = CFSTR("kCGImageSourceDecodeReque
 const CFStringRef kCGImageSourceDecodeRequestOptions = CFSTR("kCGImageSourceDecodeRequestOptions");
 const CFStringRef kCGImageSourceDecodeToHDR = CFSTR("kCGImageSourceDecodeToHDR");
 const CFStringRef kCGImageSourceDecodeToSDR = CFSTR("kCGImageSourceDecodeToSDR");
+const CFStringRef kCGImageSourceAddJPEGQualityInformation = CFSTR("kCGImageSourceAddJPEGQualityInformation");
+const CFStringRef kCGImageSourcePreferredThreadCount = CFSTR("kCGImageSourcePreferredThreadCount");
+const CFStringRef kCGImageSourceRawReconstructionDefaults = CFSTR("kCGImageSourceRawReconstructionDefaults");
+const CFStringRef kCGImageSourceShouldExtendRaw = CFSTR("kCGImageSourceShouldExtendRaw");
 
 @interface _O2ImageSource : O2ImageSource
 @end

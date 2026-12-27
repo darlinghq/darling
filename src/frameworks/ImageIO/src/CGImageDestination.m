@@ -71,6 +71,11 @@ const CFStringRef kCGImageDestinationMergeMetadata = CFSTR("kCGImageDestinationM
 const CFStringRef kCGImageDestinationMetadata = CFSTR("kCGImageDestinationMetadata");
 const CFStringRef kCGImageMetadataShouldExcludeGPS = CFSTR("kCGImageMetadataShouldExcludeGPS");
 
+// Imported by Preview; read on macOS 26 the same way, and not acted on either.
+// Test: tests/src/imageio_property_names.c
+const CFStringRef kCGImageCopyFileSetOrientation = CFSTR("kCGImageCopyFileSetOrientation");
+const CFStringRef kCGImageDestinationICCProfile = CFSTR("kCGImageDestinationICCProfile");
+
 // The limit the properties hold under kCGImageDestinationImageMaxPixelSize: a number of at least 1 (truncated) and below
 // 2^31, else 0 (no limit).
 static size_t maxPixelSizeLimit(CFDictionaryRef properties) {
