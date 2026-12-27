@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Darling Developers
+//
+// Guest test for StocksCore, StocksAnalytics and StocksPersonalization. The frameworks have no public
+// documentation, so this checks what Darling decided.
+#if !STOCKS_TEST
+#error("build with -D STOCKS_TEST and the module paths of the three frameworks")
+#endif
+
+import AppAnalytics
+import AppIntents
+import Combine
+import Foundation
+import StocksAnalytics
+import StocksCore
+import StocksPersonalization
+import TeaSettings
+
+var failures = 0
+
+func expect(_ condition: Bool, _ what: String) {
+	if !condition {
+		print("FAIL \(what)")
+		failures += 1
+	}
+}
+
+struct Client: Updatable {}
+
+final class Observer: WatchlistManagerObserver {
+	var changes = 0
+
+	func watchlistManager(_ manager: any WatchlistManagerType, observedChanges: WatchlistDiff, in watchlist: Watchlist) {
+		changes += 1
+	}
+}
+
+struct Manager: WatchlistManagerType {
+	func addObserver(_ observer: any WatchlistManagerObserver) {
+		observer.watchlistManagerWatchlistsDidChange(self)
+	}
+}
+
+let client = Client()
+
+// A stored value wins over the default, and a reset removes it.
+let freeze = Settings.MarketData.freezeQuotes
+client.reset(setting: freeze)
+expect(!client.setting(freeze), "freezeQuotes default")
+client.save(setting: freeze, value: true)
+expect(client.setting(Settings.MarketData.freezeQuotes), "freezeQuotes stored")
+client.reset(setting: freeze)
+
+let environment = Settings.News.appleNewsEnvironment
+client.reset(setting: environment)
+expect(client.setting(environment) == NewsEnvironment.production, "environment default")
+expect(client.setting(Settings.Widget.entryInterval) == 900, "entry interval")
+expect(!Settings.AppConfiguration.enableSegmentationOverrides.isEnabled, "segmentation overrides")
+expect(client.setting(Settings.Analytics2.Debugging.disableAnalytics), "analytics disabled")
+expect(client.setting(Settings.Analytics2.Instrumentation.ads) == .disabled, "no ad instrumentation")
+expect(!client.setting(Settings.UserEventHistory.verboseLoggingEnabled), "event history logging")
+
+expect(Account.storefrontID.isEmpty, "no storefront")
+expect(Caches.Charts.location != Caches.Shared.location, "cache directories differ")
+var isDirectory: ObjCBool = false
+expect(FileManager.default.fileExists(atPath: AppGroup.stocks.containerURL.path, isDirectory: &isDirectory)
+	&& isDirectory.boolValue, "group container")
+
+// The watchlist never changes, and the default observer method does nothing.
+let observer = Observer()
+let manager = Manager()
+manager.addObserver(observer)
+var received = 0
+let subscription = manager.activeWatchlistChanges.sink { _ in received += 1 }
+expect(received == 0 && observer.changes == 0, "no watchlist changes")
+subscription.cancel()
+
+var ran = false
+backgroundTask(withName: "test", timeout: 1) { done in
+	ran = true
+	done()
+}
+expect(ran, "background task ran at once")
+
+do {
+	let size = try AdSizeData(width: 3, height: 4).toDict(timestampGranularity: .hour)
+	expect(size["width"] as? Int == 3 && size["height"] as? Int == 4, "ad size")
+	let end = try ViewEndData(endReason: .forceQuit).toDict(timestampGranularity: .hour)
+	expect(end["endReason"] as? String == "forceQuit", "end reason")
+} catch {
+	expect(false, "data events encode: \(error)")
+}
+_ = AppSessionResignEvent()
+
+// An intent that runs fails.
+let done = DispatchSemaphore(value: 0)
+var threw = false
+Task.detached {
+	do {
+		_ = try await OpenSymbolIntent().perform()
+	} catch {
+		threw = true
+	}
+	done.signal()
+}
+expect(done.wait(timeout: .now() + 10) == .success && threw, "intent fails")
+
+if failures == 0 {
+	print("PASS stocks_swift")
+}
+exit(failures == 0 ? 0 : 1)

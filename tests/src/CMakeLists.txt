@@ -3588,3 +3588,26 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftTeaSettings AND "x86_64" IN_LIST DARLI
 		COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:teasettings_swift_x86_64>)
 	set_tests_properties(teasettings_swift_x86_64 PROPERTIES TIMEOUT 120)
 endif()
+
+# What Darling decided for StocksCore, StocksAnalytics and StocksPersonalization
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftStocksCore AND TARGET StocksAnalytics AND TARGET swiftStocksPersonalization
+	AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(stocks_swift_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/stocks_swift.swift"
+		MODULES Foundation Combine AppIntents AppAnalytics TeaSettings StocksCore StocksPersonalization
+		SUBDIR_MODULES iOSSupport/StocksAnalytics iOSSupport/UIKit iOSSupport/_AppIntents_UIKit
+		FLAGS -D STOCKS_TEST -F "${DARLING_SWIFT_SDK}/System/iOSSupport/System/Library/Frameworks"
+			-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap -disable-cross-import-overlays)
+	add_darling_executable(stocks_swift_x86_64 ARCHS x86_64 SOURCES ${stocks_swift_test_OBJECT})
+	set_target_properties(stocks_swift_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET stocks_swift_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+	add_dependencies(stocks_swift_x86_64 swiftStocksCore StocksAnalytics swiftStocksPersonalization)
+	target_link_libraries(stocks_swift_x86_64 swiftStocksCore StocksAnalytics swiftStocksPersonalization swiftTeaSettings
+		swiftAppAnalytics swiftAppIntents swiftCombine Foundation objc "${swift_dir}/libswiftCore.dylib" swiftFoundation)
+	add_test(NAME stocks_swift_x86_64
+		COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:stocks_swift_x86_64>)
+	set_tests_properties(stocks_swift_x86_64 PROPERTIES TIMEOUT 120)
+endif()
