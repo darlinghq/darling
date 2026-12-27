@@ -13,12 +13,14 @@ add_framework(GeoServices
 	VERSION "A"
 
 	SOURCES
+		src/GEOClasses.m
 		src/GEOFunctions.m
 
 	DEPENDENCIES
 		system
 		objc
 		Foundation
+		ProtocolBuffer
 )
 
 target_compile_options(GeoServices PRIVATE -fvisibility=hidden -fno-objc-arc)
