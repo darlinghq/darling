@@ -319,6 +319,160 @@ static void configurations(MKMapView *map)
     CHECK(((MKStandardMapConfiguration *)map.preferredConfiguration).showsTraffic);
 }
 
+#if PLACES_VIEWS
+static MKMapView *mapWithSize(CGFloat width, CGFloat height) { return [[[MKMapView alloc] initWithFrame:CGRectMake(0, 0, width, height)] autorelease]; }
+
+static BOOL raises(MKMapView *map, MKCoordinateRegion r)
+{
+    @try { map.region = r; } @catch (NSException *exception) { return [[exception name] isEqual:NSInvalidArgumentException]; }
+    return NO;
+}
+
+static void sizes(void)
+{
+    // At most half of the world from side to side, and a camera no farther away than the world is wide.
+    MKMapView *wide = mapWithSize(1400, 300), *high = mapWithSize(300, 1200);
+    wide.visibleMapRect = high.visibleMapRect = MKMapRectWorld;
+    NEAR(wide.visibleMapRect.size.width, 134217728, 1000);
+    NEAR(high.visibleMapRect.size.height, 143854127, 1000);
+    CHECK(!raises(wide, wide.region));
+    MKMapView *map = mapWithSize(400, 300);
+    CHECK(!raises(map, region(0, 0, 179, 10)) && raises(map, region(0, 0, 181, 10)) && !raises(map, region(0, 0, 10, 359)) && raises(map, region(0, 0, 10, 361)));
+
+    // Another height keeps the scale, but not beyond the limits.
+    map.region = region(10, 20, 2, 2);
+    [map setFrameSize:NSMakeSize(400, 600)];
+    [map layoutSubtreeIfNeeded];
+    REGION(map.region, 10, 20, 3.9994, 2.70794);
+    [map setFrameSize:NSMakeSize(400, 300)];
+    [map layoutSubtreeIfNeeded];
+    map.cameraZoomRange = [[[MKMapCameraZoomRange alloc] initWithMinCenterCoordinateDistance:MKMapCameraZoomDefault maxCenterCoordinateDistance:20000] autorelease];
+    [map setFrameSize:NSMakeSize(400, 600)];
+    [map layoutSubtreeIfNeeded];
+    NEAR(map.camera.centerCoordinateDistance, 20000, 20);
+    map.cameraZoomRange = nil;
+
+    // Without a height, the map waits.
+    [map setFrameSize:NSMakeSize(400, 0)];
+    [map layoutSubtreeIfNeeded];
+    map.region = region(30, 40, 2, 2);
+    [map setFrameSize:NSMakeSize(400, 300)];
+    [map layoutSubtreeIfNeeded];
+    REGION(map.region, 30, 40, 2, 3.0793);
+
+    // Annotations get their views when the map gets a size.
+    MKMapView *later = mapWithSize(0, 0);
+    MKPointAnnotation *place = point(10, 20);
+    later.region = region(10, 20, 2, 2);
+    [later addAnnotation:place];
+    runFor(0.2);
+    CHECK([later viewForAnnotation:place] == nil);
+    [later setFrameSize:NSMakeSize(400, 300)];
+    [later layoutSubtreeIfNeeded];
+    runFor(0.5);
+    CHECK([later viewForAnnotation:place] != nil);
+}
+
+static void antimeridian(void)
+{
+    MKMapView *map = mapWithSize(400, 300);
+    MKPointAnnotation *across = point(0, -179);
+    map.region = region(0, 179, 4, 4);
+    [map addAnnotation:across];
+    runFor(0.5);
+    CHECK([map viewForAnnotation:across] != nil && [[map annotationsInMapRect:map.visibleMapRect] containsObject:across]);
+    NEAR([map convertCoordinate:across.coordinate toPointToView:map].x, 350, 1);
+    CGRect rect = [map convertRegion:region(0, 180, 2, 2) toRectToView:map];
+    CHECK(fabs(CGRectGetMinX(rect) - 200) < 1 && fabs(CGRectGetMinY(rect) - 75) < 1 && fabs(CGRectGetWidth(rect) - 150) < 1);
+}
+
+// The delegate changes the map while it is told about a change.
+static void changesInDelegate(void)
+{
+    MKMapView *map = mapWithSize(400, 300);
+    Delegate *delegate = [[[Delegate alloc] init] autorelease];
+    MKPointAnnotation *a = point(10, 20), *b = point(10.2, 20), *c = point(9.8, 20), *far = point(50, 100);
+    map.delegate = delegate;
+    map.region = region(10, 20, 2, 2);
+    [map addAnnotations:@[a, b, c, far]];
+    runFor(0.4);
+    CHECK([map viewForAnnotation:far] == nil);
+
+    [map selectAnnotation:a animated:NO];
+    delegate.onDeselect = ^(MKMapView *m) { [m removeAnnotation:a]; };
+    [map removeAnnotation:a];
+    CHECK([map.annotations count] == 3 && [map.selectedAnnotations count] == 0);
+
+    [map selectAnnotation:b animated:NO];
+    delegate.onDeselect = ^(MKMapView *m) { [m selectAnnotation:c animated:NO]; };
+    [map selectAnnotation:far animated:NO];
+    CHECK([map.selectedAnnotations isEqual:@[far]]);
+    // An annotation that is selected gets a view, wherever it is.
+    runFor(0.5);
+    CHECK([map viewForAnnotation:far] != nil && [map viewForAnnotation:far].selected);
+    map.delegate = nil;
+}
+
+static int freedMaps;
+@interface CountedMap : MKMapView
+@end
+@implementation CountedMap
+- (void)dealloc
+{
+    freedMaps++;
+    [super dealloc];
+}
+@end
+
+// A view that anchors its bottom, whenever it gets a frame.
+@interface BottomView : MKAnnotationView
+@end
+@implementation BottomView
+- (void)setFrame:(CGRect)frame
+{
+    [super setFrame:frame];
+    self.centerOffset = CGPointMake(0, -frame.size.height / 2);
+}
+@end
+
+static void turned(void)
+{
+    MKMapView *map = mapWithSize(400, 300);
+    map.camera = [MKMapCamera cameraLookingAtCenterCoordinate:at(10, 20) fromDistance:400000 pitch:0 heading:90];
+    // East is up.
+    CGPoint east = [map convertCoordinate:at(10, 20.5) toPointToView:map];
+    CHECK(fabs(east.x - 200) < 1 && east.y < 100);
+    NEAR([map convertPoint:east toCoordinateFromView:map].longitude, 20.5, 1e-3);
+
+    [map registerClass:[BottomView class] forAnnotationViewWithReuseIdentifier:MKMapViewDefaultAnnotationViewReuseIdentifier];
+    MKPointAnnotation *place = point(10, 20);
+    [map addAnnotation:place];
+    runFor(0.3);
+    MKAnnotationView *view = [map viewForAnnotation:place];
+    CHECK([view isKindOfClass:[BottomView class]]);
+    view.frame = CGRectMake(0, 0, 20, 10);
+    map.centerCoordinate = at(10.01, 20);
+    map.centerCoordinate = at(10, 20);
+    NEAR(CGRectGetMaxY(view.frame), 150, 1.5);
+}
+
+static void releasedMap(void)
+{
+    MKPointAnnotation *place = [point(10, 20) retain];
+    @autoreleasepool {
+        MKMapView *map = [[CountedMap alloc] initWithFrame:CGRectMake(0, 0, 400, 300)];
+        [map addAnnotation:place];
+        [map selectAnnotation:place animated:NO];
+        runFor(0.3);
+        [map release];
+    }
+    runFor(0.3);
+    CHECK(freedMaps == 1);
+    place.coordinate = at(11, 21);
+    [place release];
+}
+#endif
+
 int main(void)
 {
     @autoreleasepool {
@@ -332,6 +486,13 @@ int main(void)
         annotations(map, delegate);
         overlays(map);
         configurations(map);
+#if PLACES_VIEWS
+        sizes();
+        antimeridian();
+        changesInDelegate();
+        turned();
+        releasedMap();
+#endif
 
         // A region that is set before the view has a size is used once it has one.
         MKMapView *later = [[[MKMapView alloc] initWithFrame:CGRectZero] autorelease];
