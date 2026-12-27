@@ -34,6 +34,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <fcntl.h>
 #include <errno.h>
 #include <limits.h>
+#include <linux/futex.h>
 
 #include "dthreads.h"
 #include "../loader.h"
@@ -99,9 +100,18 @@ struct arg_struct
 	uintptr_t stack_addr;
 	bool is_workqueue;
 	sigset_t sigmask; // the mask the new thread takes once it can handle signals
+	int started; // futex: the new thread is done with this structure (its creator waits for that)
 };
 
 static void* darling_thread_entry(void* p);
+
+// Lets the creator go on; `args` is on its stack and must not be used afterwards.
+static void darling_thread_started(struct arg_struct* args)
+{
+	__atomic_store_n(&args->started, 1, __ATOMIC_RELEASE);
+	// a wake of an address that has been reused meanwhile is a spurious wake-up, which futex waiters expect
+	syscall(SYS_futex, &args->started, FUTEX_WAKE_PRIVATE, 1);
+}
 
 #ifndef PTHREAD_STACK_MIN
 #	define PTHREAD_STACK_MIN 16384
@@ -259,9 +269,9 @@ static void* darling_thread_create(unsigned long stack_size, unsigned long pth_o
 		return NULL;
 	}
 
-	// the new thread clears args.pth (release) once it has copied the arguments
-	while (__atomic_load_n(&args.pth, __ATOMIC_ACQUIRE) != NULL)
-		sched_yield();
+	// the new thread sets args.started (release) once it is done with the arguments
+	while (!__atomic_load_n(&args.started, __ATOMIC_ACQUIRE))
+		syscall(SYS_futex, &args.started, FUTEX_WAIT_PRIVATE, 0, NULL);
 
 #if DARLING_EMU_GUEST_ARM64
 	if (args.arm64_start_error) {
@@ -355,7 +365,7 @@ static void* darling_thread_entry(void* p)
 			dserver_rpc_explicit_checkout(t_server_socket, -1, false);
 			__mldr_close_rpc_socket(t_server_socket);
 			in_args->arm64_start_error = EFAULT;
-			__atomic_store_n(&in_args->pth, NULL, __ATOMIC_RELEASE);
+			darling_thread_started(in_args);
 			return NULL;
 		}
 	} else
@@ -385,7 +395,7 @@ static void* darling_thread_entry(void* p)
 #endif
 		pthread_sigmask(SIG_SETMASK, &args.sigmask, NULL);
 
-	__atomic_store_n(&in_args->pth, NULL, __ATOMIC_RELEASE);
+	darling_thread_started(in_args);
 
 	if (setjmp(t_jmpbuf))
 	{

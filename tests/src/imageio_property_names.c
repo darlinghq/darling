@@ -1,3 +1,4 @@
+// CFLAGS: -framework ImageIO -framework CoreFoundation
 // Copyright (C) 2026 Lubos Dolezel
 //
 // ImageIO property, auxiliary data and destination option names: the strings
@@ -101,6 +102,12 @@ int main(void) {
     CHECK_NAME(kCGImageSourceDecodeRequestOptions, "kCGImageSourceDecodeRequestOptions");
     CHECK_NAME(kCGImageSourceDecodeToHDR, "kCGImageSourceDecodeToHDR");
     CHECK_NAME(kCGImageSourceDecodeToSDR, "kCGImageSourceDecodeToSDR");
+    CHECK_NAME(kCGImageCopyFileSetOrientation, "kCGImageCopyFileSetOrientation");
+    CHECK_NAME(kCGImageDestinationICCProfile, "kCGImageDestinationICCProfile");
+    CHECK_NAME(kCGImageSourceAddJPEGQualityInformation, "kCGImageSourceAddJPEGQualityInformation");
+    CHECK_NAME(kCGImageSourcePreferredThreadCount, "kCGImageSourcePreferredThreadCount");
+    CHECK_NAME(kCGImageSourceRawReconstructionDefaults, "kCGImageSourceRawReconstructionDefaults");
+    CHECK_NAME(kCGImageSourceShouldExtendRaw, "kCGImageSourceShouldExtendRaw");
     if (failures == 0)
         printf("PASS: ImageIO names\n");
     return failures ? 1 : 0;

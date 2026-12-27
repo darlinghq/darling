@@ -21,6 +21,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSParagraphStyle.h>
 #import <AppKit/NSTextContainer.h>
 #import <AppKit/NSTypesetter.h>
+#import "NSLayoutManager-Private.h"
 
 @class NSRangeArray;
 
@@ -73,6 +74,7 @@ static inline CGFloat NSLineBaselineOffsetForFont(NSFont *font) {
     CGFloat _fontAscender;
     CGFloat _fontDefaultLineHeight;
     NSPoint (*_positionOfGlyph)(NSFont *, SEL, NSGlyph, NSGlyph, BOOL *);
+    _UIFKerning _kerning;
     NSTextAlignment _alignment;
     NSLineBreakMode _lineBreakMode;
     CGFloat _whitespaceAdvancement;
@@ -84,6 +86,8 @@ static inline CGFloat NSLineBaselineOffsetForFont(NSFont *font) {
     NSRect _wordWrapScanRect;
     NSRect _fullLineRect;
     CGFloat _maxAscender;
+    CGFloat _maxDescender;
+    CGFloat _lineHeight; // as the paragraph style wants it; the container can have less room
 
     NSRange _wordWrapRange;
     CGFloat _wordWrapWidth;

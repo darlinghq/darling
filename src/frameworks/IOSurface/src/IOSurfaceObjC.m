@@ -2471,6 +2471,13 @@ void _IOSurfaceGPUDidWriteMemory(IOSurfaceRef buffer)
 	atomic_fetch_add(&data->shared->seed, 1);
 }
 
+bool _IOSurfaceHasPendingGPUWrite(IOSurfaceRef buffer)
+{
+	if (!buffer)
+		return false;
+	return gpuContentsPending(((ImplData*) ((IOSurface*) buffer)->_impl)->shared);
+}
+
 uint64_t _IOSurfaceGetMemoryVersion(IOSurfaceRef buffer)
 {
 	if (!buffer)

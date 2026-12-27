@@ -202,6 +202,20 @@ The original file headers and Apache License 2.0 with Runtime Library Exception 
   `MachPort.swift`. The source checkout retains its original notices and the build installs
   `LICENSE.txt` under `share/licenses/darling-swift-system`.
 
+## swift-protobuf, swift-collections and swift-async-algorithms, `src/external` (submodules)
+
+- Source: <https://github.com/apple/swift-protobuf>, tag `1.33.3`, commit
+  `c169a5744230951031770e27e475ff6eefe51f9d`; <https://github.com/apple/swift-collections>, tag `1.3.0`, commit
+  `7b847a3b7008b2dc2f47ca3110d8c782fb2e5c7e`; <https://github.com/apple/swift-async-algorithms>, tag `1.0.4`, commit
+  `042e1c4d9d19748c9c228f8d4ebc97bb1e339b0b`.
+- Copyright (c) Apple Inc. and the authors of each project. Apache License 2.0 with Runtime Library Exception
+  (`LICENSE.txt` in each).
+- Built as the private frameworks `InternalSwiftProtobuf`, `CollectionsInternal` and `AsyncAlgorithmsInternal` by
+  darling-swift. The build changes copies of some sources, as the `PROVENANCE.md` of each overlay says. The source
+  checkouts retain their original notices and the build installs each `LICENSE.txt` under
+  `share/licenses/darling-swift-protobuf`, `share/licenses/darling-swift-collections` and
+  `share/licenses/darling-swift-async-algorithms`.
+
 ## SwiftUI sources, `src/external/OpenSwiftUI` and its companions (submodules)
 
 Not part of this repository's own files; listed here because `SwiftUI.framework` is built from them
@@ -328,3 +342,11 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
   (`d6f1f6a172d9e588438db9f986fd5cfad7b30f644374080a8a9d4d91e344586f`) and `LICENSE.txt`, all unmodified.
 - Licence: SIL Open Font License 1.1 (`src/fonts/inter/LICENSE.txt`, installed next to the fonts).
 - Use: installed to `/usr/share/darling/fonts/Inter`, where Onyx2D opens it as the system font.
+
+## HarfBuzz, `src/external/harfbuzz` (submodule)
+
+- Source: <https://github.com/harfbuzz/harfbuzz>, release 15.2.0, through the <https://github.com/darlinghq/darling-harfbuzz>
+  fork, whose `darling` branch adds only the build files in `darling/`.
+- Licence: the "Old MIT" licence (`src/external/harfbuzz/COPYING`); individual files carry their copyright notices.
+- Use: built as a static library with hidden symbols, to be linked into CoreText for text shaping.
+  The tests run the shaping cases and fonts in `test/shape/data/in-house`, which are not installed.

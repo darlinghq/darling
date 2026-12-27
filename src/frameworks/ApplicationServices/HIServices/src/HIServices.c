@@ -24,6 +24,7 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <LaunchServices/LaunchServicesPriv.h>
 #include <CoreGraphics/CoreGraphicsPrivate.h>
+#include <CoreGraphics/CGEvent.h>
 
 const CFStringRef kAXUIElementCopyHierarchyArrayAttributesKey = CFSTR("AXCHAA");
 const CFStringRef kAXUIElementCopyHierarchyMaxArrayCountKey = CFSTR("AXCHMAC");
@@ -67,24 +68,25 @@ Boolean GetApplicationIsDaemon(void)
     return g_isDaemon;
 }
 
-// The accessibility client functions are stubs: there is no accessibility server, so no element or
-// observer can be created. The public ones that return an AXError return a documented error.
+// These accessibility client functions are stubs: there is no accessibility server, so no observer can
+// be created. The public ones that return an AXError return a documented error.
 void* AXAPIEnabled(void)
 {
     if (verbose) puts("STUB: AXAPIEnabled called");
     return NULL;
 }
 
-void* AXIsProcessTrusted(void)
+// The accessibility right is what lets a program post input to others. There is no right to grant here, so
+// the answer is whether posting works (CGPreflightPostEventAccess), and there is nothing to prompt for.
+Boolean AXIsProcessTrusted(void)
 {
-    if (verbose) puts("STUB: AXIsProcessTrusted called");
-    return NULL;
+    return CGPreflightPostEventAccess();
 }
 
-void* AXIsProcessTrustedWithOptions(void)
+Boolean AXIsProcessTrustedWithOptions(CFDictionaryRef options)
 {
-    if (verbose) puts("STUB: AXIsProcessTrustedWithOptions called");
-    return NULL;
+    (void) options;
+    return CGPreflightPostEventAccess();
 }
 
 AXError AXMakeProcessTrusted(void)
@@ -153,106 +155,10 @@ void* AXTextMarkerRangeCreateWithBytes(void)
     return NULL;
 }
 
-AXError AXUIElementCopyActionDescription(void)
-{
-    if (verbose) puts("STUB: AXUIElementCopyActionDescription called");
-    return kAXErrorNotImplemented;
-}
-
-AXError AXUIElementCopyActionNames(void)
-{
-    if (verbose) puts("STUB: AXUIElementCopyActionNames called");
-    return kAXErrorNotImplemented;
-}
-
-AXError AXUIElementCopyAttributeNames(void)
-{
-    if (verbose) puts("STUB: AXUIElementCopyAttributeNames called");
-    return kAXErrorNotImplemented;
-}
-
-AXError AXUIElementCopyAttributeValue(void)
-{
-    if (verbose) puts("STUB: AXUIElementCopyAttributeValue called");
-    return kAXErrorNotImplemented;
-}
-
-AXError AXUIElementCopyAttributeValues(void)
-{
-    if (verbose) puts("STUB: AXUIElementCopyAttributeValues called");
-    return kAXErrorNotImplemented;
-}
-
-AXError AXUIElementCopyElementAtPosition(void)
-{
-    if (verbose) puts("STUB: AXUIElementCopyElementAtPosition called");
-    return kAXErrorNotImplemented;
-}
-
 void* AXUIElementCopyHierarchy(void)
 {
     if (verbose) puts("STUB: AXUIElementCopyHierarchy called");
     return NULL;
-}
-
-AXError AXUIElementCopyMultipleAttributeValues(void)
-{
-    if (verbose) puts("STUB: AXUIElementCopyMultipleAttributeValues called");
-    return kAXErrorNotImplemented;
-}
-
-AXError AXUIElementCopyParameterizedAttributeNames(void)
-{
-    if (verbose) puts("STUB: AXUIElementCopyParameterizedAttributeNames called");
-    return kAXErrorNotImplemented;
-}
-
-AXError AXUIElementCopyParameterizedAttributeValue(void)
-{
-    if (verbose) puts("STUB: AXUIElementCopyParameterizedAttributeValue called");
-    return kAXErrorNotImplemented;
-}
-
-void* AXUIElementCreateApplication(void)
-{
-    if (verbose) puts("STUB: AXUIElementCreateApplication called");
-    return NULL;
-}
-
-void* AXUIElementCreateSystemWide(void)
-{
-    if (verbose) puts("STUB: AXUIElementCreateSystemWide called");
-    return NULL;
-}
-
-AXError AXUIElementGetAttributeValueCount(void)
-{
-    if (verbose) puts("STUB: AXUIElementGetAttributeValueCount called");
-    return kAXErrorNotImplemented;
-}
-
-AXError AXUIElementGetPid(void)
-{
-    if (verbose) puts("STUB: AXUIElementGetPid called");
-    return kAXErrorInvalidUIElement;
-}
-
-void* AXUIElementGetTypeID(void)
-{
-    if (verbose) puts("STUB: AXUIElementGetTypeID called");
-    return NULL;
-}
-
-AXError AXUIElementIsAttributeSettable(void)
-{
-    if (verbose) puts("STUB: AXUIElementIsAttributeSettable called");
-    return kAXErrorNotImplemented;
-}
-
-AXError AXUIElementPerformAction(void)
-{
-    if (verbose) puts("STUB: AXUIElementPerformAction called");
-    return kAXErrorNotImplemented;
 }
 
 AXError AXUIElementPostKeyboardEvent(void)
@@ -261,45 +167,9 @@ AXError AXUIElementPostKeyboardEvent(void)
     return kAXErrorNotImplemented;
 }
 
-AXError AXUIElementSetAttributeValue(void)
-{
-    if (verbose) puts("STUB: AXUIElementSetAttributeValue called");
-    return kAXErrorNotImplemented;
-}
-
-AXError AXUIElementSetMessagingTimeout(void)
-{
-    if (verbose) puts("STUB: AXUIElementSetMessagingTimeout called");
-    return kAXErrorInvalidUIElement;
-}
-
 void* AXUnserializeCFType(void)
 {
     if (verbose) puts("STUB: AXUnserializeCFType called");
-    return NULL;
-}
-
-void* AXValueCreate(void)
-{
-    if (verbose) puts("STUB: AXValueCreate called");
-    return NULL;
-}
-
-void* AXValueGetType(void)
-{
-    if (verbose) puts("STUB: AXValueGetType called");
-    return NULL;
-}
-
-void* AXValueGetTypeID(void)
-{
-    if (verbose) puts("STUB: AXValueGetTypeID called");
-    return NULL;
-}
-
-void* AXValueGetValue(void)
-{
-    if (verbose) puts("STUB: AXValueGetValue called");
     return NULL;
 }
 
@@ -2211,10 +2081,10 @@ void* _AXUIElementGetIsProcessSuspended(void)
     return NULL;
 }
 
-void* _AXUIElementGetWindow(void)
+AXError _AXUIElementGetWindow(void)
 {
     if (verbose) puts("STUB: _AXUIElementGetWindow called");
-    return NULL;
+    return kAXErrorNotImplemented;
 }
 
 void* _AXUIElementNotifyProcessSuspendStatus(void)

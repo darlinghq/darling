@@ -96,7 +96,7 @@ bool AudioHardwareStreamPAOutput::renderBlock()
 	output.mSampleTime = double(m_frames);
 
 	// Call the client for more data
-	OSStatus status = m_callback(m_hw->id(), &now, nullptr, nullptr, abl, &output, m_clientData);
+	OSStatus status = m_callback(m_hw->id(), &now, &m_noBuffers, &m_noTime, abl, &output, m_clientData);
 
 	if (!m_running)
 	{
