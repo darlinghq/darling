@@ -5,4 +5,4 @@
 #import <darling-stub-class.h>
 
 // The methods that VoiceOver Utility calls are not known.
-DARLING_STUB_CLASS_INIT(CBDeviceCollectionView, NSViewController)
+DARLING_STUB_CLASS_OF(CBDeviceCollectionView, NSViewController)

@@ -5,4 +5,4 @@
 #import <darling-stub-class.h>
 
 // The methods that Freeform calls are not known.
-DARLING_STUB_CLASS_INIT(CSCloudSharing, NSObject)
+DARLING_STUB_CLASS(CSCloudSharing)

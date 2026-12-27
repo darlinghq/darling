@@ -5,4 +5,4 @@
 #import <darling-stub-class.h>
 
 // The methods that Music calls are not known.
-DARLING_STUB_CLASS_INIT(BTAudioSession, NSObject)
+DARLING_STUB_CLASS(BTAudioSession)

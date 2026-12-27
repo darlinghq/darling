@@ -5,4 +5,4 @@
 #import <darling-stub-class.h>
 
 // The methods that App Store calls are not known.
-DARLING_STUB_CLASS_INIT(FAProfilePictureStore, NSObject)
+DARLING_STUB_CLASS(FAProfilePictureStore)

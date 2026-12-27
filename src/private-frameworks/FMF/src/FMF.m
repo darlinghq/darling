@@ -5,4 +5,4 @@
 #import <darling-stub-class.h>
 
 // The methods that FindMy calls are not known.
-DARLING_STUB_CLASS_INIT(FMFFence, NSObject)
+DARLING_STUB_CLASS(FMFFence)

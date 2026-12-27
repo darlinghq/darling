@@ -6,6 +6,6 @@ They were looked up with `dlopen`, `dlsym` and the public Objective-C runtime on
 | Fact | Status |
 |---|---|
 | Superclasses of the classes | measured |
-| Methods of the classes | unknown, stubs: an unknown message is logged and answered with nil, NO or 0, an unknown initializer with the object |
+| Methods of the classes | unknown, stubs: an unknown message is logged and answered with nil, NO or 0 |
 | Other names of the framework | missing |
 | Dylib versions `1.0.0`, 64-bit only | guess |

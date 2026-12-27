@@ -5,5 +5,5 @@
 #import <darling-stub-class.h>
 
 // The methods that Weather calls are not known.
-DARLING_STUB_CLASS_INIT(BTMItem, NSObject)
-DARLING_STUB_CLASS_INIT(BTMManager, NSObject)
+DARLING_STUB_CLASS(BTMItem)
+DARLING_STUB_CLASS(BTMManager)

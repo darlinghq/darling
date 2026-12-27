@@ -71,8 +71,9 @@ int main(int argc, char **argv)
 				&& strcmp(class_getName(class_getSuperclass(cls)), n->expected) == 0;
 			if (ok && !namesOnly) {
 				SEL unknown = sel_registerName("darlingUnknownMessage");
-				id object = ((id (*)(id, SEL, id))objc_msgSend)([cls alloc], sel_registerName("initWithDarling:"), nil);
-				ok = object && object_getClass(object) == cls
+				id object = [[cls alloc] init];
+				ok = object
+					&& !((id (*)(id, SEL, id))objc_msgSend)([cls alloc], sel_registerName("initWithDarling:"), nil)
 					&& !((id (*)(id, SEL))objc_msgSend)(object, unknown)
 					&& !((id (*)(id, SEL))objc_msgSend)((id)cls, unknown);
 			}
