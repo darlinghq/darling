@@ -23,8 +23,8 @@ extension CSSuggestion {
 @available(macOS 13.0, *)
 extension CSSearchQuery {
     // Starts the query; its handlers feed the stream, and are replaced by this. A query that was started before
-    // keeps its handlers, and the sequence fails: -start would raise an exception that Swift cannot catch.
-    // GUESS: the error code.
+    // keeps its handlers, and the sequence fails, with an error code of our choice. macOS aborts the program there
+    // (black-box observation on macOS 26.7.3 (tier 2)).
     fileprivate func deliveries<Element>(
         _ connect: (@escaping (Element) -> Void) -> Void
     ) -> AsyncThrowingStream<Element, Error> {
