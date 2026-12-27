@@ -437,6 +437,28 @@ is kept for shared caches, the libraries have the rest. The command can be
 run again when the records have grown; what does not fit is what was needed
 last.
 
+This happens by itself. When the records have not changed for two minutes,
+`darlingserver` starts `darling-aot --update <records>`, as the user, with the
+lowest priority; not while the computer runs on its battery. It finds the cache
+files through links that the programs leave next to the records
+(`<cache UUID>-100000c.file`). It translates all files of a cache when one of
+them has no translations of this backend build, when its record has grown by
+more than a fifth since they were made, or when the cache file was written
+again. It does nothing with less than 2 GiB of free space on the disk. Afterwards
+it removes what other backend builds made from the same cache files, except
+for files that a process still has mapped.
+
+The server stops it after 15 minutes or at 1.5 GiB of memory, and it ends with
+the server. A stopped update leaves no half file behind that a program would
+use; until the next one the programs translate for themselves.
+`DARLING_ARM64_AOT=0` or `DARLING_ARM64_PERSISTENT_CACHE=0` in the environment
+of the first `darling` command, the one that starts the container, turns the job
+off.
+
+The `mldr_aot_update` CTest runs updates with a small made-up cache: when they
+translate and when they do not, stopped updates, failed writes, little free space,
+two at once, another cache, and files of other backend builds.
+
 The `mldr_dynarmic` CTest translates code ahead of time and runs it in later
 processes without translating, with two libraries side by side; it checks
 that another file, a changed file, another offset, an unmapped library, a

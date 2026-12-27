@@ -121,6 +121,7 @@ static __typeof__(darling_emu_arm64_cache_save)* save_code_cache;
 static __typeof__(darling_emu_arm64_aot_open)* open_aot_store;
 static __typeof__(darling_emu_arm64_shared_cache_open)* open_shared_cache_store;
 static __typeof__(darling_emu_arm64_map_shared_cache)* map_shared_cache;
+static __typeof__(darling_emu_arm64_shared_cache_remember_file)* remember_shared_cache_file;
 
 // The loader's executable mappings (the main executable and dyld), reported to the backend once it is loaded.
 #define EARLY_IMAGES 8
@@ -2619,9 +2620,11 @@ static void map_code(void* context, uint64_t address, size_t size, int fd, off_t
 		map_code_image(context, &image);
 	// All of the code of a shared cache file where the cache was built to be. dyld also maps the header alone, to check it.
 	else if (shared_cache_open && offset == 0 && emu_arm64_describe_shared_cache(fd, &image) &&
-		image.address == address && image.size == size)
+		image.address == address && image.size == size) {
 		map_shared_cache(context, &image);
-	else
+		if (remember_shared_cache_file)
+			remember_shared_cache_file(context, &image, fd);
+	} else
 		invalidate_cpu(context, address, size);
 }
 
@@ -2735,6 +2738,7 @@ static void load_backend(void)
 	open_aot_store = dlsym(backend, "darling_emu_arm64_aot_open");
 	open_shared_cache_store = dlsym(backend, "darling_emu_arm64_shared_cache_open");
 	map_shared_cache = dlsym(backend, "darling_emu_arm64_map_shared_cache");
+	remember_shared_cache_file = dlsym(backend, "darling_emu_arm64_shared_cache_remember_file");
 	if (!version || version() != DARLING_EMU_ARM64_ABI_VERSION ||
 		!create_process || !create_cpu || !run_cpu || !interrupt_cpu || !destroy_cpu || !invalidate_cpu ||
 		!prepare_cpu_fork || !lock_cpu_fork || !finish_cpu_fork || !open_code_cache || !map_code_image ||
