@@ -84,6 +84,7 @@ static inline CGFloat NSLineBaselineOffsetForFont(NSFont *font) {
     NSRect _wordWrapScanRect;
     NSRect _fullLineRect;
     CGFloat _maxAscender;
+    CGFloat _naturalLineHeight; // of the current line, before the paragraph style changes it
 
     NSRange _wordWrapRange;
     CGFloat _wordWrapWidth;

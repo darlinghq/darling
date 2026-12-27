@@ -787,6 +787,7 @@ darling_guest_test(cgs_window_owner_cycle DISPLAY LIBRARIES CoreGraphics CoreFou
 darling_guest_test(opengl_iosurface_render_rows DISPLAY LIBRARIES IOSurface OpenGL Foundation CoreFoundation)
 # NSLayoutManager: the baseline of a line of the system font
 darling_guest_test(appkit_layout_baseline DISPLAY LIBRARIES AppKit Foundation CoreFoundation)
+darling_guest_test(appkit_paragraph_line_height DISPLAY LIBRARIES AppKit Foundation CoreFoundation)
 # UIKit, the Objective-C tests. Each needs a display.
 foreach (name IN ITEMS
 	uikit_accessibility_controls uikit_accessibility_protocol uikit_alert_controller_model

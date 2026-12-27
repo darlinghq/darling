@@ -97,6 +97,16 @@ static NSUInteger characterIndexForLayoutGlyph(NSLayoutManager *lm, NSUInteger g
     return glyphIndex;
 }
 
+// The height of a line of the paragraph whose fonts and attachments need the given height. The multiple applies
+// before the limits.
+static CGFloat paragraphLineHeight(NSParagraphStyle *style, CGFloat height) {
+    if (style.lineHeightMultiple > 0)
+        height *= style.lineHeightMultiple;
+    if (style.maximumLineHeight > 0)
+        height = MIN(height, style.maximumLineHeight);
+    return MAX(height, style.minimumLineHeight);
+}
+
 static NSWritingDirection resolvedWritingDirection(NSParagraphStyle *ps, uint8_t paraBidiLevel) {
     NSWritingDirection dir = ps != nil ? [ps baseWritingDirection] : NSWritingDirectionNatural;
     if (dir == NSWritingDirectionRightToLeft)
@@ -254,7 +264,9 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
     _scanRect = proposedRect;
 
     CGFloat fragmentHeight = _fontDefaultLineHeight;
-    CGFloat wantedHeight = MAX(proposedRect.size.height, fragmentHeight);
+    CGFloat wantedHeight = MAX(proposedRect.size.height,
+                               paragraphLineHeight(UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle,
+                                                   MAX(_naturalLineHeight, fragmentHeight)));
     _scanRect.size.height = wantedHeight;
 
     // 1. Query the line fragment rect for a fresh line through the active typesetter
@@ -329,8 +341,7 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
             _scanRect.origin.x = NSMaxX(_fullLineRect);
             _scanRect.origin.y = NSMinY(proposedRect);
             _scanRect.size.width = 0;
-            _scanRect.size.height =
-                    MAX(proposedRect.size.height, fragmentHeight);
+            _scanRect.size.height = wantedHeight;
 #if DEBUG_GETLINEFRAGMENTRECT
             NSLog(@"No more room on that line - we will try next one. "
                   @"_scanRect now: %@",
@@ -597,7 +608,9 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
                                 _scanRect.size.width = 0;
                                 _scanRect.size.height =
                                         MAX(proposedRect.size.height,
-                                            fragmentHeight);
+                                            paragraphLineHeight(
+                                                    UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle,
+                                                    MAX(_naturalLineHeight, fragmentHeight)));
                                 _lineRange.length -= fragmentRange.length;
                                 fragmentRange.length = 0;
                                 fragmentWidth = 0;
@@ -730,7 +743,10 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
                 // Break because of full justification
             }
         }
-        CGFloat height = MAX(_scanRect.size.height, fragmentHeight);
+        _naturalLineHeight = MAX(_naturalLineHeight, fragmentHeight);
+        CGFloat height = MAX(_scanRect.size.height,
+                             paragraphLineHeight(UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle,
+                                                 _naturalLineHeight));
         if (_scanRect.size.height != height) {
 #if DEBUG_GETLINEFRAGMENTRECT
             NSLog(@"_scanRect height changed");
@@ -782,6 +798,9 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
         NSInteger i, count = [_glyphRangesInLine count];
         CGFloat alignmentDelta = 0;
         CGFloat baseH = _scanRect.size.height;
+        // What the paragraph style adds to a line, or takes from it, is above the text.
+        CGFloat baseline = _maxAscender - _naturalLineHeight +
+                paragraphLineHeight(UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle, _naturalLineHeight);
         CGFloat psb = 0.0, ls = 0.0, psa = 0.0;
         NSRect baseLineRect = _lineInitialRect;
         baseLineRect.size.height = baseH;
@@ -993,7 +1012,7 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
             backRect.origin.y = finalY;
             backRect.size.height = totalH;
             location.x += dx;
-            location.y = usedY + _maxAscender;
+            location.y = usedY + baseline;
             // The line fragment padding is part of the line: the used rect
             // covers it on both ends of the line, around the glyphs. The
             // fragment rect itself is widened below, once its final extent
@@ -1098,6 +1117,7 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
         _scanRect.size.width = 1e7; // That's what Cocoa is sending
         _scanRect.size.height = 0;
         _maxAscender = 0;
+        _naturalLineHeight = 0;
 #if DEBUG_GETLINEFRAGMENTRECT
         NSLog(@"advanced to next line, set _scanRect to: %@",
               NSStringFromRect(_scanRect));
@@ -1300,6 +1320,7 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
     _scanRect.size.width = 1e7; // That's what Cocoa is sending
     _scanRect.size.height = 0;
     _maxAscender = 0;
+    _naturalLineHeight = 0;
     _wordWrapWidth = 0;
     NSUInteger lines = 0;
     while (_nextGlyphLocation < _numberOfGlyphs) {
@@ -1366,16 +1387,8 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
             NSRect remainingRect; // Ignored for now
             _scanRect.size.height =
                     MAX(_scanRect.size.height, _fontDefaultLineHeight);
-            if (UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle) {
-                if (UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle.maximumLineHeight != 0) {
-                    _scanRect.size.height =
-                            MIN(_scanRect.size.height,
-                                UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle.maximumLineHeight);
-                }
-                _scanRect.size.height =
-                        MAX(_scanRect.size.height,
-                            UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle.minimumLineHeight);
-            }
+            _scanRect.size.height = paragraphLineHeight(UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle,
+                                                        _scanRect.size.height);
             NSUInteger extraCharIndex = [UIF_EXTRA_NSTypesetter(self)->_string length];
             NSWritingDirection dir = resolvedWritingDirection(UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle,
                                                               _currentParagraphBidiLevel);
