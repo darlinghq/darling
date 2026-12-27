@@ -64,6 +64,10 @@ struct VTHEVCReferences {
 	SequenceParameters *sps[kMaxSPS];
 	PictureParameters pps[kMaxPPS];
 	bool known; // the pictures below are all that were decoded and are still referred to
+	bool lostTrack; // not known because something could not be read: pictures may have been decoded
+	// The pictures that lead the CRA picture the tracking started again with may refer to pictures that were decoded
+	// but are not listed: cannot tell for them.
+	bool leadingUnknown;
 	int32_t pictures[kMaxPictures]; // their picture order counts
 	int pictureCount;
 	int32_t previousPOC; // prevTid0Pic, 8.3.1
@@ -437,6 +441,12 @@ static bool read_slice(VTHEVCReferences *state, const uint8_t *nal, size_t lengt
 			lost |= !found;
 		}
 	}
+	if (irap) {
+		state->leadingUnknown = type == 21 && state->lostTrack;
+		state->lostTrack = false;
+	}
+	if (state->leadingUnknown && (type == 8 || type == 9)) // RASL
+		lost = false;
 	if (kept == kMaxPictures)
 		goto unknown;
 	pictures[kept++] = poc;
@@ -451,6 +461,7 @@ static bool read_slice(VTHEVCReferences *state, const uint8_t *nal, size_t lengt
 
 unknown:
 	state->known = false;
+	state->lostTrack = true;
 	return false;
 }
 
@@ -489,7 +500,7 @@ void VTHEVCReferencesDestroy(VTHEVCReferences *state)
 void VTHEVCReferencesReset(VTHEVCReferences *state)
 {
 	if (state)
-		state->known = false;
+		state->known = state->lostTrack = state->leadingUnknown = false;
 }
 
 void VTHEVCReferencesReadConfiguration(VTHEVCReferences *state, const uint8_t *data, size_t length)
