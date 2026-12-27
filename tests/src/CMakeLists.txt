@@ -440,6 +440,15 @@ foreach (entry IN ITEMS
 		"quartzcore_animation_copy|cocotron/tests/quartzcore-animation-copy.m|QuartzCore,CoreGraphics|"
 		"quartzcore_animation_values_released|cocotron/tests/quartzcore-animation-values-released.m|QuartzCore|"
 		"appkit_tabview_item_controllers|cocotron/tests/appkit-tabview-item-controllers.m|AppKit|DISPLAY"
+		"coregraphics_wayland_window_list|cocotron/tests/coregraphics-wayland-window-list.m|AppKit,CoreGraphics,CoreFoundation|DISPLAY"
+		"onyx2d_inline_image|cocotron/tests/onyx2d-inline-image.m|CoreGraphics|"
+		"quartzcore_animation_timing_function|cocotron/tests/quartzcore-animation-timing-function.m|QuartzCore,CoreGraphics,OpenGL|"
+		"quartzcore_spring_settling_duration|cocotron/tests/quartzcore-spring-settling-duration.m|QuartzCore|"
+		"viewcontroller_without_nib|cocotron/tests/viewcontroller-without-nib.m|AppKit|DISPLAY"
+		"foundation_appleevent_descriptor_round_trip|foundation/tests/appleevent-descriptor-round-trip.m|Foundation|"
+		"network_nw_protocol_stack|libnetwork/tests/nw-protocol-stack.c|Network|"
+		"xnu_local_peerpid|xnu/darling/tests/local-peerpid.c||"
+		"xnu_open_lock|xnu/darling/tests/open-lock.c||"
 		"xpc_string_wire|libxpc/test/string-wire.c||")
 	string(REPLACE "|" ";" entry "${entry};")
 	list(GET entry 0 name)
@@ -3213,3 +3222,65 @@ foreach (arch IN ITEMS x86_64 i386)
 	add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 endforeach()
+
+# Security: static code resources, and the validity of a running program whose file is replaced. Each takes an empty
+# directory of its own on the root volume.
+list(GET DARLING_TEST_RUNNER 0 darling_launcher)
+foreach (name IN ITEMS static-code-resources code-validity-replaced-program)
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		string(REPLACE "-" "_" test "security_${name}_${arch}")
+		add_darling_executable(${test} ARCHS ${arch} SOURCES "${CMAKE_SOURCE_DIR}/src/external/security/tests/${name}.c")
+		target_link_libraries(${test} system Security CoreFoundation)
+		add_test(NAME ${test} COMMAND ${darling_launcher} shell /bin/bash -c
+			"d=$(mktemp -d /tmp/${test}.XXXXXX) && exec /Volumes/SystemRoot$<TARGET_FILE:${test}> \"$d\"")
+		set_tests_properties(${test} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+	endforeach()
+endforeach()
+
+# IOKit HID access requests and accessibility values
+darling_guest_test(iohid_request_access LIBRARIES IOKit CoreFoundation)
+foreach (arch IN ITEMS x86_64 i386)
+	if (TARGET iohid_request_access_${arch})
+		target_compile_definitions(iohid_request_access_${arch} PRIVATE DARLING=1)
+	endif()
+endforeach()
+darling_guest_test(accessibility_value LIBRARIES CoreFoundation ApplicationServices)
+
+# The Swift overlays of CoreMedia, CoreGraphics paths and CoreText line heights
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftCoreMedia AND TARGET swiftCoreText AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	foreach (entry IN ITEMS
+			"coremedia_format_description|CoreAudio,CoreMedia,CoreVideo,Foundation"
+			"coremedia_sample_buffer|CoreAudio,CoreMedia,CoreVideo,Foundation"
+			"coregraphics_path_boolean|CoreGraphics"
+			"coretext_line_height_distance|CoreText,Foundation")
+		string(REPLACE "|" ";" entry "${entry}")
+		list(GET entry 0 name)
+		list(GET entry 1 modules)
+		string(REPLACE "," ";" modules "${modules}")
+		set(target ${name}_swift_x86_64)
+		add_darling_swift_object(${name}_swift_test PROGRAM
+			SOURCES "${swift_dir}/overlays/tests/${name}.swift"
+			MODULES ${modules}
+			FLAGS -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+		add_darling_executable(${target} ARCHS x86_64 SOURCES ${${name}_swift_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		set(libraries Foundation objc "${swift_dir}/libswiftCore.dylib")
+		foreach (module IN LISTS modules)
+			list(APPEND libraries ${module})
+			if (TARGET swift${module})
+				list(APPEND libraries swift${module})
+			endif()
+		endforeach()
+		list(REMOVE_DUPLICATES libraries)
+		target_link_libraries(${target} ${libraries})
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
