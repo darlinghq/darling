@@ -1,13 +1,17 @@
 // SFCertificateView, SFCertificatePanel and SFCertificateTrustPanel: defaults, content, and the answer of each way to leave a panel.
 // clang -framework AppKit -framework Security -framework SecurityInterface securityinterface_certificate_panels.m
-// With the argument "save" it also changes the trust settings of its own certificate for the current user, and removes them again.
+// With the argument "save" it also changes the trust settings of its own certificates for the current user, and removes them again.
+// The system asks for a password then, which Darling cannot; without the argument, Darling keeps the settings in memory.
 #import <AppKit/AppKit.h>
 #import <Security/Security.h>
 #import <SecurityInterface/SFCertificatePanel.h>
 #import <SecurityInterface/SFCertificateTrustPanel.h>
 #import <SecurityInterface/SFCertificateView.h>
+#include <dlfcn.h>
+#include <mach-o/loader.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 // Two certificates made for this test with OpenSSL: a root, and one for leaf.example that it signed.
 static NSString *const Root =
@@ -368,8 +372,62 @@ static void testSheets(void)
     [window release];
 }
 
+// The trust settings of the two certificates in memory, for systems where nobody can authorize a change of the real ones.
+static BOOL inMemory;
+static NSMutableDictionary *memory;
+
+static id keyOf(SecCertificateRef which)
+{
+    return CFEqual(which, root) ? @"root" : @"leaf";
+}
+
+static OSStatus copyInMemory(SecCertificateRef which, SecTrustSettingsDomain domain, CFArrayRef *settings)
+{
+    *settings = (CFArrayRef)[[memory objectForKey:keyOf(which)] copy];
+    return *settings ? errSecSuccess : errSecItemNotFound;
+}
+
+static OSStatus setInMemory(SecCertificateRef which, SecTrustSettingsDomain domain, CFTypeRef settings)
+{
+    holds("settings of the user", domain == kSecTrustSettingsDomainUser);
+    [memory setObject:[[(NSArray *)settings copy] autorelease] forKey:keyOf(which)];
+    return errSecSuccess;
+}
+
+static OSStatus removeInMemory(SecCertificateRef which, SecTrustSettingsDomain domain)
+{
+    holds("something to remove", [memory objectForKey:keyOf(which)] != nil);
+    [memory removeObjectForKey:keyOf(which)];
+    return errSecSuccess;
+}
+
+// From <mach-o/dyld_priv.h>: redirects the calls that one loaded image makes.
+struct dyld_interpose_tuple {
+    const void *replacement;
+    const void *replacee;
+};
+extern void dyld_dynamic_interpose(const struct mach_header *image, const struct dyld_interpose_tuple tuples[], size_t count);
+
+static BOOL keepInMemory(void)
+{
+    static const struct dyld_interpose_tuple tuples[] = {
+        {copyInMemory, SecTrustSettingsCopyTrustSettings},
+        {setInMemory, SecTrustSettingsSetTrustSettings},
+        {removeInMemory, SecTrustSettingsRemoveTrustSettings},
+    };
+    Dl_info info;
+    if (!dladdr((const void *)[SFCertificateView class], &info))
+        return NO;
+    memory = [[NSMutableDictionary alloc] init];
+    inMemory = YES;
+    dyld_dynamic_interpose(info.dli_fbase, tuples, 3);
+    return YES;
+}
+
 static BOOL trusted(void)
 {
+    if (inMemory)
+        return [[[[memory objectForKey:@"leaf"] firstObject] objectForKey:(id)kSecTrustSettingsResult] unsignedIntValue] == kSecTrustSettingsResultTrustAsRoot;
     SecTrustRef trust = newTrust();
     BOOL result = SecTrustEvaluateWithError(trust, NULL);
     CFRelease(trust);
@@ -379,7 +437,10 @@ static BOOL trusted(void)
 static NSArray *settingsOf(SecCertificateRef which)
 {
     CFArrayRef settings = NULL;
-    SecTrustSettingsCopyTrustSettings(which, kSecTrustSettingsDomainUser, &settings);
+    if (inMemory)
+        copyInMemory(which, kSecTrustSettingsDomainUser, &settings);
+    else
+        SecTrustSettingsCopyTrustSettings(which, kSecTrustSettingsDomainUser, &settings);
     return [(NSArray *)settings autorelease];
 }
 
@@ -481,8 +542,12 @@ int main(int argc, char **argv)
             testContent();
             testHelp();
             testSheets();
-            if (argc > 1 && strcmp(argv[1], "save") == 0)
+            if (argc > 1 && strcmp(argv[1], "save") == 0) {
                 testSaving();
+            } else if (access("/Volumes/SystemRoot", F_OK) == 0) {
+                holds("settings in memory", keepInMemory());
+                testSaving();
+            }
         }
     }
     printf(failures ? "FAIL %d\n" : "PASS\n", failures);
