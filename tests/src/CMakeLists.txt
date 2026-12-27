@@ -840,10 +840,19 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET UIKitCore AND "x86_64" IN_LIST DARLING_ARCH
 			list(APPEND flags "@${CMAKE_BINARY_DIR}/src/external/swift/openswiftui-test-flags.rsp")
 			list(APPEND frameworks swiftSwiftUI)
 		endif()
+		set(modules)
+		set(subdir_modules iOSSupport/UIKit)
+		if (name STREQUAL appintents_uikit)
+			set(modules AppIntents)
+			list(APPEND subdir_modules iOSSupport/_AppIntents_UIKit)
+			list(APPEND flags -D PRIVATE_API)
+			list(APPEND frameworks swiftAppIntents _AppIntents_UIKit)
+		endif()
 		add_darling_swift_object(${name}_object PROGRAM
 			SOURCES "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/${name}.swift"
-			MODULES Foundation CoreGraphics Dispatch CoreFoundation ObjectiveC Darwin Symbols DeveloperToolsSupport
-			SUBDIR_MODULES iOSSupport/UIKit
+			MODULES ${modules} Foundation CoreGraphics Dispatch CoreFoundation ObjectiveC Darwin Symbols
+				DeveloperToolsSupport
+			SUBDIR_MODULES ${subdir_modules}
 			FLAGS ${flags})
 		set(target ${name}_x86_64)
 		add_darling_executable(${target} ARCHS x86_64 SOURCES ${${name}_object_OBJECT})
@@ -875,6 +884,9 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET UIKitCore AND "x86_64" IN_LIST DARLING_ARCH
 		ARGS "/Volumes/SystemRoot${CMAKE_SOURCE_DIR}/tests/coreui-asset-catalog")
 	if (TARGET swiftSwiftUI)
 		darling_uikit_swift_test(uikit_trait_bridged_environment_key)
+	endif()
+	if (TARGET _AppIntents_UIKit)
+		darling_uikit_swift_test(appintents_uikit DISPLAY)
 	endif()
 endif()
 
