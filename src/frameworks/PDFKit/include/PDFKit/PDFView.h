@@ -130,6 +130,7 @@ typedef NS_ENUM(NSInteger, PDFDisplayDirection) {
 - (BOOL)canZoomOut;
 
 - (void)layoutDocumentView;
+- (void)annotationsChangedOnPage:(PDFPage *)page;
 - (void)drawPage:(PDFPage *)page toContext:(CGContextRef)context;
 - (NSSize)rowSizeForPage:(PDFPage *)page;
 

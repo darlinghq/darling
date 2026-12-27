@@ -21,6 +21,7 @@
 #import <PDFKit/PDFActionGoTo.h>
 #import <PDFKit/PDFActionNamed.h>
 #import <PDFKit/PDFActionURL.h>
+#import <PDFKit/PDFAnnotation.h>
 #import <PDFKit/PDFSelection.h>
 #import <PDFKit/PDFViewLayout.h>
 #import "PDFViewInternal.h"
@@ -86,6 +87,8 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
 - (void)_postNotification:(NSNotificationName)name;
 - (PDFPage *)_darlingPageAtPoint:(NSPoint)point nearest:(BOOL)nearest;
 - (void)_darlingPlaceIfStale;
+- (NSArray<PDFPage *> *)_darlingVisiblePages;
+- (NSRect)_pageRectInView:(PDFPage *)page;
 @end
 
 @implementation PDFView
@@ -103,6 +106,31 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
     _maxScaleFactor = 20.0;
     _backgroundColor = [[NSColor grayColor] retain];
     _darlingState = calloc(1, sizeof *_darlingState);
+    // of every document: the one shown may change. dealloc takes the view off again.
+    for (NSString *name in [NSArray arrayWithObjects:PDFPageAnnotationAddedNotification,
+            PDFPageAnnotationRemovedNotification, PDFAnnotationPropertiesChangedNotification, nil]) {
+        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(_darlingAnnotationsChanged:)
+                                                     name:name object:nil];
+    }
+}
+
+// The object is the page, or the annotation that changed.
+- (void)_darlingAnnotationsChanged:(NSNotification *)notification
+{
+    id object = [notification object];
+    PDFPage *page = [object isKindOfClass:[PDFPage class]] ? object : [(PDFAnnotation *)object page];
+    if (_document != nil && [page document] == _document)
+        [self annotationsChangedOnPage:page];
+}
+
+// Draws the page again if it is in sight. GUESS: the notification of the view goes with every change.
+- (void)annotationsChangedOnPage:(PDFPage *)page
+{
+    if (_document == nil || [page document] != _document)
+        return;
+    if ([[self _darlingVisiblePages] indexOfObjectIdenticalTo:page] != NSNotFound)
+        [self setNeedsDisplayInRect:[self _pageRectInView:page]];
+    [self _postNotification:PDFViewAnnotationsDidChangeNotification];
 }
 
 - (NSScrollView *)_darlingScrollView
