@@ -53,6 +53,10 @@
 - `libsys.sh` reuses the guests the arch harnesses build and does not build them itself; run those first.
   Its `hello` rows have no host build (x86_64 `hello_ref` needs Rosetta), so their stdout is checked against the
   harnesses' literal text.
+- `multidylib.sh` reuses the guests of the `*_multidylib.sh` and `mach_m6.sh` harnesses in the same way. The order of
+  `--dylib` options has no effect a guest can see (the engines look a mapping up by name), so only `argv_test.sh`
+  checks it. The `--vchroot` row has no host build: its stdout is compared with what `mach_m6.sh` recorded.
+- dmac does not check `--dylib` specs or count them, so a bad one shows as the engine's status 70, not as dmac's 64.
 - `corpora.sh` needs the CLI corpus builds and engines from the `*_cli_corpus.sh` scripts, which are on another
   stack; until the stacks meet it SKIPs without `CORPUS_*`, and it carries a copy of their fixture recipe.
 - `diff.sh` does not compare stderr beyond the engine banner (engines print run-specific lines), directory sizes or
