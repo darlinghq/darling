@@ -227,6 +227,7 @@
   "pfw-CalDAV": 0,
   "pfw-ContactsFoundation": 0,
   "pfw-CoreDAV": 0,
+  "pfw-ContactsPersistence": 0,
   "pfw-CoreRecognition": 0,
   "pfw-CPAnalytics": 1,
   "pfw-Calculate": 1,
