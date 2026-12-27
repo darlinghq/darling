@@ -370,4 +370,210 @@ static CNSocialProfile *socialProfileOfLine(CNVCardLine *line)
 	return [[[CNSocialProfile alloc] initWithUrlString:url username:user userIdentifier:nil service:service] autorelease];
 }
 
+// GUESS: how a full name is divided. Observed were only a title before it, a generation after it, and an organization of the
+// same name, which makes the contact one.
+static void readFullName(CNMutableContact *contact, NSString *name)
+{
+	if ([name isEqual:[contact organizationName]])
+	{
+		[contact setContactType:CNContactTypeOrganization];
+		return;
+	}
+	NSMutableArray *words = [NSMutableArray array];
+	for (NSString *word in [name componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]])
+		if ([word length] != 0)
+			[words addObject:word];
+	if ([words count] > 1 && [@[@"Dr.", @"Mr.", @"Mrs.", @"Ms.", @"Prof."] containsObject:[words objectAtIndex:0]])
+	{
+		[contact setNamePrefix:[words objectAtIndex:0]];
+		[words removeObjectAtIndex:0];
+	}
+	if ([words count] > 1 && [@[@"Jr.", @"Sr.", @"II", @"III", @"IV"] containsObject:[words lastObject]])
+	{
+		[contact setNameSuffix:[words lastObject]];
+		[words removeLastObject];
+	}
+	if ([words count] == 0)
+		return;
+	[contact setGivenName:[words objectAtIndex:0]];
+	if ([words count] > 1)
+		[contact setFamilyName:[words lastObject]];
+	if ([words count] > 2)
+		[contact setMiddleName:[[words subarrayWithRange:NSMakeRange(1, [words count] - 2)] componentsJoinedByString:@" "]];
+}
+
+static NSData *pictureOfLine(CNVCardLine *line)
+{
+	NSString *encoding = [line parameter:@"ENCODING"];
+	if (!equal(encoding, @"b") && !equal(encoding, @"BASE64") && ![line hasType:@"BASE64"])
+		return nil;
+	NSString *text = [[line->_value componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceCharacterSet]] componentsJoinedByString:@""];
+	NSData *data = [[[NSData alloc] initWithBase64EncodedString:text options:0] autorelease];
+	return [data length] != 0 ? data : nil;
+}
+
+// The key and the value of a line that can be there more than once.
+static id valueOfLine(CNVCardLine *line, NSDictionary *extras, NSString **key)
+{
+	NSString *name = line->_name, *text = nil;
+	if ([@[@"TEL", @"EMAIL", @"URL", @"X-ABRELATEDNAMES"] containsObject:name])
+		text = unescaped(line->_value);
+	if ([name isEqual:@"TEL"])
+	{
+		*key = CNContactPhoneNumbersKey;
+		return [text length] != 0 ? [CNPhoneNumber phoneNumberWithStringValue:text] : nil;
+	}
+	if ([name isEqual:@"EMAIL"] || [name isEqual:@"URL"])
+	{
+		*key = [name isEqual:@"URL"] ? CNContactUrlAddressesKey : CNContactEmailAddressesKey;
+		return [text length] != 0 ? text : nil;
+	}
+	if ([name isEqual:@"ADR"])
+	{
+		*key = CNContactPostalAddressesKey;
+		return addressOfLine(line, extras);
+	}
+	if ([name isEqual:@"X-SOCIALPROFILE"])
+	{
+		*key = CNContactSocialProfilesKey;
+		return socialProfileOfLine(line);
+	}
+	if ([name isEqual:@"IMPP"] || [[CNVCardMessageProperties() allValues] containsObject:name])
+	{
+		*key = CNContactInstantMessageAddressesKey;
+		return messageAddressOfLine(line);
+	}
+	if ([name isEqual:@"X-ABDATE"])
+	{
+		*key = CNContactDatesKey;
+		return dateOfLine(line, NSCalendarIdentifierGregorian);
+	}
+	if ([name isEqual:@"X-ABRELATEDNAMES"])
+	{
+		*key = CNContactRelationsKey;
+		return [text length] != 0 ? [CNContactRelation contactRelationWithName:text] : nil;
+	}
+	return nil;
+}
+
+// A line that is there once; the last one counts.
+static void readSingleLine(CNMutableContact *contact, CNVCardLine *line)
+{
+	NSDictionary *keys = @{@"NICKNAME": CNContactNicknameKey, @"TITLE": CNContactJobTitleKey, @"NOTE": CNContactNoteKey, @"X-MAIDENNAME": CNContactPreviousFamilyNameKey,
+		@"X-PHONETIC-FIRST-NAME": CNContactPhoneticGivenNameKey, @"X-PHONETIC-MIDDLE-NAME": CNContactPhoneticMiddleNameKey,
+		@"X-PHONETIC-LAST-NAME": CNContactPhoneticFamilyNameKey,
+		// macOS writes this one but does not read it (observed). Reading it loses nothing.
+		@"X-PHONETIC-ORG": CNContactPhoneticOrganizationNameKey};
+	NSString *name = line->_name, *key = [keys objectForKey:name];
+	if (key != nil)
+		[contact _setValue:unescaped(line->_value) forContactKey:key];
+	else if ([name isEqual:@"N"] || [name isEqual:@"ORG"])
+	{
+		NSArray *parts = unescapedParts(line->_value, YES);
+		NSArray *order = [name isEqual:@"N"] ? @[CNContactFamilyNameKey, CNContactGivenNameKey, CNContactMiddleNameKey, CNContactNamePrefixKey, CNContactNameSuffixKey]
+			: @[CNContactOrganizationNameKey, CNContactDepartmentNameKey];
+		for (NSUInteger i = 0; i < [order count]; i++)
+			[contact _setValue:i < [parts count] ? [parts objectAtIndex:i] : nil forContactKey:[order objectAtIndex:i]];
+	}
+	else if ([name isEqual:@"BDAY"])
+		[contact setBirthday:dateOfLine(line, NSCalendarIdentifierGregorian)];
+	else if ([name isEqual:@"X-ALTBDAY"])
+		[contact setNonGregorianBirthday:dateOfLine(line, [[line parameter:@"CALSCALE"] lowercaseString] ?: @"")];
+	else if ([name isEqual:@"PHOTO"])
+		[contact setImageData:pictureOfLine(line)];
+	else if ([name isEqual:@"X-ABSHOWAS"] && equal(line->_value, @"COMPANY"))
+		[contact setContactType:CNContactTypeOrganization];
+}
+
+// nil for a card without any value.
+static CNContact *contactOfLines(NSArray *lines)
+{
+	CNMutableContact *contact = [[[CNMutableContact alloc] init] autorelease];
+	NSMutableDictionary *groups = [NSMutableDictionary dictionary]; // group -> property -> text
+	NSString *fullName = nil;
+	for (CNVCardLine *line in lines)
+	{
+		if ([line->_name isEqual:@"FN"])
+			fullName = unescaped(line->_value);
+		if ([line->_group length] == 0 || ![line->_name hasPrefix:@"X-A"])
+			continue;
+		if ([groups objectForKey:line->_group] == nil)
+			[groups setObject:[NSMutableDictionary dictionary] forKey:line->_group];
+		[[groups objectForKey:line->_group] setObject:unescaped(line->_value) forKey:line->_name];
+	}
+
+	NSMutableDictionary *lists = [NSMutableDictionary dictionary], *preferred = [NSMutableDictionary dictionary]; // by key
+	NSMutableSet *messages = [NSMutableSet set];
+	for (CNVCardLine *line in lines)
+	{
+		readSingleLine(contact, line);
+		NSDictionary *extras = [groups objectForKey:line->_group];
+		NSString *key = nil;
+		id value = valueOfLine(line, extras, &key);
+		if (value == nil)
+			continue;
+		if ([value isKindOfClass:[CNInstantMessageAddress class]])
+		{
+			// The same address is often there as IMPP and as an older property.
+			if ([messages containsObject:value])
+				continue;
+			[messages addObject:value];
+		}
+		// QUIRK: the label of a social profile is lost, and a URL without one is the home page.
+		NSString *label = [extras objectForKey:@"X-ABLABEL"] ?: labelOfTypes(line);
+		if ([key isEqual:CNContactSocialProfilesKey])
+			label = nil;
+		else if (label == nil && [key isEqual:CNContactUrlAddressesKey])
+			label = CNLabelURLAddressHomePage;
+		// QUIRK: preferred values come first.
+		NSMutableDictionary *target = [line hasType:@"pref"] ? preferred : lists;
+		if ([target objectForKey:key] == nil)
+			[target setObject:[NSMutableArray array] forKey:key];
+		[[target objectForKey:key] addObject:[CNLabeledValue labeledValueWithLabel:label value:value]];
+	}
+	for (NSString *key in [NSSet setWithArray:[[lists allKeys] arrayByAddingObjectsFromArray:[preferred allKeys]]])
+		[contact _setValue:[[preferred objectForKey:key] ?: @[] arrayByAddingObjectsFromArray:[lists objectForKey:key] ?: @[]] forContactKey:key];
+
+	NSString *names = [@[[contact namePrefix], [contact givenName], [contact middleName], [contact familyName], [contact nameSuffix]] componentsJoinedByString:@""];
+	if (fullName != nil && [names length] == 0 && [contact contactType] == CNContactTypePerson)
+		readFullName(contact, fullName);
+	return [[contact _values] count] != 0 ? [[contact copy] autorelease] : nil;
+}
+
+// QUIRK: reading stops at anything but an empty line between the cards, and a card without an end is left out.
+NSArray *CNContactsFromVCardString(NSString *string)
+{
+	NSMutableArray *contacts = [NSMutableArray array];
+	NSMutableArray *card = nil;
+	for (NSString *text in unfoldedLines(string ?: @""))
+	{
+		NSString *trimmed = [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+		if (card == nil)
+		{
+			if ([trimmed length] == 0)
+				continue;
+			if (!equal(trimmed, @"BEGIN:VCARD"))
+				break;
+			card = [NSMutableArray array];
+		}
+		else if (equal(trimmed, @"END:VCARD"))
+		{
+			@autoreleasepool
+			{
+				CNContact *contact = contactOfLines(card);
+				if (contact != nil)
+					[contacts addObject:contact];
+			}
+			card = nil;
+		}
+		else
+		{
+			CNVCardLine *line = parsedLine(text);
+			if (line != nil)
+				[card addObject:line];
+		}
+	}
+	return contacts;
+}
+
 #endif
