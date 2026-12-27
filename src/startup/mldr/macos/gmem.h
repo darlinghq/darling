@@ -37,6 +37,14 @@ long gmem_query(uint64_t addr);                /* prot of the 4K page containing
 long gmem_check(uint64_t addr, uint64_t len, unsigned access); /* 0 if every byte allows `access` */
 long gmem_set_strict(int on);                  /* intersection host prot when mixed 4K pages exist; 0 or -errno */
 long gmem_host_prot(uint64_t addr, unsigned *u_out, unsigned *i_out); /* union and intersection of containing 16K page */
-long gmem_host_sync(uint64_t addr, uint64_t len, int use_union); /* raise (1) or restore (0) mixed host pages */
+/* Threads: every call below takes one async-signal-safe lock. A thread that faults inside gmem and re-enters exits 70. */
+/* Raise (1) or lower (0) the host pages of a range. Raises count per host page: the first sets the union, the last lower
+ * the intersection. A failed raise counts nothing. */
+long gmem_host_sync(uint64_t addr, uint64_t len, int use_union);
+long gmem_pin(uint64_t addr, uint64_t len, unsigned access); /* gmem_check plus raise; 0 or GMEM_EFAULT */
+void gmem_unpin(uint64_t addr, uint64_t len);                /* only after a successful pin */
+/* A count of the changes to the table or the protection of addr's host page, 0 outside the window. It is 32 bits wide and
+ * wraps: a reader that compares two values is wrong only after exactly a multiple of 2^32 changes to that one page. */
+uint64_t gmem_changes(uint64_t addr);
 
 #endif

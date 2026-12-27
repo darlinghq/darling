@@ -5,10 +5,13 @@
 #include <fcntl.h>
 #include <mach/mach.h>
 #include <mach/mach_vm.h>
+#include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/wait.h>
 #include <libkern/OSCacheControl.h>
 #include <unistd.h>
 
@@ -718,6 +721,67 @@ static void t_strict(void)
 	teardown();
 }
 
+/* ---- counted raises and pins across threads ---- */
+
+static void child_fault(int sig) { (void)sig; _exit(99); }
+
+/* does a host write to a fault? Tried in a forked child, so neither the test nor the file view here changes */
+static int write_faults(uint64_t a)
+{
+	fflush(stdout);
+	pid_t k = fork();
+	CHECK(k >= 0);
+	if (!k) {
+		signal(SIGBUS, child_fault);
+		signal(SIGSEGV, child_fault);
+		*(volatile uint8_t *)a = 0x42;
+		_exit(0);
+	}
+	int st = 0;
+	CHECK(waitpid(k, &st, 0) == k && WIFEXITED(st));
+	return WEXITSTATUS(st) == 99;
+}
+
+static void t_raise_count(void)
+{
+	setup();
+	EQ(gmem_set_strict(1), 0);
+	EQ(gmem_map(pg(0), P, R | W, PRIV, -1, 0), (long)pg(0));
+	EQ(gmem_map(pg(1), P, 0, PRIV, -1, 0), (long)pg(1));
+	CHECK(write_faults(pg(0))); /* mixed: intersection */
+	EQ(gmem_host_sync(pg(0), 1, 1), 0);
+	EQ(gmem_host_sync(pg(0), 1, 1), 0);
+	EQ(gmem_host_sync(pg(0), 1, 0), 0);
+	CHECK(!write_faults(pg(0))); /* one raise is still in force */
+	EQ(gmem_host_sync(pg(0), 1, 0), 0);
+	CHECK(write_faults(pg(0)));
+	teardown();
+}
+
+static void t_pin_undo(void)
+{
+	setup();
+	EQ(gmem_set_strict(1), 0);
+	EQ(gmem_map(pg(0), P, 0, PRIV, -1, 0), (long)pg(0));
+	EQ(gmem_map(pg(1), 7 * P, R | W, PRIV, -1, 0), (long)pg(1));
+	/* fill the second host page's count, so a pin over both raises the first and then fails */
+	for (unsigned i = 0; i < 0xffff; i++) EQ(gmem_host_sync(pg(4), 1, 1), 0);
+	EQ(gmem_pin(pg(3), 2 * P, R | W), GMEM_EFAULT);
+	CHECK(write_faults(pg(3)));
+	CHECK(gmem_host_sync(pg(3), 2 * P, 1) != 0);
+	CHECK(write_faults(pg(3)));
+	for (unsigned i = 0; i < 0xffff; i++) EQ(gmem_host_sync(pg(4), 1, 0), 0);
+	EQ(gmem_pin(pg(7), 2 * P, R), GMEM_EFAULT); /* runs into an unmapped page */
+	teardown();
+}
+
+static const struct { const char *name; void (*fn)(void); } thread_tests[] = {
+	{ "raise_count", t_raise_count },   
+	  
+	 
+	{ "pin_undo", t_pin_undo },  
+};
+
 int main(int argc, char **argv)
 {
 	if (argc < 2) { fprintf(stderr, "usage: gmem_test DIR\n"); return 2; }
@@ -733,6 +797,12 @@ int main(int argc, char **argv)
 	snprintf(path, sizeof path, "%s/gmem_rw.bin", argv[1]);
 	fd_rw = open(path, O_RDWR | O_CREAT | O_TRUNC, 0600);
 	CHECK(fd_rw >= 0 && pwrite(fd_rw, filebuf, FILESZ, 0) == FILESZ);
+	alarm(55);
+	/* GMEM_TEST names one of the thread tests and runs only it */
+	const char *only = getenv("GMEM_TEST");
+	for (unsigned k = 0; k < sizeof thread_tests / sizeof *thread_tests; k++)
+		if (!only || !strcmp(only, thread_tests[k].name)) thread_tests[k].fn();
+	if (only) { printf("gmem_test: PASS %s (%d checks)\n", only, checks); return 0; }
 	t_init(); t_negative(); t_bounds(); t_wx(); t_partial_unmap(); t_none_subrange(); t_files(); t_protect_rollback(); t_shared_rw(); t_big(); t_release(); t_errno(); t_icache(); t_check(); t_exec(); t_strict();
 	long ops = getenv("GMEM_OPS") ? atol(getenv("GMEM_OPS")) : 20000;
 	random_run(ops);

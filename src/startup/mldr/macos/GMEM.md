@@ -7,8 +7,8 @@ Probed on macOS 26.1 arm64: host `mprotect` and `mmap(MAP_FIXED)` at 4K offsets 
 
 One window `[base, base+size)` is reserved PROT_NONE; guest address == host address. A per-4K table
 holds prot, mapped and shared bits. Each 16K host page is set to the union of its mapped 4K pages
-(the host also implies R for W or X). Callers serialize calls and must not run guest threads that
-execute from a host page while a neighbour is changed (the zero fill briefly makes it RW).
+(the host also implies R for W or X). Callers must not run guest threads that execute from a
+host page while a neighbour is changed (the zero fill briefly makes it RW).
 
 ## Rules
 
@@ -38,6 +38,15 @@ execute from a host page while a neighbour is changed (the zero fill briefly mak
 - Exec: pages are mapped without PROT_EXEC and mprotect'ed after (see `macho_map.c`, QUIRK).
 - A failed map or protect leaves table and host as before; a host failure inside unmap is not rolled back.
 
+## Threads: lock, pins, unmap under a pin
+
+One spinlock, async-signal-safe, covers every read and change of the table and the counts, so any thread and the fault
+handler may call in. A thread that faults inside gmem and re-enters exits 70 instead of spinning. Nothing holds it across a
+blocking host call; `gmem_map` does hold it while copying a private file.
+
+- Each host page counts its raises. The first sets the union, the last lower the intersection; host protection is the union
+  while the count is above zero. `gmem_pin` is `gmem_check` plus a raise in one step (a failed pin counts nothing). `gmem_unpin` without a pin exits 70.
+
 ## FEX hook points (`FEXCore/HLE/SyscallHandler.h`)
 
 Wired in `src/startup/mldr/emu/fex/macos/fex_host.cpp` for Mach-O `x86_64` and `i386` guests:
@@ -51,4 +60,4 @@ Wired in `src/startup/mldr/emu/fex/macos/fex_host.cpp` for Mach-O `x86_64` and `
 - `GuardedCodeViews(GuestHostPage, Views)`: for a mixed 16K host page whose intersection lacks read, copies readable 4K pieces under transient `gmem_host_sync(..., 1)` into a 16K scratch buffer and restores the host page before decoding.
 - Syscall path (read, write, mmap arguments): `gmem_check` before touching guest memory.
 - Engine loads and stores: the interpreter engines (PPC, 68k) call `gmem_check` per access;
-  cost is one table byte per touched 4K page, so a per-access call is the hot-path concern.
+  each call takes the lock and reads one table byte per touched 4K page, so a per-access call is the hot-path concern.

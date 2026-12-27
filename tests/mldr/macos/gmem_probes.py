@@ -24,10 +24,10 @@ M = [
  ("del map file offset", "if (!anon && (off < 0 || (off & (GMEM_PAGE - 1)))) return GMEM_EINVAL;", ""),
  ("del map shared alignment", "if (vis == GMEM_MAP_SHARED && ((addr | len | (uint64_t)off) & (GMEM_HOST_PAGE - 1))) return GMEM_EINVAL;", ""),
  ("del map overlap", "if (g_tab[i] & S_MAP) return GMEM_EEXIST;", ""),
- ("del map wx check", "r = wx_check(&o);\n\tif (r) return r;\n\tr = vis", "r = vis"),
+ ("del map wx check", "r = wx_check(&o);\n\tif (r) return r;\n\tchanged(o.i0 / HP_PAGES, (o.i1 - 1) / HP_PAGES);\n\tr = vis", "changed(o.i0 / HP_PAGES, (o.i1 - 1) / HP_PAGES);\n\tr = vis"),
  ("del protect prot check", "if (!g_tab || (prot & ~PERM)) return GMEM_EINVAL;", "if (!g_tab) return GMEM_EINVAL;"),
  ("del protect unmapped", "if (!(g_tab[i] & S_MAP)) return GMEM_ENOMEM;", ""),
- ("del protect wx check", "r = wx_check(&o);\n\tif (r) return r;\n\tr = sync_prot(o.i0", "r = sync_prot(o.i0"),
+ ("del protect wx check", "r = wx_check(&o);\n\tif (r) return r;\n\tchanged(o.i0 / HP_PAGES, (o.i1 - 1) / HP_PAGES);\n\tr = sync_prot(o.i0", "changed(o.i0 / HP_PAGES, (o.i1 - 1) / HP_PAGES);\n\tr = sync_prot(o.i0"),
  ("del unmap shared guard", "if (shr && in != HP_PAGES) return GMEM_EINVAL;", ""),
  ("del check unmapped", "if (!(s & S_MAP)) return GMEM_EFAULT;", ""),
  ("del check access", "if ((s & access) != access) return GMEM_EACCES;", ""),
@@ -68,8 +68,16 @@ M = [
  ("map shared X without drop", "o->prot & ~GMEM_PROT_EXEC, MAP_FIXED", "o->prot, MAP_FIXED"),
 ]
 
-def run(srcdir, out):
+# threads (counts and the table lock): (name, old, new, the GMEM_TEST that must fail, 5 runs of 5)
+T = [
+ ("no refcount", "if (--g_ref[h]) continue;", "--g_ref[h];", "raise_count"),
+ ("failed raise not undone", "if (h > h0) lower_locked(h0, h - 1);", "", "pin_undo"),
+]
+
+def run(srcdir, out, only=None):
     env = dict(os.environ, GMEM_DIR=srcdir, OUT=out)
+    if only:
+        env["GMEM_TEST"] = only
     try:
         p = subprocess.run([os.path.join(HERE, "gmem_run.sh")], env=env, capture_output=True, text=True, timeout=120)
     except subprocess.TimeoutExpired:
@@ -96,9 +104,17 @@ def main():
             killed = rc != 0
             print("%-7s %s" % ("killed" if killed else "SURVIVED", name))
             if not killed: survivors.append(name)
+        for i, (name, old, new, test) in enumerate(T):
+            if SRC.count(old) != 1:
+                print("BAD PROBE %-40s pattern occurs %d times" % (name, SRC.count(old))); return 2
+            open(os.path.join(d, "gmem.c"), "w").write(SRC.replace(old, new))
+            red = sum(run(d, os.path.join(tmp, "t%d" % i), test)[0] != 0 for _ in range(5))
+            print("%-7s %-44s %s red %d/5" % ("killed" if red == 5 else "SURVIVED", name, test, red), flush=True)
+            if red != 5: survivors.append(name)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    print("%d mutants, %d killed, %d survived" % (len(M), len(M) - len(survivors), len(survivors)))
+    n = len(M) + len(T)
+    print("%d mutants, %d killed, %d survived" % (n, n - len(survivors), len(survivors)))
     return 1 if survivors else 0
 
 sys.exit(main())
