@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
-# Thread tests of the macOS FEX harness: FEXCore with many threads, the emulated accesses, and the fault paths of fex_host.
+# Thread tests of the macOS FEX harness: FEXCore with many threads, the emulated atomics, and the fault paths of fex_host.
 # Env: OUT (default build-macos/mt), FEX_OUT (FEXCore build), MLDR_DIR. mt_probes.py sets MT_SRC, MT_HOST_SRC and
 # MT_EMU_DIR (mutated fex_mt_test.cpp, fex_host.cpp and the directory of fex_mem_emu.h),
 # MT_BUILD_ONLY=1, MT_NO_BUILD=1 (run the cases against what is already in OUT) and MT_ONLY='case|case' (run those only).

@@ -43,6 +43,14 @@ static void split(unsigned char *p) {
 	__asm__ volatile("lock negl (%0)" : : "r"(p + 76 + 2) : "memory", "cc"); /* FEX makes this an exclusive loop */
 	__asm__ volatile("lock negl (%0)" : : "r"(p + 94) : "memory", "cc");
 	if (*(volatile unsigned *)(p + 78) != 0 || *(volatile unsigned *)(p + 94) != 0) exit(15);
+	volatile unsigned long *pair = (volatile unsigned long *)(p + 112);
+	unsigned long lo = 1, hi = 3; /* only the high half differs */
+	pair[0] = 1;
+	pair[1] = 2;
+	__asm__ volatile("lock cmpxchg16b (%2)" : "+a"(lo), "+d"(hi) : "r"(pair), "b"(7ul), "c"(8ul) : "memory", "cc");
+	if (lo != 1 || hi != 2 || pair[0] != 1 || pair[1] != 2) exit(16);
+	__asm__ volatile("lock cmpxchg16b (%2)" : "+a"(lo), "+d"(hi) : "r"(pair), "b"(7ul), "c"(8ul) : "memory", "cc");
+	if (pair[0] != 7 || pair[1] != 8) exit(17);
 }
 
 int main(int argc, char **argv) {
