@@ -30,8 +30,8 @@ public protocol PersistentlyIdentifiable {
     static var persistentIdentifier: String { get }
 }
 
-/// A type whose intents can use the dependencies an application registers with AppDependencyManager. Darling has
-/// no dependency manager, so this has no requirements.
+/// A type whose intents can use the dependencies an application registers with AppDependencyManager. It has no
+/// requirements: a dependency is looked up when it is read.
 public protocol _SupportsAppDependencies {
 }
 
