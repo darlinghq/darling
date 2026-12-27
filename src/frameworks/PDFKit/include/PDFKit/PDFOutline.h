@@ -30,12 +30,7 @@ NS_ASSUME_NONNULL_BEGIN
 @interface PDFOutline : NSObject
 {
 @private
-    NSMutableArray * _Nullable _children;
-    PDFOutline * _Nullable _parent; // weak
-    PDFDocument * _Nullable _document; // weak, set on a root only
-    NSString * _Nullable _label;
-    PDFAction * _Nullable _action;
-    BOOL _isOpen;
+    struct DarlingPDFOutlineState * _Nullable _darlingState; // see PDFOutline.m
 }
 
 @property (nonatomic, readonly, nullable) PDFDocument *document;
