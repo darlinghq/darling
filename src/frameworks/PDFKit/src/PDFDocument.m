@@ -17,6 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#import "PDFViewInternal.h"
 #import <PDFKit/PDFDocument.h>
 #import <PDFKit/PDFPage.h>
 #import "PDFPageInternal.h"
@@ -302,6 +303,8 @@ static void loadInfoKeywords(CGPDFDictionaryRef info, NSMutableDictionary *dest)
         _pages = nil;
         if (![self _populatePages])
             _pages = [[NSMutableArray alloc] init];
+        // the pages are other ones, which observers before a view's own may already ask the view about
+        DarlingPDFGeometryGeneration++;
         [[NSNotificationCenter defaultCenter] postNotificationName:PDFDocumentDidUnlockNotification
                                                             object:self];
         return YES;

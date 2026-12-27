@@ -755,7 +755,7 @@ Boolean InvokeAEFilterUPP(EventRecord* theEvent, SInt32 returnID, AETransactionI
 
 #pragma mark Posting and flushing
 
-// An activate event record for a window whose Carbon events are not the record's source
+// Whether the event is an activate or deactivate event of the window `info` that the program has not read yet
 static Boolean activationOfWindow(EventRef event, void* info)
 {
 	OSType cls = GetEventClass(event);
@@ -790,6 +790,7 @@ void _HIDropPendingActivation(WindowRef window)
 	_HIFlushEventsMatching(GetMainEventQueue(), activationOfWindow, window, NULL);
 }
 
+// An activate event record for a window whose Carbon events are not the record's source
 void _HIPostActivateRecord(WindowRef window, Boolean active)
 {
 	EventRef event;
