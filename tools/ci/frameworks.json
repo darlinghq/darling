@@ -269,6 +269,7 @@
   "pfw-ContactsMetrics": {"dirs": ["src/private-frameworks/ContactsMetrics"], "deps": []},
   "pfw-CoreAnalytics": {"dirs": ["src/private-frameworks/CoreAnalytics"], "deps": ["libcxx", "pfw-AppleSauce"]},
   "pfw-CoreCDP": {"dirs": ["src/private-frameworks/CoreCDP"], "deps": []},
+  "pfw-CoreDuet": {"dirs": ["src/private-frameworks/CoreDuet"], "deps": ["fw-CloudKit", "gui-cluster", "pfw-ProtocolBuffer"]},
   "pfw-CoreEmoji": {"dirs": ["src/private-frameworks/CoreEmoji"], "deps": []},
   "pfw-CoreFollowUp": {"dirs": ["src/private-frameworks/CoreFollowUp"], "deps": []},
   "pfw-CoreKDL": {"dirs": ["src/private-frameworks/CoreKDL"], "deps": []},

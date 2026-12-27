@@ -231,6 +231,7 @@
   "pfw-ContactsMetrics": 3,
   "pfw-CoreAnalytics": 2,
   "pfw-CoreCDP": 1,
+  "pfw-CoreDuet": 0,
   "pfw-CoreFollowUp": 0,
   "pfw-CoreParsec": 1,
   "pfw-CoreEmoji": 3,
