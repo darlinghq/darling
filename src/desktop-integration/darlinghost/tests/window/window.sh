@@ -52,14 +52,23 @@ mut() { # test file expect old new [old new]: one mutation, built fresh
 	if [ $rc -eq 1 ] && grep -q "^FAIL $expect" "$dir/out"; then echo "caught: $expect"
 	else echo "NOT CAUGHT: $expect (rc $rc)"; bad=$((bad + 1)); fi
 }
+muttsan() { # test file label old new: built under ThreadSanitizer; caught only by a data race report (rc 137 is a harness error, the abort after a report is expected)
+	[ $MUTS = 1 ] || return 0
+	local t=$1 file=$2 label=$3; shift 3; local dir="$RUN/mut-$((++nm))" rc
+	python3 -I "$MUT" "$SRC" "$dir" "$file" "$@" || { echo "FAIL harness: mutation $nm does not apply"; bad=$((bad + 1)); return; }
+	build "$dir" "$t" -fsanitize=thread -g -lpthread || { echo "NOT CAUGHT (does not build): $label"; bad=$((bad + 1)); return; }
+	bounded 300 "$dir/$t" > "$dir/out" 2>&1; rc=$?
+	if [ $rc -ne 137 ] && grep -q "WARNING: ThreadSanitizer: data race" "$dir/out"; then echo "caught (ThreadSanitizer): $label"
+	else echo "NOT CAUGHT: $label (rc $rc)"; bad=$((bad + 1)); fi
+}
 for s in "${SECTIONS[@]}"; do
 	case $s in
 	shm)
-		section shm shm_test 67
+		section shm shm_test 80
 		mut shm_test dh_window_shm.h "16 rects: those pixels" 'int full = n_rects == 0 ||' 'int full = 1 ||'
 		mut shm_test dh_window_shm.h "a new width alone" '|| cw != w || ch != h ||' '|| ch != h ||'
 		mut shm_test dh_window_shm.h "a new height alone" '|| cw != w || ch != h ||' '|| cw != w || ch == 12345u ||'
-		mut shm_test dh_window_shm.h "a new scale copies the whole frame" '|| cs != d->scale_pct || cw == 0' '|| cs == 12345u || cw == 0'
+		mut shm_test dh_window_shm.h "a new scale copies the whole frame" '|| cs != dd.scale_pct || cw == 0' '|| cs == 12345u || cw == 0'
 		mut shm_test dh_window_shm.h "a present holds the lock during the copy" '	uint32_t ds = dhw_stride(max_w), ss = sp * 4;' '	dhw_unlock(r, DHW_LOCK_GUEST); uint32_t ds = dhw_stride(max_w), ss = sp * 4;'
 		mut shm_test dh_window_shm.h "take while the lock is held" 'if (!dhw_lock_try(r, DHW_LOCK_PROVIDER)) return DHW_BUSY;' ''
 		mut shm_test dh_window_shm.h "take: box past the frame is clipped" '	if (f.x1 > f.w) f.x1 = f.w;
@@ -73,6 +82,21 @@ for s in "${SECTIONS[@]}"; do
 		mut shm_test dh_window_shm.h "readback ARGB_BE gives" 'a = s[0]; r = s[1]; g = s[2]; b = s[3];' 'a = s[3]; r = s[2]; g = s[1]; b = s[0];'
 		mut shm_test dh_window_shm.h "readback OPAQUE_X sets alpha" 'alpha == DH_ALPHA_OPAQUE_X ? 255 : a' 'a'
 		mut shm_test dh_window_shm.h "readback into 31 bytes" '> out_bytes)' '> (uint64_t)out_bytes + 64)'
+		mut shm_test dh_window_shm.h "a rect changed while waiting for the lock" 'uint32_t qx = (uint32_t)lr[i].x, qy = (uint32_t)lr[i].y, qw = (uint32_t)lr[i].w, qh = (uint32_t)lr[i].h;' 'uint32_t qx = (uint32_t)rects[i].x, qy = (uint32_t)rects[i].y, qw = (uint32_t)rects[i].w, qh = (uint32_t)rects[i].h;'
+		mut shm_test dh_window_shm.h "hostile present: rect y + h overflows int32" '(int64_t)q->y + q->h > h' '(int32_t)((uint32_t)q->y + (uint32_t)q->h) > (int32_t)h'
+		mut shm_test dh_window_shm.h "hostile present: rect x + w overflows int32" '(int64_t)q->x + q->w > w' '(int32_t)((uint32_t)q->x + (uint32_t)q->w) > (int32_t)w'
+		mut shm_test dh_window_shm.h "a pending box that is garbage" '} else { x0 = 0; y0 = 0; x1 = w; y1 = h; }' '}'
+		mut shm_test dh_window_shm.h "readback honours stride_px" 'px + (size_t)j * dhw_stride(max_w)' 'px + (size_t)j * 64'
+		mut shm_test dh_window_shm.h "readback honours stride_px" '(size_t)j * stride_px * 4,' '(size_t)j * fw * 4,'
+		mut shm_test dh_window_shm.h "readback: a stride below the width" 'else if (stride_px < fw) st = DH_E_INVAL;' ''
+		mut shm_test dh_window_shm.h "take before the first present" 'if (!(f.w | f.h | f.count)) { *out = f; return DHW_NONE; }' ''
+		mut shm_test dh_window_shm.h "a pause that reports a dead provider" 'if (st != DH_OK) return st; }' '(void)st; }'
+		muttsan shm_test dh_window_shm.h "the lock is released without release ordering" '__atomic_compare_exchange_n(&r->lock, &e, DHW_LOCK_FREE, 0, __ATOMIC_RELEASE, __ATOMIC_RELAXED);' '__atomic_compare_exchange_n(&r->lock, &e, DHW_LOCK_FREE, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED);'
+		muttsan shm_test dh_window_shm.h "the lock is taken without acquire ordering" 'return __atomic_compare_exchange_n(&r->lock, &e, who, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED);' 'return __atomic_compare_exchange_n(&r->lock, &e, who, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED);'
+		muttsan shm_test dh_window_shm.h "the present does not take the lock" '	int32_t st = dhw_lock_wait(r, DHW_LOCK_GUEST, wt);
+	if (st != DH_OK) return st;
+	uint8_t *px' '	(void)wt;
+	uint8_t *px'
 		;;
 	evq)
 		section evq evq_test 33

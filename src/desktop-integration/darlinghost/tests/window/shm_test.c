@@ -16,6 +16,7 @@ static void t_copy(void *d, const void *s, size_t n);
 #include "dh_window_shm.h"
 
 static int fails;
+enum { A_ = 0xFFFFFFFFu };
 #define CHECK(name, cond) do { if (cond) printf("ok   %s\n", name); else { printf("FAIL %s\n", name); fails++; } } while (0)
 
 static dhw_region *probe_region; // set: a copy that finds the lock free breaks the rule that a present holds it
@@ -29,15 +30,18 @@ static uint32_t t_load(const uint32_t *p) {
 	if (poke_addr) { __atomic_store_n(poke_addr, poke_val, __ATOMIC_RELAXED); poke_addr = 0; }
 	return v;
 }
+static uint8_t *cp_lo, *cp_hi; static int cp_oob;
 static void t_copy(void *d, const void *s, size_t n) {
+	if (cp_hi && ((uint8_t *)d < cp_lo || (uint8_t *)d + n > cp_hi)) { cp_oob = 1; return; }
 	if (probe_region && dhw_lock_try(probe_region, 3)) { lock_free_in_copy = 1; dhw_unlock(probe_region, 3); }
-	memcpy(d, s, n);
+	DHW_COPY_DEFAULT(d, s, n);
 }
-static void pause_yield(uint32_t i, void *ctx) { (void)i; (void)ctx; sched_yield(); }
+static int32_t pause_yield(uint32_t i, void *ctx) { (void)i; (void)ctx; sched_yield(); return 0; }
 static uint32_t pauses;
-static void pause_count(uint32_t i, void *ctx) { (void)i; (void)ctx; pauses++; }
+static int32_t pause_count(uint32_t i, void *ctx) { (void)i; (void)ctx; pauses++; return 0; }
+static int32_t pause_gone(uint32_t i, void *ctx) { (void)ctx; pauses++; return i == 2 ? DH_E_PROVIDER_GONE : 0; }
 static const dhw_wait W = { 100000, pause_yield, 0 };
-static const dhw_wait W_SHORT = { 5, pause_count, 0 };
+static const dhw_wait W_SHORT = { 5, pause_count, 0 }, W_GONE = { 100000, pause_gone, 0 };
 
 static dhw_region *mk(uint32_t mw, uint32_t mh) { void *p = mmap(0, dhw_region_bytes(mw, mh), PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0); return p == MAP_FAILED ? 0 : p; }
 static uint32_t *img(uint32_t w, uint32_t h, uint32_t c) { uint32_t *p = malloc((size_t)w * h * 4); for (size_t i = 0; i < (size_t)w * h; i++) p[i] = c; return p; }
@@ -89,6 +93,13 @@ static void test_rects(void) {
 	CHECK("n_rects 0 with NULL rects is a whole frame", pub(r, MW, MW, 48, 48, 200, 0xFF, 0, 0, 0) == DH_OK && px(r, MW, 30, 30) == 0xFF && r->present_count == c + 1);
 	r->present_count = 0xFFFFFFFFu; pub(r, MW, MW, 48, 48, 200, 1, 0, 0, 0);
 	CHECK("the count wraps at 2^32", r->present_count == 0);
+	dhw_take(r, MW, MW, &f);
+	struct { const char *name; uint32_t x0, y0, x1, y1; } gb[] = { { "x1 past the frame", 1, 1, 99, 5 }, { "x0 >= x1", 7, 1, 3, 5 }, { "y1 past the frame", 1, 1, 5, 0xFFFFFFFFu }, { "all words set", A_, A_, A_, A_ } };
+	for (unsigned i = 0; i < 4; i++) {
+		r->x0 = gb[i].x0; r->y0 = gb[i].y0; r->x1 = gb[i].x1; r->y1 = gb[i].y1; pub(r, MW, MW, 48, 48, 200, 2, (dh_rect[]){ { 1, 1, 1, 1 } }, 1, 0);
+		dhw_take(r, MW, MW, &f); char nm[80]; snprintf(nm, sizeof nm, "a pending box that is garbage (%s) means the whole frame", gb[i].name);
+		CHECK(nm, f.x0 == 0 && f.y0 == 0 && f.x1 == 48 && f.y1 == 48);
+	}
 	munmap(r, dhw_region_bytes(MW, MW));
 }
 
@@ -111,6 +122,7 @@ static void test_hostile_present(void) {
 		{ "rect x negative", D(8, 8, 8, 100), 4096, { -1, 0, 1, 1 }, 1, DH_E_INVAL },
 		{ "rect x + w past the frame", D(8, 8, 8, 100), 4096, { 7, 0, 2, 1 }, 1, DH_E_INVAL },
 		{ "rect x + w overflows int32", D(8, 8, 8, 100), 4096, { 0x7FFFFFFF, 0, 0x7FFFFFFF, 1 }, 1, DH_E_INVAL },
+		{ "rect y + h overflows int32", D(8, 8, 8, 100), 4096, { 0, 0x7FFFFFFF, 1, 0x7FFFFFFF }, 1, DH_E_INVAL },
 		{ "rect y + h past the frame", D(8, 8, 8, 100), 4096, { 0, 7, 1, 2 }, 1, DH_E_INVAL },
 		{ "17 rects", D(8, 8, 8, 100), 4096, { 0, 0, 1, 1 }, 17, DH_E_LIMIT },
 	};
@@ -123,6 +135,19 @@ static void test_hostile_present(void) {
 	dh_present_desc d = D(8, 8, 8, 100);
 	CHECK("NULL rects with n > 0 is DH_E_INVAL, before the limit", dhw_publish(r, MW, MW, &d, s, 256, 0, 17, 0, &W) == DH_E_INVAL);
 	free(s); munmap(r, dhw_region_bytes(MW, MW));
+}
+
+static dh_rect late_rect = { 0, 0, 1, 1 };
+static int32_t pause_late(uint32_t i, void *ctx) { (void)i; late_rect.y = 100000; late_rect.h = 100000; __atomic_store_n(&((dhw_region *)ctx)->lock, 0, __ATOMIC_RELEASE); return 0; }
+static void test_late_change(void) { // a caller thread changes a rect while the present waits for the lock
+	enum { MW = 64 };
+	dhw_region *r = mk(MW, MW); dhw_frame f; pub(r, MW, MW, 64, 64, 100, 7, 0, 0, 0); dhw_take(r, MW, MW, &f);
+	uint8_t *src = calloc(64 * 64, 4); dh_present_desc d = D(64, 64, 64, 100); dhw_wait w = { 9, pause_late, r };
+	cp_lo = (uint8_t *)r; cp_hi = cp_lo + dhw_region_bytes(MW, MW); cp_oob = 0; r->lock = DHW_LOCK_GUEST;
+	int32_t st = dhw_publish(r, MW, MW, &d, src, 64 * 64 * 4, &late_rect, 1, 0, &w);
+	cp_hi = 0;
+	CHECK("a rect changed while waiting for the lock: the copy stays inside the region", st == DH_OK && !cp_oob && r->y1 == 1);
+	free(src); munmap(r, dhw_region_bytes(MW, MW));
 }
 
 static void test_guard_page(void) {
@@ -138,6 +163,17 @@ static void test_guard_page(void) {
 		CHECK(big ? "4096x4096: a buffer ending at a guard page, last pixel arrives" : "1x1: a buffer ending at a guard page, last pixel arrives", st == DH_OK && px(r, m, w - 1, w - 1) == 0x04030201u);
 		munmap(r, dhw_region_bytes(m, m)); munmap(b, map);
 	}
+}
+
+static void test_none_and_wait(void) {
+	enum { MW = 16 };
+	dhw_region *r = mk(MW, MW); dhw_frame f; uint32_t *s = img(8, 8, 1); dh_present_desc d = D(8, 8, 8, 100);
+	CHECK("take before the first present: nothing yet, not a bad frame", dhw_take(r, MW, MW, &f) == DHW_NONE && r->lock == 0);
+	pub(r, MW, MW, 8, 8, 100, 1, 0, 0, 0);
+	CHECK("take after a present is a frame", dhw_take(r, MW, MW, &f) == DHW_TAKEN);
+	r->lock = DHW_LOCK_GUEST; pauses = 0;
+	CHECK("a pause that reports a dead provider ends the wait with its status", dhw_publish(r, MW, MW, &d, s, 256, 0, 0, 0, &W_GONE) == DH_E_PROVIDER_GONE && pauses == 3);
+	free(s); munmap(r, dhw_region_bytes(MW, MW));
 }
 
 static void test_take(void) {
@@ -178,7 +214,7 @@ static void test_lock(void) {
 	CHECK("holder stalls: a present times out after max_tries pauses", dhw_publish(r, MW, MW, &d, s, 256, 0, 0, 0, &W_SHORT) == DH_E_TIMEOUT && pauses == 5 && r->present_count == 0);
 	CHECK("holder stalls: take is busy", dhw_take(r, MW, MW, &f) == DHW_BUSY);
 	uint32_t w, h, c; uint8_t out[256];
-	CHECK("holder stalls: readback times out", dhw_readback(r, MW, MW, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, out, 256, &w, &h, &c, &W_SHORT) == DH_E_TIMEOUT);
+	CHECK("holder stalls: readback times out", dhw_readback(r, MW, MW, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, out, 256, 8, &w, &h, &c, &W_SHORT) == DH_E_TIMEOUT);
 	r->lock = 0xDEADBEEFu;
 	CHECK("garbage in the lock word: present times out, take is busy", dhw_publish(r, MW, MW, &d, s, 256, 0, 0, 0, &W_SHORT) == DH_E_TIMEOUT && dhw_take(r, MW, MW, &f) == DHW_BUSY && r->lock == 0xDEADBEEFu);
 	r->lock = 0; probe_region = r; lock_free_in_copy = 0;
@@ -195,18 +231,30 @@ static void test_lock(void) {
 static void test_readback(void) {
 	enum { MW = 8 };
 	dhw_region *r = mk(MW, MW); uint32_t w = 9, h = 9, c = 9; uint8_t out[8 * 8 * 4]; memset(out, 0, sizeof out);
-	CHECK("readback of a window nobody presented to: 0x0, count 0", dhw_readback(r, MW, MW, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, out, sizeof out, &w, &h, &c, &W) == DH_OK && !w && !h && !c);
+	CHECK("readback of a window nobody presented to: 0x0, count 0", dhw_readback(r, MW, MW, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, out, sizeof out, 4, &w, &h, &c, &W) == DH_OK && !w && !h && !c);
 	pub(r, MW, MW, 4, 2, 100, 0x11223344u, 0, 0, 0); // little-endian word: bytes 44 33 22 11
-	CHECK("readback BGRA_LE keeps the bytes", dhw_readback(r, MW, MW, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, out, sizeof out, &w, &h, &c, &W) == DH_OK && w == 4 && h == 2 && c == 1 && !memcmp(out, "\x44\x33\x22\x11", 4) && !memcmp(out + 28, "\x44\x33\x22\x11", 4));
-	dhw_readback(r, MW, MW, DH_PIX_BGRA_LE, DH_ALPHA_OPAQUE_X, out, sizeof out, &w, &h, &c, &W);
+	CHECK("readback BGRA_LE keeps the bytes", dhw_readback(r, MW, MW, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, out, sizeof out, 4, &w, &h, &c, &W) == DH_OK && w == 4 && h == 2 && c == 1 && !memcmp(out, "\x44\x33\x22\x11", 4) && !memcmp(out + 28, "\x44\x33\x22\x11", 4));
+	dhw_readback(r, MW, MW, DH_PIX_BGRA_LE, DH_ALPHA_OPAQUE_X, out, sizeof out, 4, &w, &h, &c, &W);
 	CHECK("readback OPAQUE_X sets alpha to 255", !memcmp(out, "\x44\x33\x22\xFF", 4));
-	dhw_readback(r, MW, MW, DH_PIX_ARGB_BE, DH_ALPHA_PREMUL, out, sizeof out, &w, &h, &c, &W);
+	dhw_readback(r, MW, MW, DH_PIX_ARGB_BE, DH_ALPHA_PREMUL, out, sizeof out, 4, &w, &h, &c, &W);
 	CHECK("readback ARGB_BE gives B,G,R,A (bytes A,R,G,B in memory)", !memcmp(out, "\x11\x22\x33\x44", 4));
-	CHECK("readback ARGB_BE with OPAQUE_X", (dhw_readback(r, MW, MW, DH_PIX_ARGB_BE, DH_ALPHA_OPAQUE_X, out, sizeof out, &w, &h, &c, &W), !memcmp(out, "\x11\x22\x33\xFF", 4)));
+	CHECK("readback ARGB_BE with OPAQUE_X", (dhw_readback(r, MW, MW, DH_PIX_ARGB_BE, DH_ALPHA_OPAQUE_X, out, sizeof out, 4, &w, &h, &c, &W), !memcmp(out, "\x11\x22\x33\xFF", 4)));
 	w = h = 0;
-	CHECK("readback into 31 bytes: DH_E_TOO_BIG with w and h filled in", dhw_readback(r, MW, MW, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, out, 31, &w, &h, &c, &W) == DH_E_TOO_BIG && w == 4 && h == 2 && r->lock == 0);
-	CHECK("readback with an unknown pixel order is DH_E_INVAL", dhw_readback(r, MW, MW, 3, DH_ALPHA_PREMUL, out, sizeof out, &w, &h, &c, &W) == DH_E_INVAL && r->lock == 0);
-	r->w = 0x10000; CHECK("readback of a hostile size is DH_E_FAULT", dhw_readback(r, MW, MW, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, out, sizeof out, &w, &h, &c, &W) == DH_E_FAULT);
+	CHECK("readback into 31 bytes: DH_E_TOO_BIG with w and h filled in", dhw_readback(r, MW, MW, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, out, 31, 4, &w, &h, &c, &W) == DH_E_TOO_BIG && w == 4 && h == 2 && r->lock == 0);
+	CHECK("readback with an unknown pixel order is DH_E_INVAL", dhw_readback(r, MW, MW, 3, DH_ALPHA_PREMUL, out, sizeof out, 4, &w, &h, &c, &W) == DH_E_INVAL && r->lock == 0);
+	r->w = 0x10000; CHECK("readback of a hostile size is DH_E_FAULT", dhw_readback(r, MW, MW, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, out, sizeof out, 4, &w, &h, &c, &W) == DH_E_FAULT);
+	munmap(r, dhw_region_bytes(MW, MW));
+}
+
+static void test_readback_stride(void) { // max_w above 16: the region's row stride is not the frame's, and the caller's is its own
+	enum { MW = 32 };
+	dhw_region *r = mk(MW, MW); uint32_t src[8] = { 1, 1, 1, 1, 2, 2, 2, 2 }, out[12], w = 0, h = 0, c = 0; dh_present_desc d = D(4, 2, 4, 100);
+	dhw_publish(r, MW, MW, &d, src, 32, 0, 0, 0, &W); memset(out, 0xEE, sizeof out);
+	int32_t st = dhw_readback(r, MW, MW, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, out, 40, 6, &w, &h, &c, &W);
+	CHECK("readback honours stride_px: row 1 starts 6 pixels in, the gap is untouched", st == DH_OK && out[0] == 1 && out[3] == 1 && out[4] == 0xEEEEEEEEu && out[5] == 0xEEEEEEEEu && out[6] == 2 && out[9] == 2 && out[10] == 0xEEEEEEEEu);
+	CHECK("readback: the last row needs only w pixels, 39 bytes is DH_E_TOO_BIG", dhw_readback(r, MW, MW, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, out, 39, 6, &w, &h, &c, &W) == DH_E_TOO_BIG && w == 4 && h == 2);
+	CHECK("readback: a stride below the width is DH_E_INVAL", dhw_readback(r, MW, MW, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, out, 48, 3, &w, &h, &c, &W) == DH_E_INVAL && r->lock == 0);
+	CHECK("readback: a stride whose size overflows 32 bits is DH_E_TOO_BIG", dhw_readback(r, MW, MW, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, out, 48, 0xFFFFFFFFu, &w, &h, &c, &W) == DH_E_TOO_BIG);
 	munmap(r, dhw_region_bytes(MW, MW));
 }
 
@@ -227,7 +275,7 @@ static void *reader(void *a) { // the provider: takes, and reads the pixels back
 	for (long it = 0; it < 20000000 && !atomic_load(&done); it++) {
 		uint32_t w, h, c;
 		if (it & 1) { if (dhw_take(sr, SW, SW, &f) == DHW_BAD && f.w) atomic_store(&bad_colour, 1); continue; }
-		if (dhw_readback(sr, SW, SW, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, o, SW * SW * 4, &w, &h, &c, &W) != DH_OK || !w) continue;
+		if (dhw_readback(sr, SW, SW, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, o, SW * SW * 4, SW, &w, &h, &c, &W) != DH_OK || !w) continue;
 		for (size_t k = 1; k < (size_t)SW * SW; k++) if (o[k] != o[0]) { atomic_store(&bad_colour, 1); break; }
 		if ((int32_t)(c - last) < 0) atomic_store(&count_back, 1);
 		last = c;
@@ -243,7 +291,7 @@ static void test_threads(void) {
 }
 
 int main(void) {
-	test_layout(); test_rects(); test_hostile_present(); test_guard_page(); test_take(); test_lock(); test_readback(); test_threads();
+	test_layout(); test_rects(); test_hostile_present(); test_late_change(); test_guard_page(); test_none_and_wait(); test_take(); test_lock(); test_readback(); test_readback_stride(); test_threads();
 	puts(fails ? "shm_test: FAILED" : "shm_test: ok");
 	return fails != 0;
 }
