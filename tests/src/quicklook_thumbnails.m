@@ -19,7 +19,7 @@
 
 // Thumbnails of images and PDF pages, from QLThumbnailImageCreate and from QLThumbnailGenerator: their size and
 // contents, and the errors of files that have none. The expected values were observed on
-// macOS 26.7.3.
+// macOS 26.7.3, except where another version is named.
 
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
@@ -302,7 +302,8 @@ int main(void)
         CHECK_LOOK(all(request(@"missing.png", 100, 1, Low), 1), @"[1 Cocoa 4]");
         // A page that is turned by half a right angle does no harm.
         created(@"odd.pdf", 100, 100, nil);
-        // A change of a request does not matter once it is under way.
+        // A change of a request that is under way does no harm: macOS may use the new values, Darling has the old ones.
+        BOOL darling = [QLThumbnailGenerationRequest instancesRespondToSelector:NSSelectorFromString(@"_darlingStart")];
         for (int i = 0; i < 20; i++) {
             __block NSString *result = nil;
             dispatch_semaphore_t done = dispatch_semaphore_create(0);
@@ -314,8 +315,30 @@ int main(void)
             changed.iconMode = YES;
             changed.contentType = UTTypePDF;
             dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC));
-            CHECK_LOOK(result, @"30x100 brrr");
+            CHECK(darling ? [result isEqualToString:@"30x100 brrr"] : result != nil);
         }
+        // Only a cancel after the start counts, and only if the thumbnail is not made yet. Each start is one of its own.
+        // (Observed on macOS 15.8.3.)
+        QLThumbnailGenerationRequest *early = request(@"page.pdf", 90, 1, Best);
+        [[QLThumbnailGenerator sharedGenerator] cancelRequest:early];
+        CHECK_LOOK(best(early, NULL), @"45x90 bwww");
+        int cancelled = 0;
+        for (int i = 0; i < 10; i++) {
+            __block NSString *first = nil;
+            dispatch_semaphore_t done = dispatch_semaphore_create(0);
+            QLThumbnailGenerationRequest *twice = request(@"page.pdf", 700 + i, 2, Best);
+            NSString *look = [NSString stringWithFormat:@"%dx%d bwww", 700 + i, 1400 + 2 * i];
+            [[QLThumbnailGenerator sharedGenerator] generateBestRepresentationForRequest:twice completionHandler:^(QLThumbnailRepresentation *thumbnail, NSError *error) {
+                first = [describe(thumbnail, error) retain];
+                dispatch_semaphore_signal(done);
+            }];
+            [[QLThumbnailGenerator sharedGenerator] cancelRequest:twice];
+            CHECK_LOOK(best(twice, NULL), look);
+            dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC));
+            cancelled += [first isEqualToString:@"QL 5"];
+            CHECK([first isEqualToString:@"QL 5"] || [first isEqualToString:look]);
+        }
+        CHECK(cancelled > 0);
 
         CHECK_LOOK(saved(@"tall.png", @"copy.png", UTTypePNG), @"nothing, 30x100 brrr");
         CHECK_LOOK(saved(@"tall.png", @"copy.jpg", UTTypeJPEG), @"nothing, 30x100 brrr");

@@ -52,7 +52,7 @@ static QLThumbnailRepresentation *thumbnail(QLThumbnailGenerationRequest *reques
     NSURL *url = [request _darlingFileURL];
     CGRect contentRect = CGRectZero;
     *error = nil;
-    if ([original _darlingIsCancelled]) {
+    if ([original _darlingWasCancelledSinceStart:request]) {
         *error = errorWithCode(QLThumbnailErrorRequestCancelled);
         return nil;
     }
@@ -64,6 +64,11 @@ static QLThumbnailRepresentation *thumbnail(QLThumbnailGenerationRequest *reques
     CGImageRef image = _DarlingQLThumbnailCreate(url, request.contentType, request.size, request.scale, request.iconMode, &contentRect);
     if (!image) {
         *error = errorWithCode(QLThumbnailErrorGenerationFailed);
+        return nil;
+    }
+    if ([original _darlingWasCancelledSinceStart:request]) {
+        CGImageRelease(image);
+        *error = errorWithCode(QLThumbnailErrorRequestCancelled);
         return nil;
     }
     QLThumbnailRepresentation *result = [[[QLThumbnailRepresentation alloc] _darlingInitWithImage:image scale:request.scale contentRect:contentRect] autorelease];
@@ -93,7 +98,7 @@ static void later(dispatch_block_t block)
 {
     if (!completionHandler)
         return;
-    QLThumbnailGenerationRequest *copy = [request _darlingCopy];
+    QLThumbnailGenerationRequest *copy = [request _darlingStart];
     later(^{
         Types types = copy.representationTypes;
         NSError *error = nil;
@@ -112,7 +117,7 @@ static void later(dispatch_block_t block)
 {
     if (!updateHandler)
         return;
-    QLThumbnailGenerationRequest *copy = [request _darlingCopy];
+    QLThumbnailGenerationRequest *copy = [request _darlingStart];
     later(^{
         // QUIRK: one call for each type, from the icon to the thumbnail; none without any type.
         Types types = copy.representationTypes;
@@ -148,7 +153,7 @@ static void later(dispatch_block_t block)
     // QUIRK: a type that is no image is a mistake of the caller, not an error.
     if (![contentType conformsToType:UTTypeImage])
         [NSException raise:NSInvalidArgumentException format:@"A thumbnail cannot be saved as %@.", contentType.identifier];
-    QLThumbnailGenerationRequest *copy = [request _darlingCopy];
+    QLThumbnailGenerationRequest *copy = [request _darlingStart];
     later(^{
         NSError *error = nil;
         QLThumbnailRepresentation *best = nil;
@@ -173,7 +178,7 @@ static void later(dispatch_block_t block)
     });
 }
 
-// GUESS: a request that has begun is finished all the same.
+// GUESS: a cancel counts until the picture is drawn; the drawing itself is not interrupted.
 - (void)cancelRequest:(QLThumbnailGenerationRequest *)request
 {
     [request _darlingCancel];

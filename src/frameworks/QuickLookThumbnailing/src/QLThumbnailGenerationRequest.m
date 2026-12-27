@@ -66,24 +66,28 @@
     return _fileURL;
 }
 
-- (QLThumbnailGenerationRequest *)_darlingCopy
+// QUIRK: cancelling a request before it is submitted has no effect. So the copy
+// has the count of its start, and only a later cancel makes a difference.
+// Evidence: black-box observation on macOS 15.8.3 (tier 2). Test: tests/src/quicklook_thumbnails.m.
+- (QLThumbnailGenerationRequest *)_darlingStart
 {
     QLThumbnailGenerationRequest *copy = [[[QLThumbnailGenerationRequest alloc] initWithFileAtURL:_fileURL size:_size scale:_scale
                                                                               representationTypes:_representationTypes] autorelease];
     copy->_contentType = [_contentType copy];
     copy->_minimumDimension = _minimumDimension;
     copy->_iconMode = _iconMode;
+    copy->_cancelCount = __atomic_load_n(&_cancelCount, __ATOMIC_RELAXED);
     return copy;
 }
 
 - (void)_darlingCancel
 {
-    _isCancelled = YES;
+    __atomic_fetch_add(&_cancelCount, 1, __ATOMIC_RELAXED);
 }
 
-- (BOOL)_darlingIsCancelled
+- (BOOL)_darlingWasCancelledSinceStart:(QLThumbnailGenerationRequest *)copy
 {
-    return _isCancelled;
+    return __atomic_load_n(&_cancelCount, __ATOMIC_RELAXED) != copy->_cancelCount;
 }
 
 - (void)setContentType:(UTType *)contentType
