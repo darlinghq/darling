@@ -12,7 +12,8 @@ The 15 names that Screen Sharing imports from ScreenSharingUI, a framework insid
 | Display types 1, 2 and 3 make the second quality, 0 and 4 the first; the second quality answers 1, the first 0 | the same probe, by the names that the app imports |
 | Options for at most 1 display: type 1; for 0, 2 or 3: types 1 and 2 | the same probe |
 | Order of the members of the labels, and that the first quality is the standard one | GUESS |
-| `SSDisplayType` is an `unsigned int` | GUESS; its mangled name shows a C enumeration that is not an `NS_ENUM` |
+| `SSDisplayType` is 64 bits wide | the same probe: `ScreenSharingQuality(from:)` answers the standard quality for 0x100000001, and the pro one for 1 |
+| `SSDisplayType` is an `unsigned long` | GUESS for being unsigned; its mangled name shows a C enumeration that is not an `NS_ENUM` |
 | `SSDisplayConfiguration`: superclass `NSObject`, and an unknown message is logged and returns zero | GUESS; Darling's stub convention |
 | All titles, labels and explanations | Own text |
 | Version `1.0.0` | Darling's default |

@@ -18,14 +18,14 @@ check(MemoryLayout<DisplayTypeOption>.size == 24, "size of an option")
 check(MemoryLayout<ScreenSharingQualityLabels>.size == 32, "size of the labels")
 check(MemoryLayout<PromodeDisplayOptionsPickerView>.size == 32, "size of the picker")
 
-for (raw, answer) in [(0, 0), (1, 1), (2, 1), (3, 1), (4, 0)] as [(UInt32, UInt32)] {
+for (raw, answer) in [(0, 0), (1, 1), (2, 1), (3, 1), (4, 0), (0x1_0000_0001, 0)] as [(UInt, UInt)] {
     check(ScreenSharingQuality(from: SSDisplayType(rawValue: raw)).displayType.rawValue == answer, "display type \(raw)")
 }
 let standard = ScreenSharingQuality(from: SSDisplayTypeStandard), pro = ScreenSharingQuality(from: SSDisplayTypeOneVirtual)
 check(standard != pro && Set([standard, pro, pro]).count == 2, "two qualities")
 check(ScreenSharingQuality.standardQualityLabels.title != ScreenSharingQuality.proQualityLabels.title, "titles differ")
 
-for (max, ids) in [(0, [1, 2]), (1, [1]), (2, [1, 2]), (3, [1, 2])] as [(Int, [UInt32])] {
+for (max, ids) in [(0, [1, 2]), (1, [1]), (2, [1, 2]), (3, [1, 2])] as [(Int, [UInt])] {
     let options = DisplayTypeOption.proModeDisplayTypeOptions(maxVirtualDisplays: max)
     check(options.map(\.id.rawValue) == ids, "options for \(max) displays")
     check(options.first?.label == DisplayTypeOption.oneVirtualDisplayLabel, "label for one display")

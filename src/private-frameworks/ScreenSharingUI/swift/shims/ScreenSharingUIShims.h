@@ -6,7 +6,7 @@
 
 /* How many virtual displays a session has. The type of the names in the .tbd is a C enumeration that is not an
    NS_ENUM. PROVENANCE.md has the source of the values. */
-typedef enum SSDisplayType : unsigned int {
+typedef enum SSDisplayType : unsigned long {
 	SSDisplayTypeStandard = 0,
 	SSDisplayTypeOneVirtual = 1,
 	SSDisplayTypeTwoVirtual = 2,
