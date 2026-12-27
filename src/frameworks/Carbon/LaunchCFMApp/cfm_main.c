@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "cfm_main.h"
-#include "cfm_toolbox.h"
 
 #include <string.h>
 
@@ -8,6 +7,7 @@
 #include "cfm_initblock.h"
 #include "cfm_resfork.h"
 #include "cfm_run.h"
+#include "cfm_toolbox.h"
 #include "classic_launch.h"
 
 static int fail(FILE *err, const char *path, const char *what)
