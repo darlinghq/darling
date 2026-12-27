@@ -15,6 +15,8 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 	add_darling_swift_library(TeaFoundation
 		PRIVATE_FRAMEWORK
 		SOURCES
+			src/Container.swift
+			src/Assemblies.swift
 			src/Promise.swift
 			src/Async.swift
 			src/Collections.swift
