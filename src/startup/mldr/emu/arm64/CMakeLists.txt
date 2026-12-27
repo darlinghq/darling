@@ -60,7 +60,7 @@ target_link_options(mldr_dynarmic_test PRIVATE -pthread)
 target_link_libraries(mldr_dynarmic_test PRIVATE darling-dynarmic)
 add_test(NAME mldr_dynarmic COMMAND mldr_dynarmic_test)
 set_tests_properties(mldr_dynarmic PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-dynarmic>")
-add_test(NAME mldr_aot_update COMMAND bash "${CMAKE_SOURCE_DIR}/tests/mldr/aot_update.sh" $<TARGET_FILE:darling-aot>
+add_test(NAME mldr_aot_update COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/mldr/aot_update.sh" $<TARGET_FILE:darling-aot>
 	"${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(mldr_aot_update PROPERTIES TIMEOUT 300)
 
