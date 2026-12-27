@@ -51,7 +51,10 @@ if (TARGET swiftSwiftUI AND TARGET swiftAppIntents AND TARGET swiftCoreLocation)
 	get_directory_property(swiftui_flags DIRECTORY "${DARLING_SWIFT_SOURCE_DIR}" DEFINITION osui_swiftui_test_flags)
 	add_darling_swift_object(MailUI
 		SOURCES
+			swift/Looks.swift
 			swift/Query.swift
+			swift/SearchItems.swift
+			swift/Services.swift
 			swift/Text.swift
 		MODULES SwiftUI AppIntents AppKit CoreLocation Foundation os
 		MODULE_SUBDIR MailUI
