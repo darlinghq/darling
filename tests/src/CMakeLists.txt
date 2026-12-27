@@ -1082,6 +1082,14 @@ if (TARGET MobileTimer AND TARGET MobileTimerSupport AND TARGET MobileTimerUI AN
 	endforeach()
 endif()
 
+# Private frameworks of Print Center
+if (TARGET PrintKit AND TARGET LinkMetadata AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_stub_print ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_print_${arch} PrintKit LinkMetadata)
+	endforeach()
+endif()
+
 # The functions of PhotosFormats
 if (TARGET PhotosFormats AND DARLING_ARCHS_64BIT)
 	darling_guest_test(photosformats_functions ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES UniformTypeIdentifiers)
