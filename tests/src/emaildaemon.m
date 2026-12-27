@@ -560,7 +560,7 @@ static const char *const kSwiftNames[] = {
 	"_$s11EmailDaemon19MailMessageEntityIDVN",
 };
 enum { kSwiftCount = (int)(sizeof(kSwiftNames) / sizeof(kSwiftNames[0])) };
-static uint32_t swift_n; // Swift libraries that the framework links
+static uint32_t swift_n, swift_fnd; // 1 when the framework links libswiftCore and libswiftFoundation
 
 static int check_macho(const uint8_t *base, size_t sz)
 {
@@ -585,7 +585,8 @@ static int check_macho(const uint8_t *base, size_t sz)
 			const char *nm = NULL;
 			if (dylib_name(lc, &nm) != 0) { fprintf(stderr, "FAIL macho: bad dylib name\n"); ++f; }
 			else if (lc->cmd != LC_LOAD_DYLIB) { fprintf(stderr, "FAIL macho: non-LOAD dep %s\n", nm); ++extra_n; }
-			else if (strncmp(nm, "/usr/lib/swift/", 15) == 0) ++swift_n;
+			else if (strcmp(nm, "/usr/lib/swift/libswiftCore.dylib") == 0) ++swift_n;
+			else if (strcmp(nm, "/usr/lib/swift/libswiftFoundation.dylib") == 0) ++swift_fnd;
 			else {
 				++load_n;
 				if (ends_with(nm, "/libSystem.B.dylib") || strcmp(nm, "libSystem.B.dylib") == 0) ++has_sys;
@@ -607,7 +608,7 @@ static int check_macho(const uint8_t *base, size_t sz)
 		off += lc->cmdsize;
 	}
 	if (off != mh->sizeofcmds || id_n != 1 || extra_n != 0 || load_n != 5 || has_sys != 1 || has_objc != 1 ||
-	    has_fnd != 1 || has_ext != 2 || sym_n != 1 || dysym_n != 1 || nextdef != (uint32_t)(kExpectedCount + (swift_n ? kSwiftCount : 0)) || csig_n != 1 || csig_ok != 1) {
+	    has_fnd != 1 || has_ext != 2 || swift_n > 1 || swift_fnd != swift_n || sym_n != 1 || dysym_n != 1 || nextdef != (uint32_t)(kExpectedCount + (swift_n ? kSwiftCount : 0)) || csig_n != 1 || csig_ok != 1) {
 		fprintf(stderr, "FAIL macho: id=%u load=%u(%u,%u,%u,%u) extra=%u nextdef=%u csig=%u/%u\n",
 		        id_n, load_n, has_sys, has_objc, has_fnd, has_ext, extra_n, nextdef, csig_ok, csig_n);
 		return f + 1;
