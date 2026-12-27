@@ -34,6 +34,35 @@ static const char *const kTail = "/ContactsPersistence.framework/Versions/A/Cont
 static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 / 1.0.0 */
 
 static const char *const kExpectedSyms[] = {
+	"_ABCDAccountContainerSuffix", "_ABCDActivityAlertRingtoneKey", "_ABCDActivityAlertTextToneKey", "_ABCDContainerGuardianRestrictedKey",
+	"_ABCDContainerLastSyncDateKey", "_ABCDContainerNameKey", "_ABCDContainerTypeKey", "_ABCDUnifiedContactInfoEntityName",
+	"_CNCDActivityAlertKeyRingtone", "_CNCDActivityAlertKeyTextTone", "_CNCDActivityAlertKeyToneDictionary", "_CNCDAddressingGrammarKeyAddressingGrammar",
+	"_CNCDCalendarURIKeyURL", "_CNCDCardDAVLegacyCustomPropertyExternalCollectionPath", "_CNCDCardDAVLegacyCustomPropertyExternalFilename",
+	"_CNCDCardDAVLegacyCustomPropertyExternalGroupBehavior", "_CNCDCardDAVLegacyCustomPropertyExternalHash",
+	"_CNCDCardDAVLegacyCustomPropertyExternalModificationTag", "_CNCDCardDAVLegacyCustomPropertyExternalUUID",
+	"_CNCDCardDAVLegacyCustomPropertySyncStatus", "_CNCDCardDAVLegacyGroupBehaviorAlternateCollection", "_CNCDCardDAVLegacyGroupBehaviorSharedCollection",
+	"_CNCDCardDAVLegacyGroupBehaviorUserCollection", "_CNCDCardDAVLegacyGroupBehaviorUserData", "_CNCDContactIOSLegacyIdentifier",
+	"_CNCDContactKeyAddressingGrammar", "_CNCDContactKeyAlertTone", "_CNCDContactKeyAvatarRecipeData", "_CNCDContactKeyBirthday",
+	"_CNCDContactKeyBirthdayComponents", "_CNCDContactKeyBirthdayYear", "_CNCDContactKeyBirthdayYearless", "_CNCDContactKeyCalenderURIs",
+	"_CNCDContactKeyContactIndex", "_CNCDContactKeyContainer", "_CNCDContactKeyContainerWhereContactIsMe", "_CNCDContactKeyCropRect",
+	"_CNCDContactKeyCropRectHash", "_CNCDContactKeyCropRectID", "_CNCDContactKeyDates", "_CNCDContactKeyDepartment",
+	"_CNCDContactKeyDistributionListConfigs", "_CNCDContactKeyDowntimeWhitelist", "_CNCDContactKeyEmailAddresses", "_CNCDContactKeyFirstName",
+	"_CNCDContactKeyIdentitityUniqueId", "_CNCDContactKeyImageData", "_CNCDContactKeyImageHash", "_CNCDContactKeyImageReference",
+	"_CNCDContactKeyImageSyncFailedTime", "_CNCDContactKeyImageType", "_CNCDContactKeyIndexStringForIndexing", "_CNCDContactKeyIsCompany",
+	"_CNCDContactKeyJobTitle", "_CNCDContactKeyLastName", "_CNCDContactKeyLinkID", "_CNCDContactKeyLunarBirthdayComponents", "_CNCDContactKeyMaidenName",
+	"_CNCDContactKeyMemojiMetadata", "_CNCDContactKeyMessagingAddresses", "_CNCDContactKeyMiddleName", "_CNCDContactKeyNickname", "_CNCDContactKeyNote",
+	"_CNCDContactKeyOrganization", "_CNCDContactKeyParentGroups", "_CNCDContactKeyPhoneNumbers", "_CNCDContactKeyPhonemeData",
+	"_CNCDContactKeyPhoneticFirstName", "_CNCDContactKeyPhoneticLastName", "_CNCDContactKeyPhoneticMiddleName", "_CNCDContactKeyPhoneticOrganization",
+	"_CNCDContactKeyPostalAddresses", "_CNCDContactKeyPreferredApplePersonaIdentifier", "_CNCDContactKeyPreferredForLinkName",
+	"_CNCDContactKeyPreferredForLinkPhoto", "_CNCDContactKeyPreferredLikenessSource", "_CNCDContactKeyPrivacyFlags", "_CNCDContactKeyRelatedNames",
+	"_CNCDContactKeySensitiveContentConfiguration", "_CNCDContactKeySharedPhotoDisplayPreference", "_CNCDContactKeySocialProfile",
+	"_CNCDContactKeySortingFirstName", "_CNCDContactKeySortingLastName", "_CNCDContactKeySuffix", "_CNCDContactKeyThumbnailImageData",
+	"_CNCDContactKeyTitle", "_CNCDContactKeyTmpHomePage", "_CNCDContactKeyTmpIdentities", "_CNCDContactKeyURLAddresses", "_CNCDContactKeyWallpaper",
+	"_CNCDContactKeyWallpaperSyncFailedTime", "_CNCDContactKeyWallpaperURI", "_CNCDContactStoreDidChangeNotification", "_CNCDContainerKeyContacts",
+	"_CNCDContainerKeyDeletedRecords", "_CNCDContainerKeyExternalIdentifier", "_CNCDContainerKeyGroups", "_CNCDContainerKeyMe", "_CNCDContainerKeyName",
+	"_CNCDContainerKeyProviderIdentifier", "_CNCDContainerKeyProviderMetadata", "_CNCDContainerKeyRemoteLocation", "_CNCDContainerKeyType",
+	"_CNCDContainerLocalLocation", "_CNCDContainerRelationshipName", "_CNCDContainerRemoteLocationKey", "_CNCDCustomPropertyNameKey",
+	"_CNCDCustomPropertyRecordTypeKey", "_CNCDCustomPropertyValueCustomPropertyRelationshipKey", "_CNCDCustomPropertyValueStringValueKey",
 	"_OBJC_CLASS_$_ABCDAddressingGrammar", "_OBJC_CLASS_$_ABCDAlertTone", "_OBJC_CLASS_$_ABCDCalendarURI", "_OBJC_CLASS_$_ABCDContact",
 	"_OBJC_CLASS_$_ABCDContactDate", "_OBJC_CLASS_$_ABCDContactIndex", "_OBJC_CLASS_$_ABCDContainer", "_OBJC_CLASS_$_ABCDContainerDiff",
 	"_OBJC_CLASS_$_ABCDContainerPermissions", "_OBJC_CLASS_$_ABCDContainerUpdate", "_OBJC_CLASS_$_ABCDCustomProperty",
@@ -107,7 +136,55 @@ static const char *const kExpectedSyms[] = {
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
-	
+	{"ABCDAccountContainerSuffix", ":ABAccount"}, {"ABCDActivityAlertRingtoneKey", "com.apple.activityalert.call"},
+	{"ABCDActivityAlertTextToneKey", "com.apple.activityalert.text"}, {"ABCDContainerGuardianRestrictedKey", "guardianRestricted"},
+	{"ABCDContainerLastSyncDateKey", "lastSyncDate"}, {"ABCDContainerNameKey", "name"}, {"ABCDContainerTypeKey", "type"},
+	{"ABCDUnifiedContactInfoEntityName", "CNCDUnifiedContactInfo"}, {"CNCDActivityAlertKeyRingtone", "com.apple.activityalert.call"},
+	{"CNCDActivityAlertKeyTextTone", "com.apple.activityalert.text"}, {"CNCDActivityAlertKeyToneDictionary", "toneDictionary"},
+	{"CNCDAddressingGrammarKeyAddressingGrammar", "addressingGrammar"}, {"CNCDCalendarURIKeyURL", "url"},
+	{"CNCDCardDAVLegacyCustomPropertyExternalCollectionPath", "com.apple.collectionpath"},
+	{"CNCDCardDAVLegacyCustomPropertyExternalFilename", "com.apple.carddavvcf"},
+	{"CNCDCardDAVLegacyCustomPropertyExternalGroupBehavior", "com.apple.addlInfo"}, {"CNCDCardDAVLegacyCustomPropertyExternalHash", "com.apple.vcardhash"},
+	{"CNCDCardDAVLegacyCustomPropertyExternalModificationTag", "com.apple.etag"}, {"CNCDCardDAVLegacyCustomPropertyExternalUUID", "com.apple.uuid"},
+	{"CNCDCardDAVLegacyCustomPropertySyncStatus", "com.apple.synced"}, {"CNCDCardDAVLegacyGroupBehaviorAlternateCollection", "type:AlternateAB"},
+	{"CNCDCardDAVLegacyGroupBehaviorSharedCollection", "type:SharedAB"}, {"CNCDCardDAVLegacyGroupBehaviorUserCollection", "type:UsersAB"},
+	{"CNCDCardDAVLegacyGroupBehaviorUserData", "type:ServerGroup"}, {"CNCDContactIOSLegacyIdentifier", "iOSLegacyIdentifier"},
+	{"CNCDContactKeyAddressingGrammar", "addressingGrammars"}, {"CNCDContactKeyAlertTone", "alertTones"},
+	{"CNCDContactKeyAvatarRecipeData", "avatarRecipeData"}, {"CNCDContactKeyBirthday", "birthday"},
+	{"CNCDContactKeyBirthdayComponents", "birthdayComponents"}, {"CNCDContactKeyBirthdayYear", "birthdayYear"},
+	{"CNCDContactKeyBirthdayYearless", "birthdayYearless"}, {"CNCDContactKeyCalenderURIs", "calendarURIs"}, {"CNCDContactKeyContactIndex", "contactIndex"},
+	{"CNCDContactKeyContainer", "container"}, {"CNCDContactKeyContainerWhereContactIsMe", "containerWhereContactIsMe"},
+	{"CNCDContactKeyCropRect", "cropRect"}, {"CNCDContactKeyCropRectHash", "cropRectHash"}, {"CNCDContactKeyCropRectID", "cropRectID"},
+	{"CNCDContactKeyDates", "dates"}, {"CNCDContactKeyDepartment", "department"}, {"CNCDContactKeyDistributionListConfigs", "distributionListConfigs"},
+	{"CNCDContactKeyDowntimeWhitelist", "downtimeWhitelist"}, {"CNCDContactKeyEmailAddresses", "emailAddresses"}, {"CNCDContactKeyFirstName", "firstName"},
+	{"CNCDContactKeyIdentitityUniqueId", "identityUniqueId"}, {"CNCDContactKeyImageData", "imageData"}, {"CNCDContactKeyImageHash", "imageHash"},
+	{"CNCDContactKeyImageReference", "imageReference"}, {"CNCDContactKeyImageSyncFailedTime", "imageSyncFailedTime"},
+	{"CNCDContactKeyImageType", "imageType"}, {"CNCDContactKeyIndexStringForIndexing", "stringForIndexing"}, {"CNCDContactKeyIsCompany", "isCompany"},
+	{"CNCDContactKeyJobTitle", "jobTitle"}, {"CNCDContactKeyLastName", "lastName"}, {"CNCDContactKeyLinkID", "linkId"},
+	{"CNCDContactKeyLunarBirthdayComponents", "lunarBirthdayComponents"}, {"CNCDContactKeyMaidenName", "maidenName"},
+	{"CNCDContactKeyMemojiMetadata", "memojiMetadata"}, {"CNCDContactKeyMessagingAddresses", "messagingAddresses"},
+	{"CNCDContactKeyMiddleName", "middleName"}, {"CNCDContactKeyNickname", "nickname"}, {"CNCDContactKeyNote", "note"},
+	{"CNCDContactKeyOrganization", "organization"}, {"CNCDContactKeyParentGroups", "parentGroups"}, {"CNCDContactKeyPhoneNumbers", "phoneNumbers"},
+	{"CNCDContactKeyPhonemeData", "phonemeData"}, {"CNCDContactKeyPhoneticFirstName", "phoneticFirstName"},
+	{"CNCDContactKeyPhoneticLastName", "phoneticLastName"}, {"CNCDContactKeyPhoneticMiddleName", "phoneticMiddleName"},
+	{"CNCDContactKeyPhoneticOrganization", "phoneticOrganization"}, {"CNCDContactKeyPostalAddresses", "postalAddresses"},
+	{"CNCDContactKeyPreferredApplePersonaIdentifier", "preferredApplePersonaIdentifier"}, {"CNCDContactKeyPreferredForLinkName", "preferredForLinkName"},
+	{"CNCDContactKeyPreferredForLinkPhoto", "preferredForLinkPhoto"}, {"CNCDContactKeyPreferredLikenessSource", "preferredLikenessSource"},
+	{"CNCDContactKeyPrivacyFlags", "privacyFlags"}, {"CNCDContactKeyRelatedNames", "relatedNames"},
+	{"CNCDContactKeySensitiveContentConfiguration", "sensitiveContentConfiguration"},
+	{"CNCDContactKeySharedPhotoDisplayPreference", "sharedPhotoDisplayPreference"}, {"CNCDContactKeySocialProfile", "socialProfiles"},
+	{"CNCDContactKeySortingFirstName", "sortingFirstName"}, {"CNCDContactKeySortingLastName", "sortingLastName"}, {"CNCDContactKeySuffix", "suffix"},
+	{"CNCDContactKeyThumbnailImageData", "thumbnailImageData"}, {"CNCDContactKeyTitle", "title"}, {"CNCDContactKeyTmpHomePage", "tmpHomePage"},
+	{"CNCDContactKeyTmpIdentities", "tmpIdentities"}, {"CNCDContactKeyURLAddresses", "urlAddresses"}, {"CNCDContactKeyWallpaper", "wallpaper"},
+	{"CNCDContactKeyWallpaperSyncFailedTime", "wallpaperSyncFailedTime"}, {"CNCDContactKeyWallpaperURI", "wallpaperURI"},
+	{"CNCDContactStoreDidChangeNotification", "CNContactStoreDidChangeNotification"}, {"CNCDContainerKeyContacts", "contacts"},
+	{"CNCDContainerKeyDeletedRecords", "deletedRecords"}, {"CNCDContainerKeyExternalIdentifier", "externalIdentifier"},
+	{"CNCDContainerKeyGroups", "groups"}, {"CNCDContainerKeyMe", "me"}, {"CNCDContainerKeyName", "name"},
+	{"CNCDContainerKeyProviderIdentifier", "providerIdentifier"}, {"CNCDContainerKeyProviderMetadata", "providerMetadata"},
+	{"CNCDContainerKeyRemoteLocation", "remoteLocation"}, {"CNCDContainerKeyType", "type"}, {"CNCDContainerLocalLocation", "local"},
+	{"CNCDContainerRelationshipName", "container"}, {"CNCDContainerRemoteLocationKey", "remoteLocation"}, {"CNCDCustomPropertyNameKey", "propertyName"},
+	{"CNCDCustomPropertyRecordTypeKey", "recordType"}, {"CNCDCustomPropertyValueCustomPropertyRelationshipKey", "customProperty"},
+	{"CNCDCustomPropertyValueStringValueKey", "stringValue"},
 };
 
 enum {
@@ -454,10 +531,12 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
-		for (int i = 0; i < kClassCount; ++i) {
-			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) { fprintf(stderr, "FAIL class table\n"); ++f; continue; }
-			f += check_class(h, hdr, kExpectedSyms[i] + 14);
+		int classes = 0;
+		for (int i = 0; i < kExpectedCount; ++i) {
+			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;
+			f += check_class(h, hdr, kExpectedSyms[i] + 14); ++classes;
 		}
+		if (classes != kClassCount) { fprintf(stderr, "FAIL class table\n"); ++f; }
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL contactspersistence_test: %d\n", f); return 1; }
 		printf("PASS: contactspersistence_test\n");
