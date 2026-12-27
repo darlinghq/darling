@@ -256,6 +256,7 @@
   "pfw-CalDAV": {"dirs": ["src/private-frameworks/CalDAV"], "deps": ["pfw-CoreDAV"]},
   "pfw-ContactsFoundation": {"dirs": ["src/private-frameworks/ContactsFoundation"], "deps": []},
   "pfw-CoreDAV": {"dirs": ["src/private-frameworks/CoreDAV"], "deps": []},
+  "pfw-ContactsPersistence": {"dirs": ["src/private-frameworks/ContactsPersistence"], "deps": ["gui-cluster", "pfw-ContactsFoundation"]},
   "pfw-CoreRecognition": {"dirs": ["src/private-frameworks/CoreRecognition"], "deps": ["gui-cluster"]},
   "pfw-CPAnalytics": {"dirs": ["src/private-frameworks/CPAnalytics"], "deps": []},
   "pfw-CPMS": {"dirs": ["src/private-frameworks/CPMS"], "deps": []},
