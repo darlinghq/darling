@@ -23,6 +23,10 @@
 #include <CoreFoundation/CoreFoundation.h>
 
 extern const CFStringRef kAOSAppleAccountInfoKey;
+extern const CFStringRef kAOSDeviceListKey;
+extern const CFStringRef kAOSDeviceModelDisplayNameKey;
+extern const CFStringRef kAOSDeviceModelKey;
+extern const CFStringRef kAOSDeviceNameKey;
 extern const CFStringRef kAOSErrorDomain;
 extern const CFStringRef kAOSMMeInfoKey;
 extern const CFStringRef kAOSPersonIDKey;
@@ -31,6 +35,7 @@ extern const CFStringRef kAOSURLKey;
 
 /* The argument lists are not known; the implementations ignore their arguments. */
 CFTypeRef AOSAccountCreate();
+CFTypeRef _AOSAccountRetrieveDeviceList();
 CFTypeRef _AOSAccountRetrieveInfo();
 Boolean AOSTransactionSuccessful();
 CFTypeRef AOSTransactionGetResult();

@@ -33,6 +33,10 @@ NSNotificationName const PDFViewChangedHistoryNotification = @"PDFViewChangedHis
 NSNotificationName const PDFViewCopyPermissionNotification = @"PDFViewCopyPermission";
 NSNotificationName const PDFViewDisplayBoxChangedNotification = @"PDFViewDisplayBoxChanged";
 NSNotificationName const PDFViewDisplayModeChangedNotification = @"PDFViewDisplayModeChanged";
+// Private, posted by nothing here yet. Test: tests/src/app_string_constants_6.m
+NSNotificationName const PDFTextSelectionMenuDidChangeScrollPosition = @"PDFTextSelectionMenuDidChangeScrollPosition";
+NSNotificationName const PDFTextSelectionMenuWillChangeScrollPosition = @"PDFTextSelectionMenuWillChangeScrollPosition";
+// Test: tests/src/pdfkit_documented_constants.m
 NSNotificationName const PDFViewPrintPermissionNotification = @"PDFViewPrintPermission";
 NSNotificationName const PDFViewScaleChangedNotification = @"PDFViewScaleChanged";
 

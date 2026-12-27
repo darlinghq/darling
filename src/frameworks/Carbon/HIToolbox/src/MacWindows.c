@@ -434,7 +434,10 @@ static void syncRecord(WindowRef window)
 	struct ClassicWindowFields* fields = classicFields(window);
 	Rect structure = structureOf(window);
 
-	fields->windowKind = window->kind;
+	// windowKind is the program's to write too (a desk accessory puts its driver reference number there): the record,
+	// zero until the first call here, keeps it
+	if (fields->windowKind == 0)
+		fields->windowKind = window->kind;
 	fields->visible = window->visible;
 	fields->hilited = window->hilited;
 	fields->goAwayFlag = (window->attributes & kWindowCloseBoxAttribute) != 0;
@@ -6637,7 +6640,9 @@ void _HIWindowPositionByWord(WindowRef window, WindowRef parent, UInt16 position
 
 SInt16 GetWindowKind(WindowRef window)
 {
-	return IsValidWindowPtr(window) ? window->kind : 0;
+	if (!IsValidWindowPtr(window))
+		return 0;
+	return window->port && classicFields(window)->windowKind != 0 ? classicFields(window)->windowKind : window->kind;
 }
 
 void SetWindowKind(WindowRef window, SInt16 kind)
@@ -6645,6 +6650,8 @@ void SetWindowKind(WindowRef window, SInt16 kind)
 	if (IsValidWindowPtr(window))
 	{
 		window->kind = kind;
+		if (window->port)
+			classicFields(window)->windowKind = kind;
 		syncRecord(window);
 	}
 }

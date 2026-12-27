@@ -191,6 +191,8 @@ add_framework(MapKit
         src/_MKMapViewSuspendedEffectsToken.m
         src/MKPlaceSectionRowView.m
         src/MKMapItemIdentifier.m
+        src/MKMapItemRequest.m
+        src/MKReverseGeocodingRequest.m
         src/MKBlurBackingLayer.m
         src/_MXExtensionHostContext.m
         src/MKEmptyTextAttachmentCell.m

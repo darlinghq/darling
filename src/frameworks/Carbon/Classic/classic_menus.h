@@ -59,6 +59,8 @@ void classic_menu_DisableItem(void *h, int16_t item);
 void classic_menu_CheckItem(void *h, int16_t item, uint8_t checked);
 int16_t classic_menu_CountMItems(void *h);
 int32_t classic_menu_PopUpMenuSelect(void *h, int16_t top, int16_t left, int16_t item);
+int32_t classic_menu_MenuSelect(uint32_t start_point);
+int32_t classic_menu_MenuKey(int16_t key);
 void classic_menu_SetItemIcon(void *h, int16_t item, uint8_t icon);
 void classic_menu_GetItemIcon(void *h, int16_t item, void *icon);
 void classic_menu_SetMenuFlash(int16_t count);

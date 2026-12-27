@@ -28,4 +28,5 @@ add_framework(CommerceKit
 
     DEPENDENCIES
         system
+        CoreFoundation
 )

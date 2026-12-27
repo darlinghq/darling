@@ -29,6 +29,7 @@ extern NSString *const UNNotificationAttachmentOptionsTypeHintKey;
 extern NSString *const UNNotificationAttachmentOptionsThumbnailClippingRectKey;
 extern NSString *const UNNotificationAttachmentOptionsThumbnailHiddenKey;
 extern NSString *const UNNotificationAttachmentOptionsThumbnailTimeKey;
+extern NSString *const UNNotificationAttachmentOptionsHiddenFromDefaultExpandedViewKey;
 
 // The domain of the errors UserNotifications reports.
 extern NSString *const UNErrorDomain;
