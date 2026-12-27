@@ -173,6 +173,70 @@ MAIL_EXPORT extern NSString * const MFSortOrderSender;
 MAIL_EXPORT extern NSString * const MFSortOrderSize;
 MAIL_EXPORT extern NSString * const MFSortOrderSubject;
 MAIL_EXPORT extern NSString * const MFSortOrderUniqueID;
+MAIL_EXPORT extern NSString * const MFSortOrderVIP;
+MAIL_EXPORT extern NSString * const MFStringKeyActivityFetchingNewMailFormat;
+MAIL_EXPORT extern NSString * const MFStringKeyAllSignaturesItem;
+MAIL_EXPORT extern NSString * const MFStringKeyAppendNotAllowedFormat;
+MAIL_EXPORT extern NSString * const MFStringKeyAppleNewsRuleName;
+MAIL_EXPORT extern NSString * const MFStringKeyCopyOfFormat;
+MAIL_EXPORT extern NSString * const MFStringKeyErrorTitle;
+MAIL_EXPORT extern NSString * const MFStringKeyFlagsSpecialMailboxName;
+MAIL_EXPORT extern NSString * const MFStringKeyIMAPAddingMessages;
+MAIL_EXPORT extern NSString * const MFStringKeyIMAPChangingFlagsTaskName;
+MAIL_EXPORT extern NSString * const MFStringKeyInvalidRuleTitle;
+MAIL_EXPORT extern NSString * const MFStringKeyMailboxDisplayFormat;
+MAIL_EXPORT extern NSString * const MFStringKeyNoOfflineMailboxRenaming;
+MAIL_EXPORT extern NSString * const MFStringKeyNoneMenuItem;
+MAIL_EXPORT extern NSString * const MFStringKeySaveMessageFailedMessage;
+MAIL_EXPORT extern NSString * const MFStringKeySendLaterIdentifier;
+MAIL_EXPORT extern NSString * const MFStringKeySignatureNoneMenuItem;
+MAIL_EXPORT extern NSString * const MFStringKeyVIPSpecialMailboxName;
+MAIL_EXPORT extern NSString * const MFStringKeyWarningTitle;
+MAIL_EXPORT extern NSString * const MFStringKeyWritingChangesToDiskFormat;
+MAIL_EXPORT extern NSString * const MFSyncedFileDidChangeNotification;
+MAIL_EXPORT extern NSString * const MFTopHitsQueryIdentifier;
+MAIL_EXPORT extern NSString * const MFURLInfoKeyAccount;
+MAIL_EXPORT extern NSString * const MFURLInfoKeyRelativePath;
+MAIL_EXPORT extern NSString * const MFVIPSendersDidChangeNotification;
+MAIL_EXPORT extern NSString * const MFWillRefreshAccountStatusNotification;
+MAIL_EXPORT extern NSString * const StringTableAccessibility;
+MAIL_EXPORT extern NSString * const StringTableAccountInfo;
+MAIL_EXPORT extern NSString * const StringTableAlerts;
+MAIL_EXPORT extern NSString * const StringTableAssistant;
+MAIL_EXPORT extern NSString * const StringTableCompose;
+MAIL_EXPORT extern NSString * const StringTableEncryption;
+MAIL_EXPORT extern NSString * const StringTableIOErrorWindow;
+MAIL_EXPORT extern NSString * const StringTableLockStealing;
+MAIL_EXPORT extern NSString * const StringTableMenuItems;
+MAIL_EXPORT extern NSString * const StringTablePreferences;
+MAIL_EXPORT extern NSString * const StringTableReadOnlyError;
+MAIL_EXPORT extern NSString * const StringTableStartup;
+MAIL_EXPORT extern NSString * const SwipeActionDefaultsKey;
+MAIL_EXPORT extern NSString * const kMFNotificationIdentifierButtonArchive;
+MAIL_EXPORT extern NSString * const kMFNotificationIdentifierButtonDelete;
+MAIL_EXPORT extern NSString * const kMFNotificationIdentifierButtonMarkAsRead;
+MAIL_EXPORT extern NSString * const kMFNotificationIdentifierButtonReply;
+MAIL_EXPORT extern NSString * const kMFUserNotificationKeyMailboxID;
+MAIL_EXPORT extern NSString * const kMFUserNotificationKeyMessageID;
+MAIL_EXPORT extern NSString * const kMFUserNotificationKeyMessageIDHeaderHash;
+
+/* GUESS: signatures unknown. */
+MAIL_EXPORT void *MFAttachmentTypeForUTType(void);
+MAIL_EXPORT void *MFCompareFunctionForSortOrder(void);
+MAIL_EXPORT void *MFGetComparatorFromCompareFunction(void);
+MAIL_EXPORT void *MFMailDropLog(void);
+
+/* Rung 4: the first four bytes, from a guest probe (see PROVENANCE.md). GUESS: const, the type, and zero in the upper half. */
+MAIL_EXPORT extern const long MFLibraryLoadConversationFlags;
+MAIL_EXPORT extern const long MFLibraryLoadIncludeConversations;
+MAIL_EXPORT extern const long MFLibraryLoadIncludeToCCInfo;
+MAIL_EXPORT extern const long MFLibraryLoadLabels;
+MAIL_EXPORT extern const long MFLibraryLoadMessageGlobalData;
+MAIL_EXPORT extern const long MFLibraryLoadSender;
+MAIL_EXPORT extern const long MFLibraryLoadSenderBucketData;
+MAIL_EXPORT extern const long MFLibraryLoadSubject;
+MAIL_EXPORT extern const long MFLibraryLoadTo;
+MAIL_EXPORT extern const long MFPOPAccountDeleteMessagesOnServerIntervalDefaultValue;
 
 MAIL_EXPORT @interface MCMessageToMEMessageTransformer : NSObject @end
 MAIL_EXPORT @interface MFAccount : NSObject @end

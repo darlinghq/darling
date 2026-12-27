@@ -169,6 +169,72 @@ MAIL_EXPORT NSString * const MFSortOrderSender = @"from";
 MAIL_EXPORT NSString * const MFSortOrderSize = @"bytes";
 MAIL_EXPORT NSString * const MFSortOrderSubject = @"subject";
 MAIL_EXPORT NSString * const MFSortOrderUniqueID = @"library-id";
+MAIL_EXPORT NSString * const MFSortOrderVIP = @"isvip";
+MAIL_EXPORT NSString * const MFStringKeyActivityFetchingNewMailFormat = @"ActivityFetchingNewMailFormat";
+MAIL_EXPORT NSString * const MFStringKeyAllSignaturesItem = @"AllSignaturesItem";
+MAIL_EXPORT NSString * const MFStringKeyAppendNotAllowedFormat = @"AppendNotAllowedFormat%1$@";
+MAIL_EXPORT NSString * const MFStringKeyAppleNewsRuleName = @"AppleNewsRuleName";
+MAIL_EXPORT NSString * const MFStringKeyCopyOfFormat = @"CopyOfFormat%1$@";
+MAIL_EXPORT NSString * const MFStringKeyErrorTitle = @"ErrorTitle";
+MAIL_EXPORT NSString * const MFStringKeyFlagsSpecialMailboxName = @"FlagsSpecialMailboxName";
+MAIL_EXPORT NSString * const MFStringKeyIMAPAddingMessages = @"IMAPAddingMessages";
+MAIL_EXPORT NSString * const MFStringKeyIMAPChangingFlagsTaskName = @"IMAPChangingFlagsTaskName";
+MAIL_EXPORT NSString * const MFStringKeyInvalidRuleTitle = @"InvalidRuleTitle";
+MAIL_EXPORT NSString * const MFStringKeyMailboxDisplayFormat = @"MailboxDisplayFormat%1$@%2$@";
+MAIL_EXPORT NSString * const MFStringKeyNoOfflineMailboxRenaming = @"NoOfflineMailboxRenaming";
+MAIL_EXPORT NSString * const MFStringKeyNoneMenuItem = @"NoneMenuItem";
+MAIL_EXPORT NSString * const MFStringKeySaveMessageFailedMessage = @"SaveMessageFailedMessage";
+MAIL_EXPORT NSString * const MFStringKeySendLaterIdentifier = @"Send Later";
+MAIL_EXPORT NSString * const MFStringKeySignatureNoneMenuItem = @"SignatureNoneMenuItem";
+MAIL_EXPORT NSString * const MFStringKeyVIPSpecialMailboxName = @"VIPSpecialMailboxName";
+MAIL_EXPORT NSString * const MFStringKeyWarningTitle = @"WarningTitle";
+MAIL_EXPORT NSString * const MFStringKeyWritingChangesToDiskFormat = @"WritingChangesToDiskFormat";
+MAIL_EXPORT NSString * const MFSyncedFileDidChangeNotification = @"MFSyncedFileDidChange";
+MAIL_EXPORT NSString * const MFTopHitsQueryIdentifier = @"topHitsQuery";
+MAIL_EXPORT NSString * const MFURLInfoKeyAccount = @"Account";
+MAIL_EXPORT NSString * const MFURLInfoKeyRelativePath = @"RelativePath";
+MAIL_EXPORT NSString * const MFVIPSendersDidChangeNotification = @"VIPSendersDidChange";
+MAIL_EXPORT NSString * const MFWillRefreshAccountStatusNotification = @"MFWillRefreshAccountStatus";
+MAIL_EXPORT NSString * const StringTableAccessibility = @"Accessibility";
+MAIL_EXPORT NSString * const StringTableAccountInfo = @"AccountInfoStrings";
+MAIL_EXPORT NSString * const StringTableAlerts = @"Alerts";
+MAIL_EXPORT NSString * const StringTableAssistant = @"Assistant";
+MAIL_EXPORT NSString * const StringTableCompose = @"Compose";
+MAIL_EXPORT NSString * const StringTableEncryption = @"Encryption";
+MAIL_EXPORT NSString * const StringTableIOErrorWindow = @"IOErrorWindow";
+MAIL_EXPORT NSString * const StringTableLockStealing = @"LockStealing";
+MAIL_EXPORT NSString * const StringTableMenuItems = @"MenuItems";
+MAIL_EXPORT NSString * const StringTablePreferences = @"Preferences";
+MAIL_EXPORT NSString * const StringTableReadOnlyError = @"ReadOnlyError";
+MAIL_EXPORT NSString * const StringTableStartup = @"Startup";
+MAIL_EXPORT NSString * const SwipeActionDefaultsKey = @"SwipeAction";
+MAIL_EXPORT NSString * const kMFNotificationIdentifierButtonArchive = @"com.apple.mail.archiveButton";
+MAIL_EXPORT NSString * const kMFNotificationIdentifierButtonDelete = @"com.apple.mail.deleteButton";
+MAIL_EXPORT NSString * const kMFNotificationIdentifierButtonMarkAsRead = @"com.apple.mail.markAsReadButton";
+MAIL_EXPORT NSString * const kMFNotificationIdentifierButtonReply = @"com.apple.mail.replyButton";
+MAIL_EXPORT NSString * const kMFUserNotificationKeyMailboxID = @"mailboxID";
+MAIL_EXPORT NSString * const kMFUserNotificationKeyMessageID = @"messageID";
+MAIL_EXPORT NSString * const kMFUserNotificationKeyMessageIDHeaderHash = @"messageIDHeaderHash";
+
+/* GUESS: functions. Rung 4 shows only that they are on executable pages; signatures and results are unknown. */
+#define MAIL_STUB_FN(fn) MAIL_EXPORT void *fn(void) { return NULL; }
+MAIL_STUB_FN(MFAttachmentTypeForUTType)
+MAIL_STUB_FN(MFCompareFunctionForSortOrder)
+MAIL_STUB_FN(MFGetComparatorFromCompareFunction)
+MAIL_STUB_FN(MFMailDropLog)
+#undef MAIL_STUB_FN
+
+/* Rung 4: the first four bytes, from a guest probe (see PROVENANCE.md). GUESS: const, the type, and zero in the upper half. */
+MAIL_EXPORT const long MFLibraryLoadConversationFlags = 32;
+MAIL_EXPORT const long MFLibraryLoadIncludeConversations = 32768;
+MAIL_EXPORT const long MFLibraryLoadIncludeToCCInfo = 262144;
+MAIL_EXPORT const long MFLibraryLoadLabels = 16;
+MAIL_EXPORT const long MFLibraryLoadMessageGlobalData = 1048576;
+MAIL_EXPORT const long MFLibraryLoadSender = 4;
+MAIL_EXPORT const long MFLibraryLoadSenderBucketData = 2097152;
+MAIL_EXPORT const long MFLibraryLoadSubject = 2;
+MAIL_EXPORT const long MFLibraryLoadTo = 8;
+MAIL_EXPORT const long MFPOPAccountDeleteMessagesOnServerIntervalDefaultValue = 7;
 
 static inline void MailForwardInvocation(id receiver, NSInvocation *invocation)
 {
