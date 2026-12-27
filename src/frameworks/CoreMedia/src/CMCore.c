@@ -505,15 +505,29 @@ OSStatus CMBlockBufferCreateEmpty(CFAllocatorRef structureAllocator, uint32_t su
 	return newBlockBuffer(structureAllocator, subBlockCapacity, blockBufferOut);
 }
 
-/* On failure the buffer is unchanged and the memory block still belongs to the caller. */
-static OSStatus appendMemoryBlock(CMBlockBufferRef theBuffer, void *memoryBlock, size_t blockLength,
+/* Whether a range starts in, and does not reach past, the bytes there are. The errors are the ones of macOS
+   26.7.3 (black-box). Test: tests/src/coremedia_block_buffer_ranges.c */
+static OSStatus checkRange(size_t available, size_t offset, size_t length)
+{
+	if (offset >= available)
+		return kCMBlockBufferBadOffsetParameterErr;
+	return length > available - offset ? kCMBlockBufferBadLengthParameterErr : kCMBlockBufferNoErr;
+}
+
+/* On failure the buffer is unchanged and the memory block still belongs to the caller. A data length of 0
+   is refused. */
+OSStatus CMBlockBufferAppendMemoryBlock(CMBlockBufferRef theBuffer, void *memoryBlock, size_t blockLength,
 	CFAllocatorRef blockAllocator, const CMBlockBufferCustomBlockSource *customBlockSource, size_t offsetToData,
 	size_t dataLength, CMBlockBufferFlags flags)
 {
 	if (theBuffer == NULL)
 		return kCMBlockBufferBadPointerParameterErr;
-	if (blockLength == 0 || offsetToData > blockLength || dataLength > blockLength - offsetToData
-		|| dataLength > SIZE_MAX - theBuffer->dataLength)
+	if (blockLength == 0 || dataLength == 0)
+		return kCMBlockBufferBadLengthParameterErr;
+	OSStatus status = checkRange(blockLength, offsetToData, dataLength);
+	if (status != kCMBlockBufferNoErr)
+		return status;
+	if (dataLength > SIZE_MAX - theBuffer->dataLength)
 		return kCMBlockBufferBadLengthParameterErr;
 	/* measured: a source that would have to allocate and cannot is refused at once */
 	if (customBlockSource != NULL && (customBlockSource->version != kCMBlockBufferCustomBlockSourceVersion
@@ -530,7 +544,7 @@ static OSStatus appendMemoryBlock(CMBlockBufferRef theBuffer, void *memoryBlock,
 		segment.blockAllocator = CFRetain(blockAllocator != NULL ? blockAllocator : CFAllocatorGetDefault());
 	}
 	if ((flags & kCMBlockBufferAssureMemoryNowFlag) != 0) {
-		OSStatus status = assureSegment(&segment);
+		status = assureSegment(&segment);
 		if (status != kCMBlockBufferNoErr) {
 			if (segment.blockAllocator != NULL)
 				CFRelease(segment.blockAllocator);
@@ -541,18 +555,6 @@ static OSStatus appendMemoryBlock(CMBlockBufferRef theBuffer, void *memoryBlock,
 	return kCMBlockBufferNoErr;
 }
 
-/* Measured: appending a data length of 0 is refused. GUESS: creating a buffer with one, which was
-   not measured, stays accepted. */
-OSStatus CMBlockBufferAppendMemoryBlock(CMBlockBufferRef theBuffer, void *memoryBlock, size_t blockLength,
-	CFAllocatorRef blockAllocator, const CMBlockBufferCustomBlockSource *customBlockSource, size_t offsetToData,
-	size_t dataLength, CMBlockBufferFlags flags)
-{
-	if (theBuffer != NULL && dataLength == 0)
-		return kCMBlockBufferBadLengthParameterErr;
-	return appendMemoryBlock(theBuffer, memoryBlock, blockLength, blockAllocator, customBlockSource,
-		offsetToData, dataLength, flags);
-}
-
 OSStatus CMBlockBufferCreateWithMemoryBlock(CFAllocatorRef structureAllocator, void *memoryBlock, size_t blockLength,
 	CFAllocatorRef blockAllocator, const CMBlockBufferCustomBlockSource *customBlockSource, size_t offsetToData,
 	size_t dataLength, CMBlockBufferFlags flags, CMBlockBufferRef *blockBufferOut)
@@ -560,7 +562,7 @@ OSStatus CMBlockBufferCreateWithMemoryBlock(CFAllocatorRef structureAllocator, v
 	OSStatus status = newBlockBuffer(structureAllocator, 1, blockBufferOut);
 	if (status != kCMBlockBufferNoErr)
 		return status;
-	status = appendMemoryBlock(*blockBufferOut, memoryBlock, blockLength, blockAllocator,
+	status = CMBlockBufferAppendMemoryBlock(*blockBufferOut, memoryBlock, blockLength, blockAllocator,
 		customBlockSource, offsetToData, dataLength, flags);
 	if (status != kCMBlockBufferNoErr) {
 		CFRelease(*blockBufferOut);
@@ -718,10 +720,14 @@ OSStatus CMBlockBufferCopyDataBytes(CMBlockBufferRef theSourceBuffer, size_t off
 {
 	if (theSourceBuffer == NULL || destination == NULL)
 		return kCMBlockBufferBadPointerParameterErr;
-	/* measured: copying nothing is a bad length */
-	if (dataLength == 0 || offsetToData > theSourceBuffer->dataLength
-		|| dataLength > theSourceBuffer->dataLength - offsetToData)
+	/* measured: copying nothing is a bad length, also from an empty buffer */
+	if (dataLength == 0)
 		return kCMBlockBufferBadLengthParameterErr;
+	if (theSourceBuffer->dataLength == 0)
+		return kCMBlockBufferEmptyBBufErr;
+	OSStatus status = checkRange(theSourceBuffer->dataLength, offsetToData, dataLength);
+	if (status != kCMBlockBufferNoErr)
+		return status;
 	for (size_t done = 0; done < dataLength;) {
 		struct blockPiece piece = pieceAt(theSourceBuffer, offsetToData + done, dataLength - done);
 		if (piece.bytes == NULL)
@@ -754,12 +760,12 @@ OSStatus CMBlockBufferFillDataBytes(char fillByte, CMBlockBufferRef destinationB
 {
 	if (destinationBuffer == NULL)
 		return kCMBlockBufferBadPointerParameterErr;
-	if (offsetIntoDestination > destinationBuffer->dataLength
-		|| dataLength > destinationBuffer->dataLength - offsetIntoDestination)
-		return kCMBlockBufferBadLengthParameterErr;
-	if (dataLength == 0)
-		return kCMBlockBufferNoErr;	// GUESS: unlike replacing nothing, filling nothing succeeds
-	OSStatus status = prepareWrite(destinationBuffer, offsetIntoDestination, dataLength);
+	if (destinationBuffer->dataLength == 0)
+		return kCMBlockBufferEmptyBBufErr;
+	OSStatus status = checkRange(destinationBuffer->dataLength, offsetIntoDestination, dataLength);
+	if (status != kCMBlockBufferNoErr || dataLength == 0)
+		return status;	// measured: unlike replacing nothing, filling nothing succeeds
+	status = prepareWrite(destinationBuffer, offsetIntoDestination, dataLength);
 	if (status != kCMBlockBufferNoErr)
 		return status;
 	for (size_t done = 0; done < dataLength;) {
@@ -823,14 +829,17 @@ OSStatus CMBlockBufferAccessDataBytes(CMBlockBufferRef theBuffer, size_t offset,
 		return kCMBlockBufferBadPointerParameterErr;
 	/* The measured error. Differs from macOS: for a length of 0 it leaves the pointer as it was; it is
 	   NULL here. */
-	if (length == 0 || offset > theBuffer->dataLength || length > theBuffer->dataLength - offset)
+	if (length == 0)
 		return kCMBlockBufferBadLengthParameterErr;
+	OSStatus status = checkRange(theBuffer->dataLength, offset, length);
+	if (status != kCMBlockBufferNoErr)
+		return status;
 	struct blockPiece piece = pieceAt(theBuffer, offset, length);
 	if (piece.bytes != NULL && piece.length == length) {
 		*returnedPointerOut = piece.bytes;
 		return kCMBlockBufferNoErr;
 	}
-	OSStatus status = CMBlockBufferCopyDataBytes(theBuffer, offset, length, temporaryBlock);
+	status = CMBlockBufferCopyDataBytes(theBuffer, offset, length, temporaryBlock);
 	if (status == kCMBlockBufferNoErr)
 		*returnedPointerOut = temporaryBlock;
 	return status;
@@ -842,11 +851,15 @@ OSStatus CMBlockBufferReplaceDataBytes(const void *sourceBytes, CMBlockBufferRef
 {
 	if (sourceBytes == NULL || destinationBuffer == NULL)
 		return kCMBlockBufferBadPointerParameterErr;
-	/* replacing nothing is a bad length (measured on an empty buffer) */
-	if (dataLength == 0 || offsetIntoDestination > destinationBuffer->dataLength
-		|| dataLength > destinationBuffer->dataLength - offsetIntoDestination)
+	/* measured: replacing nothing is a bad length, also in an empty buffer */
+	if (dataLength == 0)
 		return kCMBlockBufferBadLengthParameterErr;
-	OSStatus status = prepareWrite(destinationBuffer, offsetIntoDestination, dataLength);
+	if (destinationBuffer->dataLength == 0)
+		return kCMBlockBufferEmptyBBufErr;
+	OSStatus status = checkRange(destinationBuffer->dataLength, offsetIntoDestination, dataLength);
+	if (status != kCMBlockBufferNoErr)
+		return status;
+	status = prepareWrite(destinationBuffer, offsetIntoDestination, dataLength);
 	if (status != kCMBlockBufferNoErr)
 		return status;
 	for (size_t done = 0; done < dataLength;) {
