@@ -1221,6 +1221,11 @@ if (TARGET AddressBook)
 	darling_guest_test(addressbook_contacts_names ARCHS x86_64 LIBRARIES AddressBook)
 endif()
 
+# Private names that the Photos app links, and the parents of the Photos classes
+if (TARGET Photos)
+	darling_guest_test(photos_app_names ARCHS x86_64 LIBRARIES Photos)
+endif()
+
 # The Mac Catalyst ContactsUI is 64-bit only
 if (TARGET ContactsUI_iOSSupport)
 	darling_guest_test(contactsui_catalyst_names ARCHS x86_64)
