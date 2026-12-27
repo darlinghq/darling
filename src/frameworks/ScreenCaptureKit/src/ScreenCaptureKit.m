@@ -82,7 +82,7 @@ SCStreamFrameInfo const SCStreamFrameInfoPresenterOverlayContentRect = @"Present
     BOOL _unsupportedFilter;
 }
 @property (readwrite) CGRect contentRect;
-@property (readwrite) CGFloat pointPixelScale;
+@property (readwrite) float pointPixelScale;
 @property (readwrite) SCShareableContentStyle style;
 @property (readwrite) SCStreamType streamType;
 @property (readwrite, retain) NSArray<SCRunningApplication *> *includedApplications;
