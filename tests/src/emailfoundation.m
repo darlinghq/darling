@@ -492,6 +492,9 @@ int main(void)
 			f += check_sym_owner((void *)fn, hdr, kFunctions[i]);
 			if (fn && fn()) { fprintf(stderr, "FAIL %s returned a value\n", kFunctions[i]); ++f; }
 		}
+		NSMutableArray *array = [NSMutableArray arrayWithObject:@"a"];
+		if ([array ef_addObjectIfAbsent:[NSMutableString stringWithString:@"a"]] || ![array ef_addObjectIfAbsent:@"b"]
+			|| ![array isEqual:(@[@"a", @"b"])]) { fprintf(stderr, "FAIL ef_addObjectIfAbsent:\n"); ++f; }
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {
 			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;

@@ -268,3 +268,13 @@ EMAILFOUNDATION_FWD_CLASS(_EFSQLStringBinding)
 EMAILFOUNDATION_FWD_CLASS(_EFSamplingObservable)
 
 #undef EMAILFOUNDATION_FWD_CLASS
+
+@implementation NSMutableArray (EmailFoundationAdditions)
+// GUESS: PROVENANCE.md says why.
+- (BOOL)ef_addObjectIfAbsent:(id)object
+{
+	if ([self containsObject:object]) return NO;
+	[self addObject:object];
+	return YES;
+}
+@end

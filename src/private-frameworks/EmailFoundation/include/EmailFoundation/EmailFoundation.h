@@ -245,4 +245,8 @@ EMAILFOUNDATION_EXPORT @interface _EFSQLInt64Binding : EFSQLBinding @end
 EMAILFOUNDATION_EXPORT @interface _EFSQLStringBinding : EFSQLBinding @end
 EMAILFOUNDATION_EXPORT @interface _EFSamplingObservable : EFObservable @end
 
+@interface NSMutableArray (EmailFoundationAdditions)
+- (BOOL)ef_addObjectIfAbsent:(id)object;
+@end
+
 #endif
