@@ -326,7 +326,7 @@ DATAACCESSEXPRESS_STUB_FN(setDALogOutputLevel)
 DATAACCESSEXPRESS_STUB_FN(shouldDALogAtLevel)
 #undef DATAACCESSEXPRESS_STUB_FN
 
-/* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
+/* Rung 4: values from a guest probe (see PROVENANCE.md). GUESS: const and the exact type. */
 DATAACCESSEXPRESS_EXPORT const char * const DataAccessDaemonShutdownRequestNoteName = "com.apple.dataaccess.dataaccessd.shutdown";
 DATAACCESSEXPRESS_EXPORT const int _DACPLoggingMaxAcceptedLevel = 5;
 DATAACCESSEXPRESS_EXPORT const char * const kBehaviorOptionsChangedNotification = "com.apple.dataaccess.BehaviorOptionsChanged";

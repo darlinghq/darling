@@ -325,7 +325,7 @@ DATAACCESSEXPRESS_EXPORT void *setDALogLevel(void);
 DATAACCESSEXPRESS_EXPORT void *setDALogOutputLevel(void);
 DATAACCESSEXPRESS_EXPORT void *shouldDALogAtLevel(void);
 
-/* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
+/* Rung 4: values from a guest probe (see PROVENANCE.md). GUESS: const and the exact type. */
 DATAACCESSEXPRESS_EXPORT extern const char * const DataAccessDaemonShutdownRequestNoteName;
 DATAACCESSEXPRESS_EXPORT extern const int _DACPLoggingMaxAcceptedLevel;
 DATAACCESSEXPRESS_EXPORT extern const char * const kBehaviorOptionsChangedNotification;

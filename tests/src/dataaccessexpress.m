@@ -601,6 +601,8 @@ int main(void)
 			f += check_sym_owner((void *)fn, hdr, kFunctions[i]);
 			if (fn && fn()) { fprintf(stderr, "FAIL %s returned a value\n", kFunctions[i]); ++f; }
 		}
+		if (strcmp(kBehaviorOptionsChangedNotification, "com.apple.dataaccess.BehaviorOptionsChanged") != 0 ||
+		    strcmp(DataAccessDaemonShutdownRequestNoteName, "com.apple.dataaccess.dataaccessd.shutdown") != 0 || _DACPLoggingMaxAcceptedLevel != 5) { fprintf(stderr, "FAIL C constants\n"); ++f; }
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {
 			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;
