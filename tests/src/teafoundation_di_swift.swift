@@ -98,6 +98,20 @@ expect(ObservableResolver(resolver).resolve(Engine.self) === first.engine, "obse
 expect(resolver.resolve(StartupTaskManager.self) === resolver.resolve(StartupTaskManager.self)!, "framework registrations")
 expect(resolver.resolve(SceneStateManagerType.self) != nil, "scene state manager")
 
+// Types that are optional themselves.
+struct Optionals: AssemblyType {
+	func load(in container: ProxyContainer) {
+		container.public.register(Int?.self, name: nil) { _ in 5 }
+		container.public.register(Bool?.self, name: nil) { _ in true }.inScope(.containerSingleton)
+		container.public.register(String?.self, name: nil) { _ in "x" }.inScope(.singleton)
+	}
+}
+
+let optionals = Container(assemblies: [Optionals()]).resolver
+expect((optionals.resolve(Int?.self) ?? nil) == 5, "optional type without a scope")
+expect((optionals.resolve(Bool?.self) ?? nil) == true, "optional type, one for each container")
+expect((optionals.resolve(String?.self) ?? nil) == "x", "optional type, one for each pool")
+
 // Many threads ask for a singleton that does not exist yet.
 final class Slow {}
 final class Count: AssemblyType {

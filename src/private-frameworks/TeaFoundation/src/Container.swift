@@ -56,6 +56,7 @@ struct Key: Hashable {
 /// The objects of the `singleton` scope, which containers that share a pool share.
 public final class SingletonPool {
 	// The one lock of all containers that share the pool: with one of their own each, two threads deadlock.
+	// Containers with separate pools still do when factories of each resolve in the other.
 	let lock = NSRecursiveLock()
 	var objects: [Key: Any] = [:]
 
@@ -228,14 +229,15 @@ public final class Container {
 		let node = Node(key: key, context: resolver.context)
 		switch definition.scope {
 		case nil:
-			return make(definition, node, resolver, stored: { graph[node] as? A }) { graph[node] = $0 }
+			return make(definition, node, resolver, stored: { graph[node].flatMap { $0 as? A } }) { graph[node] = $0 }
 		case .containerSingleton:
-			return make(definition, node, resolver, stored: { objects[key] as? A }) { objects[key] = $0 }
+			return make(definition, node, resolver, stored: { objects[key].flatMap { $0 as? A } }) { objects[key] = $0 }
 		case .singleton:
-			return make(definition, node, resolver, stored: { pool.objects[key] as? A }) { pool.objects[key] = $0 }
+			return make(definition, node, resolver, stored: { pool.objects[key].flatMap { $0 as? A } }) { pool.objects[key] = $0 }
 		}
 	}
 
+	// `stored` must unwrap before it casts: for an optional A, a missing object casts to a present nil.
 	private func make<A>(_ definition: Definition<A>, _ node: Node, _ resolver: Resolver, stored: () -> A?,
 	                     store: (A) -> ()) -> A? {
 		if let object = stored() {

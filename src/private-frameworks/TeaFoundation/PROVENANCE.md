@@ -36,7 +36,8 @@ Containers follow what Swinject documents about
 [object scopes](https://github.com/Swinject/Swinject/blob/master/Documentation/ObjectScopes.md) (the default "graph"
 scope) and [circular dependencies](https://github.com/Swinject/Swinject/blob/master/Documentation/CircularDependencies.md)
 (back references are set after the object is stored; a cycle of factories alone is not possible, and here ends the
-program with the names of the types).
+program with the names of the types). One difference: Swinject never shares value types, and here one resolve shares
+them too.
 
 `BackgroundTaskManagerType` is imported but `FrameworkAssembly` registers nothing for it.
 
