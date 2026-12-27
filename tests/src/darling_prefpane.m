@@ -271,6 +271,21 @@ int main(int argc, char **argv)
 		Spin(1);
 		CHECK([gPane isSelected], "didSelect");
 
+		// the controls of the section on show are in the window's key view loop, so Tab reaches them; popups
+		// only with full keyboard access, as on macOS
+		{
+			Anchor(@"identity");
+			NSTextField *model = (NSTextField *)Control(@"Model", 0);
+			NSTextField *product = (NSTextField *)Control(@"ProductName", 0);
+			CHECK([model nextValidKeyView] == product, "the next key view after Model is Product name");
+			[gWindow makeFirstResponder:model];
+			[[model currentEditor] doCommandBySelector:@selector(insertTab:)];
+			Spin(0.3);
+			CHECK([product currentEditor] != nil, "Tab in the Model field moves to Product name");
+			[gWindow makeFirstResponder:gWindow];
+			Anchor(@"keyboard");
+		}
+
 		// sections and anchors
 		CHECK(Sidebar() != nil && [Sidebar() numberOfRows] == 10, "the list has ten sections");
 		NSMutableArray *ids = [NSMutableArray array];
