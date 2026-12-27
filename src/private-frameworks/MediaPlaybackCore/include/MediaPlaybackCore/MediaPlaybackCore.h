@@ -82,6 +82,28 @@ MEDIAPLAYBACKCORE_EXPORT @interface MPCScene : NSObject @end
 MEDIAPLAYBACKCORE_EXPORT @interface MPCSceneCollection : NSObject @end
 MEDIAPLAYBACKCORE_EXPORT @interface MPCScriptedLooper : NSObject @end
 MEDIAPLAYBACKCORE_EXPORT @interface MPCScriptedSceneCollectionParser : NSObject @end
+MEDIAPLAYBACKCORE_EXPORT @interface MPCSharedListeningCustomEvent : NSObject @end
+MEDIAPLAYBACKCORE_EXPORT @interface MPCSharedListeningEvent : NSObject @end
+MEDIAPLAYBACKCORE_EXPORT @interface MPCSharedListeningEventParticipant : NSObject @end
+MEDIAPLAYBACKCORE_EXPORT @interface MPCSharedListeningPlaybackEvent : NSObject @end
+MEDIAPLAYBACKCORE_EXPORT @interface MPCSharedListeningQueueEvent : NSObject @end
+MEDIAPLAYBACKCORE_EXPORT @interface MPCSharedListeningQueueEventContentAdded : NSObject @end
+MEDIAPLAYBACKCORE_EXPORT @interface MPCSharedListeningQueueEventContentPlayedNow : NSObject @end
+MEDIAPLAYBACKCORE_EXPORT @interface MPCSharedListeningQueueEventContentRemoved : NSObject @end
+MEDIAPLAYBACKCORE_EXPORT @interface MPCSharedListeningQueueEventContentReordered : NSObject @end
+MEDIAPLAYBACKCORE_EXPORT @interface MPCSharedListeningQueueEventContentReplaced : NSObject @end
+MEDIAPLAYBACKCORE_EXPORT @interface MPCSharedListeningQueueEventContentUpdatedMessage : NSObject @end
+MEDIAPLAYBACKCORE_EXPORT @interface MPCSharedListeningQueueEventPlaybackModeChanged : NSObject @end
+MEDIAPLAYBACKCORE_EXPORT @interface MPCSharedListeningReactionEvent : NSObject @end
+MEDIAPLAYBACKCORE_EXPORT @interface MPCSharedListeningSessionEvent : NSObject @end
+MEDIAPLAYBACKCORE_EXPORT @interface _MPCMediaRemoteDetective : NSObject @end
+MEDIAPLAYBACKCORE_EXPORT @interface _MPCMediaRemotePublisher_Swift : NSObject @end
+MEDIAPLAYBACKCORE_EXPORT @interface _MPCModelStorePlaybackItemsRequestAccumulator_Legacy : NSObject @end
+MEDIAPLAYBACKCORE_EXPORT @interface _MPCPlayerCommand : NSObject @end
+MEDIAPLAYBACKCORE_EXPORT @interface _MPCPodcastsPlaybackRateHelper : NSObject @end
+MEDIAPLAYBACKCORE_EXPORT @interface _MPCQueueControllerBehaviorMusic : NSObject @end
+MEDIAPLAYBACKCORE_EXPORT @interface _MPCQueueControllerBehaviorMusicDataSourceState : NSObject @end
+MEDIAPLAYBACKCORE_EXPORT @interface _MPCSleepTimerController : NSObject @end
 MEDIAPLAYBACKCORE_EXPORT @interface MPCAssistantCustomDataPlaybackQueue : MPCAssistantPlaybackQueue @end
 MEDIAPLAYBACKCORE_EXPORT @interface MPCAssistantEndpointContext : MPCAssistantContext @end
 MEDIAPLAYBACKCORE_EXPORT @interface MPCAssistantMutableRemoteControlDestination : MPCAssistantRemoteControlDestination @end
@@ -91,5 +113,6 @@ MEDIAPLAYBACKCORE_EXPORT @interface MPCAssistantStoreTracklistPlaybackQueue : MP
 MEDIAPLAYBACKCORE_EXPORT @interface MPCAssistantXSchemeURLPlaybackQueue : MPCAssistantPlaybackQueue @end
 MEDIAPLAYBACKCORE_EXPORT @interface MPCDebugCommand : MPRemoteCommand @end
 MEDIAPLAYBACKCORE_EXPORT @interface MPCQueueControllerExternalSyncEdit : MPCQueueControllerEdit @end
+MEDIAPLAYBACKCORE_EXPORT @interface _MPCQueueControllerDataSourceState : _MPCQueueControllerBehaviorMusicDataSourceState @end
 
 #endif

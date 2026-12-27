@@ -61,13 +61,23 @@ static const char *const kExpectedSyms[] = {
 	"_OBJC_CLASS_$_MPCQueueControllerEdit", "_OBJC_CLASS_$_MPCQueueControllerExternalSyncEdit", "_OBJC_CLASS_$_MPCRadioPlaybackIntentTracklistToken",
 	"_OBJC_CLASS_$_MPCReportingIdentityProperties", "_OBJC_CLASS_$_MPCReportingLyricsViewEvent", "_OBJC_CLASS_$_MPCScene",
 	"_OBJC_CLASS_$_MPCSceneCollection", "_OBJC_CLASS_$_MPCScriptedLooper", "_OBJC_CLASS_$_MPCScriptedSceneCollectionParser",
-	"_OBJC_METACLASS_$_AudioQualityPreferenceConfigurationObserver", "_OBJC_METACLASS_$_MFAudioSessionConfiguration", "_OBJC_METACLASS_$_MFDescription",
-	"_OBJC_METACLASS_$_MFPlaybackStackControllerImplementation", "_OBJC_METACLASS_$_MFPodcastsPlaybackDefaults",
-	"_OBJC_METACLASS_$_MPCAssistantAvailability", "_OBJC_METACLASS_$_MPCAssistantCommand", "_OBJC_METACLASS_$_MPCAssistantConnection",
-	"_OBJC_METACLASS_$_MPCAssistantContext", "_OBJC_METACLASS_$_MPCAssistantCustomDataPlaybackQueue", "_OBJC_METACLASS_$_MPCAssistantDiscovery",
-	"_OBJC_METACLASS_$_MPCAssistantEncodings", "_OBJC_METACLASS_$_MPCAssistantEndpointContext", "_OBJC_METACLASS_$_MPCAssistantGetVolume",
-	"_OBJC_METACLASS_$_MPCAssistantMutableRemoteControlDestination", "_OBJC_METACLASS_$_MPCAssistantPause", "_OBJC_METACLASS_$_MPCAssistantPlaybackQueue",
-	"_OBJC_METACLASS_$_MPCAssistantQueryPlaybackQueue", "_OBJC_METACLASS_$_MPCAssistantRadioPlaybackQueue",
+	"_OBJC_CLASS_$_MPCSharedListeningCustomEvent", "_OBJC_CLASS_$_MPCSharedListeningEvent", "_OBJC_CLASS_$_MPCSharedListeningEventParticipant",
+	"_OBJC_CLASS_$_MPCSharedListeningPlaybackEvent", "_OBJC_CLASS_$_MPCSharedListeningQueueEvent",
+	"_OBJC_CLASS_$_MPCSharedListeningQueueEventContentAdded", "_OBJC_CLASS_$_MPCSharedListeningQueueEventContentPlayedNow",
+	"_OBJC_CLASS_$_MPCSharedListeningQueueEventContentRemoved", "_OBJC_CLASS_$_MPCSharedListeningQueueEventContentReordered",
+	"_OBJC_CLASS_$_MPCSharedListeningQueueEventContentReplaced", "_OBJC_CLASS_$_MPCSharedListeningQueueEventContentUpdatedMessage",
+	"_OBJC_CLASS_$_MPCSharedListeningQueueEventPlaybackModeChanged", "_OBJC_CLASS_$_MPCSharedListeningReactionEvent",
+	"_OBJC_CLASS_$_MPCSharedListeningSessionEvent", "_OBJC_CLASS_$__MPCMediaRemoteDetective", "_OBJC_CLASS_$__MPCMediaRemotePublisher_Swift",
+	"_OBJC_CLASS_$__MPCModelStorePlaybackItemsRequestAccumulator_Legacy", "_OBJC_CLASS_$__MPCPlayerCommand",
+	"_OBJC_CLASS_$__MPCPodcastsPlaybackRateHelper", "_OBJC_CLASS_$__MPCQueueControllerBehaviorMusic",
+	"_OBJC_CLASS_$__MPCQueueControllerBehaviorMusicDataSourceState", "_OBJC_CLASS_$__MPCQueueControllerDataSourceState",
+	"_OBJC_CLASS_$__MPCSleepTimerController", "_OBJC_METACLASS_$_AudioQualityPreferenceConfigurationObserver",
+	"_OBJC_METACLASS_$_MFAudioSessionConfiguration", "_OBJC_METACLASS_$_MFDescription", "_OBJC_METACLASS_$_MFPlaybackStackControllerImplementation",
+	"_OBJC_METACLASS_$_MFPodcastsPlaybackDefaults", "_OBJC_METACLASS_$_MPCAssistantAvailability", "_OBJC_METACLASS_$_MPCAssistantCommand",
+	"_OBJC_METACLASS_$_MPCAssistantConnection", "_OBJC_METACLASS_$_MPCAssistantContext", "_OBJC_METACLASS_$_MPCAssistantCustomDataPlaybackQueue",
+	"_OBJC_METACLASS_$_MPCAssistantDiscovery", "_OBJC_METACLASS_$_MPCAssistantEncodings", "_OBJC_METACLASS_$_MPCAssistantEndpointContext",
+	"_OBJC_METACLASS_$_MPCAssistantGetVolume", "_OBJC_METACLASS_$_MPCAssistantMutableRemoteControlDestination", "_OBJC_METACLASS_$_MPCAssistantPause",
+	"_OBJC_METACLASS_$_MPCAssistantPlaybackQueue", "_OBJC_METACLASS_$_MPCAssistantQueryPlaybackQueue", "_OBJC_METACLASS_$_MPCAssistantRadioPlaybackQueue",
 	"_OBJC_METACLASS_$_MPCAssistantRemoteControlDestination", "_OBJC_METACLASS_$_MPCAssistantSendCommand",
 	"_OBJC_METACLASS_$_MPCAssistantSendCommandResult", "_OBJC_METACLASS_$_MPCAssistantSetVolume",
 	"_OBJC_METACLASS_$_MPCAssistantStoreTracklistPlaybackQueue", "_OBJC_METACLASS_$_MPCAssistantXSchemeURLPlaybackQueue",
@@ -91,7 +101,18 @@ static const char *const kExpectedSyms[] = {
 	"_OBJC_METACLASS_$_MPCQueueControllerEdit", "_OBJC_METACLASS_$_MPCQueueControllerExternalSyncEdit",
 	"_OBJC_METACLASS_$_MPCRadioPlaybackIntentTracklistToken", "_OBJC_METACLASS_$_MPCReportingIdentityProperties",
 	"_OBJC_METACLASS_$_MPCReportingLyricsViewEvent", "_OBJC_METACLASS_$_MPCScene", "_OBJC_METACLASS_$_MPCSceneCollection",
-	"_OBJC_METACLASS_$_MPCScriptedLooper", "_OBJC_METACLASS_$_MPCScriptedSceneCollectionParser",
+	"_OBJC_METACLASS_$_MPCScriptedLooper", "_OBJC_METACLASS_$_MPCScriptedSceneCollectionParser", "_OBJC_METACLASS_$_MPCSharedListeningCustomEvent",
+	"_OBJC_METACLASS_$_MPCSharedListeningEvent", "_OBJC_METACLASS_$_MPCSharedListeningEventParticipant",
+	"_OBJC_METACLASS_$_MPCSharedListeningPlaybackEvent", "_OBJC_METACLASS_$_MPCSharedListeningQueueEvent",
+	"_OBJC_METACLASS_$_MPCSharedListeningQueueEventContentAdded", "_OBJC_METACLASS_$_MPCSharedListeningQueueEventContentPlayedNow",
+	"_OBJC_METACLASS_$_MPCSharedListeningQueueEventContentRemoved", "_OBJC_METACLASS_$_MPCSharedListeningQueueEventContentReordered",
+	"_OBJC_METACLASS_$_MPCSharedListeningQueueEventContentReplaced", "_OBJC_METACLASS_$_MPCSharedListeningQueueEventContentUpdatedMessage",
+	"_OBJC_METACLASS_$_MPCSharedListeningQueueEventPlaybackModeChanged", "_OBJC_METACLASS_$_MPCSharedListeningReactionEvent",
+	"_OBJC_METACLASS_$_MPCSharedListeningSessionEvent", "_OBJC_METACLASS_$__MPCMediaRemoteDetective", "_OBJC_METACLASS_$__MPCMediaRemotePublisher_Swift",
+	"_OBJC_METACLASS_$__MPCModelStorePlaybackItemsRequestAccumulator_Legacy", "_OBJC_METACLASS_$__MPCPlayerCommand",
+	"_OBJC_METACLASS_$__MPCPodcastsPlaybackRateHelper", "_OBJC_METACLASS_$__MPCQueueControllerBehaviorMusic",
+	"_OBJC_METACLASS_$__MPCQueueControllerBehaviorMusicDataSourceState", "_OBJC_METACLASS_$__MPCQueueControllerDataSourceState",
+	"_OBJC_METACLASS_$__MPCSleepTimerController",
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
@@ -101,7 +122,7 @@ static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
 enum {
 	kExpectedCount = (int)(sizeof(kExpectedSyms) / sizeof(kExpectedSyms[0])),
 	kStringCount = (int)(sizeof(kExpectedStrings) / sizeof(kExpectedStrings[0])),
-	kClassCount = 80,
+	kClassCount = 103,
 };
 
 static int ends_with(const char *s, const char *suf) {
@@ -348,6 +369,7 @@ static const struct { const char *name; const char *super; } kSupers[] = {
 	{"MPCAssistantXSchemeURLPlaybackQueue", "MPCAssistantPlaybackQueue"},
 	{"MPCDebugCommand", "MPRemoteCommand"},
 	{"MPCQueueControllerExternalSyncEdit", "MPCQueueControllerEdit"},
+	{"_MPCQueueControllerDataSourceState", "_MPCQueueControllerBehaviorMusicDataSourceState"},
 };
 
 static int check_class(void *h, const void *fbase, const char *name)
