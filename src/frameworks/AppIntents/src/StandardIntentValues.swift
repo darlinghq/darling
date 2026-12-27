@@ -47,6 +47,24 @@ extension Bool: _IntentValue {
 }
 
 @available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+extension Date: _IntentValue {
+    /// The resolvers for the type.
+    public static var defaultResolverSpecification: some ResolverSpecification { EmptyResolverSpecification<Date>() }
+}
+
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+extension URL: _IntentValue {
+    /// The resolvers for the type.
+    public static var defaultResolverSpecification: some ResolverSpecification { EmptyResolverSpecification<URL>() }
+}
+
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+extension AttributedString: _IntentValue {
+    /// The resolvers for the type.
+    public static var defaultResolverSpecification: some ResolverSpecification { EmptyResolverSpecification<AttributedString>() }
+}
+
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
 extension Never: _IntentValue {
     /// No other type is converted to Never.
     public static var defaultResolverSpecification: EmptyResolverSpecification<Never> { EmptyResolverSpecification() }

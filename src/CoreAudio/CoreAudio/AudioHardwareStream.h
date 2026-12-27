@@ -20,6 +20,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef AUDIOHARDWARESTREAM_H
 #define AUDIOHARDWARESTREAM_H
 #include <stdint.h>
+#include <memory>
 #include <CoreAudio/CoreAudioTypes.h>
 
 class AudioHardwareImpl;
@@ -32,6 +33,9 @@ public:
 
 	virtual void stop(/*void(^cbDone)()*/) = 0;
 	//void stop();
+
+	// Keeps the client data of the IOProc alive for as long as the stream can call it.
+	std::shared_ptr<void> m_clientDataOwner;
 protected:
 	// What an IOProc gets for the direction that the stream does not have: no buffers and a zeroed time stamp.
 	AudioBufferList m_noBuffers = {};
