@@ -305,6 +305,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
     endif()
     add_darling_swift_object(CloudKitFrameworkAPI
         SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/CKDatabaseAsync.swift"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/CKSharing.swift"
         MODULES ${cloudkit_swift_modules}
         FLAGS -enable-library-evolution -module-name CloudKit -import-underlying-module)
     list(GET DARLING_ARCHS_64BIT 0 first_arch)
