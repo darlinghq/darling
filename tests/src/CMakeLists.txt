@@ -1131,10 +1131,15 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftLiveCommunicationKit AND DARLING_ARCHS
 		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/livecommunicationkit_handle.swift"
 		MODULES Foundation LiveCommunicationKit
 		FLAGS -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	set(previous)
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
 		set(target livecommunicationkit_handle_${arch})
 		add_darling_executable(${target} ARCHS ${arch} SOURCES ${livecommunicationkit_handle_test_OBJECT})
 		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${target} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${target})
 		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
 			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
 		add_dependencies(${target} swiftLiveCommunicationKit swiftFoundation)
@@ -3541,6 +3546,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftAppAnalytics)
 		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/appanalytics_events.swift"
 		MODULES AppAnalytics Foundation Dispatch Darwin
 		FLAGS -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	set(previous)
 	foreach (arch IN ITEMS x86_64 arm64)
 		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
 			continue()
@@ -3548,6 +3554,10 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftAppAnalytics)
 		set(target appanalytics_events_${arch})
 		add_darling_executable(${target} ARCHS ${arch} SOURCES ${appanalytics_events_test_OBJECT})
 		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${target} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${target})
 		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
 			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${CMAKE_BINARY_DIR}/src/private-frameworks/AppAnalytics\" \"-Wl,-L,${swift_dir}\"")
 		add_dependencies(${target} swiftAppAnalytics)
