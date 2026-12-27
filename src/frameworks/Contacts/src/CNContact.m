@@ -437,6 +437,12 @@ static NSArray *sortingNames(CNContact *contact, BOOL givenNameFirst)
 	return [self initWithIdentifier:identifier values:values availableKeys:keys];
 }
 
+// Darling's own, for ContactsUI: one descriptor for several.
++ (id<CNKeyDescriptor>)_darlingDescriptorForDescriptors:(NSArray *)descriptors
+{
+	return CNContactDescriptorForKeys([CNContactKeysOfDescriptors(descriptors) allObjects]);
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
 }
