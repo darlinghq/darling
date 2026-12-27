@@ -70,8 +70,13 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (void) setHorizontalAlignment: (NSInteger) alignment {
     UIF_EXTRA_NSParagraphStyle(self)->_horizontalAlignment = alignment;
-    if (alignment >= 2 && alignment <= 4)
-        UIF_EXTRA_NSParagraphStyle(self)->_alignment = (NSTextAlignment) (alignment - 2);
+    // Not alignment - 2: the values of NSTextAlignmentRight and NSTextAlignmentCenter are swapped on arm64.
+    if (alignment == 2)
+        UIF_EXTRA_NSParagraphStyle(self)->_alignment = NSTextAlignmentLeft;
+    else if (alignment == 3)
+        UIF_EXTRA_NSParagraphStyle(self)->_alignment = NSTextAlignmentRight;
+    else if (alignment == 4)
+        UIF_EXTRA_NSParagraphStyle(self)->_alignment = NSTextAlignmentCenter;
 }
 
 - (void) setParagraphSpacing: (CGFloat) spacing {
