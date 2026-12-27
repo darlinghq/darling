@@ -20,6 +20,7 @@ add_framework(EventKit
     SOURCES
         src/EventKit.m
         src/EKConstants.m
+        src/EKAppStringConstants.m
         src/EKEventOccurrenceProtocol_Shared.m
         src/EKAvailabilitySpan.m
         src/EKAvailabilityCache.m

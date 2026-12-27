@@ -102,6 +102,7 @@ void GetKeys(KeyMap theKeys)
 #include <AE/AEPrivate.h>
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/MixedModeCallable.h>
+#include <HIServices/Processes.h>
 #include <pthread.h>
 #include <stdatomic.h>
 
@@ -524,6 +525,13 @@ static void aePoll(EventQueueRef queue, void* info)
 		SetEventParameter(event, kEventParamAEEventID, typeType, sizeof(eventID), &eventID);
 		PostEventToQueue(queue, event, kEventPriorityStandard);
 		ReleaseEvent(event);
+		// An application that is opened again comes to the front, whether or not it looks at the event
+		if (eventClass == kCoreEventClass && eventID == kAEReopenApplication)
+		{
+			ProcessSerialNumber current = { 0, kCurrentProcess };
+
+			SetFrontProcess(&current);
+		}
 	}
 }
 

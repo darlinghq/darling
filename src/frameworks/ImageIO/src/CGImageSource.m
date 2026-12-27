@@ -459,3 +459,10 @@ OSStatus CGImageSourceEnableRestrictedDecoding(void)
 {
     return noErr;
 }
+
+// Private, called by Mail. macOS 26.7.3 answers false for every image tried, also for one written with
+// kCGImageDestinationOptimizeColorForSharing.
+bool CGImageSourceIsColorOptimizedForSharing(CGImageSourceRef source)
+{
+    return false;
+}
