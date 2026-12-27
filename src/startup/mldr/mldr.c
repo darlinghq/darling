@@ -137,6 +137,13 @@ static bool maybe_disable_ptrauth(bool arm64e)
 static bool maybe_disable_ptrauth(bool arm64e) { return false; }
 #endif
 
+bool mldr_translate_shared_caches(void)
+{
+	dserver_system_config_t config;
+
+	return dserver_rpc_get_system_config(&config, sizeof(config)) != 0 || !config.disable_shared_cache_translation;
+}
+
 static const char* dyld_path = INSTALL_PREFIX "/libexec/darling/usr/lib/dyld";
 
 struct sockaddr_un __dserver_socket_address_data = {

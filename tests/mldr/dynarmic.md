@@ -455,7 +455,9 @@ does not start the job with less than 2.5 GiB of available memory.
 
     sudo defaults write /Library/Preferences/org.darlinghq.translation TranslateSharedCaches -bool false
 
-turns the job off, also while it runs; translations that exist are still used.
+turns all of this off: the job, also while it runs, and for programs started
+afterwards the records and the use of translations that exist. The files stay,
+and programs use them again when the setting is removed or set to true.
 
 The space for translations of shared caches is 256 MiB of code, for each cache
 of its own. One iPhone's worth of records takes up most of it. The blocks that

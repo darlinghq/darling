@@ -2696,8 +2696,10 @@ static void open_translation_cache(const struct load_results* lr)
 		goto early;
 	if (open_code_cache(process, directory, main_image) >= 0)
 		code_cache_open = true;
-	// The blocks the user's programs need from a shared cache are recorded and translated once for all of them.
-	if (code_cache_open && aot_store_open && open_shared_cache_store && map_shared_cache)
+	// The blocks the user's programs need from a shared cache are recorded and translated once for all of them,
+	// unless TranslateSharedCaches is false: then nothing is recorded and existing translations are not used either.
+	if (code_cache_open && aot_store_open && open_shared_cache_store && map_shared_cache &&
+		mldr_translate_shared_caches())
 		shared_cache_open = open_shared_cache_store(process, directory) == 0;
 early:
 	for (size_t i = 0; (code_cache_open || aot_store_open) && i < early_image_count; i++)
