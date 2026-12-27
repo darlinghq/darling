@@ -1,0 +1,95 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-only
+# -O2 guest under dyld + launch for the libSystem calls objc4 and CoreFoundation need beyond libc: backtrace and its symbols,
+# abort_with_reason, the asl and feature stubs. The public lines must equal a host probe's against the live libSystem (on HOST_ARCH;
+# the arm64 host also smoke-runs an x86_64 build under Rosetta 2). Every run is bounded; mutation probes must fail.
+. "$(dirname "$0")/mach_common.sh"
+GUEST_ARCH=(-arch arm64) # arch-lint: guest
+DYLD_DIR="$MLDR/dyld-port"
+PREBUILT_DYLD_DIR="${PREBUILT_DYLD_DIR:-${DYLD_OUT:-$REPO/build-macos/dyld/out}}"
+TM="$OUT/libsystem/objcsup_rt"
+R="$TM/root"
+cleanup() {
+	if [ -n "${OUT:-}" ]; then
+		rm -rf "$OUT/libsystem"/msrc_osu_* "$OUT/libsystem"/mm_osu_*
+	fi
+}
+trap cleanup EXIT
+mach_build
+
+mkdir -p "$TM" "$R/usr/lib" "$R/app"
+if [ ! -x "$PREBUILT_DYLD_DIR/dyld" ]; then
+	OUT="$PREBUILT_DYLD_DIR" "$DYLD_DIR/build.sh" > "$TM/dyld.build" 2>&1 || { tail -20 "$TM/dyld.build"; exit 2; }
+fi
+CF=(-arch "$HOST_ARCH" -O2 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr")
+clang "${CF[@]}" -c "$MLDR/macho_map.c" -o "$TM/macho_map.o"
+clang "${CF[@]}" -c "$MLDR/gmem.c" -o "$TM/gmem.o"
+clang "${CF[@]}" -c "$DYLD_DIR/launch.c" -o "$TM/launch.o"
+clang -arch "$HOST_ARCH" -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$TM/macho_map.o" "$TM/gmem.o" "$TM/launch.o" -o "$TM/launch"
+codesign -s - -f "$TM/launch" 2> /dev/null
+cp "$PREBUILT_DYLD_DIR/dyld" "$TM/dyld"
+codesign -s - -f "$TM/dyld" 2> /dev/null
+
+echo "== host probe ($HOST_ARCH)"
+clang -arch "$HOST_ARCH" -O1 -fno-inline -Wall -Werror -DHOST "$HERE/libsystem_objcsup.c" -o "$TM/objcsup_host"
+bound "$TM/objcsup_host" > "$TM/host.out" || { echo "FAIL: host probe rc=$?"; cat "$TM/host.out"; exit 4; }
+grep -qx 'pub.bt_chain=ok' "$TM/host.out" || { echo "FAIL: host probe chain"; cat "$TM/host.out"; exit 4; }
+if arch -x86_64 /usr/bin/true 2> /dev/null; then # smoke: the same probe as x86_64 under Rosetta 2
+	clang -arch x86_64 -O1 -fno-inline -Wall -Werror -DHOST "$HERE/libsystem_objcsup.c" -o "$TM/objcsup_host_x86"
+	bound arch -x86_64 "$TM/objcsup_host_x86" > "$TM/host_x86.out" || { echo "FAIL: x86_64 host probe rc=$?"; exit 4; }
+	grep -qx 'pub.bt_chain=ok' "$TM/host_x86.out" || { echo "FAIL: x86_64 host probe chain"; exit 4; }
+	echo "  ok: x86_64 probe under Rosetta runs"
+fi
+
+clang "${GUEST_ARCH[@]}" -O1 -fno-inline -fno-stack-protector -ffreestanding -fno-builtin -Wall -Werror -nostdlib -Wl,-e,_main \
+	-Wl,-no_fixup_chains -L"$MD/tbd" -lSystem -I"$LIBSYS_DIR/libc/include" "$HERE/libsystem_objcsup.c" -o "$R/app/objcsup"
+codesign -s - -f "$R/app/objcsup" 2> /dev/null
+R="$(cd "$R" && pwd -P)"
+
+PRIV=(bt_symbol_names_libsystem bt_symbol_unknown_pc feature_false)
+
+# guest_run DYLIB [SECONDS] [ARGS...]: stdout in $TM/guest.out, stderr in $TM/guest.err, status in $rc
+guest_run() {
+	local dylib="$1" secs="${2:-30}"; shift; shift || true
+	rc=0
+	cp "$dylib" "$R/usr/lib/libSystem.B.dylib" || return 1
+	perl -e 'alarm shift; exec @ARGV' -- "$secs" "$TM/launch" --root "$R" "$TM/dyld" "$R/app/objcsup" "$@" > "$TM/guest.out" 2> "$TM/guest.err" || rc=$?
+}
+# guest_ok DYLIB [SECONDS]: clean exit, the public lines equal the host's, every priv line present and ok
+guest_ok() {
+	guest_run "$1" "${2:-30}"
+	[ "$rc" = 0 ] || return 1
+	diff <(grep '^pub\.' "$TM/host.out") <(grep '^pub\.' "$TM/guest.out") > "$TM/diff.out" || return 1
+	grep -q '=bad$' "$TM/guest.out" && return 1
+	for n in "${PRIV[@]}"; do grep -qx "priv.$n=ok" "$TM/guest.out" || { echo "missing priv.$n" > "$TM/diff.out"; return 1; }; done
+	grep -q 'asl line for stderr' "$TM/guest.err" || { echo "asl line missing" > "$TM/diff.out"; return 1; }
+	return 0
+}
+
+echo "== guest vs host (differential) and checks"
+guest_ok "$MD/libSystem.B.dylib" || { echo "FAIL: guest rc=$rc"; cat "$TM/diff.out"; cat "$TM/guest.out"; head -c 300 "$TM/guest.err"; exit 4; }
+echo "  ok: $(grep -c '^pub\.' "$TM/host.out") public lines identical, ${#PRIV[@]} private checks ok"
+
+echo "== abort_with_reason"
+guest_run "$MD/libSystem.B.dylib" 10 abort_reason
+{ [ "$rc" != 0 ] && ! grep -q survived "$TM/guest.out" && grep -q 'boom' "$TM/guest.err"; } || { echo "FAIL: abort_with_reason rc=$rc"; head -c 300 "$TM/guest.err"; exit 4; }
+echo "  ok: aborted with its message (rc=$rc)"
+
+echo "== mutation probes (each must be caught)"
+probe() { # NAME FILE SED [SECONDS]
+	mach_mutate "osu_$1" "$2" "$3"
+	! guest_ok "$MUT" "${4:-30}" || { echo "FAIL: mutation $1 not caught"; exit 6; }
+	echo "  ok: $1 caught (rc=$rc)"
+}
+probe bt_skips_frame libsystem_objcsup.c 's/u64 \*fp = __builtin_frame_address(0);/u64 *fp = (u64 *)((u64 *)__builtin_frame_address(0))[0];/'
+probe bt_ignores_size libsystem_objcsup.c 's/while (n < size \&\& fp/while (fp/' 10
+probe symbols_unknown_blank libsystem_objcsup.c 's/"%-4d%-35s 0x%016lx", i, "???"/"%-4d%-35s 0x%016lx", i, "?"/'
+probe asl_silent libsystem_objcsup.c 's/write(2, msg, strlen(msg));//'
+probe feature_true libsystem_objcsup.c 's/(void)default_value; return 0; }/(void)default_value; return 1; }/'
+mach_mutate osu_reason_silent libsystem_objcsup.c 's/write(2, b, (size_t)n);//'
+guest_run "$MUT" 10 abort_reason
+! grep -q boom "$TM/guest.err" || { echo "FAIL: mutation reason_silent not caught"; exit 6; }
+echo "  ok: reason_silent caught (rc=$rc)"
+
+mach_no_strays
+[ "$fail" = 0 ] && echo "libsystem_objcsup OK"
