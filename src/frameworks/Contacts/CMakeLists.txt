@@ -202,6 +202,7 @@ add_framework(Contacts
         src/CNContact+Predicates.m
         src/CNContactDatabase.m
         src/CNFetchRequest.m
+        src/CNVCardWriting.m
         src/CNPermissivePolicy.m
         src/CNFromABCDConversions.m
         src/CNCDCustomPropertyValueFetcher.m
