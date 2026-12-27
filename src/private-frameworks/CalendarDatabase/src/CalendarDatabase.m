@@ -9,6 +9,14 @@
 #error "CalendarDatabase.m must be compiled with MRC (-fno-objc-arc)"
 #endif
 
+CALENDARDATABASE_EXPORT NSString * const EKCalendarItemProperty_attendeesRaw = @"attendeesRaw";
+CALENDARDATABASE_EXPORT NSString * const EKCalendarItemProperty_calendar = @"calendar";
+CALENDARDATABASE_EXPORT NSString * const EKCalendarProperty_colorStringRaw = @"colorStringRaw";
+
+/* Rung 4: values from a guest probe (see PROVENANCE.md). GUESS: const and the exact type. */
+CALENDARDATABASE_EXPORT const int kDefaultLocalStoreFlags = 0x10000001;
+CALENDARDATABASE_EXPORT const int kDefaultLocalStoreFlags2 = 0x8082;
+
 static inline void CalendarDatabaseForwardInvocation(id receiver, NSInvocation *invocation)
 {
 	int saved_errno = errno;

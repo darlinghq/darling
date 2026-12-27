@@ -34,11 +34,13 @@ static const char *const kTail = "/CalendarDatabase.framework/Versions/A/Calenda
 static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 / 1.0.0 */
 
 static const char *const kExpectedSyms[] = {
-	"_OBJC_CLASS_$_CDBPreferences", "_OBJC_METACLASS_$_CDBPreferences",
+	"_EKCalendarItemProperty_attendeesRaw", "_EKCalendarItemProperty_calendar", "_EKCalendarProperty_colorStringRaw", "_OBJC_CLASS_$_CDBPreferences",
+	"_OBJC_METACLASS_$_CDBPreferences", "_kDefaultLocalStoreFlags", "_kDefaultLocalStoreFlags2",
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
-	
+	{"EKCalendarItemProperty_attendeesRaw", "attendeesRaw"}, {"EKCalendarItemProperty_calendar", "calendar"},
+	{"EKCalendarProperty_colorStringRaw", "colorStringRaw"},
 };
 
 enum {
@@ -323,10 +325,13 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
-		for (int i = 0; i < kClassCount; ++i) {
-			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) { fprintf(stderr, "FAIL class table\n"); ++f; continue; }
-			f += check_class(h, hdr, kExpectedSyms[i] + 14);
+		if (kDefaultLocalStoreFlags != 0x10000001 || kDefaultLocalStoreFlags2 != 0x8082) { fprintf(stderr, "FAIL C constants\n"); ++f; }
+		int classes = 0;
+		for (int i = 0; i < kExpectedCount; ++i) {
+			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;
+			f += check_class(h, hdr, kExpectedSyms[i] + 14); ++classes;
 		}
+		if (classes != kClassCount) { fprintf(stderr, "FAIL class table\n"); ++f; }
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL calendardatabase_test: %d\n", f); return 1; }
 		printf("PASS: calendardatabase_test\n");
