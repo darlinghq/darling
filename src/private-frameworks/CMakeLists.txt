@@ -399,6 +399,7 @@ if (COMPONENT_gui_stubs)
 	darling_add_unit(pfw-CalendarDatabase CalendarDatabase)
 	darling_add_unit(pfw-CalendarFoundation CalendarFoundation)
 	darling_add_unit(pfw-CalendarUI CalendarUI)
+	darling_add_unit(pfw-CalendarUIKit CalendarUIKit)
 	darling_add_unit(pfw-CalendarWeatherKit CalendarWeatherKit)
 endif()
 
