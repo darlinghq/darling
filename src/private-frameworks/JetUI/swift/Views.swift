@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Darling Developers
+
+import AppKit
+import JetUIShims
+
+extension NSView: LayoutView {
+    public var hasContent: Bool {
+        if let field = self as? NSTextField {
+            return !field.stringValue.isEmpty
+        }
+        return true
+    }
+
+    public func measurements(fitting size: CGSize, in traitEnvironment: any JetTraitEnvironment) -> JUMeasurements {
+        viewMeasurements(fitting: size)
+    }
+}
+
+extension NSView {
+    func viewMeasurements(fitting size: CGSize) -> JUMeasurements {
+        if let field = self as? NSTextField {
+            let bounds = CGRect(origin: .zero, size: size)
+            let wanted = field.cell?.cellSize(forBounds: bounds) ?? field.intrinsicContentSize
+            let fitted = CGSize(width: min(wanted.width, size.width), height: min(wanted.height, size.height))
+            guard let font = field.font else { return JUMeasurements(box: fitted) }
+            // The descender is negative.
+            return JUMeasurements(size: fitted, firstBaseline: font.ascender,
+                                  lastBaseline: fitted.height + font.descender)
+        }
+        var wanted = intrinsicContentSize
+        if wanted.width < 0 || wanted.height < 0 {
+            let fitting = fittingSize
+            if wanted.width < 0 { wanted.width = fitting.width }
+            if wanted.height < 0 { wanted.height = fitting.height }
+        }
+        return JUMeasurements(box: CGSize(width: min(wanted.width, size.width),
+                                          height: min(wanted.height, size.height)))
+    }
+}
+
+extension NSTextField: Placeable {
+    public func measure(toFit size: CGSize, with traitCollection: JUTraitCollection) -> JUMeasurements {
+        viewMeasurements(fitting: size)
+    }
+
+    public func place(at rect: CGRect, with traitCollection: JUTraitCollection) {
+        frame = rect
+    }
+}
+
+extension NSImageView: Placeable {
+    public func measure(toFit size: CGSize, with traitCollection: JUTraitCollection) -> JUMeasurements {
+        viewMeasurements(fitting: size)
+    }
+
+    public func place(at rect: CGRect, with traitCollection: JUTraitCollection) {
+        frame = rect
+    }
+}
+
+// Open, so that the initializing entry points that applications call are exported.
+open class LayoutViewPlaceholder: LayoutView {
+    public final var frame = CGRect.zero
+    public final var isHidden = false
+    public final var hasContent = true
+    private final let measure: (CGSize, any JetTraitEnvironment) -> JUMeasurements
+
+    public init(measureWith measure: @escaping (CGSize, any JetTraitEnvironment) -> JUMeasurements) {
+        self.measure = measure
+    }
+
+    public init(measurements: JUMeasurements) {
+        measure = { _, _ in measurements }
+    }
+
+    public init(representing size: CGSize) {
+        measure = { _, _ in JUMeasurements(box: size) }
+    }
+
+    public static var withIdentityMeasurement: LayoutViewPlaceholder {
+        LayoutViewPlaceholder(measureWith: { size, _ in JUMeasurements(box: size) })
+    }
+
+    public final func measurements(fitting size: CGSize,
+                                   in traitEnvironment: any JetTraitEnvironment) -> JUMeasurements {
+        measure(size, traitEnvironment)
+    }
+}
+
+// A view with other measurements. Its frame and visibility stay those of the view.
+private struct AdjustedLayoutView: LayoutView {
+    var base: any LayoutView
+    var outsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
+    var fixed: JUMeasurements?
+
+    var hasContent: Bool { base.hasContent }
+    var isHidden: Bool {
+        get { base.isHidden }
+        set { base.isHidden = newValue }
+    }
+    var frame: CGRect {
+        get { base.frame.adding(outsets: outsets) }
+        set { base.frame = newValue.subtracting(insets: outsets) }
+    }
+
+    func measurements(fitting size: CGSize, in traitEnvironment: any JetTraitEnvironment) -> JUMeasurements {
+        if let fixed { return fixed }
+        var result = base.measurements(fitting: size.subtracting(insets: outsets), in: traitEnvironment)
+        result.size = result.size.adding(outsets: outsets)
+        result.firstBaseline += outsets.top
+        result.lastBaseline += outsets.top
+        return result
+    }
+}
+
+extension LayoutView {
+    public func withLayoutMargins(_ margins: NSEdgeInsets) -> any LayoutView {
+        AdjustedLayoutView(base: self, outsets: margins)
+    }
+
+    public func withMeasurements(_ measurements: JUMeasurements) -> any LayoutView {
+        AdjustedLayoutView(base: self, fixed: measurements)
+    }
+
+    public func withMeasurements(representing size: CGSize) -> any LayoutView {
+        withMeasurements(JUMeasurements(box: size))
+    }
+}

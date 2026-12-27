@@ -51,6 +51,7 @@ if (TARGET swiftAppKit)
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Geometry.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Measuring.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Traits.swift"
+			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Views.swift"
 		MODULES AppKit Foundation
 		MODULE_SUBDIR JetUI
 		# No autolinking: the framework names its Swift libraries below.
