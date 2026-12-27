@@ -303,6 +303,7 @@
   "pfw-DocumentCamera": {"dirs": ["src/private-frameworks/DocumentCamera"], "deps": []},
   "pfw-EAP8021X": {"dirs": ["src/private-frameworks/EAP8021X"], "deps": []},
   "pfw-EasyConfig": {"dirs": ["src/private-frameworks/EasyConfig"], "deps": []},
+  "pfw-Email": {"dirs": ["src/private-frameworks/Email"], "deps": ["pfw-AppleAccount", "pfw-EmailFoundation"]},
   "pfw-EmailCore": {"dirs": ["src/private-frameworks/EmailCore"], "deps": ["pfw-EmailFoundation"]},
   "pfw-EmailFoundation": {"dirs": ["src/private-frameworks/EmailFoundation"], "deps": []},
   "pfw-EmbeddedOSSupportHost": {"dirs": ["src/private-frameworks/EmbeddedOSSupportHost"], "deps": []},
