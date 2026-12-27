@@ -3758,3 +3758,12 @@ if (TARGET swiftNotesEditor)
 		HEADERS NotesEditor NotesShared
 		LIBRARIES swiftNotesShared AppKit)
 endif()
+
+# NotesSiriUI (LP64-only)
+if (TARGET swiftNotesSiriUI AND DARLING_ARCHS_64BIT)
+	darling_guest_test(notessiriui ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES system)
+endif()
+
+if (TARGET swiftNotesSiriUI)
+	darling_swift_framework_test(notessiriui_swift NotesSiriUI SWIFTUI)
+endif()
