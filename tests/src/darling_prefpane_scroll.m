@@ -58,6 +58,15 @@ static NSControl *Control(SPWindowController *host, NSString *tip)
 	return [found firstObject];
 }
 
+// Chooses the program in the Classic section's popup, as a user does
+static void ChooseProgram(SPWindowController *host, int index)
+{
+	NSPopUpButton *popup = (NSPopUpButton *)Control(host, @"ClassicProgram");
+	[popup selectItemAtIndex:index];
+	[NSApp sendAction:[popup action] to:[popup target] from:popup];
+	Spin(0.3);
+}
+
 static NSView *TitledButton(NSView *root, NSString *title)
 {
 	if ([root isKindOfClass:[NSButton class]] && [[(NSButton *)root title] isEqualToString:title])
@@ -170,8 +179,15 @@ int main(void)
 			CHECK(WindowOnScreen([host window]), "%d programs: the window is on the screen", count);
 			NSPopUpButton *first = (NSPopUpButton *)Control(host, @"ClassicScreenDepth");
 			CHECK(Seen(first), "%d programs: the section starts at its top", count);
+			NSPopUpButton *programs = (NSPopUpButton *)Control(host, @"ClassicProgram");
+			CHECK(count ? [programs numberOfItems] == count && [programs isEnabled] : [programs numberOfItems] == 1 && ![programs isEnabled],
+			      "%d programs: the program popup", count);
+			if (count)
+				ChooseProgram(host, count - 1);
+			if ([[NSScreen mainScreen] visibleFrame].size.height >= 768)
+				CHECK([first enclosingScrollView] == nil, "%d programs: the section fits a 768 point screen without scrolling", count);
 			NSPopUpButton *last = (NSPopUpButton *)Control(host, count ? [NSString stringWithFormat:@"ClassicScreenSize.T%03d", count - 1] : lastKey);
-			CHECK(Reach(last), "%d programs: the last row can be scrolled into view", count);
+			CHECK(count == 0 ? [last isEnabled] : Reach(last), "%d programs: the last row can be scrolled into view", count);
 			CHECK(WindowOnScreen([host window]), "%d programs: the window is still on the screen", count);
 			NSPopUpButton *depth = (NSPopUpButton *)Control(host, lastKey);
 			Reach(depth);

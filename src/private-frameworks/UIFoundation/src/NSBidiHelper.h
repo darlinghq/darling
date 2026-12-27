@@ -6,28 +6,31 @@
 //
 //
 #import <Foundation/Foundation.h>
+#import <AppKit/NSParagraphStyle.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
-// Returns the bidi levels for the given text
-// Base level is the base bidi level for the paragraph - pass -1 to guess it
-// according to the text content
-NSUInteger NSBidiHelperParagraph(NSInteger *baselevel, unichar *text,
-                                 uint8_t *levels, NSUInteger textLevel);
+// Whether the text has a character that can set a right-to-left direction. Text
+// without one, in a paragraph that is not right-to-left itself, needs no bidi.
+BOOL NSBidiHelperNeedsBidi(const unichar *text, NSUInteger length);
 
-// Process a line of text, starting with baseLevel
-// glyphs : the glyphs to reorder to the display order - can be NULL (can
-// actually be any 32 bits info) text   : the text corresponding to the line to
-// process - can be NULL levels : the bidi levels for the line mirror : 1 to
-// process the text about char mirroring (ie: a "(" in a right-to-left run
-// switches to ")") length : length of the text
-void NSBidiHelperProcessLine(NSInteger baselevel, NSUInteger *glyphs,
-                             unichar *text, uint8_t *levels, NSInteger mirror,
-                             NSUInteger length);
+// The level of a paragraph with this text and base writing direction; a natural
+// direction is that of the first strong character.
+uint8_t NSBidiHelperBaseLevel(const unichar *text, NSUInteger length, NSWritingDirection direction);
 
-// Return YES if the BIDI tables are available
-BOOL NSBidiHelperBidiInfoAvailable();
+// The embedding levels of the characters of a paragraph.
+void NSBidiHelperParagraph(uint8_t baseLevel, const unichar *text, uint8_t *levels, NSUInteger length);
+
+// Adjusts the levels of the whitespace of a line that starts with the text.
+void NSBidiHelperResolveLine(uint8_t baseLevel, const unichar *text, uint8_t *levels, NSUInteger length);
+
+// Reorders items in logical order into display order. The text, which can be
+// NULL, keeps marks behind the character they belong to.
+void NSBidiHelperReorder(NSUInteger *items, const unichar *text, const uint8_t *levels, NSUInteger length);
+
+// Replaces the characters of right-to-left runs that have a mirror image.
+void NSBidiHelperMirror(unichar *text, const uint8_t *levels, NSUInteger length);
 #ifdef __cplusplus
 }
 #endif
