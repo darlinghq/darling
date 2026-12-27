@@ -20,6 +20,7 @@ add_framework(MessageUI
 
     SOURCES
         src/MessageUI.m
+        src/MFComposeRecipients.m
 
     DEPENDENCIES
         UIKitCore

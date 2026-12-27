@@ -185,6 +185,7 @@ if (COMPONENT_gui_stubs)
 	darling_add_unit(fw-PreferencePanes PreferencePanes)
 	darling_add_unit(fw-PDFKit PDFKit)
 	darling_add_unit(fw-PencilKit PencilKit)
+	darling_add_unit(fw-PaperKit-iOSSupport PaperKit/iOSSupport) # after PencilKit and UIKit
 	darling_add_unit(fw-OSAKit OSAKit)
 	darling_add_unit(fw-QTKit QTKit)
 	darling_add_unit(fw-QuickTime QuickTime)

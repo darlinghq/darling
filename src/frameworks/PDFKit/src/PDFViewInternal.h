@@ -39,6 +39,9 @@ struct DarlingPDFViewState {
     DarlingPDFPagePlace *places;
     CGFloat shownScale; // of the last layout of this document; 0 before the first one
     NSSize shownSize;   // of the view's bounds then
+    NSUInteger currentIndex; // of the current page, as of the last layout or scroll
+    NSArray *notedPages;     // the visible pages last told of
+    int holdingNotes;        // while an operation is under way, which tells of them at its end
 };
 
 // Raised when a page is turned or a document unlocked, which a view does not have to be told to redisplay.
@@ -51,6 +54,8 @@ extern unsigned DarlingPDFGeometryGeneration __attribute__((visibility("hidden")
 - (BOOL)_darlingIsHorizontal;
 // The pages in the row of the page at the index.
 - (NSRange)_darlingRowOfPageAtIndex:(NSUInteger)index;
+// Where all pages lie, made anew when something it is made of has changed.
+- (const struct DarlingPDFViewState *)_darlingLayout;
 - (NSSize)_darlingRowSizeForPageAtIndex:(NSUInteger)index;
 - (NSSize)_darlingDocumentSize;
 // Forgets the layout: what it is made of may have changed.
@@ -59,6 +64,17 @@ extern unsigned DarlingPDFGeometryGeneration __attribute__((visibility("hidden")
 - (NSRect)_darlingPageRectInDocument:(NSUInteger)index;
 // The row the page is in, within the document view.
 - (NSRect)_darlingRowRectInDocument:(NSUInteger)index;
+// The pages shown that meet the rectangle of the document view.
+- (NSIndexSet *)_darlingPageIndexesInRect:(NSRect)rect;
+// Of these pages the one in the row nearest to the point of the document view, and in that row the one nearest across.
+- (NSUInteger)_darlingPageIndexNearest:(NSPoint)point among:(NSIndexSet *)indexes;
+// The page that counts as current while this part of the document view is in sight.
+- (NSUInteger)_darlingCurrentPageIndexForVisibleRect:(NSRect)visible;
+@end
+
+// PDFView.m: the user has scrolled, which is what turns the current page.
+@interface PDFView (DarlingScrolling)
+- (void)_darlingUserScrolled;
 @end
 
 // PDFViewScrollView.m

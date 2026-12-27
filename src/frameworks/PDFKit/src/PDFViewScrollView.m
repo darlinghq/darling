@@ -31,7 +31,51 @@
 
 @end
 
+// Methods of Darling's NSScrollView through which the user's scrolls go.
+@interface NSScrollView (DarlingUserScrolls)
+- (void)_scrollWheelImmediately:(NSEvent *)event;
+- (void)_motionMoveTo:(NSPoint)origin;
+- (void)_verticalScroll:(NSScroller *)scroller;
+- (void)_horizontalScroll:(NSScroller *)scroller;
+@end
+
 @implementation DarlingPDFScrollView
+
+// Runs a scroll of the user's and tells the PDF view if it moved anything. The PDF view is kept alive meanwhile, as
+// observers of the scroll may let go of it.
+- (void)darlingScrollByUser:(void (^)(void))scroll
+{
+    NSView *superview = [self superview];
+    PDFView *view = [superview isKindOfClass:[PDFView class]] ? (PDFView *)[[superview retain] autorelease] : nil;
+    NSPoint before = [[self contentView] bounds].origin;
+    scroll();
+    if (!NSEqualPoints(before, [[self contentView] bounds].origin))
+        [view _darlingUserScrolled];
+}
+
+// The wheel and the touchpad: a step taken at once, and one that is animated. autoscroll: is not hooked: nothing here
+// calls it, and an application that does scrolls by code.
+- (void)_scrollWheelImmediately:(NSEvent *)event
+{
+    [self darlingScrollByUser:^{ [super _scrollWheelImmediately:event]; }];
+}
+
+- (void)_motionMoveTo:(NSPoint)origin
+{
+    [self darlingScrollByUser:^{ [super _motionMoveTo:origin]; }];
+}
+
+// Dragging and clicking the scrollers. GUESS: like the wheel; not measured. Placing the views comes here too, which the
+// PDF view tells apart.
+- (void)_verticalScroll:(NSScroller *)scroller
+{
+    [self darlingScrollByUser:^{ [super _verticalScroll:scroller]; }];
+}
+
+- (void)_horizontalScroll:(NSScroller *)scroller
+{
+    [self darlingScrollByUser:^{ [super _horizontalScroll:scroller]; }];
+}
 
 - (instancetype)initWithFrame:(NSRect)frame
 {
