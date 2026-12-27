@@ -2,7 +2,7 @@
 /* The vdec engine against an in-process fake transport (no rings). Three modes:
  *   vdec_engine_test equiv 420v|420f|BGRA <clip>  frames through the engine, printed in vref_nv12's line format, descriptor order
  *   vdec_engine_test splice 420v|420f|BGRA <clip>...  clips back to back through FORMAT records, per segment sorted by pts
- *   vdec_engine_test self <clip>                  credit, stall, barrier order and close() under load
+ *   vdec_engine_test self <clip>                  credit, stall, barrier order, format changes and close() under load
  * Build with -DDH_TEST_HOOKS: the barrier test holds every VT callback back through DH_VDEC_TEST_CB_DELAY_US. */
 
 #import <AVFoundation/AVFoundation.h>
@@ -38,6 +38,7 @@
 @end
 
 #define F(ctx) ((__bridge Fake *)(ctx))
+#define POISON 0xFFFFFFFFu /* a record flags value that makes pop report a poisoned ring */
 
 static int f_pop(void *ctx, vdec_rec *r, int ms)
 {
@@ -53,9 +54,10 @@ static int f_pop(void *ctx, vdec_rec *r, int ms)
 	f->cur = f->recs.firstObject;
 	[f->recs removeObjectAtIndex:0];
 	f->popped++;
+	/* Filled even when poisoned: a caller that tests pop's result as a boolean sees a FORMAT record with a valid avcC. */
 	*r = (vdec_rec){ f->cur.flags, f->cur.token, f->cur.pts, f->cur.dts, f->cur.data.bytes, f->cur.data.length };
 	[f->c unlock];
-	return 1;
+	return f->cur.flags == POISON ? -1 : 1;
 }
 
 static void f_wake(void *ctx)
@@ -597,6 +599,12 @@ static void t_close(AVURLAsset *a, NSArray<ClipSample *> *smp)
 	}
 }
 
+static AVURLAsset *sibling(AVURLAsset *a, NSString *name)
+{
+	return [AVURLAsset URLAssetWithURL:[[a.URL URLByDeletingLastPathComponent] URLByAppendingPathComponent:name] options:nil];
+}
+
+/* Reads descriptors up to the BARRIER with the given token, releasing frames; returns them in order. */
 static NSArray<NSValue *> *collect(Fake *f, uint64_t token)
 {
 	NSMutableArray *out = [NSMutableArray array];
@@ -616,6 +624,40 @@ static vdec_desc at(NSArray<NSValue *> *a, NSUInteger i)
 	vdec_desc d;
 	[a[i] getValue:&d];
 	return d;
+}
+
+/* One sample is garbage: it is dropped with the VT status, and the all-intra frames after it still decode. */
+static void t_corrupt(AVURLAsset *a0)
+{
+	AVURLAsset *a = sibling(a0, @"d.mov");
+	NSArray<ClipSample *> *smp = clip_samples(a);
+	Fake *f = fake_new(64, 8, slot_bytes_for(a, VDEC_OUT_420V));
+	vdec_engine *e = start(f, 8, VDEC_OUT_420V, a);
+	for (NSUInteger i = 0; i < smp.count; i++) {
+		if (i == 5) {
+			NSMutableData *bad = [NSMutableData dataWithLength:64];
+			memset(bad.mutableBytes, 0xFF, 64);
+			submit(f, VDEC_REC_KEYFRAME, i, smp[i], bad);
+		} else {
+			submit_sample(f, smp, i);
+		}
+	}
+	submit(f, VDEC_REC_BARRIER, 100000, nil, nil);
+	NSArray<NSValue *> *all = collect(f, 100000);
+	unsigned frames = 0, dropped = 0;
+	for (NSUInteger i = 0; i + 1 < all.count; i++) {
+		vdec_desc d = at(all, i);
+		if (d.kind == VDEC_FRAME_FRAME) {
+			frames++;
+		} else {
+			dropped++;
+			CHECK(d.kind == VDEC_FRAME_DROPPED && d.token == 5 && d.status == VDEC_E_PROVIDER && d.host_status != 0,
+			    @"kind %u token %llu status %d host_status %d", d.kind, d.token, d.status, d.host_status);
+		}
+	}
+	CHECK(dropped == 1 && frames == smp.count - 1, @"%u frames and %u dropped", frames, dropped);
+	vdec_engine_close(e);
+	fake_free(f);
 }
 
 /* END flushes like a barrier and reports as one with its own token; the session decodes on afterwards. */
@@ -679,53 +721,255 @@ static void t_bad_records(AVURLAsset *a, NSArray<ClipSample *> *smp)
 	fake_free(f);
 }
 
-/* A drain that times out leaves late callbacks behind. The gate parks every callback after the first, so one frame is delivered and
- * the other four are in flight when the drain gives up. Each of them must come out once, as DROPPED/PROVIDER, in submission order
- * after that frame, then the BARRIER, then a record after it. Releasing the gate with the engine still open must add nothing, and
- * credits return to 0. The table hands out slots from the top, so the held frames sit in descending slots whatever the first frame's
+/* A poisoned ring ends in one terminal DROPPED descriptor, flagged as such and after every frame in flight; no more records are
+ * read. A rejected record with token 0 is not mistaken for it. With slow callbacks a terminal that skipped the drain would
+ * come out before the last frames. */
+static void t_poison(AVURLAsset *a, NSArray<ClipSample *> *smp)
+{
+	Fake *f = fake_new(64, 8, slot_bytes_for(a, VDEC_OUT_420V));
+	submit(f, VDEC_REC_FORMAT, 0, nil, clip_avcc(a));
+	setenv("DH_VDEC_TEST_CB_DELAY_US", "20000", 1);
+	vdec_engine *e;
+	CHECK(!start_ex(f, 8, VDEC_OUT_420V, &e), @"start");
+	unsetenv("DH_VDEC_TEST_CB_DELAY_US");
+	submit(f, VDEC_REC_BARRIER | VDEC_REC_END, 0, nil, nil);
+	for (NSUInteger i = 0; i < 12; i++)
+		submit_sample(f, smp, i);
+	submit(f, POISON, 0, nil, nil);
+	for (NSUInteger i = 12; i < 16; i++)
+		submit_sample(f, smp, i);
+	submit(f, VDEC_REC_BARRIER, 100000, nil, nil);
+	NSMutableArray<NSValue *> *all = [NSMutableArray array];
+	vdec_desc d;
+	while (consume(f, &d, 10)) {
+		[all addObject:[NSValue valueWithBytes:&d objCType:@encode(vdec_desc)]];
+		if (d.kind == VDEC_FRAME_FRAME)
+			release_slot(f, &d);
+		if (d.flags & VDEC_FF_TERMINAL)
+			break;
+	}
+	CHECK(!consume(f, &d, 0.3), @"a descriptor after the terminal");
+	CHECK(all.count == 14, @"%lu descriptors, want 1 rejection + 12 frames + 1 terminal", (unsigned long)all.count);
+	vdec_desc first = at(all, 0), last = at(all, 13);
+	CHECK(first.kind == VDEC_FRAME_DROPPED && first.status == VDEC_E_INVAL && !(first.flags & VDEC_FF_TERMINAL), @"the token-0 rejection looks terminal");
+	CHECK(last.kind == VDEC_FRAME_DROPPED && last.status == VDEC_E_INVAL && (last.flags & VDEC_FF_TERMINAL), @"the last descriptor is kind %u flags %u", last.kind, last.flags);
+	for (NSUInteger i = 1; i < 13; i++)
+		CHECK(at(all, i).kind == VDEC_FRAME_FRAME, @"descriptor %lu is not a frame, so the terminal came before the frames in flight", (unsigned long)i);
+	CHECK(f->popped == 15, @"%u records read, want 15", f->popped);
+	settle(0.1);
+	vdec_engine_stats st;
+	vdec_engine_stats_get(e, &st);
+	CHECK(st.inflight == 0, @"inflight %u after every descriptor, terminal included, was consumed", st.inflight);
+	vdec_engine_close(e);
+	fake_free(f);
+}
+
+/* A poisoned record 0 is a start error, not a FORMAT record read from an unset struct. */
+static void t_poison_start(AVURLAsset *a)
+{
+	Fake *f = fake_new(8, 4, slot_bytes_for(a, VDEC_OUT_420V));
+	submit(f, POISON, 0, nil, clip_avcc(a));
+	vdec_engine *e;
+	int32_t st = start_ex(f, 4, VDEC_OUT_420V, &e);
+	CHECK(st == VDEC_E_INVAL, @"start status %d with a poisoned record 0", st);
+	vdec_engine_close(e);
+	fake_free(f);
+}
+
+/* A drain that times out leaves late callbacks behind. The gate parks every callback after the first, so exactly one frame is
+ * delivered, the other four are in flight when the drain gives up, and DecodeFrame never blocks. Each of the four must come out
+ * once, as DROPPED/PROVIDER, in submission order after that frame, then the marker (mode 0 the poison terminal, 1 a BARRIER, 2 an
+ * END), then for 1 and 2 a record after it. Releasing the gate with the engine still open must then add nothing, and credits
+ * return to 0. The table hands out slots from the top, so the held frames sit in descending slots whatever the first frame's
  * callback frees: table order is never submission order here. */
-static void t_abandon(AVURLAsset *a, NSArray<ClipSample *> *smp)
+static void t_abandon(AVURLAsset *a, NSArray<ClipSample *> *smp, int mode)
 {
 	Fake *f = fake_new(64, 8, slot_bytes_for(a, VDEC_OUT_420V));
 	vdec_engine *e = start(f, 8, VDEC_OUT_420V, a);
 	vdec_engine_test_hold(1);
 	for (NSUInteger i = 0; i < 5; i++)
 		submit(f, smp[i].sync ? VDEC_REC_KEYFRAME : 0, 10 + i, smp[i], nil);
-	submit(f, VDEC_REC_BARRIER, 500, nil, nil);
-	submit(f, 0, 20, smp[5], nil); /* after the barrier, on a dead engine */
-	const NSUInteger want = 7;
+	submit(f, mode == 0 ? POISON : mode == 1 ? VDEC_REC_BARRIER : VDEC_REC_END, mode == 0 ? 0 : 500, nil, nil);
+	if (mode)
+		submit(f, 0, 20, smp[5], nil); /* after the marker, on a dead engine */
+	const NSUInteger want = mode ? 7 : 6;
 	NSMutableArray<NSValue *> *all = [NSMutableArray array];
 	vdec_desc d;
 	while (all.count < want && consume(f, &d, 10))
 		[all addObject:[NSValue valueWithBytes:&d objCType:@encode(vdec_desc)]];
-	CHECK(all.count == want, @"%lu descriptors, want %lu", (unsigned long)all.count, (unsigned long)want);
-	CHECK(!consume(f, &d, 0.5), @"a descriptor beyond the %lu expected (kind %u token %llu)", (unsigned long)want,
+	CHECK(all.count == want, @"mode %d: %lu descriptors, want %lu", mode, (unsigned long)all.count, (unsigned long)want);
+	CHECK(!consume(f, &d, 0.5), @"mode %d: a descriptor beyond the %lu expected (kind %u token %llu)", mode, (unsigned long)want,
 	    d.kind, d.token);
 	d = at(all, 0);
-	CHECK(d.kind == VDEC_FRAME_FRAME, @"descriptor 0 is kind %u", d.kind);
+	CHECK(d.kind == VDEC_FRAME_FRAME, @"mode %d: descriptor 0 is kind %u", mode, d.kind);
 	uint64_t prev = 0;
 	for (NSUInteger i = 1; i < 5; i++) {
 		d = at(all, i);
 		CHECK(d.kind == VDEC_FRAME_DROPPED && d.status == VDEC_E_PROVIDER && d.token >= 10 && d.token < 15 && d.token > prev,
-		    @"descriptor %lu kind %u status %d token %llu after %llu", (unsigned long)i, d.kind, d.status, d.token, prev);
+		    @"mode %d: descriptor %lu kind %u status %d token %llu after %llu", mode, (unsigned long)i, d.kind, d.status, d.token, prev);
 		prev = d.token;
 	}
 	vdec_engine_stats st;
 	vdec_engine_stats_get(e, &st);
-	CHECK(st.drain_timeouts == 1 && st.cb_calls == 1 && st.decode_calls == 5, @"%u timeouts, %u callbacks, %u decodes",
+	CHECK(st.drain_timeouts == 1 && st.cb_calls == 1 && st.decode_calls == 5, @"mode %d: %u timeouts, %u callbacks, %u decodes", mode,
 	    st.drain_timeouts, st.cb_calls, st.decode_calls);
 	d = at(all, 5);
-	CHECK(d.kind == VDEC_FRAME_BARRIER && d.token == 500, @"descriptor 5 is kind %u token %llu, want the marker", d.kind, d.token);
-	d = at(all, 6);
-	CHECK(d.kind == VDEC_FRAME_DROPPED && d.token == 20 && d.status == VDEC_E_PROVIDER, @"after the marker: kind %u token %llu status %d",
-	    d.kind, d.token, d.status);
+	if (mode == 0) {
+		CHECK(d.kind == VDEC_FRAME_DROPPED && d.status == VDEC_E_INVAL && (d.flags & VDEC_FF_TERMINAL), @"terminal is kind %u flags %u",
+		    d.kind, d.flags);
+	} else {
+		CHECK(d.kind == VDEC_FRAME_BARRIER && d.token == 500, @"descriptor 5 is kind %u token %llu, want the marker", d.kind, d.token);
+		d = at(all, 6);
+		CHECK(d.kind == VDEC_FRAME_DROPPED && d.token == 20 && d.status == VDEC_E_PROVIDER, @"after the marker: kind %u token %llu status %d",
+		    d.kind, d.token, d.status);
+	}
 	vdec_engine_test_release();
 	CHECK(vdec_engine_wait_background(40), @"the drain block never ended");
-	CHECK(!consume(f, &d, 0.5), @"a late callback published kind %u token %llu", d.kind, d.token);
+	CHECK(!consume(f, &d, 0.5), @"mode %d: a late callback published kind %u token %llu", mode, d.kind, d.token);
 	vdec_engine_stats_get(e, &st);
-	CHECK(st.cb_calls == 1 && st.inflight == 0, @"%u callbacks and inflight %u after the release", st.cb_calls, st.inflight);
+	CHECK(st.cb_calls == 1 && st.inflight == 0, @"mode %d: %u callbacks and inflight %u after the release", mode, st.cb_calls, st.inflight);
 	vdec_engine_close(e);
 	fake_free(f);
+}
+
+/* A DISCONTINUITY record is decoded only after everything before it has been delivered by VT (every callback has run). */
+static void t_discontinuity(AVURLAsset *a0)
+{
+	AVURLAsset *a = sibling(a0, @"d.mov");
+	NSArray<ClipSample *> *smp = clip_samples(a);
+	Fake *f = fake_new(64, 8, slot_bytes_for(a, VDEC_OUT_420V));
+	submit(f, VDEC_REC_FORMAT, 0, nil, clip_avcc(a));
+	setenv("DH_VDEC_TEST_CB_DELAY_US", "20000", 1);
+	vdec_engine *e;
+	CHECK(!start_ex(f, 8, VDEC_OUT_420V, &e), @"start");
+	unsetenv("DH_VDEC_TEST_CB_DELAY_US");
+	for (NSUInteger i = 0; i < 12; i++)
+		submit(f, VDEC_REC_KEYFRAME | (i == 10 ? VDEC_REC_DISCONTINUITY : 0), i, smp[i], nil);
+	vdec_engine_stats st;
+	do {
+		vdec_engine_stats_get(e, &st);
+		usleep(500);
+	} while (st.decode_calls < 11);
+	vdec_engine_stats_get(e, &st);
+	CHECK(st.cb_calls >= 10, @"the discontinuity frame was decoded with %u of 10 earlier callbacks done", st.cb_calls);
+	submit(f, VDEC_REC_BARRIER, 100000, nil, nil);
+	CHECK(collect(f, 100000).count == 13, @"descriptors");
+	vdec_engine_close(e);
+	fake_free(f);
+}
+
+/* a then another clip: b is accepted by the session, c (size) and e (colour tags) get a new one; every frame arrives, and the
+ * colour codes of each frame are those of its own clip. */
+static void t_formats(AVURLAsset *a, NSArray<ClipSample *> *smp)
+{
+	struct { NSString *name; unsigned acc, rec; uint32_t cicp[3]; } cases[] = {
+		{ @"b.mov", 1, 0, { 6, 1, 6 } }, { @"c.mov", 0, 1, { 6, 1, 6 } }, { @"e.mov", 0, 1, { 1, 1, 1 } } };
+	for (int k = 0; k < 3; k++) {
+		AVURLAsset *o = sibling(a, cases[k].name);
+		NSArray<ClipSample *> *os = clip_samples(o);
+		Fake *f = fake_new(64, 8, slot_bytes_for(a, VDEC_OUT_420V));
+		vdec_engine *e = start(f, 8, VDEC_OUT_420V, a);
+		for (NSUInteger i = 0; i < smp.count; i++)
+			submit_sample(f, smp, i);
+		submit(f, VDEC_REC_FORMAT, 0, nil, clip_avcc(o));
+		for (NSUInteger i = 0; i < os.count; i++)
+			submit(f, os[i].sync ? VDEC_REC_KEYFRAME : 0, 1000 + i, os[i], nil);
+		submit(f, VDEC_REC_BARRIER, 100000, nil, nil);
+		NSArray<NSValue *> *all = collect(f, 100000);
+		CHECK(all.count == smp.count + os.count + 1, @"%@: %lu descriptors", cases[k].name, (unsigned long)all.count);
+		for (NSUInteger i = 0; i + 1 < all.count; i++) {
+			vdec_desc d = at(all, i);
+			CHECK(d.kind == VDEC_FRAME_FRAME && !d.status && !d.host_status, @"%@: token %llu kind %u status %d", cases[k].name, d.token,
+			    d.kind, d.status);
+			const uint32_t *want = d.token >= 1000 ? cases[k].cicp : (const uint32_t[]){ 6, 1, 6 };
+			CHECK(d.cicp[0] == want[0] && d.cicp[1] == want[1] && d.cicp[2] == want[2], @"%@: token %llu has cicp %u-%u-%u",
+			    cases[k].name, d.token, d.cicp[0], d.cicp[1], d.cicp[2]);
+		}
+		vdec_engine_stats st;
+		vdec_engine_stats_get(e, &st);
+		CHECK(st.fmt_accepted == cases[k].acc && st.fmt_recreated == cases[k].rec, @"%@: accepted %u recreated %u", cases[k].name,
+		    st.fmt_accepted, st.fmt_recreated);
+		vdec_engine_close(e);
+		fake_free(f);
+	}
+}
+
+/* ResetDecoderBeforeDecoding on a P-frame discards the references: every frame up to the next keyframe is dropped with VT's
+ * status, and decoding recovers there. */
+static void t_reset(AVURLAsset *a0)
+{
+	AVURLAsset *a = sibling(a0, @"k10.mov");
+	NSArray<ClipSample *> *smp = clip_samples(a);
+	NSUInteger next = 6;
+	while (next < smp.count && !smp[next].sync)
+		next++;
+	CHECK(next < smp.count && !smp[5].sync, @"k10.mov has no keyframe after sample 5");
+	Fake *f = fake_new(64, 8, slot_bytes_for(a, VDEC_OUT_420V));
+	vdec_engine *e = start(f, 8, VDEC_OUT_420V, a);
+	for (NSUInteger i = 0; i < smp.count; i++)
+		submit(f, (smp[i].sync ? VDEC_REC_KEYFRAME : 0) | (i == 5 ? VDEC_REC_DISCONTINUITY : 0), i, smp[i], nil);
+	submit(f, VDEC_REC_BARRIER, 100000, nil, nil);
+	NSArray<NSValue *> *all = collect(f, 100000);
+	CHECK(all.count == smp.count + 1, @"%lu descriptors", (unsigned long)all.count);
+	for (NSUInteger i = 0; i + 1 < all.count; i++) {
+		vdec_desc d = at(all, i);
+		BOOL gone = d.token >= 5 && d.token < next;
+		CHECK(gone ? (d.kind == VDEC_FRAME_DROPPED && d.host_status != 0) : (d.kind == VDEC_FRAME_FRAME && !d.host_status),
+		    @"token %llu: kind %u host_status %d (frames 5 to %lu should be dropped)", d.token, d.kind, d.host_status, (unsigned long)next - 1);
+	}
+	vdec_engine_close(e);
+	fake_free(f);
+}
+
+/* A failed session replacement drops the format record, stops decoding, and gives back everything it held (the leaks step sees
+ * a missed release). */
+static void t_recreate_fail(AVURLAsset *a, NSArray<ClipSample *> *smp)
+{
+	AVURLAsset *c = sibling(a, @"c.mov");
+	Fake *f = fake_new(64, 8, slot_bytes_for(a, VDEC_OUT_420V));
+	submit(f, VDEC_REC_FORMAT, 0, nil, clip_avcc(a));
+	setenv("DH_VDEC_TEST_FAIL_RECREATE", "1", 1);
+	vdec_engine *e;
+	CHECK(!start_ex(f, 8, VDEC_OUT_420V, &e), @"start");
+	unsetenv("DH_VDEC_TEST_FAIL_RECREATE");
+	for (NSUInteger i = 0; i < 4; i++)
+		submit_sample(f, smp, i);
+	submit(f, VDEC_REC_FORMAT, 70, nil, clip_avcc(c));
+	submit_sample(f, smp, 4);
+	submit(f, VDEC_REC_BARRIER, 100000, nil, nil);
+	NSArray<NSValue *> *all = collect(f, 100000);
+	CHECK(all.count == 4 + 1 + 1 + 1, @"%lu descriptors", (unsigned long)all.count);
+	vdec_desc d = at(all, 4);
+	CHECK(d.kind == VDEC_FRAME_DROPPED && d.token == 70 && d.status == VDEC_E_PROVIDER && d.host_status != 0, @"the format record: kind %u token %llu status %d host %d", d.kind, d.token, d.status, d.host_status);
+	d = at(all, 5);
+	CHECK(d.kind == VDEC_FRAME_DROPPED && d.token == 4 && d.status == VDEC_E_PROVIDER, @"a frame after the failure: kind %u status %d", d.kind, d.status);
+	vdec_engine_close(e);
+	fake_free(f);
+}
+
+/* close() while a format change that needs a new session is in progress, at varying moments. */
+static void t_format_race(AVURLAsset *a, NSArray<ClipSample *> *smp)
+{
+	AVURLAsset *c = sibling(a, @"c.mov");
+	NSArray<ClipSample *> *cs = clip_samples(c);
+	for (int it = 0; it < 20; it++) {
+		Fake *f = fake_new(8, 4, slot_bytes_for(a, VDEC_OUT_420V));
+		vdec_engine *e = start(f, 4, VDEC_OUT_420V, a);
+		for (NSUInteger i = 0; i < 20; i++)
+			submit_sample(f, smp, i);
+		submit(f, VDEC_REC_FORMAT, 0, nil, clip_avcc(c));
+		for (NSUInteger i = 0; i < 20; i++)
+			submit_sample(f, cs, i);
+		vdec_desc d;
+		if (it % 2)
+			consume(f, &d, 0.1);
+		settle(0.004 * it);
+		CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent();
+		vdec_engine_close(e);
+		CHECK(CFAbsoluteTimeGetCurrent() - t0 < 2.5, @"close took too long");
+		CHECK(vdec_engine_live_threads() == 0, @"threads alive");
+		fake_free(f);
+	}
 }
 
 int main(int argc, char **argv)
@@ -758,9 +1002,18 @@ int main(int argc, char **argv)
 		t_start_errors(a, smp);
 		t_releases(a, smp);
 		t_small_slot(a, smp);
+		t_corrupt(a);
 		t_end(a, smp);
 		t_bad_records(a, smp);
-		t_abandon(a, smp);
+		t_poison(a, smp);
+		t_poison_start(a);
+		for (int m = 0; m < 3; m++)
+			t_abandon(a, smp, m);
+		t_discontinuity(a);
+		t_reset(a);
+		t_recreate_fail(a, smp);
+		t_formats(a, smp);
+		t_format_race(a, smp);
 		t_close(a, smp);
 		t_slow_close(a, smp);
 		puts("vdec_engine_test OK");
