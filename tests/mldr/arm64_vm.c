@@ -259,6 +259,8 @@ static void test_anonymous_outside_shared_region(void)
 		struct emu_arm64_vm vm = EMU_ARM64_VM_INITIALIZER;
 		if (i % 2)
 			vm.next_anonymous = EMU_ARM64_ANON_LIMIT;
+		else if (i)
+			vm.next_anonymous = EMU_ARM64_ANON_BASE + (EMU_ARM64_ANON_LIMIT - EMU_ARM64_ANON_BASE) / 2000 / page * page * i;
 		const long mapped = emu_arm64_vm_map(&vm, 0, page, PROT_READ, flags, -1, 0);
 		CHECK(mapped > 0);
 		inside += (uint64_t)mapped + page > EMU_ARM64_SHARED_REGION_START && (uint64_t)mapped < EMU_ARM64_SHARED_REGION_END;
@@ -266,6 +268,20 @@ static void test_anonymous_outside_shared_region(void)
 		emu_arm64_vm_destroy(&vm);
 	}
 	CHECK(inside == 0);
+}
+
+// Translations are kept by address: the first mapping goes to the same place in every process until the next boot.
+static void test_same_place_in_every_process(void)
+{
+	long mapped[2] = {0};
+	for (unsigned i = 0; i < 2; i++) {
+		struct emu_arm64_vm vm = EMU_ARM64_VM_INITIALIZER;
+		mapped[i] = emu_arm64_vm_map(&vm, 0, EMU_ARM64_PAGE_SIZE, PROT_READ, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+		CHECK(mapped[i] > 0);
+		CHECK(emu_arm64_vm_unmap(&vm, mapped[i], EMU_ARM64_PAGE_SIZE) == 0);
+		emu_arm64_vm_destroy(&vm);
+	}
+	CHECK(mapped[0] == mapped[1]);
 }
 
 static void test_fork_advice(size_t page)
@@ -338,6 +354,7 @@ int main(void)
 {
 	test_anonymous_placement();
 	test_anonymous_outside_shared_region();
+	test_same_place_in_every_process();
 	struct invalidation event = {0};
 	struct emu_arm64_vm vm = EMU_ARM64_VM_INITIALIZER;
 	vm.invalidate = invalidate;

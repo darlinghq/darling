@@ -2049,7 +2049,7 @@ static OSErr makeFSRefFromHFSPath(const FSRefParam* param, std::string& out)
 	{
 		size_t colon = name.find(':');
 		FSVolume vol;
-		if (!fsVolumeByName(name.substr(0, colon), vol))
+		if (!fsVolumeByName(bsdNameOfHFSName(name.substr(0, colon)), vol))
 			return nsvErr;
 		path = vol.mountPoint;
 		pos = colon + 1;
@@ -2084,13 +2084,11 @@ static OSErr makeFSRefFromHFSPath(const FSRefParam* param, std::string& out)
 			size_t slash = path.find_last_of('/');
 			path = (slash == std::string::npos || slash == 0) ? std::string("/") : path.substr(0, slash);
 		}
-		else if (component.find('/') != std::string::npos)
-			return fnfErr;
 		else
 		{
 			if (path.empty() || path.back() != '/')
 				path += '/';
-			path += component;
+			path += bsdNameOfHFSName(component);
 		}
 	}
 

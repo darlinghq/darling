@@ -486,6 +486,21 @@ static void test_legacy_32bit(void)
 	*strrchr(expected, '/') = 0;
 	CHECK(strcmp(path, expected) == 0);
 
+	// A slash in an HFS name is a colon in the BSD name. Not observed for this call: it follows from what
+	// file_manager_unicode.c observed for the Unicode calls.
+	write_file("d:e", "d", 1);
+	write_file("sub/x:y", "x", 1);
+	CHECK_ERR(make_ref_sync("d/e", vol, ci.nodeID, &out), noErr);
+	ref_path(&out, path, sizeof(path));
+	snprintf(expected, sizeof(expected), "%s/d:e", g_root);
+	CHECK(strcmp(path, expected) == 0);
+	unlink(expected);
+	CHECK_ERR(make_ref_sync(":sub:x/y", vol, ci.nodeID, &out), noErr);
+	ref_path(&out, path, sizeof(path));
+	snprintf(expected, sizeof(expected), "%s/sub/x:y", g_root);
+	CHECK(strcmp(path, expected) == 0);
+	unlink(expected);
+
 	// A directory ID found through a nested item, the volume number is not looked at, and the
 	// error codes of missing items.
 	FSRef sub;
