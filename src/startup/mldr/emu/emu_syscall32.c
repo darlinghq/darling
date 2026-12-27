@@ -907,6 +907,18 @@ static long sys_faccessat(struct emu_i386_state* st, const uint32_t a[6])
 	return rc != 0 ? rc : emu_host_syscall(SYS_faccessat, (int32_t)a[0], a[1], (int32_t)a[2], 0, 0, 0);
 }
 
+#ifndef SYS_faccessat2
+#define SYS_faccessat2 439
+#endif
+
+// The AT_* flag values are the same on i386 and the host.
+static long sys_faccessat2(struct emu_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	long rc = check_guest_str(a[1]);
+	return rc != 0 ? rc : emu_host_syscall(SYS_faccessat2, (int32_t)a[0], a[1], (int32_t)a[2], (int32_t)a[3], 0, 0);
+}
+
 static long sys_readlinkat(struct emu_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
@@ -2535,6 +2547,7 @@ static const struct sys32_entry g_table[EMU_SYSCALL32_MAX] = {
 	DIRECT(344, "syncfs", SYS_syncfs),
 	CUSTOM(353, "renameat2", sys_renameat),
 	CUSTOM(437, "openat2", sys_openat2),
+	CUSTOM(439, "faccessat2", sys_faccessat2),
 	DIRECT_BUF(355, "getrandom", SYS_getrandom, 0, 1),
 
 	CUSTOM(45, "brk", sys_brk),
