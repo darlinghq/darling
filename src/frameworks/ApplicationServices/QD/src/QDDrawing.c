@@ -1415,8 +1415,17 @@ static void copy_pixels(const BitMap *srcBits, const BitMap *dstBits, const Rect
 	struct QDPort covered;
 	PixMap screen;
 	gQDError = noErr;
-	if (!maskBits && QDPortFromPixMap(srcBits) && QDPortFromPixMap(dstBits))
-		QDRecordCopyBits(s, d, srcRect, dstRect, mode);
+	// A picture records a copy into the bits of its port (Inside Macintosh: Imaging With QuickDraw, "StdBits"), from any
+	// bit image. A program may name those bits by a BitMap record of its own, so the current port is matched by where its
+	// pixels are. CopyMask and CopyDeepMask are not recorded.
+	if (!maskBits) {
+		struct QDPort *c = current();
+		if (c && d != c && d->pixMap.baseAddr == c->pixMap.baseAddr && d->pixMap.bounds.left == c->pixMap.bounds.left
+				&& d->pixMap.bounds.top == c->pixMap.bounds.top)
+			QDRecordCopyBits(s, c, srcRect, dstRect, mode);
+		else if (QDPortFromPixMap(dstBits))
+			QDRecordCopyBits(s, d, srcRect, dstRect, mode);
+	}
 	// QUIRK: in the classic environment a hidden pen (HidePen) does not suppress a bit-image transfer. The QuickDraw reference only
 	// says that the pen does not draw while pnVis is negative, and CopyBits does not draw with the pen, so this is the reading
 	// of the documentation that leaves the transfer alone. Mac OS X does suppress it (observed black-box on 10.14.4, tier 2,

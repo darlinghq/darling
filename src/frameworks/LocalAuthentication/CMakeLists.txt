@@ -28,6 +28,7 @@ add_framework(LocalAuthentication
 	SOURCES
 		src/LACFSupport.c
 		src/LAContext.m
+		src/LAEnvironment.m
 		src/stubs.c
 		src/LAConstants.m
 

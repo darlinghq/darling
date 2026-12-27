@@ -66,6 +66,7 @@ typedef NS_ENUM(NSInteger, CLAccuracyAuthorization) {
 
 + (CLAuthorizationStatus)authorizationStatus;
 + (BOOL)locationServicesEnabled;
++ (BOOL)significantLocationChangeMonitoringAvailable;
 
 - (void)requestWhenInUseAuthorization;
 - (void)requestAlwaysAuthorization;
@@ -73,6 +74,9 @@ typedef NS_ENUM(NSInteger, CLAccuracyAuthorization) {
 - (void)startUpdatingLocation;
 - (void)stopUpdatingLocation;
 - (void)requestLocation;
+
+- (void)startMonitoringSignificantLocationChanges;
+- (void)stopMonitoringSignificantLocationChanges;
 
 @end
 

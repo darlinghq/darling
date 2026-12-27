@@ -118,3 +118,28 @@ void UIRectFillUsingOperation(CGRect rect, int operation)
 	CGContextFillRect(context, rect);
 	CGContextRestoreGState(context);
 }
+
+/* The size that Darling gives a form sheet without a preferred content size (UIPresentationController.m).  macOS
+ * answers 50 x 40 for nil and 0 x 0 for a view outside a window; for a view in a window it was not measured. */
+CGSize _UISheetFormSize(UIView *view)
+{
+	CGSize size = CGSizeMake(540, 620);
+	if (view != nil) {
+		CGSize bounds = [view bounds].size;
+		size = CGSizeMake(MIN(size.width, MAX(bounds.width - 40, 0)), MIN(size.height, MAX(bounds.height - 40, 0)));
+	}
+	return size;
+}
+
+/* Inferred from the name.  Assistive technologies are told that the layout changed; they cannot be sent to one item. */
+void _UIAXAssignFocusToItem(id item)
+{
+	UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification, item);
+}
+
+/* The arguments are not known. */
+id _UIShowContextMenuByBuildingFromView(void)
+{
+	NSLog(@"Stub called: _UIShowContextMenuByBuildingFromView");
+	return nil;
+}

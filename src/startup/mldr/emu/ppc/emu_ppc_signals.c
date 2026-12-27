@@ -25,8 +25,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // - The interrupt callback and the return of a system call take the waiting signals (emu_guest_syscall_finish) and
 //   build the signal frame of each on the guest's stack: the i386 Linux frame the guest's libsystem_kernel expects
 //   (the siginfo and the flags, stack and mask of the context in the i386 Linux layout, little-endian), with the
-//   machine context in the guest's byte order, as Mac OS X's ppc_thread_state, ppc_float_state and
-//   ppc_exception_state (<mach/ppc/_structs.h>). The thread then resumes in the handler, with the signal number,
+//   machine context in the guest's byte order, as Mac OS X's ppc_exception_state, ppc_thread_state, ppc_float_state
+//   and ppc_vector_state (<mach/ppc/_structs.h>). The thread then resumes in the handler, with the signal number,
 //   the siginfo and the context in r3 to r5 and the sigreturn trampoline as the return address, as Mac OS X runs a
 //   handler.
 // - The handler returns through that trampoline, whose rt_sigreturn (i386 number 173, like the system calls of
@@ -88,18 +88,30 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define MC_FS (MC_SS + MC_SS_SIZE)
 #define MC_FS_SIZE (32 * 8 + 8)
 #define FS_FPSCR (32 * 8 + 4)
-#define UC_SIGMASK (MC_FS + MC_FS_SIZE)
+// struct ppc_vector_state: v0-v31, the VSCR in the last word of a vector, 16 bytes of padding, the word that says which
+// registers are valid, then 28 bytes of padding
+#define MC_VS (MC_FS + MC_FS_SIZE)
+#define MC_VS_SIZE (144 * 4)
+#define VS_VSCR (32 * 16)
+#define VS_VRVALID (VS_VSCR + 16 + 16)
+// uc_flags: the interrupted code has used AltiVec, so the vector state is its registers, and rt_sigreturn loads them
+// (LINUX_PPC_UC_VECTORS of xnu's sigaction.h, which tells the handler by the size of its machine context)
+#define UC_FLAG_VECTORS 1
+#define UC_SIGMASK (MC_VS + MC_VS_SIZE)
 #define UC_SIZE (UC_SIGMASK + 8)
 
 #define FRAME_SIZE ((FRAME_UCONTEXT + UC_SIZE + 15) & ~15)
 
 _Static_assert(sizeof(struct i386_siginfo) == FRAME_INFO_SIZE, "the siginfo of the frame");
-_Static_assert(UC_SIZE == 484, "struct linux_ucontext of the ppc build");
+_Static_assert(UC_SIZE == 1060, "struct linux_ucontext of the ppc build");
 
 // The MSR a program in user mode has: external interrupts, user mode, floating-point available, machine check,
 // instruction and data translation, recoverable interrupt
 #define USER_MSR 0xf032
 #define STACK_ALIGN 16
+// The words of the vector registers of a thread that has not used AltiVec (a NaN), and its VSCR (non-Java mode)
+#define UNUSED_VECTOR_WORD 0x7fffdeadU
+#define INITIAL_VSCR 0x00010000U
 
 static emu_ppc_interrupt_fn g_interrupt;
 static __thread struct emu_ppc_cpu* t_cpu;
@@ -174,6 +186,18 @@ static void save_context(uint8_t* uc, const struct emu_ppc_cpu* cpu, const struc
 	for (int i = 0; i < 32; i++)
 		put_be64(fs + 8 * i, cpu->fpr[i]);
 	put_be32(fs + FS_FPSCR, cpu->fpscr);
+	uint8_t* vs = uc + MC_VS;
+	if (cpu->vector_valid) {
+		put_le32(uc + UC_FLAGS, UC_FLAG_VECTORS);
+		memcpy(vs, cpu->vr, sizeof(cpu->vr));
+		put_be32(vs + VS_VSCR + 12, cpu->vscr);
+		put_be32(vs + VS_VRVALID, 0xffffffffU);
+	} else {
+		// what thread_get_state() gives for a thread that has not used AltiVec
+		for (int i = 0; i < 32 * 4; i++)
+			put_be32(vs + 4 * i, UNUSED_VECTOR_WORD);
+		put_be32(vs + VS_VSCR + 12, INITIAL_VSCR);
+	}
 	memcpy(uc + UC_SIGMASK, &req->old_mask, 8);
 }
 
@@ -285,6 +309,13 @@ static int ppc_sigreturn(uint64_t* guest_mask)
 	for (int i = 0; i < 32; i++)
 		cpu->fpr[i] = get_be64(fs + 8 * i);
 	cpu->fpscr = get_be32(fs + FS_FPSCR);
+	const uint8_t* vs = uc + MC_VS;
+	// a G3 has no vector registers, whatever thread_set_state() was asked to put there
+	cpu->vector_valid = (get_le32(uc + UC_FLAGS) & UC_FLAG_VECTORS) != 0 && emu_ppc_model() == EMU_PPC_MODEL_G4;
+	if (cpu->vector_valid) {
+		memcpy(cpu->vr, vs, sizeof(cpu->vr));
+		cpu->vscr = get_be32(vs + VS_VSCR + 12);
+	}
 
 	// the alternate stack of the frame, which the handler left as it wanted it (the signal layer takes it back from
 	// the context, as Linux's sigreturn does); a failure leaves the one the thread has
