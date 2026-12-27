@@ -5,6 +5,7 @@
 #include "cfm_m68k_internal.h"
 
 #include "cfm_bridge.h"
+#include "emu_m68k_window.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -57,6 +58,23 @@ static void put64(uint8_t *p, uint64_t v)
 static uint8_t *guest(const struct cfm_m68k *m, uint32_t a)
 {
 	return m->region + (a - m->region_address);
+}
+
+/* the host address of any guest address a */
+static uint8_t *host_address(const struct cfm_host *host, uint32_t a)
+{
+	return (uint8_t *)(host->guest_base + a);
+}
+
+static m68k_ctx *create_engine(const struct cfm_host *host, uint32_t model, uint32_t lowmem, uint32_t stubs, uint32_t nstubs)
+{
+#if UINTPTR_MAX > UINT32_MAX  /* in the PowerPC process a guest address is a host address, and cfm_m68k_dyn.c has no m68k_create_window */
+	if (host->guest_base != 0)
+		return m68k_create_window(model, host->guest_base, host->guest_reserved, lowmem, stubs, nstubs);
+#else
+	(void)host;
+#endif
+	return m68k_create(model, lowmem, stubs, nstubs);
 }
 
 static enum cfm_m68k_status fail(struct cfm_m68k_error *err, enum cfm_m68k_status st, uint32_t pc, uint32_t address,
@@ -117,6 +135,10 @@ enum cfm_m68k_status cfm_m68k_open_config(struct cfm_m68k *m, const struct cfm_h
 	if (c->stack_size == 0 || c->stack_size % CFM_PAGE_SIZE != 0 || c->stack_size > 0x40000000u
 		|| (c->stubs != 0 && (c->nstubs <= CFM_M68K_FIRST_NATIVE || (c->stubs & 1u) != 0)))
 		return fail(err, CFM_M68K_ERR_MEMORY, 0, 0, c->stack_size);
+	/* a guest address is any 32-bit number, and the stubs are written below, before the engine can refuse its window */
+	if (host->guest_base != 0 && (host->guest_reserved <= UINT32_MAX
+		|| (uint64_t)c->stubs + 2 * ((uint64_t)c->nstubs + 1) > (uint64_t)UINT32_MAX + 1))
+		return fail(err, CFM_M68K_ERR_CREATE, 0, 0, c->model);
 	stack_len = round_up(c->stack_size, PIECE);
 	lowmem_at = STACK_AT + stack_len;
 	stubs_at = lowmem_at + (c->lowmem != 0 ? 0 : PIECE);
@@ -144,7 +166,7 @@ enum cfm_m68k_status cfm_m68k_open_config(struct cfm_m68k *m, const struct cfm_h
 	m->regs = m->region_address + regs_at;
 	/* every stub is a native routine's entry, stub 0 the return; vector n of the read-only table goes to stub n */
 	{
-		uint8_t *stub_host = c->stubs == 0 ? m->region + stubs_at : c->stubs_host != NULL ? c->stubs_host : (uint8_t *)(uintptr_t)c->stubs;
+		uint8_t *stub_host = c->stubs == 0 ? m->region + stubs_at : c->stubs_host != NULL ? c->stubs_host : host_address(host, c->stubs);
 
 		for (i = 0; i < nstubs; i++)
 			put16(stub_host + 2 * i, ILLEGAL);
@@ -160,7 +182,7 @@ enum cfm_m68k_status cfm_m68k_open_config(struct cfm_m68k *m, const struct cfm_h
 		cfm_m68k_close(m);
 		return fail(err, CFM_M68K_ERR_PROTECT, 0, 0, length);
 	}
-	m->ctx = m68k_create(c->model, lowmem, m->stubs, nstubs);
+	m->ctx = create_engine(host, c->model, lowmem, m->stubs, nstubs);
 	if (m->ctx == NULL) {
 		cfm_m68k_close(m);
 		return fail(err, CFM_M68K_ERR_CREATE, 0, 0, c->model);
@@ -214,7 +236,7 @@ enum cfm_m68k_stub_status cfm_m68k_host_stub(void *ctx, const char *library, con
 /* Probes one guest byte per 4 KiB page via kernel copy_to_user/copy_from_user to reject unmapped or read-only pages safely. */
 static int probe_external_page(struct cfm_m68k *m, uint32_t addr, int want_write)
 {
-	uint8_t *p = (uint8_t *)(uintptr_t)addr;
+	uint8_t *p = host_address(m->host, addr);
 	uint8_t b;
 
 	if (!m->probe_pipe_open) {
@@ -266,7 +288,7 @@ static enum cfm_m68k_status check_guest_access(struct cfm_m68k *m, uint32_t addr
 	}
 	if ((addr & ~(CFM_PAGE_SIZE - 1u)) != (end & ~(CFM_PAGE_SIZE - 1u)) && !probe_external_page(m, end, want_write))
 		return fail(err, CFM_M68K_ERR_FAULT, 0, end, flags);
-	*host_ptr = (void *)(uintptr_t)addr;
+	*host_ptr = host_address(m->host, addr);
 	return CFM_M68K_OK;
 }
 

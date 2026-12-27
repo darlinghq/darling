@@ -71,7 +71,8 @@ int cfm_posix_init_window(struct cfm_posix *p, uint64_t window_size, uint32_t hi
 
 /* Releases the guest window reserved by cfm_posix_init_window and its trailing guard page, destroys its mutex, and clears
    window, low memory, next, and tvect fields.
-   No-op when unwindowed. Call single-threaded with no concurrent or subsequent host calls. */
+   No-op when unwindowed. Call single-threaded with no concurrent or subsequent host calls: the host, whose guest_base is still the
+   window's, is not to be used after it. */
 void cfm_posix_destroy_window(struct cfm_posix *p);
 
 /* Translates host pointer ptr into a 32-bit guest address in p (delegates to cfm_posix_guest_address when unwindowed).

@@ -164,7 +164,7 @@ struct cfm_m68k {
    caller's is filled with ILLEGAL here and must stay mapped and unwritten by the guest. */
 struct cfm_m68k_config {
 	uint32_t model, stack_size, lowmem, stubs, nstubs;
-	uint8_t *stubs_host;  /* the host address of the page at stubs; NULL where a guest address is a host address */
+	uint8_t *stubs_host;  /* the host address of the page at stubs; NULL for the one that host gives it (cfm_host.guest_base) */
 };
 enum cfm_m68k_status cfm_m68k_open_config(struct cfm_m68k *m, const struct cfm_host *host, const struct cfm_m68k_config *config,
 	struct cfm_m68k_error *err);

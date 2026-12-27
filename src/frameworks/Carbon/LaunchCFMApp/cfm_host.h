@@ -146,6 +146,10 @@ struct cfm_host {
 	/* The address of a thunk that keeps the program's own window records in step around calls of the routine at address, which PowerPC code imports
 	   as name from library, and calls it (cfm_records.h). Nonzero on success; 0 leaves the import as it is. May be NULL. */
 	int (*record_wrap)(void *ctx, const char *library, const char *name, uint32_t address, uint32_t *wrapped);
+	/* Where a guest address is not a host address (cfm_posix_init_window): the host address of the guest address 0, and the bytes that are
+	   reserved from there up, the guard page after the window included. Both 0 where a guest address is a host address. */
+	uintptr_t guest_base;
+	uint64_t guest_reserved;
 };
 
 /* The window ports of a classic application are the main display's memory (Imaging With QuickDraw, "The PixMap Record"): their

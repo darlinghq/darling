@@ -506,6 +506,8 @@ int cfm_posix_init_window(struct cfm_posix *p, uint64_t window_size, uint32_t hi
 		return 0;
 	*p = (struct cfm_posix){ .next = hint, .guest_base = (uintptr_t)win, .window_size = span, .call = call, .host = out };
 	fill_host(p, out);
+	out->guest_base = (uintptr_t)win;
+	out->guest_reserved = span + page;
 	return 1;
 }
 
