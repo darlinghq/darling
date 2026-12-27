@@ -2152,6 +2152,9 @@ if ("arm64" IN_LIST DARLING_ARCHS)
 	set_tests_properties(dynarmic_fault_access_arm64 PROPERTIES TIMEOUT 240)
 endif()
 
+# the signal for an access to an address without a mapping, and to one whose protection forbids it
+darling_guest_test(bad_address_signal ARCHS x86_64 arm64)
+
 if ("i386" IN_LIST DARLING_ARCHS)
 	darling_guest_test(sound_manager_info ARCHS i386 LIBRARIES Carbon CoreFoundation)
 endif()
