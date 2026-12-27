@@ -222,8 +222,8 @@ unsigned DarlingPDFGeometryGeneration;
 // Rows touch here; macOS changed row between 1 and 7 points below a page. GUESS: at the boundary itself the later row
 // wins, the one in sight below a corner that stands there; and pages as near across are told apart by straight
 // distance. A page without a size never wins. One measured case differs: two up continuous after goToPage: to page 2,
-// the corner is on this boundary here, giving page 2, while macOS, whose clip origin is in whole points, answers page 0
-// at y -4.5.
+// the corner is on this boundary here, giving page 2, while macOS, whose clip origin was a whole point there, answers
+// page 0 at y -4.5.
 - (NSUInteger)_darlingPageIndexNearest:(NSPoint)point among:(NSIndexSet *)indexes
 {
     const struct DarlingPDFViewState *state = [self _darlingLayout];
