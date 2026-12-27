@@ -55,26 +55,43 @@ NSString *ABEnglishLocalizedPropertyOrLabel(NSString *name)
     return name;
 }
 
-// The English names. A label or property that is not known stays as it is.
+// "WorkFAX" as "Work FAX": a space before each capital that follows a small letter.
+static NSString *separateWords(NSString *name)
+{
+    NSMutableString *words = [NSMutableString string];
+    for (NSUInteger i = 0; i < [name length]; i++) {
+        unichar c = [name characterAtIndex:i];
+        if (i > 0 && c >= 'A' && c <= 'Z' && [[NSCharacterSet lowercaseLetterCharacterSet] characterIsMember:[name characterAtIndex:i - 1]])
+            [words appendString:@" "];
+        [words appendFormat:@"%C", c];
+    }
+    return words;
+}
+
+// The name to show for a label or a property. The wording is ours and comes from the identifier itself: the label
+// _$!<WorkFAX>!$_ is shown as "work fax", the property JobTitle as "Job Title". The empty label gets a name, any other stays as it is.
 NSString *ABLocalizedPropertyOrLabel(NSString *name)
 {
-    static NSDictionary *names;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        NSMutableDictionary *table = [NSMutableDictionary dictionaryWithObjectsAndKeys:@"None", @"", @"Date", @"ABDate",
-            @"Department", @"ABDepartment", @"AIM", @"AIMInstant", @"Facebook", @"FacebookInstant", @"Gadu-Gadu", @"GaduGaduInstant",
-            @"Google Talk", @"GoogleTalkInstant", @"List Name", @"GroupName", @"Homepage", @"HomePage", @"ICQ", @"ICQInstant",
-            @"Instant Message", @"InstantMessage", @"Jabber", @"JabberInstant", @"Job Title", @"JobTitle", @"Maiden Name", @"MaidenName",
-            @"MSN", @"MSNInstant", @"Company", @"Organization", @"QQ", @"QQInstant", @"Skype", @"SkypeInstant", @"Prefix", @"Title",
-            @"URL", @"URLs", @"Yahoo", @"YahooInstant", @"home page", @"_$!<HomePage>!$_", @"home fax", @"_$!<HomeFAX>!$_",
-            @"work fax", @"_$!<WorkFAX>!$_", @"other fax", @"_$!<OtherFAX>!$_", @"iPhone", @"_$!<iPhone>!$_", nil];
-        for (NSString *label in [@"Anniversary Assistant Brother Child Father Friend Home Main Manager Mobile Mother Other Pager "
-                "Parent Partner School Sister Spouse Unknown Work" componentsSeparatedByString:@" "]) {
-            [table setObject:[label lowercaseString] forKey:[NSString stringWithFormat:@"_$!<%@>!$_", label]];
-        }
-        names = [table copy];
-    });
-    return name ? ([names objectForKey:name] ?: name) : nil;
+    NSArray *labels = [@"Anniversary Assistant Brother Child Father Friend Home HomeFAX HomePage Main Manager Mobile Mother Other "
+        "OtherFAX Pager Parent Partner School Sister Spouse Unknown Work WorkFAX" componentsSeparatedByString:@" "];
+    NSArray *properties = [@"ABDate ABDepartment AIMInstant FacebookInstant GaduGaduInstant GoogleTalkInstant GroupName HomePage "
+        "ICQInstant InstantMessage JabberInstant JobTitle MaidenName MSNInstant QQInstant SkypeInstant YahooInstant"
+        componentsSeparatedByString:@" "];
+    if ([name hasPrefix:@"_$!<"] && [name hasSuffix:@">!$_"] && [name length] > 8) {
+        NSString *label = [name substringWithRange:NSMakeRange(4, [name length] - 8)];
+        if ([label isEqualToString:@"iPhone"])
+            return label;
+        return [labels containsObject:label] ? [separateWords(label) lowercaseString] : name;
+    }
+    if (name && [name length] == 0)
+        return @"no label";
+    if (![properties containsObject:name])
+        return name;
+    if ([name hasPrefix:@"AB"])
+        name = [name substringFromIndex:2];
+    if ([name hasSuffix:@"Instant"])
+        name = [name substringToIndex:[name length] - 7];
+    return separateWords(name);
 }
 
 NSString *ABUserActivitySpotlightIdentifierKey(void)
