@@ -2,9 +2,8 @@
 //
 // Transcriber as Journal and Voice Memos use it, without speech models: it is created and gives no results, no audio
 // format suits it, and the analyzer keeps its modules and never calls the handler. Prints PASS.
-// These types are not in the public SDK, so build against Darling's own module and framework, 64-bit only:
-// swiftc -parse-as-library -target x86_64-apple-macosx15.0 -I <Swift module dir>/x86_64 -F <dir of Darling's
-// Speech.framework> -framework Speech speech_transcriber_private.swift, then run the binary in Darling.
+// Build: swiftc -parse-as-library with the Darling Swift overlay modules, Darling's Speech module among them because
+// these types are not in the public SDK, then link Darling's Speech.framework. 64-bit only.
 
 import AVFoundation
 import CoreMedia
