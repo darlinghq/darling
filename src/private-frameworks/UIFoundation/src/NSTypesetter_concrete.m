@@ -307,6 +307,14 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
     _maxDescender = MAX(_maxDescender, below);
 }
 
+// Whether the character is in the terminator of its paragraph, as NSString delimits paragraphs. A line separator ends
+// its line only, so the spacing after a paragraph does not follow it.
+static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
+    NSUInteger contentsEnd;
+    [string getParagraphStart: NULL end: NULL contentsEnd: &contentsEnd forRange: NSMakeRange(characterIndex, 0)];
+    return characterIndex >= contentsEnd;
+}
+
 - (void) _scanLineFragmentForProposedRect: (NSRect) proposedRect
                               remainingRect: (NSRectPointer) remainingRect
 {
@@ -616,11 +624,11 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
                           _scanRect.size.width);
 #endif
                     if (wordWrapWidth > 0) {
-                        // Break the line at previously found wrap location
+                        // Break the line at previously found wrap location, which is after the space
                         _lineRange.length =
                                 NSMaxRange(wordWrapRange) - _lineRange.location;
                         fragmentRange = wordWrapRange;
-                        fragmentWidth = wordWrapWidth;
+                        fragmentWidth = wordWrapWidth + [self _spaceWidthAtCharacterIndex: NSMaxRange(wordWrapRange) - 1];
                         _previousGlyph = wordWrapPreviousGlyph;
                         wordWrapWidth = _wordWrapWidth = 0;
                     } else {
@@ -654,7 +662,8 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
                                     [self _addHeightOfGlyphs: [_glyphRangesInLine rangeAtIndex: i]];
                                 _scanRect = _wordWrapScanRect;
                                 fragmentRange = _wordWrapRange;
-                                fragmentWidth = _wordWrapWidth;
+                                fragmentWidth = _wordWrapWidth +
+                                                [self _spaceWidthAtCharacterIndex: NSMaxRange(_wordWrapRange) - 1];
                                 _previousGlyph = _wordWrapPreviousGlyph;
                                 wordWrapWidth = _wordWrapWidth = 0;
                             } else {
@@ -742,7 +751,6 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
             NSLog(@"exiting fragment");
 #endif
             _previousGlyph = NSNullGlyph;
-            fragmentWidth += glyphAdvance;
             break;
         }
         _previousGlyph = glyph;
@@ -773,7 +781,11 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
 
             NSInteger nextChar =
                     _characterCache[glyphIndex - _glyphCacheRange.location];
-            if ([[NSCharacterSet newlineCharacterSet]
+            // The line goes on to the line feed after a carriage return.
+            NSString *string = UIF_EXTRA_NSTypesetter(self)->_string;
+            BOOL beforeLineFeed = nextChar == 0x0d && glyphIndex + 1 < [string length] &&
+                    [string characterAtIndex: glyphIndex + 1] == 0x0a;
+            if (!beforeLineFeed && [[NSCharacterSet newlineCharacterSet]
                         characterIsMember: nextChar]) {
 #if DEBUG_GETLINEFRAGMENTRECT
                 NSLog(@"and at the end of the line...");
@@ -877,7 +889,8 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
                 ls = [target lineSpacingAfterGlyphAtIndex: lineLastGlyph
                              withProposedLineFragmentRect: baseLineRect];
             }
-            if (_paragraphBreak) {
+            if (_paragraphBreak && endsParagraph(UIF_EXTRA_NSTypesetter(self)->_string,
+                        characterIndexForLayoutGlyph(UIF_EXTRA_NSTypesetter(self)->_layoutManager, lineLastGlyph))) {
                 psa = [target paragraphSpacingAfterGlyphAtIndex: lineLastGlyph
                                    withProposedLineFragmentRect: baseLineRect];
             }
@@ -1334,7 +1347,9 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
         // Natural alignment follows the paragraph's writing direction only when it is set: a natural one aligns left
         // whatever the text is (observed on macOS 26.7.3 with a left-to-right application).
         _alignment = [UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle baseWritingDirection] ==
-                NSWritingDirectionRightToLeft ? NSRightTextAlignment : NSLeftTextAlignment;
+                        NSWritingDirectionRightToLeft &&
+                ![UIF_EXTRA_NSTypesetter(self)->_layoutManager _naturalAlignmentIsLeft] ?
+                NSRightTextAlignment : NSLeftTextAlignment;
     }
     if ([UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle horizontalAlignment] == 1) {
         // Trailing: the end of the paragraph direction, which is explicit or, when natural, that of

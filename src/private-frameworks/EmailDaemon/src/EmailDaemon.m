@@ -267,7 +267,10 @@ static inline void EmailDaemonForwardInvocation(id receiver, NSInvocation *invoc
 		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
 		return sig ? sig : DarlingStubMethodSignature(s); \
 	} \
-	- (void)forwardInvocation:(NSInvocation *)inv { EmailDaemonForwardInvocation(self, inv); } \
+	- (void)forwardInvocation:(NSInvocation *)inv { \
+		EmailDaemonForwardInvocation(self, inv); \
+		if (DarlingStubIsInitializer(inv.selector)) { id made = [super init]; [inv setReturnValue:&made]; } \
+	} \
 	@end
 
 EMAILDAEMON_FWD_CLASS(DefaultEDRemindMeNotificationControllerAlarmDateProvider)
