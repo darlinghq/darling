@@ -191,6 +191,12 @@ foreach (entry IN ITEMS
 		"xpc_decode_lifetime|libxpc/test/decode-lifetime.c||"
 		"xpc_dictionary_dropped_reply|libxpc/test/dictionary-dropped-reply.c||"
 		"xpc_dictionary_remove_value|libxpc/test/dictionary-remove-value.c||"
+		"appkit_ctfont_layout|cocotron/tests/appkit-ctfont-layout.m|AppKit,CoreText|DISPLAY"
+		"appkit_x11_drain_bounded|cocotron/tests/appkit-x11-drain-bounded.m|AppKit|DISPLAY"
+		"appkit_window_key_order|cocotron/tests/appkit-window-key-order.m|AppKit|DISPLAY"
+		"appkit_window_stacking|cocotron/tests/appkit-window-stacking.m|AppKit|DISPLAY"
+		"appkit_alert_level_inactive|cocotron/tests/appkit-alert-level-inactive.m|AppKit|DISPLAY"
+		"coregraphics_event_access|cocotron/tests/coregraphics-event-access.c|ApplicationServices|DISPLAY"
 		"xpc_string_wire|libxpc/test/string-wire.c||")
 	string(REPLACE "|" ";" entry "${entry};")
 	list(GET entry 0 name)
@@ -2572,4 +2578,15 @@ if (TARGET swiftSwiftUI AND TARGET SharedWithYou AND "x86_64" IN_LIST DARLING_AR
 	add_test(NAME sharedwithyou_swift_x86_64
 		COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER} $<TARGET_FILE:sharedwithyou_swift_x86_64>)
 	set_tests_properties(sharedwithyou_swift_x86_64 PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
+endif()
+
+# AppKit: events posted to the window system, seen by a program of the host (needs an X server and xev)
+if ("x86_64" IN_LIST DARLING_ARCHS)
+	add_darling_executable(cg_event_post_window_system_x86_64 ARCHS x86_64
+		SOURCES "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/cg-event-post-window-system.m")
+	target_link_libraries(cg_event_post_window_system_x86_64 system objc Foundation AppKit ApplicationServices)
+	add_test(NAME cg_event_post_window_system_x86_64 COMMAND sh -c "[ -n \"$DISPLAY\" ] && command -v xev >/dev/null || exit 77; exec \"$@\"" sh
+		bash "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/cg-event-post-window-system-x11.sh" ${DARLING_TEST_RUNNER}
+		$<TARGET_FILE:cg_event_post_window_system_x86_64>)
+	set_tests_properties(cg_event_post_window_system_x86_64 PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 endif()
