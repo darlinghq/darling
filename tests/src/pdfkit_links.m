@@ -1,6 +1,6 @@
 // CFLAGS: -fno-objc-arc -framework Foundation -framework AppKit -framework CoreGraphics -framework PDFKit -lobjc
-// Annotations and links of files made here: their values, and which one is at a point. What needs a
-// window server says SKIP without one.
+// Annotations and links of files made here: their values, which one is at a point, and clicking them
+// in a PDFView. The view has no window. What needs a window server says SKIP without one.
 #import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
 #import <PDFKit/PDFKit.h>
@@ -267,6 +267,16 @@ static void testPoints(void)
     CHECK(![page displaysAnnotations]);
 }
 
+@interface Links : NSObject <PDFViewDelegate>
+{
+@public
+    NSMutableArray *_urls;
+}
+@end
+@implementation Links
+- (void)PDFViewWillClickOnLink:(PDFView *)sender withURL:(NSURL *)url { [_urls addObject:url]; }
+@end
+
 // What AppKit raises without a window server.
 extern NSString *NSWindowServerCommunicationException;
 static BOOL haveServer;
@@ -291,6 +301,193 @@ static void startApplication(void)
     haveServer = [[NSScreen screens] count] > 0;
 }
 
+// At a point of the view.
+static void sendAt(PDFView *view, NSEventType type, NSPoint at, NSUInteger flags)
+{
+    NSEvent *event = [NSEvent mouseEventWithType:type location:at modifierFlags:flags timestamp:0
+        windowNumber:0 context:nil eventNumber:0 clickCount:1 pressure:1];
+    if (type == NSLeftMouseDown)
+        [view mouseDown:event];
+    else if (type == NSLeftMouseDragged)
+        [view mouseDragged:event];
+    else
+        [view mouseUp:event];
+}
+
+// At a point of the first page.
+static void send(PDFView *view, NSEventType type, CGFloat x, CGFloat y)
+{
+    sendAt(view, type, [view convertPoint:NSMakePoint(x, y) fromPage:[[view document] pageAtIndex:0]], 0);
+}
+
+static void click(PDFView *view, CGFloat x, CGFloat y)
+{
+    send(view, NSLeftMouseDown, x, y);
+    send(view, NSLeftMouseUp, x, y);
+}
+
+static void drag(PDFView *view, CGFloat x, CGFloat y, CGFloat toX, CGFloat toY)
+{
+    send(view, NSLeftMouseDown, x, y);
+    send(view, NSLeftMouseDragged, toX, toY);
+    send(view, NSLeftMouseUp, toX, toY);
+}
+
+// The point of the page is at the top of the view, which is 100 high.
+static BOOL shownAtTop(PDFView *view, PDFPage *page, CGFloat y)
+{
+    return fabs([view convertPoint:NSMakePoint(0, y) fromPage:page].y - 100) < 0.5;
+}
+
+static void testClicks(void)
+{
+    // three pages: the others start at object 10
+    PDFDocument *document = linkedDocument(@"", [NSArray arrayWithObjects:
+        @"/Annots [10 0 R 11 0 R 12 0 R 13 0 R 14 0 R]", @"", @"", nil], [NSArray arrayWithObjects:
+        @"<< /Subtype /Link /Rect [10 70 30 90] /Dest [6 0 R /XYZ 0 50 0] >>",
+        @"<< /Subtype /Link /Rect [40 70 60 90] /A << /S /URI /URI (https://example.org/) >> >>",
+        @"<< /Subtype /Highlight /Rect [10 45 45 60] >>",
+        @"<< /Subtype /Link /Rect [70 70 90 90] /Dest [8 0 R /Fit] >>",
+        @"<< /Subtype /Highlight /Rect [70 70 90 90] >>", nil]);
+    PDFPage *first = [document pageAtIndex:0], *second = [document pageAtIndex:1], *third = [document pageAtIndex:2];
+    NSArray *all = [first annotations];
+    CHECK([all count] == 5);
+    if ([all count] != 5)
+        return;
+    PDFView *view = [[[PDFView alloc] initWithFrame:NSMakeRect(0, 0, 100, 100)] autorelease];
+    [view setDisplaysPageBreaks:NO];
+    [view setDocument:document];
+    Links *delegate = [[[Links alloc] init] autorelease];
+    delegate->_urls = [NSMutableArray array];
+    [view setDelegate:delegate];
+    // "will" or "hit", then the annotation, then the page shown at that time
+    NSMutableArray *log = [NSMutableArray array];
+    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+    void (^note)(NSNotification *) = ^(NSNotification *n) {
+        [log addObject:[[n name] isEqualToString:PDFViewAnnotationWillHitNotification] ? @"will" : @"hit"];
+        [log addObject:[[n userInfo] objectForKey:@"PDFAnnotationHit"] ?: (id)@"none"];
+        [log addObject:[view currentPage]];
+    };
+    id will = [center addObserverForName:PDFViewAnnotationWillHitNotification object:view queue:nil usingBlock:note];
+    id hit = [center addObserverForName:PDFViewAnnotationHitNotification object:view queue:nil usingBlock:note];
+
+    click(view, 20, 80);
+    NSArray *expected = [NSArray arrayWithObjects:@"will", [all objectAtIndex:0], first,
+        @"hit", [all objectAtIndex:0], first, nil];
+    CHECK([log isEqualToArray:expected]);
+    CHECK([view currentPage] == second && shownAtTop(view, second, 50));
+    CHECK([view currentSelection] == nil);
+
+    [view goToPage:first];
+    [log removeAllObjects];
+    click(view, 50, 80);
+    CHECK([log count] == 6 && [view currentPage] == first);
+    CHECK([delegate->_urls count] == 1 &&
+        [[[delegate->_urls lastObject] absoluteString] isEqualToString:@"https://example.org/"]);
+
+    // from a link nothing is selected or followed; neither is a link followed that was not pressed
+    [log removeAllObjects];
+    drag(view, 20, 80, 24, 53);
+    send(view, NSLeftMouseDown, 20, 80);
+    send(view, NSLeftMouseUp, 50, 50);
+    send(view, NSLeftMouseDown, 50, 30);
+    send(view, NSLeftMouseUp, 20, 80);
+    CHECK([log count] == 0 && [view currentSelection] == nil && [view currentPage] == first);
+
+    // text under a highlight can be selected, which is no click on it
+    drag(view, 10.5, 53, 24, 53);
+    CHECK([[[view currentSelection] string] isEqualToString:@"abc"] && [log count] == 0);
+    click(view, 18, 53);
+    CHECK([log count] == 6 && [log objectAtIndex:1] == [all objectAtIndex:2] && [view currentPage] == first);
+
+    // extending with shift over the highlight selects, which is no click on it
+    click(view, 13, 53);
+    [log removeAllObjects];
+    NSPoint to = [view convertPoint:NSMakePoint(34, 53) fromPage:first];
+    sendAt(view, NSLeftMouseDown, to, NSShiftKeyMask);
+    sendAt(view, NSLeftMouseUp, to, NSShiftKeyMask);
+    CHECK([[[view currentSelection] string] length] > 0 && [log count] == 0);
+
+    // a link under a highlight
+    [log removeAllObjects];
+    click(view, 80, 80);
+    CHECK([log count] == 6 && [log objectAtIndex:1] == [all objectAtIndex:3] && [view currentPage] == third);
+
+    [view goToPage:first];
+    [log removeAllObjects];
+    [first setDisplaysAnnotations:NO];
+    click(view, 20, 80);
+    click(view, 18, 53);
+    CHECK([log count] == 0 && [view currentPage] == first);
+    [first setDisplaysAnnotations:YES];
+
+    PDFDocument *other = linkedDocument(@"", [NSArray arrayWithObject:@""], [NSArray array]);
+    send(view, NSLeftMouseDown, 20, 80);
+    [view setDocument:other];
+    send(view, NSLeftMouseUp, 20, 80);
+    CHECK([log count] == 0 && [view document] == other);
+
+    // an observer that shows another document: the link of the old one is not followed
+    [view setDocument:document];
+    id swap = [center addObserverForName:PDFViewAnnotationWillHitNotification object:view queue:nil
+        usingBlock:^(NSNotification *n) { (void)n; [view setDocument:other]; }];
+    click(view, 50, 80);
+    CHECK([delegate->_urls count] == 1 && [view document] == other);
+    [center removeObserver:swap];
+    [center removeObserver:will];
+    [center removeObserver:hit];
+
+    [view setDocument:document];
+    PDFDestination *(^at)(CGFloat, CGFloat) = ^(CGFloat x, CGFloat y) {
+        return [[[PDFDestination alloc] initWithPage:second atPoint:CGPointMake(x, y)] autorelease];
+    };
+    [view goToDestination:at(kPDFDestinationUnspecifiedValue, kPDFDestinationUnspecifiedValue)];
+    CHECK([view currentPage] == second && shownAtTop(view, second, 100));
+    [view goToDestination:at(kPDFDestinationUnspecifiedValue, 30)];
+    CHECK(shownAtTop(view, second, 30));
+}
+
+// Turned pages. /Rotate 90 turns a page clockwise when it is shown (ISO 32000-1, table 30), so on a
+// page 100 wide and high the page point (x, y) is shown at (y, 100 - x), from the lower left.
+static void testRotated(void)
+{
+    // three pages: the others start at object 10
+    PDFDocument *document = linkedDocument(@"", [NSArray arrayWithObjects:
+        @"/Rotate 90 /Annots [10 0 R]", @"/Rotate 90", @"", nil], [NSArray arrayWithObject:
+        @"<< /Subtype /Link /Rect [10 60 30 70] /Dest [6 0 R /XYZ 20 30 0] >>"]);
+    PDFPage *first = [document pageAtIndex:0], *second = [document pageAtIndex:1];
+    NSRect whole = NSMakeRect(0, 0, 100, 100);
+    PDFView *view = [[[PDFView alloc] initWithFrame:whole] autorelease];
+    [view setDisplaysPageBreaks:NO];
+    [view setDocument:document];
+    CHECK(NSEqualRects([view convertRect:whole fromPage:first], whole));
+
+    // where the link would be without the turn: (20, 65) of the view is (35, 20) of the page
+    sendAt(view, NSLeftMouseDown, NSMakePoint(20, 65), 0);
+    sendAt(view, NSLeftMouseUp, NSMakePoint(20, 65), 0);
+    CHECK([view currentPage] == first);
+    // (20, 65) of the page is shown at (65, 80)
+    sendAt(view, NSLeftMouseDown, NSMakePoint(65, 80), 0);
+    sendAt(view, NSLeftMouseUp, NSMakePoint(65, 80), 0);
+    CHECK([view currentPage] == second);
+    // the target (20, 30) is shown at (30, 80): 80 of the page comes to the top, 100 of the view
+    CHECK(fabs(NSMinY([view convertRect:whole fromPage:second]) - 20) < 0.5);
+
+    // narrower than the page, so that it scrolls across too
+    view = [[[PDFView alloc] initWithFrame:NSMakeRect(0, 0, 50, 100)] autorelease];
+    [view setDisplaysPageBreaks:NO];
+    [view setDocument:document];
+    [view goToDestination:[[[PDFDestination alloc] initWithPage:second atPoint:CGPointMake(20, 30)] autorelease]];
+    NSRect shown = [view convertRect:whole fromPage:second];
+    CHECK(fabs(NSMinX(shown) + 30) < 0.5 && fabs(NSMinY(shown) - 20) < 0.5);
+    // only x: the point's y stays what it is at the top left, 30, which across the turned page is
+    // where the view already is. (40, 30) is shown at (30, 60).
+    [view goToDestination:[[[PDFDestination alloc] initWithPage:second
+        atPoint:CGPointMake(40, kPDFDestinationUnspecifiedValue)] autorelease]];
+    shown = [view convertRect:whole fromPage:second];
+    CHECK(fabs(NSMinX(shown) + 30) < 0.5 && fabs(NSMinY(shown) - 40) < 0.5);
+}
+
 int main(void)
 {
     struct rlimit rl = {0, 0};
@@ -303,6 +500,8 @@ int main(void)
         run("lifetime", testLifetime);
         run("replies, errors and dashes", testReplies);
         run("points", testPoints);
+        run("clicks", testClicks);
+        run("turned pages", testRotated);
     }
     if (failures == 0)
         printf("pdfkit links passed\n");
