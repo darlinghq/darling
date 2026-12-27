@@ -4,10 +4,11 @@ Minimal Darling LP64 forwarding-stub implementation (`version A`, `compatibility
 
 | Fact | Rung | Source |
 |---|---|---|
-| Framework name `CoreRecents`, `LC_ID_DYLIB` `compatibility_version 1.0.0`, `current_version 1.0.0`, `0` re-exports | Rung 5 | Reference Mach-O metadata |
+| Framework name `CoreRecents` | Rung 4 | Loaded by its path in the Darling guest probe |
+| `compatibility_version 1.0.0`, `current_version 1.0.0` | GUESS | Darling's default; not a claim about Apple's version |
 | Bundle version `A` | GUESS | Standard framework layout convention |
-| Minimal `LC_LOAD_DYLIB` deps (`libSystem.B.dylib`, `libobjc.A.dylib`, `Foundation.framework`) | Rung 5 / GUESS | Subset of reference load commands (`ContactsFoundation`, `CoreFoundation`, `libicucore.A.dylib`, `libsqlite3.dylib` omitted for stub scope) |
-| Exact 98 exported symbol names (53 `NSString` constants, 2 non-string objects, 11 presence-only globals, 16 classes, 16 metaclasses, 0 ivars) | Rung 5 | Reference Mach-O export metadata (names only) |
+| Linked libraries: `libSystem` (C library), `libobjc` (class runtime), `Foundation` (`NSObject`, `NSString`, `NSInvocation`) | Own code | What this stub's source uses |
+| Exact 98 exported symbol names (53 `NSString` constants, 2 non-string objects, 11 presence-only globals, 16 classes, 16 metaclasses, 0 ivars) | Rung 5 | Exported symbol names only |
 | Values of 53 `NSString` constants (including duplicate string literals across distinct exported slots) | Rung 4 | Darling guest black-box runtime probe (collected in a Darling guest) |
 | Non-NSString classification (`__NSGlobalBlock__`) of `sCRRecentRecentIdentifier` and `sCRRecentSyncKeyDict` | Rung 4 | Darling guest black-box runtime probe (collected in a Darling guest) |
 | Placeholder `NULL` data definitions for `sCRRecentRecentIdentifier` and `sCRRecentSyncKeyDict` | GUESS | Block signatures and behaviors unknown |

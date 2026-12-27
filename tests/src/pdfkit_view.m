@@ -170,10 +170,12 @@ int main(void)
         [view setMinScaleFactor:4.0]; CHECK_NEAR([view minScaleFactor], 4.0);
         CHECK_NEAR([view maxScaleFactor], 4.0); CHECK_NEAR([view scaleFactor], 4.0);
         [view setMinScaleFactor:0.5]; [view setMaxScaleFactor:1.5];
+        // one page alone, where auto scaling fits the whole page
+        [view setDisplayMode:kPDFDisplaySinglePage];
         [view setAutoScales:YES]; CHECK_NEAR([view scaleFactor], 1.5);
-        [view setMaxScaleFactor:4.0]; CHECK_NEAR([view scaleFactor], 2.0);
+        [view setMaxScaleFactor:4.0]; CHECK_NEAR([view scaleFactor], 200.0 / 119.0); // the page's row is 116x119
         [view setFrameSize:NSZeroSize]; CHECK_NEAR([view scaleFactorForSizeToFit], 1.0);
-        [view setFrameSize:NSMakeSize(200, 200)]; CHECK_NEAR([view scaleFactor], 2.0);
+        [view setFrameSize:NSMakeSize(200, 200)]; CHECK_NEAR([view scaleFactor], 200.0 / 119.0);
         CHECK(scaleN >= 5);
 
         // Display mode & box validation.
@@ -190,17 +192,18 @@ int main(void)
         // p0 (100x100, rot 0): pageRect = (110, 120, 200, 200).
         checkMapping(view, p0, NSMakePoint(0, 0), NSMakePoint(110, 120));
         checkMapping(view, p0, NSMakePoint(100, 0), NSMakePoint(310, 120));
-        // p1 (200x100, origin (50,100), rot 90 CW): display 100x200 -> pageRect = (110, 20, 200, 400).
-        checkMapping(view, p1, NSMakePoint(50, 100), NSMakePoint(110, 420));
-        checkMapping(view, p1, NSMakePoint(250, 100), NSMakePoint(110, 20));
-        checkMapping(view, p1, NSMakePoint(50, 200), NSMakePoint(310, 420));
-        // p2 (200x100, rot 180): display 200x100 -> pageRect = (10, 120, 400, 200).
-        checkMapping(view, p2, NSMakePoint(0, 0), NSMakePoint(410, 320));
-        checkMapping(view, p2, NSMakePoint(200, 100), NSMakePoint(10, 120));
-        // p3 (200x100, rot 270 CW): display 100x200 -> pageRect = (110, 20, 200, 400).
-        checkMapping(view, p3, NSMakePoint(0, 0), NSMakePoint(310, 20));
-        checkMapping(view, p3, NSMakePoint(0, 100), NSMakePoint(110, 20));
-        checkMapping(view, p3, NSMakePoint(200, 0), NSMakePoint(310, 420));
+        // The other pages are not shown: each has its lower left where p0's is (observed on macOS 26.7.3).
+        // p1 (200x100, origin (50,100), rot 90 CW): display 100x200 -> pageRect = (110, 120, 200, 400).
+        checkMapping(view, p1, NSMakePoint(50, 100), NSMakePoint(110, 520));
+        checkMapping(view, p1, NSMakePoint(250, 100), NSMakePoint(110, 120));
+        checkMapping(view, p1, NSMakePoint(50, 200), NSMakePoint(310, 520));
+        // p2 (200x100, rot 180): display 200x100 -> pageRect = (110, 120, 400, 200).
+        checkMapping(view, p2, NSMakePoint(0, 0), NSMakePoint(510, 320));
+        checkMapping(view, p2, NSMakePoint(200, 100), NSMakePoint(110, 120));
+        // p3 (200x100, rot 270 CW): display 100x200 -> pageRect = (110, 120, 200, 400).
+        checkMapping(view, p3, NSMakePoint(0, 0), NSMakePoint(310, 120));
+        checkMapping(view, p3, NSMakePoint(0, 100), NSMakePoint(110, 120));
+        checkMapping(view, p3, NSMakePoint(200, 0), NSMakePoint(310, 520));
 
         CHECK([view currentPage] == p0);
         CHECK([[view visiblePages] count] == 1 && [[view visiblePages] objectAtIndex:0] == p0);
@@ -213,32 +216,26 @@ int main(void)
         CHECK([view pageForPoint:NSMakePoint(15, 25) nearest:NO] == nil);
         CHECK([view pageForPoint:NSMakePoint(15, 25) nearest:YES] == p0);
         NSSize rs = [view rowSizeForPage:p1];
-        CHECK_NEAR(rs.width, 200.0); CHECK_NEAR(rs.height, 400.0);
+        // one page shown alone: the default page break margins, twice each side, at scale 2
+        CHECK_NEAR(rs.width, 232.0); CHECK_NEAR(rs.height, 438.0);
 
-        // Asymmetric drawRect: check blue bg outside, white page margin, red lower-left quadrant + alpha.
+        // Asymmetric drawing: check blue bg outside, white page margin, red lower-left quadrant + alpha.
         [view setBounds:NSMakeRect(0, 0, 200, 200)];
         [view setFrameSize:NSMakeSize(200, 200)];
         [view setScaleFactor:1.0];
         [view setBackgroundColor:[NSColor colorWithDeviceRed:0.0 green:0.0 blue:1.0 alpha:1.0]];
-        CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
-        unsigned char px[200 * 200 * 4];
-        memset(px, 0, sizeof(px));
-        CGContextRef ctx = CGBitmapContextCreate(px, 200, 200, 8, 200 * 4, cs,
-                                                 (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
-        CGColorSpaceRelease(cs);
-        [NSGraphicsContext saveGraphicsState];
-        [NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithCGContext:ctx flipped:NO]];
-        [view drawRect:[view bounds]];
-        [NSGraphicsContext restoreGraphicsState];
-        CGContextRelease(ctx);
-        // CGBitmapContext row 0 is top (CG y=199); page0 (100x100) sits at CG x=[50..150), y=[50..150).
-        // Memory (5,5) = CG (5,194) blue; (120,70) = CG (120,129) white; (80,120) = CG (80,79) red (in CG [60..100)).
-        unsigned char *bg = px + (5 * 200 + 5) * 4;
-        unsigned char *wh = px + (70 * 200 + 120) * 4;
-        unsigned char *rd = px + (120 * 200 + 80) * 4;
-        CHECK(bg[2] > 200 && bg[0] < 50 && bg[3] > 200);
-        CHECK(wh[0] > 200 && wh[1] > 200 && wh[2] > 200 && wh[3] > 200);
-        CHECK(rd[0] > 200 && rd[1] < 50 && rd[2] < 50 && rd[3] > 200);
+        // The whole view is drawn: its document view draws the page.
+        NSBitmapImageRep *bitmap = [view bitmapImageRepForCachingDisplayInRect:[view bounds]];
+        [view cacheDisplayInRect:[view bounds] toBitmapImageRep:bitmap];
+        CHECK([bitmap pixelsWide] == 200 && [bitmap pixelsHigh] == 200);
+        // Row 0 is the top (y=199 in the view); page0 (100x100) covers x=[50..150), y=[50..150).
+        // Pixel (5,5) = view (5,194) blue; (120,70) = view (120,129) white; (80,120) = view (80,79) red (in [60..100)).
+        NSColor *bg = [[bitmap colorAtX:5 y:5] colorUsingColorSpaceName:NSDeviceRGBColorSpace];
+        NSColor *wh = [[bitmap colorAtX:120 y:70] colorUsingColorSpaceName:NSDeviceRGBColorSpace];
+        NSColor *rd = [[bitmap colorAtX:80 y:120] colorUsingColorSpaceName:NSDeviceRGBColorSpace];
+        CHECK([bg blueComponent] > 0.8 && [bg redComponent] < 0.2 && [bg alphaComponent] > 0.8);
+        CHECK([wh redComponent] > 0.8 && [wh greenComponent] > 0.8 && [wh blueComponent] > 0.8);
+        CHECK([rd redComponent] > 0.8 && [rd greenComponent] < 0.2 && [rd blueComponent] < 0.2);
 
         // Weak refs & PDFThumbnailView.
         @autoreleasepool {

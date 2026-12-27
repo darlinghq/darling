@@ -18,6 +18,7 @@
 */
 
 #import "CKInternal.h"
+#import "CKSecureDecoding.h"
 
 NSString * const CKShareTitleKey = @"cloudkit.title";
 NSString * const CKShareThumbnailImageDataKey = @"cloudkit.thumbnailImageData";
@@ -56,7 +57,7 @@ NSString * const CKSharePreviewImageAssetKey = @"cloudkit.previewImageAsset";
 - (instancetype)initWithRootRecord:(CKRecord *)rootRecord
 {
     if (rootRecord == nil)
-        CKRaiseInvalid(@"CKException", @"rootRecord can not be nil");
+        CKRaiseInvalid(@"CKException", @"A share needs its root record");
     CKRecordID *shareID = [[CKRecordID alloc] initWithRecordName:[@"Share-" stringByAppendingString:[[NSUUID UUID] UUIDString]]
                                                           zoneID:rootRecord.recordID.zoneID];
     return [self initWithRootRecord:rootRecord shareID:shareID];
@@ -65,18 +66,18 @@ NSString * const CKSharePreviewImageAssetKey = @"cloudkit.previewImageAsset";
 - (instancetype)initWithRootRecord:(CKRecord *)rootRecord shareID:(CKRecordID *)shareID
 {
     if (rootRecord == nil)
-        CKRaiseInvalid(@"CKException", @"rootRecord can not be nil");
+        CKRaiseInvalid(@"CKException", @"A share needs its root record");
     if (shareID == nil)
-        CKRaiseInvalid(@"CKException", @"shareID can not be nil");
+        CKRaiseInvalid(@"CKException", @"A share needs an ID");
     if (![shareID.zoneID isEqual:rootRecord.recordID.zoneID])
-        CKRaiseInvalid(NSInternalInconsistencyException, @"Share must be in the same zone as the current record");
+        CKRaiseInvalid(NSInternalInconsistencyException, @"The share and its root record are in different zones");
     return [self _initWithRecordID:shareID];
 }
 
 - (instancetype)initWithRecordZoneID:(CKRecordZoneID *)recordZoneID
 {
     if (recordZoneID == nil)
-        CKRaiseInvalid(@"CKException", @"recordZoneID can not be nil");
+        CKRaiseInvalid(@"CKException", @"A share of a zone needs the ID of the zone");
     return [self _initWithRecordID:[[CKRecordID alloc] initWithRecordName:CKRecordNameZoneWideShare zoneID:recordZoneID]];
 }
 
@@ -84,7 +85,8 @@ NSString * const CKSharePreviewImageAssetKey = @"cloudkit.previewImageAsset";
 {
     if ((self = [super initWithCoder:coder])) {
         _publicPermission = (CKShareParticipantPermission)[coder decodeIntegerForKey:@"PublicPermission"];
-        _URL = [[coder decodeObjectOfClass:[NSURL class] forKey:@"URL"] copy];
+        BOOL failed = NO;
+        _URL = [CKDecodeObject(coder, [NSURL class], @"URL", &failed) copy];
         NSSet *classes = [NSSet setWithObjects:[NSArray class], [CKShareParticipant class], nil];
         NSArray *participants = [coder decodeObjectOfClasses:classes forKey:@"Participants"];
         _participants = [NSMutableArray array];
@@ -96,7 +98,7 @@ NSString * const CKSharePreviewImageAssetKey = @"cloudkit.previewImageAsset";
             if (participant.role == CKShareParticipantRoleOwner)
                 _owner = participant;
         }
-        if (_owner == nil) {
+        if (failed || _owner == nil) {
             return nil;
         }
     }
@@ -155,9 +157,9 @@ NSString * const CKSharePreviewImageAssetKey = @"cloudkit.previewImageAsset";
 - (void)addParticipant:(CKShareParticipant *)participant
 {
     if (participant == nil)
-        CKRaiseInvalid(@"CKException", @"participant can not be nil");
+        CKRaiseInvalid(@"CKException", @"There is no participant to add");
     if (participant.role == CKShareParticipantRoleOwner)
-        CKRaiseInvalid(NSInternalInconsistencyException, @"You can have only one owner on a share");
+        CKRaiseInvalid(NSInternalInconsistencyException, @"The owner takes part already and is not added");
     if (![_participants containsObject:participant])
         [_participants addObject:participant];
 }
@@ -165,9 +167,9 @@ NSString * const CKSharePreviewImageAssetKey = @"cloudkit.previewImageAsset";
 - (void)removeParticipant:(CKShareParticipant *)participant
 {
     if (participant == nil)
-        CKRaiseInvalid(@"CKException", @"participant can not be nil");
+        CKRaiseInvalid(@"CKException", @"There is no participant to remove");
     if (participant.role == CKShareParticipantRoleOwner)
-        CKRaiseInvalid(@"CKException", @"You cannot remove the owner from a share");
+        CKRaiseInvalid(@"CKException", @"The owner stays in the share");
     [_participants removeObject:participant];
 }
 

@@ -381,6 +381,14 @@ static const CGFloat barHeight = 44;
 }
 
 - (BOOL)isNavigationBarHidden { return _navigationBarHidden; }
+
+/* An empty controller has none until something asks for its bar, as on macOS 26.7.3. */
+- (UINavigationBar *)_hostingNavigationBar
+{
+	if (_navigationBarHidden)
+		return nil;
+	return [_stack count] != 0 ? [self navigationBar] : _navigationBar;
+}
 - (void)setNavigationBarHidden:(BOOL)hidden
 {
 	_navigationBarHidden = hidden;

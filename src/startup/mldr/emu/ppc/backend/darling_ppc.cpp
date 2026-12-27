@@ -81,8 +81,15 @@ struct ThreadRegistration
 };
 thread_local ThreadRegistration t_registration;
 
+// Executions of a block that the interpreter runs before the block is translated. Programs run through Darling are
+// mostly short, so much of their code runs only a few times; starting them costs less CPU time with a higher count than
+// the library's default, and long computations run no slower.
+constexpr u32 INTERPRETED_HITS = 12;
+
 void ApplyInterpretedHits()
 {
+	const bool accepted = PowerPC::CPUContext::SetDefaultInterpretedHits(INTERPRETED_HITS);
+	static_cast<void>(accepted);
 	ApplyInterpretedHitsOverride("DARLING_PPC_INTERPRETED_HITS", "darling_ppc");
 }
 
@@ -121,14 +128,15 @@ void SelectCoreAndReserveGuardPage()
 	g_core = PowerPC::CoreType::CachedInterpreter;
 }
 
-PowerPC::CPUContext& ThisThreadContext()
+PowerPC::CPUContext& ThisThreadContext(bool altivec)
 {
 	if (!t_context)
 	{
 		static std::once_flag hits_once, core_once;
 		std::call_once(hits_once, ApplyInterpretedHits);
 		std::call_once(core_once, SelectCoreAndReserveGuardPage);
-		t_context = std::make_unique<PowerPC::CPUContext>(uintptr_t{0}, g_core);
+		t_context = std::make_unique<PowerPC::CPUContext>(uintptr_t{0}, g_core,
+			PowerPC::CPUContext::DEFAULT_CODE_SIZE, altivec);
 		t_interrupt_target = &t_context->GetInterpreter();
 		std::lock_guard<std::mutex> lock(g_threads_lock);
 		t_thread_id = g_next_thread_id++;
@@ -158,7 +166,7 @@ extern "C" __attribute__((visibility("default"))) uint32_t darling_ppc_abi_versi
 extern "C" __attribute__((visibility("default"))) void darling_ppc_run(emu_ppc_cpu* cpu,
 	const emu_ppc_host_ops* ops)
 {
-	PowerPC::CPUContext& ctx = ThisThreadContext();
+	PowerPC::CPUContext& ctx = ThisThreadContext(cpu->ppc_model == EMU_PPC_CPU_MODEL_G4);
 	PowerPC::PowerPCState& state = ctx.GetPPCState();
 	// A run nested in a callback of the outer one (mldr calling a guest function) shares the context: the outer run
 	// reloads its registers from its own emu_ppc_cpu when the callback returns.

@@ -41,8 +41,8 @@ endif()
 if (COMPONENT_dev_gui_stubs_common)
 	darling_swift_sdk_overlay(Contacts)
 	darling_swift_sdk_overlay(GLKit)
-	# AVFoundation links AVFAudio, which is in fw-AVFAudio.
-	if (NOT "fw-AVFAudio" IN_LIST DARLING_SKIP_UNITS)
+	# AVFoundation links AVFAudio and AVRouting, which are in fw-AVFAudio and fw-AVRouting.
+	if (NOT "fw-AVFAudio" IN_LIST DARLING_SKIP_UNITS AND NOT "fw-AVRouting" IN_LIST DARLING_SKIP_UNITS)
 		darling_swift_sdk_overlay(AVFoundation)
 	endif()
 	darling_swift_sdk_overlay(SafariServices)
@@ -379,8 +379,8 @@ if (HAVE_PIPEWIRE_LIBRARY)
 	include(wrap_elf)
 	wrap_elf(pipewire "${PIPEWIRE_ELF_LIBRARY}" OPTIONAL darling_pipewire_available)
 endif ()
-if (HAVE_PIPEWIRE_AUDIO)
-	# The PipeWire client of the CoreAudio backend, a host library of ours (src/startup/mldr/CMakeLists.txt):
+if (HAVE_PIPEWIRE_LIBRARY)
+	# The PipeWire client of the CoreAudio and capture backends, a host library of ours (src/startup/mldr/CMakeLists.txt):
 	# 32-bit code cannot call into libpipewire itself.
 	wrap_elf(darling-pwclient $<TARGET_FILE:darling-pwclient-elf> OPTIONAL darling_pwclient_available)
 endif ()
@@ -773,6 +773,8 @@ endif()
 if (COMPONENT_gui)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "gui")
 
+	# HarfBuzz, linked statically into the frameworks that shape text
+	darling_add_unit(gui-cluster external/harfbuzz/darling)
 	darling_add_unit(gui-cluster external/cocotron)
 
 	# /System/Library/Fonts

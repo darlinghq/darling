@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* The Gestalt answers of a classic program that Carbon's table (the selectors of macOS 10.14) does not give: the native
-   CPU type, which a program of the PowerPC era checks before it runs. They are installed for the process of the
-   program (SetGestaltValue), so no other program sees them; every value is a row of GUESS.tsv (Y2). */
+/* The Gestalt answers of a classic program that Carbon's table (the selectors of macOS 10.14) does not give: the 68k
+   processor of the emulator and the Appearance Manager. They are installed for the process of the program
+   (SetGestaltValue), so no other program sees them. The PowerPC processor ('cput', 'ppcf') is Carbon's own answer. */
 #ifndef CFM_GESTALT_H
 #define CFM_GESTALT_H
 

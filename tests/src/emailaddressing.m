@@ -31,8 +31,8 @@
 #endif
 
 static const char *const kTail = "/EmailAddressing.framework/Versions/A/EmailAddressing";
-static const uint32_t kCompatVer = 0x00010000U;                       /* 1.0.0 */
-static const uint32_t kCurVer = (3864U << 16) | (255U << 8) | 51U;   /* 3864.255.51 */
+static const uint32_t kCompatVer = 0x00010000U; /* 1.0.0 */
+static const uint32_t kCurVer = 0x00010000U;    /* 1.0.0 */
 static const char *const kExpectedSyms[] = {
 	"_EAAddressComment",
 	"_OBJC_CLASS_$_EAEmailAddressGenerator",

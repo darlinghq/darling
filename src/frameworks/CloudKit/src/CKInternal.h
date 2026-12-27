@@ -88,6 +88,8 @@ void CKValidateName(NSString *name, NSString *what);
 #import <CloudKit/CKDatabaseOperation.h>
 #import <CloudKit/CKFetchRecordsOperation.h>
 #import <CloudKit/CKModifyRecordsOperation.h>
+#import <CloudKit/CKSerializeRecordModificationsOperation.h>
+#import <CloudKit/CKDeserializeRecordModificationsOperation.h>
 #import <CloudKit/CKQueryOperation.h>
 #import <CloudKit/CKFetchDatabaseChangesOperation.h>
 #import <CloudKit/CKFetchRecordChangesOperation.h>
@@ -110,16 +112,25 @@ void CKValidateName(NSString *name, NSString *what);
 static inline NSError *CKNotAuthenticatedError(void)
 {
     return [NSError errorWithDomain:CKErrorDomain code:CKErrorNotAuthenticated
-                           userInfo:@{NSLocalizedDescriptionKey: @"No iCloud account is available to authenticate the request"}];
+                           userInfo:@{NSLocalizedDescriptionKey: @"There is no iCloud account to use for this request"}];
 }
 
 static inline NSError *CKCancelledError(void)
 {
     return [NSError errorWithDomain:CKErrorDomain code:CKErrorOperationCancelled
-                           userInfo:@{NSLocalizedDescriptionKey: @"The operation was cancelled"}];
+                           userInfo:@{NSLocalizedDescriptionKey: @"This operation was stopped before it ended"}];
+}
+
+static inline NSError *CKInvalidArgumentsError(NSString *description, NSError *underlying)
+{
+    NSMutableDictionary *userInfo = [NSMutableDictionary dictionaryWithObject:description forKey:NSLocalizedDescriptionKey];
+    userInfo[NSUnderlyingErrorKey] = underlying;
+    return [NSError errorWithDomain:CKErrorDomain code:CKErrorInvalidArguments userInfo:userInfo];
 }
 
 @interface CKOperation ()
+// NO for an operation that works locally: it then runs without an error unless cancelled.
+- (BOOL)_needsAccount;
 // Called once when the operation runs, with the error that ends it. Subclasses deliver it to their
 // completion blocks, with no results.
 - (void)_performWithError:(NSError *)error;

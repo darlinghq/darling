@@ -28,8 +28,8 @@ static uint32_t call(uint32_t tvect, uint32_t arg)
 }
 
 /* A 68000 or 68010 reaches 24 address bits (Inside Macintosh: Memory, "The 24-bit memory model"): everything of a classic application
-   must lie in the first 16 MiB, so for those two models the maps are placed from 4 MiB up, after the process's own image and
-   below the top of that space (GUESS L8: the launcher's own pages sit below 4 MiB). Any other model, and every PowerPC
+   must lie in the first 16 MiB, so for those two models the maps are placed from 4 MiB up, inside the low memory that
+   cfm_posix_reserve_low holds (GUESS L8: what lies below 4 MiB is left to the program's stray accesses). Any other model, and every PowerPC
    program, maps where the system chooses. */
 static uintptr_t map_hint(void)
 {
@@ -73,6 +73,7 @@ int main(int argc, char **argv)
 	if (argc > 1)
 		set_process_path(argv[1]);
 	cfm_posix_init(&posix_state, map_hint(), call, &host);
+	cfm_posix_reserve_low(&posix_state);
 	why = cfm_native_init(&native, &host, cfm_native_find_in_toolbox, &host, argc > 1 ? argv[1] : NULL);
 	if (why != NULL) {
 		fprintf(stderr, "LaunchCFMApp: %s\n", why);

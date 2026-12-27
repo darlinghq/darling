@@ -5,9 +5,6 @@
 
 #define FOURCC(a, b, c, d) ((uint32_t)(a) << 24 | (uint32_t)(b) << 16 | (uint32_t)(c) << 8 | (uint32_t)(d))
 
-/* gestaltNativeCPUtype: gestaltCPUG4 (GUESS Y2) */
-enum { CPU_G4 = 0x010C };
-
 /* gestaltProcessorType: gestalt68020 (3). Inside Macintosh: PowerPC System Software, "The 68LC040 Emulator", says that under the emulator
    Gestalt reports gestalt68020 for this selector (the emulator has no 68040 FPU or MMU and uses 68020 exception frames), which is what a
    PowerPC Mac's programs see. A program that refuses a processor below a 68020 passes. */
@@ -20,7 +17,6 @@ enum { PROCESSOR_68020 = 3 };
 enum { APPEARANCE_EXISTS = 1 };
 
 static const struct cfm_gestalt_answer answers[] = {
-	{ FOURCC('c', 'p', 'u', 't'), CPU_G4 },
 	{ FOURCC('a', 'p', 'p', 'r'), APPEARANCE_EXISTS },
 	{ FOURCC('p', 'r', 'o', 'c'), PROCESSOR_68020 },
 };

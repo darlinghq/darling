@@ -20,6 +20,16 @@
 #import <CoreText/CoreText.h>
 #import "UIKitNibCoding.h"
 
+/* AppKit's UIFont wraps an NSFont. */
+@interface UIFont (UILabelWrappedFont)
+- (id)_wrappedFont;
+@end
+
+@interface NSObject (UILabelSystemFont)
+/* Of the string drawing UILabel shares with AppKit; 0 for a font that is not the system font. */
+- (CGFloat)_systemStringLineHeight;
+@end
+
 /* UILabel lays out and draws through CoreText (the layer UIKit's text sits
  * on): one framesetter over the label's text and attributes. */
 @implementation UILabel {
@@ -303,6 +313,70 @@ static void setFontAttribute(NSMutableAttributedString *string, UIFont *font, CG
 	return size.width <= width ? 1 : MAX(width / ceil(size.width), MAX(MIN(_minimumScaleFactor, 1), 0));
 }
 
+/* The fonts of a range of the label's text. */
+- (void)_enumerateFontsInRange:(NSRange)range usingBlock:(void (^)(UIFont *font))block
+{
+	if (_attributedText == nil) {
+		block([self font]);
+		return;
+	}
+	[_attributedText enumerateAttribute:NSFontAttributeName inRange:range options:0
+	                         usingBlock:^(id font, NSRange run, BOOL *stop) {
+		block(font ?: [self font]);
+	}];
+}
+
+/* The height a line has: that of the string drawing for a line in the system
+ * font, which is not always the sum of what CoreText reports for it (14 points
+ * against 13 at 11 points).  0 when the line has no system font. */
+- (CGFloat)_systemHeightOfLine:(CTLineRef)line scale:(CGFloat)scale
+{
+	CFRange range = CTLineGetStringRange(line);
+	__block CGFloat system = 0;
+	__block BOOL others = NO;
+	[self _enumerateFontsInRange:NSMakeRange(range.location, range.length) usingBlock:^(UIFont *font) {
+		CGFloat height = [[(scale == 1 ? font : [font fontWithSize:[font pointSize] * scale]) _wrappedFont] _systemStringLineHeight];
+		if (height > 0)
+			system = MAX(system, height);
+		else
+			others = YES;
+	}];
+	if (system > 0 && others) {
+		CGFloat ascent, descent, leading;
+		CTLineGetTypographicBounds(line, &ascent, &descent, &leading);
+		system = MAX(system, ascent + descent + leading);
+	}
+	return system;
+}
+
+/* The height of the first lines (all of them for 0) when any is in the system
+ * font, else a negative number: CoreText's own measure then stands. */
+- (CGFloat)_systemTextHeight:(CTFramesetterRef)framesetter width:(CGFloat)width scale:(CGFloat)scale
+                       lines:(NSInteger)maximum
+{
+	CGPathRef path = CGPathCreateWithRect(CGRectMake(0, 0, width, 100000), NULL);
+	CTFrameRef frame = CTFramesetterCreateFrame(framesetter, CFRangeMake(0, 0), path, NULL);
+	CGPathRelease(path);
+	if (frame == NULL)
+		return -1;
+	CFArrayRef lines = CTFrameGetLines(frame);
+	CFIndex count = CFArrayGetCount(lines);
+	if (maximum > 0)
+		count = MIN(count, maximum);
+	CGFloat height = 0;
+	BOOL system = NO;
+	for (CFIndex i = 0; i < count; i++) {
+		CTLineRef line = (CTLineRef)CFArrayGetValueAtIndex(lines, i);
+		CGFloat ascent, descent, leading;
+		CTLineGetTypographicBounds(line, &ascent, &descent, &leading);
+		CGFloat own = [self _systemHeightOfLine:line scale:scale];
+		system = system || own > 0;
+		height += own > 0 ? own : ascent + descent + leading;
+	}
+	CFRelease(frame);
+	return system ? height : -1;
+}
+
 /* The rectangle the text needs, at the top-left of bounds, at most
  * numberOfLines lines (0 means no limit) high. */
 - (CGRect)textRectForBounds:(CGRect)bounds limitedToNumberOfLines:(NSInteger)numberOfLines
@@ -327,9 +401,11 @@ static void setFontAttribute(NSMutableAttributedString *string, UIFont *font, CG
 	 * line limit is applied to the result only. */
 	CGSize size = CTFramesetterSuggestFrameSizeWithConstraints(framesetter, CFRangeMake(0, 0), NULL,
 	                                                           CGSizeMake(maxWidth, CGFLOAT_MAX), NULL);
+	CGFloat systemHeight = [self _systemTextHeight:framesetter width:maxWidth scale:scale lines:numberOfLines];
 	CFRelease(framesetter);
 	size.width = MIN(ceil(size.width), bounds.size.width);
-	size.height = MIN(ceil(MAX(size.height, lineHeight)), MIN(maxHeight, bounds.size.height));
+	size.height = systemHeight >= 0 ? MIN(ceil(systemHeight), bounds.size.height)
+	                                : MIN(ceil(MAX(size.height, lineHeight)), MIN(maxHeight, bounds.size.height));
 	return CGRectMake(bounds.origin.x, bounds.origin.y, size.width, size.height);
 }
 
@@ -373,7 +449,7 @@ static void setFontAttribute(NSMutableAttributedString *string, UIFont *font, CG
 }
 
 - (void)_drawText:(CTFramesetterRef)framesetter inRect:(CGRect)rect textRect:(CGRect)textRect
-           context:(CGContextRef)context
+            scale:(CGFloat)scale context:(CGContextRef)context
 {
 	CGFloat top = rect.origin.y + floor((rect.size.height - textRect.size.height) / 2);
 	CGFloat width = _numberOfLines == 1 ? MAX(rect.size.width, textRect.size.width) : rect.size.width;
@@ -388,11 +464,41 @@ static void setFontAttribute(NSMutableAttributedString *string, UIFont *font, CG
 	CGPathRef path = CGPathCreateWithRect(CGRectMake(rect.origin.x, -slack, width, textRect.size.height + slack), NULL);
 	CTFrameRef frame = CTFramesetterCreateFrame(framesetter, CFRangeMake(0, 0), path, NULL);
 	if (frame != NULL) {
-		CTFrameDraw(frame, context);
+		[self _drawFrame:frame origin:CGPointMake(rect.origin.x, -slack) scale:scale context:context];
 		CFRelease(frame);
 	}
 	CGPathRelease(path);
 	CGContextRestoreGState(context);
+}
+
+/* Draws the frame's lines, with lines in the system font as far apart as
+ * -_systemHeightOfLine: says and no more of them than the label shows. */
+- (void)_drawFrame:(CTFrameRef)frame origin:(CGPoint)corner scale:(CGFloat)scale context:(CGContextRef)context
+{
+	CFArrayRef lines = CTFrameGetLines(frame);
+	CFIndex count = CFArrayGetCount(lines);
+	BOOL system = NO;
+	for (CFIndex i = 0; i < count && !system; i++)
+		system = [self _systemHeightOfLine:(CTLineRef)CFArrayGetValueAtIndex(lines, i) scale:scale] > 0;
+	if (!system) {
+		CTFrameDraw(frame, context);
+		return;
+	}
+	if (_numberOfLines > 0)
+		count = MIN(count, _numberOfLines);
+	CGFloat shift = 0;
+	for (CFIndex i = 0; i < count; i++) {
+		CTLineRef line = (CTLineRef)CFArrayGetValueAtIndex(lines, i);
+		CGPoint origin;
+		CTFrameGetLineOrigins(frame, CFRangeMake(i, 1), &origin);
+		CGContextSetTextPosition(context, corner.x + origin.x, corner.y + origin.y - shift);
+		CTLineDraw(line, context);
+		CGFloat ascent, descent, leading;
+		CTLineGetTypographicBounds(line, &ascent, &descent, &leading);
+		CGFloat own = [self _systemHeightOfLine:line scale:scale];
+		if (own > 0)
+			shift += own - (ascent + descent + leading);
+	}
 }
 
 /* The text is drawn vertically centred in the rectangle, over its shadow. */
@@ -418,7 +524,7 @@ static void setFontAttribute(NSMutableAttributedString *string, UIFont *font, CG
 		if (framesetter == NULL)
 			continue;
 		CGRect target = pass == 0 ? CGRectOffset(rect, _shadowOffset.width, _shadowOffset.height) : rect;
-		[self _drawText:framesetter inRect:target textRect:textRect context:context];
+		[self _drawText:framesetter inRect:target textRect:textRect scale:scale context:context];
 		CFRelease(framesetter);
 	}
 	CGContextRestoreGState(context);

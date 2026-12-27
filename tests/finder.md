@@ -39,7 +39,9 @@ In-process tests, in the guest (`build/tmp/helpers/src-test.sh <mode> <file>`; e
 - `tests/src/finder_get_info.m <new directory>` (needs a display): the Get Info panel (`FinderInfoPanelController`).
   Name (editable: renaming in the panel renames the file, a name with a colon is refused with an alert and the old name
   comes back), kind, size ("<on disk> on disk (<n> bytes)", for a folder "… for <n> items"), where, created,
-  modified, last opened; the file type and creator rows only for a file with Finder info (`com.apple.FinderInfo`);
+  modified, last opened; localized bundle version and copyright; classic `vers` version and product strings, `SIZE`
+  suggested/minimum/preferred memory in K for an `APPL`, and its stationery flag; the file type and creator rows only
+  for a file with Finder info (`com.apple.FinderInfo`); a plain file and a damaged resource fork add none of these rows;
   the Finder comment (`com.apple.metadata:kMDItemFinderComment`, a binary property list; an empty comment removes it);
   the permissions as nine boxes that call `chmod`, owner and group fields that call `chown` (an owner the user may not
   give stays as it was), the Locked box (`chflags uchg`) where the file system takes the flag, and "Open with" with

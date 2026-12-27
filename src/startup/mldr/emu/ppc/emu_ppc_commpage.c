@@ -59,7 +59,11 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // 4 and later TIMEBASE_NS
 #define PPC_COMMPAGE_THIS_VERSION 4
 // the capability bits
+#define PPC_CAP_ALTIVEC 0x00000001U
 #define PPC_CAP_CACHE32 0x00000004U
+// there, but nothing is gained from them
+#define PPC_CAP_DCBA_AVAILABLE 0x00000040U
+#define PPC_CAP_DATA_STREAMS_AVAILABLE 0x00000100U
 #define PPC_CAP_FAST_TLS 0x00000800U
 #define PPC_CAP_UP 0x00008000U
 #define PPC_CAP_NUM_CPUS_SHIFT 16
@@ -92,6 +96,7 @@ int emu_ppc_host_page_size_ok(long host_page_size)
 
 uint32_t emu_ppc_commpage_setup(void)
 {
+	const int g4 = emu_ppc_model() == EMU_PPC_MODEL_G4;
 	uint8_t* page = emu_guest32_host_mmap((void*)(uintptr_t)PPC_COMMPAGE_ADDRESS, PPC_COMMPAGE_LENGTH,
 		PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
 	if (page == MAP_FAILED || (uintptr_t)page != PPC_COMMPAGE_ADDRESS) {
@@ -111,10 +116,12 @@ uint32_t emu_ppc_commpage_setup(void)
 		ncpus = 255;
 	uint32_t caps = PPC_CAP_CACHE32 | PPC_CAP_FAST_TLS | PPC_CAP_GRAPHICS_OPS | PPC_CAP_STFIWX | PPC_CAP_FSQRT
 		| ((uint32_t)ncpus << PPC_CAP_NUM_CPUS_SHIFT);
+	if (g4)
+		caps |= PPC_CAP_ALTIVEC | PPC_CAP_DCBA_AVAILABLE | PPC_CAP_DATA_STREAMS_AVAILABLE;
 	if (ncpus == 1)
 		caps |= PPC_CAP_UP;
 	put_be32(page + PPC_COMMPAGE_CPU_CAPABILITIES, caps);
-	page[PPC_COMMPAGE_ALTIVEC] = 0;
+	page[PPC_COMMPAGE_ALTIVEC] = g4 ? 0xff : 0;
 	page[PPC_COMMPAGE_64_BIT] = 0;
 	put_be16(page + PPC_COMMPAGE_CACHE_LINESIZE, 32);
 

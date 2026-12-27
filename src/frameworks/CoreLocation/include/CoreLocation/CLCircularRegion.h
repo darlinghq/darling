@@ -17,8 +17,25 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef _CoreLocation_CLCircularRegion_H_
+#define _CoreLocation_CLCircularRegion_H_
 
-@interface CLCircularRegion : NSObject
+#import <CoreLocation/CLRegion.h>
+
+@interface CLCircularRegion : CLRegion
+{
+@private
+    CLLocationCoordinate2D _center;
+    CLLocationDistance _radius;
+}
+
+- (instancetype)initWithCenter:(CLLocationCoordinate2D)center
+                        radius:(CLLocationDistance)radius
+                    identifier:(NSString *)identifier;
+
+@property(readonly, nonatomic) CLLocationCoordinate2D center;
+@property(readonly, nonatomic) CLLocationDistance radius;
 
 @end
+
+#endif
