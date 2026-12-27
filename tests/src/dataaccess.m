@@ -34,22 +34,26 @@ static const char *const kTail = "/DataAccess.framework/Versions/A/DataAccess";
 static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 / 1.0.0 */
 
 static const char *const kExpectedSyms[] = {
-	"_OBJC_CLASS_$_ASAccountActor", "_OBJC_CLASS_$_DAAccount", "_OBJC_CLASS_$_DAAccountChangeHandler",
-	"_OBJC_CLASS_$_DAAccountChangeUpdaterAccountStoreWrapper", "_OBJC_CLASS_$_DAAccountClassNames", "_OBJC_CLASS_$_DAAccountLoader",
-	"_OBJC_CLASS_$_DAAccountMonitor", "_OBJC_CLASS_$_DAAccountUpgrader", "_OBJC_CLASS_$_DAAction", "_OBJC_CLASS_$_DAActivity",
-	"_OBJC_CLASS_$_DAAggDReporter", "_OBJC_CLASS_$_DAAnalyticsReporter", "_OBJC_CLASS_$_DABabysitter", "_OBJC_CLASS_$_DACalDBHelper",
-	"_OBJC_CLASS_$_DADataHandler", "_OBJC_CLASS_$_DADraftMessageRequest", "_OBJC_CLASS_$_DAEditPropertyAction", "_OBJC_CLASS_$_DAFolder",
-	"_OBJC_CLASS_$_DAKeychain", "_OBJC_CLASS_$_DALocalDBGateKeeper", "_OBJC_CLASS_$_DALocalDBHelper", "_OBJC_CLASS_$_DALocalDBWatcher",
-	"_OBJC_CLASS_$_DALocalDBWatcherCalConcernedParty", "_OBJC_CLASS_$_DALocalDBWatcherDBInfo", "_OBJC_CLASS_$_DAMailMessage",
-	"_OBJC_CLASS_$_DAMailboxDeleteMessageRequest", "_OBJC_CLASS_$_DAMailboxFetchMessageRequest", "_OBJC_CLASS_$_DAMailboxFetchSearchResultRequest",
-	"_OBJC_CLASS_$_DAMailboxGetUpdatesRequest", "_OBJC_CLASS_$_DAMailboxRequest", "_OBJC_CLASS_$_DAMailboxSetFlagsRequest",
-	"_OBJC_CLASS_$_DAMessageFetchAttachmentRequest", "_OBJC_CLASS_$_DAMessageMoveRequest", "_OBJC_CLASS_$_DAMoveAction", "_OBJC_CLASS_$_DAMoveResponse",
-	"_OBJC_CLASS_$_DAPowerAssertionManager", "_OBJC_CLASS_$_DAPriorityManager", "_OBJC_CLASS_$_DAPriorityRequest",
-	"_OBJC_CLASS_$_DAResolveRecipientsRequest", "_OBJC_CLASS_$_DAResolvedRecipient", "_OBJC_CLASS_$_DAResponse", "_OBJC_CLASS_$_DARunLoopRegistry",
-	"_OBJC_CLASS_$_DAStoreSyncStatusUpdater", "_OBJC_CLASS_$_DATaskManager", "_OBJC_CLASS_$_DATrafficLogger", "_OBJC_CLASS_$_DATransaction",
-	"_OBJC_CLASS_$_DATransactionMonitor", "_OBJC_CLASS_$_DATrustHandler", "_OBJC_CLASS_$_DAUserNotificationInfo",
-	"_OBJC_CLASS_$_DAUserNotificationUtilities", "_OBJC_CLASS_$_DAWaiterWrapper", "_OBJC_CLASS_$_DAiCalendarLogger",
-	"_OBJC_CLASS_$_EventsFolderItemsSyncContext", "_OBJC_METACLASS_$_ASAccountActor", "_OBJC_METACLASS_$_DAAccount",
+	"_DAAccountFolderContentsChangedNotification", "_DAAccountFolderHierarchyChangedNotification", "_DAAccountFolderHierarchyNeedsUpdateNotification",
+	"_DAAccountFolderHierarchyNeedsUpdateRequireChangedFoldersNotification", "_DAAccountFolderUpdatedWithNoChangesNotification",
+	"_DAAccountPushedFolderPreferencesChangedNotification", "_DAAccountValidationDomain", "_DAContactsBundleIdentifier", "_DAIsRunningInDataAccessD",
+	"_DAMigrationIsNeeded", "_DAModelString", "_DAPerformMigrationOnMacOS", "_DAPhoneBundleIdentifier", "_DAProductString", "_DAReListenForAccounts",
+	"_DAStringFromCalEntityType", "_DAUpdateMigrationVersion", "_DAUserAgent", "_DAWeakLinkClass", "_DAWeakLinkSymbol", "_OBJC_CLASS_$_ASAccountActor",
+	"_OBJC_CLASS_$_DAAccount", "_OBJC_CLASS_$_DAAccountChangeHandler", "_OBJC_CLASS_$_DAAccountChangeUpdaterAccountStoreWrapper",
+	"_OBJC_CLASS_$_DAAccountClassNames", "_OBJC_CLASS_$_DAAccountLoader", "_OBJC_CLASS_$_DAAccountMonitor", "_OBJC_CLASS_$_DAAccountUpgrader",
+	"_OBJC_CLASS_$_DAAction", "_OBJC_CLASS_$_DAActivity", "_OBJC_CLASS_$_DAAggDReporter", "_OBJC_CLASS_$_DAAnalyticsReporter",
+	"_OBJC_CLASS_$_DABabysitter", "_OBJC_CLASS_$_DACalDBHelper", "_OBJC_CLASS_$_DADataHandler", "_OBJC_CLASS_$_DADraftMessageRequest",
+	"_OBJC_CLASS_$_DAEditPropertyAction", "_OBJC_CLASS_$_DAFolder", "_OBJC_CLASS_$_DAKeychain", "_OBJC_CLASS_$_DALocalDBGateKeeper",
+	"_OBJC_CLASS_$_DALocalDBHelper", "_OBJC_CLASS_$_DALocalDBWatcher", "_OBJC_CLASS_$_DALocalDBWatcherCalConcernedParty",
+	"_OBJC_CLASS_$_DALocalDBWatcherDBInfo", "_OBJC_CLASS_$_DAMailMessage", "_OBJC_CLASS_$_DAMailboxDeleteMessageRequest",
+	"_OBJC_CLASS_$_DAMailboxFetchMessageRequest", "_OBJC_CLASS_$_DAMailboxFetchSearchResultRequest", "_OBJC_CLASS_$_DAMailboxGetUpdatesRequest",
+	"_OBJC_CLASS_$_DAMailboxRequest", "_OBJC_CLASS_$_DAMailboxSetFlagsRequest", "_OBJC_CLASS_$_DAMessageFetchAttachmentRequest",
+	"_OBJC_CLASS_$_DAMessageMoveRequest", "_OBJC_CLASS_$_DAMoveAction", "_OBJC_CLASS_$_DAMoveResponse", "_OBJC_CLASS_$_DAPowerAssertionManager",
+	"_OBJC_CLASS_$_DAPriorityManager", "_OBJC_CLASS_$_DAPriorityRequest", "_OBJC_CLASS_$_DAResolveRecipientsRequest", "_OBJC_CLASS_$_DAResolvedRecipient",
+	"_OBJC_CLASS_$_DAResponse", "_OBJC_CLASS_$_DARunLoopRegistry", "_OBJC_CLASS_$_DAStoreSyncStatusUpdater", "_OBJC_CLASS_$_DATaskManager",
+	"_OBJC_CLASS_$_DATrafficLogger", "_OBJC_CLASS_$_DATransaction", "_OBJC_CLASS_$_DATransactionMonitor", "_OBJC_CLASS_$_DATrustHandler",
+	"_OBJC_CLASS_$_DAUserNotificationInfo", "_OBJC_CLASS_$_DAUserNotificationUtilities", "_OBJC_CLASS_$_DAWaiterWrapper",
+	"_OBJC_CLASS_$_DAiCalendarLogger", "_OBJC_CLASS_$_EventsFolderItemsSyncContext", "_OBJC_METACLASS_$_ASAccountActor", "_OBJC_METACLASS_$_DAAccount",
 	"_OBJC_METACLASS_$_DAAccountChangeHandler", "_OBJC_METACLASS_$_DAAccountChangeUpdaterAccountStoreWrapper", "_OBJC_METACLASS_$_DAAccountClassNames",
 	"_OBJC_METACLASS_$_DAAccountLoader", "_OBJC_METACLASS_$_DAAccountMonitor", "_OBJC_METACLASS_$_DAAccountUpgrader", "_OBJC_METACLASS_$_DAAction",
 	"_OBJC_METACLASS_$_DAActivity", "_OBJC_METACLASS_$_DAAggDReporter", "_OBJC_METACLASS_$_DAAnalyticsReporter", "_OBJC_METACLASS_$_DABabysitter",
@@ -65,16 +69,63 @@ static const char *const kExpectedSyms[] = {
 	"_OBJC_METACLASS_$_DAResponse", "_OBJC_METACLASS_$_DARunLoopRegistry", "_OBJC_METACLASS_$_DAStoreSyncStatusUpdater", "_OBJC_METACLASS_$_DATaskManager",
 	"_OBJC_METACLASS_$_DATrafficLogger", "_OBJC_METACLASS_$_DATransaction", "_OBJC_METACLASS_$_DATransactionMonitor", "_OBJC_METACLASS_$_DATrustHandler",
 	"_OBJC_METACLASS_$_DAUserNotificationInfo", "_OBJC_METACLASS_$_DAUserNotificationUtilities", "_OBJC_METACLASS_$_DAWaiterWrapper",
-	"_OBJC_METACLASS_$_DAiCalendarLogger", "_OBJC_METACLASS_$_EventsFolderItemsSyncContext",
+	"_OBJC_METACLASS_$_DAiCalendarLogger", "_OBJC_METACLASS_$_EventsFolderItemsSyncContext", "__DASecCopyIdentityFromPersist",
+	"__DASecDeleteIdentityByPersistentRef", "__DASecIdentityCopySSLClientAuthenticationChain", "_acDataclassForDADataclass",
+	"_acDataclassesForDADataclasses", "_addNullRunLoopSourceForRunLoopAndModes", "_appBundleIDsForDADataclasses", "_areDADiagnosticsEnabled",
+	"_daDataclassForACDataclass", "_daDataclassesForACDataclasses", "_daDeviceID", "_dataaccess_get_global_queue", "_kDAAccountEmailAddress",
+	"_kDAAccountHost", "_kDAAccountOldKeychainURLs", "_kDAAccountPersistentUUID", "_kDAAccountPersistentUUIDOldKey", "_kDAAccountPort",
+	"_kDAAccountStolenDisplayUsername", "_kDAAccountUseSSL", "_kDAAccountUseTrustedSSLCertificate", "_kDAAccountVersion2Key",
+	"_kDAAccountWasUpgradedFromLegacyAccount", "_kDAClientNameForChangeInsertion", "_kDADidAutodiscoverKey", "_kDAEASEndPointFQDN",
+	"_kDAEncryptionIdentityPersistentReference", "_kDAExchangeOAuthSupportedKey", "_kDAExchangeOAuthURI", "_kDAExchangeTokenRequestURI",
+	"_kDAIdentityPersist", "_kDAIdentityPersistIsManagedByProfile", "_kDAPowerLogCalendarItemsDownloadedEventName",
+	"_kDAPowerLogCalendarItemsUploadedEventName", "_kDAPowerLogContainerID", "_kDAPowerLogNumberOfItemsChanged", "_kDAPowerLogSyncAccountClass",
+	"_kDAPowerLogSyncAccountID", "_kDAPowerLogSyncAccountName", "_kDAPowerLogSyncEndEventName", "_kDAPowerLogSyncStartEventName",
+	"_kDASigningIdentityPersistentReference", "_kDATrustSettingsExceptions", "_kGenericDAAccountType", "_kGenericDAAccountWithLoggingType",
+	"_kSubCalCalendarStoreExternalId", "_runLoopModesToPerformDelayedSelectorsIn", "_setDAIsRunningInDataAccessD", "_sharedDAAccountStore",
+	"_statusAndErrorIndicatePersistentFolderSyncFailure", "_statusAndErrorIndicateWeShouldTurnOnReachability", "_walkUpDAErrorChain",
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
-	
+	{"DAAccountFolderContentsChangedNotification", "DAAccountFolderContentsChangedNotification"},
+	{"DAAccountFolderHierarchyChangedNotification", " DAAccountFolderHierarchyChangedNotification"},
+	{"DAAccountFolderHierarchyNeedsUpdateNotification", "DAAccountFolderHierarchyNeedsUpdateNotification"},
+	{"DAAccountFolderHierarchyNeedsUpdateRequireChangedFoldersNotification", "DAAccountFolderHierarchyNeedsUpdateRequireChangedFoldersNotification"},
+	{"DAAccountFolderUpdatedWithNoChangesNotification", "DAAccountFolderUpdatedWithNoChangesNotification"},
+	{"DAAccountPushedFolderPreferencesChangedNotification", "DAAccountPushedFolderPreferencesChangedNotification"},
+	{"DAAccountValidationDomain", "DAAccountValidationDomain"}, {"DAContactsBundleIdentifier", "com.apple.MobileAddressBook"},
+	{"DAPhoneBundleIdentifier", "com.apple.mobilephone"}, {"DAReListenForAccounts", "DAReListenForAccounts"},
+	{"kDAAccountEmailAddress", "DAAccountEmailAddress"}, {"kDAAccountHost", "DAAccountHost"}, {"kDAAccountOldKeychainURLs", "DAOldKeychainURLs"},
+	{"kDAAccountPersistentUUID", "DAAccountPersistentUUID"}, {"kDAAccountPersistentUUIDOldKey", "DAAccountConfigurationTag"},
+	{"kDAAccountPort", "DAAccountPort"}, {"kDAAccountStolenDisplayUsername", "ACUIDisplayUsername"}, {"kDAAccountUseSSL", "DAAccountUseSSL"},
+	{"kDAAccountUseTrustedSSLCertificate", "DAAccountUseTrustedSSLCertificate"}, {"kDAAccountVersion2Key", "DAAccountVersion2"},
+	{"kDAAccountWasUpgradedFromLegacyAccount", "DAAcountWasUpgradedFromLegacyAccount"},
+	{"kDAClientNameForChangeInsertion", "com.apple.dataaccessd.changeinserter"}, {"kDADidAutodiscoverKey", "DAAccountDidAutodiscover"},
+	{"kDAEASEndPointFQDN", "DAEASEndPointFQDN"}, {"kDAEncryptionIdentityPersistentReference", "DAEncryptionIdentityPersistentReference"},
+	{"kDAExchangeOAuthSupportedKey", "DAExchangeOAuthSupportedKey"}, {"kDAExchangeOAuthURI", "DAExchangeOAuthURI"},
+	{"kDAExchangeTokenRequestURI", "DAExchangeOAuthTokenRequestURI"}, {"kDAIdentityPersist", "DAIdentityPersist"},
+	{"kDAIdentityPersistIsManagedByProfile", "DAIdentityPersistIsManagedByProfile"},
+	{"kDAPowerLogCalendarItemsDownloadedEventName", "DACalendarItemsDownloaded"}, {"kDAPowerLogCalendarItemsUploadedEventName", "DACalendarItemsUploaded"},
+	{"kDAPowerLogContainerID", "ContainerID"}, {"kDAPowerLogNumberOfItemsChanged", "NumberOfItemsChanged"},
+	{"kDAPowerLogSyncAccountClass", "AccountClass"}, {"kDAPowerLogSyncAccountID", "AccountID"}, {"kDAPowerLogSyncAccountName", "AccountName"},
+	{"kDAPowerLogSyncEndEventName", "DASyncEnd"}, {"kDAPowerLogSyncStartEventName", "DASyncStart"},
+	{"kDASigningIdentityPersistentReference", "DASigningIdentityPersistentReference"}, {"kDATrustSettingsExceptions", "DATrustSettingsExceptions"},
+	{"kGenericDAAccountType", "GenericDataAccessAccount"}, {"kGenericDAAccountWithLoggingType", "GenericDataAccessAccountWithLogging"},
+	{"kSubCalCalendarStoreExternalId", "Subscribed Calendars"},
+};
+
+static const char *const kFunctions[] = {
+	"DAIsRunningInDataAccessD", "DAMigrationIsNeeded", "DAModelString", "DAPerformMigrationOnMacOS", "DAProductString", "DAStringFromCalEntityType",
+	"DAUpdateMigrationVersion", "DAUserAgent", "DAWeakLinkClass", "DAWeakLinkSymbol", "_DASecCopyIdentityFromPersist",
+	"_DASecDeleteIdentityByPersistentRef", "_DASecIdentityCopySSLClientAuthenticationChain", "acDataclassForDADataclass", "acDataclassesForDADataclasses",
+	"addNullRunLoopSourceForRunLoopAndModes", "appBundleIDsForDADataclasses", "areDADiagnosticsEnabled", "daDataclassForACDataclass",
+	"daDataclassesForACDataclasses", "daDeviceID", "dataaccess_get_global_queue", "runLoopModesToPerformDelayedSelectorsIn", "setDAIsRunningInDataAccessD",
+	"sharedDAAccountStore", "statusAndErrorIndicatePersistentFolderSyncFailure", "statusAndErrorIndicateWeShouldTurnOnReachability", "walkUpDAErrorChain",
 };
 
 enum {
 	kExpectedCount = (int)(sizeof(kExpectedSyms) / sizeof(kExpectedSyms[0])),
 	kStringCount = (int)(sizeof(kExpectedStrings) / sizeof(kExpectedStrings[0])),
+	kFunctionCount = (int)(sizeof(kFunctions) / sizeof(kFunctions[0])),
 	kClassCount = 53,
 };
 
@@ -371,10 +422,17 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
-		for (int i = 0; i < kClassCount; ++i) {
-			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) { fprintf(stderr, "FAIL class table\n"); ++f; continue; }
-			f += check_class(h, hdr, kExpectedSyms[i] + 14);
+		for (int i = 0; i < kFunctionCount; ++i) {
+			void *(*fn)(void) = (void *(*)(void))dlsym(h, kFunctions[i]);
+			f += check_sym_owner((void *)fn, hdr, kFunctions[i]);
+			if (fn && fn()) { fprintf(stderr, "FAIL %s returned a value\n", kFunctions[i]); ++f; }
 		}
+		int classes = 0;
+		for (int i = 0; i < kExpectedCount; ++i) {
+			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;
+			f += check_class(h, hdr, kExpectedSyms[i] + 14); ++classes;
+		}
+		if (classes != kClassCount) { fprintf(stderr, "FAIL class table\n"); ++f; }
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL dataaccess_test: %d\n", f); return 1; }
 		printf("PASS: dataaccess_test\n");

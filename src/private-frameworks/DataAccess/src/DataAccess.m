@@ -9,6 +9,83 @@
 #error "DataAccess.m must be compiled with MRC (-fno-objc-arc)"
 #endif
 
+DATAACCESS_EXPORT NSString * const DAAccountFolderContentsChangedNotification = @"DAAccountFolderContentsChangedNotification";
+DATAACCESS_EXPORT NSString * const DAAccountFolderHierarchyChangedNotification = @" DAAccountFolderHierarchyChangedNotification";
+DATAACCESS_EXPORT NSString * const DAAccountFolderHierarchyNeedsUpdateNotification = @"DAAccountFolderHierarchyNeedsUpdateNotification";
+DATAACCESS_EXPORT NSString * const DAAccountFolderHierarchyNeedsUpdateRequireChangedFoldersNotification = @"DAAccountFolderHierarchyNeedsUpdateRequireChangedFoldersNotification";
+DATAACCESS_EXPORT NSString * const DAAccountFolderUpdatedWithNoChangesNotification = @"DAAccountFolderUpdatedWithNoChangesNotification";
+DATAACCESS_EXPORT NSString * const DAAccountPushedFolderPreferencesChangedNotification = @"DAAccountPushedFolderPreferencesChangedNotification";
+DATAACCESS_EXPORT NSString * const DAAccountValidationDomain = @"DAAccountValidationDomain";
+DATAACCESS_EXPORT NSString * const DAContactsBundleIdentifier = @"com.apple.MobileAddressBook";
+DATAACCESS_EXPORT NSString * const DAPhoneBundleIdentifier = @"com.apple.mobilephone";
+DATAACCESS_EXPORT NSString * const DAReListenForAccounts = @"DAReListenForAccounts";
+DATAACCESS_EXPORT NSString * const kDAAccountEmailAddress = @"DAAccountEmailAddress";
+DATAACCESS_EXPORT NSString * const kDAAccountHost = @"DAAccountHost";
+DATAACCESS_EXPORT NSString * const kDAAccountOldKeychainURLs = @"DAOldKeychainURLs";
+DATAACCESS_EXPORT NSString * const kDAAccountPersistentUUID = @"DAAccountPersistentUUID";
+DATAACCESS_EXPORT NSString * const kDAAccountPersistentUUIDOldKey = @"DAAccountConfigurationTag";
+DATAACCESS_EXPORT NSString * const kDAAccountPort = @"DAAccountPort";
+DATAACCESS_EXPORT NSString * const kDAAccountStolenDisplayUsername = @"ACUIDisplayUsername";
+DATAACCESS_EXPORT NSString * const kDAAccountUseSSL = @"DAAccountUseSSL";
+DATAACCESS_EXPORT NSString * const kDAAccountUseTrustedSSLCertificate = @"DAAccountUseTrustedSSLCertificate";
+DATAACCESS_EXPORT NSString * const kDAAccountVersion2Key = @"DAAccountVersion2";
+DATAACCESS_EXPORT NSString * const kDAAccountWasUpgradedFromLegacyAccount = @"DAAcountWasUpgradedFromLegacyAccount";
+DATAACCESS_EXPORT NSString * const kDAClientNameForChangeInsertion = @"com.apple.dataaccessd.changeinserter";
+DATAACCESS_EXPORT NSString * const kDADidAutodiscoverKey = @"DAAccountDidAutodiscover";
+DATAACCESS_EXPORT NSString * const kDAEASEndPointFQDN = @"DAEASEndPointFQDN";
+DATAACCESS_EXPORT NSString * const kDAEncryptionIdentityPersistentReference = @"DAEncryptionIdentityPersistentReference";
+DATAACCESS_EXPORT NSString * const kDAExchangeOAuthSupportedKey = @"DAExchangeOAuthSupportedKey";
+DATAACCESS_EXPORT NSString * const kDAExchangeOAuthURI = @"DAExchangeOAuthURI";
+DATAACCESS_EXPORT NSString * const kDAExchangeTokenRequestURI = @"DAExchangeOAuthTokenRequestURI";
+DATAACCESS_EXPORT NSString * const kDAIdentityPersist = @"DAIdentityPersist";
+DATAACCESS_EXPORT NSString * const kDAIdentityPersistIsManagedByProfile = @"DAIdentityPersistIsManagedByProfile";
+DATAACCESS_EXPORT NSString * const kDAPowerLogCalendarItemsDownloadedEventName = @"DACalendarItemsDownloaded";
+DATAACCESS_EXPORT NSString * const kDAPowerLogCalendarItemsUploadedEventName = @"DACalendarItemsUploaded";
+DATAACCESS_EXPORT NSString * const kDAPowerLogContainerID = @"ContainerID";
+DATAACCESS_EXPORT NSString * const kDAPowerLogNumberOfItemsChanged = @"NumberOfItemsChanged";
+DATAACCESS_EXPORT NSString * const kDAPowerLogSyncAccountClass = @"AccountClass";
+DATAACCESS_EXPORT NSString * const kDAPowerLogSyncAccountID = @"AccountID";
+DATAACCESS_EXPORT NSString * const kDAPowerLogSyncAccountName = @"AccountName";
+DATAACCESS_EXPORT NSString * const kDAPowerLogSyncEndEventName = @"DASyncEnd";
+DATAACCESS_EXPORT NSString * const kDAPowerLogSyncStartEventName = @"DASyncStart";
+DATAACCESS_EXPORT NSString * const kDASigningIdentityPersistentReference = @"DASigningIdentityPersistentReference";
+DATAACCESS_EXPORT NSString * const kDATrustSettingsExceptions = @"DATrustSettingsExceptions";
+DATAACCESS_EXPORT NSString * const kGenericDAAccountType = @"GenericDataAccessAccount";
+DATAACCESS_EXPORT NSString * const kGenericDAAccountWithLoggingType = @"GenericDataAccessAccountWithLogging";
+DATAACCESS_EXPORT NSString * const kSubCalCalendarStoreExternalId = @"Subscribed Calendars";
+
+/* GUESS: functions. Rung 4 shows only that they are on executable pages; signatures and results are unknown. */
+#define DATAACCESS_STUB_FN(fn) DATAACCESS_EXPORT void *fn(void) { return NULL; }
+DATAACCESS_STUB_FN(DAIsRunningInDataAccessD)
+DATAACCESS_STUB_FN(DAMigrationIsNeeded)
+DATAACCESS_STUB_FN(DAModelString)
+DATAACCESS_STUB_FN(DAPerformMigrationOnMacOS)
+DATAACCESS_STUB_FN(DAProductString)
+DATAACCESS_STUB_FN(DAStringFromCalEntityType)
+DATAACCESS_STUB_FN(DAUpdateMigrationVersion)
+DATAACCESS_STUB_FN(DAUserAgent)
+DATAACCESS_STUB_FN(DAWeakLinkClass)
+DATAACCESS_STUB_FN(DAWeakLinkSymbol)
+DATAACCESS_STUB_FN(_DASecCopyIdentityFromPersist)
+DATAACCESS_STUB_FN(_DASecDeleteIdentityByPersistentRef)
+DATAACCESS_STUB_FN(_DASecIdentityCopySSLClientAuthenticationChain)
+DATAACCESS_STUB_FN(acDataclassForDADataclass)
+DATAACCESS_STUB_FN(acDataclassesForDADataclasses)
+DATAACCESS_STUB_FN(addNullRunLoopSourceForRunLoopAndModes)
+DATAACCESS_STUB_FN(appBundleIDsForDADataclasses)
+DATAACCESS_STUB_FN(areDADiagnosticsEnabled)
+DATAACCESS_STUB_FN(daDataclassForACDataclass)
+DATAACCESS_STUB_FN(daDataclassesForACDataclasses)
+DATAACCESS_STUB_FN(daDeviceID)
+DATAACCESS_STUB_FN(dataaccess_get_global_queue)
+DATAACCESS_STUB_FN(runLoopModesToPerformDelayedSelectorsIn)
+DATAACCESS_STUB_FN(setDAIsRunningInDataAccessD)
+DATAACCESS_STUB_FN(sharedDAAccountStore)
+DATAACCESS_STUB_FN(statusAndErrorIndicatePersistentFolderSyncFailure)
+DATAACCESS_STUB_FN(statusAndErrorIndicateWeShouldTurnOnReachability)
+DATAACCESS_STUB_FN(walkUpDAErrorChain)
+#undef DATAACCESS_STUB_FN
+
 static inline void DataAccessForwardInvocation(id receiver, NSInvocation *invocation)
 {
 	int saved_errno = errno;
