@@ -122,7 +122,7 @@ GEO_EXPORT BOOL GEOPolylineCoordinateEqual(GEOPolylineCoordinate a, GEOPolylineC
 }
 
 // QUIRK: macOS 26.7.3 compares the index first, so (1, 1.0) is before (2, 0.0) although they are equal
-// (black-box observation, tier 2: run 52032226320 in PROVENANCE.md, tests/src/geoservices.m).
+// (black-box observation, tier 2: PROVENANCE.md, tests/src/geoservices.m).
 GEO_EXPORT BOOL GEOPolylineCoordinateIsABeforeB(GEOPolylineCoordinate a, GEOPolylineCoordinate b)
 {
 	return a.index != b.index ? a.index < b.index : a.offset < b.offset;
@@ -219,7 +219,7 @@ GEO_EXPORT NSString *GEOStringForRequestCounterInfoResult(NSInteger result)
 		case 4: return @"Stopped";
 		case 5: return @"Not for display";
 		// QUIRK: macOS 26.7.3 also reports success for numbers that mean nothing
-		// (black-box observation, tier 2: run 52032226320 in PROVENANCE.md, tests/src/geoservices.m).
+		// (black-box observation, tier 2: PROVENANCE.md, tests/src/geoservices.m).
 		default: return @"Succeeded";
 	}
 }
