@@ -71,12 +71,22 @@ static void layOut(CGFloat width) { layOutIn(width, 1e6); }
 static NSRect line(NSUInteger glyph) { return [manager lineFragmentRectForGlyphAtIndex: glyph effectiveRange: NULL]; }
 static CGFloat y(NSUInteger glyph) { return [manager locationForGlyphAtIndex: glyph].y; }
 
-// The line of the first glyph has this height, and its glyphs without an offset are this far above its bottom.
+// The line of the first glyph has this height, and its glyphs without an offset are this far above its bottom. The typesetter
+// answers that distance for every glyph.
 static void expectLine(const char *name, CGFloat height, CGFloat bottom) {
     if (!NEAR(line(0).size.height, height) || !NEAR(line(0).size.height - y(0), bottom)) {
         failures++;
         printf("FAIL %s: height %g and %g below the baseline, expected %g and %g\n", name, line(0).size.height, line(0).size.height - y(0),
                height, bottom);
+    }
+    NSRange glyphs;
+    [manager lineFragmentRectForGlyphAtIndex: 0 effectiveRange: &glyphs];
+    for (NSUInteger i = 0; i < glyphs.length; i++) {
+        CGFloat offset = [[manager typesetter] baselineOffsetInLayoutManager: manager glyphIndex: i];
+        if (!NEAR(offset, bottom)) {
+            failures++;
+            printf("FAIL %s: baseline offset %g of glyph %lu, expected %g\n", name, offset, (unsigned long) i, bottom);
+        }
     }
 }
 
@@ -250,7 +260,8 @@ int main(void) {
         set(NSBaselineOffsetAttributeName, [NSNumber numberWithInt: 10], 0, 4);
         set(NSBaselineOffsetAttributeName, [NSNumber numberWithInt: 30], 12, 2);
         layOut([[text attributedSubstringFromRange: NSMakeRange(0, 12)] size].width + 3);
-        expectLine("raised word before a wrapped one", plain + 10, below + 10);
+        CHECK(NEAR(line(0).size.height, plain + 10) && NEAR(y(0), above), "raised word before a wrapped one");
+        CHECK(NEAR([[manager typesetter] baselineOffsetInLayoutManager: manager glyphIndex: 0], below), "raised word before a wrapped one");
         CHECK(NEAR(line(10).origin.y, plain + 10), "raised word before a wrapped one");
 
         // An attachment is drawn upwards from its place in the line.
