@@ -1564,6 +1564,14 @@ if (TARGET PhotosFormats AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# The C functions of CorePhoneNumbers
+if (TARGET CorePhoneNumbers AND DARLING_ARCHS_64BIT)
+	darling_guest_test(corephonenumbers ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(corephonenumbers_${arch} CorePhoneNumbers)
+	endforeach()
+endif()
+
 # IDSKVStore minimal stub (LP64-only)
 if (TARGET IDSKVStore AND DARLING_ARCHS_64BIT)
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
