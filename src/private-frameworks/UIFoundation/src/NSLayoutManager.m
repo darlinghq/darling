@@ -1834,16 +1834,30 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
 
                 glyphRect.size.width = 0;
                 NSGlyph previousGlyph = NSNullGlyph;
+                NSDictionary *sizes = attachmentSizes(self, NO);
+                // A tab ends its fragment and takes the rest of it.
+                NSUInteger lastCharacter = [self characterIndexForGlyphAtIndex: NSMaxRange(range) - 1];
+                BOOL endsWithTab = ltor && lastCharacter < [_textStorage length] &&
+                        [[_textStorage string] characterAtIndex: lastCharacter] == '\t';
 
                 for (i = 0; i < length; i++) {
                     NSGlyph glyph = glyphs[i];
+                    BOOL isTab = endsWithTab && i + 1 == length;
+                    NSValue *attachmentSize = sizes == nil ? nil
+                            : [sizes objectForKey: [NSNumber numberWithUnsignedInteger: range.location + order[i]]];
 
-                    if (glyph != NSControlGlyph) {
+                    if (glyph != NSControlGlyph || isTab || attachmentSize != nil) {
                         // The same advance, kerning included, as the typesetter laid the glyph out with.
                         BOOL ignore;
-                        NSSize advancement = NSMakeSize(
-                                [font positionOfGlyph: glyph precededByGlyph: previousGlyph isNominal: &ignore].x, 0);
-                        previousGlyph = glyph;
+                        NSSize advancement = NSZeroSize;
+                        if (isTab)
+                            advancement.width = MAX(NSMaxX(fragment->usedRect) - NSMinX(glyphRect), 0);
+                        else if (attachmentSize != nil)
+                            advancement.width = [attachmentSize sizeValue].width;
+                        else
+                            advancement.width =
+                                    [font positionOfGlyph: glyph precededByGlyph: previousGlyph isNominal: &ignore].x;
+                        previousGlyph = attachmentSize != nil ? NSNullGlyph : glyph;
 
                         glyphRect.size.width = advancement.width;
 
