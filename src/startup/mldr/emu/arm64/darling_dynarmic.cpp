@@ -247,6 +247,12 @@ struct aot_store {
 		bool loaded = false;
 		aot_file_header header{};
 	};
+	// Shared caches: where the user's processes record the blocks they needed and find the translations made from the
+	// records (darling_emu_arm64_shared_cache_open), and the caches this process mapped.
+	std::string shared_directory;
+	std::vector<darling_emu_arm64_image> shared_caches;
+	// The blocks this process had translated itself when it last wrote records.
+	uint64_t recorded_growth = 0;
 	// By UUID and CPU type: looked up once per process.
 	std::map<std::array<uint8_t, 20>, entry> seen;
 	std::mutex mutex;
@@ -794,9 +800,10 @@ A64::UserConfig darling_emu_arm64_process::config() const
 	// ends the block, so a loop stays one block linked to itself.
 	config.max_side_exits = 16;
 	config.side_exits_forward_only = true;
-	// A compare always leaves its flags where the code after the block finds them: guest code need not keep to a calling
-	// convention, so nothing is concluded from how code usually reads them.
-	config.flags_look_ahead = false;
+	// A compare doesn't store its flags where the next block writes them before it reads them. Nothing is assumed about how
+	// guest code uses them. The flags are right in every state that a signal handler or debugger can see, except after a
+	// fault of a load or store between a compare and the next write of flags: there they may be old until that write.
+	config.flags_look_ahead = true;
 	// The guest's NZCV, X0, X1 and X8 stay in host registers from one block to the next instead of being stored to and
 	// loaded from the CPU state at every block edge: compares, arguments and return values (objc_msgSend's receiver
 	// and selector), and the indirect result and syscall number register. Translated code writes them to the state
@@ -1092,6 +1099,44 @@ void cache_key(const cache_file_header& header, const std::vector<darling_emu_ar
 	std::memcpy(key + 8, &second, 8);
 }
 
+// Adds the blocks this process translated from shared caches to their records. Called with the cache's save lock.
+void record_shared_cache_blocks(darling_emu_arm64_process& process, uint64_t growth)
+{
+	if (!process.aot || process.aot->shared_directory.empty() || growth < process.aot->recorded_growth + save_threshold)
+		return;
+	auto& aot = *process.aot;
+	std::vector<darling_emu_arm64_image> caches;
+	{
+		std::lock_guard lock(aot.mutex);
+		caches = aot.shared_caches;
+	}
+	aot.recorded_growth = growth;
+	for (const auto& image : caches) {
+		// Descriptors of blocks at the FPCR processes start with are their addresses; the others are not recorded.
+		std::vector<uint64_t> blocks = A64::Jit::GetDynamicDescriptors(*process.code, image.address, image.address + image.size);
+		std::erase_if(blocks, [&](uint64_t b) { return b < image.address || b >= image.address + image.size; });
+		char name[64];
+		if (blocks.empty() || darling_emu_arm64_shared_cache_record_name(&image, name, sizeof(name)) <= 0)
+			continue;
+		const std::string path = aot.shared_directory + "/" + name;
+		const int fd = open(path.c_str(), O_RDWR | O_CREAT | O_APPEND | O_CLOEXEC | O_NOFOLLOW, 0600);
+		if (fd < 0)
+			continue;
+		struct stat st;
+		if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == geteuid()) {
+			std::vector<uint64_t> known(static_cast<size_t>(st.st_size) / sizeof(uint64_t));
+			const ssize_t length = pread(fd, known.data(), known.size() * sizeof(uint64_t), 0);
+			known.resize(length > 0 ? static_cast<size_t>(length) / sizeof(uint64_t) : 0);
+			std::sort(known.begin(), known.end());
+			std::erase_if(blocks, [&](uint64_t b) { return std::binary_search(known.begin(), known.end(), b); });
+			// One write: records of processes writing at the same time follow each other.
+			if (!blocks.empty() && write(fd, blocks.data(), blocks.size() * sizeof(uint64_t)) < 0)
+				aot.recorded_growth = 0;
+		}
+		close(fd);
+	}
+}
+
 void save_cache(darling_emu_arm64_process& process)
 {
 	auto& cache = *process.cache;
@@ -1099,6 +1144,7 @@ void save_cache(darling_emu_arm64_process& process)
 	if (!save_lock)
 		return; // another thread is saving
 	const uint64_t growth = A64::Jit::ImageCacheGrowth(*process.code);
+	record_shared_cache_blocks(process, growth);
 	if (cache.reset || growth < cache.saved_growth + save_threshold)
 		return;
 
@@ -1323,10 +1369,10 @@ std::string aot_path(const std::string& directory, const darling_emu_arm64_image
 }
 
 // Loads the library's region when the store has one made for this mapping. Called with the store's lock.
-bool aot_load(darling_emu_arm64_process& process, aot_store& aot, const darling_emu_arm64_image& image,
-	aot_file_header& loaded)
+bool aot_load(darling_emu_arm64_process& process, aot_store& aot, const std::string& directory,
+	const darling_emu_arm64_image& image, aot_file_header& loaded)
 {
-	const int fd = open(aot_path(aot.directory, image).c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+	const int fd = open(aot_path(directory, image).c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
 	if (fd < 0)
 		return false;
 	struct stat st;
@@ -1354,7 +1400,7 @@ bool aot_load(darling_emu_arm64_process& process, aot_store& aot, const darling_
 	return ok;
 }
 
-void aot_map(darling_emu_arm64_process& process, const darling_emu_arm64_image& image)
+void aot_map(darling_emu_arm64_process& process, const std::string& directory, const darling_emu_arm64_image& image)
 {
 	static const uint8_t no_uuid[16] = {};
 	if (std::memcmp(image.uuid, no_uuid, sizeof(no_uuid)) == 0)
@@ -1366,7 +1412,7 @@ void aot_map(darling_emu_arm64_process& process, const darling_emu_arm64_image& 
 	std::lock_guard lock(aot.mutex);
 	auto [it, fresh] = aot.seen.try_emplace(id);
 	if (fresh)
-		it->second.loaded = aot_load(process, aot, image, it->second.header);
+		it->second.loaded = aot_load(process, aot, directory, image, it->second.header);
 	const auto& header = it->second.header;
 	// The library's code is mapped where its translations were made: they are used from now on.
 	if (it->second.loaded && same_mapping(header.image, image))
@@ -1382,7 +1428,67 @@ void darling_emu_arm64_map_image(darling_emu_arm64_process* process, const darli
 	map_image_translations(process, image);
 	// After the persistent cache's handling, which drops translations it does not know for this range.
 	if (process->aot && process->code)
-		aot_map(*process, *image);
+		aot_map(*process, process->aot->directory, *image);
+}
+
+long darling_emu_arm64_shared_cache_open(darling_emu_arm64_process* process, const char* directory)
+{
+	if (!process || !directory || !process->aot)
+		return -1;
+	process->aot->shared_directory = directory;
+	return 0;
+}
+
+int darling_emu_arm64_shared_cache_record_name(const darling_emu_arm64_image* image, char* buffer, size_t size)
+{
+	size_t n = 0;
+	for (uint8_t b : image->uuid) {
+		if (n + 3 > size)
+			return -1;
+		n += std::snprintf(buffer + n, size - n, "%02x", b);
+	}
+	const int rest = std::snprintf(buffer + n, size - n, "-%x.used", image->cputype);
+	return rest > 0 && static_cast<size_t>(rest) < size - n ? static_cast<int>(n) + rest : -1;
+}
+
+void darling_emu_arm64_shared_cache_remember_file(darling_emu_arm64_process* process, const darling_emu_arm64_image* image,
+	int fd)
+{
+	char name[64], path[PATH_MAX], known[PATH_MAX];
+	if (!process || !image || !process->aot || process->aot->shared_directory.empty() ||
+		darling_emu_arm64_shared_cache_record_name(image, name, sizeof(name)) <= 0)
+		return;
+	const ssize_t length = readlink(("/proc/self/fd/" + std::to_string(fd)).c_str(), path, sizeof(path) - 1);
+	if (length <= 0 || length >= static_cast<ssize_t>(sizeof(path)) - 1 || path[0] != '/')
+		return;
+	path[length] = 0;
+	const std::string base = process->aot->shared_directory + "/" + std::string(name, std::strcspn(name, "."));
+	const std::string link = base + ".file";
+	if (symlink(path, link.c_str()) == 0 || errno != EEXIST)
+		return;
+	const ssize_t old = readlink(link.c_str(), known, sizeof(known));
+	if (old == length && std::memcmp(known, path, static_cast<size_t>(length)) == 0)
+		return;
+	const std::string temporary = base + ".file.tmp." + std::to_string(getpid());
+	if (symlink(path, temporary.c_str()) == 0 && rename(temporary.c_str(), link.c_str()) != 0)
+		unlink(temporary.c_str());
+}
+
+void darling_emu_arm64_map_shared_cache(darling_emu_arm64_process* process, const darling_emu_arm64_image* image)
+{
+	if (!process || !image || !image->size)
+		return;
+	process->code_generation.fetch_add(1, std::memory_order_release);
+	invalidate_all(*process, image->address, image->size, false);
+	if (!process->aot || !process->code || process->aot->shared_directory.empty())
+		return;
+	auto& aot = *process->aot;
+	{
+		std::lock_guard lock(aot.mutex);
+		if (std::none_of(aot.shared_caches.begin(), aot.shared_caches.end(), [&](const auto& c) { return same_image(c, *image); }))
+			aot.shared_caches.push_back(*image);
+	}
+	aot_map(*process, aot.shared_directory + "/" + aot.directory.substr(aot.directory.rfind('/') + 1), *image);
 }
 
 long darling_emu_arm64_aot_open(darling_emu_arm64_process* process, const char* directory)
@@ -1468,6 +1574,8 @@ long darling_emu_arm64_aot_translate(darling_emu_arm64* cpu, const darling_emu_a
 			break;
 		}
 		cpu->event.reset();
+		if (region->seeds_only)
+			continue;
 		for (uint64_t next : successors) {
 			next &= pc_mask;
 			if (next >= code_start && next < code_end && queued.insert(next).second)

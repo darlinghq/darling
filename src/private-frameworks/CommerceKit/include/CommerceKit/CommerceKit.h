@@ -20,6 +20,8 @@
 #ifndef _CommerceKit_H_
 #define _CommerceKit_H_
 
-/* Intentionally empty: see src/CommerceKit.c. */
+#include <CoreFoundation/CoreFoundation.h>
+
+extern const CFStringRef CKMacAppStoreClientIdentifier;
 
 #endif

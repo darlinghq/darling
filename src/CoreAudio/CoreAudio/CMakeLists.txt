@@ -12,6 +12,7 @@ set(coreaudio_sources
     AudioHardwareImpl.cpp
     AudioHardwareListenerRegistry.cpp
     AudioObjectListenerBlocks.cpp
+    AudioDeviceIOBlocks.cpp
     AudioHardwareTapping.m
     CATapDescription.m
     HostTime.mm
@@ -72,11 +73,11 @@ endif ()
 
 # The ppc slice (opt-in, see cmake/darling_ppc.cmake): the same backends, through the host bridge of the ppc
 # programs (libpulse.dylib, libdarling-pwclient.dylib). What takes a Block (a Mac OS X 10.6
-# interface, AudioObjectListenerBlocks.cpp) and the process taps (macOS 14.2) did not exist on PowerPC.
+# interface, AudioObjectListenerBlocks.cpp and AudioDeviceIOBlocks.cpp) and the process taps (macOS 14.2) did not exist on PowerPC.
 if (DARLING_PPC)
 	set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
 	set(coreaudio_ppc_sources ${coreaudio_sources})
-	list(FILTER coreaudio_ppc_sources EXCLUDE REGEX "AudioObjectListenerBlocks|AudioHardwareTapping|CATapDescription")
+	list(FILTER coreaudio_ppc_sources EXCLUDE REGEX "AudioObjectListenerBlocks|AudioDeviceIOBlocks|AudioHardwareTapping|CATapDescription")
 	set(coreaudio_ppc_pipewire "")
 	if (HAVE_PIPEWIRE_AUDIO)
 		# darling_ppc_library() drops HAVE_PIPEWIRE, as other ppc libraries have no PipeWire

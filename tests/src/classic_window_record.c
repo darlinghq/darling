@@ -195,6 +195,12 @@ static void test_window_fields(void)
 	ShowWindow(window);
 	SetWindowKind(window, 77);
 	CHECK(f->windowKind == 77);
+	// windowKind is the program's to write as well, as a desk accessory does with its driver reference number
+	((struct WindowFields*) f)->windowKind = -5;
+	HideWindow(window);
+	ShowWindow(window);
+	CHECK(f->windowKind == -5 && GetWindowKind(window) == -5);
+	SetWindowKind(window, 77);
 	SetWRefCon(window, 0x2468);
 	CHECK(f->refCon == 0x2468 && GetWRefCon(window) == 0x2468);
 	HiliteWindow(window, false);

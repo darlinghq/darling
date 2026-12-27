@@ -1806,7 +1806,7 @@ IN_MORE_KEYS(@"code")
 	CLLocationCoordinate2D at = location.coordinate;
 	NSMutableDictionary *address = [NSMutableDictionary dictionaryWithDictionary: [self _addressDictionaryWithPostalAddress: postalAddress] ?: @{}];
 	address[@"Name"] = name;
-	NSString *identifier = [NSString stringWithFormat: @"<%+.8f,%+.8f> radius 0.00", at.latitude, at.longitude];
+	NSString *identifier = [NSString stringWithFormat: @"%.8f, %.8f", at.latitude, at.longitude];
 	return [[self alloc] _initWithLocation: [[CLLocation alloc] initWithCoordinate: at altitude: 0 horizontalAccuracy: 100 verticalAccuracy: -1 timestamp: [NSDate date]]
 		region: [[CLCircularRegion alloc] initWithCenter: at radius: 0 identifier: identifier]
 		addressDictionary: address.count != 0 ? address : nil];

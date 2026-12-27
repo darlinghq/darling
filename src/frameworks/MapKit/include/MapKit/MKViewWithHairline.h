@@ -17,8 +17,12 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <MapKit/MKPlatformTypes.h>
 
+#if TARGET_OS_IPHONE || MAPKIT_UIKIT
+@interface MKViewWithHairline : UIView
+#else
 @interface MKViewWithHairline : NSObject
+#endif
 
 @end

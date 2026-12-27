@@ -37,6 +37,8 @@
    requires 32-bit addressing reads it (GUESS.tsv C83). */
 #define CLASSIC_MMU_32BIT 1
 #define CLASSIC_MINUS_ONE 0xFFFFFFFFu
+/* Inside Macintosh volume I, Operating System Utilities: OneOne holds the long $00010001. */
+#define CLASSIC_ONE_ONE 0x00010001u
 /* The globals that have no documented initial value or a book that gives only the meaning (GUESS.tsv C44): MonkeyLives all ones (no test
    tool is running; a program takes a value of 0 or more for one), the mouse scaling an identity (the position ANDed with an all-ones mask, plus a zero offset) and PaintWhite TRUE (the
    Window Manager paints a new window's contents white; Inside Macintosh volume I, Window Manager). */
@@ -136,6 +138,7 @@ enum classic_status classic_lowmem_init(struct classic_image *img, const struct 
 	LM32("CaretTime", CLASSIC_CARET_TIME);
 	LM16("monkeylives", CLASSIC_MONKEY_LIVES);
 	LM32("MinusOne", CLASSIC_MINUS_ONE);
+	LM32("OneOne", CLASSIC_ONE_ONE);
 	LM32("mousemask", CLASSIC_MOUSE_MASK);
 	LM32("mouseoffset", 0);
 	LM16("PaintWhite", CLASSIC_PAINT_WHITE);
@@ -201,6 +204,9 @@ enum classic_status classic_lowmem_fill_process(uint8_t *block, const char *app_
 	if (!(p = block_global(block, "MinusOne", 4, err)))
 		return err->status;
 	classic_put32(p, CLASSIC_MINUS_ONE);
+	if (!(p = block_global(block, "OneOne", 4, err)))
+		return err->status;
+	classic_put32(p, CLASSIC_ONE_ONE);
 	if (!(p = block_global(block, "monkeylives", 2, err)))
 		return err->status;
 	classic_put16(p, CLASSIC_MONKEY_LIVES);

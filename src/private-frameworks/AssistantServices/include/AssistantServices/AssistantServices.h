@@ -455,6 +455,7 @@ void* AFDeviceSupportsBargeIn(void);
 void* AFDeviceSupportsEchoCancellation(void);
 void* AFDeviceSupportsNavigation(void);
 void* AFDeviceSupportsSpokenMessages(void);
+BOOL AFDeviceSupportsSystemAssistantExperience(void);
 void* AFDeviceSupportsTTS(void);
 void* AFDeviceSupportsWiFiLPASMode(void);
 void* AFDeviceSupportsZLL(void);

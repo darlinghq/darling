@@ -409,12 +409,8 @@ double CLClientGetDistanceCoordinates(CLLocationCoordinate2D from, CLLocationCoo
 
 - (NSString *)description
 {
-    char latSign = (_coordinate.latitude >= 0) ? '+' : '-';
-    char lonSign = (_coordinate.longitude >= 0) ? '+' : '-';
-    return [NSString stringWithFormat:@"<%c%.8f,%c%.8f> +/- %.2fm (speed %.2f mps / course %.2f) @ %@",
-            latSign, fabs(_coordinate.latitude),
-            lonSign, fabs(_coordinate.longitude),
-            _horizontalAccuracy, _speed, _course, _timestamp];
+    return [NSString stringWithFormat:@"<CLLocation %.8f, %.8f within %.2f m, speed %.2f m/s, course %.2f, at %@>",
+            _coordinate.latitude, _coordinate.longitude, _horizontalAccuracy, _speed, _course, _timestamp];
 }
 
 + (BOOL)supportsSecureCoding
