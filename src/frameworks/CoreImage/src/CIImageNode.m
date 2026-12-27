@@ -191,6 +191,43 @@ static CGRect integralRect(double minX, double minY, double maxX, double maxY)
 }
 @end
 
+/* The computed pixels of an area whose sides are whole numbers, clear outside it. */
+@interface CIRasterNode : CIImageNode {
+@public
+    CIPixel *_pixels;   // the bottom row first
+    long _width, _height;
+    double _originX, _originY;
+}
+@end
+
+@implementation CIRasterNode
+
+- (CIPixel) texelAtX: (long) x y: (long) y {
+    return x < 0 || y < 0 || x >= _width || y >= _height ? kClear : _pixels[y * _width + x];
+}
+
+// Bilinear between the pixel centres.
+- (CIPixel) pixelAtX: (double) x y: (double) y {
+    x -= _originX + 0.5;
+    y -= _originY + 0.5;
+    if (!(x > -1 && y > -1 && x < _width && y < _height)) {
+        return kClear;
+    }
+    double left = floor(x), bottom = floor(y);
+    long ix = (long) left, iy = (long) bottom;
+    if (x == left && y == bottom) {
+        return [self texelAtX: ix y: iy];
+    }
+    return mixPixels(mixPixels([self texelAtX: ix y: iy], [self texelAtX: ix + 1 y: iy], x - left),
+        mixPixels([self texelAtX: ix y: iy + 1], [self texelAtX: ix + 1 y: iy + 1], x - left), y - bottom);
+}
+
+- (void) dealloc {
+    free(_pixels);
+    [super dealloc];
+}
+@end
+
 enum { kGradientLinear, kGradientRadial, kGradientGaussian };
 
 @interface CIGradientNode : CIImageNode {
@@ -277,6 +314,17 @@ enum { kGradientLinear, kGradientRadial, kGradientGaussian };
     return [_input pixelAtX: _inverse.a * x + _inverse.c * y + _inverse.tx
                           y: _inverse.b * x + _inverse.d * y + _inverse.ty];
 }
+- (CIImageNode *) nodeForArea: (CGRect) area {
+    // One more pixel on each side to blend with.
+    CIImageNode *input = [_input nodeForArea: CGRectInset(CGRectApplyAffineTransform(area, _inverse), -1, -1)];
+    if (input == _input) {
+        return self;
+    }
+    CITransformNode *node = [[[CITransformNode alloc] init] autorelease];
+    node->_input = [input retain];
+    node->_inverse = _inverse;
+    return node;
+}
 - (void) dealloc {
     [_input release];
     [super dealloc];
@@ -305,6 +353,10 @@ enum { kGradientLinear, kGradientRadial, kGradientGaussian };
     p.a *= coverage;
     return p;
 }
+- (CIImageNode *) nodeForArea: (CGRect) area {
+    CIImageNode *input = [_input nodeForArea: CGRectIntersection(area, _extent)];
+    return input == _input ? self : [input nodeByCroppingToRect: CGRectMake(_minX, _minY, _maxX - _minX, _maxY - _minY)];
+}
 - (void) dealloc {
     [_input release];
     [super dealloc];
@@ -330,9 +382,98 @@ enum { kGradientLinear, kGradientRadial, kGradientGaussian };
     top.a += bottom.a * (1 - top.a);
     return top;
 }
+- (CIImageNode *) nodeForArea: (CGRect) area {
+    CIImageNode *top = [_top nodeForArea: area], *bottom = [_bottom nodeForArea: area];
+    return top == _top && bottom == _bottom ? self : [top nodeByCompositingOverNode: bottom];
+}
 - (void) dealloc {
     [_top release];
     [_bottom release];
+    [super dealloc];
+}
+@end
+
+@interface CIBlurNode : CIImageNode {
+@public
+    CIImageNode *_input;
+    double _radius;
+    long _reach;        // how far the blur goes beyond a pixel
+}
+@end
+
+@implementation CIBlurNode
+
+/* The sums of `count` pixels from in[0] on, `step` apart, times the weights, for each of `length` pixels. */
+static void convolve(const CIPixel *in, CIPixel *out, long length, long step, const float *weights, long count)
+{
+    for (long i = 0; i < length; i++) {
+        float r = 0, g = 0, b = 0, a = 0;
+        const CIPixel *p = in + i;
+        for (long k = 0; k < count; k++, p += step) {
+            r += p->r * weights[k];
+            g += p->g * weights[k];
+            b += p->b * weights[k];
+            a += p->a * weights[k];
+        }
+        out[i].r = r;
+        out[i].g = g;
+        out[i].b = b;
+        out[i].a = a;
+    }
+}
+
+- (CIImageNode *) nodeForArea: (CGRect) area {
+    CIRasterNode *result = [[[CIRasterNode alloc] init] autorelease];
+    area = CGRectIntersection(area, _extent);
+    if (CGRectIsNull(area) || CGRectIsEmpty(area)) {
+        return result;
+    }
+    area = CGRectIntegral(area);
+    CGRect source = CGRectInset(area, -_reach, -_reach);
+    long width = area.size.width, height = area.size.height, count = 2 * _reach + 1;
+    long sourceWidth = source.size.width, sourceHeight = source.size.height;
+    CIImageNode *input = [_input nodeForArea: source];
+    CIPixel *line = malloc(sourceWidth * sizeof(CIPixel));
+    CIPixel *rows = calloc(sourceHeight, width * sizeof(CIPixel));
+    CIPixel *pixels = malloc(height * width * sizeof(CIPixel));
+    float *weights = malloc(count * sizeof(float));
+    if (line != NULL && rows != NULL && pixels != NULL && weights != NULL) {
+        // The part of the normal distribution over each pixel; what lies beyond the reach goes to all of them.
+        double scale = 1 / (_radius * M_SQRT2), total = erf((_reach + 0.5) * scale);
+        for (long k = 0; k < count; k++) {
+            weights[k] = (erf((k - _reach + 0.5) * scale) - erf((k - _reach - 0.5) * scale)) / 2 / total;
+        }
+        // Along the rows, which stay clear where the input has none, then along the columns.
+        for (long y = 0; y < sourceHeight; y++) {
+            double centerY = source.origin.y + y + 0.5;
+            if (centerY < CGRectGetMinY(_input->_extent) || centerY > CGRectGetMaxY(_input->_extent)) {
+                continue;
+            }
+            for (long x = 0; x < sourceWidth; x++) {
+                line[x] = [input pixelAtX: source.origin.x + x + 0.5 y: centerY];
+            }
+            convolve(line, rows + y * width, width, 1, weights, count);
+        }
+        for (long y = 0; y < height; y++) {
+            convolve(rows + y * width, pixels + y * width, width, width, weights, count);
+        }
+        result->_pixels = pixels;
+        result->_width = width;
+        result->_height = height;
+        result->_originX = area.origin.x;
+        result->_originY = area.origin.y;
+        result->_extent = area;
+        pixels = NULL;
+    }
+    free(weights);
+    free(pixels);
+    free(rows);
+    free(line);
+    return result;
+}
+
+- (void) dealloc {
+    [_input release];
     [super dealloc];
 }
 @end
@@ -348,6 +489,10 @@ enum { kGradientLinear, kGradientRadial, kGradientGaussian };
 
 - (CIPixel) pixelAtX: (double) x y: (double) y {
     return kClear;
+}
+
+- (CIImageNode *) nodeForArea: (CGRect) area {
+    return self;
 }
 
 + (CIImageNode *) nodeWithColor: (CIColor *) color {
@@ -499,6 +644,23 @@ static CGRect circleExtent(CGPoint center, double radius)
     return node;
 }
 
+/* The radius is the standard deviation. The documentation does not say how far the blur goes: macOS 26.7.3 has
+   nothing beyond three times the radius rounded up (up to one pixel less for some radii below 2.7), and leaves
+   the image alone for a radius below 0.16. Test: tests/src/coreimage_gaussian_blur.m */
+- (CIImageNode *) nodeByBlurringWithRadius: (double) radius {
+    if (!(radius >= 0.16)) {
+        return self;
+    }
+    CIBlurNode *node = [[[CIBlurNode alloc] init] autorelease];
+    node->_input = [self retain];
+    node->_radius = radius;
+    node->_reach = ceil(3 * radius);
+    if (!CGRectIsInfinite(_extent)) {
+        node->_extent = CGRectInset(_extent, -node->_reach, -node->_reach);
+    }
+    return node;
+}
+
 @end
 
 static uint8_t byte(double v)
@@ -525,6 +687,7 @@ BOOL CIImageNodeRender(CIImageNode *node, CGRect area, void *data, size_t rowByt
     }
     size_t width = area.size.width, height = area.size.height;
     double minX = area.origin.x, maxY = area.origin.y + area.size.height;
+    node = [node nodeForArea: area];
     for (size_t row = 0; row < height; row++) {
         uint8_t *out = (uint8_t *) data + row * rowBytes;
         float *floats = (float *) out;

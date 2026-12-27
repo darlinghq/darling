@@ -2846,6 +2846,7 @@ foreach (entry IN ITEMS Accounts:accounts-extra-constants AuthKit:authkit-symbol
 endforeach()
 darling_guest_test(contactsui_launch_notification LIBRARIES ContactsUI)
 darling_guest_test(coreimage_generators LIBRARIES CoreImage CoreGraphics)
+darling_guest_test(coreimage_gaussian_blur LIBRARIES CoreImage CoreGraphics)
 # these include headers of private frameworks
 foreach (name IN ITEMS ConfigurationProfiles:configurationprofiles_constants SkyLight:skylight_plugin_power
 		MobileAsset:mobileasset_constants CacheDelete:cachedelete_copy_purgeable_space CacheDelete:cachedelete_purge_space)
