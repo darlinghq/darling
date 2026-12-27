@@ -130,8 +130,10 @@ typedef struct dh_window_desc {
 	uint32_t w, h, max_w, max_h, style, scale_pct, pixel_order, alpha;
 } dh_window_desc;
 
+#define DH_MAX_RECTS 16u /* dh_present: more is DH_E_LIMIT */
+
 typedef struct dh_present_desc {
-	uint32_t w, h, stride_px, n_rects /* 0 = full frame */, scale_pct, flags;
+	uint32_t w, h, stride_px, scale_pct, flags;
 } dh_present_desc;
 
 typedef struct dh_rect { int32_t x, y, w, h; } dh_rect;
@@ -168,6 +170,8 @@ typedef struct dh_audio_clock_s {
 	uint32_t rate_hz, period_frames, latency_frames, timebase_numer, timebase_denom, underruns;
 } dh_audio_clock_t;
 
+/* w, h: 1 to 8192. ring_bytes: a power of two from 64 KiB to 128 MiB, 0 = 8 MiB. slots: 2 to 16, 0 = 8. Out of range is
+   DH_E_INVAL; an unknown codec or out_format is DH_E_UNSUPPORTED. */
 typedef struct dh_vdec_desc {
 	uint32_t codec, w, h, out_format, flags, ring_bytes, slots;
 } dh_vdec_desc;
@@ -190,7 +194,7 @@ typedef struct dh_plane_layout {
 } dh_plane_layout;
 
 DH_STATIC_ASSERT(sizeof(dh_window_desc) == 40, window_desc);
-DH_STATIC_ASSERT(sizeof(dh_present_desc) == 24, present_desc);
+DH_STATIC_ASSERT(sizeof(dh_present_desc) == 20, present_desc);
 DH_STATIC_ASSERT(sizeof(dh_rect) == 16, rect);
 DH_STATIC_ASSERT(sizeof(dh_screen_info_t) == 40, screen_info);
 DH_STATIC_ASSERT(sizeof(dh_event) == 32, event);
@@ -221,7 +225,9 @@ int32_t dh_window_set(uint32_t conn, uint32_t win, uint32_t what, const dh_windo
 int32_t dh_window_destroy(uint32_t conn, uint32_t win);
 int32_t dh_screen_info(uint32_t conn, uint32_t index, dh_screen_info_t *out);
 int32_t dh_present(uint32_t conn, uint32_t win, const dh_present_desc *pd, const void *pixels, uint32_t buf_bytes,
-                   const dh_rect *rects);
+                   const dh_rect *rects, uint32_t n_rects);
+/* dh_present: n_rects 0 is a full frame (rects may then be NULL), so a caller with no damage must not call it at all. NULL rects
+   with n_rects > 0 is DH_E_INVAL, checked first. More than DH_MAX_RECTS is DH_E_LIMIT and nothing is presented; the caller may merge its rects or present again with n_rects 0. */
 int32_t dh_next_event(uint32_t conn, uint32_t win, dh_event *ev, uint32_t timeout_us);
 int32_t dh_readback(uint32_t conn, uint32_t win, void *out, uint32_t buf_bytes, uint32_t stride_px, uint32_t *w, uint32_t *h,
                     uint32_t *present_count);
@@ -231,7 +237,7 @@ int32_t dh_test_readback(uint32_t conn, const dh_test_target *t, void *out, uint
 int32_t dh_test_inject(uint32_t conn, const dh_test_target *t, const dh_event *ev);
 
 /* audio: CoreAudio HAL backend, CarbonSound via it */
-int32_t dh_audio_open(uint32_t conn, const dh_audio_desc *d, uint32_t *ch);
+int32_t dh_audio_open(uint32_t conn, dh_audio_desc *d, uint32_t *ch); /* d is in and out */
 int32_t dh_audio_write(uint32_t conn, uint32_t ch, const void *frames, uint32_t buf_bytes, uint32_t timeout_us, uint32_t *frames_written);
 int32_t dh_audio_clock(uint32_t conn, uint32_t ch, dh_audio_clock_t *out);
 int32_t dh_audio_read_offscreen(uint32_t conn, uint32_t ch, void *out, uint32_t buf_bytes, uint32_t *frames);
