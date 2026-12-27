@@ -773,6 +773,8 @@ endif()
 if (COMPONENT_gui)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "gui")
 
+	# HarfBuzz, linked statically into the frameworks that shape text
+	darling_add_unit(gui-cluster external/harfbuzz/darling)
 	darling_add_unit(gui-cluster external/cocotron)
 
 	# /System/Library/Fonts
