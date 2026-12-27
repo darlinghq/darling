@@ -610,6 +610,14 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET CloudKit_x86_64 AND TARGET swiftCloudKit AN
 	set_tests_properties(cloudkitcode_swift_x86_64 PROPERTIES TIMEOUT 120)
 endif()
 
+# The classes and constants of TelephonyUtilities
+if (TARGET swiftTelephonyUtilities)
+	darling_guest_test(telephonyutilities_names ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(telephonyutilities_names_${arch} swiftTelephonyUtilities)
+	endforeach()
+endif()
+
 # The WidgetKit values and calls that applications import besides WidgetCenter, in a macOS and a Mac Catalyst process.
 # The Swift modules are for macOS only, so dyld makes the second one a Catalyst process: DYLD_FORCE_PLATFORM works for a
 # program that has a section __allow_alt_plat, whatever is in it.
