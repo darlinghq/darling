@@ -13,6 +13,7 @@
 #include <Security/SecStaticCode.h>
 #include <limits.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 
@@ -334,5 +335,64 @@ int certificate_verify(const char* path, char* error, size_t error_size) {
 	if (description)
 		CFRelease(description);
 	snprintf(error, error_size, "%s: certificate signature verification failed: %s", path, message);
+	return -1;
+}
+
+SecRequirementRef certificate_create_requirement(const char* value) {
+	struct adhoc_buffer file = { 0 };
+	struct stat st;
+	const uint8_t* bytes = (const uint8_t*)value + 1;
+	size_t length = strlen(value) - (*value == '=');
+	if (*value != '=') {
+		if (adhoc_read_file(value, &file, &st) != 0) {
+			fprintf(stderr, "invalid requirement specification\n");
+			return NULL;
+		}
+		bytes = file.data;
+		length = file.length;
+	}
+
+	static const uint8_t compiled[] = { 0xfa, 0xde, 0x0c, 0x00 };
+	SecRequirementRef requirement = NULL;
+	CFErrorRef errors = NULL;
+	if (length >= sizeof(compiled) && memcmp(bytes, compiled, sizeof(compiled)) == 0) {
+		CFDataRef data = CFDataCreate(NULL, bytes, (CFIndex)length);
+		SecRequirementCreateWithData(data, kSecCSDefaultFlags, &requirement);
+		CFRelease(data);
+	} else {
+		CFStringRef text = CFStringCreateWithBytes(NULL, bytes, (CFIndex)length, kCFStringEncodingUTF8, false);
+		if (text) {
+			SecRequirementCreateWithStringAndErrors(text, kSecCSDefaultFlags, &errors, &requirement);
+			CFRelease(text);
+		}
+	}
+	free(file.data);
+	if (!requirement) {
+		fprintf(stderr, "error: invalid or corrupted code requirement(s)\n");
+		CFDictionaryRef info = errors ? CFErrorCopyUserInfo(errors) : NULL;
+		CFStringRef syntax = info ? CFDictionaryGetValue(info, kSecCFErrorRequirementSyntax) : NULL;
+		char message[1024];
+		if (syntax && CFStringGetCString(syntax, message, sizeof(message), kCFStringEncodingUTF8))
+			fprintf(stderr, "Requirement syntax error(s):\n%s", message);
+		if (info)
+			CFRelease(info);
+	}
+	if (errors)
+		CFRelease(errors);
+	return requirement;
+}
+
+int certificate_test_requirement(const char* path, SecRequirementRef requirement) {
+	SecStaticCodeRef code = NULL;
+	OSStatus status = open_code(path, &code);
+	if (status == errSecSuccess) {
+		status = SecStaticCodeCheckValidity(code, kSecCSCheckAllArchitectures | kSecCSBasicValidateOnly, requirement);
+		CFRelease(code);
+	}
+	if (status == errSecSuccess)
+		return 1;
+	if (status == errSecCSReqFailed)
+		return 0;
+	report_status(path, "cannot test the requirement", status);
 	return -1;
 }

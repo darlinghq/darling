@@ -162,6 +162,13 @@ static void loadInfoKeywords(CGPDFDictionaryRef info, NSMutableDictionary *dest)
     BOOL locked = _documentRef != NULL && !CGPDFDocumentIsUnlocked(_documentRef);
     if (count > (size_t)INT_MAX || (count > 0 && !locked && CGPDFDocumentGetPage(_documentRef, count) == NULL))
         return NO;
+    // CoreGraphics gives no pages for a negative /Count.
+    CGPDFDictionaryRef catalog = _documentRef != NULL && !locked ? CGPDFDocumentGetCatalog(_documentRef) : NULL;
+    CGPDFDictionaryRef tree = NULL;
+    CGPDFInteger declared = 0;
+    if (catalog != NULL && CGPDFDictionaryGetDictionary(catalog, "Pages", &tree) &&
+        CGPDFDictionaryGetInteger(tree, "Count", &declared) && declared < 0)
+        return NO;
     _pages = [[NSMutableArray alloc] initWithCapacity:count];
     NSNull *placeholder = [NSNull null];
     for (size_t i = 0; i < count; i++)

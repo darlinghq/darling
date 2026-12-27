@@ -256,6 +256,26 @@ static void test_lifecycle(void)
 	CHECK("a bad option is paramErr", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Lib", 3, &c, &main_at) == CFM_FRAG_PARAM);
 	CHECK("a find of a name that was never made is not found", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Lib", CFM_LOAD_FIND, &c, &main_at)
 		== CFM_FRAG_NO_LIBRARY);
+	{
+		struct cfm_fragment program;
+		struct cfm_error program_error;
+		struct cfm_connection *own = NULL, *other = NULL;
+		size_t before = fr.count;
+
+		CHECK("the program is prepared", cfm_prepare_library(file, len, &h, &program, &program_error) == CFM_OK
+			&& cfm_fragments_add_program(&fr, &program, file, (uint32_t)len));
+		CHECK("kFindCFrag with no name finds the program by its container", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "",
+			CFM_LOAD_FIND, &own, &main_at) == CFM_FRAG_OK && own != NULL && main_at == program.entries.main.address
+			&& fr.count == before + 1);
+		CHECK("but not from other bytes", cfm_get_mem_fragment(&fr, file, (uint32_t)len - 1, "", CFM_LOAD_FIND, &other,
+			&main_at) == CFM_FRAG_NO_LIBRARY && other == NULL);
+		CHECK("closing it ends nothing", cfm_close_connection(&fr, own) == CFM_FRAG_OK && fr.count == before + 1);
+		cfm_fragments_release_all(&fr);
+		CHECK("and the process's end leaves it", fr.count == before + 1);
+		cfm_fragments_destroy(&fr);
+		cfm_fragment_free(&program);
+		CHECK("the table starts again", cfm_fragments_init(&fr, &h));
+	}
 	CHECK("a container is prepared", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Lib", CFM_LOAD_REFERENCE, &c, &main_at) == CFM_FRAG_OK
 		&& c != NULL && fr.count == 1);
 	CHECK("main is the vector of the fragment's main", main_at != 0 && fk.call_count == 1);
