@@ -450,6 +450,33 @@ Boolean ConvertEventRefToEventRecord(EventRef inEvent, EventRecord* outEvent)
 	return converted;
 }
 
+static void postClassicMouse(EventKind kind, Point where, UInt16 modifiers)
+{
+	EventRef event;
+	UInt32 message = 0;
+
+	if (CreateEvent(NULL, kHIEventClassClassic, kind, 0, kEventAttributeNone, &event) != noErr)
+		return;
+	SetEventParameter(event, kHIParamClassicMessage, typeUInt32, sizeof(message), &message);
+	SetEventParameter(event, kHIParamClassicWhere, typeQDPoint, sizeof(where), &where);
+	SetEventParameter(event, kHIParamClassicModifiers, typeUInt16, sizeof(modifiers), &modifiers);
+	PostEventToQueue(GetMainEventQueue(), event, kEventPriorityStandard);
+	ReleaseEvent(event);
+}
+
+// A close request of the window system that no handler took, for a classic window (see _HIWindowClickGoAway)
+static void postGoAwayClick(EventRef close)
+{
+	WindowRef window = NULL;
+	Point where;
+
+	if (GetEventParameter(close, kEventParamDirectObject, typeWindowRef, NULL, sizeof(window), NULL, &window) != noErr ||
+		!_HIWindowClickGoAway(window, &where))
+		return;
+	postClassicMouse(mouseDown, where, 0);
+	postClassicMouse(mouseUp, where, btnState);
+}
+
 static int classify(EventRef event, EventMask mask)
 {
 	EventRecord record;
@@ -605,7 +632,9 @@ static Boolean waitNextEvent(EventMask eventMask, EventRecord* theEvent, UInt32 
 			ReleaseEvent(event);
 			return true;
 		}
-		SendEventToEventTarget(event, GetEventDispatcherTarget());
+		if (SendEventToEventTarget(event, GetEventDispatcherTarget()) == eventNotHandledErr &&
+			GetEventClass(event) == kEventClassWindow && GetEventKind(event) == kEventWindowClose)
+			postGoAwayClick(event);
 		ReleaseEvent(event);
 	}
 }
@@ -725,6 +754,41 @@ Boolean InvokeAEFilterUPP(EventRecord* theEvent, SInt32 returnID, AETransactionI
 }
 
 #pragma mark Posting and flushing
+
+// Whether the event is an activate or deactivate event of the window `info` that the program has not read yet
+static Boolean activationOfWindow(EventRef event, void* info)
+{
+	OSType cls = GetEventClass(event);
+	UInt32 kind = GetEventKind(event);
+
+	if (cls == kEventClassWindow && (kind == kEventWindowActivated || kind == kEventWindowDeactivated))
+	{
+		WindowRef window = NULL;
+
+		return GetEventParameter(event, kEventParamDirectObject, typeWindowRef, NULL, sizeof(window), NULL, &window) == noErr &&
+			window == info;
+	}
+	if (cls == kHIEventClassClassic && kind == activateEvt)
+	{
+		UInt32 message = 0;
+
+		return GetEventParameter(event, kHIParamClassicMessage, typeUInt32, NULL, sizeof(message), NULL, &message) == noErr &&
+			message == (UInt32) (unsigned long) info;
+	}
+	return false;
+}
+
+// QUIRK: a window has at most one activate event waiting for the program, the latest one: a program that selects windows
+// before it asks for events gets no activate event for a window that was deactivated again, only its deactivation. Inside
+// Macintosh: Toolbox Essentials ("Event Manager") describes activate events as something the Window Manager leaves pending
+// rather than queues, without saying what is replaced. Evidence: black-box observation on macOS 26.7.3 x86_64 (tier 2;
+// CreateNewWindow windows read with WaitNextEvent). Without this, a program that answers an activate event with
+// SelectWindow() is kept busy for ever by the events of the windows it showed before its event loop.
+// Test: tests/src/classic_activate_events.c
+void _HIDropPendingActivation(WindowRef window)
+{
+	_HIFlushEventsMatching(GetMainEventQueue(), activationOfWindow, window, NULL);
+}
 
 // An activate event record for a window whose Carbon events are not the record's source
 void _HIPostActivateRecord(WindowRef window, Boolean active)
