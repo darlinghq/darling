@@ -892,17 +892,19 @@ static void SCDisplayStreamFrame(SCStream *stream, IOSurfaceRef surface, uint64_
 }
 
 /* The display stream reports Stopped once, when we stop it or when the
- * backend ends it. Only the second case is an error for the client. */
-static void SCDisplayStreamStopped(SCStream *stream)
+ * backend ends it. Only the second case is an error for the client. The
+ * report of a display stream that we stopped can come after the next one
+ * started. */
+static void SCDisplayStreamStopped(SCStream *stream, CGDisplayStreamRef displayStream)
 {
-    CGDisplayStreamRef displayStream;
+    CGDisplayStreamRef current = displayStream;
     NSError *nsError;
 
-    if (!__atomic_exchange_n(&stream->_capturing, NO, __ATOMIC_ACQ_REL))
+    if (!__atomic_compare_exchange_n(&stream->_displayStream, &current, NULL, false,
+            __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
         return;
-    displayStream = __atomic_exchange_n(&stream->_displayStream, NULL, __ATOMIC_ACQ_REL);
-    if (displayStream != NULL)
-        CFRelease(displayStream);
+    __atomic_store_n(&stream->_capturing, NO, __ATOMIC_RELEASE);
+    CFRelease(displayStream);
     SCSetStreamedWindow(stream, nil);
     nsError = SCMakeError(SCStreamErrorSystemStoppedStream,
         @"The display stream was stopped by the system.");
@@ -1109,7 +1111,7 @@ static void SCDisplayStreamStopped(SCStream *stream)
     CGRect source;
     CGDirectDisplayID displayID = CGMainDisplayID();
     CGSize outputSize;
-    CGDisplayStreamRef displayStream;
+    __block CGDisplayStreamRef displayStream;
     NSMutableDictionary *properties;
     dispatch_queue_t queue;
 
@@ -1163,7 +1165,7 @@ static void SCDisplayStreamStopped(SCStream *stream)
           CGDisplayStreamUpdateRef update) {
             (void) update;
             if (status == kCGDisplayStreamFrameStatusStopped)
-                SCDisplayStreamStopped(self);
+                SCDisplayStreamStopped(self, displayStream);
             else if (status == kCGDisplayStreamFrameStatusFrameComplete)
                 SCDisplayStreamFrame(self, surface, displayTime);
         });
