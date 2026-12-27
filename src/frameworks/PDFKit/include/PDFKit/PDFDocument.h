@@ -21,7 +21,7 @@
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 
-@class PDFPage;
+@class PDFDocumentReader, PDFPage;
 
 typedef NSString *PDFDocumentAttribute;
 typedef NSString *PDFDocumentWriteOption;
@@ -68,6 +68,7 @@ NS_ASSUME_NONNULL_BEGIN
     NSMutableDictionary * _Nullable _attributes;
     BOOL _attributesLoaded;
     id _Nullable _delegate; // weak reference, see PDFDocument.m
+    PDFDocumentReader * _Nullable _reader;
 }
 
 - (instancetype)init;

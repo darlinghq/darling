@@ -122,7 +122,33 @@ static void loadInfoKeywords(CGPDFDictionaryRef info, NSMutableDictionary *dest)
     CFRelease(raw);
 }
 
+@implementation PDFDocumentReader
+
+- (instancetype)initWithDocumentRef:(CGPDFDocumentRef)documentRef
+{
+    if ((self = [super init])) {
+        _documentRef = CGPDFDocumentRetain(documentRef);
+        _pageTexts = [[NSCache alloc] init];
+        [_pageTexts setCountLimit:200];
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    [_pageTexts release];
+    CGPDFDocumentRelease(_documentRef);
+    [super dealloc];
+}
+
+@end
+
 @implementation PDFDocument
+
+- (PDFDocumentReader *)_reader
+{
+    return _reader;
+}
 
 // NO when the page count cannot be true: macOS 10.14.4 gives no document for a /Count
 // of -1 or of 2000000000 over a single page.
@@ -145,6 +171,7 @@ static void loadInfoKeywords(CGPDFDictionaryRef info, NSMutableDictionary *dest)
 {
     if ((self = [super init])) {
         _pages = [[NSMutableArray alloc] init];
+        _reader = [[PDFDocumentReader alloc] initWithDocumentRef:NULL];
     }
     return self;
 }
@@ -162,6 +189,7 @@ static void loadInfoKeywords(CGPDFDictionaryRef info, NSMutableDictionary *dest)
     }
     if ((self = [super init])) {
         _documentRef = docRef;
+        _reader = [[PDFDocumentReader alloc] initWithDocumentRef:docRef];
         _documentURL = [url copy];
         if (![self _populatePages]) {
             [self release];
@@ -198,6 +226,7 @@ static void loadInfoKeywords(CGPDFDictionaryRef info, NSMutableDictionary *dest)
     }
     if ((self = [super init])) {
         _documentRef = docRef;
+        _reader = [[PDFDocumentReader alloc] initWithDocumentRef:docRef];
         if (![self _populatePages]) {
             [self release];
             return nil;
@@ -214,6 +243,7 @@ static void loadInfoKeywords(CGPDFDictionaryRef info, NSMutableDictionary *dest)
     [_pages release];
     [_attributes release];
     [_documentURL release];
+    [_reader release];
     if (_documentRef != NULL) {
         CGPDFDocumentRelease(_documentRef);
         _documentRef = NULL;
@@ -237,21 +267,23 @@ static void loadInfoKeywords(CGPDFDictionaryRef info, NSMutableDictionary *dest)
 {
     if ([self isLocked])
         return nil;
-    if (!_attributesLoaded) {
-        _attributesLoaded = YES;
-        NSMutableDictionary *dict = [[NSMutableDictionary alloc] init];
-        CGPDFDictionaryRef info = (_documentRef != NULL) ? CGPDFDocumentGetInfo(_documentRef) : NULL;
-        if (info != NULL) {
-            loadInfoString(info, "Title", PDFDocumentTitleAttribute, dict);
-            loadInfoString(info, "Author", PDFDocumentAuthorAttribute, dict);
-            loadInfoString(info, "Subject", PDFDocumentSubjectAttribute, dict);
-            loadInfoString(info, "Creator", PDFDocumentCreatorAttribute, dict);
-            loadInfoString(info, "Producer", PDFDocumentProducerAttribute, dict);
-            loadInfoKeywords(info, dict);
-            loadInfoDate(info, "CreationDate", PDFDocumentCreationDateAttribute, dict);
-            loadInfoDate(info, "ModDate", PDFDocumentModificationDateAttribute, dict);
+    @synchronized (_reader) {
+        if (!_attributesLoaded) {
+            _attributesLoaded = YES;
+            NSMutableDictionary *dict = [[NSMutableDictionary alloc] init];
+            CGPDFDictionaryRef info = (_documentRef != NULL) ? CGPDFDocumentGetInfo(_documentRef) : NULL;
+            if (info != NULL) {
+                loadInfoString(info, "Title", PDFDocumentTitleAttribute, dict);
+                loadInfoString(info, "Author", PDFDocumentAuthorAttribute, dict);
+                loadInfoString(info, "Subject", PDFDocumentSubjectAttribute, dict);
+                loadInfoString(info, "Creator", PDFDocumentCreatorAttribute, dict);
+                loadInfoString(info, "Producer", PDFDocumentProducerAttribute, dict);
+                loadInfoKeywords(info, dict);
+                loadInfoDate(info, "CreationDate", PDFDocumentCreationDateAttribute, dict);
+                loadInfoDate(info, "ModDate", PDFDocumentModificationDateAttribute, dict);
+            }
+            _attributes = dict;
         }
-        _attributes = dict;
     }
     return [[_attributes copy] autorelease];
 }
@@ -267,42 +299,56 @@ static void loadInfoKeywords(CGPDFDictionaryRef info, NSMutableDictionary *dest)
 - (NSInteger)majorVersion
 {
     int major = 0;
-    if (_documentRef != NULL)
-        CGPDFDocumentGetVersion(_documentRef, &major, NULL);
+    @synchronized (_reader) {
+        if (_documentRef != NULL)
+            CGPDFDocumentGetVersion(_documentRef, &major, NULL);
+    }
     return major;
 }
 
 - (NSInteger)minorVersion
 {
     int minor = 0;
-    if (_documentRef != NULL)
-        CGPDFDocumentGetVersion(_documentRef, NULL, &minor);
+    @synchronized (_reader) {
+        if (_documentRef != NULL)
+            CGPDFDocumentGetVersion(_documentRef, NULL, &minor);
+    }
     return minor;
 }
 
 - (BOOL)isEncrypted
 {
-    return (_documentRef != NULL) && CGPDFDocumentIsEncrypted(_documentRef);
+    @synchronized (_reader) {
+        return (_documentRef != NULL) && CGPDFDocumentIsEncrypted(_documentRef);
+    }
 }
 
 - (BOOL)isLocked
 {
-    return (_documentRef != NULL) && !CGPDFDocumentIsUnlocked(_documentRef);
+    @synchronized (_reader) {
+        return (_documentRef != NULL) && !CGPDFDocumentIsUnlocked(_documentRef);
+    }
 }
 
 - (BOOL)unlockWithPassword:(NSString *)password
 {
     if (_documentRef == NULL)
         return NO;
-    if (CGPDFDocumentIsUnlocked(_documentRef))
-        return YES;
     const char *cPassword = (password != nil) ? [password UTF8String] : "";
-    if (CGPDFDocumentUnlockWithPassword(_documentRef, cPassword)) {
-        // The page count of a locked document may not have been readable.
-        [_pages release];
-        _pages = nil;
-        if (![self _populatePages])
-            _pages = [[NSMutableArray alloc] init];
+    BOOL unlocked;
+    @synchronized (_reader) {
+        if (CGPDFDocumentIsUnlocked(_documentRef))
+            return YES;
+        unlocked = CGPDFDocumentUnlockWithPassword(_documentRef, cPassword);
+        if (unlocked) {
+            // The page count of a locked document may not have been readable.
+            [_pages release];
+            _pages = nil;
+            if (![self _populatePages])
+                _pages = [[NSMutableArray alloc] init];
+        }
+    }
+    if (unlocked) {
         // the pages are other ones, which observers before a view's own may already ask the view about
         DarlingPDFGeometryGeneration++;
         [[NSNotificationCenter defaultCenter] postNotificationName:PDFDocumentDidUnlockNotification
@@ -314,12 +360,16 @@ static void loadInfoKeywords(CGPDFDictionaryRef info, NSMutableDictionary *dest)
 
 - (BOOL)allowsPrinting
 {
-    return (_documentRef != NULL) && CGPDFDocumentAllowsPrinting(_documentRef);
+    @synchronized (_reader) {
+        return (_documentRef != NULL) && CGPDFDocumentAllowsPrinting(_documentRef);
+    }
 }
 
 - (BOOL)allowsCopying
 {
-    return (_documentRef != NULL) && CGPDFDocumentAllowsCopying(_documentRef);
+    @synchronized (_reader) {
+        return (_documentRef != NULL) && CGPDFDocumentAllowsCopying(_documentRef);
+    }
 }
 
 // Observed on macOS 26.7.3: an NSIndexSet, the same on each call. Stub: Darling reads no bookmarks, so it is empty.
@@ -341,27 +391,30 @@ static void loadInfoKeywords(CGPDFDictionaryRef info, NSMutableDictionary *dest)
     return [PDFPage class];
 }
 
+// Locked: two threads that ask for one page get the same object.
 - (PDFPage *)pageAtIndex:(NSUInteger)index
 {
-    if (_pages == nil || index >= [_pages count])
-        return nil;
-    id entry = [_pages objectAtIndex:index];
-    if (entry != [NSNull null])
-        return entry;
-    CGPDFPageRef cgPage = (_documentRef != NULL) ? CGPDFDocumentGetPage(_documentRef, index + 1) : NULL;
-    PDFPage *page = nil;
-    if (cgPage != NULL)
-        page = [[[self pageClass] alloc] _initWithCGPDFPage:cgPage document:self];
-    else if ([self isLocked]) {
-        // A locked document still has its pages, with nothing to read in them.
-        page = [[[self pageClass] alloc] init];
-        [page _setDocument:self];
+    @synchronized (_reader) {
+        if (_pages == nil || index >= [_pages count])
+            return nil;
+        id entry = [_pages objectAtIndex:index];
+        if (entry != [NSNull null])
+            return [[entry retain] autorelease];
+        CGPDFPageRef cgPage = (_documentRef != NULL) ? CGPDFDocumentGetPage(_documentRef, index + 1) : NULL;
+        PDFPage *page = nil;
+        if (cgPage != NULL)
+            page = [[[self pageClass] alloc] _initWithCGPDFPage:cgPage document:self];
+        else if ([self isLocked]) {
+            // A locked document still has its pages, with nothing to read in them.
+            page = [[[self pageClass] alloc] init];
+            [page _setDocument:self];
+        }
+        if (page == nil)
+            return nil;
+        [page _setPageIndex:index];
+        [_pages replaceObjectAtIndex:index withObject:page];
+        return [page autorelease];
     }
-    if (page == nil)
-        return nil;
-    [_pages replaceObjectAtIndex:index withObject:page];
-    [page release];
-    return page;
 }
 
 - (NSUInteger)indexForPage:(PDFPage *)page

@@ -21,7 +21,7 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <PDFKit/PDFKitExport.h>
 
-@class PDFDocument, PDFPageText;
+@class PDFDocument, PDFDocumentReader;
 
 typedef NS_ENUM(NSInteger, PDFDisplayBox) {
     kPDFDisplayBoxMediaBox = 0,
@@ -55,7 +55,8 @@ NS_ASSUME_NONNULL_BEGIN
     CGPDFPageRef _Nullable _pageRef;
     PDFDocument * _Nullable _document; // weak reference, see PDFPage.m
     NSInteger _rotation;
-    PDFPageText * _Nullable _pageText;
+    PDFDocumentReader * _Nullable _reader;
+    NSUInteger _pageIndex;
 }
 
 - (instancetype)init;

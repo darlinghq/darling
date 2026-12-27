@@ -17,9 +17,28 @@
 
 #import <PDFKit/PDFPage.h>
 
-@class PDFDocument;
+@class PDFDocument, PDFPageText;
+
+// One for each CGPDFDocument, kept by the PDFDocument and its pages. Onyx2D fills its tables while it
+// reads, so every read through CoreGraphics is inside @synchronized of this object.
+@interface PDFDocumentReader : NSObject
+{
+@public
+    CGPDFDocumentRef _documentRef;
+    NSCache *_pageTexts; // by page index; read again when evicted
+}
+- (instancetype)initWithDocumentRef:(nullable CGPDFDocumentRef)documentRef;
+@end
+
+@interface PDFDocument (PDFKitInternal)
+- (PDFDocumentReader *)_reader;
+@end
 
 @interface PDFPage (PDFKitInternal)
 - (nullable instancetype)_initWithCGPDFPage:(CGPDFPageRef)pageRef document:(nullable PDFDocument *)document;
 - (void)_setDocument:(nullable PDFDocument *)document;
+// The place of the page in its document, NSNotFound without one.
+- (NSUInteger)_pageIndex;
+- (void)_setPageIndex:(NSUInteger)index;
+- (nullable PDFPageText *)_pageText;
 @end

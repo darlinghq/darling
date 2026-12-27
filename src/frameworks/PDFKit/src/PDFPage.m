@@ -90,6 +90,7 @@ static CGPDFBox displayBoxToCGBox(PDFDisplayBox box, NSString *method)
 {
     if ((self = [super init])) {
         _rotation = 0;
+        _pageIndex = NSNotFound;
     }
     return self;
 }
@@ -103,6 +104,7 @@ static CGPDFBox displayBoxToCGBox(PDFDisplayBox box, NSString *method)
     if ((self = [self init])) {
         _rotation = normalizeRotation(CGPDFPageGetRotationAngle(pageRef));
         _pageRef = CGPDFPageRetain(pageRef);
+        _reader = [[document _reader] retain];
         objc_storeWeak(&_document, document);
     }
     return self;
@@ -116,11 +118,11 @@ static CGPDFBox displayBoxToCGBox(PDFDisplayBox box, NSString *method)
 - (void)dealloc
 {
     objc_storeWeak(&_document, nil);
-    [_pageText release];
     if (_pageRef != NULL) {
         CGPDFPageRelease(_pageRef);
         _pageRef = NULL;
     }
+    [_reader release]; // after the page: it keeps the CGPDFDocument
     [super dealloc];
 }
 
@@ -134,6 +136,16 @@ static CGPDFBox displayBoxToCGBox(PDFDisplayBox box, NSString *method)
     return objc_loadWeak(&_document);
 }
 
+- (NSUInteger)_pageIndex
+{
+    return _pageIndex;
+}
+
+- (void)_setPageIndex:(NSUInteger)index
+{
+    _pageIndex = index;
+}
+
 // The content of a locked document cannot be read: Onyx2D does not decrypt.
 - (BOOL)_isUnreadable
 {
@@ -145,15 +157,19 @@ static CGPDFBox displayBoxToCGBox(PDFDisplayBox box, NSString *method)
     return _pageRef == NULL || locked;
 }
 
-// Read on first use and kept. nil for a page without content that can be read.
+// Read on first use. nil for a page without content that can be read.
 - (PDFPageText *)_pageText
 {
     if ([self _isUnreadable])
         return nil;
-    @synchronized (self) {
-        if (_pageText == nil)
-            _pageText = [[PDFPageText alloc] initWithPage:_pageRef];
-        return _pageText;
+    @synchronized (_reader) {
+        NSNumber *key = [NSNumber numberWithUnsignedInteger:_pageIndex];
+        PDFPageText *text = [_reader->_pageTexts objectForKey:key];
+        if (text == nil) {
+            text = [[[PDFPageText alloc] initWithPage:_pageRef] autorelease];
+            [_reader->_pageTexts setObject:text forKey:key];
+        }
+        return text;
     }
 }
 
@@ -188,7 +204,10 @@ static CGPDFBox displayBoxToCGBox(PDFDisplayBox box, NSString *method)
     if (idx != NSNotFound)
         return [NSString stringWithFormat:@"%lu", (unsigned long)(idx + 1)];
     if (_pageRef != NULL) {
-        size_t pageNumber = CGPDFPageGetPageNumber(_pageRef);
+        size_t pageNumber;
+        @synchronized (_reader) {
+            pageNumber = CGPDFPageGetPageNumber(_pageRef);
+        }
         if (pageNumber > 0)
             return [NSString stringWithFormat:@"%zu", pageNumber];
     }
@@ -212,10 +231,12 @@ static CGPDFBox displayBoxToCGBox(PDFDisplayBox box, NSString *method)
     if ([self _isUnreadable])
         return defaultPageBounds;
 
-    CGRect rect = CGPDFPageGetBoxRect(_pageRef, cgBox);
-    if (CGRectIsEmpty(rect) && cgBox != kCGPDFMediaBox)
-        rect = CGPDFPageGetBoxRect(_pageRef, kCGPDFMediaBox);
-    return rect;
+    @synchronized (_reader) {
+        CGRect rect = CGPDFPageGetBoxRect(_pageRef, cgBox);
+        if (CGRectIsEmpty(rect) && cgBox != kCGPDFMediaBox)
+            rect = CGPDFPageGetBoxRect(_pageRef, kCGPDFMediaBox);
+        return rect;
+    }
 }
 
 - (void)drawWithBox:(PDFDisplayBox)box toContext:(CGContextRef)context
@@ -224,27 +245,29 @@ static CGPDFBox displayBoxToCGBox(PDFDisplayBox box, NSString *method)
     if (context == NULL || [self _isUnreadable])
         return;
 
-    CGRect boxRect = CGPDFPageGetBoxRect(_pageRef, cgBox);
-    if (CGRectIsEmpty(boxRect) && cgBox != kCGPDFMediaBox) {
-        cgBox = kCGPDFMediaBox;
-        boxRect = CGPDFPageGetBoxRect(_pageRef, cgBox);
+    @synchronized (_reader) {
+        CGRect boxRect = CGPDFPageGetBoxRect(_pageRef, cgBox);
+        if (CGRectIsEmpty(boxRect) && cgBox != kCGPDFMediaBox) {
+            cgBox = kCGPDFMediaBox;
+            boxRect = CGPDFPageGetBoxRect(_pageRef, cgBox);
+        }
+        if (CGRectIsEmpty(boxRect))
+            return;
+
+        NSInteger turns = (_rotation / 90) % 4;
+        CGRect targetRect = (turns % 2)
+            ? CGRectMake(0, 0, boxRect.size.height, boxRect.size.width)
+            : CGRectMake(0, 0, boxRect.size.width, boxRect.size.height);
+        int pageMod = CGPDFPageGetRotationAngle(_pageRef) % 360;
+        int delta = (int)((_rotation - pageMod + 720) % 360);
+
+        CGContextSaveGState(context);
+        CGContextClipToRect(context, targetRect);
+        CGAffineTransform transform = CGPDFPageGetDrawingTransform(_pageRef, cgBox, targetRect, delta, true);
+        CGContextConcatCTM(context, transform);
+        CGContextDrawPDFPage(context, _pageRef);
+        CGContextRestoreGState(context);
     }
-    if (CGRectIsEmpty(boxRect))
-        return;
-
-    NSInteger turns = (_rotation / 90) % 4;
-    CGRect targetRect = (turns % 2)
-        ? CGRectMake(0, 0, boxRect.size.height, boxRect.size.width)
-        : CGRectMake(0, 0, boxRect.size.width, boxRect.size.height);
-    int pageMod = CGPDFPageGetRotationAngle(_pageRef) % 360;
-    int delta = (int)((_rotation - pageMod + 720) % 360);
-
-    CGContextSaveGState(context);
-    CGContextClipToRect(context, targetRect);
-    CGAffineTransform transform = CGPDFPageGetDrawingTransform(_pageRef, cgBox, targetRect, delta, true);
-    CGContextConcatCTM(context, transform);
-    CGContextDrawPDFPage(context, _pageRef);
-    CGContextRestoreGState(context);
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
