@@ -56,7 +56,22 @@ VCARD_EXPORT @interface CNVCardPropertyItem : NSObject @end
 VCARD_EXPORT @interface CNVCardRangeFinder : NSObject @end
 VCARD_EXPORT @interface CNVCardReading : NSObject @end
 VCARD_EXPORT @interface CNVCardReadingOptions : NSObject @end
+VCARD_EXPORT @interface CNVCardSelectorMap : NSObject @end
+VCARD_EXPORT @interface CNVCardSerializationStorage : NSObject @end
+VCARD_EXPORT @interface CNVCardStringStorage : NSObject @end
+VCARD_EXPORT @interface CNVCardTesting : NSObject @end
+VCARD_EXPORT @interface CNVCardURLParser : NSObject @end
+VCARD_EXPORT @interface CNVCardUnknownPropertyDescription : NSObject @end
+VCARD_EXPORT @interface CNVCardUserDefaults : NSObject @end
+VCARD_EXPORT @interface CNVCardValueEncoder : NSObject @end
+VCARD_EXPORT @interface CNVCardWriting : NSObject @end
 VCARD_EXPORT @interface CNVCardWritingOptions : NSObject @end
+VCARD_EXPORT @interface CNVCardXABPHOTOParser : NSObject @end
+VCARD_EXPORT @interface CNVCardXACTIVITYALERTParser : NSObject @end
+VCARD_EXPORT @interface CNVCardXSOCIALPROFILEParser : NSObject @end
+VCARD_EXPORT @interface _CNVCardParsedResultBuilderBlockFactory : NSObject @end
+VCARD_EXPORT @interface _CNVCardParsingConcurrentStrategy : NSObject @end
+VCARD_EXPORT @interface _CNVCardParsingSerialStrategy : NSObject @end
 VCARD_EXPORT @interface CNVCardActivityAlertLineGenerator : CNVCardLineGenerator @end
 VCARD_EXPORT @interface CNVCardAlternateDateComponentsLineGenerator : CNVCardLineGenerator @end
 VCARD_EXPORT @interface CNVCardDateComponentsFormatter : NSFormatter @end
@@ -71,5 +86,8 @@ VCARD_EXPORT @interface CNVCardMutableImage : CNVCardImage @end
 VCARD_EXPORT @interface CNVCardMutableNameComponents : CNVCardNameComponents @end
 VCARD_EXPORT @interface CNVCardOptions : CNVCardWritingOptions @end
 VCARD_EXPORT @interface CNVCardPhoneLineGenerator : CNVCardLineGenerator @end
+VCARD_EXPORT @interface CNVCardSocialProfileLineGenerator : CNVCardLineGenerator @end
+VCARD_EXPORT @interface CNVCardStreetAddressLineGenerator : CNVCardLineGenerator @end
+VCARD_EXPORT @interface CNVCardVersionPlaceholderLine : CNVCardLine @end
 
 #endif
