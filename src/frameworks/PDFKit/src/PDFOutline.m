@@ -60,10 +60,13 @@
     return [_children count];
 }
 
-// GUESS: nil past the last child. Autoreleased, so that a child can be removed and used on.
+// Raises past the last child, as documented. Autoreleased, so that a child can be removed and used on.
 - (PDFOutline *)childAtIndex:(NSUInteger)index
 {
-    return index < [_children count] ? [[[_children objectAtIndex: index] retain] autorelease] : nil;
+    if (index >= [_children count])
+        [NSException raise: NSRangeException format: @"child index %lu out of range %lu",
+            (unsigned long)index, (unsigned long)[_children count]];
+    return [[[_children objectAtIndex: index] retain] autorelease];
 }
 
 // GUESS: 0 for the root.
@@ -118,9 +121,12 @@
     _label = copy;
 }
 
+// Documented: YES for the root of a document, NO without children. The set value is kept.
 - (BOOL)isOpen
 {
-    return _isOpen;
+    if (objc_loadWeak(&_document) != nil)
+        return YES;
+    return _isOpen && [_children count] > 0;
 }
 
 - (void)setIsOpen:(BOOL)isOpen
