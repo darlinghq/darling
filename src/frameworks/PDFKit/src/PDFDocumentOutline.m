@@ -40,9 +40,11 @@ static const NSUInteger maximumItems = 100000;
 
 static char outlineRootKey;
 
+// Not copied: many entries may share one long string. The document outlives its reader.
 static NSData *stringBytes(CGPDFStringRef string)
 {
-    return [NSData dataWithBytes: CGPDFStringGetBytePtr(string) length: CGPDFStringGetLength(string)];
+    return [NSData dataWithBytesNoCopy: (void *)CGPDFStringGetBytePtr(string)
+        length: CGPDFStringGetLength(string) freeWhenDone: NO];
 }
 
 // Marks a dictionary or array as seen; NO if it already was.
@@ -184,7 +186,9 @@ static BOOL visit(CFMutableSetRef seen, const void *object)
                 for (size_t i = 0; i + 1 < count && [_names count] < maximumItems; i += 2) {
                     CGPDFStringRef key;
                     CGPDFObjectRef value;
-                    if (CGPDFArrayGetString(array, i, &key) && CGPDFArrayGetObject(array, i + 1, &value) && value)
+                    // a repeated name is not stored again: the dictionary may copy its key
+                    if (CGPDFArrayGetString(array, i, &key) && CGPDFArrayGetObject(array, i + 1, &value) && value
+                            && ![_names objectForKey: stringBytes(key)])
                         [_names setObject: [NSValue valueWithPointer: value] forKey: stringBytes(key)];
                 }
             }
