@@ -54,6 +54,13 @@ darling_guest_test(qd_picture_bitmap_copy ARCHS i386 LIBRARIES Carbon)
 # HIToolbox: the last selected window stays active whenever the window system reports the focus
 darling_guest_test(carbon_select_window_focus DISPLAY LIBRARIES Carbon)
 
+# These check which of their windows is active, which a window that another test opens on the same display takes away.
+foreach (test IN ITEMS classic_activate_events_i386 carbon_select_window_focus_x86_64 carbon_select_window_focus_i386)
+	if (TEST ${test})
+		set_tests_properties(${test} PROPERTIES RUN_SERIAL TRUE)
+	endif()
+endforeach()
+
 # HIToolbox: a window that comes in front on the classic screen has its own background
 darling_guest_test(classic_screen_dialog DISPLAY ARCHS i386 LIBRARIES Carbon)
 if (TARGET classic_screen_dialog_i386)
@@ -322,6 +329,20 @@ foreach (arch IN ITEMS x86_64 i386 arm64)
 	add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/launchd_registration_idle_exit.c)
 	add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 	set_tests_properties(${target} PROPERTIES TIMEOUT 90)
+endforeach()
+
+# mldr: no process outlives its darlingserver (kills the server of a private prefix without a PID namespace)
+list(GET DARLING_TEST_RUNNER 0 darling_launcher)
+foreach (arch IN ITEMS x86_64 i386 arm64)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+		continue()
+	endif()
+	set(target mldr_server_death_${arch})
+	add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/mldr_server_death.c)
+	# /bin/bash: "bash" alone would name the guest's bash target
+	add_test(NAME ${target} COMMAND /bin/bash ${CMAKE_CURRENT_SOURCE_DIR}/../mldr-server-death-host.sh
+		${darling_launcher} $<TARGET_FILE:${target}>)
+	set_tests_properties(${target} PROPERTIES TIMEOUT 600)
 endforeach()
 
 # OpenGL
@@ -2595,3 +2616,5 @@ if ("x86_64" IN_LIST DARLING_ARCHS)
 		$<TARGET_FILE:cg_event_post_window_system_x86_64>)
 	set_tests_properties(cg_event_post_window_system_x86_64 PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 endif()
+# vchroot: a rename onto a name that another process is replacing
+darling_guest_test(rename_replaced_target)
