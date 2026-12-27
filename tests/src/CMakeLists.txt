@@ -54,6 +54,13 @@ darling_guest_test(qd_picture_bitmap_copy ARCHS i386 LIBRARIES Carbon)
 # HIToolbox: the last selected window stays active whenever the window system reports the focus
 darling_guest_test(carbon_select_window_focus DISPLAY LIBRARIES Carbon)
 
+# These check which of their windows is active, which a window that another test opens on the same display takes away.
+foreach (test IN ITEMS classic_activate_events_i386 carbon_select_window_focus_x86_64 carbon_select_window_focus_i386)
+	if (TEST ${test})
+		set_tests_properties(${test} PROPERTIES RUN_SERIAL TRUE)
+	endif()
+endforeach()
+
 # HIToolbox: a window that comes in front on the classic screen has its own background
 darling_guest_test(classic_screen_dialog DISPLAY ARCHS i386 LIBRARIES Carbon)
 if (TARGET classic_screen_dialog_i386)
