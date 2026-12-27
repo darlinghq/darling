@@ -217,8 +217,7 @@ foreach (entry IN ITEMS
 	endif()
 	# An X11 test is skipped on Wayland, where a program cannot restack its windows.
 	if (options MATCHES X11)
-		set(runner sh -c "[ -n \"$DISPLAY\" ] && [ \"$DARLING_APPKIT_BACKEND\" != wayland ] || exit 77; exec \"$@\"" sh
-			${DARLING_TEST_RUNNER})
+		set(runner sh ${CMAKE_CURRENT_SOURCE_DIR}/with-x11.sh ${DARLING_TEST_RUNNER})
 	endif()
 	set(archs x86_64 i386)
 	# The exception test knows 64-bit thread states only, so it is built for x86_64 alone.
