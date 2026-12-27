@@ -15,6 +15,7 @@ add_framework(NewsCore
 	SOURCES
 		src/NewsCoreClasses.m
 		src/NewsCoreConstants.m
+		src/NewsCoreFunctions.m
 
 	DEPENDENCIES
 		system
