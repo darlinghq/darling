@@ -34,6 +34,25 @@ static const char *const kTail = "/MailCore.framework/Versions/A/MailCore";
 static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 / 1.0.0 */
 
 static const char *const kExpectedSyms[] = {
+	"_DefaultsKeyUserOptedIntoAttachmentSending", "_ECMessageHeaderKeyReceivedSpf", "_MCAccountBecameReachableNotification", "_MCAccountTypeEWS",
+	"_MCAccountTypeIMAP", "_MCAccountTypePOP", "_MCAccountTypeSMTP", "_MCArchiveNameMailDropImages", "_MCAttachmentDidFinishReadingNotification",
+	"_MCCIDURLProtocolScheme", "_MCCompositeImageNSCompositeOperationKey", "_MCCompositeImageNSImageKey", "_MCCompositeImageNSRectKey",
+	"_MCContactsManagerDidChangeContactsNotification", "_MCConversationAlgorithmTracerIdentifier", "_MCDefaultsKeyAutoSelectFont",
+	"_MCDefaultsKeyColorQuotedText", "_MCDefaultsKeyCustomHeaders", "_MCDefaultsKeyHeaderDetail", "_MCDefaultsKeyLogBodyHash",
+	"_MCDefaultsKeyQuotingColorList", "_MCDirectoryNameSavedAttachments", "_MCDisplayNameDidChangeNotification", "_MCErrorKeyExpirationDate",
+	"_MCErrorKeySMIMESignerStatus", "_MCErrorKeySMIMETrustEvaluation", "_MCErrorKeyServerResponse", "_MCExchangeMessageTracerIdentifier",
+	"_MCFileWrapperKeyArchiveData", "_MCFileWrapperKeyArchiveType", "_MCFileWrapperKeyChildren", "_MCFileWrapperKeyData", "_MCFileWrapperKeyDestination",
+	"_MCFileWrapperKeyFileAttributes", "_MCFileWrapperKeyIcon", "_MCFileWrapperKeyName", "_MCFileWrapperKeyPartNumber", "_MCFileWrapperKeyPlaceholder",
+	"_MCFileWrapperKeyPrivateData", "_MCFileWrapperKeyRemoteURL", "_MCFileWrapperKeyRemotelyAccessed", "_MCFileWrapperKeyType",
+	"_MCFlagKeyColorWasSetManually", "_MCFlagKeyDeleted", "_MCFlagKeyDraft", "_MCFlagKeyEncrypted", "_MCFlagKeyEncryptedByExtension",
+	"_MCFlagKeyFlagChangeReason", "_MCFlagKeyFlagColor", "_MCFlagKeyFlagged", "_MCFlagKeyFontSizeDelta", "_MCFlagKeyForwarded",
+	"_MCFlagKeyHighlightTextInTOC", "_MCFlagKeyIsJunk", "_MCFlagKeyIsNotJunk", "_MCFlagKeyIsPartial", "_MCFlagKeyJunkMailLevel",
+	"_MCFlagKeyJunkMailLevelRecorded", "_MCFlagKeyMailDropPlaceholderMessage", "_MCFlagKeyMessageColor", "_MCFlagKeyMessageColorHasBeenEvaluated",
+	"_MCFlagKeyMessageHasBeenViewed", "_MCFlagKeyMessageViewedDate", "_MCFlagKeyNumberOfAttachments", "_MCFlagKeyParentalControlState",
+	"_MCFlagKeyPartsHaveBeenCached", "_MCFlagKeyPriorityLevel", "_MCFlagKeyRead", "_MCFlagKeyRedirected", "_MCFlagKeyReplied", "_MCFlagKeySigned",
+	"_MCFlagKeySignedByExtension", "_MCFlagKeyTouchedByCleanup", "_MCFlagKeyWasActedOnByExtension", "_MCFullScreenComposeFinishedIdentifier",
+	"_MCHeaderDictionaryKeyLabel", "_MCHeaderDictionaryKeyOrderedKeys", "_MCHeaderDictionaryKeyValueList", "_MCHeaderDictionaryKeyValueString",
+	"_MCHeaderKeyComments", "_MCHeaderKeyFlag", "_MCHeaderKeyKeywords", "_MCHeaderKeyResentBcc", "_MCHeaderKeyResentSender", "_MCHeaderKeySender",
 	"_OBJC_CLASS_$_MCActivity", "_OBJC_CLASS_$_MCActivityAggregate", "_OBJC_CLASS_$_MCActivityAggregator", "_OBJC_CLASS_$_MCActivityMonitor",
 	"_OBJC_CLASS_$_MCActivityUpdater", "_OBJC_CLASS_$_MCAddressManager", "_OBJC_CLASS_$_MCAggregablePowerLog", "_OBJC_CLASS_$_MCAggregateActivity",
 	"_OBJC_CLASS_$_MCAppleScriptAttachment", "_OBJC_CLASS_$_MCArchiveFileWrapper", "_OBJC_CLASS_$_MCAttachment",
@@ -104,7 +123,43 @@ static const char *const kExpectedSyms[] = {
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
-	
+	{"DefaultsKeyUserOptedIntoAttachmentSending", "UserOptedIntoAttachmentSending"}, {"ECMessageHeaderKeyReceivedSpf", "received-spf"},
+	{"MCAccountBecameReachableNotification", "AccountBecameReachableNotification"}, {"MCAccountTypeEWS", "Exchange"}, {"MCAccountTypeIMAP", "IMAP"},
+	{"MCAccountTypePOP", "POP"}, {"MCAccountTypeSMTP", "SMTP"}, {"MCArchiveNameMailDropImages", "Images.zip"},
+	{"MCAttachmentDidFinishReadingNotification", "MessageAttachmentDidFinishReading"}, {"MCCIDURLProtocolScheme", "cid"},
+	{"MCCompositeImageNSCompositeOperationKey", "CompositeImageNSCompositeOperation"}, {"MCCompositeImageNSImageKey", "CompositeImageNSImage"},
+	{"MCCompositeImageNSRectKey", "CompositeImageNSRect"},
+	{"MCContactsManagerDidChangeContactsNotification", "MCContactsManagerDidChangeContactsNotification"},
+	{"MCConversationAlgorithmTracerIdentifier", "com.apple.mail.threads"}, {"MCDefaultsKeyAutoSelectFont", "AutoSelectFont"},
+	{"MCDefaultsKeyColorQuotedText", "ColorQuoterColorIncoming"}, {"MCDefaultsKeyCustomHeaders", "CustomHeaders"},
+	{"MCDefaultsKeyHeaderDetail", "HeaderDetail"}, {"MCDefaultsKeyLogBodyHash", "LogBodyHash"}, {"MCDefaultsKeyQuotingColorList", "ColorQuoterColorList"},
+	{"MCDirectoryNameSavedAttachments", "com.apple.mail.SavedAttachment"}, {"MCDisplayNameDidChangeNotification", "MCDisplayNameDidChangeNotification"},
+	{"MCErrorKeyExpirationDate", "ExpirationDate"}, {"MCErrorKeySMIMESignerStatus", "SMIMESignerStatus"},
+	{"MCErrorKeySMIMETrustEvaluation", "SMIMETrustEvaluation"}, {"MCErrorKeyServerResponse", "ServerResponse"},
+	{"MCExchangeMessageTracerIdentifier", "com.apple.exchange.mail"}, {"MCFileWrapperKeyArchiveData", "archiveData"},
+	{"MCFileWrapperKeyArchiveType", "archiveType"}, {"MCFileWrapperKeyChildren", "children"}, {"MCFileWrapperKeyData", "data"},
+	{"MCFileWrapperKeyDestination", "dest"}, {"MCFileWrapperKeyFileAttributes", "attrs"}, {"MCFileWrapperKeyIcon", "icon"},
+	{"MCFileWrapperKeyName", "name"}, {"MCFileWrapperKeyPartNumber", "partNumber"}, {"MCFileWrapperKeyPlaceholder", "placeholder"},
+	{"MCFileWrapperKeyPrivateData", "fileWrapper"}, {"MCFileWrapperKeyRemoteURL", "remote url"}, {"MCFileWrapperKeyRemotelyAccessed", "remotely accessed"},
+	{"MCFileWrapperKeyType", "type"}, {"MCFlagKeyColorWasSetManually", "MessageColorWasSetManually"}, {"MCFlagKeyDeleted", "MessageIsDeleted"},
+	{"MCFlagKeyDraft", "MessageIsDraft"}, {"MCFlagKeyEncrypted", "MessageIsEncrypted"}, {"MCFlagKeyEncryptedByExtension", "MessageEncryptedByExtension"},
+	{"MCFlagKeyFlagChangeReason", "MessageFlagChangeReason"}, {"MCFlagKeyFlagColor", "MessageFlagColor"}, {"MCFlagKeyFlagged", "MessageIsFlagged"},
+	{"MCFlagKeyFontSizeDelta", "MessageFontSizeDelta"}, {"MCFlagKeyForwarded", "MessageWasForwarded"},
+	{"MCFlagKeyHighlightTextInTOC", "MessageHighlightTextInTOC"}, {"MCFlagKeyIsJunk", "MessageIsJunk"}, {"MCFlagKeyIsNotJunk", "MessageIsNotJunk"},
+	{"MCFlagKeyIsPartial", "MessageIsPartial"}, {"MCFlagKeyJunkMailLevel", "MessageJunkMailLevel"},
+	{"MCFlagKeyJunkMailLevelRecorded", "MessageJunkMailLevelRecorded"}, {"MCFlagKeyMailDropPlaceholderMessage", "MessageMailDropPlaceholderMessage"},
+	{"MCFlagKeyMessageColor", "MessageColor"}, {"MCFlagKeyMessageColorHasBeenEvaluated", "MessageColorHasBeenEvaluated"},
+	{"MCFlagKeyMessageHasBeenViewed", "MessageHasBeenViewed"}, {"MCFlagKeyMessageViewedDate", "MessageViewedDate"},
+	{"MCFlagKeyNumberOfAttachments", "MessageNumberOfAttachments"}, {"MCFlagKeyParentalControlState", "MessageParentalControlState"},
+	{"MCFlagKeyPartsHaveBeenCached", "MessagePartsHaveBeenCached"}, {"MCFlagKeyPriorityLevel", "MessagePriorityLevel"}, {"MCFlagKeyRead", "MessageIsRead"},
+	{"MCFlagKeyRedirected", "MessageWasRedirected"}, {"MCFlagKeyReplied", "MessageWasRepliedTo"}, {"MCFlagKeySigned", "MessageIsSigned"},
+	{"MCFlagKeySignedByExtension", "MessageSignedByExtension"}, {"MCFlagKeyTouchedByCleanup", "MessageIsTouchedByCleanup"},
+	{"MCFlagKeyWasActedOnByExtension", "MessageWasActedOnByExtension"},
+	{"MCFullScreenComposeFinishedIdentifier", "com.apple.mail.fullScreenComposeFinished"}, {"MCHeaderDictionaryKeyLabel", "label"},
+	{"MCHeaderDictionaryKeyOrderedKeys", "ordered keys"}, {"MCHeaderDictionaryKeyValueList", "value list"},
+	{"MCHeaderDictionaryKeyValueString", "value string"}, {"MCHeaderKeyComments", "comments"}, {"MCHeaderKeyFlag", "Flag"},
+	{"MCHeaderKeyKeywords", "keywords"}, {"MCHeaderKeyResentBcc", "resent-bcc"}, {"MCHeaderKeyResentSender", "resent-sender"},
+	{"MCHeaderKeySender", "sender"},
 };
 
 enum {
@@ -445,10 +500,12 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
-		for (int i = 0; i < kClassCount; ++i) {
-			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) { fprintf(stderr, "FAIL class table\n"); ++f; continue; }
-			f += check_class(h, hdr, kExpectedSyms[i] + 14);
+		int classes = 0;
+		for (int i = 0; i < kExpectedCount; ++i) {
+			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;
+			f += check_class(h, hdr, kExpectedSyms[i] + 14); ++classes;
 		}
+		if (classes != kClassCount) { fprintf(stderr, "FAIL class table\n"); ++f; }
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL mailcore_test: %d\n", f); return 1; }
 		printf("PASS: mailcore_test\n");
