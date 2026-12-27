@@ -32,6 +32,10 @@ func dispatch(on queue: DispatchQueue, _ block: @escaping () -> ()) {
 	}
 }
 
+private func logDisposed() {
+	NSLog("TeaFoundation: the object to dispose on is gone, so the promise never settles")
+}
+
 public final class Promise<A> {
 	private let lock = NSLock()
 	private var result: Swift.Result<A, Error>?
@@ -106,7 +110,7 @@ public final class Promise<A> {
 	public func then<B, C: AnyObject>(on queue: DispatchQueue = .main, disposeOn object: C,
 	                                  closure: @escaping (A, C) throws -> Promise<B>) -> Promise<B> {
 		chain(on: queue) { [weak object] result, promise in
-			guard let object = object else { return }
+			guard let object = object else { return logDisposed() }
 			promise.follow(try closure(result.get(), object))
 		}
 	}
@@ -115,7 +119,7 @@ public final class Promise<A> {
 	public func then<B, C: AnyObject>(on queue: DispatchQueue = .main, disposeOn object: C,
 	                                  closure: @escaping (A, C) throws -> B) -> Promise<B> {
 		chain(on: queue) { [weak object] result, promise in
-			guard let object = object else { return }
+			guard let object = object else { return logDisposed() }
 			promise.settle(.success(try closure(result.get(), object)))
 		}
 	}

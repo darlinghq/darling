@@ -58,7 +58,11 @@ public struct EventTriggerBehavior: OptionSet {
 public class EventManager<Event: Hashable> {
 	init() {}
 
-	public func trigger(on event: Event, behavior: EventTriggerBehavior, block: @escaping () -> ()) {}
+	public func trigger(on event: Event, behavior: EventTriggerBehavior, block: @escaping () -> ()) {
+		logStub("trigger(on:behavior:block:)", in: Self.self)
+	}
 
-	public func trigger(on events: Set<Event>, behavior: EventTriggerBehavior, block: @escaping () -> ()) {}
+	public func trigger(on events: Set<Event>, behavior: EventTriggerBehavior, block: @escaping () -> ()) {
+		logStub("trigger(on:behavior:block:)", in: Self.self)
+	}
 }

@@ -13,6 +13,19 @@ public protocol AssemblyType {
 // GUESS: no requirement or refinement of this protocol is among the imported names.
 public protocol BundleAssemblyType {}
 
+private let logLock = NSLock()
+private var logged: Set<String> = []
+
+/// In the wording of the Objective-C stub classes, once for each name.
+func logStub(_ name: String, in type: Any.Type) {
+	let line = "Stub called: \(name) in \(String(reflecting: type))"
+	logLock.lock()
+	defer { logLock.unlock() }
+	if logged.insert(line).inserted {
+		NSLog("%@", line)
+	}
+}
+
 /// The registrations of this framework. Applications also use the class to find its bundle.
 public final class FrameworkAssembly: AssemblyType, BundleAssemblyType {
 	public func load(in container: ProxyContainer) {
@@ -35,6 +48,7 @@ public final class BridgedAssembly: AssemblyType {
 	}
 
 	public func load(in container: ProxyContainer) {
+		logStub("load(in:)", in: BridgedAssembly.self)
 	}
 }
 
@@ -43,6 +57,7 @@ public final class BridgedBundleAssembly: BundleAssemblyType {
 
 	public init(_ assembly: TFBundleAssembly) {
 		self.assembly = assembly
+		logStub("init(_:)", in: BridgedBundleAssembly.self)
 	}
 }
 

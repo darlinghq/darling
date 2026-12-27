@@ -174,6 +174,7 @@ public final class PromiseDeduper<Key: Hashable, Value> {
 		if let promise = pending[key] {
 			return promise
 		}
+		// Under the lock, so that no second block runs for the key; the block must not wait for another thread.
 		let promise = createBlock()
 		pending[key] = promise
 		// A settled promise calls back at once, which removes the key again.

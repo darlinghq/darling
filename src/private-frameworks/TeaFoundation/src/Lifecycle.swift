@@ -16,6 +16,9 @@ public struct SceneConnectionOptions {
 	init() {}
 }
 
+// GUESS: the managers and the scene phase manager hold monitors and observers strongly, so one that never disposes
+// its Disposable is never freed.
+
 // GUESS: the three requirements are those whose method descriptors applications import.
 public protocol ApplicationStateMonitor: AnyObject {
 	func applicationDidFinishLaunching(withOptions: [ApplicationStateLaunchOptionKey: Any]?)
