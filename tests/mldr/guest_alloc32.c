@@ -91,15 +91,41 @@ static void test_quirk_placement_below_2g(void)
 {
 	struct emu_guest_space32 sp;
 	emu_guest32_init(&sp, 0x80000000ULL - 4 * unit, 0x80000000ULL + 4 * unit);
-	long high = emu_guest32_mmap(&sp, 0, U, PROT_RW, ANON, -1, 0);
-	check(high == (long)(0x80000000ULL - unit), "a mapping is placed below 2 GiB while there is room");
+	long low = emu_guest32_mmap(&sp, 0, U, PROT_RW, ANON, -1, 0);
+	check(low == (long)sp.window_lo, "a mapping is placed from the bottom, below 2 GiB");
+	long across = emu_guest32_mmap(&sp, 0, 6 * U, PROT_RW, ANON, -1, 0);
+	check(across == (long)(sp.window_hi - 6 * unit), "a request that only fits across 2 GiB is placed, not refused");
+	emu_guest32_munmap(&sp, (uint32_t)across, 6 * U);
 	long rest = emu_guest32_mmap(&sp, 0, 3 * U, PROT_RW, ANON, -1, 0);
-	check(rest == (long)sp.window_lo, "all the room below 2 GiB is used");
+	check(rest == low + (long)unit, "all the room below 2 GiB is used");
 	long above = emu_guest32_mmap(&sp, 0, U, PROT_RW, ANON, -1, 0);
-	check(above == (long)(sp.window_hi - unit), "and then the window above");
+	check(above == (long)(sp.window_hi - unit), "and then the window above, when the part below is full");
 	emu_guest32_munmap(&sp, (uint32_t)rest, 3 * U);
-	emu_guest32_munmap(&sp, (uint32_t)high, U);
+	emu_guest32_munmap(&sp, (uint32_t)low, U);
 	emu_guest32_munmap(&sp, (uint32_t)above, U);
+}
+
+// How much the default window gives: in pieces of 64 MiB until it is full, and in one large piece after a small one.
+static void test_capacity(void)
+{
+	struct emu_guest_space32 sp;
+	emu_guest32_init(&sp, EMU_GUEST32_WINDOW_LO, EMU_GUEST32_WINDOW_HI);
+	static long at[64];
+	int n = 0;
+	const uint32_t piece = 64u << 20;
+	while (n < 64 && !is_error(at[n] = emu_guest32_mmap(&sp, 0, piece, PROT_NONE, ANON | MAP_NORESERVE, -1, 0)))
+		n++;
+	printf("capacity: %d pieces of 64 MiB\n", n);
+	check(n >= 40, "more than 2.5 GiB can be mapped");
+	for (int i = 0; i < n; i++)
+		emu_guest32_munmap(&sp, (uint32_t)at[i], piece);
+	long small = emu_guest32_mmap(&sp, 0, U, PROT_RW, ANON, -1, 0);
+	long large = emu_guest32_mmap(&sp, 0, 0x90000000u, PROT_NONE, ANON | MAP_NORESERVE, -1, 0);
+	printf("capacity: one piece of 2.25 GiB %s\n", is_error(large) ? "refused" : "mapped");
+	check(!is_error(small) && !is_error(large), "one mapping of 2.25 GiB fits beside a small one");
+	if (!is_error(large))
+		emu_guest32_munmap(&sp, (uint32_t)large, 0x90000000u);
+	emu_guest32_munmap(&sp, (uint32_t)small, U);
 }
 
 static void test_window_exhaustion_and_foreign(void)
@@ -369,6 +395,7 @@ int main(void)
 	test_top_of_space();
 	test_placement();
 	test_quirk_placement_below_2g();
+	test_capacity();
 	test_window_exhaustion_and_foreign();
 	test_taken_places();
 	test_mremap();

@@ -303,7 +303,33 @@ static uint64_t highest_gap(const struct emu_guest_space32* space, uint64_t size
 	return 0;
 }
 
-// Where to place a mapping: below 2 GiB while there is room, else anywhere in the window.
+// The start of the lowest gap of `size` bytes in the window below `ceiling`, or 0.
+static uint64_t lowest_gap(const struct emu_guest_space32* space, uint64_t size, uint64_t ceiling)
+{
+	uint64_t at = align_up(space->window_lo, unit());
+	size_t own = 0, taken = 0;
+	for (;;) {
+		// of the two lists, the range that starts first
+		const struct emu_guest_range* next = own < space->count ? &space->ranges[own] : NULL;
+		int from_taken = taken < space->taken_count && (next == NULL || space->taken[taken].start < next->start);
+		if (from_taken)
+			next = &space->taken[taken];
+		uint64_t limit = next != NULL && next->start < ceiling ? next->start : ceiling;
+		if (at + size <= limit)
+			return at;
+		if (next == NULL || next->start >= ceiling)
+			return 0;
+		if (next->end > at)
+			at = align_up(next->end, unit());
+		if (from_taken)
+			taken++;
+		else
+			own++;
+	}
+}
+
+// Where to place a mapping. A window that reaches above 2 GiB is filled from the bottom while there is room below
+// 2 GiB, so that the rest of it stays in one piece for a large request; else the highest gap.
 //
 // QUIRK: the memory of a 32-bit process lies below 0x80000000. Not documented. Evidence: black-box observation on
 // macOS 10.14.4 (tier 2): malloc, NewPtr and mmap of an i386 process returned addresses from 0xfa000 to 0x7c302800,
@@ -312,7 +338,9 @@ static uint64_t highest_gap(const struct emu_guest_space32* space, uint64_t size
 static uint64_t find_gap(const struct emu_guest_space32* space, uint64_t size, uint64_t ceiling)
 {
 	const uint64_t signed_top = 0x80000000ULL;
-	uint64_t at = ceiling > signed_top ? highest_gap(space, size, signed_top) : 0;
+	uint64_t at = 0;
+	if (space->window_hi > signed_top)
+		at = lowest_gap(space, size, ceiling < signed_top ? ceiling : signed_top);
 	return at ? at : highest_gap(space, size, ceiling);
 }
 
