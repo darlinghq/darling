@@ -202,6 +202,46 @@ The original file headers and Apache License 2.0 with Runtime Library Exception 
   `MachPort.swift`. The source checkout retains its original notices and the build installs
   `LICENSE.txt` under `share/licenses/darling-swift-system`.
 
+## musl libc, the C library of the macOS private libSystem (`src/startup/mldr/macos/libsystem/libc`)
+
+- What: the string, stdlib, ctype, stdio and printf code of musl libc 1.2.5, compiled into the private
+  `libSystem.B.dylib` of the macOS port. It is fetched at build time (`libc/fetch.sh`, commit
+  0784374d561435f7c787a555aeab8ede699ed298 of <https://git.musl-libc.org/git/musl>), never stored in this repository,
+  and changed only by one patch (`libc/patches`) and by the platform layer in `libc/glue` and `libc/shim`.
+  The `strerror` table (`libc/glue/strerror.c`) is not musl's and not copied from any platform: it is our own text (see `PROVENANCE.md`).
+- Licence: MIT. Copyright (c) 2005-2020 Rich Felker, et al. `src/stdlib/qsort.c` (smoothsort) is Copyright (C) 2011 by
+  Valentin Ochs under an MIT-style licence stated in the file. A binary that contains this code must carry the notice below.
+
+  > Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+  > documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+  > rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+  > persons to whom the Software is furnished to do so, subject to the following conditions:
+  >
+  > The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+  > Software.
+  >
+  > THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+  > WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+  > COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+  > OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## LLVM C++ runtime (`libcxxabi`, `libunwind`, `libcxx` headers), `src/startup/mldr/macos/libcxxabi`
+
+- What: upstream LLVM `libcxxabi` (16 sources), `libunwind` (8 sources), and `libcxx` headers, compiled into
+  the private `libc++abi.dylib` of the macOS port with threads enabled (`-O2`, `-DNDEBUG`, zero platform SDK
+  headers). Fetched at build time by `src/startup/mldr/macos/dyld-port/fetch.sh`, never vendored into this
+  repository.
+- Sources:
+  - `darlinghq/darling-libcxxabi` commit `8c786fcaf0847348bb81ae78cc9aae586a202710`
+  - `darlinghq/darling-libunwind` commit `dc0d2ed79370de632b6ef56e3719dc2b355dadf8`
+  - `darlinghq/darling-libcxx` commit `df392543c42c6eb9e149331d1ed4c767f685d14e` (sparse paths `/include /src`; only headers are compiled into `libc++abi.dylib`)
+- Licence: Apache License v2.0 with LLVM Exceptions (`SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception`).
+  Verbatim licence text copied from `darling-libcxxabi/LICENSE.TXT` is stored at
+  `LICENSES/LLVM-Apache-2.0-with-LLVM-exception.txt` (`darling-libunwind/libunwind/LICENSE.TXT` matches
+  identically except naming `libunwind` instead of `libc++abi` in the Legacy LLVM License notice at line 240).
+- Use: linked alongside our GPL-3.0-only `__cxa_demangle` stub
+  (`src/startup/mldr/macos/libcxxabi/cxa_demangle_stub.c`) against the private `libSystem.B.dylib`.
+
 ## SwiftUI sources, `src/external/OpenSwiftUI` and its companions (submodules)
 
 Not part of this repository's own files; listed here because `SwiftUI.framework` is built from them
