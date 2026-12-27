@@ -1,0 +1,20 @@
+# Functions that return a failure value instead of aborting. Every other function the inventory lists aborts with
+# "host_prefix stub: NAME". A line here needs the reason a start without fonts reaches it and the cocotron line (use) that calls it
+# and the line (guard) that handles the answer. value: the integer to return, 0 for a pointer, - for void. nullargs: argument
+# indexes that must be NULL (the stand-in never makes an object), else the stub aborts. out: ARG:N stores the int N through pointer ARG.
+# pkg	name	value	nullargs	out	reason	use	guard
+fontconfig	FcInitLoadConfig	0	-	-	no fontconfig: the config stays NULL, and createFontConfig skips the bundle fonts	Onyx2D/O2Font_freetype.m:422	Onyx2D/O2Font_freetype.m:423
+fontconfig	FcInitLoadConfigAndFonts	0	-	-	same as FcInitLoadConfig, the non-Darling branch of createFontConfig	Onyx2D/O2Font_freetype.m:429	Onyx2D/O2Font_freetype.m:432
+fontconfig	FcConfigSubstitute	0	0,1	-	FcFalse: reached with the NULL config and NULL pattern of a family lookup, which then finds no match; the result is tested at O2Font_freetype.m:1406	AppKit/DarlingDisplay.m:309	AppKit/DarlingDisplay.m:315
+fontconfig	FcDefaultSubstitute	-	0	-	no-op: only ever called on the NULL pattern that FcPatternCreate or FcNameParse returned	AppKit/DarlingDisplay.m:310	AppKit/DarlingDisplay.m:315
+fontconfig	FcFontList	0	0	-	NULL: the Onyx2D callers test it; AppKit/DarlingDisplay.m:280 dereferences it (a cocotron fix is needed there)	Onyx2D/O2Font_freetype.m:457	Onyx2D/O2Font_freetype.m:960
+fontconfig	FcFontSort	0	0,1	4:1	NULL and *result = FcResultNoMatch, as fontconfig sets it; all three callers test the set	Onyx2D/O2Font_freetype.m:463	Onyx2D/O2Font_freetype.m:1419
+fontconfig	FcFontMatch	0	0,1	2:1	NULL and *result = FcResultNoMatch; matchedFamily returns nil for it	Onyx2D/O2Font_freetype.m:469	AppKit/DarlingDisplay.m:315
+fontconfig	FcNameParse	0	-	-	NULL: a name that does not parse; both callers go on with a NULL pattern	Onyx2D/O2Font_freetype.m:1156	Onyx2D/O2Font_freetype.m:1158
+fontconfig	FcPatternCreate	0	-	-	NULL, as when out of memory; every caller in Onyx2D tests it, and the AppKit chain stays quiet on NULL	Onyx2D/O2Font_freetype.m:936	Onyx2D/O2Font_freetype.m:940
+fontconfig	FcPatternAddString	0	0	-	FcFalse on the NULL pattern; matchedFamily ignores it, the Onyx2D callers test it	AppKit/DarlingDisplay.m:306	Onyx2D/O2Font_freetype.m:1500
+fontconfig	FcPatternDestroy	-	0	-	no-op on NULL, as fontconfig does; an object we never made aborts	AppKit/DarlingDisplay.m:297	Onyx2D/O2Font_freetype.m:1031
+fontconfig	FcObjectSetCreate	0	-	-	NULL, as when out of memory; Onyx2D tests it	Onyx2D/O2Font_freetype.m:939	Onyx2D/O2Font_freetype.m:940
+fontconfig	FcObjectSetAdd	0	0	-	FcFalse on the NULL object set; allFontFamilyNames ignores it	AppKit/DarlingDisplay.m:278	Onyx2D/O2Font_freetype.m:1500
+fontconfig	FcObjectSetDestroy	-	0	-	no-op on NULL; an object we never made aborts	AppKit/DarlingDisplay.m:298	Onyx2D/O2Font_freetype.m:1516
+fontconfig	FcCharSetCreate	0	-	-	NULL, as when out of memory; O2FontCreateWithCodePointCoverage returns nil for it	Onyx2D/O2Font_freetype.m:1330	Onyx2D/O2Font_freetype.m:1331
