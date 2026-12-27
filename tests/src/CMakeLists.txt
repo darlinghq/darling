@@ -91,6 +91,7 @@ darling_guest_test(uifoundation_writing_direction LIBRARIES AppKit)
 # UIFoundation: the flow layout keeps three private options that lay out nothing
 darling_guest_test(uifoundation_flow_layout_options DISPLAY LIBRARIES AppKit)
 darling_guest_test(uifoundation_paragraph_style_coding LIBRARIES AppKit)
+darling_guest_test(uifoundation_writing_direction DISPLAY LIBRARIES AppKit)
 
 # HIToolbox: the colors and metrics of Carbon menus as HITheme draws and reports them
 darling_guest_test(carbon_menu_look LIBRARIES Carbon)
