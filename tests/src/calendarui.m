@@ -251,8 +251,8 @@ static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
 	{"EKUIGadgetContainerBottomSpacingExpanded", "bottomSpacingExpanded"}, {"EKUIGadgetContainerBottomSpacingLast", "bottomSpacingLast"},
 	{"EKUIGadgetContainerConditionKey", "condition"}, {"EKUIGadgetContainerSpacingKey", "spacing"}, {"EKUIGadgetContainerTopSpacing", "topSpacing"},
 	{"EKUIGadgetContainerTopSpacingExpanded", "topSpacingExpanded"}, {"RecurrenceOrdinalDayPickerValueStrings", ""},
-	{"RecurrenceOrdinalValueStrings", "First"}, {"aifCALSoundFileExtension", "aif"}, {"aiffCALSoundFileExtension", "aiff"}, {"dayStrings", ""},
-	{"frequencyStrings", "Daily"}, {"monthlyRuleTypeStrings", "By Days"}, {"searchingContacts", "Contacts"},
+	{"RecurrenceOrdinalValueStrings", "1st"}, {"aifCALSoundFileExtension", "aif"}, {"aiffCALSoundFileExtension", "aiff"}, {"dayStrings", ""},
+	{"frequencyStrings", "Every day"}, {"monthlyRuleTypeStrings", "On fixed dates"}, {"searchingContacts", "Contacts"},
 	{"searchingCurrentLocation", "CurrentLocation"}, {"searchingMK", "MapKit"}, {"searchingMeCard", "MeCard"}, {"searchingRecents", "Recents"},
 	{"searchingVirtualConference", "VirtualConference"}, {"touchBarIdentifierCandidate", "com.apple.calendar.candidate"},
 	{"touchBarIdentifierCustomAlert", "com.apple.calendar.customAlert"}, {"touchBarIdentifierDatePicker", "com.apple.calendar.datePicker"},
@@ -771,15 +771,15 @@ static const struct { const char *name; const char *super; } kSupers[] = {
 static int check_string_arrays(void)
 {
 	int f = 0;
-	NSArray *RecurrenceOrdinalDayPickerValueStringsWant = @[@"", @"Sunday", @"Monday", @"Tuesday", @"Wednesday", @"Thursday", @"Friday", @"Saturday", @"Day", @"Week day", @"Weekend day"];
+	NSArray *RecurrenceOrdinalDayPickerValueStringsWant = @[@"", @"Sunday", @"Monday", @"Tuesday", @"Wednesday", @"Thursday", @"Friday", @"Saturday", @"Any day", @"Working day", @"Saturday or Sunday"];
 	if (![[NSArray arrayWithObjects:RecurrenceOrdinalDayPickerValueStrings count:sizeof(RecurrenceOrdinalDayPickerValueStrings) / sizeof(RecurrenceOrdinalDayPickerValueStrings[0])] isEqual:RecurrenceOrdinalDayPickerValueStringsWant]) { fprintf(stderr, "FAIL RecurrenceOrdinalDayPickerValueStrings\n"); ++f; }
-	NSArray *RecurrenceOrdinalValueStringsWant = @[@"First", @"Second", @"Third", @"Fourth", @"Fifth", @"Next To Last", @"Last"];
+	NSArray *RecurrenceOrdinalValueStringsWant = @[@"1st", @"2nd", @"3rd", @"4th", @"5th", @"One before the last", @"The last one"];
 	if (![[NSArray arrayWithObjects:RecurrenceOrdinalValueStrings count:sizeof(RecurrenceOrdinalValueStrings) / sizeof(RecurrenceOrdinalValueStrings[0])] isEqual:RecurrenceOrdinalValueStringsWant]) { fprintf(stderr, "FAIL RecurrenceOrdinalValueStrings\n"); ++f; }
 	NSArray *dayStringsWant = @[@"", @"Sunday", @"Monday", @"Tuesday", @"Wednesday", @"Thursday", @"Friday", @"Saturday"];
 	if (![[NSArray arrayWithObjects:dayStrings count:sizeof(dayStrings) / sizeof(dayStrings[0])] isEqual:dayStringsWant]) { fprintf(stderr, "FAIL dayStrings\n"); ++f; }
-	NSArray *frequencyStringsWant = @[@"Daily", @"Weekly", @"Monthly", @"Yearly", @"Custom"];
+	NSArray *frequencyStringsWant = @[@"Every day", @"Every week", @"Every month", @"Every year", @"Something else"];
 	if (![[NSArray arrayWithObjects:frequencyStrings count:sizeof(frequencyStrings) / sizeof(frequencyStrings[0])] isEqual:frequencyStringsWant]) { fprintf(stderr, "FAIL frequencyStrings\n"); ++f; }
-	NSArray *monthlyRuleTypeStringsWant = @[@"By Days", @"Ordinal Days"];
+	NSArray *monthlyRuleTypeStringsWant = @[@"On fixed dates", @"On certain weekdays"];
 	if (![[NSArray arrayWithObjects:monthlyRuleTypeStrings count:sizeof(monthlyRuleTypeStrings) / sizeof(monthlyRuleTypeStrings[0])] isEqual:monthlyRuleTypeStringsWant]) { fprintf(stderr, "FAIL monthlyRuleTypeStrings\n"); ++f; }
 	return f;
 }
