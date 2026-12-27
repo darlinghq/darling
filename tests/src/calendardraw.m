@@ -34,21 +34,31 @@ static const char *const kTail = "/CalendarDraw.framework/Versions/A/CalendarDra
 static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 / 1.0.0 */
 
 static const char *const kExpectedSyms[] = {
-	"_OBJC_CLASS_$_CalDrawColorKey", "_OBJC_CLASS_$_CalDrawColorUtils", "_OBJC_CLASS_$_CalDrawImageCache", "_OBJC_CLASS_$_CalDrawImageRendering",
-	"_OBJC_CLASS_$_CalDrawLogSubsystem", "_OBJC_CLASS_$_CalDrawMonthOccurrence", "_OBJC_CLASS_$_CalDrawOccurrence", "_OBJC_CLASS_$_CalDrawOccurrenceColor",
-	"_OBJC_CLASS_$_CalDrawOccurrenceColorImage", "_OBJC_CLASS_$_CalDrawTileOptions", "_OBJC_METACLASS_$_CalDrawColorKey",
-	"_OBJC_METACLASS_$_CalDrawColorUtils", "_OBJC_METACLASS_$_CalDrawImageCache", "_OBJC_METACLASS_$_CalDrawImageRendering",
-	"_OBJC_METACLASS_$_CalDrawLogSubsystem", "_OBJC_METACLASS_$_CalDrawMonthOccurrence", "_OBJC_METACLASS_$_CalDrawOccurrence",
-	"_OBJC_METACLASS_$_CalDrawOccurrenceColor", "_OBJC_METACLASS_$_CalDrawOccurrenceColorImage", "_OBJC_METACLASS_$_CalDrawTileOptions",
+	"_CalCGColorConvertToRGBCopy", "_CalCGColorSpaceGetRGB", "_CalUICalendarOccurrenceItemDefaultFontSize", "_CalUICurrentContext",
+	"_CalUIImageScaleForUserRect", "_CalUIUseiPadStyle", "_CalendarTileGetTentativeDotColor", "_CalendarUIBundle", "_CreateBackgroundImage",
+	"_CreateCalendarDotImageInContext", "_GetRGBAComponents", "_OBJC_CLASS_$_CalDrawColorKey", "_OBJC_CLASS_$_CalDrawColorUtils",
+	"_OBJC_CLASS_$_CalDrawImageCache", "_OBJC_CLASS_$_CalDrawImageRendering", "_OBJC_CLASS_$_CalDrawLogSubsystem", "_OBJC_CLASS_$_CalDrawMonthOccurrence",
+	"_OBJC_CLASS_$_CalDrawOccurrence", "_OBJC_CLASS_$_CalDrawOccurrenceColor", "_OBJC_CLASS_$_CalDrawOccurrenceColorImage",
+	"_OBJC_CLASS_$_CalDrawTileOptions", "_OBJC_METACLASS_$_CalDrawColorKey", "_OBJC_METACLASS_$_CalDrawColorUtils", "_OBJC_METACLASS_$_CalDrawImageCache",
+	"_OBJC_METACLASS_$_CalDrawImageRendering", "_OBJC_METACLASS_$_CalDrawLogSubsystem", "_OBJC_METACLASS_$_CalDrawMonthOccurrence",
+	"_OBJC_METACLASS_$_CalDrawOccurrence", "_OBJC_METACLASS_$_CalDrawOccurrenceColor", "_OBJC_METACLASS_$_CalDrawOccurrenceColorImage",
+	"_OBJC_METACLASS_$_CalDrawTileOptions", "_colorNeedsTransform",
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
 	
 };
 
+static const char *const kFunctions[] = {
+	"CalCGColorConvertToRGBCopy", "CalCGColorSpaceGetRGB", "CalUICurrentContext",
+	"CalUIImageScaleForUserRect", "CalUIUseiPadStyle", "CalendarTileGetTentativeDotColor", "CalendarUIBundle", "CreateBackgroundImage",
+	"CreateCalendarDotImageInContext", "GetRGBAComponents", "colorNeedsTransform",
+};
+
 enum {
 	kExpectedCount = (int)(sizeof(kExpectedSyms) / sizeof(kExpectedSyms[0])),
 	kStringCount = (int)(sizeof(kExpectedStrings) / sizeof(kExpectedStrings[0])),
+	kFunctionCount = (int)(sizeof(kFunctions) / sizeof(kFunctions[0])),
 	kClassCount = 10,
 };
 
@@ -336,10 +346,18 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
-		for (int i = 0; i < kClassCount; ++i) {
-			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) { fprintf(stderr, "FAIL class table\n"); ++f; continue; }
-			f += check_class(h, hdr, kExpectedSyms[i] + 14);
+		for (int i = 0; i < kFunctionCount; ++i) {
+			void *(*fn)(void) = (void *(*)(void))dlsym(h, kFunctions[i]);
+			f += check_sym_owner((void *)fn, hdr, kFunctions[i]);
+			if (fn && fn()) { fprintf(stderr, "FAIL %s returned a value\n", kFunctions[i]); ++f; }
 		}
+		if (CalUICalendarOccurrenceItemDefaultFontSize() != 11) { fprintf(stderr, "FAIL font size\n"); ++f; }
+		int classes = 0;
+		for (int i = 0; i < kExpectedCount; ++i) {
+			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;
+			f += check_class(h, hdr, kExpectedSyms[i] + 14); ++classes;
+		}
+		if (classes != kClassCount) { fprintf(stderr, "FAIL class table\n"); ++f; }
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL calendardraw_test: %d\n", f); return 1; }
 		printf("PASS: calendardraw_test\n");

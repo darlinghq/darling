@@ -10,6 +10,22 @@
 #define CALENDARDRAW_EXPORT __attribute__((visibility("default")))
 #endif
 
+/* GUESS from the name: signature and value. */
+CALENDARDRAW_EXPORT CGFloat CalUICalendarOccurrenceItemDefaultFontSize(void);
+
+/* GUESS: signatures unknown. */
+CALENDARDRAW_EXPORT void *CalCGColorConvertToRGBCopy(void);
+CALENDARDRAW_EXPORT void *CalCGColorSpaceGetRGB(void);
+CALENDARDRAW_EXPORT void *CalUICurrentContext(void);
+CALENDARDRAW_EXPORT void *CalUIImageScaleForUserRect(void);
+CALENDARDRAW_EXPORT void *CalUIUseiPadStyle(void);
+CALENDARDRAW_EXPORT void *CalendarTileGetTentativeDotColor(void);
+CALENDARDRAW_EXPORT void *CalendarUIBundle(void);
+CALENDARDRAW_EXPORT void *CreateBackgroundImage(void);
+CALENDARDRAW_EXPORT void *CreateCalendarDotImageInContext(void);
+CALENDARDRAW_EXPORT void *GetRGBAComponents(void);
+CALENDARDRAW_EXPORT void *colorNeedsTransform(void);
+
 CALENDARDRAW_EXPORT @interface CalDrawColorKey : NSObject @end
 CALENDARDRAW_EXPORT @interface CalDrawColorUtils : NSObject @end
 CALENDARDRAW_EXPORT @interface CalDrawImageCache : NSObject @end

@@ -9,6 +9,24 @@
 #error "CalendarDraw.m must be compiled with MRC (-fno-objc-arc)"
 #endif
 
+/* GUESS: functions. Rung 4 shows only that they are on executable pages; signatures and results are unknown. */
+#define CALENDARDRAW_STUB_FN(fn) CALENDARDRAW_EXPORT void *fn(void) { return NULL; }
+CALENDARDRAW_STUB_FN(CalCGColorConvertToRGBCopy)
+CALENDARDRAW_STUB_FN(CalCGColorSpaceGetRGB)
+CALENDARDRAW_STUB_FN(CalUICurrentContext)
+CALENDARDRAW_STUB_FN(CalUIImageScaleForUserRect)
+CALENDARDRAW_STUB_FN(CalUIUseiPadStyle)
+CALENDARDRAW_STUB_FN(CalendarTileGetTentativeDotColor)
+CALENDARDRAW_STUB_FN(CalendarUIBundle)
+CALENDARDRAW_STUB_FN(CreateBackgroundImage)
+CALENDARDRAW_STUB_FN(CreateCalendarDotImageInContext)
+CALENDARDRAW_STUB_FN(GetRGBAComponents)
+CALENDARDRAW_STUB_FN(colorNeedsTransform)
+#undef CALENDARDRAW_STUB_FN
+
+/* GUESS from the name: signature, and the small system font size as the value. */
+CALENDARDRAW_EXPORT CGFloat CalUICalendarOccurrenceItemDefaultFontSize(void) { return 11; }
+
 static inline void CalendarDrawForwardInvocation(id receiver, NSInvocation *invocation)
 {
 	int saved_errno = errno;
