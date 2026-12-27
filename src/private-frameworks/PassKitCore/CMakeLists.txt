@@ -13,6 +13,7 @@ add_framework(PassKitCore
 	VERSION "A"
 
 	SOURCES
+		src/PKPrivate.m
 		src/PassKitCore.m
 
 	DEPENDENCIES
