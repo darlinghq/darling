@@ -1355,7 +1355,9 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
         // Natural alignment follows the paragraph's writing direction only when it is set: a natural one aligns left
         // whatever the text is (observed on macOS 26.7.3 with a left-to-right application).
         _alignment = [UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle baseWritingDirection] ==
-                NSWritingDirectionRightToLeft ? NSRightTextAlignment : NSLeftTextAlignment;
+                        NSWritingDirectionRightToLeft &&
+                ![UIF_EXTRA_NSTypesetter(self)->_layoutManager _naturalAlignmentIsLeft] ?
+                NSRightTextAlignment : NSLeftTextAlignment;
     }
     if ([UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle horizontalAlignment] == 1) {
         // Trailing: the end of the paragraph direction, which is explicit or, when natural, that of
