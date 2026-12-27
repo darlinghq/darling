@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Tests the install prefix of stand-in libraries (src/startup/mldr/macos/host_prefix/): layout and slices, install names, a CMake
 # configure that sees only the prefix (the find_package and pkg_check_modules calls of cocotron), a program per package linked
-# for both architectures, every stub (failure value or abort by name), and the generated headers.
+# for both architectures, every stub (failure value or abort by name), the generated headers, and mutations of each check.
+# Usage: host_prefix_test.sh [--no-mutations]
 # Env: HP_OUT (build directory, default build-macos/host_prefix; built by build.sh when it has no prefix),
 #      COCOTRON (a cocotron checkout: also checks uses/ and the lines that decisions.tsv cites).
 set -uo pipefail
@@ -229,4 +230,65 @@ done
 for c in check_uses check_fetch; do "$c" || { echo "FAIL: $c"; fails=$((fails + 1)); }; done
 [ "$fails" = 0 ] || { echo "host_prefix: $fails check(s) failed"; exit 1; }
 
+[ "${1:-}" != --no-mutations ] || { echo "host_prefix: all checks passed (mutations skipped)"; exit 0; }
+
+# ---- mutations: each changes the prefix (or its recipe) and one check must catch it with rc 1; any other rc, a kill (137) or
+# a pass does not count ----
+echo "== mutations"
+M="$W/mut"; mkdir -p "$M"
+caught=0; total=0
+mutant() { # mutant NAME CHECK [CHECK-ARGS...] (the mutated prefix is $M/prefix; mutate before calling)
+	local name="$1"; shift; total=$((total + 1))
+	"$@" > "$M/$name.out" 2>&1; local rc=$?
+	if [ "$rc" = 1 ]; then caught=$((caught + 1)); echo "  caught: $name"
+	else echo "  NOT CAUGHT: $name (rc $rc)"; sed 's/^/    /' "$M/$name.out" | tail -3; fi
+}
+fresh() { rm -rf "$M/prefix"; cp -R "$P0" "$M/prefix"; }
+rebuild() { # rebuild NAME ENV...: a full build with a changed recipe into $M/NAME, same downloads
+	local n="$1"; shift; rm -rf "$M/$n"; mkdir -p "$M/$n"; ln -s "$OUT/dl" "$M/$n/dl"
+	env DL="$OUT/dl" "$@" "$HP/build.sh" "$M/$n" > "$M/$n.log" 2>&1 || { echo "  build for $n failed"; tail -3 "$M/$n.log"; return 1; }
+}
+
+fresh; sed -i '' 's|^Cflags: -I${includedir}$|Cflags: -I${includedir}/nowhere|' "$M/prefix/lib/pkgconfig/fontconfig.pc"
+mutant "fontconfig.pc points at a missing include directory" check_cmake "$M/prefix"
+fresh; HB="$(head -1 "$HOSTPATHS")"; sed -i '' "s|^Cflags: \(.*\)\$|Cflags: \1 -I$HB/include|" "$M/prefix/lib/pkgconfig/dbus-1.pc"
+mutant "dbus-1.pc adds a Homebrew include path" check_cmake "$M/prefix"
+fresh; rm "$M/prefix/include/png.h" "$M/prefix/include/libpng16/png.h"
+mutant "png.h removed" check_cmake "$M/prefix"
+fresh; install_name_tool -id /usr/lib/libpng.dylib "$M/prefix/lib/libpng.dylib" 2> /dev/null
+mutant "libpng install name is not the wrapper's" check_install_names "$M/prefix"
+fresh; lipo -thin arm64 "$M/prefix/lib/libz.dylib" -output "$M/z.thin" && mv "$M/z.thin" "$M/prefix/lib/libz.dylib"
+mutant "libz has no x86_64 slice" check_layout "$M/prefix"
+fresh; rm "$M/prefix/include/dbus-1.0/dbus/dbus-types.h"
+mutant "a dbus header missing" check_headers "$M/prefix"
+fresh; sed -i '' 's/define JPEG_LIB_VERSION  62/define JPEG_LIB_VERSION  80/' "$M/prefix/include/jconfig.h"
+mutant "jconfig.h emulates libjpeg 8" check_headers "$M/prefix"
+
+# recipe mutations: a full build with changed decisions
+sed 's/^fontconfig\tFcInitLoadConfig\t/fontconfig\tFcInitLoadConfigNOT\t/' "$HP/decisions.tsv" > "$M/dec-typo.tsv"
+sed '/^fontconfig\tFcInitLoadConfig\t/d' "$HP/decisions.tsv" > "$M/dec-no-initloadconfig.tsv"
+{ cat "$HP/decisions.tsv"; printf 'freetype\tFT_Init_FreeType\t1\t-\t-\tmutation\tx:1\tx:1\n'; } > "$M/dec-ft.tsv"
+sed 's/^\(fontconfig\tFcConfigSubstitute\t\)0/\11/' "$HP/decisions.tsv" > "$M/dec-value.tsv"
+sed 's/^\(fontconfig\tFcPatternDestroy\t-\t\)0/\1-/' "$HP/decisions.tsv" > "$M/dec-guard.tsv"
+for n in no-initloadconfig ft value guard; do
+	if rebuild "m-$n" HP_DECISIONS="$M/dec-$n.tsv"; then
+		case $n in
+		no-initloadconfig) d="FcInitLoadConfig aborts instead of failing" ;;
+		ft) d="FT_Init_FreeType returns instead of aborting" ;;
+		value) d="FcConfigSubstitute returns 1" ;;
+		guard) d="FcPatternDestroy takes any argument" ;;
+		esac
+		mutant "$d" check_functions "$M/m-$n/prefix" "$M/m-$n/gen/inv" "$HP/decisions.tsv"
+	else total=$((total + 1)); echo "  NOT CAUGHT: $n (build failed)"; fi
+done
+mutant "decisions.tsv names a function that is not in a header" env HP_DECISIONS="$M/dec-typo.tsv" python3 -I "$HP/gen_stubs.py" "$OUT/gen/inv" "$M/gen-typo"
+if [ -n "${COCOTRON:-}" ]; then
+	cp -R "$HP/uses" "$M/uses"; sed -i '' '/^FcFontMatch\t/d' "$M/uses/fontconfig.txt"
+	mutant "uses/fontconfig.txt lacks a name cocotron uses" check_uses "$M/uses"
+fi
+sed '/\[ "\$got" = "\$sha" \]/d' "$HP/fetch.sh" > "$M/fetch-nohash.sh"; chmod +x "$M/fetch-nohash.sh"
+fetch_nohash() { FETCH="$M/fetch-nohash.sh" check_fetch; }
+mutant "fetch.sh without the hash check" fetch_nohash
+echo "host_prefix: $caught of $total mutations caught"
+[ "$caught" = "$total" ] || exit 1
 echo "host_prefix: all checks passed"
