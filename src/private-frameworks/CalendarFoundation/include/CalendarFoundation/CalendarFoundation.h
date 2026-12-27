@@ -448,7 +448,18 @@ CALENDARFOUNDATION_EXPORT @interface CalContactsProvider : NSObject @end
 CALENDARFOUNDATION_EXPORT @interface CalCrashReporter : NSObject @end
 CALENDARFOUNDATION_EXPORT @interface CalDarwinNotificationListener : NSObject @end
 CALENDARFOUNDATION_EXPORT @interface CalDateLocalization : NSObject @end
-CALENDARFOUNDATION_EXPORT @interface CalDateRange : NSObject @end
+// From startDate up to, but not including, endDate. Accepts nil dates and an end before the start.
+CALENDARFOUNDATION_EXPORT @interface CalDateRange : NSObject <NSCopying, NSSecureCoding> {
+@private
+	NSDate *_startDate, *_endDate;
+}
+@property (nonatomic, readonly, copy) NSDate *startDate;
+@property (nonatomic, readonly, copy) NSDate *endDate;
+@property (nonatomic, readonly) NSTimeInterval duration;
+- (instancetype)initWithStartDate:(NSDate *)startDate endDate:(NSDate *)endDate;
+- (instancetype)initWithStartDate:(NSDate *)startDate duration:(NSTimeInterval)duration;
+- (BOOL)containsDate:(NSDate *)date;
+@end
 CALENDARFOUNDATION_EXPORT @interface CalDefaultDictionary : NSObject @end
 CALENDARFOUNDATION_EXPORT @interface CalDefaults : NSObject @end
 CALENDARFOUNDATION_EXPORT @interface CalDescriptionBuilder : NSObject @end

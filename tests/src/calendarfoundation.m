@@ -649,6 +649,37 @@ static int check_implemented_functions(void)
 	return f;
 }
 
+static int check_date_range(void)
+{
+	int f = 0;
+#define WANT(...) do { if (!(__VA_ARGS__)) { fprintf(stderr, "FAIL date range: %s\n", #__VA_ARGS__); ++f; } } while (0)
+	NSDate *a = [NSDate dateWithTimeIntervalSince1970:1000], *b = [NSDate dateWithTimeIntervalSince1970:4600];
+	CalDateRange *r = [[[CalDateRange alloc] initWithStartDate:a endDate:b] autorelease];
+	WANT([[r startDate] isEqual:a] && [[r endDate] isEqual:b] && [r duration] == 3600);
+	WANT(![r containsDate:[a dateByAddingTimeInterval:-1]] && [r containsDate:a] && [r containsDate:[b dateByAddingTimeInterval:-1]]);
+	WANT(![r containsDate:b] && ![r containsDate:nil]);
+	CalDateRange *same = [[[CalDateRange alloc] initWithStartDate:a duration:3600] autorelease];
+	WANT([r isEqual:same] && [r hash] == [same hash] && [[[r copy] autorelease] isEqual:r]);
+	CalDateRange *reversed = [[[CalDateRange alloc] initWithStartDate:b endDate:a] autorelease];
+	WANT([[reversed startDate] isEqual:b] && [[reversed endDate] isEqual:a] && ![reversed isEqual:r]);
+	CalDateRange *open = [[[CalDateRange alloc] initWithStartDate:a endDate:nil] autorelease];
+	WANT([open duration] == 0 && ![open containsDate:b] && [reversed duration] == -3600);
+	CalDateRange *later = [[[CalDateRange alloc] initWithStartDate:[a dateByAddingTimeInterval:1] endDate:b] autorelease];
+	WANT(![later isEqual:r] && ![r isEqual:@"x"] && [later hash] != [r hash]);
+	WANT([[open startDate] isEqual:a] && ![open endDate] && ![open isEqual:r] && ![r isEqual:open]);
+	WANT([[r description] isEqualToString:[NSString stringWithFormat:@"%@ - %@", a, b]]);
+	for (CalDateRange *x in @[r, open]) {
+		NSData *data = [NSKeyedArchiver archivedDataWithRootObject:x];
+		NSKeyedUnarchiver *u = [[[NSKeyedUnarchiver alloc] initForReadingWithData:data] autorelease];
+		[u setRequiresSecureCoding:YES];
+		WANT([[u decodeObjectOfClass:[CalDateRange class] forKey:NSKeyedArchiveRootObjectKey] isEqual:x]);
+	}
+	WANT([CalDateRange supportsSecureCoding]);
+	WANT([CalDateRange conformsToProtocol:@protocol(NSCopying)] && [CalDateRange conformsToProtocol:@protocol(NSSecureCoding)]);
+#undef WANT
+	return f;
+}
+
 static int check_c_strings(void)
 {
 	const struct { const char *name, *val, *want; } s[] = {
@@ -683,7 +714,7 @@ static int check_class(void *h, const void *fbase, const char *name)
 	int f = check_sym_owner(cp, fbase, csym) + check_sym_owner(mp, fbase, msym);
 	if ((Class)cp != cls || (Class)mp != object_getClass(cls)) { fprintf(stderr, "FAIL class sym mismatch %s\n", name); ++f; }
 	unsigned int ivc = 0; Ivar *iv = class_copyIvarList(cls, &ivc); free(iv);
-	if (ivc != 0) { fprintf(stderr, "FAIL ivars %s=%u\n", name, ivc); ++f; }
+	if (ivc != 0 && strcmp(name, "CalDateRange") != 0) { fprintf(stderr, "FAIL ivars %s=%u\n", name, ivc); ++f; }
 	id inst = [[cls alloc] init];
 	if (!inst || object_getClass(inst) != cls) { if (inst) [inst release]; fprintf(stderr, "FAIL alloc %s\n", name); return f + 1; }
 	f += check_fwd_pipe((id)cls, NSSelectorFromString(@"calfPipeClsDirSel"), 1, name) + check_fwd_pipe((id)cls, NSSelectorFromString(@"calfPipeClsIndSel"), 0, name);
@@ -723,6 +754,7 @@ int main(void)
 		}
 		f += check_implemented_functions();
 		f += check_c_strings();
+		f += check_date_range();
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {
 			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;

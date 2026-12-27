@@ -436,8 +436,7 @@ static inline void CalendarFoundationForwardInvocation(id receiver, NSInvocation
 	errno = saved_errno;
 }
 
-#define CALENDARFOUNDATION_FWD_CLASS(Cls) \
-	CALENDARFOUNDATION_EXPORT @implementation Cls \
+#define CALENDARFOUNDATION_FWD_METHODS \
 	+ (NSMethodSignature *)methodSignatureForSelector:(SEL)s { \
 		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
 		return sig ? sig : DarlingStubMethodSignature(s); \
@@ -447,7 +446,10 @@ static inline void CalendarFoundationForwardInvocation(id receiver, NSInvocation
 		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
 		return sig ? sig : DarlingStubMethodSignature(s); \
 	} \
-	- (void)forwardInvocation:(NSInvocation *)inv { CalendarFoundationForwardInvocation(self, inv); } \
+	- (void)forwardInvocation:(NSInvocation *)inv { CalendarFoundationForwardInvocation(self, inv); }
+#define CALENDARFOUNDATION_FWD_CLASS(Cls) \
+	CALENDARFOUNDATION_EXPORT @implementation Cls \
+	CALENDARFOUNDATION_FWD_METHODS \
 	@end
 
 CALENDARFOUNDATION_FWD_CLASS(CalABCReporter)
@@ -477,7 +479,51 @@ CALENDARFOUNDATION_FWD_CLASS(CalContactsProvider)
 CALENDARFOUNDATION_FWD_CLASS(CalCrashReporter)
 CALENDARFOUNDATION_FWD_CLASS(CalDarwinNotificationListener)
 CALENDARFOUNDATION_FWD_CLASS(CalDateLocalization)
-CALENDARFOUNDATION_FWD_CLASS(CalDateRange)
+@implementation CalDateRange
+@synthesize startDate = _startDate, endDate = _endDate;
+
+- (instancetype)initWithStartDate:(NSDate *)startDate endDate:(NSDate *)endDate
+{
+	if ((self = [super init])) {
+		_startDate = [startDate copy];
+		_endDate = [endDate copy];
+	}
+	return self;
+}
+- (instancetype)initWithStartDate:(NSDate *)startDate duration:(NSTimeInterval)duration
+{
+	return [self initWithStartDate:startDate endDate:[startDate dateByAddingTimeInterval:duration]];
+}
+- (void)dealloc { [_startDate release]; [_endDate release]; [super dealloc]; }
+- (NSTimeInterval)duration { return _startDate && _endDate ? [_endDate timeIntervalSinceDate:_startDate] : 0; }
+- (BOOL)containsDate:(NSDate *)date
+{
+	return _startDate && _endDate && [date compare:_startDate] != NSOrderedAscending && [date compare:_endDate] == NSOrderedAscending;
+}
+- (BOOL)isEqual:(id)other
+{
+	if (other == self) return YES;
+	if (![other isKindOfClass:[CalDateRange class]]) return NO;
+	NSDate *start = [other startDate], *end = [other endDate];
+	return (start == _startDate || [start isEqual:_startDate]) && (end == _endDate || [end isEqual:_endDate]);
+}
+- (NSUInteger)hash { return [_startDate hash] ^ [_endDate hash] << 1; }
+- (NSString *)description { return [NSString stringWithFormat:@"%@ - %@", _startDate, _endDate]; }
+- (id)copyWithZone:(NSZone *)zone { (void)zone; return [self retain]; }
++ (BOOL)supportsSecureCoding { return YES; }
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+	[coder encodeObject:_startDate forKey:@"startDate"];
+	[coder encodeObject:_endDate forKey:@"endDate"];
+}
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	return [self initWithStartDate:[coder decodeObjectOfClass:[NSDate class] forKey:@"startDate"]
+		endDate:[coder decodeObjectOfClass:[NSDate class] forKey:@"endDate"]];
+}
+
+CALENDARFOUNDATION_FWD_METHODS
+@end
 CALENDARFOUNDATION_FWD_CLASS(CalDefaultDictionary)
 CALENDARFOUNDATION_FWD_CLASS(CalDefaults)
 CALENDARFOUNDATION_FWD_CLASS(CalDescriptionBuilder)
@@ -559,3 +605,4 @@ CALENDARFOUNDATION_FWD_CLASS(StateData)
 CALENDARFOUNDATION_FWD_CLASS(EKMutableCalendarDate)
 
 #undef CALENDARFOUNDATION_FWD_CLASS
+#undef CALENDARFOUNDATION_FWD_METHODS

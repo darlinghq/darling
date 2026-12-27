@@ -1,6 +1,6 @@
 # CalendarFoundation.framework Clean-Room Provenance
 
-Minimal LP64 Darling forwarding-stub implementation (`version A`, `compatibility_version 1.0.0`, `current_version 1.0.0`). Provides link/load compatibility, 227 `NSString` constants, 179 other symbols, and minimal catch-all forwarding for 107 classes only, not CalendarFoundation functionality.
+Minimal LP64 Darling forwarding-stub implementation (`version A`, `compatibility_version 1.0.0`, `current_version 1.0.0`). Provides link/load compatibility, 227 `NSString` constants, 179 other symbols, and minimal catch-all forwarding for 107 classes only, not CalendarFoundation functionality, except for `CalDateRange` and four functions.
 
 | Fact | Rung | Source |
 |---|---|---|
@@ -17,13 +17,15 @@ Minimal LP64 Darling forwarding-stub implementation (`version A`, `compatibility
 | `kAlarmStreamDateKey` = `"Date"` | Rung 4 | C string, printed by a black-box runtime probe in a Darling guest |
 | `kCalDayStrings` | Rung 4 for the first entry, GUESS for the others | The probe printed the C string `"SU"`; the others are the weekday codes of iCalendar (RFC 5545), and the last entry is `NULL` |
 | Direct superclass `NSObject` of 106 classes; `EKMutableCalendarDate` derives from `EKCalendarDate` | Rung 4 | Darling guest black-box runtime probe (collected in a Darling guest) |
-| Observed LP64 `instanceSize` values (`8` to `120` bytes across the 107 classes; 57 classes exceed `8` bytes) | Rung 4 | Darling guest black-box runtime probe (reference note only; NOT mimicked or padded in this stub; zero-ivar `8`-byte layout is `GUESS`) |
+| `CalDateRange`: methods `startDate`, `endDate`, `duration`, `initWithStartDate:endDate:`, `initWithStartDate:duration:`, `containsDate:`, `NSCopying`, `NSSecureCoding` | Method names: Apple's documentation of `NSDateInterval`, `NSCopying` and `NSCoding` (developer.apple.com/documentation/foundation/nsdateinterval, .../nscopying, .../nscoding); behaviour: Rung 4 | A black-box runtime probe in a Darling guest asked the class for these names and printed the results of the calls: nil dates and an end before the start are kept, the end is not part of the range, equal ranges are equal and have the same hash. The description, `start - end`, is from another probe that printed the range which `CUIKDateRangeForNewEventOnDay` returned |
+| Observed LP64 `instanceSize` values (`8` to `120` bytes across the 107 classes; 57 classes exceed `8` bytes) | Rung 4 | Darling guest black-box runtime probe (reference note only; NOT mimicked or padded in this stub; the zero-ivar `8`-byte layout of the classes other than `CalDateRange` is `GUESS`) |
 | Forwarding-stub behavior: an unknown method is logged and returns zero, and `errno` is kept | Rung 6 / GUESS | Darling repository convention (`<darling-stub-forwarding.h>`) |
 
-Zero ivars, properties, protocols, or methods beyond forwarding are fabricated.
-The guest probe saw some of the classes conform to `NSCopying`, `NSCoding` or `NSSecureCoding`; in this stub they do not.
-Internal layout, properties, protocols, methods of all 107 classes, and the meaning of the 179 other symbols remain unknown. The functions without a known signature return `NULL`, so a caller that expects a floating-point result gets an undefined value.
+Except for `CalDateRange`, zero ivars, properties, protocols, or methods beyond forwarding are fabricated.
+The guest probe saw some of the classes conform to `NSCopying`, `NSCoding` or `NSSecureCoding`; in this stub only `CalDateRange` does.
+Internal layout, properties, protocols, methods of the other 106 classes, and the meaning of the 179 other symbols remain unknown. The functions without a known signature return `NULL`, so a caller that expects a floating-point result gets an undefined value.
 The first part that `CalGenerateQualifiedIdentifierWithClassAndSubdomain` returns, the identifier of the main bundle, is a GUESS: it was `(null)` in the probe, which had no bundle.
 The 44 Swift names and 7 instance variable offsets (`OBJC_IVAR_$_...`) of the `.tbd` are not provided. None of the apps that were checked imports one.
 The four `CalTimeInterval_` constants hold the number of seconds that their names state, as `double` (GUESS). The guest probe supports the type: it read each as a pointer and faulted, which an integer as small as 60 or 3600 would not have done.
 `kCalDateDistantFuture`, `kCalDateDistantPast` and `kCalDateInvalid` may be structs and are 32 zero bytes each; `kCalRecurrenceByDayItemArrayCallbacks` is 64 zero bytes (GUESS).
+`CalDateRange`: the archive keys, `initWithStartDate:duration:` (the probe did not call it), a duration of 0 without both dates, that such a range contains no date, the negative duration of a range that ends before it starts, that `nil` is in no range, that ranges with different dates are not equal, and that a copy is the same object, are GUESS. An archive made on macOS may not load.
