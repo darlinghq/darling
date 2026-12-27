@@ -211,6 +211,9 @@ if (DARLING_PPC AND TARGET CoreServices_ppc)
 	set_tests_properties(resource_manager_mem_error_ppc PROPERTIES TIMEOUT 240)
 endif()
 
+# HIServices: the element at a point of the screen, in the application that has the frontmost window there
+darling_guest_test(accessibility_system_wide_position DISPLAY LIBRARIES AppKit ApplicationServices)
+
 # LaunchServices: the accessibility ports that launchservicesd keeps
 darling_guest_test(launchservices_accessibility_ports LIBRARIES CoreServices CoreFoundation)
 
