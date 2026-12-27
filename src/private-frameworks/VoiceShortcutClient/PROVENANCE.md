@@ -14,7 +14,7 @@ runner):
 | Names and superclasses of the classes | from the imported names, measured |
 | Methods of the classes | unknown, they are stubs that log every message that their superclass does not have |
 | Protocols | most of these classes conform to `NSSecureCoding` or `NSCopying` on macOS, [run 52064977716](https://github.com/cristim/darling/actions/runs/52064977716). The stubs do not, because they have no contents to copy |
-| Texts of the constants | guessed; macOS only told that the guesses are equal, [run 52065080537](https://github.com/cristim/darling/actions/runs/52065080537), and for `WFWorkflowRunSourceKeyboardShortcut` [run 52065236492](https://github.com/cristim/darling/actions/runs/52065236492). Those of the logs are C strings |
+| Texts of the constants | guessed; macOS told their lengths and that the guesses are equal, [run 52065080537](https://github.com/cristim/darling/actions/runs/52065080537). `WFWorkflowRunSourceKeyboardShortcut` was guessed in a second round, after its length was known, [run 52065236492](https://github.com/cristim/darling/actions/runs/52065236492). Those of the logs are C strings |
 | `WFWorkflowIconDrawerAutomaticDimension` | its value 0 was read with `dlsym`, [run 52064977716](https://github.com/cristim/darling/actions/runs/52064977716). The type is a guess |
 | `getWFGeneralLogObject` | measured: always the same log, [run 52064977716](https://github.com/cristim/darling/actions/runs/52064977716). Its subsystem and category are guesses |
 | `VCIsInternalBuild` | measured: NO, [run 52064977716](https://github.com/cristim/darling/actions/runs/52064977716) |

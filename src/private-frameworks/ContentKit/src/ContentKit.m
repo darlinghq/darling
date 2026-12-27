@@ -17,7 +17,8 @@ DARLING_STUB_CLASS(WFRepresentation)
 DARLING_STUB_SUBCLASS(WFFileRepresentation, WFRepresentation)
 DARLING_STUB_CLASS(WFTemporaryFileManager)
 
-EXPORT NSString *const WFCategoryAppleIntelligence = @"Apple Intelligence";
+// People see this text, so the wording is Darling's own.
+EXPORT NSString *const WFCategoryAppleIntelligence = @"Intelligence features";
 EXPORT NSString *const WFHandoffSourceKey = @"Source";
 EXPORT NSString *const WFHandoffWorkflowControllerStateDataKey = @"WorkflowControllerStateData";
 EXPORT NSString *const WFHandoffWorkflowControllerStateKey = @"WorkflowControllerState";

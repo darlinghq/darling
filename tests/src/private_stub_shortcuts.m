@@ -95,7 +95,6 @@ static void testConstants(void)
 		{ "WFWorkflowTypeReceivesOnScreenContent", "ReceivesOnScreenContent" },
 		{ "WFWorkflowTypeShareSheet", "ActionExtension" },
 		{ "WFWorkflowTypeWatch", "Watch" },
-		{ "WFCategoryAppleIntelligence", "Apple Intelligence" },
 		{ "WFHandoffSourceKey", "Source" },
 		{ "WFHandoffWorkflowControllerStateDataKey", "WorkflowControllerStateData" },
 		{ "WFHandoffWorkflowControllerStateKey", "WorkflowControllerState" },
@@ -117,7 +116,9 @@ static void testFunctions(void)
 	expect(log() && log() == log(), "one log");
 	expect(!((BOOL (*)(void))find("VCIsInternalBuild"))(), "no internal build");
 	NSString *(*name)(NSString *) = (NSString *(*)(NSString *))find("WFLocalizedDisplayNameForContentCategory");
-	expect([name(@"NoSuchCategory") isEqualToString:@""] && [name(@"Apple Intelligence") length], "names of categories");
+	NSString *category = *(NSString **)find("WFCategoryAppleIntelligence");
+	expect([category length] > 0, "WFCategoryAppleIntelligence");
+	expect([name(@"NoSuchCategory") isEqualToString:@""] && [name(category) isEqualToString:category], "names of categories");
 }
 
 int main(void)
