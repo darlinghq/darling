@@ -34,26 +34,29 @@ static const char *const kTail = "/CoreSuggestionsUI.framework/Versions/A/CoreSu
 static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 / 1.0.0 */
 
 static const char *const kExpectedSyms[] = {
-	"_OBJC_CLASS_$_SGBannerDividerParameter", "_OBJC_CLASS_$_SGBannerUtility", "_OBJC_CLASS_$_SGBannerView", "_OBJC_CLASS_$_SGContactSuggestionHelpers",
-	"_OBJC_CLASS_$_SGEventSuggestion", "_OBJC_CLASS_$_SGEventSuggestionBase", "_OBJC_CLASS_$_SGExtractedOrderSuggestion",
-	"_OBJC_CLASS_$_SGFoundInSuggestionGuardedData", "_OBJC_CLASS_$_SGFoundInSuggestionPresenter", "_OBJC_CLASS_$_SGFoundInSuggestionViewController",
-	"_OBJC_CLASS_$_SGList", "_OBJC_CLASS_$_SGSuggestionAction", "_OBJC_CLASS_$_SGSuggestionPresenter", "_OBJC_CLASS_$_SGSuggestionSection",
-	"_OBJC_CLASS_$_SGSuggestionStore", "_OBJC_CLASS_$_SGSuggestionsPagingPopoverViewController", "_OBJC_CLASS_$_SGUIConfirmButtonTextValueTransformer",
-	"_OBJC_CLASS_$_SGUIDateFormatting", "_OBJC_CLASS_$_SGUIDetailsTextValueTransformer", "_OBJC_CLASS_$_SGUIIconSupport",
-	"_OBJC_CLASS_$_SGUISuggestedEventPopoverViewController", "_OBJC_CLASS_$_SGWalletOrderSuggestionHelpers", "_OBJC_CLASS_$_SGWalletPassViewManager",
-	"_OBJC_CLASS_$__SGUICompositeImageRep", "_OBJC_METACLASS_$_SGBannerDividerParameter", "_OBJC_METACLASS_$_SGBannerUtility",
-	"_OBJC_METACLASS_$_SGBannerView", "_OBJC_METACLASS_$_SGContactSuggestionHelpers", "_OBJC_METACLASS_$_SGEventSuggestion",
-	"_OBJC_METACLASS_$_SGEventSuggestionBase", "_OBJC_METACLASS_$_SGExtractedOrderSuggestion", "_OBJC_METACLASS_$_SGFoundInSuggestionGuardedData",
-	"_OBJC_METACLASS_$_SGFoundInSuggestionPresenter", "_OBJC_METACLASS_$_SGFoundInSuggestionViewController", "_OBJC_METACLASS_$_SGList",
-	"_OBJC_METACLASS_$_SGSuggestionAction", "_OBJC_METACLASS_$_SGSuggestionPresenter", "_OBJC_METACLASS_$_SGSuggestionSection",
-	"_OBJC_METACLASS_$_SGSuggestionStore", "_OBJC_METACLASS_$_SGSuggestionsPagingPopoverViewController",
-	"_OBJC_METACLASS_$_SGUIConfirmButtonTextValueTransformer", "_OBJC_METACLASS_$_SGUIDateFormatting", "_OBJC_METACLASS_$_SGUIDetailsTextValueTransformer",
-	"_OBJC_METACLASS_$_SGUIIconSupport", "_OBJC_METACLASS_$_SGUISuggestedEventPopoverViewController", "_OBJC_METACLASS_$_SGWalletOrderSuggestionHelpers",
-	"_OBJC_METACLASS_$_SGWalletPassViewManager", "_OBJC_METACLASS_$__SGUICompositeImageRep", "_SGDissectOrderSuggestionNotification",
-	"_SGUIAccessibilityIdentifierActionButton", "_SGUIAccessibilityIdentifierCloseButton", "_SGUIAccessibilityIdentifierSubtitleLabel",
-	"_SGUIAccessibilityIdentifierTitleLabel", "_SGUICompositeImageNSCompositeOperationKey", "_SGUICompositeImageNSImageKey",
-	"_SGUICompositeImageNSRectKey", "_kSGSuggestionCategoryCollaborationsId", "_kSGSuggestionCategoryContactsId", "_kSGSuggestionCategoryEventsId",
-	"_kSGSuggestionCategoryRadarsId", "_kSGSuggestionCategoryRemindersId", "_kSGSuggestionCategorySubscriptionsId",
+	"_CoreSuggestionsUIVersionNumber", "_CoreSuggestionsUIVersionString", "_OBJC_CLASS_$_SGBannerDividerParameter", "_OBJC_CLASS_$_SGBannerUtility",
+	"_OBJC_CLASS_$_SGBannerView", "_OBJC_CLASS_$_SGContactSuggestionHelpers", "_OBJC_CLASS_$_SGEventSuggestion", "_OBJC_CLASS_$_SGEventSuggestionBase",
+	"_OBJC_CLASS_$_SGExtractedOrderSuggestion", "_OBJC_CLASS_$_SGFoundInSuggestionGuardedData", "_OBJC_CLASS_$_SGFoundInSuggestionPresenter",
+	"_OBJC_CLASS_$_SGFoundInSuggestionViewController", "_OBJC_CLASS_$_SGList", "_OBJC_CLASS_$_SGSuggestionAction", "_OBJC_CLASS_$_SGSuggestionPresenter",
+	"_OBJC_CLASS_$_SGSuggestionSection", "_OBJC_CLASS_$_SGSuggestionStore", "_OBJC_CLASS_$_SGSuggestionsPagingPopoverViewController",
+	"_OBJC_CLASS_$_SGUIConfirmButtonTextValueTransformer", "_OBJC_CLASS_$_SGUIDateFormatting", "_OBJC_CLASS_$_SGUIDetailsTextValueTransformer",
+	"_OBJC_CLASS_$_SGUIIconSupport", "_OBJC_CLASS_$_SGUISuggestedEventPopoverViewController", "_OBJC_CLASS_$_SGWalletOrderSuggestionHelpers",
+	"_OBJC_CLASS_$_SGWalletPassViewManager", "_OBJC_CLASS_$__SGUICompositeImageRep", "_OBJC_METACLASS_$_SGBannerDividerParameter",
+	"_OBJC_METACLASS_$_SGBannerUtility", "_OBJC_METACLASS_$_SGBannerView", "_OBJC_METACLASS_$_SGContactSuggestionHelpers",
+	"_OBJC_METACLASS_$_SGEventSuggestion", "_OBJC_METACLASS_$_SGEventSuggestionBase", "_OBJC_METACLASS_$_SGExtractedOrderSuggestion",
+	"_OBJC_METACLASS_$_SGFoundInSuggestionGuardedData", "_OBJC_METACLASS_$_SGFoundInSuggestionPresenter",
+	"_OBJC_METACLASS_$_SGFoundInSuggestionViewController", "_OBJC_METACLASS_$_SGList", "_OBJC_METACLASS_$_SGSuggestionAction",
+	"_OBJC_METACLASS_$_SGSuggestionPresenter", "_OBJC_METACLASS_$_SGSuggestionSection", "_OBJC_METACLASS_$_SGSuggestionStore",
+	"_OBJC_METACLASS_$_SGSuggestionsPagingPopoverViewController", "_OBJC_METACLASS_$_SGUIConfirmButtonTextValueTransformer",
+	"_OBJC_METACLASS_$_SGUIDateFormatting", "_OBJC_METACLASS_$_SGUIDetailsTextValueTransformer", "_OBJC_METACLASS_$_SGUIIconSupport",
+	"_OBJC_METACLASS_$_SGUISuggestedEventPopoverViewController", "_OBJC_METACLASS_$_SGWalletOrderSuggestionHelpers",
+	"_OBJC_METACLASS_$_SGWalletPassViewManager", "_OBJC_METACLASS_$__SGUICompositeImageRep", "_SGClearSuggestionViewControllerPresenter",
+	"_SGDissectOrderSuggestionNotification", "_SGSuggestionEventTrailingComparator", "_SGUIAccessibilityIdentifierActionButton",
+	"_SGUIAccessibilityIdentifierCloseButton", "_SGUIAccessibilityIdentifierSubtitleLabel", "_SGUIAccessibilityIdentifierTitleLabel",
+	"_SGUICompositeImageNSCompositeOperationKey", "_SGUICompositeImageNSImageKey", "_SGUICompositeImageNSRectKey", "__suggestionViewControllerPresenter",
+	"_currentUIContext", "_dateStringForDate", "_dispatchInContext", "_getContactSuggestion", "_getRealtimeSuggestion", "_getReminderSuggestion",
+	"_isMultiDayEvent", "_kSGSuggestionCategoryCollaborationsId", "_kSGSuggestionCategoryContactsId", "_kSGSuggestionCategoryEventsId",
+	"_kSGSuggestionCategoryRadarsId", "_kSGSuggestionCategoryRemindersId", "_kSGSuggestionCategorySubscriptionsId", "_timeStringForDate",
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
@@ -68,9 +71,15 @@ static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
 	{"kSGSuggestionCategoryRemindersId", "com.apple.suggestions.SGReminderSuggestion"}, {"kSGSuggestionCategorySubscriptionsId", "Subscriptions"},
 };
 
+static const char *const kFunctions[] = {
+	"SGClearSuggestionViewControllerPresenter", "currentUIContext", "dateStringForDate", "dispatchInContext", "getContactSuggestion",
+	"getRealtimeSuggestion", "getReminderSuggestion", "isMultiDayEvent", "timeStringForDate",
+};
+
 enum {
 	kExpectedCount = (int)(sizeof(kExpectedSyms) / sizeof(kExpectedSyms[0])),
 	kStringCount = (int)(sizeof(kExpectedStrings) / sizeof(kExpectedStrings[0])),
+	kFunctionCount = (int)(sizeof(kFunctions) / sizeof(kFunctions[0])),
 	kClassCount = 24,
 };
 
@@ -372,10 +381,17 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
-		for (int i = 0; i < kClassCount; ++i) {
-			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) { fprintf(stderr, "FAIL class table\n"); ++f; continue; }
-			f += check_class(h, hdr, kExpectedSyms[i] + 14);
+		for (int i = 0; i < kFunctionCount; ++i) {
+			void *(*fn)(void) = (void *(*)(void))dlsym(h, kFunctions[i]);
+			f += check_sym_owner((void *)fn, hdr, kFunctions[i]);
+			if (fn && fn()) { fprintf(stderr, "FAIL %s returned a value\n", kFunctions[i]); ++f; }
 		}
+		int classes = 0;
+		for (int i = 0; i < kExpectedCount; ++i) {
+			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;
+			f += check_class(h, hdr, kExpectedSyms[i] + 14); ++classes;
+		}
+		if (classes != kClassCount) { fprintf(stderr, "FAIL class table\n"); ++f; }
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL coresuggestionsui_test: %d\n", f); return 1; }
 		printf("PASS: coresuggestionsui_test\n");

@@ -26,6 +26,25 @@ CORESUGGESTIONSUI_EXPORT extern NSString * const kSGSuggestionCategoryRadarsId;
 CORESUGGESTIONSUI_EXPORT extern NSString * const kSGSuggestionCategoryRemindersId;
 CORESUGGESTIONSUI_EXPORT extern NSString * const kSGSuggestionCategorySubscriptionsId;
 
+/* GUESS: signatures unknown. */
+CORESUGGESTIONSUI_EXPORT void *SGClearSuggestionViewControllerPresenter(void);
+CORESUGGESTIONSUI_EXPORT void *currentUIContext(void);
+CORESUGGESTIONSUI_EXPORT void *dateStringForDate(void);
+CORESUGGESTIONSUI_EXPORT void *dispatchInContext(void);
+CORESUGGESTIONSUI_EXPORT void *getContactSuggestion(void);
+CORESUGGESTIONSUI_EXPORT void *getRealtimeSuggestion(void);
+CORESUGGESTIONSUI_EXPORT void *getReminderSuggestion(void);
+CORESUGGESTIONSUI_EXPORT void *isMultiDayEvent(void);
+CORESUGGESTIONSUI_EXPORT void *timeStringForDate(void);
+
+/* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
+CORESUGGESTIONSUI_EXPORT extern id (^const SGSuggestionEventTrailingComparator)(void);
+CORESUGGESTIONSUI_EXPORT extern const void *_suggestionViewControllerPresenter;
+
+/* GUESS: type and value of the version symbols; placeholders matching this stub's version 1.0.0. */
+CORESUGGESTIONSUI_EXPORT extern const double CoreSuggestionsUIVersionNumber;
+CORESUGGESTIONSUI_EXPORT extern const unsigned char CoreSuggestionsUIVersionString[];
+
 CORESUGGESTIONSUI_EXPORT @interface SGBannerDividerParameter : NSObject @end
 CORESUGGESTIONSUI_EXPORT @interface SGBannerUtility : NSObject @end
 CORESUGGESTIONSUI_EXPORT @interface SGContactSuggestionHelpers : NSObject @end

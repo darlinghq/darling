@@ -24,6 +24,27 @@ CORESUGGESTIONSUI_EXPORT NSString * const kSGSuggestionCategoryRadarsId = @"com.
 CORESUGGESTIONSUI_EXPORT NSString * const kSGSuggestionCategoryRemindersId = @"com.apple.suggestions.SGReminderSuggestion";
 CORESUGGESTIONSUI_EXPORT NSString * const kSGSuggestionCategorySubscriptionsId = @"Subscriptions";
 
+/* GUESS: functions. Rung 4 shows only that they are on executable pages; signatures and results are unknown. */
+#define CORESUGGESTIONSUI_STUB_FN(fn) CORESUGGESTIONSUI_EXPORT void *fn(void) { return NULL; }
+CORESUGGESTIONSUI_STUB_FN(SGClearSuggestionViewControllerPresenter)
+CORESUGGESTIONSUI_STUB_FN(currentUIContext)
+CORESUGGESTIONSUI_STUB_FN(dateStringForDate)
+CORESUGGESTIONSUI_STUB_FN(dispatchInContext)
+CORESUGGESTIONSUI_STUB_FN(getContactSuggestion)
+CORESUGGESTIONSUI_STUB_FN(getRealtimeSuggestion)
+CORESUGGESTIONSUI_STUB_FN(getReminderSuggestion)
+CORESUGGESTIONSUI_STUB_FN(isMultiDayEvent)
+CORESUGGESTIONSUI_STUB_FN(timeStringForDate)
+#undef CORESUGGESTIONSUI_STUB_FN
+
+/* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
+CORESUGGESTIONSUI_EXPORT id (^const SGSuggestionEventTrailingComparator)(void) = ^id { return nil; };
+CORESUGGESTIONSUI_EXPORT const void *_suggestionViewControllerPresenter = NULL;
+
+/* GUESS: type and value of the version symbols; placeholders matching this stub's version 1.0.0. */
+CORESUGGESTIONSUI_EXPORT const double CoreSuggestionsUIVersionNumber = 1.0;
+CORESUGGESTIONSUI_EXPORT const unsigned char CoreSuggestionsUIVersionString[] = "1.0.0";
+
 static inline void CoreSuggestionsUIForwardInvocation(id receiver, NSInvocation *invocation)
 {
 	int saved_errno = errno;
