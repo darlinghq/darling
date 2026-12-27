@@ -25,6 +25,47 @@ extern NSString *NSStringFromBagValueType(AMSBagValueType type);
 // Imported by Books. macOS 26 has the same value.
 extern const NSInteger AMSLookupMaximumBatchSize;
 
+// A result or an error that comes later. Only the first one counts. The blocks run on the thread that finishes the
+// promise, or at once if it is finished already.
+@interface AMSPromise<ResultType> : NSObject
+
+@property (readonly, getter=isFinished) BOOL finished;
+@property (readonly, getter=isCancelled) BOOL cancelled;
+
++ (instancetype)promiseWithResult:(ResultType)result;
++ (instancetype)promiseWithError:(NSError *)error;
+
+// Fails after the given number of seconds. 0 means never.
+- (instancetype)initWithTimeout:(NSTimeInterval)timeout;
+- (AMSPromise *)promiseWithTimeout:(NSTimeInterval)timeout;
+
+- (BOOL)finishWithResult:(ResultType)result;
+- (BOOL)finishWithError:(NSError *)error;
+- (BOOL)finishWithResult:(ResultType)result error:(NSError *)error;
+- (BOOL)finishWithPromise:(AMSPromise *)promise;
+- (BOOL)cancel;
+- (void (^)(ResultType result, NSError *error))completionHandlerAdapter;
+
+- (ResultType)resultWithError:(NSError **)error;
+- (ResultType)resultWithTimeout:(NSTimeInterval)timeout error:(NSError **)error;
+- (ResultType)resultBeforeDate:(NSDate *)date error:(NSError **)error;
+- (void)waitUntilFinished;
+- (void)waitUntilFinishedWithTimeout:(NSTimeInterval)timeout;
+- (void)resultWithCompletion:(void (^)(ResultType result, NSError *error))completion;
+
+- (void)addFinishBlock:(void (^)(ResultType result, NSError *error))block;
+- (void)addSuccessBlock:(void (^)(ResultType result))block;
+- (void)addErrorBlock:(void (^)(NSError *error))block;
+
+- (AMSPromise *)thenWithBlock:(AMSPromise *(^)(ResultType result))block;
+- (AMSPromise *)catchWithBlock:(AMSPromise *(^)(NSError *error))block;
+- (AMSPromise *)continueWithBlock:(AMSPromise *(^)(ResultType result, NSError *error))block;
+
+@end
+
+@interface AMSMutablePromise<ResultType> : AMSPromise<ResultType>
+@end
+
 @interface ACAccountStore (AppleMediaServices)
 
 // One store for each media type, and one for nil.

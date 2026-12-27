@@ -27,6 +27,7 @@ add_framework(AppleMediaServices
 		src/ACAccountStore+AMS.m
 		src/AMSBag.m
 		src/AMSConstants.m
+		src/AMSPromise.m
 		src/AMSPushHandler.m
 		src/AMSStubClasses.m
 
