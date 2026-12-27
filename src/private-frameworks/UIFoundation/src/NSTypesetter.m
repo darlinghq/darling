@@ -325,7 +325,11 @@
 - (NSTypesetterControlCharacterAction) actionForControlCharacterAtIndex:
         (NSUInteger) characterIndex
 {
-    unichar c = [[UIF_EXTRA_NSTypesetter(self)->_attributedString string] characterAtIndex: characterIndex];
+    NSString *string = [UIF_EXTRA_NSTypesetter(self)->_attributedString string];
+    unichar c = [string characterAtIndex: characterIndex];
+    // A carriage return and line feed end one paragraph between them, at the line feed.
+    if (c == 0x0d && characterIndex + 1 < [string length] && [string characterAtIndex: characterIndex + 1] == 0x0a)
+        return NSTypesetterZeroAdvancementAction;
     if ([[NSCharacterSet newlineCharacterSet] characterIsMember: c]) {
         return NSTypesetterParagraphBreakAction;
     }
