@@ -17,7 +17,7 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// BRA, Bcc and DBcc with 8 and 16-bit displacements
+// BRA and Bcc with 8, 16 and 32-bit displacements, DBcc
 
 #include "emu_m68k_jit_emit.h"
 
@@ -57,23 +57,39 @@ void EmitDbcc(Emitter& e, const Insn& i, uint32_t index)
 }
 }
 
-// `value` of the Insn is the target's offset from the block's start
+// The target of a branch, as an offset from the block's start, into i.value. `low` is the opcode's low byte: an 8-bit
+// displacement, or 0 for one word behind the opcode and 0xFF for two.
+bool DecodeDisplacement(Source& s, uint32_t& off, uint8_t low, Insn& i)
+{
+	uint32_t disp = static_cast<uint32_t>(static_cast<int8_t>(low));
+	uint16_t high = 0;
+	uint16_t word = 0;
+	if (low == 0)
+	{
+		if (!s.Next(off, word))
+			return false;
+		disp = static_cast<uint32_t>(static_cast<int16_t>(word));
+	}
+	else if (low == 0xFF)
+	{
+		if (!s.Next(off, high) || !s.Next(off, word))
+			return false;
+		disp = static_cast<uint32_t>(high) << 16 | word;
+	}
+	i.value = static_cast<int32_t>(i.off + 2 + disp);
+	return true;
+}
+
 bool DecodeBranch(Source& s, uint32_t, uint32_t& off, uint16_t w, Insn& i)
 {
 	const unsigned cc = (w >> 8) & 15;
 	const bool dbcc = (w & 0xF0F8) == 0x50C8;
-	// without BSR and the 32-bit displacement
-	if (!dbcc && ((w & 0xF000) != 0x6000 || cc == 1 || (w & 0xFF) == 0xFF))
+	// without BSR, which is in the flow family
+	if (!dbcc && ((w & 0xF000) != 0x6000 || cc == 1))
 		return false;
-	int32_t disp = static_cast<int8_t>(w);
-	if (dbcc || !(w & 0xFF))
-	{
-		uint16_t ext;
-		if (!s.Next(off, ext))
-			return false;
-		disp = static_cast<int16_t>(ext);
-	}
-	i.value = i.off + 2 + disp;
+	// DBcc always has one word
+	if (!DecodeDisplacement(s, off, dbcc ? 0 : static_cast<uint8_t>(w), i))
+		return false;
 	// a branch to an odd address is left to the interpreter
 	if (i.value & 1)
 		return false;
