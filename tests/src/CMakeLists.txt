@@ -5,7 +5,7 @@ set(DARLING_TEST_RUNNER "darling;exec" CACHE STRING
 	"Command list used to execute Darwin regression programs")
 
 # darling_guest_test(<name> [DISPLAY] [ARC] [ARCHS <arch>...] LIBRARIES <framework>...)
-# builds tests/src/<name>.m (or .c) for each enabled slice named and registers one test per slice. A DISPLAY test draws with
+# builds tests/src/<name>.m (or .c, .mm) for each enabled slice named and registers one test per slice. A DISPLAY test draws with
 # OpenGL and is skipped without an X11 or Wayland display.
 function(darling_guest_test name)
 	cmake_parse_arguments(T "DISPLAY;ARC" "" "ARCHS;LIBRARIES" ${ARGN})
@@ -19,6 +19,9 @@ function(darling_guest_test name)
 	set(source ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/${name}.m)
 	if (NOT EXISTS ${source})
 		set(source ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/${name}.c)
+	endif()
+	if (NOT EXISTS ${source})
+		set(source ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/${name}.mm)
 	endif()
 	foreach (arch IN LISTS T_ARCHS)
 		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
@@ -1699,6 +1702,17 @@ if (TARGET AudioToolboxCore AND TARGET CallsDialer AND TARGET NewsUI AND TARGET 
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
 		add_dependencies(private_stub_apps_${arch} AudioToolboxCore CallsDialer NewsUI PhoneKit Silex
 			UIAccessibility)
+	endforeach()
+endif()
+
+# Private frameworks of Migration Assistant, Audio MIDI Setup, Disk Utility and System Information
+if (TARGET AboutSettings AND TARGET ExpansionSlotSupport AND TARGET FindMyDeviceUI AND TARGET MobileObliteration AND TARGET Restore
+		AND TARGET SPSupport AND TARGET Seeding AND TARGET SetupAssistantFramework AND TARGET apfs_boot_mount AND TARGET caulk
+		AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_stub_utilities ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES cxx)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_utilities_${arch} AboutSettings ExpansionSlotSupport FindMyDeviceUI MobileObliteration Restore
+			SPSupport Seeding SetupAssistantFramework apfs_boot_mount caulk)
 	endforeach()
 endif()
 
