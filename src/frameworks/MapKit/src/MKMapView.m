@@ -24,6 +24,7 @@
 #import <MapKit/MKPointOfInterestFilter.h>
 #import <MapKit/MKStandardMapConfiguration.h>
 #import <MapKit/MKUserLocation.h>
+#import "MKAnnotationDrawing.h"
 #import "MKGeometryInternal.h"
 #import "MKOverlayInternal.h"
 #if !MAPKIT_UIKIT
@@ -246,6 +247,25 @@ static BOOL DarlingRectContains(MKMapRect rect, CLLocationCoordinate2D coordinat
         double nearest = DarlingNearestX(MKMapRectGetMidX(overlay.boundingMapRect), _state->_center.x) - MKMapRectGetMidX(overlay.boundingMapRect);
         for (int copy = -1; copy <= 1; copy++)
             [self _darlingDraw:renderer shift:nearest + copy * MKMapSizeWorld.width visible:visible inContext:context];
+    }
+    [self _darlingDrawTitles];
+}
+
+// GUESS: the look of a title, and that an adaptive one always shows; macOS hides some of them if there is little room.
+- (void)_darlingDrawTitles
+{
+    for (id<MKAnnotation> annotation in _state->_annotations)
+    {
+        MKMarkerAnnotationView *view = (MKMarkerAnnotationView *)[_state->_views objectForKey:annotation];
+        if (![view isKindOfClass:[MKMarkerAnnotationView class]] || view.hidden || view.titleVisibility == MKFeatureVisibilityHidden)
+            continue;
+        NSString *title = [annotation respondsToSelector:@selector(title)] ? annotation.title : nil;
+        if (title.length == 0)
+            continue;
+        NSDictionary *attributes = DarlingMKTextAttributes(11, [MKPlatformColor darkGrayColor]);
+        CGSize size = [title sizeWithAttributes:attributes];
+        CGRect frame = view.frame;
+        [title drawInRect:CGRectMake(CGRectGetMidX(frame) - size.width / 2, CGRectGetMaxY(frame), size.width, size.height) withAttributes:attributes];
     }
 }
 
@@ -819,9 +839,17 @@ static void DarlingCheckRegion(MKCoordinateRegion region)
     if (![(id)annotation isKindOfClass:[NSObject class]])
         return;
     if (add)
+    {
         [(NSObject *)annotation addObserver:self forKeyPath:@"coordinate" options:0 context:&DarlingCoordinateContext];
+        if ([annotation respondsToSelector:@selector(title)])
+            [(NSObject *)annotation addObserver:self forKeyPath:@"title" options:0 context:&DarlingCoordinateContext];
+    }
     else
+    {
         [(NSObject *)annotation removeObserver:self forKeyPath:@"coordinate" context:&DarlingCoordinateContext];
+        if ([annotation respondsToSelector:@selector(title)])
+            [(NSObject *)annotation removeObserver:self forKeyPath:@"title" context:&DarlingCoordinateContext];
+    }
 }
 
 - (void)observeValueForKeyPath:(NSString *)path ofObject:(id)object change:(NSDictionary *)change context:(void *)context
@@ -829,6 +857,11 @@ static void DarlingCheckRegion(MKCoordinateRegion region)
     if (context != &DarlingCoordinateContext)
     {
         [super observeValueForKeyPath:path ofObject:object change:change context:context];
+        return;
+    }
+    if ([path isEqualToString:@"title"])
+    {
+        [self performSelectorOnMainThread:@selector(_darlingRedraw) withObject:nil waitUntilDone:[NSThread isMainThread]];
         return;
     }
     if ([NSThread isMainThread])
@@ -867,6 +900,7 @@ static void DarlingCheckRegion(MKCoordinateRegion region)
     if (view != nil)
     {
         [view removeFromSuperview];
+        [self _darlingRedraw]; // Its title is outside of the view.
         if (view.reuseIdentifier != nil)
             [_state->_unusedViews addObject:view];
         if ([_state->_unusedViews count] > DarlingMaximumUnusedViews)
@@ -992,6 +1026,7 @@ static void DarlingCheckRegion(MKCoordinateRegion region)
     [_state->_views setObject:view forKey:annotation];
     [self _darlingPlaceView:view forAnnotation:annotation];
     [self addSubview:view];
+    [self _darlingRedraw];
     // It was selected before the map had a size. GUESS: the delegate does not hear about that.
     if (annotation == _state->_selected)
         [view setSelected:YES animated:NO];
@@ -1026,7 +1061,10 @@ static void DarlingCheckRegion(MKCoordinateRegion region)
     frame.origin = CGPointMake(floor(point.x + offset.x - frame.size.width / 2.0), floor(point.y + offset.y - frame.size.height / 2.0));
     // A subclass may set its offset whenever it gets a frame.
     if (!CGRectEqualToRect(frame, view.frame))
+    {
         view.frame = frame;
+        [self _darlingRedraw];
+    }
 }
 
 - (void)_darlingPlaceAnnotationView:(MKAnnotationView *)view
