@@ -33,6 +33,7 @@ namespace m68k_jit
 	F(Flow) \
 	F(Logic) \
 	F(Move) \
+	F(Muldiv) \
 	F(Multi) \
 	F(Sr)
 

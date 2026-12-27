@@ -24,6 +24,7 @@ uint32_t base;
 	F(flow) \
 	F(logic) \
 	F(move) \
+	F(muldiv) \
 	F(multi) \
 	F(sr)
 

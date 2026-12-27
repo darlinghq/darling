@@ -71,6 +71,7 @@ set(M68K_JIT_FAMILIES
 	flow
 	logic
 	move
+	muldiv
 	multi
 	sr
 )
