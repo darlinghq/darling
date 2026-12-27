@@ -19,7 +19,13 @@ static const NSTimeInterval maximumSecondsOfPage = 10;
 
 @implementation PDFPage (Annotations)
 
-// Inside the lock of the reader.
+// The reader of a page of a file; a page that an application made has none.
+- (id)_darlingAnnotationsLock
+{
+    return (id)_reader ?: (id)self;
+}
+
+// Inside that lock.
 - (NSArray *)_readAnnotations
 {
     NSMutableArray *result = [NSMutableArray array];
@@ -30,7 +36,8 @@ static const NSTimeInterval maximumSecondsOfPage = 10;
     CFMutableDictionaryRef popups = CFDictionaryCreateMutable(NULL, 0, NULL, NULL);
     NSException *failure = nil;
     @try {
-        CGPDFDictionaryRef page = CGPDFPageGetDictionary(_pageRef), dictionary;
+        // a page that an application made has none
+        CGPDFDictionaryRef page = _pageRef ? CGPDFPageGetDictionary(_pageRef) : NULL, dictionary;
         CGPDFArrayRef array;
         if (page && CGPDFDictionaryGetArray(page, "Annots", &array)) {
             DarlingPDFReadBudget budget = {maximumValuesOfPage, maximumBytesOfPage};
@@ -120,13 +127,81 @@ static const NSTimeInterval maximumSecondsOfPage = 10;
 - (NSArray<PDFAnnotation *> *)annotations
 {
     // not kept: unlocking gives the document other pages
-    if (_darlingState == NULL || [self _isUnreadable])
+    if (_darlingState == NULL || (_pageRef != NULL && [self _isUnreadable]))
         return [NSArray array];
-    @synchronized (_reader) {
+    @synchronized ([self _darlingAnnotationsLock]) {
         if (!_darlingState->annotations)
             _darlingState->annotations = [[self _readAnnotations] copy];
         return [[_darlingState->annotations retain] autorelease];
     }
+}
+
+// Puts a list with or without the annotation in place of the one that others may be going through. Checked
+// and replaced under one lock, so that no change of another thread is lost. NO when it was so already.
+- (BOOL)_darlingList:(PDFAnnotation *)annotation present:(BOOL)present
+{
+    NSArray *old;
+    @synchronized ([self _darlingAnnotationsLock]) {
+        NSMutableArray *list = [NSMutableArray arrayWithArray: _darlingState->annotations];
+        if (([list indexOfObjectIdenticalTo: annotation] != NSNotFound) == present)
+            return NO;
+        if (present)
+            [list addObject: annotation];
+        else
+            [list removeObjectIdenticalTo: annotation];
+        old = _darlingState->annotations;
+        _darlingState->annotations = [list copy];
+    }
+    // releasing may run an application's code
+    [old release];
+    return YES;
+}
+
+// A page of a locked document may have no page of the file.
+- (BOOL)_darlingIsLocked
+{
+    return _pageRef != NULL ? [self _isUnreadable] : [[self document] isLocked];
+}
+
+// On top of the others, with its pop-up. GUESS: one that the page has stays where it is, and one of
+// another page leaves that one. The documentation says nothing of the notification but its name.
+- (void)addAnnotation:(PDFAnnotation *)annotation
+{
+    if (!annotation || _darlingState == NULL)
+        return;
+    if ([self _darlingIsLocked]) {
+        NSLog(@"PDFKit: a locked page takes no annotation");
+        return;
+    }
+    if ([[self annotations] indexOfObjectIdenticalTo: annotation] != NSNotFound)
+        return;
+    [[annotation retain] autorelease];
+    PDFPage *before = [annotation page];
+    if (before != self)
+        [before removeAnnotation: annotation];
+    // an observer of that removal may have added it
+    if (![self _darlingList: annotation present: YES])
+        return;
+    [annotation _darlingSetPage: self];
+    [[NSNotificationCenter defaultCenter] postNotificationName: PDFPageAnnotationAddedNotification object: self];
+    [self addAnnotation: [annotation popup]];
+}
+
+- (void)removeAnnotation:(PDFAnnotation *)annotation
+{
+    if (!annotation || _darlingState == NULL
+            || [[self annotations] indexOfObjectIdenticalTo: annotation] == NSNotFound)
+        return;
+    // the caller may go on using it
+    [[annotation retain] autorelease];
+    // read while the annotation still leads to the document
+    [annotation action];
+    if (![self _darlingList: annotation present: NO])
+        return;
+    if ([annotation page] == self)
+        [annotation _darlingSetPage: nil];
+    [[NSNotificationCenter defaultCenter] postNotificationName: PDFPageAnnotationRemovedNotification object: self];
+    [self removeAnnotation: [annotation popup]];
 }
 
 - (BOOL)displaysAnnotations

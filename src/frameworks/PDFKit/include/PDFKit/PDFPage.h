@@ -92,6 +92,8 @@ NS_ASSUME_NONNULL_BEGIN
 // In the order of the file, read on first use.
 @property (nonatomic, readonly) NSArray<PDFAnnotation *> *annotations;
 @property (nonatomic) BOOL displaysAnnotations;
+- (void)addAnnotation:(PDFAnnotation *)annotation;
+- (void)removeAnnotation:(PDFAnnotation *)annotation;
 // The topmost one that is displayed at a point in page space; not a pop-up.
 - (nullable PDFAnnotation *)annotationAtPoint:(CGPoint)point;
 @end
