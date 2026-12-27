@@ -125,6 +125,14 @@ public struct HorizontalStack: Placeable {
         return result
     }
 
+    private func offset(_ alignment: Alignment, _ height: CGFloat, in total: CGFloat) -> CGFloat {
+        switch alignment {
+        case .top: return 0
+        case .center: return (total - height) / 2
+        case .bottom: return total - height
+        }
+    }
+
     // Each child is offered the width that the ones before it left.
     private func row(_ size: CGSize, _ traitCollection: JUTraitCollection)
         -> [(any Placeable, Properties, CGFloat, JUMeasurements)] {
@@ -153,19 +161,16 @@ public struct HorizontalStack: Placeable {
                 + last.1.trailingSpacing.value(in: environment, rounded: Dimensions.defaultRoundingRule)
         }
         let height = items.map { $0.3.size.height }.max() ?? 0
+        // The baselines are those of the first child, where its alignment puts it.
+        let shift = items.first.map { offset($0.1.alignment, $0.3.size.height, in: height) } ?? 0
         return JUMeasurements(size: CGSize(width: width, height: height),
-                              firstBaseline: items.first?.3.firstBaseline ?? 0,
-                              lastBaseline: items.first?.3.lastBaseline ?? 0)
+                              firstBaseline: items.first.map { shift + $0.3.firstBaseline } ?? 0,
+                              lastBaseline: items.first.map { shift + $0.3.lastBaseline } ?? 0)
     }
 
     public func place(at rect: CGRect, with traitCollection: JUTraitCollection) {
         for (child, properties, x, measured) in row(rect.size, traitCollection) {
-            var y = rect.minY
-            switch properties.alignment {
-            case .top: break
-            case .center: y = rect.midY - measured.size.height / 2
-            case .bottom: y = rect.maxY - measured.size.height
-            }
+            let y = rect.minY + offset(properties.alignment, measured.size.height, in: rect.height)
             let frame = CGRect(x: rect.minX + x, y: y, width: measured.size.width, height: measured.size.height)
             child.place(at: frame.withLayoutDirection(traitCollection.layoutDirection, relativeTo: rect),
                         with: traitCollection)

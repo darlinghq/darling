@@ -103,7 +103,9 @@ public struct Resize: Placeable {
 
     public func place(at rect: CGRect, with traitCollection: JUTraitCollection) {
         let size = measure(toFit: rect.size, with: traitCollection).size
-        child.place(at: CGRect(origin: rect.origin, size: size), with: traitCollection)
+        let frame = CGRect(origin: rect.origin, size: size)
+        child.place(at: frame.withLayoutDirection(traitCollection.layoutDirection, relativeTo: rect),
+                    with: traitCollection)
     }
 }
 
@@ -127,6 +129,8 @@ public struct Constrain: Placeable {
 
     public func place(at rect: CGRect, with traitCollection: JUTraitCollection) {
         let size = CGSize(width: width.constrain(rect.width), height: height.constrain(rect.height))
-        child.place(at: CGRect(origin: rect.origin, size: size), with: traitCollection)
+        let frame = CGRect(origin: rect.origin, size: size)
+        child.place(at: frame.withLayoutDirection(traitCollection.layoutDirection, relativeTo: rect),
+                    with: traitCollection)
     }
 }

@@ -127,6 +127,18 @@ struct Filling: Layout {
     row.place(at: area, with: rtl)
     check("horizontal stack right to left", c.frame == rect(158, 20, 50, 20))
 
+    let short = Box(50, 10), tall = Box(30, 50)
+    var mixed = HorizontalStack(with: nil)
+    mixed.add(short, with: { $0.alignment = .center })
+    mixed.add(tall, with: nil)
+    let centeredBaseline = mixed.measure(toFit: area.size, with: ltr).firstBaseline
+    var low2 = HorizontalStack(with: nil)
+    low2.add(short, with: { $0.alignment = .bottom })
+    low2.add(tall, with: nil)
+    low2.place(at: area, with: ltr)
+    check("row baselines", centeredBaseline == 28 && low2.measure(toFit: area.size, with: ltr).lastBaseline == 48)
+    check("bottom alignment", short.frame == rect(10, 410, 50, 10))
+
     let e = Box(40, 10), f = Box(40, 10)
     let disjoint = DisjointStack(with: { $0.topEdge = .anchored(to: CGFloat(1)) })
         .inserting(e, at: nil, with: { $0.trailingEdge = .anchored(to: CGFloat(5)) })
@@ -169,6 +181,13 @@ struct Filling: Layout {
                                 height: MeasurementRange(minimum: 25, maximum: nil))
     check("constrain", constrained.measure(toFit: area.size, with: ltr).size == CGSize(width: 90, height: 25))
 
+    Pin(badge, to: .trailingEdge, of: title).place(at: area, with: rtl)
+    check("pin right to left", title.frame == rect(150, 20, 60, 20) && badge.frame == rect(140, 25, 10, 10))
+    resized.place(at: area, with: rtl)
+    check("resize right to left", h.frame == rect(140, 20, 70, 10))
+    constrained.place(at: area, with: rtl)
+    check("constrain right to left", i.frame == rect(120, 20, 90, 400))
+
     let top = Sized(60, 20), none = Sized(10, 0), low = Sized(100, 30)
     let flow = VerticalFlowLayout(expandChildrenToFit: false, children: [
         .make(forView: top, topSpace: CGFloat(4), bottomSpace: CGFloat(6), verticalPlacement: .top,
@@ -182,6 +201,16 @@ struct Filling: Layout {
     check("vertical flow", top.frame == rect(80, 24, 60, 20) && none.frame == .zero
         && low.frame == rect(10, 60, 100, 30) && flowRect.size.height == 70
         && flow.measurements(fitting: area.size, in: env).size.height == 70)
+
+    let mirroredFlow = TraitEnvironmentPlaceholder(traitCollection: rtl)
+    flow.placeChildren(relativeTo: area, in: mirroredFlow)
+    check("flow right to left", low.frame == rect(110, 60, 100, 30))
+    let stretched = Sized(60, 20)
+    VerticalFlowLayout(expandChildrenToFit: true, children: [
+        .make(forView: stretched, topSpace: ZeroDimension.zero, bottomSpace: nil, verticalPlacement: .top,
+              horizontalPlacement: .center, excludeWhen: []),
+    ]).placeChildren(relativeTo: area, in: env)
+    check("flow fills width", stretched.frame == rect(10, 20, 200, 20))
 
     let first = Sized(60, 20), hidden = Sized(60, 20), second = Sized(70, 10)
     hidden.isHidden = true
