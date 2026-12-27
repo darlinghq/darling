@@ -1,0 +1,15 @@
+--- a/src/stdio/__fdopen.c
++++ b/src/stdio/__fdopen.c
+@@ -17,6 +17,12 @@
+ 		return 0;
+ 	}
+ 
++	/* Darwin fails for a descriptor that is not open */
++	if (__syscall(SYS_fcntl, fd, F_GETFL) < 0) {
++		errno = EBADF;
++		return 0;
++	}
++
+ 	/* Allocate FILE+buffer or fail */
+ 	if (!(f=malloc(sizeof *f + UNGET + BUFSIZ))) return 0;
+ 
