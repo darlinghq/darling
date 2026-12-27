@@ -17,7 +17,12 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef CONTACTS_CNCONTACTRELATION_H
+#define CONTACTS_CNCONTACTRELATION_H
+
+#import <Foundation/Foundation.h>
+
+NS_ASSUME_NONNULL_BEGIN
 
 extern NSString * const CNLabelContactRelationCousin API_AVAILABLE(macos(10.15));
 extern NSString * const CNLabelContactRelationCousinFathersBrothersDaughter API_AVAILABLE(macos(10.15));
@@ -236,6 +241,17 @@ extern NSString * const CNLabelContactRelationYoungerSister API_AVAILABLE(macos(
 extern NSString * const CNLabelContactRelationYoungestBrother API_AVAILABLE(macos(10.15));
 extern NSString * const CNLabelContactRelationYoungestSister API_AVAILABLE(macos(10.15));
 
-@interface CNContactRelation : NSObject
+// The name of a person related to a contact. How they are related is the label of the labeled value.
+API_AVAILABLE(macos(10.11))
+@interface CNContactRelation : NSObject <NSCopying, NSSecureCoding>
+
+@property (readonly, copy, NS_NONATOMIC_IOSONLY) NSString *name;
+
++ (instancetype)contactRelationWithName:(NSString *)name;
+- (instancetype)initWithName:(NSString *)name;
 
 @end
+
+NS_ASSUME_NONNULL_END
+
+#endif
