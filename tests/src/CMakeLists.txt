@@ -43,6 +43,12 @@ endif()
 # LaunchServices: applications and documents named by relative paths, by open(1) and by the API
 darling_guest_test(launchservices_open_relative_path LIBRARIES AppKit CoreServices)
 
+# HIToolbox: a window has at most one activate event waiting for the program
+darling_guest_test(classic_activate_events DISPLAY ARCHS i386 LIBRARIES Carbon)
+
+# QuickDraw: what a picture records of CopyBits
+darling_guest_test(qd_picture_bitmap_copy ARCHS i386 LIBRARIES Carbon)
+
 # HIToolbox: the colors and metrics of Carbon menus as HITheme draws and reports them
 darling_guest_test(carbon_menu_look LIBRARIES Carbon)
 
@@ -65,6 +71,9 @@ foreach (arch IN ITEMS x86_64 i386)
 	add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 endforeach()
+
+# libsystem_kernel: the condition flags in the context of a signal
+darling_guest_test(flags_across_signals ARCHS arm64 x86_64 LIBRARIES)
 
 # Foundation: NSDecimal arithmetic and scanning, from the foundation submodule's tests
 set(nsdecimal_test "${CMAKE_SOURCE_DIR}/src/external/foundation/tests/nsdecimal-arithmetic.m")
@@ -267,6 +276,7 @@ darling_guest_test(opengl_viewless_flush_cgl DISPLAY LIBRARIES OpenGL)
 # AppKit: view to backing store conversions
 darling_guest_test(appkit_view_backing_flipped DISPLAY LIBRARIES AppKit Foundation)
 darling_guest_test(appkit_text_content_type DISPLAY LIBRARIES AppKit Foundation)
+darling_guest_test(mapkit_pitch_button DISPLAY LIBRARIES MapKit AppKit Foundation)
 
 # AuthenticationServices
 foreach (name IN ITEMS constants controller web_session_error_domain)
@@ -1020,6 +1030,19 @@ if (TARGET CoreCDPUI AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# The macOS PhotosUI, not the iOSSupport one of the same name (LP64-only)
+if (TARGET PhotosUI_macOS AND DARLING_ARCHS_64BIT)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target photosui_project_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/photosui_project.m)
+		target_include_directories(${target} BEFORE PRIVATE "${CMAKE_SOURCE_DIR}/src/frameworks/PhotosUI/macos/include")
+		target_compile_options(${target} PRIVATE -fobjc-arc)
+		target_link_libraries(${target} system objc Foundation AppKit Photos PhotosUI_macOS)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
 # InAppMessagesCore minimal stub (LP64-only)
 if (TARGET InAppMessagesCore AND DARLING_ARCHS_64BIT)
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
@@ -1205,12 +1228,135 @@ endif()
 # PencilKit (64-bit only)
 if (TARGET PencilKit)
 	darling_guest_test(pencilkit_metal ARC ARCHS x86_64 arm64 LIBRARIES Metal PencilKit)
+	darling_guest_test(pencilkit_steps ARC ARCHS x86_64 arm64 LIBRARIES PencilKit AppKit CoreGraphics Foundation)
 	darling_guest_test(pencilkit_textview ARC ARCHS x86_64 arm64 LIBRARIES AppKit)
+endif()
+
+# Private EventKit names that Calendar links
+if (TARGET EventKit)
+	darling_guest_test(eventkit_calendar_app_classes ARCHS x86_64 LIBRARIES EventKit)
+endif()
+
+# Private AddressBook names that Contacts links
+if (TARGET AddressBook)
+	darling_guest_test(addressbook_contacts_names ARCHS x86_64 LIBRARIES AddressBook)
+endif()
+
+# Private names that the Photos app links, and the parents of the Photos classes
+if (TARGET Photos)
+	darling_guest_test(photos_app_names ARCHS x86_64 LIBRARIES Photos)
+endif()
+
+# Private names of Mac Catalyst frameworks that single applications link (64-bit only)
+if (TARGET MessageUI AND TARGET IntentsUI)
+	darling_guest_test(apps_private_catalyst_names ARCHS x86_64)
+endif()
+
+# The drawing model of PencilKit, from Swift
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET PencilKit AND TARGET swiftAppKit)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(pencilkit_drawing_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/pencilkit_drawing.swift"
+		MODULES PencilKit Foundation CoreGraphics AppKit
+		FLAGS -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	set(previous)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target pencilkit_drawing_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${pencilkit_drawing_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${target} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${target})
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		target_link_libraries(${target} PencilKit AppKit CoreGraphics Foundation objc
+			"${swift_dir}/libswiftCore.dylib" swiftFoundation swiftCoreGraphics swiftAppKit)
+		add_test(NAME ${target}
+			COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
+# The Mac Catalyst PencilKit: the same test on UIKit, and the tool picker
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET PencilKit_iOSSupport)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(pencilkit_drawing_catalyst_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/pencilkit_drawing.swift"
+		MODULES Foundation CoreGraphics
+		SUBDIR_MODULES iOSSupport/PencilKit iOSSupport/UIKit
+		FLAGS -D PENCILKIT_UIKIT -F "${DARLING_SWIFT_SDK}/System/iOSSupport/System/Library/Frameworks"
+			-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	# The linker has to find what UIKit re-exports by install name.
+	set(reexports)
+	foreach (name IN ITEMS UIKitCore PrintKitUI ShareSheet DocumentManager)
+		string(APPEND reexports " -Wl,-dylib_file,/System/iOSSupport/System/Library/PrivateFrameworks/${name}.framework/Versions/A/${name}:${CMAKE_BINARY_DIR}/src/private-frameworks/${name}/${name}")
+	endforeach()
+	set(previous)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target pencilkit_drawing_catalyst_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${pencilkit_drawing_catalyst_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${target} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${target})
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\" ${reexports}")
+		target_link_libraries(${target} PencilKit_iOSSupport UIKit CoreGraphics Foundation objc
+			"${swift_dir}/libswiftCore.dylib" swiftFoundation swiftCoreGraphics)
+
+		set(picker pencilkit_toolpicker_${arch})
+		add_darling_executable(${picker} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/pencilkit_toolpicker.m)
+		target_compile_options(${picker} PRIVATE -fobjc-arc)
+		target_include_directories(${picker} BEFORE PRIVATE "${CMAKE_SOURCE_DIR}/src/frameworks/PencilKit/iOSSupport/include"
+			"${CMAKE_SOURCE_DIR}/src/frameworks/UIKit/include")
+		set_property(TARGET ${picker} APPEND_STRING PROPERTY LINK_FLAGS "${reexports}")
+		target_link_libraries(${picker} PencilKit_iOSSupport UIKit CoreGraphics Foundation objc)
+		foreach (name IN ITEMS ${target} ${picker})
+			add_test(NAME ${name} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${name}>)
+			set_tests_properties(${name} PROPERTIES TIMEOUT 120)
+		endforeach()
+	endforeach()
+endif()
+
+# The Mac Catalyst PaperKit. UIKit asks for a screen, so the test needs a display.
+if (TARGET PaperKit_iOSSupport)
+	add_darling_swift_object(paperkit_markup_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/paperkit_markup.swift"
+		MODULES Foundation CoreGraphics
+		SUBDIR_MODULES iOSSupport/PaperKit iOSSupport/PencilKit iOSSupport/UIKit
+		FLAGS -F "${DARLING_SWIFT_SDK}/System/iOSSupport/System/Library/Frameworks"
+			-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	set(previous)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target paperkit_markup_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${paperkit_markup_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${target} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${target})
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\" ${reexports}")
+		target_link_libraries(${target} PaperKit_iOSSupport PencilKit_iOSSupport UIKit CoreGraphics Foundation objc
+			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" swiftFoundation swiftCoreGraphics)
+		add_test(NAME ${target}
+			COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
+	endforeach()
 endif()
 
 # The Mac Catalyst ContactsUI is 64-bit only
 if (TARGET ContactsUI_iOSSupport)
 	darling_guest_test(contactsui_catalyst_names ARCHS x86_64)
+endif()
+
+# The Mac Catalyst MediaPlayer and AVKit are 64-bit only
+if (TARGET MediaPlayer_iOSSupport AND TARGET AVKit_iOSSupport)
+	darling_guest_test(mediaplayer_podcasts_classes ARCHS x86_64)
 endif()
 
 # DocumentCamera: page orientations, and placeholder classes (64-bit only)
@@ -1246,6 +1392,15 @@ if (TARGET iCloudQuotaUI AND DARLING_ARCHS_64BIT)
 		target_link_libraries(${target} system objc Foundation AppKit iCloudQuotaUI)
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# The classes and constants of small private frameworks that are 64-bit only
+if (TARGET ApplePushService AND TARGET AskPermission AND TARGET CoreSuggestions AND TARGET FamilyCircle
+		AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_stub_names ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_names_${arch} ApplePushService AskPermission CoreSuggestions FamilyCircle)
 	endforeach()
 endif()
 
@@ -1618,6 +1773,11 @@ darling_guest_test(cloudkit_record_kvc ARC LIBRARIES CloudKit)
 # CoreServices: FSEvents
 darling_guest_test(fsevents_exclusion_paths LIBRARIES CoreServices)
 darling_guest_test(mapkit_string_constants LIBRARIES MapKit)
+darling_guest_test(mapkit_maps_app_names ARCHS x86_64 LIBRARIES MapKit)
+# The Mac Catalyst MapKit is 64-bit only
+if (TARGET MapKit_iOSSupport)
+	darling_guest_test(mapkit_catalyst ARCHS x86_64 LIBRARIES CoreGraphics)
+endif()
 darling_guest_test(cloudkit_expression_value ARC LIBRARIES CloudKit)
 darling_guest_test(cloudkit_create_guid ARC LIBRARIES CloudKit)
 darling_guest_test(cloudkit_acceptable_values ARC LIBRARIES CloudKit CoreLocation)
@@ -1651,7 +1811,7 @@ if (ENABLE_TESTS AND DARLING_ARCHS_64BIT AND TARGET ToneLibrary)
 	endforeach()
 endif()
 
-# The protocols of PaperKit that applications conform to
+# PaperKit: the protocols that applications conform to, and the view controller
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftPaperKit AND "x86_64" IN_LIST DARLING_ARCHS)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
 	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
@@ -1669,6 +1829,31 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftPaperKit AND "x86_64" IN_LIST DARLING_
 	add_test(NAME paperkit_protocols_x86_64
 		COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:paperkit_protocols_x86_64>)
 	set_tests_properties(paperkit_protocols_x86_64 PROPERTIES TIMEOUT 120)
+
+	if (TARGET swiftAppKit)
+		add_darling_swift_object(paperkit_view_test PROGRAM
+			SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/paperkit_view.swift"
+			MODULES PaperKit Foundation CoreGraphics AppKit
+			FLAGS -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+		set(previous)
+		foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+			set(target paperkit_view_${arch})
+			add_darling_executable(${target} ARCHS ${arch} SOURCES ${paperkit_view_test_OBJECT})
+			set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+			if (previous)
+				add_dependencies(${target} ${previous}) # they share the Swift object
+			endif()
+			set(previous ${target})
+			set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+				" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+			add_dependencies(${target} swiftPaperKit swiftFoundation swiftCoreGraphics swiftAppKit)
+			target_link_libraries(${target} swiftPaperKit AppKit CoreGraphics Foundation objc
+				"${swift_dir}/libswiftCore.dylib" swiftFoundation swiftCoreGraphics swiftAppKit)
+			add_test(NAME ${target}
+				COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+			set_tests_properties(${target} PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
+		endforeach()
+	endif()
 endif()
 
 # PDS minimal stub (LP64 only)
@@ -1711,6 +1896,7 @@ darling_guest_test(mediaplayer_string_constants LIBRARIES MediaPlayer)
 darling_guest_test(launchservices_calendar_mail_symbols ARC LIBRARIES CoreServices CoreFoundation)
 darling_guest_test(mobileasset_constants LIBRARIES MobileAsset)
 darling_guest_test(quicklook_constants LIBRARIES QuickLook CoreFoundation)
+darling_guest_test(avfoundation_asset_downloads LIBRARIES AVFoundation)
 if (TARGET AVFoundation AND TARGET MobileGestalt AND TARGET CoreServices)
 	darling_guest_test(avf_mobilegestalt_ls_strings)
 	foreach (arch IN ITEMS x86_64 i386)
@@ -1721,11 +1907,12 @@ if (TARGET AVFoundation AND TARGET MobileGestalt AND TARGET CoreServices)
 endif()
 darling_guest_test(avfoundation_quicktime_constants LIBRARIES AVFoundation)
 # AVFoundation re-exports AVFAudio, which the linker has to find in the build tree
-foreach (arch IN ITEMS x86_64 i386)
-	if (TARGET avfoundation_quicktime_constants_${arch})
-		set_property(TARGET avfoundation_quicktime_constants_${arch} APPEND_STRING PROPERTY LINK_FLAGS
+foreach (target IN ITEMS avfoundation_quicktime_constants_x86_64 avfoundation_quicktime_constants_i386
+		avfoundation_asset_downloads_x86_64 avfoundation_asset_downloads_i386)
+	if (TARGET ${target})
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
 			" -Wl,-dylib_file,/System/Library/Frameworks/AVFAudio.framework/Versions/A/AVFAudio:${CMAKE_BINARY_DIR}/src/frameworks/AVFAudio/AVFAudio")
-		add_dependencies(avfoundation_quicktime_constants_${arch} AVFAudio)
+		add_dependencies(${target} AVFAudio)
 	endif()
 endforeach()
 darling_guest_test(avrouting_classes LIBRARIES AVFoundation Foundation)

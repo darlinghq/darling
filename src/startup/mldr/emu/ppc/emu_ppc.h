@@ -28,6 +28,15 @@ struct load_results;
 struct emu_ppc_cpu;
 struct emu_hl_guest_call;
 
+// The processor a PowerPC guest runs on: a G3 (750), or a G4 (7400), which has AltiVec
+enum emu_ppc_model {
+	EMU_PPC_MODEL_G3 = 3,
+	EMU_PPC_MODEL_G4 = 4,
+};
+
+// The processor of this process: DARLING_PPC_CPU (G3 or G4), or the default
+enum emu_ppc_model emu_ppc_model(void);
+
 // PowerPC guests (lr->emulated_ppc): 32-bit PowerPC Mach-O images run by the PowerPC CPU backend
 // (emu_ppc_backend.h) in this 64-bit mldr, in the guest memory of the 32-bit guests (emu_guest_alloc32.h).
 //
