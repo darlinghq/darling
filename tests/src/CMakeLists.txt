@@ -1454,6 +1454,16 @@ if (TARGET ContactsUI_iOSSupport)
 	darling_guest_test(contactsui_catalyst_names ARCHS x86_64)
 endif()
 
+# The Mac Catalyst OnBoardingKit (64-bit only)
+if (TARGET OnBoardingKit_iOSSupport)
+	darling_guest_test(onboardingkit_catalyst DISPLAY ARC ARCHS x86_64 arm64 LIBRARIES UIKitCore CoreGraphics)
+	foreach (arch IN ITEMS x86_64 arm64)
+		if (TARGET onboardingkit_catalyst_${arch})
+			target_include_directories(onboardingkit_catalyst_${arch} BEFORE PRIVATE "${CMAKE_SOURCE_DIR}/src/frameworks/UIKit/include")
+		endif()
+	endforeach()
+endif()
+
 # The Mac Catalyst MediaPlayer and AVKit are 64-bit only
 if (TARGET MediaPlayer_iOSSupport AND TARGET AVKit_iOSSupport)
 	darling_guest_test(mediaplayer_podcasts_classes ARCHS x86_64)
