@@ -1208,11 +1208,16 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
     [self _scanLineFragmentForProposedRect: _scanRect remainingRect: &remainingRect];
 }
 
-// The width of a space with its own kerning: the current attributes can be those of the word that did not fit after it.
+// The width of a space with its own font and kerning: the current ones can be those of the word that did not fit after it.
 - (CGFloat) _spaceWidthAtCharacterIndex: (NSUInteger) characterIndex {
     NSDictionary *attributes = [UIF_EXTRA_NSTypesetter(self)->_attributedString attributesAtIndex: characterIndex
                                                                                    effectiveRange: NULL];
-    return _whitespaceAdvancement + _UIFKerningForAttributes(attributes).spacing;
+    NSTypesetter *target = _targetTypesetter != nil ? _targetTypesetter : self;
+    NSFont *font = [target substituteFontForFont: NSFontAttributeInDictionary(attributes)];
+    unichar space = ' ';
+    NSGlyph glyph = NSNullGlyph;
+    [font getGlyphs: &glyph forCharacters: &space length: 1];
+    return [font advancementForGlyph: glyph].width + _UIFKerningForAttributes(attributes).spacing;
 }
 
 - (void) fetchAttributes {
