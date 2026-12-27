@@ -22,6 +22,7 @@
 #define _QuickLook_H_
 
 #include <CoreFoundation/CoreFoundation.h>
+#include <CoreGraphics/CoreGraphics.h>
 
 #ifdef __OBJC__
 #import <Foundation/Foundation.h>
@@ -350,7 +351,7 @@ void* QLThumbnailGetContentRect(void);
 void* QLThumbnailGetMaximumSize(void);
 void* QLThumbnailGetRepresentedObject(void);
 void* QLThumbnailGetTypeID(void);
-void* QLThumbnailImageCreate(void);
+CGImageRef QLThumbnailImageCreate(CFAllocatorRef allocator, CFURLRef url, CGSize maxThumbnailSize, CFDictionaryRef options);
 void* QLThumbnailInvalidateCacheForURL(void);
 void* QLThumbnailInvalidateCacheForURLs(void);
 void* QLThumbnailIsCancelled(void);
