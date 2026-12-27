@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 static int failures;
@@ -31,10 +32,21 @@ static void put16(unsigned char *bytes, size_t offset, unsigned value)
 	bytes[offset + 1] = (unsigned char)value;
 }
 
-static AliasHandle makeClassicAlias(const char *targetName)
+static int resolvesTo(AliasHandle alias, const FSSpec *from, const FSRef *targetRef)
 {
-	const char carbonPath[] = "Old Disk:Moved Folder:target.3df";
-	const size_t carbonLength = sizeof(carbonPath) - 1;
+	FSSpec spec;
+	FSRef ref;
+	Boolean changed;
+	const int ok = alias && ResolveAlias(from, alias, &spec, &changed) == noErr
+		&& FSpMakeFSRef(&spec, &ref) == noErr && FSCompareFSRefs(&ref, targetRef) == noErr;
+	if (alias)
+		DisposeHandle((Handle)alias);
+	return ok;
+}
+
+static AliasHandle makeClassicAlias(const char *targetName, const char *carbonPath, int levelsFrom, int levelsTo)
+{
+	const size_t carbonLength = strlen(carbonPath);
 	const size_t carbonPadded = (carbonLength + 1) & ~(size_t)1;
 	const size_t size = 150 + 4 + carbonPadded + 4;
 	AliasHandle alias = (AliasHandle)NewHandleClear((Size)size);
@@ -45,8 +57,8 @@ static AliasHandle makeClassicAlias(const char *targetName)
 	put16(bytes, 6, 2);
 	bytes[50] = (unsigned char)strlen(targetName);
 	memcpy(bytes + 51, targetName, bytes[50]);
-	put16(bytes, 130, 1);
-	put16(bytes, 132, 1);
+	put16(bytes, 130, (unsigned)levelsFrom);
+	put16(bytes, 132, (unsigned)levelsTo);
 	put16(bytes, 150, 2);
 	put16(bytes, 152, (unsigned)carbonLength);
 	memcpy(bytes + 154, carbonPath, carbonLength);
@@ -80,7 +92,7 @@ int main(void)
 	CHECK(FSGetCatalogInfo(&originRef, kFSCatInfoNone, NULL, NULL, &originSpec, NULL) == noErr,
 		"origin has an FSSpec");
 
-	AliasHandle alias = makeClassicAlias("target.3df");
+	AliasHandle alias = makeClassicAlias("target.3df", "Old Disk:Moved Folder:target.3df", 1, 1);
 	CHECK(alias != NULL, "classic alias record is allocated");
 	Boolean changed = true;
 	const Boolean resolved = alias && ResolveAlias(&originSpec, alias, &resolvedSpec, &changed) == noErr;
@@ -92,6 +104,49 @@ int main(void)
 		"resolved classic alias names the target");
 	if (alias)
 		DisposeHandle((Handle)alias);
+
+	// The names of an HFS path may hold a slash, which the BSD names store as a colon
+	const struct { const char *hfsFolder, *bsdFolder, *hfsFile, *bsdFile; } names[] = {
+		{ "Plain Folder", "Plain Folder", "plain.3df", "plain.3df" },
+		{ "In/Out", "In:Out", "tar/get.3df", "tar:get.3df" },
+	};
+	HFSUniStr255 volumeName;
+	char volume[256] = "";
+	CHECK(FSGetVolumeInfo(-100, 0, NULL, kFSVolInfoNone, NULL, &volumeName, NULL) == noErr, "startup volume has a name");
+	for (int i = 0; i < volumeName.length && i < 255; i++)
+		volume[i] = (char)volumeName.unicode[i];
+	for (int i = 0; i < 2; i++) {
+		char folder[300], file[400], relative[300], absolute[600];
+		snprintf(folder, sizeof(folder), "%s/%s", directory, names[i].bsdFolder);
+		snprintf(file, sizeof(file), "%s/%s", folder, names[i].bsdFile);
+		CHECK(mkdir(folder, 0700) == 0, "folder is created");
+		const int fd = open(file, O_CREAT | O_WRONLY, 0600);
+		CHECK(fd >= 0, "file in the folder is created");
+		if (fd >= 0)
+			close(fd);
+		FSRef ref;
+		CHECK(FSPathMakeRef((const UInt8 *)file, &ref, NULL) == noErr, "file in the folder has an FSRef");
+
+		snprintf(relative, sizeof(relative), "Old Disk:%s:%s", names[i].hfsFolder, names[i].hfsFile);
+		CHECK(resolvesTo(makeClassicAlias(names[i].hfsFile, relative, 1, 2), &originSpec, &ref),
+			i ? "relative classic alias with slashes resolves" : "relative classic alias resolves");
+
+		// no relative levels: only the absolute HFS path can find the file
+		snprintf(absolute, sizeof(absolute), "%s%s:%s:%s", volume, directory, names[i].hfsFolder, names[i].hfsFile);
+		for (char *c = absolute; *c; c++)
+			if (*c == '/' && c < absolute + strlen(volume) + strlen(directory))
+				*c = ':';
+		CHECK(resolvesTo(makeClassicAlias(names[i].hfsFile, absolute, -1, -1), NULL, &ref),
+			i ? "absolute classic alias with slashes resolves" : "absolute classic alias resolves");
+
+		AliasHandle minimal = NULL;
+		CHECK(NewAliasMinimalFromFullPath((short)strlen(absolute), absolute, NULL, NULL, &minimal) == noErr
+			&& resolvesTo(minimal, NULL, &ref),
+			i ? "alias from a full path with slashes resolves" : "alias from a full path resolves");
+
+		unlink(file);
+		rmdir(folder);
+	}
 
 	unlink(originPath);
 	unlink(targetPath);

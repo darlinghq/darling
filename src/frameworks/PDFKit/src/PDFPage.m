@@ -17,6 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#import "PDFViewInternal.h"
 #import <PDFKit/PDFPage.h>
 #import <PDFKit/PDFDocument.h>
 #import "PDFPageInternal.h"
@@ -38,6 +39,7 @@ NSNotificationName const PDFPageAnnotationRemovedNotification = @"PDFPageAnnotat
 NSNotificationName const PDFPageDrawingCompleteNotification = @"PDFPageDrawingComplete";
 NSString * const PDFPageImageProperty_DarkModeRendering = @"PDFPageImageProperty_DarkModeRendering";
 NSString * const PDFPageImageProperty_DrawAnnotations = @"PDFPageImageProperty_DrawAnnotations";
+NSString * const PDFPageImageProperty_DrawBookmark = @"PDFPageImageProperty_DrawBookmark";
 NSString * const PDFPageImageProperty_WithRotation = @"PDFPageImageProperty_WithRotation";
 
 @interface PDFDocument (PDFPageIndexQuery)
@@ -169,6 +171,7 @@ static CGPDFBox displayBoxToCGBox(PDFDisplayBox box, NSString *method)
 - (void)setRotation:(NSInteger)rotation
 {
     _rotation = normalizeRotation(rotation);
+    DarlingPDFGeometryGeneration++;
 }
 
 - (CGRect)boundsForBox:(PDFDisplayBox)box

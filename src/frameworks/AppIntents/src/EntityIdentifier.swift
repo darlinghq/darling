@@ -22,13 +22,15 @@ import Foundation
 // The documented init?(activityIdentifier:) is not here: the format of such a string is not documented.
 @available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
 public struct EntityIdentifier: Hashable, Sendable, CustomStringConvertible {
-    /// The most characters an identifier can have.
+    /// The most characters that an identifier should have.
+    // Recorded: the number, and that nothing enforces it. Apple's documentation says that longer identifiers are
+    // truncated, but macOS 26.7.3 keeps them whole: https://github.com/cristim/darling/actions/runs/51994315170
     public static let valueMaximumLength: Int = 4096
 
     /// The type of the entity.
     public let entityType: any AppEntity.Type
 
-    /// The entity's identifier as a string, cut to valueMaximumLength characters.
+    /// The entity's identifier as a string.
     public let identifier: String
 
     /// Names an entity.
@@ -39,8 +41,7 @@ public struct EntityIdentifier: Hashable, Sendable, CustomStringConvertible {
     /// Names the entity of the given type that has the given identifier.
     public init<Entity>(for entityType: Entity.Type, identifier: Entity.ID) where Entity: AppEntity {
         self.entityType = entityType
-        // GUESS: a character is a Swift Character, and the start of the string is kept.
-        self.identifier = String(identifier.entityIdentifierString.prefix(Self.valueMaximumLength))
+        self.identifier = identifier.entityIdentifierString
     }
 
     /// Whether two identifiers have the same entity type and the same string.

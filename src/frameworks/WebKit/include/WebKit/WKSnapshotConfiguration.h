@@ -17,8 +17,17 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
+#import <CoreGraphics/CoreGraphics.h>
 
-@interface WKSnapshotConfiguration : NSObject
+NS_ASSUME_NONNULL_BEGIN
+
+@interface WKSnapshotConfiguration : NSObject <NSCopying>
+
+@property (nonatomic) CGRect rect;
+@property (nullable, nonatomic, copy) NSNumber *snapshotWidth;
+@property (nonatomic) BOOL afterScreenUpdates;
 
 @end
+
+NS_ASSUME_NONNULL_END

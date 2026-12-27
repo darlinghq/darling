@@ -28,7 +28,7 @@ extern "C" {
 
 // ScriptOrder is in the 64-bit CarbonCore as well, although the header of Apple hides it there
 short ScriptOrder(ScriptCode script1, ScriptCode script2);
-#if !__LP64__
+#if !__LP64__ || defined(CARBONCORE_IMPLEMENTATION)
 short LanguageOrder(LangCode language1, LangCode language2);
 short TextOrder(const void* aPtr, const void* bPtr, short aLen, short bLen, ScriptCode aScript, ScriptCode bScript, LangCode aLang, LangCode bLang);
 Boolean EqualString(ConstStr255Param str1, ConstStr255Param str2, Boolean caseSensitive, Boolean diacSensitive);
