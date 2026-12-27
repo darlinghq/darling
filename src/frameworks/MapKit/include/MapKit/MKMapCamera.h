@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2019 Lubos Dolezel
+ Copyright (C) 2026 Lubos Dolezel
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -17,8 +17,42 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef _MKMapCamera_H_
+#define _MKMapCamera_H_
 
-@interface MKMapCamera : NSObject
+#import <Foundation/Foundation.h>
+#import <MapKit/MKGeometry.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+@interface MKMapCamera : NSObject <NSSecureCoding, NSCopying>
+{
+@private
+    CLLocationCoordinate2D _centerCoordinate;
+    CLLocationDirection _heading;
+    CLLocationDistance _centerCoordinateDistance;
+    CGFloat _pitch;
+}
+
+@property (nonatomic) CLLocationCoordinate2D centerCoordinate;
+@property (nonatomic) CLLocationDistance centerCoordinateDistance;
+@property (nonatomic) CLLocationDirection heading;
+@property (nonatomic) CGFloat pitch;
+// The height of the camera over the ground. Setting it changes the distance, and setting the pitch changes neither the
+// distance nor the center.
+@property (nonatomic) CLLocationDistance altitude;
+
++ (instancetype)camera;
++ (instancetype)cameraLookingAtCenterCoordinate:(CLLocationCoordinate2D)centerCoordinate
+                              fromEyeCoordinate:(CLLocationCoordinate2D)eyeCoordinate
+                                    eyeAltitude:(CLLocationDistance)eyeAltitude;
++ (instancetype)cameraLookingAtCenterCoordinate:(CLLocationCoordinate2D)centerCoordinate
+                                   fromDistance:(CLLocationDistance)distance
+                                          pitch:(CGFloat)pitch
+                                        heading:(CLLocationDirection)heading;
 
 @end
+
+NS_ASSUME_NONNULL_END
+
+#endif
