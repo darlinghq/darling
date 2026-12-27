@@ -21,6 +21,7 @@
 
 #include <errno.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -42,6 +43,8 @@ struct darling_screen_capture_stream
 	struct darling_pw_stream* pipe;
 	struct darling_screen_capture_callbacks callbacks;
 	void* user_data;
+	pthread_t pump;
+	atomic_bool closing;
 };
 
 static pthread_mutex_t portal_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -196,9 +199,9 @@ static uint32_t select_stream(const struct darling_screencast_stream* streams, u
 	return best;
 }
 
-static void on_process(void* user_data)
+/* Returns 0 when there is no buffer. Called with the stream lock held. */
+static int deliver_frame(struct darling_screen_capture_stream* capture)
 {
-	struct darling_screen_capture_stream* capture = user_data;
 	struct darling_pw_buffer buffer;
 	struct darling_screen_capture_frame frame;
 	struct darling_pw_format format;
@@ -207,11 +210,11 @@ static void on_process(void* user_data)
 
 	memset(&buffer, 0, sizeof(buffer));
 	if (darling_pw_stream_dequeue(capture->pipe, &buffer, &cookie) <= 0)
-		return;
+		return 0;
 	if (darling_pw_stream_get_format(capture->pipe, &format) != 0)
 	{
 		darling_pw_stream_queue(capture->pipe, cookie, 0);
-		return;
+		return 1;
 	}
 
 	memset(&frame, 0, sizeof(frame));
@@ -233,31 +236,38 @@ static void on_process(void* user_data)
 	if (capture->callbacks.frame)
 		capture->callbacks.frame(&frame, capture->user_data);
 	darling_pw_stream_queue(capture->pipe, cookie, 0);
+	return 1;
 }
 
-static void on_state_changed(void* user_data, int state)
+/* The callbacks run macOS code, which needs a thread of macOS code: PipeWire's thread
+ * has the thread data of the thread that started it, and the two would share it. */
+static void* capture_pump(void* user_data)
 {
 	struct darling_screen_capture_stream* capture = user_data;
+	int failed = 0;
 
-	if (state == DARLING_PW_STATE_ERROR && capture->callbacks.error)
-		capture->callbacks.error(-EIO, capture->user_data);
-}
-
-static void on_param_changed(void* user_data, uint32_t id, const void* param)
-{
-	(void) user_data; (void) id; (void) param;
+	while (!atomic_load(&capture->closing))
+	{
+		if (darling_pw_stream_wait_event(capture->pipe, 1000) <= 0)
+			continue;
+		darling_pw_stream_lock(capture->pipe);
+		while (!atomic_load(&capture->closing) && deliver_frame(capture))
+			;
+		if (!failed && darling_pw_stream_state(capture->pipe) == DARLING_PW_STATE_ERROR)
+		{
+			failed = 1;
+			if (capture->callbacks.error)
+				capture->callbacks.error(-EIO, capture->user_data);
+		}
+		darling_pw_stream_unlock(capture->pipe);
+	}
+	return NULL;
 }
 
 int darling_screen_capture_open(int32_t x, int32_t y, uint32_t width, uint32_t height,
 	int show_cursor, int allow_hdr, const struct darling_screen_capture_callbacks* callbacks,
 	void* user_data, struct darling_screen_capture_stream** out)
 {
-	static const struct darling_pw_stream_events events = {
-		.version = 1,
-		.process = on_process,
-		.state_changed = on_state_changed,
-		.param_changed = on_param_changed,
-	};
 	struct darling_screen_capture_stream* capture;
 	struct darling_pw_stream_config config;
 	struct darling_pw_stream* pipe = NULL;
@@ -321,7 +331,7 @@ int darling_screen_capture_open(int32_t x, int32_t y, uint32_t width, uint32_t h
 	config.allow_hdr = allow_hdr && darling_pw_runtime_supports_hdr();
 
 	/* The portal fd is owned by darling_pw_stream_create on every path. */
-	result = darling_pw_stream_create(&config, fd, &events, capture, &pipe);
+	result = darling_pw_stream_create(&config, fd, NULL, NULL, &pipe);
 	if (result != 0)
 	{
 		free(capture);
@@ -329,6 +339,13 @@ int darling_screen_capture_open(int32_t x, int32_t y, uint32_t width, uint32_t h
 	}
 	capture->pipe = pipe;
 	darling_pw_stream_set_active(pipe, 0);
+	result = pthread_create(&capture->pump, NULL, capture_pump, capture);
+	if (result != 0)
+	{
+		darling_pw_stream_destroy(pipe);
+		free(capture);
+		return -result;
+	}
 	*out = capture;
 	return 0;
 }
@@ -354,7 +371,9 @@ void darling_screen_capture_close(struct darling_screen_capture_stream* stream)
 {
 	if (!stream)
 		return;
+	atomic_store(&stream->closing, 1);
 	darling_pw_stream_set_active(stream->pipe, 0);
+	pthread_join(stream->pump, NULL);
 	darling_pw_stream_destroy(stream->pipe);
 	free(stream);
 }
