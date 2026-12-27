@@ -44,7 +44,6 @@ add_framework(JetUI
 if (TARGET swiftAppKit)
 	target_include_directories(JetUI PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
 	set(DARLING_SWIFT_STDLIB_MODULES "${DARLING_SWIFT_SOURCE_DIR}/stdlib-modules")
-	# Each commit lists only the sources it has: Dimensions Traits, + Geometry Measuring, + Views, + Stacks, + Positions Flow.
 	add_darling_swift_object(JetUI
 		SOURCES
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Dimensions.swift"

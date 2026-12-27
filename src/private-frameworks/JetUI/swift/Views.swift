@@ -21,7 +21,7 @@ extension NSView {
     func viewMeasurements(fitting size: CGSize) -> JUMeasurements {
         if let field = self as? NSTextField {
             let bounds = CGRect(origin: .zero, size: size)
-            let wanted = field.cell?.cellSize(forBounds: bounds) ?? field.intrinsicContentSize
+            let wanted = (field.cell as? NSCell)?.cellSize(forBounds: bounds) ?? field.intrinsicContentSize
             let fitted = CGSize(width: min(wanted.width, size.width), height: min(wanted.height, size.height))
             guard let font = field.font else { return JUMeasurements(box: fitted) }
             // The descender is negative.
