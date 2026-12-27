@@ -30,6 +30,15 @@ struct BoxOptions: DynamicOptionsProvider {
 	func results() async throws -> [Box] { [.inbox, .sent] }
 }
 
+// What a provider of options sees of the intent that it depends on. Nothing edits an intent here.
+struct MessageOptions: DynamicOptionsProvider {
+	@IntentParameterDependency<OpenBox>(\.$box) var openBox
+	func results() async throws -> [String] {
+		guard let openBox else { return [] }
+		return [openBox.box.rawValue]
+	}
+}
+
 struct OpenBox: AppIntent {
 	static var title: LocalizedStringResource = "Open Box"
 	@Parameter(title: "Box") var box: Box
@@ -80,6 +89,8 @@ Task {
 		_ = try await OpenInbox().perform()
 		let boxes = try await collection.dynamicOptionsProvider.results()
 		check(boxes == [.inbox, .sent], "the provider of a collection")
+		let messages = try await MessageOptions().results()
+		check(messages.isEmpty, "no values of an intent that is not edited (not documented)")
 	} catch { check(false, "threw \(error)") }
 	sem.signal()
 }
