@@ -16,7 +16,7 @@
   "crontabs": {"dirs": ["src/external/crontabs"], "deps": []},
   "cups": {"dirs": ["src/external/cups"], "deps": ["IOKitUser", "MITKerberosShim", "gui-cluster", "libcxx", "libiconv", "security"]},
   "curl": {"dirs": ["src/external/curl"], "deps": ["MITKerberosShim", "OpenLDAP", "libressl-3.3.6", "nghttp2", "security"]},
-  "darling-dmg": {"dirs": ["src/external/darling-dmg"], "deps": ["bzip2", "fw-DiskArbitration", "libcxx", "libiconv", "libressl-2.8.3", "libxml2", "lzfse"]},
+  "darling-dmg": {"dirs": ["src/external/darling-dmg"], "deps": ["bzip2", "fw-DiskArbitration", "libcxx", "libiconv", "liblzma", "libressl-2.8.3", "libxml2", "lzfse"]},
   "dbuskit": {"dirs": ["src/external/dbuskit"], "deps": ["foundation", "wrap-elf"]},
   "doc_cmds": {"dirs": ["src/external/doc_cmds"], "deps": []},
   "dtrace": {"dirs": ["src/external/dtrace"], "deps": ["IOKitUser", "libcxx", "libcxxabi", "pfw-CoreSymbolication"]},
