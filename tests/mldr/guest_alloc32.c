@@ -86,6 +86,22 @@ static void test_placement(void)
 	check(emu_guest32_mmap(&sp, 0, 0, PROT_RW, ANON, -1, 0) == -EINVAL, "a zero length is EINVAL");
 }
 
+// QUIRK test: a 32-bit process of macOS has its memory below 2 GiB (see find_gap).
+static void test_quirk_placement_below_2g(void)
+{
+	struct emu_guest_space32 sp;
+	emu_guest32_init(&sp, 0x80000000ULL - 4 * unit, 0x80000000ULL + 4 * unit);
+	long high = emu_guest32_mmap(&sp, 0, U, PROT_RW, ANON, -1, 0);
+	check(high == (long)(0x80000000ULL - unit), "a mapping is placed below 2 GiB while there is room");
+	long rest = emu_guest32_mmap(&sp, 0, 3 * U, PROT_RW, ANON, -1, 0);
+	check(rest == (long)sp.window_lo, "all the room below 2 GiB is used");
+	long above = emu_guest32_mmap(&sp, 0, U, PROT_RW, ANON, -1, 0);
+	check(above == (long)(sp.window_hi - unit), "and then the window above");
+	emu_guest32_munmap(&sp, (uint32_t)rest, 3 * U);
+	emu_guest32_munmap(&sp, (uint32_t)high, U);
+	emu_guest32_munmap(&sp, (uint32_t)above, U);
+}
+
 static void test_window_exhaustion_and_foreign(void)
 {
 	struct emu_guest_space32 sp;
@@ -352,6 +368,7 @@ int main(void)
 	unit = page > 4096 ? (uint64_t)page : 4096;
 	test_top_of_space();
 	test_placement();
+	test_quirk_placement_below_2g();
 	test_window_exhaustion_and_foreign();
 	test_taken_places();
 	test_mremap();

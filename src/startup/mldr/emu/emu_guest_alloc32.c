@@ -189,9 +189,9 @@ static void range_remove(struct emu_guest_space32* space, uint64_t start, uint64
 // a search would try every place again each time, one size further down, and a guest whose own mappings fill
 // the top of the window (compatibility mode, see emu_guest32_set_guest_maps_directly()) made each thread's
 // allocation walk past all of them. If it cannot be recorded, the caller's lowered ceiling still steps over it.
-static void note_taken(struct emu_guest_space32* space, uint64_t start, uint64_t end)
+static long note_taken(struct emu_guest_space32* space, uint64_t start, uint64_t end)
 {
-	list_add(taken_ranges(space), start, end);
+	return list_add(taken_ranges(space), start, end);
 }
 
 // Whether [start, end) lies in one range of ours (the ranges are merged, so no gap hides between two).
@@ -277,7 +277,7 @@ long emu_guest32_check_range(struct emu_guest_space32* space, uint32_t addr, uin
 
 // The start of the highest gap of `size` bytes that lies in the window below `ceiling`, or 0. Neither the ranges
 // of the allocator nor the ones known to be taken are a gap.
-static uint64_t find_gap(const struct emu_guest_space32* space, uint64_t size, uint64_t ceiling)
+static uint64_t highest_gap(const struct emu_guest_space32* space, uint64_t size, uint64_t ceiling)
 {
 	uint64_t limit = space->window_hi < ceiling ? space->window_hi : ceiling;
 	size_t own = space->count, taken = space->taken_count;
@@ -301,6 +301,19 @@ static uint64_t find_gap(const struct emu_guest_space32* space, uint64_t size, u
 		limit = below->start;
 	}
 	return 0;
+}
+
+// Where to place a mapping: below 2 GiB while there is room, else anywhere in the window.
+//
+// QUIRK: the memory of a 32-bit process lies below 0x80000000. Not documented. Evidence: black-box observation on
+// macOS 10.14.4 (tier 2): malloc, NewPtr and mmap of an i386 process returned addresses from 0xfa000 to 0x7c302800,
+// also with 768 MiB allocated. Programs compare pointers as signed numbers and take a higher one for an error.
+// Test: test_quirk_placement_below_2g (tests/mldr/guest_alloc32.c).
+static uint64_t find_gap(const struct emu_guest_space32* space, uint64_t size, uint64_t ceiling)
+{
+	const uint64_t signed_top = 0x80000000ULL;
+	uint64_t at = ceiling > signed_top ? highest_gap(space, size, signed_top) : 0;
+	return at ? at : highest_gap(space, size, ceiling);
 }
 
 // Maps at exactly `at`; `flags` carries MAP_FIXED or MAP_FIXED_NOREPLACE. Returns 0, or -errno (-EEXIST when
@@ -375,8 +388,9 @@ long emu_guest32_mmap(struct emu_guest_space32* space, uint32_t addr, uint32_t l
 		}
 		if (ret != -EEXIST)
 			break;
-		note_taken(space, at, at + size);
-		ceiling = at;
+		// the gap search steps over a recorded range; without the record the ceiling has to
+		if (note_taken(space, at, at + size) != 0)
+			ceiling = at;
 	}
 	pthread_mutex_unlock(&space->lock);
 	return ret;
@@ -443,8 +457,8 @@ long emu_guest32_mremap(struct emu_guest_space32* space, uint32_t old_addr, uint
 			while ((at = find_gap(space, new_size, ceiling)) != 0) {
 				ret = map_at(at, new_size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
 				if (ret == -EEXIST) {
-					note_taken(space, at, at + new_size);
-					ceiling = at;
+					if (note_taken(space, at, at + new_size) != 0)
+						ceiling = at;
 					continue;
 				}
 				if (ret == 0 && mremap((void*)(uintptr_t)old_addr, old_size, new_size,
