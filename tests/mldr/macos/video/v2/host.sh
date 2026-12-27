@@ -20,6 +20,7 @@ HOST_ARCH=$(uname -m)
 ARCHES=("$@")
 [ ${#ARCHES[@]} -gt 0 ] || ARCHES=("$HOST_ARCH")
 CLIPS="a b c d e e_pc pal f"
+CLIPS="$CLIPS k10"
 FFPROBE=${FFPROBE:-$(command -v ffprobe || true)}
 
 fail() { echo "v2 host: $*" >&2; exit 1; }

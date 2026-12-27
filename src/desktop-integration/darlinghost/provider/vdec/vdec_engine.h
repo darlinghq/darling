@@ -19,6 +19,9 @@
 #define VDEC_FRAME_BARRIER 3u
 #define VDEC_FF_DROPPED 0x1u
 #define VDEC_FF_KEYFRAME 0x2u
+/* Only on the one DROPPED descriptor that ends a poisoned ring (token 0, status VDEC_E_INVAL, after every frame in flight): a
+ * rejected record with token 0 looks the same without it. */
+#define VDEC_FF_TERMINAL 0x4u
 #define VDEC_E_INVAL (-1)
 #define VDEC_E_PROVIDER (-9)
 #define VDEC_E_UNSUPPORTED (-10)
@@ -42,7 +45,8 @@ typedef struct {
 /* Called from the engine's threads, never from the VT callback. */
 typedef struct {
 	void *ctx;
-	/* feed: 1 and a record, or 0 after timeout_ms; wake() ends a wait early */
+	/* feed: 1 and a record, 0 after timeout_ms (wake() ends a wait early), or -1 when the ring is poisoned (broken framing or
+	 * tampered indices): the engine then emits one terminal DROPPED descriptor and consumes nothing more */
 	int (*pop)(void *ctx, vdec_rec *r, int timeout_ms);
 	void (*wake)(void *ctx);
 	/* deliver: 1, or 0 when the descriptor ring is full (the engine waits, it never drops) */
