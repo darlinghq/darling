@@ -60,6 +60,38 @@ static NSString *main_bundle_identifier(void)
 @property (nonatomic, assign) id privateDelegate;
 @end
 
+static NSArray<UNNotification *> *delivered_notifications(xpc_object_t reply)
+{
+    NSMutableArray<UNNotification *> *results = [NSMutableArray array];
+    if (reply && xpc_get_type(reply) == XPC_TYPE_DICTIONARY) {
+        xpc_object_t arr = xpc_dictionary_get_value(reply, UN_KEY_DELIVERED_NOTIFICATIONS);
+        if (arr && xpc_get_type(arr) == XPC_TYPE_ARRAY) {
+            size_t count = xpc_array_get_count(arr);
+            for (size_t i = 0; i < count; i++) {
+                xpc_object_t item = xpc_array_get_value(arr, i);
+                const char *nid = xpc_dictionary_get_string(item, UN_KEY_NOTIFICATION_ID);
+                const char *title = xpc_dictionary_get_string(item, UN_KEY_TITLE);
+                const char *subtitle = xpc_dictionary_get_string(item, UN_KEY_SUBTITLE);
+                const char *body = xpc_dictionary_get_string(item, UN_KEY_BODY);
+                const char *category_id = xpc_dictionary_get_string(item, UN_KEY_CATEGORY_ID);
+                double fire_epoch = xpc_dictionary_get_double(item, UN_KEY_FIRE_DATE);
+
+                UNMutableNotificationContent *c = [[[UNMutableNotificationContent alloc] init] autorelease];
+                if (title) c.title = [NSString stringWithUTF8String:title];
+                if (subtitle) c.subtitle = [NSString stringWithUTF8String:subtitle];
+                if (body) c.body = [NSString stringWithUTF8String:body];
+                if (category_id) c.categoryIdentifier = [NSString stringWithUTF8String:category_id];
+
+                NSString *ident = nid ? [NSString stringWithUTF8String:nid] : @"";
+                UNNotificationRequest *req = [UNNotificationRequest requestWithIdentifier:ident content:c trigger:nil];
+                NSDate *d = fire_epoch > 0 ? [NSDate dateWithTimeIntervalSince1970:fire_epoch] : [NSDate date];
+                [results addObject:[UNNotification notificationWithRequest:req date:d]];
+            }
+        }
+    }
+    return results;
+}
+
 @implementation UNUserNotificationCenter
 
 @synthesize bundleIdentifier = _bundleIdentifier;
@@ -515,48 +547,35 @@ static xpc_connection_t get_usernoted_connection(void)
     xpc_release(msg);
 }
 
+- (xpc_object_t) _copyDeliveredRequest
+{
+    xpc_object_t msg = xpc_dictionary_create(NULL, NULL, 0);
+    xpc_dictionary_set_string(msg, UN_KEY_OP, UN_OP_GET_DELIVERED);
+    if (_bundleIdentifier) xpc_dictionary_set_string(msg, UN_KEY_BUNDLE_ID, [_bundleIdentifier UTF8String]);
+    return msg;
+}
+
 - (void) getDeliveredNotificationsWithCompletionHandler: (void (^)(NSArray<UNNotification *> *notifications)) completionHandler
 {
     if (!completionHandler)
         return;
 
-    xpc_connection_t conn = get_usernoted_connection();
-    xpc_object_t msg = xpc_dictionary_create(NULL, NULL, 0);
-    xpc_dictionary_set_string(msg, UN_KEY_OP, UN_OP_GET_DELIVERED);
-
-    if (_bundleIdentifier) xpc_dictionary_set_string(msg, UN_KEY_BUNDLE_ID, [_bundleIdentifier UTF8String]);
-
-    xpc_connection_send_message_with_reply(conn, msg, dispatch_get_main_queue(), ^(xpc_object_t reply) {
-        NSMutableArray<UNNotification *> *results = [NSMutableArray array];
-        if (reply && xpc_get_type(reply) == XPC_TYPE_DICTIONARY) {
-            xpc_object_t arr = xpc_dictionary_get_value(reply, UN_KEY_DELIVERED_NOTIFICATIONS);
-            if (arr && xpc_get_type(arr) == XPC_TYPE_ARRAY) {
-                size_t count = xpc_array_get_count(arr);
-                for (size_t i = 0; i < count; i++) {
-                    xpc_object_t item = xpc_array_get_value(arr, i);
-                    const char *nid = xpc_dictionary_get_string(item, UN_KEY_NOTIFICATION_ID);
-                    const char *title = xpc_dictionary_get_string(item, UN_KEY_TITLE);
-                    const char *subtitle = xpc_dictionary_get_string(item, UN_KEY_SUBTITLE);
-                    const char *body = xpc_dictionary_get_string(item, UN_KEY_BODY);
-                    const char *category_id = xpc_dictionary_get_string(item, UN_KEY_CATEGORY_ID);
-                    double fire_epoch = xpc_dictionary_get_double(item, UN_KEY_FIRE_DATE);
-
-                    UNMutableNotificationContent *c = [[[UNMutableNotificationContent alloc] init] autorelease];
-                    if (title) c.title = [NSString stringWithUTF8String:title];
-                    if (subtitle) c.subtitle = [NSString stringWithUTF8String:subtitle];
-                    if (body) c.body = [NSString stringWithUTF8String:body];
-                    if (category_id) c.categoryIdentifier = [NSString stringWithUTF8String:category_id];
-
-                    NSString *ident = nid ? [NSString stringWithUTF8String:nid] : @"";
-                    UNNotificationRequest *req = [UNNotificationRequest requestWithIdentifier:ident content:c trigger:nil];
-                    NSDate *d = fire_epoch > 0 ? [NSDate dateWithTimeIntervalSince1970:fire_epoch] : [NSDate date];
-                    [results addObject:[UNNotification notificationWithRequest:req date:d]];
-                }
-            }
-        }
-        completionHandler(results);
+    xpc_object_t msg = [self _copyDeliveredRequest];
+    xpc_connection_send_message_with_reply(get_usernoted_connection(), msg, dispatch_get_main_queue(), ^(xpc_object_t reply) {
+        completionHandler(delivered_notifications(reply));
     });
     xpc_release(msg);
+}
+
+// Not public; Mail sends it. It waits for the answer, as its result suggests.
+- (NSArray<UNNotification *> *) deliveredNotifications
+{
+    xpc_object_t msg = [self _copyDeliveredRequest];
+    xpc_object_t reply = xpc_connection_send_message_with_reply_sync(get_usernoted_connection(), msg);
+    NSArray *notifications = delivered_notifications(reply);
+    if (reply) xpc_release(reply);
+    xpc_release(msg);
+    return notifications;
 }
 
 - (void) removeDeliveredNotificationsWithIdentifiers: (NSArray<NSString *> *) identifiers
