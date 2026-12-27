@@ -194,6 +194,7 @@ struct OpaqueWindowPtr
 	bool appModalRunning;    // RunAppModalLoopForWindow() is running its loop
 	bool appModalQuit;       // QuitAppModalLoopForWindow() was called while RunAppModalLoopForWindow() runs
 	bool classic;            // made by NewWindow(): the program takes its events from the classic Event Manager
+	bool goAwayClicked;      // the window system's close box was clicked and TrackGoAway() has not told of it yet
 	bool programDefinition;  // the program of the classic environment stored a window definition function of its own in windowDefProc
 	bool foreign;            // the window of another framework (a Cocoa window, -windowRef): in g_foreignWindows, not in the
 	                         // window list; this framework does not create, stack or release its window of the window system
@@ -2154,6 +2155,14 @@ static struct ScreenVisibility* screenVisibilityLocked(void)
 			break;
 		RectRgn(visible, &w->content);
 		DiffRgn(visible, above, visible);
+#ifndef __LP64__
+		if (w->screen)
+		{
+			struct HIClassicFrame frame = classicFrameOf(w);
+
+			_HIClassicFrameClipContent(&frame, &w->content, visible);
+		}
+#endif
 		// (a window of the window system is not limited to the classic desktop)
 		if (gray && w->screen)
 			SectRgn(visible, gray, visible);
@@ -7580,10 +7589,39 @@ static Boolean trackBoxOnScreen(WindowRef window, Point start, WindowPartCode pa
 	return PtInRect(where, &box);
 }
 
+// The close box of a window of the window system is the window system's: its close request reaches the program as
+// kEventWindowClose. A program of the classic Window Manager that took no Carbon handler for it learns of a click in
+// the go-away box from a mouse-down, FindWindow() and TrackGoAway(), so that is what it is given. False for a window
+// without a close box and for one that is no classic window of the window system.
+Boolean _HIWindowClickGoAway(WindowRef window, Point* where)
+{
+	if (!IsValidWindowPtr(window) || !window->classic || window->screen || !hasTitleBar(window) ||
+		!(window->attributes & kWindowCloseBoxAttribute))
+		return false;
+
+	Rect box = boxOf(window, kCloseBoxLeft);
+
+	where->v = (short) ((box.top + box.bottom) / 2);
+	where->h = (short) ((box.left + box.right) / 2);
+	window->goAwayClicked = true;
+	// only the front window shows its go-away box; FindWindow() at the point has to name this window
+	SelectWindow(window);
+	return true;
+}
+
 static Boolean trackBox(WindowRef window, Point start, int left)
 {
 	if (!IsValidWindowPtr(window))
 		return false;
+	if (left == kCloseBoxLeft && window->goAwayClicked)
+	{
+		Rect box = boxOf(window, left);
+
+		window->goAwayClicked = false;
+		// the button was clicked and released on the window system's box already
+		if (inRect(&box, start))
+			return true;
+	}
 #ifndef __LP64__
 	if (window->screen && window->defProc && window->defReady)
 		return left == kCollapseBoxLeft ? false : trackBoxWithDefinition(window, start, left == kCloseBoxLeft ? inGoAway : inZoomOut);
@@ -8206,6 +8244,12 @@ static RgnHandle windowShownRegion(CGrafPtr port)
 		if (w->visible && !w->collapsed && !w->appHidden)
 		{
 			RectRgn(shown, &w->content);
+			if (w->screen)
+			{
+				struct HIClassicFrame frame = classicFrameOf(w);
+
+				_HIClassicFrameClipContent(&frame, &w->content, shown);
+			}
 			// from the front, down to the window
 			for (struct OpaqueWindowPtr* in_front = g_windows; in_front && in_front != w; in_front = in_front->next)
 			{
