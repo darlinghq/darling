@@ -1130,6 +1130,14 @@ if (TARGET VoiceMemos AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# Private frameworks of Shortcuts
+if (TARGET VoiceShortcutClient AND TARGET ContentKit AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_stub_shortcuts ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_shortcuts_${arch} VoiceShortcutClient ContentKit)
+	endforeach()
+endif()
+
 # The functions of PhotosFormats
 if (TARGET PhotosFormats AND DARLING_ARCHS_64BIT)
 	darling_guest_test(photosformats_functions ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES UniformTypeIdentifiers)
