@@ -72,6 +72,7 @@ try expect("hash but wrong identifier", "adhoc", [SigningIdentifier("x"), CodeDi
 try expect("team", "adhoc", [TeamIdentifier("ABCDEFG123")], matched: false)
 try expect("empty team", "adhoc", [TeamIdentifier("")], matched: false)
 try expect("no categories", "adhoc", [ValidationCategory.in([])], matched: false)
+try expect("no category", "adhoc", [ValidationCategory(.none)], matched: true)
 try expect("issued by Apple", "adhoc", [ValidationCategory.in(issuedByApple)], matched: false)
 try expect("no constraints", "adhoc", [], matched: false)
 
@@ -97,9 +98,9 @@ for file in ["claimed-team", "forged"] {
         try expect("category \(category.rawValue)", file, [ValidationCategory(category)], matched: false)
     }
     try expect("team and category", file, [TeamIdentifier("ABCDEFG123"), ValidationCategory.in(issuedByApple)], matched: false)
-    if darling {
-        try expect("unverified team", file, [TeamIdentifier("ABCDEFG123")], matched: false)
-    }
+    // A team that a signature only claims counts, and code without an Apple anchor is in no category.
+    try expect("claimed team", file, [TeamIdentifier("ABCDEFG123")], matched: true)
+    try expect("no category", file, [ValidationCategory(.none)], matched: true)
 }
 
 // Text that has a meaning in the requirement language is only an identifier.

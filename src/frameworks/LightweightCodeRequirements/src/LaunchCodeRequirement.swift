@@ -540,7 +540,9 @@ public struct ValidationResult: Sendable {
 
 extension Expression {
     // The constraint in the code signing requirement language. A value that the language cannot
-    // express, or that cannot be verified, is left out, so it never matches.
+    // express, or that cannot be verified, is left out, so it never matches. That keeps a case
+    // without a known macOS answer (a backslash or a null in an identifier, a hash of another size)
+    // as a mismatch in the on-disk checks, which report and enforce nothing.
     fileprivate func requirementText(_ information: [CFString: Any]) -> String {
         let alternatives: [String]
         switch self {
@@ -555,12 +557,15 @@ extension Expression {
                 "identifier \"" + identifier.map { $0 == "\"" ? "\\\"" : String($0) }.joined() + "\""
             }
         case let .teamIdentifier(teams):
-            // Any signer can write any team identifier into a signature. It counts only when Apple
-            // issued the signing certificate to that team.
+            // QUIRK: the team identifier that a signature claims counts, also in an ad hoc or
+            // self-signed one, whoever issued the certificate. The documentation does not say who has
+            // to vouch for it. Evidence: black-box observation of macOS by the contributor of this
+            // code (darlinghq/darling#6022), not reproduced by us.
+            // Test: tests/lightweight-on-disk-requirement.swift, "claimed team".
             let signed = information[kSecCodeInfoTeamIdentifier] as? String
             alternatives = teams.values.filter { team in
                 team == signed && !team.isEmpty && team.utf8.allSatisfy { UInt8(ascii: "0")...UInt8(ascii: "9") ~= $0 || UInt8(ascii: "A")...UInt8(ascii: "Z") ~= $0 }
-            }.map { "anchor apple generic and certificate leaf[subject.OU] = \"\($0)\"" }
+            }.map { _ in "always" }
         case let .validationCategory(categories):
             alternatives = categories.values.compactMap { category in
                 switch category {
@@ -572,9 +577,12 @@ extension Expression {
                     return "anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.9]"
                 case ValidationCategory.Value.developerID.rawValue:
                     return "anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13]"
+                case ValidationCategory.Value.none.rawValue:
+                    // Darling has no trust cache, so code without an Apple anchor is in no category.
+                    return "! anchor apple generic"
                 default:
-                    // The others cannot be verified here. That includes none: code that is not signed
-                    // by Apple may still be in the trust cache, which makes it platform code.
+                    // Testflight and enterprise cannot be verified here; how macOS answers for code
+                    // that only looks like theirs is not known, so they match nothing.
                     return nil
                 }
             }
