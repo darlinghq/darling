@@ -17,6 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#import "MKAnnotationDrawing.h"
 #import "MKAnnotationViewSize.h"
 #import "MKOverlayInternal.h"
 #import <MapKit/MKMapView.h>
@@ -106,6 +107,38 @@
         MKSetAnnotationViewSize(self, NSSizeToCGSize([image size]));
         [self _darlingPlaceAgain];
     }
+    [self _darlingNeedsDisplay];
+}
+
+- (void)_darlingRedrawMap
+{
+    id map = [self superview];
+    if ([map isKindOfClass:[MKMapView class]])
+        [map _darlingRedraw];
+}
+
+- (void)_darlingNeedsDisplay
+{
+    // Some properties may be set on any thread.
+    if (![NSThread isMainThread]) {
+        [self performSelectorOnMainThread:_cmd withObject:nil waitUntilDone:NO];
+        return;
+    }
+#if MAPKIT_UIKIT
+    self.opaque = NO;
+    [self setNeedsDisplay];
+#else
+    [self setNeedsDisplay:YES];
+#endif
+}
+
+// QUIRK: the image fills the view, also if the view got another size or shape since.
+// Tier 2 (black-box), macOS 26.7.3, tests/src/mapkit_annotation_drawing.m.
+- (void)drawRect:(CGRect)dirtyRect
+{
+    [super drawRect:dirtyRect];
+    if (_image != nil)
+        DarlingMKDrawImage(_image, self.bounds);
 }
 
 - (void)dealloc

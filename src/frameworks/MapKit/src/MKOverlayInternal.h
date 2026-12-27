@@ -22,8 +22,16 @@
 #import <MapKit/MKMultiPoint.h>
 #import <MapKit/MKOverlayRenderer.h>
 
+@interface MKAnnotationView (DarlingInternal)
+- (void)_darlingNeedsDisplay;
+- (void)_darlingPlaceAgain;
+// The map draws what is outside of the view, such as a title.
+- (void)_darlingRedrawMap;
+@end
+
 @interface MKMapView (DarlingInternal)
 - (void)_darlingPlaceAnnotationView:(MKAnnotationView *)view;
+- (void)_darlingRedraw;
 @end
 
 // Sent when a renderer wants its overlay drawn again. The object is the renderer.

@@ -27,8 +27,8 @@
 NS_ASSUME_NONNULL_BEGIN
 
 // Only part of the class. Members that are missing are forwarded to the stub:
-// they return 0, or garbage for floating-point and struct results. Nothing is
-// drawn, the image included.
+// they return 0, or garbage for floating-point and struct results. The view
+// draws its image; there are no callouts.
 @interface MKAnnotationView : MKPlatformView
 {
 @private
