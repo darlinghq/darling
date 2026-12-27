@@ -22,4 +22,5 @@
 | When drawings are equal | 4 | The same program |
 | Saved form of a drawing | Own code | Not the format of macOS, which is not documented |
 | Methods of `PKImageRenderer` | GUESS | Unknown; logged, and return zero (`<darling-stub-forwarding.h>`) |
+| Inks of equal colors in two color spaces are equal; an archive without a color gives an error | 4 | A program that uses the public API on macOS 26.7.3 (Intel) |
 | Versions `A` and `1.0.0` | GUESS | Darling's defaults |

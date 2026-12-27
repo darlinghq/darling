@@ -2,6 +2,7 @@
 /* Copyright (C) 2026 Darling Developers */
 
 #import <PencilKit/PKDrawing.h>
+#include "PKPlatformSupport.h"
 #include <math.h>
 
 NSString * const PKAppleDrawingTypeIdentifier = @"com.apple.drawing";
@@ -39,24 +40,24 @@ static NSArray *numbers_from_transform(CGAffineTransform t)
 }
 
 /* Red, green, blue and opacity in sRGB. A color without such components, for example a pattern, is saved as black. */
-static NSArray *numbers_from_color(NSColor *color)
+static NSArray *numbers_from_color(_PKColor *color)
 {
-	NSColor *rgb = [color colorUsingColorSpace:[NSColorSpace sRGBColorSpace]];
-	if (!rgb)
+	CGFloat c[4];
+	if (!PKGetColorComponents(color, c))
 		return @[ @0, @0, @0, @1 ];
-	return @[ number(rgb.redComponent), number(rgb.greenComponent), number(rgb.blueComponent), number(rgb.alphaComponent) ];
+	return @[ number(c[0]), number(c[1]), number(c[2]), number(c[3]) ];
 }
 
 /* The number of points that an element of a path has, or -1 for an unknown element. */
 static int points_of_element(NSInteger element)
 {
 	switch (element) {
-	case NSMoveToBezierPathElement:
-	case NSLineToBezierPathElement:
+	case PK_ELEMENT_MOVE:
+	case PK_ELEMENT_LINE:
 		return 1;
-	case NSCurveToBezierPathElement:
+	case PK_ELEMENT_CURVE:
 		return 3;
-	case NSClosePathBezierPathElement:
+	case PK_ELEMENT_CLOSE:
 		return 0;
 	default:
 		return -1;
@@ -64,25 +65,23 @@ static int points_of_element(NSInteger element)
 }
 
 /*
- * The winding rule, then each element followed by its points. Elements before the first move draw nothing and are left out.
- * A mask with too many elements is saved as its box.
+ * Whether the even-odd rule holds, then each element followed by its points. Elements before the first move draw nothing
+ * and are left out. A mask with too many elements is saved as its box.
  */
-static NSArray *numbers_from_mask(NSBezierPath *path)
+static NSArray *numbers_from_mask(_PKBezierPath *path)
 {
-	if (path.elementCount > MAX_MASK_ELEMENTS)
-		path = [NSBezierPath bezierPathWithRect:path.bounds];
-	BOOL moved = NO;
-	NSMutableArray *numbers = [NSMutableArray arrayWithObject:@(path.windingRule)];
-	for (NSInteger i = 0; i < path.elementCount; ++i) {
-		NSPoint points[3];
-		NSInteger element = [path elementAtIndex:i associatedPoints:points];
-		moved = moved || element == NSMoveToBezierPathElement;
+	NSMutableArray *numbers = [NSMutableArray arrayWithObject:@(PKPathUsesEvenOddRule(path) ? 1 : 0)];
+	__block BOOL moved = NO;
+	void (^add)(PKElement, const CGPoint *) = ^(PKElement element, const CGPoint *points) {
+		moved = moved || element == PK_ELEMENT_MOVE;
 		if (!moved)
-			continue;
+			return;
 		[numbers addObject:@(element)];
 		for (int k = 0; k < points_of_element(element); ++k)
 			[numbers addObjectsFromArray:@[ limited(points[k].x, kLargestMaskPlace), limited(points[k].y, kLargestMaskPlace) ]];
-	}
+	};
+	if (!PKEnumeratePath(path, MAX_MASK_ELEMENTS, add))
+		PKEnumeratePath([_PKBezierPath bezierPathWithRect:path.bounds], MAX_MASK_ELEMENTS, add);
 	return numbers;
 }
 
@@ -103,34 +102,27 @@ static BOOL is_number_array(id object, NSUInteger *budget)
 }
 
 /* nil if the numbers do not describe a mask as numbers_from_mask makes it */
-static NSBezierPath *mask_from_numbers(NSArray *numbers)
+static _PKBezierPath *mask_from_numbers(NSArray *numbers)
 {
-	NSUInteger count = numbers.count;
+	NSUInteger count = numbers.count, elements = 0;
 	if (count == 0)
 		return nil;
-	NSBezierPath *path = [NSBezierPath bezierPath];
-	path.windingRule = [numbers[0] integerValue] == NSEvenOddWindingRule ? NSEvenOddWindingRule : NSNonZeroWindingRule;
-	for (NSUInteger i = 1; i < count;) {
+	_PKBezierPath *path = [_PKBezierPath bezierPath];
+	PKPathSetEvenOddRule(path, [numbers[0] integerValue] == 1);
+	for (NSUInteger i = 1; i < count; ++elements) {
 		NSInteger element = [numbers[i++] integerValue];
 		int needed = points_of_element(element);
 		/* Every path starts with a move. */
-		if (needed < 0 || count - i < 2 * (NSUInteger)needed || path.elementCount == MAX_MASK_ELEMENTS ||
-		    (path.elementCount == 0 && element != NSMoveToBezierPathElement))
+		if (needed < 0 || count - i < 2 * (NSUInteger)needed || elements == MAX_MASK_ELEMENTS ||
+		    (elements == 0 && element != PK_ELEMENT_MOVE))
 			return nil;
-		NSPoint points[3];
+		CGPoint points[3];
 		for (int k = 0; k < needed; ++k, i += 2) {
-			points[k] = NSMakePoint([numbers[i] doubleValue], [numbers[i + 1] doubleValue]);
+			points[k] = CGPointMake([numbers[i] doubleValue], [numbers[i + 1] doubleValue]);
 			if (fabs(points[k].x) > kLargestMaskPlace || fabs(points[k].y) > kLargestMaskPlace)
 				return nil;
 		}
-		if (element == NSMoveToBezierPathElement)
-			[path moveToPoint:points[0]];
-		else if (element == NSLineToBezierPathElement)
-			[path lineToPoint:points[0]];
-		else if (element == NSCurveToBezierPathElement)
-			[path curveToPoint:points[2] controlPoint1:points[0] controlPoint2:points[1]];
-		else
-			[path closePath];
+		PKAppendElement(path, (PKElement)element, points);
 	}
 	return path;
 }
@@ -167,7 +159,7 @@ static PKStroke *stroke_from_plist(id plist, NSUInteger *budget)
 	    !is_number_array(values, budget) || values.count % POINT_VALUES != 0 ||
 	    !is_number_array(t, budget) || t.count != 6 || !is_number_array(c, budget) || c.count != 4)
 		return nil;
-	NSBezierPath *mask = nil;
+	_PKBezierPath *mask = nil;
 	if (outline && (!is_number_array(outline, budget) || !(mask = mask_from_numbers(outline))))
 		return nil;
 
@@ -182,7 +174,7 @@ static PKStroke *stroke_from_plist(id plist, NSUInteger *budget)
 	CGFloat rgba[4];
 	for (int k = 0; k < 4; ++k)
 		rgba[k] = [c[k] doubleValue];
-	NSColor *color = [NSColor colorWithColorSpace:[NSColorSpace sRGBColorSpace] components:rgba count:4];
+	_PKColor *color = PKColorWithComponents(rgba);
 	CGAffineTransform transform = { [t[0] doubleValue], [t[1] doubleValue], [t[2] doubleValue],
 					[t[3] doubleValue], [t[4] doubleValue], [t[5] doubleValue] };
 	return [[PKStroke alloc] initWithInk:[[PKInk alloc] initWithInkType:type color:color]

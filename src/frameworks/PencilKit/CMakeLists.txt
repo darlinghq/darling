@@ -23,6 +23,7 @@ set(PencilKit_SOURCES
 	src/PKInk.m
 	src/PKInkingTool.m
 	src/PKMetalUtility.m
+	src/PKPlatformAppKit.m
 	src/PKSpline.c
 	src/PKStroke.m
 	src/PKStrokePath.m

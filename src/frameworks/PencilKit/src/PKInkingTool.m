@@ -53,12 +53,12 @@ static PKInkWidths widths_of_ink(PKInkType type)
 	return self;
 }
 
-- (instancetype)initWithInkType:(PKInkType)type color:(NSColor *)color width:(CGFloat)width
+- (instancetype)initWithInkType:(PKInkType)type color:(_PKColor *)color width:(CGFloat)width
 {
 	return [self initWithInk:[[PKInk alloc] initWithInkType:type color:color] width:width];
 }
 
-- (instancetype)initWithInkType:(PKInkType)type color:(NSColor *)color
+- (instancetype)initWithInkType:(PKInkType)type color:(_PKColor *)color
 {
 	return [self initWithInkType:type color:color width:[PKInkingTool defaultWidthForInkType:type]];
 }
@@ -83,7 +83,7 @@ static PKInkWidths widths_of_ink(PKInkType type)
 	return _ink.inkType;
 }
 
-- (NSColor *)color
+- (_PKColor *)color
 {
 	return _ink.color;
 }

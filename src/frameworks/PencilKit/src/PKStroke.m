@@ -21,7 +21,7 @@ static PKTip tip_of_ink(PKInkType type)
 
 @implementation PKStroke
 
-- (instancetype)initWithInk:(PKInk *)ink strokePath:(PKStrokePath *)strokePath transform:(CGAffineTransform)transform mask:(NSBezierPath *)mask
+- (instancetype)initWithInk:(PKInk *)ink strokePath:(PKStrokePath *)strokePath transform:(CGAffineTransform)transform mask:(_PKBezierPath *)mask
 {
 	if ((self = [super init])) {
 		_ink = ink;
@@ -47,7 +47,7 @@ static PKTip tip_of_ink(PKInkType type)
 - (CGRect)renderBounds
 {
 	if (_mask)
-		return CGRectIntegral(CGRectApplyAffineTransform(NSRectToCGRect(_mask.bounds), _transform));
+		return CGRectIntegral(CGRectApplyAffineTransform(_mask.bounds, _transform));
 	PKTip tip = tip_of_ink(_ink.inkType);
 	__block CGRect bounds = CGRectNull;
 	PKFloatRange *all = [[PKFloatRange alloc] initWithLowerBound:0 upperBound:_path.count];
@@ -72,7 +72,7 @@ static PKTip tip_of_ink(PKInkType type)
 	NSInteger start = -1;
 	for (NSUInteger i = 0; i <= last; ++i) {
 		CGPoint place = CGPointApplyAffineTransform([_path interpolatedLocationAt:(CGFloat)i / steps], _transform);
-		BOOL inside = [_mask containsPoint:NSPointFromCGPoint(place)];
+		BOOL inside = [_mask containsPoint:place];
 		if (inside && start < 0)
 			start = i;
 		if (start >= 0 && (!inside || i == last)) {

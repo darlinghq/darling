@@ -11,12 +11,12 @@ NS_ASSUME_NONNULL_BEGIN
 
 NS_SWIFT_NAME(PKStrokeReference)
 @interface PKStroke : NSObject <NSCopying>
-- (instancetype)initWithInk:(PKInk *)ink strokePath:(PKStrokePath *)strokePath transform:(CGAffineTransform)transform mask:(nullable NSBezierPath *)mask;
+- (instancetype)initWithInk:(PKInk *)ink strokePath:(PKStrokePath *)strokePath transform:(CGAffineTransform)transform mask:(nullable _PKBezierPath *)mask;
 - (instancetype)init NS_UNAVAILABLE;
 @property (nonatomic, readonly) PKInk *ink;
 @property (nonatomic, readonly) CGAffineTransform transform;
 @property (nonatomic, readonly) PKStrokePath *path;
-@property (nonatomic, readonly, nullable) NSBezierPath *mask;
+@property (nonatomic, readonly, nullable) _PKBezierPath *mask;
 @property (nonatomic, readonly) CGRect renderBounds;
 @property (nonatomic, readonly) NSArray<PKFloatRange *> *maskedPathRanges;
 @end

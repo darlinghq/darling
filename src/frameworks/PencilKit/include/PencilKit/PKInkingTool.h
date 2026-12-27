@@ -15,14 +15,14 @@ NS_SWIFT_NAME(PKToolReference)
 
 NS_SWIFT_NAME(PKInkingToolReference)
 @interface PKInkingTool : PKTool
-- (instancetype)initWithInkType:(PKInkType)type color:(NSColor *)color width:(CGFloat)width;
-- (instancetype)initWithInkType:(PKInkType)type color:(NSColor *)color;
+- (instancetype)initWithInkType:(PKInkType)type color:(_PKColor *)color width:(CGFloat)width;
+- (instancetype)initWithInkType:(PKInkType)type color:(_PKColor *)color;
 - (instancetype)initWithInk:(PKInk *)ink width:(CGFloat)width;
 + (CGFloat)defaultWidthForInkType:(PKInkType)inkType NS_SWIFT_NAME(defaultWidth(for:));
 + (CGFloat)minimumWidthForInkType:(PKInkType)inkType NS_SWIFT_NAME(minimumWidth(for:));
 + (CGFloat)maximumWidthForInkType:(PKInkType)inkType NS_SWIFT_NAME(maximumWidth(for:));
 @property (nonatomic, readonly) PKInkType inkType;
-@property (nonatomic, readonly) NSColor *color;
+@property (nonatomic, readonly) _PKColor *color;
 @property (nonatomic, readonly) CGFloat width;
 @property (nonatomic, readonly) PKInk *ink;
 @end

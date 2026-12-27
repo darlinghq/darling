@@ -3,9 +3,18 @@
 
 // The Swift value types of PencilKit. Each holds the immutable Objective-C object of the same name.
 
-import AppKit
 import CoreGraphics
 import Foundation
+// The color and path classes of PKPlatform.h, which are not names of Apple. Aliases have no symbols, so the exported names contain the classes themselves.
+#if PENCILKIT_UIKIT
+import UIKit
+public typealias _PKColor = UIColor
+public typealias _PKBezierPath = UIBezierPath
+#else
+import AppKit
+public typealias _PKColor = NSColor
+public typealias _PKBezierPath = NSBezierPath
+#endif
 
 public struct PKInkingTool {
 	public enum InkType: String {
@@ -39,13 +48,13 @@ public struct PKInk {
 		get { PKInkingTool.InkType(rawValue: reference.inkType.rawValue) ?? .pen }
 		set { self = PKInk(newValue, color: color) }
 	}
-	public var color: NSColor {
+	public var color: _PKColor {
 		get { reference.color }
 		// From the reference, so that a type which Swift does not know stays.
 		set { reference = PKInkReference(inkType: reference.inkType, color: newValue) }
 	}
 
-	public init(_ inkType: PKInkingTool.InkType, color: NSColor = .black) {
+	public init(_ inkType: PKInkingTool.InkType, color: _PKColor = .black) {
 		reference = PKInkReference(inkType: PKInkType(rawValue: inkType.rawValue), color: color)
 	}
 
@@ -68,13 +77,13 @@ public struct PKStroke {
 		get { reference.transform }
 		set { self = PKStroke(ink: ink, path: path, transform: newValue, mask: mask) }
 	}
-	public var mask: NSBezierPath? {
+	public var mask: _PKBezierPath? {
 		get { reference.mask }
 		set { self = PKStroke(ink: ink, path: path, transform: transform, mask: newValue) }
 	}
 	public var maskedPathRanges: [ClosedRange<CGFloat>] { reference.maskedPathRanges.map { $0.lowerBound...$0.upperBound } }
 
-	public init(ink: PKInk, path: PKStrokePath, transform: CGAffineTransform = .identity, mask: NSBezierPath? = nil) {
+	public init(ink: PKInk, path: PKStrokePath, transform: CGAffineTransform = .identity, mask: _PKBezierPath? = nil) {
 		reference = PKStrokeReference(ink: ink.reference, strokePath: path.reference, transform: transform, mask: mask)
 	}
 

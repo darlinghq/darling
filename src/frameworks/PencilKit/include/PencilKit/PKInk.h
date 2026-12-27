@@ -4,7 +4,7 @@
 #ifndef PENCILKIT_PKINK_H
 #define PENCILKIT_PKINK_H
 
-#import <AppKit/AppKit.h>
+#import <PencilKit/PKPlatform.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -20,9 +20,9 @@ FOUNDATION_EXPORT PKInkType const PKInkTypeReed API_AVAILABLE(macos(26.0));
 
 NS_SWIFT_NAME(PKInkReference)
 @interface PKInk : NSObject <NSCopying, NSSecureCoding>
-- (instancetype)initWithInkType:(PKInkType)type color:(NSColor *)color;
+- (instancetype)initWithInkType:(PKInkType)type color:(_PKColor *)color;
 @property (nonatomic, readonly) PKInkType inkType;
-@property (nonatomic, readonly) NSColor *color;
+@property (nonatomic, readonly) _PKColor *color;
 @end
 
 NS_ASSUME_NONNULL_END

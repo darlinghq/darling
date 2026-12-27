@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Copyright (C) 2026 Darling Developers */
 
-/* The points that PKStrokePath enumerates in a range, as measured on macOS 26.7.3. */
+/* The points that PKStrokePath enumerates in a range, as measured on macOS 26.7.3, and an archived ink. */
 
 #import <AppKit/AppKit.h>
 #import <PencilKit/PencilKit.h>
@@ -54,6 +54,13 @@ int main(void)
 		}];
 		printf("%s: a walk can be stopped\n", calls == 2 ? "ok" : "FAIL");
 		failures += calls != 2;
+
+		PKInk *ink = [[PKInk alloc] initWithInkType:PKInkTypeMarker color:[NSColor blackColor]];
+		NSData *data = [NSKeyedArchiver archivedDataWithRootObject:ink requiringSecureCoding:YES error:NULL];
+		PKInk *back = data ? [NSKeyedUnarchiver unarchivedObjectOfClass:[PKInk class] fromData:data error:NULL] : nil;
+		BOOL same = [back.inkType isEqual:PKInkTypeMarker] && fabs(back.color.alphaComponent - 1) < 0.001 && [back isEqual:ink];
+		printf("%s: an ink survives an archive\n", same ? "ok" : "FAIL");
+		failures += !same;
 	}
 	printf(failures ? "FAIL: %d checks\n" : "PASS: pencilkit_steps\n", failures);
 	return failures != 0;
