@@ -85,17 +85,6 @@
 #import <ContactsUI/CNUIShareKitTransitionProvider.h>
 #import <ContactsUI/CNUIUserActionListConsumer.h>
 #import <ContactsUI/CNUIUserActionListConsumerDelegate.h>
-#import <ContactsUI/NSAccessibilityButton.h>
-#import <ContactsUI/NSAccessibilityElement.h>
-#import <ContactsUI/NSAccessibilityGroup.h>
-#import <ContactsUI/NSCollectionViewDataSource.h>
-#import <ContactsUI/NSCollectionViewDelegate.h>
-#import <ContactsUI/NSControlTextEditingDelegate.h>
-#import <ContactsUI/NSDraggingDestination.h>
-#import <ContactsUI/NSGestureRecognizerDelegate.h>
-#import <ContactsUI/NSImmediateActionGestureRecognizerDelegate.h>
-#import <ContactsUI/NSMenuDelegate.h>
-#import <ContactsUI/NSOutlineViewDataSource.h>
 #import <ContactsUI/NSOutlineViewDelegate.h>
 #import <ContactsUI/NSPasteboardWriting.h>
 #import <ContactsUI/NSPopoverDelegate.h>
