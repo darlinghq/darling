@@ -20,6 +20,7 @@
 #import <PDFKit/PDFSelection.h>
 #import <PDFKit/PDFDocument.h>
 #import <PDFKit/PDFPage.h>
+#import <AppKit/NSGraphicsContext.h>
 #import "PDFPageInternal.h"
 #import "PDFPageText.h"
 #import "PDFSelectionInternal.h"
@@ -104,12 +105,14 @@ void PDFAppendText(NSMutableString *string, NSString *part)
 {
     objc_storeWeak(&_document, nil);
     [_selectionPages release];
+    [_color release];
     [super dealloc];
 }
 
 - (id)copyWithZone:(NSZone *)zone
 {
     PDFSelection *copy = [[[self class] allocWithZone:zone] initWithDocument:objc_loadWeak(&_document)];
+    copy->_color = [_color copy];
     for (PDFSelectionPage *entry in _selectionPages) {
         PDFSelectionPage *other = [[PDFSelectionPage alloc] init];
         other->_page = [entry->_page retain];
@@ -211,6 +214,54 @@ void PDFAppendText(NSMutableString *string, NSString *part)
         }
     }
     return result;
+}
+
+- (NSColor *)color
+{
+    return _color;
+}
+
+- (void)setColor:(NSColor *)color
+{
+    NSColor *next = [color copy];
+    [_color release];
+    _color = next;
+}
+
+- (void)drawForPage:(PDFPage *)page active:(BOOL)active
+{
+    [self drawForPage:page withBox:kPDFDisplayBoxCropBox active:active];
+}
+
+// One rectangle for the selected part of each line, multiplied onto what is there, so that black
+// text stays black and white paper takes the colour.
+- (void)drawForPage:(PDFPage *)page withBox:(PDFDisplayBox)box active:(BOOL)active
+{
+    PDFSelectionPage *entry = [self _entryForPage:page add:NO];
+    CGContextRef context = [[NSGraphicsContext currentContext] CGContext];
+    if (entry == nil || context == NULL)
+        return;
+    PDFPageText *text = [entry->_page _pageText];
+    NSString *string = [text string];
+    CGPoint origin = [page boundsForBox:box].origin;
+    CGContextSaveGState(context);
+    CGContextSetBlendMode(context, kCGBlendModeMultiply);
+    CGContextTranslateCTM(context, -origin.x, -origin.y);
+    [(_color ?: (active ? [NSColor selectedTextBackgroundColor] : [NSColor secondarySelectedControlColor])) setFill];
+    for (NSUInteger i = 0; i < [entry count]; i++) {
+        NSRange range = [entry rangeAtIndex:i];
+        CGRect line = CGRectZero;
+        for (NSUInteger u = range.location; u <= NSMaxRange(range); u++) {
+            if (u < NSMaxRange(range) && [string characterAtIndex:u] != '\n') {
+                CGRect bounds = [text boundsAtIndex:u];
+                line = CGRectIsEmpty(line) ? bounds : CGRectUnion(line, bounds);
+            } else if (!CGRectIsEmpty(line)) {
+                CGContextFillRect(context, line);
+                line = CGRectZero;
+            }
+        }
+    }
+    CGContextRestoreGState(context);
 }
 
 // A selection of another document is not added.

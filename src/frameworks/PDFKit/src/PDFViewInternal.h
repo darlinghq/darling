@@ -42,6 +42,7 @@ struct DarlingPDFViewState {
     NSUInteger currentIndex; // of the current page, as of the last layout or scroll
     NSArray *notedPages;     // the visible pages last told of
     int holdingNotes;        // while an operation is under way, which tells of them at its end
+    NSArray *highlighted;    // highlightedSelections
 };
 
 // Raised when a page is turned or a document unlocked, which a view does not have to be told to redisplay.
@@ -75,6 +76,12 @@ extern unsigned DarlingPDFGeometryGeneration __attribute__((visibility("hidden")
 // PDFView.m: the user has scrolled, which is what turns the current page.
 @interface PDFView (DarlingScrolling)
 - (void)_darlingUserScrolled;
+@end
+
+// PDFView.m, for its categories.
+@interface PDFView (DarlingSelecting)
+- (void)_darlingPlaceIfStale;
+- (void)_postNotification:(NSNotificationName)name;
 @end
 
 // PDFViewScrollView.m

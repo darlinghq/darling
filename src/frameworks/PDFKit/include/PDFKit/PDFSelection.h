@@ -19,6 +19,8 @@
 
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
+#import <AppKit/NSColor.h>
+#import <PDFKit/PDFPage.h>
 
 @class PDFDocument, PDFPage;
 
@@ -30,6 +32,7 @@ NS_ASSUME_NONNULL_BEGIN
 @private
     PDFDocument * _Nullable _document; // weak reference, see PDFSelection.m
     NSMutableArray * _Nullable _selectionPages;
+    NSColor * _Nullable _color;
 }
 
 - (instancetype)initWithDocument:(nullable PDFDocument *)document;
@@ -46,6 +49,12 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (NSUInteger)numberOfTextRangesOnPage:(PDFPage *)page;
 - (NSRange)rangeAtIndex:(NSUInteger)index onPage:(PDFPage *)page;
+
+// The colour of the highlight; without one the system's colours for selected text.
+@property (nonatomic, copy, nullable) NSColor *color;
+// Into the current graphics context, in page space measured from the origin of the box.
+- (void)drawForPage:(PDFPage *)page active:(BOOL)active;
+- (void)drawForPage:(PDFPage *)page withBox:(PDFDisplayBox)box active:(BOOL)active;
 
 - (void)extendSelectionAtEnd:(NSInteger)succeed;
 - (void)extendSelectionAtStart:(NSInteger)precede;

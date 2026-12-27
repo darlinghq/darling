@@ -334,6 +334,7 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
     if (state != NULL) {
         [state->scrollView release];
         [state->notedPages release];
+        [state->highlighted release];
         free(state->places);
         free(state);
     }
@@ -600,6 +601,10 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
         [oldDoc release];
         [oldPage release];
         [oldSel release];
+        if (_darlingState != NULL) {
+            [_darlingState->highlighted release];
+            _darlingState->highlighted = nil;
+        }
         [self _updateAutoScale];
         // Observed on macOS 26.7.3: an auto scaling view whose document is taken away goes back to 1.
         if (_document == nil && _autoScales)
@@ -847,6 +852,7 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
     PDFSelection *next = [currentSelection retain];
     [_currentSelection release];
     _currentSelection = next;
+    [_documentView setNeedsDisplay:YES];
     [self _postNotification:PDFViewSelectionChangedNotification];
 }
 
@@ -968,6 +974,27 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
     NSRectFill([self bounds]);
 }
 
+// The highlighted selections and then the current one, over what drawPage:toContext: drew. The
+// context has its origin at the page's; a selection draws in page space, which is turned here.
+// None of it goes to a printer.
+- (void)_darlingDrawSelectionsOfPage:(PDFPage *)page context:(CGContextRef)ctx
+{
+    if (![NSGraphicsContext currentContextDrawingToScreen])
+        return;
+    CGSize size = [page boundsForBox:_displayBox].size;
+    CGContextSaveGState(ctx);
+    switch (pageRotation90(page)) {
+        case 90:  CGContextConcatCTM(ctx, CGAffineTransformMake(0, -1, 1, 0, 0, size.width)); break;
+        case 180: CGContextConcatCTM(ctx, CGAffineTransformMake(-1, 0, 0, -1, size.width, size.height)); break;
+        case 270: CGContextConcatCTM(ctx, CGAffineTransformMake(0, 1, -1, 0, size.height, 0)); break;
+        default: break;
+    }
+    for (PDFSelection *selection in _darlingState->highlighted)
+        [selection drawForPage:page withBox:_displayBox active:YES];
+    [_currentSelection drawForPage:page withBox:_displayBox active:YES];
+    CGContextRestoreGState(ctx);
+}
+
 // The pages, drawn by the document view: all of them in the continuous modes, else those of the current page's row.
 // drawPage:toContext: stays the method of this view, for subclasses.
 - (void)_darlingDrawPagesInContext:(CGContextRef)ctx rect:(NSRect)dirtyRect
@@ -987,7 +1014,12 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
         CGContextSetRGBFillColor(ctx, 1.0, 1.0, 1.0, 1.0);
         CGContextFillRect(ctx, NSRectToCGRect(pageRect));
         CGContextTranslateCTM(ctx, pageRect.origin.x, pageRect.origin.y);
-        [self drawPage:[_document pageAtIndex:i] toContext:ctx];
+        PDFPage *page = [_document pageAtIndex:i];
+        // what an override leaves in the graphics state does not move the selections
+        CGContextSaveGState(ctx);
+        [self drawPage:page toContext:ctx];
+        CGContextRestoreGState(ctx);
+        [self _darlingDrawSelectionsOfPage:page context:ctx];
         CGContextRestoreGState(ctx);
     }
 }
