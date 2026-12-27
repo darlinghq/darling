@@ -13,7 +13,7 @@ func expect(_ passed: Bool, _ what: String) {
 
 func checkNames<T: RawRepresentable & CaseIterable & CustomStringConvertible & Codable & Equatable>(_ type: T.Type, _ names: String) where T.RawValue == String {
 	expect(T.allCases.map(\.rawValue) == names.split(separator: " ").map(String.init), "names of \(type)")
-	expect(T.allCases.allSatisfy { !$0.description.isEmpty }, "descriptions of \(type)")
+	expect(T.allCases.allSatisfy { $0.description.isEmpty == ($0 as? Precipitation == Precipitation.none) }, "descriptions of \(type)")
 	let all = Array(T.allCases)
 	expect((try? JSONDecoder().decode([T].self, from: JSONEncoder().encode(all))) == all, "coding of \(type)")
 }

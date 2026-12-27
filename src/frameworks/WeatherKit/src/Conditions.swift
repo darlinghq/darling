@@ -106,9 +106,10 @@ public enum Precipitation: String, CaseIterable, Codable, CustomStringConvertibl
 	case sleet
 	case snow
 
+	// Empty for none, as on macOS 26.7.3.
 	public var description: String {
 		switch self {
-		case .none: return "None"
+		case .none: return ""
 		case .hail: return "Hail"
 		case .mixed: return "Rain and snow"
 		case .rain: return "Rain"
