@@ -19,7 +19,7 @@
 #import <CoreGraphics/CoreGraphics.h>
 
 // The text of a page in content order, with one rectangle in page space for each UTF-16 unit
-// (ISO 32000-1 9.3, 9.4 and 9.10).
+// (ISO 32000-1 9.3, 9.4 and 9.10). Spaces and line breaks are added from the positions.
 @interface PDFPageText : NSObject
 {
 @private

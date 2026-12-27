@@ -24,6 +24,11 @@ static const NSUInteger PDFTextMaxOperators = 250000;
 static const NSUInteger PDFTextMaxCharacters = 200000;
 static const NSUInteger PDFTextMaxFonts = 256;
 
+// Fractions of the font size: a baseline that moves further across the writing direction starts a
+// new line, and a wider gap along it (or a jump back by more than a size) separates two words.
+static const CGFloat PDFTextLineShift = 0.5;
+static const CGFloat PDFTextWordGap = 0.15;
+
 typedef struct {
     CGAffineTransform ctm;
     CGFloat charSpace, wordSpace, scale, leading, size, rise;
@@ -41,6 +46,11 @@ typedef struct {
     NSMutableData *bounds;
     NSUInteger operators, glyphs;
     BOOL stopped;
+    // the end of the last glyph that had text
+    BOOL hasPrevious;
+    CGPoint end, endBottom, endTop;
+    CGVector direction;
+    CGFloat width, height; // the font size along the writing direction and across it
 } Reader;
 
 static BOOL popNumbers(CGPDFScannerRef scanner, CGFloat *numbers, int count)
@@ -65,6 +75,42 @@ static void appendUnit(Reader *r, unichar unit, CGRect bounds)
         bounds = CGRectZero;
     CFStringAppendCharacters((CFMutableStringRef)r->string, &unit, 1);
     [r->bounds appendBytes:&bounds length:sizeof(bounds)];
+}
+
+static CGRect boundsOfPoints(const CGPoint *points, int count)
+{
+    CGFloat minX = points[0].x, maxX = points[0].x, minY = points[0].y, maxY = points[0].y;
+    for (int i = 1; i < count; i++) {
+        minX = fmin(minX, points[i].x);
+        maxX = fmax(maxX, points[i].x);
+        minY = fmin(minY, points[i].y);
+        maxY = fmax(maxY, points[i].y);
+    }
+    return CGRectMake(minX, minY, maxX - minX, maxY - minY);
+}
+
+// A space or a line break between the last glyph and one that starts at origin.
+static void separate(Reader *r, unichar next, CGPoint origin, CGPoint bottom, CGPoint top, CGFloat width,
+    CGFloat height)
+{
+    NSUInteger length = [r->string length];
+    if (!r->hasPrevious || length == 0)
+        return;
+    NSCharacterSet *white = [NSCharacterSet whitespaceAndNewlineCharacterSet];
+    unichar last = [r->string characterAtIndex:length - 1];
+    CGFloat dx = origin.x - r->end.x, dy = origin.y - r->end.y;
+    CGFloat along = dx * r->direction.dx + dy * r->direction.dy;
+    CGFloat across = fabs(dx * r->direction.dy - dy * r->direction.dx);
+    CGFloat em = fmax(width, r->width);
+    CGFloat size = fmax(height, r->height);
+    CGPoint corners[4] = { r->endBottom, r->endTop, bottom, top };
+    if (across > PDFTextLineShift * size) {
+        if (last != '\n')
+            appendUnit(r, '\n', boundsOfPoints(corners, 2));
+    } else if ((along > PDFTextWordGap * em || along < -em) && ![white characterIsMember:last] &&
+            ![white characterIsMember:next]) {
+        appendUnit(r, ' ', boundsOfPoints(corners, 4));
+    }
 }
 
 static void moveAlong(Reader *r, CGFloat distance)
@@ -93,12 +139,27 @@ static void showString(Reader *r, CGPDFStringRef string)
             CGAffineTransformMake(r->state.size * r->state.scale, 0, 0, r->state.size, 0, r->state.rise),
             r->textMatrix), r->state.ctm);
         if ([text length] > 0) {
+            CGPoint origin = CGPointApplyAffineTransform(CGPointZero, rendering);
+            CGFloat emWidth = hypot(rendering.a, rendering.b), height = hypot(rendering.c, rendering.d);
+            separate(r, [text characterAtIndex:0], origin,
+                CGPointApplyAffineTransform(CGPointMake(0, descent), rendering),
+                CGPointApplyAffineTransform(CGPointMake(0, ascent), rendering), emWidth, height);
             CGRect bounds = CGRectApplyAffineTransform(CGRectMake(0, descent, width, ascent - descent), rendering);
             for (NSUInteger u = 0; u < [text length] && !r->stopped; u++)
                 appendUnit(r, [text characterAtIndex:u], bounds);
+            r->hasPrevious = YES;
+            r->endBottom = CGPointApplyAffineTransform(CGPointMake(width, descent), rendering);
+            r->endTop = CGPointApplyAffineTransform(CGPointMake(width, ascent), rendering);
+            r->direction = emWidth > 0 ? CGVectorMake(rendering.a / emWidth, rendering.b / emWidth) : CGVectorMake(1, 0);
+            r->width = emWidth;
+            r->height = height;
         }
         CGFloat wordSpace = taken == 1 && code == 32 ? r->state.wordSpace : 0;
         moveAlong(r, (width * r->state.size + r->state.charSpace + wordSpace) * r->state.scale);
+        // Gaps are measured from where the pen is now: character and word spacing are none.
+        if ([text length] > 0)
+            r->end = CGPointApplyAffineTransform(CGPointMake(0, r->state.rise),
+                CGAffineTransformConcat(r->textMatrix, r->state.ctm));
     }
 }
 
