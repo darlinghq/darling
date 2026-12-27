@@ -248,7 +248,8 @@ bool parseClassicAlias(AliasHandle alias, ClassicAliasBody* out)
 
 static bool resolveClassicPath(const std::string& path, FSRef* target)
 {
-	return !path.empty() && fsRefOfItem((const UInt8*)path.c_str(), target, NULL) == noErr;
+	// zero bytes may end a stored path; one with more after it would cut the path short and name another item
+	return !path.empty() && path.find_first_not_of('\0', path.find('\0')) == std::string::npos && fsRefOfItem((const UInt8*)path.c_str(), target, NULL) == noErr;
 }
 
 static std::vector<std::string> carbonPathComponents(const std::string& path)
@@ -257,6 +258,9 @@ static std::vector<std::string> carbonPathComponents(const std::string& path)
 	for (size_t offset = 0; offset <= path.size(); ) {
 		size_t colon = path.find(':', offset);
 		std::string part = path.substr(offset, colon == std::string::npos ? std::string::npos : colon - offset);
+		// the mac_alias library writes a zero byte after the colons between the names
+		if (!part.empty() && part[0] == '\0')
+			part.erase(0, 1);
 		if (!part.empty())
 			parts.push_back(part);
 		if (colon == std::string::npos)
@@ -269,7 +273,8 @@ static std::vector<std::string> carbonPathComponents(const std::string& path)
 static OSErr resolveClassicAlias(const FSRef* fromFile, const ClassicAliasBody& body, FSRef* target)
 {
 	const std::vector<std::string> parts = carbonPathComponents(body.carbonPath);
-	if (parts.size() > 1) {
+	// "Volume:" alone names the root of the volume
+	if (parts.size() > 1 || (parts.size() == 1 && body.carbonPath.front() != ':' && body.carbonPath.find(':') != std::string::npos)) {
 		FSVolume volume;
 		if (fsVolumeByName(bsdNameOfHFSName(parts.front()), volume)) {
 			std::string absolute = volume.mountPoint;
@@ -744,8 +749,7 @@ OSErr NewAliasMinimalFromFullPath(short fullPathLength, const void* fullPath, Co
         pos = next + 1;
     }
     FSRef ref;
-    OSStatus status = fsRefOfItem((const UInt8*) path.c_str(), &ref, NULL);
-    if (status != noErr)
+    if (!resolveClassicPath(path, &ref))
         return fnfErr;
     return FSNewAliasMinimal(&ref, alias);
 }

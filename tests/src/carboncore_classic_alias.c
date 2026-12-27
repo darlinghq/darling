@@ -44,9 +44,18 @@ static int resolvesTo(AliasHandle alias, const FSSpec *from, const FSRef *target
 	return ok;
 }
 
-static AliasHandle makeClassicAlias(const char *targetName, const char *carbonPath, int levelsFrom, int levelsTo)
+static int resolveFails(AliasHandle alias, const FSSpec *from)
 {
-	const size_t carbonLength = strlen(carbonPath);
+	FSSpec spec;
+	Boolean changed;
+	const int failed = alias && ResolveAlias(from, alias, &spec, &changed) != noErr;
+	if (alias)
+		DisposeHandle((Handle)alias);
+	return failed;
+}
+
+static AliasHandle makeClassicAliasOfLength(const char *targetName, const char *carbonPath, size_t carbonLength, int levelsFrom, int levelsTo)
+{
 	const size_t carbonPadded = (carbonLength + 1) & ~(size_t)1;
 	const size_t size = 150 + 4 + carbonPadded + 4;
 	AliasHandle alias = (AliasHandle)NewHandleClear((Size)size);
@@ -64,6 +73,11 @@ static AliasHandle makeClassicAlias(const char *targetName, const char *carbonPa
 	memcpy(bytes + 154, carbonPath, carbonLength);
 	put16(bytes, 154 + carbonPadded, 0xffff);
 	return alias;
+}
+
+static AliasHandle makeClassicAlias(const char *targetName, const char *carbonPath, int levelsFrom, int levelsTo)
+{
+	return makeClassicAliasOfLength(targetName, carbonPath, strlen(carbonPath), levelsFrom, levelsTo);
 }
 
 int main(void)
@@ -163,6 +177,65 @@ int main(void)
 		unlink(file);
 		rmdir(folder);
 	}
+
+	// The mac_alias library puts a zero byte after the colons between the names. One inside a name must not cut the path there.
+	char folder[300], file[400], path[600];
+	snprintf(folder, sizeof(folder), "%s/Folder", directory);
+	snprintf(file, sizeof(file), "%s/file.3df", folder);
+	CHECK(mkdir(folder, 0700) == 0, "folder is created");
+	const int fd = open(file, O_CREAT | O_WRONLY, 0600);
+	CHECK(fd >= 0, "file in the folder is created");
+	if (fd >= 0)
+		close(fd);
+	FSRef ref;
+	CHECK(FSPathMakeRef((const UInt8 *)file, &ref, NULL) == noErr, "file in the folder has an FSRef");
+
+	size_t length = (size_t)snprintf(path, sizeof(path), "Old Disk:Folder:%cfile.3df", 0);
+	CHECK(resolvesTo(makeClassicAliasOfLength("file.3df", path, length, 1, 2), &originSpec, &ref),
+		"relative classic alias with a zero byte after a colon resolves");
+	length = (size_t)snprintf(path, sizeof(path), "Old Disk:Folder%cx:file.3df", 0);
+	CHECK(resolveFails(makeClassicAliasOfLength("file.3df", path, length, 1, 2), &originSpec),
+		"relative classic alias with a zero byte inside a name does not resolve");
+
+	// a writer may store the C terminator with the path, in the HFS path (tag 2) or the POSIX one (tag 18)
+	static const char ended[] = "Old Disk:Folder:file.3df";
+	CHECK(resolvesTo(makeClassicAliasOfLength("file.3df", ended, sizeof(ended), 1, 2), &originSpec, &ref),
+		"relative classic alias with a path ending in a zero byte resolves");
+	AliasHandle posix = makeClassicAliasOfLength("file.3df", file, strlen(file) + 1, -1, -1);
+	if (posix)
+		put16((unsigned char *)*posix, 150, 18);
+	CHECK(resolvesTo(posix, &originSpec, &ref), "classic alias with a POSIX path ending in a zero byte resolves");
+
+	const size_t prefix = strlen(volume) + strlen(directory);
+	FSRef rootRef;
+	CHECK(FSPathMakeRef((const UInt8 *)"/", &rootRef, NULL) == noErr, "startup volume has an FSRef");
+	length = (size_t)snprintf(path, sizeof(path), "%s:%c", volume, 0);
+	CHECK(resolvesTo(makeClassicAliasOfLength("", path, length, -1, -1), NULL, &rootRef),
+		"classic alias to a volume with a path ending in a zero byte resolves");
+
+	length = (size_t)snprintf(path, sizeof(path), "%s%s:Folder:%cfile.3df", volume, directory, 0);
+	for (char *c = path; c < path + prefix; c++)
+		if (*c == '/')
+			*c = ':';
+	AliasHandle cut = NULL;
+	CHECK(NewAliasMinimalFromFullPath((short)length, path, NULL, NULL, &cut) != noErr && !cut,
+		"alias from a full path with a zero byte inside is not made");
+	if (cut)
+		DisposeHandle((Handle)cut);
+	for (int inside = 0; inside < 2; inside++) {
+		length = (size_t)(inside ? snprintf(path, sizeof(path), "%s%s:Folder%cx:file.3df", volume, directory, 0)
+			: snprintf(path, sizeof(path), "%s%s:%cFolder:%cfile.3df", volume, directory, 0, 0));
+		for (char *c = path; c < path + prefix; c++)
+			if (*c == '/')
+				*c = ':';
+		AliasHandle absolute = makeClassicAliasOfLength("file.3df", path, length, -1, -1);
+		if (inside)
+			CHECK(resolveFails(absolute, NULL), "absolute classic alias with a zero byte inside a name does not resolve");
+		else
+			CHECK(resolvesTo(absolute, NULL, &ref), "absolute classic alias with a zero byte after a colon resolves");
+	}
+	unlink(file);
+	rmdir(folder);
 
 	unlink(originPath);
 	unlink(targetPath);
