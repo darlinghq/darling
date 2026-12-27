@@ -3525,6 +3525,39 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftAppAnalytics)
 	endforeach()
 endif()
 
+# Small private Swift frameworks: AppSubscriptions, FaceTimeMacHelperCore, TelephonyUI, ScreenContinuityServices, SPShared
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftAppSubscriptions)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	set(helper_dir "${CMAKE_SOURCE_DIR}/src/private-frameworks/FaceTimeMacHelperCore/include")
+	set(modules AppAnalytics AppSubscriptions FaceTimeMacHelperCore TelephonyUI ScreenContinuityServices SPShared)
+	add_darling_swift_object(small_swift_frameworks_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/small_swift_frameworks.swift"
+		MODULES ${modules} Combine Foundation CoreGraphics Dispatch Darwin
+		FLAGS -Xcc -fmodule-map-file=${helper_dir}/module.modulemap
+			-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	foreach (arch IN ITEMS x86_64 arm64)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target small_swift_frameworks_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${small_swift_frameworks_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		set(link_flags " -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${swift_dir}\"")
+		string(APPEND link_flags " \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\"")
+		foreach (module IN LISTS modules)
+			string(APPEND link_flags " \"-Wl,-L,${CMAKE_BINARY_DIR}/src/private-frameworks/${module}\"")
+			add_dependencies(${target} swift${module})
+			target_link_libraries(${target} swift${module})
+		endforeach()
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS "${link_flags}")
+		target_link_libraries(${target} Foundation objc swiftCombine swiftFoundation
+			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib")
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
 # UIFoundation: a layout manager is given the range of a text storage edit
 darling_guest_test(uifoundation_text_storage_edited_range DISPLAY ARCHS x86_64 i386 arm64 LIBRARIES AppKit)
 # libAccessibility: the settings that applications read and change
