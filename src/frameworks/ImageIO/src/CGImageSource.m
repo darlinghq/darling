@@ -482,14 +482,15 @@ bool CGImageSourceIsColorOptimizedForSharing(CGImageSourceRef source)
 // observation on macOS 26.7.3 (tier 2). Test: tests/src/imageio_private_create.c
 // GUESS: a zero width or height gives NULL.
 // GUESS: the result has 8 bits per component, in the source's colour space when Onyx2D can draw into it. A gray
-// source without alpha stays gray and an opaque RGB source stays opaque. Gray with alpha, CMYK, indexed and other
-// sources become device RGB, so they lose their colour space.
+// source without alpha or mask stays gray and such an RGB source stays opaque. A mask ends up in the alpha channel.
+// Gray with alpha or a mask, CMYK, indexed and other sources become device RGB, so they lose their colour space.
 CGImageRef CGImageCreateByScaling(CGImageRef image, size_t width, size_t height) {
     if (image == NULL || width == 0 || height == 0)
         return NULL;
     O2ImageRef source = (O2ImageRef)image;
     O2ImageAlphaInfo alpha = O2ImageGetAlphaInfo(source);
-    bool opaque = alpha == kO2ImageAlphaNone || alpha == kO2ImageAlphaNoneSkipLast || alpha == kO2ImageAlphaNoneSkipFirst;
+    bool opaque = O2ImageGetMask(source) == NULL &&
+        (alpha == kO2ImageAlphaNone || alpha == kO2ImageAlphaNoneSkipLast || alpha == kO2ImageAlphaNoneSkipFirst);
     O2ColorSpaceRef colorSpace = O2ImageGetColorSpace(source);
     bool gray = colorSpace != NULL && O2ColorSpaceGetModel(colorSpace) == kO2ColorSpaceModelMonochrome;
     bool rgb = colorSpace != NULL && O2ColorSpaceGetModel(colorSpace) == kO2ColorSpaceModelRGB;

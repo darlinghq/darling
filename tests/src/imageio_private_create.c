@@ -51,12 +51,43 @@ static void expect_white(CGColorSpaceRef colorSpace, size_t bytes, CGImageAlphaI
     CGDataProviderRelease(provider);
 }
 
+// Scales a white source whose left half is masked away, and draws the result to see what stays transparent.
+static void expect_masked(CGColorSpaceRef rgb, CGColorSpaceRef gray) {
+    static uint8_t white[4 * 3 * 4], coverage[4 * 3], drawn[8 * 6 * 4];
+    memset(white, 255, sizeof(white));
+    for (size_t i = 0; i < sizeof(coverage); i++)
+        coverage[i] = i % 4 < 2 ? 0 : 255; // a gray image used as a mask paints where its samples are 1
+    CGDataProviderRef pixels = CGDataProviderCreateWithData(NULL, white, sizeof(white), NULL);
+    CGDataProviderRef samples = CGDataProviderCreateWithData(NULL, coverage, sizeof(coverage), NULL);
+    CGImageRef image = CGImageCreate(4, 3, 8, 32, 16, rgb, (CGBitmapInfo)kCGImageAlphaNoneSkipLast, pixels, NULL,
+                                     false, kCGRenderingIntentDefault);
+    CGImageRef mask = CGImageCreate(4, 3, 8, 8, 4, gray, (CGBitmapInfo)kCGImageAlphaNone, samples, NULL, false,
+                                    kCGRenderingIntentDefault);
+    CGImageRef masked = CGImageCreateWithMask(image, mask);
+    CGImageRef scaled = CGImageCreateByScaling(masked, 8, 6);
+    EXPECT(masked != NULL && scaled != NULL);
+    if (scaled != NULL) {
+        CGContextRef context = CGBitmapContextCreate(drawn, 8, 6, 8, 32, rgb, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+        CGContextDrawImage(context, CGRectMake(0, 0, 8, 6), scaled);
+        EXPECT(drawn[3] == 0);         // the alpha of the first pixel of the first row
+        EXPECT(drawn[7 * 4 + 3] == 255); // and of its last pixel
+        CGContextRelease(context);
+    }
+    CGImageRelease(scaled);
+    CGImageRelease(masked);
+    CGImageRelease(mask);
+    CGImageRelease(image);
+    CGDataProviderRelease(samples);
+    CGDataProviderRelease(pixels);
+}
+
 int main(void) {
     CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
     CGColorSpaceRef gray = CGColorSpaceCreateDeviceGray();
     expect_white(colorSpace, 4, kCGImageAlphaPremultipliedLast);
     expect_white(colorSpace, 4, kCGImageAlphaNoneSkipLast);
     expect_white(gray, 1, kCGImageAlphaNone);
+    expect_masked(colorSpace, gray);
     EXPECT(CGImageCreateByScaling(NULL, 8, 6) == NULL);
 
     CFURLRef url = CFURLCreateWithFileSystemPath(NULL, CFSTR("/etc/hosts"), kCFURLPOSIXPathStyle, false);

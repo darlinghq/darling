@@ -11,6 +11,8 @@ import Foundation
 import StoreKit
 #if canImport(UIKit)
 import UIKit
+#elseif TEST_AS_CATALYST
+#error("the Mac Catalyst build of this test cannot import UIKit")
 #endif
 
 private func fail(_ message: String) -> Never {
