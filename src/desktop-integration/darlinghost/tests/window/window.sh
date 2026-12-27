@@ -22,6 +22,7 @@ while [ $# -gt 0 ]; do
 done
 [ ${#SECTIONS[@]} -gt 0 ] || SECTIONS=(shm evq proto)
 RUN="$(mktemp -d "${TMPDIR:-/tmp}/dh-window-$ARCH.XXXXXX")" || exit 2
+trap 'rm -rf "$RUN"' EXIT
 SRC="$RUN/src"; mkdir "$SRC" && cp "$D"/include/*.h "$D"/provider/window/*.h "$D"/tests/window/*.c "$SRC/" 2> /dev/null
 MUT="$D/../macos-bridge/mutate.py"
 export ASAN_OPTIONS=detect_leaks=0
@@ -72,6 +73,22 @@ for s in "${SECTIONS[@]}"; do
 		mut shm_test dh_window_shm.h "readback ARGB_BE gives" 'a = s[0]; r = s[1]; g = s[2]; b = s[3];' 'a = s[3]; r = s[2]; g = s[1]; b = s[0];'
 		mut shm_test dh_window_shm.h "readback OPAQUE_X sets alpha" 'alpha == DH_ALPHA_OPAQUE_X ? 255 : a' 'a'
 		mut shm_test dh_window_shm.h "readback into 31 bytes" '> out_bytes)' '> (uint64_t)out_bytes + 64)'
+		;;
+	evq)
+		section evq evq_test 33
+		mut evq_test dh_evq.h "a drag of another button does not join" 'return l->type == e->type && l->code == e->code;' 'return l->type == e->type;'
+		mut evq_test dh_evq.h "two moves with nothing waiting stay two" 'if (!q->blocked || q->count == 0 ||' 'if (q->count == 0 ||'
+		mut evq_test dh_evq.h "keys and button downs never join" '(e->type != DH_EV_MOUSE_MOVE && e->type != DH_EV_MOUSE_DRAG)) return 0;' '0) return 0;'
+		mut evq_test dh_evq.h "4096 events are accepted" 'if (q->count >= DHQ_MAX) return' 'if (q->count >= DHQ_MAX - 1) return'
+		mut evq_test dh_evq.h "the 4097th reports overflow" 'if (q->count >= DHQ_MAX) return' 'if (q->count > DHQ_MAX) return'
+		mut evq_test dh_evq.h "a RESIZE changes the clamping only for later events" '	dhq_clamp(&e, &q->told);
+' '' 'if (!push(ctx, &q->ev[q->head]))' 'if (dhq_clamp(&q->ev[q->head], &q->told), !push(ctx, &q->ev[q->head]))'
+		mut evq_test dh_evq.h "the present-done is the newest count" 'q->done_count = count;' 'if (!q->done_pending) q->done_count = count;'
+		mut evq_test dh_evq.h "it is delivered once" 'if (push(ctx, &e)) { q->done_pending = 0; n++; }' 'if (push(ctx, &e)) { n++; }'
+		mut evq_test dh_evq.h "a refused flush keeps the present-done pending" 'if (push(ctx, &e)) { q->done_pending = 0; n++; }' 'q->done_pending = 0; if (push(ctx, &e)) { n++; }'
+		mut evq_test dh_evq.h "a FRAME updates the told size" 'q->told.w = dhq_clampd(w, q->max_w); q->told.h = dhq_clampd(h, q->max_h); }' '(void)q; (void)w; (void)h; }'
+		mut evq_test dh_evq.h "the same size and scale again is no event" 'if (g.w == q->told.w &&' 'if (0 && g.w == q->told.w &&'
+		mut evq_test dh_evq.h "a RESIZE above the maximum is clamped" 'dhq_geom g = { dhq_clampd(w, q->max_w), dhq_clampd(h, q->max_h), scale_pct };' 'dhq_geom g = { w, h, scale_pct };'
 		;;
 	esac
 done
