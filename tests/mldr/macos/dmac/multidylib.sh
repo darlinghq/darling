@@ -29,7 +29,7 @@ opts() {
 	for l in "$@"; do D_OPTS+=(--dylib "/usr/lib/$l.dylib=$d/lib/$l.dylib"); done
 	D_DIRECT=("${E[@]}" "${D_OPTS[@]}"); D_STATUS=0
 }
-# ready ARCH ENGINE ENGINE_BUILD DIR GUEST: false, with a SKIP line, when the arch cannot run here
+# ready ARCH ENGINE ENGINE_BUILD DIR LAST: LAST is the file of DIR/g its harness builds last; false, with a SKIP line, when the arch cannot run here
 ready() {
 	local why
 	if why="$(no_engine "$1")"; then dskip "$1" "$why"
@@ -39,7 +39,7 @@ ready() {
 	else return 0; fi
 	return 1
 }
-if ready x86_64 "$FEX" "BUILD_ONLY=1 src/startup/mldr/emu/fex/macos/run.sh" "$X86_MULTI" three64; then
+if ready x86_64 "$FEX" "BUILD_ONLY=1 src/startup/mldr/emu/fex/macos/run.sh" "$X86_MULTI" multidylib_ref; then
 	E=("$FEX" --mode x86_64); d="$X86_MULTI"
 	opts "$d" libdmath64 libdextra64; D_REF="$d/g/multidylib_ref"; D_MUST='^order=1,2,3$'; dcase x86_64.two "$d/g/multidylib_main" @W@
 	opts "$d" libdmath64 libdextra64 libdthird64; dliteral "three=1,2,4:375:44"; dcase x86_64.three "$d/g/three64"
@@ -47,17 +47,20 @@ if ready x86_64 "$FEX" "BUILD_ONLY=1 src/startup/mldr/emu/fex/macos/run.sh" "$X8
 fi
 # both 32-bit harnesses build the same three programs
 multi32() { # ARCH DIR THREE_TEXT HUGE_TEXT
-	local d="$2"
-	opts "$d" libdmath; D_REF="$d/g/multidylib_test_ref"; dcase "$1.two" "$d/g/multidylib_test"
-	D_OPTS=(--dylib "/usr/lib/libSystem.B.dylib=$d/lib/libSystem.B.dylib" --dylib "/usr/lib/libdmath.dylib=$d/lib/libdmath.dylib")
-	D_DIRECT=("${E[@]}" "${D_OPTS[@]}"); D_STATUS=0; D_REF="$d/g/multidylib_test_ref"; dcase "$1.libsystem-as-dylib" "$d/g/multidylib_test"
+	local d="$2" ref; ref="$(lipo -archs "$d/g/multidylib_test_ref" 2>&1)"
+	if [ "$ref" != "$HOST_ARCH" ]; then dskip "$1.two" "its reference build is for '$ref', this host is $HOST_ARCH"
+	else
+		opts "$d" libdmath; D_REF="$d/g/multidylib_test_ref"; dcase "$1.two" "$d/g/multidylib_test"
+		D_OPTS=(--dylib "/usr/lib/libSystem.B.dylib=$d/lib/libSystem.B.dylib" --dylib "/usr/lib/libdmath.dylib=$d/lib/libdmath.dylib")
+		D_DIRECT=("${E[@]}" "${D_OPTS[@]}"); D_STATUS=0; D_REF="$d/g/multidylib_test_ref"; dcase "$1.libsystem-as-dylib" "$d/g/multidylib_test"
+	fi
 	opts "$d" libdmath libdtag; dliteral "$3"; dcase "$1.three" "$d/g/three_test"
 	opts "$d" libdhuge libdtag; dliteral "$4"; dcase "$1.huge" "$d/g/huge_test"
 }
-if ready i386 "$FEX" "BUILD_ONLY=1 src/startup/mldr/emu/fex/macos/run.sh" "$I386_MULTI" huge_test; then
+if ready i386 "$FEX" "BUILD_ONLY=1 src/startup/mldr/emu/fex/macos/run.sh" "$I386_MULTI" multidylib_test_ref; then
 	E=("$FEX" --mode i386); multi32 i386 "$I386_MULTI" "three=20260790,20260790,1,0" "huge=16000020,20260790"
 fi
-if ready ppc "$PPC" "PPC_EXTRA_TARGETS=ppcg_host BUILD_ONLY=1 src/startup/mldr/emu/ppc/macos/run.sh" "$PPC_MULTI" huge_test; then
+if ready ppc "$PPC" "PPC_EXTRA_TARGETS=ppcg_host BUILD_ONLY=1 src/startup/mldr/emu/ppc/macos/run.sh" "$PPC_MULTI" multidylib_test_ref; then
 	E=("$PPC"); multi32 ppc "$PPC_MULTI" "three=20260760,0" "huge=16000020,20260760"
 fi
 
@@ -66,6 +69,7 @@ fi
 if why="$(no_engine arm64)"; then dskip arm64 "$why"
 elif [ ! -x "$LAUNCH" ] || [ ! -f "$DYLD" ]; then dskip arm64 "src/startup/mldr/macos/dyld-port/run.sh"
 elif [ ! -f "$M6/root/app/m6_guest" ] || [ ! -f "$M6/t_on.out" ]; then dskip arm64 "tests/mldr/macos/mach_m6.sh (its OUT/mach_m6 is $M6)"
+elif ! cmp -s "$M6/ls/libSystem.B.dylib" "$M6/root/usr/lib/libSystem.B.dylib"; then dskip arm64 "rerun tests/mldr/macos/mach_m6.sh: an aborted run left another libSystem in $M6/root"
 else
 	D_STATUS=0; D_FIXTURE="$M6/root"; D_STDERR=all; dliteral "$(cat "$M6/t_on.out")"; D_MUST='^open_sentinel=1$'
 	D_OPTS=(--root @W@ --vchroot); D_DIRECT=("$LAUNCH" --root @W@ --vchroot "$DYLD"); dcase arm64.vchroot @W@/app/m6_guest vchroot

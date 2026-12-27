@@ -13,6 +13,7 @@
 #   D_MUST     ERE the stdout must match; D_STDERR=all compares whole stderr, otherwise the engine banner (direct vs dmac)
 # In ARGs, @W@ becomes the work dir (recreated for each run at the same path). Stdout with a FAIL line fails the case. Status >= 128, or 70 with an
 # engine `fex_host:`/`ppcg_host:` line on stderr, is reported as an engine fault, not as a diff.
+# D_ONLY=NAME in the environment runs that case alone (probes.py); a run in which it does not come up fails.
 # Needs DMAC, ENGINES (`dmac run --engines`) and D_OUT set by the caller. `dsummary` prints the totals and returns 1 on
 # any failure or on a skipped arch named in REQUIRE.
 D_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -52,6 +53,7 @@ d_fault() { # TAG: engine fault?
 
 dcase() {
 	local name="$1" guest="$2"; shift 2
+	[ "${D_ONLY:-$name}" = "$name" ] || { dreset; return; }
 	local t="$D_OUT/$name" runs=(m) why="" r
 	[ -n "$D_STATUS" ] || { echo "FAIL: $name: D_STATUS not set"; D_BAD=$((D_BAD + 1)); dreset; return; }
 	mkdir -p "$(dirname "$t")"; rm -f "$t".*.setup
@@ -88,6 +90,7 @@ dcase() {
 dsummary() {
 	local a req=0
 	for a in ${D_SKIPPED[@]+"${D_SKIPPED[@]}"}; do case ",${REQUIRE:-}," in *",$a,"*) echo "FAIL: $a is required but its inputs are not built"; req=1;; esac; done
+	[ -z "${D_ONLY:-}" ] || [ $((D_OK + D_BAD)) -gt 0 ] || { echo "FAIL: no case $D_ONLY was run"; req=1; }
 	echo "diff: $D_OK ok, $D_BAD fail ($D_FAULTS engine fault), ${#D_SKIPPED[@]} skip${D_SKIPPED[*]:+ (${D_SKIPPED[*]})}"
 	[ "$D_BAD" = 0 ] && [ "$req" = 0 ]
 }
