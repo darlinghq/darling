@@ -1774,6 +1774,7 @@ darling_guest_test(mapkit_multi_shapes LIBRARIES MapKit Foundation)
 darling_guest_test(mapkit_geometry LIBRARIES MapKit AppKit CoreLocation CoreGraphics Foundation)
 darling_guest_test(mapkit_map_view_state DISPLAY LIBRARIES MapKit AppKit CoreLocation CoreGraphics Foundation)
 darling_guest_test(mapkit_annotation_drawing DISPLAY LIBRARIES MapKit AppKit CoreLocation CoreGraphics Foundation)
+darling_guest_test(mapkit_map_view_mouse DISPLAY LIBRARIES MapKit AppKit CoreLocation CoreGraphics Foundation)
 darling_guest_test(mapkit_maps_app_names ARCHS x86_64 LIBRARIES MapKit)
 # The Mac Catalyst MapKit is 64-bit only
 if (TARGET MapKit_iOSSupport)
