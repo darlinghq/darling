@@ -336,6 +336,7 @@
   "pfw-IntelligenceFlowShared": {"dirs": ["src/private-frameworks/IntelligenceFlowShared"], "deps": []},
   "pfw-IntentsFoundation": {"dirs": ["src/private-frameworks/IntentsFoundation"], "deps": []},
   "pfw-InternationalSupport": {"dirs": ["src/private-frameworks/InternationalSupport"], "deps": []},
+  "pfw-MediaPlaybackCore": {"dirs": ["src/private-frameworks/MediaPlaybackCore"], "deps": ["fw-MediaPlayer"]},
   "pfw-MediaRemote": {"dirs": ["src/private-frameworks/MediaRemote"], "deps": ["pfw-MediaServices", "pfw-ProtocolBuffer"]},
   "pfw-PIP": {"dirs": ["src/private-frameworks/PIP"], "deps": ["gui-cluster"]},
   "pfw-VectorKit": {"dirs": ["src/private-frameworks/VectorKit"], "deps": ["gui-cluster"]},
