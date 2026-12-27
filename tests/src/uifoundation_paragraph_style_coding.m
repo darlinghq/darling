@@ -198,6 +198,22 @@ static BOOL fixtureMatchesStyle(const Fixture *fixture, NSParagraphStyle *style)
     return [style isEqual: expected];
 }
 
+// A property list parser turns the {CF$UID = n} dictionaries of a keyed archive into objects with no public accessor, so
+// the archive is parsed with the key renamed.
+static id archivePropertyList(NSData *data)
+{
+    NSData *xml = data;
+    if ([data length] >= 6 && memcmp([data bytes], "bplist", 6) == 0) {
+        xml = [NSPropertyListSerialization dataWithPropertyList:
+                [NSPropertyListSerialization propertyListWithData: data options: 0 format: NULL error: NULL]
+                                                         format: NSPropertyListXMLFormat_v1_0 options: 0 error: NULL];
+    }
+    NSString *text = [[[NSString alloc] initWithData: xml encoding: NSUTF8StringEncoding] autorelease];
+    text = [text stringByReplacingOccurrencesOfString: @"<key>CF$UID</key>" withString: @"<key>CF.UID</key>"];
+    return [NSPropertyListSerialization propertyListWithData: [text dataUsingEncoding: NSUTF8StringEncoding]
+                                                     options: NSPropertyListImmutable format: NULL error: NULL];
+}
+
 static NSDictionary *archiveDictionary(id object)
 {
     NSMutableData *data = [NSMutableData data];
@@ -206,12 +222,12 @@ static NSDictionary *archiveDictionary(id object)
     [coder encodeObject: object forKey: @"root"];
     [coder finishEncoding];
     [coder release];
-    return [NSPropertyListSerialization propertyListWithData: data options: NSPropertyListImmutable format: NULL error: NULL];
+    return archivePropertyList(data);
 }
 
 static NSUInteger uidValue(id object)
 {
-    return (NSUInteger) [[object objectForKey: @"CF$UID"] unsignedLongLongValue];
+    return (NSUInteger) [[object objectForKey: @"CF.UID"] unsignedLongLongValue];
 }
 
 static NSDictionary *rootArchiveObject(NSDictionary *archive)
@@ -300,9 +316,7 @@ static void test_simple_fixtures(void)
         id source = fixture->kind == FixtureDefault ? (id) [NSParagraphStyle defaultParagraphStyle]
                                                     : (id) styleForFixture(fixture);
         NSDictionary *written = rootArchiveObject(archiveDictionary(source));
-        NSDictionary *expectedArchive = [NSPropertyListSerialization
-                propertyListWithData: shortParagraphArchive(className, fieldsForFixture(fixture), nil)
-                              options: NSPropertyListImmutable format: NULL error: NULL];
+        NSDictionary *expectedArchive = archivePropertyList(shortParagraphArchive(className, fieldsForFixture(fixture), nil));
         NSDictionary *expected = rootArchiveObject(expectedArchive);
         expect(samePropertyListForm(written, expected) &&
                [keysWithoutClass(written) isEqual: expectedKeys(fixture)],
@@ -343,9 +357,7 @@ static void test_additional_paragraph_fields(void)
         }
         expect(loaded != nil && loadedValue, "%s loads with its observed omission value", [name UTF8String]);
         NSDictionary *written = rootArchiveObject(archiveDictionary(source));
-        NSDictionary *expectedArchive = [NSPropertyListSerialization
-                propertyListWithData: shortParagraphArchive(@"NSMutableParagraphStyle", fields, nil)
-                              options: NSPropertyListImmutable format: NULL error: NULL];
+        NSDictionary *expectedArchive = archivePropertyList(shortParagraphArchive(@"NSMutableParagraphStyle", fields, nil));
         expect(samePropertyListForm(written, rootArchiveObject(expectedArchive)),
                "%s writes exact keys, types and values", [name UTF8String]);
     }
@@ -400,7 +412,7 @@ static NSArray *archivedObjectsOfClass(NSDictionary *archive, NSString *classNam
 
 static id resolvedArchiveValue(NSDictionary *archive, id value)
 {
-    if ([value isKindOfClass: [NSDictionary class]] && [value objectForKey: @"CF$UID"] != nil)
+    if ([value isKindOfClass: [NSDictionary class]] && [value objectForKey: @"CF.UID"] != nil)
         return [[archive objectForKey: @"$objects"] objectAtIndex: uidValue(value)];
     return value;
 }
