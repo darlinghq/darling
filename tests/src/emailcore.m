@@ -11,6 +11,7 @@
 #import <Foundation/Foundation.h>
 #import <EmailCore/EmailCore.h>
 #include <dlfcn.h>
+#include <mach-o/getsect.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <libkern/OSByteOrder.h>
@@ -274,11 +275,17 @@ static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
 
 static const char *const kFunctions[] = {
 	"ECAllowNetworkActivityButLog", "ECAssertNetworkActivityAllowed", "ECBeginDisallowingNetworkActivity", "ECBytesInEncodingCanBeConcatenated",
-	"ECConvertCharacterSetNameToEncoding", "ECConvertEncodingToCharacterSetName", "ECDefaultNumberOfDaysToKeepJunk", "ECDefaultNumberOfDaysToKeepTrash",
+	"ECConvertCharacterSetNameToEncoding", "ECConvertEncodingToCharacterSetName",
 	"ECEncodingIsASCIISuperset", "ECEndDisallowingNetworkActivity", "ECFindHTMLEntity", "ECGetNextHeaderFromData", "ECGetNextHeaderFromDataInRange",
 	"ECNSStringFromMailboxMailboxType", "ECNetworkAllowedLog", "ECPrettyDescriptionFromMailboxType", "ECSMIMELog", "_ECBeginAllowingMainThreadNetworking",
 	"_ECEndAllowingMainThreadNetworking", "_ECIsNetworkActivityAllowed", "_ef_log_ECCMSEncoder", "_ef_log_ECDKIMCryptoUtil", "_ef_log_ECDKIMVerifier",
 	"_ef_log_ECHeaderAuthenticationResults", "_ef_log_ECMessageBodyParser", "_ef_log_ECTagValueList",
+};
+
+// Constants: data in __TEXT,__const with the bytes that macOS 26.7.3 has.
+static const struct { const char *name; size_t size; unsigned long long bytes; } kConstants[] = {
+	{"ECDefaultNumberOfDaysToKeepJunk", 8, 0xffffffffffffffffULL},
+	{"ECDefaultNumberOfDaysToKeepTrash", 8, 0xffffffffffffffffULL},
 };
 
 enum {
@@ -609,6 +616,17 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
+		for (size_t i = 0; i < sizeof(kConstants) / sizeof(kConstants[0]); ++i) {
+			const void *value = dlsym(h, kConstants[i].name);
+			f += check_sym_owner((void *)value, hdr, kConstants[i].name);
+			Dl_info info;
+			unsigned long size = 0;
+			const uint8_t *text = value && dladdr(value, &info) ? getsectiondata((const struct mach_header_64 *)info.dli_fbase, "__TEXT", "__const", &size) : NULL;
+			if (!text || (const uint8_t *)value < text || (const uint8_t *)value >= text + size || memcmp(value, &kConstants[i].bytes, kConstants[i].size)) {
+				fprintf(stderr, "FAIL constant %s\n", kConstants[i].name);
+				++f;
+			}
+		}
 		for (int i = 0; i < kFunctionCount; ++i) {
 			void *(*fn)(void) = (void *(*)(void))dlsym(h, kFunctions[i]);
 			f += check_sym_owner((void *)fn, hdr, kFunctions[i]);

@@ -4,6 +4,7 @@
 #ifndef MAILCORE_H
 #define MAILCORE_H
 
+#include <stdint.h>
 #import <Foundation/Foundation.h>
 #import <AppKit/AppKit.h>
 #import <EmailFoundation/EmailFoundation.h>
@@ -231,16 +232,16 @@ MAILCORE_EXPORT void *MCGetFlagsAndMaskForFlagChange(void);
 MAILCORE_EXPORT void *MCGetFlagsAndMaskForFlagChangeDictionary(void);
 MAILCORE_EXPORT void *MCMessageFlagColorFromECMessageFlagColor(void);
 MAILCORE_EXPORT void *MCMessageFlagsForECMessageFlags(void);
-MAILCORE_EXPORT void *MCNoUsageInfo(void);
-MAILCORE_EXPORT void *MCQuoteIndent(void);
+MAILCORE_EXPORT const int64_t MCNoUsageInfo;
+MAILCORE_EXPORT const double MCQuoteIndent;
 MAILCORE_EXPORT void *MCRegisterDiagnostics(void);
-MAILCORE_EXPORT void *MCSnippetCalculationThreshold(void);
+MAILCORE_EXPORT const double MCSnippetCalculationThreshold;
 MAILCORE_EXPORT void *MFOldRangeOfBytes(void);
 MAILCORE_EXPORT void *MFRangeOfBytes(void);
 MAILCORE_EXPORT void *StringWriterNewString(void);
 MAILCORE_EXPORT void *_ef_log_MCProgressGroup(void);
 MAILCORE_EXPORT void *createInternetMessageDateFormatter(void);
-MAILCORE_EXPORT void *kQuotingColorListExpectedCount(void);
+MAILCORE_EXPORT const int64_t kQuotingColorListExpectedCount;
 MAILCORE_EXPORT void *mf_stat(void);
 
 /* Rung 4: values from a guest probe (see PROVENANCE.md). GUESS: const and the exact type. */
