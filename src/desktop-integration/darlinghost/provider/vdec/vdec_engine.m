@@ -9,11 +9,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 atomic_int vdec_g_threads;
 #ifdef DH_TEST_HOOKS
 static atomic_int g_background;
+/* The n-th pthread_create of the next engine (1 deliver, 2 feed) fails; 0 for none. */
+static atomic_int g_fail_spawn;
 /* The test gate: from the hold_from-th callback on, vt_cb retains its frame and parks the real body on a group until release, so
  * VT never blocks and a drain times out at a moment the test chooses. Guarded by gate_lock; blocks hold their own references. */
 static pthread_mutex_t gate_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -21,6 +24,10 @@ static int gate_on;
 static unsigned gate_from, gate_seen;
 static dispatch_group_t gate_group;
 static dispatch_semaphore_t gate_sem;
+/* The start gate: a feed thread parks before it reports START, until release_start(). Also under gate_lock. */
+static pthread_cond_t start_cv = PTHREAD_COND_INITIALIZER;
+static int start_on;
+static unsigned start_parked;
 #endif
 
 int vdec_engine_live_threads(void)
@@ -36,6 +43,11 @@ int vdec_engine_wait_background(int secs)
 	return atomic_load(&g_background) == 0;
 }
 #define BG(op) atomic_##op(&g_background, 1)
+
+void vdec_engine_test_fail_spawn(int n)
+{
+	atomic_store(&g_fail_spawn, n);
+}
 
 void vdec_engine_test_hold(unsigned from)
 {
@@ -58,6 +70,42 @@ void vdec_engine_test_release(void)
 	pthread_mutex_unlock(&gate_lock);
 	if (sem)
 		dispatch_semaphore_signal(sem);
+}
+
+void vdec_engine_test_hold_start(void)
+{
+	pthread_mutex_lock(&gate_lock);
+	start_on = 1;
+	pthread_mutex_unlock(&gate_lock);
+}
+
+void vdec_engine_test_release_start(void)
+{
+	pthread_mutex_lock(&gate_lock);
+	start_on = 0;
+	pthread_cond_broadcast(&start_cv);
+	pthread_mutex_unlock(&gate_lock);
+}
+
+unsigned vdec_engine_test_start_parked(void)
+{
+	pthread_mutex_lock(&gate_lock);
+	unsigned n = start_parked;
+	pthread_mutex_unlock(&gate_lock);
+	return n;
+}
+
+static void start_gate(void)
+{
+	pthread_mutex_lock(&gate_lock);
+	if (start_on) {
+		struct timespec dl = { time(NULL) + 60, 0 }; /* a test that forgets to release does not hang */
+		start_parked++;
+		while (start_on && !pthread_cond_timedwait(&start_cv, &gate_lock, &dl))
+			;
+		start_parked--;
+	}
+	pthread_mutex_unlock(&gate_lock);
 }
 #else
 #define BG(op) ((void)0)
@@ -393,6 +441,9 @@ static void *feed_main(void *arg)
 	}
 	if (st) /* no session will ever hold the callback context */
 		vt_release(e->vt);
+#ifdef DH_TEST_HOOKS
+	start_gate(); /* keeps a START pending for as long as a test needs */
+#endif
 	report_start(e, st, host);
 	while (!st && !atomic_load(&e->stop)) {
 		if (e->poisoned || atomic_load(&e->inflight) >= e->qcap) {
@@ -484,6 +535,15 @@ void vdec_engine_close(vdec_engine *e)
 	vt_release(h);
 }
 
+static int spawn(pthread_t *t, void *(*fn)(void *), void *arg)
+{
+#ifdef DH_TEST_HOOKS
+	if (atomic_fetch_sub(&g_fail_spawn, 1) == 1)
+		return -1;
+#endif
+	return pthread_create(t, NULL, fn, arg);
+}
+
 OSStatus vdec_engine_create(const vdec_engine_cfg *cfg, const vdec_io *io, vdec_started_fn started, void *ctx,
     vdec_engine **out)
 {
@@ -514,8 +574,9 @@ OSStatus vdec_engine_create(const vdec_engine_cfg *cfg, const vdec_io *io, vdec_
 	if (getenv("DH_VDEC_TEST_CB_DELAY_US"))
 		e->vt->cb_delay_us = (uint32_t)atoi(getenv("DH_VDEC_TEST_CB_DELAY_US"));
 #endif
+	/* Deliver first: feed runs the start hook at once, so no hook may run unless both threads exist. */
 	atomic_fetch_add(&vdec_g_threads, 1);
-	if (pthread_create(&e->feed, NULL, feed_main, e)) {
+	if (spawn(&e->deliver, vdec_deliver_main, e)) {
 		atomic_fetch_sub(&vdec_g_threads, 1);
 		vdec_vt *h = e->vt;
 		destroy(e);
@@ -524,12 +585,14 @@ OSStatus vdec_engine_create(const vdec_engine_cfg *cfg, const vdec_io *io, vdec_
 		return VDEC_E_PROVIDER;
 	}
 	atomic_fetch_add(&vdec_g_threads, 1);
-	if (pthread_create(&e->deliver, NULL, vdec_deliver_main, e)) {
+	if (spawn(&e->feed, feed_main, e)) {
 		atomic_fetch_sub(&vdec_g_threads, 1);
 		atomic_store(&e->stop, 1);
-		pthread_join(e->feed, NULL);
+		dispatch_semaphore_signal(e->deliver_sem);
+		pthread_join(e->deliver, NULL);
 		vdec_vt *h = e->vt;
 		destroy(e);
+		vt_release(h);
 		vt_release(h);
 		return VDEC_E_PROVIDER;
 	}
