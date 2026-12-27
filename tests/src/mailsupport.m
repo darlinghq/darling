@@ -543,6 +543,9 @@ int main(void)
 		(void)dlerror();
 		void *h = dlopen(path, RTLD_LAZY | RTLD_NOLOAD);
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
+		id made = [NSClassFromString(@"MSUserNotificationCenterAnalyticsLogger") alloc];
+		if ([made performSelector:NSSelectorFromString(@"initWithDarling:test:") withObject:nil withObject:nil] != made || [made performSelector:NSSelectorFromString(@"initialDarlingTest")]) { fprintf(stderr, "FAIL unknown initializer\n"); ++f; }
+		[made release];
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; swift_n && i < kSwiftCount; ++i) { // without the name: property descriptors can share an address
 			Dl_info di; const void *p = dlsym(h, kSwiftNames[i] + 1);

@@ -352,7 +352,7 @@ if (Python3_Interpreter_FOUND)
 	add_test(NAME xip_extract_cpio
 		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/xip-extract-cpio.py "${HOST_CC}")
 	add_test(NAME coreaudio_ffmpeg_functions
-		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/coreaudio-ffmpeg-functions.py)
+		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/ffmpeg-functions.py)
 	add_test(NAME install_symlink
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/install-symlink.py)
 	add_test(NAME install_sdk
