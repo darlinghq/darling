@@ -134,7 +134,43 @@ static void free_locked(void *p)
 
 size_t libsystem_heap_bumped(void) { return bumped; }
 
-size_t malloc_size(const void *p) { return p ? ((const struct blk *)p - 1)->size : 0; }
+// access() on arm64 is the vchroot remapper, which reads the path in user space (a fault on a wild pointer) and is slow; the raw syscall
+// stub reads it in the kernel. The x86_64 and i386 libSystem has no remapper and links the plain symbol.
+#if defined(__aarch64__)
+extern int vraw_access(const char *, int);
+#define probe_access vraw_access
+#else
+extern int access(const char *, int);
+#define probe_access access
+#endif
+
+// 0 unless p is the start of a block we returned (the caller tells live from freed by the state). The 16 header bytes before p may be
+// unmapped or PROT_NONE (page zero), where mincore says "mapped": the kernel's access() reads the header as a path, stops at the size
+// word's zero high byte, and says EFAULT instead of faulting.
+// Caller holds heap_lock: a concurrent free of a BIG or aligned block unmaps the header between the check and the read.
+static int owned_locked(const void *p)
+{
+	unsigned long a = (unsigned long)p;
+	if (a < sizeof(struct blk) || (a & 15)) return 0;
+	int saved_errno = *__error();
+	int bad = probe_access((const char *)p - sizeof(struct blk), 0) != 0 && *__error() == 14;
+	*__error() = saved_errno;
+	if (bad) return 0;
+	size_t st = ((const struct blk *)p - 1)->state;
+	return st == ST_USED || st == ST_BIG || st == ST_ALIGNED;
+}
+
+static size_t blk_size(const void *p) { return ((const struct blk *)p - 1)->size; }
+// 0 for anything that is not the start of a live block we returned: NULL, literals, stack, globals, interior pointers, freed blocks,
+// host blocks. objc4's try_free relies on this; the header of an arbitrary pointer must not be read unchecked.
+size_t malloc_size(const void *p)
+{
+	if (!p) return 0;
+	libsystem_lock(&heap_lock);
+	size_t n = owned_locked(p) ? blk_size(p) : 0;
+	libsystem_unlock(&heap_lock);
+	return n;
+}
 
 void *calloc(size_t n, size_t m)
 {
@@ -149,7 +185,7 @@ void *calloc(size_t n, size_t m)
 void *realloc(void *p, size_t n)
 {
 	if (!p) return malloc(n);
-	size_t have = malloc_size(p);
+	size_t have = blk_size(p);
 	if (n <= have && n != 0) return p;
 	void *q = malloc(n);
 	if (!q) return 0; // the old block stays valid
@@ -259,23 +295,6 @@ struct zone {
 };
 _Static_assert(__builtin_offsetof(zone_t, version) == 0x68 && __builtin_offsetof(zone_t, memalign) == 0x70 && sizeof(zone_t) == 0xc8, "zone layout");
 
-extern int access(const char *, int);
-
-// 0 unless p is a block start we returned. The 16 header bytes before p may be unmapped or PROT_NONE (page zero), where mincore says
-// "mapped": access() reads the header as a path, stops at the size word's zero high byte, and says EFAULT instead of faulting.
-// Caller holds heap_lock: a concurrent free of a BIG or aligned block unmaps the header between the check and the read.
-static int owned_locked(const void *p)
-{
-	unsigned long a = (unsigned long)p;
-	if (a < sizeof(struct blk) || (a & 15)) return 0;
-	int saved_errno = *__error();
-	int bad = access((const char *)p - sizeof(struct blk), 0) != 0 && *__error() == 14;
-	*__error() = saved_errno;
-	if (bad) return 0;
-	size_t st = ((const struct blk *)p - 1)->state;
-	return st == ST_USED || st == ST_BIG || st == ST_ALIGNED;
-}
-
 static int owned(const void *p)
 {
 	libsystem_lock(&heap_lock);
@@ -288,7 +307,7 @@ static size_t zone_size(zone_t *z, const void *p)
 {
 	(void)z;
 	libsystem_lock(&heap_lock);
-	size_t n = owned_locked(p) ? malloc_size(p) : 0;
+	size_t n = owned_locked(p) ? blk_size(p) : 0;
 	libsystem_unlock(&heap_lock);
 	return n;
 }

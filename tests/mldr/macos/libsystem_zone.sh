@@ -17,7 +17,7 @@ mach_build
 
 mkdir -p "$TM" "$R/usr/lib" "$R/app"
 if [ ! -x "$PREBUILT_DYLD_DIR/dyld" ]; then
-	OUT="$PREBUILT_DYLD_DIR" "$DYLD_DIR/build.sh" > "$TM/dyld.build" 2>&1 || { tail -20 "$TM/dyld.build"; exit 2; }
+	OUT="$PREBUILT_DYLD_DIR" env -u EXT "$DYLD_DIR/build.sh" > "$TM/dyld.build" 2>&1 || { tail -20 "$TM/dyld.build"; exit 2; }
 fi
 CF=(-arch "$HOST_ARCH" -O2 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr")
 clang "${CF[@]}" -c "$MLDR/macho_map.c" -o "$TM/macho_map.o"
@@ -49,7 +49,7 @@ zone_diff() {
 	[ "$app" = zone ] || { ref="$TM/host_first.out"; min=0; }
 	rm -f "$R/usr/lib/libSystem.B.dylib" # a signed file overwritten in place can get the process killed
 	cp "$1" "$R/usr/lib/libSystem.B.dylib" || return 1
-	bound "$TM/launch" --root "$R" "$TM/dyld" "$R/app/$app" > "$TM/guest.out" 2> "$TM/guest.err" || rc=$?
+	bound "$TM/launch" --root "$R" ${VCH:+--vchroot} "$TM/dyld" "$R/app/$app" > "$TM/guest.out" 2> "$TM/guest.err" || rc=$?
 	[ "$rc" != 137 ] || { echo "FAIL: guest killed (rc 137), not a verdict"; exit 6; }
 	[ "$rc" = 0 ] && [ "$(wc -l < "$ref")" -gt "$min" ] && diff "$ref" "$TM/guest.out" > "$TM/diff.out"
 }
@@ -59,12 +59,17 @@ zone_diff "$MD/libSystem.B.dylib" || { echo "FAIL: guest rc=$rc differs from hos
 echo "  ok: $(wc -l < "$TM/host.out" | tr -d ' ') lines identical"
 zone_diff "$MD/libSystem.B.dylib" zone_first || { echo "FAIL: first-use guest rc=$rc differs from host"; cat "$TM/diff.out"; exit 4; }
 echo "  ok: first-use case identical"
+# the same under launch --vchroot: libSystem's access() is then the path remapper, which reads the pointer itself; malloc_size and from_ptr must not use it
+VCH=1 zone_diff "$MD/libSystem.B.dylib" || { echo "FAIL: guest under --vchroot rc=$rc differs from host"; cat "$TM/diff.out"; head -c 300 "$TM/guest.err"; exit 4; }
+echo "  ok: identical under --vchroot (wild pointers: page zero, after PROT_NONE, after unmapped, unterminated)"
 echo "== mutation probes (each must break the differential)"
 probe() { # NAME FILE SED [APP]
 	mach_mutate "zone_$1" "$2" "$3"
 	! zone_diff "$MUT" "${4:-zone}" || { echo "FAIL: mutation $1 not caught"; exit 6; }
 	echo "  ok: $1 caught (rc=$rc)"
 }
+# back to the remapping access(): the wild pointers fault in the remapper under --vchroot, which only the second differential sees
+VCH=1 probe vchroot_access libsystem_malloc.c 's/extern int vraw_access(const char \*, int);/extern int access(const char *, int);/;s/#define probe_access vraw_access/#define probe_access access/'
 probe from_ptr_aligned libsystem_malloc.c 's/return st == ST_USED || st == ST_BIG || st == ST_ALIGNED;/return st == ST_USED || st == ST_BIG;/'
 probe from_ptr_free libsystem_malloc.c 's/return st == ST_USED || st == ST_BIG || st == ST_ALIGNED;/return st != 0 \&\& st != ST_ALIGNED + 1;/'
 probe zone_dispatch libsystem_malloc.c 's/^void \*malloc_zone_malloc(zone_t \*z, size_t n) { return n > ZONE_MAX_REQ ? 0 : z->malloc(z, n); }/void *malloc_zone_malloc(zone_t *z, size_t n) { return malloc(n); }/'
@@ -76,6 +81,7 @@ probe from_ptr_errno libsystem_malloc.c 's/\&\& \*__error() == 14;/\&\& *__error
 # the real window is a few stores; the delay loop widens it on purpose so the 16-thread first-use case catches it every run
 probe dzone_publish_first libsystem_malloc.c 's/default_zone.size = zone_size;/__atomic_store_n(\&default_zone.version, 10, __ATOMIC_RELEASE); for (volatile int i_ = 0; i_ < 3000000; i_++) {} default_zone.size = zone_size;/'
 probe batch_null_slot libsystem_malloc.c 's/return z->batch_malloc ? z->batch_malloc(z, n, out, want) : 0;/return z->batch_malloc(z, n, out, want);/'
+probe malloc_size_unchecked libsystem_malloc.c 's/size_t n = owned_locked(p) ? blk_size(p) : 0;\n\tlibsystem_unlock/X/;/^size_t malloc_size(/,/^}/ s/owned_locked(p) ? blk_size(p) : 0/blk_size(p)/'
 probe from_ptr_misaligned libsystem_malloc.c 's/if (a < sizeof(struct blk) || (a . 15)) return 0;/if (a < sizeof(struct blk)) return 0;/'
 probe memalign_null_slot libsystem_malloc.c 's/z->version >= 5 .. z->memalign ? /z->version >= 5 ? /'
 probe memalign_old_version libsystem_malloc.c 's/z->version >= 5 .. z->memalign ? /z->memalign ? /'

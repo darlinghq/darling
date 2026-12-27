@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <malloc/malloc.h>
 
 #ifdef __i386__
 extern int mkdir(const char *path, unsigned short mode);
@@ -234,6 +235,15 @@ int main(int argc, char **argv)
 		return 14;
 	}
 	printf("malloc=ok\n");
+	{
+		/* malloc_size of what is not the start of a live block is 0 (the host answers the same for all of these) */
+		static int stat_obj;
+		int stack_obj = 0;
+		char *mb = malloc(100);
+		printf("malloc_size: live=%d null=%zu stack=%zu static=%zu literal=%zu interior=%zu\n", malloc_size(mb) >= 100, malloc_size(0),
+		       malloc_size(&stack_obj), malloc_size(&stat_obj), malloc_size("lit"), malloc_size(mb + 16));
+		free(mb);
+	}
 
 	/* 2. printf/snprintf formatting */
 	char buf[128];

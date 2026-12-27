@@ -299,6 +299,24 @@ static void zc_fake_headers(void)
 	munmap(base, pg);
 }
 
+/* pointers whose 16 bytes before them are unreadable or not a path: after a PROT_NONE page, after an unmapped page, in page zero, and in a buffer of
+ * non-NUL bytes that ends at an unmapped page. Every answer is 0, and nothing may fault, also when libSystem remaps paths (launch --vchroot). */
+static void zc_wild_pointers(void)
+{
+	size_t pg = 4 * 4096; /* the macOS arm64 page */
+	unsigned char *b = mmap(0, 4 * pg, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+	memset(b, 'A', 4 * pg);
+	mprotect(b + pg, pg, PROT_NONE); /* page 1 */
+	munmap(b + 3 * pg, pg);          /* page 3 */
+	unsigned char *none = b + pg + 32, *after_none = b + 2 * pg + 16, *unterminated = b + 2 * pg + 64, *after_unmapped = b + 3 * pg + 16;
+	printf("wild from_ptr: none=%d after_none=%d unterminated=%d after_unmapped=%d zero=%d\n", malloc_zone_from_ptr(none) != 0,
+	       malloc_zone_from_ptr(after_none) != 0, malloc_zone_from_ptr(unterminated) != 0, malloc_zone_from_ptr(after_unmapped) != 0,
+	       malloc_zone_from_ptr((void *)0x20) != 0);
+	printf("wild size: none=%zu after_none=%zu unterminated=%zu after_unmapped=%zu zero=%zu\n", malloc_size(none), malloc_size(after_none),
+	       malloc_size(unterminated), malloc_size(after_unmapped), malloc_size((void *)0x20));
+	munmap(b, 3 * pg);
+}
+
 static void zc_cases(void)
 {
 	malloc_zone_t *d = malloc_default_zone();
@@ -327,6 +345,16 @@ static void zc_cases(void)
 	malloc_zone_from_ptr(&local);
 	malloc_zone_from_ptr(h);
 	printf("from_ptr errno: %d\n", *__error());
+	{
+		size_t mmlen = 1; /* rounded up to a page by mmap and munmap */
+		void *mm = mmap(0, mmlen, 3, 0x1002, -1, 0); /* memory malloc did not hand out: stands in for another allocator's block */
+		printf("malloc_size other: stack=%zu static=%zu lit=%zu text=%zu null=%zu low=%zu mmap=%zu mmap+16=%zu\n", malloc_size(&local),
+		       malloc_size(&zc_static), malloc_size(zc_lit), malloc_size((void *)zc_cases), malloc_size(0), malloc_size((void *)16),
+		       malloc_size(mm), malloc_size((char *)mm + 16));
+		printf("malloc_size odd: misaligned=%zu interior16=%zu interior1=%zu huge=%zu\n", malloc_size((char *)h + 1),
+		       malloc_size((char *)h + 16), malloc_size((char *)h + 1), malloc_size((void *)-16));
+		munmap(mm, mmlen);
+	}
 	printf("size slot: heap=%d foreign=%zu null=%zu\n", d->size(d, h) == malloc_size(h), d->size(d, &local), d->size(d, 0));
 	free(h);
 	free(hb);
@@ -340,6 +368,7 @@ static void zc_cases(void)
 
 	zc_null_slots();
 	zc_fake_headers();
+	zc_wild_pointers();
 
 	/* good_size is what malloc hands out up to 128 KiB */
 	static const size_t gs[] = { 0, 1, 15, 16, 17, 32, 33, 100, 112, 113, 127, 128, 129, 160, 161, 1000, 1024, 1025, 4096, 4097, 5000, 16384, 16385,
