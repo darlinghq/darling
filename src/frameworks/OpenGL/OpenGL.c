@@ -709,6 +709,8 @@ struct _CGLContextObject {
     // This is the application's value; a paced context never gives it to EGL.
     int swap_interval;
     int surface_opacity;
+    // kCGLCPSurfaceBackingSize. Recorded only: a window drawable always has the size of its window.
+    GLint backing_size[2];
     // Whether set_surface was made to be shown opaque (see presentsOpaque).
     int set_surface_opaque;
     int paced;
@@ -2568,6 +2570,7 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
     context->offscreen_scratch = NULL;
     context->swap_interval = interval;
     context->surface_opacity = 1;
+    context->backing_size[0] = context->backing_size[1] = 0;
     context->paced = paced;
     context->pacer.period_ns = cgl_period_ns_from_millihertz(0);
     context->pacer.last_ns = 0;
@@ -5331,6 +5334,11 @@ static CGLError readBackSurface(IOSurfaceRef ioSurface, int onlyIfUnmodified) {
     // in other ways (glTexSubImage2D, glCopyTexSubImage2D) reach the surface.
     if (binding.context && onlyIfUnmodified && binding.rendered != 0 && !binding.dirty)
         binding.context = NULL;
+    // A texture GL never rendered into holds nothing newer than rendering
+    // another API has made into a copy of its own and not yet written back
+    // (Metal without a DMA-BUF): copying the texture would overwrite it.
+    if (binding.context && onlyIfUnmodified && binding.rendered == 0 && _IOSurfaceHasPendingGPUWrite(ioSurface))
+        binding.context = NULL;
     if (binding.context)
         CGLRetainContext(binding.context);
     pthread_mutex_unlock(&g_surfaceBindingsMutex);
@@ -6592,6 +6600,15 @@ CGLError CGLSetParameter(CGLContextObj context, CGLContextParameter parameter, c
         remakeWindowSurfaceForOpacity(context);
         return kCGLNoError;
     }
+    if (parameter == kCGLCPSurfaceBackingSize)
+    {
+        // macOS 26.7.3 takes any pair, zero and negative sizes included.
+        lockContextState(context);
+        context->backing_size[0] = value[0];
+        context->backing_size[1] = value[1];
+        pthread_mutex_unlock(&context->lock);
+        return kCGLNoError;
+    }
     // 280 and 284 size internal function caches of the original implementation
     // (set by SDL 1.2, among others); they have no observable effect here.
     if (parameter == 280 || parameter == 284)
@@ -6614,6 +6631,14 @@ CGLError CGLGetParameter(CGLContextObj context, CGLContextParameter parameter, G
     if (parameter == kCGLCPSurfaceOpacity)
     {
         *value = context->surface_opacity;
+        return kCGLNoError;
+    }
+    if (parameter == kCGLCPSurfaceBackingSize)
+    {
+        lockContextState(context);
+        value[0] = context->backing_size[0];
+        value[1] = context->backing_size[1];
+        pthread_mutex_unlock(&context->lock);
         return kCGLNoError;
     }
     fprintf(stderr, "CGLGetParameter unimplemented for parameter %d\n", parameter);

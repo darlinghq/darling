@@ -25,8 +25,13 @@ void classic_CloseWindow(void *window);
 void classic_DisposeWindow(void *window);
 uint8_t classic_GetNextEvent(int16_t mask, void *event);
 uint8_t classic_WaitNextEvent(int16_t mask, void *event, int32_t sleep, void *mouse_rgn);
+/* The built-in desk host performs the application's SystemEvent/SystemClick sequence itself. */
+uint8_t classic_WaitNextEventRaw(int16_t mask, void *event, int32_t sleep, void *mouse_rgn);
 void *classic_FrontWindow(void);
 int16_t classic_FindWindow(uint32_t where, void *window);
+/* The two sides of the WindowRecord alias table. Unknown windows are returned unchanged. */
+void *classic_window_native(const void *window);
+void *classic_window_guest(const void *window);
 void classic_GetGWorld(void *port, void *gdh);
 /* Gives HIToolbox the window definition functions of the application's resource chain (the 'WDEF' resources), called through env; low is
    the 64 KiB block of low memory */
