@@ -78,9 +78,9 @@ check "the old one's are left alone" [ "$(identity "$first")" = "$before" ]
 old=$dir/0123456789abcdef unknown=$dir/fedcba9876543210
 mkdir "$old" "$unknown" "$dir/notes"
 echo x | tee "$old/$third.aot" "$old/$third.size" "$old/$second.aot" "$old/$second.aot.tmp.12" "$unknown/$third.aot" "$unknown/mine" "$dir/notes/$third.aot" > /dev/null
-python3 -I -c 'import mmap, sys
+python3 -I -c 'import mmap, sys, time
 f = open(sys.argv[1], "rb"); m = mmap.mmap(f.fileno(), 0, prot=mmap.PROT_READ); f.close()
-print("mapped", flush=True); sys.stdin.read()' "$old/$second.aot" < <(exec sleep 600) > "$work/mapped" &
+print("mapped", flush=True); time.sleep(600)' "$old/$second.aot" > "$work/mapped" &
 children+=($!)
 for _ in $(seq 100); do [ -s "$work/mapped" ] && break; sleep 0.1; done
 check "an update with files of other builds" run
