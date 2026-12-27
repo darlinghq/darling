@@ -98,7 +98,7 @@ struct darling_pw_stream
 	/* PipeWire ignores set_active() until the node has been created. Remember
 	 * the caller's choice so it can be reapplied when that happens. */
 	int want_active;
-	/* There was a process event or a change of the state (guarded by the loop lock). */
+	/* There was a process event, a change of the state or a darling_pw_stream_wake() (guarded by the loop lock). */
 	int woken;
 	size_t bytes_per_frame;
 
@@ -1513,6 +1513,16 @@ int darling_pw_stream_wait_event(struct darling_pw_stream* stream, int timeout_m
 	stream->woken = 0;
 	pw_thread_loop_unlock(stream->loop);
 	return result;
+}
+
+void darling_pw_stream_wake(struct darling_pw_stream* stream)
+{
+	if (!stream)
+		return;
+	pw_thread_loop_lock(stream->loop);
+	stream->woken = 1;
+	pw_thread_loop_signal(stream->loop, false);
+	pw_thread_loop_unlock(stream->loop);
 }
 
 int darling_pw_stream_set_active(struct darling_pw_stream* stream, int active)

@@ -112,6 +112,26 @@ echo x > "$O/Resources/.DS_Store/y"
 expect_ok "content of an omitted directory" codesign -v "$N"
 rm -r "$O/Resources/.DS_Store"
 
+# a notarization ticket, which is stapled to the bundle after signing, is not part of the seal (QUIRK in bundle.c)
+echo ticket > "$O/CodeResources"
+expect_ok "ticket added" codesign -v "$N"
+echo ticket > "$I/CodeResources"
+expect_ok "ticket added to the nested bundle" codesign -v "$N"
+rm "$I/CodeResources"
+T=$WORK/Ticket.app
+cp -R "$N" "$T"
+expect_ok "bundle with a ticket signs" codesign -f -s - "$T"
+grep -q '<key>CodeResources</key>' "$T/Contents/_CodeSignature/CodeResources" && fail "the ticket was sealed" || pass "the ticket is not sealed"
+rm "$T/Contents/CodeResources"
+expect_ok "ticket removed" codesign -v "$T"
+rm "$O/CodeResources"
+for added in CodeResources2 Resources/CodeResources MacOS/CodeResources; do
+	echo ticket > "$O/$added"
+	expect_fail "$added is not a ticket" "file added" codesign -v "$N"
+	rm "$O/$added"
+done
+expect_ok "without a ticket again" codesign -v "$N"
+
 # Contents that is a link out of the bundle
 mkdir "$WORK/Link.app"
 ln -s "$O" "$WORK/Link.app/Contents"
