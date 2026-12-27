@@ -49,6 +49,9 @@ darling_guest_test(classic_activate_events DISPLAY ARCHS i386 LIBRARIES Carbon)
 # QuickDraw: what a picture records of CopyBits
 darling_guest_test(qd_picture_bitmap_copy ARCHS i386 LIBRARIES Carbon)
 
+# HIToolbox: the last selected window stays active whenever the window system reports the focus
+darling_guest_test(carbon_select_window_focus DISPLAY LIBRARIES Carbon)
+
 # HIToolbox: a window that comes in front on the classic screen has its own background
 darling_guest_test(classic_screen_dialog DISPLAY ARCHS i386 LIBRARIES Carbon)
 if (TARGET classic_screen_dialog_i386)
@@ -2445,6 +2448,26 @@ foreach (name IN ITEMS nsxpc-custom-transport nsstring-resolve-symlinks-cache fi
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
 endforeach()
+# libsystem_kernel: the last byte of accessx_np()'s table
+foreach (arch IN ITEMS x86_64 i386 arm64)
+	if ("${arch}" IN_LIST DARLING_ARCHS)
+		add_darling_executable(accessx_last_byte_${arch} ARCHS ${arch} SOURCES "${CMAKE_SOURCE_DIR}/src/external/xnu/darling/tests/accessx-last-byte.c")
+		target_link_libraries(accessx_last_byte_${arch} system)
+		add_test(NAME accessx_last_byte_${arch} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:accessx_last_byte_${arch}>)
+		set_tests_properties(accessx_last_byte_${arch} PROPERTIES TIMEOUT 120)
+	endif()
+endforeach()
+
+# libsystem_kernel: chflags(), also on files the owner may not write
+foreach (arch IN ITEMS x86_64 i386 arm64)
+	if ("${arch}" IN_LIST DARLING_ARCHS)
+		add_darling_executable(libsystem_kernel_chflags_${arch} ARCHS ${arch} SOURCES libsystem_kernel_chflags.c)
+		target_link_libraries(libsystem_kernel_chflags_${arch} system)
+		add_test(NAME libsystem_kernel_chflags_${arch} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:libsystem_kernel_chflags_${arch}>)
+		set_tests_properties(libsystem_kernel_chflags_${arch} PROPERTIES TIMEOUT 120)
+	endif()
+endforeach()
+
 # libsystem_kernel: mach_vm_purgable_control()
 foreach (arch IN ITEMS x86_64 i386 arm64)
 	if ("${arch}" IN_LIST DARLING_ARCHS)
