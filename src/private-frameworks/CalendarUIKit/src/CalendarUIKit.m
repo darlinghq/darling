@@ -130,7 +130,6 @@ CALENDARUIKIT_EXPORT NSString * const EKNS_Log_UserActions = @"com.apple.eventki
 
 /* GUESS: functions. Rung 4 shows only that they are on executable pages; signatures and results are unknown. */
 #define CALENDARUIKIT_STUB_FN(fn) CALENDARUIKIT_EXPORT void *fn(void) { return NULL; }
-CALENDARUIKIT_STUB_FN(CUIKAbbreviatedDayOfWeekForDate)
 CALENDARUIKIT_STUB_FN(CUIKAbbreviatedEnDashDayStringForDate)
 CALENDARUIKIT_STUB_FN(CUIKAbbreviatedStringMonthAndDay)
 CALENDARUIKIT_STUB_FN(CUIKAccessibilityIdentifierStringForRepeatType)
@@ -156,7 +155,6 @@ CALENDARUIKIT_STUB_FN(CUIKCalendarNoboDescriptionProfile)
 CALENDARUIKIT_STUB_FN(CUIKCalendarNoboTitleProfile)
 CALENDARUIKIT_STUB_FN(CUIKCeilToScreenScale)
 CALENDARUIKIT_STUB_FN(CUIKCheckEventStartDateAgainstOccurrenceCacheBounds)
-CALENDARUIKIT_STUB_FN(CUIKColorBarColor)
 CALENDARUIKIT_STUB_FN(CUIKColorDarkenedToPercentageWithFinalAlpha)
 CALENDARUIKIT_STUB_FN(CUIKColorIsBlack)
 CALENDARUIKIT_STUB_FN(CUIKColorIsWhite)
@@ -170,9 +168,7 @@ CALENDARUIKIT_STUB_FN(CUIKCreateStripedImage)
 CALENDARUIKIT_STUB_FN(CUIKCreateStripedNSImage)
 CALENDARUIKIT_STUB_FN(CUIKCurrentLocaleRequiresIndianLanguageAdjustments)
 CALENDARUIKIT_STUB_FN(CUIKCurrentLocaleRequiresUnabbrevatedMonthNames)
-CALENDARUIKIT_STUB_FN(CUIKDateForNewCalendarItemOnDay)
 CALENDARUIKIT_STUB_FN(CUIKDateRangeForNewEventOnDay)
-CALENDARUIKIT_STUB_FN(CUIKDayOfMonthStringForDate)
 CALENDARUIKIT_STUB_FN(CUIKDayOfWeekIsWeekend)
 CALENDARUIKIT_STUB_FN(CUIKDayRangeForOccurenceDates)
 CALENDARUIKIT_STUB_FN(CUIKDeclinedEventBackgroundColor)
@@ -218,7 +214,6 @@ CALENDARUIKIT_STUB_FN(CUIKLaunchURLForEventInvitation)
 CALENDARUIKIT_STUB_FN(CUIKLaunchURLForInbox)
 CALENDARUIKIT_STUB_FN(CUIKLightStripeColorForColor)
 CALENDARUIKIT_STUB_FN(CUIKListCellDimmedAlphaScale)
-CALENDARUIKIT_STUB_FN(CUIKLocaleIsRightToLeft)
 CALENDARUIKIT_STUB_FN(CUIKLocalizedStringForInteger)
 CALENDARUIKIT_STUB_FN(CUIKLocalizedStringForIntegerWithMinimumTwoDigits)
 CALENDARUIKIT_STUB_FN(CUIKLongDayLongMonthStringForDate)
@@ -245,7 +240,6 @@ CALENDARUIKIT_STUB_FN(CUIKNowDate)
 CALENDARUIKIT_STUB_FN(CUIKNumberOfSecondsForCurrentTime)
 CALENDARUIKIT_STUB_FN(CUIKOccurrenceLeadingIconAlphaScale)
 CALENDARUIKIT_STUB_FN(CUIKOccurrenceSecondaryTextColor)
-CALENDARUIKIT_STUB_FN(CUIKOccurrenceSelectedTextColor)
 CALENDARUIKIT_STUB_FN(CUIKOccurrenceTextColor)
 CALENDARUIKIT_STUB_FN(CUIKOnScreenAlphaValue)
 CALENDARUIKIT_STUB_FN(CUIKOneIndexedWeekStart)
@@ -258,7 +252,6 @@ CALENDARUIKIT_STUB_FN(CUIKRecurrenceMonthMatchesAnyMonthSpecifiedInByMonthList)
 CALENDARUIKIT_STUB_FN(CUIKRoundRectToScreenScale)
 CALENDARUIKIT_STUB_FN(CUIKRoundToScreenScale)
 CALENDARUIKIT_STUB_FN(CUIKScaleFactor)
-CALENDARUIKIT_STUB_FN(CUIKSecondaryTextColorForCalendarColorForStyle)
 CALENDARUIKIT_STUB_FN(CUIKSelectedDeclinedBackgroundColor)
 CALENDARUIKIT_STUB_FN(CUIKSelectedNeedsReplyBackgroundColor)
 CALENDARUIKIT_STUB_FN(CUIKSelectedNeedsReplyStripeColor)
@@ -316,7 +309,6 @@ CALENDARUIKIT_STUB_FN(CUIKStringVeryShortAbbreviationForMonth)
 CALENDARUIKIT_STUB_FN(CUIKStripInlineExchangeAttachmentsFromNotes)
 CALENDARUIKIT_STUB_FN(CUIKSummaryColorForColor)
 CALENDARUIKIT_STUB_FN(CUIKSymbolicColorWithName)
-CALENDARUIKIT_STUB_FN(CUIKTextColorForCalendarColorForStyle)
 CALENDARUIKIT_STUB_FN(CUIKTimeIntervalStringForDates)
 CALENDARUIKIT_STUB_FN(CUIKTimeZoneForChoice)
 CALENDARUIKIT_STUB_FN(CUIKTimezoneClarificationStringForDates)
@@ -326,7 +318,6 @@ CALENDARUIKIT_STUB_FN(CUIKTodayDate)
 CALENDARUIKIT_STUB_FN(CUIKVeryShortStringForMonthYear)
 CALENDARUIKIT_STUB_FN(CUIKWeekdayAbbreviations)
 CALENDARUIKIT_STUB_FN(CUIKWeekdayVeryShortAbbreviations)
-CALENDARUIKIT_STUB_FN(CUIKZeroIndexedWeekStart)
 CALENDARUIKIT_STUB_FN(CalAppKitHardPocketEnabled)
 CALENDARUIKIT_STUB_FN(CalCanvasPocketEnabled)
 CALENDARUIKIT_STUB_FN(CalCanvasPocketEventIndicatorEnabled)
@@ -527,3 +518,73 @@ CALENDARUIKIT_FWD_CLASS(CUIKUserActivityRemindersListSharedInvitation)
 CALENDARUIKIT_FWD_CLASS(CUIKUserActivityTomorrow)
 
 #undef CALENDARUIKIT_FWD_CLASS
+
+// The functions below return what the guest probe saw; PROVENANCE.md lists the results and the gaps.
+static NSString *CUIKFormatDate(NSDate *date, NSString *format)
+{
+	if (!date) return nil;
+	NSDateFormatter *f = [[[NSDateFormatter alloc] init] autorelease];
+	[f setDateFormat:format];
+	return [f stringFromDate:date];
+}
+CALENDARUIKIT_EXPORT NSString *CUIKAbbreviatedDayOfWeekForDate(NSDate *date) { return CUIKFormatDate(date, @"EEE"); }
+CALENDARUIKIT_EXPORT NSString *CUIKDayOfMonthStringForDate(NSDate *date) { return CUIKFormatDate(date, @"d"); }
+
+// Today: the next full hour, but never tomorrow. Any other day: the current hour of that day.
+CALENDARUIKIT_EXPORT NSDate *CUIKDateForNewCalendarItemOnDay(NSDate *day)
+{
+	if (!day) return nil;
+	NSCalendar *cal = [NSCalendar currentCalendar];
+	const NSUInteger dayUnits = NSCalendarUnitEra | NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay;
+	NSDateComponents *now = [cal components:dayUnits | NSCalendarUnitHour fromDate:[NSDate date]];
+	NSDateComponents *c = [cal components:dayUnits fromDate:day];
+	BOOL today = [c era] == [now era] && [c year] == [now year] && [c month] == [now month] && [c day] == [now day];
+	[c setHour:today && [now hour] < 23 ? [now hour] + 1 : [now hour]];
+	return [cal dateFromComponents:c];
+}
+
+CALENDARUIKIT_EXPORT BOOL CUIKLocaleIsRightToLeft(void)
+{
+	NSString *language = [[NSLocale currentLocale] objectForKey:NSLocaleLanguageCode];
+	return language && [NSLocale characterDirectionForLanguage:language] == NSLocaleLanguageDirectionRightToLeft;
+}
+CALENDARUIKIT_EXPORT int CUIKZeroIndexedWeekStart(void) { return (int)[[NSCalendar currentCalendar] firstWeekday] - 1; }
+
+static NSColor *CUIKRGB(NSColor *color) { return [color colorUsingColorSpaceName:NSCalibratedRGBColorSpace]; }
+static NSColor *CUIKScale(NSColor *color, CGFloat k)
+{
+	NSColor *c = CUIKRGB(color);
+	return c ? [NSColor colorWithCalibratedRed:[c redComponent] * k green:[c greenComponent] * k blue:[c blueComponent] * k alpha:[c alphaComponent]] : nil;
+}
+// White would not show on a white page.
+CALENDARUIKIT_EXPORT NSColor *CUIKColorBarColor(NSColor *color)
+{
+	NSColor *c = CUIKRGB(color);
+	if (!c) return nil;
+	if (MIN([c redComponent], MIN([c greenComponent], [c blueComponent])) > 0.965) return [NSColor colorWithCalibratedWhite:0.8 alpha:[c alphaComponent]];
+	return c;
+}
+// Lightens a dark colour: adds the same amount to each component, which can go above 1. The amounts are the probe's, by luminance.
+static NSColor *CUIKLighten(NSColor *color)
+{
+	static const struct { CGFloat y, add; } t[] = {{0, 0.447}, {0.057, 0.314}, {0.1, 0.305}, {0.15, 0.275}, {0.2, 0.237}, {0.3, 0.156}, {0.4, 0.076}, {0.5, 0}};
+	NSColor *c = CUIKRGB(color);
+	if (!c) return nil;
+	CGFloat r = [c redComponent], g = [c greenComponent], b = [c blueComponent], y = 0.299 * r + 0.587 * g + 0.114 * b;
+	if (y >= 0.5) return color;
+	size_t i = 1;
+	while (y > t[i].y) ++i;
+	CGFloat add = t[i - 1].add + (t[i].add - t[i - 1].add) * (y - t[i - 1].y) / (t[i].y - t[i - 1].y);
+	return [NSColor colorWithCalibratedRed:r + add green:g + add blue:b + add alpha:[c alphaComponent]];
+}
+CALENDARUIKIT_EXPORT NSColor *CUIKTextColorForCalendarColorForStyle(NSColor *color, NSInteger style)
+{
+	if (style == 1) return CUIKScale(color, 0.5);
+	NSColor *c = CUIKColorBarColor(color);
+	return style == 2 ? CUIKLighten(c) : c;
+}
+CALENDARUIKIT_EXPORT NSColor *CUIKSecondaryTextColorForCalendarColorForStyle(NSColor *color, NSInteger style)
+{
+	return style == 1 ? CUIKScale(color, 0.75) : CUIKScale(CUIKTextColorForCalendarColorForStyle(color, style), 0.8);
+}
+CALENDARUIKIT_EXPORT NSColor *CUIKOccurrenceSelectedTextColor(NSColor *color) { return color ? [NSColor whiteColor] : nil; }

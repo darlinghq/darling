@@ -18,6 +18,7 @@
 #include <mach-o/fat.h>
 #include <mach-o/loader.h>
 #include <mach-o/nlist.h>
+#include <math.h>
 #include <objc/runtime.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -333,18 +334,18 @@ static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
 };
 
 static const char *const kFunctions[] = {
-	"CUIKAbbreviatedDayOfWeekForDate", "CUIKAbbreviatedEnDashDayStringForDate", "CUIKAbbreviatedStringMonthAndDay",
+	"CUIKAbbreviatedEnDashDayStringForDate", "CUIKAbbreviatedStringMonthAndDay",
 	"CUIKAccessibilityIdentifierStringForRepeatType", "CUIKAccessibilityIdentifierStringForRepeatTypeDetail",
 	"CUIKAdaptiveAbbreviatedEmDashDayStringForDate", "CUIKAddInlineMenuItemArrayToArray", "CUIKAddInlineMenuItemArrayToArrayWithTitle",
 	"CUIKAdjustColorLuminanceIfNeeded", "CUIKAdjustColorToMinimumLuminance", "CUIKAdjustedColorForBackgroundColor", "CUIKAdjustedColorForColor",
 	"CUIKAllDayBackgroundColor", "CUIKAppTintColor", "CUIKBackgroundColorForCalendarColorWithOpaqueForStyle", "CUIKBaseColor",
 	"CUIKBirthdayMonthCalendarColor", "CUIKBlendColorsSourceOver", "CUIKBundle", "CUIKCalendar", "CUIKCalendarNCDescriptionProfile",
 	"CUIKCalendarNCTitleProfile", "CUIKCalendarNoboDescriptionProfile", "CUIKCalendarNoboTitleProfile", "CUIKCeilToScreenScale",
-	"CUIKCheckEventStartDateAgainstOccurrenceCacheBounds", "CUIKColorBarColor", "CUIKColorDarkenedToPercentageWithFinalAlpha", "CUIKColorIsBlack",
+	"CUIKCheckEventStartDateAgainstOccurrenceCacheBounds", "CUIKColorDarkenedToPercentageWithFinalAlpha", "CUIKColorIsBlack",
 	"CUIKColorIsWhite", "CUIKColorLightenedToPercentageWithFinalAlpha", "CUIKColorMatchesColor", "CUIKColorWithYUVA", "CUIKCompareEKCalendars",
 	"CUIKCompareEKEvents", "CUIKCompareEKEventsAsReminders", "CUIKCreateStripedImage", "CUIKCreateStripedNSImage",
-	"CUIKCurrentLocaleRequiresIndianLanguageAdjustments", "CUIKCurrentLocaleRequiresUnabbrevatedMonthNames", "CUIKDateForNewCalendarItemOnDay",
-	"CUIKDateRangeForNewEventOnDay", "CUIKDayOfMonthStringForDate", "CUIKDayOfWeekIsWeekend", "CUIKDayRangeForOccurenceDates",
+	"CUIKCurrentLocaleRequiresIndianLanguageAdjustments", "CUIKCurrentLocaleRequiresUnabbrevatedMonthNames",
+	"CUIKDateRangeForNewEventOnDay", "CUIKDayOfWeekIsWeekend", "CUIKDayRangeForOccurenceDates",
 	"CUIKDeclinedEventBackgroundColor", "CUIKDecomposedAttendeeName", "CUIKDescriptorForRequiredKeysForLabeledDisplayString", "CUIKDetermineWeekStart",
 	"CUIKDisplayStringForAvailability", "CUIKDisplayStringForNotificationIdentity", "CUIKDisplayStringForTravelTimeUsingShortFormat",
 	"CUIKDisplayStringTravelTimeAndDuration", "CUIKDisplayStringTravelToLocationWithRoutingModeAndDuration", "CUIKDisplayedStoreTypeTitleForSource",
@@ -355,18 +356,18 @@ static const char *const kFunctions[] = {
 	"CUIKGetOverlayCalendar", "CUIKGetTypeAndEndDateForRecurrenceRules", "CUIKGetWeekendDays", "CUIKGetYUVA",
 	"CUIKGregorianUnitsForRecurrenceTypeAndInterval", "CUIKIntegrationEventBackgroundColor", "CUIKIntervalForRepeatType", "CUIKInvalidateToday",
 	"CUIKInvalidateTodayAndDetermineIfChanged", "CUIKInvitationTitleColor", "CUIKIsDarkColor", "CUIKIsWeekdayNameFirst", "CUIKLaunchURLForEvent",
-	"CUIKLaunchURLForEventInvitation", "CUIKLaunchURLForInbox", "CUIKLightStripeColorForColor", "CUIKListCellDimmedAlphaScale", "CUIKLocaleIsRightToLeft",
+	"CUIKLaunchURLForEventInvitation", "CUIKLaunchURLForInbox", "CUIKLightStripeColorForColor", "CUIKListCellDimmedAlphaScale",
 	"CUIKLocalizedStringForInteger", "CUIKLocalizedStringForIntegerWithMinimumTwoDigits", "CUIKLongDayLongMonthStringForDate", "CUIKLongDayStringForDate",
 	"CUIKLongDayStringForDateNoYear", "CUIKLongStringForDateAndTime", "CUIKLongStringForDateWithCommaAndYear", "CUIKLongStringForMonth",
 	"CUIKLongStringForMonthWithFormattingContext", "CUIKLongStringForWeekday", "CUIKLuminance", "CUIKMessageStringForEventInvitationNotification",
 	"CUIKMessageStringForNotification", "CUIKMultiwindowAssert", "CUIKNSDateIsThisYear", "CUIKNSDateIsToday", "CUIKNeedsReplyBackgroundColor",
 	"CUIKNeedsReplyStripeColor", "CUIKNewTimeProposerForNotification", "CUIKNotesFieldHasInlineExchangeAttachments", "CUIKNowComponents",
 	"CUIKNowComponentsSystemTime", "CUIKNowDate", "CUIKNumberOfSecondsForCurrentTime", "CUIKOccurrenceLeadingIconAlphaScale",
-	"CUIKOccurrenceSecondaryTextColor", "CUIKOccurrenceSelectedTextColor", "CUIKOccurrenceTextColor", "CUIKOnScreenAlphaValue", "CUIKOneIndexedWeekStart",
+	"CUIKOccurrenceSecondaryTextColor", "CUIKOccurrenceTextColor", "CUIKOnScreenAlphaValue", "CUIKOneIndexedWeekStart",
 	"CUIKParticipantDisplaySort", "CUIKPerformWithResolvedColorForDynamicColor", "CUIKRecurrenceDateMatchesAnyDaySpecifiedInByDayList",
 	"CUIKRecurrenceDateMatchesAnyDaySpecifiedInByMonthDayList", "CUIKRecurrenceFrequencyForRepeatType",
 	"CUIKRecurrenceMonthMatchesAnyMonthSpecifiedInByMonthList", "CUIKRoundRectToScreenScale", "CUIKRoundToScreenScale", "CUIKScaleFactor",
-	"CUIKSecondaryTextColorForCalendarColorForStyle", "CUIKSelectedDeclinedBackgroundColor", "CUIKSelectedNeedsReplyBackgroundColor",
+	"CUIKSelectedDeclinedBackgroundColor", "CUIKSelectedNeedsReplyBackgroundColor",
 	"CUIKSelectedNeedsReplyStripeColor", "CUIKSelectedOnScreenAlphaValue", "CUIKSelectedTentativeStripeColor", "CUIKSetWeekStartOverrideForTests",
 	"CUIKShortStringForDateWithMonthAndYear", "CUIKShortStringForDay", "CUIKShortStringForMonthYear", "CUIKShortStringMonthAndDay", "CUIKShortTZString",
 	"CUIKShouldDisplayNotes", "CUIKShouldSaveStateInPreferences", "CUIKShouldShowTimezoneClarification", "CUIKShow24Hours", "CUIKSolariumIconEnabled",
@@ -380,9 +381,9 @@ static const char *const kFunctions[] = {
 	"CUIKStringForTimeWithTZ", "CUIKStringForTimeWithTZIfDivergent", "CUIKStringForTimeWithoutDesignator", "CUIKStringForWeekdayNoYear",
 	"CUIKStringForYear", "CUIKStringFromCGRect", "CUIKStringMonthDayYearTime", "CUIKStringMonthDayYearWithComma",
 	"CUIKStringVeryShortAbbreviationForMonth", "CUIKStripInlineExchangeAttachmentsFromNotes", "CUIKSummaryColorForColor", "CUIKSymbolicColorWithName",
-	"CUIKTextColorForCalendarColorForStyle", "CUIKTimeIntervalStringForDates", "CUIKTimeZoneForChoice", "CUIKTimezoneClarificationStringForDates",
+	"CUIKTimeIntervalStringForDates", "CUIKTimeZoneForChoice", "CUIKTimezoneClarificationStringForDates",
 	"CUIKTimezonesDivergeAtDate", "CUIKTodayComponents", "CUIKTodayDate", "CUIKVeryShortStringForMonthYear", "CUIKWeekdayAbbreviations",
-	"CUIKWeekdayVeryShortAbbreviations", "CUIKZeroIndexedWeekStart", "CalAppKitHardPocketEnabled", "CalCanvasPocketEnabled",
+	"CUIKWeekdayVeryShortAbbreviations", "CalAppKitHardPocketEnabled", "CalCanvasPocketEnabled",
 	"CalCanvasPocketEventIndicatorEnabled", "CalInspectorPocketsEnabled", "CalRemindersSolariumEnabled", "CalShortDisplayStringForNotificationIdentity",
 	"CalSolariumEnabled", "CalSplitViewEnabled", "CalSystemSolariumEnabled", "CalUIKitNavBarEnabled", "_CUIKFindWeekendsIfNeeded", "_CUIKShortTZString",
 	"_ICalLaunchURLForEvent", "_initDateFormatterWithCommaAndYear", "_initFullDayFormatter", "_initLongDateFormatterWithCommaAndYear",
@@ -666,6 +667,96 @@ static const struct { const char *name; const char *super; } kSupers[] = {
 	{"CUIKUserActivityWithSource", "CUIKUserActivity"},
 };
 
+// The functions with a real result.
+static const char *const kRealFunctions[] = {
+	"CUIKAbbreviatedDayOfWeekForDate",
+	"CUIKDayOfMonthStringForDate",
+	"CUIKDateForNewCalendarItemOnDay",
+	"CUIKLocaleIsRightToLeft",
+	"CUIKZeroIndexedWeekStart",
+	"CUIKColorBarColor",
+	"CUIKOccurrenceSelectedTextColor",
+	"CUIKTextColorForCalendarColorForStyle",
+	"CUIKSecondaryTextColorForCalendarColorForStyle",
+};
+
+static int check_color(NSColor *got, double r, double g, double b, const char *what)
+{
+	NSColor *c = [got colorUsingColorSpaceName:NSCalibratedRGBColorSpace];
+	if (c && fabs([c redComponent] - r) < 0.006 && fabs([c greenComponent] - g) < 0.006 && fabs([c blueComponent] - b) < 0.006) return 0;
+	fprintf(stderr, "FAIL %s: %.3f %.3f %.3f\n", what, c ? [c redComponent] : -1, c ? [c greenComponent] : -1, c ? [c blueComponent] : -1);
+	return 1;
+}
+
+#define RGB(r, g, b) [NSColor colorWithCalibratedRed:(r) green:(g) blue:(b) alpha:1]
+static int check_colors(void)
+{
+	int f = 0;
+	NSColor *red = RGB(1, 0, 0), *white = RGB(1, 1, 1), *blue = RGB(0.2, 0.4, 0.8), *green = RGB(0, 0.5, 0), *yellow = RGB(1, 1, 0.8);
+	f += check_color(CUIKColorBarColor(red), 1, 0, 0, "bar red");
+	f += check_color(CUIKColorBarColor(white), 0.8, 0.8, 0.8, "bar white");
+	f += check_color(CUIKColorBarColor(RGB(0.95, 0.95, 0.95)), 0.95, 0.95, 0.95, "bar light grey");
+	f += check_color(CUIKColorBarColor(RGB(0.98, 0.98, 0.98)), 0.8, 0.8, 0.8, "bar near white");
+	f += check_color(CUIKColorBarColor(yellow), 1, 1, 0.8, "bar light yellow");
+	f += check_color(CUIKTextColorForCalendarColorForStyle(blue, 0), 0.2, 0.4, 0.8, "text 0");
+	f += check_color(CUIKTextColorForCalendarColorForStyle(blue, 1), 0.1, 0.2, 0.4, "text 1");
+	f += check_color(CUIKTextColorForCalendarColorForStyle(white, 1), 0.5, 0.5, 0.5, "text 1 white");
+	f += check_color(CUIKTextColorForCalendarColorForStyle(blue, 2), 0.287, 0.488, 0.888, "text 2 blue");
+	f += check_color(CUIKTextColorForCalendarColorForStyle(green, 2), 0.160, 0.662, 0.160, "text 2 green");
+	f += check_color(CUIKTextColorForCalendarColorForStyle(RGB(0, 0, 0), 2), 0.447, 0.447, 0.447, "text 2 black");
+	f += check_color(CUIKTextColorForCalendarColorForStyle(RGB(0, 0, 1), 2), 0.297, 0.297, 1.301, "text 2 pure blue");
+	f += check_color(CUIKTextColorForCalendarColorForStyle(RGB(0, 0, 0.5), 2), 0.314, 0.314, 0.816, "text 2 dark blue");
+	f += check_color(CUIKTextColorForCalendarColorForStyle(RGB(0.5, 0, 0), 2), 0.776, 0.274, 0.274, "text 2 dark red");
+	f += check_color(CUIKTextColorForCalendarColorForStyle(RGB(0.1, 0.1, 0.1), 2), 0.405, 0.405, 0.404, "text 2 grey 0.1");
+	f += check_color(CUIKTextColorForCalendarColorForStyle(RGB(0.45, 0.45, 0.45), 2), 0.487, 0.488, 0.487, "text 2 grey 0.45");
+	f += check_color(CUIKTextColorForCalendarColorForStyle(yellow, 2), 1, 1, 0.8, "text 2 yellow");
+	f += check_color(CUIKSecondaryTextColorForCalendarColorForStyle(white, 0), 0.64, 0.64, 0.64, "secondary 0");
+	f += check_color(CUIKSecondaryTextColorForCalendarColorForStyle(blue, 1), 0.15, 0.3, 0.6, "secondary 1");
+	f += check_color(CUIKSecondaryTextColorForCalendarColorForStyle(blue, 2), 0.229, 0.390, 0.711, "secondary 2");
+	f += check_color(CUIKOccurrenceSelectedTextColor(blue), 1, 1, 1, "selected");
+	NSColor *half = [NSColor colorWithCalibratedRed:0 green:0 blue:0.5 alpha:0.5];
+	for (NSInteger style = 0; style < 3; ++style)
+		if (fabs([CUIKSecondaryTextColorForCalendarColorForStyle(half, style) alphaComponent] - 0.5) > 0.006) { fprintf(stderr, "FAIL alpha\n"); ++f; }
+	if (CUIKColorBarColor(nil) || CUIKTextColorForCalendarColorForStyle(nil, 2) || CUIKSecondaryTextColorForCalendarColorForStyle(nil, 1)) { fprintf(stderr, "FAIL nil colour\n"); ++f; }
+	return f;
+}
+
+static int check_dates(void)
+{
+	int f = 0;
+	NSCalendar *cal = [NSCalendar currentCalendar];
+	NSDateComponents *c = [[[NSDateComponents alloc] init] autorelease];
+	[c setYear:2026]; [c setMonth:12]; [c setDay:27]; [c setHour:12];
+	NSDate *sunday = [cal dateFromComponents:c];
+	if (![CUIKDayOfMonthStringForDate(sunday) isEqualToString:@"27"]) { fprintf(stderr, "FAIL day of month\n"); ++f; }
+	NSString *lang = [[NSLocale currentLocale] objectForKey:NSLocaleLanguageCode];
+	if ([lang isEqualToString:@"en"] && ![CUIKAbbreviatedDayOfWeekForDate(sunday) isEqualToString:@"Sun"]) { fprintf(stderr, "FAIL day of week\n"); ++f; }
+	if (CUIKZeroIndexedWeekStart() != (int)[cal firstWeekday] - 1) { fprintf(stderr, "FAIL week start\n"); ++f; }
+	if ([lang isEqualToString:@"en"] && CUIKLocaleIsRightToLeft()) { fprintf(stderr, "FAIL direction\n"); ++f; }
+
+	const NSUInteger units = NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay | NSCalendarUnitHour | NSCalendarUnitMinute | NSCalendarUnitSecond;
+	NSDateComponents *n, *today, *day, *other, *after;
+	NSDate *now, *next;
+	do { // again if the hour changed in between
+		now = [NSDate date];
+		n = [cal components:units fromDate:now];
+		next = CUIKDateForNewCalendarItemOnDay(now);
+		today = [cal components:units fromDate:next];
+		day = [cal components:units fromDate:[now dateByAddingTimeInterval:5 * 86400]];
+		other = [cal components:units fromDate:CUIKDateForNewCalendarItemOnDay([now dateByAddingTimeInterval:5 * 86400])];
+		after = [cal components:units fromDate:[NSDate date]];
+	} while ([after hour] != [n hour]);
+	// When the clock changes, the next full hour can have another number, or be up to two hours away.
+	NSTimeInterval wait = [next timeIntervalSinceDate:now];
+	BOOL late = [n hour] == 23;
+	NSTimeZone *tz = [cal timeZone];
+	BOOL sameOffset = [tz secondsFromGMTForDate:now] == [tz secondsFromGMTForDate:[now dateByAddingTimeInterval:5 * 86400]];
+	if ([today day] != [n day] || (late ? [today hour] != 23 : [today hour] != [n hour] + 1 && (wait <= 0 || wait > 3600)) || [today minute] || [today second]) { fprintf(stderr, "FAIL new item today\n"); ++f; }
+	if ([other month] != [day month] || [other day] != [day day] || (sameOffset && [other hour] != [n hour]) || [other minute] || [other second]) { fprintf(stderr, "FAIL new item on another day\n"); ++f; }
+	if (CUIKDateForNewCalendarItemOnDay(nil) || CUIKDayOfMonthStringForDate(nil)) { fprintf(stderr, "FAIL nil date\n"); ++f; }
+	return f;
+}
+
 static int check_undo(void)
 {
 	int f = 0;
@@ -737,6 +828,10 @@ int main(void)
 			f += check_sym_owner((void *)fn, hdr, kFunctions[i]);
 			if (fn && fn()) { fprintf(stderr, "FAIL %s returned a value\n", kFunctions[i]); ++f; }
 		}
+		for (size_t i = 0; i < sizeof(kRealFunctions) / sizeof(kRealFunctions[0]); ++i)
+			f += check_sym_owner(dlsym(h, kRealFunctions[i]), hdr, kRealFunctions[i]);
+		f += check_colors();
+		f += check_dates();
 		f += check_undo();
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {
