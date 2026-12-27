@@ -48,6 +48,8 @@ if (TARGET swiftAppKit)
 	add_darling_swift_object(JetUI
 		SOURCES
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Dimensions.swift"
+			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Geometry.swift"
+			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Measuring.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Traits.swift"
 		MODULES AppKit Foundation
 		MODULE_SUBDIR JetUI
