@@ -523,6 +523,45 @@ static int is_adhoc_sig(const uint8_t *base, size_t sz, uint32_t off, uint32_t d
 	return 0;
 }
 
+/* The Swift names, sorted by strcmp; present when the framework is built with Swift. */
+static const char *const kSwiftNames[] = {
+	"_$s11EmailDaemon19MailMessageEntityIDV04maildF016uniqueIdentifier18fileProtectionTypeACSS_SSSo06NSFilekL0atcfC",
+	"_$s11EmailDaemon19MailMessageEntityIDV04maildF0SSvM",
+	"_$s11EmailDaemon19MailMessageEntityIDV04maildF0SSvg",
+	"_$s11EmailDaemon19MailMessageEntityIDV04maildF0SSvpMV",
+	"_$s11EmailDaemon19MailMessageEntityIDV04maildF0SSvs",
+	"_$s11EmailDaemon19MailMessageEntityIDV06bundleF0SSvg",
+	"_$s11EmailDaemon19MailMessageEntityIDV06bundleF0SSvpMV",
+	"_$s11EmailDaemon19MailMessageEntityIDV07encodedF0SSvM",
+	"_$s11EmailDaemon19MailMessageEntityIDV07encodedF0SSvg",
+	"_$s11EmailDaemon19MailMessageEntityIDV07encodedF0SSvpMV",
+	"_$s11EmailDaemon19MailMessageEntityIDV07encodedF0SSvs",
+	"_$s11EmailDaemon19MailMessageEntityIDV15protectionClassSo20NSFileProtectionTypeavg",
+	"_$s11EmailDaemon19MailMessageEntityIDV15protectionClassSo20NSFileProtectionTypeavpMV",
+	"_$s11EmailDaemon19MailMessageEntityIDV16uniqueIdentifierSSvM",
+	"_$s11EmailDaemon19MailMessageEntityIDV16uniqueIdentifierSSvg",
+	"_$s11EmailDaemon19MailMessageEntityIDV16uniqueIdentifierSSvpMV",
+	"_$s11EmailDaemon19MailMessageEntityIDV16uniqueIdentifierSSvs",
+	"_$s11EmailDaemon19MailMessageEntityIDV4withACSgSS_tcfC",
+	"_$s11EmailDaemon19MailMessageEntityIDV5usingACSo9EMMessageC_tcfC",
+	"_$s11EmailDaemon19MailMessageEntityIDV7VersionO013searchIndexereG0SSvgZ",
+	"_$s11EmailDaemon19MailMessageEntityIDV7VersionO013searchIndexereG0SSvpZMV",
+	"_$s11EmailDaemon19MailMessageEntityIDV7VersionO04maileG0SSvgZ",
+	"_$s11EmailDaemon19MailMessageEntityIDV7VersionO04maileG0SSvpZMV",
+	"_$s11EmailDaemon19MailMessageEntityIDV7VersionOMa",
+	"_$s11EmailDaemon19MailMessageEntityIDV7VersionOMn",
+	"_$s11EmailDaemon19MailMessageEntityIDV7VersionON",
+	"_$s11EmailDaemon19MailMessageEntityIDV7versionSSvg",
+	"_$s11EmailDaemon19MailMessageEntityIDV7versionSSvpMV",
+	"_$s11EmailDaemon19MailMessageEntityIDV9delimiterSSvgZ",
+	"_$s11EmailDaemon19MailMessageEntityIDV9delimiterSSvpZMV",
+	"_$s11EmailDaemon19MailMessageEntityIDVMa",
+	"_$s11EmailDaemon19MailMessageEntityIDVMn",
+	"_$s11EmailDaemon19MailMessageEntityIDVN",
+};
+enum { kSwiftCount = (int)(sizeof(kSwiftNames) / sizeof(kSwiftNames[0])) };
+static uint32_t swift_n; // Swift libraries that the framework links
+
 static int check_macho(const uint8_t *base, size_t sz)
 {
 	const struct mach_header_64 *mh = (const struct mach_header_64 *)base;
@@ -546,6 +585,7 @@ static int check_macho(const uint8_t *base, size_t sz)
 			const char *nm = NULL;
 			if (dylib_name(lc, &nm) != 0) { fprintf(stderr, "FAIL macho: bad dylib name\n"); ++f; }
 			else if (lc->cmd != LC_LOAD_DYLIB) { fprintf(stderr, "FAIL macho: non-LOAD dep %s\n", nm); ++extra_n; }
+			else if (strncmp(nm, "/usr/lib/swift/", 15) == 0) ++swift_n;
 			else {
 				++load_n;
 				if (ends_with(nm, "/libSystem.B.dylib") || strcmp(nm, "libSystem.B.dylib") == 0) ++has_sys;
@@ -567,7 +607,7 @@ static int check_macho(const uint8_t *base, size_t sz)
 		off += lc->cmdsize;
 	}
 	if (off != mh->sizeofcmds || id_n != 1 || extra_n != 0 || load_n != 5 || has_sys != 1 || has_objc != 1 ||
-	    has_fnd != 1 || has_ext != 2 || sym_n != 1 || dysym_n != 1 || nextdef != kExpectedCount || csig_n != 1 || csig_ok != 1) {
+	    has_fnd != 1 || has_ext != 2 || sym_n != 1 || dysym_n != 1 || nextdef != (uint32_t)(kExpectedCount + (swift_n ? kSwiftCount : 0)) || csig_n != 1 || csig_ok != 1) {
 		fprintf(stderr, "FAIL macho: id=%u load=%u(%u,%u,%u,%u) extra=%u nextdef=%u csig=%u/%u\n",
 		        id_n, load_n, has_sys, has_objc, has_fnd, has_ext, extra_n, nextdef, csig_ok, csig_n);
 		return f + 1;
@@ -576,17 +616,26 @@ static int check_macho(const uint8_t *base, size_t sz)
 	    st.stroff > sz || st.strsize > sz - st.stroff) { fprintf(stderr, "FAIL symtab bounds\n"); return f + 1; }
 	const struct nlist_64 *syms = (const struct nlist_64 *)(base + st.symoff);
 	const char *strtab = (const char *)(base + st.stroff);
-	const char *found[kExpectedCount + 1]; int count = 0;
+	const char *found[kExpectedCount + 1], *swift[kSwiftCount + 1]; int count = 0, swiftCount = 0;
 	for (uint32_t i = 0; i < st.nsyms; ++i) {
 		if ((syms[i].n_type & (N_STAB | N_PEXT | N_TYPE | N_EXT)) != (N_SECT | N_EXT)) continue;
 		uint32_t sx = syms[i].n_un.n_strx;
 		if (sx >= st.strsize || !memchr(strtab + sx, '\0', st.strsize - sx)) { fprintf(stderr, "FAIL strx\n"); return f + 1; }
 		const char *nm = strtab + sx;
 		if (strstr(nm, "_OBJC_IVAR_")) { fprintf(stderr, "FAIL ivar leak %s\n", nm); ++f; }
+		if (swift_n && strncmp(nm, "_$s", 3) == 0) {
+			if (swiftCount < kSwiftCount + 1) swift[swiftCount] = nm;
+			++swiftCount;
+			continue;
+		}
 		if (count < kExpectedCount + 1) found[count] = nm;
 		++count;
 	}
 	if (count != kExpectedCount) { fprintf(stderr, "FAIL export count=%d\n", count); return f + 1; }
+	if (swiftCount != (swift_n ? kSwiftCount : 0)) { fprintf(stderr, "FAIL Swift export count=%d\n", swiftCount); return f + 1; }
+	qsort(swift, (size_t)swiftCount, sizeof(swift[0]), cmp_strp);
+	for (int i = 0; i < swiftCount; ++i)
+		if (strcmp(swift[i], kSwiftNames[i]) != 0) { fprintf(stderr, "FAIL Swift exp[%d]=%s\n", i, swift[i]); ++f; }
 	qsort(found, (size_t)count, sizeof(found[0]), cmp_strp);
 	for (int i = 0; i < kExpectedCount; ++i)
 		if (strcmp(found[i], kExpectedSyms[i]) != 0) { fprintf(stderr, "FAIL exp[%d]=%s\n", i, found[i]); ++f; }
@@ -720,7 +769,9 @@ static int check_class(void *h, const void *fbase, const char *name)
 	unsigned int ivc = 0; Ivar *iv = class_copyIvarList(cls, &ivc); free(iv);
 	if (ivc != 0) { fprintf(stderr, "FAIL ivars %s=%u\n", name, ivc); ++f; }
 	// A managed object needs an entity; a plain init of one gives nil.
-	if ([cls isSubclassOfClass:NSClassFromString(@"NSManagedObject")]) return f;
+	if ([cls isSubclassOfClass:NSClassFromString(@"NSManagedObject")])
+		return f + check_fwd_pipe((id)cls, NSSelectorFromString(@"edPipeClsDirSel"), 1, name) + check_fwd_pipe((id)cls, NSSelectorFromString(@"edPipeClsIndSel"), 0, name) +
+		       check_fwd_closed((id)cls, NSSelectorFromString(@"edClosedClsDirSel"), 1, name) + check_fwd_closed((id)cls, NSSelectorFromString(@"edClosedClsIndSel"), 0, name);
 	id inst = [[cls alloc] init];
 	if (!inst || object_getClass(inst) != cls) { if (inst) [inst release]; fprintf(stderr, "FAIL alloc %s\n", name); return f + 1; }
 	f += check_fwd_pipe((id)cls, NSSelectorFromString(@"edPipeClsDirSel"), 1, name) + check_fwd_pipe((id)cls, NSSelectorFromString(@"edPipeClsIndSel"), 0, name);
@@ -752,6 +803,10 @@ int main(void)
 		void *h = dlopen(path, RTLD_LAZY | RTLD_NOLOAD);
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
+		for (int i = 0; swift_n && i < kSwiftCount; ++i) { // without the name: empty property descriptors share an address
+			Dl_info di; const void *p = dlsym(h, kSwiftNames[i] + 1);
+			if (!p || dladdr(p, &di) == 0 || di.dli_fbase != hdr) { fprintf(stderr, "FAIL owner %s\n", kSwiftNames[i]); ++f; }
+		}
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
 		for (int i = 0; i < kFunctionCount; ++i) {
 			void *(*fn)(void) = (void *(*)(void))dlsym(h, kFunctions[i]);

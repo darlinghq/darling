@@ -43,3 +43,20 @@ target_include_directories(EmailDaemon PRIVATE
 	"${CMAKE_SOURCE_DIR}/src/private-frameworks/EmailFoundation/include"
 	"${CMAKE_SOURCE_DIR}/src/private-frameworks/AppleAccount/include"
 )
+
+# The Swift API is part of the framework, as on macOS.
+if (TARGET swiftFoundation)
+	set(DARLING_SWIFT_STDLIB_MODULES "${DARLING_SWIFT_SOURCE_DIR}/stdlib-modules")
+	add_darling_swift_object(EmailDaemon
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/swift/MailMessageEntityID.swift"
+		MODULES Foundation
+		MODULE_SUBDIR EmailDaemon
+		FLAGS -Xcc "-fmodule-map-file=${CMAKE_CURRENT_SOURCE_DIR}/swift/shims/module.modulemap"
+			-enable-library-evolution -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
+	target_sources(EmailDaemon PRIVATE ${EmailDaemon_OBJECT})
+	set_property(TARGET EmailDaemon APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\"")
+	# By file: the target would also link the libraries that swiftFoundation links.
+	target_link_libraries(EmailDaemon PRIVATE "${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib" "$<TARGET_FILE:swiftFoundation>")
+	add_dependencies(EmailDaemon swiftFoundation)
+endif()

@@ -955,6 +955,25 @@ if (TARGET EmailDaemon AND DARLING_ARCHS_64BIT)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
 	endforeach()
 endif()
+if (TARGET EmailDaemon AND TARGET swiftFoundation AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(emaildaemon_swift_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/emaildaemon_swift.swift"
+		MODULES Foundation
+		SUBDIR_MODULES EmailDaemon/EmailDaemon
+		FLAGS -Xcc "-fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/EmailDaemon/swift/shims/module.modulemap"
+			-Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
+	add_darling_executable(emaildaemon_swift_x86_64 ARCHS x86_64 SOURCES ${emaildaemon_swift_test_OBJECT})
+	set_target_properties(emaildaemon_swift_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET emaildaemon_swift_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+	add_dependencies(emaildaemon_swift_x86_64 EmailDaemon swiftFoundation)
+	target_link_libraries(emaildaemon_swift_x86_64 EmailDaemon Foundation CoreFoundation objc
+		"${swift_dir}/libswiftCore.dylib" swiftFoundation)
+	add_test(NAME emaildaemon_swift_x86_64 COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:emaildaemon_swift_x86_64>)
+	set_tests_properties(emaildaemon_swift_x86_64 PROPERTIES TIMEOUT 60)
+endif()
 
 # HeroDataClient
 if (TARGET HeroDataClient AND DARLING_ARCHS_64BIT)
