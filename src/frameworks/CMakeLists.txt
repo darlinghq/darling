@@ -132,6 +132,7 @@ if (COMPONENT_gui_stubs)
 
 	darling_add_unit(fw-Accessibility Accessibility)
 	darling_add_unit(fw-AddressBook AddressBook)
+	darling_add_unit(fw-ActivityKit ActivityKit)
 	darling_add_unit(fw-AGL AGL)
 	darling_add_unit(fw-AuthenticationServices AuthenticationServices)
 	darling_add_unit(fw-AudioVideoBridging AudioVideoBridging)
