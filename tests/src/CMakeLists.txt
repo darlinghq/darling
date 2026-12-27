@@ -42,6 +42,8 @@ endif()
 
 # LaunchServices: applications and documents named by relative paths, by open(1) and by the API
 darling_guest_test(launchservices_open_relative_path LIBRARIES AppKit CoreServices)
+# LaunchServices: the kind of a file without an extension follows its Finder type
+darling_guest_test(launchservices_kind_type_code ARC LIBRARIES Foundation CoreServices)
 
 # HIToolbox: a window has at most one activate event waiting for the program
 darling_guest_test(classic_activate_events DISPLAY ARCHS i386 LIBRARIES Carbon)
@@ -51,6 +53,13 @@ darling_guest_test(qd_picture_bitmap_copy ARCHS i386 LIBRARIES Carbon)
 
 # HIToolbox: the last selected window stays active whenever the window system reports the focus
 darling_guest_test(carbon_select_window_focus DISPLAY LIBRARIES Carbon)
+
+# These check which of their windows is active, which a window that another test opens on the same display takes away.
+foreach (test IN ITEMS classic_activate_events_i386 carbon_select_window_focus_x86_64 carbon_select_window_focus_i386)
+	if (TEST ${test})
+		set_tests_properties(${test} PROPERTIES RUN_SERIAL TRUE)
+	endif()
+endforeach()
 
 # HIToolbox: a window that comes in front on the classic screen has its own background
 darling_guest_test(classic_screen_dialog DISPLAY ARCHS i386 LIBRARIES Carbon)
@@ -144,6 +153,7 @@ foreach (entry IN ITEMS
 		"coretext_system_font_release|cocotron/tests/coretext-system-font-release.m|CoreText,CoreGraphics|"
 		"coretext_system_font_tracking|cocotron/tests/coretext-system-font-tracking.m|AppKit|DISPLAY"
 		"appkit_control_click_context_menu|cocotron/tests/appkit-control-click-context-menu.m|AppKit|DISPLAY,ARC"
+		"appkit_user_font|cocotron/tests/appkit-user-font.m|AppKit|DISPLAY"
 		"appkit_focus_stack|cocotron/tests/appkit-focus-stack.m|AppKit|"
 		"appkit_layout_conflict_keeps_size_floor|cocotron/tests/appkit-layout-conflict-keeps-size-floor.m|AppKit|DISPLAY"
 		"appkit_layout_remove_duplicate_constraint|cocotron/tests/appkit-layout-remove-duplicate-constraint.m|AppKit|DISPLAY"
@@ -188,6 +198,12 @@ foreach (entry IN ITEMS
 		"xpc_decode_lifetime|libxpc/test/decode-lifetime.c||"
 		"xpc_dictionary_dropped_reply|libxpc/test/dictionary-dropped-reply.c||"
 		"xpc_dictionary_remove_value|libxpc/test/dictionary-remove-value.c||"
+		"appkit_ctfont_layout|cocotron/tests/appkit-ctfont-layout.m|AppKit,CoreText|DISPLAY"
+		"appkit_x11_drain_bounded|cocotron/tests/appkit-x11-drain-bounded.m|AppKit|DISPLAY"
+		"appkit_window_key_order|cocotron/tests/appkit-window-key-order.m|AppKit|DISPLAY"
+		"appkit_window_stacking|cocotron/tests/appkit-window-stacking.m|AppKit|X11"
+		"appkit_alert_level_inactive|cocotron/tests/appkit-alert-level-inactive.m|AppKit|DISPLAY"
+		"coregraphics_event_access|cocotron/tests/coregraphics-event-access.c|ApplicationServices|DISPLAY"
 		"xpc_string_wire|libxpc/test/string-wire.c||")
 	string(REPLACE "|" ";" entry "${entry};")
 	list(GET entry 0 name)
@@ -198,6 +214,10 @@ foreach (entry IN ITEMS
 	set(runner ${DARLING_TEST_RUNNER})
 	if (options MATCHES DISPLAY)
 		set(runner sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER})
+	endif()
+	# An X11 test is skipped on Wayland, where a program cannot restack its windows.
+	if (options MATCHES X11)
+		set(runner sh ${CMAKE_CURRENT_SOURCE_DIR}/with-x11.sh ${DARLING_TEST_RUNNER})
 	endif()
 	set(archs x86_64 i386)
 	# The exception test knows 64-bit thread states only, so it is built for x86_64 alone.
@@ -215,6 +235,26 @@ foreach (entry IN ITEMS
 			target_compile_options(${target} PRIVATE -fobjc-arc)
 		endif()
 		add_test(NAME ${target} COMMAND ${runner} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+	endforeach()
+endforeach()
+
+# AppKit: screen fonts are the default of a layout manager only in programs linked against an SDK older than 10.8, so
+# the same test is built for both sides.
+foreach (variant IN ITEMS "" _old_sdk)
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target appkit_screen_font_metrics${variant}_${arch})
+		add_darling_executable(${target} ARCHS ${arch}
+			SOURCES ${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/appkit-screen-font-metrics.m)
+		target_link_libraries(${target} system objc Foundation AppKit CoreText)
+		if (variant)
+			target_link_options(${target} PRIVATE "LINKER:-sdk_version,10.7")
+		endif()
+		add_test(NAME ${target} COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER}
+			$<TARGET_FILE:${target}> /Volumes/SystemRoot${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/fixtures/fonts/DejaVuSans.ttf)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
 	endforeach()
 endforeach()
@@ -288,6 +328,20 @@ foreach (arch IN ITEMS x86_64 i386 arm64)
 	add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/launchd_registration_idle_exit.c)
 	add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 	set_tests_properties(${target} PROPERTIES TIMEOUT 90)
+endforeach()
+
+# mldr: no process outlives its darlingserver (kills the server of a private prefix without a PID namespace)
+list(GET DARLING_TEST_RUNNER 0 darling_launcher)
+foreach (arch IN ITEMS x86_64 i386 arm64)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+		continue()
+	endif()
+	set(target mldr_server_death_${arch})
+	add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/mldr_server_death.c)
+	# /bin/bash: "bash" alone would name the guest's bash target
+	add_test(NAME ${target} COMMAND /bin/bash ${CMAKE_CURRENT_SOURCE_DIR}/../mldr-server-death-host.sh
+		${darling_launcher} $<TARGET_FILE:${target}>)
+	set_tests_properties(${target} PROPERTIES TIMEOUT 600)
 endforeach()
 
 # OpenGL
@@ -2081,6 +2135,8 @@ foreach (arch IN ITEMS x86_64 i386)
 	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 endforeach()
 
+darling_guest_test(imageio_copy_image_source LIBRARIES ImageIO CoreGraphics)
+
 # CoreVideo, Contacts, Intents, CloudKit, ProtocolBuffer, Vision and QuickLookUI
 darling_guest_test(contacts_constants LIBRARIES Contacts)
 darling_guest_test(contacts_private_symbols LIBRARIES Contacts)
@@ -2550,3 +2606,16 @@ if (TARGET swiftSwiftUI AND TARGET SharedWithYou AND "x86_64" IN_LIST DARLING_AR
 		COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER} $<TARGET_FILE:sharedwithyou_swift_x86_64>)
 	set_tests_properties(sharedwithyou_swift_x86_64 PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
 endif()
+
+# AppKit: events posted to the window system, seen by a program of the host (needs an X server and xev)
+if ("x86_64" IN_LIST DARLING_ARCHS)
+	add_darling_executable(cg_event_post_window_system_x86_64 ARCHS x86_64
+		SOURCES "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/cg-event-post-window-system.m")
+	target_link_libraries(cg_event_post_window_system_x86_64 system objc Foundation AppKit ApplicationServices)
+	add_test(NAME cg_event_post_window_system_x86_64 COMMAND sh -c "[ -n \"$DISPLAY\" ] && command -v xev >/dev/null || exit 77; exec \"$@\"" sh
+		bash "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/cg-event-post-window-system-x11.sh" ${DARLING_TEST_RUNNER}
+		$<TARGET_FILE:cg_event_post_window_system_x86_64>)
+	set_tests_properties(cg_event_post_window_system_x86_64 PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+endif()
+# vchroot: a rename onto a name that another process is replacing
+darling_guest_test(rename_replaced_target)
