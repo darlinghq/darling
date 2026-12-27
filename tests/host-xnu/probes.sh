@@ -44,11 +44,16 @@ allowed() {
 allowed "$1" || { echo "$1 is in the tree that is copied: use a directory under build-macos/" >&2; exit 2; }
 mkdir -p "$1" && build=$(cd -P "$1" && pwd -P) || exit 2
 shift
-probes=${*:-guard a b c d-setter d-tsd d-machdep d-trap d-gs f-vfork f-lseek f-pipe f-time f-fork-pid f-unset f-got f-host-symbol f-cpu g h e-missing e-sdk}
+probes=${*:-guard a b c d-setter d-tsd d-machdep d-trap d-gs f-vfork f-lseek f-pipe f-time f-fork-pid f-unset f-got f-host-symbol f-cpu g h e-missing e-sdk \
+	m-drop-any m-mq m-kobject m-legacy m-reread m-send-retry m-rcv-retry m-vector m-descriptors m-timeout m-vector-data m-notify m-voucher m-cast m-vector-reread m-restart-descriptors m-flags m-rcv-once \
+	m-limit m-vector-limit m-trailer m-large m-vector-receive m-internal-restart m-internal-timeout m-retry-timeout m-class}
 for probe in $probes; do
 	case $probe in
 	guard | a | b | c | d-setter | d-tsd | d-machdep | d-trap | d-gs | f-vfork | f-lseek | f-pipe | f-time | f-fork-pid | \
-	f-unset | f-got | f-host-symbol | f-cpu | g | h | e-missing | e-sdk) ;;
+	f-unset | f-got | f-host-symbol | f-cpu | g | h | e-missing | e-sdk | \
+	m-drop-any | m-mq | m-kobject | m-legacy | m-reread | m-send-retry | m-rcv-retry | m-vector | m-descriptors | m-timeout | m-vector-data | m-notify | m-voucher | m-cast | \
+	m-vector-reread | m-restart-descriptors | m-flags | m-rcv-once | \
+	m-limit | m-vector-limit | m-trailer | m-large | m-vector-receive | m-internal-restart | m-internal-timeout | m-retry-timeout | m-class) ;;
 	*) echo "unknown probe $probe" >&2; exit 2 ;;
 	esac
 done
@@ -187,6 +192,61 @@ for probe in $probes; do
 		edit cmake/host_xnu.cmake 's/(\nif \(DARLING_PPC\))/\nlist(GET DARLING_ARCHS 0 DARLING_ARCHS)$1/' || applied= ;;
 	g) expect='\(g\)'
 		edit cmake/host_xnu.cmake 's/ -mmacosx-version-min=\$\{CMAKE_OSX_DEPLOYMENT_TARGET\}//' || applied= ;;
+	# the send path, checked by msg-smoke
+	m-drop-any) expect='\(i\)' why='case a killed'
+		edit $xnu/libsyscall/mach/mach_msg.c 's/\(uint32_t\)option \| MACH64_SEND_ANY;/(uint32_t)option;/' || applied= ;;
+	m-mq) expect='\(i\)' why='case b killed'
+		edit $xnu/libsyscall/mach/mach_msg.c 's/(\(uint32_t\)option \| MACH64_SEND_)ANY;/${1}MQ_CALL;/' || applied= ;;
+	m-kobject) expect='\(i\)' why='case a killed'
+		edit $xnu/libsyscall/mach/mach_msg.c 's/(\(uint32_t\)option \| MACH64_SEND_)ANY;/${1}KOBJECT_CALL;/' || applied= ;;
+	m-legacy) expect='\(i\)' why='case a'
+		edit $xnu/libsyscall/mach/mach_msg.c 's/(\tmach_msg_vector_t vector;\n\tvoid \*data = msg;\n)/$1\n\tif (option) {\n\t\treturn mach_msg_overwrite_trap(msg, option, send_size, rcv_size, rcv_name, timeout, notify, rcv_msg, 0);\n\t}\n/' || applied= ;;
+	m-reread) expect='\(i\)' why='case e'
+		edit $xnu/libsyscall/mach/mach_msg.c 's/if \(msg != NULL\) \{\n(\t+msgh_bits_and_send_size = )/if (0) {\n$1/' || applied= ;;
+	m-send-retry) expect='\(i\)' why='case e'
+		edit $xnu/libsyscall/mach/mach_msg.c 's/while \(mr == MACH_SEND_INTERRUPTED\)/while (0)/' || applied= ;;
+	m-rcv-retry) expect='\(i\)' why='case f'
+		edit $xnu/libsyscall/mach/mach_msg.c 's/\t\t\tif \(option64 & MACH_SEND_MSG\) \{\n[^\n]*\n\t\t\t\}\n\t\t\tmsgh_bits_and_send_size &= MSG2_LOW_HALF;\n//' || applied= ;;
+	m-vector) expect='\(i\)' why='case c'
+		edit $xnu/libsyscall/mach/mach_msg.c 's/if \(rcv_msg != NULL && \(option & MACH_RCV_MSG\)\)/if (0)/' || applied= ;;
+	m-descriptors) expect='\(i\)' why='case g'
+		edit $xnu/libsyscall/mach/mach_msg.c 's/desc_count = \(\(mach_msg_base_t \*\)msg\)->body\.msgh_descriptor_count;/desc_count = 0;/' || applied= ;;
+	m-timeout) expect='\(i\)' why='case h'
+		edit $xnu/libsyscall/mach/mach_msg.c 's/MSG2_WORD\(rcv_size, priority\), timeout\)/MSG2_WORD(rcv_size, priority), 0)/' || applied= ;;
+	m-vector-data) expect='\(i\)' why='case i'
+		edit $xnu/libsyscall/mach/mach_msg.c 's/vector\.msgv_data = [^\n]*;/vector.msgv_data = (mach_vm_address_t)(uintptr_t)rcv_msg;/' || applied= ;;
+	m-notify) expect='\(i\)' why='case j'
+		edit $xnu/libsyscall/mach/mach_msg.c 's/remote = notify;/remote = MACH_PORT_NULL;/' || applied= ;;
+	m-voucher) expect='\(i\)' why='case k'
+		edit $xnu/libsyscall/mach/mach_msg.c 's/MSG2_WORD\(voucher, id\)/MSG2_WORD(0, id)/' || applied= ;;
+	m-cast) expect='\(i\)' why='case l'
+		edit $xnu/libsyscall/mach/mach_msg.c 's/= \(uint32_t\)option \| MACH64_SEND_ANY;/= option | MACH64_SEND_ANY;/' || applied= ;;
+	m-vector-reread) expect='\(i\)' why='case m'
+		edit $xnu/libsyscall/mach/mach_msg.c 's/if \(option64 & MACH64_MSG_VECTOR\) \{/if (0) {/' || applied= ;;
+	m-restart-descriptors) expect='\(i\)' why='case m'
+		edit $xnu/libsyscall/mach/mach_msg.c 's/(\t+msgh_voucher_and_id = MSG2_WORD\(msg->msgh_voucher_port, msg->msgh_id\);\n)/$1\t\t\t\tdesc_count_and_rcv_name &= ~MSG2_LOW_HALF;\n/' || applied= ;;
+	m-flags) expect='\(i\)' why='case f'
+		edit $xnu/libsyscall/mach/mach_msg.c 's/if \(\(option & MACH_(SEND|RCV)_INTERRUPT\) == 0\)/if ((option & LIBMACH_OPTIONS) == 0)/g' || applied= ;;
+	m-rcv-once) expect='\(i\)' why='case f'
+		edit $xnu/libsyscall/mach/mach_msg.c 's/while \(mr == MACH_RCV_INTERRUPTED\)/if (mr == MACH_RCV_INTERRUPTED)/' || applied= ;;
+	m-limit) expect='\(i\)' why='case n'
+		edit $xnu/libsyscall/mach/mach_msg.c 's/MSG2_WORD\(rcv_size, priority\)/MSG2_WORD((option64 & MACH64_MSG_VECTOR) ? rcv_size : 4096, priority)/' || applied= ;;
+	m-vector-limit) expect='\(i\)' why='case n'
+		edit $xnu/libsyscall/mach/mach_msg.c 's/vector\.msgv_rcv_size = rcv_size;/vector.msgv_rcv_size = 4096;/' || applied= ;;
+	m-trailer) expect='\(i\)' why='case n'
+		edit $xnu/libsyscall/mach/mach_msg.c 's/= \(uint32_t\)option \| MACH64_SEND_ANY;/= ((uint32_t)option & ~0x0f000000u) | MACH64_SEND_ANY;/' || applied= ;;
+	m-large) expect='\(i\)' why='case n'
+		edit $xnu/libsyscall/mach/mach_msg.c 's/= \(uint32_t\)option \| MACH64_SEND_ANY;/= ((uint32_t)option & ~0x4u) | MACH64_SEND_ANY;/' || applied= ;;
+	m-vector-receive) expect='\(i\)' why='case n'
+		edit $xnu/libsyscall/mach/mach_msg.c 's/if \(rcv_msg != NULL && \(option & MACH_RCV_MSG\)\)/if (rcv_msg != NULL && (option & MACH_RCV_MSG) && (option & MACH_SEND_MSG))/' || applied= ;;
+	m-internal-restart) expect='\(i\)' why='case e'
+		edit $xnu/libsyscall/mach/mach_msg.c 's/return mach_msg2_restart\(data, option64, msgh_bits_and_send_size,/return mach_msg2_trap(data, option64, msgh_bits_and_send_size,/' || applied= ;;
+	m-internal-timeout) expect='\(i\)' why='case h'
+		edit $xnu/libsyscall/mach/mach_msg.c 's/(return mach_msg2_restart\(data, option64, msgh_bits_and_send_size,[^;]*rcv_size_and_priority), timeout\);/$1, 0);/' || applied= ;;
+	m-retry-timeout) expect='\(i\)' why='case e'
+		edit $xnu/libsyscall/mach/mach_msg.c 's/(\t\t\tmr = mach_msg2_trap\([^;]*rcv_size_and_priority), timeout\);/$1, 0);/' || applied= ;;
+	m-class) expect='\(i\)' why='case d killed'
+		edit $xnu/libsyscall/mach/mach_msg.c 's/return mach_msg2_restart\(data, option64, msgh_bits_and_send_size,/return mach_msg2_restart(data, option64 | MACH64_SEND_ANY, msgh_bits_and_send_size,/' || applied= ;;
 	e-missing | e-sdk) expect='\(e\)'
 		# the assembly files then find <architecture/...> in the SDK of the machine; a new build, as ninja does not
 		# look for headers that did not exist before

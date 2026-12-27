@@ -8,7 +8,8 @@ if (CMAKE_VERSION VERSION_LESS 3.19)
 	message(FATAL_ERROR "DARLING_HOST_XNU needs CMake 3.19 or newer")
 endif()
 
-set(CMAKE_OSX_DEPLOYMENT_TARGET 11.0 CACHE STRING "The version of macOS we're simulating")
+# 13.0 has mach_msg2_trap, the only way libsystem_kernel sends
+set(CMAKE_OSX_DEPLOYMENT_TARGET 13.0 CACHE STRING "The version of macOS we're simulating")
 # The Mach-O rules are those of the Linux build: CMake's Apple rules would add -arch and the Xcode SDK by themselves
 set(CMAKE_SYSTEM_NAME Linux)
 project(darling C ASM)

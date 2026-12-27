@@ -13,7 +13,7 @@ else
 	build=$(mktemp -d) && build=$(cd "$build" && pwd -P) || exit 1
 	trap 'rm -rf "$build"' EXIT
 fi
-pinned=11.0
+pinned=13.0
 libdir=src/external/xnu/darling/src/libsystem_kernel
 failed=0
 skipped=
@@ -71,8 +71,17 @@ check_slice() {
 
 	# (b)
 	nm -arch $arch -uj "$lib" | LC_ALL=C sort > "$t/undefined"
-	printf '%s\n' _calloc _mach_msg_overwrite_aux_trap_impl | diff - "$t/undefined" > "$t/undefined.diff"
+	printf '%s\n' _calloc | diff - "$t/undefined" > "$t/undefined.diff"
 	result "(b) $label: undefined symbols" "$t/undefined.diff"
+	# a current XNU kills a send through the legacy traps in native programs: no object imports one, and mach_msg's
+	# imports the new one
+	{
+		find "$2/$libdir" -name '*.o' -exec nm -arch $arch -Au {} + > "$t/imports" &&
+			nm -arch $arch -Au "$static" >> "$t/imports" || echo "nm failed"
+		grep -E ' _mach_msg(_overwrite)?_trap$' "$t/imports"
+		grep -q '/mach_msg\.c\.o: _mach_msg2_trap$' "$t/imports" || echo "mach_msg.c.o does not import _mach_msg2_trap"
+	} > "$t/traps"
+	result "(b) $label: no object sends through a legacy trap" "$t/traps"
 
 	# (c)
 	nm -arch $arch -gUj "$lib" | LC_ALL=C sort > "$t/exports"
@@ -112,6 +121,21 @@ check_slice() {
 	echo "$pinned" | diff - "$t/minos" > "$t/minos.diff"
 	result "(g) $label: minimum macOS version $pinned" "$t/minos.diff"
 
+}
+
+# (i) the send path: check_messages ARCH LIBRARY LABEL LOG, with the program built for ARCH
+# The hardened runtime makes a send through a legacy trap fatal on x86_64 too; the entitlements keep the insertion of
+# the library allowed.
+check_messages() {
+	t=$build/$1/test
+	( DYLD_INSERT_LIBRARIES="$2" "$t/msg-smoke" "$2"; exit $? ) > "$t/$4" 2>&1
+	status=$?
+	if [ $status = 0 ]; then
+		pass "(i) $3: mach_msg cases"
+	else
+		fail "(i) $3: mach_msg cases (exit $status)"
+		show "$t/$4"
+	fi
 }
 
 # (e) of a build: check_headers DIRECTORY LABEL
@@ -214,6 +238,24 @@ for arch in arm64 x86_64; do
 		fi
 	done
 
+	cat > "$t/entitlements.plist" <<'END'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>com.apple.security.cs.allow-dyld-environment-variables</key><true/>
+<key>com.apple.security.cs.disable-library-validation</key><true/>
+</dict></plist>
+END
+	# signing a file again in place can get it killed (137)
+	rm -f "$t/msg-smoke"
+	if $cc -O0 "$here/msg-smoke.c" -o "$t/msg-smoke" > "$t/messages.log" 2>&1 &&
+			codesign -f -s - -o runtime --entitlements "$t/entitlements.plist" "$t/msg-smoke" >> "$t/messages.log" 2>&1; then
+		check_messages $arch "$lib" $arch messages.log
+	else
+		fail "(i) $arch: build of the message program"
+		head -10 "$t/messages.log" | sed 's/^/    /'
+	fi
+
 	if [ $arch = arm64 ]; then
 		# _os_cpu_number() has no caller in this library yet: compare it with the system's answer, on as many threads as
 		# there are CPUs, so that they spread and a constant answer cannot agree with it
@@ -273,6 +315,11 @@ if build_for 'x86_64;arm64' "$out"; then
 	done
 	for arch in arm64 x86_64; do
 		check_slice $arch "$out" "both, $arch slice"
+		case " $skipped " in
+		*" $arch "*) ;;
+		*) [ ! -x "$build/$arch/test/msg-smoke" ] ||
+			check_messages $arch "$out/$libdir/libsystem_kernel_firstpass.dylib" "both, $arch slice" messages-both.log ;;
+		esac
 	done
 	check_headers "$out" both
 else

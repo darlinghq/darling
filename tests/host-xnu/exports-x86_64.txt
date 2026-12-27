@@ -619,6 +619,7 @@ _mach_memory_object_memory_entry
 _mach_memory_object_memory_entry_64
 _mach_msg
 _mach_msg2_internal
+_mach_msg2_trap
 _mach_msg_destroy
 _mach_msg_overwrite
 _mach_msg_overwrite_trap

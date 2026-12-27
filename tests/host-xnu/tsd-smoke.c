@@ -25,9 +25,6 @@
 
 #define UNSET (1UL << 55)
 
-/* what the library has no definition of yet: the program that loads the firstpass library supplies it */
-int mach_msg_overwrite_aux_trap_impl(void) { abort(); }
-
 static void not_canceled(int error) { (void)error; }
 
 #ifdef OWN_OFFSET
