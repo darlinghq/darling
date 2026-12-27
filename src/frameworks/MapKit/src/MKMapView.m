@@ -1105,6 +1105,147 @@ static void DarlingCheckRegion(MKCoordinateRegion region)
         [delegate mapView:self didDeselectAnnotationView:view];
 }
 
+// MARK: Overlays
+
+- (NSMutableArray *)_darlingOverlaysInLevel:(MKOverlayLevel)level
+{
+    return level == MKOverlayLevelAboveLabels ? _state->_labelOverlays : _state->_roadOverlays;
+}
+
+- (NSArray *)overlays
+{
+    return [_state->_roadOverlays arrayByAddingObjectsFromArray:_state->_labelOverlays];
+}
+
+- (NSArray *)overlaysInLevel:(MKOverlayLevel)level
+{
+    return [[[self _darlingOverlaysInLevel:level] copy] autorelease];
+}
+
+- (MKOverlayRenderer *)rendererForOverlay:(id<MKOverlay>)overlay
+{
+    return overlay != nil ? [_state->_renderers objectForKey:overlay] : nil;
+}
+
+- (NSMutableArray *)_darlingLevelOfOverlay:(id<MKOverlay>)overlay
+{
+    if ([_state->_roadOverlays indexOfObjectIdenticalTo:overlay] != NSNotFound)
+        return _state->_roadOverlays;
+    return [_state->_labelOverlays indexOfObjectIdenticalTo:overlay] != NSNotFound ? _state->_labelOverlays : nil;
+}
+
+// An overlay that the map has already moves to the new place. GUESS: an index past the end is the end.
+- (void)_darlingInsertOverlay:(id<MKOverlay>)overlay inLevel:(NSMutableArray *)level atIndex:(NSUInteger)index
+{
+    if (overlay == nil)
+        return;
+    NSMutableArray *old = [self _darlingLevelOfOverlay:overlay];
+    [(id)overlay retain];
+    if (old != nil)
+    {
+        NSUInteger oldIndex = [old indexOfObjectIdenticalTo:overlay];
+        [old removeObjectAtIndex:oldIndex];
+        if (old == level && oldIndex < index && index != NSNotFound)
+            index--;
+    }
+    [level insertObject:overlay atIndex:MIN(index, [level count])];
+    [(id)overlay release];
+    [self _darlingRedraw];
+    if (old != nil)
+        return;
+    id<MKMapViewDelegate> delegate = self.delegate;
+    MKOverlayRenderer *renderer = [delegate respondsToSelector:@selector(mapView:rendererForOverlay:)] ? [delegate mapView:self rendererForOverlay:overlay] : nil;
+    if (renderer == nil || [self _darlingLevelOfOverlay:overlay] == nil)
+        return;
+    [_state->_renderers setObject:renderer forKey:overlay];
+    if ([delegate respondsToSelector:@selector(mapView:didAddOverlayRenderers:)])
+        [delegate mapView:self didAddOverlayRenderers:@[renderer]];
+}
+
+- (void)addOverlay:(id<MKOverlay>)overlay
+{
+    [self addOverlay:overlay level:MKOverlayLevelAboveRoads];
+}
+
+- (void)addOverlay:(id<MKOverlay>)overlay level:(MKOverlayLevel)level
+{
+    [self _darlingInsertOverlay:overlay inLevel:[self _darlingOverlaysInLevel:level] atIndex:NSNotFound];
+}
+
+- (void)addOverlays:(NSArray *)overlays
+{
+    [self addOverlays:overlays level:MKOverlayLevelAboveRoads];
+}
+
+- (void)addOverlays:(NSArray *)overlays level:(MKOverlayLevel)level
+{
+    for (id<MKOverlay> overlay in [[overlays copy] autorelease])
+        [self addOverlay:overlay level:level];
+}
+
+// The index counts the overlays of both levels.
+- (void)insertOverlay:(id<MKOverlay>)overlay atIndex:(NSUInteger)index
+{
+    NSUInteger roads = [_state->_roadOverlays count];
+    if (index <= roads)
+        [self _darlingInsertOverlay:overlay inLevel:_state->_roadOverlays atIndex:index];
+    else
+        [self _darlingInsertOverlay:overlay inLevel:_state->_labelOverlays atIndex:index - roads];
+}
+
+- (void)insertOverlay:(id<MKOverlay>)overlay atIndex:(NSUInteger)index level:(MKOverlayLevel)level
+{
+    [self _darlingInsertOverlay:overlay inLevel:[self _darlingOverlaysInLevel:level] atIndex:index];
+}
+
+// GUESS: without the other overlay, the new one is added at the end of the lower level.
+- (void)insertOverlay:(id<MKOverlay>)overlay aboveOverlay:(id<MKOverlay>)sibling
+{
+    NSMutableArray *level = [self _darlingLevelOfOverlay:sibling];
+    [self _darlingInsertOverlay:overlay inLevel:level ?: _state->_roadOverlays atIndex:level != nil ? [level indexOfObjectIdenticalTo:sibling] + 1 : NSNotFound];
+}
+
+- (void)insertOverlay:(id<MKOverlay>)overlay belowOverlay:(id<MKOverlay>)sibling
+{
+    NSMutableArray *level = [self _darlingLevelOfOverlay:sibling];
+    [self _darlingInsertOverlay:overlay inLevel:level ?: _state->_roadOverlays atIndex:level != nil ? [level indexOfObjectIdenticalTo:sibling] : NSNotFound];
+}
+
+// Each overlay takes the other one's level too.
+- (void)exchangeOverlay:(id<MKOverlay>)overlay1 withOverlay:(id<MKOverlay>)overlay2
+{
+    NSMutableArray *level1 = [self _darlingLevelOfOverlay:overlay1], *level2 = [self _darlingLevelOfOverlay:overlay2];
+    if (level1 == nil || level2 == nil)
+        return;
+    NSUInteger index1 = [level1 indexOfObjectIdenticalTo:overlay1], index2 = [level2 indexOfObjectIdenticalTo:overlay2];
+    [[(id)overlay1 retain] autorelease];
+    [level1 replaceObjectAtIndex:index1 withObject:overlay2];
+    [level2 replaceObjectAtIndex:index2 withObject:overlay1];
+    [self _darlingRedraw];
+}
+
+- (void)exchangeOverlayAtIndex:(NSUInteger)index1 withOverlayAtIndex:(NSUInteger)index2
+{
+    NSArray *overlays = self.overlays;
+    [self exchangeOverlay:[overlays objectAtIndex:index1] withOverlay:[overlays objectAtIndex:index2]];
+}
+
+- (void)removeOverlay:(id<MKOverlay>)overlay
+{
+    NSMutableArray *level = [self _darlingLevelOfOverlay:overlay];
+    if (level == nil)
+        return;
+    [_state->_renderers removeObjectForKey:overlay];
+    [level removeObjectIdenticalTo:overlay];
+    [self _darlingRedraw];
+}
+
+- (void)removeOverlays:(NSArray *)overlays
+{
+    for (id<MKOverlay> overlay in [[overlays copy] autorelease])
+        [self removeOverlay:overlay];
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
