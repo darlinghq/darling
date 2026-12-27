@@ -2137,6 +2137,35 @@ bool AVPEMediaReadPacket(AVPEMedia *media, AVPEPacket *out)
 	return found;
 }
 
+bool AVPEMediaEndedEarly(const AVPEMedia *media)
+{
+	if (media->io->error < 0)
+		return true;
+	for (unsigned i = 0; i < media->format->nb_streams; i++) {
+		AVStream *stream = media->format->streams[i];
+		for (int j = 0; j < avformat_index_get_entries_count(stream); j++) {
+			const AVIndexEntry *entry = avformat_index_get_entry(stream, j);
+			if (entry->pos + entry->size > media->fileSize)
+				return true;
+		}
+	}
+	return false;
+}
+
+bool AVPEMediaHasHiddenContent(const AVPEMedia *media)
+{
+	unsigned shown = media->trackCount;
+	for (unsigned i = 0; i < media->format->nb_streams; i++) {
+		const AVStream *stream = media->format->streams[i];
+		const AVCodecParameters *par = stream->codecpar;
+		if (stream->disposition & AV_DISPOSITION_ATTACHED_PIC)
+			shown++;
+		if (av_packet_side_data_get(par->coded_side_data, par->nb_coded_side_data, AV_PKT_DATA_DISPLAYMATRIX) != NULL)
+			return true;
+	}
+	return shown != media->format->nb_streams;
+}
+
 bool AVPEMediaSeek(AVPEMedia *media, int trackIndex, int64_t timeUs)
 {
 	if (trackIndex < 0 || trackIndex >= media->trackCount)
