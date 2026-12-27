@@ -1,0 +1,182 @@
+### plain
+@file CMakeLists.txt
+set(x_sources a.c b.c)
+add_library(x SHARED ${x_sources})
+@expect a.c b.c
+### add_prefixed_macro
+@file CMakeLists.txt
+macro(add_more v)
+ list(APPEND ${v} b.c)
+endmacro()
+set(x_sources a.c)
+add_more(x_sources)
+add_library(x SHARED ${x_sources})
+@expect a.c b.c
+### target_prefixed_function
+@file CMakeLists.txt
+function(target_more v)
+ set(${v} ${${v}} b.c PARENT_SCOPE)
+endfunction()
+set(x_sources a.c)
+target_more(x_sources)
+add_library(x SHARED ${x_sources})
+@expect a.c b.c
+### add_subdirectory_parent_scope
+@file CMakeLists.txt
+set(x_sources a.c)
+add_subdirectory(sub)
+add_library(x SHARED ${x_sources})
+@file sub/CMakeLists.txt
+set(x_sources ${x_sources} b.c PARENT_SCOPE)
+@expect a.c b.c
+### add_subdirectory_adds_sources
+@file CMakeLists.txt
+add_library(x SHARED a.c)
+add_subdirectory(sub)
+@file sub/CMakeLists.txt
+target_sources(x PRIVATE b.c)
+@cfg target = x
+@expect a.c sub/b.c
+### add_subdirectory_own_scope
+@file CMakeLists.txt
+set(v a.c)
+add_subdirectory(sub)
+add_library(x SHARED ${v} ${CMAKE_CURRENT_SOURCE_DIR}/c.c)
+@file sub/CMakeLists.txt
+set(v b.c)
+@expect a.c c.c
+### add_subdirectory_sees_its_own_dir
+@file CMakeLists.txt
+add_subdirectory(sub)
+@file sub/CMakeLists.txt
+add_library(x SHARED ${CMAKE_CURRENT_SOURCE_DIR}/b.c)
+@expect sub/b.c
+### return_mid_file
+@file CMakeLists.txt
+set(x_sources a.c)
+add_library(x SHARED ${x_sources})
+return()
+set(x_sources ${x_sources} b.c)
+add_library(x SHARED ${x_sources})
+@expect a.c
+### return_in_if
+@file CMakeLists.txt
+add_library(x SHARED a.c)
+if(NOT DEFINED NEVER)
+ return()
+endif()
+target_sources(x PRIVATE b.c)
+@cfg off = NEVER : not defined in this build
+@expect a.c
+### return_in_if_unlisted
+@file CMakeLists.txt
+add_library(x SHARED a.c)
+if(NOT DEFINED NEVER)
+ return()
+endif()
+target_sources(x PRIVATE b.c)
+@fail a condition names a variable nothing sets
+### bracket_comment_in_args
+@file CMakeLists.txt
+set(x_sources a.c #[[ note ]] b.c
+ c.c)
+add_library(x SHARED ${x_sources})
+@expect a.c b.c c.c
+### midlist_FORCE
+@file CMakeLists.txt
+set(x_sources a.c FORCE b.c)
+add_library(x SHARED ${x_sources})
+@expect a.c FORCE b.c
+### midlist_PARENT_SCOPE
+@file CMakeLists.txt
+set(x_sources a.c PARENT_SCOPE b.c)
+add_library(x SHARED ${x_sources})
+@expect a.c PARENT_SCOPE b.c
+### midlist_CACHE
+@file CMakeLists.txt
+set(x_sources a.c CACHE b.c)
+add_library(x SHARED ${x_sources})
+@fail CACHE mode
+### string_REPLACE_out
+@file CMakeLists.txt
+set(x_sources a.c b.c)
+string(REPLACE ".c" ".m" x_sources "${x_sources}")
+add_library(x SHARED ${x_sources})
+@expect a.m b.m
+### string_CONCAT_out
+@file CMakeLists.txt
+set(x_sources a.c)
+string(CONCAT x_sources a.c ";b.c")
+add_library(x SHARED ${x_sources})
+@expect a.c b.c
+### string_REGEX_REPLACE_out
+@file CMakeLists.txt
+set(x_sources a.c b.c)
+string(REGEX REPLACE "b\\.c" "" x_sources "${x_sources}")
+add_library(x SHARED ${x_sources})
+@expect a.c
+### string_JOIN_out
+@file CMakeLists.txt
+set(x_sources a.c)
+string(JOIN ";" x_sources a.c b.c)
+add_library(x SHARED ${x_sources})
+@expect a.c b.c
+### string_APPEND_quoted_name
+@file CMakeLists.txt
+set(x_sources a.c)
+string(APPEND "x_sources" ";b.c")
+add_library(x SHARED ${x_sources})
+@expect a.c b.c
+### project_with_version_is_not_computed
+@file CMakeLists.txt
+set(p_VERSION 1)
+project(p VERSION 2 LANGUAGES NONE)
+add_library(x SHARED v${p_VERSION}.c)
+@fail sets variables
+### module_not_listed
+@file CMakeLists.txt
+include(AddMore)
+add_library(x SHARED a.c)
+@file mods/AddMore.cmake
+list(APPEND x_sources b.c)
+@fail include could not find requested file
+### escaped_space
+@file CMakeLists.txt
+set(x_sources a\ b.c)
+add_library(x SHARED ${x_sources})
+@expect a b.c;
+### hash_in_word_starts_a_comment
+@file CMakeLists.txt
+set(x_sources a.c#b.c
+ c.c)
+add_library(x SHARED ${x_sources})
+@expect a.c c.c
+### quoted_continuation
+@file CMakeLists.txt
+set(x_sources "a.c\
+")
+add_library(x SHARED ${x_sources})
+@expect a.c
+### case_insensitive_commands
+@file CMakeLists.txt
+SET(x_sources a.c)
+LIST(APPEND x_sources b.c)
+Add_Library(x SHARED ${x_sources})
+@expect a.c b.c
+### foreach_range
+@file CMakeLists.txt
+set(x_sources a.c)
+foreach(i RANGE 1)
+ set(x_sources ${x_sources} b.c)
+endforeach()
+add_library(x SHARED ${x_sources})
+@expect a.c b.c
+### duplicates_keep_first
+@file CMakeLists.txt
+add_library(x SHARED a.c b.c a.c c.c b.c)
+@expect a.c b.c c.c
+### semicolon_quoted
+@file CMakeLists.txt
+set(x_sources "a.c;b.c")
+add_library(x SHARED ${x_sources})
+@expect a.c b.c
