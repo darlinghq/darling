@@ -18,6 +18,8 @@
 */
 
 #include <Foundation/Foundation.h>
+#import <CoreMedia/CoreMedia.h>
+#import <AVFoundation/AVMediaFormat.h>
 
 extern NSString *const AVAssetExportPresetHighestQuality;
 extern NSString *const AVAssetExportPresetMediumQuality;
@@ -51,6 +53,54 @@ extern NSString * const AVAssetExportPresetMVHEVC4320x4320 API_AVAILABLE(macos(2
 extern NSString * const AVAssetExportPresetMVHEVC7680x7680 API_AVAILABLE(macos(26.0));
 extern NSString * const AVAssetExportPresetMVHEVC960x960 API_AVAILABLE(macos(14.0));
 
-@interface AVAssetExportSession : NSObject
+@class AVAsset, AVAudioMix, AVMetadataItem, AVVideoComposition;
+
+typedef NS_ENUM(NSInteger, AVAssetExportSessionStatus) {
+	AVAssetExportSessionStatusUnknown = 0,
+	AVAssetExportSessionStatusWaiting = 1,
+	AVAssetExportSessionStatusExporting = 2,
+	AVAssetExportSessionStatusCompleted = 3,
+	AVAssetExportSessionStatusFailed = 4,
+	AVAssetExportSessionStatusCancelled = 5,
+};
+
+@class AVAssetExportSessionInternal;
+
+NS_ASSUME_NONNULL_BEGIN
+
+// Exports with AVAssetExportPresetPassthrough: the compressed samples of a file asset (H.264, HEVC, AAC) go into an MP4 or
+// QuickTime movie file as they are. The metadata of the source is not copied, and a source with other tracks or a rotated
+// video track is refused. The presets that encode are not implemented, so no session can be created with them.
+@interface AVAssetExportSession : NSObject {
+@private
+	AVAssetExportSessionInternal *_exportSession;
+}
+
++ (NSArray<NSString *> *)allExportPresets;
++ (NSArray<NSString *> *)exportPresetsCompatibleWithAsset:(AVAsset *)asset;
++ (nullable instancetype)exportSessionWithAsset:(AVAsset *)asset presetName:(NSString *)presetName;
+- (nullable instancetype)initWithAsset:(AVAsset *)asset presetName:(NSString *)presetName;
+
+@property (nonatomic, readonly) NSString *presetName;
+@property (nonatomic, retain, readonly) AVAsset *asset;
+@property (nonatomic, readonly) NSArray<AVFileType> *supportedFileTypes;
+@property (nonatomic, copy, nullable) AVFileType outputFileType;
+@property (nonatomic, copy, nullable) NSURL *outputURL;
+@property (nonatomic) BOOL shouldOptimizeForNetworkUse;
+@property (nonatomic, readonly) AVAssetExportSessionStatus status;
+@property (nonatomic, readonly, nullable) NSError *error;
+@property (nonatomic, readonly) float progress;
+
+// An export fails when one of these asks for anything but the whole asset as it is.
+@property (nonatomic) CMTimeRange timeRange;
+@property (nonatomic) long long fileLengthLimit;
+@property (nonatomic, copy, nullable) NSArray<AVMetadataItem *> *metadata;
+@property (nonatomic, copy, nullable) AVAudioMix *audioMix;
+@property (nonatomic, copy, nullable) AVVideoComposition *videoComposition;
+
+- (void)exportAsynchronouslyWithCompletionHandler:(void (^)(void))handler;
+- (void)cancelExport;
 
 @end
+
+NS_ASSUME_NONNULL_END

@@ -17,7 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <MapKit/MKAnnotationView.h>
+#import "MKAnnotationViewSize.h"
 #import <darling-stub-forwarding.h>
 
 @implementation MKAnnotationView
@@ -56,13 +56,13 @@
 }
 
 // GUESS: removing the image leaves the frame as it is.
-- (void)setImage:(NSImage *)image
+- (void)setImage:(MKPlatformImage *)image
 {
     [image retain];
     [_image release];
     _image = image;
     if (image != nil) {
-        [self setFrameSize:[image size]];
+        MKSetAnnotationViewSize(self, NSSizeToCGSize([image size]));
     }
 }
 

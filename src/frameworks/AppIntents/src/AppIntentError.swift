@@ -20,11 +20,16 @@ import Foundation
 
 /// An error that an intent throws to tell the system what is wrong.
 // The initializers of macOS 27 are not here.
-// GUESS: the texts, and that two errors are equal when they are of the same kind, whatever dialog they carry.
+// GUESS: the texts, and that two errors are equal when they are of the same kind, whatever dialog they carry. Measured:
+// restartPerform is not equal to the error of needsValueError() (macOS 26.7.3, Swift 6.3.3,
+// https://github.com/cristim/darling/actions/runs/52049124150). That needsDisambiguationError has a kind of its own is a
+// GUESS by analogy.
 @available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
 public struct AppIntentError: Error, Equatable, Sendable {
     enum Kind: String, Sendable {
         case restartPerform = "The action has to run again."
+        case needsValue = "A value is needed."
+        case needsDisambiguation = "One of several values has to be chosen."
         case bluetooth = "Bluetooth may not be used."
         case contacts = "The contacts may not be read."
         case localNetwork = "The local network may not be used."
