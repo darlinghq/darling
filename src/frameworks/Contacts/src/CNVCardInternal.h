@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2019 Lubos Dolezel
+ Copyright (C) 2017 Lubos Dolezel
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -17,8 +17,12 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+// Not installed. The text of vCards.
+#import <Contacts/CNContact.h>
 
-@protocol NSSharingServicePickerTouchBarItemDelegate
+__attribute__((visibility("hidden"))) NSString *CNVCardStringFromContact(CNContact *contact);
+__attribute__((visibility("hidden"))) NSArray *CNContactsFromVCardString(NSString *string);
 
-@end
+// Service -> URL scheme of an IMPP line, and service -> older property for the services that have one.
+__attribute__((visibility("hidden"))) NSDictionary *CNVCardMessageSchemes(void);
+__attribute__((visibility("hidden"))) NSDictionary *CNVCardMessageProperties(void);

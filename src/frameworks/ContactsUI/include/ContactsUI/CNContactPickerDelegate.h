@@ -17,8 +17,21 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
 
-@protocol NSSharingServicePickerDelegate
+@class CNContact, CNContactPicker, CNContactProperty;
+
+NS_ASSUME_NONNULL_BEGIN
+
+API_AVAILABLE(macos(10.11))
+@protocol CNContactPickerDelegate <NSObject>
+@optional
+
+- (void)contactPicker:(CNContactPicker *)picker didSelectContact:(CNContact *)contact;
+- (void)contactPicker:(CNContactPicker *)picker didSelectContactProperty:(CNContactProperty *)contactProperty;
+- (void)contactPickerWillClose:(CNContactPicker *)picker;
+- (void)contactPickerDidClose:(CNContactPicker *)picker;
 
 @end
+
+NS_ASSUME_NONNULL_END

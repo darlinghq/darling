@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2019 Lubos Dolezel
+ Copyright (C) 2017 Lubos Dolezel
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -17,8 +17,15 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef CONTACTS_CNFETCHREQUEST_H
+#define CONTACTS_CNFETCHREQUEST_H
 
-@protocol NSDraggingDestination
+#import <Foundation/Foundation.h>
+
+// The common superclass of the requests that fetch something.
+API_AVAILABLE(macos(10.11))
+@interface CNFetchRequest : NSObject
 
 @end
+
+#endif
