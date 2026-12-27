@@ -173,6 +173,11 @@ void _LSOpenURLsWithCompletionHandler(CFArrayRef urls, CFURLRef applicationURL,
 OSStatus _LSOpenFromURLSpecWithParameters(const LSLaunchURLSpec *spec, CFArrayRef argv,
     CFDictionaryRef environment, CFURLRef *outLaunchedURL, pid_t *outApplicationPID);
 
+// The same with the Apple event that a launched application gets as its first event, before those for the URLs. An
+// application that runs already gets it as well, in place of the reopen event if there are no URLs.
+OSStatus _LSOpenFromURLSpecWithInitialEvent(const LSLaunchURLSpec *spec, CFArrayRef argv, CFDictionaryRef environment,
+    const AppleEvent *initialEvent, CFURLRef *outLaunchedURL, pid_t *outApplicationPID);
+
 // Shows a file or folder in the host desktop's file manager (the folder containing it with the item selected when
 // reveal is set, otherwise the item opened). No file manager lives in the prefix, so this reaches the host through the
 // desktop portal; kLSApplicationNotFoundErr when it cannot.

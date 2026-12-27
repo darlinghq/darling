@@ -63,7 +63,8 @@
 // Queue an Apple event for a process that was just started and has not checked in yet (or deliver
 // it at once to one that did). When the process checks in, launchservicesd delivers its first event:
 // the queued events in order, preceded by an open-application event unless the first queued event
-// opens or prints documents. A process that checks in with nothing queued gets open-application
+// is itself one that a launch can begin with: it opens or prints documents, opens a URL, or opens
+// or reopens the application. A process that checks in with nothing queued gets open-application
 // (after a short grace period in which a launch may still queue its events).
 // Request: "pid" (int64), "event" (data, a flattened Apple event), "event_id" (int64, the event's
 // AEEventID, so that the event need not be parsed). Reply: "err".
