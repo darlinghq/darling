@@ -4,6 +4,7 @@ set(DARLING_LIB_64BIT_ONLY TRUE)
 
 set(AppSupportUI_sources
 	src/NUIContainerBoxView.m
+	src/NUIContainerGridView.m
 	src/NUIContainerStackView.m
 	src/NUIContainerView.m
 )
