@@ -85,8 +85,7 @@ foreach (entry IN ITEMS
 		"configd_keylist_network_set|configd/darling/tests/sc-keylist-and-network-set.c|CoreFoundation,SystemConfiguration"
 		"foundation_nserror_properties|foundation/test/nserror-properties/NSErrorProperties.m|"
 		"posix_spawn_exception_ports|xnu/darling/tests/posix-spawn-exception-ports.c|"
-		"ifreq_path_properties|xnu/darling/tests/ifreq-path-properties.c|"
-		"madvise_reclaim|xnu/tests/madvise_reclaim.c|")
+		"ifreq_path_properties|xnu/darling/tests/ifreq-path-properties.c|")
 	string(REPLACE "|" ";" entry "${entry}")
 	list(GET entry 0 name)
 	list(GET entry 1 source)
@@ -101,6 +100,21 @@ foreach (entry IN ITEMS
 		target_link_libraries(${target} system objc Foundation ${frameworks})
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
+	endforeach()
+endforeach()
+
+# madvise() of libsystem_kernel, and of mldr for ARM64 programs
+darling_guest_test(madvise_contents ARCHS x86_64 i386 arm64)
+foreach (name IN ITEMS reclaim rounding)
+	foreach (arch IN ITEMS x86_64 i386 arm64)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target madvise_${name}_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_SOURCE_DIR}/src/external/xnu/tests/madvise_${name}.c")
+		target_link_libraries(${target} system)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
 endforeach()
 
@@ -1894,22 +1908,30 @@ darling_guest_test(iohid_service_ancestry DISPLAY LIBRARIES Carbon IOKit CoreFou
 if ("i386" IN_LIST DARLING_ARCHS)
 	darling_guest_test(drawsprocket_context DISPLAY ARCHS i386 LIBRARIES DrawSprocket Carbon)
 endif()
-darling_guest_test(mach_msg_ool_rpc_signal)
-darling_guest_test(mach_msg_receive_signal)
-darling_guest_test(mach_msg_unreadable_send)
+darling_guest_test(mach_msg_ool_rpc_signal ARCHS x86_64 i386 arm64)
+darling_guest_test(mach_msg_receive_signal ARCHS x86_64 i386 arm64)
+darling_guest_test(mach_msg_unreadable_send ARCHS x86_64 i386 arm64)
 foreach (name IN ITEMS differential gaps receive_stall semantics sets stopped_receiver)
-	darling_guest_test(mach_sq_${name})
+	darling_guest_test(mach_sq_${name} ARCHS x86_64 i386 arm64)
 endforeach()
 # these look at the shared region themselves
 foreach (name IN ITEMS races set_races)
-	darling_guest_test(mach_sq_${name})
-	foreach (arch IN ITEMS x86_64 i386)
+	darling_guest_test(mach_sq_${name} ARCHS x86_64 i386 arm64)
+	foreach (arch IN ITEMS x86_64 i386 arm64)
 		if (TARGET mach_sq_${name}_${arch})
 			target_include_directories(mach_sq_${name}_${arch} PRIVATE
 				${CMAKE_SOURCE_DIR}/src/external/darlingserver/include)
 		endif()
 	endforeach()
 endforeach()
+
+# mldr: loads and stores of ARM64 programs that fault, and are made again after the signal handler returns
+if ("arm64" IN_LIST DARLING_ARCHS)
+	add_darling_executable(dynarmic_fault_access_arm64 ARCHS arm64 SOURCES "${CMAKE_SOURCE_DIR}/tests/mldr/dynarmic-fault-access-guest.c")
+	add_test(NAME dynarmic_fault_access_arm64 COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:dynarmic_fault_access_arm64>)
+	set_tests_properties(dynarmic_fault_access_arm64 PROPERTIES TIMEOUT 240)
+endif()
+
 if ("i386" IN_LIST DARLING_ARCHS)
 	darling_guest_test(sound_manager_info ARCHS i386 LIBRARIES Carbon CoreFoundation)
 endif()
