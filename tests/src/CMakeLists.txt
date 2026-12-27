@@ -90,9 +90,10 @@ endif()
 
 # UIFoundation: NSLayoutManager lays out bidirectional text in display order
 darling_guest_test(uifoundation_bidi_layout DISPLAY LIBRARIES AppKit)
-darling_guest_test(uifoundation_writing_direction LIBRARIES AppKit)
 # UIFoundation: the flow layout keeps three private options that lay out nothing
 darling_guest_test(uifoundation_flow_layout_options DISPLAY LIBRARIES AppKit)
+darling_guest_test(uifoundation_paragraph_style_coding LIBRARIES AppKit)
+darling_guest_test(uifoundation_writing_direction DISPLAY LIBRARIES AppKit)
 
 # HIToolbox: the colors and metrics of Carbon menus as HITheme draws and reports them
 darling_guest_test(carbon_menu_look LIBRARIES Carbon)
@@ -486,6 +487,24 @@ foreach (entry IN ITEMS
 		"xnu_utimensat_times|xnu/darling/tests/utimensat-times.c||"
 		"metalkit_view_layer|metal/test/guest/metalkit_view_layer.m|AppKit,MetalKit,QuartzCore|X86_64"
 		"metalkit_view_pause|metal/test/guest/metalkit_view_pause.m|AppKit,MetalKit|X86_64"
+		"appkit_characters_by_applying_modifiers|cocotron/tests/appkit-characters-by-applying-modifiers.m|Foundation,AppKit,Carbon|DISPLAY"
+		"appkit_collection_view_drop_options|cocotron/tests/appkit-collection-view-drop-options.m|Foundation,AppKit|DISPLAY"
+		"appkit_color_archive_format|cocotron/tests/appkit-color-archive-format.m|Foundation,AppKit|DISPLAY"
+		"appkit_draw_trailing_spacing|cocotron/tests/appkit-draw-trailing-spacing.m|AppKit|DISPLAY"
+		"appkit_fix_font_sequences|cocotron/tests/appkit-fix-font-sequences.m|Cocoa|DISPLAY"
+		"coretext_emoji_sequences|cocotron/tests/coretext-emoji-sequences.m|Foundation,CoreGraphics,CoreText|"
+		"appkit_popup_cell_perform_click|cocotron/tests/appkit-popup-cell-perform-click.m|AppKit|DISPLAY"
+		"appkit_post_event_to_process|cocotron/tests/appkit-post-event-to-process.m|Foundation,AppKit,ApplicationServices|DISPLAY"
+		"coregraphics_post_event_ended_process|cocotron/tests/coregraphics-post-event-ended-process.c|ApplicationServices|DISPLAY"
+		"appkit_responder_accessibility_actions|cocotron/tests/appkit-responder-accessibility-actions.m|AppKit|DISPLAY"
+		"appkit_accessibility_entry_points|cocotron/tests/appkit-accessibility-entry-points.m|AppKit|DISPLAY"
+		"appkit_window_sharing_type|cocotron/tests/appkit-window-sharing-type.m|Foundation,AppKit,CoreGraphics,CoreFoundation|DISPLAY"
+		"corefoundation_percent_escapes_at_end|corefoundation/tests/percent-escapes-at-end.m|Foundation|"
+		"foundation_nsstring_number_value_bounds|foundation/tests/nsstring-number-value-bounds.m|Foundation|"
+		"foundation_nstask_launch_after_failure|foundation/tests/nstask-launch-after-failure.m|Foundation|"
+		"xnu_f_setnosigpipe_pipe|xnu/darling/tests/f-setnosigpipe-pipe.c||"
+		"libxpc_endpoint_connection_end|libxpc/test/endpoint-connection-end.c||"
+		"objc4_tagged_pointer_class|objc4/tests/tagged-pointer-class.m|Foundation|"
 		"xpc_string_wire|libxpc/test/string-wire.c||")
 	string(REPLACE "|" ";" entry "${entry};")
 	list(GET entry 0 name)
@@ -2093,6 +2112,31 @@ if (TARGET CallHistory AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# The names and functions of Navigation
+if (TARGET Navigation AND DARLING_ARCHS_64BIT)
+	darling_guest_test(navigation ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(navigation_${arch} Navigation)
+	endforeach()
+endif()
+
+# The names and functions of six small libraries of Maps
+if (TARGET CoreRoutine AND TARGET GeoAnalytics AND TARGET MapsSupport AND TARGET PeopleSuggester AND TARGET SAObjects
+		AND TARGET VirtualGarage AND DARLING_ARCHS_64BIT)
+	darling_guest_test(maps_small_libraries ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(maps_small_libraries_${arch} CoreRoutine GeoAnalytics MapsSupport PeopleSuggester SAObjects VirtualGarage)
+	endforeach()
+endif()
+
+# AMPDesktopUI, for Music and TV
+if (TARGET AMPDesktopUI AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_stub_ampdesktopui DISPLAY ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES AppKit QuartzCore CoreGraphics)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_ampdesktopui_${arch} AMPDesktopUI)
+	endforeach()
+endif()
+
 # The functions of PhotosFormats
 if (TARGET PhotosFormats AND DARLING_ARCHS_64BIT)
 	darling_guest_test(photosformats_functions ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES UniformTypeIdentifiers)
@@ -2960,6 +3004,7 @@ darling_guest_test(pdfkit_text LIBRARIES PDFKit CoreGraphics)
 darling_guest_test(pdfkit_selection LIBRARIES PDFKit CoreGraphics)
 darling_guest_test(pdfkit_find LIBRARIES PDFKit CoreGraphics)
 darling_guest_test(pdfkit_view_selection LIBRARIES PDFKit CoreGraphics AppKit)
+darling_guest_test(pdfkit_page_thumbnail LIBRARIES PDFKit AppKit)
 # Accounts: a request for accounts gets an answer
 darling_guest_test(accounts_store_completion ARCHS x86_64 i386 arm64 LIBRARIES Accounts)
 # Classes and constants that the tests look up with dlopen
@@ -2986,7 +3031,9 @@ foreach (entry IN ITEMS Accounts:accounts-extra-constants AuthKit:authkit-symbol
 	endforeach()
 endforeach()
 darling_guest_test(contactsui_launch_notification LIBRARIES ContactsUI)
+darling_guest_test(coreimage_filter_name_copy LIBRARIES CoreImage)
 darling_guest_test(coreimage_generators LIBRARIES CoreImage CoreGraphics)
+darling_guest_test(coreimage_gaussian_blur LIBRARIES CoreImage CoreGraphics)
 # these include headers of private frameworks
 foreach (name IN ITEMS ConfigurationProfiles:configurationprofiles_constants SkyLight:skylight_plugin_power
 		MobileAsset:mobileasset_constants CacheDelete:cachedelete_copy_purgeable_space CacheDelete:cachedelete_purge_space)
@@ -3236,6 +3283,17 @@ if (TARGET harfbuzz_darling)
 		add_test(NAME harfbuzz_shape_${arch} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:harfbuzz_shape_${arch}>
 			"/Volumes/SystemRoot${harfbuzz_data}" ${harfbuzz_cases})
 		set_tests_properties(harfbuzz_shape_${arch} PROPERTIES TIMEOUT 600)
+	endforeach()
+	# CTLine shapes with these fonts
+	foreach (arch IN ITEMS x86_64 i386 arm64)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS OR NOT TARGET CoreText_${arch})
+			continue()
+		endif()
+		add_darling_executable(coretext_line_shaping_${arch} ARCHS ${arch} SOURCES coretext_line_shaping.m)
+		target_link_libraries(coretext_line_shaping_${arch} system objc Foundation CoreFoundation CoreGraphics CoreText)
+		add_test(NAME coretext_line_shaping_${arch} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:coretext_line_shaping_${arch}>
+			"/Volumes/SystemRoot${harfbuzz_data}")
+		set_tests_properties(coretext_line_shaping_${arch} PROPERTIES TIMEOUT 120)
 	endforeach()
 	if (TARGET harfbuzz_darling_ppc)
 		darling_ppc_executable(harfbuzz_shape_ppc
@@ -3527,6 +3585,10 @@ endif()
 
 # UIFoundation: a layout manager is given the range of a text storage edit
 darling_guest_test(uifoundation_text_storage_edited_range DISPLAY ARCHS x86_64 i386 arm64 LIBRARIES AppKit)
+if (COMPONENT_gui_stubs)
+	darling_guest_test(apptrackingtransparency_denied ARCHS x86_64 i386 arm64 LIBRARIES Foundation AppTrackingTransparency)
+endif()
+darling_guest_test(uifoundation_line_separator_spacing DISPLAY ARCHS x86_64 i386 arm64 LIBRARIES AppKit)
 # libAccessibility: the settings that applications read and change
 darling_guest_test(libaccessibility_settings ARCHS x86_64 i386 arm64 LIBRARIES CoreFoundation)
 
@@ -3604,6 +3666,22 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftCoreMedia AND TARGET swiftCoreText AND
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
 endif()
+
+# CoreMedia H.264 parameter sets, VideoToolbox compression sizes
+darling_guest_test(coremedia_h264_parameter_sets LIBRARIES CoreMedia CoreFoundation)
+darling_guest_test(videotoolbox_compression_sizes LIBRARIES VideoToolbox CoreMedia CoreVideo CoreFoundation)
+
+# UIFoundation: the width of a wrapped line (the source is in tests/)
+foreach (arch IN ITEMS x86_64 i386)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+		continue()
+	endif()
+	set(target uifoundation_wrapped_line_width_${arch})
+	add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../uifoundation-wrapped-line-width.m)
+	target_link_libraries(${target} system objc Foundation AppKit)
+	add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+endforeach()
 
 # The Swift API of ContactsUICore
 if (TARGET swiftSwiftUI AND TARGET swiftAppIntents AND TARGET swiftContacts AND TARGET ContactsUICore AND "x86_64" IN_LIST DARLING_ARCHS)
