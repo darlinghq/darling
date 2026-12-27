@@ -29,6 +29,16 @@ NSString * const ACAccountDataclassNotes = @"com.apple.Dataclass.Notes";
 
 @implementation ACAccountStore
 
++ (ACAccountStore *)defaultStore
+{
+    static ACAccountStore *store;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        store = [ACAccountStore new];
+    });
+    return store;
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

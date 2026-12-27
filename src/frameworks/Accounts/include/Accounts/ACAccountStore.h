@@ -23,4 +23,6 @@ extern NSString * const ACAccountStoreDidChangeNotification;
 
 @interface ACAccountStore : NSObject
 
++ (ACAccountStore *)defaultStore;
+
 @end
