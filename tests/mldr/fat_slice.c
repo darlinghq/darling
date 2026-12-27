@@ -6,6 +6,7 @@
 // architectures, a table or slice that does not fit the file, empty slices,
 // slices inside the table, offsets that wrap).
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
 #include "fat_slice.h"
@@ -203,6 +204,126 @@ int main(void)
 		n = build(buf, 1, 0, 3, all_three, 3);
 		check(mldr_fat_select_chain(buf, n, 0x4000, nopref, 0, ARM64, arm64_fb, 2, &s) == MLDR_FAT_OK &&
 			s.cputype == ARM64 && s.offset == 0x3000, "native arm64 beats both fallbacks");
+	}
+
+	// the strict (macOS launcher) policy: first row of the cputype, every defect is an error
+	{
+		const uint64_t pg = 0x4000;
+		const struct arch good[] = { { X86, 3, 0x4000, 0x100 }, { ARM64, 0, 0x8000, 0x200 }, { ARM64, 1, 0xc000, 0x10 } };
+		for (int big = 0; big <= 1; big++)
+			for (int wide = 0; wide <= 1; wide++)
+			{
+				char name[96];
+				size_t n = build(buf, big, wide, 3, good, 3);
+				snprintf(name, sizeof name, "strict big=%d wide=%d: first row of the cputype", big, wide);
+				check(mldr_fat_find_strict(buf, n, 0x10000, ARM64, pg, &s) == MLDR_FAT_STRICT_OK &&
+						s.offset == 0x8000 && s.size == 0x200 && s.cputype == ARM64 && s.cpusubtype == 0, name);
+			}
+
+		size_t n = build(buf, 1, 0, 3, good, 3);
+		check(mldr_fat_find_strict(buf, n, 0x10000, PPC, pg, &s) == MLDR_FAT_STRICT_NO_MATCH, "strict: no row for the cputype");
+		check(mldr_fat_find_strict(buf, n, 0x10000, ARM64, pg, NULL) == MLDR_FAT_STRICT_OK, "strict: out may be NULL");
+		check(mldr_fat_find_strict(buf, 3, 0x10000, ARM64, pg, &s) == MLDR_FAT_STRICT_THIN, "strict: fewer than 4 bytes is thin");
+		check(mldr_fat_find_strict(buf, 7, 0x10000, ARM64, pg, &s) == MLDR_FAT_STRICT_BAD_HEADER, "strict: magic without a count");
+		check(mldr_fat_find_strict(buf, n - 1, 0x10000, ARM64, pg, &s) == MLDR_FAT_STRICT_BAD_HEADER,
+				"strict: table longer than the bytes given");
+		check(mldr_fat_find_strict(buf, n, 8 + 3 * 20 - 1, ARM64, pg, &s) == MLDR_FAT_STRICT_BAD_HEADER,
+				"strict: table longer than the file");
+		uint8_t macho[8] = { 0xcf, 0xfa, 0xed, 0xfe, 0, 0, 0, 0 };
+		check(mldr_fat_find_strict(macho, 8, 8, ARM64, pg, &s) == MLDR_FAT_STRICT_THIN, "strict: thin Mach-O");
+
+		n = build(buf, 1, 0, 0, good, 0);
+		check(mldr_fat_find_strict(buf, n, 0x10000, ARM64, pg, &s) == MLDR_FAT_STRICT_BAD_HEADER, "strict: zero architectures");
+		n = build(buf, 1, 0, MLDR_FAT_MAX_ARCHES + 1, good, 0);
+		check(mldr_fat_find_strict(buf, sizeof buf, 0x10000, ARM64, pg, &s) == MLDR_FAT_STRICT_BAD_HEADER,
+				"strict: more than 64 architectures");
+		{
+			struct arch rows[MLDR_FAT_MAX_ARCHES];
+			for (unsigned i = 0; i < MLDR_FAT_MAX_ARCHES; i++)
+			{
+				rows[i].cpu = i + 1 == MLDR_FAT_MAX_ARCHES ? ARM64 : X86;
+				rows[i].sub = 0; rows[i].off = 0x10000; rows[i].size = 0x10;
+			}
+			n = build(buf, 1, 1, MLDR_FAT_MAX_ARCHES, rows, MLDR_FAT_MAX_ARCHES);
+			check(mldr_fat_find_strict(buf, n, 0x20000, ARM64, pg, &s) == MLDR_FAT_STRICT_OK && s.offset == 0x10000,
+					"strict: exactly 64 wide rows");
+		}
+
+		// a defective first row is fatal even when a later row of the same cputype is fine
+		struct arch bad[][2] = {
+			{ { ARM64, 0, 0x4000, 0 },          { ARM64, 0, 0x8000, 0x10 } },
+			{ { ARM64, 0, 0x20, 0x10 },         { ARM64, 0, 0x8000, 0x10 } },
+			{ { ARM64, 0, 0x11000, 0x10 },      { ARM64, 0, 0x8000, 0x10 } },
+			{ { ARM64, 0, 0x8000, 0x9000 },     { ARM64, 0, 0x8000, 0x10 } },
+			{ { ARM64, 0, 0x4001, 0x10 },       { ARM64, 0, 0x8000, 0x10 } },
+			{ { ARM64, 0, 0xfffffffffffff000ull, 0x2000 }, { ARM64, 0, 0x8000, 0x10 } },
+		};
+		const enum mldr_fat_strict want[] = { MLDR_FAT_STRICT_EMPTY, MLDR_FAT_STRICT_IN_TABLE, MLDR_FAT_STRICT_PAST_EOF,
+			MLDR_FAT_STRICT_SIZE_PAST_EOF, MLDR_FAT_STRICT_UNALIGNED, MLDR_FAT_STRICT_PAST_EOF };
+		const char* const names[] = { "empty slice", "offset inside the table", "offset past EOF", "size past EOF",
+			"unaligned offset", "offset near 2^64" };
+		for (unsigned i = 0; i < 6; i++)
+		{
+			char name[96];
+			s.offset = 0x1234;
+			n = build(buf, 1, 1, 2, bad[i], 2);
+			snprintf(name, sizeof name, "strict: %s is fatal, later row not used, out untouched", names[i]);
+			check(mldr_fat_find_strict(buf, n, 0x10000, ARM64, pg, &s) == want[i] && s.offset == 0x1234, name);
+		}
+		// the matched row's subtype is reported, and 64-bit rows are 32 bytes wide in the table-size checks
+		{
+			struct arch sub[] = { { ARM64, 5, 0x4000, 0x10 } };
+			n = build(buf, 1, 0, 1, sub, 1);
+			check(mldr_fat_find_strict(buf, n, 0x8000, ARM64, pg, &s) == MLDR_FAT_STRICT_OK && s.cpusubtype == 5,
+					"strict: cpusubtype of the matched row");
+			struct arch w2[] = { { X86, 0, 0x4000, 0x10 }, { ARM64, 0, 0x4000, 0x10 } };
+			n = build(buf, 1, 1, 2, w2, 2); // table ends at 72
+			check(mldr_fat_find_strict(buf, n, 60, ARM64, pg, &s) == MLDR_FAT_STRICT_BAD_HEADER,
+					"strict: 64-bit table longer than the file (but 20-byte rows would fit)");
+			check(mldr_fat_find_strict(buf, 60, 0x8000, ARM64, pg, &s) == MLDR_FAT_STRICT_BAD_HEADER,
+					"strict: 64-bit table longer than the bytes given (but 20-byte rows would fit)");
+		}
+		// exact-size heap buffers so a sanitizer sees any read past `len`
+		for (size_t len = 4; len < 8; len++)
+		{
+			uint8_t* h = malloc(len);
+			memcpy(h, "\xca\xfe\xba\xbe\0\0\0\1", len);
+			char name[64];
+			snprintf(name, sizeof name, "strict: %zu-byte header is bad, not read past", len);
+			check(mldr_fat_find_strict(h, len, 0x10000, ARM64, pg, &s) == (len < 8 ? MLDR_FAT_STRICT_BAD_HEADER : MLDR_FAT_STRICT_OK), name);
+			free(h);
+		}
+		// exact boundaries (page 1: no alignment)
+		{
+			struct arch b1[] = { { ARM64, 0, 28, 0x10 } };      // starts right after the table, 20+8
+			n = build(buf, 1, 0, 1, b1, 1);
+			check(mldr_fat_find_strict(buf, n, 28 + 0x10, ARM64, 1, &s) == MLDR_FAT_STRICT_OK && s.offset == 28,
+					"strict: slice from the end of the table to the end of the file");
+			check(mldr_fat_find_strict(buf, n, 28 + 0x10 - 1, ARM64, 1, &s) == MLDR_FAT_STRICT_SIZE_PAST_EOF,
+					"strict: slice one byte past the end of the file");
+			check(mldr_fat_find_strict(buf, n, 28, ARM64, 1, &s) == MLDR_FAT_STRICT_SIZE_PAST_EOF,
+					"strict: nonempty slice at the end of the file");
+			check(mldr_fat_find_strict(buf, n, 28 - 1, ARM64, 1, &s) == MLDR_FAT_STRICT_BAD_HEADER,
+					"strict: table one byte longer than the file");
+			struct arch b2[] = { { ARM64, 0, 27, 0x10 } };
+			n = build(buf, 1, 0, 1, b2, 1);
+			check(mldr_fat_find_strict(buf, n, 100, ARM64, 1, &s) == MLDR_FAT_STRICT_IN_TABLE, "strict: offset one byte inside the table");
+			struct arch b3[] = { { ARM64, 0, 101, 0x10 } };
+			n = build(buf, 1, 0, 1, b3, 1);
+			check(mldr_fat_find_strict(buf, n, 100, ARM64, 1, &s) == MLDR_FAT_STRICT_PAST_EOF, "strict: offset one byte past the file");
+		}
+
+		// a bad row of another cputype is ignored
+		struct arch other_bad[] = { { X86, 0, 0x20, 0 }, { ARM64, 0, 0x8000, 0x10 } };
+		n = build(buf, 1, 0, 2, other_bad, 2);
+		check(mldr_fat_find_strict(buf, n, 0x10000, ARM64, pg, &s) == MLDR_FAT_STRICT_OK && s.offset == 0x8000,
+				"strict: a defective row of another cputype is ignored");
+		// the lenient selector still skips what the strict one refuses
+		struct arch skip[] = { { ARM64, 0, 0x20, 0x10 }, { ARM64, 0, 0x8000, 0x10 } };
+		n = build(buf, 1, 0, 2, skip, 2);
+		check(mldr_fat_select(buf, n, 0x10000, nopref, 0, ARM64, 0, &s) == MLDR_FAT_OK && s.offset == 0x8000 &&
+				mldr_fat_find_strict(buf, n, 0x10000, ARM64, pg, &s) == MLDR_FAT_STRICT_IN_TABLE,
+				"mldr_fat_select skips a bad row, strict refuses it");
 	}
 
 	return failures ? 1 : 0;
