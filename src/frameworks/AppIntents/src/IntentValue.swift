@@ -50,8 +50,7 @@ extension Array: _SequenceIntentValue where Element: _IntentValue {
 }
 
 /// Converts a value of one type to another.
-// The documented resolve(from:context:) is not here: it takes an IntentParameterContext, which Darling does not have
-// yet. Nothing in Darling resolves values.
+// Nothing in Darling resolves values.
 @available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
 public protocol Resolver: Hashable, Sendable {
     /// The type that is converted.
@@ -59,6 +58,15 @@ public protocol Resolver: Hashable, Sendable {
 
     /// The type that comes out.
     associatedtype Output: _IntentValue
+
+    /// Converts a value, or gives nil if it cannot be converted.
+    func resolve(from input: Input, context: IntentParameterContext<Output>) async throws -> Output?
+}
+
+/// What is known about the parameter whose value is resolved. Darling resolves none, so it holds nothing.
+// The documented type also requires Value: Sendable, which Resolver.Output does not have to be here.
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+public struct IntentParameterContext<Value>: Sendable where Value: _IntentValue {
 }
 
 /// A list of resolvers with a common output type.
