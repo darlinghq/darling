@@ -107,21 +107,21 @@ static int colorScore(ColorTraits color, ColorTraits wanted)
 
 @implementation UIColor (UIDynamicColors)
 
-/* The matching order and the exceptions are those of macOS 26.7.3 (Mac Catalyst). */
+/* The matching order and the exception names are those of macOS 26.7.3 (Mac Catalyst). */
 + (UIColor *)_dynamicColorWithColorsByTraitCollection:(NSDictionary<UITraitCollection *, UIColor *> *)colors
 {
 	if ([colors count] == 0)
-		[NSException raise:NSInvalidArgumentException format:@"Requires one or more colors"];
+		[NSException raise:NSInvalidArgumentException format:@"The dictionary of colors is empty"];
 	NSMutableSet *seen = [NSMutableSet set];
 	for (UITraitCollection *key in colors) {
 		ColorTraits traits = colorTraits(key);
 		NSData *data = [NSData dataWithBytes:&traits length:sizeof(traits)];
 		if ([seen containsObject:data])
-			[NSException raise:NSInvalidArgumentException format:@"Dynamic color dictionary contains a redundant trait collection: %@", key];
+			[NSException raise:NSInvalidArgumentException format:@"Two colors are given for the same traits: %@", key];
 		[seen addObject:data];
 	}
 	if (![seen containsObject:[NSData dataWithBytes:&fallbackTraits length:sizeof(fallbackTraits)]])
-		[NSException raise:NSInvalidArgumentException format:@"Dynamic color dictionary must specify a fallback color with unspecified idiom, unspecified style, and unspecified or SRGB gamut"];
+		[NSException raise:NSInvalidArgumentException format:@"None of the colors is for the default traits, so there is no fallback"];
 
 	colors = [colors copy];
 	return [self colorWithDynamicProvider:^UIColor *(UITraitCollection *wanted) {
