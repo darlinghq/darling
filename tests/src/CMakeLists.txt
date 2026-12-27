@@ -1252,6 +1252,15 @@ if (TARGET iCloudQuotaUI AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# The classes and constants of small private frameworks that are 64-bit only
+if (TARGET ApplePushService AND TARGET AskPermission AND TARGET CoreSuggestions AND TARGET FamilyCircle
+		AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_stub_names ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_names_${arch} ApplePushService AskPermission CoreSuggestions FamilyCircle)
+	endforeach()
+endif()
+
 # IDSKVStore minimal stub (LP64-only)
 if (TARGET IDSKVStore AND DARLING_ARCHS_64BIT)
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
