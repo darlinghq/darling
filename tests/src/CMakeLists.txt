@@ -1098,6 +1098,14 @@ if (TARGET CoreFollowUpUI AND TARGET FTServices AND TARGET HelpData AND TARGET I
 	endforeach()
 endif()
 
+# CallHistory, for Phone and FaceTime
+if (TARGET CallHistory AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_stub_callhistory ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_callhistory_${arch} CallHistory)
+	endforeach()
+endif()
+
 # The functions of PhotosFormats
 if (TARGET PhotosFormats AND DARLING_ARCHS_64BIT)
 	darling_guest_test(photosformats_functions ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES UniformTypeIdentifiers)
