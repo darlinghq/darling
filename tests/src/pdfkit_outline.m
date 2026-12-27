@@ -1,0 +1,240 @@
+// CFLAGS: -fno-objc-arc -framework Foundation -framework AppKit -framework CoreGraphics -framework PDFKit -lobjc
+// Guest regression test for the table of contents of files made here, sound and broken.
+#import <AppKit/AppKit.h>
+#import <Foundation/Foundation.h>
+#import <PDFKit/PDFKit.h>
+#include <stdio.h>
+#include <sys/resource.h>
+
+static int g_failures = 0;
+#define CHECK(cond) do { if (!(cond)) { printf("FAIL line %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
+
+static NSString *g_firstPage = @"";
+static NSString *g_pageTree = @"<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>";
+
+// Object 1 is the catalog, 2 the page tree, 3 to 5 the pages; the others follow from 6.
+static PDFDocument *documentWithTrailer(NSString *catalog, NSArray *others, NSString *trailerExtra)
+{
+    NSMutableArray *objects = [NSMutableArray arrayWithObjects:
+        [NSString stringWithFormat:@"<< /Type /Catalog /Pages 2 0 R %@ >>", catalog],
+        g_pageTree,
+        [NSString stringWithFormat:@"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 300] %@ >>", g_firstPage],
+        @"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 300] >>",
+        @"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 300] >>",
+        nil];
+    [objects addObjectsFromArray:others];
+
+    NSMutableData *data = [NSMutableData dataWithData:[@"%PDF-1.4\n" dataUsingEncoding:NSASCIIStringEncoding]];
+    NSMutableString *table = [NSMutableString stringWithFormat:@"xref\n0 %lu\n0000000000 65535 f \n",
+        (unsigned long)([objects count] + 1)];
+    for (NSUInteger i = 0; i < [objects count]; i++) {
+        [table appendFormat:@"%010lu 00000 n \n", (unsigned long)[data length]];
+        [data appendData:[[NSString stringWithFormat:@"%lu 0 obj\n%@\nendobj\n",
+            (unsigned long)(i + 1), [objects objectAtIndex:i]] dataUsingEncoding:NSASCIIStringEncoding]];
+    }
+    NSUInteger xref = [data length];
+    [data appendData:[[NSString stringWithFormat:@"%@trailer\n<< /Size %lu /Root 1 0 R %@ >>\nstartxref\n%lu\n%%%%EOF\n",
+        table, (unsigned long)([objects count] + 1), trailerExtra, (unsigned long)xref]
+        dataUsingEncoding:NSASCIIStringEncoding]];
+    return [[[PDFDocument alloc] initWithData:data] autorelease];
+}
+
+static PDFDocument *document(NSString *catalog, NSArray *others)
+{
+    return documentWithTrailer(catalog, others, @"");
+}
+
+static void checkDestination(PDFDocument *doc, PDFDestination *destination, NSUInteger page, CGFloat x, CGFloat y)
+{
+    CHECK(destination != nil);
+    CHECK([doc indexForPage:[destination page]] == page);
+    CHECK([destination point].x == x);
+    CHECK([destination point].y == y);
+}
+
+static void testReading(void)
+{
+    const CGFloat none = kPDFDestinationUnspecifiedValue;
+    PDFDocument *doc = document(@"/Outlines 6 0 R /Names << /Dests 16 0 R >> /Dests 18 0 R", [NSArray arrayWithObjects:
+        @"<< /Type /Outlines /First 7 0 R /Last 15 0 R >>",                                   // 6
+        @"<< /Title (One) /Parent 6 0 R /Next 10 0 R /First 8 0 R /Count 2 /Dest [3 0 R /XYZ 10 20 0] >>",
+        @"<< /Title (One.a) /Parent 7 0 R /Next 9 0 R /A << /S /GoTo /D (deep) >> >>",        // 8
+        @"<< /Title <FEFF00DC006E> /Parent 7 0 R /Dest /old >>",
+        @"<< /Title (Web) /Next 11 0 R /A << /S /URI /URI (https://example.org/a?b=1) >> >>", // 10
+        @"<< /Title (Next) /Next 12 0 R /A << /S /Named /N /PrevPage >> >>",
+        @"<< /Title (FitH) /Next 13 0 R /Count -1 /First 14 0 R /Dest [4 0 R /FitH 250] >>",  // 12
+        @"<< /Title (Fit) /Next 15 0 R /Dest [5 0 R /Fit] >>",
+        @"<< /Title (hidden) /Parent 12 0 R /Dest [3 0 R /FitV 30] >>",                       // 14
+        @"<< /Title (FitR) /Dest [3 0 R /FitR 1 2 3 4] >>",
+        @"<< /Kids [17 0 R] >>",                                                              // 16
+        @"<< /Names [(deep) << /D [4 0 R /XYZ null 40 null] >>] >>",
+        @"<< /old [5 0 R /XYZ 5 6 1] >>",                                                     // 18
+        nil]);
+    PDFOutline *root = [doc outlineRoot];
+    CHECK(root != nil && [doc outlineRoot] == root);
+    CHECK([root document] == doc && [root parent] == nil && [root index] == 0);
+    CHECK([root numberOfChildren] == 6);
+    CHECK([root childAtIndex:6] == nil);
+
+    PDFOutline *one = [root childAtIndex:0];
+    CHECK([[one label] isEqualToString:@"One"] && [one isOpen]);
+    CHECK([one parent] == root && [one document] == doc && [one index] == 0);
+    CHECK([one numberOfChildren] == 2);
+    CHECK([[one action] isKindOfClass:[PDFActionGoTo class]] && [[[one action] type] isEqualToString:@"GoTo"]);
+    checkDestination(doc, [one destination], 0, 10, 20);
+
+    PDFOutline *named = [one childAtIndex:0];
+    CHECK([named parent] == one && [named index] == 0 && [named document] == doc);
+    checkDestination(doc, [named destination], 1, none, 40);
+    PDFOutline *old = [one childAtIndex:1];
+    CHECK([[old label] isEqualToString:@"\u00DCn"] && [old index] == 1 && ![old isOpen]);
+    checkDestination(doc, [old destination], 2, 5, 6);
+
+    PDFActionURL *web = (PDFActionURL *)[[root childAtIndex:1] action];
+    CHECK([web isKindOfClass:[PDFActionURL class]] && [[web type] isEqualToString:@"URI"]);
+    CHECK([[[web URL] absoluteString] isEqualToString:@"https://example.org/a?b=1"]);
+    CHECK([[root childAtIndex:1] destination] == nil);
+
+    PDFActionNamed *previous = (PDFActionNamed *)[[root childAtIndex:2] action];
+    CHECK([previous isKindOfClass:[PDFActionNamed class]] && [previous name] == kPDFActionNamedPreviousPage);
+
+    PDFOutline *fitH = [root childAtIndex:3];
+    CHECK(![fitH isOpen] && [fitH numberOfChildren] == 1);
+    checkDestination(doc, [fitH destination], 1, none, 250);
+    checkDestination(doc, [[fitH childAtIndex:0] destination], 0, 30, none);
+    checkDestination(doc, [[root childAtIndex:4] destination], 2, none, none);
+    checkDestination(doc, [[root childAtIndex:5] destination], 0, 1, 4);
+}
+
+static void testBroken(void)
+{
+    // /Next back to an earlier item, /First to an ancestor and to the outlines, an item its own /Next
+    PDFDocument *doc = document(@"/Outlines 6 0 R", [NSArray arrayWithObjects:
+        @"<< /First 7 0 R /Count 2000000000 >>",
+        @"<< /Title (a) /Next 8 0 R /First 7 0 R /Parent 7 0 R /Count -2000000000 >>",
+        @"<< /Title (b) /Next 7 0 R /First 9 0 R /Parent 9 0 R /Count 2000000000 >>",
+        @"<< /Title (c) /Next 9 0 R /First 6 0 R >>",
+        nil]);
+    PDFOutline *root = [doc outlineRoot];
+    CHECK([root numberOfChildren] == 2);
+    CHECK(![[root childAtIndex:0] isOpen] && [[root childAtIndex:0] numberOfChildren] == 0);
+    CHECK([[root childAtIndex:1] isOpen] && [[root childAtIndex:1] numberOfChildren] == 1);
+    CHECK([[[root childAtIndex:1] childAtIndex:0] numberOfChildren] == 0);
+
+    // wrong types, missing pages and names, a name that names a name, a name tree with a loop
+    doc = document(@"/Outlines 6 0 R /Names << /Dests 16 0 R >> /Dests 17 0 R", [NSArray arrayWithObjects:
+        @"<< /First 7 0 R >>",
+        @"<< /Title 12 /Count (x) /Dest 5 /Next 8 0 R >>",
+        @"<< /Title (array action) /A [1 2] /Next 9 0 R >>",
+        @"<< /Title (no page) /Dest [99 0 R /Fit] /Next 10 0 R /First (no) >>",
+        @"<< /Title (not a page) /Dest [6 0 R /Fit] /Next 11 0 R >>",
+        @"<< /Title (no name) /Dest (absent) /Next 12 0 R >>",
+        @"<< /Title (name of a name) /Dest /round /Next 13 0 R >>",
+        @"<< /Title (bad URI) /A << /S /URI /URI 7 >> /Next 14 0 R >>",
+        @"<< /Title (unknown) /A << /S /Launch >> /Next 15 0 R >>",
+        @"<< /Title (short) /A << /S /GoTo /D [3 0 R] >> /Next (none) >>",
+        @"<< /Kids [16 0 R 99 0 R 5] /Names [(odd)] >>",
+        @"<< /round /round >>",
+        nil]);
+    root = [doc outlineRoot];
+    CHECK([root numberOfChildren] == 9);
+    CHECK([[root childAtIndex:0] label] == nil);
+    // an array without a fit name is still a destination
+    checkDestination(doc, [[root childAtIndex:8] destination], 0, kPDFDestinationUnspecifiedValue,
+        kPDFDestinationUnspecifiedValue);
+    [[root childAtIndex:8] removeFromParent];
+    for (NSUInteger i = 0; i < [root numberOfChildren]; i++) {
+        CHECK([[root childAtIndex:i] destination] == nil);
+        CHECK([[root childAtIndex:i] action] == nil);
+    }
+
+    // a page number instead of a page, counted from 0
+    doc = document(@"/Outlines 6 0 R", [NSArray arrayWithObjects:@"<< /First 7 0 R >>",
+        @"<< /Dest [2 /XYZ 7 8 0] /Next 8 0 R >>",
+        @"<< /Dest [3 /Fit] /Next 9 0 R >>",
+        @"<< /Dest [-1 /Fit] >>", nil]);
+    root = [doc outlineRoot];
+    CHECK([root numberOfChildren] == 3);
+    checkDestination(doc, [[root childAtIndex:0] destination], 2, 7, 8);
+    CHECK([[root childAtIndex:1] destination] == nil && [[root childAtIndex:2] destination] == nil);
+
+    // An entry that is no page and a /Count that hides it: CGPDFDocumentGetPage gives object 5 as the
+    // second page, so object 4, second in the tree, must not lead there.
+    g_pageTree = @"<< /Type /Pages /Kids [6 0 R 5 0 R] /Count 2 >>";
+    doc = document(@"/Outlines 7 0 R", [NSArray arrayWithObjects:
+        @"<< /Type /Pages /Parent 2 0 R /Kids [3 0 R 42 4 0 R] /Count 1 >>",
+        @"<< /First 8 0 R >>",
+        @"<< /Dest [3 0 R /Fit] /Next 9 0 R >>",
+        @"<< /Dest [4 0 R /Fit] >>", nil]);
+    g_pageTree = @"<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>";
+    root = [doc outlineRoot];
+    CHECK([root numberOfChildren] == 2);
+    CHECK([doc indexForPage:[[[root childAtIndex:0] destination] page]] == 0);
+    CHECK([[root childAtIndex:1] destination] == nil);
+
+    // deeper than any real table of contents: cut off, not followed down
+    NSMutableArray *items = [NSMutableArray arrayWithObject:@"<< /First 7 0 R >>"];
+    for (int i = 0; i < 5000; i++)
+        [items addObject:[NSString stringWithFormat:@"<< /Title (d) /First %d 0 R >>", 8 + i]];
+    root = [document(@"/Outlines 6 0 R", items) outlineRoot];
+    NSUInteger depth = 0;
+    for (PDFOutline *item = root; [item numberOfChildren] > 0; item = [item childAtIndex:0])
+        depth++;
+    CHECK(depth == 64);
+
+    // a long chain of siblings is all read
+    items = [NSMutableArray arrayWithObject:@"<< /First 7 0 R >>"];
+    for (int i = 0; i < 3000; i++)
+        [items addObject:[NSString stringWithFormat:@"<< /Title (s) /Next %d 0 R >>", 8 + i]];
+    CHECK([[document(@"/Outlines 6 0 R", items) outlineRoot] numberOfChildren] == 3000);
+
+    // a null /Dest does not hide /A, and a page that cannot be made does not lose the outline
+    g_firstPage = @"/Rotate 45";
+    root = [document(@"/Outlines 6 0 R", [NSArray arrayWithObjects:@"<< /First 7 0 R >>",
+        @"<< /Dest null /A << /S /Named /N /NextPage >> /Next 8 0 R >>",
+        @"<< /Title (turned) /Dest [3 0 R /Fit] >>", nil]) outlineRoot];
+    g_firstPage = @"";
+    CHECK([root numberOfChildren] == 2);
+    CHECK([[[root childAtIndex:0] action] isKindOfClass:[PDFActionNamed class]]);
+    CHECK([[[root childAtIndex:1] label] isEqualToString:@"turned"]);
+
+    CHECK(document(@"", [NSArray array]) != nil);
+    CHECK([document(@"", [NSArray array]) outlineRoot] == nil);
+    CHECK([document(@"/Outlines [1 2]", [NSArray array]) outlineRoot] == nil);
+    CHECK([[[[PDFDocument alloc] init] autorelease] outlineRoot] == nil);
+
+    // Standard security handler, revision 2, user password "secret"
+    doc = documentWithTrailer(@"/Outlines 7 0 R", [NSArray arrayWithObjects:
+        @"<< /Filter /Standard /V 1 /R 2 /P -4 "
+            "/O <92FE0F4454AD4C9644693F33C07CB54F587DCE1E2682FE9ECEA6107A1EF630DD> "
+            "/U <A2D98DD93474875EC95C60445C51FE1DF35FFAAC7DA1BACA629058B1C08A8E39> >>",
+        @"<< /First 8 0 R >>",
+        @"<< /Dest [3 0 R /Fit] >>",
+        nil], @"/Encrypt 6 0 R /ID [<000102030405060708090A0B0C0D0E0F> <000102030405060708090A0B0C0D0E0F>]");
+    CHECK([doc isLocked]);
+    CHECK([doc outlineRoot] == nil);
+    // Onyx2D may be unable to decrypt, and then the document stays locked
+    if ([doc unlockWithPassword:@"secret"])
+        CHECK([[doc outlineRoot] numberOfChildren] == 1);
+    else
+        CHECK([doc outlineRoot] == nil);
+}
+
+int main(void)
+{
+    struct rlimit rl = {0, 0};
+    setrlimit(RLIMIT_CORE, &rl);
+
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        testReading();
+        testBroken();
+    }
+
+    if (g_failures) {
+        printf("FAIL: pdfkit_outline, %d failures\n", g_failures);
+        return 1;
+    }
+    printf("PASS: pdfkit_outline\n");
+    return 0;
+}
