@@ -5334,6 +5334,11 @@ static CGLError readBackSurface(IOSurfaceRef ioSurface, int onlyIfUnmodified) {
     // in other ways (glTexSubImage2D, glCopyTexSubImage2D) reach the surface.
     if (binding.context && onlyIfUnmodified && binding.rendered != 0 && !binding.dirty)
         binding.context = NULL;
+    // A texture GL never rendered into holds nothing newer than rendering
+    // another API has made into a copy of its own and not yet written back
+    // (Metal without a DMA-BUF): copying the texture would overwrite it.
+    if (binding.context && onlyIfUnmodified && binding.rendered == 0 && _IOSurfaceHasPendingGPUWrite(ioSurface))
+        binding.context = NULL;
     if (binding.context)
         CGLRetainContext(binding.context);
     pthread_mutex_unlock(&g_surfaceBindingsMutex);
