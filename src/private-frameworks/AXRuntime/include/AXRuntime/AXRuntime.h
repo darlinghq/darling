@@ -116,3 +116,5 @@ FOUNDATION_EXPORT NSString * const UIAccessibilityTokenAnnouncementPriority;
 FOUNDATION_EXPORT NSString * const UIAccessibilityTokenLowPitch;
 // Stub: returns NULL; behaviour not established.
 FOUNDATION_EXPORT void *AXAttributeForXCAttribute(void);
+// The assistive program that is asking right now. 0: none.
+FOUNDATION_EXPORT int AXRequestingClient(void);
