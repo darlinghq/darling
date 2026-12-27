@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
 // The Resource Manager reports the result of each call in ResError(): a successful AddResource leaves noErr there, also
-// after a call that failed (a Get1Resource that found nothing leaves resNotFound), and an AddResource that fails (the handle
+// after a call that failed (a Get1NamedResource that found nothing leaves resNotFound), and an AddResource that fails (the handle
 // is a resource's already) reports addResFailed. (Resource Manager Reference: AddResource, ResError.)
 #include <CoreServices/CoreServices.h>
 #include <stdio.h>
@@ -29,7 +29,8 @@ int main(void)
 	CHECK(refNum != -1);
 	UseResFile(refNum);
 
-	CHECK(Get1Resource('TEST', 128) == NULL);
+	Str255 nothing = { 7, 'n', 'o', 't', 'h', 'i', 'n', 'g' };
+	CHECK(Get1NamedResource('TEST', nothing) == NULL);
 	CHECK(ResError() == resNotFound);
 
 	Handle data = NewHandle(4);

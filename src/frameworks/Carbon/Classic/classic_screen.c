@@ -23,12 +23,14 @@
 #define CF_UTF8 0x08000100u          /* kCFStringEncodingUTF8 */
 #define CF_NUMBER_INT 9              /* kCFNumberIntType */
 
-int classic_screen_wanted(enum classic_setting app, enum classic_setting global, int has_size, uint16_t size_flags)
+int classic_screen_wanted(enum classic_setting app, enum classic_setting global, int desk, int has_size, uint16_t size_flags)
 {
 	if (app != CLASSIC_SETTING_UNSET)
 		return app == CLASSIC_SETTING_ON;
 	if (global != CLASSIC_SETTING_UNSET)
 		return global == CLASSIC_SETTING_ON;
+	if (desk)  /* a desk accessory shares the screen with whatever else runs */
+		return 0;
 	return !has_size || !(size_flags & CLASSIC_SIZE_ACCEPT_SUSPEND_RESUME);
 }
 
@@ -621,7 +623,7 @@ static void record_program(const struct routines *r, const struct cfm_host *host
 }
 
 int classic_screen_choose(const char *path, const struct cfm_file *file, const struct cfm_host *host, const char *name,
-	uint8_t *lowmem, int powerpc, int carbon, FILE *log, int *depth_out)
+	uint8_t *lowmem, int powerpc, int carbon, int desk, FILE *log, int *depth_out)
 {
 	/* The desktop pattern of the classic screen: the standard gray (Inside Macintosh volume I, Window Manager: the desktop is
 	   painted with DeskPattern) */
@@ -646,7 +648,7 @@ int classic_screen_choose(const char *path, const struct cfm_file *file, const s
 		app = read_setting(&r, key);
 	global = read_setting(&r, CLASSIC_SCREEN_KEY);
 	has_size = size_flags(&r, &flags);
-	wanted = classic_screen_wanted(app, global, has_size, flags);
+	wanted = classic_screen_wanted(app, global, desk, has_size, flags);
 	/* the depth: a 68K application's is set by the launch (classic_init_screen), a PowerPC application's here */
 	evidence[0] = 0;
 	depth = powerpc ? choose_powerpc_depth(&r, creator, &source)
