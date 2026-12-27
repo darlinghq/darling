@@ -29,8 +29,8 @@ extern "C" {
 
 // What mldr and the PowerPC CPU backend (libdarling-ppc.so, emu/ppc/backend/) share. The backend runs 32-bit
 // PowerPC code in user mode; the guest's memory is the low 4 GiB of the process (a guest address is the host
-// address), in big-endian byte order. Everything else is mldr's: the guest's system calls, its faults and the
-// time base.
+// address) unless darling_ppc_set_guest_base moved it, in big-endian byte order. Everything else is mldr's: the
+// guest's system calls, its faults and the time base.
 //
 // The backend exports darling_ppc_abi_version, which returns this number; mldr refuses a backend with another.
 // Bump it on any change below.
@@ -176,9 +176,10 @@ typedef int (*emu_ppc_copy_fn)(void* dst, const void* src, size_t length);
 
 // Optional additive guest-base window hooks (the ABI version is unchanged; default base is 0, low 4 GiB).
 // Sets the host base of the guest's 4 GiB window (must be 0, or page-aligned and >= 2^32 with room for the 4096-byte
-// guard page at base + 2^32) before the first darling_ppc_run, darling_ppc_invalidate, or darling_ppc_protect. When
-// caller_owns_guard is nonzero, the caller owns the PROT_NONE guard page at base + 2^32. Returns 1 on success, or 0 for
-// an invalid base or if already locked with a different (base, caller_owns_guard != 0).
+// guard page at base + 2^32) before the first darling_ppc_run, darling_ppc_invalidate, or darling_ppc_protect, which
+// lock it, and before the first darling_ppc_copy, which uses the base but does not lock it. When caller_owns_guard is
+// nonzero, the caller owns the PROT_NONE guard page at base + 2^32. Returns 1 on success, or 0 for an invalid base or if
+// already locked with a different (base, caller_owns_guard != 0).
 int darling_ppc_set_guest_base(uintptr_t base, int caller_owns_guard);
 uintptr_t darling_ppc_guest_base(void);
 

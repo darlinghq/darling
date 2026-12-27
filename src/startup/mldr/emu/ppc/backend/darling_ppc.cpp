@@ -20,9 +20,10 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // libdarling-ppc.so: the PowerPC CPU backend of mldr (emu/ppc/emu_ppc_backend.h), Dolphin's PowerPC cores
 // (src/external/dolphin-ppc) behind a C interface. Each host thread that runs guest code has one CPUContext, which
 // DARLING_PPC_CORE chooses the core of (interpreter, cached or jit). The guest's memory is this process's low 4 GiB
-// (base 0), and the JIT needs one inaccessible host page right after it, at 0x1_0000_0000 (the contract is in MMU.h of
-// dolphin-ppc): the backend reserves it when the core is the JIT.
-// The macOS host (emu/ppc/macos/ppc_host.c) reserves its own 4 GiB window instead.
+// (base 0) unless darling_ppc_set_guest_base moved it, and the JIT needs one inaccessible host page right after it, at
+// base + 2^32 (the contract is in MMU.h of dolphin-ppc): the backend reserves it when the core is the JIT and the caller
+// does not own it.
+// The macOS host (src/startup/mldr-macos/emu/ppc/ppc_host.c) reserves its own 4 GiB window instead.
 
 #include "darling_ppc_common.h"
 
@@ -53,8 +54,8 @@ namespace
 {
 using namespace darling_ppc_backend;
 
-// The context of the calling thread, made by its first run and destroyed with the thread. The guest's memory is this
-// process's low 4 GiB. SelectCore aborts on a DARLING_PPC_CORE that names no core.
+// The context of the calling thread, made by its first run and destroyed with the thread. The guest's memory is the
+// 4 GiB at g_guest_base. SelectCore aborts on a DARLING_PPC_CORE that names no core.
 thread_local std::unique_ptr<PowerPC::CPUContext> t_context;
 // The interpreter of the context above, for darling_ppc_interrupt, which a signal handler calls: the library is
 // dlopen'ed and the default TLS model could call malloc, so this one is initial-exec.
