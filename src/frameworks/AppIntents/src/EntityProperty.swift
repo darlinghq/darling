@@ -86,6 +86,24 @@ extension EntityProperty where Value.ValueType == Bool {
 }
 
 @available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+extension EntityProperty where Value.ValueType == Date {
+    /// A property with a title.
+    public convenience init(title: LocalizedStringResource) { self.init(named: title) }
+}
+
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+extension EntityProperty where Value.ValueType == AttributedString {
+    /// A property with a title.
+    public convenience init(title: LocalizedStringResource) { self.init(named: title) }
+}
+
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+extension EntityProperty where Value.ValueType == IntentFile {
+    /// A property with a title.
+    public convenience init(title: LocalizedStringResource) { self.init(named: title) }
+}
+
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
 extension EntityProperty where Value.ValueType: AppEnum {
     /// A property with a title.
     public convenience init(title: LocalizedStringResource) { self.init(named: title) }
