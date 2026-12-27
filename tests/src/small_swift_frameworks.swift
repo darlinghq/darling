@@ -52,6 +52,7 @@ abstract.setPreventsApplicationTerminationWhenModal(sceneIdentifier: "s")
 abstract.openHelp("a", inBook: nil)
 check(helper.calls == ["show s /p 3.0", "modal s", "help a -"], "MacHelper dispatches")
 check(abstract.soundEventPlayer is Player, "MacHelper gives its sound player")
+check(MemoryLayout<any MacHelper>.size == 40, "MacHelper is not class-bound")
 
 // Nothing makes a launch request, so this only checks that the getter links.
 let requestType: (ContinuityLaunchRequest) -> String = { $0.type }

@@ -2,7 +2,8 @@
 
 import Foundation
 
-public protocol MacHelper: AnyObject {
+// Not class-bound: on macOS 26 `any MacHelper` takes 40 bytes.
+public protocol MacHelper {
 	var soundEventPlayer: any SoundEventPlayerProtocol { get }
 	func showContactPreviewPopover(sceneIdentifier: String, url: URL, rect: CGRect)
 	func setPreventsApplicationTerminationWhenModal(sceneIdentifier: String)

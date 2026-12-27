@@ -5,4 +5,5 @@ applications import; names that no application imports are not here. No Apple bi
 no `.swiftinterface` or SDK header was read.
 
 Only the protocol that applications call through is here; nothing in Darling conforms to it.
-GUESS: MacHelper is class bound, and SoundEventPlayerProtocol has no requirement that Darling needs.
+MEASURED on macOS 26: `MemoryLayout<any MacHelper>.size` is 40, so MacHelper is not class-bound.
+GUESS: SoundEventPlayerProtocol has no requirement that Darling needs.
