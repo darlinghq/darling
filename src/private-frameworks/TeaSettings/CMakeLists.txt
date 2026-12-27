@@ -14,6 +14,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 		SOURCES
 			src/Settable.swift
 			src/Setting.swift
+			src/Configurable.swift
 		MODULES Foundation
 		LINK_FLAGS -Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift
 		LIBRARIES Foundation
