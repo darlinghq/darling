@@ -111,6 +111,7 @@ int main(void) {
         // The cell's baseline offset moves the frame it is shown in.
         NSRect plainRect = lm->rect;
         cell->baselineOffset = NSMakePoint(3, 2);
+        [lm invalidateLayoutForCharacterRange:NSMakeRange(0, [storage length]) actualCharacterRange:NULL];
         memset([bitmap bitmapData], 255, 240 * 4 * 40);
         [NSGraphicsContext saveGraphicsState];
         context = [NSGraphicsContext graphicsContextWithBitmapImageRep:bitmap];
