@@ -91,8 +91,8 @@ defaults and the host libSystem are the D0 reference (stdout, stderr and exit st
   platform's returns `p` itself in place (measured for 16, 48 and 200 bytes): a deviation.
 - **No signals**: `abort` is `kill(getpid(), SIGABRT)` then `_exit(134)`; `setjmp` does not save the signal mask (`sigsetjmp` is the same code).
   `__stack_chk_fail` writes a line and aborts.
-- **Not exported yet** (a real program will want them): 
-  `scanf`/`fscanf`, `fgetpos`, `tmpfile`, `popen`, `system`, `putenv`, the `mem*`
+- **Not exported yet** (a real program will want them):
+  `scanf`/`fscanf`/`vsscanf` and the other `scanf` forms on arm64, `fgetpos`, `tmpfile`, `popen`, `system`, `putenv`, the `mem*`
   functions of `<malloc/malloc.h>` other than `malloc_size`, `malloc_good_size` and the zone calls above, `stat` family wrappers beyond the BSD stubs, `readdir`, `mkdir`.
 - **setenv and unsetenv** (musl's) are not thread-safe: nothing locks the environment array, so two threads changing it at once can corrupt it. Values set are never freed on exit.
 - **rand and srand** are Park and Miller's minimal standard generator (`glue/rand.c`), as the platform's: seed 1 by default, a zero state acts as 123459876. `srandom` and `random` are absent. `rand` is not thread-safe.
