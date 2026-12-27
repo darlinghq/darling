@@ -53,5 +53,6 @@ exports:
                        _malloc_good_size,
                        _os_unfair_lock_lock, _os_unfair_lock_lock_with_options, _os_unfair_lock_trylock, _os_unfair_lock_unlock,
                        _os_unfair_lock_assert_owner, _os_unfair_lock_assert_not_owner, _os_unfair_recursive_lock_lock_with_options,
-                       _os_unfair_recursive_lock_trylock, _os_unfair_recursive_lock_unlock, _os_unfair_recursive_lock_tryunlock4objc ]
+                       _os_unfair_recursive_lock_trylock, _os_unfair_recursive_lock_unlock, _os_unfair_recursive_lock_tryunlock4objc,
+                       _pthread_key_init_np, _pthread_main_np, _pthread_is_threaded_np, _pthread_getname_np ]
 ...

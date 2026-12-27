@@ -39,6 +39,10 @@ extern int libsystem_key_create(unsigned long *, void (*)(void *));
 extern int libsystem_key_delete(unsigned long);
 extern int libsystem_key_set(unsigned long, const void *);
 extern void *libsystem_key_get(unsigned long);
+extern int libsystem_key_init(unsigned long, void (*)(void *));
+extern int libsystem_thread_is_main(void);
+extern int libsystem_thread_is_threaded(void);
+extern int libsystem_thread_name(void *, char *, size_t);
 typedef struct { u32 seq; } cond_t;
 typedef struct { u32 state; } once_t;
 
@@ -228,6 +232,10 @@ int pthread_key_create(unsigned long *k, void (*d)(void *)) { return libsystem_k
 int pthread_key_delete(unsigned long k) { return libsystem_key_delete(k); }
 int pthread_setspecific(unsigned long k, const void *v) { return libsystem_key_set(k, v); }
 void *pthread_getspecific(unsigned long k) { return libsystem_key_get(k); }
+int pthread_key_init_np(int k, void (*d)(void *)) { return k < 0 ? EINVAL : libsystem_key_init((unsigned long)k, d); }
+int pthread_main_np(void) { return libsystem_thread_is_main(); }
+int pthread_is_threaded_np(void) { return libsystem_thread_is_threaded(); }
+int pthread_getname_np(pthread_t t, char *buf, size_t n) { return libsystem_thread_name(t, buf, n); }
 
 // Writer-preferring rwlock; word sits first so SDK PTHREAD_RWLOCK_INITIALIZER (0x2DA8B3B4) fails with EINVAL.
 typedef struct { u32 word; int readers; u32 writers_waiting, seq; u64 writer_owner; } rwlock_t;

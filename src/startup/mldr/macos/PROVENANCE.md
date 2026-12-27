@@ -822,3 +822,13 @@ Clean-room GPL-3.0-only work; zero APSL-2.0 source touched, zero private SDK hea
 | Item | Source | Licence |
 |---|---|---|
 | `fwbuild/` | written for this fork | GPL-3.0-only |
+
+## os_unfair_lock, TSD and key headers (`libsystem/libc/include/{os/lock_private.h,pthread/tsd_private.h}`, `libsystem/libsystem_oslock.c`)
+
+Written clean-room from public knowledge of the names and numbers only: `os_unfair_lock` and `os_unfair_recursive_lock` function names and the
+public `os/lock.h` ABI (one 32-bit word), the private `_with_options_inline`/`_unlock_inline`/`tryunlock4objc` names objc4 calls, and Apple's
+framework thread-specific key numbers (objc 40-49, CoreFoundation 50-59) and the public option values `OS_UNFAIR_LOCK_DATA_SYNCHRONIZATION` 0x10000 and
+`OS_UNFAIR_LOCK_ADAPTIVE_SPIN` 0x40000. No Apple header, libplatform or libpthread source was opened for
+them; the lock word layout (owner thread id, bit 31 for sleepers) and the recursive depth count are our own. `_pthread_{get,set}specific_direct`
+are plain calls to `pthread_{get,set}specific` and `_pthread_has_direct_tsd()` is 0: no kernel-set TSD slot is read. Behaviour is pinned by
+`tests/mldr/macos/libsystem_oslock.sh` (public lock lines compared with the host libSystem, abort-on-misuse, key table mutations).

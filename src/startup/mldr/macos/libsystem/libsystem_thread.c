@@ -22,12 +22,16 @@ struct service {
 	void *(*self)(void);
 };
 
-enum { SLOTS = 256, KEYS = 64, DTOR_ROUNDS = 4 };
+enum { SLOTS = 256, KEYS = 128, DTOR_ROUNDS = 4 };
+enum { RESERVED_LO = 40, RESERVED_HI = 59 }; // Apple's objc (40-49) and CoreFoundation (50-59) keys: never handed out by key_create; always valid
+_Static_assert(RESERVED_HI < KEYS, "reserved keys must fit the key table");
 struct thr { u64 key; void *host; unsigned int mach_port; int err; int dl_depth; void *stack_top; struct tlv_state tlv; const void *vals[KEYS]; };
 static int fallback_errno; // before the thread is registered
 static struct thr table[SLOTS]; // key 0 marks a free slot (see known-issues.md, stage 6: a thread whose masked tpidrro_el0 is 0 would not register)
 static volatile int table_lock;  // short critical sections that never block
 static struct service *svc;
+static u64 main_key; // the thread that ran libsystem_thread_init
+static int threaded; // a thread has been created
 
 static void die(const char *msg)
 {
@@ -103,6 +107,21 @@ int libsystem_thread_registered(void)
 }
 
 u64 libsystem_thread_key(void) { return self_key(); }
+int libsystem_thread_is_main(void) { return self_key() == main_key; }
+int libsystem_thread_is_threaded(void) { return __atomic_load_n(&threaded, __ATOMIC_RELAXED); }
+// Threads have no names here: a live thread's name is empty, any other handle is ESRCH.
+int libsystem_thread_name(void *host, char *buf, size_t n)
+{
+	int found = 0;
+	tlock();
+	for (int i = 0; i < SLOTS; i++)
+		if (table[i].key && table[i].host == host) found = 1;
+	tunlock();
+	if (!host || !found) return 3;
+	if (!n) return 34; // ERANGE
+	buf[0] = 0;
+	return 0;
+}
 
 // The number of threads in the table.
 int libsystem_thread_live(void)
@@ -156,7 +175,7 @@ struct tlv_state *libsystem_tlv_state(void)
 	return t ? &t->tlv : &fallback_tlv;
 }
 
-// Thread-specific keys: 64 per process, each with an optional destructor that runs at thread exit.
+// Thread-specific keys: KEYS per process, 0 and the reserved range never handed out by key_create, each with an optional destructor that runs at thread exit.
 static void (*key_dtor[KEYS])(void *);
 static char key_used[KEYS];
 static volatile int key_lock;
@@ -164,10 +183,23 @@ static volatile int key_lock;
 int libsystem_key_create(unsigned long *key, void (*dtor)(void *))
 {
 	while (__atomic_exchange_n(&key_lock, 1, __ATOMIC_ACQUIRE)) {}
-	for (int i = 0; i < KEYS; i++)
+	for (int i = 1; i < KEYS; i++) {
+		if (i >= RESERVED_LO && i <= RESERVED_HI) continue;
 		if (!key_used[i]) { key_used[i] = 1; key_dtor[i] = dtor; *key = (unsigned long)i; __atomic_store_n(&key_lock, 0, __ATOMIC_RELEASE); return 0; }
+	}
 	__atomic_store_n(&key_lock, 0, __ATOMIC_RELEASE);
+	write(2, "libSystem: pthread_key_create: out of keys (EAGAIN)\n", 52);
 	return 35; // EAGAIN
+}
+// Reserved keys are always valid (objc4 writes some without pthread_key_init_np); init only registers the destructor.
+static int key_valid(unsigned long key) { return key < KEYS && (key_used[key] || (key >= RESERVED_LO && key <= RESERVED_HI)); }
+int libsystem_key_init(unsigned long key, void (*dtor)(void *))
+{
+	if (key < RESERVED_LO || key > RESERVED_HI) return 22;
+	while (__atomic_exchange_n(&key_lock, 1, __ATOMIC_ACQUIRE)) {}
+	key_dtor[key] = dtor;
+	__atomic_store_n(&key_lock, 0, __ATOMIC_RELEASE);
+	return 0;
 }
 int libsystem_key_delete(unsigned long key) // a later key with the same number must start empty in every thread
 {
@@ -185,14 +217,14 @@ int libsystem_key_delete(unsigned long key) // a later key with the same number 
 int libsystem_key_set(unsigned long key, const void *v)
 {
 	struct thr *t = self_thr();
-	if (key >= KEYS || !key_used[key] || !t) return 22;
+	if (!key_valid(key) || !t) return 22;
 	t->vals[key] = v;
 	return 0;
 }
 void *libsystem_key_get(unsigned long key)
 {
 	struct thr *t = self_thr();
-	return key < KEYS && key_used[key] && t ? (void *)t->vals[key] : 0;
+	return key_valid(key) && t ? (void *)t->vals[key] : 0;
 }
 
 // What every thread runs last, whether its function returned or called pthread_exit: key destructors, then the table entry.
@@ -203,7 +235,7 @@ static void thread_cleanup(void)
 		int ran = 0;
 		for (int i = 0; i < KEYS; i++) {
 			const void *v = t->vals[i];
-			if (!v || !key_used[i] || !key_dtor[i]) continue;
+			if (!v || !key_valid(i) || !key_dtor[i]) continue;
 			t->vals[i] = 0;
 			key_dtor[i]((void *)v);
 			ran = 1;
@@ -248,6 +280,7 @@ static void *boot_run(void *p)
 int libsystem_thread_create(void *(*fn)(void *), void *arg, size_t stack, void **h)
 {
 	if (!svc) return 78;
+	__atomic_store_n(&threaded, 1, __ATOMIC_RELAXED);
 	struct boot b = { fn, arg, 0 };
 	int r = svc->create(h, libsystem_thread_entry, (void *)boot_run, &b, stack);
 	if (r) return r;
@@ -276,4 +309,5 @@ __attribute__((visibility("hidden"))) void libsystem_thread_init(char **apple)
 		svc = (struct service *)v;
 	}
 	register_self((void *)top);
+	main_key = self_key();
 }
