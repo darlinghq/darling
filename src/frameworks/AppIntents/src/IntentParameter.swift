@@ -1,0 +1,348 @@
+//
+// This file is part of Darling.
+//
+// Copyright (C) 2026 Darling Developers
+//
+// Darling is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Darling is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+
+import Foundation
+import UniformTypeIdentifiers
+
+/// A property of an intent or an entity that the system can read.
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+public protocol AnyIntentValue: Sendable {
+    /// The property's type.
+    associatedtype Value: _IntentValue, Sendable
+
+    /// The name that people see.
+    var title: LocalizedStringResource { get }
+
+    /// Whether the property can be without a value.
+    var isOptional: Bool { get }
+}
+
+// The value of a property wrapper, which can be read and written from any thread.
+final class ValueStorage<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: Value?
+
+    init(_ value: Value? = nil) { stored = value }
+
+    // GUESS: what reading a value that was never set does is not documented. An optional is nil, and there is no value
+    // to give for any other type.
+    var value: Value {
+        get {
+            lock.lock()
+            let current = stored
+            lock.unlock()
+            // Unlocked first: init(nilLiteral:) may be the application's code and read the value again.
+            if let current { return current }
+            guard let type = Value.self as? any ExpressibleByNilLiteral.Type else {
+                fatalError("AppIntents: a value of type \(Value.self) was read before it was set")
+            }
+            return type.init(nilLiteral: ()) as! Value
+        }
+        set {
+            lock.lock()
+            let old = stored
+            stored = newValue
+            lock.unlock()
+            // Released only now: a deinitializer that it runs may read the value again.
+            withExtendedLifetime(old) {}
+        }
+    }
+}
+
+/// An input of an intent.
+// The initializers for the types of value are below. Those with an options provider, a query, a size or resolvers, and
+// those for other types than below, are not here yet. What only an editor for the parameter would need, such as the
+// supported values, is not kept. Unchecked, because the type of the default value is not declared Sendable; it is part
+// of the value's type, which is.
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+@propertyWrapper
+public final class IntentParameter<Value>: AnyIntentValue, @unchecked Sendable
+    where Value: _IntentValue, Value: Sendable {
+    /// The smallest and the largest value.
+    public typealias InclusiveRange<Bound> = (lowerBound: Bound, upperBound: Bound) where Bound: Comparable
+
+    /// How a whole number is entered.
+    public enum IntControlStyle: Hashable, Sendable {
+        /// By steps.
+        case stepper
+        /// As text.
+        case field
+    }
+
+    /// How a number is entered.
+    public enum DoubleControlStyle: Hashable, Sendable {
+        /// By steps.
+        case stepper
+        /// As text.
+        case field
+        /// On a slider.
+        case slider
+    }
+
+    /// What applies to only one type of value.
+    enum Options: Sendable {
+        case none
+        case text(String.IntentInputOptions?)
+        case toggle(Bool.IntentDisplayName?)
+        case wholeNumber(IntControlStyle)
+        case number(DoubleControlStyle)
+    }
+
+    /// The name that people see.
+    public let title: LocalizedStringResource
+
+    /// The value for an intent that is given none.
+    public let defaultValue: Value.UnwrappedType?
+
+    let options: Options
+    let requestValueDialog: IntentDialog?
+    let requestDisambiguationDialog: IntentDialog?
+    private let storage: ValueStorage<Value>
+
+    // GUESS: a parameter without a title has an empty one.
+    init(_ title: LocalizedStringResource?, _ defaultValue: Value.UnwrappedType?, _ requestValueDialog: IntentDialog?,
+         disambiguation: IntentDialog? = nil, options: Options = .none) {
+        self.title = title ?? ""
+        self.defaultValue = defaultValue
+        self.options = options
+        self.requestValueDialog = requestValueDialog
+        requestDisambiguationDialog = disambiguation
+        storage = ValueStorage(defaultValue.flatMap { $0 as? Value })
+    }
+
+    /// Whether the parameter can be without a value.
+    public var isOptional: Bool { Value.self is any ExpressibleByNilLiteral.Type }
+
+    /// The parameter's value.
+    public var wrappedValue: Value {
+        get { storage.value }
+        set { storage.value = newValue }
+    }
+
+    /// The parameter itself.
+    public var projectedValue: IntentParameter<Value> { self }
+}
+
+// GUESS: the documentation does not say what the requests do when nobody can be asked, as in Darling. They throw, and
+// the error is the one for something that the device cannot do.
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+extension IntentParameter {
+    /// Asks for a value.
+    public func requestValue(_ dialog: IntentDialog? = nil) async throws -> Value.ValueType {
+        throw AppIntentError(kind: .unsupportedOnDevice)
+    }
+
+    /// Asks whether the value is right.
+    public func requestConfirmation(for itemToConfirm: Value.ValueType, dialog: IntentDialog? = nil) async throws
+        -> Bool {
+        throw AppIntentError(kind: .unsupportedOnDevice)
+    }
+
+    /// Asks which of the values is meant.
+    public func requestDisambiguation(among itemsToDisambiguate: [Value.ValueType], dialog: IntentDialog? = nil)
+        async throws -> Value.ValueType {
+        throw AppIntentError(kind: .unsupportedOnDevice)
+    }
+
+    /// The error with which an intent asks for a value and to be performed again.
+    public func needsValueError(_ dialog: IntentDialog? = nil) -> AppIntentError {
+        AppIntentError(kind: .restartPerform, dialog: dialog ?? requestValueDialog)
+    }
+
+    /// The error with which an intent asks which value is meant and to be performed again.
+    public func needsDisambiguationError(among itemsToDisambiguate: [Value.ValueType], dialog: IntentDialog? = nil)
+        -> AppIntentError {
+        AppIntentError(kind: .restartPerform, dialog: dialog ?? requestDisambiguationDialog)
+    }
+}
+
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+extension IntentParameter where Value.ValueType == String {
+    /// How the text is entered.
+    public var inputOptions: String.IntentInputOptions? {
+        if case .text(let inputOptions) = options { return inputOptions }
+        return nil
+    }
+
+    /// A parameter with a title.
+    public convenience init(title: LocalizedStringResource, description: LocalizedStringResource? = nil,
+                            default defaultValue: _const Value.UnwrappedType? = nil,
+                            inputOptions: String.IntentInputOptions? = nil, requestValueDialog: IntentDialog? = nil,
+                            inputConnectionBehavior: _const InputConnectionBehavior = .default) {
+        self.init(title, defaultValue, requestValueDialog, options: .text(inputOptions))
+    }
+
+    /// A parameter without a title.
+    @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, *)
+    public convenience init(description: LocalizedStringResource? = nil,
+                            default defaultValue: _const Value.UnwrappedType? = nil,
+                            inputOptions: String.IntentInputOptions? = nil, requestValueDialog: IntentDialog? = nil,
+                            inputConnectionBehavior: _const InputConnectionBehavior = .default) {
+        self.init(nil, defaultValue, requestValueDialog, options: .text(inputOptions))
+    }
+}
+
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+extension IntentParameter where Value.ValueType == Bool {
+    /// The texts for the two values.
+    public var displayName: Bool.IntentDisplayName? {
+        if case .toggle(let displayName) = options { return displayName }
+        return nil
+    }
+
+    /// A parameter with a title.
+    public convenience init(title: LocalizedStringResource, description: LocalizedStringResource? = nil,
+                            default defaultValue: _const Value.UnwrappedType? = nil,
+                            displayName: Bool.IntentDisplayName? = nil, requestValueDialog: IntentDialog? = nil,
+                            inputConnectionBehavior: _const InputConnectionBehavior = .default) {
+        self.init(title, defaultValue, requestValueDialog, options: .toggle(displayName))
+    }
+
+    /// A parameter without a title.
+    @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, *)
+    public convenience init(description: LocalizedStringResource? = nil,
+                            default defaultValue: _const Value.UnwrappedType? = nil,
+                            displayName: Bool.IntentDisplayName? = nil, requestValueDialog: IntentDialog? = nil,
+                            inputConnectionBehavior: _const InputConnectionBehavior = .default) {
+        self.init(nil, defaultValue, requestValueDialog, options: .toggle(displayName))
+    }
+}
+
+// GUESS: that the arguments have to be constants, as those for Double do; no name shows it for Int.
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+extension IntentParameter where Value.ValueType == Int {
+    /// How the whole number is entered.
+    public var controlStyle: IntControlStyle? {
+        if case .wholeNumber(let controlStyle) = options { return controlStyle }
+        return nil
+    }
+
+    /// A parameter with a title.
+    public convenience init(title: LocalizedStringResource, description: LocalizedStringResource? = nil,
+                            default defaultValue: _const Value.UnwrappedType? = nil,
+                            controlStyle: _const IntControlStyle = .stepper,
+                            inclusiveRange: _const InclusiveRange<Value.ValueType>? = nil,
+                            requestValueDialog: IntentDialog? = nil,
+                            inputConnectionBehavior: _const InputConnectionBehavior = .default) {
+        self.init(title, defaultValue, requestValueDialog, options: .wholeNumber(controlStyle))
+    }
+
+    /// A parameter without a title.
+    @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, *)
+    public convenience init(description: LocalizedStringResource? = nil,
+                            default defaultValue: _const Value.UnwrappedType? = nil,
+                            controlStyle: _const IntControlStyle = .stepper,
+                            inclusiveRange: _const InclusiveRange<Value.ValueType>? = nil,
+                            requestValueDialog: IntentDialog? = nil,
+                            inputConnectionBehavior: _const InputConnectionBehavior = .default) {
+        self.init(nil, defaultValue, requestValueDialog, options: .wholeNumber(controlStyle))
+    }
+}
+
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+extension IntentParameter where Value.ValueType == Double {
+    /// How the number is entered.
+    public var controlStyle: DoubleControlStyle? {
+        if case .number(let controlStyle) = options { return controlStyle }
+        return nil
+    }
+
+    /// A parameter with a title.
+    public convenience init(title: LocalizedStringResource, description: LocalizedStringResource? = nil,
+                            default defaultValue: _const Value.UnwrappedType? = nil,
+                            controlStyle: _const DoubleControlStyle = .stepper,
+                            inclusiveRange: _const InclusiveRange<Value.ValueType>? = nil,
+                            requestValueDialog: IntentDialog? = nil,
+                            inputConnectionBehavior: _const InputConnectionBehavior = .default) {
+        self.init(title, defaultValue, requestValueDialog, options: .number(controlStyle))
+    }
+
+    /// A parameter without a title.
+    @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, *)
+    public convenience init(description: LocalizedStringResource? = nil,
+                            default defaultValue: _const Value.UnwrappedType? = nil,
+                            controlStyle: _const DoubleControlStyle = .stepper,
+                            inclusiveRange: _const InclusiveRange<Value.ValueType>? = nil,
+                            requestValueDialog: IntentDialog? = nil,
+                            inputConnectionBehavior: _const InputConnectionBehavior = .default) {
+        self.init(nil, defaultValue, requestValueDialog, options: .number(controlStyle))
+    }
+}
+
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+extension IntentParameter where Value.ValueType == IntentFile {
+    /// A parameter with a title.
+    @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, *)
+    public convenience init(title: LocalizedStringResource, description: LocalizedStringResource? = nil,
+                            default defaultValue: Value.UnwrappedType? = nil,
+                            supportedContentTypes: [UTType] = [.item], requestValueDialog: IntentDialog? = nil,
+                            inputConnectionBehavior: _const InputConnectionBehavior = .default) {
+        self.init(title, defaultValue, requestValueDialog)
+    }
+
+    /// A parameter without a title.
+    @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, *)
+    public convenience init(description: LocalizedStringResource? = nil,
+                            default defaultValue: Value.UnwrappedType? = nil,
+                            supportedContentTypes: [UTType] = [.item], requestValueDialog: IntentDialog? = nil,
+                            inputConnectionBehavior: _const InputConnectionBehavior = .default) {
+        self.init(nil, defaultValue, requestValueDialog)
+    }
+}
+
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+extension IntentParameter where Value.ValueType: AppEnum {
+    /// A parameter with a title.
+    public convenience init(title: LocalizedStringResource, description: LocalizedStringResource? = nil,
+                            default defaultValue: _const Value.UnwrappedType? = nil,
+                            requestValueDialog: IntentDialog? = nil, requestDisambiguationDialog: IntentDialog? = nil,
+                            inputConnectionBehavior: _const InputConnectionBehavior = .default,
+                            supportedValues: [Value.ValueType] = Array(Value.ValueType.allCases)) {
+        self.init(title, defaultValue, requestValueDialog, disambiguation: requestDisambiguationDialog)
+    }
+
+    /// A parameter without a title.
+    @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, *)
+    public convenience init(description: LocalizedStringResource? = nil,
+                            default defaultValue: _const Value.UnwrappedType? = nil,
+                            requestValueDialog: IntentDialog? = nil, requestDisambiguationDialog: IntentDialog? = nil,
+                            inputConnectionBehavior: _const InputConnectionBehavior = .default,
+                            supportedValues: [Value.ValueType] = Array(Value.ValueType.allCases)) {
+        self.init(nil, defaultValue, requestValueDialog, disambiguation: requestDisambiguationDialog)
+    }
+}
+
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+extension IntentParameter where Value.ValueType: AppEntity {
+    /// A parameter with a title.
+    public convenience init(title: LocalizedStringResource, description: LocalizedStringResource? = nil,
+                            default defaultValue: Value.UnwrappedType? = nil, requestValueDialog: IntentDialog? = nil,
+                            requestDisambiguationDialog: IntentDialog? = nil,
+                            inputConnectionBehavior: _const InputConnectionBehavior = .default) {
+        self.init(title, defaultValue, requestValueDialog, disambiguation: requestDisambiguationDialog)
+    }
+
+    /// A parameter without a title.
+    @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, *)
+    public convenience init(description: LocalizedStringResource? = nil,
+                            default defaultValue: Value.UnwrappedType? = nil, requestValueDialog: IntentDialog? = nil,
+                            requestDisambiguationDialog: IntentDialog? = nil,
+                            inputConnectionBehavior: _const InputConnectionBehavior = .default) {
+        self.init(nil, defaultValue, requestValueDialog, disambiguation: requestDisambiguationDialog)
+    }
+}

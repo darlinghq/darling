@@ -208,6 +208,8 @@ void SectRgn(RgnHandle srcRgnA, RgnHandle srcRgnB, RgnHandle dstRgn);
 void UnionRgn(RgnHandle srcRgnA, RgnHandle srcRgnB, RgnHandle dstRgn);
 void DiffRgn(RgnHandle srcRgnA, RgnHandle srcRgnB, RgnHandle dstRgn);
 void XorRgn(RgnHandle srcRgnA, RgnHandle srcRgnB, RgnHandle dstRgn);
+void RgnToHandle(RgnHandle region, Handle flattenedRgnDataHdl);
+void HandleToRgn(Handle oldRegion, RgnHandle region);
 Boolean EmptyRgn(RgnHandle rgn);
 Boolean EqualRgn(RgnHandle rgnA, RgnHandle rgnB);
 Boolean PtInRgn(Point pt, RgnHandle rgn);
@@ -1175,6 +1177,7 @@ OSStatus FMGetFontFamilyTextEncoding(FMFontFamily iFontFamily, UInt32 *oTextEnco
 /* Quartz drawing into a port (32-bit only, as on macOS) */
 OSStatus QDBeginCGContext(CGrafPtr inPort, CGContextRef *outContext);
 OSStatus QDEndCGContext(CGrafPtr inPort, CGContextRef *inoutContext);
+OSStatus CreateCGContextForPort(CGrafPtr inPort, CGContextRef *outContext);
 OSStatus SyncCGContextOriginWithPort(CGContextRef inContext, CGrafPtr port);
 
 /* Conversion between the port's local coordinates and the screen's global ones */

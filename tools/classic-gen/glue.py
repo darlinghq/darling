@@ -442,8 +442,23 @@ class Glue:
         if not pascal and t["retreg"] and ret == "void":
             raise GlueError("%s: returnreg and no result" % name)
         out += self.extras(t)
+        post += self.quirk(name, h)
         return "static void cg%s_%s(const struct classic_glue_env *e, struct classic_regs *r)\n{\n\t%s\n}\n" % (
             "24" if variant24 else "", name, "\n\t".join(body + out + post + ["cg_rts(e, r, %d);" % (pop + pre)]))
+
+    def quirk(self, name, h):
+        """The statements of the trap's quirk= hint, run after the call and before the return."""
+        if "quirk" not in h:
+            return []
+        if h["quirk"] != "a1-past-rect" or name != "OffsetRect":
+            raise GlueError("%s: quirk=%s: the only quirk is a1-past-rect, of OffsetRect" % (name, h["quirk"]))
+        # QUIRK: after the 68k trap _OffsetRect, A1 points just past the rectangle that was moved (its address + 8).
+        # Inside Macintosh volume I ("Using Assembly Language", Register-Saving Conventions) promises nothing here: a
+        # stack-based trap preserves only A2-A6 and D3-D7. Evidence: inference, approved by the maintainer 2026-12-26: a
+        # program adds a long through A1 right after the call, expecting the word after the rectangle.
+        # Test: test_offset_rect_quirk_a1_past_rect (tests/m68k-classic/check_glue_68k.c).
+        return ["/* QUIRK: A1 = rectangle + 8, see quirk() in tools/classic-gen/glue.py */",
+                "cg_set_a(r, 1, classic_get32(cg_stack(e, r) + 8) + 8);"]
 
     def selector_of(self, t):
         """(location code, mask, stack bytes) of a selector-dispatched trap, from the dispatcher's selector-location (Multiversal):

@@ -439,7 +439,21 @@ OSErr FSSetCatalogInfo(const FSRef* ref, FSCatalogInfoBitmap whichInfo, const FS
 	if (!FSRefMakePath(ref, path))
 		return fnfErr;
 
-	// The POSIX permissions and the Finder information are applied; other catalog fields have no Linux equivalent here.
+	// The POSIX permissions, the modification date and the Finder information are applied; other catalog fields have no
+	// Linux equivalent here.
+	if (catalogInfo && (whichInfo & kFSCatInfoContentMod))
+	{
+		// UTCDateTime counts seconds from 1 January 1904, and a fraction of a second in 1/65536
+		const UTCDateTime& date = catalogInfo->contentModDate;
+		struct timespec times[2];
+
+		times[0].tv_sec = 0;
+		times[0].tv_nsec = UTIME_OMIT;
+		times[1].tv_sec = (time_t) ((((uint64_t) date.highSeconds << 32) | date.lowSeconds) - 2082844800ull);
+		times[1].tv_nsec = (long) (((uint64_t) date.fraction * 1000000000ull) >> 16);
+		if (::utimensat(AT_FDCWD, path.c_str(), times, 0) != 0)
+			return fsSpecError(errno);
+	}
 	if (catalogInfo && (whichInfo & kFSCatInfoPermissions))
 	{
 		if (::chmod(path.c_str(), catalogInfo->permissions.mode & 07777) != 0)
@@ -2035,7 +2049,7 @@ static OSErr makeFSRefFromHFSPath(const FSRefParam* param, std::string& out)
 	{
 		size_t colon = name.find(':');
 		FSVolume vol;
-		if (!fsVolumeByName(name.substr(0, colon), vol))
+		if (!fsVolumeByName(bsdNameOfHFSName(name.substr(0, colon)), vol))
 			return nsvErr;
 		path = vol.mountPoint;
 		pos = colon + 1;
@@ -2070,13 +2084,11 @@ static OSErr makeFSRefFromHFSPath(const FSRefParam* param, std::string& out)
 			size_t slash = path.find_last_of('/');
 			path = (slash == std::string::npos || slash == 0) ? std::string("/") : path.substr(0, slash);
 		}
-		else if (component.find('/') != std::string::npos)
-			return fnfErr;
 		else
 		{
 			if (path.empty() || path.back() != '/')
 				path += '/';
-			path += component;
+			path += bsdNameOfHFSName(component);
 		}
 	}
 
@@ -2563,7 +2575,7 @@ std::string fsSpecDirectory(SInt16 vRefNum, SInt32 dirID, bool* ok)
 bool fsSpecIsRootName(ConstStr255Param name, FSVolume* volume)
 {
 	FSVolume vol;
-	if (!name || name[0] == 0 || !fsVolumeByName(hfsNameToUTF8(name + 1, name[0]), vol))
+	if (!name || name[0] == 0 || !fsVolumeByName(bsdNameOfHFSName(hfsNameToUTF8(name + 1, name[0])), vol))
 		return false;
 	if (volume)
 		*volume = vol;
@@ -2573,7 +2585,7 @@ bool fsSpecIsRootName(ConstStr255Param name, FSVolume* volume)
 // The root directory of a volume is described by the volume's name, with fsRtParID as its parent.
 void fillRootFSSpec(FSSpec* spec, const FSVolume& volume)
 {
-	const std::string name = utf8ToHFSName(volume.name);
+	const std::string name = utf8ToHFSName(hfsNameOfBSDName(volume.name));
 	const size_t length = std::min<size_t>(name.size(), sizeof(spec->name) - 1);
 
 	memset(spec, 0, sizeof(*spec));

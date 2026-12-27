@@ -194,6 +194,7 @@ enum {
 	kTXNChangeStyleAction = 7
 };
 
+typedef struct TXNLongRect { SInt32 top, left, bottom, right; } TXNLongRect;
 typedef struct TXNMargins {
 	SInt16 topMargin;
 	SInt16 leftMargin;
@@ -271,6 +272,7 @@ void TXNSetFrameBounds(TXNObject iTXNObject, SInt32 iTop, SInt32 iLeft, SInt32 i
 void TXNResizeFrame(TXNObject iTXNObject, UInt32 iWidth, UInt32 iHeight, TXNFrameID iTXNFrameID);
 void TXNGetViewRect(TXNObject iTXNObject, Rect* oViewRect);
 void TXNSetViewRect(TXNObject iTXNObject, const Rect* iViewRect);
+void TXNSetRectBounds(TXNObject iTXNObject, const Rect* iViewRect, const TXNLongRect* iDestinationRect, Boolean iUpdate);
 
 OSStatus TXNSetData(TXNObject iTXNObject, TXNDataType iDataType, const void* iDataPtr, ByteCount iDataSize,
 	TXNOffset iStartOffset, TXNOffset iEndOffset);
