@@ -7,6 +7,7 @@
 #include "emu_arm64_vm.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <linux/futex.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -299,13 +300,25 @@ static void* map_exact(uintptr_t addr, size_t size, int prot, int flags, int fd,
 	return mapped;
 }
 
+// Where the first mapping without an address goes: a random place, but the same one in every process until the next
+// boot. Translations are kept for the program's next run by address, and only the same place lets that run use them.
 static uintptr_t anonymous_start(void)
 {
-	uint64_t random;
-	if (syscall(SYS_getrandom, &random, sizeof(random), 0) != (long)sizeof(random))
-		random = (uintptr_t)&random;
+	char id[36]; // random(4): a random UUID made at boot, as text
+	uint64_t seed = 0xcbf29ce484222325ull;
+	const int fd = open("/proc/sys/kernel/random/boot_id", O_RDONLY | O_CLOEXEC);
+	const bool known = fd >= 0 && read(fd, id, sizeof(id)) == (ssize_t)sizeof(id);
+	if (fd >= 0)
+		close(fd);
+	if (known) {
+		for (size_t i = 0; i < sizeof(id); ++i)
+			seed = (seed ^ (unsigned char)id[i]) * 0x100000001b3ull;
+		seed ^= seed >> 32;
+	} else if (syscall(SYS_getrandom, &seed, sizeof(seed), 0) != (long)sizeof(seed)) {
+		seed = (uintptr_t)&seed;
+	}
 	const uintptr_t slots = (EMU_ARM64_ANON_LIMIT - EMU_ARM64_ANON_BASE) / EMU_ARM64_PAGE_SIZE;
-	return EMU_ARM64_ANON_BASE + (random % slots) * EMU_ARM64_PAGE_SIZE;
+	return EMU_ARM64_ANON_BASE + (seed % slots) * EMU_ARM64_PAGE_SIZE;
 }
 
 static void* map_anonymous_locked(struct emu_arm64_vm* vm, uintptr_t hint, size_t size,

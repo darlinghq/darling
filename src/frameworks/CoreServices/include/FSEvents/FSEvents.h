@@ -130,6 +130,9 @@ extern void FSEventStreamScheduleWithRunLoop(FSEventStreamRef streamRef, CFRunLo
 
 extern void FSEventStreamSetDispatchQueue(FSEventStreamRef streamRef, dispatch_queue_t q);
 
+// Nothing below the excluded directories is reported. 1 to 8 paths; set before the stream is started.
+extern Boolean FSEventStreamSetExclusionPaths(FSEventStreamRef streamRef, CFArrayRef pathsToExclude);
+
 extern Boolean FSEventStreamStart(FSEventStreamRef streamRef);
 
 extern void FSEventStreamStop(FSEventStreamRef streamRef);

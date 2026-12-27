@@ -445,6 +445,18 @@ static const struct { const char *name; const char *super; } kSupers[] = {
 	{"MSVXPCListener", "NSXPCListener"},
 };
 
+static int check_weak_proxy(void)
+{
+	int f = 0;
+	id proxy = [MSVWeakProxy alloc]; // NSProxy has no init
+	SEL sel = @selector(respondsToSelector:);
+	if ([[proxy methodSignatureForSelector:sel] methodReturnLength] != sizeof(BOOL)) { fprintf(stderr, "FAIL proxy signature\n"); ++f; }
+	if ([proxy respondsToSelector:@selector(length)] || [proxy conformsToProtocol:@protocol(NSCopying)] ||
+	    [proxy isKindOfClass:[NSString class]] || [proxy isMemberOfClass:[NSString class]]) { fprintf(stderr, "FAIL proxy result\n"); ++f; }
+	[proxy release];
+	return f;
+}
+
 static int check_class(void *h, const void *fbase, const char *name)
 {
 	Class cls = objc_getClass(name);
@@ -498,6 +510,7 @@ int main(void)
 			f += check_sym_owner((void *)fn, hdr, kFunctions[i]);
 			if (fn && fn()) { fprintf(stderr, "FAIL %s returned a value\n", kFunctions[i]); ++f; }
 		}
+		f += check_weak_proxy();
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {
 			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;

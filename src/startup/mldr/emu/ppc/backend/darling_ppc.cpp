@@ -81,8 +81,15 @@ struct ThreadRegistration
 };
 thread_local ThreadRegistration t_registration;
 
+// Executions of a block that the interpreter runs before the block is translated. Programs run through Darling are
+// mostly short, so much of their code runs only a few times; starting them costs less CPU time with a higher count than
+// the library's default, and long computations run no slower.
+constexpr u32 INTERPRETED_HITS = 12;
+
 void ApplyInterpretedHits()
 {
+	const bool accepted = PowerPC::CPUContext::SetDefaultInterpretedHits(INTERPRETED_HITS);
+	static_cast<void>(accepted);
 	ApplyInterpretedHitsOverride("DARLING_PPC_INTERPRETED_HITS", "darling_ppc");
 }
 
