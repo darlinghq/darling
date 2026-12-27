@@ -1858,7 +1858,7 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
                     // The used rect of the last fragment of a line also covers the line fragment padding.
                     NSRange nextRange;
                     NSGlyphFragment *next = fragmentAtGlyphIndex(self, NSMaxRange(range), &nextRange);
-                    if (next == NULL || next->container != fragment->container || NSMinY(next->rect) != NSMinY(fragment->rect))
+                    if (next == NULL || next->container != fragment->container || NSMinY(next->usedRect) != NSMinY(fragment->usedRect))
                         tabEnd -= [container lineFragmentPadding];
                 }
 
@@ -2297,7 +2297,7 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
                         if (glyph == NSControlGlyph)
                             glyph = NSNullGlyph;
 
-                        advance = glyphAdvance(font, sizes, range.location + order[i], glyph, previousGlyph);
+                        advance = glyphAdvance(font, sizes, range.location + i, glyph, previousGlyph);
                         if (range.location + i <= intersect.location) {
                             // Not yet part of intersect - advance the fill rect
                             // origin to the left

@@ -75,6 +75,18 @@ int main(void) {
             failures++;
             printf("FAIL a tab that ends the text: fraction %.3f, expected 0.4\n", fraction);
         }
+
+        // A tab that does not end its line, in a paragraph with space before it, reaches all the way to the tab stop.
+        [style setParagraphSpacingBefore: 10];
+        [storage setAttributedString: [[[NSAttributedString alloc] initWithString: @"x\n\tcd" attributes: attributes] autorelease]];
+        [manager glyphRangeForTextContainer: container];
+        NSRect letter = [manager boundingRectForGlyphRange: NSMakeRange(3, 1) inTextContainer: container];
+        NSUInteger found = [manager glyphIndexForPoint: NSMakePoint(NSMinX(letter) - 3, NSMidY(letter)) inTextContainer: container
+                        fractionOfDistanceThroughGlyph: &fraction];
+        if (found != 2 || fraction < 0.9) {
+            failures++;
+            printf("FAIL the end of a tab after paragraph spacing: glyph %lu, fraction %.3f\n", (unsigned long) found, fraction);
+        }
     }
     if (failures == 0)
         printf("PASS\n");
