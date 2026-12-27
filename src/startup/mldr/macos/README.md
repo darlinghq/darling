@@ -126,9 +126,9 @@ Scripts source `host/host_arch.sh`: it sets `HOST_ARCH` (arm64 or x86_64, fails 
 
 ## dmac: one front end for the engines
 
-`dmac run [--arch arm64|x86_64|i386|ppc] [--engines DIR] [--root DIR] [--libsystem DYLIB] [--alarm S] [--print-engine] PROG [ARG...]`
+`dmac run [--arch arm64|x86_64|i386|ppc] [--engines DIR] [--root DIR [--vchroot]] [--libsystem DYLIB] [--dylib GUEST_PATH=HOST_PATH]... [--alarm S] [--print-engine] PROG [ARG...]`
 reads the Mach-O header (thin or fat) of PROG, picks the engine, and `execv`s it, so the PID and the engine's
-status are the status. Build it with `dmac/build.sh`; tests are `tests/mldr/macos/dmac/{pick.sh,argv_test.sh,run.sh,libsys.sh,bundle.sh,corpora.sh,diff_test.sh}`,
+status are the status. Build it with `dmac/build.sh`; tests are `tests/mldr/macos/dmac/{pick.sh,argv_test.sh,run.sh,libsys.sh,multidylib.sh,bundle.sh,corpora.sh,diff_test.sh}`,
 all run by `ci.sh`.
 
 - Engines come from `--engines`, `$DMAC_ENGINES` or `build-macos`. A guest of the host's own arch runs in-process,
@@ -136,7 +136,7 @@ all run by `ci.sh`.
 
   | Guest | arm64 host | x86_64 host |
   |---|---|---|
-  | arm64 | `dyld/out/test/launch` with `dyld` (`--root` goes to `launch`) | none yet (67) |
+  | arm64 | `dyld/out/test/launch` with `dyld` (`--root` and `--vchroot` go to `launch`) | none yet (67) |
   | x86_64 | `fex/fex_host --mode x86_64` | `dyld/out/test/launch` with `dyld` (no x86_64 guest dyld is built yet) |
   | i386 | `fex/fex_host --mode i386` | none yet (67) |
   | ppc | `ppc/build/ppcg_host` | `ppc/build/ppcg_host` (its build needs an arm64 host until Jit64 is wired) |
@@ -145,11 +145,19 @@ all run by `ci.sh`.
 - A fat file is tried native arch first, then in the order arm64, x86_64, i386, ppc, whether or not this host has an
   engine for the slice; only the first row of a cputype counts and a defective
   row is an error, never a fallback. `--arch` forces one. arm64e is passed through to the launcher.
+- `--dylib GUEST_PATH=HOST_PATH` (repeatable, emulated guests only) maps a dylib the guest loads by install name to a
+  host file. dmac forwards every one in the order given and checks none of them: `fex_host` and `ppcg_host` refuse a
+  bad spec, a second mapping of the same guest path and more than 8 mappings, with their status 70. `--libsystem L`
+  is one of the 8 and is the same mapping as `--dylib /usr/lib/libSystem.B.dylib=L`; a guest or dylib that loads
+  libSystem needs one of the two.
+- `--vchroot` (native guests only, needs `--root DIR`) makes the private libSystem in DIR resolve the guest's paths
+  inside DIR; the launcher does the work (`dyld-port/launch.c`).
 - `fex_host` and `ppcg_host` stop a guest after 10 s with status 70; `--alarm S` changes it and
   `--print-engine` shows the exact argv and the default: a line `arch A`, then one `arg X` line per engine argument
   (engine, its options, the guest path, the guest's arguments), then a `note:` line for the default alarm.
 - Exit codes, each with a `dmac:` prefix on stderr (guests may exit 64-69 too; the prefix tells them apart):
-  64 usage (also `--libsystem` or `--alarm` on a native guest, `--root` on an emulated one, a PROG starting with `--`),
+  64 usage (also `--libsystem`, `--dylib` or `--alarm` on a native guest, `--root` or `--vchroot` on an emulated one,
+  `--vchroot` without `--root`, a PROG starting with `--`),
   65 unrunnable (68k, PEF, ppc64, ELF, scripts, unknown cputype, no runnable slice), 66 malformed (truncated header,
   defective fat row, slice header that is not the row's arch or has the wrong byte order or width),
   67 engine not found or none for this guest on this host, 68 PROG unreadable, 69 `execv` failed, 71 bundle refused (70 is the engines' own fault status).
@@ -168,10 +176,13 @@ all run by `ci.sh`.
   and `libsystem_bsd.c` (host build), and three of `dyld-port/libc.sh`'s arm64 programs in four rows (status 0 and
   9, host builds). Every run must exit with the row's status and print no `FAIL` line, and status, stdout and the
   files left in its work dir must agree across the runs. Its inputs are the outputs of
-  `tests/mldr/macos/{x86guest,i386guest,ppcguest}/run.sh` and `dyld-port/run.sh` + `libc.sh`. `bundle.sh` checks the
+  `tests/mldr/macos/{x86guest,i386guest,ppcguest}/run.sh` and `dyld-port/run.sh` + `libc.sh`. `multidylib.sh` does
+  the same for `--dylib` with the guests of `tests/mldr/macos/{x86_64,i386,ppc}_multidylib.sh` (one to three dylibs
+  besides libSystem, one over the loader's slide step; the arm64 build of the same source or the harness text as
+  reference) and for `--root --vchroot` with the arm64 guest of `mach_m6.sh` in a copy of its root. `bundle.sh` checks the
   plist reading and each refusal without an engine, then runs a bundle around one of those guests per arch through
   dmac with the same status, stdout and banner (arm64: stderr) as its executable.
-- Differential harness `tests/mldr/macos/dmac/diff.sh`, sourced by case lists (`libsys.sh`, `corpora.sh`): a case
+- Differential harness `tests/mldr/macos/dmac/diff.sh`, sourced by case lists (`libsys.sh`, `multidylib.sh`, `corpora.sh`): a case
   runs a guest through `dmac run`, optionally straight through its engine, and a host build of the same source (or
   a fixed text), each with `env -i`, `umask 022` and a fresh copy of a fixture dir as its cwd at the same path, and
   compares exit status, stdout and the file tree left behind (paths, types, permission bits, file sizes and
@@ -185,7 +196,7 @@ all run by `ci.sh`.
   whole on timeout), copies a failing test's log and output to `DIR/fail/`, and exits 0 only if all passed (with
   `REQUIRE`, a skipped arch or a skipped probe for it fails). It only wipes a `DIR` that is new, empty or an earlier
   ci.sh output. `black` is the launch path as a user sees it: guest output, status and files through `dmac run` and
-  dmac's documented exit codes and refusals (`run.sh`, `libsys.sh`, `bundle.sh`, `corpora.sh`), the acceptance set a
+  dmac's documented exit codes and refusals (`run.sh`, `libsys.sh`, `multidylib.sh`, `bundle.sh`, `corpora.sh`), the acceptance set a
   replacement implementation must pass. `white` checks dmac's own implementation (`pick.sh`, `argv_test.sh`,
   `docs_check.sh`, `diff_test.sh`, `probes.py`); on an arm64 host with Rosetta 2 it also builds dmac for x86_64 and
   repeats `pick.sh` and `argv_test.sh` with it, which tests the host tool only, never a guest.
