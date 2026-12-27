@@ -975,6 +975,24 @@ if (TARGET EmailDaemon AND TARGET swiftFoundation AND "x86_64" IN_LIST DARLING_A
 	set_tests_properties(emaildaemon_swift_x86_64 PROPERTIES TIMEOUT 60)
 endif()
 
+# Mail minimal stub (LP64-only)
+if (TARGET Mail AND DARLING_ARCHS_64BIT)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target mail_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/mail.m)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/Mail/include"
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/MailCore/include"
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/EmailDaemon/include"
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/Email/include"
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/EmailFoundation/include"
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/AppleAccount/include")
+		target_compile_options(${target} PRIVATE -fno-objc-arc)
+		target_link_libraries(${target} system objc Foundation MailCore EmailDaemon Email Mail)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
 # HeroDataClient
 if (TARGET HeroDataClient AND DARLING_ARCHS_64BIT)
 	darling_guest_test(herodataclient ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES ProtocolBuffer HeroDataClient)
