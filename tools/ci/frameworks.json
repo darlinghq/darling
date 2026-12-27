@@ -336,6 +336,7 @@
   "pfw-IntelligenceFlowShared": {"dirs": ["src/private-frameworks/IntelligenceFlowShared"], "deps": []},
   "pfw-IntentsFoundation": {"dirs": ["src/private-frameworks/IntentsFoundation"], "deps": []},
   "pfw-InternationalSupport": {"dirs": ["src/private-frameworks/InternationalSupport"], "deps": []},
+  "pfw-Mail": {"dirs": ["src/private-frameworks/Mail"], "deps": ["gui-cluster", "pfw-Email", "pfw-EmailDaemon", "pfw-MailCore"]},
   "pfw-MailCore": {"dirs": ["src/private-frameworks/MailCore"], "deps": ["gui-cluster", "pfw-EmailFoundation"]},
   "pfw-MediaRemote": {"dirs": ["src/private-frameworks/MediaRemote"], "deps": ["pfw-MediaServices", "pfw-ProtocolBuffer"]},
   "pfw-VectorKit": {"dirs": ["src/private-frameworks/VectorKit"], "deps": ["gui-cluster"]},
