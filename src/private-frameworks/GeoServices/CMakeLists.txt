@@ -14,7 +14,9 @@ add_framework(GeoServices
 
 	SOURCES
 		src/GEOClasses.m
+		src/GEOConstants.m
 		src/GEOFunctions.m
+		src/GEOStubs.m
 
 	DEPENDENCIES
 		system
