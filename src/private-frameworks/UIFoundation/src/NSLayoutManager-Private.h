@@ -51,6 +51,13 @@ static inline CGFloat _UIFGlyphAdvance(NSFont *font, _UIFKerning kerning, NSGlyp
 - (CGFloat) _raiseForAttributes: (NSDictionary *) attributes inLayoutManager: (NSLayoutManager *) layoutManager;
 @end
 
+@class _UIFGlyphSequence;
+
+@interface NSLayoutManager (UIFoundationGlyphSequences)
+// The sequence that holds the character, nil for a character that is laid out by itself. See NSGlyphSequence.h.
+- (_UIFGlyphSequence *) _glyphSequenceAtCharacterIndex: (NSUInteger) charIndex;
+@end
+
 @interface NSLayoutManager (UIFoundationScreenFonts)
 // The font that layout and drawing use in place of a font of the text: its screen variant when usesScreenFonts.
 - (NSFont *) _layoutFontForFont: (NSFont *) font;
