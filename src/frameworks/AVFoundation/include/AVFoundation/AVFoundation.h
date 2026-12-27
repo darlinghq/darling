@@ -501,6 +501,7 @@
 #import <AVFoundation/AVSampleBufferDisplayLayerContentLayer.h>
 #import <AVFoundation/AVSampleBufferDisplayLayerInternal.h>
 #import <AVFoundation/AVSampleBufferDisplayLayer.h>
+#import <AVFoundation/AVSampleBufferVideoRenderer.h>
 #import <AVFoundation/AVVideoPerformanceMetricsInternal.h>
 #import <AVFoundation/AVVideoPerformanceMetrics.h>
 #import <AVFoundation/AVAssetCollectionInspector.h>

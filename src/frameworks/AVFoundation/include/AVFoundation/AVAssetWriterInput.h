@@ -40,10 +40,18 @@ extern AVAssetWriterInputMediaDataLocation const AVAssetWriterInputMediaDataLoca
 
 + (instancetype)assetWriterInputWithMediaType:(AVMediaType)mediaType outputSettings:(NSDictionary<NSString *, id> *)outputSettings;
 - (instancetype)initWithMediaType:(AVMediaType)mediaType outputSettings:(NSDictionary<NSString *, id> *)outputSettings;
+// The hint describes the samples that will be appended. The video size is taken from it when outputSettings has neither width nor height.
++ (instancetype)assetWriterInputWithMediaType:(AVMediaType)mediaType outputSettings:(NSDictionary<NSString *, id> *)outputSettings
+	sourceFormatHint:(CMFormatDescriptionRef)sourceFormatHint;
+- (instancetype)initWithMediaType:(AVMediaType)mediaType outputSettings:(NSDictionary<NSString *, id> *)outputSettings
+	sourceFormatHint:(CMFormatDescriptionRef)sourceFormatHint;
 
 @property (nonatomic, readonly) AVMediaType mediaType;
 @property (nonatomic, readonly) NSDictionary<NSString *, id> *outputSettings;
+@property (nonatomic, readonly) CMFormatDescriptionRef sourceFormatHint;
 @property (nonatomic) BOOL expectsMediaDataInRealTime;
+// A preference, which cannot be set once writing has started. The writer interleaves every track whatever it says.
+@property (nonatomic, copy) AVAssetWriterInputMediaDataLocation mediaDataLocation API_AVAILABLE(macos(10.13));
 @property (nonatomic) CGAffineTransform transform;
 @property (nonatomic) CMTimeScale mediaTimeScale;
 @property (nonatomic, readonly, getter=isReadyForMoreMediaData) BOOL readyForMoreMediaData;

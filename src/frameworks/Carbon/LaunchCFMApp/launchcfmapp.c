@@ -104,6 +104,7 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	native.env.fragments = &fragments;
+	cfm_main_set_fragments(&fragments);
 	/* CarbonCore is found at its install path, so that LaunchCFMApp does not link it; a program without it can still run */
 	if (host.open_library(host.ctx, CARBONCORE) && host.lookup(host.ctx, CARBONCORE, "__cfm_register_fragment_loader", &hook))
 		cfm_fragments_register_with_carbon(&fragments, (cfm_register_loader_fn)(uintptr_t)hook);

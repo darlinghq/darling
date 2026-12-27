@@ -21,6 +21,7 @@
 #ifndef _DataDetectors_H_
 #define _DataDetectors_H_
 
+#import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
 
 #import <DataDetectors/DDActionViewPresenter.h>
@@ -28,9 +29,7 @@
 #import <DataDetectors/DDHighlightsDelegate.h>
 #import <DataDetectors/DDMiscActionProtocol.h>
 #import <DataDetectors/DDOperationDelegate.h>
-#import <DataDetectors/NSPopoverDelegate.h>
 #import <DataDetectors/NSRemoteViewDelegate.h>
-#import <DataDetectors/NSWindowDelegate.h>
 #import <DataDetectors/QLPreviewMenuItemDelegate.h>
 #import <DataDetectors/DDMenuItem.h>
 #import <DataDetectors/DDRemoteBubbleActionController.h>
