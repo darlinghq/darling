@@ -24,6 +24,123 @@
 // or on its dispatch queue. A scheduled session keeps itself alive until it is unscheduled, so a callout never
 // outlives its session.
 #include "DAPrivate.h"
+#if defined(__ppc__)
+
+// The PowerPC slice has no XPC transport, so it has no daemon events to register or schedule.
+void _DASessionConnect(DASessionRef session)
+{
+	(void) session;
+}
+
+void _DASessionDisconnect(DASessionRef session)
+{
+	(void) session;
+}
+
+void DASessionScheduleWithRunLoop(DASessionRef session, CFRunLoopRef runLoop, CFStringRef runLoopMode)
+{
+	(void) session;
+	(void) runLoop;
+	(void) runLoopMode;
+}
+
+void DASessionUnscheduleFromRunLoop(DASessionRef session, CFRunLoopRef runLoop, CFStringRef runLoopMode)
+{
+	(void) session;
+	(void) runLoop;
+	(void) runLoopMode;
+}
+
+void DARegisterIdleCallback(DASessionRef session, void (*callback)(void*), void* context)
+{
+	(void) session;
+	(void) callback;
+	(void) context;
+}
+
+void DARegisterDiskAppearedCallback(DASessionRef session, CFDictionaryRef match,
+	DADiskAppearedCallback callback, void* context)
+{
+	(void) session;
+	(void) match;
+	(void) callback;
+	(void) context;
+}
+
+void DARegisterDiskDisappearedCallback(DASessionRef session, CFDictionaryRef match,
+	DADiskDisappearedCallback callback, void* context)
+{
+	(void) session;
+	(void) match;
+	(void) callback;
+	(void) context;
+}
+
+void DARegisterDiskDescriptionChangedCallback(DASessionRef session, CFDictionaryRef match,
+	CFArrayRef watch, DADiskDescriptionChangedCallback callback, void* context)
+{
+	(void) session;
+	(void) match;
+	(void) watch;
+	(void) callback;
+	(void) context;
+}
+
+void DARegisterDiskUnmountApprovalCallback(DASessionRef session, CFDictionaryRef match,
+	DADiskUnmountApprovalCallback callback, void* context)
+{
+	(void) session;
+	(void) match;
+	(void) callback;
+	(void) context;
+}
+
+void DARegisterDiskEjectApprovalCallback(DASessionRef session, CFDictionaryRef match,
+	DADiskEjectApprovalCallback callback, void* context)
+{
+	(void) session;
+	(void) match;
+	(void) callback;
+	(void) context;
+}
+
+void DAUnregisterCallback(DASessionRef session, void* callback, void* context)
+{
+	(void) session;
+	(void) callback;
+	(void) context;
+}
+
+void DAUnregisterApprovalCallback(DASessionRef session, void* callback, void* context)
+{
+	(void) session;
+	(void) callback;
+	(void) context;
+}
+
+void _DASessionComplete(DASessionRef session, const char* name, void* function, void* context,
+	DAReturn status, CFStringRef string)
+{
+	if (function == NULL)
+		return;
+	DADiskRef disk = DADiskCreateFromBSDName(NULL, session, name);
+	DADissenterRef dissenter = status == kDAReturnSuccess ? NULL : DADissenterCreate(NULL, status, string);
+	((DADiskUnmountCallback) function)(disk, dissenter, context);
+	if (dissenter != NULL)
+		CFRelease(dissenter);
+	if (disk != NULL)
+		CFRelease(disk);
+}
+
+void _DASessionRequest(DASessionRef session, const char* op, const char* name, uint64_t options,
+	void* function, void* context)
+{
+	(void) op;
+	(void) options;
+	_DASessionComplete(session, name, function, context, kDAReturnUnsupported, NULL);
+}
+
+#else
 #include "DAProtocol.h"
 
 #include <DiskArbitration/DiskArbitrationPrivate.h>
@@ -1036,3 +1153,4 @@ void _DASessionRequest(DASessionRef session, const char* op, const char* name, u
 	});
 	xpc_release(message);
 }
+#endif
