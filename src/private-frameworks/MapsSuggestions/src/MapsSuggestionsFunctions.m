@@ -227,7 +227,7 @@ EXPORT NSTimeZone *MapsSuggestionsTimeZone(void)
 
 // Compares the number of the day in the year. The year itself does not count.
 // QUIRK: on macOS 26.7.3, after the end of February of a leap year, this is another date than in other years: March 1, 2023 and
-// February 29, 2024 are the same day (black-box observation, tier 2: run 52042551835 in PROVENANCE.md, tests/src/mapssuggestions.m).
+// February 29, 2024 are the same day (black-box observation, tier 2: PROVENANCE.md, tests/src/mapssuggestions.m).
 EXPORT BOOL MapsSuggestionsIsSameDayOfYear(NSDate *a, NSDate *b)
 {
 	if (!a || !b) return a == b;
