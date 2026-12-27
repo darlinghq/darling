@@ -3456,6 +3456,11 @@ if (TARGET MailUI AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# What MailUI adds to AppKit classes
+if (TARGET MailUI AND DARLING_ARCHS_64BIT)
+	darling_guest_test(mailui_appkit DISPLAY ARCHS arm64 x86_64 LIBRARIES AppKit Foundation)
+endif()
+
 # The Swift API of MailUI
 if (TARGET swiftSwiftUI AND TARGET swiftAppIntents AND TARGET swiftCoreLocation AND TARGET MailUI AND "x86_64" IN_LIST DARLING_ARCHS)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
