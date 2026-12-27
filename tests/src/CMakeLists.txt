@@ -40,6 +40,9 @@ if (COMPONENT_gui)
 	darling_guest_test(disk_image_type_tags LIBRARIES CoreServices CoreFoundation)
 endif()
 
+# LaunchServices: applications and documents named by relative paths, by open(1) and by the API
+darling_guest_test(launchservices_open_relative_path LIBRARIES AppKit CoreServices)
+
 # QuartzCore
 foreach (name IN ITEMS autoresizing contents_center contents_rect corner_radius_clip property_types
 		remote_context_zero_bounds remote_layer_frame_memory sublayers_nil sublayer_transform_clip transformed_frame)
