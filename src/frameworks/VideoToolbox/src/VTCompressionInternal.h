@@ -30,6 +30,6 @@ OSStatus VTCompressionSessionCopyPropertyInternal(VTSessionRef session, CFString
 OSStatus VTCompressionSessionCopySupportedPropertyDictionaryInternal(VTSessionRef session, CFDictionaryRef *out);
 
 // Whether the host has the FFmpeg functions that this framework calls. In VTSessions.c.
-bool VTFFmpegAvailable(void);
+__attribute__((visibility("hidden"))) bool VTFFmpegAvailable(void);
 
 #endif
