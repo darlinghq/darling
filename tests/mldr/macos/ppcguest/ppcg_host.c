@@ -467,7 +467,7 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 		int err = guest_sys_mmap(&g_gs, a0, a1, a2, a3, (int32_t)a4, (int64_t)(((uint64_t)cpu->gpr[8] << 32) | cpu->gpr[9]), &at);
 		return err ? fail(cpu, err) : succeed(cpu, (uint32_t)at);
 	}
-	case SYS_munmap: {
+	case SYS_munmap: { /* no g_gs.invalidate hook, on purpose: Dolphin verifies a block's code at entry unless ProtectCode marked the page read-only, and this host never calls it; if it ever does, install a darwin_ppc_invalidate */
 		uint64_t plen = ((uint64_t)a1 + GMEM_PAGE - 1) & ~(GMEM_PAGE - 1);
 		if ((a0 & (GMEM_PAGE - 1)) || a1 == 0 || a0 + plen > WINDOW_SIZE) return fail(cpu, EINVAL);
 		long r = gmem_unmap((uint64_t)g_gs.win + a0, plen);

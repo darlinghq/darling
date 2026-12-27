@@ -44,6 +44,7 @@ link() { local name="$1" obj="$2" dylib="$3"; shift 3; "$LD64" -arch i386 -macos
 "${CC[@]}" -fno-pic -c "$HERE/hello.c" -o "$G/hello.o"; link hello "$G/hello.o" "$LIB"
 "${CC[@]}" -fPIC -c "$HERE/neg.c" -o "$G/neg.o"; link neg "$G/neg.o" "$LIB" -pie # PIE: its stubs are text-relocated
 "${CC[@]}" -fno-pic -c "$HERE/io.c" -o "$G/io.o"; link io "$G/io.o" "$LIB"
+"${CC[@]}" -fno-pic -c "$HERE/../stale.c" -o "$G/stale.o"; link stale "$G/stale.o" "$LIB"
 "${CC[@]}" -fPIC -c "$HERE/io.c" -o "$G/io_pie.o"; link io_pie "$G/io_pie.o" "$LIB" -pie
 for g in ptrs bigaddend nodone; do "${CC[@]}" -fPIC -c "$HERE/$g.c" -o "$G/$g.o"; link "$g" "$G/$g.o" "$LIB" -pie; done
 link hello_other "$G/hello.o" "$L/libother.dylib"
@@ -122,6 +123,17 @@ echo "== ptrs guest: scaled-skip rebase and bind opcodes with 4-byte pointers"
 run "$G/ptrs"
 { [ "$rc" = 0 ] && [ "$(cat "$OUT/o.out")" = "ptrs ok" ]; } || fail "ptrs rc=$rc stdout '$(cat "$OUT/o.out")': $(tail -2 "$OUT/o.err")"
 echo "  ok: pointers after 0x40-class and 0xb0-class opcodes are right"
+
+echo "== translated code the guest replaces, rewrites or takes away: the new bytes must run, not the old translation"
+for v in A B E; do # A: MAP_FIXED of a file, B: rewrite while RW then PROT_READ, E: the same on two pages, code in page 2
+	run "$G/stale" $v "$OUT/stale.bin"
+	[ "$rc" = 12 ] || fail "stale $v: rc=$rc (11 means the old translation ran): $(tail -2 "$OUT/o.err")"
+done
+for v in C D F; do # the page is gone (munmap, vm_deallocate, mprotect NONE): calling it must fault
+	run "$G/stale" $v
+	[ "$rc" = 70 ] || fail "stale $v: rc=$rc (11 means the old translation ran): $(tail -2 "$OUT/o.err")"
+done
+echo "  ok: stale A, B, E run the new code; C and D and F fault"
 
 echo "== BSD calls: libsystem_bsd.c (-DNARROW) on this libSystem vs the same source on the arm64 host libSystem (stdout, status)"
 bsd_scratch() { rm -rf "$1"; mkdir -p "$1"; (cd "$1" && pwd -P); }
@@ -214,7 +226,8 @@ nm_expect gtod3 70 "unsupported guest gettimeofday with a third argument"
 nm_expect dup2stdio 9 "dup2stdio: EBADF" "$OUT/in.txt"
 nm_expect setflstdio 9 "setflstdio: EBADF"
 ln -sf /dev/fd/1 "$OUT/devlink"
-nm_expect devfd 13 "devfd: EACCES" "$OUT/devlink"
+mkdir -p "$OUT/rel/a/b"; up=$(printf '../%.0s' $(seq "$(cd "$OUT/rel" && pwd -P | tr -cd / | wc -c)")); ln -sf "${up}dev/fd/77" "$OUT/rel/dang" # fd 77 is not open: the link dangles, so only its relative target decides
+nm_expect devfd 13 "devfd: EACCES" "$OUT/devlink" "$OUT/rel/dang" "$OUT/rel/a/b"
 nm_expect pipefail 24 "pipefail: EMFILE"
 nm_expect getcwdfit 0 "getcwdfit: ok"
 nm_expect stdioflags 9 "stdioflags: EBADF"

@@ -14,6 +14,8 @@ struct guest_sys {
 	bool allow_shared_fixed;
 	uint64_t mmap_next;
 	uint64_t mmap_hi;
+	/* Called after guest-visible memory changed (guest addresses): the emulator drops translations of it. NULL: none. */
+	void (*invalidate)(uint64_t addr, uint64_t len);
 	bool fds[256];
 	bool stdio_dup[256];
 	void (*die_fn)(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -51,6 +53,7 @@ int guest_sys_pipe(struct guest_sys *gs, uint64_t *r0, uint64_t *r1);
 int guest_sys_kill(const struct guest_sys *gs, int32_t pid, int32_t sig, uint64_t posix, const char *pc_name, uint64_t pc);
 int guest_sys_fcntl_check(struct guest_sys *gs, uint64_t fd_arg, int cmd, uint64_t arg, const char *pc_name, uint64_t pc, int *out_fd, uint64_t *out_ret);
 int guest_sys_ioctl_check(const struct guest_sys *gs, uint64_t fd_arg, uint32_t cmd, const char *pc_name, uint64_t pc, int *out_fd);
+void guest_sys_invalidate(const struct guest_sys *gs, uint64_t addr, uint64_t len); /* the one place that calls the hook */
 int guest_sys_mmap(struct guest_sys *gs, uint64_t addr, uint64_t len, uint64_t prot, uint64_t flags, int32_t fd, int64_t off, uint64_t *ret);
 
 #endif

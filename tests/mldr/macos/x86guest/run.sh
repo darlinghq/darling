@@ -34,7 +34,7 @@ mkdir -p "$L/tbdb"; sed 's/symbols: *\[/symbols:         [ _dyld_stub_bindX,/' "
 sed 's#/usr/lib/libSystem.B.dylib#/usr/lib/libother.dylib#' "$L/tbd/libSystem.tbd" > "$L/tbd/libother.tbd"
 CF=(-arch x86_64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -Wl,-bind_at_load)
 G="$OUT/g"; rm -rf "$G"; mkdir -p "$G"
-for g in hello:"$HERE/../libsystem_hello.c" io:"$HERE/io.c" neg:"$HERE/neg.c" unalign:"$HERE/unalign.c"; do
+for g in hello:"$HERE/../libsystem_hello.c" io:"$HERE/io.c" neg:"$HERE/neg.c" unalign:"$HERE/unalign.c" stale:"$HERE/../stale.c"; do
 	clang "${CF[@]}" -Wl,-headerpad,0x1000 -L"$L/tbd$([ "${g%%:*}" = neg ] && echo b)" -lSystem "${g#*:}" -o "$G/${g%%:*}"
 done
 clang "${CF[@]}" -L"$L/tbd" -lother "$HERE/../libsystem_hello.c" -o "$G/hello_other"
@@ -93,6 +93,17 @@ head -c 65536 /dev/zero > "$OUT/ua.bin"
 run "$G/unalign" "$OUT/ua.bin"
 { [ "$rc" = 0 ] && grep -qx 'unalign: ok' "$OUT/o.err"; } || fail "unalign rc=$rc: $(tail -2 "$OUT/o.err")"
 echo "  ok: the JIT's atomic stores and loads that fault on a misaligned address are emulated; the guest reads back every value"
+
+echo "== translated code the guest replaces, rewrites or takes away: the new bytes must run, not the old translation"
+for v in A B E; do # A: MAP_FIXED of a file, B: rewrite while RW then PROT_READ, E: the same on two pages, code in page 2
+	run "$G/stale" $v "$OUT/stale.bin"
+	[ "$rc" = 12 ] || fail "stale $v: rc=$rc (11 means the old translation ran): $(tail -2 "$OUT/o.err")"
+done
+for v in C F; do # the page is gone (munmap, mprotect NONE): calling it must fault
+	run "$G/stale" $v
+	[ "$rc" = 70 ] || fail "stale $v: rc=$rc (11 means the old translation ran): $(tail -2 "$OUT/o.err")"
+done
+echo "  ok: stale A, B, E run the new code; C and F fault"
 
 echo "== BSD calls: libsystem_bsd.c on this libSystem vs the same source on the arm64 host libSystem (stdout, status)"
 bsd_scratch() { rm -rf "$1"; mkdir -p "$1"; (cd "$1" && pwd -P); }
@@ -189,7 +200,12 @@ mkchain() { # prefix hops target: prefix1 -> prefix2 -> ... -> target
 	for ((i = $2; i >= 1; i--)); do ln -sf "$([ "$i" = "$2" ] && echo "$3" || echo "$1$((i + 1))")" "$OUT/$1$i"; done
 }
 mkchain devc3_ 3 /dev/fd/1; mkchain devc9_ 9 /dev/fd/1; mkchain okc3_ 3 "$OUT/in.txt"
-nm_expect devfd 13 "devfd: EACCES" "$OUT/devlink" "$OUT/devc3_1" "$OUT/devc9_1" "$OUT/okc3_1"
+mkdir -p "$OUT/rel/a/b"; up=$(printf '../%.0s' $(seq "$(cd "$OUT/rel" && pwd -P | tr -cd / | wc -c)")); ln -sf "${up}dev/fd/77" "$OUT/rel/dang" # fd 77 is not open: the link dangles, so only its relative target decides
+nm_expect devfd 13 "devfd: EACCES" "$OUT/devlink" "$OUT/devc3_1" "$OUT/devc9_1" "$OUT/okc3_1" "$OUT/rel/dang" "$OUT/rel/a/b"
+mkdir -p "$OUT/devdir/dev/fd"; printf x > "$OUT/devdir/dev/fd/f"
+(cd /dev/fd && run "$G/neg" devcwd "$OUT/devdir/dev/fd"; echo "$rc" > "$OUT/devcwd.rc") # the harness itself starts inside /dev/fd
+{ [ "$(cat "$OUT/devcwd.rc")" = 13 ] && grep -qF "devcwd: EACCES" "$OUT/o.err"; } || fail "guest 'devcwd': rc=$(cat "$OUT/devcwd.rc") stderr=$(tail -2 "$OUT/o.err")"
+echo "  ok: guest 'devcwd' -> 13"
 nm_expect pipefail 24 "pipefail: EMFILE"
 nm_expect getcwdfit 0 "getcwdfit: ok"
 nm_expect stdioflags 9 "stdioflags: EBADF"

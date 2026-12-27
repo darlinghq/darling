@@ -142,7 +142,8 @@ int main(int argc, char **argv)
 		n += argc > 2 && open(argv[2], 1) == -1 && *__error() == 13; /* argv[2]: a symlink to /dev/fd/1 */
 		n += d >= 3 && openat(d, "stdin", 0) == -1 && *__error() == 13;
 		n += chdir("/dev") == 0 && open("fd/0", 0) == -1 && *__error() == 13;
-		fin("devfd: EACCES\n", n == 6 ? 13 : 41);
+		n += argc > 4 && chdir(argv[4]) == 0 && open(argv[3], 1) == -1 && *__error() == 13; /* argv[3]: a dangling symlink whose relative target reaches /dev/fd/77 from its own directory, opened from the deeper argv[4] */
+		fin("devfd: EACCES\n", n == 7 ? 13 : 41);
 	}
 	if (is(m, "pipefail")) { /* no descriptor slot left: pipe fails with EMFILE, carry and errno intact, and writes nothing */
 		int p[2] = { -1, -1 };

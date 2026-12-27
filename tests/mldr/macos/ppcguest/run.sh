@@ -36,9 +36,10 @@ ld -dylib -install_name /usr/lib/libSystem.B.dylib -o "$L/libSystem.B.dylib" "$L
 ld -dylib -install_name /usr/lib/libother.dylib -o "$L/libother.dylib" "$L/libsystem.o" "$L/libsystem_exit.o"
 LIB="$L/libSystem.B.dylib"
 as -o "$G/crt.o" "$SRC/crt_ppc.s"
-cc() { "$T-gcc" -c -O1 -Wall -Werror -ffreestanding -fno-builtin -fno-stack-protector -I"$SRC" "$1" -o "$2"; }
-for g in hello io neg; do
-	cc "$SRC/$g.c" "$G/$g.o"
+cc() { "$T-gcc" -c -O1 -Wall -Werror -ffreestanding -fno-builtin -fno-stack-protector -I"$SRC" -I"$HERE/.." "$1" -o "$2"; }
+for g in hello io neg stale; do
+	gsrc="$SRC/$g.c"; [ "$g" != stale ] || gsrc="$HERE/../stale.c"
+	cc "$gsrc" "$G/$g.o"
 	ld -e start -pagezero_size 0x4000 -o "$G/$g" "$G/crt.o" "$G/$g.o" "$LIB"
 done
 ld -e start -pagezero_size 0x4000 -o "$G/hello_other" "$G/crt.o" "$G/hello.o" "$L/libother.dylib"
@@ -69,7 +70,7 @@ want="___error __exit _access _chdir _close _dup _dup2 _exit _fcntl _fstat _ftru
 [ "$("$T-dyldinfo" -bind "$G/hello" | grep -c ' libSystem  ')" = 13 ] || fail "hello must bind all 13 exports"
 ops="$("$T-dyldinfo" -opcodes "$G/neg")$("$T-dyldinfo" -opcodes "$LIB")" # the run tests below only mean something if ld64 really emitted these forms
 for op in DO_BIND_ULEB_TIMES_SKIPPING_ULEB DO_BIND_ADD_ADDR_IMM_SCALED REBASE_OPCODE_DO_REBASE_IMM_TIMES\(3\) REBASE_OPCODE_DO_REBASE_ADD_ADDR_ULEB; do
-	printf '%s' "$ops" | grep -q "$op" || fail "ld64 did not emit $op: the stream tests would not cover it"
+	grep -q "$op" <<<"$ops" || fail "ld64 did not emit $op: the stream tests would not cover it"
 done
 echo "  ok: ppc big-endian images with LC_DYLD_INFO_ONLY; guests depend only on /usr/lib/libSystem.B.dylib; exactly 55 exports, no imports; runs, skips and scaled gaps in both streams"
 
@@ -107,6 +108,17 @@ run "$G/io" "$OUT/in.txt" "$OUT/out.txt"
 [ "$(cat "$OUT/o.out")" = "$(printf 'table-0 table-1\nfile content\nio ok')" ] || fail "$core io stdout: $(cat "$OUT/o.out")"
 [ "$(cat "$OUT/out.txt")" = "written by guest" ] && [ "$(stat -f %Lp "$OUT/out.txt")" = 600 ] || fail "$core io output file wrong"
 echo "  ok: io guest exits 0, stdout and the file it wrote are exact"
+
+echo "== translated code the guest replaces, rewrites or takes away: the new bytes must run, not the old translation"
+for v in A B E; do # A: munmap and a fixed vm_allocate (MAP_FIXED is refused here); the others as on x86
+	run "$G/stale" $v "$OUT/stale.bin"
+	[ "$rc" = 12 ] || fail "$core stale $v: rc=$rc (11 means the old translation ran): $(tail -2 "$OUT/o.err")"
+done
+for v in C D; do # munmap, vm_deallocate: calling the page must fault (not F: a 4K NONE page inside a readable 16K host page stays readable here)
+	run "$G/stale" $v
+	[ "$rc" = 70 ] || fail "$core stale $v: rc=$rc: $(tail -2 "$OUT/o.err")"
+done
+echo "  ok: stale A, B, E run the new code; C and D fault (no host hook: Dolphin verifies blocks at entry)"
 
 echo "== BSD calls: libsystem_bsd.c on this libSystem vs the same source on the arm64 host libSystem (stdout, status)"
 um="$(umask)"; umask 022; run "$G/bsd" "$(bsd_scratch "$OUT/bsd_gst.dir")" "$OUT/fx.txt" /dev/null; umask "$um"; cp "$OUT/o.out" "$OUT/bsd_gst.out"

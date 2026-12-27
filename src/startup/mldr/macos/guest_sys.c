@@ -216,6 +216,11 @@ int guest_sys_ioctl_check(const struct guest_sys *gs, uint64_t fd_arg, uint32_t 
 	return 0;
 }
 
+void guest_sys_invalidate(const struct guest_sys *gs, uint64_t addr, uint64_t len)
+{
+	if (gs->invalidate && len) gs->invalidate(addr, len);
+}
+
 int guest_sys_mmap(struct guest_sys *gs, uint64_t addr, uint64_t len, uint64_t prot, uint64_t flags, int32_t fd, int64_t off, uint64_t *ret)
 {
 	const uint64_t kinds = GS_MAP_SHARED | GS_MAP_PRIVATE;
@@ -243,7 +248,7 @@ int guest_sys_mmap(struct guest_sys *gs, uint64_t addr, uint64_t len, uint64_t p
 		if (addr & (unit - 1)) return EINVAL;
 		if (!guest_sys_in_window(gs, addr, rlen)) return ENOMEM;
 		at = addr;
-		gmem_unmap((uint64_t)gs->win + at, rlen);
+		gmem_unmap((uint64_t)gs->win + at, rlen); /* its result is not trusted either way: it can fail after it unmapped */
 	} else {
 		if (at > gs->mmap_hi || rlen > gs->mmap_hi - at) return ENOMEM;
 		gs->mmap_next = at + rlen;
@@ -251,6 +256,7 @@ int guest_sys_mmap(struct guest_sys *gs, uint64_t addr, uint64_t len, uint64_t p
 	unsigned gprot = (unsigned)(prot & 3) | (prot & 4 ? GMEM_PROT_READ : 0);
 	unsigned gflags = (shared ? GMEM_MAP_SHARED : GMEM_MAP_PRIVATE) | (flags & GS_MAP_ANON ? GMEM_MAP_ANON : 0);
 	long r = gmem_map((uint64_t)gs->win + at, rlen, gprot, gflags, hfd, (long)off);
+	if (flags & GS_MAP_FIXED) guest_sys_invalidate(gs, at, rlen); /* also when the new map failed: the old pages may be gone */
 	if (r < 0) return r == GMEM_EWXUNION ? EACCES : (int)(-r);
 	*ret = at;
 	return 0;

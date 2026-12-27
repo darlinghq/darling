@@ -1,0 +1,103 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Guest for translated-code invalidation: stale A|B|C|D|E|F [FILE]. It runs a stub returning 11, changes the code
+ * under the same address and runs it again. 12 means the new bytes ran, 11 a stale translation.
+ *   A replaces the page: x86 MAP_FIXED of FILE (the page arrives executable, no mprotect follows); ppc refuses
+ *     MAP_FIXED, so munmap and a fixed vm_allocate
+ *   B rewrites it while RW, after running it there, then drops to PROT_READ (neither W nor X requested)
+ *   E is B's change on a two-page mprotect with the code in page 2
+ *   C (munmap), D (vm_deallocate; i386 and ppc) and F (mprotect PROT_NONE) take the page away: the harness must
+ *     report a fault, status 70, where a stale translation would return 11
+ * No icbi on ppc: the harness must not depend on one. */
+#ifdef __ppc__
+#include "ppcguest/sys_ppc.h"
+#else
+extern void *mmap(void *addr, unsigned long len, int prot, int flags, int fd, long long off);
+extern int munmap(void *addr, unsigned long len);
+extern int mprotect(void *addr, unsigned long len, int prot);
+extern void exit(int code);
+extern int open(const char *path, int flags, ...);
+extern long write(int fd, const void *buf, unsigned long n);
+extern int close(int fd);
+#ifdef __i386__
+extern unsigned mach_task_self(void);
+extern int vm_deallocate(unsigned task, unsigned addr, unsigned size);
+#endif
+#endif
+
+enum { R = 1, RW = 3, RX = 5, ANON_PRIV = 0x1002, FIXED = 0x10, PAGE = 4096 };
+
+static void put_code(unsigned char *p, int v)
+{
+#ifdef __ppc__
+	unsigned w = 0x38600000u | (unsigned)v; /* li r3,v */
+	p[0] = w >> 24; p[1] = w >> 16; p[2] = w >> 8; p[3] = w;
+	p[4] = 0x4e; p[5] = 0x80; p[6] = 0x00; p[7] = 0x20; /* blr */
+#else
+	p[0] = 0xb8; p[1] = (unsigned char)v; p[2] = p[3] = p[4] = 0; p[5] = 0xc3; /* mov eax,v; ret */
+#endif
+}
+
+static int call(void *p) { return ((int (*)(void))p)(); }
+
+#ifdef __ppc__
+static long trap(long n, long a, long b, long c, long d) /* Mach trap: r0 = -n, r3..r6; execution resumes after the nop */
+{
+	register long r0 __asm__("r0") = -n;
+	register long r3 __asm__("r3") = a, r4 __asm__("r4") = b, r5 __asm__("r5") = c, r6 __asm__("r6") = d;
+	__asm__ volatile("sc\n\tnop" : "+r"(r3) : "r"(r0), "r"(r4), "r"(r5), "r"(r6) : "memory", "cc", "r7", "r8", "r9", "r10", "r11", "r12");
+	return r3;
+}
+#endif
+
+int main(int argc, char **argv)
+{
+	if (argc < 2) exit(2);
+	const char v = argv[1][0];
+	unsigned char *p = mmap(0, 2 * PAGE, RW, ANON_PRIV, -1, 0);
+	if ((long)p == -1) exit(3);
+	unsigned char *c = v == 'E' ? p + PAGE : p; /* where the code lives */
+	put_code(c, 11);
+	if (mprotect(p, 2 * PAGE, RX) != 0 || call(c) != 11) exit(4);
+	if (v == 'A') {
+#ifdef __ppc__
+		unsigned *where = (unsigned *)mmap(0, PAGE, RW, ANON_PRIV, -1, 0); /* vm_allocate's in/out address */
+		if ((long)where == -1) exit(5);
+		long task = trap(28, 0, 0, 0, 0); /* mach_task_self_ */
+		*where = (unsigned)(unsigned long)p;
+		if (munmap(p, PAGE) != 0 || trap(10, task, (long)where, PAGE, 0) != 0 || *where != (unsigned)(unsigned long)p) exit(5);
+		put_code(p, 12);
+		if (mprotect(p, PAGE, RX) != 0) exit(6);
+#else
+		unsigned char code[8];
+		put_code(code, 12);
+		int fd = argc > 2 ? open(argv[2], 0x602, 0600) : -1; /* O_RDWR | O_CREAT | O_TRUNC */
+		if (fd < 0 || write(fd, code, sizeof code) != (long)sizeof code) exit(7);
+		if (mmap(p, PAGE, RX, 2 | FIXED, fd, 0) != p) exit(5);
+		close(fd);
+#endif
+	} else if (v == 'B') {
+		if (mprotect(p, PAGE, RW) != 0 || call(p) != 11) exit(5); /* cache the old code while the page is writable */
+		put_code(p, 12);
+		if (mprotect(p, PAGE, R) != 0) exit(6);
+	} else if (v == 'E') {
+		if (mprotect(p, 2 * PAGE, RW) != 0 || call(c) != 11) exit(5);
+		put_code(c, 12);
+		if (mprotect(p, 2 * PAGE, RX) != 0) exit(6);
+	} else if (v == 'C') {
+		if (munmap(p, PAGE) != 0) exit(5);
+	} else if (v == 'D') {
+#ifdef __i386__
+		if (vm_deallocate(mach_task_self(), (unsigned)(unsigned long)p, PAGE) != 0) exit(5);
+#elif defined(__ppc__)
+		if (trap(12, trap(28, 0, 0, 0, 0), (long)p, PAGE, 0) != 0) exit(5);
+#else
+		exit(2);
+#endif
+	} else if (v == 'F') {
+		if (mprotect(p, PAGE, 0) != 0) exit(5);
+	} else {
+		exit(2);
+	}
+	exit(call(c));
+	return 0;
+}

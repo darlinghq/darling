@@ -120,7 +120,7 @@ M = [
  ("harness: kill signal range unchecked", "gsys", "\tif (sig < 0 || sig >= 32) return EINVAL;\n", ""),
  ("harness: dup2 replaces any host fd", "gsys", " || (!gs->fds[to] && fcntl((int)to, F_GETFD) != -1)", ""),
  ("harness: dup2 result not recorded", "gsys", "\tgs->fds[to] = true;\n\tgs->stdio_dup[to] = alias;\n", "\tgs->stdio_dup[to] = alias;\n"),
- ("harness: any ioctl forwarded", "gsys", "if (cmd != GS_FIONREAD && cmd != GS_FIONBIO && cmd != GS_FIOCLEX && cmd != GS_FIONCLEX && cmd != GS_TIOCGWINSZ) {", "if (0) {"),
+ ("harness: any ioctl forwarded", "gsys", "if (cmd != GS_FIONREAD && cmd != GS_FIONBIO && cmd != GS_FIOCLEX && cmd != GS_FIONCLEX &&\n\t    cmd != GS_TIOCGWINSZ && cmd != GS_TIOCGETA_32 && cmd != GS_TIOCGETA_64) {", "if (0) {"),
  ("harness: any fcntl command forwarded", "gsys", "if (cmd != F_DUPFD && cmd != F_DUPFD_CLOEXEC && cmd != F_GETFD && cmd != F_SETFD && cmd != F_GETFL && cmd != F_SETFL && cmd != F_GETPATH) {", "if (0) {"),
  ("harness: ioctl FIONREAD not byte-swapped", "host", "\t\t\tput32(dst, (uint32_t)v);", "\t\t\tmemcpy(dst, &v, 4);"),
  ("harness: gettimeofday third argument ignored", "host", "if (a2) die(\"unsupported guest gettimeofday", "if (0) die(\"unsupported guest gettimeofday"),
@@ -157,7 +157,7 @@ M = [
  ("harness: /dev/fd symlinks not followed", "gsys", "\tconst ssize_t n = readlink(full, link, sizeof link - 1);", "\tconst ssize_t n = -1;"),
  ("harness: /dev/fd symlink depth limit 1", "gsys", "\tif (depth >= 8) return true;", "\tif (depth >= 1) return true;"),
  ("harness: /dev/fd symlink chain too long fails open", "gsys", "\tif (depth >= 8) return true;", "\tif (depth >= 8) return false;"),
- ("harness: bare name checked as a full path, not in the cwd", "gsys", 'dlen ? full : "."', 'full'),
+ ("harness: bare name checked as a full path, not in the cwd", "gsys", "\tif (full[0] != '/' && realpath(\".\", res) && is_dev_fd_path(res)) return true;\n", ""),
  ("harness: relative symlink target taken from the cwd", "gsys", 'else snprintf(tgt, sizeof tgt, "%.*s%s", dlen, full, link);', 'else snprintf(tgt, sizeof tgt, "%s", link);'),
  ("harness: directory fd not joined to the path", "gsys", 'snprintf(full, sizeof full, "%s/%s", dir, path);', 'snprintf(full, sizeof full, "%s", path);'),
  ("harness: FIOCLEX allowed on stdio", "gsys", "cmd == GS_FIOCLEX || cmd == GS_FIONCLEX ? 0 : 7", "7"),
@@ -220,8 +220,9 @@ def run(edits, out):
 def main():
     texts = {k: open(p).read() for k, p in FILES.items()}
     tmp = tempfile.mkdtemp(prefix="ppcguest_probes_")
-    survivors, bad = [], []
+    survivors, bad, ran = [], [], 0
     for name, key, old, new in M: # every pattern must be unique before the first (slow) run
+        if os.environ.get("PROBE_ONLY") and not any(t in name for t in os.environ["PROBE_ONLY"].split("|")): continue # skipped mutants are neither checked nor counted
         if texts[key].count(old) != 1:
             print("BAD PROBE %-52s pattern occurs %d times" % (name, texts[key].count(old))); return 2
     try:
@@ -229,7 +230,8 @@ def main():
         if rc != 0:
             print("baseline FAILED", tail); return 1
         for i, (name, key, old, new) in enumerate(M):
-            if os.environ.get("PROBE_ONLY") and os.environ["PROBE_ONLY"] not in name: continue # a subset, by name substring
+            if os.environ.get("PROBE_ONLY") and not any(t in name for t in os.environ["PROBE_ONLY"].split("|")): continue # a subset, by name substrings joined with |
+            ran += 1
             n = texts[key].count(old)
             if n != 1:
                 print("BAD PROBE %-52s pattern occurs %d times" % (name, n)); return 2
@@ -243,7 +245,7 @@ def main():
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("unprobed:", *UNPROBED, sep="\n  ")
-    print("%d mutants, %d caught, %d survived, %d not caught by a check" % (len(M), len(M) - len(survivors) - len(bad), len(survivors), len(bad)))
+    print("%d of %d mutants run, %d caught, %d survived, %d not caught by a check" % (ran, len(M), ran - len(survivors) - len(bad), len(survivors), len(bad)))
     return 1 if survivors or bad else 0
 
 sys.exit(main())

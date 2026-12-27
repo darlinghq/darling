@@ -55,6 +55,14 @@ static void act_kill_nonposix(struct guest_sys *gs) { (void)guest_sys_kill(gs, g
 static void act_bad_fcntl(struct guest_sys *gs) { int fd = -1; uint64_t r = 0; (void)guest_sys_fcntl_check(gs, 1, 999999, 0, "pc", 0x1000, &fd, &r); }
 static void act_bad_ioctl(struct guest_sys *gs) { int fd = -1; (void)guest_sys_ioctl_check(gs, 1, 0x20007401u, "pc", 0x1000, &fd); }
 
+static struct { int n; uint64_t addr, len; long prot; } rec; /* what the invalidate hook saw, and gmem's state at that moment */
+static uint8_t *rec_win;
+static void rec_hook(uint64_t addr, uint64_t len)
+{
+	rec.n++; rec.addr = addr; rec.len = len;
+	rec.prot = gmem_query((uint64_t)rec_win + addr);
+}
+
 static uint8_t *setup_window(uint64_t win_size)
 {
 	void *raw = mmap(NULL, win_size + GMEM_HOST_PAGE, PROT_NONE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
@@ -123,6 +131,21 @@ int main(int argc, char **argv)
 	assert(guest_sys_ok(&gs, 0x300000, 4096, GMEM_PROT_READ) && *(volatile uint8_t *)(win + 0x300000) == 0x5a);
 	assert(guest_sys_mmap(&gs, 0x300000, 4096, 3, GS_MAP_FIXED | GS_MAP_PRIVATE | GS_MAP_ANON, -1, 0, &a) == 0);
 	assert(*(volatile uint8_t *)(win + 0x300000) == 0);
+
+	/* the invalidate hook: after the change (failed maps and late unmap errors are in unit2 below) */
+	uint64_t ia = 0;
+	rec_win = win;
+	gs.invalidate = rec_hook;
+	assert(guest_sys_mmap(&gs, 0x400000, 4096, 3, GS_MAP_FIXED | GS_MAP_PRIVATE | GS_MAP_ANON, -1, 0, &ia) == 0);
+	assert(rec.n == 1 && rec.addr == 0x400000 && rec.len == 4096 && rec.prot == 3); /* the new page was already mapped */
+	assert(guest_sys_open(&gs, shm_p, O_RDWR, 0, &shm_fd) == 0);
+	assert(guest_sys_mmap(&gs, 0x404000, 4096, 3, GS_MAP_FIXED | GS_MAP_SHARED, (int32_t)shm_fd, 0, &ia) == 0);
+	assert(guest_sys_close(&gs, shm_fd) == 0);
+	assert(guest_sys_mmap(&gs, 0x405000, 4096, 3, GS_MAP_FIXED | GS_MAP_PRIVATE | GS_MAP_ANON, -1, 0, &ia) != 0); /* part of a shared host page: unmap refused */
+	rec.n = 0;
+	assert(guest_sys_mmap(&gs, 0x404000, GMEM_HOST_PAGE, 3, GS_MAP_FIXED | GS_MAP_PRIVATE | GS_MAP_ANON, -1, 0, &ia) == 0);
+	assert(rec.n == 1 && rec.addr == 0x404000 && rec.len == GMEM_HOST_PAGE);
+	gs.invalidate = NULL;
 
 	/* disallow shared/fixed mode (ppc posture) */
 	gs.allow_shared_fixed = false;
@@ -221,6 +244,57 @@ clang -arch arm64 -O2 -Wall -Wextra -Werror -fno-builtin -fno-stack-protector -f
 clang -arch arm64 -O2 -Wall -Wextra -Werror -I"$MLDR" "$OUT/unit.c" "$MLDR/guest_sys.c" "$OUT/gmem.o" -o "$OUT/unit"
 "$OUT/unit" "$OUT/scratch"
 echo "  ok: guest_sys.{h,c} C unit suite passed at -O2"
+# gmem_map and gmem_unmap are renamed for guest_sys.c and unit2.c only, so unit2 can fail the map after the fixed-map unmap, and make the unmap report an error after it unmapped
+cat > "$OUT/unit2.c" <<'EOF'
+#include "guest_sys.h"
+#include "gmem.h"
+
+#include <assert.h>
+#include <errno.h>
+#include <sys/mman.h>
+
+#undef gmem_map
+extern long gmem_map(uint64_t addr, uint64_t len, unsigned prot, unsigned flags, long fd, long off);
+#undef gmem_unmap
+extern long gmem_unmap(uint64_t addr, uint64_t len);
+static int fail_map, late_einval;
+long fake_gmem_unmap(uint64_t addr, uint64_t len)
+{
+	long r = gmem_unmap(addr, len);
+	return late_einval && r == 0 ? -EINVAL : r; /* gmem.c returns a late host error raw, and a host EINVAL looks like its own refusal */
+}
+long fake_gmem_map(uint64_t addr, uint64_t len, unsigned prot, unsigned flags, long fd, long off)
+{
+	return fail_map ? -ENOMEM : gmem_map(addr, len, prot, flags, fd, off);
+}
+
+static uint8_t *win;
+static struct { int n; long prot; } rec;
+static void hook(uint64_t addr, uint64_t len) { (void)len; rec.n++; rec.prot = gmem_query((uint64_t)win + addr); }
+
+int main(void)
+{
+	const uint64_t win_size = 16ull << 20;
+	void *raw = mmap(NULL, win_size + GMEM_HOST_PAGE, PROT_NONE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
+	assert(raw != MAP_FAILED);
+	win = (uint8_t *)(((uintptr_t)raw + GMEM_HOST_PAGE - 1) & ~(GMEM_HOST_PAGE - 1));
+	assert(munmap(win, win_size) == 0 && gmem_init((uint64_t)win, win_size) == 0);
+	struct guest_sys gs = { .win = win, .win_size = win_size, .use_gmem = true, .allow_shared_fixed = true, .mmap_next = 0x100000, .mmap_hi = 0x800000, .invalidate = hook };
+	uint64_t a = 0;
+	assert(guest_sys_mmap(&gs, 0x400000, 4096, 3, GS_MAP_FIXED | GS_MAP_PRIVATE | GS_MAP_ANON, -1, 0, &a) == 0);
+	rec.n = 0;
+	fail_map = 1;
+	assert(guest_sys_mmap(&gs, 0x400000, 4096, 3, GS_MAP_FIXED | GS_MAP_PRIVATE | GS_MAP_ANON, -1, 0, &a) == ENOMEM);
+	assert(rec.n == 1 && rec.prot < 0); /* the old page is gone, so the hook ran after the unmap although the new map failed */
+	fail_map = 0; late_einval = 1; rec.n = 0;
+	assert(guest_sys_mmap(&gs, 0x400000, 4096, 3, GS_MAP_FIXED | GS_MAP_PRIVATE | GS_MAP_ANON, -1, 0, &a) == 0);
+	assert(rec.n == 1 && rec.prot == 3); /* an unmap that reported EINVAL after it unmapped must still invalidate */
+	return 0;
+}
+EOF
+clang -O2 -Wall -Wextra -Werror -I"$MLDR" -Dgmem_map=fake_gmem_map -Dgmem_unmap=fake_gmem_unmap "$OUT/unit2.c" "$MLDR/guest_sys.c" "$OUT/gmem.o" -o "$OUT/unit2"
+"$OUT/unit2"
+echo "  ok: the invalidate hook runs after a failed replacement map and after an unmap error that followed the unmap"
 
 echo "== 2. tests/mldr/macos/regions.py unit tests"
 python3 -I - "$HERE/regions.py" "$HERE/x86guest/regions.py" "$HERE/ppcguest/regions.py" "$OUT/reg" <<'PY'

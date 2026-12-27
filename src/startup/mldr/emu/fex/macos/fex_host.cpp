@@ -25,6 +25,7 @@
 #include <cstddef>
 #include <utility>
 #include <fcntl.h>
+#include <mutex>
 #include <string>
 #include <vector>
 #include <algorithm>
@@ -202,6 +203,15 @@ void* guest_ptr(uint64_t g, uint64_t len) { return guest_sys_ptr(&g_sys, g, len)
 bool guest_ok(uint64_t g, uint64_t len, unsigned access) { return guest_sys_ok(&g_sys, g, len, access); }
 int host_fd(uint64_t fd, unsigned stdio) { return guest_sys_host_fd(&g_sys, fd, stdio); }
 bool in_window(uint64_t g, uint64_t len) { return guest_sys_in_window(&g_sys, g, len); }
+
+// FEX caches translations by guest address and never sees our maps: drop them for the pages that changed. The unique
+// lock is what InvalidateCodeBuffersCodeRange requires; one guest thread, so g_thread is the only per-thread cache.
+void fex_invalidate(uint64_t addr, uint64_t len) {
+  const uint64_t lo = addr & ~(GMEM_PAGE - 1), hi = (addr + len + GMEM_PAGE - 1) & ~(GMEM_PAGE - 1);
+  std::unique_lock lk(g_ctx->GetCodeInvalidationMutex());
+  g_ctx->InvalidateCodeBuffersCodeRange(lo, hi - lo);
+  g_ctx->InvalidateThreadCachedCodeRange(g_thread, lo, hi - lo);
+}
 
 // Temporarily raises mixed 16K host pages around valid 4K-checked host accesses to guest memory.
 struct GuestMemAccess {
@@ -649,8 +659,10 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
       err = EINVAL;
       break;
     }
-    long r = gmem_unmap(reinterpret_cast<uint64_t>(g_win) + a0, (a1 + GMEM_PAGE - 1) & ~(GMEM_PAGE - 1));
+    const uint64_t ulen = (a1 + GMEM_PAGE - 1) & ~(GMEM_PAGE - 1);
+    long r = gmem_unmap(reinterpret_cast<uint64_t>(g_win) + a0, ulen);
     if (r < 0) err = static_cast<int>(-r);
+    guest_sys_invalidate(&g_sys, a0, ulen); // whatever r is: gmem can fail after it unmapped
     break;
   }
   case kSysReadv: case kSysWritev: {
@@ -849,6 +861,7 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
       }
       long r = gmem_protect(reinterpret_cast<uint64_t>(g_win) + a0, plen, static_cast<unsigned>(a2 & 3) | (a2 & 4 ? GMEM_PROT_READ : 0));
       if (r < 0) err = static_cast<int>(-r);
+      else guest_sys_invalidate(&g_sys, a0, plen); // any change: FEX runs non-executable pages too
       break;
     }
     // The host page is 16 KiB: a 4 KiB guest subrange cannot be protected by the host.
@@ -1107,7 +1120,9 @@ kern_return_t handle_vm_deallocate32(const uint32_t* args) {
   if (args[2] == 0) return KERN_SUCCESS;
   const uint64_t rlen = (static_cast<uint64_t>(args[2]) + GMEM_PAGE - 1) & ~static_cast<uint64_t>(GMEM_PAGE - 1);
   if ((args[1] & (GMEM_PAGE - 1)) || !in_window(args[1], rlen)) return KERN_INVALID_ADDRESS;
-  return gmem_unmap(reinterpret_cast<uint64_t>(g_win) + args[1], rlen) < 0 ? KERN_INVALID_ADDRESS : KERN_SUCCESS;
+  const long r = gmem_unmap(reinterpret_cast<uint64_t>(g_win) + args[1], rlen);
+  guest_sys_invalidate(&g_sys, args[1], rlen);
+  return r < 0 ? KERN_INVALID_ADDRESS : KERN_SUCCESS;
 }
 
 kern_return_t handle_mach_msg32(const uint32_t* args) {
@@ -1987,6 +2002,7 @@ uint64_t load_macho(const char* path) {
   g_sys.allow_shared_fixed = true;
   g_sys.mmap_next = g_is32 ? kMmap32Lo : kMmapLo;
   g_sys.mmap_hi = g_is32 ? kMmap32Hi : kMmapHi;
+  g_sys.invalidate = fex_invalidate;
   g_sys.die_fn = die;
   g_nloaded = 0;
   g_init_fns32.clear();
