@@ -86,8 +86,9 @@ BOOL MapKitIdiomIsMacCatalyst(void) { return NO; }
 BOOL _MKIsIOSARMAppOnMac(void) { return NO; }
 BOOL _MKMapViewUseModernControls(void) { return YES; }
 
-NSString *MKLocalizedStringForApproximateLocation(void) { return @"Approximate Location"; }
-NSString *MKLocalizedStringForCurrentLocation(void) { return @"My Location"; }
+// The wording is ours.
+NSString *MKLocalizedStringForApproximateLocation(void) { return @"Approximate Position"; }
+NSString *MKLocalizedStringForCurrentLocation(void) { return @"Your Position"; }
 
 // A symbol of more than one character ("CHF", "kr") becomes "$".
 NSString *MKCurrencySymbolForLocale(NSLocale *locale)
