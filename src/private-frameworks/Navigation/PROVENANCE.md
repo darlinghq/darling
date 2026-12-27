@@ -7,7 +7,7 @@ No headers, instruction listings, or method or instance variable lists were read
 | Fact | Status |
 |---|---|
 | Superclasses of the 34 classes, text of the strings with a measured value | measured, [run 52032006205](https://github.com/cristim/darling/actions/runs/52032006205) |
-| Results of the state and transport functions | measured for -1 to 13, [run 52032730897](https://github.com/cristim/darling/actions/runs/52032730897) |
+| Results of the state and transport functions | measured for -1 to 13. The log was deleted, because it also held texts of macOS; the cases in `tests/src/navigation.m` were checked again in [run 52035565078](https://github.com/cristim/darling/actions/runs/52035565078) |
 | `CLCoordinateEqualToCoordinateEpsilon`, `MNLocaleDidChangeNotification`, prompt types for the maneuvers -1 to 99 | measured, [run 52034571341](https://github.com/cristim/darling/actions/runs/52034571341) |
 | Signatures of these functions | inferred from the names and confirmed by sensible results |
 | Results for other numbers | guess: as for the largest measured ones |

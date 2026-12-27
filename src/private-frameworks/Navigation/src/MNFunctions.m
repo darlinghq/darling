@@ -31,13 +31,13 @@ MN_EXPORT NSString *MNNavigationServiceStateAsString(MNNavigationServiceState st
 		case MNLowGuidanceTurnByTurn: return @"LowGuidanceTurnByTurn";
 		case MNStepping: return @"Stepping";
 		// QUIRK: macOS 26.7.3 also gives this for numbers that are no state, although they count as navigating
-		// (black-box observation, tier 2: run 52032730897 in PROVENANCE.md, tests/src/navigation.m).
+		// (black-box observation, tier 2: PROVENANCE.md, tests/src/navigation.m).
 		default: return @"Stopped";
 	}
 }
 
 // QUIRK: on macOS 26.7.3 numbers that are no state count as navigating
-// (black-box observation, tier 2: run 52032730897 in PROVENANCE.md, tests/src/navigation.m).
+// (black-box observation, tier 2: PROVENANCE.md, tests/src/navigation.m).
 MN_EXPORT BOOL MNNavigationServiceStateIsNavigating(MNNavigationServiceState state)
 {
 	return state < MNStopped || state > MNRoutePreviewGuidance;
