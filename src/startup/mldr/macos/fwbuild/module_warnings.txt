@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# The warnings Darling's own cmake/ files give on every configure of the pinned libraries (variables the root CMakeLists.txt or a real
+# build defines, and that no source list depends on). A new one fails the capture, as it may mean a library reached an unset variable.
+darling_lib.cmake DARLING_LIB_32BIT_ONLY : real build: set by darling_lib's callers for 32-bit-only libraries; unset for these libraries
+darling_lib.cmake DARLING_LIB_64BIT_ONLY : real build: set by darling_lib's callers for 64-bit-only libraries; unset for these libraries
+darling_lib.cmake DARLING_LIB_ARCHS : real build: set by darling_lib's callers to restrict the slices; unset for these libraries
+darling_lib.cmake files : a local of darling_lib that its own checks read before it is filled
+darling_lib.cmake CMAKE_SHARED_LINKER_FLAGS : real build: accumulated linker flags, empty at this point; no source list depends on it
+darling_exe.cmake files : a local of darling_exe that its own checks read before it is filled
+darling_exe.cmake CMAKE_EXE_LINKER_FLAGS : real build: accumulated linker flags, empty at this point; no source list depends on it
