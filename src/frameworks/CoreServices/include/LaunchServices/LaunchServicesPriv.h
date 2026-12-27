@@ -200,6 +200,12 @@ OSStatus _LSSetWeakBindingURLForUTI(LSSessionID sessionID, int unknown, CFString
 // Create rule. Only the file is located; callers load it as they see fit.
 CFURLRef _LSCopyIconURLForContentType(CFStringRef contentType);
 
+// Darling's own, for HIServices: the port on which a process answers accessibility requests. launchservicesd keeps it.
+// The first call names the caller's port (a receive right) and waits for nobody. The second gives a send right to the port
+// of a process (the caller releases it) and the process's ID version, or procNotFound when there is none in time.
+void _LSCheckInAccessibilityPort(mach_port_t port);
+OSStatus _LSCopyAccessibilityPort(pid_t pid, CFTimeInterval timeout, mach_port_t* outPort, UInt32* outPIDVersion);
+
 // Assumed
 #define kLSDownloadRiskCategoryKey CFSTR("LSDownloadRiskCategory")
 

@@ -55,6 +55,16 @@ darling_guest_test(classic_file_icon LIBRARIES AppKit ApplicationServices CoreSe
 
 # AE: the sender attributes of received Apple events
 darling_guest_test(ae_sender_attributes LIBRARIES CoreServices CoreFoundation)
+# For a moment each slice takes the Mach name of launchservicesd, which every process in the prefix looks up,
+# so no other test may run at the same time.
+foreach (arch IN ITEMS x86_64 i386 arm64)
+	if (TEST ae_sender_attributes_${arch})
+		set_tests_properties(ae_sender_attributes_${arch} PROPERTIES RUN_SERIAL TRUE)
+	endif()
+endforeach()
+
+# LaunchServices: the accessibility ports that launchservicesd keeps
+darling_guest_test(launchservices_accessibility_ports LIBRARIES CoreServices CoreFoundation)
 
 # HIToolbox: a window has at most one activate event waiting for the program
 darling_guest_test(classic_activate_events DISPLAY ARCHS i386 LIBRARIES Carbon)
@@ -81,6 +91,8 @@ endif()
 # UIFoundation: NSLayoutManager lays out bidirectional text in display order
 darling_guest_test(uifoundation_bidi_layout DISPLAY LIBRARIES AppKit)
 darling_guest_test(uifoundation_writing_direction LIBRARIES AppKit)
+# UIFoundation: the flow layout keeps three private options that lay out nothing
+darling_guest_test(uifoundation_flow_layout_options DISPLAY LIBRARIES AppKit)
 
 # HIToolbox: the colors and metrics of Carbon menus as HITheme draws and reports them
 darling_guest_test(carbon_menu_look LIBRARIES Carbon)
@@ -449,6 +461,31 @@ foreach (entry IN ITEMS
 		"network_nw_protocol_stack|libnetwork/tests/nw-protocol-stack.c|Network|"
 		"xnu_local_peerpid|xnu/darling/tests/local-peerpid.c||"
 		"xnu_open_lock|xnu/darling/tests/open-lock.c||"
+		"appkit_modal_escape|cocotron/tests/appkit-modal-escape.m|AppKit|DISPLAY"
+		"appkit_panel_escape|cocotron/tests/appkit-panel-escape.m|AppKit|DISPLAY"
+		"appkit_popover_keyboard|cocotron/tests/appkit-popover-keyboard.m|AppKit|DISPLAY"
+		"appkit_table_selected_row|cocotron/tests/appkit-table-selected-row.m|AppKit|DISPLAY"
+		"appkit_textview_page_move|cocotron/tests/appkit-textview-page-move.m|AppKit|DISPLAY"
+		"appkit_textview_untracked_container|cocotron/tests/appkit-textview-untracked-container.m|AppKit|DISPLAY"
+		"appkit_textview_vertical_move|cocotron/tests/appkit-textview-vertical-move.m|AppKit|DISPLAY"
+		"appkit_toolbar_item_identifiers|cocotron/tests/appkit-toolbar-item-identifiers.m|AppKit|DISPLAY ARC"
+		"coregraphics_cgs_display_modes_count|cocotron/tests/coregraphics-cgs-display-modes-count.c|CoreGraphics|DISPLAY"
+		"coregraphics_context_stroked_path|cocotron/tests/coregraphics-context-stroked-path.c|CoreGraphics,CoreFoundation|"
+		"coregraphics_font_smoothing_baseline|cocotron/tests/coregraphics-font-smoothing-baseline.m|Foundation,ApplicationServices|"
+		"coregraphics_pdf_form_limits|cocotron/tests/coregraphics-pdf-form-limits.m|Foundation,CoreGraphics|"
+		"quartzcore_shadow_reuse|cocotron/tests/quartzcore-shadow-reuse.m|Foundation,QuartzCore,OpenGL,CoreGraphics|DISPLAY"
+		"foundation_nsbundle_localizations_matching|foundation/tests/nsbundle-localizations-matching.m|Foundation|"
+		"foundation_nsbundle_principal_class_main|foundation/tests/nsbundle-principal-class-main.m|Foundation|"
+		"foundation_nsfilehandle_handler_when_closed|foundation/tests/nsfilehandle-handler-when-closed.m|Foundation|"
+		"foundation_nsfilehandle_read_to_end_in_background|foundation/tests/nsfilehandle-read-to-end-in-background.m|Foundation|"
+		"foundation_nsindexset_add_remove_range|foundation/tests/nsindexset-add-remove-range.m|Foundation|"
+		"foundation_kvc_set_proxy_member|foundation/tests/kvc-set-proxy-member.m|Foundation|"
+		"foundation_kvc_struct_getters|foundation/tests/kvc-struct-getters.m|Foundation|"
+		"corefoundation_preferences_current_application_name|corefoundation/tests/preferences-current-application-name.m|Foundation|ARC"
+		"xnu_posix_spawn_disclaim|xnu/darling/tests/posix-spawn-disclaim.c||"
+		"xnu_utimensat_times|xnu/darling/tests/utimensat-times.c||"
+		"metalkit_view_layer|metal/test/guest/metalkit_view_layer.m|AppKit,MetalKit,QuartzCore|X86_64"
+		"metalkit_view_pause|metal/test/guest/metalkit_view_pause.m|AppKit,MetalKit|X86_64"
 		"xpc_string_wire|libxpc/test/string-wire.c||")
 	string(REPLACE "|" ";" entry "${entry};")
 	list(GET entry 0 name)
@@ -3080,9 +3117,15 @@ if ("i386" IN_LIST DARLING_ARCHS)
 	darling_guest_test(sound_manager_info ARCHS i386 LIBRARIES Carbon CoreFoundation)
 endif()
 
+# ScreenCaptureKit: a new configuration while an output is busy
+darling_guest_test(screencapturekit_restart DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit CoreGraphics CoreMedia CoreVideo Foundation)
 # ScreenCaptureKit: stream outputs, applications and windows
 darling_guest_test(screencapturekit_stream_outputs DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit CoreGraphics CoreMedia CoreVideo Foundation)
+darling_guest_test(screencapturekit_pixel_scale_type DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit CoreGraphics Foundation)
 darling_guest_test(screencapturekit_shareable_content DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit AppKit)
+# The rectangles in the attachments of a frame
+darling_guest_test(screencapturekit_frame_rectangles DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit AppKit CoreGraphics
+	CoreMedia CoreVideo)
 
 # CommonCrypto: one buffer for CCCrypt input and output
 darling_guest_test(commoncrypto_cbc_in_place)

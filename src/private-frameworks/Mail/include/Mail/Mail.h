@@ -320,4 +320,21 @@ MAIL_EXPORT @interface MFEWSAccount : MFRemoteStoreAccount @end
 MAIL_EXPORT @interface MFIMAPAccount : MFRemoteStoreAccount @end
 MAIL_EXPORT @interface MFLibraryIMAPStore : MFRemoteStore @end
 
+@interface MFLibrary (Shared)
++ (MFLibrary *)defaultLibrary;
+- (NSString *)databaseUUIDString;
+@end
+
+@interface MFSnippetManager (Shared)
++ (MFSnippetManager *)sharedInstance;
+@end
+
+@interface MFUserProfileProvider_macOS (Shared)
++ (MFUserProfileProvider_macOS *)defaultProvider;
+@end
+
+@interface MFVIPSendersController (Shared)
++ (MFVIPSendersController *)sharedInstance;
+@end
+
 #endif
