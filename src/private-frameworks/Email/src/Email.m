@@ -506,7 +506,10 @@ static inline void EmailForwardInvocation(id receiver, NSInvocation *invocation)
 		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
 		return sig ? sig : DarlingStubMethodSignature(s); \
 	} \
-	- (void)forwardInvocation:(NSInvocation *)inv { EmailForwardInvocation(self, inv); } \
+	- (void)forwardInvocation:(NSInvocation *)inv { \
+		EmailForwardInvocation(self, inv); \
+		if (DarlingStubIsInitializer(inv.selector)) { id made = [super init]; [inv setReturnValue:&made]; } \
+	} \
 	@end
 
 EMAIL_FWD_CLASS(EMAccountAuthentication)

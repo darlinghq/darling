@@ -357,4 +357,17 @@ MAILCORE_EXPORT @interface MCPreparingToCopyProgressEntry : MCTransferringMessag
 MAILCORE_EXPORT @interface MCPreparingToMoveProgressEntry : MCTransferringMessagesProgressEntry @end
 MAILCORE_EXPORT @interface MCRemotePlaceholderFileWrapper : MCPlaceholderFileWrapper @end
 
+@interface MCDisplayNameManager (Shared)
++ (MCDisplayNameManager *)sharedInstance;
+@end
+
+@interface NSDictionary (MailCoreAdditions)
+- (NSInteger)integerForKey:(id)key;
+- (BOOL)boolForKey:(id)key;
+@end
+
+@interface MCProgressManager (Shared)
++ (MCProgressManager *)sharedInstance;
+@end
+
 #endif

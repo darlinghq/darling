@@ -476,6 +476,14 @@ bool CGImageSourceIsColorOptimizedForSharing(CGImageSourceRef source)
     return false;
 }
 
+// Decoders here do not cache decoded images per index, so removing a cached
+// image at an index is a no-op.
+void CGImageSourceRemoveCacheAtIndex(CGImageSourceRef isrc, size_t index)
+{
+    (void) isrc;
+    (void) index;
+}
+
 // The functions below are private, so no installed header declares them.
 
 // QUIRK: takes the pixel width and height as integers, and a NULL image gives NULL. Evidence: black-box
