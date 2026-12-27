@@ -305,6 +305,7 @@
   "pfw-EasyConfig": {"dirs": ["src/private-frameworks/EasyConfig"], "deps": []},
   "pfw-Email": {"dirs": ["src/private-frameworks/Email"], "deps": ["pfw-AppleAccount", "pfw-EmailFoundation"]},
   "pfw-EmailCore": {"dirs": ["src/private-frameworks/EmailCore"], "deps": ["pfw-EmailFoundation"]},
+  "pfw-EmailDaemon": {"dirs": ["src/private-frameworks/EmailDaemon"], "deps": ["gui-cluster", "pfw-Email"]},
   "pfw-EmailFoundation": {"dirs": ["src/private-frameworks/EmailFoundation"], "deps": []},
   "pfw-EmbeddedOSSupportHost": {"dirs": ["src/private-frameworks/EmbeddedOSSupportHost"], "deps": []},
   "pfw-Espresso": {"dirs": ["src/private-frameworks/Espresso"], "deps": []},

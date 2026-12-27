@@ -258,6 +258,7 @@
   "pfw-EasyConfig": 0,
   "pfw-Email": 0,
   "pfw-EmailCore": 0,
+  "pfw-EmailDaemon": 0,
   "pfw-EmailFoundation": 0,
   "pfw-Espresso": 3,
   "pfw-FaceTimeTouchBarProtocols": 1,
