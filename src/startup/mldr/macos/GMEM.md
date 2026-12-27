@@ -47,7 +47,8 @@ handler may call in. A thread that faults inside gmem and re-enters exits 70 ins
 blocking host call; `gmem_map` does hold it while copying a private file.
 
 - Each host page counts its raises. The first sets the union, the last lower the intersection; host protection is the union
-  while the count is above zero. `gmem_pin` is `gmem_check` plus a raise in one step (a failed pin counts nothing). `gmem_unpin` without a pin exits 70. Union mode counts too, for the next rule.
+  while the count is above zero. `gmem_pin` is `gmem_check` plus a raise in one step (a failed pin counts nothing). The syscall
+  copies of `fex_host` and `guest_sys_path` take one; `ppcg_host`, `ppc_mach.c` and `GuardedCodeViews` do not. `gmem_unpin` without a pin exits 70. Union mode counts too, for the next rule.
 - Unmapping a pinned page completes for the guest at once and never waits; the pin only keeps the host address usable. A
   host page with no 4K page left is replaced by anonymous scratch memory in one `MAP_FIXED`, which also puts a shared file
   out of reach; one with neighbours is zero-filled and kept RW without X. Either is marked pending, and the last lower zeroes
@@ -59,13 +60,16 @@ blocking host call; `gmem_map` does hold it while copying a private file.
 
 Wired in `src/startup/mldr/emu/fex/macos/fex_host.cpp` for Mach-O `x86_64` and `i386` guests:
 - After initial load, `load_macho` enables strict 4K intersection (`gmem_set_strict(1)`).
-- Every host syscall access to guest memory checks `gmem_check` and temporarily lifts/restores mixed host pages via `GuestMemAccess` (`gmem_host_sync`).
-- JIT loads/stores/atomics hitting a mixed 16K host page fault into `on_signal()`, which checks `gmem_check` first and emulates permitted ARM64 memory instructions in `emu_mixed_access` (`fex_mem_emu.h`) or fails loud (exit 70) on denial.
+- Every host syscall access to guest memory holds a pin (`GuestMemAccess`, `guest_sys_path`); a failed pin is EFAULT.
+- JIT accesses that fault go to `on_signal()`, which decides by the fault status, not by whether the page is mixed now.
+  An alignment fault (an atomic or ordered access across 16 bytes) runs FEX's unaligned handler under a pin, sharing its
+  split-lock mutex. Any other fault on a permitted page is emulated while the page is mixed (`emu_mixed_access`,
+  `fex_mem_emu.h`, with the host's own atomic instructions). Denied accesses exit 70.
 
 - `NeedsCodeValidation`: false for guest X pages, which never share a host page with W. True for
   X pages mapped from a shared file (the file can change under us).
 - `CanReadGuestCode(start, len)`: true when `[start, start+len)` is inside the window, readable by `gmem_check`, and every covered 16K host page's intersection allows read.
 - `GuardedCodeViews(GuestHostPage, Views)`: for a mixed 16K host page whose intersection lacks read, copies readable 4K pieces under transient `gmem_host_sync(..., 1)` into a 16K scratch buffer and restores the host page before decoding.
-- Syscall path (read, write, mmap arguments): `gmem_check` before touching guest memory.
+- Syscall path (read, write, mmap arguments): `gmem_pin` around the access (`gmem_check` first where the call must fail early).
 - Engine loads and stores: the interpreter engines (PPC, 68k) call `gmem_check` per access;
   each call takes the lock and reads one table byte per touched 4K page, so a per-access call is the hot-path concern.

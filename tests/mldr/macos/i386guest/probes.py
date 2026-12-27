@@ -144,7 +144,6 @@ M = _nums() + _st32() + [
  ("harness: start frame carries the wrong argv", "host", "store(g_start.sp + 8, g_start.argv);", "store(g_start.sp + 8, g_start.envp);"),
  ("harness: start frame carries no apple vector", "host", "store(g_start.sp + 16, g_start.apple);", "store(g_start.sp + 16, 0);"),
  ("harness: glue does not pass main's status", "host", "{0x50, 0x50, 0xb8,", "{0x90, 0x50, 0xb8,"),
- ("harness: unmapped stack page not checked", "host", "if (gmem_check(reinterpret_cast<uint64_t>(p), 4, GMEM_PROT_READ) != 0) return false;", ""),
  # invalidation of translated code (stale.c)
  ("harness: MAP_FIXED replacement not invalidated", "gsys", '\t\tguest_sys_invalidate(gs, at, rlen); /* also when the new map failed: the old pages may be gone */\n', ""),
  ("harness: mprotect not invalidated", "host", "      else guest_sys_invalidate(&g_sys, a0, plen); // any change: FEX runs non-executable pages too\n", ""),
