@@ -17,6 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+// CFLAGS: -framework Foundation -framework CloudKit
 // CKShareParticipant.participantID: its form, and what keeps it. Passes on macOS 26.
 
 #import <Foundation/Foundation.h>
