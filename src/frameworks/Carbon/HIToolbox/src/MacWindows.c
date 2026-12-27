@@ -780,6 +780,7 @@ static void setActive(WindowRef window, bool active)
 	repaintFrameOnScreen(window);
 	_HIControlsWindowActivationChanged(window);
 #ifndef __LP64__
+	_HIDropPendingActivation(window);
 	if (window->classic)
 	{
 		// The program gets an activate event from the Event Manager
