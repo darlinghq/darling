@@ -51,7 +51,8 @@ if (TARGET swiftAppKit)
 	target_sources(AppleMediaServicesUI PRIVATE ${AppleMediaServicesUI_OBJECT})
 	set_property(TARGET AppleMediaServicesUI APPEND_STRING PROPERTY LINK_FLAGS
 		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\"")
+	# By file: the target would also link the libraries that swiftFoundation links.
 	target_link_libraries(AppleMediaServicesUI PRIVATE "${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib"
-		"${DARLING_SWIFT_SOURCE_DIR}/libswift_Concurrency.dylib" swiftFoundation)
-	add_dependencies(AppleMediaServicesUI swiftFoundation)
+		"${DARLING_SWIFT_SOURCE_DIR}/libswift_Concurrency.dylib" "$<TARGET_FILE:swiftFoundation>")
+	add_dependencies(AppleMediaServicesUI swiftFoundation swiftAppKit)
 endif()

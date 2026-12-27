@@ -944,7 +944,7 @@ if (TARGET AppleMediaServicesUI AND TARGET swiftAppKit AND "x86_64" IN_LIST DARL
 	set_target_properties(applemediaservicesui_swift_x86_64 PROPERTIES LINKER_LANGUAGE C)
 	set_property(TARGET applemediaservicesui_swift_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
 		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
-	add_dependencies(applemediaservicesui_swift_x86_64 AppleMediaServicesUI swiftFoundation)
+	add_dependencies(applemediaservicesui_swift_x86_64 AppleMediaServicesUI swiftFoundation swiftAppKit)
 	target_link_libraries(applemediaservicesui_swift_x86_64 AppleMediaServicesUI AppKit Foundation CoreFoundation objc
 		"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" swiftFoundation)
 	add_test(NAME applemediaservicesui_swift_x86_64

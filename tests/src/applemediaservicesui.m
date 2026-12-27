@@ -171,12 +171,27 @@ static int is_adhoc_sig(const uint8_t *base, size_t sz, uint32_t off, uint32_t d
 	return 0;
 }
 
+/* The Swift names that the App Store imports; present when the framework is built with Swift. */
+static const char *const kSwiftNames[] = {
+	"$s20AppleMediaServicesUI12ReviewResultOMa",
+	"$s20AppleMediaServicesUI13ReviewContextC11accentColor11lockupStyle0I7Details13mediaTaskType10clientInfo14itemIdentifier0Q7VersionACSo7NSColorCSg_AA0e6LockupJ0CSgAA0euK0CSgSo08AMSMediamN0VSgSo010AMSProcessP0CSgS2SSgtcfc",
+	"$s20AppleMediaServicesUI13ReviewContextCMa",
+	"$s20AppleMediaServicesUI13ReviewContextCMn",
+	"$s20AppleMediaServicesUI17ReviewCoordinatorC07presentE8Composer6window7context3bagAA0E6ResultOSo8NSWindowC_AA0E7ContextCSo14AMSBagProtocol_ptYaKFTjTu",
+	"$s20AppleMediaServicesUI17ReviewCoordinatorCACycfc",
+	"$s20AppleMediaServicesUI17ReviewCoordinatorCMa",
+	"$s20AppleMediaServicesUI17ReviewCoordinatorCMn",
+	"$s20AppleMediaServicesUI19ReviewLockupDetailsC4name15itemDescription18artworkURLTemplateACSS_SSSgAGtcfc",
+	"$s20AppleMediaServicesUI19ReviewLockupDetailsCMa",
+};
+static uint32_t swift_n; // Swift libraries that the framework links
+
 static int check_macho(const uint8_t *base, size_t sz)
 {
 	const struct mach_header_64 *mh = (const struct mach_header_64 *)base;
 	if (sz < sizeof(*mh) || mh->magic != MH_MAGIC_64 || mh->sizeofcmds > sz - sizeof(*mh)) { fprintf(stderr, "FAIL macho: header\n"); return 1; }
 	uint32_t off = 0, id_n = 0, load_n = 0, extra_n = 0, sym_n = 0, dysym_n = 0, csig_n = 0, csig_ok = 0;
-	uint32_t has_sys = 0, has_objc = 0, has_fnd = 0, has_ext = 0, nextdef = 0, swift_n = 0;
+	uint32_t has_sys = 0, has_objc = 0, has_fnd = 0, has_ext = 0, nextdef = 0;
 	struct symtab_command st = {0};
 	const uint8_t *cmds = base + sizeof(*mh);
 	int f = 0;
@@ -231,7 +246,7 @@ static int check_macho(const uint8_t *base, size_t sz)
 		if (sx >= st.strsize || !memchr(strtab + sx, '\0', st.strsize - sx)) { fprintf(stderr, "FAIL strx\n"); return f + 1; }
 		const char *nm = strtab + sx;
 		if (strstr(nm, "_OBJC_IVAR_")) { fprintf(stderr, "FAIL ivar leak %s\n", nm); ++f; }
-		if (swift_n && (strncmp(nm, "_$s", 3) == 0 || strstr(nm, "_$__TtC"))) continue; // tested by applemediaservicesui_swift
+		if (swift_n && (strncmp(nm, "_$s", 3) == 0 || strstr(nm, "_$__TtC"))) continue; // see kSwiftNames
 		if (count < kExpectedCount + 1) found[count] = nm;
 		++count;
 	}
@@ -440,6 +455,7 @@ int main(void)
 			f += check_sym_owner((void *)fn, hdr, kFunctions[i]);
 			if (fn && fn()) { fprintf(stderr, "FAIL %s returned a value\n", kFunctions[i]); ++f; }
 		}
+		for (size_t i = 0; swift_n && i < sizeof(kSwiftNames) / sizeof(kSwiftNames[0]); ++i) f += check_sym_owner(dlsym(h, kSwiftNames[i]), hdr, kSwiftNames[i]);
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {
 			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;

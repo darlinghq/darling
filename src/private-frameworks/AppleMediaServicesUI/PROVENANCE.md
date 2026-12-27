@@ -31,7 +31,7 @@ The subclasses of AppKit classes inherit the working methods of those classes; c
 | Fact | Source |
 |---|---|
 | The 10 names with their argument and result types: the initializers of `ReviewContext`, `ReviewCoordinator` and `ReviewLockupDetails`, `presentReviewComposer`, and the types | The App Store's imports, demangled |
-| The classes `ReviewData` and `ReviewLockupStyle`, the properties, the cases of `ReviewResult` and their order | Names in the SDK's `AppleMediaServicesUI.tbd`; the order of the cases is a GUESS |
+| The classes `ReviewData` and `ReviewLockupStyle`, the properties, the cases of `ReviewResult` and their order | Names in the SDK's `AppleMediaServicesUI.tbd`; that `success` and `failure` have a labelled value follows from the form of their names; the labels `data` and `error` and the order of the cases are a GUESS |
 | `AMSMediaTaskType` is a C structure or option set of 8 bytes | The kind is in the App Store's import; the size is from a guest probe that called the exported `ReviewContext` initializer with both layouts and read back the strings it had passed |
 | `ReviewContext` and the other data classes derive from `NSObject` | GUESS from the `supportsSecureCoding` and `init(coder:)` names in the `.tbd`; the stub does not implement coding |
 | Returning `.failure` instead of throwing | GUESS |

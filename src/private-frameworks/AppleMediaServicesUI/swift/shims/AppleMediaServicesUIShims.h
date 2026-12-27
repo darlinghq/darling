@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Copyright (C) 2026 Darling Developers */
 
-// The Objective-C types that the Swift API of AppleMediaServicesUI names. AppleMediaServices has them, but not in its header.
+// The Objective-C and C types that the Swift API of AppleMediaServicesUI names. Of these, Darling's AppleMediaServices
+// has only the class, which is not in its header.
 #import <Foundation/Foundation.h>
 
 @interface AMSProcessInfo : NSObject

@@ -42,9 +42,9 @@ open class ReviewContext: NSObject {
 }
 
 public enum ReviewResult {
-    case success(ReviewData)
+    case success(data: ReviewData)
     case cancelled
-    case failure(Error)
+    case failure(error: Error)
 }
 
 open class ReviewCoordinator {
@@ -54,6 +54,6 @@ open class ReviewCoordinator {
         window: NSWindow, context: ReviewContext, bag: AMSBagProtocol
     ) async throws -> ReviewResult {
         NSLog("AppleMediaServicesUI: no review service, not asking for a review of %@", context.itemIdentifier)
-        return .failure(CocoaError(.featureUnsupported))
+        return .failure(error: CocoaError(.featureUnsupported))
     }
 }
