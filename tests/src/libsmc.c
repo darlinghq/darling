@@ -4,9 +4,8 @@
  * Guest smoke test for libSMC.dylib.
  *
  * Verifies that all 141 exported C symbols resolve via dlsym (without the
- * leading Mach-O underscore) and calls only the 17 unambiguous, side-effect-free
- * stub functions. The 87 zero-initialized data symbols and ambiguous symbols
- * are checked for non-NULL resolution only and are never called or dereferenced.
+ * leading Mach-O underscore), and calls the 54 stub functions. The 87
+ * zero-initialized data symbols are never called or dereferenced.
  */
 
 #include <dlfcn.h>
@@ -17,72 +16,15 @@
 typedef int (*stub_fn_t)(void);
 _Static_assert(sizeof(stub_fn_t) == sizeof(void *), "pointer size mismatch");
 
-struct safe_call {
+struct stub_call {
 	const char *name;
 	int expected;
 };
 
-static const char *const k_all_symbols[] = {
-	/* Group A (6) */
-	"SMCCloseConnection",
-	"SMCMakeUInt32Key",
-	"SMCOpenConnection",
-	"SMCReadKey",
-	"SMCReadKeyAsNumeric",
-	"SMCWriteKey",
-	/* Group B1 (32) */
-	"SMCAEPopulatePlatform",
-	"SMCAccumGetChannelInfoForKey",
-	"SMCCloseAppleSMC",
-	"SMCConvertNumericToBytes",
-	"SMCGetAccumStatus",
-	"SMCGetAccumStatusFor",
-	"SMCGetKeyFromIndex",
-	"SMCGetKeyInfo",
-	"SMCKextCall",
-	"SMCOSAccumSampleChannel",
-	"SMCOpenAppleSMC",
-	"SMCOpenConnectionWithDefaultService",
-	"SMCParseBytesForNumeric",
-	"SMCProgramAccum",
-	"SMCProgramAccum1Channel",
-	"SMCProgramAccumDefaults",
-	"SMCProgramAccumWithoutReset",
-	"SMCReadKeyAsNumericWithKnownKeyInfo",
-	"SMCReadKeyWithKnownSize",
-	"SMCReadPKey",
-	"SMCRegisterForNotification",
-	"SMCRegisterForSubTypeNotification",
-	"SMCRequestMacOSWakeFromAP",
-	"SMCSetAccum1msChannels",
-	"SMCSetAccum1secChannels",
-	"SMCSetAccumBitShift",
-	"SMCSetAccumMode",
-	"SMCStartAccum",
-	"SMCStopAccum",
-	"SMCUnregisterForNotification",
-	"SMCWriteKeyAsNumeric",
-	"SMCWriteKeyWithKnownSize",
-	/* Group B2 (16) */
-	"AccumSetupSettingsCPU",
-	"AccumSetupSettingsGPU",
-	"AccumSetupSettingsHP",
-	"SMCAccumCheckMinMaxSupport",
-	"SMCAccumIsSupported",
-	"SMCCreateAccumProgrammableChannelsDict1ms",
-	"SMCCreateAccumProgrammableChannelsDict1sec",
-	"SMCGetTypeDescriptionForNumericType",
-	"SMCOSAccumIsSupported",
-	"SMCReadBigEndianArrayToUIntMax",
-	"SMCReadLittleEndianArrayToUIntMax",
-	"SMCSignExtendToIntMax",
-	"SMCUInt32ToString",
-	"_smcNotificationCallback",
-	"_unregisterForNotification",
-	"getSMCQueue",
-	/* Group B3 (1) */
+static const char *const k_data_symbols[] = {
+	/* Lookup array (1) */
 	"AccumulatorPlatformStructLookupArray",
-	/* Group C1 (10) */
+	/* atmam 1ms lookup data (10) */
 	"atmamDataAccumLookupSt1ms_K17",
 	"atmamDataAccumLookupSt1ms_K19",
 	"atmamDataAccumLookupSt1ms_K6",
@@ -93,7 +35,7 @@ static const char *const k_all_symbols[] = {
 	"atmamDataAccumLookupSt1ms_k18",
 	"atmamDataAccumLookupSt1ms_m87",
 	"atmamDataAccumLookupSt1ms_m98",
-	/* Group C2 (33) */
+	/* atmas 1ms lookup data (33) */
 	"atmasDataAccumLookupSt1ms_D1",
 	"atmasDataAccumLookupSt1ms_D2",
 	"atmasDataAccumLookupSt1ms_D7",
@@ -127,7 +69,7 @@ static const char *const k_all_symbols[] = {
 	"atmasDataAccumLookupSt1ms_K90I",
 	"atmasDataAccumLookupSt1ms_K91F",
 	"atmasDataAccumLookupSt1ms_K92",
-	/* Group C3 (43) */
+	/* atmas 1sec lookup data (43) */
 	"atmasDataAccumLookupSt1sec_D1",
 	"atmasDataAccumLookupSt1sec_D2",
 	"atmasDataAccumLookupSt1sec_D7",
@@ -173,24 +115,61 @@ static const char *const k_all_symbols[] = {
 	"atmasDataAccumLookupSt1sec_m98",
 };
 
-static const struct safe_call k_safe_calls[] = {
-	{ "SMCOpenConnection", 1 },
+static const struct stub_call k_functions[] = {
+	{ "SMCAEPopulatePlatform", 1 },
+	{ "SMCAccumGetChannelInfoForKey", 1 },
+	{ "SMCCloseAppleSMC", 1 },
 	{ "SMCCloseConnection", 1 },
+	{ "SMCConvertNumericToBytes", 1 },
+	{ "SMCGetAccumStatus", 1 },
+	{ "SMCGetAccumStatusFor", 1 },
+	{ "SMCGetKeyFromIndex", 1 },
+	{ "SMCGetKeyInfo", 1 },
+	{ "SMCKextCall", 1 },
+	{ "SMCOSAccumSampleChannel", 1 },
+	{ "SMCOpenAppleSMC", 1 },
+	{ "SMCOpenConnection", 1 },
+	{ "SMCOpenConnectionWithDefaultService", 1 },
+	{ "SMCParseBytesForNumeric", 1 },
+	{ "SMCProgramAccum", 1 },
+	{ "SMCProgramAccum1Channel", 1 },
+	{ "SMCProgramAccumDefaults", 1 },
+	{ "SMCProgramAccumWithoutReset", 1 },
 	{ "SMCReadKey", 1 },
 	{ "SMCReadKeyAsNumeric", 1 },
+	{ "SMCReadKeyAsNumericWithKnownKeyInfo", 1 },
+	{ "SMCReadKeyWithKnownSize", 1 },
+	{ "SMCReadPKey", 1 },
+	{ "SMCRegisterForNotification", 1 },
+	{ "SMCRegisterForSubTypeNotification", 1 },
+	{ "SMCRequestMacOSWakeFromAP", 1 },
+	{ "SMCSetAccum1msChannels", 1 },
+	{ "SMCSetAccum1secChannels", 1 },
+	{ "SMCSetAccumBitShift", 1 },
+	{ "SMCSetAccumMode", 1 },
+	{ "SMCStartAccum", 1 },
+	{ "SMCStopAccum", 1 },
+	{ "SMCUnregisterForNotification", 1 },
 	{ "SMCWriteKey", 1 },
-	{ "SMCMakeUInt32Key", 0 },
-	{ "SMCAccumIsSupported", 0 },
-	{ "SMCOSAccumIsSupported", 0 },
+	{ "SMCWriteKeyAsNumeric", 1 },
+	{ "SMCWriteKeyWithKnownSize", 1 },
+	{ "AccumSetupSettingsCPU", 0 },
+	{ "AccumSetupSettingsGPU", 0 },
+	{ "AccumSetupSettingsHP", 0 },
 	{ "SMCAccumCheckMinMaxSupport", 0 },
+	{ "SMCAccumIsSupported", 0 },
 	{ "SMCCreateAccumProgrammableChannelsDict1ms", 0 },
 	{ "SMCCreateAccumProgrammableChannelsDict1sec", 0 },
 	{ "SMCGetTypeDescriptionForNumericType", 0 },
-	{ "getSMCQueue", 0 },
+	{ "SMCMakeUInt32Key", 0 },
+	{ "SMCOSAccumIsSupported", 0 },
 	{ "SMCReadBigEndianArrayToUIntMax", 0 },
 	{ "SMCReadLittleEndianArrayToUIntMax", 0 },
 	{ "SMCSignExtendToIntMax", 0 },
 	{ "SMCUInt32ToString", 0 },
+	{ "_smcNotificationCallback", 0 },
+	{ "_unregisterForNotification", 0 },
+	{ "getSMCQueue", 0 },
 };
 
 static void *load_symbol(void *handle, const char *name)
@@ -226,14 +205,14 @@ int main(int argc, char **argv)
 		return 1;
 	}
 
-	for (i = 0; i < sizeof(k_all_symbols) / sizeof(k_all_symbols[0]); i++) {
-		if (load_symbol(handle, k_all_symbols[i]) == NULL) {
+	for (i = 0; i < sizeof(k_data_symbols) / sizeof(k_data_symbols[0]); i++) {
+		if (load_symbol(handle, k_data_symbols[i]) == NULL) {
 			failed = 1;
 		}
 	}
 
-	for (i = 0; i < sizeof(k_safe_calls) / sizeof(k_safe_calls[0]); i++) {
-		void *sym = load_symbol(handle, k_safe_calls[i].name);
+	for (i = 0; i < sizeof(k_functions) / sizeof(k_functions[0]); i++) {
+		void *sym = load_symbol(handle, k_functions[i].name);
 		stub_fn_t fn = NULL;
 		int rc;
 
@@ -243,9 +222,9 @@ int main(int argc, char **argv)
 		}
 		memcpy(&fn, &sym, sizeof(fn));
 		rc = fn();
-		if (rc != k_safe_calls[i].expected) {
+		if (rc != k_functions[i].expected) {
 			fprintf(stderr, "FAIL: %s() returned %d, expected %d\n",
-				k_safe_calls[i].name, rc, k_safe_calls[i].expected);
+				k_functions[i].name, rc, k_functions[i].expected);
 			failed = 1;
 		}
 	}

@@ -47,7 +47,7 @@ OSErr UCConvertCFAbsoluteTimeToLongDateTime(CFAbsoluteTime in, LongDateTime* out
 void GetDateTime(unsigned long* secs);
 UInt32 LMGetTime(void);
 
-#ifndef __LP64__
+#if !__LP64__ || defined(CARBONCORE_IMPLEMENTATION)
 // A date and time broken into fields; dayOfWeek is 1 for Sunday to 7 for Saturday.
 struct DateTimeRec {
 	short year;

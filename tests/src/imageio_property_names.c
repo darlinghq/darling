@@ -93,6 +93,9 @@ int main(void) {
     CHECK_NAME(kCGImagePropertyIPTCFixtureIdentifier, "FixtureIdentifier");
     CHECK_NAME(kCGImagePropertyIsFloat, "IsFloat");
     CHECK_NAME(kCGImagePropertyIsIndexed, "IsIndexed");
+    CHECK_NAME(kCGImagePropertyASTCPreTwiddle, "kCGImagePropertyASTCPreTwiddle");
+    CHECK_NAME(kCGImagePropertyASTCUseLZFSE, "kCGImagePropertyASTCUseLZFSE");
+    CHECK_NAME(kCGImagePropertyPNGBandCount, "kCGImagePropertyPNGBandCount");
     CHECK_NAME(kCGImagePropertyPNGCompressionFilter, "kCGImagePropertyPNGCompressionFilter");
     CHECK_NAME(kCGImageSourceDecodeRequest, "kCGImageSourceDecodeRequest");
     CHECK_NAME(kCGImageSourceDecodeRequestOptions, "kCGImageSourceDecodeRequestOptions");
