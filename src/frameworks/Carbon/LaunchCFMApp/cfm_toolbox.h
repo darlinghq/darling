@@ -48,7 +48,7 @@ struct cfm_toolbox_source {
    start instead of at the first call that needs one. A routine that asks for a name that is not here fails check_toolbox.c. */
 /* The names of cfm_toolbox.c come first (BASE); each InterfaceLib package adds its own after them, in cfm_pkgN_carbon.inc. */
 enum {
-	CFM_TOOLBOX_CARBON_BASE_COUNT = 100,
+	CFM_TOOLBOX_CARBON_BASE_COUNT = 105,
 	CFM_TOOLBOX_CARBON_COUNT = CFM_TOOLBOX_CARBON_BASE_COUNT + sizeof (const char *const[]){
 #include "cfm_pkg1_carbon.inc"
 #include "cfm_pkg2_carbon.inc"
@@ -222,9 +222,29 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_open_wd);
 CFM_TOOLBOX_ROUTINE(cfm_tb_close_wd);
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_vol);
 CFM_TOOLBOX_ROUTINE(cfm_tb_set_vol);
+CFM_TOOLBOX_ROUTINE(cfm_tb_free_mem);
+CFM_TOOLBOX_ROUTINE(cfm_tb_max_block);
+CFM_TOOLBOX_ROUTINE(cfm_tb_max_mem);
+CFM_TOOLBOX_ROUTINE(cfm_tb_purge_space);
+CFM_TOOLBOX_ROUTINE(cfm_tb_compact_mem);
+/* The preferred partition of the program's 'SIZE' resource and the Memory Manager's count of allocated bytes (cfm_classic_calls.c) */
+void cfm_tb_set_partition(uint32_t bytes, long (*in_use)(void));
 CFM_TOOLBOX_ROUTINE(cfm_tb_fs_open);
 CFM_TOOLBOX_ROUTINE(cfm_tb_fs_delete);
 CFM_TOOLBOX_ROUTINE(cfm_tb_create);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_create);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_fs_open);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_fs_delete);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_fs_rename);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_get_finfo);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_set_finfo);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_set_flock);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_rst_flock);
+CFM_TOOLBOX_ROUTINE(cfm_tb_pr_open);
+CFM_TOOLBOX_ROUTINE(cfm_tb_pr_nothing);
+CFM_TOOLBOX_ROUTINE(cfm_tb_pr_error);
+CFM_TOOLBOX_ROUTINE(cfm_tb_pr_set_error);
+CFM_TOOLBOX_ROUTINE(cfm_tb_pr_none);
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_finfo);
 CFM_TOOLBOX_ROUTINE(cfm_tb_set_finfo);
 CFM_TOOLBOX_ROUTINE(cfm_tb_sf_get_file);

@@ -34,6 +34,7 @@ static const char *carbon(const struct cfm_bridge_env *env, const char *routine,
 }
 
 const char *const cfm_toolbox_carbon_names[] = {
+	"FreeMem", "MaxBlock", "MaxMem", "PurgeSpace", "CompactMem",
 	"EnableMenuItem", "DisableMenuItem", "CheckMenuItem", "CountMenuItems",
 	"GetWindowFromPort", "GetWindowPort", "InvalWindowRect", "ValidWindowRect", "CopyWindowTitleAsCFString",
 	"CFStringGetPascalString", "CFRelease", "DrawDialog", "SetControlFontStyle", "PBGetFCBInfoSync", "TextWidth",

@@ -584,3 +584,6 @@
 [submodule "src/external/swift-collections"]
 	path = src/external/swift-collections
 	url = https://github.com/apple/swift-collections.git
+[submodule "src/external/harfbuzz"]
+	path = src/external/harfbuzz
+	url = ../darling-harfbuzz.git

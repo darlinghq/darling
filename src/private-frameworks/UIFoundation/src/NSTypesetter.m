@@ -399,6 +399,18 @@
     NSInvalidAbstractInvocation();
 }
 
+// As observed on macOS 26 (black-box), a superscript level raises by two fifths of the height of a line of the font, rounded up
+// after the levels are counted, on top of the baseline offset.
+- (CGFloat) _raiseForAttributes: (NSDictionary *) attributes inLayoutManager: (NSLayoutManager *) layoutManager {
+    CGFloat raise = [[attributes objectForKey: NSBaselineOffsetAttributeName] doubleValue];
+    int level = [[attributes objectForKey: NSSuperscriptAttributeName] intValue];
+    if (level != 0) {
+        NSFont *font = [self substituteFontForFont: NSFontAttributeInDictionary(attributes)];
+        raise += ceil(level * ceilf([layoutManager _lineHeightForFont: font]) * 2 / 5);
+    }
+    return raise;
+}
+
 - (CGFloat) baselineOffsetInLayoutManager: (NSLayoutManager *) layoutManager
                                glyphIndex: (NSUInteger) glyphIndex
 {
@@ -406,7 +418,7 @@
     NSUInteger index = [layoutManager characterIndexForGlyphAtIndex: glyphIndex];
     NSTextStorage *text = [layoutManager textStorage];
     NSDictionary *attributes = [text attributesAtIndex: index effectiveRange: NULL];
-    CGFloat raise = [[attributes objectForKey: NSBaselineOffsetAttributeName] doubleValue];
+    CGFloat raise = [self _raiseForAttributes: attributes inLayoutManager: layoutManager];
     NSTextAttachment *attachment = [attributes objectForKey: NSAttachmentAttributeName];
     if (attachment != nil && [[text string] characterAtIndex: index] == NSAttachmentCharacter) {
         id<NSTextAttachmentCell> cell = [attachment attachmentCell];

@@ -15,4 +15,8 @@
    application, its status is the result; if not, the file fails here as it always did. */
 int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err);
 
+/* The table of code fragment connections that cfm_main puts the program into, before it runs it */
+struct cfm_fragments;
+void cfm_main_set_fragments(struct cfm_fragments *fragments);
+
 #endif
