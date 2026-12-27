@@ -52,7 +52,7 @@ void AudioHardwareImpl::show()
 }
 
 OSStatus AudioHardwareImpl::createIOProcID(AudioDeviceIOProc inProc, void* inClientData,
-		AudioDeviceIOProcID* outIOProcID)
+		AudioDeviceIOProcID* outIOProcID, std::shared_ptr<void> owner)
 {
 	std::lock_guard<std::mutex> guard(m_procMutex);
 	
@@ -65,7 +65,7 @@ OSStatus AudioHardwareImpl::createIOProcID(AudioDeviceIOProc inProc, void* inCli
 	else
 		procId = inProc;
 
-	m_proc[procId] = std::make_pair(inProc, inClientData);
+	m_proc[procId] = { inProc, inClientData, std::move(owner) };
 	
 	return noErr;
 }
@@ -96,9 +96,10 @@ OSStatus AudioHardwareImpl::start(AudioDeviceIOProcID inProcID,
 	if (it == m_proc.end())
 		return paramErr;
 	
-	stream = createStream(it->second.first, it->second.second);
+	stream = createStream(it->second.proc, it->second.clientData);
 	if (!stream)
 		return kAudioHardwareBadStreamError;
+	stream->m_clientDataOwner = it->second.owner;
 	m_streams.emplace(std::make_pair(inProcID, std::unique_ptr<AudioHardwareStream>(stream)));
 	
 	// TODO: time
