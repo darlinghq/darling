@@ -175,7 +175,10 @@ Task {
 		} catch {
 			check(error is AppIntentError, "the error of an intent")
 			// Not measured for an error with a dialog.
-			if darling { check(error as? AppIntentError != .restartPerform, "Darling only: it is not restartPerform") }
+			if darling {
+				check(error as? AppIntentError == intent.$pages.needsValueError(), "Darling only: it asks for a value")
+				check(error as? AppIntentError != .restartPerform, "Darling only: it is not restartPerform")
+			}
 		}
 		// Nobody can be asked: outside an intent that the system runs, and in Darling.
 		check((try? await intent.$name.requestValue("Which name?")) == nil, "a request that nobody answers (not documented)")
@@ -186,5 +189,6 @@ Task {
 }
 // On macOS a request may wait for an answer.
 if sem.wait(timeout: .now() + 30) == .timedOut { check(false, "timed out, in a request that waits or a lock") }
+print(darling ? "Darling-only checks ran" : "Darling-only checks skipped: not in Darling")
 print(failures == 0 ? "PASSED" : "FAILED")
 exit(failures == 0 ? 0 : 1)
