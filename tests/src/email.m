@@ -866,6 +866,23 @@ static int check_class(void *h, const void *fbase, const char *name)
 	return f;
 }
 
+/* What one side of the app group writes through em_userDefaults, the other side reads by the name of the group. */
+static int check_user_defaults(void)
+{
+	NSUserDefaults *shared = [NSUserDefaults em_userDefaults];
+	if (![shared isKindOfClass:[NSUserDefaults class]] || shared != [NSUserDefaults em_userDefaults]) {
+		fprintf(stderr, "FAIL em_userDefaults: no shared object\n"); return 1;
+	}
+	NSString *key = @"DarlingEmailTest", *value = [[NSProcessInfo processInfo] globallyUniqueString];
+	NSUserDefaults *group = [[[NSUserDefaults alloc] initWithSuiteName:EMUserDefaultsMailAppGroup] autorelease];
+	[shared setObject:value forKey:key];
+	int f = [[group stringForKey:key] isEqualToString:value] ? 0 : 1;
+	if ([[NSUserDefaults standardUserDefaults] objectForKey:key]) f = 1;
+	[shared removeObjectForKey:key];
+	if (f) fprintf(stderr, "FAIL em_userDefaults: not the app group\n");
+	return f;
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -900,6 +917,7 @@ int main(void)
 			f += check_class(h, hdr, kExpectedSyms[i] + 14); ++classes;
 		}
 		if (classes != kClassCount) { fprintf(stderr, "FAIL class table\n"); ++f; }
+		f += check_user_defaults();
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL email_test: %d\n", f); return 1; }
 		printf("PASS: email_test\n");

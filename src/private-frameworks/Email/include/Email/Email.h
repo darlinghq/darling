@@ -660,4 +660,9 @@ EMAIL_EXPORT @interface EMMessageList : EMQueryingCollection @end
 EMAIL_EXPORT @interface EMSmartMailbox : EMMailbox @end
 EMAIL_EXPORT @interface EMThread : EMQueryingCollection @end
 
+@interface NSUserDefaults (EmailAdditions)
+/// The defaults that Mail and its helpers share.
++ (NSUserDefaults *)em_userDefaults;
+@end
+
 #endif
