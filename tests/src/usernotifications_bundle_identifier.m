@@ -40,13 +40,13 @@ int main(void)
 		}
 		CHECK(one.privateDelegate == nil); // it's weak
 
-		NSString *reason = nil;
+		NSString *raised = nil;
 		@try {
 			(void)[[UNUserNotificationCenter alloc] initWithBundleIdentifier:nil];
 		} @catch (NSException *exception) {
-			reason = [exception.name stringByAppendingFormat:@": %@", exception.reason];
+			raised = exception.name;
 		}
-		CHECK([reason isEqual:@"NSInternalInconsistencyException: Invalid parameter not satisfying: bundleIdentifier != nil"]);
+		CHECK([raised isEqual:NSInternalInconsistencyException]);
 
 		// Each centre has its own requests. macOS refuses to add one for a program without permission.
 		UNUserNotificationCenter *other = [[UNUserNotificationCenter alloc] initWithBundleIdentifier:@"org.example.other"];

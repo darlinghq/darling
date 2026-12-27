@@ -987,7 +987,10 @@ int darling_pw_audio_monitor_start(struct darling_pw_audio_monitor** out)
 		return -ENOMEM;
 	monitor->wake[0] = monitor->wake[1] = -1;
 	/* The read end stays blocking: it is what the caller waits on. */
-	if (pipe2(monitor->wake, O_CLOEXEC) != 0
+	/* This file is linked into Mach-O libraries too, where there is no pipe2(). */
+	if (pipe(monitor->wake) != 0
+		|| fcntl(monitor->wake[0], F_SETFD, FD_CLOEXEC) != 0
+		|| fcntl(monitor->wake[1], F_SETFD, FD_CLOEXEC) != 0
 		|| fcntl(monitor->wake[1], F_SETFL, O_NONBLOCK) != 0)
 		goto fail;
 	monitor->loop = pw_thread_loop_new("darling-pipewire-audio-monitor", NULL);

@@ -17,8 +17,8 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Photos/PHImageDecoder.h>
 
-@interface PHImageIODecoder : NSObject
+@interface PHImageIODecoder : PHImageDecoder
 
 @end

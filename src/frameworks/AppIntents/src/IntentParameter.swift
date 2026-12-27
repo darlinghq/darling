@@ -58,7 +58,9 @@ final class ValueStorage<Value>: @unchecked Sendable {
             let old = stored
             stored = newValue
             lock.unlock()
-            // Released only now: a deinitializer that it runs may read the value again.
+            // Released only now: a deinitializer that it runs may read the value again. Our own choice: on macOS 26.7.3
+            // such a read of a parameter aborts (exclusive access, as the old value goes away while the parameter is
+            // being modified), so an application that works there does not do it.
             withExtendedLifetime(old) {}
         }
     }
@@ -101,6 +103,7 @@ public final class IntentParameter<Value>: AnyIntentValue, @unchecked Sendable
         case toggle(Bool.IntentDisplayName?)
         case wholeNumber(IntControlStyle)
         case number(DoubleControlStyle)
+        case query(any EntityQuery)
     }
 
     /// The name that people see.
@@ -161,13 +164,13 @@ extension IntentParameter {
 
     /// The error with which an intent asks for a value and to be performed again.
     public func needsValueError(_ dialog: IntentDialog? = nil) -> AppIntentError {
-        AppIntentError(kind: .restartPerform, dialog: dialog ?? requestValueDialog)
+        AppIntentError(kind: .needsValue, dialog: dialog ?? requestValueDialog)
     }
 
     /// The error with which an intent asks which value is meant and to be performed again.
     public func needsDisambiguationError(among itemsToDisambiguate: [Value.ValueType], dialog: IntentDialog? = nil)
         -> AppIntentError {
-        AppIntentError(kind: .restartPerform, dialog: dialog ?? requestDisambiguationDialog)
+        AppIntentError(kind: .needsDisambiguation, dialog: dialog ?? requestDisambiguationDialog)
     }
 }
 
@@ -331,6 +334,26 @@ extension IntentParameter where Value.ValueType == IntentPerson {
 }
 
 @available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+extension IntentParameter where Value.ValueType == AttributedString {
+    /// A parameter with a title.
+    public convenience init(title: LocalizedStringResource, description: LocalizedStringResource? = nil,
+                            default defaultValue: _const Value.UnwrappedType? = nil, requestValueDialog: IntentDialog? = nil,
+                            inputConnectionBehavior: _const InputConnectionBehavior = .default) {
+        self.init(title, defaultValue, requestValueDialog)
+    }
+}
+
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+extension IntentParameter where Value.ValueType == URL {
+    /// A parameter with a title.
+    public convenience init(title: LocalizedStringResource, description: LocalizedStringResource? = nil,
+                            default defaultValue: Value.UnwrappedType? = nil, requestValueDialog: IntentDialog? = nil,
+                            inputConnectionBehavior: _const InputConnectionBehavior = .default) {
+        self.init(title, defaultValue, requestValueDialog)
+    }
+}
+
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
 extension IntentParameter where Value.ValueType: AppEnum {
     /// A parameter with a title.
     public convenience init(title: LocalizedStringResource, description: LocalizedStringResource? = nil,
@@ -360,6 +383,18 @@ extension IntentParameter where Value.ValueType: AppEntity {
                             requestDisambiguationDialog: IntentDialog? = nil,
                             inputConnectionBehavior: _const InputConnectionBehavior = .default) {
         self.init(title, defaultValue, requestValueDialog, disambiguation: requestDisambiguationDialog)
+    }
+
+    /// A parameter whose values the query offers.
+    // Nothing in Darling asks the query: it is kept with the parameter.
+    public convenience init<Query>(title: LocalizedStringResource, description: LocalizedStringResource? = nil,
+                                   default defaultValue: Value.UnwrappedType? = nil,
+                                   requestValueDialog: IntentDialog? = nil,
+                                   requestDisambiguationDialog: IntentDialog? = nil,
+                                   inputConnectionBehavior: _const InputConnectionBehavior = .default,
+                                   query: Query) where Query: EntityQuery, Value.ValueType == Query.Entity {
+        self.init(title, defaultValue, requestValueDialog, disambiguation: requestDisambiguationDialog,
+                  options: .query(query))
     }
 
     /// A parameter without a title.

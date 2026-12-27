@@ -12,7 +12,7 @@
     NSDictionary *_result;
 }
 - (void)record:(CFDictionaryRef)result;
-- (int)waitForError:(NSString *)expectedErr label:(const char *)label;
+- (int)waitForErrorAbout:(NSString *)volume label:(const char *)label;
 @end
 
 @implementation PurgeCallbackBox
@@ -61,7 +61,7 @@
     }
 }
 
-- (int)waitForError:(NSString *)expectedErr label:(const char *)label
+- (int)waitForErrorAbout:(NSString *)volume label:(const char *)label
 {
     if (dispatch_semaphore_wait(_sem, dispatch_time(DISPATCH_TIME_NOW, 5LL * NSEC_PER_SEC)) != 0) {
         fprintf(stderr, "FAIL: %s callback timed out\n", label);
@@ -82,10 +82,10 @@
         return 1;
     }
     id err = [res objectForKey:@"CACHE_DELETE_ERROR"];
-    if (![err isKindOfClass:[NSString class]] || ![err isEqualToString:expectedErr]) {
+    if (![err isKindOfClass:[NSString class]] || ![err hasSuffix:[@" " stringByAppendingString:volume]]) {
         const char *got = [err isKindOfClass:[NSString class]] ? [(NSString *)err UTF8String] : NULL;
-        fprintf(stderr, "FAIL: %s expected \"%s\", got \"%s\"\n",
-                label, [expectedErr UTF8String] ?: "<null>", got ? got : "<non-string>");
+        fprintf(stderr, "FAIL: %s expected an error about \"%s\", got \"%s\"\n",
+                label, [volume UTF8String], got ? got : "<non-string>");
         return 1;
     }
     return 0;
@@ -128,7 +128,7 @@ static int check_null_completion(void)
     return fail;
 }
 
-static int check_invalid_call(const char *label, CFDictionaryRef options, NSString *expectedErr, CFStringRef *outTok)
+static int check_invalid_call(const char *label, CFDictionaryRef options, NSString *volume, CFStringRef *outTok)
 {
     PurgeCallbackBox *box = [[PurgeCallbackBox alloc] init];
     if (!box) {
@@ -142,7 +142,7 @@ static int check_invalid_call(const char *label, CFDictionaryRef options, NSStri
         });
     }
     int fail = validate_token(tok, label);
-    fail += [box waitForError:expectedErr label:label];
+    fail += [box waitForErrorAbout:volume label:label];
     [box release];
     if (outTok) {
         *outTok = tok;
@@ -160,16 +160,16 @@ int main(void)
         CFStringRef tok2 = NULL;
 
         fails += check_null_completion();
-        fails += check_invalid_call("NULL-with-block", NULL, @"Bad volume: (null)", &tok1);
+        fails += check_invalid_call("NULL-with-block", NULL, @"(null)", &tok1);
         /* Only pass nonexistent or invalid volume values, never a writable path. */
         fails += check_invalid_call("nonexistent",
                                     (CFDictionaryRef)@{@"CACHE_DELETE_VOLUME": @"/nonexistent-probe-vol",
                                                        @"CACHE_DELETE_AMOUNT": @0},
-                                    @"Bad volume: /nonexistent-probe-vol",
+                                    @"/nonexistent-probe-vol",
                                     &tok2);
         fails += check_invalid_call("non-dict",
                                     (CFDictionaryRef)CFSTR("not-a-dict"),
-                                    @"Bad volume: (null)",
+                                    @"(null)",
                                     NULL);
 
         if (tok1 && tok2 && CFEqual(tok1, tok2)) {

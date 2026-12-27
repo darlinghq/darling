@@ -149,6 +149,7 @@ the acquire, release, exclusive and atomic instructions. The signal handler
 makes the page accessible, and the instruction is made again. The test checks
 that each one faults once and that the other registers and the flags keep their
 values, also while a timer interrupts all the time. Prints `PASS` and exits 0.
+With the ARM64 slices enabled, ctest runs it as `dynarmic_fault_access_arm64`.
 
 `dyld-lazy-bind-at-launch.c` is built like `dynarmic-hwcaps-guest.c`, for
 arm64 macOS 11, which links it with dyld info and lazy pointers rather than
