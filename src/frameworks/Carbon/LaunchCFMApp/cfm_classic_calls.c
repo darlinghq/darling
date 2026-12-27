@@ -172,6 +172,104 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_pr_none)
 
 /* ---- Memory Manager ---- */
 
+/* The application partition of a classic program: the preferred size of its 'SIZE' resource, which the Process Manager gives it
+   (Inside Macintosh: Processes, "The Size Resource"). The free memory of its heap is that partition less what has been allocated
+   since launch; a partition below the figure of Carbon's Memory Manager counts as that figure. Without a 'SIZE' resource
+   Carbon's figures stay as they are. */
+static uint32_t partition;
+static long (*bytes_in_use)(void);
+static long launch_bytes;
+
+void cfm_tb_set_partition(uint32_t bytes, long (*in_use)(void))
+{
+	partition = bytes;
+	bytes_in_use = in_use;
+	launch_bytes = in_use != NULL ? in_use() : 0;
+}
+
+/* The free memory to report where Carbon's Memory Manager reports 'figure' */
+static uint32_t free_memory(uint32_t figure)
+{
+	uint32_t whole = partition > figure ? partition : figure;
+	long used;
+
+	if (partition == 0)
+		return figure;
+	used = bytes_in_use != NULL ? bytes_in_use() - launch_bytes : 0;
+	if (used <= 0)
+		return whole;
+	return (unsigned long)used < whole ? whole - (uint32_t)used : 0;
+}
+
+/* Carbon's routine for the MemError and the NIL arguments; the figure is then the partition's */
+static const char *heap_report(const struct cfm_bridge_env *env, const uint32_t *args, uint32_t *result, const char *name)
+{
+	if (!tbe_carbon((void *)env, name, args, result))
+		return refusal(name, "Darling's Carbon has no such routine here");
+	return NULL;
+}
+
+static void report_free(const struct cfm_bridge_env *env, uint32_t address)
+{
+	uint8_t *size = address == 0 ? NULL : tbe_guest((void *)env, address, 4);
+
+	if (size != NULL)
+		classic_put32(size, free_memory(classic_get32(size)));
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_free_mem)
+{
+	const char *m = heap_report(env, args, result, "FreeMem");
+
+	if (m == NULL)
+		*result = free_memory(*result);
+	return m;
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_max_block)
+{
+	const char *m = heap_report(env, args, result, "MaxBlock");
+
+	if (m == NULL)
+		*result = free_memory(*result);
+	return m;
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_max_mem)
+{
+	const char *m = heap_report(env, args, result, "MaxMem");
+
+	if (m == NULL)
+		*result = free_memory(*result);
+	return m;
+}
+
+/* PurgeSpace(VAR total, VAR contig) */
+CFM_TOOLBOX_ROUTINE(cfm_tb_purge_space)
+{
+	const char *m = heap_report(env, args, result, "PurgeSpace");
+
+	if (m == NULL) {
+		report_free(env, args[0]);
+		report_free(env, args[1]);
+	}
+	return m;
+}
+
+/* CompactMem(cbNeeded): the largest free block, of which no more than the size asked for matters. Carbon answers with that size
+   up to its own figure, so the figure is asked for with FreeMem. */
+CFM_TOOLBOX_ROUTINE(cfm_tb_compact_mem)
+{
+	uint32_t figure, could;
+	const char *m = heap_report(env, args, result, "CompactMem");
+
+	if (m != NULL || partition == 0 || !tbe_carbon((void *)env, "FreeMem", args, &figure))
+		return m;
+	could = free_memory(figure);
+	*result = args[0] < could ? args[0] : could;
+	return m;
+}
+
 CFM_TOOLBOX_ROUTINE(cfm_tb_new_ptr_sys_clear)
 {
 	NEED_CLASSIC("NewPtrSysClear");
