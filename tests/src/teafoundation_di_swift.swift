@@ -73,16 +73,16 @@ expect(first !== second, "without a scope each resolve is new")
 expect(first.engine === second.engine, "one object for each container")
 expect(first.name == "kit", "thenConfigure")
 expect(garage.made == 2 && garage.resolved == 2, "whenResolving")
-expect(garage.lazyRuns == 0 || garage.lazyRuns == 1, "lazy")
+expect(garage.lazyRuns == 1, "lazy registrations are made at the first resolve")
 expect(resolver.resolve(Int.self) == 7 && garage.lazyRuns == 1, "lazy registrations are made once")
 
 let other = Container(assemblies: [garage], pool: pool)
 expect(other.resolver.resolve(Engine.self)! !== first.engine, "a container has its own objects")
 expect(other.resolver.resolve(Driver.self)! === resolver.resolve(Driver.self)!, "a pool shares its singletons")
 
-let testing = Container(assemblies: [garage], environment: .testing(.automation))
+let testing = Container(assemblies: [garage], environment: .testing(`_`: .automation))
 expect(testing.resolver.resolve(Car.self)!.name == "test", "whenTesting")
-expect(Container.Environment.testing(.performance).description == "testing(performance)", "description")
+expect(Container.Environment.testing(`_`: .performance).description == "testing(performance)", "description")
 
 // The context replaces a registration while this object is resolved, and no longer.
 let spare = Engine()
@@ -123,6 +123,75 @@ DispatchQueue.concurrentPerform(iterations: 64) { _ in
 	lock.unlock()
 }
 expect(count.made == 1 && seen.count == 1, "one singleton for all threads")
+
+// Without a scope the objects are shared within one resolve, so thenConfigure may refer back.
+final class Chicken {
+	var egg: Egg?
+}
+
+final class Egg {
+	var chicken: Chicken?
+}
+
+final class Farm: AssemblyType {
+	func load(in container: ProxyContainer) {
+		container.public.register(Chicken.self, name: nil) { resolver in
+			let chicken = Chicken()
+			chicken.egg = resolver.resolve(Egg.self)
+			return chicken
+		}
+		container.public.register(Egg.self, name: nil) { _ in Egg() }
+			.thenConfigure { egg, resolver in egg.chicken = resolver.resolve(Chicken.self) }
+	}
+}
+
+let farm = Container(assemblies: [Farm()]).resolver
+let chicken = farm.resolve(Chicken.self)!
+expect(chicken.egg?.chicken === chicken, "a factory that a thenConfigure runs again")
+let egg = farm.resolve(Egg.self)!
+expect(egg.chicken?.egg === egg, "thenConfigure refers back")
+expect(egg !== chicken.egg, "shared within one resolve only")
+
+// Two containers of one pool, two threads, each needing a lock that the other had when both had their own.
+final class Slowly: AssemblyType {
+	let registrations: (ProxyContainer) -> ()
+
+	init(_ registrations: @escaping (ProxyContainer) -> ()) {
+		self.registrations = registrations
+	}
+
+	func load(in container: ProxyContainer) {
+		registrations(container)
+	}
+}
+
+final class Base {}
+final class Left {}
+final class Right {}
+
+let common = SingletonPool()
+let left = Container(assemblies: [Slowly { container in
+	container.public.register(Base.self, name: nil) { _ in
+		usleep(200000)
+		return Base()
+	}.inScope(.containerSingleton)
+	container.public.register(Left.self, name: nil) { resolver in
+		_ = resolver.resolve(Base.self)
+		_ = resolver.resolve(StartupTaskManager.self)
+		return Left()
+	}
+}], pool: common).resolver
+let right = Container(assemblies: [Slowly { container in
+	container.public.register(Right.self, name: nil) { _ in
+		usleep(100000)
+		_ = left.resolve(Base.self)
+		return Right()
+	}.inScope(.singleton)
+}], pool: common).resolver
+let both = DispatchGroup()
+DispatchQueue.global().async(group: both) { _ = left.resolve(Left.self) }
+DispatchQueue.global().async(group: both) { _ = right.resolve(Right.self) }
+expect(both.wait(timeout: .now() + 20) == .success, "two containers of one pool")
 
 print(failures == 0 ? "PASS" : "\(failures) failures")
 exit(failures == 0 ? 0 : 1)

@@ -29,6 +29,14 @@ copying code: [Swinject](https://github.com/Swinject/Swinject) (MIT) for depende
 [PromiseKit](https://github.com/mxcl/PromiseKit) (MIT) for promises and `zalgo`, and
 [swift-nonempty](https://github.com/pointfreeco/swift-nonempty) (MIT) for `NonEmpty`.
 
+Containers follow what Swinject documents about
+[object scopes](https://github.com/Swinject/Swinject/blob/master/Documentation/ObjectScopes.md) (the default "graph"
+scope) and [circular dependencies](https://github.com/Swinject/Swinject/blob/master/Documentation/CircularDependencies.md)
+(back references are set after the object is stored; a cycle of factories alone is not possible, and here ends the
+program with the names of the types).
+
+`BackgroundTaskManagerType` is imported but `FrameworkAssembly` registers nothing for it.
+
 Stubs: `EventManager` never runs a block, `StateMachine.fire` always throws, `BridgedAssembly` and
 `BridgedBundleAssembly` load nothing. Background fetches and remote notifications answer that there is no data.
 

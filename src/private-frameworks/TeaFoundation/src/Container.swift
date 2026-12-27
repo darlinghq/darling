@@ -32,8 +32,8 @@ public protocol CallbackRegistrationType {
 	func whenResolving<A: AnyObject>(_ type: A.Type, scope: CallbackScope, callback: @escaping (A, ResolverType) -> ())
 }
 
-/// `singleton` is one object for each pool, `containerSingleton` one for each container. Without a scope each
-/// resolve makes a new object.
+/// `singleton` is one object for each pool, `containerSingleton` one for each container. An object without a scope
+/// is shared until the outermost resolve returns, Swinject's default "graph" scope.
 public enum Scope {
 	case singleton
 	case containerSingleton
@@ -55,6 +55,7 @@ struct Key: Hashable {
 
 /// The objects of the `singleton` scope, which containers that share a pool share.
 public final class SingletonPool {
+	// The one lock of all containers that share the pool: with one of their own each, two threads deadlock.
 	let lock = NSRecursiveLock()
 	var objects: [Key: Any] = [:]
 
@@ -77,7 +78,7 @@ public final class Definition<A> {
 		return self
 	}
 
-	/// Runs after the object is stored in its scope, so two objects may refer to each other.
+	/// Runs after the object is stored, so two objects may refer to each other.
 	@discardableResult
 	public func thenConfigure(_ configuration: @escaping (A, ResolverType) -> ()) -> Self {
 		configurations.append(configuration)
@@ -158,7 +159,7 @@ public final class Container {
 		}
 	}
 
-	let lock = NSRecursiveLock()
+	var lock: NSRecursiveLock { pool.lock }
 	let environment: Environment
 	let pool: SingletonPool
 	var definitions: [Key: Any] = [:]
@@ -166,6 +167,19 @@ public final class Container {
 	var callbacks: [Key: [(Any, ResolverType) -> ()]] = [:]
 	var pending: [(RegistrationContainer) -> ()] = []
 	private var reported: Set<Key> = []
+
+	/// What one resolve shares. With other context values it is another object.
+	private struct Node: Hashable {
+		let key: Key
+		let context: Context?
+	}
+
+	// The objects without a scope, until the outermost resolve returns.
+	private var graph: [Node: Any] = [:]
+	private var depth = 0
+	// The factories that are running, outermost first. nil stands for thenConfigure, after which a type may be made
+	// again, as its object is stored by then.
+	private var making: [(node: Node, name: String)?] = []
 
 	// GUESS: applications import no initializer, but without one nothing can make a container.
 	public init(assemblies: [AssemblyType], environment: Environment = .normal, pool: SingletonPool = SingletonPool()) {
@@ -204,25 +218,50 @@ public final class Container {
 			}
 			return nil
 		}
+		depth += 1
+		defer {
+			depth -= 1
+			if depth == 0 {
+				graph = [:]
+			}
+		}
+		let node = Node(key: key, context: resolver.context)
 		switch definition.scope {
 		case nil:
-			return make(definition, key, resolver) { _ in }
+			return make(definition, node, resolver, stored: { graph[node] as? A }) { graph[node] = $0 }
 		case .containerSingleton:
-			return objects[key] as? A ?? make(definition, key, resolver) { objects[key] = $0 }
+			return make(definition, node, resolver, stored: { objects[key] as? A }) { objects[key] = $0 }
 		case .singleton:
-			pool.lock.lock()
-			defer { pool.lock.unlock() }
-			return pool.objects[key] as? A ?? make(definition, key, resolver) { pool.objects[key] = $0 }
+			return make(definition, node, resolver, stored: { pool.objects[key] as? A }) { pool.objects[key] = $0 }
 		}
 	}
 
-	private func make<A>(_ definition: Definition<A>, _ key: Key, _ resolver: Resolver, store: (A) -> ()) -> A? {
+	private func make<A>(_ definition: Definition<A>, _ node: Node, _ resolver: Resolver, stored: () -> A?,
+	                     store: (A) -> ()) -> A? {
+		if let object = stored() {
+			return object
+		}
 		var factory: (ResolverType) -> A? = definition.factory
 		if case .testing(let suite) = environment, let replacement = definition.testing[suite] {
 			factory = replacement
 		}
-		guard let object = factory(resolver) else { return nil }
+		let name = String(reflecting: A.self)
+		let running = making[(making.lastIndex { $0 == nil }.map { $0 + 1 } ?? 0)...].compactMap { $0 }
+		if let first = running.firstIndex(where: { $0.node == node }) {
+			let cycle = running[first...].map { $0.name } + [name]
+			fatalError("TeaFoundation: these factories need each other: \(cycle.joined(separator: " -> "))")
+		}
+		making.append((node, name))
+		let made = factory(resolver)
+		making.removeLast()
+		// A thenConfigure below the factory may have made and stored the object already; that one counts.
+		if let object = stored() {
+			return object
+		}
+		guard let object = made else { return nil }
 		store(object)
+		making.append(nil)
+		defer { making.removeLast() }
 		for configuration in definition.configurations {
 			configuration(object, resolver)
 		}
@@ -253,8 +292,14 @@ extension Container: CallbackRegistrationType {
 	}
 }
 
-final class Context: ContextType {
+final class Context: ContextType, Hashable {
 	var values: [Key: () -> Any?] = [:]
+
+	static func == (left: Context, right: Context) -> Bool { left === right }
+
+	func hash(into hasher: inout Hasher) {
+		hasher.combine(ObjectIdentifier(self))
+	}
 
 	func use<A>(_ value: A, for type: A.Type, name: String?) {
 		values[Key(type, name)] = { value }
