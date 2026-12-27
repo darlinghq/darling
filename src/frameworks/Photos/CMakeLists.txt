@@ -20,6 +20,7 @@ add_framework(Photos
     SOURCES
         src/Photos.m
         src/PHConstants.m
+        src/PHAppStringConstants.m
         src/PHImportDuplicateInfo.m
         src/PHImportDuplicateChecker.m
         src/PHCompositeMediaResult.m

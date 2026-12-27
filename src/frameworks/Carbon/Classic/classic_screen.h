@@ -11,6 +11,11 @@
    screen with others (MultiFinder) and keeps the windows of the window system; one that does not, or has no SIZE resource,
    was written for a Mac that it had to itself and gets the classic screen.
 
+   A desk accessory's own file, which the built-in desk host runs, gets windows of the window system without a setting,
+   whatever its resources are: an accessory never had the Mac to itself (GUESS S4). The creator code of such a file is often
+   that of the tool that made it (DMOV for Font/DA Mover's suitcases), so a setting for that code covers every accessory
+   that carries it.
+
    The size of the main screen that the application sees (screenBits, the main device and its pixel map, the low-memory screen
    globals, the global coordinate space) is a setting of its own, the same in both modes. ClassicScreenSize.<creator> (a string:
    WIDTHxHEIGHT, at least 512x342) for the application whose creator code that is, then ClassicScreenSize for every application,
@@ -95,8 +100,9 @@
 /* A setting the user made: unset, off or on */
 enum classic_setting { CLASSIC_SETTING_UNSET = -1, CLASSIC_SETTING_OFF = 0, CLASSIC_SETTING_ON = 1 };
 
-/* The decision: the application's setting, else the global one, else the SIZE rule. Nonzero for the classic screen. */
-int classic_screen_wanted(enum classic_setting app, enum classic_setting global, int has_size, uint16_t size_flags);
+/* The decision: the application's setting, else the global one, else not for a desk accessory's file (desk), else the SIZE
+   rule. Nonzero for the classic screen. */
+int classic_screen_wanted(enum classic_setting app, enum classic_setting global, int desk, int has_size, uint16_t size_flags);
 
 /* The size of ClassicScreenSize: 1 and *width, *height (0 and 0 for "display", the main display's own size) for a size it
    names, 0 for anything else (the caller then takes the display's size). A size below 512x342, the screen of the first Macs, is
@@ -153,8 +159,8 @@ int classic_screen_depth_note(char *text, size_t size, const char *name, uint32_
    the remembered one or Automatic's, whose line goes to log when log is not NULL), for a PowerPC application the setting's or the
    remembered one, which is set here, or 0 when the screen keeps the display's depth. The depths that the program switches to from
    then on are remembered. Nothing happens in a host without the routines (the host tests), and *depth_out is 0.
-   carbon is nonzero for a PowerPC program that imports CarbonLib (classic_screen_pick_size). */
+   desk is nonzero for a desk accessory's file. carbon is nonzero for a PowerPC program that imports CarbonLib (classic_screen_pick_size). */
 int classic_screen_choose(const char *path, const struct cfm_file *file, const struct cfm_host *host, const char *name,
-	uint8_t *lowmem, int powerpc, int carbon, FILE *log, int *depth_out);
+	uint8_t *lowmem, int powerpc, int carbon, int desk, FILE *log, int *depth_out);
 
 #endif

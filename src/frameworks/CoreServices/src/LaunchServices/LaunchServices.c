@@ -1480,6 +1480,45 @@ void* _LSVersionNumberCompare(void)
 	return NULL;
 }
 
+// Observed on macOS 26.7.3: up to three numbers with a dot between them. What comes before the first digit is skipped,
+// and the first other character ends the version. Test: tests/src/launchservices_version_numbers.c
+LSVersionNumber _LSMakeVersionNumber(uint64_t major, uint64_t minor, uint64_t patch)
+{
+	return (LSVersionNumber) { major, minor, patch, 0 };
+}
+
+LSVersionNumber _LSVersionNumberMakeWithString(CFStringRef string)
+{
+	uint64_t parts[3] = { 0, 0, 0 };
+	CFIndex length = string ? CFStringGetLength(string) : 0, i = 0;
+	CFStringInlineBuffer buffer;
+	if (string)
+		CFStringInitInlineBuffer(string, &buffer, CFRangeMake(0, length));
+	#define DIGIT_AT(index) ((index) < length ? (unsigned) CFStringGetCharacterFromInlineBuffer(&buffer, index) - '0' : 10u)
+	while (i < length && DIGIT_AT(i) > 9)
+		i++;
+	for (int part = 0; part < 3; part++) {
+		for (; DIGIT_AT(i) <= 9; i++)
+			parts[part] = parts[part] * 10 + DIGIT_AT(i);
+		if (i >= length || CFStringGetCharacterFromInlineBuffer(&buffer, i) != '.')
+			break;
+		i++;
+	}
+	#undef DIGIT_AT
+	return _LSMakeVersionNumber(parts[0], parts[1], parts[2]);
+}
+
+uint64_t _LSVersionNumberGetMajorComponent(LSVersionNumber version)
+{
+	return version.major;
+}
+
+// 0 on a hosted Mac with macOS 26.7.3, which has no AirDrop either.
+Boolean _CSDeviceSupportsAirDrop(void)
+{
+	return false;
+}
+
 // Observed via clean-room probe (in6-probe8-20261226, p-qt-cs) on macOS 26: call(0) == NULL.
 // Non-zero session IDs (including kLSDefaultSessionID = -2) are unprobed and return NULL.
 CFArrayRef _LSCopyRunningApplicationArray(LSSessionID sessionID)
