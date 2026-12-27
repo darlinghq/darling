@@ -46,10 +46,6 @@ int main(void) {
 
         // One attachment 60 points wide, twice in a row, between letters.
         NSImage *image = [[[NSImage alloc] initWithSize: NSMakeSize(60, 20)] autorelease];
-        [image lockFocus];
-        [[NSColor redColor] set];
-        NSRectFill(NSMakeRect(0, 0, 60, 20));
-        [image unlockFocus];
         NSTextAttachment *attachment = [[[NSTextAttachment alloc] init] autorelease];
         [attachment setAttachmentCell: [[[NSTextAttachmentCell alloc] initImageCell: image] autorelease]];
         unichar two[] = {NSAttachmentCharacter, NSAttachmentCharacter};
@@ -60,6 +56,25 @@ int main(void) {
         [manager glyphRangeForTextContainer: container];
         check("an image", manager, 1, 4.5, 64.5);
         check("a second image", manager, 2, 64.5, 124.5);
+        for (NSUInteger i = 1; i <= 2; i++) {
+            NSRect rect = [manager boundingRectForGlyphRange: NSMakeRange(i, 1) inTextContainer: container];
+            CGFloat left = i == 1 ? 4.4 : 64.4, location = [manager locationForGlyphAtIndex: i].x;
+            if (fabs(NSMinX(rect) - left) > 0.7 || fabs(NSWidth(rect) - 60) > 0.7 || fabs(location - left) > 0.7) {
+                failures++;
+                printf("FAIL image %lu: from %.2f, width %.2f, location %.2f\n", (unsigned long) i, NSMinX(rect), NSWidth(rect), location);
+            }
+        }
+
+        // The line fragment padding after a tab that ends the text is not a part of it: the tab reaches from 20 to 120.
+        [container setLineFragmentPadding: 20];
+        [storage setAttributedString: [[[NSAttributedString alloc] initWithString: @"\t" attributes: attributes] autorelease]];
+        [manager glyphRangeForTextContainer: container];
+        CGFloat fraction = 0;
+        [manager glyphIndexForPoint: NSMakePoint(60, 5) inTextContainer: container fractionOfDistanceThroughGlyph: &fraction];
+        if (fabs(fraction - 0.4) > 0.03) {
+            failures++;
+            printf("FAIL a tab that ends the text: fraction %.3f, expected 0.4\n", fraction);
+        }
     }
     if (failures == 0)
         printf("PASS\n");
