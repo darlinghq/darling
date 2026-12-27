@@ -16,6 +16,14 @@
 - `bootstrap_port` and `mach_task_self_` were not exported in M0 (fixed in M2: exported in `libSystem.tbd` and initialized in `libsystem_dyld.c:libsystem_init()` when running under dyld; M0 launcher unit guests built with `-DLS_UNIT_TEST` still use `task_get_special_port` and `mach_task_self()`).
 - `mach_msg` to a kernel object needs a reply port and a receive size (a send-only call returns KERN_INVALID_ARGUMENT), and every
   send costs one extra `mach_port_kobject` round trip to classify the destination.
+- `mach_msg` restarts after a signal as Apple's does (the whole call after an interrupted send, only the receive after an
+  interrupted receive, unless `MACH_SEND_INTERRUPT` / `MACH_RCV_INTERRUPT`); a finite timeout starts again on each restart, also as
+  Apple's does (observed on macOS 26.1; no test pins it). The MIG calls inside the library use the same path, but no test interrupts one: their reply is queued before the
+  receive begins. In `dyld-port/rt/rt_mach.c`, any send error that hands the message back (interrupted with
+  `MACH_SEND_INTERRUPT`, timed out `0x10000004`, and others) after a `mach_msg_overwrite` with a separate receive buffer leaves the
+  returned message and its rights in that buffer (cut to the receive limit if that is shorter than the send), not in the send
+  buffer. Apple's library also loses the header rights that the kernel hands back on each restart of an interrupted send (one send
+  right and one send-once right per signal with `COPY_SEND` and `MAKE_SEND_ONCE`); ours reads the header again and does not.
 - `dyld-port/run.sh` does not start its guest through machsrv yet (needs the full dyld build, not run here).
 - Deliberate-kill probes (`MACH_KILLS=1`) leave crash reports in `~/Library/Logs/DiagnosticReports`.
 
@@ -32,7 +40,7 @@
 
 # Known issues: Mach layer M2 (`libsystem/`, `dyld-port/rt/rt_mach.c`)
 
-- `mach_msg_overwrite` in `dyld-port/rt/rt_mach.c` supports only in-place receive (`!rm || rm == m`) in raw trap `-47` mode; calls supplying a separate receive buffer (`rm && rm != m`) return `KR_NOT_SUPPORTED` (`46`). In `fallback` mode (`darling_mach_ops`), `mach_msg_overwrite` forwards directly to the host `-lSystem` implementation.
+- `mach_msg_overwrite` in `dyld-port/rt/rt_mach.c` stages a combined send and receive with a separate receive buffer in that buffer, or on the stack when the receive limit is below the send size (above 4096 bytes: `KR_NOT_SUPPORTED`, `46`). In `fallback` mode (`darling_mach_ops`) it forwards to the host's.
 - `dyld-port/run.sh` itself still does not launch its test sequence through `machsrv`; real guest `dyld` + `machsrv` integration (`mach_task_self_`, `bootstrap_port`, `bootstrap_register`, `bootstrap_look_up`, allowlist rejection) is covered by `tests/mldr/macos/libsystem_m2.sh` and `tests/mldr/macos/mach_m3.sh`.
 
 # Known issues: Mach layer M3 (`libsystem/mach_host_ops.h`, trap `-47` per-OS self-test)

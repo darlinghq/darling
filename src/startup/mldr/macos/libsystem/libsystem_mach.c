@@ -104,7 +104,7 @@ static int mig_call(mach_port_t dest, int id, mig_msg_t *m, mach_u32 size, int c
 	mach_port_t rp = mach_reply_port();
 	m->h.bits = (complex ? MACH_BITS_COMPLEX : 0) | MACH_DISP_COPY_SEND | (MACH_DISP_MAKE_ONCE << 8);
 	m->h.size = size; m->h.remote = dest; m->h.local = rp; m->h.voucher = 0; m->h.id = id;
-	int kr = mach_msg2_trap(m, MACH_OPT_SEND | MACH_OPT_RCV | MACH_OPT_RCV_TIMEOUT | MACH_CLASS_KOBJECT, size, sizeof *m, rp, 2000);
+	int kr = mach_msg2_restart(m, MACH_OPT_SEND | MACH_OPT_RCV | MACH_OPT_RCV_TIMEOUT | MACH_CLASS_KOBJECT, size, sizeof *m, rp, 2000);
 	mach_port_mod_refs(libsystem_self_port(), rp, MACH_RIGHT_RECEIVE, -1);
 	return kr;
 }
@@ -132,7 +132,7 @@ kern_return_t mach_msg(void *msg, int option, mach_u32 send_size, mach_u32 rcv_s
 		if (!rcv_size || !((mach_hdr_t *)msg)->local) return KR_INVALID_ARGUMENT;
 		option |= MACH_OPT_RCV; rcv_name = ((mach_hdr_t *)msg)->local;
 	}
-	return mach_msg2_trap(msg, (mach_u64)(mach_u32)option | cls, send_size, rcv_size, rcv_name, timeout);
+	return mach_msg2_restart(msg, (mach_u64)(mach_u32)option | cls, send_size, rcv_size, rcv_name, timeout);
 }
 
 kern_return_t mach_vm_allocate(mach_port_t target, mach_u64 *address, mach_u64 size, int flags)

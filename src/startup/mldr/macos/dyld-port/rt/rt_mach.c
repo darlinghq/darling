@@ -8,7 +8,8 @@ enum { KR_OK = 0, KR_INVALID_ARGUMENT = 4, KR_FAIL = 5, KR_NOT_SUPPORTED = 46 };
 enum { T_ABSOLUTE_TIME = 3, T_VM_ALLOCATE = 10, T_VM_DEALLOCATE = 12, T_VM_PROTECT = 14, T_PORT_ALLOCATE = 16, T_PORT_DEALLOCATE = 18,
 	T_PORT_MOD_REFS = 19, T_PORT_INSERT_RIGHT = 21, T_PORT_CONSTRUCT = 24, T_PORT_DESTRUCT = 25, T_REPLY_PORT = 26,
 	T_THREAD_SELF = 27, T_TASK_SELF = 28, T_MACH_MSG2 = 47, T_THREAD_SWITCH = 61, T_TIMEBASE = 89 };
-enum { M_OPT_SEND = 0x1, M_OPT_RCV = 0x2, M_OPT_RCV_TIMEOUT = 0x100 };
+enum { M_OPT_SEND = 0x1, M_OPT_RCV = 0x2, M_OPT_SEND_INTERRUPT = 0x40, M_OPT_RCV_TIMEOUT = 0x100, M_OPT_RCV_INTERRUPT = 0x400 };
+enum { M_SEND_INTERRUPTED = 0x10000007, M_RCV_INTERRUPTED = 0x10004005 };
 enum { M_DISP_COPY_SEND = 19, M_DISP_MAKE_ONCE = 21, M_RIGHT_RECEIVE = 1 };
 enum { M_BITS_COMPLEX = 0x80000000u, M_MIG_KOBJECT = 3230, M_KOBJECT_NONE = 0xffffffffu };
 #define M_CLASS_QUEUE 0x400000000ULL
@@ -111,7 +112,7 @@ unsigned long long mach_absolute_time(void)
 }
 
 /* Trap -47 (mach_msg2_trap): header fields ride in x2..x5 and must match *m; option selects queue vs kobject class. */
-static int msg2_trap(void *m, unsigned long long opt, unsigned ssz, unsigned rsz, port_t rn, unsigned to)
+static int msg2_once(void *m, unsigned long long opt, unsigned ssz, unsigned rsz, port_t rn, unsigned to)
 {
 	rt_mh_t z = { 0, 0, 0, 0, 0, 0 }, *h = (opt & M_OPT_SEND) ? (rt_mh_t *)m : &z;
 	unsigned ndesc = (h->bits & M_BITS_COMPLEX) ? ((const unsigned *)m)[6] : 0;
@@ -120,6 +121,19 @@ static int msg2_trap(void *m, unsigned long long opt, unsigned ssz, unsigned rsz
 		(long)((unsigned long long)h->remote | ((unsigned long long)h->local << 32)),
 		(long)((unsigned long long)h->voucher | ((unsigned long long)(unsigned)h->id << 32)),
 		(long)(ndesc | ((unsigned long long)rn << 32)), (long)rsz, (long)to);
+}
+
+/* Restarts after a signal as Apple's mach_msg does, unless the caller asked for the error (those two options stay here): the whole call
+ * after an interrupted send, whose message the kernel wrote back, and only the receive after an interrupted receive. */
+static int msg2_trap(void *m, unsigned long long opt, unsigned ssz, unsigned rsz, port_t rn, unsigned to)
+{
+	unsigned long long o = opt & ~(unsigned long long)(M_OPT_SEND_INTERRUPT | M_OPT_RCV_INTERRUPT);
+	int kr;
+	do kr = msg2_once(m, o, ssz, rsz, rn, to);
+	while (kr == M_SEND_INTERRUPTED && !(opt & M_OPT_SEND_INTERRUPT));
+	while (kr == M_RCV_INTERRUPTED && !(opt & M_OPT_RCV_INTERRUPT))
+		kr = msg2_once(m, o & ~(unsigned long long)M_OPT_SEND, 0, rsz, rn, to);
+	return kr;
 }
 
 static unsigned long long dest_class(port_t dest)
@@ -169,26 +183,29 @@ int mach_msg(void *m, int opt, unsigned ssz, unsigned rsz, port_t rn, unsigned t
 	return msg2_trap(m, (unsigned long long)(unsigned)opt | cls, ssz, rsz, rn, to);
 }
 
+/* The arguments mean what they mean in Apple's: rsz limits the receive into rm, or into m without one. The last one is Apple's scatter
+ * list size, not a limit; dyld passes 0. */
 int mach_msg_overwrite(void *m, int opt, unsigned ssz, unsigned rsz, port_t rn, unsigned to, port_t notify, void *rm, unsigned rl)
 {
 	if (g_rt_fallback)
 		return g_rt_ops->mach_msg_overwrite_fn(m, opt, ssz, rsz, rn, to, notify, rm, rl);
-	if (!rm || rm == m) return mach_msg(m, opt, ssz, rm ? rl : rsz, rn, to, notify);
-	if (!(opt & M_OPT_SEND)) return mach_msg(rm, opt, 0, rl, rn, to, notify);
+	if (!rm || rm == m) return mach_msg(m, opt, ssz, rsz, rn, to, notify);
+	if (!(opt & M_OPT_SEND)) return mach_msg(rm, opt, 0, rsz, rn, to, notify);
 	unsigned long long cls = M_CLASS_QUEUE;
-	int kr = prepare_send(m, &opt, ssz, rl, &rn, &cls);
+	int kr = prepare_send(m, &opt, ssz, rsz, &rn, &cls);
 	if (kr) return kr;
 	(void)notify;
+	(void)rl;
 	if (!(opt & M_OPT_RCV)) return msg2_trap(m, (unsigned long long)(unsigned)opt | cls, ssz, 0, rn, to);
-	if (rl >= ssz) {
+	if (rsz >= ssz) {
 		memmove(rm, m, ssz);
-		return msg2_trap(rm, (unsigned long long)(unsigned)opt | cls, ssz, rl, rn, to);
+		return msg2_trap(rm, (unsigned long long)(unsigned)opt | cls, ssz, rsz, rn, to);
 	}
 	if (ssz > 4096) return KR_NOT_SUPPORTED;
 	unsigned tmp[1024];
 	memmove(tmp, m, ssz);
-	kr = msg2_trap(tmp, (unsigned long long)(unsigned)opt | cls, ssz, rl, rn, to);
-	if (rl) memmove(rm, tmp, rl);
+	kr = msg2_trap(tmp, (unsigned long long)(unsigned)opt | cls, ssz, rsz, rn, to);
+	if (rsz) memmove(rm, tmp, rsz);
 	return kr;
 }
 void mach_msg_destroy(void *m) { (void)m; }

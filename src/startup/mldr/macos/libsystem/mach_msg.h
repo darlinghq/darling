@@ -24,4 +24,20 @@ static inline int mach_msg2_trap(void *m, mach_u64 option, mach_u32 send_size, m
 		(long)((mach_u64)h->remote | ((mach_u64)h->local << 32)), (long)((mach_u64)h->voucher | ((mach_u64)(mach_u32)h->id << 32)),
 		(long)(ndesc | ((mach_u64)rcv_name << 32)), (long)rcv_size, (long)timeout);
 }
+
+// As Apple's mach_msg: these two options are the caller's request to see the error and never reach the kernel.
+enum { MACH_OPT_SEND_INTERRUPT = 0x40, MACH_OPT_RCV_INTERRUPT = 0x400, MACH_SEND_INTERRUPTED = 0x10000007, MACH_RCV_INTERRUPTED = 0x10004005 };
+
+// Restarts after a signal. The kernel writes an interrupted send back into *m with its rights, so the header is read again; after an
+// interrupted receive the message is gone, so only the receive repeats. Exact codes: a send error with more bits is the caller's.
+static inline int mach_msg2_restart(void *m, mach_u64 option, mach_u32 send_size, mach_u32 rcv_size, mach_u32 rcv_name, mach_u32 timeout)
+{
+	mach_u64 o = option & ~(mach_u64)(MACH_OPT_SEND_INTERRUPT | MACH_OPT_RCV_INTERRUPT);
+	int kr;
+	do kr = mach_msg2_trap(m, o, send_size, rcv_size, rcv_name, timeout);
+	while (kr == MACH_SEND_INTERRUPTED && !(option & MACH_OPT_SEND_INTERRUPT));
+	while (kr == MACH_RCV_INTERRUPTED && !(option & MACH_OPT_RCV_INTERRUPT))
+		kr = mach_msg2_trap(m, o & ~(mach_u64)MACH_OPT_SEND, 0, rcv_size, rcv_name, timeout);
+	return kr;
+}
 #endif

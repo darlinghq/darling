@@ -3,9 +3,7 @@
 - **`rt/rt_libc.c` mutexes do not lock** (APSL file, unchanged): they only stop the process (exit 70) if a second thread enters while the lock is held. Since stage 6 no guest path reaches them: dyld takes its global lock through libSystem's helper table (see Stage 6, below).
 - Exceptions and the C++ runtime are built single-threaded (`_LIBCXXABI_HAS_NO_THREADS`, `_LIBUNWIND_HAS_NO_THREADS`):
   one global exception state, safe only while dyld's own throws happen under the dyld lock; dlopen drops that lock before initialisers, as dyld does (stage 6, below).
-- `mach_msg` and `mach_msg_overwrite` (in-place and distinct `rm != m`, with `rl < ssz` staged on a 4 KiB stack buffer; `ssz > 4096` returns `KR_NOT_SUPPORTED` (46)) run via trap -47 in `rt/rt_mach.c`; no observer notification is wired yet.
-  one global exception state, safe only under the dyld lock above.
-- `mach_msg` and in-place `mach_msg_overwrite` (`!rm || rm == m`) run via trap -47 in `rt/rt_mach.c`; distinct `rm != m` still returns `KR_NOT_SUPPORTED` (46), and no observer notification is wired yet.
+- `mach_msg` and `mach_msg_overwrite` (in-place and distinct `rm != m`, with a receive limit below `ssz` staged on a 4 KiB stack buffer; `ssz > 4096` returns `KR_NOT_SUPPORTED` (46)) run via trap -47 in `rt/rt_mach.c`; no observer notification is wired yet.
 - Sibling guest rendezvous and `posix_spawn` bootstrap-port inheritance are verified under one `machsrv --run ... --also ...` invocation (Mach M4, `tests/mldr/macos/mach_m4.sh`). Cross-invocation discovery of an already-running external helper by an unrelated `dmac run` remains deferred.
 - `DYLD_PRINT_STATISTICS` prints meaningless times (cause not investigated).
 - A missing inserted library is reported twice by dyld (two load attempts); not investigated.

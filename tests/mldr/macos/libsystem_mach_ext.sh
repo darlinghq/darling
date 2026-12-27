@@ -1,7 +1,8 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 # Release -O2 guest test for the 9 Mach APIs in private libSystem.B.dylib (raw and launcher
-# fallback modes), plus 36 strict mutation probes.
+# fallback modes), plus 36 strict mutation probes. Then mach_msg under signals, compared with the host's libSystem
+# (mach_restart_guest.c), with 7 more probes.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -59,14 +60,21 @@ clang -arch arm64 -O2 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding 
 	-nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -Wl,-bind_at_load \
 	-L"$LS_OUT/tbd" -lSystem "$HERE/libsystem_mach_ext.c" -o "$R/app/mach_ext"
 codesign -s - -f "$R/app/mach_ext" 2> /dev/null
+GF=(-O2 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding -fno-builtin -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -Wl,-bind_at_load)
+for g in mach_restart_guest:restart; do
+	clang -arch arm64 "${GF[@]}" -L"$LS_OUT/tbd" -lSystem -I"$HERE" "$HERE/${g%:*}.c" -o "$R/app/${g#*:}" # arch-lint: guest
+	codesign -s - -f "$R/app/${g#*:}" 2> /dev/null
+done
+clang -arch "$HOST_ARCH" -O2 -Wall -Wextra -Werror -fno-builtin -I"$HERE" "$HERE/mach_restart_guest.c" -o "$TM/restart_host"
+codesign -s - -f "$TM/restart_host" 2> /dev/null
 R="$(cd "$R" && pwd -P)"
 
 run_mode() {
-	local dylib="$1" mode="$2" tag="$3"
+	local dylib="$1" mode="$2" tag="$3" app="${4:-mach_ext}"
 	rc=0
 	cp "$dylib" "$R/usr/lib/libSystem.B.dylib"
 	bound env "GUEST_DARLING_MACH_MSG_MODE=$mode" "$TM/machsrv" --allowlist "$MS/allowlist.txt" \
-		--run "$TM/launch" --root "$R" "$TM/dyld" "$R/app/mach_ext" > "$TM/$tag.out" 2> "$TM/$tag.err" || rc=$?
+		--run "$TM/launch" --root "$R" "$TM/dyld" "$R/app/$app" > "$TM/$tag.out" 2> "$TM/$tag.err" || rc=$?
 }
 
 EXPECT=(vm_ok=1 notify_ok=1 host_sp_ok=1 host_notify_ok=1 mem_entry_ok=1 destroy_ok=1 sem_ok=1 thread_policy_ok=1 vm_map_ok=1 vm_remap_ok=1 self_refs_ok=1 thread_refs_ok=1 ALL_OK=1)
@@ -117,10 +125,35 @@ run_mode "$fb_out/libSystem.B.dylib" fallback fb_ok
 [ "$rc" = 0 ] && check_all "$TM/fb_ok.out" || { echo "FAIL: fallback (kcls=0) rc=$rc" >&2; cat "$TM/fb_ok.out" "$TM/fb_ok.err" >&2; exit 4; }
 echo "  ok: fallback mode with MACH_CLASS_KOBJECT=0 (12/12 checks via host ops)"
 
+echo "== mach_msg under signals: the host's libSystem, then ours in both modes"
+bound "$TM/restart_host" > "$TM/restart_host.out" || { echo "FAIL: restart host rc=$?" >&2; cat "$TM/restart_host.out" >&2; exit 4; }
+same_as_host() { diff <(grep -v '^own_' "$TM/restart_host.out") <(grep -v '^own_' "$1"); }
+# the host run must itself show the effect, or equality below would prove nothing
+for l in rcv_signals=0x0000000000000005 send_copies=0x0000000000000001 send_intr_kr=0x0000000010000007 \
+	rcv_intr_kr=0x0000000010004005 timeout_kr=0x0000000010004003 timeout_signals=0x0000000000000001 rpc_signals=0x0000000000000005 rpc_sent_again=0x0000000000000000 mig_signalled=0x0000000000000001; do
+	grep -qxF "$l" "$TM/restart_host.out" || { echo "FAIL: host run lacks $l" >&2; cat "$TM/restart_host.out" >&2; exit 4; }
+done
+for mode in raw fallback; do
+	run_mode "$LS_OUT/libSystem.B.dylib" "$mode" "restart_$mode" restart
+	[ "$rc" = 0 ] && same_as_host "$TM/restart_$mode.out" >&2 ||
+		{ echo "FAIL: restart $mode rc=$rc" >&2; cat "$TM/restart_$mode.err" >&2; exit 4; }
+	echo "  ok: restart, $mode mode: all $(grep -vc '^own_' "$TM/restart_host.out") compared values as on the host"
+	if [ "$mode" = raw ]; then # fallback mode is the host's mach_msg, which loses header rights on a restart
+		for k in send send_rcvintr; do
+			for l in "own_${k}_q_refs" "own_${k}_r_send_once"; do
+				grep -qxF "$l=0x0000000000000001" "$TM/restart_raw.out" ||
+					{ echo "FAIL: restart raw: $l is not 1" >&2; cat "$TM/restart_raw.out" >&2; exit 4; }
+			done
+		done
+		echo "  ok: restarted sends made one header right of each kind"
+	fi
+done
 echo "== mutation probes (36 total)"
-mutate_ls() {
-	local name="$1" mode="$2" needle="$3" repl="$4" want="$5" file="${6:-libsystem_mach.c}"
-	local msrc="$MUT_BASE/${name}_src" mout="$MUT_BASE/${name}_out"
+# build_mutant NAME NEEDLE REPL FILE: the dylib with that one edit, in $mout
+build_mutant() {
+	local name="$1" needle="$2" repl="$3" file="$4"
+	local msrc="$MUT_BASE/${name}_src"
+	mout="$MUT_BASE/${name}_out"
 	rm -rf "$msrc" "$mout" # an earlier run with the same OUT: cp -R would nest the copy and leave the old source in place
 	mkdir -p "$mout"
 	cp -R "$LIBSYS_DIR" "$msrc"
@@ -149,6 +182,10 @@ PY
 	MUSL="$MUSL" "$msrc/build.sh" "$msrc" "$mout" > "$MUT_BASE/${name}.build" 2>&1 || {
 		echo "FAIL: mutation $name failed to build" >&2; tail -20 "$MUT_BASE/${name}.build" >&2; exit 6;
 	}
+}
+mutate_ls() {
+	local name="$1" mode="$2" needle="$3" repl="$4" want="$5" file="${6:-libsystem_mach.c}" mout
+	build_mutant "$name" "$needle" "$repl" "$file"
 	run_mode "$mout/libSystem.B.dylib" "$mode" "mut_$name"
 	if [ "$rc" -eq 0 ] || grep -qxF "ALL_OK=1" "$TM/mut_$name.out"; then
 		echo "FAIL: mutation $name was not caught (rc=$rc)" >&2
@@ -258,5 +295,24 @@ mutate_ls task_self_fn_cached raw 'mach_port_t mach_task_self(void) { return (ma
 mutate_ls bootstrap_self_uncached raw 'mach_port_mod_refs(libsystem_self_port(), rp' 'extern mach_port_t mach_task_self(void); mach_port_mod_refs(mach_task_self(), rp' 'self_refs_ok=0' libsystem_bootstrap.c
 mutate_ls srp_self_uncached raw $'	mach_port_t self = libsystem_self_port();\n	switch (rights) {' $'	mach_port_t self = mach_task_self();\n	switch (rights) {' 'self_refs_ok=0'
 mutate_ls thread_port_unreleased raw '	if (mp) mach_port_deallocate(libsystem_self_port(), mp);' '	(void)mp;' 'thread_refs_ok=0' libsystem_thread.c
+
+echo "== mutation probes of the check above (7 total)"
+# mutate_msg NAME APP NEEDLE REPL KEY FILE: the guest must report KEY wrong; a hang (the alarm, 142) is not a catch
+mutate_msg() {
+	local name="$1" app="$2" needle="$3" repl="$4" key="$5" file="$6" mout good
+	build_mutant "$name" "$needle" "$repl" "$file"
+	run_mode "$mout/libSystem.B.dylib" raw "mut_$name" "$app"
+	good="$(grep "^$key=" "$TM/${app}_raw.out")"
+	[ "$rc" != 142 ] && grep -q "^$key=" "$TM/mut_$name.out" && ! grep -qxF "$good" "$TM/mut_$name.out" ||
+		{ echo "FAIL: mutation $name was not caught by $key (rc=$rc)" >&2; cat "$TM/mut_$name.out" "$TM/mut_$name.err" >&2; exit 6; }
+	echo "  ok: mutation '$name' caught ($key)"
+}
+mutate_msg send_not_repeated restart 'while (kr == MACH_SEND_INTERRUPTED &&' 'while (0 &&' send_kr mach_msg.h
+mutate_msg rcv_not_repeated restart 'while (kr == MACH_RCV_INTERRUPTED &&' 'while (0 &&' rcv_kr mach_msg.h
+mutate_msg rcv_repeat_sends restart 'o & ~(mach_u64)MACH_OPT_SEND, 0,' 'o, send_size,' rpc_sent_again mach_msg.h
+mutate_msg send_original_header restart 'do kr = mach_msg2_trap(m, o, send_size, rcv_size, rcv_name, timeout);' $'mach_hdr_t first = { 0 };\n\tif (o & MACH_OPT_SEND) first = *(mach_hdr_t *)m;\n\tdo { if (o & MACH_OPT_SEND) *(mach_hdr_t *)m = first; kr = mach_msg2_trap(m, o, send_size, rcv_size, rcv_name, timeout); }' own_send_q_refs mach_msg.h
+mutate_msg rcv_repeat_no_timeout restart 'o & ~(mach_u64)MACH_OPT_SEND, 0,' 'o & ~(mach_u64)(MACH_OPT_SEND | MACH_OPT_RCV_TIMEOUT), 0,' timeout_kr mach_msg.h
+mutate_msg send_intr_ignored restart ' && !(option & MACH_OPT_SEND_INTERRUPT)' '' send_intr_kr mach_msg.h
+mutate_msg rcv_intr_ignored restart ' && !(option & MACH_OPT_RCV_INTERRUPT)' '' rcv_intr_kr mach_msg.h
 
 echo "libsystem_mach_ext OK"

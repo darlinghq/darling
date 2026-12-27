@@ -161,7 +161,7 @@ python3 -I - "$M2/mut_rt_ow.c" <<'PY'
 import pathlib, sys
 p = pathlib.Path(sys.argv[1])
 s = p.read_text()
-old = "\tif (!(opt & M_OPT_SEND)) return mach_msg(rm, opt, 0, rl, rn, to, notify);\n"
+old = "\tif (!(opt & M_OPT_SEND)) return mach_msg(rm, opt, 0, rsz, rn, to, notify);\n"
 assert s.count(old) == 1
 p.write_text(s.replace(old, "\treturn KR_NOT_SUPPORTED;\n", 1))
 PY
@@ -172,6 +172,32 @@ ow_rc=0
 bound "$M2/rt_mach_ow_mut" || ow_rc=$?
 [ "$ow_rc" = 32 ] || { echo "FAIL: rt_mach_ow_notsup expected rc=32, got $ow_rc"; exit 6; }
 echo "  ok: rt_mach mach_msg_overwrite separate-rm mutation caught (rc=32)"
+
+# restart after a signal: each edit must be caught by the unit test's own case (its exit code; an alarm's 142 is not a catch)
+rt_restart_mutant() { # NAME OLD NEW WANT_RC
+	local name="$1" rc=0
+	python3 -I - "$DYLD_DIR/rt/rt_mach.c" "$M2/mut_rt_$name.c" "$2" "$3" <<'PY'
+import pathlib, sys
+src, dst, old, new = sys.argv[1:]
+s = pathlib.Path(src).read_text()
+assert s.count(old) == 1, old
+pathlib.Path(dst).write_text(s.replace(old, new, 1))
+PY
+	clang -arch "$HOST_ARCH" -O2 -Wall -Wextra -Werror -I"$DYLD_DIR/rt" -c "$M2/mut_rt_$name.c" -o "$M2/mut_rt_$name.o" || { echo "FAIL: rt_mach $name compile"; exit 6; }
+	clang -arch "$HOST_ARCH" -O2 -Wall -Wextra -Werror "$HERE/rt_mach_unit.c" "$M2/mut_rt_$name.o" -o "$M2/rt_mach_$name" || { echo "FAIL: rt_mach $name link"; exit 6; }
+	bound "$M2/rt_mach_$name" || rc=$?
+	[ "$rc" = "$4" ] || { echo "FAIL: rt_mach $name expected rc=$4, got $rc"; exit 6; }
+	echo "  ok: rt_mach $name mutation caught (rc=$rc)"
+}
+rt_restart_mutant send_not_repeated 'while (kr == M_SEND_INTERRUPTED &&' 'while (0 &&' 55
+rt_restart_mutant rcv_not_repeated 'while (kr == M_RCV_INTERRUPTED &&' 'while (0 &&' 52
+rt_restart_mutant rcv_repeat_sends 'o & ~(unsigned long long)M_OPT_SEND, 0,' 'o, ssz,' 59
+rt_restart_mutant send_original_header 'do kr = msg2_once(m, o, ssz, rsz, rn, to);' 'rt_mh_t first = { 0, 0, 0, 0, 0, 0 }; if (o & M_OPT_SEND) first = *(rt_mh_t *)m; do { if (o & M_OPT_SEND) *(rt_mh_t *)m = first; kr = msg2_once(m, o, ssz, rsz, rn, to); }' 55
+rt_restart_mutant rcv_repeat_no_timeout 'o & ~(unsigned long long)M_OPT_SEND, 0,' 'o & ~(unsigned long long)(M_OPT_SEND | M_OPT_RCV_TIMEOUT), 0,' 64
+rt_restart_mutant overwrite_limit_ninth '	if (!rm || rm == m) return mach_msg' '	if (rm) rsz = rl;
+	if (!rm || rm == m) return mach_msg' 32
+rt_restart_mutant send_intr_ignored ' && !(opt & M_OPT_SEND_INTERRUPT)' '' 57
+rt_restart_mutant rcv_intr_ignored ' && !(opt & M_OPT_RCV_INTERRUPT)' '' 54
 
 mach_no_strays
 echo "libsystem_m2 OK"
