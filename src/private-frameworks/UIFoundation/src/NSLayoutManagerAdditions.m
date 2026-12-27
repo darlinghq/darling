@@ -105,7 +105,7 @@ static const char limitsSuspiciousKey;
 - (NSGlyphProperty) propertyForGlyphAtIndex: (NSUInteger) glyphIndex {
     if (![self isValidGlyphIndex: glyphIndex])
         return (NSGlyphProperty) 0;
-    unichar character = [[[self textStorage] string] characterAtIndex: glyphIndex];
+    unichar character = [[[self textStorage] string] characterAtIndex: [self characterIndexForGlyphAtIndex: glyphIndex]];
     if ([[NSCharacterSet controlCharacterSet] characterIsMember: character] ||
         [[NSCharacterSet newlineCharacterSet] characterIsMember: character])
         return NSGlyphPropertyControlCharacter;
@@ -130,7 +130,7 @@ static const char limitsSuspiciousKey;
         if (properties != NULL)
             properties[index] = [self propertyForGlyphAtIndex: glyph];
         if (characterIndexes != NULL)
-            characterIndexes[index] = glyph;
+            characterIndexes[index] = [self characterIndexForGlyphAtIndex: glyph];
         if (bidiLevels != NULL)
             bidiLevels[index] = 0;
     }
@@ -174,21 +174,21 @@ static const char limitsSuspiciousKey;
                                                   inDisplayOrder: (BOOL) displayOrder positions: (CGFloat *) positions
                                                 characterIndexes: (NSUInteger *) characterIndexes
 {
-    if (charIndex >= [self numberOfGlyphs])
+    if (charIndex >= [[self textStorage] length])
         return 0;
     NSRange line = NSMakeRange(0, 0);
-    NSRect rect = [self lineFragmentUsedRectForGlyphAtIndex: charIndex effectiveRange: &line];
+    NSRect rect = [self lineFragmentUsedRectForGlyphAtIndex: [self glyphIndexForCharacterAtIndex: charIndex] effectiveRange: &line];
     NSUInteger count = 0;
     for (NSUInteger index = line.location; index < NSMaxRange(line); index++, count++) {
         if (positions != NULL)
             positions[count] = [self locationForGlyphAtIndex: index].x;
         if (characterIndexes != NULL)
-            characterIndexes[count] = index;
+            characterIndexes[count] = [self characterIndexForGlyphAtIndex: index];
     }
     if (positions != NULL)
         positions[count] = NSMaxX(rect);
     if (characterIndexes != NULL)
-        characterIndexes[count] = NSMaxRange(line);
+        characterIndexes[count] = NSMaxRange([self characterRangeForGlyphRange: line actualGlyphRange: NULL]);
     return count + 1;
 }
 

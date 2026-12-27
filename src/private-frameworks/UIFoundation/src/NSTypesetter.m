@@ -465,6 +465,9 @@ static NSParagraphStyle *paragraphStyleAtGlyphIndex(NSTypesetter *self, NSUInteg
     NSUInteger length = [attributed length];
     if (length == 0)
         return [NSParagraphStyle defaultParagraphStyle];
+    NSLayoutManager *layoutManager = UIF_EXTRA_NSTypesetter(self)->_layoutManager;
+    if (glyphIndex < [layoutManager numberOfGlyphs])
+        glyphIndex = [layoutManager characterIndexForGlyphAtIndex: glyphIndex];
     NSUInteger charIndex = glyphIndex < length ? glyphIndex : length - 1;
     NSParagraphStyle *style = [attributed attribute: NSParagraphStyleAttributeName
                                               atIndex: charIndex
