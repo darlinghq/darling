@@ -4,9 +4,9 @@
 // guest memory, one with DARLING_M68K_JIT=eager and one without. A case runs on one, the memory is put back, it runs on
 // the other, and registers, memory, event, fault address and, through the budgets, the instruction count must agree.
 //
-//   m68k_jit_diff [-n COUNT] sweep|blocks [SEED [CASE]]
+//   m68k_jit_diff [-n COUNT] sweep|blocks|directed [SEED [CASE]]
 //
-// sweep: every opcode, COUNT passes. blocks: COUNT random programs; CASE replays one of them.
+// sweep: every opcode, COUNT passes. blocks: COUNT random programs; CASE replays one of them. directed: fixed cases.
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
@@ -15,6 +15,7 @@
 #include <string.h>
 #include <stdint.h>
 #include <sys/mman.h>
+#include <unistd.h>
 #include "emu_m68k.h"
 #include "emu_m68k_test.h"
 
@@ -29,11 +30,14 @@ static uint32_t base;
 #define DATA (base + 0x18000u)
 #define STACK (base + 0x1F000u)
 #define NSTUBS 16u
+// a page of code with nothing mapped after it
+#define EDGE (base + 0x40000u)
 #define ILLEGAL 0x4AFC
 #define NOP 0x4E71
 #define JMPL 0x4EF9
 
 static int failures;
+static uint32_t page;
 static uint64_t seed = 1;
 static long current_case;
 static m68k_ctx* interp;
@@ -304,6 +308,17 @@ static void program(void)
 	END(CODE + off[n]);
 }
 
+// Runs the code at `pc` on both with the budget until it ends otherwise than by POLL; the registers are set by the caller
+static void run_all(uint32_t budget)
+{
+	for (int runs = 0; runs < 5000; runs++)
+	{
+		compare(budget);
+		if (M68K_EVENT_KIND(event) != M68K_EVENT_POLL)
+			return;
+	}
+}
+
 static void start(uint32_t pc)
 {
 	reseed(current_case + 1);
@@ -354,6 +369,302 @@ static void blocks(long first, long count)
 		(unsigned long long) compiled, (unsigned long long) instructions);
 }
 
+static void directed_budget(void)
+{
+	static const uint32_t budgets[] = { 0, 1, 2, 3, 4, 5, 7, 8, 9, 100, 401 };
+	for (size_t i = 0; i < sizeof(budgets) / sizeof(budgets[0]); i++)
+	{
+		memcpy(at(base), pristine, GUEST_SIZE);
+		loop_at(CODE);
+		start(CODE);
+		wr32(R_D(0), 100);
+		const uint64_t count = compiled_instructions();
+		run_all(budgets[i]);
+		check(M68K_EVENT_KIND(event) == M68K_EVENT_RETURN, "the loop ended");
+		check(budgets[i] == 1 || budgets[i] == 2 || budgets[i] == 3 || compiled_instructions() > count,
+			"the DBcc loop ran in compiled code");
+	}
+}
+
+// The program or the host changes code that was compiled
+static void directed_changed_code(void)
+{
+	memcpy(at(base), pristine, GUEST_SIZE);
+	// MOVEQ #1,D2; BRA.W; (skipped) ILLEGAL; MOVEQ #3,D3
+	PUT(CODE, 0x7401, 0x6000, 0x0004, ILLEGAL, 0x7603);
+	END(CODE + 10);
+	static const struct { uint32_t off; uint16_t word; } changes[] = {
+		{ 0, 0x7402 }, { 8, 0x7604 }, { 4, 0x0006 }, { 0, NOP }, { 0, 0x7405 },
+	};
+	for (size_t i = 0; i <= sizeof(changes) / sizeof(changes[0]); i++)
+	{
+		start(CODE);
+		const uint64_t count = compiled_instructions();
+		compare(0);
+		check(compiled_instructions() > count, "changed code is compiled again");
+		if (i < sizeof(changes) / sizeof(changes[0]))
+			wr16(CODE + changes[i].off, changes[i].word);
+	}
+}
+
+// Fetch faults: jumps into and code up to the edge of an unmapped page
+static void directed_edges(void)
+{
+	const uint32_t end = EDGE + page;
+	const uint32_t code = end - 0x80;
+	static const int32_t targets[] = { 0, 0x40, -2 };
+	static const uint16_t jumps[] = { 0x6000 /* BRA.W */, 0x6600 /* BNE.W */, 0x51C8 /* DBF D0 */ };
+	for (size_t j = 0; j < 3; j++)
+		for (size_t t = 0; t < 3; t++)
+			for (uint32_t budget = 0; budget < 4; budget++)
+				for (uint32_t counter = 0; counter < 2; counter++)
+				{
+					memcpy(at(base), pristine, GUEST_SIZE);
+					// MOVEQ #1,D1; jump; MOVEQ #2,D2
+					PUT(code, 0x7201, jumps[j], (uint16_t) (end + targets[t] - (code + 4)), 0x7402);
+					END(code + 8);
+					wr16(end - 2, NOP);
+					start(code);
+					wr32(R_D(0), 0x12340000 | counter);
+					const uint64_t count = compiled_instructions();
+					compare(budget);
+					if (!budget)
+						check(compiled_instructions() == count + (M68K_EVENT_KIND(event) == M68K_EVENT_FAULT ? 1 : 3),
+							"the instructions before the faulting jump");
+					if (budget != 1)
+						check(M68K_EVENT_KIND(event) == M68K_EVENT_FAULT || (j == 2 && !counter), "the jump faulted");
+				}
+	// code that runs into the unmapped page, from every distance
+	for (uint32_t back = 2; back <= 16; back += 2)
+	{
+		memcpy(at(base), pristine, GUEST_SIZE);
+		for (uint32_t i = 16; i >= 2; i -= 2)
+			wr16(end - i, 0x5281);   // ADDQ.L #1,D1
+		start(end - back);
+		compare(0);
+		check(M68K_EVENT_KIND(event) == M68K_EVENT_FAULT, "the code ran into the unmapped page");
+	}
+	// a block whose page goes away after it was compiled, in a context that knows nothing of these addresses
+	fresh("eager", 32);
+	uint8_t* const second = at(end);
+	for (int mapped = 1; mapped >= 0; mapped--)
+	{
+		if (mapped && mmap(second, page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0)
+			!= second)
+		{
+			check(0, "cannot map the page after the edge");
+			return;
+		}
+		if (!mapped)
+			munmap(second, page);
+		memcpy(at(base), pristine, GUEST_SIZE);
+		for (uint32_t i = 8; i >= 2; i -= 2)
+			wr16(end - i, 0x5281);
+		if (mapped)
+			END(end);
+		start(end - 8);
+		compare(0);
+		check(M68K_EVENT_KIND(event) == (mapped ? M68K_EVENT_RETURN : M68K_EVENT_FAULT), "the block's page");
+	}
+}
+
+static void directed_odd(void)
+{
+	static const uint16_t programs[][2] = { { 0x6003, NOP }, { 0x6000, 0x0005 }, { 0x6605, NOP }, { 0x51C8, 0x0005 } };
+	for (size_t i = 0; i < 4; i++)
+		for (uint32_t budget = 1; budget < 4; budget++)
+		{
+			memcpy(at(base), pristine, GUEST_SIZE);
+			put(CODE, programs[i], 2);
+			for (uint32_t off = 4; off < 32; off += 2)
+				wr16(CODE + off, NOP);
+			start(CODE);
+			wr32(R_D(0), 1);
+			const uint64_t count = compiled_instructions();
+			compare(budget);
+			check(compiled_instructions() == count || budget > 1, "a branch to an odd address is not compiled");
+		}
+	// the interpreter goes on at an odd address, where the bytes make MOVEQ #1,D0: nothing is compiled there
+	memcpy(at(base), pristine, GUEST_SIZE);
+	PUT(CODE, 0x6003, NOP, 0x0070, 0x014A, 0xFC00);   // BRA.B CODE+5
+	start(CODE);
+	compare(3);
+}
+
+// Code in the block of low memory is never compiled, and a branch may go there
+static void directed_lowmem(void)
+{
+	memcpy(at(base), pristine, GUEST_SIZE);
+	loop_at(LOWMEM + 0x2000);
+	start(0x2000);
+	wr32(R_D(0), 20);
+	const uint64_t count = compiled_instructions();
+	run_all(0);
+	check(compiled_instructions() == count, "code in low memory is not compiled");
+
+	uint8_t* const first = at(0x10000);
+	if (mmap(first, page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) != first)
+	{
+		check(0, "cannot map the page at 0x10000");
+		return;
+	}
+	memcpy(at(base), pristine, GUEST_SIZE);
+	PUT(0x10000, 0x7201, 0x6000, 0xEFFC);   // MOVEQ #1,D1; BRA.W 0xF000
+	END(LOWMEM + 0xF000);
+	start(0x10000);
+	compare(0);
+	check(M68K_EVENT_KIND(event) == M68K_EVENT_RETURN && compiled_instructions() == count + 2,
+		"a compiled branch into low memory");
+	munmap(first, page);
+}
+
+static void directed_trace(void)
+{
+	for (int bit = 14; bit <= 15; bit++)
+	{
+		memcpy(at(base), pristine, GUEST_SIZE);
+		loop_at(CODE);
+		start(CODE);
+		wr16(R_SR, 0x2000 | 1u << bit);
+		wr32(R_D(0), 3);
+		const uint64_t count = compiled_instructions();
+		compare(20);
+		check(compiled_instructions() == count, "nothing is compiled while tracing");
+	}
+}
+
+static void directed_24bit(void)
+{
+	fresh("eager", 24);
+	memcpy(at(base), pristine, GUEST_SIZE);
+	loop_at(CODE);
+	start(0xAB000000u | CODE);
+	wr32(R_D(0), 20);
+	uint64_t count = compiled_instructions();
+	compare(0);
+	// 21 passes of 4 instructions
+	check(compiled_instructions() == count + 84, "24-bit code is compiled, its branches too");
+
+	// code at the top of the 24-bit address space goes on at address 0, not at what the host has above it
+	const uint32_t top = 0x1000000u - page;
+	if (mmap(at(top), 2 * page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) != at(top))
+	{
+		check(0, "cannot map the pages around 16 MiB");
+		return;
+	}
+	memcpy(at(base), pristine, GUEST_SIZE);
+	PUT(0xFFFFF8, 0x5281, 0x5281, 0x5281, 0x5281);   // ADDQ.L #1,D1
+	wr16(0x1000000, 0x5282);         // ADDQ.L #1,D2
+	END(0x1000002);
+	wr16(LOWMEM, 0x5283);            // ADDQ.L #1,D3
+	END(LOWMEM + 2);
+	// with 32 bits and then 24 on the same contexts: the blocks of one width are not those of the other
+	for (uint32_t bits = 32; bits >= 24; bits -= 8)
+	{
+		m68k_set_address_bits(interp, bits);
+		m68k_set_address_bits(jit, bits);
+		start(0xFFFFF8);
+		count = compiled_instructions();
+		compare(0);
+		check(M68K_EVENT_KIND(event) == M68K_EVENT_RETURN && compiled_instructions() > count, "code up to the top");
+	}
+	munmap(at(top), 2 * page);
+	fresh("eager", 32);
+}
+
+static void directed_switch(void)
+{
+	static const char* const off[] = { NULL, "0", "2", "" };
+	uint64_t b, i;
+	for (size_t m = 0; m < 4; m++)
+	{
+		m68k_ctx* ctx = create(off[m], M68K_MODEL_68030);
+		check(!m68k_jit_stats(ctx, &b, &i), "the JIT is off");
+		m68k_destroy(ctx);
+	}
+	for (uint32_t model = M68K_MODEL_68000; model <= M68K_MODEL_68040; model++)
+	{
+		m68k_ctx* ctx = create("eager", model);
+		check(m68k_jit_stats(ctx, &b, &i) == (model >= M68K_MODEL_68020), "the models with a JIT");
+		m68k_destroy(ctx);
+	}
+	setenv("DARLING_M68K_TRACE", "traps", 1);
+	m68k_ctx* traced = create("eager", M68K_MODEL_68030);
+	check(!m68k_jit_stats(traced, &b, &i), "no JIT for a traced program");
+	m68k_destroy(traced);
+	unsetenv("DARLING_M68K_TRACE");
+	// with 1, a block is compiled once it has been reached often enough
+	fresh("1", 32);
+	memcpy(at(base), pristine, GUEST_SIZE);
+	PUT(CODE, 0x7401);   // MOVEQ #1,D2
+	END(CODE + 2);
+	for (int run = 0; run < 20; run++)
+	{
+		start(CODE);
+		compare(0);
+		check((compiled_instructions() != 0) == (run >= 15), "compiled at the sixteenth visit");
+	}
+	fresh("eager", 32);
+}
+
+// The arena starts over, and the blocks whose code it held go with it
+static void directed_restart(void)
+{
+	memcpy(at(base), pristine, GUEST_SIZE);
+	// not DATA+0x100, which shares its place in the table with stub 0
+	loop_at(DATA + 0x300);
+	for (uint32_t i = 0; i < 3000; i++)
+	{
+		if (!(i % 10))
+		{
+			start(DATA + 0x300);
+			wr32(R_D(0), 5);
+			compare(0);
+		}
+		// a new block of 64 ADDQ.L each time
+		for (uint32_t k = 0; k < 64; k++)
+			wr16(CODE + 2 * k, (uint16_t) (0x5280 | (k & 7) << 9 | (i >> (k % 8) & 7)));
+		END(CODE + 128);
+		start(CODE);
+		compare(0);
+	}
+}
+
+// The interpreter runs the words that it has fetched already, even when a store has changed them since
+static void directed_stale(void)
+{
+	for (uint32_t off = 2; off <= 4; off += 2)
+	{
+		memcpy(at(base), pristine, GUEST_SIZE);
+		PUT(CODE, 0xD150, 0x7401, 0x7601);   // ADD.W D0,(A0) over either of MOVEQ #1,D2; MOVEQ #1,D3
+		END(CODE + 6);
+		start(CODE);
+		wr32(R_D(0), 1);
+		wr32(R_A(0), CODE + off);
+		compare(0);
+	}
+}
+
+static void directed(void)
+{
+	if (mmap(at(EDGE), page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) != at(EDGE))
+	{
+		check(0, "cannot map the edge page");
+		return;
+	}
+	current_case = 0;
+	directed_budget();
+	directed_changed_code();
+	directed_edges();
+	directed_odd();
+	directed_lowmem();
+	directed_trace();
+	directed_24bit();
+	directed_switch();
+	directed_restart();
+	directed_stale();
+}
+
 int main(int argc, char** argv)
 {
 	long count = 0;
@@ -364,15 +675,16 @@ int main(int argc, char** argv)
 		argv += 2;
 	}
 	const char* mode = argc > 1 ? argv[1] : "";
-	if (strcmp(mode, "sweep") && strcmp(mode, "blocks"))
+	if (strcmp(mode, "sweep") && strcmp(mode, "blocks") && strcmp(mode, "directed"))
 	{
-		fprintf(stderr, "usage: m68k_jit_diff [-n COUNT] sweep|blocks [SEED [CASE]]\n");
+		fprintf(stderr, "usage: m68k_jit_diff [-n COUNT] sweep|blocks|directed [SEED [CASE]]\n");
 		return 2;
 	}
 	if (argc > 2)
 		seed = strtoull(argv[2], NULL, 0);
 	setvbuf(stdout, NULL, _IOLBF, 0);
 	printf("%s, seed %llu\n", mode, (unsigned long long) seed);
+	page = (uint32_t) sysconf(_SC_PAGESIZE);
 	for (size_t i = 0; i < sizeof(bases) / sizeof(bases[0]) && !base; i++)
 		if (mmap(at(bases[i]), GUEST_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0)
 			== at(bases[i]))
@@ -409,8 +721,10 @@ int main(int argc, char** argv)
 
 	if (!strcmp(mode, "sweep"))
 		sweep(count ? count : 3);
-	else
+	else if (!strcmp(mode, "blocks"))
 		blocks(argc > 3 ? atol(argv[3]) : 0, argc > 3 ? 1 : count ? count : 100000);
+	else
+		directed();
 	if (failures)
 		return 1;
 	printf("PASS\n");

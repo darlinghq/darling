@@ -104,7 +104,7 @@ target_link_libraries(mldr_m68k_jit_diff_test PRIVATE darling-m68k-elf)
 if (EXISTS ${SLJIT_DIR}/sljit_src/sljitLir.c)
 	target_compile_definitions(mldr_m68k_jit_diff_test PRIVATE M68K_JIT=1)
 endif()
-foreach(mode sweep blocks)
+foreach(mode sweep blocks directed)
 	add_test(NAME mldr_m68k_jit_diff_${mode} COMMAND mldr_m68k_jit_diff_test ${mode})
 	set_tests_properties(mldr_m68k_jit_diff_${mode} PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>"
 		SKIP_RETURN_CODE 77 TIMEOUT 300)
