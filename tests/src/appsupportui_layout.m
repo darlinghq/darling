@@ -51,6 +51,67 @@ static const struct {
 
 struct insets { CGFloat top, left, bottom, right; };
 
+static void insert(id stack, id view, long index)
+{
+	((void (*)(id, SEL, id, long))objc_msgSend)(stack, sel_registerName("insertArrangedSubview:atIndex:"), view, index);
+}
+
+// What has to be laid out again after the first layout.
+static void checkChanges(void)
+{
+	NSArray *views = boxes();
+	id stack = make("NUIContainerStackView", views), second = [views objectAtIndex:1];
+	const CGFloat all[][4] = { { 0, 0, 66 + 2 * THIRD, 100 }, { 66 + 2 * THIRD, 0, 86 + 2 * THIRD, 100 }, { 153 + THIRD, 0, 46 + 2 * THIRD, 100 } };
+	checkLayout("before the changes", stack, views, 200, 100, CGSizeMake(120, 30), all);
+	CALL(void, second, "setHidden:", BOOL, YES);
+	checkLayout("view hidden later", stack, views, 200, 100, CGSizeMake(60, 20),
+		(const CGFloat[][4]){ { 0, 0, 110, 100 }, { 66 + 2 * THIRD, 0, 86 + 2 * THIRD, 100 }, { 110, 0, 90, 100 } });
+	CALL(void, second, "setHidden:", BOOL, NO);
+	checkLayout("view shown again", stack, views, 200, 100, CGSizeMake(120, 30), all);
+
+	CGSize size = CGSizeMake(80, 50);
+	objc_setAssociatedObject([views objectAtIndex:0], &sizeKey, [NSValue valueWithBytes:&size objCType:@encode(CGSize)], OBJC_ASSOCIATION_RETAIN);
+	GET(void, [views objectAtIndex:0], "invalidateIntrinsicContentSize");
+	checkLayout("larger view", stack, views, 200, 100, CGSizeMake(160, 50),
+		(const CGFloat[][4]){ { 0, 0, 93 + THIRD, 100 }, { 93 + THIRD, 0, 73 + THIRD, 100 }, { 166 + 2 * THIRD, 0, 33 + THIRD, 100 } });
+
+	views = boxes();
+	stack = make("NUIContainerStackView", views);
+	insert(stack, [views objectAtIndex:0], -1);
+	expect([GET(id, stack, "arrangedSubviews") indexOfObjectIdenticalTo:[views objectAtIndex:0]] == 2, "an arranged view goes to the end for the index -1");
+	BOOL thrown = NO;
+	@try {
+		insert(stack, box(1, 1), 4);
+	} @catch (NSException *exception) {
+		thrown = [[exception name] isEqualToString:NSRangeException];
+	}
+	expect(thrown && [GET(id, stack, "arrangedSubviews") count] == 3, "a new view at an index that is too large");
+	CALL(void, stack, "setArrangedSubviews:", id, nil);
+	expect([GET(id, stack, "arrangedSubviews") count] == 0 && !GET(id, [views objectAtIndex:0], "superview"), "no arranged views after nil");
+
+	const struct { CGFloat widths[3], width, origins[3]; } centered[] = {
+		{ { 100, 10, 10 }, 130, { 0, 100, 120 } }, { { 10, 100, 10 }, 125, { 0, 12.5, 115 } }, { { 10, 10, 100 }, 130, { 0, 20, 30 } },
+		{ { 60, 20, 20 }, 110, { 0, 60, 90 } }, { { 100, 10, 10 }, 200, { 0, 117.5, 190 } },
+	};
+	for (size_t i = 0; i < sizeof(centered) / sizeof(centered[0]); i++) {
+		CGFloat frames[3][4], own = 0;
+		NSMutableArray *different = [NSMutableArray array];
+		for (int k = 0; k < 3; k++) {
+			[different addObject:box(centered[i].widths[k], 10)];
+			own += centered[i].widths[k];
+			memcpy(frames[k], ((CGFloat[]){ centered[i].origins[k], 0, centered[i].widths[k], 50 }), sizeof(frames[k]));
+		}
+		stack = make("NUIContainerStackView", different);
+		CALL(void, stack, "setDistribution:", long, 4);
+		checkLayout("equal centering of different views", stack, different, centered[i].width, 50, CGSizeMake(own, 10), (const CGFloat(*)[4])frames);
+	}
+
+	views = [NSArray arrayWithObjects:box(0, 0), box(0, 0), nil];
+	stack = make("NUIContainerStackView", views);
+	CALL(void, stack, "setDistribution:", long, 2);
+	checkLayout("proportional without sizes", stack, views, 100, 50, CGSizeZero, (const CGFloat[][4]){ { 0, 0, 0, 0 }, { 0, 0, 0, 0 } });
+}
+
 static void checkStacks(void)
 {
 	for (size_t i = 0; i < sizeof(stacks) / sizeof(stacks[0]); i++) {
@@ -187,6 +248,54 @@ static void checkBaseClass(void)
 	expect([reason rangeOfString:@"calculateArrangedSizeFittingSize:"].length > 0, "the exception does not name the method");
 }
 
+#ifdef APPSUPPORTUI_CATALYST
+// A view like a label: 100 x 10, and higher when it gets less width.
+static CGSize wrappedSize(id self, SEL selector, CGSize limit)
+{
+	return limit.width > 0 && limit.width < 100 ? CGSizeMake(limit.width, 1000 / limit.width) : CGSizeMake(100, 10);
+}
+
+static NSArray *wrappingBoxes(void)
+{
+	static Class class;
+	if (!class) {
+		class = objc_allocateClassPair([box(1, 1) class], "TestWrappingBox", 0);
+		class_addMethod(class, sel_registerName("sizeThatFits:"), (IMP)wrappedSize, "{CGSize=dd}@:{CGSize=dd}");
+		objc_registerClassPair(class);
+	}
+	id view = box(100, 10);
+	object_setClass(view, class);
+	return [NSArray arrayWithObjects:view, box(40, 20), nil];
+}
+
+static void checkWrapping(void)
+{
+	NSArray *views = wrappingBoxes();
+	id view = make("NUIContainerStackView", views);
+	CALL(void, view, "setSpacing:", CGFloat, 4);
+	CALL(void, view, "setAlignment:", long, 1);
+	checkLayout("narrow row with text", view, views, 104, 100, CGSizeMake(144, 20), (const CGFloat[][4]){ { 0, 0, 80, 12.5 }, { 84, 0, 20, 20 } });
+
+	views = wrappingBoxes();
+	view = make("NUIContainerStackView", views);
+	CALL(void, view, "setSpacing:", CGFloat, 4);
+	CALL(void, view, "setAxis:", long, 1);
+	checkLayout("narrow column with text", view, views, 50, 100, CGSizeMake(100, 34), (const CGFloat[][4]){ { 0, 0, 50, 48 }, { 0, 52, 50, 48 } });
+	CGSize size = CALL(CGSize, view, "sizeThatFits:", CGSize, CGSizeMake(50, 0));
+	expect(CGSizeEqualToSize(size, CGSizeMake(50, 44)), "narrow column with text: fits in %g x %g", size.width, size.height);
+
+	views = wrappingBoxes();
+	view = make("NUIContainerBoxView", views);
+	CALL(void, view, "setVerticalAlignment:", long, 1);
+	checkLayout("narrow box with text", view, views, 50, 100, CGSizeMake(100, 20), (const CGFloat[][4]){ { 0, 0, 50, 20 }, { 0, 0, 50, 20 } });
+
+	views = wrappingBoxes();
+	view = make("NUIContainerGridView", [NSArray array]);
+	CALL(id, view, "addRowWithArrangedSubviews:", id, views);
+	checkLayout("narrow grid with text", view, views, 106, 100, CGSizeMake(146, 20), (const CGFloat[][4]){ { 0, 0, 80, 12.5 }, { 86, 0, 20, 20 } });
+}
+#endif
+
 int main(void)
 {
 	NSAutoreleasePool *pool = [NSAutoreleasePool new];
@@ -195,8 +304,12 @@ int main(void)
 	checkNames(library);
 	if (!failures) {
 		checkStacks();
+		checkChanges();
 		checkBoxes();
 		checkBaseClass();
+#ifdef APPSUPPORTUI_CATALYST
+		checkWrapping();
+#endif
 	}
 	puts(failures ? "FAILED" : "PASS");
 	[pool release];
