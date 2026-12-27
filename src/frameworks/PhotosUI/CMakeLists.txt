@@ -72,41 +72,5 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
     endif()
 endif()
 
-# The macOS framework of the same name, which Mac applications link. It is not the UIKit one above.
-set(DYLIB_COMPAT_VERSION "1.0.0")
-set(DYLIB_CURRENT_VERSION "1.0.0")
-set(photosui_macos_sources
-    macos/src/PHPicker.m
-    macos/src/PHPickerItem.m
-    macos/src/PHPickerViewController.m
-    macos/src/PHProjectElement.m
-    macos/src/PHProjectInfo.m
-    macos/src/PHProjectMapElementAnnotation.m
-    macos/src/PHProjectTypeDescription.m
-    macos/src/PhotosExtensionHost.m
-)
-add_framework(PhotosUI
-    TARGET_NAME PhotosUI_macOS
-    CURRENT_VERSION
-    VERSION A
-
-    SOURCES
-        src/PhotosUI_macOS.m
-        ${photosui_macos_sources}
-
-    DEPENDENCIES
-        system
-        objc
-        Foundation
-        AppKit
-        CoreServices
-        MapKit
-        Photos
-)
-target_include_directories(PhotosUI_macOS BEFORE PRIVATE macos/include)
-set_source_files_properties(${photosui_macos_sources} PROPERTIES COMPILE_OPTIONS "-fobjc-arc;-Wno-unguarded-availability-new")
-# Its own output directory: both binaries are called PhotosUI.
-set_target_properties(PhotosUI_macOS PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/macos")
-set(photosui_macos_dir "${CMAKE_INSTALL_PREFIX}/libexec/darling/System/Library/Frameworks/PhotosUI.framework")
-InstallSymlink("A" "${photosui_macos_dir}/Versions/Current")
-InstallSymlink("Versions/Current/PhotosUI" "${photosui_macos_dir}/PhotosUI")
+# The macOS framework of the same name, in its own directory: its binary and Swift objects have the same names.
+add_subdirectory(macos)
