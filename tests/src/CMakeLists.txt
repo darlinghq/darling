@@ -43,6 +43,9 @@ endif()
 # LaunchServices: applications and documents named by relative paths, by open(1) and by the API
 darling_guest_test(launchservices_open_relative_path LIBRARIES AppKit CoreServices)
 
+# HIToolbox: a window has at most one activate event waiting for the program
+darling_guest_test(classic_activate_events DISPLAY ARCHS i386 LIBRARIES Carbon)
+
 # QuartzCore
 foreach (name IN ITEMS autoresizing contents_center contents_rect corner_radius_clip property_types
 		remote_context_zero_bounds remote_layer_frame_memory sublayers_nil sublayer_transform_clip transformed_frame)
