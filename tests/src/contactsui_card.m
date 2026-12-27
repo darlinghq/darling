@@ -96,6 +96,18 @@ static void testCard(void)
 	controller.contact = nil;
 	CHECK(textOf(controller.view).length == 0);
 
+	// An address has the layout of its country; what that leaves out is not lost.
+	CNMutablePostalAddress *address = [CNMutablePostalAddress new];
+	address.state = @"Hessen";
+	address.ISOCountryCode = @"de";
+	contact.postalAddresses = @[[CNLabeledValue labeledValueWithLabel:CNLabelHome value:address]];
+	controller.contact = contact;
+	CHECK([textOf(controller.view) containsString:@"\nHessen\n"]);
+	address.street = @"Weg 1"; address.subLocality = @"Mitte"; address.city = @"Kassel"; address.postalCode = @"34117";
+	contact.postalAddresses = @[[CNLabeledValue labeledValueWithLabel:CNLabelHome value:address]];
+	controller.contact = contact;
+	CHECK([textOf(controller.view) containsString:@"\nWeg 1\n34117 Kassel\nMitte\nHessen\n"]);
+
 	NSMutableArray *numbers = [NSMutableArray array];
 	for (int i = 0; i < 40; i++)
 		[numbers addObject:[CNLabeledValue labeledValueWithLabel:nil value:[CNPhoneNumber phoneNumberWithStringValue:@"1"]]];
