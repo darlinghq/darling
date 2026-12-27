@@ -1,3 +1,4 @@
+// CFLAGS: -framework ImageIO -framework CoreFoundation
 // Copyright (C) 2026 Lubos Dolezel
 //
 // ImageIO property, auxiliary data and destination option names: the strings
