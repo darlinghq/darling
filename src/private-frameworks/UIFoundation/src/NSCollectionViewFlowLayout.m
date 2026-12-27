@@ -111,6 +111,9 @@ static void placeLine(const CGFloat *lengths, NSInteger count, BOOL uniform, NSI
 static char kFlowHeadersPinKey;
 static char kFlowFootersPinKey;
 static char kFlowSuppEntriesKey;
+static char kFlowSingleColumnOrRowKey;
+static char kFlowCollapsesSectionsKey;
+static char kFlowRowAlignmentsKey;
 
 // The z index of a header or a footer: above the items, whether it is pinned or not (observed on macOS 26.7.3 and 10.14.4)
 static const NSInteger kFlowSupplementaryZIndex = 10;
@@ -318,6 +321,36 @@ FLOW_PROPERTY(NSSize, footerReferenceSize, setFooterReferenceSize, _footerRefere
                              [NSNumber numberWithBool: pin],
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [self invalidateLayout];
+}
+
+// Stubs for three private setters. Only their names and that each takes one argument were seen at run time; they store
+// the value, their effect is unknown and no layout changes. The getters were not seen: they are ours, named by
+// convention.
+- (BOOL) _singleColumnOrRow {
+    return [objc_getAssociatedObject(self, &kFlowSingleColumnOrRowKey) boolValue];
+}
+
+- (void) _setSingleColumnOrRow: (BOOL) single {
+    objc_setAssociatedObject(self, &kFlowSingleColumnOrRowKey, [NSNumber numberWithBool: single],
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+- (BOOL) _collapsesSectionsToFirstItem {
+    return [objc_getAssociatedObject(self, &kFlowCollapsesSectionsKey) boolValue];
+}
+
+- (void) _setCollapsesSectionsToFirstItem: (BOOL) collapses {
+    objc_setAssociatedObject(self, &kFlowCollapsesSectionsKey, [NSNumber numberWithBool: collapses],
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+// The argument is taken to be a dictionary, a GUESS from the name
+- (NSDictionary *) _rowAlignmentsOptions {
+    return objc_getAssociatedObject(self, &kFlowRowAlignmentsKey);
+}
+
+- (void) _setRowAlignmentsOptions: (NSDictionary *) options {
+    objc_setAssociatedObject(self, &kFlowRowAlignmentsKey, options, OBJC_ASSOCIATION_COPY_NONATOMIC);
 }
 
 - (NSSize) _headerSizeForSection: (NSInteger) section delegate: (id) delegate {

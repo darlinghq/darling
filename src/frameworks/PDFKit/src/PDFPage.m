@@ -23,6 +23,7 @@
 #import "PDFPageInternal.h"
 #import "PDFPageText.h"
 #import "PDFSelectionInternal.h"
+#import <AppKit/NSImage.h>
 #import <darling-stub-forwarding.h>
 #import <objc/runtime.h>
 #include <math.h>
@@ -85,6 +86,10 @@ static CGPDFBox displayBoxToCGBox(PDFDisplayBox box, NSString *method)
             return kCGPDFMediaBox;
     }
 }
+
+// The longest side of a thumbnail, so that no size asked for can exhaust memory. The bitmap is 64 MB at
+// most and is copied once into the image, so the peak is about twice that.
+static const CGFloat maxThumbnailSide = 4096;
 
 @implementation PDFPage
 
@@ -442,6 +447,42 @@ static BOOL isWordUnit(NSString *string, NSUInteger index)
     }
     // outside the lock: an override may wait for a thread that reads the document
     [self _drawAnnotationsWithBox: box size: size context: context];
+}
+
+// GUESS: the documentation does not say how size is used. The image has the aspect ratio of the turned box
+// and fits in size, at one pixel per point. A page whose content cannot be read is blank, as in PDFView.
+- (NSImage *)thumbnailOfSize:(NSSize)size forBox:(PDFDisplayBox)box
+{
+    NSSize page = rotatedBoxSize([self boundsForBox:box], _rotation);
+    // false for NaN too
+    if (!(size.width > 0 && size.height > 0 && page.width > 0 && page.height > 0 && isfinite(page.width) && isfinite(page.height)))
+        return [[[NSImage alloc] initWithSize:NSZeroSize] autorelease];
+
+    CGFloat scale = MIN(MIN(size.width / page.width, size.height / page.height),
+                        maxThumbnailSide / MAX(page.width, page.height));
+    // Both sides are truncated, and there is no image below one pixel, as on macOS 26.7.3.
+    size_t width = page.width * scale;
+    size_t height = page.height * scale;
+    if (width == 0 || height == 0)
+        return [[[NSImage alloc] initWithSize:NSZeroSize] autorelease];
+
+    CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
+    // An explicit byte order: Onyx2D stores the default order as ABGR, unlike Apple's RGBA.
+    CGContextRef context = CGBitmapContextCreate(NULL, width, height, 8, width * 4, colorSpace,
+                                                 kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(colorSpace);
+    if (context == NULL)
+        return [[[NSImage alloc] initWithSize:NSZeroSize] autorelease];
+    CGContextSetRGBFillColor(context, 1, 1, 1, 1);
+    CGContextFillRect(context, CGRectMake(0, 0, width, height));
+    CGContextScaleCTM(context, width / page.width, height / page.height);
+    [self drawWithBox:box toContext:context];
+
+    CGImageRef cgImage = CGBitmapContextCreateImage(context);
+    CGContextRelease(context);
+    NSImage *thumbnail = [[NSImage alloc] initWithCGImage:cgImage size:NSMakeSize(width, height)];
+    CGImageRelease(cgImage);
+    return [thumbnail autorelease];
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
