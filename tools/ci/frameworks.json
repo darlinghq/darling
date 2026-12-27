@@ -285,6 +285,7 @@
   "pfw-CoreSDB": {"dirs": ["src/private-frameworks/CoreSDB"], "deps": []},
   "pfw-CoreSVG": {"dirs": ["src/private-frameworks/CoreSVG"], "deps": ["gui-cluster"]},
   "pfw-CoreSimulator": {"dirs": ["src/private-frameworks/CoreSimulator"], "deps": []},
+  "pfw-CoreSuggestionsUI": {"dirs": ["src/private-frameworks/CoreSuggestionsUI"], "deps": ["gui-cluster"]},
   "pfw-CoreSymbolication": {"dirs": ["src/private-frameworks/CoreSymbolication"], "deps": []},
   "pfw-CoreTransparency": {"dirs": ["src/private-frameworks/CoreTransparency"], "deps": []},
   "pfw-CoreUtils": {"dirs": ["src/private-frameworks/CoreUtils"], "deps": []},
