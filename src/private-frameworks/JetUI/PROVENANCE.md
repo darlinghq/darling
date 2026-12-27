@@ -31,12 +31,26 @@ signatures and argument labels are read from those names.
   from the edge; the "estimated" forms take the baseline from the font. Stack edges aligned to a baseline, the
   first-baseline placement and `VerticalStackLayout` use the same rule.
 - The default rounding rule is upwards. Content size is Large and the storefront is the current locale.
+- Fonts: the raw values of `JetFontTextStyle` are AppKit's text styles, so the system chooses sizes; the trait
+  bits are NSFontDescriptor's. A `StaticDimension` grows with the point size of its style's font.
+- Text: truncation at the tail, natural alignment, one line by default; no extra outsets for any language.
+  The line count of a text is its height in whole line heights.
+- `CenteredThreeLineTextLayout` gives the primary text all lines but one and the secondary text the rest.
+- A separator is 1 point thick and sits on the edge; its outset is room on the content's side.
+- Recycled views are hidden, discarded ones leave their superview.
+- A view narrower than 600 points is compact; traits are compared after each layout.
+- The content-unavailable screen's words ("This content could not be loaded.", "Retry") are our own.
 - Children without height (stacks) or width (rows) take no spacing.
 - `AspectRatio.horizontalFraction` is horizontal / vertical, `verticalFraction` the inverse.
 - `Pin` puts the first child right after the second, centred on it vertically.
 - Raw values of the option sets.
 - The argument labels of the enum cases with a payload (the names show that there is one, not which).
 
+## Not provided
+`CollectionContent`, `DiffableDataStatePresenter`, `JULoadingViewController`, `ViewWillDisappearReason.inferred`
+and `NSView.setAutomationSemantics` need types of JetEngine that it does not declare yet.
+
 ## Test
-`tests/jetui_layout.swift` lays out boxes against this module and checks the frames. On a Mac, compile
-`src/JetUI.m` and `swift/*.swift` as the module JetUI (`-enable-library-evolution`), then the test against it.
+`tests/jetui_layout.swift` lays out boxes against this module and checks the frames; `tests/jetui_views.swift`
+checks fonts, text, separators, reuse and the view controllers. On a Mac, compile
+`src/JetUI.m` and `swift/*.swift` as the module JetUI (`-enable-library-evolution`), then each test against it.
