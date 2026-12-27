@@ -1323,6 +1323,10 @@ static OSStatus open_decoder(const AVCodec *codec, enum AVCodecID codecId, CMVid
 	if (!mayDelay)
 		avctx->flags |= AV_CODEC_FLAG_LOW_DELAY; // MPEG video in the order of decoding, no frame delay in dav1d
 	avctx->apply_cropping = 0; // deliver_picture does it
+	// An HEVC decoder that finds a reference missing makes one up and goes on; ask for the error instead. FFmpeg 9.1
+	// does not ask for a buffer for every picture it makes up, so the buffers alone do not tell.
+	if (codecId == AV_CODEC_ID_HEVC)
+		avctx->err_recognition |= AV_EF_EXPLODE;
 	if ((codecId == AV_CODEC_ID_H264 || codecId == AV_CODEC_ID_HEVC) && !(mayDelay && threadCount > 1))
 		avctx->get_buffer2 = hold_decoded_picture;
 
