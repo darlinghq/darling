@@ -3298,6 +3298,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swift_MapKit_SwiftUI)
 			SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/${test}.swift"
 			MODULES _MapKit_SwiftUI MapKit CoreLocation SwiftUI AppKit Foundation Darwin
 			FLAGS "@${CMAKE_BINARY_DIR}/src/external/swift/openswiftui-test-flags.rsp" -DDARLING)
+		set(previous)
 		foreach (arch IN ITEMS x86_64 arm64)
 			if (NOT "${arch}" IN_LIST DARLING_ARCHS)
 				continue()
@@ -3305,6 +3306,10 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swift_MapKit_SwiftUI)
 			set(target ${test}_${arch})
 			add_darling_executable(${target} ARCHS ${arch} SOURCES ${${test}_test_OBJECT})
 			set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+			if (previous)
+				add_dependencies(${target} ${previous}) # they share the Swift object
+			endif()
+			set(previous ${target})
 			set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
 				" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${CMAKE_BINARY_DIR}/src/frameworks/_MapKit_SwiftUI\" \"-Wl,-L,${swift_dir}\"")
 			add_dependencies(${target} swift_MapKit_SwiftUI)
