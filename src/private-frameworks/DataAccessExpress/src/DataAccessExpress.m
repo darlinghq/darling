@@ -239,6 +239,97 @@ DATAACCESSEXPRESS_EXPORT NSString * const kDASettingsEndTimeKey = @"kDASettingsE
 DATAACCESSEXPRESS_EXPORT NSString * const kDASettingsOofExternalMessageKey = @"kDASettingsOofExternalMessageKey";
 DATAACCESSEXPRESS_EXPORT NSString * const kDASettingsOofExternalStateKey = @"kDASettingsOofExternalStateKey";
 DATAACCESSEXPRESS_EXPORT NSString * const kDASettingsOofInternalMessageKey = @"kDASettingsOofInternalMessageKey";
+DATAACCESSEXPRESS_EXPORT NSString * const kDASettingsOofKey = @"kDASettingsOofKey";
+DATAACCESSEXPRESS_EXPORT NSString * const kDASettingsOofMessagesKey = @"kDASettingsOofMessagesKey";
+DATAACCESSEXPRESS_EXPORT NSString * const kDASettingsOofStateKey = @"kDASettingsOofStateKey";
+DATAACCESSEXPRESS_EXPORT NSString * const kDASettingsReplyMessageKey = @"kDASettingsReplyMessageKey";
+DATAACCESSEXPRESS_EXPORT NSString * const kDASettingsStartTimeKey = @"kDASettingsStartTimeKey";
+DATAACCESSEXPRESS_EXPORT NSString * const kDAStatusReportAccountType = @"DASRAccountType";
+DATAACCESSEXPRESS_EXPORT NSString * const kDAStatusReportAverageHBI = @"DASRAverageHBI";
+DATAACCESSEXPRESS_EXPORT NSString * const kDAStatusReportDisplayName = @"DASRDisplayName";
+DATAACCESSEXPRESS_EXPORT NSString * const kDAStatusReportDownloadedElements = @"DASRDownloadedElements";
+DATAACCESSEXPRESS_EXPORT NSString * const kDAStatusReportFailedNetworkRequests = @"DASRFailedNetworkRequests";
+DATAACCESSEXPRESS_EXPORT NSString * const kDAStatusReportFailedProtocolRequests = @"DASRFailedProtocolRequests";
+DATAACCESSEXPRESS_EXPORT NSString * const kDAStatusReportFalseMoreAvailableCount = @"DASRFalseMoreAvailableCount";
+DATAACCESSEXPRESS_EXPORT NSString * const kDAStatusReportLastFailureDate = @"DASRLastFailedNetworkRequestDate";
+DATAACCESSEXPRESS_EXPORT NSString * const kDAStatusReportLastSuccessDate = @"DASRLastSuccessNetworkRequestDate";
+DATAACCESSEXPRESS_EXPORT NSString * const kDAStatusReportPersistentUUID = @"DASRPersistentUUID";
+DATAACCESSEXPRESS_EXPORT NSString * const kDAStatusReportPingGoingOutNotification = @"DASRPingGoingOut";
+DATAACCESSEXPRESS_EXPORT NSString * const kDAStatusReportPingNewDataWaitingToBeSyncedNotification = @"DASRPingNewDataWaitingToBeSynced";
+DATAACCESSEXPRESS_EXPORT NSString * const kDAStatusReportPingReceivedNetworkTrafficNotification = @"DASRPingReceivedNetworkTraffic";
+DATAACCESSEXPRESS_EXPORT NSString * const kDAStatusReportProtocolVersion = @"DASRProtocolVersion";
+DATAACCESSEXPRESS_EXPORT NSString * const kDAStatusReportSuccessfulRequests = @"DASRSuccessfulRequests";
+DATAACCESSEXPRESS_EXPORT NSString * const kDAStatusReportSyncingAllowed = @"DASRSyncingAllowed";
+DATAACCESSEXPRESS_EXPORT NSString * const kDAStatusReportTimeInNetworking = @"DASRTimeInNetworking";
+DATAACCESSEXPRESS_EXPORT NSString * const kDAStatusReportTimeSpan = @"DASRTimeSpan";
+DATAACCESSEXPRESS_EXPORT NSString * const kDAStatusReportUploadedElements = @"DASRUploadedElements";
+DATAACCESSEXPRESS_EXPORT NSString * const kEASParsingLogEnabledKey = @"EASParsingLogEnabled";
+DATAACCESSEXPRESS_EXPORT NSString * const kMessageSearchAllOrNone = @"MessageSearchAllOrNone";
+DATAACCESSEXPRESS_EXPORT NSString * const kMessageSearchBodyType = @"MessageSearchBodyType";
+DATAACCESSEXPRESS_EXPORT NSString * const kMessageSearchCollectionID = @"MessageSearchCollectionID";
+DATAACCESSEXPRESS_EXPORT NSString * const kMessageSearchDeepTraversal = @"MessageSearchDeepTraversal";
+DATAACCESSEXPRESS_EXPORT NSString * const kMessageSearchMIMESupport = @"MessageSearchMIMESupport";
+DATAACCESSEXPRESS_EXPORT NSString * const kMessageSearchPredicateKeyAttachment = @"attachment";
+DATAACCESSEXPRESS_EXPORT NSString * const kMessageSearchPredicateKeyBCC = @"bcc";
+DATAACCESSEXPRESS_EXPORT NSString * const kMessageSearchPredicateKeyCC = @"cc";
+DATAACCESSEXPRESS_EXPORT NSString * const kMessageSearchPredicateKeyCategory = @"category";
+DATAACCESSEXPRESS_EXPORT NSString * const kMessageSearchPredicateKeyDateReceived = @"received";
+DATAACCESSEXPRESS_EXPORT NSString * const kMessageSearchPredicateKeyDateSent = @"sent";
+DATAACCESSEXPRESS_EXPORT NSString * const kMessageSearchPredicateKeyFreeText = @"freetext";
+DATAACCESSEXPRESS_EXPORT NSString * const kMessageSearchPredicateKeyFrom = @"from";
+DATAACCESSEXPRESS_EXPORT NSString * const kMessageSearchPredicateKeyHasAttachment = @"hasattachment";
+DATAACCESSEXPRESS_EXPORT NSString * const kMessageSearchPredicateKeyIsRead = @"isread";
+DATAACCESSEXPRESS_EXPORT NSString * const kMessageSearchPredicateKeyParticipants = @"participants";
+DATAACCESSEXPRESS_EXPORT NSString * const kMessageSearchPredicateKeyRecipients = @"recipients";
+DATAACCESSEXPRESS_EXPORT NSString * const kMessageSearchPredicateKeySubject = @"subject";
+DATAACCESSEXPRESS_EXPORT NSString * const kMessageSearchPredicateKeyTo = @"to";
+DATAACCESSEXPRESS_EXPORT NSString * const kMessageSearchPriorToDate = @"MessageSearchPriorToDate";
+DATAACCESSEXPRESS_EXPORT NSString * const kMessageSearchRebuildResults = @"MessageSearchRebuildResults";
+DATAACCESSEXPRESS_EXPORT NSString * const kMessageSearchTruncationSize = @"MessageSearchTruncationSize";
+DATAACCESSEXPRESS_EXPORT NSString * const kSearchRangeLengthKey = @"RangeLength";
+DATAACCESSEXPRESS_EXPORT NSString * const kSearchRangeLocKey = @"RangeLoc";
+DATAACCESSEXPRESS_EXPORT NSString * const kSearchResultsDataKey = @"SearchResultsData";
+DATAACCESSEXPRESS_EXPORT NSString * const kSearchStringKey = @"SearchString";
+DATAACCESSEXPRESS_EXPORT NSString * const kSearchTimeLimitKey = @"TimeLimit";
+DATAACCESSEXPRESS_EXPORT NSString * const kSubCalICSDataActorErrorDomain = @"SubCalICSDataActorErrorDomain";
+DATAACCESSEXPRESS_EXPORT NSString * const kSubCalRefreshTaskErrorDomain = @"SubCalRefreshTaskError";
+DATAACCESSEXPRESS_EXPORT NSString * const kSubCalURLRequestErrorDomain = @"SubCalURLRequestErrorDomain";
+DATAACCESSEXPRESS_EXPORT NSString * const kSubCalValidationTaskErrorDomain = @"SubCalValidationTaskError";
+
+/* GUESS: functions. Rung 4 shows only that they are on executable pages; signatures and results are unknown. */
+#define DATAACCESSEXPRESS_STUB_FN(fn) DATAACCESSEXPRESS_EXPORT void *fn(void) { return NULL; }
+DATAACCESSEXPRESS_STUB_FN(DACPLoggingAddCustomLogConfiguration)
+DATAACCESSEXPRESS_STUB_FN(DACPLoggingAddCustomLogFile)
+DATAACCESSEXPRESS_STUB_FN(DACPLoggingAppendDataToLogFile)
+DATAACCESSEXPRESS_STUB_FN(DACPLoggingCustomMaxConsoleLevel)
+DATAACCESSEXPRESS_STUB_FN(DACPLoggingCustomMaxLogFileLevel)
+DATAACCESSEXPRESS_STUB_FN(DACPLoggingFlush)
+DATAACCESSEXPRESS_STUB_FN(DACPLoggingSetCustomCreateConsoleLogFormatBlock)
+DATAACCESSEXPRESS_STUB_FN(DACPLoggingSetCustomCreateFileLogFormatBlock)
+DATAACCESSEXPRESS_STUB_FN(DACPLoggingSetCustomMaxConsoleLevel)
+DATAACCESSEXPRESS_STUB_FN(DACPLoggingSetCustomMaxLogFileLevel)
+DATAACCESSEXPRESS_STUB_FN(DACPLoggingSlurpFileIntoLogFile)
+DATAACCESSEXPRESS_STUB_FN(DACustomLogDirectory)
+DATAACCESSEXPRESS_STUB_FN(DAECalendarAvailabilityTypeAsString)
+DATAACCESSEXPRESS_STUB_FN(DALogSimulateCrashReport)
+DATAACCESSEXPRESS_STUB_FN(DALoggingwithCategory)
+DATAACCESSEXPRESS_STUB_FN(DAMigrateLogsIfNeeded)
+DATAACCESSEXPRESS_STUB_FN(DAShouldLogPassword)
+DATAACCESSEXPRESS_STUB_FN(_CPLog_to_os_log_type)
+DATAACCESSEXPRESS_STUB_FN(_DACPLoggingCustomMaxConsoleLevel)
+DATAACCESSEXPRESS_STUB_FN(_DACPLoggingCustomMaxLogFileLevel)
+DATAACCESSEXPRESS_STUB_FN(_DANewLog)
+DATAACCESSEXPRESS_STUB_FN(getDALogLevel)
+DATAACCESSEXPRESS_STUB_FN(getDAOutputLevel)
+DATAACCESSEXPRESS_STUB_FN(setDALogLevel)
+DATAACCESSEXPRESS_STUB_FN(setDALogOutputLevel)
+DATAACCESSEXPRESS_STUB_FN(shouldDALogAtLevel)
+#undef DATAACCESSEXPRESS_STUB_FN
+
+/* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
+DATAACCESSEXPRESS_EXPORT const char * const DataAccessDaemonShutdownRequestNoteName = "com.apple.dataaccess.dataaccessd.shutdown";
+DATAACCESSEXPRESS_EXPORT const int _DACPLoggingMaxAcceptedLevel = 5;
+DATAACCESSEXPRESS_EXPORT const char * const kBehaviorOptionsChangedNotification = "com.apple.dataaccess.BehaviorOptionsChanged";
 
 static inline void DataAccessExpressForwardInvocation(id receiver, NSInvocation *invocation)
 {
