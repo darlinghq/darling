@@ -70,8 +70,6 @@ std::string hfsDefaultDirectory()
 	return getcwd(cwd, sizeof(cwd)) ? std::string(cwd) : std::string("/");
 }
 
-std::string utf8ToHFSName(const std::string& name);
-
 static std::string convertName(const char* bytes, size_t length, CFStringEncoding from, CFStringEncoding to, bool precompose)
 {
 	const std::string given(bytes, length);
@@ -102,22 +100,28 @@ static std::string convertName(const char* bytes, size_t length, CFStringEncodin
 	return result;
 }
 
+bool isUTF8(const unsigned char* bytes, size_t length)
+{
+	if (length >= 3 && memcmp(bytes, "\xef\xbb\xbf", 3) == 0)
+		return isUTF8(bytes + 3, length - 3);
+	CFStringRef string = CFStringCreateWithBytes(nullptr, bytes, (CFIndex) length, kCFStringEncodingUTF8, false);
+	if (!string)
+		return false;
+	std::string back(length, '\0');
+	CFIndex size = 0;
+	const CFIndex characters = CFStringGetLength(string);
+	const bool same = CFStringGetBytes(string, CFRangeMake(0, characters), kCFStringEncodingUTF8, 0, false, (UInt8*) &back[0], (CFIndex) length, &size) == characters
+		&& (size_t) size == length && memcmp(back.data(), bytes, length) == 0;
+	CFRelease(string);
+	return same;
+}
+
 std::string hfsNameToUTF8(const unsigned char* bytes, size_t length)
 {
 	// the bytes of a name that utf8ToHFSName could not convert are its UTF-8 still
 	const std::string given((const char*) bytes, length);
-	if (length > 0)
-	{
-		CFStringRef string = CFStringCreateWithBytes(nullptr, bytes, (CFIndex) length, kCFStringEncodingUTF8, false);
-		if (string)
-		{
-			const bool ascii = std::all_of(given.begin(), given.end(), [](char c) { return (unsigned char) c < 0x80; });
-			const bool unconverted = !ascii && utf8ToHFSName(given) == given;
-			CFRelease(string);
-			if (unconverted)
-				return given;
-		}
-	}
+	if (isUTF8(bytes, length) && utf8ToHFSName(given) == given)
+		return given;
 	return convertName(given.data(), given.size(), kCFStringEncodingMacRoman, kCFStringEncodingUTF8, false);
 }
 

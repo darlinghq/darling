@@ -502,6 +502,14 @@ static int collect_directory(struct collect* c, const char* relative) {
 		if (strcmp(child, RESOURCES_DIRECTORY) == 0 || strcmp(child, c->executable) == 0) {
 			continue;
 		}
+		/*
+		 * QUIRK: CodeResources next to Info.plist, where stapler(1) puts the notarization ticket of a bundle, is never
+		 * sealed or looked at, whatever it is, as it is added to code that is already signed. Not documented. Evidence
+		 * (tier 2): black-box observation on macOS 26.7.3. Test: the cases with "ticket" in guest-bundle-test.sh.
+		 */
+		if (strcmp(child, RESOURCES_NAME) == 0) {
+			continue;
+		}
 		if (collect_entry(c, child) != 0) {
 			goto done;
 		}

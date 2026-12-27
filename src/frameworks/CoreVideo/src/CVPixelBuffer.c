@@ -111,6 +111,7 @@ static const struct __CVFormat formats[] = {
 	{ 'BGRA', 0, { 4 }, { 1 }, { 1 } },
 	{ 'RGBA', 0, { 4 }, { 1 }, { 1 } },
 	{ 'ABGR', 0, { 4 }, { 1 }, { 1 } },
+	{ 'l10r', 0, { 4 }, { 1 }, { 1 } }, // kCVPixelFormatType_ARGB2101010LEPacked
 	{ 0x00000018, 0, { 3 }, { 1 }, { 1 } }, // kCVPixelFormatType_24RGB
 	{ '24BG', 0, { 3 }, { 1 }, { 1 } },
 	{ 'L008', 0, { 1 }, { 1 }, { 1 } },
