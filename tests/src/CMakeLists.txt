@@ -1118,7 +1118,7 @@ endif()
 
 # AppSupportUI: the AppKit and the Mac Catalyst copy (64-bit only)
 if (TARGET AppSupportUI_iOSSupport AND DARLING_ARCHS_64BIT)
-	foreach (name IN ITEMS appsupportui_layout)
+	foreach (name IN ITEMS appsupportui_layout appsupportui_grid)
 		darling_guest_test(${name} ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES CoreGraphics)
 		foreach (arch IN LISTS DARLING_ARCHS_64BIT)
 			set(target ${name}_catalyst_${arch})
