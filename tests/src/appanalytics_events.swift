@@ -56,21 +56,26 @@ final class Privacy: PrivacyValidationProviderType {
 /// Everything that happens, in order. The queue of the session writes, the main thread reads.
 final class Collector: EventProcessorType {
 	private let lock = NSLock()
-	private var log: [String] = [], jsons: [[String: Any]] = []
-	func add(_ entry: String, _ json: [String: Any]? = nil) {
+	private func locked<T>(_ body: () -> T) -> T {
 		lock.lock()
 		defer { lock.unlock() }
-		log.append(entry)
-		if let json { jsons.append(json) }
+		return body()
+	}
+	private var log: [String] = [], jsons: [[String: Any]] = []
+	func add(_ entry: String, _ json: [String: Any]? = nil) {
+		locked {
+			log.append(entry)
+			if let json { jsons.append(json) }
+		}
 	}
 	/// What happened since the last call. Waits for as many entries as are expected; if there is nothing to expect, for a moment.
 	func take(_ expected: Int) -> [String] {
 		let end = Date(timeIntervalSinceNow: expected == 0 ? 0.3 : 10)
-		while Date() < end, lock.withLock({ expected == 0 || log.count < expected }) { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02)) }
+		while Date() < end, locked({ expected == 0 || log.count < expected }) { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02)) }
 		if expected > 0 { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05)) } // for more than was expected
-		return lock.withLock { defer { log = [] }; return log }
+		return locked { defer { log = [] }; return log }
 	}
-	var json: [String: Any] { lock.withLock { jsons.last ?? [:] } }
+	var json: [String: Any] { locked { jsons.last ?? [:] } }
 	func didStartSession(_ session: Session) { add("start") }
 	func didUpdateSession(_ session: Session) { add("update") }
 	func didUpdateSession(_ session: Session, submitEventQueues: Bool) { add("update \(submitEventQueues)") }
