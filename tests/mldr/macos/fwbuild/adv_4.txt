@@ -1,0 +1,157 @@
+### v_apple_in_source
+@file CMakeLists.txt
+set(s a.c)
+set(s ${s} ${APPLE})
+add_library(x SHARED ${s})
+@fail uninitialized variable 'APPLE'
+### v_cache_var_in_source
+@file CMakeLists.txt
+add_library(x SHARED a.c $CACHE{FOO}b.c)
+@fail uninitialized variable 'FOO'
+### v_cmake_current_list_dir_in_include
+@file CMakeLists.txt
+include(sub/more.cmake)
+add_library(x SHARED ${more})
+@file sub/more.cmake
+set(more ${CMAKE_CURRENT_LIST_DIR}/b.c sub2.c)
+@expect sub/b.c sub2.c
+### v_cmake_source_dir_in_condition_string
+@file CMakeLists.txt
+set(s a.c)
+if("${CMAKE_SOURCE_DIR}" MATCHES "darling")
+ list(APPEND s b.c)
+endif()
+add_library(x SHARED ${s})
+@fail throwaway
+### v_cmp0124_foreach_var
+@file CMakeLists.txt
+set(f b.c)
+foreach(f c.c)
+endforeach()
+add_library(x SHARED a.c ${f})
+@expect a.c b.c
+### v_cmp0126_set_cache
+@file CMakeLists.txt
+set(s a.c)
+set(s b.c CACHE STRING "")
+add_library(x SHARED ${s})
+@fail CMP0126
+### v_configure_file_side_effect
+@file CMakeLists.txt
+configure_file(a.c.in gen.c COPYONLY)
+file(WRITE w.c "")
+add_library(x SHARED a.c)
+@file a.c.in
+
+@expect a.c
+### v_dedup_dot
+@file CMakeLists.txt
+add_library(x SHARED a.c ./a.c b.c)
+@expect a.c b.c
+### v_env_in_condition
+@file CMakeLists.txt
+set(s a.c)
+if("$ENV{HOME}" STREQUAL "")
+ list(APPEND s b.c)
+endif()
+add_library(x SHARED ${s})
+@fail uninitialized variable 'HOME'
+### v_env_in_source
+@file CMakeLists.txt
+add_library(x SHARED a.c $ENV{HOME}/b.c)
+@fail uninitialized variable 'HOME'
+### v_framework_objects
+@file CMakeLists.txt
+add_framework(x CURRENT_VERSION VERSION A SOURCES a.c OBJECTS b.o)
+@cfg target = x
+@expect a.c b.o
+### v_framework_positional
+@file CMakeLists.txt
+add_framework(x CURRENT_VERSION VERSION A a.c SOURCES b.c)
+@cfg target = x
+@expect b.c
+### v_framework_repeated_sources
+@file CMakeLists.txt
+add_framework(x CURRENT_VERSION SOURCES a.c VERSION A SOURCES b.c)
+@cfg target = x
+@expect a.c b.c
+### v_glob_in_subdir
+@file CMakeLists.txt
+add_subdirectory(sub)
+@file sub/CMakeLists.txt
+file(GLOB s *.c)
+add_library(x SHARED ${s})
+@file top.c
+
+@file sub/b.c
+
+@expect sub/b.c
+### v_host_name_in_source
+@file CMakeLists.txt
+string(TOLOWER "${CMAKE_HOST_SYSTEM_NAME}" os)
+add_library(x SHARED a.c os_${os}.c)
+@nogt the capture resets the host identity to the real build's Linux; a plain configure here says Darwin
+@expect a.c os_linux.c
+### v_if_exists_relative
+@file CMakeLists.txt
+set(s a.c)
+if(EXISTS a.c)
+ list(APPEND s b.c)
+endif()
+add_library(x SHARED ${s})
+@expect a.c
+### v_include_in_subdir
+@file CMakeLists.txt
+add_subdirectory(sub)
+@file more.cmake
+set(more top.c)
+@file sub/CMakeLists.txt
+include(more.cmake)
+add_library(x SHARED ${more})
+@file sub/more.cmake
+set(more ${CMAKE_CURRENT_LIST_DIR}/b.c)
+@expect sub/b.c
+### v_include_optional_missing
+@file CMakeLists.txt
+set(s a.c)
+include(extra OPTIONAL)
+add_library(x SHARED ${s})
+@expect a.c
+### v_lowercase_keyword
+@file CMakeLists.txt
+add_library(x shared a.c)
+@expect shared a.c
+### v_macro_argn_if
+@file CMakeLists.txt
+macro(m)
+ if(${ARGC} GREATER 0)
+  set(s ${s} ${ARGV0})
+ endif()
+endmacro()
+set(s a.c)
+m(b.c)
+add_library(x SHARED ${s})
+@expect a.c b.c
+### v_sub_add_library_relative
+@file CMakeLists.txt
+add_subdirectory(sub)
+@file sub/CMakeLists.txt
+add_library(x SHARED b.c)
+@expect sub/b.c
+### v_sub_target_sources_relative
+@file CMakeLists.txt
+add_library(x SHARED a.c)
+add_subdirectory(sub)
+@file sub/CMakeLists.txt
+target_sources(x PRIVATE b.c)
+@expect a.c sub/b.c
+### v_target_sources_interface
+@file CMakeLists.txt
+add_library(x SHARED a.c)
+target_sources(x INTERFACE b.c)
+@expect a.c
+### v_var_named_like_keyword
+@file CMakeLists.txt
+set(s a.c SHARED b.c)
+add_library(x ${s})
+@expect a.c SHARED b.c

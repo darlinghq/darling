@@ -1,0 +1,192 @@
+### exists_top_directory_var
+@file CMakeLists.txt
+set(s a.c)
+if(EXISTS ${DARLING_TOP_DIRECTORY}/src/shared/b.c)
+ list(APPEND s b.c)
+endif()
+add_library(x SHARED ${s})
+@fail looks below CMAKE_SOURCE_DIR
+### exists_through_variable
+@file CMakeLists.txt
+set(s a.c)
+set(p ${CMAKE_SOURCE_DIR}/src/shared/b.c)
+if(EXISTS ${p})
+ list(APPEND s b.c)
+endif()
+add_library(x SHARED ${s})
+@fail looks below CMAKE_SOURCE_DIR
+### exists_project_source_dir
+@file CMakeLists.txt
+set(s a.c)
+if(EXISTS ${PROJECT_SOURCE_DIR}/shared/b.c)
+ list(APPEND s b.c)
+endif()
+add_library(x SHARED ${s})
+@fail looks below CMAKE_SOURCE_DIR
+### is_directory_top_directory
+@file CMakeLists.txt
+set(s a.c)
+if(IS_DIRECTORY ${DARLING_TOP_DIRECTORY}/src)
+ list(APPEND s b.c)
+endif()
+add_library(x SHARED ${s})
+@fail looks below CMAKE_SOURCE_DIR
+### exists_in_the_library_directory
+@file CMakeLists.txt
+set(s a.c)
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/b.c)
+ list(APPEND s b.c)
+endif()
+add_library(x SHARED ${s})
+@file b.c
+@expect a.c b.c
+### glob_source_dir
+@file CMakeLists.txt
+file(GLOB g ${CMAKE_SOURCE_DIR}/src/shared/*.c)
+add_library(x SHARED a.c ${g})
+@fail globs below CMAKE_SOURCE_DIR
+### glob_top_directory
+@file CMakeLists.txt
+file(GLOB g ${DARLING_TOP_DIRECTORY}/src/shared/*.c)
+add_library(x SHARED a.c ${g})
+@fail globs below CMAKE_SOURCE_DIR
+### glob_recurse_top_directory
+@file CMakeLists.txt
+file(GLOB_RECURSE g ${DARLING_TOP_DIRECTORY}/src/*.c)
+add_library(x SHARED a.c ${g})
+@fail globs below CMAKE_SOURCE_DIR
+### outside_include_condition
+@file CMakeLists.txt
+include(${CMAKE_CURRENT_SOURCE_DIR}/../shared/c.cmake)
+add_library(x SHARED ${s})
+@file ../shared/c.cmake
+set(s a.c)
+if(UNSET_IN_THE_INCLUDE)
+ list(APPEND s b.c)
+endif()
+@fail a condition names a variable nothing sets
+### outside_include_set_condition
+@file CMakeLists.txt
+include(${CMAKE_CURRENT_SOURCE_DIR}/../shared/c.cmake)
+add_library(x SHARED ${s})
+@file ../shared/c.cmake
+set(s a.c)
+set(more ON)
+if(more)
+ list(APPEND s b.c)
+endif()
+@expect a.c b.c
+### outside_include_undefined_variable
+@file CMakeLists.txt
+include(${CMAKE_CURRENT_SOURCE_DIR}/../shared/c.cmake)
+add_library(x SHARED ${s})
+@file ../shared/c.cmake
+set(s a.c ${NOT_SET_ANYWHERE})
+@fail CMake warned about the library's own files
+### target_through_a_variable
+@file CMakeLists.txt
+set(s a.c)
+foreach(t swiftFoundation)
+ if(TARGET ${t})
+  list(APPEND s b.c)
+ endif()
+endforeach()
+add_library(x SHARED ${s})
+@fail tests a target the library has not created
+### target_made_by_the_library
+@file CMakeLists.txt
+set(s a.c)
+add_library(o OBJECT b.c)
+foreach(t o)
+ if(TARGET ${t})
+  list(APPEND s b.c)
+ endif()
+endforeach()
+add_library(x SHARED ${s})
+@expect a.c b.c
+### cmake_project_name_condition
+@file CMakeLists.txt
+set(s a.c)
+if(CMAKE_PROJECT_NAME STREQUAL "darling")
+ list(APPEND s b.c)
+endif()
+add_library(x SHARED ${s})
+@fail tests CMAKE_PROJECT_NAME
+### global_property_not_set_by_the_library
+@file CMakeLists.txt
+get_property(g GLOBAL PROPERTY ROOT_SRCS)
+add_library(x SHARED a.c ${g})
+@fail reads a global property the library did not set
+### object_library_chain
+@file CMakeLists.txt
+add_library(b OBJECT b.c)
+add_library(a OBJECT a.c $<TARGET_OBJECTS:b>)
+add_library(x SHARED c.c $<TARGET_OBJECTS:a>)
+@fail has a generator expression in its sources
+### object_library_one_level
+@file CMakeLists.txt
+add_library(b OBJECT b.c)
+add_library(x SHARED a.c $<TARGET_OBJECTS:b>)
+@nogt the plain configure keeps the generator expression
+@expect a.c b.c
+### circular_objects_one_level
+@file CMakeLists.txt
+add_library(o OBJECT b.c)
+add_circular(x SOURCES a.c OBJECTS $<TARGET_OBJECTS:o>)
+@nogt the plain configure has no add_circular
+@expect b.c a.c
+### custom_command_relative_output
+@file CMakeLists.txt
+add_custom_command(OUTPUT gen.c COMMAND touch gen.c)
+add_library(x SHARED a.c gen.c)
+@fail is generated in the build directory
+### custom_command_output_named_as_a_source_file
+@file CMakeLists.txt
+add_custom_command(OUTPUT gen.c COMMAND touch gen.c)
+add_library(x SHARED a.c gen.c)
+@file gen.c
+@expect a.c gen.c
+### off_names_a_variable_that_is_true
+@file CMakeLists.txt
+set(s a.c)
+if(BUILD_TARGET_64BIT)
+ list(APPEND s b.c)
+endif()
+add_library(x SHARED ${s})
+@cfg off = BUILD_TARGET_64BIT : says it is off
+@fail is defined and true in this configure
+### allow_command_without_reason
+@file CMakeLists.txt
+add_library(x SHARED a.c)
+@cfg allow = execute_process
+@fail allow =
+### allow_command_with_empty_reason
+@file CMakeLists.txt
+add_library(x SHARED a.c)
+@cfg allow = cmake_host_system_information :
+@fail allow =
+### host_is_not_apple
+@file CMakeLists.txt
+set(s a.c)
+if(CMAKE_HOST_APPLE)
+ list(APPEND s b.c)
+endif()
+add_library(x SHARED ${s})
+@fail a condition names a variable nothing sets
+### sdk_generator_is_a_stub
+@file CMakeLists.txt
+generate_sdk_framework(X)
+remove_sdk_framework(X)
+add_library(x SHARED a.c)
+@cfg set = REGENERATE_SDK=1 : the SDK generators must not run, or they would rewrite a tree the capture does not own
+@nogt the plain configure has no SDK generators
+@expect a.c
+### darling_archs_is_arm64_only
+@file CMakeLists.txt
+set(s a.c)
+foreach(a IN LISTS DARLING_ARCHS)
+ list(APPEND s ${a}.s)
+endforeach()
+add_library(x SHARED ${s})
+@nogt the plain configure has no DARLING_ARCHS
+@expect a.c arm64.s
