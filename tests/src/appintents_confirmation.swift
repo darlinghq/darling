@@ -18,13 +18,16 @@ func check(_ ok: Bool, _ what: String) { if !ok { print("FAIL: \(what)"); failur
 let conditions: ConfirmationConditions = [.lowConfidenceSource]
 check(conditions.contains(.lowConfidenceSource) && ConfirmationConditions().isEmpty, "the conditions")
 
+let custom = ConfirmationActionName.custom(acceptLabel: "Erase", acceptAlternatives: ["Wipe"], denyLabel: "Keep",
+                                           denyAlternatives: [], destructive: true)
+
 // On a Mac the system may ask somebody, or refuse in its own way, so what a request does is only checked where the
 // binary runs in Darling, which has /Volumes/SystemRoot.
 if FileManager.default.fileExists(atPath: "/Volumes/SystemRoot") {
 	let sem = DispatchSemaphore(value: 0)
 	Task {
 		do {
-			try await Erase().requestConfirmation(actionName: .send, dialog: "Erase?")
+			try await Erase().requestConfirmation(actionName: custom, dialog: "Erase?")
 			check(false, "a request with a dialog was confirmed by nobody")
 		} catch {
 			check(error as? AppIntentError == AppIntentError.Unrecoverable.unsupportedOnDevice, "the error of a request with a dialog")

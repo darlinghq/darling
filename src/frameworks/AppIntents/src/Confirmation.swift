@@ -21,10 +21,19 @@ import Foundation
 // Confirmation before an intent does something. Darling has no interface that could ask anybody.
 
 /// The action that the confirming button names.
-// The documented custom(acceptLabel:acceptAlternatives:denyLabel:denyAlternatives:destructive:) is not here.
 @available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
 public struct ConfirmationActionName: Sendable {
     let name: String
+    // Kept as given; nothing in Darling shows them.
+    private var labels: (accept: [LocalizedStringResource], deny: [LocalizedStringResource], destructive: Bool)?
+
+    /// An action with the application's own words for confirming and denying.
+    public static func custom(acceptLabel: LocalizedStringResource, acceptAlternatives: [LocalizedStringResource],
+                              denyLabel: LocalizedStringResource, denyAlternatives: [LocalizedStringResource],
+                              destructive: Bool = false) -> ConfirmationActionName {
+        ConfirmationActionName(name: "custom", labels: ([acceptLabel] + acceptAlternatives,
+                                                        [denyLabel] + denyAlternatives, destructive))
+    }
 
     public static var add: ConfirmationActionName { ConfirmationActionName(name: "add") }
     public static var addData: ConfirmationActionName { ConfirmationActionName(name: "addData") }
