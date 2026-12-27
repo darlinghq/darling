@@ -254,15 +254,15 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
 - (CGFloat) _raiseOfGlyphs: (NSRange) range above: (CGFloat *) above below: (CGFloat *) below {
     NSDictionary *attributes = [UIF_EXTRA_NSTypesetter(self)->_attributedString attributesAtIndex: range.location
                                                                                   effectiveRange: NULL];
-    CGFloat raise = [[attributes objectForKey: NSBaselineOffsetAttributeName] doubleValue];
     NSLayoutManager *layoutManager = UIF_EXTRA_NSTypesetter(self)->_layoutManager;
+    NSTypesetter *target = _targetTypesetter != nil ? _targetTypesetter : self;
+    CGFloat raise = [target _raiseForAttributes: attributes inLayoutManager: layoutManager];
     NSTextAttachment *attachment = [attributes objectForKey: NSAttachmentAttributeName];
     if ([UIF_EXTRA_NSTypesetter(self)->_string characterAtIndex: range.location] != NSAttachmentCharacter)
         attachment = nil;
 
     *above = *below = 0;
     if (attachment == nil || [layoutManager _attachmentLinesHaveFontRoom]) {
-        NSTypesetter *target = _targetTypesetter != nil ? _targetTypesetter : self;
         NSFont *font = [target substituteFontForFont: NSFontAttributeInDictionary(attributes)];
         *above = _fontAscender;
         CGFloat height = _fontDefaultLineHeight;
