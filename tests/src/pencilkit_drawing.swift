@@ -3,8 +3,27 @@
 
 // The drawing model of PencilKit, through its Swift value types.
 
-import AppKit
 import PencilKit
+// The Mac Catalyst PencilKit has UIKit's colors and paths. The one of macOS needs an application bundle with an identifier.
+#if PENCILKIT_UIKIT
+import UIKit
+typealias Color = UIColor
+typealias Path = UIBezierPath
+extension UIBezierPath {
+	func line(to point: CGPoint) { addLine(to: point) }
+}
+func components(_ color: UIColor) -> [CGFloat] {
+	var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+	return color.getRed(&red, green: &green, blue: &blue, alpha: &alpha) ? [red, green, blue, alpha] : []
+}
+#else
+import AppKit
+typealias Color = NSColor
+typealias Path = NSBezierPath
+func components(_ color: NSColor) -> [CGFloat] {
+	color.usingColorSpace(.sRGB).map { [$0.redComponent, $0.greenComponent, $0.blueComponent, $0.alphaComponent] } ?? []
+}
+#endif
 
 var failures = 0
 func check(_ condition: Bool, _ what: String) {
@@ -60,7 +79,7 @@ check(walked(nil, .parametricStep(0.8)) == [0, 0.8, 1.6, 2.4, 3], "a walk by ste
 check(walked(nil, .time(0.07)) == [0, 0.7, 1.4, 2.1, 2.8, 3], "a walk by time, with the end of the path")
 check(walked(0.5...2, .parametricStep(0.4)) == [0.5, 0.9, 1.3, 1.7], "a walk in a range, without its end")
 let bent = PKStrokePath(controlPoints: [point(10, 10, 0), point(40, 20, 0.1), point(80, 10, 0.2), point(120, 50, 0.3)], creationDate: Date())
-let masked = PKStroke(ink: ink, path: bent, transform: CGAffineTransform(scaleX: 2, y: 2), mask: NSBezierPath(rect: NSRect(x: 0, y: 0, width: 80, height: 80)))
+let masked = PKStroke(ink: ink, path: bent, transform: CGAffineTransform(scaleX: 2, y: 2), mask: Path(rect: CGRect(x: 0, y: 0, width: 80, height: 80)))
 check(masked.renderBounds == CGRect(x: 0, y: 0, width: 160, height: 160), "a mask gives the bounds")
 check(masked.maskedPathRanges.count == 1 && near(masked.maskedPathRanges[0].lowerBound, 0) && near(masked.maskedPathRanges[0].upperBound, 0.9517, 0.04), "the part inside a mask")
 for (type, box) in [(PKInkingTool.InkType.pen, CGRect(x: 5, y: 5, width: 120, height: 50)), (.marker, CGRect(x: 5, y: 6, width: 120, height: 48)),
@@ -95,25 +114,24 @@ if let read = try? PKDrawing(data: original.dataRepresentation()) { check(read =
 
 
 // A mask and a color survive the data.
-let oval = NSBezierPath(ovalIn: NSRect(x: 10, y: -10, width: 40, height: 20))
-let cut = PKStroke(ink: PKInk(.marker, color: NSColor(srgbRed: 0.1, green: 0.2, blue: 0.3, alpha: 0.4)), path: path, mask: oval)
+let oval = Path(ovalIn: CGRect(x: 10, y: -10, width: 40, height: 20))
+let cut = PKStroke(ink: PKInk(.marker, color: Color(red: 0.1, green: 0.2, blue: 0.3, alpha: 0.4)), path: path, mask: oval)
 if let read = try? PKDrawing(data: PKDrawing(strokes: [cut]).dataRepresentation()).strokes.first {
 	check(read.mask != nil && read.renderBounds == cut.renderBounds, "a mask survives the data")
-	let color = read.ink.color.usingColorSpace(.sRGB)
-	check(color != nil && near(color!.redComponent, 0.1, 0.01) && near(color!.blueComponent, 0.3, 0.01) && near(color!.alphaComponent, 0.4, 0.01), "a color survives the data")
+	check(zip(components(read.ink.color), [0.1, 0.2, 0.3, 0.4]).filter { near($0, $1, 0.01) }.count == 4, "a color survives the data")
 } else { check(false, "a masked stroke cannot be read") }
 
 let vast = PKStroke(ink: ink, path: PKStrokePath(controlPoints: [point(0, 0, 1e300), point(.infinity, 0, .nan)], creationDate: Date()))
 check((try? PKDrawing(data: PKDrawing(strokes: [vast]).dataRepresentation()))?.strokes.count == 1, "a drawing with useless numbers can be read back")
 
 // Masks that the saved form cannot hold as they are.
-func reread(_ mask: NSBezierPath) -> PKStroke? {
+func reread(_ mask: Path) -> PKStroke? {
 	try? PKDrawing(data: PKDrawing(strokes: [PKStroke(ink: ink, path: path, mask: mask)]).dataRepresentation()).strokes.first
 }
-let detailed = NSBezierPath()
+let detailed = Path()
 detailed.move(to: .zero)
-for i in 1...20000 { detailed.line(to: NSPoint(x: i % 100, y: i % 50)) }
-let far = NSBezierPath(rect: NSRect(x: 0, y: 0, width: 1e8, height: 10))
+for i in 1...20000 { detailed.line(to: CGPoint(x: i % 100, y: i % 50)) }
+let far = Path(rect: CGRect(x: 0, y: 0, width: 1e8, height: 10))
 check(reread(detailed)?.renderBounds == CGRect(x: 0, y: 0, width: 99, height: 49), "a drawing with a very detailed mask can be read back")
 check(reread(far) != nil, "a drawing with a very large mask can be read back")
 
