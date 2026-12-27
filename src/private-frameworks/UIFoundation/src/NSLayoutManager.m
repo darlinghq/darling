@@ -102,6 +102,17 @@ typedef struct {
 @implementation UIFLayoutState
 @end
 
+@interface NSLayoutManager (UIFoundationGlyphSequenceDrawing)
+- (NSRange) _rangeWithWholeSequences: (NSRange) range;
+- (CGFloat) _drawPlainGlyphsForSubGlyphRange: (NSRange) range
+                                 forFragment: (NSGlyphFragment *) fragment
+                                     atPoint: (NSPoint) origin
+                             subRangeXOffset: (CGFloat) xOffset
+                                 inContainer: (NSTextContainer *) container
+                              withAttributes: (NSDictionary *) attributes
+                                  usedHeight: (CGFloat) usedHeight;
+@end
+
 // The glyph sequences are kept by paragraph, the last one asked about also outside the dictionary as questions come in runs.
 static const char sequencesKey;
 
