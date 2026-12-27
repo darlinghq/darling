@@ -1,7 +1,8 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
-// The functions behind the async save and delete of CKDatabase in the Swift interface of CloudKit. They fail the way
-// the completion handler forms do, with CKError.notAuthenticated when there is no iCloud account.
+// The functions behind the async save and delete of CKDatabase in the Swift interface of CloudKit, and its async calls
+// for several records. They fail the way the completion handler forms do, with CKError.notAuthenticated when there is no
+// iCloud account.
 
 @_exported import CloudKit // Clang module
 import Foundation
@@ -29,6 +30,97 @@ extension CKDatabase {
             }
         }
     }
+}
+
+@available(macOS 12.0, *)
+extension CKDatabase {
+    public func records(for ids: [CKRecord.ID], desiredKeys: [String]? = nil) async throws
+        -> [CKRecord.ID: Result<CKRecord, Error>] {
+        try await withCheckedThrowingContinuation { continuation in
+            let operation = CKFetchRecordsOperation(recordIDs: ids)
+            operation.__desiredKeys = desiredKeys
+            operation.fetchRecordsCompletionBlock = { records, error in
+                continuation.resume(with: itemResults(ids, error) { records?[$0] })
+            }
+            add(operation)
+        }
+    }
+
+    public func records(matching query: CKQuery, inZoneWith zoneID: CKRecordZone.ID? = nil,
+                        desiredKeys: [String]? = nil,
+                        resultsLimit: Int = CKQueryOperation.maximumResults) async throws
+        -> (matchResults: [(CKRecord.ID, Result<CKRecord, Error>)], queryCursor: CKQueryOperation.Cursor?) {
+        try await withCheckedThrowingContinuation { continuation in
+            let operation = CKQueryOperation(query: query)
+            operation.zoneID = zoneID
+            operation.__desiredKeys = desiredKeys
+            operation.resultsLimit = resultsLimit
+            // The operation calls its blocks one after the other.
+            var matches: [(CKRecord.ID, Result<CKRecord, Error>)] = []
+            operation.recordFetchedBlock = { matches.append(($0.recordID, .success($0))) }
+            operation.queryCompletionBlock = { cursor, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                } else {
+                    continuation.resume(returning: (matchResults: matches, queryCursor: cursor))
+                }
+            }
+            add(operation)
+        }
+    }
+
+    public func modifyRecords(saving recordsToSave: [CKRecord], deleting recordIDsToDelete: [CKRecord.ID],
+                              savePolicy: CKModifyRecordsOperation.RecordSavePolicy = .ifServerRecordUnchanged,
+                              atomically: Bool = true) async throws
+        -> (saveResults: [CKRecord.ID: Result<CKRecord, Error>], deleteResults: [CKRecord.ID: Result<Void, Error>]) {
+        try await withCheckedThrowingContinuation { continuation in
+            let operation = CKModifyRecordsOperation()
+            operation.recordsToSave = recordsToSave
+            operation.recordIDsToDelete = recordIDsToDelete
+            operation.savePolicy = savePolicy
+            operation.isAtomic = atomically
+            operation.modifyRecordsCompletionBlock = { saved, deleted, error in
+                continuation.resume(with: Result {
+                    let saves = try itemResults(recordsToSave.map(\.recordID), error) { id in
+                        saved?.first { $0.recordID == id }
+                    }.get()
+                    let deletes = try itemResults(recordIDsToDelete, error) { id in
+                        deleted?.contains(id) == true ? () : nil
+                    }.get()
+                    return (saveResults: saves, deleteResults: deletes)
+                })
+            }
+            add(operation)
+        }
+    }
+
+    // As in the container's form, the configuration and group are not passed on to the block's own calls.
+    public func configuredWith<R>(configuration: CKOperation.Configuration? = nil, group: CKOperationGroup? = nil,
+                                  body: (CKDatabase) async throws -> R) async rethrows -> R {
+        try await body(self)
+    }
+}
+
+// One result per item. An error of the whole operation is a failure of the call; a partial one is divided over its items.
+private func itemResults<Value>(_ ids: [CKRecord.ID], _ error: Error?, _ value: (CKRecord.ID) -> Value?)
+    -> Result<[CKRecord.ID: Result<Value, Error>], Error> {
+    var partial: [AnyHashable: Error] = [:]
+    if let error {
+        let details = error as NSError
+        guard details.domain == CKErrorDomain, details.code == CKError.Code.partialFailure.rawValue else {
+            return .failure(error)
+        }
+        partial = details.userInfo[CKPartialErrorsByItemIDKey] as? [AnyHashable: Error] ?? [:]
+    }
+    var results: [CKRecord.ID: Result<Value, Error>] = [:]
+    for id in ids {
+        if let value = value(id) {
+            results[id] = .success(value)
+        } else {
+            results[id] = .failure(partial[id] ?? CKError(.internalError))
+        }
+    }
+    return .success(results)
 }
 
 private func result<Value>(_ value: Value?, _ error: Error?) -> Result<Value, Error> {
