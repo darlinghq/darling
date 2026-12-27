@@ -290,8 +290,7 @@ bool Decode(Source& s, uint32_t pc, uint32_t& off, Insn& i)
 			i.dst = w & 7;
 		}
 	}
-	// no access to memory yet
-	else if (!DecodeMove(s, pc, off, w, i) || Loads(i) || Stores(i))
+	else if (!DecodeMove(s, pc, off, w, i))
 		return false;
 	i.next = static_cast<uint16_t>(off);
 	return true;
@@ -310,7 +309,21 @@ constexpr sljit_sw A(unsigned n) { return static_cast<sljit_sw>(offsetof(moira::
 #define REG(off) SLJIT_MEM1(SLJIT_S0), (off)
 #define ST(field) SLJIT_MEM1(SLJIT_S1), STATE(field)
 
+// An address register that the instruction has advanced but not written yet, since an access can still fault
+struct Pending
+{
+	int reg;
+	int32_t delta;
+};
+
+// the step of (An)+ and -(An): A7 stays even
+int32_t Step(const Ea& ea, unsigned size)
+{
+	return static_cast<int32_t>(ea.reg == 7 && size == 1 ? 2 : size);
+}
+
 // S2 is the address of a memory operand, S3 the value of a Move
+
 struct Emitter
 {
 	sljit_compiler* const c;
@@ -318,6 +331,7 @@ struct Emitter
 	const uint32_t mask;
 	const uint8_t* const lowmem;
 	const uint32_t ninsns;
+	const uint32_t nbytes;
 	sljit_label* loop;
 
 	void Move(sljit_s32 op, sljit_s32 dst, sljit_sw dstw, sljit_s32 src, sljit_sw srcw)
@@ -365,19 +379,29 @@ struct Emitter
 			sljit_emit_op2(c, SLJIT_ADD32, reg, 0, reg, 0, SLJIT_IMM, value);
 	}
 
-	// The effective address into S2
-	void Address(const Ea& ea)
+	void AddressRegister(sljit_s32 reg, int n, const Pending& pending)
+	{
+		Move(SLJIT_MOV32, reg, 0, REG(A(n)));
+		if (n == pending.reg)
+			Add(reg, pending.delta);
+	}
+
+	// The effective address into S2, before the 24-bit mask
+	void Address(const Ea& ea, unsigned size, const Pending& pending)
 	{
 		if (ea.reg < 0)
 			Constant(SLJIT_S2, static_cast<uint32_t>(ea.disp));
 		else
 		{
-			Move(SLJIT_MOV32, SLJIT_S2, 0, REG(A(ea.reg)));
-			Add(SLJIT_S2, ea.disp);
+			AddressRegister(SLJIT_S2, ea.reg, pending);
+			Add(SLJIT_S2, ea.mode == Mode::PreDec ? -Step(ea, size) : ea.disp);
 		}
 		if (ea.index < 0)
 			return;
-		Move(SLJIT_MOV32, SLJIT_R1, 0, REG(ea.index < 8 ? D(ea.index) : A(ea.index - 8)));
+		if (ea.index < 8)
+			Move(SLJIT_MOV32, SLJIT_R1, 0, REG(D(ea.index)));
+		else
+			AddressRegister(SLJIT_R1, ea.index - 8, pending);
 		if (!ea.wide)
 			Move(SLJIT_MOV32_S16, SLJIT_R1, 0, SLJIT_R1, 0);
 		if (ea.scale)
@@ -385,25 +409,119 @@ struct Emitter
 		sljit_emit_op2(c, SLJIT_ADD32, SLJIT_S2, 0, SLJIT_S2, 0, SLJIT_R1, 0);
 	}
 
-	// What a jump that can fault leaves for the replay
+	// Loads S3 from, or stores it to, the address in S2. The addresses above low memory that the access does not wrap
+	// around the address space from are the host's; the engine does the rest. A store leaves the host address in S2.
+	void Access(unsigned size, bool store)
+	{
+		if (mask != UINT32_MAX)
+			sljit_emit_op2(c, SLJIT_AND32, SLJIT_S2, 0, SLJIT_S2, 0, SLJIT_IMM, static_cast<sljit_s32>(mask));
+		Move(SLJIT_MOV_U32, SLJIT_S2, 0, SLJIT_S2, 0);
+		sljit_emit_op2(c, SLJIT_SUB32, SLJIT_R0, 0, SLJIT_S2, 0, SLJIT_IMM, M68K_LOWMEM_SIZE);
+		sljit_jump* const slow = sljit_emit_cmp(c, SLJIT_GREATER | SLJIT_32, SLJIT_R0, 0, SLJIT_IMM,
+			static_cast<sljit_s32>(mask - (size - 1) - M68K_LOWMEM_SIZE));
+		const sljit_s32 mov = size == 1 ? SLJIT_MOV_U8 : size == 2 ? SLJIT_MOV_U16 : SLJIT_MOV32;
+		const sljit_s32 swap = size == 2 ? SLJIT_REV_U16 : SLJIT_REV32;
+		if (store)
+		{
+			if (size > 1)
+				Move(swap, SLJIT_R0, 0, SLJIT_S3, 0);
+			Move(mov, SLJIT_MEM1(SLJIT_S2), 0, size > 1 ? SLJIT_R0 : SLJIT_S3, 0);
+		}
+		else
+		{
+			Move(mov, SLJIT_S3, 0, SLJIT_MEM1(SLJIT_S2), 0);
+			if (size > 1)
+				Move(swap, SLJIT_S3, 0, SLJIT_S3, 0);
+		}
+		sljit_jump* const done = sljit_emit_jump(c, SLJIT_JUMP);
+		sljit_set_label(slow, sljit_emit_label(c));
+		Move(SLJIT_MOV_P, SLJIT_R0, 0, ST(engine));
+		Move(SLJIT_MOV32, SLJIT_R1, 0, SLJIT_S2, 0);
+		if (store)
+		{
+			Move(SLJIT_MOV32, SLJIT_R2, 0, SLJIT_S3, 0);
+			Constant(SLJIT_R3, size);
+			sljit_emit_icall(c, SLJIT_CALL, SLJIT_ARGS4V(P, 32, 32, 32), SLJIT_IMM, SLJIT_FUNC_ADDR(WriteGuest));
+			// low memory is also at its host address, where code can run
+			sljit_jump* const inside = sljit_emit_cmp(c, SLJIT_LESS_EQUAL | SLJIT_32, SLJIT_S2, 0, SLJIT_IMM,
+				M68K_LOWMEM_SIZE - size);
+			// across the end of low memory or of the address space, to two ranges: CheckStore is told of a hit
+			Constant(SLJIT_S2, start & mask);
+			sljit_jump* const across = sljit_emit_jump(c, SLJIT_JUMP);
+			sljit_set_label(inside, sljit_emit_label(c));
+			Add(SLJIT_S2, static_cast<int32_t>(reinterpret_cast<uintptr_t>(lowmem)));
+			sljit_set_label(across, sljit_emit_label(c));
+		}
+		else
+		{
+			Constant(SLJIT_R2, size);
+			sljit_emit_icall(c, SLJIT_CALL, SLJIT_ARGS3(32, P, 32, 32), SLJIT_IMM, SLJIT_FUNC_ADDR(ReadGuest));
+			Move(SLJIT_MOV32, SLJIT_S3, 0, SLJIT_R0, 0);
+		}
+		sljit_set_label(done, sljit_emit_label(c));
+	}
+
+	void Commit(const Pending& pending)
+	{
+		if (pending.reg >= 0)
+			sljit_emit_op2(c, SLJIT_ADD32, REG(A(pending.reg)), REG(A(pending.reg)), SLJIT_IMM, pending.delta);
+	}
+
+	static Pending Advance(const Ea& ea, unsigned size)
+	{
+		if (ea.mode == Mode::PostInc)
+			return { ea.reg, Step(ea, size) };
+		if (ea.mode == Mode::PreDec)
+			return { ea.reg, -Step(ea, size) };
+		return { -1, 0 };
+	}
+
+	// What the instructions that can fault leave for the replay
 	void Mark(const Insn& i, uint32_t index)
 	{
 		Move(SLJIT_MOV32, ST(pc), SLJIT_IMM, static_cast<sljit_sw>(start + i.off));
 		Move(SLJIT_MOV32, ST(done), SLJIT_IMM, index);
 	}
 
-	void MoveOperand(const Insn& i)
+	// Leaves the block after a store that has hit its source, whose instructions are then not those compiled
+	void CheckStore(const Insn& i, uint32_t index)
 	{
+		const uint32_t size = i.size;
+		sljit_emit_op2(c, SLJIT_SUB32, SLJIT_R0, 0, SLJIT_S2, 0, SLJIT_IMM,
+			static_cast<sljit_s32>((start & mask) - (size - 1)));
+		sljit_jump* const missed = sljit_emit_cmp(c, SLJIT_GREATER_EQUAL | SLJIT_32, SLJIT_R0, 0, SLJIT_IMM,
+			static_cast<sljit_s32>(nbytes + size - 1));
+		Spend(index + 1);
+		Leave(start + i.next);
+		sljit_set_label(missed, sljit_emit_label(c));
+	}
+
+	// Nothing of the guest changes until the last access is done
+	void MoveOperand(const Insn& i, uint32_t index)
+	{
+		if (Loads(i) || Stores(i))
+			Mark(i, index);
+		Pending source { -1, 0 };
 		switch (i.from.mode)
 		{
 			case Mode::Dn: Move(SLJIT_MOV32, SLJIT_S3, 0, REG(D(i.from.reg))); break;
 			case Mode::An: Move(SLJIT_MOV32, SLJIT_S3, 0, REG(A(i.from.reg))); break;
 			case Mode::Imm: Constant(SLJIT_S3, static_cast<uint32_t>(i.from.disp)); break;
-			// LEA
 			default:
-				Address(i.from);
-				Move(SLJIT_MOV32, SLJIT_S3, 0, SLJIT_S2, 0);
+				Address(i.from, i.size, source);
+				if (i.address)
+					Move(SLJIT_MOV32, SLJIT_S3, 0, SLJIT_S2, 0);
+				else
+					Access(i.size, false);
+				source = Advance(i.from, i.size);
 		}
+		if (Stores(i))
+		{
+			Address(i.to, i.size, source);
+			Access(i.size, true);
+		}
+		Commit(source);
+		Commit(Advance(i.to, i.size));
 		const sljit_s32 mov = i.size == 1 ? SLJIT_MOV_U8 : i.size == 2 ? SLJIT_MOV_U16 : SLJIT_MOV32;
 		if (i.to.mode == Mode::Dn)
 			Move(mov, REG(D(i.to.reg)), SLJIT_S3, 0);
@@ -414,6 +532,8 @@ struct Emitter
 			Move(SLJIT_MOV32, REG(A(i.to.reg)), SLJIT_S3, 0);
 		}
 		Flags(i);
+		if (Stores(i))
+			CheckStore(i, index);
 	}
 
 	// N and Z of the moved value, V and C clear
@@ -570,28 +690,31 @@ size_t Translate(Block& b, uint32_t mask, const uint8_t* lowmem, void* pool, voi
 	if (!n)
 		return 0;
 
-	// a flag that is written again before anything reads it need not be written; a branch is an exit, which reads all
+	// A flag that is written again before anything reads it need not be written. What reads all of them: a branch and
+	// a store, which can leave the block, and a fault, which reports the SR from before the instruction.
 	uint8_t live = kAll;
 	for (uint32_t k = n; k-- > 0;)
 	{
-		if (IsBranch(insns[k]))
+		if (IsBranch(insns[k]) || Stores(insns[k]))
 			live = kAll;
 		const uint8_t writes = insns[k].flags;
 		insns[k].flags &= live;
 		live &= static_cast<uint8_t>(~writes);
+		if (Loads(insns[k]) || Stores(insns[k]))
+			live = kAll;
 	}
 
 	sljit_compiler* const c = sljit_create_compiler(pool);
 	if (!c)
 		return 0;
 	sljit_emit_enter(c, 0, SLJIT_ARGS2V(P, P), 4, 4, 0);
-	Emitter e { c, b.pc, mask, lowmem, n, sljit_emit_label(c) };
+	Emitter e { c, b.pc, mask, lowmem, n, b.nbytes, sljit_emit_label(c) };
 	for (uint32_t k = 0; k < n; k++)
 	{
 		const Insn& i = insns[k];
 		switch (i.kind)
 		{
-			case Kind::Move: e.MoveOperand(i); break;
+			case Kind::Move: e.MoveOperand(i, k); break;
 			case Kind::Alu: e.Alu(i); break;
 			case Kind::Bcc: e.Bcc(i, k); break;
 			case Kind::Dbcc: e.Dbcc(i, k); break;

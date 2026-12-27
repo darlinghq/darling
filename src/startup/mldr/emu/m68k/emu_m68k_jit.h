@@ -36,7 +36,7 @@ bool m68k_guarded_copy(void* dst, const void* src, size_t n);
 namespace m68k_jit
 {
 constexpr uint32_t kMaxInsns = 64;
-// the longest instruction of the compiled set has 4 bytes; the interpreter has fetched 4 bytes past each
+// a block also ends where its source is full; the interpreter has fetched 4 bytes past each instruction
 constexpr uint32_t kMaxSource = 4 * kMaxInsns + 4;
 
 // What compiled code shares with the engine
@@ -50,7 +50,13 @@ struct State
 	uint32_t pc;
 	uint32_t done;
 	bool active;
+	// the context, for ReadGuest and WriteGuest
+	void* engine;
 };
+
+// emu_m68k.cpp: a memory operand of 1, 2 or 4 bytes that compiled code does not access itself, as the interpreter does
+uint32_t ReadGuest(void* engine, uint32_t a, uint32_t size);
+void WriteGuest(void* engine, uint32_t a, uint32_t v, uint32_t size);
 
 using Code = void (*)(moira::Registers*, State*);
 
@@ -76,7 +82,7 @@ class M68kJit
 {
 public:
 	// The JIT as DARLING_M68K_JIT asks for it; null when that is off, or no executable memory is to be had
-	static std::unique_ptr<M68kJit> Create(moira::Registers* reg, const uint8_t* lowmem);
+	static std::unique_ptr<M68kJit> Create(void* engine, moira::Registers* reg, const uint8_t* lowmem);
 	~M68kJit();
 
 	// Runs the block at pc, where `opcode` is and `second` follows it, if there is one and `left` covers it; `next` is
@@ -89,7 +95,7 @@ public:
 	void Stats(uint64_t& blocks, uint64_t& instructions) const { blocks = m_compiled; instructions = m_instructions; }
 
 private:
-	M68kJit(moira::Registers* reg, const uint8_t* lowmem, uint32_t threshold);
+	M68kJit(void* engine, moira::Registers* reg, const uint8_t* lowmem, uint32_t threshold);
 	void Compile(m68k_jit::Block& b, uint32_t mask);
 
 	moira::Registers* const m_reg;
@@ -109,7 +115,7 @@ private:
 class M68kJit
 {
 public:
-	static std::unique_ptr<M68kJit> Create(moira::Registers*, const uint8_t*) { return nullptr; }
+	static std::unique_ptr<M68kJit> Create(void*, moira::Registers*, const uint8_t*) { return nullptr; }
 	bool Run(uint32_t, uint16_t, uint16_t, uint32_t, uint64_t&, uint32_t&) { return false; }
 	void Flush() {}
 	bool Faulted(uint64_t&, uint32_t&) { return false; }

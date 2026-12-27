@@ -235,7 +235,7 @@ struct m68k_ctx final : moira::Moira
 	void CreateJit()
 	{
 		if (!m_trace)
-			m_jit = M68kJit::Create(&reg, m_lowmem);
+			m_jit = M68kJit::Create(this, &reg, m_lowmem);
 	}
 	const M68kJit* Jit() const { return m_jit.get(); }
 	uint32_t FaultAddress() const { return m_fault_address; }
@@ -540,6 +540,30 @@ private:
 	uint64_t m_left = 0;
 	std::unique_ptr<M68kJit> m_jit;
 };
+
+uint32_t m68k_jit::ReadGuest(void* engine, uint32_t a, uint32_t size)
+{
+	const auto* ctx = static_cast<const m68k_ctx*>(engine);
+	if (size == 1)
+		return ctx->Read<uint8_t>(a);
+	if (size == 2)
+		return ctx->Read<uint16_t>(a);
+	return ctx->Read<uint32_t>(a);
+}
+
+// The interpreter makes two words of a long word that is not aligned: a fault leaves the same bytes written
+void m68k_jit::WriteGuest(void* engine, uint32_t a, uint32_t v, uint32_t size)
+{
+	const auto* ctx = static_cast<const m68k_ctx*>(engine);
+	if (size == 1)
+		return ctx->Write<uint8_t>(a, static_cast<uint8_t>(v));
+	if (size == 2)
+		return ctx->Write<uint16_t>(a, static_cast<uint16_t>(v));
+	if (!(a & 3))
+		return ctx->Write<uint32_t>(a, v);
+	ctx->Write<uint16_t>(a, static_cast<uint16_t>(v >> 16));
+	ctx->Write<uint16_t>(a + 2, static_cast<uint16_t>(v));
+}
 
 void m68k_ctx::Load(const uint8_t* r)
 {

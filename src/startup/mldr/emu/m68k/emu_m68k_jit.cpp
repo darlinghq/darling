@@ -60,7 +60,7 @@ extern "C" void* m68k_jit_malloc(size_t size, void* pool)
 	return static_cast<uint8_t*>(pool) + at;
 }
 
-std::unique_ptr<M68kJit> M68kJit::Create(moira::Registers* reg, const uint8_t* lowmem)
+std::unique_ptr<M68kJit> M68kJit::Create(void* engine, moira::Registers* reg, const uint8_t* lowmem)
 {
 	const char* env = std::getenv("DARLING_M68K_JIT");
 	if (!env || !std::strcmp(env, "0"))
@@ -71,7 +71,7 @@ std::unique_ptr<M68kJit> M68kJit::Create(moira::Registers* reg, const uint8_t* l
 		std::fprintf(stderr, "libdarling-m68k: DARLING_M68K_JIT=%s is not 0, 1 or eager: the JIT is off\n", env);
 		return nullptr;
 	}
-	std::unique_ptr<M68kJit> jit(new M68kJit(reg, lowmem, eager ? 1 : kVisits));
+	std::unique_ptr<M68kJit> jit(new M68kJit(engine, reg, lowmem, eager ? 1 : kVisits));
 	if (mprotect(jit->m_arena, kArena, PROT_READ | PROT_WRITE | PROT_EXEC) != 0)
 	{
 		std::fprintf(stderr, "libdarling-m68k: no executable memory (%s): the JIT is off\n", std::strerror(errno));
@@ -80,10 +80,11 @@ std::unique_ptr<M68kJit> M68kJit::Create(moira::Registers* reg, const uint8_t* l
 	return jit;
 }
 
-M68kJit::M68kJit(moira::Registers* reg, const uint8_t* lowmem, uint32_t threshold)
+M68kJit::M68kJit(void* engine, moira::Registers* reg, const uint8_t* lowmem, uint32_t threshold)
 	: m_reg(reg), m_lowmem(lowmem), m_threshold(threshold), m_blocks(new m68k_jit::Block[kBlocks]()),
 	  m_pool(new uint8_t[kPool]), m_arena(static_cast<uint8_t*>(::operator new(kArena, kArenaAlign)))
 {
+	m_state.engine = engine;
 }
 
 M68kJit::~M68kJit()
