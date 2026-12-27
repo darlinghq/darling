@@ -18,8 +18,20 @@ Minimal LP64 Darling forwarding-stub implementation (`version A`, `compatibility
 Zero ivars, properties, protocols, or methods beyond forwarding are fabricated.
 The guest probe saw some of the classes conform to `NSCopying`, `NSCoding` or `NSSecureCoding`; in this stub they do not.
 Internal layout, properties, protocols, methods of all 74 classes, and the meaning of the 3 other symbols remain unknown. The functions return `NULL`, so a caller that expects a structure or a floating-point result gets an undefined value.
-The Swift names and Swift classes of the `.tbd` are not provided. The App Store imports 10 of those Swift names, for its review window, so it cannot bind all its symbols to this stub. No other app that was checked imports one.
+The Swift names and Swift classes of the `.tbd` are not provided, except the ones that the App Store imports for its review window (next section). No other app that was checked imports one.
 `AMSUIAlertDialogTask`, `AMSUIAuthenticateTask`, `AMSUIEngagementTask`, `AMSUIMessageRequest` and `AMSUIPurchaseTask` are provided because apps import them. The runtime in the guest did not have them, so their superclass, `NSObject`, is a GUESS.
 `AMSUIOnboardingFeature` and `AMSUIOnboardingViewController` are not in the `.tbd`; their names are from the imports of Podcasts, and their superclasses, `NSObject` and `NSViewController`, are a GUESS.
 Not provided: `AMSUIMessageGroup`, whose superclass `IAMMessageGroup` Darling does not have, and 12 more classes that the runtime in the guest did not have. None of the apps that were checked imports one.
 The subclasses of AppKit classes inherit the working methods of those classes; calls to these are not logged.
+
+## The review window of the App Store
+
+`swift/Review.swift` is built when Darling is built with Swift. Darling has no service that takes a review, so `ReviewCoordinator.presentReviewComposer` returns `ReviewResult.failure` with `CocoaError.featureUnsupported`, and no window is shown. It adds its Swift names to the 154 names above, and links the Swift libraries `libswiftCore`, `libswift_Concurrency` and `libswiftFoundation`.
+
+| Fact | Source |
+|---|---|
+| The 10 names with their argument and result types: the initializers of `ReviewContext`, `ReviewCoordinator` and `ReviewLockupDetails`, `presentReviewComposer`, and the types | The App Store's imports, demangled |
+| The classes `ReviewData` and `ReviewLockupStyle`, the properties, the cases of `ReviewResult` and their order | Names in the SDK's `AppleMediaServicesUI.tbd`; the order of the cases is a GUESS |
+| `AMSMediaTaskType` is a C structure or option set of 8 bytes | The kind is in the App Store's import; the size is from a guest probe that called the exported `ReviewContext` initializer with both layouts and read back the strings it had passed |
+| `ReviewContext` and the other data classes derive from `NSObject` | GUESS from the `supportsSecureCoding` and `init(coder:)` names in the `.tbd`; the stub does not implement coding |
+| Returning `.failure` instead of throwing | GUESS |
