@@ -189,6 +189,93 @@ EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyBIMILocation = @"bimi-locati
 EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyCC = @"cc";
 EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyContentDescription = @"content-description";
 EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyContentDisposition = @"content-disposition";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyContentID = @"content-id";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyContentLanguage = @"content-language";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyContentLocation = @"content-location";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyContentTransferEncoding = @"content-transfer-encoding";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyContentType = @"content-type";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyDKIMSignature = @"dkim-signature";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyDate = @"date";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyFrom = @"from";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyHMEAddress = @"x-icloud-hme";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyHMEDraft = @"x-apple-hme-draft";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyHMEReplyAddress = @"x-apple-hme-reply-address";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyImageArchiveURL = @"image-archive-url";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyInReplyTo = @"in-reply-to";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyListID = @"list-id";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyListUnsubscribe = @"list-unsubscribe";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyListUnsubscribePost = @"list-unsubscribe-post";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyMIMEVersion = @"mime-version";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyMessageID = @"message-id";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyReceived = @"received";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyReferences = @"references";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyRemoteAttachmentURL = @"remote-attachment-url";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyReplyTo = @"reply-to";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyResentCC = @"resent-cc";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyResentDate = @"resent-date";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyResentFrom = @"resent-from";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyResentMessageID = @"resent-message-id";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyResentTo = @"resent-to";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeySubject = @"subject";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyTo = @"to";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyUserAgent = @"user-agent";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyXAppleUUID = @"x-apple-uuid";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyXAppleUnsubscribe = @"x-apple-unsubscribe";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyXBIMIIndicatorHash = @"x-bimi-indicator-hash";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyXMailer = @"x-mailer";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyXNotifyThread = @"x-apple-notify-thread";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyXPriority = @"x-priority";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyXSMIMEEncrypt = @"x-apple-message-smime-encrypt";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyXSMIMEOriginalMessageEncrypted = @"x-apple-message-smime-original-message-encrypted";
+EMAILCORE_EXPORT NSString * const ECMessageHeaderKeyXUniversallyUniqueIdentifier = @"x-universally-unique-identifier";
+EMAILCORE_EXPORT NSString * const ECMessagePropertyNumberOfAttachments = @"ECMessagePropertyNumberOfAttachments";
+EMAILCORE_EXPORT NSString * const ECMessagePropertySubject = @"ECMessagePropertySubject";
+EMAILCORE_EXPORT NSString * const ECMessagePropertySummary = @"ECMessagePropertySummary";
+EMAILCORE_EXPORT NSString * const ECSASLMechanismAppleToken = @"ATOKEN";
+EMAILCORE_EXPORT NSString * const ECSASLMechanismAppleToken2 = @"ATOKEN2";
+EMAILCORE_EXPORT NSString * const ECSASLMechanismCramMD5 = @"CRAM-MD5";
+EMAILCORE_EXPORT NSString * const ECSASLMechanismDigestMD5 = @"DIGEST-MD5";
+EMAILCORE_EXPORT NSString * const ECSASLMechanismExternal = @"EXTERNAL";
+EMAILCORE_EXPORT NSString * const ECSASLMechanismGSSAPI = @"GSSAPI";
+EMAILCORE_EXPORT NSString * const ECSASLMechanismLogin = @"LOGIN";
+EMAILCORE_EXPORT NSString * const ECSASLMechanismNTLM = @"NTLM";
+EMAILCORE_EXPORT NSString * const ECSASLMechanismOAuth2 = @"XOAUTH2";
+EMAILCORE_EXPORT NSString * const ECSASLMechanismPlain = @"PLAIN";
+EMAILCORE_EXPORT NSString * const ECSASLMechanismPlainClientToken = @"PLAIN-CLIENTTOKEN";
+EMAILCORE_EXPORT NSString * const ECTagValueListErrorDomain = @"ECTagValueListErrorDomain";
+EMAILCORE_EXPORT NSString * const ECWhiteMailboxNameGmail = @"[Gmail]";
+EMAILCORE_EXPORT NSString * const ECWhiteMailboxNameGoogleMail = @"[GoogleMail]";
+EMAILCORE_EXPORT NSString * const ECWhiteMailboxNameGoogleSpaceMail = @"[Google Mail]";
+
+/* GUESS: functions. Rung 4 shows only that they are on executable pages; signatures and results are unknown. */
+#define EMAILCORE_STUB_FN(fn) EMAILCORE_EXPORT void *fn(void) { return NULL; }
+EMAILCORE_STUB_FN(ECAllowNetworkActivityButLog)
+EMAILCORE_STUB_FN(ECAssertNetworkActivityAllowed)
+EMAILCORE_STUB_FN(ECBeginDisallowingNetworkActivity)
+EMAILCORE_STUB_FN(ECBytesInEncodingCanBeConcatenated)
+EMAILCORE_STUB_FN(ECConvertCharacterSetNameToEncoding)
+EMAILCORE_STUB_FN(ECConvertEncodingToCharacterSetName)
+EMAILCORE_STUB_FN(ECDefaultNumberOfDaysToKeepJunk)
+EMAILCORE_STUB_FN(ECDefaultNumberOfDaysToKeepTrash)
+EMAILCORE_STUB_FN(ECEncodingIsASCIISuperset)
+EMAILCORE_STUB_FN(ECEndDisallowingNetworkActivity)
+EMAILCORE_STUB_FN(ECFindHTMLEntity)
+EMAILCORE_STUB_FN(ECGetNextHeaderFromData)
+EMAILCORE_STUB_FN(ECGetNextHeaderFromDataInRange)
+EMAILCORE_STUB_FN(ECNSStringFromMailboxMailboxType)
+EMAILCORE_STUB_FN(ECNetworkAllowedLog)
+EMAILCORE_STUB_FN(ECPrettyDescriptionFromMailboxType)
+EMAILCORE_STUB_FN(ECSMIMELog)
+EMAILCORE_STUB_FN(_ECBeginAllowingMainThreadNetworking)
+EMAILCORE_STUB_FN(_ECEndAllowingMainThreadNetworking)
+EMAILCORE_STUB_FN(_ECIsNetworkActivityAllowed)
+EMAILCORE_STUB_FN(_ef_log_ECCMSEncoder)
+EMAILCORE_STUB_FN(_ef_log_ECDKIMCryptoUtil)
+EMAILCORE_STUB_FN(_ef_log_ECDKIMVerifier)
+EMAILCORE_STUB_FN(_ef_log_ECHeaderAuthenticationResults)
+EMAILCORE_STUB_FN(_ef_log_ECMessageBodyParser)
+EMAILCORE_STUB_FN(_ef_log_ECTagValueList)
+#undef EMAILCORE_STUB_FN
 
 static inline void EmailCoreForwardInvocation(id receiver, NSInvocation *invocation)
 {

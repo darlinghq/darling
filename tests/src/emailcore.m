@@ -34,12 +34,15 @@ static const char *const kTail = "/EmailCore.framework/Versions/A/EmailCore";
 static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 / 1.0.0 */
 
 static const char *const kExpectedSyms[] = {
-	"_ECAccountCacheKeyEnabled", "_ECAccountCacheKeyParentAccount", "_ECAuthSchemeAPOP", "_ECAuthSchemeAppleToken", "_ECAuthSchemeAppleToken2",
-	"_ECAuthSchemeClearText", "_ECAuthSchemeCramMD5", "_ECAuthSchemeDigestMD5", "_ECAuthSchemeExternal", "_ECAuthSchemeGSSAPI", "_ECAuthSchemeKPop",
-	"_ECAuthSchemeKerberos4", "_ECAuthSchemeNTLM", "_ECAuthSchemeNoAuthentication", "_ECAuthSchemeOAuth2", "_ECAuthenticationErrorDomain",
-	"_ECAuthenticationSchemeAPOP", "_ECAuthenticationSchemeCramMD5", "_ECAuthenticationSchemeDigestMD5", "_ECAuthenticationSchemeGSSAPI",
-	"_ECAuthenticationSchemeKerberos4", "_ECAuthenticationSchemeNTLM", "_ECCMSErrorDomain", "_ECCMSRecipientErrorsKey",
-	"_ECDKIMMessageHeaderParseErrorDomain", "_ECDKIMVerifierErrorDomain", "_ECEmailAddressAttributedStringKey", "_ECGmailLabelDrafts",
+	"_ECAccountCacheKeyEnabled", "_ECAccountCacheKeyParentAccount", "_ECAllowNetworkActivityButLog", "_ECAssertNetworkActivityAllowed",
+	"_ECAuthSchemeAPOP", "_ECAuthSchemeAppleToken", "_ECAuthSchemeAppleToken2", "_ECAuthSchemeClearText", "_ECAuthSchemeCramMD5", "_ECAuthSchemeDigestMD5",
+	"_ECAuthSchemeExternal", "_ECAuthSchemeGSSAPI", "_ECAuthSchemeKPop", "_ECAuthSchemeKerberos4", "_ECAuthSchemeNTLM", "_ECAuthSchemeNoAuthentication",
+	"_ECAuthSchemeOAuth2", "_ECAuthenticationErrorDomain", "_ECAuthenticationSchemeAPOP", "_ECAuthenticationSchemeCramMD5",
+	"_ECAuthenticationSchemeDigestMD5", "_ECAuthenticationSchemeGSSAPI", "_ECAuthenticationSchemeKerberos4", "_ECAuthenticationSchemeNTLM",
+	"_ECBeginDisallowingNetworkActivity", "_ECBytesInEncodingCanBeConcatenated", "_ECCMSErrorDomain", "_ECCMSRecipientErrorsKey",
+	"_ECConvertCharacterSetNameToEncoding", "_ECConvertEncodingToCharacterSetName", "_ECDKIMMessageHeaderParseErrorDomain", "_ECDKIMVerifierErrorDomain",
+	"_ECDefaultNumberOfDaysToKeepJunk", "_ECDefaultNumberOfDaysToKeepTrash", "_ECEmailAddressAttributedStringKey", "_ECEncodingIsASCIISuperset",
+	"_ECEndDisallowingNetworkActivity", "_ECFindHTMLEntity", "_ECGetNextHeaderFromData", "_ECGetNextHeaderFromDataInRange", "_ECGmailLabelDrafts",
 	"_ECGmailLabelImportant", "_ECGmailLabelInbox", "_ECGmailLabelSent", "_ECGmailLabelSpam", "_ECGmailLabelStarred", "_ECGmailLabelTrash",
 	"_ECHeaderAuthenticationResultPropertyTypeBody", "_ECHeaderAuthenticationResultPropertyTypeHeader", "_ECHeaderAuthenticationResultPropertyTypePolicy",
 	"_ECHeaderAuthenticationResultPropertyTypeSMTP", "_ECLocalActionReplayErrorDomain", "_ECMIMEDispositionAttachment", "_ECMIMEDispositionInline",
@@ -79,7 +82,22 @@ static const char *const kExpectedSyms[] = {
 	"_ECMailDataclassPropertyShouldUseGmailLabelStores", "_ECMailDataclassPropertyToDosMailboxName", "_ECMailDataclassPropertyTrashMailboxName",
 	"_ECMessageBodyHTMLParserErrorDomain", "_ECMessageHeaderKeyAttachments", "_ECMessageHeaderKeyAuthenticationResults",
 	"_ECMessageHeaderKeyAutoSubmitted", "_ECMessageHeaderKeyBCC", "_ECMessageHeaderKeyBIMIIndicator", "_ECMessageHeaderKeyBIMILocation",
-	"_ECMessageHeaderKeyCC", "_ECMessageHeaderKeyContentDescription", "_ECMessageHeaderKeyContentDisposition", "_OBJC_CLASS_$_ECAPOPAuthScheme",
+	"_ECMessageHeaderKeyCC", "_ECMessageHeaderKeyContentDescription", "_ECMessageHeaderKeyContentDisposition", "_ECMessageHeaderKeyContentID",
+	"_ECMessageHeaderKeyContentLanguage", "_ECMessageHeaderKeyContentLocation", "_ECMessageHeaderKeyContentTransferEncoding",
+	"_ECMessageHeaderKeyContentType", "_ECMessageHeaderKeyDKIMSignature", "_ECMessageHeaderKeyDate", "_ECMessageHeaderKeyFrom",
+	"_ECMessageHeaderKeyHMEAddress", "_ECMessageHeaderKeyHMEDraft", "_ECMessageHeaderKeyHMEReplyAddress", "_ECMessageHeaderKeyImageArchiveURL",
+	"_ECMessageHeaderKeyInReplyTo", "_ECMessageHeaderKeyListID", "_ECMessageHeaderKeyListUnsubscribe", "_ECMessageHeaderKeyListUnsubscribePost",
+	"_ECMessageHeaderKeyMIMEVersion", "_ECMessageHeaderKeyMessageID", "_ECMessageHeaderKeyReceived", "_ECMessageHeaderKeyReferences",
+	"_ECMessageHeaderKeyRemoteAttachmentURL", "_ECMessageHeaderKeyReplyTo", "_ECMessageHeaderKeyResentCC", "_ECMessageHeaderKeyResentDate",
+	"_ECMessageHeaderKeyResentFrom", "_ECMessageHeaderKeyResentMessageID", "_ECMessageHeaderKeyResentTo", "_ECMessageHeaderKeySubject",
+	"_ECMessageHeaderKeyTo", "_ECMessageHeaderKeyUserAgent", "_ECMessageHeaderKeyXAppleUUID", "_ECMessageHeaderKeyXAppleUnsubscribe",
+	"_ECMessageHeaderKeyXBIMIIndicatorHash", "_ECMessageHeaderKeyXMailer", "_ECMessageHeaderKeyXNotifyThread", "_ECMessageHeaderKeyXPriority",
+	"_ECMessageHeaderKeyXSMIMEEncrypt", "_ECMessageHeaderKeyXSMIMEOriginalMessageEncrypted", "_ECMessageHeaderKeyXUniversallyUniqueIdentifier",
+	"_ECMessagePropertyNumberOfAttachments", "_ECMessagePropertySubject", "_ECMessagePropertySummary", "_ECNSStringFromMailboxMailboxType",
+	"_ECNetworkAllowedLog", "_ECPrettyDescriptionFromMailboxType", "_ECSASLMechanismAppleToken", "_ECSASLMechanismAppleToken2", "_ECSASLMechanismCramMD5",
+	"_ECSASLMechanismDigestMD5", "_ECSASLMechanismExternal", "_ECSASLMechanismGSSAPI", "_ECSASLMechanismLogin", "_ECSASLMechanismNTLM",
+	"_ECSASLMechanismOAuth2", "_ECSASLMechanismPlain", "_ECSASLMechanismPlainClientToken", "_ECSMIMELog", "_ECTagValueListErrorDomain",
+	"_ECWhiteMailboxNameGmail", "_ECWhiteMailboxNameGoogleMail", "_ECWhiteMailboxNameGoogleSpaceMail", "_OBJC_CLASS_$_ECAPOPAuthScheme",
 	"_OBJC_CLASS_$_ECAccount", "_OBJC_CLASS_$_ECAccountFactory", "_OBJC_CLASS_$_ECAccountsObserver", "_OBJC_CLASS_$_ECAngleBracketIDHash",
 	"_OBJC_CLASS_$_ECAppleToken2AuthScheme", "_OBJC_CLASS_$_ECAppleTokenAuthScheme", "_OBJC_CLASS_$_ECAuthScheme", "_OBJC_CLASS_$_ECAuthenticationScheme",
 	"_OBJC_CLASS_$_ECBIMIInfo", "_OBJC_CLASS_$_ECCMSDecoder", "_OBJC_CLASS_$_ECCMSEncoder", "_OBJC_CLASS_$_ECCMSRecipient",
@@ -145,6 +163,9 @@ static const char *const kExpectedSyms[] = {
 	"_OBJC_METACLASS_$__ECBIMIHeaderParser", "_OBJC_METACLASS_$__ECHeaderAuthenticationResultsParser", "_OBJC_METACLASS_$__ECMessageBodyConsumableNewline",
 	"_OBJC_METACLASS_$__ECMessageBodyHTMLElement", "_OBJC_METACLASS_$__ECParsedHTMLNode", "_OBJC_METACLASS_$__ECParsedHTMLTag",
 	"_OBJC_METACLASS_$__ECParsedHTMLText", "_OBJC_METACLASS_$__ECSVGProfileExtractor", "_OBJC_METACLASS_$__ECSubjectFormatterContext",
+	"__ECBeginAllowingMainThreadNetworking", "__ECEndAllowingMainThreadNetworking", "__ECIsNetworkActivityAllowed", "__ef_log_ECCMSEncoder",
+	"__ef_log_ECDKIMCryptoUtil", "__ef_log_ECDKIMVerifier", "__ef_log_ECHeaderAuthenticationResults", "__ef_log_ECMessageBodyParser",
+	"__ef_log_ECTagValueList",
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
@@ -224,12 +245,46 @@ static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
 	{"ECMessageHeaderKeyAttachments", "attachments"}, {"ECMessageHeaderKeyAuthenticationResults", "authentication-results"},
 	{"ECMessageHeaderKeyAutoSubmitted", "auto-submitted"}, {"ECMessageHeaderKeyBCC", "bcc"}, {"ECMessageHeaderKeyBIMIIndicator", "bimi-indicator"},
 	{"ECMessageHeaderKeyBIMILocation", "bimi-location"}, {"ECMessageHeaderKeyCC", "cc"}, {"ECMessageHeaderKeyContentDescription", "content-description"},
-	{"ECMessageHeaderKeyContentDisposition", "content-disposition"},
+	{"ECMessageHeaderKeyContentDisposition", "content-disposition"}, {"ECMessageHeaderKeyContentID", "content-id"},
+	{"ECMessageHeaderKeyContentLanguage", "content-language"}, {"ECMessageHeaderKeyContentLocation", "content-location"},
+	{"ECMessageHeaderKeyContentTransferEncoding", "content-transfer-encoding"}, {"ECMessageHeaderKeyContentType", "content-type"},
+	{"ECMessageHeaderKeyDKIMSignature", "dkim-signature"}, {"ECMessageHeaderKeyDate", "date"}, {"ECMessageHeaderKeyFrom", "from"},
+	{"ECMessageHeaderKeyHMEAddress", "x-icloud-hme"}, {"ECMessageHeaderKeyHMEDraft", "x-apple-hme-draft"},
+	{"ECMessageHeaderKeyHMEReplyAddress", "x-apple-hme-reply-address"}, {"ECMessageHeaderKeyImageArchiveURL", "image-archive-url"},
+	{"ECMessageHeaderKeyInReplyTo", "in-reply-to"}, {"ECMessageHeaderKeyListID", "list-id"}, {"ECMessageHeaderKeyListUnsubscribe", "list-unsubscribe"},
+	{"ECMessageHeaderKeyListUnsubscribePost", "list-unsubscribe-post"}, {"ECMessageHeaderKeyMIMEVersion", "mime-version"},
+	{"ECMessageHeaderKeyMessageID", "message-id"}, {"ECMessageHeaderKeyReceived", "received"}, {"ECMessageHeaderKeyReferences", "references"},
+	{"ECMessageHeaderKeyRemoteAttachmentURL", "remote-attachment-url"}, {"ECMessageHeaderKeyReplyTo", "reply-to"},
+	{"ECMessageHeaderKeyResentCC", "resent-cc"}, {"ECMessageHeaderKeyResentDate", "resent-date"}, {"ECMessageHeaderKeyResentFrom", "resent-from"},
+	{"ECMessageHeaderKeyResentMessageID", "resent-message-id"}, {"ECMessageHeaderKeyResentTo", "resent-to"}, {"ECMessageHeaderKeySubject", "subject"},
+	{"ECMessageHeaderKeyTo", "to"}, {"ECMessageHeaderKeyUserAgent", "user-agent"}, {"ECMessageHeaderKeyXAppleUUID", "x-apple-uuid"},
+	{"ECMessageHeaderKeyXAppleUnsubscribe", "x-apple-unsubscribe"}, {"ECMessageHeaderKeyXBIMIIndicatorHash", "x-bimi-indicator-hash"},
+	{"ECMessageHeaderKeyXMailer", "x-mailer"}, {"ECMessageHeaderKeyXNotifyThread", "x-apple-notify-thread"}, {"ECMessageHeaderKeyXPriority", "x-priority"},
+	{"ECMessageHeaderKeyXSMIMEEncrypt", "x-apple-message-smime-encrypt"},
+	{"ECMessageHeaderKeyXSMIMEOriginalMessageEncrypted", "x-apple-message-smime-original-message-encrypted"},
+	{"ECMessageHeaderKeyXUniversallyUniqueIdentifier", "x-universally-unique-identifier"},
+	{"ECMessagePropertyNumberOfAttachments", "ECMessagePropertyNumberOfAttachments"}, {"ECMessagePropertySubject", "ECMessagePropertySubject"},
+	{"ECMessagePropertySummary", "ECMessagePropertySummary"}, {"ECSASLMechanismAppleToken", "ATOKEN"}, {"ECSASLMechanismAppleToken2", "ATOKEN2"},
+	{"ECSASLMechanismCramMD5", "CRAM-MD5"}, {"ECSASLMechanismDigestMD5", "DIGEST-MD5"}, {"ECSASLMechanismExternal", "EXTERNAL"},
+	{"ECSASLMechanismGSSAPI", "GSSAPI"}, {"ECSASLMechanismLogin", "LOGIN"}, {"ECSASLMechanismNTLM", "NTLM"}, {"ECSASLMechanismOAuth2", "XOAUTH2"},
+	{"ECSASLMechanismPlain", "PLAIN"}, {"ECSASLMechanismPlainClientToken", "PLAIN-CLIENTTOKEN"},
+	{"ECTagValueListErrorDomain", "ECTagValueListErrorDomain"}, {"ECWhiteMailboxNameGmail", "[Gmail]"}, {"ECWhiteMailboxNameGoogleMail", "[GoogleMail]"},
+	{"ECWhiteMailboxNameGoogleSpaceMail", "[Google Mail]"},
+};
+
+static const char *const kFunctions[] = {
+	"ECAllowNetworkActivityButLog", "ECAssertNetworkActivityAllowed", "ECBeginDisallowingNetworkActivity", "ECBytesInEncodingCanBeConcatenated",
+	"ECConvertCharacterSetNameToEncoding", "ECConvertEncodingToCharacterSetName", "ECDefaultNumberOfDaysToKeepJunk", "ECDefaultNumberOfDaysToKeepTrash",
+	"ECEncodingIsASCIISuperset", "ECEndDisallowingNetworkActivity", "ECFindHTMLEntity", "ECGetNextHeaderFromData", "ECGetNextHeaderFromDataInRange",
+	"ECNSStringFromMailboxMailboxType", "ECNetworkAllowedLog", "ECPrettyDescriptionFromMailboxType", "ECSMIMELog", "_ECBeginAllowingMainThreadNetworking",
+	"_ECEndAllowingMainThreadNetworking", "_ECIsNetworkActivityAllowed", "_ef_log_ECCMSEncoder", "_ef_log_ECDKIMCryptoUtil", "_ef_log_ECDKIMVerifier",
+	"_ef_log_ECHeaderAuthenticationResults", "_ef_log_ECMessageBodyParser", "_ef_log_ECTagValueList",
 };
 
 enum {
 	kExpectedCount = (int)(sizeof(kExpectedSyms) / sizeof(kExpectedSyms[0])),
 	kStringCount = (int)(sizeof(kExpectedStrings) / sizeof(kExpectedStrings[0])),
+	kFunctionCount = (int)(sizeof(kFunctions) / sizeof(kFunctions[0])),
 	kClassCount = 102,
 };
 
@@ -554,6 +609,11 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
+		for (int i = 0; i < kFunctionCount; ++i) {
+			void *(*fn)(void) = (void *(*)(void))dlsym(h, kFunctions[i]);
+			f += check_sym_owner((void *)fn, hdr, kFunctions[i]);
+			if (fn && fn()) { fprintf(stderr, "FAIL %s returned a value\n", kFunctions[i]); ++f; }
+		}
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {
 			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;
