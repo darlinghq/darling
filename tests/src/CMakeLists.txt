@@ -43,6 +43,9 @@ if (COMPONENT_gui)
 	darling_guest_test(disk_image_type_tags LIBRARIES CoreServices CoreFoundation)
 endif()
 
+# launchservicesd: requests with missing or wrong contents
+darling_guest_test(launchservicesd_malformed_requests LIBRARIES CoreFoundation)
+
 # LaunchServices: applications and documents named by relative paths, by open(1) and by the API
 darling_guest_test(launchservices_open_relative_path LIBRARIES AppKit CoreServices)
 # LaunchServices: the kind of a file without an extension follows its Finder type
