@@ -292,6 +292,7 @@ if (COMPONENT_gui_stubs)
 	darling_add_unit(pfw-RTTUtilities RTTUtilities)
 
 	darling_add_unit(pfw-PhoneNumbers PhoneNumbers)
+	darling_add_unit(pfw-PIP PIP)
 	darling_add_unit(pfw-PosterFuturesKit PosterFuturesKit)
 	darling_add_unit(pfw-PrintingPrivate PrintingPrivate)
 	darling_add_unit(pfw-QueryParser QueryParser)
