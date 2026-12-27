@@ -21,6 +21,7 @@
 #import <PDFKit/PDFPage.h>
 #import <PDFKit/PDFDocument.h>
 #import "PDFPageInternal.h"
+#import "PDFPageText.h"
 #import <darling-stub-forwarding.h>
 #import <objc/runtime.h>
 
@@ -115,6 +116,7 @@ static CGPDFBox displayBoxToCGBox(PDFDisplayBox box, NSString *method)
 - (void)dealloc
 {
     objc_storeWeak(&_document, nil);
+    [_pageText release];
     if (_pageRef != NULL) {
         CGPDFPageRelease(_pageRef);
         _pageRef = NULL;
@@ -141,6 +143,36 @@ static CGPDFBox displayBoxToCGBox(PDFDisplayBox box, NSString *method)
         locked = [doc isLocked];
     }
     return _pageRef == NULL || locked;
+}
+
+// Read on first use and kept. nil for a page without content that can be read.
+- (PDFPageText *)_pageText
+{
+    if ([self _isUnreadable])
+        return nil;
+    @synchronized (self) {
+        if (_pageText == nil)
+            _pageText = [[PDFPageText alloc] initWithPage:_pageRef];
+        return _pageText;
+    }
+}
+
+- (NSString *)string
+{
+    return [[self _pageText] string];
+}
+
+- (NSUInteger)numberOfCharacters
+{
+    return [[self string] length];
+}
+
+- (CGRect)characterBoundsAtIndex:(NSInteger)index
+{
+    PDFPageText *text = [self _pageText];
+    if (text == nil || index < 0)
+        return CGRectZero;
+    return [text boundsAtIndex:index];
 }
 
 - (NSString *)label
