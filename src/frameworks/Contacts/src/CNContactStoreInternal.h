@@ -18,6 +18,8 @@
 */
 
 // Not installed.
+#import <Contacts/CNContainer.h>
+#import <Contacts/CNGroup.h>
 #import <Contacts/CNPredicate.h>
 
 typedef NS_ENUM(NSInteger, CNPredicateKind) {
@@ -39,4 +41,13 @@ typedef NS_ENUM(NSInteger, CNPredicateKind) {
 + (CNPredicate *)predicateWithKind:(CNPredicateKind)kind argument:(id)argument;
 - (CNPredicateKind)kind;
 - (id)argument;
+@end
+
+@interface CNGroup ()
+- (instancetype)initWithIdentifier:(NSString *)identifier name:(NSString *)name;
+- (void)_setName:(NSString *)name;
+@end
+
+@interface CNContainer ()
+- (instancetype)initWithIdentifier:(NSString *)identifier name:(NSString *)name type:(CNContainerType)type;
 @end
