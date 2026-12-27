@@ -1479,9 +1479,11 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
                                             usedRect: usedRect
                                        textContainer: _container];
         } else {
+            // QUIRK: without an extra line fragment its container is nil too. Not documented. Evidence: black-box
+            // observation on macOS 26.7.3 (tier 2). Test: tests/src/uifoundation_layoutmanager_extra_line_fragment.m
             [UIF_EXTRA_NSTypesetter(self)->_layoutManager setExtraLineFragmentRect: NSZeroRect
                                             usedRect: NSZeroRect
-                                       textContainer: _container];
+                                       textContainer: nil];
         }
     }
 }
