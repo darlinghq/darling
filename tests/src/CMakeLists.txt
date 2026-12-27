@@ -989,6 +989,41 @@ if (TARGET WritingTools AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# AppleMediaServicesUI minimal stub (LP64-only)
+if (TARGET AppleMediaServicesUI AND DARLING_ARCHS_64BIT)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target applemediaservicesui_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/applemediaservicesui.m)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/AppleMediaServicesUI/include")
+		target_compile_options(${target} PRIVATE -fno-objc-arc)
+		target_link_libraries(${target} system objc Foundation AppKit AppleMediaServicesUI)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# The Swift API of AppleMediaServicesUI
+if (TARGET AppleMediaServicesUI AND TARGET swiftAppKit AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(applemediaservicesui_swift_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/applemediaservicesui_swift.swift"
+		MODULES AppKit Foundation
+		SUBDIR_MODULES AppleMediaServicesUI/AppleMediaServicesUI
+		FLAGS -Xcc "-fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/AppleMediaServicesUI/swift/shims/module.modulemap"
+			-Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
+	add_darling_executable(applemediaservicesui_swift_x86_64 ARCHS x86_64 SOURCES ${applemediaservicesui_swift_test_OBJECT})
+	set_target_properties(applemediaservicesui_swift_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET applemediaservicesui_swift_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+	add_dependencies(applemediaservicesui_swift_x86_64 AppleMediaServicesUI swiftFoundation swiftAppKit)
+	target_link_libraries(applemediaservicesui_swift_x86_64 AppleMediaServicesUI AppKit Foundation CoreFoundation objc
+		"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" swiftFoundation)
+	add_test(NAME applemediaservicesui_swift_x86_64
+		COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER} $<TARGET_FILE:applemediaservicesui_swift_x86_64>)
+	set_tests_properties(applemediaservicesui_swift_x86_64 PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
+endif()
+
 # CloudPhotoServices minimal stub (LP64-only)
 if (TARGET CloudPhotoServices AND DARLING_ARCHS_64BIT)
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
