@@ -3,6 +3,7 @@
 
 // RemindersAppIntents without reminders: an edit ends without a change, and the smart lists are ReminderKit's.
 import AppIntents
+import AppKit
 import Foundation
 import RemindersAppIntents
 
@@ -40,6 +41,18 @@ editing.moduleDelegate = delegate
 editing.cancelEditing(canShowUserConfirmation: false)
 expect(delegate.cancels == 2, "a cancel ends the editing")
 
+var withButtons = RemindersInCalendarUtilities.ReminderEditingConfiguration(
+    reminderSpecifier: .optimisticReminder(REMReminder()))
+withButtons.hasCommitCancelButtons = true
+let module = RemindersInCalendarUtilities.makeReminderEditingModule(configuration: withButtons)
+module.moduleInterface.moduleDelegate = delegate
+let button = (module.viewController.view as? NSStackView)?.views.compactMap { $0 as? NSButton }.first
+expect(button != nil, "the editor has a button")
+if let button, let action = button.action {
+    _ = (button.target as? NSObject)?.perform(action, with: button)
+}
+expect(delegate.cancels == 3, "the button cancels")
+
 for type in [SmartListType.all, .today, .flagged, .assigned, .completed, .scheduled] {
     expect(SmartListType(remSmartListType: type.remSmartListType) == type, "\(type) is read back")
 }
@@ -51,6 +64,15 @@ struct Reader {
 let store = REMStore()
 AppDependencyManager.shared.ttrAdd(dependency: store)
 expect(Reader().store === store, "the store is registered under its key")
+
+let found = try await ListEntity.defaultQuery.entities(for: [AppEntityID(objectID: REMObjectID())])
+expect(found.isEmpty, "a query finds nothing")
+
+for section in [SectionEntity.sectioned(from: REMListSection(), deferredPropertyPerformer: nil),
+                SectionEntity.sectioned(from: REMSmartListSection(), parentList: nil, deferredPropertyPerformer: nil)] {
+    if case .sectioned = section.id {} else { expect(false, "a section is a sectioned one") }
+    expect(String(localized: section.displayRepresentation.title).isEmpty, "a section has no name")
+}
 #endif
 
 exit(failures == 0 ? 0 : 1)

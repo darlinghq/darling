@@ -15,6 +15,7 @@ public enum AppIntentsDependencyKey: Hashable, Sendable {
     case remStore
 }
 
+// GUESS: for classes only, which the names do not say.
 public protocol IntentPerforming: AnyObject {}
 
 open class REMStoreIntentPerformer: IntentPerforming {

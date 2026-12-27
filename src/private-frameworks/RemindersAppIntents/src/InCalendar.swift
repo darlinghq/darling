@@ -54,7 +54,9 @@ public enum RemindersInCalendarUtilities {
         public var viewController: NSViewController { controller }
         public var moduleInterface: any RemindersInCalendarReminderEditingModuleInterface { controller }
 
-        init() { controller = ReminderEditingController() }
+        init(hasCommitCancelButtons: Bool) {
+            controller = ReminderEditingController(hasCancelButton: hasCommitCancelButtons)
+        }
     }
 
     public struct ReminderCreationModule {
@@ -67,7 +69,7 @@ public enum RemindersInCalendarUtilities {
     }
 
     public static func makeReminderEditingModule(configuration: ReminderEditingConfiguration) -> ReminderEditingModule {
-        ReminderEditingModule()
+        ReminderEditingModule(hasCommitCancelButtons: configuration.hasCommitCancelButtons)
     }
 
     public static func makeReminderCreationModule(configuration: ReminderCreationConfiguration)
@@ -89,6 +91,8 @@ public struct RemindersInCalendarEditingReminderProperties {
     public init() {}
 }
 
+// GUESS: the module delegates and interfaces are for classes only, which the names do not say. It decides how a value
+// of one is passed and returned, so a wrong guess crashes, first at the moduleInterface getters.
 public protocol RemindersInCalendarReminderEditingModuleDelegate: AnyObject {
     func reminderEditingModuleDidCancel(_: any RemindersInCalendarReminderEditingModuleInterface)
     func reminderEditingModuleDidCommit(_: any RemindersInCalendarReminderEditingModuleInterface,
@@ -121,8 +125,10 @@ public protocol RemindersInCalendarReminderCreationModuleInterface: AnyObject {
 class UnavailableReminderController: NSViewController {
     private var ended = false
 
+    let message = NSTextField(labelWithString: "Reminders are not available")
+
     override func loadView() {
-        view = NSTextField(labelWithString: "Reminders are not available")
+        view = message
     }
 
     // Commit and cancel both end an edit that saved nothing. Once, because the delegate may cancel again while closing.
@@ -136,6 +142,21 @@ class UnavailableReminderController: NSViewController {
 final class ReminderEditingController: UnavailableReminderController, RemindersInCalendarReminderEditingModuleInterface {
     weak var moduleDelegate: (any RemindersInCalendarReminderEditingModuleDelegate)?
     var reminder: REMReminderChangeItem? { nil }
+    private var hasCancelButton = false
+
+    convenience init(hasCancelButton: Bool) {
+        self.init()
+        self.hasCancelButton = hasCancelButton
+    }
+
+    // A caller that asks for commit and cancel buttons gets no other way to close the editor. Nothing can be committed.
+    override func loadView() {
+        if !hasCancelButton { return super.loadView() }
+        let button = NSButton(title: "Cancel", target: self, action: #selector(cancelClicked))
+        view = NSStackView(views: [message, button])
+    }
+
+    @objc private func cancelClicked() { cancelEditing(canShowUserConfirmation: false) }
 
     func commitEditing(canShowUserConfirmation: Bool) { cancelEditing(canShowUserConfirmation: canShowUserConfirmation) }
 

@@ -1091,7 +1091,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftRemindersAppIntents AND "x86_64" IN_LI
 		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
 	add_dependencies(remindersappintents_swift_x86_64 swiftRemindersAppIntents swiftFoundation)
 	target_link_libraries(remindersappintents_swift_x86_64 swiftRemindersAppIntents swiftAppIntents swiftAppKit Foundation
-		ReminderKit objc "${swift_dir}/libswiftCore.dylib" swiftFoundation)
+		ReminderKit objc "${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" swiftFoundation)
 	add_test(NAME remindersappintents_swift_x86_64
 		COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:remindersappintents_swift_x86_64>)
 	set_tests_properties(remindersappintents_swift_x86_64 PROPERTIES TIMEOUT 120)

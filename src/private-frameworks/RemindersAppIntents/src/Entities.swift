@@ -17,6 +17,8 @@ public struct AppEntityID: Hashable, Sendable, EntityIdentifierConvertible {
         self.objectID = objectID
     }
 
+    // GUESS: Darling's REMObjectID has no identifier of its own, so this is its description, which holds the address.
+    // It stays the same only while the object lives, and equality is the object's identity.
     public var entityIdentifierString: String { objectID.description }
 
     // There is no store to find the object in again.
@@ -73,6 +75,7 @@ public struct ReminderEntity: AppEntity {
     public var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
 }
 
+// GUESS: both are for classes only, which the names do not say.
 public protocol ListEntityDeferredPropertyPerforming: AnyObject {}
 public protocol SectionEntityDeferredPropertyPerforming: AnyObject {}
 
@@ -86,6 +89,9 @@ public struct SectionEntity: AppEntity {
     let isCollapsed: Bool
 
     // No property is fetched later, so the performer is not kept.
+    // GUESS: the performer is passed as a class reference. Unlike ttrAdd, this cannot leave it unread: an initializer
+    // owns its arguments and releases this one, and borrowing it would change the symbol's name. If the protocol is
+    // not for classes only, a caller crashes here.
     public init(id: SectionEntityID, name: String, list: ListEntity, isCollapsed: Bool,
                 deferredPropertyPerformer: (any SectionEntityDeferredPropertyPerforming)?) {
         self.id = id
