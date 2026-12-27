@@ -57,6 +57,8 @@ target_link_options(darling-m68k-elf PRIVATE -Wl,--no-undefined -Wl,--version-sc
 # next to libdarling-ppc.so. A PowerPC program reaches it through libdarling-m68k.dylib (src/native), whose dlopen of the
 # soname finds it there through dlopen_host (src/startup/mldr/elfcalls/dlopen_host.c).
 install(TARGETS darling-m68k-elf DESTINATION libexec/darling/lib)
+install(FILES ${MOIRA_DIR}/LICENSE ${CMAKE_CURRENT_SOURCE_DIR}/LICENSE-SoftFloat
+	DESTINATION libexec/darling/usr/share/licenses/darling-moira)
 
 # The code generator of the 68k JIT: SLJIT (BSD-2-Clause) from the submodule src/external/sljit, built into the library with
 # hidden symbols and configured by sljitConfigPre.h. Without the submodule the engine is built without the JIT.
