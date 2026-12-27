@@ -119,7 +119,11 @@ for s in "${SECTIONS[@]}"; do
 		mut evq_test dh_evq.h "a RESIZE above the maximum is clamped" 'dhq_geom g = { dhq_clampd(w, q->max_w), dhq_clampd(h, q->max_h), scale_pct };' 'dhq_geom g = { w, h, scale_pct };'
 		;;
 	proto)
-		section proto proto_test 188
+		section proto proto_test 194
+		if clang++ -arch "$ARCH" -std=c++17 -Wall -Wextra -Werror -fsyntax-only -I"$D/include" -I"$D/provider/window" -x c++ - 2> "$RUN/cxx.log" <<< '#include "dh_window_shm.h"
+#include "dh_window_proto.h"
+#include "dh_evq.h"'; then echo "ok   c++: the headers compile as C++"; n=$((n + 1)); else echo "FAIL c++: $(head -3 "$RUN/cxx.log")"; bad=$((bad + 1)); fi
+		if clang -arch "$ARCH" -fsyntax-only -D__ORDER_BIG_ENDIAN__=4321 -U__BYTE_ORDER__ -D__BYTE_ORDER__=4321 -I"$D/include" -x c - <<< '#include "dh_window_shm.h"' 2> /dev/null; then echo "FAIL big-endian: dh_window_shm.h compiled"; bad=$((bad + 1)); else echo "ok   big-endian: dh_window_shm.h refuses to compile"; n=$((n + 1)); fi
 		LS="$REPO/src/startup/mldr/macos/libsystem"; RES="$(clang -print-resource-dir)/include"
 		GA=(-arch arm64 -mmacosx-version-min=11.0) # arch-lint: guest
 		if clang "${GA[@]}" -O2 -fPIC -fno-stack-protector -ffreestanding -fno-builtin -Wall -Wextra -Werror -nostdinc \
@@ -151,6 +155,9 @@ for s in "${SECTIONS[@]}"; do
 		mut proto_test dh_window_proto.h "utf8: E0 80 80 overlong" 'if (cp < min) return 0;' '(void)min;'
 		del "utf8: above U+10FFFF" 'if (cp > 0x10FFFF) return 0;'
 		del "utf8: surrogate" 'if (cp >= 0xD800 && cp <= 0xDFFF) return 0;'
+		mut proto_test dh_window_proto.h "utf8: a 2-byte form cut by one byte" 'if (n - i <= need) return 0;' 'if (n - i < need) return 0;'
+		mut proto_test dh_window_proto.h "set: what 3 on a queue handle" '	if (c->is_queue) return DH_E_INVAL;
+' ''
 		mut proto_test dh_window_proto.h "inject: own window, type 10" ' && t != DH_EV_APP_ACTIVATE;' ';'
 		mut proto_test dh_window_proto.h "set: bad UTF-8 after title_len is not looked at" 'dhw_utf8_ok(b->title, b->title_len)' 'dhw_utf8_ok(b->title, DHW_TITLE_MAX)'
 		;;
