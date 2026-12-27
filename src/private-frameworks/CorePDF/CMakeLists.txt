@@ -22,7 +22,7 @@ add_framework(CorePDF
 	VERSION ${FRAMEWORK_VERSION}
 
 	SOURCES
-		src/CorePDF.c
+		src/CGPDFLayout.m
 		src/PDFPageText.m
 		src/PDFTextCMap.m
 		src/PDFTextEncoding.m
