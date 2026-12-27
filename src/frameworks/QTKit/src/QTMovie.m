@@ -50,10 +50,8 @@ static NSError *QTMovieOpenError(NSString *description)
 
 + (BOOL)canInitWithFile:(NSString *)fileName { return NO; }
 + (BOOL)canInitWithURL:(NSURL *)url { return NO; }
-+ (NSArray *)movieFileTypes:(QTIncludeFlags)types
-{
-    return [NSArray arrayWithObjects:@"mov", @"qt", @"mp4", @"m4v", @"mpg", @"mpeg", nil];
-}
+// No file type can be opened here, matching canInitWithFile:.
++ (NSArray *)movieFileTypes:(QTIncludeFlags)types { return [NSArray array]; }
 + (NSArray *)movieUnregisteredFileTypes:(QTIncludeFlags)types { return [NSArray array]; }
 + (instancetype)movieWithFile:(NSString *)fileName error:(NSError **)errorPtr
 {
