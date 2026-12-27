@@ -326,6 +326,10 @@
         (NSUInteger) characterIndex
 {
     unichar c = [[UIF_EXTRA_NSTypesetter(self)->_attributedString string] characterAtIndex: characterIndex];
+    // These end a line but not its paragraph, as observed on macOS 26 (black-box).
+    // Test: tests/src/uifoundation_paragraph_indents.m
+    if (c == 0x000B || c == 0x0085 || c == 0x2028)
+        return NSTypesetterLineBreakAction;
     if ([[NSCharacterSet newlineCharacterSet] characterIsMember: c]) {
         return NSTypesetterParagraphBreakAction;
     }

@@ -325,6 +325,13 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
     return NSMakeRect(rect.origin.x + start, rect.origin.y, width, rect.size.height);
 }
 
+// Then an empty line follows, whether or not the last character also ends a paragraph.
+- (BOOL) _textEndsWithLineBreak {
+    NSString *string = UIF_EXTRA_NSTypesetter(self)->_string;
+    NSUInteger length = [string length];
+    return length > 0 && [[NSCharacterSet newlineCharacterSet] characterIsMember: [string characterAtIndex: length - 1]];
+}
+
 - (void) _scanLineFragmentForProposedRect: (NSRect) proposedRect
                               remainingRect: (NSRectPointer) remainingRect
 {
@@ -893,7 +900,7 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
                 psb = [target paragraphSpacingBeforeGlyphAtIndex: lineStartGlyph
                                   withProposedLineFragmentRect: baseLineRect];
             }
-            if (!endOfString || _paragraphBreak) {
+            if (!endOfString || [self _textEndsWithLineBreak]) {
                 ls = [target lineSpacingAfterGlyphAtIndex: lineLastGlyph
                              withProposedLineFragmentRect: baseLineRect];
             }
@@ -1440,8 +1447,7 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
 
     // The extra line fragment goes after the last line, so only a layout that reached the end of the text sets it.
     if (_nextGlyphLocation >= _numberOfGlyphs) {
-        if (((_paragraphBreak && _nextGlyphLocation >= _numberOfGlyphs) ||
-             _numberOfGlyphs == 0)) {
+        if (_numberOfGlyphs == 0 || [self _textEndsWithLineBreak]) {
             NSRect remainingRect; // Ignored for now
             _scanRect.size.height =
                     MAX(_scanRect.size.height, _fontDefaultLineHeight);
@@ -1457,7 +1463,9 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
             // The insertion point goes where text would start.
             NSRect usedRect = NSInsetRect(_scanRect, _container.lineFragmentPadding, 0);
             if (UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle) {
-                usedRect = [self _rectByIndentingRect: usedRect firstLine: YES];
+                BOOL firstLine = _numberOfGlyphs == 0 ||
+                        [target actionForControlCharacterAtIndex: extraCharIndex - 1] != NSTypesetterLineBreakAction;
+                usedRect = [self _rectByIndentingRect: usedRect firstLine: firstLine];
                 if (_containerSize.width > 0 && _alignment == NSRightTextAlignment)
                     usedRect.origin.x = NSMaxX(usedRect);
                 else if (_containerSize.width > 0 && _alignment == NSCenterTextAlignment)

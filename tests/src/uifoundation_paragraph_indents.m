@@ -66,7 +66,7 @@ static CGFloat endOf(NSUInteger glyph) {
     NSUInteger last = NSMaxRange(lineOf(glyph)) - 1;
     while ([[storage string] characterAtIndex: last] != 'W')
         last--;
-    return NSMaxX([manager boundingRectForGlyphRange: NSMakeRange(last, 1) inTextContainer: container]);
+    return startOf(last) + [@"W" sizeWithAttributes: [NSDictionary dictionaryWithObject: font forKey: NSFontAttributeName]].width;
 }
 
 int main(void) {
@@ -189,6 +189,32 @@ int main(void) {
             // A line separator does not start a paragraph.
             layOut(@"WW\u2028WW\n\nWW", styleWith(20, 40, 0));
             expectNear("line separator", "second line", startOf(3), padding + 40);
+
+            // Nor does it end one: only a real paragraph has spacing before and after.
+            unichar separators[] = {0x2028, 0x000B, 0x0085, 0x2029, '\n'};
+            for (int i = 0; i < 5; i++) {
+                BOOL paragraphs = i >= 3;
+                NSString *separator = [NSString stringWithCharacters: &separators[i] length: 1];
+                NSString *name = [NSString stringWithFormat: @"U+%04X", separators[i]];
+                style = styleWith(20, 40, 0);
+                [style setLineSpacing: 5];
+                [style setParagraphSpacing: 9];
+                [style setParagraphSpacingBefore: 3];
+                layOut([NSString stringWithFormat: @"WW%@WW", separator], style);
+                CGFloat line = [manager lineFragmentUsedRectForGlyphAtIndex: 3 effectiveRange: NULL].size.height;
+                expectNear([name UTF8String], "height of the second line", [manager lineFragmentRectForGlyphAtIndex: 3 effectiveRange: NULL].size.height,
+                           line + (paragraphs ? 3 : 0));
+                expectNear([name UTF8String], "height of the first line", [manager lineFragmentRectForGlyphAtIndex: 0 effectiveRange: NULL].size.height,
+                           line + 5 + (paragraphs ? 9 : 0));
+                expectNear([name UTF8String], "second line", startOf(3), padding + (paragraphs ? 20 : 40));
+                // At the end of the text an empty line follows it.
+                [style setParagraphSpacingBefore: 0];
+                layOut([@"WW" stringByAppendingString: separator], style);
+                expectNear([name UTF8String], "top of the empty last line", NSMinY([manager extraLineFragmentRect]), line + 5 + (paragraphs ? 9 : 0));
+                expectNear([name UTF8String], "height of the empty last line", [manager extraLineFragmentRect].size.height, line);
+                if (padding == 0)
+                    expectNear([name UTF8String], "empty last line", NSMinX([manager extraLineFragmentUsedRect]), paragraphs ? 20 : 40);
+            }
             expectNear("empty line", "text", startOf(6), padding + 20);
 
             // Indents that leave no room: one letter in a line, at the tail indent.
