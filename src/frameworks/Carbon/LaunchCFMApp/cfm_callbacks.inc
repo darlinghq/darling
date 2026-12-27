@@ -112,6 +112,7 @@
 { "CGRegisterScreenRefreshCallback", 0x1u },
 { "CGSRegisterConnectionNotifyProc", 0x2u },
 { "CGSRegisterNotifyProc", 0x1u },
+{ "CGSRemoveConnectionNotifyProc", 0x2u },
 { "CGSRemoveNotifyProc", 0x1u },
 { "CGScreenRegisterMoveCallback", 0x1u },
 { "CGScreenUnregisterMoveCallback", 0x1u },

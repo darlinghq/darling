@@ -21,7 +21,7 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <PDFKit/PDFKitExport.h>
 
-@class PDFDocument;
+@class PDFDocument, PDFDocumentReader, PDFSelection;
 
 typedef NS_ENUM(NSInteger, PDFDisplayBox) {
     kPDFDisplayBoxMediaBox = 0,
@@ -55,6 +55,8 @@ NS_ASSUME_NONNULL_BEGIN
     CGPDFPageRef _Nullable _pageRef;
     PDFDocument * _Nullable _document; // weak reference, see PDFPage.m
     NSInteger _rotation;
+    PDFDocumentReader * _Nullable _reader;
+    NSUInteger _pageIndex;
 }
 
 - (instancetype)init;
@@ -64,6 +66,20 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly, nullable) PDFDocument *document;
 @property (nonatomic, readonly, nullable) NSString *label;
 @property (nonatomic) NSInteger rotation;
+
+// The text of the page in content order; nil for a page of a locked document.
+@property (nonatomic, readonly, nullable) NSString *string;
+@property (nonatomic, readonly) NSUInteger numberOfCharacters;
+// In page space, for one UTF-16 unit of string.
+- (CGRect)characterBoundsAtIndex:(NSInteger)index;
+// The index of the character at a point in page space, -1 where there is none.
+- (NSInteger)characterIndexAtPoint:(CGPoint)point;
+
+- (nullable PDFSelection *)selectionForRange:(NSRange)range;
+- (nullable PDFSelection *)selectionForRect:(CGRect)rect;
+- (nullable PDFSelection *)selectionForWordAtPoint:(CGPoint)point;
+- (nullable PDFSelection *)selectionForLineAtPoint:(CGPoint)point;
+- (nullable PDFSelection *)selectionFromPoint:(CGPoint)startPoint toPoint:(CGPoint)endPoint;
 
 - (CGRect)boundsForBox:(PDFDisplayBox)box;
 - (void)drawWithBox:(PDFDisplayBox)box toContext:(CGContextRef)context;
