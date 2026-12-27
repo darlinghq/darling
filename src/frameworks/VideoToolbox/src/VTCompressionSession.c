@@ -597,7 +597,6 @@ static const struct { const char *key; PropKind kind; } supportedProps[] = {
 	{ "MaxKeyFrameInterval", PK_NUMBER },
 	{ "MaxKeyFrameIntervalDuration", PK_NUMBER },
 	{ "ExpectedFrameRate", PK_NUMBER },
-	{ "MaxFrameDelayCount", PK_NUMBER },
 	{ "DataRateLimits", PK_ARRAY },
 	{ "ProfileLevel", PK_PROFILE },
 	{ "ColorPrimaries", PK_STRING },
@@ -984,15 +983,16 @@ static bool get_prop_bool(VTCS s, const char *key, bool def)
 
 /*
  * The hardware encoders name their options differently from libx264: key frames on request are IDR frames, and real
- * time encoding leaves out the encoder's look-ahead. Options that an encoder lacks are ignored.
+ * time encoding leaves out the encoder's look-ahead. NVENC by default gives a frame out only when all its surfaces are
+ * in use. A delay of the B-frames and two more makes it hold back one frame more than it reorders, which keeps it busy:
+ * with less it is slower, with more it is not faster. Options that an encoder lacks are ignored.
  */
 static void set_hardware_options(AVCodecContext *c, bool realtime)
 {
 	av_opt_set(c->priv_data, "forced_idr", "1", 0);
-	if (realtime) {
+	av_opt_set_int(c->priv_data, "delay", realtime ? 0 : c->max_b_frames + 2, 0);
+	if (realtime)
 		av_opt_set(c->priv_data, "zerolatency", "1", 0);
-		av_opt_set(c->priv_data, "delay", "0", 0);
-	}
 }
 
 static OSStatus open_encoder(VTCS s)
