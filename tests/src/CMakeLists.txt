@@ -1659,6 +1659,11 @@ if (TARGET VisionKitCore AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# VisionKitCore's image analyzer, for images in which there is nothing to find
+if (TARGET VisionKitCore AND DARLING_ARCHS_64BIT)
+	darling_guest_test(visionkitcore_analyzer DISPLAY ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES AppKit CoreGraphics)
+endif()
+
 # iCloudQuotaUI minimal stub (LP64-only)
 if (TARGET iCloudQuotaUI AND DARLING_ARCHS_64BIT)
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
