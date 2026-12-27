@@ -21,8 +21,7 @@
 #define _MKCompassButton_H_
 
 #import <Foundation/Foundation.h>
-// macOS only: these headers use AppKit types.
-#import <AppKit/NSView.h>
+#import <MapKit/MKPlatformTypes.h>
 #import <MapKit/MKFeatureVisibility.h>
 
 NS_ASSUME_NONNULL_BEGIN
@@ -30,8 +29,8 @@ NS_ASSUME_NONNULL_BEGIN
 @class MKMapView;
 
 // Draws nothing and does not respond to clicks while MKMapView has no map. Its
-// size is zero and it has no intrinsic content size.
-@interface MKCompassButton : NSView
+// size is zero (62 x 62 for Mac Catalyst) and it has no intrinsic content size.
+@interface MKCompassButton : MKPlatformView
 {
 @private
     MKMapView *_mapView;

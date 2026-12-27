@@ -35,5 +35,5 @@ LD=$B/src/external/cctools-port/cctools/ld64/src/x86_64-apple-darwin20-ld
 	"$B/src/external/csu/ppc/crt1.10.5.o" "$W/notify.o" $HELPERS -lSystem "$("$T-gcc" -print-libgcc-file-name)"
 
 ln -sf "$LD" "$W/ld"
-clang -target x86_64-apple-macos11 -isysroot "$SDK" -B "$W" -D__DARWIN_ONLY_UNIX_CONFORMANCE=1 -w \
+clang -target x86_64-apple-macos11 -isysroot "$SDK" -B "$W" -Wl,-dylib_file,"/usr/lib/system/libsystem_containermanager.dylib:$ROOT/usr/lib/system/libsystem_containermanager.dylib" -D__DARWIN_ONLY_UNIX_CONFORMANCE=1 -w \
 	-o "$OUT/x86_64_notify" "$HERE/notify.c"

@@ -34,7 +34,7 @@
   "fw-Accelerate": {"dirs": ["src/frameworks/Accelerate"], "deps": []},
   "fw-Accessibility": {"dirs": ["src/frameworks/Accessibility"], "deps": []},
   "fw-Accounts": {"dirs": ["src/frameworks/Accounts"], "deps": []},
-  "fw-AddressBook": {"dirs": ["src/frameworks/AddressBook"], "deps": []},
+  "fw-AddressBook": {"dirs": ["src/frameworks/AddressBook"], "deps": ["gui-cluster"]},
   "fw-AudioVideoBridging": {"dirs": ["src/frameworks/AudioVideoBridging"], "deps": []},
   "fw-AuthenticationServices": {"dirs": ["src/frameworks/AuthenticationServices"], "deps": []},
   "fw-Automator": {"dirs": ["src/frameworks/Automator"], "deps": []},
