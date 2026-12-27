@@ -91,6 +91,6 @@ dsummary() {
 	local a req=0
 	for a in ${D_SKIPPED[@]+"${D_SKIPPED[@]}"}; do case ",${REQUIRE:-}," in *",$a,"*) echo "FAIL: $a is required but its inputs are not built"; req=1;; esac; done
 	[ -z "${D_ONLY:-}" ] || [ $((D_OK + D_BAD)) -gt 0 ] || { echo "FAIL: no case $D_ONLY was run"; req=1; }
-	echo "diff: $D_OK ok, $D_BAD fail ($D_FAULTS engine fault), ${#D_SKIPPED[@]} skip${D_SKIPPED[*]:+ (${D_SKIPPED[*]})}"
+	echo "diff: $D_OK ok, $D_BAD fail ($D_FAULTS engine fault), ${#D_SKIPPED[@]} skip${D_SKIPPED[*]:+ (${D_SKIPPED[*]})}${D_ONLY:+ (only $D_ONLY)}"
 	[ "$D_BAD" = 0 ] && [ "$req" = 0 ]
 }
