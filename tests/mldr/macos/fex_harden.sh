@@ -290,6 +290,7 @@ MA_MLDR="$MUT_ROOT/mut_in_window_mldr"
 MA_OBJ="$MUT_ROOT/mut_in_window_obj"
 mkdir -p "$MA_MLDR"
 cp "$MLDR"/*.c "$MLDR"/*.h "$MA_MLDR/"
+cp -R "$MLDR/host" "$MA_MLDR/host"
 mutate_file "$MLDR/guest_sys.c" "$MA_MLDR/guest_sys.c" \
 	'if (i > UINT64_MAX - g || !guest_sys_in_window(gs, g + i, 1)) return EFAULT;' \
 	'/* mutated */'
@@ -304,6 +305,7 @@ MB_MLDR="$MUT_ROOT/mut_dir_prefix_mldr"
 MB_OBJ="$MUT_ROOT/mut_dir_prefix_obj"
 mkdir -p "$MB_MLDR"
 cp "$MLDR"/*.c "$MLDR"/*.h "$MB_MLDR/"
+cp -R "$MLDR/host" "$MB_MLDR/host"
 mutate_file "$MLDR/guest_sys.c" "$MB_MLDR/guest_sys.c" \
 	'	if (full[0] != '\''/'\'' && realpath(".", res) && is_dev_fd_path(res)) return true;
 	/* Walk full and each parent prefix so /dev/fd, /dev/fd/N/, and /dev/./fd/N/sub all match. */
