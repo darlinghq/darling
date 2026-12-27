@@ -21,7 +21,7 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <PDFKit/PDFKitExport.h>
 
-@class PDFDocument, PDFDocumentReader, PDFSelection;
+@class NSImage, PDFDocument, PDFDocumentReader, PDFSelection;
 
 typedef NS_ENUM(NSInteger, PDFDisplayBox) {
     kPDFDisplayBoxMediaBox = 0,
@@ -83,6 +83,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (CGRect)boundsForBox:(PDFDisplayBox)box;
 - (void)drawWithBox:(PDFDisplayBox)box toContext:(CGContextRef)context;
+// The page on white, as large as fits in size at one pixel per point,
+// cut to whole pixels; empty for a size or a box without an area, or where a side is below one pixel.
+- (NSImage *)thumbnailOfSize:(NSSize)size forBox:(PDFDisplayBox)box;
 
 @end
 

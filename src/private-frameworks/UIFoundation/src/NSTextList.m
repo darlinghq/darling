@@ -124,6 +124,10 @@ static NSString *markerForKeyword(NSString *keyword, int number) {
 
 @implementation NSTextList
 
++ (BOOL) supportsSecureCoding {
+    return YES;
+}
+
 - initWithMarkerFormat: (NSString *) format options: (unsigned) options {
     _markerFormat = [format copy];
     _options = options;
@@ -197,18 +201,26 @@ static NSString *markerForKeyword(NSString *keyword, int number) {
     return NO;
 }
 
-// Darling's archive keys; reading a list that macOS archived is not supported yet.
 - initWithCoder: (NSCoder *) coder {
-    return [self initWithMarkerFormat: [coder decodeObjectForKey: @"NSMarkerFormat"]
+    NSSet *classes = [NSSet setWithObjects: [NSString class], [NSMutableString class], nil];
+    return [self initWithMarkerFormat: [coder decodeObjectOfClasses: classes forKey: @"NSMarkerFormat"]
                               options: (unsigned) [coder decodeIntegerForKey: @"NSOptions"]
-                   startingItemNumber: [coder containsValueForKey: @"NSStartingItemNumber"]
-                                               ? [coder decodeIntegerForKey: @"NSStartingItemNumber"] : 1];
+                   startingItemNumber: [coder containsValueForKey: @"NSStart"]
+                                               ? [coder decodeIntegerForKey: @"NSStart"]
+                                               : ([coder containsValueForKey: @"NSStartingItemNumber"]
+                                                          ? [coder decodeIntegerForKey: @"NSStartingItemNumber"] : 1)];
 }
 
 - (void) encodeWithCoder: (NSCoder *) coder {
+    // QUIRK: keyed lists include a nil marker attachment, omit zero options, and store a nondefault starting number
+    // as NSStart. Evidence: public-API archives from macOS 26.7.3 (tier 2).
+    // Test: uifoundation_paragraph_style_coding.
     [coder encodeObject: _markerFormat forKey: @"NSMarkerFormat"];
-    [coder encodeInteger: _options forKey: @"NSOptions"];
-    [coder encodeInteger: [self startingItemNumber] forKey: @"NSStartingItemNumber"];
+    [coder encodeObject: nil forKey: @"NSMarkerTextAttachment"];
+    if (_options != 0)
+        [coder encodeInteger: _options forKey: @"NSOptions"];
+    if ([self startingItemNumber] != 1)
+        [coder encodeInteger: [self startingItemNumber] forKey: @"NSStart"];
 }
 
 - (id) copyWithZone: (NSZone *) zone {

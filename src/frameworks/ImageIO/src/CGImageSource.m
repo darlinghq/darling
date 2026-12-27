@@ -474,3 +474,11 @@ bool CGImageSourceIsColorOptimizedForSharing(CGImageSourceRef source)
 {
     return false;
 }
+
+// Decoders here do not cache decoded images per index, so removing a cached
+// image at an index is a no-op.
+void CGImageSourceRemoveCacheAtIndex(CGImageSourceRef isrc, size_t index)
+{
+    (void) isrc;
+    (void) index;
+}
