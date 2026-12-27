@@ -108,6 +108,8 @@ struct darling_pw_stream
 	void* lent;
 	void* lent_data;
 	size_t lent_capacity;
+	void* lent_planes[4];
+	size_t lent_plane_sizes[4];
 };
 
 struct connection_probe
@@ -1317,7 +1319,9 @@ int darling_pw_stream_create(const struct darling_pw_stream_config* config,
 		stream->events = *events;
 	stream->user_data = user_data;
 	stream->state = (int) PW_STREAM_STATE_UNCONNECTED;
-	stream->want_active = 1;
+	stream->want_active = !config->start_inactive;
+	if (config->start_inactive)
+		flags |= PW_STREAM_FLAG_INACTIVE;
 	stream->format.framerate_denom = 1;
 	stream->bytes_per_frame = config->media == DARLING_PW_MEDIA_AUDIO
 		? (config->channels ? config->channels : 2) * sizeof(float) : 4;
@@ -1682,6 +1686,15 @@ int darling_pw_stream_lend(struct darling_pw_stream* stream, struct darling_pw_l
 	out->capacity = buffer.capacity > UINT32_MAX ? UINT32_MAX : (uint32_t) buffer.capacity;
 	out->filled = buffer.filled > out->capacity ? out->capacity : (uint32_t) buffer.filled;
 	out->requested_frames = buffer.requested_frames;
+	for (int i = 0; i < 4; i++)
+	{
+		stream->lent_planes[i] = buffer.planes[i];
+		stream->lent_plane_sizes[i] = buffer.planes[i] ? buffer.plane_sizes[i] : 0;
+		out->plane_sizes[i] = (uint32_t) stream->lent_plane_sizes[i];
+		out->plane_strides[i] = buffer.plane_strides[i];
+	}
+	out->flags = buffer.flags;
+	out->pts_ns = buffer.pts_ns;
 	return 1;
 }
 
@@ -1690,6 +1703,15 @@ int darling_pw_stream_lent_read(struct darling_pw_stream* stream, void* data, ui
 	if (!stream || !stream->lent || !data || bytes > stream->lent_capacity)
 		return -EINVAL;
 	memcpy(data, stream->lent_data, bytes);
+	return 0;
+}
+
+int darling_pw_stream_lent_read_plane(struct darling_pw_stream* stream, uint32_t plane, void* data, uint32_t bytes)
+{
+	if (!stream || !stream->lent || plane >= 4 || !data || bytes > stream->lent_plane_sizes[plane])
+		return -EINVAL;
+	if (bytes)
+		memcpy(data, stream->lent_planes[plane], bytes);
 	return 0;
 }
 
