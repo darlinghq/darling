@@ -977,6 +977,26 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET AuthenticationServices_x86_64)
 	set_tests_properties(authenticationservices_swift_x86_64 PROPERTIES TIMEOUT 120)
 endif()
 
+# The Swift API of CoreSpotlight
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET CoreSpotlight_x86_64 AND TARGET swiftFoundation)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(corespotlight_swift_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/corespotlight_swift_results.swift"
+		MODULES CoreSpotlight Foundation
+		FLAGS -DDARLING)
+	add_darling_executable(corespotlight_swift_results_x86_64 ARCHS x86_64 SOURCES ${corespotlight_swift_test_OBJECT})
+	set_target_properties(corespotlight_swift_results_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET corespotlight_swift_results_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+	add_dependencies(corespotlight_swift_results_x86_64 CoreSpotlight swiftFoundation)
+	target_link_libraries(corespotlight_swift_results_x86_64 CoreSpotlight Foundation objc
+		"${swift_dir}/libswiftCore.dylib" swiftFoundation)
+	add_test(NAME corespotlight_swift_results_x86_64
+		COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:corespotlight_swift_results_x86_64>)
+	set_tests_properties(corespotlight_swift_results_x86_64 PROPERTIES TIMEOUT 120)
+endif()
+
 # The Swift API of CloudKitCode
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET CloudKit_x86_64 AND TARGET swiftCloudKit AND TARGET swiftCloudKitCode)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
