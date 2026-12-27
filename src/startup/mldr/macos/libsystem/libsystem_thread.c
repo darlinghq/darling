@@ -9,7 +9,7 @@ extern long write(int, const void *, size_t);
 extern void _exit(int);
 extern void exit(int);
 extern unsigned int mach_thread_self(void);
-extern unsigned int mach_task_self(void);
+extern unsigned int libsystem_self_port(void);
 extern int mach_port_deallocate(unsigned int, unsigned int);
 extern void libsystem_wait_word(volatile unsigned int *, unsigned int);
 extern void libsystem_wake_word(volatile unsigned int *, int);
@@ -66,7 +66,7 @@ static void unregister_self(void)
 	for (int i = 0; i < SLOTS; i++)
 		if (table[i].key == k) { mp = table[i].mach_port; table[i].mach_port = 0; table[i].stack_top = 0; table[i].key = 0; break; }
 	tunlock();
-	if (mp) mach_port_deallocate(mach_task_self(), mp);
+	if (mp) mach_port_deallocate(libsystem_self_port(), mp);
 }
 
 unsigned int libsystem_thread_mach_port(void *host)

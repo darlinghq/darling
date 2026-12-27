@@ -7,7 +7,7 @@ MS="$REPO/src/startup/mldr/macos/machsrv"; EO="$OUT/machsrv"; mkdir -p "$EO"
 mach_build
 clang -arch "$HOST_ARCH" -O1 -Wall -Werror -I"$MS" "$MS/test/echo_service.c" "$MS/machsrv.c" "$MS/xpc_lookup.c" "$MS/xpc_dict.c" "$MS/proxy.c" -o "$EO/echo_service"
 mach_guest m4 "$HERE/libsystem_bootstrap.c"
-L4=(bootstrap_nonzero=1 lookup_kr=0 service_nonzero=1 echo_kr=0 echo_id=8 echo_payload=abcd lookup_unknown_kr=44e unknown_port_untouched=1 long_name_kr=4)
+L4=(bootstrap_nonzero=1 lookup_kr=0 service_nonzero=1 echo_kr=0 echo_id=8 echo_payload=abcd lookup_unknown_kr=44e unknown_port_untouched=1 long_name_kr=4 silent_kr=10004003 reply_port_destroyed=1)
 t4_ok() { # DYLIB: guest as the child of machsrv; the server log must show exactly the two lookups that were sent
 	rc=0; bound "$EO/echo_service" "$MD/launcher" "$MD/m4" "$1" > "$MD/m4.out" 2> "$MD/m4.err" || rc=$?
 	[ "$rc" = 0 ] && grep -qx "child_exit=0" "$MD/m4.err" && want_all "$MD/m4.out" "${L4[@]}" > "$MD/m4.why" &&
@@ -30,6 +30,10 @@ echo "  ok: a name sent with the wrong tag is refused by the server and the look
 mach_mutate lookupid libsystem_bootstrap.c 's/LOOKUP_ID = 0x400000cf/LOOKUP_ID = 0x400000ce/'
 ! t4_ok "$MUT" || { echo "FAIL: wrong request id not caught"; exit 6; }
 echo "  ok: a wrong request id gets no answer"
+mach_mutate uncached_self libsystem_bootstrap.c 's/^extern mach_port_t libsystem_self_port(void);/extern mach_port_t mach_task_self_;/; s/mach_port_mod_refs(libsystem_self_port(), rp/mach_port_mod_refs(mach_task_self_, rp/'
+! t4_ok "$MUT" || { echo "FAIL: leaked reply port not caught"; exit 6; }
+grep -q reply_port_destroyed "$MD/m4.why" || { echo "FAIL: reply port probe failed the wrong check: $(cat "$MD/m4.why")"; exit 6; }
+echo "  ok: a task name that was never cached leaves the reply port behind"
 mach_no_strays
 ps -axo command= | grep -F "$EO/" | grep -v grep && { echo "FAIL: machsrv left behind"; exit 3; }
 [ "$fail" = 0 ] && echo "libsystem_bootstrap OK"

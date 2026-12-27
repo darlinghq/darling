@@ -20,6 +20,15 @@ int main(void)
 	outn("unknown_port_untouched", none == 0);
 	for (int i = 0; i < 5000; i++) big[i] = 'a';
 	outn("long_name_kr", bootstrap_look_up(bs, big, &none));
+	/* nobody answers on q: the call times out and must still destroy its reply port. This launch runs no initialiser. */
+	static struct { hdr_t h; u32 b[2000]; } m;
+	u32 q = 0;
+	mach_port_allocate(task, RIGHT_RECEIVE, &q);
+	mach_port_insert_right(task, q, q, MAKE_SEND);
+	outn("silent_kr", bootstrap_look_up(q, "x.y", &none));
+	mach_msg(&m, RCV | RCV_TIMEOUT, 0, sizeof m, q, 100, 0);
+	hdr_t r = { BITS(18, 0), 24, m.h.remote, 0, 0, 5 };
+	outn("reply_port_destroyed", m.h.remote && mach_msg(&r, SEND, 24, 0, 0, 0, 0) != 0);
 	_exit(0);
 	return 0;
 }

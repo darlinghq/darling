@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Host unit test of the thread table in libsystem_thread.c (linked in, with a fake thread service): eight threads register at the same moment,
  * 300 rounds, and each must find itself in the table while all eight are live. Prints "thread table ok". */
+#include <mach/mach.h>
 #include <pthread.h>
 #include <stdio.h>
 
@@ -9,6 +10,9 @@ extern void libsystem_thread_init(char **apple);
 extern void *libsystem_thread_entry(void *fn, void *arg);
 extern int libsystem_thread_registered(void);
 void libsystem_tlv_thread_exit(void) {} /* the thread-local storage code is not linked into this test */
+unsigned int libsystem_self_port(void) { return mach_task_self(); }
+void libsystem_wait_word(volatile unsigned int *w, unsigned int v) { (void)w; (void)v; }
+void libsystem_wake_word(volatile unsigned int *w, int n) { (void)w; (void)n; }
 
 static void *fake_self(void) { return (void *)pthread_self(); }
 static struct service fake = { 0, 0, 0, 0, fake_self };

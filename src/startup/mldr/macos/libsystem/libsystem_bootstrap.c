@@ -11,7 +11,7 @@ typedef int kern_return_t;
 typedef mach_u32 mach_port_t;
 extern mach_port_t mach_reply_port(void);
 extern kern_return_t mach_port_mod_refs(mach_port_t, mach_port_t, mach_u32, int);
-extern mach_port_t mach_task_self(void);
+extern mach_port_t libsystem_self_port(void);
 extern kern_return_t mach_msg(void *, int, mach_u32, mach_u32, mach_port_t, mach_u32, mach_port_t);
 
 enum {
@@ -53,7 +53,7 @@ static kern_return_t bs_ask(mach_port_t bp, int id, const char *name, mach_port_
 	h->bits = MACH_BITS_COMPLEX | MACH_DISP_COPY_SEND | (MACH_DISP_MAKE_ONCE << 8);
 	h->size = (mach_u32)((char *)p - (char *)m); h->remote = bp; h->local = rp; h->id = id;
 	kern_return_t kr = mach_msg(m, MACH_OPT_SEND | MACH_OPT_RCV | MACH_OPT_RCV_TIMEOUT, h->size, sizeof m, rp, 3000, 0);
-	mach_port_mod_refs(mach_task_self(), rp, MACH_RIGHT_RECEIVE, -1);
+	mach_port_mod_refs(libsystem_self_port(), rp, MACH_RIGHT_RECEIVE, -1);
 	if (kr) return kr;
 	if (h->id != REPLY_ID || h->size < sizeof(mach_hdr_t) || h->size > sizeof m) return KR_FAILURE;
 	if (h->bits & MACH_BITS_COMPLEX) {

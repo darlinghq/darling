@@ -3,7 +3,7 @@
 # Builds the private arm64 libdispatch.dylib at Release -O2 from pinned Apache-2.0 darling-libdispatch
 # (never vendored) against clean-room headers and our private libSystem.B.dylib (zero .sdk/ leaks).
 # Env: EXT (darling-libdispatch parent), LS_OUT (dir with libSystem.B.dylib and tbd/libSystem.tbd),
-#      CXX_EXT (darling-macos-cxx-runtime/build-macos/dyld/ext), OUT (output dir), HAVE_MACH (default 1).
+#      CXX_EXT (the tree dyld-port/fetch.sh fills, default build-macos/dyld/ext), OUT (output dir), HAVE_MACH (default 1).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

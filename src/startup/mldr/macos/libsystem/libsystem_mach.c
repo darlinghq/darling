@@ -14,9 +14,12 @@ unsigned char NDR_record[8] = { 0, 0, 0, 0, 1, 0, 0, 0 };
 static const struct darling_mach_host_ops *g_host_ops;
 static int g_use_fallback;
 
+// As on the host, each of these three calls gives the caller a new user reference, so code in this library uses libsystem_self_port().
 mach_port_t mach_task_self(void) { return (mach_port_t)MACH_T1(MACH_N_TASK_SELF, 0); }
 mach_port_t mach_thread_self(void) { return (mach_port_t)MACH_T1(MACH_N_THREAD_SELF, 0); }
 mach_port_t mach_host_self(void) { return (mach_port_t)MACH_T1(MACH_N_HOST_SELF, 0); }
+// The trap only while the name is not cached: before libsystem_dyld.c does it, in the self-test's child, and in a launch without initialisers.
+__attribute__((visibility("hidden"))) mach_port_t libsystem_self_port(void) { return mach_task_self_ ? mach_task_self_ : mach_task_self(); }
 mach_port_t mach_reply_port(void) { return (mach_port_t)MACH_T1(MACH_N_REPLY_PORT, 0); }
 mach_port_t thread_get_special_reply_port(void) { return (mach_port_t)MACH_T1(MACH_N_THREAD_GET_SPECIAL_REPLY_PORT, 0); }
 
@@ -102,7 +105,7 @@ static int mig_call(mach_port_t dest, int id, mig_msg_t *m, mach_u32 size, int c
 	m->h.bits = (complex ? MACH_BITS_COMPLEX : 0) | MACH_DISP_COPY_SEND | (MACH_DISP_MAKE_ONCE << 8);
 	m->h.size = size; m->h.remote = dest; m->h.local = rp; m->h.voucher = 0; m->h.id = id;
 	int kr = mach_msg2_trap(m, MACH_OPT_SEND | MACH_OPT_RCV | MACH_OPT_RCV_TIMEOUT | MACH_CLASS_KOBJECT, size, sizeof *m, rp, 2000);
-	mach_port_mod_refs(mach_task_self(), rp, MACH_RIGHT_RECEIVE, -1);
+	mach_port_mod_refs(libsystem_self_port(), rp, MACH_RIGHT_RECEIVE, -1);
 	return kr;
 }
 static void ndr(mig_msg_t *m) { m->body[0] = 0; m->body[1] = 1; } // NDR record: little endian
@@ -113,7 +116,7 @@ static mach_u64 dest_class(mach_port_t dest)
 {
 	mig_msg_t m = { { 0 } };
 	ndr(&m); m.body[2] = dest;
-	if (mig_call(mach_task_self(), MIG_KOBJECT, &m, sizeof(mach_hdr_t) + 12, 0) || m.h.size < 40 || m.body[2]) return MACH_CLASS_QUEUE;
+	if (mig_call(libsystem_self_port(), MIG_KOBJECT, &m, sizeof(mach_hdr_t) + 12, 0) || m.h.size < 40 || m.body[2]) return MACH_CLASS_QUEUE;
 	return m.body[3] == KOBJECT_NONE ? MACH_CLASS_QUEUE : MACH_CLASS_KOBJECT;
 }
 
@@ -145,7 +148,7 @@ kern_return_t mach_vm_deallocate(mach_port_t target, mach_u64 address, mach_u64 
 
 kern_return_t thread_destruct_special_reply_port(mach_port_t reply_port, int rights)
 {
-	mach_port_t self = mach_task_self();
+	mach_port_t self = libsystem_self_port();
 	switch (rights) {
 	case 0: /* THREAD_SPECIAL_REPLY_PORT_ALL */
 		return mach_port_destruct(self, reply_port, -1, 0);
@@ -186,7 +189,7 @@ static void destroy_port_right(mach_port_t self, mach_port_t name, mach_u32 disp
 void mach_msg_destroy(mach_hdr_t *msg)
 {
 	if (!msg || msg->size < sizeof(mach_hdr_t)) return;
-	mach_port_t self = mach_task_self();
+	mach_port_t self = libsystem_self_port();
 	mach_u32 bits = msg->bits;
 	destroy_port_right(self, msg->remote, bits & MACH_BITS_REMOTE_MASK);
 	/* msg->local is the receiver's own receive port, not a transferred right. */
@@ -488,7 +491,7 @@ static long bsd(long n, long a, long b, long c, long d, long e, long *x1, int *e
 
 static int selftest_child(void)
 {
-	mach_port_t t = mach_task_self(), p = 0, q = 0;
+	mach_port_t t = libsystem_self_port(), p = 0, q = 0;
 	if (mach_port_allocate(t, MACH_RIGHT_RECEIVE, &p) || mach_port_insert_right(t, p, p, 20)) return 1;
 	struct { mach_hdr_t h; mach_u32 v, pad[16]; } m = { { 0 } };
 	m.h.bits = MACH_DISP_COPY_SEND; m.h.size = sizeof(mach_hdr_t) + 4; m.h.remote = p; m.h.id = 77; m.v = 0x5e1f7e57;
@@ -571,7 +574,7 @@ static int run_selftest_forked(int *out_st)
 	int err = 0, werr = 0, st = -1;
 	long pid = bsd(2, 0, 0, 0, 0, 0, &child, &err); // fork: in the child x1 is set, checked only after the carry flag
 	if (err) { say("libSystem: mach_msg self-test could not fork\n"); _exit(70); }
-	if (child) _exit(selftest_child());
+	if (child) { mach_task_self_ = 0; _exit(selftest_child()); } // the cached name is the parent's
 	if (bsd(7, pid, (long)&st, 0, 0, 0, 0, &werr) != pid || werr) { say("libSystem: mach_msg self-test could not wait for its child\n"); _exit(70); }
 	if (st == 0) return 0;
 	*out_st = st;

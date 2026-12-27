@@ -1,6 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Release -O2 guest test for the 9 Mach APIs in private libSystem.B.dylib,
  * plus fallback-mode semaphore/MIG coverage. */
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-function"
+#pragma clang diagnostic ignored "-Wmissing-field-initializers"
+#include "probes/mach/mach_raw.h"
+#pragma clang diagnostic pop
 #include <stdint.h>
 
 typedef int kern_return_t;
@@ -96,6 +101,14 @@ extern void *pthread_self(void);
 extern int pthread_setschedparam(void *t, int policy, const struct sched_param *param);
 extern int mprotect(void *addr, unsigned long len, int prot);
 extern void _exit(int status);
+extern mach_port_t mach_reply_port(void);
+extern mach_port_t mach_task_self_;
+extern mach_port_t thread_get_special_reply_port(void);
+extern kern_return_t thread_destruct_special_reply_port(mach_port_t port, int rights);
+extern kern_return_t bootstrap_look_up(mach_port_t bp, const char *name, mach_port_t *sp);
+extern int pthread_create(void **t, const void *attr, void *(*fn)(void *), void *arg);
+extern int pthread_join(void *t, void **ret);
+extern mach_port_t pthread_mach_thread_np(void *t);
 
 static void wr_u32(unsigned char *p, mach_u32 v) { __builtin_memcpy(p, &v, sizeof v); }
 static void wr_u64(unsigned char *p, mach_u64 v) { __builtin_memcpy(p, &v, sizeof v); }
@@ -129,6 +142,55 @@ static void arm_ns(mach_port_t t, mach_port_t p)
 	mach_port_t prev = 0;
 	int kr = mach_port_request_notification(t, p, MACH_NOTIFY_NO_SENDERS, 0, p, MACH_MSG_TYPE_MAKE_SEND_ONCE, &prev);
 	if (kr == 0 && prev) mach_port_deallocate(t, prev);
+}
+
+// Raw mach_msg2 (trap -47) to a kernel object. Not the exported mach_msg: in fallback mode that is the host's 7-argument call,
+// which the kernel kills on a task-port request.
+static int kobject_call(mach_hdr_t *m, mach_u32 rcv_size)
+{
+	return (int)trap(-47, (long)m, 0x200000000l | MACH_OPT_SEND | MACH_OPT_RCV | MACH_OPT_RCV_TIMEOUT, (long)(m->bits | ((mach_u64)m->size << 32)),
+	                 (long)(m->remote | ((mach_u64)m->local << 32)), (long)((mach_u64)(mach_u32)m->id << 32), (long)((mach_u64)m->local << 32), rcv_size, 2000);
+}
+
+// MIG mach_port_get_refs (id 3207 in the SDK's mach/mach_port.h): the call's result, with the user reference count in *refs.
+static int get_refs(mach_port_t name, mach_u32 right, mach_u32 *refs)
+{
+	struct { mach_hdr_t h; mach_u32 body[12]; } m;
+	__builtin_memset(&m, 0, sizeof m);
+	mach_port_t t = mach_task_self_, rp = mach_reply_port();
+	m.h.bits = MACH_MSG_TYPE_COPY_SEND | (MACH_MSG_TYPE_MAKE_SEND_ONCE << 8);
+	m.h.size = sizeof(mach_hdr_t) + 16;
+	m.h.remote = t;
+	m.h.local = rp;
+	m.h.id = 3207;
+	m.body[1] = 1; /* NDR: little endian */
+	m.body[2] = name;
+	m.body[3] = right;
+	int kr = kobject_call(&m.h, sizeof m);
+	mach_port_mod_refs(t, rp, MACH_RIGHT_RECEIVE, -1);
+	if (kr) return kr;
+	if (m.h.id != 3307 || m.h.size < sizeof(mach_hdr_t) + 12) return -1;
+	*refs = m.body[3];
+	return (int)m.body[2];
+}
+
+static mach_port_t worker_port;
+static void *port_worker(void *arg)
+{
+	worker_port = pthread_mach_thread_np(pthread_self());
+	return arg;
+}
+
+// The kernel drops an exiting thread's own right a moment after join returns, so wait for the name to go. A leaked right never goes.
+static int name_gone(mach_port_t name, mach_port_t idle)
+{
+	for (int i = 0; i < 500; i++) {
+		mach_u32 n = 0;
+		unsigned char buf[64];
+		if (get_refs(name, 0 /* send */, &n) == KR_INVALID_NAME) return 1;
+		mach_msg(buf, MACH_OPT_RCV | MACH_OPT_RCV_TIMEOUT, 0, sizeof buf, idle, 2, 0);
+	}
+	return 0;
 }
 
 int main(void)
@@ -547,6 +609,59 @@ int main(void)
 	}
 	printf("vm_remap_ok=%d\n", vm_remap_ok);
 	fail |= !vm_remap_ok;
+
+	/* 11. library calls add no user reference to the task port; the mach_task_self function adds one per call, as on the host */
+	int self_refs_ok = 0;
+	{
+		mach_u32 before = 0, after = 0;
+		mach_port_t q = 0;
+		if (mach_port_allocate(t, MACH_RIGHT_RECEIVE, &q) == 0 &&
+		    mach_port_insert_right(t, q, q, MACH_MSG_TYPE_MAKE_SEND) == 0 &&
+		    get_refs(t, 0 /* send */, &before) == 0 && before) {
+			int calls_ok = 1;
+			for (int i = 0; i < 100 && calls_ok; i++) {
+				mach_port_t hp = 0;
+				unsigned char buf[64];
+				__builtin_memset(buf, 0, sizeof buf);
+				mach_hdr_t *mh = (mach_hdr_t *)buf;
+				mh->bits = MACH_MSG_TYPE_COPY_SEND;
+				mh->size = sizeof(mach_hdr_t);
+				mh->remote = q;
+				calls_ok &= mach_msg(buf, MACH_OPT_SEND, mh->size, 0, 0, 0, 0) == 0;
+				calls_ok &= mach_msg(buf, MACH_OPT_RCV | MACH_OPT_RCV_TIMEOUT, 0, sizeof buf, q, 500, 0) == 0;
+				mach_msg_destroy(mh);
+				calls_ok &= thread_destruct_special_reply_port(thread_get_special_reply_port(), 0) == 0;
+				calls_ok &= bootstrap_look_up(0xdead00, "no.server", &hp) != 0; /* fails at the send, still drops its reply port */
+				calls_ok &= host_get_special_port(h, HOST_LOCAL_NODE, 99, &hp) == KR_INVALID_ARGUMENT;
+			}
+			self_refs_ok = calls_ok && get_refs(t, 0, &after) == 0 && after == before;
+			for (int i = 0; i < 10; i++) self_refs_ok &= mach_task_self() == t;
+			self_refs_ok &= get_refs(t, 0, &after) == 0 && after == before + 10;
+		}
+		if (q) mach_port_mod_refs(t, q, MACH_RIGHT_RECEIVE, -1);
+	}
+	printf("self_refs_ok=%d\n", self_refs_ok);
+	fail |= !self_refs_ok;
+
+	/* 12. a joined thread leaves no right under its port name, and the loop adds none to the task port */
+	int thread_refs_ok = 0;
+	{
+		mach_u32 before = 0, after = 0;
+		mach_port_t idle = 0;
+		if (mach_port_allocate(t, MACH_RIGHT_RECEIVE, &idle) == 0 && get_refs(t, 0, &before) == 0) {
+			int ok = 1;
+			for (int i = 0; i < 50 && ok; i++) {
+				void *th = 0;
+				worker_port = 0;
+				ok = pthread_create(&th, 0, port_worker, 0) == 0 && pthread_join(th, 0) == 0 && worker_port &&
+				     name_gone(worker_port, idle);
+			}
+			thread_refs_ok = ok && get_refs(t, 0, &after) == 0 && after == before;
+		}
+		if (idle) mach_port_mod_refs(t, idle, MACH_RIGHT_RECEIVE, -1);
+	}
+	printf("thread_refs_ok=%d\n", thread_refs_ok);
+	fail |= !thread_refs_ok;
 
 	printf("ALL_OK=%d\n", fail ? 0 : 1);
 	fflush(0);

@@ -27,6 +27,7 @@ kern_return_t thread_destruct_special_reply_port(mach_port_name_t reply_port,
 	enum thread_destruct_special_reply_port_rights rights);
 kern_return_t thread_switch(mach_port_name_t thread_name, int option, mach_msg_timeout_t option_time);
 extern mach_port_t mach_task_self_;
+#define mach_task_self() mach_task_self_ /* as in the SDK: the function adds a reference per call */
 __END_DECLS
 
 #endif

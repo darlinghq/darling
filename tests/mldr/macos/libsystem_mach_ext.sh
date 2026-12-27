@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 # Release -O2 guest test for the 9 Mach APIs in private libSystem.B.dylib (raw and launcher
-# fallback modes), plus 31 strict mutation probes.
+# fallback modes), plus 36 strict mutation probes.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -69,7 +69,7 @@ run_mode() {
 		--run "$TM/launch" --root "$R" "$TM/dyld" "$R/app/mach_ext" > "$TM/$tag.out" 2> "$TM/$tag.err" || rc=$?
 }
 
-EXPECT=(vm_ok=1 notify_ok=1 host_sp_ok=1 host_notify_ok=1 mem_entry_ok=1 destroy_ok=1 sem_ok=1 thread_policy_ok=1 vm_map_ok=1 vm_remap_ok=1 ALL_OK=1)
+EXPECT=(vm_ok=1 notify_ok=1 host_sp_ok=1 host_notify_ok=1 mem_entry_ok=1 destroy_ok=1 sem_ok=1 thread_policy_ok=1 vm_map_ok=1 vm_remap_ok=1 self_refs_ok=1 thread_refs_ok=1 ALL_OK=1)
 check_all() {
 	local f="$1"
 	local kv
@@ -81,7 +81,7 @@ check_all() {
 echo "== raw mode"
 run_mode "$LS_OUT/libSystem.B.dylib" raw raw_ok
 [ "$rc" = 0 ] && check_all "$TM/raw_ok.out" || { echo "FAIL: raw rc=$rc" >&2; cat "$TM/raw_ok.out" "$TM/raw_ok.err" >&2; exit 4; }
-echo "  ok: raw mode (10/10 checks)"
+echo "  ok: raw mode (12/12 checks)"
 
 echo "== a launcher table that fails to parse stops the guest (exit 70, never a silent fallback)"
 sed 's/g_mach_ops.version = DARLING_MACH_HOST_OPS_VER;/g_mach_ops.version = DARLING_MACH_HOST_OPS_VER + 1;/' "$DYLD_DIR/launch.c" > "$TM/launch_badver.c"
@@ -100,6 +100,7 @@ echo "== fallback mode with broken raw trap class (proves kobject MIG calls use 
 fb_src="$MUT_BASE/fb_kcls_src"
 fb_out="$MUT_BASE/fb_kcls_out"
 mkdir -p "$fb_out"
+rm -rf "$fb_src"
 cp -R "$LIBSYS_DIR" "$fb_src"
 python3 -I - "$fb_src/mach_msg.h" <<'PY'
 import pathlib, sys
@@ -114,12 +115,13 @@ PY
 MUSL="$MUSL" "$fb_src/build.sh" "$fb_src" "$fb_out" > "$MUT_BASE/fb_kcls.build" 2>&1 || { cat "$MUT_BASE/fb_kcls.build" >&2; exit 2; }
 run_mode "$fb_out/libSystem.B.dylib" fallback fb_ok
 [ "$rc" = 0 ] && check_all "$TM/fb_ok.out" || { echo "FAIL: fallback (kcls=0) rc=$rc" >&2; cat "$TM/fb_ok.out" "$TM/fb_ok.err" >&2; exit 4; }
-echo "  ok: fallback mode with MACH_CLASS_KOBJECT=0 (10/10 checks via host ops)"
+echo "  ok: fallback mode with MACH_CLASS_KOBJECT=0 (12/12 checks via host ops)"
 
-echo "== mutation probes (31 total)"
+echo "== mutation probes (36 total)"
 mutate_ls() {
-	local name="$1" mode="$2" needle="$3" repl="$4" want="$5"
+	local name="$1" mode="$2" needle="$3" repl="$4" want="$5" file="${6:-libsystem_mach.c}"
 	local msrc="$MUT_BASE/${name}_src" mout="$MUT_BASE/${name}_out"
+	rm -rf "$msrc" "$mout" # an earlier run with the same OUT: cp -R would nest the copy and leave the old source in place
 	mkdir -p "$mout"
 	cp -R "$LIBSYS_DIR" "$msrc"
 	if [ "$name" = "kobj_no_fallback" ] || [ "$name" = "thread_policy_no_fallback" ] || [ "$name" = "vm_map_no_fallback" ] || [ "$name" = "vm_remap_no_fallback" ] || [[ "$name" == *_fb ]]; then
@@ -134,7 +136,7 @@ if text.count(needle) != 1:
 p.write_text(text.replace(needle, repl, 1), encoding="utf-8")
 PY
 	fi
-	python3 -I - "$msrc/libsystem_mach.c" "$needle" "$repl" <<'PY'
+	python3 -I - "$msrc/$file" "$needle" "$repl" <<'PY'
 import pathlib, sys
 p = pathlib.Path(sys.argv[1])
 needle, repl = sys.argv[2], sys.argv[3]
@@ -250,5 +252,11 @@ mutate_ls vm_map_flags_anywhere_fb fallback 'mach_vm_map_fn(target, &a, size, ma
 mutate_ls vm_remap_mask_zeroed_fb fallback 'mach_vm_remap_fn(target, &a, size, mask, flags, src_task, src_address, copy, &c, &x, inheritance)' 'mach_vm_remap_fn(target, &a, size, 0, flags, src_task, src_address, copy, &c, &x, inheritance)' 'vm_remap_ok=0'
 mutate_ls vm_remap_size_trunc_fb fallback 'mach_vm_remap_fn(target, &a, size, mask, flags, src_task, src_address, copy, &c, &x, inheritance)' 'mach_vm_remap_fn(target, &a, (uint32_t)size, mask, flags, src_task, src_address, copy, &c, &x, inheritance)' 'vm_remap_ok=0'
 mutate_ls vm_remap_flags_anywhere_fb fallback 'mach_vm_remap_fn(target, &a, size, mask, flags, src_task, src_address, copy, &c, &x, inheritance)' 'mach_vm_remap_fn(target, &a, size, mask, 1, src_task, src_address, copy, &c, &x, inheritance)' 'vm_remap_ok=0'
+
+mutate_ls task_self_uncached raw 'return mach_task_self_ ? mach_task_self_ : mach_task_self(); }' 'return mach_task_self(); }' 'self_refs_ok=0'
+mutate_ls task_self_fn_cached raw 'mach_port_t mach_task_self(void) { return (mach_port_t)MACH_T1(MACH_N_TASK_SELF, 0); }' 'mach_port_t mach_task_self(void) { return mach_task_self_ ? mach_task_self_ : (mach_port_t)MACH_T1(MACH_N_TASK_SELF, 0); }' 'self_refs_ok=0'
+mutate_ls bootstrap_self_uncached raw 'mach_port_mod_refs(libsystem_self_port(), rp' 'extern mach_port_t mach_task_self(void); mach_port_mod_refs(mach_task_self(), rp' 'self_refs_ok=0' libsystem_bootstrap.c
+mutate_ls srp_self_uncached raw $'	mach_port_t self = libsystem_self_port();\n	switch (rights) {' $'	mach_port_t self = mach_task_self();\n	switch (rights) {' 'self_refs_ok=0'
+mutate_ls thread_port_unreleased raw '	if (mp) mach_port_deallocate(libsystem_self_port(), mp);' '	(void)mp;' 'thread_refs_ok=0' libsystem_thread.c
 
 echo "libsystem_mach_ext OK"
