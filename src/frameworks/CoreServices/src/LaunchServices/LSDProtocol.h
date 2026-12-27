@@ -63,11 +63,25 @@
 // Queue an Apple event for a process that was just started and has not checked in yet (or deliver
 // it at once to one that did). When the process checks in, launchservicesd delivers its first event:
 // the queued events in order, preceded by an open-application event unless the first queued event
-// opens or prints documents. A process that checks in with nothing queued gets open-application
+// is itself one that a launch can begin with: it opens or prints documents, opens a URL, or opens
+// or reopens the application. A process that checks in with nothing queued gets open-application
 // (after a short grace period in which a launch may still queue its events).
 // Request: "pid" (int64), "event" (data, a flattened Apple event), "event_id" (int64, the event's
 // AEEventID, so that the event need not be parsed). Reply: "err".
 #define LSD_OP_AE_QUEUE "ae-queue"
+
+// The process that sends the request answers accessibility requests on a port. The registration lasts until that port
+// dies or the process ends; another one of the same process replaces it. Over the Mach transport only
+// (LSDMachProtocol.h). The process is known by the audit trailer of the message, whatever the request says.
+// Request: a send right to the port. Not answered.
+#define LSD_OP_AX_CHECKIN "ax-checkin"
+
+// Find the accessibility port of a process by "pid" (int64). Over the Mach transport only.
+// Reply: "err" (procNotFound when there is none), "pid-version" (int64, from the audit trailer of the check-in; the
+// process ID can be used again, both together cannot) and a send right to the port. The process chose the port, and
+// another one can receive on it: only the audit trailer of an answer tells who sent it.
+#define LSD_OP_AX_LOOKUP "ax-lookup"
+#define LSD_KEY_PID_VERSION "pid-version"
 
 #define LSD_KEY_EVENT_ID "event_id"
 
