@@ -39,7 +39,7 @@ long gmem_set_strict(int on);                  /* intersection host prot when mi
 long gmem_host_prot(uint64_t addr, unsigned *u_out, unsigned *i_out); /* union and intersection of containing 16K page */
 /* Threads: every call below takes one async-signal-safe lock. A thread that faults inside gmem and re-enters exits 70. */
 /* Raise (1) or lower (0) the host pages of a range. Raises count per host page: the first sets the union, the last lower
- * the intersection. A failed raise counts nothing. */
+ * the intersection, and a raised page stays host-accessible across an unmap. A failed raise counts nothing. */
 long gmem_host_sync(uint64_t addr, uint64_t len, int use_union);
 long gmem_pin(uint64_t addr, uint64_t len, unsigned access); /* gmem_check plus raise; 0 or GMEM_EFAULT */
 void gmem_unpin(uint64_t addr, uint64_t len);                /* only after a successful pin */

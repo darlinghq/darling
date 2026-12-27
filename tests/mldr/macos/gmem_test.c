@@ -721,7 +721,7 @@ static void t_strict(void)
 	teardown();
 }
 
-/* ---- counted raises and pins across threads ---- */
+/* ---- counted raises, pins and unmap under a pin ---- */
 
 static void child_fault(int sig) { (void)sig; _exit(99); }
 
@@ -758,6 +758,152 @@ static void t_raise_count(void)
 	teardown();
 }
 
+/* one 4K page of a pinned host page goes; the neighbours stay */
+static void pinned_partial(int strict, int remap_while_pinned)
+{
+	setup();
+	EQ(gmem_set_strict(strict), 0);
+	EQ(gmem_map(pg(0), 4 * P, R | W, PRIV, -1, 0), (long)pg(0));
+	fill(0, 4, 0xaa);
+	EQ(gmem_pin(pg(1), P, W), 0);
+	EQ(gmem_unmap(pg(1), P), 0);
+	EQ(gmem_check(pg(1), 1, R), GMEM_EFAULT);
+	EQ(gmem_pin(pg(1), P, R), GMEM_EFAULT);
+	CHECK(!write_faults(pg(1)));
+	EQ(host_prot(pg(0)), R | W);
+	CHECK(((uint8_t *)pg(0))[P - 1] == 0xaa && ((uint8_t *)pg(2))[0] == 0xaa);
+	CHECK(is_zero(1));
+	fill(1, 1, 0x55); /* the late host write */
+	if (!remap_while_pinned) {
+		gmem_unpin(pg(1), P);
+		EQ(host_prot(pg(0)), strict ? 0 : R | W);
+	}
+	EQ(gmem_map(pg(1), P, R | W, PRIV, -1, 0), (long)pg(1));
+	CHECK(is_zero(1));
+	CHECK(((uint8_t *)pg(2))[0] == 0xaa);
+	if (remap_while_pinned) gmem_unpin(pg(1), P);
+	teardown();
+}
+
+/* a whole pinned host page goes: scratch memory until the last lower, then nothing */
+static void pinned_whole(int strict, int shared)
+{
+	setup();
+	EQ(gmem_set_strict(strict), 0);
+	CHECK(pwrite(fd_rw, filebuf, FILESZ, 0) == FILESZ);
+	if (shared) EQ(gmem_map(pg(0), 4 * P, R | W, GMEM_MAP_SHARED, fd_rw, 0), (long)pg(0));
+	else EQ(gmem_map(pg(0), 4 * P, R | W, PRIV, -1, 0), (long)pg(0));
+	EQ(gmem_pin(pg(0), P, W), 0);
+	EQ(gmem_pin(pg(1), P, W), 0);
+	EQ(gmem_unmap(pg(0), 4 * P), 0);
+	EQ(gmem_check(pg(0), 1, R), GMEM_EFAULT);
+	CHECK(!write_faults(pg(0)));
+	CHECK(is_zero(0));
+	fill(0, 1, 0x99);
+	uint8_t b = 0;
+	CHECK(pread(fd_rw, &b, 1, 0) == 1 && b == filebuf[0]); /* the file is out of reach */
+	gmem_unpin(pg(0), P);
+	CHECK(!write_faults(pg(0)));
+	gmem_unpin(pg(1), P);
+	EQ(host_prot(pg(0)), 0);
+	CHECK(write_faults(pg(0)));
+	EQ(gmem_map(pg(0), 4 * P, R | W, PRIV, -1, 0), (long)pg(0));
+	CHECK(is_zero(0));
+	teardown();
+}
+
+static void t_pinned(void)
+{
+	for (int strict = 0; strict < 2; strict++) {
+		pinned_partial(strict, 0);
+		pinned_partial(strict, 1);
+		pinned_whole(strict, 0);
+		pinned_whole(strict, 1);
+	}
+}
+
+static void t_pending_fail(void)
+{
+	int pp[2];
+	CHECK(pipe(pp) == 0);
+	setup();
+	EQ(gmem_set_strict(1), 0);
+	EQ(gmem_map(pg(0), 4 * P, R | W, PRIV, -1, 0), (long)pg(0));
+	EQ(gmem_pin(pg(0), P, W), 0);
+	EQ(gmem_unmap(pg(0), 4 * P), 0);
+	EQ(gmem_map(pg(0), 4 * P, R | W, FILEPRIV, pp[0], 0), -29); /* pread fails on a pipe */
+	EQ(gmem_query(pg(0)), GMEM_ENOMEM);
+	CHECK(!write_faults(pg(0)));
+	gmem_unpin(pg(0), P);
+	CHECK(write_faults(pg(0)));
+	teardown();
+	close(pp[0]);
+	close(pp[1]);
+}
+
+/* a shared map over a pinned, unmapped page replaces it and ends the pending state */
+static void replace_shared(int strict, int fd)
+{
+	setup();
+	EQ(gmem_set_strict(strict), 0);
+	CHECK(pwrite(fd_rw, filebuf, FILESZ, 0) == FILESZ);
+	EQ(gmem_map(pg(0), 4 * P, R | W, PRIV, -1, 0), (long)pg(0));
+	EQ(gmem_pin(pg(0), P, W), 0);
+	EQ(gmem_unmap(pg(0), 4 * P), 0);
+	/* a shared map that fails after replacing the pages leaves scratch memory, not nothing */
+	EQ(gmem_map(pg(0), 4 * P, R | W | X, GMEM_MAP_SHARED, fd_rw, 0), -13);
+	CHECK(!write_faults(pg(0)));
+	EQ(gmem_map(pg(0), 4 * P, R, GMEM_MAP_SHARED, fd, 0), (long)pg(0));
+	EQ(gmem_protect(pg(0), 4 * P, R), 0); /* RW over a read-only file would be refused */
+	CHECK(write_faults(pg(0)));           /* and over a writable one would reach the file */
+	CHECK(memcmp((void *)pg(0), filebuf, 4 * P) == 0);
+	/* unmapped again while still pinned: pending once more */
+	EQ(gmem_unmap(pg(0), 4 * P), 0);
+	CHECK(!write_faults(pg(0)));
+	fill(0, 1, 0x99);
+	uint8_t b = 0;
+	CHECK(pread(fd_rw, &b, 1, 0) == 1 && b == filebuf[0]);
+	gmem_unpin(pg(0), P);
+	CHECK(write_faults(pg(0)));
+	teardown();
+}
+
+static void t_replace(void)
+{
+	for (int strict = 0; strict < 2; strict++) {
+		replace_shared(strict, fd_ro);
+		replace_shared(strict, fd_rw);
+	}
+}
+
+/* several host pages go at once while a later one is pinned: that one alone stays accessible */
+static void t_release_pinned(void)
+{
+	setup();
+	EQ(gmem_map(pg(0), 12 * P, R | W, PRIV, -1, 0), (long)pg(0));
+	EQ(gmem_pin(pg(4), P, W), 0);
+	EQ(gmem_unmap(pg(0), 12 * P), 0);
+	CHECK(write_faults(pg(0)) && write_faults(pg(8)));
+	CHECK(!write_faults(pg(4)));
+	gmem_unpin(pg(4), P);
+	CHECK(write_faults(pg(4)));
+	teardown();
+}
+
+/* the neighbours of a pending page ask for X, the pending page must not have it */
+static void t_pending_x(void)
+{
+	setup();
+	EQ(gmem_map(pg(0), 4 * P, R | X, PRIV, -1, 0), (long)pg(0));
+	EQ(host_prot(pg(0)), R | X);
+	EQ(gmem_pin(pg(1), P, R), 0);
+	EQ(gmem_unmap(pg(1), P), 0);
+	EQ(host_prot(pg(0)), R | W);
+	gmem_unpin(pg(1), P);
+	EQ(host_prot(pg(0)), R | X);
+	teardown();
+}
+
 /* turning strict mode on does not close a page a pin holds open */
 static void t_strict_pinned(void)
 {
@@ -769,6 +915,26 @@ static void t_strict_pinned(void)
 	CHECK(!write_faults(pg(0)));
 	gmem_unpin(pg(0), P);
 	CHECK(write_faults(pg(0)));
+	teardown();
+}
+
+/* each change of a host page is recorded for that page and no other */
+#define CHANGES(op) do { uint64_t near = gmem_changes(pg(0)), far = gmem_changes(pg(8)); op; \
+	CHECK(gmem_changes(pg(0)) != near); EQ(gmem_changes(pg(8)), far); } while (0)
+static void t_changes(void)
+{
+	setup();
+	EQ(gmem_changes(BASE - P), 0);
+	EQ(gmem_changes(BASE + SZ), 0);
+	EQ(gmem_map(pg(8), 4 * P, R | W, PRIV, -1, 0), (long)pg(8)); /* whole: strict mode leaves it alone */
+	CHANGES(EQ(gmem_map(pg(0), 2 * P, R | W, PRIV, -1, 0), (long)pg(0)));
+	CHANGES(EQ(gmem_protect(pg(1), P, 0), 0));
+	CHANGES(EQ(gmem_set_strict(1), 0));
+	CHANGES(EQ(gmem_pin(pg(0), P, R), 0));   /* the raise opens the mixed page */
+	CHANGES(gmem_unpin(pg(0), P));           /* and the last lower closes it */
+	CHANGES(EQ(gmem_unmap(pg(1), P), 0));
+	CHANGES(EQ(gmem_set_strict(0), 0); EQ(gmem_pin(pg(0), P, R), 0); EQ(gmem_unmap(pg(0), P), 0));
+	CHANGES(gmem_unpin(pg(0), P));           /* finishing a pending page */
 	teardown();
 }
 
@@ -903,9 +1069,9 @@ static void t_stress(void)
 }
 
 static const struct { const char *name; void (*fn)(void); } thread_tests[] = {
-	{ "raise_count", t_raise_count },   
-	  { "strict_pinned", t_strict_pinned },
-	 { "map_race", t_map_race },
+	{ "raise_count", t_raise_count }, { "pinned", t_pinned }, { "pending_fail", t_pending_fail }, { "replace", t_replace },
+	{ "release_pinned", t_release_pinned }, { "pending_x", t_pending_x }, { "strict_pinned", t_strict_pinned },
+	{ "changes", t_changes }, { "map_race", t_map_race },
 	{ "pin_undo", t_pin_undo }, { "die", t_die }, { "stress", t_stress },
 };
 

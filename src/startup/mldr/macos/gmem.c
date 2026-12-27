@@ -19,6 +19,7 @@ static uint8_t *g_tab;
 static uint64_t g_tabsz;
 static int g_strict;
 static uint16_t *g_ref;  /* raises in force per host page */
+static uint8_t *g_pend;  /* unmapped while raised: host includes RW until the last lower cleans up */
 static uint32_t *g_gen;  /* changes per host page, so a retry is bounded by its own page only */
 static uint64_t g_lock;
 
@@ -88,6 +89,7 @@ static unsigned hinter(uint64_t h, const struct op *o)
 
 static unsigned hprot(uint64_t h, const struct op *o)
 {
+	if (g_pend[h]) return (hunion(h, o, 0, 0) | GMEM_PROT_READ | GMEM_PROT_WRITE) & ~GMEM_PROT_EXEC;
 	return g_strict && !g_ref[h] ? hinter(h, o) : hunion(h, o, 0, 0);
 }
 
@@ -148,6 +150,54 @@ static void zero_range(uint64_t a, uint64_t len)
 	for (uint64_t *p = (uint64_t *)a; p < (uint64_t *)(a + len); p++) *p = 0;
 }
 
+/* MAP_FIXED replaces atomically, so a host access in flight hits the old or the new memory, never nothing */
+static long scratch(uint64_t h)
+{
+	long r = sys_mmap((void *)haddr(h), GMEM_HOST_PAGE, PROT_READ | PROT_WRITE, NOMAP_FLAGS, -1, 0);
+	return is_err(r) ? r : 0;
+}
+
+/* Every release of host pages: a raised page gets scratch memory, the rest go back to the reservation. */
+static long release(uint64_t hs, uint64_t hn)
+{
+	long err = 0;
+	for (uint64_t h = hs, run = hs; h <= hs + hn; h++) {
+		if (h < hs + hn && !g_ref[h]) { g_pend[h] = 0; continue; }
+		if (h > run) {
+			long r = reserve(haddr(run), (h - run) * GMEM_HOST_PAGE);
+			if (r && !err) err = r;
+		}
+		run = h + 1;
+		if (h == hs + hn) break;
+		long r = scratch(h);
+		if (r && !err) err = r;
+		g_pend[h] = 1;
+	}
+	return err;
+}
+
+static void zero_unmapped(uint64_t h, const struct op *o)
+{
+	for (unsigned k = 0; k < HP_PAGES; k++)
+		if (!(nstate(h * HP_PAGES + k, o) & S_MAP)) zero_range(haddr(h) + k * GMEM_PAGE, GMEM_PAGE);
+}
+
+/* The last lower of a page unmapped while raised: what was written into the holes meanwhile goes away. */
+static long finish_pending(uint64_t h)
+{
+	unsigned n;
+	hunion(h, 0, 0, &n);
+	if (n) {
+		long r = sys_mprotect((void *)haddr(h), GMEM_HOST_PAGE, PROT_READ | PROT_WRITE);
+		if (is_err(r)) return r;
+		zero_unmapped(h, 0);
+	}
+	g_pend[h] = 0;
+	if (!n) return release(h, 1);
+	long r = sys_mprotect((void *)haddr(h), GMEM_HOST_PAGE, hprot(h, 0));
+	return is_err(r) ? r : 0;
+}
+
 static long lower_locked(uint64_t h0, uint64_t h1)
 {
 	long err = 0;
@@ -155,7 +205,8 @@ static long lower_locked(uint64_t h0, uint64_t h1)
 		if (!g_ref[h]) DIE("unpin without a pin");
 		if (--g_ref[h]) continue;
 		long r = 0;
-		if (g_strict) {
+		if (g_pend[h]) { changed(h, h); r = finish_pending(h); }
+		else if (g_strict) {
 			unsigned u = hunion(h, 0, 0, 0), inter = hinter(h, 0);
 			if (u != inter) { changed(h, h); r = sys_mprotect((void *)haddr(h), GMEM_HOST_PAGE, inter); }
 		}
@@ -201,8 +252,8 @@ long gmem_init(uint64_t base, uint64_t size)
 	if (g_tab) return GMEM_EBUSY;
 	if (!size || ((base | size) & (GMEM_HOST_PAGE - 1))) return GMEM_EINVAL;
 	if (base + size < base) return GMEM_EOVERFLOW;
-	/* one byte per guest page, then a change record and a count per host page */
-	uint64_t np = size / GMEM_PAGE, nh = size / GMEM_HOST_PAGE, tsz = np + nh * 6;
+	/* one byte per guest page; then a change record, a count and a pending byte per host page */
+	uint64_t np = size / GMEM_PAGE, nh = size / GMEM_HOST_PAGE, tsz = np + nh * 7;
 	long t = sys_mmap(0, (long)tsz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
 	if (is_err(t)) return t;
 	long w = sys_mmap((void *)base, (long)size, 0, MAP_PRIVATE | MAP_ANON, -1, 0);
@@ -215,6 +266,7 @@ long gmem_init(uint64_t base, uint64_t size)
 	g_base = base; g_size = size; g_tab = (uint8_t *)t; g_tabsz = tsz; g_strict = 0;
 	g_gen = (uint32_t *)(void *)(g_tab + np); /* np is a multiple of 4 */
 	g_ref = (uint16_t *)(void *)(g_gen + nh);
+	g_pend = (uint8_t *)(g_ref + nh);
 	return 0;
 }
 
@@ -236,14 +288,12 @@ static long map_shared(const struct op *o, uint64_t a, uint64_t len, long fd, lo
 	if ((uint64_t)off + len - GMEM_HOST_PAGE >= st[12]) return GMEM_EINVAL; /* last host page must start inside the file */
 	r = sys_mmap((void *)a, (long)len, o->prot & ~GMEM_PROT_EXEC, MAP_FIXED | 1 /* MAP_SHARED */, fd, off);
 	if (!is_err(r) && (o->prot & GMEM_PROT_EXEC)) r = sys_mprotect((void *)a, (long)len, o->prot);
-	if (is_err(r)) { reserve(a, len); return r; }
+	uint64_t h0 = o->i0 / HP_PAGES, hn = o->i1 / HP_PAGES - h0;
+	if (is_err(r)) { release(h0, hn); return r; }
+	/* the replaced pages are the file's now: keeping RW on them would fail or reach the file */
+	for (uint64_t h = h0; h < h0 + hn; h++) g_pend[h] = 0;
 	commit(o, S_SHR);
 	return 0;
-}
-
-static long release(uint64_t hs, uint64_t hn)
-{
-	return hn ? reserve(haddr(hs), hn * GMEM_HOST_PAGE) : 0;
 }
 
 /* drop host pages that hold no mapped 4K page, so they are not left resident */
@@ -262,6 +312,14 @@ static long map_copy(const struct op *o, uint64_t a, uint64_t len, long fd, long
 {
 	uint64_t h0 = o->i0 / HP_PAGES, h1 = (o->i1 - 1) / HP_PAGES + 1;
 	long r = 0;
+	/* a raised page may have taken late writes into the holes this map fills */
+	for (uint64_t h = h0; h < h1; h++) {
+		if (!g_pend[h]) continue;
+		r = sys_mprotect((void *)haddr(h), GMEM_HOST_PAGE, PROT_READ | PROT_WRITE);
+		if (is_err(r)) return r;
+		zero_unmapped(h, 0);
+	}
+	r = 0;
 	if (!anon) {
 		r = sync_prot(h0, h1, o, 1);
 		for (uint64_t n = 0; !is_err(r) && n < len;) {
@@ -363,13 +421,14 @@ static long unmap_locked(uint64_t addr, uint64_t len)
 		unsigned old = hprot(h, 0), nw = hprot(h, &o), cur = old;
 		if (oldm == newm) continue; /* nothing mapped in range */
 		changed(h, h);
-		if (!newm) {
+		if (!newm) { /* release() puts scratch memory under a raised page */
 			if (rn && h == rs + rn) { rn++; continue; }
 			r = release(rs, rn);
 			if (r && !err) err = r;
 			rs = h; rn = 1;
 			continue;
 		}
+		if (g_ref[h]) { g_pend[h] = 1; nw = hprot(h, &o); }
 		if (!(old & GMEM_PROT_WRITE)) {
 			r = sys_mprotect((void *)haddr(h), GMEM_HOST_PAGE, GMEM_PROT_READ | GMEM_PROT_WRITE);
 			if (is_err(r)) { if (!err) err = r; continue; } /* cannot clear: report, do not fault */

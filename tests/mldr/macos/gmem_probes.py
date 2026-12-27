@@ -54,7 +54,7 @@ M = [
  ("shared exec mprotect skipped", "if (!is_err(r) && (o->prot & GMEM_PROT_EXEC)) r =", "if (0) r ="),
  ("sync run merges different prots", "(h == hb || u != rp)", "(h == hb)"),
  ("release run merges gaps", "if (rn && h == rs + rn) {", "if (rn) {"),
- ("release wrong length", "return hn ? reserve(haddr(hs), hn * GMEM_HOST_PAGE) : 0;", "return hn ? reserve(haddr(hs), GMEM_HOST_PAGE) : 0;"),
+ ("release wrong length", "long r = reserve(haddr(run), (h - run) * GMEM_HOST_PAGE);", "long r = reserve(haddr(run), GMEM_HOST_PAGE);"),
  ("check accepts any bit", "if ((s & access) != access) return GMEM_EACCES;", "if (access && !(s & access)) return GMEM_EACCES;"),
  ("query shows prot of unmapped", "return (s & S_MAP) ? (long)(s & PERM) : GMEM_ENOMEM;", "return (long)(s & PERM);"),
  ("pread not clamped", "chunk = len - n > (1UL << 30) ? (1L << 30) : (long)(len - n);", "chunk = (long)(len - n);"),
@@ -63,18 +63,31 @@ M = [
  ("failed copy leaves pages resident", "release_empty(h0, h1);\n\t\treturn r;", "return r;"),
  ("no icache after copy", "if (!anon && (o->prot & GMEM_PROT_EXEC)) icache_inval(a, len);", ""),
  ("no icache after protect", "if (prot & GMEM_PROT_EXEC) icache_inval(addr, len);", ""),
- ("shared failure keeps mapping", "if (is_err(r)) { reserve(a, len); return r; }", "if (is_err(r)) return r;"),
- ("shared failure ignores error", "if (is_err(r)) { reserve(a, len); return r; }", "if (is_err(r)) { reserve(a, len); return 0; }"),
+ ("shared failure keeps mapping", "if (is_err(r)) { release(h0, hn); return r; }", "if (is_err(r)) return r;"),
+ ("shared failure ignores error", "if (is_err(r)) { release(h0, hn); return r; }", "if (is_err(r)) { release(h0, hn); return 0; }"),
  ("map shared X without drop", "o->prot & ~GMEM_PROT_EXEC, MAP_FIXED", "o->prot, MAP_FIXED"),
 ]
 
-# threads (counts and the table lock): (name, old, new, the GMEM_TEST that must fail, 5 runs of 5)
+# threads (counts, the table lock, unmap under a pin): (name, old, new, the GMEM_TEST that must fail, 5 runs of 5)
 T = [
  ("no refcount", "if (--g_ref[h]) continue;", "--g_ref[h];", "raise_count"),
  ("no lock in gmem_host_sync", "lock();\n\tlong r = span_check(addr, len);\n\tif (!r) {\n\t\tuint64_t h0 = hindex(addr), h1 = hindex(addr + len - 1);\n\t\tr = use_union ? raise_locked(h0, h1) : lower_locked(h0, h1);\n\t}\n\tunlock();",
   "long r = span_check(addr, len);\n\tif (!r) {\n\t\tuint64_t h0 = hindex(addr), h1 = hindex(addr + len - 1);\n\t\tr = use_union ? raise_locked(h0, h1) : lower_locked(h0, h1);\n\t}", "stress"),
  ("no lock owner check", "if (seen == me) DIE(\"fault while holding the table lock\");", "", "die"),
+ ("pending bit ignored", "if (g_pend[h]) { changed(h, h); r = finish_pending(h);", "if (0) { r = finish_pending(h);", "pinned"),
+ ("no zeroing at the last lower", "zero_unmapped(h, 0);\n\t}\n\tg_pend[h] = 0;", "}\n\tg_pend[h] = 0;", "pinned"),
+ ("no zeroing at remap", "zero_unmapped(h, 0);\n\t}\n\tr = 0;", "}\n\tr = 0;", "pinned"),
+ ("partial unmap not marked pending", "if (g_ref[h]) { g_pend[h] = 1; nw = hprot(h, &o); }", "", "pinned"),
+ ("copy rollback without the release helper", "{ release(rs, rn); rn = 0; }", "{ reserve(haddr(rs), rn * GMEM_HOST_PAGE); rn = 0; }", "pending_fail"),
+ ("shared rollback without the release helper", "if (is_err(r)) { release(h0, hn); return r; }", "if (is_err(r)) { reserve(a, len); return r; }", "replace"),
+ ("pending bit kept after shared replacement", "for (uint64_t h = h0; h < h0 + hn; h++) g_pend[h] = 0;\n", "\n", "replace"),
  ("failed raise not undone", "if (h > h0) lower_locked(h0, h - 1);", "", "pin_undo"),
+ ("no change record", "__atomic_store_n(&GEN(h), GEN(h) + 1, __ATOMIC_RELAXED);", "(void)h;", "changes"),
+ ("one change record for the window", "#define GEN(h) g_gen[h]", "#define GEN(h) g_gen[0]", "changes"),
+ ("no change recorded by a lower", "if (u != inter) { changed(h, h);", "if (u != inter) {", "changes"),
+ ("no change recorded by a raise", "if (u != hinter(h, 0)) { changed(h, h);", "if (u != hinter(h, 0)) {", "changes"),
+ ("pending page keeps X", "| GMEM_PROT_READ | GMEM_PROT_WRITE) & ~GMEM_PROT_EXEC;", "| GMEM_PROT_READ | GMEM_PROT_WRITE);", "pending_x"),
+ ("release of several pages ignores a later pin", "if (h < hs + hn && !g_ref[h])", "if (h < hs + hn && !g_ref[hs])", "release_pinned"),
  ("no lock in gmem_map", "lock();\n\tlong r = map_locked(addr, len, prot, flags, fd, off);\n\tunlock();", "long r = map_locked(addr, len, prot, flags, fd, off);", "map_race"),
  ("strict mode ignores pins", "GMEM_HOST_PAGE, hprot(h, 0));\n\t\tif (is_err(r) && !err) err = r;", "GMEM_HOST_PAGE, inter);\n\t\tif (is_err(r) && !err) err = r;", "strict_pinned"),
 ]

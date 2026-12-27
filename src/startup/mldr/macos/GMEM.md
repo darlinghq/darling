@@ -45,7 +45,13 @@ handler may call in. A thread that faults inside gmem and re-enters exits 70 ins
 blocking host call; `gmem_map` does hold it while copying a private file.
 
 - Each host page counts its raises. The first sets the union, the last lower the intersection; host protection is the union
-  while the count is above zero. `gmem_pin` is `gmem_check` plus a raise in one step (a failed pin counts nothing). `gmem_unpin` without a pin exits 70.
+  while the count is above zero. `gmem_pin` is `gmem_check` plus a raise in one step (a failed pin counts nothing). `gmem_unpin` without a pin exits 70. Union mode counts too, for the next rule.
+- Unmapping a pinned page completes for the guest at once and never waits; the pin only keeps the host address usable. A
+  host page with no 4K page left is replaced by anonymous scratch memory in one `MAP_FIXED`, which also puts a shared file
+  out of reach; one with neighbours is zero-filled and kept RW without X. Either is marked pending, and the last lower zeroes
+  the holes again and then drops the page or restores its protection. A map into a pending page zeroes it first; a shared map
+  replaces it and ends the pending state. So a caller may free the address range right after the unmap: a late host write
+  into a reused address lands in the new mapping, as on macOS.
 
 ## FEX hook points (`FEXCore/HLE/SyscallHandler.h`)
 
