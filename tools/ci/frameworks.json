@@ -243,6 +243,7 @@
   "pfw-AvatarKitContent": {"dirs": ["src/private-frameworks/AvatarKitContent"], "deps": []},
   "pfw-AvatarPersistence": {"dirs": ["src/private-frameworks/AvatarPersistence"], "deps": []},
   "pfw-BackBoardServices": {"dirs": ["src/private-frameworks/BackBoardServices"], "deps": []},
+  "pfw-Backup": {"dirs": ["src/private-frameworks/Backup"], "deps": ["gui-cluster"]},
   "pfw-BaseBoard": {"dirs": ["src/private-frameworks/BaseBoard"], "deps": []},
   "pfw-BiometricKit": {"dirs": ["src/private-frameworks/BiometricKit"], "deps": []},
   "pfw-BlastDoor": {"dirs": ["src/private-frameworks/BlastDoor"], "deps": []},
