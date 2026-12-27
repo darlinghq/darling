@@ -17,25 +17,45 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#import <AVFAudio/AVAudioFile.h>
 #import <AVFAudio/AVAudioPlayerNode.h>
 #import <AVFAudio/AVAudioPCMBuffer.h>
 #import "AVAudioNodeInternal.h"
 #import "AVFAudioStub.h"
 #include <Block.h>
 #include <dispatch/dispatch.h>
+#include <math.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdlib.h>
 
 #define AE_LOG_ONCE(...) \
 	do { static dispatch_once_t once; dispatch_once(&once, ^{ NSLog(__VA_ARGS__); }); } while (0)
 
-// One scheduled buffer. The buffer's pointers and length are taken when it is scheduled, so the
+enum { kChunkFrames = 32768 };
+
+// A part of a file, read in two chunks that take turns: one plays while the other is filled.
+typedef struct AEPlayerStream {
+	ExtAudioFileRef file; // only the reader queue uses it once the item is queued
+	float **data[2]; // of each chunk, the samples of each channel
+	AVAudioFrameCount frames[2]; // 0 while the chunk waits to be filled
+	SInt64 left; // frames still to be read
+	unsigned current; // the chunk to play
+	unsigned filling; // the chunk to fill
+	bool ended; // nothing more will be read
+} AEPlayerStream;
+
+struct AEPlayerCore;
+
+// One scheduled buffer or part of a file. The buffer's pointers and length are taken when it is scheduled, so the
 // render sends no messages for them; the samples are not copied.
 // GUESS: a frameLength changed after scheduling has no effect.
 typedef struct AEPlayerItem {
 	struct AEPlayerItem *next;
+	struct AEPlayerCore *core; // counted
 	AVAudioPCMBuffer *buffer; // retained
+	AEPlayerStream *stream; // NULL for a buffer
 	AVAudioNodeCompletionHandler handler; // copied, may be nil
 	float *const *data; // NULL for a buffer that is not float32
 	NSUInteger stride;
@@ -45,22 +65,104 @@ typedef struct AEPlayerItem {
 	bool refused; // dropped without being played
 } AEPlayerItem;
 
-// Owned by the node alone. The render block holds a plain pointer to it: a render holds the node
-// through the engine's snapshot.
+// Owned by the node and its items. The render block holds a plain pointer to it: a render holds the
+// node through the engine's snapshot.
 typedef struct AEPlayerCore {
-	pthread_mutex_t lock; // guards everything below; no other lock is taken while it is held
+	_Atomic int references;
 	dispatch_queue_t handlers; // serial
+	dispatch_queue_t reader; // serial, reads files; never waits for the handlers
+	pthread_cond_t filled; // a chunk was filled, or its file ended
+	pthread_mutex_t lock; // guards everything below; no other lock is taken while it is held
 	AEPlayerItem *head, *tail; // the head is playing
 	AVAudioFrameCount offset; // next frame of the head
 	bool playing;
 	bool formatRefused;
+	bool offline; // the render can wait for a file
 } AEPlayerCore;
+
+static void AEPlayerRelease(AEPlayerCore *core)
+{
+	if (atomic_fetch_sub(&core->references, 1) != 1)
+		return;
+	dispatch_release(core->handlers);
+	dispatch_release(core->reader);
+	pthread_cond_destroy(&core->filled);
+	pthread_mutex_destroy(&core->lock);
+	free(core);
+}
+
+static void AEPlayerStreamFree(AEPlayerStream *stream)
+{
+	if (stream->file)
+		ExtAudioFileDispose(stream->file);
+	for (int i = 0; i < 2; i++)
+	{
+		if (stream->data[i])
+			free(stream->data[i][0]);
+		free(stream->data[i]);
+	}
+	free(stream);
+}
+
+// On the reader queue. Fills the next chunk.
+static void AEPlayerFill(void *context)
+{
+	AEPlayerItem *item = context;
+	AEPlayerCore *core = item->core;
+	AEPlayerStream *stream = item->stream;
+	pthread_mutex_lock(&core->lock);
+	const bool ended = stream->ended;
+	pthread_mutex_unlock(&core->lock);
+	if (ended)
+		return;
+
+	// The render does not look at this chunk before its frame count is set.
+	float **data = stream->data[stream->filling];
+	const UInt32 wanted = (UInt32)MIN(stream->left, kChunkFrames);
+	UInt32 done = 0;
+	OSStatus status = noErr;
+	AudioBufferList *list = malloc(offsetof(AudioBufferList, mBuffers) + item->channels * sizeof(AudioBuffer));
+	if (!list)
+		status = kAudio_MemFullError;
+	while (status == noErr && done < wanted)
+	{
+		UInt32 count = wanted - done;
+		list->mNumberBuffers = item->channels;
+		for (AVAudioChannelCount c = 0; c < item->channels; c++)
+			list->mBuffers[c] = (AudioBuffer) { 1, count * (UInt32)sizeof(float), data[c] + done };
+		status = ExtAudioFileRead(stream->file, &count, list);
+		if (status != noErr || count == 0)
+			break;
+		done += count;
+	}
+	free(list);
+	if (status != noErr)
+		NSLog(@"AVAudioPlayerNode: reading a file failed (%d), the rest of it is not played", (int)status);
+
+	pthread_mutex_lock(&core->lock);
+	stream->left -= done;
+	stream->ended = done < wanted || stream->left == 0;
+	stream->frames[stream->filling] = done;
+	stream->filling ^= 1;
+	pthread_cond_broadcast(&core->filled);
+	pthread_mutex_unlock(&core->lock);
+}
+
+static void AEPlayerNothing(void *context)
+{
+}
 
 // On the handler queue, with no lock held. The only place where a handler is called or a buffer
 // released, both of which run the program's code.
 static void AEPlayerItemDone(void *context)
 {
 	AEPlayerItem *item = context;
+	if (item->stream)
+	{
+		// A chunk may still be being filled. No new one is asked for once the item has left the queue.
+		dispatch_sync_f(item->core->reader, NULL, AEPlayerNothing);
+		AEPlayerStreamFree(item->stream);
+	}
 	@autoreleasepool
 	{
 		if (item->refused && !item->data)
@@ -73,6 +175,7 @@ static void AEPlayerItemDone(void *context)
 			Block_release(item->handler);
 		}
 		[item->buffer release];
+		AEPlayerRelease(item->core);
 		free(item);
 	}
 }
@@ -131,6 +234,20 @@ static OSStatus AEPlayerRender(AEPlayerCore *core, BOOL *isSilence, AVAudioFrame
 		while (core->playing && core->head && done < frames)
 		{
 			AEPlayerItem *item = core->head;
+			AEPlayerStream *stream = item->stream;
+			if (stream)
+			{
+				item->data = stream->data[stream->current];
+				item->frames = stream->frames[stream->current];
+				if (item->frames == 0 && !stream->ended)
+				{
+					// The file was not read in time: silence, but never in an offline render.
+					if (!core->offline)
+						break;
+					pthread_cond_wait(&core->filled, &core->lock); // stop can empty the queue meanwhile
+					continue;
+				}
+			}
 			// GUESS: a buffer with another channel count is dropped, and its handler called.
 			// GUESS: a buffer of zero frames is consumed at once. With Loops macOS 26.7.3 crashes at
 			// the next render; here it is consumed too.
@@ -155,7 +272,16 @@ static OSStatus AEPlayerRender(AEPlayerCore *core, BOOL *isSilence, AVAudioFrame
 			if (core->offset == item->frames)
 			{
 				core->offset = 0;
-				if (!item->loops)
+				if (stream)
+				{
+					stream->frames[stream->current] = 0;
+					stream->current ^= 1;
+					if (!stream->ended)
+						dispatch_async_f(core->reader, item, AEPlayerFill);
+					else if (stream->frames[stream->current] == 0)
+						AEPlayerFinish(core, AEPlayerPop(core));
+				}
+				else if (!item->loops)
 					AEPlayerFinish(core, AEPlayerPop(core));
 			}
 		}
@@ -188,13 +314,22 @@ static float clampValue(float value, float low, float high)
 
 	AEPlayerCore *core = calloc(1, sizeof(AEPlayerCore));
 	if (core)
-		core->handlers = dispatch_queue_create("org.darlinghq.AVAudioPlayerNode.handlers", NULL);
-	if (!core || !core->handlers)
 	{
+		core->handlers = dispatch_queue_create("org.darlinghq.AVAudioPlayerNode.handlers", NULL);
+		core->reader = dispatch_queue_create("org.darlinghq.AVAudioPlayerNode.reader", NULL);
+	}
+	if (!core || !core->handlers || !core->reader)
+	{
+		if (core && core->handlers)
+			dispatch_release(core->handlers);
+		if (core && core->reader)
+			dispatch_release(core->reader);
 		free(core);
 		[self release];
 		return nil;
 	}
+	core->references = 1;
+	pthread_cond_init(&core->filled, NULL);
 	pthread_mutex_init(&core->lock, NULL);
 	_private = core;
 
@@ -220,12 +355,34 @@ static float clampValue(float value, float low, float high)
 		pthread_mutex_lock(&core->lock);
 		AEPlayerClear(core);
 		pthread_mutex_unlock(&core->lock);
-		// The queue lives until the handlers on it have run.
-		dispatch_release(core->handlers);
-		pthread_mutex_destroy(&core->lock);
 	}
 	[super dealloc]; // releases the render block
-	free(core);
+	if (core)
+		AEPlayerRelease(core); // the dropped items keep it until their handlers have run
+}
+
+static AEPlayerItem *AEPlayerItemCreate(AEPlayerCore *core, AVAudioNodeCompletionHandler handler)
+{
+	AEPlayerItem *item = calloc(1, sizeof(AEPlayerItem));
+	if (!item)
+	{
+		AE_LOG_ONCE(@"AVAudioPlayerNode: out of memory, nothing is scheduled");
+		return NULL;
+	}
+	atomic_fetch_add(&core->references, 1);
+	item->core = core;
+	item->handler = handler ? Block_copy(handler) : nil;
+	return item;
+}
+
+// Lock held.
+static void AEPlayerAppend(AEPlayerCore *core, AEPlayerItem *item)
+{
+	if (core->tail)
+		core->tail->next = item;
+	else
+		core->head = item;
+	core->tail = item;
 }
 
 - (void)scheduleBuffer:(AVAudioPCMBuffer *)buffer completionHandler:(AVAudioNodeCompletionHandler)completionHandler
@@ -246,14 +403,10 @@ static float clampValue(float value, float low, float high)
 		return;
 	}
 	AEPlayerCore *core = _private;
-	AEPlayerItem *item = calloc(1, sizeof(AEPlayerItem));
+	AEPlayerItem *item = AEPlayerItemCreate(core, completionHandler);
 	if (!item)
-	{
-		AE_LOG_ONCE(@"AVAudioPlayerNode: out of memory, a buffer is not scheduled");
 		return;
-	}
 	item->buffer = [buffer retain];
-	item->handler = completionHandler ? Block_copy(completionHandler) : nil;
 	item->data = buffer.floatChannelData;
 	item->stride = buffer.stride;
 	item->channels = buffer.format.channelCount;
@@ -275,12 +428,85 @@ static float clampValue(float value, float low, float high)
 		AEPlayerFinish(core, item);
 	}
 	else
+		AEPlayerAppend(core, item);
+	pthread_mutex_unlock(&core->lock);
+}
+
+- (void)scheduleFile:(AVAudioFile *)file atTime:(AVAudioTime *)when
+	completionHandler:(AVAudioNodeCompletionHandler)completionHandler
+{
+	[self _scheduleFile:file from:0 count:file.length atTime:when completionHandler:completionHandler];
+}
+
+- (void)scheduleSegment:(AVAudioFile *)file startingFrame:(AVAudioFramePosition)startFrame
+	frameCount:(AVAudioFrameCount)numberFrames atTime:(AVAudioTime *)when
+	completionHandler:(AVAudioNodeCompletionHandler)completionHandler
+{
+	[self _scheduleFile:file from:startFrame count:numberFrames atTime:when completionHandler:completionHandler];
+}
+
+// The file is opened again, so its framePosition stays and it can be scheduled more than once. It is read
+// in the format that the player's output has now, which converts the sample rate and the channels.
+// GUESS: a part that cannot be read is dropped, and its handler called.
+- (void)_scheduleFile:(AVAudioFile *)file from:(AVAudioFramePosition)start count:(SInt64)count
+	atTime:(AVAudioTime *)when completionHandler:(AVAudioNodeCompletionHandler)completionHandler
+{
+	if (!file)
 	{
-		if (core->tail)
-			core->tail->next = item;
+		AE_LOG_ONCE(@"AVAudioPlayerNode: scheduling a nil file does nothing");
+		return;
+	}
+	if (when)
+		AE_LOG_ONCE(@"AVAudioPlayerNode: the time at which a file is scheduled is ignored");
+
+	AEPlayerCore *core = _private;
+	AEPlayerItem *item = AEPlayerItemCreate(core, completionHandler);
+	if (!item)
+		return;
+
+	AVAudioFormat *output = [self outputFormatForBus:0];
+	if (output.sampleRate <= 0 || output.channelCount == 0)
+		output = file.processingFormat;
+	const double fileRate = file.processingFormat.sampleRate;
+	AVAudioFormat *format = [[[AVAudioFormat alloc] initStandardFormatWithSampleRate:output.sampleRate
+		channels:output.channelCount] autorelease];
+	item->channels = output.channelCount;
+
+	AEPlayerStream *stream = item->stream = calloc(1, sizeof(AEPlayerStream));
+	OSStatus status = stream ? noErr : kAudio_MemFullError;
+	for (int i = 0; status == noErr && i < 2; i++)
+	{
+		stream->data[i] = calloc(item->channels, sizeof(float *));
+		float *samples = stream->data[i] ? calloc((size_t)item->channels * kChunkFrames, sizeof(float)) : NULL;
+		if (!samples)
+			status = kAudio_MemFullError;
 		else
-			core->head = item;
-		core->tail = item;
+			for (AVAudioChannelCount c = 0; c < item->channels; c++)
+				stream->data[i][c] = samples + (size_t)c * kChunkFrames;
+	}
+	if (status == noErr && (start < 0 || !format || fileRate <= 0))
+		status = kAudio_ParamError;
+	if (status == noErr)
+		status = ExtAudioFileOpenURL((CFURLRef)file.url, &stream->file);
+	if (status == noErr)
+		status = ExtAudioFileSetProperty(stream->file, kExtAudioFileProperty_ClientDataFormat,
+			sizeof(AudioStreamBasicDescription), format.streamDescription);
+	if (status == noErr && start > 0)
+		status = ExtAudioFileSeek(stream->file, start);
+	if (status == noErr)
+		stream->left = (SInt64)ceil(count * (format.sampleRate / fileRate));
+	else
+		NSLog(@"AVAudioPlayerNode: %@ cannot be played (%d)", file.url.lastPathComponent, (int)status);
+
+	pthread_mutex_lock(&core->lock);
+	if (status != noErr)
+		AEPlayerFinish(core, item);
+	else
+	{
+		stream->ended = stream->left <= 0;
+		AEPlayerAppend(core, item);
+		for (int i = 0; i < 2; i++)
+			dispatch_async_f(core->reader, item, AEPlayerFill);
 	}
 	pthread_mutex_unlock(&core->lock);
 }
@@ -293,11 +519,13 @@ static float clampValue(float value, float low, float high)
 	// A handler can call this while the engine is being deallocated: the load then gives nil.
 	AVAudioEngine *engine = objc_loadWeakRetained(&AVAudioNodeGetImpl(self)->weakEngine);
 	const BOOL accepted = [engine isRunning]; // NO also while paused
+	const BOOL offline = [engine isInManualRenderingMode];
 	if (accepted)
 	{
 		AEPlayerCore *core = _private;
 		pthread_mutex_lock(&core->lock);
 		core->playing = true;
+		core->offline = offline;
 		pthread_mutex_unlock(&core->lock);
 	}
 	[engine release]; // last, with no lock held: this can deallocate the engine and its nodes
