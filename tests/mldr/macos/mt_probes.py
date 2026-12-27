@@ -23,6 +23,9 @@ M = [
     ("DestroyThread skipped", TEST, "g_ctx->DestroyThread(t);", "", ["churn", "inval"]),
     ("misaligned path without the access check", HOST, "gmem_pin(addr, sz, access) != 0", "gmem_pin(addr, sz, 0) != 0",
      ["guest split_none", "guest split_ro"]),
+    ("copy byte by byte", EMU, "inline void copy_once(void* d, const void* s, unsigned n) {\n",
+     "inline void copy_once(void* d, const void* s, unsigned n) {\n  for (unsigned i = 0; i < n; i++) static_cast<volatile uint8_t*>(d)[i] = static_cast<const volatile uint8_t*>(s)[i];\n  return;\n",
+     ["atomics union", "atomics strict"]),
 ]
 
 

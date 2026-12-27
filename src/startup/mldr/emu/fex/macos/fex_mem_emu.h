@@ -57,20 +57,44 @@ struct StrictSync {
   }
 };
 
+// Checks the 4K permissions and holds the host pages raised, counted, for the life of the object.
+struct Pin {
+  uint64_t ea;
+  unsigned sz;
+  bool ok;
+  Pin(uint64_t e, unsigned s, unsigned access) : ea(e), sz(s), ok(gmem_pin(e, s, access) == 0) {}
+  ~Pin() {
+    if (ok) gmem_unpin(ea, sz);
+  }
+};
+
+// One single-copy atomic access per element, as the JIT's own loads and stores are on this host: a site backpatched after
+// a misaligned fault is plain. Each case is a constant size, so it compiles to one instruction (two for 32 bytes).
+inline void copy_once(void* d, const void* s, unsigned n) {
+  switch (n) {
+  case 1: __builtin_memcpy(d, s, 1); break;
+  case 2: __builtin_memcpy(d, s, 2); break;
+  case 4: __builtin_memcpy(d, s, 4); break;
+  case 8: __builtin_memcpy(d, s, 8); break;
+  case 16: __builtin_memcpy(d, s, 16); break;
+  default:
+    __builtin_memcpy(d, s, 16);
+    __builtin_memcpy(static_cast<uint8_t*>(d) + 16, static_cast<const uint8_t*>(s) + 16, 16);
+  }
+}
+
 // Checks 4K permissions before lifting host protection; leaves memory untouched on denial.
 inline bool guarded_read(uint64_t ea, unsigned sz, void* out) {
-  if (gmem_check(ea, sz, GMEM_PROT_READ) != 0) return false;
-  StrictSync sync(ea, sz);
-  if (!sync.ok) return false;
-  std::memcpy(out, reinterpret_cast<const void*>(ea), sz);
+  Pin pin(ea, sz, GMEM_PROT_READ);
+  if (!pin.ok) return false;
+  copy_once(out, reinterpret_cast<const void*>(ea), sz);
   return true;
 }
 
 inline bool guarded_write(uint64_t ea, unsigned sz, const void* in) {
-  if (gmem_check(ea, sz, GMEM_PROT_WRITE) != 0) return false;
-  StrictSync sync(ea, sz);
-  if (!sync.ok) return false;
-  std::memcpy(reinterpret_cast<void*>(ea), in, sz);
+  Pin pin(ea, sz, GMEM_PROT_WRITE);
+  if (!pin.ok) return false;
+  copy_once(reinterpret_cast<void*>(ea), in, sz);
   return true;
 }
 
@@ -225,6 +249,7 @@ inline EmuResult try_atomic_and_tso(uint32_t insn, __darwin_arm_thread_state64* 
     const unsigned sz = 1u << size;
     uint64_t v = 0;
     if (!guarded_read(base, sz, &v)) return EmuResult::kDenied;
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
     gpr_write(ss, rt, v);
     ss->__pc += 4;
     return EmuResult::kEmulated;
@@ -232,6 +257,7 @@ inline EmuResult try_atomic_and_tso(uint32_t insn, __darwin_arm_thread_state64* 
   if ((insn & 0x3FFFFC00u) == 0x089FFC00u) {
     const unsigned sz = 1u << size;
     uint64_t v = gpr_read(ss, rt, false);
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
     if (!guarded_write(base, sz, &v)) return EmuResult::kDenied;
     ss->__pc += 4;
     return EmuResult::kEmulated;
@@ -241,7 +267,10 @@ inline EmuResult try_atomic_and_tso(uint32_t insn, __darwin_arm_thread_state64* 
     const unsigned opc = (insn >> 22) & 3u;
     if ((size == 3 && opc >= 2) || (size == 2 && opc == 3)) return EmuResult::kNotDecoded;
     const uint64_t ea = base + static_cast<uint64_t>(sext((insn >> 12) & 0x1FFu, 9));
-    return do_single_mem(ea, size, false, opc, rt, rn, false, 0, ss, nullptr);
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    const EmuResult r = do_single_mem(ea, size, false, opc, rt, rn, false, 0, ss, nullptr);
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    return r;
   }
   // LSE LDADD/LDCLR/LDEOR/LDSET/SWP (FEX single-threaded guest uses byte-safe RMW)
   if ((insn & 0x3B200C00u) == 0x38200000u) {
