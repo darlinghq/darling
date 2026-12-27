@@ -69,7 +69,7 @@ static NSString *separateWords(NSString *name)
 }
 
 // The name to show for a label or a property. The wording is ours and comes from the identifier itself: the label
-// _$!<WorkFAX>!$_ is shown as "work fax", the property JobTitle as "Job Title". Any other name stays as it is.
+// _$!<WorkFAX>!$_ is shown as "work fax", the property JobTitle as "Job Title". The empty label gets a name, any other stays as it is.
 NSString *ABLocalizedPropertyOrLabel(NSString *name)
 {
     NSArray *labels = [@"Anniversary Assistant Brother Child Father Friend Home HomeFAX HomePage Main Manager Mobile Mother Other "
@@ -83,6 +83,8 @@ NSString *ABLocalizedPropertyOrLabel(NSString *name)
             return label;
         return [labels containsObject:label] ? [separateWords(label) lowercaseString] : name;
     }
+    if (name && [name length] == 0)
+        return @"no label";
     if (![properties containsObject:name])
         return name;
     if ([name hasPrefix:@"AB"])

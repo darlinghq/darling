@@ -108,7 +108,7 @@ static void checkLabels(void)
 	if (!localized || !english)
 		return;
 	// How a label is worded is up to the system, so only that a known one gets a name to show.
-	for (NSString *name in @[ @"_$!<Home>!$_", @"_$!<HomePage>!$_", @"_$!<WorkFAX>!$_", @"JobTitle" ])
+	for (NSString *name in @[ @"_$!<Home>!$_", @"_$!<HomePage>!$_", @"_$!<HomeFAX>!$_", @"_$!<WorkFAX>!$_", @"_$!<iPhone>!$_", @"JobTitle", @"" ])
 		CHECK([localized(name) length] > 0 && ![localized(name) isEqual: name] && [localized(name) rangeOfString: @"$"].length == 0);
 	for (NSString *name in @[ @"_$!<FooBar>!$_", @"custom" ])
 		CHECK([localized(name) isEqual: name]);
