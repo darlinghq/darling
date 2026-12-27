@@ -38,6 +38,7 @@ NSNotificationName const PDFPageAnnotationRemovedNotification = @"PDFPageAnnotat
 NSNotificationName const PDFPageDrawingCompleteNotification = @"PDFPageDrawingComplete";
 NSString * const PDFPageImageProperty_DarkModeRendering = @"PDFPageImageProperty_DarkModeRendering";
 NSString * const PDFPageImageProperty_DrawAnnotations = @"PDFPageImageProperty_DrawAnnotations";
+NSString * const PDFPageImageProperty_DrawBookmark = @"PDFPageImageProperty_DrawBookmark";
 NSString * const PDFPageImageProperty_WithRotation = @"PDFPageImageProperty_WithRotation";
 
 @interface PDFDocument (PDFPageIndexQuery)

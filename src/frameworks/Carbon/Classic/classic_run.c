@@ -17,12 +17,15 @@
 #include "../LaunchCFMApp/cfm_run.h"
 #include "classic_cfm68k_load.h"
 #include "classic_events.h"
+#include "classic_driver.h"
+#include "classic_init.h"
 #include "classic_internal.h"
 #include "classic_fixconv.h"
 #include "classic_toolutil.h"
 #include "classic_gestalt.h"
 #include "classic_mm.h"
 #include "classic_mem.h"
+#include "classic_menus.h"
 #include "classic_lists.h"
 #include "classic_rfork.h"
 #include "classic_reshandle.h"
@@ -32,6 +35,7 @@
 #include "classic_strings.h"
 #include "classic_trapaddr.h"
 #include "classic_zone.h"
+#include "classic_windows.h"
 #include "classic_callable.h"
 #include "emu_m68k.h"
 #include "classic_trace.h"
@@ -1908,6 +1912,7 @@ static void run_app_term(struct run *r)
 static void quit_exit(struct run *r, int status)
 {
 	run_app_term(r);
+	classic_driver_goodbye();
 	print_unserved(r);
 	exit(status);
 }
@@ -2384,6 +2389,172 @@ static void bind_engine_stubs(struct run *r)
 	}
 }
 
+static void desk_pstr(uint8_t out[256], const char *text)
+{
+	size_t n = strlen(text);
+
+	if (n > 255)
+		n = 255;
+	out[0] = (uint8_t)n;
+	memcpy(out + 1, text, n);
+}
+
+/* A classic application that is opened again gets the reopen event, and comes to the front (HIToolbox). The handler makes
+   the process one that Apple events reach; a program that handles the event itself installs its own over it. */
+static int16_t reopened(const void *event, void *reply, void *refcon)
+{
+	(void)event; (void)reply; (void)refcon;
+	return 0;
+}
+
+static void take_reopen_events(void)
+{
+	int16_t (*install)(uint32_t, uint32_t, int16_t (*)(const void *, void *, void *), void *, uint8_t) =
+		(void *)classic_glue_import("AEInstallEventHandler");
+
+	if (install != NULL)
+		install(0x61657674u /* 'aevt' */, 0x72617070u /* 'rapp' */, reopened, NULL, 1);
+}
+
+static void desk_host_selection(int32_t selection, void *apple, int *quit)
+{
+	uint16_t menu = (uint16_t)((uint32_t)selection >> 16), item = (uint16_t)selection;
+
+	if (menu == 128 && item != 0) {
+		uint8_t name[256] = { 0 };
+
+		classic_menu_GetMenuItemText(apple, (int16_t)item, name);
+		(void)classic_desk_open(name);
+	} else if (menu == 129 && item == 1) {
+		int16_t ref_num;
+		void *front = classic_FrontWindow();
+
+		if (classic_desk_window(front, &ref_num))
+			classic_desk_close(ref_num);
+	} else if (menu == 129 && item == 3)
+		*quit = 1;
+	else if (menu == 130 && item != 0)
+		(void)ClassicSystemEdit((int16_t)(item - 1));
+}
+
+/* System 7 supplied an application shell when a stand-alone desk accessory was opened. This is that shell:
+   the DRVR remains the program, and all interaction reaches it through the public Desk Manager entry points. */
+/* With windows of the window system an accessory's close box is the host window's. Its close request reaches the
+   program as the Carbon event kEventWindowClose ('wind', 72), of which a classic window has no handler. */
+static int16_t desk_close_request;  /* the accessory whose window is to close, or 0 */
+
+static int32_t desk_window_close(void *next, void *event, void *context)
+{
+	int32_t (*parameter)(void *, uint32_t, uint32_t, uint32_t *, unsigned long, unsigned long *, void *) =
+		(void *)classic_glue_import("GetEventParameter");
+	void *window = NULL;
+
+	(void)next; (void)context;
+	if (parameter == NULL || parameter(event, 0x2D2D2D2Du /* '----' */, 0x77696E64u /* 'wind' */, NULL, sizeof window, NULL, &window) != 0
+		|| !classic_desk_window(window, &desk_close_request))
+		return -9874;  /* eventNotHandledErr */
+	return 0;
+}
+
+static void desk_watch_close_boxes(void)
+{
+	void *(*target)(void) = (void *)classic_glue_import("GetApplicationEventTarget");
+	int32_t (*install)(void *, int32_t (*)(void *, void *, void *), unsigned long, const void *, void *, void **) =
+		(void *)classic_glue_import("InstallEventHandler");
+	static const uint32_t close_event[2] = { 0x77696E64u /* kEventClassWindow */, 72 /* kEventWindowClose */ };
+
+	if (target != NULL && install != NULL)
+		install(target(), desk_window_close, 1, close_event, NULL, NULL);
+}
+
+static int run_desk_host(struct run *r)
+{
+	typedef void (*draw_fn)(void);
+	uint8_t apple_title[] = { 1, 0x14 }, file_title[256], edit_title[256], file_items[256], edit_items[256];
+	uint8_t accessory_name[256] = { 0 }, event[16] = { 0 };
+	void *apple, *file, *edit;
+	draw_fn draw = (draw_fn)classic_glue_import("DrawMenuBar");
+	void (*hilite)(int16_t) = (void (*)(int16_t))classic_glue_import("HiliteMenu");
+	uint32_t name_at;
+	int quit = 0;
+
+	/* The accessory finds QuickDraw's globals as in any application: A5 points at the pointer to the port, which is the
+	   last of the globals, below A5 (Inside Macintosh volume I, QuickDraw, "InitGraf") */
+	classic_InitGraf((void *)(uintptr_t)(r->l->img.a5 - 4));
+	classic_InitFonts();
+	classic_InitWindows();
+	classic_InitMenus();
+	desk_pstr(file_title, "File");
+	desk_pstr(edit_title, "Edit");
+	desk_pstr(file_items, "Close;(-;Quit");
+	desk_pstr(edit_items, "Undo;(-;Cut;Copy;Paste;Clear");
+	apple = classic_menu_NewMenu(128, apple_title);
+	file = classic_menu_NewMenu(129, file_title);
+	edit = classic_menu_NewMenu(130, edit_title);
+	if (apple == NULL || file == NULL || edit == NULL)
+		return CLASSIC_EXIT_FAILURE;
+	classic_menu_AppendResMenu(apple, 0x44525652u);
+	classic_menu_AppendMenu(file, file_items);
+	classic_menu_AppendMenu(edit, edit_items);
+	classic_menu_SetItemCmd(file, 1, 'W');
+	classic_menu_SetItemCmd(file, 3, 'Q');
+	classic_menu_SetItemCmd(edit, 1, 'Z');
+	classic_menu_SetItemCmd(edit, 3, 'X');
+	classic_menu_SetItemCmd(edit, 4, 'C');
+	classic_menu_SetItemCmd(edit, 5, 'V');
+	classic_menu_InsertMenu(apple, 0);
+	classic_menu_InsertMenu(file, 0);
+	classic_menu_InsertMenu(edit, 0);
+	if (draw != NULL)
+		draw();
+	desk_watch_close_boxes();
+	if (classic_desk_open_index(1, accessory_name) == 0)
+		return CLASSIC_EXIT_FAILURE;
+	if (classic_lowmem_address("CurApName", 32, &name_at, &(struct classic_error){ 0 }) == CLASSIC_OK) {
+		memset(r->l->img.lowmem.host + name_at, 0, 32);
+		memcpy(r->l->img.lowmem.host + name_at, accessory_name,
+			accessory_name[0] < 31 ? 1u + accessory_name[0] : 32u);
+	}
+	while (!quit && classic_desk_any_open()) {
+		uint8_t window[4] = { 0 };
+		uint16_t what;
+		int16_t part;
+
+		if (!classic_desk_any_window())
+			break;
+		if (desk_close_request != 0) {
+			classic_desk_close(desk_close_request);
+			desk_close_request = 0;
+			continue;
+		}
+		ClassicSystemTask();
+		if (!classic_WaitNextEventRaw((int16_t)0xFFFF, event, 1, NULL))
+			continue;
+		what = classic_get16(event);
+		if (ClassicSystemEvent(event))
+			continue;
+		if ((what == 3 || what == 5) && (classic_get16(event + 14) & 0x0100u)) {
+			desk_host_selection(classic_menu_MenuKey((int16_t)(classic_get32(event + 2) & 0xFFu)), apple, &quit);
+			if (hilite != NULL)
+				hilite(0);
+			continue;
+		}
+		if (what != 1)
+			continue;
+		part = classic_FindWindow(classic_get32(event + 10), window);
+		if (part == 2)
+			ClassicSystemClick(event, (void *)(uintptr_t)classic_get32(window));
+		else if (part == 1) {
+			desk_host_selection(classic_menu_MenuSelect(classic_get32(event + 10)), apple, &quit);
+			/* the application unhighlights the title once it has handled the choice (Inside Macintosh volume I, Menu
+			   Manager) */
+			if (hilite != NULL)
+				hilite(0);
+		}
+	}
+	return 0;
+}
+
 int classic_run(struct classic_launch *l, const struct classic_host *host, const char *path, FILE *err)
 {
 	struct run r = { .l = l, .host = host, .err = err, .path = path, .main_thread = pthread_self() };
@@ -2435,7 +2606,10 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	classic_callable_begin(&l->env);
 	route_mixed_mode(&r);
 	engine_lock(&r);
-	if (l->kind == CLASSIC_KIND_CFM68K) {
+	take_reopen_events();
+	if (l->kind == CLASSIC_KIND_DESK) {
+		status = run_desk_host(&r);
+	} else if (l->kind == CLASSIC_KIND_CFM68K) {
 		status = run_cfm_app(&r);
 	} else {
 		switch (pump(&r, &r.main)) {
@@ -2447,6 +2621,8 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 			status = 0;
 		}
 	}
+	if (status != CLASSIC_EXIT_FAILURE)  /* a crash runs no clean-up */
+		classic_driver_goodbye();
 	r.ended = 1;
 	print_unserved(&r);
 	engine_unlock(&r);

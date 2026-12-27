@@ -203,6 +203,12 @@ int MobileGestalt_get_cpuSubType(id device)
     return localCPUValue(device, "hw.cpusubtype");
 }
 
+// WAPI is the Wi-Fi security standard of phones sold in China. False on a Mac with macOS 26.7.3 as well.
+Boolean MobileGestalt_get_wapiCapability(id device)
+{
+    return false;
+}
+
 static int verbose = 0;
 
 __attribute__((constructor))

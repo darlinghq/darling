@@ -18,6 +18,7 @@
 */
 #import "UIKitPrivate.h"
 #import "UIKitScrolling.h"
+#import "UIKitLayoutPrivate.h"
 #import "UIKitBarsPrivate.h"
 #import <QuartzCore/QuartzCore.h>
 #import "UIKitNibCoding.h"
@@ -174,19 +175,30 @@ static const CGFloat refreshHeight = 44;
 	return inset;
 }
 
+- (UIAxis)_safeAreaAxes
+{
+	if (_contentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentNever)
+		return UIAxisNeither;
+	if (_contentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentAlways)
+		return UIAxisBoth;
+	CGSize size = [self bounds].size;
+	UIAxis axes = UIAxisBoth;
+	if (!(_contentSize.width > size.width || _alwaysBounceHorizontal))
+		axes &= ~UIAxisHorizontal;
+	if (_contentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentScrollableAxes
+	    && !(_contentSize.height > size.height || _alwaysBounceVertical))
+		axes &= ~UIAxisVertical;
+	return axes;
+}
+
 /* The part of the safe area that the content is inset by. */
 - (UIEdgeInsets)_adjustingSafeAreaInsets
 {
-	if (_contentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentNever)
-		return UIEdgeInsetsZero;
 	UIEdgeInsets safe = [self safeAreaInsets];
-	if (_contentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentAlways)
-		return safe;
-	CGSize size = [self bounds].size;
-	if (!(_contentSize.width > size.width || _alwaysBounceHorizontal))
+	UIAxis axes = [self _safeAreaAxes];
+	if (!(axes & UIAxisHorizontal))
 		safe.left = safe.right = 0;
-	if (_contentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentScrollableAxes
-	    && !(_contentSize.height > size.height || _alwaysBounceVertical))
+	if (!(axes & UIAxisVertical))
 		safe.top = safe.bottom = 0;
 	return safe;
 }
@@ -236,6 +248,8 @@ static const CGFloat refreshHeight = 44;
 		return;
 	CGPoint old = CGPointMake(-_contentInset.left - _safeArea.left, -_contentInset.top - _safeArea.top);
 	_safeArea = safe;
+	/* What is left of the safe area for the subviews. */
+	_UIViewLayoutInputsDidChange(self);
 	[self _adjustedInsetChangedFrom:old];
 }
 
@@ -289,6 +303,8 @@ static const CGFloat refreshHeight = 44;
 {
 	CGRect old = [self bounds];
 	[super setBounds:bounds];
+	if (!CGRectEqualToRect(old, bounds))
+		UICollectionViewContainerBoundsChanged(self);
 	if (!CGPointEqualToPoint(old.origin, bounds.origin)) {
 		[self _didScroll];
 		[self _updateBarEdges];
