@@ -12,6 +12,7 @@
 #include <pthread.h>
 #include <CarbonCore/MacErrors.h>
 #include <string.h>
+#include <stdio.h>
 
 // The strings are the ones Apple's library holds, read with dlsym.
 // Test: tests/src/imageio_format_constants.m
@@ -475,28 +476,70 @@ bool CGImageSourceIsColorOptimizedForSharing(CGImageSourceRef source)
     return false;
 }
 
-// The two functions below are private, so no installed header declares them.
+// The functions below are private, so no installed header declares them.
 
-// QUIRK: takes the pixel width and height as integers; a NULL image gives NULL. Evidence: black-box observation
-// on macOS 26.7.3 (tier 2). Test: tests/src/imageio_private_create.c
-// GUESS: the result is always 8-bit premultiplied RGBA, as macOS returned for a source of that format.
+// QUIRK: takes the pixel width and height as integers, and a NULL image gives NULL. Evidence: black-box
+// observation on macOS 26.7.3 (tier 2). Test: tests/src/imageio_private_create.c
+// GUESS: a zero width or height gives NULL.
+// GUESS: the result has 8 bits per component, in the source's colour space when Onyx2D can draw into it. A gray
+// source without alpha stays gray and an opaque RGB source stays opaque. Gray with alpha, CMYK, indexed and other
+// sources become device RGB, so they lose their colour space.
 CGImageRef CGImageCreateByScaling(CGImageRef image, size_t width, size_t height) {
     if (image == NULL || width == 0 || height == 0)
         return NULL;
-    O2ColorSpaceRef colorSpace = O2ColorSpaceCreateDeviceRGB();
-    O2ContextRef context = O2BitmapContextCreate(NULL, width, height, 8, width * 4, colorSpace,
-                                                 kO2BitmapByteOrder32Big | kO2ImageAlphaPremultipliedLast);
-    O2ColorSpaceRelease(colorSpace);
+    O2ImageRef source = (O2ImageRef)image;
+    O2ImageAlphaInfo alpha = O2ImageGetAlphaInfo(source);
+    bool opaque = alpha == kO2ImageAlphaNone || alpha == kO2ImageAlphaNoneSkipLast || alpha == kO2ImageAlphaNoneSkipFirst;
+    O2ColorSpaceRef colorSpace = O2ImageGetColorSpace(source);
+    bool gray = colorSpace != NULL && O2ColorSpaceGetModel(colorSpace) == kO2ColorSpaceModelMonochrome;
+    bool rgb = colorSpace != NULL && O2ColorSpaceGetModel(colorSpace) == kO2ColorSpaceModelRGB;
+    size_t bytesPerPixel = 4;
+    O2BitmapInfo info = kO2BitmapByteOrder32Big | (opaque ? kO2ImageAlphaNoneSkipLast : kO2ImageAlphaPremultipliedLast);
+    O2ColorSpaceRef deviceRGB = NULL;
+    if (gray && opaque) {
+        bytesPerPixel = 1;
+        info = kO2ImageAlphaNone;
+    } else if (!rgb) {
+        colorSpace = deviceRGB = O2ColorSpaceCreateDeviceRGB();
+    }
+    O2ContextRef context = O2BitmapContextCreate(NULL, width, height, 8, width * bytesPerPixel, colorSpace, info);
+    O2ColorSpaceRelease(deviceRGB);
     if (context == NULL)
         return NULL;
-    O2ContextDrawImage(context, O2RectMake(0, 0, width, height), (O2ImageRef)image);
+    O2ContextDrawImage(context, O2RectMake(0, 0, width, height), source);
     O2ImageRef scaled = O2BitmapContextCreateImage(context);
     O2ContextRelease(context);
     return (CGImageRef)scaled;
 }
 
 // Renders an OFD (Open Fixed-layout Document) file as PDF data. Darling has no OFD renderer, so no file can be
-// converted and the result is always NULL, as for a file that is not OFD.
+// converted and the result is always NULL.
+// GUESS: the parameter is a file URL and the result is PDF data, as the name says.
+// QUIRK: NULL for a file that is not OFD. Evidence: black-box observation on macOS 26.7.3 (tier 2), with a missing
+// file and a text file. Test: tests/src/imageio_private_create.c
 CFDataRef OFDCreatePDFDataFromURL(CFURLRef url) {
+    return NULL;
+}
+
+// Not implemented: the parameters of the next two functions are unknown, so none is read and both return NULL.
+
+// macOS 26.7.3 gave NULL when an argument of a guessed (image, alpha info) or (value, image) call was zero, and
+// crashed on the other values tried.
+CGImageRef CGImageCreateCopyWithAlphaInfo(void) {
+    static bool logged;
+    if (!logged) {
+        logged = true;
+        fprintf(stderr, "STUB: CGImageCreateCopyWithAlphaInfo is not implemented\n");
+    }
+    return NULL;
+}
+
+// macOS 26.7.3 crashed when the one argument tried was NULL, a destination, a source or an image.
+CFTypeRef CGImageDestinationCopyImageFormats(void) {
+    static bool logged;
+    if (!logged) {
+        logged = true;
+        fprintf(stderr, "STUB: CGImageDestinationCopyImageFormats is not implemented\n");
+    }
     return NULL;
 }
