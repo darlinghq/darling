@@ -4,9 +4,9 @@
 // guest memory, one with DARLING_M68K_JIT=eager and one without. A case runs on one, the memory is put back, it runs on
 // the other, and registers, memory, event, fault address and, through the budgets, the instruction count must agree.
 //
-//   m68k_jit_diff [-n COUNT] sweep [SEED]
+//   m68k_jit_diff [-n COUNT] sweep|blocks [SEED [CASE]]
 //
-// sweep: every opcode, COUNT passes.
+// sweep: every opcode, COUNT passes. blocks: COUNT random programs; CASE replays one of them.
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
@@ -64,6 +64,16 @@ static uint8_t* at(uint32_t a) { return (uint8_t*) (uintptr_t) a; }
 static void wr16(uint32_t a, uint16_t v) { v = __builtin_bswap16(v); memcpy(at(a), &v, 2); }
 static void wr32(uint32_t a, uint32_t v) { v = __builtin_bswap32(v); memcpy(at(a), &v, 4); }
 static uint32_t rd32(uint32_t a) { uint32_t v; memcpy(&v, at(a), 4); return __builtin_bswap32(v); }
+static void put(uint32_t a, const uint16_t* words, size_t n)
+{
+	for (size_t i = 0; i < n; i++)
+		wr16(a + 2 * (uint32_t) i, words[i]);
+}
+#define PUT(a, ...) do { const uint16_t w_[] = { __VA_ARGS__ }; put(a, w_, sizeof(w_) / 2); } while (0)
+#define HI(a) ((uint16_t) ((a) >> 16))
+#define LO(a) ((uint16_t) (a))
+#define END(a) PUT(a, JMPL, HI(STUBS), LO(STUBS))
+
 #define R_D(n) (REGS + 4 * (n))
 #define R_A(n) (REGS + 32 + 4 * (n))
 #define R_PC (REGS + 64)
@@ -234,6 +244,116 @@ static void sweep(long passes)
 	printf("sweep: %ld passes, %ld cases ran compiled\n", passes, ran);
 }
 
+enum { MOVEQ, MOVEL, ADD, SUB, CMP, ADDQ, SUBQ, BCC, DBCC, OTHER, KINDS };
+
+// A program of 1 to 32 instructions, most of them compiled ones, with branches between them and an end at stub 0
+static void program(void)
+{
+	const int n = 1 + rnd() % 32;
+	int kind[33], length[33];
+	uint32_t off[34];
+	off[0] = 0;
+	for (int i = 0; i < n; i++)
+	{
+		kind[i] = rnd() % KINDS;
+		if (kind[i] == OTHER && rnd() % 2)
+			kind[i] = rnd() % BCC;
+		length[i] = kind[i] == DBCC || (kind[i] == BCC && !(rnd() % 4)) ? 4 : 2;
+		off[i + 1] = off[i] + length[i];
+	}
+	for (int i = 0; i < n; i++)
+	{
+		const uint16_t reg = rnd() & 7, other = rnd() & 7, data = rnd() & 0xFF;
+		uint16_t op = 0;
+		switch (kind[i])
+		{
+			case MOVEQ: op = 0x7000 | reg << 9 | data; break;
+			case MOVEL: op = 0x2000 | reg << 9 | other; break;
+			case ADD: op = 0xD080 | reg << 9 | other; break;
+			case SUB: op = 0x9080 | reg << 9 | other; break;
+			case CMP: op = 0xB080 | reg << 9 | other; break;
+			case ADDQ: op = 0x5080 | other << 9 | reg; break;
+			case SUBQ: op = 0x5180 | other << 9 | reg; break;
+			case OTHER: op = rnd() & 1 ? NOP : 0x4840 | reg; break;   // NOP, SWAP
+			default:
+			{
+				// DBcc goes back more often than forward, Bcc forward
+				const int back = rnd() % 4 < (kind[i] == DBCC ? 3u : 1u);
+				int to = back ? (int) (rnd() % (i + 1)) : i + 1 + (int) (rnd() % (n - i));
+				int32_t disp = (int32_t) off[to] - (int32_t) (off[i] + 2);
+				if (kind[i] == DBCC)
+					op = 0x50C8 | (rnd() & 15) << 8 | reg;
+				else
+				{
+					const unsigned cc = rnd() % 15;
+					op = 0x6000 | (cc ? cc + 1 : 0) << 8;
+					if (length[i] == 2)
+					{
+						// 0 is the word form: a branch to itself instead
+						if (!disp || disp < -126 || disp > 126)
+							disp = -2;
+						op |= disp & 0xFF;
+					}
+				}
+				if (length[i] == 4)
+					wr16(CODE + off[i] + 2, (uint16_t) disp);
+			}
+		}
+		wr16(CODE + off[i], op);
+	}
+	END(CODE + off[n]);
+}
+
+static void start(uint32_t pc)
+{
+	reseed(current_case + 1);
+	random_regs(pc, 0);
+	wr16(R_SR, 0x2000);
+}
+
+// ADDQ.L #1,D1; BEQ.B out; ADDQ.L #2,D2; DBF D0,back; out: end
+static void loop_at(uint32_t pc)
+{
+	PUT(pc, 0x5281, 0x6706, 0x5482, 0x51C8, 0xFFF8);
+	END(pc + 10);
+}
+
+static void blocks(long first, long count)
+{
+	for (long c = first; c < first + count; c++)
+	{
+		reseed(c);
+		memcpy(at(base), pristine, GUEST_SIZE);
+		program();
+		for (int state = 0; state < 3; state++)
+		{
+			random_regs(CODE, !(rnd() % 8));
+			for (int i = 0; i < 8; i++)
+				if (rnd() & 1)
+					wr32(R_D(i), (rnd() & 0xFFFF0000u) | rnd() % 6);
+			// the run goes on where the budget ended it, which enters blocks in their middle
+			for (int step = 0; step < 4; step++)
+			{
+				compare(rnd() & 1 ? 1 + rnd() % 8 : 1 + rnd() % 300);
+				if (M68K_EVENT_KIND(event) != M68K_EVENT_POLL)
+					break;
+			}
+		}
+	}
+	// after all these blocks, the JIT's memory has been used up many times over and still takes new ones
+	memcpy(at(base), pristine, GUEST_SIZE);
+	loop_at(CODE);
+	start(CODE);
+	wr32(R_D(0), 3);
+	const uint64_t count_before = compiled_instructions();
+	compare(0);
+	check(compiled_instructions() > count_before, "new blocks are still compiled");
+	uint64_t compiled = 0, instructions = 0;
+	m68k_jit_stats(jit, &compiled, &instructions);
+	printf("blocks: cases %ld to %ld, %llu blocks, %llu instructions compiled\n", first, first + count - 1,
+		(unsigned long long) compiled, (unsigned long long) instructions);
+}
+
 int main(int argc, char** argv)
 {
 	long count = 0;
@@ -244,9 +364,9 @@ int main(int argc, char** argv)
 		argv += 2;
 	}
 	const char* mode = argc > 1 ? argv[1] : "";
-	if (strcmp(mode, "sweep"))
+	if (strcmp(mode, "sweep") && strcmp(mode, "blocks"))
 	{
-		fprintf(stderr, "usage: m68k_jit_diff [-n COUNT] sweep [SEED]\n");
+		fprintf(stderr, "usage: m68k_jit_diff [-n COUNT] sweep|blocks [SEED [CASE]]\n");
 		return 2;
 	}
 	if (argc > 2)
@@ -287,7 +407,10 @@ int main(int argc, char** argv)
 	}
 	memcpy(pristine, at(base), GUEST_SIZE);
 
-	sweep(count ? count : 3);
+	if (!strcmp(mode, "sweep"))
+		sweep(count ? count : 3);
+	else
+		blocks(argc > 3 ? atol(argv[3]) : 0, argc > 3 ? 1 : count ? count : 100000);
 	if (failures)
 		return 1;
 	printf("PASS\n");
