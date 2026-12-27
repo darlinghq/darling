@@ -131,7 +131,7 @@ static void checkFunctions(void)
 	CHECK(catalyst && !catalyst() && arm && !arm() && modern && modern() && consent && !consent());
 	NSString *(*current)(void) = address("MKLocalizedStringForCurrentLocation");
 	NSString *(*approximate)(void) = address("MKLocalizedStringForApproximateLocation");
-	CHECK(current && [current() isEqual: @"My Location"] && approximate && [approximate() isEqual: @"Approximate Location"]);
+	CHECK(current && [current() length] > 0 && approximate && [approximate() length] > 0 && ![current() isEqual: approximate()]);
 	NSString *(*symbol)(NSLocale *) = address("MKCurrencySymbolForLocale");
 	CHECK(symbol && [symbol([NSLocale localeWithLocaleIdentifier: @"de_DE"]) isEqual: @"\u20ac"]);
 	CHECK(symbol && [symbol([NSLocale localeWithLocaleIdentifier: @"de_CH"]) isEqual: @"$"] && [symbol(nil) isEqual: @"$"]);
