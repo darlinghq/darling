@@ -20,7 +20,7 @@
 #import <PDFKit/PDFDocument.h>
 #import <CoreGraphics/CoreGraphics.h>
 
-@class PDFDestination, PDFDocumentReader;
+@class PDFAction, PDFDocumentReader;
 
 // Marks a dictionary or array of the file as seen; NO if it already was.
 static inline BOOL DarlingPDFVisit(CFMutableSetRef seen, const void *object)
@@ -41,11 +41,18 @@ static inline BOOL DarlingPDFVisit(CFMutableSetRef seen, const void *object)
     CGPDFDictionaryRef _catalog;
     CFMutableDictionaryRef _pageNumbers; // page dictionary -> index + 1
     NSMutableDictionary *_names; // name bytes -> NSValue of the destination object
+    // Many entries may share one string object: its URL is made once and shared.
+    CFMutableDictionaryRef _urls; // string -> NSURL, NSNull if it makes none
     NSMutableIndexSet *_unreadablePages;
     BOOL _raised;
 }
 - (instancetype)initWithDocument:(PDFDocument *)document documentRef:(CGPDFDocumentRef)documentRef;
-// The destination an object of the file stands for: an array, a dictionary with /D, or a name of one.
+// The action of a link annotation or an outline item: a GoTo one for /Dest, else what /A says.
 // Call without the lock of the document's reader: it asks the document for pages.
-- (nullable PDFDestination *)destinationFromObject:(CGPDFObjectRef)object of:(PDFDocument *)document;
+- (nullable PDFAction *)actionOfDictionary:(CGPDFDictionaryRef)dictionary;
+@end
+
+@interface PDFDocument (PDFKitTargets)
+// nil while the document is locked and without a file.
+- (nullable DarlingPDFTargetReader *)_targets;
 @end

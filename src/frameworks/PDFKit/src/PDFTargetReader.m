@@ -17,19 +17,25 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// Destinations as the PDF specification (ISO 32000-1, 12.3 and 12.6) describes them: /Dest and named destinations in /Names /Dests or the older /Dests
+// Destinations and actions as the PDF specification (ISO 32000-1, 12.3 and 12.6) describes them: /Dest,
+// the GoTo, URI and Named actions, and named destinations in /Names /Dests or the older /Dests
 // dictionary. The file may be broken: every walk is iterative and visits a dictionary or array once,
 // and the number of entries is bounded. Onyx2D parses an object when it is first used and may raise
 // then. CoreGraphics is read inside the lock of the document's reader, pages are asked for outside.
 
 #import <PDFKit/PDFPage.h>
 #import <PDFKit/PDFDestination.h>
+#import <PDFKit/PDFActionGoTo.h>
+#import <PDFKit/PDFActionURL.h>
+#import <PDFKit/PDFActionNamed.h>
 #import <objc/runtime.h>
 #import "PDFTargetReader.h"
 #import "PDFPageInternal.h"
 
 // GUESS: far above what a real file has.
 static const NSUInteger maximumEntries = 100000;
+
+static char targetsKey;
 
 // Not copied: many entries may share one long string. The document outlives this reader.
 static NSData *stringBytes(CGPDFStringRef string)
@@ -46,6 +52,7 @@ static NSData *stringBytes(CGPDFStringRef string)
         objc_storeWeak(&_document, document);
         _lock = [[document _reader] retain];
         _documentRef = documentRef;
+        _urls = CFDictionaryCreateMutable(NULL, 0, NULL, &kCFTypeDictionaryValueCallBacks);
         _unreadablePages = [[NSMutableIndexSet alloc] init];
     }
     return self;
@@ -57,6 +64,7 @@ static NSData *stringBytes(CGPDFStringRef string)
     if (_pageNumbers)
         CFRelease(_pageNumbers);
     [_names release];
+    CFRelease(_urls);
     [_unreadablePages release];
     [_lock release];
     [super dealloc];
@@ -66,7 +74,7 @@ static NSData *stringBytes(CGPDFStringRef string)
 - (void)noteException:(NSException *)exception
 {
     if (!_raised)
-        NSLog(@"PDFKit: a destination was not read: %@", exception);
+        NSLog(@"PDFKit: a destination or action was not read: %@", exception);
     _raised = YES;
 }
 
@@ -258,6 +266,93 @@ static CGPoint pointOfDestination(CGPDFArrayRef array)
         }
     }
     return page ? [[[PDFDestination alloc] initWithPage: page atPoint: point] autorelease] : nil;
+}
+
+- (NSURL *)URLFromString:(CGPDFStringRef)string
+{
+    id url = (id)CFDictionaryGetValue(_urls, string);
+    if (!url) {
+        NSString *text = [[NSString alloc] initWithData: stringBytes(string) encoding: NSUTF8StringEncoding];
+        url = [text length] ? (id)[NSURL URLWithString: text] : nil;
+        if (!url)
+            url = [NSNull null];
+        CFDictionaryAddValue(_urls, string, url);
+        [text release];
+    }
+    return url == [NSNull null] ? nil : url;
+}
+
+- (PDFAction *)readActionOfDictionary:(CGPDFDictionaryRef)dictionary of:(PDFDocument *)document
+{
+    CGPDFObjectRef target = NULL;
+    NSURL *url = nil;
+    PDFActionNamed *named = nil;
+    @synchronized (_lock) {
+        CGPDFDictionaryRef action;
+        CGPDFStringRef string;
+        const char *type, *name;
+        CGPDFObjectRef object;
+        // /Dest and /A exclude each other; /Dest wins in a file that has both (GUESS).
+        // A null or missing object is the same as no entry.
+        if (CGPDFDictionaryGetObject(dictionary, "Dest", &object) && object
+                && !CGPDFObjectGetValue(object, kCGPDFObjectTypeNull, NULL)) {
+            target = object;
+        } else if (CGPDFDictionaryGetDictionary(dictionary, "A", &action)
+                && CGPDFDictionaryGetName(action, "S", &type)) {
+            if (!strcmp(type, "GoTo")) {
+                if (CGPDFDictionaryGetObject(action, "D", &object))
+                    target = object;
+            } else if (!strcmp(type, "URI")) {
+                if (CGPDFDictionaryGetString(action, "URI", &string))
+                    url = [self URLFromString: string];
+            } else if (!strcmp(type, "Named") && CGPDFDictionaryGetName(action, "N", &name)) {
+                // The names of ISO 32000-1 table 211; others have no name here.
+                named = [[[PDFActionNamed alloc] initWithName:
+                    !strcmp(name, "NextPage") ? kPDFActionNamedNextPage
+                    : !strcmp(name, "PrevPage") ? kPDFActionNamedPreviousPage
+                    : !strcmp(name, "FirstPage") ? kPDFActionNamedFirstPage
+                    : !strcmp(name, "LastPage") ? kPDFActionNamedLastPage : kPDFActionNamedNone] autorelease];
+            }
+        }
+    }
+    if (url)
+        return [[[PDFActionURL alloc] initWithURL: url] autorelease];
+    if (named)
+        return named;
+    PDFDestination *destination = target ? [self destinationFromObject: target of: document] : nil;
+    return destination ? [[[PDFActionGoTo alloc] initWithDestination: destination] autorelease] : nil;
+}
+
+- (PDFAction *)actionOfDictionary:(CGPDFDictionaryRef)dictionary
+{
+    PDFDocument *document = objc_loadWeak(&_document);
+    if (!document)
+        return nil;
+    @try {
+        return [self readActionOfDictionary: dictionary of: document];
+    } @catch (NSException *exception) {
+        [self noteException: exception];
+        return nil;
+    }
+}
+
+@end
+
+@implementation PDFDocument (PDFKitTargets)
+
+- (DarlingPDFTargetReader *)_targets
+{
+    CGPDFDocumentRef documentRef = [self isLocked] ? NULL : [self documentRef];
+    if (!documentRef)
+        return nil;
+    @synchronized ([self _reader]) {
+        DarlingPDFTargetReader *targets = objc_getAssociatedObject(self, &targetsKey);
+        if (!targets) {
+            targets = [[[DarlingPDFTargetReader alloc] initWithDocument: self documentRef: documentRef] autorelease];
+            objc_setAssociatedObject(self, &targetsKey, targets, OBJC_ASSOCIATION_RETAIN);
+        }
+        return [[targets retain] autorelease];
+    }
 }
 
 @end
