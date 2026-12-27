@@ -728,12 +728,39 @@ static CGSize SCOutputSize(SCStreamConfiguration *configuration, CGRect source)
         configuration.height > 0 ? configuration.height : source.size.height);
 }
 
+/* Where the display stream draws the source in a frame: in the destination rectangle, which is the
+ * whole frame by default, or in the middle of it when the source keeps its proportions. */
+static CGRect SCContentRect(SCStreamConfiguration *configuration, CGRect source)
+{
+    CGSize size = SCOutputSize(configuration, source);
+    CGRect frame = CGRectMake(0, 0, size.width, size.height);
+    CGRect content = CGRectIsEmpty(configuration.destinationRect) ? frame : configuration.destinationRect;
+
+    if (configuration.preservesAspectRatio) {
+        CGFloat scale = MIN(content.size.width / source.size.width, content.size.height / source.size.height);
+
+        content = CGRectInset(content, (content.size.width - source.size.width * scale) / 2,
+            (content.size.height - source.size.height * scale) / 2);
+    }
+    return CGRectIntersection(content, frame);
+}
+
+/* A rectangle in the attachments of a frame is a dictionary that CGRectMakeWithDictionaryRepresentation() reads. */
+static void SCSetRectAttachment(CFMutableDictionaryRef attachment, SCStreamFrameInfo key, CGRect rect)
+{
+    CFDictionaryRef dictionary = CGRectCreateDictionaryRepresentation(rect);
+
+    CFDictionarySetValue(attachment, (CFStringRef) key, dictionary);
+    CFRelease(dictionary);
+}
+
 /* Copies a delivered display-stream surface into a new pixel buffer and wraps
  * it in a sample buffer. The surface belongs to the display stream's pool and
  * is only reserved for the duration of the frame handler, so the copy is what
  * lets the client keep the sample. */
 static CMSampleBufferRef SCCreateScreenSampleBuffer(SCStream *stream, IOSurfaceRef surface,
-                                                    uint64_t displayTime, CGRect source)
+                                                    uint64_t displayTime, CGDisplayStreamUpdateRef update,
+                                                    CGRect source)
 {
     SCStreamConfiguration *configuration = stream->_configuration;
     CGSize outputSize = SCOutputSize(configuration, source);
@@ -831,14 +858,19 @@ static CMSampleBufferRef SCCreateScreenSampleBuffer(SCStream *stream, IOSurfaceR
             CFDictionarySetValue(attachment, (CFStringRef) SCStreamFrameInfoContentScale, scale);
             CFRelease(scale);
         }
-        CFDictionarySetValue(attachment, (CFStringRef) SCStreamFrameInfoContentRect,
-            [NSValue valueWithRect: source]);
-        CFDictionarySetValue(attachment, (CFStringRef) SCStreamFrameInfoBoundingRect,
-            [NSValue valueWithRect: source]);
-        CFDictionarySetValue(attachment, (CFStringRef) SCStreamFrameInfoScreenRect,
-            [NSValue valueWithRect: source]);
-        CFDictionarySetValue(attachment, (CFStringRef) SCStreamFrameInfoDirtyRects,
-            [NSArray arrayWithObject: [NSValue valueWithRect: source]]);
+        /* The content, bounding and dirty rectangles lie in the frame, the screen rectangle on the
+         * screen. With a scale factor of 1 the points of the frame are its pixels. */
+        CGRect content = SCContentRect(configuration, source);
+        size_t dirtyCount = 0;
+        const CGRect *dirty = CGDisplayStreamUpdateGetRects(update, kCGDisplayStreamUpdateDirtyRects, &dirtyCount);
+        NSMutableArray *dirtyRects = [NSMutableArray array];
+
+        SCSetRectAttachment(attachment, SCStreamFrameInfoContentRect, content);
+        SCSetRectAttachment(attachment, SCStreamFrameInfoBoundingRect, content);
+        SCSetRectAttachment(attachment, SCStreamFrameInfoScreenRect, source);
+        for (size_t i = 0; i < dirtyCount; i++)
+            [dirtyRects addObject: [(id) CGRectCreateDictionaryRepresentation(dirty[i]) autorelease]];
+        CFDictionarySetValue(attachment, (CFStringRef) SCStreamFrameInfoDirtyRects, dirtyRects);
     }
     return sample;
 }
@@ -875,7 +907,8 @@ static void SCDeliverScreenSample(SCStream *stream, CMSampleBufferRef sample)
     [outputs release];
 }
 
-static void SCDisplayStreamFrame(SCStream *stream, IOSurfaceRef surface, uint64_t displayTime)
+static void SCDisplayStreamFrame(SCStream *stream, IOSurfaceRef surface, uint64_t displayTime,
+                                 CGDisplayStreamUpdateRef update)
 {
     CGRect displayBounds = CGRectZero;
     CGRect source;
@@ -884,7 +917,7 @@ static void SCDisplayStreamFrame(SCStream *stream, IOSurfaceRef surface, uint64_
     if (!__atomic_load_n(&stream->_capturing, __ATOMIC_ACQUIRE))
         return;
     source = SCSourceRect(stream, &displayBounds, NULL);
-    sample = SCCreateScreenSampleBuffer(stream, surface, displayTime, source);
+    sample = SCCreateScreenSampleBuffer(stream, surface, displayTime, update, source);
     if (sample == NULL)
         return;
     SCDeliverScreenSample(stream, sample);
@@ -1161,11 +1194,10 @@ static void SCDisplayStreamStopped(SCStream *stream)
         (CFDictionaryRef) properties, queue,
         ^(CGDisplayStreamFrameStatus status, uint64_t displayTime, IOSurfaceRef surface,
           CGDisplayStreamUpdateRef update) {
-            (void) update;
             if (status == kCGDisplayStreamFrameStatusStopped)
                 SCDisplayStreamStopped(self);
             else if (status == kCGDisplayStreamFrameStatusFrameComplete)
-                SCDisplayStreamFrame(self, surface, displayTime);
+                SCDisplayStreamFrame(self, surface, displayTime, update);
         });
     dispatch_release(queue);
     if (displayStream == NULL)
