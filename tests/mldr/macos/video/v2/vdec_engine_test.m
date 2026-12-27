@@ -196,14 +196,14 @@ static void release_slot(Fake *f, const vdec_desc *d)
 	vdec_engine_poke(f->eng);
 }
 
-/* Planes at 64-byte rows, as the engine lays them out, rounded up to 16 KiB. */
+/* Planes at 64-byte rows, as the engine lays them out, and nothing over, so a write past the last slot hits the guard. */
 static uint32_t slot_bytes_for(AVURLAsset *a, vdec_out_fmt fmt)
 {
 	CGSize sz = clip_track(a).naturalSize;
 	size_t w = (size_t)sz.width, h = (size_t)sz.height;
 	size_t n = fmt == VDEC_OUT_BGRA ? ((w * 4 + 63) & ~63) * h
 	                                : ((w + 63) & ~63) * h + ((((w + 1) / 2) * 2 + 63) & ~63) * ((h + 1) / 2);
-	return (uint32_t)((n + 16383) & ~(size_t)16383);
+	return (uint32_t)n;
 }
 
 typedef struct {
