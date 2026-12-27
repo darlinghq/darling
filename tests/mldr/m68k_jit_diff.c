@@ -467,7 +467,7 @@ static int memory_instruction(int kind, uint16_t* out)
 }
 
 // A program of 1 to 32 instructions, most of them compiled ones, with branches between them and an end at stub 0
-static void program(void)
+static void program(uint32_t pc)
 {
 	const int n = 1 + rnd() % 32;
 	int kind[33], length[33];
@@ -520,16 +520,16 @@ static void program(void)
 					}
 				}
 				if (length[i] == 4)
-					wr16(CODE + off[i] + 2, (uint16_t) disp);
+					wr16(pc + off[i] + 2, (uint16_t) disp);
 				break;
 			}
 			default:
-				put(CODE + off[i], words[i], length[i] / 2);
+				put(pc + off[i], words[i], length[i] / 2);
 				continue;
 		}
-		wr16(CODE + off[i], op);
+		wr16(pc + off[i], op);
 	}
-	END(CODE + off[n]);
+	END(pc + off[n]);
 }
 
 // Runs the code at `pc` on both with the budget until it ends otherwise than by POLL; the registers are set by the caller
@@ -557,15 +557,117 @@ static void loop_at(uint32_t pc)
 	END(pc + 10);
 }
 
+static int map_at(uint32_t a, size_t n);
+
+// The host's address of the 16 bytes of guest code at pc, or NULL when they are not the case's memory
+static const uint8_t* code_at(uint32_t pc)
+{
+	if (pc < M68K_LOWMEM_SIZE - 16)
+		return at(LOWMEM + pc);
+	if (pc - base <= GUEST_SIZE - 16 || (extra && pc - extra <= page - 16))
+		return at(pc);
+	return NULL;
+}
+
+// The interpreter runs the words that it has fetched already, so a run that stores into the two words after an
+// instruction says nothing about the JIT: whether this one does, one instruction at a time. All is put back.
+static int runs_stale(m68k_ctx* scout, uint32_t budget)
+{
+	static uint8_t window[GUEST_SIZE];
+	memcpy(window, at(base), GUEST_SIZE);
+	if (extra)
+		memcpy(extra_before, at(extra), page);
+	int stale = 0;
+	for (uint32_t k = 0; k < budget && !stale; k++)
+	{
+		const uint32_t pc = rd32(R_PC);
+		const uint8_t* const code = code_at(pc);
+		uint8_t old[16];
+		if (code)
+			memcpy(old, code, sizeof(old));
+		const uint32_t e = m68k_run(scout, REGS, 1);
+		const uint32_t length = rd32(R_PC) - pc;
+		stale = code && length <= 12 && memcmp(code + length, old + length, 4);
+		if (M68K_EVENT_KIND(e) != M68K_EVENT_POLL)
+			break;
+	}
+	memcpy(at(base), window, GUEST_SIZE);
+	if (extra)
+		memcpy(at(extra), extra_before, page);
+	return stale;
+}
+
+// A random program that stores into its own code, in the window, in low memory or at 0x10000; returns the runs compared
+static long self_modifying_case(void)
+{
+	const uint32_t places[] = { CODE, LOWMEM + 0x3000, 0x10000 };
+	const int place = rnd() % 3;
+	const uint32_t pc = places[place];
+	long ran = 0;
+	// Contexts of its own: what the register block does not carry, such as the master stack pointer and the MMU, stays
+	// the same in the two that are compared, and a case replays alone. The scout's runs are no one else's.
+	m68k_ctx* const others[] = { interp, jit };
+	interp = create("0", M68K_MODEL_68030);
+	jit = create("eager", M68K_MODEL_68030);
+	m68k_ctx* const scout = create("0", M68K_MODEL_68030);
+	memcpy(at(base), pristine, GUEST_SIZE);
+	// mapped for this case only: the others expect a fault there
+	if (!map_at(0x10000, page))
+		return 0;
+	for (uint32_t i = 0; i < page; i += 2)
+		wr16(0x10000 + i, NOP);
+	extra = 0x10000;
+	program(pc);
+	for (int state = 0; state < 3; state++)
+	{
+		random_regs(pc, 0);
+		for (int i = 0; i < 8; i++)
+			if (rnd() & 1)
+				wr32(R_D(i), (rnd() & 0xFFFF0000u) | rnd() % 6);
+		for (int i = 4; i < 8; i++)
+			if (rnd() % 4)
+				wr32(R_D(i), rnd() % 64);
+		// pointers into the program: low memory's through its own addresses, and 0x10000's also from below it
+		const uint32_t target = place == 1 ? 0x3000 : place == 2 && rnd() & 1 ? 0xFFF8 : pc;
+		for (int i = 0; i < 3; i++)
+			if (rnd() % 3)
+				wr32(R_A(i), target + rnd() % (target == 0xFFF8 ? 16 : 200));
+		for (int step = 0; step < 3; step++)
+		{
+			const uint32_t budget = rnd() & 1 ? 1 + rnd() % 8 : 1 + rnd() % 300;
+			if (runs_stale(scout, budget))
+				break;
+			compare(budget);
+			ran++;
+			if (M68K_EVENT_KIND(event) != M68K_EVENT_POLL)
+				break;
+		}
+	}
+	extra = 0;
+	munmap(at(0x10000), page);
+	m68k_destroy(scout);
+	m68k_destroy(interp);
+	m68k_destroy(jit);
+	interp = others[0];
+	jit = others[1];
+	return ran;
+}
+
 static void blocks(long first, long count)
 {
+	long modifying = 0;
 	for (long c = first; c < first + count; c++)
 	{
 		reseed(c);
 		lock_code(0);
+		// every fourth program stores into its own code; the others cannot, so that each of their runs is compared
+		if (c % 4 == 3)
+		{
+			modifying += self_modifying_case();
+			continue;
+		}
 		memcpy(at(base), pristine, GUEST_SIZE);
-		program();
-		// stores into code are the directed cases' business: the interpreter runs the words that it has fetched already
+		program(CODE);
 		lock_code(CODE);
 		for (int state = 0; state < 3; state++)
 		{
@@ -590,6 +692,7 @@ static void blocks(long first, long count)
 		}
 	}
 	lock_code(0);
+	printf("blocks: %ld runs of programs that may store into their own code\n", modifying);
 	// after all these blocks, the JIT's memory has been used up many times over and still takes new ones
 	memcpy(at(base), pristine, GUEST_SIZE);
 	loop_at(CODE);
