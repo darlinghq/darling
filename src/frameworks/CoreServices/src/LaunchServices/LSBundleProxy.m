@@ -194,10 +194,10 @@ static LSApplicationProxy *applicationForExecutable(NSString *path, NSError **ou
         return [[[LSApplicationProxy alloc] _initWithBundle:bundle] autorelease];
     if (outError != NULL) {
         if ([@[@"xpc", @"appex"] containsObject:extension ?: @""])
-            *outError = proxyError(kLSApplicationNotFoundErr, @"Unable to find this application extension record in the Launch Services database.");
+            *outError = proxyError(kLSApplicationNotFoundErr, @"This extension or service is not registered");
         else
-            *outError = proxyError(paramErr, bundle != nil ? @"This process' bundle type is not something Launch Services registers."
-                                                           : @"This process is not the executable of a bundle.");
+            *outError = proxyError(paramErr, bundle != nil ? @"The program does not belong to an application"
+                                                           : @"The program does not belong to a bundle");
     }
     return nil;
 }

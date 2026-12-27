@@ -167,6 +167,8 @@ Boolean _HIKeyUpIsOfferedToHandlers(void);
 Boolean _HIEventIsForCarbonWindow(EventRef event);
 // Queues the activate event record of a window for WaitNextEvent()
 void _HIPostActivateRecord(WindowRef window, Boolean active);
+// Takes the activate or deactivate event of the window that the program has not read yet out of the queue
+void _HIDropPendingActivation(WindowRef window);
 
 // Whether the mouse event is over a window that is not one of HIToolbox's, such as an AppKit panel of the application
 // (MacWindows.c). The Window Manager, the menu bar and the Event Manager leave such a click to the window's owner.
