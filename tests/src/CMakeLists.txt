@@ -101,6 +101,9 @@ endforeach()
 # AppKit, Foundation, CoreFoundation, system call, darlingserver and libxpc guest tests from those submodules. The third
 # field lists frameworks; a DISPLAY test is skipped without an X11 or Wayland display.
 foreach (entry IN ITEMS
+		"appkit_system_font_bundled|cocotron/tests/appkit-system-font-bundled.m|AppKit|DISPLAY"
+		"appkit_system_font_line_metrics|cocotron/tests/appkit-system-font-line-metrics.m|AppKit,CoreText|DISPLAY"
+		"coretext_system_font_tracking|cocotron/tests/coretext-system-font-tracking.m|AppKit|DISPLAY"
 		"appkit_control_click_context_menu|cocotron/tests/appkit-control-click-context-menu.m|AppKit|DISPLAY,ARC"
 		"appkit_focus_stack|cocotron/tests/appkit-focus-stack.m|AppKit|"
 		"appkit_layout_conflict_keeps_size_floor|cocotron/tests/appkit-layout-conflict-keeps-size-floor.m|AppKit|DISPLAY"
@@ -768,7 +771,7 @@ foreach (name IN ITEMS
 	uikit_documents_pickers_printing uikit_documents_pickers_sharing uikit_font_symbolic_width uikit_geometry
 	uikit_graphics_context uikit_hello_window uikit_image_empty uikit_image_values uikit_input_gesture_recognizers
 	uikit_input_menus uikit_input_scroll_physics uikit_insets_offset uikit_key_command_repeat_behavior
-	uikit_keyboard_notifications uikit_label_layout uikit_label_text uikit_layout_margins uikit_layout_values
+	uikit_keyboard_notifications uikit_label_layout uikit_label_system_font uikit_label_text uikit_layout_margins uikit_layout_values
 	uikit_lists-leftovers_models uikit_lists-leftovers_views uikit_mac_idiom_setting uikit_nested_collection_view uikit_pasteboard_content_size
 	uikit_presentation_window_resize uikit_private_classes uikit_private_constants uikit_private_functions
 	uikit_private_geometry uikit_private_methods uikit_private_symbols uikit_remainder_dynamics uikit_remainder_members uikit_scene_configuration uikit_screens
