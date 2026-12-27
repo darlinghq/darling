@@ -3,5 +3,5 @@
 
 #include <stddef.h>
 
-/* Load-only image: satisfies LC_LOAD_DYLIB when callers bind no symbols from JetEngine.
+/* Without Swift this is a load-only image: it satisfies LC_LOAD_DYLIB when callers bind no symbols from JetEngine.
    Any strong bind to a symbol this image does not export fails loudly in dyld. */

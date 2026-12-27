@@ -15,15 +15,46 @@ generate_sdk_framework(JetEngine
 	PRIVATE
 )
 
+# With Swift the framework has the 64-bit slices only, without it the load-only stub for every slice.
+if (TARGET swiftDispatch)
+	set(DARLING_LIB_64BIT_ONLY TRUE)
+	set(jetengine_fat)
+	set(jetengine_libraries system objc)
+else()
+	set(jetengine_fat FAT)
+	set(jetengine_libraries system)
+endif()
+
 add_framework(JetEngine
-	FAT
+	${jetengine_fat}
 	CURRENT_VERSION
 	PRIVATE
+	IOSSUPPORT_ALIAS
 	VERSION ${FRAMEWORK_VERSION}
 
 	SOURCES
 		src/JetEngine.c
 
 	DEPENDENCIES
-		system
+		${jetengine_libraries}
 )
+
+if (TARGET swiftDispatch)
+	set(DARLING_SWIFT_STDLIB_MODULES "${DARLING_SWIFT_SOURCE_DIR}/stdlib-modules")
+	add_darling_swift_object(JetEngine
+		SOURCES
+			"${CMAKE_CURRENT_SOURCE_DIR}/swift/ObjectGraph.swift"
+			"${CMAKE_CURRENT_SOURCE_DIR}/swift/OpaqueMetatype.swift"
+			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Promise.swift"
+		MODULES Dispatch
+		# Other Swift code imports it with SUBDIR_MODULES JetEngine/JetEngine.
+		MODULE_SUBDIR JetEngine
+		# No autolinking: the framework names its Swift libraries below.
+		FLAGS -enable-library-evolution -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
+	target_sources(JetEngine PRIVATE ${JetEngine_OBJECT})
+	set_property(TARGET JetEngine APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-alias_list,${CMAKE_CURRENT_SOURCE_DIR}/swift/aliases.txt\" \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\"")
+	# By file: the target would also link the libraries that swiftDispatch links.
+	target_link_libraries(JetEngine PRIVATE "${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib" "$<TARGET_FILE:swiftDispatch>")
+	add_dependencies(JetEngine swiftDispatch)
+endif()
