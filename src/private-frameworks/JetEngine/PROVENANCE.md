@@ -16,7 +16,9 @@ Without Swift the framework is a load-only image. With Swift it has the Swift mo
 | `ReplayLogger` keeps nothing | GUESS; no imported name reads it back |
 | `LocalPreferences` is the standard user defaults; a group prefixes its name and a dot; a value that is not a property list stays in memory | GUESS |
 | `SyncEvent` calls observers inside `post`, `AsyncEvent` on their scheduler; the default scheduler is the main queue; a target is not retained | GUESS |
+| A transaction holds the store's recursive lock; a lens reads a missing value as `init()`; a path has one component, so `recursively` removes nothing more | GUESS |
+| `DiffableLens` is equal and hashed by an identifier that its maker gives | forced: a diffable data source needs `Hashable` items |
 
-Declarations that the imported signatures force and that have no imported name: the protocol `TaskScheduler` with `schedule(_:)` (our own requirement), the protocol `Injectable` with `associatedtype MemberObjectGraph: BaseObjectGraph` (the constraint is a GUESS), and an internal designated initializer of `BaseObjectGraph`. `Promise` does not conform to `Future`: the App Store imports no name of it. Also: `Logger.write(_:level:)` and `LogMessage.description`. Also: `Preferences.object(forKey:)`, `Preferences.set(_:forKey:)` and `AnyPreferenceKey.lookupName`. Also: `EventEmitter.observe(on:_:)`.
+Declarations that the imported signatures force and that have no imported name: the protocol `TaskScheduler` with `schedule(_:)` (our own requirement), the protocol `Injectable` with `associatedtype MemberObjectGraph: BaseObjectGraph` (the constraint is a GUESS), and an internal designated initializer of `BaseObjectGraph`. `Promise` does not conform to `Future`: the App Store imports no name of it. Also: `Logger.write(_:level:)` and `LogMessage.description`. Also: `Preferences.object(forKey:)`, `Preferences.set(_:forKey:)` and `AnyPreferenceKey.lookupName`. Also: `EventEmitter.observe(on:_:)`. Also: `StateStore`'s three requirements and `DiffableLens.init(value:id:)`.
 
 Tests: `tests/jetengine.swift`, run on a hosted Mac against this module built there.

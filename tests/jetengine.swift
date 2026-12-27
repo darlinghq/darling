@@ -159,5 +159,38 @@ event.post(3)
 check(gone == nil, "the event does not retain the target")
 check(SyncEvent<Int>.defaultScheduler as AnyObject === DispatchQueue.main, "default scheduler")
 
+// State.
+struct Counter: Stateful {
+	var count = 0
+}
+let store = TransientStateStore<String>(isConcurrent: true)
+let path = StatePath(component: "counter")
+let writable = WritableStateLens<Counter>(contentsOf: path, in: store)
+let readable = StateLens(writable)
+check(readable.currentValue == Counter(), "a missing state is a new one")
+do { try writable.updateValue { $0.count += 2 } } catch { check(false, "updateValue threw") }
+check(readable.currentValue.count == 2 && writable.currentValue.count == 2, "updateValue")
+do {
+	try writable.updateValue { $0.count = 9; throw Boom(number: 3) }
+	check(false, "updateValue did not throw")
+} catch {
+	check(readable.currentValue.count == 2, "a failed update changes nothing")
+}
+let unnamed = WritableStateLens<Never>(contentsOf: path, in: store)
+check(WritableStateLens<Counter>(unnamed).currentValue.count == 2, "a lens of Never names the place")
+let readOnlyUnnamed = StateLens<Never>(contentsOf: path, in: store)
+check(StateLens<Counter>(readOnlyUnnamed).currentValue.count == 2 && StateLens<Counter>(unnamed).currentValue.count == 2, "read lenses from Never")
+check((try? store.performTransaction { 5 }) == 5, "performTransaction returns the result")
+store.removeState(at: path, recursively: true)
+check(readable.currentValue.count == 0, "removeState")
+do { try writable.updateValue { $0.count = 1 } } catch {}
+store.removeAllState()
+check(readable.currentValue.count == 0, "removeAllState")
+check(NilState() == NilState(), "NilState")
+let lens = ReadOnlyLens("text")
+check(lens.value == "text" && lens.count == 4 && lens == ReadOnlyLens("text"), "ReadOnlyLens")
+let items: Set<DiffableLens<Int>> = [DiffableLens(value: 1, id: "a"), DiffableLens(value: 2, id: "a"), DiffableLens(value: 1, id: "b")]
+check(items.count == 2, "DiffableLens is told apart by its identifier")
+
 print("failures \(failures)")
 exit(failures == 0 ? 0 : 1)
