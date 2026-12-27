@@ -156,6 +156,16 @@ static void storeValue(NSMutableDictionary *values, NSString *key, id value)
 	[value release];
 }
 
+// Equal sets of keys mean the same: nil for all keys, and the identifier is not among them because it is always available.
+static NSSet *normalisedKeys(NSSet *keys)
+{
+	if (keys == nil || [[NSSet setWithArray:CNContactAllKeys()] isSubsetOfSet:keys])
+		return nil;
+	NSMutableSet *result = [NSMutableSet setWithSet:keys];
+	[result removeObject:CNContactIdentifierKey];
+	return result;
+}
+
 @implementation CNContact {
 	NSString *_identifier;
 	NSMutableDictionary *_values; // without empty values, so that contacts compare equal
@@ -171,8 +181,7 @@ static void storeValue(NSMutableDictionary *values, NSString *key, id value)
 		_values = [[NSMutableDictionary alloc] init];
 		for (NSString *key in values)
 			storeValue(_values, key, [values objectForKey:key]);
-		if (keys != nil && ![[NSSet setWithArray:CNContactAllKeys()] isSubsetOfSet:keys])
-			_availableKeys = [keys copy];
+		_availableKeys = [normalisedKeys(keys) copy];
 	}
 	return self;
 }
@@ -225,7 +234,7 @@ static void storeValue(NSMutableDictionary *values, NSString *key, id value)
 	storeValue(_values, key, value);
 	if (_availableKeys != nil && ![_availableKeys containsObject:key])
 	{
-		NSSet *keys = [[_availableKeys setByAddingObject:key] retain];
+		NSSet *keys = [normalisedKeys([_availableKeys setByAddingObject:key]) copy];
 		[_availableKeys release];
 		_availableKeys = keys;
 	}
