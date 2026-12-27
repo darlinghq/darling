@@ -43,6 +43,12 @@
     return self;
 }
 
+- (void)dealloc
+{
+    [_progressHandler release];
+    [super dealloc];
+}
+
 - (id)copyWithZone:(NSZone *)zone
 {
     PHImageRequestOptions *copy = [[[self class] allocWithZone:zone] init];
