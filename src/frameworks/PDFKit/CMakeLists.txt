@@ -27,6 +27,7 @@ add_framework(PDFKit
         src/PDFDocumentPrivate.m
         src/PDFDocument.m
         src/PDFDocumentFind.m
+        src/PDFDocumentOutline.m
         src/SelectionRectInfo.m
         src/PDFPageLayerEffectPrivate.m
         src/PDFSelectionLayer.m
