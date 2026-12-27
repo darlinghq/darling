@@ -40,10 +40,10 @@ static CGFloat distanceTo(CGRect box, CGPoint point)
 typedef struct {
     CGRect first, last, bounds;
     NSUInteger end; // the index of its line feed, or the length of the text
-} Line;
+} TextLine;
 
 // The line of the text that starts at an index. NO when none of its characters has a box.
-static BOOL lineAt(PDFPageText *text, NSUInteger start, Line *line)
+static BOOL lineAt(PDFPageText *text, NSUInteger start, TextLine *line)
 {
     NSString *string = [text string];
     BOOL found = NO;
@@ -94,7 +94,7 @@ static NSUInteger caretAtPoint(PDFPage *page, CGPoint point)
     PDFPageText *text = [page _pageText];
     NSUInteger length = [[text string] length], nearest = NSNotFound;
     CGFloat least = INFINITY, toMiddle = INFINITY;
-    Line line, other;
+    TextLine line, other;
     for (NSUInteger start = 0; start < length; start = other.end + 1) {
         if (!lineAt(text, start, &other))
             continue;
