@@ -28,10 +28,10 @@ static const struct name classes[] = {
 	{"CoreBluetoothUI", "CBDeviceCollectionView", "NSViewController"},
 };
 
-// Darling gives each the name of its symbol (GUESS); the values of macOS are not looked at.
+// expected: the value
 static const struct name constants[] = {
-	{"CloudDocs", "BRCloudDocsErrorDomain"},
-	{"CoreMediaStream", "kMSASModelErrorDomain"},
+	{"CloudDocs", "BRCloudDocsErrorDomain", "BRCloudDocsErrorDomain"},
+	{"CoreMediaStream", "kMSASModelErrorDomain", "MSASModelErrorDomain"},
 };
 
 static const char *root = "/System/Library/PrivateFrameworks";
@@ -83,8 +83,7 @@ int main(int argc, char **argv)
 		for (size_t i = 0; i < sizeof constants / sizeof *constants; i++) {
 			const struct name *n = &constants[i];
 			NSString **address = find(n->framework, n->symbol);
-			BOOL ok = address && [*address isKindOfClass:[NSString class]] && [*address length] > 0
-				&& (namesOnly || [*address isEqualToString:@(n->symbol)]);
+			BOOL ok = address && [*address isEqual:@(n->expected)];
 			printf("%s %s\n", ok ? "ok" : "FAIL", n->symbol);
 			failures += !ok;
 		}
