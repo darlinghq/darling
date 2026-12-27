@@ -35,6 +35,9 @@ typedef struct {
     CGRect _extent;
 }
 - (CIPixel) pixelAtX: (double) x y: (double) y;
+/* The node to take pixels of the area from. It is another one if a part of this one has to be computed for a
+   whole area at once, as a blur has. */
+- (CIImageNode *) nodeForArea: (CGRect) area;
 
 + (CIImageNode *) nodeWithColor: (CIColor *) color;
 + (CIImageNode *) nodeWithCGImage: (CGImageRef) image origin: (CGPoint) origin nearest: (BOOL) nearest;
@@ -51,6 +54,8 @@ typedef struct {
 /* The part inside rect, which is finite and not empty. */
 - (CIImageNode *) nodeByCroppingToRect: (CGRect) rect;
 - (CIImageNode *) nodeByCompositingOverNode: (CIImageNode *) background;
+/* This node itself if the radius is too small to blur. */
+- (CIImageNode *) nodeByBlurringWithRadius: (double) radius;
 @end
 
 /* The area, whose sides are whole numbers, as premultiplied 8-bit or float pixels, the top row first.

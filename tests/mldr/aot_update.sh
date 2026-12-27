@@ -131,6 +131,15 @@ wait $b; rb=$?
 check "two updates at once" [ $ra -eq 0 -a $rb -eq 0 ]
 check "each file is translated once" [ "$(cat "$work/one" "$work/two" | grep -c ' translated, ')" = 2 ]
 
+# The translations' directory cannot be made: an error that names it, before any translation.
+mv "$dir/$build" "$work/away"
+echo x > "$dir/$build"
+check "a file in the directory's place is an error" eval '! run'
+check "the error names it" grep -q "^darling-aot: cannot write to $dir/$build: " "$work/out"
+check "nothing is translated" eval '! grep -q "blocks recorded" "$work/out"'
+rm "$dir/$build"
+mv "$work/away" "$dir/$build"
+
 # Not a private directory
 chmod 755 "$dir"
 check "a directory others can read is refused" eval '! run'

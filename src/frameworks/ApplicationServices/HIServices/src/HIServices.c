@@ -68,8 +68,8 @@ Boolean GetApplicationIsDaemon(void)
     return g_isDaemon;
 }
 
-// The accessibility client functions are stubs: there is no accessibility server, so no element or
-// observer can be created. The public ones that return an AXError return a documented error.
+// These accessibility client functions are stubs: there is no accessibility server, so no observer can
+// be created. The public ones that return an AXError return a documented error.
 void* AXAPIEnabled(void)
 {
     if (verbose) puts("STUB: AXAPIEnabled called");
@@ -155,124 +155,16 @@ void* AXTextMarkerRangeCreateWithBytes(void)
     return NULL;
 }
 
-AXError AXUIElementCopyActionDescription(void)
-{
-    if (verbose) puts("STUB: AXUIElementCopyActionDescription called");
-    return kAXErrorNotImplemented;
-}
-
-AXError AXUIElementCopyActionNames(void)
-{
-    if (verbose) puts("STUB: AXUIElementCopyActionNames called");
-    return kAXErrorNotImplemented;
-}
-
-AXError AXUIElementCopyAttributeNames(void)
-{
-    if (verbose) puts("STUB: AXUIElementCopyAttributeNames called");
-    return kAXErrorNotImplemented;
-}
-
-AXError AXUIElementCopyAttributeValue(void)
-{
-    if (verbose) puts("STUB: AXUIElementCopyAttributeValue called");
-    return kAXErrorNotImplemented;
-}
-
-AXError AXUIElementCopyAttributeValues(void)
-{
-    if (verbose) puts("STUB: AXUIElementCopyAttributeValues called");
-    return kAXErrorNotImplemented;
-}
-
-AXError AXUIElementCopyElementAtPosition(void)
-{
-    if (verbose) puts("STUB: AXUIElementCopyElementAtPosition called");
-    return kAXErrorNotImplemented;
-}
-
 void* AXUIElementCopyHierarchy(void)
 {
     if (verbose) puts("STUB: AXUIElementCopyHierarchy called");
     return NULL;
 }
 
-AXError AXUIElementCopyMultipleAttributeValues(void)
-{
-    if (verbose) puts("STUB: AXUIElementCopyMultipleAttributeValues called");
-    return kAXErrorNotImplemented;
-}
-
-AXError AXUIElementCopyParameterizedAttributeNames(void)
-{
-    if (verbose) puts("STUB: AXUIElementCopyParameterizedAttributeNames called");
-    return kAXErrorNotImplemented;
-}
-
-AXError AXUIElementCopyParameterizedAttributeValue(void)
-{
-    if (verbose) puts("STUB: AXUIElementCopyParameterizedAttributeValue called");
-    return kAXErrorNotImplemented;
-}
-
-void* AXUIElementCreateApplication(void)
-{
-    if (verbose) puts("STUB: AXUIElementCreateApplication called");
-    return NULL;
-}
-
-void* AXUIElementCreateSystemWide(void)
-{
-    if (verbose) puts("STUB: AXUIElementCreateSystemWide called");
-    return NULL;
-}
-
-AXError AXUIElementGetAttributeValueCount(void)
-{
-    if (verbose) puts("STUB: AXUIElementGetAttributeValueCount called");
-    return kAXErrorNotImplemented;
-}
-
-AXError AXUIElementGetPid(void)
-{
-    if (verbose) puts("STUB: AXUIElementGetPid called");
-    return kAXErrorInvalidUIElement;
-}
-
-void* AXUIElementGetTypeID(void)
-{
-    if (verbose) puts("STUB: AXUIElementGetTypeID called");
-    return NULL;
-}
-
-AXError AXUIElementIsAttributeSettable(void)
-{
-    if (verbose) puts("STUB: AXUIElementIsAttributeSettable called");
-    return kAXErrorNotImplemented;
-}
-
-AXError AXUIElementPerformAction(void)
-{
-    if (verbose) puts("STUB: AXUIElementPerformAction called");
-    return kAXErrorNotImplemented;
-}
-
 AXError AXUIElementPostKeyboardEvent(void)
 {
     if (verbose) puts("STUB: AXUIElementPostKeyboardEvent called");
     return kAXErrorNotImplemented;
-}
-
-AXError AXUIElementSetAttributeValue(void)
-{
-    if (verbose) puts("STUB: AXUIElementSetAttributeValue called");
-    return kAXErrorNotImplemented;
-}
-
-AXError AXUIElementSetMessagingTimeout(void)
-{
-    if (verbose) puts("STUB: AXUIElementSetMessagingTimeout called");
-    return kAXErrorInvalidUIElement;
 }
 
 void* AXUnserializeCFType(void)
@@ -2189,10 +2081,10 @@ void* _AXUIElementGetIsProcessSuspended(void)
     return NULL;
 }
 
-void* _AXUIElementGetWindow(void)
+AXError _AXUIElementGetWindow(void)
 {
     if (verbose) puts("STUB: _AXUIElementGetWindow called");
-    return NULL;
+    return kAXErrorNotImplemented;
 }
 
 void* _AXUIElementNotifyProcessSuspendStatus(void)

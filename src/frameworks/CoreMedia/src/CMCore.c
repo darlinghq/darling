@@ -231,20 +231,30 @@ OSStatus CMVideoFormatDescriptionGetH264ParameterSetAtIndex(CMFormatDescriptionR
 		return kCMFormatDescriptionError_InvalidParameter;
 	const uint8_t *p = CFDataGetBytePtr(avcC), *end = p + CFDataGetLength(avcC);
 	int nalLength = (p[4] & 3) + 1;
-	const uint8_t *sets[64];
-	size_t sizes[64], count = 0;
+	const uint8_t *found = NULL;
+	size_t foundSize = 0, count = 0;
+	/* sequence sets, picture sets, and in the records of these profiles, after the chroma format and the bit depths,
+	   sequence set extensions */
+	int kinds = p[1] == 100 || p[1] == 110 || p[1] == 122 || p[1] == 144 ? 3 : 2;
 	p += 5;
-	for (int kind = 0; kind < 2 && p < end; kind++) {
+	for (int kind = 0; kind < kinds && p < end; kind++) {
+		if (kind == 2) {
+			if (end - p < 4)
+				return kCMFormatDescriptionError_InvalidParameter;
+			p += 3;
+		}
 		unsigned n = kind == 0 ? (*p++ & 0x1f) : *p++;
 		for (unsigned i = 0; i < n; i++) {
 			if (end - p < 2)
 				return kCMFormatDescriptionError_InvalidParameter;
 			size_t size = ((size_t)p[0] << 8) | p[1];
 			p += 2;
-			if ((size_t)(end - p) < size || count == 64)
+			if ((size_t)(end - p) < size)
 				return kCMFormatDescriptionError_InvalidParameter;
-			sets[count] = p;
-			sizes[count++] = size;
+			if (count++ == parameterSetIndex) {
+				found = p;
+				foundSize = size;
+			}
 			p += size;
 		}
 	}
@@ -262,9 +272,9 @@ OSStatus CMVideoFormatDescriptionGetH264ParameterSetAtIndex(CMFormatDescriptionR
 		return kCMFormatDescriptionBridgeError_InvalidParameter;
 	}
 	if (parameterSetPointerOut != NULL)
-		*parameterSetPointerOut = sets[parameterSetIndex];
+		*parameterSetPointerOut = found;
 	if (parameterSetSizeOut != NULL)
-		*parameterSetSizeOut = sizes[parameterSetIndex];
+		*parameterSetSizeOut = foundSize;
 	return noErr;
 }
 
