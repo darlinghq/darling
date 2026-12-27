@@ -21,6 +21,7 @@
 #ifndef _AuthKitUI_H_
 #define _AuthKitUI_H_
 
+#import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
 
 #import <AuthKitUI/AKAppleIDAuthenticationDelegate.h>
@@ -62,9 +63,6 @@
 #import <AuthKitUI/JSExport.h>
 #import <AuthKitUI/MBUIDelegate.h>
 #import <AuthKitUI/MBWebKitViewControllerDelegate.h>
-#import <AuthKitUI/NSControlTextEditingDelegate.h>
-#import <AuthKitUI/NSTableViewDelegate.h>
-#import <AuthKitUI/NSTextFieldDelegate.h>
 #import <AuthKitUI/NSTouchBarProvider.h>
 #import <AuthKitUI/WKNavigationDelegate.h>
 #import <AuthKitUI/WebFrameLoadDelegate.h>

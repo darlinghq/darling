@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS `bundle` (
 	'signature' TEXT
 );
 CREATE INDEX IF NOT EXISTS `bundle_id_index` ON `bundle`(`bundle_id`);
+CREATE INDEX IF NOT EXISTS `bundle_id_nocase_index` ON `bundle`(`bundle_id` COLLATE NOCASE);
 CREATE INDEX IF NOT EXISTS `bundle_path_index` ON `bundle`(`path`);
 CREATE INDEX IF NOT EXISTS `bundle_type` ON `bundle`(`package_type`);
 CREATE INDEX IF NOT EXISTS `bundle_creator` ON `bundle`(`creator`);

@@ -33,8 +33,8 @@ else:
         bad.append("Get1Resource('DLOG', -3999) gave %s: only the application's own resource file is searched" % ("a handle" if get1_put else "no handle"))
     if get_pat == 0 or count != 38:
         bad.append("GetResource('PAT#', 0) gave handle 0x%x with %d patterns, not the list of 38" % (get_pat, count))
-    if get1_pat != 0 or get1_err != -192:
-        bad.append("Get1Resource('PAT#', 0) gave handle 0x%x and ResError %d, not NIL and resNotFound (-192)" % (get1_pat, get1_err))
+    if get1_pat != 0 or get1_err != 0:
+        bad.append("Get1Resource('PAT#', 0) gave handle 0x%x and ResError %d, not NIL and noErr" % (get1_pat, get1_err))
     if missing_h != 0 or missing_err != -192:
         bad.append("GetResource('DLOG', -3998) gave handle 0x%x and ResError %d, not NIL and resNotFound (-192)" % (missing_h, missing_err))
 if bad:

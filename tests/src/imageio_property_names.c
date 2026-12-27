@@ -1,3 +1,4 @@
+// CFLAGS: -framework ImageIO -framework CoreFoundation
 // Copyright (C) 2026 Lubos Dolezel
 //
 // ImageIO property, auxiliary data and destination option names: the strings
@@ -93,11 +94,20 @@ int main(void) {
     CHECK_NAME(kCGImagePropertyIPTCFixtureIdentifier, "FixtureIdentifier");
     CHECK_NAME(kCGImagePropertyIsFloat, "IsFloat");
     CHECK_NAME(kCGImagePropertyIsIndexed, "IsIndexed");
+    CHECK_NAME(kCGImagePropertyASTCPreTwiddle, "kCGImagePropertyASTCPreTwiddle");
+    CHECK_NAME(kCGImagePropertyASTCUseLZFSE, "kCGImagePropertyASTCUseLZFSE");
+    CHECK_NAME(kCGImagePropertyPNGBandCount, "kCGImagePropertyPNGBandCount");
     CHECK_NAME(kCGImagePropertyPNGCompressionFilter, "kCGImagePropertyPNGCompressionFilter");
     CHECK_NAME(kCGImageSourceDecodeRequest, "kCGImageSourceDecodeRequest");
     CHECK_NAME(kCGImageSourceDecodeRequestOptions, "kCGImageSourceDecodeRequestOptions");
     CHECK_NAME(kCGImageSourceDecodeToHDR, "kCGImageSourceDecodeToHDR");
     CHECK_NAME(kCGImageSourceDecodeToSDR, "kCGImageSourceDecodeToSDR");
+    CHECK_NAME(kCGImageCopyFileSetOrientation, "kCGImageCopyFileSetOrientation");
+    CHECK_NAME(kCGImageDestinationICCProfile, "kCGImageDestinationICCProfile");
+    CHECK_NAME(kCGImageSourceAddJPEGQualityInformation, "kCGImageSourceAddJPEGQualityInformation");
+    CHECK_NAME(kCGImageSourcePreferredThreadCount, "kCGImageSourcePreferredThreadCount");
+    CHECK_NAME(kCGImageSourceRawReconstructionDefaults, "kCGImageSourceRawReconstructionDefaults");
+    CHECK_NAME(kCGImageSourceShouldExtendRaw, "kCGImageSourceShouldExtendRaw");
     if (failures == 0)
         printf("PASS: ImageIO names\n");
     return failures ? 1 : 0;

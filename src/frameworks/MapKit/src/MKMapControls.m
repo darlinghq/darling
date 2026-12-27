@@ -31,7 +31,12 @@
 
 + (instancetype)compassButtonWithMapView:(MKMapView *)mapView
 {
-    MKCompassButton *control = [[[self alloc] initWithFrame:NSZeroRect] autorelease];
+#if MAPKIT_UIKIT
+    CGRect frame = CGRectMake(0, 0, 62, 62);
+#else
+    NSRect frame = NSZeroRect;
+#endif
+    MKCompassButton *control = [[[self alloc] initWithFrame:frame] autorelease];
     control.mapView = mapView;
     return control;
 }

@@ -343,6 +343,14 @@ int main(void)
 	classic_put16(record + 84, 50);
 	classic_pr_Validate(hprint);
 	CHECK("a scale of 50 percent doubles the page rectangle: 1152 by 1468", s16(12) == 1468 && s16(14) == 1152 && w16(84) == 50);
+
+	/* a record that the driver did not write (another version, the rest whatever the memory held) gets the defaults */
+	for (int i = 0; i < 120; i++)
+		record[i] = (uint8_t)(0xE5 + 7 * i);
+	CHECK("an invalid record is changed (TRUE)", classic_pr_Validate(hprint) == 1);
+	CHECK("it has the version of the driver and the default job", w16(0) == 7 && s16(62) == 1 && s16(64) == 9999 && s16(66) == 1 && record[68] == 0);
+	CHECK("and the default page and orientation", s16(12) == 734 && s16(14) == 576 && w16(82) == 0 && w16(84) == 100);
+	CHECK("after which it is valid", classic_pr_Validate(hprint) == 0);
 	classic_put16(record + 84, 0);
 	classic_pr_Validate(hprint);
 	CHECK("a scale of 0 is 100 percent", w16(84) == 100 && s16(12) == 734);

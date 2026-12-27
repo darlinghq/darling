@@ -154,6 +154,14 @@ LSASNRef _LSCopyLSASNForAuditToken(LSSessionID sessionID, audit_token_t token);
 
 OSStatus _LSLaunchApplication(CFURLRef appPath);
 
+// The last field is 0 in every version seen; its meaning is not known.
+typedef struct {
+    uint64_t major, minor, patch, reserved;
+} LSVersionNumber;
+LSVersionNumber _LSMakeVersionNumber(uint64_t major, uint64_t minor, uint64_t patch);
+LSVersionNumber _LSVersionNumberMakeWithString(CFStringRef string);
+uint64_t _LSVersionNumberGetMajorComponent(LSVersionNumber version);
+
 #ifdef __BLOCKS__
 typedef void (^LSOpenCompletionHandler)(LSASNRef, Boolean, CFErrorRef);
 void _LSOpenURLsWithCompletionHandler(CFArrayRef urls, CFURLRef applicationURL,
@@ -191,6 +199,12 @@ OSStatus _LSSetWeakBindingURLForUTI(LSSessionID sessionID, int unknown, CFString
 // icon in CFBundleDocumentTypes of the handler application (the user's choice, else by handler rank). Follows the
 // Create rule. Only the file is located; callers load it as they see fit.
 CFURLRef _LSCopyIconURLForContentType(CFStringRef contentType);
+
+// Darling's own, for HIServices: the port on which a process answers accessibility requests. launchservicesd keeps it.
+// The first call names the caller's port (a receive right) and waits for nobody. The second gives a send right to the port
+// of a process (the caller releases it) and the process's ID version, or procNotFound when there is none in time.
+void _LSCheckInAccessibilityPort(mach_port_t port);
+OSStatus _LSCopyAccessibilityPort(pid_t pid, CFTimeInterval timeout, mach_port_t* outPort, UInt32* outPIDVersion);
 
 // Assumed
 #define kLSDownloadRiskCategoryKey CFSTR("LSDownloadRiskCategory")

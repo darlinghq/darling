@@ -174,7 +174,7 @@ void classic_grafport_init_shadow(const struct classic_grafport *gp, struct clas
 	e->base = (struct classic_qd_state){
 		.port_rect = bounds, .pix_bounds = bounds, .pn_size = { 1, 1 }, .pn_mode = 8, .tx_mode = 1,
 		.pn_loc_h_frac = (int16_t)(e->is_color ? 0x8000 : 0),
-		.bk_rgb = { 0xFFFFu, 0xFFFFu, 0xFFFFu }, .fg_index = 33, .bk_index = 30,
+		.bk_rgb = { 0xFFFFu, 0xFFFFu, 0xFFFFu }, .fg_index = 33, .bk_index = 30, .fg_qd = 33, .bk_qd = 30,
 	};
 }
 

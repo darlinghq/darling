@@ -26,6 +26,9 @@
 #import "WebViewInternal.h"
 
 NSString *WebArchivePboardType = @"Apple Web Archive pasteboard type";
+// Private names that Mail imports, as declared in WebKit's WebNSPasteboardExtras.h. Test: tests/src/small_private_functions.m
+NSString *WebURLPboardType = @"public.url";
+NSString *WebURLNamePboardType = @"public.url-name";
 
 static NSString *const kMainResource = @"WebMainResource";
 static NSString *const kSubresources = @"WebSubresources";
