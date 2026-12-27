@@ -7,6 +7,7 @@
 #include "emu_dlsym32.h"
 #include "emu_elfcalls32.h"
 #include "emu_guest_alloc32.h"
+#include "emu_lowheap32.h"
 #include "emu_syscall_shared.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -1898,7 +1899,7 @@ static long sys_fork(struct emu_i386_state* st, const uint32_t a[6])
 	(void)st;
 	(void)a;
 	emu_elfcalls32_fork_lock();
-	emu_guest32_fork_lock();
+	emu_lowheap32_fork_lock();
 	emu_elfcalls_fork_lock();
 	pid_t pid = fork();
 	int saved = errno;
@@ -1906,7 +1907,7 @@ static long sys_fork(struct emu_i386_state* st, const uint32_t a[6])
 	if (is_child)
 		emu_signals_after_fork_child();
 	emu_elfcalls_fork_unlock(is_child);
-	emu_guest32_fork_unlock(is_child);
+	emu_lowheap32_fork_unlock(is_child);
 	if (is_child)
 		emu_elfcalls32_fork_reset_child();
 	else
