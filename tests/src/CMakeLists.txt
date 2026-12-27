@@ -194,7 +194,7 @@ foreach (entry IN ITEMS
 		"appkit_ctfont_layout|cocotron/tests/appkit-ctfont-layout.m|AppKit,CoreText|DISPLAY"
 		"appkit_x11_drain_bounded|cocotron/tests/appkit-x11-drain-bounded.m|AppKit|DISPLAY"
 		"appkit_window_key_order|cocotron/tests/appkit-window-key-order.m|AppKit|DISPLAY"
-		"appkit_window_stacking|cocotron/tests/appkit-window-stacking.m|AppKit|DISPLAY"
+		"appkit_window_stacking|cocotron/tests/appkit-window-stacking.m|AppKit|X11"
 		"appkit_alert_level_inactive|cocotron/tests/appkit-alert-level-inactive.m|AppKit|DISPLAY"
 		"coregraphics_event_access|cocotron/tests/coregraphics-event-access.c|ApplicationServices|DISPLAY"
 		"xpc_string_wire|libxpc/test/string-wire.c||")
@@ -207,6 +207,11 @@ foreach (entry IN ITEMS
 	set(runner ${DARLING_TEST_RUNNER})
 	if (options MATCHES DISPLAY)
 		set(runner sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER})
+	endif()
+	# An X11 test is skipped on Wayland, where a program cannot restack its windows.
+	if (options MATCHES X11)
+		set(runner sh -c "[ -n \"$DISPLAY\" ] && [ \"$DARLING_APPKIT_BACKEND\" != wayland ] || exit 77; exec \"$@\"" sh
+			${DARLING_TEST_RUNNER})
 	endif()
 	set(archs x86_64 i386)
 	# The exception test knows 64-bit thread states only, so it is built for x86_64 alone.
