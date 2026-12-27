@@ -34,6 +34,39 @@ static const char *const kTail = "/EmailDaemon.framework/Versions/A/EmailDaemon"
 static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 / 1.0.0 */
 
 static const char *const kExpectedSyms[] = {
+	"_EDClientExtensionRequestedReloadNotification", "_EDClientStateForegroundStateDidChangeKeyIsForeground",
+	"_EDClientStateForegroundStateDidChangeKeyIsScheduled", "_EDClientStateForegroundStateDidChangeNotification",
+	"_EDClientStateForegroundStateVisibleMailboxesDidChangeNotification", "_EDClientStateIsRunningTestsKey", "_EDClientStateVisibleMailboxObjectIDsKey",
+	"_EDConversationFlagsChanged", "_EDConversationFlagsChangedConversationIDKey", "_EDConversationFlagsChangesKey", "_EDConversationFlagsKey",
+	"_EDConversationFlagsOldFlags", "_EDConversationFlagsReason", "_EDConversationRemoteCloudKitStoragePushNotificationName",
+	"_EDCoreAnalyticAccountMapperFile", "_EDDDResultCategoryAddress", "_EDDDResultCategoryCalendarEvent", "_EDDDResultCategoryLink",
+	"_EDDDResultCategoryMisc", "_EDDDResultCategoryPhoneNumber", "_EDIconApplicationBundleIdentifierKey", "_EDIconConfigurationKey",
+	"_EDInteractionEventLogDataKeyDuration", "_EDInteractionEventLogDataKeyFeatures", "_EDInteractionEventLogDataKeyModelIdentifier",
+	"_EDInteractionEventLogDataKeyModelVersion", "_EDInteractionEventLogDataKeyScore", "_EDInteractionEventLogDataKeyScrolledToEnd",
+	"_EDInteractionEventLogDataKeyValue", "_EDMOneTimeCodeDeleteVerificationCodesDomain", "_EDMailSpotlightIndexErrorDomain",
+	"_EDMessageActionHandlerProvidersChangedNotification", "_EDMessageListItemPredicatesKeyPathBody",
+	"_EDMessageListItemPredicatesKeyPathCategorizationState", "_EDMessageListItemPredicatesKeyPathConversationMute",
+	"_EDMessageListItemPredicatesKeyPathConversationNotify", "_EDMessageListItemPredicatesKeyPathLabels", "_EDMessageListItemPredicatesKeyPathListIDHash",
+	"_EDMessageListItemPredicatesKeyPathMailboxObjectIDs", "_EDMessageListItemPredicatesKeyPathMessageID",
+	"_EDMessageListItemPredicatesKeyPathMessageIDHeader", "_EDMessageListItemPredicatesKeyPathModelCategory",
+	"_EDMessageListItemPredicatesKeyPathModelHighImpact", "_EDMessageListItemPredicatesKeyPathModelVersion",
+	"_EDMessageListItemPredicatesKeyPathRecipientCcAddress", "_EDMessageListItemPredicatesKeyPathRecipientCcDisplayName",
+	"_EDMessageListItemPredicatesKeyPathRecipientToAddress", "_EDMessageListItemPredicatesKeyPathRecipientToDisplayName",
+	"_EDMessageListItemPredicatesKeyPathRecipients", "_EDMessageListItemPredicatesKeyPathRowID", "_EDMessageListItemPredicatesKeyPathSenderAddress",
+	"_EDMessageListItemPredicatesKeyPathSenderCategory", "_EDMessageListItemPredicatesKeyPathSenderDisplayName",
+	"_EDMessageListItemPredicatesKeyPathSpotlight", "_EDMessageListItemPredicatesKeyPathSpotlightAnyRecipient",
+	"_EDMessageListItemPredicatesKeyPathSpotlightSender", "_EDMessageListItemPredicatesKeyPathSpotlightSubject",
+	"_EDMessageListItemPredicatesKeyPathSubject", "_EDMessageListItemPredicatesKeyPathValidationState", "_EDNotificationDidSyncMailbox",
+	"_EDNotificationKeyMailbox", "_EDNotificationWillSyncMailbox", "_EDOneTimeCodeDeleteVerificationCodesKey",
+	"_EDOneTimeCodeDeleteVerificationCodesOnboardingVersionKey", "_EDOneTimeCodeOnboardingAlertUserSelectedDisableNotification",
+	"_EDOneTimeCodeOnboardingAlertUserSelectedEnableNotification", "_EDPasswordSettingDomain", "_EDPersistedMessagePropertyAuthenticationState",
+	"_EDPersistedMessagePropertyBrandIndicatorLocation", "_EDPersistedMessagePropertyGeneratedSummary", "_EDPropertyMapperLookupKeySelectIndex",
+	"_EDReadLaterCloudStorageDictionaryKeyDate", "_EDReadLaterCloudStorageDictionaryKeyDisplayDate", "_EDReadLaterCloudStorageDictionaryKeyMessageID",
+	"_EDSearchableIndexAttachmentIsOrderFile", "_EDSearchableIndexDefaultsKeyLastKnownReindexReasons", "_EDSearchableIndexDefaultsKeyLocalIndexSnapshots",
+	"_EDSearchableIndexDefaultsKeyRemoteIndexSnapsnots", "_EDSearchableIndexDiagnosticsSnapshotKeyDate",
+	"_EDSearchableIndexDiagnosticsSnapshotKeyIndexableMessages", "_EDSearchableIndexDiagnosticsSnapshotKeyMessagesIndexed",
+	"_EDSearchableIndexDiagnosticsSnapshotKeyMessagesToRedonate", "_EDSearchableIndexDiagnosticsSnapshotKeyTurboMode",
+	"_EDSearchableIndexItemEncryptedAttributeName", "_EDSearchableIndexQueryTransformerThreadDictionaryKeySnippetHints",
 	"_OBJC_CLASS_$_DefaultEDRemindMeNotificationControllerAlarmDateProvider", "_OBJC_CLASS_$_ECWebContentObserver",
 	"_OBJC_CLASS_$_EDAccountECAccountTransformer", "_OBJC_CLASS_$_EDAccountRepository", "_OBJC_CLASS_$_EDActivityPersistence",
 	"_OBJC_CLASS_$_EDActivityRegistry", "_OBJC_CLASS_$_EDAddBrandIndicatorEvidenceTableUpgradeStep", "_OBJC_CLASS_$_EDAddBrandIndicatorsTableUpgradeStep",
@@ -259,7 +292,64 @@ static const char *const kExpectedSyms[] = {
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
-	
+	{"EDClientExtensionRequestedReloadNotification", "EDClientExtensionAvailabilityDidChange"},
+	{"EDClientStateForegroundStateDidChangeKeyIsForeground", "EDClientStateForegroundStateDidChangeKeyIsForeground"},
+	{"EDClientStateForegroundStateDidChangeKeyIsScheduled", "EDClientStateForegroundStateDidChangeKeyIsScheduled"},
+	{"EDClientStateForegroundStateDidChangeNotification", "EDClientStateForegroundStateDidChange"},
+	{"EDClientStateForegroundStateVisibleMailboxesDidChangeNotification", "EDClientStateForegroundStateVisibleMailboxesDidChange"},
+	{"EDClientStateIsRunningTestsKey", "isRunningTests"}, {"EDClientStateVisibleMailboxObjectIDsKey", "visibleMailboxObjectIDs"},
+	{"EDConversationFlagsChanged", "EDConversationFlagsChanged"},
+	{"EDConversationFlagsChangedConversationIDKey", "EDConversationFlagsChangedConversationIDKey"},
+	{"EDConversationFlagsChangesKey", "EDConversationFlagsChangesKey"}, {"EDConversationFlagsKey", "EDConversationFlagsKey"},
+	{"EDConversationFlagsOldFlags", "EDConversationFlagsOldFlags"}, {"EDConversationFlagsReason", "EDConversationFlagsReason"},
+	{"EDConversationRemoteCloudKitStoragePushNotificationName", "EDConversationRemoteCloudKitStoragePushNotificationName"},
+	{"EDCoreAnalyticAccountMapperFile", "CAAccountMapper.plist"}, {"EDDDResultCategoryAddress", "address"},
+	{"EDDDResultCategoryCalendarEvent", "calendarEvent"}, {"EDDDResultCategoryLink", "link"}, {"EDDDResultCategoryMisc", "misc"},
+	{"EDDDResultCategoryPhoneNumber", "phoneNumber"}, {"EDIconApplicationBundleIdentifierKey", "ISIconApplicationBundleIdentifier"},
+	{"EDIconConfigurationKey", "IconConfiguration"}, {"EDInteractionEventLogDataKeyDuration", "duration"},
+	{"EDInteractionEventLogDataKeyFeatures", "features"}, {"EDInteractionEventLogDataKeyModelIdentifier", "model"},
+	{"EDInteractionEventLogDataKeyModelVersion", "version"}, {"EDInteractionEventLogDataKeyScore", "score"},
+	{"EDInteractionEventLogDataKeyScrolledToEnd", "scrolled_to_end"}, {"EDInteractionEventLogDataKeyValue", "value"},
+	{"EDMOneTimeCodeDeleteVerificationCodesDomain", "com.apple.onetimepasscodes"}, {"EDMailSpotlightIndexErrorDomain", "EDMailSpotlightIndexErrorDomain"},
+	{"EDMessageActionHandlerProvidersChangedNotification", "EDMessageActionHandlerProvidersChanged"}, {"EDMessageListItemPredicatesKeyPathBody", "body"},
+	{"EDMessageListItemPredicatesKeyPathCategorizationState", "category.state"},
+	{"EDMessageListItemPredicatesKeyPathConversationMute", "conversationNotificationLevel.isMute"},
+	{"EDMessageListItemPredicatesKeyPathConversationNotify", "conversationNotificationLevel.isNotify"},
+	{"EDMessageListItemPredicatesKeyPathLabels", "labels"}, {"EDMessageListItemPredicatesKeyPathListIDHash", "listIDHash"},
+	{"EDMessageListItemPredicatesKeyPathMailboxObjectIDs", "mailboxObjectIDs.url.absoluteString"},
+	{"EDMessageListItemPredicatesKeyPathMessageID", "messageID"}, {"EDMessageListItemPredicatesKeyPathMessageIDHeader", "messageIDHeader"},
+	{"EDMessageListItemPredicatesKeyPathModelCategory", "category.modelCategory"},
+	{"EDMessageListItemPredicatesKeyPathModelHighImpact", "category.modelHighImpact"},
+	{"EDMessageListItemPredicatesKeyPathModelVersion", "category.modelVersion"},
+	{"EDMessageListItemPredicatesKeyPathRecipientCcAddress", "ccList.emailAddressValue.simpleAddress"},
+	{"EDMessageListItemPredicatesKeyPathRecipientCcDisplayName", "ccList.emailAddressValue.displayName"},
+	{"EDMessageListItemPredicatesKeyPathRecipientToAddress", "toList.emailAddressValue.simpleAddress"},
+	{"EDMessageListItemPredicatesKeyPathRecipientToDisplayName", "toList.emailAddressValue.displayName"},
+	{"EDMessageListItemPredicatesKeyPathRecipients", "recipients"}, {"EDMessageListItemPredicatesKeyPathRowID", "rowid"},
+	{"EDMessageListItemPredicatesKeyPathSenderAddress", "senderAddress.emailAddressValue.simpleAddress"},
+	{"EDMessageListItemPredicatesKeyPathSenderCategory", "category.senderCategory"},
+	{"EDMessageListItemPredicatesKeyPathSenderDisplayName", "senderAddress.emailAddressValue.displayName"},
+	{"EDMessageListItemPredicatesKeyPathSpotlight", "Spotlight"}, {"EDMessageListItemPredicatesKeyPathSpotlightAnyRecipient", "AnyRecipient"},
+	{"EDMessageListItemPredicatesKeyPathSpotlightSender", "From"}, {"EDMessageListItemPredicatesKeyPathSpotlightSubject", "Subject"},
+	{"EDMessageListItemPredicatesKeyPathSubject", "subject.subjectString"}, {"EDMessageListItemPredicatesKeyPathValidationState", "validation.state"},
+	{"EDNotificationDidSyncMailbox", "EDNotificationDidSyncMailbox"}, {"EDNotificationKeyMailbox", "EDNotificationKeyMailbox"},
+	{"EDNotificationWillSyncMailbox", "EDNotificationWillSyncMailbox"}, {"EDOneTimeCodeDeleteVerificationCodesKey", "DeleteVerificationCodes"},
+	{"EDOneTimeCodeDeleteVerificationCodesOnboardingVersionKey", "DeleteVerificationCodesOnboardingVersion"},
+	{"EDOneTimeCodeOnboardingAlertUserSelectedDisableNotification", "EDOneTimeCodeOnboardingAlertUserSelectedDisableNotification"},
+	{"EDOneTimeCodeOnboardingAlertUserSelectedEnableNotification", "EDOneTimeCodeOnboardingAlertUserSelectedEnableNotification"},
+	{"EDPasswordSettingDomain", "com.apple.Passwords-Settings.extension"}, {"EDPersistedMessagePropertyAuthenticationState", "AuthenticationState"},
+	{"EDPersistedMessagePropertyBrandIndicatorLocation", "BrandIndicatorLocation"}, {"EDPersistedMessagePropertyGeneratedSummary", "GeneratedSummary"},
+	{"EDPropertyMapperLookupKeySelectIndex", "EDPropertyMapperLookupKeySelectIndex"}, {"EDReadLaterCloudStorageDictionaryKeyDate", "date"},
+	{"EDReadLaterCloudStorageDictionaryKeyDisplayDate", "display-date"}, {"EDReadLaterCloudStorageDictionaryKeyMessageID", "message-id"},
+	{"EDSearchableIndexAttachmentIsOrderFile", "EDSearchableIndexAttachmentIsOrderFile"},
+	{"EDSearchableIndexDefaultsKeyLastKnownReindexReasons", "LastKnownReindexReasons"},
+	{"EDSearchableIndexDefaultsKeyLocalIndexSnapshots", "InternalIndexingDiagnostics"},
+	{"EDSearchableIndexDefaultsKeyRemoteIndexSnapsnots", "InternalRemoteIndexingDiagnostics"}, {"EDSearchableIndexDiagnosticsSnapshotKeyDate", "Date"},
+	{"EDSearchableIndexDiagnosticsSnapshotKeyIndexableMessages", "IndexableMessages"},
+	{"EDSearchableIndexDiagnosticsSnapshotKeyMessagesIndexed", "MessagesIndexed"},
+	{"EDSearchableIndexDiagnosticsSnapshotKeyMessagesToRedonate", "MessagesToRedonate"}, {"EDSearchableIndexDiagnosticsSnapshotKeyTurboMode", "Turbo"},
+	{"EDSearchableIndexItemEncryptedAttributeName", "Encrypted"},
+	{"EDSearchableIndexQueryTransformerThreadDictionaryKeySnippetHints", "EDSearchableIndexQueryTransformer.snippetHints"},
 };
 
 enum {
@@ -564,10 +654,12 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
-		for (int i = 0; i < kClassCount; ++i) {
-			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) { fprintf(stderr, "FAIL class table\n"); ++f; continue; }
-			f += check_class(h, hdr, kExpectedSyms[i] + 14);
+		int classes = 0;
+		for (int i = 0; i < kExpectedCount; ++i) {
+			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;
+			f += check_class(h, hdr, kExpectedSyms[i] + 14); ++classes;
 		}
+		if (classes != kClassCount) { fprintf(stderr, "FAIL class table\n"); ++f; }
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL emaildaemon_test: %d\n", f); return 1; }
 		printf("PASS: emaildaemon_test\n");
