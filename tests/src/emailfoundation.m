@@ -655,6 +655,10 @@ int main(void)
 		NSArray *numbers = @[@1, @2, @3];
 		if (![[numbers ef_shortDescriptionStringWithLimit:3] isEqual:@"[1, 2, 3]"] || ![[numbers ef_shortDescriptionStringWithLimit:2] isEqual:@"[1, 2; 3 in all]"]
 			|| ![[@[] ef_shortDescriptionStringWithLimit:0] isEqual:@"[]"] || ![[@[@{@"description": @"x"}] ef_shortDescriptionStringWithLimit:9] containsString:@"="]) { fprintf(stderr, "FAIL short description\n"); ++f; }
+		NSMutableDictionary *optional = [NSMutableDictionary dictionaryWithObject:@1 forKey:@"a"];
+		[optional ef_setOptionalObject:nil forKey:@"a"];
+		[optional ef_setOptionalObject:@2 forKey:@"b"];
+		if (![optional isEqual:@{@"a": @1, @"b": @2}]) { fprintf(stderr, "FAIL optional object\n"); ++f; }
 		f += check_locked();
 		f += check_schedulers();
 		EFDevice *device = [NSClassFromString(@"EFDevice") currentDevice];

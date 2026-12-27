@@ -293,6 +293,10 @@ EMAILFOUNDATION_EXPORT @interface _EFSamplingObservable : EFObservable @end
 - (void)ef_addOptionalObject:(id)object;
 @end
 
+@interface NSMutableDictionary (EmailFoundationAdditions)
+- (void)ef_setOptionalObject:(id)object forKey:(id<NSCopying>)key;
+@end
+
 @interface NSSet (EmailFoundationAdditions)
 - (NSSet *)ef_filter:(BOOL (^)(id object))test;
 @end

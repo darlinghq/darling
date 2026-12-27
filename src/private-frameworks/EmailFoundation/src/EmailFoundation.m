@@ -489,6 +489,10 @@ __attribute__((visibility("hidden"))) @interface DarlingEFObservedEnd : NSObject
 }
 @end
 
+@implementation NSMutableDictionary (EmailFoundationAdditions)
+- (void)ef_setOptionalObject:(id)object forKey:(id<NSCopying>)key { if (object) [self setObject:object forKey:key]; }
+@end
+
 @implementation NSSet (EmailFoundationAdditions)
 - (NSSet *)ef_filter:(BOOL (^)(id object))test
 {
