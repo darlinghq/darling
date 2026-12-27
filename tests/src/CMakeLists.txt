@@ -1249,6 +1249,37 @@ if (TARGET iCloudQuotaUI AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# The classes and constants of small private frameworks that are 64-bit only
+if (TARGET ApplePushService AND TARGET ApplicationFirewall AND TARGET AskPermission AND TARGET BiomeLibrary
+		AND TARGET ChronoServices AND TARGET ContactsAutocomplete AND TARGET CoreSuggestions AND TARGET FamilyCircle
+		AND TARGET IntlPreferences AND TARGET PhotosFormats AND TARGET SocialAppsCore AND TARGET SystemDesktopAppearance
+		AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_stub_names ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_names_${arch} ApplePushService ApplicationFirewall AskPermission BiomeLibrary
+			ChronoServices ContactsAutocomplete CoreSuggestions FamilyCircle IntlPreferences PhotosFormats SocialAppsCore
+			SystemDesktopAppearance)
+	endforeach()
+endif()
+
+# The same for frameworks that use AppKit or exist only for Mac Catalyst
+if (TARGET AOSUI AND TARGET CallsSearch AND TARGET CharacterPicker AND TARGET ContactsAutocompleteUI AND TARGET IntentsCore
+		AND TARGET LoginUIKit AND TARGET TeaSnappy AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_stub_views ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES AppKit CoreGraphics)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_views_${arch} AOSUI CallsSearch CharacterPicker ContactsAutocompleteUI IntentsCore
+			LoginUIKit TeaSnappy)
+	endforeach()
+endif()
+
+# The functions of PhotosFormats
+if (TARGET PhotosFormats AND DARLING_ARCHS_64BIT)
+	darling_guest_test(photosformats_functions ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES UniformTypeIdentifiers)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(photosformats_functions_${arch} PhotosFormats)
+	endforeach()
+endif()
+
 # IDSKVStore minimal stub (LP64-only)
 if (TARGET IDSKVStore AND DARLING_ARCHS_64BIT)
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
