@@ -179,6 +179,71 @@ MAILCORE_EXPORT NSString * const MCStringKeyNoSubject = @"NoSubject";
 MAILCORE_EXPORT NSString * const MCStringKeyOpeningMailbox = @"OpeningMailbox";
 MAILCORE_EXPORT NSString * const MCStringKeyPOPLoggingInFormat = @"POPLoggingInFormat%1$@";
 MAILCORE_EXPORT NSString * const MCStringKeyPluralInActivity = @"PluralInActivity";
+MAILCORE_EXPORT NSString * const MCStringKeyProgressNameDownloadingMessages = @"ProgressNameDownloadingMessages";
+MAILCORE_EXPORT NSString * const MCStringKeyRebuildingMailboxFormat = @"RebuildingMailboxFormat";
+MAILCORE_EXPORT NSString * const MCStringKeySMIMECantEncryptTitle = @"SMIMECantEncryptTitle";
+MAILCORE_EXPORT NSString * const MCStringKeySMIMEMissingEncryptionCertMessage = @"SMIMEMissingEncryptionCertMessage%1$@";
+MAILCORE_EXPORT NSString * const MCStringKeySMIMEMissingEncryptionCertMessages = @"SMIMEMissingEncryptionCertMessages%1$@";
+MAILCORE_EXPORT NSString * const MCStringKeySMIMENoRecipientsMessage = @"SMIMENoRecipientsMessage";
+MAILCORE_EXPORT NSString * const MCStringKeySSLAlertFormat = @"SSLAlertFormat%1$@";
+MAILCORE_EXPORT NSString * const MCStringKeySSLCertExpired = @"SSLCertExpired";
+MAILCORE_EXPORT NSString * const MCStringKeySSLCertNotYetValid = @"SSLCertNotYetValid";
+MAILCORE_EXPORT NSString * const MCStringKeySSLCertUntrusted = @"SSLCertUntrusted";
+MAILCORE_EXPORT NSString * const MCStringKeySSLConnectionFailureFormat = @"SSLConnectionFailureFormat%1$@%2$ld";
+MAILCORE_EXPORT NSString * const MCStringKeySSLConnectionFailureFormatDefaultPorts = @"SSLConnectionFailureFormatDefaultPorts%1$@";
+MAILCORE_EXPORT NSString * const MCStringKeySSLGenericConnectError = @"SSLGenericConnectError";
+MAILCORE_EXPORT NSString * const MCStringKeySSLUnknownRootCert = @"SSLUnknownRootCert";
+MAILCORE_EXPORT NSString * const MCStringKeySingleInActivity = @"SingleInActivity";
+MAILCORE_EXPORT NSString * const MCStringKeyTLSNotSupportedFormat = @"TLSNotSupportedFormat%1$@%2$@%3$ld";
+MAILCORE_EXPORT NSString * const MCStringKeyTransferringMessages = @"TransferringMessages";
+MAILCORE_EXPORT NSString * const MCSubjectAttributeName = @"MessageSubjectAttributeName";
+MAILCORE_EXPORT NSString * const MCTNEFAttachmentTracerIdentifier = @"com.apple.mail.tnef";
+MAILCORE_EXPORT NSString * const MCUTTypeMailMessage = @"com.apple.mail.emlx";
+MAILCORE_EXPORT NSString * const MCV2ComplexMigrationTracerExternalIdentifier = @"com.apple.mail.migration.external.v2.complex";
+MAILCORE_EXPORT NSString * const MCV2ComplexMigrationTracerIdentifier = @"com.apple.mail.migration.v2.complex";
+MAILCORE_EXPORT NSString * const MCV2SimpleMigrationTracerExternalIdentifier = @"com.apple.mail.migration.external.v2.simple";
+MAILCORE_EXPORT NSString * const MCV2SimpleMigrationTracerIdentifier = @"com.apple.mail.migration.v2.simple";
+MAILCORE_EXPORT NSString * const MCVerifyCredentialsKeyDiscoverBestSettings = @"DiscoverBestSettings";
+MAILCORE_EXPORT NSString * const MimePartOptionParseTextOnly = @"MimePartOptionParseTextOnly";
+MAILCORE_EXPORT NSString * const sCommandSpecTable = @"bold";
+MAILCORE_EXPORT NSString * const sStringKeyMimeAttachmentFilename = @"MimeAttachmentFilename";
+
+/* GUESS: functions. Rung 4 shows only that they are on executable pages; signatures and results are unknown. */
+#define MAILCORE_STUB_FN(fn) MAILCORE_EXPORT void *fn(void) { return NULL; }
+MAILCORE_STUB_FN(MCAllowInternalDiagnostics)
+MAILCORE_STUB_FN(MCByteBufferAbandonBuffer)
+MAILCORE_STUB_FN(MCByteBufferAppendCString)
+MAILCORE_STUB_FN(MCByteBufferData)
+MAILCORE_STUB_FN(MCByteBufferWithCapacity)
+MAILCORE_STUB_FN(MCCreateFlagChangeDictionary)
+MAILCORE_STUB_FN(MCCreateStringFromHeaderData)
+MAILCORE_STUB_FN(MCDescriptionForMessageFlags)
+MAILCORE_STUB_FN(MCDescriptionForMessagePriority)
+MAILCORE_STUB_FN(MCFlagChangeDictionaryForFlagChange)
+MAILCORE_STUB_FN(MCFlagChangeDictionaryStrippingServerFlags)
+MAILCORE_STUB_FN(MCFlagChangeObjectForFlagChangeDictionary)
+MAILCORE_STUB_FN(MCFlagsObjectForFlags)
+MAILCORE_STUB_FN(MCGetFlagsAndMaskForFlagChange)
+MAILCORE_STUB_FN(MCGetFlagsAndMaskForFlagChangeDictionary)
+MAILCORE_STUB_FN(MCLogSubsystem)
+MAILCORE_STUB_FN(MCMessageFlagColorFromECMessageFlagColor)
+MAILCORE_STUB_FN(MCMessageFlagsForECMessageFlags)
+MAILCORE_STUB_FN(MCNoUsageInfo)
+MAILCORE_STUB_FN(MCQuoteIndent)
+MAILCORE_STUB_FN(MCRegisterDiagnostics)
+MAILCORE_STUB_FN(MCSnippetCalculationThreshold)
+MAILCORE_STUB_FN(MFOldRangeOfBytes)
+MAILCORE_STUB_FN(MFRangeOfBytes)
+MAILCORE_STUB_FN(StringWriterNewString)
+MAILCORE_STUB_FN(_ef_log_MCProgressGroup)
+MAILCORE_STUB_FN(createInternetMessageDateFormatter)
+MAILCORE_STUB_FN(kQuotingColorListExpectedCount)
+MAILCORE_STUB_FN(mf_stat)
+#undef MAILCORE_STUB_FN
+
+/* Rung 4: values from a guest probe (see PROVENANCE.md). GUESS: const and the exact type. */
+MAILCORE_EXPORT const double MCUnifiedFractionDoneIndeterminateValue = -1.0;
+MAILCORE_EXPORT const double MCUnifiedFractionDoneInvisibleValue = 2.0;
 
 static inline void MailCoreForwardInvocation(id receiver, NSInvocation *invocation)
 {

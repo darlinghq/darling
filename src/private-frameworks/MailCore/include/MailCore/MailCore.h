@@ -182,6 +182,69 @@ MAILCORE_EXPORT extern NSString * const MCStringKeyNoSubject;
 MAILCORE_EXPORT extern NSString * const MCStringKeyOpeningMailbox;
 MAILCORE_EXPORT extern NSString * const MCStringKeyPOPLoggingInFormat;
 MAILCORE_EXPORT extern NSString * const MCStringKeyPluralInActivity;
+MAILCORE_EXPORT extern NSString * const MCStringKeyProgressNameDownloadingMessages;
+MAILCORE_EXPORT extern NSString * const MCStringKeyRebuildingMailboxFormat;
+MAILCORE_EXPORT extern NSString * const MCStringKeySMIMECantEncryptTitle;
+MAILCORE_EXPORT extern NSString * const MCStringKeySMIMEMissingEncryptionCertMessage;
+MAILCORE_EXPORT extern NSString * const MCStringKeySMIMEMissingEncryptionCertMessages;
+MAILCORE_EXPORT extern NSString * const MCStringKeySMIMENoRecipientsMessage;
+MAILCORE_EXPORT extern NSString * const MCStringKeySSLAlertFormat;
+MAILCORE_EXPORT extern NSString * const MCStringKeySSLCertExpired;
+MAILCORE_EXPORT extern NSString * const MCStringKeySSLCertNotYetValid;
+MAILCORE_EXPORT extern NSString * const MCStringKeySSLCertUntrusted;
+MAILCORE_EXPORT extern NSString * const MCStringKeySSLConnectionFailureFormat;
+MAILCORE_EXPORT extern NSString * const MCStringKeySSLConnectionFailureFormatDefaultPorts;
+MAILCORE_EXPORT extern NSString * const MCStringKeySSLGenericConnectError;
+MAILCORE_EXPORT extern NSString * const MCStringKeySSLUnknownRootCert;
+MAILCORE_EXPORT extern NSString * const MCStringKeySingleInActivity;
+MAILCORE_EXPORT extern NSString * const MCStringKeyTLSNotSupportedFormat;
+MAILCORE_EXPORT extern NSString * const MCStringKeyTransferringMessages;
+MAILCORE_EXPORT extern NSString * const MCSubjectAttributeName;
+MAILCORE_EXPORT extern NSString * const MCTNEFAttachmentTracerIdentifier;
+MAILCORE_EXPORT extern NSString * const MCUTTypeMailMessage;
+MAILCORE_EXPORT extern NSString * const MCV2ComplexMigrationTracerExternalIdentifier;
+MAILCORE_EXPORT extern NSString * const MCV2ComplexMigrationTracerIdentifier;
+MAILCORE_EXPORT extern NSString * const MCV2SimpleMigrationTracerExternalIdentifier;
+MAILCORE_EXPORT extern NSString * const MCV2SimpleMigrationTracerIdentifier;
+MAILCORE_EXPORT extern NSString * const MCVerifyCredentialsKeyDiscoverBestSettings;
+MAILCORE_EXPORT extern NSString * const MimePartOptionParseTextOnly;
+MAILCORE_EXPORT extern NSString * const sCommandSpecTable;
+MAILCORE_EXPORT extern NSString * const sStringKeyMimeAttachmentFilename;
+
+/* GUESS: signatures unknown. */
+MAILCORE_EXPORT void *MCAllowInternalDiagnostics(void);
+MAILCORE_EXPORT void *MCByteBufferAbandonBuffer(void);
+MAILCORE_EXPORT void *MCByteBufferAppendCString(void);
+MAILCORE_EXPORT void *MCByteBufferData(void);
+MAILCORE_EXPORT void *MCByteBufferWithCapacity(void);
+MAILCORE_EXPORT void *MCCreateFlagChangeDictionary(void);
+MAILCORE_EXPORT void *MCCreateStringFromHeaderData(void);
+MAILCORE_EXPORT void *MCDescriptionForMessageFlags(void);
+MAILCORE_EXPORT void *MCDescriptionForMessagePriority(void);
+MAILCORE_EXPORT void *MCFlagChangeDictionaryForFlagChange(void);
+MAILCORE_EXPORT void *MCFlagChangeDictionaryStrippingServerFlags(void);
+MAILCORE_EXPORT void *MCFlagChangeObjectForFlagChangeDictionary(void);
+MAILCORE_EXPORT void *MCFlagsObjectForFlags(void);
+MAILCORE_EXPORT void *MCGetFlagsAndMaskForFlagChange(void);
+MAILCORE_EXPORT void *MCGetFlagsAndMaskForFlagChangeDictionary(void);
+MAILCORE_EXPORT void *MCLogSubsystem(void);
+MAILCORE_EXPORT void *MCMessageFlagColorFromECMessageFlagColor(void);
+MAILCORE_EXPORT void *MCMessageFlagsForECMessageFlags(void);
+MAILCORE_EXPORT void *MCNoUsageInfo(void);
+MAILCORE_EXPORT void *MCQuoteIndent(void);
+MAILCORE_EXPORT void *MCRegisterDiagnostics(void);
+MAILCORE_EXPORT void *MCSnippetCalculationThreshold(void);
+MAILCORE_EXPORT void *MFOldRangeOfBytes(void);
+MAILCORE_EXPORT void *MFRangeOfBytes(void);
+MAILCORE_EXPORT void *StringWriterNewString(void);
+MAILCORE_EXPORT void *_ef_log_MCProgressGroup(void);
+MAILCORE_EXPORT void *createInternetMessageDateFormatter(void);
+MAILCORE_EXPORT void *kQuotingColorListExpectedCount(void);
+MAILCORE_EXPORT void *mf_stat(void);
+
+/* Rung 4: values from a guest probe (see PROVENANCE.md). GUESS: const and the exact type. */
+MAILCORE_EXPORT extern const double MCUnifiedFractionDoneIndeterminateValue;
+MAILCORE_EXPORT extern const double MCUnifiedFractionDoneInvisibleValue;
 
 MAILCORE_EXPORT @interface MCActivity : NSObject @end
 MAILCORE_EXPORT @interface MCActivityAggregate : NSObject @end
