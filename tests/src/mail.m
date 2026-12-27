@@ -597,6 +597,12 @@ int main(void)
 		(void)dlerror();
 		void *h = dlopen(path, RTLD_LAZY | RTLD_NOLOAD);
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
+		id made = [NSClassFromString(@"MFMailbox") alloc];
+		if ([made performSelector:NSSelectorFromString(@"initWithDarling:test:") withObject:nil withObject:nil] != made || [made performSelector:NSSelectorFromString(@"initialDarlingTest")]) { fprintf(stderr, "FAIL unknown initializer\n"); ++f; }
+		[made release];
+		id operation = [[NSClassFromString(@"MFPostUserNotificationOperation") alloc] performSelector:NSSelectorFromString(@"initWithDarling:test:") withObject:nil withObject:nil];
+		if (![operation isKindOfClass:NSOperation.class] || ![operation isReady]) { fprintf(stderr, "FAIL unknown initializer of an operation\n"); ++f; }
+		[operation release];
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
 		for (int i = 0; i < kFunctionCount; ++i) {

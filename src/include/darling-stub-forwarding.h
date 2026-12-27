@@ -70,4 +70,12 @@ static inline void DarlingStubForwardInvocation(id receiver, NSInvocation *invoc
 	[invocation setReturnValue: &result];
 }
 
+// Whether a message is an initializer, for classes that answer an unknown one with [super init].
+static inline BOOL DarlingStubIsInitializer(SEL selector)
+{
+	const char *name = sel_getName(selector);
+
+	return strncmp(name, "init", 4) == 0 && !(name[4] >= 'a' && name[4] <= 'z');
+}
+
 #endif

@@ -254,7 +254,10 @@ static inline void MailForwardInvocation(id receiver, NSInvocation *invocation)
 		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
 		return sig ? sig : DarlingStubMethodSignature(s); \
 	} \
-	- (void)forwardInvocation:(NSInvocation *)inv { MailForwardInvocation(self, inv); } \
+	- (void)forwardInvocation:(NSInvocation *)inv { \
+		MailForwardInvocation(self, inv); \
+		if (DarlingStubIsInitializer(inv.selector)) { id made = [super init]; [inv setReturnValue:&made]; } \
+	} \
 	@end
 
 MAIL_FWD_CLASS(MCMessageToMEMessageTransformer)
