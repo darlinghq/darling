@@ -23,4 +23,10 @@
 | Saved form of a drawing | Own code | Not the format of macOS, which is not documented |
 | Methods of `PKImageRenderer` | GUESS | Unknown; logged, and return zero (`<darling-stub-forwarding.h>`) |
 | Inks of equal colors in two color spaces are equal; an archive without a color gives an error | 4 | A program that uses the public API on macOS 26.7.3 (Intel) |
+| Names `PKToolPicker` and `PKScribbleInteraction` in the Mac Catalyst framework | 5 | Imports of the Journal and Voice Memos executables |
+| Methods of the tool picker, the eraser and the lasso | Public documentation | Apple's PencilKit reference |
+| First state of the tool picker, and when its observers hear of the tool and the ruler | 4 | A Mac Catalyst program that uses the public API on macOS 26.7.3 (Intel) |
+| The picker is visible while its responder is the first responder | Public documentation | Not measured. Observers do not hear of a later change of the first responder |
+| `PKScribbleInteraction` is an `NSObject` and a `UIInteraction` | 4 | A program that looks the class up by name on macOS 26.7.3 (Intel) |
+| Further methods of `PKScribbleInteraction` | - | Not known; none are there |
 | Versions `A` and `1.0.0` | GUESS | Darling's defaults |
