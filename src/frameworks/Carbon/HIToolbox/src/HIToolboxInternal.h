@@ -149,6 +149,7 @@ EventTargetRef _HIApplicationEventTarget(void);
 // The classic Event Manager (ClassicEvents.c, MacWindows.c)
 Boolean _HIClassicEventsEnabled(void);
 Boolean _HIWindowIsClassic(WindowRef window);
+Boolean _HIWindowClickGoAway(WindowRef window, Point* where);
 void _HIWindowSetClassic(WindowRef window);
 void _HIWindowUpdateReported(WindowRef window);
 // Whether WaitNextEvent() reports updateEvt for the window, and offers its paint or update event to the handlers first
@@ -262,6 +263,7 @@ WindowPartCode _HIClassicFrameHit(const struct HIClassicFrame* frame, const Rect
 // and draws or takes away (it is its own inverse) a dotted gray outline of r, with a line along titleRow, scrollColumn and
 // scrollRow (-1: none), as the outlines of DragWindow and GrowWindow
 void _HIClassicScreenInvert(const Rect* r);
+void _HIClassicFrameClipContent(const struct HIClassicFrame* frame, const Rect* content, RgnHandle visible);
 void _HIClassicScreenGrayOutline(const Rect* r, short titleRow, short scrollColumn, short scrollRow);
 
 // For the Menu Manager on the classic screen. The menu bar: its picture (32-bit pixels, B, G, R and A in memory, width by height),
