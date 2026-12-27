@@ -23,6 +23,7 @@ add_framework(CorePDF
 
 	SOURCES
 		src/CGPDFLayout.m
+		src/CGPDFSelection.m
 		src/PDFPageText.m
 		src/PDFTextCMap.m
 		src/PDFTextEncoding.m
