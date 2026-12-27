@@ -89,6 +89,53 @@ UIImageSymbolWeight UIImageSymbolWeightForFontWeight(CGFloat weight)
 
 - (NSUInteger)hash { return (NSUInteger)_pointSize ^ _weight << 8 ^ _symbolScale << 16; }
 
++ (BOOL)supportsSecureCoding { return YES; }
+
+/* GUESS: the keys are Darling's own, so archives cannot be exchanged with
+ * macOS.  A value that is not specified has no key. */
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	self = [super init];
+	if (self != nil) {
+		_pointSize = [coder decodeDoubleForKey:@"UIPointSize"];
+		/* macOS keeps such a size, but here it would make the
+		 * configuration unequal to itself. */
+		if (!isfinite(_pointSize))
+			_pointSize = 0;
+		_weight = [coder decodeIntegerForKey:@"UIWeight"];
+		_symbolScale = [coder decodeIntegerForKey:@"UIScale"];
+		_color = [coder decodeObjectOfClass:[UIColor class] forKey:@"UIColor"];
+		_traits = [coder decodeObjectOfClass:[UITraitCollection class] forKey:@"UITraitCollection"];
+		_locale = [coder decodeObjectOfClass:[NSLocale class] forKey:@"UILocale"];
+		_textStyle = [[coder decodeObjectOfClass:[NSString class] forKey:@"UITextStyle"] copy];
+		_variableMode = [coder decodeIntegerForKey:@"UIVariableValueMode"];
+		_colorRenderingMode = [coder decodeIntegerForKey:@"UIColorRenderingMode"];
+	}
+	return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+	if (_pointSize != 0)
+		[coder encodeDouble:_pointSize forKey:@"UIPointSize"];
+	if (_weight != 0)
+		[coder encodeInteger:_weight forKey:@"UIWeight"];
+	if (_symbolScale != 0)
+		[coder encodeInteger:_symbolScale forKey:@"UIScale"];
+	if (_color != nil)
+		[coder encodeObject:_color forKey:@"UIColor"];
+	if (_traits != nil)
+		[coder encodeObject:_traits forKey:@"UITraitCollection"];
+	if (_locale != nil)
+		[coder encodeObject:_locale forKey:@"UILocale"];
+	if (_textStyle != nil)
+		[coder encodeObject:_textStyle forKey:@"UITextStyle"];
+	if (_variableMode != 0)
+		[coder encodeInteger:_variableMode forKey:@"UIVariableValueMode"];
+	if (_colorRenderingMode != 0)
+		[coder encodeInteger:_colorRenderingMode forKey:@"UIColorRenderingMode"];
+}
+
 @end
 
 @implementation UIImageSymbolConfiguration

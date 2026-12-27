@@ -31,6 +31,10 @@ static NSSet *delivered(UNUserNotificationCenter *center)
 	return identifiers;
 }
 
+@interface UNUserNotificationCenter (NotPublic)
+- (NSArray<UNNotification *> *)deliveredNotifications;
+@end
+
 int main(void)
 {
 	@autoreleasepool {
@@ -40,12 +44,14 @@ int main(void)
 		[center removePendingNotificationRequestsWithIdentifiers:@[ @"removed" ]];
 		spin(4);
 		CHECK([delivered(center) isEqual:[NSSet setWithObject:@"kept"]]);
+		CHECK([[center.deliveredNotifications valueForKeyPath:@"request.identifier"] isEqual:@[ @"kept" ]]);
 
 		[center removeAllDeliveredNotifications];
 		CHECK(schedule(center, @"one") && schedule(center, @"two"));
 		[center removeAllPendingNotificationRequests];
 		spin(4);
 		CHECK([delivered(center) isEqual:[NSSet set]]);
+		CHECK([center.deliveredNotifications isEqual:@[]]);
 		printf("%d failures\n", failures);
 		return failures != 0;
 	}

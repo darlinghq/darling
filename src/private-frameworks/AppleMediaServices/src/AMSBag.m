@@ -59,6 +59,15 @@ NSString *NSStringFromBagValueType(AMSBagValueType type)
 	});
 }
 
+- (AMSPromise *)valuePromise
+{
+	AMSMutablePromise *promise = [AMSMutablePromise new];
+	[self valueWithCompletion:^(id value, BOOL flag, NSError *error) {
+		[promise finishWithResult:value error:error];
+	}];
+	return promise;
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
 	return [super methodSignatureForSelector:aSelector] ?: DarlingStubMethodSignature(aSelector);
@@ -86,7 +95,7 @@ NSString *NSStringFromBagValueType(AMSBagValueType type)
 + (instancetype)bagForProfile:(NSString *)profile profileVersion:(NSString *)profileVersion
 {
 	if (profile == nil || profileVersion == nil)
-		[NSException raise:NSInternalInconsistencyException format:@"Unexpected nil reference: %s", profile == nil ? "profile" : "profileVersion"];
+		[NSException raise:NSInternalInconsistencyException format:@"A bag needs a %s", profile == nil ? "profile" : "profileVersion"];
 
 	static NSMutableDictionary<NSArray *, AMSBag *> *bags;
 	@synchronized ([AMSBag class]) {

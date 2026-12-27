@@ -190,6 +190,103 @@ public struct ParameterSummaryWhenCondition<Intent, WhenCondition, Otherwise>: P
     }
 }
 
+// GUESS: the protocol of the cases is not documented. It is known from the constraints of the builder, which show its
+// two types.
+/// A case of a switch in a parameter summary.
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+public protocol _ParameterSummarySwitchCase {
+    /// The intent whose parameters are described.
+    associatedtype Intent: AppIntent
+    /// The type of the parameter that the switch is over.
+    associatedtype Value: _IntentValue
+}
+
+/// The summary for one value of the parameter.
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+public struct ParameterSummaryCaseCondition<Intent, Value, Summary>: _ParameterSummarySwitchCase
+    where Intent: AppIntent, Value: _IntentValue, Summary: ParameterSummary {
+    let values: [Value]
+    let summary: Summary
+
+    /// The summary when the parameter has the value.
+    public init(_ value: Value, @ParameterSummaryBuilder<Intent> _ summary: () -> Summary) {
+        values = [value]
+        self.summary = summary()
+    }
+
+    /// The summary when the parameter has one of the values.
+    public init(_ value: [Value], @ParameterSummaryBuilder<Intent> _ summary: () -> Summary) {
+        values = value
+        self.summary = summary()
+    }
+}
+
+/// The summary for the values that no case names.
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+public struct ParameterSummaryDefaultCaseCondition<Intent, Value, Summary>: _ParameterSummarySwitchCase
+    where Intent: AppIntent, Value: _IntentValue, Summary: ParameterSummary {
+    let summary: Summary
+
+    /// The summary for all other values.
+    public init(@ParameterSummaryBuilder<Intent> _ summary: () -> Summary) {
+        self.summary = summary()
+    }
+}
+
+/// The cases of a switch.
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+public struct ParameterSummaryTupleCaseCondition<Intent, Value, ValueType>: _ParameterSummarySwitchCase
+    where Intent: AppIntent, Value: _IntentValue {
+    let cases: ValueType
+
+    init(_ cases: ValueType) { self.cases = cases }
+}
+
+/// Builds the cases of a switch. The last one is the default case.
+// The documented blocks with more than two cases, up to 15 with the default, are not here yet.
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+@resultBuilder
+public enum ParameterSummaryCaseBuilder<Intent, Value> where Intent: AppIntent, Value: _IntentValue {
+    /// A case in the builder.
+    public static func buildExpression<Case>(_ expression: Case) -> Case
+        where Intent == Case.Intent, Value == Case.Value, Case: _ParameterSummarySwitchCase { expression }
+
+    /// One case and the default.
+    public static func buildBlock<C0, DefaultSummary>(
+        _ c0: C0, _ fallback: ParameterSummaryDefaultCaseCondition<Intent, Value, DefaultSummary>
+    ) -> ParameterSummaryTupleCaseCondition<
+        Intent, Value, (C0, ParameterSummaryDefaultCaseCondition<Intent, Value, DefaultSummary>)
+    > where Intent == C0.Intent, C0: _ParameterSummarySwitchCase, DefaultSummary: ParameterSummary {
+        ParameterSummaryTupleCaseCondition((c0, fallback))
+    }
+
+    /// Two cases and the default.
+    public static func buildBlock<C0, C1, DefaultSummary>(
+        _ c0: C0, _ c1: C1, _ fallback: ParameterSummaryDefaultCaseCondition<Intent, Value, DefaultSummary>
+    ) -> ParameterSummaryTupleCaseCondition<
+        Intent, Value, (C0, C1, ParameterSummaryDefaultCaseCondition<Intent, Value, DefaultSummary>)
+    > where Intent == C0.Intent, C0: _ParameterSummarySwitchCase, C1: _ParameterSummarySwitchCase,
+            DefaultSummary: ParameterSummary, C0.Intent == C1.Intent {
+        ParameterSummaryTupleCaseCondition((c0, c1, fallback))
+    }
+}
+
+/// A summary that is chosen by the value of a parameter.
+// The switch over a widget family is not here yet.
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+public struct ParameterSummarySwitchCondition<Intent, Value, CaseCondition>: ParameterSummary
+    where Intent: AppIntent, Value: _IntentValue, CaseCondition: _ParameterSummarySwitchCase {
+    let parameter: PartialKeyPath<Intent>
+    let cases: CaseCondition
+
+    /// Chooses among the cases by the parameter.
+    public init(_ keyPath: KeyPath<Intent, IntentParameter<Value>>,
+                @ParameterSummaryCaseBuilder<Intent, Value> _ cases: () -> CaseCondition) {
+        parameter = keyPath
+        self.cases = cases()
+    }
+}
+
 @available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
 extension AppIntent {
     /// An input of the intent.
@@ -200,4 +297,14 @@ extension AppIntent {
 
     /// A summary that depends on a parameter.
     public typealias When = ParameterSummaryWhenCondition
+
+    /// A summary that is chosen by a parameter.
+    public typealias Switch<Value, CaseCondition> = ParameterSummarySwitchCondition<Self, Value, CaseCondition>
+        where Value: _IntentValue, CaseCondition: _ParameterSummarySwitchCase
+
+    /// The summary for one value in a switch.
+    public typealias Case = ParameterSummaryCaseCondition
+
+    /// The summary for the other values in a switch.
+    public typealias DefaultCase = ParameterSummaryDefaultCaseCondition
 }

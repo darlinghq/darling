@@ -190,6 +190,7 @@ static void dropRunningApplicationsOf(xpc_connection_t connection)
 	NSString* bundleID;
 	xpc_connection_t owner; // the connection the check-in came over
 	xpc_object_t endpoint;
+	audit_token_t token; // of the check-in message
 	int initialEvents; // 0: none yet, 1: waiting out the grace period, 2: the first events went out
 }
 @end
@@ -283,6 +284,7 @@ static void sendLookupReply(xpc_object_t request, xpc_connection_t connection, A
 @public
 	NSData* data;
 	AEEventID eventID;
+	audit_token_t sender; // from the Mach trailer of the message it came in
 }
 @end
 
@@ -312,6 +314,10 @@ static void sendEventChain(xpc_connection_t connection, NSArray* events, NSUInte
 	xpc_object_t message = xpc_dictionary_create(NULL, NULL, 0);
 
 	xpc_dictionary_set_data(message, LSD_KEY_EVENT, [event->data bytes], [event->data length]);
+	// A message from this process itself is one that LSDMachListener passed on: its trailer does not name the sender
+	pid_t sender = (pid_t) event->sender.val[5];
+	xpc_dictionary_set_data(message, LSD_KEY_AUDIT_TOKEN, &event->sender,
+		sender > 0 && sender != getpid() ? sizeof(event->sender) : 0);
 	[events retain];
 	xpc_connection_send_message_with_reply(connection, message, g_serverQueue, ^(xpc_object_t reply) {
 		sendEventChain(connection, events, index + 1);
@@ -334,7 +340,8 @@ static void deliverEvents(AEReceiver* receiver, NSArray* events)
 	sendEventChain(connection, events, 0);
 }
 
-static QueuedEvent* openApplicationEvent(void)
+// As on macOS (observed on 26.7.3), the sender of the open-application event of a plain launch is the application itself.
+static QueuedEvent* openApplicationEvent(AEReceiver* receiver)
 {
 	AppleEvent event;
 	QueuedEvent* queued = nil;
@@ -353,6 +360,7 @@ static QueuedEvent* openApplicationEvent(void)
 			queued = [[[QueuedEvent alloc] init] autorelease];
 			queued->data = [[NSData alloc] initWithBytes:flat length:size];
 			queued->eventID = kAEOpenApplication;
+			queued->sender = receiver->token;
 		}
 		free(flat);
 	}
@@ -361,8 +369,8 @@ static QueuedEvent* openApplicationEvent(void)
 }
 
 // Delivers the first event(s) of a process: what its launch queued, with open-application first
-// unless the launch is about to open or print documents or open a URL (on macOS 26 an application
-// launched to open a URL gets the URL event alone).
+// unless the launch is about to open or print documents or open a URL, or its initial event opens or
+// reopens the application (on macOS 26 an application launched with one of these gets it alone).
 static void sendInitialEvents(AEReceiver* receiver)
 {
 	receiver->initialEvents = 2;
@@ -375,9 +383,9 @@ static void sendInitialEvents(AEReceiver* receiver)
 
 	QueuedEvent* first = [events firstObject];
 	if (first == nil || (first->eventID != kAEOpenDocuments && first->eventID != kAEPrintDocuments &&
-			first->eventID != kAEGetURL))
+			first->eventID != kAEGetURL && first->eventID != kAEReopenApplication && first->eventID != kAEOpenApplication))
 	{
-		QueuedEvent* open = openApplicationEvent();
+		QueuedEvent* open = openApplicationEvent(receiver);
 
 		if (open != nil)
 			[events insertObject:open atIndex:0];
@@ -467,6 +475,7 @@ static void handleAECheckIn(xpc_connection_t connection, xpc_object_t msg)
 		r->bundleID = bundleID ? [[NSString stringWithUTF8String:bundleID] retain] : nil;
 		r->owner = (xpc_connection_t) xpc_retain(connection);
 		r->endpoint = xpc_retain(endpoint);
+		xpc_dictionary_get_audit_token(msg, &r->token);
 
 		// A process checks in once; a repeat replaces the earlier entry.
 		for (AEReceiver* old in [[g_receivers copy] autorelease])
@@ -502,6 +511,7 @@ static void handleAEQueue(xpc_connection_t connection, xpc_object_t msg)
 
 		event->data = [[NSData alloc] initWithBytes:data length:length];
 		event->eventID = (AEEventID) xpc_dictionary_get_int64(msg, LSD_KEY_EVENT_ID);
+		xpc_dictionary_get_audit_token(msg, &event->sender);
 
 		NSNumber* key = [NSNumber numberWithInt:(int) pid];
 		NSMutableArray* list = [g_queuedEvents objectForKey:key];

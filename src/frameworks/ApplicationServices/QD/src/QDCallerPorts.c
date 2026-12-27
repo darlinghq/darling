@@ -344,6 +344,8 @@ static void openRecord(void *record, Boolean color) {
 	c->port->openedPort = true;
 	c->next = gCallers;
 	gCallers = c;
+	QDPortUpdateColorIndex(c->port, true); // a GrafPort holds color numbers, not pixel values
+	QDPortUpdateColorIndex(c->port, false);
 	show(c);
 	gCurrentPort = (GrafPtr) c->port;
 }
@@ -376,6 +378,8 @@ static void initRecord(void *record, Boolean color) {
 	p->fracHPen = (short) 0x8000;
 	p->fgColor = (RGBColor) { 0, 0, 0 };
 	p->bkColor = (RGBColor) { 0xFFFF, 0xFFFF, 0xFFFF };
+	QDPortUpdateColorIndex(p, true);
+	QDPortUpdateColorIndex(p, false);
 	p->grafProcs = NULL;
 	show(c);
 	gCurrentPort = (GrafPtr) p;
