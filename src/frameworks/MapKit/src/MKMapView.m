@@ -393,6 +393,225 @@ STORED(MKUserTrackingMode, userTrackingMode, setUserTrackingMode, _userTrackingM
     return NO;
 }
 
+// MARK: What is visible
+
+- (BOOL)_darlingHasSize
+{
+    CGSize size = self.bounds.size;
+    return size.width > 0.0 && size.height > 0.0;
+}
+
+// Without a size, the map cannot be fitted to anything.
+- (BOOL)_darlingIsReady
+{
+    return !_state->_hasPending && [self _darlingHasSize];
+}
+
+// Keeps what is to be shown until the view has a size. The region is the new one at once; on macOS 26.7.3 it stays the old
+// one until then.
+- (void)_darlingWaitWithRect:(MKMapRect)rect insets:(MKPlatformEdgeInsets)insets camera:(MKMapCamera *)camera
+{
+    camera = [camera copy];
+    [_state->_pendingCamera release];
+    _state->_pendingCamera = camera;
+    _state->_pendingRect = rect;
+    _state->_pendingInsets = insets;
+    _state->_hasPending = YES;
+}
+
+- (void)_darlingUseSize
+{
+    CGSize size = self.bounds.size;
+    if (_state == nil || ![self _darlingHasSize] || (!_state->_hasPending && CGSizeEqualToSize(size, _state->_size)))
+        return;
+    _state->_size = size;
+    if (_state->_hasPending)
+    {
+        _state->_hasPending = NO;
+        if (_state->_pendingCamera != nil)
+            [self _darlingUseCamera:_state->_pendingCamera];
+        else
+            [self _darlingUseRect:_state->_pendingRect insets:_state->_pendingInsets];
+        [_state->_pendingCamera release];
+        _state->_pendingCamera = nil;
+        _state->_wantedScale = _state->_scale;
+    }
+    else
+    {
+        _state->_scale = _state->_wantedScale;
+        [self _darlingLimit];
+    }
+    [self _darlingPlaceViews];
+    [self _darlingRedraw];
+    [self _darlingScheduleUpdate];
+}
+
+- (double)_darlingMetersPerPointAt:(MKMapPoint)center
+{
+    return MKMetersPerMapPointAtLatitude(MKCoordinateForMapPoint(center).latitude);
+}
+
+// Moving the center keeps the distance of the camera, so the scale changes with the latitude.
+- (void)_darlingUseCenter:(MKMapPoint)center
+{
+    _state->_scale *= [self _darlingMetersPerPointAt:_state->_center] / [self _darlingMetersPerPointAt:center];
+    _state->_center = center;
+}
+
+// Puts the center and the scale within their limits.
+// GUESS: a boundary across the antimeridian works like any other one; macOS 26.7.3 lets the center leave it.
+- (void)_darlingLimit
+{
+    CGSize size = self.bounds.size;
+    double world = MKMapSizeWorld.width;
+    if (_state->_boundary != nil)
+    {
+        MKMapRect rect = DarlingNearestRect(_state->_boundary.mapRect, _state->_center.x);
+        [self _darlingUseCenter:MKMapPointMake(fmax(MKMapRectGetMinX(rect), fmin(MKMapRectGetMaxX(rect), _state->_center.x)),
+                                               fmax(MKMapRectGetMinY(rect), fmin(MKMapRectGetMaxY(rect), _state->_center.y)))];
+    }
+    double perScale = size.height * [self _darlingMetersPerPointAt:_state->_center] * DarlingDistancePerHeight;
+    double minimum = _state->_zoomRange.minCenterCoordinateDistance, maximum = _state->_zoomRange.maxCenterCoordinateDistance;
+    if (minimum != MKMapCameraZoomDefault)
+        _state->_scale = fmax(_state->_scale, minimum / perScale);
+    if (maximum != MKMapCameraZoomDefault)
+        _state->_scale = fmin(_state->_scale, maximum / perScale);
+    // GUESS: a map that is turned can show more, because the rectangle around it is larger.
+    // At most half of the world from side to side, and a camera that is no farther away than the world is wide.
+    double largest = fmin(world / 2.0 / size.width, world / (size.height * DarlingDistancePerHeight));
+    _state->_scale = fmax(DarlingMinimumScale, fmin(largest, _state->_scale));
+    // GUESS: nothing beyond the northern and southern end of the world is shown.
+    double half = fmin(size.height * _state->_scale, world) / 2.0;
+    _state->_center.y = fmax(half, fmin(world - half, _state->_center.y));
+    if (_state->_center.x < 0.0 || _state->_center.x > world)
+        _state->_center.x -= floor(_state->_center.x / world) * world;
+}
+
+- (void)_darlingUseRect:(MKMapRect)rect insets:(MKPlatformEdgeInsets)insets
+{
+    CGSize size = self.bounds.size;
+    double width = fmax(1.0, size.width - insets.left - insets.right), height = fmax(1.0, size.height - insets.top - insets.bottom);
+    double scale = fmax(DarlingMinimumScale, fmin(DarlingMaximumRectScale, fmax(rect.size.width / width, rect.size.height / height)));
+    _state->_scale = scale;
+    _state->_center = MKMapPointMake(MKMapRectGetMidX(rect) + (insets.right - insets.left) / 2.0 * scale,
+                                     MKMapRectGetMidY(rect) + (insets.bottom - insets.top) / 2.0 * scale);
+    _state->_heading = _state->_pitch = 0.0;
+    [self _darlingLimit];
+}
+
+// The region does not get larger with the pitch, as it does on macOS 26.7.3.
+- (void)_darlingUseCamera:(MKMapCamera *)camera
+{
+    _state->_center = MKMapPointForCoordinate(camera.centerCoordinate);
+    _state->_scale = camera.centerCoordinateDistance / (self.bounds.size.height * [self _darlingMetersPerPointAt:_state->_center] * DarlingDistancePerHeight);
+    _state->_heading = camera.heading;
+    _state->_pitch = camera.pitch;
+    [self _darlingLimit];
+}
+
+// Everything that moves the map goes through here. The delegate hears nothing if the map stays where it is.
+- (void)_darlingMoveAnimated:(BOOL)animated change:(void (^)(void))change
+{
+    MKMapPoint center = _state->_center;
+    double scale = _state->_scale, heading = _state->_heading, pitch = _state->_pitch;
+    change();
+    _state->_wantedScale = _state->_scale;
+    MKMapPoint newCenter = _state->_center;
+    double newScale = _state->_scale, newHeading = _state->_heading, newPitch = _state->_pitch;
+    double small = newScale * 1e-3;
+    if (fabs(center.x - newCenter.x) < small && fabs(center.y - newCenter.y) < small && fabs(scale / newScale - 1.0) < 1e-6 && heading == newHeading && pitch == newPitch)
+        return;
+
+    id<MKMapViewDelegate> delegate = self.delegate;
+    if ([delegate respondsToSelector:@selector(mapView:regionWillChangeAnimated:)])
+    {
+        _state->_center = center;
+        _state->_scale = scale;
+        _state->_heading = heading;
+        _state->_pitch = pitch;
+        [delegate mapView:self regionWillChangeAnimated:animated];
+        _state->_center = newCenter;
+        _state->_scale = newScale;
+        _state->_heading = newHeading;
+        _state->_pitch = newPitch;
+    }
+    [self _darlingPlaceViews];
+    [self _darlingRedraw];
+    if ([delegate respondsToSelector:@selector(mapViewDidChangeVisibleRegion:)])
+        [delegate mapViewDidChangeVisibleRegion:self];
+    [self _darlingAddViewsAndFor:nil];
+    if ([delegate respondsToSelector:@selector(mapView:regionDidChangeAnimated:)])
+        [delegate mapView:self regionDidChangeAnimated:animated];
+}
+
+- (MKMapRect)visibleMapRect
+{
+    CGSize size = self.bounds.size;
+    double scale = _state->_scale, angle = _state->_heading * M_PI / 180.0;
+    if (_state->_hasPending)
+        return _state->_pendingRect;
+    double width = (fabs(cos(angle)) * size.width + fabs(sin(angle)) * size.height) * scale;
+    double height = (fabs(sin(angle)) * size.width + fabs(cos(angle)) * size.height) * scale;
+    return MKMapRectMake(_state->_center.x - width / 2.0, _state->_center.y - height / 2.0, width, height);
+}
+
+// GUESS: a rectangle that is not made of numbers is ignored.
+static BOOL DarlingIsFinite(MKMapRect rect)
+{
+    return isfinite(rect.origin.x) && isfinite(rect.origin.y) && isfinite(rect.size.width) && isfinite(rect.size.height);
+}
+
+- (void)setVisibleMapRect:(MKMapRect)mapRect
+{
+    [self setVisibleMapRect:mapRect animated:NO];
+}
+
+- (void)setVisibleMapRect:(MKMapRect)mapRect animated:(BOOL)animated
+{
+    [self setVisibleMapRect:mapRect edgePadding:(MKPlatformEdgeInsets){ 0 } animated:animated];
+}
+
+// Darling moves the map at once, also when it is asked to animate.
+- (void)setVisibleMapRect:(MKMapRect)mapRect edgePadding:(MKPlatformEdgeInsets)insets animated:(BOOL)animated
+{
+    if (!DarlingIsFinite(mapRect))
+        return;
+    if (![self _darlingIsReady])
+    {
+        [self _darlingWaitWithRect:mapRect insets:insets camera:nil];
+        return;
+    }
+    [self _darlingMoveAnimated:animated change:^{ [self _darlingUseRect:mapRect insets:insets]; }];
+}
+
+- (MKMapRect)mapRectThatFits:(MKMapRect)mapRect
+{
+    return [self mapRectThatFits:mapRect edgePadding:(MKPlatformEdgeInsets){ 0 }];
+}
+
+- (MKMapRect)mapRectThatFits:(MKMapRect)mapRect edgePadding:(MKPlatformEdgeInsets)insets
+{
+    if (![self _darlingIsReady] || !DarlingIsFinite(mapRect))
+        return mapRect;
+    MKMapPoint center = _state->_center;
+    double scale = _state->_scale, heading = _state->_heading, pitch = _state->_pitch;
+    [self _darlingUseRect:mapRect insets:insets];
+    MKMapRect fitting = self.visibleMapRect;
+    _state->_center = center;
+    _state->_scale = scale;
+    _state->_heading = heading;
+    _state->_pitch = pitch;
+    return fitting;
+}
+
+static void DarlingCheckRegion(MKCoordinateRegion region)
+{
+    MKCoordinateSpan span = region.span;
+    if (!CLLocationCoordinate2DIsValid(region.center) || !(span.latitudeDelta >= 0.0 && span.latitudeDelta <= 180.0) || !(span.longitudeDelta >= 0.0 && span.longitudeDelta <= 360.0))
+        [NSException raise:NSInvalidArgumentException format:@"MKMapView: no such region: center %g, %g, span %g, %g",
+                           region.center.latitude, region.center.longitude, span.latitudeDelta, span.longitudeDelta];
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
