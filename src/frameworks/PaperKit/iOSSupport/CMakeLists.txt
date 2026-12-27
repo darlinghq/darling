@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Darling Developers
 
-# The Mac Catalyst PaperKit, all in Swift: documents with drawings.
+# The Mac Catalyst PaperKit, all in Swift: documents with drawings, the editor and its toolbar.
 # The macOS framework of the same name has only protocols, so nothing is shared.
 project(PaperKit_iOSSupport)
 
@@ -16,7 +16,7 @@ set(DARLING_LIB_64BIT_ONLY TRUE)
 set(DARLING_SWIFT_STDLIB_MODULES "${DARLING_SWIFT_SOURCE_DIR}/stdlib-modules")
 
 add_darling_swift_object(PaperKit
-	SOURCES PaperMarkup.swift StrokeDrawing.swift
+	SOURCES MarkupToolbarViewController.swift PaperMarkup.swift PaperMarkupViewController.swift StrokeDrawing.swift
 	MODULES Foundation CoreGraphics
 	MODULE_SUBDIR iOSSupport
 	SUBDIR_MODULES iOSSupport/PencilKit iOSSupport/UIKit
