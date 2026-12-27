@@ -21,11 +21,15 @@
 #define _VTCOMPRESSIONINTERNAL_H_
 
 #include <VideoToolbox/VideoToolbox.h>
+#include <stdbool.h>
 
 // The generic VTSession property calls dispatch to these for compression sessions.
 OSStatus VTCompressionSessionSetPropertyInternal(VTSessionRef session, CFStringRef key, CFTypeRef value);
 OSStatus VTCompressionSessionSetPropertiesInternal(VTSessionRef session, CFDictionaryRef properties);
 OSStatus VTCompressionSessionCopyPropertyInternal(VTSessionRef session, CFStringRef key, CFAllocatorRef allocator, void *valueOut);
 OSStatus VTCompressionSessionCopySupportedPropertyDictionaryInternal(VTSessionRef session, CFDictionaryRef *out);
+
+// Whether the host has the FFmpeg functions that this framework calls. In VTSessions.c.
+bool VTFFmpegAvailable(void);
 
 #endif

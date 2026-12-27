@@ -44,9 +44,6 @@
 
 #include "VTCompressionInternal.h"
 
-extern int darling_avcodec_available(void);
-extern int darling_avutil_available(void);
-
 #define kVTEncoderID_H264 CFSTR("com.apple.videotoolbox.videoencoder.h264")
 #define kVTEncoderID_HEVC CFSTR("com.apple.videotoolbox.videoencoder.hevc.vcp")
 /* The IDs under which macOS lists its hardware encoders, as VTCopyVideoEncoderList output posted publicly shows them. */
@@ -117,7 +114,7 @@ static int queueKey;
 
 static const AVCodec *find_encoder(enum AVCodecID id)
 {
-	if (!darling_avcodec_available() || !darling_avutil_available())
+	if (!VTFFmpegAvailable())
 		return NULL;
 	if (id == AV_CODEC_ID_H264) {
 		const AVCodec *c = avcodec_find_encoder_by_name("libx264");
@@ -203,7 +200,7 @@ static void probe_hardware_hevc(void) { probe_hardware(&hwHEVC); }
 
 static const AVCodec *find_hardware_encoder(enum AVCodecID id, enum AVPixelFormat *pixFmtOut)
 {
-	if (!darling_avcodec_available() || !darling_avutil_available())
+	if (!VTFFmpegAvailable())
 		return NULL;
 	HardwareEncoder *hw;
 	if (id == AV_CODEC_ID_H264) {
