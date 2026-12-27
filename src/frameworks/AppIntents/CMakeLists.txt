@@ -11,6 +11,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 		FRAMEWORK
 		SOURCES
 			src/AppIntents.swift
+			src/ShortcutParameters.swift
 			src/TypeDisplayRepresentation.swift
 			src/DisplayRepresentation.swift
 			src/DisplayProtocols.swift
@@ -38,6 +39,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 			src/AssistantProtocols.swift
 			src/AssistantPhrases.swift
 			src/AssistantBuilders.swift
+			src/AppDependency.swift
 		MODULES
 			UniformTypeIdentifiers
 			Foundation

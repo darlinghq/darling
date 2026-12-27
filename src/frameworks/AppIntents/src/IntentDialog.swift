@@ -54,8 +54,12 @@ public struct IntentDialog: ExpressibleByStringInterpolation, Sendable {
     }
 
     /// A dialog with the literal as its text.
-    // GUESS: the documentation names no type for interpolations. They are those of String.
     public init(stringLiteral value: String) {
         self.init(LocalizedStringResource(stringLiteral: value))
+    }
+
+    /// A dialog with the interpolated literal as its text, localized as a LocalizedStringResource is.
+    public init(stringInterpolation: String.LocalizationValue.StringInterpolation) {
+        self.init(LocalizedStringResource(stringInterpolation: stringInterpolation))
     }
 }
