@@ -1,0 +1,204 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Darling Developers
+
+// Names of AppSupportUI, and where its stack and box views put their views.
+#include "appsupportui_test.h"
+
+static const struct {
+	int axis, distribution, alignment;
+	CGFloat spacing, width, height;
+	CGSize own;
+	CGFloat frames[3][4];
+} stacks[] = {
+	{ 0, 0, 0, 5, 200, 100, { 130, 30 }, { { 0, 0, 63 + THIRD, 100 }, { 68 + THIRD, 0, 83 + THIRD, 100 }, { 156 + 2 * THIRD, 0, 43 + THIRD, 100 } } },
+	{ 0, 0, 1, 5, 200, 100, { 130, 30 }, { { 0, 0, 63 + THIRD, 20 }, { 68 + THIRD, 0, 83 + THIRD, 30 }, { 156 + 2 * THIRD, 0, 43 + THIRD, 10 } } },
+	{ 0, 0, 2, 5, 200, 100, { 130, 30 }, { { 0, 0, 63 + THIRD, 20 }, { 68 + THIRD, 0, 83 + THIRD, 30 }, { 156 + 2 * THIRD, 0, 43 + THIRD, 10 } } },
+	{ 0, 0, 3, 5, 200, 100, { 130, 30 }, { { 0, 40, 63 + THIRD, 20 }, { 68 + THIRD, 35, 83 + THIRD, 30 }, { 156 + 2 * THIRD, 45, 43 + THIRD, 10 } } },
+	{ 0, 0, 4, 5, 200, 100, { 130, 30 }, { { 0, 80, 63 + THIRD, 20 }, { 68 + THIRD, 70, 83 + THIRD, 30 }, { 156 + 2 * THIRD, 90, 43 + THIRD, 10 } } },
+	{ 0, 1, 0, 5, 200, 100, { 190, 30 }, { { 0, 0, 63 + THIRD, 100 }, { 68 + THIRD, 0, 63 + THIRD, 100 }, { 136 + 2 * THIRD, 0, 63 + THIRD, 100 } } },
+	{ 0, 2, 0, 5, 200, 100, { 130, 30 }, { { 0, 0, 63 + THIRD, 100 }, { 68 + THIRD, 0, 95, 100 }, { 168 + THIRD, 0, 31 + 2 * THIRD, 100 } } },
+	{ 0, 3, 0, 5, 200, 100, { 130, 30 }, { { 0, 0, 40, 100 }, { 80, 0, 60, 100 }, { 180, 0, 20, 100 } } },
+	{ 0, 4, 0, 5, 200, 100, { 130, 30 }, { { 0, 0, 40, 100 }, { 75, 0, 60, 100 }, { 180, 0, 20, 100 } } },
+	{ 1, 0, 0, 5, 200, 100, { 60, 70 }, { { 0, 0, 200, 30 }, { 0, 35, 200, 40 }, { 0, 80, 200, 20 } } },
+	{ 1, 0, 3, 5, 200, 100, { 60, 70 }, { { 80, 0, 40, 30 }, { 70, 35, 60, 40 }, { 90, 80, 20, 20 } } },
+	{ 1, 0, 4, 5, 200, 100, { 60, 70 }, { { 160, 0, 40, 30 }, { 140, 35, 60, 40 }, { 180, 80, 20, 20 } } },
+	{ 1, 1, 0, 5, 200, 100, { 60, 100 }, { { 0, 0, 200, 30 }, { 0, 35, 200, 30 }, { 0, 70, 200, 30 } } },
+	{ 1, 2, 0, 5, 200, 100, { 60, 70 }, { { 0, 0, 200, 30 }, { 0, 35, 200, 45 }, { 0, 85, 200, 15 } } },
+	{ 1, 3, 0, 5, 200, 100, { 60, 70 }, { { 0, 0, 200, 20 }, { 0, 40, 200, 30 }, { 0, 90, 200, 10 } } },
+	{ 1, 4, 0, 5, 200, 100, { 60, 70 }, { { 0, 0, 200, 20 }, { 0, 37.5, 200, 30 }, { 0, 90, 200, 10 } } },
+	// Too little space
+	{ 0, 0, 0, 5, 100, 25, { 130, 30 }, { { 0, 0, 30, 25 }, { 35, 0, 50, 25 }, { 90, 0, 10, 25 } } },
+	{ 0, 1, 0, 5, 100, 25, { 190, 30 }, { { 0, 0, 30, 25 }, { 35, 0, 30, 25 }, { 70, 0, 30, 25 } } },
+	{ 0, 2, 0, 5, 100, 25, { 130, 30 }, { { 0, 0, 30, 25 }, { 35, 0, 45, 25 }, { 85, 0, 15, 25 } } },
+	{ 0, 3, 0, 5, 100, 25, { 130, 30 }, { { 0, 0, 30, 25 }, { 35, 0, 50, 25 }, { 90, 0, 10, 25 } } },
+	{ 0, 4, 0, 5, 100, 25, { 130, 30 }, { { 0, 0, 30, 25 }, { 35, 0, 50, 25 }, { 90, 0, 10, 25 } } },
+};
+
+// The views of a box lie on top of each other. Each direction is checked alone, the other one fills.
+static const struct {
+	const char *setter;
+	int alignment;
+	CGFloat frames[3][4];
+} boxAlignments[] = {
+	{ "setHorizontalAlignment:", 0, { { 0, 0, 200, 100 }, { 0, 0, 200, 100 }, { 0, 0, 200, 100 } } },
+	{ "setHorizontalAlignment:", 1, { { 0, 0, 40, 100 }, { 0, 0, 60, 100 }, { 0, 0, 20, 100 } } },
+	{ "setHorizontalAlignment:", 3, { { 80, 0, 40, 100 }, { 70, 0, 60, 100 }, { 90, 0, 20, 100 } } },
+	{ "setHorizontalAlignment:", 4, { { 160, 0, 40, 100 }, { 140, 0, 60, 100 }, { 180, 0, 20, 100 } } },
+	{ "setVerticalAlignment:", 1, { { 0, 0, 200, 20 }, { 0, 0, 200, 30 }, { 0, 0, 200, 10 } } },
+	{ "setVerticalAlignment:", 3, { { 0, 40, 200, 20 }, { 0, 35, 200, 30 }, { 0, 45, 200, 10 } } },
+	{ "setVerticalAlignment:", 4, { { 0, 80, 200, 20 }, { 0, 70, 200, 30 }, { 0, 90, 200, 10 } } },
+};
+
+struct insets { CGFloat top, left, bottom, right; };
+
+static void checkStacks(void)
+{
+	for (size_t i = 0; i < sizeof(stacks) / sizeof(stacks[0]); i++) {
+		char what[100];
+		snprintf(what, sizeof(what), "stack %zu (axis %d distribution %d alignment %d)", i, stacks[i].axis, stacks[i].distribution, stacks[i].alignment);
+		NSArray *views = boxes();
+		id stack = make("NUIContainerStackView", views);
+		CALL(void, stack, "setAxis:", long, stacks[i].axis);
+		CALL(void, stack, "setDistribution:", long, stacks[i].distribution);
+		CALL(void, stack, "setAlignment:", long, stacks[i].alignment);
+		CALL(void, stack, "setSpacing:", CGFloat, stacks[i].spacing);
+		checkLayout(what, stack, views, stacks[i].width, stacks[i].height, stacks[i].own, stacks[i].frames);
+	}
+
+	NSArray *views = boxes();
+	id stack = make("NUIContainerStackView", views);
+	CALL(void, stack, "setSpacing:", CGFloat, 5);
+	((void (*)(id, SEL, CGFloat, id))objc_msgSend)(stack, sel_registerName("setCustomSpacing:afterView:"), 20, [views objectAtIndex:0]);
+	checkLayout("custom spacing", stack, views, 200, 100, CGSizeMake(145, 30),
+		(const CGFloat[][4]){ { 0, 0, 58 + THIRD, 100 }, { 78 + THIRD, 0, 78 + THIRD, 100 }, { 161 + 2 * THIRD, 0, 38 + THIRD, 100 } });
+
+	views = boxes();
+	stack = make("NUIContainerStackView", views);
+	CALL(void, stack, "setSpacing:", CGFloat, 5);
+	CALL(void, [views objectAtIndex:1], "setHidden:", BOOL, YES);
+	checkLayout("hidden view", stack, views, 200, 100, CGSizeMake(65, 20), (const CGFloat[][4]){ { 0, 0, 107.5, 100 }, { 0, 0, 0, 0 }, { 112.5, 0, 87.5, 100 } });
+
+	views = boxes();
+	stack = make("NUIContainerStackView", views);
+	CALL(void, stack, "removeArrangedSubview:", id, [views objectAtIndex:0]);
+	expect(GET(id, [views objectAtIndex:0], "superview") == stack, "a view that is not arranged any more stays a subview");
+	checkLayout("removed view", stack, views, 200, 100, CGSizeMake(80, 30), (const CGFloat[][4]){ { 0, 0, 0, 0 }, { 0, 0, 120, 100 }, { 120, 0, 80, 100 } });
+	GET(void, [views objectAtIndex:1], "removeFromSuperview");
+	expect([GET(id, stack, "arrangedSubviews") count] == 1, "a view that left the stack is not arranged any more");
+
+	views = boxes();
+	stack = make("NUIContainerStackView", views);
+	CALL(void, stack, "setArrangedSubviews:", id, ([NSArray arrayWithObjects:[views objectAtIndex:2], [views objectAtIndex:0], nil]));
+	expect(!GET(id, [views objectAtIndex:1], "superview"), "a view that is not among the new arranged views leaves the stack");
+	checkLayout("other views", stack, views, 200, 100, CGSizeMake(60, 20), (const CGFloat[][4]){ { 90, 0, 110, 100 }, { 0, 0, 0, 0 }, { 0, 0, 90, 100 } });
+
+	views = boxes();
+	stack = make("NUIContainerStackView", views);
+	CALL(void, stack, "addArrangedSubview:", id, [views objectAtIndex:0]);
+	checkLayout("first view added again", stack, views, 200, 100, CGSizeMake(120, 30),
+		(const CGFloat[][4]){ { 133 + THIRD, 0, 66 + 2 * THIRD, 100 }, { 0, 0, 86 + 2 * THIRD, 100 }, { 86 + 2 * THIRD, 0, 46 + 2 * THIRD, 100 } });
+
+	views = boxes();
+	stack = make("NUIContainerStackView", views);
+	CALL(void, stack, "setLayoutMargins:", struct insets, ((struct insets){ 1, 2, 3, 4 }));
+	CALL(void, stack, "setLayoutMarginsRelativeArrangement:", BOOL, YES);
+	checkLayout("margins", stack, views, 200, 100, CGSizeMake(126, 34),
+		(const CGFloat[][4]){ { 2, 1, 64 + 2 * THIRD, 96 }, { 66 + 2 * THIRD, 1, 84 + 2 * THIRD, 96 }, { 151 + THIRD, 1, 44 + 2 * THIRD, 96 } });
+
+	stack = make("NUIContainerStackView", boxes());
+	CALL(void, stack, "setSpacing:", CGFloat, 5);
+	const CGSize sizes[][2] = { { { 200, 100 }, { 130, 30 } }, { { 100, 25 }, { 100, 25 } }, { { 0, 0 }, { 130, 30 } } };
+	for (int i = 0; i < 3; i++) {
+		CGSize size = CALL(CGSize, stack, "sizeThatFits:", CGSize, sizes[i][0]);
+		expect(CGSizeEqualToSize(size, sizes[i][1]), "%g x %g fits into %g x %g", size.width, size.height, sizes[i][0].width, sizes[i][0].height);
+	}
+	views = boxes();
+	stack = make("NUIContainerStackView", views);
+	expect(alignmentOf(stack, [views objectAtIndex:1], 1) == -1, "a view has no alignment of its own at first");
+	setAlignment(stack, 3, [views objectAtIndex:1], 1);
+	setAlignment(stack, 4, [views objectAtIndex:2], 0); // along the stack it has no effect
+	checkLayout("stack with one centered view", stack, views, 200, 100, CGSizeMake(120, 30),
+		(const CGFloat[][4]){ { 0, 0, 66 + 2 * THIRD, 100 }, { 66 + 2 * THIRD, 35, 86 + 2 * THIRD, 30 }, { 153 + THIRD, 0, 46 + 2 * THIRD, 100 } });
+	checkLayout("empty stack", make("NUIContainerStackView", [NSArray array]), nil, 200, 100, CGSizeZero, NULL);
+}
+
+static void checkBoxes(void)
+{
+	for (size_t i = 0; i < sizeof(boxAlignments) / sizeof(boxAlignments[0]); i++) {
+		char what[100];
+		snprintf(what, sizeof(what), "box %s %d", boxAlignments[i].setter, boxAlignments[i].alignment);
+		NSArray *views = boxes();
+		id view = make("NUIContainerBoxView", views);
+		CALL(void, view, boxAlignments[i].setter, long, boxAlignments[i].alignment);
+		checkLayout(what, view, views, 200, 100, CGSizeMake(60, 30), boxAlignments[i].frames);
+	}
+
+	NSArray *views = boxes();
+	id view = make("NUIContainerBoxView", views);
+	setAlignment(view, 4, [views objectAtIndex:1], 0);
+	setAlignment(view, 3, [views objectAtIndex:1], 1);
+	checkLayout("box with one aligned view", view, views, 200, 100, CGSizeMake(60, 30),
+		(const CGFloat[][4]){ { 0, 0, 200, 100 }, { 140, 35, 60, 30 }, { 0, 0, 200, 100 } });
+}
+
+static void checkNames(void *library)
+{
+	const struct { const char *name, *superclass; } classes[] = {
+		{ "NUIContainerView", PLATFORM_VIEW },
+		{ "NUIContainerStackView", "NUIContainerView" },
+		{ "NUIContainerGridView", "NUIContainerView" },
+		{ "NUIContainerBoxView", "NUIContainerView" },
+#ifndef APPSUPPORTUI_CATALYST
+		{ "NUICollectionViewContainerCell", "NSCollectionViewItem" },
+#endif
+	};
+	for (size_t i = 0; i < sizeof(classes) / sizeof(classes[0]); i++) {
+		Class class = objc_getClass(classes[i].name);
+		char symbol[100];
+		snprintf(symbol, sizeof(symbol), "OBJC_CLASS_$_%s", classes[i].name);
+		expect(dlsym(library, symbol) == class, "%s is not exported", classes[i].name);
+		const char *superclass = class ? class_getName(class_getSuperclass(class)) : "missing";
+		expect(!strcmp(superclass, classes[i].superclass), "superclass of %s: %s", classes[i].name, superclass);
+	}
+
+	const struct { const char *name; int count; CGFloat value; } constants[] = {
+		{ "NUIContainerViewLengthUseDefault", 1, DBL_MAX },
+#ifndef APPSUPPORTUI_CATALYST
+		{ "NUIContainerViewLengthNoBaseline", 1, DBL_MIN },
+		{ "NUIContainerViewSizeUseDefault", 2, DBL_MAX },
+		{ "NUIContainerViewSizeUnbounded", 2, DBL_MAX },
+#endif
+	};
+	for (size_t i = 0; i < sizeof(constants) / sizeof(constants[0]); i++) {
+		const CGFloat *value = dlsym(library, constants[i].name);
+		expect(value && value[0] == constants[i].value && value[constants[i].count - 1] == constants[i].value, "value of %s", constants[i].name);
+	}
+}
+
+// The base class leaves the size and the layout to its subclasses.
+static void checkBaseClass(void)
+{
+	NSString *reason = nil;
+	@try {
+		GET(CGSize, make("NUIContainerView", [NSArray array]), "intrinsicContentSize");
+	} @catch (NSException *exception) {
+		reason = [exception reason];
+	}
+	expect([reason rangeOfString:@"calculateArrangedSizeFittingSize:"].length > 0, "the exception does not name the method");
+}
+
+int main(void)
+{
+	NSAutoreleasePool *pool = [NSAutoreleasePool new];
+	void *library = loadFramework();
+	if (!library) return 1;
+	checkNames(library);
+	if (!failures) {
+		checkStacks();
+		checkBoxes();
+		checkBaseClass();
+	}
+	puts(failures ? "FAILED" : "PASS");
+	[pool release];
+	return failures != 0;
+}
