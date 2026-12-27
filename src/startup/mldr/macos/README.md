@@ -153,7 +153,9 @@ all run by `ci.sh`.
   is one of the 8 and is the same mapping as `--dylib /usr/lib/libSystem.B.dylib=L`; a guest or dylib that loads
   libSystem needs one of the two.
 - `--vchroot` (native guests only, needs `--root DIR`) makes the private libSystem in DIR resolve the guest's paths
-  inside DIR; the launcher does the work (`dyld-port/launch.c`).
+  inside DIR; the launcher does the work (`dyld-port/launch.c`). PROG is still a host path. When the caller's cwd is
+  outside DIR the launcher changes it to DIR, so a relative path among the guest's arguments then means one under
+  DIR; an absolute one always does, except `/dev/null` and the few other devices `libsystem_vchroot.c` passes through.
 - `fex_host` and `ppcg_host` stop a guest after 10 s with status 70; `--alarm S` changes it and
   `--print-engine` shows the exact argv and the default: a line `arch A`, then one `arg X` line per engine argument
   (engine, its options, the guest path, the guest's arguments), then a `note:` line for the default alarm.
