@@ -1,11 +1,14 @@
-// CFLAGS: -framework AppKit -framework Quartz
+// CFLAGS: -Isrc/frameworks/Quartz/ImageKit/include -fno-objc-arc -framework Foundation -framework AppKit -framework Quartz -F/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks -framework ImageKit -lobjc
 // ImageKit's image view: drawing, conversions, scrollers, archiving and IKImageView2.
-// Checks of behaviour that Apple does not document (GUESS) run only in Darling. Prints OK,
+// Checks of behaviour that Apple does not document (GUESS) run only in Darling. No check has
+// been run on macOS: those outside GUESS are only expected to hold there. Rectangle
+// conversions give bounding boxes, so sizes are checked at quarter turns only. Prints OK,
 // or the failures with a non-zero exit status.
 #import <AppKit/AppKit.h>
 #import <Quartz/Quartz.h>
 #include <math.h>
 #include <stdio.h>
+#include <unistd.h>
 
 static int failures;
 static BOOL darling;
@@ -130,6 +133,130 @@ static void testView(CGImageRef image)
 	[view release];
 }
 
+static BOOL isAt(IKImageView *view, NSPoint image, NSPoint expected)
+{
+	NSPoint p = [view convertImagePointToViewPoint: image];
+	return fabs(p.x - expected.x) < 1 && fabs(p.y - expected.y) < 1;
+}
+
+@interface Observer : NSObject {
+@public
+	int count;
+}
+@end
+@implementation Observer
+- (void)observeValueForKeyPath:(NSString *)path ofObject:(id)object change:(NSDictionary *)change
+	context:(void *)context { count++; }
+@end
+
+@interface OwnDrawing : IKImageView
+@end
+@implementation OwnDrawing
+- (void)drawRect:(NSRect)rect
+{
+	[[NSColor colorWithDeviceRed: 1 green: 0 blue: 1 alpha: 1] set];
+	NSRectFill([self bounds]);
+}
+@end
+
+// Zoom and rotation of an image that is scrolled, about a point away from the middle.
+static void testScrolled(CGImageRef image)
+{
+	IKImageView *view = [[IKImageView alloc] initWithFrame: NSMakeRect(0, 0, 200, 100)];
+	[view setAutoresizes: NO];
+	[view setImage: image imageProperties: nil];
+	[view setImageZoomFactor: 20 centerPoint: NSMakePoint(20, 10)];
+	[view scrollToPoint: NSMakePoint(5, 5)];
+	GUESS(isAt(view, NSMakePoint(5, 5), NSMakePoint(0, 0)));
+
+	NSPoint keep = NSMakePoint(8, 7);
+	NSPoint where = [view convertImagePointToViewPoint: keep];
+	[view setImageZoomFactor: 30 centerPoint: keep];
+	GUESS(isAt(view, keep, where));
+	[view setRotationAngle: M_PI_2 centerPoint: keep];
+	GUESS(isAt(view, keep, where));
+	// Without a point the middle of the view stays.
+	NSPoint middle = [view convertViewPointToImagePoint: NSMakePoint(100, 50)];
+	[view setZoomFactor: 25];
+	GUESS(isAt(view, middle, NSMakePoint(100, 50)));
+	[view release];
+}
+
+static void testDetails(CGImageRef image)
+{
+	IKImageView *view = [[IKImageView alloc] initWithFrame: NSMakeRect(0, 0, 200, 100)];
+	Observer *observer = [[Observer alloc] init];
+	[view setAutoresizes: NO];
+	[view setImage: image imageProperties: nil];
+	[view setImageZoomFactor: 2 centerPoint: NSMakePoint(20, 10)];
+
+	[view flipImageHorizontal: nil];
+	GUESS(isAt(view, NSMakePoint(10, 5), NSMakePoint(120, 40)));
+	checkColors(view);
+	[view flipImageHorizontal: nil];
+	[view flipImageVertical: nil];
+	GUESS(isAt(view, NSMakePoint(10, 5), NSMakePoint(80, 60)));
+	checkColors(view);
+	[view flipImageVertical: nil];
+
+	[view addObserver: observer forKeyPath: @"zoomFactor" options: 0 context: NULL];
+	[view setImageZoomFactor: 3 centerPoint: NSMakePoint(20, 10)];
+	GUESS(observer->count == 1);
+	[view zoomImageToFit: nil];
+	GUESS(observer->count == 2);
+	[view zoomImageToRect: NSMakeRect(0, 0, 10, 10)];
+	GUESS(observer->count == 3);
+	[view removeObserver: observer forKeyPath: @"zoomFactor"];
+
+	[view setZoomFactor: 2];
+	[view setZoomFactor: 0];
+	[view setZoomFactor: -1];
+	[view setZoomFactor: NAN];
+	[view setZoomFactor: INFINITY];
+	GUESS(near([view zoomFactor], 2));
+	[view setZoomFactor: 1e9];
+	GUESS(near([view zoomFactor], 100));
+
+	NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:
+		[NSString stringWithFormat: @"imagekit-%d.png", getpid()]];
+	NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithCGImage: image];
+	CHECK([[rep representationUsingType: NSPNGFileType properties: [NSDictionary dictionary]]
+		writeToFile: path atomically: YES]);
+	[rep release];
+	[view setImage: NULL imageProperties: nil];
+	[view setImageWithURL: [NSURL fileURLWithPath: path]];
+	CHECK(NSEqualSizes([view imageSize], NSMakeSize(40, 20)));
+	[[NSFileManager defaultManager] removeItemAtPath: path error: NULL];
+	[view setImageWithURL: [NSURL fileURLWithPath: path]];
+	GUESS(NSEqualSizes([view imageSize], NSMakeSize(40, 20)));
+
+	NSView *own = [[NSView alloc] initWithFrame: NSMakeRect(5, 5, 10, 10)];
+	[view addSubview: own];
+	IKImageView *copy = [NSKeyedUnarchiver unarchiveObjectWithData:
+		[NSKeyedArchiver archivedDataWithRootObject: view]];
+	GUESS([[copy subviews] count] == 2 && NSEqualRects([[[copy subviews] lastObject] frame], [own frame]));
+	GUESS([[view subviews] count] == 2 && [[view subviews] lastObject] == own);
+	[own release];
+
+	[view setAutoresizes: YES];
+	[view setFrameSize: NSMakeSize(100.5, 50.25)];
+	[view setImage: image imageProperties: nil];
+	NSRect shown = [view convertImageRectToViewRect: NSMakeRect(0, 0, 40, 20)];
+	GUESS(near(shown.size.width, 100.5) && shown.size.width <= 100.501 && shown.size.height <= 50.251);
+	[view release];
+	[observer release];
+
+	OwnDrawing *drawing = [[OwnDrawing alloc] initWithFrame: NSMakeRect(0, 0, 200, 100)];
+	[drawing setAutoresizes: NO];
+	[drawing setImage: image imageProperties: nil];
+	NSBitmapImageRep *cached = [drawing bitmapImageRepForCachingDisplayInRect: [drawing bounds]];
+	[drawing cacheDisplayInRect: [drawing bounds] toBitmapImageRep: cached];
+	NSColor *corner = [[cached colorAtX: 2 y: 2] colorUsingColorSpaceName: NSDeviceRGBColorSpace];
+	GUESS([corner redComponent] > 0.6 && [corner greenComponent] < 0.4 && [corner blueComponent] > 0.6);
+	checkColors(drawing);
+	[drawing release];
+}
+
 // IKImageView2 and its ivar are private on macOS, where this part cannot be compiled.
 #if __has_include(<ImageKit/IKImageViewAPI.h>)
 @interface Subclass : IKImageView2
@@ -161,8 +288,12 @@ int main(void)
 		[NSApplication sharedApplication];
 		CGImageRef image = makeImage();
 		testView(image);
+		testScrolled(image);
+		testDetails(image);
 #if __has_include(<ImageKit/IKImageViewAPI.h>)
 		testView2(image);
+#else
+		printf("SKIP: IKImageView2, built without Darling's ImageKit headers\n");
 #endif
 		CGImageRelease(image);
 		if (!failures)
