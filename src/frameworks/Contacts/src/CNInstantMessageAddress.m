@@ -107,7 +107,7 @@ static BOOL sameString(NSString *a, NSString *b)
 
 - (NSUInteger)hash
 {
-	return [_username hash];
+	return [_username hash] ^ [_service hash];
 }
 
 - (NSString *)description
