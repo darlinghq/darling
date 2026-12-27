@@ -1272,6 +1272,14 @@ if (TARGET AOSUI AND TARGET CallsSearch AND TARGET CharacterPicker AND TARGET Co
 	endforeach()
 endif()
 
+# The names and functions of MapsUI
+if (TARGET MapsUI AND DARLING_ARCHS_64BIT)
+	darling_guest_test(mapsui ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES CoreGraphics)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(mapsui_${arch} MapsUI)
+	endforeach()
+endif()
+
 # The functions of PhotosFormats
 if (TARGET PhotosFormats AND DARLING_ARCHS_64BIT)
 	darling_guest_test(photosformats_functions ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES UniformTypeIdentifiers)
