@@ -70,6 +70,7 @@ add_framework(PDFKit
         src/PDFAnnotationCircle.m
         src/PDFTileSurface.m
         src/TileRenderRequest.m
+        src/PDFTextCMap.m
         src/PDFTilePoolPrivate.m
         src/PDFTilePool.m
         src/PDFAnnotationStampPrivateVars.m
