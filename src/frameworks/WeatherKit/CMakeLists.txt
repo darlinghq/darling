@@ -10,7 +10,9 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 	add_darling_swift_library(WeatherKit
 		FRAMEWORK
 		SOURCES
+			src/AirQuality.swift
 			src/Conditions.swift
+			src/Forecasts.swift
 		MODULES
 			CoreLocation
 			Foundation
