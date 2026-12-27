@@ -20,7 +20,7 @@ failed=0
 tree() {
 	local child
 	echo "$1"
-	for child in $(cat /proc/"$1"/task/*/children 2>/dev/null); do
+	for child in $(ps -o pid= --ppid "$1"); do
 		tree "$child"
 	done
 }
