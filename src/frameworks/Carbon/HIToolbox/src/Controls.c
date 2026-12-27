@@ -1053,7 +1053,18 @@ void _HIControlsWindowActivationChanged(WindowRef window)
 #ifndef __LP64__
 		// The default button's look and title colour change with the activation, also in a window whose program draws nothing again
 		if (root->defaultButton && !_HIDialogsClassicProgram() && IsWindowVisible(window) && isControl(root->defaultButton))
+		{
+			// erased first, or the antialiased edge of the other look stays around it
+			GrafPtr saved = NULL;
+			Rect bounds;
+
+			GetPort(&saved);
+			SetPortWindowPort(window);
+			GetControlBounds(root->defaultButton, &bounds);
+			EraseRect(&bounds);
+			SetPort(saved);
 			Draw1Control(root->defaultButton);
+		}
 #endif
 	}
 }
@@ -2885,9 +2896,6 @@ static void drawButtonLike(ControlRef c, CGContextRef ctx)
 		}
 		return;
 	}
-	// The default button changes between blue and gray where it is: without its background first, the edge of the old look stays
-	if (info.adornment == kThemeAdornmentDefault && !_HIWindowIsCompositing(c->window))
-		drawBackgroundOf(c, ctx, bounds);
 	HIThemeDrawButton(&bounds, &info, ctx, kHIThemeOrientationNormal, &label);
 
 	if (c->cls == kClassDisclosureTriangle)
