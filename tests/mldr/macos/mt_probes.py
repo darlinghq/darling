@@ -21,8 +21,30 @@ M = [
     ("split-lock option off", TEST, 'CONFIG_STRICTINPROCESSSPLITLOCKS, "1"', 'CONFIG_STRICTINPROCESSSPLITLOCKS, "0"',
      ["split 14", "split 62"]),
     ("DestroyThread skipped", TEST, "g_ctx->DestroyThread(t);", "", ["churn", "inval"]),
+    ("plain read-modify-write", EMU, "  const T v = static_cast<T>(src);\n",
+     "  const T v = static_cast<T>(src);\n  if (o3 == 0 && opc == 0) { const T o = *p; __asm__ volatile(\"yield\"); *p = o + v; return o; }\n",
+     ["atomics union", "atomics strict"]),
+    ("plain compare-and-swap", EMU,
+     "  __atomic_compare_exchange_n(reinterpret_cast<T*>(ea), &expect, desired, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);\n",
+     "  volatile T* p = reinterpret_cast<T*>(ea);\n  const T o = *p;\n  __asm__ volatile(\"yield\");\n  if (o == expect) *p = desired;\n  expect = o;\n",
+     ["atomics union", "atomics strict"]),
     ("misaligned path without the access check", HOST, "gmem_pin(addr, sz, access) != 0", "gmem_pin(addr, sz, 0) != 0",
      ["guest split_none", "guest split_ro"]),
+    ("casp compares the low half only", EMU,
+     "    const uint64_t e0 = gpr_read(ss, rs, false), e1 = gpr_read(ss, rs + 1, false);\n",
+     "    const uint64_t e0 = gpr_read(ss, rs, false), e1 = esz == 8 ? *reinterpret_cast<const uint64_t*>(base + 8) : *reinterpret_cast<const uint32_t*>(base + 4);\n",
+     ["atomics union", "atomics strict"]),
+    ("plain 8 and 16 bit read-modify-write", EMU, "  const T v = static_cast<T>(src);\n",
+     "  const T v = static_cast<T>(src);\n  if (sizeof(T) < 4) { const T o = *p; __asm__ volatile(\"yield\"); *p = o + v; return o; }\n",
+     ["atomics strict"], ["atomics union"]),  # union mode takes no faults, so the window is missed now and then
+    ("plain 8 and 16 bit compare-and-swap", EMU,
+     "  __atomic_compare_exchange_n(reinterpret_cast<T*>(ea), &expect, desired, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);\n",
+     "  if (sizeof(T) < 4) {\n    volatile T* p = reinterpret_cast<T*>(ea);\n    const T o = *p;\n    __asm__ volatile(\"yield\");\n    if (o == expect) *p = desired;\n    return o;\n  }\n"
+     "  __atomic_compare_exchange_n(reinterpret_cast<T*>(ea), &expect, desired, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);\n",
+     ["atomics union", "atomics strict"]),
+    ("copy byte by byte", EMU, "inline void copy_once(void* d, const void* s, unsigned n) {\n",
+     "inline void copy_once(void* d, const void* s, unsigned n) {\n  for (unsigned i = 0; i < n; i++) static_cast<volatile uint8_t*>(d)[i] = static_cast<const volatile uint8_t*>(s)[i];\n  return;\n",
+     ["atomics union", "atomics strict"]),
 ]
 
 

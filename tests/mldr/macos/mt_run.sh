@@ -1,8 +1,8 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
-# Thread tests of the macOS FEX harness: FEXCore with many threads, and the fault paths of fex_host.
-# Env: OUT (default build-macos/mt), FEX_OUT (FEXCore build), MLDR_DIR. mt_probes.py sets MT_SRC, MT_HOST_SRC (mutated
-# fex_mt_test.cpp, fex_host.cpp),
+# Thread tests of the macOS FEX harness: FEXCore with many threads, the emulated atomics, and the fault paths of fex_host.
+# Env: OUT (default build-macos/mt), FEX_OUT (FEXCore build), MLDR_DIR. mt_probes.py sets MT_SRC, MT_HOST_SRC and
+# MT_EMU_DIR (mutated fex_mt_test.cpp, fex_host.cpp and the directory of fex_mem_emu.h),
 # MT_BUILD_ONLY=1, MT_NO_BUILD=1 (run the cases against what is already in OUT) and MT_ONLY='case|case' (run those only).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -15,13 +15,18 @@ EMU_DIR="${MT_EMU_DIR:-$FEX_DIR}"
 HOST_SRC="${MT_HOST_SRC:-$FEX_DIR/fex_host.cpp}"
 . "$REPO/src/startup/mldr/macos/host/host_arch.sh"
 require_host_arch arm64 "FEX is arm64-host only"
-mkdir -p "$OUT/fexmt" "$OUT/host" "$OUT/g/tbd"
+mkdir -p "$OUT/fexmt" "$OUT/atomics" "$OUT/host" "$OUT/g/tbd"
 
 build() {
 # run.sh links any harness source against FEXCore with the flags FEXCore was built with
 env BUILD_ONLY=1 OUT="$FEX_OUT" HOST_OUT="$OUT/fexmt" FEX_HOST_SRC="${MT_SRC:-$FEX_DIR/fex_mt_test.cpp}" \
 	JOBS="${JOBS:-4}" "$FEX_DIR/run.sh" >"$OUT/fexmt/build.log" 2>&1 || { tail -30 "$OUT/fexmt/build.log"; exit 1; }
 mv "$OUT/fexmt/fex_host" "$OUT/fexmt/fex_mt_test"
+
+clang -arch "$HOST_ARCH" -O2 -Wall -Wextra -Werror -fno-builtin -fno-stack-protector -ffreestanding -I"$MLDR" -c "$MLDR/gmem.c" -o "$OUT/atomics/gmem.o"
+# the header under test is the one beside the copied source, so a mutant of it is picked up
+cp "$FEX_DIR/fex_atomics_test.cpp" "$EMU_DIR/fex_mem_emu.h" "$OUT/atomics/"
+clang++ -std=c++20 -arch "$HOST_ARCH" -O2 -Wall -Wextra -Werror -I"$MLDR" "$OUT/atomics/fex_atomics_test.cpp" "$OUT/atomics/gmem.o" -o "$OUT/atomics/fex_atomics_test"
 
 # fex_host, and a copy whose fault handler first makes a mixed page whole, as another thread could between fault and handler
 host_build() { # outdir source
@@ -47,6 +52,11 @@ for c in churn inval "chg direct" "chg indirect" "split 0" "split 14" "split 62"
 	want "$c" || continue
 	rc=0; perl -e 'alarm 50; exec @ARGV' "$OUT/fexmt/fex_mt_test" $c >"$OUT/fexmt/case.log" 2>&1 || rc=$?
 	if [ "$rc" = 0 ]; then echo "  ok: $c"; else echo "FAIL: $c: rc=$rc $(tail -3 "$OUT/fexmt/case.log")"; fail=1; fi
+done
+for m in union strict; do
+	want "atomics $m" || continue
+	rc=0; perl -e 'alarm 150; exec @ARGV' "$OUT/atomics/fex_atomics_test" $m >"$OUT/atomics/case.log" 2>&1 || rc=$?
+	if [ "$rc" = 0 ]; then echo "  ok: atomics $m"; else echo "FAIL: atomics $m: rc=$rc $(tail -3 "$OUT/atomics/case.log")"; fail=1; fi
 done
 guest() { # host mode want-status want-stderr
 	local name="$2"
