@@ -72,4 +72,6 @@ if (TARGET swiftSwiftUI AND TARGET swiftAppIntents AND TARGET swiftCoreLocation)
 		target_link_libraries(MailUI PRIVATE "$<TARGET_FILE:swift${module}>")
 		add_dependencies(MailUI swift${module})
 	endforeach()
+	# Linked by file, SwiftUI does not pass on where the libraries that it re-exports are in the build directory.
+	target_link_options(MailUI PRIVATE "$<TARGET_PROPERTY:swiftSwiftUI,INTERFACE_LINK_OPTIONS>")
 endif()
