@@ -3598,3 +3598,6 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftCoreMedia AND TARGET swiftCoreText AND
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
 endif()
+
+# QuickTime: the graphics importers as components, by file type and file name extension
+darling_guest_test(quicktime_graphics_importer_registry ARCHS i386 LIBRARIES QuickTime CoreServices)

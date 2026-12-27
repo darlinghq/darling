@@ -378,12 +378,13 @@ CFDictionaryRef CGImageSourceCopyAuxiliaryDataInfoAtIndex(CGImageSourceRef isrc,
 // Test: tests/src/imageio_source_queries.c reads each type back from data.
 CFArrayRef CGImageSourceCopyTypeIdentifiers(void)
 {
-    const void *types[10] = {
+    const void *types[11] = {
         CFSTR("public.png"), CFSTR("public.tiff"), CFSTR("public.jpeg"),
         CFSTR("com.microsoft.bmp"), CFSTR("com.compuserve.gif"), CFSTR("com.apple.icns"),
-        CFSTR("com.adobe.photoshop-image"), CFSTR("org.khronos.astc")
+        CFSTR("com.adobe.photoshop-image"), CFSTR("com.truevision.tga-image"),
+        CFSTR("org.khronos.astc")
     };
-    CFIndex count = 8;
+    CFIndex count = 9;
     if (ImageIOHEICAvailable())
         types[count++] = CFSTR("public.heic");
     if (ImageIOAVIFAvailable())
