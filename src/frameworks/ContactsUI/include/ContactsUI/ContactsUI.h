@@ -85,16 +85,6 @@
 #import <ContactsUI/CNUIShareKitTransitionProvider.h>
 #import <ContactsUI/CNUIUserActionListConsumer.h>
 #import <ContactsUI/CNUIUserActionListConsumerDelegate.h>
-#import <ContactsUI/NSOutlineViewDelegate.h>
-#import <ContactsUI/NSPasteboardWriting.h>
-#import <ContactsUI/NSPopoverDelegate.h>
-#import <ContactsUI/NSSharingServiceDelegate.h>
-#import <ContactsUI/NSSharingServicePickerDelegate.h>
-#import <ContactsUI/NSSharingServicePickerTouchBarItemDelegate.h>
-#import <ContactsUI/NSTableViewDataSource.h>
-#import <ContactsUI/NSTableViewDelegate.h>
-#import <ContactsUI/NSTextFieldDelegate.h>
-#import <ContactsUI/NSTouchBarProvider.h>
 #import <ContactsUI/QLPreviewMenuItemDelegate.h>
 #import <ContactsUI/CNContactViewTouchBar.h>
 #import <ContactsUI/CNAvatarCacheDelegateObservable.h>
