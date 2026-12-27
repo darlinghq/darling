@@ -136,6 +136,16 @@ public final class IntentParameter<Value>: AnyIntentValue, @unchecked Sendable
 
     /// The parameter itself.
     public var projectedValue: IntentParameter<Value> { self }
+
+    /// A bare @Parameter for search criteria.
+    // The compiler only looks for a default initializer in extensions, where the documented ones are, if the class itself
+    // has an init(). So this one lets a bare @Parameter of every other type compile too, each with its own documented
+    // initializer. It is compiled into the caller and adds no name to the library.
+    @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, *)
+    @_alwaysEmitIntoClient
+    public convenience init() where Value.ValueType == StringSearchCriteria {
+        self.init(description: nil)
+    }
 }
 
 // GUESS: the documentation does not say what the requests do when nobody can be asked, as in Darling. They throw, and

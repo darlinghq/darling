@@ -25,6 +25,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 			src/IntentFile.swift
 			src/IntentDialog.swift
 			src/ParameterOptions.swift
+			src/SearchIntents.swift
 			src/AppIntentError.swift
 			src/IntentParameter.swift
 			src/EntityProperty.swift
