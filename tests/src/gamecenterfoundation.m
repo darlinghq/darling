@@ -685,7 +685,7 @@ static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
 	{"GKPlayerDidAuthenticateNotificationKeyPlayersSignedOut", "GKPlayersSignedOut"},
 	{"GKPlayerDidAuthenticateOldPlayerIDKey", "GKPlayerDidAuthenticateOldPlayerID"},
 	{"GKPlayerDidChangeNotificationName", "GKPlayerDidChangeNotificationName"}, {"GKPlayerIDHashAddKey", "gk-player-id-hash-add"},
-	{"GKPlayerIDHashModKey", "gk-player-id-hash-mod"}, {"GKPlayerIDKey", "player-id"}, {"GKPlayerIDNoLongerAvailable", "playerID is no longer available"},
+	{"GKPlayerIDHashModKey", "gk-player-id-hash-mod"}, {"GKPlayerIDKey", "player-id"}, {"GKPlayerIDNoLongerAvailable", "unavailable player"},
 	{"GKPlayerProfileAchievementsByGameClicked", "AchievementsByGameClicked"}, {"GKPlayerProfileAddFriendsClicked", "AddFriendsClicked"},
 	{"GKPlayerProfileContactsIntegrationConsentToggled", "ContactsIntegrationConsentToggled"},
 	{"GKPlayerProfileFriendListAccessClicked", "ProfileFriendListAccessClicked"}, {"GKPlayerProfileFriendRequstsClicked", "FriendRequestsClicked"},
