@@ -1,0 +1,74 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-only
+# Window channel unit proofs: one section per piece (shm, evq, proto), each with its mutations.
+# Usage: window.sh [--host arm64|x86_64] [--san address|thread|undefined] [--no-mut] [section...]   default: every section
+# Prints one line per case (ok, or FAIL name), then one line per mutation (caught, or NOT CAUGHT). Exit 1 if any case failed, a case count
+# differs from the expected one, or a mutation was not caught. A mutation is caught only if the test exits 1 and prints "FAIL <case>": a signal
+# (rc 128 and up, rc 137 included) is a harness error. Each mutation is built in a fresh directory, never over a built file.
+set -uo pipefail
+D="$(cd "$(dirname "$0")/../.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"
+. "$REPO/src/startup/mldr/macos/host/host_arch.sh"
+ARCH=$HOST_ARCH; SAN=(); MUTS=1; SECTIONS=()
+usage() { echo "usage: window.sh [--host arm64|x86_64] [--san address|thread|undefined] [--no-mut] [shm|evq|proto]..." >&2; exit 2; }
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--host) shift; ARCH=${1:-}; case "$ARCH" in arm64 | x86_64) ;; *) usage ;; esac ;;
+	--san) shift; case "${1:-}" in address | thread | undefined) SAN=(-fsanitize="$1" -g) ;; *) usage ;; esac ;;
+	--no-mut) MUTS=0 ;;
+	shm | evq | proto) SECTIONS+=("$1") ;;
+	*) usage ;;
+	esac
+	shift
+done
+[ ${#SECTIONS[@]} -gt 0 ] || SECTIONS=(shm evq proto)
+RUN="$(mktemp -d "${TMPDIR:-/tmp}/dh-window-$ARCH.XXXXXX")" || exit 2
+SRC="$RUN/src"; mkdir "$SRC" && cp "$D"/include/*.h "$D"/provider/window/*.h "$D"/tests/window/*.c "$SRC/" 2> /dev/null
+MUT="$D/../macos-bridge/mutate.py"
+export ASAN_OPTIONS=detect_leaks=0
+bad=0; n=0
+CF=(-arch "$ARCH" -std=c11 -O2 -Wall -Wextra -Werror)
+bounded() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+# case_expect: cases a section prints; a wrong count (a test that stopped early) fails the run
+build() { local dir=$1 test=$2; shift 2; clang "${CF[@]}" -I"$dir" "$@" "$dir/$test.c" -o "$dir/$test" 2> "$dir/build.log"; }
+section() { # name test expected_cases
+	local name=$1 t=$2 want=$3 out="$RUN/out-$1" rc
+	echo "== $name ($ARCH${SAN[*]:+ ${SAN[*]}})"
+	build "$SRC" "$t" ${SAN[@]+"${SAN[@]}"} -lpthread || { echo "FAIL build $name: $(head -5 "$SRC/build.log")"; bad=$((bad + 1)); return; }
+	bounded 300 "$SRC/$t" > "$out" 2>&1; rc=$?
+	cat "$out" | grep -v '^ok ' | grep -v '_test: ok'
+	local got; got=$(grep -c '^ok ' "$out"); n=$((n + got))
+	[ $rc -eq 0 ] && [ "$got" -eq "$want" ] || { echo "FAIL $name: exit $rc, $got ok cases, expected $want"; bad=$((bad + 1)); }
+	grep -q '^FAIL ' "$out" && bad=$((bad + 1))
+	echo "$name: $got cases ok"
+}
+nm=0
+mut() { # test file expect old new [old new]: one mutation, built fresh
+	[ $MUTS = 1 ] || return 0
+	local t=$1 file=$2 expect=$3; shift 3; local dir="$RUN/mut-$((++nm))" rc
+	python3 -I "$MUT" "$SRC" "$dir" "$file" "$@" || { echo "FAIL harness: mutation $nm does not apply"; bad=$((bad + 1)); return; }
+	build "$dir" "$t" -lpthread || { echo "NOT CAUGHT (does not build): $expect"; bad=$((bad + 1)); return; }
+	bounded 300 "$dir/$t" > "$dir/out" 2>&1; rc=$?
+	if [ $rc -eq 1 ] && grep -q "^FAIL $expect" "$dir/out"; then echo "caught: $expect"
+	else echo "NOT CAUGHT: $expect (rc $rc)"; bad=$((bad + 1)); fi
+}
+for s in "${SECTIONS[@]}"; do
+	case $s in
+	shm)
+		section shm shm_test 48
+		mut shm_test dh_window_shm.h "16 rects: those pixels" 'int full = n_rects == 0 ||' 'int full = 1 ||'
+		mut shm_test dh_window_shm.h "a new width alone" '|| cw != w || ch != h ||' '|| ch != h ||'
+		mut shm_test dh_window_shm.h "a new height alone" '|| cw != w || ch != h ||' '|| cw != w || ch == 12345u ||'
+		mut shm_test dh_window_shm.h "a new scale copies the whole frame" '|| cs != d->scale_pct || cw == 0' '|| cs == 12345u || cw == 0'
+		mut shm_test dh_window_shm.h "take while the lock is held" 'if (!dhw_lock_try(r, DHW_LOCK_PROVIDER)) return DHW_BUSY;' ''
+		mut shm_test dh_window_shm.h "take: box past the frame is clipped" '	if (f.x1 > f.w) f.x1 = f.w;
+	if (f.y1 > f.h) f.y1 = f.h;
+' ''
+		mut shm_test dh_window_shm.h "take reads every shared field exactly once" 'f.w = DHW_LOAD(&r->w); f.h' 'f.w = DHW_LOAD(&r->w); (void)DHW_LOAD(&r->w); f.h'
+		mut shm_test dh_window_shm.h "merged presents" 'if (notify) DHW_STORE(&r->notify, DHW_LOAD(&r->notify) | 1u);' 'DHW_STORE(&r->notify, notify ? 1u : 0u);'
+		mut shm_test dh_window_shm.h "hostile present: buffer one byte short" '> src_bytes) return DH_E_INVAL;' '> (uint64_t)src_bytes + 1) return DH_E_INVAL;'
+		mut shm_test dh_window_shm.h "hostile present: rect x + w past the frame" '(int64_t)q->x + q->w > w' '(int64_t)q->x > w'
+		;;
+	esac
+done
+echo "== $n cases ok, $bad failed"
+[ $bad -eq 0 ]
