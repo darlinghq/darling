@@ -2137,6 +2137,8 @@ foreach (arch IN ITEMS x86_64 i386)
 	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 endforeach()
 
+darling_guest_test(imageio_copy_image_source LIBRARIES ImageIO CoreGraphics)
+
 # CoreVideo, Contacts, Intents, CloudKit, ProtocolBuffer, Vision and QuickLookUI
 darling_guest_test(contacts_constants LIBRARIES Contacts)
 darling_guest_test(contacts_private_symbols LIBRARIES Contacts)

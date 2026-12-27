@@ -147,7 +147,7 @@ static void initObjects()
 	});
 }
 
-static AudioHardwareImpl* GetObject(AudioObjectID objID)
+AudioHardwareImpl* GetObject(AudioObjectID objID)
 {
 	initObjects();
 
