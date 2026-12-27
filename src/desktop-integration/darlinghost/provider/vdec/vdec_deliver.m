@@ -106,6 +106,8 @@ static void deliver_node(vdec_engine *e, node *n)
 	d.host_status = n->host_status;
 	d.token = n->token;
 	d.pts = n->pts;
+	if (n->flags & VDEC_NODE_TERMINAL)
+		d.flags |= VDEC_FF_TERMINAL;
 	if (n->kind == VDEC_FRAME_DROPPED)
 		d.flags |= VDEC_FF_DROPPED;
 	uint32_t slot = 0;

@@ -378,8 +378,9 @@ static void *feed_main(void *arg)
 	vdec_engine *e = arg;
 	vdec_rec r;
 	int32_t st = VDEC_E_INVAL, host = 0;
-	/* Record 0 is already in the ring when START arrives, so this never waits. */
-	if (e->io.pop(e->io.ctx, &r, 0) && (r.flags & VDEC_REC_FORMAT)) {
+	/* Record 0 is already in the ring when START arrives, so this never waits. -1 (poisoned) is truthy and leaves r unset, so only
+	 * 1 starts a session. */
+	if (e->io.pop(e->io.ctx, &r, 0) == 1 && (r.flags & VDEC_REC_FORMAT)) {
 		host = vdec_fmt_create_desc(r.data, r.len, &e->fd);
 		if (host == noErr) {
 			st = 0;
@@ -394,12 +395,21 @@ static void *feed_main(void *arg)
 		vt_release(e->vt);
 	report_start(e, st, host);
 	while (!st && !atomic_load(&e->stop)) {
-		if (atomic_load(&e->inflight) >= e->qcap) {
+		if (e->poisoned || atomic_load(&e->inflight) >= e->qcap) {
 			dispatch_semaphore_wait(e->credit_sem, dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC));
 			continue;
 		}
-		if (e->io.pop(e->io.ctx, &r, 100))
+		int got = e->io.pop(e->io.ctx, &r, 100);
+		if (got < 0) { /* one terminal descriptor, after every frame already in flight, then the ring is left alone */
+			e->poisoned = 1;
+			if (!e->dead && e->sess)
+				drain(e);
+			take_credit(e);
+			node t = { VDEC_FRAME_DROPPED, VDEC_NODE_TERMINAL, 0, kCMTimeInvalid, NULL, VDEC_E_INVAL, 0 };
+			vdec_push(e, &t);
+		} else if (got) {
 			feed_record(e, &r);
+		}
 	}
 	if (e->sess) {
 		if (!e->dead)

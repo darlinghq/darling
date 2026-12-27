@@ -9,6 +9,9 @@
 #include <pthread.h>
 #include <stdatomic.h>
 
+/* node.flags carries the record's flags plus this internal one. */
+#define VDEC_NODE_TERMINAL 0x80000000u
+
 typedef struct {
 	uint32_t kind, flags;
 	uint64_t token;
@@ -41,6 +44,7 @@ struct vdec_engine {
 	pthread_t feed, deliver;
 	atomic_int stop;
 	atomic_uint inflight, decode_calls, cb_calls, drain_timeouts, bad_release, published, fmt_accepted, fmt_recreated;
+	int poisoned;
 #ifdef DH_TEST_HOOKS
 	int fail_recreate;
 #endif
