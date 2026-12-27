@@ -40,6 +40,7 @@
   "fw-Automator": {"dirs": ["src/frameworks/Automator"], "deps": []},
   "fw-BackgroundAssets": {"dirs": ["src/frameworks/BackgroundAssets"], "deps": []},
   "fw-CalendarStore": {"dirs": ["src/frameworks/CalendarStore"], "deps": []},
+  "fw-ClassKit": {"dirs": ["src/frameworks/ClassKit"], "deps": ["gui-cluster"]},
   "fw-CloudKit": {"dirs": ["src/frameworks/CloudKit"], "deps": ["fw-CoreLocation"]},
   "fw-Collaboration": {"dirs": ["src/frameworks/Collaboration"], "deps": []},
   "fw-ColorSync": {"dirs": ["src/frameworks/ColorSync"], "deps": []},
