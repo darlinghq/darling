@@ -59,6 +59,9 @@ darling_guest_test(ae_sender_attributes LIBRARIES CoreServices CoreFoundation)
 # HIToolbox: a window has at most one activate event waiting for the program
 darling_guest_test(classic_activate_events DISPLAY ARCHS i386 LIBRARIES Carbon)
 
+# QuickDraw: a port that draws into a BitMap of the program is not reported as changed until its own bits are back
+darling_guest_test(qd_redirected_port_flush DISPLAY ARCHS i386 LIBRARIES Carbon)
+
 # QuickDraw: what a picture records of CopyBits
 darling_guest_test(qd_picture_bitmap_copy ARCHS i386 LIBRARIES Carbon)
 
