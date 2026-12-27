@@ -521,6 +521,50 @@ MEDIAPLAYBACKCORE_EXPORT extern NSString * const _MPCPlaybackEngineEventPayloadK
 MEDIAPLAYBACKCORE_EXPORT extern NSString * const _MPCPlaybackEngineEventPayloadKeyQueueDescription;
 MEDIAPLAYBACKCORE_EXPORT extern NSString * const _MPCPlaybackEngineEventQueueReportingMetadataKeyDelegatedDeviceMetadata;
 
+/* GUESS: signatures unknown. */
+MEDIAPLAYBACKCORE_EXPORT void *MPCAssistantCreateError(void);
+MEDIAPLAYBACKCORE_EXPORT void *MPCAssistantCreateSendCommandError(void);
+MEDIAPLAYBACKCORE_EXPORT void *MPCAssistantErrorIsInformational(void);
+MEDIAPLAYBACKCORE_EXPORT void *MPCAssistantWatchIsConnectedToCompanion(void);
+MEDIAPLAYBACKCORE_EXPORT void *MPCAssistantWrapError(void);
+MEDIAPLAYBACKCORE_EXPORT void *MPCHashedDSIDFromDSID(void);
+MEDIAPLAYBACKCORE_EXPORT void *MPCMediaLibraryForUniqueID(void);
+MEDIAPLAYBACKCORE_EXPORT void *MPCPlaybackEngineEventGetMonotonicTime(void);
+MEDIAPLAYBACKCORE_EXPORT void *MPCPlaybackEngineEventMonotonicTimeConvertCMTimebase(void);
+MEDIAPLAYBACKCORE_EXPORT void *MPCPlaybackEngineEventMonotonicTimeConvertNSDate(void);
+MEDIAPLAYBACKCORE_EXPORT void *MPCPlaybackEngineEventMonotonicTimeGetAbsoluteTimeWithOffset(void);
+MEDIAPLAYBACKCORE_EXPORT void *MPCPlaybackEngineEventMonotonicTimeWithHostTime(void);
+MEDIAPLAYBACKCORE_EXPORT void *MPCPlaybackEngineEventPayloadFromPayloadJSON(void);
+MEDIAPLAYBACKCORE_EXPORT void *MPCPlaybackEngineEventPayloadJSONFromPayload(void);
+MEDIAPLAYBACKCORE_EXPORT void *MPCPlayerAudioFormatRenderingModeFrom(void);
+MEDIAPLAYBACKCORE_EXPORT void *MPCQueueControllerBehaviorMusicIdentifierComponentsFromContentItemID(void);
+MEDIAPLAYBACKCORE_EXPORT void *MPCRadioPlaybackErrorGetCategory(void);
+MEDIAPLAYBACKCORE_EXPORT void *MPCRemoteCommandDescriptionCopy(void);
+MEDIAPLAYBACKCORE_EXPORT void *MPCSceneLastFrame(void);
+MEDIAPLAYBACKCORE_EXPORT void *NSStringComponentsFromMPCPlayerAudioFormatTierPreference(void);
+MEDIAPLAYBACKCORE_EXPORT void *NSStringFromAVFoundationErrorDomainCode(void);
+MEDIAPLAYBACKCORE_EXPORT void *NSStringFromMPCAssistantXSchemeURLErrorCode(void);
+MEDIAPLAYBACKCORE_EXPORT void *NSStringFromMPCEnginePlayerErrorCode(void);
+MEDIAPLAYBACKCORE_EXPORT void *NSStringFromMPCErrorCode(void);
+MEDIAPLAYBACKCORE_EXPORT void *NSStringFromMPCExternalContentErrorCode(void);
+MEDIAPLAYBACKCORE_EXPORT void *NSStringFromMPCModelRadioQueueFeederErrorCode(void);
+MEDIAPLAYBACKCORE_EXPORT void *NSStringFromMPCMusicBehaviorErrorCode(void);
+MEDIAPLAYBACKCORE_EXPORT void *NSStringFromMPCMusicPlaybackContextSharePlayErrorCode(void);
+MEDIAPLAYBACKCORE_EXPORT void *NSStringFromMPCMusicSharePlayBehaviorErrorCode(void);
+MEDIAPLAYBACKCORE_EXPORT void *NSStringFromMPCPlaybackEngineInternalErrorCode(void);
+MEDIAPLAYBACKCORE_EXPORT void *NSStringFromMPCPlaybackSessionManagerErrorCode(void);
+MEDIAPLAYBACKCORE_EXPORT void *NSStringFromMPCPlayerAudioFormatJustification(void);
+MEDIAPLAYBACKCORE_EXPORT void *NSStringFromMPCPlayerAudioFormatRenderingMode(void);
+MEDIAPLAYBACKCORE_EXPORT void *NSStringFromMPCPlayerAudioFormatTier(void);
+MEDIAPLAYBACKCORE_EXPORT void *NSStringFromMPCPlayerAudioRouteType(void);
+MEDIAPLAYBACKCORE_EXPORT void *NSStringFromMPCPlayerEnqueueErrorCode(void);
+MEDIAPLAYBACKCORE_EXPORT void *NSStringFromMPCPlayerRequestErrorCode(void);
+MEDIAPLAYBACKCORE_EXPORT void *NSStringFromMPCPodcastsBehaviorErrorCode(void);
+MEDIAPLAYBACKCORE_EXPORT void *NSStringFromMPCSuntoryErrorCode(void);
+MEDIAPLAYBACKCORE_EXPORT void *_MPCCreateIdentifiersForOpaqueID(void);
+MEDIAPLAYBACKCORE_EXPORT void *_MPCDescribePS(void);
+MEDIAPLAYBACKCORE_EXPORT void *_MPCDescribeQC(void);
+
 MEDIAPLAYBACKCORE_EXPORT @interface AudioQualityPreferenceConfigurationObserver : NSObject @end
 MEDIAPLAYBACKCORE_EXPORT @interface MFAudioSessionConfiguration : NSObject @end
 MEDIAPLAYBACKCORE_EXPORT @interface MFDescription : NSObject @end
