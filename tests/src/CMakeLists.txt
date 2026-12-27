@@ -266,6 +266,9 @@ darling_guest_test(signal_interrupts_wait ARCHS x86_64 i386 arm64)
 # POSIX named semaphores
 darling_guest_test(posix_named_semaphore ARCHS x86_64 i386 arm64)
 
+# libsystem_kernel: both ends of a pseudo-terminal are terminals
+darling_guest_test(isatty_pty_master ARCHS x86_64 i386 arm64)
+
 # getsockopt(TCP_CONNECTION_INFO)
 darling_guest_test(tcp_connection_info ARCHS x86_64 i386 arm64)
 
