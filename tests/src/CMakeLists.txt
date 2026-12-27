@@ -2819,6 +2819,8 @@ foreach (arch IN ITEMS x86_64 i386)
 endforeach()
 darling_guest_test(pdfkit_page_image_options LIBRARIES PDFKit)
 darling_guest_test(pdfkit_text LIBRARIES PDFKit CoreGraphics)
+# Accounts: a request for accounts gets an answer
+darling_guest_test(accounts_store_completion ARCHS x86_64 i386 arm64 LIBRARIES Accounts)
 # Classes and constants that the tests look up with dlopen
 foreach (entry IN ITEMS Accounts:accounts-extra-constants AuthKit:authkit-symbols
 		DataDetectors:datadetectors-constants DataDetectorsCore:datadetectorscore-constants
@@ -2940,6 +2942,8 @@ darling_guest_test(fsgetpath_by_id LIBRARIES CoreFoundation)
 darling_guest_test(iohid_service_ancestry DISPLAY LIBRARIES Carbon IOKit CoreFoundation)
 if ("i386" IN_LIST DARLING_ARCHS)
 	darling_guest_test(drawsprocket_context DISPLAY ARCHS i386 LIBRARIES DrawSprocket Carbon)
+	# as the programs that have DrawSprocket were: linked against an SDK before 10.6, so the screen takes other depths than 32 bits
+	target_link_options(drawsprocket_context_i386 PRIVATE -Wl,-sdk_version,10.5)
 endif()
 darling_guest_test(mach_msg_ool_rpc_signal ARCHS x86_64 i386 arm64)
 darling_guest_test(mach_msg_receive_signal ARCHS x86_64 i386 arm64)
