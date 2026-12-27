@@ -1,0 +1,3 @@
+# guest architecture	minimum macOS version	link stub of the private libSystem (in libsystem/)
+arm64	11.0	libSystem.tbd
+x86_64	10.12	libSystem_x86_64.tbd

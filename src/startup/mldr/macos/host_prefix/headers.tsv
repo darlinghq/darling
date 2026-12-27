@@ -1,0 +1,9 @@
+# pkg	library file stem (lib<stem>.dylib)	install name	compatibility version	umbrella headers (stdio.h first, as libjpeg requires)	include dirs under include/
+png	png	/usr/lib/native/libpng.dylib	16.47.0	stdio.h png.h	.
+freetype	freetype	/usr/lib/native/libFreeType.dylib	26.0.0	ft2build.h freetype/*.h !freetype/ftmac.h !freetype/ftchapters.h !freetype/ftincrem.h !freetype/ftlogging.h !freetype/otsvg.h !freetype/fterrdef.h !freetype/ftmoderr.h	freetype2
+fontconfig	fontconfig	/usr/lib/native/libfontconfig.dylib	1.0.0	fontconfig/fontconfig.h fontconfig/fcfreetype.h	. freetype2
+jpeg	jpeg	/usr/lib/native/libjpeg.dylib	62.0.0	stdio.h jpeglib.h jerror.h	.
+tiff	tiff	/usr/lib/native/libtiff.dylib	6.0.0	stdio.h tiffio.h	.
+gif	gif	/usr/lib/native/libgif.dylib	7.0.0	gif_lib.h	.
+dbus	dbus-1	/usr/lib/native/libdbus.dylib	3.0.0	dbus/dbus.h	dbus-1.0 ../lib/dbus-1.0/include
+zlib	z	/usr/lib/libz.1.dylib	1.0.0	zlib.h	.
