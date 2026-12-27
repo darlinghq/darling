@@ -19,6 +19,9 @@ extension EnvironmentValues {
     }
 
     public var widgetContentMargins: EdgeInsets { EdgeInsets() }
+
+    // The default on macOS 26. Only a widget host gives a view another family.
+    public var widgetFamily: WidgetFamily { .systemMedium }
 }
 
 extension View {

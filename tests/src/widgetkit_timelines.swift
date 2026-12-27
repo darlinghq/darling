@@ -50,6 +50,7 @@ struct Main {
         environment.widgetRenderingMode = .vibrant
         check(environment.widgetRenderingMode == .vibrant, "the rendering mode is not kept")
         check(environment.widgetContentMargins == EdgeInsets(), "the content margins")
+        check(environment.widgetFamily == .systemMedium, "the widget family is \(environment.widgetFamily)")
 
 #if OWN_WIDGETKIT
         check(environment[EnvironmentValues.ShowsWidgetBackgroundKey.self], "the default of the background key")
