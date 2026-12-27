@@ -9,6 +9,10 @@ extension EnvironmentValues {
         static var defaultValue: WidgetRenderingMode { .fullColor }
     }
 
+    public struct ShowsWidgetBackgroundKey: EnvironmentKey {
+        public static var defaultValue: Bool { true }
+    }
+
     public var widgetRenderingMode: WidgetRenderingMode {
         get { self[WidgetRenderingModeKey.self] }
         set { self[WidgetRenderingModeKey.self] = newValue }

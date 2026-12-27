@@ -51,6 +51,10 @@ struct Main {
         check(environment.widgetRenderingMode == .vibrant, "the rendering mode is not kept")
         check(environment.widgetContentMargins == EdgeInsets(), "the content margins")
 
+#if OWN_WIDGETKIT
+        check(environment[EnvironmentValues.ShowsWidgetBackgroundKey.self], "the default of the background key")
+#endif
+
         // The modifiers give a view for any argument.
         _ = Text("a").widgetAccentable(true).widgetURL(URL(string: "example:a")).widgetURL(nil)
         _ = Image(systemName: "star").widgetAccentedRenderingMode(.fullColor)
