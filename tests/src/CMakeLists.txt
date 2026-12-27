@@ -219,6 +219,34 @@ foreach (entry IN ITEMS
 		"appkit_window_stacking|cocotron/tests/appkit-window-stacking.m|AppKit|X11"
 		"appkit_alert_level_inactive|cocotron/tests/appkit-alert-level-inactive.m|AppKit|DISPLAY"
 		"coregraphics_event_access|cocotron/tests/coregraphics-event-access.c|ApplicationServices|DISPLAY"
+		"coredata_uuid_attribute|cocotron/tests/coredata-uuid-attribute.m|CoreData|ARC"
+		"coredata_fetch_sort|cocotron/tests/coredata-fetch-sort.m|CoreData|ARC"
+		"appkit_viewcontroller_presentation|cocotron/tests/appkit-viewcontroller-presentation.m|AppKit|DISPLAY"
+		"appkit_stub_classes|cocotron/tests/appkit-stub-classes.m|AppKit|DISPLAY"
+		"appkit_textview_commands_ask|cocotron/tests/appkit-textview-commands-ask.m|AppKit|DISPLAY"
+		"appkit_textview_delete_undo|cocotron/tests/appkit-textview-delete-undo.m|AppKit|DISPLAY"
+		"appkit_textview_should_change_undo|cocotron/tests/appkit-textview-should-change-undo.m|AppKit|DISPLAY"
+		"appkit_textview_drop_complete|cocotron/tests/appkit-textview-drop-complete.m|AppKit|DISPLAY,X86_64"
+		"appkit_textview_marked_undo|cocotron/tests/appkit-textview-marked-undo.m|AppKit|DISPLAY"
+		"appkit_textview_character_steps|cocotron/tests/appkit-textview-character-steps.m|AppKit|DISPLAY"
+		"appkit_table_modifier_clicks|cocotron/tests/appkit-table-modifier-clicks.m|AppKit|DISPLAY"
+		"appkit_tab_view_controller|cocotron/tests/appkit-tab-view-controller.m|AppKit|DISPLAY"
+		"appkit_tab_view_controller_window|cocotron/tests/appkit-tab-view-controller-window.m|AppKit|DISPLAY"
+		"appkit_tab_view_controller_toolbar|cocotron/tests/appkit-tab-view-controller-toolbar.m|AppKit|DISPLAY"
+		"appkit_tabviewcontroller|cocotron/tests/appkit-tabviewcontroller.m|AppKit|DISPLAY"
+		"appkit_control_writing_direction|cocotron/tests/appkit-control-writing-direction.m|AppKit|DISPLAY"
+		"appkit_view_extended_range_gl_surface|cocotron/tests/appkit-view-extended-range-gl-surface.m|AppKit,CoreGraphics|DISPLAY"
+		"quartzcore_animation_transforms|cocotron/tests/quartzcore-animation-transforms.m|AppKit,QuartzCore|DISPLAY,X86_64"
+		"quartzcore_keyframe_animation_render|cocotron/tests/quartzcore-keyframe-animation-render.m|AppKit,QuartzCore,OpenGL|DISPLAY"
+		"quartzcore_shape_layer_stroke_range|cocotron/tests/quartzcore-shape-layer-stroke-range.m|AppKit,QuartzCore|DISPLAY"
+		"appkit_button_redraws_background|cocotron/tests/appkit-button-redraws-background.m|AppKit|DISPLAY,ARC"
+		"appkit_menu_wheel_scroll|cocotron/tests/appkit-menu-wheel-scroll.m|AppKit,ApplicationServices|DISPLAY,ARC"
+		"coregraphics_text_clip_mask|cocotron/tests/coregraphics-text-clip-mask.m|ApplicationServices|ARC"
+		"coregraphics_pdf_text_scan|cocotron/tests/coregraphics-pdf-text-scan.m|CoreGraphics|"
+		"cfstring_find_joiner|corefoundation/tests/cfstring-find-joiner.c|CoreFoundation|"
+		"cfstring_find_canonical|corefoundation/tests/cfstring-find-canonical.c|CoreFoundation|"
+		"foundation_date_interval_formatter|foundation/tests/date-interval-formatter.m|Foundation|"
+		"libmalloc_huge_free|libmalloc/tests/darling_huge_free.c||"
 		"appkit_box_title_geometry|cocotron/tests/appkit-box-title-geometry.m|AppKit|DISPLAY"
 		"appkit_draw_first_line|cocotron/tests/appkit-draw-first-line.m|AppKit|DISPLAY"
 		"appkit_fix_paragraph_style|cocotron/tests/appkit-fix-paragraph-style.m|AppKit|"
@@ -228,12 +256,7 @@ foreach (entry IN ITEMS
 		"appkit_rtf_strikethrough|cocotron/tests/appkit-rtf-strikethrough.m|AppKit|"
 		"appkit_rtf_superscript|cocotron/tests/appkit-rtf-superscript.m|AppKit|"
 		"appkit_services_menu_updater|cocotron/tests/appkit-services-menu-updater.m|AppKit|"
-		"appkit_table_modifier_clicks|cocotron/tests/appkit-table-modifier-clicks.m|AppKit|DISPLAY"
-		"appkit_textview_commands_ask|cocotron/tests/appkit-textview-commands-ask.m|AppKit|DISPLAY"
-		"appkit_textview_delete_undo|cocotron/tests/appkit-textview-delete-undo.m|AppKit|DISPLAY"
 		"appkit_textview_paragraph_style_edit|cocotron/tests/appkit-textview-paragraph-style-edit.m|AppKit|DISPLAY"
-		"appkit_textview_should_change_undo|cocotron/tests/appkit-textview-should-change-undo.m|AppKit|DISPLAY"
-		"appkit_view_extended_range_gl_surface|cocotron/tests/appkit-view-extended-range-gl-surface.m|AppKit,CoreGraphics|DISPLAY"
 		"coredata_context_gone|cocotron/tests/coredata-context-gone.m|CoreData|ARC"
 		"coredata_object_id_gone|cocotron/tests/coredata-object-id-gone.m|CoreData|ARC"
 		"coredata_remove_foreign_store|cocotron/tests/coredata-remove-foreign-store.m|CoreData|ARC"
@@ -254,7 +277,6 @@ foreach (entry IN ITEMS
 		"appkit_push_button_bezel_height|cocotron/tests/appkit-push-button-bezel-height.m|AppKit|DISPLAY,ARC"
 		"coretext_line_bidi|cocotron/tests/coretext-line-bidi.m|CoreText|"
 		"nsstring_ascii_search|foundation/tests/nsstring-ascii-search.m|CoreFoundation|"
-		"cfstring_find_canonical|corefoundation/tests/cfstring-find-canonical.c|CoreFoundation|"
 		"appkit_accessibility_entry_point_names|cocotron/tests/appkit-accessibility-entry-point-names.m|AppKit|DISPLAY"
 		"appkit_accessibility_window_attributes|cocotron/tests/appkit-accessibility-window-attributes.m|AppKit|X11"
 		"appkit_arraycontroller_predicate_keypaths|cocotron/tests/appkit-arraycontroller-predicate-keypaths.m|AppKit|"
@@ -307,8 +329,6 @@ foreach (entry IN ITEMS
 		"appkit_splitviewitem_accessories|cocotron/tests/appkit-splitviewitem-accessories.m|AppKit|DISPLAY,ARC"
 		"appkit_string_draw_in_rect|cocotron/tests/appkit-string-draw-in-rect.m|Cocoa,CoreGraphics|"
 		"appkit_string_drawing_baselines|cocotron/tests/appkit-string-drawing-baselines.m|AppKit,CoreGraphics|"
-		"appkit_tab_view_controller_window|cocotron/tests/appkit-tab-view-controller-window.m|AppKit|DISPLAY"
-		"appkit_tab_view_controller|cocotron/tests/appkit-tab-view-controller.m|AppKit|DISPLAY"
 		"appkit_tabview_archived_selected_view|cocotron/tests/appkit-tabview-archived-selected-view.m|AppKit|DISPLAY"
 		"appkit_textkit2_container_layout_manager|cocotron/tests/appkit-textkit2-container-layout-manager.m|AppKit|DISPLAY"
 		"appkit_textview_programmatic_undo|cocotron/tests/appkit-textview-programmatic-undo.m|AppKit|DISPLAY"
@@ -316,7 +336,6 @@ foreach (entry IN ITEMS
 		"appkit_toolbar_sidebar_separator|cocotron/tests/appkit-toolbar-sidebar-separator.m|AppKit|DISPLAY,ARC,X86_64"
 		"appkit_view_controller_preferred_size|cocotron/tests/appkit-view-controller-preferred-size.m|AppKit|DISPLAY"
 		"appkit_view_shadow|cocotron/tests/appkit-view-shadow.m|AppKit,CoreGraphics,QuartzCore|DISPLAY"
-		"appkit_viewcontroller_presentation|cocotron/tests/appkit-viewcontroller-presentation.m|AppKit|DISPLAY"
 		"appkit_viewcontroller_transition|cocotron/tests/appkit-viewcontroller-transition.m|AppKit|DISPLAY"
 		"appkit_wayland_after_dispatch_raise|cocotron/tests/appkit-wayland-after-dispatch-raise.m|AppKit|DISPLAY"
 		"appkit_window_aspect_ratio_and_increments|cocotron/tests/appkit-window-aspect-ratio-and-increments.m|Cocoa|DISPLAY"
@@ -330,10 +349,8 @@ foreach (entry IN ITEMS
 		"cg_screen_capture_window|cocotron/tests/cg-screen-capture-window.m|Cocoa,CoreGraphics,IOSurface|X11"
 		"cgbitmapcontext_16bit|cocotron/tests/cgbitmapcontext-16bit.m|CoreGraphics|"
 		"coredata_accessor_race|cocotron/tests/coredata-accessor-race.m|CoreData|"
-		"coredata_fetch_sort|cocotron/tests/coredata-fetch-sort.m|CoreData|ARC"
-		"coredata_uuid_attribute|cocotron/tests/coredata-uuid-attribute.m|CoreData|ARC"
 		"coregraphics_glyph_origin_row|cocotron/tests/coregraphics-glyph-origin-row.c|CoreGraphics,CoreText|"
-		"coregraphics_pdf_broken_file|cocotron/tests/coregraphics-pdf-broken-file.m|CoreGraphics|X86_64"
+		"coregraphics_pdf_broken_file|cocotron/tests/coregraphics-pdf-broken-file.m|CoreGraphics|"
 		"coregraphics_pdf_context_tags|cocotron/tests/coregraphics-pdf-context-tags.m|CoreGraphics|"
 		"coregraphics_pdf_context_text|cocotron/tests/coregraphics-pdf-context-text.m|CoreGraphics|"
 		"coregraphics_pdf_decryption|cocotron/tests/coregraphics-pdf-decryption.m|CoreGraphics|"
@@ -396,6 +413,7 @@ foreach (entry IN ITEMS
 		"foundation_tilde_user_paths|foundation/tests/tilde-user-paths.m||"
 		"foundation_userdefaults_volatile_domains_cfpreferences|foundation/tests/userdefaults-volatile-domains-cfpreferences.m||"
 		"foundation_userdefaults_volatile_domains|foundation/tests/userdefaults-volatile-domains.m||"
+		"appkit_tabview_item_controllers|cocotron/tests/appkit-tabview-item-controllers.m|AppKit|DISPLAY"
 		"xpc_string_wire|libxpc/test/string-wire.c||")
 	string(REPLACE "|" ";" entry "${entry};")
 	list(GET entry 0 name)
@@ -2128,6 +2146,19 @@ if (TARGET EmailAddressing AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# CalendarDraw minimal stub (LP64-only)
+if (TARGET CalendarDraw AND DARLING_ARCHS_64BIT)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target calendardraw_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/calendardraw.m)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/CalendarDraw/include")
+		target_compile_options(${target} PRIVATE -fno-objc-arc)
+		target_link_libraries(${target} system objc Foundation CalendarDraw)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
 # UserSafety minimal stub (LP64-only)
 if (TARGET UserSafety AND DARLING_ARCHS_64BIT)
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
@@ -2916,6 +2947,8 @@ darling_guest_test(fsgetpath_by_id LIBRARIES CoreFoundation)
 darling_guest_test(iohid_service_ancestry DISPLAY LIBRARIES Carbon IOKit CoreFoundation)
 if ("i386" IN_LIST DARLING_ARCHS)
 	darling_guest_test(drawsprocket_context DISPLAY ARCHS i386 LIBRARIES DrawSprocket Carbon)
+	# as the programs that have DrawSprocket were: linked against an SDK before 10.6, so the screen takes other depths than 32 bits
+	target_link_options(drawsprocket_context_i386 PRIVATE -Wl,-sdk_version,10.5)
 endif()
 darling_guest_test(mach_msg_ool_rpc_signal ARCHS x86_64 i386 arm64)
 darling_guest_test(mach_msg_receive_signal ARCHS x86_64 i386 arm64)
@@ -3079,3 +3112,46 @@ if (TARGET harfbuzz_darling)
 		set_tests_properties(harfbuzz_shape_ppc PROPERTIES TIMEOUT 600)
 	endif()
 endif()
+
+# AppAnalytics: when events are sent and what is in them
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftAppAnalytics)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(appanalytics_events_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/appanalytics_events.swift"
+		MODULES AppAnalytics Foundation Dispatch Darwin
+		FLAGS -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	foreach (arch IN ITEMS x86_64 arm64)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target appanalytics_events_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${appanalytics_events_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${CMAKE_BINARY_DIR}/src/private-frameworks/AppAnalytics\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${target} swiftAppAnalytics)
+		target_link_libraries(${target} swiftAppAnalytics Foundation objc
+			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" swiftFoundation)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
+# UIFoundation: a layout manager is given the range of a text storage edit
+darling_guest_test(uifoundation_text_storage_edited_range DISPLAY ARCHS x86_64 i386 arm64 LIBRARIES AppKit)
+# libAccessibility: the settings that applications read and change
+darling_guest_test(libaccessibility_settings ARCHS x86_64 i386 arm64 LIBRARIES CoreFoundation)
+
+# CGPDFStringCopyDate and unlocking, from the cocotron submodule; DARLING selects the rows that only Darling has
+foreach (arch IN ITEMS x86_64 i386)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+		continue()
+	endif()
+	set(target coregraphics_pdf_date_and_password_${arch})
+	add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/coregraphics-pdf-date-and-password.c")
+	target_compile_definitions(${target} PRIVATE DARLING=1)
+	target_link_libraries(${target} system objc CoreFoundation CoreGraphics)
+	add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+endforeach()
