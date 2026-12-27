@@ -28,7 +28,6 @@ EMAILFOUNDATION_EXPORT NSString * const kEFSQLQueryGeneratorAdditionalMapperSpec
 EMAILFOUNDATION_STUB_FN(EFARC4NormallyDistributedRandomDouble)
 EMAILFOUNDATION_STUB_FN(EFARC4NormallyDistributedRandomDoubleInRange)
 EMAILFOUNDATION_STUB_FN(EFARC4NormallyDistributedRandomDoubleWithMinimum)
-EMAILFOUNDATION_STUB_FN(EFArraysAreEqual)
 EMAILFOUNDATION_STUB_FN(EFAtomicObjectLoad)
 EMAILFOUNDATION_STUB_FN(EFAtomicObjectRelease)
 EMAILFOUNDATION_STUB_FN(EFAtomicObjectReleaseIfIdentical)
@@ -64,9 +63,7 @@ EMAILFOUNDATION_STUB_FN(EFMarkFileAsPurgeableFD)
 EMAILFOUNDATION_STUB_FN(EFMurmurHash3Data)
 EMAILFOUNDATION_STUB_FN(EFMurmurHash3Mix)
 EMAILFOUNDATION_STUB_FN(EFMurmurHash3String)
-EMAILFOUNDATION_STUB_FN(EFNonContainerizedHomeDirectory)
 EMAILFOUNDATION_STUB_FN(EFNumbersAreEqual)
-EMAILFOUNDATION_STUB_FN(EFObjectsAreEqual)
 EMAILFOUNDATION_STUB_FN(EFPostUTF8FormData)
 EMAILFOUNDATION_STUB_FN(EFProductName)
 EMAILFOUNDATION_STUB_FN(EFProtectedDataAvailable)
@@ -83,7 +80,6 @@ EMAILFOUNDATION_STUB_FN(EFStringWithInt)
 EMAILFOUNDATION_STUB_FN(EFStringWithInt64)
 EMAILFOUNDATION_STUB_FN(EFStringWithUInt64)
 EMAILFOUNDATION_STUB_FN(EFStringWithUnsignedInteger)
-EMAILFOUNDATION_STUB_FN(EFStringsAreEqual)
 EMAILFOUNDATION_STUB_FN(EFSystemBuildVersion)
 EMAILFOUNDATION_STUB_FN(EFSystemVersion)
 EMAILFOUNDATION_STUB_FN(EFUnregisterContentProtectionObserver)
@@ -91,8 +87,6 @@ EMAILFOUNDATION_STUB_FN(EFVerboseVersion)
 EMAILFOUNDATION_STUB_FN(EFVerifyFileProtectionType)
 EMAILFOUNDATION_STUB_FN(_DiagnosticStateDictionary)
 EMAILFOUNDATION_STUB_FN(_EFARC4NormallyDistributedRandomDouble)
-EMAILFOUNDATION_STUB_FN(_EFLocalizedString)
-EMAILFOUNDATION_STUB_FN(_EFLocalizedStringFromTable)
 EMAILFOUNDATION_STUB_FN(_EFRepairString)
 EMAILFOUNDATION_STUB_FN(_ef_log_EFNetworkStatus)
 EMAILFOUNDATION_STUB_FN(_ef_log_EFObservable)
@@ -107,6 +101,14 @@ EMAILFOUNDATION_STUB_FN(operatorDescriptionForPredicate)
 EMAILFOUNDATION_STUB_FN(test_setUse32BitMurmurHash3)
 EMAILFOUNDATION_STUB_FN(test_unsetUse32BitMurmurHash3)
 #undef EMAILFOUNDATION_STUB_FN
+
+// GUESS: PROVENANCE.md says why.
+BOOL EFArraysAreEqual(NSArray *a, NSArray *b) { return EFObjectsAreEqual(a, b); }
+BOOL EFObjectsAreEqual(id a, id b) { return a == b || [a isEqual:b]; }
+BOOL EFStringsAreEqual(NSString *a, NSString *b) { return EFObjectsAreEqual(a, b); }
+NSURL *EFNonContainerizedHomeDirectory(void) { return [NSURL fileURLWithPath:NSHomeDirectory() isDirectory:YES]; }
+NSString *_EFLocalizedString(NSString *key) { return key; }
+NSString *_EFLocalizedStringFromTable(NSString *key) { return key; }
 
 /* Rung 4: blocks, by a guest probe. GUESS: their signatures and results (see PROVENANCE.md). */
 EMAILFOUNDATION_EXPORT id (^const EFIsNotNull)(void) = ^id { return nil; };

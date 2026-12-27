@@ -147,7 +147,7 @@ static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
 
 static const char *const kFunctions[] = {
 	"EFARC4NormallyDistributedRandomDouble", "EFARC4NormallyDistributedRandomDoubleInRange", "EFARC4NormallyDistributedRandomDoubleWithMinimum",
-	"EFArraysAreEqual", "EFAtomicObjectLoad", "EFAtomicObjectRelease", "EFAtomicObjectReleaseIfIdentical", "EFAtomicObjectSetIfIdentical",
+	"EFAtomicObjectLoad", "EFAtomicObjectRelease", "EFAtomicObjectReleaseIfIdentical", "EFAtomicObjectSetIfIdentical",
 	"EFAtomicObjectSetIfNil", "EFAtomicSetOnceObjectLoad", "EFAtomicSetOnceObjectRelease", "EFAttributedStringsAreEqual",
 	"EFBundleIdentifierForXPCConnection", "EFComparatorFromSortDescriptors", "EFContentProtectionDumpDiagnosticState",
 	"EFContentProtectionGetDeviceLockState", "EFContentProtectionGetObservedState", "EFContentProtectionSimulateState",
@@ -155,12 +155,12 @@ static const char *const kFunctions[] = {
 	"EFDecodeCacheableInstance", "EFDeviceUnlockedSinceBoot", "EFDictionarysAreEqual", "EFEncodeCacheableInstance", "EFFetchSignpostLog",
 	"EFFrameworkVersion", "EFGetFileIsPurgeableFD", "EFInt64RangeMax", "EFIsCustomerBuild", "EFIsRunningUnitTests", "EFIsSeedBuild",
 	"EFLogRegisterStateCaptureBlock", "EFMarkFileAsPurgeable", "EFMarkFileAsPurgeableFD", "EFMurmurHash3Data", "EFMurmurHash3Mix", "EFMurmurHash3String",
-	"EFNonContainerizedHomeDirectory", "EFNumbersAreEqual", "EFObjectsAreEqual", "EFPostUTF8FormData", "EFProductName", "EFProtectedDataAvailable",
+	"EFNumbersAreEqual", "EFPostUTF8FormData", "EFProductName", "EFProtectedDataAvailable",
 	"EFProtectedDataAvailableInState", "EFRegisterContentProtectionObserver", "EFRoundUnsignedInteger", "EFSQLStringForCollation",
 	"EFSQLStringForConflictResolution", "EFSQLStringForOrderDirection", "EFSQLVerboseDebugLoggingEnabled", "EFSaveTailspin", "EFSetsAreEqual",
-	"EFStringWithInt", "EFStringWithInt64", "EFStringWithUInt64", "EFStringWithUnsignedInteger", "EFStringsAreEqual", "EFSystemBuildVersion",
+	"EFStringWithInt", "EFStringWithInt64", "EFStringWithUInt64", "EFStringWithUnsignedInteger", "EFSystemBuildVersion",
 	"EFSystemVersion", "EFUnregisterContentProtectionObserver", "EFVerboseVersion", "EFVerifyFileProtectionType", "_DiagnosticStateDictionary",
-	"_EFARC4NormallyDistributedRandomDouble", "_EFLocalizedString", "_EFLocalizedStringFromTable", "_EFRepairString", "_ef_log_EFNetworkStatus",
+	"_EFARC4NormallyDistributedRandomDouble", "_EFRepairString", "_ef_log_EFNetworkStatus",
 	"_ef_log_EFObservable", "_ef_log_EFProtectedFile", "_ef_log_EFSQLQueryGenerator", "_ef_xpc_activity_register", "describableObjectForExpression",
 	"ef_xpc_activity_register", "ef_xpc_activity_register_withcriteria", "ef_xpc_activity_run_if_necessary", "operatorDescriptionForPredicate",
 	"test_setUse32BitMurmurHash3", "test_unsetUse32BitMurmurHash3",
@@ -495,6 +495,14 @@ int main(void)
 		NSMutableArray *array = [NSMutableArray arrayWithObject:@"a"];
 		if ([array ef_addObjectIfAbsent:[NSMutableString stringWithString:@"a"]] || ![array ef_addObjectIfAbsent:@"b"]
 			|| ![array isEqual:(@[@"a", @"b"])]) { fprintf(stderr, "FAIL ef_addObjectIfAbsent:\n"); ++f; }
+		NSString *a = @"a", *a2 = [NSMutableString stringWithString:@"a"];
+		if (!EFStringsAreEqual(a, a2) || EFStringsAreEqual(a, @"b") || EFStringsAreEqual(a, nil) || EFStringsAreEqual(nil, a) || !EFStringsAreEqual(nil, nil)
+			|| !EFObjectsAreEqual(@1, @1) || EFObjectsAreEqual(@1, a) || !EFArraysAreEqual(@[a], @[a2]) || EFArraysAreEqual(@[a], @[])) {
+			fprintf(stderr, "FAIL equality\n"); ++f;
+		}
+		NSURL *home = EFNonContainerizedHomeDirectory();
+		if (![home isKindOfClass:NSURL.class] || !home.isFileURL || ![home.path isEqual:NSHomeDirectory()]) { fprintf(stderr, "FAIL home directory\n"); ++f; }
+		if (_EFLocalizedString(a) != a || _EFLocalizedStringFromTable(a) != a) { fprintf(stderr, "FAIL localized string\n"); ++f; }
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {
 			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;
