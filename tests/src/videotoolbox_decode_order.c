@@ -501,6 +501,26 @@ static void runInCallback(const char *what, void (*call)(void), OSStatus wanted,
 	}
 }
 
+// hevcOpen with a supplemental enhancement information unit before each frame that decoders have to pass over.
+// macOS 26.7.3 decodes these like the stream without them.
+static Stream withSEI(const uint8_t *unit, size_t length)
+{
+	static uint8_t data[4096];
+	Stream result = hevcOpen;
+	const uint8_t *in = hevcOpen.data;
+	size_t out = 0;
+	for (int i = 0; i < FRAMES; i++) {
+		data[out++] = 0; data[out++] = 0; data[out++] = 0; data[out++] = length;
+		memcpy(data + out, unit, length);
+		memcpy(data + out + length, in, hevcOpen.size[i]);
+		out += length + hevcOpen.size[i];
+		in += hevcOpen.size[i];
+		result.size[i] += 4 + length;
+	}
+	result.data = data;
+	return result;
+}
+
 int main(void)
 {
 	alarm(60);
@@ -533,6 +553,12 @@ int main(void)
 	run("starting at the CRA", &hevcOpen, 0, 0, 4, FRAMES, -1, kWait, "6 4:-17694 5:-17694 9 7 8 11 10 ");
 	run("without the second frame", &hevcOpen, 0, 0, 0, FRAMES, 1, kWait,
 		"0 1:-12909 2:-12909 6 4:-17694 5:-17694 9 7 8 11 10 ");
+	static const uint8_t shortSEI[] = {0x4e, 0x01, 0x05, 0x20, 0x11, 0x22, 0x33};
+	static const uint8_t unknownSEI[] = {0x4e, 0x01, 0xc8, 0x04, 0x11, 0x22, 0x33, 0x44, 0x80};
+	Stream sei = withSEI(shortSEI, sizeof shortSEI);
+	run("with a truncated SEI unit", &sei, 0, 0, 0, FRAMES, -1, kWait, decodeOrder[2]);
+	sei = withSEI(unknownSEI, sizeof unknownSEI);
+	run("with an unknown SEI unit", &sei, 0, 0, 0, FRAMES, -1, kWait, decodeOrder[2]);
 	run("without a frame that no other refers to", &hevcOpen, 0, 0, 0, FRAMES, 2, kWait, "0 3 2 6 4 5 9 7 8 11 10 ");
 	run("without a frame that no other refers to", &h264, 0, 0, 0, FRAMES, 3, kWait, "0 4 2 3 5 6 10 8 7 9 11 ");
 

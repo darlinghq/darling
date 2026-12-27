@@ -18,6 +18,7 @@
 */
 
 #include <VideoToolbox/VideoToolbox.h>
+#include "VTHEVCReferences.h"
 #include "VTCompressionInternal.h"
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreFoundation/CFRuntime.h>
@@ -184,6 +185,7 @@ struct OpaqueVTDecompressionSession {
 	AVFrame *decoded; // the picture of the packet the decoder has now; see hold_decoded_picture
 	int buffersRequested; // by the decoder, for that packet
 	ReferenceState references;
+	VTHEVCReferences *hevcReferences; // NULL for other codecs
 	CMTime startPTS; // of the frame that kReferencesFromHere is about
 };
 
@@ -310,6 +312,7 @@ static void VTDecompressionSessionFinalize(CFTypeRef cf)
 
 	pthread_mutex_lock(&session->lock);
 	av_frame_free(&session->decoded);
+	VTHEVCReferencesDestroy(session->hevcReferences);
 	if (session->avctx) {
 		avcodec_free_context(&session->avctx);
 		session->avctx = NULL;
@@ -869,6 +872,7 @@ static OSStatus reopen_decoder_locked(struct OpaqueVTDecompressionSession *sessi
 		session->mayDelay = mayDelay;
 		session->started = false;
 		session->references = kReferencesNone;
+		VTHEVCReferencesReset(session->hevcReferences);
 	}
 	return result;
 }
@@ -1323,10 +1327,6 @@ static OSStatus open_decoder(const AVCodec *codec, enum AVCodecID codecId, CMVid
 	if (!mayDelay)
 		avctx->flags |= AV_CODEC_FLAG_LOW_DELAY; // MPEG video in the order of decoding, no frame delay in dav1d
 	avctx->apply_cropping = 0; // deliver_picture does it
-	// An HEVC decoder that finds a reference missing makes one up and goes on; ask for the error instead. FFmpeg 9.1
-	// does not ask for a buffer for every picture it makes up, so the buffers alone do not tell.
-	if (codecId == AV_CODEC_ID_HEVC)
-		avctx->err_recognition |= AV_EF_EXPLODE;
 	if ((codecId == AV_CODEC_ID_H264 || codecId == AV_CODEC_ID_HEVC) && !(mayDelay && threadCount > 1))
 		avctx->get_buffer2 = hold_decoded_picture;
 
@@ -1700,6 +1700,7 @@ static OSStatus VTDecompressionSessionDrainFrames_locked(struct OpaqueVTDecompre
 	session->framesInDecoder = 0;
 	session->started = false;
 	session->references = kReferencesNone;
+	VTHEVCReferencesReset(session->hevcReferences);
 	// Whatever is left was sent to the decoder and never came out (a frame it could not decode, or dropped).
 	while (session->pendingFramesHead) {
 		PendingFrame *left = session->pendingFramesHead;
@@ -1977,6 +1978,18 @@ static void execute_decode_item(DecodeWorkItem *item)
 	av_frame_unref(session->decoded);
 	VTDecodeInfoFlags referenceFlags = 0;
 	OSStatus referenceStatus = check_references(session, kind, pts, &referenceFlags);
+	bool usesLostPicture = false;
+	if (session->codecId == AV_CODEC_ID_HEVC) {
+		if (!session->hevcReferences) {
+			session->hevcReferences = VTHEVCReferencesCreate();
+			VTHEVCReferencesReadConfiguration(session->hevcReferences, session->avctx->extradata,
+				session->avctx->extradata_size);
+		}
+		int lengthSize = 0;
+		if (session->extradataIsAvcC && session->avctx->extradata_size > 21)
+			lengthSize = (session->avctx->extradata[21] & 3) + 1;
+		usesLostPicture = VTHEVCReferencesDecode(session->hevcReferences, packetData, packetLen, lengthSize);
+	}
 
 	int sendRet = avcodec_send_packet(session->avctx, pkt);
 	av_packet_free(&pkt);
@@ -1998,7 +2011,10 @@ static void execute_decode_item(DecodeWorkItem *item)
 	}
 	receive_frames_locked(session);
 	if (deliverNow) {
-		if (session->codecId == AV_CODEC_ID_HEVC && session->buffersRequested > 1 && referenceStatus == noErr) {
+		// The decoder makes up a reference picture that is missing and goes on. It asks for a buffer for it, but
+		// FFmpeg 9.1 does not for each, so the reference picture set is followed here as well.
+		if (session->codecId == AV_CODEC_ID_HEVC && (session->buffersRequested > 1 || usesLostPicture) &&
+				referenceStatus == noErr) {
 			if (kind == kFrameRestarts || kind == kFrameBrokenLink) {
 				// This frame needs none: it lists what its leading frames refer to.
 				session->references = kReferencesFromHere;
