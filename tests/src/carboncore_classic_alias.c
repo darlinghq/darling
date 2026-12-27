@@ -112,6 +112,7 @@ int main(void)
 		{ "slashes", "In/Out", "In:Out", "tar/get.3df", "tar:get.3df", "tar/get.3df" },
 		{ "Mac OS Roman", "Caf\x8e", "Caf\xc3\xa9", "r\x8esum\x8e.3df", "r\xc3\xa9sum\xc3\xa9.3df", "r\x8esum\x8e.3df" },
 		{ "UTF-8 path", "Th\xc3\xa9", "Th\xc3\xa9", "\xc3\xa9t\xc3\xa9.3df", "\xc3\xa9t\xc3\xa9.3df", "\x8et\x8e.3df" },
+		{ "copyright sign", "Disk\xa9", "Disk\xc2\xa9", "\xa9.3df", "\xc2\xa9.3df", "\xa9.3df" },
 		{ "UTF-8", "Na\xc3\xafve", "Na\xc3\xafve", "Caf\xc3\xa9.3df", "Caf\xc3\xa9.3df", "Caf\xc3\xa9.3df" },
 	};
 	HFSUniStr255 volumeName;

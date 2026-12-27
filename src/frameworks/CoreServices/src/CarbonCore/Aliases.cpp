@@ -199,11 +199,7 @@ static uint16_t aliasBE16(const uint8_t* bytes)
 // text that happens to be valid UTF-8 (rare, e.g. a curly apostrophe before an accented letter) is read as UTF-8.
 static std::string utf8OfAliasText(const uint8_t* bytes, size_t length)
 {
-	CFStringRef utf8 = CFStringCreateWithBytes(NULL, bytes, length, kCFStringEncodingUTF8, false);
-	if (!utf8)
-		return hfsNameToUTF8(bytes, length);
-	CFRelease(utf8);
-	return std::string((const char*)bytes, length);
+	return isUTF8(bytes, length) ? std::string((const char*)bytes, length) : hfsNameToUTF8(bytes, length);
 }
 
 // QUIRK: ResolveAlias accepts the opaque version-2 Alias Manager records made by

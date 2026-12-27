@@ -120,6 +120,9 @@ std::string hfsNameOfBSDName(std::string name);
 // when it has a character that Mac OS Roman lacks (or is not UTF-8), so that it can still be told apart and opened (hfsNameToUTF8 takes such bytes back as they are).
 std::string hfsNameToUTF8(const unsigned char* bytes, size_t length);
 std::string utf8ToHFSName(const std::string& name);
+// CFString's UTF-8 decoder reads a lone byte A9 as U+FFFD instead of failing, so only bytes that come back unchanged are UTF-8.
+// It drops a leading byte order mark, which is part of a name.
+bool isUTF8(const unsigned char* bytes, size_t length);
 
 #if !__LP64__
 std::string fsSpecDirectory(SInt16 vRefNum, SInt32 dirID, bool* ok);
