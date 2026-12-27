@@ -476,6 +476,7 @@ endif ()
 
 # The ppc slice of the libraries that have one; nothing happens unless DARLING_PPC is ON
 include(darling_ppc)
+add_subdirectory(tests/ld64)
 
 # Optional: builds the Swift SDK overlays in src/external/swift when a Swift toolchain is available
 include(swift_toolchain)
