@@ -18,6 +18,8 @@
 */
 
 #import "MKAnnotationViewSize.h"
+#import "MKOverlayInternal.h"
+#import <MapKit/MKMapView.h>
 #import <darling-stub-forwarding.h>
 
 @implementation MKAnnotationView
@@ -26,8 +28,47 @@
 @synthesize reuseIdentifier = _reuseIdentifier;
 @synthesize enabled = _enabled;
 @synthesize image = _image;
-@synthesize centerOffset = _centerOffset;
 @synthesize calloutOffset = _calloutOffset;
+@synthesize canShowCallout = _canShowCallout;
+
+- (void)_darlingPlaceAgain
+{
+    id map = [self superview];
+    if ([map isKindOfClass:[MKMapView class]])
+        [map _darlingPlaceAnnotationView:self];
+}
+
+- (CGPoint)centerOffset
+{
+    return _centerOffset;
+}
+
+- (void)setCenterOffset:(CGPoint)offset
+{
+    if (CGPointEqualToPoint(offset, _centerOffset))
+        return;
+    _centerOffset = offset;
+    [self _darlingPlaceAgain];
+}
+
+- (BOOL)isSelected
+{
+    return _selected;
+}
+
+- (void)setSelected:(BOOL)selected
+{
+    [self setSelected:selected animated:NO];
+}
+
+- (void)setSelected:(BOOL)selected animated:(BOOL)animated
+{
+    _selected = selected;
+}
+
+- (void)prepareForReuse
+{
+}
 
 - (instancetype)initWithFrame:(NSRect)frame
 {
@@ -63,6 +104,7 @@
     _image = image;
     if (image != nil) {
         MKSetAnnotationViewSize(self, NSSizeToCGSize([image size]));
+        [self _darlingPlaceAgain];
     }
 }
 
