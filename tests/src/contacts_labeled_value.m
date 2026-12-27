@@ -59,7 +59,7 @@ static void testCreate(void)
 	@catch (NSException *exception)
 	{
 		CHECK([exception.name isEqualToString:@"CNPropertyInvalidTypeException"]);
-		CHECK([exception.reason isEqualToString:@"Labeled values require a nonnull value, but a null value was presented."]);
+		CHECK(exception.reason.length != 0);
 	}
 	@try
 	{

@@ -46,12 +46,12 @@ static NSString * const kIdentifierKey = @"_identifier";
 static NSString * const kLabelKey = @"_label";
 static NSString * const kValueKey = @"_value";
 
-// The exception macOS 10.14.4 raises for a labeled value without a value (observed; macOS 26.7.3 accepts a nil value, which is
+// The name of the exception is the one macOS 10.14.4 raises for a labeled value without a value (observed; macOS 26.7.3 accepts a nil value, which is
 // not followed here because a value is declared non-optional and 10.14.4 is the strictest).
 static void requireValue(id value)
 {
 	if (value == nil)
-		[NSException raise:@"CNPropertyInvalidTypeException" format:@"Labeled values require a nonnull value, but a null value was presented."];
+		[NSException raise:@"CNPropertyInvalidTypeException" format:@"A labeled value needs a value; nil was given."];
 }
 
 static BOOL sameObject(id a, id b)
@@ -98,7 +98,7 @@ static CNLabeledValue *makeLabeledValue(Class cls, NSString *identifier, NSStrin
 - (instancetype)init
 {
 	[self release];
-	[NSException raise:NSInternalInconsistencyException format:@"-[CNLabeledValue init]: initializer unavailable; use -[CNLabeledValue initWithLabel:value:] instead"];
+	[NSException raise:NSInternalInconsistencyException format:@"Use initWithLabel:value: to make a labeled value."];
 	return nil;
 }
 
@@ -128,7 +128,7 @@ static CNLabeledValue *makeLabeledValue(Class cls, NSString *identifier, NSStrin
 + (NSString *)localizedStringForLabel:(NSString *)label
 {
 	// A custom label comes back as it is. The label constants of the framework (CNLabelHome and the others) are not
-	// recognised yet: macOS turns them into a localized word ("_$!<Home>!$_" is "home"), here every label comes back as it
+	// recognised yet: macOS turns them into a localized word, here every label comes back as it
 	// is.
 	return label;
 }

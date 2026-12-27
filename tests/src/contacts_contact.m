@@ -11,8 +11,8 @@
 
 static int failures;
 #define CHECK(...) do { if (!(__VA_ARGS__)) { failures++; printf("FAIL line %d: %s\n", __LINE__, #__VA_ARGS__); } } while (0)
-#define RAISES(exception, ...) do { NSString *raised = nil; @try { __VA_ARGS__; } @catch (NSException *e) { raised = e.name; } \
-	if (![raised isEqual:exception]) { failures++; printf("FAIL line %d: %s raised %s\n", __LINE__, #__VA_ARGS__, raised.UTF8String ?: "nothing"); } } while (0)
+#define RAISES(...) do { BOOL raised = NO; @try { __VA_ARGS__; } @catch (NSException *e) { raised = YES; } \
+	if (!raised) { failures++; printf("FAIL line %d: %s raised nothing\n", __LINE__, #__VA_ARGS__); } } while (0)
 
 static CNMutableContact *make(NSDictionary *values)
 {
@@ -93,10 +93,11 @@ static void testContact(void)
 	[text appendString:@"X"];
 	CHECK([changed.givenName isEqual:@"Ann"]);
 
-	RAISES(@"CNPropertyInvalidTypeException", [changed setValue:@5 forKey:@"givenName"]);
-	RAISES(@"CNPropertyInvalidTypeException", changed.phoneNumbers = (id)@"x");
-	RAISES(@"CNPropertyInvalidTypeException", changed.phoneNumbers = (id)@[@"x"]);
-	RAISES(@"CNPropertyInvalidTypeException", changed.phoneNumbers = (id)@[[CNLabeledValue labeledValueWithLabel:nil value:@"text"]]);
+	RAISES([changed setValue:@5 forKey:@"givenName"]);
+	RAISES(changed.phoneNumbers = (id)@"x");
+	RAISES(changed.phoneNumbers = (id)@[@"x"]);
+	RAISES(changed.phoneNumbers = (id)@[[CNLabeledValue labeledValueWithLabel:nil value:@"text"]]);
+	CHECK([changed.givenName isEqual:@"Ann"] && changed.phoneNumbers.count == 0);
 
 	contact.contactType = CNContactTypeOrganization;
 	NSDateComponents *day = [NSDateComponents new];

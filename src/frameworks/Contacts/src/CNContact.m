@@ -123,7 +123,8 @@ NSString *CNNameFromKey(NSString *key)
 		NSString *letter = [key substringWithRange:NSMakeRange(i, 1)];
 		if (i == 0)
 			letter = [letter uppercaseString];
-		else if ([upper characterIsMember:[key characterAtIndex:i]])
+		else if ([upper characterIsMember:[key characterAtIndex:i]] && (![upper characterIsMember:[key characterAtIndex:i - 1]]
+			|| (i + 1 < [key length] && ![upper characterIsMember:[key characterAtIndex:i + 1]]))) // an acronym stays together
 			letter = [@" " stringByAppendingString:[letter lowercaseString]];
 		[name appendString:letter];
 	}
@@ -196,18 +197,18 @@ static void storeValue(NSMutableDictionary *values, NSString *key, id value)
 - (id)_valueForContactKey:(NSString *)key
 {
 	if (_availableKeys != nil && ![_availableKeys containsObject:key])
-		[NSException raise:CNContactPropertyNotFetchedExceptionName format:@"A property was not requested when contact was fetched."];
+		[NSException raise:CNContactPropertyNotFetchedExceptionName format:@"The contact was fetched without the key %@.", key];
 	return [[[_values objectForKey:key] retain] autorelease];
 }
 
 // QUIRK: a value of another class, or an array of anything but labeled values of the right class, raises
-// CNPropertyInvalidTypeException.
+// an exception. macOS uses a name of its own that has no public source.
 // Undocumented; black-box observation on macOS 26.7.3 (tier 2). Test: tests/src/contacts_contact.m
 // GUESS: setting a property that was not fetched makes it available.
 - (void)_setValue:(id)value forContactKey:(NSString *)key
 {
 	if (value != nil && !isValidValue(key, value))
-		[NSException raise:@"CNPropertyInvalidTypeException" format:@"The value of %@ has the wrong type: %@", key, [value class]];
+		[NSException raise:NSInvalidArgumentException format:@"The value of %@ has the wrong type: %@", key, [value class]];
 	storeValue(_values, key, value);
 	if (_availableKeys != nil && ![_availableKeys containsObject:key])
 	{
