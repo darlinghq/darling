@@ -59,8 +59,8 @@ PDFDocumentWriteOption const PDFDocumentBurnInAnnotationsOption = @"PDFDocumentB
 PDFDocumentWriteOption const PDFDocumentOptimizeImagesForScreenOption = @"PDFDocumentOptimizeImagesForScreenOption";
 PDFDocumentWriteOption const PDFDocumentSaveImagesAsJPEGOption = @"PDFDocumentSaveImagesAsJPEGOption";
 PDFDocumentWriteOption const PDFDocumentSaveTextFromOCROption = @"PDFDocumentSaveTextFromOCROption";
-// Exported string observed via dlsym on Apple PDFKit. Test: tests/src/pdfkit_preview_constants.m
-PDFDocumentWriteOption const kPDFDocumentWriteOption_UseAppendMode = @"PDFDocumentWriteOption_UseAppendMode";
+// GUESS: not documented, so the value is the name of the constant. Test: tests/src/pdfkit_preview_constants.m
+PDFDocumentWriteOption const kPDFDocumentWriteOption_UseAppendMode = @"kPDFDocumentWriteOption_UseAppendMode";
 
 // The documentation gives no string values for these notification names. They are the strings macOS
 // 26.7.3 and 10.14.4 report for these constants (black-box observation); they do not follow the

@@ -47,8 +47,8 @@ NSNotificationName const PDFViewDocumentChangedNotification = @"PDFViewChangedDo
 NSNotificationName const PDFViewPageChangedNotification = @"PDFViewChangedPage";
 NSNotificationName const PDFViewSelectionChangedNotification = @"PDFViewSelectionChanged";
 NSNotificationName const PDFViewVisiblePagesChangedNotification = @"PDFViewVisiblePagesChanged";
-// Exported string observed via dlsym on Apple PDFKit. Test: tests/src/pdfkit_preview_constants.m
-NSNotificationName const PDFViewAnnotationsDidChangeNotification = @"PDFViewAnnotationsDidChange";
+// GUESS: not documented, so the value is the name of the constant. Test: tests/src/pdfkit_preview_constants.m
+NSNotificationName const PDFViewAnnotationsDidChangeNotification = @"PDFViewAnnotationsDidChangeNotification";
 
 static NSInteger pageRotation90(PDFPage *page)
 {

@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Darling developers
 //
 // Verifies the 9 PDFKit string constants and 2 NSViewController subclasses
-// imported by Preview. Values and superclass chains were measured via clean-room
-// targeted dlsym / class_getSuperclass probes on Apple PDFKit.
+// imported by Preview. The strings are not documented: each is the name of its
+// constant, a guess. The superclasses were observed with class_getSuperclass on macOS.
 // Prints OK, or the failures with a non-zero exit status.
 #import <Foundation/Foundation.h>
 #import <AppKit/NSResponder.h>
@@ -20,14 +20,14 @@ static int failures;
 	} \
 } while (0)
 
-#define CHECK_VALUE(constant, expected, seen) do { \
+#define CHECK_NAMED(constant, seen) do { \
 	NSString *actual_ = (constant); \
 	if (actual_ == nil || ![actual_ isKindOfClass:[NSString class]] || [actual_ length] == 0) { \
 		printf("FAIL: %s is nil, not an NSString, or empty\n", #constant); \
 		failures++; \
 	} else { \
-		if (![actual_ isEqualToString:(expected)]) { \
-			printf("FAIL: %s is \"%s\", expected \"%s\"\n", #constant, [actual_ UTF8String] ?: "(nil)", [(expected) UTF8String]); \
+		if (![actual_ isEqualToString:@#constant]) { \
+			printf("FAIL: %s is \"%s\", not its own name\n", #constant, [actual_ UTF8String] ?: "(nil)"); \
 			failures++; \
 		} \
 		if ([(seen) containsObject:actual_]) { \
@@ -67,15 +67,15 @@ int main(void)
 {
 	@autoreleasepool {
 		NSMutableSet *seen = [NSMutableSet set];
-		CHECK_VALUE(PDFAnnotationPropertiesChangedNotification, @"PDFAnnotationPropertiesChangedNotificationNotification", seen);
-		CHECK_VALUE(PDFPageAnnotationAddedNotification, @"PDFPageAnnotationAddedNotificationNotification", seen);
-		CHECK_VALUE(PDFPageAnnotationRemovedNotification, @"PDFPageAnnotationRemovedNotificationNotification", seen);
-		CHECK_VALUE(PDFPageDrawingCompleteNotification, @"PDFPageDrawingComplete", seen);
-		CHECK_VALUE(PDFViewAnnotationsDidChangeNotification, @"PDFViewAnnotationsDidChange", seen);
-		CHECK_VALUE(kPDFDocumentWriteOption_UseAppendMode, @"PDFDocumentWriteOption_UseAppendMode", seen);
-		CHECK_VALUE(PDFPageImageProperty_DarkModeRendering, @"PDFPageImageProperty_DarkModeRendering", seen);
-		CHECK_VALUE(PDFPageImageProperty_DrawAnnotations, @"PDFPageImageProperty_DrawAnnotations", seen);
-		CHECK_VALUE(PDFPageImageProperty_WithRotation, @"PDFPageImageProperty_WithRotation", seen);
+		CHECK_NAMED(PDFAnnotationPropertiesChangedNotification, seen);
+		CHECK_NAMED(PDFPageAnnotationAddedNotification, seen);
+		CHECK_NAMED(PDFPageAnnotationRemovedNotification, seen);
+		CHECK_NAMED(PDFPageDrawingCompleteNotification, seen);
+		CHECK_NAMED(PDFViewAnnotationsDidChangeNotification, seen);
+		CHECK_NAMED(kPDFDocumentWriteOption_UseAppendMode, seen);
+		CHECK_NAMED(PDFPageImageProperty_DarkModeRendering, seen);
+		CHECK_NAMED(PDFPageImageProperty_DrawAnnotations, seen);
+		CHECK_NAMED(PDFPageImageProperty_WithRotation, seen);
 		CHECK([seen count] == 9, "expected 9 distinct constant values");
 
 		check_vc_class("PDFEncryptionOptionsEditor", [PDFEncryptionOptionsEditor class]);
