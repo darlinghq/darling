@@ -326,6 +326,8 @@ double CLClientGetDistanceCoordinates(CLLocationCoordinate2D from, CLLocationCoo
                      speedAccuracy:(CLLocationSpeedAccuracy)speedAccuracy
                          timestamp:(NSDate *)timestamp
 {
+    CLLocationSourceInformation *source = [[CLLocationSourceInformation alloc] initWithSoftwareSimulationState:NO
+                                                                                     andExternalAccessoryState:NO];
     return [self initWithCoordinate:coordinate
                            altitude:altitude
                  horizontalAccuracy:hAccuracy
@@ -335,7 +337,7 @@ double CLClientGetDistanceCoordinates(CLLocationCoordinate2D from, CLLocationCoo
                               speed:speed
                       speedAccuracy:speedAccuracy
                           timestamp:timestamp
-                         sourceInfo:nil];
+                         sourceInfo:[source autorelease]];
 }
 
 - (instancetype)initWithCoordinate:(CLLocationCoordinate2D)coordinate

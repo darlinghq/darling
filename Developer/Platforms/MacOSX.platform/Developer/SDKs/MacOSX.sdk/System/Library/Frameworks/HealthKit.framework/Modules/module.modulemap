@@ -1,0 +1,5 @@
+framework module HealthKit [extern_c] [system] {
+  umbrella header "HealthKit.h"
+  export *
+  module * { export * }
+}

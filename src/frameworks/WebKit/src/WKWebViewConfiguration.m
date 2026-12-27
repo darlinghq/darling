@@ -32,9 +32,12 @@
 @synthesize preferences = _preferences;
 @synthesize userContentController = _userContentController;
 @synthesize websiteDataStore = _websiteDataStore;
+@synthesize defaultWebpagePreferences = _defaultWebpagePreferences;
 @synthesize suppressesIncrementalRendering = _suppressesIncrementalRendering;
 @synthesize applicationNameForUserAgent = _applicationNameForUserAgent;
 @synthesize allowsAirPlayForMediaPlayback = _allowsAirPlayForMediaPlayback;
+@synthesize allowsInlineMediaPlayback = _allowsInlineMediaPlayback;
+@synthesize allowsPictureInPictureMediaPlayback = _allowsPictureInPictureMediaPlayback;
 @synthesize mediaTypesRequiringUserActionForPlayback = _mediaTypesRequiringUserActionForPlayback;
 @synthesize limitsNavigationsToAppBoundDomains = _limitsNavigationsToAppBoundDomains;
 
@@ -44,6 +47,8 @@
         _preferences = [WKPreferences new];
         _userContentController = [WKUserContentController new];
         _websiteDataStore = [WKWebsiteDataStore defaultDataStore];
+        _defaultWebpagePreferences = [WKWebpagePreferences new];
+        _allowsPictureInPictureMediaPlayback = YES;
         _schemeHandlers = [NSMutableDictionary new];
     }
     return self;
@@ -56,9 +61,12 @@
     copy.preferences = _preferences;
     copy.userContentController = _userContentController;
     copy.websiteDataStore = _websiteDataStore;
+    copy.defaultWebpagePreferences = _defaultWebpagePreferences;
     copy.suppressesIncrementalRendering = _suppressesIncrementalRendering;
     copy.applicationNameForUserAgent = _applicationNameForUserAgent;
     copy.allowsAirPlayForMediaPlayback = _allowsAirPlayForMediaPlayback;
+    copy.allowsInlineMediaPlayback = _allowsInlineMediaPlayback;
+    copy.allowsPictureInPictureMediaPlayback = _allowsPictureInPictureMediaPlayback;
     copy.mediaTypesRequiringUserActionForPlayback = _mediaTypesRequiringUserActionForPlayback;
     copy.limitsNavigationsToAppBoundDomains = _limitsNavigationsToAppBoundDomains;
     [copy->_schemeHandlers addEntriesFromDictionary:_schemeHandlers];
