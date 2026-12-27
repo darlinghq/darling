@@ -482,15 +482,17 @@ bool CGImageSourceIsColorOptimizedForSharing(CGImageSourceRef source)
 // observation on macOS 26.7.3 (tier 2). Test: tests/src/imageio_private_create.c
 // GUESS: a zero width or height gives NULL.
 // GUESS: the result has 8 bits per component, in the source's colour space when Onyx2D can draw into it. A gray
-// source without alpha or mask stays gray and such an RGB source stays opaque. A mask ends up in the alpha channel.
-// Gray with alpha or a mask, CMYK, indexed and other sources become device RGB, so they lose their colour space.
+// source without alpha stays gray and such an RGB source stays opaque. Gray with alpha, CMYK, indexed and other
+// sources become device RGB, so they lose their colour space.
+// QUIRK: an image's mask is ignored: the picture is scaled as if it had none. Evidence: black-box observation on
+// macOS 26.7.3 (tier 2), with a gray image as mask and with a CGImageMaskCreate mask, also when the size stays the
+// same. Test: tests/src/imageio_private_create.c
 CGImageRef CGImageCreateByScaling(CGImageRef image, size_t width, size_t height) {
     if (image == NULL || width == 0 || height == 0)
         return NULL;
     O2ImageRef source = (O2ImageRef)image;
     O2ImageAlphaInfo alpha = O2ImageGetAlphaInfo(source);
-    bool opaque = O2ImageGetMask(source) == NULL &&
-        (alpha == kO2ImageAlphaNone || alpha == kO2ImageAlphaNoneSkipLast || alpha == kO2ImageAlphaNoneSkipFirst);
+    bool opaque = alpha == kO2ImageAlphaNone || alpha == kO2ImageAlphaNoneSkipLast || alpha == kO2ImageAlphaNoneSkipFirst;
     O2ColorSpaceRef colorSpace = O2ImageGetColorSpace(source);
     bool gray = colorSpace != NULL && O2ColorSpaceGetModel(colorSpace) == kO2ColorSpaceModelMonochrome;
     bool rgb = colorSpace != NULL && O2ColorSpaceGetModel(colorSpace) == kO2ColorSpaceModelRGB;
@@ -507,7 +509,18 @@ CGImageRef CGImageCreateByScaling(CGImageRef image, size_t width, size_t height)
     O2ColorSpaceRelease(deviceRGB);
     if (context == NULL)
         return NULL;
+    // Drawing honours a mask, so draw a copy that has none. It shares the pixels and the colour space.
+    O2ImageRef unmasked = NULL;
+    if (O2ImageGetMask(source) != NULL) {
+        unmasked = O2ImageCreateCopyWithColorSpace(source, O2ImageGetColorSpace(source));
+        if (unmasked == NULL) {
+            O2ContextRelease(context);
+            return NULL;
+        }
+        source = unmasked;
+    }
     O2ContextDrawImage(context, O2RectMake(0, 0, width, height), source);
+    O2ImageRelease(unmasked);
     O2ImageRef scaled = O2BitmapContextCreateImage(context);
     O2ContextRelease(context);
     return (CGImageRef)scaled;
