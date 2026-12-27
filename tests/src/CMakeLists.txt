@@ -3148,6 +3148,9 @@ darling_guest_test(screencapturekit_shareable_content DISPLAY ARCHS x86_64 LIBRA
 # The rectangles in the attachments of a frame
 darling_guest_test(screencapturekit_frame_rectangles DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit AppKit CoreGraphics
 	CoreMedia CoreVideo)
+# Screenshots: one frame of a stream
+darling_guest_test(screencapturekit_screenshot DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit AppKit CoreGraphics
+	CoreMedia CoreVideo)
 
 # CommonCrypto: one buffer for CCCrypt input and output
 darling_guest_test(commoncrypto_cbc_in_place)
