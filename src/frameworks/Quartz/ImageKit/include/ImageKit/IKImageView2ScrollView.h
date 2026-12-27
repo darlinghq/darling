@@ -17,8 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <AppKit/AppKit.h>
 
-@interface IKImageView2ScrollView : NSObject
-
+@interface IKImageView2ScrollView : NSScrollView
 @end
