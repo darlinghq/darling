@@ -460,4 +460,8 @@ static inline void mldr_consider_fat_arch(
 	}
 }
 
+// Whether translations of dyld shared caches are made and used (TranslateSharedCaches in the
+// org.darlinghq.translation domain; true when it is not set).
+bool mldr_translate_shared_caches(void);
+
 #endif // _MLDR_LOADER_H_

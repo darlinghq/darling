@@ -154,6 +154,14 @@ LSASNRef _LSCopyLSASNForAuditToken(LSSessionID sessionID, audit_token_t token);
 
 OSStatus _LSLaunchApplication(CFURLRef appPath);
 
+// The last field is 0 in every version seen; its meaning is not known.
+typedef struct {
+    uint64_t major, minor, patch, reserved;
+} LSVersionNumber;
+LSVersionNumber _LSMakeVersionNumber(uint64_t major, uint64_t minor, uint64_t patch);
+LSVersionNumber _LSVersionNumberMakeWithString(CFStringRef string);
+uint64_t _LSVersionNumberGetMajorComponent(LSVersionNumber version);
+
 #ifdef __BLOCKS__
 typedef void (^LSOpenCompletionHandler)(LSASNRef, Boolean, CFErrorRef);
 void _LSOpenURLsWithCompletionHandler(CFArrayRef urls, CFURLRef applicationURL,
@@ -182,6 +190,9 @@ CFArrayRef _LSCopyMatchingApplicationsWithItems(LSSessionID sessionID, CFIndex c
 void _LSCopyAllApplicationURLs(CFArrayRef *outURLs);
 
 OSStatus _LSSetWeakBindingURLForType(LSSessionID sessionID, int unknown, CFStringRef contentType, LSRolesMask roles, CFURLRef appURL);
+// Parameter layouts inferred (only all-NULL calls were probed; see LSPrivateGaps.c).
+OSStatus _LSSetDefaultSchemeHandlerURL(CFStringRef scheme, CFURLRef appURL);
+OSStatus _LSSetWeakBindingURLForUTI(LSSessionID sessionID, int unknown, CFStringRef uti, LSRolesMask roles, CFURLRef appURL);
 
 // The URL of the icon file that shows documents of a content type, or NULL when no application declares one
 // (the caller then uses a generic icon). Looks at the icon of the type's own declaration (UTTypeIconFile), then at the

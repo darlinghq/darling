@@ -45,3 +45,13 @@ if (HELVETICA_NEUE_CAN_BUILD)
 else()
 	message(STATUS "Python 3 with fontTools not found: HelveticaNeue.ttc will not be built")
 endif()
+
+# The system font of the prefix. Darling cannot ship Apple's; Inter (SIL Open Font
+# License 1.1, see inter/LICENSE.txt), the files of its 4.1 release unmodified,
+# stands in for it. It is kept out of /System/Library/Fonts, so that it is in no
+# font list: Onyx2D opens it for the names of the system font only.
+install(FILES
+	inter/InterVariable.ttf
+	inter/InterVariable-Italic.ttf
+	inter/LICENSE.txt
+	DESTINATION libexec/darling/usr/share/darling/fonts/Inter)

@@ -5,7 +5,7 @@ remove_sdk_framework(_IconServices_SwiftUI
 )
 
 set(DYLIB_COMPAT_VERSION "1.0.0")
-set(DYLIB_CURRENT_VERSION "743.5.2")
+set(DYLIB_CURRENT_VERSION "1.0.0")
 
 set(FRAMEWORK_VERSION "A")
 

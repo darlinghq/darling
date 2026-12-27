@@ -24,8 +24,16 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-// The AXTechnology constants are not declared: no public source gives their string values.
 typedef NSString *const AXTechnology NS_SWIFT_NAME(AccessibilityTechnology) API_AVAILABLE(ios(14.0), tvos(14.0), watchos(7.0), macos(11.0));
+
+AX_EXTERN AXTechnology AXTechnologyAutomation API_AVAILABLE(ios(18.0), tvos(18.0), watchos(11.0), macos(15.0));
+AX_EXTERN AXTechnology AXTechnologyFullKeyboardAccess API_AVAILABLE(ios(18.0), tvos(18.0), watchos(11.0), macos(15.0));
+AX_EXTERN AXTechnology AXTechnologyHoverText API_AVAILABLE(ios(18.0), tvos(18.0), watchos(11.0), macos(15.0));
+AX_EXTERN AXTechnology AXTechnologySpeakScreen API_AVAILABLE(ios(18.0), tvos(18.0), watchos(11.0), macos(15.0));
+AX_EXTERN AXTechnology AXTechnologySwitchControl API_AVAILABLE(ios(18.0), tvos(18.0), watchos(11.0), macos(15.0));
+AX_EXTERN AXTechnology AXTechnologyVoiceControl API_AVAILABLE(ios(18.0), tvos(18.0), watchos(11.0), macos(15.0));
+AX_EXTERN AXTechnology AXTechnologyVoiceOver API_AVAILABLE(ios(18.0), tvos(18.0), watchos(11.0), macos(15.0));
+AX_EXTERN AXTechnology AXTechnologyZoom API_AVAILABLE(ios(18.0), tvos(18.0), watchos(11.0), macos(15.0));
 
 API_AVAILABLE(ios(18.0), tvos(18.0), watchos(11.0), macos(15.0))
 NS_SWIFT_NAME(AccessibilityRequest)

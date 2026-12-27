@@ -60,6 +60,16 @@ static dispatch_queue_t g_fsEventsQueue = NULL;
 }
 @end
 
+// Creating a stream looks into this many directories at most. The rest of a larger tree, such as a whole
+// volume, is walked while the stream runs, so that a stream that is soon stopped costs little. Until a
+// directory is watched, a change to a file that is in it already (its contents or attributes) is missed;
+// entries that are added, removed or renamed are not.
+#define FSEVENTS_INITIAL_DIRECTORIES 10000
+// Other streams get their events between two slices of a walk.
+#define FSEVENTS_SLICE_DIRECTORIES 128
+// What FSEventStreamSetExclusionPaths accepts, as documented.
+#define FSEVENTS_MAX_EXCLUSIONS 8
+
 // Neither the run loop source nor the dispatch source holds a reference
 // to the stream; otherwise the stream would own a source that owns the
 // stream, and it could never be freed.
@@ -78,9 +88,38 @@ static void readHandler(void* context)
 	}
 }
 
+static void walkSlice(void* context)
+{
+	@autoreleasepool
+	{
+		[(FSEventsImpl*) context _walkSlice];
+	}
+}
+
 static void closeFdHandler(void* context)
 {
 	close((int) (intptr_t) context);
+}
+
+static BOOL isStrictlyBelow(NSString* path, NSString* directory)
+{
+	NSString* prefix = [directory hasSuffix: @"/"] ? directory : [directory stringByAppendingString: @"/"];
+	return [path length] > [prefix length] && [path hasPrefix: prefix];
+}
+
+// An excluded path as it is compared with the paths of events: symbolic links resolved if it exists,
+// otherwise only made absolute.
+static NSString* exclusionPath(NSString* path)
+{
+	char resolved[PATH_MAX];
+
+	if (realpath([path fileSystemRepresentation], resolved) != NULL)
+		return [NSString stringWithUTF8String: resolved];
+	if (![path isAbsolutePath] && getcwd(resolved, sizeof(resolved)) != NULL)
+		path = [NSString stringWithFormat: @"%s/%@", resolved, path];
+	while ([path length] > 1 && [path hasSuffix: @"/"])
+		path = [path substringToIndex: [path length] - 1];
+	return path;
 }
 
 @implementation FSEventsImpl
@@ -147,6 +186,9 @@ static void closeFdHandler(void* context)
 	_chainWds = [[NSMutableSet alloc] init];
 	_pathArray = [[NSMutableArray alloc] init];
 	_roots = [[NSMutableArray alloc] initWithCapacity: [_pathsToWatch count]];
+	_walkPending = [[NSMutableArray alloc] init];
+	_walkBudget = FSEVENTS_INITIAL_DIRECTORIES;
+	clock_gettime(CLOCK_REALTIME, &_createdAt);
 
 	// A stream on a device that is not mounted (or not listed as mounted) watches nothing.
 	for (NSString* path in (device != 0 && mountPath == nil) ? [NSArray array] : _pathsToWatch)
@@ -219,6 +261,8 @@ static void closeFdHandler(void* context)
 	[_rootWds release];
 	[_chainWds release];
 	[_roots release];
+	[_exclusions release];
+	[_walkPending release];
 	[_mountPath release];
 	free(_flagArray);
 	free(_idArray);
@@ -303,6 +347,92 @@ static void closeFdHandler(void* context)
 		[self release];
 }
 
+// Whether nothing at this path is reported: it is below an excluded directory.
+-(BOOL)_isBelowExclusion:(NSString*)path
+{
+	for (NSString* excluded in _exclusions)
+	{
+		if (isStrictlyBelow(path, excluded))
+			return YES;
+	}
+	return NO;
+}
+
+// Whether what is in this directory is not reported, so that it need not be watched.
+-(BOOL)_isExcludedDirectory:(NSString*)path
+{
+	return [_exclusions containsObject: path] || [self _isBelowExclusion: path];
+}
+
+// QUIRK: every call replaces the list, also one that fails because it passes no path or more than 8, which
+// leaves the stream without exclusions. A call on a started stream returns FALSE and changes nothing; after
+// FSEventStreamStop it works again. The excluded directory itself is still reported (created, renamed,
+// removed, its attributes); only what is below it is not. Paths are resolved (symbolic links, the current
+// directory) when they are set; one that does not exist is compared as it is. Excluding a file does
+// nothing. Not documented. Evidence: black-box observation on macOS 26.7.3 (tier 2).
+// Test: tests/src/fsevents_exclusion_paths.c
+-(Boolean)setExclusionPaths:(NSArray*)paths
+{
+	if (_running)
+		return FALSE;
+
+	const NSUInteger count = [paths count];
+	const BOOL accepted = count >= 1 && count <= FSEVENTS_MAX_EXCLUSIONS;
+	NSMutableArray* excluded = [NSMutableArray array];
+
+	for (NSUInteger i = 0; accepted && i < count; i++)
+	{
+		// With a stream on a device, like the watched paths, these are relative to the volume.
+		NSString* path = exclusionPath([self _pathUnderMount: [paths objectAtIndex: i]]);
+		[excluded addObject: path];
+
+		// Events carry the watched path as it was given, which may lead through symbolic links.
+		for (FSEventsRoot* root in _roots)
+		{
+			NSString* resolvedRoot = exclusionPath(root->path);
+			if ([resolvedRoot isEqualToString: root->path])
+				continue;
+			if ([path isEqualToString: resolvedRoot])
+				[excluded addObject: root->path];
+			else if (isStrictlyBelow(path, resolvedRoot))
+				[excluded addObject: [root->path stringByAppendingString: [path substringFromIndex: [resolvedRoot length]]]];
+		}
+	}
+
+	dispatch_sync(g_fsEventsQueue, ^{
+		@autoreleasepool
+		{
+			[self _replaceExclusions: excluded];
+		}
+	});
+	return accepted;
+}
+
+-(void)_replaceExclusions:(NSArray*)excluded
+{
+	NSArray* previous = _exclusions;
+	_exclusions = [excluded copy];
+
+	// The watches the stream has taken already, so that an excluded tree costs none.
+	for (NSString* directory in _exclusions)
+		[self _removeWatchesUnder: directory];
+
+	// What is no longer excluded has to be watched again.
+	for (NSString* directory in previous)
+	{
+		for (FSEventsRoot* root in _roots)
+		{
+			if (root->wd < 0)
+				continue;
+			if ([root->path isEqualToString: directory] || isStrictlyBelow(root->path, directory))
+				[self _startWalkOf: root->path];
+			else if (isStrictlyBelow(directory, root->path) && [self _addSubdirectoryWatch: directory])
+				[self _startWalkOf: directory];
+		}
+	}
+	[previous release];
+}
+
 -(void)scheduleWithRunLoop:(CFRunLoopRef)rl
 					mode:(CFStringRef)rlMode
 {
@@ -381,6 +511,11 @@ static void closeFdHandler(void* context)
 				}
 			});
 		}
+		if ([_walkPending count] > 0)
+		{
+			_walking = true;
+			dispatch_async_f(g_fsEventsQueue, self, walkSlice);
+		}
 		dispatch_resume(_source);
 	}
 }
@@ -391,7 +526,14 @@ static void closeFdHandler(void* context)
 	{
 		dispatch_suspend(_source);
 		// Wait for a read handler that is already running.
-		dispatch_sync(g_fsEventsQueue, ^{});
+		__block bool walking;
+		dispatch_sync(g_fsEventsQueue, ^{
+			walking = _walking;
+			_walking = false;
+		});
+		// The next slice of the walk may be in the queue already; it only sees that it has to end.
+		if (walking)
+			dispatch_sync(g_fsEventsQueue, ^{});
 		_running = FALSE;
 		[self release];
 	}
@@ -411,6 +553,14 @@ static void closeFdHandler(void* context)
 
 	// Pick up events the kernel has queued but the read handler has not run for yet.
 	dispatch_sync(g_fsEventsQueue, ^{
+		// So are changes in the part of the tree that is not watched yet.
+		while (_walking && [_walkPending count] > 0 && !__atomic_load_n(&_invalidated, __ATOMIC_ACQUIRE))
+		{
+			@autoreleasepool
+			{
+				[self _walk: _walkPending directories: FSEVENTS_SLICE_DIRECTORIES reportContents: NO reportChanged: YES];
+			}
+		}
 		[self _readEvents];
 		const NSUInteger count = [_pathArray count];
 		if (count > 0)
@@ -543,7 +693,18 @@ static void closeFdHandler(void* context)
 -(void)_queueEventForPath:(NSString*)path
 					flags:(FSEventStreamEventFlags)flags
 {
-	[self _queueEventForPath: [self _pathRelativeToMount: path]
+	path = [self _pathRelativeToMount: path];
+
+	// "Something changed in this directory" says it all once; a repetition only needs the newest event ID.
+	const NSUInteger count = [_pathArray count];
+	if (!(_flags & kFSEventStreamCreateFlagFileEvents) && flags == kFSEventStreamEventFlagNone && count > 0
+		&& _flagArray[count-1] == kFSEventStreamEventFlagNone && [[_pathArray lastObject] isEqualToString: path])
+	{
+		_idArray[count-1] = _FSEventsAllocateEventID();
+		return;
+	}
+
+	[self _queueEventForPath: path
 					flags: flags
 					eventID: _FSEventsAllocateEventID()];
 }
@@ -623,7 +784,14 @@ static void closeFdHandler(void* context)
 	if (evt->len == 0 && ![_rootWds containsObject: wdKey])
 		return;
 
-	NSString* itemPath = (evt->len == 0) ? watchPath : [self _pathInDirectory: watchPath name: evt->name];
+	// A stream without kFSEventStreamCreateFlagFileEvents needs the name only to follow new and moved
+	// directories, and to tell whether the item is excluded.
+	const BOOL followsItem = (evt->mask & IN_ISDIR) && (evt->mask & (IN_CREATE | IN_MOVE));
+	NSString* itemPath = watchPath;
+	if (evt->len != 0 && (followsItem || (_flags & kFSEventStreamCreateFlagFileEvents) || [_exclusions count] > 0))
+		itemPath = [self _pathInDirectory: watchPath name: evt->name];
+	// Only an excluded directory that the stream watches itself has a watch.
+	const BOOL excluded = [self _isBelowExclusion: itemPath];
 
 	if (!(_flags & kFSEventStreamCreateFlagFileEvents))
 	{
@@ -652,8 +820,11 @@ static void closeFdHandler(void* context)
 		fullPath = itemPath;
 	}
 
-	[self _queueEventForPath: fullPath
-					flags: flags];
+	if (!excluded)
+	{
+		[self _queueEventForPath: fullPath
+						flags: flags];
+	}
 
 	if (evt->len != 0 && (evt->mask & IN_ISDIR))
 	{
@@ -734,7 +905,7 @@ static void closeFdHandler(void* context)
 			forKey: [NSNumber numberWithInt: wd]];
 	[_rootWds addObject: [NSNumber numberWithInt: wd]];
 
-	const BOOL report = !initial;
+	const BOOL report = !initial && ![self _isBelowExclusion: root->path];
 	if (report)
 	{
 		// The path leads to the root again (or for the first time): with WatchRoot this is a change along
@@ -751,7 +922,10 @@ static void closeFdHandler(void* context)
 							? (kFSEventStreamEventFlagItemCreated
 								| (S_ISDIR(st.st_mode) ? kFSEventStreamEventFlagItemIsDir : kFSEventStreamEventFlagItemIsFile)) : 0];
 	}
-	[self _watchSubdirectoriesOf: root->path reportContents: report];
+	if (initial)
+		[self _startWalkOf: root->path];
+	else
+		[self _watchSubdirectoriesOf: root->path reportContents: YES];
 	return YES;
 }
 
@@ -887,6 +1061,8 @@ static void closeFdHandler(void* context)
 
 -(BOOL)_addSubdirectoryWatch:(NSString*)path
 {
+	if ([self _isExcludedDirectory: path])
+		return NO;
 	int wd = inotify_add_watch(_fd, [path UTF8String], FSEVENTS_ENTRY_MASK | IN_ONLYDIR | IN_DONT_FOLLOW);
 	if (wd < 0)
 		return NO;
@@ -901,37 +1077,100 @@ static void closeFdHandler(void* context)
 -(void)_watchSubdirectoriesOf:(NSString*)top
 			reportContents:(BOOL)reportContents
 {
+	// A watched path may lead through a symbolic link, also in its last component. Any other
+	// directory given here has been watched with IN_DONT_FOLLOW.
 	struct stat st;
-	if (lstat([top UTF8String], &st) != 0 || !S_ISDIR(st.st_mode))
+	if (stat([top UTF8String], &st) != 0 || !S_ISDIR(st.st_mode))
 		return;
 
-	const dev_t dev = st.st_dev;
-	const BOOL fileEvents = (_flags & kFSEventStreamCreateFlagFileEvents) != 0;
 	NSMutableArray* pending = [[NSMutableArray alloc] initWithObjects: top, nil];
+	// In a tree that is walked while the stream runs, a directory may have been moved before it was watched.
+	[self _walk: pending directories: NSUIntegerMax reportContents: reportContents
+		reportChanged: !reportContents && _walkBudget == 0];
+	[pending release];
+}
 
-	while ([pending count] > 0)
+// Watches the directories below `top` at the start of a stream. What is over the budget is left for
+// _walkSlice.
+-(void)_startWalkOf:(NSString*)top
+{
+	// A watched path may lead through a symbolic link, also in its last component. Any other
+	// directory given here has been watched with IN_DONT_FOLLOW.
+	struct stat st;
+	if (stat([top UTF8String], &st) != 0 || !S_ISDIR(st.st_mode))
+		return;
+
+	[_walkPending addObject: top];
+	_walkBudget = [self _walk: _walkPending directories: _walkBudget reportContents: NO reportChanged: NO];
+}
+
+-(void)_walkSlice
+{
+	if (!_walking || __atomic_load_n(&_invalidated, __ATOMIC_ACQUIRE))
+		return;
+
+	[self _walk: _walkPending directories: FSEVENTS_SLICE_DIRECTORIES reportContents: NO reportChanged: YES];
+
+	if ([_pathArray count] > 0 && !_deliveryArmed)
+		[self _scheduleDelivery];
+
+	if ([_walkPending count] > 0)
+		dispatch_async_f(g_fsEventsQueue, self, walkSlice);
+	else
+		_walking = false;
+}
+
+// Takes up to `budget` directories from `pending`, adds watches for the directories in them that are on
+// the same file system, and puts those in `pending`. Returns what is left of the budget. With
+// reportChanged, a directory that changed after the stream was created is reported.
+-(NSUInteger)_walk:(NSMutableArray*)pending
+		directories:(NSUInteger)budget
+	reportContents:(BOOL)reportContents
+	reportChanged:(BOOL)reportChanged
+{
+	struct stat st;
+	const BOOL fileEvents = (_flags & kFSEventStreamCreateFlagFileEvents) != 0;
+
+	for (; budget > 0 && [pending count] > 0; budget--)
 	{
 		NSString* dir = [[pending lastObject] retain];
 		[pending removeLastObject];
 
 		DIR* d = opendir([dir UTF8String]);
-		if (d != NULL)
+		if (d != NULL && fstat(dirfd(d), &st) == 0)
 		{
+			const dev_t dev = st.st_dev;
 			BOOL reportedDir = NO;
 			struct dirent* ent;
+
+			// st_ctime, because programs that unpack or copy files set st_mtime back. It is the time of the
+			// last clock tick, which is up to 10 ms old.
+			const int64_t age = (int64_t) (st.st_ctimespec.tv_sec - _createdAt.tv_sec) * (int64_t) NSEC_PER_SEC
+				+ st.st_ctimespec.tv_nsec - _createdAt.tv_nsec;
+			if (reportChanged && age >= -10 * (int64_t) NSEC_PER_MSEC && ![self _isExcludedDirectory: dir])
+			{
+				// Which entry changed is not known.
+				[self _queueEventForPath: dir
+								flags: fileEvents ? kFSEventStreamEventFlagMustScanSubDirs : 0];
+			}
 
 			while ((ent = readdir(d)) != NULL)
 			{
 				if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0)
 					continue;
 
-				NSString* path = [self _pathInDirectory: dir name: ent->d_name];
 				int type = ent->d_type;
+
+				// Most entries are files, which need no path unless they are reported.
+				if (!reportContents && type != DT_DIR && type != DT_UNKNOWN)
+					continue;
+
+				NSString* path = [self _pathInDirectory: dir name: ent->d_name];
 
 				if (type == DT_UNKNOWN && lstat([path UTF8String], &st) == 0)
 					type = S_ISDIR(st.st_mode) ? DT_DIR : (S_ISLNK(st.st_mode) ? DT_LNK : DT_REG);
 
-				if (reportContents)
+				if (reportContents && ![self _isBelowExclusion: path])
 				{
 					if (fileEvents)
 					{
@@ -959,12 +1198,13 @@ static void closeFdHandler(void* context)
 						[pending addObject: path];
 				}
 			}
-			closedir(d);
 		}
+		if (d != NULL)
+			closedir(d);
 		[dir release];
 	}
 
-	[pending release];
+	return budget;
 }
 
 -(void)_removeWatchesUnder:(NSString*)path
@@ -982,6 +1222,13 @@ static void closeFdHandler(void* context)
 			inotify_rm_watch(_fd, [wd intValue]);
 			[_wdMap removeObjectForKey: wd];
 		}
+	}
+
+	for (NSUInteger i = [_walkPending count]; i-- > 0;)
+	{
+		NSString* dir = [_walkPending objectAtIndex: i];
+		if ([dir isEqualToString: path] || [dir hasPrefix: prefix])
+			[_walkPending removeObjectAtIndex: i];
 	}
 }
 

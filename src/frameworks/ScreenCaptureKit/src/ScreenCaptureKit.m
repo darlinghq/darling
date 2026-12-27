@@ -24,9 +24,11 @@
 #include <errno.h>
 #include <math.h>
 #include <string.h>
+#include <unistd.h>
 
 #import <CoreGraphics/CGDisplayStream.h>
 #import <IOSurface/IOSurfaceRef.h>
+#import <LaunchServices/LaunchServicesPriv.h>
 
 NSString *const SCStreamErrorDomain = @"com.apple.ScreenCaptureKit.SCStreamErrorDomain";
 
@@ -53,6 +55,7 @@ SCStreamFrameInfo const SCStreamFrameInfoPresenterOverlayContentRect = @"Present
 @property (readwrite) NSInteger windowLayer;
 @property (readwrite, retain) SCRunningApplication *owningApplication;
 @property (readwrite, getter=isOnScreen) BOOL onScreen;
+@property (readwrite, getter=isActive) BOOL active;
 @end
 
 @interface SCDisplay ()
@@ -121,6 +124,7 @@ SCStreamFrameInfo const SCStreamFrameInfoPresenterOverlayContentRect = @"Present
     NSMutableArray *_outputs;
     BOOL _capturing;
     CGDisplayStreamRef _displayStream;
+    NSNumber *_streamedWindow;
 }
 - (NSError *)startCaptureSynchronously;
 - (void)stopCaptureSynchronously;
@@ -198,34 +202,60 @@ static void SCDispatchScreenshotErrorCompletion(void (^handler)(id, NSError *), 
     });
 }
 
-static SCRunningApplication *SCAppplicationForPID(pid_t pid)
+/* The windows that streams of this process capture on their own, once for each stream. */
+static NSCountedSet *SCStreamedWindows(void)
 {
-    SCRunningApplication *application = [[[SCRunningApplication alloc] init] autorelease];
+    static NSCountedSet *windows;
+    static dispatch_once_t once;
 
-    application.processID = pid;
-    if (pid == [[NSProcessInfo processInfo] processIdentifier]) {
-        application.applicationName = [[NSProcessInfo processInfo] processName];
-        application.bundleIdentifier = [[NSBundle mainBundle] bundleIdentifier];
-    }
-    return application;
+    dispatch_once(&once, ^{
+        windows = [[NSCountedSet alloc] init];
+    });
+    return windows;
 }
 
-static NSArray<SCRunningApplication *> *SCApplicationsForPIDs(NSArray *pids)
+/* Notes the window that a stream captures from now on, nil when it captures none. */
+static void SCSetStreamedWindow(SCStream *stream, SCWindow *window)
 {
-    NSMutableArray *applications = [NSMutableArray array];
+    NSCountedSet *windows = SCStreamedWindows();
 
-    for (NSNumber *pid in pids) {
-        BOOL duplicate = NO;
-        for (SCRunningApplication *existing in applications) {
-            if (existing.processID == (pid_t) [pid integerValue]) {
-                duplicate = YES;
-                break;
-            }
-        }
-        if (!duplicate)
-            [applications addObject: SCAppplicationForPID((pid_t) [pid integerValue])];
+    @synchronized (windows) {
+        if (stream->_streamedWindow != nil)
+            [windows removeObject: stream->_streamedWindow];
+        [stream->_streamedWindow release];
+        stream->_streamedWindow = window != nil ? [@(window.windowID) retain] : nil;
+        if (stream->_streamedWindow != nil)
+            [windows addObject: stream->_streamedWindow];
     }
-    return applications;
+}
+
+/* The application of a process, added to the list when it is not there yet. Its display name and
+ * bundle identifier come from LaunchServices; neither property is optional, so one that is not
+ * known is empty. */
+static SCRunningApplication *SCApplicationForPID(NSMutableArray<SCRunningApplication *> *applications, pid_t pid)
+{
+    SCRunningApplication *application;
+    LSASNRef asn;
+    NSString *name, *identifier;
+
+    for (SCRunningApplication *existing in applications) {
+        if (existing.processID == pid)
+            return existing;
+    }
+
+    asn = _LSASNCreateWithPid(NULL, pid);
+    name = [(id) _LSCopyApplicationInformationItem(kLSDefaultSessionID, asn, _kLSDisplayNameKey) autorelease];
+    /* A program can also carry its Info.plist in its executable, which only the process itself sees. */
+    identifier = pid == getpid() ? [[NSBundle mainBundle] bundleIdentifier]
+        : [(id) _LSCopyApplicationInformationItem(kLSDefaultSessionID, asn, kCFBundleIdentifierKey) autorelease];
+    CFRelease(asn);
+
+    application = [[[SCRunningApplication alloc] init] autorelease];
+    application.processID = pid;
+    application.applicationName = name != nil ? name : @"";
+    application.bundleIdentifier = identifier != nil ? identifier : @"";
+    [applications addObject: application];
+    return application;
 }
 
 static SCDisplay *SCDisplayForID(CGDirectDisplayID displayID)
@@ -281,7 +311,7 @@ static SCShareableContent *SCBuildContent(BOOL excludeDesktopWindows, BOOL onScr
     CFArrayRef rawWindows;
     NSArray *windowInfo;
     NSMutableArray *windows = [NSMutableArray array];
-    NSMutableArray *pids = [NSMutableArray array];
+    NSMutableArray *applications = [NSMutableArray array];
     SCShareableContent *content;
 
     if (onScreenWindowsOnly)
@@ -314,18 +344,20 @@ static SCShareableContent *SCBuildContent(BOOL excludeDesktopWindows, BOOL onScr
             NSNumber *layer = [info objectForKey: (id) kCGWindowLayer];
             window.windowLayer = [layer isKindOfClass: [NSNumber class]] ? [layer integerValue] : 0;
         }
-        window.onScreen = (options & kCGWindowListOptionOnScreenOnly) != 0;
+        window.onScreen = [[info objectForKey: (id) kCGWindowIsOnscreen] boolValue];
+        /* A window is active while it is being streamed. The streams of other processes are not known. */
+        @synchronized (SCStreamedWindows()) {
+            window.active = [SCStreamedWindows() containsObject: @(window.windowID)];
+        }
         if ([owner isKindOfClass: [NSNumber class]])
-            window.owningApplication = SCAppplicationForPID((pid_t) [owner integerValue]);
+            window.owningApplication = SCApplicationForPID(applications, (pid_t) [owner integerValue]);
         [windows addObject: window];
-        if ([owner isKindOfClass: [NSNumber class]])
-            [pids addObject: owner];
     }
 
     content = [[[SCShareableContent alloc] init] autorelease];
     content.windows = windows;
     content.displays = SCActiveDisplays();
-    content.applications = SCApplicationsForPIDs(pids);
+    content.applications = applications;
     return content;
 }
 
@@ -345,7 +377,7 @@ static SCShareableContent *SCBuildContent(BOOL excludeDesktopWindows, BOOL onScr
 @implementation SCWindow
 
 @synthesize windowID = _windowID, frame = _frame, title = _title, windowLayer = _windowLayer,
-    owningApplication = _owningApplication, onScreen = _onScreen;
+    owningApplication = _owningApplication, onScreen = _onScreen, active = _active;
 
 - (void)dealloc
 {
@@ -481,7 +513,8 @@ static SCShareableContent *SCBuildContent(BOOL excludeDesktopWindows, BOOL onScr
     if (self != nil) {
         _filterExcludedApplications = [applications copy];
         _filterExcludedWindows = [exceptingWindows copy];
-        _unsupportedFilter = YES;
+        /* With no application to leave out, the whole display is asked for. */
+        _unsupportedFilter = [applications count] > 0 || [exceptingWindows count] > 0;
     }
     return self;
 }
@@ -640,6 +673,7 @@ static BOOL SCPixelFormatIsSupported(OSType format)
         case kCVPixelFormatType_32RGBA:
         case kCVPixelFormatType_32ARGB:
         case kCVPixelFormatType_32ABGR:
+        case kCVPixelFormatType_ARGB2101010LEPacked:
             return YES;
         default:
             return NO;
@@ -720,7 +754,10 @@ static CMSampleBufferRef SCCreateScreenSampleBuffer(SCStream *stream, IOSurfaceR
         IOSurfaceGetHeight(surface) < (size_t) outputSize.height)
         return NULL;
     if (CVPixelBufferCreate(NULL, (size_t) outputSize.width, (size_t) outputSize.height,
-            configuration.pixelFormat, NULL, &pixelBuffer) != kCVReturnSuccess)
+            configuration.pixelFormat,
+            /* A screen sample is backed by an IOSurface, which consumers draw from. */
+            (CFDictionaryRef) @{ (id) kCVPixelBufferIOSurfacePropertiesKey : @{} },
+            &pixelBuffer) != kCVReturnSuccess)
         return NULL;
     if (CVPixelBufferLockBaseAddress(pixelBuffer, 0) != kCVReturnSuccess) {
         CVPixelBufferRelease(pixelBuffer);
@@ -866,6 +903,7 @@ static void SCDisplayStreamStopped(SCStream *stream)
     displayStream = __atomic_exchange_n(&stream->_displayStream, NULL, __ATOMIC_ACQ_REL);
     if (displayStream != NULL)
         CFRelease(displayStream);
+    SCSetStreamedWindow(stream, nil);
     nsError = SCMakeError(SCStreamErrorSystemStoppedStream,
         @"The display stream was stopped by the system.");
     [stream retain];
@@ -925,10 +963,15 @@ static void SCDisplayStreamStopped(SCStream *stream)
             *error = SCMakeError(SCStreamErrorFailedToStart, @"A stream output is required.");
         return NO;
     }
-    if (type != SCStreamOutputTypeScreen) {
+    /* An audio output is accepted, so that a client which records sound next to
+     * the screen keeps its picture, but no audio samples are delivered to it:
+     * no system audio is captured. */
+    if (type != SCStreamOutputTypeScreen && type != SCStreamOutputTypeAudio) {
         if (error != NULL)
-            *error = SCMakeError(SCStreamErrorFailedToStart,
-                @"Audio and microphone stream outputs are not supported by this backend.");
+            *error = type == SCStreamOutputTypeMicrophone
+                ? SCMakeError(SCStreamErrorFailedToStartMicrophoneCapture,
+                    @"Microphone stream outputs are not supported by this backend.")
+                : SCMakeError(SCStreamErrorInvalidParameter, @"Unknown stream output type.");
         return NO;
     }
 
@@ -1130,7 +1173,9 @@ static void SCDisplayStreamStopped(SCStream *stream)
 
     __atomic_store_n(&_displayStream, displayStream, __ATOMIC_RELEASE);
     __atomic_store_n(&_capturing, YES, __ATOMIC_RELEASE);
+    SCSetStreamedWindow(self, _filter->_targetWindow);
     if (CGDisplayStreamStart(displayStream) != kCGErrorSuccess) {
+        SCSetStreamedWindow(self, nil);
         __atomic_store_n(&_capturing, NO, __ATOMIC_RELEASE);
         __atomic_store_n(&_displayStream, NULL, __ATOMIC_RELEASE);
         CGDisplayStreamStop(displayStream);
@@ -1149,6 +1194,7 @@ static void SCDisplayStreamStopped(SCStream *stream)
         __atomic_exchange_n(&_displayStream, NULL, __ATOMIC_ACQ_REL);
 
     __atomic_store_n(&_capturing, NO, __ATOMIC_RELEASE);
+    SCSetStreamedWindow(self, nil);
     if (displayStream != NULL) {
         CGDisplayStreamStop(displayStream);
         CFRelease(displayStream);

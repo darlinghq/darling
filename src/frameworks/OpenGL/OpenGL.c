@@ -709,6 +709,8 @@ struct _CGLContextObject {
     // This is the application's value; a paced context never gives it to EGL.
     int swap_interval;
     int surface_opacity;
+    // kCGLCPSurfaceBackingSize. Recorded only: a window drawable always has the size of its window.
+    GLint backing_size[2];
     // Whether set_surface was made to be shown opaque (see presentsOpaque).
     int set_surface_opaque;
     int paced;
@@ -2568,6 +2570,7 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
     context->offscreen_scratch = NULL;
     context->swap_interval = interval;
     context->surface_opacity = 1;
+    context->backing_size[0] = context->backing_size[1] = 0;
     context->paced = paced;
     context->pacer.period_ns = cgl_period_ns_from_millihertz(0);
     context->pacer.last_ns = 0;
@@ -3437,17 +3440,22 @@ typedef EGLBoolean (*cgl_query_modifiers_proc)(EGLDisplay display, EGLint format
 static cgl_query_modifiers_proc p_eglQueryDmaBufModifiersEXT;
 
 // GPU copies between textures. Looked up rather than linked, as the host GL
-// library need not export them. Their arguments after the eighth are laid
-// out for the host (GL_STACK_S and GL_STACK_U, see gl_exports.h).
+// library need not export them. The _direct types are for an arm64 host
+// (GL_HOST_CALL in gl_exports.h).
 typedef void (*cgl_copy_image_proc)(GLuint srcName, GLenum srcTarget, GLint srcLevel, GLint srcX,
                                     GLint srcY, GLint srcZ, GLuint dstName, GLenum dstTarget,
-                                    GL_STACK_S(GLint) dstLevel, GL_STACK_S(GLint) dstX,
-                                    GL_STACK_S(GLint) dstY, GL_STACK_S(GLint) dstZ,
-                                    GL_STACK_S(GLsizei) width, GL_STACK_S(GLsizei) height,
-                                    GL_STACK_S(GLsizei) depth);
-typedef void (*cgl_blit_framebuffer_proc)(GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1,
-                                          GLint dstX0, GLint dstY0, GLint dstX1, GLint dstY1,
-                                          GL_STACK_U(GLbitfield) mask, GL_STACK_U(GLenum) filter);
+                                    GLint dstLevel, GLint dstX, GLint dstY, GLint dstZ, GLsizei width,
+                                    GLsizei height, GLsizei depth);
+typedef void (*cgl_blit_framebuffer_proc)(GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1, GLint dstX0,
+                                          GLint dstY0, GLint dstX1, GLint dstY1, GLbitfield mask,
+                                          GLenum filter);
+typedef void (*cgl_copy_image_direct_proc)(GLuint srcName, GLenum srcTarget, GLint srcLevel, GLint srcX,
+                                           GLint srcY, GLint srcZ, GLuint dstName, GLenum dstTarget,
+                                           long dstLevel, long dstX, long dstY, long dstZ, long width,
+                                           long height, long depth);
+typedef void (*cgl_blit_framebuffer_direct_proc)(GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1,
+                                                 GLint dstX0, GLint dstY0, GLint dstX1, GLint dstY1,
+                                                 unsigned long mask, unsigned long filter);
 typedef const GLubyte *(*cgl_get_stringi_proc)(GLenum name, GLuint index);
 static cgl_copy_image_proc p_glCopyImageSubData;
 static cgl_blit_framebuffer_proc p_glBlitFramebuffer;
@@ -4451,8 +4459,10 @@ static int gpuCopy(CGLContextObj context, GLuint source, GLenum sourceTarget, GL
         method = p_glBlitFramebuffer ? GPU_COPY_BLIT : GPU_COPY_NONE;
     switch (method) {
     case GPU_COPY_IMAGE:
-        p_glCopyImageSubData(source, sourceTarget, 0, 0, 0, 0, destination, destinationTarget, 0, 0, 0, 0,
-                             width, height, 1);
+        GL_HOST_CALL(((cgl_copy_image_direct_proc) p_glCopyImageSubData)(source, sourceTarget, 0, 0, 0, 0, destination,
+                                                                         destinationTarget, 0, 0, 0, 0, width, height, 1),
+                     p_glCopyImageSubData(source, sourceTarget, 0, 0, 0, 0, destination, destinationTarget, 0, 0, 0, 0,
+                                          width, height, 1));
         return 1;
     case GPU_COPY_BLIT:
         break;
@@ -4477,7 +4487,9 @@ static int gpuCopy(CGLContextObj context, GLuint source, GLenum sourceTarget, GL
     glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, sourceTarget, source, 0);
     host_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, context->copy_framebuffers[1]);
     glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, destinationTarget, destination, 0);
-    p_glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    GL_HOST_CALL(((cgl_blit_framebuffer_direct_proc) p_glBlitFramebuffer)(0, 0, width, height, 0, 0, width, height,
+                                                                          GL_COLOR_BUFFER_BIT, GL_NEAREST),
+                 p_glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST));
     // Detached again, so that the framebuffers keep no texture alive.
     glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, sourceTarget, 0, 0);
     glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, destinationTarget, 0, 0);
@@ -5321,6 +5333,11 @@ static CGLError readBackSurface(IOSurfaceRef ioSurface, int onlyIfUnmodified) {
     // nothing newer either. Other textures are copied, so that changes made
     // in other ways (glTexSubImage2D, glCopyTexSubImage2D) reach the surface.
     if (binding.context && onlyIfUnmodified && binding.rendered != 0 && !binding.dirty)
+        binding.context = NULL;
+    // A texture GL never rendered into holds nothing newer than rendering
+    // another API has made into a copy of its own and not yet written back
+    // (Metal without a DMA-BUF): copying the texture would overwrite it.
+    if (binding.context && onlyIfUnmodified && binding.rendered == 0 && _IOSurfaceHasPendingGPUWrite(ioSurface))
         binding.context = NULL;
     if (binding.context)
         CGLRetainContext(binding.context);
@@ -6583,6 +6600,15 @@ CGLError CGLSetParameter(CGLContextObj context, CGLContextParameter parameter, c
         remakeWindowSurfaceForOpacity(context);
         return kCGLNoError;
     }
+    if (parameter == kCGLCPSurfaceBackingSize)
+    {
+        // macOS 26.7.3 takes any pair, zero and negative sizes included.
+        lockContextState(context);
+        context->backing_size[0] = value[0];
+        context->backing_size[1] = value[1];
+        pthread_mutex_unlock(&context->lock);
+        return kCGLNoError;
+    }
     // 280 and 284 size internal function caches of the original implementation
     // (set by SDL 1.2, among others); they have no observable effect here.
     if (parameter == 280 || parameter == 284)
@@ -6605,6 +6631,14 @@ CGLError CGLGetParameter(CGLContextObj context, CGLContextParameter parameter, G
     if (parameter == kCGLCPSurfaceOpacity)
     {
         *value = context->surface_opacity;
+        return kCGLNoError;
+    }
+    if (parameter == kCGLCPSurfaceBackingSize)
+    {
+        lockContextState(context);
+        value[0] = context->backing_size[0];
+        value[1] = context->backing_size[1];
+        pthread_mutex_unlock(&context->lock);
         return kCGLNoError;
     }
     fprintf(stderr, "CGLGetParameter unimplemented for parameter %d\n", parameter);

@@ -21,7 +21,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSFont.h>
 #import <AppKit/NSParagraphStyle.h>
 #import <AppKit/NSTextView.h>
+#import <CoreText/CTStringAttributes.h>
 #import <UIFoundation/UIFoundationGraphicsContext.h>
+
+#import "NSLayoutManager-Private.h"
 
 // The attribute keys carry the string values macOS gives them, which is also what archived attributed strings
 // and CoreText's kCTFontAttributeName and kCTParagraphStyleAttributeName use.
@@ -145,6 +148,14 @@ NSFont *NSFontAttributeInDictionary(NSDictionary *dictionary) {
         font = _UIFoundationDefaultTextFont();
 
     return font;
+}
+
+// Tracking replaces kerning, also when it is 0. Only a kerning of 0 switches the pair kerning of the font off. As in a CTLine.
+_UIFKerning _UIFKerningForAttributes(NSDictionary *attributes) {
+    NSNumber *kern = [attributes objectForKey: NSKernAttributeName];
+    NSNumber *tracking = [attributes objectForKey: (NSString *) kCTTrackingAttributeName];
+    _UIFKerning kerning = {[tracking != nil ? tracking : kern doubleValue], kern == nil || [kern doubleValue] != 0};
+    return kerning;
 }
 
 NSColor *NSForegroundColorAttributeInDictionary(NSDictionary *dictionary) {

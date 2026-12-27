@@ -9,6 +9,29 @@ NSErrorDomain const AMSErrorDomain = @"AMSErrorDomain";
 // What macOS reports when the bag could not be loaded.
 static const NSInteger bagLoadFailed = 203;
 
+const NSInteger AMSLookupMaximumBatchSize = 50;
+
+NSString *NSStringFromBagValueType(AMSBagValueType type)
+{
+	switch (type) {
+	case AMSBagValueTypeArray:
+		return @"Array";
+	case AMSBagValueTypeBool:
+		return @"Bool";
+	case AMSBagValueTypeDouble:
+		return @"Double";
+	case AMSBagValueTypeInteger:
+		return @"Integer";
+	case AMSBagValueTypeString:
+		return @"String";
+	case AMSBagValueTypeURL:
+		return @"URL";
+	case AMSBagValueTypeDictionary:
+		return @"Dictionary";
+	}
+	return nil;
+}
+
 @implementation AMSBagValue
 
 - (instancetype)initWithKey:(NSString *)key valueType:(AMSBagValueType)valueType
@@ -34,6 +57,15 @@ static const NSInteger bagLoadFailed = 203;
 		id value = [self valueWithError:&error];
 		completion(value, NO, error);
 	});
+}
+
+- (AMSPromise *)valuePromise
+{
+	AMSMutablePromise *promise = [AMSMutablePromise new];
+	[self valueWithCompletion:^(id value, BOOL flag, NSError *error) {
+		[promise finishWithResult:value error:error];
+	}];
+	return promise;
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
@@ -63,7 +95,7 @@ static const NSInteger bagLoadFailed = 203;
 + (instancetype)bagForProfile:(NSString *)profile profileVersion:(NSString *)profileVersion
 {
 	if (profile == nil || profileVersion == nil)
-		[NSException raise:NSInternalInconsistencyException format:@"Unexpected nil reference: %s", profile == nil ? "profile" : "profileVersion"];
+		[NSException raise:NSInternalInconsistencyException format:@"A bag needs a %s", profile == nil ? "profile" : "profileVersion"];
 
 	static NSMutableDictionary<NSArray *, AMSBag *> *bags;
 	@synchronized ([AMSBag class]) {

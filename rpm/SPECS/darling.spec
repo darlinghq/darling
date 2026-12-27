@@ -103,6 +103,8 @@ Extra components for Darling that are not part of a typical ("stock") installati
 Summary:    Darling components that run on Linux
 Group:      Utility
 Requires:   python3
+# Optional: Mac programs sending mouse and keyboard input to other programs on X11.
+Recommends: libXtst
 %if %{with fexcore}
 # 16 KB-page hosts run x86_64 programs inside muvm.
 Recommends: muvm

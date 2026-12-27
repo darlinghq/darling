@@ -24,13 +24,18 @@ add_framework(AppleMediaServices
 	VERSION ${FRAMEWORK_VERSION}
 
 	SOURCES
+		src/ACAccountStore+AMS.m
 		src/AMSBag.m
+		src/AMSConstants.m
+		src/AMSPromise.m
 		src/AMSPushHandler.m
+		src/AMSStubClasses.m
 
 	DEPENDENCIES
 		system
 		objc
 		Foundation
+		Accounts
 )
 
 target_include_directories(AppleMediaServices PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
@@ -45,4 +50,15 @@ if(ENABLE_TESTS)
 	target_link_libraries(AppleMediaServices_test system objc Foundation AppleMediaServices)
 	add_test(NAME AppleMediaServices COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:AppleMediaServices_test>)
 	set_tests_properties(AppleMediaServices PROPERTIES TIMEOUT 60)
+	add_darling_executable(AppleMediaServices_symbols_test "${CMAKE_SOURCE_DIR}/tests/src/applemediaservices_symbols.m")
+	target_link_libraries(AppleMediaServices_symbols_test system objc Foundation AppleMediaServices)
+	add_test(NAME AppleMediaServices_symbols COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:AppleMediaServices_symbols_test>)
+	set_tests_properties(AppleMediaServices_symbols PROPERTIES TIMEOUT 60)
+	foreach (name IN ITEMS account_stores promise)
+		add_darling_executable(AppleMediaServices_${name}_test "${CMAKE_SOURCE_DIR}/tests/src/applemediaservices_${name}.m")
+		target_compile_options(AppleMediaServices_${name}_test PRIVATE -fobjc-arc)
+		target_link_libraries(AppleMediaServices_${name}_test system objc Foundation Accounts AppleMediaServices)
+		add_test(NAME AppleMediaServices_${name} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:AppleMediaServices_${name}_test>)
+		set_tests_properties(AppleMediaServices_${name} PROPERTIES TIMEOUT 120)
+	endforeach()
 endif()

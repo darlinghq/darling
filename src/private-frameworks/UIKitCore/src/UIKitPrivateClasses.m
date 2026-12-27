@@ -21,15 +21,22 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 //
 // The superclasses and the behaviour below were read with public API (class_getSuperclass, conformsToProtocol: and the
 // properties of a new instance) on macOS 26.7.3. The classes' other methods are not known: a call to one raises, naming
-// the method. Test: tests/src/uikit_private_classes.m
+// the method. Exceptions are the methods under Tabs, which News calls; they were measured by calling them. Test: tests/src/uikit_private_classes.m
 //
-// Only the name and superclass are known of _UICoreUIEffect, _UISheetPresentationController, _UIVisualEffectSubview,
+// Only the name and superclass are known of _UICoreUIEffect, _UIRemoteViewController, _UISheetPresentationController, _UIVisualEffectSubview,
 // UISOpenURLAction, UITextInteractionAssistant, UITextEffectsWindow and the two window classes above it; what
 // _UICellAccessoryConfiguration does was measured on its subclasses.
 //
+// The initializer of _UIScrollPocketInteraction is another method that News calls.
+//
 // Known differences from macOS:
 // - _UISheetAnimationController and _UIViewControllerTransitionContext adopt UIKit's transition protocols there.
-// - _UITabElementGroup has children, an empty array in a new one.
+// - _UITabElementGroup has a selectedChild, nil in a new one, and the getters _allowsReordering and _sidebarAppearance.
+//   The sidebar has _delegate and _isEditable.
+// - A tab bar controller's selectedTab is the element its selected controller had when viewControllers was set (for a
+//   group, its child), or a generated tab without one. A tab bar item set later with setTabBarItem: is filled from the
+//   element at once. A controller that had the search element ends up with a new item.
+// - The sidebar of a new tab bar controller is not hidden there. Darling shows no sidebar.
 // - Two new objects of the _UITab classes or of _UISheetDetent are equal there, and two new
 //   _UICollectionViewListLayoutSection objects are not.
 // - The effect, symbol configuration, detent and gesture recognizers support secure coding there.
@@ -38,6 +45,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // - The title of a new UICustomViewMenuElement is nil there.
 #import "UIKitPrivate.h"
 #import <BaseBoard/BSAction.h>
+#import <objc/runtime.h>
 
 #define DEFINE_CLASS(name, superclass) \
 	@interface name : superclass \
@@ -175,6 +183,7 @@ DEFINE_CLASS(UITextEffectsWindow, UIAutoRotatingWindow)
 #pragma mark - Controllers, transitions and sheets
 
 DEFINE_CLASS(UIApplicationRotationFollowingController, UIViewController)
+DEFINE_CLASS(_UIRemoteViewController, UIViewController)
 DEFINE_CLASS(_UISheetPresentationController, UISheetPresentationController)
 DEFINE_CLASS(_UISheetAnimationController, NSObject)
 DEFINE_CLASS(_UISheetDetent, UISheetPresentationControllerDetent)
@@ -203,10 +212,69 @@ CODE_OBJECTS
 
 #pragma mark - Tabs
 
-DEFINE_CLASS(_UITab, UITab)
+// The placements of _tabBarPlacement: 0 to 5, and -1 for UITabPlacementAutomatic and unknown values.
+static const UITabPlacement tab_bar_placements[] = {
+	UITabPlacementDefault, UITabPlacementPinned, UITabPlacementFixed,
+	UITabPlacementMovable, UITabPlacementSidebarOnly, UITabPlacementOptional,
+};
+#define TAB_BAR_PLACEMENTS ((NSInteger)(sizeof(tab_bar_placements) / sizeof(tab_bar_placements[0])))
+
+@interface _UITab : UITab
+@property (nonatomic, weak) UIViewController *elementController;
+@end
+
+// Each change goes to the tab bar item of the last controller this was set on by _uip_setTabElement:.
+@implementation _UITab
+- (void)setElementController:(UIViewController *)controller
+{
+	_elementController = controller;
+	controller.tabBarItem.title = self.title;
+	controller.tabBarItem.image = self.image;
+	controller.tabBarItem.badgeValue = self.badgeValue;
+	controller.tabBarItem.enabled = self.enabled;
+}
+- (void)setTitle:(NSString *)title
+{
+	[super setTitle:title];
+	_elementController.tabBarItem.title = title;
+}
+- (void)setImage:(UIImage *)image
+{
+	[super setImage:image];
+	_elementController.tabBarItem.image = image;
+}
+- (void)setBadgeValue:(NSString *)value
+{
+	[super setBadgeValue:value];
+	_elementController.tabBarItem.badgeValue = value;
+}
+- (void)setEnabled:(BOOL)enabled
+{
+	[super setEnabled:enabled];
+	_elementController.tabBarItem.enabled = enabled;
+}
+- (NSString *)_identifier { return self.identifier; }
+- (NSInteger)_tabBarPlacement
+{
+	for (NSInteger i = 0; i < TAB_BAR_PLACEMENTS; i++) {
+		if (tab_bar_placements[i] == self.preferredPlacement)
+			return i;
+	}
+	return -1;
+}
+- (void)_setTabBarPlacement:(NSInteger)placement
+{
+	BOOL known = placement >= 0 && placement < TAB_BAR_PLACEMENTS;
+	self.preferredPlacement = known ? tab_bar_placements[placement] : UITabPlacementAutomatic;
+}
+@end
 
 @interface _UITabElement : _UITab
 - (instancetype)initWithIdentifier:(NSString *)identifier title:(NSString *)title image:(UIImage *)image;
+@end
+
+@interface _UITabSearchElement : _UITabElement
+- (instancetype)init;
 @end
 
 @implementation _UITabElement
@@ -214,9 +282,85 @@ DEFINE_CLASS(_UITab, UITab)
 {
 	return [super initWithTitle:title image:image identifier:identifier viewControllerProvider:nil];
 }
++ (_UITabElement *)_searchElement { return [[_UITabSearchElement alloc] init]; }
 @end
 
-DEFINE_CLASS(_UITabElementGroup, _UITabElement)
+@implementation _UITabSearchElement
+- (instancetype)init
+{
+	if ((self = [super initWithIdentifier:@"com.apple.UIKit.Search" title:@"Search"
+	                                image:[UIImage systemImageNamed:@"magnifyingglass"]]))
+		self.preferredPlacement = UITabPlacementPinned;
+	return self;
+}
+@end
+
+@interface _UITabElementGroup : _UITabElement
+@property (nonatomic, setter=_setAllowsReordering:) BOOL allowsReordering;
+@property (nonatomic, setter=_setSidebarAppearance:) NSUInteger sidebarAppearance;
+@property (nonatomic, weak, setter=_setDelegate:) id _delegate;
+@end
+
+// Unlike those of a UITabGroup, the children have no parent.
+@implementation _UITabElementGroup {
+	NSArray<UITab *> *_children;
+}
+- (instancetype)initWithIdentifier:(NSString *)identifier title:(NSString *)title image:(UIImage *)image
+                          children:(NSArray<UITab *> *)children
+{
+	NSParameterAssert(children);
+	if ((self = [super initWithIdentifier:identifier title:title image:image]))
+		_children = [children copy];
+	return self;
+}
+- (NSArray<UITab *> *)children { return _children ?: @[]; }
+- (void)_setChildren:(NSArray<UITab *> *)children
+{
+	NSParameterAssert(children);
+	_children = [children copy];
+}
+@end
+
+@implementation UITabBarController (PrivateSidebar)
+- (UITabBarControllerSidebar *)_uip_sidebar { return self.sidebar; }
+// The modes are those of UITabBarControllerMode; an unknown one is automatic.
+- (void)_uip_setPreferredSidebarMode:(NSInteger)mode
+{
+	BOOL known = mode == UITabBarControllerModeTabBar || mode == UITabBarControllerModeTabSidebar;
+	self.mode = known ? (UITabBarControllerMode)mode : UITabBarControllerModeAutomatic;
+}
+@end
+
+@implementation UITabBarControllerSidebar (PrivateSidebar)
+- (void)_setDelegate:(id<UITabBarControllerSidebarDelegate>)delegate { self.delegate = delegate; }
+// Darling shows no sidebar that could be edited. On macOS a sidebar without a window does not become editable either.
+- (void)_setEditable:(BOOL)editable {}
+@end
+
+@implementation UIViewController (PrivateTabElement)
+- (_UITab *)_uip_tabElement { return objc_getAssociatedObject(self, @selector(_uip_tabElement)); }
+- (void)_uip_setTabElement:(_UITab *)element
+{
+	_UITab *old = [self _uip_tabElement];
+	if (old.elementController == self)
+		old.elementController = nil;
+	objc_setAssociatedObject(self, @selector(_uip_tabElement), element, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+	element.elementController = self;
+}
+@end
+
+// Only remembered: interactivePopGestureRecognizer does not depend on the bar in Darling.
+@implementation UINavigationController (PrivateInteractivePop)
+- (BOOL)_allowsInteractivePopWhenNavigationBarHidden
+{
+	return [objc_getAssociatedObject(self, @selector(_allowsInteractivePopWhenNavigationBarHidden)) boolValue];
+}
+- (void)_setAllowsInteractivePopWhenNavigationBarHidden:(BOOL)allows
+{
+	objc_setAssociatedObject(self, @selector(_allowsInteractivePopWhenNavigationBarHidden), @(allows),
+	                         OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+@end
 
 #pragma mark - Configurations, effects and traits
 
@@ -295,7 +439,15 @@ DEFINE_CLASS(UIWKTextInteractionAssistant, UITextInteractionAssistant)
 
 DEFINE_INTERACTION(_UIScrollPocketCollectorInteraction)
 DEFINE_INTERACTION(_UIScrollPocketContainerInteraction, NO_INIT)
-DEFINE_INTERACTION(_UIScrollPocketInteraction, NO_INIT)
+// News makes one with this initializer. Test: tests/src/uikit_private_methods.m
+DEFINE_INTERACTION(_UIScrollPocketInteraction, NO_INIT
+	- (instancetype)initWithScrollView:(UIScrollView *)scrollView edge:(UIRectEdge)edge style:(NSInteger)style { return [super init]; })
+
+@implementation UIViewController (PrivateBars)
+- (UINavigationBar *)_hostingNavigationBar { return nil; }
+/* On macOS 26.7.3 it does not load a plain controller's view and moves nothing, not even a tab bar that is out of place. */
+- (void)_updateTabBarLayout {}
+@end
 
 #pragma mark - Other classes
 

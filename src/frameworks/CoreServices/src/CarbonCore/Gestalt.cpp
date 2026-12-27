@@ -21,6 +21,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <cstring>
 #include <cstdio>
 #include <sys/sysctl.h>
+#include <mach/machine.h>
 #include <CarbonCore/Gestalt.h>
 #include <map>
 #include <mutex>
@@ -99,6 +100,52 @@ static const struct { OSType selector; SInt32 value; } kStandardSelectors[] = {
 	{ 'vm  ', 0x00000011 },
 	{ 'wind', 0x000001ff },
 };
+
+#ifdef __ppc__
+// Whether the system answers an integer sysctl, and its value. hw.optional has only what the processor has.
+static bool processorProperty(const char* name, int* property)
+{
+	size_t size = sizeof(*property);
+	return sysctlbyname(name, property, &size, nullptr, 0) == 0;
+}
+
+// The selectors that describe a PowerPC processor. They are those of Mac OS X for PowerPC: Gestalt.h of its SDKs gives
+// the selectors, the processors and the feature bits.
+// Test: tests/ppc-altivec/altivec.c
+static bool processorSelector(OSType type, SInt32* value)
+{
+	int property;
+
+	switch (type)
+	{
+	case gestaltNativeCPUtype:
+	case gestaltNativeCPUfamily:
+		*value = processorProperty("hw.cpusubtype", &property) && property == CPU_SUBTYPE_POWERPC_7400
+			? gestaltCPUG4 : gestaltCPU750;
+		return true;
+	case gestaltPowerPCProcessorFeatures:
+	{
+		static const struct { const char* property; int bit; } features[] = {
+			{ "hw.optional.graphicsops", gestaltPowerPCHasGraphicsInstructions },
+			{ "hw.optional.stfiwx", gestaltPowerPCHasSTFIWXInstruction },
+			{ "hw.optional.fsqrt", gestaltPowerPCHasSquareRootInstructions },
+			{ "hw.optional.dcba", gestaltPowerPCHasDCBAInstruction },
+			{ "hw.optional.altivec", gestaltPowerPCHasVectorInstructions },
+			{ "hw.optional.datastreams", gestaltPowerPCHasDataStreams },
+		};
+		*value = 0;
+		for (const auto& feature : features)
+		{
+			if (processorProperty(feature.property, &property))
+				*value |= 1 << feature.bit;
+		}
+		return true;
+	}
+	default:
+		return false;
+	}
+}
+#endif
 
 // Selectors an application installs or replaces. They are the process's own: nothing is shared with
 // other processes.
@@ -217,6 +264,10 @@ OSErr Gestalt(OSType type, SInt32* value)
 	}
 	if (function)  // called without the lock: it may call Gestalt itself
 		return function(type, value);
+#ifdef __ppc__
+	if (processorSelector(type, value))
+		return noErr;
+#endif
 	switch (type)
 	{
 	case gestaltSystemVersion:

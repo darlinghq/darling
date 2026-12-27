@@ -268,3 +268,4 @@ const CFStringRef _kLSExecutableFilenameLowerCaseKey = CFSTR("LSExecutableFilena
 const CFStringRef _kLSLaunchBeforeTranslocationLaunchBundlePathKey = CFSTR("LSLaunchBeforeTranslocationLaunchBundlePathKey");
 const CFStringRef _kLSOpenOptionAddToRecentsKey = CFSTR("_kLSOpenOptionAddToRecentsKey");
 const CFStringRef _kLSOpenOptionHideKey = CFSTR("_kLSOpenOptionHideKey");
+const CFStringRef _kLSApplicationTypeToRestoreKey = CFSTR("LSApplicationTypeToRestore");

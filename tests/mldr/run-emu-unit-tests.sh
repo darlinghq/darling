@@ -231,7 +231,7 @@ run_test mldr_i386_loader_test "$cc" "${mldr_cflags[@]}" "-I$out/include" "-I$ro
 	"$root/tests/mldr/i386_loader.c" "$root/src/startup/mldr/exec_policy.c" "$root/src/startup/mldr/commpage.c" \
 	"$root/src/startup/mldr/dylinker_path.c" "$root/src/startup/mldr/fat_slice.c" \
 	"$emu_dir/emu_space32.c" "$emu_dir/emu_guest_alloc32.c" "$emu_dir/emu_elfcalls32.c" "$emu_dir/emu_hostobj32.c" \
-	"$root/src/startup/mldr/macho_swap.c" "$emu_dir/ppc/emu_ppc_commpage.c"
+	"$root/src/startup/mldr/macho_swap.c" "$emu_dir/ppc/emu_ppc_commpage.c" "$emu_dir/ppc/emu_ppc_model.c"
 covered_ctest+=(mldr_i386_loader)
 
 # emu_engine.cpp is C++; the C sources are compiled by the C compiler first
@@ -299,8 +299,16 @@ fi
 
 # the commpage of a PowerPC process: plain C, needs no backend
 run_test mldr_ppc_commpage_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/ppc_commpage.c" \
-	"$emu_dir/ppc/emu_ppc_commpage.c" "$emu_dir/emu_guest_alloc32.c"
-covered_ctest+=(mldr_ppc_commpage)
+	"$emu_dir/ppc/emu_ppc_commpage.c" "$emu_dir/ppc/emu_ppc_model.c" "$emu_dir/emu_guest_alloc32.c"
+covered_ctest+=(mldr_ppc_commpage 'mldr_ppc_commpage_${cpu}')
+for cpu in G3 G4; do
+	DARLING_PPC_CPU=$cpu run_test mldr_ppc_commpage_${cpu}_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/ppc_commpage.c" \
+		"$emu_dir/ppc/emu_ppc_commpage.c" "$emu_dir/ppc/emu_ppc_model.c" "$emu_dir/emu_guest_alloc32.c"
+done
+
+# the processor of a PowerPC process
+run_test mldr_ppc_model_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/ppc_model.c" "$emu_dir/ppc/emu_ppc_model.c"
+covered_ctest+=(mldr_ppc_model)
 
 # the PowerPC backend, libdarling-ppc.so: the dolphin-ppc cores and emu/ppc/backend/darling_ppc.cpp. The sources are the
 # ones dolphin-ppc's CMakeLists.txt builds for aarch64: DOLPHIN_PPC_SOURCES and the list its aarch64 branch adds (the JIT,
@@ -378,6 +386,7 @@ fi
 
 # the guest programs through a built shim (mldr_emu_guest in the WITH_FEXCORE block of CMake; needs a 4 KiB-page host).
 # A SKIP (exit 77) names its reason in the last line of the log. Whoever sets EMU_REQUIRE_GUEST=1 wants it to fail.
+covered_ctest+=(mldr_emu_guest)
 if [ -n "${EMU_BACKEND_LIB:-}" ]; then
 	echo "== mldr_emu_guest"
 	"$root/tests/mldr/run-emu-guest-tests.sh" "$EMU_BACKEND_LIB" > "$out/mldr_emu_guest.log" 2>&1
@@ -457,7 +466,8 @@ covered+=(tests/launcher/path.c)
 
 # A test added to CMake must be added here too, or it would silently go unrun on arm64. The lists
 # are read from CMake and an empty result is an error, so a moved or reworded file cannot make
-# the guard pass vacuously. Not guarded: the compile flags and the mldr source lists.
+# the guard pass vacuously. Not guarded: the compile flags, the mldr source lists, and that a name in covered_ctest has its
+# run_test line.
 launcher_cmake=$root/src/startup/CMakeLists.txt
 mldr_cmake=$root/src/startup/mldr/CMakeLists.txt
 registered_launcher=$(grep -o 'tests/launcher/[A-Za-z0-9_-]*\.c' "$launcher_cmake" 2> /dev/null | sort -u)
@@ -467,17 +477,15 @@ registered_launcher=$(grep -o 'tests/launcher/[A-Za-z0-9_-]*\.c' "$launcher_cmak
 not_run_here=(
 	# host tests this script has no build recipe for yet
 	mldr_socket_bitmap mldr_native_fork mldr_image_protection mldr_interpreter_path mldr_dylinker_path mldr_fat_slice mldr_exec_target
-	mldr_emu_external mldr_apple_vector mldr_stack_strings mldr_commpage mldr_write_watch mldr_macho_swap mldr_exec_policy
+	mldr_emu_external mldr_apple_vector mldr_stack_strings mldr_commpage mldr_write_watch mldr_exec_policy
 	# needs two probe libraries built beside it
 	mldr_dlopen_host
-	# need submodule and generated headers
-	mldr_layout_retry mldr_special_env
+	# need headers of a submodule, or generated ones
+	mldr_layout_retry mldr_special_env mldr_macho_swap
 	# x86_64 hosts only
 	mldr_cpu_caps_x86 mldr_emu_compat32 mldr_emu_compat32_no_fsgsbase
 	# need a built mldr or FEXCore shim
 	mldr_sockpath_missing mldr_sockpath_empty mldr_sockpath_set mldr_emu_callbacks
-	# run above only when EMU_BACKEND_LIB is set, which no CI job does (fex-shim.yaml sets FEXCORE_SHIM)
-	mldr_emu_guest
 )
 registered_mldr=$(awk '/^[ \t]*#/ {next}
 	{line = tolower($0); calls = gsub(/add_test[ \t]*\(/, "", line)}

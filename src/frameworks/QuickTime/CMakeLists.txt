@@ -106,6 +106,7 @@ if(ENABLE_TESTS AND "i386" IN_LIST DARLING_ARCHS)
             quicktime_time_base
             quicktime_resource_movie
             quicktime_sound_import
+            quicktime_compressed_import
             quicktime_movie_controller
             quicktime_movie_video
             quicktime_decompress_image

@@ -110,6 +110,7 @@ struct QDPort {
 	SInt8 pixelsState;      // lock (0x80) and purge (0x40) flags of the pixels (GetPixelsState)
 	PixMapHandle pixMapOverride; // the pixel map that SetPortPix gave the port, which GetPortPixMap returns, or NULL
 	Ptr heldPixels;         // the pixels the port owned when SetPortPix replaced them, freed with the port
+	Boolean colorNumbers;    // a basic port of the classic launcher: fgColor and bkColor of the record are color numbers
 	Boolean grafPortLayout;  // a window port of the classic launcher made by NewWindow: the record starts as a GrafPort (portBits at offset 2), not a CGrafPort
 	short chExtraState;      // chExtra and fracHPen as QuickDraw keeps them, which a GrafPort layout has no place for in the record
 	short fracHPenState;
@@ -220,6 +221,10 @@ QD_HIDDEN Boolean QDOutlineChosenFor(short familyID);
 // Forgets the table of font families, so that it is built again (QDFonts.c)
 QD_HIDDEN void QDFontFamiliesFlush(void);
 // Picture recording (QDRecord.inc): OpenCPicture / ClosePicture. These are internal to the framework, not exported.
+// The port record's fgColor (offset 80) and bkColor (84) after the foreground (fore) or background color of the port was set
+QD_HIDDEN void QDPortUpdateColorIndex(struct QDPort *p, Boolean fore);
+// The current port's foreground (fore) or background color is the palette entry that has the index of the device to itself
+QD_HIDDEN void QDPortUsePaletteIndex(Boolean fore, short entry);
 QD_HIDDEN void QDRecordColor(struct QDPort *p, Boolean fore, const RGBColor *c);
 QD_HIDDEN void QDRecordRect(struct QDPort *p, unsigned op, const Rect *r, const QDPattern *pat);
 QD_HIDDEN void QDRecordLine(struct QDPort *p, Point from, Point to);

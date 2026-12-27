@@ -137,3 +137,11 @@ void* separatorColorForDarkMode(void) {
     if (verbose) puts("STUB: separatorColorForDarkMode called");
     return NULL;
 }
+
+// Values read via dlsym on macOS 26 (arm64e).
+// Test: tests/src/datadetectors-constants.m
+NSString * const kDataDetectorsActionUTIContactCreate = @"com.apple.contact.create";
+NSString * const kDataDetectorsAuthorAsStringKey = @"AuthorAsString";
+NSString * const kDataDetectorsEventTitleKey = @"EventTitle";
+NSString * const kDataDetectorsReferenceDateKey = @"ReferenceDate";
+NSString * const kDataDetectorsSpecialURLKey = @"SpecialURL";

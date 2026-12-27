@@ -14,14 +14,14 @@
  * Clean-room forwarding stub interface for JetPack.framework.
  *
  * Only Objective-C class hierarchy (Rung 4 probe G-batch6-consts 05l) and
- * exported symbol names (Rung 5 export trie) are known. Ivar layouts,
+ * exported symbol names (Rung 5) are known. Ivar layouts,
  * Objective-C selectors, C signatures, version values, and C++ ABI layouts
  * are unknown; all C/C++ callable stubs return NULL/0 (GUESS) after logging
  * to stderr and preserving errno. The 122 C++ symbols are emitted as stub-only
  * placeholders from JetPackStubs.c and are not declared here.
  */
 
-/* GUESS: unprobed version symbols; values follow Rung 5 version 1.0.0. */
+/* GUESS: unprobed version symbols; placeholders matching this stub's version 1.0.0. */
 extern JETPACK_EXPORT const double JetPackVersionNumber;
 extern JETPACK_EXPORT const unsigned char JetPackVersionString[];
 

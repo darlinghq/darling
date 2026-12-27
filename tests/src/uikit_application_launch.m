@@ -5,10 +5,11 @@
 
 /* Runs UIApplicationMain: the delegate sees willFinishLaunching before didFinishLaunching with the
  * application Inactive, and the application becomes Active once AppKit reports activation. The test
- * waits for applicationDidBecomeActive:, up to a limit. */
+ * waits for applicationDidBecomeActive:, up to a limit, and reads the state there: another program may take
+ * the activation away again at any later turn of the run loop. */
 
 static NSMutableArray *sLog;
-static UIApplicationState sStateAtWill = -99, sStateAtDid = -99;
+static UIApplicationState sStateAtWill = -99, sStateAtDid = -99, sStateAtActive = -99;
 
 @interface LaunchDelegate : NSObject <UIApplicationDelegate>
 @end
@@ -28,6 +29,7 @@ static UIApplicationState sStateAtWill = -99, sStateAtDid = -99;
 }
 - (void)applicationDidBecomeActive:(UIApplication *)application
 {
+    sStateAtActive = application.applicationState;
     [self performSelector:@selector(check) withObject:nil afterDelay:0];
 }
 /* Runs after activation, or when the limit passes without it. */
@@ -35,10 +37,10 @@ static UIApplicationState sStateAtWill = -99, sStateAtDid = -99;
 {
     BOOL ok = [sLog isEqualToArray:@[@"will", @"did"]] &&
               sStateAtWill == UIApplicationStateInactive && sStateAtDid == UIApplicationStateInactive &&
-              [UIApplication sharedApplication].applicationState == UIApplicationStateActive;
+              sStateAtActive == UIApplicationStateActive;
     if (!ok)
-        fprintf(stderr, "FAIL log %s will %ld did %ld now %ld\n", [[sLog description] UTF8String],
-                (long)sStateAtWill, (long)sStateAtDid, (long)[UIApplication sharedApplication].applicationState);
+        fprintf(stderr, "FAIL log %s will %ld did %ld active %ld\n", [[sLog description] UTF8String],
+                (long)sStateAtWill, (long)sStateAtDid, (long)sStateAtActive);
     else
         puts("PASS UIKit application launch order and state");
     exit(ok ? 0 : 1);

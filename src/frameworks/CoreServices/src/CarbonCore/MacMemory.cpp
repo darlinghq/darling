@@ -102,12 +102,17 @@ static Table<const void*, long>& blockSizes()
 	return *sizes;
 }
 
+// The bytes asked for by the blocks that are in use
+static long g_bytesInUse;
+
 static void recordBlockSize(const void* p, long size)
 {
 	if (!p)
 		return;
 	std::lock_guard<TableLock> guard(g_blockSizesMutex);
-	blockSizes()[p] = size;
+	long& recorded = blockSizes()[p];
+	g_bytesInUse += size - recorded;
+	recorded = size;
 }
 
 // Returns whether p was a block recorded by this file
@@ -116,7 +121,19 @@ static bool forgetBlockSize(const void* p)
 	if (!p)
 		return false;
 	std::lock_guard<TableLock> guard(g_blockSizesMutex);
-	return blockSizes().erase(p) != 0;
+	auto block = blockSizes().find(p);
+	if (block == blockSizes().end())
+		return false;
+	g_bytesInUse -= block->second;
+	blockSizes().erase(block);
+	return true;
+}
+
+// For LaunchCFMApp, which counts a classic program's allocations against its partition. Not part of the public interface.
+extern "C" long _MemoryBytesInUse(void)
+{
+	std::lock_guard<TableLock> guard(g_blockSizesMutex);
+	return g_bytesInUse;
 }
 
 // The Memory Manager's result of the last call (MemError)
@@ -196,34 +213,32 @@ static inline void leafMove(const void* src, void* dst, size_t count)
 }
 #endif
 
-BLOCKMOVE_LEAF // QUIRK: a byteCount that is negative as a Size (high bit set) copies nothing, like 0, and MemError stays noErr.
+// QUIRK: a byteCount that is negative as a Size (high bit set) copies nothing, like 0, and MemError stays noErr.
 // Not documented (the book says only that 0 does nothing). Evidence: black-box observation on macOS 10.14.4 (i386, tier 2),
 // BlockMove(src, dst, -1) and (-2147483647) left the destination alone; a 68k list definition of a third-party program
 // computes the length of an empty cell as 0 - 1 and passes it, and works.
 // Test: tests/src/memory_manager_blockmove_negative.c
-static void moveBlock(const void* src, void* dst, size_t count)
+static inline __attribute__((always_inline)) void moveBlock(const void* src, void* dst, size_t count)
 {
-	if (count <= (size_t) (SIZE_MAX >> 1))
-		memmove(dst, src, count);
-	setMemErr(noErr);
+	leafMove(src, dst, count <= (size_t) (SIZE_MAX >> 1) ? count : 0);
 }
 
-void BlockMove(const void* src, void* dst, size_t count)
+BLOCKMOVE_LEAF void BlockMove(const void* src, void* dst, size_t count)
 {
 	moveBlock(src, dst, count);
 }
 
-void BlockMoveData(const void* src, void* dst, size_t count)
+BLOCKMOVE_LEAF void BlockMoveData(const void* src, void* dst, size_t count)
 {
 	moveBlock(src, dst, count);
 }
 
-void BlockMoveUncached(const void* src, void* dst, size_t count)
+BLOCKMOVE_LEAF void BlockMoveUncached(const void* src, void* dst, size_t count)
 {
 	moveBlock(src, dst, count);
 }
 
-void BlockMoveDataUncached(const void* src, void* dst, size_t count)
+BLOCKMOVE_LEAF void BlockMoveDataUncached(const void* src, void* dst, size_t count)
 {
 	moveBlock(src, dst, count);
 }
