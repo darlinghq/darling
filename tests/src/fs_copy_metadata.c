@@ -2,6 +2,8 @@
 // What FSCopyObjectSync and FSPathCopyObjectSync keep, as observed on macOS 26.7.3 (black box): the resource fork,
 // Finder information, extended attributes, the quarantine record, the modification date and the mode. macOS also keeps
 // the creation date, access control lists and the attributes of a symbolic link, which Darling does not store.
+// One check differs from macOS on purpose: copying a folder, macOS leaves out the "._" files in it, also a file of
+// the user that only has such a name ("the user's file beside x").
 #include <CoreServices/CoreServices.h>
 #include <dirent.h>
 #include <fcntl.h>
