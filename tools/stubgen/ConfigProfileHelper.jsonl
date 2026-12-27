@@ -1,0 +1,9 @@
+{"stubgen": 1, "name": "ConfigProfileHelper", "install_name": "/System/Library/PrivateFrameworks/ConfigProfileHelper.framework/Versions/A/ConfigProfileHelper", "out_dir": "src/private-frameworks/ConfigProfileHelper", "register": {"file": "src/private-frameworks/CMakeLists.txt", "line": "darling_add_unit(pfw-ConfigProfileHelper ConfigProfileHelper)"}, "kind": "framework", "parent": null, "framework_version": "A", "current_version": null, "compat_version": null, "ld_directives_dropped": 0, "probe": {}}
+["f", "_CPValidateProvisioningDictionariesExtViaBridge"]
+["f", "_CPValidateProvisioningDictionariesKeySuccess"]
+["f", "_CPValidateProvisioningDictionariesKeyVerifiedUsingUPP"]
+["f", "_XSCHelperAgentDeserializeReply"]
+["f", "_XSCHelperAgentPerformCommand"]
+["f", "_XSCHelperAgentPerformCommandAsync"]
+["f", "_XSCHelperAgentSerializeRequest"]
+["s", "_XSCHelperAgentErrorDomain"]

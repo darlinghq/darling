@@ -1,0 +1,7 @@
+{"stubgen": 1, "name": "libAXSafeCategoryBundle", "install_name": "/usr/lib/libAXSafeCategoryBundle.dylib", "out_dir": "src/libAXSafeCategoryBundle", "register": {"file": "src/CMakeLists.txt", "line": "darling_add_unit(libAXSafeCategoryBundle libAXSafeCategoryBundle)"}, "kind": "dylib", "parent": null, "framework_version": null, "current_version": null, "compat_version": null, "ld_directives_dropped": 0, "probe": {}}
+["f", "_AXSetUIAXReportSenderErrorLoggerFunction"]
+["f", "_AXSetValidationErrorLoggingFunction"]
+["f", "_UIAccessibilityInstallSafeCategories"]
+["f", "_UIAccessibilityInstallSafeCategory"]
+["c", "UIAccessibilitySafeCategory", "NSObject", []]
+["c", "_UIAccessibilitySwiftSafeCategory", "NSObject", []]
