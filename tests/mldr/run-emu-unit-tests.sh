@@ -296,6 +296,10 @@ for cpu in G3 G4; do
 		"$emu_dir/ppc/emu_ppc_commpage.c" "$emu_dir/ppc/emu_ppc_model.c" "$emu_dir/emu_guest_alloc32.c"
 done
 
+# the processor of a PowerPC process
+run_test mldr_ppc_model_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/ppc_model.c" "$emu_dir/ppc/emu_ppc_model.c"
+covered_ctest+=(mldr_ppc_model)
+
 # the PowerPC backend, libdarling-ppc.so: the dolphin-ppc cores and emu/ppc/backend/darling_ppc.cpp. The sources are the
 # ones dolphin-ppc's CMakeLists.txt builds for aarch64: DOLPHIN_PPC_SOURCES and the list its aarch64 branch adds (the JIT,
 # once the checkout has it), so a source added there cannot be missing here.

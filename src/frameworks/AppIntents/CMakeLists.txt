@@ -11,6 +11,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 		FRAMEWORK
 		SOURCES
 			src/AppIntents.swift
+			src/ShortcutParameters.swift
 			src/TypeDisplayRepresentation.swift
 			src/DisplayRepresentation.swift
 			src/DisplayProtocols.swift
@@ -24,6 +25,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 			src/StandardIntentValues.swift
 			src/FileEntity.swift
 			src/IntentFile.swift
+			src/IntentPerson.swift
 			src/IntentDialog.swift
 			src/ParameterOptions.swift
 			src/AppIntentError.swift
@@ -35,9 +37,11 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 			src/EntityPropertyQuery.swift
 			src/IntentResults.swift
 			src/SystemIntents.swift
+			src/SceneIntents.swift
 			src/AssistantProtocols.swift
 			src/AssistantPhrases.swift
 			src/AssistantBuilders.swift
+			src/AppDependency.swift
 		MODULES
 			UniformTypeIdentifiers
 			Foundation

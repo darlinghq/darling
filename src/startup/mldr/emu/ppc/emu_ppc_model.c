@@ -24,7 +24,12 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <stdlib.h>
 #include <string.h>
 
+// The vector instructions have a JIT on x86-64 hosts only
+#ifdef __x86_64__
+#define DEFAULT_MODEL EMU_PPC_MODEL_G4
+#else
 #define DEFAULT_MODEL EMU_PPC_MODEL_G3
+#endif
 
 static enum emu_ppc_model selected;
 
