@@ -19,9 +19,16 @@
 
 
 #include <Photos/Photos.h>
+#include <CoreGraphics/CGGeometry.h>
 #include <stdlib.h>
 #include <stdio.h>
 
+NSString * const PHImageResultRequestIDKey = @"PHImageResultRequestIDKey";
+NSString * const PHImageResultIsInCloudKey = @"PHImageResultIsInCloudKey";
+NSString * const PHImageResultIsDegradedKey = @"PHImageResultIsDegradedKey";
+NSString * const PHImageCancelledKey = @"PHImageCancelledKey";
+NSString * const PHImageErrorKey = @"PHImageErrorKey";
+const CGSize PHImageManagerMaximumSize = { -1.0, -1.0 };
 static int verbose = 0;
 
 __attribute__((constructor))

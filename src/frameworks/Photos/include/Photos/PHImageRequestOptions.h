@@ -18,7 +18,36 @@
 */
 
 #include <Foundation/Foundation.h>
+#include <CoreGraphics/CGGeometry.h>
 
-@interface PHImageRequestOptions : NSObject
+typedef NS_ENUM(NSInteger, PHImageRequestOptionsVersion) {
+    PHImageRequestOptionsVersionCurrent = 0,
+    PHImageRequestOptionsVersionUnadjusted = 1,
+    PHImageRequestOptionsVersionOriginal = 2
+};
+
+typedef NS_ENUM(NSInteger, PHImageRequestOptionsDeliveryMode) {
+    PHImageRequestOptionsDeliveryModeOpportunistic = 0,
+    PHImageRequestOptionsDeliveryModeHighQualityFormat = 1,
+    PHImageRequestOptionsDeliveryModeFastFormat = 2
+};
+
+typedef NS_ENUM(NSInteger, PHImageRequestOptionsResizeMode) {
+    PHImageRequestOptionsResizeModeNone = 0,
+    PHImageRequestOptionsResizeModeFast = 1,
+    PHImageRequestOptionsResizeModeExact = 2
+};
+
+typedef void (^PHAssetImageProgressHandler)(double progress, NSError *error, BOOL *stop, NSDictionary *info);
+
+@interface PHImageRequestOptions : NSObject <NSCopying>
+
+@property (nonatomic, assign) PHImageRequestOptionsVersion version;
+@property (nonatomic, assign) PHImageRequestOptionsDeliveryMode deliveryMode;
+@property (nonatomic, assign) PHImageRequestOptionsResizeMode resizeMode;
+@property (nonatomic, assign) CGRect normalizedCropRect;
+@property (nonatomic, assign, getter=isNetworkAccessAllowed) BOOL networkAccessAllowed;
+@property (nonatomic, assign, getter=isSynchronous) BOOL synchronous;
+@property (nonatomic, copy) PHAssetImageProgressHandler progressHandler;
 
 @end
