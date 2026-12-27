@@ -379,8 +379,8 @@ if (HAVE_PIPEWIRE_LIBRARY)
 	include(wrap_elf)
 	wrap_elf(pipewire "${PIPEWIRE_ELF_LIBRARY}" OPTIONAL darling_pipewire_available)
 endif ()
-if (HAVE_PIPEWIRE_AUDIO)
-	# The PipeWire client of the CoreAudio backend, a host library of ours (src/startup/mldr/CMakeLists.txt):
+if (HAVE_PIPEWIRE_LIBRARY)
+	# The PipeWire client of the CoreAudio and capture backends, a host library of ours (src/startup/mldr/CMakeLists.txt):
 	# 32-bit code cannot call into libpipewire itself.
 	wrap_elf(darling-pwclient $<TARGET_FILE:darling-pwclient-elf> OPTIONAL darling_pwclient_available)
 endif ()

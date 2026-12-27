@@ -43,9 +43,9 @@ if (NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
 	list(APPEND mldr_sources cpu_caps_x86.c)
 endif()
 
-# The PipeWire client as a host library, libdarling-pwclient.so: CoreAudio of every architecture uses it through
+# The PipeWire client as a host library, libdarling-pwclient.so: CoreAudio and capture of every architecture use it through
 # libdarling-pwclient.dylib, the i386 and ppc slices through the host library bridge (emu/hostlib/pwclient.hostlib).
-if (HAVE_PIPEWIRE_AUDIO)
+if (HAVE_PIPEWIRE_LIBRARY)
 	add_library(darling-pwclient-elf SHARED
 		${CMAKE_SOURCE_DIR}/src/libpipewire/pipe_client.c
 		${CMAKE_SOURCE_DIR}/src/libpipewire/pipe_volume.c
@@ -85,6 +85,7 @@ if (DARLING_EMU_GUESTS)
 		emu/hostlib/gen/Xi.c
 		emu/hostlib/gen/Xcursor.c
 		emu/hostlib/gen/Xext.c
+		emu/hostlib/gen/Xtst.c
 		emu/hostlib/gen/xkbfile.c
 		emu/hostlib/gen/EGL.c
 		emu/hostlib/gen/dbus.c
@@ -519,6 +520,7 @@ if (DARLING_EMU_GUESTS)
 			emu/emu_hostlib_x11.c emu/hostlib/gen/FreeType.c emu/hostlib/gen/fontconfig.c emu/hostlib/gen/png.c
 			emu/hostlib/gen/jpeg.c emu/hostlib/gen/jpeg62.c emu/hostlib/gen/gif.c emu/hostlib/gen/tiff.c emu/hostlib/gen/X11.c
 			emu/hostlib/gen/XRandR.c emu/hostlib/gen/Xi.c emu/hostlib/gen/Xcursor.c emu/hostlib/gen/Xext.c
+			emu/hostlib/gen/Xtst.c
 			emu/hostlib/gen/xkbfile.c emu/hostlib/gen/EGL.c emu/hostlib/gen/dbus.c
 			emu/hostlib/gen/wayland_client.c emu/hostlib/gen/wayland_cursor.c emu/hostlib/gen/wayland_egl.c
 			emu/hostlib/gen/xkbcommon.c emu/hostlib/gen/pulse.c emu/hostlib/gen/pipewire.c emu/hostlib/gen/pwclient.c
