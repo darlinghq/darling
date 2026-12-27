@@ -111,6 +111,7 @@ extern SCStreamFrameInfo const SCStreamFrameInfoPresenterOverlayContentRect;
 @property (readonly) NSInteger windowLayer;
 @property (readonly) SCRunningApplication *owningApplication;
 @property (readonly, getter=isOnScreen) BOOL onScreen;
+@property (readonly, getter=isActive) BOOL active;
 @end
 
 @interface SCDisplay : NSObject
