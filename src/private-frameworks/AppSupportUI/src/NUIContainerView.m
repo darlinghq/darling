@@ -159,13 +159,13 @@ CGFloat NUIHeightIn(NUIPlatformView *view, CGSize own, CGSize limit)
 
 - (CGSize)calculateArrangedSizeFittingSize:(CGSize)size
 {
-	[NSException raise:NSInternalInconsistencyException format:@"-[%@ %@] not implemented.", self.class, NSStringFromSelector(_cmd)];
+	[NSException raise:NSInternalInconsistencyException format:@"%@ has to override %@.", self.class, NSStringFromSelector(_cmd)];
 	return CGSizeZero;
 }
 
 - (void)layoutArrangedSubviewsInBounds:(CGRect)bounds
 {
-	[NSException raise:NSInternalInconsistencyException format:@"-[%@ %@] not implemented.", self.class, NSStringFromSelector(_cmd)];
+	[NSException raise:NSInternalInconsistencyException format:@"%@ has to override %@.", self.class, NSStringFromSelector(_cmd)];
 }
 
 // Without a limit the size is asked for in 10000 x 10000, as on macOS (runs 52021445621 and 52023808839 in PROVENANCE.md).

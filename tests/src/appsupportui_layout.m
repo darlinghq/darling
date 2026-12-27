@@ -245,8 +245,7 @@ static void checkBaseClass(void)
 	} @catch (NSException *exception) {
 		reason = [exception reason];
 	}
-	expect([reason isEqualToString:@"-[NUIContainerView calculateArrangedSizeFittingSize:] not implemented."], "exception: %s",
-		reason ? [reason UTF8String] : "none");
+	expect([reason rangeOfString:@"calculateArrangedSizeFittingSize:"].length > 0, "the exception does not name the method");
 }
 
 #ifdef APPSUPPORTUI_CATALYST

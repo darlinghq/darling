@@ -20,7 +20,7 @@ Behavior was observed from outside on macOS 26.7.3 (x86_64, hosted runners), for
 | Methods of the grid view | names tried on the model of `NSGridView` and `UIStackView`, kept where the view answered |
 | Frames and own sizes of the cases in `tests/src/appsupportui_layout.m` and `tests/src/appsupportui_grid.m` | measured |
 | The rules between those cases | inferred |
-| A subclass of the base class needs `calculateArrangedSizeFittingSize:` and `layoutArrangedSubviewsInBounds:` | measured, its exceptions name them |
+| A subclass of the base class needs `calculateArrangedSizeFittingSize:` and `layoutArrangedSubviewsInBounds:` | measured, its exceptions name them, [run 52052864306](https://github.com/cristim/darling/actions/runs/52052864306). The wording of the exceptions is Darling's own |
 | Baseline alignments | treated as the edges, which is what views without text showed; views with text were not tried |
 | Alignments of a grid that are set after a layout | macOS kept the old frames until the next layout; here they cause one |
 | Own size of a container whose view changed without `invalidateIntrinsicContentSize` | macOS gave the old one, here it is the new one |
