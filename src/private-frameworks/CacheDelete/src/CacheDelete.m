@@ -196,7 +196,7 @@ static void dispatchPurgeRequest(CFDictionaryRef options, NSString *token, Purge
     } else if (completion) {
         dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
             @autoreleasepool {
-                completion((CFDictionaryRef)purgeError(@"Failed to allocate purge request"));
+                completion((CFDictionaryRef)purgeError(@"No memory to start freeing space"));
             }
         });
     }
