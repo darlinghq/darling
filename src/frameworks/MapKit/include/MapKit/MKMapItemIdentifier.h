@@ -17,8 +17,22 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
 
-@interface MKMapItemIdentifier : NSObject
+NS_ASSUME_NONNULL_BEGIN
+
+@interface MKMapItemIdentifier : NSObject <NSSecureCoding, NSCopying>
+{
+@private
+    NSString *_identifierString;
+}
+
+- (nullable instancetype)initWithIdentifierString:(NSString *)string;
+- (instancetype)init NS_UNAVAILABLE;
++ (instancetype)new NS_UNAVAILABLE;
+
+@property (nonatomic, readonly) NSString *identifierString;
 
 @end
+
+NS_ASSUME_NONNULL_END
