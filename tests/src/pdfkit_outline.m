@@ -11,7 +11,6 @@
 static int g_failures = 0;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL line %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
 
-static NSString *g_firstPage = @"";
 static NSString *g_pageTree = @"<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>";
 
 // Object 1 is the catalog, 2 the page tree, 3 to 5 the pages; the others follow from 6.
@@ -20,7 +19,7 @@ static PDFDocument *documentWithTrailer(NSString *catalog, NSArray *others, NSSt
     NSMutableArray *objects = [NSMutableArray arrayWithObjects:
         [NSString stringWithFormat:@"<< /Type /Catalog /Pages 2 0 R %@ >>", catalog],
         g_pageTree,
-        [NSString stringWithFormat:@"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 300] %@ >>", g_firstPage],
+        @"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 300] >>",
         @"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 300] >>",
         @"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 300] >>",
         nil];
@@ -114,6 +113,25 @@ static void testReading(void)
     checkDestination(doc, [[root childAtIndex:5] destination], 0, 1, 4);
 }
 
+static NSUInteger g_pageLoads = 0;
+static id countPageAtIndex(id self, SEL selector, NSUInteger index)
+{
+    g_pageLoads++;
+    [NSException raise:NSInvalidArgumentException format:@"a page that cannot be made"];
+    return nil;
+}
+
+// The outline while no page of the document can be made.
+static PDFOutline *outlineWithoutPages(PDFDocument *doc)
+{
+    Method method = class_getInstanceMethod([PDFDocument class], @selector(pageAtIndex:));
+    IMP pageAtIndex = method_setImplementation(method, (IMP)countPageAtIndex);
+    g_pageLoads = 0;
+    PDFOutline *root = [doc outlineRoot];
+    method_setImplementation(method, pageAtIndex);
+    return root;
+}
+
 static void testBroken(void)
 {
     // /Next back to an earlier item, /First to an ancestor and to the outlines, an item its own /Next
@@ -197,14 +215,14 @@ static void testBroken(void)
     CHECK([[document(@"/Outlines 6 0 R", items) outlineRoot] numberOfChildren] == 3000);
 
     // a null /Dest does not hide /A, and a page that cannot be made does not lose the outline
-    g_firstPage = @"/Rotate 45";
-    root = [document(@"/Outlines 6 0 R", [NSArray arrayWithObjects:@"<< /First 7 0 R >>",
+    root = outlineWithoutPages(document(@"/Outlines 6 0 R", [NSArray arrayWithObjects:@"<< /First 7 0 R >>",
         @"<< /Dest null /A << /S /Named /N /NextPage >> /Next 8 0 R >>",
-        @"<< /Title (turned) /Dest [3 0 R /Fit] >>", nil]) outlineRoot];
-    g_firstPage = @"";
+        @"<< /Title (unmade) /Dest [3 0 R /Fit] >>", nil]));
+    CHECK(g_pageLoads == 1);
     CHECK([root numberOfChildren] == 2);
     CHECK([[[root childAtIndex:0] action] isKindOfClass:[PDFActionNamed class]]);
-    CHECK([[[root childAtIndex:1] label] isEqualToString:@"turned"]);
+    CHECK([[[root childAtIndex:1] label] isEqualToString:@"unmade"]);
+    CHECK([[root childAtIndex:1] destination] == nil);
 
     CHECK(document(@"", [NSArray array]) != nil);
     CHECK([document(@"", [NSArray array]) outlineRoot] == nil);
@@ -230,14 +248,6 @@ static void testBroken(void)
 
 // An object that Onyx2D raises for when it is first used.
 static NSString *const g_raising = @"<< /Length 999999999 >>\nstream\n\nendstream";
-
-static NSUInteger g_pageLoads = 0;
-static IMP g_pageAtIndex;
-static id countPageAtIndex(id self, SEL selector, NSUInteger index)
-{
-    g_pageLoads++;
-    return ((id (*)(id, SEL, NSUInteger))g_pageAtIndex)(self, selector, index);
-}
 
 static void testHostile(void)
 {
@@ -304,13 +314,8 @@ static void testHostile(void)
     NSMutableArray *items = [NSMutableArray arrayWithObject:@"<< /First 7 0 R >>"];
     for (int i = 0; i < 100; i++)
         [items addObject:[NSString stringWithFormat:@"<< /Dest [3 0 R /Fit] /Next %d 0 R >>", 8 + i]];
-    g_firstPage = @"/Rotate 45";
     doc = document(@"/Outlines 6 0 R", items);
-    g_firstPage = @"";
-    Method method = class_getInstanceMethod([PDFDocument class], @selector(pageAtIndex:));
-    g_pageAtIndex = method_setImplementation(method, (IMP)countPageAtIndex);
-    CHECK([[doc outlineRoot] numberOfChildren] == 100);
-    method_setImplementation(method, g_pageAtIndex);
+    CHECK([outlineWithoutPages(doc) numberOfChildren] == 100);
     CHECK(g_pageLoads == 1);
 }
 
