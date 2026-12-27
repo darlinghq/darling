@@ -4,9 +4,16 @@
 import AppKit
 import JetUIShims
 
-// A text style that lengths can follow: they grow and shrink with the preferred content size.
+// A text style that lengths can follow: they grow and shrink with its font.
 public protocol CustomTextStyle {
-    func scaledValue(_ value: CGFloat, compatibleWith traitCollection: JUTraitCollection) -> CGFloat
+    func font(compatibleWith traitCollection: JUTraitCollection) -> NSFont
+}
+
+extension CustomTextStyle {
+    func scaledValue(_ value: CGFloat, compatibleWith traitCollection: JUTraitCollection) -> CGFloat {
+        let usual = font(compatibleWith: JUTraitCollection()).pointSize
+        return usual > 0 ? value * font(compatibleWith: traitCollection).pointSize / usual : value
+    }
 }
 
 public struct Dimensions {

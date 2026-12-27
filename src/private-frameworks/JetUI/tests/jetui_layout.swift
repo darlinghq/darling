@@ -41,7 +41,9 @@ final class Sized: NSView {
 }
 
 struct Doubling: CustomTextStyle {
-    func scaledValue(_ value: CGFloat, compatibleWith traits: JUTraitCollection) -> CGFloat { value * 2 + 0.25 }
+    func font(compatibleWith traits: JUTraitCollection) -> NSFont {
+        NSFont.systemFont(ofSize: traits.prefersAccessibilityLayouts ? 20 : 10)
+    }
 }
 
 struct Filling: Layout {
@@ -71,9 +73,10 @@ struct Filling: Layout {
     let half: CGFloat = 2.5
     check("number dimensions", half.value(in: env, rounded: .down) == 2 && (3.25).value(with: ltr) == 4
         && ZeroDimension.zero.value(with: ltr) == 0)
-    let scaled = StaticDimension(5, scaledLike: Doubling())
-    check("static dimension", scaled.rawValue(in: env) == 10.25
-        && scaled.value(compatibleWith: ltr, rounded: .down) == 10)
+    let scaled = StaticDimension(5.25, scaledLike: Doubling())
+    let large = JUTraitCollection(preferredContentSizeCategory: .accessibilityLarge)
+    check("static dimension", scaled.rawValue(in: env) == 5.25
+        && scaled.value(compatibleWith: large, rounded: .down) == 10)
     let text = JUMeasurements(size: CGSize(width: 50, height: 20), firstBaseline: 14, lastBaseline: 15)
     check("baseline margins", CGFloat(30).topMargin(from: text, in: env) == 16
         && CGFloat(30).bottomMargin(from: text, in: env) == 25)
