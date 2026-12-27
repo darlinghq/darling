@@ -221,13 +221,16 @@ static unsigned long mouseState(const struct ISpElement *e, const struct ISpInpu
 	return idleState(e);
 }
 
-/* The mouse movement that a delta element takes, or 0 (GUESS: in pixels as a Fixed, positive to the right and down) */
+/* The mouse movement that a delta element takes, or 0. Delta data is the distance moved in inches as a Fixed ("Inside InputSprocket",
+   MacTech 15.01). GUESS: a unit of pointer movement is one count of a mouse of 400 counts per inch, the resolution of the classic
+   mice. GUESS: positive to the right and down, as screen coordinates. */
+#define MOUSE_COUNTS_PER_INCH 400
 static long mouseMotion(const struct ISpElement *e, const struct ISpInput *in)
 {
 	if (e->label == kISpElementLabel_Delta_X || e->label == kISpElementLabel_Delta_Cursor_X)
-		return (long) in->dx * 65536;
+		return (long) in->dx * 65536 / MOUSE_COUNTS_PER_INCH;
 	if (e->label == kISpElementLabel_Delta_Y || e->label == kISpElementLabel_Delta_Cursor_Y)
-		return (long) in->dy * 65536;
+		return (long) in->dy * 65536 / MOUSE_COUNTS_PER_INCH;
 	return 0;
 }
 

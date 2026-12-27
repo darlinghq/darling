@@ -170,7 +170,7 @@ int main(void)
 		CHECK(ISpElement_GetNextEvent(e2[1], 4, &ev, &was) == -50 && was, "a short buffer errors");
 		CHECK(ISpElement_GetNextEvent(e2[1], sizeof ev, &ev, &was) == 0 && !was, "and the event is gone");
 		fakeX += 3; ISpElement_GetSimpleState(e2[0], &s);
-		CHECK(s == 3ul << 16, "delta is the mouse movement (%lx)", s);
+		CHECK(s == 491, "delta is the mouse movement in inches: 3 counts of 400 to the inch (%lx)", s);
 		ISpElement_GetSimpleState(e2[0], &s);
 		CHECK(s == 0, "a delta read consumes it");
 		key(kKeyRight, 1);
