@@ -122,9 +122,9 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_new_gworld)
 	int top, left;
 	const char *m;
 
-	if (args[2] != 0) {
-		if (env->guest == NULL || (bounds = env->guest(env->ctx, args[2], 8)) == NULL)
-			return refusal("NewGWorld", "bounds does not point to a rectangle in guest memory", "");
+	/* bounds that guest() cannot give (low memory) are Carbon's to read: a refusal here would end the program */
+	bounds = args[2] != 0 && env->guest != NULL ? env->guest(env->ctx, args[2], 8) : NULL;
+	if (bounds != NULL) {
 		top = (int16_t)get16(bounds);
 		left = (int16_t)get16(bounds + 2);
 		if ((int16_t)get16(bounds + 4) <= top || (int16_t)get16(bounds + 6) <= left) {

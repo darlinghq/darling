@@ -1113,6 +1113,19 @@ static void test_new_gworld(void)
 		CHECK(rows[i].name, ok);
 	}
 	{
+		/* low memory and a rectangle that wraps: guest() has neither */
+		static const uint32_t rejected[] = { 0x38, 0xFFFFFFFCu };
+
+		for (i = 0; i < sizeof rejected / sizeof rejected[0]; i++) {
+			uint32_t args[CFM_BRIDGE_ARGS] = { 0xA0, 4, rejected[i], 0xC7AB, 0xDE, 0xF1 };
+
+			rig_init(&g);
+			CHECK("bounds that guest() rejects go to Carbon as they are", r->fn(&g.env, args, &result) == NULL
+				&& g.f.call_count == 1 && g.f.calls[0].code == CODE_BASE + 16 * I_NEW_GWORLD
+				&& memcmp(g.f.calls[0].args, args, 6 * sizeof args[0]) == 0);
+		}
+	}
+	{
 		uint32_t args[CFM_BRIDGE_ARGS] = { 0xA0, 4, 0, 0xC7AB, 0xDE, 0xF1 };
 
 		rig_init(&g);
