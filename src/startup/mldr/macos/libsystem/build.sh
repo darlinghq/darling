@@ -59,10 +59,11 @@ elif [ "$ARCH" = x86_64 ]; then
 	[ "${MUSL_UNPINNED:-0}" = 1 ] || "$SRC/libc/fetch.sh" "$MUSL"
 	"$SRC/libc/build_libc.sh" "$MUSL" "$OUT" x86_64 > /dev/null
 	clang -target x86_64-apple-macos10.12 -O2 -ffreestanding -fno-builtin -fno-stack-protector -c "$SRC/libsystem_malloc.c" -o "$OUT/libsystem_malloc.o"
+	clang -target x86_64-apple-macos10.12 -O2 -ffreestanding -fno-builtin -fno-stack-protector -c "$SRC/libsystem_st.c" -o "$OUT/libsystem_st.o"
 	clang -target x86_64-apple-macos10.12 -c "$SRC/libc/glue/setjmp_x86_64.s" -o "$OUT/setjmp_x86_64.o"
 	python3 -I "$SRC/tbd_symbols.py" "$SRC/libSystem_x86_64.tbd" > "$OUT/exports.txt"
 	printf 'dyld_stub_binder\n' >> "$OUT/exports.txt"
-	EXTRA=("$OUT/libsystem_malloc.o" "$OUT/setjmp_x86_64.o" $(cat "$OUT/libc/gen/objs.txt"))
+	EXTRA=("$OUT/libsystem_malloc.o" "$OUT/libsystem_st.o" "$OUT/setjmp_x86_64.o" $(cat "$OUT/libc/gen/objs.txt"))
 	LF=(-Wl,-platform_version,macos,10.12,10.13 -Wl,-exported_symbols_list,"$OUT/exports.txt"); TGT=(-target x86_64-apple-macos10.12)
 fi
 clang "${TGT[@]}" -dynamiclib -nostdlib -Wl,-no_fixup_chains -Wl,-not_for_dyld_shared_cache ${LF[@]+"${LF[@]}"} \
