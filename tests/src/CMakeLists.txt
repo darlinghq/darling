@@ -1051,7 +1051,7 @@ endif()
 
 # The names and functions of GeoServices
 if (TARGET GeoServices AND DARLING_ARCHS_64BIT)
-	foreach (test geoservices)
+	foreach (test geoservices geoservices_names)
 		darling_guest_test(${test} ARCHS ${DARLING_ARCHS_64BIT})
 		foreach (arch IN LISTS DARLING_ARCHS_64BIT)
 			add_dependencies(${test}_${arch} GeoServices)
