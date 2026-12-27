@@ -1226,6 +1226,11 @@ if (TARGET Photos)
 	darling_guest_test(photos_app_names ARCHS x86_64 LIBRARIES Photos)
 endif()
 
+# Private names of Mac Catalyst frameworks that single applications link (64-bit only)
+if (TARGET MessageUI AND TARGET IntentsUI)
+	darling_guest_test(apps_private_catalyst_names ARCHS x86_64)
+endif()
+
 # The Mac Catalyst ContactsUI is 64-bit only
 if (TARGET ContactsUI_iOSSupport)
 	darling_guest_test(contactsui_catalyst_names ARCHS x86_64)
