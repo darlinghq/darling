@@ -1050,6 +1050,11 @@ void _HIControlsWindowActivationChanged(WindowRef window)
 		// The controls are drawn again to show whether the window is active. What the application drew between them (the items of
 		// a dialog that are not controls) is not drawn over: only the application knows how to draw it
 		invalidateTree(root);
+#ifndef __LP64__
+		// The default button's look and title colour change with the activation, also in a window whose program draws nothing again
+		if (root->defaultButton && !_HIDialogsClassicProgram() && IsWindowVisible(window) && isControl(root->defaultButton))
+			Draw1Control(root->defaultButton);
+#endif
 	}
 }
 
