@@ -20,16 +20,7 @@
 #import <Photos/PHImageRequestOptions.h>
 #import <darling-stub-forwarding.h>
 
-// The 32-bit runtime needs the instance variables declared.
-@implementation PHImageRequestOptions {
-    PHImageRequestOptionsVersion _version;
-    PHImageRequestOptionsDeliveryMode _deliveryMode;
-    PHImageRequestOptionsResizeMode _resizeMode;
-    CGRect _normalizedCropRect;
-    BOOL _networkAccessAllowed;
-    BOOL _synchronous;
-    PHAssetImageProgressHandler _progressHandler;
-}
+@implementation PHImageRequestOptions
 
 @synthesize version = _version;
 @synthesize deliveryMode = _deliveryMode;

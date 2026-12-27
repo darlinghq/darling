@@ -40,7 +40,16 @@ typedef NS_ENUM(NSInteger, PHImageRequestOptionsResizeMode) {
 
 typedef void (^PHAssetImageProgressHandler)(double progress, NSError *error, BOOL *stop, NSDictionary *info);
 
-@interface PHImageRequestOptions : NSObject <NSCopying>
+@interface PHImageRequestOptions : NSObject <NSCopying> {
+    // The 32-bit runtime needs the instance variables declared here.
+    PHImageRequestOptionsVersion _version;
+    PHImageRequestOptionsDeliveryMode _deliveryMode;
+    PHImageRequestOptionsResizeMode _resizeMode;
+    CGRect _normalizedCropRect;
+    BOOL _networkAccessAllowed;
+    BOOL _synchronous;
+    PHAssetImageProgressHandler _progressHandler;
+}
 
 @property (nonatomic, assign) PHImageRequestOptionsVersion version;
 @property (nonatomic, assign) PHImageRequestOptionsDeliveryMode deliveryMode;
