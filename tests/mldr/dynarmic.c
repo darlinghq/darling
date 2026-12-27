@@ -1910,9 +1910,56 @@ static void test_shared_cache_translations(void)
 	CHECK(aot_stats(&p).translated >= CACHE_BLOCKS);
 	aot_stop(&p);
 
+	// Where the cache file is, for darling-aot --update: a link next to the record, renewed when the file moves.
+	char link[PATH_MAX + 80], known[PATH_MAX];
+	snprintf(link, sizeof(link), "%s/%.*sfile", directory, (int)(strchr(name, '.') + 1 - name), name);
+	CHECK(symlink("/an/older/place", link) == 0);
+	p = shared_cache_start(directory, &cache, &program);
+	const int fd = open("/dev/zero", O_RDONLY);
+	CHECK(fd >= 0);
+	for (int i = 0; i < 2; i++) {
+		darling_emu_arm64_shared_cache_remember_file(p.process, &cache, fd);
+		const ssize_t length = readlink(link, known, sizeof(known));
+		CHECK(length == 9 && memcmp(known, "/dev/zero", 9) == 0);
+		CHECK(i || unlink(link) == 0);
+	}
+	darling_emu_arm64_shared_cache_remember_file(p.process, &cache, -1);
+	CHECK(readlink(link, known, sizeof(known)) == 9);
+	close(fd);
+	aot_stop(&p);
+	CHECK(unlink(link) == 0);
+
 	char file[PATH_MAX], build[32], sub[PATH_MAX + 40];
 	aot_file(directory, &cache, file, sizeof(file));
-	CHECK(unlink(file) == 0 && unlink(record) == 0);
+	CHECK(unlink(file) == 0);
+	// A long record of other blocks, whose addresses end as ours do, and half of ours: only the other half is added.
+	enum { OTHERS = 20000 };
+	FILE* long_record = fopen(record, "wb");
+	CHECK(long_record);
+	for (size_t i = 0; i < OTHERS; i++) {
+		const uint64_t block = blocks[i % count] + ((uint64_t)(1 + i / count) << 20);
+		CHECK(fwrite(&block, sizeof(block), 1, long_record) == 1);
+	}
+	CHECK(fwrite(blocks, sizeof(blocks[0]), count / 2, long_record) == count / 2);
+	CHECK(fclose(long_record) == 0);
+	p = shared_cache_start(directory, &cache, &program);
+	CHECK(aot_run(&p) == CACHE_BLOCKS);
+	CHECK(aot_run(&p) == CACHE_BLOCKS);
+	darling_emu_arm64_cache_save(p.process);
+	aot_stop(&p);
+	uint64_t added[4 * CACHE_BLOCKS];
+	long_record = fopen(record, "rb");
+	CHECK(long_record && fseek(long_record, (OTHERS + count / 2) * sizeof(uint64_t), SEEK_SET) == 0);
+	CHECK(fread(added, sizeof(added[0]), 4 * CACHE_BLOCKS, long_record) == count - count / 2);
+	fclose(long_record);
+	for (size_t i = 0; i < count - count / 2; i++) {
+		size_t at = count / 2;
+		while (at < count && blocks[at] != added[i])
+			at++;
+		CHECK(at < count);
+	}
+
+	CHECK(unlink(record) == 0);
 	CHECK(darling_emu_arm64_aot_build_name(build, sizeof(build)) > 0);
 	snprintf(sub, sizeof(sub), "%s/%s", directory, build);
 	CHECK(rmdir(sub) == 0);

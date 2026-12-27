@@ -24,6 +24,9 @@ add_framework(LaunchServices
 		IconsCore.c
 		LaunchServices.c
 		LSClassic.c
+		LSClassicIcon.c
+		LSAccessibility.c
+		LSDMach.c
 		LaunchServices.cpp
 		LSApplicationProxy.m
 		LSApplicationRecord.m
@@ -87,7 +90,8 @@ if (DARLING_PPC)
 	set(fmdb_ppc_mirror "${CMAKE_BINARY_DIR}/src/external/fmdb/ppc-mirror/fmdb")
 	set(ls_ppc_sources "")
 	foreach (source IN ITEMS IconsCore.c LaunchServices.c LSRunning.m constants.c LSHostOpen.c
-			LSHostOpenURL.c LSHostOpenBus.c LSInfo.m LSOpen.m UTType.m LSDMach.c LSClassic.c)
+			LSHostOpenURL.c LSHostOpenBus.c LSInfo.m LSOpen.m UTType.m LSDMach.c LSClassic.c LSClassicIcon.c
+			LSAccessibility.c)
 		list(APPEND ls_ppc_sources "${ls_ppc_mirror}/${source}")
 	endforeach ()
 	darling_ppc_mirror(launchservices_ppc_mirror_target "${CMAKE_CURRENT_SOURCE_DIR}" "${ls_ppc_mirror}"

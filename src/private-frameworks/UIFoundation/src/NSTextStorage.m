@@ -255,6 +255,11 @@ static void updateDelegateObservation(NSTextStorage *self, id delegate, BOOL add
     return NS_EXTRA(NSTextStorage, self)->_editedRange;
 }
 
+// Characters may not change after the will phase; when an edit has changed the length since, the range from before is out of date.
+static NSRange rangeForLayout(NSTextStorage *self, NSRange edited, NSInteger delta) {
+    return [self changeInLength] == delta ? edited : [self editedRange];
+}
+
 - (void) processEditing {
     NSUInteger i, count;
 
@@ -266,6 +271,11 @@ static void updateDelegateObservation(NSTextStorage *self, id delegate, BOOL add
     if ([_delegate respondsToSelector: @selector(textStorage:willProcessEditing:range:changeInLength:)])
         [_delegate textStorage: self willProcessEditing: [self editedMask] range: [self editedRange]
                 changeInLength: [self changeInLength]];
+
+    // The layout managers get the range as it is here. What fixing the attributes and the delegate add to it only counts as
+    // invalidated.
+    NSRange edited = [self editedRange];
+    NSInteger delta = [self changeInLength];
 
     // Attribute fixing (font substitution, paragraph styles) is implemented
     // by AppKit; without AppKit loaded the attributes are left as they are.
@@ -283,18 +293,20 @@ static void updateDelegateObservation(NSTextStorage *self, id delegate, BOOL add
     for (i = 0; i < count; i++) {
         NSLayoutManager *layout = [_layoutManagers objectAtIndex: i];
 
-        [layout textStorage: self
-                          edited: [self editedMask]
-                           range: [self editedRange]
-                  changeInLength: [self changeInLength]
-                invalidatedRange: [self invalidatedRange]];
+        // The method that applications override (macOS 10.11). The category that holds it may be left out (PowerPC).
+        if ([layout respondsToSelector: @selector(processEditingForTextStorage:edited:range:changeInLength:invalidatedRange:)])
+            [layout processEditingForTextStorage: self edited: [self editedMask] range: rangeForLayout(self, edited, delta)
+                                  changeInLength: [self changeInLength] invalidatedRange: [self invalidatedRange]];
+        else
+            [layout textStorage: self edited: [self editedMask] range: rangeForLayout(self, edited, delta)
+                  changeInLength: [self changeInLength] invalidatedRange: [self invalidatedRange]];
     }
 
-    // The TextKit 2 observer (macOS 12), which the category that holds it may leave out (PowerPC).
+    // The TextKit 2 observer (macOS 12), which the same category may leave out.
     if ([self respondsToSelector: @selector(textStorageObserver)])
         [[self textStorageObserver] processEditingForTextStorage: self
                                                           edited: [self editedMask]
-                                                           range: [self editedRange]
+                                                           range: rangeForLayout(self, edited, delta)
                                                   changeInLength: [self changeInLength]
                                                 invalidatedRange: [self invalidatedRange]];
 }

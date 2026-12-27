@@ -740,6 +740,11 @@ enum {
 
 #define DEBUG_LM_LAYOUT 0
 
+- (_UIFKerning) _kerningForGlyphRange: (NSRange) glyphRange {
+    NSRange characterRange = [self characterRangeForGlyphRange: glyphRange actualGlyphRange: NULL];
+    return _UIFKerningForAttributes([_textStorage attributesAtIndex: characterRange.location effectiveRange: NULL]);
+}
+
 - (NSUInteger) getGlyphs: (NSGlyph *) glyphs range: (NSRange) glyphRange {
 
 #if DEBUG_LM_LAYOUT
@@ -805,17 +810,24 @@ enum {
         unichar buffer[characterRange.length];
         [[_textStorage string] getCharacters: buffer range: characterRange];
 
-        // Process them : that will reorder "order", and do mirroring if needed
-        NSBidiHelperProcessLine(baseLevel, order, buffer, bidiLevels, true,
-                                characterRange.length);
+        NSUInteger visual[characterRange.length];
+        for (NSUInteger i = 0; i < characterRange.length; i++) {
+            visual[i] = i;
+        }
+        NSBidiHelperReorder(visual, buffer, bidiLevels, characterRange.length);
+        NSBidiHelperMirror(buffer, bidiLevels, characterRange.length);
 
         NSFont *font = [self _fontForGlyphRange: glyphRange];
-        result = [font getGlyphs: glyphs
+        NSGlyph logical[characterRange.length];
+        result = [font getGlyphs: logical
                    forCharacters: buffer
                           length: characterRange.length];
-        // Reorder the glyph
-        NSBidiHelperProcessLine(baseLevel, glyphs, NULL, bidiLevels, false,
-                                characterRange.length);
+        for (NSUInteger i = 0; i < characterRange.length; i++) {
+            glyphs[i] = logical[visual[i]];
+            if (order) {
+                order[i] = visual[i];
+            }
+        }
     } else {
         result = [self getGlyphs: glyphs range: glyphRange];
     }
@@ -939,7 +951,27 @@ enum {
     return fragment->rect;
 }
 
-static CGFloat _glyphRunWidth(NSFont *font, const NSGlyph *glyphs, NSInteger length);
+// The advance of a glyph; an attachment is as wide as it was laid out, whatever the advance of its glyph is.
+static CGFloat glyphAdvance(NSFont *font, _UIFKerning kerning, NSDictionary *attachmentSizes, NSUInteger glyphIndex, NSGlyph glyph,
+                            NSGlyph previousGlyph) {
+    if ([attachmentSizes count] > 0) {
+        NSValue *size = [attachmentSizes objectForKey: [NSNumber numberWithUnsignedInteger: glyphIndex]];
+        if (size != nil)
+            return [size sizeValue].width;
+    }
+    return _UIFGlyphAdvance(font, kerning, glyph == NSControlGlyph ? NSNullGlyph : glyph, previousGlyph);
+}
+
+static CGFloat _glyphRunWidth(NSFont *font, _UIFKerning kerning, NSDictionary *attachmentSizes, NSUInteger firstGlyph,
+                              const NSUInteger *order, const NSGlyph *glyphs, NSInteger length);
+
+// Where the fragment that has the glyph starts: its leftmost glyph, whatever its direction.
+- (NSPoint) _fragmentLocationForGlyphAtIndex: (NSUInteger) glyphIndex {
+    [self validateGlyphsAndLayoutForGlyphRange: NSMakeRange(glyphIndex, 1)];
+    NSRange effectiveRange;
+    NSGlyphFragment *fragment = fragmentAtGlyphIndex(self, glyphIndex, &effectiveRange);
+    return fragment != NULL ? fragment->location : NSZeroPoint;
+}
 
 - (NSPoint) locationForGlyphAtIndex: (NSUInteger) glyphIndex {
 
@@ -967,6 +999,26 @@ static CGFloat _glyphRunWidth(NSFont *font, const NSGlyph *glyphs, NSInteger len
 
     NSPoint location = fragment->location;
 
+    // In a right-to-left run the glyphs on the left are those displayed there.
+    if (!fragment->leftToRight) {
+        NSGlyph glyphs[effectiveRange.length];
+        NSUInteger order[effectiveRange.length];
+        NSUInteger left = 0;
+        [self getOrderedGlyphs: glyphs range: effectiveRange baseLevel: 0 order: order];
+        while (left < effectiveRange.length && order[left] != glyphIndex - effectiveRange.location)
+            left++;
+        if (left > 0 && left < effectiveRange.length) {
+            NSFont *font = [self _fontForGlyphRange: effectiveRange];
+            _UIFKerning kerning = [self _kerningForGlyphRange: effectiveRange];
+            NSDictionary *sizes = attachmentSizes(self, NO);
+            location.x += _glyphRunWidth(font, kerning, sizes, effectiveRange.location, order, glyphs, left);
+            // A mark follows its base here too, and the spacing of the base comes after both.
+            if (glyphAdvance(font, kerning, sizes, glyphIndex, glyphs[left], NSNullGlyph) == 0)
+                location.x -= kerning.spacing;
+        }
+        return location;
+    }
+
     // The location of a glyph is the start of its nominally spaced run plus the advances of the glyphs before it.
     if (fragment->leftToRight && glyphIndex > effectiveRange.location) {
         NSRange through = NSMakeRange(effectiveRange.location, glyphIndex + 1 - effectiveRange.location);
@@ -974,10 +1026,13 @@ static CGFloat _glyphRunWidth(NSFont *font, const NSGlyph *glyphs, NSInteger len
         NSUInteger count = [self getGlyphs: glyphs range: through];
         if (count > 0 && glyphs[count - 1] != NSControlGlyph) {
             NSFont *font = [self _fontForGlyphRange: through];
-            BOOL ignore;
-            // The width through the glyph itself, less the glyph's own advance: what precedes it, kerning included.
-            location.x += _glyphRunWidth(font, glyphs, count) -
-                          [font positionOfGlyph: glyphs[count - 1] precededByGlyph: NSNullGlyph isNominal: &ignore].x;
+            _UIFKerning kerning = [self _kerningForGlyphRange: through];
+            NSDictionary *sizes = attachmentSizes(self, NO);
+            CGFloat advance = glyphAdvance(font, kerning, sizes, glyphIndex, glyphs[count - 1], NSNullGlyph);
+            // The width through the glyph itself, less the glyph's own advance: what precedes it, kerning included. The spacing
+            // of a base comes after its marks.
+            location.x += _glyphRunWidth(font, kerning, sizes, through.location, NULL, glyphs, count) -
+                          (advance != 0 ? advance : kerning.spacing);
         }
     }
 
@@ -1790,6 +1845,9 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
     BOOL leftOfLine = YES;
     CGFloat lineMinX = CGFLOAT_MAX;
     NSUInteger lineStart = NSNotFound;
+    // Likewise the point is right of its line if it is right of every fragment's glyphs.
+    CGFloat lineMaxX = -CGFLOAT_MAX;
+    NSUInteger lineEnd = NSNotFound;
 
     if (fraction != NULL)
         *fraction = 0;
@@ -1803,6 +1861,9 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
             // the end of the line.
             if (leftOfLine && lineStart != NSNotFound) {
                 return lineStart;
+            }
+            if (lineEnd != NSNotFound && point.x >= lineMaxX) {
+                endOfFragment = lineEnd;
             }
             if (endOfFragment > 0) {
                 // if we're at the end of a line we want to back up before the
@@ -1839,6 +1900,7 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
                 NSGlyph glyphs[range.length];
                 NSUInteger order[range.length];
                 NSFont *font = [self _fontForGlyphRange: range];
+                _UIFKerning kerning = [self _kerningForGlyphRange: range];
                 NSUInteger i, length = [self getOrderedGlyphs: glyphs
                                                         range: range
                                                     baseLevel: 0
@@ -1847,18 +1909,31 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
 
                 glyphRect.size.width = 0;
                 NSGlyph previousGlyph = NSNullGlyph;
+                NSDictionary *sizes = attachmentSizes(self, NO);
+                // A tab ends its fragment and takes the rest of it.
+                NSUInteger lastCharacter = [self characterIndexForGlyphAtIndex: NSMaxRange(range) - 1];
+                BOOL endsWithTab = ltor && lastCharacter < [_textStorage length] &&
+                        [[_textStorage string] characterAtIndex: lastCharacter] == '\t';
+                CGFloat tabEnd = NSMaxX(fragment->usedRect);
+                if (endsWithTab) {
+                    // The used rect of the last fragment of a line also covers the line fragment padding.
+                    NSRange nextRange;
+                    NSGlyphFragment *next = fragmentAtGlyphIndex(self, NSMaxRange(range), &nextRange);
+                    if (next == NULL || next->container != fragment->container || NSMinY(next->usedRect) != NSMinY(fragment->usedRect))
+                        tabEnd -= [container lineFragmentPadding];
+                }
 
                 for (i = 0; i < length; i++) {
                     NSGlyph glyph = glyphs[i];
+                    BOOL isTab = endsWithTab && i + 1 == length;
+                    CGFloat advance = isTab ? MAX(tabEnd - NSMinX(glyphRect), 0)
+                            : glyphAdvance(font, kerning, sizes, range.location + order[i], glyph, previousGlyph);
 
-                    if (glyph != NSControlGlyph) {
+                    if (glyph != NSControlGlyph || advance > 0) {
                         // The same advance, kerning included, as the typesetter laid the glyph out with.
-                        BOOL ignore;
-                        NSSize advancement = NSMakeSize(
-                                [font positionOfGlyph: glyph precededByGlyph: previousGlyph isNominal: &ignore].x, 0);
-                        previousGlyph = glyph;
+                        previousGlyph = glyph == NSControlGlyph ? NSNullGlyph : glyph;
 
-                        glyphRect.size.width = advancement.width;
+                        glyphRect.size.width = advance;
 
                         if (point.x >= NSMinX(glyphRect) &&
                             point.x <= NSMaxX(glyphRect)) {
@@ -1879,7 +1954,7 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
                             return range.location + order[i];
                         }
 
-                        glyphRect.origin.x += advancement.width;
+                        glyphRect.origin.x += advance;
                         glyphRect.size.width = 0;
                     }
                 }
@@ -1900,13 +1975,10 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
                 }
             } else {
                 leftOfLine = NO;
-                if (point.x > NSMaxX(fragment->rect)) {
-                    if (fragment->leftToRight) {
-                        result = NSMaxRange(range);
-                    } else {
-                        result = range.location;
-                    }
-                }
+            }
+            if (NSMaxX(fragment->usedRect) > lineMaxX) {
+                lineMaxX = NSMaxX(fragment->usedRect);
+                lineEnd = fragment->leftToRight ? NSMaxRange(range) : range.location;
             }
             endOfFragment = NSMaxRange(range);
         }
@@ -1918,6 +1990,9 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
 
     if (leftOfLine && lineStart != NSNotFound) {
         return lineStart;
+    }
+    if (lineEnd != NSNotFound && point.x >= lineMaxX) {
+        return lineEnd;
     }
     return result;
 }
@@ -2132,22 +2207,15 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
 // The width of the glyphs of a line fragment. The used rect of a fragment
 // also covers the container's line fragment padding, so the extent of the
 // glyphs themselves is derived from the fragment's location instead.
-static CGFloat _glyphRunWidth(NSFont *font, const NSGlyph *glyphs,
-                              NSInteger length) {
+static CGFloat _glyphRunWidth(NSFont *font, _UIFKerning kerning, NSDictionary *attachmentSizes, NSUInteger firstGlyph,
+                              const NSUInteger *order, const NSGlyph *glyphs, NSInteger length) {
     CGFloat total = 0;
     NSGlyph previousGlyph = NSNullGlyph;
-    BOOL ignore;
 
     for (NSInteger i = 0; i < length; i++) {
-        NSGlyph glyph = glyphs[i];
-
-        if (glyph == NSControlGlyph)
-            glyph = NSNullGlyph;
-        total += [font positionOfGlyph: glyph
-                         precededByGlyph: previousGlyph
-                               isNominal: &ignore]
-                         .x;
-        previousGlyph = glyph;
+        total += glyphAdvance(font, kerning, attachmentSizes, firstGlyph + (order != NULL ? order[i] : i), glyphs[i],
+                              previousGlyph);
+        previousGlyph = glyphs[i] == NSControlGlyph ? NSNullGlyph : glyphs[i];
     }
     return total;
 }
@@ -2238,8 +2306,9 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
                                                    baseLevel: 0
                                                        order: order];
                 NSFont *font = [self _fontForGlyphRange: range];
+                _UIFKerning kerning = [self _kerningForGlyphRange: range];
+                NSDictionary *sizes = attachmentSizes(self, NO);
                 CGFloat advance;
-                BOOL ignore;
 
                 BOOL ltor = fragment->leftToRight;
 
@@ -2249,7 +2318,7 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
 
                 CGFloat glyphsRight =
                         fragment->location.x +
-                        _glyphRunWidth(font, glyphs, length);
+                        _glyphRunWidth(font, kerning, sizes, range.location, order, glyphs, length);
                 // The last line of the text has nothing after its glyphs to
                 // select, other lines are selected up to the end of the
                 // fragment
@@ -2264,10 +2333,7 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
                         if (glyph == NSControlGlyph)
                             glyph = NSNullGlyph;
 
-                        advance = [font positionOfGlyph: glyph
-                                          precededByGlyph: previousGlyph
-                                                isNominal: &ignore]
-                                          .x;
+                        advance = glyphAdvance(font, kerning, sizes, range.location + i, glyph, previousGlyph);
                         if (range.location + i < intersect.location) {
                             // Not yet part of intersect - advance the fill rect
                             // origin
@@ -2288,21 +2354,22 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
                 } else {
                     // Start from the right
                     fill.origin.x = glyphsRight;
+                    NSGlyph logical[range.length];
                     for (i = 0; i < length; i++) {
-                        NSGlyph glyph = glyphs[order[i]];
+                        logical[order[i]] = glyphs[i];
+                    }
+                    for (i = 0; i < length; i++) {
+                        NSGlyph glyph = logical[i];
 
                         if (glyph == NSControlGlyph)
                             glyph = NSNullGlyph;
 
-                        advance = [font positionOfGlyph: glyph
-                                          precededByGlyph: previousGlyph
-                                                isNominal: &ignore]
-                                          .x;
-                        if (range.location + i <= intersect.location) {
+                        advance = glyphAdvance(font, kerning, sizes, range.location + i, glyph, previousGlyph);
+                        if (range.location + i < intersect.location) {
                             // Not yet part of intersect - advance the fill rect
                             // origin to the left
                             fill.origin.x -= advance;
-                        } else if (range.location + i <=
+                        } else if (range.location + i <
                                    NSMaxRange(intersect)) {
                             // Part of intersect - grow the width to the left
                             fill.size.width += advance;
@@ -2465,12 +2532,11 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
         nsglyphs[i] = cgGlyphs[i];
     }
     [font getAdvancements: advances forGlyphs: nsglyphs count: cgGlyphsLength];
-    // The pair kerning the layout gave a glyph moves the glyphs after it.
-    for (NSInteger i = 1; i < cgGlyphsLength; ++i) {
-        BOOL ignore;
-        CGFloat kerning = [font positionOfGlyph: nsglyphs[i] precededByGlyph: nsglyphs[i - 1] isNominal: &ignore].x -
-                          advances[i].width;
-        advances[i - 1].width += kerning;
+    // The pair kerning the layout gave a glyph moves the glyphs after it, and so does spacing; a mark stays on its base.
+    if (cgGlyphsLength > 1) {
+        _UIFKerning kerning = [self _kerningForGlyphRange: glyphRange];
+        for (NSInteger i = 1; i < cgGlyphsLength; ++i)
+            advances[i - 1].width += _UIFGlyphAdvance(font, kerning, nsglyphs[i], nsglyphs[i - 1]) - advances[i].width;
     }
 
 #if DEBUG_LM_SHOWPACKEDGLYPHS
@@ -3158,6 +3224,7 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
         // Prepare the font - we're within an attribute run - so this font will
         // be good for this entire range
         NSFont *font = [self _layoutFontForFont: NSFontAttributeInDictionary(attributes)];
+        _UIFKerning kerning = _UIFKerningForAttributes(attributes);
         // Sets the font, its size and the text matrix in the current context.
         [font set];
 
@@ -3256,11 +3323,7 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
 
                 // A boundary draws the preceding run. Advance past its glyphs
                 // before accounting for the glyph at this boundary.
-                BOOL ignore = NO;
-                partWidth += [font positionOfGlyph: glyph
-                                     precededByGlyph: previousGlyph
-                                           isNominal: &ignore]
-                                     .x;
+                partWidth += _UIFGlyphAdvance(font, kerning, glyph, previousGlyph);
                 previousGlyph = glyph;
             }
         } else {
@@ -3270,7 +3333,6 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
             NSGlyph previousGlyph = NSNullGlyph;
 
             CGFloat partWidth = 0;
-            BOOL ignore = NO;
 
             for (NSUInteger i = 0; i <= range.length; i++) {
                 NSGlyph glyph = i < range.length ? glyphs[i] : NSNullGlyph;
@@ -3279,10 +3341,7 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
                 if (glyph == NSControlGlyph) {
                     glyph = NSNullGlyph;
                 }
-                partWidth += [font positionOfGlyph: glyph
-                                     precededByGlyph: previousGlyph
-                                           isNominal: &ignore]
-                                     .x;
+                partWidth += _UIFGlyphAdvance(font, kerning, glyph, previousGlyph);
                 previousGlyph = glyph;
             }
 

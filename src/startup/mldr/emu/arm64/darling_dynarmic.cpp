@@ -1099,6 +1099,40 @@ void cache_key(const cache_file_header& header, const std::vector<darling_emu_ar
 	std::memcpy(key + 8, &second, 8);
 }
 
+// Takes the blocks that the record fd already has out of blocks. A record holds the blocks of every process that used the
+// cache, so this only goes through it: a bit for each remainder of an address tells for nearly all of it that no block of
+// ours can be meant.
+void remove_recorded(int fd, std::vector<uint64_t>& blocks)
+{
+	constexpr size_t bits = size_t{1} << 18;
+	const auto bit = [](uint64_t b) { return static_cast<size_t>(b >> 2) % bits; };
+	std::vector<uint64_t> filter(bits / 64), part(size_t{1} << 13);
+	std::sort(blocks.begin(), blocks.end());
+	blocks.erase(std::unique(blocks.begin(), blocks.end()), blocks.end());
+	for (uint64_t b : blocks)
+		filter[bit(b) / 64] |= uint64_t{1} << (bit(b) % 64);
+	std::vector<bool> recorded(blocks.size());
+	off_t offset = 0;
+	ssize_t length;
+	while ((length = pread(fd, part.data(), part.size() * sizeof(part[0]), offset)) >= static_cast<ssize_t>(sizeof(part[0]))) {
+		const size_t count = static_cast<size_t>(length) / sizeof(part[0]);
+		for (size_t i = 0; i < count; ++i) {
+			if (!(filter[bit(part[i]) / 64] >> (bit(part[i]) % 64) & 1))
+				continue;
+			const auto it = std::lower_bound(blocks.begin(), blocks.end(), part[i]);
+			if (it != blocks.end() && *it == part[i])
+				recorded[static_cast<size_t>(it - blocks.begin())] = true;
+		}
+		offset += static_cast<off_t>(count * sizeof(part[0]));
+	}
+	size_t kept = 0;
+	for (size_t i = 0; i < blocks.size(); ++i) {
+		if (!recorded[i])
+			blocks[kept++] = blocks[i];
+	}
+	blocks.resize(kept);
+}
+
 // Adds the blocks this process translated from shared caches to their records. Called with the cache's save lock.
 void record_shared_cache_blocks(darling_emu_arm64_process& process, uint64_t growth)
 {
@@ -1124,11 +1158,7 @@ void record_shared_cache_blocks(darling_emu_arm64_process& process, uint64_t gro
 			continue;
 		struct stat st;
 		if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == geteuid()) {
-			std::vector<uint64_t> known(static_cast<size_t>(st.st_size) / sizeof(uint64_t));
-			const ssize_t length = pread(fd, known.data(), known.size() * sizeof(uint64_t), 0);
-			known.resize(length > 0 ? static_cast<size_t>(length) / sizeof(uint64_t) : 0);
-			std::sort(known.begin(), known.end());
-			std::erase_if(blocks, [&](uint64_t b) { return std::binary_search(known.begin(), known.end(), b); });
+			remove_recorded(fd, blocks);
 			// One write: records of processes writing at the same time follow each other.
 			if (!blocks.empty() && write(fd, blocks.data(), blocks.size() * sizeof(uint64_t)) < 0)
 				aot.recorded_growth = 0;
@@ -1449,6 +1479,29 @@ int darling_emu_arm64_shared_cache_record_name(const darling_emu_arm64_image* im
 	}
 	const int rest = std::snprintf(buffer + n, size - n, "-%x.used", image->cputype);
 	return rest > 0 && static_cast<size_t>(rest) < size - n ? static_cast<int>(n) + rest : -1;
+}
+
+void darling_emu_arm64_shared_cache_remember_file(darling_emu_arm64_process* process, const darling_emu_arm64_image* image,
+	int fd)
+{
+	char name[64], path[PATH_MAX], known[PATH_MAX];
+	if (!process || !image || !process->aot || process->aot->shared_directory.empty() ||
+		darling_emu_arm64_shared_cache_record_name(image, name, sizeof(name)) <= 0)
+		return;
+	const ssize_t length = readlink(("/proc/self/fd/" + std::to_string(fd)).c_str(), path, sizeof(path) - 1);
+	if (length <= 0 || length >= static_cast<ssize_t>(sizeof(path)) - 1 || path[0] != '/')
+		return;
+	path[length] = 0;
+	const std::string base = process->aot->shared_directory + "/" + std::string(name, std::strcspn(name, "."));
+	const std::string link = base + ".file";
+	if (symlink(path, link.c_str()) == 0 || errno != EEXIST)
+		return;
+	const ssize_t old = readlink(link.c_str(), known, sizeof(known));
+	if (old == length && std::memcmp(known, path, static_cast<size_t>(length)) == 0)
+		return;
+	const std::string temporary = base + ".file.tmp." + std::to_string(getpid());
+	if (symlink(path, temporary.c_str()) == 0 && rename(temporary.c_str(), link.c_str()) != 0)
+		unlink(temporary.c_str());
 }
 
 void darling_emu_arm64_map_shared_cache(darling_emu_arm64_process* process, const darling_emu_arm64_image* image)
