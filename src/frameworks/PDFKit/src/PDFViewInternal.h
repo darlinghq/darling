@@ -53,6 +53,8 @@ struct DarlingPDFViewState {
     DarlingPDFPosition anchorStart, anchorEnd, selectedStart, selectedEnd;
     BOOL anchored; // by a click in the document shown
     BOOL dragging;
+    PDFAnnotation *pressed; // under the mouse down, retained
+    BOOL selectedByDrag;    // or with shift, since then
 };
 
 // Raised when a page is turned or a document unlocked, which a view does not have to be told to redisplay.

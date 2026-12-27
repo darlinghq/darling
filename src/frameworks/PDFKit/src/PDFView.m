@@ -338,6 +338,7 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
         [state->scrollView release];
         [state->notedPages release];
         [state->highlighted release];
+        [state->pressed release];
         free(state->places);
         free(state);
     }
@@ -601,6 +602,9 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
         if (_darlingState != NULL) {
             _darlingState->shownScale = 0;
             _darlingState->anchored = NO;
+            // the release of the mouse is not over an annotation of the new document
+            [_darlingState->pressed release];
+            _darlingState->pressed = nil;
         }
         _currentSelection = nil;
         [oldDoc release];
@@ -887,10 +891,28 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
     [self _darlingNoteVisiblePages];
 }
 
+// The point comes to the top left of the view.
 - (void)goToDestination:(PDFDestination *)destination
 {
-    if ([destination page] != nil)
-        [self goToPage:[destination page]];
+    PDFPage *page = [destination page];
+    if (page == nil)
+        return;
+    [self goToPage:page];
+    CGPoint point = [destination point];
+    BOOL hasX = point.x != kPDFDestinationUnspecifiedValue, hasY = point.y != kPDFDestinationUnspecifiedValue;
+    NSScrollView *scroll = [self _darlingScrollView];
+    if ((!hasX && !hasY) || page != _currentPage || [scroll superview] != self)
+        return;
+    // what is not specified stays as it is at the top left now
+    NSPoint corner = [self convertPoint:NSMakePoint(NSMinX([self bounds]), NSMaxY([self bounds])) toPage:page];
+    if (hasX)
+        corner.x = point.x;
+    if (hasY)
+        corner.y = point.y;
+    NSPoint target = [_documentView convertPoint:[self convertPoint:corner fromPage:page] fromView:self];
+    NSClipView *clip = [scroll contentView];
+    [clip setBoundsOrigin:[clip constrainScrollPoint:NSMakePoint(target.x, target.y - [clip bounds].size.height)]];
+    [scroll reflectScrolledClipView:clip];
 }
 
 - (void)performAction:(PDFAction *)action
