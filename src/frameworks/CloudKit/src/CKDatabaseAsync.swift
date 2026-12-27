@@ -81,12 +81,10 @@ extension CKDatabase {
             operation.isAtomic = atomically
             operation.modifyRecordsCompletionBlock = { saved, deleted, error in
                 continuation.resume(with: Result {
-                    let saves = try itemResults(recordsToSave.map(\.recordID), error) { id in
-                        saved?.first { $0.recordID == id }
-                    }.get()
-                    let deletes = try itemResults(recordIDsToDelete, error) { id in
-                        deleted?.contains(id) == true ? () : nil
-                    }.get()
+                    let savedByID = Dictionary((saved ?? []).map { ($0.recordID, $0) }, uniquingKeysWith: { $1 })
+                    let saves = try itemResults(recordsToSave.map(\.recordID), error) { savedByID[$0] }.get()
+                    let deletedIDs = Set(deleted ?? [])
+                    let deletes = try itemResults(recordIDsToDelete, error) { deletedIDs.contains($0) ? () : nil }.get()
                     return (saveResults: saves, deleteResults: deletes)
                 })
             }

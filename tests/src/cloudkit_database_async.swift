@@ -1,6 +1,6 @@
 // The async calls of CKDatabase for several records. The test answers for the server: it replaces addOperation: and calls
 // the blocks of the operation itself, so it needs no account.
-// Build on macOS: swiftc -parse-as-library cloudkit_database_async.swift
+// Build on macOS with swiftc -parse-as-library cloudkit_database_async.swift and run the binary in Darling.
 // It cannot pass on macOS, where the calls do not go through addOperation:.
 
 import CloudKit
@@ -37,9 +37,9 @@ func finish(_ fetch: CKFetchRecordsOperation, _ records: [CKRecord.ID: CKRecord]
     fetch.fetchRecordsCompletionBlock?(records, error)
 }
 
-func finish(_ query: CKQueryOperation, _ records: [CKRecord], _ error: NSError?) {
+func finish(_ query: CKQueryOperation, _ records: [CKRecord], _ cursor: CKQueryOperation.Cursor?, _ error: NSError?) {
     for record in records { query.recordFetchedBlock?(record) }
-    query.queryCompletionBlock?(nil, error)
+    query.queryCompletionBlock?(cursor, error)
 }
 
 func finish(_ modify: CKModifyRecordsOperation, _ saved: [CKRecord]?, _ deleted: [CKRecord.ID]?, _ error: NSError?) {
@@ -58,10 +58,10 @@ func finish(_ modify: CKModifyRecordsOperation, _ saved: [CKRecord]?, _ deleted:
 
         answer = { operation in
             let fetch = operation as! CKFetchRecordsOperation
-            check(fetch.recordIDs == all, "fetch: the IDs are passed on")
+            check(fetch.recordIDs == all && fetch.desiredKeys == ["k"], "fetch: IDs and keys are passed on")
             finish(fetch, [all[0]: record(all[0])], partial)
         }
-        let fetched = try await database.records(for: all)
+        let fetched = try await database.records(for: all, desiredKeys: ["k"])
         check(succeeded(fetched[all[0]]), "fetch: a found record")
         check(code(fetched[all[1]]) == CKError.Code.unknownItem.rawValue, "fetch: a record with its own error")
         check(code(fetched[all[2]]) == CKError.Code.internalError.rawValue, "fetch: a record without an answer fails")
@@ -71,32 +71,37 @@ func finish(_ modify: CKModifyRecordsOperation, _ saved: [CKRecord]?, _ deleted:
               "fetch: an error of the whole operation is thrown")
 
         let query = CKQuery(recordType: "T", predicate: NSPredicate(value: true))
+        let cursor = class_createInstance(CKQueryOperation.Cursor.self, 0) as! CKQueryOperation.Cursor
+        _ = Unmanaged.passRetained(cursor) // Never set up, so never released.
         let zone = CKRecordZone.ID(zoneName: "z", ownerName: CKCurrentUserDefaultName)
         answer = { operation in
             let sent = operation as! CKQueryOperation
             check(sent.query === query || sent.query?.recordType == "T", "query: the query is passed on")
-            check(sent.zoneID == zone && sent.resultsLimit == 2, "query: zone and limit are passed on")
-            finish(sent, [record(all[1]), record(all[0])], nil)
+            check(sent.zoneID == zone && sent.resultsLimit == 2 && sent.desiredKeys == ["k"],
+                  "query: zone, limit and keys are passed on")
+            finish(sent, [record(all[1]), record(all[0])], cursor, nil)
         }
-        let found = try await database.records(matching: query, inZoneWith: zone, resultsLimit: 2)
+        let found = try await database.records(matching: query, inZoneWith: zone, desiredKeys: ["k"],
+                                                 resultsLimit: 2)
         check(found.matchResults.map(\.0) == [all[1], all[0]], "query: records in the order they arrive")
-        check(found.queryCursor == nil, "query: no cursor at the end")
-        answer = { finish($0 as! CKQueryOperation, [], error(.networkFailure)) }
+        check(found.queryCursor === cursor, "query: the cursor is passed back")
+        answer = { finish($0 as! CKQueryOperation, [], nil, error(.networkFailure)) }
         check(await thrown { _ = try await database.records(matching: query) } == CKError.Code.networkFailure.rawValue,
               "query: an error is thrown")
 
         answer = { operation in
             let modify = operation as! CKModifyRecordsOperation
-            check(modify.recordsToSave?.map(\.recordID) == [all[0], all[1]] && modify.recordIDsToDelete == [all[2]],
+            check(modify.recordsToSave?.map(\.recordID) == [all[0], all[1]] && modify.recordIDsToDelete == [all[2], all[1]],
                   "modify: both lists are passed on")
             check(modify.savePolicy == .allKeys && !modify.isAtomic, "modify: policy and atomicity are passed on")
             finish(modify, [record(all[0])], [all[2]], partial)
         }
-        let modified = try await database.modifyRecords(saving: [record(all[0]), record(all[1])], deleting: [all[2]],
+        let modified = try await database.modifyRecords(saving: [record(all[0]), record(all[1])], deleting: [all[2], all[1]],
                                                         savePolicy: .allKeys, atomically: false)
         check(succeeded(modified.saveResults[all[0]]), "modify: a saved record")
         check(code(modified.saveResults[all[1]]) == CKError.Code.unknownItem.rawValue, "modify: a record that failed")
-        check(succeeded(modified.deleteResults[all[2]]) && modified.deleteResults.count == 1, "modify: a deleted record")
+        check(succeeded(modified.deleteResults[all[2]]), "modify: a deleted record")
+        check(code(modified.deleteResults[all[1]]) == CKError.Code.unknownItem.rawValue, "modify: a failed deletion")
         answer = { operation in
             let modify = operation as! CKModifyRecordsOperation
             check(modify.savePolicy == .ifServerRecordUnchanged && modify.isAtomic, "modify: defaults")
