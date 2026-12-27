@@ -60,7 +60,7 @@ typedef struct {
 } vdec_engine_cfg;
 
 typedef struct {
-	uint32_t inflight, decode_calls, cb_calls, drain_timeouts, bad_release, published;
+	uint32_t inflight, decode_calls, cb_calls, drain_timeouts, bad_release, published, fmt_accepted, fmt_recreated;
 } vdec_engine_stats;
 
 typedef struct vdec_engine vdec_engine;
