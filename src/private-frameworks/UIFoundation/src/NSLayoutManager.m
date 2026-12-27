@@ -102,6 +102,28 @@ typedef struct {
 @implementation UIFLayoutState
 @end
 
+// The glyph sequences are kept by paragraph, the last one asked about also outside the dictionary as questions come in runs.
+static const char sequencesKey;
+
+@interface _UIFSequenceCache : NSObject {
+    @public
+    NSMutableDictionary *_paragraphs; // the start of a paragraph to its sequences, or NSNull
+    NSRange _last;
+    NSArray *_lastSequences;
+}
+@end
+
+@implementation _UIFSequenceCache
+- (void) dealloc {
+    [_paragraphs release];
+    [super dealloc];
+}
+@end
+
+static void forgetGlyphSequences(NSLayoutManager *self) {
+    objc_setAssociatedObject(self, &sequencesKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
 @implementation NSLayoutManager
 
 // The sizes given by -setAttachmentSize:forGlyphRange:, as NSValues by glyph index. They hang off the instance because
@@ -208,28 +230,6 @@ static CGFloat laidOutMaxY(NSLayoutManager *self) {
 }
 
 // Drops the layout from the glyph at glyphIndex on, and the extra line fragment, which sits after the last line.
-// The glyph sequences are kept by paragraph, the last one asked about also outside the dictionary as questions come in runs.
-static const char sequencesKey;
-
-@interface _UIFSequenceCache : NSObject {
-    @public
-    NSMutableDictionary *_paragraphs; // the start of a paragraph to its sequences, or NSNull
-    NSRange _last;
-    NSArray *_lastSequences;
-}
-@end
-
-@implementation _UIFSequenceCache
-- (void) dealloc {
-    [_paragraphs release];
-    [super dealloc];
-}
-@end
-
-static void forgetGlyphSequences(NSLayoutManager *self) {
-    objc_setAssociatedObject(self, &sequencesKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-}
-
 static void truncateLayout(NSLayoutManager *self, NSUInteger glyphIndex) {
     NSUInteger count = NSCountRangeEntries(self->_glyphFragments);
     NSUInteger first = firstEntryEndingAfterGlyph(self, glyphIndex);
