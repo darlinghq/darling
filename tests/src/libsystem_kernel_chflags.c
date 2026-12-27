@@ -6,6 +6,7 @@
  * expected value matches (<sys/fsctl.h>; a mismatch is not an error and reports the flags found). Expected results
  * as observed on macOS 26.7.3. Before the change chflags failed with ENOTSUP.
  */
+#include <copyfile.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
@@ -34,6 +35,46 @@ static uint32_t attr_flags(const char* path)
 	if (getattrlist(path, &al, &ab, sizeof ab, 0) != 0)
 		return 0xdeadbeef;
 	return ab.flags;
+}
+
+// ownership is enough to change the flags, whatever the mode says
+static void read_only_file(void)
+{
+	char path[] = "/tmp/libsystem_kernel_chflags.XXXXXX", copy[sizeof path + 5];
+	struct stat st;
+	if (geteuid() == 0) {
+		printf("SKIP read-only file checks: they prove nothing as root\n");
+		return;
+	}
+	int fd = mkstemp(path);
+	CHECK(fd >= 0);
+	snprintf(copy, sizeof copy, "%s.copy", path);
+	CHECK(fchmod(fd, 0444) == 0);
+	close(fd);
+	fd = open(path, O_RDONLY);
+	CHECK(fd >= 0);
+
+	// nothing to clear
+	CHECK(chflags(path, 0) == 0);
+	CHECK(fchflags(fd, 0) == 0);
+
+	CHECK(chflags(path, UF_HIDDEN) == 0);
+	CHECK(stat(path, &st) == 0 && st.st_flags == UF_HIDDEN && (st.st_mode & 07777) == 0444);
+	CHECK(chflags(path, 0) == 0);
+	CHECK(stat(path, &st) == 0 && st.st_flags == 0 && (st.st_mode & 07777) == 0444);
+
+	CHECK(fchflags(fd, UF_NODUMP) == 0);
+	CHECK(fstat(fd, &st) == 0 && st.st_flags == UF_NODUMP && (st.st_mode & 07777) == 0444);
+	CHECK(fchflags(fd, 0) == 0);
+	CHECK(fstat(fd, &st) == 0 && st.st_flags == 0 && (st.st_mode & 07777) == 0444);
+
+	CHECK(chflags(path, UF_HIDDEN) == 0);
+	CHECK(copyfile(path, copy, NULL, COPYFILE_ALL) == 0);
+	CHECK(stat(copy, &st) == 0 && st.st_flags == UF_HIDDEN && (st.st_mode & 07777) == 0444);
+
+	close(fd);
+	unlink(copy);
+	unlink(path);
 }
 
 int main(void)
@@ -89,6 +130,7 @@ int main(void)
 
 	close(fd);
 	unlink(path);
+	read_only_file();
 	printf(failures ? "FAILED %d\n" : "ALL PASSED\n", failures);
 	return failures != 0;
 }

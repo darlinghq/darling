@@ -41,6 +41,7 @@ static const CGFloat kControlX = 244;
 static const CGFloat kControlWidth = 250;
 static const CGFloat kHelpWidth = 350;
 static const CGFloat kStatusHeight = 30;
+static const CGFloat kFooterHeight = 38;    // Apply and Revert below a section that scrolls
 
 @interface DPFlippedView : NSView
 @end
@@ -73,6 +74,11 @@ static const CGFloat kStatusHeight = 30;
     NSView *_content;                 // holds the view of the selected section
     NSMutableArray<NSView *> *_sectionViews;
     NSInteger _selectedSection;
+    CGFloat _maximumViewHeight;       // the room the host has for the pane, 0 without a limit
+    NSScrollView *_sectionScroll;     // around the selected section while it is taller than the room
+    NSButton *_footerApply, *_footerRevert;   // moved below the scroll view
+    CGFloat _footerButtonY;           // where they are in their section
+    NSWindow *_observedWindow;        // watched for the focus moving in a section that scrolls
     DPSoundController *_sound;        // the Sound section
     NSTextField *_status;
     NSMutableArray<DPRow *> *_rows;
@@ -87,6 +93,7 @@ static const CGFloat kStatusHeight = 30;
     NSString *_applicationDomain;
 }
 - (void)handleSystemPreferencesAnchor:(NSString *)anchor;
+- (void)setSystemPreferencesMaximumViewHeight:(CGFloat)height;
 @end
 
 #pragma mark Section icons
@@ -893,8 +900,7 @@ static BOOL ValuesEqual(id a, id b)
     [self refreshAll];
 }
 
-// Shows the section's view on the right. The pane is as tall as the section needs (but not
-// shorter than the list): the host follows when this changes.
+// Shows the section's view on the right.
 - (void)selectSectionAtIndex:(NSInteger)index
 {
     if (index < 0 || index >= (NSInteger)[_sectionViews count])
@@ -906,24 +912,94 @@ static BOOL ValuesEqual(id a, id b)
     if (_selectedSection == index)
         return;
     if (_selectedSection >= 0)
-        [_sectionViews[_selectedSection] removeFromSuperview];
+        [self removeSectionView];
     [self sectionLeft:_selectedSection];
     _selectedSection = index;
     [self say:@"" error:NO];
     [self sectionEntered:index];
+    [self layoutSection];
+}
 
-    NSView *view = _sectionViews[index];
-    CGFloat contentHeight = [_contentHeights[index] doubleValue];
+// The host's convention (System Preferences): the main view is to be no taller than this.
+- (void)setSystemPreferencesMaximumViewHeight:(CGFloat)height
+{
+    if (height == _maximumViewHeight)
+        return;
+    _maximumViewHeight = height;
+    if (_selectedSection < 0)
+        return;
+    CGFloat offset = _sectionScroll != nil ? [[_sectionScroll contentView] bounds].origin.y : 0;
+    [self removeSectionView];
+    [self layoutSection];
+    if (_sectionScroll != nil && offset > 0)
+        [_sectionViews[_selectedSection] scrollPoint:NSMakePoint(0, offset)];
+}
+
+- (void)removeSectionView
+{
+    NSView *view = _sectionViews[_selectedSection];
+    [view removeFromSuperview];
+    [_sectionScroll removeFromSuperview];
+    _sectionScroll = nil;
+    [view setFrameSize:NSMakeSize(kContentWidth, [_contentHeights[_selectedSection] doubleValue])];
+    for (NSButton *button in @[ _footerApply ?: (id)[NSNull null], _footerRevert ?: (id)[NSNull null] ]) {
+        if ((id)button == [NSNull null])
+            continue;
+        [button setFrameOrigin:NSMakePoint([button frame].origin.x, _footerButtonY)];
+        [view addSubview:button];
+    }
+    _footerApply = _footerRevert = nil;
+}
+
+// The pane is as tall as the section needs (but not shorter than the list, and not taller than
+// the host has room for): the host follows when this changes. A section that does not fit
+// scrolls; its Apply and Revert stay below the scrolled part.
+- (void)layoutSection
+{
+    NSView *view = _sectionViews[_selectedSection];
+    CGFloat contentHeight = [_contentHeights[_selectedSection] doubleValue];
     CGFloat listHeight = [_sidebar rowHeight] * [_sectionViews count] + 20;
     CGFloat height = MAX(contentHeight, listHeight);
+    BOOL scrolls = NO;
+    if (_maximumViewHeight > 0) {
+        CGFloat room = MAX(_maximumViewHeight - kStatusHeight - 10, listHeight);
+        scrolls = contentHeight > room;
+        height = MIN(height, room);
+    }
     NSView *main = [self mainView];
     if (fabs([main frame].size.height - (height + kStatusHeight + 10)) > 0.5)
         [main setFrameSize:NSMakeSize(kPaneWidth, height + kStatusHeight + 10)];
     [_sidebarScroll setFrame:NSMakeRect(10, kStatusHeight, kSidebarWidth, height)];
     [_content setFrame:NSMakeRect(10 + kSidebarWidth + 10, kStatusHeight, kContentWidth, height)];
-    // the section hangs from the top of the area
-    [view setFrame:NSMakeRect(0, height - contentHeight, kContentWidth, contentHeight)];
-    [_content addSubview:view];
+    if (!scrolls) {
+        // the section hangs from the top of the area
+        [view setFrame:NSMakeRect(0, height - contentHeight, kContentWidth, contentHeight)];
+        [_content addSubview:view];
+        return;
+    }
+
+    NSString *identifier = [[DPSection allSections][_selectedSection] identifier];
+    _footerApply = _applyButtons[identifier];
+    _footerRevert = _revertButtons[identifier];
+    CGFloat footer = _footerApply != nil ? kFooterHeight : 0;
+    if (_footerApply != nil) {
+        _footerButtonY = [_footerApply frame].origin.y;
+        for (NSButton *button in @[ _footerApply, _footerRevert ]) {
+            [button setFrameOrigin:NSMakePoint([button frame].origin.x, 6)];
+            [_content addSubview:button];
+        }
+    }
+
+    _sectionScroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, footer, kContentWidth, height - footer)];
+    [_sectionScroll setHasVerticalScroller:YES];
+    [_sectionScroll setAutohidesScrollers:YES];
+    [_sectionScroll setBorderType:NSNoBorder];
+    [_sectionScroll setDrawsBackground:NO];
+    CGFloat documentWidth = kContentWidth - [NSScroller scrollerWidth];
+    [view setFrame:NSMakeRect(0, 0, documentWidth, contentHeight - footer)];
+    [_sectionScroll setDocumentView:view];
+    [_content addSubview:_sectionScroll];
+    [view scrollPoint:NSZeroPoint];
 }
 
 #pragma mark Sound
@@ -951,11 +1027,30 @@ static BOOL IsSoundSection(NSInteger index)
 {
     [super didSelect];
     [self sectionEntered:_selectedSection];
+    _observedWindow = [[self mainView] window];
+    [_observedWindow addObserver:self forKeyPath:@"firstResponder" options:0 context:NULL];
 }
 
 - (void)willUnselect
 {
+    [_observedWindow removeObserver:self forKeyPath:@"firstResponder"];
+    _observedWindow = nil;
     [self sectionLeft:_selectedSection];
+}
+
+// AppKit does not scroll to the control the focus moves to (with Tab), so the pane does.
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context
+{
+    if (object != _observedWindow) {
+        [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
+        return;
+    }
+    id responder = [_observedWindow firstResponder];
+    // a text field is edited through the window's field editor, whose delegate is the field
+    if ([responder isKindOfClass:[NSText class]] && [responder isFieldEditor])
+        responder = [responder delegate];
+    if (_sectionScroll != nil && [responder isKindOfClass:[NSView class]] && [responder isDescendantOf:_sectionViews[_selectedSection]])
+        [responder scrollRectToVisible:[responder bounds]];
 }
 
 #pragma mark Section list

@@ -20,6 +20,11 @@
 #import <AppKit/NSLayoutManager.h>
 #import <AppKit/NSTypesetter.h>
 
+@interface NSLayoutManager (UIFoundationLineHeight)
+- (CGFloat) _lineHeightForFont: (NSFont *) font;
+- (BOOL) _attachmentLinesHaveFontRoom;
+@end
+
 @interface NSLayoutManager (UIFoundationScreenFonts)
 // The font that layout and drawing use in place of a font of the text: its screen variant when usesScreenFonts.
 - (NSFont *) _layoutFontForFont: (NSFont *) font;

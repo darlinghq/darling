@@ -22,6 +22,9 @@
 #include "classic_windows.h"
 #include "classic_zone.h"
 
+extern uint8_t classic_desk_event(void *event) __attribute__((weak));
+extern int classic_desk_window(void *window, int16_t *ref_num) __attribute__((weak));
+
 CLASSIC_LATE(void *, NewWindow, (void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away,
 	int32_t ref_con), (storage, bounds, title, visible, proc, behind, go_away, ref_con))
 CLASSIC_LATE(void *, GetNewWindow, (int16_t id, void *storage, void *behind), (id, storage, behind))
@@ -107,6 +110,18 @@ static void *as_storage(void *window)
 	void *s = classic_alias_storage(window);
 
 	return s ? s : window;
+}
+
+void *classic_window_native(const void *window)
+{
+	void *native = classic_alias_window(window);
+
+	return native ? native : (void *)window;
+}
+
+void *classic_window_guest(const void *window)
+{
+	return as_storage((void *)window);
 }
 
 static const struct classic_glue_env *wdef_env;
@@ -438,10 +453,21 @@ uint8_t classic_GetNextEvent(int16_t mask, void *event)
 		idle_polls = 0;
 	if (got && event)
 		event_window(event);
+	if (got && event && classic_desk_event != NULL && classic_desk_event(event))
+		return 0;
 	return got;
 }
 
 uint8_t classic_WaitNextEvent(int16_t mask, void *event, int32_t sleep, void *mouse_rgn)
+{
+	uint8_t got = classic_WaitNextEventRaw(mask, event, sleep, mouse_rgn);
+
+	if (got && event && classic_desk_event != NULL && classic_desk_event(event))
+		return 0;
+	return got;
+}
+
+uint8_t classic_WaitNextEventRaw(int16_t mask, void *event, int32_t sleep, void *mouse_rgn)
 {
 	uint8_t got = WaitNextEvent(mask, event, sleep, mouse_rgn);
 
@@ -466,6 +492,12 @@ void classic_GetGWorld(void *port, void *gdh)
 int16_t classic_FindWindow(uint32_t where, void *window)
 {
 	int16_t part = FindWindow(where, window);
+	void *found = window != NULL ? (void *)(uintptr_t)classic_get32(window) : NULL;
+
+	/* A click anywhere in an accessory's window is SystemClick's. The menu bar stays the program's, also where it is
+	   inside the accessory's window (inMenuBar, 1). */
+	if (part != 1 && found != NULL && classic_desk_window != NULL && classic_desk_window(found, NULL))
+		part = 2;  /* inSysWindow */
 
 	if (window) {
 		uint8_t *slot = window;

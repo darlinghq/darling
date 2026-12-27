@@ -94,11 +94,16 @@ int qt_mov_track_edits(const void *data, size_t length, size_t index,
                        size_t *count);
 
 /* One sample of a track: where its bytes are and when it starts, in media
- * time units. */
+ * time units. composition_offset is added to time to get the presentation
+ * time (ctts, 0 without one). It may be negative, so presentation time needs
+ * signed arithmetic. sync is 0 or 1 (stss; every sample is sync without
+ * one). */
 struct qt_mov_sample {
     uint64_t offset;
-    uint32_t size;
     uint64_t time;
+    int64_t composition_offset;
+    uint32_t size;
+    uint8_t sync;
 };
 
 struct qt_mov_samples {

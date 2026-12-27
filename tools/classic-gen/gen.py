@@ -337,7 +337,7 @@ def procinfo(f, ty):
 # (a trap with a fixed frame uses the other hints instead, also for its procedure arguments: procs=)
 # retrec=4: Multiversal gives the 4-byte result as an integer (NumVersion) and Darling's function returns the record, which the ABI returns
 # through a hidden pointer on PowerPC: the glue calls it with a record type of that size
-HINTS = ("fn", "fn24", "raw", "screen", "ptrs", "regs", "sign", "procs", "procrec", "procif", "procout", "procret", "procref", "retrec", "status")
+HINTS = ("quirk", "fn", "fn24", "raw", "screen", "ptrs", "regs", "sign", "procs", "procrec", "procif", "procout", "procret", "procref", "retrec", "status")
 
 
 def read_mapping(path, traps):

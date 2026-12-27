@@ -1,0 +1,3348 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Darling Developers */
+
+#ifndef MEDIAREMOTE_H
+#define MEDIAREMOTE_H
+
+#import <Foundation/Foundation.h>
+#import <MediaServices/MediaServices.h>
+#import <ProtocolBuffer/PBCodable.h>
+
+#ifndef MEDIAREMOTE_EXPORT
+#define MEDIAREMOTE_EXPORT __attribute__((visibility("default")))
+#endif
+
+MEDIAREMOTE_EXPORT extern NSString * const MRAVEndpointCarPlayVideoIsActiveDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVEndpointCarPlayVideoIsAllowedDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVEndpointDeviceInfoDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVEndpointDeviceInfoUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVEndpointDidAddOutputDeviceNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVEndpointDidChangeOutputDeviceNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVEndpointDidConnectNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVEndpointDidDisconnectNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVEndpointDidRemoveOutputDeviceNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVEndpointGroupSessionHostingEligibilityDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVEndpointGroupSessionInfoDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVEndpointGroupSessionInfoUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVEndpointOutputDeviceDataUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVEndpointOutputDeviceUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVEndpointOutputDevicesDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVEndpointPreviousDeviceInfoUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVEndpointVolumeControlCapabilitiesDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVEndpointVolumeControlCapabilitiesUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVEndpointVolumeDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVEndpointVolumeMutedDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVEndpointVolumeMutedUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVEndpointVolumeUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputContextDidAddLocalDeviceNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputContextDidAddOutputDeviceNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputContextDidAddPersonalDeviceNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputContextDidBeginModificationNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputContextDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputContextDidFinishModificationNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputContextDidRemoveLocalDeviceNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputContextDidRemoveOutputDeviceNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputContextDidRemovePersonalDeviceNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputContextExistingOutputDeviceIdentifiersUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputContextLocalDeviceDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputContextManagerLocalDeviceDidChangeOutputContextNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputContextModificationErrorUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputContextModificationIdentifierUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputContextModificationInitiatorUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputContextModificationOutputDeviceIdentifiersUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputContextModificationRequestToAddLocalDeviceNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputContextModificationRequestToAddOutputDeviceNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputContextModificationRequestToClearPredictedRoutesNotifications;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputContextModificationRequestToRemoveLocalDeviceNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputContextModificationRequestToRemoveOutputDeviceNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputContextModificationTypeUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputContextModificationWillAddLocalDeviceNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputContextModificationWillAddOutputDeviceNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputContextModificationWillRemoveLocalDeviceNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputContextModificationWillRemoveOutputDeviceNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputContextOutputDeviceDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputContextOutputDeviceUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputContextOutputDevicesDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputContextVolumeControlCapabilitiesDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputContextVolumeControlCapabilitiesUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputContextVolumeDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputContextVolumeMutedDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputContextVolumeMutedUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputContextVolumeUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputDeviceB238ModelIDPrefix;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputDeviceB515CWiredModelID;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputDeviceB520ModelID;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputDeviceB520ModelIDPrefix;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputDeviceB620ModelIDPrefix;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputDeviceB825ModelID;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputDeviceBeatsHeadphonesModelID;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputDeviceBeatsPillModelID;
+MEDIAREMOTE_EXPORT extern NSString * const MRAVOutputDeviceStudioDisplayModelID;
+MEDIAREMOTE_EXPORT extern NSString * const MRActiveGroupSessionInfoDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRActiveGroupSessionInfoUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MRActivityAttributesKeyDiscoveredGroupSessionData;
+MEDIAREMOTE_EXPORT extern NSString * const MRActivityAttributesKeyGroupSessionIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const MRActivityAttributesKeyRelevanceScore;
+MEDIAREMOTE_EXPORT extern NSString * const MRActivityAttributesKeyRouteIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const MRActivityAttributesKeyUIContext;
+MEDIAREMOTE_EXPORT extern NSString * const MRActivityDynamicAttributesKeyNowPlayingActivitySuppressedBundleIdentifiers;
+MEDIAREMOTE_EXPORT extern NSString * const MRActivityDynamicAttributesKeyNowPlayingActivityUIState;
+MEDIAREMOTE_EXPORT extern NSString * const MRActivityDynamicAttributesKeyNowPlayingActivityUIStateLastUpdate;
+MEDIAREMOTE_EXPORT extern NSString * const MRCSurfaceAmbient;
+MEDIAREMOTE_EXPORT extern NSString * const MRCSurfaceMirrorModule;
+MEDIAREMOTE_EXPORT extern NSString * const MRCSurfaceVolumeCC;
+MEDIAREMOTE_EXPORT extern NSString * const MRCSurfaceVolumeLockScreen;
+MEDIAREMOTE_EXPORT extern NSString * const MRCompanionLinkClientActiveSystemEndpointUIDUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MRCompanionLinkClientEventAirplayActiveChanged;
+MEDIAREMOTE_EXPORT extern NSString * const MRCompanionLinkClientEventIsPlaying;
+MEDIAREMOTE_EXPORT extern NSString * const MRCompanionLinkClientEventOutputContextChanged;
+MEDIAREMOTE_EXPORT extern NSString * const MRCompanionLinkClientEventPlaybackSessionChanged;
+MEDIAREMOTE_EXPORT extern NSString * const MRCompanionLinkClientEventShouldUpdateActiveSystemEndpoint;
+MEDIAREMOTE_EXPORT extern NSString * const MRCompanionLinkClientEventUpdateActiveSystemEndpoint;
+MEDIAREMOTE_EXPORT extern NSString * const MRCompanionLinkClientRequestNowPlayingState;
+MEDIAREMOTE_EXPORT extern NSString * const MRCompanionLinkClientRequestPlaybackSession;
+MEDIAREMOTE_EXPORT extern NSString * const MRContentItemAnimatedArtworkFormatSquare;
+MEDIAREMOTE_EXPORT extern NSString * const MRContentItemAnimatedArtworkFormatTall;
+MEDIAREMOTE_EXPORT extern NSString * const MRContentItemArtworkFormatStandard;
+MEDIAREMOTE_EXPORT extern NSString * const MRCriticalSectionTransitionKey;
+MEDIAREMOTE_EXPORT extern NSString * const MRCriticalSectionTransitionNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MREndpointConnectionCorrelationIDUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MREndpointConnectionReasonUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MRExternalDeviceConnectionClientBundleIDUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MRExternalDeviceConnectionCorrelationIDUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MRExternalDeviceConnectionReasonUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MRExternalDeviceDeviceInfoDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRExternalDeviceDeviceInfoUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MRExternalDevicePreviousDeviceInfoUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MRExternalDeviceTransportDeviceInfoDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRExternalDeviceTransportNewDeviceInfoUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MRExternalDeviceTransportOldDeviceInfoUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MRGenericMessageSetNameKey;
+MEDIAREMOTE_EXPORT extern NSString * const MRGroupSessionEligibilityDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRGroupSessionEligibilityStatusUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MRGroupSessionError;
+MEDIAREMOTE_EXPORT extern NSString * const MRGroupSessionEventOptionAssertionIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const MRGroupSessionEventOptionDiscoveredSessionIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const MRGroupSessionEventOptionEventType;
+MEDIAREMOTE_EXPORT extern NSString * const MRGroupSessionEventOptionLaunchInBackground;
+MEDIAREMOTE_EXPORT extern NSString * const MRGroupSessionEventOptionSessionIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const MRGroupSessionNearbyContactDiscoveryPreferenceDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRIDSCompanionConnectionDeviceDidConnect;
+MEDIAREMOTE_EXPORT extern NSString * const MRIDSCompanionConnectionDeviceDidDisconnect;
+MEDIAREMOTE_EXPORT extern NSString * const MRIDSServiceMessageExternalDeviceConnectOptionsUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MRIDSServiceMessageTypeConnectRemoteControl;
+MEDIAREMOTE_EXPORT extern NSString * const MRIDSServiceMessageTypeDisconnectRemoteControl;
+MEDIAREMOTE_EXPORT extern NSString * const MRIDSServiceMessageTypeDiscovery;
+MEDIAREMOTE_EXPORT extern NSString * const MRIDSServiceMessageTypeProtobuf;
+MEDIAREMOTE_EXPORT extern NSString * const MRIDSServiceMessageTypeRemoteControl;
+MEDIAREMOTE_EXPORT extern NSString * const MRIDSServiceMessageTypeResetConnection;
+MEDIAREMOTE_EXPORT extern NSString * const MRIRRouteDeviceSpeakerRoute;
+MEDIAREMOTE_EXPORT extern NSString * const MRIRServiceTokenIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const MRImageUtilitiesError;
+MEDIAREMOTE_EXPORT extern NSString * const MRLocalGroupSessionInfoDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRLocalGroupSessionInfoUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MRMediaRemoteDidUnregisterForNowPlayingNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRMediaRemoteLockScreenControlsDidChangeDistributedNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRMediaRemoteOptionPrepareForSetQueueProactiveReasonType;
+MEDIAREMOTE_EXPORT extern NSString * const MRMediaRemoteOptionSystemAppPlaybackQueue;
+MEDIAREMOTE_EXPORT extern NSString * const MRMediaRemotePickedRouteVolumeMutedDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRMediaRemoteProactiveRecommendedPlayerDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRMediaRemoteProactiveRecommendedPlayerReasonUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MRMediaRemoteServiceDidInvalidateNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRNowPlayingActivityActiveRouteIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const MRNowPlayingActivityLocalRouteIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const MRNowPlayingPlaybackQueueNowPlayingItemChangedNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRNowPlayingRequestLocalRouteIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const MRNowPlayingSessionManagerActiveSessionWillBeHijackedByNativePlayback;
+MEDIAREMOTE_EXPORT extern NSString * const MRNowPlayingSessionManagerIsSilentPrimaryDidChange;
+MEDIAREMOTE_EXPORT extern NSString * const MRNowPlayingSessionManagerLocalDeviceRoutingContextIDDidChange;
+MEDIAREMOTE_EXPORT extern NSString * const MROriginNowPlayingPlaybackQueueNowPlayingItemChangedNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MROutputContextDataSourceDidAddOutputDeviceNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MROutputContextDataSourceDidChangeOutputDeviceNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MROutputContextDataSourceDidChangePredictedOutputDeviceNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MROutputContextDataSourceDidReloadNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MROutputContextDataSourceDidRemoveOutputDeviceNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MROutputContextDataSourceOutputDeviceDidChangeVolumeControlCapabilitiesNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MROutputContextDataSourceOutputDeviceDidChangeVolumeMutedNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MROutputContextDataSourceOutputDeviceDidChangeVolumeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MROutputContextDataSourceOutputDeviceUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MROutputContextDataSourceVolumeCapabilitiesUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MROutputContextDataSourceVolumeMutedUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MROutputContextDataSourceVolumeUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MRPlaybackQueueParticipantsDidChangeForPlayerNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRPlayerPlaybackQueueNowPlayingItemChangedNotification;
+MEDIAREMOTE_EXPORT extern NSString * const MRPowerLogEventRemoteControlSession;
+MEDIAREMOTE_EXPORT extern NSString * const MRPowerLogInfoKeyClientBundleID;
+MEDIAREMOTE_EXPORT extern NSString * const MRPowerLogInfoKeyDeviceType;
+MEDIAREMOTE_EXPORT extern NSString * const MRPowerLogInfoKeyReason;
+MEDIAREMOTE_EXPORT extern NSString * const MRPowerLogInfoKeyRemoteControlConnectionID;
+MEDIAREMOTE_EXPORT extern NSString * const MRPowerLogInfoKeyRemoteControlConnectionIsActive;
+MEDIAREMOTE_EXPORT extern NSString * const MRPowerLogInfoKeyRemoteControlConnectionTransportType;
+MEDIAREMOTE_EXPORT extern NSString * const MRRequestDetailsInitiatorAccessory;
+MEDIAREMOTE_EXPORT extern NSString * const MRRequestDetailsInitiatorAirPlay;
+MEDIAREMOTE_EXPORT extern NSString * const MRRequestDetailsInitiatorAirPlaySessionController;
+MEDIAREMOTE_EXPORT extern NSString * const MRRequestDetailsInitiatorAlarm;
+MEDIAREMOTE_EXPORT extern NSString * const MRRequestDetailsInitiatorAutomation;
+MEDIAREMOTE_EXPORT extern NSString * const MRRequestDetailsInitiatorBanner;
+MEDIAREMOTE_EXPORT extern NSString * const MRRequestDetailsInitiatorCLI;
+MEDIAREMOTE_EXPORT extern NSString * const MRRequestDetailsInitiatorInfer;
+MEDIAREMOTE_EXPORT extern NSString * const MRRequestDetailsInitiatorIntent;
+MEDIAREMOTE_EXPORT extern NSString * const MRRequestDetailsInitiatorPrewarming;
+MEDIAREMOTE_EXPORT extern NSString * const MRRequestDetailsInitiatorProximity;
+MEDIAREMOTE_EXPORT extern NSString * const MRRequestDetailsInitiatorRoutePicker;
+MEDIAREMOTE_EXPORT extern NSString * const MRRequestDetailsInitiatorShortcut;
+MEDIAREMOTE_EXPORT extern NSString * const MRRequestDetailsInitiatorSiri;
+MEDIAREMOTE_EXPORT extern NSString * const MRRequestDetailsInitiatorStateRestoration;
+MEDIAREMOTE_EXPORT extern NSString * const MRRequestDetailsInitiatorSystemEndpointHelper;
+MEDIAREMOTE_EXPORT extern NSString * const MRRequestDetailsInitiatorUnknownAPIUsage;
+MEDIAREMOTE_EXPORT extern NSString * const MRRequestDetailsInitiatorVolumeSlider;
+MEDIAREMOTE_EXPORT extern NSString * const MRRequestDetailsInitiatorWorkout;
+MEDIAREMOTE_EXPORT extern NSString * const MRUIContextGroupSession;
+MEDIAREMOTE_EXPORT extern NSString * const MRUIContextGroupSessionNearby;
+MEDIAREMOTE_EXPORT extern NSString * const MRUIContextNowPlaying;
+MEDIAREMOTE_EXPORT extern NSString * const MRUIContextRouteRecommendation;
+MEDIAREMOTE_EXPORT extern NSString * const MRUIContextScreenMirroring;
+MEDIAREMOTE_EXPORT extern NSString * const MRUIContextUnknown;
+MEDIAREMOTE_EXPORT extern NSString * const MRUpdateActiveSystemEndpointRequestUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const MRUserSettingsSystemVolumeCapabilitiesOverrideDidChange;
+MEDIAREMOTE_EXPORT extern NSString * const MRUserSettingsSystemVolumeOverrideDidChange;
+MEDIAREMOTE_EXPORT extern NSString * const _MRCriticalSectionMonitorDidBecomeCriticalNotification;
+MEDIAREMOTE_EXPORT extern NSString * const _MRCriticalSectionMonitorDidStopBeingCriticalNotification;
+MEDIAREMOTE_EXPORT extern NSString * const _MRDeviceInfoDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const _MRGroupSessionEligibilityDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const _MRGroupSessionEligibilityStatusDataUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const _MRGroupSessionInfoDataUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const _MRGroupSessionInfoDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const _MRGroupSessionMembersInitialSyncKey;
+MEDIAREMOTE_EXPORT extern NSString * const _MRGroupSessionParticipantsInitialSyncKey;
+MEDIAREMOTE_EXPORT extern NSString * const _MRGroupSessionPendingParticipantsInitialSyncKey;
+MEDIAREMOTE_EXPORT extern NSString * const _MRGroupSessionPlaceholderInitialSyncKey;
+MEDIAREMOTE_EXPORT extern NSString * const _MRGroupSessionStateInitialSyncKey;
+MEDIAREMOTE_EXPORT extern NSString * const _MRGroupSessionTokenInitialSyncKey;
+MEDIAREMOTE_EXPORT extern NSString * const _MRMediaRemoteActiveOriginDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const _MRMediaRemoteActivePlayerDidChange;
+MEDIAREMOTE_EXPORT extern NSString * const _MRMediaRemoteActiveSystemEndpointDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const _MRMediaRemoteApplicationClientStateDidChange;
+MEDIAREMOTE_EXPORT extern NSString * const _MRMediaRemoteApplicationDidForegroundNotification;
+MEDIAREMOTE_EXPORT extern NSString * const _MRMediaRemoteApplicationDisplayNameDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const _MRMediaRemoteApplicationHasDefaultSupportedCommandsUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const _MRMediaRemoteDefaultSupportedCommandsDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const _MRMediaRemoteDeviceAvailableForMediaSuggestionsNotification;
+MEDIAREMOTE_EXPORT extern NSString * const _MRMediaRemoteIsImplicitNowPlayingNotificationUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const _MRMediaRemoteIsImplicitPlayerNotificationUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const _MRMediaRemoteIsRestoringClientStateUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const _MRMediaRemoteNowPlayingApplicationDidRegister;
+MEDIAREMOTE_EXPORT extern NSString * const _MRMediaRemoteNowPlayingApplicationDidUnregister;
+MEDIAREMOTE_EXPORT extern NSString * const _MRMediaRemoteNowPlayingPlayerDidRegister;
+MEDIAREMOTE_EXPORT extern NSString * const _MRMediaRemoteNowPlayingPlayerDidUnregister;
+MEDIAREMOTE_EXPORT extern NSString * const _MRMediaRemoteOriginDidRegisterNotification;
+MEDIAREMOTE_EXPORT extern NSString * const _MRMediaRemoteOriginDidUnregisterNotification;
+MEDIAREMOTE_EXPORT extern NSString * const _MRMediaRemoteOriginLastPlayingTimestampUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const _MRMediaRemoteOriginNowPlayingApplicationDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const _MRMediaRemotePickedRouteIsMutedUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const _MRMediaRemotePickedRouteVolumeControlAvailabilityDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const _MRMediaRemotePickedRouteVolumeDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const _MRMediaRemotePlaybackDidTimeoutNotification;
+MEDIAREMOTE_EXPORT extern NSString * const _MRMediaRemotePlayerIsPlayingDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const _MRMediaRemotePlayerNowPlayingInfoDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const _MRMediaRemotePlayerPlaybackStateDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const _MRMediaRemotePlayerStateDidChange;
+MEDIAREMOTE_EXPORT extern NSString * const _MRMediaRemotePlayerSupportedCommandsDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const _MRMediaRemoteWillSendCommandToPlayerNotification;
+MEDIAREMOTE_EXPORT extern NSString * const _MRNowPlayingPlaybackQueueChangedNotification;
+MEDIAREMOTE_EXPORT extern NSString * const _MRPlayerPlaybackQueueContentItemArtworkChangedNotification;
+MEDIAREMOTE_EXPORT extern NSString * const _MRPlayerPlaybackQueueContentItemsChangedNotification;
+MEDIAREMOTE_EXPORT extern NSString * const _MRPlayerPlaybackQueueNowPlayingItemDidChangeUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const _MRUserIdentityDataUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const _MRUserIdentityDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const _kMRMediaRemotePlaybackErrorDataUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const _kMRPlaybackQueueRequestIDUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRAVEndpointExternalDeviceInvalidatedNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRAVEndpointIdentifierUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRAVEndpointOutputDeviceIdentifierUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRAVEndpointOutputDevicesDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRAVEndpointPredictedOutputDeviceDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRAVEndpointTopologyModificationFailureReasonUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRAVEndpointVolumeControlCapabilitiesDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRAVEndpointVolumeControlCapabilitiesUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRAVEndpointVolumeDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRAVEndpointVolumeUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRAVOutputContextDevicesDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRAVOutputContextIdentifierUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRAVOutputContextOutputDeviceIdentifierUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRAVOutputContextPredictedOutputDeviceDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRActiveDeviceInfoDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRActiveNowPlayingPlayerPathDataUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRActiveNowPlayingPlayerPathUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRApplicationActivityHasBegunNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRApplicationActivityHasEndedNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRApplicationActivityStatusDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRApplicationActivityUserInfoDataKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRApplicationActivityUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRChangeActiveSystemEndpointChangeTypeKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRChangeActiveSystemEndpointClientKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRChangeActiveSystemEndpointIsLocalKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRChangeActiveSystemEndpointReasonKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRChangeActiveSystemEndpointTimeSinceLastChangeKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRChangeActiveSystemEndpointTypeKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRChangeActiveSystemReasonExternalDevice;
+MEDIAREMOTE_EXPORT extern NSString * const kMRChangeActiveSystemReasonFallbackCouldNotResolve;
+MEDIAREMOTE_EXPORT extern NSString * const kMRChangeActiveSystemReasonInvalidRoute;
+MEDIAREMOTE_EXPORT extern NSString * const kMRChangeActiveSystemReasonMigrate;
+MEDIAREMOTE_EXPORT extern NSString * const kMRConnectionAllowAuthenticationPromptKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRConnectionCreateIOStreamsDurationKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRConnectionFailureReasonKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRConnectionIsRetryKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRConnectionLoadDeviceInfoDurationKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRConnectionOpenSecuritySessionDurationKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRConnectionReasonKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRConnectionRegisterCustomOriginDurationKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRConnectionSyncClientStateDurationKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRCredentialRequirementCharacterCountUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRCredentialRequirementTypeUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRDeviceInfoDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRDisconnectionRetryCount;
+MEDIAREMOTE_EXPORT extern NSString * const kMRDisconnectionWillAttemptReconnection;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventAppBundleIntKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventAppBundleKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventChangeActiveSystemEndpoint;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventConnection;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventDestinationCountKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventDestinationKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventDisconnection;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventDurationKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventErrorCodeKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventErrorDescriptionKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventErrorDomainKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventGroupSessionCreate;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventGroupSessionEnd;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventGroupSessionIsHostKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventGroupSessionJoin;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventGroupSessionJoinAttempt;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventGroupSessionJoinAttemptWHAConnectionDurationKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventGroupSessionJoinAttemptWHAReconDurationKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventGroupSessionJoinPresenceAssertionDurationKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventGroupSessionJoinProviderJoinDurationKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventGroupSessionJoinRequestAutoApprovedReasonKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventGroupSessionJoinRequestHasOOBKeysKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventGroupSessionJoinRequestIsProxy;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventGroupSessionJoinRequestReceived;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventGroupSessionJoinRequestSent;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventGroupSessionJoinResponseApprovedKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventGroupSessionJoinResponseReceived;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventGroupSessionJoinResponseSent;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventGroupSessionJoinResponseSentByHostKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventGroupSessionJoinSessionYieldDurationKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventGroupSessionJoinStateConnectedDurationKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventGroupSessionJoinStateJoinedDurationKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventGroupSessionLeaderLost;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventGroupSessionNearbyNotificationDisplayed;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventGroupSessionPreLMIRequestReceived;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventGroupSessionPreLMIResponseSent;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventInformationalErrorCodeKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventJoinSessionModeKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventNearbyNotificationTypeKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventOriginatorKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventQueueMigrate;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventSendMRCommand;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventSessionCreatedNearbyGroupDurationKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventSessionCreatedNearbyInvitationDurationKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventSessionCreatedRouteKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventTopologyModification;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventVolumeModuleANCValueChanged;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventVolumeModuleExpand;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventVolumeModuleNewValueKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventVolumeModuleOutputContextDescriptionKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventVolumeModulePreviousValueKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMREventVolumeModuleSpatialValueChanged;
+MEDIAREMOTE_EXPORT extern NSString * const kMRExternalDeviceAllowPairingTXTRecordKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRExternalDeviceBluetoothAddressTXTRecordKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRExternalDeviceBonjourTypeGeneric;
+MEDIAREMOTE_EXPORT extern NSString * const kMRExternalDeviceBonjourTypeTelevision;
+MEDIAREMOTE_EXPORT extern NSString * const kMRExternalDeviceConnectionStateDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRExternalDeviceConnectionStateUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRExternalDeviceEndpointDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRExternalDeviceEndpointUserInfoKeyEndpoint;
+MEDIAREMOTE_EXPORT extern NSString * const kMRExternalDeviceLocalAirPlayReceiverPairingIdentityKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRExternalDeviceModelNameTXTRecordKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRExternalDeviceNameTXTRecordKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRExternalDeviceRemoteNowPlayingArtworkChanged;
+MEDIAREMOTE_EXPORT extern NSString * const kMRExternalDeviceSystemBuildVersionTXTRecordKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRExternalDeviceUniqueIdentifierTXTRecordKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRExternalManagedConfigDeviceIDKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRLanguageOptionCharacteristicContainsOnlyForcedSubtitles;
+MEDIAREMOTE_EXPORT extern NSString * const kMRLanguageOptionCharacteristicDescribesMusicAndSound;
+MEDIAREMOTE_EXPORT extern NSString * const kMRLanguageOptionCharacteristicDescribesVideo;
+MEDIAREMOTE_EXPORT extern NSString * const kMRLanguageOptionCharacteristicDubbedTranslation;
+MEDIAREMOTE_EXPORT extern NSString * const kMRLanguageOptionCharacteristicEasyToRead;
+MEDIAREMOTE_EXPORT extern NSString * const kMRLanguageOptionCharacteristicIsAuxiliaryContent;
+MEDIAREMOTE_EXPORT extern NSString * const kMRLanguageOptionCharacteristicIsMainProgramContent;
+MEDIAREMOTE_EXPORT extern NSString * const kMRLanguageOptionCharacteristicLanguageTranslation;
+MEDIAREMOTE_EXPORT extern NSString * const kMRLanguageOptionCharacteristicTranscribesSpokenDialog;
+MEDIAREMOTE_EXPORT extern NSString * const kMRLanguageOptionCharacteristicVoiceOverTranslation;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteActiveEndpointChangeTypeUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteActiveEndpointReasonUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteActiveEndpointTypeUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteActiveOriginDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteActivePlayerDidChange;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteActivePlayerPathsDidChange;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteActiveSystemEndpointDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteApplicationClientStateDidChange;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteApplicationDidForegroundNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteApplicationDidReportPlaybackErrorNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteApplicationDisplayNameDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteApplicationFinishedLoadingContentNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteApplicationForegroundUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteApplicationInitiatedPlaybackOfContentItemNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteApplicationInvalidatedBrowsableContentDataSourceNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteAudioFormatContentInfoDidChange;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteAvailableOriginsDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteBrowsableContentAPIChangedNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteBrowsableContentBundleIdentifierUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteBrowsableContentEndpointChangedNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteBrowsableContentErrorCodeKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteBrowsableContentErrorDomainKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteBrowsableContentErrorLocalizedDescriptionKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteBrowsableContentNowPlayingIdentifiersUpdatedNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandBundleIdentifierUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoCanBeControlledByScrubbingKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoCurrentPlaybackSessionTypes;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoCurrentQueueEndAction;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoDialogOptions;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoDisabledReason;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoDoNotProxy;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoDoNotSync;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoExtendedSupportedPlaybackRates;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoIsActiveKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoLastSectionContentItemID;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoLocalizedShortTitleKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoLocalizedTitleKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoMaximumRatingKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoMinimumRatingKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoNumberOfAvailableSkips;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoPlaybackQueueType;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoPlaybackSessionIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoPlaybackSessionPriority;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoPlaybackSessionRequirements;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoPlaybackSessionRevision;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoPreferredIntervalsKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoPreferredPlaybackRate;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoPresentationStyleKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoPreservesQueueEndActionKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoPreservesRepeatModeKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoPreservesShuffleModeKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoProactiveCommandOptions;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoPurchaseCommandState;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoRepeatMode;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoShuffleMode;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoSkipFrequency;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoSkipInterval;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoSleepTimerFireDate;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoSleepTimerStopMode;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoSleepTimerTime;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoSpecializedQueues;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoSupportedCustomPlaybackQueueIdentifiers;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoSupportedInsertionPositions;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoSupportedPlaybackQueueTypes;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoSupportedPlaybackRates;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoSupportedPlaybackSessionIdentifiers;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoSupportedPlaybackSessionTypes;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoSupportedQueueEndActions;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoSupportedRepeatModes;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoSupportedShuffleModes;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoSupportsReferencePosition;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoTailInsertionContentItemID;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoTransitionStyle;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoUpNextItemCount;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoVocalsControlActive;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoVocalsControlContinuous;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoVocalsControlLevel;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoVocalsControlMaxLevel;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandInfoVocalsControlMinLevel;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandPIDUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteCommandResponseUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteContentItemsUpdatedNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteElectedPlayerDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteElectedPlayerReasonUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteErrorExternalDevicePairingLockOutDelayUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteErrorTelevisionPairingLockOutDelayUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteExternalScreenTypeDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteExternalScreenTypeUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteFrameworkBundleIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteFrameworkErrorDomain;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteIndexPathDataUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteLockScreenControlsDidActivateNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteLockScreenControlsDidAppearNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteLockScreenControlsDidDeactivateNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteLockScreenControlsDidDisappearNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteLockScreenControlsPlayerPathDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteMediaControlsConfigurationKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteMediaControlsLanguageOptionsCenterKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteMediaControlsLanguageOptionsRouteUIDKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteMediaTypeAudio;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteMediaTypeAudioBook;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteMediaTypeITunesRadio;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteMediaTypeITunesU;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteMediaTypeImage;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteMediaTypeMusic;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteMediaTypePodcast;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteMediaTypeVideo;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingApplicationClientStateDidChange;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingApplicationDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingApplicationDidForegroundNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingApplicationDidRegister;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingApplicationDidRegisterCanBeNowPlaying;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingApplicationDidUnregister;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingApplicationDidUnregisterCanBeNowPlaying;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingApplicationDisplayNameDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingApplicationDisplayNameUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingApplicationIsPlayingDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingApplicationIsPlayingUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingApplicationPIDUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingApplicationPlaybackStateDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingCollectionInfoCollectionTypeAlbum;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingCollectionInfoCollectionTypePlaylist;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingCollectionInfoCollectionTypeRadio;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingCollectionInfoKeyCollectionType;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingCollectionInfoKeyIdentifiers;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingCollectionInfoKeyTitle;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingExternalTouchBarInvocationNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoAlbum;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoAlbumiTunesStoreAdamIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoAppMetrics;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoArtist;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoArtistiTunesStoreAdamIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoArtworkData;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoArtworkDataHeight;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoArtworkDataWidth;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoArtworkIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoArtworkMIMEType;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoArtworkURL;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoAssetURL;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoAvailableLanguageOptionsData;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoBrandIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoCalculatedElapsedTime;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoChapterNumber;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoClientPropertiesData;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoCollectionIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoCollectionInfo;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoComposer;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoContentItemIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoCurrentLanguageOptionsData;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoCurrentPlaybackDate;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoDefaultPlaybackRate;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoDiscNumber;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoDownloadProgress;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoDownloadState;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoDuration;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoElapsedTime;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoExcludeFromSuggestions;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoExternalContentIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoExternalProfileIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoGenre;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoInternationalStandardRecordingCode;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoIsAdvertisement;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoIsAlwaysLive;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoIsBanned;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoIsExplicitTrack;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoIsInTransition;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoIsInWishList;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoIsLiked;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoIsLoading;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoIsMusicApp;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoIsSharable;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoIsSteerable;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoIsVideosApp;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoMediaType;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoPlaybackProgress;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoPlaybackRate;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoPlaylistGlobalIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoProhibitsSkip;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoPurchaseInfoData;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoQueueIndex;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoRadioStationHash;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoRadioStationIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoRadioStationName;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoRadioStationStringIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoRepeatMode;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoServiceIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoShuffleMode;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoSquareAnimatedArtwork;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoSquareAnimatedArtworkIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoStartTime;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoSupportsFastForward15Seconds;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoSupportsIsBanned;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoSupportsIsLiked;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoSupportsRewind15Seconds;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoSupportsWishlisting;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoTallAnimatedArtwork;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoTallAnimatedArtworkIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoTimestamp;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoTitle;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoTotalChapterCount;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoTotalDiscCount;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoTotalQueueCount;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoTotalTrackCount;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoTrackNumber;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoTypeAudio;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoTypeVideo;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoUniqueIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoUserInfo;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoiTunesStoreIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingInfoiTunesStoreSubscriptionAdamIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingPlaybackQueueDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingPlayerDidChange;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingPlayerDidRegister;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingPlayerDidRegisterCanBeNowPlaying;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingPlayerDidUnregister;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingPlayerDidUnregisterCanBeNowPlaying;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteNowPlayingPlayerStateDidChange;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionAffiliateIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionAlwaysIgnoreDuringCall;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionAlwaysIgnoreDuringSharePlay;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionApplicationUserIdentity;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionAssistantCommandSendTimestamp;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionAssistantSetQueueTrueCompletion;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionAssistantTTSEndTimestamp;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionAssociatedParticipantIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionBeginSeek;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionBookmarkiTunesDestination;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionChangeLanguageOptionSetting;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionClientPreferredLanguages;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionCommandBroadcasted;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionCommandID;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionCommandSequenceUUID;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionCommandTimeout;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionCommandType;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionContentItemID;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionContextID;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionDelegateAccountData;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionDelegateAccountDataType;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionDesiredSessionID;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionDestinationAppDisplayID;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionDestinationDeviceUIDs;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionDialogOptions;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionDirectUserInteraction;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionDisableFallbackContent;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionDisableImplicitAppLaunchBehaviors;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionEndSeek;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionEnhanceDialogueActive;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionEventNoticeIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionEventNoticeType;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionHomeKitUserIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionInsertAfterContentItemID;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionInsertBeforeContentItemID;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionInterruptionEvent;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionIsExternalPlayerCommand;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionIsNegative;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionIsRedirectingCommand;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionLanguageOptionData;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionMediaType;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionNowPlayingContentItemID;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionOriginatedFromRemoteDevice;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionOriginatingDeviceUID;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionPlaybackAuthorizationToken;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionPlaybackPosition;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionPlaybackProgress;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionPlaybackQueueDestinationOffset;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionPlaybackQueueInsertionPosition;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionPlaybackQueueOffset;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionPlaybackRate;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionPlaybackSessionData;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionPlaybackSessionFilePath;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionPlaybackSessionIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionPlaybackSessionMetadata;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionPlaybackSessionPriority;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionPlaybackSessionRevision;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionPlaybackSessionType;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionPredefinedPlaybackRate;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionPrepareForSetQueueIsProactive;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionPrepareForSetQueueProactiveReason;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionPrivateListeningEnabled;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionQueueEndAction;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionRating;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionReferencePosition;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionRemoteControlInterfaceIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionRepeatMode;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionRequestDefermentToPlaybackQueuePosition;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionSandboxExtensionToken;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionSendOptionsNumber;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionSenderID;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionSharedPlaybackSessionIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionShouldBeginRadioPlayback;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionShuffleMode;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionSiriSearchDataSetIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionSiriTurnIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionSkipInterval;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionSleepTimerStopMode;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionSleepTimerTime;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionSourceID;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionStationHash;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionStationID;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionStationURL;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionSystemAppPlaybackQueueData;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionTrackID;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionUserIdentityData;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionVerifySupportedCommands;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionVocalsControlActive;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionVocalsControlContinuous;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionVocalsControlLevel;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionVocalsControlMaxLevel;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOptionVocalsControlMinLevel;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOriginDataUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOriginDidRegisterNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOriginDidUnregisterNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOriginNowPlayingApplicationClientStateDidChange;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOriginNowPlayingApplicationDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOriginNowPlayingApplicationDidForegroundNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOriginNowPlayingApplicationDisplayNameDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOriginNowPlayingApplicationIsPlayingDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOriginNowPlayingApplicationPlaybackStateDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOriginNowPlayingInfoDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOriginNowPlayingPlayerDidChange;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOriginNowPlayingPlayerStateDidChange;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOriginSupportedCommandsDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteOriginUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemotePairingHandlerNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemotePairingHandlerRouteUIDUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemotePickableRoutesDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemotePickedRouteVolumeControlAvailabilityDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemotePickedRouteVolumeControlAvailabilityUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemotePickedRouteVolumeControlCapabilitiesUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemotePickedRouteVolumeDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemotePickedRouteVolumeUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemotePlaybackErrorApplicationUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemotePlaybackErrorReasonUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemotePlaybackErrorUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemotePlaybackStateUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemotePlayerIsPlayingDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemotePlayerNowPlayingInfoDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemotePlayerPictureInPictureDidChange;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemotePlayerPictureInPictureEnabledUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemotePlayerPlaybackStateDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemotePlayerStateDidChange;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemotePlayerSupportedCommandsDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteRouteDescriptionUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteRouteIsLocalDeviceRouteKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteRouteStatusDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteRouteStatusUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteServiceClientDidRestoreConnectionNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteSupportedCommandsDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteSystemAppDidSkipTrackNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteSystemBooksApplicationDisplayIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteSystemClassicalRoomApplicationDisplayIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteSystemMediaApplicationDisplayIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteSystemPodcastApplicationDisplayIdentifier;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteTelevisionPairingExtendedInfoIdentifierKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteTelevisionPairingExtendedInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteTelevisionPairingExtendedInfoNameKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteUpdatedContentItemsDataUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteUpdatedContentItemsUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteUpdatedNowPlayingIdentifiersInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteVirtualDevicesDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMediaRemoteWillPresentRouteAuthenticationPromptNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMigrateInitiatorModernPicker;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMigrateInitiatorProximity;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMigrateInitiatorRoutePicker;
+MEDIAREMOTE_EXPORT extern NSString * const kMRMigrateInitiatorShortcuts;
+MEDIAREMOTE_EXPORT extern NSString * const kMRNowPlayingActivePlayerPathDidChangeDistributedNotificationName;
+MEDIAREMOTE_EXPORT extern NSString * const kMRNowPlayingActivePlayersIsPlayingDidChangeDistributedNotificationName;
+MEDIAREMOTE_EXPORT extern NSString * const kMRNowPlayingAppIsPlayingDidChangeDistributedNotificationName;
+MEDIAREMOTE_EXPORT extern NSString * const kMRNowPlayingClientDataUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRNowPlayingClientUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRNowPlayingPlaybackQueueChangedNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRNowPlayingPlayerDataUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRNowPlayingPlayerPathDataUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRNowPlayingPlayerPathUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRNowPlayingPlayerUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMROriginActiveNowPlayingPlayerPathDataUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMROriginActiveNowPlayingPlayerPathUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMROriginNowPlayingPlaybackQueueChangedNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMROriginPlaybackQueueContentItemArtworkChangedNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMROriginPlaybackQueueContentItemsChangedNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRPairedDeviceUserInfoDataKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRPairedDeviceUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRPlaybackQueueCapabilitiesChangedNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRPlaybackQueueCapabilitiesUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRPlaybackQueueContentItemArtworkChangedNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRPlaybackQueueContentItemsChangedNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRPlaybackQueueDataUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRPlaybackQueueRequestDataUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRPlaybackQueueRequestUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRPlaybackQueueUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRPlaybackSessionDataUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRPlaybackSessionRequestDataUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRPlaybackSessionRequestUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRPlaybackSessionUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRPlayerPlaybackQueueChangedNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRPlayerPlaybackQueueContentItemArtworkChangedNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRPlayerPlaybackQueueContentItemsChangedNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRPreviousPairedDeviceUserInfoDataKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRPreviousPairedDeviceUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRQueueMigrateErrorStepKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRQueueMigrateEventTypeKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRQueueMigrateFailedPlayingAudioKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRQueueMigrateFallbackErrorKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRQueueMigrateFallbackReasonKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRQueueMigrateFallbackStatusError;
+MEDIAREMOTE_EXPORT extern NSString * const kMRQueueMigrateFallbackStatusKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRQueueMigrateFallbackStatusPolicy;
+MEDIAREMOTE_EXPORT extern NSString * const kMRQueueMigrateInitiatorKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRQueueMigrateQueueSizeKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRQueueMigrateSendPlaybackSessionThroughputKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRSendMRCommandDescriptionKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRSendMRCommandDestinationAppBundle;
+MEDIAREMOTE_EXPORT extern NSString * const kMRSendMRCommandDestinationAppBundleInt;
+MEDIAREMOTE_EXPORT extern NSString * const kMRSendMRCommandDirectUserInteractionKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRSendMRCommandErrorKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRSendMRCommandHasContextID;
+MEDIAREMOTE_EXPORT extern NSString * const kMRSendMRCommandIsLocalAppKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRSendMRCommandIsLocalDeviceKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRSendMRCommandPlaceholder;
+MEDIAREMOTE_EXPORT extern NSString * const kMRSendMRCommandRemoteControlInterface;
+MEDIAREMOTE_EXPORT extern NSString * const kMRSendMRCommandRemoteControlInterfaceInt;
+MEDIAREMOTE_EXPORT extern NSString * const kMRSendMRCommandReturnStatusesKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRSendMRCommandTargetedKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRSupportedCommandsDataUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRSupportedCommandsUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRSystemAppPlaybackQueueReplaceIntentKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRSystemAppPlaybackQueueShouldOverrideManuallyCuratedQueueKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRTelevisionServiceIsPairingAllowedDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRTelevisionServicePairedDevicesDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRTopologyModificationChangeSetSizeKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRTopologyModificationInitialGroupSizeKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRTopologyModificationInitiatorKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRTopologyModificationIsLocalKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRTopologyModificationLeaderCompositionKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRTopologyModificationTypeAdd;
+MEDIAREMOTE_EXPORT extern NSString * const kMRTopologyModificationTypeKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRTopologyModificationTypeRemove;
+MEDIAREMOTE_EXPORT extern NSString * const kMRTopologyModificationTypeSet;
+MEDIAREMOTE_EXPORT extern NSString * const kMRVirtualVoiceInputDeviceIDUserInfoKey;
+MEDIAREMOTE_EXPORT extern NSString * const kMRVirtualVoiceInputRecordingStateDidChangeNotification;
+MEDIAREMOTE_EXPORT extern NSString * const kMRVirtualVoiceInputRecordingStateUserInfoKey;
+
+/* GUESS: signatures unknown. */
+MEDIAREMOTE_EXPORT void *MRAVAirPlaySecuritySettingsCreate(void);
+MEDIAREMOTE_EXPORT void *MRAVAirPlaySecuritySettingsCreateExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRAVAirPlaySecuritySettingsCreateFromExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRAVAirPlaySecuritySettingsGetPassword(void);
+MEDIAREMOTE_EXPORT void *MRAVAirPlaySecuritySettingsGetSecurityMode(void);
+MEDIAREMOTE_EXPORT void *MRAVCopyOutputDevicesSubstitutingLocalDevice(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointAddOutputDevices(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointAddOutputDevicesToGroup(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointAddOutputDevicesToGroupFromSource(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointAddOutputDevicesWithInitiator(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointCanModifyGroupMembership(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointCopyDesignatedGroupLeader(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointCopyLocalizedName(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointCopyOrigin(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointCopyOutputDevices(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointCopyPersonalOutputDevices(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointCopyUniqueIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointCreateUniqueIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointCreateWithDevices(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointCreateWithDevicesAsync(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointForceEnableRemoteControllability(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointGetActiveSystemEndpointUID(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointGetClass(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointGetConnectionType(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointGetDesignatedGroupLeader(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointGetExternalDevice(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointGetLocalEndpoint(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointGetLocalizedName(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointGetMyGroupLeaderWithTimeout(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointGetOutputDeviceUIDVolume(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointGetOutputDeviceUIDVolumeControlCapabilities(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointGetOutputDeviceVolume(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointGetOutputDeviceVolumeControlCapabilities(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointGetUniqueIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointGetVolume(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointGetVolumeControlCapabilities(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointGroupDevicesAndSendCommand(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointGroupDevicesAndSendCommandWithResult(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointIsLocalEndpoint(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointIsOutputDeviceVolumeControlAvailable(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointIsProxyGroupPlayer(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointMigrate(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointMoveOutputGroupToDevices(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointMoveOutputGroupToDevicesFromSource(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointObserverAddEndpointChangedCallback(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointObserverBegin(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointObserverCreateWithOutputDeviceUID(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointObserverEnd(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointPredictGroupLeader(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointRemoveOutputDevices(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointRemoveOutputDevicesFromGroup(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointRemoveOutputDevicesFromGroupFromSource(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointRemoveOutputDevicesWithInitiator(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointResolveActiveSystemEndpoint(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointResolveActiveSystemEndpointWithTimeout(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointResolveActiveSystemEndpointWithType(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointSetOutputDeviceUIDVolume(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointSetOutputDeviceVolume(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointSetOutputDevices(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointSetOutputDevicesWithInitiator(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointSetVolume(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointUpdateActiveSystemEndpoint(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointUpdateActiveSystemEndpointForOutputDeviceUIDWithChangeType(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointUpdateActiveSystemEndpointForOutputDeviceUIDWithReason(void);
+MEDIAREMOTE_EXPORT void *MRAVEndpointUpdateActiveSystemEndpointWithReason(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputContextAddOutputDevice(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputContextAddOutputDeviceWithInitiator(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputContextAddOutputDevices(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputContextAddOutputDevicesWithInitiator(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputContextCopyOutputDevices(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputContextCopyPredictedOutputDevice(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputContextCopyUniqueIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputContextCreateRoutingContext(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputContextCreateiTunesAudioContext(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputContextGetSharedAudioPresentationContext(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputContextGetSharedSystemAudioContext(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputContextGetSharedSystemScreenContext(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputContextGetType(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputContextGetUniqueIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputContextRemoveAllDevices(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputContextRemoveOutputDevice(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputContextRemoveOutputDeviceWithInitiator(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputContextRemoveOutputDevices(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputContextRemoveOutputDevicesWithInitiator(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputContextResetPredictedOutputDevice(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputContextSetOutputDevice(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputContextSetOutputDeviceWithInitiator(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputContextSetOutputDeviceWithPassword(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputContextSetOutputDevices(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputContextSetOutputDevicesWithInitiator(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputContextSupportsMultipleBluetoothOutputDevices(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputContextTypeCopyDescription(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceAllowsHeadTrackedSpatialAudio(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceArrayContainsLocalDevice(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceArrayContainsOnlyAirPlayDevices(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceArrayContainsOnlyGroupableDevices(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceArrayContainsOnlyLocalDevices(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceArrayDescription(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceArrayNumberOfLogicalDevices(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceCanAccessAppleMusic(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceCanAccessRemoteAssets(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceCanFetchMediaDataFromSender(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceCanPlayEncryptedProgressiveDownloadAssets(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceCanRelayCommunicationChannel(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceClusterTypeFromAVClusterType(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceCopyAvailableBluetoothListeningMode(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceCopyBluetoothID(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceCopyCurrentBluetoothListeningMode(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceCopyDNSNames(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceCopyFirmwareVersion(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceCopyGroupIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceCopyHeadTrackedSpatialAudioMode(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceCopyLocalDeviceLocalizedName(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceCopyLogicalDeviceID(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceCopyMACAddress(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceCopyModelID(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceCopyModelSpecificInformation(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceCopyName(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceCopyPlayingPairedDeviceName(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceCopySourceInfo(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceCopyUniqueIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceCreateFromAVOutputDevice(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceCreateLocalDevice(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceGetAVOutputDevice(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceGetBatteryLevel(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceGetEndpoint(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceGetGroupIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceGetMACAddress(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceGetModelID(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceGetModelSpecificInformation(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceGetName(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceGetRecentAVOutputDeviceUIDs(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceGetSubtype(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceGetType(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceGetUniqueIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceGroupContainsGroupLeader(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceHasBatteryLevel(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceHeadTrackedSpatialAudioActive(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceIsAddedToHomeKit(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceIsGroupLeader(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceIsGroupable(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceIsLocalDevice(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceIsPickedOnPairedDevice(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceIsProxyGroupPlayer(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceIsRemoteControllable(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceIsVolumeControlAvailable(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceParentGroupContainsDiscoverableLeader(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceParentGroupIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDevicePresentsOptimizedUserInterfaceWhenPlayingFetchedAudioOnlyAssets(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceRemoveFromParentGroup(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceRequiresAuthorization(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceSetAllowsHeadTrackedSpatialAudio(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceSetCurrentBluetoothListeningMode(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceSetRecentAVOutputDeviceUID(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceSourceInfoCopyRoutingContextUID(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceSourceInfoMultipleBuiltInDevices(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceSubstituteLocalDevice(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceSubtypeCopyDescription(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceSubtypeFromAVSubtype(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceSupportsBluetoothSharing(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceSupportsBufferedAirPlay(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceSupportsExternalScreen(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceSupportsHAP(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceSupportsHeadTrackedSpatialAudio(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceSupportsRapport(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceTypeCopyDescription(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceTypeFromAVType(void);
+MEDIAREMOTE_EXPORT void *MRAVOutputDeviceisAirPlayReceiverSessionActive(void);
+MEDIAREMOTE_EXPORT void *MRAVReconnaissanceSessionBeginEndpointsSearch(void);
+MEDIAREMOTE_EXPORT void *MRAVReconnaissanceSessionBeginSearch(void);
+MEDIAREMOTE_EXPORT void *MRAVReconnaissanceSessionCancelSearch(void);
+MEDIAREMOTE_EXPORT void *MRAVReconnaissanceSessionCreate(void);
+MEDIAREMOTE_EXPORT void *MRAVReconnaissanceSessionCreateWithEndpointFeatures(void);
+MEDIAREMOTE_EXPORT void *MRAVReconnaissanceSessionCreateWithMatchingLogicalDeviceIDs(void);
+MEDIAREMOTE_EXPORT void *MRAVReconnaissanceSessionCreateWithMatchingOutputGroupID(void);
+MEDIAREMOTE_EXPORT void *MRAVReconnaissanceSessionCreateWithMatchingOutputGroupIDFeatures(void);
+MEDIAREMOTE_EXPORT void *MRAVReconnaissanceSessionGetMatchingOutputDeviceUIDs(void);
+MEDIAREMOTE_EXPORT void *MRAVReconnaissanceSessionSetExpectedLogicalDevices(void);
+MEDIAREMOTE_EXPORT void *MRAVReconnaissanceSessionSetReturnPartialResults(void);
+MEDIAREMOTE_EXPORT void *MRAVReconnaissanceSessionSetTargetAudioSessionID(void);
+MEDIAREMOTE_EXPORT void *MRAVReconnaissanceSessionSetUseWeakMatching(void);
+MEDIAREMOTE_EXPORT void *MRAVReconnaissanceSessionSetWaitForCompleteClusters(void);
+MEDIAREMOTE_EXPORT void *MRAVReconnaissanceSessionSetWaitForUnanimousEndpoints(void);
+MEDIAREMOTE_EXPORT void *MRAVReconnaissanceSessionUseWeakMatching(void);
+MEDIAREMOTE_EXPORT void *MRAVReconnaissanceSessionWaitForCompleteClusters(void);
+MEDIAREMOTE_EXPORT void *MRAVRouteQueryCreate(void);
+MEDIAREMOTE_EXPORT void *MRAVRouteQueryCreateExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRAVRouteQueryCreateFromExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRAVRouteQueryGetRouteUID(void);
+MEDIAREMOTE_EXPORT void *MRAVRouteQuerySetRouteUID(void);
+MEDIAREMOTE_EXPORT void *MRAVRoutingDiscoverySessionAddEndpointsChangedCallback(void);
+MEDIAREMOTE_EXPORT void *MRAVRoutingDiscoverySessionAddOutputDevicesChangedCallback(void);
+MEDIAREMOTE_EXPORT void *MRAVRoutingDiscoverySessionAlwaysAllowUpdates(void);
+MEDIAREMOTE_EXPORT void *MRAVRoutingDiscoverySessionCopyAvailableEndpoints(void);
+MEDIAREMOTE_EXPORT void *MRAVRoutingDiscoverySessionCopyAvailableOutputDevices(void);
+MEDIAREMOTE_EXPORT void *MRAVRoutingDiscoverySessionCopyRoutingContextUID(void);
+MEDIAREMOTE_EXPORT void *MRAVRoutingDiscoverySessionCreate(void);
+MEDIAREMOTE_EXPORT void *MRAVRoutingDiscoverySessionCreateRemoteControlThrottled(void);
+MEDIAREMOTE_EXPORT void *MRAVRoutingDiscoverySessionDevicePresenceDetected(void);
+MEDIAREMOTE_EXPORT void *MRAVRoutingDiscoverySessionGetDiscoveryMode(void);
+MEDIAREMOTE_EXPORT void *MRAVRoutingDiscoverySessionGetEndpointFeatures(void);
+MEDIAREMOTE_EXPORT void *MRAVRoutingDiscoverySessionGetTargetAudioSessionID(void);
+MEDIAREMOTE_EXPORT void *MRAVRoutingDiscoverySessionHasAvailableEndpoints(void);
+MEDIAREMOTE_EXPORT void *MRAVRoutingDiscoverySessionRemoveEndpointsChangedCallback(void);
+MEDIAREMOTE_EXPORT void *MRAVRoutingDiscoverySessionRemoveOutputDevicesChangedCallback(void);
+MEDIAREMOTE_EXPORT void *MRAVRoutingDiscoverySessionSetAlwaysAllowUpdates(void);
+MEDIAREMOTE_EXPORT void *MRAVRoutingDiscoverySessionSetDiscoveryMode(void);
+MEDIAREMOTE_EXPORT void *MRAVRoutingDiscoverySessionSetRoutingContextUID(void);
+MEDIAREMOTE_EXPORT void *MRAVRoutingDiscoverySessionSetTargetAudioSessionID(void);
+MEDIAREMOTE_EXPORT void *MRActiveEndpointTypeForBundleIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRActiveEndpointTypeForCurrentApplication(void);
+MEDIAREMOTE_EXPORT void *MRAddApplicationActivityToXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRAddArrayToXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRAddClientErrorToXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRAddClientToXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRAddCommandResultToXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRAddContentItemsToUserInfo(void);
+MEDIAREMOTE_EXPORT void *MRAddContentItemsToXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRAddDataToXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRAddDeviceInfoToUserInfo(void);
+MEDIAREMOTE_EXPORT void *MRAddDeviceInfoToXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRAddDiagnosticToXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRAddDistantEndpointToXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRAddEndpointUIDToXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRAddErrorToXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRAddNowPlayingStateToXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRAddOriginToXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRAddOriginsToXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRAddPlaybackQueueCapabilitiesToXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRAddPlaybackQueueRequestToXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRAddPlaybackQueueToXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRAddPlaybackSessionToXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRAddPlayerPathToUserInfo(void);
+MEDIAREMOTE_EXPORT void *MRAddPlayerPathToXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRAddPlayerToXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRAddPropertyListToXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRAddProtobufToXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRAddRequestDetailsToXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRAddSendCommandToXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRAddStringToXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRAddSupportedCommandsDataToXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRAddSupportedCommandsToXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRAddVideoThumbnailRequestToXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRAddVideoThumbnailsToXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRAnalyticsAppBundleIDStringToInt(void);
+MEDIAREMOTE_EXPORT void *MRAnalyticsCompositionForDeviceClass(void);
+MEDIAREMOTE_EXPORT void *MRAnalyticsCompositionForDeviceInfo(void);
+MEDIAREMOTE_EXPORT void *MRAnalyticsCompositionForEndpoint(void);
+MEDIAREMOTE_EXPORT void *MRAnalyticsCompositionForLocalDevice(void);
+MEDIAREMOTE_EXPORT void *MRAnalyticsCompositionForOutputDevice(void);
+MEDIAREMOTE_EXPORT void *MRAnalyticsCompositionForOutputDevices(void);
+MEDIAREMOTE_EXPORT void *MRAnalyticsDeviceCompositionDescription(void);
+MEDIAREMOTE_EXPORT void *MRAnalyticsSendEvent(void);
+MEDIAREMOTE_EXPORT void *MRAnalyticsTrackTopologyChangeEvent(void);
+MEDIAREMOTE_EXPORT void *MRApplicationActivityBegin(void);
+MEDIAREMOTE_EXPORT void *MRApplicationActivityCopyPrimaryAppDisplayID(void);
+MEDIAREMOTE_EXPORT void *MRApplicationActivityCopySecondaryAppDisplayID(void);
+MEDIAREMOTE_EXPORT void *MRApplicationActivityCopyUniqueIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRApplicationActivityCreate(void);
+MEDIAREMOTE_EXPORT void *MRApplicationActivityEnd(void);
+MEDIAREMOTE_EXPORT void *MRApplicationActivityGetCreatorProcessID(void);
+MEDIAREMOTE_EXPORT void *MRApplicationActivityGetCurrentActivity(void);
+MEDIAREMOTE_EXPORT void *MRApplicationActivityGetStatus(void);
+MEDIAREMOTE_EXPORT void *MRApplicationActivitySetShouldPrepareAppPlaybackQueue(void);
+MEDIAREMOTE_EXPORT void *MRApplicationActivityShouldPrepareAppPlaybackQueue(void);
+MEDIAREMOTE_EXPORT void *MRApplicationActivityStatusCopyDescription(void);
+MEDIAREMOTE_EXPORT void *MRApplicationConnectionGetQueue(void);
+MEDIAREMOTE_EXPORT void *MRArrayCopySingleLineDescription(void);
+MEDIAREMOTE_EXPORT void *MRAudioBufferCreate(void);
+MEDIAREMOTE_EXPORT void *MRAudioBufferGetFormatSettings(void);
+MEDIAREMOTE_EXPORT void *MRAudioBufferGetMutableContentsPtr(void);
+MEDIAREMOTE_EXPORT void *MRAudioBufferGetMutablePacketDescriptionsArrayPtr(void);
+MEDIAREMOTE_EXPORT void *MRAudioBufferGetPacketCapacity(void);
+MEDIAREMOTE_EXPORT void *MRAudioBufferGetPacketCount(void);
+MEDIAREMOTE_EXPORT void *MRAudioBufferSetPacketCount(void);
+MEDIAREMOTE_EXPORT void *MRAudioDataBlockCreate(void);
+MEDIAREMOTE_EXPORT void *MRAudioDataBlockCreateExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRAudioDataBlockCreateFromExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRAudioDataBlockGetBuffer(void);
+MEDIAREMOTE_EXPORT void *MRAudioDataBlockGetGain(void);
+MEDIAREMOTE_EXPORT void *MRAudioDataBlockGetTimestamp(void);
+MEDIAREMOTE_EXPORT void *MRAudioDataBlockSetBuffer(void);
+MEDIAREMOTE_EXPORT void *MRAudioDataBlockSetGain(void);
+MEDIAREMOTE_EXPORT void *MRAudioDataBlockSetTimestamp(void);
+MEDIAREMOTE_EXPORT void *MRBannerEventDescription(void);
+MEDIAREMOTE_EXPORT void *MRBroadcastCommandResponseGetBundleIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRBroadcastCommandResponseGetPID(void);
+MEDIAREMOTE_EXPORT void *MRBundlePermittedForGroupSessions(void);
+MEDIAREMOTE_EXPORT void *MRBundlePermittedForJoiningGroupSessions(void);
+MEDIAREMOTE_EXPORT void *MRCFErrorCreateExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRClassSwizzleMethod(void);
+MEDIAREMOTE_EXPORT void *MRColorCopyDescription(void);
+MEDIAREMOTE_EXPORT void *MRColorFromXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRColorIsEqual(void);
+MEDIAREMOTE_EXPORT void *MRColorIsNull(void);
+MEDIAREMOTE_EXPORT void *MRColorNull(void);
+MEDIAREMOTE_EXPORT void *MRComputeBaseGroupID(void);
+MEDIAREMOTE_EXPORT void *MRComputeBaseRouteUID(void);
+MEDIAREMOTE_EXPORT void *MRComputeBaseRouteUIDWithDefaultSuffixes(void);
+MEDIAREMOTE_EXPORT void *MRComputeBaseRouteUIDWithSuffixes(void);
+MEDIAREMOTE_EXPORT void *MRComputeClusterMemberID(void);
+MEDIAREMOTE_EXPORT void *MRComputeGroupContextID(void);
+MEDIAREMOTE_EXPORT void *MRComputeGroupID(void);
+MEDIAREMOTE_EXPORT void *MRComputeGroupIDWithDeviceInfo(void);
+MEDIAREMOTE_EXPORT void *MRConnectionStateFromProtobuf(void);
+MEDIAREMOTE_EXPORT void *MRContentItemCalculatedPlaybackPositionIsEqual(void);
+MEDIAREMOTE_EXPORT void *MRContentItemCopy(void);
+MEDIAREMOTE_EXPORT void *MRContentItemCopyAlbumYear(void);
+MEDIAREMOTE_EXPORT void *MRContentItemCopyAppMetrics(void);
+MEDIAREMOTE_EXPORT void *MRContentItemCopyAuxiliaryNowPlayingInfo(void);
+MEDIAREMOTE_EXPORT void *MRContentItemCopyCollectionInfo(void);
+MEDIAREMOTE_EXPORT void *MRContentItemCopyDeviceSpecificUserInfo(void);
+MEDIAREMOTE_EXPORT void *MRContentItemCopyExtractedIdentifierFromNowPlayingInfo(void);
+MEDIAREMOTE_EXPORT void *MRContentItemCopyMinimalReadableDescription(void);
+MEDIAREMOTE_EXPORT void *MRContentItemCopyNowPlayingInfo(void);
+MEDIAREMOTE_EXPORT void *MRContentItemCopyReadableDescription(void);
+MEDIAREMOTE_EXPORT void *MRContentItemCopyTransitionInfo(void);
+MEDIAREMOTE_EXPORT void *MRContentItemCopyUserInfo(void);
+MEDIAREMOTE_EXPORT void *MRContentItemCopyWithIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRContentItemCreate(void);
+MEDIAREMOTE_EXPORT void *MRContentItemCreateExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRContentItemCreateFromExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRContentItemCreateFromNowPlayingInfo(void);
+MEDIAREMOTE_EXPORT void *MRContentItemCreateFromRequest(void);
+MEDIAREMOTE_EXPORT void *MRContentItemCreateMergedItem(void);
+MEDIAREMOTE_EXPORT void *MRContentItemCreateSkeletonFrom(void);
+MEDIAREMOTE_EXPORT void *MRContentItemEqualToItem(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetAlbumArtistName(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetAlbumName(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetAncestorIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetAppMetrics(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetArtworkData(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetArtworkDataHeight(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetArtworkDataWidth(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetArtworkIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetArtworkMIMEType(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetArtworkURL(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetArtworkURLTemplates(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetAssetURL(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetAvailableLanguageOptions(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetBrandIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetCalculatedPlaybackPosition(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetClassicalWork(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetCollectionIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetCollectionInfo(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetComposer(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetContentIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetCurrentLanguageOptions(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetCurrentPlaybackDate(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetDefaultPlaybackRate(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetDeviceSpecificUserInfo(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetDirectorName(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetDiscNumber(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetDownloadProgress(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetDownloadState(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetDuration(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetDurationStringLocalizationKey(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetEditingStyleFlags(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetElapsedTime(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetElapsedTimeTimestamp(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetEpisodeNumber(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetEpisodeType(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetGenre(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetHasArtworkData(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetHasDuration(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetHasElapsedTime(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetHasInfo(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetHasLanguageOptions(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetHasLyrics(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetHasMetadata(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetHasTranscriptAlignments(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetITunesStoreAlbumArtistIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetITunesStoreAlbumIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetITunesStoreArtistIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetITunesStoreIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetITunesStoreSubscriptionIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetInferredTimestamp(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetInfo(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetIsAdvertisement(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetIsAlwaysLive(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetIsContainer(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetIsCurrentlyPlaying(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetIsExplicitItem(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetIsInTransition(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetIsInWishList(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetIsLiked(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetIsLoading(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetIsPlayable(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetIsSharable(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetIsSteerable(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetIsStreamingContent(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetLegacyUniqueIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetLocalizedContentRating(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetLocalizedDurationString(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetLyrics(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetLyricsAdamID(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetLyricsURL(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetMediaSubType(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetMediaType(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetNowPlayingInfo(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetNumberOfSections(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetParentIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetPlayCount(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetPlaybackProgress(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetPlaybackRate(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetPlaylistType(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetProfileIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetPurchaseInfoData(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetRadioStationIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetRadioStationName(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetRadioStationString(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetRadioStationType(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetReleaseDate(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetReportingAdamID(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetRequestIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetSeasonNumber(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetSections(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetSeriesName(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetServiceIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetStartTime(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetSubtitle(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetTitle(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetTotalDiscCount(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetTotalTrackCount(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetTrackArtistName(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetTrackNumber(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetTranscriptAlignments(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetTransitionInfo(void);
+MEDIAREMOTE_EXPORT void *MRContentItemGetUserInfo(void);
+MEDIAREMOTE_EXPORT void *MRContentItemHasPlaybackRate(void);
+MEDIAREMOTE_EXPORT void *MRContentItemIdentifierIsEqual(void);
+MEDIAREMOTE_EXPORT void *MRContentItemIsEmpty(void);
+MEDIAREMOTE_EXPORT void *MRContentItemMerge(void);
+MEDIAREMOTE_EXPORT void *MRContentItemRepresentationForIdentity(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetAlbumArtistName(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetAlbumName(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetAlbumYear(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetAncestorIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetAppMetrics(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetArtworkData(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetArtworkDataSize(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetArtworkFileURL(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetArtworkIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetArtworkMIMEType(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetArtworkURL(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetArtworkURLTemplates(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetAssetURL(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetAvailableLanguageOptions(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetBrandIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetClassicalWork(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetCollectionIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetCollectionInfo(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetComposer(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetContentIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetCurrentLanguageOptions(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetCurrentPlaybackDate(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetDefaultPlaybackRate(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetDeviceSpecificUserInfo(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetDirectorName(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetDiscNumber(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetDownloadProgress(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetDownloadState(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetDuration(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetDurationStringLocalizationKey(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetEditingStyleFlags(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetElapsedTime(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetElapsedTimeTimestamp(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetEpisodeNumber(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetEpisodeType(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetExplicitItem(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetGenre(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetHasArtworkData(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetHasInfo(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetHasLanguageOptions(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetHasLyrics(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetHasTranscriptAlignments(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetITunesStoreAlbumArtistIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetITunesStoreAlbumIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetITunesStoreArtistIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetITunesStoreIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetITunesStoreSubscriptionIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetInferredTimestamp(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetInfo(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetIsAdvertisement(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetIsAlwaysLive(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetIsContainer(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetIsCurrentlyPlaying(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetIsInTransition(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetIsInWishList(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetIsLiked(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetIsLoading(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetIsSharable(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetIsSteerable(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetIsStreamingContent(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetLegacyUniqueIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetLocalizedContentRating(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetLocalizedDurationString(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetLyrics(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetLyricsAdamID(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetLyricsURL(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetMediaSubType(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetMediaType(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetNowPlayingInfo(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetNumberOfSections(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetParentIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetPlayCount(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetPlayable(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetPlaybackProgress(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetPlaybackRate(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetPlaylistType(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetProfileIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetPurchaseInfoData(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetRadioStationIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetRadioStationName(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetRadioStationString(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetRadioStationType(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetReleaseDate(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetReportingAdamID(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetRequestIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetSeasonNumber(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetSections(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetSeriesName(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetServiceIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetStartTime(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetSubtitle(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetTitle(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetTotalDiscCount(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetTotalTrackCount(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetTrackArtistName(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetTrackNumber(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetTranscriptAlignments(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetTransitionInfo(void);
+MEDIAREMOTE_EXPORT void *MRContentItemSetUserInfo(void);
+MEDIAREMOTE_EXPORT void *MRContentItemsCopyIdentifiers(void);
+MEDIAREMOTE_EXPORT void *MRContentItemsCopyMinimalReadableDescription(void);
+MEDIAREMOTE_EXPORT void *MRContentItemsCopyReadableDescription(void);
+MEDIAREMOTE_EXPORT void *MRContentItemsCreateExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRContentItemsCreateFromExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRContentItemsCreateFromRequest(void);
+MEDIAREMOTE_EXPORT void *MRCopyDeviceInfoPath(void);
+MEDIAREMOTE_EXPORT void *MRCopyDeviceName(void);
+MEDIAREMOTE_EXPORT void *MRCopyMediaRemoteLibraryDirectory(void);
+MEDIAREMOTE_EXPORT void *MRCopyPossibleRouteUIDSuffixes(void);
+MEDIAREMOTE_EXPORT void *MRCopyRegisteredTransactionDescriptions(void);
+MEDIAREMOTE_EXPORT void *MRCreateASCIIRepresentationFromImageData(void);
+MEDIAREMOTE_EXPORT void *MRCreateAllowedNowPlayingInfo(void);
+MEDIAREMOTE_EXPORT void *MRCreateAppActivityFromXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRCreateArrayFomXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRCreateArrayFromData(void);
+MEDIAREMOTE_EXPORT void *MRCreateClientArrayFromXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRCreateClientErrorFromExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRCreateClientErrorFromXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRCreateClientFromXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRCreateCommandResultFromXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRCreateContentItemsFromXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRCreateCryptoError(void);
+MEDIAREMOTE_EXPORT void *MRCreateDataFromArray(void);
+MEDIAREMOTE_EXPORT void *MRCreateDataFromObject(void);
+MEDIAREMOTE_EXPORT void *MRCreateDataFromXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRCreateDecodedUserInfo(void);
+MEDIAREMOTE_EXPORT void *MRCreateDeviceInfoFromXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRCreateDiagnosticFromXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRCreateDistantExternalDeviceFromXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRCreateDonatedQosBlock(void);
+MEDIAREMOTE_EXPORT void *MRCreateDurationStringRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRCreateEncodedUserInfo(void);
+MEDIAREMOTE_EXPORT void *MRCreateEndpointFromXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRCreateFormattedDebugDescriptionFromClass(void);
+MEDIAREMOTE_EXPORT void *MRCreateFromData(void);
+MEDIAREMOTE_EXPORT void *MRCreateIndentedDebugDescriptionFromArray(void);
+MEDIAREMOTE_EXPORT void *MRCreateIndentedDebugDescriptionFromDictionary(void);
+MEDIAREMOTE_EXPORT void *MRCreateIndentedDebugDescriptionFromObject(void);
+MEDIAREMOTE_EXPORT void *MRCreateNowPlayingInfoFromProtobuf(void);
+MEDIAREMOTE_EXPORT void *MRCreateNowPlayingStateFromXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRCreateOriginArrayFromXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRCreateOriginFromXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRCreatePlaybackQueueCapabilitiesFromXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRCreatePlaybackQueueFromXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRCreatePlaybackQueueRequestFromXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRCreatePlaybackSessionFromXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRCreatePlayerArrayFromXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRCreatePlayerFromXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRCreatePlayerPathArrayFromXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRCreatePlayerPathFromXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRCreatePropertyListFromXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRCreateProtobufFromNowPlayingInfo(void);
+MEDIAREMOTE_EXPORT void *MRCreateProtobufFromSupportedCommands(void);
+MEDIAREMOTE_EXPORT void *MRCreateProtobufFromXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRCreateRequestDetailsFromXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRCreateStringFromXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRCreateSupportedCommandsDataFromXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRCreateSupportedCommandsFromProtobuf(void);
+MEDIAREMOTE_EXPORT void *MRCreateSupportedCommandsFromXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRCreateUserInfoFromXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRCreateVideoThumbnailsFromXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRCreateXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRDataCreateStringRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRDecodeObjectWithEncoding(void);
+MEDIAREMOTE_EXPORT void *MRDeviceClassFromProtobuf(void);
+MEDIAREMOTE_EXPORT void *MRDeviceSupportsExternalTouchBarUI(void);
+MEDIAREMOTE_EXPORT void *MRDeviceSupportsSystemAperture(void);
+MEDIAREMOTE_EXPORT void *MRDiagnosticCopyDateCreated(void);
+MEDIAREMOTE_EXPORT void *MRDiagnosticCopyInfo(void);
+MEDIAREMOTE_EXPORT void *MRDiagnosticCreate(void);
+MEDIAREMOTE_EXPORT void *MRDiagnosticCreateExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRDiagnosticCreateFromExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRDictionaryCalculateDeltas(void);
+MEDIAREMOTE_EXPORT void *MREncodeObjectWithEncoding(void);
+MEDIAREMOTE_EXPORT void *MREndpointFromXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MREqualPlayerPaths(void);
+MEDIAREMOTE_EXPORT void *MRErrorCopyDescription(void);
+MEDIAREMOTE_EXPORT void *MRErrorFromXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceConnect(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceConnectEx(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceConnectOptionsCopyDescription(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceConnectionStateCopyDescription(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceCopyCustomOrigin(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceCopyDeviceInfo(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceCopyHostName(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceCopyName(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceCopySystemBuildVersion(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceCopyUniqueIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceDeletePairedDevice(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceDisconnect(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceGetConnectionState(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceGetNetworkPort(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceGetOutputDeviceUIDVolume(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceGetOutputDeviceVolume(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceGetPairedDevices(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceGetVolume(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceIsConnected(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceIsPaired(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceIsPairingAllowed(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceIsValid(void);
+MEDIAREMOTE_EXPORT void *MRExternalDevicePing(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceRequestOutputContextModification(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceSendButtonEvent(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceSendCustomData(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceSetConnectionStateCallback(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceSetCustomDataCallback(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceSetName(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceSetNameCallback(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceSetOutputDeviceUIDVolume(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceSetOutputDeviceVolume(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceSetPairingAllowedCallback(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceSetPairingCallback(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceSetVolume(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceSetVolumeChangedCallback(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceSetWantsNowPlayingArtworkUpdates(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceSetWantsNowPlayingUpdates(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceSetWantsOutputDeviceUpdates(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceSetWantsVolumeUpdates(void);
+MEDIAREMOTE_EXPORT void *MRExternalDeviceUnpair(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerAccelerationCopy(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerAccelerationCopyF(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerAccelerationCreate(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerAccelerationCreate4(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerAccelerationCreate4F(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerAccelerationCreateDescription(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerAccelerationCreateF(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerAccelerationCreateWithLegacyAcceleration(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerAccelerationGetW(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerAccelerationGetX(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerAccelerationGetY(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerAccelerationGetZ(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerAccelerationMake(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerButtonsCreate(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerButtonsCreateDescription(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerButtonsCreateWithLegacyButtons(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerButtonsExtendedCreateDescription(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerButtonsExtendedMake(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerButtonsGetA(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerButtonsGetB(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerButtonsGetDPadX(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerButtonsGetDPadY(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerButtonsGetLeftShoulder(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerButtonsGetLeftThumbstickX(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerButtonsGetLeftThumbstickY(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerButtonsGetLeftTrigger(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerButtonsGetPause(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerButtonsGetRightShoulder(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerButtonsGetRightThumbstickX(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerButtonsGetRightThumbstickY(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerButtonsGetRightTrigger(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerButtonsGetX(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerButtonsGetY(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerButtonsMake(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerButtonsSetA(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerButtonsSetB(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerButtonsSetDPadX(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerButtonsSetDPadY(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerButtonsSetLeftShoulder(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerButtonsSetLeftThumbstickX(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerButtonsSetLeftThumbstickY(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerButtonsSetLeftTrigger(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerButtonsSetPause(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerButtonsSetRightShoulder(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerButtonsSetRightThumbstickX(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerButtonsSetRightThumbstickY(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerButtonsSetRightTrigger(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerButtonsSetX(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerButtonsSetY(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerDigitizerCreate(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerDigitizerCreateDescription(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerDigitizerCreateWithHIDTouchEvent(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerDigitizerCreateWithLegacyDigitizer(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerDigitizerGetTimestamp(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerDigitizerGetTouchDown(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerDigitizerGetX(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerDigitizerGetY(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerDigitizerMake(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerDigitizerSetTimestamp(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerDigitizerSetTouchDown(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerDigitizerSetX(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerDigitizerSetY(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerEventCreateDescription(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerEventCreateWithButtons(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerEventCreateWithDigitizer(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerEventCreateWithLegacyEvent(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerEventCreateWithMotion(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerEventMake(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerEventTypeCreateDescription(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerInputModeCreateDescription(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerInputModeFromProtobuf(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerMotionCopy(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerMotionCopyF(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerMotionCreate(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerMotionCreateDescription(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerMotionCreateWithLegacyMotion(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerMotionGetAttitude(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerMotionGetGravity(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerMotionGetRotation(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerMotionGetUserAcceleration(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerMotionMake(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerMotionSetAttitude(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerMotionSetGravity(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerMotionSetRotation(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerMotionSetUserAcceleration(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerPlayerIndexCreateDescription(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerProfileFromProtobuf(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerPropertiesCopyVendorName(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerPropertiesCreate(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerPropertiesGetButtonAUpDelay(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerPropertiesGetPlayerIndex(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerPropertiesGetProfile(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerPropertiesGetSupportsExtendedMotion(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerPropertiesSetButtonAUpDelay(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerPropertiesSetPlayerIndex(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerPropertiesSetProfile(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerPropertiesSetSupportsExtendedMotion(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerPropertiesSetVendorName(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerServerGetRemoteInputMode(void);
+MEDIAREMOTE_EXPORT void *MRGameControllerServerSetRemoteInputMode(void);
+MEDIAREMOTE_EXPORT void *MRGetClientFromUserInfo(void);
+MEDIAREMOTE_EXPORT void *MRGetContentItemsFromUserInfo(void);
+MEDIAREMOTE_EXPORT void *MRGetDeviceInfoFromUserInfo(void);
+MEDIAREMOTE_EXPORT void *MRGetDiscoveryDebugEnabled(void);
+MEDIAREMOTE_EXPORT void *MRGetOriginFromUserInfo(void);
+MEDIAREMOTE_EXPORT void *MRGetPlayerFromUserInfo(void);
+MEDIAREMOTE_EXPORT void *MRGetPlayerPathFromUserInfo(void);
+MEDIAREMOTE_EXPORT void *MRGetSharedService(void);
+MEDIAREMOTE_EXPORT void *MRGroupCompositionForMRGroupSessionRouteType(void);
+MEDIAREMOTE_EXPORT void *MRGroupSessionAllowsMigrationForEndpoint(void);
+MEDIAREMOTE_EXPORT void *MRGroupSessionContactAutoApprovalEnabled(void);
+MEDIAREMOTE_EXPORT void *MRGroupSessionNearbyContactDiscoveryEnabled(void);
+MEDIAREMOTE_EXPORT void *MRGroupSessionRouteMakeName(void);
+MEDIAREMOTE_EXPORT void *MRGroupSessionRouteTypeDescription(void);
+MEDIAREMOTE_EXPORT void *MRGroupSessionRouteTypeForOutputDevices(void);
+MEDIAREMOTE_EXPORT void *MRGroupSessionRouteTypeFromModelIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRGroupSessionRouteTypeLocalizedString(void);
+MEDIAREMOTE_EXPORT void *MRGroupSessionRouteTypeToModelIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRGroupSessionSendEvent(void);
+MEDIAREMOTE_EXPORT void *MRGroupSessionSubsystemGetNotificationQueue(void);
+MEDIAREMOTE_EXPORT void *MRGroupSessionSubsystemGetQueue(void);
+MEDIAREMOTE_EXPORT void *MRGroupSessionTokenCreateWithInvitationData(void);
+MEDIAREMOTE_EXPORT void *MRGroupSessionTokenVersion(void);
+MEDIAREMOTE_EXPORT void *MRGroupTopologyModificationRequestTypeDescription(void);
+MEDIAREMOTE_EXPORT void *MRHIDButtonEventCopyDescription(void);
+MEDIAREMOTE_EXPORT void *MRHIDTouchEventCopyDescription(void);
+MEDIAREMOTE_EXPORT void *MRHIDTouchPhaseCopyDescription(void);
+MEDIAREMOTE_EXPORT void *MRIRRouteBuiltInSpeakerIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRIdentityRepresentationForParticipantItem(void);
+MEDIAREMOTE_EXPORT void *MRInvalidateTransactions(void);
+MEDIAREMOTE_EXPORT void *MRIsObjectOfClass(void);
+MEDIAREMOTE_EXPORT void *MRLanguageOptionCopyCharacteristics(void);
+MEDIAREMOTE_EXPORT void *MRLanguageOptionCopyDisplayName(void);
+MEDIAREMOTE_EXPORT void *MRLanguageOptionCopyIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRLanguageOptionCopyLanguageTag(void);
+MEDIAREMOTE_EXPORT void *MRLanguageOptionCreate(void);
+MEDIAREMOTE_EXPORT void *MRLanguageOptionCreateAutomaticLanguageOptionForType(void);
+MEDIAREMOTE_EXPORT void *MRLanguageOptionCreateExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRLanguageOptionCreateFromExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRLanguageOptionGetType(void);
+MEDIAREMOTE_EXPORT void *MRLanguageOptionGroupCopyLanguageOptions(void);
+MEDIAREMOTE_EXPORT void *MRLanguageOptionGroupCreate(void);
+MEDIAREMOTE_EXPORT void *MRLanguageOptionGroupCreateExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRLanguageOptionGroupCreateFromExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRLanguageOptionGroupGetAllowEmptySelection(void);
+MEDIAREMOTE_EXPORT void *MRLanguageOptionGroupGetDefaultLanguageOption(void);
+MEDIAREMOTE_EXPORT void *MRLanguageOptionGroupsCreateExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRLanguageOptionGroupsCreateFromExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRLanguageOptionIsAutomaticLanguageOptionForType(void);
+MEDIAREMOTE_EXPORT void *MRLanguageOptionIsEqualToLanguageOption(void);
+MEDIAREMOTE_EXPORT void *MRLanguageOptionTypeCopyDescription(void);
+MEDIAREMOTE_EXPORT void *MRLanguageOptionsCreateExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRLanguageOptionsCreateFromExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRLocalizedString(void);
+MEDIAREMOTE_EXPORT void *MRLocalizedStringFromTable(void);
+MEDIAREMOTE_EXPORT void *MRLocalizedStringWithFormat(void);
+MEDIAREMOTE_EXPORT void *MRLogCategoryConnections(void);
+MEDIAREMOTE_EXPORT void *MRLogCategoryDiscovery(void);
+MEDIAREMOTE_EXPORT void *MRLogCategoryDiscoveryOversize(void);
+MEDIAREMOTE_EXPORT void *MRLogCategoryDiscoveryUpdates(void);
+MEDIAREMOTE_EXPORT void *MRLogCategoryMediaControl(void);
+MEDIAREMOTE_EXPORT void *MRLogCategoryMigrationOversize(void);
+MEDIAREMOTE_EXPORT void *MRLogCategoryOutputContextUpdates(void);
+MEDIAREMOTE_EXPORT void *MRLyricsEventCreateBegin(void);
+MEDIAREMOTE_EXPORT void *MRLyricsEventCreateEnd(void);
+MEDIAREMOTE_EXPORT void *MRLyricsEventCreateExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRLyricsEventCreateFromExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRLyricsEventGetEndDate(void);
+MEDIAREMOTE_EXPORT void *MRLyricsEventGetStartDate(void);
+MEDIAREMOTE_EXPORT void *MRLyricsEventGetToken(void);
+MEDIAREMOTE_EXPORT void *MRLyricsItemCreate(void);
+MEDIAREMOTE_EXPORT void *MRLyricsItemGetLyrics(void);
+MEDIAREMOTE_EXPORT void *MRLyricsItemGetToken(void);
+MEDIAREMOTE_EXPORT void *MRLyricsItemIsUserProvided(void);
+MEDIAREMOTE_EXPORT void *MRLyricsItemTokenCreate(void);
+MEDIAREMOTE_EXPORT void *MRLyricsItemTokenCreateExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRLyricsItemTokenCreateFromExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRLyricsItemTokenCreateWithData(void);
+MEDIAREMOTE_EXPORT void *MRLyricsItemTokenGetIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRLyricsItemTokenGetUserInfo(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteAVOutputDeviceIsLocalForAirPlay(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteActiveEndpointChangeTypeCopyDescription(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteActiveEndpointOperationCopyDescription(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteActiveEndpointTypeCopyDescription(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteAddAsyncCommandHandlerBlock(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteAddAsyncCommandHandlerBlockForOrigin(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteAddAsyncCommandHandlerBlockForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteAddCommandHandlerBlock(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteAddCommandHandlerBlockForOrigin(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteAddCommandHandlerBlockForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteAddCommandHandlerForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteAddPlayerPathInvalidationHandler(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteAddVirtualOutputDevice(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteAdjustMediaPlaybackVolume(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteAdjustMediaPlaybackVolumeWithAdjustment(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteAirPlayReceiverCopyAirPlayGroupIdentity(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteAirPlayReceiverCopyAirPlayLeaderInfoData(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteAirPlayReceiverCopyAuthorizationString(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteAirPlayReceiverCopyGroupIdentity(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteAirPlayReceiverCopyPairingIdentity(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteAirPlayReceiverGetIsGroupLeader(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteApplicationIsAirPlayReceiver(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteApplicationIsSystemAppleTVApplication(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteApplicationIsSystemApplication(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteApplicationIsSystemBooksApplication(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteApplicationIsSystemClassicalRoomApplication(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteApplicationIsSystemMediaApplication(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteApplicationIsSystemPodcastApplication(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteApplicationSupportsBrowsableContent(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteApplicationSupportsImmediatePlayback(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteApplicationSupportsSectionedBrowsing(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteBeginLoadingBrowsableContent(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteBroadcastCommand(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteBrowsableContentGetNowPlayingContentIdentifiers(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteBrowsableContentSupportsPlaybackProgress(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteBundle(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCanBecomeActivePlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteClearAllAVRoutePasswords(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteClearDefaultSupportedCommandsForApp(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCollectClientDiagnostics(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCollectDiagnostic(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCommandCreateDescription(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCommandCreateExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCommandFromExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCommandFromProtobuf(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCommandInfoCopyOptions(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCommandInfoCopySupportedCommandsWithPredicate(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCommandInfoCopyValueForKey(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCommandInfoCreate(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCommandInfoCreateExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCommandInfoCreateFromExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCommandInfoEnumerateSupportedCommandsWithHandler(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCommandInfoGetBooleanValueForKey(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCommandInfoGetCommand(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCommandInfoGetEnabled(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCommandInfoGetIntegerValueForKey(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCommandInfoSetCommand(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCommandInfoSetEnabled(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCommandInfoSetOptions(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCommandInfoSupportedCommandIsEnabled(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCommandIsContextual(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCommandIsLegacy(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCommandIsNavigational(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCommandOptionsFromProtobuf(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCommandOptionsToProtobuf(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCommandRequiresDestinationPositionOption(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCommandRequiresNowPlayingItemValidation(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCommandRequiresOptions(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCommandRequiresSourcePositionOption(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCommandSupportsAttribution(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCommandToProtobuf(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCompletePairingHandler(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyAirPlayGroupUID(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyApplicationEntitlements(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyBrowsableContentAPIMaskDescription(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyCachedDeviceInfo(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyClientVisibilityDescription(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyCommandDescription(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyCommandHandlerStatusDescription(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyCommandHandlerStatusesDescription(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyCommandsDescription(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyDeviceInfo(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyDeviceUID(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyEntitlements(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyGroupUID(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyHardwareRemoteBehaviorDescription(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyLocalAirPlayGroupName(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyLocalAirPlayReceiverClusterType(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyLocalAirPlayReceiverTightSyncIdentity(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyLocalAirPlaySenderDefaultGroupIdentity(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyLocalClusterID(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyLocalClusterLeaderIdentity(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyLocalDeviceAirPlayReceiverBundleID(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyLocalDeviceAirPlayReceiverDisplayID(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyLocalDeviceSystemAppleTVApplicationDisplayID(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyLocalDeviceSystemBooksApplicationDisplayID(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyLocalDeviceSystemClassicalRoomApplicationDisplayID(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyLocalDeviceSystemMediaApplicationDisplayID(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyLocalDeviceSystemPodcastApplicationDisplayID(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyLocalizedDisplayID(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyNowPlayingNotifications(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyNowPlayingVisibilityDescription(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyPendingCommands(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyPickableRoutes(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyPickableRoutesForCategory(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyPickableRoutesForCategory_Async(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyPickableRoutes_Async(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyPlaybackQueueInsertionPositionDescription(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyPlaybackStateDescription(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyReadableDictionaryDescription(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyRepeatModeDescription(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyRouteDiscoveryModeDescription(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopySendCommandErrorDescription(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopySenderDefaultGroupUID(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopySetPickedRouteOptionsDescription(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyShuffleModeDescription(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopySupportedCommands(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopySupportedCommandsForOrigin(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopySystemMediaApplicationDefaultSetPlaybackQueueCommandOptions(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopySystemMediaApplicationDefaultSupportedCommands(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCopyVirtualOutputDevices(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCreateError(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCreateErrorExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCreateErrorFromExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCreateErrorWithDescription(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCreateErrorWithUserInfo(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteCurrentApplicationIsAirPlayReceiver(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteDismissMediaControlsCommand(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteEndpointFeaturesDescription(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteErrorCodeIsInformational(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteErrorCopyDescription(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteErrorFromCommandStatuses(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteErrorIsInformational(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteFindAndPickRoute(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteFinishedPlaybackInitialization(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetActiveOrigin(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetActivePlayerPathsForOrigin(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetAnyApplicationIsPlaying(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetAnyApplicationIsPlayingForOrigin(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetAppsSupportingBrowsableContentAPIs(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetAvailableOrigins(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetBrowsableContentChildItems(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetClientProperties(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetContentItemsForIdentifiers(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetCountOfBrowsableContentChildItems(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetDefaultNowPlayingPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetDeviceInfo(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetDeviceUIDWithRetryIntervals(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetElectedPlayerPath(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetExternalScreenType(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetIsAirPlayActive(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetIsGroupLeader(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetLocalClusterSize(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetLocalDeviceIsGroupLeader(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetLocalGroupContainsDiscoverableGroupLeader(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetLocalIsProxyGroupPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetLocalNowPlayingClient(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetLocalNowPlayingPlayerPath(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetLocalOrigin(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetLocalReceiverGroupingIdentity(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetLocalReceiverPairingIdentity(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetLocalVolumeControlCapabilities(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetMediaAppIsInstalled(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetMediaPlaybackVolume(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetNowPlayingApplicationDisplayID(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetNowPlayingApplicationDisplayIDForOrigin(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetNowPlayingApplicationDisplayName(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetNowPlayingApplicationIsPlaying(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetNowPlayingApplicationPID(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetNowPlayingApplicationPlaybackState(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetNowPlayingApplicationPlaybackStateForOrigin(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetNowPlayingArtwork(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetNowPlayingClient(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetNowPlayingClientForOrigin(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetNowPlayingClients(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetNowPlayingClientsForOrigin(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetNowPlayingInfo(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetNowPlayingInfoForApp(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetNowPlayingInfoForClient(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetNowPlayingInfoForOrigin(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetNowPlayingInfoForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetNowPlayingInfoWithOptionalArtwork(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetNowPlayingPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetNowPlayingPlayerForClient(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetParentGroupContainsDiscoverableGroupLeader(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetPickedRouteHasVolumeControl(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetPickedRouteHasVolumeControlForOrigin(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetPickedRoutedVolumeControlCapabilities(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetPictureInPictureStatusForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetPlaybackStateForClient(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetPlaybackStateForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetPlayerPathForMXSessionIDFromLocalClient(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetPlayerProperties(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetPlayers(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetPlayersForClient(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetProactiveRecommendedPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetProxiableSupportedCommandsForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetReceiverAirPlaySecuritySettings(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetSavedAVRoutePassword(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetSupportedBrowsableContentAPIs(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetSupportedCommands(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetSupportedCommandsForApp(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetSupportedCommandsForClient(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetSupportedCommandsForOrigin(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetSupportedCommandsForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetSyncableSupportedCommandsForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteGetSystemVolumeMuted(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteIndexPathCopyDescription(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteInsertSystemAppPlaybackQueue(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteInsertSystemAppPlaybackQueueForApp(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteInsertSystemAppPlaybackQueueForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteInsertSystemAppPlaybackQueueWithOptions(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteInvalidateBrowsableContent(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteIsBooksAppInstalled(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteIsClusterLeader(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteIsMediaAppInstalled(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteIsMusicAppInstalled(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteMuteSystemVolume(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteNowPlayingBless(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteNowPlayingCopyResolvedPlayerPath(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteNowPlayingGetResolvedPlayerPathIsLocal(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteNowPlayingGetResolvedPlayerPathIsLocalSync(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteNowPlayingInfoIsEmpty(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteNowPlayingInfoIsEqual(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteNowPlayingPing(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteNowPlayingPlaybackQueueContentItemsChanged(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteNowPlayingPlayerPathCreateError(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteNowPlayingResolvePlayerPath(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteNowPlayingResolvePlayerPathWithID(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteNowPlayingWakePlayerServiceProcess(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteParentGroupSupportsGroupCohesion(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePickedRouteVolumeControlCapabilitiesCopyDescription(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceAddContentItemArtworkCallback(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceAddContentItemArtworkCallbackForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceAddContentItemAvailableArtworkFormatsCallback(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceAddContentItemAvailableArtworkFormatsCallbackForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceAddContentItemFormattedArtworkCallback(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceAddContentItemFormattedArtworkCallbackForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceAddContentItemInfoCallback(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceAddContentItemInfoCallbackForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceAddContentItemLanguageOptionsCallback(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceAddContentItemLanguageOptionsCallbackForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceAddContentItemLyricsCallback(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceAddContentItemLyricsCallbackForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceAddContentItemMetadataCallback(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceAddContentItemMetadataCallbackForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceAddContentItemTranscriptAlignmentsCallback(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceAddContentItemTranscriptAlignmentsCallbackForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceAddCreateChildContentItemCallback(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceAddCreateChildContentItemCallbackForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceAddCreateContentItemCallback(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceAddCreateContentItemCallbackForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceAddCreateContentItemForIdentifierCallbackForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceAddCreateParticipantsCallback(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceAddCreateParticipantsCallbackForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceAddCreatePlaybackQueueForRequestCallback(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceAddCreatePlaybackQueueForRequestCallbackForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceContentItemChanged(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceContentItemChangedForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceContentItemChangedWithRequest(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceContentItemChangedWithRequestForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceContentItemsChanged(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceContentItemsChangedForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceContentItemsChangedWithRequest(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceContentItemsChangedWithRequestForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceInvalidate(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceInvalidateForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceInvalidateWithNowPlayingContentItemForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceInvalidateWithPlaybackQueueForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceRemoveCallback(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceRemoveCallbackForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceSendContentItemsChangedForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceSetRequestCallback(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueDataSourceSourceAddCallbackToList(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueResetRequestsWithDataForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueTypeFromProtobuf(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackQueueTypeToProtobuf(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackSessionIsMigrationPossible(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackSessionIsMigrationPossibleForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackSessionMigrateEndpointOptionsCopyDescription(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackSessionMigrateEndpointOptionsGetDefault(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackSessionMigrateForDevice(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackSessionMigrateForOriginWithRequest(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackSessionMigrateFromOriginToOrigin(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackSessionMigratePlayerOptionsCopyDescription(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackSessionMigratePlayerOptionsGetDefault(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackSessionRequest(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackSessionRequestWithResponse(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackSessionSetMigrateBeginCallback(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackSessionSetMigrateBeginCallbackForOrigin(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackSessionSetMigrateEndCallback(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackSessionSetMigrateEndCallbackForOrigin(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackSessionSetMigrateFinalizeCallback(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackSessionSetMigrateFinalizeCallbackForOrigin(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackSessionSetMigratePostCallback(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackSessionSetMigratePostCallbackForOrigin(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackSessionSetRequestCallback(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackSessionSetRequestCallbackForOrigin(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePlaybackStateIsAdvancing(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePostBrowsableContentNotification(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePostClientNotification(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePostDelayedNotification(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePostOriginClientNotification(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePostPlayerClientNotification(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePresentMediaControlsCommand(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemotePrewarmMediaControlsCommand(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteRegisterForElapsedTimeChangesWithHandler(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteRegisterForNowPlayingNotifications(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteRegisterForPlaybackSpeedChangesWithHandler(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteRegisterForRepeatModeChangesWithHandler(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteRegisterForShuffleModeChangesWithHandler(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteRegisterPairingHandler(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteRegisterWantsSystemAppDidSkipTrackNotifications(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteRemoteSendLyricsEvent(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteRemoteSendLyricsEventForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteRemoveClientForOrigin(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteRemoveCommandHandlerBlock(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteRemoveCommandHandlerBlockForOrigin(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteRemoveCommandHandlerBlockForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteRemovePlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteRemovePlayerPathInvalidationHandler(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteRepeatModeFromProtobuf(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteRepeatModeToProtobuf(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteReplaceIntentFromProtobuf(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteReplaceIntentToProtobuf(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteReportPlaybackError(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteRequestAirPlayGroupUID(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteRequestAudioAmplitudeSamples(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteRequestAudioAmplitudeSamplesForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteRequestDeviceUID(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteRequestGroupUID(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteRequestIsGroupLeader(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteRequestNowPlayingPlaybackQueue(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteRequestNowPlayingPlaybackQueueCapabilities(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteRequestNowPlayingPlaybackQueueCapabilitiesForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteRequestNowPlayingPlaybackQueueForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteRequestNowPlayingPlaybackQueueForPlayerSync(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteRequestNowPlayingPlaybackQueueSync(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteRequestPendingCommands(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteRequestPlaybackInitialization(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteRequestSenderDefaultGroupUID(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteRequestVideoThumbnails(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteRequestVideoThumbnailsForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteResolveCommandOptions(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteRestrictCommandClients(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSelectSourceWithID(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSendCommand(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSendCommandErrorDescription(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSendCommandForOrigin(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSendCommandForOriginWithReply(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSendCommandToApp(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSendCommandToClient(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSendCommandToPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSendCommandToPlayerWithResult(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSendCommandWithReply(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSendErrorFromError(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSendImplicitCommandsForOptions(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSendPlaybackSession(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSendPlaybackSessionMigrateBegin(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSendPlaybackSessionMigrateEnd(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSendPlaybackSessionMigrateFinalize(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSendPlaybackSessionMigratePost(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteServicePresentRouteAuthorizationStatus(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteServicePromptRouteAuthorization(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteServiceSetOriginClientProperties(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteServiceSetPlayerClientProperties(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetAVAudioSessionOpaqueSessionIDForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetActiveOrigin(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetAppPlaybackQueue(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetAppPlaybackQueueForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetAppPlaybackQueueWithContext(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetApplicationPickedRoutes(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetAudioAmplitudeSamplesRequestCallback(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetAudioAmplitudeSamplesRequestCallbackForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetBeginLyricsEventCallback(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetBeginLyricsEventCallbackForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetBrowsableContentEndpoint(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetCanBeNowPlayingApplication(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetCanBeNowPlayingForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetClientProperties(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetClusterLeader(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetCommandHandler(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetCommandHandlerBlock(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetCommandHandlerBlockForOrigin(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetCommandHandlerBlockForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetCommandHandlerCallback(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetCommandHandlerCallbackForOrigin(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetDefaultSupportedCommands(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetDefaultSupportedCommandsForClient(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetDisplayNameForClient(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetElapsedTime(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetEndLyricsEventCallback(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetEndLyricsEventCallbackForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetHardwareRemoteBehavior(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetMXSessionIDForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetMediaPlaybackVolume(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetNearbyDevice(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetNowPlayingApplicationOverrideEnabled(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetNowPlayingApplicationPlaybackStateForOrigin(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetNowPlayingClientForOrigin(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetNowPlayingInfo(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetNowPlayingInfoForOrigin(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetNowPlayingInfoForOriginWithMergePolicy(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetNowPlayingInfoForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetNowPlayingInfoWithMergePolicy(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetNowPlayingPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetNowPlayingPlayerIfPossible(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetNowPlayingTintColor(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetNowPlayingVisibility(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetOverriddenNowPlayingApplication(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetParentApplication(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetPickedRouteHasVolumeControlForOrigin(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetPickedRouteVolumeControlCapabilities(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetPickedRouteWithPassword(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetPickedRouteWithPasswordAndOptions(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetPictureInPictureStatusForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetPlaybackQueue(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetPlaybackQueueCapabilities(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetPlaybackSpeed(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetPlaybackStateForClient(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetPlaybackStateForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetPlaybackStateForPlayerWithTimestamp(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetPlayerProperties(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetRepeatMode(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetRouteDiscoveryMode(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetSavedAVRoutePassword(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetShuffleMode(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetSupportedBrowsableContentAPIs(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetSupportedCommands(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetSupportedCommandsForClient(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetSupportedCommandsForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetSystemAppPlaybackQueue(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetSystemAppPlaybackQueueWithContext(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetVideoThumbnailsRequestCallback(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetVideoThumbnailsRequestCallbackForPlayer(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetWantsExternalScreenTypeChangeNotifications(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetWantsNowPlayingNotifications(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetWantsOriginChangeNotifications(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetWantsPlaybackErrorNotifications(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetWantsRouteChangeNotifications(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetWantsSupportedCommandsChangedNotifications(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetWantsVolumeControlNotifications(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSetWantsWakingNowPlayingNotifications(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteShouldWakeSystemForCommand(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteShuffleModeFromProtobuf(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteShuffleModeToProtobuf(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSupportedCommandsCreateExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSupportedCommandsCreateFromExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSupportedCommandsHaveChanged(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSupportedCommandsHaveChangedForOrigin(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSupportsCommand(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSyncClientProperties(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSystemMediaApplicationIsRunning(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteSystemMediaApplicationWake(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteUnpickAirPlayAVRoutes(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteUnregisterForElapsedTimeChanges(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteUnregisterForNowPlayingNotifications(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteUnregisterForPlaybackSpeedChanges(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteUnregisterForRepeatModeChanges(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteUnregisterForShuffleModeChanges(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteUnregisterPairingHandler(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteUpdateBrowsableContentItems(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteUpdateClientProperties(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteUpdateNowPlayingIdentifiers(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteUpdatePlayerProperties(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteValidateIncomingCommandOptions(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteValidateOutgoingCommandOptions(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteVolumeControlAdjustmentDescription(void);
+MEDIAREMOTE_EXPORT void *MRMediaRemoteVolumeControlCapabilitiesDescription(void);
+MEDIAREMOTE_EXPORT void *MRMusicHandoffSessionGetQueue(void);
+MEDIAREMOTE_EXPORT void *MRNotificationServiceClientPostNotificationCallback(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingArtworkCopyImageData(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingArtworkCreateWithImageData(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingArtworkGetType(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingBestAvailableAudioFormatDescription(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingClientAppendBundleIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingClientCopy(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingClientCopyAppIconURL(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingClientCopyBundleIdentifierExtendedHierarchy(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingClientCopyBundleIdentifierHierarchy(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingClientCreate(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingClientCreateExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingClientCreateFromExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingClientCreateSkeletonFrom(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingClientEqualToClient(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingClientGetBundleIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingClientGetDisplayName(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingClientGetHasAuxillaryProperties(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingClientGetNowPlayingVisibility(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingClientGetParentAppBundleIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingClientGetProcessIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingClientGetTintColor(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingClientGetUserIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingClientHasPlaceholder(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingClientMerge(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingClientSetAppIconURL(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingClientSetBundleIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingClientSetDisplayName(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingClientSetNowPlayingVisibility(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingClientSetParentAppBundleIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingClientSetProcessIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingClientSetTintColor(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingClientSetUserIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingPlayerAudioSessionTypeCopyDescription(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingPlayerCopy(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingPlayerCreate(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingPlayerCreateExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingPlayerCreateFromExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingPlayerCreateSkeletonFrom(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingPlayerEqualToPlayer(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingPlayerGetAudioSessionType(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingPlayerGetDisplayName(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingPlayerGetHasAuxillaryProperties(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingPlayerGetIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingPlayerMerge(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingPlayerPathClientEqualToPlayerPathClient(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingPlayerPathCopy(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingPlayerPathCopyStringRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingPlayerPathCreate(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingPlayerPathCreateExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingPlayerPathCreateFromExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingPlayerPathCreateSkeletonFrom(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingPlayerPathEqualToPlayerPath(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingPlayerPathGetClient(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingPlayerPathGetIsResolved(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingPlayerPathGetIsSystemMediaApplication(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingPlayerPathGetOrigin(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingPlayerPathGetPlayer(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingPlayerPathIsLocal(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingPlayerPathResolveExternalDevicePlayerPath(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingPlayerPathSetClient(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingPlayerPathSetOrigin(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingPlayerPathSetPlayer(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingPlayerSetAudioSessionType(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingPlayerSetDisplayName(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingPlayerSetIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingSessionManagerDataSourceGenerateSetGeneratePlayerIDCallback(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingSessionManagerDataSourceSetCreatePlayerCallback(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingSessionManagerDataSourceSetDestroyPlayerCallback(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingSessionManagerIsSilentPrimary(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingSessionManagerLocalDeviceRoutingContextID(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingSessionManagerStartSession(void);
+MEDIAREMOTE_EXPORT void *MRNowPlayingSessionManagerStopSession(void);
+MEDIAREMOTE_EXPORT void *MROriginCopy(void);
+MEDIAREMOTE_EXPORT void *MROriginCreateSkeletonFrom(void);
+MEDIAREMOTE_EXPORT void *MROriginEqualToOrigin(void);
+MEDIAREMOTE_EXPORT void *MROriginGetDisplayName(void);
+MEDIAREMOTE_EXPORT void *MROriginGetOriginType(void);
+MEDIAREMOTE_EXPORT void *MROriginGetUniqueIdentifier(void);
+MEDIAREMOTE_EXPORT void *MROriginIsLocalOrigin(void);
+MEDIAREMOTE_EXPORT void *MROutputDeviceIsAVOutputDeviceLocal(void);
+MEDIAREMOTE_EXPORT void *MROutputDeviceIsAVOutputDeviceLocalWithDeviceInfo(void);
+MEDIAREMOTE_EXPORT void *MROutputDeviceSubtypeFromGroupSessionRoute(void);
+MEDIAREMOTE_EXPORT void *MROutputDeviceTypeFromGroupSessionRoute(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceCopyAirPlayReceivers(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceCopyBluetoothAddress(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceCopyBuildVersion(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceCopyBundleIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceCopyBundleVersion(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceCopyDeltaDescription(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceCopyDeltaMinimalDescription(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceCopyDescription(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceCopyDeviceUID(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceCopyGroupName(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceCopyGroupUID(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceCopyGroupedDevices(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceCopyIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceCopyLinkAgent(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceCopyLocalReceiverPairingIdentity(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceCopyLocalizedModelName(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceCopyManagedConfigDeviceID(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceCopyMinimalDescription(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceCopyName(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceCopySenderDefaultGroupUID(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceCopySystemMediaApplication(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceCopyTightSyncUID(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceCreate(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceCreateCopy(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceCreateExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceCreateFromExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceCreateSkeletonFrom(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceEqualToPairedDevice(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceGetDeviceClass(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceGetGroupLogicalDeviceCount(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceGetIsAirPlayActive(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceGetIsGroupLeader(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceGetProtocolVersion(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceGetSharedQueueVersion(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceIsConnected(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceIsPairingAllowed(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceIsProxyGroupPlayer(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceIsTightlySyncedGroup(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceMerge(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceSetAirPlayReceivers(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceSetBluetoothAddress(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceSetBuildVersion(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceSetBundleIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceSetBundleVersion(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceSetDeviceClass(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceSetDeviceUID(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceSetGroupLogicalDeviceCount(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceSetGroupName(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceSetGroupUID(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceSetGroupedDevices(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceSetIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceSetIsAirPlayActive(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceSetIsConnected(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceSetIsGroupLeader(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceSetIsPairingAllowed(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceSetIsProxyGroupPlayer(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceSetLocalizedModelName(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceSetManagedConfigDeviceID(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceSetName(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceSetProtocolVersion(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceSetSenderDefaultGroupUID(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceSetSharedQueueVersion(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceSetSupportsACL(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceSetSupportsExtendedMotion(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceSetSupportsSharedQueue(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceSetSupportsSystemPairing(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceSetSystemMediaApplication(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceSetSystemPodcastApplication(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceSetTightSyncUID(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceSupportsACL(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceSupportsExtendedMotion(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceSupportsSharedQueue(void);
+MEDIAREMOTE_EXPORT void *MRPairedDeviceSupportsSystemPairing(void);
+MEDIAREMOTE_EXPORT void *MRPairedDevicesCopyDescription(void);
+MEDIAREMOTE_EXPORT void *MRPairedDevicesCopyMinimalDescription(void);
+MEDIAREMOTE_EXPORT void *MRPairedDevicesCreateExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRPairedDevicesCreateFromExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRPerformAsyncOperationsUntilError(void);
+MEDIAREMOTE_EXPORT void *MRPerformAsyncOperationsUntilSuccess(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueCapabilitiesCopyDescription(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueCapabilitiesCreateExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueCapabilitiesFromExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueCopy(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueCopyContentItemIdentifiers(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueCopyContentItems(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueCopyMinimalReadableDescription(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueCopyReadableDescription(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueCreate(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueCreateEmpty(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueCreateExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueCreateFromCache(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueCreateFromExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueCreateFromNowPlayingInfo(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueCreateFromRequest(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueCreateWithContentItem(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueCreateWithContentItems(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueCreateWithNowPlayingContentItem(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueDataSourceSetMaxConcurrentRequestCount(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueGetContentItemAtOffset(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueGetContentItemForIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueGetContentItemsCount(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueGetQueueID(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueGetRange(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueGetRequestID(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueGetResolvedPlayerPath(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueHasRange(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueQueueIsEqualToPlaybackQueue(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestContainsNonDefaultAssets(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestCopy(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestCopyDescription(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestCopyWithCurrentState(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestCopyWithRange(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestCreate(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestCreateAssetsFrom(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestCreateDefault(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestCreateDefaultWithRange(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestCreateExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestCreateFromExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestCreateFromTransactionName(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestCreateMergedRequest(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestCreateSkeletonFrom(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestCreateWithCurrentState(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestCreateWithIdentifiers(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestGetArtworkHeight(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestGetArtworkWidth(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestGetIncludeArtwork(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestGetIncludeInfo(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestGetIncludeLanguageOptions(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestGetIncludeLyrics(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestGetIncludeMetadata(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestGetIncludeSections(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestGetIsLegacyNowPlayingInfoRequest(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestGetLabel(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestGetRange(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestGetRequestID(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestGetRequestedIdentifiers(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestGetReturnContentItemAssetsInUserCompletion(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestHasRange(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestIsExactMatch(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestMatch(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestMerge(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestRangeContainsNowPlayingItem(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestSetIdentifiers(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestSetIncludeAlignments(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestSetIncludeArtwork(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestSetIncludeInfo(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestSetIncludeLanguageOptions(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestSetIncludeLyrics(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestSetIncludeMetadata(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestSetIncludeSections(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestSetIsLegacyNowPlayingInfoRequest(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestSetLabel(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestSetRequestID(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestSetReturnContentItemAssetsInUserCompletion(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestShouldRequestItem(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueRequestShouldRequestItemNotConsideringMetadata(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueSetQueueID(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueSetRequestID(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueSetResolvedPlayerPath(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackQueueToUserInfo(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackSessionCopyIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackSessionCopyPlaybackSessionData(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackSessionCopyType(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackSessionCreate(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackSessionCreateExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackSessionCreateFromExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackSessionMigrateFallbackReasonFromMRMediaRemoteError(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackSessionRequestCopyIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackSessionRequestCopyRequestID(void);
+MEDIAREMOTE_EXPORT void *MRPlaybackSessionRequestCopyType(void);
+MEDIAREMOTE_EXPORT void *MRPowerLogConnectionTransportTypeFromTransport(void);
+MEDIAREMOTE_EXPORT void *MRPowerLogDeviceTypeFromDeviceInfo(void);
+MEDIAREMOTE_EXPORT void *MRPrefersExpandedLockScreenPlatter(void);
+MEDIAREMOTE_EXPORT void *MRProcessIDForApplication(void);
+MEDIAREMOTE_EXPORT void *MRProcessIsAirPlayDaemon(void);
+MEDIAREMOTE_EXPORT void *MRProcessIsHomePodCannedDemo(void);
+MEDIAREMOTE_EXPORT void *MRProcessIsMediaRemoteDaemon(void);
+MEDIAREMOTE_EXPORT void *MRProcessIsMediaServerDaemon(void);
+MEDIAREMOTE_EXPORT void *MRProcessIsUIService(void);
+MEDIAREMOTE_EXPORT void *MRProtobufFromConnectionState(void);
+MEDIAREMOTE_EXPORT void *MRProtobufFromGameControllerInputMode(void);
+MEDIAREMOTE_EXPORT void *MRProtobufFromGameControllerProfile(void);
+MEDIAREMOTE_EXPORT void *MRProtobufFromSendCommandAppOptions(void);
+MEDIAREMOTE_EXPORT void *MRRegisterTransaction(void);
+MEDIAREMOTE_EXPORT void *MRSendCommandAppOptionsFromProtobuf(void);
+MEDIAREMOTE_EXPORT void *MRServiceClientRemoteCommandCallback(void);
+MEDIAREMOTE_EXPORT void *MRServiceClientRemotePlayerPathCommandCallback(void);
+MEDIAREMOTE_EXPORT void *MRSetApplicationUserIdentity(void);
+MEDIAREMOTE_EXPORT void *MRSetGroupSessionContactAutoApprovalEnabled(void);
+MEDIAREMOTE_EXPORT void *MRSetGroupSessionNearbyContactDiscoveryEnabled(void);
+MEDIAREMOTE_EXPORT void *MRSetPrefersExpandedLockScreenPlatter(void);
+MEDIAREMOTE_EXPORT void *MRSetUIServiceRelayEndpoint(void);
+MEDIAREMOTE_EXPORT void *MRShouldUseLegacyMusicApplicationAsSystemMediaApp(void);
+MEDIAREMOTE_EXPORT void *MRSupportedCommandsCalculateDeltas(void);
+MEDIAREMOTE_EXPORT void *MRSupportedCommandsIsEqual(void);
+MEDIAREMOTE_EXPORT void *MRSupportsMediaControlReceiver(void);
+MEDIAREMOTE_EXPORT void *MRSupportsSystemUIActivities(void);
+MEDIAREMOTE_EXPORT void *MRSwizzleClassMethod(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueCopy(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueCopyCustomData(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueCopyCustomDataIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueCopyDescription(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueCopyFeatureName(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueCopyGenericTrackIdentifiers(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueCopyGeniusSeedTrack(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueCopyRadioStationStringIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueCopyTracklistStoreIDs(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueCopyTypeDescription(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueCreate(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueCreateExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueCreateFromExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueCreateFromProtobuf(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueDestroy(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueGetFirstItemGenericTrackIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueGetLocalQueryData(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueGetLocalQueryEncodingType(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueGetLocalQueryFirstItemMultiverseIDData(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueGetLocalQueryFirstItemPID(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueGetLocalQueryRepeatMode(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueGetLocalQueryShuffleMode(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueGetRadioStationIDType(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueGetRadioStationIntegerPID(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueGetReplaceIntent(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueGetSiriAssetInfo(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueGetSiriRecommendationIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueGetSiriWHAMetricsInfo(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueGetTracklistCollectionIdentifierSetData(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueGetTracklistRepeatMode(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueGetTracklistShuffleMode(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueGetType(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueGetUserInfo(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueInternalPrepareBundleIDForPlayback(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueIsRequestingImmediatePlayback(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueSetCustomData(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueSetCustomDataIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueSetFeatureName(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueSetFirstItemGenericTrackIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueSetGenericTrackIdentifiers(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueSetGeniusSeedTrack(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueSetIsRequestingImmediatePlayback(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueSetLocalQueryData(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueSetLocalQueryFirstItemMultiverseIDData(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueSetLocalQueryFirstItemPID(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueSetLocalQueryRepeatMode(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueSetLocalQueryShuffleMode(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueSetRadioStationIDType(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueSetRadioStationIntegerPID(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueSetRadioStationStringIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueSetReplaceIntent(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueSetShouldOverrideManuallyCuratedQueue(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueSetSiriAssetInfo(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueSetSiriRecommendationIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueSetSiriWHAMetricsInfo(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueSetTracklistCollectionIdentifierSetData(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueSetTracklistRepeatMode(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueSetTracklistShuffleMode(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueSetTracklistStoreIDs(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueSetUserInfo(void);
+MEDIAREMOTE_EXPORT void *MRSystemAppPlaybackQueueShouldOverrideManuallyCuratedQueue(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionConnect(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionControllerBeginDiscovery(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionControllerCreate(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionControllerEndDiscovery(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionControllerIsDiscoveringDevices(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionControllerSetDiscoveryCallback(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionControllerSetRemovalCallback(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionCopyCustomOrigin(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionCopyHostName(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionCopyName(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionCopySystemBuildVersion(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionCopyUniqueIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionDeletePairedDevice(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionDisconnect(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionGetConnectionState(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionGetCurrentRTISourceSession(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionGetCurrentTextEditingSession(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionGetGameControllerInputMode(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionGetHiliteMode(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionGetNetworkPort(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionGetPairedTelevisions(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionGetVoiceRecordingState(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionIsConnected(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionIsPaired(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionIsPairingAllowed(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionPing(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionProcessVirtualVoiceInputAudioData(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionRegisterGameController(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionRegisterGameControllerWithProperties(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionRegisterVirtualTouchDevice(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionRegisterVirtualVoiceInputDevice(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionRequestHiliteModeExit(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionSendButtonEvent(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionSendCustomData(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionSendGameControllerEvent(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionSendGameControllerEventV2(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionSendHIDEvent(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionSendVirtualTouchEvent(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionServiceDeletePairedDevice(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionServiceDeletePairingIdentity(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionServiceGetEndpoint(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionServiceGetPairedDevices(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionServiceSendCustomData(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionServiceSetCustomDataCallback(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionServiceSetEndpoint(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionServiceSetMessageLogging(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionSetConnectionStateCallback(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionSetCustomDataCallback(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionSetGameControllerInputModeCallback(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionSetGameControllerPropertiesCallback(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionSetHiliteModeCallback(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionSetName(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionSetNameCallback(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionSetPairingAllowedCallback(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionSetPairingCallback(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionSetPinPairingCallback(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionSetRTICallback(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionSetTextEditingCallback(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionSetVoiceRecordingStateCallback(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionSetWantsNowPlayingArtworkUpdates(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionSetWantsNowPlayingUpdates(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionSetWantsVolumeControlAvailabilityUpdates(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionTextEditingClearText(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionTextEditingDeleteBackward(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionTextEditingInsert(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionTextEditingSetText(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionUnpair(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionUnregisterGameController(void);
+MEDIAREMOTE_EXPORT void *MRTelevisionWake(void);
+MEDIAREMOTE_EXPORT void *MRTextEditingAttributesCreate(void);
+MEDIAREMOTE_EXPORT void *MRTextEditingAttributesGetInputTraits(void);
+MEDIAREMOTE_EXPORT void *MRTextEditingAttributesGetPrompt(void);
+MEDIAREMOTE_EXPORT void *MRTextEditingAttributesGetTitle(void);
+MEDIAREMOTE_EXPORT void *MRTextEditingAttributesSetInputTraits(void);
+MEDIAREMOTE_EXPORT void *MRTextEditingSessionCreate(void);
+MEDIAREMOTE_EXPORT void *MRTextEditingSessionGetAttributes(void);
+MEDIAREMOTE_EXPORT void *MRTextEditingSessionGetText(void);
+MEDIAREMOTE_EXPORT void *MRTextEditingSessionGetUniqueIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRTextEditingSessionIsEditing(void);
+MEDIAREMOTE_EXPORT void *MRTimeUtilitiesGetProcessorTimeScale(void);
+MEDIAREMOTE_EXPORT void *MRTimeUtilsGetCurrentMilliseconds(void);
+MEDIAREMOTE_EXPORT void *MRTimeUtilsGetCurrentNanoseconds(void);
+MEDIAREMOTE_EXPORT void *MRTimeUtilsGetCurrentSeconds(void);
+MEDIAREMOTE_EXPORT void *MRTransactionNameGetDescription(void);
+MEDIAREMOTE_EXPORT void *MRTransactionPacketsCreateExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRTransactionPacketsCreateFromExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRTransactionPacketsGetKeys(void);
+MEDIAREMOTE_EXPORT void *MRTransactionPacketsGetShallowCopy(void);
+MEDIAREMOTE_EXPORT void *MRTypeAuditNowPlayingInfoDictionary(void);
+MEDIAREMOTE_EXPORT void *MRUniversalTrackIdentifierBaseIDIntegerFromURL(void);
+MEDIAREMOTE_EXPORT void *MRUniversalTrackIdentifierCopyBaseIDFromURL(void);
+MEDIAREMOTE_EXPORT void *MRUniversalTrackIdentifierCopyTypeDescription(void);
+MEDIAREMOTE_EXPORT void *MRUniversalTrackIdentifierCreateURL(void);
+MEDIAREMOTE_EXPORT void *MRUniversalTrackIdentifierCreateURLWithIntegerBaseID(void);
+MEDIAREMOTE_EXPORT void *MRUniversalTrackIdentifierTypeFromURL(void);
+MEDIAREMOTE_EXPORT void *MRUseInternalUI(void);
+MEDIAREMOTE_EXPORT void *MRVideoThumbnailCreate(void);
+MEDIAREMOTE_EXPORT void *MRVideoThumbnailCreateExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRVideoThumbnailCreateFromExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRVideoThumbnailGetImageData(void);
+MEDIAREMOTE_EXPORT void *MRVideoThumbnailGetTime(void);
+MEDIAREMOTE_EXPORT void *MRVideoThumbnailRequestFromXPCMessage(void);
+MEDIAREMOTE_EXPORT void *MRVirtualTouchDeviceDescriptorCreate(void);
+MEDIAREMOTE_EXPORT void *MRVirtualTouchDeviceDescriptorGetScreenSize(void);
+MEDIAREMOTE_EXPORT void *MRVirtualTouchDeviceDescriptorIsAbsolute(void);
+MEDIAREMOTE_EXPORT void *MRVirtualTouchDeviceDescriptorIsDisplayIntegrated(void);
+MEDIAREMOTE_EXPORT void *MRVirtualTouchDeviceDescriptorSetDisplayIntegrated(void);
+MEDIAREMOTE_EXPORT void *MRVirtualTouchDeviceDescriptorSetIsAbsolute(void);
+MEDIAREMOTE_EXPORT void *MRVirtualTouchDeviceDescriptorSetScreenSize(void);
+MEDIAREMOTE_EXPORT void *MRVirtualVoiceInputDeviceCreate(void);
+MEDIAREMOTE_EXPORT void *MRVirtualVoiceInputDeviceCreateExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRVirtualVoiceInputDeviceCreateWithExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRVirtualVoiceInputDeviceDescriptorCopyDefaultFormat(void);
+MEDIAREMOTE_EXPORT void *MRVirtualVoiceInputDeviceDescriptorCopySupportedFormats(void);
+MEDIAREMOTE_EXPORT void *MRVirtualVoiceInputDeviceDescriptorCreate(void);
+MEDIAREMOTE_EXPORT void *MRVirtualVoiceInputDeviceDescriptorCreateExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRVirtualVoiceInputDeviceDescriptorCreateFromExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *MRVirtualVoiceInputDeviceDescriptorSetDefaultAudioFormat(void);
+MEDIAREMOTE_EXPORT void *MRVirtualVoiceInputDeviceDescriptorSetSupportedFormats(void);
+MEDIAREMOTE_EXPORT void *MRVirtualVoiceInputDeviceGetDescriptor(void);
+MEDIAREMOTE_EXPORT void *MRVirtualVoiceInputDeviceGetRecordingState(void);
+MEDIAREMOTE_EXPORT void *MRVirtualVoiceInputDeviceGetUniqueIdentifier(void);
+MEDIAREMOTE_EXPORT void *MRVirtualVoiceInputGetDevices(void);
+MEDIAREMOTE_EXPORT void *MRVirtualVoiceInputProcessAudioData(void);
+MEDIAREMOTE_EXPORT void *MRVirtualVoiceInputRegisterDevice(void);
+MEDIAREMOTE_EXPORT void *MRVirtualVoiceInputSetRecordingEndpoint(void);
+MEDIAREMOTE_EXPORT void *MRVirtualVoiceInputSetRecordingState(void);
+MEDIAREMOTE_EXPORT void *MRVirtualVoiceInputSetRecordingStateCallback(void);
+MEDIAREMOTE_EXPORT void *MRVirtualVoiceInputUnregisterDevice(void);
+MEDIAREMOTE_EXPORT void *MRVoiceRecordingStateCopyDescription(void);
+MEDIAREMOTE_EXPORT void *NSStringFromMRAVDistantExternalDeviceCallbackFlags(void);
+MEDIAREMOTE_EXPORT void *NSStringFromMRAVDistantExternalDeviceNotificationFlags(void);
+MEDIAREMOTE_EXPORT void *NSStringFromMRAVEndpointConnectionType(void);
+MEDIAREMOTE_EXPORT void *NSStringFromMRClientVisibility(void);
+MEDIAREMOTE_EXPORT void *NSStringFromMROriginType(void);
+MEDIAREMOTE_EXPORT void *NSStringFromMRPlayerAudioSessionType(void);
+MEDIAREMOTE_EXPORT void *_MRAVAirPlaySecuritySettingsProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRAVEndpointDescriptorProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRAVModifyOutputContextRequestProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRAVOutputDeviceDescriptorProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRAVOutputDeviceSourceInfoProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRAVRouteQueryProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRAdjustVolumeMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRAirPlayLeaderInfoProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRAnimatedArtworkProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRApplicationActivityCreateExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *_MRApplicationActivityCreateWithExternalRepresentation(void);
+MEDIAREMOTE_EXPORT void *_MRApplicationActivitySetStatus(void);
+MEDIAREMOTE_EXPORT void *_MRApplicationConnectionContextProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRApplicationConnectionMessageHeaderProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRApplicationConnectionMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRApplicationConnectionProtocolMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRApplicationConnectionRequestInfoProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRAudioBufferProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRAudioDataBlockProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRAudioFadeMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRAudioFadeResponseMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRAudioFormatProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRAudioFormatSettingsProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRAudioRouteProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRAudioStreamPacketDescriptionProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRAudioTimeProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRClientUpdatesConfigurationProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRColorProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRCommandInfoProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRCommandOptionsProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRConfigureConnectionMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRContentItemMetadataProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRContentItemProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRCreateApplicationConnectionMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRCreateHostedEndpointRequestProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRCreateHostedEndpointResponseProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRCryptoPairingMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRDataArtworkProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRDestinationProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRDeviceInfoMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRDeviceInfoMessageProtobuf_DeviceClassFromModel(void);
+MEDIAREMOTE_EXPORT void *_MRDiagnosticProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRDictionaryProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRDiscoverySessionConfigurationProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRDiscoveryUpdateEndpointsProtobufMessageReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRDiscoveryUpdateOutputDevicesProtobufMessageReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRErrorProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRGameControllerAccelerationProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRGameControllerButtonsProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRGameControllerDigitizerProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRGameControllerMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRGameControllerMotionProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRGameControllerPropertiesMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRGameControllerPropertiesProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRGenericMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRGetKeyboardSessionProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRGetRemoteTextInputSessionProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRGetStateMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRGetVoiceInputDevicesMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRGetVoiceInputDevicesResponseMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRGetVolumeControlCapabilitiesMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRGetVolumeControlCapabilitiesResultMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRGetVolumeMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRGetVolumeMutedMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRGetVolumeMutedResultMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRGetVolumeResultMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRGroupSessionErrorReplyMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRGroupSessionFastSyncMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRGroupSessionIdentityShareMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRGroupSessionIdentityShareReplyMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRGroupSessionInfoProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRGroupSessionJoinRequestProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRGroupSessionJoinResponseMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRGroupSessionJoinResponseProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRGroupSessionLeaderDiscoveryMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRGroupSessionMemberSyncMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRGroupSessionParticipantProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRGroupSessionRemoveRequestProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRGroupSessionTokenProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRGroupTopologyModificationRequestProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRKeyValuePairProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRKeyboardMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRLanguageOptionGroupProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRLanguageOptionProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRLogCategoryDefault(void);
+MEDIAREMOTE_EXPORT void *_MRLogCategoryMirroringView(void);
+MEDIAREMOTE_EXPORT void *_MRLogForCategory(void);
+MEDIAREMOTE_EXPORT void *_MRLyricsEventProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRLyricsItemProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRLyricsTokenProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRMRNowPlayingAudioFormatContentInfoProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRMediaRemoteMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRMediaRemotePlaybackQueueDataSourceSetRequestCallback(void);
+MEDIAREMOTE_EXPORT void *_MRMediaRemoteRegisterForNowPlayingNotificationsEx(void);
+MEDIAREMOTE_EXPORT void *_MRMicrophoneConnectionRequestMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRMicrophoneConnectionResponseMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRMusicHandoffEventProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRMusicHandoffSessionProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRNotificationMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRNowPlayingClientProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRNowPlayingInfoProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRNowPlayingPlayerPathProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRNowPlayingPlayerProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MROriginClientPropertiesMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MROriginProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRPlaybackQueueCapabilitiesCreateProtobuf(void);
+MEDIAREMOTE_EXPORT void *_MRPlaybackQueueCapabilitiesFromProto(void);
+MEDIAREMOTE_EXPORT void *_MRPlaybackQueueCapabilitiesProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRPlaybackQueueContextProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRPlaybackQueueParticipantProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRPlaybackQueueProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRPlaybackQueueRequestProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRPlaybackSessionMigrateBeginMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRPlaybackSessionMigrateEndMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRPlaybackSessionMigratePostMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRPlaybackSessionMigrateRequestEventProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRPlaybackSessionMigrateRequestMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRPlaybackSessionMigrateRequestProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRPlaybackSessionMigrateResponseMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRPlaybackSessionProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRPlaybackSessionRequestMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRPlaybackSessionRequestProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRPlaybackSessionResponseMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRPlayerClientParticipantsUpdateMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRPlayerClientPropertiesMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRPreloadedPlaybackSessionInfoReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRPresentRouteAuthorizationStatusMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRPromptForRouteAuthorizationMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRPromptForRouteAuthorizationResponseMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRReceivedCommandAppOptionsProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRReceivedCommandProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRRegisterForGameControllerEventsMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRRegisterGameControllerMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRRegisterGameControllerResponseMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRRegisterHIDDeviceMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRRegisterHIDDeviceResultMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRRegisterVoiceInputDeviceMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRRegisterVoiceInputDeviceResponseMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRRemoteArtworkProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRRemoteTextInputMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRRemoveClientMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRRemoveEndpointsMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRRemoveOutputDevicesMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRRemovePlayerMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRRequestDetailsProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRRequestGroupSessionMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRSendButtonEventMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRSendCommandMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRSendCommandResultHandlerDialogActionProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRSendCommandResultHandlerDialogProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRSendCommandResultMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRSendCommandResultProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRSendCommandResultStatusProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRSendHIDEventMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRSendHIDReportMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRSendLyricsEventMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRSendPackedVirtualTouchEventMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRSendVirtualTouchEventMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRSendVoiceInputMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRSetArtworkMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRSetConnectionStateMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRSetConversationDetectionEnabledMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRSetDiscoveryModeProtobufMessageReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRSetHiliteModeMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRSetListeningModeMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRSetNowPlayingClientMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRSetNowPlayingPlayerMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRSetReadyStateMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRSetRecordingStateMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRSetStateMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRSetVolumeMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRSetVolumeMutedMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRSupportedCommandsProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRSystemPlaybackCustomDataQueueProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRSystemPlaybackGenericTracklistQueueProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRSystemPlaybackQueueProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRTextEditingAttributesProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRTextInputMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRTextInputTraitsProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRTransactionKeyProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRTransactionMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRTransactionPacketProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRTransactionPacketsProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRTranscriptAlignmentProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRUnregisterGameControllerMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRUpdateActiveSystemEndpointMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRUpdateActiveSystemEndpointRequestProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRUpdateClientMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRUpdateContentItemArtworkMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRUpdateContentItemMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRUpdateEndpointsMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRUpdateOutputDevicesMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRUpdatePlayerMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRUserIdentityProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRValueProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRVideoThumbnailProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRVideoThumbnailRequestProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRVirtualTouchDeviceDescriptorProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRVirtualTouchEventProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRVoiceInputDeviceDescriptorProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRVoiceInputDeviceReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRVolumeControlAvailabilityProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRVolumeControlCapabilitiesDidChangeMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRVolumeDidChangeMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRVolumeMutedDidChangeMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRWakeDeviceMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_onQueue_MRMediaRemotePlaybackQueueDataSourceContentItemsChangedForPlayer(void);
+
+/* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
+MEDIAREMOTE_EXPORT extern const void *MRExternalDeviceAuthenticatedConnectionTimeout;
+MEDIAREMOTE_EXPORT extern const void *MRSupportsSystemUIActivitiesBlock;
+MEDIAREMOTE_EXPORT extern NSNumber *kMREventGroupSessionAutoApproveReasonAppleTV;
+MEDIAREMOTE_EXPORT extern NSNumber *kMREventGroupSessionAutoApproveReasonBiome;
+MEDIAREMOTE_EXPORT extern NSNumber *kMREventGroupSessionAutoApproveReasonDisabled;
+MEDIAREMOTE_EXPORT extern NSNumber *kMREventGroupSessionAutoApproveReasonHomeUser;
+MEDIAREMOTE_EXPORT extern NSNumber *kMREventGroupSessionAutoApproveReasonNone;
+MEDIAREMOTE_EXPORT extern NSNumber *kMREventGroupSessionAutoApproveReasonSharedSecret;
+MEDIAREMOTE_EXPORT extern NSNumber *kMREventJoinSessionModeBoop;
+MEDIAREMOTE_EXPORT extern NSNumber *kMREventJoinSessionModeProximity;
+MEDIAREMOTE_EXPORT extern NSNumber *kMREventJoinSessionModeQRCode;
+MEDIAREMOTE_EXPORT extern NSNumber *kMREventJoinSessionModeWHAAutoJoin;
+MEDIAREMOTE_EXPORT extern NSNumber *kMREventNearbyNotificationTypeInAppBanner;
+MEDIAREMOTE_EXPORT extern NSNumber *kMREventNearbyNotificationTypeLockScreen;
+MEDIAREMOTE_EXPORT extern NSNumber *kMREventNearbyNotificationTypeProximityCard;
+MEDIAREMOTE_EXPORT extern const char *const kMRMediaRemoteProactiveSystemEndpointDidStartPlayingNotifyName;
+MEDIAREMOTE_EXPORT extern const char *const kMRMediaRemoteServiceDidResetDistributedNotification;
+
+MEDIAREMOTE_EXPORT @interface MRAVClusterController : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRAVConcreteOutputDeviceDescriptionImpl : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRAVDiscoverySessionHelper : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRAVDistantExternalDeviceFactory : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRAVDistantOutputDeviceDescriptionImpl : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRAVEndpoint : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRAVEndpointObserver : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRAVLightweightReconnaissanceSession : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRAVOutputContext : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRAVOutputContextModification : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRAVOutputDevice : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRAVOutputDeviceDescription : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRAVOutputDeviceSourceInfo : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRAVOutputDeviceSymbolProvider : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRAVReconnaissanceSession : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRAVRoutingDiscoverySession : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRAVRoutingDiscoverySessionConfiguration : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRAVRoutingDiscoverySessionOperation : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRAVRoutingDiscoverySessionOperationReport : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRActiveRoutesObserver : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRActiveSystemEndpointAssertion : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRAnimatedArtwork : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRApplicationActivity : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRApplicationConnection : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRApplicationConnectionContext : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRApplicationConnectionListener : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRApplicationConnectionMessage : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRApplicationConnectionMessageHeader : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRApplicationConnectionRequestInfo : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRArtwork : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRAudioBuffer : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRBannerCenter : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRBaseBannerRequest : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRCBProductInfo : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRClient : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRCodableGroupSessionParticipant : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRColorComponents : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRCommandInfo : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRCommandResult : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRCompanionLinkClient : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRContentItem : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRContentItemMetadata : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRContentItemMetadataAudioFormat : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRContentItemMetadataAudioRoute : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRCriticalSectionCoordinator : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRCriticalSectionMonitor : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRCriticalSectionToken : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRCryptoPairingIdentity : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRCryptoPairingSession : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRCryptoPairingSessionBlockDelegate : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRDataArtwork : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRDestination : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRDestinationResolver : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRDestinationResolverDependencies : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRDeviceIdentifierSymbolProvider : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRDeviceInfo : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRDeviceInfoRequest : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRDiscoveredGroupSession : NSObject @end
+MEDIAREMOTE_EXPORT @interface MREmulatedGameController : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRExpanseManager : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRExternalDevice : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRExternalDeviceConnectionDetails : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRExternalDeviceTransport : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRExternalDeviceTransportConnection : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRExternalDeviceTransportConnectionHandle : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRGroupComposition : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRGroupSessionAssertion : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRGroupSessionDiscovery : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRGroupSessionEligibilityMonitor : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRGroupSessionEligibilityStatus : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRGroupSessionHandoffCoordinator : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRGroupSessionHandoffDevice : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRGroupSessionHostInfo : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRGroupSessionInfo : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRGroupSessionToken : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRGroupSymbolProvider : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRGroupTopologyModificationRequest : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRHeadphonesRouteDetectorDataSource : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRIDSCompanionConnection : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRIDSCompanionMessage : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRIRNode : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRIRRoute : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRImageUtilities : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRLanguageOption : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRLanguageOptionGroup : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRLegacyController : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRLogBuffer : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRMediaControls : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRMediaControlsConfiguration : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRMediaControlsCustomRow : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRMediaRemoteService : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRMediaRemoteServiceClient : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRMediaUserState : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRMusicHandoffEvent : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRMusicHandoffSession : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRNotificationClient : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRNotificationServiceClient : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRNowPlayingAnimatedArtwork : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRNowPlayingArtwork : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRNowPlayingAudioFormatApplication : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRNowPlayingAudioFormatContentInfo : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRNowPlayingAudioFormatController : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRNowPlayingClient : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRNowPlayingClientRequests : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRNowPlayingController : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRNowPlayingControllerConfiguration : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRNowPlayingControllerHelper : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRNowPlayingOriginClient : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRNowPlayingOriginClientManager : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRNowPlayingOriginClientRequests : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRNowPlayingPlayerClient : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRNowPlayingPlayerResponse : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRNowPlayingRequest : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRNowPlayingState : NSObject @end
+MEDIAREMOTE_EXPORT @interface MROSTransaction : NSObject @end
+MEDIAREMOTE_EXPORT @interface MROrigin : NSObject @end
+MEDIAREMOTE_EXPORT @interface MROutputContextDataSource : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRPasscodeCredentials : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRPersistentTimer : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRPlaybackQueue : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRPlaybackQueueClient : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRPlaybackQueueParticipant : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRPlaybackQueueParticipantRequest : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRPlaybackQueueRequest : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRPlaybackQueueSubscriptionController : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRPlaybackSession : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRPlaybackSessionMigrateRequest : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRPlaybackSessionRequest : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRPlayer : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRPlayerPath : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRPowerLogger : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRProtobufSerialization : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRProtocolClientConnection : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRProtocolMessage : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRProtocolMessageLogger : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRProtocolMessageOptions : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRRateLimiter : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRRelevantRouteDetector : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRRemoteArtwork : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRRequestDetails : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRResultReason : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRRollingWindowActivityTracker : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRScreenMirroringObserver : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRSendCommandHandlerDialog : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRSendCommandHandlerDialogAction : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRSendCommandHandlerEvent : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRSendCommandResultStatus : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRSharedSettings : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRStaticRouteBannerRequest : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRSupportedProtocolMessages : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRSuspendDisconnectionPauseConfiguration : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRSystemMediaBundles : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRTextEditingAttributes : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRTextEditingSession : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRTimer : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRTransactionDestination : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRTransactionPacket : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRTransactionPacketizer : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRTransactionSource : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRTranscriptAlignment : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRUIControllerProvider : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRUpdateActiveSystemEndpointRequest : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRUpdateActiveSystemEndpointResponse : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRUserIdentity : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRUserSettings : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRV1NowPlayingController : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRV2NowPlayingController : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRV3NowPlayingController : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRVirtualVoiceInputDevice : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRVirtualVoiceInputDeviceDescriptor : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRVolumeHUDPresentationRequest : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRWeakProxy : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRXPCConnection : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRAVConcreteOutputContext : MRAVOutputContext @end
+MEDIAREMOTE_EXPORT @interface MRAVConcreteOutputDevice : MRAVOutputDevice @end
+MEDIAREMOTE_EXPORT @interface MRAVConcreteRoutingDiscoverySession : MRAVRoutingDiscoverySession @end
+MEDIAREMOTE_EXPORT @interface MRAVDistantEndpoint : MRAVEndpoint @end
+MEDIAREMOTE_EXPORT @interface MRAVDistantOutputDevice : MRAVOutputDevice @end
+MEDIAREMOTE_EXPORT @interface MRAVDistantRoutingDiscoverySession : MRAVRoutingDiscoverySession @end
+MEDIAREMOTE_EXPORT @interface MRAVOutputContextEndpoint : MRAVEndpoint @end
+MEDIAREMOTE_EXPORT @interface MRAVOutputDeviceTransport : MRExternalDeviceTransport @end
+MEDIAREMOTE_EXPORT @interface MRAVRoomOutputDevice : MRAVOutputDevice @end
+MEDIAREMOTE_EXPORT @interface MRAVRoutingDiscoverySessionWrapper : NSProxy @end
+MEDIAREMOTE_EXPORT @interface MRAVVirtualOutputDevice : MRAVOutputDevice @end
+MEDIAREMOTE_EXPORT @interface MRAVXPCPipeTransport : MRExternalDeviceTransport @end
+MEDIAREMOTE_EXPORT @interface MRAdjustVolumeMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRAirPlayTransportConnection : MRExternalDeviceTransportConnection @end
+MEDIAREMOTE_EXPORT @interface MRApplicationConnectionProtocolMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRAudioFadeMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRAudioFadeResponseMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRBlockGuard : MSVBlockGuard @end
+MEDIAREMOTE_EXPORT @interface MRClientUpdatesConfigMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRCompositeMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRConcreteEndpoint : MRAVEndpoint @end
+MEDIAREMOTE_EXPORT @interface MRConfigureConnectionMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRCoreUtilsPairingSession : MRCryptoPairingSession @end
+MEDIAREMOTE_EXPORT @interface MRCreateApplicationConnectionMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRCreateHostedEndpointRequestMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRCreateHostedEndpointResponseMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRCryptoPairingMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRDeviceInfoMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRDiscoveryUpdateEndpointsMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRDiscoveryUpdateOutputDevicesMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRDistantExternalDevice : MRExternalDevice @end
+MEDIAREMOTE_EXPORT @interface MRExternalClientConnection : MRProtocolClientConnection @end
+MEDIAREMOTE_EXPORT @interface MRExternalDevicePairingSession : MRCryptoPairingSession @end
+MEDIAREMOTE_EXPORT @interface MRExternalOutputContextDataSource : MROutputContextDataSource @end
+MEDIAREMOTE_EXPORT @interface MRGameControllerMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRGameControllerPropertiesMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRGenericMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRGetKeyboardSessionMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRGetRemoteTextInputSessionMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRGetVoiceInputDevicesMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRGetVoiceInputDevicesResponseMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRGetVolumeControlCapabilitiesMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRGetVolumeControlCapabilitiesResultMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRGetVolumeMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRGetVolumeMutedMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRGetVolumeMutedResultMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRGetVolumeResultMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRGroupSessionBannerRequest : MRBaseBannerRequest @end
+MEDIAREMOTE_EXPORT @interface MRIDSClientConnection : MRProtocolClientConnection @end
+MEDIAREMOTE_EXPORT @interface MRIDSCompanionTransport : MRExternalDeviceTransport @end
+MEDIAREMOTE_EXPORT @interface MRIDSCompanionTransportConnection : MRExternalDeviceTransportConnection @end
+MEDIAREMOTE_EXPORT @interface MRInvalidateApplicationConnectionMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRKeyboardMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRLazyProxy : NSProxy @end
+MEDIAREMOTE_EXPORT @interface MRLegacySendHIDEventMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRLegacyVolumeControlCapabilitiesDidChangeMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRLocalVolumeHUDPresentationRequest : MRVolumeHUDPresentationRequest @end
+MEDIAREMOTE_EXPORT @interface MRMicrophoneConnectionRequestMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRMicrophoneConnectionResponseMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRModifyOutputContextRequestMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRMutableApplicationActivity : MRApplicationActivity @end
+MEDIAREMOTE_EXPORT @interface MRMutableTextEditingAttributes : MRTextEditingAttributes @end
+MEDIAREMOTE_EXPORT @interface MRMutableTextEditingSession : MRTextEditingSession @end
+MEDIAREMOTE_EXPORT @interface MRMutableVirtualVoiceInputDeviceDescriptor : MRVirtualVoiceInputDeviceDescriptor @end
+MEDIAREMOTE_EXPORT @interface MRMuteVolumeMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRNotificationMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRNowPlayingArtworkImage : MRNowPlayingArtwork @end
+MEDIAREMOTE_EXPORT @interface MRNowPlayingControllerDestination : MRDestination @end
+MEDIAREMOTE_EXPORT @interface MROriginClientPropertiesMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MROutputContextController : MROutputContextDataSource @end
+MEDIAREMOTE_EXPORT @interface MRPlaybackQueueRequestMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRPlaybackSessionMigrateBeginMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRPlaybackSessionMigrateEndMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRPlaybackSessionMigratePostMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRPlaybackSessionMigrateRequestMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRPlaybackSessionMigrateResponseMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRPlaybackSessionRequestMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRPlaybackSessionResponseMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRPlayerClientParticipantsUpdateMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRPlayerClientPropertiesMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRPresentRouteAuthorizationStatusMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRPromptForRouteAuthorizationMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRPromptForRouteAuthorizationResponseMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRRapportTransport : MRExternalDeviceTransport @end
+MEDIAREMOTE_EXPORT @interface MRRapportTransportConnection : MRExternalDeviceTransportConnection @end
+MEDIAREMOTE_EXPORT @interface MRRegisterForGameControllerEventsMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRRegisterGameControllerMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRRegisterGameControllerResponseMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRRegisterHIDDeviceMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRRegisterHIDDeviceResultMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRRegisterVoiceInputDeviceMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRRegisterVoiceInputDeviceResponseMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRRemoteTextInputMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRRemoveClientMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRRemovePlayerMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRRemoveSyncedEndpointsMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRRemoveSyncedOutputDevicesMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRRequestGroupSessionMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRRouteBannerRequest : MRBaseBannerRequest @end
+MEDIAREMOTE_EXPORT @interface MRSendButtonEventMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRSendCommandMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRSendCommandResultMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRSendLyricsEventMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRSendPackedVirtualTouchEventMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRSendVirtualTouchEventMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRSendVoiceInputMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRSetArtworkMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRSetConnectionStateMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRSetConversationDetectionEnabledMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRSetDefaultSupportedCommandsMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRSetDiscoveryModeMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRSetHiliteModeMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRSetListeningModeMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRSetNowPlayingClientMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRSetNowPlayingPlayerMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRSetReadyStateMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRSetRecordingStateMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRSetStateMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRSetVolumeMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRStreamTransportConnection : MRExternalDeviceTransportConnection @end
+MEDIAREMOTE_EXPORT @interface MRSyncOutputDevicesMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRTextInputMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRTransactionMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRUnregisterGameControllerMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRUpdateActiveSystemEndpointMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRUpdateClientMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRUpdateContentItemArtworkMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRUpdateContentItemMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRUpdatePlayerMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRUpdateSyncedEndpointsMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRVirtualOutputContext : MRAVOutputContext @end
+MEDIAREMOTE_EXPORT @interface MRVolumeControlCapabilitiesDidChangeMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRVolumeDidChangeMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRVolumeMutedDidChangeMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRWakeDeviceMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface _MRAVAirPlaySecuritySettingsProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRAVEndpointDescriptorProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRAVModifyOutputContextRequestProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRAVOutputDeviceDescriptorProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRAVOutputDeviceSourceInfoProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRAVRouteQueryProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRAdjustVolumeMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRAirPlayLeaderInfoProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRAnimatedArtworkProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRApplicationConnectionContextProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRApplicationConnectionMessageHeaderProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRApplicationConnectionMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRApplicationConnectionProtocolMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRApplicationConnectionRequestInfoProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRAudioBufferProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRAudioDataBlockProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRAudioFadeMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRAudioFadeResponseMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRAudioFormatProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRAudioFormatSettingsProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRAudioRouteProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRAudioStreamPacketDescriptionProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRAudioTimeProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRClientUpdatesConfigurationProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRColorProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRCommandInfoProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRCommandOptionsProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRConfigureConnectionMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRContentItemMetadataProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRContentItemProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRCreateApplicationConnectionMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRCreateHostedEndpointRequestProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRCreateHostedEndpointResponseProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRCryptoPairingMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRDataArtworkProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRDestinationProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRDeviceInfoMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRDiagnosticProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRDictionaryProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRDiscoverySessionConfigurationProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRDiscoveryUpdateEndpointsProtobufMessage : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRDiscoveryUpdateOutputDevicesProtobufMessage : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRErrorProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRGameControllerAccelerationProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRGameControllerButtonsProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRGameControllerDigitizerProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRGameControllerMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRGameControllerMotionProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRGameControllerPropertiesMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRGameControllerPropertiesProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRGenericMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRGetKeyboardSessionProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRGetRemoteTextInputSessionProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRGetStateMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRGetVoiceInputDevicesMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRGetVoiceInputDevicesResponseMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRGetVolumeControlCapabilitiesMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRGetVolumeControlCapabilitiesResultMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRGetVolumeMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRGetVolumeMutedMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRGetVolumeMutedResultMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRGetVolumeResultMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRGroupSessionErrorReplyMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRGroupSessionFastSyncMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRGroupSessionIdentityShareMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRGroupSessionIdentityShareReplyMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRGroupSessionInfoProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRGroupSessionJoinRequestProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRGroupSessionJoinResponseMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRGroupSessionJoinResponseProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRGroupSessionLeaderDiscoveryMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRGroupSessionMemberSyncMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRGroupSessionParticipantProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRGroupSessionRemoveRequestProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRGroupSessionTokenProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRGroupTopologyModificationRequestProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRKeyValuePairProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRKeyboardMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRLanguageOptionGroupProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRLanguageOptionProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRLyricsEventProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRLyricsItemProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRLyricsTokenProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRMRNowPlayingAudioFormatContentInfoProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRMediaRemoteMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRMicrophoneConnectionRequestMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRMicrophoneConnectionResponseMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRMusicHandoffEventProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRMusicHandoffSessionProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRNotificationMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRNowPlayingClientProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRNowPlayingInfoProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRNowPlayingPlayerPathProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRNowPlayingPlayerProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MROriginClientPropertiesMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MROriginProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRPlaybackQueueCapabilitiesProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRPlaybackQueueContextProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRPlaybackQueueParticipantProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRPlaybackQueueProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRPlaybackQueueRequestProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRPlaybackSessionMigrateBeginMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRPlaybackSessionMigrateEndMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRPlaybackSessionMigratePostMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRPlaybackSessionMigrateRequestEventProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRPlaybackSessionMigrateRequestMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRPlaybackSessionMigrateRequestProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRPlaybackSessionMigrateResponseMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRPlaybackSessionProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRPlaybackSessionRequestMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRPlaybackSessionRequestProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRPlaybackSessionResponseMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRPlayerClientParticipantsUpdateMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRPlayerClientPropertiesMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRPreloadedPlaybackSessionInfo : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRPresentRouteAuthorizationStatusMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRPromptForRouteAuthorizationMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRPromptForRouteAuthorizationResponseMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRReceivedCommandAppOptionsProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRReceivedCommandProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRRegisterForGameControllerEventsMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRRegisterGameControllerMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRRegisterGameControllerResponseMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRRegisterHIDDeviceMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRRegisterHIDDeviceResultMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRRegisterVoiceInputDeviceMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRRegisterVoiceInputDeviceResponseMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRRemoteArtworkProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRRemoteTextInputMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRRemoveClientMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRRemoveEndpointsMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRRemoveOutputDevicesMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRRemovePlayerMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRRequestDetailsProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRRequestGroupSessionMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRSendButtonEventMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRSendCommandMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRSendCommandResultHandlerDialogActionProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRSendCommandResultHandlerDialogProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRSendCommandResultMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRSendCommandResultProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRSendCommandResultStatusProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRSendHIDEventMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRSendHIDReportMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRSendLyricsEventMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRSendPackedVirtualTouchEventMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRSendVirtualTouchEventMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRSendVoiceInputMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRSetArtworkMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRSetConnectionStateMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRSetConversationDetectionEnabledMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRSetDiscoveryModeProtobufMessage : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRSetHiliteModeMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRSetListeningModeMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRSetNowPlayingClientMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRSetNowPlayingPlayerMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRSetReadyStateMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRSetRecordingStateMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRSetStateMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRSetVolumeMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRSetVolumeMutedMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRSupportedCommandsProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRSystemPlaybackCustomDataQueueProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRSystemPlaybackGenericTracklistQueueProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRSystemPlaybackQueueProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRTextEditingAttributesProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRTextInputMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRTextInputTraitsProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRTransactionKeyProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRTransactionMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRTransactionPacketProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRTransactionPacketsProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRTranscriptAlignmentProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRUnregisterGameControllerMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRUpdateActiveSystemEndpointMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRUpdateActiveSystemEndpointRequestProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRUpdateClientMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRUpdateContentItemArtworkMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRUpdateContentItemMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRUpdateEndpointsMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRUpdateOutputDevicesMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRUpdatePlayerMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRUserIdentityProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRValueProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRVideoThumbnailProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRVideoThumbnailRequestProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRVirtualTouchDeviceDescriptorProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRVirtualTouchEventProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRVoiceInputDevice : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRVoiceInputDeviceDescriptorProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRVolumeControlAvailabilityProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRVolumeControlCapabilitiesDidChangeMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRVolumeDidChangeMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRVolumeMutedDidChangeMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRWakeDeviceMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface MRAVLocalEndpoint : MRAVOutputContextEndpoint @end
+MEDIAREMOTE_EXPORT @interface MRConfigureConnectionServiceMessage : MRConfigureConnectionMessage @end
+MEDIAREMOTE_EXPORT @interface MRCoreUtilsSystemPairingSession : MRCoreUtilsPairingSession @end
+MEDIAREMOTE_EXPORT @interface MRDeviceInfoOutputDevice : MRAVDistantOutputDevice @end
+MEDIAREMOTE_EXPORT @interface MRDeviceInfoUpdateMessage : MRDeviceInfoMessage @end
+MEDIAREMOTE_EXPORT @interface MRExternalJSONClientConnection : MRExternalClientConnection @end
+MEDIAREMOTE_EXPORT @interface MRRemoveFromParentGroupMessage : MRRemoveSyncedOutputDevicesMessage @end
+
+#endif

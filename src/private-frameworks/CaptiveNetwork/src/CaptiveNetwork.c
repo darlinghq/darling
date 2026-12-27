@@ -24,12 +24,7 @@
 #define CN_STUB_CONST(name) \
 	CN_EXPORT const void *const name = NULL
 
-/* Group A: network creation, SSID and BSSID (3 functions). */
-CN_STUB_PTR(CNNetworkCreateWithSSIDAndBSSID)
-CN_STUB_PTR(CNNetworkGetBSSID)
-CN_STUB_PTR(CNNetworkGetSSIDString)
-
-/* Group B: double-underscore symbols resolved by SystemConfiguration via dlsym
+/* Double-underscore symbols resolved by SystemConfiguration via dlsym
  * (Mach-O triple underscore; 5 functions matching missing-symbol fallbacks). */
 CN_EXPORT const void *__CNCopyCurrentNetworkInfo(const void *interfaceName);
 CN_EXPORT const void *__CNCopyCurrentNetworkInfo(const void *interfaceName)
@@ -65,7 +60,7 @@ CN_EXPORT unsigned char __CNSetSupportedSSIDs(const void *ssidArray)
 	return 0;
 }
 
-/* Group C: remaining function exports (59 functions). */
+/* Other function exports (62 functions). */
 CN_STUB_PTR(CNAccountsCopy)
 CN_STUB_ZERO(CNAccountsResolve)
 CN_STUB_ZERO(CNAccountsUse)
@@ -77,10 +72,13 @@ CN_STUB_ZERO(CNForgetSSID)
 CN_STUB_ZERO(CNIAmTheWebsheetApp2)
 CN_STUB_ZERO(CNLogoff)
 CN_STUB_PTR(CNNetworkCopyPluginNames)
+CN_STUB_PTR(CNNetworkCreateWithSSIDAndBSSID)
+CN_STUB_PTR(CNNetworkGetBSSID)
 CN_STUB_PTR(CNNetworkGetInterfaceName)
 CN_STUB_PTR(CNNetworkGetPassword)
 CN_STUB_PTR(CNNetworkGetPluginBundleID)
 CN_STUB_PTR(CNNetworkGetSSID)
+CN_STUB_PTR(CNNetworkGetSSIDString)
 /* Caveat: if a real caller expects float/double, integer 0 does not clear xmm0/d0. */
 CN_STUB_ZERO(CNNetworkGetSignalStrength)
 CN_STUB_ZERO(CNNetworkGetTypeID)
@@ -127,12 +125,12 @@ CN_STUB_ZERO(ServerConnectionRelease)
 CN_STUB_ZERO(ServerConnectionResume)
 CN_STUB_ZERO(ServerConnectionSendCmdAck)
 
-/* Group C: non-key data exports (3 symbols). */
+/* Non-key data exports (3 symbols). */
 CN_EXPORT _Alignas(8) const unsigned char CNSClientCNSClient_subsystem[128] = {0};
 CN_EXPORT const double CaptiveNetworkVersionNumber = 1.0;
 CN_EXPORT const unsigned char CaptiveNetworkVersionString[] = "CaptiveNetwork-1.0.0";
 
-/* Group C: external key constant exports (33 symbols). */
+/* External key constant exports (33 symbols). */
 CN_STUB_CONST(kCNPluginOptionDisplayName);
 CN_STUB_CONST(kCNSBrokenBackhaulPromptDateProperty);
 CN_STUB_CONST(kCNSBrokenBackhaulUseCellularProperty);

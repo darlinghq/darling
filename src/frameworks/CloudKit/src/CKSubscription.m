@@ -29,7 +29,7 @@
 - (instancetype)_initWithSubscriptionID:(CKSubscriptionID)subscriptionID
 {
     if (subscriptionID == nil)
-        CKRaiseInvalid(@"CKException", @"subscriptionID can not be nil");
+        CKRaiseInvalid(@"CKException", @"A subscription needs an ID");
     if ((self = [super init]))
         _subscriptionID = [subscriptionID copy];
     return self;

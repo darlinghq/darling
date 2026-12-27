@@ -341,6 +341,28 @@ OSStatus QDBeginCGContextIn(CGrafPtr inPort, CGContextRef *outContext, const Rec
 	return noErr;
 }
 
+// The older form of QDBeginCGContext: the context is the caller's, who releases it with CGContextRelease before the port is
+// resized or disposed of, as its pixels are replaced. SyncCGContextOriginWithPort does not know these contexts (paramErr).
+// No end call could copy a shadow back, so only 32-bit ports are served. The caller then holds the port's pixels.
+OSStatus CreateCGContextForPort(CGrafPtr inPort, CGContextRef *outContext) {
+	if (outContext == NULL)
+		return paramErr;
+	*outContext = NULL;
+	if (inPort == NULL || !QDPortIsLive(PORT_FROM(inPort)))
+		return paramErr;
+	struct QDPort *port = PORT_FROM(inPort);
+	if (port->pixMap.pixelSize != 32)
+		return port->pixMap.pixelSize < 8 ? paramErr : cDepthErr;
+	QDPortTakeScreenWrites(port, NULL);
+	CGContextRef context = createPortContext(port);
+	if (context == NULL)
+		return memFullErr;
+	followPort(context, port, 0, 0);
+	port->exposed = true;
+	*outContext = context;
+	return noErr;
+}
+
 // Flushes what the context drew (QDFlushPortBuffer) and releases the context.
 OSStatus QDEndCGContext(CGrafPtr inPort, CGContextRef *inoutContext) {
 	if (inPort == NULL || !QDPortIsLive(PORT_FROM(inPort)) || inoutContext == NULL || *inoutContext == NULL)

@@ -198,6 +198,28 @@ static void test_caret(void)
 	TEDispose(h);
 }
 
+static void test_hilite(void)
+{
+	TEHandle h = makeRecord("Hello world\rSecond line", 1000);
+	RgnHandle region = NewRgn();
+	Rect r;
+	short height = (*h)->lineHeight;
+
+	TESetSelect(2, 2, h);
+	CHECK(TEGetHiliteRgn(region, h) == noErr && EmptyRgn(region));
+	TESetSelect(0, 5, h);
+	CHECK(TEGetHiliteRgn(region, h) == noErr && IsRegionRectangular(region));
+	GetRegionBounds(region, &r);
+	CHECK(r.top == 10 && r.bottom == 10 + height && r.left == 10 && r.right > 10);
+	TESetSelect(6, 15, h);
+	CHECK(TEGetHiliteRgn(region, h) == noErr && !IsRegionRectangular(region));
+	GetRegionBounds(region, &r);
+	CHECK(r.top == 10 && r.bottom == 10 + 2 * height);
+	CHECK(TEGetHiliteRgn(NULL, h) == paramErr && TEGetHiliteRgn(region, NULL) == paramErr);
+	DisposeRgn(region);
+	TEDispose(h);
+}
+
 static void test_clicks(void)
 {
 	TEHandle h = makeRecord("Hello world and more", 1000);
@@ -392,6 +414,7 @@ int main(void)
 	test_geometry();
 	test_selection_and_keys();
 	test_caret();
+	test_hilite();
 	test_clicks();
 	test_scrap();
 	test_alignment_and_scroll();

@@ -95,8 +95,8 @@ ReleaseResource	darling		fn=classic_ReleaseResource fn24=classic24_ReleaseResour
 ResError	darling		screen=none
 PBHCreateSync	darling	File Manager over Darling's FileManagerHFS.cpp	fn=classic_PBHCreateSync ptrs=ioNamePtr
 PBHOpenSync	darling		fn=classic_PBHOpenSync ptrs=ioNamePtr,ioBuffer
-PBWriteSync	darling	the Sound Driver (reference number -4) takes synthesizer records, any other reference number is a file (classic_sounddrv.h)	fn=classic_PBWriteSync ptrs=ioNamePtr,ioBuffer
-PBCloseSync	darling		fn=classic_PBCloseSync ptrs=ioNamePtr
+PBWriteSync	darling	the Sound Driver takes synthesizer records, an open resource driver takes a prime call and other reference numbers are files	fn=classic_PBWriteSync ptrs=ioNamePtr,ioBuffer
+PBCloseSync	darling	closes an open resource driver or file	fn=classic_PBCloseSync ptrs=ioNamePtr
 SysBeep	darling	over Darling's SoundManager
 SndNewChannel	darling	the Sound Manager's channels over Darling's CarbonSound; the completion routine of the channel is a 68k routine called back through a thunk	procs=userroutinep
 SndDisposeChannel	darling		ptrs=none
@@ -240,17 +240,20 @@ PurgeMemSys	darling		fn=classic_PurgeMemSys
 StripAddress	darling	32-bit addressing: the identity	fn=classic_StripAddress
 SetGrowZone	darling	Darling keeps the routine (a 68k routine called back through a thunk); its heap is the host heap, so nothing asks it to free room	procs=newgz
 # The classic Event Manager's low-level calls (plan task T7, classic_events.c). The polling traps run a zero-timeout run-loop pass first,
-# because they run no event loop of their own; the Desk Manager calls are those of a system with no desk accessories. PPostEvent has no
+# because they run no event loop of their own; the Desk Manager calls dispatch to DRVR resources. PPostEvent has no
 # line: neither Inside Macintosh nor Multiversal gives its trap word (GUESS.tsv C150).
 GetKeys	darling	also refreshes the KeyMap global	fn=ClassicGetKeys
 Button	darling		fn=ClassicButton screen=none
 StillDown	darling		fn=ClassicStillDown screen=none
 WaitMouseUp	darling		fn=ClassicWaitMouseUp
 GetMouse	darling		fn=ClassicGetMouse screen=none
-SystemTask	darling	no desk accessories: the run-loop pass is all there is to do	fn=ClassicSystemTask
-SystemClick	darling	no desk accessories: FindWindow never answers inSysWindow, and the function never reads the window	fn=ClassicSystemClick ptrs=none
-SystemEdit	darling	no desk accessories: no one takes the edit command	fn=ClassicSystemEdit
-OpenDeskAcc	darling	no desk accessories: no accessory can be opened, the result is 0	fn=ClassicOpenDeskAcc ptrs=none
+SystemTask	darling	runs due accRun calls and sends accCursor to the active accessory after the run-loop pass	fn=ClassicSystemTask
+SystemClick	darling	selects, dispatches, drags or closes an accessory window according to the clicked part	fn=ClassicSystemClick ptrs=none
+SystemEdit	darling	dispatches the documented accessory edit control code	fn=ClassicSystemEdit
+OpenDeskAcc	darling	opens a named DRVR through the Device Manager	fn=ClassicOpenDeskAcc ptrs=none
+CloseDeskAcc	darling	calls the accessory close routine and retains a driver that refuses to close	fn=ClassicCloseDeskAcc
+SystemEvent	darling	dispatches enabled update/activate events by target window and mouse-up/keyboard events by active window	fn=ClassicSystemEvent
+SystemMenu	darling	dispatches accMenu to the accessory that owns the menu	fn=ClassicSystemMenu
 KeyTranslate	darling	Darling's KeyTranslate (HIToolbox Events.cpp) reads the KCHR as Mac data
 PostEvent	darling	IM's result codes and the system event mask, then Darling's PostEvent	fn=ClassicPostEvent regs=A0,D0
 GetOSEvent	darling	Darling's GetNextEvent restricted to the OS queue's events	fn=ClassicGetOSEvent
@@ -313,7 +316,7 @@ AngleFromSlope	darling	QuickDraw slope to angle (QD, QDRects.c, QUIRK on the rou
 SetPt	darling		screen=none
 EqualPt	darling		screen=none
 SetRect	darling		screen=none
-OffsetRect	darling		screen=none
+OffsetRect	darling	QUIRK on A1, tools/classic-gen/glue.py	screen=none quirk=a1-past-rect
 InsetRect	darling		screen=none
 SectRect	darling		screen=none
 UnionRect	darling		screen=none
@@ -575,8 +578,8 @@ SetMCEntries	darling	classic_menus.c: the table in the 68k byte order, mirrored 
 SetMCInfo	darling	classic_menus.c: the table in the 68k byte order, mirrored in MenuCInfo	fn=classic_menu_SetMCInfo ptrs=none
 InitProcMenu	darling
 MenuChoice	darling
-MenuKey	darling		sign=ok
-MenuSelect	darling		sign=ok
+MenuKey	darling	accessory menu-key selections are passed to SystemMenu	fn=classic_menu_MenuKey sign=ok
+MenuSelect	darling	accessory menu selections are passed to SystemMenu	fn=classic_menu_MenuSelect sign=ok
 NewMenu	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_NewMenu ptrs=none
 PopUpMenuSelect	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_PopUpMenuSelect ptrs=none
 SetItemCmd	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_SetItemCmd ptrs=none
@@ -606,7 +609,7 @@ RealFont	darling
 # FileManagerHFS: the old-style traps without the HFS flag (PBOpen, PBCreate, PBDelete, PBGetFInfo, PBSetFInfo, PBRename, PBGetVol, PBSetVol,
 # PBEject), the PBH calls, the HFSDispatch working directory calls (PBOpenWD, PBCloseWD, PBGetWDInfo) and the volume calls. The asynchronous
 # forms, PBOffLine, PBMountVol and the HFSDispatch selectors that Darling's FileManagerHFS does not have are todo.
-PBReadSync	darling		fn=classic_PBReadSync ptrs=ioNamePtr,ioBuffer
+PBReadSync	darling	uses a resource driver's prime entry or reads an open file	fn=classic_PBReadSync ptrs=ioNamePtr,ioBuffer
 PBHOpenRFSync	darling		fn=classic_PBHOpenRFSync ptrs=ioNamePtr,ioBuffer
 PBSetEOFSync	darling		ptrs=ioNamePtr
 PBGetEOFSync	darling		ptrs=ioNamePtr
@@ -627,7 +630,7 @@ PBHSetFLockSync	darling		fn=classic_PBHSetFLockSync ptrs=ioNamePtr
 PBHGetVolSync	darling		fn=classic_PBHGetVolSync ptrs=ioNamePtr
 PBHSetVolSync	darling		fn=classic_PBHSetVolSync ptrs=ioNamePtr
 PBHRenameSync	darling		fn=classic_PBHRenameSync ptrs=ioNamePtr,ioMisc
-PBOpenSync	darling	classic_files.c: the name relative to the default directory or a working directory	fn=classic_PBOpenSync ptrs=ioNamePtr,ioBuffer
+PBOpenSync	darling	opens the Sound Driver or a named DRVR before treating the name as a file relative to the default directory or a working directory	fn=classic_PBOpenSync ptrs=ioNamePtr,ioBuffer
 PBOpenRFSync	darling		fn=classic_PBOpenRFSync ptrs=ioNamePtr,ioBuffer
 PBOpenDFSync	darling		fn=classic_PBOpenDFSync ptrs=ioNamePtr,ioBuffer
 PBCreateSync	darling		fn=classic_PBCreateSync ptrs=ioNamePtr
@@ -645,12 +648,12 @@ PBCloseWDSync	darling		fn=classic_PBCloseWDSync ptrs=ioNamePtr
 PBGetWDInfoSync	darling		fn=classic_PBGetWDInfoSync ptrs=ioNamePtr
 PBGetCatInfoSync	darling		fn=classic_PBGetCatInfoSync ptrs=ioNamePtr
 PBSetCatInfoSync	darling		fn=classic_PBSetCatInfoSync ptrs=ioNamePtr
-PBControlSync	darling	the Sound Driver (reference number -4, GUESS SD4) and the screens' video drivers answer; any other unit is empty or does not exist (GUESS TB3)	fn=classic_PBControlSync ptrs=ioNamePtr
-PBStatusSync	darling	the Sound Driver (GUESS SD4) and the screens' video drivers answer; any other unit is empty or does not exist (GUESS TB3)	fn=classic_PBStatusSync ptrs=ioNamePtr
-PBKillIOSync	darling	the Sound Driver (GUESS SD4) and the screens' video drivers answer; any other unit is empty or does not exist (GUESS TB3)	fn=classic_PBKillIOSync ptrs=ioNamePtr
-PBControlAsync	darling	the Device Manager has no drivers: the unit is empty or does not exist (GUESS TB3)	fn=classic_PBControlAsync ptrs=ioNamePtr
-PBStatusAsync	darling	the Device Manager has no drivers: the unit is empty or does not exist (GUESS TB3)	fn=classic_PBStatusAsync ptrs=ioNamePtr
-PBKillIOAsync	darling	the Device Manager has no drivers: the unit is empty or does not exist (GUESS TB3)	fn=classic_PBKillIOAsync ptrs=ioNamePtr
+PBControlSync	darling	the Sound Driver, open resource drivers and screen video drivers answer; other units are empty or do not exist (GUESS TB3)	fn=classic_PBControlSync ptrs=ioNamePtr
+PBStatusSync	darling	the Sound Driver, open resource drivers and screen video drivers answer; other units are empty or do not exist (GUESS TB3)	fn=classic_PBStatusSync ptrs=ioNamePtr
+PBKillIOSync	darling	the Sound Driver, open resource drivers and screen video drivers answer; other units are empty or do not exist (GUESS TB3)	fn=classic_PBKillIOSync ptrs=ioNamePtr
+PBControlAsync	darling	resource drivers complete immediately through the existing asynchronous wrapper	fn=classic_PBControlAsync ptrs=ioNamePtr
+PBStatusAsync	darling	resource drivers complete immediately through the existing asynchronous wrapper	fn=classic_PBStatusAsync ptrs=ioNamePtr
+PBKillIOAsync	darling	resource drivers complete immediately through the existing asynchronous wrapper	fn=classic_PBKillIOAsync ptrs=ioNamePtr
 PBDirCreateSync	darling		fn=classic_PBDirCreateSync ptrs=ioNamePtr
 PBCatMoveSync	darling		fn=classic_PBCatMoveSync ptrs=ioNamePtr,ioNewName
 FSMakeFSSpec	darling		fn=classic_FSMakeFSSpec ptrs=none

@@ -230,6 +230,7 @@ add_framework(ImageKit
 		src/IKSlideshowElement.m
 		src/IKSSThumbnailLayer.m
 		src/IKImageView2.m
+		src/IKDarlingImageCanvas.m
 		src/IKStatusLayer.m
 		src/IKHierarchicalDatasourceAdaptor.m
 		src/IKSSIndexSheetSelectionLayer.m
@@ -454,4 +455,6 @@ add_framework(ImageKit
 		AppKit
 		QuartzCore
 		ImageCaptureCore
+		CoreGraphics
+		ImageIO
 )

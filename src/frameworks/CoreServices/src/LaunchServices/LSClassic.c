@@ -30,7 +30,7 @@
 /*
  * An application of the classic system is a single file. Its Finder type is 'APPL' (Launch Services
  * Programming Guide: an application is a bundle or a file of that type). What it runs is in its resource
- * fork, as CODE resources (68k) or a cfrg resource naming a code fragment (PowerPC), or is a PEF container
+ * fork, as CODE resources (68k), DRVR resources (desk accessories), or a cfrg resource naming a code fragment (PowerPC), or is a PEF container
  * (the "Joy!peff" header) in its data fork. The Finder information and the resource fork are read through
  * the File Manager, which keeps both as extended attributes.
  */
@@ -98,7 +98,7 @@ static Boolean resource_fork_has_code(const FSRef *ref)
 		{
 			const uint8_t *type = map + list + 2 + 8 * i;
 
-			if (memcmp(type, "CODE", 4) == 0 || memcmp(type, "cfrg", 4) == 0)
+			if (memcmp(type, "CODE", 4) == 0 || memcmp(type, "cfrg", 4) == 0 || memcmp(type, "DRVR", 4) == 0)
 			{
 				found = TRUE;
 				break;
@@ -139,10 +139,13 @@ Boolean _LSIsClassicApplicationURL(CFURLRef url)
 	if (FSPathMakeRef((const UInt8 *) path, &ref, NULL) != noErr ||
 			FSGetCatalogInfo(&ref, kFSCatInfoFinderInfo, &info, NULL, NULL, NULL) != noErr)
 		return FALSE;
-	/* The first four bytes of the Finder information are the file type. */
-	OSType type;
+	/* A desk accessory's own file has type 'dfil' (Inside Macintosh: Devices, "Writing a Desk Accessory"). The
+	   suitcases of Font/DA Mover have type 'DFIL' and creator 'DMOV', the codes its documented build commands set
+	   (MPW: "Rez -c DMOV -t DFIL"). */
+	OSType type, creator;
 	memcpy(&type, info.finderInfo, sizeof(type));
-	if (type != 'APPL')
+	memcpy(&creator, (const uint8_t *)info.finderInfo + 4, sizeof(creator));
+	if (type != 'APPL' && type != 'dfil' && !(type == 'DFIL' && creator == 'DMOV'))
 		return FALSE;
 	return _LSIsClassicProgramURL(url);
 }
