@@ -239,6 +239,118 @@ NSString * const CNLabelContactRelationYoungerSister = @"_$!<YoungerSister>!$_";
 NSString * const CNLabelContactRelationYoungestBrother = @"_$!<YoungestBrother>!$_";
 NSString * const CNLabelContactRelationYoungestSister = @"_$!<YoungestSister>!$_";
 
+// 64-bit only, like CNLabeledValue: the instance variables are declared in the @implementation. The 32-bit slice keeps the
+// forwarding stub.
+#if __LP64__
+
+static BOOL sameString(NSString *a, NSString *b)
+{
+	return a == b || [a isEqualToString:b];
+}
+
+@implementation CNContactRelation {
+	NSString *_name;
+}
+
+@synthesize name = _name;
+
++ (instancetype)contactRelationWithName:(NSString *)name
+{
+	return [[[self alloc] initWithName:name] autorelease];
+}
+
+- (instancetype)initWithName:(NSString *)name
+{
+	if ((self = [super init]))
+	{
+		_name = [name copy];
+	}
+	return self;
+}
+
+- (instancetype)init
+{
+	return [super init];
+}
+
+- (void)dealloc
+{
+	[_name release];
+	[super dealloc];
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+	return [self retain];
+}
+
+- (BOOL)isEqual:(id)object
+{
+	if (object == self)
+		return YES;
+	if (![object isKindOfClass:[CNContactRelation class]])
+		return NO;
+	CNContactRelation *other = object;
+	return sameString(_name, other->_name);
+}
+
+- (NSUInteger)hash
+{
+	return [_name hash];
+}
+
+- (NSString *)description
+{
+	return [NSString stringWithFormat:@"<%@: %p: name=%@>", [self class], self, _name];
+}
+
++ (BOOL)supportsSecureCoding
+{
+	return YES;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+	[coder encodeObject:_name forKey:@"_name"];
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	NSString *name = [coder decodeObjectOfClass:[NSString class] forKey:@"_name"];
+	// The decoder does not check the class of every plain value.
+	if ((name != nil && ![name isKindOfClass:[NSString class]]))
+	{
+		[self release];
+		return nil;
+	}
+	return [self initWithName:name];
+}
+
+- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
+    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+}
+
+- (void)forwardInvocation:(NSInvocation *)anInvocation {
+    DarlingStubForwardInvocation(self, anInvocation);
+}
+
++ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
+    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+}
+
++ (void)forwardInvocation:(NSInvocation *)anInvocation {
+    DarlingStubForwardInvocation(self, anInvocation);
+}
+
+@end
+
+#else
+
+// The properties and methods of the public header have no implementation in the 32-bit stub.
+#pragma clang diagnostic ignored "-Wobjc-property-implementation"
+#pragma clang diagnostic ignored "-Wincomplete-implementation"
+#pragma clang diagnostic ignored "-Wprotocol"
+
 @implementation CNContactRelation
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
@@ -258,3 +370,5 @@ NSString * const CNLabelContactRelationYoungestSister = @"_$!<YoungestSister>!$_
 }
 
 @end
+
+#endif
