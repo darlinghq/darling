@@ -146,6 +146,15 @@ var windows: [NSWindow] = []
 			return color.redComponent > 0.9 && color.greenComponent < 0.5 && color.blueComponent < 0.5
 		}
 	}
+	let blue = Color(red: 0.2, green: 0.4, blue: 0.6), ownGradient = AnyGradient(Gradient(colors: [blue, .red]))
+	func tint(_ map: MKMapView) -> NSColor? { map.annotations.first.flatMap { map.view(for: $0) as? MKMarkerAnnotationView }?.markerTintColor?.usingColorSpace(.sRGB) }
+	func isBlue(_ map: MKMapView) -> Bool {
+		guard let color = tint(map) else { return false }
+		return near(color.redComponent, 0.2, 0.02) && near(color.greenComponent, 0.4, 0.02) && near(color.blueComponent, 0.6, 0.02)
+	}
+	cases.add("the gradient of a color", Map { Marker("abc", coordinate: one).tint(blue.gradient) }, isBlue)
+	cases.add("a gradient in another style", Map { Marker("abc", coordinate: one).tint(AnyShapeStyle(blue.gradient)) }, isBlue)
+	cases.add("another gradient", Map { Marker("abc", coordinate: one).tint(ownGradient) }) { map in map.annotations.count == 1 && tint(map) == nil }
 	let yes = windows.count > 0, none: MapCircle? = nil
 	cases.add("conditions", Map {
 		if yes { Marker("a", coordinate: one) }

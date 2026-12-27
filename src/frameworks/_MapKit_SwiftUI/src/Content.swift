@@ -39,16 +39,29 @@ struct MapContentTraits {
 }
 
 /// The color that stands for a style on a map, or nil.
-// QUIRK: a gradient looks like its first color. Tier 2 (black-box), macOS 26.7.3, tests/src/mapkit_swiftui.swift.
+// QUIRK: a gradient looks like its first color, Color.gradient like the color that it is made from, and any other
+// AnyGradient has no effect. Tier 2 (black-box), macOS 26.7.3, tests/src/mapkit_swiftui.swift.
 // GUESS: any other style looks like the first color in it, or has no effect without one.
-private func color(of style: some ShapeStyle) -> Color? { firstColor(of: style, depth: 3) }
+// A plain color in an AnyShapeStyle has no effect either, but should: nothing public tells which one it is.
+private func color(of style: some ShapeStyle) -> Color? { firstColor(of: style, depth: 6) }
 
-/// Styles keep their colors at different depths; Color.gradient has them in an object.
+/// Styles keep their colors at different depths.
 private func firstColor(of value: Any, depth: Int) -> Color? {
 	if let color = value as? Color { return color }
 	if let gradient = value as? Gradient { return gradient.stops.first?.color }
+	if let any = value as? AnyGradient, let inner = gradient(in: any) {
+		// The color itself comes after a lighter one.
+		guard let color = inner.stops.last?.color, gradient(in: color.gradient) == inner else { return nil }
+		return color
+	}
 	guard depth > 0 else { return nil }
 	return Mirror(reflecting: value).children.lazy.compactMap { firstColor(of: $0.value, depth: depth - 1) }.first
+}
+
+private func gradient(in value: Any, depth: Int = 3) -> Gradient? {
+	if let gradient = value as? Gradient { return gradient }
+	guard depth > 0 else { return nil }
+	return Mirror(reflecting: value).children.lazy.compactMap { gradient(in: $0.value, depth: depth - 1) }.first
 }
 
 struct MapContentList {
