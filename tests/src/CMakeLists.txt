@@ -3632,3 +3632,24 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftTeaTemplate AND "x86_64" IN_LIST DARLI
 		COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:teatemplate_swift_x86_64>)
 	set_tests_properties(teatemplate_swift_x86_64 PROPERTIES TIMEOUT 120)
 endif()
+
+# What Darling decided for MapsIntelligence
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftMapsIntelligence AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(mapsintelligence_swift_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/mapsintelligence_swift.swift"
+		MODULES Foundation MapsIntelligence
+		FLAGS -D DARLING
+			-Xcc -fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/MapsIntelligence/shim/module.modulemap)
+	add_darling_executable(mapsintelligence_swift_x86_64 ARCHS x86_64 SOURCES ${mapsintelligence_swift_test_OBJECT})
+	set_target_properties(mapsintelligence_swift_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET mapsintelligence_swift_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+	add_dependencies(mapsintelligence_swift_x86_64 swiftMapsIntelligence swiftFoundation)
+	target_link_libraries(mapsintelligence_swift_x86_64 swiftMapsIntelligence Foundation objc
+		"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" swiftFoundation)
+	add_test(NAME mapsintelligence_swift_x86_64
+		COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:mapsintelligence_swift_x86_64>)
+	set_tests_properties(mapsintelligence_swift_x86_64 PROPERTIES TIMEOUT 120)
+endif()
