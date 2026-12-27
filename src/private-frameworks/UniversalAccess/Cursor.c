@@ -30,13 +30,19 @@ Boolean UAHeadMouseIsEnabled(void)
 	return CFPreferencesGetAppBooleanValue(CFSTR("headMouseEnabled"), CFSTR("com.apple.universalaccess"), NULL);
 }
 
-// Spring-loaded folders and controls: on, unless turned off with a Boolean. A string does not count.
+// Spring-loaded folders and controls: on, unless turned off with a Boolean or the number 0. A string does not count.
 Boolean UASystemSpringingEnabled(void)
 {
 	CFPropertyListRef value = CFPreferencesCopyAppValue(CFSTR("com.apple.springing.enabled"), kCFPreferencesCurrentApplication);
-	Boolean enabled = !value || CFGetTypeID(value) != CFBooleanGetTypeID() || CFBooleanGetValue(value);
-	if (value)
+	Boolean enabled = true;
+	if (value) {
+		double number;
+		if (CFGetTypeID(value) == CFBooleanGetTypeID())
+			enabled = CFBooleanGetValue(value);
+		else if (CFGetTypeID(value) == CFNumberGetTypeID() && CFNumberGetValue(value, kCFNumberDoubleType, &number))
+			enabled = number != 0;
 		CFRelease(value);
+	}
 	return enabled;
 }
 

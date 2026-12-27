@@ -46,7 +46,7 @@ static void testSpringing(void)
 	id oldDelay = CFBridgingRelease(CFPreferencesCopyValue(delayKey, kCFPreferencesAnyApplication, kCFPreferencesCurrentUser, kCFPreferencesAnyHost));
 	const struct { __unsafe_unretained id enabled, delay; BOOL isEnabled; double seconds; } rows[] = {
 		{ nil, nil, YES, 0.5 }, { @NO, @0.25, NO, 0.25 }, { @YES, @0, YES, 0 }, { @YES, @-3, YES, 0 }, { @YES, @100, YES, 1 },
-		{ @"NO", @"0.75", YES, 0.75 }, { @2, @"abc", YES, 0 },
+		{ @"NO", @"0.75", YES, 0.75 }, { @2, @"abc", YES, 0 }, { @0, @YES, NO, 0.5 }, { @0.0, @[@"1"], NO, 0.5 }, { @-1, nil, YES, 0.5 },
 	};
 	for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
 		setGlobal(enabledKey, rows[i].enabled);
@@ -85,7 +85,7 @@ static void testDirectories(void)
 	CHECK([paths(all, SYSDIR_DIRECTORY_LIBRARY, 0x10) isEqual:inHome(@"~/Library")]);
 	CHECK([paths(all, SYSDIR_DIRECTORY_LIBRARY, 0x13) isEqual:[@"~/Library /Library " stringByAppendingString:inHome(@"~/Library")]]);
 	CHECK([paths(all, SYSDIR_DIRECTORY_DOCUMENT, 0x12) isEqual:inHome(@"~/Documents")]);
-	CHECK([paths(all, SYSDIR_DIRECTORY_CORESERVICE, 0x13) isEqual:@""]);
+	CHECK([paths(all, SYSDIR_DIRECTORY_CORESERVICE, 0x13) isEqual:@""] && [paths(all, 103, 0x10) isEqual:@""]);
 	CHECK([paths(all, SYSDIR_DIRECTORY_ALL_LIBRARIES, 0x12) isEqual:[@"/Library /Developer " stringByAppendingString:inHome(@"~/Library ~/Developer")]]);
 	for (int directory = 1; directory < 105; directory++) {
 		CHECK([paths(all, directory, 0xf) isEqual:paths(public, directory, 0xf)]);

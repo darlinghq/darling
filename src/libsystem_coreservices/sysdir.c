@@ -11,6 +11,8 @@
 // Set in the state while those are listed
 #define LISTING_FULL_USER 0x20
 #define DIRECTORY_BITS 0xff000000
+// Only NSSystemDirectories.c knows this one. macOS lists nothing for it.
+#define HOME_DIRECTORY 103
 
 sysdir_search_path_enumeration_state sysdir_start_search_path_enumeration(sysdir_search_path_directory_t dir,
 		sysdir_search_path_domain_mask_t domainMask)
@@ -23,7 +25,9 @@ sysdir_search_path_enumeration_state sysdir_start_search_path_enumeration_privat
 		sysdir_search_path_domain_mask_t domainMask)
 {
 	sysdir_search_path_enumeration_state state = sysdir_start_search_path_enumeration(dir, domainMask);
-	return state ? state | (domainMask & FULL_USER_DOMAIN) : 0;
+	if (!state || dir == HOME_DIRECTORY)
+		return state;
+	return state | (domainMask & FULL_USER_DOMAIN);
 }
 
 static int expandTilde(char *path)
