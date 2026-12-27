@@ -1,0 +1,62 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Darling Developers */
+
+#ifndef MAILKIT_H
+#define MAILKIT_H
+
+#import <Foundation/Foundation.h>
+#import <AppKit/AppKit.h>
+
+#ifndef MAILKIT_EXPORT
+#define MAILKIT_EXPORT __attribute__((visibility("default")))
+#endif
+
+MAILKIT_EXPORT extern NSString * const MEComposeSessionErrorDomain;
+MAILKIT_EXPORT extern NSString * const MEContentBlockerMangerReload;
+MAILKIT_EXPORT extern NSString * const MEMailAppExtensionsEnabledStateChanged;
+MAILKIT_EXPORT extern NSString * const MEMailExtensionCapabilitiesKey;
+MAILKIT_EXPORT extern NSString * const MEMailExtensionCapabilityComposeSession;
+MAILKIT_EXPORT extern NSString * const MEMailExtensionCapabilityContentBlocking;
+MAILKIT_EXPORT extern NSString * const MEMailExtensionCapabilityMessageActions;
+MAILKIT_EXPORT extern NSString * const MEMailExtensionCapabilityMessageSecurity;
+MAILKIT_EXPORT extern NSString * const MEMailExtensionErrorDomain;
+MAILKIT_EXPORT extern NSString * const MEMailExtensionErrorExtensionIdentifierKey;
+MAILKIT_EXPORT extern NSString * const MEMailExtensionIsErrorHandlerKey;
+MAILKIT_EXPORT extern NSString * const MEMessageSecurityErrorDomain;
+MAILKIT_EXPORT extern NSString * const MEVisibleMessagesReload;
+
+/* GUESS: signatures unknown. */
+MAILKIT_EXPORT void *MEMailExtensionsLog(void);
+
+MAILKIT_EXPORT @interface MEAddressAnnotation : NSObject @end
+MAILKIT_EXPORT @interface MEAppExtensionsController : NSObject @end
+MAILKIT_EXPORT @interface MEComposeContext : NSObject @end
+MAILKIT_EXPORT @interface MEComposeExtensionValidationError : NSObject @end
+MAILKIT_EXPORT @interface MEComposeExtensionsHelper : NSObject @end
+MAILKIT_EXPORT @interface MEComposeSession : NSObject @end
+MAILKIT_EXPORT @interface MEContentRuleListManager : NSObject @end
+MAILKIT_EXPORT @interface MEDecodeContext : NSObject @end
+MAILKIT_EXPORT @interface MEDecodedMessage : NSObject @end
+MAILKIT_EXPORT @interface MEDecodedMessageBanner : NSObject @end
+MAILKIT_EXPORT @interface MEEmailAddress : NSObject @end
+MAILKIT_EXPORT @interface MEEncodedOutgoingMessage : NSObject @end
+MAILKIT_EXPORT @interface MEExtensionManager : NSObject @end
+MAILKIT_EXPORT @interface MEMailComposeToolbarItemInfo : NSObject @end
+MAILKIT_EXPORT @interface MEMessage : NSObject @end
+MAILKIT_EXPORT @interface MEMessageAction : NSObject @end
+MAILKIT_EXPORT @interface MEMessageActionDecision : NSObject @end
+MAILKIT_EXPORT @interface MEMessageActionDestination : NSObject @end
+MAILKIT_EXPORT @interface MEMessageActionFlagChange : NSObject @end
+MAILKIT_EXPORT @interface MEMessageEncodingResult : NSObject @end
+MAILKIT_EXPORT @interface MEMessageRecipients : NSObject @end
+MAILKIT_EXPORT @interface MEMessageSecurityInformation : NSObject @end
+MAILKIT_EXPORT @interface MEMessageSenderMetadata : NSObject @end
+MAILKIT_EXPORT @interface MEMessageSigner : NSObject @end
+MAILKIT_EXPORT @interface MEOutgoingMessageEncodingStatus : NSObject @end
+MAILKIT_EXPORT @interface MERemoteExtension : NSObject @end
+MAILKIT_EXPORT @interface MESecureMessageCompositionHandler : NSObject @end
+MAILKIT_EXPORT @interface MEExtensionHostContext : NSExtensionContext @end
+MAILKIT_EXPORT @interface MEExtensionViewController : NSViewController @end
+MAILKIT_EXPORT @interface MERemoteExtensionContext : NSExtensionContext @end
+
+#endif
