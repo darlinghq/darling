@@ -125,7 +125,12 @@ int main(void)
 		NSSize empty[] = { { 0, 0 }, { 0, 50 }, { -50, 50 }, { 50, -INFINITY }, { NAN, 50 }, { 50, NAN } };
 		for (size_t i = 0; i < sizeof(empty) / sizeof(empty[0]); i++)
 			CHECK(hasSize([portrait thumbnailOfSize:empty[i] forBox:media], 0, 0));
-		CHECK(hasSize([portrait thumbnailOfSize:NSMakeSize(0.25, 0.25) forBox:media], 1, 1));
+		// Sides are truncated, and there is no image below one pixel (macOS 26.7.3).
+		CHECK(hasSize([portrait thumbnailOfSize:NSMakeSize(33, 33) forBox:media], 16, 33));
+		CHECK(hasSize([portrait thumbnailOfSize:NSMakeSize(99, 99) forBox:media], 49, 99));
+		CHECK(hasSize([portrait thumbnailOfSize:NSMakeSize(2, 2) forBox:media], 1, 2));
+		CHECK(hasSize([portrait thumbnailOfSize:NSMakeSize(1.5, 1.5) forBox:media], 0, 0));
+		CHECK(hasSize([portrait thumbnailOfSize:NSMakeSize(0.25, 0.25) forBox:media], 0, 0));
 		CHECK(hasSize([portrait thumbnailOfSize:NSMakeSize(INFINITY, 50) forBox:media], 25, 50));
 		// No side is longer than 4096.
 		CHECK(hasSize([portrait thumbnailOfSize:NSMakeSize(1e9, 1e9) forBox:media], 2048, 4096));
@@ -134,7 +139,7 @@ int main(void)
 		// A page without content is blank, with the bounds boundsForBox: gives.
 		PDFPage *blank = [[[PDFPage alloc] init] autorelease];
 		image = [blank thumbnailOfSize:NSMakeSize(612, 612) forBox:media];
-		CHECK(hasSize(image, 473, 612));
+		CHECK(hasSize(image, 472, 612));
 		CHECK(isColor(image, 236, 306, NO));
 	}
 	printf(failures ? "FAILED\n" : "OK\n");

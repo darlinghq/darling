@@ -451,8 +451,11 @@ static BOOL isWordUnit(NSString *string, NSUInteger index)
 
     CGFloat scale = MIN(MIN(size.width / page.width, size.height / page.height),
                         maxThumbnailSide / MAX(page.width, page.height));
-    size_t width = MAX(1, lround(page.width * scale));
-    size_t height = MAX(1, lround(page.height * scale));
+    // Both sides are truncated, and there is no image below one pixel, as on macOS 26.7.3.
+    size_t width = page.width * scale;
+    size_t height = page.height * scale;
+    if (width == 0 || height == 0)
+        return [[[NSImage alloc] initWithSize:NSZeroSize] autorelease];
 
     CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
     // An explicit byte order: Onyx2D stores the default order as ABGR, unlike Apple's RGBA.
