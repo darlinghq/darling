@@ -5,6 +5,7 @@
 . "$(dirname "$0")/mach_common.sh"
 MS="$REPO/src/startup/mldr/macos/machsrv"
 DYLD_DIR="$REPO/src/startup/mldr/macos/dyld-port"
+. "$DYLD_DIR/launcher_imports.sh"
 DYLD_OUT="${DYLD_OUT:-$REPO/build-macos/dyld/out}"
 M4="$OUT/mach_m4"; MO="$M4/srv"; R="$M4/root"
 mkdir -p "$MO" "$R/usr/lib" "$R/app"
@@ -25,8 +26,8 @@ clang "${CF[@]}" -c "$MLDR/macho_map.c" -o "$M4/macho_map.o"
 clang "${CF[@]}" -c "$MLDR/gmem.c" -o "$M4/gmem.o"
 clang "${CF[@]}" -c "$DYLD_DIR/launch.c" -o "$M4/launch.o"
 [ -z "$(nm -u "$M4/gmem.o")" ] && [ -z "$(nm -u "$M4/macho_map.o" | grep -v _gmem_)" ] &&
-	[ -z "$(nm -u "$M4/launch.o" | grep -Ev '^(_macho_|_mach_msg$|_mach_msg_overwrite$|_task_get_special_port$|_task_set_special_port$|_semaphore_create$|_semaphore_destroy$|_host_get_special_port$|_host_request_notification$|_mach_port_request_notification$|_mach_make_memory_entry_64$|_thread_policy$|_mach_vm_map$|_mach_vm_remap$|_pthread_create$|_pthread_attr_init$|_pthread_attr_destroy$|_pthread_attr_setstacksize$|_pthread_join$|_pthread_detach$|_pthread_exit$|_pthread_self$|_malloc$|_free$)')" ] ||
-	{ echo "FAIL: launch.o undefined symbols"; nm -u "$M4/launch.o"; exit 5; }
+	IMPORTS="$(launcher_extra_imports "$M4/launch.o")" && [ -z "$IMPORTS" ] ||
+	{ echo "FAIL: launch.o undefined symbols: ${IMPORTS:-}"; nm -u "$M4/launch.o"; exit 5; }
 clang -arch arm64 -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$M4/macho_map.o" "$M4/gmem.o" "$M4/launch.o" -o "$M4/launch"
 codesign -s - -f "$M4/launch" 2>/dev/null
 
