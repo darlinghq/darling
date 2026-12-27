@@ -1081,7 +1081,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftRemindersAppIntents AND "x86_64" IN_LI
 	set(rai_dir "${CMAKE_SOURCE_DIR}/src/private-frameworks/RemindersAppIntents")
 	add_darling_swift_object(remindersappintents_swift_test PROGRAM
 		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/reminders_appintents_swift.swift"
-		MODULES Foundation AppKit RemindersAppIntents
+		MODULES Foundation AppKit AppIntents RemindersAppIntents
 		FLAGS
 			-Xcc -fmodule-map-file=${rai_dir}/shims/module.modulemap
 			-Xcc -I${rai_dir}/../ReminderKit/include)
@@ -1090,7 +1090,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftRemindersAppIntents AND "x86_64" IN_LI
 	set_property(TARGET remindersappintents_swift_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
 		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
 	add_dependencies(remindersappintents_swift_x86_64 swiftRemindersAppIntents swiftFoundation)
-	target_link_libraries(remindersappintents_swift_x86_64 swiftRemindersAppIntents swiftAppKit Foundation
+	target_link_libraries(remindersappintents_swift_x86_64 swiftRemindersAppIntents swiftAppIntents swiftAppKit Foundation
 		ReminderKit objc "${swift_dir}/libswiftCore.dylib" swiftFoundation)
 	add_test(NAME remindersappintents_swift_x86_64
 		COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:remindersappintents_swift_x86_64>)

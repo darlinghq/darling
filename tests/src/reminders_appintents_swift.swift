@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Darling Developers
 
-// The editors of reminders that a calendar shows: with no reminders, an edit ends without a change.
+// RemindersAppIntents without reminders: an edit ends without a change, and the smart lists are ReminderKit's.
+import AppIntents
 import Foundation
 import RemindersAppIntents
 
@@ -38,6 +39,18 @@ let editing = RemindersInCalendarUtilities.makeReminderEditingModule(configurati
 editing.moduleDelegate = delegate
 editing.cancelEditing(canShowUserConfirmation: false)
 expect(delegate.cancels == 2, "a cancel ends the editing")
+
+for type in [SmartListType.all, .today, .flagged, .assigned, .completed, .scheduled] {
+    expect(SmartListType(remSmartListType: type.remSmartListType) == type, "\(type) is read back")
+}
+expect(SmartListType.today.remSmartListType != SmartListType.all.remSmartListType, "the lists differ")
+
+struct Reader {
+    @AppDependency(key: AppIntentsDependencyKey.remStore) var store: REMStore
+}
+let store = REMStore()
+AppDependencyManager.shared.ttrAdd(dependency: store)
+expect(Reader().store === store, "the store is registered under its key")
 #endif
 
 exit(failures == 0 ? 0 : 1)
