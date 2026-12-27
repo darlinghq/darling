@@ -326,6 +326,17 @@ static const CGFloat Width = 484, Margin = 20, ButtonHeight = 32, RowHeight = 18
         [self _refuse:sender];
 }
 
+- (void)_help:(id)sender
+{
+    id delegate = [self delegate];
+    if ([delegate respondsToSelector:@selector(certificatePanelShowHelp:)] && [delegate certificatePanelShowHelp:self])
+        return;
+    if (_helpAnchor != nil)
+        [[NSHelpManager sharedHelpManager] openHelpAnchor:_helpAnchor inBook:nil];
+    else
+        NSBeep(); // the page that macOS has for this is not part of Darling
+}
+
 #pragma mark Showing the panel
 
 - (BOOL)_isInUse:(NSWindow *)window
@@ -345,6 +356,21 @@ static const CGFloat Width = 484, Margin = 20, ButtonHeight = 32, RowHeight = 18
     return code;
 }
 
+- (void)_tellDelegate:(id)delegate didEndSelector:(SEL)selector returnCode:(NSInteger)code contextInfo:(void *)context
+{
+    if (delegate != nil && selector != NULL)
+        ((void (*)(id, SEL, NSWindow *, NSInteger, void *))objc_msgSend)(delegate, selector, self, code, context);
+}
+
+- (void)_beginSheetForWindow:(NSWindow *)window modalDelegate:(id)delegate didEndSelector:(SEL)selector contextInfo:(void *)context
+{
+    [self _layOut];
+    [window beginSheet:self completionHandler:^(NSInteger code) {
+        [self orderOut:nil];
+        [self _tellDelegate:delegate didEndSelector:selector returnCode:code contextInfo:context];
+    }];
+}
+
 // QUIRK: without a certificate there is nothing to show, and the answer is 0. Undocumented; black-box observation on macOS 26.7.3
 // (tier 2), for an empty list in a panel. GUESS: the other methods do the same.
 - (NSInteger)runModalForTrust:(SecTrustRef)trust showGroup:(BOOL)showGroup
@@ -361,6 +387,32 @@ static const CGFloat Width = 484, Margin = 20, ButtonHeight = 32, RowHeight = 18
         return NSModalResponseCancel;
     _showsGroup = showGroup;
     return [self _loadCertificates:certificates] ? [self _runModal] : NSModalResponseCancel;
+}
+
+- (void)beginSheetForWindow:(NSWindow *)window modalDelegate:(id)delegate didEndSelector:(SEL)selector contextInfo:(void *)context certificates:(NSArray *)certificates showGroup:(BOOL)showGroup
+{
+    if ([self _isInUse:window]) {
+        [self _tellDelegate:delegate didEndSelector:selector returnCode:NSModalResponseCancel contextInfo:context];
+        return;
+    }
+    _showsGroup = showGroup;
+    if ([self _loadCertificates:certificates])
+        [self _beginSheetForWindow:window modalDelegate:delegate didEndSelector:selector contextInfo:context];
+    else
+        [self _tellDelegate:delegate didEndSelector:selector returnCode:NSModalResponseCancel contextInfo:context];
+}
+
+- (void)beginSheetForWindow:(NSWindow *)window modalDelegate:(id)delegate didEndSelector:(SEL)selector contextInfo:(void *)context trust:(SecTrustRef)trust showGroup:(BOOL)showGroup
+{
+    if ([self _isInUse:window]) {
+        [self _tellDelegate:delegate didEndSelector:selector returnCode:NSModalResponseCancel contextInfo:context];
+        return;
+    }
+    _showsGroup = showGroup;
+    if ([self _loadTrust:trust])
+        [self _beginSheetForWindow:window modalDelegate:delegate didEndSelector:selector contextInfo:context];
+    else
+        [self _tellDelegate:delegate didEndSelector:selector returnCode:NSModalResponseCancel contextInfo:context];
 }
 
 #pragma mark Properties
@@ -391,6 +443,29 @@ static const CGFloat Width = 484, Margin = 20, ButtonHeight = 32, RowHeight = 18
 {
     [_alternateButtonTitle autorelease];
     _alternateButtonTitle = [title copy];
+}
+
+// QUIRK: the help button is there from the start, although the documentation says that it is hidden by default. Black-box observation
+// on macOS 26.7.3 (tier 2). Test: tests/securityinterface_certificate_panels.m
+- (void)setShowsHelp:(BOOL)showsHelp
+{
+    _hidesHelp = !showsHelp;
+}
+
+- (BOOL)showsHelp
+{
+    return !_hidesHelp;
+}
+
+- (void)setHelpAnchor:(NSString *)anchor
+{
+    [_helpAnchor autorelease];
+    _helpAnchor = [anchor copy];
+}
+
+- (NSString *)helpAnchor
+{
+    return _helpAnchor;
 }
 
 - (SFCertificateView *)certificateView
