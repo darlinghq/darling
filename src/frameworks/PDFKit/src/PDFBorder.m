@@ -19,6 +19,7 @@
 
 #import <PDFKit/PDFBorder.h>
 #import <darling-stub-forwarding.h>
+#import "PDFAnnotationInternal.h"
 
 // The strings are the ones Apple's library holds, read with dlsym.
 // Test: tests/src/pdfkit_documented_constants.m
@@ -26,7 +27,57 @@ PDFBorderKey PDFBorderKeyDashPattern = @"D";
 PDFBorderKey PDFBorderKeyLineWidth = @"W";
 PDFBorderKey PDFBorderKeyStyle = @"S";
 
+struct DarlingPDFBorderState {
+    CGFloat lineWidth;
+    PDFBorderStyle style;
+    NSArray *dashPattern;
+};
+
 @implementation PDFBorder
+
+// ISO 32000-1 table 166: a solid line 1 point wide unless said otherwise.
+- (instancetype)init
+{
+    if ((self = [super init])) {
+        _darlingState = calloc(1, sizeof *_darlingState);
+        _darlingState->lineWidth = 1;
+    }
+    return self;
+}
+
+- (instancetype)_initWithLineWidth:(CGFloat)lineWidth style:(PDFBorderStyle)style dashPattern:(NSArray *)dashPattern
+{
+    if ((self = [self init])) {
+        _darlingState->lineWidth = lineWidth;
+        _darlingState->style = style;
+        _darlingState->dashPattern = [dashPattern copy];
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    if (_darlingState) {
+        [_darlingState->dashPattern release];
+        free(_darlingState);
+    }
+    [super dealloc];
+}
+
+- (CGFloat)lineWidth
+{
+    return _darlingState->lineWidth;
+}
+
+- (PDFBorderStyle)style
+{
+    return _darlingState->style;
+}
+
+- (NSArray *)dashPattern
+{
+    return _darlingState->dashPattern;
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
