@@ -2,7 +2,7 @@
 //
 // The window that the program selected last stays the active one: a focus report of the window system for an earlier
 // selection, read afterwards, does not activate that window again (Carbon Window Manager Reference, SelectWindow: the
-// selected window becomes the active window). Needs a window system.
+// selected window becomes the active window), and BringToFront activates nothing. Needs a window system.
 #include <Carbon/Carbon.h>
 #include <stdio.h>
 
@@ -65,6 +65,21 @@ int main(void)
 			failures++;
 		}
 	}
-	printf(failures ? "FAIL: %d rounds\n" : "PASS\n", failures);
+	// BringToFront reorders only: the window that is active stays active (Window Manager Reference, BringToFront)
+	for (int round = 0; round < 6; round++)
+	{
+		int active = round % 3, raised = (round + 1 + round / 3) % 3;
+
+		SelectWindow(windows[active]);
+		pump(0.5);
+		BringToFront(windows[raised]);
+		pump(0.5);
+		if (ActiveNonFloatingWindow() != windows[active] || !IsWindowActive(windows[active]) || IsWindowActive(windows[raised]))
+		{
+			printf("BringToFront round %d: window %d lost the activation\n", round, active);
+			failures++;
+		}
+	}
+	printf(failures ? "FAIL: %d failures\n" : "PASS\n", failures);
 	return failures != 0;
 }

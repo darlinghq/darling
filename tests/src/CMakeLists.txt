@@ -52,6 +52,12 @@ darling_guest_test(qd_picture_bitmap_copy ARCHS i386 LIBRARIES Carbon)
 # HIToolbox: the last selected window stays active whenever the window system reports the focus
 darling_guest_test(carbon_select_window_focus DISPLAY LIBRARIES Carbon)
 
+# HIToolbox: a window that comes in front on the classic screen has its own background
+darling_guest_test(classic_screen_dialog DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET classic_screen_dialog_i386)
+	target_link_options(classic_screen_dialog_i386 PRIVATE -Wl,-sdk_version,10.5)
+endif()
+
 # HIToolbox: the colors and metrics of Carbon menus as HITheme draws and reports them
 darling_guest_test(carbon_menu_look LIBRARIES Carbon)
 
@@ -284,7 +290,7 @@ darling_guest_test(appkit_text_content_type DISPLAY LIBRARIES AppKit Foundation)
 darling_guest_test(mapkit_pitch_button DISPLAY LIBRARIES MapKit AppKit Foundation)
 
 # AuthenticationServices
-foreach (name IN ITEMS constants controller web_session_error_domain)
+foreach (name IN ITEMS constants controller passkey_configuration web_session_error_domain)
 	darling_guest_test(authenticationservices_${name} LIBRARIES AuthenticationServices)
 endforeach()
 darling_guest_test(authenticationservices_web_session_request ARC ARCHS x86_64 LIBRARIES AuthenticationServices)
@@ -1944,7 +1950,9 @@ foreach (arch IN ITEMS x86_64 i386)
 		add_dependencies(avrouting_classes_${arch} AVFAudio)
 	endif()
 endforeach()
+darling_guest_test(coremedia_block_buffer_ranges LIBRARIES CoreMedia CoreFoundation)
 darling_guest_test(coremedia_fig_video_alpha LIBRARIES CoreMedia CoreFoundation)
+darling_guest_test(coremedia_sample_buffer_data LIBRARIES CoreMedia CoreVideo CoreFoundation)
 darling_guest_test(printcore_printer_uuid LIBRARIES ApplicationServices CoreFoundation)
 foreach (arch IN ITEMS x86_64 i386)
 	if (TARGET printcore_printer_uuid_${arch} AND TARGET PrintCore)
@@ -2148,6 +2156,9 @@ if ("arm64" IN_LIST DARLING_ARCHS)
 	add_test(NAME dynarmic_fault_access_arm64 COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:dynarmic_fault_access_arm64>)
 	set_tests_properties(dynarmic_fault_access_arm64 PROPERTIES TIMEOUT 240)
 endif()
+
+# the signal for an access to an address without a mapping, and to one whose protection forbids it
+darling_guest_test(bad_address_signal ARCHS x86_64 arm64)
 
 if ("i386" IN_LIST DARLING_ARCHS)
 	darling_guest_test(sound_manager_info ARCHS i386 LIBRARIES Carbon CoreFoundation)
