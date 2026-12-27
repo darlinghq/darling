@@ -5,8 +5,8 @@
  *
  *   codesign [-f|--force] -s <identity> [--keychain <file>] [--entitlements <plist>] [-i <identifier>] [--timestamp[=none]]
  *            [--generate-entitlement-der] [--strip-disallowed-xattrs] [--preserve-metadata[=list]] [-o flags] <path>...
- *   codesign -v|--verify [-v...] [--strict] [--deep] [-R=<requirement>|-R <file>] <path>...
- *   codesign -d|--display [-v...] [--entitlements :-] <path>...
+ *   codesign -v|--verify [-v...] [--strict] [--deep] [-R=<requirement>|-R <file>] <path>|[+]<pid>...
+ *   codesign -d|--display [-v...] [--entitlements :-] <path>|[+]<pid>...
  *
  * Ad-hoc signing uses identity "-". Certificate signing uses an identity in a keychain. Entitlements include the XML and DER forms, which
  * is what the signing tool of the platform does by default. Any other option is an error rather than ignored.
@@ -17,6 +17,7 @@
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <Security/CSCommonPriv.h>
+#include <ctype.h>
 #include <errno.h>
 #include <fts.h>
 #include <limits.h>
@@ -63,8 +64,8 @@ struct options {
 static void usage(void) {
 	fprintf(stderr,
 	        "usage: codesign [-f] -s <identity> [--keychain <file>] [--entitlements <plist>] [-i <identifier>] [--timestamp[=none]] [--generate-entitlement-der] [--strip-disallowed-xattrs] [--preserve-metadata[=list]] [-o flags] <path>...\n"
-	        "       codesign -v [-v...] [--strict] [--deep] [-R=<requirement>|-R <file>] <path>...\n"
-	        "       codesign -d [-v...] [--entitlements :-] <path>...\n");
+	        "       codesign -v [-v...] [--strict] [--deep] [-R=<requirement>|-R <file>] <path>|[+]<pid>...\n"
+	        "       codesign -d [-v...] [--entitlements :-] <path>|[+]<pid>...\n");
 	exit(2);
 }
 
@@ -406,6 +407,21 @@ static int sign_path(const char* path, const struct options* options, const stru
 	return result;
 }
 
+/* ---- running processes ---- */
+
+/*
+ * The process that @p argument stands for, or 0 if it is a path. What begins with a decimal digit, or with a '+' and a digit, is always a process,
+ * also if there is a file with that name; only 0 is not. Text after the number and numbers that are too large give a process that does not exist.
+ */
+static pid_t process_argument(const char* argument) {
+	const char* digits = argument + (*argument == '+');
+	char* end;
+	if (!isdigit((unsigned char)*digits))
+		return 0;
+	long number = strtol(digits, &end, 10);
+	return number && (*end || number > INT_MAX) ? INT_MAX : (pid_t)number;
+}
+
 /* ---- verifying ---- */
 
 #define REQUIREMENT_FAILED 3   /* the documented exit status when only the requirement of -R is not satisfied */
@@ -415,7 +431,16 @@ static int verify_path(const char* path, const struct options* options) {
 	struct code_hashes hashes;
 	char error[BUNDLE_ERROR_SIZE];
 	struct stat st;
+	pid_t pid = process_argument(path);
 
+	if (pid) {
+		/*
+		 * On macOS a '+' leaves out the file and checks the signature in the memory of the process. The kernel layer does not
+		 * hand that out here, so the file is checked in both cases.
+		 */
+		int valid = certificate_verify_process(path, pid, options->verbosity > 0, options->requirement);
+		return valid == 0 ? REQUIREMENT_FAILED : valid < 0 ? -1 : 0;
+	}
 	if (stat(path, &st) != 0) {
 		fprintf(stderr, "%s: %s\n", path, strerror(errno));
 		return -1;
@@ -473,6 +498,18 @@ static void print_flags(uint32_t flags) {
 }
 
 static int display_path(const char* path, const struct options* options) {
+	char process_path[PATH_MAX];
+	pid_t pid = process_argument(path);
+
+	if (pid) {
+		/* a '+' asks for what is running, which the file only shows if it is still the same code */
+		if (*path == '+' && certificate_verify_process(path, pid, false, NULL) < 0)
+			return -1;
+		if (certificate_process_path(path, pid, process_path) != 0)
+			return -1;
+		path = process_path;
+	}
+
 	struct bundle bundle;
 	char error[BUNDLE_ERROR_SIZE];
 	int opened = bundle_open(path, &bundle, error);
