@@ -34,11 +34,27 @@ static const char *const kTail = "/Backup.framework/Versions/A/Backup";
 static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 / 1.0.0 */
 
 static const char *const kExpectedSyms[] = {
-	"_OBJC_CLASS_$_BUStarfieldTimelineLayer", "_OBJC_METACLASS_$_BUStarfieldTimelineLayer", "_kAXTimeMachineEndedNotification",
-	"_kAXTimeMachineStartedNotification", "_kBackupAcknowledgePreOrPostHookNotification", "_kBackupActionKey", "_kBackupActionRequestedNotification",
-	"_kBackupBrowseOtherDisks", "_kBackupConnectionIDKey", "_kBackupDateKey", "_kBackupDiscoverHookClientsNotification",
-	"_kBackupDismissedBackNotification", "_kBackupDismissedNotification", "_kBackupEndResizeKey", "_kBackupHandshakeNotification", "_kBackupHookPIDKey",
-	"_kBackupHookPostKey", "_kBackupHookUnregisterKey", "_kBackupID", "_kBackupInvalidateAllSnapshotImagesNotification", "_kBackupMachineAddressXAttrKey",
+	"_BUAboutToDeleteSnapshots", "_BUActivatedSnapshot", "_BUChangeTimeMachineTarget", "_BUCopyCurrentTargetOriginalPath",
+	"_BUCopyCurrentTargetSnapshotURL", "_BUCopySnapshotArray", "_BUDeactivatedSnapshot", "_BUDebugAction", "_BUInvalidateAllSnapshotImages",
+	"_BURegisterActivateLoadingSnapshot", "_BURegisterActivateSnapshot", "_BURegisterAnimateInJustBeforeLiveWindowRevealCallback",
+	"_BURegisterCreateEntryWindowImage", "_BURegisterDeactivateSnapshot", "_BURegisterNavigateForwardOrBackward", "_BURegisterRequestRestoreImages",
+	"_BURegisterRequestRevisionID", "_BURegisterRequestSnapshotImage", "_BURegisterSetOKToProcessSnapshotImages", "_BURegisterShowChangedItemsOnlyToggled",
+	"_BURegisterStartTimeMachineFromDock", "_BURegisterStartVersions", "_BURegisterTimeMachineDismissed", "_BURegisterTimeMachineRestore",
+	"_BURegisterUpdatedEntryWindow", "_BURelinquishTimeMachineAccess", "_BURunAllTests", "_BUStartTimeMachine", "_BUTimeMachineAction",
+	"_BUTimeMachineCopyMappedBackupPath", "_BUTimeMachineSetRestoreAllowed", "_BUUpdateGenericSnapshotImage", "_BUUpdateSnapshotImage",
+	"_OBJC_CLASS_$_BUStarfieldTimelineLayer", "_OBJC_METACLASS_$_BUStarfieldTimelineLayer", "__BUActivateLoadingSnapshot", "__BUActivateSnapshot",
+	"__BUAnimateInJustBeforeLiveWindowReveal", "__BUContinueResizingWindow", "__BUDeactivateSnapshot", "__BUDoneResizingWindow",
+	"__BUGetStarfieldWindowLevel", "__BUGetTimeMachineWindowLevel", "__BUInstallSetSnapshotRootStateHandler", "__BULockFrontProcess",
+	"__BUNavigateForwardOrBackward", "__BURegisterActionRequested", "__BURegisterInvalidateAllSnapshotImages", "__BURegisterReceiveGenericSnapshotImage",
+	"__BURegisterReceiveRevisionID", "__BURegisterReceiveSnapshotImage", "__BURegisterSnapshotActivated", "__BURegisterSnapshotDeactivated",
+	"__BURegisterTargetChanged", "__BURegisterViewTopBounds", "__BURegisterWindowResizePhase", "__BURequestRestoreImages", "__BURequestRevisionIDs",
+	"__BURequestRevisionIDsAsync", "__BURequestSnapshotImage", "__BUSetOKToProcessSnapshotImages", "__BUShowChangedItemsOnly", "__BUStartResizingWindow",
+	"__BUTimeMachineDismissed", "__BUTimeMachineRestore", "__BUUnlockFrontProcess", "__BUUpdateSnapshotImage", "__BUUpdatedEntryWindow",
+	"__BUUserInvokedTimeMachine", "__BUViewTopBounds", "_kAXTimeMachineEndedNotification", "_kAXTimeMachineStartedNotification",
+	"_kBackupAcknowledgePreOrPostHookNotification", "_kBackupActionKey", "_kBackupActionRequestedNotification", "_kBackupBrowseOtherDisks",
+	"_kBackupConnectionIDKey", "_kBackupDateKey", "_kBackupDiscoverHookClientsNotification", "_kBackupDismissedBackNotification",
+	"_kBackupDismissedNotification", "_kBackupEndResizeKey", "_kBackupHandshakeNotification", "_kBackupHookPIDKey", "_kBackupHookPostKey",
+	"_kBackupHookUnregisterKey", "_kBackupID", "_kBackupInvalidateAllSnapshotImagesNotification", "_kBackupMachineAddressXAttrKey",
 	"_kBackupMaxWindowSizeKey", "_kBackupNavigationSnapshotDateKey", "_kBackupNavigationSnapshotIsValidKey", "_kBackupNavigationSnapshotURLKey",
 	"_kBackupNavigationTargetIsValidKey", "_kBackupNotificationObject", "_kBackupNow", "_kBackupOptionsKey", "_kBackupPIDKey",
 	"_kBackupPerformPreOrPostHookNotification", "_kBackupPrefsPlist", "_kBackupRegisterHooksNotification", "_kBackupRequestHandshakeNotification",
@@ -97,9 +113,29 @@ static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
 	{"kSnapshotVolumeUUIDXAttrKey", "com.apple.backupd.SnapshotVolumeUUID"}, {"kStartDateXAttrKey", "com.apple.backupd.SnapshotStartDate"},
 };
 
+static const char *const kFunctions[] = {
+	"BUAboutToDeleteSnapshots", "BUActivatedSnapshot", "BUChangeTimeMachineTarget", "BUCopyCurrentTargetOriginalPath", "BUCopyCurrentTargetSnapshotURL",
+	"BUCopySnapshotArray", "BUDeactivatedSnapshot", "BUDebugAction", "BUInvalidateAllSnapshotImages", "BURegisterActivateLoadingSnapshot",
+	"BURegisterActivateSnapshot", "BURegisterAnimateInJustBeforeLiveWindowRevealCallback", "BURegisterCreateEntryWindowImage",
+	"BURegisterDeactivateSnapshot", "BURegisterNavigateForwardOrBackward", "BURegisterRequestRestoreImages", "BURegisterRequestRevisionID",
+	"BURegisterRequestSnapshotImage", "BURegisterSetOKToProcessSnapshotImages", "BURegisterShowChangedItemsOnlyToggled",
+	"BURegisterStartTimeMachineFromDock", "BURegisterStartVersions", "BURegisterTimeMachineDismissed", "BURegisterTimeMachineRestore",
+	"BURegisterUpdatedEntryWindow", "BURelinquishTimeMachineAccess", "BURunAllTests", "BUStartTimeMachine", "BUTimeMachineAction",
+	"BUTimeMachineCopyMappedBackupPath", "BUTimeMachineSetRestoreAllowed", "BUUpdateGenericSnapshotImage", "BUUpdateSnapshotImage",
+	"_BUActivateLoadingSnapshot", "_BUActivateSnapshot", "_BUAnimateInJustBeforeLiveWindowReveal", "_BUContinueResizingWindow", "_BUDeactivateSnapshot",
+	"_BUDoneResizingWindow", "_BUGetStarfieldWindowLevel", "_BUGetTimeMachineWindowLevel", "_BUInstallSetSnapshotRootStateHandler", "_BULockFrontProcess",
+	"_BUNavigateForwardOrBackward", "_BURegisterActionRequested", "_BURegisterInvalidateAllSnapshotImages", "_BURegisterReceiveGenericSnapshotImage",
+	"_BURegisterReceiveRevisionID", "_BURegisterReceiveSnapshotImage", "_BURegisterSnapshotActivated", "_BURegisterSnapshotDeactivated",
+	"_BURegisterTargetChanged", "_BURegisterViewTopBounds", "_BURegisterWindowResizePhase", "_BURequestRestoreImages", "_BURequestRevisionIDs",
+	"_BURequestRevisionIDsAsync", "_BURequestSnapshotImage", "_BUSetOKToProcessSnapshotImages", "_BUShowChangedItemsOnly", "_BUStartResizingWindow",
+	"_BUTimeMachineDismissed", "_BUTimeMachineRestore", "_BUUnlockFrontProcess", "_BUUpdateSnapshotImage", "_BUUpdatedEntryWindow",
+	"_BUUserInvokedTimeMachine", "_BUViewTopBounds",
+};
+
 enum {
 	kExpectedCount = (int)(sizeof(kExpectedSyms) / sizeof(kExpectedSyms[0])),
 	kStringCount = (int)(sizeof(kExpectedStrings) / sizeof(kExpectedStrings[0])),
+	kFunctionCount = (int)(sizeof(kFunctions) / sizeof(kFunctions[0])),
 	kClassCount = 1,
 };
 
@@ -388,10 +424,17 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
-		for (int i = 0; i < kClassCount; ++i) {
-			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) { fprintf(stderr, "FAIL class table\n"); ++f; continue; }
-			f += check_class(h, hdr, kExpectedSyms[i] + 14);
+		for (int i = 0; i < kFunctionCount; ++i) {
+			void *(*fn)(void) = (void *(*)(void))dlsym(h, kFunctions[i]);
+			f += check_sym_owner((void *)fn, hdr, kFunctions[i]);
+			if (fn && fn()) { fprintf(stderr, "FAIL %s returned a value\n", kFunctions[i]); ++f; }
 		}
+		int classes = 0;
+		for (int i = 0; i < kExpectedCount; ++i) {
+			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;
+			f += check_class(h, hdr, kExpectedSyms[i] + 14); ++classes;
+		}
+		if (classes != kClassCount) { fprintf(stderr, "FAIL class table\n"); ++f; }
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL backup_test: %d\n", f); return 1; }
 		printf("PASS: backup_test\n");
