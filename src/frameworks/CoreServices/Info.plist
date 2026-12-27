@@ -463,6 +463,8 @@
 		<dict>
 			<key>UTTypeConformsTo</key>
 			<string>public.plain-text</string>
+			<key>UTTypeDescription</key>
+			<string>SimpleText Document</string>
 			<key>UTTypeIdentifier</key>
 			<string>com.apple.traditional-mac-plain-text</string>
 			<key>UTTypeTagSpecification</key>
@@ -4567,6 +4569,8 @@
 			</array>
 			<key>UTTypeIconFile</key>
 			<string>GenericApplicationIcon.icns</string>
+			<key>UTTypeDescription</key>
+			<string>Application</string>
 			<key>UTTypeIdentifier</key>
 			<string>com.apple.application-file</string>
 			<key>UTTypeTagSpecification</key>
@@ -4580,6 +4584,8 @@
 		<dict>
 			<key>UTTypeConformsTo</key>
 			<string>com.apple.application-file</string>
+			<key>UTTypeDescription</key>
+			<string>Application</string>
 			<key>UTTypeIdentifier</key>
 			<string>com.apple.deprecated-application-file</string>
 			<key>UTTypeTagSpecification</key>

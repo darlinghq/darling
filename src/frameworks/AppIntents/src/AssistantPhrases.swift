@@ -127,8 +127,16 @@ extension _AssistantIntent {
     }
 
     /// Examples of what does not run an intent.
-    // The names give only the type, not how one is made.
     public struct NegativeAssistantIntentPhrases {
+        let intent: any AppIntent.Type
+        let phrases: [String]
+
+        /// An intent and the phrases that do not run it.
+        public init<Intent>(for intent: Intent.Type, @StringValueBuilder phrases: () -> [String])
+            where Intent: AppIntent {
+            self.intent = intent
+            self.phrases = phrases()
+        }
     }
 }
 

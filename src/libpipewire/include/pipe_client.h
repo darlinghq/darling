@@ -118,6 +118,9 @@ struct darling_pw_stream_config
 	 * remember the volume and mute of a stream under these (the id first) unless it has a role. */
 	const char* application_name;
 	const char* application_id;
+	/* Connect without starting the data flow: it begins with the first darling_pw_stream_set_active(stream, 1).
+	 * For a source that is to send its first buffer to this start, not to a connection that is paused at once. */
+	int start_inactive;
 };
 
 struct darling_pw_stream_events
@@ -248,6 +251,8 @@ int darling_pw_stream_wait(struct darling_pw_stream* stream, int timeout_ms);
 /* Waits for a process event or a change of the state since the last call. Returns 1 for one, 0 when the time is up. For
  * macOS code instead of the callbacks: PipeWire's thread is not one of its threads, and must not run it. */
 int darling_pw_stream_wait_event(struct darling_pw_stream* stream, int timeout_ms);
+/* Ends such a wait of another thread, or the next one if none waits. */
+void darling_pw_stream_wake(struct darling_pw_stream* stream);
 int darling_pw_stream_set_active(struct darling_pw_stream* stream, int active);
 int darling_pw_stream_flush(struct darling_pw_stream* stream);
 
@@ -265,12 +270,19 @@ struct darling_pw_lent_buffer
 	uint32_t capacity;
 	uint32_t filled;
 	uint32_t requested_frames;
+	/* The planes of a video buffer, as in darling_pw_buffer, for darling_pw_stream_lent_read_plane(). */
+	uint32_t plane_sizes[4];
+	uint32_t plane_strides[4];
+	uint32_t flags;
+	int64_t pts_ns;
 };
 
 /* 1 when a buffer was lent, 0 when there is none, or a negative errno. */
 int darling_pw_stream_lend(struct darling_pw_stream* stream, struct darling_pw_lent_buffer* out);
 /* Copies the start of the lent buffer (capture). */
 int darling_pw_stream_lent_read(struct darling_pw_stream* stream, void* data, uint32_t bytes);
+/* Copies the start of one plane of the lent buffer (capture). */
+int darling_pw_stream_lent_read_plane(struct darling_pw_stream* stream, uint32_t plane, void* data, uint32_t bytes);
 /* Copies data into the lent buffer (playback; bytes is 0 for capture) and queues it. */
 int darling_pw_stream_lent_queue(struct darling_pw_stream* stream, const void* data, uint32_t bytes);
 

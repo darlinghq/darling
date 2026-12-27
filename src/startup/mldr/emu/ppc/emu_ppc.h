@@ -34,7 +34,7 @@ enum emu_ppc_model {
 	EMU_PPC_MODEL_G4 = 4,
 };
 
-// The processor of this process: DARLING_PPC_CPU (G3 or G4), or the default
+// The processor of this process: DARLING_PPC_CPU (G3 or G4), or the default, a G4 on x86-64 hosts and a G3 on others
 enum emu_ppc_model emu_ppc_model(void);
 
 // PowerPC guests (lr->emulated_ppc): 32-bit PowerPC Mach-O images run by the PowerPC CPU backend

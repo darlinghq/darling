@@ -20,8 +20,30 @@
 #import <AppKit/NSLayoutManager.h>
 #import <AppKit/NSTypesetter.h>
 
+// The room that the kerning or tracking of a text adds after each glyph, and whether the font may kern pairs of glyphs.
+typedef struct {
+    CGFloat spacing;
+    BOOL pairs;
+} _UIFKerning;
+
+_UIFKerning _UIFKerningForAttributes(NSDictionary *attributes);
+
+// The room that a glyph takes after `previous`, for the advance (of the glyph after `previous`) that its font gives. A glyph
+// without an advance, such as a mark, gets no spacing.
+static inline CGFloat _UIFKernedAdvance(_UIFKerning kerning, CGFloat advance) {
+    return advance != 0 ? advance + kerning.spacing : 0;
+}
+
+static inline CGFloat _UIFGlyphAdvance(NSFont *font, _UIFKerning kerning, NSGlyph glyph, NSGlyph previous) {
+    BOOL ignore;
+    return _UIFKernedAdvance(kerning, [font positionOfGlyph: glyph
+                                            precededByGlyph: kerning.pairs ? previous : NSNullGlyph
+                                                  isNominal: &ignore].x);
+}
+
 @interface NSLayoutManager (UIFoundationLineHeight)
 - (CGFloat) _lineHeightForFont: (NSFont *) font;
+- (BOOL) _attachmentLinesHaveFontRoom;
 @end
 
 @interface NSLayoutManager (UIFoundationScreenFonts)
