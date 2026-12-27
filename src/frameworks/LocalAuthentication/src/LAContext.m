@@ -61,12 +61,12 @@ static NSInteger failureCodeForPolicy(LAPolicy policy)
 // QUIRK: an unknown policy raises instead of answering with an error. Not
 // documented. Evidence: a public-API program on macOS 26.7.3 saw
 // NSInvalidArgumentException from both methods below with -1, 0, 5, 6, 7, 100
-// and 1000, its reason an error that says "Unknown policy: '0'" and so on, and
-// not with 1 to 4. Test: localauthentication_context.m.
+// and 1000, and not with 1 to 4. The reason is our own wording. Test:
+// localauthentication_context.m.
 static void requireKnownPolicy(LAPolicy policy)
 {
 	if (policy < LAPolicyDeviceOwnerAuthenticationWithBiometrics || policy > kPolicyBiometricsOrCompanion) {
-		[NSException raise:NSInvalidArgumentException format:@"Unknown policy: '%ld'", (long)policy];
+		[NSException raise:NSInvalidArgumentException format:@"LAContext has no policy %ld", (long)policy];
 	}
 }
 

@@ -758,6 +758,8 @@ struct job_s {
 		jettisoned:1,
 		// The job supports idle-exit.
 		idle_exit:1,
+		// An anonymous job with registered services holds a launchd reference.
+		services_ref:1,
 		// The job was implicitly reaped by the kernel.
 		implicit_reap:1,
 		system_app :1,
@@ -6598,6 +6600,13 @@ machservice_new(job_t j, const char *name, mach_port_t *serviceport, bool pid_lo
 
 	SLIST_INSERT_HEAD(&j->machservices, ms, sle);
 
+	// A service a process registered itself lasts as long as the process, so a per-user launchd holding one must not
+	// exit for being idle: the registration would be gone with it.
+	if (j->anonymous && !j->services_ref) {
+		j->services_ref = true;
+		runtime_add_ref();
+	}
+
 	jobmgr_t where2put = j->mgr;
 	// XPC domains are separate from Mach bootstraps.
 	if (!(j->mgr->properties & BOOTSTRAP_PROPERTY_XPC_DOMAIN)) {
@@ -7598,6 +7607,11 @@ machservice_delete(job_t j, struct machservice *ms, bool port_died)
 		SLIST_REMOVE(&special_ports, ms, machservice, special_port_sle);
 	}
 	SLIST_REMOVE(&j->machservices, ms, machservice, sle);
+
+	if (j->services_ref && SLIST_EMPTY(&j->machservices)) {
+		j->services_ref = false;
+		runtime_del_ref();
+	}
 
 	if (!(j->dedicated_instance || j->domain_owner || j->user_xpc_service || ms->event_channel)) {
 		LIST_REMOVE(ms, name_hash_sle);
