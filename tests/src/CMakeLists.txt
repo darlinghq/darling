@@ -132,6 +132,7 @@ foreach (entry IN ITEMS
 		"coretext_system_font_release|cocotron/tests/coretext-system-font-release.m|CoreText,CoreGraphics|"
 		"coretext_system_font_tracking|cocotron/tests/coretext-system-font-tracking.m|AppKit|DISPLAY"
 		"appkit_control_click_context_menu|cocotron/tests/appkit-control-click-context-menu.m|AppKit|DISPLAY,ARC"
+		"appkit_user_font|cocotron/tests/appkit-user-font.m|AppKit|DISPLAY"
 		"appkit_focus_stack|cocotron/tests/appkit-focus-stack.m|AppKit|"
 		"appkit_layout_conflict_keeps_size_floor|cocotron/tests/appkit-layout-conflict-keeps-size-floor.m|AppKit|DISPLAY"
 		"appkit_layout_remove_duplicate_constraint|cocotron/tests/appkit-layout-remove-duplicate-constraint.m|AppKit|DISPLAY"
