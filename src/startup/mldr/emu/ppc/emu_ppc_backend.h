@@ -47,7 +47,11 @@ extern "C" {
 //
 // Version 5 adds darling_ppc_copy, so that mldr can read and write the guest's memory for a system call without a
 // system call of its own.
-#define EMU_PPC_BACKEND_ABI_VERSION 5U
+//
+// Version 6 adds AltiVec: the vector registers and the VSCR of a thread, and the processor model that mldr selected.
+#define EMU_PPC_BACKEND_ABI_VERSION 6U
+#define EMU_PPC_CPU_MODEL_G3 3U
+#define EMU_PPC_CPU_MODEL_G4 4U
 
 // The registers of a guest thread, as the backend hands them to mldr and takes them back.
 struct emu_ppc_cpu {
@@ -64,6 +68,14 @@ struct emu_ppc_cpu {
 	uint32_t tsd_base;
 	// the floating-point registers, as the IEEE double bits
 	uint64_t fpr[32];
+	// EMU_PPC_CPU_MODEL_G3 or EMU_PPC_CPU_MODEL_G4: set by mldr when it runs guest code
+	uint32_t ppc_model;
+	// Whether vr and vscr hold the thread's vector registers: 0 until the thread has used AltiVec, so that a program
+	// without vector code does not pay for them at each system call. mldr sets it for registers it gives the thread.
+	uint32_t vector_valid;
+	uint32_t vscr;
+	// the vector registers, each as stvx stores it
+	uint8_t vr[32][16];
 };
 
 // What stopped the guest besides a system call.

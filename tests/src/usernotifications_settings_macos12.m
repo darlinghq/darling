@@ -49,8 +49,15 @@ int main(void)
 {
 	@autoreleasepool {
 		UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
+		// The private getter returns the same settings directly.
+		UNNotificationSettings *direct = [center respondsToSelector: @selector(notificationSettings)] ?
+			[center valueForKey: @"notificationSettings"] : nil;
+		CHECK(direct != nil, "-notificationSettings");
+		checkSettings(direct, "direct settings");
 		[center getNotificationSettingsWithCompletionHandler: ^(UNNotificationSettings *settings) {
 			CHECK(settings != nil, "settings completion handler runs");
+			CHECK(direct.authorizationStatus == settings.authorizationStatus && direct.alertStyle == settings.alertStyle,
+				"-notificationSettings has the same values");
 			checkSettings(settings, "center settings");
 			// Distinct values other than init's Disabled and a missing key's 0 (3 and 4
 			// are outside the enum on purpose), so a dropped copy line or a wrong

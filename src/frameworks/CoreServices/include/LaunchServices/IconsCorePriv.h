@@ -36,6 +36,10 @@ extern "C" {
 // A NULL IconRef stands for the icon of an unknown kind.
 extern OSStatus _LSIconRefCopyContent(IconRef icon, CFDataRef *family, OSType *standardType, IconRef *background, IconRef *foreground);
 
+// The icon that a file of the classic Mac OS brings in its resource fork (its own icon, or the one its bundle resources
+// name for its type) as icns data, or NULL if it has none. The caller releases it.
+extern CFDataRef _LSCopyClassicIconData(const char *path);
+
 #ifdef __cplusplus
 }
 #endif

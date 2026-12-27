@@ -477,7 +477,9 @@ OSStatus AudioHardwareImplPW::setPropertyData(const AudioObjectPropertyAddress* 
 		{
 			if (!inData || dataSize != sizeof(UInt32))
 				return kAudioHardwareBadPropertySizeError;
-			setting->store(*static_cast<const UInt32*>(inData), std::memory_order_relaxed);
+			const UInt32 value = *static_cast<const UInt32*>(inData);
+			if (setting->exchange(value, std::memory_order_relaxed) != value)
+				notifyPropertyChanged(address->mSelector);
 			return kAudioHardwareNoError;
 		}
 		// The server has one default sink, which also is the system output.

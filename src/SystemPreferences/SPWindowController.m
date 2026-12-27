@@ -27,8 +27,27 @@
 - (void)handleSystemPreferencesAnchor:(NSString *)anchor;
 @end
 
+// A pane whose main view can be taller than the screen may scroll its own content: it is told the
+// greatest height its main view can have here, before it is shown and whenever that changes, and
+// makes the view no taller if it can. A pane without the method, or one that stays taller, is put
+// in a scroll view of the host's.
+@protocol SPFittingPane <NSObject>
+- (void)setSystemPreferencesMaximumViewHeight:(CGFloat)height;
+@end
+
 static const CGFloat kBarHeight = 44;
 static const CGFloat kMinimumWidth = 460;
+// Kept free on the screen above the window and below it, for the title bar and the border that
+// the window system draws: the X11 and Wayland backends do not count them as part of the window's
+// frame.
+static const CGFloat kTitleBarAllowance = 32;
+static const CGFloat kBorderAllowance = 8;
+
+@interface SPFlippedView : NSView
+@end
+@implementation SPFlippedView
+- (BOOL)isFlipped { return YES; }
+@end
 
 @implementation SPWindowController {
     NSWindow *_window;
@@ -42,6 +61,8 @@ static const CGFloat kMinimumWidth = 460;
     SPPane *_currentPane;
     NSPreferencePane *_currentController;
     id _frameObserver;     // watches the main view of the shown pane for size changes
+    NSScrollView *_paneScroll;   // holds the main view while it is taller than the room on the screen
+    BOOL _fitting;         // the main view is being laid out
     NSMutableDictionary<NSString *, NSPreferencePane *> *_controllers;   // loaded panes by identifier
 
     // navigation history: pane identifiers, NSNull for the grid
@@ -296,6 +317,8 @@ static const CGFloat kMinimumWidth = 460;
     if (controller != nil) {
         [controller willUnselect];
         [[controller mainView] removeFromSuperview];
+        [_paneScroll removeFromSuperview];
+        _paneScroll = nil;
         [controller didUnselect];
     }
     _currentController = nil;
@@ -312,6 +335,14 @@ static const CGFloat kMinimumWidth = 460;
     NSRect frame = [_window frameRectForContentRect:NSMakeRect(0, 0, size.width, size.height + kBarHeight)];
     frame.origin.x = old.origin.x;
     frame.origin.y = NSMaxY(old) - frame.size.height;
+    // a window that grows is moved so that it is wholly on the screen
+    NSScreen *screen = [self screen];
+    if (screen != nil && (frame.size.width > old.size.width || frame.size.height > old.size.height)) {
+        NSRect visible = [screen visibleFrame];
+        CGFloat top = MIN(NSMaxY(old), NSMaxY(visible) - kTitleBarAllowance);
+        frame.origin.y = MAX(top - frame.size.height, NSMinY(visible) + kBorderAllowance);
+        frame.origin.x = MAX(MIN(old.origin.x, NSMaxX(visible) - frame.size.width), NSMinX(visible));
+    }
     [_window setFrame:frame display:YES animate:NO];
     [_container setFrame:NSMakeRect(0, 0, size.width, size.height)];
     [_bar setFrame:NSMakeRect(0, size.height, size.width, kBarHeight)];
@@ -338,12 +369,78 @@ static const CGFloat kMinimumWidth = 460;
 
 - (void)mainViewFrameChanged:(NSView *)view
 {
-    if (_currentController == nil || [_currentController mainView] != view)
+    if (_fitting || _currentController == nil || [_currentController mainView] != view)
         return;
+    [self showMainView:view ofPane:_currentController];
+}
+
+- (NSScreen *)screen
+{
+    return [_window screen] ?: [NSScreen mainScreen];
+}
+
+// The greatest height of a pane's main view with which the window still fits on its screen.
+- (CGFloat)maximumViewHeight
+{
+    NSScreen *screen = [self screen];
+    if (screen == nil)
+        return CGFLOAT_MAX;
+    // what the window adds around its content, such as a menu strip inside it
+    CGFloat decoration = [_window frameRectForContentRect:NSMakeRect(0, 0, 100, 100)].size.height - 100;
+    return [screen visibleFrame].size.height - kTitleBarAllowance - kBorderAllowance - decoration - kBarHeight;
+}
+
+// Puts the pane's main view into the window and sizes the window to it, with a scroll view around
+// the view if it is taller than the screen has room for.
+- (void)showMainView:(NSView *)view ofPane:(NSPreferencePane *)controller
+{
+    _fitting = YES;
+    CGFloat limit = [self maximumViewHeight];
+    if ([controller respondsToSelector:@selector(setSystemPreferencesMaximumViewHeight:)])
+        [(id<SPFittingPane>)controller setSystemPreferencesMaximumViewHeight:limit];
+
     NSSize size = [view frame].size;
-    CGFloat width = MAX(size.width, kMinimumWidth);
-    [self resizeContentTo:NSMakeSize(width, size.height)];
-    [view setFrameOrigin:NSMakePoint(floor((width - size.width) / 2), 0)];
+    if (size.height <= limit) {
+        CGFloat width = MAX(size.width, kMinimumWidth);
+        [self resizeContentTo:NSMakeSize(width, size.height)];
+        [view setFrameOrigin:NSMakePoint(floor((width - size.width) / 2), 0)];
+        if ([view superview] != _container) {
+            [view setAutoresizingMask:NSViewMinXMargin | NSViewMaxXMargin];
+            [_container addSubview:view];
+            [_paneScroll removeFromSuperview];
+            _paneScroll = nil;
+        }
+    } else {
+        CGFloat width = MAX(size.width + [NSScroller scrollerWidth], kMinimumWidth);
+        [self resizeContentTo:NSMakeSize(width, limit)];
+        if (_paneScroll == nil) {
+            _paneScroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, width, limit)];
+            [_paneScroll setHasVerticalScroller:YES];
+            [_paneScroll setAutohidesScrollers:YES];
+            [_paneScroll setBorderType:NSNoBorder];
+            [_paneScroll setDrawsBackground:NO];
+            [_paneScroll setDocumentView:[[SPFlippedView alloc] initWithFrame:NSMakeRect(0, 0, width, size.height)]];
+            [view removeFromSuperview];
+            [view setAutoresizingMask:NSViewNotSizable];    // it keeps its size in there
+            [[_paneScroll documentView] addSubview:view];
+            [_container addSubview:_paneScroll];
+        }
+        [_paneScroll setFrame:NSMakeRect(0, 0, width, limit)];
+        CGFloat documentWidth = width - [NSScroller scrollerWidth];
+        [[_paneScroll documentView] setFrameSize:NSMakeSize(documentWidth, size.height)];
+        [view setFrameOrigin:NSMakePoint(floor((documentWidth - size.width) / 2), 0)];
+        [_paneScroll tile];
+    }
+    _fitting = NO;
+}
+
+// The window can get its menu strip only when it becomes the main window.
+- (void)windowDidBecomeMain:(NSNotification *)notification
+{
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (self->_currentController != nil)
+            [self showMainView:[self->_currentController mainView] ofPane:self->_currentController];
+    });
 }
 
 - (void)enterGrid
@@ -394,12 +491,7 @@ static const CGFloat kMinimumWidth = 460;
     [controller willSelect];
 
     [_grid removeFromSuperview];
-    NSSize size = [view frame].size;
-    CGFloat width = MAX(size.width, kMinimumWidth);
-    [self resizeContentTo:NSMakeSize(width, size.height)];
-    [view setFrameOrigin:NSMakePoint(floor((width - size.width) / 2), 0)];
-    [view setAutoresizingMask:NSViewMinXMargin | NSViewMaxXMargin];
-    [_container addSubview:view];
+    [self showMainView:view ofPane:controller];
     [self followMainView:view];
 
     _currentPane = pane;

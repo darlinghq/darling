@@ -140,6 +140,9 @@ struct classic_qd_host {
 	/* optional: the pixel map of the current graphics device when that is not the main screen (a device the program made), else NULL: a new
 	   color port's pixel map is a copy of the current device's (Inside Macintosh: Imaging With QuickDraw, "InitCPort") */
 	const uint8_t *(*device_pixmap)(void *ctx);
+	/* optional: the record's fgColor and bkColor as QuickDraw keeps them: pixel values in a color port, color numbers in a basic one */
+	int32_t (*get_fg_color_index)(void *ctx, void *port);
+	int32_t (*get_bk_color_index)(void *ctx, void *port);
 };
 
 struct classic_qd_state {
@@ -148,7 +151,8 @@ struct classic_qd_state {
 	int16_t pn_mode, pn_vis, tx_font, tx_mode, tx_size, pn_loc_h_frac, ch_extra;
 	uint8_t tx_face;
 	struct classic_qd_rgb fg_rgb, bk_rgb;
-	int32_t fg_index, bk_index;
+	int32_t fg_index, bk_index;    /* what the 68k's record was last seen or made to hold */
+	int32_t fg_qd, bk_qd;          /* what QuickDraw's record last held */
 	uint32_t graf_procs;
 };
 

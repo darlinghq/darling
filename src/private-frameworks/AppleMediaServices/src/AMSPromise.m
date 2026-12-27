@@ -6,21 +6,21 @@
 
 typedef void (^FinishBlock)(id result, NSError *error);
 
-// The codes and texts are those of macOS 26.7.3.
+// The codes are those of macOS 26.7.3.
 static NSError *timedOutError(void)
 {
 	return [NSError errorWithDomain:AMSErrorDomain code:1 userInfo:@{
-		@"AMSDescription": @"Promise timed out",
-		NSDebugDescriptionErrorKey: @"Promise timed out",
+		@"AMSDescription": @"No result came in time",
+		NSDebugDescriptionErrorKey: @"No result came in time",
 	}];
 }
 
 static NSError *nothingToFinishWithError(void)
 {
 	return [NSError errorWithDomain:AMSErrorDomain code:2 userInfo:@{
-		@"AMSDescription": @"Invalid Parameter",
-		@"AMSFailureReason": @"Some attempted to finish a promise without a result/error.",
-		NSDebugDescriptionErrorKey: @"Invalid Parameter Some attempted to finish a promise without a result/error.",
+		@"AMSDescription": @"Empty promise",
+		@"AMSFailureReason": @"Neither a result nor an error was given",
+		NSDebugDescriptionErrorKey: @"Empty promise: neither a result nor an error was given",
 	}];
 }
 

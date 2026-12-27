@@ -26,6 +26,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSTextView.h>
 #import <AppKit/NSTypesetter.h>
 #import <AppKit/NSWindow.h>
+#include <mach-o/dyld_priv.h>
 
 #import <AppKit/NSAttributedString.h>
 #import <AppKit/NSColor.h>
@@ -45,6 +46,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import "NSBidiHelper.h"
 #import "NSTextAttachment-Private.h"
 #import "NSLayoutManager-Private.h"
+#include <mach-o/dyld_priv.h>
 #import "NSTypesetter_concrete.h"
 
 // AppKit's UIFont wraps an NSFont without being one. UIFoundation cannot link AppKit, so it asks by selector.
@@ -246,6 +248,15 @@ static BOOL typesetterOverridesGeometryOrSpacing(NSTypesetter *typesetter) {
     return NO;
 }
 
+// QUIRK: screen fonts, with their whole-pixel advances, are the default only of programs linked against an SDK older
+// than 10.8; a program linked against 10.8 or later gets exact advances, in its layout managers and so in
+// -[NSString sizeWithAttributes:], boundingRect and cell sizes. Apple documents usesScreenFonts but not this.
+// Evidence: black-box observation on macOS 10.14.4 and 27.3 of one program linked against SDK versions 10.7, 10.8,
+// 10.14 and 27.0 (tier 2). Test: cocotron/tests/appkit-screen-font-metrics.m, built for both sides.
+static BOOL usesScreenFontsByDefault(void) {
+    return dyld_get_program_sdk_version() < 0x000a0800;
+}
+
 - initWithCoder: (NSCoder *) coder {
     if ([coder allowsKeyedCoding]) {
         NSKeyedUnarchiver *keyed = (NSKeyedUnarchiver *) coder;
@@ -276,6 +287,7 @@ static BOOL typesetterOverridesGeometryOrSpacing(NSTypesetter *typesetter) {
         _glyphFragments = NSCreateRangeToOwnedPointerEntries(2);
         _invalidFragments = NSCreateRangeToOwnedPointerEntries(2);
         _layoutInvalid = YES;
+        _doesNotUseScreenFonts = !usesScreenFontsByDefault();
         _defaultAttachmentScaling = NSImageScaleNone;
         _rectCacheCapacity = 16;
         _rectCacheCount = 0;
@@ -289,6 +301,7 @@ static BOOL typesetterOverridesGeometryOrSpacing(NSTypesetter *typesetter) {
 }
 
 - init {
+    _doesNotUseScreenFonts = !usesScreenFontsByDefault();
     _defaultAttachmentScaling = NSImageScaleNone;
     _typesetter = [NSTypesetter new];
     _glyphGenerator = [[NSGlyphGenerator sharedGlyphGenerator] retain];
@@ -792,17 +805,24 @@ enum {
         unichar buffer[characterRange.length];
         [[_textStorage string] getCharacters: buffer range: characterRange];
 
-        // Process them : that will reorder "order", and do mirroring if needed
-        NSBidiHelperProcessLine(baseLevel, order, buffer, bidiLevels, true,
-                                characterRange.length);
+        NSUInteger visual[characterRange.length];
+        for (NSUInteger i = 0; i < characterRange.length; i++) {
+            visual[i] = i;
+        }
+        NSBidiHelperReorder(visual, buffer, bidiLevels, characterRange.length);
+        NSBidiHelperMirror(buffer, bidiLevels, characterRange.length);
 
         NSFont *font = [self _fontForGlyphRange: glyphRange];
-        result = [font getGlyphs: glyphs
+        NSGlyph logical[characterRange.length];
+        result = [font getGlyphs: logical
                    forCharacters: buffer
                           length: characterRange.length];
-        // Reorder the glyph
-        NSBidiHelperProcessLine(baseLevel, glyphs, NULL, bidiLevels, false,
-                                characterRange.length);
+        for (NSUInteger i = 0; i < characterRange.length; i++) {
+            glyphs[i] = logical[visual[i]];
+            if (order) {
+                order[i] = visual[i];
+            }
+        }
     } else {
         result = [self getGlyphs: glyphs range: glyphRange];
     }
@@ -928,6 +948,14 @@ enum {
 
 static CGFloat _glyphRunWidth(NSFont *font, const NSGlyph *glyphs, NSInteger length);
 
+// Where the fragment that has the glyph starts: its leftmost glyph, whatever its direction.
+- (NSPoint) _fragmentLocationForGlyphAtIndex: (NSUInteger) glyphIndex {
+    [self validateGlyphsAndLayoutForGlyphRange: NSMakeRange(glyphIndex, 1)];
+    NSRange effectiveRange;
+    NSGlyphFragment *fragment = fragmentAtGlyphIndex(self, glyphIndex, &effectiveRange);
+    return fragment != NULL ? fragment->location : NSZeroPoint;
+}
+
 - (NSPoint) locationForGlyphAtIndex: (NSUInteger) glyphIndex {
 
 #if DEBUG_LM_LAYOUT
@@ -953,6 +981,19 @@ static CGFloat _glyphRunWidth(NSFont *font, const NSGlyph *glyphs, NSInteger len
 #endif
 
     NSPoint location = fragment->location;
+
+    // In a right-to-left run the glyphs on the left are those displayed there.
+    if (!fragment->leftToRight) {
+        NSGlyph glyphs[effectiveRange.length];
+        NSUInteger order[effectiveRange.length];
+        NSUInteger left = 0;
+        [self getOrderedGlyphs: glyphs range: effectiveRange baseLevel: 0 order: order];
+        while (left < effectiveRange.length && order[left] != glyphIndex - effectiveRange.location)
+            left++;
+        if (left > 0 && left < effectiveRange.length)
+            location.x += _glyphRunWidth([self _fontForGlyphRange: effectiveRange], glyphs, left);
+        return location;
+    }
 
     // The location of a glyph is the start of its nominally spaced run plus the advances of the glyphs before it.
     if (fragment->leftToRight && glyphIndex > effectiveRange.location) {
@@ -1777,6 +1818,9 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
     BOOL leftOfLine = YES;
     CGFloat lineMinX = CGFLOAT_MAX;
     NSUInteger lineStart = NSNotFound;
+    // Likewise the point is right of its line if it is right of every fragment's glyphs.
+    CGFloat lineMaxX = -CGFLOAT_MAX;
+    NSUInteger lineEnd = NSNotFound;
 
     if (fraction != NULL)
         *fraction = 0;
@@ -1790,6 +1834,9 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
             // the end of the line.
             if (leftOfLine && lineStart != NSNotFound) {
                 return lineStart;
+            }
+            if (lineEnd != NSNotFound && point.x >= lineMaxX) {
+                endOfFragment = lineEnd;
             }
             if (endOfFragment > 0) {
                 // if we're at the end of a line we want to back up before the
@@ -1887,13 +1934,10 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
                 }
             } else {
                 leftOfLine = NO;
-                if (point.x > NSMaxX(fragment->rect)) {
-                    if (fragment->leftToRight) {
-                        result = NSMaxRange(range);
-                    } else {
-                        result = range.location;
-                    }
-                }
+            }
+            if (NSMaxX(fragment->usedRect) > lineMaxX) {
+                lineMaxX = NSMaxX(fragment->usedRect);
+                lineEnd = fragment->leftToRight ? NSMaxRange(range) : range.location;
             }
             endOfFragment = NSMaxRange(range);
         }
@@ -1905,6 +1949,9 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
 
     if (leftOfLine && lineStart != NSNotFound) {
         return lineStart;
+    }
+    if (lineEnd != NSNotFound && point.x >= lineMaxX) {
+        return lineEnd;
     }
     return result;
 }
@@ -2275,8 +2322,12 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
                 } else {
                     // Start from the right
                     fill.origin.x = glyphsRight;
+                    NSGlyph logical[range.length];
                     for (i = 0; i < length; i++) {
-                        NSGlyph glyph = glyphs[order[i]];
+                        logical[order[i]] = glyphs[i];
+                    }
+                    for (i = 0; i < length; i++) {
+                        NSGlyph glyph = logical[i];
 
                         if (glyph == NSControlGlyph)
                             glyph = NSNullGlyph;
@@ -2285,11 +2336,11 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
                                           precededByGlyph: previousGlyph
                                                 isNominal: &ignore]
                                           .x;
-                        if (range.location + i <= intersect.location) {
+                        if (range.location + i < intersect.location) {
                             // Not yet part of intersect - advance the fill rect
                             // origin to the left
                             fill.origin.x -= advance;
-                        } else if (range.location + i <=
+                        } else if (range.location + i <
                                    NSMaxRange(intersect)) {
                             // Part of intersect - grow the width to the left
                             fill.size.width += advance;

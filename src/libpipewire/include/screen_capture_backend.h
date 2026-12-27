@@ -40,8 +40,8 @@ struct darling_screen_capture_frame
 
 struct darling_screen_capture_callbacks
 {
-	/* Called on the capture pump thread with the stream lock held. The frame's
-	 * memory is only valid for the duration of the callback. */
+	/* Called on a thread of the stream's own. The frame is a copy, only valid for the
+	 * duration of the callback. */
 	void (*frame)(const struct darling_screen_capture_frame* frame, void* user_data);
 	void (*error)(int error, void* user_data);
 };

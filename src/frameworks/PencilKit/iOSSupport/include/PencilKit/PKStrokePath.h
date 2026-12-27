@@ -1,0 +1,1 @@
+../../../include/PencilKit/PKStrokePath.h
