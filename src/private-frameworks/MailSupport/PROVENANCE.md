@@ -20,3 +20,13 @@ Zero ivars, properties, protocols, or methods beyond forwarding are fabricated.
 The guest probe saw `MSAttachmentInfo` conform to `NSCoding` and `NSSecureCoding`; in this stub it does not.
 Internal layout, properties, protocols, methods of all 22 classes, and the meaning of the other symbol remain unknown. The functions return `NULL`, so a caller that expects a floating-point result gets an undefined value.
 The stub has the names that the Mail app imports, the superclasses of its classes, and `MSAttachmentInfo`, from which the class `MUIAttachmentInfo` of MailUI derives, not the rest of the `.tbd`. `MSSearchFeedbackProxy` and the five `MSSearchFeedbackSectionTitle` constants are not in the `.tbd`; their names come from the imports of the app, and the guest had them.
+
+## Swift: `MailFeatureFlag`
+
+`swift/MailFeatureFlag.swift` is built when Darling is built with Swift. It adds 13 Swift names to the 167 names above, and links `libswiftCore`.
+
+| Fact | Rung | Source |
+|---|---|---|
+| Names: the enumeration, its cases `quickReply` and `dropToChangeCategories`, and `isEnabled` | Rung 5 | The imports of the Mail app. All but `dropToChangeCategories` are also in the SDK's `MailSupport.tbd` |
+| `isEnabled` is false for both | Own choice | Darling has neither feature. The values on macOS were not looked at |
+| Left out: the other cases, `domain`, `feature`, `isGenerativeFeatureEnabled` and the conformance to `FeatureFlagsKey` | Rung 5 | The SDK's `MailSupport.tbd`; Mail does not import them |

@@ -230,6 +230,25 @@ static int ends_with(const char *s, const char *suf) {
 	return s && suf && n >= m && strcmp(s + (n - m), suf) == 0;
 }
 static int dup2_eintr(int a, int b) { int rc; do { rc = dup2(a, b); } while (rc < 0 && errno == EINTR); return rc; }
+/* The Swift names, sorted by strcmp; present when the framework is built with Swift. */
+static const char *const kSwiftNames[] = {
+	"_$s11MailSupport0A11FeatureFlagO10quickReplyyA2CmFWC",
+	"_$s11MailSupport0A11FeatureFlagO22dropToChangeCategoriesyA2CmFWC",
+	"_$s11MailSupport0A11FeatureFlagO2eeoiySbAC_ACtFZ",
+	"_$s11MailSupport0A11FeatureFlagO4hash4intoys6HasherVz_tF",
+	"_$s11MailSupport0A11FeatureFlagO9hashValueSivg",
+	"_$s11MailSupport0A11FeatureFlagO9hashValueSivpMV",
+	"_$s11MailSupport0A11FeatureFlagO9isEnabledSbvg",
+	"_$s11MailSupport0A11FeatureFlagO9isEnabledSbvpMV",
+	"_$s11MailSupport0A11FeatureFlagOMa",
+	"_$s11MailSupport0A11FeatureFlagOMn",
+	"_$s11MailSupport0A11FeatureFlagON",
+	"_$s11MailSupport0A11FeatureFlagOSHAAMc",
+	"_$s11MailSupport0A11FeatureFlagOSQAAMc",
+};
+enum { kSwiftCount = (int)(sizeof(kSwiftNames) / sizeof(kSwiftNames[0])) };
+static uint32_t swift_n; // 1 when the framework links libswiftCore
+
 static int cmp_strp(const void *a, const void *b) { return strcmp(*(const char *const *)a, *(const char *const *)b); }
 
 static int dylib_name(const struct load_command *lc, const char **out)
@@ -314,6 +333,7 @@ static int check_macho(const uint8_t *base, size_t sz)
 			const char *nm = NULL;
 			if (dylib_name(lc, &nm) != 0) { fprintf(stderr, "FAIL macho: bad dylib name\n"); ++f; }
 			else if (lc->cmd != LC_LOAD_DYLIB) { fprintf(stderr, "FAIL macho: non-LOAD dep %s\n", nm); ++extra_n; }
+			else if (strcmp(nm, "/usr/lib/swift/libswiftCore.dylib") == 0) ++swift_n;
 			else {
 				++load_n;
 				if (ends_with(nm, "/libSystem.B.dylib") || strcmp(nm, "libSystem.B.dylib") == 0) ++has_sys;
@@ -333,7 +353,7 @@ static int check_macho(const uint8_t *base, size_t sz)
 		off += lc->cmdsize;
 	}
 	if (off != mh->sizeofcmds || id_n != 1 || extra_n != 0 || load_n != 3 || has_sys != 1 || has_objc != 1 ||
-	    has_fnd != 1 || sym_n != 1 || dysym_n != 1 || nextdef != kExpectedCount || csig_n != 1 || csig_ok != 1) {
+	    has_fnd != 1 || swift_n > 1 || sym_n != 1 || dysym_n != 1 || nextdef != (uint32_t)(kExpectedCount + (swift_n ? kSwiftCount : 0)) || csig_n != 1 || csig_ok != 1) {
 		fprintf(stderr, "FAIL macho: id=%u load=%u(%u,%u,%u) extra=%u nextdef=%u csig=%u/%u\n",
 		        id_n, load_n, has_sys, has_objc, has_fnd, extra_n, nextdef, csig_ok, csig_n);
 		return f + 1;
@@ -342,16 +362,25 @@ static int check_macho(const uint8_t *base, size_t sz)
 	    st.stroff > sz || st.strsize > sz - st.stroff) { fprintf(stderr, "FAIL symtab bounds\n"); return f + 1; }
 	const struct nlist_64 *syms = (const struct nlist_64 *)(base + st.symoff);
 	const char *strtab = (const char *)(base + st.stroff);
-	const char *found[kExpectedCount + 1]; int count = 0;
+	const char *found[kExpectedCount + 1], *swift[kSwiftCount + 1]; int count = 0, swiftCount = 0;
 	for (uint32_t i = 0; i < st.nsyms; ++i) {
 		if ((syms[i].n_type & (N_STAB | N_PEXT | N_TYPE | N_EXT)) != (N_SECT | N_EXT)) continue;
 		uint32_t sx = syms[i].n_un.n_strx;
 		if (sx >= st.strsize || !memchr(strtab + sx, '\0', st.strsize - sx)) { fprintf(stderr, "FAIL strx\n"); return f + 1; }
 		const char *nm = strtab + sx;
 		if (strstr(nm, "_OBJC_IVAR_")) { fprintf(stderr, "FAIL ivar leak %s\n", nm); ++f; }
+		if (swift_n && strncmp(nm, "_$s", 3) == 0) {
+			if (swiftCount < kSwiftCount + 1) swift[swiftCount] = nm;
+			++swiftCount;
+			continue;
+		}
 		if (count < kExpectedCount + 1) found[count] = nm;
 		++count;
 	}
+	if (swiftCount != (swift_n ? kSwiftCount : 0)) { fprintf(stderr, "FAIL Swift export count=%d\n", swiftCount); return f + 1; }
+	qsort(swift, (size_t)swiftCount, sizeof(swift[0]), cmp_strp);
+	for (int i = 0; i < swiftCount; ++i)
+		if (strcmp(swift[i], kSwiftNames[i]) != 0) { fprintf(stderr, "FAIL Swift exp[%d]=%s\n", i, swift[i]); ++f; }
 	if (count != kExpectedCount) { fprintf(stderr, "FAIL export count=%d\n", count); return f + 1; }
 	qsort(found, (size_t)count, sizeof(found[0]), cmp_strp);
 	for (int i = 0; i < kExpectedCount; ++i)
@@ -515,6 +544,10 @@ int main(void)
 		void *h = dlopen(path, RTLD_LAZY | RTLD_NOLOAD);
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
+		for (int i = 0; swift_n && i < kSwiftCount; ++i) { // without the name: property descriptors can share an address
+			Dl_info di; const void *p = dlsym(h, kSwiftNames[i] + 1);
+			if (!p || dladdr(p, &di) == 0 || di.dli_fbase != hdr) { fprintf(stderr, "FAIL owner %s\n", kSwiftNames[i]); ++f; }
+		}
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
 		for (int i = 0; i < kFunctionCount; ++i) {
 			void *(*fn)(void) = (void *(*)(void))dlsym(h, kFunctions[i]);

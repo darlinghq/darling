@@ -993,6 +993,24 @@ if (TARGET MailSupport AND DARLING_ARCHS_64BIT)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
 	endforeach()
 endif()
+if (TARGET MailSupport AND TARGET swiftFoundation AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(mailsupport_swift_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/mailsupport_swift.swift"
+		MODULES Foundation
+		SUBDIR_MODULES MailSupport/MailSupport
+		FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
+	add_darling_executable(mailsupport_swift_x86_64 ARCHS x86_64 SOURCES ${mailsupport_swift_test_OBJECT})
+	set_target_properties(mailsupport_swift_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET mailsupport_swift_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+	add_dependencies(mailsupport_swift_x86_64 MailSupport swiftFoundation)
+	target_link_libraries(mailsupport_swift_x86_64 MailSupport Foundation CoreFoundation objc
+		"${swift_dir}/libswiftCore.dylib" swiftFoundation)
+	add_test(NAME mailsupport_swift_x86_64 COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:mailsupport_swift_x86_64>)
+	set_tests_properties(mailsupport_swift_x86_64 PROPERTIES TIMEOUT 60)
+endif()
 
 # HeroDataClient
 if (TARGET HeroDataClient AND DARLING_ARCHS_64BIT)
