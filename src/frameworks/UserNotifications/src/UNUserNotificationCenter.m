@@ -259,7 +259,7 @@ static xpc_connection_t get_usernoted_connection(void)
 {
     if (bundleIdentifier == nil) {
         [self release];
-        [NSException raise: NSInternalInconsistencyException format: @"Invalid parameter not satisfying: bundleIdentifier != nil"];
+        [NSException raise: NSInternalInconsistencyException format: @"A notification center belongs to an application, so it needs a bundle identifier"];
     }
     self = [super init];
     if (self) {

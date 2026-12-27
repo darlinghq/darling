@@ -687,6 +687,13 @@ if (DARLING_EMU_PPC)
 		set_tests_properties(mldr_ppc_commpage_${cpu} PROPERTIES ENVIRONMENT "DARLING_PPC_CPU=${cpu}")
 	endforeach()
 
+	# the processor of a PowerPC process: DARLING_PPC_CPU, or the default of the host
+	add_executable(mldr_ppc_model_test ${CMAKE_SOURCE_DIR}/tests/mldr/ppc_model.c emu/ppc/emu_ppc_model.c)
+	target_include_directories(mldr_ppc_model_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_compile_options(mldr_ppc_model_test PRIVATE -pthread)
+	target_link_options(mldr_ppc_model_test PRIVATE -pthread)
+	add_test(NAME mldr_ppc_model COMMAND mldr_ppc_model_test)
+
 	# the 68k engine of the classic Mac OS layer, which runs inside a PowerPC process
 	add_subdirectory(emu/m68k)
 endif()
