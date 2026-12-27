@@ -354,6 +354,8 @@
 #import <MapKit/MKTransitLineIncidentsViewController.h>
 #import <MapKit/MKTransitDeparturesCell.h>
 #import <MapKit/MKMapCamera.h>
+#import <MapKit/MKMapCameraBoundary.h>
+#import <MapKit/MKMapCameraZoomRange.h>
 #import <MapKit/_MKLeadingAlignedButtonCell.h>
 #import <MapKit/_MKLeadingAlignedButton.h>
 #import <MapKit/_MKLabelMarkerItem.h>
