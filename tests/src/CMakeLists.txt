@@ -44,6 +44,8 @@ endif()
 darling_guest_test(launchservices_open_relative_path LIBRARIES AppKit CoreServices)
 # LaunchServices: the kind of a file without an extension follows its Finder type
 darling_guest_test(launchservices_kind_type_code ARC LIBRARIES Foundation CoreServices)
+# Icon Services and NSWorkspace: the icons in the resources of a file of the classic Mac OS
+darling_guest_test(classic_file_icon LIBRARIES AppKit ApplicationServices CoreServices)
 
 # HIToolbox: a window has at most one activate event waiting for the program
 darling_guest_test(classic_activate_events DISPLAY ARCHS i386 LIBRARIES Carbon)
