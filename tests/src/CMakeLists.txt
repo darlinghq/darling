@@ -2113,7 +2113,7 @@ endif()
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftTeaFoundation AND "x86_64" IN_LIST DARLING_ARCHS)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
 	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
-	foreach (topic collections)
+	foreach (topic async collections)
 		add_darling_swift_object(teafoundation_${topic}_test PROGRAM
 			SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/teafoundation_${topic}_swift.swift"
 			MODULES Foundation Combine TeaFoundation
