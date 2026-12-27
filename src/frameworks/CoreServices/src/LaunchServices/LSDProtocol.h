@@ -79,6 +79,9 @@
 
 // Apple event delivery, sent to the endpoint a process checked in with.
 // Request: "event" (data, a flattened Apple event). Reply: "err" and "reply" (data, the flattened reply event).
+// A message in which launchservicesd passes on an event (or reply) of another process also has "audit-token" (data): the
+// token from the Mach trailer of the message in which it got the event, or no bytes when that does not name the sender.
+// Receivers believe it from launchservicesd only.
 #define LSD_KEY_EVENT "event"
 #define LSD_KEY_REPLY "reply"
 

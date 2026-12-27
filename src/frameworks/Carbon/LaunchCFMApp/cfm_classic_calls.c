@@ -88,6 +88,88 @@ static void os_err(uint32_t *result, int32_t err)
 	*result = (uint32_t)err;
 }
 
+/* ---- the File Manager's C interface (Universal Interfaces, Files.h: "create", "fsopen" and the rest, declared CALL_NOT_IN_CARBON) ----
+   The same calls as the Pascal ones, with each file name a C string. A Pascal copy of the name is made in the scratch of the Toolbox
+   calls behind the FSSpec that the call makes there. */
+
+enum { C_NAME_AT = 70 /* sizeof(FSSpec) */, C_NAME_SIZE = 256, C_SCRATCH_SIZE = C_NAME_AT + 2 * C_NAME_SIZE, C_BAD_NAME = -37 /* bdNamErr */ };
+
+/* The guest address of a Pascal copy, in slot 0 or 1 of the scratch at at, of the C string at address. *err is paramErr for no string and bdNamErr for one
+   that is longer than a Pascal string. */
+static uint32_t pascal_name(const struct cfm_bridge_env *env, uint32_t at, uint32_t address, unsigned slot, int32_t *err)
+{
+	uint32_t length;
+	uint8_t *copy = at == 0 ? NULL : tbe_guest((void *)env, at + C_NAME_AT + slot * C_NAME_SIZE, C_NAME_SIZE);
+
+	*err = CLASSIC_TB_PARAMERR;
+	if (copy == NULL || address == 0)
+		return 0;
+	for (length = 0; length < C_NAME_SIZE; length++) {
+		const uint8_t *c = tbe_guest((void *)env, address + length, 1);
+
+		if (c == NULL)
+			return 0;
+		if (*c == 0) {
+			copy[0] = (uint8_t)length;
+			*err = CLASSIC_TB_NOERR;
+			return at + C_NAME_AT + slot * C_NAME_SIZE;
+		}
+		if (length + 1 < C_NAME_SIZE)
+			copy[length + 1] = *c;
+	}
+	*err = C_BAD_NAME;
+	return 0;
+}
+
+/* routine with the C strings among its parameters (the first, and for a rename the third) replaced by Pascal copies */
+static const char *c_string_call(const struct cfm_bridge_env *env, const uint32_t *args, uint32_t *result, cfm_bridge_fn routine,
+	int names)
+{
+	uint32_t a[CFM_BRIDGE_ARGS];
+	uint32_t at = tbe_scratch((void *)env, C_SCRATCH_SIZE);
+	int32_t err = 0;
+
+	memcpy(a, args, sizeof a);
+	a[0] = pascal_name(env, at, args[0], 0, &err);
+	if (err == CLASSIC_TB_NOERR && names == 2)
+		a[2] = pascal_name(env, at, args[2], 1, &err);
+	if (err != CLASSIC_TB_NOERR) {
+		os_err(result, err);
+		return NULL;
+	}
+	return routine(env, a, result);
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_create) { return c_string_call(env, args, result, cfm_tb_create, 1); }
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_fs_open) { return c_string_call(env, args, result, cfm_tb_fs_open, 1); }
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_fs_delete) { return c_string_call(env, args, result, cfm_tb_fs_delete, 1); }
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_fs_rename) { return c_string_call(env, args, result, cfm_tb_rename, 2); }
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_get_finfo) { return c_string_call(env, args, result, cfm_tb_get_finfo, 1); }
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_set_finfo) { return c_string_call(env, args, result, cfm_tb_set_finfo, 1); }
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_set_flock) { return c_string_call(env, args, result, cfm_tb_set_flock, 1); }
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_rst_flock) { return c_string_call(env, args, result, cfm_tb_rst_flock, 1); }
+
+/* ---- the Printing Manager of the classic Mac OS, which Carbon does not have (Inside Macintosh volume II, "The Printing Manager") ----
+   A PowerPC program gets the Printing Manager of a Mac on which no printer is chosen: PrOpen fails with resNotFound, the dialogs
+   are cancelled and no printing port is made. PrError answers the last error until PrSetError changes it. */
+
+enum { PR_NO_DRIVER = -192 };
+
+static int16_t pr_error;
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_pr_open) { (void)env; (void)args; (void)result; pr_error = PR_NO_DRIVER; return NULL; }
+CFM_TOOLBOX_ROUTINE(cfm_tb_pr_nothing) { (void)env; (void)args; (void)result; return NULL; }
+CFM_TOOLBOX_ROUTINE(cfm_tb_pr_error) { (void)env; (void)args; os_err(result, pr_error); return NULL; }
+CFM_TOOLBOX_ROUTINE(cfm_tb_pr_set_error) { (void)env; (void)result; pr_error = (int16_t)low16(args[0]); return NULL; }
+/* FALSE, or NIL */
+CFM_TOOLBOX_ROUTINE(cfm_tb_pr_none)
+{
+	(void)env; (void)args;
+	pr_error = PR_NO_DRIVER;
+	*result = 0;
+	return NULL;
+}
+
 /* ---- Memory Manager ---- */
 
 CFM_TOOLBOX_ROUTINE(cfm_tb_new_ptr_sys_clear)

@@ -62,6 +62,8 @@ static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEn
 	CMTime _heldPTS, _heldDuration;
 	double _frameRate;
 	CMTime _lastPTS, _lastStep;
+	CMFormatDescriptionRef _sourceFormatHint;
+	NSString *_mediaDataLocation;
 }
 @end
 @implementation _AVAssetWriterInputState
@@ -76,7 +78,22 @@ static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEn
 	return [[[self alloc] initWithMediaType:mediaType outputSettings:outputSettings] autorelease];
 }
 
++ (instancetype)assetWriterInputWithMediaType:(AVMediaType)mediaType outputSettings:(NSDictionary<NSString *, id> *)outputSettings
+	sourceFormatHint:(CMFormatDescriptionRef)sourceFormatHint
+{
+	return [[[self alloc] initWithMediaType:mediaType outputSettings:outputSettings sourceFormatHint:sourceFormatHint] autorelease];
+}
+
 - (instancetype)initWithMediaType:(AVMediaType)mediaType outputSettings:(NSDictionary<NSString *, id> *)outputSettings
+{
+	return [self initWithMediaType:mediaType outputSettings:outputSettings sourceFormatHint:NULL];
+}
+
+// QUIRK: a hint of another media type raises NSInvalidArgumentException. The documentation of the method does not
+// say so. Evidence: black-box observation on macOS 26.7.3 (tier 2).
+// Test: avfoundation_asset_writer_input_hint (quirk_hint_of_another_media_type_raises)
+- (instancetype)initWithMediaType:(AVMediaType)mediaType outputSettings:(NSDictionary<NSString *, id> *)outputSettings
+	sourceFormatHint:(CMFormatDescriptionRef)sourceFormatHint
 {
 	self = [super init];
 	if (self == nil)
@@ -85,9 +102,18 @@ static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEn
 	STATE(self)->_mediaType = [mediaType copy];
 	STATE(self)->_outputSettings = [outputSettings copy];
 	STATE(self)->_transform = CGAffineTransformIdentity;
+	STATE(self)->_mediaDataLocation = [AVAssetWriterInputMediaDataLocationInterleavedWithMainMediaData copy];
+	if (sourceFormatHint != NULL)
+		STATE(self)->_sourceFormatHint = (CMFormatDescriptionRef)CFRetain(sourceFormatHint);
 	STATE(self)->_stream = -1;
 	STATE(self)->_lastPTS = STATE(self)->_lastStep = kCMTimeInvalid;
 	pthread_mutex_init(&STATE(self)->_lock, NULL);
+	// A media type is the four-character code of the CMMediaType as a string.
+	FourCharCode code = sourceFormatHint != NULL ? CFSwapInt32HostToBig(CMFormatDescriptionGetMediaType(sourceFormatHint)) : 0;
+	if (sourceFormatHint != NULL && (mediaType.length != 4 || memcmp(mediaType.UTF8String, &code, 4) != 0)) {
+		[self release];
+		[NSException raise:NSInvalidArgumentException format:@"The media type of sourceFormatHint must match mediaType"];
+	}
 	if ([mediaType isEqualToString:AVMediaTypeVideo] && outputSettings != nil) {
 		NSString *codec = outputSettings[AVVideoCodecKey];
 		if ([codec isEqualToString:AVVideoCodecTypeHEVC])
@@ -96,6 +122,12 @@ static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEn
 			STATE(self)->_codecType = kCMVideoCodecType_H264;
 		STATE(self)->_width = [outputSettings[AVVideoWidthKey] intValue];
 		STATE(self)->_height = [outputSettings[AVVideoHeightKey] intValue];
+		// The hint does not complete a size of which only one side is given; such an input fails when frames are appended.
+		if (sourceFormatHint != NULL && outputSettings[AVVideoWidthKey] == nil && outputSettings[AVVideoHeightKey] == nil) {
+			CMVideoDimensions size = CMVideoFormatDescriptionGetDimensions(sourceFormatHint);
+			STATE(self)->_width = size.width;
+			STATE(self)->_height = size.height;
+		}
 	}
 	return self;
 }
@@ -107,6 +139,9 @@ static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEn
 	[STATE(self)->_mediaType release];
 	[STATE(self)->_outputSettings release];
 	[STATE(self)->_format release];
+	[STATE(self)->_mediaDataLocation release];
+	if (STATE(self)->_sourceFormatHint != NULL)
+		CFRelease(STATE(self)->_sourceFormatHint);
 	pthread_mutex_destroy(&STATE(self)->_lock);
 	[_internal release];
 	[super dealloc];
@@ -114,12 +149,23 @@ static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEn
 
 - (AVMediaType)mediaType { return STATE(self)->_mediaType; }
 - (NSDictionary *)outputSettings { return STATE(self)->_outputSettings; }
+- (CMFormatDescriptionRef)sourceFormatHint { return STATE(self)->_sourceFormatHint; }
 - (BOOL)expectsMediaDataInRealTime { return STATE(self)->_realTime; }
 - (void)setExpectsMediaDataInRealTime:(BOOL)realTime { STATE(self)->_realTime = realTime; }
 - (CGAffineTransform)transform { return STATE(self)->_transform; }
 - (void)setTransform:(CGAffineTransform)transform { STATE(self)->_transform = transform; }
 - (CMTimeScale)mediaTimeScale { return STATE(self)->_mediaTimeScale; }
 - (void)setMediaTimeScale:(CMTimeScale)scale { STATE(self)->_mediaTimeScale = scale; }
+
+- (AVAssetWriterInputMediaDataLocation)mediaDataLocation { return STATE(self)->_mediaDataLocation; }
+
+- (void)setMediaDataLocation:(AVAssetWriterInputMediaDataLocation)location
+{
+	if ([STATE(self)->_writer status] != AVAssetWriterStatusUnknown)
+		[NSException raise:NSInternalInconsistencyException format:@"The media data location cannot be set after writing has started"];
+	[STATE(self)->_mediaDataLocation autorelease];
+	STATE(self)->_mediaDataLocation = [location copy];
+}
 
 - (void)_setWriter:(AVAssetWriter *)writer { STATE(self)->_writer = writer; }
 - (int)_stream { return STATE(self)->_stream; }

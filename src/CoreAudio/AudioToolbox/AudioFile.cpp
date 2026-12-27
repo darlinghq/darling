@@ -609,7 +609,23 @@ static OSStatus globalInfo(AudioFilePropertyID inPropertyID, UInt32 inSpecifierS
 				return kAudioFileBadPropertySizeError;
 			if (!spec)
 				return kAudio_ParamError;
-			break;
+
+			const AudioFileFormatManager::ComponentInfo* ci = AudioFileFormatManager::instance()->fileType(spec->mFileType);
+			if (!ci)
+				return kAudioFileUnsupportedFileTypeError;
+			auto it = ci->formatDescriptions.find(spec->mFormatID);
+			if (it == ci->formatDescriptions.end())
+				return kAudioFileUnsupportedDataFormatError;
+
+			const UInt32 size = it->second.size() * sizeof(AudioStreamBasicDescription);
+			if (outPropertyData)
+			{
+				if (capacity < size)
+					return kAudioFileBadPropertySizeError;
+				memcpy(outPropertyData, it->second.data(), size);
+			}
+			*ioDataSize = size;
+			return noErr;
 		}
 		case kAudioFileGlobalInfo_AvailableFormatIDs:
 		{

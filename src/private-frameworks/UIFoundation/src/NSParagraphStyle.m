@@ -74,7 +74,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (void) _initWithDefaults {
-    UIF_EXTRA_NSParagraphStyle(self)->_writingDirection = NSWritingDirectionLeftToRight;
+    UIF_EXTRA_NSParagraphStyle(self)->_writingDirection = NSWritingDirectionNatural;
     UIF_EXTRA_NSParagraphStyle(self)->_paragraphSpacing = 0;
     UIF_EXTRA_NSParagraphStyle(self)->_paragraphSpacingBefore = 0;
     UIF_EXTRA_NSParagraphStyle(self)->_textBlocks = nil;
@@ -100,7 +100,14 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - initWithCoder: (NSCoder *) coder {
     if ([coder allowsKeyedCoding]) {
-        UIF_EXTRA_NSParagraphStyle(self)->_writingDirection = [coder decodeIntForKey: @"BaseWritingDirection"];
+        // macOS archives the direction plus one and leaves a natural one out; "BaseWritingDirection"
+        // is what earlier versions of this class wrote.
+        if ([coder containsValueForKey: @"NSWritingDirection"])
+            UIF_EXTRA_NSParagraphStyle(self)->_writingDirection = [coder decodeIntForKey: @"NSWritingDirection"] - 1;
+        else if ([coder containsValueForKey: @"BaseWritingDirection"])
+            UIF_EXTRA_NSParagraphStyle(self)->_writingDirection = [coder decodeIntForKey: @"BaseWritingDirection"];
+        else
+            UIF_EXTRA_NSParagraphStyle(self)->_writingDirection = NSWritingDirectionNatural;
         UIF_EXTRA_NSParagraphStyle(self)->_paragraphSpacing = [coder decodeFloatForKey: @"ParagraphSpacing"];
         UIF_EXTRA_NSParagraphStyle(self)->_paragraphSpacingBefore =
                 [coder decodeFloatForKey: @"ParagraphSpacingBefore"];
@@ -239,7 +246,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (void) encodeWithCoder: (NSCoder *) coder {
     if ([coder isKindOfClass: [NSKeyedArchiver class]]) {
-        [coder encodeInt: UIF_EXTRA_NSParagraphStyle(self)->_writingDirection forKey: @"BaseWritingDirection"];
+        if (UIF_EXTRA_NSParagraphStyle(self)->_writingDirection != NSWritingDirectionNatural)
+            [coder encodeInt: UIF_EXTRA_NSParagraphStyle(self)->_writingDirection + 1 forKey: @"NSWritingDirection"];
         [coder encodeFloat: UIF_EXTRA_NSParagraphStyle(self)->_paragraphSpacing forKey: @"ParagraphSpacing"];
         [coder encodeFloat: UIF_EXTRA_NSParagraphStyle(self)->_paragraphSpacingBefore
                     forKey: @"ParagraphSpacingBefore"];

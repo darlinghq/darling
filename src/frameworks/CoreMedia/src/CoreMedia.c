@@ -971,11 +971,6 @@ void* CMSampleBufferCreateCopy(void) {
     return NULL;
 }
 
-void* CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(void) {
-    if (verbose) puts("STUB: CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer called");
-    return NULL;
-}
-
 void* CMSampleBufferGetAudioStreamPacketDescriptions(void) {
     if (verbose) puts("STUB: CMSampleBufferGetAudioStreamPacketDescriptions called");
     return NULL;
