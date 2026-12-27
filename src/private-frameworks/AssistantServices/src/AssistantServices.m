@@ -587,6 +587,12 @@ void* AFDeviceSupportsSpokenMessages(void)
     return NULL;
 }
 
+// NO on a Mac without Apple Intelligence as well.
+BOOL AFDeviceSupportsSystemAssistantExperience(void)
+{
+    return NO;
+}
+
 void* AFDeviceSupportsTTS(void)
 {
     if (verbose) puts("STUB: AFDeviceSupportsTTS called");
