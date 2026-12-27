@@ -36,8 +36,8 @@ bound "$TM/libm_host" > "$TM/host.out" || { echo "FAIL: host probe rc=$?"; exit 
 if arch -x86_64 /usr/bin/true 2> /dev/null; then # smoke: the same probe as x86_64 under Rosetta 2
 	clang -arch x86_64 -O0 -fno-builtin -Wno-everything -DHOST "$HERE/libsystem_libm.c" -o "$TM/libm_host_x86"
 	bound arch -x86_64 "$TM/libm_host_x86" > "$TM/host_x86.out" || { echo "FAIL: x86_64 host probe rc=$?"; exit 4; }
-	[ "$(wc -l < "$TM/host_x86.out")" = "$(wc -l < "$TM/host.out")" ] || { echo "FAIL: x86_64 host probe row count"; exit 4; }
-	echo "  ok: x86_64 probe under Rosetta runs ($(wc -l < "$TM/host_x86.out" | tr -d ' ') rows)"
+	python3 -I "$HERE/libsystem_libm_cmp.py" "$TM/host.out" "$TM/host_x86.out" > "$TM/cmp_x86.out" || { echo "FAIL: x86_64 host probe differs"; head -20 "$TM/cmp_x86.out"; exit 4; }
+	echo "  ok: x86_64 probe under Rosetta within the same bounds ($(cat "$TM/cmp_x86.out"))"
 fi
 
 clang "${GUEST_ARCH[@]}" -O0 -fno-stack-protector -ffreestanding -fno-builtin -Wno-everything -nostdlib -Wl,-e,_main \
@@ -78,7 +78,8 @@ musl_probe() {
 }
 MUSL_TREE="${MUSL:-$REPO/build-macos/musl}"
 probe sincos_swapped libc/glue/math.c 's/{ sin(x), cos(x) }/{ cos(x), sin(x) }/'
-probe exp10_wrong_base libc/glue/math.c 's/return exp10(x);/return exp10(x * 0.5);/'
+probe exp10_wrong_base libc/glue/math.c 's/return pow(10.0, x);/return pow(10.0, x * 0.5);/'
+probe exp10_overflow_clamped libc/glue/math.c 's/return pow(10.0, x);/return pow(10.0, x > 300.0 ? 300.0 : x);/'
 musl_probe tanhf_half src/math/tanhf.c 's/expm1f(2\*x)/expm1f(x)/'
 musl_probe modf_whole src/math/modf.c 's/u.i \&= ~mask;/u.i \&= ~(mask << 1);/'
 musl_probe fmod_sign src/math/fmod.c 's/int sx = ux.i>>63;/int sx = 0;/'

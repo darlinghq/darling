@@ -56,8 +56,20 @@
 
 # Known issues: locale and directories (`libsystem/libc/glue/misc.c`, `glue/dirent.c`)
 
-- `setlocale` knows only "C" and "POSIX" (both for every category): "" means "C" (the environment's locale is not consulted), any other name returns NULL, where the host would accept an installed locale. No locale data exists, so `localeconv`, `strcoll` and the ctype tables stay "C".
-- `readdir` returns the 1048-byte `struct dirent` of the 64-bit inode ABI; `rewinddir`, `dirfd`, `telldir` and `seekdir` are not provided.
+- `setlocale` knows only "C" and "POSIX", and keeps one flag for all categories: setting LC_CTYPE to "POSIX" makes every category (and every query) answer "POSIX". "" means "C" (the environment's locale is not consulted), "C.UTF-8" and every other name return NULL, where the host accepts an installed locale. No locale data exists, so `localeconv`, `strcoll` and the ctype tables stay "C".
+- `readdir` returns the 1048-byte `struct dirent` of the 64-bit inode ABI; `rewinddir` and `dirfd` are compiled in but not exported (the tbd decides); `telldir` and `seekdir` are not provided.
+
+# Known issues: sscanf (musl's)
+
+musl's number scanners do not backtrack over a partly matched number, Darwin's do; `libsystem_libcfn.sh` pins each guest result as a `div.` line that must differ from the host's:
+- `"0x"` with `%x`: musl reports no match (0, nothing consumed); Darwin reads the `0` (1 match, value 0, 1 consumed).
+- `"1e"` and `"1e+x"` with `%lf`: musl reports no match; Darwin reads the `1`.
+- `"1.5e3"` with `%4lf`: musl reports no match (the exponent is cut); Darwin returns 1.5 after 3 characters.
+- `"9223372036854775808"` with `%lld`: musl wraps to LLONG_MIN; Darwin saturates at LLONG_MAX.
+- `"abc"` with `%5c`: musl stores the 3 characters but returns 0; Darwin returns 1.
+- `"0x"` with `%i`: musl reports no match; Darwin reads the `0`.
+- `%ms` (a POSIX extension that allocates): musl accepts it; Darwin rejects it.
+`vfscanf` is not patched.
 
 # Known issues: existing Darling code that will need a change on macOS hosts
 

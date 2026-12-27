@@ -12,6 +12,11 @@
 #include <locale.h>
 extern void _exit(int);
 
+#ifndef FD_CLOEXEC
+#define FD_CLOEXEC 1
+#define F_GETFD 1
+#endif
+
 static const char *dir;
 
 static int cmp(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
@@ -55,6 +60,9 @@ static void dirent_cases(void)
 	int fd1 = open("/dev/null", O_RDONLY);
 	printf("pub.closedir_frees_fd=%d\n", fd1 == fd0);
 	close(fd1);
+	d = opendir(path); /* takes the lowest free descriptor, which is the one just closed */
+	printf("pub.opendir_cloexec=%d\n", (fcntl(fd0, F_GETFD) & FD_CLOEXEC) != 0);
+	closedir(d);
 	errno = 0; d = opendir("/nonexistent/dir");
 	printf("pub.opendir_missing=%d,%d\n", d == 0, errno);
 	snprintf(path, sizeof path, "%s/small/a", dir);
@@ -111,6 +119,8 @@ static void locale_cases(void)
 	r = setlocale(LC_ALL, "xx_YY"); printf("pub.setlocale_unknown=%s\n", r ? r : "(null)");
 	r = setlocale(LC_ALL, 0); printf("pub.setlocale_unchanged=%s\n", r ? r : "(null)");
 	r = setlocale(99, "C"); printf("pub.setlocale_bad_category=%s\n", r ? r : "(null)");
+	r = setlocale(7, "C"); printf("pub.setlocale_category_7=%s\n", r ? r : "(null)");
+	r = setlocale(LC_ALL, "C.UTF-8"); printf("div.setlocale_c_utf8=%s\n", r ? r : "(null)");
 	r = setlocale(LC_NUMERIC, "C"); printf("pub.setlocale_back=%s\n", r ? r : "(null)");
 }
 
@@ -128,8 +138,25 @@ static void pattern_cases(void)
 	printf("pub.pattern_whole=%d,%02x%02x\n", !memcmp(b + 40, p, 16), b[39], b[56]);
 }
 
+/* musl's sscanf does not backtrack over a partly matched number, Darwin's does: each of these prints a `div.` line the sh requires to
+ * differ from the host's and to equal the value it pins (known-issues.md). */
+static void scan_divergences(void)
+{
+	int a = -1, n = -1, r;
+	double d = -1;
+	long long ll = -1;
+	char c[8];
+	r = sscanf("0x", "%x%n", &a, &n); printf("div.scan_0x_hex=%d,%d,%d\n", r, a, n);
+	a = -1; n = -1; d = -1; r = sscanf("1e", "%lf%n", &d, &n); printf("div.scan_1e=%d,%g,%d\n", r, d, n);
+	n = -1; d = -1; r = sscanf("1e+x", "%lf%n", &d, &n); printf("div.scan_1e_plus_x=%d,%g,%d\n", r, d, n);
+	n = -1; d = -1; r = sscanf("1.5e3", "%4lf%n", &d, &n); printf("div.scan_width4_float=%d,%g,%d\n", r, d, n);
+	n = -1; r = sscanf("9223372036854775808", "%lld%n", &ll, &n); printf("div.scan_llong_overflow=%d,%lld,%d\n", r, ll, n);
+	memset(c, '.', sizeof c); n = -1; r = sscanf("abc", "%5c%n", c, &n); printf("div.scan_5c_short=%d,%.3s,%d\n", r, c, n);
+}
+
 static void scan_cases(void)
 {
+	scan_divergences();
 	int a = -1, b = -1, n = -1, r;
 	char s[32] = "", t[32] = "";
 	double d = -1, e = -1, f = -1;

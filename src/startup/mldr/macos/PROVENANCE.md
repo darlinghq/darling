@@ -843,12 +843,12 @@ with the size for `__PAGEZERO`, size zeroed for a missing `getsectdatafromheader
 `ftruncate` and `issetugid` are the x86_64 libSystem's wrappers (`libsystem_x86_64.s` on `macos/x86_64-libc`, 6793113ae8): the same BSD numbers.
 `abort_with_reason`, `_simple_asl_log`, `os_feature_enabled_simple` and `os_variant_has_internal_diagnostics` are documented stubs (stderr, false).
 
-## libm of the private libSystem (`libsystem/libc/musl-files.txt`, `libc/glue/math.c`)
+## libm of the private libSystem (`libsystem/libc/musl-files-arm64.txt`, `libc/glue/math.c`)
 
-The double-precision libm (acos asin atan atan2 sin cos tan exp exp2 exp10 log log10 pow fmod modf sqrt floor, expf, tanhf and their reduction and table files) is musl v1.2.5 (MIT), built from the tree `libc/fetch.sh` pins, with musl's aarch64 `sqrt.c` and `floor.c`. `__exp10` is `exp10`; `__sincos_stret` is our own text, written from its public contract (returns {sin, cos} in d0 and d1). `libsystem_libm.sh` compares 1247 value-table rows with the host libSystem: bit-exact for fmod and modf, at most 2 ULP elsewhere (worst seen: 1), with a NaN or a signed zero on one side required on the other.
+The double-precision libm (acos asin atan atan2 sin cos tan exp exp2 log log10 pow fmod modf sqrt floor, expf, tanhf and their reduction and table files) is musl v1.2.5 (MIT), built from the tree `libc/fetch.sh` pins, with musl's aarch64 `sqrt.c` and `floor.c`. `__sincos_stret` is our own text, written from its public contract (returns {sin, cos} in d0 and d1). `__exp10` is `pow(10, x)`: musl's `exp10` is up to 3.6 ULP off the true value, and `pow` makes every 10^n from 1e-20 to 1e22 exact (tested). `libsystem_libm.sh` compares 11917 rows (a value table of signed zeros, infinities, NaN, subnormals, arguments near 2^337, pow special cases, and 200 pseudo-random arguments) with the host libSystem: infinities, zeros and NaN must match exactly, finite values within 0 ULP (fmod, modf), 3 (tan) or 2 (the rest). Measured worst on the table: 1 ULP, on every function that is not bit-exact; a full-domain sweep reaches tanhf 2 ULP and tan 3 ULP, exactly the stated bounds. The Apple x86_64 libm under Rosetta differs from the arm64 one by up to 3 ULP (tan).
 
 ## opendir, readdir, closedir, readlink, setlocale, sscanf, time, memset_pattern16 (`libsystem/libc/`)
 
-`opendir`, `readdir` and `closedir` are `glue/dirent.c` of the x86_64/i386 libSystem (macos/x86_64-libc, 6793113ae8) minus `rewinddir` and `dirfd`, over getdirentries64
+`opendir`, `readdir` and `closedir` are `glue/dirent.c` of the x86_64/i386 libSystem, verbatim (macos/x86_64-libc, 6793113ae8; `rewinddir` and `dirfd` come with it and stay unexported), over getdirentries64
 (BSD syscall 344); `readlink` is the BSD syscall 58. `sscanf` is musl's (`vfscanf.c`, `vsscanf.c`, `sscanf.c`, `mbsinit.c`, MIT). `time` (gettimeofday), `setlocale`
 ("C" and "POSIX" only) and `memset_pattern16` (the documented 16-byte repeat) are our own text in `glue/misc.c`. `libsystem_libcfn.sh` compares all of them with the host libSystem.

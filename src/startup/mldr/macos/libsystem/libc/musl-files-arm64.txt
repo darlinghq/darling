@@ -14,7 +14,6 @@ src/math/__rem_pio2.c
 src/math/__rem_pio2_large.c
 src/math/expf.c
 src/math/exp2f_data.c
-src/math/exp10.c
 src/math/exp.c
 src/math/exp_data.c
 src/math/expm1f.c

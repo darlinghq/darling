@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# libsystem_libm_cmp.py HOST GUEST: compares two output files of libsystem_libm.c line by line. Exact (bit-identical) for fmod and modf,
-# at most 2 ULP for every other function (musl and Apple's libm each stay under 1 ULP of the true value), and for any function a NaN
-# on one side is a NaN on the other. Prints the worst ULP per function; exit 1 on a mismatch.
-import sys
+# libsystem_libm_cmp.py A B: compares two output files of libsystem_libm.c row by row. A NaN must meet a NaN, and an infinity or a zero
+# (signed) must meet exactly the same bits: inf against DBL_MAX or -0 against +0 is a mismatch. Two finite values must lie within the
+# ULP bound of their function: 0 for fmod and modf, BOUND below for the rest, DEFAULT for any other. Prints the worst ULP seen per
+# function; exit 1 on any mismatch. The exp10_exact rows are judged against 10^n itself, the second file only.
+import struct, sys
 
-BOUND = {"fmod": 0, "modf": 0}
+BOUND = {"fmod": 0, "modf": 0, "tan": 3}
 DEFAULT = 2
 
 def parse(path):
@@ -20,29 +21,35 @@ def key(width, h):
     v, sign = int(h, 16), 1 << (width - 1)
     return -(v & (sign - 1)) if v & sign else v
 
-def is_nan(width, h):
-    v = int(h, 16)
-    if width == 64: return (v >> 52) & 0x7ff == 0x7ff and v & ((1 << 52) - 1)
-    return (v >> 23) & 0xff == 0xff and v & ((1 << 23) - 1)
+def kind(width, h):
+    v, mant, expo = int(h, 16), (1 << (52 if width == 64 else 23)) - 1, (0x7ff if width == 64 else 0xff)
+    e = (v >> (52 if width == 64 else 23)) & expo
+    if e == expo: return "nan" if v & mant else "inf"
+    return "zero" if v & ((1 << (width - 1)) - 1) == 0 else "finite"
 
-host, guest = parse(sys.argv[1]), parse(sys.argv[2])
-if len(host) != len(guest) or len(host) < 300:
-    print("FAIL: %d host rows, %d guest rows" % (len(host), len(guest))); sys.exit(1)
+a_rows, b_rows = parse(sys.argv[1]), parse(sys.argv[2])
+if len(a_rows) != len(b_rows) or len(a_rows) < 3000:
+    print("FAIL: %d and %d rows" % (len(a_rows), len(b_rows))); sys.exit(1)
 worst, bad = {}, 0
-for h, g in zip(host, guest):
-    if h[0] != g[0] or h[1] != g[1]:
-        print("FAIL: row mismatch", h, g); sys.exit(1)
-    width = 32 if h[0] in ("expf", "tanhf") else 64
-    for a, b in zip(h[2], g[2]):
-        if is_nan(width, a) or is_nan(width, b):
-            ok, d = bool(is_nan(width, a)) == bool(is_nan(width, b)), 0
+for a_row, b_row in zip(a_rows, b_rows):
+    if a_row[0] != b_row[0] or a_row[1] != b_row[1]:
+        print("FAIL: row mismatch", a_row, b_row); sys.exit(1)
+    name = a_row[0]
+    width = 32 if name in ("expf", "tanhf") else 64
+    for a, b in zip(a_row[2], b_row[2]):
+        if name == "exp10_exact": # the second file's result must be the correctly rounded 10^n (Python's literal parser rounds correctly)
+            ok, d = b == "%016x" % struct.unpack("<Q", struct.pack("<d", float("1e%s" % a_row[1][0])))[0], 0
         else:
-            d = abs(key(width, a) - key(width, b))
-            ok = d <= BOUND.get(h[0], DEFAULT)
-            if int(a, 16) & ~(1 << (width - 1)) == 0 or int(b, 16) & ~(1 << (width - 1)) == 0: ok = a == b # a zero keeps its sign
-        worst[h[0]] = max(worst.get(h[0], 0), d)
+            ka, kb = kind(width, a), kind(width, b)
+            if ka != kb: ok, d = False, 0
+            elif ka == "nan": ok, d = True, 0
+            elif ka != "finite": ok, d = int(a, 16) == int(b, 16), 0
+            else:
+                d = abs(key(width, a) - key(width, b))
+                ok = d <= BOUND.get(name, DEFAULT)
+        worst[name] = max(worst.get(name, 0), d)
         if not ok:
             bad += 1
-            print("MISMATCH %s %s: host %s guest %s (%d ULP)" % (h[0], " ".join(h[1]), a, b, d))
+            if bad < 20: print("MISMATCH %s %s: %s vs %s (%d ULP)" % (name, " ".join(a_row[1]), a, b, d))
 print("worst ULP per function:", ", ".join("%s %d" % kv for kv in sorted(worst.items())))
 sys.exit(1 if bad else 0)

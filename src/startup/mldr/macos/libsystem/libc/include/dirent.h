@@ -19,9 +19,15 @@ struct dirent {
 	char d_name[1024];
 };
 typedef struct __ls_DIR DIR;
+#ifdef __cplusplus
+extern "C" {
+#endif
 DIR *opendir(const char *);
 struct dirent *readdir(DIR *);
 int closedir(DIR *);
 void rewinddir(DIR *);
 int dirfd(DIR *);
+#ifdef __cplusplus
+}
+#endif
 #endif

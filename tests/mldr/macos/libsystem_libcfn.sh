@@ -49,12 +49,43 @@ clang "${GUEST_ARCH[@]}" -O1 -fno-stack-protector -ffreestanding -fno-builtin -W
 codesign -s - -f "$R/app/libcfn" 2> /dev/null
 R="$(cd "$R" && pwd -P)"
 
-# guest_ok DYLIB: clean exit and the public lines equal the host's
+# the divergences from the host that known-issues.md records: the guest's value is pinned here, and the host's must differ from it
+DIV_PINS='div.setlocale_c_utf8=(null)
+div.scan_0x_hex=0,-1,-1
+div.scan_1e=0,-1,-1
+div.scan_1e_plus_x=0,-1,-1
+div.scan_width4_float=0,-1,-1
+div.scan_llong_overflow=1,-9223372036854775808,19
+div.scan_5c_short=0,abc,-1'
+
+# guest_ok DYLIB: clean exit, the public lines equal the host's, and each recorded divergence is still exactly as pinned
 guest_ok() {
 	rc=0
 	cp "$1" "$R/usr/lib/libSystem.B.dylib" || return 1
 	perl -e 'alarm shift; exec @ARGV' -- 30 "$TM/launch" --root "$R" "$TM/dyld" "$R/app/libcfn" "D:$TREE" > "$TM/guest.out" 2> "$TM/guest.err" || rc=$?
-	[ "$rc" = 0 ] && diff <(grep '^pub\.' "$TM/host.out") <(grep '^pub\.' "$TM/guest.out") > "$TM/diff.out"
+	[ "$rc" = 0 ] && diff <(grep '^pub\.' "$TM/host.out") <(grep '^pub\.' "$TM/guest.out") > "$TM/diff.out" || return 1
+	grep '^div\.' "$TM/guest.out" > "$TM/div.guest"; grep '^div\.' "$TM/host.out" > "$TM/div.host"
+	[ "$(wc -l < "$TM/div.guest" | tr -d ' ')" = 7 ] || { echo "divergence lines missing" > "$TM/diff.out"; return 1; }
+	diff <(printf '%s\n' "$DIV_PINS") "$TM/div.guest" > "$TM/diff.out" || return 1
+	! diff "$TM/div.host" "$TM/div.guest" > /dev/null || { echo "a pinned divergence no longer differs from the host" > "$TM/diff.out"; return 1; }
+}
+
+# cxx_ok INCLUDE_DIR: a C++ caller of opendir, readdir and closedir links against the unmangled names
+cxx_ok() {
+	cat > "$TM/dirent_cxx.cpp" <<'CXX'
+#include <dirent.h>
+int main(int, char **argv)
+{
+	DIR *d = opendir(argv[0]);
+	struct dirent *e = d ? readdir(d) : 0;
+	return d ? closedir(d) + (e ? 0 : 0) : 1;
+}
+CXX
+	clang++ "${GUEST_ARCH[@]}" -O1 -fno-exceptions -fno-rtti -nostdlib -nostdinc++ -I"$1" -Wl,-e,_main -Wl,-no_fixup_chains \
+		-L"$MD/tbd" -lSystem "$TM/dirent_cxx.cpp" -o "$TM/dirent_cxx" 2> "$TM/cxx.err" || return 1
+	local u; u="$(nm -u "$TM/dirent_cxx")"
+	for f in _opendir _readdir _closedir; do printf '%s\n' "$u" | grep -qx "$f" || return 1; done
+	! printf '%s\n' "$u" | grep -q '_Z'
 }
 
 echo "== guest vs host (differential)"
@@ -73,12 +104,23 @@ vchroot_ok() {
 vchroot_ok "$MD/libSystem.B.dylib" || { echo "FAIL: vchroot opendir rc=$rc"; cat "$TM/diff.out"; head -c 300 "$TM/vc.err"; exit 4; }
 echo "  ok: inside 3 entries, outside refused with ENOENT, /.. is /"
 
+echo "== C++ callers see unmangled opendir, readdir, closedir"
+cxx_ok "$LIBSYS_DIR/libc/include" || { echo "FAIL: C++ link of dirent.h"; head -5 "$TM/cxx.err"; exit 4; }
+echo "  ok: links, nm -u lists _opendir _readdir _closedir and no mangled name"
+
 echo "== mutation probes (each must be caught)"
 probe() { # NAME FILE SED
 	mach_mutate "lf_$1" "$2" "$3"
 	! guest_ok "$MUT" || { echo "FAIL: mutation $1 not caught"; exit 6; }
 	echo "  ok: $1 caught (rc=$rc)"
 }
+# a header without the extern "C" wrapper must fail the C++ check
+cp -R "$LIBSYS_DIR/libc/include" "$OUT/libsystem/msrc_lf_inc"
+sed -i '' 's/#ifdef __cplusplus/#if 0/' "$OUT/libsystem/msrc_lf_inc/dirent.h"
+! cxx_ok "$OUT/libsystem/msrc_lf_inc" || { echo "FAIL: mutation dirent_no_extern_c not caught"; exit 6; }
+echo "  ok: dirent_no_extern_c caught"
+probe opendir_no_cloexec libc/glue/dirent.c 's/O_RDONLY | O_DIRECTORY | O_CLOEXEC/O_RDONLY | O_DIRECTORY/'
+probe setlocale_category_8 libc/glue/misc.c 's/category > 6/category > 7/'
 probe readdir_skips_dirs libc/glue/dirent.c 's/if (d->cur.d_ino == 0) continue;/if (d->cur.d_ino == 0 || d->cur.d_name[0] == 0) continue; d->off += 0; if (d->cur.d_type == 4) continue;/'
 probe readdir_one_buffer libc/glue/dirent.c 's/if (n == 0) return 0;/if (n == 0 || d->pos > 0) return 0;/'
 probe readdir_namlen libc/glue/dirent.c 's/memcpy(d->cur.d_name, p + 21, d->cur.d_namlen);/memcpy(d->cur.d_name, p + 21, d->cur.d_namlen - 1);/'
