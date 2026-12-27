@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Darling Developers
-// Draws an annotation from its normal appearance (ISO 32000-1, 12.5.5).
+// Draws an annotation from its normal appearance (ISO 32000-1, 12.5.5), and without one a text markup
+// (12.5.6.10) or the border a link asks for.
 // Test: tests/src/pdfkit_appearances.m
 
 #import <PDFKit/PDFAnnotation.h>
+#import <PDFKit/PDFBorder.h>
 #import <PDFKit/PDFDocument.h>
 #import <Onyx2D/O2Context.h>
 #import <Onyx2D/O2PDFDictionary.h>
@@ -11,6 +13,8 @@
 #import <Onyx2D/O2PDFStream.h>
 #import "PDFAnnotationInternal.h"
 #import "PDFPageInternal.h"
+#import <AppKit/NSColor.h>
+#import <AppKit/NSGraphics.h>
 #include <math.h>
 
 // The finite numbers of an array of this many.
@@ -52,7 +56,131 @@ static O2PDFPage *pageDrawing(CGPDFStreamRef form, CGPDFDocumentRef document)
     return [O2PDFPage pdfPageWithDocument: (O2PDFDocument *)document pageNumber: 0 dictionary: page];
 }
 
+// A dash pattern that would take more strokes than this around a link is drawn solid: a file chooses both.
+static const CGFloat maximumDashes = 10000;
+
 @implementation PDFAnnotation (Drawing)
+
+// The color to draw with, nil for one that the file says is transparent. GUESS: without a color a
+// highlight is yellow and a line or border black.
+- (NSColor *)_drawingColor:(NSColor *)fallback
+{
+    NSColor *color = [self color];
+    if (!color) {
+        id given = _darlingState->values[PDFAnnotationKeyColor];
+        if ([given isKindOfClass: [NSArray class]] && [given count] == 0)
+            return nil;
+        color = fallback;
+    }
+    return [color colorUsingColorSpaceName: NSDeviceRGBColorSpace];
+}
+
+// The fallbacks take nothing of how the caller last painted.
+static void setPaintState(CGContextRef context, CGBlendMode blend)
+{
+    CGContextSetAlpha(context, 1);
+    CGContextSetBlendMode(context, blend);
+    CGContextSetLineCap(context, kCGLineCapButt);
+    CGContextSetLineJoin(context, kCGLineJoinMiter);
+}
+
+// The points of a quadrilateral are in the order top left, top right, bottom left, bottom right of its
+// text, as files write them, which is not the order of ISO 32000-1 (GUESS). A highlight is the upright box
+// around them; a line lies along the bottom or through the middle, a fourteenth of the height thick and
+// at least 1 point (GUESS).
+- (void)_drawMarkup:(NSString *)type inContext:(CGContextRef)context
+{
+    BOOL highlight = [type isEqualToString: @"Highlight"];
+    NSColor *color = [self _drawingColor: highlight ? [NSColor yellowColor] : [NSColor blackColor]];
+    NSArray *points = [self quadrilateralPoints];
+    if (!color)
+        return;
+    setPaintState(context, highlight ? kCGBlendModeMultiply : kCGBlendModeNormal);
+    CGContextSetRGBFillColor(context, [color redComponent], [color greenComponent], [color blueComponent],
+        [color alphaComponent]);
+    NSPoint origin = [self bounds].origin;
+    CGContextBeginPath(context);
+    for (NSUInteger i = 0; i + 4 <= [points count]; i += 4) {
+        CGPoint p[4];
+        BOOL finite = YES;
+        for (NSUInteger j = 0; j < 4; j++) {
+            NSPoint point = [points[i + j] pointValue];
+            p[j] = CGPointMake(origin.x + point.x, origin.y + point.y);
+            finite = finite && isfinite(p[j].x) && isfinite(p[j].y);
+        }
+        if (!finite)
+            continue;
+        if (!highlight) {
+            CGFloat dx = p[0].x - p[2].x, dy = p[0].y - p[2].y, height = hypot(dx, dy);
+            if (!(height > 0 && isfinite(height)))
+                continue;
+            CGFloat thickness = MAX(1, height / 14);
+            CGFloat lift = [type isEqualToString: @"StrikeOut"] ? (height - thickness) / 2 : 0;
+            dx /= height, dy /= height;
+            CGPoint left = p[2], right = p[3];
+            p[0] = CGPointMake(left.x + dx * (lift + thickness), left.y + dy * (lift + thickness));
+            p[1] = CGPointMake(right.x + dx * (lift + thickness), right.y + dy * (lift + thickness));
+            p[2] = CGPointMake(left.x + dx * lift, left.y + dy * lift);
+            p[3] = CGPointMake(right.x + dx * lift, right.y + dy * lift);
+        }
+        CGFloat minX = p[0].x, minY = p[0].y, maxX = p[0].x, maxY = p[0].y;
+        for (NSUInteger j = 1; j < 4; j++) {
+            minX = MIN(minX, p[j].x), maxX = MAX(maxX, p[j].x);
+            minY = MIN(minY, p[j].y), maxY = MAX(maxY, p[j].y);
+        }
+        CGRect box = CGRectMake(minX, minY, maxX - minX, maxY - minY);
+        if (!isFiniteRect(box) || isOutsideClip(context, box))
+            continue;
+        if (highlight) {
+            // all in one path, filled once: where two overlap, the colour is not multiplied twice
+            CGContextAddRect(context, box);
+        } else {
+            CGContextMoveToPoint(context, p[0].x, p[0].y);
+            CGContextAddLineToPoint(context, p[1].x, p[1].y);
+            CGContextAddLineToPoint(context, p[3].x, p[3].y);
+            CGContextAddLineToPoint(context, p[2].x, p[2].y);
+            CGContextClosePath(context);
+            CGContextFillPath(context);
+        }
+    }
+    if (highlight)
+        CGContextFillPath(context);
+}
+
+// Only a border that the file or the application gives: drawing the default of ISO 32000-1, 1 point,
+// would box the links of many files (GUESS). Beveled and inset borders are drawn solid (GUESS).
+- (void)_drawLinkBorderInContext:(CGContextRef)context
+{
+    PDFBorder *border = [self border];
+    NSRect bounds = [self bounds];
+    CGFloat width = MIN([border lineWidth], MIN(NSWidth(bounds), NSHeight(bounds)));
+    NSColor *color = [self _drawingColor: [NSColor blackColor]];
+    if (!(width > 0 && isFiniteRect(NSRectToCGRect(bounds))) || !color
+            || isOutsideClip(context, NSRectToCGRect(bounds)))
+        return;
+    setPaintState(context, kCGBlendModeNormal);
+    CGContextSetRGBStrokeColor(context, [color redComponent], [color greenComponent], [color blueComponent],
+        [color alphaComponent]);
+    CGContextSetLineWidth(context, width);
+    CGFloat lengths[16], sum = 0;
+    NSArray *pattern = [border style] == kPDFBorderStyleDashed ? [border dashPattern] : nil;
+    size_t count = [pattern count] <= 16 ? [pattern count] : 0;
+    for (size_t i = 0; i < count; i++)
+        sum += lengths[i] = [pattern[i] doubleValue];
+    if (sum > 0 && 2 * (NSWidth(bounds) + NSHeight(bounds)) / sum <= maximumDashes)
+        CGContextSetLineDash(context, 0, lengths, count);
+    else
+        CGContextSetLineDash(context, 0, NULL, 0);
+    CGRect rect = CGRectInset(NSRectToCGRect(bounds), width / 2, width / 2);
+    if ([border style] == kPDFBorderStyleUnderline) {
+        CGContextBeginPath(context);
+        CGContextMoveToPoint(context, NSMinX(bounds), CGRectGetMinY(rect));
+        CGContextAddLineToPoint(context, NSMaxX(bounds), CGRectGetMinY(rect));
+        CGContextStrokePath(context);
+    } else {
+        CGContextStrokeRect(context, rect);
+    }
+}
 
 // The Matrix applied to the BBox, and the upright box around that fitted to the bounds. Draws nothing
 // where this cannot be done.
@@ -97,8 +225,13 @@ static O2PDFPage *pageDrawing(CGPDFStreamRef form, CGPDFDocumentRef document)
     CGContextSaveGState(context);
     @try {
         CGContextTranslateCTM(context, -origin.x, -origin.y);
+        NSString *type = [self type];
         if (_darlingState->appearance)
             [self _drawAppearanceInContext: context];
+        else if ([type isEqualToString: @"Link"])
+            [self _drawLinkBorderInContext: context];
+        else if ([@[@"Highlight", @"Underline", @"StrikeOut"] containsObject: type])
+            [self _drawMarkup: type inContext: context];
     } @finally {
         CGContextRestoreGState(context);
     }
