@@ -281,6 +281,7 @@
   "pfw-ConsoleKit": {"dirs": ["src/private-frameworks/ConsoleKit"], "deps": ["fw-CoreServices"]},
   "pfw-ContactsDonation": {"dirs": ["src/private-frameworks/ContactsDonation"], "deps": []},
   "pfw-ContactsMetrics": {"dirs": ["src/private-frameworks/ContactsMetrics"], "deps": []},
+  "pfw-ContactsUICore": {"dirs": ["src/private-frameworks/ContactsUICore"], "deps": ["fw-Contacts", "gui-cluster"]},
   "pfw-CoreAnalytics": {"dirs": ["src/private-frameworks/CoreAnalytics"], "deps": ["libcxx", "pfw-AppleSauce"]},
   "pfw-CoreCDP": {"dirs": ["src/private-frameworks/CoreCDP"], "deps": []},
   "pfw-CoreDuet": {"dirs": ["src/private-frameworks/CoreDuet"], "deps": ["fw-CloudKit", "gui-cluster", "pfw-ProtocolBuffer"]},
