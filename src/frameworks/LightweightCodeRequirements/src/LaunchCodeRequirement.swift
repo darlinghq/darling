@@ -440,52 +440,70 @@ extension LaunchCodeRequirement: Equatable {}
 
 
 extension LaunchCodeRequirement {
-    fileprivate var spawnData: NSData {
+    // nil if the launch is not to be restricted.
+    fileprivate var spawnData: NSData? {
         // The spawn policy wire format is defined in darlingserver/launch-requirement.h.
+        // A term that the policy cannot express must never refuse a launch: it is left out of a
+        // conjunction, and a disjunction that has one is not passed on at all.
         var bytes = Data([1, value.key == .and ? 1 : 2])
+        var leftOut = false
         for expression in value.value {
-            let kind: UInt8
-            let values: [[UInt8]]
-            switch expression {
-            case .codeDirectoryHash:
-                // The spawn policy has no such fact. Invalid data makes it refuse the launch.
-                return NSData(data: Data([0, 0]))
-            case let .signingIdentifier(comparison):
-                kind = 1
-                values = comparison.values.map { Array($0.utf8) }
-            case let .teamIdentifier(comparison):
-                kind = 2
-                values = comparison.values.map { Array($0.utf8) }
-            case let .validationCategory(comparison):
-                kind = 3
-                let categories = comparison.values.compactMap { UInt8(exactly: $0) }
-                guard categories.count == comparison.values.count, categories.allSatisfy({ $0 <= 10 }) else {
-                    return NSData(data: Data([0, 0]))
+            guard let fact = expression.spawnFact, bytes.count + fact.count <= 4096 else {
+                if value.key == .or {
+                    return nil
                 }
-                values = categories.map { [$0] }
+                leftOut = true
+                continue
             }
-
-            var payload = Data()
-            for item in values {
-                guard item.count + payload.count + 2 <= 4096 else {
-                    return NSData(data: Data([0, 0]))
-                }
-                payload.append(contentsOf: [UInt8(item.count >> 8), UInt8(truncatingIfNeeded: item.count)])
-                payload.append(contentsOf: item)
-            }
-            guard bytes.count + 3 + payload.count <= 4096 else {
-                return NSData(data: Data([0, 0]))
-            }
-            bytes.append(contentsOf: [kind, UInt8(payload.count >> 8), UInt8(truncatingIfNeeded: payload.count)])
-            bytes.append(payload)
+            bytes.append(fact)
         }
-        return NSData(data: bytes)
+        return leftOut && bytes.count == 2 ? nil : NSData(data: bytes)
+    }
+}
+
+extension Expression {
+    // The fact as the spawn policy takes it, or nil if it cannot express it.
+    fileprivate var spawnFact: Data? {
+        let kind: UInt8
+        let values: [[UInt8]]
+        switch self {
+        case .codeDirectoryHash:
+            return nil
+        case let .signingIdentifier(comparison):
+            kind = 1
+            values = comparison.values.map { Array($0.utf8) }
+        case let .teamIdentifier(comparison):
+            kind = 2
+            values = comparison.values.map { Array($0.utf8) }
+        case let .validationCategory(comparison):
+            kind = 3
+            let categories = comparison.values.compactMap { UInt8(exactly: $0) }
+            guard categories.count == comparison.values.count, categories.allSatisfy({ $0 <= 10 }) else {
+                return nil
+            }
+            values = categories.map { [$0] }
+        }
+
+        var payload = Data()
+        for item in values {
+            guard item.count + payload.count + 2 <= 4096 else {
+                return nil
+            }
+            payload.append(contentsOf: [UInt8(item.count >> 8), UInt8(truncatingIfNeeded: item.count)])
+            payload.append(contentsOf: item)
+        }
+        guard payload.count + 3 <= 4096 else {
+            return nil
+        }
+        var fact = Data([kind, UInt8(payload.count >> 8), UInt8(truncatingIfNeeded: payload.count)])
+        fact.append(payload)
+        return fact
     }
 }
 
 private final class TaskLaunchRequirement: NSObject {
     let requirement: LaunchCodeRequirement
-    @objc let darlingLaunchRequirementData: NSData
+    @objc let darlingLaunchRequirementData: NSData?
 
     init(_ requirement: LaunchCodeRequirement) {
         self.requirement = requirement
