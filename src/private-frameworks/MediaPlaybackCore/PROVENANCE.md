@@ -21,3 +21,5 @@ Internal layout, properties, protocols, methods of all 103 classes, and the mean
 The 728 Swift names of the `.tbd` are not provided. Neither are `MPCModelGenericAVItem`, `MPCModelPlaybackContext`, `MPCModelRadioPlaybackContext`, `MPCModelStorePlaybackItemsRequest`, `MPCModelStorePlaybackItemsResponse` and `MPCPlayerResponse`, which the runtime in the guest did not have. None of the apps that were checked imports one.
 `MPCPlayerRequest` is provided because Music and Podcasts import it. The runtime in the guest did not have it either, so its superclass, `NSObject`, is a GUESS.
 The subclasses of `MPRemoteCommand` inherit the working methods of those classes; calls to these are not logged.
+
+The Mac Catalyst framework (`iOSSupport`) is built from the same source. Podcasts imports seven of its classes from there. That the superclasses are the same there is a GUESS.
