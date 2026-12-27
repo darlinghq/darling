@@ -164,23 +164,28 @@ PDFKIT_EXPORT NSNotificationName const PDFAnnotationPropertiesChangedNotificatio
 // The subtype without its slash, such as "Link".
 @property (nonatomic, readonly) NSString *type;
 // In page space.
-@property (nonatomic, readonly) NSRect bounds;
-@property (nonatomic, readonly) NSString *contents;
-@property (nonatomic, readonly) NSColor *color;
-@property (nonatomic, readonly) PDFBorder *border;
+@property (nonatomic) NSRect bounds;
+@property (nonatomic, copy) NSString *contents;
+@property (nonatomic, copy) NSColor *color;
+@property (nonatomic, retain) PDFBorder *border;
 // Four points to a quadrilateral, relative to the origin of the bounds.
-@property (nonatomic, readonly) NSArray<NSValue *> *quadrilateralPoints;
-@property (nonatomic, readonly) NSString *userName;
-@property (nonatomic, readonly) NSDate *modificationDate;
-@property (nonatomic, readonly) PDFAnnotation *popup;
-@property (nonatomic, readonly) BOOL shouldDisplay;
-@property (nonatomic, readonly) BOOL shouldPrint;
+@property (nonatomic, copy) NSArray<NSValue *> *quadrilateralPoints;
+@property (nonatomic, copy) NSString *userName;
+@property (nonatomic, copy) NSDate *modificationDate;
+@property (nonatomic, retain) PDFAnnotation *popup;
+@property (nonatomic, getter=isHighlighted) BOOL highlighted;
+@property (nonatomic) BOOL shouldDisplay;
+@property (nonatomic) BOOL shouldPrint;
 @property (nonatomic, readonly) BOOL hasAppearanceStream;
-@property (nonatomic, readonly) PDFAction *action;
-@property (nonatomic, readonly) PDFDestination *destination;
-@property (nonatomic, readonly) NSURL *URL;
+@property (nonatomic, retain) PDFAction *action;
+@property (nonatomic, retain) PDFDestination *destination;
+@property (nonatomic, copy) NSURL *URL;
 @property (nonatomic, readonly) NSDictionary *annotationKeyValues;
 - (id)valueForAnnotationKey:(PDFAnnotationKey)key;
+// NO for a value that the key cannot hold.
+- (BOOL)setValue:(id)value forAnnotationKey:(PDFAnnotationKey)key;
+- (BOOL)setBoolean:(BOOL)value forAnnotationKey:(PDFAnnotationKey)key;
+- (void)removeValueForAnnotationKey:(PDFAnnotationKey)key;
 @end
 
 @interface PDFAnnotation (Drawing)

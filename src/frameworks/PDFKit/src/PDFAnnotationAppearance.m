@@ -66,7 +66,7 @@ static const CGFloat maximumDashes = 10000;
 {
     NSColor *color = [self color];
     if (!color) {
-        id given = _darlingState->values[PDFAnnotationKeyColor];
+        id given = [self valueForAnnotationKey: PDFAnnotationKeyColor];
         if ([given isKindOfClass: [NSArray class]] && [given count] == 0)
             return nil;
         color = fallback;
@@ -189,14 +189,14 @@ static void setPaintState(CGContextRef context, CGBlendMode blend)
 
 // The Matrix applied to the BBox, and the upright box around that fitted to the bounds. Draws nothing
 // where this cannot be done.
-- (void)_drawAppearanceInContext:(CGContextRef)context
+- (void)_drawAppearance:(CGPDFStreamRef)appearance inContext:(CGContextRef)context
 {
     NSRect bounds = [self bounds];
     // the matrix below fits the form into the bounds, so this is where it would be drawn
     if (!isFiniteRect(NSRectToCGRect(bounds)) || isOutsideClip(CGContextGetClipBoundingBox(context), NSRectToCGRect(bounds)))
         return;
     @synchronized (_darlingState->reader) {
-        CGPDFDictionaryRef form = CGPDFStreamGetDictionary(_darlingState->appearance);
+        CGPDFDictionaryRef form = CGPDFStreamGetDictionary(appearance);
         CGPDFArrayRef array;
         CGFloat b[4], m[6] = {1, 0, 0, 1, 0, 0};
         if (!CGPDFDictionaryGetArray(form, "BBox", &array) || !getArrayNumbers(array, b, 4))
@@ -217,8 +217,14 @@ static void setPaintState(CGContextRef context, CGBlendMode blend)
             return;
         CGContextConcatCTM(context, fit);
         CGContextDrawPDFPage(context,
-            (CGPDFPageRef)pageDrawing(_darlingState->appearance, _darlingState->reader->_documentRef));
+            (CGPDFPageRef)pageDrawing(appearance, _darlingState->reader->_documentRef));
     }
+}
+
+// The types drawn here when they have no appearance; all others are drawn from theirs only.
+- (BOOL)_darlingDrawsWithoutAppearance
+{
+    return [@[@"Link", @"Highlight", @"Underline", @"StrikeOut"] containsObject: [self type]];
 }
 
 - (void)drawWithBox:(PDFDisplayBox)box inContext:(CGContextRef)context
@@ -231,11 +237,12 @@ static void setPaintState(CGContextRef context, CGBlendMode blend)
     @try {
         CGContextTranslateCTM(context, -origin.x, -origin.y);
         NSString *type = [self type];
-        if (_darlingState->appearance)
-            [self _drawAppearanceInContext: context];
-        else if ([type isEqualToString: @"Link"])
+        CGPDFStreamRef appearance = _darlingState->appearance;
+        if (appearance)
+            [self _drawAppearance: appearance inContext: context];
+        else if ([self _darlingDrawsWithoutAppearance] && [type isEqualToString: @"Link"])
             [self _drawLinkBorderInContext: context];
-        else if ([@[@"Highlight", @"Underline", @"StrikeOut"] containsObject: type])
+        else if ([self _darlingDrawsWithoutAppearance])
             [self _drawMarkup: type inContext: context];
     } @finally {
         CGContextRestoreGState(context);

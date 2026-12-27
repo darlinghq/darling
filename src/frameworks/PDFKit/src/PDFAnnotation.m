@@ -366,6 +366,56 @@ static id deepCopy(id value, NSUInteger depth)
     return value;
 }
 
+static NSString *slashed(NSString *name)
+{
+    return !name || [name hasPrefix: @"/"] ? name : [@"/" stringByAppendingString: name];
+}
+
+static NSArray *rectArray(NSRect rect)
+{
+    return [NSArray arrayWithObjects:
+        [NSNumber numberWithDouble: NSMinX(rect)], [NSNumber numberWithDouble: NSMinY(rect)],
+        [NSNumber numberWithDouble: NSMaxX(rect)], [NSNumber numberWithDouble: NSMaxY(rect)], nil];
+}
+
+// Whether a key can hold the value. GUESS: the documentation says only what some keys expect.
+static BOOL accepts(NSString *key, id value)
+{
+    CGFloat numbers[4];
+    // a page or an annotation under another key would make a circle of objects that keep each other
+    if ([value isKindOfClass: [PDFPage class]]
+            || ([value isKindOfClass: [PDFAnnotation class]] && ![key isEqualToString: PDFAnnotationKeyPopup]))
+        return NO;
+    if ([key isEqualToString: PDFAnnotationKeyColor]) {
+        if ([value isKindOfClass: [NSColor class]])
+            return YES;
+        NSUInteger count = [value isKindOfClass: [NSArray class]] ? [value count] : 2;
+        return count == 0 || (count != 2 && count <= 4 && getNumbers(value, numbers, count));
+    }
+    if ([key isEqualToString: PDFAnnotationKeyRect])
+        return getNumbers(value, numbers, 4);
+    if ([key isEqualToString: PDFAnnotationKeyContents] || [key isEqualToString: PDFAnnotationKeyTextLabel]
+            || [key isEqualToString: PDFAnnotationKeySubtype])
+        return [value isKindOfClass: [NSString class]];
+    if ([key isEqualToString: PDFAnnotationKeyDate])
+        return [value isKindOfClass: [NSString class]] || [value isKindOfClass: [NSDate class]];
+    if ([key isEqualToString: PDFAnnotationKeyFlags])
+        return [value isKindOfClass: [NSNumber class]];
+    if ([key isEqualToString: PDFAnnotationKeyBorder])
+        return [value isKindOfClass: [NSArray class]] || [value isKindOfClass: [PDFBorder class]];
+    if ([key isEqualToString: PDFAnnotationKeyBorderStyle])
+        return [value isKindOfClass: [NSDictionary class]] || [value isKindOfClass: [PDFBorder class]];
+    if ([key isEqualToString: PDFAnnotationKeyQuadPoints])
+        return [value isKindOfClass: [NSArray class]];
+    if ([key isEqualToString: PDFAnnotationKeyAction])
+        return [value isKindOfClass: [PDFAction class]];
+    if ([key isEqualToString: PDFAnnotationKeyDestination])
+        return [value isKindOfClass: [PDFDestination class]];
+    if ([key isEqualToString: PDFAnnotationKeyPopup])
+        return [value isKindOfClass: [PDFAnnotation class]];
+    return YES;
+}
+
 @implementation PDFAnnotation
 
 - (instancetype)init
@@ -380,12 +430,8 @@ static id deepCopy(id value, NSUInteger depth)
 {
     NSMutableDictionary *values = [NSMutableDictionary dictionaryWithDictionary: properties ?: [NSDictionary dictionary]];
     if (annotationType)
-        [values setObject: [annotationType hasPrefix: @"/"] ? annotationType
-            : [@"/" stringByAppendingString: annotationType] forKey: PDFAnnotationKeySubtype];
-    [values setObject: [NSArray arrayWithObjects:
-        [NSNumber numberWithDouble: NSMinX(bounds)], [NSNumber numberWithDouble: NSMinY(bounds)],
-        [NSNumber numberWithDouble: NSMaxX(bounds)], [NSNumber numberWithDouble: NSMaxY(bounds)], nil]
-        forKey: PDFAnnotationKeyRect];
+        [values setObject: slashed(annotationType) forKey: PDFAnnotationKeySubtype];
+    [values setObject: rectArray(bounds) forKey: PDFAnnotationKeyRect];
     return [self initWithDictionary: values forPage: nil];
 }
 
@@ -444,7 +490,7 @@ static id deepCopy(id value, NSUInteger depth)
 }
 
 // Border and action are made on first use and stored under this lock; the first one stays. The values
-// are never changed where they are: other ones are put in their place, under this lock too.
+// are never changed where they are: a setter puts other ones in their place, under this lock too.
 - (id)_darlingLock
 {
     return _darlingState->reader ?: (id)self;
@@ -644,6 +690,11 @@ static NSArray *dashPattern(id value)
     return [value isKindOfClass: [PDFAnnotation class]] ? value : nil;
 }
 
+- (BOOL)isHighlighted
+{
+    return _darlingState->highlighted;
+}
+
 - (BOOL)hasAppearanceStream
 {
     return _darlingState->appearance != NULL;
@@ -666,7 +717,8 @@ static NSArray *dashPattern(id value)
         if (!targets)
             return nil;
         action = [targets actionOfDictionary: dictionary];
-    } else if (!_darlingState->reader) {
+    } else {
+        // given by an application; a file's are not among the values
         NSDictionary *values = [self _darlingValues];
         id given = [values objectForKey: PDFAnnotationKeyAction];
         id destination = [values objectForKey: PDFAnnotationKeyDestination];
@@ -702,8 +754,224 @@ static NSArray *dashPattern(id value)
 
 - (id)valueForAnnotationKey:(PDFAnnotationKey)key
 {
-    NSString *name = !key || [key hasPrefix: @"/"] ? key : [@"/" stringByAppendingString: key];
+    NSString *name = slashed(key);
     return name ? deepCopy([self _darlingValue: name], 0) : nil;
+}
+
+#pragma mark Changing
+
+- (void)_darlingPostChanged
+{
+    [[NSNotificationCenter defaultCenter] postNotificationName: PDFAnnotationPropertiesChangedNotification
+        object: self];
+}
+
+// NSNull removes a key. A reshaped or recolored annotation that can be drawn without the appearance of
+// its file loses it, so that the change is seen (GUESS). Tells of a change, outside the lock.
+- (void)_darlingChange:(NSDictionary *)changes reshaping:(BOOL)reshaping
+{
+    // compared outside the lock: the values may be an application's objects
+    NSDictionary *old = [self _darlingValues];
+    BOOL changed = NO;
+    for (NSString *key in changes) {
+        id value = [changes objectForKey: key], before = [old objectForKey: key];
+        changed = changed || (value == [NSNull null] ? before != nil : ![value isEqual: before]);
+    }
+    // others would vanish without it; it can also be removed by its key
+    BOOL drops = [changes objectForKey: PDFAnnotationKeyAppearanceDictionary]
+        || (reshaping && [self _darlingDrawsWithoutAppearance]);
+    PDFBorder *border = nil;
+    PDFAction *action = nil;
+    @synchronized ([self _darlingLock]) {
+        NSMutableDictionary *values = [NSMutableDictionary dictionaryWithDictionary: _darlingState->values];
+        for (NSString *key in changes) {
+            id value = [changes objectForKey: key];
+            if (value == [NSNull null])
+                [values removeObjectForKey: key];
+            else
+                [values setObject: value forKey: key];
+            if ([key isEqualToString: PDFAnnotationKeyBorder] || [key isEqualToString: PDFAnnotationKeyBorderStyle]) {
+                border = border ?: _darlingState->border;
+                _darlingState->border = nil;
+            }
+            // one read from the file, or not read yet, is not among the values
+            if ([key isEqualToString: PDFAnnotationKeyAction] || [key isEqualToString: PDFAnnotationKeyDestination]) {
+                action = action ?: _darlingState->action;
+                _darlingState->action = nil;
+                _darlingState->dictionary = NULL;
+                changed = YES;
+            }
+        }
+        if (drops && _darlingState->appearance) {
+            _darlingState->appearance = NULL;
+            changed = YES;
+        }
+        old = _darlingState->values;
+        _darlingState->values = [values copy];
+    }
+    // releasing may run an application's code
+    [old release];
+    [border release];
+    [action release];
+    if (changed)
+        [self _darlingPostChanged];
+}
+
+- (void)_darlingSet:(id)value forKey:(NSString *)key reshaping:(BOOL)reshaping
+{
+    [self _darlingChange: [NSDictionary dictionaryWithObject: value ?: (id)[NSNull null] forKey: key]
+        reshaping: reshaping];
+}
+
+// The quadrilaterals move with the bounds. Moving alone keeps the appearance: it is fitted to the bounds.
+- (void)setBounds:(NSRect)bounds
+{
+    if (!isfinite(bounds.origin.x) || !isfinite(bounds.origin.y)
+            || !isfinite(NSMaxX(bounds)) || !isfinite(NSMaxY(bounds))) {
+        NSLog(@"PDFKit: bounds that are not finite are not taken");
+        return;
+    }
+    NSRect before = [self bounds];
+    if (NSEqualRects(before, bounds) && [self _darlingValue: PDFAnnotationKeyRect])
+        return;
+    NSMutableDictionary *changes = [NSMutableDictionary dictionaryWithObject: rectArray(bounds)
+        forKey: PDFAnnotationKeyRect];
+    id quads = [self _darlingValue: PDFAnnotationKeyQuadPoints];
+    if ([quads isKindOfClass: [NSArray class]] && [quads count]
+            && [[quads objectAtIndex: 0] isKindOfClass: [NSNumber class]]) {
+        NSMutableArray *moved = [NSMutableArray array];
+        CGFloat by[2] = {NSMinX(bounds) - NSMinX(before), NSMinY(bounds) - NSMinY(before)};
+        for (NSUInteger i = 0; i < [quads count]; i++) {
+            id number = [quads objectAtIndex: i];
+            [moved addObject: [number isKindOfClass: [NSNumber class]]
+                ? [NSNumber numberWithDouble: [number doubleValue] + by[i % 2]] : number];
+        }
+        [changes setObject: moved forKey: PDFAnnotationKeyQuadPoints];
+    }
+    [self _darlingChange: changes reshaping: !NSEqualSizes(before.size, bounds.size)];
+}
+
+- (void)setContents:(NSString *)contents
+{
+    [self _darlingSet: [[contents copy] autorelease] forKey: PDFAnnotationKeyContents reshaping: NO];
+}
+
+- (void)setUserName:(NSString *)userName
+{
+    [self _darlingSet: [[userName copy] autorelease] forKey: PDFAnnotationKeyTextLabel reshaping: NO];
+}
+
+- (void)setModificationDate:(NSDate *)date
+{
+    [self _darlingSet: [[date copy] autorelease] forKey: PDFAnnotationKeyDate reshaping: NO];
+}
+
+- (void)setColor:(NSColor *)color
+{
+    NSColor *before = [self color];
+    if (color == before || [color isEqual: before])
+        return;
+    [self _darlingSet: [[color copy] autorelease] forKey: PDFAnnotationKeyColor reshaping: YES];
+}
+
+// The border takes the place of both keys a file may have it under.
+- (void)setBorder:(PDFBorder *)border
+{
+    if (border == [self border])
+        return;
+    [self _darlingChange: [NSDictionary dictionaryWithObjectsAndKeys: border ?: (id)[NSNull null],
+        PDFAnnotationKeyBorder, [NSNull null], PDFAnnotationKeyBorderStyle, nil] reshaping: YES];
+}
+
+// Given relative to the origin of the bounds, kept in page coordinates as a file has them.
+- (void)setQuadrilateralPoints:(NSArray<NSValue *> *)points
+{
+    NSArray *before = [self quadrilateralPoints];
+    if (points == before || [points isEqualToArray: before])
+        return;
+    NSPoint origin = [self bounds].origin;
+    NSMutableArray *numbers = [NSMutableArray array];
+    for (NSValue *value in points) {
+        NSPoint point = [value pointValue];
+        [numbers addObject: [NSNumber numberWithDouble: origin.x + point.x]];
+        [numbers addObject: [NSNumber numberWithDouble: origin.y + point.y]];
+    }
+    [self _darlingSet: [numbers count] ? numbers : nil forKey: PDFAnnotationKeyQuadPoints reshaping: YES];
+}
+
+// GUESS: NoView hides from display only, and Hidden, which hides from paper too, gives way to it.
+- (void)_darlingSetFlags:(NSUInteger)flags
+{
+    if (flags != [self flags])
+        [self _darlingSet: [NSNumber numberWithUnsignedInteger: flags] forKey: PDFAnnotationKeyFlags reshaping: NO];
+}
+
+- (void)setShouldDisplay:(BOOL)shouldDisplay
+{
+    NSUInteger flags = [self flags];
+    [self _darlingSetFlags: shouldDisplay ? flags & ~(NSUInteger)(flagHidden | flagNoView) : flags | flagNoView];
+}
+
+- (void)setShouldPrint:(BOOL)shouldPrint
+{
+    NSUInteger flags = [self flags];
+    if (shouldPrint && (flags & flagHidden))
+        flags = (flags & ~(NSUInteger)flagHidden) | flagNoView;
+    [self _darlingSetFlags: shouldPrint ? flags | flagPrint : flags & ~(NSUInteger)flagPrint];
+}
+
+// A state of the application's, not one of the file's; nothing is drawn differently for it (GUESS).
+- (void)setHighlighted:(BOOL)highlighted
+{
+    if (_darlingState->highlighted == highlighted)
+        return;
+    _darlingState->highlighted = highlighted;
+    [self _darlingPostChanged];
+}
+
+- (void)setAction:(PDFAction *)action
+{
+    if (action == [self action])
+        return;
+    [self _darlingChange: [NSDictionary dictionaryWithObjectsAndKeys: action ?: (id)[NSNull null],
+        PDFAnnotationKeyAction, [NSNull null], PDFAnnotationKeyDestination, nil] reshaping: NO];
+}
+
+// nil takes away only an action of the same kind.
+- (void)setDestination:(PDFDestination *)destination
+{
+    if (destination && destination != [self destination])
+        [self setAction: [[[PDFActionGoTo alloc] initWithDestination: destination] autorelease]];
+    else if (!destination && [self destination])
+        [self setAction: nil];
+}
+
+- (void)setURL:(NSURL *)url
+{
+    if (url && ![url isEqual: [self URL]])
+        [self setAction: [[[PDFActionURL alloc] initWithURL: url] autorelease]];
+    else if (!url && [self URL])
+        [self setAction: nil];
+}
+
+// A pop-up comes to the page of its annotation and leaves with it (GUESS). One that has a pop-up of its
+// own is refused, so that no circle of annotations that keep each other can be made.
+- (void)setPopup:(PDFAnnotation *)popup
+{
+    PDFAnnotation *before = [self popup];
+    if (popup == before)
+        return;
+    if (popup == self || [popup popup]) {
+        NSLog(@"PDFKit: an annotation with a pop-up of its own cannot be a pop-up");
+        return;
+    }
+    PDFPage *page = [self page];
+    BOOL listed = [[page annotations] indexOfObjectIdenticalTo: self] != NSNotFound;
+    [self _darlingSet: popup forKey: PDFAnnotationKeyPopup reshaping: NO];
+    if (listed && before)
+        [page removeAnnotation: before];
+    if (listed && popup)
+        [page addAnnotation: popup];
 }
 
 // The pop-up of a file's annotation, while the page is read: nothing is told of it.
@@ -713,6 +981,58 @@ static NSArray *dashPattern(id value)
     [values setObject: popup forKey: PDFAnnotationKeyPopup];
     [_darlingState->values release];
     _darlingState->values = [values copy];
+}
+
+- (BOOL)setValue:(id)value forAnnotationKey:(PDFAnnotationKey)key
+{
+    NSString *name = slashed(key);
+    if (!name || !value || !accepts(name, value))
+        return NO;
+    value = deepCopy(value, 0);
+    if (!value)
+        return NO;
+    if ([name isEqualToString: PDFAnnotationKeyRect]) {
+        CGFloat c[4];
+        getNumbers(value, c, 4);
+        [self setBounds: NSMakeRect(MIN(c[0], c[2]), MIN(c[1], c[3]), fabs(c[2] - c[0]), fabs(c[3] - c[1]))];
+    } else if ([name isEqualToString: PDFAnnotationKeyPopup]) {
+        [self setPopup: value];
+        return [self popup] == value;
+    } else {
+        if ([name isEqualToString: PDFAnnotationKeySubtype])
+            value = slashed(value);
+        NSMutableDictionary *changes = [NSMutableDictionary dictionaryWithObject: value forKey: name];
+        if ([name isEqualToString: PDFAnnotationKeyBorder])
+            [changes setObject: [NSNull null] forKey: PDFAnnotationKeyBorderStyle];
+        else if ([name isEqualToString: PDFAnnotationKeyBorderStyle])
+            [changes setObject: [NSNull null] forKey: PDFAnnotationKeyBorder];
+        // the same value again is no change
+        BOOL reshaping = ![value isEqual: [self _darlingValue: name]] && [[NSArray arrayWithObjects:
+            PDFAnnotationKeyColor, PDFAnnotationKeyBorder, PDFAnnotationKeyBorderStyle,
+            PDFAnnotationKeyQuadPoints, nil] containsObject: name];
+        [self _darlingChange: changes reshaping: reshaping];
+    }
+    return YES;
+}
+
+- (BOOL)setBoolean:(BOOL)value forAnnotationKey:(PDFAnnotationKey)key
+{
+    return [self setValue: [NSNumber numberWithBool: value] forAnnotationKey: key];
+}
+
+- (void)removeValueForAnnotationKey:(PDFAnnotationKey)key
+{
+    NSString *name = slashed(key);
+    if (!name)
+        return;
+    if ([name isEqualToString: PDFAnnotationKeyPopup]) {
+        [self setPopup: nil];
+        return;
+    }
+    BOOL reshaping = [self _darlingValue: name] && [[NSArray arrayWithObjects: PDFAnnotationKeyColor,
+        PDFAnnotationKeyBorder, PDFAnnotationKeyBorderStyle, PDFAnnotationKeyQuadPoints, nil]
+        containsObject: name];
+    [self _darlingSet: nil forKey: name reshaping: reshaping];
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector

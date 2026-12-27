@@ -16,6 +16,7 @@ struct DarlingPDFAnnotationState {
     PDFDocumentReader *reader;
     CGPDFDictionaryRef dictionary; // until the action has been read from it
     CGPDFStreamRef appearance;     // the normal one, NULL without
+    BOOL highlighted;
 };
 
 // How much may still be copied out of a file.
@@ -29,6 +30,7 @@ typedef struct {
     reader:(PDFDocumentReader *)reader page:(PDFPage *)page budget:(DarlingPDFReadBudget *)budget;
 - (void)_darlingSetPage:(nullable PDFPage *)page;
 - (void)_darlingLinkPopup:(PDFAnnotation *)popup;
+- (BOOL)_darlingDrawsWithoutAppearance;
 @end
 
 @interface PDFBorder (PDFKitInternal)
