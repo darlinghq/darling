@@ -23,6 +23,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 			src/StandardIntentValues.swift
 			src/FileEntity.swift
 			src/IntentFile.swift
+			src/IntentPerson.swift
 			src/IntentDialog.swift
 			src/ParameterOptions.swift
 			src/AppIntentError.swift
