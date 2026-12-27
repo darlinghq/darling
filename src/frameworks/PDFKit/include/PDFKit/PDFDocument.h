@@ -59,6 +59,17 @@ PDFKIT_EXPORT PDFDocumentWriteOption const kPDFDocumentWriteOption_UseAppendMode
 
 NS_ASSUME_NONNULL_BEGIN
 
+// What a search started with beginFindString: tells the delegate of its document.
+@protocol PDFDocumentDelegate <NSObject>
+@optional
+- (void)documentDidBeginDocumentFind:(NSNotification *)notification;
+- (void)documentDidEndDocumentFind:(NSNotification *)notification;
+- (void)documentDidBeginPageFind:(NSNotification *)notification;
+- (void)documentDidEndPageFind:(NSNotification *)notification;
+- (void)documentDidFindMatch:(NSNotification *)notification;
+- (void)didMatchString:(PDFSelection *)instance;
+@end
+
 @interface PDFDocument : NSObject
 {
 @private
@@ -105,6 +116,15 @@ NS_ASSUME_NONNULL_BEGIN
 // Weak reference in PDFKit's interface; clears to nil when the delegate is deallocated.
 @property (nonatomic, assign, nullable) id delegate;
 
+@end
+
+@interface PDFDocument (Find)
+// Searches a page at a time on the main queue, and keeps the document until it is over. A new
+// search cancels the one under way.
+- (void)beginFindString:(NSString *)string withOptions:(NSStringCompareOptions)options;
+- (void)beginFindStrings:(NSArray<NSString *> *)strings withOptions:(NSStringCompareOptions)options;
+- (void)cancelFindString;
+@property (nonatomic, readonly) BOOL isFinding;
 @end
 
 NS_ASSUME_NONNULL_END

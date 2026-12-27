@@ -26,12 +26,16 @@
 @public
     CGPDFDocumentRef _documentRef;
     NSCache *_pageTexts; // by page index; read again when evicted
+    id _find;            // the search under way, see PDFDocumentFind.m
 }
 - (instancetype)initWithDocumentRef:(nullable CGPDFDocumentRef)documentRef;
 @end
 
 @interface PDFDocument (PDFKitInternal)
 - (PDFDocumentReader *)_reader;
+// Adds a selection for each match on the page, in the order of the text.
+- (void)_addMatchesOfString:(NSString *)string options:(NSStringCompareOptions)options
+                     onPage:(PDFPage *)page to:(NSMutableArray *)found;
 @end
 
 @interface PDFPage (PDFKitInternal)
