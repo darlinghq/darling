@@ -2,11 +2,16 @@
 // dh_window_shm: layout of the region one window shares with the provider, its lock, and the pure frame functions on it.
 // Guest and host both use it, so: only uint32 fields, no libc beyond <stdint.h> and <stddef.h>, no clock and no page size.
 // Everything in the region is written by the guest, so the provider copies each field once into a private value and checks that.
+// Words are native-endian, which is little-endian on every host that maps the region; a big-endian guest goes through the host-side client.
 #ifndef DH_WINDOW_SHM_H
 #define DH_WINDOW_SHM_H
 #include <stdint.h>
 #include <stddef.h>
 #include "darlinghost.h"
+
+#if !defined(__BYTE_ORDER__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
+#error "dh_window_shm.h is little-endian only: the region is shared as native words"
+#endif
 
 #define DHW_RING_N 256u
 #define DHW_OFF_LOCK 0u
@@ -18,7 +23,7 @@
 #define DHW_OFF_PIXELS 16384u /* arch-lint: not-page */
 #define DHW_MAX_DIM 4096u
 
-// All words little-endian. head and tail are the event ring's free-running indices, kept here only to fix their offsets.
+// head and tail are the event ring's free-running indices, kept here only to fix their offsets.
 typedef struct dhw_region {
 	uint32_t lock, pad0[31];
 	uint32_t w, h, scale_pct, present_count, x0, y0, x1, y1, notify, pad1[23];
@@ -35,20 +40,35 @@ DH_STATIC_ASSERT(offsetof(dhw_region, events) == DHW_OFF_EVENTS && sizeof(dhw_re
 DH_STATIC_ASSERT(DHW_OFF_EVENTS + DHW_RING_N * sizeof(dh_event) == 9216, region_events_end);
 
 enum { DHW_LOCK_FREE = 0, DHW_LOCK_GUEST = 1, DHW_LOCK_PROVIDER = 2 };
-enum { DHW_TAKEN = 0, DHW_BUSY = 1, DHW_BAD = 2 };
+enum { DHW_TAKEN = 0, DHW_BUSY = 1, DHW_BAD = 2, DHW_NONE = 3 }; // NONE: nothing has been presented yet
 
 // Tests replace these to count reads and to run code in the middle of a copy.
 #ifndef DHW_LOAD
 #define DHW_LOAD(p) __atomic_load_n((p), __ATOMIC_RELAXED)
 #endif
+#ifndef __has_feature
+#define __has_feature(x) 0
+#endif
+#if defined(__SANITIZE_THREAD__) || __has_feature(thread_sanitizer)
+// ThreadSanitizer does not see what libc's memcpy writes, so under it the copy is a loop it can instrument.
+static inline void dhw_copy_bytes(void *d, const void *s, size_t n) {
+	volatile uint8_t *dd = (volatile uint8_t *)d;
+	const volatile uint8_t *ss = (const volatile uint8_t *)s;
+	for (size_t i = 0; i < n; i++) dd[i] = ss[i];
+}
+#define DHW_COPY_DEFAULT(d, s, n) dhw_copy_bytes((d), (s), (n))
+#else
+#define DHW_COPY_DEFAULT(d, s, n) __builtin_memcpy((d), (s), (n))
+#endif
 #ifndef DHW_COPY
-#define DHW_COPY(d, s, n) __builtin_memcpy((d), (s), (n))
+#define DHW_COPY(d, s, n) DHW_COPY_DEFAULT((d), (s), (n))
 #endif
 #define DHW_STORE(p, v) __atomic_store_n((p), (v), __ATOMIC_RELAXED)
 
 typedef struct dhw_frame { uint32_t w, h, scale_pct, count, x0, y0, x1, y1, notify; } dhw_frame;
 // How long a guest waits for the lock: at most max_tries tries, pause() between them (spin, yield, sleep: the caller's ladder).
-typedef struct dhw_wait { uint32_t max_tries; void (*pause)(uint32_t try, void *ctx); void *ctx; } dhw_wait;
+// pause returns 0 to go on, or a status (DH_E_PROVIDER_GONE after a failed ping) that ends the wait and is returned.
+typedef struct dhw_wait { uint32_t max_tries; int32_t (*pause)(uint32_t attempt, void *ctx); void *ctx; } dhw_wait;
 
 static inline uint32_t dhw_stride(uint32_t max_w) { return (max_w * 4u + 63u) & ~63u; }
 // 0 for dimensions outside 1..DHW_MAX_DIM, else the exact byte size of a window region (a queue needs DHW_OFF_PIXELS).
@@ -69,7 +89,7 @@ static inline void dhw_unlock(dhw_region *r, uint32_t who) {
 static inline int32_t dhw_lock_wait(dhw_region *r, uint32_t who, const dhw_wait *wt) {
 	for (uint32_t i = 0; i < wt->max_tries; i++) {
 		if (dhw_lock_try(r, who)) return DH_OK;
-		if (wt->pause) wt->pause(i, wt->ctx);
+		if (wt->pause) { int32_t st = wt->pause(i, wt->ctx); if (st != DH_OK) return st; }
 	}
 	return DH_E_TIMEOUT;
 }
@@ -100,11 +120,14 @@ static inline int32_t dhw_publish(dhw_region *r, uint32_t max_w, uint32_t max_h,
                                   const dh_rect *rects, uint32_t n_rects, uint32_t notify, const dhw_wait *wt) {
 	if (n_rects > 0 && !rects) return DH_E_INVAL;
 	if (n_rects > DH_MAX_RECTS) return DH_E_LIMIT;
-	uint32_t w = d->w, h = d->h, sp = d->stride_px;
-	if (!dhw_region_bytes(max_w, max_h) || w < 1 || w > max_w || h < 1 || h > max_h || sp < w || !dhw_scale_ok(d->scale_pct)) return DH_E_INVAL;
+	dh_present_desc dd = *d; // the caller's threads may change d and rects while we wait for the lock: only these copies are used
+	dh_rect lr[DH_MAX_RECTS];
+	for (uint32_t i = 0; i < n_rects; i++) lr[i] = rects[i];
+	uint32_t w = dd.w, h = dd.h, sp = dd.stride_px;
+	if (!dhw_region_bytes(max_w, max_h) || w < 1 || w > max_w || h < 1 || h > max_h || sp < w || !dhw_scale_ok(dd.scale_pct)) return DH_E_INVAL;
 	if ((((uint64_t)(h - 1) * sp + w) * 4) > src_bytes) return DH_E_INVAL;
 	for (uint32_t i = 0; i < n_rects; i++) {
-		const dh_rect *q = &rects[i];
+		const dh_rect *q = &lr[i];
 		if (q->w <= 0 || q->h <= 0 || q->x < 0 || q->y < 0 || (int64_t)q->x + q->w > w || (int64_t)q->y + q->h > h) return DH_E_INVAL;
 	}
 	int32_t st = dhw_lock_wait(r, DHW_LOCK_GUEST, wt);
@@ -113,13 +136,13 @@ static inline int32_t dhw_publish(dhw_region *r, uint32_t max_w, uint32_t max_h,
 	uint32_t ds = dhw_stride(max_w), ss = sp * 4;
 	uint32_t cw = DHW_LOAD(&r->w), ch = DHW_LOAD(&r->h), cs = DHW_LOAD(&r->scale_pct);
 	uint32_t bx0 = DHW_LOAD(&r->x0), by0 = DHW_LOAD(&r->y0), bx1 = DHW_LOAD(&r->x1), by1 = DHW_LOAD(&r->y1);
-	int full = n_rects == 0 || cw != w || ch != h || cs != d->scale_pct || cw == 0;
+	int full = n_rects == 0 || cw != w || ch != h || cs != dd.scale_pct || cw == 0;
 	uint32_t x0 = 0, y0 = 0, x1 = w, y1 = h;
 	if (full) dhw_copy_rect(px, ds, (const uint8_t *)src, ss, 0, 0, w, h);
 	else {
 		x0 = w; y0 = h; x1 = 0; y1 = 0;
 		for (uint32_t i = 0; i < n_rects; i++) {
-			uint32_t qx = (uint32_t)rects[i].x, qy = (uint32_t)rects[i].y, qw = (uint32_t)rects[i].w, qh = (uint32_t)rects[i].h;
+			uint32_t qx = (uint32_t)lr[i].x, qy = (uint32_t)lr[i].y, qw = (uint32_t)lr[i].w, qh = (uint32_t)lr[i].h;
 			dhw_copy_rect(px, ds, (const uint8_t *)src, ss, qx, qy, qw, qh);
 			if (qx < x0) x0 = qx;
 			if (qy < y0) y0 = qy;
@@ -135,7 +158,7 @@ static inline int32_t dhw_publish(dhw_region *r, uint32_t max_w, uint32_t max_h,
 			} else { x0 = 0; y0 = 0; x1 = w; y1 = h; }
 		}
 	}
-	DHW_STORE(&r->w, w); DHW_STORE(&r->h, h); DHW_STORE(&r->scale_pct, d->scale_pct);
+	DHW_STORE(&r->w, w); DHW_STORE(&r->h, h); DHW_STORE(&r->scale_pct, dd.scale_pct);
 	DHW_STORE(&r->x0, x0); DHW_STORE(&r->y0, y0); DHW_STORE(&r->x1, x1); DHW_STORE(&r->y1, y1);
 	if (notify) DHW_STORE(&r->notify, DHW_LOAD(&r->notify) | 1u);
 	DHW_STORE(&r->present_count, DHW_LOAD(&r->present_count) + 1u);
@@ -144,7 +167,7 @@ static inline int32_t dhw_publish(dhw_region *r, uint32_t max_w, uint32_t max_h,
 }
 
 // Provider side: one try, never waits. Copies each field once, clears the box and notify, checks the copy against the provider's own
-// limits and clips the box to the frame. DHW_BAD still consumes the box; out is then not to be used except for count.
+// limits and clips the box to the frame. DHW_BAD still consumes the box; out is then not to be used except for count. DHW_NONE: no present yet.
 static inline int dhw_take(dhw_region *r, uint32_t max_w, uint32_t max_h, dhw_frame *out) {
 	if (!dhw_lock_try(r, DHW_LOCK_PROVIDER)) return DHW_BUSY;
 	dhw_frame f;
@@ -153,6 +176,7 @@ static inline int dhw_take(dhw_region *r, uint32_t max_w, uint32_t max_h, dhw_fr
 	DHW_STORE(&r->x0, 0); DHW_STORE(&r->y0, 0); DHW_STORE(&r->x1, 0); DHW_STORE(&r->y1, 0); DHW_STORE(&r->notify, 0);
 	dhw_unlock(r, DHW_LOCK_PROVIDER);
 	f.notify = f.notify != 0;
+	if (!(f.w | f.h | f.count)) { *out = f; return DHW_NONE; }
 	if (f.x1 > f.w) f.x1 = f.w;
 	if (f.y1 > f.h) f.y1 = f.h;
 	if (f.x0 >= f.x1 || f.y0 >= f.y1) f.x0 = f.y0 = f.x1 = f.y1 = 0;
@@ -160,23 +184,25 @@ static inline int dhw_take(dhw_region *r, uint32_t max_w, uint32_t max_h, dhw_fr
 	return f.w < 1 || f.w > max_w || f.h < 1 || f.h > max_h || !dhw_scale_ok(f.scale_pct) ? DHW_BAD : DHW_TAKEN;
 }
 
-// Copies the frame out as packed BGRA rows (w * 4 bytes each) under the lock. Too small a buffer is DH_E_TOO_BIG with w and h set;
+// Copies the frame out as BGRA rows of stride_px pixels under the lock. Too small a buffer is DH_E_TOO_BIG with w and h set;
+// a stride below the frame's width is DH_E_INVAL;
 // a window nobody has presented to yields 0x0. The lock is taken as a guest, so a provider reader and a driver exclude each other.
 static inline int32_t dhw_readback(dhw_region *r, uint32_t max_w, uint32_t max_h, uint32_t order, uint32_t alpha, void *out, uint32_t out_bytes,
-                                   uint32_t *w, uint32_t *h, uint32_t *count, const dhw_wait *wt) {
+                                   uint32_t stride_px, uint32_t *w, uint32_t *h, uint32_t *count, const dhw_wait *wt) {
 	int32_t st = dhw_lock_wait(r, DHW_LOCK_GUEST, wt);
 	if (st != DH_OK) return st;
 	uint32_t fw = DHW_LOAD(&r->w), fh = DHW_LOAD(&r->h), fc = DHW_LOAD(&r->present_count);
 	if (fw == 0 && fh == 0) st = DH_OK;
 	else if (fw < 1 || fw > max_w || fh < 1 || fh > max_h) st = DH_E_FAULT;
-	else if ((uint64_t)fw * fh * 4 > out_bytes) st = DH_E_TOO_BIG;
+	else if (stride_px < fw) st = DH_E_INVAL;
+	else if ((((uint64_t)(fh - 1) * stride_px + fw) * 4) > out_bytes) st = DH_E_TOO_BIG;
 	else {
 		const uint8_t *px = (const uint8_t *)r + DHW_OFF_PIXELS;
 		for (uint32_t j = 0; j < fh && st == DH_OK; j++)
-			if (!dhw_row_to_bgra((uint8_t *)out + (size_t)j * fw * 4, px + (size_t)j * dhw_stride(max_w), fw, order, alpha)) st = DH_E_INVAL;
+			if (!dhw_row_to_bgra((uint8_t *)out + (size_t)j * stride_px * 4, px + (size_t)j * dhw_stride(max_w), fw, order, alpha)) st = DH_E_INVAL;
 	}
 	dhw_unlock(r, DHW_LOCK_GUEST);
-	if (st == DH_OK || st == DH_E_TOO_BIG) { *w = fw; *h = fh; *count = fc; }
+	if (st == DH_OK || st == DH_E_TOO_BIG || st == DH_E_INVAL) { *w = fw; *h = fh; *count = fc; }
 	return st;
 }
 #endif
