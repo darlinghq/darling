@@ -95,7 +95,7 @@ __attribute__((visibility("hidden")))
 
 - (NSMenuItem *)menuFormRepresentation
 {
-	NSMenuItem *item = [[NSMenuItem alloc] initWithTitle: @"Collaboration" action: @selector(_togglePopover:) keyEquivalent: @""];
+	NSMenuItem *item = [[NSMenuItem alloc] initWithTitle: @"Sharing options" action: @selector(_togglePopover:) keyEquivalent: @""];
 	item.target = self;
 	return item;
 }
