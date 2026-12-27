@@ -155,7 +155,7 @@ static BOOL visit(CFMutableSetRef seen, const void *object)
     if ([_unreadablePages containsIndex: number])
         return nil;
     PDFPage *page = nil;
-    // Onyx2D raises for some broken page entries, such as a /Rotate that is no right angle.
+    // Onyx2D raises for some broken page entries.
     @try {
         page = [_document pageAtIndex: number - 1];
     } @catch (NSException *exception) {
