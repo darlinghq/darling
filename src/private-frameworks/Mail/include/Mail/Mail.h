@@ -338,6 +338,13 @@ MAIL_EXPORT @interface MFLibraryIMAPStore : MFRemoteStore @end
 + (MFSpecialMailbox *)readLaterMailbox;
 + (MFSpecialMailbox *)followUpMailbox;
 + (MFSpecialMailbox *)sendLaterMailbox;
+- (NSString *)displayName;
+- (NSString *)displayNameUsingAccountNameIfSpecial:(BOOL)useAccountName allowOrphanedAlertString:(BOOL)allowAlert;
+- (NSString *)persistentUIIdentifier;
+- (BOOL)isSpecialMailbox;
+- (BOOL)isDraftsMailbox;
+- (BOOL)isOutbox;
+- (BOOL)isSentMailbox;
 @end
 
 @interface MFSnippetManager (Shared)
