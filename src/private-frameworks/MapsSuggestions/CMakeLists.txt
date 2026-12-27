@@ -14,6 +14,7 @@ add_framework(MapsSuggestions
 
 	SOURCES
 		src/MapsSuggestionsFunctions.m
+		src/MapsSuggestionsNames.m
 
 	DEPENDENCIES
 		system
