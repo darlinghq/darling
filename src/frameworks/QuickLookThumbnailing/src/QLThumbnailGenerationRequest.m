@@ -19,8 +19,9 @@
 
 #import <QuickLookThumbnailing/QLThumbnailGenerationRequest.h>
 #import <UniformTypeIdentifiers/UTCoreTypes.h>
+#import "QLThumbnailing-Private.h"
 
-// Placeholder: the documented parameters and properties are stored. While contentType is unset, or after it
+// minimumDimension is only stored. While contentType is unset, or after it
 // is reset to nil, it is derived from the file extension, as documented.
 @implementation QLThumbnailGenerationRequest
 
@@ -58,6 +59,31 @@
     }
     // GUESS: the documentation does not say what a URL with no extension yields; the generic data type is used.
     return [UTType typeWithFilenameExtension:[_fileURL pathExtension]] ?: UTTypeData;
+}
+
+- (NSURL *)_darlingFileURL
+{
+    return _fileURL;
+}
+
+- (QLThumbnailGenerationRequest *)_darlingCopy
+{
+    QLThumbnailGenerationRequest *copy = [[[QLThumbnailGenerationRequest alloc] initWithFileAtURL:_fileURL size:_size scale:_scale
+                                                                              representationTypes:_representationTypes] autorelease];
+    copy->_contentType = [_contentType copy];
+    copy->_minimumDimension = _minimumDimension;
+    copy->_iconMode = _iconMode;
+    return copy;
+}
+
+- (void)_darlingCancel
+{
+    _isCancelled = YES;
+}
+
+- (BOOL)_darlingIsCancelled
+{
+    return _isCancelled;
 }
 
 - (void)setContentType:(UTType *)contentType
