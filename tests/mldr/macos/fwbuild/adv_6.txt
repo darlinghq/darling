@@ -1,0 +1,119 @@
+### root_variable_looped_over
+@file CMakeLists.txt
+set(s a.c)
+foreach(o IN LISTS DARLING_SWIFT_SDK_OVERLAYS)
+ list(APPEND s ${o})
+endforeach()
+add_library(x SHARED ${s})
+@fail uses DARLING_SWIFT_SDK_OVERLAYS
+### root_variable_appended_to
+@file CMakeLists.txt
+list(APPEND DARLING_SWIFT_SDK_OVERLAYS a.c)
+add_library(x SHARED ${DARLING_SWIFT_SDK_OVERLAYS})
+@fail uses DARLING_SWIFT_SDK_OVERLAYS
+### root_option_composed_name
+@file CMakeLists.txt
+set(s a.c)
+foreach(m TESTS)
+ if(ENABLE_${m})
+  list(APPEND s b.c)
+ endif()
+endforeach()
+add_library(x SHARED ${s})
+@fail uses ENABLE_TESTS
+### root_option_defined_through_a_variable
+@file CMakeLists.txt
+set(s a.c)
+string(CONCAT v ENABLE_ TESTS)
+if(DEFINED ${v})
+ list(APPEND s b.c)
+endif()
+add_library(x SHARED ${s})
+@fail uses ENABLE_TESTS
+### root_list_length_then_test
+@file CMakeLists.txt
+set(s a.c)
+list(LENGTH DARLING_SWIFT_SDK_OVERLAYS n)
+add_library(x SHARED ${s})
+@fail uses DARLING_SWIFT_SDK_OVERLAYS
+### parent_directory_variable
+@file CMakeLists.txt
+set(s a.c)
+foreach(p IN LISTS PARENT_LIST)
+ list(APPEND s ${p})
+endforeach()
+add_library(x SHARED ${s})
+@file ../CMakeLists.txt
+set(PARENT_LIST b.c)
+@fail uses PARENT_LIST
+### root_variable_set_in_the_cfg
+@file CMakeLists.txt
+set(s a.c)
+if(ENABLE_TESTS)
+ list(APPEND s b.c)
+endif()
+add_library(x SHARED ${s})
+@cfg off = ENABLE_TESTS : the real build does not enable the tests
+@expect a.c
+### root_variable_set_by_the_library
+@file CMakeLists.txt
+set(s a.c)
+set(ENABLE_TESTS ON)
+if(ENABLE_TESTS)
+ list(APPEND s b.c)
+endif()
+add_library(x SHARED ${s})
+@expect a.c b.c
+### list_length_does_not_assign
+@file CMakeLists.txt
+set(s a.c)
+list(LENGTH NOWHERE n)
+if(NOWHERE)
+ list(APPEND s b.c)
+endif()
+add_library(x SHARED ${s})
+@fail a condition names a variable nothing sets
+### foreach_in_lists_does_not_assign
+@file CMakeLists.txt
+set(s a.c)
+foreach(o IN LISTS NOWHERE)
+endforeach()
+if(NOWHERE)
+ list(APPEND s b.c)
+endif()
+add_library(x SHARED ${s})
+@fail a condition names a variable nothing sets
+### target_test_off_in_the_cfg
+@file CMakeLists.txt
+set(s a.c)
+if(TARGET swiftFoundation)
+ list(APPEND s b.c)
+endif()
+add_library(x SHARED ${s})
+@cfg off = swiftFoundation : the real build has no Swift toolchain
+@expect a.c
+### target_test_allowed_in_the_cfg
+@file CMakeLists.txt
+set(s a.c)
+if(TARGET swiftFoundation)
+ list(APPEND s b.c)
+endif()
+add_library(x SHARED ${s})
+@cfg allow = target(swiftFoundation) : the real root creates it
+@expect a.c b.c
+### target_allow_needs_a_reason
+@file CMakeLists.txt
+add_library(x SHARED a.c)
+@cfg allow = target(swiftFoundation)
+@fail allow =
+### global_property_allowed_in_the_cfg
+@file CMakeLists.txt
+get_property(g GLOBAL PROPERTY ROOT_SRCS)
+add_library(x SHARED a.c ${g})
+@cfg allow = global_property(ROOT_SRCS) : only feeds link flags in the real root
+@expect a.c
+### global_property_allow_needs_a_reason
+@file CMakeLists.txt
+add_library(x SHARED a.c)
+@cfg allow = global_property(ROOT_SRCS)
+@fail allow =
