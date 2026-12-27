@@ -2102,10 +2102,10 @@ if (TARGET AMPDesktopUI AND DARLING_ARCHS_64BIT)
 endif()
 
 # Private frameworks of Maps, News and Weather
-if (TARGET MapsSync AND TARGET TeaFoundation AND DARLING_ARCHS_64BIT)
+if (TARGET MapsSync AND TARGET swiftTeaFoundation AND DARLING_ARCHS_64BIT)
 	darling_guest_test(private_stub_mapssync ARCHS ${DARLING_ARCHS_64BIT})
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
-		add_dependencies(private_stub_mapssync_${arch} MapsSync TeaFoundation)
+		add_dependencies(private_stub_mapssync_${arch} MapsSync swiftTeaFoundation)
 	endforeach()
 endif()
 
