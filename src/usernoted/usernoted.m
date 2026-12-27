@@ -53,6 +53,7 @@ extern int __darling_vchroot_expand(const char* path, char* out) __attribute__((
 @property (nonatomic, assign) double timeInterval;
 @property (nonatomic, assign) BOOL repeats;
 @property (nonatomic, strong) dispatch_source_t timerSource;
+@property (nonatomic, assign) xpc_connection_t client; /* that scheduled it (NSUserNotification only), retained */
 @end
 
 @implementation UNRecord
@@ -64,6 +65,8 @@ extern int __darling_vchroot_expand(const char* path, char* out) __attribute__((
 		dispatch_release(_timerSource);
 		_timerSource = NULL;
 	}
+	if (_client)
+		xpc_release(_client);
 	[_identifier release];
 	[_bundleID release];
 	[_bundlePath release];
@@ -121,6 +124,20 @@ static UNClientSession* session_for_bundle(NSString* bundle_id)
 	for (UNClientSession* s in s_clients)
 	{
 		if ([s.bundleID isEqualToString:bundle_id])
+			return s;
+	}
+	return nil;
+}
+
+/* The client to ask how to present the notification, or nil. A NSUserNotification is known only to the
+ * program that scheduled it; one that is due at once is not asked about, as that program has just done so. */
+static UNClientSession* session_to_ask(UNRecord* r)
+{
+	if (!r.isNSUser)
+		return session_for_bundle(r.bundleID);
+	for (UNClientSession* s in s_clients)
+	{
+		if (r.client != NULL && s.connection == r.client)
 			return s;
 	}
 	return nil;
@@ -396,7 +413,7 @@ static void post_record_to_desktop(UNRecord* r)
 {
 	r.date = [NSDate date];
 
-	UNClientSession* session = r.isNSUser ? nil : session_for_bundle(r.bundleID);
+	UNClientSession* session = session_to_ask(r);
 	if (session == nil || session.connection == NULL)
 	{
 		show_record_on_desktop(r, YES);
@@ -405,6 +422,7 @@ static void post_record_to_desktop(UNRecord* r)
 
 	xpc_object_t request = xpc_dictionary_create(NULL, NULL, 0);
 	xpc_dictionary_set_string(request, UN_KEY_OP, UN_OP_WILL_PRESENT);
+	xpc_dictionary_set_bool(request, UN_KEY_IS_NSUSER, r.isNSUser);
 	xpc_dictionary_set_string(request, UN_KEY_NOTIFICATION_ID, [r.identifier UTF8String]);
 	if (r.title) xpc_dictionary_set_string(request, UN_KEY_TITLE, [r.title UTF8String]);
 	if (r.subtitle) xpc_dictionary_set_string(request, UN_KEY_SUBTITLE, [r.subtitle UTF8String]);
@@ -613,6 +631,8 @@ static void handle_client_message(xpc_connection_t conn, xpc_object_t msg)
 		}
 		else
 		{
+			if (is_nsuser)
+				r.client = (xpc_connection_t) xpc_retain(conn);
 			schedule_record(r, fire_date, time_interval, repeats);
 		}
 		[r release];

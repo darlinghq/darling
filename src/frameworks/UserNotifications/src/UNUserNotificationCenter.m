@@ -71,6 +71,7 @@ static UNUserNotificationCenter *s_currentCenter = nil;
 /*
  * Whether this process is the active (foreground) application. A process that never created an
  * NSApplication (a command-line tool, a daemon) is not. NSApp is read without being created.
+ * NSUserNotification.m in Foundation does the same.
  */
 static BOOL application_is_active(void)
 {
