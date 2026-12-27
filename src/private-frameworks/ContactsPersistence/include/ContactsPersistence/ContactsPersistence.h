@@ -342,6 +342,87 @@ CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCDSocialProfileServiceName
 CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCDSocialProfileTeamIdentifierKey;
 CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCDSocialProfileURLStringKey;
 CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCDSocialProfileUserIdentifierKey;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCDSocialProfileUsernameKey;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCDURLAddressURLKey;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCalenderURIsRelationshipName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABContactIndexRelationshipName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABContainerRecordType;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABContainerRelationshipName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABContainerWhereContactIsMeRelationshipName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCoreDataAbstractGroupEntityName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCoreDataAccountEntityName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCoreDataAddressingGrammarEntityName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCoreDataAlertToneEntityName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCoreDataCalendarURIEntityName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCoreDataContactDateComponentsEntityName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCoreDataContactEntityName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCoreDataContactIndexEntityName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCoreDataContainerEntityName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCoreDataCountryEntityName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCoreDataCustomPropertyEntityName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCoreDataCustomPropertyValueEntityName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCoreDataDateComponentsEntityName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCoreDataDateEntityName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCoreDataDeletedRecordLogEntityName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCoreDataDistributionListConfigEntityName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCoreDataEmailAddressEntityName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCoreDataGroupEntityName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCoreDataInfoEntityName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCoreDataMessagingAddressEntityName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCoreDataNoteEntityName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCoreDataPhoneNumberEntityName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCoreDataPostalAddressEntityName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCoreDataPropertyValueEntityName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCoreDataRecordEntityName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCoreDataRelatedNameEntityName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCoreDataRemoteLocationEntityName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCoreDataServiceEntityName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCoreDataSmartGroupEntityName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCoreDataSocialProfileEntityName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCoreDataSubscribedContactEntityName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCoreDataSubscribedGroupEntityName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCoreDataURLAddressEntityName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABCoreDataUnknownPropertyEntityName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABDatesRelationshipName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABDistributionListConfigsRelationshipName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABEmailAddressesRelationshipName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABGroupRecordType;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABInfoRecordType;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABLogRecordType;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABMessagingAddressesRelationshipName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABNoteRelationshipName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABParentGroupsRelationshipName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABPersonRecordType;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABPhoneNumbersRelationshipName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABPostalAddressesRelationshipName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABRelatedNamesRelationshipName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABSmartGroupRecordType;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABSocialProfileRelationshipName;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABSubscribedGroupRecordType;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABSubscribedPersonRecordType;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABSubscriptionRecordType;
+CONTACTSPERSISTENCE_EXPORT extern NSString * const kABUrlAddresses;
+
+/* GUESS: signatures unknown. */
+CONTACTSPERSISTENCE_EXPORT void *ABCDSocialProfileEquivalentValues(void);
+CONTACTSPERSISTENCE_EXPORT void *CNPersistentStoreURLForBaseURLAndIdentifier(void);
+
+/* Rung 4: blocks, by a guest probe. GUESS: their signatures and results (see PROVENANCE.md). */
+CONTACTSPERSISTENCE_EXPORT extern id (^const ABCDCompareByOrderingIndex)(void);
+CONTACTSPERSISTENCE_EXPORT extern id (^const ABCDCompareByOrderingIndexWithPrimaryFirst)(void);
+CONTACTSPERSISTENCE_EXPORT extern id (^const ABCDRecordPersistentStoreURLTransform)(void);
+CONTACTSPERSISTENCE_EXPORT extern id (^const ABCDRecordToUniqueIdTransform)(void);
+CONTACTSPERSISTENCE_EXPORT extern id (^const ABCustomPropertyDescriptionToPropertyAndTypeReduction)(void);
+CONTACTSPERSISTENCE_EXPORT extern id (^const ABIsABCDContact)(void);
+CONTACTSPERSISTENCE_EXPORT extern id (^const ABIsABCDRecord)(void);
+CONTACTSPERSISTENCE_EXPORT extern id (^const CNAccountDescriptionBaseURL)(void);
+CONTACTSPERSISTENCE_EXPORT extern id (^const CNAccountDescriptionContainerRepresentation)(void);
+CONTACTSPERSISTENCE_EXPORT extern id (^const CNAccountDescriptionIdentifier)(void);
+CONTACTSPERSISTENCE_EXPORT extern id (^const CNAccountDescriptionIsAccountMine)(void);
+CONTACTSPERSISTENCE_EXPORT extern id (^const CNAccountDescriptionIsEnabled)(void);
+CONTACTSPERSISTENCE_EXPORT extern id (^const CNAccountDescriptionIsPersistent)(void);
+CONTACTSPERSISTENCE_EXPORT extern id (^const CNAccountDescriptionIsServerAccount)(void);
+CONTACTSPERSISTENCE_EXPORT extern id (^const CNAccountDescriptionPersistentStoreURL)(void);
 
 CONTACTSPERSISTENCE_EXPORT @interface ABCDContainer : NSObject @end
 CONTACTSPERSISTENCE_EXPORT @interface ABCDContainerDiff : NSObject @end

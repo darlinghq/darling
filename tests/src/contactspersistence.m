@@ -34,18 +34,22 @@ static const char *const kTail = "/ContactsPersistence.framework/Versions/A/Cont
 static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 / 1.0.0 */
 
 static const char *const kExpectedSyms[] = {
-	"_ABCDAccountContainerSuffix", "_ABCDActivityAlertRingtoneKey", "_ABCDActivityAlertTextToneKey", "_ABCDContainerGuardianRestrictedKey",
-	"_ABCDContainerLastSyncDateKey", "_ABCDContainerNameKey", "_ABCDContainerTypeKey", "_ABCDUnifiedContactInfoEntityName",
-	"_CNCDActivityAlertKeyRingtone", "_CNCDActivityAlertKeyTextTone", "_CNCDActivityAlertKeyToneDictionary", "_CNCDAddressingGrammarKeyAddressingGrammar",
-	"_CNCDCalendarURIKeyURL", "_CNCDCardDAVLegacyCustomPropertyExternalCollectionPath", "_CNCDCardDAVLegacyCustomPropertyExternalFilename",
-	"_CNCDCardDAVLegacyCustomPropertyExternalGroupBehavior", "_CNCDCardDAVLegacyCustomPropertyExternalHash",
-	"_CNCDCardDAVLegacyCustomPropertyExternalModificationTag", "_CNCDCardDAVLegacyCustomPropertyExternalUUID",
-	"_CNCDCardDAVLegacyCustomPropertySyncStatus", "_CNCDCardDAVLegacyGroupBehaviorAlternateCollection", "_CNCDCardDAVLegacyGroupBehaviorSharedCollection",
-	"_CNCDCardDAVLegacyGroupBehaviorUserCollection", "_CNCDCardDAVLegacyGroupBehaviorUserData", "_CNCDContactIOSLegacyIdentifier",
-	"_CNCDContactKeyAddressingGrammar", "_CNCDContactKeyAlertTone", "_CNCDContactKeyAvatarRecipeData", "_CNCDContactKeyBirthday",
-	"_CNCDContactKeyBirthdayComponents", "_CNCDContactKeyBirthdayYear", "_CNCDContactKeyBirthdayYearless", "_CNCDContactKeyCalenderURIs",
-	"_CNCDContactKeyContactIndex", "_CNCDContactKeyContainer", "_CNCDContactKeyContainerWhereContactIsMe", "_CNCDContactKeyCropRect",
-	"_CNCDContactKeyCropRectHash", "_CNCDContactKeyCropRectID", "_CNCDContactKeyDates", "_CNCDContactKeyDepartment",
+	"_ABCDAccountContainerSuffix", "_ABCDActivityAlertRingtoneKey", "_ABCDActivityAlertTextToneKey", "_ABCDCompareByOrderingIndex",
+	"_ABCDCompareByOrderingIndexWithPrimaryFirst", "_ABCDContainerGuardianRestrictedKey", "_ABCDContainerLastSyncDateKey", "_ABCDContainerNameKey",
+	"_ABCDContainerTypeKey", "_ABCDRecordPersistentStoreURLTransform", "_ABCDRecordToUniqueIdTransform", "_ABCDSocialProfileEquivalentValues",
+	"_ABCDUnifiedContactInfoEntityName", "_ABCustomPropertyDescriptionToPropertyAndTypeReduction", "_ABIsABCDContact", "_ABIsABCDRecord",
+	"_CNAccountDescriptionBaseURL", "_CNAccountDescriptionContainerRepresentation", "_CNAccountDescriptionIdentifier",
+	"_CNAccountDescriptionIsAccountMine", "_CNAccountDescriptionIsEnabled", "_CNAccountDescriptionIsPersistent", "_CNAccountDescriptionIsServerAccount",
+	"_CNAccountDescriptionPersistentStoreURL", "_CNCDActivityAlertKeyRingtone", "_CNCDActivityAlertKeyTextTone", "_CNCDActivityAlertKeyToneDictionary",
+	"_CNCDAddressingGrammarKeyAddressingGrammar", "_CNCDCalendarURIKeyURL", "_CNCDCardDAVLegacyCustomPropertyExternalCollectionPath",
+	"_CNCDCardDAVLegacyCustomPropertyExternalFilename", "_CNCDCardDAVLegacyCustomPropertyExternalGroupBehavior",
+	"_CNCDCardDAVLegacyCustomPropertyExternalHash", "_CNCDCardDAVLegacyCustomPropertyExternalModificationTag",
+	"_CNCDCardDAVLegacyCustomPropertyExternalUUID", "_CNCDCardDAVLegacyCustomPropertySyncStatus", "_CNCDCardDAVLegacyGroupBehaviorAlternateCollection",
+	"_CNCDCardDAVLegacyGroupBehaviorSharedCollection", "_CNCDCardDAVLegacyGroupBehaviorUserCollection", "_CNCDCardDAVLegacyGroupBehaviorUserData",
+	"_CNCDContactIOSLegacyIdentifier", "_CNCDContactKeyAddressingGrammar", "_CNCDContactKeyAlertTone", "_CNCDContactKeyAvatarRecipeData",
+	"_CNCDContactKeyBirthday", "_CNCDContactKeyBirthdayComponents", "_CNCDContactKeyBirthdayYear", "_CNCDContactKeyBirthdayYearless",
+	"_CNCDContactKeyCalenderURIs", "_CNCDContactKeyContactIndex", "_CNCDContactKeyContainer", "_CNCDContactKeyContainerWhereContactIsMe",
+	"_CNCDContactKeyCropRect", "_CNCDContactKeyCropRectHash", "_CNCDContactKeyCropRectID", "_CNCDContactKeyDates", "_CNCDContactKeyDepartment",
 	"_CNCDContactKeyDistributionListConfigs", "_CNCDContactKeyDowntimeWhitelist", "_CNCDContactKeyEmailAddresses", "_CNCDContactKeyFirstName",
 	"_CNCDContactKeyIdentitityUniqueId", "_CNCDContactKeyImageData", "_CNCDContactKeyImageHash", "_CNCDContactKeyImageReference",
 	"_CNCDContactKeyImageSyncFailedTime", "_CNCDContactKeyImageType", "_CNCDContactKeyIndexStringForIndexing", "_CNCDContactKeyIsCompany",
@@ -105,9 +109,9 @@ static const char *const kExpectedSyms[] = {
 	"_CNEWSEntityNameContactFolder", "_CNEWSEntityNameContactMapping", "_CNEWSEntityNameDistributionListMapping", "_CNEWSEntityNameItemMapping",
 	"_CNEWSEntityNameMapping", "_CNEWSMappingKeyChangeKey", "_CNEWSMappingKeyContactsIdentifier", "_CNEWSMappingKeyFlags", "_CNEWSMappingKeyItemId",
 	"_CNFilenameContactsDatabase", "_CNFilenameExchangeSyncDatabase", "_CNLocalAccountIdentifier", "_CNPathComponentSources",
-	"_OBJC_CLASS_$_ABCDAddressingGrammar", "_OBJC_CLASS_$_ABCDAlertTone", "_OBJC_CLASS_$_ABCDCalendarURI", "_OBJC_CLASS_$_ABCDContact",
-	"_OBJC_CLASS_$_ABCDContactDate", "_OBJC_CLASS_$_ABCDContactIndex", "_OBJC_CLASS_$_ABCDContainer", "_OBJC_CLASS_$_ABCDContainerDiff",
-	"_OBJC_CLASS_$_ABCDContainerPermissions", "_OBJC_CLASS_$_ABCDContainerUpdate", "_OBJC_CLASS_$_ABCDCustomProperty",
+	"_CNPersistentStoreURLForBaseURLAndIdentifier", "_OBJC_CLASS_$_ABCDAddressingGrammar", "_OBJC_CLASS_$_ABCDAlertTone", "_OBJC_CLASS_$_ABCDCalendarURI",
+	"_OBJC_CLASS_$_ABCDContact", "_OBJC_CLASS_$_ABCDContactDate", "_OBJC_CLASS_$_ABCDContactIndex", "_OBJC_CLASS_$_ABCDContainer",
+	"_OBJC_CLASS_$_ABCDContainerDiff", "_OBJC_CLASS_$_ABCDContainerPermissions", "_OBJC_CLASS_$_ABCDContainerUpdate", "_OBJC_CLASS_$_ABCDCustomProperty",
 	"_OBJC_CLASS_$_ABCDCustomPropertyValue", "_OBJC_CLASS_$_ABCDDateComponents", "_OBJC_CLASS_$_ABCDDeletedRecordLog",
 	"_OBJC_CLASS_$_ABCDDistributionListConfig", "_OBJC_CLASS_$_ABCDEmailAddress", "_OBJC_CLASS_$_ABCDGroup", "_OBJC_CLASS_$_ABCDInfo",
 	"_OBJC_CLASS_$_ABCDLegacyFilesystemImageHelper", "_OBJC_CLASS_$_ABCDMessagingAddress", "_OBJC_CLASS_$_ABCDNote", "_OBJC_CLASS_$_ABCDOwnedObject",
@@ -190,7 +194,23 @@ static const char *const kExpectedSyms[] = {
 	"_kABCDInstantMessagingAddressUserIdentifierKey", "_kABCDSocialProfileBundleIdentifiersKey", "_kABCDSocialProfileCustomValueDataKey",
 	"_kABCDSocialProfileCustomValuesDataKey", "_kABCDSocialProfileCustomValuesKey", "_kABCDSocialProfileDisplayNameKey",
 	"_kABCDSocialProfileDisplayValueKey", "_kABCDSocialProfileServiceNameKey", "_kABCDSocialProfileTeamIdentifierKey", "_kABCDSocialProfileURLStringKey",
-	"_kABCDSocialProfileUserIdentifierKey",
+	"_kABCDSocialProfileUserIdentifierKey", "_kABCDSocialProfileUsernameKey", "_kABCDURLAddressURLKey", "_kABCalenderURIsRelationshipName",
+	"_kABContactIndexRelationshipName", "_kABContainerRecordType", "_kABContainerRelationshipName", "_kABContainerWhereContactIsMeRelationshipName",
+	"_kABCoreDataAbstractGroupEntityName", "_kABCoreDataAccountEntityName", "_kABCoreDataAddressingGrammarEntityName", "_kABCoreDataAlertToneEntityName",
+	"_kABCoreDataCalendarURIEntityName", "_kABCoreDataContactDateComponentsEntityName", "_kABCoreDataContactEntityName",
+	"_kABCoreDataContactIndexEntityName", "_kABCoreDataContainerEntityName", "_kABCoreDataCountryEntityName", "_kABCoreDataCustomPropertyEntityName",
+	"_kABCoreDataCustomPropertyValueEntityName", "_kABCoreDataDateComponentsEntityName", "_kABCoreDataDateEntityName",
+	"_kABCoreDataDeletedRecordLogEntityName", "_kABCoreDataDistributionListConfigEntityName", "_kABCoreDataEmailAddressEntityName",
+	"_kABCoreDataGroupEntityName", "_kABCoreDataInfoEntityName", "_kABCoreDataMessagingAddressEntityName", "_kABCoreDataNoteEntityName",
+	"_kABCoreDataPhoneNumberEntityName", "_kABCoreDataPostalAddressEntityName", "_kABCoreDataPropertyValueEntityName", "_kABCoreDataRecordEntityName",
+	"_kABCoreDataRelatedNameEntityName", "_kABCoreDataRemoteLocationEntityName", "_kABCoreDataServiceEntityName", "_kABCoreDataSmartGroupEntityName",
+	"_kABCoreDataSocialProfileEntityName", "_kABCoreDataSubscribedContactEntityName", "_kABCoreDataSubscribedGroupEntityName",
+	"_kABCoreDataURLAddressEntityName", "_kABCoreDataUnknownPropertyEntityName", "_kABDatesRelationshipName",
+	"_kABDistributionListConfigsRelationshipName", "_kABEmailAddressesRelationshipName", "_kABGroupRecordType", "_kABInfoRecordType", "_kABLogRecordType",
+	"_kABMessagingAddressesRelationshipName", "_kABNoteRelationshipName", "_kABParentGroupsRelationshipName", "_kABPersonRecordType",
+	"_kABPhoneNumbersRelationshipName", "_kABPostalAddressesRelationshipName", "_kABRelatedNamesRelationshipName", "_kABSmartGroupRecordType",
+	"_kABSocialProfileRelationshipName", "_kABSubscribedGroupRecordType", "_kABSubscribedPersonRecordType", "_kABSubscriptionRecordType",
+	"_kABUrlAddresses",
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
@@ -338,11 +358,44 @@ static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
 	{"kABCDSocialProfileDisplayNameKey", "displayname"}, {"kABCDSocialProfileDisplayValueKey", "displayValue"},
 	{"kABCDSocialProfileServiceNameKey", "serviceName"}, {"kABCDSocialProfileTeamIdentifierKey", "teamIdentifier"},
 	{"kABCDSocialProfileURLStringKey", "urlString"}, {"kABCDSocialProfileUserIdentifierKey", "userIdentifier"},
+	{"kABCDSocialProfileUsernameKey", "username"}, {"kABCDURLAddressURLKey", "url"}, {"kABCalenderURIsRelationshipName", "calendarURIs"},
+	{"kABContactIndexRelationshipName", "contactIndex"}, {"kABContainerRecordType", "ABContainer"}, {"kABContainerRelationshipName", "container"},
+	{"kABContainerWhereContactIsMeRelationshipName", "containerWhereContactIsMe"}, {"kABCoreDataAbstractGroupEntityName", "ABCDAbstractGroup"},
+	{"kABCoreDataAccountEntityName", "CNCDAccount"}, {"kABCoreDataAddressingGrammarEntityName", "ABCDAddressingGrammar"},
+	{"kABCoreDataAlertToneEntityName", "ABCDAlertTone"}, {"kABCoreDataCalendarURIEntityName", "ABCDCalendarURI"},
+	{"kABCoreDataContactDateComponentsEntityName", "ABCDContactDateComponents"}, {"kABCoreDataContactEntityName", "ABCDContact"},
+	{"kABCoreDataContactIndexEntityName", "ABCDContactIndex"}, {"kABCoreDataContainerEntityName", "CNCDContainer"},
+	{"kABCoreDataCountryEntityName", "ABCDCountry"}, {"kABCoreDataCustomPropertyEntityName", "ABCDCustomProperty"},
+	{"kABCoreDataCustomPropertyValueEntityName", "ABCDCustomPropertyValue"}, {"kABCoreDataDateComponentsEntityName", "ABCDDateComponents"},
+	{"kABCoreDataDateEntityName", "ABCDContactDate"}, {"kABCoreDataDeletedRecordLogEntityName", "ABCDDeletedRecordLog"},
+	{"kABCoreDataDistributionListConfigEntityName", "ABCDDistributionListConfig"}, {"kABCoreDataEmailAddressEntityName", "ABCDEmailAddress"},
+	{"kABCoreDataGroupEntityName", "ABCDGroup"}, {"kABCoreDataInfoEntityName", "ABCDInfo"},
+	{"kABCoreDataMessagingAddressEntityName", "ABCDMessagingAddress"}, {"kABCoreDataNoteEntityName", "ABCDNote"},
+	{"kABCoreDataPhoneNumberEntityName", "ABCDPhoneNumber"}, {"kABCoreDataPostalAddressEntityName", "ABCDPostalAddress"},
+	{"kABCoreDataPropertyValueEntityName", "ABCDPropertyValue"}, {"kABCoreDataRecordEntityName", "ABCDRecord"},
+	{"kABCoreDataRelatedNameEntityName", "ABCDRelatedName"}, {"kABCoreDataRemoteLocationEntityName", "ABCDRemoteLocation"},
+	{"kABCoreDataServiceEntityName", "ABCDService"}, {"kABCoreDataSmartGroupEntityName", "ABCDSmartGroup"},
+	{"kABCoreDataSocialProfileEntityName", "ABCDSocialProfile"}, {"kABCoreDataSubscribedContactEntityName", "ABCDSubscribedContact"},
+	{"kABCoreDataSubscribedGroupEntityName", "ABCDSubscribedGroup"}, {"kABCoreDataURLAddressEntityName", "ABCDURLAddress"},
+	{"kABCoreDataUnknownPropertyEntityName", "ABCDUnknownProperty"}, {"kABDatesRelationshipName", "dates"},
+	{"kABDistributionListConfigsRelationshipName", "distributionListConfigs"}, {"kABEmailAddressesRelationshipName", "emailAddresses"},
+	{"kABGroupRecordType", "ABGroup"}, {"kABInfoRecordType", "ABInfo"}, {"kABLogRecordType", "ABLog"},
+	{"kABMessagingAddressesRelationshipName", "messagingAddresses"}, {"kABNoteRelationshipName", "note"},
+	{"kABParentGroupsRelationshipName", "parentGroups"}, {"kABPersonRecordType", "ABPerson"}, {"kABPhoneNumbersRelationshipName", "phoneNumbers"},
+	{"kABPostalAddressesRelationshipName", "postalAddresses"}, {"kABRelatedNamesRelationshipName", "relatedNames"},
+	{"kABSmartGroupRecordType", "ABSmartGroup"}, {"kABSocialProfileRelationshipName", "socialProfiles"},
+	{"kABSubscribedGroupRecordType", "ABSubscribedGroup"}, {"kABSubscribedPersonRecordType", "ABSubscribedPerson"},
+	{"kABSubscriptionRecordType", "ABSubscriptionRecord"}, {"kABUrlAddresses", "urlAddresses"},
+};
+
+static const char *const kFunctions[] = {
+	"ABCDSocialProfileEquivalentValues", "CNPersistentStoreURLForBaseURLAndIdentifier",
 };
 
 enum {
 	kExpectedCount = (int)(sizeof(kExpectedSyms) / sizeof(kExpectedSyms[0])),
 	kStringCount = (int)(sizeof(kExpectedStrings) / sizeof(kExpectedStrings[0])),
+	kFunctionCount = (int)(sizeof(kFunctions) / sizeof(kFunctions[0])),
 	kClassCount = 106,
 };
 
@@ -684,6 +737,11 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
+		for (int i = 0; i < kFunctionCount; ++i) {
+			void *(*fn)(void) = (void *(*)(void))dlsym(h, kFunctions[i]);
+			f += check_sym_owner((void *)fn, hdr, kFunctions[i]);
+			if (fn && fn()) { fprintf(stderr, "FAIL %s returned a value\n", kFunctions[i]); ++f; }
+		}
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {
 			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;

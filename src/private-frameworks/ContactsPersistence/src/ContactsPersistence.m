@@ -339,6 +339,89 @@ CONTACTSPERSISTENCE_EXPORT NSString * const kABCDSocialProfileServiceNameKey = @
 CONTACTSPERSISTENCE_EXPORT NSString * const kABCDSocialProfileTeamIdentifierKey = @"teamIdentifier";
 CONTACTSPERSISTENCE_EXPORT NSString * const kABCDSocialProfileURLStringKey = @"urlString";
 CONTACTSPERSISTENCE_EXPORT NSString * const kABCDSocialProfileUserIdentifierKey = @"userIdentifier";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCDSocialProfileUsernameKey = @"username";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCDURLAddressURLKey = @"url";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCalenderURIsRelationshipName = @"calendarURIs";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABContactIndexRelationshipName = @"contactIndex";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABContainerRecordType = @"ABContainer";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABContainerRelationshipName = @"container";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABContainerWhereContactIsMeRelationshipName = @"containerWhereContactIsMe";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCoreDataAbstractGroupEntityName = @"ABCDAbstractGroup";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCoreDataAccountEntityName = @"CNCDAccount";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCoreDataAddressingGrammarEntityName = @"ABCDAddressingGrammar";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCoreDataAlertToneEntityName = @"ABCDAlertTone";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCoreDataCalendarURIEntityName = @"ABCDCalendarURI";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCoreDataContactDateComponentsEntityName = @"ABCDContactDateComponents";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCoreDataContactEntityName = @"ABCDContact";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCoreDataContactIndexEntityName = @"ABCDContactIndex";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCoreDataContainerEntityName = @"CNCDContainer";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCoreDataCountryEntityName = @"ABCDCountry";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCoreDataCustomPropertyEntityName = @"ABCDCustomProperty";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCoreDataCustomPropertyValueEntityName = @"ABCDCustomPropertyValue";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCoreDataDateComponentsEntityName = @"ABCDDateComponents";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCoreDataDateEntityName = @"ABCDContactDate";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCoreDataDeletedRecordLogEntityName = @"ABCDDeletedRecordLog";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCoreDataDistributionListConfigEntityName = @"ABCDDistributionListConfig";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCoreDataEmailAddressEntityName = @"ABCDEmailAddress";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCoreDataGroupEntityName = @"ABCDGroup";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCoreDataInfoEntityName = @"ABCDInfo";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCoreDataMessagingAddressEntityName = @"ABCDMessagingAddress";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCoreDataNoteEntityName = @"ABCDNote";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCoreDataPhoneNumberEntityName = @"ABCDPhoneNumber";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCoreDataPostalAddressEntityName = @"ABCDPostalAddress";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCoreDataPropertyValueEntityName = @"ABCDPropertyValue";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCoreDataRecordEntityName = @"ABCDRecord";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCoreDataRelatedNameEntityName = @"ABCDRelatedName";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCoreDataRemoteLocationEntityName = @"ABCDRemoteLocation";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCoreDataServiceEntityName = @"ABCDService";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCoreDataSmartGroupEntityName = @"ABCDSmartGroup";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCoreDataSocialProfileEntityName = @"ABCDSocialProfile";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCoreDataSubscribedContactEntityName = @"ABCDSubscribedContact";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCoreDataSubscribedGroupEntityName = @"ABCDSubscribedGroup";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCoreDataURLAddressEntityName = @"ABCDURLAddress";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABCoreDataUnknownPropertyEntityName = @"ABCDUnknownProperty";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABDatesRelationshipName = @"dates";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABDistributionListConfigsRelationshipName = @"distributionListConfigs";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABEmailAddressesRelationshipName = @"emailAddresses";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABGroupRecordType = @"ABGroup";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABInfoRecordType = @"ABInfo";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABLogRecordType = @"ABLog";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABMessagingAddressesRelationshipName = @"messagingAddresses";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABNoteRelationshipName = @"note";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABParentGroupsRelationshipName = @"parentGroups";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABPersonRecordType = @"ABPerson";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABPhoneNumbersRelationshipName = @"phoneNumbers";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABPostalAddressesRelationshipName = @"postalAddresses";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABRelatedNamesRelationshipName = @"relatedNames";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABSmartGroupRecordType = @"ABSmartGroup";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABSocialProfileRelationshipName = @"socialProfiles";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABSubscribedGroupRecordType = @"ABSubscribedGroup";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABSubscribedPersonRecordType = @"ABSubscribedPerson";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABSubscriptionRecordType = @"ABSubscriptionRecord";
+CONTACTSPERSISTENCE_EXPORT NSString * const kABUrlAddresses = @"urlAddresses";
+
+/* GUESS: functions. Rung 4 shows only that they are on executable pages; signatures and results are unknown. */
+#define CONTACTSPERSISTENCE_STUB_FN(fn) CONTACTSPERSISTENCE_EXPORT void *fn(void) { return NULL; }
+CONTACTSPERSISTENCE_STUB_FN(ABCDSocialProfileEquivalentValues)
+CONTACTSPERSISTENCE_STUB_FN(CNPersistentStoreURLForBaseURLAndIdentifier)
+#undef CONTACTSPERSISTENCE_STUB_FN
+
+/* Rung 4: blocks, by a guest probe. GUESS: their signatures and results (see PROVENANCE.md). */
+CONTACTSPERSISTENCE_EXPORT id (^const ABCDCompareByOrderingIndex)(void) = ^id { return nil; };
+CONTACTSPERSISTENCE_EXPORT id (^const ABCDCompareByOrderingIndexWithPrimaryFirst)(void) = ^id { return nil; };
+CONTACTSPERSISTENCE_EXPORT id (^const ABCDRecordPersistentStoreURLTransform)(void) = ^id { return nil; };
+CONTACTSPERSISTENCE_EXPORT id (^const ABCDRecordToUniqueIdTransform)(void) = ^id { return nil; };
+CONTACTSPERSISTENCE_EXPORT id (^const ABCustomPropertyDescriptionToPropertyAndTypeReduction)(void) = ^id { return nil; };
+CONTACTSPERSISTENCE_EXPORT id (^const ABIsABCDContact)(void) = ^id { return nil; };
+CONTACTSPERSISTENCE_EXPORT id (^const ABIsABCDRecord)(void) = ^id { return nil; };
+CONTACTSPERSISTENCE_EXPORT id (^const CNAccountDescriptionBaseURL)(void) = ^id { return nil; };
+CONTACTSPERSISTENCE_EXPORT id (^const CNAccountDescriptionContainerRepresentation)(void) = ^id { return nil; };
+CONTACTSPERSISTENCE_EXPORT id (^const CNAccountDescriptionIdentifier)(void) = ^id { return nil; };
+CONTACTSPERSISTENCE_EXPORT id (^const CNAccountDescriptionIsAccountMine)(void) = ^id { return nil; };
+CONTACTSPERSISTENCE_EXPORT id (^const CNAccountDescriptionIsEnabled)(void) = ^id { return nil; };
+CONTACTSPERSISTENCE_EXPORT id (^const CNAccountDescriptionIsPersistent)(void) = ^id { return nil; };
+CONTACTSPERSISTENCE_EXPORT id (^const CNAccountDescriptionIsServerAccount)(void) = ^id { return nil; };
+CONTACTSPERSISTENCE_EXPORT id (^const CNAccountDescriptionPersistentStoreURL)(void) = ^id { return nil; };
 
 static inline void ContactsPersistenceForwardInvocation(id receiver, NSInvocation *invocation)
 {
