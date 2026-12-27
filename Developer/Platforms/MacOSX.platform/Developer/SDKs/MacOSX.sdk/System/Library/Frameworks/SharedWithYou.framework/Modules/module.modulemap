@@ -1,0 +1,5 @@
+framework module SharedWithYou [system] {
+  umbrella header "SharedWithYou.h"
+  export *
+  module * { export * }
+}

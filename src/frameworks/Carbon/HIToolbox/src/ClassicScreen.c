@@ -579,10 +579,68 @@ static uint32_t mapPixel(const PixMap* map, int x, int y)
 	}
 }
 
+// Whether the pixel (x, y) is inside the rectangle with corners rounded to the diameter (QuickDraw's round rectangles: a quarter
+// of an ellipse of the diameter in each corner)
+static bool insideRounded(const Rect* r, int diameter, int x, int y)
+{
+	if (x < r->left || x >= r->right || y < r->top || y >= r->bottom)
+		return false;
+	if (diameter <= 1)
+		return true;
+
+	double radius = diameter / 2.0;
+	double cx = x + 0.5 < r->left + radius ? r->left + radius : (x + 0.5 > r->right - radius ? r->right - radius : x + 0.5);
+	double cy = y + 0.5 < r->top + radius ? r->top + radius : (y + 0.5 > r->bottom - radius ? r->bottom - radius : y + 0.5);
+	double dx = x + 0.5 - cx, dy = y + 0.5 - cy;
+
+	return dx * dx + dy * dy <= radius * radius;
+}
+
+// The outline of a rounded window follows its curve into the two lower corners of the content rectangle. The number of
+// content pixels at each end of the row y that are on or beyond the curve: what the program draws is kept off them, or
+// its background would wipe the curve out. 0 for a row without such pixels and for other frames.
+// GUESS: Inside Macintosh says nothing of the content pixels beyond the curve.
+static int cornerInset(const struct HIClassicFrame* frame, const Rect* content, int y)
+{
+	if (frame->kind != kHIClassicFrameRounded || y < content->bottom - frame->diameter / 2 || y >= content->bottom)
+		return 0;
+
+	Rect o = outlineOf(frame, content);
+	int n = 0;
+
+	while (n < frame->diameter / 2 && !(insideRounded(&o, frame->diameter, content->left + n - 1, y) &&
+		insideRounded(&o, frame->diameter, content->left + n, y + 1)))
+		n++;
+	return n;
+}
+
+void _HIClassicFrameClipContent(const struct HIClassicFrame* frame, const Rect* content, RgnHandle visible)
+{
+	if (frame->kind != kHIClassicFrameRounded)
+		return;
+
+	RgnHandle outside = NewRgn(), row = NewRgn();
+
+	for (int y = content->bottom - frame->diameter / 2; y < content->bottom; y++)
+	{
+		int n = cornerInset(frame, content, y);
+
+		if (n == 0)
+			continue;
+		SetRectRgn(row, content->left, (short) y, (short) (content->left + n), (short) (y + 1));
+		UnionRgn(outside, row, outside);
+		SetRectRgn(row, (short) (content->right - n), (short) y, content->right, (short) (y + 1));
+		UnionRgn(outside, row, outside);
+	}
+	DiffRgn(visible, outside, visible);
+	DisposeRgn(row);
+	DisposeRgn(outside);
+}
+
 // Puts the part of the window's content that is in clip (global coordinates) on the screen. A port of the depth of the
 // screen is copied a row at a time; a port of another depth goes through QuickDraw's CopyBits,
 // which converts the colors.
-static void copyContent(const struct ScreenPixels* s, const struct HIScreenWindow* w, const Rect* clip)
+static void copyContentRect(const struct ScreenPixels* s, const struct HIScreenWindow* w, const Rect* clip)
 {
 	Rect area;
 	PixMapHandle handle = w->port ? _QDPortPixMap(w->port) : NULL;
@@ -625,6 +683,30 @@ static void copyContent(const struct ScreenPixels* s, const struct HIScreenWindo
 
 	OffsetRect(&from, (short) dx, (short) dy);
 	CopyBits((const BitMap*) map, (const BitMap*) *(*device)->gdPMap, &from, &area, srcCopy, NULL);
+}
+
+// The content without the pixels on and beyond the curve of a rounded window: the rows of its lower corners one by one
+static void copyContent(const struct ScreenPixels* s, const struct HIScreenWindow* w, const Rect* clip)
+{
+	int curved = w->frame.kind == kHIClassicFrameRounded ? w->content.bottom - w->frame.diameter / 2 : w->content.bottom;
+	Rect part = *clip;
+
+	if (part.bottom > curved)
+		part.bottom = (short) curved;
+	if (part.top < part.bottom)
+		copyContentRect(s, w, &part);
+	for (int y = clip->top > curved ? clip->top : curved; y < clip->bottom && y < w->content.bottom; y++)
+	{
+		int n = cornerInset(&w->frame, &w->content, y);
+		Rect row = { (short) y, (short) (w->content.left + n), (short) (y + 1), (short) (w->content.right - n) };
+
+		if (row.left < clip->left)
+			row.left = clip->left;
+		if (row.right > clip->right)
+			row.right = clip->right;
+		if (row.left < row.right)
+			copyContentRect(s, w, &row);
+	}
 }
 
 // Draws the window's title in the system font, centred in the title bar on a space a little wider than the text: black text on
@@ -697,23 +779,6 @@ static void drawTitle(const struct ScreenPixels* s, const struct HIScreenWindow*
 		}
 	}
 	DisposeGWorld(offscreen);
-}
-
-// Whether the pixel (x, y) is inside the rectangle with corners rounded to the diameter (QuickDraw's round rectangles: a quarter
-// of an ellipse of the diameter in each corner)
-static bool insideRounded(const Rect* r, int diameter, int x, int y)
-{
-	if (x < r->left || x >= r->right || y < r->top || y >= r->bottom)
-		return false;
-	if (diameter <= 1)
-		return true;
-
-	double radius = diameter / 2.0;
-	double cx = x + 0.5 < r->left + radius ? r->left + radius : (x + 0.5 > r->right - radius ? r->right - radius : x + 0.5);
-	double cy = y + 0.5 < r->top + radius ? r->top + radius : (y + 0.5 > r->bottom - radius ? r->bottom - radius : y + 0.5);
-	double dx = x + 0.5 - cx, dy = y + 0.5 - cy;
-
-	return dx * dx + dy * dy <= radius * radius;
 }
 
 // A box of the title bar (close or zoom): white space around it, then its outline; the zoom box has a smaller box in its top left
