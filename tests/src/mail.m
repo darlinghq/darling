@@ -34,21 +34,47 @@ static const char *const kTail = "/Mail.framework/Versions/A/Mail";
 static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 / 1.0.0 */
 
 static const char *const kExpectedSyms[] = {
-	"_OBJC_CLASS_$_MCMessageToMEMessageTransformer", "_OBJC_CLASS_$_MFAccount", "_OBJC_CLASS_$_MFAccountStatus", "_OBJC_CLASS_$_MFAccountURLMigrator",
-	"_OBJC_CLASS_$_MFAddressManager", "_OBJC_CLASS_$_MFCategorySubsystem_macOS", "_OBJC_CLASS_$_MFConversationCalculator", "_OBJC_CLASS_$_MFCriterion",
-	"_OBJC_CLASS_$_MFCriterionSearchContext", "_OBJC_CLASS_$_MFDefaults", "_OBJC_CLASS_$_MFDeliveryAccount", "_OBJC_CLASS_$_MFEMLXUpgrader",
-	"_OBJC_CLASS_$_MFEWSAccount", "_OBJC_CLASS_$_MFEWSDeliveryAccount", "_OBJC_CLASS_$_MFEWSSizeEngine", "_OBJC_CLASS_$_MFGlobalBodyFetchContext",
-	"_OBJC_CLASS_$_MFGmailLabelStore", "_OBJC_CLASS_$_MFIMAPAccount", "_OBJC_CLASS_$_MFIMAPSizeEngine", "_OBJC_CLASS_$_MFJunkMailFilter",
-	"_OBJC_CLASS_$_MFLegacyAccountStorage", "_OBJC_CLASS_$_MFLibrary", "_OBJC_CLASS_$_MFLibraryIMAPStore", "_OBJC_CLASS_$_MFLibraryMessage",
-	"_OBJC_CLASS_$_MFLibraryMessageWriter", "_OBJC_CLASS_$_MFLibraryStore", "_OBJC_CLASS_$_MFLibraryUpgrader", "_OBJC_CLASS_$_MFLocalAccount",
-	"_OBJC_CLASS_$_MFMailAccount", "_OBJC_CLASS_$_MFMailDropPreferencesManager", "_OBJC_CLASS_$_MFMailbox", "_OBJC_CLASS_$_MFMailboxCountUpdater",
-	"_OBJC_CLASS_$_MFMailboxDirectoryScanner", "_OBJC_CLASS_$_MFMailboxPredictor", "_OBJC_CLASS_$_MFMboxDocument", "_OBJC_CLASS_$_MFMessageAddressee",
-	"_OBJC_CLASS_$_MFMessageContext", "_OBJC_CLASS_$_MFMessageCriterion", "_OBJC_CLASS_$_MFMessageRouter", "_OBJC_CLASS_$_MFMessageRule",
-	"_OBJC_CLASS_$_MFMessageRuleCriterion", "_OBJC_CLASS_$_MFMessageSortingInformation", "_OBJC_CLASS_$_MFMessageSortingValue",
-	"_OBJC_CLASS_$_MFMessageStore", "_OBJC_CLASS_$_MFMessageThread", "_OBJC_CLASS_$_MFMutedMessagesHandler", "_OBJC_CLASS_$_MFNeXTMailbox",
-	"_OBJC_CLASS_$_MFPOPAccount", "_OBJC_CLASS_$_MFPOPSizeEngine", "_OBJC_CLASS_$_MFPersistenceManager", "_OBJC_CLASS_$_MFPersistenceVersionUpgrader",
-	"_OBJC_CLASS_$_MFPostUserNotificationOperation", "_OBJC_CLASS_$_MFRecoveredMessage", "_OBJC_CLASS_$_MFRecoveredStore",
-	"_OBJC_CLASS_$_MFRedundantContentMarkup", "_OBJC_CLASS_$_MFRedundantTextIdentifier", "_OBJC_CLASS_$_MFRemoteStore",
+	"_MFAccountEmailAliasesDidChangeNotification", "_MFAccountInfoDidChangeNotification", "_MFAccountMailboxListingDidChangeNotification",
+	"_MFAccountOfflineStatusDidChangeNotification", "_MFAddressManagerDidLoadNotification", "_MFCalendarBundleIdentifier",
+	"_MFCategoriesForMessagesChangedNotification", "_MFCriterionExpressionAllVIPSenders", "_MFDefaultsKeyAddGmailLabelsToEmlxMinimumID",
+	"_MFDefaultsKeyConversationsNeedCalculating", "_MFDefaultsKeyCurrentTransferMailboxURLString", "_MFDefaultsKeyJunkMailEvaluationAfterRules",
+	"_MFDefaultsKeyJunkMailTrustHeaders", "_MFDefaultsKeySQLiteDatabaseIsCorrupted", "_MFDefaultsKeySignaturePlacedAboveQuotedText",
+	"_MFDefaultsKeySignatureSelectionFromComposeAccessoryView", "_MFDeletePOPMessagesCompletedNotification", "_MFDeletePOPMessagesStartedNotification",
+	"_MFDeliveryAccountsDidChangeNotification", "_MFDidRefreshAccountStatusNotification", "_MFDidUpdateAccountStatusNotification",
+	"_MFDirectoryNameMailboxData", "_MFDirectoryNameMessages", "_MFFavoritesKeyFavorites", "_MFFavoritesKeyFavoritesMailboxAccountURLString",
+	"_MFFavoritesKeyFavoritesMailboxIsContainer", "_MFFavoritesKeyFavoritesMailboxIsPreferredSelection", "_MFFavoritesKeyFavoritesMailboxName",
+	"_MFFavoritesKeyFavoritesMailboxPersistentIdentifier", "_MFFavoritesKeyFavoritesMailboxType",
+	"_MFFavoritesKeyFavoritesSelectedSubmailboxPersistentIdentifier", "_MFFavoritesKeyFavoritesVersion", "_MFFileNameEnvelopeIndex",
+	"_MFFileNameFlagMailboxesProperties", "_MFFileNameSmartMailboxesLocalProperties", "_MFFlagMailboxVisibilityChangedNotification",
+	"_MFFlagMailboxesMailboxesKey", "_MFFlagMailboxesUnreadCountKey", "_MFHelpAnchorCouldNotCreateMailbox", "_MFHelpAnchorRenameNotSupported",
+	"_MFHelpAnchorTransferFailure", "_MFKVSKeyPrefixFlagName", "_MFLibraryConversationsChangedNotification", "_MFLibraryDeletedMailboxesNotification",
+	"_MFLibraryGeneratedSummaryUpdatedNotification", "_MFLibraryMessageBodyTextBecameAvailableNotification",
+	"_MFLibraryMessageDisplayDateDidChangeNotification", "_MFLibraryMessageReadLaterDateDidChangeNotification", "_MFLibraryMessagesAddedNotification",
+	"_MFLibraryMessagesCompactedNotification", "_MFLibraryMessagesFlagsChangedNotification", "_MFLibraryMessagesGmailLabelsChangedNotification",
+	"_MFLibraryMessagesUpdatedNotification", "_MFLibraryRemindMeAlarmDidFireNotification", "_MFMailAccountInitializedMailboxListNotification",
+	"_MFMailAccountNeedsCheckingNotification", "_MFMailAccountRemovalFractionCompleteDistributedNotification", "_MFMailAccountWillBeDeletedNotification",
+	"_MFMailAccountsWereAddedNotification", "_MFMailAccountsWereRemovedNotification", "_MFMailDataclassPropertyCachePolicy",
+	"_MFMailDataclassPropertyStoreDraftsOnServer", "_MFMailDataclassPropertyStoreJunkOnServer", "_MFMailDataclassPropertyStoreSentMessagesOnServer",
+	"_MFMailDataclassPropertyStoreTrashOnServer", "_MFMailboxChildrenKey", "_MFMailboxDidBecomeInvalidNotification",
+	"_MFMailboxDisplayCountDidChangeNotification", "_MFMailboxKeyName", "_MFMailboxPreviousPersistentUIIdentifierKey",
+	"_MFMailboxPublicStatusDidChangeNotification", "_MFMailboxUserInfoDidChangeNotification", "_MFMailboxWasRenamedNotification",
+	"_MFMailboxWillBecomeInvalidNotification", "_MFMessageRuleNotificationCenterNotification", "_MFMessageSecurityExtensionHasChanged",
+	"_MFMessageStoreDidCloseNotification", "_MFMessageStoreDidOpenNotification", "_MFMessageStoreFinishedLoadingNotification",
+	"_MFMessageStoreMessagesAddedNotification", "_OBJC_CLASS_$_MCMessageToMEMessageTransformer", "_OBJC_CLASS_$_MFAccount",
+	"_OBJC_CLASS_$_MFAccountStatus", "_OBJC_CLASS_$_MFAccountURLMigrator", "_OBJC_CLASS_$_MFAddressManager", "_OBJC_CLASS_$_MFCategorySubsystem_macOS",
+	"_OBJC_CLASS_$_MFConversationCalculator", "_OBJC_CLASS_$_MFCriterion", "_OBJC_CLASS_$_MFCriterionSearchContext", "_OBJC_CLASS_$_MFDefaults",
+	"_OBJC_CLASS_$_MFDeliveryAccount", "_OBJC_CLASS_$_MFEMLXUpgrader", "_OBJC_CLASS_$_MFEWSAccount", "_OBJC_CLASS_$_MFEWSDeliveryAccount",
+	"_OBJC_CLASS_$_MFEWSSizeEngine", "_OBJC_CLASS_$_MFGlobalBodyFetchContext", "_OBJC_CLASS_$_MFGmailLabelStore", "_OBJC_CLASS_$_MFIMAPAccount",
+	"_OBJC_CLASS_$_MFIMAPSizeEngine", "_OBJC_CLASS_$_MFJunkMailFilter", "_OBJC_CLASS_$_MFLegacyAccountStorage", "_OBJC_CLASS_$_MFLibrary",
+	"_OBJC_CLASS_$_MFLibraryIMAPStore", "_OBJC_CLASS_$_MFLibraryMessage", "_OBJC_CLASS_$_MFLibraryMessageWriter", "_OBJC_CLASS_$_MFLibraryStore",
+	"_OBJC_CLASS_$_MFLibraryUpgrader", "_OBJC_CLASS_$_MFLocalAccount", "_OBJC_CLASS_$_MFMailAccount", "_OBJC_CLASS_$_MFMailDropPreferencesManager",
+	"_OBJC_CLASS_$_MFMailbox", "_OBJC_CLASS_$_MFMailboxCountUpdater", "_OBJC_CLASS_$_MFMailboxDirectoryScanner", "_OBJC_CLASS_$_MFMailboxPredictor",
+	"_OBJC_CLASS_$_MFMboxDocument", "_OBJC_CLASS_$_MFMessageAddressee", "_OBJC_CLASS_$_MFMessageContext", "_OBJC_CLASS_$_MFMessageCriterion",
+	"_OBJC_CLASS_$_MFMessageRouter", "_OBJC_CLASS_$_MFMessageRule", "_OBJC_CLASS_$_MFMessageRuleCriterion", "_OBJC_CLASS_$_MFMessageSortingInformation",
+	"_OBJC_CLASS_$_MFMessageSortingValue", "_OBJC_CLASS_$_MFMessageStore", "_OBJC_CLASS_$_MFMessageThread", "_OBJC_CLASS_$_MFMutedMessagesHandler",
+	"_OBJC_CLASS_$_MFNeXTMailbox", "_OBJC_CLASS_$_MFPOPAccount", "_OBJC_CLASS_$_MFPOPSizeEngine", "_OBJC_CLASS_$_MFPersistenceManager",
+	"_OBJC_CLASS_$_MFPersistenceVersionUpgrader", "_OBJC_CLASS_$_MFPostUserNotificationOperation", "_OBJC_CLASS_$_MFRecoveredMessage",
+	"_OBJC_CLASS_$_MFRecoveredStore", "_OBJC_CLASS_$_MFRedundantContentMarkup", "_OBJC_CLASS_$_MFRedundantTextIdentifier", "_OBJC_CLASS_$_MFRemoteStore",
 	"_OBJC_CLASS_$_MFRemoteStoreAccount", "_OBJC_CLASS_$_MFRemoteStoreSizeEngine", "_OBJC_CLASS_$_MFSMIMEConfigurationProvider",
 	"_OBJC_CLASS_$_MFSMTPAccount", "_OBJC_CLASS_$_MFSearchableIndexInstantAnswersResultsCollector", "_OBJC_CLASS_$_MFSearchableIndexItem_macOS",
 	"_OBJC_CLASS_$_MFSearchableIndexManager_macOS", "_OBJC_CLASS_$_MFSearchableIndexQueryFactory_macOS",
@@ -86,7 +112,60 @@ static const char *const kExpectedSyms[] = {
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
-	
+	{"MFAccountEmailAliasesDidChangeNotification", "AccountEmailAliasesDidChange"}, {"MFAccountInfoDidChangeNotification", "AccountInfoDidChange"},
+	{"MFAccountMailboxListingDidChangeNotification", "AccountMailboxListingDidChange"},
+	{"MFAccountOfflineStatusDidChangeNotification", "AccountOfflineStatusDidChange"},
+	{"MFAddressManagerDidLoadNotification", "MFAddressManagerDidLoadNotification"}, {"MFCalendarBundleIdentifier", "com.apple.iCal"},
+	{"MFCategoriesForMessagesChangedNotification", "CategoriesForMessagesChanged"}, {"MFCriterionExpressionAllVIPSenders", "AllVIPSenders"},
+	{"MFDefaultsKeyAddGmailLabelsToEmlxMinimumID", "AddGmailLabelsToEmlxMinimumID"},
+	{"MFDefaultsKeyConversationsNeedCalculating", "ConversationsNeedCalculating"},
+	{"MFDefaultsKeyCurrentTransferMailboxURLString", "CurrentTransferMailboxURLString"},
+	{"MFDefaultsKeyJunkMailEvaluationAfterRules", "junkMailEvaluationAfterRules"}, {"MFDefaultsKeyJunkMailTrustHeaders", "junkMailTrustHeaders"},
+	{"MFDefaultsKeySQLiteDatabaseIsCorrupted", "MFSQLiteDatabaseIsCorruptedKey"},
+	{"MFDefaultsKeySignaturePlacedAboveQuotedText", "SignaturePlacedAboveQuotedText"},
+	{"MFDefaultsKeySignatureSelectionFromComposeAccessoryView", "SignatureSelectedFromAccessoryView"},
+	{"MFDeletePOPMessagesCompletedNotification", "DeletePOPMessagesCompleted"}, {"MFDeletePOPMessagesStartedNotification", "DeletePOPMessagesStarted"},
+	{"MFDeliveryAccountsDidChangeNotification", "DeliveryAccountsDidChange"}, {"MFDidRefreshAccountStatusNotification", "MFDidRefreshAccountStatus"},
+	{"MFDidUpdateAccountStatusNotification", "MFDidUpdateAccountStatus"}, {"MFDirectoryNameMailboxData", "Data"}, {"MFDirectoryNameMessages", "Messages"},
+	{"MFFavoritesKeyFavorites", "Favorites"}, {"MFFavoritesKeyFavoritesMailboxAccountURLString", "MailboxUidAccountURLString"},
+	{"MFFavoritesKeyFavoritesMailboxIsContainer", "MailboxUidIsContainer"}, {"MFFavoritesKeyFavoritesMailboxIsPreferredSelection", "IsPrefferedSelection"},
+	{"MFFavoritesKeyFavoritesMailboxName", "MailboxUidName"}, {"MFFavoritesKeyFavoritesMailboxPersistentIdentifier", "MailboxUidPersistentIdentifier"},
+	{"MFFavoritesKeyFavoritesMailboxType", "MailboxUidType"},
+	{"MFFavoritesKeyFavoritesSelectedSubmailboxPersistentIdentifier", "SelectedSubMailboxPersistentIdentifier"},
+	{"MFFavoritesKeyFavoritesVersion", "FavoritesVersion"}, {"MFFileNameEnvelopeIndex", "Envelope Index"},
+	{"MFFileNameFlagMailboxesProperties", "FlagMailboxes.plist"}, {"MFFileNameSmartMailboxesLocalProperties", "SmartMailboxesLocalProperties.plist"},
+	{"MFFlagMailboxVisibilityChangedNotification", "FlagMailboxVisibilityChanged"}, {"MFFlagMailboxesMailboxesKey", "mailboxes"},
+	{"MFFlagMailboxesUnreadCountKey", "MailboxUnreadCount"}, {"MFHelpAnchorCouldNotCreateMailbox", "mlhlp1021"},
+	{"MFHelpAnchorRenameNotSupported", "mlhlp1024"}, {"MFHelpAnchorTransferFailure", "mlhlp1000"}, {"MFKVSKeyPrefixFlagName", "FlagName_"},
+	{"MFLibraryConversationsChangedNotification", "LibraryConversationsChangedNotification"},
+	{"MFLibraryDeletedMailboxesNotification", "LibraryDeletedMailboxesNotification"},
+	{"MFLibraryGeneratedSummaryUpdatedNotification", "LibraryGeneratedSummaryUpdatedNotification"},
+	{"MFLibraryMessageBodyTextBecameAvailableNotification", "LibraryMessageBodyTextBecameAvailableNotification"},
+	{"MFLibraryMessageDisplayDateDidChangeNotification", "MFLibraryMessageDisplayDateDidChange"},
+	{"MFLibraryMessageReadLaterDateDidChangeNotification", "MFLibraryMessageReadLaterDateDidChange"},
+	{"MFLibraryMessagesAddedNotification", "LibraryMessagesAddedNotification"},
+	{"MFLibraryMessagesCompactedNotification", "LibraryMessagesCompactedNotification"},
+	{"MFLibraryMessagesFlagsChangedNotification", "LibraryMessagesFlagsChangedNotification"},
+	{"MFLibraryMessagesGmailLabelsChangedNotification", "LibraryMessagesGmailLabelsChangedNotification"},
+	{"MFLibraryMessagesUpdatedNotification", "LibraryMessagesUpdatedNotification"},
+	{"MFLibraryRemindMeAlarmDidFireNotification", "MFLibraryRemindMeAlarmDidFire"},
+	{"MFMailAccountInitializedMailboxListNotification", "MailAccountInitializedMailboxList"},
+	{"MFMailAccountNeedsCheckingNotification", "MailAccountNeedsCheckingNotification"},
+	{"MFMailAccountRemovalFractionCompleteDistributedNotification", "MFMailAccountRemovalFractionCompleteDistributedNotification"},
+	{"MFMailAccountWillBeDeletedNotification", "MailAccountWillBeDeletedNotification"}, {"MFMailAccountsWereAddedNotification", "AccountsWereAdded"},
+	{"MFMailAccountsWereRemovedNotification", "AccountsWereRemoved"}, {"MFMailDataclassPropertyCachePolicy", "CachePolicy"},
+	{"MFMailDataclassPropertyStoreDraftsOnServer", "StoreDraftsOnServer"}, {"MFMailDataclassPropertyStoreJunkOnServer", "StoreJunkOnServer"},
+	{"MFMailDataclassPropertyStoreSentMessagesOnServer", "StoreSentMessagesOnServer"}, {"MFMailDataclassPropertyStoreTrashOnServer", "StoreTrashOnServer"},
+	{"MFMailboxChildrenKey", "MailboxChildren"}, {"MFMailboxDidBecomeInvalidNotification", "MailboxUidDidBecomeInvalidNotification"},
+	{"MFMailboxDisplayCountDidChangeNotification", "MailboxDisplayCountDidChange"}, {"MFMailboxKeyName", "MailboxName"},
+	{"MFMailboxPreviousPersistentUIIdentifierKey", "MFMailboxPreviousPersistentUIIdentifierKey"},
+	{"MFMailboxPublicStatusDidChangeNotification", "MailboxPublicStatusDidChange"}, {"MFMailboxUserInfoDidChangeNotification", "MailboxUserInfoDidChange"},
+	{"MFMailboxWasRenamedNotification", "MailboxUidWasRenamedNotification"},
+	{"MFMailboxWillBecomeInvalidNotification", "MailboxUidWillBecomeInvalidNotification"},
+	{"MFMessageRuleNotificationCenterNotification", "MailRuleNotificationCenterAction"},
+	{"MFMessageSecurityExtensionHasChanged", "MFMessageSecurityExtensionHasChanged"}, {"MFMessageStoreDidCloseNotification", "MessageStoreDidClose"},
+	{"MFMessageStoreDidOpenNotification", "MessageStoreDidOpen"}, {"MFMessageStoreFinishedLoadingNotification", "MessageStoreFinishedLoading"},
+	{"MFMessageStoreMessagesAddedNotification", "MessageStoreMessagesAdded"},
 };
 
 enum {
@@ -413,10 +492,12 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
-		for (int i = 0; i < kClassCount; ++i) {
-			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) { fprintf(stderr, "FAIL class table\n"); ++f; continue; }
-			f += check_class(h, hdr, kExpectedSyms[i] + 14);
+		int classes = 0;
+		for (int i = 0; i < kExpectedCount; ++i) {
+			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;
+			f += check_class(h, hdr, kExpectedSyms[i] + 14); ++classes;
 		}
+		if (classes != kClassCount) { fprintf(stderr, "FAIL class table\n"); ++f; }
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL mail_test: %d\n", f); return 1; }
 		printf("PASS: mail_test\n");
