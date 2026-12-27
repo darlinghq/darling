@@ -56,5 +56,6 @@ exports:
                        _qsort_r, _srand,
                        _time, _clock, _difftime, _usleep,
                        _gmtime, _gmtime_r, _timegm, _strftime,
-                       _sscanf ]
+                       _sscanf,
+                       _localtime_r, _tzset, _timezone, _tzname ]
 ...

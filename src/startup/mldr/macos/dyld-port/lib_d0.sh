@@ -5,6 +5,7 @@
 limit() { perl -e 'alarm 30; exec @ARGV' -- "$@"; }
 sign() { codesign -s - -f "$@" 2> /dev/null; }
 RES="$(clang -print-resource-dir)/include"
+. "$LS/libc/darling_dir.sh"
 guest() { # out source [extra clang flags]: no platform header or library is read
 	local out="$1" src="$2"; shift 2
 	clang -arch arm64 -O1 -Wall -Wno-unused-value -Wno-format-truncation -nostdinc -isystem "${INC:-$LS/libc/include}" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$LS" -lSystem "$@" "$src" -o "$out" # arch-lint: guest
@@ -62,7 +63,7 @@ mutate() { # name where file sed-expression expected-text: where is ours (this r
 		cmp -s "$src/$file" "$src/$file.orig" && { echo "FAIL: mutation $name changed nothing"; exit 1; }
 	fi
 	rm -f "$src/$file.orig" 2> /dev/null || true # a copy this function made
-	MUSL="$mus" MUSL_UNPINNED=1 "$src/build.sh" "$src" "$M/out" > "$M/build.log" 2>&1 || { echo "FAIL: mutation $name does not build (a probe error, not a catch)"; tail -5 "$M/build.log"; exit 1; }
+	DARLING_LIBC="$(darling_dir "$MUSL" "$REPO")" MUSL="$mus" MUSL_UNPINNED=1 "$src/build.sh" "$src" "$M/out" > "$M/build.log" 2>&1 || { echo "FAIL: mutation $name does not build (a probe error, not a catch)"; tail -5 "$M/build.log"; exit 1; }
 	cp "$M/out/libSystem.B.dylib" "$M/root/usr/lib/"
 	cp -R "$R/app/." "$M/root/app/"
 	case "$file" in libc/include/*) declare -F rebuild_guests > /dev/null && rebuild_guests "$M/root/app" "$src/libc/include" ;; esac # a header mutation needs guests built with it

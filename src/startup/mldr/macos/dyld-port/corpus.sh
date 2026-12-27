@@ -197,7 +197,7 @@ mutate getopt_colon_ignored musl src/misc/getopt.c "s/if (optstring\[0\] == ':')
 mutate putc_owner_bad_address ours libc/shim/pthread_impl.h 's/^#define __pthread_self() .*/#define __pthread_self() ((struct pthread *)16)/' 'FAIL: gwc unknown option differs'
 mutate getopt_lone_dash_always_ends ours libc/patches/0003-getopt-darwin.patch "s/ \\&\\& !strchr(optstring, '-')//" 'FAIL: getopt: a lone - is the option - when the string lists it differs'
 mutate getopt_stale_optarg ours libc/patches/0003-getopt-darwin.patch 's/^+\toptarg = 0;/+\t(void)0;/' 'FAIL: getopt: optarg cleared on a non-argument option differs'
-mutate setenv_overwrite_ignored musl src/env/setenv.c 's/if (!overwrite && getenv(var)) return 0;/(void)overwrite;/' 'FAIL: genv overwrite 0 and 1 differs'
+mutate setenv_overwrite_ignored ours libc/patches/0004-env-one-rm-add.patch 's/if (!overwrite && getenv(var)) free(s);/if (0) free(s);/' 'FAIL: genv overwrite 0 and 1 differs'
 mutate setenv_einval_dropped musl src/env/setenv.c 's/ || var\[l1\]) {/) {/' 'FAIL: genv EINVAL for an empty name, a name with =, and NULL differs'
 mutate unsetenv_null_deref ours libc/patches/0004-env-one-rm-add.patch 's/!name || //' 'FAIL: genv EINVAL for an empty name, a name with =, and NULL differs'
 mutate unsetenv_hole musl src/env/unsetenv.c 's/\*eo++ = \*e;/eo++;/' 'FAIL: genv unset of an absent name and of a launch variable differs'
@@ -215,9 +215,9 @@ mutate clock_returns_zero ours libc/glue/time.c 's/(u.utime.sec + u.stime.sec) \
 mutate leap_century_rule_dropped musl src/time/__year_to_secs.c 's/^\t\t\t\*is_leap = 0;$/\t\t\t*is_leap = 1;/' 'FAIL: gdate epoch -2208988800 differs'
 mutate yday_off_by_one musl src/time/strftime.c 's/tm->tm_yday+1/tm->tm_yday+2/' 'FAIL: gdate epoch 0 differs'
 mutate utc_named_gmt ours libc/glue/tz.c 's/"UTC"/"GMT"/' 'FAIL: gdate epoch 0 differs'
-mutate tz_null_zone_deref ours libc/glue/tz.c 's/tm->__tm_zone ? tm->__tm_zone : __utc/tm->__tm_zone/' 'FAIL: gdate zeroed tm, tm_gmtoff and explicit tm_zone differs'
-mutate strftime_z_uses_gmtoff ours libc/patches/0006-strftime-z-utc.patch 's/return "+0000";/*l = snprintf(*s, sizeof *s, "%+.4ld", tm->__tm_gmtoff\/3600*100 + tm->__tm_gmtoff%3600\/60); return *s;/' 'FAIL: gdate zeroed tm, tm_gmtoff and explicit tm_zone differs'
-mutate strftime_Z_drops_zone_negdst ours libc/patches/0006-strftime-z-utc.patch 's/ \&\& !tm->__tm_zone//' 'FAIL: gdate zeroed tm, tm_gmtoff and explicit tm_zone differs'
+mutate tz_null_zone_uses_tzname ours libc/patches/0006-strftime-z-darwin.patch 's/fmt = tzname\[tm->tm_isdst > 0\];/fmt = "";/' 'FAIL: gdate zeroed tm, tm_gmtoff and explicit tm_zone differs'
+mutate strftime_z_uses_gmtoff ours libc/patches/0006-strftime-z-darwin.patch 's/long off = tm->tm_isdst ? -__darwin_altzone : -timezone,/long off = tm->__tm_gmtoff,/' 'FAIL: gdate zeroed tm, tm_gmtoff and explicit tm_zone differs'
+mutate strftime_Z_drops_zone_negdst ours libc/patches/0006-strftime-z-darwin.patch 's/if (tm->__tm_zone) fmt = tm->__tm_zone;/if (tm->__tm_zone \&\& tm->tm_isdst >= 0) fmt = tm->__tm_zone;/' 'FAIL: gdate zeroed tm, tm_gmtoff and explicit tm_zone differs'
 mutate strftime_counts_the_nul musl src/time/strftime.c 's/if (l==n) l=n-1;/if (l==n) l=n;/' 'FAIL: gdate a buffer one byte short differs'
 mutate scan_i_base_detection musl src/stdio/vfscanf.c 's/^\t\t\tbase = 0;$/\t\t\tbase = 10;/' 'FAIL: sscanf over 57 format and input pairs differs'
 mutate scan_width_ignored musl src/stdio/vfscanf.c "s/width = 10\*width + \*p - '0';/width = 0;/" 'FAIL: sscanf over 57 format and input pairs differs'
@@ -226,7 +226,7 @@ mutate scan_eof_as_zero musl src/stdio/vfscanf.c 's/if (!matches) matches--;/;/'
 mutate utf8_from_thread_pointer ours libc/shim/locale_impl.h 's/^#define CURRENT_UTF8 1$//; s/^#undef CURRENT_UTF8$//' 'FAIL: getopt: a non-ASCII option character'
 # the same copy built as a release build is stopped by build_libc.sh before it can run
 UM="$D/mut/$RUN/utf8_from_thread_pointer"
-if "$UM/src/build.sh" "$UM/src" "$UM/gated" > "$UM/gate.log" 2>&1; then die "a libc that reads the thread pointer passed the build gate"; fi
+if DARLING_LIBC="$(darling_dir "$MUSL" "$REPO")" "$UM/src/build.sh" "$UM/src" "$UM/gated" > "$UM/gate.log" 2>&1; then die "a libc that reads the thread pointer passed the build gate"; fi
 grep -q "libc objects read the thread pointer: .*mbrtowc" "$UM/gate.log" || die "the thread pointer build failed for another reason: $(tail -3 "$UM/gate.log")"
 echo "ok: the build gate stops a libc whose objects read the thread pointer"
 mutate strftime_I_past_noon musl src/time/strftime.c 's/else if (val > 12) val -= 12;/else if (val > 12) val -= 0;/' 'FAIL: gdate other letters 1700000000 differs'

@@ -37,6 +37,10 @@ double difftime(time_t, time_t);
 struct tm *gmtime(const time_t *);
 struct tm *gmtime_r(const time_t *__restrict, struct tm *__restrict);
 time_t timegm(struct tm *);
+struct tm *localtime_r(const time_t *__restrict, struct tm *__restrict);
+void tzset(void);
+extern long timezone; /* arm64 Darwin has only the UNIX2003 variable, no legacy timezone() function */
+extern char *tzname[2];
 size_t strftime(char *__restrict, size_t, const char *__restrict, const struct tm *__restrict);
 int nanosleep(const struct timespec *, struct timespec *);
 int clock_gettime(clockid_t, struct timespec *);

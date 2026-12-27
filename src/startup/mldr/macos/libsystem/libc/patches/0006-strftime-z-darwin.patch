@@ -1,0 +1,49 @@
+--- a/src/time/strftime.c
++++ b/src/time/strftime.c
+@@ -9,6 +9,9 @@
+ #include "locale_impl.h"
+ #include "time_impl.h"
+ 
++/* localtime.c: minus the DST offset from UTC */
++extern long __darwin_altzone;
++
+ static int is_leap(int y)
+ {
+ 	/* Avoid overflow */
+@@ -172,19 +175,23 @@
+ 		width = 4;
+ 		goto number;
+ 	case 'z':
++		/* QUIRK: %z ignores tm_gmtoff and prints the zone's offset for tm_isdst. Not documented. Evidence: black-box on macOS 26.1 (tier 2). Test: libc.sh tz probe, mutation tz_strftime_z_gmtoff. */
+ 		if (tm->tm_isdst < 0) {
+ 			*l = 0;
+ 			return "";
+ 		}
+-		*l = snprintf(*s, sizeof *s, "%+.4ld",
+-			tm->__tm_gmtoff/3600*100 + tm->__tm_gmtoff%3600/60);
++		{
++			long off = tm->tm_isdst ? -__darwin_altzone : -timezone, a = (off < 0 ? -off : off) / 60;
++			*l = snprintf(*s, sizeof *s, "%c%.4ld", off < 0 ? '-' : '+', a/60*100 + a%60);
++		}
+ 		return *s;
+ 	case 'Z':
+-		if (tm->tm_isdst < 0) {
++		/* tm_zone as given, else the name for tm_isdst; Darwin does not check tm_zone against the zone */
++		if (tm->__tm_zone) fmt = tm->__tm_zone;
++		else if (tm->tm_isdst < 0) {
+ 			*l = 0;
+ 			return "";
+-		}
+-		fmt = __tm_to_tzname(tm);
++		} else fmt = tzname[tm->tm_isdst > 0];
+ 		goto string;
+ 	case '%':
+ 		*l = 1;
+@@ -221,6 +228,7 @@
+ 	const char *t;
+ 	int pad, plus;
+ 	unsigned long width;
++	tzset(); /* as Darwin: %z and %Z read what TZ says now */
+ 	for (l=0; l<n; f++) {
+ 		if (!*f) {
+ 			s[l] = 0;

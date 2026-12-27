@@ -42,6 +42,10 @@ if [ "$ARCH" = arm64 ]; then
 	MUSL="${MUSL:-$(cd "$SRC/../../../../.." && pwd)/build-macos/musl}"
 	# MUSL_UNPINNED=1 skips the pin check: only the mutation probes use it, on a copy they changed on purpose
 	[ "${MUSL_UNPINNED:-0}" = 1 ] || "$SRC/libc/fetch.sh" "$MUSL"
+	# Time zones come from Darling's Libc at a pinned commit (darling_dir.sh says where).
+	. "$SRC/libc/darling_dir.sh"
+	DARLING_LIBC="$(darling_dir "$MUSL" "$SRC/../../../../..")"; export DARLING_LIBC
+	"$SRC/libc/fetch_darling.sh" "$DARLING_LIBC"
 	"$SRC/libc/build_libc.sh" "$MUSL" "$OUT" > /dev/null
 	for c in libsystem_dyld libsystem_vchroot libsystem_malloc libsystem_dl libsystem_tlv libsystem_mach libsystem_bootstrap libsystem_thread libsystem_lock libsystem_pthread libsystem_bsd; do
 		clang -target arm64-apple-macos11 -O2 -ffreestanding -fno-builtin -fno-stack-protector -c "$SRC/$c.c" -o "$OUT/$c.o"

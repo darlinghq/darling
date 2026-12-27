@@ -1,0 +1,17 @@
+--- a/stdtime/FreeBSD/localtime.c
++++ b/stdtime/FreeBSD/localtime.c
+@@ -1462,6 +1462,14 @@
+ 		sp->charcnt += dstlen + 1;
+ 	if ((size_t) sp->charcnt > sizeof sp->chars)
+ 		return -1;
++	/* an empty DST name after a name that fills chars would be indexed one past it: point it at that name's end */
++	if (dstlen == 0 && stdlen + 1 == sizeof sp->chars) {
++		int	k;
++
++		for (k = 0; k < sp->typecnt; ++k)
++			if ((size_t) sp->ttis[k].tt_abbrind > stdlen)
++				sp->ttis[k].tt_abbrind = stdlen;
++	}
+ 	cp = sp->chars;
+ 	(void) strncpy(cp, stdname, stdlen);
+ 	cp += stdlen;

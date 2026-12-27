@@ -1,22 +1,73 @@
 --- a/src/env/putenv.c
 +++ b/src/env/putenv.c
-@@ -2,8 +2,6 @@
+@@ -2,8 +2,10 @@
  #include <string.h>
  #include <unistd.h>
  
 -static void dummy(char *old, char *new) {}
 -weak_alias(dummy, __env_rm_add);
++/* glue.c: held while the environment changes, so localtime.c's copy of TZ is never read from a freed string or array */
++extern volatile unsigned __env_lock_word;
++extern void libsystem_lock(volatile unsigned *), libsystem_unlock(volatile unsigned *);
++
  
  int __putenv(char *s, size_t l, char *r)
  {
+@@ -42,5 +44,8 @@
+ {
+ 	size_t l = __strchrnul(s, '=') - s;
+ 	if (!l || !s[l]) return unsetenv(s);
+-	return __putenv(s, l, 0);
++	libsystem_lock(&__env_lock_word);
++	int r = __putenv(s, l, 0);
++	libsystem_unlock(&__env_lock_word);
++	return r;
+ }
+--- a/src/env/setenv.c
++++ b/src/env/setenv.c
+@@ -2,6 +2,10 @@
+ #include <string.h>
+ #include <errno.h>
+ 
++/* glue.c: held while the environment changes, so localtime.c's copy of TZ is never read from a freed string or array */
++extern volatile unsigned __env_lock_word;
++extern void libsystem_lock(volatile unsigned *), libsystem_unlock(volatile unsigned *);
++
+ void __env_rm_add(char *old, char *new)
+ {
+ 	static char **env_alloced;
+@@ -30,7 +34,6 @@
+ 		errno = EINVAL;
+ 		return -1;
+ 	}
+-	if (!overwrite && getenv(var)) return 0;
+ 
+ 	l2 = strlen(value);
+ 	s = malloc(l1+l2+2);
+@@ -38,5 +41,10 @@
+ 	memcpy(s, var, l1);
+ 	s[l1] = '=';
+ 	memcpy(s+l1+1, value, l2+1);
+-	return __putenv(s, l1, s);
++	int r = 0;
++	libsystem_lock(&__env_lock_word);
++	if (!overwrite && getenv(var)) free(s);
++	else r = __putenv(s, l1, s);
++	libsystem_unlock(&__env_lock_word);
++	return r;
+ }
 --- a/src/env/unsetenv.c
 +++ b/src/env/unsetenv.c
-@@ -3,13 +3,13 @@
+@@ -3,16 +3,21 @@
  #include <errno.h>
  #include <unistd.h>
  
 -static void dummy(char *old, char *new) {}
 -weak_alias(dummy, __env_rm_add);
++/* glue.c: held while the environment changes, so localtime.c's copy of TZ is never read from a freed string or array */
++extern volatile unsigned __env_lock_word;
++extern void libsystem_lock(volatile unsigned *), libsystem_unlock(volatile unsigned *);
++
  
  int unsetenv(const char *name)
  {
@@ -29,3 +80,14 @@
  		errno = EINVAL;
  		return -1;
  	}
++	libsystem_lock(&__env_lock_word);
+ 	if (__environ) {
+ 		char **e = __environ, **eo = e;
+ 		for (; *e; e++)
+@@ -24,5 +27,6 @@
+ 				eo++;
+ 		if (eo != e) *eo = 0;
+ 	}
++	libsystem_unlock(&__env_lock_word);
+ 	return 0;
+ }

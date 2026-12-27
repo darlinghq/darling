@@ -202,6 +202,14 @@ The original file headers and Apache License 2.0 with Runtime Library Exception 
   `MachPort.swift`. The source checkout retains its original notices and the build installs
   `LICENSE.txt` under `share/licenses/darling-swift-system`.
 
+## tzcode, the time zone code of the macOS private libSystem (`src/startup/mldr/macos/libsystem/libc`)
+
+- What: `stdtime/FreeBSD/{localtime.c,private.h,tzfile.h}` of darlinghq/darling-Libc at commit
+  522e7b8714283007e158591e97585c32cf074125, the tzcode that FreeBSD and Apple ship, compiled into the private
+  `libSystem.B.dylib` (arm64). It is fetched at build time (`libc/fetch_darling.sh`), never stored in this repository,
+  and changed only by the patches in `libc/darling-patches`.
+- Licence: public domain, as each of the three files states.
+
 ## musl libc, the C library of the macOS private libSystem (`src/startup/mldr/macos/libsystem/libc`)
 
 - What: the string, stdlib, ctype, stdio, printf and scanf, environment (setenv), getopt, calendar and strftime (C locale tables of `langinfo.c`) code of musl libc 1.2.5, compiled into the private

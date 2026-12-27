@@ -31,3 +31,5 @@
 #define SYS_getentropy __NR_getentropy
 #define __NR_getrusage 117
 #define SYS_getrusage __NR_getrusage
+#define __NR_issetugid 327
+#define SYS_issetugid __NR_issetugid

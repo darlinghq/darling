@@ -1,0 +1,14 @@
+--- a/stdtime/FreeBSD/localtime.c
++++ b/stdtime/FreeBSD/localtime.c
+@@ -328,10 +328,7 @@
+ static pthread_key_t	localtime_key;
+ static int		localtime_key_error;
+ 
+-char *			tzname[2] = {
+-	(char *)wildabbr,
+-	(char *)wildabbr
+-};
++char *			tzname[2]; /* set at start-up: the image may have no rebase fixups */
+ 
+ /*
+ ** Section 4.12.3 of X3.159-1989 requires that
