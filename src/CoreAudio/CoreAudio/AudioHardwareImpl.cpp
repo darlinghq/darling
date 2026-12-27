@@ -72,12 +72,16 @@ OSStatus AudioHardwareImpl::createIOProcID(AudioDeviceIOProc inProc, void* inCli
 
 OSStatus AudioHardwareImpl::destroyIOProcID(AudioDeviceIOProcID inIOProcID)
 {
+	// Declared before the lock, so that the owner is released after it: releasing a block can run
+	// dealloc methods of what it captured, and those may call back into the device.
+	std::shared_ptr<void> owner;
 	std::lock_guard<std::mutex> guard(m_procMutex);
 	auto it = m_proc.find(inIOProcID);
 	
 	if (it == m_proc.end())
 		return paramErr;
 	
+	owner = std::move(it->second.owner);
 	m_proc.erase(it);
 	return noErr;
 }
