@@ -595,6 +595,8 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
             glyphAdvance = _positionOfGlyph(_font, @selector(positionOfGlyph:precededByGlyph:isNominal:),
                                             glyph, _previousGlyph, &isNominal)
                                    .x;
+            if (character == ' ')
+                _wordWrapSpaceWidth = glyphAdvance; // a line broken after a space keeps it
             if (!isNominal && fragmentRange.length > 1) {
 #if DEBUG_GETLINEFRAGMENTRECT
                 NSLog(@"found special kerning pair");
@@ -631,7 +633,7 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
                         _lineRange.length =
                                 NSMaxRange(wordWrapRange) - _lineRange.location;
                         fragmentRange = wordWrapRange;
-                        fragmentWidth = wordWrapWidth;
+                        fragmentWidth = wordWrapWidth + _wordWrapSpaceWidth;
                         _previousGlyph = wordWrapPreviousGlyph;
                         wordWrapWidth = _wordWrapWidth = 0;
                     } else {
@@ -665,7 +667,7 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
                                     [self _addHeightOfGlyphs: [_glyphRangesInLine rangeAtIndex: i]];
                                 _scanRect = _wordWrapScanRect;
                                 fragmentRange = _wordWrapRange;
-                                fragmentWidth = _wordWrapWidth;
+                                fragmentWidth = _wordWrapWidth + _wordWrapSpaceWidth;
                                 _previousGlyph = _wordWrapPreviousGlyph;
                                 wordWrapWidth = _wordWrapWidth = 0;
                             } else {
@@ -752,8 +754,8 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
 #if DEBUG_GETLINEFRAGMENTRECT
             NSLog(@"exiting fragment");
 #endif
+            // The width is that of the glyphs that stay.
             _previousGlyph = NSNullGlyph;
-            fragmentWidth += glyphAdvance;
             break;
         }
         _previousGlyph = glyph;

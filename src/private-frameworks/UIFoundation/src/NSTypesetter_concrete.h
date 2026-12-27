@@ -89,6 +89,7 @@ static inline CGFloat NSLineBaselineOffsetForFont(NSFont *font) {
 
     NSRange _wordWrapRange;
     CGFloat _wordWrapWidth;
+    CGFloat _wordWrapSpaceWidth;
     NSGlyph _wordWrapPreviousGlyph;
 
     NSTypesetter *_targetTypesetter;

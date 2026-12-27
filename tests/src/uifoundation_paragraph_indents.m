@@ -122,6 +122,9 @@ int main(void) {
                 // Without padding the used rect of the empty last line starts where text would. A tail indent outside the
                 // container moves it out of there on macOS, which nothing should rely on.
                 BOOL checksEmptyLine = padding == 0 && tail <= width;
+                if (padding == 0 && second == 8) // the space that the line is broken after is part of it
+                    expectNear(name, "width of the first line", [manager lineFragmentUsedRectForGlyphAtIndex: 0 effectiveRange: NULL].size.width,
+                               [@"WWW WWW W" sizeWithAttributes: plain].width - [@"W" sizeWithAttributes: plain].width);
                 if (checksEmptyLine)
                     expectNear(name, "empty last line", NSMinX([manager extraLineFragmentUsedRect]), first);
 
@@ -155,6 +158,25 @@ int main(void) {
                 [style setAlignment: NSLeftTextAlignment];
                 layOut(text, style);
                 expectNear(name, "left aligned right-to-left line", startOf(paragraph), width - limit);
+            }
+
+            // The direction of the style decides where a paragraph is, not that of its letters.
+            NSMutableParagraphStyle *style = styleWith(0, 0, 0);
+            [style setBaseWritingDirection: NSWritingDirectionLeftToRight];
+            layOut(@"\u05D0\u05D1", style);
+            expectNear("Hebrew from left to right", "start", NSMinX([manager lineFragmentUsedRectForGlyphAtIndex: 0 effectiveRange: NULL]), 0);
+            [style setBaseWritingDirection: NSWritingDirectionRightToLeft];
+            layOut(@"\u05D0\u05D1", style);
+            expectNear("Hebrew from right to left", "end", NSMaxX([manager lineFragmentUsedRectForGlyphAtIndex: 0 effectiveRange: NULL]), width);
+
+            // A line broken inside a word is as wide as the letters that it keeps.
+            for (int byCharacter = 0; byCharacter < 2; byCharacter++) {
+                style = styleWith(0, 0, 0);
+                [style setAlignment: NSRightTextAlignment];
+                [style setLineBreakMode: byCharacter ? NSLineBreakByCharWrapping : NSLineBreakByWordWrapping];
+                layOut(@"WWWWWWWWWWWWWWWW", style);
+                expectNear(byCharacter ? "by character" : "long word", "first line ends", endOf(0), width - padding);
+                expectNear(byCharacter ? "by character" : "long word", "second line ends", endOf(NSMaxRange(lineOf(0))), width - padding);
             }
 
             // Text added at the end is laid out from the middle of the paragraph.
