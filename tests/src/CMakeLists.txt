@@ -63,6 +63,9 @@ foreach (arch IN ITEMS x86_64 i386 arm64)
 	endif()
 endforeach()
 
+# LaunchServices: the accessibility ports that launchservicesd keeps
+darling_guest_test(launchservices_accessibility_ports LIBRARIES CoreServices CoreFoundation)
+
 # HIToolbox: a window has at most one activate event waiting for the program
 darling_guest_test(classic_activate_events DISPLAY ARCHS i386 LIBRARIES Carbon)
 
