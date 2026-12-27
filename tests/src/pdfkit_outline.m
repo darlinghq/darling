@@ -1,5 +1,6 @@
 // CFLAGS: -fno-objc-arc -framework Foundation -framework AppKit -framework CoreGraphics -framework PDFKit -lobjc
-// Guest regression test for the table of contents of files made here, sound and broken.
+// Guest regression test for PDFOutline, the PDFAction classes and -[PDFView performAction:]:
+// the table of contents of files made here, sound and broken, and a tree built by hand.
 #import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
 #import <PDFKit/PDFKit.h>
@@ -220,6 +221,180 @@ static void testBroken(void)
         CHECK([doc outlineRoot] == nil);
 }
 
+@interface TestOutline : PDFOutline
+@end
+@implementation TestOutline
+@end
+
+static PDFOutline *makeOutline(NSString *label)
+{
+    PDFOutline *item = [[[TestOutline alloc] init] autorelease];
+    [item setLabel:label];
+    return item;
+}
+
+static void testTree(void)
+{
+    PDFDocument *doc = document(@"", [NSArray array]);
+    PDFOutline *root = makeOutline(@"root");
+    PDFOutline *a = makeOutline(@"a"), *b = makeOutline(@"b"), *c = makeOutline(@"c");
+    [root insertChild:b atIndex:0];
+    [root insertChild:a atIndex:0];
+    [root insertChild:c atIndex:2];
+    CHECK([root numberOfChildren] == 3 && [root childAtIndex:0] == a && [root childAtIndex:2] == c);
+    CHECK([b index] == 1 && [b parent] == root && [b document] == nil);
+
+    [doc setOutlineRoot:root];
+    CHECK([doc outlineRoot] == root && [root document] == doc && [b document] == doc);
+
+    [root insertChild:a atIndex:2]; // to the end of the same parent
+    CHECK([root numberOfChildren] == 3 && [root childAtIndex:2] == a && [a index] == 2);
+    [b insertChild:c atIndex:0];
+    CHECK([root numberOfChildren] == 2 && [c parent] == b && [c document] == doc);
+
+    [c insertChild:root atIndex:0]; // cycles
+    [c insertChild:b atIndex:0];
+    [b insertChild:b atIndex:0];
+    CHECK([c numberOfChildren] == 0 && [root parent] == nil && [b parent] == root);
+
+    BOOL raised = NO;
+    @try {
+        [root insertChild:makeOutline(@"d") atIndex:5];
+    } @catch (NSException *exception) {
+        raised = [[exception name] isEqualToString:NSRangeException];
+    }
+    CHECK(raised && [root numberOfChildren] == 2);
+
+    [c removeFromParent];
+    CHECK([b numberOfChildren] == 0 && [c parent] == nil && [c document] == nil && [c index] == 0);
+    CHECK([[c label] isEqualToString:@"c"]);
+    [c removeFromParent];
+    [root removeFromParent];
+    CHECK([doc outlineRoot] == root);
+
+    NSMutableString *text = [NSMutableString stringWithString:@"one"];
+    [c setLabel:text];
+    [text appendString:@" two"];
+    CHECK([[c label] isEqualToString:@"one"]);
+    [c setIsOpen:YES];
+    CHECK([c isOpen]);
+
+    PDFDestination *destination = [[[PDFDestination alloc] initWithPage:[doc pageAtIndex:1]
+                                                                atPoint:CGPointMake(1, 2)] autorelease];
+    [c setDestination:destination];
+    CHECK([[c action] isKindOfClass:[PDFActionGoTo class]] && [c destination] == destination);
+    PDFActionURL *web = [[[PDFActionURL alloc] initWithURL:[NSURL URLWithString:@"https://example.org/"]] autorelease];
+    [c setAction:web];
+    CHECK([c action] == web && [c destination] == nil);
+    [c setDestination:nil];
+    CHECK([c action] == nil);
+
+    [doc setOutlineRoot:nil];
+    CHECK([doc outlineRoot] == nil && [root document] == nil);
+
+    // a child of the old root, held by nothing else, becomes the root
+    PDFOutline *top = [[TestOutline alloc] init];
+    NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+    [top insertChild:makeOutline(@"kept") atIndex:0];
+    [doc setOutlineRoot:top];
+    [top release];
+    [pool drain];
+    pool = [[NSAutoreleasePool alloc] init];
+    [doc setOutlineRoot:[[doc outlineRoot] childAtIndex:0]];
+    [pool drain];
+    CHECK([[[doc outlineRoot] label] isEqualToString:@"kept"]);
+    CHECK([[doc outlineRoot] parent] == nil && [[doc outlineRoot] document] == doc);
+
+    // a document's root moves: to another document, or into a tree
+    PDFDocument *other = document(@"", [NSArray array]);
+    PDFOutline *moved = makeOutline(@"moved");
+    [doc setOutlineRoot:moved];
+    [other setOutlineRoot:moved];
+    CHECK([other outlineRoot] == moved && [moved document] == other && [doc outlineRoot] == nil);
+    PDFOutline *holder = makeOutline(@"holder");
+    [doc setOutlineRoot:holder];
+    [holder insertChild:moved atIndex:0];
+    CHECK([other outlineRoot] == nil && [moved parent] == holder && [moved document] == doc);
+
+    // parent and document are weak
+    pool = [[NSAutoreleasePool alloc] init];
+    PDFOutline *parent = [[TestOutline alloc] init];
+    PDFOutline *child = [makeOutline(@"child") retain];
+    [parent insertChild:child atIndex:0];
+    PDFDocument *gone = [[PDFDocument alloc] init];
+    [gone setOutlineRoot:parent];
+    CHECK([child document] == gone);
+    [parent retain];
+    [gone release];
+    [pool drain];
+    pool = [[NSAutoreleasePool alloc] init];
+    CHECK([parent document] == nil && [child document] == nil);
+    [parent release];
+    [parent release];
+    [pool drain];
+    CHECK([child parent] == nil);
+    [child release];
+
+    // unknown messages still reach the stub forwarding
+    [makeOutline(@"x") performSelector:NSSelectorFromString(@"darlingNoSuchMethod")];
+    [web performSelector:NSSelectorFromString(@"darlingNoSuchMethod")];
+}
+
+@interface TestDelegate : NSObject <PDFViewDelegate>
+{
+@public
+    NSURL *_url;
+    int _finds;
+}
+@end
+@implementation TestDelegate
+- (void)PDFViewWillClickOnLink:(PDFView *)sender withURL:(NSURL *)url { _url = [url retain]; }
+- (void)PDFViewPerformFind:(PDFView *)sender { _finds++; }
+- (void)dealloc { [_url release]; [super dealloc]; }
+@end
+
+static void testActions(void)
+{
+    PDFDocument *doc = document(@"", [NSArray array]);
+    PDFDestination *third = [[[PDFDestination alloc] initWithPage:[doc pageAtIndex:2]
+                                                          atPoint:CGPointMake(0, 0)] autorelease];
+    PDFActionGoTo *goTo = [[[PDFActionGoTo alloc] initWithDestination:third] autorelease];
+    CHECK([goTo destination] == third);
+    PDFActionNamed *named = [[[PDFActionNamed alloc] initWithName:kPDFActionNamedPreviousPage] autorelease];
+    CHECK([named name] == kPDFActionNamedPreviousPage && [[named type] isEqualToString:@"Named"]);
+    NSURL *url = [NSURL URLWithString:@"https://example.org/"];
+    PDFActionURL *web = [[[PDFActionURL alloc] initWithURL:url] autorelease];
+
+    PDFActionGoTo *goToCopy = [[goTo copy] autorelease];
+    PDFActionNamed *namedCopy = [[named copy] autorelease];
+    PDFActionURL *webCopy = [[web copy] autorelease];
+    [named setName:kPDFActionNamedFind];
+    [web setURL:[NSURL URLWithString:@"https://example.com/"]];
+    CHECK(goToCopy != goTo && [goToCopy destination] == third);
+    CHECK([namedCopy name] == kPDFActionNamedPreviousPage);
+    CHECK([[webCopy URL] isEqual:url]);
+
+    PDFView *view = [[[PDFView alloc] initWithFrame:NSMakeRect(0, 0, 200, 300)] autorelease];
+    TestDelegate *delegate = [[[TestDelegate alloc] init] autorelease];
+    [view setDocument:doc];
+    [view setDelegate:delegate];
+    [view performAction:goTo];
+    CHECK([view currentPage] == [doc pageAtIndex:2]);
+    [view performAction:namedCopy];
+    CHECK([view currentPage] == [doc pageAtIndex:1]);
+    [view performAction:named];
+    CHECK(delegate->_finds == 1);
+    [view performAction:[[[PDFActionNamed alloc] initWithName:kPDFActionNamedLastPage] autorelease]];
+    CHECK([view currentPage] == [doc pageAtIndex:2]);
+    [view performAction:[[[PDFActionNamed alloc] initWithName:kPDFActionNamedFirstPage] autorelease]];
+    CHECK([view currentPage] == [doc pageAtIndex:0]);
+    [view performAction:[[[PDFActionNamed alloc] initWithName:kPDFActionNamedNextPage] autorelease]];
+    CHECK([view currentPage] == [doc pageAtIndex:1]);
+    [view performAction:web];
+    CHECK([delegate->_url isEqual:[web URL]]);
+    [view setDelegate:nil];
+}
+
 int main(void)
 {
     struct rlimit rl = {0, 0};
@@ -229,6 +404,8 @@ int main(void)
         [NSApplication sharedApplication];
         testReading();
         testBroken();
+        testTree();
+        testActions();
     }
 
     if (g_failures) {
