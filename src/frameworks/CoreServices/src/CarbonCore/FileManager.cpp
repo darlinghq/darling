@@ -2507,6 +2507,11 @@ static OSStatus transferPath(const char* sourcePath, const char* destDirPath, CF
 	while (source.size() > 1 && source.back() == '/')
 		source.pop_back();
 
+	// The returned path is resolved; the folder is resolved first, so that nothing can fail once the item has moved
+	char folder[PATH_MAX];
+	if (targetPath && realpath(destDirPath, folder))
+		destDirPath = folder;
+
 	OSStatus err = transferItem(source, destDirPath, name, options, copy, target);
 	if (err == noErr && targetPath)
 		*targetPath = strdup(target.c_str());

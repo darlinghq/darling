@@ -1,8 +1,10 @@
 // FSMoveObjectSync, FSCopyObjectSync and their FSPath variants: HFS new names,
 // kFSFileOperationOverwrite and an item onto itself (as on macOS 26.7.3), and that
-// nothing is lost when a call refuses or fails.
+// nothing is lost when a call refuses or fails. These checks differ from macOS on purpose: a folder into itself or
+// over its own parent, a link over the item it leads to, and the FIFO inside a folder, which macOS skips.
 #include <CoreServices/CoreServices.h>
 #include <dirent.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -101,6 +103,13 @@ static void paths(int copy, const char* name, OSStatus expected, const char* aft
 		: FSPathMoveObjectSync("S/item", "D", newName, &target, 0);
 	names[0] = 0;
 	list(".");
+	// the path comes back resolved
+	char folder[PATH_MAX], full[PATH_MAX + 16];
+	if (made && realpath("D", folder))
+	{
+		snprintf(full, sizeof(full), "%s%s", folder, strchr(made, '/'));
+		made = full;
+	}
 	if (err != expected || strcmp(names, after) != 0 || (made ? !target || strcmp(target, made) != 0 : target != NULL))
 	{
 		printf("FAIL path %s %s: status %d, tree %s, path %s\n", copy ? "copy" : "move", name, (int) err, names,
