@@ -171,7 +171,7 @@ int posix_memalign(void **memptr, size_t alignment, size_t size)
 		*memptr = p;
 		return 0;
 	}
-	if (size > ((size_t)1 << 62) || alignment > ((size_t)1 << 62)) return 12;
+	if (size > MALLOC_MAX_REQ || alignment > MALLOC_MAX_REQ) return 12;
 	size_t req = size ? size : 1;
 	size_t total = (alignment + req + 0x3fff) & ~(size_t)0x3fff;
 	libsystem_lock(&heap_lock);
@@ -235,6 +235,7 @@ void *reallocf(void *p, size_t n)
 	return q;
 }
 
+#if __LP64__ // the zone ABI below is the 64-bit Darwin malloc_zone_t; the 32-bit guests export no zone calls
 // Zones: one heap, so every zone is a table of slots that forward to the functions above. Callers (CFAllocator) fill or read the struct,
 // so the layout is the platform's; slots after pressure_relief stay NULL.
 typedef struct zone zone_t;
@@ -373,3 +374,4 @@ size_t malloc_good_size(size_t n)
 	}
 	return n > (size_t)-1 - 0x3fff ? n : (n + 0x3fff) & ~(size_t)0x3fff;
 }
+#endif
