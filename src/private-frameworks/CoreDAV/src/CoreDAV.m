@@ -279,6 +279,71 @@ COREDAV_EXPORT NSString * const cdXMLRead = @"read";
 COREDAV_EXPORT NSString * const cdXMLReadACL = @"read-acl";
 COREDAV_EXPORT NSString * const cdXMLReadCurrentUserPrivilegeSet = @"read-current-user-privilege-set";
 COREDAV_EXPORT NSString * const cdXMLRefreshRate = @"refreshrate";
+COREDAV_EXPORT NSString * const cdXMLRemove = @"remove";
+COREDAV_EXPORT NSString * const cdXMLReport = @"report";
+COREDAV_EXPORT NSString * const cdXMLResourceID = @"resource-id";
+COREDAV_EXPORT NSString * const cdXMLResourceType = @"resourcetype";
+COREDAV_EXPORT NSString * const cdXMLResponse = @"response";
+COREDAV_EXPORT NSString * const cdXMLResponseDescription = @"responsedescription";
+COREDAV_EXPORT NSString * const cdXMLScheduleCalendarTransp = @"schedule-calendar-transp";
+COREDAV_EXPORT NSString * const cdXMLScheduleDefaultCalendarURL = @"schedule-default-calendar-URL";
+COREDAV_EXPORT NSString * const cdXMLScheduleInbox = @"schedule-inbox";
+COREDAV_EXPORT NSString * const cdXMLScheduleOutbox = @"schedule-outbox";
+COREDAV_EXPORT NSString * const cdXMLSelf = @"self";
+COREDAV_EXPORT NSString * const cdXMLSet = @"set";
+COREDAV_EXPORT NSString * const cdXMLStatus = @"status";
+COREDAV_EXPORT NSString * const cdXMLSubscribed = @"subscribed";
+COREDAV_EXPORT NSString * const cdXMLSupportedCalendarComponentSet = @"supported-calendar-component-set";
+COREDAV_EXPORT NSString * const cdXMLSupportedReport = @"supported-report";
+COREDAV_EXPORT NSString * const cdXMLSupportedReportSet = @"supported-report-set";
+COREDAV_EXPORT NSString * const cdXMLSyncCollection = @"sync-collection";
+COREDAV_EXPORT NSString * const cdXMLSyncLevel = @"sync-level";
+COREDAV_EXPORT NSString * const cdXMLSyncToken = @"sync-token";
+COREDAV_EXPORT NSString * const cdXMLTimeRange = @"time-range";
+COREDAV_EXPORT NSString * const cdXMLTransparent = @"transparent";
+COREDAV_EXPORT NSString * const cdXMLUnauthenticated = @"unauthenticated";
+COREDAV_EXPORT NSString * const cdXMLUnbind = @"unbind";
+COREDAV_EXPORT NSString * const cdXMLUnlock = @"unlock";
+COREDAV_EXPORT NSString * const cdXMLValidSyncToken = @"valid-sync-token";
+COREDAV_EXPORT NSString * const cdXMLWrite = @"write";
+COREDAV_EXPORT NSString * const cdXMLWriteACL = @"write-acl";
+COREDAV_EXPORT NSString * const cdXMLWriteContent = @"write-content";
+COREDAV_EXPORT NSString * const cdXMLWriteProperties = @"write-properties";
+COREDAV_EXPORT NSString * const cdXMLiCalURI = @"http://apple.com/ns/ical/";
+COREDAV_EXPORT NSString * const kCDVRedirectReasonKey = @"kCDVRedirectReasonKey";
+COREDAV_EXPORT NSString * const kCDVRedirectURLKey = @"kCDVRedirectURLKey";
+
+/* GUESS: functions. Rung 4 shows only that they are on executable pages; signatures and results are unknown. */
+#define COREDAV_STUB_FN(fn) COREDAV_EXPORT void *fn(void) { return NULL; }
+COREDAV_STUB_FN(CDVAbstractMethod)
+COREDAV_STUB_FN(CDVAppleClientInfoString)
+COREDAV_STUB_FN(CDVCleanedStringsFromResponseHeaders)
+COREDAV_STUB_FN(CDVDefaultUserAgent)
+COREDAV_STUB_FN(CDVExtractValuesFromRedirectString)
+COREDAV_STUB_FN(CDVHTTPStatusCodeAsStatusString)
+COREDAV_STUB_FN(CDVHTTPStatusCodeFromStatusLine)
+COREDAV_STUB_FN(CDVInheritedInitializerUsageDisallowed)
+COREDAV_STUB_FN(CDVLog)
+COREDAV_STUB_FN(CDVPLog)
+COREDAV_STUB_FN(CDVRelativeOrderHeaderString)
+COREDAV_STUB_FN(CDVRunLoopModesToPerformDelayedSelectorsIn)
+COREDAV_STUB_FN(CDVRunLoopModesToPerformDelayedSelectorsInFromRunLoop)
+COREDAV_STUB_FN(CDVUnimplemented)
+COREDAV_STUB_FN(_CoreDAVSecCopyIdentityFromPersist)
+COREDAV_STUB_FN(_CoreDAVSecDeleteIdentityByPersistentRef)
+COREDAV_STUB_FN(_CoreDAVSecIdentityCopySSLClientAuthenticationChain)
+COREDAV_STUB_FN(_systemVersionDict)
+COREDAV_STUB_FN(initializeLibXMLParser)
+#undef COREDAV_STUB_FN
+
+/* Rung 4: what the guest probe returned for the codes -1 to 700. GUESS: the exact integer type. */
+COREDAV_EXPORT BOOL CDVHTTPStatusCodeRepresentsRedirection(NSInteger code) { return code / 100 == 3; }
+COREDAV_EXPORT BOOL CDVHTTPStatusCodeRepresentsClientError(NSInteger code) { return code / 100 == 4; }
+COREDAV_EXPORT BOOL CDVHTTPStatusCodeRepresentsServerError(NSInteger code) { return code / 100 == 5; }
+
+/* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
+COREDAV_EXPORT const char * const cdXMLEncoding = "utf-8";
+COREDAV_EXPORT const char * const cdXMLVersion = "1.0";
 
 static inline void CoreDAVForwardInvocation(id receiver, NSInvocation *invocation)
 {

@@ -280,6 +280,69 @@ COREDAV_EXPORT extern NSString * const cdXMLRead;
 COREDAV_EXPORT extern NSString * const cdXMLReadACL;
 COREDAV_EXPORT extern NSString * const cdXMLReadCurrentUserPrivilegeSet;
 COREDAV_EXPORT extern NSString * const cdXMLRefreshRate;
+COREDAV_EXPORT extern NSString * const cdXMLRemove;
+COREDAV_EXPORT extern NSString * const cdXMLReport;
+COREDAV_EXPORT extern NSString * const cdXMLResourceID;
+COREDAV_EXPORT extern NSString * const cdXMLResourceType;
+COREDAV_EXPORT extern NSString * const cdXMLResponse;
+COREDAV_EXPORT extern NSString * const cdXMLResponseDescription;
+COREDAV_EXPORT extern NSString * const cdXMLScheduleCalendarTransp;
+COREDAV_EXPORT extern NSString * const cdXMLScheduleDefaultCalendarURL;
+COREDAV_EXPORT extern NSString * const cdXMLScheduleInbox;
+COREDAV_EXPORT extern NSString * const cdXMLScheduleOutbox;
+COREDAV_EXPORT extern NSString * const cdXMLSelf;
+COREDAV_EXPORT extern NSString * const cdXMLSet;
+COREDAV_EXPORT extern NSString * const cdXMLStatus;
+COREDAV_EXPORT extern NSString * const cdXMLSubscribed;
+COREDAV_EXPORT extern NSString * const cdXMLSupportedCalendarComponentSet;
+COREDAV_EXPORT extern NSString * const cdXMLSupportedReport;
+COREDAV_EXPORT extern NSString * const cdXMLSupportedReportSet;
+COREDAV_EXPORT extern NSString * const cdXMLSyncCollection;
+COREDAV_EXPORT extern NSString * const cdXMLSyncLevel;
+COREDAV_EXPORT extern NSString * const cdXMLSyncToken;
+COREDAV_EXPORT extern NSString * const cdXMLTimeRange;
+COREDAV_EXPORT extern NSString * const cdXMLTransparent;
+COREDAV_EXPORT extern NSString * const cdXMLUnauthenticated;
+COREDAV_EXPORT extern NSString * const cdXMLUnbind;
+COREDAV_EXPORT extern NSString * const cdXMLUnlock;
+COREDAV_EXPORT extern NSString * const cdXMLValidSyncToken;
+COREDAV_EXPORT extern NSString * const cdXMLWrite;
+COREDAV_EXPORT extern NSString * const cdXMLWriteACL;
+COREDAV_EXPORT extern NSString * const cdXMLWriteContent;
+COREDAV_EXPORT extern NSString * const cdXMLWriteProperties;
+COREDAV_EXPORT extern NSString * const cdXMLiCalURI;
+COREDAV_EXPORT extern NSString * const kCDVRedirectReasonKey;
+COREDAV_EXPORT extern NSString * const kCDVRedirectURLKey;
+
+/* Rung 4: results from a guest probe. */
+COREDAV_EXPORT BOOL CDVHTTPStatusCodeRepresentsRedirection(NSInteger code);
+COREDAV_EXPORT BOOL CDVHTTPStatusCodeRepresentsClientError(NSInteger code);
+COREDAV_EXPORT BOOL CDVHTTPStatusCodeRepresentsServerError(NSInteger code);
+
+/* GUESS: signatures unknown. */
+COREDAV_EXPORT void *CDVAbstractMethod(void);
+COREDAV_EXPORT void *CDVAppleClientInfoString(void);
+COREDAV_EXPORT void *CDVCleanedStringsFromResponseHeaders(void);
+COREDAV_EXPORT void *CDVDefaultUserAgent(void);
+COREDAV_EXPORT void *CDVExtractValuesFromRedirectString(void);
+COREDAV_EXPORT void *CDVHTTPStatusCodeAsStatusString(void);
+COREDAV_EXPORT void *CDVHTTPStatusCodeFromStatusLine(void);
+COREDAV_EXPORT void *CDVInheritedInitializerUsageDisallowed(void);
+COREDAV_EXPORT void *CDVLog(void);
+COREDAV_EXPORT void *CDVPLog(void);
+COREDAV_EXPORT void *CDVRelativeOrderHeaderString(void);
+COREDAV_EXPORT void *CDVRunLoopModesToPerformDelayedSelectorsIn(void);
+COREDAV_EXPORT void *CDVRunLoopModesToPerformDelayedSelectorsInFromRunLoop(void);
+COREDAV_EXPORT void *CDVUnimplemented(void);
+COREDAV_EXPORT void *_CoreDAVSecCopyIdentityFromPersist(void);
+COREDAV_EXPORT void *_CoreDAVSecDeleteIdentityByPersistentRef(void);
+COREDAV_EXPORT void *_CoreDAVSecIdentityCopySSLClientAuthenticationChain(void);
+COREDAV_EXPORT void *_systemVersionDict(void);
+COREDAV_EXPORT void *initializeLibXMLParser(void);
+
+/* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
+COREDAV_EXPORT extern const char * const cdXMLEncoding;
+COREDAV_EXPORT extern const char * const cdXMLVersion;
 
 COREDAV_EXPORT @interface CoreDAVAction : NSObject @end
 COREDAV_EXPORT @interface CoreDAVContainer : NSObject @end
