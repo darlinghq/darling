@@ -19,6 +19,9 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 			src/Assemblies.swift
 			src/Promise.swift
 			src/Async.swift
+			src/Startup.swift
+			src/Lifecycle.swift
+			src/Events.swift
 			src/Collections.swift
 			src/Primitives.swift
 			src/StateMachine.swift

@@ -15,7 +15,15 @@ public protocol BundleAssemblyType {}
 
 /// The registrations of this framework. Applications also use the class to find its bundle.
 public final class FrameworkAssembly: AssemblyType, BundleAssemblyType {
-	public func load(in container: ProxyContainer) {}
+	public func load(in container: ProxyContainer) {
+		let registrations = container.private
+		registrations.register(StartupTaskManager.self, name: nil) { _ in StartupTaskManager() }.inScope(.singleton)
+		registrations.register(BackgroundFetchManager.self, name: nil) { _ in BackgroundFetchManager() }.inScope(.singleton)
+		registrations.register(RemoteNotificationManager.self, name: nil) { _ in RemoteNotificationManager() }.inScope(.singleton)
+		registrations.register(ApplicationStateManagerType.self, name: nil) { _ in ApplicationStateManager() }.inScope(.singleton)
+		registrations.register(SceneStateManagerType.self, name: nil) { _ in SceneStateManager() }.inScope(.singleton)
+		registrations.register(ScenePhaseManagerType.self, name: nil) { _ in ScenePhaseManager() }.inScope(.singleton)
+	}
 }
 
 // The methods of the Objective-C assemblies are not known, so nothing of them is loaded.
