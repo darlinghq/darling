@@ -3744,3 +3744,17 @@ if (TARGET swiftNotesUI)
 		HEADERS NotesUI NotesShared NotesHTML
 		LIBRARIES swiftNotesShared AppKit)
 endif()
+
+# NotesEditor (LP64-only)
+if (TARGET swiftNotesEditor AND DARLING_ARCHS_64BIT)
+	darling_guest_test(noteseditor ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES swiftNotesEditor AppKit system)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		target_include_directories(noteseditor_${arch} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/NotesEditor/include")
+	endforeach()
+endif()
+
+if (TARGET swiftNotesEditor)
+	darling_swift_framework_test(noteseditor_swift NotesEditor
+		HEADERS NotesEditor NotesShared
+		LIBRARIES swiftNotesShared AppKit)
+endif()
