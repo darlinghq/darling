@@ -30,6 +30,8 @@ add_framework(EmailDaemon
 		system
 		objc
 		Foundation
+		CoreData
+		Email
 
 	LINK_FLAGS "-Wl,-no_implicit_dylibs"
 )

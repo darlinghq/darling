@@ -1,4 +1,4 @@
-// CFLAGS: -Isrc/private-frameworks/EmailDaemon/include -Isrc/private-frameworks/Email/include -Isrc/private-frameworks/EmailFoundation/include -Isrc/private-frameworks/AppleAccount/include -fno-objc-arc -Wall -Wextra -Werror -framework Foundation -F/System/Library/PrivateFrameworks -framework EmailDaemon -lobjc
+// CFLAGS: -Isrc/private-frameworks/EmailDaemon/include -Isrc/private-frameworks/Email/include -Isrc/private-frameworks/EmailFoundation/include -Isrc/private-frameworks/AppleAccount/include -fno-objc-arc -Wall -Wextra -Werror -framework Foundation -F/System/Library/PrivateFrameworks -framework EmailDaemon -framework CoreData -framework Email -lobjc
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Copyright (C) 2026 Darling Developers */
 
@@ -58,9 +58,39 @@ static const char *const kExpectedSyms[] = {
 	"_OBJC_CLASS_$_EDBusinessPersistence", "_OBJC_CLASS_$_EDCachingMailboxPredictor", "_OBJC_CLASS_$_EDCategorizationProgress",
 	"_OBJC_CLASS_$_EDCategorizationSyncManager", "_OBJC_CLASS_$_EDCategoryCoreAnalyticsLogger", "_OBJC_CLASS_$_EDCategoryMigrator",
 	"_OBJC_CLASS_$_EDCategoryPersistence", "_OBJC_CLASS_$_EDCategoryPowerLog", "_OBJC_CLASS_$_EDCategorySubsystem",
-	"_OBJC_METACLASS_$_DefaultEDRemindMeNotificationControllerAlarmDateProvider", "_OBJC_METACLASS_$_ECWebContentObserver",
-	"_OBJC_METACLASS_$_EDAccountECAccountTransformer", "_OBJC_METACLASS_$_EDAccountRepository", "_OBJC_METACLASS_$_EDActivityPersistence",
-	"_OBJC_METACLASS_$_EDActivityRegistry", "_OBJC_METACLASS_$_EDAddBrandIndicatorEvidenceTableUpgradeStep",
+	"_OBJC_CLASS_$_EDCleanModelResultColumnsUpgradeStep", "_OBJC_CLASS_$_EDClientResumer", "_OBJC_CLASS_$_EDClientState",
+	"_OBJC_CLASS_$_EDCloudKitControl", "_OBJC_CLASS_$_EDCloudMirroringPersistentStore", "_OBJC_CLASS_$_EDConcreteLocalSearchProvider",
+	"_OBJC_CLASS_$_EDConversationDailyCloudExportActivityManager", "_OBJC_CLASS_$_EDConversationDailyiCloudExporter", "_OBJC_CLASS_$_EDConversationInfo",
+	"_OBJC_CLASS_$_EDConversationMultipleRemoteStorage", "_OBJC_CLASS_$_EDConversationPersistence", "_OBJC_CLASS_$_EDConversationPruningActivityManager",
+	"_OBJC_CLASS_$_EDConversationRemoteCloudKitStorage", "_OBJC_CLASS_$_EDConversationRemoteKVSStorage", "_OBJC_CLASS_$_EDCoreAnalyticAccountMapper",
+	"_OBJC_CLASS_$_EDCoreAnalyticAccountMapperService", "_OBJC_CLASS_$_EDCoreAnalyticsBiomeInteractionEventLog", "_OBJC_CLASS_$_EDDaemonInterfaceFactory",
+	"_OBJC_CLASS_$_EDDataDetectionPersistence", "_OBJC_CLASS_$_EDDataDetectionUtilities",
+	"_OBJC_CLASS_$_EDDefaultSendLaterUpdateControllerAlarmDateProvider", "_OBJC_CLASS_$_EDDiagnosticInfoGatherer",
+	"_OBJC_CLASS_$_EDDisplayNameGroupingTrie", "_OBJC_CLASS_$_EDDropMessagesReadIndexUpgradeStep", "_OBJC_CLASS_$_EDEnqueuedDonation",
+	"_OBJC_CLASS_$_EDExistingMessageWithMessageIDHeader", "_OBJC_CLASS_$_EDFetchController", "_OBJC_CLASS_$_EDForceRecategorizationUpgradeStep",
+	"_OBJC_CLASS_$_EDFoundationModelContextGenerator", "_OBJC_CLASS_$_EDGmailLabelPersistence", "_OBJC_CLASS_$_EDGroupedSender",
+	"_OBJC_CLASS_$_EDGroupedSenderQueryHandler", "_OBJC_CLASS_$_EDHeuristicsMailboxPredictor", "_OBJC_CLASS_$_EDIMAPTimeToDownloadAnalytics",
+	"_OBJC_CLASS_$_EDInMemoryThread", "_OBJC_CLASS_$_EDInMemoryThreadCollection", "_OBJC_CLASS_$_EDInMemoryThreadQueryHandler",
+	"_OBJC_CLASS_$_EDIndexedAttachment", "_OBJC_CLASS_$_EDIndexedItems", "_OBJC_CLASS_$_EDIndexedMessage", "_OBJC_CLASS_$_EDIndexedRichLink",
+	"_OBJC_CLASS_$_EDIndexingDiagnosticsGatherer", "_OBJC_CLASS_$_EDInteractionEvent", "_OBJC_CLASS_$_EDInteractionEventLogLegacyPersistentBitsProvider",
+	"_OBJC_CLASS_$_EDInteractionEventLogMultiplexer", "_OBJC_CLASS_$_EDInteractionEventLogPersistence", "_OBJC_CLASS_$_EDInteractionEventLogSaltProvider",
+	"_OBJC_CLASS_$_EDInteractionLogger", "_OBJC_CLASS_$_EDLexicon", "_OBJC_CLASS_$_EDListUnsubscribeHandler", "_OBJC_CLASS_$_EDLocalActionPersistence",
+	"_OBJC_CLASS_$_EDLocalSearchInfoCollector", "_OBJC_CLASS_$_EDLocalizableStrings", "_OBJC_CLASS_$_EDMailAnalyticsCollector",
+	"_OBJC_CLASS_$_EDMailDropMetadataGenerator", "_OBJC_CLASS_$_EDMailDropWebViewScriptHandler", "_OBJC_CLASS_$_EDMailboxAction",
+	"_OBJC_CLASS_$_EDMailboxActionPersistence", "_OBJC_CLASS_$_EDMailboxPersistence", "_OBJC_CLASS_$_EDMailboxPersistenceStatistics",
+	"_OBJC_CLASS_$_EDMailboxPredictionController", "_OBJC_CLASS_$_EDMailboxProvider", "_OBJC_CLASS_$_EDMailboxRepository",
+	"_OBJC_CLASS_$_EDMarkCertificateVerifier", "_OBJC_CLASS_$_EDMessageActionHandler", "_OBJC_CLASS_$_EDMessageActionProvider",
+	"_OBJC_CLASS_$_EDMessageAttachmentMetadata", "_OBJC_CLASS_$_EDMessageAuthenticationAndCategoryMigrator",
+	"_OBJC_CLASS_$_EDMessageAuthenticationStateMigrator", "_OBJC_CLASS_$_EDMessageAuthenticator", "_OBJC_CLASS_$_EDMessageCategorizationResult",
+	"_OBJC_CLASS_$_EDMessageCategorizationResultMetadata", "_OBJC_CLASS_$_EDMessageCategorizer", "_OBJC_CLASS_$_EDMessageChangeManager",
+	"_OBJC_CLASS_$_EDMessageCountQueryHandler", "_OBJC_CLASS_$_EDMessageDataLayoutManager", "_OBJC_CLASS_$_EDMessageDecoder",
+	"_OBJC_CLASS_$_EDMessageGlobalDataBlackPearlUpgradeStep", "_OBJC_CLASS_$_EDMessageListItemPredicates", "_OBJC_CLASS_$_EDMessagePersistence",
+	"_OBJC_CLASS_$_EDMessagePersistenceStatistics", "_OBJC_CLASS_$_EDMessageQueryEvaluator", "_OBJC_CLASS_$_EDMessageQueryHandler",
+	"_OBJC_CLASS_$_EDMessageQueryHelper", "_OBJC_CLASS_$_EDMessageQueryParser", "_OBJC_CLASS_$_EDMessageQueryTransformer",
+	"_OBJC_CLASS_$_EDMessageRepository", "_OBJC_CLASS_$_EDMessageRepositoryQueryHandler", "_OBJC_CLASS_$_EDMessageSearchInfo",
+	"_OBJC_CLASS_$_EDMessageTransformer", "_OBJC_METACLASS_$_DefaultEDRemindMeNotificationControllerAlarmDateProvider",
+	"_OBJC_METACLASS_$_ECWebContentObserver", "_OBJC_METACLASS_$_EDAccountECAccountTransformer", "_OBJC_METACLASS_$_EDAccountRepository",
+	"_OBJC_METACLASS_$_EDActivityPersistence", "_OBJC_METACLASS_$_EDActivityRegistry", "_OBJC_METACLASS_$_EDAddBrandIndicatorEvidenceTableUpgradeStep",
 	"_OBJC_METACLASS_$_EDAddBrandIndicatorsTableUpgradeStep", "_OBJC_METACLASS_$_EDAddBusinessAddressesTableCategoryColumnUpgradeStep",
 	"_OBJC_METACLASS_$_EDAddBusinessColumnsUpgradeStep", "_OBJC_METACLASS_$_EDAddBusinessesSchemaUpgradeStep",
 	"_OBJC_METACLASS_$_EDAddCategorizationStateUpgradeStep", "_OBJC_METACLASS_$_EDAddDisplayDateColumnUpgradeStep",
@@ -85,7 +115,41 @@ static const char *const kExpectedSyms[] = {
 	"_OBJC_METACLASS_$_EDBusinessConnectMetadataProvider", "_OBJC_METACLASS_$_EDBusinessPersistence", "_OBJC_METACLASS_$_EDCachingMailboxPredictor",
 	"_OBJC_METACLASS_$_EDCategorizationProgress", "_OBJC_METACLASS_$_EDCategorizationSyncManager", "_OBJC_METACLASS_$_EDCategoryCoreAnalyticsLogger",
 	"_OBJC_METACLASS_$_EDCategoryMigrator", "_OBJC_METACLASS_$_EDCategoryPersistence", "_OBJC_METACLASS_$_EDCategoryPowerLog",
-	"_OBJC_METACLASS_$_EDCategorySubsystem",
+	"_OBJC_METACLASS_$_EDCategorySubsystem", "_OBJC_METACLASS_$_EDCleanModelResultColumnsUpgradeStep", "_OBJC_METACLASS_$_EDClientResumer",
+	"_OBJC_METACLASS_$_EDClientState", "_OBJC_METACLASS_$_EDCloudKitControl", "_OBJC_METACLASS_$_EDCloudMirroringPersistentStore",
+	"_OBJC_METACLASS_$_EDConcreteLocalSearchProvider", "_OBJC_METACLASS_$_EDConversationDailyCloudExportActivityManager",
+	"_OBJC_METACLASS_$_EDConversationDailyiCloudExporter", "_OBJC_METACLASS_$_EDConversationInfo", "_OBJC_METACLASS_$_EDConversationMultipleRemoteStorage",
+	"_OBJC_METACLASS_$_EDConversationPersistence", "_OBJC_METACLASS_$_EDConversationPruningActivityManager",
+	"_OBJC_METACLASS_$_EDConversationRemoteCloudKitStorage", "_OBJC_METACLASS_$_EDConversationRemoteKVSStorage",
+	"_OBJC_METACLASS_$_EDCoreAnalyticAccountMapper", "_OBJC_METACLASS_$_EDCoreAnalyticAccountMapperService",
+	"_OBJC_METACLASS_$_EDCoreAnalyticsBiomeInteractionEventLog", "_OBJC_METACLASS_$_EDDaemonInterfaceFactory",
+	"_OBJC_METACLASS_$_EDDataDetectionPersistence", "_OBJC_METACLASS_$_EDDataDetectionUtilities",
+	"_OBJC_METACLASS_$_EDDefaultSendLaterUpdateControllerAlarmDateProvider", "_OBJC_METACLASS_$_EDDiagnosticInfoGatherer",
+	"_OBJC_METACLASS_$_EDDisplayNameGroupingTrie", "_OBJC_METACLASS_$_EDDropMessagesReadIndexUpgradeStep", "_OBJC_METACLASS_$_EDEnqueuedDonation",
+	"_OBJC_METACLASS_$_EDExistingMessageWithMessageIDHeader", "_OBJC_METACLASS_$_EDFetchController",
+	"_OBJC_METACLASS_$_EDForceRecategorizationUpgradeStep", "_OBJC_METACLASS_$_EDFoundationModelContextGenerator",
+	"_OBJC_METACLASS_$_EDGmailLabelPersistence", "_OBJC_METACLASS_$_EDGroupedSender", "_OBJC_METACLASS_$_EDGroupedSenderQueryHandler",
+	"_OBJC_METACLASS_$_EDHeuristicsMailboxPredictor", "_OBJC_METACLASS_$_EDIMAPTimeToDownloadAnalytics", "_OBJC_METACLASS_$_EDInMemoryThread",
+	"_OBJC_METACLASS_$_EDInMemoryThreadCollection", "_OBJC_METACLASS_$_EDInMemoryThreadQueryHandler", "_OBJC_METACLASS_$_EDIndexedAttachment",
+	"_OBJC_METACLASS_$_EDIndexedItems", "_OBJC_METACLASS_$_EDIndexedMessage", "_OBJC_METACLASS_$_EDIndexedRichLink",
+	"_OBJC_METACLASS_$_EDIndexingDiagnosticsGatherer", "_OBJC_METACLASS_$_EDInteractionEvent",
+	"_OBJC_METACLASS_$_EDInteractionEventLogLegacyPersistentBitsProvider", "_OBJC_METACLASS_$_EDInteractionEventLogMultiplexer",
+	"_OBJC_METACLASS_$_EDInteractionEventLogPersistence", "_OBJC_METACLASS_$_EDInteractionEventLogSaltProvider", "_OBJC_METACLASS_$_EDInteractionLogger",
+	"_OBJC_METACLASS_$_EDLexicon", "_OBJC_METACLASS_$_EDListUnsubscribeHandler", "_OBJC_METACLASS_$_EDLocalActionPersistence",
+	"_OBJC_METACLASS_$_EDLocalSearchInfoCollector", "_OBJC_METACLASS_$_EDLocalizableStrings", "_OBJC_METACLASS_$_EDMailAnalyticsCollector",
+	"_OBJC_METACLASS_$_EDMailDropMetadataGenerator", "_OBJC_METACLASS_$_EDMailDropWebViewScriptHandler", "_OBJC_METACLASS_$_EDMailboxAction",
+	"_OBJC_METACLASS_$_EDMailboxActionPersistence", "_OBJC_METACLASS_$_EDMailboxPersistence", "_OBJC_METACLASS_$_EDMailboxPersistenceStatistics",
+	"_OBJC_METACLASS_$_EDMailboxPredictionController", "_OBJC_METACLASS_$_EDMailboxProvider", "_OBJC_METACLASS_$_EDMailboxRepository",
+	"_OBJC_METACLASS_$_EDMarkCertificateVerifier", "_OBJC_METACLASS_$_EDMessageActionHandler", "_OBJC_METACLASS_$_EDMessageActionProvider",
+	"_OBJC_METACLASS_$_EDMessageAttachmentMetadata", "_OBJC_METACLASS_$_EDMessageAuthenticationAndCategoryMigrator",
+	"_OBJC_METACLASS_$_EDMessageAuthenticationStateMigrator", "_OBJC_METACLASS_$_EDMessageAuthenticator",
+	"_OBJC_METACLASS_$_EDMessageCategorizationResult", "_OBJC_METACLASS_$_EDMessageCategorizationResultMetadata", "_OBJC_METACLASS_$_EDMessageCategorizer",
+	"_OBJC_METACLASS_$_EDMessageChangeManager", "_OBJC_METACLASS_$_EDMessageCountQueryHandler", "_OBJC_METACLASS_$_EDMessageDataLayoutManager",
+	"_OBJC_METACLASS_$_EDMessageDecoder", "_OBJC_METACLASS_$_EDMessageGlobalDataBlackPearlUpgradeStep", "_OBJC_METACLASS_$_EDMessageListItemPredicates",
+	"_OBJC_METACLASS_$_EDMessagePersistence", "_OBJC_METACLASS_$_EDMessagePersistenceStatistics", "_OBJC_METACLASS_$_EDMessageQueryEvaluator",
+	"_OBJC_METACLASS_$_EDMessageQueryHandler", "_OBJC_METACLASS_$_EDMessageQueryHelper", "_OBJC_METACLASS_$_EDMessageQueryParser",
+	"_OBJC_METACLASS_$_EDMessageQueryTransformer", "_OBJC_METACLASS_$_EDMessageRepository", "_OBJC_METACLASS_$_EDMessageRepositoryQueryHandler",
+	"_OBJC_METACLASS_$_EDMessageSearchInfo", "_OBJC_METACLASS_$_EDMessageTransformer",
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
@@ -95,7 +159,7 @@ static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
 enum {
 	kExpectedCount = (int)(sizeof(kExpectedSyms) / sizeof(kExpectedSyms[0])),
 	kStringCount = (int)(sizeof(kExpectedStrings) / sizeof(kExpectedStrings[0])),
-	kClassCount = 60,
+	kClassCount = 150,
 };
 
 static int ends_with(const char *s, const char *suf) {
@@ -169,7 +233,7 @@ static int check_macho(const uint8_t *base, size_t sz)
 	const struct mach_header_64 *mh = (const struct mach_header_64 *)base;
 	if (sz < sizeof(*mh) || mh->magic != MH_MAGIC_64 || mh->sizeofcmds > sz - sizeof(*mh)) { fprintf(stderr, "FAIL macho: header\n"); return 1; }
 	uint32_t off = 0, id_n = 0, load_n = 0, extra_n = 0, sym_n = 0, dysym_n = 0, csig_n = 0, csig_ok = 0;
-	uint32_t has_sys = 0, has_objc = 0, has_fnd = 0, nextdef = 0;
+	uint32_t has_sys = 0, has_objc = 0, has_fnd = 0, has_ext = 0, nextdef = 0;
 	struct symtab_command st = {0};
 	const uint8_t *cmds = base + sizeof(*mh);
 	int f = 0;
@@ -192,6 +256,8 @@ static int check_macho(const uint8_t *base, size_t sz)
 				if (ends_with(nm, "/libSystem.B.dylib") || strcmp(nm, "libSystem.B.dylib") == 0) ++has_sys;
 				else if (ends_with(nm, "/libobjc.A.dylib") || strcmp(nm, "libobjc.A.dylib") == 0) ++has_objc;
 				else if (strstr(nm, "/Foundation.framework/") && ends_with(nm, "/Foundation")) ++has_fnd;
+				else if (strstr(nm, "/CoreData.framework/") && ends_with(nm, "/CoreData")) ++has_ext;
+				else if (strstr(nm, "/Email.framework/") && ends_with(nm, "/Email")) ++has_ext;
 				else { fprintf(stderr, "FAIL macho: unexpected dep %s\n", nm); ++f; }
 			}
 		} else if (lc->cmd == LC_SYMTAB && lc->cmdsize >= sizeof(st)) { ++sym_n; memcpy(&st, lc, sizeof(st)); }
@@ -205,10 +271,10 @@ static int check_macho(const uint8_t *base, size_t sz)
 		}
 		off += lc->cmdsize;
 	}
-	if (off != mh->sizeofcmds || id_n != 1 || extra_n != 0 || load_n != 3 || has_sys != 1 || has_objc != 1 ||
-	    has_fnd != 1 || sym_n != 1 || dysym_n != 1 || nextdef != kExpectedCount || csig_n != 1 || csig_ok != 1) {
-		fprintf(stderr, "FAIL macho: id=%u load=%u(%u,%u,%u) extra=%u nextdef=%u csig=%u/%u\n",
-		        id_n, load_n, has_sys, has_objc, has_fnd, extra_n, nextdef, csig_ok, csig_n);
+	if (off != mh->sizeofcmds || id_n != 1 || extra_n != 0 || load_n != 5 || has_sys != 1 || has_objc != 1 ||
+	    has_fnd != 1 || has_ext != 2 || sym_n != 1 || dysym_n != 1 || nextdef != kExpectedCount || csig_n != 1 || csig_ok != 1) {
+		fprintf(stderr, "FAIL macho: id=%u load=%u(%u,%u,%u,%u) extra=%u nextdef=%u csig=%u/%u\n",
+		        id_n, load_n, has_sys, has_objc, has_fnd, has_ext, extra_n, nextdef, csig_ok, csig_n);
 		return f + 1;
 	}
 	if (st.symoff > sz || st.nsyms > (sz - st.symoff) / sizeof(struct nlist_64) ||
@@ -333,6 +399,12 @@ static int check_fwd_closed(id target, SEL sel, int is_direct, const char *label
 // The classes that do not derive from NSObject directly.
 static const struct { const char *name; const char *super; } kSupers[] = {
 	{"EDAccountECAccountTransformer", "NSValueTransformer"},
+	{"EDCloudKitControl", "NSManagedObject"},
+	{"EDConversationInfo", "NSManagedObject"},
+	{"EDGroupedSender", "EMRepositoryObject"},
+	{"EDGroupedSenderQueryHandler", "EDMessageRepositoryQueryHandler"},
+	{"EDInMemoryThreadQueryHandler", "EDMessageRepositoryQueryHandler"},
+	{"EDMessageQueryHandler", "EDMessageRepositoryQueryHandler"},
 };
 
 static int check_class(void *h, const void *fbase, const char *name)
