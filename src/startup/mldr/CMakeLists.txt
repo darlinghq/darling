@@ -43,9 +43,9 @@ if (NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
 	list(APPEND mldr_sources cpu_caps_x86.c)
 endif()
 
-# The PipeWire client as a host library, libdarling-pwclient.so: CoreAudio of every architecture uses it through
+# The PipeWire client as a host library, libdarling-pwclient.so: CoreAudio and capture of every architecture use it through
 # libdarling-pwclient.dylib, the i386 and ppc slices through the host library bridge (emu/hostlib/pwclient.hostlib).
-if (HAVE_PIPEWIRE_AUDIO)
+if (HAVE_PIPEWIRE_LIBRARY)
 	add_library(darling-pwclient-elf SHARED
 		${CMAKE_SOURCE_DIR}/src/libpipewire/pipe_client.c
 		${CMAKE_SOURCE_DIR}/src/libpipewire/pipe_volume.c
