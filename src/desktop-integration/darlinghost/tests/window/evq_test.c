@@ -70,17 +70,29 @@ static void test_done(void) {
 	dhq *q = mk(); sink s = { .room = 0 };
 	dhq_done(q, 5, 9, 1000); dhq_done(q, 7, 9, 2000);
 	CHECK("a refused flush keeps the present-done pending", dhq_flush(q, take, &s) == 0 && dhq_waiting(q));
-	dhq_done(q, 8, 3, 3000); s.room = 5; push(q, E(DH_EV_KEY_DOWN, 0, 0, 1));
-	CHECK("queued events come out before the present-done", dhq_flush(q, take, &s) == 2 && s.got[0].type == DH_EV_KEY_DOWN && s.got[1].type == DH_EV_PRESENT_DONE);
-	CHECK("the present-done is the newest count, with the window handle in x", s.got[1].code == 8 && s.got[1].x == 3 && s.got[1].time_lo == 3000 && s.got[1].time_hi == 0);
-	CHECK("it is delivered once", dhq_flush(q, take, &s) == 0 && !dhq_waiting(q) && s.n == 2);
+	dhq_done(q, 8, 3, 3000); dhq_done(q, 9, 9, 4000); s.room = 5; push(q, E(DH_EV_KEY_DOWN, 0, 0, 1));
+	CHECK("queued events come out before the reports", dhq_flush(q, take, &s) == 3 && s.got[0].type == DH_EV_KEY_DOWN && s.got[1].type == DH_EV_PRESENT_DONE && s.got[2].type == DH_EV_PRESENT_DONE);
+	CHECK("one report per window, each with the newest count, oldest window first", s.got[1].x == 9 && s.got[1].code == 9 && s.got[1].time_lo == 4000 && s.got[2].x == 3 && s.got[2].code == 8 && s.got[2].time_lo == 3000);
+	CHECK("they are delivered once", dhq_flush(q, take, &s) == 0 && !dhq_waiting(q) && s.n == 3);
 	dhq_done(q, 0xFFFFFFFFu, 0, 0x100000001ull); dhq_flush(q, take, &s);
-	CHECK("a count of 2^32-1 and a time over 2^32", s.n == 3 && s.got[2].code == 0xFFFFFFFFu && s.got[2].time_hi == 1 && s.got[2].time_lo == 1);
-	free(q); q = mk(); sink *f = calloc(1, sizeof *f); f->room = DHQ_MAX; int ok = 1;
+	CHECK("a count of 2^32-1 and a time over 2^32", s.n == 4 && s.got[3].code == 0xFFFFFFFFu && s.got[3].time_hi == 1 && s.got[3].time_lo == 1);
+	s.n = 0; s.room = 1; dhq_done(q, 1, 1, 0); dhq_done(q, 2, 2, 0); dhq_flush(q, take, &s); dhq_done(q, 3, 2, 0);
+	CHECK("a report that could not be delivered is still replaced by a newer one of its window", s.n == 1 && dhq_waiting(q) && (s.room = 5, dhq_flush(q, take, &s) == 1) && s.got[1].x == 2 && s.got[1].code == 3);
+	int ok = 1; for (uint32_t i = 0; i < DHQ_DONE_MAX; i++) ok &= dhq_done(q, i, 100 + i, 0) == DHQ_OK;
+	CHECK("the report table holds DHQ_DONE_MAX windows, the next one overflows, a known one does not", ok && dhq_done(q, 1, 999, 0) == DHQ_OVERFLOW && dhq_done(q, 77, 100, 0) == DHQ_OK);
+	free(q); q = mk(); sink *f = calloc(1, sizeof *f); f->room = DHQ_MAX; ok = 1;
 	for (uint32_t i = 0; i < DHQ_MAX; i++) { dh_event e = E(DH_EV_KEY_DOWN, 0, 0, i); ok &= dhq_push(q, &e) == DHQ_OK; }
 	dhq_done(q, 11, 0, 0); dhq_flush(q, take, f); f->room = 1; dhq_flush(q, take, f);
-	CHECK("the present-done needs no room in a full queue, and arrives after it", ok && f->n == DHQ_MAX + 1 && f->got[DHQ_MAX].code == 11 && f->got[DHQ_MAX].type == DH_EV_PRESENT_DONE);
+	CHECK("a report needs no room in a full queue, and arrives after it", ok && f->n == DHQ_MAX + 1 && f->got[DHQ_MAX].code == 11 && f->got[DHQ_MAX].type == DH_EV_PRESENT_DONE);
 	free(q); free(f);
+}
+static int bad_tail(void *c, const dh_event *e) { (void)e; ++*(int *)c; return -1; }
+static void test_bad_push(void) {
+	dhq *q = mk(); int calls = 0; push(q, E(DH_EV_KEY_DOWN, 0, 0, 1)); push(q, E(DH_EV_KEY_DOWN, 0, 0, 2)); dhq_done(q, 1, 1, 0);
+	CHECK("a push that returns -1 is reported, nothing counts as delivered and the events stay", dhq_flush(q, bad_tail, &calls) == -1 && calls == 1 && q->count == 2 && dhq_waiting(q));
+	sink s = { .room = 5 }; q->count = 0;
+	CHECK("with no events, a report refused as invalid is reported too", dhq_flush(q, bad_tail, &calls) == -1 && q->n_done == 1);
+	free(q); (void)s;
 }
 
 static void test_geometry(void) {
@@ -91,21 +103,27 @@ static void test_geometry(void) {
 	s.n = 0; push(q, E(DH_EV_SCROLL, -40, 9999, 0)); push(q, E(DH_EV_KEY_DOWN, 9999, -5, 7)); dhq_flush(q, take, &s);
 	CHECK("scroll deltas and key events are not clamped", s.got[0].x == -40 && s.got[0].y == 9999 && s.got[1].x == 9999 && s.got[1].y == -5);
 	s.n = 0; push(q, E(DH_EV_MOUSE_MOVE, 500, 500, 0));
-	CHECK("a RESIZE is queued", dhq_resize(q, 100, 100, 150, 5) == 1);
+	CHECK("a RESIZE is queued", dhq_resize(q, 100, 100, 150, 5) == DHQ_OK && q->count == 2);
 	push(q, E(DH_EV_MOUSE_MOVE, 500, 500, 0)); dhq_flush(q, take, &s);
 	CHECK("a RESIZE changes the clamping only for later events", s.n == 3 && s.got[0].x == 500 && s.got[0].y == 500 && s.got[2].x == 99 && s.got[2].y == 99);
 	CHECK("the RESIZE event carries size, scale and time", s.got[1].type == DH_EV_RESIZE && s.got[1].x == 100 && s.got[1].y == 100 && s.got[1].code == 150 && s.got[1].time_lo == 5);
-	CHECK("the same size and scale again is no event", dhq_resize(q, 100, 100, 150, 6) == 0 && q->count == 0);
-	CHECK("a new scale alone is an event", dhq_resize(q, 100, 100, 200, 6) == 1 && q->told.scale_pct == 200);
+	CHECK("the same size and scale again is no event", dhq_resize(q, 100, 100, 150, 6) == DHQ_OK && q->count == 0);
+	CHECK("a new scale alone is an event", dhq_resize(q, 100, 100, 200, 6) == DHQ_OK && q->count == 1 && q->told.scale_pct == 200);
 	s.n = 0; dhq_flush(q, take, &s);
-	CHECK("a RESIZE above the maximum is clamped, to zero to 1", dhq_resize(q, 5000, 0, 200, 0) == 1 && q->ev[(q->head + q->count - 1) % DHQ_MAX].x == 1024 && q->ev[(q->head + q->count - 1) % DHQ_MAX].y == 1);
+	CHECK("a RESIZE above the maximum is clamped, to zero to 1", dhq_resize(q, 5000, 0, 200, 0) == DHQ_OK && q->ev[(q->head + q->count - 1) % DHQ_MAX].x == 1024 && q->ev[(q->head + q->count - 1) % DHQ_MAX].y == 1);
 	s.n = 0; dhq_flush(q, take, &s); dhq_frame(q, 200, 50);
 	CHECK("a FRAME updates the told size and sends nothing", q->count == 0 && q->told.w == 200 && q->told.h == 50 && q->told.scale_pct == 200);
 	push(q, E(DH_EV_MOUSE_MOVE, 500, 500, 0)); dhq_flush(q, take, &s);
 	CHECK("after a FRAME positions are clamped to the new size", s.got[s.n - 1].x == 199 && s.got[s.n - 1].y == 49);
-	CHECK("a RESIZE to the size a FRAME set is no event", dhq_resize(q, 200, 50, 200, 0) == 0);
+	CHECK("a RESIZE to the size a FRAME set is no event", dhq_resize(q, 200, 50, 200, 0) == DHQ_OK && q->count == 0);
 	dhq_frame(q, 99999, 0);
 	CHECK("a FRAME size is clamped to the maximum and to 1", q->told.w == 1024 && q->told.h == 1);
+	free(q); q = mk(); s.n = 0; s.room = 100; push(q, E(DH_EV_MOUSE_MOVE, 5, 5, 0)); block(q); push(q, E(DH_EV_MOUSE_MOVE, 9000, -3, 0));
+	CHECK("a move that joins a waiting move is clamped too", q->count == 1 && q->ev[q->head].x == 799 && q->ev[q->head].y == 0);
+	free(q); q = mk(); push(q, E(DH_EV_RESIZE, 100, 80, 150)); push(q, E(DH_EV_MOUSE_MOVE, 500, 500, 0)); dhq_flush(q, take, &s);
+	CHECK("a RESIZE pushed like any event updates the told size", s.got[0].type == DH_EV_RESIZE && s.got[0].x == 100 && s.got[0].y == 80 && s.got[0].code == 150 && s.got[1].x == 99 && s.got[1].y == 79 && q->told.scale_pct == 150);
+	push(q, E(DH_EV_RESIZE, 100, 80, 150));
+	CHECK("a pushed RESIZE that changes nothing is dropped, one beyond the maximum is clamped", q->count == 0 && (push(q, E(DH_EV_RESIZE, 9999, 9999, 150)), q->ev[q->head].x == 1024 && q->ev[q->head].y == 768));
 	free(q);
 }
 
@@ -141,7 +159,7 @@ static void test_threads(void) { // the window's event queue is serial: one lock
 }
 
 int main(void) {
-	test_joins(); test_limit(); test_done(); test_geometry(); test_threads();
+	test_joins(); test_limit(); test_done(); test_bad_push(); test_geometry(); test_threads();
 	puts(fails ? "evq_test: FAILED" : "evq_test: ok");
 	return fails != 0;
 }
