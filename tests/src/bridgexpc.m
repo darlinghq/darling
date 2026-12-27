@@ -32,7 +32,7 @@
 
 static const char *const kTail = "/BridgeXPC.framework/Versions/A/BridgeXPC";
 static const uint32_t kCompatVer = 0x00010000U; /* 1.0.0 */
-static const uint32_t kCurVer = 0x00270000U;    /* 39.0.0 */
+static const uint32_t kCurVer = 0x00010000U;    /* 1.0.0 */
 static const char *const kStubFns[] = {
 	"bridge_xpc_connection_activate",
 	"bridge_xpc_connection_cancel",

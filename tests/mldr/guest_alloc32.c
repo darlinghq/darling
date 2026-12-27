@@ -81,6 +81,8 @@ static void test_placement(void)
 	check(hint == (long)(sp.window_lo + 8 * unit), "a free hint is honoured");
 	long taken = emu_guest32_mmap(&sp, (uint32_t)(sp.window_lo + 8 * unit), U, PROT_RW, ANON, -1, 0);
 	check(!is_error(taken) && taken != hint, "a hint that is taken is replaced by another address");
+	long low = emu_guest32_mmap(&sp, 0x1000, U, PROT_RW, ANON, -1, 0);
+	check(!is_error(low) && low >= (long)sp.window_lo, "a hint below 64 KiB is not taken");
 	check(emu_guest32_mmap(&sp, 0, 0, PROT_RW, ANON, -1, 0) == -EINVAL, "a zero length is EINVAL");
 }
 

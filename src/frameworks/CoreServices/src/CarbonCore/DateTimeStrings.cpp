@@ -25,6 +25,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // Reference: Inside Macintosh: Text, chapter 5 (DateString, TimeString, LongDateString, LongTimeString, StringToDate,
 // StringToTime, ToggleDate) and appendix B (the numeric-format and long-date-format resources).
 
+// The headers hide from 64-bit programs much of what is implemented here and exported to them as well
+#define CARBONCORE_IMPLEMENTATION
+
 #include <CarbonCore/DateTimeUtils.h>
 #include <CarbonCore/Resources.h>
 #include <CarbonCore/MacMemory.h>
@@ -33,7 +36,6 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <stdio.h>
 #include <string.h>
 
-#if !__LP64__
 
 namespace
 {
@@ -583,6 +585,7 @@ bool suffixIs(const Token& t, const unsigned char* field4)
 
 } // namespace
 
+#if !__LP64__
 String2DateStatus StringToDate(Ptr textPtr, long textLen, DateCachePtr theCache, long* lengthUsed, LongDateRec* dateTime)
 {
 	(void) theCache;
@@ -748,6 +751,7 @@ ToggleResults ToggleDate(LongDateTime* lSecs, LongDateField field, DateDelta del
 	LongDateToSeconds(&d, lSecs);
 	return toggleOK;
 }
+#endif
 
 // GetIntlResource (Inside Macintosh: Text, "International Resources"): the numeric-format ('itl0', ID 0) or long-date-format
 // ('itl1', ID 1) resource in use, that of the resource chain else the one with the formats DateString uses. Other IDs have no
@@ -765,6 +769,7 @@ Handle GetIntlResource(short id)
 	return builtIn[id];
 }
 
+#if !__LP64__
 // A date is a count of seconds read as unsigned: 1904 to 2040
 void DateString(long dateTime, DateForm longFlag, Str255 result, Handle intlHandle)
 {
@@ -809,5 +814,5 @@ void LongTimeString(const LongDateTime* dateTime, Boolean wantSeconds, Str255 re
 	}
 	formatTime(*dateTime, wantSeconds, result, intlHandle);
 }
-
 #endif
+

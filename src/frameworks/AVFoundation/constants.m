@@ -1158,3 +1158,13 @@ NSString *const AVPlayerEligibleForHDRPlaybackDidChangeNotification = @"AVPlayer
 NSString *const AVPlayerItemMediaSelectionDidChangeNotification = @"AVPlayerItemMediaSelectionDidChangeNotification";
 NSString *const AVPlayerItemNewAccessLogEntryNotification = @"AVPlayerItemNewAccessLogEntry";
 NSString *const AVPlayerItemNewErrorLogEntryNotification = @"AVPlayerItemNewErrorLogEntry";
+// Read with dlsym on macOS 26.7.3. Test: tests/src/avf_mobilegestalt_ls_strings.m
+NSString *const AVAssetExportPresetPhotoStreamHD = @"AVAssetExportPresetPhotoStreamHD";
+NSString *const AVAssetExportPresetVoiceMemoALAC = @"AVAssetExportPresetVoiceMemoALAC";
+NSString *const AVAssetPreferPreciseDurationAndTimingKey = @"AVAssetPreferPreciseDurationAndTimingKey";
+NSString *const AVAssetReferenceRestrictionsKey = @"AVAssetReferenceRestrictionsKey";
+NSString *const AVURLAssetAlternativeConfigurationOptionsKey = @"AVURLAssetAlternativeConfigurationOptionsKey";
+NSString *const AVURLAssetAlternativeConfigurationServiceIdentifierKey = @"ServiceIdentifier";
+NSString *const AVURLAssetCacheKey = @"AVURLAssetCacheKey";
+NSString *const AVURLAssetDownloadCompleteSuccessNotification = @"AVURLAssetDownloadCompleteSuccessNotification";
+NSString *const AVURLAssetDownloadDestinationURLKey = @"AVURLAssetDownloadDestinationURLKey";

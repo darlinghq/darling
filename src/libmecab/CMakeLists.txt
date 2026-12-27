@@ -4,7 +4,7 @@ project(mecab)
 
 set(DYLIB_INSTALL_NAME "/usr/lib/libmecab.dylib")
 set(DYLIB_COMPAT_VERSION "1.0.0")
-set(DYLIB_CURRENT_VERSION "1019.0.0")
+set(DYLIB_CURRENT_VERSION "1.0.0")
 
 add_darling_library(mecab SHARED
     src/mecab.c

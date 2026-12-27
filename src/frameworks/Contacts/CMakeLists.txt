@@ -263,6 +263,7 @@ add_framework(Contacts
         src/CNCDInfoFetcher.m
         src/CNCDContactFetcher.m
         src/CNCoreDataMapperX.m
+        src/CNContactsStubClasses.m
 
 	manual.m
 

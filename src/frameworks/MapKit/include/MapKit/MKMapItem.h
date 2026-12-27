@@ -27,6 +27,7 @@ FOUNDATION_EXPORT NSString * const MKLaunchOptionsDirectionsModeDefault;
 FOUNDATION_EXPORT NSString * const MKLaunchOptionsDirectionsModeDriving;
 FOUNDATION_EXPORT NSString * const MKLaunchOptionsDirectionsModeWalking;
 FOUNDATION_EXPORT NSString * const MKLaunchOptionsDirectionsModeTransit;
+FOUNDATION_EXPORT NSString * const MKLaunchOptionsDirectionsModeCycling;
 FOUNDATION_EXPORT NSString * const MKMapItemTypeIdentifier;
 
 @interface MKMapItem : NSObject

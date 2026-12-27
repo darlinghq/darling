@@ -38,7 +38,11 @@
                       blue: (CGFloat) blue
                      alpha: (CGFloat) alpha
 {
-    CGColorRef cgColor = CGColorCreateGenericRGB(red, green, blue, alpha);
+    // The components are in the device RGB space on macOS 10.14.4 (macOS 27 reports sRGB, with the same values).
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    const CGFloat components[] = {red, green, blue, alpha};
+    CGColorRef cgColor = CGColorCreate(space, components);
+    CGColorSpaceRelease(space);
     CIColor *result = [self colorWithCGColor: cgColor];
 
     CGColorRelease(cgColor);

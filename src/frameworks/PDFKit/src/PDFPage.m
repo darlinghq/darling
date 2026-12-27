@@ -31,6 +31,15 @@ PDFPageImageInitializationOption const PDFPageImageInitializationOptionRotation 
 PDFPageImageInitializationOption const PDFPageImageInitializationOptionUpscaleIfSmaller = @"PDFPageImageInitializationOptionUpscaleIfSmaller";
 PDFPageImageInitializationOption const PDFPageImageInitializationOptionCompressionQuality = @"PDFPageImageInitializationOptionCompressionQuality";
 
+// Exported strings observed via dlsym on Apple PDFKit; note doubled "Notification" on add/remove.
+// Test: tests/src/pdfkit_preview_constants.m
+NSNotificationName const PDFPageAnnotationAddedNotification = @"PDFPageAnnotationAddedNotificationNotification";
+NSNotificationName const PDFPageAnnotationRemovedNotification = @"PDFPageAnnotationRemovedNotificationNotification";
+NSNotificationName const PDFPageDrawingCompleteNotification = @"PDFPageDrawingComplete";
+NSString * const PDFPageImageProperty_DarkModeRendering = @"PDFPageImageProperty_DarkModeRendering";
+NSString * const PDFPageImageProperty_DrawAnnotations = @"PDFPageImageProperty_DrawAnnotations";
+NSString * const PDFPageImageProperty_WithRotation = @"PDFPageImageProperty_WithRotation";
+
 @interface PDFDocument (PDFPageIndexQuery)
 - (NSUInteger)indexForPage:(PDFPage *)page;
 @end

@@ -74,9 +74,9 @@ static NSString *const movieType = @"public.movie";
 	return nil;
 }
 
-- (instancetype)initWithNibName:(NSString *)nibName bundle:(NSBundle *)bundle
+- (instancetype)_initControllerWithNibName:(NSString *)nibName bundle:(NSBundle *)bundle
 {
-	if ((self = [super initWithNibName:nibName bundle:bundle])) {
+	if ((self = [super _initControllerWithNibName:nibName bundle:bundle])) {
 		_sourceType = UIImagePickerControllerSourceTypePhotoLibrary;
 		_mediaTypes = [NSArray arrayWithObject:imageType];
 		_showsCameraControls = YES;

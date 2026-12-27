@@ -1,6 +1,6 @@
 | SPDX-License-Identifier: GPL-3.0-only
 | Copyright (C) 2026 Lubos Dolezel
-| 'CODE' 1 of the gmenu1 fixture: main. Reads a MENU resource with GetMenu after a GetResource that failed, and a menu that is not there, and records ResError after each. Writes the 32-byte result record to the file "GMENU1.result" in the default
+| 'CODE' 1 of the gmenu1 fixture: main. Reads a MENU resource with GetMenu after a GetNamedResource that failed, and a menu that is not there, and records ResError after each. Writes the 32-byte result record to the file "GMENU1.result" in the default
 | directory, then _ExitToShell.
 	.include "gmenu1.inc"
 	.text
@@ -20,6 +20,10 @@ main:
 	.word _TEInit
 	clr.l -(sp)
 	.word _InitDialogs
+	bsr set_error
+	clr.w -(sp)
+	.word _ResError
+	move.w (sp)+,G_RECORD + R_ERR_NAMED(a5)
 	clr.l -(sp)
 	move.l #0x4E4F5045,-(sp)	| 'NOPE'
 	move.w #1,-(sp)
@@ -28,6 +32,7 @@ main:
 	clr.w -(sp)
 	.word _ResError
 	move.w (sp)+,G_RECORD + R_ERR_MISSING(a5)
+	bsr set_error
 	clr.l -(sp)
 	move.l #0x4D454E55,-(sp)	| 'MENU'
 	move.w #1000,-(sp)
@@ -36,11 +41,7 @@ main:
 	clr.w -(sp)
 	.word _ResError
 	move.w (sp)+,G_RECORD + R_ERR_RES(a5)
-	clr.l -(sp)
-	move.l #0x4E4F5045,-(sp)	| 'NOPE': the error is back for the next call
-	move.w #1,-(sp)
-	.word _GetResource
-	addq.l #4,sp
+	bsr set_error			| the error is back for the next call
 	clr.l -(sp)
 	move.w #1000,-(sp)
 	.word _GetMenu
@@ -48,6 +49,7 @@ main:
 	clr.w -(sp)
 	.word _ResError
 	move.w (sp)+,G_RECORD + R_ERR_AFTER(a5)
+	bsr set_error
 	clr.l -(sp)
 	move.w #1234,-(sp)
 	.word _GetMenu
@@ -83,6 +85,15 @@ main:
 	.word _Close
 finish:
 	.word _ExitToShell
+
+| leaves resNotFound in ResError
+set_error:
+	clr.l -(sp)
+	move.l #0x4E4F5045,-(sp)	| 'NOPE'
+	pea result_name(pc)
+	.word _GetNamedResource
+	addq.l #4,sp
+	rts
 
 clear_pb:
 	lea G_PB(a5),a0

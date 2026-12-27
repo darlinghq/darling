@@ -17,8 +17,39 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef _CoreLocation_CLRegion_H_
+#define _CoreLocation_CLRegion_H_
 
-@interface CLRegion : NSObject
+#import <Foundation/Foundation.h>
+#import <CoreLocation/CLLocation.h>
+
+@interface CLRegion : NSObject <NSCopying, NSSecureCoding>
+{
+@private
+    NSString *_identifier;
+    BOOL _notifyOnEntry;
+    BOOL _notifyOnExit;
+}
+
+@property(readonly, nonatomic, copy) NSString *identifier;
+@property(nonatomic) BOOL notifyOnEntry;
+@property(nonatomic) BOOL notifyOnExit;
+
+// Deprecated in favour of CLCircularRegion, of which this makes an instance.
+- (instancetype)initCircularRegionWithCenter:(CLLocationCoordinate2D)center
+                                      radius:(CLLocationDistance)radius
+                                  identifier:(NSString *)identifier;
+
+// Deprecated too: zero for a region that is not circular.
+@property(readonly, nonatomic) CLLocationCoordinate2D center;
+@property(readonly, nonatomic) CLLocationDistance radius;
+- (BOOL)containsCoordinate:(CLLocationCoordinate2D)coordinate;
 
 @end
+
+// For the subclasses.
+@interface CLRegion (Darling)
+- (instancetype)_initWithIdentifier:(NSString *)identifier;
+@end
+
+#endif

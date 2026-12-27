@@ -206,6 +206,21 @@ static NSString *archiveKey(NSString *parameter) {
     return nil;
 }
 
+- (NSArray<NSString *> *) outputKeys {
+    return [NSArray arrayWithObject: kCIOutputImageKey];
+}
+
+// What a filter class says about itself and its parameters; the name is filled in here.
+- (NSDictionary<NSString *, id> *) attributes {
+    NSMutableDictionary *attributes = [NSMutableDictionary dictionaryWithDictionary: [self _classAttributes]];
+    [attributes setObject: NSStringFromClass([self class]) forKey: kCIAttributeFilterName];
+    return attributes;
+}
+
+- (NSDictionary *) _classAttributes {
+    return nil;
+}
+
 /* No attributes and no input parameters, so there are no defaults to restore. Apple
    documents this as setting the default value of every input parameter, which with no
    parameters already holds. */

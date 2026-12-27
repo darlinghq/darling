@@ -18,6 +18,9 @@
 // x86-only flag that the i386 kernel ignores.
 #define GUEST_MAP_32BIT 0x40
 #define GUEST_PAGE      4096ULL
+// A hint below this is not taken: a host whose vm.mmap_min_addr is 65536 refuses it anyway, and the addresses there are the
+// system's globals of a classic process (ppc/emu_ppc_lowmem.c), which a mapping of the program's own would hide
+#define LOWEST_HINT     0x10000u
 
 // On a host with 16 KiB pages the kernel answers EINVAL to a 4 KiB-aligned fixed mapping; the backend refuses such hosts
 // too, so an i386 guest needs a 4 KiB-page kernel (a muvm guest).
@@ -345,7 +348,7 @@ long emu_guest32_mmap(struct emu_guest_space32* space, uint32_t addr, uint32_t l
 	// A hint is honoured when its range is free, as Linux does; otherwise the highest gap in the window.
 	uint64_t ceiling = EMU_GUEST32_TOP;
 	uint64_t at = align_up(addr, unit());
-	int hinted = addr && at + size <= EMU_GUEST32_TOP;
+	int hinted = addr >= LOWEST_HINT && at + size <= EMU_GUEST32_TOP;
 	int forgot_taken = 0;
 	for (;;) {
 		if (!hinted)

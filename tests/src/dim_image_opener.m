@@ -2,7 +2,8 @@
 // DiskImageMounter's image opener (src/DiskImageMounter/DIMImageOpener.m), in process, with a recording stand-in for
 // its user interface and for opening the volume: what it asks, what it attaches and opens, and the errors it shows.
 // Usage: dim_image_opener <dir>, where <dir> holds unmount-test.dmg, sla-test.dmg and bad-blkx.dmg (tests/fixtures;
-// bad-blkx.dmg opens, but cannot be attached) and not-an-image.dmg (a text file).
+// bad-blkx.dmg opens, but cannot be attached), not-an-image.dmg (a text file) and classic/kencode.img.bin (an NDIF
+// image with a compression that is not read, from fixtures/make-classic-images.py).
 // Nothing else may have their volume ("Unmount Test") attached. Prints PASS/FAIL lines; exits 1 on a failure.
 // Built by tests/disk-image-mounter.sh with the opener's sources, -fobjc-arc -framework AppKit -ldarling-dmg.
 #import <AppKit/AppKit.h>
@@ -136,9 +137,16 @@ int main(int argc, char **argv)
         result = run(text, ui, NULL, &opened);
         expect([ui.message isEqual:@"“not-an-image.dmg” could not be opened."],
               [NSString stringWithFormat:@"not an image: the message (%@)", ui.message]);
-        expect([ui.informative isEqual:@"The file is not a disk image this system can read."],
+        expect([ui.informative hasPrefix:@"The file is not a disk image this system can read."],
               [NSString stringWithFormat:@"not an image: the explanation (%@)", ui.informative]);
         expect(result == nil && opened == nil, @"not an image: nothing is opened");
+
+        // An image that cannot be read for a known reason: the reason is shown.
+        ui = [Recorder new];
+        result = run([dir stringByAppendingPathComponent:@"classic/kencode.img.bin"], ui, NULL, &opened);
+        expect([ui.informative containsString:@"KenCode"],
+              [NSString stringWithFormat:@"compressed image: the reason (%@)", ui.informative]);
+        expect(result == nil && opened == nil, @"compressed image: nothing is opened");
 
         // A damaged image: it opens, but attaching it fails; an error, nothing opened.
         ui = [Recorder new];

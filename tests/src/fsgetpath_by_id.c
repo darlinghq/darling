@@ -21,7 +21,8 @@
  * fsgetpath() finds, by (fsid, object ID), an object whose IDs the process was given, also when no descriptor or
  * mapping refers to it: by getattrlist() (files, directories, symbolic links, a hard link), stat(), lstat(),
  * fstatat(), fgetattrlist() and getattrlistbulk(). It follows a rename made by the process or within a directory by
- * another one; a removed or unknown ID is ENOENT quickly. A file reference URL resolves to the current path.
+ * another one; a removed or unknown ID is ENOENT quickly. The ID of the parent directory, which getattrlist() gives
+ * with ATTR_CMN_PARENTID, is found too (Foundation looks the parent up like this when it replaces a file). A file reference URL resolves to the current path.
  * Observed on macOS 10.14.4 and 26.7.3, which find every object of the volume; Darling finds only objects the
  * process can name (see fsgetpath.c), so nothing here depends on more than that.
  *
@@ -32,6 +33,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <spawn.h>
 #include <stdlib.h>
@@ -194,6 +196,53 @@ static void bulk_case(void)
 	rmdir("bulk");
 }
 
+// the ID of the parent directory, as getattrlist() or fgetattrlist() gives it with the attributes of an object
+static struct ids parent_ids(const char* path, bool by_descriptor)
+{
+	struct attrlist al = { .bitmapcount = ATTR_BIT_MAP_COUNT, .commonattr = ATTR_CMN_FSID | ATTR_CMN_PARENTID };
+	struct { uint32_t length; fsid_t fsid; uint64_t parent; } __attribute__((packed)) out = { 0 };
+	int fd = by_descriptor ? open(path, O_RDONLY) : -1;
+	int ret = by_descriptor ? fgetattrlist(fd, &al, &out, sizeof(out), 0) : getattrlist(path, &al, &out, sizeof(out), 0);
+
+	EXPECT(ret == 0, "parent ID of %s: %s", path, strerror(errno));
+	if (fd >= 0)
+		close(fd);
+	return (struct ids) { out.fsid, out.parent };
+}
+
+static void run_shell(char* command)
+{
+	char* const sh[] = { "sh", "-c", command, NULL };
+	int status = -1;
+	pid_t pid;
+
+	if (posix_spawn(&pid, "/bin/sh", NULL, NULL, sh, environ) != 0 || waitpid(pid, &status, 0) != pid || status != 0)
+		EXPECT(0, "failed: %s", command);
+}
+
+// Parent directories that are only known from the attributes of what is in them. A shell makes them, so that this
+// process has not asked for their IDs in any other way.
+static void parent_cases(void)
+{
+	char got[PATH_MAX];
+
+	run_shell("mkdir -p p1/in p2 p3 && touch p1/in/file p2/file p3/file && ln p2/file p3/hard");
+	expect_found("parent directory", parent_ids("p1/in/file", false), "p1/in");
+	expect_found("parent directory of a descriptor", parent_ids("p1/in", true), "p1");
+	expect_found("parent directory of a file with two links", parent_ids("p2/file", false), "p2");
+
+	struct ids moved = parent_ids("p3/file", false);
+	rename("p3", "p3-renamed");
+	expect_found("renamed parent directory", moved, "p3-renamed");
+	run_shell("rm -r p3-renamed");
+	expect_error("removed parent directory", moved, ENOENT);
+	run_shell("rm -r p1 p2");
+
+	struct ids root = parent_ids("/usr", false);
+	ssize_t len = fsgetpath(got, sizeof(got), &root.fsid, root.obj);
+	EXPECT(len == 2 && strcmp(got, "/") == 0, "parent directory of /usr: %zd %s", len, len > 0 ? got : strerror(errno));
+}
+
 static void rename_cases(void)
 {
 	mkdir("moving", 0755);
@@ -323,6 +372,7 @@ int main(int argc, char** argv)
 
 	stat_cases();
 	bulk_case();
+	parent_cases();
 	rename_cases();
 	stale_cases();
 	reference_url_case();

@@ -749,4 +749,7 @@ const CFStringRef kCGImagePropertyImages = CFSTR("Images");
 const CFStringRef kCGImagePropertyIPTCFixtureIdentifier = CFSTR("FixtureIdentifier");
 const CFStringRef kCGImagePropertyIsFloat = CFSTR("IsFloat");
 const CFStringRef kCGImagePropertyIsIndexed = CFSTR("IsIndexed");
+const CFStringRef kCGImagePropertyASTCPreTwiddle = CFSTR("kCGImagePropertyASTCPreTwiddle");
+const CFStringRef kCGImagePropertyASTCUseLZFSE = CFSTR("kCGImagePropertyASTCUseLZFSE");
+const CFStringRef kCGImagePropertyPNGBandCount = CFSTR("kCGImagePropertyPNGBandCount");
 const CFStringRef kCGImagePropertyPNGCompressionFilter = CFSTR("kCGImagePropertyPNGCompressionFilter");

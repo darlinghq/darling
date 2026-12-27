@@ -18,6 +18,7 @@
 */
 
 #import "CKInternal.h"
+#import "CKSecureDecoding.h"
 
 @implementation CKRecordID
 
@@ -46,9 +47,10 @@
 
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
-    NSString *name = [coder decodeObjectOfClass:[NSString class] forKey:@"RecordName"];
-    CKRecordZoneID *zoneID = [coder decodeObjectOfClass:[CKRecordZoneID class] forKey:@"ZoneID"];
-    if (name.length == 0 || zoneID == nil) {
+    BOOL failed = NO;
+    NSString *name = CKDecodeObject(coder, [NSString class], @"RecordName", &failed);
+    CKRecordZoneID *zoneID = CKDecodeObject(coder, [CKRecordZoneID class], @"ZoneID", &failed);
+    if (failed || name.length == 0 || zoneID == nil) {
         return nil;
     }
     return [self initWithRecordName:name zoneID:zoneID];

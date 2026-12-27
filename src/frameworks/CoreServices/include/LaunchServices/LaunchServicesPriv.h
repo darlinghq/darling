@@ -182,6 +182,9 @@ CFArrayRef _LSCopyMatchingApplicationsWithItems(LSSessionID sessionID, CFIndex c
 void _LSCopyAllApplicationURLs(CFArrayRef *outURLs);
 
 OSStatus _LSSetWeakBindingURLForType(LSSessionID sessionID, int unknown, CFStringRef contentType, LSRolesMask roles, CFURLRef appURL);
+// Parameter layouts inferred (only all-NULL calls were probed; see LSPrivateGaps.c).
+OSStatus _LSSetDefaultSchemeHandlerURL(CFStringRef scheme, CFURLRef appURL);
+OSStatus _LSSetWeakBindingURLForUTI(LSSessionID sessionID, int unknown, CFStringRef uti, LSRolesMask roles, CFURLRef appURL);
 
 // The URL of the icon file that shows documents of a content type, or NULL when no application declares one
 // (the caller then uses a generic icon). Looks at the icon of the type's own declaration (UTTypeIconFile), then at the

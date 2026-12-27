@@ -196,6 +196,12 @@ FOUNDATION_EXPORT void _UIKitDispatchScroll(UIView * _Nullable view, UIMHScrollE
 - (void)_setTextFields:(nullable NSArray *)fields;
 @end
 
+/* What initWithNibName:bundle: does. UIKit's own subclasses override this one, and their other initializers call it:
+ * on macOS those do not reach initWithNibName:bundle: of an application's subclass, which may refuse the call. */
+@interface UIViewController (UIKitCoreInitializer)
+- (instancetype)_initControllerWithNibName:(nullable NSString *)nibName bundle:(nullable NSBundle *)bundle;
+@end
+
 @interface UIViewController (UIKitCoreTraitOverrides)
 - (nullable UITraitCollection *)_parentOverrideTraits;
 @end
