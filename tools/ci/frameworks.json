@@ -416,6 +416,7 @@
   "pfw-SiriKitInvocation": {"dirs": ["src/private-frameworks/SiriKitInvocation"], "deps": []},
   "pfw-STSXPCHelperClient": {"dirs": ["src/private-frameworks/STSXPCHelperClient"], "deps": []},
   "pfw-SafeEjectGPU": {"dirs": ["src/private-frameworks/SafeEjectGPU"], "deps": []},
+  "pfw-ScreenSharingUI": {"dirs": ["src/private-frameworks/ScreenSharingUI"], "deps": ["gui-cluster"]},
   "pfw-SearchFoundation": {"dirs": ["src/private-frameworks/SearchFoundation"], "deps": []},
   "pfw-ServerInformation": {"dirs": ["src/private-frameworks/ServerInformation"], "deps": []},
   "pfw-SessionFoundation": {"dirs": ["src/private-frameworks/SessionFoundation"], "deps": []},
