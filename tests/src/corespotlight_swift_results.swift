@@ -36,10 +36,68 @@ func responseIDs(_ query: CSUserQuery) async throws -> [String] {
 	return ids
 }
 
+#if DARLING
+// Holds back its results, so that a test can act while the query runs.
+final class SlowQuery: CSSearchQuery {
+	@objc(cs_resultsForQueryString:inItems:error:)
+	func slowResults(_ string: NSString, _ items: NSArray, _ error: UnsafeMutableRawPointer) -> NSArray? {
+		sleep(2)
+		return items
+	}
+}
+
+func errorCode(_ query: CSSearchQuery) async -> Int? {
+	do {
+		_ = try await resultIDs(query)
+		return nil
+	} catch {
+		return (error as NSError).code
+	}
+}
+
+func lifetimes() async throws {
+	let twice = CSSearchQuery(queryString: "*", queryContext: nil)
+	let first = try await resultIDs(twice)
+	expect(first.count == 2, "the first read delivers", first)
+	let second = await errorCode(twice)
+	expect(second == -2002, "a second read is an error", second as Any)
+
+	let own = CSSearchQuery(queryString: "*", queryContext: nil)
+	let done = DispatchSemaphore(value: 0)
+	own.completionHandler = { _ in done.signal() }
+	own.start()
+	let after = await errorCode(own)
+	expect(after == -2002, "reading a started query is an error", after as Any)
+	expect(done.wait(timeout: .now() + 5) == .success, "the caller's handler stays")
+
+	let cancelled = SlowQuery(queryString: "*", queryContext: nil)
+	let reading = Task { await errorCode(cancelled) }
+	try await Task.sleep(nanoseconds: 300_000_000)
+	reading.cancel()
+	let ended = await reading.value
+	expect(ended == nil && cancelled.isCancelled, "task cancellation ends the loop and the query", ended as Any)
+
+	let stopped = SlowQuery(queryString: "*", queryContext: nil)
+	let waiting = Task { await errorCode(stopped) }
+	try await Task.sleep(nanoseconds: 300_000_000)
+	stopped.cancel()
+	// CSSearchQueryErrorCodeCancelled
+	let code = await waiting.value
+	expect(code == -2003, "cancel() ends the loop", code as Any)
+
+	let orphan = autoreleasepool { SlowQuery(queryString: "*", queryContext: nil).results }
+	var count = 0
+	for try await _ in orphan { count += 1 }
+	expect(count == 2, "a query that only the stream keeps still delivers", count)
+}
+#endif
+
 @main
 struct CoreSpotlightSwiftResults {
 	static func main() async {
 #if DARLING
+		// A hang is a failure.
+		alarm(60)
 		do {
 			let items = [("sun", "Sun and Moon", 1), ("moon", "Moon", 2)].map { id, title, rank -> CSSearchableItem in
 				let attributes = CSSearchableItemAttributeSet(itemContentType: "public.text")
@@ -55,6 +113,7 @@ struct CoreSpotlightSwiftResults {
 			expect(none.isEmpty, "a query without matches ends", none)
 			let typed = try await responseIDs(CSUserQuery(userQueryString: "sun", userQueryContext: nil))
 			expect(typed == ["sun"], "a user query responds with its items", typed)
+			try await lifetimes()
 		} catch {
 			expect(false, "no query fails", error)
 		}

@@ -14,19 +14,35 @@ extension CSSuggestion {
     }
 }
 
+// The two halves of -start (CSSearchQueryInternal.h).
+@objc private protocol QueryStarting {
+    func cs_claimStart() -> Bool
+    func cs_runClaimedStart()
+}
+
 @available(macOS 13.0, *)
 extension CSSearchQuery {
-    // Starts the query; its handlers feed the stream, and are replaced by this.
+    // Starts the query; its handlers feed the stream, and are replaced by this. A query that was started before
+    // keeps its handlers, and the sequence fails: -start would raise an exception that Swift cannot catch.
+    // GUESS: the error code.
     fileprivate func deliveries<Element>(
         _ connect: (@escaping (Element) -> Void) -> Void
     ) -> AsyncThrowingStream<Element, Error> {
         AsyncThrowingStream { continuation in
+            let starting = unsafeBitCast(self, to: QueryStarting.self)
+            guard starting.cs_claimStart() else {
+                continuation.finish(throwing: NSError(
+                    domain: CSSearchQueryErrorDomain, code: -2002,  // CSSearchQueryErrorCodeInvalidQuery
+                    userInfo: [NSLocalizedDescriptionKey: "The query was already started"]))
+                return
+            }
             connect { continuation.yield($0) }
             completionHandler = { continuation.finish(throwing: $0) }
+            // GUESS: a cancelled task ends the loop normally, and cancels the query.
             continuation.onTermination = { [weak self] termination in
                 if case .cancelled = termination { self?.cancel() }
             }
-            start()
+            starting.cs_runClaimedStart()
         }
     }
 
