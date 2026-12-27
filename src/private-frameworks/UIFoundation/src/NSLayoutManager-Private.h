@@ -44,6 +44,7 @@ static inline CGFloat _UIFGlyphAdvance(NSFont *font, _UIFKerning kerning, NSGlyp
 @interface NSLayoutManager (UIFoundationLineHeight)
 - (CGFloat) _lineHeightForFont: (NSFont *) font;
 - (BOOL) _attachmentLinesHaveFontRoom;
+- (BOOL) _naturalAlignmentIsLeft;
 @end
 
 @interface NSLayoutManager (UIFoundationScreenFonts)

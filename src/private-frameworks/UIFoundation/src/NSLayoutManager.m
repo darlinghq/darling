@@ -3612,6 +3612,12 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
     return NO;
 }
 
+// Whether natural alignment is left also in a right-to-left paragraph. As observed on macOS 26.7.3 (black-box), it is in strings
+// that AppKit draws, text fields included, whose layout manager overrides this, and not in a text view.
+- (BOOL) _naturalAlignmentIsLeft {
+    return NO;
+}
+
 - (CGFloat) defaultLineHeightForFont: (NSFont *) font {
     return [font defaultLineHeightForFont];
 }
