@@ -13,6 +13,8 @@ typedef enum { PK_ELEMENT_MOVE, PK_ELEMENT_LINE, PK_ELEMENT_CURVE, PK_ELEMENT_CL
 /* The components in sRGB. NO for a color without such components, for example a pattern. */
 PK_HIDDEN BOOL PKGetColorComponents(_PKColor *color, CGFloat rgba[4]);
 PK_HIDDEN _PKColor *PKColorWithComponents(const CGFloat rgba[4]);
+/* What a new ink keeps of its color. */
+PK_HIDDEN _PKColor *PKColorForInk(_PKColor *color);
 
 /* Calls block for each element, with its points, unless there are more than limit elements: then it returns NO at once. */
 PK_HIDDEN BOOL PKEnumeratePath(_PKBezierPath *path, NSUInteger limit, void (NS_NOESCAPE ^block)(PKElement element, const CGPoint *points));

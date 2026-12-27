@@ -23,6 +23,7 @@
 | Saved form of a drawing | Own code | Not the format of macOS, which is not documented |
 | Methods of `PKImageRenderer` | GUESS | Unknown; logged, and return zero (`<darling-stub-forwarding.h>`) |
 | Inks of equal colors in two color spaces are equal; an archive without a color gives an error | 4 | A program that uses the public API on macOS 26.7.3 (Intel) |
+| In the Mac Catalyst framework an ink settles the style of a system color when it is made | 4 | The same program; not measured for AppKit |
 | Names `PKToolPicker` and `PKScribbleInteraction` in the Mac Catalyst framework | 5 | Imports of the Journal and Voice Memos executables |
 | Methods of the tool picker, the eraser and the lasso | Public documentation | Apple's PencilKit reference |
 | First state of the tool picker, and when its observers hear of the tool and the ruler | 4 | A Mac Catalyst program that uses the public API on macOS 26.7.3 (Intel) |

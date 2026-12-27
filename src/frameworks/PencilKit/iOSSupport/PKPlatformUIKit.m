@@ -12,6 +12,16 @@ BOOL PKGetColorComponents(_PKColor *color, CGFloat rgba[4])
 	return [color getRed:&rgba[0] green:&rgba[1] blue:&rgba[2] alpha:&rgba[3]];
 }
 
+/*
+ * QUIRK: an ink keeps the color that a system color has in the light or dark style that is current when the ink is made. A
+ * later change of the style does not matter. Evidence: black-box observation with the public API on macOS 26.7.3 (tier 2).
+ * Test: tests/src/pencilkit_drawing.swift.
+ */
+_PKColor *PKColorForInk(_PKColor *color)
+{
+	return [color resolvedColorWithTraitCollection:[UITraitCollection currentTraitCollection]];
+}
+
 _PKColor *PKColorWithComponents(const CGFloat rgba[4])
 {
 	return [UIColor colorWithRed:rgba[0] green:rgba[1] blue:rgba[2] alpha:rgba[3]];

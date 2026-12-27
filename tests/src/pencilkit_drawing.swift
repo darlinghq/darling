@@ -61,6 +61,14 @@ do {
 do { _ = try PKDrawing(data: Data([1, 2, 3])); check(false, "wrong data must throw") } catch { check(true, "wrong data throws") }
 check(PKInkingTool.InkType(rawValue: "com.apple.ink.marker") == .marker && PKInkingTool.InkType(rawValue: "x") == nil, "ink types by name")
 
+#if PENCILKIT_UIKIT
+UITraitCollection.current = UITraitCollection(userInterfaceStyle: .dark)
+let darkInk = PKInk(.pen, color: .label)
+UITraitCollection.current = UITraitCollection(userInterfaceStyle: .light)
+let lightInk = PKInk(.pen, color: .label)
+check((components(darkInk.color).first ?? 0) > 0.9 && components(lightInk.color).first == 0, "an ink keeps the style in which it was made")
+#endif
+
 // Values measured on macOS 26.7.3.
 func near(_ a: CGFloat, _ b: CGFloat, _ by: CGFloat = 0.001) -> Bool { abs(a - b) <= by }
 let curve = PKStrokePath(controlPoints: [point(0, 0, 0), point(10, 30, 0.1), point(40, 0, 0.2)], creationDate: Date())

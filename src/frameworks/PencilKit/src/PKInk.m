@@ -20,7 +20,7 @@ PKInkType const PKInkTypeReed = @"com.apple.ink.reedcalligraphy";
 {
 	if ((self = [super init])) {
 		_inkType = [type copy];
-		_color = [color copy];
+		_color = [PKColorForInk(color) copy];
 	}
 	return self;
 }

@@ -15,6 +15,12 @@ BOOL PKGetColorComponents(_PKColor *color, CGFloat rgba[4])
 	return YES;
 }
 
+/* Whether macOS settles the appearance of a system color here is not measured for AppKit. */
+_PKColor *PKColorForInk(_PKColor *color)
+{
+	return color;
+}
+
 _PKColor *PKColorWithComponents(const CGFloat rgba[4])
 {
 	return [NSColor colorWithColorSpace:[NSColorSpace sRGBColorSpace] components:rgba count:4];
