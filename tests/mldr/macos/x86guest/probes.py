@@ -155,9 +155,9 @@ M = _nums() + [
  ("harness: dependency check accepts any name", "host", '|| !g_libsystem) die("no mapping', '&& 0) die("no mapping'),
  # invalidation of translated code (stale.c)
  ("harness: MAP_FIXED replacement not invalidated", "gsys", '\t\tguest_sys_invalidate(gs, at, rlen); /* also when the new map failed: the old pages may be gone */\n', ""),
- ("harness: mprotect not invalidated", "host", "      else guest_sys_invalidate(&g_sys, a0, plen); // any change: FEX runs non-executable pages too\n", ""),
- ("harness: mprotect invalidates only when X is requested", "host", "      else guest_sys_invalidate(&g_sys, a0, plen);", "      else if (a2 & 4) guest_sys_invalidate(&g_sys, a0, plen);"),
- ("harness: mprotect invalidates only when W is requested", "host", "      else guest_sys_invalidate(&g_sys, a0, plen);", "      else if (a2 & 2) guest_sys_invalidate(&g_sys, a0, plen);"),
+ ("harness: mprotect not invalidated", "host", "      if (r >= 0 || r == GMEM_EIO) guest_sys_invalidate(&g_sys, a0, plen); // any change, also a half-done one: FEX runs non-executable pages too\n", ""),
+ ("harness: mprotect invalidates only when X is requested", "host", "      if (r >= 0 || r == GMEM_EIO) guest_sys_invalidate(&g_sys, a0, plen);", "      if ((r >= 0 || r == GMEM_EIO) && (a2 & 4)) guest_sys_invalidate(&g_sys, a0, plen);"),
+ ("harness: mprotect invalidates only when W is requested", "host", "      if (r >= 0 || r == GMEM_EIO) guest_sys_invalidate(&g_sys, a0, plen);", "      if ((r >= 0 || r == GMEM_EIO) && (a2 & 2)) guest_sys_invalidate(&g_sys, a0, plen);"),
  ("harness: munmap not invalidated", "gsys", '\tguest_sys_invalidate(gs, addr, rlen); /* whatever r is: gmem can fail after it unmapped */\n', ""),
  ("harness: only the first page invalidated", "host", "  g_ctx->InvalidateCodeBuffersCodeRange(lo, hi - lo);\n  g_ctx->InvalidateThreadCachedCodeRange(g_thread, lo, hi - lo);", "  g_ctx->InvalidateCodeBuffersCodeRange(lo, GMEM_PAGE);\n  g_ctx->InvalidateThreadCachedCodeRange(g_thread, lo, GMEM_PAGE);"),
  ("harness: invalidate hook not installed", "host", "  g_sys.invalidate = fex_invalidate;\n", ""),
