@@ -16,7 +16,11 @@
 #define GMEM_MAP_PRIVATE 0x0002
 #define GMEM_MAP_ANON    0x1000
 
-/* negative returns: Darwin errno numbers, GMEM_EWXUNION is outside that space */
+/* negative returns: Darwin errno numbers, GMEM_EWXUNION is outside that space.
+ * A call that changes pages (map, unmap, protect, set_strict, host_sync) returns GMEM_EIO when the host failed it after
+ * gmem had changed something that it did not put back: the range is then not as before and the caller must not assume so.
+ * Every other error means the table and the pages are as before. An unmap that returns GMEM_EIO is done in the table. */
+#define GMEM_EIO        (-5)
 #define GMEM_ENOMEM     (-12) /* range not mapped (protect, query) */
 #define GMEM_EACCES     (-13) /* gmem_check: page denies the access */
 #define GMEM_EFAULT     (-14) /* gmem_check: page not mapped */

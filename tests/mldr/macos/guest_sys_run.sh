@@ -286,7 +286,7 @@ PY
 }
 stdio_mutant "stdio shared-map check dropped" ""
 stdio_mutant "only writable shared maps refused" "if (shared && (prot & 2) && guest_sys_shares_stdio(gs, (uint64_t)(uint32_t)fd)) return EACCES;"
-# gmem_map and gmem_unmap are renamed for guest_sys.c and unit2.c only, so unit2 can fail the map after the fixed-map unmap, and make the unmap report an error after it unmapped
+# gmem_map and gmem_unmap are renamed for guest_sys.c and unit2.c only, so unit2 can fail the map after the fixed-map unmap, and make the unmap report GMEM_EIO after it unmapped
 cat > "$OUT/unit2.c" <<'EOF'
 #include "guest_sys.h"
 #include "gmem.h"
@@ -299,11 +299,11 @@ cat > "$OUT/unit2.c" <<'EOF'
 extern long gmem_map(uint64_t addr, uint64_t len, unsigned prot, unsigned flags, long fd, long off);
 #undef gmem_unmap
 extern long gmem_unmap(uint64_t addr, uint64_t len);
-static int fail_map, late_einval;
+static int fail_map, late_eio;
 long fake_gmem_unmap(uint64_t addr, uint64_t len)
 {
 	long r = gmem_unmap(addr, len);
-	return late_einval && r == 0 ? -EINVAL : r; /* gmem.c returns a late host error raw, and a host EINVAL looks like its own refusal */
+	return late_eio && r == 0 ? GMEM_EIO : r; /* what gmem.c returns when the host fails it after the change */
 }
 long fake_gmem_map(uint64_t addr, uint64_t len, unsigned prot, unsigned flags, long fd, long off)
 {
@@ -329,9 +329,9 @@ int main(void)
 	fail_map = 1;
 	assert(guest_sys_mmap(&gs, 0x400000, 4096, 3, GS_MAP_FIXED | GS_MAP_PRIVATE | GS_MAP_ANON, -1, 0, &a) == ENOMEM);
 	assert(rec.n == 1 && rec.prot < 0); /* the old page is gone, so the hook ran after the unmap although the new map failed */
-	fail_map = 0; late_einval = 1; rec.n = 0;
+	fail_map = 0; late_eio = 1; rec.n = 0;
 	assert(guest_sys_mmap(&gs, 0x400000, 4096, 3, GS_MAP_FIXED | GS_MAP_PRIVATE | GS_MAP_ANON, -1, 0, &a) == 0);
-	assert(rec.n == 1 && rec.prot == 3); /* an unmap that reported EINVAL after it unmapped must still invalidate */
+	assert(rec.n == 1 && rec.prot == 3); /* an unmap that reported GMEM_EIO after it unmapped must still invalidate */
 	return 0;
 }
 EOF

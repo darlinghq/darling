@@ -1068,6 +1068,157 @@ static void t_stress(void)
 	teardown();
 }
 
+#ifdef GMEM_INJECT
+extern unsigned gmem_inject_fail, gmem_inject_calls;
+static void inject(unsigned mask) { gmem_inject_calls = 0; gmem_inject_fail = mask; }
+
+/* a host failure after a change is GMEM_EIO, never the host's EINVAL; with the change undone it is the host's code */
+static void t_host_errors(void)
+{
+	/* unmap: any of its host calls fails after pages changed; the table is unmapped all the same */
+	for (unsigned k = 0;; k++) {
+		setup();
+		EQ(gmem_map(pg(0), 12 * P, R, PRIV, -1, 0), (long)pg(0));
+		inject(1u << k);
+		long r = gmem_unmap(pg(1), 10 * P);
+		unsigned calls = gmem_inject_calls;
+		inject(0);
+		EQ(gmem_query(pg(1)), GMEM_ENOMEM);
+		EQ(r, k < calls ? GMEM_EIO : 0);
+		teardown();
+		if (k >= calls) { CHECK(k >= 3); break; }
+	}
+
+	/* protect: the first call fails, then the rollback too */
+	setup();
+	EQ(gmem_map(pg(0), 4 * P, R | W, PRIV, -1, 0), (long)pg(0));
+	inject(1);
+	EQ(gmem_protect(pg(0), 4 * P, R), GMEM_EINVAL);
+	CHECK(!write_faults(pg(0)));
+	inject(3);
+	EQ(gmem_protect(pg(0), 4 * P, R), GMEM_EIO);
+	inject(0);
+
+	/* a failed raise counts nothing; a failed lower and a failed strict switch are GMEM_EIO */
+	EQ(gmem_protect(pg(1), P, 0), 0);
+	inject(1);
+	EQ(gmem_set_strict(1), GMEM_EIO);
+	inject(0);
+	EQ(gmem_set_strict(1), 0);
+	inject(1);
+	EQ(gmem_host_sync(pg(0), P, 1), GMEM_EINVAL);
+	inject(0);
+	EQ(gmem_host_sync(pg(0), P, 1), 0);
+	inject(1);
+	EQ(gmem_host_sync(pg(0), P, 0), GMEM_EIO);
+	inject(0);
+	teardown();
+
+	/* anonymous map: the mprotect fails; then also the rollback's mprotect, or its release */
+	static const unsigned masks[] = { 1, 1 | 2, 1 | 4 };
+	for (unsigned n = 0; n < 3; n++) {
+		setup();
+		inject(masks[n]);
+		EQ(gmem_map(pg(0), 4 * P, R, PRIV, -1, 0), n ? GMEM_EIO : GMEM_EINVAL);
+		inject(0);
+		EQ(gmem_query(pg(0)), GMEM_ENOMEM);
+		teardown();
+	}
+
+	/* memory a failed release or clear left behind is never handed to the next map */
+	setup(); /* the release at the last lower of an unmap under a pin fails */
+	EQ(gmem_map(pg(0), 4 * P, R | W, PRIV, -1, 0), (long)pg(0));
+	EQ(gmem_pin(pg(0), P, R | W), 0);
+	EQ(gmem_unmap(pg(0), 4 * P), 0);
+	*(volatile uint8_t *)pg(0) = 0x99;
+	inject(1);
+	EQ(gmem_host_sync(pg(0), P, 0), GMEM_EIO);
+	inject(0);
+	EQ(gmem_map(pg(0), 4 * P, R | W, PRIV, -1, 0), (long)pg(0));
+	EQ(*(volatile uint8_t *)pg(0), 0);
+	teardown();
+
+	setup(); /* the release of a plain unmap fails */
+	EQ(gmem_map(pg(0), 4 * P, R | W, PRIV, -1, 0), (long)pg(0));
+	*(volatile uint8_t *)pg(1) = 0x55;
+	inject(1);
+	EQ(gmem_unmap(pg(0), 4 * P), GMEM_EIO);
+	inject(0);
+	EQ(gmem_map(pg(0), 4 * P, R, PRIV, -1, 0), (long)pg(0));
+	EQ(*(volatile uint8_t *)pg(1), 0);
+	teardown();
+
+	setup(); /* the scratch mapping over a pinned shared file fails */
+	uint8_t was = 0, now = 0;
+	CHECK(pread(fd_rw, &was, 1, 0) == 1);
+	EQ(gmem_map(pg(0), 4 * P, R | W, GMEM_MAP_SHARED, fd_rw, 0), (long)pg(0));
+	EQ(gmem_pin(pg(0), P, R), 0);
+	inject(1);
+	EQ(gmem_unmap(pg(0), 4 * P), GMEM_EIO);
+	inject(0);
+	EQ(gmem_map(pg(0), 4 * P, R | W, PRIV, -1, 0), (long)pg(0));
+	EQ(*(volatile uint8_t *)pg(0), 0);
+	*(volatile uint8_t *)pg(0) = (uint8_t)~was;
+	CHECK(pread(fd_rw, &now, 1, 0) == 1);
+	EQ(now, was);
+	gmem_unpin(pg(0), P);
+	teardown();
+
+	setup(); /* a partial unmap cannot make the page writable to clear it */
+	EQ(gmem_map(pg(0), 4 * P, R | W, PRIV, -1, 0), (long)pg(0));
+	*(volatile uint8_t *)pg(1) = 0x55;
+	EQ(gmem_protect(pg(0), 4 * P, R), 0);
+	inject(1);
+	EQ(gmem_unmap(pg(1), P), GMEM_EIO);
+	inject(0);
+	EQ(gmem_map(pg(1), P, R, PRIV, -1, 0), (long)pg(1));
+	EQ(*(volatile uint8_t *)pg(1), 0);
+	teardown();
+
+	setup(); /* strict mode: the last mprotect of a partial unmap fails, the page stays writable */
+	EQ(gmem_set_strict(1), 0);
+	EQ(gmem_map(pg(0), 4 * P, R | W, PRIV, -1, 0), (long)pg(0));
+	inject(1);
+	EQ(gmem_unmap(pg(1), P), GMEM_EIO);
+	inject(0);
+	*(volatile uint8_t *)pg(1) = 0x42; /* into the hole */
+	EQ(gmem_map(pg(1), P, R, PRIV, -1, 0), (long)pg(1));
+	EQ(*(volatile uint8_t *)pg(1), 0);
+	EQ(gmem_set_strict(0), 0);
+	teardown();
+
+	setup(); /* two stale host pages, and the map that would clean them fails at the second */
+	EQ(gmem_map(pg(0), 8 * P, R | W, PRIV, -1, 0), (long)pg(0));
+	inject(1);
+	EQ(gmem_unmap(pg(0), 8 * P), GMEM_EIO);
+	inject(2);
+	EQ(gmem_map(pg(0), 8 * P, R | W, PRIV, -1, 0), GMEM_EINVAL);
+	inject(0);
+	*(volatile uint8_t *)pg(0) = 0x44; /* the first one has its scratch memory, open to the host */
+	EQ(gmem_map(pg(0), 8 * P, R, PRIV, -1, 0), (long)pg(0));
+	EQ(*(volatile uint8_t *)pg(0), 0);
+	teardown();
+
+	setup(); /* a file copy beside a mapped page: the final mprotect fails, then the rollback's too */
+	EQ(gmem_map(pg(0), P, R | W, PRIV, -1, 0), (long)pg(0));
+	inject(2 | 4);
+	EQ(gmem_map(pg(1), P, R, FILEPRIV, fd_ro, 0), GMEM_EIO);
+	inject(0);
+	EQ(gmem_map(pg(1), P, R, PRIV, -1, 0), (long)pg(1));
+	EQ(*(volatile uint8_t *)pg(1), 0);
+	teardown();
+
+	/* shared map: the mmap fails, then also the release */
+	for (unsigned n = 0; n < 2; n++) {
+		setup();
+		inject(n ? 3 : 1);
+		EQ(gmem_map(pg(0), 4 * P, R, GMEM_MAP_SHARED, fd_rw, 0), n ? GMEM_EIO : GMEM_EINVAL);
+		inject(0);
+		teardown();
+	}
+}
+#endif
+
 static const struct { const char *name; void (*fn)(void); } thread_tests[] = {
 	{ "raise_count", t_raise_count }, { "pinned", t_pinned }, { "pending_fail", t_pending_fail }, { "replace", t_replace },
 	{ "release_pinned", t_release_pinned }, { "pending_x", t_pending_x }, { "strict_pinned", t_strict_pinned },
@@ -1093,6 +1244,12 @@ int main(int argc, char **argv)
 	alarm(55);
 	/* GMEM_TEST names one of the thread tests and runs only it */
 	const char *only = getenv("GMEM_TEST");
+#ifdef GMEM_INJECT
+	if (only && strcmp(only, "host_errors")) return 0;
+	t_host_errors();
+	printf("gmem_test_inj: PASS (%d checks)\n", checks);
+	return 0;
+#endif
 	for (unsigned k = 0; k < sizeof thread_tests / sizeof *thread_tests; k++)
 		if (!only || !strcmp(only, thread_tests[k].name)) thread_tests[k].fn();
 	if (only) { printf("gmem_test: PASS %s (%d checks)\n", only, checks); return 0; }

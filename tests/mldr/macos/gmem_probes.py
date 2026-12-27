@@ -46,8 +46,8 @@ M = [
  ("copy-in without temp RW", "r = sync_prot(h0, h1, o, 1);\n\t\tfor", "r = 0;\n\t\tfor"),
  ("file offset ignored", "off + (long)n);", "(long)n);"),
  ("no EOF zero tail (EOF is error)", "if (k <= 0) { if (k < 0) r = k; break; }", "if (k <= 0) { r = GMEM_EINVAL; break; }"),
- ("no zero after failed copy", "zero_range(a, len);\n\t\tsync_prot", "sync_prot"),
- ("no rollback after failed protect", "if (is_err(r)) { sync_prot(o.i0 / HP_PAGES, (o.i1 - 1) / HP_PAGES + 1, 0, 0); return r; }", "if (is_err(r)) return r;"),
+ ("no zero after failed copy", "else zero_range(a, len);", "else {}"),
+ ("no rollback after failed protect", "return sync_prot(o.i0 / HP_PAGES, (o.i1 - 1) / HP_PAGES + 1, 0, 0) ? GMEM_EIO : r;", "return r;"),
  ("protect drops mapped bit", "return (s & ~PERM) | o->prot;", "return o->prot;"),
  ("map state drops mapped bit", "return S_MAP | o->prot;", "return o->prot;"),
  ("shared bit not recorded", "commit(o, S_SHR);", "commit(o, 0);"),
@@ -60,11 +60,11 @@ M = [
  ("pread not clamped", "chunk = len - n > (1UL << 30) ? (1L << 30) : (long)(len - n);", "chunk = (long)(len - n);"),
  ("shared EOF check deleted", "if ((uint64_t)off + len - GMEM_HOST_PAGE >= st[12]) return GMEM_EINVAL;", ""),
  ("shared fstat error ignored", "if (is_err(r)) return r;\n\tif ((uint64_t)off", "if ((uint64_t)off"),
- ("failed copy leaves pages resident", "release_empty(h0, h1);\n\t\treturn r;", "return r;"),
+ ("failed copy leaves pages resident", "if (release_empty(h0, h1)) lost = 1;", ""),
  ("no icache after copy", "if (!anon && (o->prot & GMEM_PROT_EXEC)) icache_inval(a, len);", ""),
  ("no icache after protect", "if (prot & GMEM_PROT_EXEC) icache_inval(addr, len);", ""),
- ("shared failure keeps mapping", "if (is_err(r)) { release(h0, hn); return r; }", "if (is_err(r)) return r;"),
- ("shared failure ignores error", "if (is_err(r)) { release(h0, hn); return r; }", "if (is_err(r)) { release(h0, hn); return 0; }"),
+ ("shared failure keeps mapping", "if (is_err(r)) return release(h0, hn) ? GMEM_EIO : r;", "if (is_err(r)) return r;"),
+ ("shared failure ignores error", "if (is_err(r)) return release(h0, hn) ? GMEM_EIO : r;", "if (is_err(r)) return release(h0, hn) ? GMEM_EIO : 0;"),
  ("map shared X without drop", "o->prot & ~GMEM_PROT_EXEC, MAP_FIXED", "o->prot, MAP_FIXED"),
 ]
 
@@ -76,12 +76,12 @@ T = [
  ("no lock owner check", "if (seen == me) DIE(\"fault while holding the table lock\");", "", "die"),
  ("pending bit ignored", "if (g_pend[h]) { changed(h, h); r = finish_pending(h);", "if (0) { r = finish_pending(h);", "pinned"),
  ("no zeroing at the last lower", "zero_unmapped(h, 0);\n\t}\n\tg_pend[h] = 0;", "}\n\tg_pend[h] = 0;", "pinned"),
- ("no zeroing at remap", "zero_unmapped(h, 0);\n\t}\n\tr = 0;", "}\n\tr = 0;", "pinned"),
+ ("no zeroing at remap", "zero_unmapped(h, 0);\n\t\t}\n\t}\n\tr = 0;", "}\n\t}\n\tr = 0;", "pinned"),
  ("partial unmap not marked pending", "if (g_ref[h]) { g_pend[h] = 1; nw = hprot(h, &o); }", "", "pinned"),
- ("copy rollback without the release helper", "{ release(rs, rn); rn = 0; }", "{ reserve(haddr(rs), rn * GMEM_HOST_PAGE); rn = 0; }", "pending_fail"),
- ("shared rollback without the release helper", "if (is_err(r)) { release(h0, hn); return r; }", "if (is_err(r)) { reserve(a, len); return r; }", "replace"),
+ ("copy rollback without the release helper", "{ if (release(rs, rn)) err = GMEM_EIO; rn = 0; }", "{ reserve(haddr(rs), rn * GMEM_HOST_PAGE); rn = 0; }", "pending_fail"),
+ ("shared rollback without the release helper", "if (is_err(r)) return release(h0, hn) ? GMEM_EIO : r;", "if (is_err(r)) { reserve(a, len); return r; }", "replace"),
  ("pending bit kept after shared replacement", "for (uint64_t h = h0; h < h0 + hn; h++) g_pend[h] = 0;\n", "\n", "replace"),
- ("failed raise not undone", "if (h > h0) lower_locked(h0, h - 1);", "", "pin_undo"),
+ ("failed raise not undone", "if (h > h0 && lower_locked(h0, h - 1)) r = GMEM_EIO;", "", "pin_undo"),
  ("no change record", "__atomic_store_n(&GEN(h), GEN(h) + 1, __ATOMIC_RELAXED);", "(void)h;", "changes"),
  ("one change record for the window", "#define GEN(h) g_gen[h]", "#define GEN(h) g_gen[0]", "changes"),
  ("no change recorded by a lower", "if (u != inter) { changed(h, h);", "if (u != inter) {", "changes"),
@@ -89,6 +89,18 @@ T = [
  ("pending page keeps X", "| GMEM_PROT_READ | GMEM_PROT_WRITE) & ~GMEM_PROT_EXEC;", "| GMEM_PROT_READ | GMEM_PROT_WRITE);", "pending_x"),
  ("release of several pages ignores a later pin", "if (h < hs + hn && !g_ref[h])", "if (h < hs + hn && !g_ref[hs])", "release_pinned"),
  ("no lock in gmem_map", "lock();\n\tlong r = map_locked(addr, len, prot, flags, fd, off);\n\tunlock();", "long r = map_locked(addr, len, prot, flags, fd, off);", "map_race"),
+ ("host code passed through unmap", "return err ? GMEM_EIO : 0; /*", "return err; /*", "host_errors"),
+ ("host code passed through a lower", "return err ? GMEM_EIO : 0;\n}\n\nstatic long raise_locked", "return err;\n}\n\nstatic long raise_locked", "host_errors"),
+ ("host code passed through strict mode", "return err ? GMEM_EIO : 0;\n}\n\nlong gmem_set_strict", "return err;\n}\n\nlong gmem_set_strict", "host_errors"),
+ ("lost protect rollback not reported", "return sync_prot(o.i0 / HP_PAGES, (o.i1 - 1) / HP_PAGES + 1, 0, 0) ? GMEM_EIO : r;", "sync_prot(o.i0 / HP_PAGES, (o.i1 - 1) / HP_PAGES + 1, 0, 0); return r;", "host_errors"),
+ ("lost map rollback not reported", "return lost ? GMEM_EIO : r;", "(void)lost; return r;", "host_errors"),
+ ("lost shared map release not reported", "return release(h0, hn) ? GMEM_EIO : r;", "release(h0, hn); return r;", "host_errors"),
+ ("stale mark ignored", "if (!g_pend[h] && !g_stale[h]) continue;", "if (!g_pend[h]) continue;", "host_errors"),
+ ("stale page zeroed in place", "if (g_stale[h] && !n) {", "if (0) {", "host_errors"),
+ ("uncleared page not marked", "g_stale[h] = 1; continue; }", "continue; }", "host_errors"),
+ ("writable page not marked", "g_stale[h] = 1; if (!err) err = r; }", "if (!err) err = r; }", "host_errors"),
+ ("stale mark cleared before the map succeeded", "zero_unmapped(h, 0);\n\t\t}\n\t}\n\tr = 0;", "zero_unmapped(h, 0);\n\t\t}\n\t\tg_stale[h] = 0;\n\t}\n\tr = 0;", "host_errors"),
+ ("lost rollback not marked", "if (lost) for (uint64_t h = h0; h < h1; h++) g_stale[h] = 1;", "", "host_errors"),
  ("strict mode ignores pins", "GMEM_HOST_PAGE, hprot(h, 0));\n\t\tif (is_err(r) && !err) err = r;", "GMEM_HOST_PAGE, inter);\n\t\tif (is_err(r) && !err) err = r;", "strict_pinned"),
 ]
 
@@ -97,7 +109,7 @@ def run(srcdir, out, only=None):
     if only:
         env["GMEM_TEST"] = only
     try:
-        p = subprocess.run([os.path.join(HERE, "gmem_run.sh")], env=env, capture_output=True, text=True, timeout=120)
+        p = subprocess.run([os.path.join(HERE, "gmem_run.sh")], env=env, capture_output=True, text=True, timeout=300)  # two builds and two runs, on a loaded machine
     except subprocess.TimeoutExpired:
         return "timeout", ""
     return p.returncode, (p.stdout + p.stderr).strip().splitlines()[-1:] 

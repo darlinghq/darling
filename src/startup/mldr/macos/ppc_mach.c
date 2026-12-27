@@ -166,7 +166,8 @@ static kern_return_t handle_vm_deallocate(struct ppc_mach_ctx *ctx, const uint32
 	if (args[2] == 0) return KERN_SUCCESS;
 	uint64_t rlen = ((uint64_t)args[2] + GMEM_PAGE - 1) & ~(uint64_t)(GMEM_PAGE - 1);
 	if ((args[1] & (GMEM_PAGE - 1)) || args[1] >= ctx->win_size || rlen > ctx->win_size - args[1]) return KERN_INVALID_ADDRESS;
-	return guest_sys_vm_free(ctx->gs, args[1], rlen) ? KERN_INVALID_ADDRESS : KERN_SUCCESS;
+	int e = guest_sys_vm_free(ctx->gs, args[1], rlen); /* runs the invalidate hook itself */
+	return e == EIO ? KERN_FAILURE : e ? KERN_INVALID_ADDRESS : KERN_SUCCESS;
 }
 
 /* Intercepts kobject MIG calls to mach_task_self() so host 7-arg mach_msg() never triggers EXC_GUARD on macOS 26.1. */

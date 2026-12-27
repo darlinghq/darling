@@ -301,13 +301,13 @@ int guest_sys_win_reserve(struct guest_sys *gs, uint64_t addr, uint64_t len)
 	return r == 0 ? 0 : r == WIN_ETABLE || r == WIN_ENOMEM ? ENOMEM : EINVAL;
 }
 
-/* A range stays owned until gmem_unmap succeeded and the hook ran, and any gmem_unmap error leaves it owned:
- * GMEM_EINVAL cannot yet be told from a late host failure after a change, and a leaked range is safe where a reused
- * one is not. The unmap and the retag to GS_OWNER_DYING are one hold of win_lock, so no other thread can map the range
- * in between; a fixed map that takes it while the hook runs (the hook is outside the lock) makes it its own, and the
- * final win_free then only releases what is still dying. A full table cannot take the retag: the range then stays
- * owned by its old owner and munmap still returns 0. Overlapping munmaps share the one tag, so the first to finish may
- * free the other's part before that one's hook ran: harmless while every map calls the hook too. */
+/* A range stays owned until gmem_unmap succeeded and the hook ran, and any gmem_unmap error leaves it owned: after
+ * GMEM_EIO the pages may not be what the table says, and a leaked range is safe where a reused one is not. The unmap
+ * and the retag to GS_OWNER_DYING are one hold of win_lock, so no other thread can map the range in between; a fixed
+ * map that takes it while the hook runs (the hook is outside the lock) makes it its own, and the final win_free then
+ * only releases what is still dying. A full table cannot take the retag: the range then stays owned by its old owner
+ * and munmap still returns 0. Overlapping munmaps share the one tag, so the first to finish may free the other's part
+ * before that one's hook ran: harmless while every map calls the hook too. */
 int guest_sys_munmap(struct guest_sys *gs, uint64_t addr, uint64_t len)
 {
 	if ((addr & (GMEM_PAGE - 1)) || len == 0 || len > gs->win_size) return EINVAL;

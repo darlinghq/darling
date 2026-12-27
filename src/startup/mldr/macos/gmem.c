@@ -21,6 +21,7 @@ static int g_strict;
 static uint16_t *g_ref;  /* raises in force per host page */
 static uint8_t *g_pend;  /* unmapped while raised: host includes RW until the last lower cleans up */
 static uint32_t *g_gen;  /* changes per host page, so a retry is bounded by its own page only */
+static uint8_t *g_stale; /* a release or clear failed: unmapped 4K pages may hold old memory, even a file's */
 static uint64_t g_lock;
 
 #define GEN(h) g_gen[h]
@@ -166,11 +167,13 @@ static long release(uint64_t hs, uint64_t hn)
 		if (h > run) {
 			long r = reserve(haddr(run), (h - run) * GMEM_HOST_PAGE);
 			if (r && !err) err = r;
+			for (uint64_t i = run; i < h; i++) g_stale[i] = r != 0;
 		}
 		run = h + 1;
 		if (h == hs + hn) break;
 		long r = scratch(h);
 		if (r && !err) err = r;
+		g_stale[h] = r != 0;
 		g_pend[h] = 1;
 	}
 	return err;
@@ -212,7 +215,7 @@ static long lower_locked(uint64_t h0, uint64_t h1)
 		}
 		if (is_err(r) && !err) err = r;
 	}
-	return err;
+	return err ? GMEM_EIO : 0;
 }
 
 static long raise_locked(uint64_t h0, uint64_t h1)
@@ -225,7 +228,7 @@ static long raise_locked(uint64_t h0, uint64_t h1)
 			if (u != hinter(h, 0)) { changed(h, h); r = sys_mprotect((void *)haddr(h), GMEM_HOST_PAGE, u); }
 		}
 		if (is_err(r)) {
-			if (h > h0) lower_locked(h0, h - 1);
+			if (h > h0 && lower_locked(h0, h - 1)) r = GMEM_EIO;
 			return r;
 		}
 		g_ref[h]++;
@@ -252,8 +255,8 @@ long gmem_init(uint64_t base, uint64_t size)
 	if (g_tab) return GMEM_EBUSY;
 	if (!size || ((base | size) & (GMEM_HOST_PAGE - 1))) return GMEM_EINVAL;
 	if (base + size < base) return GMEM_EOVERFLOW;
-	/* one byte per guest page; then a change record, a count and a pending byte per host page */
-	uint64_t np = size / GMEM_PAGE, nh = size / GMEM_HOST_PAGE, tsz = np + nh * 7;
+	/* one byte per guest page; then a change record, a count, a pending and a stale byte per host page */
+	uint64_t np = size / GMEM_PAGE, nh = size / GMEM_HOST_PAGE, tsz = np + nh * 8;
 	long t = sys_mmap(0, (long)tsz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
 	if (is_err(t)) return t;
 	long w = sys_mmap((void *)base, (long)size, 0, MAP_PRIVATE | MAP_ANON, -1, 0);
@@ -267,6 +270,7 @@ long gmem_init(uint64_t base, uint64_t size)
 	g_gen = (uint32_t *)(void *)(g_tab + np); /* np is a multiple of 4 */
 	g_ref = (uint16_t *)(void *)(g_gen + nh);
 	g_pend = (uint8_t *)(g_ref + nh);
+	g_stale = g_pend + nh;
 	return 0;
 }
 
@@ -289,23 +293,26 @@ static long map_shared(const struct op *o, uint64_t a, uint64_t len, long fd, lo
 	r = sys_mmap((void *)a, (long)len, o->prot & ~GMEM_PROT_EXEC, MAP_FIXED | 1 /* MAP_SHARED */, fd, off);
 	if (!is_err(r) && (o->prot & GMEM_PROT_EXEC)) r = sys_mprotect((void *)a, (long)len, o->prot);
 	uint64_t h0 = o->i0 / HP_PAGES, hn = o->i1 / HP_PAGES - h0;
-	if (is_err(r)) { release(h0, hn); return r; }
+	if (is_err(r)) return release(h0, hn) ? GMEM_EIO : r;
 	/* the replaced pages are the file's now: keeping RW on them would fail or reach the file */
 	for (uint64_t h = h0; h < h0 + hn; h++) g_pend[h] = 0;
+	for (uint64_t h = h0; h < h0 + hn; h++) g_stale[h] = 0;
 	commit(o, S_SHR);
 	return 0;
 }
 
 /* drop host pages that hold no mapped 4K page, so they are not left resident */
-static void release_empty(uint64_t h0, uint64_t h1)
+static long release_empty(uint64_t h0, uint64_t h1)
 {
 	uint64_t rs = 0, rn = 0;
+	long err = 0;
 	for (uint64_t h = h0; h <= h1; h++) {
 		unsigned n = 1;
 		if (h < h1) hunion(h, 0, 0, &n);
-		if (rn && (n || h == h1)) { release(rs, rn); rn = 0; }
+		if (rn && (n || h == h1)) { if (release(rs, rn)) err = GMEM_EIO; rn = 0; }
 		if (!n && h < h1) { if (!rn) rs = h; rn++; }
 	}
+	return err;
 }
 
 static long map_copy(const struct op *o, uint64_t a, uint64_t len, long fd, long off, int anon)
@@ -314,10 +321,17 @@ static long map_copy(const struct op *o, uint64_t a, uint64_t len, long fd, long
 	long r = 0;
 	/* a raised page may have taken late writes into the holes this map fills */
 	for (uint64_t h = h0; h < h1; h++) {
-		if (!g_pend[h]) continue;
-		r = sys_mprotect((void *)haddr(h), GMEM_HOST_PAGE, PROT_READ | PROT_WRITE);
-		if (is_err(r)) return r;
-		zero_unmapped(h, 0);
+		if (!g_pend[h] && !g_stale[h]) continue;
+		unsigned n;
+		hunion(h, 0, 0, &n);
+		if (g_stale[h] && !n) { /* never zeroed in place: it may still be a shared file, so it is replaced */
+			r = scratch(h);
+			if (r) return r;
+		} else { /* mapped 4K pages keep the host page private (shared maps go whole), so clearing the holes is safe */
+			r = sys_mprotect((void *)haddr(h), GMEM_HOST_PAGE, PROT_READ | PROT_WRITE);
+			if (is_err(r)) return r;
+			zero_unmapped(h, 0);
+		}
 	}
 	r = 0;
 	if (!anon) {
@@ -332,11 +346,17 @@ static long map_copy(const struct op *o, uint64_t a, uint64_t len, long fd, long
 	if (!is_err(r)) r = sync_prot(h0, h1, o, 0);
 	if (is_err(r)) {
 		/* undo: freed pages must read zero, so clear them while the host page is writable */
-		if (!anon && !is_err(sync_prot(h0, h1, o, 1))) zero_range(a, len);
-		sync_prot(h0, h1, 0, 0);
-		release_empty(h0, h1);
-		return r;
+		int lost = 0;
+		if (!anon) {
+			if (sync_prot(h0, h1, o, 1)) lost = 1;
+			else zero_range(a, len);
+		}
+		if (sync_prot(h0, h1, 0, 0)) lost = 1;
+		if (lost) for (uint64_t h = h0; h < h1; h++) g_stale[h] = 1; /* a release below clears it again */
+		if (release_empty(h0, h1)) lost = 1;
+		return lost ? GMEM_EIO : r;
 	}
+	for (uint64_t h = h0; h < h1; h++) g_stale[h] = 0;
 	commit(o, 0);
 	if (!anon && (o->prot & GMEM_PROT_EXEC)) icache_inval(a, len); /* a resident neighbour keeps the page, so the copy can run stale */
 	return 0;
@@ -382,7 +402,7 @@ static long protect_locked(uint64_t addr, uint64_t len, unsigned prot)
 	if (r) return r;
 	changed(o.i0 / HP_PAGES, (o.i1 - 1) / HP_PAGES);
 	r = sync_prot(o.i0 / HP_PAGES, (o.i1 - 1) / HP_PAGES + 1, &o, 0);
-	if (is_err(r)) { sync_prot(o.i0 / HP_PAGES, (o.i1 - 1) / HP_PAGES + 1, 0, 0); return r; }
+	if (is_err(r)) return sync_prot(o.i0 / HP_PAGES, (o.i1 - 1) / HP_PAGES + 1, 0, 0) ? GMEM_EIO : r;
 	commit(&o, 0);
 	if (prot & GMEM_PROT_EXEC) icache_inval(addr, len);
 	return 0;
@@ -431,7 +451,7 @@ static long unmap_locked(uint64_t addr, uint64_t len)
 		if (g_ref[h]) { g_pend[h] = 1; nw = hprot(h, &o); }
 		if (!(old & GMEM_PROT_WRITE)) {
 			r = sys_mprotect((void *)haddr(h), GMEM_HOST_PAGE, GMEM_PROT_READ | GMEM_PROT_WRITE);
-			if (is_err(r)) { if (!err) err = r; continue; } /* cannot clear: report, do not fault */
+			if (is_err(r)) { if (!err) err = r; g_stale[h] = 1; continue; } /* cannot clear: report, do not fault */
 			cur = GMEM_PROT_READ | GMEM_PROT_WRITE;
 		}
 		for (unsigned k = 0; k < HP_PAGES; k++) {
@@ -440,13 +460,13 @@ static long unmap_locked(uint64_t addr, uint64_t len)
 		}
 		if (cur != nw) {
 			r = sys_mprotect((void *)haddr(h), GMEM_HOST_PAGE, nw);
-			if (is_err(r) && !err) err = r;
+			if (is_err(r)) { g_stale[h] = 1; if (!err) err = r; } /* left writable */
 		}
 	}
 	r = release(rs, rn);
 	if (r && !err) err = r;
 	commit(&o, 0);
-	return err;
+	return err ? GMEM_EIO : 0; /* never the host's code: its EINVAL would read as a refusal */
 }
 
 long gmem_unmap(uint64_t addr, uint64_t len)
@@ -510,7 +530,7 @@ static long set_strict_locked(int on)
 		long r = sys_mprotect((void *)haddr(h), GMEM_HOST_PAGE, hprot(h, 0));
 		if (is_err(r) && !err) err = r;
 	}
-	return err;
+	return err ? GMEM_EIO : 0;
 }
 
 long gmem_set_strict(int on)

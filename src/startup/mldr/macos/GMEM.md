@@ -33,10 +33,12 @@ host page while a neighbour is changed (the zero fill briefly makes it RW).
   engine's `gmem_check` must stop execution of freed pages. Shared file mappings are the kernel's.
 - Errors: host errnos from mmap, mprotect, fstat and pread pass through unchanged, so -9, -12, -13,
   -22 and others can come from the host or from gmem; only `GMEM_EWXUNION` (-1000) is unique.
-  Rollbacks after a host failure are best effort and their errors are ignored.
+  Rollbacks after a host failure are best effort; one that fails is reported as `GMEM_EIO`.
 - `gmem_fini` exists for the tests; the launcher never unmaps its window.
 - Exec: pages are mapped without PROT_EXEC and mprotect'ed after (see `macho_map.c`, QUIRK).
-- A failed map or protect leaves table and host as before; a host failure inside unmap is not rolled back.
+- A failed map or protect leaves table and host as before; a host failure inside unmap is not rolled back. A call that
+  changed something it did not put back returns `GMEM_EIO`, never the host's own code (see `gmem.h`).
+- A host page whose release failed is marked, and the next map over it replaces its memory before using it.
 
 ## Threads: lock, pins, unmap under a pin
 

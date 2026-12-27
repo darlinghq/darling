@@ -1106,7 +1106,8 @@ kern_return_t handle_vm_deallocate32(const uint32_t* args) {
   if (args[2] == 0) return KERN_SUCCESS;
   const uint64_t rlen = (static_cast<uint64_t>(args[2]) + GMEM_PAGE - 1) & ~static_cast<uint64_t>(GMEM_PAGE - 1);
   if ((args[1] & (GMEM_PAGE - 1)) || !in_window(args[1], rlen)) return KERN_INVALID_ADDRESS;
-  return guest_sys_vm_free(&g_sys, args[1], rlen) ? KERN_INVALID_ADDRESS : KERN_SUCCESS;
+  const int e = guest_sys_vm_free(&g_sys, args[1], rlen); // runs the invalidate hook itself
+  return e == EIO ? KERN_FAILURE : e ? KERN_INVALID_ADDRESS : KERN_SUCCESS;
 }
 
 kern_return_t handle_mach_msg32(const uint32_t* args) {
