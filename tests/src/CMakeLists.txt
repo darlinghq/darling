@@ -69,6 +69,9 @@ if (TARGET classic_screen_dialog_i386)
 	target_link_options(classic_screen_dialog_i386 PRIVATE -Wl,-sdk_version,10.5)
 endif()
 
+# UIFoundation: NSLayoutManager lays out bidirectional text in display order
+darling_guest_test(uifoundation_bidi_layout DISPLAY LIBRARIES AppKit)
+
 # HIToolbox: the colors and metrics of Carbon menus as HITheme draws and reports them
 darling_guest_test(carbon_menu_look LIBRARIES Carbon)
 
@@ -1886,6 +1889,31 @@ if (TARGET CoreDAV AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# The Swift API of ScreenSharingUI
+if (TARGET swiftSwiftUI AND TARGET ScreenSharingUI AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	get_directory_property(swiftui_flags DIRECTORY "${swift_dir}" DEFINITION osui_swiftui_test_flags)
+	add_darling_swift_object(screensharingui_swift_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/screensharingui_swift.swift"
+		MODULES SwiftUI AppKit Foundation
+		SUBDIR_MODULES ScreenSharingUI/ScreenSharingUI
+		PROGRAM
+		FLAGS -Xcc "-fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/ScreenSharingUI/swift/shims/module.modulemap"
+			-Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols ${swiftui_flags})
+	add_darling_executable(screensharingui_swift_x86_64 ARCHS x86_64 SOURCES ${screensharingui_swift_test_OBJECT})
+	set_target_properties(screensharingui_swift_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET screensharingui_swift_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+	add_dependencies(screensharingui_swift_x86_64 ScreenSharingUI swiftSwiftUI swiftAppKit swiftFoundation)
+	target_link_libraries(screensharingui_swift_x86_64 ScreenSharingUI AppKit CoreGraphics Foundation CoreFoundation objc
+		"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib"
+		swiftFoundation swiftAppKit swiftSwiftUI)
+	add_test(NAME screensharingui_swift_x86_64
+		COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:screensharingui_swift_x86_64>)
+	set_tests_properties(screensharingui_swift_x86_64 PROPERTIES TIMEOUT 120)
+endif()
+
 # MailKit minimal stub (LP64-only)
 if (TARGET MailKit AND DARLING_ARCHS_64BIT)
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
@@ -2604,7 +2632,7 @@ endif()
 
 
 # ScreenCaptureKit: stream outputs
-darling_guest_test(screencapturekit_stream_outputs DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit CoreMedia Foundation)
+darling_guest_test(screencapturekit_stream_outputs DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit CoreGraphics CoreMedia CoreVideo Foundation)
 
 # CommonCrypto: one buffer for CCCrypt input and output
 darling_guest_test(commoncrypto_cbc_in_place)
@@ -2651,28 +2679,52 @@ if ("x86_64" IN_LIST DARLING_ARCHS)
 endif()
 # vchroot: a rename onto a name that another process is replacing
 darling_guest_test(rename_replaced_target)
+# libsystem_kernel: getattrlist()'s attributes that identify and place an object, dup2() during another thread's open()
+foreach (name IN ITEMS getattrlist-extended-attributes dup2-during-open)
+	foreach (arch IN ITEMS x86_64 i386 arm64)
+		if ("${arch}" IN_LIST DARLING_ARCHS)
+			string(REPLACE "-" "_" target ${name}_${arch})
+			add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_SOURCE_DIR}/src/external/xnu/darling/tests/${name}.c")
+			target_link_libraries(${target} system)
+			add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+			set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+		endif()
+	endforeach()
+endforeach()
 
-# The Swift API of ScreenSharingUI
-if (TARGET swiftSwiftUI AND TARGET ScreenSharingUI AND "x86_64" IN_LIST DARLING_ARCHS)
+
+# System Preferences: panes taller than the screen. The window controller of the application is compiled into the test
+# (its instance variables are declared by their properties, which only the 64-bit runtime allows).
+if (TARGET PreferencePanes AND TARGET DarlingPane AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(preferences_dir ${CMAKE_SOURCE_DIR}/src/SystemPreferences)
+	add_darling_executable(darling_prefpane_scroll_x86_64 ARCHS x86_64 SOURCES darling_prefpane_scroll.m
+		${preferences_dir}/SPWindowController.m ${preferences_dir}/SPGridView.m ${preferences_dir}/SPPane.m
+		${preferences_dir}/SPPaneCatalog.m)
+	target_compile_options(darling_prefpane_scroll_x86_64 PRIVATE -fobjc-arc)
+	target_include_directories(darling_prefpane_scroll_x86_64 PRIVATE ${preferences_dir})
+	target_link_libraries(darling_prefpane_scroll_x86_64 system objc Foundation Cocoa PreferencePanes)
+	add_dependencies(darling_prefpane_scroll_x86_64 DarlingPane)
+	add_test(NAME darling_prefpane_scroll_x86_64 COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER}
+		$<TARGET_FILE:darling_prefpane_scroll_x86_64>)
+	# It writes a preference that the classic tests use, and puts it back.
+	set_tests_properties(darling_prefpane_scroll_x86_64 PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+endif()
+
+# AppIntents: IntentPerson and its handles
+if (TARGET swiftAppIntents AND TARGET swiftFoundation AND "x86_64" IN_LIST DARLING_ARCHS)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
 	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
-	get_directory_property(swiftui_flags DIRECTORY "${swift_dir}" DEFINITION osui_swiftui_test_flags)
-	add_darling_swift_object(screensharingui_swift_test
-		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/screensharingui_swift.swift"
-		MODULES SwiftUI AppKit Foundation
-		SUBDIR_MODULES ScreenSharingUI/ScreenSharingUI
-		PROGRAM
-		FLAGS -Xcc "-fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/ScreenSharingUI/swift/shims/module.modulemap"
-			-Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols ${swiftui_flags})
-	add_darling_executable(screensharingui_swift_x86_64 ARCHS x86_64 SOURCES ${screensharingui_swift_test_OBJECT})
-	set_target_properties(screensharingui_swift_x86_64 PROPERTIES LINKER_LANGUAGE C)
-	set_property(TARGET screensharingui_swift_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+	add_darling_swift_object(appintents_person_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/appintents_person.swift"
+		MODULES AppIntents Foundation
+		FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
+	add_darling_executable(appintents_person_x86_64 ARCHS x86_64 SOURCES ${appintents_person_test_OBJECT})
+	set_target_properties(appintents_person_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET appintents_person_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
 		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
-	add_dependencies(screensharingui_swift_x86_64 ScreenSharingUI swiftSwiftUI swiftAppKit swiftFoundation)
-	target_link_libraries(screensharingui_swift_x86_64 ScreenSharingUI AppKit CoreGraphics Foundation CoreFoundation objc
-		"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib"
-		swiftFoundation swiftAppKit swiftSwiftUI)
-	add_test(NAME screensharingui_swift_x86_64
-		COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:screensharingui_swift_x86_64>)
-	set_tests_properties(screensharingui_swift_x86_64 PROPERTIES TIMEOUT 120)
+	add_dependencies(appintents_person_x86_64 swiftAppIntents swiftFoundation)
+	target_link_libraries(appintents_person_x86_64 swiftAppIntents Foundation objc
+		"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" swiftFoundation)
+	add_test(NAME appintents_person_x86_64 COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:appintents_person_x86_64>)
+	set_tests_properties(appintents_person_x86_64 PROPERTIES TIMEOUT 60)
 endif()
