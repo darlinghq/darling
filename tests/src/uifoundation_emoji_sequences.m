@@ -35,7 +35,7 @@ static void expect(BOOL ok, const char *name, const char *what) {
 }
 
 // sequence is what stands between "a" and "b"
-static void check(const char *name, NSString *sequence) {
+static void checkSequence(const char *name, NSString *sequence) {
     NSString *text = [NSString stringWithFormat: @"a%@b", sequence];
     NSTextStorage *storage = [[[NSTextStorage alloc] initWithString: text
             attributes: @{ NSFontAttributeName: [NSFont systemFontOfSize: 20] }] autorelease];
@@ -69,11 +69,11 @@ static void check(const char *name, NSString *sequence) {
 int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
-        check("family", @"\U0001F468\u200D\U0001F469\u200D\U0001F467");
-        check("flag", @"\U0001F1E8\U0001F1FF");
-        check("keycap", @"1\uFE0F\u20E3");
-        check("skin tone", @"\U0001F44D\U0001F3FD");
-        check("variation selector", @"\u00A9\uFE0F");
+        checkSequence("family", @"\U0001F468\u200D\U0001F469\u200D\U0001F467");
+        checkSequence("flag", @"\U0001F1E8\U0001F1FF");
+        checkSequence("keycap", @"1\uFE0F\u20E3");
+        checkSequence("skin tone", @"\U0001F44D\U0001F3FD");
+        checkSequence("variation selector", @"\u00A9\uFE0F");
     }
     printf(failures ? "FAILED\n" : "ALL PASSED\n");
     return failures != 0;
