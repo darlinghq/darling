@@ -1,4 +1,4 @@
-// CFLAGS: -Isrc/private-frameworks/CalendarUIKit/include -fno-objc-arc -Wall -Wextra -Werror -framework Foundation -F/System/Library/PrivateFrameworks -framework CalendarUIKit -framework AppKit -framework IconServices -lobjc
+// CFLAGS: -Isrc/private-frameworks/CalendarUIKit/include -Isrc/private-frameworks/CalendarFoundation/include -fno-objc-arc -Wall -Wextra -Werror -framework Foundation -F/System/Library/PrivateFrameworks -framework CalendarUIKit -framework AppKit -framework CalendarFoundation -framework IconServices -lobjc
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Copyright (C) 2026 Darling Developers */
 
@@ -10,6 +10,7 @@
 
 #import <Foundation/Foundation.h>
 #import <CalendarUIKit/CalendarUIKit.h>
+#import <CalendarFoundation/CalendarFoundation.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -345,7 +346,7 @@ static const char *const kFunctions[] = {
 	"CUIKColorIsWhite", "CUIKColorLightenedToPercentageWithFinalAlpha", "CUIKColorMatchesColor", "CUIKColorWithYUVA", "CUIKCompareEKCalendars",
 	"CUIKCompareEKEvents", "CUIKCompareEKEventsAsReminders", "CUIKCreateStripedImage", "CUIKCreateStripedNSImage",
 	"CUIKCurrentLocaleRequiresIndianLanguageAdjustments", "CUIKCurrentLocaleRequiresUnabbrevatedMonthNames",
-	"CUIKDateRangeForNewEventOnDay", "CUIKDayOfWeekIsWeekend", "CUIKDayRangeForOccurenceDates",
+	"CUIKDayOfWeekIsWeekend", "CUIKDayRangeForOccurenceDates",
 	"CUIKDeclinedEventBackgroundColor", "CUIKDecomposedAttendeeName", "CUIKDescriptorForRequiredKeysForLabeledDisplayString", "CUIKDetermineWeekStart",
 	"CUIKDisplayStringForAvailability", "CUIKDisplayStringForNotificationIdentity", "CUIKDisplayStringForTravelTimeUsingShortFormat",
 	"CUIKDisplayStringTravelTimeAndDuration", "CUIKDisplayStringTravelToLocationWithRoutingModeAndDuration", "CUIKDisplayedStoreTypeTitleForSource",
@@ -495,6 +496,7 @@ static int check_macho(const uint8_t *base, size_t sz)
 				else if (ends_with(nm, "/libobjc.A.dylib") || strcmp(nm, "libobjc.A.dylib") == 0) ++has_objc;
 				else if (strstr(nm, "/Foundation.framework/") && ends_with(nm, "/Foundation")) ++has_fnd;
 				else if (strstr(nm, "/AppKit.framework/") && ends_with(nm, "/AppKit")) ++has_ext;
+				else if (strstr(nm, "/CalendarFoundation.framework/") && ends_with(nm, "/CalendarFoundation")) ++has_ext;
 				else if (strstr(nm, "/IconServices.framework/") && ends_with(nm, "/IconServices")) ++has_ext;
 				else { fprintf(stderr, "FAIL macho: unexpected dep %s\n", nm); ++f; }
 			}
@@ -509,8 +511,8 @@ static int check_macho(const uint8_t *base, size_t sz)
 		}
 		off += lc->cmdsize;
 	}
-	if (off != mh->sizeofcmds || id_n != 1 || extra_n != 0 || load_n != 5 || has_sys != 1 || has_objc != 1 ||
-	    has_fnd != 1 || has_ext != 2 || sym_n != 1 || dysym_n != 1 || nextdef != kExpectedCount || csig_n != 1 || csig_ok != 1) {
+	if (off != mh->sizeofcmds || id_n != 1 || extra_n != 0 || load_n != 6 || has_sys != 1 || has_objc != 1 ||
+	    has_fnd != 1 || has_ext != 3 || sym_n != 1 || dysym_n != 1 || nextdef != kExpectedCount || csig_n != 1 || csig_ok != 1) {
 		fprintf(stderr, "FAIL macho: id=%u load=%u(%u,%u,%u,%u) extra=%u nextdef=%u csig=%u/%u\n",
 		        id_n, load_n, has_sys, has_objc, has_fnd, has_ext, extra_n, nextdef, csig_ok, csig_n);
 		return f + 1;
@@ -672,6 +674,7 @@ static const char *const kRealFunctions[] = {
 	"CUIKAbbreviatedDayOfWeekForDate",
 	"CUIKDayOfMonthStringForDate",
 	"CUIKDateForNewCalendarItemOnDay",
+	"CUIKDateRangeForNewEventOnDay",
 	"CUIKLocaleIsRightToLeft",
 	"CUIKZeroIndexedWeekStart",
 	"CUIKColorBarColor",
@@ -737,10 +740,12 @@ static int check_dates(void)
 	const NSUInteger units = NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay | NSCalendarUnitHour | NSCalendarUnitMinute | NSCalendarUnitSecond;
 	NSDateComponents *n, *today, *day, *other, *after;
 	NSDate *now, *next;
+	CalDateRange *range;
 	do { // again if the hour changed in between
 		now = [NSDate date];
 		n = [cal components:units fromDate:now];
 		next = CUIKDateForNewCalendarItemOnDay(now);
+		range = CUIKDateRangeForNewEventOnDay(now);
 		today = [cal components:units fromDate:next];
 		day = [cal components:units fromDate:[now dateByAddingTimeInterval:5 * 86400]];
 		other = [cal components:units fromDate:CUIKDateForNewCalendarItemOnDay([now dateByAddingTimeInterval:5 * 86400])];
@@ -753,6 +758,7 @@ static int check_dates(void)
 	BOOL sameOffset = [tz secondsFromGMTForDate:now] == [tz secondsFromGMTForDate:[now dateByAddingTimeInterval:5 * 86400]];
 	if ([today day] != [n day] || (late ? [today hour] != 23 : [today hour] != [n hour] + 1 && (wait <= 0 || wait > 3600)) || [today minute] || [today second]) { fprintf(stderr, "FAIL new item today\n"); ++f; }
 	if ([other month] != [day month] || [other day] != [day day] || (sameOffset && [other hour] != [n hour]) || [other minute] || [other second]) { fprintf(stderr, "FAIL new item on another day\n"); ++f; }
+	if (![[range startDate] isEqual:next] || [range duration] != 3600 || CUIKDateRangeForNewEventOnDay(nil)) { fprintf(stderr, "FAIL new event range\n"); ++f; }
 	if (CUIKDateForNewCalendarItemOnDay(nil) || CUIKDayOfMonthStringForDate(nil)) { fprintf(stderr, "FAIL nil date\n"); ++f; }
 	return f;
 }

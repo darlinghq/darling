@@ -2,6 +2,7 @@
 /* Copyright (C) 2026 Darling Developers */
 
 #import <CalendarUIKit/CalendarUIKit.h>
+#import <CalendarFoundation/CalendarFoundation.h>
 #import <darling-stub-forwarding.h>
 #include <errno.h>
 
@@ -168,7 +169,6 @@ CALENDARUIKIT_STUB_FN(CUIKCreateStripedImage)
 CALENDARUIKIT_STUB_FN(CUIKCreateStripedNSImage)
 CALENDARUIKIT_STUB_FN(CUIKCurrentLocaleRequiresIndianLanguageAdjustments)
 CALENDARUIKIT_STUB_FN(CUIKCurrentLocaleRequiresUnabbrevatedMonthNames)
-CALENDARUIKIT_STUB_FN(CUIKDateRangeForNewEventOnDay)
 CALENDARUIKIT_STUB_FN(CUIKDayOfWeekIsWeekend)
 CALENDARUIKIT_STUB_FN(CUIKDayRangeForOccurenceDates)
 CALENDARUIKIT_STUB_FN(CUIKDeclinedEventBackgroundColor)
@@ -541,6 +541,11 @@ CALENDARUIKIT_EXPORT NSDate *CUIKDateForNewCalendarItemOnDay(NSDate *day)
 	BOOL today = [c era] == [now era] && [c year] == [now year] && [c month] == [now month] && [c day] == [now day];
 	[c setHour:today && [now hour] < 23 ? [now hour] + 1 : [now hour]];
 	return [cal dateFromComponents:c];
+}
+CALENDARUIKIT_EXPORT CalDateRange *CUIKDateRangeForNewEventOnDay(NSDate *day)
+{
+	NSDate *start = CUIKDateForNewCalendarItemOnDay(day);
+	return start ? [[[CalDateRange alloc] initWithStartDate:start duration:3600] autorelease] : nil;
 }
 
 CALENDARUIKIT_EXPORT BOOL CUIKLocaleIsRightToLeft(void)

@@ -31,10 +31,14 @@ add_framework(CalendarUIKit
 		objc
 		Foundation
 		AppKit
+		CalendarFoundation
 		IconServices
 
 	LINK_FLAGS "-Wl,-no_implicit_dylibs"
 )
 
 target_compile_options(CalendarUIKit PRIVATE -fvisibility=hidden -fno-objc-arc)
-target_include_directories(CalendarUIKit PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_include_directories(CalendarUIKit PRIVATE
+	"${CMAKE_CURRENT_SOURCE_DIR}/include"
+	"${CMAKE_SOURCE_DIR}/src/private-frameworks/CalendarFoundation/include"
+)

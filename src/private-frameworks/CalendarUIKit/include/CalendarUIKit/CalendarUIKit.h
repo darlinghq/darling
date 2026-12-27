@@ -8,6 +8,8 @@
 #import <AppKit/AppKit.h>
 #import <IconServices/ISIcon.h>
 
+@class CalDateRange;
+
 #ifndef CALENDARUIKIT_EXPORT
 #define CALENDARUIKIT_EXPORT __attribute__((visibility("default")))
 #endif
@@ -173,7 +175,7 @@ CALENDARUIKIT_EXPORT void *CUIKCreateStripedNSImage(void);
 CALENDARUIKIT_EXPORT void *CUIKCurrentLocaleRequiresIndianLanguageAdjustments(void);
 CALENDARUIKIT_EXPORT void *CUIKCurrentLocaleRequiresUnabbrevatedMonthNames(void);
 CALENDARUIKIT_EXPORT NSDate *CUIKDateForNewCalendarItemOnDay(NSDate *day);
-CALENDARUIKIT_EXPORT void *CUIKDateRangeForNewEventOnDay(void);
+CALENDARUIKIT_EXPORT CalDateRange *CUIKDateRangeForNewEventOnDay(NSDate *day);
 CALENDARUIKIT_EXPORT NSString *CUIKDayOfMonthStringForDate(NSDate *date);
 CALENDARUIKIT_EXPORT void *CUIKDayOfWeekIsWeekend(void);
 CALENDARUIKIT_EXPORT void *CUIKDayRangeForOccurenceDates(void);
