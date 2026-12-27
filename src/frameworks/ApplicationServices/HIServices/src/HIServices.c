@@ -279,30 +279,6 @@ void* AXUnserializeCFType(void)
     return NULL;
 }
 
-void* AXValueCreate(void)
-{
-    if (verbose) puts("STUB: AXValueCreate called");
-    return NULL;
-}
-
-void* AXValueGetType(void)
-{
-    if (verbose) puts("STUB: AXValueGetType called");
-    return NULL;
-}
-
-void* AXValueGetTypeID(void)
-{
-    if (verbose) puts("STUB: AXValueGetTypeID called");
-    return NULL;
-}
-
-void* AXValueGetValue(void)
-{
-    if (verbose) puts("STUB: AXValueGetValue called");
-    return NULL;
-}
-
 void* ApplicationTypeGet(void)
 {
     if (verbose) puts("STUB: ApplicationTypeGet called");
