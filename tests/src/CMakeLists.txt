@@ -3657,3 +3657,8 @@ foreach (arch IN ITEMS x86_64 i386)
 	add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 endforeach()
+
+# WebKit's deprecated C API
+if (ENABLE_TESTS AND TARGET WebKit)
+	darling_guest_test(webkit_restricted_http_response ARCHS arm64 x86_64 i386 LIBRARIES WebKit)
+endif()
