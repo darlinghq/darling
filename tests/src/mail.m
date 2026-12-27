@@ -597,6 +597,12 @@ int main(void)
 		(void)dlerror();
 		void *h = dlopen(path, RTLD_LAZY | RTLD_NOLOAD);
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
+		id made = [NSClassFromString(@"MFMailbox") alloc];
+		if ([made performSelector:NSSelectorFromString(@"initWithDarling:test:") withObject:nil withObject:nil] != made || [made performSelector:NSSelectorFromString(@"initialDarlingTest")]) { fprintf(stderr, "FAIL unknown initializer\n"); ++f; }
+		[made release];
+		id operation = [[NSClassFromString(@"MFPostUserNotificationOperation") alloc] performSelector:NSSelectorFromString(@"initWithDarling:test:") withObject:nil withObject:nil];
+		if (![operation isKindOfClass:NSOperation.class] || ![operation isReady]) { fprintf(stderr, "FAIL unknown initializer of an operation\n"); ++f; }
+		[operation release];
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
 		for (int i = 0; i < kFunctionCount; ++i) {
@@ -605,6 +611,12 @@ int main(void)
 			if (fn && fn()) { fprintf(stderr, "FAIL %s returned a value\n", kFunctions[i]); ++f; }
 		}
 		if (MFLibraryLoadConversationFlags != 32 || MFLibraryLoadIncludeConversations != 32768 || MFLibraryLoadIncludeToCCInfo != 262144 || MFLibraryLoadLabels != 16 || MFLibraryLoadMessageGlobalData != 1048576 || MFLibraryLoadSender != 4 || MFLibraryLoadSenderBucketData != 2097152 || MFLibraryLoadSubject != 2 || MFLibraryLoadTo != 8 || MFPOPAccountDeleteMessagesOnServerIntervalDefaultValue != 7) { fprintf(stderr, "FAIL C constants\n"); ++f; }
+		for (NSArray *shared in @[@[@"MFLibrary", @"defaultLibrary"], @[@"MFSnippetManager", @"sharedInstance"], @[@"MFUserProfileProvider_macOS", @"defaultProvider"], @[@"MFVIPSendersController", @"sharedInstance"]]) {
+			Class cls = NSClassFromString(shared[0]); id object = [cls performSelector:NSSelectorFromString(shared[1])];
+			if (![object isKindOfClass:cls] || object != [cls performSelector:NSSelectorFromString(shared[1])]) { fprintf(stderr, "FAIL shared %s\n", [shared[0] UTF8String]); ++f; }
+		}
+		NSString *uuid = [[NSClassFromString(@"MFLibrary") defaultLibrary] databaseUUIDString];
+		if (!uuid || ![[[[NSUUID alloc] initWithUUIDString:uuid] autorelease].UUIDString isEqual:uuid] || ![uuid isEqual:[[[NSClassFromString(@"MFLibrary") new] autorelease] databaseUUIDString]]) { fprintf(stderr, "FAIL UUID of the database\n"); ++f; }
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {
 			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;

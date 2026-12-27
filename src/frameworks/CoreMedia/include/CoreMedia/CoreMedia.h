@@ -233,7 +233,6 @@ void* CMTimebaseSetRateAndAnchorTimeWithFlags(void);
 void* CMVideoFormatDescriptionCopyAsBigEndianImageDescriptionBlockBuffer(void);
 void* CMVideoFormatDescriptionCreateFromBigEndianImageDescriptionBlockBuffer(void);
 void* CMVideoFormatDescriptionCreateFromBigEndianImageDescriptionData(void);
-void* CMVideoFormatDescriptionCreateFromH264ParameterSets(void);
 void* CMVideoFormatDescriptionCreateFromHEVCParameterSets(void);
 void* CMVideoFormatDescriptionGetCleanAperture(void);
 void* CMVideoFormatDescriptionGetExtensionKeysCommonWithImageBuffers(void);

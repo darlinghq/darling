@@ -126,6 +126,19 @@ static Class <WKWebViewBackend> gBackendClass;
     return _backForwardList;
 }
 
+// Scripts run in the page's own world of the main frame only. Any other frame or world is refused, so that a script
+// meant to be isolated from the page does not run among the page's own.
+- (void)evaluateJavaScript:(NSString *)javaScriptString inFrame:(WKFrameInfo *)frame inContentWorld:(WKContentWorld *)contentWorld completionHandler:(void (^)(id, NSError *))completionHandler {
+    if (!frame && contentWorld == [WKContentWorld pageWorld]) {
+        [self evaluateJavaScript:javaScriptString completionHandler:completionHandler];
+    } else if (completionHandler) {
+        void (^handler)(id, NSError *) = [completionHandler copy];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            handler(nil, [NSError errorWithDomain:WKErrorDomain code:WKErrorUnknown userInfo:nil]);
+        });
+    }
+}
+
 - (BOOL)hasOnlySecureContent {
     return NO;
 }

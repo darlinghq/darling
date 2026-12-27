@@ -130,7 +130,10 @@ static inline void EmailFoundationForwardInvocation(id receiver, NSInvocation *i
 		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
 		return sig ? sig : DarlingStubMethodSignature(s); \
 	} \
-	- (void)forwardInvocation:(NSInvocation *)inv { EmailFoundationForwardInvocation(self, inv); } \
+	- (void)forwardInvocation:(NSInvocation *)inv { \
+		EmailFoundationForwardInvocation(self, inv); \
+		if (DarlingStubIsInitializer(inv.selector)) { id made = [super init]; [inv setReturnValue:&made]; } \
+	} \
 	@end
 
 EMAILFOUNDATION_FWD_CLASS(EFAutoBugCaptureReporter)
