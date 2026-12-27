@@ -172,6 +172,7 @@ foreach (entry IN ITEMS
 		"foundation_xml_namespaces|foundation/tests/xml-namespaces.m|Foundation|"
 		"appkit_popup_archiving|cocotron/tests/appkit-popup-archiving.m|AppKit,Foundation|"
 		"appkit_window_order_deferred_display|cocotron/tests/appkit-window-order-deferred-display.m|AppKit,Foundation|DISPLAY"
+		"appkit_window_key_order|cocotron/tests/appkit-window-key-order.m|AppKit|DISPLAY"
 		"coregraphics_parser_font|cocotron/tests/coregraphics-parser-font.c|CoreGraphics|"
 		"corefoundation_object_kind_functions|corefoundation/tests/object-kind-functions.m|Foundation,CoreFoundation|"
 		"foundation_declared_properties|foundation/tests/declared-properties.m|Foundation,CFNetwork|"
@@ -222,6 +223,28 @@ foreach (entry IN ITEMS
 		set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
 	endforeach()
 endforeach()
+
+# AppKit: what the X server and its window manager show for window order and alert levels, checked by host scripts
+# (they skip without an X11 window manager, and are only added where the host has their X11 programs).
+find_program(DARLING_TEST_XPROP xprop)
+find_program(DARLING_TEST_XLOGO xlogo)
+find_program(DARLING_TEST_XDOTOOL xdotool)
+if (DARLING_TEST_XPROP AND DARLING_TEST_XLOGO AND DARLING_TEST_XDOTOOL AND "x86_64" IN_LIST DARLING_ARCHS)
+	foreach (entry IN ITEMS "window_stacking|2" "alert_level_inactive|")
+		string(REPLACE "|" ";" entry "${entry};")
+		list(GET entry 0 name)
+		list(GET entry 1 argument)
+		string(REPLACE "_" "-" file "appkit-${name}")
+		set(target appkit_${name}_x86_64)
+		add_darling_executable(${target} ARCHS x86_64 SOURCES ${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/${file}.m)
+		target_link_libraries(${target} system objc Foundation AppKit)
+		add_test(NAME ${target}_x11 COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-x11-window-manager.sh
+			bash ${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/${file}-x11.sh
+			${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}> ${argument})
+		# they look at the focus and the order of all windows on the display
+		set_tests_properties(${target}_x11 PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+	endforeach()
+endif()
 
 # AppKit: the menu bar window of an application without windows. Each test is written for one backend and skips
 # itself on the other.
