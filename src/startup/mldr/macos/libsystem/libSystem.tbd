@@ -50,5 +50,8 @@ exports:
                        _aligned_alloc, _rand_r, _reallocf, _valloc,
                        _malloc_default_zone, _malloc_zone_malloc, _malloc_zone_calloc,
                        _malloc_zone_realloc, _malloc_zone_free, _malloc_zone_memalign, _malloc_zone_from_ptr, _malloc_zone_batch_malloc,
-                       _malloc_good_size ]
+                       _malloc_good_size,
+                       _os_unfair_lock_lock, _os_unfair_lock_lock_with_options, _os_unfair_lock_trylock, _os_unfair_lock_unlock,
+                       _os_unfair_lock_assert_owner, _os_unfair_lock_assert_not_owner, _os_unfair_recursive_lock_lock_with_options,
+                       _os_unfair_recursive_lock_trylock, _os_unfair_recursive_lock_unlock, _os_unfair_recursive_lock_tryunlock4objc ]
 ...
