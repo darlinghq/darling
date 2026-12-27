@@ -365,6 +365,17 @@ OSStatus PMSetJobNameCFString(PMPrintSettings printSettings, CFStringRef name)
 	return PMPrintSettingsSetJobName(printSettings, name);
 }
 
+#ifndef __LP64__
+OSStatus PMSetJobName(PMPrintSettings printSettings, StringPtr name)
+{
+	CFStringRef string = name ? CFStringCreateWithPascalString(NULL, name, CFStringGetSystemEncoding()) : NULL;
+	OSStatus status = PMPrintSettingsSetJobName(printSettings, string);
+	if (string)
+		CFRelease(string);
+	return status;
+}
+#endif
+
 // The values of the application, by the keys it chooses
 OSStatus PMPrintSettingsSetValue(PMPrintSettings printSettings, CFStringRef key, CFTypeRef value, Boolean locked)
 {

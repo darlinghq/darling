@@ -4,6 +4,7 @@ project(MediaPlayer_iOSSupport)
 darling_iossupport_twin(MediaPlayer
     SOURCES
         MPVolumeView.m
+        MPPodcastsClasses.m
     DEPENDENCIES
         system
         objc

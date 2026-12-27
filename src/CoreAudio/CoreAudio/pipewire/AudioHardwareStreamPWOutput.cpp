@@ -44,7 +44,7 @@ void AudioHardwareStreamPWOutput::processBuffer(const darling_pw_buffer& buffer,
 	list.mBuffers[0].mDataByteSize = static_cast<UInt32>(bytes);
 	list.mBuffers[0].mData = buffer.data;
 
-	const OSStatus status = m_callback(m_hw->id(), &stamp.now, nullptr, nullptr,
+	const OSStatus status = m_callback(m_hw->id(), &stamp.now, &m_noBuffers, &m_noTime,
 		&list, &stamp.io, m_clientData);
 
 	size_t used = bytes;

@@ -26,9 +26,10 @@
  * Observed on macOS 10.14.4 and 26.7.3, which find every object of the volume; Darling finds only objects the
  * process can name (see fsgetpath.c), so nothing here depends on more than that.
  *
- * Link with CoreFoundation. The temporary files are created in the working directory, which must be on a writable
- * volume. With an argument, a folder such as ~/Documents, a file created there is looked up too; in Darling that
- * folder is a link to one of the host. Prints PASS and exits 0.
+ * Link with CoreFoundation. The temporary files are created in /private/tmp, whatever the working directory is: in
+ * Darling a directory of the host can be on a mount that is not in the guest's list of volumes, and there an ID that
+ * is gone gives ENOTSUP. With an argument, a folder such as ~/Documents, a file created there is looked up too; in
+ * Darling that folder is a link to one of the host. Prints PASS and exits 0.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -333,7 +334,7 @@ int main(int argc, char** argv)
 {
 	char dir[] = "fsgetpath-by-id.XXXXXX";
 
-	if (!mkdtemp(dir) || chdir(dir) != 0)
+	if (chdir("/private/tmp") != 0 || !mkdtemp(dir) || chdir(dir) != 0)
 	{
 		perror(dir);
 		return 1;

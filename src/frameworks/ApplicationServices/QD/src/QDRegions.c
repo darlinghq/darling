@@ -23,6 +23,7 @@
 #include <CarbonCore/MacRecordHeap.h>
 #include "QDPortPrivate.h"
 #include "QDClassicRegion.h"
+#include <errno.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -184,6 +185,26 @@ static int blockIsList(RegionBlock **h, long size) {
 
 static int writeBlock(RegionBlock **h, const IRect *rects, int32_t count);
 
+// The rectangles of classic region data (malloc'd), none when it is not a region. False when memory ran out.
+static int decodeClassic(const void *data, size_t size, IRect **rectsOut, int32_t *count) {
+	struct QDClassicRect *decoded = NULL;
+	*rectsOut = NULL;
+	*count = 0;
+	errno = 0;
+	if (QDClassicRegionDecode(data, size, &decoded, count) != 0)
+		return errno != ENOMEM;
+	IRect *rects = *count > 0 ? malloc((size_t) *count * sizeof(IRect)) : NULL;
+	if (*count > 0 && rects == NULL) {
+		free(decoded);
+		return 0;
+	}
+	for (int32_t i = 0; i < *count; i++)
+		rects[i] = (IRect) { decoded[i].top, decoded[i].left, decoded[i].bottom, decoded[i].right };
+	free(decoded);
+	*rectsOut = rects;
+	return 1;
+}
+
 static void adopt(RegionBlock **h) {
 	pthread_mutex_lock(&gRegistryLock);
 	size_t slot;
@@ -199,20 +220,10 @@ static void adopt(RegionBlock **h) {
 		return;
 	if (size < 10)
 		return;
-	struct QDClassicRect *decoded = NULL;
-	int32_t count = 0;
-	if (QDClassicRegionDecode((const uint8_t *) *h, (size_t) size, &decoded, &count) != 0) {
-		decoded = NULL;
-		count = 0;
-	}
-	IRect *rects = count > 0 ? malloc((size_t) count * sizeof(IRect)) : NULL;
-	if (count > 0 && rects == NULL) {
-		free(decoded);
+	IRect *rects;
+	int32_t count;
+	if (!decodeClassic(*h, (size_t) size, &rects, &count))
 		return;
-	}
-	for (int32_t i = 0; i < count; i++)
-		rects[i] = (IRect) { decoded[i].top, decoded[i].left, decoded[i].bottom, decoded[i].right };
-	free(decoded);
 	int ok = writeBlock(h, rects, count);
 	free(rects);
 	if (!ok)
@@ -386,6 +397,39 @@ void DisposeRgn(RgnHandle rgn) {
 		_RecordDisposeMMHandle((Handle) rgn);
 	else
 		_RecordDisposeHandle((void **) rgn);
+}
+
+// The classic region data (QDClassicRegion.h); a region too large for it, or a lack of memory, leaves the handle unchanged
+void RgnToHandle(RgnHandle region, Handle flattenedRgnDataHdl) {
+	if (region == NULL || flattenedRgnDataHdl == NULL || (Handle) region == flattenedRgnDataHdl)
+		return;
+	size_t size = (*handleOf(region))->header.rgnSize;
+	if (size == kTooBigForScanLines || resizeHandle((RegionBlock **) flattenedRgnDataHdl, size) != 0)
+		return;
+	// the header and the scan lines are native 16-bit words in the block (which the resize may have moved)
+	const uint16_t *words = (const uint16_t *) *(RegionBlock **) region;
+	uint8_t *out = (uint8_t *) *flattenedRgnDataHdl;
+	for (size_t i = 0; i < size / 2; i++) {
+		out[2 * i] = (uint8_t) (words[i] >> 8);
+		out[2 * i + 1] = (uint8_t) words[i];
+	}
+}
+
+// The reciprocal of RgnToHandle. No handle, or data that is not a region, gives an empty region (an inference).
+void HandleToRgn(Handle oldRegion, RgnHandle region) {
+	if (region == NULL)
+		return;
+	IRect *rects = NULL;
+	int32_t count = 0;
+	long size = oldRegion != NULL && *oldRegion != NULL ? _RecordHandleBlockSize((void **) oldRegion) : -1;
+	if (size >= 10) {
+		const uint8_t *data = (const uint8_t *) *oldRegion;
+		long declared = data[0] << 8 | data[1]; // the decoder alone takes one past the handle
+		if (declared >= 10 && declared <= size && !decodeClassic(data, (size_t) size, &rects, &count))
+			return;
+	}
+	store(region, rects, count);
+	free(rects);
 }
 
 void SetEmptyRgn(RgnHandle rgn) {

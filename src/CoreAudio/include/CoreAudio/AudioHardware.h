@@ -201,10 +201,10 @@ OSStatus AudioHardwareCreateAggregateDevice(CFDictionaryRef, AudioObjectID* outD
 OSStatus AudioHardwareDestroyAggregateDevice(AudioObjectID inDeviceID);
 
 typedef OSStatus (*AudioDeviceIOProc)(AudioObjectID inObjectID,
-		const AudioTimeStamp* inNow, const AudioBufferList* inInputData,
-		const AudioTimeStamp* inInputTime,
-		AudioBufferList* outOutputData, const AudioTimeStamp* inOutputTime,
-		void* inClientData);
+		const AudioTimeStamp* _Nonnull inNow, const AudioBufferList* _Nonnull inInputData,
+		const AudioTimeStamp* _Nonnull inInputTime,
+		AudioBufferList* _Nonnull outOutputData, const AudioTimeStamp* _Nonnull inOutputTime,
+		void* _Nullable inClientData);
 
 typedef AudioDeviceIOProc AudioDeviceIOProcID;
 
@@ -215,9 +215,9 @@ OSStatus AudioDeviceAddIOProc(AudioDeviceID inDevice, AudioDeviceIOProc inProc, 
 
 #ifdef __BLOCKS__
 
-typedef void (^AudioDeviceIOBlock)(const AudioTimeStamp* inNow, const AudioBufferList* inInputData,
-		const AudioTimeStamp* inInputTime,
-		AudioBufferList* outOutputData, const AudioTimeStamp* inOutputTime);
+typedef void (^AudioDeviceIOBlock)(const AudioTimeStamp* _Nonnull inNow, const AudioBufferList* _Nonnull inInputData,
+		const AudioTimeStamp* _Nonnull inInputTime,
+		AudioBufferList* _Nonnull outOutputData, const AudioTimeStamp* _Nonnull inOutputTime);
 
 OSStatus AudioDeviceCreateIOProcIDWithBlock(AudioDeviceIOProcID* outIOProcID,
 		AudioObjectID inDevice, dispatch_queue_t inDispatchQueue,
