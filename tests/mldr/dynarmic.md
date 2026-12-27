@@ -437,8 +437,8 @@ is kept for shared caches, the libraries have the rest. The command can be
 run again when the records have grown; what does not fit is what was needed
 last.
 
-This happens by itself. When the records have not changed for two minutes,
-`darlingserver` starts `darling-aot --update <records>`, as the user, with the
+This happens by itself. When the records have not changed for two minutes, or
+have kept changing for ten (as with a booted Simulator device), `darlingserver` starts `darling-aot --update <records>`, as the user, with the
 lowest priority; not while the computer runs on its battery. It finds the cache
 files through links that the programs leave next to the records
 (`<cache UUID>-100000c.file`). It translates all files of a cache when one of
