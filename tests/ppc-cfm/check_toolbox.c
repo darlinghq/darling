@@ -16,10 +16,10 @@ static const char *const known[] = { "EnableMenuItem", "DisableMenuItem", "Check
 	"MemError", "TickCount", "CopyWindowTitleAsCFString", "CFStringGetPascalString", "CFRelease", "DrawDialog",
 	"SetControlFontStyle", "InitOpenTransportInContext", "CloseOpenTransportInContext", "OTOpenEndpointInContext", "OTCloseProvider",
 	"OTAllocMemInContext", "SndSoundManagerVersion", "SPBVersion", "TextOrder", "CloseDialog",
-	"GetMCInfo", "SetMCInfo", "DisposeMCInfo" };
+	"GetMCInfo", "SetMCInfo", "DisposeMCInfo", "NewGWorld" };
 enum { CODE_BASE = 0x7000u, I_ENABLE = 0, I_DISABLE, I_CHECK, I_COUNT, I_WINDOW_OF_PORT, I_WINDOW_PORT, I_INVAL, I_VALID, I_PB_FCB, I_TEXTWIDTH,
 	I_CUR_SCRAP, I_SCRAP_SIZE, I_SCRAP_DATA, I_PUT_FLAVOR, I_CLEAR_SCRAP, I_SET_HSIZE, I_MEM_ERROR, I_TICKCOUNT, I_COPY_TITLE, I_PASCAL_STRING, I_CF_RELEASE, I_DRAW_DIALOG, I_SET_CTL_STYLE, I_OT_INIT, I_OT_CLOSE, I_OT_OPEN, I_OT_CLOSE_PROV, I_OT_ALLOC, I_SND_VERSION, I_SPB_VERSION, I_TEXT_ORDER, I_CLOSE_DIALOG,
-	I_GET_MCINFO, I_SET_MCINFO, I_DISPOSE_MCINFO };
+	I_GET_MCINFO, I_SET_MCINFO, I_DISPOSE_MCINFO, I_NEW_GWORLD };
 enum { SCRAP_REF = 0x5C5C0001, SCRAP_TYPE = 0x54455854 /* 'TEXT' */ };
 #define NO_TYPE_ERR 0xFFFFFF9Au
 enum { FCB_SIZE = 62, FCB_AT_IOREFNUM = 24, FCB_AT_IOFCBVREFNUM = 52 };
@@ -1073,6 +1073,54 @@ static void test_close_dialog(void)
 	CHECK("a Carbon without CloseDialog is refused by name", m != NULL && strstr(m, "CloseDialog") != NULL && g.f.call_count == 0);
 }
 
+/* NewGWorld: empty or inverted bounds reach Carbon as one pixel in a copy; other bounds and the other arguments go as they are */
+static void test_new_gworld(void)
+{
+	static const struct { const char *name; int16_t in[4], out[4]; int copied; } rows[] = {
+		{ "empty", { 0, 0, 0, 0 }, { 0, 0, 1, 1 }, 1 },
+		{ "no height", { 5, 6, 5, 40 }, { 5, 6, 6, 7 }, 1 },
+		{ "no width", { 5, 6, 40, 6 }, { 5, 6, 6, 7 }, 1 },
+		{ "inverted", { 10, 20, -10, -20 }, { 10, 20, 11, 21 }, 1 },
+		{ "32767 corner", { 32767, 32767, 32767, 32767 }, { 32766, 32766, 32767, 32767 }, 1 },
+		{ "normal", { -4, -8, 100, 200 }, { -4, -8, 100, 200 }, 0 },
+		{ "full range", { -32768, -32768, 32767, 32767 }, { -32768, -32768, 32767, 32767 }, 0 },
+	};
+	const struct cfm_bridge_routine *r = cfm_bridge_find("InterfaceLib", "NewGWorld");
+	struct rig g;
+	uint32_t result;
+	unsigned i, k;
+
+	CHECK("InterfaceLib has its own NewGWorld, CarbonLib does not", r != NULL && cfm_bridge_find("CarbonLib", "NewGWorld") == NULL);
+	if (r == NULL)
+		return;
+	for (i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+		uint32_t args[CFM_BRIDGE_ARGS] = { 0xA0, 4, GUEST_BASE, 0xC7AB, 0xDE, 0xF1 };
+		uint32_t passed = rows[i].copied ? SCRATCH_AT : GUEST_BASE;
+		int ok;
+
+		rig_init(&g);
+		g.f.returns = 0xFFFFFFCEu;
+		for (k = 0; k < 4; k++)
+			put16(g.f.mem + 2 * k, (uint16_t)rows[i].in[k]);
+		result = 0;
+		ok = r->fn(&g.env, args, &result) == NULL && result == 0xFFFFFFCEu && g.f.call_count == 1
+			&& g.f.calls[0].code == CODE_BASE + 16 * I_NEW_GWORLD && g.f.calls[0].args[2] == passed;
+		for (k = 0; k < 6; k++)
+			ok = ok && (k == 2 || g.f.calls[0].args[k] == args[k]);
+		for (k = 0; k < 4; k++)
+			ok = ok && (uint16_t)(fake_guest(&g.f, passed, 8)[2 * k] << 8 | fake_guest(&g.f, passed, 8)[2 * k + 1]) == (uint16_t)rows[i].out[k]
+				&& (uint16_t)(g.f.mem[2 * k] << 8 | g.f.mem[2 * k + 1]) == (uint16_t)rows[i].in[k];
+		CHECK(rows[i].name, ok);
+	}
+	{
+		uint32_t args[CFM_BRIDGE_ARGS] = { 0xA0, 4, 0, 0xC7AB, 0xDE, 0xF1 };
+
+		rig_init(&g);
+		CHECK("NULL bounds go to Carbon as they are", r->fn(&g.env, args, &result) == NULL && g.f.call_count == 1
+			&& g.f.calls[0].args[2] == 0);
+	}
+}
+
 static void test_table(void)
 {
 	static const char *const names[] = { "PBDTAddAPPLSync", "PBDTAddIconSync", "PBDTFlushSync", "PBDTCloseDown", "GetWTitle", "UpdateDialog", "SystemTask", "SystemClick", "SystemEdit", "CloseDeskAcc", "Delay", "GetScrap", "PutScrap", "ZeroScrap", "EnableItem", "DisableItem", "CheckItem", "CountMItems", "InvalRect", "ValidRect", "GetVRefNum",
@@ -1119,7 +1167,7 @@ static void test_carbon_names(void)
 	}
 	/* the names after these are the classic-only calls' (cfm_classic_calls.c, cfm_classic_files.c) and the default directory's (cfm_native.c); run_classic_tb.c checks
 	   that every Carbon name the first of these ask for is in the list */
-	CHECK("the list has no other name but the classic-only calls' and the default directory's and low-memory calls' (65)", CFM_TOOLBOX_CARBON_BASE_COUNT == sizeof known / sizeof known[0] + 65);
+	CHECK("the list has no other name but the classic-only calls' and the default directory's and low-memory calls' (64)", CFM_TOOLBOX_CARBON_BASE_COUNT == sizeof known / sizeof known[0] + 64);
 }
 
 int main(void)
@@ -1127,6 +1175,7 @@ int main(void)
 	test_table();
 	test_international();
 	test_close_dialog();
+	test_new_gworld();
 	test_menu_colors();
 	test_windows();
 	test_files();

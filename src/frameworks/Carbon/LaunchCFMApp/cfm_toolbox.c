@@ -110,6 +110,40 @@ static const char *scratch_block(const struct cfm_bridge_env *env, const char *r
 	return NULL;
 }
 
+/* ---- QuickDraw ---- */
+
+/* NewGWorld(&world, depth, &bounds, ctab, gdh, flags): as Carbon's, but empty or inverted bounds make a world of one pixel at
+   their top left, for classic programs that pass them and do not expect the paramErr of Mac OS X (GUESS GW1) */
+CFM_TOOLBOX_ROUTINE(cfm_tb_new_gworld)
+{
+	uint32_t a[CFM_INVOKE_ARGS] = { args[0], args[1], args[2], args[3], args[4], args[5] };
+	const uint8_t *bounds;
+	uint8_t *pixel;
+	int top, left;
+	const char *m;
+
+	if (args[2] != 0) {
+		if (env->guest == NULL || (bounds = env->guest(env->ctx, args[2], 8)) == NULL)
+			return refusal("NewGWorld", "bounds does not point to a rectangle in guest memory", "");
+		top = (int16_t)get16(bounds);
+		left = (int16_t)get16(bounds + 2);
+		if ((int16_t)get16(bounds + 4) <= top || (int16_t)get16(bounds + 6) <= left) {
+			if ((m = scratch_block(env, "NewGWorld", 8, &a[2], &pixel)) != NULL)
+				return m;
+			/* one short of the largest coordinate, so that bottom and right still fit */
+			if (top == INT16_MAX)
+				top--;
+			if (left == INT16_MAX)
+				left--;
+			put16(pixel, (uint32_t)top);
+			put16(pixel + 2, (uint32_t)left);
+			put16(pixel + 4, (uint32_t)(top + 1));
+			put16(pixel + 6, (uint32_t)(left + 1));
+		}
+	}
+	return carbon(env, "NewGWorld", "NewGWorld", a, result);
+}
+
 /* ---- Sound Manager: results that are structures ---- */
 
 /* A NumVersion is four bytes, a structure: a PowerPC caller passes the address of the place for the result in r3 and reads the four bytes there

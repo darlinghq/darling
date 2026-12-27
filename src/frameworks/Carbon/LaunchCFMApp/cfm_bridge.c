@@ -454,6 +454,7 @@ static const struct cfm_bridge_routine routines[] = {
 	   SetPortDialogPort are Carbon calls, from CarbonLib. */
 	{ "InterfaceLib", "SetPort", set_port },
 	{ "InterfaceLib", "SetGWorld", set_gworld },
+	{ "InterfaceLib", "NewGWorld", cfm_tb_new_gworld },
 	{ "CarbonLib", "CFBundleGetFunctionPointerForName", bundle_function_pointer },
 	{ "OpenGLLibrary", "aglCreateContext", agl_create_context },
 	{ "CarbonLib", "SetPort", set_port },
