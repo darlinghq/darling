@@ -179,6 +179,75 @@ EMAILDAEMON_EXPORT NSString * const kRecategorizationMailboxJunk = @"Junk";
 EMAILDAEMON_EXPORT NSString * const kRecategorizationMailboxOther = @"Other";
 EMAILDAEMON_EXPORT NSString * const kRecategorizationMailboxTrash = @"Trash";
 EMAILDAEMON_EXPORT NSString * const kReceiveTimestamp = @"receivedTimestamp";
+EMAILDAEMON_EXPORT NSString * const kReceivingAccountDomain = @"receivingAccountDomain";
+EMAILDAEMON_EXPORT NSString * const kSearchableIndexItemAddressesAttributeKey = @"com_apple_mail_addresses";
+EMAILDAEMON_EXPORT NSString * const kSearchableIndexItemLinksAttributeKey = @"com_apple_mail_links";
+EMAILDAEMON_EXPORT NSString * const kSenderDomain = @"senderDomain";
+EMAILDAEMON_EXPORT NSString * const kSenderId = @"senderId";
+EMAILDAEMON_EXPORT NSString * const kTableNameBusinessAddresses = @"business_addresses";
+EMAILDAEMON_EXPORT NSString * const kTableNameBusinessCategories = @"business_categories";
+EMAILDAEMON_EXPORT NSString * const kTableNameBusinesses = @"businesses";
+EMAILDAEMON_EXPORT NSString * const kTrialExperimentDeploymentID = @"trialExperimentDeploymentIdentifier";
+EMAILDAEMON_EXPORT NSString * const kTrialExperimentID = @"trialExperimentIdentifier";
+EMAILDAEMON_EXPORT NSString * const kTrialExperimentTreatmentID = @"trialExperimentTreatmentIdentifier";
+EMAILDAEMON_EXPORT NSString * const kTrialRolloutDeploymentID = @"trialRolloutDeploymentIdentifier";
+EMAILDAEMON_EXPORT NSString * const kTrialRolloutFactorPackId = @"trialRolloutFactorPackIdentifier";
+EMAILDAEMON_EXPORT NSString * const kTrialRolloutID = @"trialRolloutIdentifier";
+EMAILDAEMON_EXPORT NSString * const kUnhashedGlobalMessageID = @"unhashedGlobalMessageIDs";
+EMAILDAEMON_EXPORT NSString * const kUserEmailDomainAol = @"Aol";
+EMAILDAEMON_EXPORT NSString * const kUserEmailDomainApple = @"Apple";
+EMAILDAEMON_EXPORT NSString * const kUserEmailDomainExchange = @"Exchange";
+EMAILDAEMON_EXPORT NSString * const kUserEmailDomainGoogle = @"Google";
+EMAILDAEMON_EXPORT NSString * const kUserEmailDomainOther = @"Other";
+EMAILDAEMON_EXPORT NSString * const kUserEmailDomainOutlook = @"Outlook";
+EMAILDAEMON_EXPORT NSString * const kUserEmailDomainYahoo = @"Yahoo";
+EMAILDAEMON_EXPORT NSString * const kUserEmailDomainiCloud = @"iCloud";
+EMAILDAEMON_EXPORT NSString * const modelScoreKeyName = @"score";
+EMAILDAEMON_EXPORT NSString * const modelVersionKeyName = @"modelVersion";
+EMAILDAEMON_EXPORT NSString * const reasonCodesKeyName = @"reasonCodes";
+EMAILDAEMON_EXPORT NSString * const rolloutDeploymentIDKeyName = @"rolloutDeploymentID";
+EMAILDAEMON_EXPORT NSString * const rolloutFactorPackIDKeyName = @"rolloutFactorPackID";
+EMAILDAEMON_EXPORT NSString * const rolloutIDKeyName = @"rolloutID";
+EMAILDAEMON_EXPORT NSString * const senderModelScoreKeyName = @"senderScore";
+EMAILDAEMON_EXPORT NSString * const senderModelVersionKeyName = @"senderModelVersion";
+EMAILDAEMON_EXPORT NSString * const tsModelScoreKeyName = @"tsScore";
+EMAILDAEMON_EXPORT NSString * const tsModelVersionKeyName = @"tsModelVersion";
+
+/* GUESS: functions. Rung 4 shows only that they are on executable pages; signatures and results are unknown. */
+#define EMAILDAEMON_STUB_FN(fn) EMAILDAEMON_EXPORT void *fn(void) { return NULL; }
+EMAILDAEMON_STUB_FN(EDAttachmentsLog)
+EMAILDAEMON_STUB_FN(EDCategoryPowerLogDidCreateInstance)
+EMAILDAEMON_STUB_FN(EDDescriptionForConversationFlags)
+EMAILDAEMON_STUB_FN(EDIndexableItemCompare)
+EMAILDAEMON_STUB_FN(EDLibraryLog)
+EMAILDAEMON_STUB_FN(EDRemindMeLog)
+EMAILDAEMON_STUB_FN(EDSenderLog)
+EMAILDAEMON_STUB_FN(EDUserNotificationCenterLog)
+EMAILDAEMON_STUB_FN(_ef_log_EDAddBrandIndicatorEvidenceTableUpgradeStep)
+EMAILDAEMON_STUB_FN(_ef_log_EDBIMIManager)
+EMAILDAEMON_STUB_FN(_ef_log_EDBusinessCloudStorage)
+EMAILDAEMON_STUB_FN(_ef_log_EDDataDetectionPersistence)
+EMAILDAEMON_STUB_FN(_ef_log_EDGroupedSenderQueryHandler)
+EMAILDAEMON_STUB_FN(_ef_log_EDMailDropMetadataGenerator)
+EMAILDAEMON_STUB_FN(_ef_log_EDMailboxProvider)
+EMAILDAEMON_STUB_FN(_ef_log_EDMarkCertificateVerifier)
+EMAILDAEMON_STUB_FN(_ef_log_EDMessageAuthenticator)
+EMAILDAEMON_STUB_FN(_ef_log_EDPersistenceDatabaseConnectionPool)
+EMAILDAEMON_STUB_FN(_ef_log_EDPopulateSendersTableMigrationStep)
+EMAILDAEMON_STUB_FN(_ef_log_EDRemoteContentCacheConfiguration)
+EMAILDAEMON_STUB_FN(_ef_log_EDRemoteContentManager)
+EMAILDAEMON_STUB_FN(_ef_log_EDRemoteContentPersistence)
+EMAILDAEMON_STUB_FN(_ef_log_EDRichLinkPersistence)
+EMAILDAEMON_STUB_FN(_ef_log_EDSpotlightDaemonClient)
+EMAILDAEMON_STUB_FN(_ef_log_EDSyncableSettings)
+EMAILDAEMON_STUB_FN(_ef_log_EDWebContentParser)
+EMAILDAEMON_STUB_FN(_expandForComparisonPredicate)
+EMAILDAEMON_STUB_FN(_expandForCompoundPredicate)
+EMAILDAEMON_STUB_FN(_expandPredicate)
+EMAILDAEMON_STUB_FN(_groupMessagesBySender)
+EMAILDAEMON_STUB_FN(fuzzedCountForCount)
+EMAILDAEMON_STUB_FN(fuzzedIntervalForInterval)
+#undef EMAILDAEMON_STUB_FN
 
 static inline void EmailDaemonForwardInvocation(id receiver, NSInvocation *invocation)
 {
