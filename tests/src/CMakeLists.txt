@@ -2994,6 +2994,9 @@ foreach (entry IN ITEMS Accounts:accounts-extra-constants AuthKit:authkit-symbol
 		continue()
 	endif()
 	set(archs x86_64 i386)
+	if (framework STREQUAL "AuthKit")
+		list(APPEND archs arm64)
+	endif()
 	# the classes are built for 64-bit only
 	if (framework STREQUAL "LinkPresentation")
 		set(archs x86_64)
