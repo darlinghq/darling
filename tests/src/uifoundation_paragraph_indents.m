@@ -189,6 +189,7 @@ int main(void) {
             // A line separator does not start a paragraph.
             layOut(@"WW\u2028WW\n\nWW", styleWith(20, 40, 0));
             expectNear("line separator", "second line", startOf(3), padding + 40);
+            expectNear("empty line", "text", startOf(6), padding + 20);
 
             // Nor does it end one: only a real paragraph has spacing before and after.
             unichar separators[] = {0x2028, 0x000B, 0x0085, 0x2029, '\n'};
@@ -215,7 +216,6 @@ int main(void) {
                 if (padding == 0)
                     expectNear([name UTF8String], "empty last line", NSMinX([manager extraLineFragmentUsedRect]), paragraphs ? 20 : 40);
             }
-            expectNear("empty line", "text", startOf(6), padding + 20);
 
             // Indents that leave no room: one letter in a line, at the tail indent.
             struct { const char *name; CGFloat first, head, tail, start; } narrow[] = {
