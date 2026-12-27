@@ -1,3 +1,4 @@
+// CFLAGS: -framework ApplicationServices
 /*
  * This file is part of Darling.
  *
@@ -19,7 +20,6 @@
 
 // ATSUSetFontFallbacks and ATSUGetFontFallbacks: the fonts used for a character that the font of a style does not have.
 // The fonts are looked up with ATSUMatchFontsToText, so the test does not depend on the names of installed fonts.
-// CFLAGS: -framework ApplicationServices
 
 #include <ApplicationServices/ApplicationServices.h>
 #include <stdio.h>
