@@ -16,6 +16,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 		PRIVATE_FRAMEWORK
 		SOURCES
 			src/Promise.swift
+			src/Async.swift
 			src/Collections.swift
 			src/Primitives.swift
 			src/StateMachine.swift
