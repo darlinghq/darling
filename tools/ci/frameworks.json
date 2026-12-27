@@ -462,6 +462,7 @@
   "pfw-icloudMCCKit": {"dirs": ["src/private-frameworks/icloudMCCKit"], "deps": []},
   "pfw-kperf": {"dirs": ["src/private-frameworks/kperf"], "deps": []},
   "pfw-login": {"dirs": ["src/private-frameworks/login"], "deps": []},
+  "pfw-vCard": {"dirs": ["src/private-frameworks/vCard"], "deps": []},
   "pyobjc": {"dirs": ["src/external/pyobjc", "src/external/python_modules"], "deps": ["foundation", "fw-AddressBook", "fw-CoreLocation", "fw-CoreServices", "fw-InputMethodKit", "fw-ScreenSaver", "fw-ScriptingBridge", "fw-SyncServices", "fw-WebKit", "gui-cluster", "libffi"]},
   "python": {"dirs": ["src/external/python/2.7/Python-2.7.16"], "deps": ["BerkeleyDB", "bzip2", "expat", "libffi", "libressl-2.8.3", "sqlite"]},
   "remote_cmds": {"dirs": ["src/external/remote_cmds"], "deps": ["MITKerberosShim", "libtelnet"]},
