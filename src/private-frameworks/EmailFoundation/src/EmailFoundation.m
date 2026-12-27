@@ -4,6 +4,7 @@
 #import <EmailFoundation/EmailFoundation.h>
 #import <darling-stub-forwarding.h>
 #include <errno.h>
+#include <objc/runtime.h>
 
 #if __has_feature(objc_arc)
 #error "EmailFoundation.m must be compiled with MRC (-fno-objc-arc)"
@@ -272,6 +273,121 @@ EMAILFOUNDATION_FWD_CLASS(_EFSamplingObservable)
 #undef EMAILFOUNDATION_FWD_CLASS
 
 // GUESS: PROVENANCE.md says why.
+@implementation EFCancelationToken (Cancelables)
+- (void)addCancelable:(id)cancelable
+{
+	if (!cancelable) return;
+	@autoreleasepool { @synchronized (self) { // the pool: what was added must go with this token
+		NSMutableArray *all = objc_getAssociatedObject(self, @selector(addCancelable:));
+		if (!all) objc_setAssociatedObject(self, @selector(addCancelable:), all = [NSMutableArray array], OBJC_ASSOCIATION_RETAIN);
+		[all addObject:cancelable];
+	} }
+}
+- (void)cancel
+{
+	NSArray *all;
+	@synchronized (self) {
+		all = [[objc_getAssociatedObject(self, @selector(addCancelable:)) retain] autorelease];
+		objc_setAssociatedObject(self, @selector(addCancelable:), nil, OBJC_ASSOCIATION_RETAIN);
+	}
+	[all makeObjectsPerformSelector:@selector(cancel)];
+}
+@end
+
+// The observed object, not retained. DarlingEFObservedEnd clears it.
+__attribute__((visibility("hidden"))) @interface DarlingEFObserved : NSObject {
+@public
+	id _object;
+}
+@end
+
+@implementation DarlingEFObserved
+- (id)take
+{
+	@synchronized (self) {
+		id object = _object;
+		_object = nil;
+		return object;
+	}
+}
+@end
+
+__attribute__((visibility("hidden"))) @interface DarlingEFObservation : EFCancelationToken {
+@public
+	DarlingEFObserved *_observed;
+	NSString *_keyPath;
+	BOOL _autoCancel;
+	void (^_block)(NSDictionary *);
+}
+@end
+
+// Associated with the observed object, so that it goes after the -dealloc of that object, in which a token may still be cancelled.
+__attribute__((visibility("hidden"))) @interface DarlingEFObservedEnd : NSObject {
+@public
+	DarlingEFObserved *_observed;
+	DarlingEFObservation *_token; // only one that does not cancel itself
+}
+@end
+
+@implementation DarlingEFObservedEnd
+- (void)dealloc
+{
+	[_observed take];
+	[_observed release];
+	[_token release];
+	[super dealloc];
+}
+@end
+
+@implementation DarlingEFObservation
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context
+{
+	[self retain]; // the block may drop the last reference; not autoreleased, so that a later release still ends it
+	@try { _block(change); } @finally { [self release]; }
+}
+- (void)cancel
+{
+	id object = [_observed take];
+	[object removeObserver:self forKeyPath:_keyPath];
+	[super cancel];
+	if (object) objc_setAssociatedObject(object, self, nil, OBJC_ASSOCIATION_RETAIN); // may end self
+}
+- (void)dealloc
+{
+	if (_autoCancel) [self cancel];
+	[_observed release];
+	[_keyPath release];
+	[_block release];
+	[super dealloc];
+}
+@end
+
+@implementation NSObject (EmailFoundationAdditions)
+- (EFCancelationToken *)ef_observeKeyPath:(NSString *)keyPath options:(NSKeyValueObservingOptions)options autoCancelToken:(BOOL)autoCancel usingBlock:(void (^)(NSDictionary *change))block
+{
+	DarlingEFObservation *token = [[DarlingEFObservation new] autorelease];
+	token->_observed = [DarlingEFObserved new];
+	token->_keyPath = [keyPath copy];
+	token->_autoCancel = autoCancel;
+	token->_block = [block copy];
+	[self addObserver:token forKeyPath:keyPath options:options context:NULL]; // may raise; the token knows no object until then
+	token->_observed->_object = self;
+	DarlingEFObservedEnd *end = [DarlingEFObservedEnd new];
+	end->_observed = [token->_observed retain];
+	end->_token = autoCancel ? nil : [token retain];
+	objc_setAssociatedObject(self, token, end, OBJC_ASSOCIATION_RETAIN);
+	[end release];
+	return token;
+}
+@end
+
+@implementation NSError (EmailFoundationAdditions)
+- (BOOL (^)(NSString *, NSInteger))ef_match
+{
+	return [[^BOOL(NSString *domain, NSInteger code) { return self.code == code && [self.domain isEqual:domain]; } copy] autorelease];
+}
+@end
+
 @implementation NSArray (EmailFoundationAdditions)
 - (BOOL)ef_all:(BOOL (^)(id object))test
 {

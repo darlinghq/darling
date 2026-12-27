@@ -465,6 +465,76 @@ static int check_class(void *h, const void *fbase, const char *name)
 	return f;
 }
 
+static int seenByOwner;
+/* Observes itself and drops the token in -dealloc. */
+@interface TokenOwner : NSObject { EFCancelationToken *_token; }
+@property (nonatomic, copy) NSString *k;
+@end
+@implementation TokenOwner
+- (instancetype)init
+{
+	if ((self = [super init])) @autoreleasepool {
+		_token = [[self ef_observeKeyPath:@"k" options:NSKeyValueObservingOptionNew autoCancelToken:YES usingBlock:^(__unused NSDictionary *change) { ++seenByOwner; }] retain];
+	}
+	return self;
+}
+- (void)dealloc
+{
+	[_token release];
+	self.k = @"late";
+	[_k release];
+	[super dealloc];
+}
+@end
+
+/* Changes seen while a token lives, is added to another one, is dropped, or is cancelled. */
+static int check_observing(void)
+{
+	NSMutableDictionary *object = [NSMutableDictionary dictionary]; __block int seen = 0; __block id last = nil; int f = 0;
+	void (^block)(NSDictionary *) = ^(NSDictionary *change) { ++seen; last = change[NSKeyValueChangeNewKey]; };
+	EFCancelationToken *all = [EFCancelationToken new];
+	@autoreleasepool { [all addCancelable:[object ef_observeKeyPath:@"k" options:NSKeyValueObservingOptionNew autoCancelToken:YES usingBlock:block]]; }
+	[object setValue:@1 forKey:@"k"];
+	if (seen != 1 || ![last isEqual:@1]) { fprintf(stderr, "FAIL change not seen\n"); ++f; }
+	[all cancel]; [object setValue:@2 forKey:@"k"];
+	if (seen != 1) { fprintf(stderr, "FAIL seen after cancel\n"); ++f; }
+	@autoreleasepool { [all addCancelable:[object ef_observeKeyPath:@"k" options:NSKeyValueObservingOptionNew autoCancelToken:YES usingBlock:block]]; }
+	EFCancelationToken *more;
+	@autoreleasepool { more = [[object ef_observeKeyPath:@"k" options:NSKeyValueObservingOptionNew autoCancelToken:YES usingBlock:block] retain]; }
+	[all addCancelable:more]; [more release]; // not in a pool: only the token may keep it
+	[all release]; [object setValue:@3 forKey:@"k"];
+	if (seen != 1) { fprintf(stderr, "FAIL seen after the token is gone\n"); ++f; }
+	EFCancelationToken *kept;
+	@autoreleasepool { kept = [[object ef_observeKeyPath:@"k" options:NSKeyValueObservingOptionNew autoCancelToken:NO usingBlock:block] retain]; }
+	[kept release]; [object setValue:@4 forKey:@"k"];
+	if (seen != 2) { fprintf(stderr, "FAIL observation without auto cancel ended\n"); ++f; }
+	@autoreleasepool { [[kept retain] cancel]; } // the object still has it
+	[object setValue:@5 forKey:@"k"];
+	if (seen != 2) { fprintf(stderr, "FAIL seen after cancel without auto cancel\n"); ++f; }
+	[kept cancel]; [kept release];
+	__block EFCancelationToken *inside; __block int calls = 0;
+	@autoreleasepool { inside = [object ef_observeKeyPath:@"k" options:NSKeyValueObservingOptionNew autoCancelToken:NO usingBlock:^(__unused NSDictionary *change) { ++calls; [inside cancel]; }]; }
+	[object setValue:@6 forKey:@"k"]; [object setValue:@7 forKey:@"k"];
+	if (calls != 1) { fprintf(stderr, "FAIL cancel in the block: %d calls\n", calls); ++f; }
+	EFCancelationToken *late;
+	@autoreleasepool {
+		TokenOwner *owner = [TokenOwner new]; owner.k = @"early"; [owner release];
+		NSMutableDictionary *gone = [NSMutableDictionary new];
+		late = [[gone ef_observeKeyPath:@"k" options:0 autoCancelToken:NO usingBlock:block] retain]; [gone release];
+	}
+	[late cancel]; [late release]; // its object is gone
+	BOOL raised = NO;
+	@autoreleasepool { // an array cannot be observed; the token must not try to end that
+		@try { [@[] ef_observeKeyPath:@"k" options:0 autoCancelToken:YES usingBlock:block]; } @catch (NSException *exception) { raised = YES; }
+	}
+	if (!raised) { fprintf(stderr, "FAIL array observed\n"); ++f; }
+	NSObject *holder = [NSObject new]; // its token goes with its other associated objects
+	@autoreleasepool { objc_setAssociatedObject(holder, &seenByOwner, [holder ef_observeKeyPath:@"description" options:0 autoCancelToken:YES usingBlock:block], OBJC_ASSOCIATION_RETAIN); }
+	[holder release];
+	if (seenByOwner != 1) { fprintf(stderr, "FAIL owner of its token: %d changes\n", seenByOwner); ++f; }
+	return f;
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -512,6 +582,9 @@ int main(void)
 		[array ef_addOptionalObject:nil]; [array ef_addOptionalObject:@"b"]; [set ef_removeObjectsInArray:@[@"a", @"c"]];
 		if (![array isEqual:(@[@"a", @"b", @"b"])] || ![set isEqual:[NSSet setWithObject:@"b"]]) { fprintf(stderr, "FAIL changes of collections\n"); ++f; }
 		if (EFIsNotNull(nil) || EFIsNotNull(NSNull.null) || !EFIsNotNull(a) || !EFIsNull(nil) || !EFIsNull(NSNull.null) || EFIsNull(a)) { fprintf(stderr, "FAIL null blocks\n"); ++f; }
+		NSError *error = [NSError errorWithDomain:a code:3 userInfo:nil];
+		if (!error.ef_match(@"a", 3) || error.ef_match(@"a", 4) || error.ef_match(@"b", 3)) { fprintf(stderr, "FAIL ef_match\n"); ++f; }
+		f += check_observing();
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {
 			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;

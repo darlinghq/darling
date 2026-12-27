@@ -245,6 +245,19 @@ EMAILFOUNDATION_EXPORT @interface _EFSQLInt64Binding : EFSQLBinding @end
 EMAILFOUNDATION_EXPORT @interface _EFSQLStringBinding : EFSQLBinding @end
 EMAILFOUNDATION_EXPORT @interface _EFSamplingObservable : EFObservable @end
 
+@interface EFCancelationToken (Cancelables)
+- (void)addCancelable:(id)cancelable;
+- (void)cancel;
+@end
+
+@interface NSObject (EmailFoundationAdditions)
+- (EFCancelationToken *)ef_observeKeyPath:(NSString *)keyPath options:(NSKeyValueObservingOptions)options autoCancelToken:(BOOL)autoCancel usingBlock:(void (^)(NSDictionary *change))block;
+@end
+
+@interface NSError (EmailFoundationAdditions)
+@property (readonly) BOOL (^ef_match)(NSString *domain, NSInteger code);
+@end
+
 @interface NSArray (EmailFoundationAdditions)
 - (BOOL)ef_all:(BOOL (^)(id object))test;
 - (BOOL)ef_any:(BOOL (^)(id object))test;
