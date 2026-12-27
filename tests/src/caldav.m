@@ -151,7 +151,17 @@ static const char *const kExpectedSyms[] = {
 	"_cdXMLCalendarServerInviteNotification", "_cdXMLCalendarServerInviteReply", "_cdXMLCalendarServerMaster", "_cdXMLCalendarServerNotification",
 	"_cdXMLCalendarServerNotificationType", "_cdXMLCalendarServerOrganizer", "_cdXMLCalendarServerPrePublishURL", "_cdXMLCalendarServerPublishCalendar",
 	"_cdXMLCalendarServerRead", "_cdXMLCalendarServerReadProxyFor", "_cdXMLCalendarServerReadWrite", "_cdXMLCalendarServerReadWriteSchedule",
-	"_cdXMLCalendarServerRecipient", "_cdXMLCalendarServerRecurrence", "_cdXMLCalendarServerRecurrenceID",
+	"_cdXMLCalendarServerRecipient", "_cdXMLCalendarServerRecurrence", "_cdXMLCalendarServerRecurrenceID", "_cdXMLCalendarServerRemove",
+	"_cdXMLCalendarServerRemoved", "_cdXMLCalendarServerReply", "_cdXMLCalendarServerRequestStatus", "_cdXMLCalendarServerResource",
+	"_cdXMLCalendarServerResourceChanged", "_cdXMLCalendarServerScheduleChanges", "_cdXMLCalendarServerScheduleResponse", "_cdXMLCalendarServerSet",
+	"_cdXMLCalendarServerShare", "_cdXMLCalendarServerSharedAs", "_cdXMLCalendarServerSharedOwner", "_cdXMLCalendarServerSharedURL",
+	"_cdXMLCalendarServerSummary", "_cdXMLCalendarServerUID", "_cdXMLCalendarServerUnpublishCalendar", "_cdXMLCalendarServerUpdate",
+	"_cdXMLCalendarServerUpdated", "_cdXMLCalendarServerUpdatedBy", "_cdXMLCalendarServerUser", "_cdXMLCalendarServerWriteProxyFor",
+	"_cdXMLCalendarUserSearchReport", "_cdXMLCalendarUserType", "_cdXMLContext", "_cdXMLFirstName", "_cdXMLLanguageCode", "_cdXMLLastName",
+	"_cdXMLLocationCode", "_cdXMLRecordType", "_cdXMLSearchToken", "_cdXMLSupportedCalendarComponentSets", "_cdXMLTimedEventDefaultAlarm",
+	"_kCalDAVDoesNotSupportCalendarCreation", "_kCalDAVServerTypeKey", "_kCalDAVServerVersionKey", "_kCalendarServerType", "_kGoogleCalDAVServerType",
+	"_kMobileMeCalDAVServerType", "_kOracleBeehiveCalDAVServerType", "_kUnknownCalDAVServerType", "_kUnknownCalDAVServerVersion",
+	"_kYahooCalDAVServerType", "_kiCloudCalDAVServerType",
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
@@ -208,7 +218,22 @@ static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
 	{"cdXMLCalendarServerPrePublishURL", "pre-publish-url"}, {"cdXMLCalendarServerPublishCalendar", "publish-calendar"},
 	{"cdXMLCalendarServerRead", "read"}, {"cdXMLCalendarServerReadProxyFor", "calendar-proxy-read-for"}, {"cdXMLCalendarServerReadWrite", "read-write"},
 	{"cdXMLCalendarServerReadWriteSchedule", "read-write-schedule"}, {"cdXMLCalendarServerRecipient", "recipient"},
-	{"cdXMLCalendarServerRecurrence", "recurrence"}, {"cdXMLCalendarServerRecurrenceID", "recurrenceid"},
+	{"cdXMLCalendarServerRecurrence", "recurrence"}, {"cdXMLCalendarServerRecurrenceID", "recurrenceid"}, {"cdXMLCalendarServerRemove", "remove"},
+	{"cdXMLCalendarServerRemoved", "removed"}, {"cdXMLCalendarServerReply", "reply"}, {"cdXMLCalendarServerRequestStatus", "request-status"},
+	{"cdXMLCalendarServerResource", "resource"}, {"cdXMLCalendarServerResourceChanged", "resource-changed"},
+	{"cdXMLCalendarServerScheduleChanges", "schedule-changes"}, {"cdXMLCalendarServerScheduleResponse", "schedule-response"},
+	{"cdXMLCalendarServerSet", "set"}, {"cdXMLCalendarServerShare", "share"}, {"cdXMLCalendarServerSharedAs", "shared-as"},
+	{"cdXMLCalendarServerSharedOwner", "shared-owner"}, {"cdXMLCalendarServerSharedURL", "shared-url"}, {"cdXMLCalendarServerSummary", "summary"},
+	{"cdXMLCalendarServerUID", "uid"}, {"cdXMLCalendarServerUnpublishCalendar", "unpublish-calendar"}, {"cdXMLCalendarServerUpdate", "update"},
+	{"cdXMLCalendarServerUpdated", "updated"}, {"cdXMLCalendarServerUpdatedBy", "updated-by"}, {"cdXMLCalendarServerUser", "user"},
+	{"cdXMLCalendarServerWriteProxyFor", "calendar-proxy-write-for"}, {"cdXMLCalendarUserSearchReport", "calendarserver-principal-search"},
+	{"cdXMLCalendarUserType", "calendar-user-type"}, {"cdXMLContext", "context"}, {"cdXMLFirstName", "first-name"}, {"cdXMLLanguageCode", "language-code"},
+	{"cdXMLLastName", "last-name"}, {"cdXMLLocationCode", "location-code"}, {"cdXMLRecordType", "record-type"}, {"cdXMLSearchToken", "search-token"},
+	{"cdXMLSupportedCalendarComponentSets", "supported-calendar-component-sets"}, {"cdXMLTimedEventDefaultAlarm", "default-alarm-vevent-datetime"},
+	{"kCalDAVDoesNotSupportCalendarCreation", "kCalDAVDoesNotSupportCalendarCreation"}, {"kCalDAVServerTypeKey", "CalDAVServerType"},
+	{"kCalDAVServerVersionKey", "CalDAVServerVersion"}, {"kCalendarServerType", "CalendarServer"}, {"kGoogleCalDAVServerType", "Google"},
+	{"kMobileMeCalDAVServerType", "MobileMe"}, {"kOracleBeehiveCalDAVServerType", "Oracle Beehive"}, {"kUnknownCalDAVServerType", "Unknown"},
+	{"kYahooCalDAVServerType", "Yahoo"}, {"kiCloudCalDAVServerType", "iCloud"},
 };
 
 enum {

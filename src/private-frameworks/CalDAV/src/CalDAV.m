@@ -129,6 +129,51 @@ CALDAV_EXPORT NSString * const cdXMLCalendarServerReadWriteSchedule = @"read-wri
 CALDAV_EXPORT NSString * const cdXMLCalendarServerRecipient = @"recipient";
 CALDAV_EXPORT NSString * const cdXMLCalendarServerRecurrence = @"recurrence";
 CALDAV_EXPORT NSString * const cdXMLCalendarServerRecurrenceID = @"recurrenceid";
+CALDAV_EXPORT NSString * const cdXMLCalendarServerRemove = @"remove";
+CALDAV_EXPORT NSString * const cdXMLCalendarServerRemoved = @"removed";
+CALDAV_EXPORT NSString * const cdXMLCalendarServerReply = @"reply";
+CALDAV_EXPORT NSString * const cdXMLCalendarServerRequestStatus = @"request-status";
+CALDAV_EXPORT NSString * const cdXMLCalendarServerResource = @"resource";
+CALDAV_EXPORT NSString * const cdXMLCalendarServerResourceChanged = @"resource-changed";
+CALDAV_EXPORT NSString * const cdXMLCalendarServerScheduleChanges = @"schedule-changes";
+CALDAV_EXPORT NSString * const cdXMLCalendarServerScheduleResponse = @"schedule-response";
+CALDAV_EXPORT NSString * const cdXMLCalendarServerSet = @"set";
+CALDAV_EXPORT NSString * const cdXMLCalendarServerShare = @"share";
+CALDAV_EXPORT NSString * const cdXMLCalendarServerSharedAs = @"shared-as";
+CALDAV_EXPORT NSString * const cdXMLCalendarServerSharedOwner = @"shared-owner";
+CALDAV_EXPORT NSString * const cdXMLCalendarServerSharedURL = @"shared-url";
+CALDAV_EXPORT NSString * const cdXMLCalendarServerSummary = @"summary";
+CALDAV_EXPORT NSString * const cdXMLCalendarServerUID = @"uid";
+CALDAV_EXPORT NSString * const cdXMLCalendarServerUnpublishCalendar = @"unpublish-calendar";
+CALDAV_EXPORT NSString * const cdXMLCalendarServerUpdate = @"update";
+CALDAV_EXPORT NSString * const cdXMLCalendarServerUpdated = @"updated";
+CALDAV_EXPORT NSString * const cdXMLCalendarServerUpdatedBy = @"updated-by";
+CALDAV_EXPORT NSString * const cdXMLCalendarServerUser = @"user";
+CALDAV_EXPORT NSString * const cdXMLCalendarServerWriteProxyFor = @"calendar-proxy-write-for";
+CALDAV_EXPORT NSString * const cdXMLCalendarUserSearchReport = @"calendarserver-principal-search";
+CALDAV_EXPORT NSString * const cdXMLCalendarUserType = @"calendar-user-type";
+CALDAV_EXPORT NSString * const cdXMLContext = @"context";
+CALDAV_EXPORT NSString * const cdXMLFirstName = @"first-name";
+CALDAV_EXPORT NSString * const cdXMLLanguageCode = @"language-code";
+CALDAV_EXPORT NSString * const cdXMLLastName = @"last-name";
+CALDAV_EXPORT NSString * const cdXMLLocationCode = @"location-code";
+CALDAV_EXPORT NSString * const cdXMLRecordType = @"record-type";
+CALDAV_EXPORT NSString * const cdXMLSearchToken = @"search-token";
+CALDAV_EXPORT NSString * const cdXMLSupportedCalendarComponentSets = @"supported-calendar-component-sets";
+CALDAV_EXPORT NSString * const cdXMLTimedEventDefaultAlarm = @"default-alarm-vevent-datetime";
+CALDAV_EXPORT NSString * const kCalDAVDoesNotSupportCalendarCreation = @"kCalDAVDoesNotSupportCalendarCreation";
+CALDAV_EXPORT NSString * const kCalDAVServerTypeKey = @"CalDAVServerType";
+CALDAV_EXPORT NSString * const kCalDAVServerVersionKey = @"CalDAVServerVersion";
+CALDAV_EXPORT NSString * const kCalendarServerType = @"CalendarServer";
+CALDAV_EXPORT NSString * const kGoogleCalDAVServerType = @"Google";
+CALDAV_EXPORT NSString * const kMobileMeCalDAVServerType = @"MobileMe";
+CALDAV_EXPORT NSString * const kOracleBeehiveCalDAVServerType = @"Oracle Beehive";
+CALDAV_EXPORT NSString * const kUnknownCalDAVServerType = @"Unknown";
+CALDAV_EXPORT NSString * const kYahooCalDAVServerType = @"Yahoo";
+CALDAV_EXPORT NSString * const kiCloudCalDAVServerType = @"iCloud";
+
+/* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
+CALDAV_EXPORT const void *kUnknownCalDAVServerVersion = NULL;
 
 static inline void CalDAVForwardInvocation(id receiver, NSInvocation *invocation)
 {
