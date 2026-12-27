@@ -1064,10 +1064,13 @@ static CGFloat _glyphRunWidth(NSFont *font, _UIFKerning kerning, NSDictionary *a
         NSRange through = NSMakeRange(effectiveRange.location, glyphIndex + 1 - effectiveRange.location);
         NSGlyph glyphs[through.length];
         NSUInteger count = [self getGlyphs: glyphs range: through];
-        if (count > 0 && glyphs[count - 1] != NSControlGlyph) {
-            NSFont *font = [self _fontForGlyphRange: through];
-            _UIFKerning kerning = [self _kerningForGlyphRange: through];
-            NSDictionary *sizes = attachmentSizes(self, NO);
+        NSFont *font = [self _fontForGlyphRange: through];
+        _UIFKerning kerning = [self _kerningForGlyphRange: through];
+        NSDictionary *sizes = attachmentSizes(self, NO);
+        if (count > 0 && glyphs[count - 1] == NSControlGlyph) {
+            // A tab or a newline has no advance of its own.
+            location.x += _glyphRunWidth(font, kerning, sizes, through.location, NULL, glyphs, count - 1);
+        } else if (count > 0) {
             CGFloat advance = glyphAdvance(font, kerning, sizes, glyphIndex, glyphs[count - 1], NSNullGlyph);
             // The width through the glyph itself, less the glyph's own advance: what precedes it, kerning included. The spacing
             // of a base comes after its marks.
