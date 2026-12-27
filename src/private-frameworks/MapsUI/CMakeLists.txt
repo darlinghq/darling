@@ -16,6 +16,7 @@ add_framework(MapsUI
 
 	SOURCES
 		src/MapsUIFunctions.m
+		src/MapsUINames.m
 
 	DEPENDENCIES
 		system
@@ -24,6 +25,7 @@ add_framework(MapsUI
 		CoreFoundation
 		CoreGraphics
 		UIKitCore
+		ShareSheet
 		UIFoundation
 		MapKit_iOSSupport
 )
