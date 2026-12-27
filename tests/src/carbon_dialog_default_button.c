@@ -5,6 +5,7 @@
 // dialog that did not call SetDialogDefaultItem(). Read back from the pixels of the window (CGWindowListCreateImage()). Needs a
 // window system (X11 or Wayland).
 #include <Carbon/Carbon.h>
+#include <dlfcn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,7 +18,6 @@ int main(void)
 }
 #else
 extern int64_t _HIWindowGetCGSWindowID(WindowRef window);
-extern void _HIDialogsSetClassicProgram(Boolean classic);
 
 static int g_failures;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL line %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
@@ -134,7 +134,11 @@ int main(void)
 {
 	checkDialog(false, false);
 	checkDialog(false, true);
-	_HIDialogsSetClassicProgram(true);
+	void (*setClassic)(Boolean) = (void (*)(Boolean)) dlsym(RTLD_DEFAULT, "_HIDialogsSetClassicProgram");
+
+	CHECK(setClassic != NULL);
+	if (setClassic)
+		setClassic(true);
 	checkDialog(true, false);
 	checkDialog(true, true);
 	printf(g_failures ? "FAIL carbon_dialog_default_button\n" : "PASS carbon_dialog_default_button\n");
