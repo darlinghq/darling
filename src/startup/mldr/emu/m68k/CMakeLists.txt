@@ -406,6 +406,17 @@ if (TARGET classic_cfm68k_marshal)
 	m68k_add_jit_variants(cfm_m68k_imports test_cfm_m68k_imports)
 endif()
 
+# The same tests with guest memory in a window at another host address, as macOS always runs them (tests/ppc-cfm/cfm_low_probe.h)
+if (NOT APPLE)
+	foreach(check call imports)
+		if (TARGET test_cfm_m68k_${check})
+			add_test(NAME cfm_m68k_${check}_window COMMAND test_cfm_m68k_${check})
+			set_tests_properties(cfm_m68k_${check}_window PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60
+				ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>;CLASSIC_TEST_WINDOW=1")
+		endif()
+	endforeach()
+endif()
+
 # The proof of task C2: PowerPC code (the main of tests/ppc-cfm/call68k_main.s, assembled by the ppc toolchain's as) calls an
 # exported routine of a CFM-68K library through one bridge routine, on the PowerPC interpreter of the harness
 # tests/ppc-cfm/pefrun.c and this engine. It exits 77 without the assembler, so it is registered where the toolchain is

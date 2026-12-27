@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* CFM-68K imports by name (task C4): end-to-end PEF resolution, dual-architecture hosts, bridge dispatch,
    supplemental descriptors, G1b Pascal & C-convention marshalling, fail-loud errors and boundary guards.
-   Exits 77 if no low-4 GiB addresses can be mapped. */
+   The guest's memory is at its own addresses or, where the host has none of them to give (macOS) or with CLASSIC_TEST_WINDOW=1 in the
+   environment, in a window of cfm_host_posix.h. */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
@@ -20,7 +21,6 @@
 #include <unistd.h>
 
 #define STACK_SZ 0x10000u
-#define WIN_SIZE (64ULL * 1024 * 1024)
 #define WIN_HINT 0x00100000u
 
 static const uintptr_t hints[] = { 0x10000000u, 0x30000000u, 0x50000000u, 0x70000000u };
@@ -1154,22 +1154,21 @@ int main(void)
 {
 	struct cfm_m68k_error merr;
 	unsigned h;
-	int opened = 0;
+	int opened = 0, low = 0;
 
-	for (h = 0; h < sizeof hints / sizeof hints[0] && !opened; h++) {
+	for (h = 0; h < sizeof hints / sizeof hints[0] && !opened && !cfm_test_window_asked(); h++) {
 		if (!cfm_test_probe_low_space(hints[h]))
 			continue;
+		low = 1;
 		cfm_posix_init(&posix_state, hints[h], NULL, &host);
 		host.open_library = fake_open_lib;
 		host.lookup = fake_lookup;
 		if (cfm_m68k_open(&eng, &host, M68K_MODEL_68020, STACK_SZ, &merr) == CFM_M68K_OK)
 			opened = 1;
 	}
-	if (!opened) {
-		if (!cfm_posix_init_window(&posix_state, WIN_SIZE, WIN_HINT, NULL, &host)) {
-			printf("SKIP: no low addresses or guest window to map the guest at\n");
-			return 77;
-		}
+	if (!low) {
+		if (!cfm_test_engine_window(&posix_state, WIN_HINT, &host))
+			return cfm_test_window_refused();
 		windowed = 1;
 		host.open_library = fake_open_lib;
 		host.lookup = fake_lookup;
@@ -1178,8 +1177,8 @@ int main(void)
 	}
 	if (!opened) {
 		cfm_posix_destroy_window(&posix_state);
-		printf("SKIP: the engine could not be created at any of the addresses tried\n");
-		return 77;
+		printf("FAIL: the engine could not be created at any of the addresses tried\n");
+		return 1;
 	}
 	cfm_m68k_attach(&eng, &host);
 	cfm_m68k_set_bridge_env(&eng, &br_env);

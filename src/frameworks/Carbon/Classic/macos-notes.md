@@ -35,7 +35,7 @@ All five previously skipped low-4 GiB host tests pass over `cfm_posix_init_windo
 All four remaining `tests/ppc-cfm/` files that used Linux-only `MAP_FIXED_NOREPLACE` now support guest-base window mode while preserving the Linux low-4 GiB path:
 
 1. `tests/ppc-cfm/check_pkg3.c`: uses `cfm_test_probe_low_space` and falls back to `cfm_posix_init_window` (`WIN_SIZE = 16 MiB`, `WIN_HINT = 0x00100000u`) with `cfm_posix_guest_to_host` and macOS `vm_region_64` checks (`test_window_mode`). In windowed mode, `Status` skips explicitly because `src/frameworks/Carbon/LaunchCFMApp/cfm_classic_calls.c:video_driver_pb` still casts `uint32_t pb` directly to `(uint8_t *)(uintptr_t)pb` instead of calling `env->guest`.
-2. `tests/ppc-cfm/check_m68k_call.c`: translates `read32`, `read16`, and `fx68_put32` through `cfm_posix_guest_to_host`, formats the expected fault address dynamically (`0x%08x`), guards `MAP_FIXED_NOREPLACE` in `make_hole()` (using `host.map` + `mprotect(..., PROT_NONE)` in window mode), and falls back to `cfm_posix_init_window` (`64 MiB`, `0x00100000u`).
+2. `tests/ppc-cfm/check_m68k_call.c`: translates `read32`, `read16`, and `fx68_put32` through `cfm_posix_guest_to_host`, formats the expected fault address dynamically (`0x%08x`), guards `MAP_FIXED_NOREPLACE` in `make_hole()` (using `host.map` + `mprotect(..., PROT_NONE)` in window mode), and falls back to a window (4 GiB since "The CFM-68K call in a window", below).
 3. `tests/ppc-cfm/check_m68k_imports.c`: same guest-pointer translation, `br_guest` window bounds checks, `make_hole()` fallback, and `test_dual_arch()` reusing `posix_state`'s window via `dhost = host; dhost.call = dual_ppc_host_call;` so `eng` and `dhost` share one guest address space.
 4. `tests/ppc-cfm/pefrun.c`: reserves a `4 GiB + host_page` `PROT_NONE` window (with `PEFRUN_WINDOW_BYTES > SIZE_MAX - host_page` overflow guard) when `MAP_FIXED_NOREPLACE` or low-4 GiB space is unavailable, calls `darling_ppc_set_guest_base(base, 1)` (validating `darling_ppc_guest_base() == base`), maps `ARENA_BASE = 0x30000000u` inside the window with `MAP_FIXED`, passes host addresses (`arena`, `pefrun_host(...)`) and unstripped POSIX `prot` to `darling_ppc_protect` / `darling_ppc_invalidate` per `GuestRange`, and clears host `PROT_EXEC` only for `mprotect` on Apple Silicon `RWX` requests.
 
@@ -48,7 +48,6 @@ All four remaining `tests/ppc-cfm/` files that used Linux-only `MAP_FIXED_NOREPL
 ### Remaining runtime blockers on macOS arm64
 
 - `check_pkg3` `Status` check: `src/frameworks/Carbon/LaunchCFMApp/cfm_classic_calls.c:video_driver_pb` needs `env->guest` translation instead of raw `(uint8_t *)(uintptr_t)pb`.
-- `check_m68k_call` / `check_m68k_imports`: `src/external/moira` is an empty directory (0 entries) in this worktree, and `emu_m68k.cpp` (`libdarling-m68k`) plus `cfm_m68k.c` still assume `host == guest` below 4 GiB (no `guest_base` hook yet).
 - `pefrun.c`: `darling-dolphin-ppc` (`PEF_RUN_DOLPHIN_DIR`) is not checked out on this machine.
 
 ## `cfm_resfork` and `cfm_memfrag` on macOS
@@ -60,3 +59,32 @@ Both failed on arm64 and on x86_64 (Rosetta 2) and passed on Linux. Both were fa
   and one more check opens an application through a symbolic link, so Linux covers this as well.
 - `cfm_memfrag` did not link (`ld: unknown options: --wrap=pthread_mutex_unlock`). On macOS the test now defines `pthread_mutex_unlock`
   itself and passes the call on to the system's. ELF builds keep `--wrap`.
+
+## The CFM-68K call in a window
+
+`cfm_m68k_call` and `cfm_m68k_imports` run on macOS (arm64, and x86_64 under Rosetta 2). What stopped them:
+
+- `src/external/moira` and `src/external/multiversal` were not checked out, so the engine and the imports test were not built.
+- `cfm_m68k.c` made its engine with `m68k_create`, which takes a guest address for a host address: both tests crashed (SIGSEGV) in the
+  engine's constructor. It used guest addresses as host pointers in three more places: a caller's stub page with no host address, the probe
+  of a page outside the engine's region, and the pointer that `cfm_m68k_read_guest` and `cfm_m68k_write_guest` copy through.
+- The tests' windows had 64 MiB. The engine needs 4 GiB and a page, all reserved, as a guest address can be any 32-bit number.
+- A test whose engine could not be created exited 77, so a refused window would have shown as a skip. It is a failure now, and so is a
+  window that cannot be opened, on macOS and where one is asked for. The tests use a window on their own only if no low address is free.
+
+`cfm_host.guest_base` and `cfm_host.guest_reserved` say where guest memory is and how much is reserved from there up.
+`cfm_posix_init_window` sets them, and they are 0 without a window. With a base, `cfm_m68k.c` makes its engine with `m68k_create_window`. That
+call is not compiled into the 32-bit PowerPC LaunchCFMApp, where a guest address is a host address and `cfm_m68k_dyn.c` has no such function.
+A window that does not hold all 32-bit addresses, or a stub page that ends above 4 GiB, is refused before anything is written.
+
+`cfm_test_engine_window` (`tests/ppc-cfm/cfm_low_probe.h`) opens the tests' window at a host address that is no multiple of 4 GiB. On Linux
+`cfm_m68k_call_window` and `cfm_m68k_imports_window` run the same two programs in a window (`CLASSIC_TEST_WINDOW=1`).
+
+Not done:
+
+- `cfm_mm68k.c` (Mixed Mode between PowerPC and 68K code) takes the low memory of `config.tb` only when its host address is below 4 GiB. In a
+  window, with no `config.lowmem`, it has none: every access of its own below `LOWMEM_END` is refused, and the write of `CurrentA5` when the
+  engine is made fails without a word.
+- `tests/ppc-cfm/pefrun.c` can put its arena in a window of its own, but its `cfm_host` leaves `guest_base` at 0. `run_m68k_call.c`
+  (`cfm_ppc_to_m68k`) and `run_mm68k.c` (`cfm_mixedmode68k_*`) make their 68k engine over that host, so in such a window they would call
+  `m68k_create` with base 0. Both need the PowerPC backend, which is not built on macOS yet.

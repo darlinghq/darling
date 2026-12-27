@@ -5,9 +5,12 @@
 
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <sys/mman.h>
+#include <unistd.h>
 
-#include "cfm_host.h"
+#include "cfm_host_posix.h"
 
 #ifdef __APPLE__
 #include <mach/mach.h>
@@ -29,6 +32,51 @@ static inline int cfm_test_has_low_space(uintptr_t hint)
 
 	if (!ok)
 		printf("SKIP: no low addresses to map the guest at\n");
+	return ok;
+}
+
+/* Whether a test that can have its guest at host addresses is asked to use a window where that is possible too */
+static inline int cfm_test_window_asked(void)
+{
+	const char *w = getenv("CLASSIC_TEST_WINDOW");
+
+	return w != NULL && strcmp(w, "1") == 0;
+}
+
+/* The exit status of a test that gets no window: a failure where the test has no other way to run, else a skip */
+static inline int cfm_test_window_refused(void)
+{
+#ifdef __APPLE__
+	const int must = 1;
+#else
+	const int must = cfm_test_window_asked();
+#endif
+
+	printf("%s: no guest window to map the guest in\n", must ? "FAIL" : "SKIP");
+	return must ? 1 : 77;
+}
+
+/* cfm_posix_init_window with the 4 GiB that the 68k engine needs, at a host address that is no multiple of 4 GiB: at a multiple, a host
+   address cut to 32 bits is the guest address, and code that converts it so by mistake would pass. macOS likes to give one: another
+   window then holds it while p's is opened again. p's is the last one opened, as the termination routines go to that one. */
+static inline int cfm_test_engine_window(struct cfm_posix *p, uint32_t hint, struct cfm_host *out)
+{
+	const uint64_t size = (uint64_t)1 << 32;
+	struct cfm_posix held;
+	struct cfm_host unused;
+	int ok = cfm_posix_init_window(p, size, hint, NULL, out);
+
+	if (ok && (uint32_t)p->guest_base == 0) {
+		cfm_posix_destroy_window(p);
+		if (!cfm_posix_init_window(&held, size, hint, NULL, &unused))
+			return 0;
+		ok = cfm_posix_init_window(p, size, hint, NULL, out);
+		cfm_posix_destroy_window(&held);
+	}
+	if (ok && (uint32_t)p->guest_base == 0) {
+		cfm_posix_destroy_window(p);
+		ok = 0;
+	}
 	return ok;
 }
 

@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* LaunchCFMApp's CFM-68K call (cfm_m68k.c): a byte-built CFM-68K fragment (fixture_m68k.h, routines of our own) is prepared
    through cfm_prepare on the posix host and run on the 68k engine (libdarling-m68k.so) through cfm_host.call, cfm_run,
-   cfm_find_export and cfm_m68k_call. Pins GUESS X1 to X3 and X5. Exits 77 if no low addresses are free. */
+   cfm_find_export and cfm_m68k_call. Pins GUESS X1 to X3 and X5. The guest's memory is at its own addresses or, where the host has none
+   of them to give (macOS) or with CLASSIC_TEST_WINDOW=1 in the environment, in a window of cfm_host_posix.h. */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
@@ -21,7 +22,6 @@
 
 #define STACK_SIZE 0x10000u
 #define PIECE 0x10000u  /* the guard and the stub page of cfm_m68k.c */
-#define WIN_SIZE (64ULL * 1024 * 1024)
 #define WIN_HINT 0x00100000u
 static const uintptr_t hints[] = { 0x10000000u, 0x30000000u, 0x50000000u, 0x70000000u };
 
@@ -426,8 +426,8 @@ static void test_term(struct cfm_m68k *m)
 
 /* A routine that halts the CPU (a double bus fault with the MMU of a 68030 on) ends the call with a message, and the engine does not run it again:
    a run has no budget here, so a halted CPU that gave no event would never return (the alarm ends the test then). The MMU stays on in the engine
-   after that, so this is the last case of a model. Only a 68030 is set up here: a 68020 has no PMOVE and a 68040 another MMU. The test runs at base 0,
-   on Linux, as the others of this file do (the guest addresses are host addresses). */
+   after that, so this is the last case of a model. Only a 68030 is set up here: a 68020 has no PMOVE and a 68040 another MMU. The test runs like the others of this file:
+   at base 0 on Linux, and in the 4 GiB window on macOS and in cfm_m68k_call_window. */
 static void test_halt(struct cfm_m68k *m)
 {
 	uint8_t file[FX68_MAX];
@@ -456,6 +456,37 @@ static void test_halt(struct cfm_m68k *m)
 	cfm_fragment_free(&frag);
 }
 
+/* A stub page of the caller's with no host address is where the host's guest memory has it, and nothing is written outside that */
+static void test_window_stub_page(void)
+{
+	struct cfm_m68k_config c = { .model = M68K_MODEL_68020, .stack_size = STACK_SIZE, .nstubs = CFM_M68K_FIRST_NATIVE + 1 };
+	struct cfm_m68k m;
+	struct cfm_m68k_error e;
+	struct wrap w;
+	struct cfm_host h;
+	uint8_t *page;
+
+	CHECK("a stub page of the caller's", host.map(host.ctx, CFM_PAGE_SIZE, &page, &c.stubs));
+	CHECK("an engine over it opens", cfm_m68k_open_config(&m, &host, &c, &e) == CFM_M68K_OK && m.stubs == c.stubs);
+	CHECK("and it is filled with ILLEGAL", read16(c.stubs) == 0x4AFCu && read16(c.stubs + 2 * CFM_M68K_FIRST_NATIVE) == 0x4AFCu);
+	cfm_m68k_close(&m);
+
+	h = wrapped(&w, 0);
+	c.stubs = 0xFFFFFFF0u;
+	CHECK("a stub page that ends above 4 GiB is refused before anything is mapped or written",
+		cfm_m68k_open_config(&m, &h, &c, &e) == CFM_M68K_ERR_CREATE && w.maps == 0 && m.ctx == NULL);
+
+	cfm_posix_destroy_window(&posix_state);
+	if (!cfm_posix_init_window(&posix_state, 64u << 20, WIN_HINT, NULL, &host)) {
+		CHECK("a window of 64 MiB", 0);
+		return;
+	}
+	h = wrapped(&w, 0);
+	c.stubs = 0x10000000u;
+	CHECK("and so is one outside a window that is too small for the engine",
+		cfm_m68k_open_config(&m, &h, &c, &e) == CFM_M68K_ERR_CREATE && w.maps == 0 && m.ctx == NULL);
+}
+
 static int run_model(uint32_t model, uint32_t hole)
 {
 	struct cfm_m68k m;
@@ -476,43 +507,39 @@ static int run_model(uint32_t model, uint32_t hole)
 int main(void)
 {
 	static const uint32_t models[] = { M68K_MODEL_68020, M68K_MODEL_68030, M68K_MODEL_68LC040, M68K_MODEL_68040 };
+	const unsigned nmodels = sizeof models / sizeof models[0];
 	uint32_t hole = 0;
 	unsigned i, h, ran = 0;
+	int low = 0;
 
-	for (h = 0; h < sizeof hints / sizeof hints[0] && !ran; h++) {
+	for (h = 0; h < sizeof hints / sizeof hints[0] && !ran && !cfm_test_window_asked(); h++) {
 		if (!cfm_test_probe_low_space(hints[h]))
 			continue;
+		low = 1;
 		if (hole == 0)
 			hole = make_hole();
 		/* the maps of one host go one after the other from the hint, so every model gets its own */
 		cfm_posix_init(&posix_state, hints[h], NULL, &host);
 		test_open_refusals();
 		test_open_cleanup();
-		for (i = 0; i < sizeof models / sizeof models[0]; i++)
+		for (i = 0; i < nmodels; i++)
 			ran += (unsigned)run_model(models[i], hole);
 	}
-	if (!ran) {
-		if (hole != 0) {
-			size_t pg = (size_t)sysconf(_SC_PAGESIZE);
-
-			munmap((void *)(uintptr_t)(hole - pg), 2 * pg);
-			hole = 0;
-		}
-		if (!cfm_posix_init_window(&posix_state, WIN_SIZE, WIN_HINT, NULL, &host)) {
-			printf("SKIP: no low addresses or guest window to map the guest at\n");
-			return 77;
-		}
+	if (!low) {
+		if (!cfm_test_engine_window(&posix_state, WIN_HINT, &host))
+			return cfm_test_window_refused();
 		windowed = 1;
 		hole = make_hole();
 		test_open_refusals();
 		test_open_cleanup();
-		for (i = 0; i < sizeof models / sizeof models[0]; i++)
+		for (i = 0; i < nmodels; i++)
 			ran += (unsigned)run_model(models[i], hole);
+		test_window_stub_page();
 	}
 	cfm_posix_destroy_window(&posix_state);
-	if (!ran) {
-		printf("SKIP: the engine could not be created at any of the addresses tried\n");
-		return 77;
+	if (ran != nmodels) {
+		printf("FAIL: an engine was created for %u of %u models\n", ran, nmodels);
+		failures++;
 	}
 	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures != 0;
