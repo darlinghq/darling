@@ -2212,8 +2212,19 @@ static OSStatus setWindowButton(WindowRef window, ControlRef control, bool cance
 		return paramErr;
 	if (cancel)
 		root->cancelButton = control;
-	else
+	else if (root->defaultButton != control)
+	{
+		ControlRef old = root->defaultButton;
+
 		root->defaultButton = control;
+		if (IsWindowVisible(window))
+		{
+			if (isControl(old))
+				Draw1Control(old);
+			if (control)
+				Draw1Control(control);
+		}
+	}
 	return noErr;
 }
 
@@ -2801,8 +2812,17 @@ static void drawButtonLike(ControlRef c, CGContextRef ctx)
 	switch (c->cls)
 	{
 		case kClassPushButton:
+		{
+			ControlRef root = c->window ? _HIWindowGetRootControl(c->window) : NULL;
+
 			info.kind = c->size == kControlSizeSmall ? kThemePushButtonSmall : kThemePushButton;
+#ifndef __LP64__
+			// The window's default button has the default look in a program that is not a classic one (which outlines it)
+			if (root && root->defaultButton == c && !_HIDialogsClassicProgram())
+				info.adornment = kThemeAdornmentDefault;
+#endif
 			break;
+		}
 		case kClassCheckBox:
 			info.kind = kThemeCheckBox;
 			break;
