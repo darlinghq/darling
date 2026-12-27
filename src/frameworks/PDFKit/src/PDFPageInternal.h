@@ -41,4 +41,9 @@
 - (NSUInteger)_pageIndex;
 - (void)_setPageIndex:(NSUInteger)index;
 - (nullable PDFPageText *)_pageText;
+// Of the characters fully inside the rectangle, the one closest to its upper left corner, or with
+// atEnd to its lower right corner; lines come first. NSNotFound when there is none.
+- (NSUInteger)_characterIndexInRect:(CGRect)rect atEnd:(BOOL)atEnd;
+// The first character from the point on, or with atEnd the last one up to it, in the order of the text.
+- (NSUInteger)_characterIndexFromPoint:(CGPoint)point atEnd:(BOOL)atEnd;
 @end
