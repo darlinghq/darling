@@ -34,6 +34,44 @@ static const char *const kTail = "/MediaPlaybackCore.framework/Versions/A/MediaP
 static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 / 1.0.0 */
 
 static const char *const kExpectedSyms[] = {
+	"_MPCAssistantErrorDomain", "_MPCAssistantMediaRemoteSendCommandErrorCodeUserInfoKey", "_MPCAssistantMediaRemoteSendCommandErrorDomain",
+	"_MPCAssistantXSchemeURLErrorDomain", "_MPCEnginePlayerErrorDomain", "_MPCErrorDomain", "_MPCErrorUserInfoKeyLeaseStatus",
+	"_MPCErrorUserInfoKeyMetricsDictionary", "_MPCErrorUserInfoKeyStoreDialogDictionary", "_MPCExternalContentErrorDomain",
+	"_MPCJinglePlayActivityReportingControllerDidFlushEventsNotification",
+	"_MPCJinglePlayActivityReportingControllerUserInfoDidIncludeRadioStationStartEvent",
+	"_MPCJinglePlayActivityReportingControllerUserInfoKeyDidIncludeContainerChangeEvent", "_MPCModelRadioQueueFeederErrorDomain",
+	"_MPCModelStorePlaybackItemsRequestClientIdentifierMusic", "_MPCMusicBehaviorErrorDomain", "_MPCMusicPlaybackContextSharePlayErrorDomain",
+	"_MPCMusicSharePlayBehaviorErrorDomain", "_MPCNowPlayingContentItemUserInfoKeyIsPreview",
+	"_MPCPlayActivityReportingControllerDidFlushEventsNotification", "_MPCPlayActivityReportingControllerUserInfoDidIncludeRadioStationStartEvent",
+	"_MPCPlayActivityReportingControllerUserInfoKeyDidIncludeContainerChangeEvent", "_MPCPlayActivityUtilitiesPlayEndEventEndTimeKey",
+	"_MPCPlayActivityUtilitiesPlayEndEventIsNaturalTransitionKey", "_MPCPlayActivityUtilitiesPlayEndEventSharedSessionIdKey",
+	"_MPCPlayActivityUtilitiesPlayEndEventSharedSessionParticipantCountKey", "_MPCPlayActivityUtilitiesPlayEndEventStartTimeKey",
+	"_MPCPlayActivityUtilitiesPlayEndNotification", "_MPCPlayActivityUtilitiesPlayStartNotification", "_MPCPlaybackEngineEventAccountMetadataKeyActive",
+	"_MPCPlaybackEngineEventAccountMetadataKeyDelegated", "_MPCPlaybackEngineEventAccountMetadataKeyDeviceHouseholdIdentifier",
+	"_MPCPlaybackEngineEventAccountMetadataKeyExplicitContentAllowed", "_MPCPlaybackEngineEventAccountMetadataKeyMusicSubscriptionStatus",
+	"_MPCPlaybackEngineEventAccountMetadataKeyPrivateListeningEnabled", "_MPCPlaybackEngineEventAccountMetadataKeyStoreAccountIdentifier",
+	"_MPCPlaybackEngineEventAccountMetadataKeyStoreFrontIdentifier", "_MPCPlaybackEngineEventAudioRouteMetadataKeyDescription",
+	"_MPCPlaybackEngineEventAudioRouteMetadataKeyIsAirPlay", "_MPCPlaybackEngineEventContainerMetadataKeyIsCollaborativePlaylist",
+	"_MPCPlaybackEngineEventContainerMetadataKeyIsPlaylistFolder", "_MPCPlaybackEngineEventContainerMetadataKeyPlaylistVersionHash",
+	"_MPCPlaybackEngineEventContainerMetadataKeyRadioStationSubtype", "_MPCPlaybackEngineEventContainerMetadataKeyRadioStationType",
+	"_MPCPlaybackEngineEventContainerMetadataKeyTitle", "_MPCPlaybackEngineEventDeviceMetadataKeyApplicationBundleIdentifier",
+	"_MPCPlaybackEngineEventDeviceMetadataKeyApplicationName", "_MPCPlaybackEngineEventDeviceMetadataKeyApplicationVersion",
+	"_MPCPlaybackEngineEventDeviceMetadataKeyDeviceModel", "_MPCPlaybackEngineEventDeviceMetadataKeyDeviceName",
+	"_MPCPlaybackEngineEventDeviceMetadataKeyDeviceSoftwareVariant", "_MPCPlaybackEngineEventDeviceMetadataKeyFocusModePrivateListeningEnabled",
+	"_MPCPlaybackEngineEventDeviceMetadataKeyOperatingSystemBuild", "_MPCPlaybackEngineEventDeviceMetadataKeyOperatingSystemName",
+	"_MPCPlaybackEngineEventDeviceMetadataKeyOperatingSystemVersion", "_MPCPlaybackEngineEventDeviceMetadataKeyPrivateListeningEnabled",
+	"_MPCPlaybackEngineEventItemAssetLoadInfoKeyAssetCacheAge", "_MPCPlaybackEngineEventItemAssetLoadInfoKeyAssetEndpointType",
+	"_MPCPlaybackEngineEventItemAssetLoadInfoKeyAssetLocation", "_MPCPlaybackEngineEventItemAssetLoadInfoKeyAssetProtectionType",
+	"_MPCPlaybackEngineEventItemAssetLoadInfoKeyAssetSource", "_MPCPlaybackEngineEventItemAssetLoadInfoKeyAssetType",
+	"_MPCPlaybackEngineEventItemAssetLoadInfoKeyAssetURL", "_MPCPlaybackEngineEventItemAssetLoadInfoKeyExperimentDeploymentID",
+	"_MPCPlaybackEngineEventItemAssetLoadInfoKeyExperimentID", "_MPCPlaybackEngineEventItemAssetLoadInfoKeyExperimentTreatmentID",
+	"_MPCPlaybackEngineEventItemAssetLoadInfoKeyHasOfflinePlaybackKeys", "_MPCPlaybackEngineEventItemAssetLoadInfoKeyHasOnlinePlaybackKeys",
+	"_MPCPlaybackEngineEventItemAssetLoadInfoKeyIsDelegatedPlayback", "_MPCPlaybackEngineEventItemAssetLoadInfoKeyIsSubscriptionContent",
+	"_MPCPlaybackEngineEventItemAssetLoadInfoKeyPlayerItemIdentifier", "_MPCPlaybackEngineEventItemAssetTypeSelectionMetadataKeyExplanation",
+	"_MPCPlaybackEngineEventItemAssetTypeSelectionMetadataKeyJustification", "_MPCPlaybackEngineEventItemAudioFormatMetadataKeyActiveFormat",
+	"_MPCPlaybackEngineEventItemAudioFormatMetadataKeyActiveFormatJustification", "_MPCPlaybackEngineEventItemAudioFormatMetadataKeyAlternateFormats",
+	"_MPCPlaybackEngineEventItemAudioFormatMetadataKeyPreferredTiers", "_MPCPlaybackEngineEventItemAudioFormatMetadataKeyRoute",
+	"_MPCPlaybackEngineEventItemAudioFormatMetadataKeyTargetFormat", "_MPCPlaybackEngineEventItemAudioFormatSelectionMetadataKeyExplanation",
 	"_OBJC_CLASS_$_AudioQualityPreferenceConfigurationObserver", "_OBJC_CLASS_$_MFAudioSessionConfiguration", "_OBJC_CLASS_$_MFDescription",
 	"_OBJC_CLASS_$_MFPlaybackStackControllerImplementation", "_OBJC_CLASS_$_MFPodcastsPlaybackDefaults", "_OBJC_CLASS_$_MPCAssistantAvailability",
 	"_OBJC_CLASS_$_MPCAssistantCommand", "_OBJC_CLASS_$_MPCAssistantConnection", "_OBJC_CLASS_$_MPCAssistantContext",
@@ -116,7 +154,76 @@ static const char *const kExpectedSyms[] = {
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
-	
+	{"MPCAssistantErrorDomain", "MPAssistantErrorDomain"}, {"MPCAssistantMediaRemoteSendCommandErrorCodeUserInfoKey", "MediaRemoteSendCommandErrorCode"},
+	{"MPCAssistantMediaRemoteSendCommandErrorDomain", "MPCAssistantMediaRemoteSendCommandErrorDomain"},
+	{"MPCAssistantXSchemeURLErrorDomain", "MPCAssistantXSchemeURLError"}, {"MPCEnginePlayerErrorDomain", "MPCEnginePlayerError"},
+	{"MPCErrorDomain", "MPCError"}, {"MPCErrorUserInfoKeyLeaseStatus", "MPCErrorUserInfoKeyLeaseStatus"},
+	{"MPCErrorUserInfoKeyMetricsDictionary", "MPCErrorUserInfoKeyMetricsDictionary"},
+	{"MPCErrorUserInfoKeyStoreDialogDictionary", "MPCErrorUserInfoKeyStoreDialogDictionary"}, {"MPCExternalContentErrorDomain", "MPCExternalContentError"},
+	{"MPCJinglePlayActivityReportingControllerDidFlushEventsNotification", "MPCJinglePlayActivityReportingControllerDidFlushEventsNotification"},
+	{"MPCJinglePlayActivityReportingControllerUserInfoDidIncludeRadioStationStartEvent", "MPCJinglePlayActivityReportingControllerUserInfoDidIncludeRadioStationStartEvent"},
+	{"MPCJinglePlayActivityReportingControllerUserInfoKeyDidIncludeContainerChangeEvent", "MPCJinglePlayActivityReportingControllerUserInfoKeyDidIncludeContainerChangeEvent"},
+	{"MPCModelRadioQueueFeederErrorDomain", "MPCModelRadioQueueFeederError"},
+	{"MPCModelStorePlaybackItemsRequestClientIdentifierMusic", "com.apple.Music"}, {"MPCMusicBehaviorErrorDomain", "MPCMusicBehaviorError"},
+	{"MPCMusicPlaybackContextSharePlayErrorDomain", "MPCMusicPlaybackContextSharePlayError"},
+	{"MPCMusicSharePlayBehaviorErrorDomain", "MPCMusicSharePlayBehaviorError"}, {"MPCNowPlayingContentItemUserInfoKeyIsPreview", "preview"},
+	{"MPCPlayActivityReportingControllerDidFlushEventsNotification", "MPCJinglePlayActivityReportingControllerDidFlushEventsNotification"},
+	{"MPCPlayActivityReportingControllerUserInfoDidIncludeRadioStationStartEvent", "MPCJinglePlayActivityReportingControllerUserInfoDidIncludeRadioStationStartEvent"},
+	{"MPCPlayActivityReportingControllerUserInfoKeyDidIncludeContainerChangeEvent", "MPCJinglePlayActivityReportingControllerUserInfoKeyDidIncludeContainerChangeEvent"},
+	{"MPCPlayActivityUtilitiesPlayEndEventEndTimeKey", "MPCPlayActivityUtilitiesPlayEndEventEndTimeKey"},
+	{"MPCPlayActivityUtilitiesPlayEndEventIsNaturalTransitionKey", "MPCPlayActivityUtilitiesPlayEndEventIsNaturalTransitionKey"},
+	{"MPCPlayActivityUtilitiesPlayEndEventSharedSessionIdKey", "MPCPlayActivityUtilitiesPlayEndEventSharedSessionIdKey"},
+	{"MPCPlayActivityUtilitiesPlayEndEventSharedSessionParticipantCountKey", "MPCPlayActivityUtilitiesPlayEndEventSharedSessionParticipantCountKey"},
+	{"MPCPlayActivityUtilitiesPlayEndEventStartTimeKey", "MPCPlayActivityUtilitiesPlayEndEventStartTimeKey"},
+	{"MPCPlayActivityUtilitiesPlayEndNotification", "MPCPlayActivityUtilitiesPlayEndNotification"},
+	{"MPCPlayActivityUtilitiesPlayStartNotification", "MPCPlayActivityUtilitiesPlayStartNotification"},
+	{"MPCPlaybackEngineEventAccountMetadataKeyActive", "active"}, {"MPCPlaybackEngineEventAccountMetadataKeyDelegated", "delegated"},
+	{"MPCPlaybackEngineEventAccountMetadataKeyDeviceHouseholdIdentifier", "household-id"},
+	{"MPCPlaybackEngineEventAccountMetadataKeyExplicitContentAllowed", "explicit-allowed"},
+	{"MPCPlaybackEngineEventAccountMetadataKeyMusicSubscriptionStatus", "subscription-status"},
+	{"MPCPlaybackEngineEventAccountMetadataKeyPrivateListeningEnabled", "private-listening-enabled"},
+	{"MPCPlaybackEngineEventAccountMetadataKeyStoreAccountIdentifier", "store-account-id"},
+	{"MPCPlaybackEngineEventAccountMetadataKeyStoreFrontIdentifier", "store-front-id"},
+	{"MPCPlaybackEngineEventAudioRouteMetadataKeyDescription", "route-description"},
+	{"MPCPlaybackEngineEventAudioRouteMetadataKeyIsAirPlay", "route-is-airplay"},
+	{"MPCPlaybackEngineEventContainerMetadataKeyIsCollaborativePlaylist", "container-is-collaborative-playlist"},
+	{"MPCPlaybackEngineEventContainerMetadataKeyIsPlaylistFolder", "container-is-playlist-folder"},
+	{"MPCPlaybackEngineEventContainerMetadataKeyPlaylistVersionHash", "container-playlist-version-hash"},
+	{"MPCPlaybackEngineEventContainerMetadataKeyRadioStationSubtype", "container-radio-subtype"},
+	{"MPCPlaybackEngineEventContainerMetadataKeyRadioStationType", "container-radio-type"},
+	{"MPCPlaybackEngineEventContainerMetadataKeyTitle", "container-title"},
+	{"MPCPlaybackEngineEventDeviceMetadataKeyApplicationBundleIdentifier", "application-bundle-id"},
+	{"MPCPlaybackEngineEventDeviceMetadataKeyApplicationName", "application-name"},
+	{"MPCPlaybackEngineEventDeviceMetadataKeyApplicationVersion", "application-version"},
+	{"MPCPlaybackEngineEventDeviceMetadataKeyDeviceModel", "device-model"}, {"MPCPlaybackEngineEventDeviceMetadataKeyDeviceName", "device-name"},
+	{"MPCPlaybackEngineEventDeviceMetadataKeyDeviceSoftwareVariant", "device-software-variant"},
+	{"MPCPlaybackEngineEventDeviceMetadataKeyFocusModePrivateListeningEnabled", "focus-mode-private-listening-enabled"},
+	{"MPCPlaybackEngineEventDeviceMetadataKeyOperatingSystemBuild", "system-build"},
+	{"MPCPlaybackEngineEventDeviceMetadataKeyOperatingSystemName", "system-name"},
+	{"MPCPlaybackEngineEventDeviceMetadataKeyOperatingSystemVersion", "system-version"},
+	{"MPCPlaybackEngineEventDeviceMetadataKeyPrivateListeningEnabled", "private-listening-enabled"},
+	{"MPCPlaybackEngineEventItemAssetLoadInfoKeyAssetCacheAge", "item-asset-cache-age"},
+	{"MPCPlaybackEngineEventItemAssetLoadInfoKeyAssetEndpointType", "item-asset-endpoint-type"},
+	{"MPCPlaybackEngineEventItemAssetLoadInfoKeyAssetLocation", "item-asset-location"},
+	{"MPCPlaybackEngineEventItemAssetLoadInfoKeyAssetProtectionType", "item-asset-protection-type"},
+	{"MPCPlaybackEngineEventItemAssetLoadInfoKeyAssetSource", "item-asset-source"},
+	{"MPCPlaybackEngineEventItemAssetLoadInfoKeyAssetType", "item-asset-type"}, {"MPCPlaybackEngineEventItemAssetLoadInfoKeyAssetURL", "item-asset-url"},
+	{"MPCPlaybackEngineEventItemAssetLoadInfoKeyExperimentDeploymentID", "experiment-deployment-id"},
+	{"MPCPlaybackEngineEventItemAssetLoadInfoKeyExperimentID", "experiment-id"},
+	{"MPCPlaybackEngineEventItemAssetLoadInfoKeyExperimentTreatmentID", "experiment-treatment-id"},
+	{"MPCPlaybackEngineEventItemAssetLoadInfoKeyHasOfflinePlaybackKeys", "item-asset-has-offline-keys"},
+	{"MPCPlaybackEngineEventItemAssetLoadInfoKeyHasOnlinePlaybackKeys", "item-asset-has-online-keys"},
+	{"MPCPlaybackEngineEventItemAssetLoadInfoKeyIsDelegatedPlayback", "item-asset-is-delegated-playback"},
+	{"MPCPlaybackEngineEventItemAssetLoadInfoKeyIsSubscriptionContent", "item-asset-is-subscription-content"},
+	{"MPCPlaybackEngineEventItemAssetLoadInfoKeyPlayerItemIdentifier", "player-item-identifier"},
+	{"MPCPlaybackEngineEventItemAssetTypeSelectionMetadataKeyExplanation", "audio-asset-type-selection-explanation"},
+	{"MPCPlaybackEngineEventItemAssetTypeSelectionMetadataKeyJustification", "audio-asset-type-selection-justification"},
+	{"MPCPlaybackEngineEventItemAudioFormatMetadataKeyActiveFormat", "active-format"},
+	{"MPCPlaybackEngineEventItemAudioFormatMetadataKeyActiveFormatJustification", "active-format-justification"},
+	{"MPCPlaybackEngineEventItemAudioFormatMetadataKeyAlternateFormats", "alternate-formats"},
+	{"MPCPlaybackEngineEventItemAudioFormatMetadataKeyPreferredTiers", "preferred-tiers"},
+	{"MPCPlaybackEngineEventItemAudioFormatMetadataKeyRoute", "route"}, {"MPCPlaybackEngineEventItemAudioFormatMetadataKeyTargetFormat", "target-format"},
+	{"MPCPlaybackEngineEventItemAudioFormatSelectionMetadataKeyExplanation", "audio-format-selection-explanation"},
 };
 
 enum {
@@ -419,10 +526,12 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
-		for (int i = 0; i < kClassCount; ++i) {
-			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) { fprintf(stderr, "FAIL class table\n"); ++f; continue; }
-			f += check_class(h, hdr, kExpectedSyms[i] + 14);
+		int classes = 0;
+		for (int i = 0; i < kExpectedCount; ++i) {
+			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;
+			f += check_class(h, hdr, kExpectedSyms[i] + 14); ++classes;
 		}
+		if (classes != kClassCount) { fprintf(stderr, "FAIL class table\n"); ++f; }
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL mediaplaybackcore_test: %d\n", f); return 1; }
 		printf("PASS: mediaplaybackcore_test\n");
