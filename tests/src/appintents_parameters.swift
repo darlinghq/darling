@@ -21,6 +21,9 @@ struct Page: AppEntity {
 	@Property(title: "Name") var name: String
 	@Property(title: "Rotation") var rotation: Rotation?
 	@Property() var number: Int
+	@Property(title: "Made") var made: Date
+	@Property(title: "Text") var text: AttributedString
+	@Property(title: "Scan") var scan: IntentFile?
 	var displayRepresentation: DisplayRepresentation { "A page" }
 	init(id: Int, name: String) {
 		self.id = id
@@ -85,6 +88,44 @@ struct Tag: AppIntent {
 	func perform() async throws -> some IntentResult { .result() }
 }
 
+struct Open: AppIntent {
+	static var title: LocalizedStringResource = "Open"
+	@Parameter(title: "Link", default: URL(string: "https://example.com/")) var link: URL?
+	@Parameter(title: "Text", description: "With its style.") var text: AttributedString?
+	@Parameter(title: "Page", query: PageQuery()) var page: Page?
+
+	func perform() async throws -> some IntentResult { .result() }
+}
+
+struct Turn: AppIntent {
+	static var title: LocalizedStringResource = "Turn"
+	@Parameter(title: "Rotation", default: .left) var rotation: Rotation
+
+	static var parameterSummary: some ParameterSummary {
+		Switch(\.$rotation) {
+			Case(Rotation.left) { Summary("Turn left, to \(\.$rotation)") }
+			Case([Rotation.right]) { Summary("Turn right, to \(\.$rotation)") }
+			DefaultCase { Summary("Turn") }
+		}
+	}
+
+	func perform() async throws -> some IntentResult { .result() }
+}
+
+struct Flip: AppIntent {
+	static var title: LocalizedStringResource = "Flip"
+	@Parameter(title: "Flips", default: 1) var flips: Int
+
+	static var parameterSummary: some ParameterSummary {
+		Switch(\.$flips) {
+			Case(1) { Summary("Flip once") }
+			DefaultCase { Summary("Flip \(\.$flips) times") }
+		}
+	}
+
+	func perform() async throws -> some IntentResult { .result() }
+}
+
 // Runs a closure when it goes away.
 final class Watcher: @unchecked Sendable {
 	let whenGone: () -> Void
@@ -103,6 +144,9 @@ struct Tagged: AppEntity {
 struct TaggedQuery: EntityQuery {
 	func entities(for identifiers: [Int]) async throws -> [Tagged] { identifiers.map { Tagged(id: $0) } }
 }
+
+// For the checks of what only Darling does: it has the host's files under this path.
+let darling = FileManager.default.fileExists(atPath: "/Volumes/SystemRoot")
 
 var failures = 0
 func check(_ ok: Bool, _ what: String) { if !ok { print("FAIL: \(what)"); failures += 1 } }
@@ -137,32 +181,62 @@ check(title(page.$name) == "Name", "title of a property")
 page.rotation = .left
 check(page.rotation == .left, "an optional property")
 
+page.made = Date(timeIntervalSince1970: 60)
+page.text = AttributedString("styled")
+check(page.made.timeIntervalSince1970 == 60 && String(page.text.characters) == "styled" && page.scan == nil,
+      "dates, attributed text and files as properties")
+check(title(page.$made) == "Made" && title(page.$text) == "Text" && title(page.$scan) == "Scan", "their titles")
+
+let open = Open()
+check(open.link?.absoluteString == "https://example.com/" && open.$link.defaultValue == open.link, "a URL by default")
+check(open.text == nil && open.page == nil, "no attributed text and no entity yet")
+open.text = AttributedString("a")
+open.page = Page(id: 4, name: "Four")
+check(open.text.map { String($0.characters) } == "a" && open.page?.name == "Four", "values that were set")
+check(title(open.$text) == "Text" && title(open.$page) == "Page", "their titles as parameters")
+
 let tag = Tag()
 check(tag.count == 2 && tag.$count.controlStyle == .field && tag.times == nil, "whole numbers")
 tag.times = 5
 check(tag.times == 5, "an optional whole number")
 
 // The content of a summary cannot be read back: this only checks that the summaries can be built.
+_ = summary(Turn.self)
+_ = summary(Flip.self)
 _ = summary(Rotate.self)
 _ = summary(Annotate.self)
 _ = summary(Tag.self)
-check(AppIntentError.restartPerform == intent.$note.needsValueError(), "the error that asks for a value (not documented)")
+// Measured on macOS 26.7.3: https://github.com/cristim/darling/actions/runs/52049124150
+check(AppIntentError.restartPerform != intent.$note.needsValueError(), "asking for a value is not restartPerform")
 check(AppIntentError.Unrecoverable.notAllowed != AppIntentError.Unrecoverable.unknown, "errors that differ")
 
 let sem = DispatchSemaphore(value: 0)
 Task {
 	do {
+		var released = false
 		var seen: Int?
-		tag.tag = Tagged(id: 1, watcher: Watcher { seen = tag.tag?.id })
+		// Reading the parameter here is Darling's own choice: on macOS it aborts.
+		tag.tag = Tagged(id: 1, watcher: Watcher {
+			released = true
+			if darling { seen = tag.tag?.id }
+		})
 		tag.tag = Tagged(id: 2)
-		check(seen == 2, "the old value goes away when the new one can be read (not documented)")
+		check(released, "the old value goes away")
+		if darling { check(seen == 2, "Darling only: the new value can be read while the old one goes away") }
 
 		_ = try await intent.perform()
 		intent.pages = []
 		do {
 			_ = try await intent.perform()
 			check(false, "an intent without pages")
-		} catch { check(error as? AppIntentError == .restartPerform, "the error of an intent") }
+		} catch {
+			check(error is AppIntentError, "the error of an intent")
+			// Not measured for an error with a dialog.
+			if darling {
+				check(error as? AppIntentError == intent.$pages.needsValueError(), "Darling only: it asks for a value")
+				check(error as? AppIntentError != .restartPerform, "Darling only: it is not restartPerform")
+			}
+		}
 		// Nobody can be asked: outside an intent that the system runs, and in Darling.
 		check((try? await intent.$name.requestValue("Which name?")) == nil, "a request that nobody answers (not documented)")
 	} catch {
@@ -172,5 +246,6 @@ Task {
 }
 // On macOS a request may wait for an answer.
 if sem.wait(timeout: .now() + 30) == .timedOut { check(false, "timed out, in a request that waits or a lock") }
+print(darling ? "Darling-only checks ran" : "Darling-only checks skipped: not in Darling")
 print(failures == 0 ? "PASSED" : "FAILED")
 exit(failures == 0 ? 0 : 1)

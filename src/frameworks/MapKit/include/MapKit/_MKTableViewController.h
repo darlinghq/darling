@@ -17,8 +17,12 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <MapKit/MKPlatformTypes.h>
 
+#if TARGET_OS_IPHONE || MAPKIT_UIKIT
+@interface _MKTableViewController : UITableViewController
+#else
 @interface _MKTableViewController : NSObject
+#endif
 
 @end

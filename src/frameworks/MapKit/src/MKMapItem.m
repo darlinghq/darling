@@ -107,7 +107,7 @@ NSString *const MKLaunchOptionsDirectionsModeTransit = @"MKLaunchOptionsDirectio
     }
     if ([line count] > 0)
         return [line componentsJoinedByString:@" "];
-    return [_placemark.country length] > 0 ? _placemark.country : @"Unknown Location";
+    return [_placemark.country length] > 0 ? _placemark.country : @"Unnamed Place";
 }
 
 - (CLLocation *)location
@@ -146,8 +146,8 @@ static BOOL same(id a, id b)
 
 - (NSString *)description
 {
-    return [NSString stringWithFormat:@"<%@: %p> { isCurrentLocation = %d; name = \"%@\"; phoneNumber = \"%@\"; placemark = \"%@\"; url = \"%@\"; }",
-        [self class], self, _isCurrentLocation, self.name, _phoneNumber, _placemark, _url];
+    return [NSString stringWithFormat:@"<%@ %p: %@%@, phone %@, url %@, at %@>",
+        [self class], self, self.name, _isCurrentLocation ? @" (current location)" : @"", _phoneNumber, _url, _placemark];
 }
 
 + (BOOL)supportsSecureCoding

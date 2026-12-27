@@ -127,6 +127,8 @@ static IconRef kindRef(enum Kind kind, OSType type, CFStringRef string, CFDataRe
 	return r;
 }
 
+static IconRef dataRef(CFDataRef data);
+
 static IconRef typeRef(OSType type)
 {
 	return kindRef(kKindType, type, NULL, NULL, NULL, NULL, type, NULL);
@@ -314,9 +316,13 @@ OSStatus GetIconRefFromFileInfo(const FSRef *inRef, UniCharCount inFileNameLengt
 	struct stat st;
 	if (stat(path, &st) != 0)
 		return fnfErr;
+	CFDataRef classic = S_ISREG(st.st_mode) ? _LSCopyClassicIconData(path) : NULL;
 	pthread_mutex_lock(&gLock);
 	IconRef r;
-	if (S_ISDIR(st.st_mode)) {
+	if (classic) {
+		r = dataRef(classic);
+		CFRelease(classic);
+	} else if (S_ISDIR(st.st_mode)) {
 		// A folder: the folder icon, but an object of its own, not the one GetIconRef returns for 'fldr'
 		r = kindRef(kKindDirectory, 0, NULL, NULL, NULL, NULL, kGenericFolderIcon, NULL);
 	} else {

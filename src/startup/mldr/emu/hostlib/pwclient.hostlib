@@ -12,4 +12,5 @@ fn darling_pw_enumerate_audio_nodes 1:out 1:count=2
 fn darling_pw_enumerate_video_sources 1:out 1:count=2
 # audio samples, which are in the byte order the stream was created with
 fn darling_pw_stream_lent_read 2:asis
+fn darling_pw_stream_lent_read_plane 3:asis
 fn darling_pw_stream_lent_queue 2:asis
