@@ -46,6 +46,9 @@ darling_guest_test(launchservices_open_relative_path LIBRARIES AppKit CoreServic
 # HIToolbox: a window has at most one activate event waiting for the program
 darling_guest_test(classic_activate_events DISPLAY ARCHS i386 LIBRARIES Carbon)
 
+# QuickDraw: what a picture records of CopyBits
+darling_guest_test(qd_picture_bitmap_copy ARCHS i386 LIBRARIES Carbon)
+
 # HIToolbox: the colors and metrics of Carbon menus as HITheme draws and reports them
 darling_guest_test(carbon_menu_look LIBRARIES Carbon)
 
