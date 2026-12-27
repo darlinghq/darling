@@ -128,7 +128,7 @@ static Class <WKWebViewBackend> gBackendClass;
 
 // Scripts run in the page's own world of the main frame only. Any other frame or world is refused, so that a script
 // meant to be isolated from the page does not run among the page's own.
-- (void)evaluateJavaScript:(NSString *)javaScriptString inFrame:(id)frame inContentWorld:(WKContentWorld *)contentWorld completionHandler:(void (^)(id, NSError *))completionHandler {
+- (void)evaluateJavaScript:(NSString *)javaScriptString inFrame:(WKFrameInfo *)frame inContentWorld:(WKContentWorld *)contentWorld completionHandler:(void (^)(id, NSError *))completionHandler {
     if (!frame && contentWorld == [WKContentWorld pageWorld]) {
         [self evaluateJavaScript:javaScriptString completionHandler:completionHandler];
     } else if (completionHandler) {
