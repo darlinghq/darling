@@ -26,6 +26,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSTextView.h>
 #import <AppKit/NSTypesetter.h>
 #import <AppKit/NSWindow.h>
+#include <mach-o/dyld_priv.h>
 
 #import <AppKit/NSAttributedString.h>
 #import <AppKit/NSColor.h>
@@ -45,6 +46,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import "NSBidiHelper.h"
 #import "NSTextAttachment-Private.h"
 #import "NSLayoutManager-Private.h"
+#include <mach-o/dyld_priv.h>
 #import "NSTypesetter_concrete.h"
 
 // AppKit's UIFont wraps an NSFont without being one. UIFoundation cannot link AppKit, so it asks by selector.
@@ -246,6 +248,15 @@ static BOOL typesetterOverridesGeometryOrSpacing(NSTypesetter *typesetter) {
     return NO;
 }
 
+// QUIRK: screen fonts, with their whole-pixel advances, are the default only of programs linked against an SDK older
+// than 10.8; a program linked against 10.8 or later gets exact advances, in its layout managers and so in
+// -[NSString sizeWithAttributes:], boundingRect and cell sizes. Apple documents usesScreenFonts but not this.
+// Evidence: black-box observation on macOS 10.14.4 and 27.3 of one program linked against SDK versions 10.7, 10.8,
+// 10.14 and 27.0 (tier 2). Test: cocotron/tests/appkit-screen-font-metrics.m, built for both sides.
+static BOOL usesScreenFontsByDefault(void) {
+    return dyld_get_program_sdk_version() < 0x000a0800;
+}
+
 - initWithCoder: (NSCoder *) coder {
     if ([coder allowsKeyedCoding]) {
         NSKeyedUnarchiver *keyed = (NSKeyedUnarchiver *) coder;
@@ -276,6 +287,7 @@ static BOOL typesetterOverridesGeometryOrSpacing(NSTypesetter *typesetter) {
         _glyphFragments = NSCreateRangeToOwnedPointerEntries(2);
         _invalidFragments = NSCreateRangeToOwnedPointerEntries(2);
         _layoutInvalid = YES;
+        _doesNotUseScreenFonts = !usesScreenFontsByDefault();
         _defaultAttachmentScaling = NSImageScaleNone;
         _rectCacheCapacity = 16;
         _rectCacheCount = 0;
@@ -289,6 +301,7 @@ static BOOL typesetterOverridesGeometryOrSpacing(NSTypesetter *typesetter) {
 }
 
 - init {
+    _doesNotUseScreenFonts = !usesScreenFontsByDefault();
     _defaultAttachmentScaling = NSImageScaleNone;
     _typesetter = [NSTypesetter new];
     _glyphGenerator = [[NSGlyphGenerator sharedGlyphGenerator] retain];

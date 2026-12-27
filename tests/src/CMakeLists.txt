@@ -184,6 +184,26 @@ foreach (entry IN ITEMS
 	endforeach()
 endforeach()
 
+# AppKit: screen fonts are the default of a layout manager only in programs linked against an SDK older than 10.8, so
+# the same test is built for both sides.
+foreach (variant IN ITEMS "" _old_sdk)
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target appkit_screen_font_metrics${variant}_${arch})
+		add_darling_executable(${target} ARCHS ${arch}
+			SOURCES ${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/appkit-screen-font-metrics.m)
+		target_link_libraries(${target} system objc Foundation AppKit CoreText)
+		if (variant)
+			target_link_options(${target} PRIVATE "LINKER:-sdk_version,10.7")
+		endif()
+		add_test(NAME ${target} COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER}
+			$<TARGET_FILE:${target}> /Volumes/SystemRoot${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/fixtures/fonts/DejaVuSans.ttf)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+	endforeach()
+endforeach()
+
 # AppKit: the menu bar window of an application without windows. Each test is written for one backend and skips
 # itself on the other.
 foreach (arch IN ITEMS x86_64 i386)
