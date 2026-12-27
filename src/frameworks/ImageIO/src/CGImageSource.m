@@ -474,3 +474,29 @@ bool CGImageSourceIsColorOptimizedForSharing(CGImageSourceRef source)
 {
     return false;
 }
+
+// The two functions below are private, so no installed header declares them.
+
+// QUIRK: takes the pixel width and height as integers; a NULL image gives NULL. Evidence: black-box observation
+// on macOS 26.7.3 (tier 2). Test: tests/src/imageio_private_create.c
+// GUESS: the result is always 8-bit premultiplied RGBA, as macOS returned for a source of that format.
+CGImageRef CGImageCreateByScaling(CGImageRef image, size_t width, size_t height) {
+    if (image == NULL || width == 0 || height == 0)
+        return NULL;
+    O2ColorSpaceRef colorSpace = O2ColorSpaceCreateDeviceRGB();
+    O2ContextRef context = O2BitmapContextCreate(NULL, width, height, 8, width * 4, colorSpace,
+                                                 kO2BitmapByteOrder32Big | kO2ImageAlphaPremultipliedLast);
+    O2ColorSpaceRelease(colorSpace);
+    if (context == NULL)
+        return NULL;
+    O2ContextDrawImage(context, O2RectMake(0, 0, width, height), (O2ImageRef)image);
+    O2ImageRef scaled = O2BitmapContextCreateImage(context);
+    O2ContextRelease(context);
+    return (CGImageRef)scaled;
+}
+
+// Renders an OFD (Open Fixed-layout Document) file as PDF data. Darling has no OFD renderer, so no file can be
+// converted and the result is always NULL, as for a file that is not OFD.
+CFDataRef OFDCreatePDFDataFromURL(CFURLRef url) {
+    return NULL;
+}
