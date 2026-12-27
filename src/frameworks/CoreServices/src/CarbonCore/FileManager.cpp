@@ -2165,7 +2165,9 @@ static bool copyFileContents(const char* src, const char* dst, mode_t mode)
 	}
 
 	close(inFd);
-	close(outFd);
+	// a file system that writes late reports the failure here
+	if (close(outFd) != 0)
+		ok = false;
 	return ok;
 }
 
@@ -2187,7 +2189,7 @@ static bool copyRecursive(const std::string& src, const std::string& dst)
 
 		struct dirent* entry;
 		bool ok = true;
-		while ((entry = readdir(dir)) != nullptr)
+		while (errno = 0, (entry = readdir(dir)) != nullptr)
 		{
 			if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
 				continue;
@@ -2200,6 +2202,9 @@ static bool copyRecursive(const std::string& src, const std::string& dst)
 				break;
 			}
 		}
+		// NULL with errno set is a failed read, not the end of the folder
+		if (!entry && errno != 0)
+			ok = false;
 		closedir(dir);
 		chmod(dst.c_str(), st.st_mode & 0777);
 		return ok;
