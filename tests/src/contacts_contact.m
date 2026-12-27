@@ -97,7 +97,7 @@ static void testContact(void)
 	RAISES(changed.phoneNumbers = (id)@"x");
 	RAISES(changed.phoneNumbers = (id)@[@"x"]);
 	RAISES(changed.phoneNumbers = (id)@[[CNLabeledValue labeledValueWithLabel:nil value:@"text"]]);
-	CHECK([changed.givenName isEqual:@"Ann"] && changed.phoneNumbers.count == 0);
+	CHECK([changed.givenName isEqual:@"Ann"] && [changed.phoneNumbers isEqual:contact.phoneNumbers]);
 
 	contact.contactType = CNContactTypeOrganization;
 	NSDateComponents *day = [NSDateComponents new];
