@@ -87,6 +87,26 @@ int main(int argc, char **argv)
 			printf("%s %s\n", ok ? "ok" : "FAIL", n->symbol);
 			failures += !ok;
 		}
+		BOOL (*managed)(BOOL *, NSError **) = find("CloudDocs", "BRLoggedInUserHasManagedAppleID");
+		// bit 0 passes the first argument, bit 1 the second
+		for (int given = 0; managed && given < 4; given++) {
+			unsigned char isManaged = 0x5a;
+			NSError *error = nil;
+			BOOL ok = !managed(given & 1 ? (BOOL *)&isManaged : NULL, given & 2 ? &error : NULL);
+			if (given & 1)
+				ok = ok && isManaged == 0;
+			if (given & 2) {
+				ok = ok && [error isKindOfClass:[NSError class]];
+				if (!namesOnly)
+					ok = ok && [[error domain] isEqual:NSCocoaErrorDomain] && [error code] == NSFeatureUnsupportedError;
+			}
+			printf("%s BRLoggedInUserHasManagedAppleID %d\n", ok ? "ok" : "FAIL", given);
+			failures += !ok;
+		}
+		if (!managed) {
+			printf("FAIL BRLoggedInUserHasManagedAppleID\n");
+			failures++;
+		}
 	}
 	printf("%d failures\n", failures);
 	return failures != 0;

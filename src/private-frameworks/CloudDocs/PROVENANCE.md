@@ -6,5 +6,8 @@ They were looked up with `dlopen`, `dlsym` and the public Objective-C runtime on
 | Fact | Status |
 |---|---|
 | Value of `BRCloudDocsErrorDomain` | measured |
-| Other names | `BRLoggedInUserHasManagedAppleID`, which Freeform imports, is missing: on macOS it writes through its arguments and crashes without them, so its signature is unknown: [run 52176110345](https://github.com/cristim/darling/actions/runs/52176110345) |
+| `BRLoggedInUserHasManagedAppleID` without an Apple Account: writes 1 byte, 0, to the first argument and 8 bytes, an `NSError`, to the second; both may be NULL; a third argument is not touched; the return register is 0 | measured, [run 52178397680](https://github.com/cristim/darling/actions/runs/52178397680) |
+| `BOOL BRLoggedInUserHasManagedAppleID(BOOL *isManaged, NSError **error)`: the return type is `BOOL` and not `void`, and the meaning of the first value | inferred from the name |
+| Error domain and code | not read on macOS; Darling returns `NSFeatureUnsupportedError` of `NSCocoaErrorDomain` |
+| Other names of the framework | missing |
 | Dylib versions `1.0.0`, 64-bit only | guess |
