@@ -16,7 +16,7 @@ Minimal LP64 Darling forwarding-stub implementation (`version A`, `compatibility
 | Forwarding-stub behavior: an unknown method is logged and returns zero, and `errno` is kept | Rung 6 / GUESS | Darling repository convention (`<darling-stub-forwarding.h>`) |
 
 Zero ivars, properties, protocols, or methods beyond forwarding are fabricated.
-The guest probe saw some of the classes conform to `NSCopying`, `NSCoding` or `NSSecureCoding`; in this stub they do not.
-Internal layout, properties, protocols, methods of all 108 classes, and the meaning of the 1 other symbol remain unknown.
+The guest probe saw `CalDAVServerVersion` conform to `NSCopying`; in this stub it does not.
+Internal layout, properties, protocols, methods of all 108 classes, and the meaning of the other symbol remain unknown.
 The 11 instance variable offsets (`OBJC_IVAR_$_...`) of the `.tbd` are not provided. None of the apps that were checked imports one.
 `kUnknownCalDAVServerVersion` is a null pointer here; what it is on macOS is not known.
