@@ -8,8 +8,8 @@
 //  - the open-application event of a plain launch names the application itself;
 //  - in Darling, only launchservicesd is believed about the sender of an event it passes on (LSDProtocol.h).
 // Contract: AEDataModel.h; the values and the descriptor types were observed on macOS 26.7.3.
-// Runs without arguments, on x86_64 and i386, and on macOS (whose own checks it then leaves out). The other modes are for
-// the processes it starts.
+// Runs without arguments, on x86_64 and i386, and on macOS. The checks of launchservicesd's protocol need -DDARLING, which
+// Darling's build defines. The other modes are for the processes it starts; one that ends by itself is a failure.
 #include <CoreServices/CoreServices.h>
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -21,16 +21,16 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
-#ifndef DARLING
 #include <objc/message.h>
 #include <objc/runtime.h>
-#else
+#ifdef DARLING
 #include <xpc/xpc.h>
 #include "../../src/frameworks/CoreServices/src/LaunchServices/LSDMach.c"
 #endif
 
 #define kClass 'tstC'
 #define kBundleID "org.darlinghq.test.ae-sender"
+#define kEnd 'end ' // the last record of the application
 
 typedef struct Record {
 	AEEventID eventID;
@@ -137,26 +137,33 @@ static OSErr recordEvent(const AppleEvent* event, AppleEvent* reply, SRefCon ref
 	return noErr;
 }
 
-#ifndef DARLING
 static void processMessage(CFMachPortRef port, void* message, CFIndex size, void* info)
 {
 	OSStatus (*process)(mach_msg_header_t*) = dlsym(RTLD_DEFAULT, "AEProcessMessage");
 	process(message);
 }
-#endif
 
-static void installHandlers(void)
+// Installs the handler. macOS delivers events only to a program that connected as an application, and this one takes them
+// from its event port; Darling has no such port and needs neither. Returns whether there is one.
+static Boolean installHandlers(void)
 {
 	AEInstallEventHandler(kClass, typeWildCard, recordEvent, 0, false);
-#ifndef DARLING
-	// macOS delivers events to a program that connected as an application and takes them from its event port
+	mach_port_t (*eventPort)(void) = dlsym(RTLD_DEFAULT, "AEGetRegisteredMachPort");
+	if (eventPort == NULL)
+		return false;
 	dlopen("/System/Library/Frameworks/AppKit.framework/AppKit", RTLD_NOW);
 	Boolean (*load)(void) = dlsym(RTLD_DEFAULT, "NSApplicationLoad");
 	load();
-	mach_port_t (*eventPort)(void) = dlsym(RTLD_DEFAULT, "AEGetRegisteredMachPort");
 	CFMachPortRef port = CFMachPortCreateWithPort(NULL, eventPort(), processMessage, NULL, NULL);
 	CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(NULL, port, 0), kCFRunLoopCommonModes);
-#endif
+	return true;
+}
+
+static void endApplication(CFRunLoopTimerRef timer, void* info)
+{
+	Record record = { kEnd };
+	write(g_output, &record, sizeof(record));
+	_exit(0);
 }
 
 static pid_t start(const char* self, const char* mode, const char* argument, int* outFd)
@@ -174,6 +181,17 @@ static pid_t start(const char* self, const char* mode, const char* argument, int
 	close(fds[1]);
 	*outFd = fds[0];
 	return pid;
+}
+
+static void stop(pid_t pid, int fd)
+{
+	int status = 0;
+	char what[100];
+	kill(pid, SIGKILL);
+	waitpid(pid, &status, 0);
+	close(fd);
+	snprintf(what, sizeof(what), "a helper ended by itself (wait status %#x)", status);
+	expect(WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL, what);
 }
 
 static void expectRecord(const char* what, int fd, const audit_token_t* want)
@@ -202,9 +220,7 @@ static void testDirect(const char* self)
 		checkSender("its reply, forged by the receiver", &record, &receiver);
 		AEDisposeDesc(&reply);
 	}
-	kill(pid, SIGKILL);
-	waitpid(pid, NULL, 0);
-	close(fd);
+	stop(pid, fd);
 
 	int fds[2];
 	pipe(fds);
@@ -242,25 +258,31 @@ static Boolean writeText(const char* path, const char* text)
 	return fclose(file) == 0;
 }
 
-// Waits until the application has written down the event: its log has its own token, then a record for each event
+// Waits until the application has ended: its log has its own token, a record for each event, and one for its end
 static void expectLogged(const char* what, const char* log, AEEventID eventID, const audit_token_t* want)
 {
-	Boolean found = false;
-	for (int i = 0; i < 150 && !found; i++) {
+	Boolean found = false, ended = false;
+	for (int i = 0; i < 150 && !ended; i++) {
 		audit_token_t application;
-		Record record;
-		FILE* file = fopen(log, "r");
-		if (file != NULL) {
-			if (fread(&application, sizeof(application), 1, file) == 1)
-				while (!found && fread(&record, sizeof(record), 1, file) == 1)
-					found = record.eventID == eventID;
-			fclose(file);
-		}
-		if (found)
-			checkSender(what, &record, want ? want : &application);
-		else
-			usleep(100000);
+		Record record, event;
+		FILE* file;
+		usleep(100000);
+		if ((file = fopen(log, "r")) == NULL)
+			continue;
+		found = false;
+		if (fread(&application, sizeof(application), 1, file) == 1)
+			while (fread(&record, sizeof(record), 1, file) == 1) {
+				if (!found && record.eventID == eventID) {
+					found = true;
+					event = record;
+				}
+				ended |= record.eventID == kEnd;
+			}
+		fclose(file);
+		if (ended && found)
+			checkSender(what, &event, want ? want : &application);
 	}
+	expect(ended, "the application ended by itself");
 	expect(found, what);
 	unlink(log);
 }
@@ -298,9 +320,7 @@ static void testLaunch(const char* self)
 	expect(access(log, F_OK) != 0, "the application was ready before the opener was gone");
 #endif
 	expectLogged("initial event, its sender's process ID belongs to another program now", log, 'rapp', &opener);
-	kill(pid, SIGKILL);
-	waitpid(pid, NULL, 0);
-	close(fd);
+	stop(pid, fd);
 
 	expect(openApplication(path, NULL) == noErr, "LSOpenApplication");
 	expectLogged("open-application event of a plain launch", log, kAEOpenApplication, NULL);
@@ -393,9 +413,7 @@ static void testRelay(const char* self)
 	expectRecord("event sent over the Mach transport", fd, NULL);
 	CFRelease(dictionary);
 
-	kill(pid, SIGKILL);
-	waitpid(pid, NULL, 0);
-	close(fd);
+	stop(pid, fd);
 
 	// A process that takes launchservicesd's name in its session is not asked by a receiver
 	mach_port_t impostor = MACH_PORT_NULL;
@@ -410,9 +428,7 @@ static void testRelay(const char* self)
 		expectRecord("event while another process has launchservicesd's name", fd, &me);
 		expect(mach_msg(&received.header, MACH_RCV_MSG | MACH_RCV_TIMEOUT | MACH_RCV_LARGE, 0, sizeof(received), impostor,
 			500, MACH_PORT_NULL) == MACH_RCV_TIMED_OUT, "the receiver asked the impostor");
-		kill(pid, SIGKILL);
-		waitpid(pid, NULL, 0);
-		close(fd);
+		stop(pid, fd);
 	}
 	mach_port_mod_refs(mach_task_self(), impostor, MACH_PORT_RIGHT_RECEIVE, -1);
 }
@@ -436,15 +452,15 @@ int main(int argc, char** argv)
 		g_output = open(log, O_WRONLY | O_CREAT | O_EXCL, 0600);
 		write(g_output, &token, sizeof(token));
 		AEInstallSpecialHandler(keyPreDispatch, recordEvent, false);
-		installHandlers();
+		Boolean macOS = installHandlers();
 		sleep(1);
-		alarm(3);
-#ifdef DARLING
-		CFRunLoopRun();
-#else
+		CFRunLoopAddTimer(CFRunLoopGetMain(), CFRunLoopTimerCreate(NULL, CFAbsoluteTimeGetCurrent() + 2, 0, 0, 0,
+			endApplication, NULL), kCFRunLoopCommonModes);
 		id (*send)(id, SEL) = (id (*)(id, SEL)) objc_msgSend;
-		send(send((id) objc_getClass("NSApplication"), sel_registerName("sharedApplication")), sel_registerName("run"));
-#endif
+		if (macOS)
+			send(send((id) objc_getClass("NSApplication"), sel_registerName("sharedApplication")), sel_registerName("run"));
+		else
+			CFRunLoopRun();
 	} else if (argc >= 3 && strcmp(argv[1], "receive") == 0) {
 		alarm(60);
 		installHandlers();
@@ -466,6 +482,8 @@ int main(int argc, char** argv)
 		testLaunch(argv[0]);
 #ifdef DARLING
 		testRelay(argv[0]);
+#else
+		printf("built without -DDARLING: the checks of launchservicesd's protocol are left out\n");
 #endif
 		printf("%s\n", g_failures ? "FAIL" : "PASS: ae_sender_attributes");
 		return g_failures != 0;
