@@ -205,11 +205,37 @@ static void checkDialog(bool classic, bool setDefault)
 	DisposeDialog(dialog);
 }
 
+// What a program uses to draw the outline itself (68k, PowerPC and Carbon callers share it): the corners are round with a pen of 3
+static void checkFrameRoundRect(void)
+{
+	GWorldPtr world = NULL, saved;
+	GDHandle device;
+	Rect bounds = { 0, 0, 40, 100 };
+	RGBColor color;
+
+	CHECK(NewGWorld(&world, 32, &bounds, NULL, NULL, 0) == noErr);
+	GetGWorld(&saved, &device);
+	SetGWorld(world, NULL);
+	CHECK(LockPixels(GetGWorldPixMap(world)));
+	EraseRect(&bounds);
+	PenSize(3, 3);
+	FrameRoundRect(&bounds, 16, 16);
+#define BLACK_AT(h, v) (GetCPixel(h, v, &color), color.red < 0x4000 && color.green < 0x4000 && color.blue < 0x4000)
+	CHECK(!BLACK_AT(0, 0) && !BLACK_AT(99, 39) && !BLACK_AT(99, 0) && !BLACK_AT(0, 39));
+	CHECK(BLACK_AT(50, 0) && BLACK_AT(50, 2) && !BLACK_AT(50, 3));
+	CHECK(BLACK_AT(0, 20) && BLACK_AT(2, 20) && !BLACK_AT(3, 20));
+#undef BLACK_AT
+	PenNormal();
+	SetGWorld(saved, device);
+	DisposeGWorld(world);
+}
+
 int main(void)
 {
 	checkDialog(false, false);
 	checkDialog(false, true);
 	checkStates();
+	checkFrameRoundRect();
 	void (*setClassic)(Boolean) = (void (*)(Boolean)) dlsym(RTLD_DEFAULT, "_HIDialogsSetClassicProgram");
 
 	CHECK(setClassic != NULL);
