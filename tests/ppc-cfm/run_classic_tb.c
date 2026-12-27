@@ -608,7 +608,7 @@ static void scenario_traps(void)
 static void scenario_trap_refusals(void)
 {
 	static const struct fs_call patch68k[] = {
-		{ "SetToolTrapAddress", { IMM(0x12345678), IMM(0x1C8) } },
+		{ "SetToolTrapAddress", { PTR(0), IMM(0x1C8) } },
 		{ "GetToolTrapAddress", { IMM(0x1C8) } },
 		{ "CallUniversalProc", { RES(1), IMM(0x31) } },
 	};
