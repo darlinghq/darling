@@ -17,8 +17,42 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <PDFKit/PDFKitExport.h>
+#import <Foundation/Foundation.h>
 
+@class PDFAction, PDFDestination, PDFDocument;
+
+NS_ASSUME_NONNULL_BEGIN
+
+// An item of a document's table of contents, or the invisible root that holds the top items.
+// https://developer.apple.com/documentation/pdfkit/pdfoutline
+// A parent retains its children. parent and document are weak.
 @interface PDFOutline : NSObject
+{
+@private
+    NSMutableArray * _Nullable _children;
+    PDFOutline * _Nullable _parent; // weak
+    PDFDocument * _Nullable _document; // weak, set on a root only
+    NSString * _Nullable _label;
+    PDFAction * _Nullable _action;
+    BOOL _isOpen;
+}
+
+@property (nonatomic, readonly, nullable) PDFDocument *document;
+@property (nonatomic, readonly, nullable) PDFOutline *parent;
+@property (nonatomic, readonly) NSUInteger numberOfChildren;
+@property (nonatomic, readonly) NSUInteger index;
+@property (nonatomic, copy, nullable) NSString *label;
+@property (nonatomic) BOOL isOpen;
+// An outline item has one action. destination is that of a PDFActionGoTo, and setting a
+// destination makes such an action.
+@property (nonatomic, retain, nullable) PDFDestination *destination;
+@property (nonatomic, retain, nullable) PDFAction *action;
+
+- (nullable PDFOutline *)childAtIndex:(NSUInteger)index;
+- (void)insertChild:(PDFOutline *)child atIndex:(NSUInteger)index;
+- (void)removeFromParent;
 
 @end
+
+NS_ASSUME_NONNULL_END

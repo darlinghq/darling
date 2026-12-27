@@ -21,7 +21,7 @@
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 
-@class PDFPage;
+@class PDFPage, PDFOutline;
 
 typedef NSString *PDFDocumentAttribute;
 typedef NSString *PDFDocumentWriteOption;
@@ -91,6 +91,13 @@ NS_ASSUME_NONNULL_BEGIN
 // Weak reference in PDFKit's interface; clears to nil when the delegate is deallocated.
 @property (nonatomic, assign, nullable) id delegate;
 
+@end
+
+// In a category, so that no storage is synthesized; see PDFDocumentOutline.m.
+@interface PDFDocument (Outline)
+// The root of the table of contents, read from the file; nil without one and while locked.
+// outlineItemForSelection: is missing: it needs the text of the pages.
+@property (nonatomic, retain, nullable) PDFOutline *outlineRoot;
 @end
 
 NS_ASSUME_NONNULL_END
