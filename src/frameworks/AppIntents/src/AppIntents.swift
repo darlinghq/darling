@@ -36,21 +36,52 @@ public protocol _SupportsAppDependencies {
 }
 
 /// The result of performing an intent.
-public protocol IntentResult {
+public protocol IntentResult: Sendable {
+    /// The type of the returned value.
+    associatedtype Value: _IntentValue = Never
+    /// The type of the intent opened afterwards.
+    associatedtype OpensAppIntent: AppIntent = Never
+    /// The type of the snippet.
+    associatedtype Snippet = Never
+    /// The type of the dialog.
+    associatedtype Dialog = Never
+
+    /// The returned value.
+    var value: Value? { get }
 }
 
 /// The summary that describes an intent's parameters.
 public protocol ParameterSummary {
+    /// The intent whose parameters are described.
+    associatedtype Intent: AppIntent
 }
 
 // The summary of an intent that does not describe its parameters.
-struct EmptyParameterSummary: ParameterSummary {
+struct EmptyParameterSummary<Intent>: ParameterSummary where Intent: AppIntent {
 }
 
 /// The result an intent returns. The generic parameters are the returned value, the intent opened afterwards,
 /// the snippet view and the dialog; Never stands for one that is absent.
-public struct IntentResultContainer<Value, OpensIntent, Content, Dialog>: IntentResult {
-    init() {}
+// Unchecked, because the value's type is not declared Sendable.
+public struct IntentResultContainer<Value, OpensAppIntent, Snippet, Dialog>: IntentResult, @unchecked Sendable
+    where Value: _IntentValue, OpensAppIntent: AppIntent {
+    /// The returned value.
+    public var value: Value?
+    /// The intent opened afterwards, if it was set here. The functions that make a result do not set it.
+    // Recorded: it is nil in the results that macOS 26.7.3 makes with an intent to open, and keeps what is set:
+    // https://github.com/cristim/darling/actions/runs/51994315170
+    public var opensIntent: OpensAppIntent?
+    /// What is said about the result.
+    public var dialog: IntentDialog?
+
+    // The intent opened afterwards that the result was made with.
+    let nextIntent: (any AppIntent)?
+
+    init(value: Value? = nil, dialog: IntentDialog? = nil, nextIntent: (any AppIntent)? = nil) {
+        self.value = value
+        self.dialog = dialog
+        self.nextIntent = nextIntent
+    }
 }
 
 extension IntentResult {
@@ -101,7 +132,7 @@ public struct IntentExecutionTargets: OptionSet, Sendable {
 }
 
 /// An action of an application that the system can run.
-public protocol AppIntent: PersistentlyIdentifiable, _SupportsAppDependencies {
+public protocol AppIntent: PersistentlyIdentifiable, _SupportsAppDependencies, Sendable {
     associatedtype PerformResult: IntentResult
     associatedtype SummaryContent: ParameterSummary
 
@@ -110,6 +141,10 @@ public protocol AppIntent: PersistentlyIdentifiable, _SupportsAppDependencies {
     static var openAppWhenRun: Bool { get }
     static var isDiscoverable: Bool { get }
     static var supportedModes: IntentModes { get }
+    // GUESS: the documentation does not show the builder here. Without it, the key paths of a When have no root type.
+    // Apple's requirement probably has none: its SDK refuses a short enum case (.left) in a When, unless the property
+    // itself has the builder: https://github.com/cristim/darling/actions/runs/51994315170
+    @ParameterSummaryBuilder<Self>
     static var parameterSummary: SummaryContent { get }
     static var authenticationPolicy: IntentAuthenticationPolicy { get }
     static var allowedExecutionTargets: IntentExecutionTargets { get }
@@ -130,7 +165,7 @@ extension AppIntent {
     // before modes existed, which the empty set stands for here.
     public static var supportedModes: IntentModes { [] }
 
-    public static var parameterSummary: some ParameterSummary { EmptyParameterSummary() }
+    public static var parameterSummary: some ParameterSummary { EmptyParameterSummary<Self>() }
 
     public static var authenticationPolicy: IntentAuthenticationPolicy { .alwaysAllowed }
 

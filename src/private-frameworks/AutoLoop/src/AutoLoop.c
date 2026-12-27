@@ -18,7 +18,7 @@
 
 /*
  * 21 string constants.
- * Names and client bindings come from static metadata; values come from a
+ * Names are the exported symbol names; values come from a
  * Darling guest black-box runtime probe via UTF8String. Exact C qualifier
  * (NSString * const vs CFStringRef const vs mutable pointer) is GUESS.
  */
@@ -45,7 +45,7 @@ AUTOLOOP_EXPORT const CFStringRef AUTOLOOP_LA_FLAVOR_LONGEXP = CFSTR("LongExposu
 AUTOLOOP_EXPORT const CFStringRef AUTOLOOP_LA_FLAVOR_NORMSTABILIZE = CFSTR("Stabilize");
 
 /*
- * 52 unprobed exports (static metadata by elimination).
+ * 52 unprobed exports (from the export names, by elimination).
  * GUESS: function vs data classification, parameter lists, return types, and
  * return values are unknown. Returning intptr_t 0 clears the return register
  * without logging; see PROVENANCE.md for status-code, NULL, bool, and ABI

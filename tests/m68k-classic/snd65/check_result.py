@@ -21,8 +21,8 @@ else:
         bad.append("bad magic %r" % magic)
     if get_h == 0 or get_err != 0:
         bad.append("GetResource('snd ', 65) gave handle 0x%x and ResError %d, not a handle and noErr" % (get_h, get_err))
-    if get1_h != 0 or get1_err != -192:
-        bad.append("Get1Resource('snd ', 65) gave handle 0x%x and ResError %d: only the application's own file is searched, so NIL and resNotFound (-192)" % (get1_h, get1_err))
+    if get1_h != 0 or get1_err != 0:
+        bad.append("Get1Resource('snd ', 65) gave handle 0x%x and ResError %d: only the application's own file is searched, so NIL with noErr" % (get1_h, get1_err))
     if size < 42:
         bad.append("the resource is %d bytes, less than a format 1 header, command and sound header" % size)
     if new != 0:
