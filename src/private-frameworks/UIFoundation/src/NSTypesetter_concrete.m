@@ -49,6 +49,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 @interface NSTypesetter_concrete (forward)
 - (void) _updateBidiLevelsForRange: (NSRange) range;
 - (uint8_t) _bidiBaseLevelOfParagraph: (NSRange) paragraph;
+- (CGFloat) _spaceWidthAtCharacterIndex: (NSUInteger) characterIndex;
 @end
 
 // Text with no font attribute uses the fallback font AppKit provides. Without
@@ -259,15 +260,15 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
 - (CGFloat) _raiseOfGlyphs: (NSRange) range above: (CGFloat *) above below: (CGFloat *) below {
     NSDictionary *attributes = [UIF_EXTRA_NSTypesetter(self)->_attributedString attributesAtIndex: range.location
                                                                                   effectiveRange: NULL];
-    CGFloat raise = [[attributes objectForKey: NSBaselineOffsetAttributeName] doubleValue];
     NSLayoutManager *layoutManager = UIF_EXTRA_NSTypesetter(self)->_layoutManager;
+    NSTypesetter *target = _targetTypesetter != nil ? _targetTypesetter : self;
+    CGFloat raise = [target _raiseForAttributes: attributes inLayoutManager: layoutManager];
     NSTextAttachment *attachment = [attributes objectForKey: NSAttachmentAttributeName];
     if ([UIF_EXTRA_NSTypesetter(self)->_string characterAtIndex: range.location] != NSAttachmentCharacter)
         attachment = nil;
 
     *above = *below = 0;
     if (attachment == nil || [layoutManager _attachmentLinesHaveFontRoom]) {
-        NSTypesetter *target = _targetTypesetter != nil ? _targetTypesetter : self;
         NSFont *font = [target substituteFontForFont: NSFontAttributeInDictionary(attributes)];
         *above = _fontAscender;
         CGFloat height = _fontDefaultLineHeight;
@@ -527,13 +528,16 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
 #if DEBUG_GETLINEFRAGMENTRECT
                     NSLog(@"action: NSTypesetterHorizontalTabAction");
 #endif
-                    CGFloat x = _scanRect.origin.x + fragmentWidth;
+                    // Tab stops are measured from where text without an indent starts, after the line fragment padding
+                    // (black-box observation on macOS 26; test: uifoundation_hit_test_tabs).
+                    CGFloat margin = _container.lineFragmentPadding;
+                    CGFloat x = _scanRect.origin.x + fragmentWidth - margin;
                     NSTextTab *tab =
                             [target textTabForGlyphLocation: x
                                            writingDirection:
                                                    [UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle
                                                            baseWritingDirection]
-                                                maxLocation: NSMaxX(_scanRect)];
+                                                maxLocation: NSMaxX(_scanRect) - margin];
                     CGFloat nextx;
 
                     if (tab != nil)
@@ -576,9 +580,10 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
                 break;
             }
 
-            glyphAdvance = _positionOfGlyph(_font, @selector(positionOfGlyph:precededByGlyph:isNominal:),
-                                            glyph, _previousGlyph, &isNominal)
-                                   .x;
+            glyphAdvance = _UIFKernedAdvance(
+                    _kerning, _positionOfGlyph(_font, @selector(positionOfGlyph:precededByGlyph:isNominal:), glyph,
+                                               _kerning.pairs ? _previousGlyph : NSNullGlyph, &isNominal)
+                                      .x);
             if (!isNominal && fragmentRange.length > 1) {
 #if DEBUG_GETLINEFRAGMENTRECT
                 NSLog(@"found special kerning pair");
@@ -926,7 +931,7 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
             CGFloat hang = 0;
             for (NSUInteger i = line.length; _currentParagraphBidiLevel == 1 && i > 0; i--) {
                 if (text[i - 1] == ' ')
-                    hang += _whitespaceAdvancement;
+                    hang += [self _spaceWidthAtCharacterIndex: line.location + i - 1];
                 else if (![[NSCharacterSet newlineCharacterSet] characterIsMember: text[i - 1]])
                     break;
             }
@@ -1001,15 +1006,13 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
 
                 // The spaces that a wrapped line ends with are not part of what is aligned.
                 if (!endOfString && !endOfLine && !(ordered && _currentParagraphBidiLevel == 1)) {
-                    NSUInteger trailingSpaces = 0;
                     for (NSUInteger glyph = NSMaxRange(range); glyph > range.location; glyph--) {
                         if (!NSLocationInRange(glyph - 1, _glyphCacheRange))
                             loadGlyphAndCharacterCacheForLocation(self, glyph - 1);
                         if (_characterCache[glyph - 1 - _glyphCacheRange.location] != ' ')
                             break;
-                        trailingSpaces++;
+                        totalUsedWidth -= [self _spaceWidthAtCharacterIndex: glyph - 1];
                     }
-                    totalUsedWidth -= trailingSpaces * _whitespaceAdvancement;
                 }
             }
 
@@ -1227,6 +1230,13 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
     [self _scanLineFragmentForProposedRect: _scanRect remainingRect: &remainingRect];
 }
 
+// The width of a space with its own kerning: the current attributes can be those of the word that did not fit after it.
+- (CGFloat) _spaceWidthAtCharacterIndex: (NSUInteger) characterIndex {
+    NSDictionary *attributes = [UIF_EXTRA_NSTypesetter(self)->_attributedString attributesAtIndex: characterIndex
+                                                                                   effectiveRange: NULL];
+    return _whitespaceAdvancement + _UIFKerningForAttributes(attributes).spacing;
+}
+
 - (void) fetchAttributes {
 
 #if DEBUG_TYPESETTER
@@ -1274,6 +1284,8 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
         _attributesRange.length = max - _attributesRange.location;
     }
     _attributesGlyphRange = _attributesRange; // FIX
+
+    _kerning = _UIFKerningForAttributes(_attributes);
 
     NSTypesetter *target = _targetTypesetter != nil ? _targetTypesetter : self;
     nextFont = [target substituteFontForFont: NSFontAttributeInDictionary(_attributes)];
@@ -1479,9 +1491,11 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
                                             usedRect: usedRect
                                        textContainer: _container];
         } else {
+            // QUIRK: without an extra line fragment its container is nil too. Not documented. Evidence: black-box
+            // observation on macOS 26.7.3 (tier 2). Test: tests/src/uifoundation_layoutmanager_extra_line_fragment.m
             [UIF_EXTRA_NSTypesetter(self)->_layoutManager setExtraLineFragmentRect: NSZeroRect
                                             usedRect: NSZeroRect
-                                       textContainer: _container];
+                                       textContainer: nil];
         }
     }
 }

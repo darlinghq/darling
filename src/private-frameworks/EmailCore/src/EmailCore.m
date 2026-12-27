@@ -255,8 +255,8 @@ EMAILCORE_STUB_FN(ECBeginDisallowingNetworkActivity)
 EMAILCORE_STUB_FN(ECBytesInEncodingCanBeConcatenated)
 EMAILCORE_STUB_FN(ECConvertCharacterSetNameToEncoding)
 EMAILCORE_STUB_FN(ECConvertEncodingToCharacterSetName)
-EMAILCORE_STUB_FN(ECDefaultNumberOfDaysToKeepJunk)
-EMAILCORE_STUB_FN(ECDefaultNumberOfDaysToKeepTrash)
+EMAILCORE_EXPORT const int64_t ECDefaultNumberOfDaysToKeepJunk = -1;
+EMAILCORE_EXPORT const int64_t ECDefaultNumberOfDaysToKeepTrash = -1;
 EMAILCORE_STUB_FN(ECEncodingIsASCIISuperset)
 EMAILCORE_STUB_FN(ECEndDisallowingNetworkActivity)
 EMAILCORE_STUB_FN(ECFindHTMLEntity)

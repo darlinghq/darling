@@ -229,16 +229,16 @@ MAILCORE_STUB_FN(MCGetFlagsAndMaskForFlagChange)
 MAILCORE_STUB_FN(MCGetFlagsAndMaskForFlagChangeDictionary)
 MAILCORE_STUB_FN(MCMessageFlagColorFromECMessageFlagColor)
 MAILCORE_STUB_FN(MCMessageFlagsForECMessageFlags)
-MAILCORE_STUB_FN(MCNoUsageInfo)
-MAILCORE_STUB_FN(MCQuoteIndent)
+MAILCORE_EXPORT const int64_t MCNoUsageInfo = INT64_MAX;
+MAILCORE_EXPORT const double MCQuoteIndent = 10.0;
 MAILCORE_STUB_FN(MCRegisterDiagnostics)
-MAILCORE_STUB_FN(MCSnippetCalculationThreshold)
+MAILCORE_EXPORT const double MCSnippetCalculationThreshold = 604800.0;
 MAILCORE_STUB_FN(MFOldRangeOfBytes)
 MAILCORE_STUB_FN(MFRangeOfBytes)
 MAILCORE_STUB_FN(StringWriterNewString)
 MAILCORE_STUB_FN(_ef_log_MCProgressGroup)
 MAILCORE_STUB_FN(createInternetMessageDateFormatter)
-MAILCORE_STUB_FN(kQuotingColorListExpectedCount)
+MAILCORE_EXPORT const int64_t kQuotingColorListExpectedCount = 3;
 MAILCORE_STUB_FN(mf_stat)
 #undef MAILCORE_STUB_FN
 

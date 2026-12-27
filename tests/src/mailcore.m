@@ -11,6 +11,7 @@
 #import <Foundation/Foundation.h>
 #import <MailCore/MailCore.h>
 #include <dlfcn.h>
+#include <mach-o/getsect.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <libkern/OSByteOrder.h>
@@ -272,9 +273,17 @@ static const char *const kFunctions[] = {
 	"MCCreateFlagChangeDictionary", "MCCreateStringFromHeaderData", "MCDescriptionForMessageFlags", "MCDescriptionForMessagePriority",
 	"MCFlagChangeDictionaryForFlagChange", "MCFlagChangeDictionaryStrippingServerFlags", "MCFlagChangeObjectForFlagChangeDictionary",
 	"MCFlagsObjectForFlags", "MCGetFlagsAndMaskForFlagChange", "MCGetFlagsAndMaskForFlagChangeDictionary",
-	"MCMessageFlagColorFromECMessageFlagColor", "MCMessageFlagsForECMessageFlags", "MCNoUsageInfo", "MCQuoteIndent", "MCRegisterDiagnostics",
-	"MCSnippetCalculationThreshold", "MFOldRangeOfBytes", "MFRangeOfBytes", "StringWriterNewString", "_ef_log_MCProgressGroup",
-	"createInternetMessageDateFormatter", "kQuotingColorListExpectedCount", "mf_stat",
+	"MCMessageFlagColorFromECMessageFlagColor", "MCMessageFlagsForECMessageFlags", "MCRegisterDiagnostics",
+ "MFOldRangeOfBytes", "MFRangeOfBytes", "StringWriterNewString", "_ef_log_MCProgressGroup",
+	"createInternetMessageDateFormatter", "mf_stat",
+};
+
+// Constants: data in __TEXT,__const with the bytes that macOS 26.7.3 has.
+static const struct { const char *name; size_t size; unsigned long long bytes; } kConstants[] = {
+	{"MCNoUsageInfo", 8, 0x7fffffffffffffffULL},
+	{"MCQuoteIndent", 8, 0x4024000000000000ULL},
+	{"MCSnippetCalculationThreshold", 8, 0x4122750000000000ULL},
+	{"kQuotingColorListExpectedCount", 8, 0x0000000000000003ULL},
 };
 
 enum {
@@ -616,6 +625,17 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
+		for (size_t i = 0; i < sizeof(kConstants) / sizeof(kConstants[0]); ++i) {
+			const void *value = dlsym(h, kConstants[i].name);
+			f += check_sym_owner((void *)value, hdr, kConstants[i].name);
+			Dl_info info;
+			unsigned long size = 0;
+			const uint8_t *text = value && dladdr(value, &info) ? getsectiondata((const struct mach_header_64 *)info.dli_fbase, "__TEXT", "__const", &size) : NULL;
+			if (!text || (const uint8_t *)value < text || (const uint8_t *)value >= text + size || memcmp(value, &kConstants[i].bytes, kConstants[i].size)) {
+				fprintf(stderr, "FAIL constant %s\n", kConstants[i].name);
+				++f;
+			}
+		}
 		for (int i = 0; i < kFunctionCount; ++i) {
 			void *(*fn)(void) = (void *(*)(void))dlsym(h, kFunctions[i]);
 			f += check_sym_owner((void *)fn, hdr, kFunctions[i]);

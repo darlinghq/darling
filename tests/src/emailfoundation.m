@@ -11,6 +11,7 @@
 #import <Foundation/Foundation.h>
 #import <EmailFoundation/EmailFoundation.h>
 #include <dlfcn.h>
+#include <mach-o/getsect.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <libkern/OSByteOrder.h>
@@ -153,7 +154,7 @@ static const char *const kFunctions[] = {
 	"EFContentProtectionGetDeviceLockState", "EFContentProtectionGetObservedState", "EFContentProtectionSimulateState",
 	"EFContentProtectionStateDescription", "EFContentProtectionValidateObservedStateIsUnlocked", "EFCopyResponseDataForURLRequest", "EFDataAreEqual",
 	"EFDecodeCacheableInstance", "EFDeviceUnlockedSinceBoot", "EFDictionarysAreEqual", "EFEncodeCacheableInstance", "EFFetchSignpostLog",
-	"EFFrameworkVersion", "EFGetFileIsPurgeableFD", "EFInt64RangeMax", "EFIsCustomerBuild", "EFIsRunningUnitTests", "EFIsSeedBuild",
+	"EFFrameworkVersion", "EFGetFileIsPurgeableFD", "EFIsCustomerBuild", "EFIsRunningUnitTests", "EFIsSeedBuild",
 	"EFLogRegisterStateCaptureBlock", "EFMarkFileAsPurgeable", "EFMarkFileAsPurgeableFD", "EFMurmurHash3Data", "EFMurmurHash3Mix", "EFMurmurHash3String",
 	"EFNumbersAreEqual", "EFPostUTF8FormData", "EFProductName", "EFProtectedDataAvailable",
 	"EFProtectedDataAvailableInState", "EFRegisterContentProtectionObserver", "EFRoundUnsignedInteger", "EFSQLStringForCollation",
@@ -164,6 +165,11 @@ static const char *const kFunctions[] = {
 	"_ef_log_EFObservable", "_ef_log_EFProtectedFile", "_ef_log_EFSQLQueryGenerator", "_ef_xpc_activity_register", "describableObjectForExpression",
 	"ef_xpc_activity_register", "ef_xpc_activity_register_withcriteria", "ef_xpc_activity_run_if_necessary", "operatorDescriptionForPredicate",
 	"test_setUse32BitMurmurHash3", "test_unsetUse32BitMurmurHash3",
+};
+
+// Constants: data in __TEXT,__const with the bytes that macOS 26.7.3 has.
+static const struct { const char *name; size_t size; unsigned long long bytes; } kConstants[] = {
+	{"EFInt64RangeMax", 8, 0x8000000000000000ULL},
 };
 
 enum {
@@ -557,6 +563,17 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
+		for (size_t i = 0; i < sizeof(kConstants) / sizeof(kConstants[0]); ++i) {
+			const void *value = dlsym(h, kConstants[i].name);
+			f += check_sym_owner((void *)value, hdr, kConstants[i].name);
+			Dl_info info;
+			unsigned long size = 0;
+			const uint8_t *text = value && dladdr(value, &info) ? getsectiondata((const struct mach_header_64 *)info.dli_fbase, "__TEXT", "__const", &size) : NULL;
+			if (!text || (const uint8_t *)value < text || (const uint8_t *)value >= text + size || memcmp(value, &kConstants[i].bytes, kConstants[i].size)) {
+				fprintf(stderr, "FAIL constant %s\n", kConstants[i].name);
+				++f;
+			}
+		}
 		for (int i = 0; i < kFunctionCount; ++i) {
 			void *(*fn)(void) = (void *(*)(void))dlsym(h, kFunctions[i]);
 			f += check_sym_owner((void *)fn, hdr, kFunctions[i]);

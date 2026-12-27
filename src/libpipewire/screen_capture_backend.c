@@ -262,7 +262,7 @@ static uint32_t select_stream(const struct darling_screencast_stream* streams, u
 	return best;
 }
 
-/* How often the frame thread looks whether it is to end. */
+/* How often the frame thread looks whether a started stream still has no frame. */
 #define PUMP_WAIT_MS 100
 
 /* Copies the next buffer of the stream into the capture's own memory and gives the buffer back. Returns 1 with
@@ -492,6 +492,8 @@ void darling_screen_capture_close(struct darling_screen_capture_stream* stream)
 		pthread_detach(stream->thread);
 		return;
 	}
+	/* The thread may be waiting for a frame that a still screen does not send. */
+	darling_pw_stream_wake(stream->pipe);
 	/* No callback runs once this returns. No pause first: the source is not asked to stop and restart. */
 	pthread_join(stream->thread, NULL);
 	destroy_capture(stream);

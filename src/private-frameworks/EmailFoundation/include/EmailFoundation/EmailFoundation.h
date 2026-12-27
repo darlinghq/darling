@@ -4,6 +4,7 @@
 #ifndef EMAILFOUNDATION_H
 #define EMAILFOUNDATION_H
 
+#include <stdint.h>
 #import <Foundation/Foundation.h>
 
 #ifndef EMAILFOUNDATION_EXPORT
@@ -54,7 +55,7 @@ EMAILFOUNDATION_EXPORT void *EFEncodeCacheableInstance(void);
 EMAILFOUNDATION_EXPORT void *EFFetchSignpostLog(void);
 EMAILFOUNDATION_EXPORT void *EFFrameworkVersion(void);
 EMAILFOUNDATION_EXPORT void *EFGetFileIsPurgeableFD(void);
-EMAILFOUNDATION_EXPORT void *EFInt64RangeMax(void);
+EMAILFOUNDATION_EXPORT extern const int64_t EFInt64RangeMax;
 EMAILFOUNDATION_EXPORT void *EFIsCustomerBuild(void);
 EMAILFOUNDATION_EXPORT void *EFIsRunningUnitTests(void);
 EMAILFOUNDATION_EXPORT void *EFIsSeedBuild(void);

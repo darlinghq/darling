@@ -4,6 +4,7 @@
 #ifndef EMAIL_H
 #define EMAIL_H
 
+#include <stdint.h>
 #import <Foundation/Foundation.h>
 #import <AppleAccount/AARequest.h>
 #import <AppleAccount/AAResponse.h>
@@ -399,23 +400,23 @@ EMAIL_EXPORT void *EMBlackPearlIsFeatureEnabled(void);
 EMAIL_EXPORT void *EMBlackPearlIsLanguageSupported(void);
 EMAIL_EXPORT void *EMCategoryFromSubtype(void);
 EMAIL_EXPORT void *EMCategoryTypeFromString(void);
-EMAIL_EXPORT void *EMDatabaseIDUndefined(void);
+EMAIL_EXPORT extern const int64_t EMDatabaseIDUndefined;
 EMAIL_EXPORT void *EMFeatureOverride(void);
-EMAIL_EXPORT void *EMFetchTypeBackground(void);
-EMAIL_EXPORT void *EMFetchTypeCompacting(void);
-EMAIL_EXPORT void *EMFetchTypeForced(void);
-EMAIL_EXPORT void *EMFetchTypeForcedAll(void);
-EMAIL_EXPORT void *EMFetchTypeLaunch(void);
-EMAIL_EXPORT void *EMFetchTypePowerNap(void);
-EMAIL_EXPORT void *EMFetchTypePush(void);
-EMAIL_EXPORT void *EMFetchTypeResume(void);
-EMAIL_EXPORT void *EMFetchTypeScheduled(void);
-EMAIL_EXPORT void *EMFetchTypeStandardMailbox(void);
-EMAIL_EXPORT void *EMFetchTypeUserInitiatedMailbox(void);
-EMAIL_EXPORT void *EMFetchTypeUserInitiatedUpdateMailboxList(void);
+EMAIL_EXPORT extern const int32_t EMFetchTypeBackground;
+EMAIL_EXPORT extern const int32_t EMFetchTypeCompacting;
+EMAIL_EXPORT extern const int32_t EMFetchTypeForced;
+EMAIL_EXPORT extern const int32_t EMFetchTypeForcedAll;
+EMAIL_EXPORT extern const int32_t EMFetchTypeLaunch;
+EMAIL_EXPORT extern const int32_t EMFetchTypePowerNap;
+EMAIL_EXPORT extern const int32_t EMFetchTypePush;
+EMAIL_EXPORT extern const int32_t EMFetchTypeResume;
+EMAIL_EXPORT extern const int32_t EMFetchTypeScheduled;
+EMAIL_EXPORT extern const int32_t EMFetchTypeStandardMailbox;
+EMAIL_EXPORT extern const int32_t EMFetchTypeUserInitiatedMailbox;
+EMAIL_EXPORT extern const int32_t EMFetchTypeUserInitiatedUpdateMailboxList;
 EMAIL_EXPORT void *EMGroupedSenderGroupingDescription(void);
-EMAIL_EXPORT void *EMInstantAnswersDefaultLimit(void);
-EMAIL_EXPORT void *EMInvalidCount(void);
+EMAIL_EXPORT extern const int64_t EMInstantAnswersDefaultLimit;
+EMAIL_EXPORT extern const int64_t EMInvalidCount;
 EMAIL_EXPORT void *EMIsGreymatterAvailable(void);
 EMAIL_EXPORT void *EMIsGreymatterSupported(void);
 EMAIL_EXPORT void *EMLogAttachments(void);
@@ -428,7 +429,7 @@ EMAIL_EXPORT void *EMLogSearchableIndexStatus(void);
 EMAIL_EXPORT void *EMLogUtilities(void);
 EMAIL_EXPORT void *EMMailCleanupIsFeatureEnabled(void);
 EMAIL_EXPORT void *EMMarkAsReadBehaviorExplanation(void);
-EMAIL_EXPORT void *EMMessageListDefaultSectionIndex(void);
+EMAIL_EXPORT extern const int64_t EMMessageListDefaultSectionIndex;
 EMAIL_EXPORT void *EMPrivacyProxyIsDisabledForNetwork(void);
 EMAIL_EXPORT void *EMRecodeDataToNetwork(void);
 EMAIL_EXPORT void *EMResetFeatureOverrides(void);
@@ -439,7 +440,7 @@ EMAIL_EXPORT void *EMShortStringFromSubtype(void);
 EMAIL_EXPORT void *EMStringFromCategorizationState(void);
 EMAIL_EXPORT void *EMStringFromCategoryType(void);
 EMAIL_EXPORT void *EMStringFromSubtype(void);
-EMAIL_EXPORT void *EMTopHitsQueryDefaultLimit(void);
+EMAIL_EXPORT extern const int64_t EMTopHitsQueryDefaultLimit;
 EMAIL_EXPORT void *NSStringFromEMSmartMailboxType(void);
 EMAIL_EXPORT void *_EMGenerativeModelsAvailabilityFeature(void);
 EMAIL_EXPORT void *_ef_log_EMBlockedSenderManager(void);
@@ -454,12 +455,12 @@ EMAIL_EXPORT void *_groupedSenderMessageListItemsPropertiesAreEqual(void);
 EMAIL_EXPORT void *combineSets(void);
 EMAIL_EXPORT void *combinedMailboxScopeForMailboxScopes(void);
 EMAIL_EXPORT void *combinedMailboxScopeForMailboxScopesHelper(void);
-EMAIL_EXPORT void *expectedNumberEmbeddingDistances(void);
+EMAIL_EXPORT extern const int64_t expectedNumberEmbeddingDistances;
 EMAIL_EXPORT void *hasMailboxPredicates(void);
 EMAIL_EXPORT void *hashForPredicate(void);
 EMAIL_EXPORT void *isExclusionPredicate(void);
-EMAIL_EXPORT void *kBiomeDataVersion(void);
-EMAIL_EXPORT void *kDaysInAMonth(void);
+EMAIL_EXPORT extern const int64_t kBiomeDataVersion;
+EMAIL_EXPORT extern const int64_t kDaysInAMonth;
 EMAIL_EXPORT void *mailboxObjectIDForConstantValue(void);
 EMAIL_EXPORT void *mailboxScopeForComparisonPredicate(void);
 EMAIL_EXPORT void *mailboxScopeForCompoundPredicate(void);
@@ -469,8 +470,8 @@ EMAIL_EXPORT void *mailboxScopeForMessageObjectIDConstantValue(void);
 EMAIL_EXPORT void *mailboxScopeForNotPredicate(void);
 EMAIL_EXPORT void *mailboxScopeForPredicate(void);
 EMAIL_EXPORT void *mailboxScopeForThreadWithPredicate(void);
-EMAIL_EXPORT void *maxValidSqDistance(void);
-EMAIL_EXPORT void *minValidSqDistance(void);
+EMAIL_EXPORT extern const int64_t maxValidSqDistance;
+EMAIL_EXPORT extern const int64_t minValidSqDistance;
 EMAIL_EXPORT void *normalizedForNotCompoundPredicate(void);
 EMAIL_EXPORT void *otherMailboxScopeForSpecialMailboxScope(void);
 EMAIL_EXPORT void *predicateFromComparisonPredicateIgnoringKeyPaths(void);
@@ -482,8 +483,8 @@ EMAIL_EXPORT void *predicatesByHashAreEqual(void);
 EMAIL_EXPORT void *predicatesByHashForPredicates(void);
 EMAIL_EXPORT void *resolveSetsForAnd(void);
 EMAIL_EXPORT void *resolveSetsForOr(void);
-EMAIL_EXPORT void *spotlightRetrievalTypeSemantic(void);
-EMAIL_EXPORT void *spotlightRetrievalTypeSyntactic(void);
+EMAIL_EXPORT extern const int64_t spotlightRetrievalTypeSemantic;
+EMAIL_EXPORT extern const int64_t spotlightRetrievalTypeSyntactic;
 
 /* Rung 4: values from a guest probe (see PROVENANCE.md). GUESS: const and the exact type. */
 EMAIL_EXPORT extern const long kEMMailSearchUIBiomeLoggerMaximumMessagesCountInSection;

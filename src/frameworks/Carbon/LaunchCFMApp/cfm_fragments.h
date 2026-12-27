@@ -60,6 +60,9 @@ struct cfm_connection {
 	unsigned uses;      /* references to the fragment and not closed (kFindCFrag takes none) */
 	int private_copy;   /* made by kPrivateCFragCopy: not found by name afterwards */
 	int initializing;   /* its initialization routine is running, on init_thread of the table */
+	/* the program itself (cfm_fragments_add_program): fragment is the caller's and stays, with its container, as long as the table */
+	const uint8_t *program;
+	uint32_t program_length;
 	struct cfm_symbol_cache *symbols;
 	size_t symbol_count, symbol_capacity;
 };
@@ -102,6 +105,13 @@ int cfm_fragments_own_init(struct cfm_fragments *f);
 /* Nonzero on success. host must stay valid until cfm_fragments_destroy. */
 int cfm_fragments_init(struct cfm_fragments *f, const struct cfm_host *host);
 void cfm_fragments_destroy(struct cfm_fragments *f);
+
+/* The connection to the program that the process runs, prepared from the length bytes at container: kFindCFrag of
+   GetDiskFragment and GetMemFragment with no name finds it for those bytes, and FindSymbol and the symbol calls work
+   on it. fragment and container stay the caller's and must outlive the table; closing the connection takes no use and
+   frees nothing. Nonzero on success. */
+int cfm_fragments_add_program(struct cfm_fragments *f, const struct cfm_fragment *fragment, const uint8_t *container,
+	uint32_t length);
 
 /* GetSharedLibrary: the connection to the library called name, by the rules of the reference (RT p. 1-17, step 1: a
    connection to a library the process already has is used again, GUESS G1). options is CFM_LOAD_REFERENCE (use the

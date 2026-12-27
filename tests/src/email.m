@@ -11,6 +11,7 @@
 #import <Foundation/Foundation.h>
 #import <Email/Email.h>
 #include <dlfcn.h>
+#include <mach-o/getsect.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <libkern/OSByteOrder.h>
@@ -523,25 +524,52 @@ static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
 
 static const char *const kFunctions[] = {
 	"EMBIMIIncomingServerHighLevelDomainIsAllowlisted", "EMBIMIIncomingServerIsAllowlisted", "EMBIMIMailProviderDisplayNameForIncomingMailServer",
-	"EMBlackPearlIsFeatureEnabled", "EMBlackPearlIsLanguageSupported", "EMCategoryFromSubtype", "EMCategoryTypeFromString", "EMDatabaseIDUndefined",
-	"EMFeatureOverride", "EMFetchTypeBackground", "EMFetchTypeCompacting", "EMFetchTypeForced", "EMFetchTypeForcedAll", "EMFetchTypeLaunch",
-	"EMFetchTypePowerNap", "EMFetchTypePush", "EMFetchTypeResume", "EMFetchTypeScheduled", "EMFetchTypeStandardMailbox", "EMFetchTypeUserInitiatedMailbox",
-	"EMFetchTypeUserInitiatedUpdateMailboxList", "EMGroupedSenderGroupingDescription", "EMInstantAnswersDefaultLimit", "EMInvalidCount",
+	"EMBlackPearlIsFeatureEnabled", "EMBlackPearlIsLanguageSupported", "EMCategoryFromSubtype", "EMCategoryTypeFromString",
+	"EMFeatureOverride",
+ "EMGroupedSenderGroupingDescription",
 	"EMIsGreymatterAvailable", "EMIsGreymatterSupported", "EMLogAttachments", "EMLogBIMI", "EMLogCategoryMessageLoading", "EMLogCompose", "EMLogMailDrop",
 	"EMLogSearch", "EMLogSearchableIndexStatus", "EMLogUtilities", "EMMailCleanupIsFeatureEnabled", "EMMarkAsReadBehaviorExplanation",
-	"EMMessageListDefaultSectionIndex", "EMPrivacyProxyIsDisabledForNetwork", "EMRecodeDataToNetwork", "EMResetFeatureOverrides", "EMSetFeatureOverride",
+ "EMPrivacyProxyIsDisabledForNetwork", "EMRecodeDataToNetwork", "EMResetFeatureOverrides", "EMSetFeatureOverride",
 	"EMShortStringForCategory", "EMShortStringFromCategoryType", "EMShortStringFromSubtype", "EMStringFromCategorizationState", "EMStringFromCategoryType",
-	"EMStringFromSubtype", "EMTopHitsQueryDefaultLimit", "NSStringFromEMSmartMailboxType", "_EMGenerativeModelsAvailabilityFeature",
+	"EMStringFromSubtype", "NSStringFromEMSmartMailboxType", "_EMGenerativeModelsAvailabilityFeature",
 	"_ef_log_EMBlockedSenderManager", "_ef_log_EMCategorizationSyncManager", "_ef_log_EMFocusController", "_ef_log_EMGroupedSenderCollectionItemID",
 	"_ef_log_EMMailboxCategoryCloudStorage", "_ef_log_EMRemoteContentURLSession", "_ef_log_EMSMIMEUtilities", "_ef_log_EMServerConfiguration",
 	"_groupedSenderMessageListItemsPropertiesAreEqual", "combineSets", "combinedMailboxScopeForMailboxScopes",
-	"combinedMailboxScopeForMailboxScopesHelper", "expectedNumberEmbeddingDistances", "hasMailboxPredicates", "hashForPredicate", "isExclusionPredicate",
-	"kBiomeDataVersion", "kDaysInAMonth", "mailboxObjectIDForConstantValue", "mailboxScopeForComparisonPredicate", "mailboxScopeForCompoundPredicate",
+	"combinedMailboxScopeForMailboxScopesHelper", "hasMailboxPredicates", "hashForPredicate", "isExclusionPredicate",
+ "mailboxObjectIDForConstantValue", "mailboxScopeForComparisonPredicate", "mailboxScopeForCompoundPredicate",
 	"mailboxScopeForMailboxObjectIDValue", "mailboxScopeForMailboxTypeValue", "mailboxScopeForMessageObjectIDConstantValue", "mailboxScopeForNotPredicate",
-	"mailboxScopeForPredicate", "mailboxScopeForThreadWithPredicate", "maxValidSqDistance", "minValidSqDistance", "normalizedForNotCompoundPredicate",
+	"mailboxScopeForPredicate", "mailboxScopeForThreadWithPredicate", "normalizedForNotCompoundPredicate",
 	"otherMailboxScopeForSpecialMailboxScope", "predicateFromComparisonPredicateIgnoringKeyPaths", "predicateFromCompoundPredicateWithChangeBlock",
 	"predicateFromPredicateIgnoringKeyPaths", "predicateFromPredicateIgnoringPredicates", "predicatesAreEqual", "predicatesByHashAreEqual",
-	"predicatesByHashForPredicates", "resolveSetsForAnd", "resolveSetsForOr", "spotlightRetrievalTypeSemantic", "spotlightRetrievalTypeSyntactic",
+	"predicatesByHashForPredicates", "resolveSetsForAnd", "resolveSetsForOr",
+};
+
+// Constants: data in __TEXT,__const with the bytes that macOS 26.7.3 has.
+static const struct { const char *name; size_t size; unsigned long long bytes; } kConstants[] = {
+	{"EMDatabaseIDUndefined", 8, 0xffffffffffffffffULL},
+	{"EMFetchTypeBackground", 4, 0x0000000000400010ULL},
+	{"EMFetchTypeCompacting", 4, 0x0000000000b0801dULL},
+	{"EMFetchTypeForced", 4, 0x0000000000500031ULL},
+	{"EMFetchTypeForcedAll", 4, 0x000000000060007dULL},
+	{"EMFetchTypeLaunch", 4, 0x0000000000700074ULL},
+	{"EMFetchTypePowerNap", 4, 0x0000000000a06000ULL},
+	{"EMFetchTypePush", 4, 0x0000000000800120ULL},
+	{"EMFetchTypeResume", 4, 0x000000000030007cULL},
+	{"EMFetchTypeScheduled", 4, 0x0000000000d00210ULL},
+	{"EMFetchTypeStandardMailbox", 4, 0x000000000020006dULL},
+	{"EMFetchTypeUserInitiatedMailbox", 4, 0x000000000010006fULL},
+	{"EMFetchTypeUserInitiatedUpdateMailboxList", 4, 0x0000000000c0006fULL},
+	{"EMInstantAnswersDefaultLimit", 8, 0x0000000000000001ULL},
+	{"EMInvalidCount", 8, 0xffffffffffffffffULL},
+	{"EMMessageListDefaultSectionIndex", 8, 0x7fffffffffffffffULL},
+	{"EMTopHitsQueryDefaultLimit", 8, 0x0000000000000002ULL},
+	{"expectedNumberEmbeddingDistances", 8, 0x0000000000000003ULL},
+	{"kBiomeDataVersion", 8, 0x0000000000000001ULL},
+	{"kDaysInAMonth", 8, 0x000000000000001eULL},
+	{"maxValidSqDistance", 8, 0x0000000000000004ULL},
+	{"minValidSqDistance", 8, 0x0000000000000000ULL},
+	{"spotlightRetrievalTypeSemantic", 8, 0x0000000000000002ULL},
+	{"spotlightRetrievalTypeSyntactic", 8, 0x0000000000000001ULL},
 };
 
 enum {
@@ -918,6 +946,17 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
+		for (size_t i = 0; i < sizeof(kConstants) / sizeof(kConstants[0]); ++i) {
+			const void *value = dlsym(h, kConstants[i].name);
+			f += check_sym_owner((void *)value, hdr, kConstants[i].name);
+			Dl_info info;
+			unsigned long size = 0;
+			const uint8_t *text = value && dladdr(value, &info) ? getsectiondata((const struct mach_header_64 *)info.dli_fbase, "__TEXT", "__const", &size) : NULL;
+			if (!text || (const uint8_t *)value < text || (const uint8_t *)value >= text + size || memcmp(value, &kConstants[i].bytes, kConstants[i].size)) {
+				fprintf(stderr, "FAIL constant %s\n", kConstants[i].name);
+				++f;
+			}
+		}
 		for (int i = 0; i < kFunctionCount; ++i) {
 			void *(*fn)(void) = (void *(*)(void))dlsym(h, kFunctions[i]);
 			f += check_sym_owner((void *)fn, hdr, kFunctions[i]);

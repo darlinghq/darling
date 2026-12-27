@@ -398,23 +398,23 @@ EMAIL_STUB_FN(EMBlackPearlIsFeatureEnabled)
 EMAIL_STUB_FN(EMBlackPearlIsLanguageSupported)
 EMAIL_STUB_FN(EMCategoryFromSubtype)
 EMAIL_STUB_FN(EMCategoryTypeFromString)
-EMAIL_STUB_FN(EMDatabaseIDUndefined)
+EMAIL_EXPORT const int64_t EMDatabaseIDUndefined = -1;
 EMAIL_STUB_FN(EMFeatureOverride)
-EMAIL_STUB_FN(EMFetchTypeBackground)
-EMAIL_STUB_FN(EMFetchTypeCompacting)
-EMAIL_STUB_FN(EMFetchTypeForced)
-EMAIL_STUB_FN(EMFetchTypeForcedAll)
-EMAIL_STUB_FN(EMFetchTypeLaunch)
-EMAIL_STUB_FN(EMFetchTypePowerNap)
-EMAIL_STUB_FN(EMFetchTypePush)
-EMAIL_STUB_FN(EMFetchTypeResume)
-EMAIL_STUB_FN(EMFetchTypeScheduled)
-EMAIL_STUB_FN(EMFetchTypeStandardMailbox)
-EMAIL_STUB_FN(EMFetchTypeUserInitiatedMailbox)
-EMAIL_STUB_FN(EMFetchTypeUserInitiatedUpdateMailboxList)
+EMAIL_EXPORT const int32_t EMFetchTypeBackground = 0x00400010;
+EMAIL_EXPORT const int32_t EMFetchTypeCompacting = 0x00b0801d;
+EMAIL_EXPORT const int32_t EMFetchTypeForced = 0x00500031;
+EMAIL_EXPORT const int32_t EMFetchTypeForcedAll = 0x0060007d;
+EMAIL_EXPORT const int32_t EMFetchTypeLaunch = 0x00700074;
+EMAIL_EXPORT const int32_t EMFetchTypePowerNap = 0x00a06000;
+EMAIL_EXPORT const int32_t EMFetchTypePush = 0x00800120;
+EMAIL_EXPORT const int32_t EMFetchTypeResume = 0x0030007c;
+EMAIL_EXPORT const int32_t EMFetchTypeScheduled = 0x00d00210;
+EMAIL_EXPORT const int32_t EMFetchTypeStandardMailbox = 0x0020006d;
+EMAIL_EXPORT const int32_t EMFetchTypeUserInitiatedMailbox = 0x0010006f;
+EMAIL_EXPORT const int32_t EMFetchTypeUserInitiatedUpdateMailboxList = 0x00c0006f;
 EMAIL_STUB_FN(EMGroupedSenderGroupingDescription)
-EMAIL_STUB_FN(EMInstantAnswersDefaultLimit)
-EMAIL_STUB_FN(EMInvalidCount)
+EMAIL_EXPORT const int64_t EMInstantAnswersDefaultLimit = 1;
+EMAIL_EXPORT const int64_t EMInvalidCount = -1;
 EMAIL_STUB_FN(EMIsGreymatterAvailable)
 EMAIL_STUB_FN(EMIsGreymatterSupported)
 EMAIL_STUB_FN(EMLogAttachments)
@@ -427,7 +427,7 @@ EMAIL_STUB_FN(EMLogSearchableIndexStatus)
 EMAIL_STUB_FN(EMLogUtilities)
 EMAIL_STUB_FN(EMMailCleanupIsFeatureEnabled)
 EMAIL_STUB_FN(EMMarkAsReadBehaviorExplanation)
-EMAIL_STUB_FN(EMMessageListDefaultSectionIndex)
+EMAIL_EXPORT const int64_t EMMessageListDefaultSectionIndex = INT64_MAX;
 EMAIL_STUB_FN(EMPrivacyProxyIsDisabledForNetwork)
 EMAIL_STUB_FN(EMRecodeDataToNetwork)
 EMAIL_STUB_FN(EMResetFeatureOverrides)
@@ -438,7 +438,7 @@ EMAIL_STUB_FN(EMShortStringFromSubtype)
 EMAIL_STUB_FN(EMStringFromCategorizationState)
 EMAIL_STUB_FN(EMStringFromCategoryType)
 EMAIL_STUB_FN(EMStringFromSubtype)
-EMAIL_STUB_FN(EMTopHitsQueryDefaultLimit)
+EMAIL_EXPORT const int64_t EMTopHitsQueryDefaultLimit = 2;
 EMAIL_STUB_FN(NSStringFromEMSmartMailboxType)
 EMAIL_STUB_FN(_EMGenerativeModelsAvailabilityFeature)
 EMAIL_STUB_FN(_ef_log_EMBlockedSenderManager)
@@ -453,12 +453,12 @@ EMAIL_STUB_FN(_groupedSenderMessageListItemsPropertiesAreEqual)
 EMAIL_STUB_FN(combineSets)
 EMAIL_STUB_FN(combinedMailboxScopeForMailboxScopes)
 EMAIL_STUB_FN(combinedMailboxScopeForMailboxScopesHelper)
-EMAIL_STUB_FN(expectedNumberEmbeddingDistances)
+EMAIL_EXPORT const int64_t expectedNumberEmbeddingDistances = 3;
 EMAIL_STUB_FN(hasMailboxPredicates)
 EMAIL_STUB_FN(hashForPredicate)
 EMAIL_STUB_FN(isExclusionPredicate)
-EMAIL_STUB_FN(kBiomeDataVersion)
-EMAIL_STUB_FN(kDaysInAMonth)
+EMAIL_EXPORT const int64_t kBiomeDataVersion = 1;
+EMAIL_EXPORT const int64_t kDaysInAMonth = 30;
 EMAIL_STUB_FN(mailboxObjectIDForConstantValue)
 EMAIL_STUB_FN(mailboxScopeForComparisonPredicate)
 EMAIL_STUB_FN(mailboxScopeForCompoundPredicate)
@@ -468,8 +468,8 @@ EMAIL_STUB_FN(mailboxScopeForMessageObjectIDConstantValue)
 EMAIL_STUB_FN(mailboxScopeForNotPredicate)
 EMAIL_STUB_FN(mailboxScopeForPredicate)
 EMAIL_STUB_FN(mailboxScopeForThreadWithPredicate)
-EMAIL_STUB_FN(maxValidSqDistance)
-EMAIL_STUB_FN(minValidSqDistance)
+EMAIL_EXPORT const int64_t maxValidSqDistance = 4;
+EMAIL_EXPORT const int64_t minValidSqDistance = 0;
 EMAIL_STUB_FN(normalizedForNotCompoundPredicate)
 EMAIL_STUB_FN(otherMailboxScopeForSpecialMailboxScope)
 EMAIL_STUB_FN(predicateFromComparisonPredicateIgnoringKeyPaths)
@@ -481,8 +481,8 @@ EMAIL_STUB_FN(predicatesByHashAreEqual)
 EMAIL_STUB_FN(predicatesByHashForPredicates)
 EMAIL_STUB_FN(resolveSetsForAnd)
 EMAIL_STUB_FN(resolveSetsForOr)
-EMAIL_STUB_FN(spotlightRetrievalTypeSemantic)
-EMAIL_STUB_FN(spotlightRetrievalTypeSyntactic)
+EMAIL_EXPORT const int64_t spotlightRetrievalTypeSemantic = 2;
+EMAIL_EXPORT const int64_t spotlightRetrievalTypeSyntactic = 1;
 #undef EMAIL_STUB_FN
 
 /* Rung 4: values from a guest probe (see PROVENANCE.md). GUESS: const and the exact type. */

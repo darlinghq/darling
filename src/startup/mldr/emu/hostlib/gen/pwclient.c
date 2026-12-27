@@ -160,6 +160,7 @@ static const char strings[] =
 	"darling_pw_stream_unlock\0"
 	"darling_pw_stream_wait\0"
 	"darling_pw_stream_wait_event\0"
+	"darling_pw_stream_wake\0"
 	"darling_pw_volume_close\0"
 	"darling_pw_volume_get\0"
 	"darling_pw_volume_open\0"
@@ -367,13 +368,14 @@ static const struct emu_hl_func funcs[] = {
 	{ 3670 /* darling_pw_stream_unlock */, 50, 7, 0 },
 	{ 3695 /* darling_pw_stream_wait */, 69, 7, 0 },
 	{ 3718 /* darling_pw_stream_wait_event */, 69, 7, 0 },
-	{ 3747 /* darling_pw_volume_close */, 70, 7, 0 },
-	{ 3771 /* darling_pw_volume_get */, 73, 7, 0 },
-	{ 3793 /* darling_pw_volume_open */, 77, 7, 0 },
-	{ 3816 /* darling_pw_volume_open_node */, 79, 7, 0 },
-	{ 3844 /* darling_pw_volume_set_linear */, 80, 7, 0 },
-	{ 3873 /* darling_pw_volume_set_mute */, 81, 7, 0 },
-	{ 3900 /* darling_pw_volume_wait */, 82, 7, 0 },
+	{ 3747 /* darling_pw_stream_wake */, 50, 7, 0 },
+	{ 3770 /* darling_pw_volume_close */, 70, 7, 0 },
+	{ 3794 /* darling_pw_volume_get */, 73, 7, 0 },
+	{ 3816 /* darling_pw_volume_open */, 77, 7, 0 },
+	{ 3839 /* darling_pw_volume_open_node */, 79, 7, 0 },
+	{ 3867 /* darling_pw_volume_set_linear */, 80, 7, 0 },
+	{ 3896 /* darling_pw_volume_set_mute */, 81, 7, 0 },
+	{ 3923 /* darling_pw_volume_wait */, 82, 7, 0 },
 };
 
 const struct emu_hl_library emu_hl_lib_pwclient = {

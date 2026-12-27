@@ -4,6 +4,7 @@
 #ifndef EMAILCORE_H
 #define EMAILCORE_H
 
+#include <stdint.h>
 #import <Foundation/Foundation.h>
 #import <EmailFoundation/EmailFoundation.h>
 
@@ -256,8 +257,8 @@ EMAILCORE_EXPORT void *ECBeginDisallowingNetworkActivity(void);
 EMAILCORE_EXPORT void *ECBytesInEncodingCanBeConcatenated(void);
 EMAILCORE_EXPORT void *ECConvertCharacterSetNameToEncoding(void);
 EMAILCORE_EXPORT void *ECConvertEncodingToCharacterSetName(void);
-EMAILCORE_EXPORT void *ECDefaultNumberOfDaysToKeepJunk(void);
-EMAILCORE_EXPORT void *ECDefaultNumberOfDaysToKeepTrash(void);
+EMAILCORE_EXPORT extern const int64_t ECDefaultNumberOfDaysToKeepJunk;
+EMAILCORE_EXPORT extern const int64_t ECDefaultNumberOfDaysToKeepTrash;
 EMAILCORE_EXPORT void *ECEncodingIsASCIISuperset(void);
 EMAILCORE_EXPORT void *ECEndDisallowingNetworkActivity(void);
 EMAILCORE_EXPORT void *ECFindHTMLEntity(void);
