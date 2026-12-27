@@ -13,7 +13,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 		PRIVATE_FRAMEWORK
 		SOURCES src/Recording.swift
 		MODULES Foundation
-		NATIVE_SOURCES src/TUCallCenter.m
+		NATIVE_SOURCES src/TUConstants.m src/TUStubs.m
 		LINK_FLAGS -Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift
 		LIBRARIES Foundation
 	)
