@@ -63,10 +63,12 @@ mkdir -p "$OUT/lib" "$OUT/g"
 ARCH=ppc PPC_PREFIX="$PPC_PREFIX" JOBS="${JOBS:-4}" /bin/bash "$LIBSYS/libc/build_libc.sh" "$MUSL" "$OUT/lib" > "$OUT/libc.log" 2>&1 || { tail -30 "$OUT/libc.log"; exit 1; }
 "$T-gcc" -O2 -mlong-double-64 -fPIC -fno-common -fno-stack-protector -ffreestanding -fno-builtin \
 	-c "$LIBSYS/libsystem_malloc.c" -o "$OUT/lib/libsystem_malloc.o"
+"$T-gcc" -O2 -mlong-double-64 -fPIC -fno-common -fno-stack-protector -ffreestanding -fno-builtin \
+	-c "$LIBSYS/libsystem_st.c" -o "$OUT/lib/libsystem_st.o"
 "$T-as" -arch ppc -o "$OUT/lib/libsystem_ppc.o" "$PG/libsystem_ppc.s"
 "$T-as" -arch ppc -o "$OUT/lib/setjmp_ppc.o" "$LIBSYS/libc/glue/setjmp_ppc.s"
 "$T-ld" -arch ppc -dylib -macosx_version_min 10.6 -install_name /usr/lib/libSystem.B.dylib \
-	-o "$OUT/lib/libSystem.B.dylib" "$OUT/lib/libsystem_ppc.o" "$OUT/lib/libsystem_malloc.o" "$OUT/lib/setjmp_ppc.o" $(cat "$OUT/lib/libc/gen/objs.txt")
+	-o "$OUT/lib/libSystem.B.dylib" "$OUT/lib/libsystem_ppc.o" "$OUT/lib/libsystem_malloc.o" "$OUT/lib/libsystem_st.o" "$OUT/lib/setjmp_ppc.o" $(cat "$OUT/lib/libc/gen/objs.txt")
 LIB="$OUT/lib/libSystem.B.dylib"
 LIB_UNDEF="$("$T-nm" -u "$LIB")" || fail "nm failed on libSystem"
 [ -z "$LIB_UNDEF" ] || fail "PPC libSystem has undefined symbols"
