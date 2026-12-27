@@ -21,6 +21,7 @@ typedef struct {
 	uint64_t token;
 	uint32_t flags;
 	int used;
+	uint64_t seq; /* submission order, so an abandoned drain reports its frames in decode order whatever slot they sit in */
 } infl_entry;
 
 /* What the VT callback holds. It outlives the engine when a slow drain is abandoned, so it owns q_lock and the closed flag: the
@@ -44,6 +45,7 @@ struct vdec_engine {
 	node *q;
 	uint32_t qhead, qcount;
 	infl_entry *infl;
+	uint64_t infl_seq; /* feed's, under q_lock */
 	uint32_t *freel, nfree;
 	dispatch_semaphore_t deliver_sem, credit_sem;
 	atomic_int started, start_status, start_host;

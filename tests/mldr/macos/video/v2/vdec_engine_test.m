@@ -369,13 +369,13 @@ static void t_stall(AVURLAsset *a, NSArray<ClipSample *> *smp)
 }
 
 /* Releases of a slot that is not held, out of range, with a stale generation or twice are ignored and counted; only the right
- * one frees the slot. DISCONTINUITY records are decoded like any other until T3b. */
+ * one frees the slot. A DISCONTINUITY keyframe is decoded after a drain. */
 static void t_releases(AVURLAsset *a, NSArray<ClipSample *> *smp)
 {
 	Fake *f = fake_new(64, 2, slot_bytes_for(a, VDEC_OUT_420V));
 	vdec_engine *e = start(f, 2, VDEC_OUT_420V, a);
 	for (NSUInteger i = 0; i < 4; i++)
-		submit(f, (smp[i].sync ? VDEC_REC_KEYFRAME : 0) | (i == 1 ? VDEC_REC_DISCONTINUITY : 0), i, smp[i], nil);
+		submit(f, (smp[i].sync ? VDEC_REC_KEYFRAME : 0) | (i == 0 ? VDEC_REC_DISCONTINUITY : 0), i, smp[i], nil);
 	submit(f, VDEC_REC_BARRIER, 100000, nil, nil);
 	vdec_desc d[3];
 	CHECK(consume(f, &d[0], 5) && consume(f, &d[1], 5), @"no first two frames");
@@ -483,17 +483,13 @@ static void t_small_slot(AVURLAsset *a, NSArray<ClipSample *> *smp)
 	fake_free(f);
 }
 
-/* Callbacks that take 3 s must not hold close() up: the drain gives up at 2 s and a background block invalidates the session.
- * The bound is 2 s plus at most one VT call already in flight (here one callback), plus a margin. */
+/* Callbacks that never return must not hold close() up: the drain gives up at 2 s and a background block invalidates the
+ * session. The gate parks them, so no VT call blocks and the bound is 2 s plus scheduling slack. */
 static void t_slow_close(AVURLAsset *a, NSArray<ClipSample *> *smp)
 {
-	const double delay = 3.0;
 	Fake *f = fake_new(8, 4, slot_bytes_for(a, VDEC_OUT_420V));
-	submit(f, VDEC_REC_FORMAT, 0, nil, clip_avcc(a));
-	setenv("DH_VDEC_TEST_CB_DELAY_US", "3000000", 1);
-	vdec_engine *e;
-	CHECK(!start_ex(f, 4, VDEC_OUT_420V, &e), @"start");
-	unsetenv("DH_VDEC_TEST_CB_DELAY_US");
+	vdec_engine *e = start(f, 4, VDEC_OUT_420V, a);
+	vdec_engine_test_hold(0);
 	for (NSUInteger i = 0; i < 3; i++)
 		submit_sample(f, smp, i);
 	submit(f, VDEC_REC_BARRIER, 100000, nil, nil);
@@ -501,8 +497,9 @@ static void t_slow_close(AVURLAsset *a, NSArray<ClipSample *> *smp)
 	CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent();
 	vdec_engine_close(e);
 	double took = CFAbsoluteTimeGetCurrent() - t0;
-	CHECK(took < 2.0 + delay + 0.5, @"close took %.2f s with %.0f s callbacks", took, delay);
+	CHECK(took < 2.0 + 1.5, @"close took %.2f s with the callbacks parked", took);
 	CHECK(vdec_engine_live_threads() == 0, @"threads alive");
+	vdec_engine_test_release();
 	CHECK(vdec_engine_wait_background(40), @"the drain block never ended");
 	fake_free(f);
 }
@@ -532,6 +529,62 @@ static void t_close(AVURLAsset *a, NSArray<ClipSample *> *smp)
 	}
 }
 
+static vdec_desc at(NSArray<NSValue *> *a, NSUInteger i)
+{
+	vdec_desc d;
+	[a[i] getValue:&d];
+	return d;
+}
+
+/* A drain that times out leaves late callbacks behind. The gate parks every callback after the first, so one frame is delivered and
+ * the other four are in flight when the drain gives up. Each of them must come out once, as DROPPED/PROVIDER, in submission order
+ * after that frame, then the BARRIER, then a record after it. Releasing the gate with the engine still open must add nothing, and
+ * credits return to 0. The table hands out slots from the top, so the held frames sit in descending slots whatever the first frame's
+ * callback frees: table order is never submission order here. */
+static void t_abandon(AVURLAsset *a, NSArray<ClipSample *> *smp)
+{
+	Fake *f = fake_new(64, 8, slot_bytes_for(a, VDEC_OUT_420V));
+	vdec_engine *e = start(f, 8, VDEC_OUT_420V, a);
+	vdec_engine_test_hold(1);
+	for (NSUInteger i = 0; i < 5; i++)
+		submit(f, smp[i].sync ? VDEC_REC_KEYFRAME : 0, 10 + i, smp[i], nil);
+	submit(f, VDEC_REC_BARRIER, 500, nil, nil);
+	submit(f, 0, 20, smp[5], nil); /* after the barrier, on a dead engine */
+	const NSUInteger want = 7;
+	NSMutableArray<NSValue *> *all = [NSMutableArray array];
+	vdec_desc d;
+	while (all.count < want && consume(f, &d, 10))
+		[all addObject:[NSValue valueWithBytes:&d objCType:@encode(vdec_desc)]];
+	CHECK(all.count == want, @"%lu descriptors, want %lu", (unsigned long)all.count, (unsigned long)want);
+	CHECK(!consume(f, &d, 0.5), @"a descriptor beyond the %lu expected (kind %u token %llu)", (unsigned long)want,
+	    d.kind, d.token);
+	d = at(all, 0);
+	CHECK(d.kind == VDEC_FRAME_FRAME, @"descriptor 0 is kind %u", d.kind);
+	uint64_t prev = 0;
+	for (NSUInteger i = 1; i < 5; i++) {
+		d = at(all, i);
+		CHECK(d.kind == VDEC_FRAME_DROPPED && d.status == VDEC_E_PROVIDER && d.token >= 10 && d.token < 15 && d.token > prev,
+		    @"descriptor %lu kind %u status %d token %llu after %llu", (unsigned long)i, d.kind, d.status, d.token, prev);
+		prev = d.token;
+	}
+	vdec_engine_stats st;
+	vdec_engine_stats_get(e, &st);
+	CHECK(st.drain_timeouts == 1 && st.cb_calls == 1 && st.decode_calls == 5, @"%u timeouts, %u callbacks, %u decodes",
+	    st.drain_timeouts, st.cb_calls, st.decode_calls);
+	d = at(all, 5);
+	CHECK(d.kind == VDEC_FRAME_BARRIER && d.token == 500, @"descriptor 5 is kind %u token %llu, want the marker", d.kind, d.token);
+	d = at(all, 6);
+	CHECK(d.kind == VDEC_FRAME_DROPPED && d.token == 20 && d.status == VDEC_E_PROVIDER, @"after the marker: kind %u token %llu status %d",
+	    d.kind, d.token, d.status);
+	vdec_engine_test_release();
+	CHECK(vdec_engine_wait_background(40), @"the drain block never ended");
+	CHECK(!consume(f, &d, 0.5), @"a late callback published kind %u token %llu", d.kind, d.token);
+	vdec_engine_stats_get(e, &st);
+	CHECK(st.cb_calls == 1 && st.inflight == 0, @"%u callbacks and inflight %u after the release", st.cb_calls, st.inflight);
+	vdec_engine_close(e);
+	fake_free(f);
+}
+
 int main(int argc, char **argv)
 {
 	@autoreleasepool {
@@ -553,6 +606,7 @@ int main(int argc, char **argv)
 		t_start_errors(a, smp);
 		t_releases(a, smp);
 		t_small_slot(a, smp);
+		t_abandon(a, smp);
 		t_close(a, smp);
 		t_slow_close(a, smp);
 		puts("vdec_engine_test OK");

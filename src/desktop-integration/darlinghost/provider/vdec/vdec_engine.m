@@ -14,6 +14,13 @@
 atomic_int vdec_g_threads;
 #ifdef DH_TEST_HOOKS
 static atomic_int g_background;
+/* The test gate: from the hold_from-th callback on, vt_cb retains its frame and parks the real body on a group until release, so
+ * VT never blocks and a drain times out at a moment the test chooses. Guarded by gate_lock; blocks hold their own references. */
+static pthread_mutex_t gate_lock = PTHREAD_MUTEX_INITIALIZER;
+static int gate_on;
+static unsigned gate_from, gate_seen;
+static dispatch_group_t gate_group;
+static dispatch_semaphore_t gate_sem;
 #endif
 
 int vdec_engine_live_threads(void)
@@ -29,6 +36,29 @@ int vdec_engine_wait_background(int secs)
 	return atomic_load(&g_background) == 0;
 }
 #define BG(op) atomic_##op(&g_background, 1)
+
+void vdec_engine_test_hold(unsigned from)
+{
+	pthread_mutex_lock(&gate_lock);
+	gate_on = 1;
+	gate_from = from;
+	gate_seen = 0;
+	gate_group = dispatch_group_create();
+	gate_sem = dispatch_semaphore_create(0);
+	pthread_mutex_unlock(&gate_lock);
+}
+
+void vdec_engine_test_release(void)
+{
+	pthread_mutex_lock(&gate_lock);
+	dispatch_semaphore_t sem = gate_sem;
+	gate_on = 0;
+	gate_group = nil;
+	gate_sem = nil;
+	pthread_mutex_unlock(&gate_lock);
+	if (sem)
+		dispatch_semaphore_signal(sem);
+}
 #else
 #define BG(op) ((void)0)
 #endif
@@ -80,14 +110,8 @@ static void take_credit(vdec_engine *e)
 	atomic_fetch_add(&e->inflight, 1);
 }
 
-static void vt_cb(void *ctx, void *refcon, OSStatus st, VTDecodeInfoFlags info, CVImageBufferRef pb, CMTime pts, CMTime dur)
+static void vt_cb_body(vdec_vt *h, void *refcon, OSStatus st, VTDecodeInfoFlags info, CVImageBufferRef pb, CMTime pts)
 {
-	(void)dur;
-	vdec_vt *h = ctx;
-#ifdef DH_TEST_HOOKS
-	if (h->cb_delay_us)
-		usleep(h->cb_delay_us);
-#endif
 	pthread_mutex_lock(&h->lock);
 	if (h->closed) { /* the engine is gone: an abandoned drain finished late */
 		pthread_mutex_unlock(&h->lock);
@@ -110,6 +134,59 @@ static void vt_cb(void *ctx, void *refcon, OSStatus st, VTDecodeInfoFlags info, 
 	}
 	push_locked(e, &n);
 	pthread_mutex_unlock(&h->lock);
+}
+
+static void vt_cb(void *ctx, void *refcon, OSStatus st, VTDecodeInfoFlags info, CVImageBufferRef pb, CMTime pts, CMTime dur)
+{
+	(void)dur;
+	vdec_vt *h = ctx;
+#ifdef DH_TEST_HOOKS
+	if (h->cb_delay_us)
+		usleep(h->cb_delay_us);
+	pthread_mutex_lock(&gate_lock);
+	int park = gate_on && gate_seen++ >= gate_from;
+	dispatch_group_t grp = gate_group;
+	dispatch_semaphore_t sem = gate_sem;
+	pthread_mutex_unlock(&gate_lock);
+	if (park) {
+		if (pb)
+			CFRetain(pb);
+		dispatch_group_async(grp, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+			dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
+			dispatch_semaphore_signal(sem); /* the next parked body */
+			vt_cb_body(h, refcon, st, info, pb, pts);
+			if (pb)
+				CFRelease(pb);
+		});
+		return;
+	}
+#endif
+	vt_cb_body(h, refcon, st, info, pb, pts);
+}
+
+/* A drain that timed out: from here every late callback returns on closed without touching the table, so each frame still in
+ * flight is answered here instead, once, with the credit it already holds. Decode order, not table order. */
+static void abandon_inflight(vdec_engine *e)
+{
+	uint32_t order[e->qcap], n = 0;
+	pthread_mutex_lock(&e->vt->lock);
+	e->vt->closed = 1;
+	for (uint32_t i = 0; i < e->qcap; i++) {
+		if (!e->infl[i].used)
+			continue;
+		uint32_t j = n++;
+		for (; j > 0 && e->infl[order[j - 1]].seq > e->infl[i].seq; j--)
+			order[j] = order[j - 1];
+		order[j] = i;
+	}
+	for (uint32_t k = 0; k < n; k++) {
+		infl_entry *in = &e->infl[order[k]];
+		node d = { VDEC_FRAME_DROPPED, in->flags, in->token, kCMTimeInvalid, NULL, VDEC_E_PROVIDER, 0 };
+		in->used = 0;
+		e->freel[e->nfree++] = order[k];
+		push_locked(e, &d);
+	}
+	pthread_mutex_unlock(&e->vt->lock);
 }
 
 typedef struct {
@@ -139,10 +216,19 @@ static void drain(vdec_engine *e)
 	dispatch_semaphore_t done = d->done;
 	vdec_vt *vt = e->vt;
 	VTDecompressionSessionRef s = (VTDecompressionSessionRef)CFRetain(e->sess);
+#ifdef DH_TEST_HOOKS
+	pthread_mutex_lock(&gate_lock);
+	dispatch_group_t gate = gate_group;
+	pthread_mutex_unlock(&gate_lock);
+#endif
 	BG(fetch_add);
 	dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
 		VTDecompressionSessionFinishDelayedFrames(s);
 		VTDecompressionSessionWaitForAsynchronousFrames(s);
+#ifdef DH_TEST_HOOKS
+		if (gate) /* parked callback bodies still use vt */
+			dispatch_group_wait(gate, DISPATCH_TIME_FOREVER);
+#endif
 		int prev = atomic_exchange(&d->state, 1);
 		if (prev == 2) {
 			VTDecompressionSessionInvalidate(s);
@@ -161,6 +247,7 @@ static void drain(vdec_engine *e)
 		fprintf(stderr, "vdec_engine: VT drain timed out, leaving the session to the drain block\n");
 		e->sess = NULL;
 		e->dead = 1;
+		abandon_inflight(e);
 	}
 	drain_unref(d);
 }
@@ -177,7 +264,6 @@ static void feed_record(vdec_engine *e, const vdec_rec *r)
 	uint32_t f = r->flags;
 	if (f & (VDEC_REC_FORMAT | VDEC_REC_END)) /* T3b */
 		return marker(e, VDEC_FRAME_DROPPED, r->token, VDEC_E_UNSUPPORTED);
-	/* DISCONTINUITY is decoded like any frame until T3b gives it its meaning. */
 	if ((f & ~(VDEC_REC_KEYFRAME | VDEC_REC_BARRIER | VDEC_REC_DISCONTINUITY)) ||
 	    ((f & VDEC_REC_BARRIER) && (r->len || (f & ~VDEC_REC_BARRIER))))
 		return marker(e, VDEC_FRAME_DROPPED, r->token, VDEC_E_INVAL);
@@ -188,14 +274,16 @@ static void feed_record(vdec_engine *e, const vdec_rec *r)
 		node n = { VDEC_FRAME_BARRIER, 0, r->token, kCMTimeInvalid, NULL, 0, 0 };
 		return vdec_push(e, &n);
 	}
+	if (f & VDEC_REC_DISCONTINUITY && !e->dead)
+		drain(e);
 	if (e->dead || !r->len)
 		return marker(e, VDEC_FRAME_DROPPED, r->token, e->dead ? VDEC_E_PROVIDER : VDEC_E_INVAL);
 	take_credit(e);
 	pthread_mutex_lock(&e->vt->lock);
 	uint32_t idx = e->freel[--e->nfree];
-	e->infl[idx] = (infl_entry){ r->token, f, 1 };
+	e->infl[idx] = (infl_entry){ r->token, f, 1, ++e->infl_seq };
 	pthread_mutex_unlock(&e->vt->lock);
-	vdec_sample s = { r->pts, r->dts, (f & VDEC_REC_KEYFRAME) != 0, r->data, r->len };
+	vdec_sample s = { r->pts, r->dts, (f & VDEC_REC_KEYFRAME) != 0, r->data, r->len, (f & VDEC_REC_DISCONTINUITY) != 0 };
 	CMSampleBufferRef sb = NULL;
 	OSStatus st = vdec_fmt_make_sample(&s, e->fd, &sb);
 	if (!st) {

@@ -8,6 +8,8 @@
 #include "vdec_fmt.h"
 
 #define VDEC_REC_KEYFRAME 0x1u
+/* Drains VT, then decodes the record with ResetDecoderBeforeDecoding. That discards the references, so on a non-sync sample every
+ * frame until the next keyframe comes back DROPPED with VT's status (-12909); put it on a keyframe. */
 #define VDEC_REC_DISCONTINUITY 0x2u
 #define VDEC_REC_END 0x4u
 #define VDEC_REC_BARRIER 0x8u
@@ -79,12 +81,17 @@ int vdec_engine_started(vdec_engine *e, int32_t *status, int32_t *host_status);
 /* The transport calls this when a descriptor was consumed or a release arrived. */
 void vdec_engine_poke(vdec_engine *e);
 void vdec_engine_stats_get(vdec_engine *e, vdec_engine_stats *s);
-/* Sets stop, wakes both threads, joins them, then frees. The VT drain is bounded at 2 s; past it Invalidate is left to a
- * background block. close() therefore returns within 2 s plus at most one VideoToolbox call that was already in flight. */
+/* Sets stop, wakes both threads, joins them, then frees. The VT drain is bounded at 2 s; past it the engine is dead (frames in
+ * flight come back DROPPED) and Invalidate is left to a background block, so the close-time drain adds no second 2 s. close()
+ * therefore returns within 2 s plus at most one VideoToolbox call that was already in flight. */
 void vdec_engine_close(vdec_engine *e);
 #ifdef DH_TEST_HOOKS
 /* Waits up to secs for such background blocks to end; 1 when none is left. For tests and leak checks. */
 int vdec_engine_wait_background(int secs);
+/* A gate on the VT callbacks: those numbered below `from` run normally, the rest are parked (VT gets them back at once, and a
+ * drain waits for them) until release(), which also resets the hook. */
+void vdec_engine_test_hold(unsigned from);
+void vdec_engine_test_release(void);
 #endif
 int vdec_engine_live_threads(void);
 
