@@ -21,7 +21,7 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <PDFKit/PDFKitExport.h>
 
-@class PDFDocument;
+@class PDFDocument, PDFPageText;
 
 typedef NS_ENUM(NSInteger, PDFDisplayBox) {
     kPDFDisplayBoxMediaBox = 0,
@@ -55,6 +55,7 @@ NS_ASSUME_NONNULL_BEGIN
     CGPDFPageRef _Nullable _pageRef;
     PDFDocument * _Nullable _document; // weak reference, see PDFPage.m
     NSInteger _rotation;
+    PDFPageText * _Nullable _pageText;
 }
 
 - (instancetype)init;
@@ -64,6 +65,12 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly, nullable) PDFDocument *document;
 @property (nonatomic, readonly, nullable) NSString *label;
 @property (nonatomic) NSInteger rotation;
+
+// The text of the page in content order; nil for a page of a locked document.
+@property (nonatomic, readonly, nullable) NSString *string;
+@property (nonatomic, readonly) NSUInteger numberOfCharacters;
+// In page space, for one UTF-16 unit of string.
+- (CGRect)characterBoundsAtIndex:(NSInteger)index;
 
 - (CGRect)boundsForBox:(PDFDisplayBox)box;
 - (void)drawWithBox:(PDFDisplayBox)box toContext:(CGContextRef)context;
