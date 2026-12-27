@@ -287,7 +287,7 @@ darling_guest_test(appkit_text_content_type DISPLAY LIBRARIES AppKit Foundation)
 darling_guest_test(mapkit_pitch_button DISPLAY LIBRARIES MapKit AppKit Foundation)
 
 # AuthenticationServices
-foreach (name IN ITEMS constants controller web_session_error_domain)
+foreach (name IN ITEMS constants controller passkey_configuration web_session_error_domain)
 	darling_guest_test(authenticationservices_${name} LIBRARIES AuthenticationServices)
 endforeach()
 darling_guest_test(authenticationservices_web_session_request ARC ARCHS x86_64 LIBRARIES AuthenticationServices)
