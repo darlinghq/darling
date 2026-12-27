@@ -120,7 +120,12 @@ static void test_geometry(void) {
 	CHECK("a FRAME size is clamped to the maximum and to 1", q->told.w == 1024 && q->told.h == 1);
 	free(q); q = mk(); s.n = 0; s.room = 100; push(q, E(DH_EV_MOUSE_MOVE, 5, 5, 0)); block(q); push(q, E(DH_EV_MOUSE_MOVE, 9000, -3, 0));
 	CHECK("a move that joins a waiting move is clamped too", q->count == 1 && q->ev[q->head].x == 799 && q->ev[q->head].y == 0);
-	free(q); q = mk(); push(q, E(DH_EV_RESIZE, 100, 80, 150)); push(q, E(DH_EV_MOUSE_MOVE, 500, 500, 0)); dhq_flush(q, take, &s);
+	free(q); q = mk(); for (uint32_t i = 0; i < DHQ_MAX; i++) push(q, E(DH_EV_KEY_UP, 0, 0, i));
+	dh_event rz = E(DH_EV_RESIZE, 100, 80, 150);
+	CHECK("a RESIZE on a full queue overflows, queues nothing and does not change the told size", dhq_push(q, &rz) == DHQ_OVERFLOW && q->count == DHQ_MAX && q->told.w == 800 && q->told.h == 600 && q->told.scale_pct == 100);
+	free(q); q = mk(); rz.time_lo = 0x89abcdefu; rz.time_hi = 0x1234u; s.n = 0; dhq_push(q, &rz); dhq_flush(q, take, &s);
+	CHECK("a pushed RESIZE keeps the event's time stamp", s.n == 1 && s.got[0].time_lo == 0x89abcdefu && s.got[0].time_hi == 0x1234u);
+	free(q); q = mk(); s.n = 0; push(q, E(DH_EV_RESIZE, 100, 80, 150)); push(q, E(DH_EV_MOUSE_MOVE, 500, 500, 0)); dhq_flush(q, take, &s);
 	CHECK("a RESIZE pushed like any event updates the told size", s.got[0].type == DH_EV_RESIZE && s.got[0].x == 100 && s.got[0].y == 80 && s.got[0].code == 150 && s.got[1].x == 99 && s.got[1].y == 79 && q->told.scale_pct == 150);
 	push(q, E(DH_EV_RESIZE, 100, 80, 150));
 	CHECK("a pushed RESIZE that changes nothing is dropped, one beyond the maximum is clamped", q->count == 0 && (push(q, E(DH_EV_RESIZE, 9999, 9999, 150)), q->ev[q->head].x == 1024 && q->ev[q->head].y == 768));

@@ -57,14 +57,14 @@ muttsan() { # test file label old new: built under ThreadSanitizer; caught only 
 	local t=$1 file=$2 label=$3; shift 3; local dir="$RUN/mut-$((++nm))" rc
 	python3 -I "$MUT" "$SRC" "$dir" "$file" "$@" || { echo "FAIL harness: mutation $nm does not apply"; bad=$((bad + 1)); return; }
 	build "$dir" "$t" -fsanitize=thread -g -lpthread || { echo "NOT CAUGHT (does not build): $label"; bad=$((bad + 1)); return; }
-	bounded 300 "$dir/$t" > "$dir/out" 2>&1; rc=$?
+	TSAN_OPTIONS=halt_on_error=1 bounded 300 "$dir/$t" > "$dir/out" 2>&1; rc=$?
 	if [ $rc -ne 137 ] && grep -q "WARNING: ThreadSanitizer: data race" "$dir/out"; then echo "caught (ThreadSanitizer): $label"
 	else echo "NOT CAUGHT: $label (rc $rc)"; bad=$((bad + 1)); fi
 }
 for s in "${SECTIONS[@]}"; do
 	case $s in
 	shm)
-		section shm shm_test 80
+		section shm shm_test 81
 		mut shm_test dh_window_shm.h "16 rects: those pixels" 'int full = n_rects == 0 ||' 'int full = 1 ||'
 		mut shm_test dh_window_shm.h "a new width alone" '|| cw != w || ch != h ||' '|| ch != h ||'
 		mut shm_test dh_window_shm.h "a new height alone" '|| cw != w || ch != h ||' '|| cw != w || ch == 12345u ||'
@@ -91,6 +91,9 @@ for s in "${SECTIONS[@]}"; do
 		mut shm_test dh_window_shm.h "readback: a stride below the width" 'else if (stride_px < fw) st = DH_E_INVAL;' ''
 		mut shm_test dh_window_shm.h "take before the first present" 'if (!(f.w | f.h | f.count)) { *out = f; return DHW_NONE; }' ''
 		mut shm_test dh_window_shm.h "a pause that reports a dead provider" 'if (st != DH_OK) return st; }' '(void)st; }'
+		mut shm_test dh_window_shm.h "a descriptor changed while waiting" 'DHW_STORE(&r->w, w);' 'DHW_STORE(&r->w, d->w);'
+		mut shm_test dh_window_shm.h "a descriptor changed while waiting" 'DHW_STORE(&r->h, h);' 'DHW_STORE(&r->h, d->h);'
+		mut shm_test dh_window_shm.h "a descriptor changed while waiting" 'DHW_STORE(&r->scale_pct, dd.scale_pct);' 'DHW_STORE(&r->scale_pct, d->scale_pct);'
 		muttsan shm_test dh_window_shm.h "the lock is released without release ordering" '__atomic_compare_exchange_n(&r->lock, &e, DHW_LOCK_FREE, 0, __ATOMIC_RELEASE, __ATOMIC_RELAXED);' '__atomic_compare_exchange_n(&r->lock, &e, DHW_LOCK_FREE, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED);'
 		muttsan shm_test dh_window_shm.h "the lock is taken without acquire ordering" 'return __atomic_compare_exchange_n(&r->lock, &e, who, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED);' 'return __atomic_compare_exchange_n(&r->lock, &e, who, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED);'
 		muttsan shm_test dh_window_shm.h "the present does not take the lock" '	int32_t st = dhw_lock_wait(r, DHW_LOCK_GUEST, wt);
@@ -99,7 +102,7 @@ for s in "${SECTIONS[@]}"; do
 	uint8_t *px'
 		;;
 	evq)
-		section evq evq_test 40
+		section evq evq_test 42
 		mut evq_test dh_evq.h "a drag of another button does not join" 'return l->type == e->type && l->code == e->code;' 'return l->type == e->type;'
 		mut evq_test dh_evq.h "two moves with nothing waiting stay two" 'if (!q->blocked || q->count == 0 ||' 'if (q->count == 0 ||'
 		mut evq_test dh_evq.h "keys and button downs never join" '(e->type != DH_EV_MOUSE_MOVE && e->type != DH_EV_MOUSE_DRAG)) return 0;' '0) return 0;'
@@ -113,6 +116,11 @@ for s in "${SECTIONS[@]}"; do
 		mut evq_test dh_evq.h "with no events, a report refused as invalid" 'if (r <= 0) return r < 0 ? r : n;' 'if (r == 0) return n;'
 		mut evq_test dh_evq.h "a RESIZE pushed like any event" 'if (e.type == DH_EV_RESIZE) return dhq_resize(' 'if (0) return dhq_resize('
 		mut evq_test dh_evq.h "a move that joins a waiting move is clamped too" '{ q->ev[(q->head + q->count - 1) % DHQ_MAX] = e; return DHQ_OK; }' '{ q->ev[(q->head + q->count - 1) % DHQ_MAX] = *ev; return DHQ_OK; }'
+		mut evq_test dh_evq.h "a pushed RESIZE keeps the event's time stamp" 'dh_u64(e.time_lo, e.time_hi));' '0);'
+		mut evq_test dh_evq.h "a RESIZE on a full queue overflows" 'if (dhq_append(q, &e) != DHQ_OK) return DHQ_OVERFLOW;
+	q->told = g;' 'q->told = g;
+	if (dhq_append(q, &e) != DHQ_OK) return DHQ_OVERFLOW;'
+		mut evq_test dh_evq.h "a RESIZE on a full queue overflows" 'if (dhq_append(q, &e) != DHQ_OK) return DHQ_OVERFLOW;' 'if (dhq_append(q, &e) != DHQ_OK) return DHQ_OK;'
 		mut evq_test dh_evq.h "the report table holds DHQ_DONE_MAX windows" 'if (i >= DHQ_DONE_MAX) return DHQ_OVERFLOW;' 'if (i > DHQ_DONE_MAX) return DHQ_OVERFLOW;'
 		mut evq_test dh_evq.h "a FRAME updates the told size" 'q->told.w = dhq_clampd(w, q->max_w); q->told.h = dhq_clampd(h, q->max_h); }' '(void)q; (void)w; (void)h; }'
 		mut evq_test dh_evq.h "the same size and scale again is no event" 'if (g.w == q->told.w &&' 'if (0 && g.w == q->told.w &&'
@@ -131,8 +139,8 @@ for s in "${SECTIONS[@]}"; do
 		else echo "FAIL guest: the headers do not build with the private libc: $(head -3 "$RUN/guest_hdr.log")"; bad=$((bad + 1)); fi
 		T=$'\t' # remove each check in turn: the test must name the case that needed it
 		del() { mut proto_test dh_window_proto.h "$1" "$2" ''; }
-		del "create: max_w 4097" 'if (d->max_w < 1 || d->max_w > 4096) return DH_E_INVAL;'
-		del "create: max_h 4097" 'if (d->max_h < 1 || d->max_h > 4096) return DH_E_INVAL;'
+		del "create: max_w 4097" 'if (d->max_w < 1 || d->max_w > DHW_MAX_DIM) return DH_E_INVAL;'
+		del "create: max_h 4097" 'if (d->max_h < 1 || d->max_h > DHW_MAX_DIM) return DH_E_INVAL;'
 		del "create: w max+1" 'if (d->w < 1 || d->w > d->max_w) return DH_E_INVAL;'
 		del "create: scale 49" 'if (!dhw_scale_valid(d->scale_pct)) return DH_E_INVAL;'
 		del "create: order 0" 'if (d->pixel_order != DH_PIX_BGRA_LE && d->pixel_order != DH_PIX_ARGB_BE) return DH_E_INVAL;'

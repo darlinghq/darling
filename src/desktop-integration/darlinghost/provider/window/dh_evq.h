@@ -66,6 +66,7 @@ static inline int dhq_push(dhq *q, const dh_event *ev) {
 static inline void dhq_frame(dhq *q, uint32_t w, uint32_t h) { q->told.w = dhq_clampd(w, q->max_w); q->told.h = dhq_clampd(h, q->max_h); }
 // One number per window handle x, the newest: it replaces a count of that window that has not been delivered yet. A driver's queue
 // serves several windows, so x is part of the key. DHQ_OVERFLOW when DHQ_DONE_MAX windows are already waiting.
+// On DHQ_OVERFLOW the caller closes the driver's connection (this queue's), not the target window's.
 static inline int dhq_done(dhq *q, uint32_t count, uint32_t x, uint64_t time_ns) {
 	uint32_t i = 0;
 	while (i < q->n_done && q->done[i].x != x) i++;

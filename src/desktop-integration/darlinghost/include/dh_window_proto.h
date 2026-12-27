@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <mach/message.h>
 #include "dh_proto.h"
+#include "dh_window_shm.h"
 
 #define DH_MSG_WIN_CREATE 1200
 #define DH_MSG_WIN_DESTROY 1201
@@ -109,8 +110,8 @@ static inline int32_t dhw_check_create(const dhw_create_body *b, const dhw_ctx *
 	}
 	if (b->kind != DHW_KIND_WINDOW) return DH_E_INVAL;
 	if (!c->offscreen) return DH_E_UNSUPPORTED;
-	if (d->max_w < 1 || d->max_w > 4096) return DH_E_INVAL;
-	if (d->max_h < 1 || d->max_h > 4096) return DH_E_INVAL;
+	if (d->max_w < 1 || d->max_w > DHW_MAX_DIM) return DH_E_INVAL;
+	if (d->max_h < 1 || d->max_h > DHW_MAX_DIM) return DH_E_INVAL;
 	if (d->w < 1 || d->w > d->max_w) return DH_E_INVAL;
 	if (d->h < 1 || d->h > d->max_h) return DH_E_INVAL;
 	if (!dhw_scale_valid(d->scale_pct)) return DH_E_INVAL;

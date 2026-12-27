@@ -138,15 +138,17 @@ static void test_hostile_present(void) {
 }
 
 static dh_rect late_rect = { 0, 0, 1, 1 };
-static int32_t pause_late(uint32_t i, void *ctx) { (void)i; late_rect.y = 100000; late_rect.h = 100000; __atomic_store_n(&((dhw_region *)ctx)->lock, 0, __ATOMIC_RELEASE); return 0; }
+static dh_present_desc *late_d;
+static int32_t pause_late(uint32_t i, void *ctx) { (void)i; late_rect.y = 100000; late_rect.h = 100000; late_d->w = 7; late_d->h = 7; late_d->scale_pct = 300; __atomic_store_n(&((dhw_region *)ctx)->lock, 0, __ATOMIC_RELEASE); return 0; }
 static void test_late_change(void) { // a caller thread changes a rect while the present waits for the lock
 	enum { MW = 64 };
 	dhw_region *r = mk(MW, MW); dhw_frame f; pub(r, MW, MW, 64, 64, 100, 7, 0, 0, 0); dhw_take(r, MW, MW, &f);
-	uint8_t *src = calloc(64 * 64, 4); dh_present_desc d = D(64, 64, 64, 100); dhw_wait w = { 9, pause_late, r };
+	uint8_t *src = calloc(64 * 64, 4); dh_present_desc d = D(64, 64, 64, 100); dhw_wait w = { 9, pause_late, r }; late_d = &d;
 	cp_lo = (uint8_t *)r; cp_hi = cp_lo + dhw_region_bytes(MW, MW); cp_oob = 0; r->lock = DHW_LOCK_GUEST;
 	int32_t st = dhw_publish(r, MW, MW, &d, src, 64 * 64 * 4, &late_rect, 1, 0, &w);
 	cp_hi = 0;
 	CHECK("a rect changed while waiting for the lock: the copy stays inside the region", st == DH_OK && !cp_oob && r->y1 == 1);
+	CHECK("a descriptor changed while waiting for the lock: size and scale are the ones that were checked", r->w == 64 && r->h == 64 && r->scale_pct == 100);
 	free(src); munmap(r, dhw_region_bytes(MW, MW));
 }
 
