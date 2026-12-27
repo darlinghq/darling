@@ -21,3 +21,36 @@ double UACursorGetScale(void)
 	CFRelease(preference);
 	return isfinite(scale) && scale > 0.0 ? scale : 1.0;
 }
+
+// The functions below follow macOS 26.7.3 for each kind of preference value. Test: tests/src/small_private_functions.m
+
+// Pointer control by head movement, a setting of its accessibility preferences.
+Boolean UAHeadMouseIsEnabled(void)
+{
+	return CFPreferencesGetAppBooleanValue(CFSTR("headMouseEnabled"), CFSTR("com.apple.universalaccess"), NULL);
+}
+
+// Spring-loaded folders and controls: on, unless turned off with a Boolean. A string does not count.
+Boolean UASystemSpringingEnabled(void)
+{
+	CFPropertyListRef value = CFPreferencesCopyAppValue(CFSTR("com.apple.springing.enabled"), kCFPreferencesCurrentApplication);
+	Boolean enabled = !value || CFGetTypeID(value) != CFBooleanGetTypeID() || CFBooleanGetValue(value);
+	if (value)
+		CFRelease(value);
+	return enabled;
+}
+
+// In seconds, from 0 to 1.
+double UASystemGetSpringingDelay(void)
+{
+	CFPropertyListRef value = CFPreferencesCopyAppValue(CFSTR("com.apple.springing.delay"), kCFPreferencesCurrentApplication);
+	double delay = 0.5;
+	if (value) {
+		if (CFGetTypeID(value) == CFNumberGetTypeID())
+			CFNumberGetValue(value, kCFNumberDoubleType, &delay);
+		else if (CFGetTypeID(value) == CFStringGetTypeID())
+			delay = CFStringGetDoubleValue(value);
+		CFRelease(value);
+	}
+	return delay > 0 ? fmin(delay, 1) : 0;
+}
