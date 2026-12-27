@@ -4,7 +4,9 @@
 #include "dh_bootstrap_raw.h"
 #include <string.h>
 
-enum { ID_CHECK_IN = 0x400000ce, ID_LOOKUP = 0x400000cf, T_DICT = 0xf000, T_U64 = 0x4000, T_STR = 0x9000, T_SEND = 0xd000, T_I64 = 0x3000 };
+enum { ID_CHECK_IN = 0x400000ce, ID_LOOKUP = 0x400000cf, T_DICT = 0xf000, T_STR = 0x9000, T_SEND = 0xd000, T_I64 = 0x3000 };
+// The XPC wire tag of a uint64 value. It only looks like 16 KiB.
+enum { T_U64 = 0x4000 }; // arch-lint: not-page
 
 static uint32_t *key(uint32_t *p, const char *k) { size_t n = strlen(k) + 1; memset(p, 0, (n + 3) & ~(size_t)3); memcpy(p, k, n); return p + ((n + 3) >> 2); }
 static uint32_t *u64kv(uint32_t *p, const char *k, uint64_t v) { p = key(p, k); *p++ = T_U64; memcpy(p, &v, 8); return p + 2; }
