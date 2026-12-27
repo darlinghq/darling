@@ -612,6 +612,196 @@ static void DarlingCheckRegion(MKCoordinateRegion region)
                            region.center.latitude, region.center.longitude, span.latitudeDelta, span.longitudeDelta];
 }
 
+- (MKCoordinateRegion)region
+{
+    return MKCoordinateRegionForMapRect(self.visibleMapRect);
+}
+
+- (void)setRegion:(MKCoordinateRegion)region
+{
+    [self setRegion:region animated:NO];
+}
+
+- (void)setRegion:(MKCoordinateRegion)region animated:(BOOL)animated
+{
+    DarlingCheckRegion(region);
+    [self setVisibleMapRect:DarlingMKMapRectForRegion(region) animated:animated];
+}
+
+- (MKCoordinateRegion)regionThatFits:(MKCoordinateRegion)region
+{
+    return MKCoordinateRegionForMapRect([self mapRectThatFits:DarlingMKMapRectForRegion(region)]);
+}
+
+- (CLLocationCoordinate2D)centerCoordinate
+{
+    return _state->_pendingCamera != nil ? _state->_pendingCamera.centerCoordinate : self.region.center;
+}
+
+- (void)setCenterCoordinate:(CLLocationCoordinate2D)coordinate
+{
+    [self setCenterCoordinate:coordinate animated:NO];
+}
+
+- (void)setCenterCoordinate:(CLLocationCoordinate2D)coordinate animated:(BOOL)animated
+{
+    DarlingCheckRegion(MKCoordinateRegionMake(coordinate, MKCoordinateSpanMake(0.0, 0.0)));
+    MKMapPoint center = MKMapPointForCoordinate(coordinate);
+    if (![self _darlingIsReady])
+    {
+        MKMapCamera *camera = nil;
+        if (_state->_pendingCamera != nil || !_state->_hasPending)
+        {
+            camera = self.camera;
+            camera.centerCoordinate = coordinate;
+        }
+        MKMapRect rect = self.visibleMapRect;
+        rect = MKMapRectMake(center.x - rect.size.width / 2.0, center.y - rect.size.height / 2.0, rect.size.width, rect.size.height);
+        [self _darlingWaitWithRect:rect insets:(MKPlatformEdgeInsets){ 0 } camera:camera];
+        return;
+    }
+    [self _darlingMoveAnimated:animated change:^{
+        [self _darlingUseCenter:center];
+        [self _darlingLimit];
+    }];
+}
+
+- (MKMapCamera *)camera
+{
+    if (_state->_hasPending)
+        return _state->_pendingCamera != nil ? [[_state->_pendingCamera copy] autorelease] : [MKMapCamera camera];
+    // A view that has no size any more had one.
+    double distance = _state->_scale * _state->_size.height * [self _darlingMetersPerPointAt:_state->_center] * DarlingDistancePerHeight;
+    return [MKMapCamera cameraLookingAtCenterCoordinate:self.centerCoordinate fromDistance:distance pitch:_state->_pitch heading:_state->_heading];
+}
+
+- (void)setCamera:(MKMapCamera *)camera
+{
+    [self setCamera:camera animated:NO];
+}
+
+- (void)setCamera:(MKMapCamera *)camera animated:(BOOL)animated
+{
+    // GUESS: a camera that is not made of numbers is ignored.
+    if (camera == nil || !CLLocationCoordinate2DIsValid(camera.centerCoordinate) || !isfinite(camera.centerCoordinateDistance) ||
+        !isfinite(camera.heading) || !isfinite(camera.pitch))
+        return;
+    if (![self _darlingIsReady])
+    {
+        MKMapPoint center = MKMapPointForCoordinate(camera.centerCoordinate);
+        MKMapRect rect = self.visibleMapRect;
+        rect = MKMapRectMake(center.x - rect.size.width / 2.0, center.y - rect.size.height / 2.0, rect.size.width, rect.size.height);
+        [self _darlingWaitWithRect:rect insets:(MKPlatformEdgeInsets){ 0 } camera:camera];
+        return;
+    }
+    [self _darlingMoveAnimated:animated change:^{ [self _darlingUseCamera:camera]; }];
+}
+
+- (MKMapCameraZoomRange *)cameraZoomRange
+{
+    return _state->_zoomRange;
+}
+
+- (void)setCameraZoomRange:(MKMapCameraZoomRange *)range
+{
+    [self setCameraZoomRange:range animated:NO];
+}
+
+- (void)setCameraZoomRange:(MKMapCameraZoomRange *)range animated:(BOOL)animated
+{
+    MKMapCameraZoomRange *copy = range != nil ? [range copy] : [[MKMapCameraZoomRange alloc] initWithMinCenterCoordinateDistance:MKMapCameraZoomDefault maxCenterCoordinateDistance:MKMapCameraZoomDefault];
+    [_state->_zoomRange release];
+    _state->_zoomRange = copy;
+    if ([self _darlingIsReady])
+        [self _darlingMoveAnimated:animated change:^{ [self _darlingLimit]; }];
+}
+
+- (MKMapCameraBoundary *)cameraBoundary
+{
+    return _state->_boundary;
+}
+
+- (void)setCameraBoundary:(MKMapCameraBoundary *)boundary
+{
+    [self setCameraBoundary:boundary animated:NO];
+}
+
+- (void)setCameraBoundary:(MKMapCameraBoundary *)boundary animated:(BOOL)animated
+{
+    MKMapCameraBoundary *copy = [boundary copy];
+    [_state->_boundary release];
+    _state->_boundary = copy;
+    if ([self _darlingIsReady])
+        [self _darlingMoveAnimated:animated change:^{ [self _darlingLimit]; }];
+}
+
+// MARK: Points of the view
+
+- (CGPoint)_darlingPointForMapPoint:(MKMapPoint)point
+{
+    CGRect bounds = self.bounds;
+    double dx = point.x - _state->_center.x, dy = point.y - _state->_center.y, angle = -_state->_heading * M_PI / 180.0;
+    return CGPointMake(CGRectGetMidX(bounds) + (dx * cos(angle) - dy * sin(angle)) / _state->_scale, CGRectGetMidY(bounds) + (dx * sin(angle) + dy * cos(angle)) / _state->_scale);
+}
+
+// The shorter way around the world.
+- (CGPoint)_darlingPointForCoordinate:(CLLocationCoordinate2D)coordinate
+{
+    MKMapPoint point = MKMapPointForCoordinate(coordinate);
+    point.x = DarlingNearestX(point.x, _state->_center.x);
+    return [self _darlingPointForMapPoint:point];
+}
+
+- (MKMapPoint)_darlingMapPointForPoint:(CGPoint)point
+{
+    CGRect bounds = self.bounds;
+    double x = (point.x - CGRectGetMidX(bounds)) * _state->_scale, y = (point.y - CGRectGetMidY(bounds)) * _state->_scale, angle = _state->_heading * M_PI / 180.0;
+    return MKMapPointMake(_state->_center.x + x * cos(angle) - y * sin(angle), _state->_center.y + x * sin(angle) + y * cos(angle));
+}
+
+- (CGPoint)convertCoordinate:(CLLocationCoordinate2D)coordinate toPointToView:(MKPlatformView *)view
+{
+    if (![self _darlingIsReady])
+        return CGPointZero;
+    return [self convertPoint:[self _darlingPointForCoordinate:coordinate] toView:view];
+}
+
+- (CLLocationCoordinate2D)convertPoint:(CGPoint)point toCoordinateFromView:(MKPlatformView *)view
+{
+    if (![self _darlingIsReady])
+        return kCLLocationCoordinate2DInvalid;
+    return MKCoordinateForMapPoint([self _darlingMapPointForPoint:[self convertPoint:point fromView:view]]);
+}
+
+- (CGRect)convertRegion:(MKCoordinateRegion)region toRectToView:(MKPlatformView *)view
+{
+    if (![self _darlingIsReady])
+        return CGRectZero;
+    MKMapRect rect = DarlingNearestRect(DarlingMKMapRectForRegion(region), _state->_center.x);
+    CGRect result = CGRectNull;
+    for (int i = 0; i < 4; i++)
+    {
+        MKMapPoint corner = MKMapPointMake(i & 1 ? MKMapRectGetMaxX(rect) : MKMapRectGetMinX(rect), i & 2 ? MKMapRectGetMaxY(rect) : MKMapRectGetMinY(rect));
+        CGPoint point = [self _darlingPointForMapPoint:corner];
+        result = CGRectUnion(result, CGRectMake(point.x, point.y, 0.0, 0.0));
+    }
+    return [self convertRect:result toView:view];
+}
+
+- (MKCoordinateRegion)convertRect:(CGRect)rect toRegionFromView:(MKPlatformView *)view
+{
+    if (![self _darlingIsReady])
+        return self.region;
+    CGRect own = [self convertRect:rect fromView:view];
+    MKMapRect result = MKMapRectNull;
+    for (int i = 0; i < 4; i++)
+    {
+        MKMapPoint point = [self _darlingMapPointForPoint:CGPointMake(i & 1 ? CGRectGetMaxX(own) : CGRectGetMinX(own), i & 2 ? CGRectGetMaxY(own) : CGRectGetMinY(own))];
+        result = MKMapRectUnion(result, MKMapRectMake(point.x, point.y, 0.0, 0.0));
+    }
+    return MKCoordinateRegionForMapRect(result);
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
