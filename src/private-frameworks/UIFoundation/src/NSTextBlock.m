@@ -118,7 +118,10 @@ static NSUInteger layerIndex(NSTextBlockLayer layer) {
                             (valueTypes & (1u << parameter)) ? NSTextBlockPercentageValueType : NSTextBlockAbsoluteValueType;
                 }
             UIF_EXTRA_NSTextBlock(self)->_verticalAlignment = (NSTextBlockVerticalAlignment) (valueTypes >> 30);
-            [self setBackgroundColor: [coder decodeObjectOfClass: [NSColor class] forKey: @"NSBackgroundColor"]];
+            // Looked up by name: UIFoundation is below AppKit, and the PPC runtime cannot link a reference to its classes.
+            Class colorClass = NSClassFromString(@"NSColor");
+            if (colorClass != Nil)
+                [self setBackgroundColor: [coder decodeObjectOfClass: colorClass forKey: @"NSBackgroundColor"]];
 
             // QUIRK: border colors are a mutable four-entry array in edge order, with NSNull for an unset edge.
             // Evidence: public-API archives from macOS 26.7.3 (tier 2).
@@ -126,7 +129,7 @@ static NSUInteger layerIndex(NSTextBlockLayer layer) {
             NSArray *colors = nil;
             @try {
                 NSSet *classes = [NSSet setWithObjects: [NSArray class], [NSMutableArray class],
-                                                            [NSColor class], [NSNull class], nil];
+                                                            [NSNull class], colorClass, nil];
                 colors = [coder decodeObjectOfClasses: classes forKey: @"NSBorderColors"];
             } @catch (NSException *exception) {
                 colors = nil;
@@ -135,7 +138,7 @@ static NSUInteger layerIndex(NSTextBlockLayer layer) {
                 BOOL valid = YES;
                 for (i = 0; i < 4; i++) {
                     id color = [colors objectAtIndex: i];
-                    if (color != [NSNull null] && ![color isKindOfClass: [NSColor class]])
+                    if (color != [NSNull null] && ![color isKindOfClass: colorClass])
                         valid = NO;
                 }
                 if (valid) {
