@@ -8,6 +8,8 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <dirent.h>
+#include <time.h>
+#include <locale.h>
 extern void _exit(int);
 
 static const char *dir;
@@ -91,12 +93,72 @@ static void vchroot_cases(const char *outside)
 	printf("vc.dotdot=%d\n", entries("/") > 0 && entries("/") == entries("/.."));
 }
 
+static void time_cases(void)
+{
+	time_t t = 0, r = time(&t);
+	struct timeval { long s; int us; } tv;
+	extern int gettimeofday(void *, void *);
+	gettimeofday(&tv, 0);
+	printf("pub.time=%s\n", r == t && r > 1700000000 && tv.s - r >= 0 && tv.s - r <= 1 && time(0) >= r ? "ok" : "bad");
+}
+
+static void locale_cases(void)
+{
+	const char *r;
+	r = setlocale(LC_ALL, "C"); printf("pub.setlocale_c=%s\n", r ? r : "(null)");
+	r = setlocale(LC_ALL, "POSIX"); printf("pub.setlocale_posix=%s\n", r ? r : "(null)");
+	r = setlocale(LC_CTYPE, 0); printf("pub.setlocale_query=%s\n", r ? r : "(null)");
+	r = setlocale(LC_ALL, "xx_YY"); printf("pub.setlocale_unknown=%s\n", r ? r : "(null)");
+	r = setlocale(LC_ALL, 0); printf("pub.setlocale_unchanged=%s\n", r ? r : "(null)");
+	r = setlocale(99, "C"); printf("pub.setlocale_bad_category=%s\n", r ? r : "(null)");
+	r = setlocale(LC_NUMERIC, "C"); printf("pub.setlocale_back=%s\n", r ? r : "(null)");
+}
+
+static void pattern_cases(void)
+{
+	unsigned char p[16], b[64];
+	for (int i = 0; i < 16; i++) p[i] = (unsigned char)(i + 1);
+	memset(b, 0xee, sizeof b);
+	memset_pattern16(b + 3, p, 37);
+	printf("pub.pattern=");
+	for (int i = 0; i < 48; i++) printf("%02x", b[i]);
+	printf("\n");
+	memset_pattern16(b, p, 0);
+	memset_pattern16(b + 40, p, 16);
+	printf("pub.pattern_whole=%d,%02x%02x\n", !memcmp(b + 40, p, 16), b[39], b[56]);
+}
+
+static void scan_cases(void)
+{
+	int a = -1, b = -1, n = -1, r;
+	char s[32] = "", t[32] = "";
+	double d = -1, e = -1, f = -1;
+	r = sscanf("12 abc 3.5", "%d %31s %lf", &a, s, &d); printf("pub.scan_mix=%d,%d,%s,%g\n", r, a, s, d);
+	r = sscanf("ff 0x1F 077", "%x %i %o", &a, &b, &n); printf("pub.scan_bases=%d,%d,%d,%d\n", r, a, b, n);
+	r = sscanf("abcdef", "%3c%n", s, &n); s[3] = 0; printf("pub.scan_width=%d,%s,%d\n", r, s, n);
+	r = sscanf("hello world", "%31[a-z] %31[^\n]", s, t); printf("pub.scan_set=%d,%s,%s\n", r, s, t);
+	a = -1; r = sscanf("7", "%d %d", &a, &b); printf("pub.scan_short=%d,%d\n", r, a);
+	a = -1; r = sscanf("x", "%d", &a); printf("pub.scan_nomatch=%d,%d\n", r, a);
+	r = sscanf("", "%d", &a); printf("pub.scan_eof=%d\n", r);
+	signed char sc = 0; short sh = 0; r = sscanf("-5 +6", "%hhd %hd", &sc, &sh); printf("pub.scan_small=%d,%d,%d\n", r, sc, sh);
+	r = sscanf("1e3 inf -nan", "%lf %lf %lf", &d, &e, &f); printf("pub.scan_float=%d,%g,%g,%d\n", r, d, e, f != f);
+	char c1 = 0, c2 = 0; r = sscanf("a b", "%c %c", &c1, &c2); printf("pub.scan_chars=%d,%c,%c\n", r, c1, c2);
+	long l = 0; r = sscanf("123456789012", "%ld", &l); printf("pub.scan_long=%d,%ld\n", r, l);
+	a = 0; r = sscanf("12abc 5", "%d%*s %d", &a, &b); printf("pub.scan_skip=%d,%d,%d\n", r, a, b);
+	r = sscanf("% 9", "%% %d", &a); printf("pub.scan_percent=%d,%d\n", r, a);
+	float fl = 0; r = sscanf("3.25", "%f", &fl); printf("pub.scan_f=%d,%g\n", r, (double)fl);
+}
+
 int main(int argc, char **argv)
 {
 	for (int i = 1; i < argc; i++) if (argv[i][0] == 'V' && argv[i][1] == ':') { vchroot_cases(argv[i] + 2); fflush(stdout); _exit(0); }
 	for (int i = 1; i < argc; i++) if (argv[i][0] == 'D' && argv[i][1] == ':') dir = argv[i] + 2;
 	if (!dir) { printf("no D: argument\n"); return 2; }
 	dirent_cases();
+	time_cases();
+	locale_cases();
+	pattern_cases();
+	scan_cases();
 	fflush(stdout);
 #ifndef HOST
 	_exit(0);

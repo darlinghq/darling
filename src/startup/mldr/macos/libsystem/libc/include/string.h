@@ -10,6 +10,7 @@ void *memmove(void *, const void *, size_t);
 void *memset(void *, int, size_t);
 int memcmp(const void *, const void *, size_t);
 void *memchr(const void *, int, size_t);
+void memset_pattern16(void *, const void *, size_t);
 void *memccpy(void *__restrict, const void *__restrict, int, size_t);
 void *memmem(const void *, size_t, const void *, size_t);
 size_t strlen(const char *);

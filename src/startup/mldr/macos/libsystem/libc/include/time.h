@@ -26,6 +26,7 @@ struct timespec {
 #ifdef __cplusplus
 extern "C" {
 #endif
+time_t time(time_t *);
 int nanosleep(const struct timespec *, struct timespec *);
 int clock_gettime(clockid_t, struct timespec *);
 uint64_t clock_gettime_nsec_np(clockid_t);

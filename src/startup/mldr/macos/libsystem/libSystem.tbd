@@ -60,5 +60,6 @@ exports:
                        _getsectiondata, _getsegmentdata, _getsectdatafromheader_64,
                        _arc4random_buf, _arc4random_uniform, _fls, _fsync, _ftruncate, _issetugid, __Exit,
                        _acos, _asin, _atan, _atan2, _cos, _sin, _tan, _expf, _fmod, _log, _log10, _modf, _pow, _tanhf, ___exp10, ___sincos_stret,
-                       _opendir, _readdir, _closedir ]
+                       _opendir, _readdir, _closedir,
+                       _time, _setlocale, _memset_pattern16, _sscanf ]
 ...

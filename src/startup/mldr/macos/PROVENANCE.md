@@ -846,3 +846,9 @@ with the size for `__PAGEZERO`, size zeroed for a missing `getsectdatafromheader
 ## libm of the private libSystem (`libsystem/libc/musl-files.txt`, `libc/glue/math.c`)
 
 The double-precision libm (acos asin atan atan2 sin cos tan exp exp2 exp10 log log10 pow fmod modf sqrt floor, expf, tanhf and their reduction and table files) is musl v1.2.5 (MIT), built from the tree `libc/fetch.sh` pins, with musl's aarch64 `sqrt.c` and `floor.c`. `__exp10` is `exp10`; `__sincos_stret` is our own text, written from its public contract (returns {sin, cos} in d0 and d1). `libsystem_libm.sh` compares 1247 value-table rows with the host libSystem: bit-exact for fmod and modf, at most 2 ULP elsewhere (worst seen: 1), with a NaN or a signed zero on one side required on the other.
+
+## opendir, readdir, closedir, readlink, setlocale, sscanf, time, memset_pattern16 (`libsystem/libc/`)
+
+`opendir`, `readdir` and `closedir` are `glue/dirent.c` of the x86_64/i386 libSystem (macos/x86_64-libc, 6793113ae8) minus `rewinddir` and `dirfd`, over getdirentries64
+(BSD syscall 344); `readlink` is the BSD syscall 58. `sscanf` is musl's (`vfscanf.c`, `vsscanf.c`, `sscanf.c`, `mbsinit.c`, MIT). `time` (gettimeofday), `setlocale`
+("C" and "POSIX" only) and `memset_pattern16` (the documented 16-byte repeat) are our own text in `glue/misc.c`. `libsystem_libcfn.sh` compares all of them with the host libSystem.

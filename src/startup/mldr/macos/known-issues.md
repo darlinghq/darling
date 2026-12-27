@@ -52,7 +52,12 @@
 - `pthread_getname_np` with a zero size returns ERANGE (34) where macOS returns 0, and `backtrace` with a negative size returns 0 where macOS still
   writes frames.
 - `vm_remap` always returns KERN_FAILURE. `abort_with_reason` and `abort_with_payload` print the reason and abort; there is no crash reporter.
-- `backtrace` stops at a null, misaligned or non-ascending frame pointer, or one at or above the thread's stack top; code built without frame pointers ends the walk early.
+- `backtrace` stops at a null, misaligned or non-ascending frame pointer, or one at or above the thread's stack top; code built without frame pointers ends the walk early. A thread whose stack top is unknown (not in the thread table) gets its first frame only.
+
+# Known issues: locale and directories (`libsystem/libc/glue/misc.c`, `glue/dirent.c`)
+
+- `setlocale` knows only "C" and "POSIX" (both for every category): "" means "C" (the environment's locale is not consulted), any other name returns NULL, where the host would accept an installed locale. No locale data exists, so `localeconv`, `strcoll` and the ctype tables stay "C".
+- `readdir` returns the 1048-byte `struct dirent` of the 64-bit inode ABI; `rewinddir`, `dirfd`, `telldir` and `seekdir` are not provided.
 
 # Known issues: existing Darling code that will need a change on macOS hosts
 

@@ -1,7 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
-# -O2 guest under dyld + launch for the libc functions objc4's clients need beyond the C library: directories and readlink (and, in
-# later commits, time, setlocale, sscanf, memset_pattern16). The `pub.` lines must equal the same program's on the host libSystem
+# -O2 guest under dyld + launch for the libc functions objc4's clients need beyond the C library: directories and readlink and time, setlocale, sscanf, memset_pattern16. The `pub.` lines must equal the same program's on the host libSystem
 # (on HOST_ARCH; the arm64 host also smoke-runs an x86_64 build under Rosetta 2). Every run is bounded.
 . "$(dirname "$0")/mach_common.sh"
 GUEST_ARCH=(-arch arm64) # arch-lint: guest
@@ -11,7 +10,7 @@ TM="$OUT/libsystem/libcfn_rt"
 R="$TM/root"
 cleanup() {
 	if [ -n "${OUT:-}" ]; then
-		rm -rf "$OUT/libsystem"/msrc_lf_* "$OUT/libsystem"/mm_lf_*
+		rm -rf "$OUT/libsystem"/msrc_lf_* "$OUT/libsystem"/mm_lf_* "$OUT/libsystem"/musl_lf_*
 	fi
 }
 trap cleanup EXIT
@@ -85,6 +84,25 @@ probe readdir_one_buffer libc/glue/dirent.c 's/if (n == 0) return 0;/if (n == 0 
 probe readdir_namlen libc/glue/dirent.c 's/memcpy(d->cur.d_name, p + 21, d->cur.d_namlen);/memcpy(d->cur.d_name, p + 21, d->cur.d_namlen - 1);/'
 probe opendir_no_directory_flag libc/glue/dirent.c 's/O_RDONLY | O_DIRECTORY | O_CLOEXEC/O_RDONLY | O_CLOEXEC/'
 probe closedir_keeps_fd libc/glue/dirent.c 's/return close(fd);/return 0;/'
+probe time_ignores_pointer libc/glue/misc.c 's/if (t) \*t = tv.tv_sec;//'
+probe setlocale_accepts_any libc/glue/misc.c 's/else return 0;/else posix_name = 1;/'
+probe setlocale_posix_as_c libc/glue/misc.c 's/return (char \*)(posix_name ? "POSIX" : "C");/return (char *)"C";/'
+probe pattern_restarts libc/glue/misc.c 's/p\[i \& 15\]/p[i % 15]/'
+probe pattern_over_len libc/glue/misc.c 's/i < len; i++) d\[i\]/i <= len; i++) d[i]/'
+# musl_probe NAME FILE SED: the same on a copy of the fetched musl tree (build.sh takes it through MUSL and MUSL_UNPINNED)
+musl_probe() {
+	local name="lf_$1" tree="$OUT/libsystem/musl_lf_$1" src="$OUT/libsystem/msrc_lf_$1"
+	rm -rf "$tree" "$src"; mkdir -p "$tree"
+	(cd "$MUSL" && tar cf - --exclude=.git .) | tar xf - -C "$tree"
+	sed -i '' -e "$3" "$tree/$2"
+	cmp -s "$MUSL/$2" "$tree/$2" && { echo "FAIL: probe $1 changed nothing"; exit 6; }
+	cp -R "$LIBSYS_DIR" "$src"; mkdir -p "$OUT/libsystem/mm_$name"
+	MUSL="$tree" MUSL_UNPINNED=1 "$src/build.sh" "$src" "$OUT/libsystem/mm_$name" > "$OUT/libsystem/mm_$name.build" 2>&1 || { echo "FAIL: probe $1 did not build"; tail -3 "$OUT/libsystem/mm_$name.build"; exit 6; }
+	! guest_ok "$OUT/libsystem/mm_$name/libSystem.B.dylib" || { echo "FAIL: mutation $1 not caught"; rm -rf "$tree"; exit 6; }
+	echo "  ok: $1 caught (rc=$rc)"; rm -rf "$tree"
+}
+musl_probe scan_octal_as_decimal src/stdio/vfscanf.c '/case .o.:/{n;s/base = 8;/base = 10;/;}'
+musl_probe scan_width_ignored src/stdio/vfscanf.c 's/width = 10\*width + \*p - .0.;/width = width;/'
 probe readlink_wrong_call libsystem.s 's/^STUB readlink, 58/STUB readlink, 20/'
 mach_mutate lf_vchroot_bypass libc/shim/syscall_arch.h 's/if (n == 5)/if (n == 4)/'
 ! vchroot_ok "$MUT" || { echo "FAIL: mutation vchroot_bypass not caught"; exit 6; }

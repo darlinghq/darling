@@ -23,6 +23,7 @@ extern FILE *__stdinp, *__stdoutp, *__stderrp;
 int printf(const char *__restrict, ...);
 int fprintf(FILE *__restrict, const char *__restrict, ...);
 int sprintf(char *__restrict, const char *__restrict, ...);
+int sscanf(const char *__restrict, const char *__restrict, ...);
 int snprintf(char *__restrict, size_t, const char *__restrict, ...);
 int asprintf(char **, const char *, ...);
 int vprintf(const char *__restrict, va_list);
