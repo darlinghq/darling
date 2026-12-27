@@ -19,6 +19,8 @@ add_separated_framework(Speech
     SOURCES
         src/Speech.m
         src/SFAcousticFeature.m
+        src/SFEntitledAssetConfig.m
+        src/SFSpeechAssetManager.m
         src/SFVoiceAnalytics.m
         src/_SFSearchResult.m
         src/SFSpeechRecognitionTask.m

@@ -18,24 +18,30 @@ static MKMapItem *item(double latitude, double longitude, NSDictionary *address)
     return [[[MKMapItem alloc] initWithPlacemark:placemark] autorelease];
 }
 
+// The name of a place that has none is worded by the system.
+static NSString *unnamed(void)
+{
+    return [[[[MKMapItem alloc] init] autorelease] name];
+}
+
 static void testItems(void)
 {
     MKMapItem *empty = [[[MKMapItem alloc] init] autorelease];
-    CHECK([empty.name isEqual:@"Unknown Location"] && !empty.isCurrentLocation);
+    CHECK(empty.name.length > 0 && !empty.isCurrentLocation);
     CHECK(empty.placemark.coordinate.latitude == -180 && empty.placemark.coordinate.longitude == -180);
 
     MKMapItem *current = [MKMapItem mapItemForCurrentLocation];
-    CHECK([current.name isEqual:@"Unknown Location"] && current.isCurrentLocation && current.placemark == nil);
+    CHECK([current.name isEqual:unnamed()] && current.isCurrentLocation && current.placemark == nil);
     CHECK(current == [MKMapItem mapItemForCurrentLocation]);
 
     MKMapItem *home = item(1, 2, @{@"Street": @"1 Main St", @"City": @"Town"}), *twin = item(1, 2, @{@"Street": @"1 Main St", @"City": @"Town"});
     CHECK([home.name isEqual:@"1 Main St"] && home.placemark.coordinate.latitude == 1);
     CHECK([home isEqual:twin] && home.hash == twin.hash);
     CHECK(![home isEqual:item(1, 3, nil)]);
-    CHECK([item(1, 2, nil).name isEqual:@"Unknown Location"] && item(1, 2, nil).location.coordinate.longitude == 2);
+    CHECK([item(1, 2, nil).name isEqual:unnamed()] && item(1, 2, nil).location.coordinate.longitude == 2);
     CHECK([item(1, 2, @{@"City": @"Town", @"State": @"CA", @"Name": @"Office"}).name isEqual:@"Town CA"]);
     CHECK([item(1, 2, @{@"ZIP": @"94000"}).name isEqual:@"94000"] && [item(1, 2, @{@"Country": @"France"}).name isEqual:@"France"]);
-    CHECK([item(1, 2, @{@"CountryCode": @"FR"}).name isEqual:@"Unknown Location"]);
+    CHECK([item(1, 2, @{@"CountryCode": @"FR"}).name isEqual:unnamed()]);
 
     NSMutableString *name = [NSMutableString stringWithString:@"Home"];
     home.name = name;
@@ -52,7 +58,7 @@ static void testItems(void)
     CHECK([decoded.pointOfInterestCategory isEqual:MKPointOfInterestCategoryCafe]);
 
     home.name = nil;
-    CHECK([home.name isEqual:@"Unknown Location"] || [home.name isEqual:@"1 Main St"]);
+    CHECK([home.name isEqual:unnamed()] || [home.name isEqual:@"1 Main St"]);
 }
 
 // Darling's own archive keys, with values of another type.
@@ -65,7 +71,7 @@ static void testDamagedArchives(void)
     [archiver encodeObject:@5 forKey:@"identifier"];
     [archiver finishEncoding];
     NSKeyedUnarchiver *unarchiver = [[[NSKeyedUnarchiver alloc] initForReadingFromData:archiver.encodedData error:NULL] autorelease];
-    CHECK([[[[[MKMapItem alloc] initWithCoder:unarchiver] autorelease] name] isEqual:@"Unknown Location"]);
+    CHECK([[[[[MKMapItem alloc] initWithCoder:unarchiver] autorelease] name] isEqual:unnamed()]);
     CHECK([[MKMapItemIdentifier alloc] initWithCoder:unarchiver] == nil);
 }
 

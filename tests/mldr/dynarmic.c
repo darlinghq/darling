@@ -2213,6 +2213,72 @@ static void test_registers_across_blocks(void)
 	darling_emu_arm64_destroy_process(process);
 }
 
+// A compare's flags reach the code that reads them, where other code would let it leave them out: after a fault or a
+// breakpoint that the caller handles, after a function that does not return to the instruction after its call, and after a
+// change of the code that follows.
+static void test_flags_ahead(void)
+{
+	struct memory memory = {
+		.code = {
+			0xeb03005f, // cmp x2, x3
+			0x14000002, // b CODE + 12
+			0xd4200040, // brk #2
+			0xf94000a4, // ldr x4, [x5] (CODE + 12)
+			0xd4200020, // brk #1
+			0x9a9f17e6, // cset x6, eq
+			0xf100041f, // cmp x0, #1
+			0x9a9f17e7, // cset x7, eq
+			0xd4000001, // svc #0
+			0xeb03005f, // cmp x2, x3 (CODE + 36)
+			0x94000004, // bl CODE + 56
+			0xf100041f, // cmp x0, #1: data, which the function skips
+			0x9a9f17e6, // cset x6, eq
+			0xd4000001, // svc #0
+			0x910013de, // add x30, x30, #4 (CODE + 56)
+			0xd65f03c0, // ret
+			0xeb03005f, // cmp x2, x3 (CODE + 64)
+			0x14000001, // b CODE + 72
+			0x91000400, // add x0, x0, #1 (CODE + 72)
+			0xf100041f, // cmp x0, #1
+			0x9a9f17e6, // cset x6, eq
+			0xd4000001, // svc #0
+		},
+		.data = 77,
+	};
+	const struct darling_emu_arm64_memory callbacks = {&memory, read_memory, write_memory, compare_exchange};
+	struct darling_emu_arm64_process* process = darling_emu_arm64_create_process(1, code_flags, 0);
+	CHECK(process);
+	struct darling_emu_arm64* cpu = darling_emu_arm64_create(process, &callbacks);
+	CHECK(cpu);
+	for (int round = 0; round < 4; ++round) {
+		const uint64_t equal = round & 1;
+		struct darling_emu_arm64_state state = {.x = {1, [2] = 5, 5 + !equal, [5] = DATA + 0x800}, .pc = CODE};
+		struct darling_emu_arm64_exit stop = darling_emu_arm64_run(cpu, &state);
+		CHECK(stop.reason == DARLING_EMU_ARM64_READ_FAULT && state.pc == CODE + 12);
+		state.x[5] = DATA;
+		stop = darling_emu_arm64_run(cpu, &state);
+		CHECK(stop.reason == DARLING_EMU_ARM64_BREAKPOINT);
+		state.pc = CODE + 20;
+		stop = darling_emu_arm64_run(cpu, &state);
+		CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[4] == 77 && state.x[6] == equal && state.x[7] == 1);
+
+		state = (struct darling_emu_arm64_state){.x = {1, [2] = 5, 5 + !equal}, .pc = CODE + 36};
+		stop = darling_emu_arm64_run(cpu, &state);
+		CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.pc == CODE + 56 && state.x[6] == equal);
+	}
+
+	struct darling_emu_arm64_state state = {.x = {5, [2] = 5, 5}, .pc = CODE + 64};
+	struct darling_emu_arm64_exit stop = darling_emu_arm64_run(cpu, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[0] == 6 && state.x[6] == 0);
+	memory.code[19] = 0xd503201f; // nop: the cset reads the flags of the first compare now
+	darling_emu_arm64_invalidate(process, CODE + 76, 4);
+	state = (struct darling_emu_arm64_state){.x = {5, [2] = 5, 5}, .pc = CODE + 64};
+	stop = darling_emu_arm64_run(cpu, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[0] == 6 && state.x[6] == 1);
+	darling_emu_arm64_destroy(cpu);
+	darling_emu_arm64_destroy_process(process);
+}
+
 static struct memory deferred_memory;
 
 static uint64_t deferred_swap(uint64_t address, uint64_t value)
@@ -2568,6 +2634,7 @@ static void test_process(void)
 	test_counter();
 	test_forward_branches();
 	test_registers_across_blocks();
+	test_flags_ahead();
 	test_deferred_stores();
 	test_superblocks();
 	test_calls();

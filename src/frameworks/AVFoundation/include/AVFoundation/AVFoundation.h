@@ -486,6 +486,8 @@
 #import <AVFoundation/AVAggregateAssetDownloadTask.h>
 #import <AVFoundation/AVAssetDownloadSessionInternal.h>
 #import <AVFoundation/AVAssetDownloadSession.h>
+#import <AVFoundation/AVAssetVariant.h>
+#import <AVFoundation/AVAssetDownloadTask.h>
 #import <AVFoundation/AVPlayerItemOutputInternal.h>
 #import <AVFoundation/AVPlayerItemOutput.h>
 #import <AVFoundation/AVPlayerItemVideoOutputInternal.h>
