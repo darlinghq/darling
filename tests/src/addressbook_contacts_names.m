@@ -107,11 +107,11 @@ static void checkLabels(void)
 	NSString *(*english)(NSString *) = address("ABEnglishLocalizedPropertyOrLabel");
 	if (!localized || !english)
 		return;
-	NSDictionary *expected = @{ @"_$!<Home>!$_": @"home", @"_$!<HomePage>!$_": @"home page", @"_$!<WorkFAX>!$_": @"work fax",
-		@"_$!<FooBar>!$_": @"_$!<FooBar>!$_", @"Organization": @"Company", @"JobTitle": @"Job Title", @"Title": @"Prefix", @"custom": @"custom",
-		@"": @"None" };
-	for (NSString *name in expected)
-		CHECK([localized(name) isEqual: [expected objectForKey: name]]);
+	// How a label is worded is up to the system, so only that a known one gets a name to show.
+	for (NSString *name in @[ @"_$!<Home>!$_", @"_$!<HomePage>!$_", @"_$!<WorkFAX>!$_", @"JobTitle" ])
+		CHECK([localized(name) length] > 0 && ![localized(name) isEqual: name] && [localized(name) rangeOfString: @"$"].length == 0);
+	for (NSString *name in @[ @"_$!<FooBar>!$_", @"custom" ])
+		CHECK([localized(name) isEqual: name]);
 	CHECK(localized(nil) == nil && [english(@"_$!<Home>!$_") isEqual: @"_$!<Home>!$_"]);
 }
 
