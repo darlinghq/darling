@@ -1,3 +1,6 @@
+#ifndef _ImageIO_CGImageDestination_H_
+#define _ImageIO_CGImageDestination_H_
+
 #include <ImageIO/ImageIOBase.h>
 
 typedef struct CF_BRIDGED_TYPE(id) CGImageDestination *CGImageDestinationRef;
@@ -41,6 +44,14 @@ IMAGEIO_EXTERN const CFStringRef kCGImageMetadataShouldExcludeGPS;
 IMAGEIO_EXTERN const CFStringRef kCGImageCopyFileSetOrientation;
 IMAGEIO_EXTERN const CFStringRef kCGImageDestinationICCProfile;
 
+typedef enum CGImageMetadataErrors {
+   kCGImageMetadataErrorUnknown = 0,
+   kCGImageMetadataErrorUnsupportedFormat = 1,
+   kCGImageMetadataErrorBadArgument = 2,
+   kCGImageMetadataErrorConflictingArguments = 3,
+   kCGImageMetadataErrorPrefixConflict = 4,
+} CGImageMetadataErrors;
+
 IMAGEIO_EXTERN CFTypeID CGImageDestinationGetTypeID(void);
 
 IMAGEIO_EXTERN CFArrayRef CGImageDestinationCopyTypeIdentifiers(void);
@@ -63,5 +74,8 @@ IMAGEIO_EXTERN bool CGImageMetadataSetValueWithPath(CGMutableImageMetadataRef me
 IMAGEIO_EXTERN bool CGImageMetadataRemoveTagWithPath(CGMutableImageMetadataRef metadata, CGImageMetadataTagRef parent, CFStringRef path);
 
 IMAGEIO_EXTERN bool CGImageDestinationFinalize(CGImageDestinationRef self);
+IMAGEIO_EXTERN bool CGImageDestinationCopyImageSource(CGImageDestinationRef self, CGImageSourceRef source, CFDictionaryRef options, CFErrorRef *error) API_AVAILABLE(macos(10.8));
 
 CF_IMPLICIT_BRIDGING_DISABLED
+
+#endif

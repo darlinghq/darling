@@ -163,6 +163,10 @@ static O2ImageSourceRef newImageSourceWithData(CFDataRef data, CFDictionaryRef o
     return _decoder != nil ? [_decoder type] : NULL;
 }
 
+- (CFDataRef) copyEncodedData {
+    return [_decoder copyEncodedData];
+}
+
 - (CFDictionaryRef) copyPropertiesAtIndex: (NSUInteger) index options: (CFDictionaryRef) options {
     return _decoder != nil ? [_decoder copyPropertiesAtIndex: index options: options] : NULL;
 }
