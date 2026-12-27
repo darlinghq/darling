@@ -56,6 +56,7 @@ if (TARGET swiftSwiftUI AND TARGET swiftAppIntents AND TARGET swiftCoreLocation)
 			swift/SearchItems.swift
 			swift/Services.swift
 			swift/Text.swift
+			swift/Views.swift
 		MODULES SwiftUI AppIntents AppKit CoreLocation Foundation os
 		MODULE_SUBDIR MailUI
 		FLAGS -enable-library-evolution -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols

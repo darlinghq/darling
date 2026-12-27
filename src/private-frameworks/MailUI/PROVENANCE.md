@@ -23,4 +23,20 @@ Zero ivars, properties, protocols, or methods beyond forwarding are fabricated.
 The guest probe saw 6 of the classes conform to `NSCopying`, `NSCoding` or `NSSecureCoding` (`MUIOriginalMessageInfo`, `MUISearchSuggestion`, `MUISearchSuggestionCategory`, `MUITokenAddress`, `MUIWebAttachment`, `MUIWebDocument`); in this stub they do not.
 Results in other places are not set: a floating-point result or an `NSRect` on arm64, which come back in floating-point registers, and a structure returned in memory, such as an `NSRect` on x86_64.
 Internal layout, properties, protocols, methods of all 63 classes, and the meaning of the 13 other symbols remain unknown. The other functions return `NULL`, so a caller that expects a structure or a floating-point result gets an undefined value.
-The stub has the Objective-C and C names that the Mail app imports, not the rest of the `.tbd`. `MFImageGlyphComposePlainText` and `MFImageGlyphComposeRichText` are not in the `.tbd`; their names come from the imports of the app, and the guest had them. The Swift names that Mail imports are not here yet.
+The stub has the Objective-C and C names that the Mail app imports, not the rest of the `.tbd`. `MFImageGlyphComposePlainText` and `MFImageGlyphComposeRichText` are not in the `.tbd`; their names come from the imports of the app, and the guest had them.
+
+## Swift API
+
+| Fact | Rung | Source |
+|---|---|---|
+| Names and signatures of the 178 Swift symbols that the Mail app imports | Rung 5 | The imports of the app, demangled; all but nine are also in the SDK's `MailUI.tbd`. The nine are seven errors of `AppIntentError` and the two symbols of `performCategoryChangeAction` of `BucketsViewControllerDelegate` |
+| `isNilOrEmpty`, `capitalizedIfDesirable`, `toString`, `htmlString`, and the empty query of an empty builder | Rung 4 | A guest probe called the functions with made-up input; it recorded only nil or not, lengths, and whether a text came back unchanged |
+| Texts of redacted strings and of queries | Own text | The queries use the documented syntax of metadata queries |
+| Titles, headings and labels | Own text | A person can see them |
+| Three protocols are bound to classes | Rung 4 | A guest probe printed the size of their types: 16 bytes, not 40 |
+| `final` classes, and methods in extensions | Rung 5 | The `.tbd` has no dispatch thunks for them, and Mail calls the methods directly |
+| Linked libraries: the Swift overlays that the code imports, `AppIntents`, `CoreGraphics`, `CoreLocation`, `CoreSpotlight`, `EmailCore`, `EmailFoundation` | Own code | What the Swift source uses |
+| Superclass `NSObject` of `CatchUpFeedbackController` and `MUILastSeenBucketHelper` | GUESS | Inferred from which symbols of the classes the `.tbd` has |
+| Raw types of the enumerations, further requirements of the protocols, the general errors behind Mail's errors | GUESS | |
+
+17 more names need `IntentPerson`, the message identifiers of EmailDaemon or types of Core Spotlight; they are not here yet.
