@@ -45,3 +45,9 @@
 
 - Lock ownership is `libsystem_thread_id()`, a 256-slot scan per lock and unlock; T4 measures whether objc4's hot paths need a cheaper id.
   A reused thread slot inherits ownership of a lock its dead thread still held (the lock stays held and the new thread may unlock it).
+
+# Known issues: libSystem additions for objc4 (`libsystem/libsystem_objcsup.c`, `libsystem_mach.c`)
+
+- `thread_get_state` answers states up to 76 words (ARM_THREAD_STATE64 is 68): the larger NEON and debug flavors fail with KERN_FAILURE. In the launcher's fallback mode `task_threads`, `thread_get_state` and the port-member calls return KERN_FAILURE, because the host `mach_msg` cannot reach kernel objects.
+- `vm_remap` always returns KERN_FAILURE. `abort_with_reason` and `abort_with_payload` print the reason and abort; there is no crash reporter.
+- `backtrace` stops at a null, misaligned or non-ascending frame pointer; code built without frame pointers ends the walk early.

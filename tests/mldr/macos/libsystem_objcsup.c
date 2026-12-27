@@ -6,6 +6,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <strings.h>
+#include <fcntl.h>
+#include <errno.h>
 #include <pthread.h>
 #include <time.h>
 typedef unsigned int u32;
@@ -179,6 +182,50 @@ static void getsect_cases(int argc, char **argv)
 		&& !getsegmentdata(&_mh_execute_header, "__NOSUCH", &none) && !getsectdatafromheader_64(&_mh_execute_header, "__text", "__TEXT", &unone) && none == 7 && unone == 0 ? "ok" : "bad");
 }
 
+/* the libc functions objc4 needs that the C library lacked: a scratch directory comes as the D:dir argument */
+static void libc_cases(int argc, char **argv)
+{
+	static const int vals[] = { 0, 1, 2, 3, 0x80, 0x7fffffff, -1, -2147483647 - 1 };
+	printf("pub.fls=");
+	for (unsigned i = 0; i < sizeof vals / sizeof vals[0]; i++) printf("%d,", fls(vals[i]));
+	printf("\n");
+	int seen[3] = { 0, 0, 0 }, over = 0, hi = 0;
+	for (int i = 0; i < 1000; i++) { unsigned r = arc4random_uniform(3); if (r < 3) seen[r]++; else over++; }
+	/* 3 * 2^30 leaves 2^30 modulo-bias values: without the rejection a third of the results move to 1/2 below 2^30 */
+	for (int i = 0; i < 600; i++) { unsigned r = arc4random_uniform(0xc0000000u); hi += r < 0x40000000u; over += r >= 0xc0000000u; }
+	printf("pub.uniform=%s\n", !over && seen[0] > 200 && seen[1] > 200 && seen[2] > 200 && hi > 150 && hi < 250 ? "ok" : "bad");
+	printf("pub.uniform_small=%u,%u\n", arc4random_uniform(0), arc4random_uniform(1));
+	unsigned char a[300], b[300];
+	memset(a, 0, sizeof a); memset(b, 0xa5, sizeof b);
+	arc4random_buf(a, 280); arc4random_buf(b, 280);
+	int tail_zero = 1, tail_diff = 0, canary = 1;
+	for (int i = 256; i < 280; i++) { tail_zero = tail_zero && !a[i] && !b[i]; tail_diff += a[i] != b[i]; }
+	for (int i = 280; i < 300; i++) canary = canary && !a[i] && b[i] == 0xa5;
+	arc4random_buf(a, 0);
+	printf("pub.arc4random_buf=%s\n", !tail_zero && tail_diff && canary && memcmp(a, b, 256) ? "ok" : "bad");
+	printf("pub.issetugid=%d\n", issetugid());
+	const char *dir = 0;
+	for (int i = 1; i < argc; i++) if (argv[i][0] == 'D' && argv[i][1] == ':') dir = argv[i] + 2;
+	char path[512];
+	snprintf(path, sizeof path, "%s/ftrunc.txt", dir ? dir : "/nonexistent");
+	int fd = open(path, O_RDWR | O_CREAT, 0600);
+	printf("pub.fsync=%d\n", fsync(fd));
+	int r = ftruncate(fd, 5);
+	long end = lseek(fd, 0, 2);
+	r += ftruncate(fd, 0) ? 100 : 0;
+	printf("pub.ftruncate=%d,%ld,%ld\n", r, end, (long)lseek(fd, 0, 2));
+	close(fd);
+	fd = open(path, O_RDONLY);
+	errno = 0;
+	int ro = ftruncate(fd, 1);
+	printf("pub.ftruncate_readonly=%d,%d\n", ro, errno);
+	close(fd);
+	unlink(path);
+	errno = 0; int f1 = fsync(-1); int e1 = errno;
+	errno = 0; int f2 = ftruncate(-1, 0); int e2 = errno;
+	printf("pub.bad_fd=%d,%d,%d,%d\n", f1, e1, f2, e2);
+}
+
 static int gate[2];
 static void *park(void *arg) { char c; (void)arg; read(gate[0], &c, 1); return 0; }
 
@@ -235,16 +282,22 @@ static void support_cases(void)
 }
 #endif
 
+static void atexit_note(void) { printf("atexit ran\n"); fflush(stdout); }
+
 int main(int argc, char **argv)
 {
 #ifndef HOST
 	if (argc > 1 && !strcmp(argv[1], "abort_reason")) { abort_with_reason(5, 0x1234, "boom", 0); printf("survived\n"); fflush(stdout); _exit(0); }
+	if (argc > 1 && !strcmp(argv[1], "exit7")) { atexit(atexit_note); _Exit(7); }
+#else
+	if (argc > 1 && !strcmp(argv[1], "exit7")) { atexit(atexit_note); _Exit(7); }
 #endif
 	pub_cases();
 	timer_cases();
 	pset_cases();
 	thread_cases();
 	getsect_cases(argc, argv);
+	libc_cases(argc, argv);
 #ifndef HOST
 	support_cases();
 #endif

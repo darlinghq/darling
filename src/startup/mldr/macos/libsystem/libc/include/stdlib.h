@@ -45,6 +45,9 @@ int atexit(void (*)(void));
 void exit(int) __attribute__((__noreturn__));
 void abort(void) __attribute__((__noreturn__));
 unsigned int arc4random(void);
+void arc4random_buf(void *, size_t);
+unsigned int arc4random_uniform(unsigned int);
+void _Exit(int) __attribute__((__noreturn__));
 int rand(void);
 int rand_r(unsigned int *);
 #ifdef __cplusplus

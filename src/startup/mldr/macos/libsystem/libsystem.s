@@ -90,6 +90,12 @@ STUBC gettimeofday, 116, x2, 0
 STUB pread, 153
 STUB pwrite, 154
 STUB lseek, 199
+// ftruncate and issetugid are the x86_64 libSystem's wrappers (libsystem_x86_64.s on macos/x86_64-libc, 6793113ae8): same BSD numbers, the
+// arm64 convention is the same carry-flag errno return. _Exit is the exit syscall without the atexit handlers.
+STUB ftruncate, 201
+STUB issetugid, 327
+STUB fsync, 95
+STUB _Exit, 1
 STUB sysctl, 202
 .set VRAW, 1
 STUB stat, 338   // the 144-byte struct stat (64-bit inode), the layout the host uses on arm64

@@ -173,6 +173,27 @@ unsigned int arc4random(void)
 	return v;
 }
 
+void arc4random_buf(void *buf, size_t n)
+{
+	for (unsigned char *p = buf; n;) {
+		size_t k = n < 256 ? n : 256; // getentropy takes at most 256 bytes
+		if (getentropy_(p, k) != 0) die("libSystem: getentropy failed\n");
+		p += k;
+		n -= k;
+	}
+}
+
+// Rejection sampling: the lowest (2^32 mod upper) values are skipped so every residue is equally likely.
+unsigned int arc4random_uniform(unsigned int upper)
+{
+	if (upper < 2) return 0;
+	unsigned int min = -upper % upper, r;
+	do r = arc4random(); while (r < min);
+	return r % upper;
+}
+
+int fls(int v) { return v ? (int)(sizeof v * 8) - __builtin_clz((unsigned)v) : 0; }
+
 // Explicit Darwin clock IDs because glue.c compiles against musl headers (Linux CLOCK_MONOTONIC is 1).
 enum { LS_CLOCK_REALTIME = 0, LS_CLOCK_MONOTONIC_RAW = 4, LS_CLOCK_MONOTONIC = 6 };
 struct ls_timeval { long tv_sec; int tv_usec; int pad; };

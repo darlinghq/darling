@@ -832,3 +832,13 @@ framework thread-specific key numbers (objc 40-49, CoreFoundation 50-59) and the
 them; the lock word layout (owner thread id, bit 31 for sleepers) and the recursive depth count are our own. `_pthread_{get,set}specific_direct`
 are plain calls to `pthread_{get,set}specific` and `_pthread_has_direct_tsd()` is 0: no kernel-set TSD slot is read. Behaviour is pinned by
 `tests/mldr/macos/libsystem_oslock.sh` (public lock lines compared with the host libSystem, abort-on-misuse, key table mutations).
+
+## libSystem additions for objc4 and CoreFoundation (`libsystem/libsystem_objcsup.c`, `libsystem_mach.c`, `libsystem.s`, `libc/glue/glue.c`)
+
+Written from public names and documented behaviour; no Apple source. MIG message ids 3402 (`task_threads`), 3603 (`thread_get_state`), 3226 and
+3227 (`mach_port_insert_member`, `extract_member`) are the public subsystem numbers (3400, 3600, 3200 series) and are confirmed by the host-vs-guest
+differential in `libsystem_objcsup.sh`, as are the `mk_timer` trap numbers -91 to -94 and the ARM_THREAD_STATE64 word layout (68 words: x0-x28, fp, lr, sp,
+pc, cpsr). The Mach-O walk uses the documented `mach_header_64`, `segment_command_64` and `section_64` field layouts; its edge cases (a NULL pointer
+with the size for `__PAGEZERO`, size zeroed for a missing `getsectdatafromheader_64` section) were read off the host libSystem by black-box runs.
+`ftruncate` and `issetugid` are the x86_64 libSystem's wrappers (`libsystem_x86_64.s` on `macos/x86_64-libc`, 6793113ae8): the same BSD numbers.
+`abort_with_reason`, `_simple_asl_log`, `os_feature_enabled_simple` and `os_variant_has_internal_diagnostics` are documented stubs (stderr, false).

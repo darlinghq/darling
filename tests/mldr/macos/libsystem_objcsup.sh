@@ -17,7 +17,7 @@ cleanup() {
 trap cleanup EXIT
 mach_build
 
-mkdir -p "$TM" "$R/usr/lib" "$R/app"
+mkdir -p "$TM" "$R/usr/lib" "$R/app" "$TM/scratch"
 if [ ! -x "$PREBUILT_DYLD_DIR/dyld" ]; then
 	OUT="$PREBUILT_DYLD_DIR" "$DYLD_DIR/build.sh" > "$TM/dyld.build" 2>&1 || { tail -20 "$TM/dyld.build"; exit 2; }
 fi
@@ -53,7 +53,7 @@ for l in sys.stdin:
 
 echo "== host probe ($HOST_ARCH)"
 clang -arch "$HOST_ARCH" -O1 -fno-inline -Wall -Werror -DHOST "$HERE/libsystem_objcsup.c" -o "$TM/objcsup_host"
-bound "$TM/objcsup_host" $(macho_args "$TM/objcsup_host") > "$TM/host.out" || { echo "FAIL: host probe rc=$?"; cat "$TM/host.out"; exit 4; }
+bound "$TM/objcsup_host" $(macho_args "$TM/objcsup_host") "D:$TM/scratch" > "$TM/host.out" || { echo "FAIL: host probe rc=$?"; cat "$TM/host.out"; exit 4; }
 grep -qx 'pub.bt_chain=ok' "$TM/host.out" || { echo "FAIL: host probe chain"; cat "$TM/host.out"; exit 4; }
 if arch -x86_64 /usr/bin/true 2> /dev/null; then # smoke: the same probe as x86_64 under Rosetta 2
 	clang -arch x86_64 -O1 -fno-inline -Wall -Werror -DHOST "$HERE/libsystem_objcsup.c" -o "$TM/objcsup_host_x86"
@@ -67,7 +67,7 @@ clang "${GUEST_ARCH[@]}" -O1 -fno-inline -fno-stack-protector -ffreestanding -fn
 codesign -s - -f "$R/app/objcsup" 2> /dev/null
 R="$(cd "$R" && pwd -P)"
 
-GUEST_ARGS=($(macho_args "$R/app/objcsup"))
+GUEST_ARGS=($(macho_args "$R/app/objcsup") "D:$TM/scratch")
 PRIV=(bt_symbol_names_libsystem bt_symbol_unknown_pc vm_remap_fails feature_false task_threads_exact)
 
 # guest_run DYLIB [SECONDS] [ARGS...]: stdout in $TM/guest.out, stderr in $TM/guest.err, status in $rc
@@ -92,6 +92,12 @@ echo "== guest vs host (differential) and checks"
 guest_ok "$MD/libSystem.B.dylib" || { echo "FAIL: guest rc=$rc"; cat "$TM/diff.out"; cat "$TM/guest.out"; head -c 300 "$TM/guest.err"; exit 4; }
 echo "  ok: $(grep -c '^pub\.' "$TM/host.out") public lines identical, ${#PRIV[@]} private checks ok"
 
+echo "== _Exit skips the atexit handlers (host and guest agree)"
+rc=0; bound "$TM/objcsup_host" exit7 > "$TM/host7.out" || rc=$?; host7=$rc
+guest_run "$MD/libSystem.B.dylib" 10 exit7
+{ [ "$host7" = 7 ] && [ "$rc" = 7 ] && ! grep -q atexit "$TM/host7.out" "$TM/guest.out"; } || { echo "FAIL: _Exit host rc=$host7 guest rc=$rc"; cat "$TM/guest.out"; exit 4; }
+echo "  ok: both exit 7 without running atexit"
+
 echo "== abort_with_reason"
 guest_run "$MD/libSystem.B.dylib" 10 abort_reason
 { [ "$rc" != 0 ] && ! grep -q survived "$TM/guest.out" && grep -q 'boom' "$TM/guest.err"; } || { echo "FAIL: abort_with_reason rc=$rc"; head -c 300 "$TM/guest.err"; exit 4; }
@@ -103,6 +109,11 @@ probe() { # NAME FILE SED [SECONDS]
 	! guest_ok "$MUT" "${4:-30}" || { echo "FAIL: mutation $1 not caught"; exit 6; }
 	echo "  ok: $1 caught (rc=$rc)"
 }
+probe fls_off_by_one libc/glue/glue.c 's/(int)(sizeof v \* 8) - __builtin_clz/(int)(sizeof v * 8) - 1 - __builtin_clz/'
+probe uniform_modulo_bias libc/glue/glue.c 's/unsigned int min = -upper % upper, r;/unsigned int min = 0, r;/'
+probe buf_single_chunk libc/glue/glue.c 's/size_t k = n < 256 ? n : 256;/size_t k = n;/'
+probe ftruncate_noop libsystem.s 's/^STUB ftruncate, 201/STUB ftruncate, 20/'
+probe fsync_wrong libsystem.s 's/^STUB fsync, 95/STUB fsync, 20/'
 probe sect_walk_off_by_one libsystem_objcsup.c 's/for (u32 i = 0; i < s->nsects; i++)/for (u32 i = 0; i + 1 < s->nsects; i++)/'
 probe segment_size_filesize libsystem_objcsup.c 's/if (size) \*size = s->vmsize;/if (size) *size = s->filesize;/'
 probe section_unslid libsystem_objcsup.c 's/return (unsigned char \*)(s->addr + (u64)slide_of(mh));/return (unsigned char *)s->addr;/'
