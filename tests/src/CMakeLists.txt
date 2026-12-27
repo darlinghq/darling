@@ -79,8 +79,7 @@ foreach (entry IN ITEMS
 		"configd_keylist_network_set|configd/darling/tests/sc-keylist-and-network-set.c|CoreFoundation,SystemConfiguration"
 		"foundation_nserror_properties|foundation/test/nserror-properties/NSErrorProperties.m|"
 		"posix_spawn_exception_ports|xnu/darling/tests/posix-spawn-exception-ports.c|"
-		"ifreq_path_properties|xnu/darling/tests/ifreq-path-properties.c|"
-		"madvise_reclaim|xnu/tests/madvise_reclaim.c|")
+		"ifreq_path_properties|xnu/darling/tests/ifreq-path-properties.c|")
 	string(REPLACE "|" ";" entry "${entry}")
 	list(GET entry 0 name)
 	list(GET entry 1 source)
@@ -95,6 +94,21 @@ foreach (entry IN ITEMS
 		target_link_libraries(${target} system objc Foundation ${frameworks})
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
+	endforeach()
+endforeach()
+
+# madvise() of libsystem_kernel, and of mldr for ARM64 programs
+darling_guest_test(madvise_contents ARCHS x86_64 i386 arm64)
+foreach (name IN ITEMS reclaim rounding)
+	foreach (arch IN ITEMS x86_64 i386 arm64)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target madvise_${name}_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_SOURCE_DIR}/src/external/xnu/tests/madvise_${name}.c")
+		target_link_libraries(${target} system)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
 endforeach()
 
