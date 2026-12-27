@@ -12,6 +12,7 @@
 #include <DrawSprocket/DrawSprocket.h>
 #include <HIToolbox/Events.h>
 #include <HIToolbox/MacWindows.h>
+#include <HIToolbox/Menus.h>
 #include <QD/QD.h>
 #include <stdlib.h>
 
@@ -94,6 +95,8 @@ static OSStatus makeWindow(DSpContextReference context)
 #ifndef __LP64__
 // The depth that the main display had before a context changed it; 0 when none did
 static short gDepthBefore;
+// Whether a context took the menu bar off the screen
+static Boolean gMenuBarHidden;
 
 static short displayDepth(GDHandle device)
 {
@@ -118,9 +121,13 @@ static void setContextDepth(DSpContextReference context)
 #endif
 }
 
-static void restoreDepth(void)
+static void restoreDisplay(void)
 {
 #ifndef __LP64__
+	if (gMenuBarHidden) {
+		gMenuBarHidden = false;
+		ShowMenuBar();
+	}
 	if (gDepthBefore && SetDepth(GetMainDevice(), gDepthBefore, 0, 0) == noErr)
 		gDepthBefore = 0;
 #endif
@@ -274,7 +281,7 @@ FW_EXPORT OSStatus DSpContext_Release(DSpContextReference context)
 		return paramErr;
 	context->reserved = false;
 	if (context->state == kDSpContextState_Active)
-		restoreDepth();
+		restoreDisplay();
 	context->state = kDSpContextState_Inactive;
 	if (context->window)
 		HideWindow(context->window);
@@ -293,7 +300,7 @@ FW_EXPORT OSStatus DSpContext_Dispose(DSpContextReference context)
 	if (*link)
 		*link = context->next;
 	if (context->state == kDSpContextState_Active)
-		restoreDepth();
+		restoreDisplay();
 	if (gCurrent == context)
 		gCurrent = NULL;
 	if (context->window)
@@ -329,13 +336,20 @@ FW_EXPORT OSStatus DSpContext_SetState(DSpContextReference context, DSpContextSt
 			return status;
 		if (context->state != kDSpContextState_Active) {
 			setContextDepth(context);
+#ifndef __LP64__
+			// the menu bar is hidden with the desktop while a context is active (Apple Game Sprockets Guide, "Play State")
+			if (IsMenuBarVisible()) {
+				gMenuBarHidden = true;
+				HideMenuBar();
+			}
+#endif
 			showWindow(context);
 		}
 		gCurrent = context;
 	} else if (context->window) {
 		HideWindow(context->window);
 		if (context->state == kDSpContextState_Active)
-			restoreDepth();
+			restoreDisplay();
 		if (gCurrent == context)
 			gCurrent = NULL;
 	}

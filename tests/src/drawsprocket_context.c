@@ -11,6 +11,7 @@
 
 #include <DrawSprocket/DrawSprocket.h>
 #include <HIToolbox/MacWindows.h>
+#include <HIToolbox/Menus.h>
 #include <CoreGraphics/CGWindow.h>
 #include <stdio.h>
 #include <string.h>
@@ -151,8 +152,10 @@ int main(void)
 			CHECK(DSpContext_GetBackBuffer(context, kDSpBufferKind_Normal, &back) == noErr && back &&
 				(*GetPortPixMap(back))->pixelSize == 16, "the back buffer has 16-bit pixels");
 			CHECK((*(*main)->gdPMap)->pixelSize == 16, "the display has the context's depth");
+			CHECK(!IsMenuBarVisible(), "the menu bar is hidden");
 			CHECK(DSpContext_SetState(context, kDSpContextState_Inactive) == noErr, "make it inactive");
 			CHECK((*(*main)->gdPMap)->pixelSize == before, "the display has its depth again");
+			CHECK(IsMenuBarVisible(), "the menu bar is shown again");
 			CHECK(DSpContext_SetState(context, kDSpContextState_Active) == noErr, "activate it again");
 			CHECK(DSpContext_Dispose(context) == noErr, "dispose the active context");
 			CHECK((*(*main)->gdPMap)->pixelSize == before, "disposing restores the depth");
