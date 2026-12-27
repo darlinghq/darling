@@ -43,6 +43,9 @@ endif()
 # LaunchServices: applications and documents named by relative paths, by open(1) and by the API
 darling_guest_test(launchservices_open_relative_path LIBRARIES AppKit CoreServices)
 
+# AE: the sender attributes of received Apple events
+darling_guest_test(ae_sender_attributes LIBRARIES CoreServices CoreFoundation)
+
 # HIToolbox: a window has at most one activate event waiting for the program
 darling_guest_test(classic_activate_events DISPLAY ARCHS i386 LIBRARIES Carbon)
 
