@@ -17,6 +17,9 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+// The headers hide from 64-bit programs much of what is implemented here and exported to them as well
+#define CARBONCORE_IMPLEMENTATION
+
 #include <CarbonCore/DateTimeUtils.h>
 #include <sys/time.h>
 #include <errno.h>
@@ -257,7 +260,6 @@ void GetTime(DateTimeRec* d)
 }
 #endif
 
-#if !__LP64__
 // The UTC calls of the 32-bit interfaces. A UTCDateTime is the seconds since 1 January 1904 (high and low
 // part) and a fraction of a second in 1/65536; the local time is UTC plus the zone's offset at that moment.
 static uint64_t utcToSeconds(const UTCDateTime* t)
@@ -382,4 +384,3 @@ OSStatus SetLocalDateTime(const LocalDateTime* localDateTime, OptionBits options
 		return err;
 	return SetUTCDateTime(&utc, options);
 }
-#endif

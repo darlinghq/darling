@@ -3,7 +3,7 @@
 // The look of Carbon menus drawn by HITheme, as measured on macOS 10.14.4 (light appearance, blue accent): a menu
 // is the sRGB grey 246 with no frame line, the highlighted item and menu bar title are the flat sRGB 0, 86, 217, the
 // menu bar is sRGB 251, 252, 251, a separator is a hairline of black at 13.8%, and the metrics the Theme Manager
-// reports are a 12 point separator, 39 points of room for a submenu arrow and 22 points of title padding.
+// reports are a 12 point separator, 39 points of room for a submenu arrow and 18 points of title padding (10 squished).
 //
 // The bitmap context holds 8 bits per component, RGBA with the alpha last, so a pixel is the bytes R, G, B, A in
 // memory on either byte order. The origin is at the bottom left, so the pixel rows are counted from the top.
@@ -45,7 +45,8 @@ int main(void)
 	CHECK(GetThemeMenuSeparatorHeight(&height) == noErr && height == 12, "separator height %d, expected 12", height);
 	CHECK(GetThemeMenuItemExtra(kThemeMenuItemHierarchical, &extraH, &extraW) == noErr && extraW == 39,
 		"hierarchical item extra width %d, expected 39", extraW);
-	CHECK(GetThemeMenuTitleExtra(&title, false) == noErr && title == 22, "title padding %d, expected 22", title);
+	CHECK(GetThemeMenuTitleExtra(&title, false) == noErr && title == 18, "title padding %d, expected 18", title);
+	CHECK(GetThemeMenuTitleExtra(&title, true) == noErr && title == 10, "squished title padding %d, expected 10", title);
 
 	unsigned char* pixels = calloc(W * 4, H);
 	CGContextRef ctx = makeContext(pixels);

@@ -22,6 +22,7 @@
  * selectors of CoreAutoLayout/DarlingLayoutItem.h at the end of this file.
  */
 #import "UIKitLayoutPrivate.h"
+#import "UIKitScrolling.h"
 #import "DarlingLayoutEngine.h"
 #import "NSLayoutConstraintInternal.h"
 #import <objc/runtime.h>
@@ -180,12 +181,34 @@ void _UIViewWillLeaveSuperview(UIView *view, UIView *superview)
 
 #pragma mark - Safe area and margins
 
-static UIEdgeInsets insetsForSubview(UIEdgeInsets parent, CGRect parentBounds, CGRect frame)
+/* What is left of an inset at a distance inside the edge; outside the edge it does not grow. */
+static CGFloat insetAtDistance(CGFloat inset, CGFloat distance)
 {
-	return UIEdgeInsetsMake(MAX(0, parent.top - (CGRectGetMinY(frame) - CGRectGetMinY(parentBounds))),
-	                        MAX(0, parent.left - (CGRectGetMinX(frame) - CGRectGetMinX(parentBounds))),
-	                        MAX(0, parent.bottom - (CGRectGetMaxY(parentBounds) - CGRectGetMaxY(frame))),
-	                        MAX(0, parent.right - (CGRectGetMaxX(parentBounds) - CGRectGetMaxX(frame))));
+	return MAX(0, inset - MAX(0, distance));
+}
+
+/* The part of a view's insets that reaches into a subview with the frame.  safeArea is the
+ * safe area the insets include.  On the axes where a scroll view adds its safe area to the
+ * content inset, that part is not passed on and scrolling makes no difference.
+ * Observed on macOS 26.7.3 (Mac Catalyst).  Test: uikit_subview_insets. */
+static UIEdgeInsets insetsForSubview(UIView *view, UIEdgeInsets insets, UIEdgeInsets safeArea, CGRect frame)
+{
+	CGRect bounds = [view bounds];
+	UIAxis axes = [view isKindOfClass:[UIScrollView class]] ? [(UIScrollView *)view _safeAreaAxes] : UIAxisNeither;
+	if (axes & UIAxisHorizontal) {
+		bounds.origin.x = 0;
+		insets.left -= safeArea.left;
+		insets.right -= safeArea.right;
+	}
+	if (axes & UIAxisVertical) {
+		bounds.origin.y = 0;
+		insets.top -= safeArea.top;
+		insets.bottom -= safeArea.bottom;
+	}
+	return UIEdgeInsetsMake(insetAtDistance(insets.top, CGRectGetMinY(frame) - CGRectGetMinY(bounds)),
+	                        insetAtDistance(insets.left, CGRectGetMinX(frame) - CGRectGetMinX(bounds)),
+	                        insetAtDistance(insets.bottom, CGRectGetMaxY(bounds) - CGRectGetMaxY(frame)),
+	                        insetAtDistance(insets.right, CGRectGetMaxX(bounds) - CGRectGetMaxX(frame)));
 }
 
 UIEdgeInsets _UIViewEffectiveLayoutMargins(UIView *view, UIEdgeInsets own)
@@ -193,7 +216,10 @@ UIEdgeInsets _UIViewEffectiveLayoutMargins(UIView *view, UIEdgeInsets own)
 	_UIViewLayoutState *state = existingState(view);
 	UIView *superview = [view superview];
 	if (state != nil && state->preservesSuperviewMargins && superview != nil) {
-		UIEdgeInsets inherited = insetsForSubview([superview layoutMargins], [superview bounds], [view frame]);
+		_UIViewLayoutState *superviewState = existingState(superview);
+		BOOL withoutSafeArea = superviewState != nil && superviewState->marginsIgnoreSafeArea;
+		UIEdgeInsets inherited = insetsForSubview(superview, [superview layoutMargins],
+			withoutSafeArea ? UIEdgeInsetsZero : [superview safeAreaInsets], [view frame]);
 		own = UIEdgeInsetsMake(MAX(own.top, inherited.top), MAX(own.left, inherited.left),
 		                       MAX(own.bottom, inherited.bottom), MAX(own.right, inherited.right));
 	}
@@ -503,8 +529,10 @@ static char containerSafeAreaKey;
 {
 	UIEdgeInsets insets = UIEdgeInsetsZero;
 	UIView *superview = [self superview];
-	if (superview != nil)
-		insets = insetsForSubview([superview safeAreaInsets], [superview bounds], [self frame]);
+	if (superview != nil) {
+		insets = [superview safeAreaInsets];
+		insets = insetsForSubview(superview, insets, insets, [self frame]);
+	}
 	UIViewController *controller = [self _viewController];
 	if (controller != nil) {
 		UIEdgeInsets more = [controller additionalSafeAreaInsets];

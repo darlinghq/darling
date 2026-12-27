@@ -345,6 +345,20 @@ int main(void)
 	CHECK(textIs(h[10], "Other") && dataIs(c[10], kControlStaticTextTextTag, "Other"));
 	SetDialogItemText(h[10], "\pAgain");
 	CHECK(textIs(h[10], "Again") && dataIs(c[10], kControlStaticTextTextTag, "Again"));
+	// The control that GetDialogItemAsControl gives for a text item names the item too: its text is set and read through it, and the
+	// control stays a control (its record is not the text's storage)
+	{
+		Str255 text;
+
+		SetDialogItemText((Handle) c[10], "\pByControl");
+		CHECK(textIs(h[10], "ByControl") && dataIs(c[10], kControlStaticTextTextTag, "ByControl"));
+		GetDialogItemText((Handle) c[10], text);
+		CHECK(text[0] == 9 && memcmp(text + 1, "ByControl", 9) == 0);
+		SetDialogItemText((Handle) c[2], "\pq");
+		CHECK(textIs(h[2], "q") && dataIs(c[2], kControlEditTextTextTag, "q"));
+		CHECK(kindIs(c[10], 'stxt') && kindIs(c[2], 'etxt'));
+		SetDialogItemText((Handle) c[2], "\pabc");
+	}
 	// ParamText's ^0 is replaced when the item is drawn: the text of the item and of its control is the one of the resource
 	CHECK(dataIs(c[3], kControlStaticTextTextTag, "Name ^0"));
 	CHECK(textIs(h[3], "Name ^0"));

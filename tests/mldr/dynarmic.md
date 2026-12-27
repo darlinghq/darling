@@ -143,6 +143,14 @@ that the counter runs at 24 MHz with the 125/3 timebase, that
 and that `mach_wait_until()` does not return before its deadline. Prints
 `PASS` and exits 0, or exits with the number of the failed check.
 
+`dynarmic-fault-access-guest.c` is built like `dynarmic-hwcaps-guest.c`. It
+loads from and stores to an inaccessible page with every access size, also with
+the acquire, release, exclusive and atomic instructions. The signal handler
+makes the page accessible, and the instruction is made again. The test checks
+that each one faults once and that the other registers and the flags keep their
+values, also while a timer interrupts all the time. Prints `PASS` and exits 0.
+With the ARM64 slices enabled, ctest runs it as `dynarmic_fault_access_arm64`.
+
 `dyld-lazy-bind-at-launch.c` is built like `dynarmic-hwcaps-guest.c`, for
 arm64 macOS 11, which links it with dyld info and lazy pointers rather than
 chained fixups. It checks that dyld bound every lazy pointer of the program

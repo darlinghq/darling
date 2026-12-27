@@ -119,3 +119,9 @@ Boolean CPBitmapWriteImagesToPath(CFArrayRef images, CFStringRef path, CFDiction
 	(void)options;
 	return false;
 }
+
+// The path of the user's preferences file without its extension, also for an empty domain, as on macOS 26.7.3.
+CFStringRef CPCopySharedResourcesPreferencesDomainForDomain(CFStringRef domain)
+{
+	return (CFStringRef)[[NSString alloc] initWithFormat:@"%@/Library/Preferences/%@", NSHomeDirectory(), (NSString *)domain];
+}
