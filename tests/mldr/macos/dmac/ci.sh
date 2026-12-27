@@ -3,13 +3,14 @@
 # One command for the dmac launch and differential tests, unattended: builds dmac, checks free disk, runs each test
 # with a time bound, copies the output of a failing one under OUT/fail/, and exits 0 only if every step passed.
 #   black: the launch path as a user sees it: guest output, status and files through `dmac run` (engines,
-#          libSystem-linked guests, bundles, corpora) and dmac's documented exit codes and refusals; the acceptance
+#          libSystem-linked and multi-dylib guests, bundles, corpora) and dmac's documented exit codes and refusals; the acceptance
 #          tests a replacement implementation must pass.
 #   white: tests of dmac's own implementation (slice classifier table, engine argv with stub engines, docs, harness
 #          self-test, mutation probes), and on an arm64 host the first two again as an x86_64-host build under Rosetta 2
 #          (a test of the host tool; no guest runs under Rosetta).
 # Usage: ci.sh [--set black|white|all] [--out DIR]. Env: ENGINES, REQUIRE (passed on: a skipped required arch fails),
-# CORPUS_X86_64 CORPUS_I386 CORPUS_PPC (corpora.sh), MIN_FREE_GIB (default 20), and the inputs libsys.sh reads.
+# CORPUS_X86_64 CORPUS_I386 CORPUS_PPC (corpora.sh), MIN_FREE_GIB (default 20), and the inputs libsys.sh and
+# multidylib.sh read.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../.." && pwd)"
@@ -79,6 +80,7 @@ step white diff-selftest 900 bash "$HERE/diff_test.sh"
 step black bundle-plist 300 env PART=plist bash "$HERE/bundle.sh"
 step black run 300 bash "$HERE/run.sh"
 step black libsys 600 bash "$HERE/libsys.sh"
+step black multidylib 600 bash "$HERE/multidylib.sh"
 step black bundle-run 300 env PART=run bash "$HERE/bundle.sh"
 step black corpora 600 bash "$HERE/corpora.sh"
 step white probes 1800 python3 -I "$HERE/probes.py" "$CI_OUT/probes-scratch"
