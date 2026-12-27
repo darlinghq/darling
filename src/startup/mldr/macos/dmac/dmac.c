@@ -34,7 +34,7 @@ static int die(int code, const char *fmt, const char *a, const char *b)
 
 static int usage(const char *why)
 {
-	return die(E_USAGE, "%s\nusage: dmac run [--arch arm64|x86_64|i386|ppc] [--engines DIR] [--root DIR] [--libsystem DYLIB] [--alarm S] [--print-engine] PROG [ARG...]", why, "");
+	return die(E_USAGE, "%s\nusage: dmac run [--arch arm64|x86_64|i386|ppc] [--engines DIR] [--root DIR [--vchroot]] [--libsystem DYLIB] [--dylib GUEST_PATH=HOST_PATH]... [--alarm S] [--print-engine] PROG [ARG...]", why, "");
 }
 
 static const char *not_found(const struct dmac_engine *e, char *buf, size_t n)
@@ -48,16 +48,20 @@ int main(int argc, char **argv)
 {
 	const char *engines = getenv("DMAC_ENGINES"), *root = NULL, *libsys = NULL, *alarm = NULL;
 	enum dmac_arch forced = DMAC_AUTO;
-	int print = 0, i = 2;
+	int print = 0, vchroot = 0, ndylib = 0, i = 2;
 
 	if (!engines || !*engines) engines = DMAC_DEFAULT_ENGINES;
 	if (argc < 2 || strcmp(argv[1], "run") != 0) return usage("first argument must be 'run'");
+	const char **dylibs = calloc((size_t)argc, sizeof *dylibs);
+	if (!dylibs) return die(E_EXEC, "out of memory%s%s", "", "");
 	for (; i < argc && strncmp(argv[i], "--", 2) == 0; i++) {
 		const char *o = argv[i], **dst = NULL;
 		if (strcmp(o, "--print-engine") == 0) { print = 1; continue; }
+		if (strcmp(o, "--vchroot") == 0) { vchroot = 1; continue; }
 		if (strcmp(o, "--engines") == 0) dst = &engines;
 		else if (strcmp(o, "--root") == 0) dst = &root;
 		else if (strcmp(o, "--libsystem") == 0) dst = &libsys;
+		else if (strcmp(o, "--dylib") == 0) dst = &dylibs[ndylib++];
 		else if (strcmp(o, "--alarm") == 0) dst = &alarm;
 		else if (strcmp(o, "--arch") != 0)
 			return die(E_USAGE, "unknown option %s (a PROG may not start with --)\nusage: dmac run [options] PROG [ARG...]", o, "");
@@ -104,35 +108,37 @@ int main(int argc, char **argv)
 		return die(E_NO_ENGINE, "%s: %s", prog, why);
 	}
 	int native = e->dyld != NULL;
-	if (native && (libsys || alarm)) return die(E_USAGE, "%s is not accepted for a native (%s) program", libsys ? "--libsystem" : "--alarm", dmac_arch_name(c.arch));
+	if (native && (libsys || alarm || ndylib)) return die(E_USAGE, "%s is not accepted for a native (%s) program", libsys ? "--libsystem" : alarm ? "--alarm" : "--dylib", dmac_arch_name(c.arch));
 	if (!native && root) return die(E_USAGE, "--root is only accepted for a native (%s) program, this one is %s", dmac_arch_name(DMAC_NATIVE), dmac_arch_name(c.arch));
+	if (!native && vchroot) return die(E_USAGE, "--vchroot is only accepted for a native (%s) program, this one is %s", dmac_arch_name(DMAC_NATIVE), dmac_arch_name(c.arch));
+	if (vchroot && !root) return die(E_USAGE, "--vchroot needs --root%s%s", "", "");
 
-	char *av[16], path[4096], dyld[4096];
+	char **av = calloc((size_t)(argc + 16), sizeof *av), path[4096], dyld[4096]; // 16: what dmac adds; the rest is a part of argv
 	int n = 0;
+	if (!av) return die(E_EXEC, "out of memory%s%s", "", "");
 	snprintf(path, sizeof path, "%s/%s", engines, e->path);
 	av[n++] = path;
 	if (e->mode) { av[n++] = "--mode"; av[n++] = (char *)e->mode; }
 	if (root) { av[n++] = "--root"; av[n++] = (char *)root; }
+	if (vchroot) av[n++] = "--vchroot";
 	if (native) {
 		snprintf(dyld, sizeof dyld, "%s/%s", engines, e->dyld);
 		av[n++] = dyld;
 	}
 	if (libsys) { av[n++] = "--libsystem"; av[n++] = (char *)libsys; }
+	for (int k = 0; k < ndylib; k++) { av[n++] = "--dylib"; av[n++] = (char *)dylibs[k]; }
 	if (alarm) { av[n++] = "--alarm"; av[n++] = (char *)alarm; }
-	char **eargv = calloc((size_t)(argc + 16), sizeof *eargv);
-	if (!eargv) return die(E_EXEC, "out of memory%s%s", "", "");
-	memcpy(eargv, av, (size_t)n * sizeof *av);
-	for (int k = i; k < argc; k++) eargv[n++] = argv[k];
-	eargv[n] = NULL;
+	for (int k = i; k < argc; k++) av[n++] = argv[k];
+	av[n] = NULL;
 
 	if (print) {
 		printf("arch %s\n", dmac_arch_name(c.arch));
-		for (int k = 0; k < n; k++) printf("arg %s\n", eargv[k]);
+		for (int k = 0; k < n; k++) printf("arg %s\n", av[k]);
 		if (!native && !alarm) printf("note: the engine's default alarm is 10 s (exit 70)\n");
 		return 0;
 	}
 	if (access(path, F_OK) != 0) return die(E_NO_ENGINE, "engine %s %s", path, not_found(e, why, sizeof why));
 	if (native && access(dyld, F_OK) != 0) return die(E_NO_ENGINE, "dyld %s %s", dyld, not_found(e, why, sizeof why));
-	execv(path, eargv);
+	execv(path, av);
 	return die(E_EXEC, "exec %s: %s", path, strerror(errno));
 }
