@@ -33,7 +33,7 @@ static void expect(int ok, const char *what) {
 static NSDictionary *archivedStyle(NSData *data) {
     NSDictionary *plist = [NSPropertyListSerialization propertyListWithData: data options: 0 format: NULL error: NULL];
     for (id object in [plist objectForKey: @"$objects"])
-        if ([object isKindOfClass: [NSDictionary class]] && [object objectForKey: @"HeadIndent"] != nil)
+        if ([object isKindOfClass: [NSDictionary class]] && [object objectForKey: @"NSHeadIndent"] != nil)
             return object;
     return nil;
 }
@@ -53,7 +53,7 @@ int main(void) {
             expect([copy baseWritingDirection] == direction, "the direction survives archiving");
 
             NSDictionary *fields = archivedStyle(data);
-            // Darling writes more keys than macOS; only the direction's is checked
+            // Only the direction's key is checked here
             NSNumber *value = [fields objectForKey: @"NSWritingDirection"];
             expect(fields != nil, "the archived style is found");
             expect(direction < 0 ? value == nil : [value integerValue] == direction + 1, "the archived value is macOS's");
