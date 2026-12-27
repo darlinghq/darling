@@ -21,6 +21,7 @@
 #ifndef _CoreAudioKit_H_
 #define _CoreAudioKit_H_
 
+#import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
 
 #import <CoreAudioKit/AUAudioUnitHostViewProtocol.h>
@@ -33,12 +34,7 @@
 #import <CoreAudioKit/CBCentralManagerDelegate.h>
 #import <CoreAudioKit/CBPeripheralDelegate.h>
 #import <CoreAudioKit/CBPeripheralManagerDelegate.h>
-#import <CoreAudioKit/NSControlTextEditingDelegate.h>
 #import <CoreAudioKit/NSExtensionRequestHandling.h>
-#import <CoreAudioKit/NSOutlineViewDataSource.h>
-#import <CoreAudioKit/NSTableViewDataSource.h>
-#import <CoreAudioKit/NSTableViewDelegate.h>
-#import <CoreAudioKit/NSWindowDelegate.h>
 #import <CoreAudioKit/AudioBox.h>
 #import <CoreAudioKit/AUNSButtonActionOnMouseDown.h>
 #import <CoreAudioKit/CACentralTableViewCell.h>

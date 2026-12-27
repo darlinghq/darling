@@ -231,20 +231,30 @@ OSStatus CMVideoFormatDescriptionGetH264ParameterSetAtIndex(CMFormatDescriptionR
 		return kCMFormatDescriptionError_InvalidParameter;
 	const uint8_t *p = CFDataGetBytePtr(avcC), *end = p + CFDataGetLength(avcC);
 	int nalLength = (p[4] & 3) + 1;
-	const uint8_t *sets[64];
-	size_t sizes[64], count = 0;
+	const uint8_t *found = NULL;
+	size_t foundSize = 0, count = 0;
+	/* sequence sets, picture sets, and in the records of these profiles, after the chroma format and the bit depths,
+	   sequence set extensions */
+	int kinds = p[1] == 100 || p[1] == 110 || p[1] == 122 || p[1] == 144 ? 3 : 2;
 	p += 5;
-	for (int kind = 0; kind < 2 && p < end; kind++) {
+	for (int kind = 0; kind < kinds && p < end; kind++) {
+		if (kind == 2) {
+			if (end - p < 4)
+				return kCMFormatDescriptionError_InvalidParameter;
+			p += 3;
+		}
 		unsigned n = kind == 0 ? (*p++ & 0x1f) : *p++;
 		for (unsigned i = 0; i < n; i++) {
 			if (end - p < 2)
 				return kCMFormatDescriptionError_InvalidParameter;
 			size_t size = ((size_t)p[0] << 8) | p[1];
 			p += 2;
-			if ((size_t)(end - p) < size || count == 64)
+			if ((size_t)(end - p) < size)
 				return kCMFormatDescriptionError_InvalidParameter;
-			sets[count] = p;
-			sizes[count++] = size;
+			if (count++ == parameterSetIndex) {
+				found = p;
+				foundSize = size;
+			}
 			p += size;
 		}
 	}
@@ -262,9 +272,9 @@ OSStatus CMVideoFormatDescriptionGetH264ParameterSetAtIndex(CMFormatDescriptionR
 		return kCMFormatDescriptionBridgeError_InvalidParameter;
 	}
 	if (parameterSetPointerOut != NULL)
-		*parameterSetPointerOut = sets[parameterSetIndex];
+		*parameterSetPointerOut = found;
 	if (parameterSetSizeOut != NULL)
-		*parameterSetSizeOut = sizes[parameterSetIndex];
+		*parameterSetSizeOut = foundSize;
 	return noErr;
 }
 
@@ -1238,6 +1248,72 @@ OSStatus CMSampleBufferCopyPCMDataIntoAudioBufferList(CMSampleBufferRef sbuf, in
 		status = CMBlockBufferCopyDataBytes(sbuf->dataBuffer,
 			((size_t)i * sbuf->numSamples + frameOffset) * asbd->mBytesPerFrame, buffer->mDataByteSize, buffer->mData);
 	}
+	return status;
+}
+
+/* The list has one buffer for all channels, or one per channel if they are not interleaved. A buffer points into the
+   data of the sample buffer if its part of that is contiguous, and aligned when asked for, and to a copy otherwise.
+   Differs from macOS: it also refuses a list that is larger than needed (observed, not documented). */
+OSStatus CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(CMSampleBufferRef sbuf, size_t *bufferListSizeNeededOut,
+	AudioBufferList *bufferListOut, size_t bufferListSize, CFAllocatorRef blockBufferStructureAllocator,
+	CFAllocatorRef blockBufferBlockAllocator, uint32_t flags, CMBlockBufferRef *blockBufferOut)
+{
+	if (sbuf == NULL)
+		return kCMSampleBufferError_RequiredParameterMissing;
+	const AudioStreamBasicDescription *asbd = CMAudioFormatDescriptionGetStreamBasicDescription(sbuf->formatDescription);
+	if (asbd == NULL)
+		return kCMFormatDescriptionError_InvalidParameter;
+	Boolean planar = asbd->mFormatID == kAudioFormatLinearPCM && (asbd->mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0;
+	UInt32 count = planar ? asbd->mChannelsPerFrame : 1;
+	if (count == 0)
+		return kCMSampleBufferError_InvalidMediaFormat;
+	size_t sizeNeeded = offsetof(AudioBufferList, mBuffers) + count * sizeof(AudioBuffer);
+	if (bufferListSizeNeededOut != NULL)
+		*bufferListSizeNeededOut = sizeNeeded;
+	if (bufferListOut == NULL)
+		return noErr;
+	if (bufferListSize < sizeNeeded)
+		return kCMSampleBufferError_ArrayTooSmall;
+	if (blockBufferOut == NULL)
+		return kCMSampleBufferError_RequiredParameterMissing;
+	if (sbuf->dataBuffer == NULL || !CMSampleBufferDataIsReady(sbuf))
+		return kCMSampleBufferError_BufferNotReady;
+
+	Boolean align = (flags & kCMSampleBufferFlag_AudioBufferList_Assure16ByteAlignment) != 0, copied = false;
+	size_t length = CMBlockBufferGetDataLength(sbuf->dataBuffer) / count;
+	CMBlockBufferRef block;
+	OSStatus status = CMBlockBufferCreateEmpty(blockBufferStructureAllocator, count, 0, &block);
+	for (UInt32 i = 0; i < count && status == noErr; i++) {
+		char *data = NULL;
+		size_t contiguous = 0;
+		if (length > 0)
+			status = CMBlockBufferGetDataPointer(sbuf->dataBuffer, i * length, &contiguous, NULL, &data);
+		if (status == noErr && (contiguous < length || (align && ((uintptr_t)data & 15) != 0))) {
+			char *memory = CFAllocatorAllocate(blockBufferBlockAllocator, length + 15, 0);
+			if (memory == NULL) {
+				status = kCMBlockBufferBlockAllocationFailedErr;
+				break;
+			}
+			size_t padding = -(uintptr_t)memory & 15;
+			data = memory + padding;
+			copied = true;
+			status = CMBlockBufferCopyDataBytes(sbuf->dataBuffer, i * length, length, data);
+			if (status == noErr)
+				status = CMBlockBufferAppendMemoryBlock(block, memory, length + 15, blockBufferBlockAllocator, NULL,
+					padding, length, 0);
+			if (status != noErr)
+				CFAllocatorDeallocate(blockBufferBlockAllocator, memory);
+		} else if (status == noErr && length > 0) {
+			status = CMBlockBufferAppendBufferReference(block, sbuf->dataBuffer, i * length, length, 0);
+		}
+		bufferListOut->mBuffers[i] = (AudioBuffer){ planar ? 1 : asbd->mChannelsPerFrame, (UInt32)length, data };
+	}
+	if (status == noErr) {
+		bufferListOut->mNumberBuffers = count;
+		*blockBufferOut = (CMBlockBufferRef)CFRetain(copied ? block : sbuf->dataBuffer);
+	}
+	if (block != NULL)
+		CFRelease(block);
 	return status;
 }
 

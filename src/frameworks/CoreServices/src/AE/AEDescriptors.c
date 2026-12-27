@@ -1399,6 +1399,22 @@ static OSErr findAttribute(const AppleEvent* theAppleEvent, AEKeyword keyword, A
 	return *item ? noErr : errAEDescNotFound;
 }
 
+// A flattened event may hold a keyword more than once
+void _AEDeleteAttribute(AppleEvent* event, AEKeyword keyword)
+{
+	AEStorage* storage = storageOf(event);
+	if (!isEvent(storage))
+		return;
+	long kept = 0;
+	for (long i = 0; i < storage->attributeCount; i++) {
+		if (storage->attributes[i].key == keyword)
+			AEDisposeDesc(&storage->attributes[i].desc);
+		else
+			storage->attributes[kept++] = storage->attributes[i];
+	}
+	storage->attributeCount = kept;
+}
+
 OSErr AEGetAttributeDesc(const AppleEvent* theAppleEvent, AEKeyword keyword, DescType desiredType, AEDesc* result)
 {
 	if (theAppleEvent == NULL || result == NULL)

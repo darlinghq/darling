@@ -27,6 +27,56 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSTextBlock.h>
 #import <AppKit/NSTextList.h>
 #import <AppKit/NSTextTab.h>
+#import <AppKit/NSTextTable.h>
+#import <AppKit/NSTextTableBlock.h>
+
+static BOOL containsMacParagraphKey(NSCoder *coder) {
+    static NSString *keys[] = {
+        @"NSAlignment", @"NSAllowsTighteningForTruncation", @"NSDefaultTabInterval",
+        @"NSFirstLineHeadIndent", @"NSHeadIndent", @"NSHeaderLevel",
+        @"NSHyphenationFactor", @"NSLineBreakMode", @"NSLineHeightMultiple",
+        @"NSLineSpacing", @"NSMaxLineHeight", @"NSMinLineHeight",
+        @"NSParagraphSpacing", @"NSParagraphSpacingBefore", @"NSTabStops",
+        @"NSTailIndent", @"NSTextBlocks", @"NSTextLists",
+        @"NSTighteningFactorForTruncation", @"NSUsesDefaultHyphenation",
+        @"NSLineBreakStrategy", @"NSCompositionLanguage", @"NSSecondaryLineBreakMode",
+        @"NSSpansAllLines", @"NSWritingDirection"
+    };
+    unsigned i;
+    for (i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
+        if ([coder containsValueForKey: keys[i]])
+            return YES;
+    return NO;
+}
+
+static BOOL containsOldParagraphKey(NSCoder *coder) {
+    static NSString *keys[] = {
+        @"Alignment", @"AllowsDefaultTighteningForTruncation", @"BaseWritingDirection",
+        @"Blocks", @"DefaultTabInterval", @"FirstLineHeadIndent", @"HeadIndent",
+        @"HeaderLevel", @"HyphenationFactor", @"LineBreakMode", @"LineHeightMultiple",
+        @"LineSpacing", @"Lists", @"MaximumLineHeight", @"MinimumLineHeight",
+        @"ParagraphSpacing", @"ParagraphSpacingBefore", @"Tabs", @"TailIndent",
+        @"TighteningFactor", @"UsesDefaultHyphenation", @"LineBreakStrategy",
+        @"CompositionLanguage", @"FullyJustified", @"SecondaryLineBreakMode", @"SpansAllLines"
+    };
+    unsigned i;
+    for (i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
+        if ([coder containsValueForKey: keys[i]])
+            return YES;
+    return NO;
+}
+
+static id decodeParagraphCollection(NSCoder *coder, NSString *key, Class memberClass) {
+    NSMutableSet *classes = [NSMutableSet setWithObjects: [NSArray class], [NSMutableArray class], memberClass, nil];
+    if (memberClass == [NSTextBlock class]) {
+        [classes addObject: [NSTextTable class]];
+        [classes addObject: [NSTextTableBlock class]];
+    }
+    id collection = [coder decodeObjectOfClasses: classes forKey: key];
+    if (collection != nil && ![collection isKindOfClass: [NSArray class]])
+        [NSException raise: NSInvalidArgumentException format: @"invalid paragraph style collection"];
+    return collection;
+}
 
 @implementation NSParagraphStyle
 
@@ -74,7 +124,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (void) _initWithDefaults {
-    UIF_EXTRA_NSParagraphStyle(self)->_writingDirection = NSWritingDirectionLeftToRight;
+    UIF_EXTRA_NSParagraphStyle(self)->_writingDirection = NSWritingDirectionNatural;
     UIF_EXTRA_NSParagraphStyle(self)->_paragraphSpacing = 0;
     UIF_EXTRA_NSParagraphStyle(self)->_paragraphSpacingBefore = 0;
     UIF_EXTRA_NSParagraphStyle(self)->_textBlocks = nil;
@@ -94,48 +144,95 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     UIF_EXTRA_NSParagraphStyle(self)->_hyphenationFactor = 0;
     UIF_EXTRA_NSParagraphStyle(self)->_tighteningFactorForTruncation = 0;
     UIF_EXTRA_NSParagraphStyle(self)->_usesDefaultHyphenation = NO;
-    UIF_EXTRA_NSParagraphStyle(self)->_allowsDefaultTighteningForTruncation = NO;
+    UIF_EXTRA_NSParagraphStyle(self)->_allowsDefaultTighteningForTruncation = YES;
     UIF_EXTRA_NSParagraphStyle(self)->_lineBreakStrategy = NSLineBreakStrategyNone;
+    UIF_EXTRA_NSParagraphStyle(self)->_compositionLanguage = 0;
+    UIF_EXTRA_NSParagraphStyle(self)->_secondaryLineBreakMode = 0;
+    UIF_EXTRA_NSParagraphStyle(self)->_spansAllLines = NO;
 }
 
 - initWithCoder: (NSCoder *) coder {
     if ([coder allowsKeyedCoding]) {
-        UIF_EXTRA_NSParagraphStyle(self)->_writingDirection = [coder decodeIntForKey: @"BaseWritingDirection"];
-        UIF_EXTRA_NSParagraphStyle(self)->_paragraphSpacing = [coder decodeFloatForKey: @"ParagraphSpacing"];
-        UIF_EXTRA_NSParagraphStyle(self)->_paragraphSpacingBefore =
-                [coder decodeFloatForKey: @"ParagraphSpacingBefore"];
-        UIF_EXTRA_NSParagraphStyle(self)->_textBlocks = [[coder decodeObjectOfClasses: [NSSet setWithObjects: [NSArray class], [NSTextBlock class], nil]
-                                             forKey: @"Blocks"] retain];
-        UIF_EXTRA_NSParagraphStyle(self)->_textLists = [[coder decodeObjectOfClasses: [NSSet setWithObjects: [NSArray class], [NSTextList class], nil]
-                                            forKey: @"Lists"] retain];
-        UIF_EXTRA_NSParagraphStyle(self)->_headerLevel = [coder decodeIntegerForKey: @"HeaderLevel"];
-        UIF_EXTRA_NSParagraphStyle(self)->_firstLineHeadIndent =
-                [coder decodeFloatForKey: @"FirstLineHeadIndent"];
-        UIF_EXTRA_NSParagraphStyle(self)->_headIndent = [coder decodeFloatForKey: @"HeadIndent"];
-        UIF_EXTRA_NSParagraphStyle(self)->_tailIndent = [coder decodeFloatForKey: @"TailIndent"];
-        UIF_EXTRA_NSParagraphStyle(self)->_alignment = [coder decodeIntForKey: @"Alignment"];
+        BOOL macNames = containsMacParagraphKey(coder);
+        BOOL oldNames = !macNames && containsOldParagraphKey(coder);
+        NSArray *tabStops = nil;
+        [self _initWithDefaults];
+
+        // QUIRK: keyed archives use the NS-prefixed keys and omission values observed in archives that our own
+        // programs wrote on macOS 26.7.3 (tier 2). A direction is stored plus one, tabs are always present, and alignment,
+        // tightening and the numeric fields use their observed omission values. Test: uifoundation_paragraph_style_coding.
+        if (!oldNames) {
+            UIF_EXTRA_NSParagraphStyle(self)->_writingDirection = [coder containsValueForKey: @"NSWritingDirection"]
+                    ? [coder decodeIntForKey: @"NSWritingDirection"] - 1 : NSWritingDirectionNatural;
+            UIF_EXTRA_NSParagraphStyle(self)->_paragraphSpacing = [coder decodeDoubleForKey: @"NSParagraphSpacing"];
+            UIF_EXTRA_NSParagraphStyle(self)->_paragraphSpacingBefore = [coder decodeDoubleForKey: @"NSParagraphSpacingBefore"];
+            UIF_EXTRA_NSParagraphStyle(self)->_textBlocks = [decodeParagraphCollection(coder, @"NSTextBlocks", [NSTextBlock class]) retain];
+            UIF_EXTRA_NSParagraphStyle(self)->_textLists = [decodeParagraphCollection(coder, @"NSTextLists", [NSTextList class]) retain];
+            UIF_EXTRA_NSParagraphStyle(self)->_headerLevel = (NSInteger) [coder decodeDoubleForKey: @"NSHeaderLevel"];
+            UIF_EXTRA_NSParagraphStyle(self)->_firstLineHeadIndent = [coder decodeDoubleForKey: @"NSFirstLineHeadIndent"];
+            UIF_EXTRA_NSParagraphStyle(self)->_headIndent = [coder decodeDoubleForKey: @"NSHeadIndent"];
+            UIF_EXTRA_NSParagraphStyle(self)->_tailIndent = [coder decodeDoubleForKey: @"NSTailIndent"];
+            UIF_EXTRA_NSParagraphStyle(self)->_alignment = [coder decodeIntForKey: @"NSAlignment"];
+            UIF_EXTRA_NSParagraphStyle(self)->_lineBreakMode = [coder decodeIntForKey: @"NSLineBreakMode"];
+            UIF_EXTRA_NSParagraphStyle(self)->_minimumLineHeight = [coder decodeDoubleForKey: @"NSMinLineHeight"];
+            UIF_EXTRA_NSParagraphStyle(self)->_maximumLineHeight = [coder decodeDoubleForKey: @"NSMaxLineHeight"];
+            UIF_EXTRA_NSParagraphStyle(self)->_lineHeightMultiple = [coder decodeDoubleForKey: @"NSLineHeightMultiple"];
+            UIF_EXTRA_NSParagraphStyle(self)->_lineSpacing = [coder decodeDoubleForKey: @"NSLineSpacing"];
+            UIF_EXTRA_NSParagraphStyle(self)->_defaultTabInterval = [coder decodeDoubleForKey: @"NSDefaultTabInterval"];
+            tabStops = decodeParagraphCollection(coder, @"NSTabStops", [NSTextTab class]);
+            UIF_EXTRA_NSParagraphStyle(self)->_hyphenationFactor = [coder decodeFloatForKey: @"NSHyphenationFactor"];
+            UIF_EXTRA_NSParagraphStyle(self)->_tighteningFactorForTruncation =
+                    [coder decodeFloatForKey: @"NSTighteningFactorForTruncation"];
+            UIF_EXTRA_NSParagraphStyle(self)->_allowsDefaultTighteningForTruncation =
+                    [coder decodeBoolForKey: @"NSAllowsTighteningForTruncation"];
+            UIF_EXTRA_NSParagraphStyle(self)->_usesDefaultHyphenation =
+                    [coder decodeBoolForKey: @"NSUsesDefaultHyphenation"];
+            UIF_EXTRA_NSParagraphStyle(self)->_lineBreakStrategy =
+                    [coder decodeIntegerForKey: @"NSLineBreakStrategy"];
+            UIF_EXTRA_NSParagraphStyle(self)->_compositionLanguage =
+                    [coder decodeIntegerForKey: @"NSCompositionLanguage"];
+            // QUIRK: NSSecondaryLineBreakMode is written but not read back. Evidence: public-API observation on macOS
+            // 26.7.3 (tier 2). Test: uifoundation_paragraph_style_coding.
+            UIF_EXTRA_NSParagraphStyle(self)->_spansAllLines = [coder decodeBoolForKey: @"NSSpansAllLines"];
+        } else {
+            // Earlier Darling releases wrote these names. Keep reading them so their documents remain usable.
+            UIF_EXTRA_NSParagraphStyle(self)->_writingDirection = [coder containsValueForKey: @"BaseWritingDirection"]
+                    ? [coder decodeIntForKey: @"BaseWritingDirection"] : NSWritingDirectionNatural;
+            UIF_EXTRA_NSParagraphStyle(self)->_paragraphSpacing = [coder decodeFloatForKey: @"ParagraphSpacing"];
+            UIF_EXTRA_NSParagraphStyle(self)->_paragraphSpacingBefore = [coder decodeFloatForKey: @"ParagraphSpacingBefore"];
+            UIF_EXTRA_NSParagraphStyle(self)->_textBlocks = [decodeParagraphCollection(coder, @"Blocks", [NSTextBlock class]) retain];
+            UIF_EXTRA_NSParagraphStyle(self)->_textLists = [decodeParagraphCollection(coder, @"Lists", [NSTextList class]) retain];
+            UIF_EXTRA_NSParagraphStyle(self)->_headerLevel = [coder decodeIntegerForKey: @"HeaderLevel"];
+            UIF_EXTRA_NSParagraphStyle(self)->_firstLineHeadIndent = [coder decodeFloatForKey: @"FirstLineHeadIndent"];
+            UIF_EXTRA_NSParagraphStyle(self)->_headIndent = [coder decodeFloatForKey: @"HeadIndent"];
+            UIF_EXTRA_NSParagraphStyle(self)->_tailIndent = [coder decodeFloatForKey: @"TailIndent"];
+            UIF_EXTRA_NSParagraphStyle(self)->_alignment = [coder decodeIntForKey: @"Alignment"];
+            UIF_EXTRA_NSParagraphStyle(self)->_lineBreakMode = [coder decodeIntForKey: @"LineBreakMode"];
+            UIF_EXTRA_NSParagraphStyle(self)->_minimumLineHeight = [coder decodeFloatForKey: @"MinimumLineHeight"];
+            UIF_EXTRA_NSParagraphStyle(self)->_maximumLineHeight = [coder decodeFloatForKey: @"MaximumLineHeight"];
+            UIF_EXTRA_NSParagraphStyle(self)->_lineHeightMultiple = [coder decodeFloatForKey: @"LineHeightMultiple"];
+            UIF_EXTRA_NSParagraphStyle(self)->_lineSpacing = [coder decodeFloatForKey: @"LineSpacing"];
+            UIF_EXTRA_NSParagraphStyle(self)->_defaultTabInterval = [coder decodeFloatForKey: @"DefaultTabInterval"];
+            tabStops = decodeParagraphCollection(coder, @"Tabs", [NSTextTab class]);
+            UIF_EXTRA_NSParagraphStyle(self)->_hyphenationFactor = [coder decodeFloatForKey: @"HyphenationFactor"];
+            UIF_EXTRA_NSParagraphStyle(self)->_tighteningFactorForTruncation = [coder decodeFloatForKey: @"TighteningFactor"];
+            UIF_EXTRA_NSParagraphStyle(self)->_allowsDefaultTighteningForTruncation =
+                    [coder decodeBoolForKey: @"AllowsDefaultTighteningForTruncation"];
+            UIF_EXTRA_NSParagraphStyle(self)->_usesDefaultHyphenation = [coder decodeBoolForKey: @"UsesDefaultHyphenation"];
+            UIF_EXTRA_NSParagraphStyle(self)->_lineBreakStrategy = [coder decodeIntegerForKey: @"LineBreakStrategy"];
+            UIF_EXTRA_NSParagraphStyle(self)->_compositionLanguage = [coder decodeIntegerForKey: @"CompositionLanguage"];
+            if ([coder decodeBoolForKey: @"FullyJustified"])
+                UIF_EXTRA_NSParagraphStyle(self)->_alignment = NSTextAlignmentJustified;
+            UIF_EXTRA_NSParagraphStyle(self)->_secondaryLineBreakMode =
+                    [coder decodeIntegerForKey: @"SecondaryLineBreakMode"];
+            UIF_EXTRA_NSParagraphStyle(self)->_spansAllLines = [coder decodeBoolForKey: @"SpansAllLines"];
+        }
+        [UIF_EXTRA_NSParagraphStyle(self)->_tabStops release];
+        UIF_EXTRA_NSParagraphStyle(self)->_tabStops = tabStops ? [tabStops mutableCopy]
+                                                               : [[[self class] _defaultTabStops] mutableCopy];
         UIF_EXTRA_NSParagraphStyle(self)->_horizontalAlignment =
                 UIFHorizontalAlignmentForAlignment(UIF_EXTRA_NSParagraphStyle(self)->_alignment);
-        UIF_EXTRA_NSParagraphStyle(self)->_lineBreakMode = [coder decodeIntForKey: @"LineBreakMode"];
-        UIF_EXTRA_NSParagraphStyle(self)->_minimumLineHeight = [coder decodeFloatForKey: @"MinimumLineHeight"];
-        UIF_EXTRA_NSParagraphStyle(self)->_maximumLineHeight = [coder decodeFloatForKey: @"MaximumLineHeight"];
-        UIF_EXTRA_NSParagraphStyle(self)->_lineHeightMultiple = [coder decodeFloatForKey: @"LineHeightMultiple"];
-        UIF_EXTRA_NSParagraphStyle(self)->_lineSpacing = [coder decodeFloatForKey: @"LineSpacing"];
-        UIF_EXTRA_NSParagraphStyle(self)->_defaultTabInterval = [coder decodeFloatForKey: @"DefaultTabInterval"];
-        NSArray *tabStops = [coder decodeObjectOfClasses: [NSSet setWithObjects: [NSArray class], [NSTextTab class], nil]
-                                                  forKey: @"Tabs"];
-        UIF_EXTRA_NSParagraphStyle(self)->_tabStops = tabStops ? [tabStops mutableCopy] : [[[self class] _defaultTabStops] mutableCopy];
-        UIF_EXTRA_NSParagraphStyle(self)->_hyphenationFactor = [coder decodeFloatForKey: @"HyphenationFactor"];
-        UIF_EXTRA_NSParagraphStyle(self)->_tighteningFactorForTruncation =
-                [coder decodeFloatForKey: @"TighteningFactor"];
-        UIF_EXTRA_NSParagraphStyle(self)->_usesDefaultHyphenation = [coder decodeBoolForKey: @"UsesDefaultHyphenation"];
-        UIF_EXTRA_NSParagraphStyle(self)->_allowsDefaultTighteningForTruncation =
-                [coder decodeBoolForKey: @"AllowsDefaultTighteningForTruncation"];
-        UIF_EXTRA_NSParagraphStyle(self)->_lineBreakStrategy = [coder decodeIntegerForKey: @"LineBreakStrategy"];
-        UIF_EXTRA_NSParagraphStyle(self)->_compositionLanguage = [coder decodeIntegerForKey: @"CompositionLanguage"];
-        UIF_EXTRA_NSParagraphStyle(self)->_fullyJustified = [coder decodeBoolForKey: @"FullyJustified"];
-        UIF_EXTRA_NSParagraphStyle(self)->_secondaryLineBreakMode = [coder decodeIntegerForKey: @"SecondaryLineBreakMode"];
-        UIF_EXTRA_NSParagraphStyle(self)->_spansAllLines = [coder decodeBoolForKey: @"SpansAllLines"];
+
     } else {
         // QUIRK: NSArchiver (typedstream) layout of a paragraph style: the
         // type string "CC@S" (alignment in the legacy NSTextAlignment
@@ -231,7 +328,6 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     UIF_EXTRA_NSParagraphStyle(self)->_allowsDefaultTighteningForTruncation = UIF_EXTRA_NSParagraphStyle(other)->_allowsDefaultTighteningForTruncation;
     UIF_EXTRA_NSParagraphStyle(self)->_lineBreakStrategy = UIF_EXTRA_NSParagraphStyle(other)->_lineBreakStrategy;
     UIF_EXTRA_NSParagraphStyle(self)->_compositionLanguage = UIF_EXTRA_NSParagraphStyle(other)->_compositionLanguage;
-    UIF_EXTRA_NSParagraphStyle(self)->_fullyJustified = UIF_EXTRA_NSParagraphStyle(other)->_fullyJustified;
     UIF_EXTRA_NSParagraphStyle(self)->_secondaryLineBreakMode = UIF_EXTRA_NSParagraphStyle(other)->_secondaryLineBreakMode;
     UIF_EXTRA_NSParagraphStyle(self)->_spansAllLines = UIF_EXTRA_NSParagraphStyle(other)->_spansAllLines;
     return self;
@@ -239,36 +335,58 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (void) encodeWithCoder: (NSCoder *) coder {
     if ([coder isKindOfClass: [NSKeyedArchiver class]]) {
-        [coder encodeInt: UIF_EXTRA_NSParagraphStyle(self)->_writingDirection forKey: @"BaseWritingDirection"];
-        [coder encodeFloat: UIF_EXTRA_NSParagraphStyle(self)->_paragraphSpacing forKey: @"ParagraphSpacing"];
-        [coder encodeFloat: UIF_EXTRA_NSParagraphStyle(self)->_paragraphSpacingBefore
-                    forKey: @"ParagraphSpacingBefore"];
-        [coder encodeObject: UIF_EXTRA_NSParagraphStyle(self)->_textBlocks forKey: @"Blocks"];
-        [coder encodeObject: UIF_EXTRA_NSParagraphStyle(self)->_textLists forKey: @"Lists"];
-        [coder encodeInteger: UIF_EXTRA_NSParagraphStyle(self)->_headerLevel forKey: @"HeaderLevel"];
-        [coder encodeFloat: UIF_EXTRA_NSParagraphStyle(self)->_firstLineHeadIndent
-                    forKey: @"FirstLineHeadIndent"];
-        [coder encodeFloat: UIF_EXTRA_NSParagraphStyle(self)->_headIndent forKey: @"HeadIndent"];
-        [coder encodeFloat: UIF_EXTRA_NSParagraphStyle(self)->_tailIndent forKey: @"TailIndent"];
-        [coder encodeInt: UIF_EXTRA_NSParagraphStyle(self)->_alignment forKey: @"Alignment"];
-        [coder encodeInt: UIF_EXTRA_NSParagraphStyle(self)->_lineBreakMode forKey: @"LineBreakMode"];
-        [coder encodeFloat: UIF_EXTRA_NSParagraphStyle(self)->_minimumLineHeight forKey: @"MinimumLineHeight"];
-        [coder encodeFloat: UIF_EXTRA_NSParagraphStyle(self)->_maximumLineHeight forKey: @"MaximumLineHeight"];
-        [coder encodeFloat: UIF_EXTRA_NSParagraphStyle(self)->_lineHeightMultiple forKey: @"LineHeightMultiple"];
-        [coder encodeFloat: UIF_EXTRA_NSParagraphStyle(self)->_lineSpacing forKey: @"LineSpacing"];
-        [coder encodeFloat: UIF_EXTRA_NSParagraphStyle(self)->_defaultTabInterval forKey: @"DefaultTabInterval"];
-        [coder encodeObject: UIF_EXTRA_NSParagraphStyle(self)->_tabStops forKey: @"Tabs"];
-        [coder encodeFloat: UIF_EXTRA_NSParagraphStyle(self)->_hyphenationFactor forKey: @"HyphenationFactor"];
-        [coder encodeFloat: UIF_EXTRA_NSParagraphStyle(self)->_tighteningFactorForTruncation
-                    forKey: @"TighteningFactor"];
-        [coder encodeBool: UIF_EXTRA_NSParagraphStyle(self)->_usesDefaultHyphenation forKey: @"UsesDefaultHyphenation"];
-        [coder encodeBool: UIF_EXTRA_NSParagraphStyle(self)->_allowsDefaultTighteningForTruncation
-                   forKey: @"AllowsDefaultTighteningForTruncation"];
-        [coder encodeInteger: UIF_EXTRA_NSParagraphStyle(self)->_lineBreakStrategy forKey: @"LineBreakStrategy"];
-        [coder encodeInteger: UIF_EXTRA_NSParagraphStyle(self)->_compositionLanguage forKey: @"CompositionLanguage"];
-        [coder encodeBool: UIF_EXTRA_NSParagraphStyle(self)->_fullyJustified forKey: @"FullyJustified"];
-        [coder encodeInteger: UIF_EXTRA_NSParagraphStyle(self)->_secondaryLineBreakMode forKey: @"SecondaryLineBreakMode"];
-        [coder encodeBool: UIF_EXTRA_NSParagraphStyle(self)->_spansAllLines forKey: @"SpansAllLines"];
+        if (UIF_EXTRA_NSParagraphStyle(self)->_writingDirection != NSWritingDirectionNatural)
+            [coder encodeInt: UIF_EXTRA_NSParagraphStyle(self)->_writingDirection + 1 forKey: @"NSWritingDirection"];
+        if (UIF_EXTRA_NSParagraphStyle(self)->_paragraphSpacing != 0)
+            [coder encodeDouble: UIF_EXTRA_NSParagraphStyle(self)->_paragraphSpacing forKey: @"NSParagraphSpacing"];
+        if (UIF_EXTRA_NSParagraphStyle(self)->_paragraphSpacingBefore != 0)
+            [coder encodeDouble: UIF_EXTRA_NSParagraphStyle(self)->_paragraphSpacingBefore forKey: @"NSParagraphSpacingBefore"];
+        if (UIF_EXTRA_NSParagraphStyle(self)->_textBlocks != nil)
+            [coder encodeObject: UIF_EXTRA_NSParagraphStyle(self)->_textBlocks forKey: @"NSTextBlocks"];
+        if (UIF_EXTRA_NSParagraphStyle(self)->_textLists != nil)
+            [coder encodeObject: UIF_EXTRA_NSParagraphStyle(self)->_textLists forKey: @"NSTextLists"];
+        if (UIF_EXTRA_NSParagraphStyle(self)->_headerLevel != 0)
+            [coder encodeDouble: UIF_EXTRA_NSParagraphStyle(self)->_headerLevel forKey: @"NSHeaderLevel"];
+        if (UIF_EXTRA_NSParagraphStyle(self)->_firstLineHeadIndent != 0)
+            [coder encodeDouble: UIF_EXTRA_NSParagraphStyle(self)->_firstLineHeadIndent forKey: @"NSFirstLineHeadIndent"];
+        if (UIF_EXTRA_NSParagraphStyle(self)->_headIndent != 0)
+            [coder encodeDouble: UIF_EXTRA_NSParagraphStyle(self)->_headIndent forKey: @"NSHeadIndent"];
+        if (UIF_EXTRA_NSParagraphStyle(self)->_tailIndent != 0)
+            [coder encodeDouble: UIF_EXTRA_NSParagraphStyle(self)->_tailIndent forKey: @"NSTailIndent"];
+        if (UIF_EXTRA_NSParagraphStyle(self)->_alignment != NSTextAlignmentLeft)
+            [coder encodeInt: UIF_EXTRA_NSParagraphStyle(self)->_alignment forKey: @"NSAlignment"];
+        if (UIF_EXTRA_NSParagraphStyle(self)->_lineBreakMode != NSLineBreakByWordWrapping)
+            [coder encodeInt: UIF_EXTRA_NSParagraphStyle(self)->_lineBreakMode forKey: @"NSLineBreakMode"];
+        if (UIF_EXTRA_NSParagraphStyle(self)->_minimumLineHeight != 0)
+            [coder encodeDouble: UIF_EXTRA_NSParagraphStyle(self)->_minimumLineHeight forKey: @"NSMinLineHeight"];
+        if (UIF_EXTRA_NSParagraphStyle(self)->_maximumLineHeight != 0)
+            [coder encodeDouble: UIF_EXTRA_NSParagraphStyle(self)->_maximumLineHeight forKey: @"NSMaxLineHeight"];
+        if (UIF_EXTRA_NSParagraphStyle(self)->_lineHeightMultiple != 0)
+            [coder encodeDouble: UIF_EXTRA_NSParagraphStyle(self)->_lineHeightMultiple forKey: @"NSLineHeightMultiple"];
+        if (UIF_EXTRA_NSParagraphStyle(self)->_lineSpacing != 0)
+            [coder encodeDouble: UIF_EXTRA_NSParagraphStyle(self)->_lineSpacing forKey: @"NSLineSpacing"];
+        if (UIF_EXTRA_NSParagraphStyle(self)->_defaultTabInterval != 0)
+            [coder encodeDouble: UIF_EXTRA_NSParagraphStyle(self)->_defaultTabInterval forKey: @"NSDefaultTabInterval"];
+        [coder encodeObject: [UIF_EXTRA_NSParagraphStyle(self)->_tabStops isEqual: [[self class] _defaultTabStops]]
+                                     ? nil : UIF_EXTRA_NSParagraphStyle(self)->_tabStops
+                     forKey: @"NSTabStops"];
+        if (UIF_EXTRA_NSParagraphStyle(self)->_hyphenationFactor != 0)
+            [coder encodeFloat: UIF_EXTRA_NSParagraphStyle(self)->_hyphenationFactor forKey: @"NSHyphenationFactor"];
+        if (UIF_EXTRA_NSParagraphStyle(self)->_tighteningFactorForTruncation != 0)
+            [coder encodeFloat: UIF_EXTRA_NSParagraphStyle(self)->_tighteningFactorForTruncation
+                        forKey: @"NSTighteningFactorForTruncation"];
+        if (UIF_EXTRA_NSParagraphStyle(self)->_allowsDefaultTighteningForTruncation)
+            [coder encodeInt: 1 forKey: @"NSAllowsTighteningForTruncation"];
+        if (UIF_EXTRA_NSParagraphStyle(self)->_usesDefaultHyphenation)
+            [coder encodeBool: YES forKey: @"NSUsesDefaultHyphenation"];
+        if (UIF_EXTRA_NSParagraphStyle(self)->_lineBreakStrategy != NSLineBreakStrategyNone)
+            [coder encodeInteger: UIF_EXTRA_NSParagraphStyle(self)->_lineBreakStrategy forKey: @"NSLineBreakStrategy"];
+        if (UIF_EXTRA_NSParagraphStyle(self)->_compositionLanguage != 0)
+            [coder encodeInteger: UIF_EXTRA_NSParagraphStyle(self)->_compositionLanguage forKey: @"NSCompositionLanguage"];
+        if (UIF_EXTRA_NSParagraphStyle(self)->_secondaryLineBreakMode != 0)
+            [coder encodeInteger: UIF_EXTRA_NSParagraphStyle(self)->_secondaryLineBreakMode forKey: @"NSSecondaryLineBreakMode"];
+        if (UIF_EXTRA_NSParagraphStyle(self)->_spansAllLines)
+            [coder encodeBool: YES forKey: @"NSSpansAllLines"];
     } else {
         NSUnimplementedMethod();
     }
@@ -391,16 +509,17 @@ static inline id mutableCopyWithZone(NSParagraphStyle *self, NSZone *zone) {
     return UIF_EXTRA_NSParagraphStyle(self)->_lineBreakStrategy;
 }
 
-// QUIRK: private paragraph style properties that SwiftUI sets (compositionLanguage, fullyJustified, secondaryLineBreakMode,
-// spansAllLines). Only stored, copied, compared and archived; nothing typesets with them. Evidence tier: inference (the
-// selector collector saw the setters sent to a mutable paragraph style while Xcode launched under Darling; the types
-// follow the names). Test: tests/appkit-paragraph-style-private-properties.m
+// QUIRK: these private paragraph properties are stored, copied, compared and archived, but do not affect typesetting.
+// Evidence: archives that our own programs wrote on macOS 26.7.3 after setting them (tier 2).
+// Test: uifoundation_paragraph_style_coding.
 - (NSInteger) compositionLanguage {
     return UIF_EXTRA_NSParagraphStyle(self)->_compositionLanguage;
 }
 
+// QUIRK: full justification is the justified alignment. Evidence: public-API observation on macOS 26.7.3 (tier 2).
+// Test: uifoundation_paragraph_style_coding.
 - (BOOL) isFullyJustified {
-    return UIF_EXTRA_NSParagraphStyle(self)->_fullyJustified;
+    return UIF_EXTRA_NSParagraphStyle(self)->_alignment == NSTextAlignmentJustified;
 }
 
 - (NSLineBreakMode) secondaryLineBreakMode {
@@ -442,7 +561,6 @@ static inline id mutableCopyWithZone(NSParagraphStyle *self, NSZone *zone) {
                     UIF_EXTRA_NSParagraphStyle(other)->_allowsDefaultTighteningForTruncation &&
             UIF_EXTRA_NSParagraphStyle(self)->_lineBreakStrategy == UIF_EXTRA_NSParagraphStyle(other)->_lineBreakStrategy &&
             UIF_EXTRA_NSParagraphStyle(self)->_compositionLanguage == UIF_EXTRA_NSParagraphStyle(other)->_compositionLanguage &&
-            UIF_EXTRA_NSParagraphStyle(self)->_fullyJustified == UIF_EXTRA_NSParagraphStyle(other)->_fullyJustified &&
             UIF_EXTRA_NSParagraphStyle(self)->_secondaryLineBreakMode == UIF_EXTRA_NSParagraphStyle(other)->_secondaryLineBreakMode &&
             UIF_EXTRA_NSParagraphStyle(self)->_spansAllLines == UIF_EXTRA_NSParagraphStyle(other)->_spansAllLines &&
             (UIF_EXTRA_NSParagraphStyle(self)->_tabStops == UIF_EXTRA_NSParagraphStyle(other)->_tabStops ||

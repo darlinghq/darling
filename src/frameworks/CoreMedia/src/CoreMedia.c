@@ -971,11 +971,6 @@ void* CMSampleBufferCreateCopy(void) {
     return NULL;
 }
 
-void* CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(void) {
-    if (verbose) puts("STUB: CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer called");
-    return NULL;
-}
-
 void* CMSampleBufferGetAudioStreamPacketDescriptions(void) {
     if (verbose) puts("STUB: CMSampleBufferGetAudioStreamPacketDescriptions called");
     return NULL;
@@ -1308,11 +1303,6 @@ void* CMVideoFormatDescriptionCreateFromBigEndianImageDescriptionBlockBuffer(voi
 
 void* CMVideoFormatDescriptionCreateFromBigEndianImageDescriptionData(void) {
     if (verbose) puts("STUB: CMVideoFormatDescriptionCreateFromBigEndianImageDescriptionData called");
-    return NULL;
-}
-
-void* CMVideoFormatDescriptionCreateFromH264ParameterSets(void) {
-    if (verbose) puts("STUB: CMVideoFormatDescriptionCreateFromH264ParameterSets called");
     return NULL;
 }
 

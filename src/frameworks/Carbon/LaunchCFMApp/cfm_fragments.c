@@ -53,7 +53,7 @@ static void free_connection(struct cfm_connection *c)
 		free(c->symbols[i].name);
 	free(c->symbols);
 	free(c->library);
-	if (c->fragment != NULL) {
+	if (c->fragment != NULL && c->program == NULL) {
 		cfm_fragment_free(c->fragment);
 		free(c->fragment);
 	}
@@ -114,6 +114,21 @@ static struct cfm_connection *add_connection(struct cfm_fragments *f, const char
 	}
 	f->connections[f->count++] = c;
 	return c;
+}
+
+int cfm_fragments_add_program(struct cfm_fragments *f, const struct cfm_fragment *fragment, const uint8_t *container,
+	uint32_t length)
+{
+	struct cfm_connection *c;
+
+	pthread_mutex_lock(&f->lock);
+	if ((c = add_connection(f, "")) != NULL) {
+		c->fragment = (struct cfm_fragment *)fragment;
+		c->program = container;
+		c->program_length = length;
+	}
+	pthread_mutex_unlock(&f->lock);
+	return c != NULL;
 }
 
 int16_t cfm_get_shared_library(struct cfm_fragments *f, const char *name, uint32_t arch, uint32_t options,
@@ -344,6 +359,12 @@ int16_t cfm_get_mem_fragment(struct cfm_fragments *f, const uint8_t *memory, uin
 		for (i = 0; i < f->count && c == NULL; i++)
 			if (f->connections[i]->fragment != NULL && !f->connections[i]->private_copy && strcmp(f->connections[i]->library, name) == 0)
 				c = f->connections[i];
+	/* the program is a fragment of the process from its launch: a find of a fragment with no name from its container is it */
+	if (options == CFM_LOAD_FIND && name[0] == 0)
+		for (i = 0; i < f->count && c == NULL; i++)
+			if (f->connections[i]->program != NULL && f->connections[i]->program_length == length
+				&& memcmp(f->connections[i]->program, memory, length) == 0)
+				c = f->connections[i];
 	if (c != NULL) {
 		if (options == CFM_LOAD_REFERENCE)
 			c->uses++;
@@ -459,7 +480,7 @@ int16_t cfm_close_connection(struct cfm_fragments *f, struct cfm_connection *con
 		if (c->initializing && c->uses == 1)
 			break;
 		result = CFM_FRAG_OK;
-		if (c->fragment != NULL && --c->uses == 0) {
+		if (c->fragment != NULL && c->program == NULL && --c->uses == 0) {
 			gone = c;
 			take_out(f, c);
 		}
@@ -484,7 +505,7 @@ void cfm_fragments_release_all(struct cfm_fragments *f)
 		pthread_mutex_lock(&f->lock);
 		await_init(f);
 		for (i = 0; i < f->count && oldest == NULL; i++)
-			if (f->connections[i]->fragment != NULL && !f->connections[i]->initializing)
+			if (f->connections[i]->fragment != NULL && f->connections[i]->program == NULL && !f->connections[i]->initializing)
 				oldest = f->connections[i];
 		if (oldest != NULL)
 			take_out(f, oldest);

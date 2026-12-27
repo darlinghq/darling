@@ -173,6 +173,11 @@ void _LSOpenURLsWithCompletionHandler(CFArrayRef urls, CFURLRef applicationURL,
 OSStatus _LSOpenFromURLSpecWithParameters(const LSLaunchURLSpec *spec, CFArrayRef argv,
     CFDictionaryRef environment, CFURLRef *outLaunchedURL, pid_t *outApplicationPID);
 
+// The same with the Apple event that a launched application gets as its first event, before those for the URLs. An
+// application that runs already gets it as well, in place of the reopen event if there are no URLs.
+OSStatus _LSOpenFromURLSpecWithInitialEvent(const LSLaunchURLSpec *spec, CFArrayRef argv, CFDictionaryRef environment,
+    const AppleEvent *initialEvent, CFURLRef *outLaunchedURL, pid_t *outApplicationPID);
+
 // Shows a file or folder in the host desktop's file manager (the folder containing it with the item selected when
 // reveal is set, otherwise the item opened). No file manager lives in the prefix, so this reaches the host through the
 // desktop portal; kLSApplicationNotFoundErr when it cannot.
@@ -199,6 +204,12 @@ OSStatus _LSSetWeakBindingURLForUTI(LSSessionID sessionID, int unknown, CFString
 // icon in CFBundleDocumentTypes of the handler application (the user's choice, else by handler rank). Follows the
 // Create rule. Only the file is located; callers load it as they see fit.
 CFURLRef _LSCopyIconURLForContentType(CFStringRef contentType);
+
+// Darling's own, for HIServices: the port on which a process answers accessibility requests. launchservicesd keeps it.
+// The first call names the caller's port (a receive right) and waits for nobody. The second gives a send right to the port
+// of a process (the caller releases it) and the process's ID version, or procNotFound when there is none in time.
+void _LSCheckInAccessibilityPort(mach_port_t port);
+OSStatus _LSCopyAccessibilityPort(pid_t pid, CFTimeInterval timeout, mach_port_t* outPort, UInt32* outPIDVersion);
 
 // Assumed
 #define kLSDownloadRiskCategoryKey CFSTR("LSDownloadRiskCategory")
