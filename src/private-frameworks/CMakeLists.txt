@@ -353,6 +353,7 @@ if (COMPONENT_gui_stubs)
 	darling_add_unit(pfw-SpeechObjects SpeechObjects)
 	darling_add_unit(pfw-Calculate Calculate)
 	darling_add_unit(pfw-CalendarFoundation CalendarFoundation)
+	darling_add_unit(pfw-CalendarUI CalendarUI)
 endif()
 
 if (COMPONENT_gui)
