@@ -147,7 +147,6 @@ static id decodeParagraphCollection(NSCoder *coder, NSString *key, Class memberC
     UIF_EXTRA_NSParagraphStyle(self)->_allowsDefaultTighteningForTruncation = YES;
     UIF_EXTRA_NSParagraphStyle(self)->_lineBreakStrategy = NSLineBreakStrategyNone;
     UIF_EXTRA_NSParagraphStyle(self)->_compositionLanguage = 0;
-    UIF_EXTRA_NSParagraphStyle(self)->_fullyJustified = NO;
     UIF_EXTRA_NSParagraphStyle(self)->_secondaryLineBreakMode = 0;
     UIF_EXTRA_NSParagraphStyle(self)->_spansAllLines = NO;
 }
@@ -222,7 +221,8 @@ static id decodeParagraphCollection(NSCoder *coder, NSString *key, Class memberC
             UIF_EXTRA_NSParagraphStyle(self)->_usesDefaultHyphenation = [coder decodeBoolForKey: @"UsesDefaultHyphenation"];
             UIF_EXTRA_NSParagraphStyle(self)->_lineBreakStrategy = [coder decodeIntegerForKey: @"LineBreakStrategy"];
             UIF_EXTRA_NSParagraphStyle(self)->_compositionLanguage = [coder decodeIntegerForKey: @"CompositionLanguage"];
-            UIF_EXTRA_NSParagraphStyle(self)->_fullyJustified = [coder decodeBoolForKey: @"FullyJustified"];
+            if ([coder decodeBoolForKey: @"FullyJustified"])
+                UIF_EXTRA_NSParagraphStyle(self)->_alignment = NSTextAlignmentJustified;
             UIF_EXTRA_NSParagraphStyle(self)->_secondaryLineBreakMode =
                     [coder decodeIntegerForKey: @"SecondaryLineBreakMode"];
             UIF_EXTRA_NSParagraphStyle(self)->_spansAllLines = [coder decodeBoolForKey: @"SpansAllLines"];
@@ -328,7 +328,6 @@ static id decodeParagraphCollection(NSCoder *coder, NSString *key, Class memberC
     UIF_EXTRA_NSParagraphStyle(self)->_allowsDefaultTighteningForTruncation = UIF_EXTRA_NSParagraphStyle(other)->_allowsDefaultTighteningForTruncation;
     UIF_EXTRA_NSParagraphStyle(self)->_lineBreakStrategy = UIF_EXTRA_NSParagraphStyle(other)->_lineBreakStrategy;
     UIF_EXTRA_NSParagraphStyle(self)->_compositionLanguage = UIF_EXTRA_NSParagraphStyle(other)->_compositionLanguage;
-    UIF_EXTRA_NSParagraphStyle(self)->_fullyJustified = UIF_EXTRA_NSParagraphStyle(other)->_fullyJustified;
     UIF_EXTRA_NSParagraphStyle(self)->_secondaryLineBreakMode = UIF_EXTRA_NSParagraphStyle(other)->_secondaryLineBreakMode;
     UIF_EXTRA_NSParagraphStyle(self)->_spansAllLines = UIF_EXTRA_NSParagraphStyle(other)->_spansAllLines;
     return self;
@@ -384,8 +383,6 @@ static id decodeParagraphCollection(NSCoder *coder, NSString *key, Class memberC
             [coder encodeInteger: UIF_EXTRA_NSParagraphStyle(self)->_lineBreakStrategy forKey: @"NSLineBreakStrategy"];
         if (UIF_EXTRA_NSParagraphStyle(self)->_compositionLanguage != 0)
             [coder encodeInteger: UIF_EXTRA_NSParagraphStyle(self)->_compositionLanguage forKey: @"NSCompositionLanguage"];
-        // QUIRK: fullyJustified is omitted even when true. Evidence: a public-API archive from macOS 26.7.3
-        // (tier 2). Test: uifoundation_paragraph_style_coding.
         if (UIF_EXTRA_NSParagraphStyle(self)->_secondaryLineBreakMode != 0)
             [coder encodeInteger: UIF_EXTRA_NSParagraphStyle(self)->_secondaryLineBreakMode forKey: @"NSSecondaryLineBreakMode"];
         if (UIF_EXTRA_NSParagraphStyle(self)->_spansAllLines)
@@ -519,8 +516,10 @@ static inline id mutableCopyWithZone(NSParagraphStyle *self, NSZone *zone) {
     return UIF_EXTRA_NSParagraphStyle(self)->_compositionLanguage;
 }
 
+// QUIRK: full justification is the justified alignment. Evidence: public-API observation on macOS 26.7.3 (tier 2).
+// Test: uifoundation_paragraph_style_coding.
 - (BOOL) isFullyJustified {
-    return UIF_EXTRA_NSParagraphStyle(self)->_fullyJustified;
+    return UIF_EXTRA_NSParagraphStyle(self)->_alignment == NSTextAlignmentJustified;
 }
 
 - (NSLineBreakMode) secondaryLineBreakMode {
@@ -562,7 +561,6 @@ static inline id mutableCopyWithZone(NSParagraphStyle *self, NSZone *zone) {
                     UIF_EXTRA_NSParagraphStyle(other)->_allowsDefaultTighteningForTruncation &&
             UIF_EXTRA_NSParagraphStyle(self)->_lineBreakStrategy == UIF_EXTRA_NSParagraphStyle(other)->_lineBreakStrategy &&
             UIF_EXTRA_NSParagraphStyle(self)->_compositionLanguage == UIF_EXTRA_NSParagraphStyle(other)->_compositionLanguage &&
-            UIF_EXTRA_NSParagraphStyle(self)->_fullyJustified == UIF_EXTRA_NSParagraphStyle(other)->_fullyJustified &&
             UIF_EXTRA_NSParagraphStyle(self)->_secondaryLineBreakMode == UIF_EXTRA_NSParagraphStyle(other)->_secondaryLineBreakMode &&
             UIF_EXTRA_NSParagraphStyle(self)->_spansAllLines == UIF_EXTRA_NSParagraphStyle(other)->_spansAllLines &&
             (UIF_EXTRA_NSParagraphStyle(self)->_tabStops == UIF_EXTRA_NSParagraphStyle(other)->_tabStops ||

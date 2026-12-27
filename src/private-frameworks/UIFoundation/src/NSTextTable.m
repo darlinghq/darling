@@ -57,6 +57,17 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     return self;
 }
 
+- (id) copyWithZone: (NSZone *) zone {
+    NSTextTable *copy = [super copyWithZone: zone];
+    if (copy != nil) {
+        UIF_EXTRA_NSTextTable(copy)->_numberOfColumns = UIF_EXTRA_NSTextTable(self)->_numberOfColumns;
+        UIF_EXTRA_NSTextTable(copy)->_collapsesBorders = UIF_EXTRA_NSTextTable(self)->_collapsesBorders;
+        UIF_EXTRA_NSTextTable(copy)->_hidesEmptyCells = UIF_EXTRA_NSTextTable(self)->_hidesEmptyCells;
+        UIF_EXTRA_NSTextTable(copy)->_layoutAlgorithm = UIF_EXTRA_NSTextTable(self)->_layoutAlgorithm;
+    }
+    return copy;
+}
+
 - (void) encodeWithCoder: (NSCoder *) coder {
     int flags = (UIF_EXTRA_NSTextTable(self)->_collapsesBorders ? 1 : 0) |
                 (UIF_EXTRA_NSTextTable(self)->_hidesEmptyCells ? 2 : 0) |

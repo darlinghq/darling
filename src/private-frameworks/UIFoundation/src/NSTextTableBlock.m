@@ -76,6 +76,19 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     return self;
 }
 
+// The copy is another cell of the same table.
+- (id) copyWithZone: (NSZone *) zone {
+    NSTextTableBlock *copy = [super copyWithZone: zone];
+    if (copy != nil) {
+        UIF_EXTRA_NSTextTableBlock(copy)->_table = [UIF_EXTRA_NSTextTableBlock(self)->_table retain];
+        UIF_EXTRA_NSTextTableBlock(copy)->_startingRow = UIF_EXTRA_NSTextTableBlock(self)->_startingRow;
+        UIF_EXTRA_NSTextTableBlock(copy)->_rowSpan = UIF_EXTRA_NSTextTableBlock(self)->_rowSpan;
+        UIF_EXTRA_NSTextTableBlock(copy)->_startingColumn = UIF_EXTRA_NSTextTableBlock(self)->_startingColumn;
+        UIF_EXTRA_NSTextTableBlock(copy)->_columnSpan = UIF_EXTRA_NSTextTableBlock(self)->_columnSpan;
+    }
+    return copy;
+}
+
 - (void) encodeWithCoder: (NSCoder *) coder {
     [super encodeWithCoder: coder];
     // QUIRK: keyed table blocks always write the table and all four row and column fields under these names.

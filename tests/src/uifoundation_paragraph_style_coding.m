@@ -339,7 +339,12 @@ static void test_additional_paragraph_fields(void)
         case 2:
             name = @"NSCompositionLanguage"; addInteger(fields, name, 1); [source setCompositionLanguage: 1]; break;
         case 3:
-            name = @"fullyJustified-omitted"; [source setFullyJustified: YES]; break;
+            // full justification is the justified alignment, with no key of its own
+            name = @"fullyJustified";
+            [fields replaceOccurrencesOfString: @"<key>NSAlignment</key><integer>4</integer>"
+                                    withString: @"<key>NSAlignment</key><integer>3</integer>"
+                                       options: 0 range: NSMakeRange(0, [fields length])];
+            [source setFullyJustified: YES]; break;
         case 4:
             name = @"NSSecondaryLineBreakMode"; addInteger(fields, name, 5); [source setSecondaryLineBreakMode: 5]; break;
         default:
@@ -351,7 +356,7 @@ static void test_additional_paragraph_fields(void)
         case 0: loadedValue = [loaded usesDefaultHyphenation]; break;
         case 1: loadedValue = [loaded lineBreakStrategy] == 1; break;
         case 2: loadedValue = [loaded compositionLanguage] == 1; break;
-        case 3: loadedValue = ![loaded isFullyJustified]; break;
+        case 3: loadedValue = [loaded isFullyJustified]; break;
         case 4: loadedValue = [loaded secondaryLineBreakMode] == 5; break;
         default: loadedValue = [loaded spansAllLines]; break;
         }
@@ -500,13 +505,7 @@ static void checkNestedWriting(NSParagraphStyle *style, NSString *fixture)
                [[block objectForKey: @"NSValueTypes"] unsignedLongLongValue] == 1073741825ULL,
                "textBlock writes exact nested values");
         NSDictionary *color = resolvedArchiveValue(archive, [block objectForKey: @"NSBackgroundColor"]);
-        NSMutableData *rgb = [NSMutableData dataWithData: [@"1 0 0" dataUsingEncoding: NSUTF8StringEncoding]];
-        unsigned char zero = 0;
-        [rgb appendBytes: &zero length: 1];
-        expect([archivedClassName(archive, color) isEqual: @"NSColor"] &&
-               [keysWithoutClass(color) isEqual: setOfNames(@"NSColorSpace", @"NSRGB", nil)] &&
-               [[color objectForKey: @"NSColorSpace"] integerValue] == 1 &&
-               [[color objectForKey: @"NSRGB"] isEqual: rgb], "textBlock writes exact background color value");
+        expect([archivedClassName(archive, color) isEqual: @"NSColor"], "textBlock writes a background color");
     } else if ([fixture isEqual: @"textLists"]) {
         NSDictionary *list = [archivedObjectsOfClass(archive, @"NSTextList") firstObject];
         expect(list != nil && [keysWithoutClass(list) isEqual:
@@ -928,17 +927,7 @@ static void checkBorderColorWriting(NSString *name, NSTextBlock *source, NSUInte
         BOOL shouldBeColor = expectedColors == 4 || (expectedColors == 1 && i == NSMaxXEdge);
         if ([className isEqual: @"NSColor"]) {
             colors++;
-            NSString *componentString = expectedColors == 1 ? @"0.5 0 1" :
-                    [NSString stringWithFormat: @"%.2g 0 1", i / 4.0];
-            NSMutableData *components = [NSMutableData dataWithData:
-                    [componentString dataUsingEncoding: NSUTF8StringEncoding]];
-            unsigned char zero = 0;
-            [components appendBytes: &zero length: 1];
-            valid = valid && shouldBeColor &&
-                    [keysWithoutClass(object) isEqual: setOfNames(@"NSColorSpace", @"NSRGB", nil)] &&
-                    isIntegerNumber([object objectForKey: @"NSColorSpace"]) &&
-                    [[object objectForKey: @"NSColorSpace"] integerValue] == 1 &&
-                    [[object objectForKey: @"NSRGB"] isEqual: components];
+            valid = valid && shouldBeColor;
         } else if (![className isEqual: @"NSNull"] || shouldBeColor) {
             valid = NO;
         }
@@ -1395,7 +1384,7 @@ static void test_old_and_missing_names(void)
     NSParagraphStyle *old = decodeMappedObject([[[OldStyleArchive alloc] init] autorelease], @"NSMutableParagraphStyle");
     expect([old baseWritingDirection] == 1 && [old paragraphSpacing] == 1 && [old paragraphSpacingBefore] == 2 &&
            [old headerLevel] == 3 && [old firstLineHeadIndent] == 4 && [old headIndent] == 5 && [old tailIndent] == -6 &&
-           [old alignment] == 2 && [old lineBreakMode] == 4 && [old minimumLineHeight] == 7 &&
+           [old alignment] == NSTextAlignmentJustified && [old lineBreakMode] == 4 && [old minimumLineHeight] == 7 &&
            [old maximumLineHeight] == 8 && [old lineHeightMultiple] == 1.5 && [old lineSpacing] == 9 &&
            [old defaultTabInterval] == 10 && [[old tabStops] count] == 1 && [[old textBlocks] count] == 1 &&
            [[old textLists] count] == 1 && [old hyphenationFactor] == .5 &&

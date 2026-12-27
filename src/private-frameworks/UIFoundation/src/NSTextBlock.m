@@ -154,6 +154,31 @@ static NSUInteger layerIndex(NSTextBlockLayer layer) {
     return self;
 }
 
+- (id) copyWithZone: (NSZone *) zone {
+    NSTextBlock *copy = [[[self class] allocWithZone: zone] init];
+    if (copy != nil) {
+        unsigned dimension, layer, edge;
+        UIF_EXTRA_NSTextBlock(copy)->_verticalAlignment = UIF_EXTRA_NSTextBlock(self)->_verticalAlignment;
+        UIF_EXTRA_NSTextBlock(copy)->_contentWidth = UIF_EXTRA_NSTextBlock(self)->_contentWidth;
+        UIF_EXTRA_NSTextBlock(copy)->_contentWidthValueType = UIF_EXTRA_NSTextBlock(self)->_contentWidthValueType;
+        for (dimension = 0; dimension < sizeof(textBlockDimensions) / sizeof(textBlockDimensions[0]); dimension++) {
+            NSTextBlockDimension which = textBlockDimensions[dimension];
+            UIF_EXTRA_NSTextBlock(copy)->_dimensionValues[which] = UIF_EXTRA_NSTextBlock(self)->_dimensionValues[which];
+            UIF_EXTRA_NSTextBlock(copy)->_dimensionValueTypes[which] =
+                    UIF_EXTRA_NSTextBlock(self)->_dimensionValueTypes[which];
+        }
+        for (layer = 0; layer <= layerIndex(NSTextBlockMargin); layer++)
+            for (edge = NSMinXEdge; edge <= NSMaxYEdge; edge++) {
+                UIF_EXTRA_NSTextBlock(copy)->_layerWidths[layer][edge] = UIF_EXTRA_NSTextBlock(self)->_layerWidths[layer][edge];
+                UIF_EXTRA_NSTextBlock(copy)->_layerValueTypes[layer][edge] =
+                        UIF_EXTRA_NSTextBlock(self)->_layerValueTypes[layer][edge];
+            }
+        [copy setBackgroundColor: UIF_EXTRA_NSTextBlock(self)->_backgroundColor];
+        [UIF_EXTRA_NSTextBlock(copy)->_borderColors setArray: UIF_EXTRA_NSTextBlock(self)->_borderColors];
+    }
+    return copy;
+}
+
 - (void) encodeWithCoder: (NSCoder *) coder {
     uint32_t valueTypes = (uint32_t) UIF_EXTRA_NSTextBlock(self)->_verticalAlignment << 30;
     unsigned i, edge;

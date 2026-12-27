@@ -60,8 +60,9 @@ NSTextTabOptionKey NSTabColumnTerminatorsAttributeName =
     return self;
 }
 
-// Apple documents NSDecimalTabStopType as right alignment with the current
-// locale's column terminators.
+// A decimal tab is natural alignment with the column terminators of a locale.
+// QUIRK: right alignment with terminators stays a right tab. Evidence: public-API observation on macOS 26.7.3 (tier 2).
+// Test: uifoundation_paragraph_style_coding.
 - (instancetype) initWithType: (NSTextTabType) type location: (CGFloat) location {
     NSTextAlignment alignment = NSTextAlignmentLeft;
     NSDictionary *options = nil;
@@ -77,7 +78,7 @@ NSTextTabOptionKey NSTabColumnTerminatorsAttributeName =
         alignment = NSTextAlignmentCenter;
         break;
     case NSDecimalTabStopType:
-        alignment = NSTextAlignmentRight;
+        alignment = NSTextAlignmentNatural;
         options = [NSDictionary dictionaryWithObject: [NSTextTab columnTerminatorsForLocale: [NSLocale currentLocale]]
                                               forKey: NSTabColumnTerminatorsAttributeName];
         break;
@@ -106,13 +107,11 @@ NSTextTabOptionKey NSTabColumnTerminatorsAttributeName =
             // Test: uifoundation_paragraph_style_coding.
             type = [aDecoder decodeIntForKey: @"NSType"];
             location = [aDecoder decodeDoubleForKey: @"NSLocation"];
-            alignment = type == NSRightTabStopType || type == NSDecimalTabStopType ? NSTextAlignmentRight :
-                        type == NSCenterTabStopType ? NSTextAlignmentCenter : NSTextAlignmentLeft;
-            if ([aDecoder containsValueForKey: @"NSTextAlignment"]) {
-                NSTextAlignment archived = [aDecoder decodeIntegerForKey: @"NSTextAlignment"];
-                if (!(type == NSDecimalTabStopType && archived == NSTextAlignmentNatural))
-                    alignment = archived;
-            }
+            alignment = type == NSRightTabStopType ? NSTextAlignmentRight :
+                        type == NSCenterTabStopType ? NSTextAlignmentCenter :
+                        type == NSDecimalTabStopType ? NSTextAlignmentNatural : NSTextAlignmentLeft;
+            if ([aDecoder containsValueForKey: @"NSTextAlignment"])
+                alignment = [aDecoder decodeIntegerForKey: @"NSTextAlignment"];
             options = [aDecoder decodeObjectOfClasses: classes forKey: @"NSTabOptions"];
             if (options == nil && [aDecoder containsValueForKey: @"Options"])
                 options = [aDecoder decodeObjectOfClasses: classes forKey: @"Options"];
@@ -126,8 +125,9 @@ NSTextTabOptionKey NSTabColumnTerminatorsAttributeName =
         // Earlier Darling releases wrote these names. Keep reading them so their documents remain usable.
         location = [aDecoder decodeFloatForKey: @"Location"];
         type = [aDecoder decodeIntForKey: @"Type"];
-        alignment = type == NSRightTabStopType || type == NSDecimalTabStopType ? NSTextAlignmentRight :
-                    type == NSCenterTabStopType ? NSTextAlignmentCenter : NSTextAlignmentLeft;
+        alignment = type == NSRightTabStopType ? NSTextAlignmentRight :
+                    type == NSCenterTabStopType ? NSTextAlignmentCenter :
+                    type == NSDecimalTabStopType ? NSTextAlignmentNatural : NSTextAlignmentLeft;
         if ([aDecoder containsValueForKey: @"Alignment"])
             alignment = [aDecoder decodeIntegerForKey: @"Alignment"];
         options = [aDecoder decodeObjectOfClasses: classes forKey: @"Options"];
@@ -152,20 +152,11 @@ NSTextTabOptionKey NSTabColumnTerminatorsAttributeName =
     if (![aCoder allowsKeyedCoding])
         [NSException raise: NSInvalidArgumentException
                     format: @"-[%@ %s]: only keyed archiving is supported", [self class], sel_getName(_cmd)];
-    NSDictionary *decimalOptions = [NSDictionary
-            dictionaryWithObject: [NSTextTab columnTerminatorsForLocale: [NSLocale currentLocale]]
-                         forKey: NSTabColumnTerminatorsAttributeName];
-    BOOL deprecatedDecimal = _alignment == NSTextAlignmentRight && [_options isEqual: decimalOptions];
-    NSTextTabType type;
-    if (deprecatedDecimal)
-        type = NSDecimalTabStopType;
-    else if (_alignment == NSTextAlignmentRight)
-        type = NSRightTabStopType;
-    else if (_alignment == NSTextAlignmentCenter)
-        type = NSCenterTabStopType;
-    else
+    NSTextTabType type = [self tabStopType];
+    // A natural tab without terminators is written as a left one.
+    if (_alignment == NSTextAlignmentNatural && type != NSDecimalTabStopType)
         type = NSLeftTabStopType;
-    NSTextAlignment expected = type == NSRightTabStopType || type == NSDecimalTabStopType ? NSTextAlignmentRight :
+    NSTextAlignment expected = type == NSRightTabStopType ? NSTextAlignmentRight :
                                type == NSCenterTabStopType ? NSTextAlignmentCenter : NSTextAlignmentLeft;
     BOOL alignmentForm = [_options count] != 0 || _alignment != expected;
     [aCoder encodeDouble: _location forKey: @"NSLocation"];
@@ -176,7 +167,7 @@ NSTextTabOptionKey NSTabColumnTerminatorsAttributeName =
     // type select the modern form. Evidence: public-API archives from macOS 26.7.3 (tier 2).
     // Test: uifoundation_paragraph_style_coding.
     if (alignmentForm) {
-        [aCoder encodeInteger: deprecatedDecimal ? NSTextAlignmentNatural : _alignment forKey: @"NSTextAlignment"];
+        [aCoder encodeInteger: _alignment forKey: @"NSTextAlignment"];
         [aCoder encodeObject: _options forKey: @"NSTabOptions"];
     }
 }
@@ -201,11 +192,12 @@ NSTextTabOptionKey NSTabColumnTerminatorsAttributeName =
 - (NSTextTabType) tabStopType {
     switch (_alignment) {
     case NSTextAlignmentRight:
-        return [_options objectForKey: NSTabColumnTerminatorsAttributeName] ? NSDecimalTabStopType
-                                                                            : NSRightTabStopType;
+        return NSRightTabStopType;
     case NSTextAlignmentCenter:
         return NSCenterTabStopType;
     case NSTextAlignmentNatural:
+        if ([_options objectForKey: NSTabColumnTerminatorsAttributeName])
+            return NSDecimalTabStopType;
         return [[NSParagraphStyle defaultParagraphStyle] baseWritingDirection] ==
                                NSWritingDirectionRightToLeft
                        ? NSRightTabStopType
