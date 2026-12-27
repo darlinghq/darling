@@ -2453,6 +2453,7 @@ darling_guest_test(pdfkit_page_image_options LIBRARIES PDFKit)
 darling_guest_test(pdfkit_text LIBRARIES PDFKit CoreGraphics)
 darling_guest_test(pdfkit_selection LIBRARIES PDFKit CoreGraphics)
 darling_guest_test(pdfkit_find LIBRARIES PDFKit CoreGraphics)
+darling_guest_test(pdfkit_view_selection LIBRARIES PDFKit CoreGraphics AppKit)
 # Classes and constants that the tests look up with dlopen
 foreach (entry IN ITEMS Accounts:accounts-extra-constants AuthKit:authkit-symbols
 		DataDetectors:datadetectors-constants DataDetectorsCore:datadetectorscore-constants
