@@ -3,7 +3,9 @@
 
 #import <HealthKit/HKCategorySample.h>
 #import <HealthKit/HKDefines.h>
+#import <HealthKit/HKHealthStore.h>
 #import <HealthKit/HKObject.h>
 #import <HealthKit/HKObjectType.h>
 #import <HealthKit/HKSample.h>
+#import <HealthKit/HKStateOfMind.h>
 #import <HealthKit/HKTypeIdentifiers.h>
