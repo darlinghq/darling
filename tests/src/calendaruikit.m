@@ -739,16 +739,18 @@ static int check_dates(void)
 
 	const NSUInteger units = NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay | NSCalendarUnitHour | NSCalendarUnitMinute | NSCalendarUnitSecond;
 	NSDateComponents *n, *today, *day, *other, *after;
-	NSDate *now, *next;
-	CalDateRange *range;
+	NSDate *now, *next, *otherStart;
+	CalDateRange *range, *otherRange;
 	do { // again if the hour changed in between
 		now = [NSDate date];
 		n = [cal components:units fromDate:now];
 		next = CUIKDateForNewCalendarItemOnDay(now);
 		range = CUIKDateRangeForNewEventOnDay(now);
+		otherRange = CUIKDateRangeForNewEventOnDay([now dateByAddingTimeInterval:5 * 86400]);
 		today = [cal components:units fromDate:next];
 		day = [cal components:units fromDate:[now dateByAddingTimeInterval:5 * 86400]];
-		other = [cal components:units fromDate:CUIKDateForNewCalendarItemOnDay([now dateByAddingTimeInterval:5 * 86400])];
+		otherStart = CUIKDateForNewCalendarItemOnDay([now dateByAddingTimeInterval:5 * 86400]);
+		other = [cal components:units fromDate:otherStart];
 		after = [cal components:units fromDate:[NSDate date]];
 	} while ([after hour] != [n hour]);
 	// When the clock changes, the next full hour can have another number, or be up to two hours away.
@@ -758,7 +760,7 @@ static int check_dates(void)
 	BOOL sameOffset = [tz secondsFromGMTForDate:now] == [tz secondsFromGMTForDate:[now dateByAddingTimeInterval:5 * 86400]];
 	if ([today day] != [n day] || (late ? [today hour] != 23 : [today hour] != [n hour] + 1 && (wait <= 0 || wait > 3600)) || [today minute] || [today second]) { fprintf(stderr, "FAIL new item today\n"); ++f; }
 	if ([other month] != [day month] || [other day] != [day day] || (sameOffset && [other hour] != [n hour]) || [other minute] || [other second]) { fprintf(stderr, "FAIL new item on another day\n"); ++f; }
-	if (![[range startDate] isEqual:next] || [range duration] != 3600 || CUIKDateRangeForNewEventOnDay(nil)) { fprintf(stderr, "FAIL new event range\n"); ++f; }
+	if (![[range startDate] isEqual:next] || [range duration] != 3600 || ![[otherRange startDate] isEqual:otherStart] || [otherRange duration] != 3600 || CUIKDateRangeForNewEventOnDay(nil)) { fprintf(stderr, "FAIL new event range\n"); ++f; }
 	if (CUIKDateForNewCalendarItemOnDay(nil) || CUIKDayOfMonthStringForDate(nil)) { fprintf(stderr, "FAIL nil date\n"); ++f; }
 	return f;
 }
