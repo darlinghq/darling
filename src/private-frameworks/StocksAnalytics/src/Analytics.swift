@@ -19,7 +19,7 @@ public enum EndReason: String, Codable {
 	case forceQuit
 }
 
-public enum AppIntentType: String, Codable {
+public enum AppIntentType {
 	case openSymbol
 	case openArticle
 	case openWatchlist
@@ -28,7 +28,7 @@ public enum AppIntentType: String, Codable {
 }
 
 public struct AdStateData: DataEventType {
-	public let state: AdState
+	let state: AdState
 
 	public init(state: AdState) {
 		self.state = state
@@ -36,7 +36,7 @@ public struct AdStateData: DataEventType {
 }
 
 public struct ViewEndData: DataEventType {
-	public let endReason: EndReason
+	let endReason: EndReason
 
 	public init(endReason: EndReason) {
 		self.endReason = endReason
@@ -44,8 +44,8 @@ public struct ViewEndData: DataEventType {
 }
 
 public struct AdSizeData: DataEventType {
-	public let width: Int32
-	public let height: Int32
+	let width: Int32
+	let height: Int32
 
 	public init(width: Int32, height: Int32) {
 		self.width = width
@@ -54,7 +54,7 @@ public struct AdSizeData: DataEventType {
 }
 
 public struct AdPlacementData: DataEventType {
-	public let placementID: String
+	let placementID: String
 
 	public init(placementID: String) {
 		self.placementID = placementID
@@ -95,22 +95,31 @@ public struct BannerAdImpressionEvent: EventType {
 	public init() {}
 }
 
+// GUESS: not class-bound. If wrong, a client that stores such a value uses the layout from our descriptor
+// (2 words against 5) and would corrupt memory or crash.
 public protocol TrackerConfigurationType {
 	var adInstrumentationEnabled: Bool { get }
 }
 
+// GUESS: not class-bound. If wrong, a client that stores such a value uses the layout from our descriptor
+// (2 words against 5) and would corrupt memory or crash.
 public protocol HeartbeatEventServiceType {}
 
+// GUESS: not class-bound. If wrong, a client that stores such a value uses the layout from our descriptor
+// (2 words against 5) and would corrupt memory or crash.
 public protocol AgreedToTermsAndConditionsProvider {
 	func agreedToTermsAndConditions() -> Bool
 }
 
+// GUESS: not class-bound. If wrong, a client that stores such a value uses the layout from our descriptor
+// (2 words against 5) and would corrupt memory or crash.
 public protocol AppIntentExecutionTypeProviderType {
 	func appIntentType(for execution: _AppIntentExecution) -> AppIntentType
 }
 
 // It observes nothing: there is no session to record.
 public final class SessionObserver {
+	// GUESS: weak.
 	public weak var window: UIWindow?
 }
 

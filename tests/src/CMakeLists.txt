@@ -3590,8 +3590,18 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftTeaSettings AND "x86_64" IN_LIST DARLI
 endif()
 
 # What Darling decided for StocksCore, StocksAnalytics and StocksPersonalization
-if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftStocksCore AND TARGET StocksAnalytics AND TARGET swiftStocksPersonalization
-	AND "x86_64" IN_LIST DARLING_ARCHS)
+set(missing)
+foreach(target swiftStocksCore StocksAnalytics swiftStocksPersonalization)
+	if (NOT TARGET ${target})
+		list(APPEND missing ${target})
+	endif()
+endforeach()
+
+if (NOT SWIFT_TOOLCHAIN_FOUND)
+	message(STATUS "Skipping the Stocks test: no Swift toolchain")
+elseif (missing)
+	message(STATUS "Skipping the Stocks test: missing targets ${missing}")
+elseif ("x86_64" IN_LIST DARLING_ARCHS)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
 	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
 	add_darling_swift_object(stocks_swift_test PROGRAM

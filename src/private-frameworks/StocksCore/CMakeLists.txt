@@ -3,8 +3,18 @@
 
 project(StocksCore)
 
-if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftTeaSettings AND TARGET swiftAppIntents
-	AND TARGET swiftCombine AND TARGET swiftos)
+set(missing)
+foreach(target swiftTeaSettings swiftAppIntents swiftCombine swiftos)
+	if (NOT TARGET ${target})
+		list(APPEND missing ${target})
+	endif()
+endforeach()
+
+if (NOT SWIFT_TOOLCHAIN_FOUND)
+	message(STATUS "Skipping StocksCore.framework: no Swift toolchain")
+elseif (missing)
+	message(STATUS "Skipping StocksCore.framework: missing targets ${missing}")
+elseif (BUILD_TARGET_64BIT)
 	set(DYLIB_COMPAT_VERSION "1.0.0")
 	set(DYLIB_CURRENT_VERSION "1.0.0")
 	set(DARLING_SWIFT_STDLIB_MODULES "${DARLING_TOP_DIRECTORY}/src/external/swift/stdlib-modules")
@@ -22,6 +32,4 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftTeaSettings AND
 		LINK_FLAGS "\"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\""
 		LIBRARIES Foundation
 	)
-elseif (NOT SWIFT_TOOLCHAIN_FOUND)
-	message(STATUS "Skipping StocksCore.framework: no Swift toolchain")
 endif()

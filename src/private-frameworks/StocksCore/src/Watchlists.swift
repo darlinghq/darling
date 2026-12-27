@@ -43,6 +43,8 @@ public struct StockPriceData {}
 
 public protocol StockMetadataManagerType {}
 
+// GUESS: not class-bound. If wrong, a client that stores such a value uses the layout from our descriptor
+// (2 words against 5) and would corrupt memory or crash.
 public protocol WatchlistManagerType {
 	func addObserver(_ observer: any WatchlistManagerObserver)
 }
@@ -54,7 +56,8 @@ extension WatchlistManagerType {
 	}
 }
 
-// GUESS: both observer protocols are class-bound.
+// GUESS: class-bound. If wrong, a client that stores such a value uses the layout from our descriptor
+// (2 words against 5) and would corrupt memory or crash.
 public protocol WatchlistManagerObserver: AnyObject {
 	func watchlistManager(_ manager: any WatchlistManagerType, observedChanges: WatchlistDiff, in watchlist: Watchlist)
 	func watchlistManagerWatchlistsDidChange(_ manager: any WatchlistManagerType)
@@ -64,10 +67,14 @@ extension WatchlistManagerObserver {
 	public func watchlistManagerWatchlistsDidChange(_ manager: any WatchlistManagerType) {}
 }
 
+// GUESS: not class-bound. If wrong, a client that stores such a value uses the layout from our descriptor
+// (2 words against 5) and would corrupt memory or crash.
 public protocol StockPriceDataManagerType {
 	func addWidgetObserver(_ observer: any StockPriceDataManagerObserver)
 }
 
+// GUESS: class-bound. If wrong, a client that stores such a value uses the layout from our descriptor
+// (2 words against 5) and would corrupt memory or crash.
 public protocol StockPriceDataManagerObserver: AnyObject {
 	func stockPriceDataManager(_ manager: any StockPriceDataManagerType, didUpdatePriceData priceData: StockPriceData)
 }

@@ -57,6 +57,8 @@ public struct AppConfiguration {
 	public var stateRestorationAllowedTimeWindow: Double { 0 }
 }
 
+// GUESS: not class-bound. If wrong, a client that stores such a value uses the layout from our descriptor
+// (2 words against 5) and would corrupt memory or crash.
 public protocol AppConfigurationManagerType {
 	var appConfiguration: AppConfiguration { get }
 }
@@ -64,8 +66,8 @@ public protocol AppConfigurationManagerType {
 // Applications also call pollForChangesIfNeeded(). It returns a TeaFoundation.Promise, which Darling lacks.
 public protocol PrivateDataPollingServiceType {}
 
-// Applications subclass or construct it. Its conformance to TeaFoundation.BundleAssemblyType is missing
-// with that protocol.
+// The imports point to construction by the client, which allocates with the size it knows, so add no stored
+// property without care. Its conformance to TeaFoundation.BundleAssemblyType is missing with that protocol.
 public final class Assembly {
 	public init() {}
 }

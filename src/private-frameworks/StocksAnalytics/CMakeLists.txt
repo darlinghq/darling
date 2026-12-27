@@ -4,8 +4,18 @@
 project(StocksAnalytics)
 
 # A framework of /System/iOSSupport, for Mac Catalyst applications.
-if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftTeaSettings AND TARGET swiftAppAnalytics
-	AND TARGET _AppIntents_UIKit)
+set(missing)
+foreach(target swiftTeaSettings swiftAppAnalytics _AppIntents_UIKit)
+	if (NOT TARGET ${target})
+		list(APPEND missing ${target})
+	endif()
+endforeach()
+
+if (NOT SWIFT_TOOLCHAIN_FOUND)
+	message(STATUS "Skipping StocksAnalytics.framework: no Swift toolchain")
+elseif (missing)
+	message(STATUS "Skipping StocksAnalytics.framework: missing targets ${missing}")
+elseif (BUILD_TARGET_64BIT)
 	set(DYLIB_COMPAT_VERSION "1.0.0")
 	set(DYLIB_CURRENT_VERSION "1.0.0")
 	set(DARLING_LIB_64BIT_ONLY TRUE)
@@ -35,6 +45,4 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftTeaSettings AND
 	target_link_libraries(StocksAnalytics PRIVATE "${DARLING_TOP_DIRECTORY}/src/external/swift/libswiftCore.dylib"
 		_AppIntents_UIKit swiftAppIntents swiftAppAnalytics swiftTeaSettings swiftFoundation swiftObjectiveC)
 	add_dependencies(StocksAnalytics swiftAppIntents swiftAppAnalytics swiftTeaSettings swiftFoundation swiftObjectiveC)
-elseif (NOT SWIFT_TOOLCHAIN_FOUND)
-	message(STATUS "Skipping StocksAnalytics.framework: no Swift toolchain")
 endif()
