@@ -18,11 +18,389 @@
 */
 
 #import <Contacts/CNContact.h>
+#import <Contacts/CNMutableContact.h>
+#import <Contacts/CNContactRelation.h>
+#import <Contacts/CNInstantMessageAddress.h>
+#import <Contacts/CNPhoneNumber.h>
+#import <Contacts/CNPostalAddress.h>
+#import <Contacts/CNSocialProfile.h>
 #import <darling-stub-forwarding.h>
+#import "CNContactInternal.h"
 
 // The strings are the ones Apple's library holds, read with dlsym.
 // Test: tests/src/contacts_key_constants.m
 NSString * const CNContactPropertyAttribute = @"contactProperty";
+
+// 64-bit only, like the value classes: the instance variables are declared in the @implementation. The 32-bit slice keeps the
+// forwarding stub.
+#if __LP64__
+
+static NSString * const kIdentifierKey = @"_identifier";
+static NSString * const kValuesKey = @"_values";
+static NSString * const kAvailableKeysKey = @"_availableKeys";
+
+NSArray *CNContactAllKeys(void)
+{
+	return @[
+		CNContactNamePrefixKey,
+		CNContactGivenNameKey,
+		CNContactMiddleNameKey,
+		CNContactFamilyNameKey,
+		CNContactPreviousFamilyNameKey,
+		CNContactNameSuffixKey,
+		CNContactNicknameKey,
+		CNContactOrganizationNameKey,
+		CNContactDepartmentNameKey,
+		CNContactJobTitleKey,
+		CNContactPhoneticGivenNameKey,
+		CNContactPhoneticMiddleNameKey,
+		CNContactPhoneticFamilyNameKey,
+		CNContactPhoneticOrganizationNameKey,
+		CNContactNoteKey,
+		CNContactPhoneNumbersKey,
+		CNContactEmailAddressesKey,
+		CNContactPostalAddressesKey,
+		CNContactUrlAddressesKey,
+		CNContactRelationsKey,
+		CNContactSocialProfilesKey,
+		CNContactInstantMessageAddressesKey,
+		CNContactDatesKey,
+		CNContactBirthdayKey,
+		CNContactNonGregorianBirthdayKey,
+		CNContactImageDataKey,
+		CNContactThumbnailImageDataKey,
+		CNContactImageDataAvailableKey,
+		CNContactTypeKey,
+	];
+}
+
+// The class that a value of the key must have.
+static Class classForKey(NSString *key)
+{
+	if ([key isEqual:CNContactTypeKey] || [key isEqual:CNContactImageDataAvailableKey])
+		return [NSNumber class];
+	if ([key isEqual:CNContactBirthdayKey] || [key isEqual:CNContactNonGregorianBirthdayKey])
+		return [NSDateComponents class];
+	if ([key isEqual:CNContactImageDataKey] || [key isEqual:CNContactThumbnailImageDataKey])
+		return [NSData class];
+	if ([@[CNContactPhoneNumbersKey, CNContactEmailAddressesKey, CNContactPostalAddressesKey, CNContactUrlAddressesKey, CNContactRelationsKey, CNContactSocialProfilesKey, CNContactInstantMessageAddressesKey, CNContactDatesKey] containsObject:key])
+		return [NSArray class];
+	return [CNContactAllKeys() containsObject:key] ? [NSString class] : Nil;
+}
+
+static BOOL isValidValue(NSString *key, id value)
+{
+	if (![value isKindOfClass:classForKey(key)])
+		return NO;
+	if ([value isKindOfClass:[NSArray class]])
+	{
+		Class wanted = [NSString class];
+		if ([key isEqual:CNContactPhoneNumbersKey])
+			wanted = [CNPhoneNumber class];
+		else if ([key isEqual:CNContactPostalAddressesKey])
+			wanted = [CNPostalAddress class];
+		else if ([key isEqual:CNContactRelationsKey])
+			wanted = [CNContactRelation class];
+		else if ([key isEqual:CNContactSocialProfilesKey])
+			wanted = [CNSocialProfile class];
+		else if ([key isEqual:CNContactInstantMessageAddressesKey])
+			wanted = [CNInstantMessageAddress class];
+		else if ([key isEqual:CNContactDatesKey])
+			wanted = [NSDateComponents class];
+		for (id item in value)
+			if (![item isKindOfClass:[CNLabeledValue class]] || ![[item value] isKindOfClass:wanted])
+				return NO;
+	}
+	return YES;
+}
+
+static void storeValue(NSMutableDictionary *values, NSString *key, id value)
+{
+	if ([value isEqual:@""] || [value isEqual:@[]] || ([key isEqual:CNContactTypeKey] && [value integerValue] == CNContactTypePerson))
+		value = nil;
+	value = [value copy];
+	if (value != nil)
+		[values setObject:value forKey:key];
+	else
+		[values removeObjectForKey:key];
+	[value release];
+}
+
+@implementation CNContact {
+	NSString *_identifier;
+	NSMutableDictionary *_values; // without empty values, so that contacts compare equal
+	NSSet *_availableKeys; // nil: all
+}
+
+- (instancetype)initWithIdentifier:(NSString *)identifier values:(NSDictionary *)values availableKeys:(NSSet *)keys
+{
+	if ((self = [super init]))
+	{
+		_identifier = [identifier copy];
+		// Equal contacts have equal values and keys: no empty values, no default type and nil for all keys.
+		_values = [[NSMutableDictionary alloc] init];
+		for (NSString *key in values)
+			storeValue(_values, key, [values objectForKey:key]);
+		if (keys != nil && ![[NSSet setWithArray:CNContactAllKeys()] isSubsetOfSet:keys])
+			_availableKeys = [keys copy];
+	}
+	return self;
+}
+
+// QUIRK: the identifier is a UUID followed by ":ABPerson". Undocumented; black-box observation on macOS 26.7.3 (tier 2).
+// Test: tests/src/contacts_contact.m
+- (instancetype)init
+{
+	return [self initWithIdentifier:[[[NSUUID UUID] UUIDString] stringByAppendingString:@":ABPerson"] values:@{} availableKeys:nil];
+}
+
+- (void)dealloc
+{
+	[_identifier release];
+	[_values release];
+	[_availableKeys release];
+	[super dealloc];
+}
+
+- (NSDictionary *)_values
+{
+	return _values;
+}
+
+- (NSSet *)_availableKeys
+{
+	return _availableKeys;
+}
+
+- (NSString *)identifier
+{
+	return _identifier;
+}
+
+- (id)_valueForContactKey:(NSString *)key
+{
+	if (_availableKeys != nil && ![_availableKeys containsObject:key])
+		[NSException raise:CNContactPropertyNotFetchedExceptionName format:@"A property was not requested when contact was fetched."];
+	return [[[_values objectForKey:key] retain] autorelease];
+}
+
+// QUIRK: a value of another class, or an array of anything but labeled values of the right class, raises
+// CNPropertyInvalidTypeException.
+// Undocumented; black-box observation on macOS 26.7.3 (tier 2). Test: tests/src/contacts_contact.m
+// GUESS: setting a property that was not fetched makes it available.
+- (void)_setValue:(id)value forContactKey:(NSString *)key
+{
+	if (value != nil && !isValidValue(key, value))
+		[NSException raise:@"CNPropertyInvalidTypeException" format:@"The value of %@ has the wrong type: %@", key, [value class]];
+	storeValue(_values, key, value);
+	if (_availableKeys != nil && ![_availableKeys containsObject:key])
+	{
+		NSSet *keys = [[_availableKeys setByAddingObject:key] retain];
+		[_availableKeys release];
+		_availableKeys = keys;
+	}
+}
+
+#pragma mark Properties
+
+#define STRING(name, key) - (NSString *)name { return [self _valueForContactKey:key] ?: @""; }
+#define ARRAY(name, key) - (NSArray *)name { return [self _valueForContactKey:key] ?: @[]; }
+
+STRING(namePrefix, CNContactNamePrefixKey)
+STRING(givenName, CNContactGivenNameKey)
+STRING(middleName, CNContactMiddleNameKey)
+STRING(familyName, CNContactFamilyNameKey)
+STRING(previousFamilyName, CNContactPreviousFamilyNameKey)
+STRING(nameSuffix, CNContactNameSuffixKey)
+STRING(nickname, CNContactNicknameKey)
+STRING(organizationName, CNContactOrganizationNameKey)
+STRING(departmentName, CNContactDepartmentNameKey)
+STRING(jobTitle, CNContactJobTitleKey)
+STRING(phoneticGivenName, CNContactPhoneticGivenNameKey)
+STRING(phoneticMiddleName, CNContactPhoneticMiddleNameKey)
+STRING(phoneticFamilyName, CNContactPhoneticFamilyNameKey)
+STRING(phoneticOrganizationName, CNContactPhoneticOrganizationNameKey)
+STRING(note, CNContactNoteKey)
+ARRAY(phoneNumbers, CNContactPhoneNumbersKey)
+ARRAY(emailAddresses, CNContactEmailAddressesKey)
+ARRAY(postalAddresses, CNContactPostalAddressesKey)
+ARRAY(urlAddresses, CNContactUrlAddressesKey)
+ARRAY(contactRelations, CNContactRelationsKey)
+ARRAY(socialProfiles, CNContactSocialProfilesKey)
+ARRAY(instantMessageAddresses, CNContactInstantMessageAddressesKey)
+ARRAY(dates, CNContactDatesKey)
+
+// Date components can be changed, the contact's own must not.
+- (NSDateComponents *)birthday { return [[[self _valueForContactKey:CNContactBirthdayKey] copy] autorelease]; }
+- (NSDateComponents *)nonGregorianBirthday { return [[[self _valueForContactKey:CNContactNonGregorianBirthdayKey] copy] autorelease]; }
+- (NSData *)imageData { return [self _valueForContactKey:CNContactImageDataKey]; }
+- (NSData *)thumbnailImageData { return [self _valueForContactKey:CNContactThumbnailImageDataKey]; }
+- (CNContactType)contactType { return [[self _valueForContactKey:CNContactTypeKey] integerValue]; }
+
+- (BOOL)imageDataAvailable
+{
+	if ([self isKeyAvailable:CNContactImageDataKey])
+		return [self imageData] != nil;
+	return [[self _valueForContactKey:CNContactImageDataAvailableKey] boolValue];
+}
+
+#pragma mark Keys
+
+- (BOOL)isKeyAvailable:(NSString *)key
+{
+	if ([key isEqual:CNContactIdentifierKey])
+		return YES;
+	return _availableKeys != nil ? [_availableKeys containsObject:key] : [CNContactAllKeys() containsObject:key];
+}
+
+- (BOOL)areKeysAvailable:(NSArray<id<CNKeyDescriptor>> *)keyDescriptors
+{
+	for (NSString *key in CNContactKeysOfDescriptors(keyDescriptors))
+		if (![self isKeyAvailable:key])
+			return NO;
+	return YES;
+}
+
+// The English names of macOS 26.7.3. It has none for the identifier, the thumbnail and imageDataAvailable, and for a key
+// it does not know (observed).
++ (NSString *)localizedStringForKey:(NSString *)key
+{
+	NSDictionary *names = @{
+		CNContactTypeKey: @"Contact type",
+		CNContactNamePrefixKey: @"Prefix",
+		CNContactGivenNameKey: @"First name",
+		CNContactMiddleNameKey: @"Middle name",
+		CNContactFamilyNameKey: @"Last name",
+		CNContactPreviousFamilyNameKey: @"Maiden name",
+		CNContactNameSuffixKey: @"Suffix",
+		CNContactNicknameKey: @"Nickname",
+		CNContactOrganizationNameKey: @"Company",
+		CNContactDepartmentNameKey: @"Department",
+		CNContactJobTitleKey: @"Job title",
+		CNContactPhoneticGivenNameKey: @"Phonetic first name",
+		CNContactPhoneticMiddleNameKey: @"Phonetic middle name",
+		CNContactPhoneticFamilyNameKey: @"Phonetic last name",
+		CNContactPhoneticOrganizationNameKey: @"Phonetic company name",
+		CNContactBirthdayKey: @"Birthday",
+		CNContactNonGregorianBirthdayKey: @"Alternate calendar birthday",
+		CNContactNoteKey: @"Note",
+		CNContactImageDataKey: @"Image",
+		CNContactPhoneNumbersKey: @"Phone",
+		CNContactEmailAddressesKey: @"Email",
+		CNContactPostalAddressesKey: @"Address",
+		CNContactDatesKey: @"Date",
+		CNContactUrlAddressesKey: @"URL",
+		CNContactRelationsKey: @"Related name",
+		CNContactSocialProfilesKey: @"Social profile",
+		CNContactInstantMessageAddressesKey: @"Instant message",
+	};
+	return [names objectForKey:key];
+}
+
++ (id<CNKeyDescriptor>)descriptorForAllComparatorKeys
+{
+	return CNContactDescriptorForKeys(@[CNContactTypeKey, CNContactGivenNameKey, CNContactMiddleNameKey, CNContactFamilyNameKey, CNContactNicknameKey,
+		CNContactOrganizationNameKey, CNContactPhoneticGivenNameKey, CNContactPhoneticMiddleNameKey, CNContactPhoneticFamilyNameKey, CNContactPhoneticOrganizationNameKey]);
+}
+
+// Contacts are not unified here. macOS too answers NO for the contact's own identifier (observed).
+- (BOOL)isUnifiedWithContactWithIdentifier:(NSString *)contactIdentifier
+{
+	return NO;
+}
+
+#pragma mark Copying, comparing, coding
+
+- (id)copyWithZone:(NSZone *)zone
+{
+	return [self retain];
+}
+
+- (id)mutableCopyWithZone:(NSZone *)zone
+{
+	return [[CNMutableContact alloc] initWithIdentifier:_identifier values:_values availableKeys:_availableKeys];
+}
+
+// QUIRK: the identifier counts, so two new contacts with the same names are not equal; whether a contact is mutable does
+// not count. Undocumented; black-box observation on macOS 26.7.3 (tier 2). Test: tests/src/contacts_contact.m
+- (BOOL)isEqual:(id)object
+{
+	if (object == self)
+		return YES;
+	if (![object isKindOfClass:[CNContact class]])
+		return NO;
+	CNContact *other = object;
+	return [_identifier isEqual:other->_identifier] && [_values isEqual:other->_values]
+		&& (_availableKeys == other->_availableKeys || [_availableKeys isEqual:other->_availableKeys]);
+}
+
+- (NSUInteger)hash
+{
+	return [_identifier hash];
+}
+
+- (NSString *)description
+{
+	return [NSString stringWithFormat:@"<%@: %p: identifier=%@, givenName=%@, familyName=%@, organizationName=%@>", [self class], self, _identifier,
+		[_values objectForKey:CNContactGivenNameKey] ?: @"", [_values objectForKey:CNContactFamilyNameKey] ?: @"", [_values objectForKey:CNContactOrganizationNameKey] ?: @""];
+}
+
++ (BOOL)supportsSecureCoding
+{
+	return YES;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+	[coder encodeObject:_identifier forKey:kIdentifierKey];
+	[coder encodeObject:[NSDictionary dictionaryWithDictionary:_values] forKey:kValuesKey];
+	[coder encodeObject:_availableKeys forKey:kAvailableKeysKey];
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	NSSet *valueClasses = [NSSet setWithObjects:[NSDictionary class], [NSArray class], [NSString class], [NSNumber class], [NSData class],
+		[NSDateComponents class], [CNLabeledValue class], nil];
+	NSString *identifier = [coder decodeObjectOfClass:[NSString class] forKey:kIdentifierKey];
+	NSDictionary *values = [coder decodeObjectOfClasses:valueClasses forKey:kValuesKey];
+	NSSet *keys = [coder decodeObjectOfClasses:[NSSet setWithObjects:[NSSet class], [NSString class], nil] forKey:kAvailableKeysKey];
+	// The decoder does not check the class of every plain value. No keys means all keys, so a wrong object must not pass.
+	BOOL valid = [identifier isKindOfClass:[NSString class]] && [values isKindOfClass:[NSDictionary class]] && (keys == nil || [keys isKindOfClass:[NSSet class]]);
+	for (NSString *key in valid ? values : nil)
+		if (!isValidValue(key, [values objectForKey:key]))
+			valid = NO;
+	if (!valid)
+	{
+		[self release];
+		return nil;
+	}
+	return [self initWithIdentifier:identifier values:values availableKeys:keys];
+}
+
+- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
+    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+}
+
+- (void)forwardInvocation:(NSInvocation *)anInvocation {
+    DarlingStubForwardInvocation(self, anInvocation);
+}
+
++ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
+    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+}
+
++ (void)forwardInvocation:(NSInvocation *)anInvocation {
+    DarlingStubForwardInvocation(self, anInvocation);
+}
+
+@end
+
+#else
+
+// The properties and methods of the public header have no implementation in the 32-bit stub.
+#pragma clang diagnostic ignored "-Wobjc-property-implementation"
+#pragma clang diagnostic ignored "-Wincomplete-implementation"
+#pragma clang diagnostic ignored "-Wprotocol"
 
 @implementation CNContact
 
@@ -43,3 +421,5 @@ NSString * const CNContactPropertyAttribute = @"contactProperty";
 }
 
 @end
+
+#endif
