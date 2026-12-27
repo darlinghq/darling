@@ -52,7 +52,6 @@ static Class <WKWebViewBackend> gBackendClass;
     WKWebViewConfiguration *_configuration;
     id <WKWebViewBackend> _backend;
     WKBackForwardList *_backForwardList;
-    id _scrollView;
     // The URL of the committed page, which is what URL reports once nothing is loading.
     NSURL *_committedURL;
     NSUInteger _pendingNavigationCount;
@@ -127,20 +126,17 @@ static Class <WKWebViewBackend> gBackendClass;
     return _backForwardList;
 }
 
-- (id)scrollView {
-    if (!_scrollView) {
-        Class cls = NSClassFromString(@"UIScrollView");
-        if (cls) {
-            _scrollView = [[cls alloc] initWithFrame:self.bounds];
-        }
-    }
-    return _scrollView;
-}
-
+// Scripts run in the page's own world of the main frame only. Any other frame or world is refused, so that a script
+// meant to be isolated from the page does not run among the page's own.
 - (void)evaluateJavaScript:(NSString *)javaScriptString inFrame:(id)frame inContentWorld:(WKContentWorld *)contentWorld completionHandler:(void (^)(id, NSError *))completionHandler {
-    (void)frame;
-    (void)contentWorld;
-    [self evaluateJavaScript:javaScriptString completionHandler:completionHandler];
+    if (!frame && contentWorld == [WKContentWorld pageWorld]) {
+        [self evaluateJavaScript:javaScriptString completionHandler:completionHandler];
+    } else if (completionHandler) {
+        void (^handler)(id, NSError *) = [completionHandler copy];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            handler(nil, [NSError errorWithDomain:WKErrorDomain code:WKErrorUnknown userInfo:nil]);
+        });
+    }
 }
 
 - (BOOL)hasOnlySecureContent {
