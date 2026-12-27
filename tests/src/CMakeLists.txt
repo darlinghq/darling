@@ -639,6 +639,25 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftWidgetKit AND "x86_64" IN_LIST DARLING
 	set_tests_properties(widgetkit_values_x86_64 widgetkit_values_catalyst_x86_64 PROPERTIES TIMEOUT 120)
 endif()
 
+# The Swift API of TelephonyUtilities
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftTelephonyUtilities AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(telephonyutilities_swift_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/telephonyutilities_swift.swift"
+		MODULES Foundation TelephonyUtilities)
+	add_darling_executable(telephonyutilities_swift_x86_64 ARCHS x86_64 SOURCES ${telephonyutilities_swift_test_OBJECT})
+	set_target_properties(telephonyutilities_swift_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET telephonyutilities_swift_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+	add_dependencies(telephonyutilities_swift_x86_64 swiftTelephonyUtilities swiftFoundation)
+	target_link_libraries(telephonyutilities_swift_x86_64 swiftTelephonyUtilities Foundation objc
+		"${swift_dir}/libswiftCore.dylib" swiftFoundation)
+	add_test(NAME telephonyutilities_swift_x86_64
+		COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:telephonyutilities_swift_x86_64>)
+	set_tests_properties(telephonyutilities_swift_x86_64 PROPERTIES TIMEOUT 120)
+endif()
+
 # The weakly imported Swift API of the system frameworks
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET Accessibility_x86_64)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
@@ -1462,6 +1481,9 @@ if (TARGET swiftCloudKit)
 endif()
 darling_guest_test(cloudkit_private_symbols LIBRARIES CloudKit)
 darling_guest_test(cloudkit_record_kvc ARC LIBRARIES CloudKit)
+
+# CoreServices: FSEvents
+darling_guest_test(fsevents_exclusion_paths LIBRARIES CoreServices)
 darling_guest_test(mapkit_string_constants LIBRARIES MapKit)
 darling_guest_test(cloudkit_expression_value ARC LIBRARIES CloudKit)
 darling_guest_test(cloudkit_create_guid ARC LIBRARIES CloudKit)
@@ -1727,10 +1749,28 @@ foreach (name IN ITEMS nsxpc-custom-transport nsstring-resolve-symlinks-cache fi
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
 endforeach()
+# libsystem_kernel: fsgetpath()
+darling_guest_test(fsgetpath_by_id LIBRARIES CoreFoundation)
 darling_guest_test(iohid_service_ancestry DISPLAY LIBRARIES Carbon IOKit CoreFoundation)
 if ("i386" IN_LIST DARLING_ARCHS)
 	darling_guest_test(drawsprocket_context DISPLAY ARCHS i386 LIBRARIES DrawSprocket Carbon)
 endif()
+darling_guest_test(mach_msg_ool_rpc_signal)
+darling_guest_test(mach_msg_receive_signal)
+darling_guest_test(mach_msg_unreadable_send)
+foreach (name IN ITEMS differential gaps receive_stall semantics sets stopped_receiver)
+	darling_guest_test(mach_sq_${name})
+endforeach()
+# these look at the shared region themselves
+foreach (name IN ITEMS races set_races)
+	darling_guest_test(mach_sq_${name})
+	foreach (arch IN ITEMS x86_64 i386)
+		if (TARGET mach_sq_${name}_${arch})
+			target_include_directories(mach_sq_${name}_${arch} PRIVATE
+				${CMAKE_SOURCE_DIR}/src/external/darlingserver/include)
+		endif()
+	endforeach()
+endforeach()
 if ("i386" IN_LIST DARLING_ARCHS)
 	darling_guest_test(sound_manager_info ARCHS i386 LIBRARIES Carbon CoreFoundation)
 endif()
@@ -1741,3 +1781,6 @@ darling_guest_test(screencapturekit_stream_outputs DISPLAY ARCHS x86_64 LIBRARIE
 
 # CommonCrypto: one buffer for CCCrypt input and output
 darling_guest_test(commoncrypto_cbc_in_place)
+
+# Constants that a single app of macOS imports
+darling_guest_test(single_app_constants LIBRARIES CoreBluetooth UserNotifications Vision Foundation)

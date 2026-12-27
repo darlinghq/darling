@@ -53,6 +53,8 @@ IMAGEIO_EXTERN const CFStringRef kCGImagePropertyJFIFYDensity;
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyJFIFDensityUnit;
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyJFIFIsProgressive;
 
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyJPEGDictionary;
+
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGIFDelayTime;
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGIFDictionary;
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyWebPDictionary;
