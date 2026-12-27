@@ -457,6 +457,14 @@ static void testTree(void)
 - (void)dealloc { [_url release]; [super dealloc]; }
 @end
 
+// Stands in for -[NSWorkspace openURL:], so that nothing is opened.
+static NSMutableArray *g_opened;
+static BOOL recordOpenURL(id self, SEL selector, NSURL *url)
+{
+    [g_opened addObject:[url absoluteString]];
+    return YES;
+}
+
 static void testActions(void)
 {
     PDFDocument *doc = document(@"", [NSArray array]);
@@ -497,6 +505,22 @@ static void testActions(void)
     [view performAction:web];
     CHECK([delegate->_url isEqual:[web URL]]);
     [view setDelegate:nil];
+
+    // without a delegate only web and mail links are opened
+    g_opened = [NSMutableArray array];
+    Method method = class_getInstanceMethod([[NSWorkspace sharedWorkspace] class], @selector(openURL:));
+    CHECK(method != NULL);
+    if (!method)
+        return;
+    IMP openURL = method_setImplementation(method, (IMP)recordOpenURL);
+    NSArray *allowed = [NSArray arrayWithObjects:@"http://example.org/", @"HTTPS://example.org/",
+        @"mailto:someone@example.org", nil];
+    NSArray *refused = [NSArray arrayWithObjects:@"file:///tmp/nothing", @"ftp://example.org/",
+        @"javascript:void(0)", @"relative/path", nil];
+    for (NSString *link in [allowed arrayByAddingObjectsFromArray:refused])
+        [view performAction:[[[PDFActionURL alloc] initWithURL:[NSURL URLWithString:link]] autorelease]];
+    method_setImplementation(method, openURL);
+    CHECK([g_opened isEqualToArray:allowed]);
 }
 
 int main(void)
