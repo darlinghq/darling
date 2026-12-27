@@ -40,8 +40,8 @@ API_AVAILABLE(macos(10.11))
 @interface CNContactFormatter : NSFormatter <NSSecureCoding>
 
 + (id<CNKeyDescriptor>)descriptorForRequiredKeysForStyle:(CNContactFormatterStyle)style;
-@property (class, readonly, copy, NS_NONATOMIC_IOSONLY) id<CNKeyDescriptor> descriptorForRequiredKeysForNameOrder API_AVAILABLE(macos(11.0));
-@property (class, readonly, copy, NS_NONATOMIC_IOSONLY) id<CNKeyDescriptor> descriptorForRequiredKeysForDelimiter API_AVAILABLE(macos(11.0));
+@property (class, readonly, copy, NS_NONATOMIC_IOSONLY) id<CNKeyDescriptor> descriptorForRequiredKeysForNameOrder API_AVAILABLE(macos(10.11));
+@property (class, readonly, copy, NS_NONATOMIC_IOSONLY) id<CNKeyDescriptor> descriptorForRequiredKeysForDelimiter API_AVAILABLE(macos(10.11));
 
 + (nullable NSString *)stringFromContact:(CNContact *)contact style:(CNContactFormatterStyle)style;
 + (nullable NSAttributedString *)attributedStringFromContact:(CNContact *)contact style:(CNContactFormatterStyle)style defaultAttributes:(nullable NSDictionary *)attributes;

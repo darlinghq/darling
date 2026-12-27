@@ -88,6 +88,8 @@ static Script scriptOfContact(CNContact *contact)
 	return scriptOfContact(contact) >= ScriptEastAsian ? CNContactDisplayNameOrderFamilyNameFirst : CNContactDisplayNameOrderGivenNameFirst;
 }
 
+// QUIRK: nil and a contact without a name give a space. Apple documents an empty string for them.
+// Black-box observation on macOS 26.7.3 (tier 2). Test: tests/src/contacts_contact.m
 + (NSString *)delimiterForContact:(CNContact *)contact
 {
 	switch (scriptOfContact(contact))
