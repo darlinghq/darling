@@ -95,6 +95,21 @@ target_link_libraries(mldr_m68k_sane_pack_test PRIVATE darling-m68k-elf)
 add_test(NAME mldr_m68k_sane_pack COMMAND mldr_m68k_sane_pack_test)
 set_tests_properties(mldr_m68k_sane_pack PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
 
+# The JIT against the interpreter, on the same guest memory; one entry per mode, so that they run in parallel. Without the
+# JIT in the build they are skipped.
+add_executable(mldr_m68k_jit_diff_test ${M68K_ROOT}/tests/mldr/m68k_jit_diff.c)
+target_include_directories(mldr_m68k_jit_diff_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(mldr_m68k_jit_diff_test PRIVATE darling-m68k-elf)
+# a JIT that is built and then not there is a failure, not a skip
+if (EXISTS ${SLJIT_DIR}/sljit_src/sljitLir.c)
+	target_compile_definitions(mldr_m68k_jit_diff_test PRIVATE M68K_JIT=1)
+endif()
+foreach(mode sweep)
+	add_test(NAME mldr_m68k_jit_diff_${mode} COMMAND mldr_m68k_jit_diff_test ${mode})
+	set_tests_properties(mldr_m68k_jit_diff_${mode} PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>"
+		SKIP_RETURN_CODE 77 TIMEOUT 300)
+endforeach()
+
 # The trap dispatcher in the stub page (src/frameworks/Carbon/Classic/classic_dispatch.s), run on this engine over an image
 # from the classic image builder.
 if (TARGET classic_image)
