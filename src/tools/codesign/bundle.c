@@ -76,6 +76,7 @@ static bool plist_string(CFDictionaryRef dictionary, const char* key, char* out,
 int bundle_open(const char* path, struct bundle* bundle, char error[BUNDLE_ERROR_SIZE]) {
 	struct stat st;
 	char probe[PATH_MAX], executable[256];
+	const char* info_name = "Info.plist";
 	size_t length = strlen(path);
 
 	memset(bundle, 0, sizeof(*bundle));
@@ -99,16 +100,24 @@ int bundle_open(const char* path, struct bundle* bundle, char error[BUNDLE_ERROR
 	} else {
 		snprintf(bundle->contents, sizeof(bundle->contents), "%s", bundle->root);
 		if (!join(probe, bundle->root, "Info.plist") || stat(probe, &st) != 0) {
-			if (join(probe, bundle->root, "Versions") && stat(probe, &st) == 0) {
-				return fail(error, "%s: a bundle with versions is not supported", path);
+			info_name = "Resources/Info.plist";
+			bundle->versioned = join(probe, bundle->root, "Versions") && stat(probe, &st) == 0;
+			if (bundle->versioned && !join(bundle->contents, bundle->root, "Versions/Current")) {
+				return fail(error, "%s: the path is too long", path);
 			}
-			return 1;
+			if (!join(probe, bundle->contents, info_name) || stat(probe, &st) != 0) {
+				return bundle->versioned ? fail(error, "%s: bundle format unrecognized, invalid, or unsuitable", path) : 1;
+			}
 		}
 	}
-	if (!join(bundle->info_plist, bundle->contents, "Info.plist") || !join(bundle->resources_file, bundle->contents, RESOURCES_DIRECTORY "/" RESOURCES_NAME)) {
+	if (!join(bundle->info_plist, bundle->contents, info_name) || !join(bundle->resources_file, bundle->contents, RESOURCES_DIRECTORY "/" RESOURCES_NAME)) {
 		return fail(error, "%s: the path is too long", path);
 	}
 
+	/* not a link either: what it leads to would not be sealed */
+	if (lstat(bundle->info_plist, &st) != 0 || !S_ISREG(st.st_mode)) {
+		return fail(error, "%s: Info.plist is not a regular file", path);
+	}
 	CFDictionaryRef info = load_plist(bundle->info_plist, CFDictionaryGetTypeID(), error);
 	if (!info) {
 		return -1;
@@ -128,8 +137,8 @@ int bundle_open(const char* path, struct bundle* bundle, char error[BUNDLE_ERROR
 	CFRelease(info);
 
 	snprintf(probe, sizeof(probe), "%s%s%s", bundle->macos_layout ? "MacOS/" : "", executable, "");
-	if (!join(bundle->executable, bundle->contents, probe) || stat(bundle->executable, &st) != 0 || !S_ISREG(st.st_mode)) {
-		return fail(error, "%s: the executable %s is missing", path, executable);
+	if (!join(bundle->executable, bundle->contents, probe) || lstat(bundle->executable, &st) != 0 || !S_ISREG(st.st_mode)) {
+		return fail(error, "%s: the executable %s is missing or not a regular file", path, executable);
 	}
 	return 0;
 }
@@ -230,9 +239,9 @@ static struct seal_entry* seal_add(struct seal* seal, const char* path, enum sea
  * Checks the code at @p path (a Mach-O file, or a bundle with its Info.plist and sealed resources, nested bundles
  * included) in full: every slice has an intact signature, and for a bundle the Info.plist and the resources are those
  * the signature seals. Gives the CDHash of every slice. Nested code is checked with this too when a bundle is
- * sealed and when it is verified, so that its own seal cannot be bypassed from the outside.
+ * sealed and when it is verified, so that its own seal cannot be bypassed from the outside. @p outer: see bundle_verify.
  */
-int code_verify(const char* path, struct code_hashes* hashes, char error[BUNDLE_ERROR_SIZE]) {
+static int verify_code(const char* path, const struct collect* outer, struct code_hashes* hashes, char error[BUNDLE_ERROR_SIZE]) {
 	struct bundle nested;
 	char message[BUNDLE_ERROR_SIZE];
 	int opened = bundle_open(path, &nested, message);
@@ -309,7 +318,7 @@ int code_verify(const char* path, struct code_hashes* hashes, char error[BUNDLE_
 			fail(error, "%s: the signature does not seal the Info.plist and the resources of the bundle", path);
 		} else if (bundle_info_plist_hash(&nested, current, message) != 0 || memcmp(current, info_hash, sizeof(current)) != 0) {
 			fail(error, "%s: the Info.plist was modified", path);
-		} else if (bundle_verify(&nested, resources_hash, message) != 0) {
+		} else if (bundle_verify(&nested, outer, resources_hash, message) != 0) {
 			fail(error, "%s: a sealed resource is missing or invalid\n%s", path, message);
 		} else {
 			result = 0;
@@ -321,6 +330,10 @@ int code_verify(const char* path, struct code_hashes* hashes, char error[BUNDLE_
 done:
 	free(data.data);
 	return result == 0 && has_cms ? certificate_verify(path, error, BUNDLE_ERROR_SIZE) : result;
+}
+
+int code_verify(const char* path, struct code_hashes* hashes, char error[BUNDLE_ERROR_SIZE]) {
+	return verify_code(path, NULL, hashes, error);
 }
 
 static bool is_macho(const char* path) {
@@ -346,6 +359,8 @@ struct collect {
 	const struct cs_ruleset* rules2;
 	const struct cs_ruleset* rules1;
 	const char* executable;              /* relative path of the main executable: not sealed */
+	const struct collect* outer;         /* for the code this bundle is nested in, if that is being looked at */
+	bool check_links;                    /* not when sealing */
 	struct seal* seal;
 	char* error;
 };
@@ -364,6 +379,42 @@ static bool valid_utf8(const char* text) {
 
 static int compare_names(const void* a, const void* b) {
 	return strcmp(*(char* const*)a, *(char* const*)b);
+}
+
+/*
+ * The seal of a framework covers its current version. The others can be loaded too, so in a framework that is nested in
+ * other code each of them has to be the code that is sealed there, @p sealed.
+ *
+ * QUIRK: this holds for any directory in Versions. Not documented. Evidence: black-box observation on macOS 26.7.3.
+ * Test: the cases with "second version" in guest-bundle-test.sh.
+ */
+static int verify_other_versions(const struct bundle* bundle, const struct collect* outer, const struct code_hashes* sealed, char error[BUNDLE_ERROR_SIZE]) {
+	char versions[PATH_MAX], version[PATH_MAX];
+	struct stat current, st;
+	DIR* directory;
+	struct dirent* item;
+	int result = 0;
+
+	if (!join(versions, bundle->root, "Versions") || stat(bundle->contents, &current) != 0 || !(directory = opendir(versions))) {
+		return fail(error, "cannot read the versions of %s", bundle->root);
+	}
+	while (result == 0 && (item = readdir(directory)) != NULL) {
+		struct code_hashes hashes = { 0 };
+		char message[BUNDLE_ERROR_SIZE] = "";
+
+		if (strcmp(item->d_name, ".") == 0 || strcmp(item->d_name, "..") == 0 || strcmp(item->d_name, ".DS_Store") == 0) {
+			continue;
+		}
+		if (!join(version, versions, item->d_name) || stat(version, &st) != 0) {
+			result = fail(error, "cannot look at version %s of %s", item->d_name, bundle->root);
+		} else if ((st.st_dev != current.st_dev || st.st_ino != current.st_ino) &&
+		           (verify_code(version, outer, &hashes, message) != 0 || hashes.count != sealed->count ||
+		            memcmp(hashes.cdhash, sealed->cdhash, sealed->count * sizeof(sealed->cdhash[0])) != 0)) {
+			result = fail(error, "%s: embedded framework contains modified or invalid version %s\n%s", bundle->root, item->d_name, message);
+		}
+	}
+	closedir(directory);
+	return result;
 }
 
 static int collect_entry(struct collect* c, const char* relative) {
@@ -405,7 +456,14 @@ static int collect_entry(struct collect* c, const char* relative) {
 	}
 
 	if (S_ISDIR(st.st_mode)) {
-		if (rule && rule->nested) {
+		const char* slash = strrchr(relative, '/');
+
+		/*
+		 * QUIRK: only a directory with a dot in its name is nested code; any other, such as Resources with the Info.plist
+		 * of a framework in it, is a plain directory whose files are looked at one by one. Not documented. Evidence:
+		 * black-box observation on macOS 26.7.3. Test: "directory without a dot" in guest-bundle-test.sh.
+		 */
+		if (rule && rule->nested && strchr(slash ? slash : relative, '.')) {
 			struct bundle nested;
 			char message[BUNDLE_ERROR_SIZE];
 			int opened = bundle_open(full, &nested, message);
@@ -419,7 +477,10 @@ static int collect_entry(struct collect* c, const char* relative) {
 					return fail(c->error, "out of memory");
 				}
 				entry->optional = rule->optional;
-				return code_verify(full, &entry->code, c->error);
+				if (verify_code(full, c, &entry->code, c->error) != 0) {
+					return -1;
+				}
+				return nested.versioned ? verify_other_versions(&nested, c, &entry->code, c->error) : 0;
 			}
 		}
 		return collect_directory(c, relative);
@@ -435,7 +496,7 @@ static int collect_entry(struct collect* c, const char* relative) {
 			return fail(c->error, "out of memory");
 		}
 		entry->optional = rule->optional;
-		return code_verify(full, &entry->code, c->error);
+		return verify_code(full, c, &entry->code, c->error);
 	}
 
 	struct seal_entry* entry = seal_add(c->seal, relative, SEAL_FILE);
@@ -704,6 +765,79 @@ static const char* executable_relative(const struct bundle* bundle) {
 	return bundle->executable + strlen(bundle->contents) + 1;
 }
 
+/* the target of the link at @p path, without a "./" that it starts with */
+static bool link_target(const char* path, char target[PATH_MAX]) {
+	ssize_t length = readlink(path, target, PATH_MAX - 1);
+
+	if (length <= 0) {
+		return false;
+	}
+	target[length] = '\0';
+	if (strncmp(target, "./", 2) == 0) {
+		memmove(target, target + 2, (size_t)length - 1);
+	}
+	return true;
+}
+
+/*
+ * A framework with versions holds the directory Versions and links to what has the same name in the current version.
+ * Versions holds the versions and the link Current to one of them. Anything else would be outside what is sealed.
+ *
+ * QUIRK: the links have to have exactly these targets, which need not exist, and a .DS_Store file is let through in both
+ * directories. Not documented. Evidence: black-box observation on macOS 26.7.3. Test: the cases with "in the framework",
+ * "Current" and ".DS_Store" in guest-bundle-test.sh.
+ */
+static int check_framework_root(const struct bundle* bundle, char error[BUNDLE_ERROR_SIZE]) {
+	char versions[PATH_MAX], current[PATH_MAX];
+
+	if (!link_target(bundle->contents, current) || current[0] == '.' || strchr(current, '/') || !join(versions, bundle->root, "Versions")) {
+		return fail(error, "unsealed contents present in the root directory of an embedded framework: Versions/Current");
+	}
+	for (int in_versions = 0; in_versions < 2; ++in_versions) {
+		const char* path = in_versions ? versions : bundle->root;
+		DIR* directory = opendir(path);
+		struct dirent* item;
+		int result = 0;
+
+		if (!directory) {
+			return fail(error, "cannot read %s: %s", path, strerror(errno));
+		}
+		while (result == 0 && (item = readdir(directory)) != NULL) {
+			const char* name = item->d_name;
+			char child[PATH_MAX], target[PATH_MAX], by_link[PATH_MAX], by_name[PATH_MAX];
+			struct stat st;
+			bool expected = false;
+
+			if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) {
+				continue;
+			}
+			if (!join(child, path, name) || lstat(child, &st) != 0) {
+				result = fail(error, "cannot look at %s in %s", name, path);
+				break;
+			}
+			if (S_ISDIR(st.st_mode)) {
+				expected = in_versions || strcmp(name, "Versions") == 0;
+			} else if (S_ISREG(st.st_mode)) {
+				expected = strcmp(name, ".DS_Store") == 0;
+			} else if (in_versions) {
+				expected = strcmp(name, "Current") == 0;
+			} else if (link_target(child, target)) {
+				snprintf(by_link, sizeof(by_link), "Versions/Current/%s", name);
+				snprintf(by_name, sizeof(by_name), "Versions/%s/%s", current, name);
+				expected = strcmp(target, by_link) == 0 || strcmp(target, by_name) == 0;
+			}
+			if (!expected) {
+				result = fail(error, "unsealed contents present in the root directory of an embedded framework: %s%s", in_versions ? "Versions/" : "", name);
+			}
+		}
+		closedir(directory);
+		if (result != 0) {
+			return result;
+		}
+	}
+	return 0;
+}
+
 /* a macOS bundle holds nothing but Contents: anything else would be outside what is sealed */
 static int check_root(const struct bundle* bundle, char error[BUNDLE_ERROR_SIZE]) {
 	DIR* directory;
@@ -713,6 +847,9 @@ static int check_root(const struct bundle* bundle, char error[BUNDLE_ERROR_SIZE]
 	char contents[PATH_MAX];
 	struct stat st;
 
+	if (bundle->versioned) {
+		return check_framework_root(bundle, error);
+	}
 	if (!bundle->macos_layout) {
 		return 0;
 	}
@@ -752,7 +889,7 @@ int bundle_seal(const struct bundle* bundle, struct adhoc_buffer* out, uint8_t r
 	if (cs_ruleset_open(&set1, rules1, count1) != 0 || cs_ruleset_open(&set2, rules2, count2) != 0) {
 		return fail(error, "a resource rule does not compile");
 	}
-	struct collect c = { bundle, &set2, &set1, executable_relative(bundle), &seal, error };
+	struct collect c = { bundle, &set2, &set1, executable_relative(bundle), NULL, false, &seal, error };
 	if (collect_directory(&c, "") == 0) {
 		CFDictionaryRef resources = build_resources(&seal, rules1, count1, rules2, count2);
 		result = render_resources(resources, out, resources_hash, error);
@@ -883,7 +1020,49 @@ static bool entry_matches(CFDictionaryRef stored, const struct seal_entry* now) 
 	return false;
 }
 
-int bundle_verify(const struct bundle* bundle, const uint8_t resources_hash[32], char error[BUNDLE_ERROR_SIZE]) {
+/*
+ * whether the link @p relative leads to something that is sealed, in this bundle or in the code it is nested in: codesign(1)
+ * documents this for --strict. The rules of the innermost bundle that holds the destination tell whether it is sealed.
+ *
+ * QUIRK: an absolute target below /System or /Library is accepted, any other is not. Not documented. Evidence: black-box
+ * observation on macOS 26.7.3. Test: the cases with "link out of the framework" and "link that may be there" in guest-bundle-test.sh.
+ */
+static bool link_destination_sealed(const struct collect* c, const char* relative, const char* target) {
+	char path[PATH_MAX], destination[PATH_MAX], contents[PATH_MAX];
+
+	if (!join(path, c->bundle->contents, relative) || !realpath(path, destination)) {
+		return false;
+	}
+	if (target[0] == '/') {
+		return strncmp(destination, "/System/", 8) == 0 || strncmp(destination, "/Library/", 9) == 0;
+	}
+	for (; c && realpath(c->bundle->contents, contents); c = c->outer) {
+		size_t length = strlen(contents), end = 0;
+		char* inside = destination + length;
+
+		if (strncmp(destination, contents, length) != 0 || (*inside != '/' && *inside != '\0')) {
+			continue;
+		}
+		inside += *inside == '/';
+		/* what is in an omitted directory is not sealed either */
+		for (;;) {
+			end += strcspn(inside + end, "/");
+			char next = inside[end];
+			inside[end] = '\0';
+			const struct cs_rule* rule = cs_ruleset_match(c->rules2, inside);
+			if ((rule && rule->omit) || strcmp(inside, RESOURCES_DIRECTORY) == 0) {
+				return false;
+			}
+			if (next == '\0') {
+				return true;
+			}
+			inside[end++] = next;
+		}
+	}
+	return false;
+}
+
+int bundle_verify(const struct bundle* bundle, const struct collect* outer, const uint8_t resources_hash[32], char error[BUNDLE_ERROR_SIZE]) {
 	struct adhoc_buffer file = { 0 };
 	struct stat st;
 	uint8_t digest[CC_SHA256_DIGEST_LENGTH];
@@ -929,7 +1108,7 @@ int bundle_verify(const struct bundle* bundle, const uint8_t resources_hash[32],
 	}
 	have_set = true;
 
-	struct collect c = { bundle, &set, NULL, executable_relative(bundle), &seal, error };
+	struct collect c = { bundle, &set, NULL, executable_relative(bundle), outer, !outer || outer->check_links, &seal, error };
 	if (collect_directory(&c, "") != 0) {
 		goto done;
 	}
@@ -981,6 +1160,13 @@ int bundle_verify(const struct bundle* bundle, const uint8_t resources_hash[32],
 	}
 	free(keys);
 	free(values);
+	for (size_t i = 0; c.check_links && i < seal.count && result == 0; ++i) {
+		const struct seal_entry* entry = &seal.entries[i];
+
+		if (entry->kind == SEAL_SYMLINK && !link_destination_sealed(&c, entry->path, entry->target)) {
+			result = fail(error, "invalid destination for symbolic link in bundle: %s", entry->path);
+		}
+	}
 
 done:
 	seal_free(&seal);
