@@ -369,8 +369,8 @@ static QueuedEvent* openApplicationEvent(AEReceiver* receiver)
 }
 
 // Delivers the first event(s) of a process: what its launch queued, with open-application first
-// unless the launch is about to open or print documents or open a URL (on macOS 26 an application
-// launched to open a URL gets the URL event alone).
+// unless the launch is about to open or print documents or open a URL, or its initial event opens or
+// reopens the application (on macOS 26 an application launched with one of these gets it alone).
 static void sendInitialEvents(AEReceiver* receiver)
 {
 	receiver->initialEvents = 2;
@@ -383,7 +383,7 @@ static void sendInitialEvents(AEReceiver* receiver)
 
 	QueuedEvent* first = [events firstObject];
 	if (first == nil || (first->eventID != kAEOpenDocuments && first->eventID != kAEPrintDocuments &&
-			first->eventID != kAEGetURL))
+			first->eventID != kAEGetURL && first->eventID != kAEReopenApplication && first->eventID != kAEOpenApplication))
 	{
 		QueuedEvent* open = openApplicationEvent(receiver);
 

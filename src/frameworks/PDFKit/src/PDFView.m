@@ -61,13 +61,6 @@ static NSInteger pageRotation90(PDFPage *page)
     return ((r + 45) / 90 * 90) % 360;
 }
 
-static NSSize rotatedBoxSize(CGRect boxRect, NSInteger rot)
-{
-    return (rot == 90 || rot == 270)
-        ? NSMakeSize(boxRect.size.height, boxRect.size.width)
-        : NSMakeSize(boxRect.size.width, boxRect.size.height);
-}
-
 static NSRect standardizeCorners(NSPoint a, NSPoint b)
 {
     CGFloat minX = fmin(a.x, b.x), minY = fmin(a.y, b.y);

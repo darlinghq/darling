@@ -1,9 +1,10 @@
 // CFLAGS: -framework AppKit
 //
 // The height of a line and the place of its baseline, with the line height attributes of the paragraph style,
-// NSBaselineOffsetAttributeName and attachments. Observed on macOS 26 (black-box):
+// NSBaselineOffsetAttributeName, NSSuperscriptAttributeName and attachments. Observed on macOS 26 (black-box):
 //  - a line is as high as the most that its glyphs need above the baseline plus the most that they need below it. An offset adds to
 //    one of the two; an attachment needs what its bounds, or its cell's baseline offset and size, say;
+//  - a superscript level is an offset of two fifths of the height of a line of the font, rounded up;
 //  - lineHeightMultiple, minimumLineHeight and maximumLineHeight change that height in this order;
 //  - what is added or taken is above the glyphs.
 // The expected values derive from a plain line of the same font.
@@ -118,6 +119,18 @@ static void raised(const char *name, CGFloat offset) {
     CHECK(NEAR(line(6).size.height, above + below), name);
 }
 
+static void leveled(const char *name, id level, CGFloat offset, CGFloat raise) {
+    start(@"First\nSecond");
+    set(NSSuperscriptAttributeName, level, 2, 2);
+    if (offset != 0)
+        set(NSBaselineOffsetAttributeName, [NSNumber numberWithDouble: offset], 2, 2);
+    layOut(200);
+    expectLine(name, above + below + fabs(raise), below + MAX(-raise, 0));
+    CHECK(NEAR(y(2), y(0) - raise), name);
+    CHECK(NEAR(y(4), y(0)), name);
+    expectString(name, 2 * (above + below) + fabs(raise));
+}
+
 static void attached(const char *name, CGFloat offset, CGFloat height, CGFloat raise) {
     start(@"ab\uFFFCcd\nnext");
     attach(offset, height, 2);
@@ -202,6 +215,31 @@ int main(void) {
         layOut(200);
         expectLine("raised, one and a half", (plain + 6) * 1.5, below);
         CHECK(NEAR(y(2), y(0) - 6), "raised, one and a half");
+
+        CGFloat step = plain * 2 / 5;
+        leveled("superscript", @1, 0, ceil(step));
+        leveled("subscript", @-1, 0, ceil(-step));
+        leveled("second superscript", @2, 0, ceil(2 * step));
+        leveled("second subscript", @-2, 0, ceil(-2 * step));
+        leveled("superscript of a fraction", @1.7, 0, ceil(step));
+        leveled("no superscript", @0, 0, 0);
+        leveled("raised superscript", @1, 5, ceil(step) + 5);
+        leveled("raised subscript", @-1, 5, ceil(-step) + 5);
+
+        // The height of the raised text's own font counts, also for an attachment.
+        NSFont *small = [NSFont fontWithName: @"Helvetica" size: 10];
+        CGFloat smallStep = ceil([[[[NSLayoutManager alloc] init] autorelease] defaultLineHeightForFont: small] * 2 / 5);
+        start(@"First");
+        set(NSFontAttributeName, small, 2, 1);
+        set(NSSuperscriptAttributeName, @1, 2, 1);
+        layOut(200);
+        CHECK(NEAR(y(2), y(0) - smallStep) && NEAR(line(0).size.height, plain), "small superscript");
+        start(@"ab\uFFFCcd");
+        attach(4, 40, 2);
+        set(NSSuperscriptAttributeName, @1, 2, 1);
+        layOut(200);
+        expectLine("superscript attachment", 44 + ceil(step) + below, below);
+        CHECK(NEAR(y(2), y(0) - 4 - ceil(step)), "superscript attachment");
 
         attached("small attachment", 0, 10, 0);
         attached("tall attachment", 0, 40, 0);
