@@ -8,7 +8,7 @@
 
 #import <ClassKit/ClassKit.h>
 
-const CGFloat CLSContextThumbnailMaximumAllowedDimension = 330;
+const NSInteger CLSContextThumbnailMaximumAllowedDimension = 330;
 CLSPredicateKeyPath const CLSPredicateKeyPathParent = @"parent";
 
 @interface CLSObject ()

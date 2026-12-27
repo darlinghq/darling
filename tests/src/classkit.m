@@ -5,6 +5,7 @@
 /* The contexts, activities and searches of ClassKit work as its public documentation says. */
 #import <ClassKit/ClassKit.h>
 #include <stdio.h>
+#include <string.h>
 #include <unistd.h>
 
 static int failures;
@@ -150,7 +151,9 @@ int main(void)
 		CHECK(!wait_for(^(void (^done)(id, NSError *)) { [store saveWithCompletion:^(NSError *error) { done(nil, error); }]; }));
 		[store saveWithCompletion:nil];
 
-		CHECK(CLSContextThumbnailMaximumAllowedDimension == 330);
+		int64_t dimension = 0; // the bytes, whatever type the header gives
+		memcpy(&dimension, &CLSContextThumbnailMaximumAllowedDimension, sizeof dimension);
+		CHECK(dimension == 330);
 		CHECK([[CLSQuery new] isKindOfClass:NSObject.class]);
 		if (!failures) printf("PASS: classkit\n");
 		return failures != 0;

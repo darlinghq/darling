@@ -16,7 +16,7 @@ typedef NSInteger CLSContextType;
 typedef NSString *CLSContextTopic;
 typedef NSString *CLSPredicateKeyPath;
 
-CLASSKIT_EXPORT extern const CGFloat CLSContextThumbnailMaximumAllowedDimension;
+CLASSKIT_EXPORT extern const NSInteger CLSContextThumbnailMaximumAllowedDimension;
 CLASSKIT_EXPORT extern CLSPredicateKeyPath const CLSPredicateKeyPathParent;
 
 @class CLSProgressReportingCapability;

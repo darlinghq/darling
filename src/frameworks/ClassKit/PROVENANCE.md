@@ -1,14 +1,14 @@
 # ClassKit provenance
 
-ClassKit for Podcasts, written from Apple's public documentation: <https://developer.apple.com/documentation/classkit>. No Apple header, binary or class listing was used.
+ClassKit for Podcasts, written from Apple's public documentation: <https://developer.apple.com/documentation/classkit>. No Apple header, disassembly or class listing was used. One probe in a Darling guest loaded the original library and read the two constants by name, and asked the runtime for the superclass of `CLSQuery`.
 
 | Fact | Source |
 |---|---|
 | `CLSContext`, `CLSDataStore`, `CLSObject`, `CLSActivity`, `CLSActivityItem`: members, types, defaults and behaviour | the documentation pages of these classes and of their members |
 | `CLSContextThumbnailMaximumAllowedDimension`, `CLSPredicateKeyPathParent`, `CLSQuery` exist | imports of Podcasts; also in the SDK's `ClassKit.tbd` |
-| The dimension is 330, a `CGFloat` | GUESS; the documentation of `thumbnail` names 330 pixels as the maximum |
-| The key path is `parent` | GUESS; the name of the property, so that a predicate finds it |
-| `CLSQuery`: superclass `NSObject`, and an unknown message is logged and returns zero | GUESS; Darling's stub convention |
+| The dimension is 330, an integer | the documentation of `thumbnail` names 330 pixels as the maximum; the probe of the original library read 8 bytes that are the integer 330. GUESS: signed and 64 bits wide |
+| The key path is `parent` | the name of the property; the probe of the original library found it equal |
+| `CLSQuery`: superclass `NSObject`, and an unknown message is logged and returns zero | Darling's stub convention; on macOS the superclass is another class, not known here (the probe of the original library) |
 | Versions 1.0.0 | GUESS; Darling's default |
 
 Different from macOS:
