@@ -92,6 +92,12 @@ static void setPaintState(CGContextRef context, CGBlendMode blend)
     BOOL highlight = [type isEqualToString: @"Highlight"];
     NSColor *color = [self _drawingColor: highlight ? [NSColor yellowColor] : [NSColor blackColor]];
     NSArray *points = [self quadrilateralPoints];
+    // GUESS: one that an application made without quadrilaterals marks its bounds
+    if (!_darlingState->reader && ![self valueForAnnotationKey: PDFAnnotationKeyQuadPoints]) {
+        CGFloat width = NSWidth([self bounds]), height = NSHeight([self bounds]);
+        points = @[[NSValue valueWithPoint: NSMakePoint(0, height)], [NSValue valueWithPoint: NSMakePoint(width, height)],
+            [NSValue valueWithPoint: NSZeroPoint], [NSValue valueWithPoint: NSMakePoint(width, 0)]];
+    }
     if (!color)
         return;
     setPaintState(context, highlight ? kCGBlendModeMultiply : kCGBlendModeNormal);
