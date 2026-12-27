@@ -19,7 +19,7 @@ Minimal LP64 Darling forwarding-stub implementation (`version A`, `compatibility
 
 Zero ivars, properties, protocols, or methods beyond forwarding are fabricated.
 Internal layout, properties, protocols, methods of all 24 classes, and the meaning of the 13 other symbols remain unknown. The functions return `NULL`, so a caller that expects a structure or a floating-point result gets an undefined value.
-The Swift names, the Swift classes and the 8 instance variable offsets (`OBJC_IVAR_$_...`, of `SGEventSuggestionBase` and `SGFoundInSuggestionGuardedData`) of the `.tbd` are not provided. Neither is `SGUISuggestedEventDayViewAppearanceDelegate`: its superclass is in CalendarUI, which Darling does not have yet. None of the apps that were checked imports one.
+The Swift names, the Swift classes and the 8 instance variable offsets (`OBJC_IVAR_$_...`, of `SGEventSuggestionBase` and `SGFoundInSuggestionGuardedData`) of the `.tbd` are not provided. Neither is `SGUISuggestedEventDayViewAppearanceDelegate`: its superclass is in CalendarUI, which every user of this framework would then load too. None of the apps that were checked imports one of these names.
 `SGSuggestionEventTrailingComparator` was a block in the guest. Here it is a block that returns zero, which says that two events are equal (GUESS). `_suggestionViewControllerPresenter` was a null pointer in the guest, as it is here.
 `dispatchInContext` may be meant to run a block; this stub runs nothing.
 The subclasses of `NSView`, `NSViewController`, `NSImageRep` and `NSValueTransformer` inherit the working methods of those classes; calls to these are not logged.
