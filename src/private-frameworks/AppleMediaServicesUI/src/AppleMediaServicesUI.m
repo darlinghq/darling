@@ -1,0 +1,112 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Darling Developers */
+
+#import <AppleMediaServicesUI/AppleMediaServicesUI.h>
+#import <darling-stub-forwarding.h>
+#include <errno.h>
+
+#if __has_feature(objc_arc)
+#error "AppleMediaServicesUI.m must be compiled with MRC (-fno-objc-arc)"
+#endif
+
+APPLEMEDIASERVICESUI_EXPORT NSString * const AMSUIDynamicClientOptionsKeyMarketingItemQueryParams = @"marketingItemQueryParams";
+APPLEMEDIASERVICESUI_EXPORT NSString * const AMSUIEngagementTaskErrorDomain = @"AMSUIEngagementTaskErrorDomain";
+APPLEMEDIASERVICESUI_EXPORT NSString * const AMSUIWebPluginPurchaseContentTypeApp = @"app";
+
+static inline void AppleMediaServicesUIForwardInvocation(id receiver, NSInvocation *invocation)
+{
+	int saved_errno = errno;
+	DarlingStubForwardInvocation(receiver, invocation);
+	errno = saved_errno;
+}
+
+#define APPLEMEDIASERVICESUI_FWD_CLASS(Cls) \
+	APPLEMEDIASERVICESUI_EXPORT @implementation Cls \
+	+ (NSMethodSignature *)methodSignatureForSelector:(SEL)s { \
+		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
+		return sig ? sig : DarlingStubMethodSignature(s); \
+	} \
+	+ (void)forwardInvocation:(NSInvocation *)inv { AppleMediaServicesUIForwardInvocation(self, inv); } \
+	- (NSMethodSignature *)methodSignatureForSelector:(SEL)s { \
+		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
+		return sig ? sig : DarlingStubMethodSignature(s); \
+	} \
+	- (void)forwardInvocation:(NSInvocation *)inv { AppleMediaServicesUIForwardInvocation(self, inv); } \
+	@end
+
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSEngagementOfflineBag)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSPaymentVerificationTokenResult)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIActionContext)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIActionRunner)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIAlertDialogTask)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIAlertDialogWithInfoViewFactory)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIAppearance)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIAssetLoader)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIAuthenticateTask)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIBubbleTipInlineAnchorInfo)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUICGRectHelper)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUICommonDynamicColor)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUICommonNavigationItem)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIDynamicImpressionItem)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIDynamicImpressionMetrics)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIDynamicImpressionMetricsIdentifier)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIEngagementContentRecord)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIEngagementTask)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIImageLoader)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIMessageRequest)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIMessagingActionContext)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIMessagingActionRunner)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIMessagingTemporaryActionDataProvider)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIOnboardingFeature)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIPurchaseTask)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIRegulatoryAgeVerificationResult)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIRegulatoryAgeVerificationTask)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIReviewContext)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIReviewCoordinator)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUISceneBundleIdentifierRequest)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUISceneIdentifierRequest)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIWebAppearance)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIWindowRequest)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIAccountMessageAppearance)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIBannerAppearance)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIBaseMessageViewController)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIBubbleTipAppearance)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUICodeRedeemerViewController)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUICommonButton)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUICommonCollectionView)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUICommonCollectionViewCell)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUICommonControl)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUICommonImageView)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUICommonLabel)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUICommonScreen)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUICommonStackView)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUICommonTextView)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUICommonView)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUICommonViewController)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUICommonVisualEffectView)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIDashboardMessageAppearance)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIInlineDialogViewController)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIOnboardingViewController)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUISpyglassViewController)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUISpyglassWrapperViewController)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUISubscriptionsViewController)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIToastAppearance)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIAccountMessageViewController)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIAddFundsViewController)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIBannerMessageViewController)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIBubbleTipViewController)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUICommonBarButtonItem)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUICommonNavigationBar)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUICommonNavigationController)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIDashboardMessageViewController)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIDynamicViewController)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIEngagementTaskViewController)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIEngagementViewController)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIMessageLoadingViewController)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIToastViewController)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIWebViewController)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIBundleViewController)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIMarketingItemViewController)
+APPLEMEDIASERVICESUI_FWD_CLASS(AMSUIRegulatoryAgeVerificationController)
+
+#undef APPLEMEDIASERVICESUI_FWD_CLASS

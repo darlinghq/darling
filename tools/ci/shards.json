@@ -209,6 +209,7 @@
   "pfw-AppSupport": 1,
   "pfw-AppleAccount": 2,
   "pfw-AppleFSCompression": 1,
+  "pfw-AppleMediaServicesUI": 0,
   "pfw-AppleSRP": 2,
   "pfw-AppleSauce": 2,
   "pfw-AppleSystemInfo": 2,
