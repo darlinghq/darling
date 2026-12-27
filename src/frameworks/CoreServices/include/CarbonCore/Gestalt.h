@@ -33,6 +33,25 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define gestaltPowerPC 2
 #define gestaltIntel 10
 
+/* The native processor: its type and family (gestaltCPU...), answered to PowerPC programs */
+#define gestaltNativeCPUtype 'cput'
+#define gestaltNativeCPUfamily 'cpuf'
+enum {
+	gestaltCPU750 = 0x0108, /* G3 */
+	gestaltCPUG4 = 0x010C /* 7400 */
+};
+
+/* The bits of the features of a PowerPC processor */
+#define gestaltPowerPCProcessorFeatures 'ppcf'
+enum {
+	gestaltPowerPCHasGraphicsInstructions = 0,
+	gestaltPowerPCHasSTFIWXInstruction = 1,
+	gestaltPowerPCHasSquareRootInstructions = 2,
+	gestaltPowerPCHasDCBAInstruction = 3,
+	gestaltPowerPCHasVectorInstructions = 4,
+	gestaltPowerPCHasDataStreams = 5
+};
+
 /* Open Transport */
 #define gestaltOpenTpt 'otan'
 #define gestaltOpenTptVersions 'otvr'

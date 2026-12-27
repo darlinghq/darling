@@ -13,6 +13,11 @@ struct Note: AppEntity {
 	var id: Int
 	@Property(title: "Title") var title: String
 	@Property(title: "Author") var author: String?
+	@Property(title: "Words") var words: Int
+	@Property(title: "Changed") var changed: Date?
+	@Property(title: "Tags") var tags: [String]
+	@Property(title: "Body") var body: AttributedString
+	@Property(title: "Summary") var summary: AttributedString?
 	var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(title)") }
 	init(id: Int, title: String) {
 		self.id = id
@@ -22,7 +27,10 @@ struct Note: AppEntity {
 
 let notes = [Note(id: 1, title: "Bread"), Note(id: 2, title: "Milk"), Note(id: 3, title: "Bread and milk")]
 
-enum Filter { case title(String), titlePart(String), author(String) }
+enum Filter {
+	case title(String), titlePart(String), author(String)
+	case otherTitle(String), words(Int, Int), changed(Date, Date), tag(String), body(AttributedString)
+}
 
 struct NoteQuery: EntityStringQuery, EntityPropertyQuery {
 	static var properties = QueryProperties {
@@ -32,6 +40,29 @@ struct NoteQuery: EntityStringQuery, EntityPropertyQuery {
 		}
 		Property(\.$author) {
 			ContainsComparator { Filter.author($0) }
+		}
+		Property(\.$words) {
+			NotEqualToComparator { Filter.words($0, $0) }
+			LessThanComparator { Filter.words(0, $0) }
+			LessThanOrEqualToComparator { Filter.words(0, $0) }
+			GreaterThanComparator { Filter.words($0, 0) }
+			GreaterThanOrEqualToComparator { Filter.words($0, 0) }
+		}
+		Property(\.$changed) {
+			IsBetweenComparator { Filter.changed($0, $1) }
+			LessThanComparator { Filter.changed(.distantPast, $0) }
+		}
+		Property(\.$tags) {
+			ContainsComparator { Filter.tag($0) }
+		}
+		Property(\.$body) {
+			ContainsComparator { Filter.body($0) }
+		}
+		Property(\.$summary) {
+			ContainsComparator { Filter.body($0) }
+		}
+		Property(\.$title) {
+			NotEqualToComparator { Filter.otherTitle($0) }
 		}
 	}
 	static var sortingOptions = SortingOptions {
@@ -48,6 +79,7 @@ struct NoteQuery: EntityStringQuery, EntityPropertyQuery {
 				case .title(let text): return note.title == text
 				case .titlePart(let text): return note.title.contains(text)
 				case .author(let text): return note.author?.contains(text) == true
+				default: return false
 				}
 			}
 			return mode == .and ? !results.contains(false) : results.contains(true)
@@ -69,6 +101,8 @@ func description<Q: EntityPropertyQuery>(_ query: Q) -> IntentDescription? { Q.f
 check(first(NoteQuery()) === NoteQuery.properties[0], "the properties are in order")
 check(NoteQuery.properties[0] !== NoteQuery.properties[1], "properties that differ")
 _ = NoteQuery.sortingOptions[1]
+// Only the system calls a comparator, so this checks no more than that each one can be declared and is listed.
+check(NoteQuery.properties[6] !== NoteQuery.properties[2], "properties with other comparators")
 check(description(NoteQuery()) == nil, "no description by default")
 check(EntityQueryComparatorMode.and != .or, "modes")
 check(EntityQuerySort<Note>.Ordering.ascending != .descending, "orders")

@@ -22,6 +22,7 @@
 
 @interface NSLayoutManager (UIFoundationLineHeight)
 - (CGFloat) _lineHeightForFont: (NSFont *) font;
+- (BOOL) _attachmentLinesHaveFontRoom;
 @end
 
 @interface NSLayoutManager (UIFoundationScreenFonts)

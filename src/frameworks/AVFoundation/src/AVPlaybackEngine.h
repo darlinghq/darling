@@ -89,6 +89,11 @@ typedef struct {
 
 // The next packet of any stream; false at the end of the file or when reading fails.
 bool AVPEMediaReadPacket(AVPEMedia *media, AVPEPacket *packet);
+// Whether the packets ended because a read failed or the file is shorter than its index says.
+bool AVPEMediaEndedEarly(const AVPEMedia *media);
+// Whether the file has something that its tracks do not show: a stream of another kind (subtitles), or a video track that is
+// displayed transformed (rotated). An attached picture is metadata and does not count.
+bool AVPEMediaHasHiddenContent(const AVPEMedia *media);
 // Moves reading to a keyframe of the track at or before the time (microseconds on the media's timeline), possibly
 // a little earlier; the next AVPEMediaReadPacket returns packets from there. False for a bad track index.
 bool AVPEMediaSeek(AVPEMedia *media, int trackIndex, int64_t timeUs);

@@ -44,7 +44,7 @@
         default:
             break;
     }
-    [NSException raise:NSInvalidArgumentException format:@"Unexpected expression: %@", [self class]];
+    [NSException raise:NSInvalidArgumentException format:@"CloudKit has no value for an expression of class %@", [self class]];
     return nil;
 }
 

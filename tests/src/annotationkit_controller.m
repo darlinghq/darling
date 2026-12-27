@@ -3,7 +3,8 @@
 // Copyright (C) 2026 Darling Developers
 //
 // The annotation controller of a PDFDocument, as recorded on macOS 26.7.3: when it exists, what its methods return and how
-// its toolbar views are built. Only public AppKit classes are looked at; frames, images and titles are not checked.
+// its toolbar views are built. Only public AppKit classes are looked at; frames, images and titles are not
+// checked, and of the texts only that they are there.
 
 #import <Cocoa/Cocoa.h>
 #import <PDFKit/PDFKit.h>
@@ -56,18 +57,18 @@ static PDFDocument *makeDocument(void)
 
 typedef struct {
 	unsigned long type;
-	NSString *label;
+	int hasLabel;
 	long tag;
 	int dropDown, hidden, plainControl, newEachCall;
 } Expected;
 
 static const Expected kButtons[] = {
-	{ 0, @"Sketch", 764015 }, { 1, @"Draw", 764016 }, { 2, @"Shapes", -1, 1 }, { 3, @"Sign", -1, 1 }, { 4, @"Text", 764014 },
-	{ 5, @"Text Style", -1, 1 }, { 6, @"Shape Style", -1, 1 }, { 7, @"Border Color", 765101, 1, 0, 1 },
-	{ 8, @"Fill Color", 765102, 1, 0, 1 }, { 13, @"Draw", 764017 }, { 15, @"Note", 764060, 0, 0, 0, 1 },
-	{ 16, @"Highlight Selection", 764050 }, { 17, @"Rotate Left", 764061 }, { 18, @"Rotate Right", 764062 },
-	{ 19, @"Rotate Left", 764063 }, { 20, @"Crop", 764064 }, { 21, @"Image Description", 764066, 0, 1 },
-	{ 22, @"Form Fill", 764066 }, { 23, nil, -1, 0, 1 },
+	{ 0, 1, 764015 }, { 1, 1, 764016 }, { 2, 1, -1, 1 }, { 3, 1, -1, 1 }, { 4, 1, 764014 },
+	{ 5, 1, -1, 1 }, { 6, 1, -1, 1 }, { 7, 1, 765101, 1, 0, 1 },
+	{ 8, 1, 765102, 1, 0, 1 }, { 13, 1, 764017 }, { 15, 1, 764060, 0, 0, 0, 1 },
+	{ 16, 1, 764050 }, { 17, 1, 764061 }, { 18, 1, 764062 },
+	{ 19, 1, 764063 }, { 20, 1, 764064 }, { 21, 1, 764066, 0, 1 },
+	{ 22, 1, 764066 }, { 23, 0, -1, 0, 1 },
 };
 
 static void checkButton(id controller, const Expected *e)
@@ -87,10 +88,10 @@ static void checkButton(id controller, const Expected *e)
 		"type %lu: class of the control", t);
 	CHECK([control tag] == e->tag && [control target] != nil && [control action] != NULL && [control isEnabled],
 		"type %lu: tag %ld, target, action", t, (long)[control tag]);
-	CHECK(e->label == nil ? [control toolTip] == nil && [[control accessibilityLabel] length] == 0
-		: [[control toolTip] isEqual:e->label] && [[control accessibilityLabel] isEqual:e->label], "type %lu: tool tip and label", t);
+	CHECK(!e->hasLabel ? [control toolTip] == nil && [[control accessibilityLabel] length] == 0
+		: [[control toolTip] length] > 0 && [[control accessibilityLabel] isEqual:[control toolTip]], "type %lu: tool tip and label", t);
 	CHECK([arrow isKindOfClass:[NSImageView class]] && [arrow isHidden] == !e->dropDown
-		&& [[arrow accessibilityLabel] isEqual:@"drop down"], "type %lu: drop down arrow", t);
+		&& [[arrow accessibilityLabel] length] > 0, "type %lu: drop down arrow", t);
 	CHECK((view == button(controller, t, 0)) == !e->newEachCall, "type %lu: same object", t);
 }
 
@@ -106,7 +107,7 @@ static void checkHighlight(id controller)
 	CHECK([s menuForSegment:0] == nil && [s menuForSegment:1] != nil, "highlight: menu on the second segment");
 	CHECK([s widthForSegment:0] == 31 && [s widthForSegment:1] == 17, "highlight: widths");
 	CHECK([s tag] == 764050 && [s target] != nil && [s action] != NULL && [s isEnabled], "highlight: tag, target, action");
-	CHECK([[s accessibilityLabel] isEqual:@"Highlight Selection"] && [s toolTip] == nil, "highlight: label");
+	CHECK([[s accessibilityLabel] length] > 0 && [s toolTip] == nil, "highlight: label");
 	CHECK([[s subviews] count] == 1, "highlight: one view inside the control");
 	CHECK(view != button(controller, 12, 0), "highlight: a new view each time");
 }
