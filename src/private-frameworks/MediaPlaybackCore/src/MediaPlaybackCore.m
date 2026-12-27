@@ -1,0 +1,114 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Darling Developers */
+
+#import <MediaPlaybackCore/MediaPlaybackCore.h>
+#import <darling-stub-forwarding.h>
+#include <errno.h>
+
+#if __has_feature(objc_arc)
+#error "MediaPlaybackCore.m must be compiled with MRC (-fno-objc-arc)"
+#endif
+
+static inline void MediaPlaybackCoreForwardInvocation(id receiver, NSInvocation *invocation)
+{
+	int saved_errno = errno;
+	DarlingStubForwardInvocation(receiver, invocation);
+	errno = saved_errno;
+}
+
+#define MEDIAPLAYBACKCORE_FWD_CLASS(Cls) \
+	MEDIAPLAYBACKCORE_EXPORT @implementation Cls \
+	+ (NSMethodSignature *)methodSignatureForSelector:(SEL)s { \
+		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
+		return sig ? sig : DarlingStubMethodSignature(s); \
+	} \
+	+ (void)forwardInvocation:(NSInvocation *)inv { MediaPlaybackCoreForwardInvocation(self, inv); } \
+	- (NSMethodSignature *)methodSignatureForSelector:(SEL)s { \
+		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
+		return sig ? sig : DarlingStubMethodSignature(s); \
+	} \
+	- (void)forwardInvocation:(NSInvocation *)inv { MediaPlaybackCoreForwardInvocation(self, inv); } \
+	@end
+
+MEDIAPLAYBACKCORE_FWD_CLASS(AudioQualityPreferenceConfigurationObserver)
+MEDIAPLAYBACKCORE_FWD_CLASS(MFAudioSessionConfiguration)
+MEDIAPLAYBACKCORE_FWD_CLASS(MFDescription)
+MEDIAPLAYBACKCORE_FWD_CLASS(MFPlaybackStackControllerImplementation)
+MEDIAPLAYBACKCORE_FWD_CLASS(MFPodcastsPlaybackDefaults)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCAssistantAvailability)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCAssistantCommand)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCAssistantConnection)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCAssistantContext)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCAssistantDiscovery)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCAssistantEncodings)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCAssistantGetVolume)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCAssistantPause)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCAssistantPlaybackQueue)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCAssistantRemoteControlDestination)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCAssistantSendCommand)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCAssistantSendCommandResult)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCAssistantSetVolume)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCAudioAssetTypeSelection)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCAudioAssetTypeSelector)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCAudioSpectrumAnalyzer)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCAudioSpectrumObserver)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCCriticalSectionManager)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCFairPlayPerformanceController)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCFuture)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCLyricsReportingController)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCMediaRemoteController)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCMediaRemoteControllerPlaybackQueue)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCModelPlaybackIntentTracklistToken)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCModelRadioContentReference)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCModelRadioStationBuilder)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCModelRadioStationTrackGenericObjectBuilder)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCModelStorePlaybackItemsRequestAccumulation)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCPassthroughAudioDeviceObserver)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCPlaybackAccount)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCPlaybackAccountManager)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCPlaybackEngine)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCPlaybackEngineEvent)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCPlaybackEngineEventStream)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCPlaybackIntent)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCPlaybackSharedListeningProperties)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCPlayerAudioFormat)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCPlayerAudioFormatSelection)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCPlayerAudioRoute)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCPlayerChangeRequest)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCPlayerCommandDialog)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCPlayerCommandDialogAction)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCPlayerCommandRequest)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCPlayerCommandStatus)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCPlayerLanguageOptionGroup)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCPlayerPath)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCPlayerPathCache)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCPlayerRequest)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCPlayerResponseItem)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCPlayerResponseParticipant)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCPlayerResponseSection)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCPlayerResponseTracklist)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCPodcastPlaybackPositionEvent)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCPodcastsDefaultsHelper)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCPodcastsPlaybackIntentDataSource)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCProcessAudioTap)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCQueueController)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCQueueControllerBehaviorMusicIdentifierComponents)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCQueueControllerEdit)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCRadioPlaybackIntentTracklistToken)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCReportingIdentityProperties)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCReportingLyricsViewEvent)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCScene)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCSceneCollection)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCScriptedLooper)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCScriptedSceneCollectionParser)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCAssistantCustomDataPlaybackQueue)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCAssistantEndpointContext)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCAssistantMutableRemoteControlDestination)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCAssistantQueryPlaybackQueue)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCAssistantRadioPlaybackQueue)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCAssistantStoreTracklistPlaybackQueue)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCAssistantXSchemeURLPlaybackQueue)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCDebugCommand)
+MEDIAPLAYBACKCORE_FWD_CLASS(MPCQueueControllerExternalSyncEdit)
+
+#undef MEDIAPLAYBACKCORE_FWD_CLASS
