@@ -679,7 +679,7 @@ static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
 	{"GKPickerSearchBarClicked", "GKPickerSearchBarClicked"}, {"GKPickerSearchForPlayers", "SearchForPlayers"},
 	{"GKPickerSelectPlayersFromSearchResults", "SelectPlayersFromSearchResults"}, {"GKPineboardIdentifier", "com.apple.PineBoard"},
 	{"GKPlayerAuthenticationDidChangeNotificationName", "GKPlayerAuthenticationDidChangeNotificationName"},
-	{"GKPlayerCacheInternalDisplayName", "Player Cache"}, {"GKPlayerDescriptorKey", "player-descriptor"},
+	{"GKPlayerCacheInternalDisplayName", "Saved Players"}, {"GKPlayerDescriptorKey", "player-descriptor"},
 	{"GKPlayerDidAuthenticateNewPlayerIDKey", "GKPlayerDidAuthenticateNewPlayerID"},
 	{"GKPlayerDidAuthenticateNotificationKeyPlayersSignedIn", "GKPlayersSignedIn"},
 	{"GKPlayerDidAuthenticateNotificationKeyPlayersSignedOut", "GKPlayersSignedOut"},
