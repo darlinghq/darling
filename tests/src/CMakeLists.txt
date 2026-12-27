@@ -1239,6 +1239,14 @@ if (TARGET UserSafety AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# The names of PassKitCore, and that PassKit re-exports them
+if (TARGET PassKitCore AND TARGET PassKit AND DARLING_ARCHS_64BIT)
+	darling_guest_test(passkitcore ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(passkitcore_${arch} PassKitCore PassKit)
+	endforeach()
+endif()
+
 # PassKitMacHelperTemp minimal stub (LP64-only)
 if (TARGET PassKitMacHelperTemp AND DARLING_ARCHS_64BIT)
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
