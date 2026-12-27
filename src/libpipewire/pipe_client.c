@@ -104,6 +104,8 @@ struct darling_pw_stream
 	size_t bytes_per_frame;
 	/* The clock of the graph, or NULL (guarded by the loop lock). */
 	const struct spa_io_position* position;
+	/* Audio playback: frames of the buffers queued and not handed out again (loop lock). */
+	uint64_t unplayed;
 
 	pthread_mutex_t format_mutex;
 	struct darling_pw_format format;
@@ -1286,11 +1288,20 @@ static void on_io_changed(void* data, uint32_t id, void* area, uint32_t size)
 		stream->position = size >= sizeof(struct spa_io_position) ? area : NULL;
 }
 
+static void on_remove_buffer(void* data, struct pw_buffer* buffer)
+{
+	struct darling_pw_stream* stream = data;
+
+	stream->unplayed -= (uintptr_t) buffer->user_data;
+	buffer->user_data = NULL;
+}
+
 static const struct pw_stream_events stream_events = {
 	.version = PW_VERSION_STREAM_EVENTS,
 	.process = on_process,
 	.state_changed = on_state_changed,
 	.io_changed = on_io_changed,
+	.remove_buffer = on_remove_buffer,
 	.param_changed = on_param_changed,
 };
 
@@ -1630,6 +1641,8 @@ int darling_pw_stream_dequeue(struct darling_pw_stream* stream,
 	buffer = pw_stream_dequeue_buffer(stream->stream);
 	if (!buffer)
 		return 0;
+	stream->unplayed -= (uintptr_t) buffer->user_data;
+	buffer->user_data = NULL;
 	data = &buffer->buffer->datas[0];
 	if (!data->data)
 	{
@@ -1713,6 +1726,11 @@ int darling_pw_stream_queue(struct darling_pw_stream* stream, void* cookie, size
 			data->chunk->size = used_bytes;
 		}
 		buffer->size = stream->bytes_per_frame ? used_bytes / stream->bytes_per_frame : 0;
+		if (is_audio_playback(stream))
+		{
+			buffer->user_data = (void*) (uintptr_t) buffer->size;
+			stream->unplayed += buffer->size;
+		}
 	}
 	else
 	{
@@ -1782,7 +1800,8 @@ int darling_pw_stream_lent_queue(struct darling_pw_stream* stream, const void* d
 
 int darling_pw_stream_get_time(struct darling_pw_stream* stream, struct darling_pw_time* out)
 {
-	struct pw_time time;
+	/* A library older than the headers leaves the newer fields as they are. */
+	struct pw_time time = {0};
 	int result;
 
 	if (!stream || !out)
@@ -1795,6 +1814,30 @@ int darling_pw_stream_get_time(struct darling_pw_stream* stream, struct darling_
 	out->rate_num = time.rate.num;
 	out->rate_denom = time.rate.denom;
 	out->delay_ticks = time.delay;
+	/* time.delay is as of time.now and counts nothing that waits in the stream. time.queued
+	 * would miss the buffer that PipeWire has taken but not played yet. */
+	if (is_audio_playback(stream) && stream->config.rate && time.rate.num && time.rate.denom)
+	{
+		uint64_t frames = stream->unplayed + time.buffered;
+		struct timespec now;
+		int64_t age_ns;
+#if PW_CHECK_VERSION(1, 1, 0)
+		/* The resampler asked for less than a cycle takes: it still holds the difference. */
+		const uint32_t cycle = cycle_frames(stream);
+
+		if (time.size && time.size < cycle)
+			frames += cycle - time.size;
+#endif
+
+		clock_gettime(CLOCK_MONOTONIC, &now);
+		age_ns = (int64_t) now.tv_sec * 1000000000 + now.tv_nsec - time.now;
+		if (frames <= INT32_MAX)
+			out->delay_ticks += (int64_t) (frames * time.rate.denom
+				/ ((uint64_t) time.rate.num * stream->config.rate));
+		if (age_ns > 0 && age_ns < 1000000000)
+			out->delay_ticks -= (int64_t) ((uint64_t) age_ns * time.rate.denom
+				/ ((uint64_t) time.rate.num * 1000000000));
+	}
 	return 0;
 }
 

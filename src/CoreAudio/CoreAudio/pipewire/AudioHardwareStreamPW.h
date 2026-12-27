@@ -81,6 +81,7 @@ protected:
 	std::atomic<bool> m_running{false};
 	std::atomic<uint64_t> m_frames{0};
 	uint64_t m_lastInputHost = 0;
+	uint64_t m_lastOutputHost = 0;
 
 	// Where 32-bit code has the data of the buffer that is lent to it.
 	std::vector<uint8_t> m_scratch;
