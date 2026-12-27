@@ -299,12 +299,216 @@ static int is_adhoc_sig(const uint8_t *base, size_t sz, uint32_t off, uint32_t d
 	return 0;
 }
 
+/* The Swift names that the Mail app imports; present when the framework is built with Swift. */
+static const char *const kSwiftNames[] = {
+	"$s10AppIntents0A11IntentErrorV6MailUIE07invalidE15MessageEntityIDACvgZ",
+	"$s10AppIntents0A11IntentErrorV6MailUIE14undoSendFailedACvgZ",
+	"$s10AppIntents0A11IntentErrorV6MailUIE15noMessagesFoundACvgZ",
+	"$s10AppIntents0A11IntentErrorV6MailUIE16noActiveAccountsACvgZ",
+	"$s10AppIntents0A11IntentErrorV6MailUIE17cannotUnsubscribeACvgZ",
+	"$s10AppIntents0A11IntentErrorV6MailUIE19activeDraftNotFoundACvgZ",
+	"$s10AppIntents0A11IntentErrorV6MailUIE21incompleteAttachmentsACvgZ",
+	"$s2os6LoggerV6MailUIE12mailUILogger3forACxm_tlFZ",
+	"$s6MailUI0A22MessageQueryComparatorO12senderEqualsyACSSSg_SStcACmFWC",
+	"$s6MailUI0A22MessageQueryComparatorO15withinDateRangeyAC10Foundation0G0V_AGtcACmFWC",
+	"$s6MailUI0A22MessageQueryComparatorO6isReadyACSbcACmFWC",
+	"$s6MailUI0A22MessageQueryComparatorO7subjectyACSSSgcACmFWC",
+	"$s6MailUI0A22MessageQueryComparatorOMa",
+	"$s6MailUI0A22MessageQueryComparatorOMn",
+	"$s6MailUI10QuickReplyO24additionalWebViewPadding12CoreGraphics7CGFloatVvgZ",
+	"$s6MailUI10SearchItemO10suggestionyA2C7GenericVcACmFWC",
+	"$s6MailUI10SearchItemO12allMailboxesyA2C7GenericVcACmFWC",
+	"$s6MailUI10SearchItemO24accessibilityDescriptionSSvg",
+	"$s6MailUI10SearchItemO4LinkV04richE2IDSSvg",
+	"$s6MailUI10SearchItemO4LinkV10suggestionAESgSo17MUILinkSuggestionC_tcfC",
+	"$s6MailUI10SearchItemO4LinkV3url10Foundation3URLVvg",
+	"$s6MailUI10SearchItemO4LinkV5titleSSvg",
+	"$s6MailUI10SearchItemO4LinkV7sendersSaySo14ECEmailAddressCGSgvg",
+	"$s6MailUI10SearchItemO4LinkV9messageIDSSvg",
+	"$s6MailUI10SearchItemO4LinkVMa",
+	"$s6MailUI10SearchItemO4LinkVMn",
+	"$s6MailUI10SearchItemO4linkyA2C4LinkVcACmFWC",
+	"$s6MailUI10SearchItemO6recentyA2C7GenericVcACmFWC",
+	"$s6MailUI10SearchItemO7ContactV10suggestionAESgSo20MUIContactSuggestionC_tcfC",
+	"$s6MailUI10SearchItemO7ContactV14emailAddressesSaySSGvg",
+	"$s6MailUI10SearchItemO7ContactV4nameSSvg",
+	"$s6MailUI10SearchItemO7ContactVMa",
+	"$s6MailUI10SearchItemO7ContactVMn",
+	"$s6MailUI10SearchItemO7GenericV10suggestionAESgSo20MUIGenericSuggestionC_tcfC",
+	"$s6MailUI10SearchItemO7GenericV14imageTintColorSo7NSColorCSgvg",
+	"$s6MailUI10SearchItemO7GenericV15attributedTitleSo18NSAttributedStringCvg",
+	"$s6MailUI10SearchItemO7GenericV5countSivg",
+	"$s6MailUI10SearchItemO7GenericV5imageSo7NSImageCvg",
+	"$s6MailUI10SearchItemO7GenericV5titleSSvg",
+	"$s6MailUI10SearchItemO7GenericV8isRecentSbvg",
+	"$s6MailUI10SearchItemO7GenericVMa",
+	"$s6MailUI10SearchItemO7GenericVMn",
+	"$s6MailUI10SearchItemO7contactyA2C7ContactVcACmFWC",
+	"$s6MailUI10SearchItemO8DocumentV10suggestionAESgSo21MUIDocumentSuggestionC_tcfC",
+	"$s6MailUI10SearchItemO8DocumentV4dateSSSgvg",
+	"$s6MailUI10SearchItemO8DocumentV4nameSSSgvg",
+	"$s6MailUI10SearchItemO8DocumentV7fileURL10Foundation0G0Vvg",
+	"$s6MailUI10SearchItemO8DocumentV7sendersSaySo14ECEmailAddressCGSgvg",
+	"$s6MailUI10SearchItemO8DocumentVMa",
+	"$s6MailUI10SearchItemO8DocumentVMn",
+	"$s6MailUI10SearchItemO8LocationV10suggestionAESgSo21MUILocationSuggestionC_tcfC",
+	"$s6MailUI10SearchItemO8LocationV7addressSSSgvg",
+	"$s6MailUI10SearchItemO8LocationV7sendersSaySo14ECEmailAddressCGSgvg",
+	"$s6MailUI10SearchItemO8LocationVMa",
+	"$s6MailUI10SearchItemO8LocationVMn",
+	"$s6MailUI10SearchItemO8documentyA2C8DocumentVcACmFWC",
+	"$s6MailUI10SearchItemO8locationyA2C8LocationVcACmFWC",
+	"$s6MailUI10SearchItemOMa",
+	"$s6MailUI10SearchItemOMn",
+	"$s6MailUI10SearchItemOSHAAMc",
+	"$s6MailUI14CSQueryBuilderC12queryContextSo011CSUserQueryF0CvgZ",
+	"$s6MailUI14CSQueryBuilderC14addIDPredicateyACXDSSFTj",
+	"$s6MailUI14CSQueryBuilderC17addEmailPredicateACXDyFTj",
+	"$s6MailUI14CSQueryBuilderC17addInboxPredicateACXDyFTj",
+	"$s6MailUI14CSQueryBuilderC18addAuthorPredicateyACXDSSFTj",
+	"$s6MailUI14CSQueryBuilderC23addAppEntityIDPredicateyACXDSSFTj",
+	"$s6MailUI14CSQueryBuilderC25searchIndexerQueryContextSo06CSUsergH0CvgZ",
+	"$s6MailUI14CSQueryBuilderC26addConversationIDPredicateyACXDSSFTj",
+	"$s6MailUI14CSQueryBuilderC5buildSSyFTj",
+	"$s6MailUI14CSQueryBuilderC7buildOrSSyFTj",
+	"$s6MailUI14CSQueryBuilderCACycfc",
+	"$s6MailUI14CSQueryBuilderCMa",
+	"$s6MailUI18GroupedSearchItemsV11beginUpdateyyF",
+	"$s6MailUI18GroupedSearchItemsV11suggestions2inSaySo19MUISearchSuggestionCGSo0hI8CategoryC_tF",
+	"$s6MailUI18GroupedSearchItemsV12SectionCacheV06sortedF5Kinds8makeItemAESayAC0F0V4KindO_So27MUISearchSuggestionCategoryCtG_AA0dK0OSgSo0mN0CctcfC",
+	"$s6MailUI18GroupedSearchItemsV12SectionCacheV14cachedSectionsSayAC0F0VGyF",
+	"$s6MailUI18GroupedSearchItemsV12SectionCacheV5itemsACvM",
+	"$s6MailUI18GroupedSearchItemsV12SectionCacheV5itemsACvg",
+	"$s6MailUI18GroupedSearchItemsV12SectionCacheVMa",
+	"$s6MailUI18GroupedSearchItemsV12SectionCacheVMn",
+	"$s6MailUI18GroupedSearchItemsV15replaceSections4withySaySo19MUISearchSuggestionCG_tF",
+	"$s6MailUI18GroupedSearchItemsV29endUpdateAndRemoveOldSectionsyyF",
+	"$s6MailUI18GroupedSearchItemsV30containsAllMailboxesSuggestionSbyF",
+	"$s6MailUI18GroupedSearchItemsV30removeShowAllMailboxesSectionsyyF",
+	"$s6MailUI18GroupedSearchItemsV6logger2os6LoggerVvgZ",
+	"$s6MailUI18GroupedSearchItemsV6removeyySo19MUISearchSuggestionCF",
+	"$s6MailUI18GroupedSearchItemsV7SectionV4KindO11suggestionsyA2GmFWC",
+	"$s6MailUI18GroupedSearchItemsV7SectionV4KindO12allMailboxesyA2GmFWC",
+	"$s6MailUI18GroupedSearchItemsV7SectionV4KindO14recentSearchesyA2GmFWC",
+	"$s6MailUI18GroupedSearchItemsV7SectionV4KindO5linksyA2GmFWC",
+	"$s6MailUI18GroupedSearchItemsV7SectionV4KindO5titleSSSgvg",
+	"$s6MailUI18GroupedSearchItemsV7SectionV4KindO7topHitsyA2GmFWC",
+	"$s6MailUI18GroupedSearchItemsV7SectionV4KindO8contactsyA2GmFWC",
+	"$s6MailUI18GroupedSearchItemsV7SectionV4KindO9documentsyA2GmFWC",
+	"$s6MailUI18GroupedSearchItemsV7SectionV4KindO9locationsyA2GmFWC",
+	"$s6MailUI18GroupedSearchItemsV7SectionV4KindOMa",
+	"$s6MailUI18GroupedSearchItemsV7SectionV4KindOMn",
+	"$s6MailUI18GroupedSearchItemsV7SectionV4KindOSHAAMc",
+	"$s6MailUI18GroupedSearchItemsV7SectionV4KindOSQAAMc",
+	"$s6MailUI18GroupedSearchItemsV7SectionV4kindAE4KindOvg",
+	"$s6MailUI18GroupedSearchItemsV7SectionV5itemsSayAA0D4ItemOGvg",
+	"$s6MailUI18GroupedSearchItemsV7SectionVMa",
+	"$s6MailUI18GroupedSearchItemsV9removeAllyyF",
+	"$s6MailUI18GroupedSearchItemsVMa",
+	"$s6MailUI18GroupedSearchItemsVyAA0D4ItemOSgSo19MUISearchSuggestionCcig",
+	"$s6MailUI18GroupedSearchItemsVySo19MUISearchSuggestionCSgAA0D4ItemOcig",
+	"$s6MailUI23MUILastSeenBucketHelperC010updateLastD5Dates_12forMailboxes6bucketySo6EFPairCySo6NSDateCAJG_SaySo9EMMailboxCGSo9MUIBucketVtF",
+	"$s6MailUI23MUILastSeenBucketHelperC04lastD5Dates3forSo6EFPairCySo6NSDateCAIGSo9MUIBucketV_tF",
+	"$s6MailUI23MUILastSeenBucketHelperC07setlastD5Dates_3forySo6EFPairCySo6NSDateCAIGSg_So9MUIBucketVtF",
+	"$s6MailUI23MUILastSeenBucketHelperC10clearStateyyF",
+	"$s6MailUI23MUILastSeenBucketHelperC13ConfigurationV17messageRepository07mailboxI00J15CategoryStorage16predicateUpdater011unseenCountN0AESo09EMMessageI0C_So09EMMailboxI0CSo0rk5CloudL0CSo11NSPredicateCSgARcySi_So9MUIBucketVtctcfC",
+	"$s6MailUI23MUILastSeenBucketHelperC13ConfigurationVMa",
+	"$s6MailUI23MUILastSeenBucketHelperC6update9mailboxesySaySo9EMMailboxCG_tF",
+	"$s6MailUI23MUILastSeenBucketHelperC9mailboxes13configurationACSaySo9EMMailboxCG_AC13ConfigurationVtcfc",
+	"$s6MailUI23MUILastSeenBucketHelperCMa",
+	"$s6MailUI23MUILastSeenBucketHelperCMn",
+	"$s6MailUI25CatchUpFeedbackControllerC023provideAutomaticSummaryE04type7message010sourceViewF0ySo08MUICatchdE4TypeV_So16MFLibraryMessageCSo06NSViewF0CtYaFZTjTu",
+	"$s6MailUI25CatchUpFeedbackControllerCMa",
+	"$s6MailUI25LocationSnapshotGeneratorO03getC11FromAddress7addressSo11CLPlacemarkCSgSS_tYaFZ",
+	"$s6MailUI25LocationSnapshotGeneratorO03getC11FromAddress7addressSo11CLPlacemarkCSgSS_tYaFZTu",
+	"$s6MailUI25LocationSnapshotGeneratorO17generateThumbnail9placemark7addressSo7NSImageCSgSo11CLPlacemarkC_SStYaFZ",
+	"$s6MailUI25LocationSnapshotGeneratorO17generateThumbnail9placemark7addressSo7NSImageCSgSo11CLPlacemarkC_SStYaFZTu",
+	"$s6MailUI25MUIOpenMailboxQuicklyItemMp",
+	"$s6MailUI25MUIOpenMailboxQuicklyItemP4icon05SwiftB05ImageVvgTq",
+	"$s6MailUI25MUIOpenMailboxQuicklyItemP9tintColor05SwiftB00H0VvgTq",
+	"$s6MailUI25MUIOpenMailboxQuicklyItemPSQTb",
+	"$s6MailUI25MUIOpenMailboxQuicklyItemPs12IdentifiableTb",
+	"$s6MailUI25MUIOpenMailboxQuicklyViewV8delegateACyxGSo0cdE8Delegate_p_tcfC",
+	"$s6MailUI25MUIOpenMailboxQuicklyViewVMn",
+	"$s6MailUI25RichLinkMetadataGeneratorC08retreiveE03for9messageID7handlerySS_SSySo06LPLinkE0CSgctF",
+	"$s6MailUI25RichLinkMetadataGeneratorC17messageRepositoryACSo09EMMessageH0CSg_tcfc",
+	"$s6MailUI25RichLinkMetadataGeneratorCMa",
+	"$s6MailUI25RichLinkMetadataGeneratorCMn",
+	"$s6MailUI26DocumentThumbnailGeneratorC08generateD03url5scaleSo7NSImageCSg10Foundation3URLV_12CoreGraphics7CGFloatVtYaFZ",
+	"$s6MailUI26DocumentThumbnailGeneratorC08generateD03url5scaleSo7NSImageCSg10Foundation3URLV_12CoreGraphics7CGFloatVtYaFZTu",
+	"$s6MailUI26DocumentThumbnailGeneratorCMa",
+	"$s6MailUI29BucketsViewControllerDelegateMp",
+	"$s6MailUI29BucketsViewControllerDelegateP07bucketsdE0_15didSelectBucket15unseenPredicateyAA0cdE8Protocol_p_So9MUIBucketVSo11NSPredicateCSgtFTj",
+	"$s6MailUI29BucketsViewControllerDelegateP07bucketsdE0_15didSelectBucket15unseenPredicateyAA0cdE8Protocol_p_So9MUIBucketVSo11NSPredicateCSgtFTq",
+	"$s6MailUI29BucketsViewControllerDelegateP07bucketsdE0_17didDeselectBucketyAA0cdE8Protocol_p_So9MUIBucketVtFTj",
+	"$s6MailUI29BucketsViewControllerDelegateP07bucketsdE0_17didDeselectBucketyAA0cdE8Protocol_p_So9MUIBucketVtFTq",
+	"$s6MailUI29BucketsViewControllerDelegateP07bucketsdE0_27performCategoryChangeActionyAA0cdE8Protocol_p_So09EMMessageijK0CtFTj",
+	"$s6MailUI29BucketsViewControllerDelegateP07bucketsdE0_27performCategoryChangeActionyAA0cdE8Protocol_p_So09EMMessageijK0CtFTq",
+	"$s6MailUI29BucketsViewControllerDelegateP07bucketsdE0_34updatedPredicateForFocusedAccountsSo11NSPredicateCAA0cdE8Protocol_p_AGtFTj",
+	"$s6MailUI29BucketsViewControllerDelegateP07bucketsdE0_34updatedPredicateForFocusedAccountsSo11NSPredicateCAA0cdE8Protocol_p_AGtFTq",
+	"$s6MailUI29BucketsViewControllerProtocolMp",
+	"$s6MailUI35SectionTitleSupplementaryView_macOSC010updateWithD05titleySS_tF",
+	"$s6MailUI35SectionTitleSupplementaryView_macOSC15reuseIdentifierSo019NSUserInterfaceItemJ0avgZ",
+	"$s6MailUI35SectionTitleSupplementaryView_macOSC21reuseIdentifierStringSSvgZ",
+	"$s6MailUI35SectionTitleSupplementaryView_macOSCMa",
+	"$s6MailUI39SearchCollectionViewLayoutFactory_macOSO6layout10forSection0J11EnvironmentSo012NSCollectionfL0CSgAA07GroupedC5ItemsV0L0V4KindO_So0nfM0_ptFZ",
+	"$sSS6MailUIE19redactedQueryStringSSvg",
+	"$sSS6MailUIE23partiallyRedactedStringSSvg",
+	"$sSS6MailUIE24partiallyRedactedAddressSSSgvg",
+	"$sSS6MailUIE6height5width4font12CoreGraphics7CGFloatVAG_So6NSFontCtF",
+	"$sSa6MailUIAA0A22MessageQueryComparatorORszlE04mailcD0SSvg",
+	"$sSa6MailUISSRszlE13asIntentFilesSay10AppIntents0D4FileVGvg",
+	"$sSo16MUIOnboardingTipV6MailUIE10titleColorSo7NSColorCSgvg",
+	"$sSo16MUIOnboardingTipV6MailUIE13subtitleColorSo7NSColorCSgvg",
+	"$sSo16MUIOnboardingTipV6MailUIE15backgroundColorSo7NSColorCSgvg",
+	"$sSo16MUIOnboardingTipV6MailUIE17showActionButtonsSbvg",
+	"$sSo16MUIOnboardingTipV6MailUIE18primaryActionTitleSSSgvg",
+	"$sSo16MUIOnboardingTipV6MailUIE20secondaryActionTitleSSSgvg",
+	"$sSo16MUIOnboardingTipV6MailUIE23accessibilityIdentifierSSvg",
+	"$sSo16MUIOnboardingTipV6MailUIE26badgeCountInformationLabel017withPrimaryUnreadF005otherkF0SSSi_SitF",
+	"$sSo16MUIOnboardingTipV6MailUIE5titleSSSgvg",
+	"$sSo16MUIOnboardingTipV6MailUIE7messageSSSgvg",
+	"$sSo22MUICatchUpFeedbackTypeV6MailUIE5imageSo7NSImageCSgvg",
+	"$sSo22MUICatchUpFeedbackTypeV6MailUIE5titleSSvg",
+	"$sSo9MUIBucketV6MailUIE11unseenImageSo7NSImageCSgvg",
+	"$sSo9MUIBucketV6MailUIE13selectedImageSo7NSImageCSgvg",
+	"$sSo9MUIBucketV6MailUIE14localizedTitleSSvg",
+	"$sSo9MUIBucketV6MailUIE15backgroundColorSo7NSColorCSgvg",
+	"$sSo9MUIBucketV6MailUIE15foregroundColorSo7NSColorCSgvg",
+	"$sSq6MailUI10Foundation16AttributedStringVRszlE02toE0SSSgvg",
+	"$sSq6MailUI10Foundation16AttributedStringVRszlE04htmlE0SSSgvg",
+	"$sSq6MailUISSRszlE12isNilOrEmptySbvg",
+	"$sSq6MailUISSRszlE22capitalizedIfDesirable6localeSSSg10Foundation6LocaleV_tF",
+};
+enum { kSwiftCount = (int)(sizeof(kSwiftNames) / sizeof(kSwiftNames[0])) };
+static uint32_t swift_n; // Swift libraries that the framework links
+
+static int is_swift_dep(const char *nm)
+{
+	static const char *const tails[] = {"/AppIntents", "/CoreFoundation", "/CoreGraphics", "/CoreLocation", "/CoreSpotlight", "/EmailCore", "/EmailFoundation", "/SwiftUI"};
+	static const char *const overlays[] = {"Core", "_Concurrency", "Foundation", "ObjectiveC", "UniformTypeIdentifiers", "os", "CoreLocation", "AppKit"};
+	for (size_t i = 0; i < sizeof(overlays) / sizeof(overlays[0]); ++i) {
+		char path[64];
+		snprintf(path, sizeof(path), "/usr/lib/swift/libswift%s.dylib", overlays[i]);
+		if (strcmp(nm, path) == 0) { ++swift_n; return 1; }
+	}
+	for (size_t i = 0; i < sizeof(tails) / sizeof(tails[0]); ++i)
+		if (strstr(nm, ".framework/") && ends_with(nm, tails[i])) return 1;
+	return 0;
+}
+
+static int is_swift_name(const char *nm)
+{
+	return (strncmp(nm, "_$s", 3) == 0 && strstr(nm, "6MailUI")) || strncmp(nm, "_OBJC_CLASS_$__TtC6MailUI", 25) == 0 ||
+	       strncmp(nm, "_OBJC_METACLASS_$__TtC6MailUI", 29) == 0;
+}
+
 static int check_macho(const uint8_t *base, size_t sz)
 {
 	const struct mach_header_64 *mh = (const struct mach_header_64 *)base;
 	if (sz < sizeof(*mh) || mh->magic != MH_MAGIC_64 || mh->sizeofcmds > sz - sizeof(*mh)) { fprintf(stderr, "FAIL macho: header\n"); return 1; }
 	uint32_t off = 0, id_n = 0, load_n = 0, extra_n = 0, sym_n = 0, dysym_n = 0, csig_n = 0, csig_ok = 0;
-	uint32_t has_sys = 0, has_objc = 0, has_fnd = 0, has_ext = 0, nextdef = 0;
+	uint32_t has_sys = 0, has_objc = 0, has_fnd = 0, has_ext = 0, nextdef = 0, swift_dep = 0;
 	struct symtab_command st = {0};
 	const uint8_t *cmds = base + sizeof(*mh);
 	int f = 0;
@@ -322,6 +526,7 @@ static int check_macho(const uint8_t *base, size_t sz)
 			const char *nm = NULL;
 			if (dylib_name(lc, &nm) != 0) { fprintf(stderr, "FAIL macho: bad dylib name\n"); ++f; }
 			else if (lc->cmd != LC_LOAD_DYLIB) { fprintf(stderr, "FAIL macho: non-LOAD dep %s\n", nm); ++extra_n; }
+			else if (is_swift_dep(nm)) ++swift_dep;
 			else {
 				++load_n;
 				if (ends_with(nm, "/libSystem.B.dylib") || strcmp(nm, "libSystem.B.dylib") == 0) ++has_sys;
@@ -344,7 +549,7 @@ static int check_macho(const uint8_t *base, size_t sz)
 		off += lc->cmdsize;
 	}
 	if (off != mh->sizeofcmds || id_n != 1 || extra_n != 0 || load_n != 6 || has_sys != 1 || has_objc != 1 ||
-	    has_fnd != 1 || has_ext != 3 || sym_n != 1 || dysym_n != 1 || nextdef != kExpectedCount || csig_n != 1 || csig_ok != 1) {
+	    has_fnd != 1 || has_ext != 3 || sym_n != 1 || dysym_n != 1 || (swift_dep && !swift_n) || csig_n != 1 || csig_ok != 1) {
 		fprintf(stderr, "FAIL macho: id=%u load=%u(%u,%u,%u,%u) extra=%u nextdef=%u csig=%u/%u\n",
 		        id_n, load_n, has_sys, has_objc, has_fnd, has_ext, extra_n, nextdef, csig_ok, csig_n);
 		return f + 1;
@@ -353,17 +558,18 @@ static int check_macho(const uint8_t *base, size_t sz)
 	    st.stroff > sz || st.strsize > sz - st.stroff) { fprintf(stderr, "FAIL symtab bounds\n"); return f + 1; }
 	const struct nlist_64 *syms = (const struct nlist_64 *)(base + st.symoff);
 	const char *strtab = (const char *)(base + st.stroff);
-	const char *found[kExpectedCount + 1]; int count = 0;
+	const char *found[kExpectedCount + 1]; int count = 0; uint32_t swiftCount = 0;
 	for (uint32_t i = 0; i < st.nsyms; ++i) {
 		if ((syms[i].n_type & (N_STAB | N_PEXT | N_TYPE | N_EXT)) != (N_SECT | N_EXT)) continue;
 		uint32_t sx = syms[i].n_un.n_strx;
 		if (sx >= st.strsize || !memchr(strtab + sx, '\0', st.strsize - sx)) { fprintf(stderr, "FAIL strx\n"); return f + 1; }
 		const char *nm = strtab + sx;
 		if (strstr(nm, "_OBJC_IVAR_")) { fprintf(stderr, "FAIL ivar leak %s\n", nm); ++f; }
+		if (swift_n && is_swift_name(nm)) { ++swiftCount; continue; }
 		if (count < kExpectedCount + 1) found[count] = nm;
 		++count;
 	}
-	if (count != kExpectedCount) { fprintf(stderr, "FAIL export count=%d\n", count); return f + 1; }
+	if (count != kExpectedCount || nextdef != (uint32_t)count + swiftCount) { fprintf(stderr, "FAIL export count=%d+%u of %u\n", count, swiftCount, nextdef); return f + 1; }
 	qsort(found, (size_t)count, sizeof(found[0]), cmp_strp);
 	for (int i = 0; i < kExpectedCount; ++i)
 		if (strcmp(found[i], kExpectedSyms[i]) != 0) { fprintf(stderr, "FAIL exp[%d]=%s\n", i, found[i]); ++f; }
@@ -547,6 +753,10 @@ int main(void)
 		void *h = dlopen(path, RTLD_LAZY | RTLD_NOLOAD);
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
+		for (int i = 0; swift_n && i < kSwiftCount; ++i) { // without the name: empty property descriptors share an address
+			Dl_info di; const void *p = dlsym(h, kSwiftNames[i]);
+			if (!p || dladdr(p, &di) == 0 || di.dli_fbase != hdr) { fprintf(stderr, "FAIL owner %s\n", kSwiftNames[i]); ++f; }
+		}
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
 		for (int i = 0; i < kFunctionCount; ++i) {
 			void *(*fn)(void) = (void *(*)(void))dlsym(h, kFunctions[i]);
