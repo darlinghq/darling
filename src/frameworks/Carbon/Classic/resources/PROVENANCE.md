@@ -30,7 +30,7 @@ protected bits. The launcher must not rely on any of them.
 
 | Type, ID | File | Format from | Values from |
 |---|---|---|---|
-| `PAT#` 0 | Patterns.r | IM I, p. I-476 (list = 2-byte count + 8 bytes each); ID 0 = `sysPatListID`, p. I-473 | Own (PAT-1) |
+| `PAT#` 0 | Patterns.r | IM I, p. I-476 (list = 2-byte count + 8 bytes each); ID 0 = `sysPatListID`, p. I-473; roles by position: IM Imaging With QuickDraw, Figure 3-28 | Own (PAT-1) |
 | `CURS` 1 to 4 | Cursors.r | IM I, p. I-476 (32 + 32 + 4 bytes); data, mask and hot spot semantics pp. I-146 to I-147 | IDs: IM Toolbox Essentials, Event Manager, p. 2-63. Images and hot spots: own (CURS-1) |
 | `ICON` 0 to 2 | Icons.r | IM Toolbox Essentials, Finder Interface, Figure 7-23, p. 7-65 (128 bytes) | IDs: IM Toolbox Essentials, Dialog Manager, pp. 6-109, 6-111. Images: own (ICON-1) |
 | `KCHR` 0 | Keyboard.r | IM Text, App. C, pp. C-18 to C-21 (Figure C-6) | Key codes: IM Text Figures C-1 and C-2 (p. C-5). Characters: IM Text Tables A-1 to A-3 (pp. A-6 to A-16), TextEdit Listing 2-6 (p. 2-38). Rules: IM Text pp. A-19, C-24. The rest is own (KCHR-1 to KCHR-5) |
@@ -45,13 +45,12 @@ protected bits. The launcher must not rely on any of them.
 
 ## Own choices and GUESS rows
 
-- **PAT-1 (GUESS)**: IM prints the System file's pattern list only as a picture (IM I, Figure 3, p. I-473), and states
-  neither the count nor the bit patterns. The 38 patterns are generated from formulas (a 4 by 4 ordered dither at 17
-  levels, 4 horizontal and 4 vertical line sets, 8 diagonals, 2 grids, squares, dots, bricks); the count 38 and the
-  order are Darling's. An application that indexes the list (a paint program, `GetIndPattern(p, sysPatListID, n)`)
-  gets a plausible pattern for every n from 1 to 38 but not Apple's picture. The five QuickDraw globals (`white`,
-  `ltGray`, `gray`, `dkGray`, `black`, IM Imaging With QuickDraw, Basic QuickDraw, Table 2-1, p. 2-36) are not in this
-  list; they are the Carbon QuickDraw's business.
+- **PAT-1 (own, roles from IM)**: IM prints the System file's pattern list only as a picture (IM Imaging With
+  QuickDraw, Figure 3-28), which gives 38 positions and what each looks like. Programs index the list, so each position
+  has the same role here (black, grays, white, lines, grids, bricks, dots, ...) and a similar lightness, judged by eye;
+  the drawings are Darling's own and no bytes come from Apple's resource. Positions 1, 3, 4, 20 and 23 are the
+  QuickDraw globals `black`, `dkGray`, `gray`, `white` and `ltGray` (IM Imaging With QuickDraw, Basic QuickDraw,
+  Table 2-1, p. 2-36).
 - **CURS-1 (own)**: the four images are Darling's drawings (IM shows the standard cursors only as pictures): a 2-pixel
   I-beam with serifs, a 1-pixel crosshair, a thick plus, a wristwatch. IM p. I-147 gives hot spots only for the sample
   cursors in its Figure 9 (the centre (8,8) for a plus sign), so the hot spots are the centre of each drawing: (8,8)
