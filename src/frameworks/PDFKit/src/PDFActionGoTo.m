@@ -18,28 +18,45 @@
 */
 
 #import <PDFKit/PDFActionGoTo.h>
-#import <darling-stub-forwarding.h>
+#import <PDFKit/PDFDestination.h>
 
 @implementation PDFActionGoTo
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (instancetype)initWithDestination:(PDFDestination *)destination
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    if ((self = [super init]))
+        _destination = [destination retain];
+    return self;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
+- (void)dealloc
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    [_destination release];
+    [super dealloc];
 }
 
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (PDFDestination *)destination
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    return _destination;
 }
 
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
+- (void)setDestination:(PDFDestination *)destination
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    [destination retain];
+    [_destination release];
+    _destination = destination;
+}
+
+- (NSString *)type
+{
+    return @"GoTo";
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    PDFActionGoTo *copy = [super copyWithZone: zone];
+    [copy setDestination: _destination];
+    return copy;
 }
 
 @end
