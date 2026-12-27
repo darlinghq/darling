@@ -3604,3 +3604,11 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftCoreMedia AND TARGET swiftCoreText AND
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
 endif()
+
+# The names of FileProvider
+if (TARGET FileProvider AND DARLING_ARCHS_64BIT)
+	darling_guest_test(fileprovider ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(fileprovider_${arch} FileProvider)
+	endforeach()
+endif()
