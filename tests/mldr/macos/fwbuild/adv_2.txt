@@ -1,0 +1,268 @@
+### list_append_quoted_name
+@file CMakeLists.txt
+set(x_sources a.c)
+list(APPEND "x_sources" b.c)
+add_library(x SHARED ${x_sources})
+@expect a.c b.c
+### list_append_indirect
+@file CMakeLists.txt
+set(x_sources a.c)
+set(v x_sources)
+list(APPEND ${v} b.c)
+add_library(x SHARED ${x_sources})
+@expect a.c b.c
+### list_transform_filter
+@file CMakeLists.txt
+set(x_sources a.c b.c)
+list(TRANSFORM x_sources PREPEND sub/)
+list(FILTER x_sources EXCLUDE REGEX "b[.]c")
+add_library(x SHARED ${x_sources})
+@expect sub/a.c
+### reset_after_use
+@file CMakeLists.txt
+set(x_sources a.c)
+add_library(y SHARED ${x_sources})
+set(x_sources b.c)
+add_library(x SHARED ${x_sources})
+@expect b.c
+### unset_then_set
+@file CMakeLists.txt
+set(x_sources a.c)
+unset(x_sources)
+set(x_sources b.c)
+add_library(x SHARED ${x_sources})
+@expect b.c
+### parent_scope_at_top_level
+@file CMakeLists.txt
+set(x_sources a.c b.c PARENT_SCOPE)
+add_library(x SHARED ${x_sources})
+@fail has no sources
+### macro_parameter_concat
+@file CMakeLists.txt
+macro(addit v)
+ list(APPEND ${v}_sources b.c)
+endmacro()
+set(x_sources a.c)
+addit(x)
+add_library(x SHARED ${x_sources})
+@expect a.c b.c
+### macro_argv
+@file CMakeLists.txt
+macro(addit)
+ list(APPEND ${ARGV0} b.c)
+endmacro()
+set(x_sources a.c)
+ADDIT(x_sources)
+add_library(x SHARED ${x_sources})
+@expect a.c b.c
+### nested_macro
+@file CMakeLists.txt
+macro(outer)
+ macro(inner v)
+  list(APPEND ${v} b.c)
+ endmacro()
+endmacro()
+set(x_sources a.c)
+outer()
+inner(x_sources)
+add_library(x SHARED ${x_sources})
+@expect a.c b.c
+### while_loop
+@file CMakeLists.txt
+set(x_sources a.c)
+set(n 0)
+while(n LESS 2)
+ list(APPEND x_sources b${n}.c)
+ math(EXPR n "${n}+1")
+endwhile()
+add_library(x SHARED ${x_sources})
+@expect a.c b0.c b1.c
+### cmake_language_eval
+@file CMakeLists.txt
+set(x_sources a.c)
+cmake_language(EVAL CODE "list(APPEND x_sources b.c)")
+add_library(x SHARED ${x_sources})
+@fail cmake_language() runs code
+### cmake_language_call
+@file CMakeLists.txt
+macro(addit v)
+ list(APPEND ${v} b.c)
+endmacro()
+set(x_sources a.c)
+cmake_language(CALL addit x_sources)
+add_library(x SHARED ${x_sources})
+@fail cmake_language() runs code
+### aux_source_directory
+@file CMakeLists.txt
+aux_source_directory(. x_sources)
+add_library(x SHARED ${x_sources})
+@fail has no sources
+### execute_process_is_refused
+@file CMakeLists.txt
+execute_process(COMMAND echo b.c OUTPUT_VARIABLE out OUTPUT_STRIP_TRAILING_WHITESPACE)
+add_library(x SHARED a.c ${out})
+@fail execute_process() reads or runs something on this host
+### execute_process_allowed
+@file CMakeLists.txt
+execute_process(COMMAND echo b.c OUTPUT_VARIABLE out OUTPUT_STRIP_TRAILING_WHITESPACE)
+add_library(x SHARED a.c ${out})
+@cfg allow = execute_process : its output is a build tool path the real build also computes
+@nogt a plain configure has no allow list
+@expect a.c b.c
+### cmake_path_append
+@file CMakeLists.txt
+set(x_sources sub)
+cmake_path(APPEND x_sources b.c)
+add_library(x SHARED ${x_sources})
+@expect sub/b.c
+### file_strings
+@file CMakeLists.txt
+file(STRINGS list.txt x_sources)
+add_library(x SHARED ${x_sources})
+@file list.txt
+a.c
+b.c
+@expect a.c b.c
+### file_glob
+@file CMakeLists.txt
+file(GLOB x_sources RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/*.c)
+add_library(x SHARED ${x_sources})
+@file b.c
+int b;
+@file a.c
+int a;
+@expect a.c b.c
+### option_keeps_a_normal_variable
+@file CMakeLists.txt
+set(x_sources a.c)
+option(x_sources "" ON)
+add_library(x SHARED ${x_sources})
+@expect a.c
+### get_property_sets_an_empty_value
+@file CMakeLists.txt
+set(x_sources a.c)
+set_property(GLOBAL PROPERTY NOPE b.c)
+get_property(x_sources GLOBAL PROPERTY NOPE)
+add_library(x SHARED a.c ${x_sources})
+@expect a.c b.c
+### cmake_parse_arguments_output
+@file CMakeLists.txt
+cmake_parse_arguments(x "" "" "sources" a.c)
+add_library(x SHARED ${x_sources})
+@fail has no sources
+### generator_expression
+@file CMakeLists.txt
+add_library(y OBJECT b.c)
+add_library(x SHARED a.c $<TARGET_FILE:y>)
+@fail generator expression
+### undefined_condition
+@file CMakeLists.txt
+if(NOT_SET_ANYWHERE)
+ set(x_sources a.c)
+else()
+ set(x_sources b.c)
+endif()
+add_library(x SHARED ${x_sources})
+@fail a condition names a variable nothing sets
+### condition_set_in_cfg
+@file CMakeLists.txt
+if(FEATURE)
+ set(x_sources a.c)
+else()
+ set(x_sources b.c)
+endif()
+add_library(x SHARED ${x_sources})
+@cfg set = FEATURE=1 : set by the case
+@expect a.c
+### condition_off_in_cfg
+@file CMakeLists.txt
+if(FEATURE)
+ set(x_sources a.c)
+else()
+ set(x_sources b.c)
+endif()
+add_library(x SHARED ${x_sources})
+@cfg off = FEATURE : not part of this build
+@expect b.c
+### target_sources_adds_to_the_target
+@file CMakeLists.txt
+add_library(x SHARED a.c)
+target_sources(x PRIVATE b.c)
+@expect a.c b.c
+### call_without_sources
+@file CMakeLists.txt
+add_library(x SHARED)
+@fail has no sources
+### find_package_refused
+@file CMakeLists.txt
+find_package(Thing)
+add_library(x SHARED a.c)
+@fail find_package(Thing) runs code
+### find_package_allowed
+@file CMakeLists.txt
+find_package(Thing)
+add_library(x SHARED a.c)
+@cfg allow = find_package(Thing) : a link-only dependency
+@expect a.c
+### pkg_check_modules_refused
+@file CMakeLists.txt
+pkg_check_modules(PC_X x)
+add_library(x SHARED a.c)
+@fail pkg_check_modules(PC_X) runs code
+### unknown_command
+@file CMakeLists.txt
+mystery_command(1)
+add_library(x SHARED a.c)
+@fail Unknown CMake command
+### framework_command_keywords
+@file CMakeLists.txt
+set(x_sources a.c b.c)
+add_framework(x FAT CURRENT_VERSION PRIVATE SOURCES ${x_sources} VERSION A DEPENDENCIES objc system RESOURCES Info.plist Info.plist)
+@cfg target = x
+@expect a.c b.c
+### self_include_cycle
+@file CMakeLists.txt
+include(a.cmake)
+add_library(x SHARED a.c)
+@file a.cmake
+include(a.cmake)
+@fail recursion
+### minimum_policy_of_the_library
+@file CMakeLists.txt
+cmake_minimum_required(VERSION 3.13)
+add_library(x SHARED a.c)
+@expect a.c
+### macro_fixed_via_variable
+@file CMakeLists.txt
+set(n x_sources)
+macro(addit)
+ list(APPEND ${n} b.c)
+endmacro()
+set(x_sources a.c)
+addit()
+add_library(x SHARED ${x_sources})
+@expect a.c b.c
+### macro_global_reference
+@file CMakeLists.txt
+macro(addit)
+ list(APPEND ${tgt} b.c)
+endmacro()
+set(x_sources a.c)
+set(tgt x_sources)
+addit()
+add_library(x SHARED ${x_sources})
+@expect a.c b.c
+### parent_scope_after_use
+@file CMakeLists.txt
+set(x_sources a.c)
+add_library(y SHARED ${x_sources})
+set(x_sources b.c PARENT_SCOPE)
+add_library(x SHARED ${x_sources})
+@expect a.c
+### include_of_a_file_in_the_library
+@file CMakeLists.txt
+include(sub/more.cmake)
+add_library(x SHARED ${more})
+@file sub/more.cmake
+set(more a.c b.c)
+@expect a.c b.c
