@@ -19,7 +19,26 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 			src/EntityIdentifier.swift
 			src/AppEntity.swift
 			src/EntityQuery.swift
+			src/AppEnum.swift
+			src/StandardIntentValues.swift
+			src/FileEntity.swift
+			src/IntentFile.swift
+			src/IntentDialog.swift
+			src/ParameterOptions.swift
+			src/AppIntentError.swift
+			src/IntentParameter.swift
+			src/EntityProperty.swift
+			src/ParameterSummaries.swift
+			src/EntityQueryComparators.swift
+			src/EntityQueryProperties.swift
+			src/EntityPropertyQuery.swift
+			src/IntentResults.swift
+			src/SystemIntents.swift
+			src/AssistantProtocols.swift
+			src/AssistantPhrases.swift
+			src/AssistantBuilders.swift
 		MODULES
+			UniformTypeIdentifiers
 			Foundation
 			ObjectiveC
 			Darwin
@@ -27,6 +46,9 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 			-Xcc -fmodule-map-file=${DARLING_TOP_DIRECTORY}/src/external/swift/overlays/shims/overlay-shims.modulemap
 		LINK_FLAGS
 			"\"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\""
+		LIBRARIES
+			Foundation
+			UniformTypeIdentifiers
 	)
 
 	install(FILES Info.plist
