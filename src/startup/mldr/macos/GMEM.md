@@ -64,7 +64,8 @@ Wired in `src/startup/mldr/emu/fex/macos/fex_host.cpp` for Mach-O `x86_64` and `
 - JIT accesses that fault go to `on_signal()`, which decides by the fault status, not by whether the page is mixed now.
   An alignment fault (an atomic or ordered access across 16 bytes) runs FEX's unaligned handler under a pin, sharing its
   split-lock mutex. Any other fault on a permitted page is emulated while the page is mixed (`emu_mixed_access`,
-  `fex_mem_emu.h`, with the host's own atomic instructions). Denied accesses exit 70.
+  `fex_mem_emu.h`, with the host's own atomic instructions) and retried once it is not; the same fault again with no
+  change to its host page exits 70 (a truncated shared file). Denied accesses exit 70.
 
 - `NeedsCodeValidation`: false for guest X pages, which never share a host page with W. True for
   X pages mapped from a shared file (the file can change under us).

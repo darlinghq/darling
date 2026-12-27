@@ -601,7 +601,7 @@ sources at the pinned SHA only for the interface facts below. Nothing in `dyld-p
   x0, were established by black-box runs against the host (`tlv.sh`), not by reading Apple code. Our design rewrites each descriptor at
   image load (thunk to our `tlv_get_addr`, key to an image index) and allocates one block per image on first use with `malloc`. That dyld never unloads an image whose header has `MH_HAS_TLV_DESCRIPTORS` was read in darling-dyld `src/ImageLoaderMachO.cpp`, `doRebase` (`setNeverUnload`); known-issues.md relies on it, and `tlv_main` shows a closed TLV library stays usable on both. `_tlv_atexit` is our own list, run first by `exit`; its order against the atexit handlers (newest first, before them) was read off the host by a probe program.
 
-FEX harness, misaligned locked operations: `StrictInProcessSplitLocks` is not set, so a misaligned locked read-modify-write that splits a cache line is emulated with FEX's dual CAS, which is not atomic across threads. The harness runs one guest thread, so nothing observes it.
+FEX harness, misaligned locked operations: `StrictInProcessSplitLocks` is set, so those that cross 16 bytes share one mutex across threads; inside 16 bytes the host's LSE2 instruction is atomic. `fex_mt_test.cpp` and `fex_atomics_test.cpp` are our own, on the public FEXCore headers and the Arm instruction encodings.
 
 ### M0 deviations from the plan (2026-12-14)
 

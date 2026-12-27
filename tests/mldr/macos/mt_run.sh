@@ -15,7 +15,7 @@ EMU_DIR="${MT_EMU_DIR:-$FEX_DIR}"
 HOST_SRC="${MT_HOST_SRC:-$FEX_DIR/fex_host.cpp}"
 . "$REPO/src/startup/mldr/macos/host/host_arch.sh"
 require_host_arch arm64 "FEX is arm64-host only"
-mkdir -p "$OUT/fexmt" "$OUT/atomics" "$OUT/host" "$OUT/g/tbd"
+mkdir -p "$OUT/fexmt" "$OUT/atomics" "$OUT/host" "$OUT/unmix" "$OUT/unpinned" "$OUT/hooks" "$OUT/g/tbd"
 
 build() {
 # run.sh links any harness source against FEXCore with the flags FEXCore was built with
@@ -36,6 +36,30 @@ host_build() { # outdir source
 		{ tail -30 "$1/build.log"; exit 1; }
 }
 host_build "$OUT/host" "$HOST_SRC"
+hook='{ const uint64_t a = reinterpret_cast<uint64_t>(si->si_addr), h = a \& ~(uint64_t)(GMEM_HOST_PAGE - 1); unsigned u = 0, i = 0;'
+hook="$hook"' if (g_macho \&\& gmem_host_prot(a, \&u, \&i) == 0 \&\& u != i) for (uint64_t p = h; p < h + GMEM_HOST_PAGE; p += GMEM_PAGE)'
+hook="$hook"' if (gmem_query(p) >= 0) gmem_protect(p, GMEM_PAGE, 3); }'
+sed "s/^\(  auto\* ctx = static_cast<ucontext_t\*>(uc);\)\$/\1 $hook/" "$HOST_SRC" >"$OUT/unmix/hooked.cpp"
+! cmp -s "$OUT/unmix/hooked.cpp" "$HOST_SRC" || { echo "FAIL: the fault hook did not apply"; exit 1; }
+host_build "$OUT/unmix" "$OUT/unmix/hooked.cpp"
+
+# a copy whose write_guest_mem takes no pin, so that host code faults on a mixed page
+sed 's/^  GuestMemAccess ma(g, n, GMEM_PROT_WRITE);$/  GuestMemAccess ma(g, 0, GMEM_PROT_WRITE);/' "$HOST_SRC" >"$OUT/unpinned/hooked.cpp"
+! cmp -s "$OUT/unpinned/hooked.cpp" "$HOST_SRC" || { echo "FAIL: the unpinned write did not apply"; exit 1; }
+host_build "$OUT/unpinned" "$OUT/unpinned/hooked.cpp"
+
+# a copy with a host thread in the role of the other guest threads (mt_hooks.inc)
+cp "$HERE/mt_hooks.inc" "$OUT/hooks/"
+sed -e 's/^kern_return_t handle_mach_msg32(.*/#include "mt_hooks.inc"\
+&/' \
+	-e 's/^  auto\* ctx = static_cast<ucontext_t\*>(uc);$/& mt_note(reinterpret_cast<uint64_t>(si->si_addr));/' \
+	-e 's/^  if (gmem_set_strict(1) < 0) die(.*/&\
+  mt_start();/' \
+	-e 's/^  if ((option \& MACH_RCV_MSG) \&\& kr == KERN_SUCCESS) {$/  mt_after_rcv(option, msg_addr, kr);\
+&/' "$HOST_SRC" >"$OUT/hooks/hooked.cpp"
+[ "$(grep -cE 'mt_hooks\.inc|mt_note\(|^  mt_start\(\);$|mt_after_rcv\(' "$OUT/hooks/hooked.cpp")" = 4 ] || { echo "FAIL: the thread hooks did not apply"; exit 1; }
+host_build "$OUT/hooks" "$OUT/hooks/hooked.cpp"
+
 "$MLDR/libsystem/build.sh" "$MLDR/libsystem" "$OUT/g" x86_64 >"$OUT/g/build.log" 2>&1 || { cat "$OUT/g/build.log"; exit 1; }
 cp "$MLDR/libsystem/libSystem_x86_64.tbd" "$OUT/g/tbd/libSystem.tbd"
 clang -arch x86_64 -O2 -Wall -Wextra -fno-stack-protector -ffreestanding -fno-builtin -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -Wl,-bind_at_load \
@@ -58,8 +82,8 @@ for m in union strict; do
 	rc=0; perl -e 'alarm 150; exec @ARGV' "$OUT/atomics/fex_atomics_test" $m >"$OUT/atomics/case.log" 2>&1 || rc=$?
 	if [ "$rc" = 0 ]; then echo "  ok: atomics $m"; else echo "FAIL: atomics $m: rc=$rc $(tail -3 "$OUT/atomics/case.log")"; fail=1; fi
 done
-guest() { # host mode want-status want-stderr
-	local name="$2"
+guest() { # host mode want-status want-stderr [note]
+	local name="$2${5:+ under $5}"
 	want "guest $name" || return 0
 	rc=0; (cd "$OUT/g" && exec perl -e 'alarm 60; exec @ARGV' "$1/fex_host" --alarm 55 --mode x86_64 --libsystem "$OUT/g/libSystem.B.dylib" "$OUT/g/mt_fault" "$2") >/dev/null 2>"$OUT/g/err" || rc=$?
 	if [ "$rc" = "$3" ] && grep -q "$4" "$OUT/g/err"; then echo "  ok: guest $name"; else echo "FAIL: guest $name: rc=$rc (want $3, '$4') $(tail -3 "$OUT/g/err")"; fail=1; fi
@@ -67,5 +91,16 @@ guest() { # host mode want-status want-stderr
 guest "$OUT/host" split 0 "guest_syscalls="
 guest "$OUT/host" split_none 70 "guest memory fault:"
 guest "$OUT/host" split_ro 70 "guest memory fault:"
+guest "$OUT/unmix" unmix 0 "guest_syscalls="
+guest "$OUT/host" trunc_store 70 "guest memory fault:"
+guest "$OUT/host" trunc_load 70 "guest memory fault:"
+guest "$OUT/host" trunc_split 70 "guest memory fault:"
+guest "$OUT/unpinned" hostwrite 70 "guest memory fault:"
+for m in prot map; do
+	for c in churn_store churn_inc churn_vec; do
+		MT_CHURN=$m guest "$OUT/hooks" $c 0 "guest_syscalls=" "$m churn"
+	done
+done
+MT_CHURN=far guest "$OUT/hooks" trunc_store 70 "guest memory fault:" "far churn"
 [ "$fail" = 0 ] || exit 1
 echo "mt OK"
