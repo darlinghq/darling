@@ -1210,6 +1210,11 @@ if (TARGET ContactsUI_iOSSupport)
 	darling_guest_test(contactsui_catalyst_names ARCHS x86_64)
 endif()
 
+# The Mac Catalyst MediaPlayer and AVKit are 64-bit only
+if (TARGET MediaPlayer_iOSSupport AND TARGET AVKit_iOSSupport)
+	darling_guest_test(mediaplayer_podcasts_classes ARCHS x86_64)
+endif()
+
 # DocumentCamera: page orientations, and placeholder classes (64-bit only)
 if (TARGET DocumentCamera)
 	darling_guest_test(documentcamera ARCHS x86_64 arm64 LIBRARIES DocumentCamera)
