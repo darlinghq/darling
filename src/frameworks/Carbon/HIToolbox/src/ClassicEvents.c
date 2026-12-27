@@ -450,6 +450,33 @@ Boolean ConvertEventRefToEventRecord(EventRef inEvent, EventRecord* outEvent)
 	return converted;
 }
 
+static void postClassicMouse(EventKind kind, Point where, UInt16 modifiers)
+{
+	EventRef event;
+	UInt32 message = 0;
+
+	if (CreateEvent(NULL, kHIEventClassClassic, kind, 0, kEventAttributeNone, &event) != noErr)
+		return;
+	SetEventParameter(event, kHIParamClassicMessage, typeUInt32, sizeof(message), &message);
+	SetEventParameter(event, kHIParamClassicWhere, typeQDPoint, sizeof(where), &where);
+	SetEventParameter(event, kHIParamClassicModifiers, typeUInt16, sizeof(modifiers), &modifiers);
+	PostEventToQueue(GetMainEventQueue(), event, kEventPriorityStandard);
+	ReleaseEvent(event);
+}
+
+// A close request of the window system that no handler took, for a classic window (see _HIWindowClickGoAway)
+static void postGoAwayClick(EventRef close)
+{
+	WindowRef window = NULL;
+	Point where;
+
+	if (GetEventParameter(close, kEventParamDirectObject, typeWindowRef, NULL, sizeof(window), NULL, &window) != noErr ||
+		!_HIWindowClickGoAway(window, &where))
+		return;
+	postClassicMouse(mouseDown, where, 0);
+	postClassicMouse(mouseUp, where, btnState);
+}
+
 static int classify(EventRef event, EventMask mask)
 {
 	EventRecord record;
@@ -605,7 +632,9 @@ static Boolean waitNextEvent(EventMask eventMask, EventRecord* theEvent, UInt32 
 			ReleaseEvent(event);
 			return true;
 		}
-		SendEventToEventTarget(event, GetEventDispatcherTarget());
+		if (SendEventToEventTarget(event, GetEventDispatcherTarget()) == eventNotHandledErr &&
+			GetEventClass(event) == kEventClassWindow && GetEventKind(event) == kEventWindowClose)
+			postGoAwayClick(event);
 		ReleaseEvent(event);
 	}
 }
