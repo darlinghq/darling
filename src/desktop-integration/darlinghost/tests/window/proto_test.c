@@ -44,6 +44,7 @@ static void test_utf8(void) {
 		{ "surrogate ED A0 80", { 0xED, 0xA0, 0x80 }, 3, 0 }, { "above U+10FFFF", { 0xF4, 0x90, 0x80, 0x80 }, 4, 0 }, { "F5", { 0xF5, 0x80, 0x80, 0x80 }, 4, 0 },
 		{ "FF", { 0xFF }, 1, 0 }, { "cut after the lead byte", { 'a', 0xC3 }, 2, 0 }, { "cut inside a 4-byte form", { 0xF0, 0x9F, 0x98 }, 3, 0 },
 		{ "bad continuation", { 0xE2, 0x28, 0xA1 }, 3, 0 }, { "the byte after n is not read", { 'a', 0xC3, 0xA9 }, 1, 1 },
+		{ "a 2-byte form cut by one byte, its tail just beyond n", { 0xC3, 0xA9 }, 1, 0 }, { "a 3-byte form cut by one byte", { 0xE2, 0x82, 0xAC }, 2, 0 },
 	};
 	for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++) { char nm[80]; snprintf(nm, sizeof nm, "utf8: %s", t[i].name); CHECK(nm, dhw_utf8_ok(t[i].s, t[i].n) == t[i].ok); }
 }
@@ -100,6 +101,7 @@ static void test_set(void) {
 	CHECK("set: bad UTF-8 inside the title", dhw_check_set(&b, &c) == INV);
 	b.title_len = 2; CHECK("set: bad UTF-8 after title_len is not looked at", dhw_check_set(&b, &c) == OK);
 	b.title_len = 512; memset(b.title, 0xE2, sizeof b.title); CHECK("set: a 512-byte title of lead bytes", dhw_check_set(&b, &c) == INV);
+	for (uint32_t k = DH_WSET_TITLE; k <= DH_WSET_HIDE; k++) { b = S(k); b.w = 1; b.h = 1; b.scale_pct = 100; dhw_ctx qc = c; qc.is_queue = 1; char nm[64]; snprintf(nm, sizeof nm, "set: what %u on a queue handle", k); CHECK(nm, dhw_check_set(&b, &qc) == INV); }
 	b = S(DH_WSET_FRAME); b.w = 1; b.h = 1; b.scale_pct = 100; dhw_ctx z = { 0 };
 	CHECK("set: FRAME for a window whose maximum is unknown (0)", dhw_check_set(&b, &z) == INV);
 }

@@ -121,8 +121,9 @@ static inline int32_t dhw_check_create(const dhw_create_body *b, const dhw_ctx *
 	return DH_OK;
 }
 
-// SET on a window whose maximum is c->max_w x c->max_h. The title bytes are read only for DH_WSET_TITLE.
+// SET on a window (a queue handle has no window to set) whose maximum is c->max_w x c->max_h. The title bytes are read only for DH_WSET_TITLE.
 static inline int32_t dhw_check_set(const dhw_set_body *b, const dhw_ctx *c) {
+	if (c->is_queue) return DH_E_INVAL;
 	if (b->what < DH_WSET_TITLE || b->what > DH_WSET_HIDE) return DH_E_INVAL;
 	if (b->title_len > DHW_TITLE_MAX) return DH_E_INVAL;
 	if (b->what == DH_WSET_TITLE) return dhw_utf8_ok(b->title, b->title_len) ? DH_OK : DH_E_INVAL;
