@@ -1022,6 +1022,27 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftTelephonyUtilities AND "x86_64" IN_LIS
 	set_tests_properties(telephonyutilities_swift_x86_64 PROPERTIES TIMEOUT 120)
 endif()
 
+# Handles of LiveCommunicationKit
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftLiveCommunicationKit AND DARLING_ARCHS_64BIT)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(livecommunicationkit_handle_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/livecommunicationkit_handle.swift"
+		MODULES Foundation LiveCommunicationKit
+		FLAGS -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target livecommunicationkit_handle_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${livecommunicationkit_handle_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${target} swiftLiveCommunicationKit swiftFoundation)
+		target_link_libraries(${target} swiftLiveCommunicationKit Foundation objc "${swift_dir}/libswiftCore.dylib" swiftFoundation)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
 # The weakly imported Swift API of the system frameworks
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET Accessibility_x86_64)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
