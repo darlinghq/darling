@@ -27,6 +27,7 @@ set(mldr_sources
 	fat_slice.c
 	exec_target.c
 	emu/emu_external.c
+	emu/ppc/emu_ppc_model.c
 	exec_policy.c
 	commpage.c
 	tsd_rewrite.c
@@ -676,11 +677,15 @@ if (DARLING_EMU_PPC)
 	# in the DARLING_EMU_GUESTS block: ppc guests run on x86_64 hosts only, and tests/mldr/run-emu-unit-tests.sh (aarch64)
 	# runs every test of that block.
 	add_executable(mldr_ppc_commpage_test ${CMAKE_SOURCE_DIR}/tests/mldr/ppc_commpage.c
-		emu/ppc/emu_ppc_commpage.c emu/emu_guest_alloc32.c)
+		emu/ppc/emu_ppc_commpage.c emu/ppc/emu_ppc_model.c emu/emu_guest_alloc32.c)
 	target_include_directories(mldr_ppc_commpage_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 	target_compile_options(mldr_ppc_commpage_test PRIVATE -pthread)
 	target_link_options(mldr_ppc_commpage_test PRIVATE -pthread)
 	add_test(NAME mldr_ppc_commpage COMMAND mldr_ppc_commpage_test)
+	foreach (cpu G3 G4)
+		add_test(NAME mldr_ppc_commpage_${cpu} COMMAND mldr_ppc_commpage_test)
+		set_tests_properties(mldr_ppc_commpage_${cpu} PROPERTIES ENVIRONMENT "DARLING_PPC_CPU=${cpu}")
+	endforeach()
 
 	# the 68k engine of the classic Mac OS layer, which runs inside a PowerPC process
 	add_subdirectory(emu/m68k)
