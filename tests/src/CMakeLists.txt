@@ -1766,6 +1766,11 @@ darling_guest_test(cloudkit_record_kvc ARC LIBRARIES CloudKit)
 # CoreServices: FSEvents
 darling_guest_test(fsevents_exclusion_paths LIBRARIES CoreServices)
 darling_guest_test(mapkit_string_constants LIBRARIES MapKit)
+darling_guest_test(mapkit_maps_app_names ARCHS x86_64 LIBRARIES MapKit)
+# The Mac Catalyst MapKit is 64-bit only
+if (TARGET MapKit_iOSSupport)
+	darling_guest_test(mapkit_catalyst ARCHS x86_64 LIBRARIES CoreGraphics)
+endif()
 darling_guest_test(cloudkit_expression_value ARC LIBRARIES CloudKit)
 darling_guest_test(cloudkit_create_guid ARC LIBRARIES CloudKit)
 darling_guest_test(cloudkit_acceptable_values ARC LIBRARIES CloudKit CoreLocation)
