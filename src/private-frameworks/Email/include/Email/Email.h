@@ -665,4 +665,13 @@ EMAIL_EXPORT @interface EMThread : EMQueryingCollection @end
 + (NSUserDefaults *)em_userDefaults;
 @end
 
+// Where Mail keeps its messages. GUESS: the directory and the names of the versions; PROVENANCE.md says why.
+@interface EMPersistenceLayoutManager (Paths)
++ (NSString *)baseMailDirectoryPath;
++ (NSString *)unresolvedBaseMailDirectoryPath;
++ (NSString *)nonContainerizedBaseMailDirectoryPath;
++ (NSURL *)persistenceInfoFile;
++ (NSString *)topLevelDirectoryNameForPersistenceLayoutVersion:(NSInteger)version;
+@end
+
 #endif

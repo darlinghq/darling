@@ -683,6 +683,27 @@ EMAIL_FWD_CLASS(EMThread)
 
 #undef EMAIL_FWD_CLASS
 
+@implementation EMPersistenceLayoutManager (Paths)
++ (NSString *)baseMailDirectoryPath
+{
+	return [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Mail"];
+}
+
+// Darling runs Mail without a container, so all three are the same directory.
++ (NSString *)unresolvedBaseMailDirectoryPath { return [self baseMailDirectoryPath]; }
++ (NSString *)nonContainerizedBaseMailDirectoryPath { return [self baseMailDirectoryPath]; }
+
++ (NSURL *)persistenceInfoFile
+{
+	return [NSURL fileURLWithPath:[[self baseMailDirectoryPath] stringByAppendingPathComponent:EMFileNamePersistenceInfo] isDirectory:NO];
+}
+
++ (NSString *)topLevelDirectoryNameForPersistenceLayoutVersion:(NSInteger)version
+{
+	return [NSString stringWithFormat:@"V%ld", (long)version];
+}
+@end
+
 @implementation NSUserDefaults (EmailAdditions)
 // GUESS: the defaults of Mail's app group; PROVENANCE.md says why.
 + (NSUserDefaults *)em_userDefaults

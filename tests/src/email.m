@@ -883,6 +883,19 @@ static int check_user_defaults(void)
 	return f;
 }
 
+static int check_layout(void)
+{
+	NSString *base = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Mail"];
+	NSURL *info = [EMPersistenceLayoutManager persistenceInfoFile];
+	if ([[EMPersistenceLayoutManager baseMailDirectoryPath] isEqualToString:base]
+	    && [[EMPersistenceLayoutManager unresolvedBaseMailDirectoryPath] isEqualToString:base]
+	    && [[EMPersistenceLayoutManager nonContainerizedBaseMailDirectoryPath] isEqualToString:base]
+	    && [info isKindOfClass:[NSURL class]] && [info isFileURL] && [[info path] isEqualToString:[base stringByAppendingPathComponent:EMFileNamePersistenceInfo]]
+	    && [[EMPersistenceLayoutManager topLevelDirectoryNameForPersistenceLayoutVersion:10] isEqualToString:@"V10"]) return 0;
+	fprintf(stderr, "FAIL EMPersistenceLayoutManager: paths\n");
+	return 1;
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -918,6 +931,7 @@ int main(void)
 		}
 		if (classes != kClassCount) { fprintf(stderr, "FAIL class table\n"); ++f; }
 		f += check_user_defaults();
+		f += check_layout();
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL email_test: %d\n", f); return 1; }
 		printf("PASS: email_test\n");
