@@ -21,6 +21,7 @@ add_framework(AddressBook
         src/AddressBook.m
         src/ABConstants.m
         src/ABContactsAppClasses.m
+        src/ABContactsAppFunctions.m
         src/ABAppStringConstants.m
         src/ABAPIAdapter.m
         src/ABAbstractGroupEntriesFactory.m
