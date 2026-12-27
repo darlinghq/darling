@@ -552,7 +552,7 @@ if (DARLING_EMU_GUESTS)
 	set_tests_properties(mldr_i386_loader PROPERTIES SKIP_RETURN_CODE 77)
 	if (DARLING_EMU_PPC)
 		# the guest space of a PowerPC process has its own commpage
-		target_sources(mldr_i386_loader_test PRIVATE emu/ppc/emu_ppc_commpage.c)
+		target_sources(mldr_i386_loader_test PRIVATE emu/ppc/emu_ppc_commpage.c emu/ppc/emu_ppc_model.c)
 	endif()
 endif()
 
