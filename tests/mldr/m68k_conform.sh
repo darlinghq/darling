@@ -22,18 +22,24 @@ if [ "${1:-}" = --one ]; then
 	name="$2"
 	want="$(awk -v f="$name.json.bin" '$2 == f { print $1 }' "$SUMS")"
 	file="$FILES/$name.json.bin"
+	part="$file.$$.part"
 	{
 		if [ -z "$want" ]; then
 			echo "FAIL $name: not in m68k_conform.sha256"
-		elif [ ! -f "$file" ] && ! { curl -sSfL --retry 3 -o "$file.part" "$URL/$name.json.bin" && mv "$file.part" "$file"; }; then
+		elif [ ! -f "$file" ] && ! curl -sSfL --retry 3 -o "$part" "$URL/$name.json.bin"; then
 			echo "FAIL $name: not fetched"
+		elif [ ! -f "$file" ] && [ "$(sha256 "$part")" != "$want" ]; then
+			echo "FAIL $name: the checksum of the fetched file is another one"
+		elif [ ! -f "$file" ] && ! mv "$part" "$file"; then
+			echo "FAIL $name: not kept"
 		elif [ "$(sha256 "$file")" != "$want" ]; then
-			echo "FAIL $name: the checksum is another one"
+			echo "FAIL $name: the checksum of $file is another one"
 		else
 			"$RUNNER" "$file" && : >"$OUT/$name.ok"
 		fi
 	} >"$OUT/$name.txt" 2>&1
-	[ "$KEEP" = 1 ] || rm -f "$file" "$file.part"
+	rm -f "$part"
+	[ "$KEEP" = 1 ] || rm -f "$file"
 	exit 0
 fi
 
@@ -50,6 +56,10 @@ if [ -n "${M68K_CONFORM_DIR:-}" ]; then
 fi
 export RUNNER OUT KEEP FILES
 [ $# -gt 0 ] || set -- $(sed 's/^[0-9a-f]*  //; s/\.json\.bin$//' "$SUMS")
+[ $# -gt 0 ] || { echo "FAIL: no names in $SUMS" >&2; exit 2; }
+for name in "$@"; do
+	awk -v f="$name.json.bin" '$2 == f { found = 1 } END { exit !found }' "$SUMS" || { echo "FAIL $name: not in $SUMS" >&2; exit 2; }
+done
 printf '%s\n' "$@" | xargs -P "${M68K_CONFORM_JOBS:-4}" -n 1 bash "$HERE/m68k_conform.sh" --one
 passed=0
 for name in "$@"; do

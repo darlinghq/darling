@@ -5,12 +5,16 @@
 // the files, which are not part of this repository.
 //
 // Usage: m68k_conform FILE.json.bin...
+//        m68k_conform --self-check    what the runner expects of the PC, on instructions of its own (also done before any file)
 //
 // Prints one line per file and a total. Not compared are the prefetch queue, the bus cycles and the time, which the engine
 // does not have. Left out, and counted by reason:
 // - address errors: the engine runs without them, as the 68020 and later models allow the odd accesses;
-// - tests that touch the low-memory globals that the engine keeps itself (its clock and the private bytes).
-// Memory that the test does not list must stay zero, which is checked after each file.
+// - tests that touch the memory that the engine keeps itself (the clock and the private bytes in low memory, the stub word).
+// After each file, the rest of the 16 MiB must be zero. That finds a stray write unless a later test of the file lists the
+// same address; writes to the engine's own memory or above 16 MiB are not looked for.
+//
+// Env: M68K_CONFORM_SHOW  how many differing tests to print in full per file (default 3)
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
@@ -154,6 +158,21 @@ static int differs(const char* name, const char* what, uint32_t got, uint32_t wa
 	return 1;
 }
 
+// Whether the test's instruction stops the CPU: STOP in supervisor mode. In user mode it takes the privilege exception instead.
+// This is read from the test, not from the engine, whose result must not choose what is expected of it.
+static int stops(const struct test* t)
+{
+	return t->before.prefetch[0] == 0x4E72 && (t->before.r[SR] & 0x2000);
+}
+
+// The address of the next instruction after a test. The PC of the files is the address of the next prefetch, 4 further on.
+// Only a stopped CPU has not filled its prefetch queue again, and its PC is the next instruction already: so it is in each of
+// the 1230 tests that stop, which have no bus cycle and leave the queue as it was.
+static uint32_t next_instruction(const struct test* t)
+{
+	return stops(t) ? t->after.r[PC] : t->after.r[PC] - 4;
+}
+
 // Runs one test; returns whether anything came out different
 static int run_test(m68k_ctx* ctx, const struct test* t, int print)
 {
@@ -175,19 +194,21 @@ static int run_test(m68k_ctx* ctx, const struct test* t, int print)
 	wr32(REGS + 72, b->r[USP]);
 	wr32(REGS + 76, b->r[SSP]);
 
-	const uint32_t ev = m68k_run(ctx, REGS, 1);
-	const uint32_t kind = M68K_EVENT_KIND(ev);
-	if (kind != M68K_EVENT_POLL && kind != M68K_EVENT_HALT)
-		bad |= differs(t->name, "the event", ev, M68K_EVENT(M68K_EVENT_POLL, 0), print);
+	// The engine reports a stopped CPU when it is about to run the next instruction. If T was set before the STOP, a trace
+	// exception is due there, which the files do not show, so nothing is asked about that.
+	const int halts = stops(t) && !(b->r[SR] & 0x8000);
+	const uint32_t ev = m68k_run(ctx, REGS, halts ? 2 : 1);
+	bad |= differs(t->name, "the event", ev, halts ? M68K_EVENT(M68K_EVENT_HALT, 1) : M68K_EVENT(M68K_EVENT_POLL, 0), print);
 	for (int i = 0; i < 15; i++)
 	{
 		snprintf(what, sizeof(what), "%c%d", i < A0 ? 'D' : 'A', i & 7);
 		bad |= differs(t->name, what, rd32(REGS + 4 * i), e->r[i], print);
 	}
+	bad |= differs(t->name, "A7", rd32(REGS + 60), e->r[e->r[SR] & 0x2000 ? SSP : USP], print);
 	bad |= differs(t->name, "USP", rd32(REGS + 72), e->r[USP], print);
 	bad |= differs(t->name, "SSP", rd32(REGS + 76), e->r[SSP], print);
 	bad |= differs(t->name, "SR", rd16(REGS + 68), e->r[SR], print);
-	bad |= differs(t->name, "PC", rd32(REGS + 64), e->r[PC] - 4, print);
+	bad |= differs(t->name, "PC", rd32(REGS + 64), next_instruction(t), print);
 	for (uint32_t i = 0; i < e->nram; i++)
 	{
 		snprintf(what, sizeof(what), "(%06x)", e->ram[i].at);
@@ -218,6 +239,64 @@ static unsigned stray(void)
 	return n;
 }
 
+// The PC is taken as it is for a CPU that ends stopped and for nothing else: each instruction passes with the PC that the files
+// would have for it, and fails with the PC of the other rule, which is 4 off. Returns the number of failures.
+static int self_check(m68k_ctx* ctx)
+{
+	enum { AT = 0x20000, HANDLER = 0x24000, USER = 0x28000, SUPER = 0x30000 };
+	static const struct { const char* name; uint16_t op, operand, sr, sr_after; uint32_t pc; int other, traps; } cases[] = {
+		{ "STOP in supervisor mode", 0x4E72, 0x2700, 0x2000, 0x2700, AT + 4, 4, 0 },
+		{ "STOP that leaves supervisor mode", 0x4E72, 0x0000, 0x2000, 0x0000, AT + 4, 4, 0 },
+		{ "STOP with T set before", 0x4E72, 0x2700, 0xA000, 0x2700, AT + 4, 4, 0 },
+		{ "STOP that sets T", 0x4E72, 0xA700, 0x2000, 0xA700, AT + 4, 4, 0 },
+		{ "STOP in user mode", 0x4E72, 0x2700, 0x0000, 0x2000, HANDLER + 4, -4, 1 },
+		{ "NOP in supervisor mode", 0x4E71, 0x4E71, 0x2000, 0x2000, AT + 2 + 4, -4, 0 },
+		{ "NOP before a STOP", 0x4E71, 0x4E72, 0x2000, 0x2000, AT + 2 + 4, -4, 0 },
+		{ "MOVE to SR", 0x46FC, 0x2700, 0x2000, 0x2700, AT + 4 + 4, -4, 0 },
+	};
+	int bad = 0;
+
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+	{
+		struct test t = { .before = { .prefetch = { cases[i].op, cases[i].operand } } };
+		struct state *b = &t.before, *e = &t.after;
+		snprintf(t.name, sizeof(t.name), "%s", cases[i].name);
+		b->r[USP] = USER;
+		b->r[SSP] = SUPER;
+		b->r[SR] = cases[i].sr;
+		b->r[PC] = AT + 4;
+		if (cases[i].traps)   // the vector of the privilege exception, and its frame
+		{
+			b->nram = 2;
+			b->ram[0].at = 0x20; b->ram[0].v = HANDLER >> 16;
+			b->ram[1].at = 0x22; b->ram[1].v = HANDLER & 0xFFFF;
+		}
+		*e = *b;
+		e->r[SR] = cases[i].sr_after;
+		e->r[PC] = cases[i].pc;
+		if (cases[i].traps)
+		{
+			e->r[SSP] = SUPER - 6;
+			e->nram = 5;
+			e->ram[2].at = SUPER - 6; e->ram[2].v = cases[i].sr;
+			e->ram[3].at = SUPER - 4; e->ram[3].v = AT >> 16;
+			e->ram[4].at = SUPER - 2; e->ram[4].v = AT & 0xFFFF;
+		}
+		if (run_test(ctx, &t, 1))
+		{
+			printf("FAIL: self-check: %s\n", cases[i].name);
+			bad++;
+		}
+		e->r[PC] += (uint32_t) cases[i].other;
+		if (!run_test(ctx, &t, 0))
+		{
+			printf("FAIL: self-check: %s passes with a PC that is %d off\n", cases[i].name, cases[i].other);
+			bad++;
+		}
+	}
+	return bad;
+}
+
 static uint8_t* load(const char* path, size_t* size)
 {
 	FILE* f = fopen(path, "rb");
@@ -244,7 +323,7 @@ int main(int argc, char** argv)
 
 	if (argc < 2)
 	{
-		fprintf(stderr, "usage: m68k_conform FILE.json.bin...\n");
+		fprintf(stderr, "usage: m68k_conform FILE.json.bin... | --self-check\n");
 		return 2;
 	}
 	if (!map_guest(bases, 1, REGS + 0x10000u - M68K_LOWMEM_SIZE))
@@ -255,6 +334,14 @@ int main(int argc, char** argv)
 	{
 		printf("FAIL: m68k_create\n");
 		return 2;
+	}
+	if (self_check(ctx))
+		return 1;
+	if (strcmp(argv[1], "--self-check") == 0)
+	{
+		m68k_destroy(ctx);
+		printf("PASS: self-check\n");
+		return 0;
 	}
 	for (int i = 1; i < argc; i++)
 	{
@@ -283,6 +370,8 @@ int main(int argc, char** argv)
 		}
 		if (in != end)
 			malformed("bytes after the last test");
+		if (f_ran + f_odd + f_own == 0)
+			malformed("it has no tests");
 		const unsigned words = stray();
 		printf("%s %.*s: %lu ran, %lu differ, %lu address errors and %lu of the engine's own memory left out%s\n",
 			f_failed || words ? "FAIL" : "ok", (int) (strstr(file, ".json") ? strstr(file, ".json") - file : (long) strlen(file)),
