@@ -72,9 +72,12 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
 - (void)_darlingSyncAnnotationController;
 @end
 
-// Declared here for the conversions, which come before it.
+// Declared here for what comes before them.
 @interface PDFView (DarlingLayingOut)
 - (void)_layoutPageView;
+- (void)_postNotification:(NSNotificationName)name;
+- (PDFPage *)_darlingPageAtPoint:(NSPoint)point nearest:(BOOL)nearest;
+- (void)_darlingPlaceIfStale;
 @end
 
 @implementation PDFView
@@ -97,6 +100,143 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
 - (NSScrollView *)_darlingScrollView
 {
     return _darlingState != NULL ? _darlingState->scrollView : nil;
+}
+
+// What of the document view is in sight; empty while nothing is placed.
+- (NSRect)_darlingVisibleRect
+{
+    struct DarlingPDFViewState *state = _darlingState;
+    if (state == NULL || _document == nil || [state->scrollView superview] != self ||
+        state->currentIndex >= [_document pageCount])
+        return NSZeroRect;
+    return [[state->scrollView contentView] bounds];
+}
+
+// Places the views first where a page was turned without a redisplay, so that new places are not compared with the old
+// frame. Cheap while nothing changed.
+- (void)_darlingPlaceIfStale
+{
+    struct DarlingPDFViewState *state = _darlingState;
+    if (state == NULL || state->layingOut || _document == nil || _currentPage == nil ||
+        [state->scrollView superview] != self)
+        return;
+    const struct DarlingPDFViewState *layout = [self _darlingLayout];
+    NSUInteger index = state->shownPage == _currentPage && state->currentIndex < layout->count
+                           ? state->currentIndex
+                           : [_document indexForPage:_currentPage];
+    if (index >= layout->count)
+        return;
+    NSSize size = [self _darlingIsContinuous] ? layout->content : layout->places[index].size;
+    if (!NSEqualSizes([_documentView frame].size, size))
+        [self _layoutPageView];
+}
+
+// The visible pages; what an override of visiblePages answers is its own affair.
+- (NSArray<PDFPage *> *)_darlingVisiblePages
+{
+    [self _darlingPlaceIfStale];
+    NSRect visible = [self _darlingVisibleRect];
+    // GUESS: with nothing placed, or a view without a size, the current page
+    if (NSIsEmptyRect(visible))
+        return (_currentPage != nil) ? [NSArray arrayWithObject:_currentPage] : [NSArray array];
+    NSIndexSet *indexes = [self _darlingPageIndexesInRect:visible];
+    NSMutableArray *pages = [NSMutableArray arrayWithCapacity:[indexes count]];
+    for (NSUInteger i = [indexes firstIndex]; i != NSNotFound; i = [indexes indexGreaterThanIndex:i])
+        [pages addObject:[_document pageAtIndex:i]];
+    return pages;
+}
+
+// Runs work that changes several things, so that the visible pages are told of once, after it.
+- (void)_darlingHoldingNotes:(void (^)(void))work
+{
+    struct DarlingPDFViewState *state = _darlingState;
+    if (state != NULL)
+        state->holdingNotes++;
+    @try {
+        work();
+    } @finally {
+        if (state != NULL)
+            state->holdingNotes--;
+    }
+}
+
+// The page at a point of the view: with nearest, else only one the point is on.
+- (PDFPage *)_darlingPageAtPoint:(NSPoint)point nearest:(BOOL)nearest
+{
+    if (_currentPage == nil)
+        return nil;
+    [self _darlingPlaceIfStale];
+    if (NSIsEmptyRect([self _darlingVisibleRect]))
+        return (nearest || NSPointInRect(point, [self _pageRectInView:_currentPage])) ? _currentPage : nil;
+    // the pages laid out: all of them in the continuous modes, else those of the current page's row
+    const struct DarlingPDFViewState *state = [self _darlingLayout];
+    NSRange pages = [self _darlingIsContinuous] ? NSMakeRange(0, state->count)
+                                                : [self _darlingRowOfPageAtIndex:state->currentIndex];
+    NSPoint inDocument = [_documentView convertPoint:point fromView:self];
+    NSUInteger index = NSNotFound;
+    if (nearest) {
+        index = [self _darlingPageIndexNearest:inDocument among:[NSIndexSet indexSetWithIndexesInRange:pages]];
+    } else {
+        for (NSUInteger i = pages.location; i < NSMaxRange(pages) && index == NSNotFound; i++) {
+            if (NSPointInRect(inDocument, [self _darlingPageRectInDocument:i]))
+                index = i;
+        }
+    }
+    return index != NSNotFound ? [_document pageAtIndex:index] : nil;
+}
+
+// Posts when the visible pages are others than last told of. Observed on macOS (run 52037926606): its notification came
+// late and merged while scrolling, sometimes without a change. Here it stays immediate.
+- (void)_darlingNoteVisiblePages
+{
+    struct DarlingPDFViewState *state = _darlingState;
+    if (state == NULL || state->layingOut || state->holdingNotes > 0)
+        return;
+    // held while finding them: placing the views on the way must not come back here
+    __block NSArray *pages = nil;
+    [self _darlingHoldingNotes:^{ pages = [self _darlingVisiblePages]; }];
+    if ([pages count] == [state->notedPages count] && (state->notedPages == nil || [pages isEqualToArray:state->notedPages]))
+        return;
+    [state->notedPages release];
+    state->notedPages = [pages retain];
+    [self _postNotification:PDFViewVisiblePagesChangedNotification];
+}
+
+// The clip view moved, by the user or by code: what is in sight may be other pages.
+- (void)_darlingClipBoundsChanged:(NSNotification *)notification
+{
+    (void)notification;
+    struct DarlingPDFViewState *state = _darlingState;
+    if (state == NULL || state->layingOut || _document == nil)
+        return;
+    [self _darlingPlaceIfStale];
+    [self _darlingNoteVisiblePages];
+}
+
+// Observed on macOS (run 52038278335): in the continuous modes the current page changes at once on a mouse wheel step,
+// with one notification per change, and never on a scroll by code, not even 1.5 s later. Only a scroll that moved
+// something comes here.
+- (void)_darlingUserScrolled
+{
+    struct DarlingPDFViewState *state = _darlingState;
+    // placing the views calls the scroll view's own scrolling, which is no user's
+    if (state == NULL || state->layingOut || _document == nil || ![self _darlingIsContinuous])
+        return;
+    [self _darlingPlaceIfStale];
+    NSRect visible = [self _darlingVisibleRect];
+    if (NSIsEmptyRect(visible))
+        return;
+    NSUInteger index = [self _darlingCurrentPageIndexForVisibleRect:visible];
+    PDFPage *page = index != NSNotFound ? [_document pageAtIndex:index] : _currentPage;
+    if (page == _currentPage)
+        return;
+    [_currentPage release];
+    _currentPage = [page retain];
+    // the view is where the user put it: no layout is to bring this page to the top
+    state->shownPage = _currentPage;
+    state->currentIndex = index;
+    [self _postNotification:PDFViewPageChangedNotification];
+    [self _darlingNoteVisiblePages];
 }
 
 - (instancetype)initWithFrame:(NSRect)frameRect
@@ -189,6 +329,7 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
     _darlingState = NULL;
     if (state != NULL) {
         [state->scrollView release];
+        [state->notedPages release];
         free(state->places);
         free(state);
     }
@@ -205,6 +346,8 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
 
 - (void)_postNotification:(NSNotificationName)name
 {
+    // an observer may drop the last reference; the caller goes on using the view
+    [[self retain] autorelease];
     // before the observers, which may ask the controller for the page
     if ([name isEqualToString:PDFViewPageChangedNotification])
         [self _darlingSyncAnnotationController];
@@ -247,16 +390,15 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
 {
     if (page == nil)
         return NSZeroRect;
+    // placing the views runs code of others, which may let go of the page
+    [[page retain] autorelease];
+    [self _darlingPlaceIfStale];
     CGRect boxRect = [page boundsForBox:_displayBox];
     NSSize size = rotatedBoxSize(boxRect, pageRotation90(page));
     // A page that the document view holds is where the scroll view has it.
     NSUInteger index = _document != nil ? [_document indexForPage:page] : NSNotFound;
     NSUInteger current = _currentPage != nil ? [_document indexForPage:_currentPage] : NSNotFound;
     NSScrollView *scroll = [self _darlingScrollView];
-    // A page turned without a redisplay: the views are placed first, so that the conversion does not mix the new places
-    // with the old frame. Once per call, and not from within the placing, which guards itself.
-    if ([scroll superview] == self && !NSEqualSizes([_documentView frame].size, [self _darlingDocumentSize]))
-        [self _layoutPageView];
     // Observed on macOS 26.7.3: without a document a page stands at the view's origin.
     if (_document == nil)
         return NSMakeRect(0, 0, size.width * _scaleFactor, size.height * _scaleFactor);
@@ -297,6 +439,7 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
     if (_document == nil) {
         if ([state->scrollView superview] == self)
             [state->scrollView removeFromSuperview];
+        [self _darlingNoteVisiblePages];
         return;
     }
     state->layingOut = YES;
@@ -305,6 +448,10 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
         [_documentView _darlingSetPDFView:self];
         state->scrollView = [[DarlingPDFScrollView alloc] initWithFrame:[self bounds]];
         [state->scrollView setDocumentView:_documentView];
+        NSClipView *clip = [state->scrollView contentView];
+        [clip setPostsBoundsChangedNotifications:YES];
+        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(_darlingClipBoundsChanged:)
+                                                     name:NSViewBoundsDidChangeNotification object:clip];
     }
     NSScrollView *scroll = state->scrollView;
     // What stays: the top left of what is visible; its centre when the scale changes; its origin when the view's size
@@ -354,8 +501,10 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
         state->shownScale = _scaleFactor;
     }
     state->shownSize = [self bounds].size;
+    state->currentIndex = index;
     [_documentView setNeedsDisplay:YES];
     state->layingOut = NO;
+    [self _darlingNoteVisiblePages];
 }
 
 // A click on the page or beside it is the PDFView's, so that a subclass of it still decides about first mouse, panels,
@@ -437,28 +586,29 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
         [center addObserver:self selector:@selector(_documentDidUnlock:)
                        name:PDFDocumentDidUnlockNotification object:_document];
     _currentPage = newPage;
-    [self _darlingForgetShownPage];
-    if (_darlingState != NULL)
-        _darlingState->shownScale = 0;
-    _currentSelection = nil;
     BOOL pageChanged = (oldPage != newPage);
     BOOL selChanged = (oldSel != nil);
-    [oldDoc release];
-    [oldPage release];
-    [oldSel release];
-    [self _updateAutoScale];
-    // Observed on macOS 26.7.3: an auto scaling view whose document is taken away goes back to 1.
-    if (_document == nil && _autoScales)
-        [self _applyScale:1.0];
-    [self setNeedsDisplay:YES];
+    [self _darlingHoldingNotes:^{
+        [self _darlingForgetShownPage];
+        if (_darlingState != NULL)
+            _darlingState->shownScale = 0;
+        _currentSelection = nil;
+        [oldDoc release];
+        [oldPage release];
+        [oldSel release];
+        [self _updateAutoScale];
+        // Observed on macOS 26.7.3: an auto scaling view whose document is taken away goes back to 1.
+        if (_document == nil && _autoScales)
+            [self _applyScale:1.0];
+        [self setNeedsDisplay:YES];
+    }];
     [self _darlingSyncAnnotationController];
     [self _postNotification:PDFViewDocumentChangedNotification];
     if (selChanged && _currentSelection == nil)
         [self _postNotification:PDFViewSelectionChangedNotification];
-    if (pageChanged && _currentPage == newPage) {
+    if (pageChanged && _currentPage == newPage)
         [self _postNotification:PDFViewPageChangedNotification];
-        [self _postNotification:PDFViewVisiblePagesChangedNotification];
-    }
+    [self _darlingNoteVisiblePages];
 }
 
 // Observed on macOS 26.7.3 with 0, 0.5 and 2 seconds and a small document: it does not wait. Whether observers of the
@@ -510,25 +660,39 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
     _currentPage = ([_document pageCount] > 0) ? [[_document pageAtIndex:0] retain] : nil;
     [_currentSelection release];
     _currentSelection = nil;
-    [self _darlingShowAgain];
+    [self _darlingHoldingNotes:^{
+        [self _darlingShowAgain];
+    }];
     [self _postNotification:PDFViewPageChangedNotification];
-    [self _postNotification:PDFViewVisiblePagesChangedNotification];
+    [self _darlingNoteVisiblePages];
 }
 
 - (PDFPage *)currentPage { return _currentPage; }
 
 - (PDFDestination *)currentDestination
 {
+    // first: observers of what placing the views tells of may turn the page or take it away
+    [self _darlingPlaceIfStale];
     if (_currentPage == nil)
         return nil;
     CGRect boxRect = [_currentPage boundsForBox:_displayBox];
-    return [[[PDFDestination alloc] initWithPage:_currentPage
-                                         atPoint:CGPointMake(boxRect.origin.x, CGRectGetMaxY(boxRect))] autorelease];
+    PDFPage *page = _currentPage;
+    NSPoint point = NSMakePoint(boxRect.origin.x, CGRectGetMaxY(boxRect));
+    // Observed on macOS (run 52037926606): the top left of what is visible, on the page nearest to that corner, which
+    // need not be the current one. With nothing placed, the top left of the current page.
+    if (!NSIsEmptyRect([self _darlingVisibleRect])) {
+        NSPoint corner = NSMakePoint(NSMinX([self bounds]), NSMaxY([self bounds]));
+        page = [self _darlingPageAtPoint:corner nearest:YES] ?: page;
+        point = [self convertPoint:corner toPage:page];
+    }
+    return [[[PDFDestination alloc] initWithPage:page atPoint:point] autorelease];
 }
 
+// The documented meaning: the pages in sight. macOS (run 52038278335) also lists pages up to about half the view's height
+// below it, which may be reading ahead in the direction of the scroll (all scrolls measured went down); not copied.
 - (NSArray<PDFPage *> *)visiblePages
 {
-    return (_currentPage != nil) ? [NSArray arrayWithObject:_currentPage] : [NSArray array];
+    return [self _darlingVisiblePages];
 }
 
 - (id<PDFViewDelegate>)delegate { return objc_loadWeak(&_delegate); }
@@ -695,11 +859,12 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
     PDFPage *next = [page retain];
     [_currentPage release];
     _currentPage = next;
-    [self _updateAutoScale];
-    [self setNeedsDisplay:YES];
+    [self _darlingHoldingNotes:^{
+        [self _updateAutoScale];
+        [self setNeedsDisplay:YES];
+    }];
     [self _postNotification:PDFViewPageChangedNotification];
-    if (_currentPage == next)
-        [self _postNotification:PDFViewVisiblePagesChangedNotification];
+    [self _darlingNoteVisiblePages];
 }
 
 - (void)goToDestination:(PDFDestination *)destination
@@ -878,9 +1043,7 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
 
 - (PDFPage *)pageForPoint:(NSPoint)point nearest:(BOOL)nearest
 {
-    if (_currentPage == nil)
-        return nil;
-    return (nearest || NSPointInRect(point, [self _pageRectInView:_currentPage])) ? _currentPage : nil;
+    return [self _darlingPageAtPoint:point nearest:nearest];
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector

@@ -189,4 +189,81 @@ unsigned DarlingPDFGeometryGeneration;
     return NSMakeRect(x, y, page.width, page.height);
 }
 
+// One row search, then the rows in sight: the continuous layouts stand in the order of their pages.
+- (NSIndexSet *)_darlingPageIndexesInRect:(NSRect)rect
+{
+    const struct DarlingPDFViewState *state = [self _darlingLayout];
+    NSMutableIndexSet *indexes = [NSMutableIndexSet indexSet];
+    if (state == NULL || state->currentIndex >= state->count)
+        return indexes;
+    BOOL continuous = [self _darlingIsContinuous], horizontal = [self _darlingIsHorizontal];
+    NSRange shown = continuous ? NSMakeRange(0, state->count) : [self _darlingRowOfPageAtIndex:state->currentIndex];
+    NSUInteger first = shown.location, end = NSMaxRange(shown);
+    while (continuous && first < end) {
+        NSUInteger middle = first + (end - first) / 2;
+        NSRect row = state->places[middle].row;
+        if (horizontal ? NSMaxX(row) > NSMinX(rect) : NSMinY(row) < NSMaxY(rect))
+            end = middle;
+        else
+            first = middle + 1;
+    }
+    for (NSUInteger i = first; i < NSMaxRange(shown) && i < state->count; i++) {
+        NSRect row = state->places[i].row;
+        if (continuous && (horizontal ? NSMinX(row) >= NSMaxX(rect) : NSMaxY(row) <= NSMinY(rect)))
+            break;
+        if (NSIntersectsRect([self _darlingPageRectInDocument:i], rect))
+            [indexes addIndex:i];
+    }
+    return indexes;
+}
+
+// Observed on macOS (run 52037926606): the row comes first, by the distance along the scrolling direction alone; in it
+// the page nearest across that direction (7 below page 1 two up, page 3, although page 2 is closer in a straight line).
+// Rows touch here; macOS changed row between 1 and 7 points below a page. GUESS: at the boundary itself the later row
+// wins, the one in sight below a corner that stands there; and pages as near across are told apart by straight
+// distance. A page without a size never wins. One measured case differs: two up continuous after goToPage: to page 2,
+// the corner is on this boundary here, giving page 2, while macOS, whose clip origin is in whole points, answers page 0
+// at y -4.5.
+- (NSUInteger)_darlingPageIndexNearest:(NSPoint)point among:(NSIndexSet *)indexes
+{
+    const struct DarlingPDFViewState *state = [self _darlingLayout];
+    NSUInteger found = NSNotFound;
+    NSRect foundRow = NSZeroRect;
+    CGFloat closestRow = INFINITY, closestAcross = INFINITY, closest = INFINITY;
+    BOOL horizontal = [self _darlingIsHorizontal];
+    for (NSUInteger i = [indexes firstIndex]; i != NSNotFound && i < state->count; i = [indexes indexGreaterThanIndex:i]) {
+        NSRect row = state->places[i].row;
+        CGFloat rowAway = horizontal ? fmax(0, fmax(NSMinX(row) - point.x, point.x - NSMaxX(row)))
+                                     : fmax(0, fmax(NSMinY(row) - point.y, point.y - NSMaxY(row)));
+        // a conversion may leave a point beside the boundary it stands on
+        if (rowAway < 0.001)
+            rowAway = 0;
+        NSRect page = [self _darlingPageRectInDocument:i];
+        if (NSIsEmptyRect(page))
+            continue;
+        CGFloat dx = fmax(0, fmax(NSMinX(page) - point.x, point.x - NSMaxX(page)));
+        CGFloat dy = fmax(0, fmax(NSMinY(page) - point.y, point.y - NSMaxY(page)));
+        CGFloat across = horizontal ? dy : dx, away = dx * dx + dy * dy;
+        if (rowAway < closestRow ||
+            (rowAway == closestRow && (!NSEqualRects(row, foundRow) || across < closestAcross ||
+                                       (across == closestAcross && away < closest)))) {
+            foundRow = row;
+            closestRow = rowAway;
+            closestAcross = across;
+            closest = away;
+            found = i;
+        }
+    }
+    return found;
+}
+
+// The page under the centre of what is visible, else the nearest one. The documentation does not say which of two
+// visible pages is current: this is consistent with every wheel step of macOS run 52038278335, not proven to be the only
+// such rule (the page with the most height in sight fits the single continuous steps too).
+- (NSUInteger)_darlingCurrentPageIndexForVisibleRect:(NSRect)visible
+{
+    return [self _darlingPageIndexNearest:NSMakePoint(NSMidX(visible), NSMidY(visible))
+                                    among:[self _darlingPageIndexesInRect:visible]];
+}
+
 @end
