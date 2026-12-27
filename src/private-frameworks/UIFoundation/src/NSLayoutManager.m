@@ -965,6 +965,46 @@ static CGFloat glyphAdvance(NSFont *font, _UIFKerning kerning, NSDictionary *att
 static CGFloat _glyphRunWidth(NSFont *font, _UIFKerning kerning, NSDictionary *attachmentSizes, NSUInteger firstGlyph,
                               const NSUInteger *order, const NSGlyph *glyphs, NSInteger length);
 
+// A tab ends its fragment and takes the rest of it.
+- (BOOL) _fragment: (NSGlyphFragment *) fragment range: (NSRange) range endsWithTabAt: (CGFloat *) end {
+    NSUInteger lastCharacter = [self characterIndexForGlyphAtIndex: NSMaxRange(range) - 1];
+    if (!fragment->leftToRight || lastCharacter >= [_textStorage length] ||
+        [[_textStorage string] characterAtIndex: lastCharacter] != '\t')
+        return NO;
+    *end = NSMaxX(fragment->usedRect);
+    // The used rect of the last fragment of a line also covers the line fragment padding.
+    NSRange nextRange;
+    NSGlyphFragment *next = fragmentAtGlyphIndex(self, NSMaxRange(range), &nextRange);
+    if (next == NULL || next->container != fragment->container || NSMinY(next->usedRect) != NSMinY(fragment->usedRect))
+        *end -= [fragment->container lineFragmentPadding];
+    return YES;
+}
+
+// The glyphs of the line that has the fragment, and where the leftmost and the rightmost of its fragments start. A range that
+// starts in the fragment and ends inside the line needs none of that, so the search stops there: a line can have many runs.
+- (NSRange) _lineOfFragment: (NSGlyphFragment *) fragment range: (NSRange) range forRange: (NSRange) wanted
+                   leftmost: (CGFloat *) left rightmost: (CGFloat *) right {
+    NSUInteger start = range.location, end = NSMaxRange(range), count = [self numberOfGlyphs];
+    BOOL startsHere = wanted.location >= start;
+    NSGlyphFragment *other;
+    *left = *right = fragment->location.x;
+    while (end < count && (other = fragmentAtGlyphIndex(self, end, &range)) != NULL && other->container == fragment->container &&
+           NSEqualRects(other->rect, fragment->rect)) {
+        if (startsHere && end >= NSMaxRange(wanted))
+            return NSMakeRange(start, NSMaxRange(range) - start);
+        end = NSMaxRange(range);
+        *left = MIN(*left, other->location.x);
+        *right = MAX(*right, other->location.x);
+    }
+    while (start > 0 && (other = fragmentAtGlyphIndex(self, start - 1, &range)) != NULL && other->container == fragment->container &&
+           NSEqualRects(other->rect, fragment->rect)) {
+        start = range.location;
+        *left = MIN(*left, other->location.x);
+        *right = MAX(*right, other->location.x);
+    }
+    return NSMakeRange(start, end - start);
+}
+
 // Where the fragment that has the glyph starts: its leftmost glyph, whatever its direction.
 - (NSPoint) _fragmentLocationForGlyphAtIndex: (NSUInteger) glyphIndex {
     [self validateGlyphsAndLayoutForGlyphRange: NSMakeRange(glyphIndex, 1)];
@@ -1910,18 +1950,8 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
                 glyphRect.size.width = 0;
                 NSGlyph previousGlyph = NSNullGlyph;
                 NSDictionary *sizes = attachmentSizes(self, NO);
-                // A tab ends its fragment and takes the rest of it.
-                NSUInteger lastCharacter = [self characterIndexForGlyphAtIndex: NSMaxRange(range) - 1];
-                BOOL endsWithTab = ltor && lastCharacter < [_textStorage length] &&
-                        [[_textStorage string] characterAtIndex: lastCharacter] == '\t';
-                CGFloat tabEnd = NSMaxX(fragment->usedRect);
-                if (endsWithTab) {
-                    // The used rect of the last fragment of a line also covers the line fragment padding.
-                    NSRange nextRange;
-                    NSGlyphFragment *next = fragmentAtGlyphIndex(self, NSMaxRange(range), &nextRange);
-                    if (next == NULL || next->container != fragment->container || NSMinY(next->usedRect) != NSMinY(fragment->usedRect))
-                        tabEnd -= [container lineFragmentPadding];
-                }
+                CGFloat tabEnd = 0;
+                BOOL endsWithTab = [self _fragment: fragment range: range endsWithTabAt: &tabEnd];
 
                 for (i = 0; i < length; i++) {
                     NSGlyph glyph = glyphs[i];
@@ -2253,6 +2283,13 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
     if (selGlyphRange.location != NSNotFound)
         [self _layoutThroughGlyphIndex: MAX(NSMaxRange(selGlyphRange), selGlyphRange.location + 1) belowY: -CGFLOAT_MAX];
 
+    // As observed on macOS 26 (black-box), for a selection and for any other range: what goes on to the next line, or has the
+    // end of its paragraph, fills the line to its end, and what comes from the line before fills it from its start. The
+    // spacing between lines is filled only within the range. Test: tests/src/uifoundation_range_rects.m
+    NSUInteger start = remainder.location, end = NSMaxRange(remainder);
+    NSRange line = NSMakeRange(0, 0);
+    CGFloat leftmost = 0, rightmost = 0;
+
     _rectCacheCount = 0;
     do {
         NSRange range;
@@ -2296,7 +2333,15 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
                 // Start from the glyphs themselves - we're not interested in
                 // any potential white space lead (the used rect also covers
                 // the line fragment padding)
-                fill = fragment->usedRect;
+                if (!NSLocationInRange(range.location, line))
+                    line = [self _lineOfFragment: fragment range: range forRange: NSMakeRange(start, end - start)
+                                      leftmost: &leftmost rightmost: &rightmost];
+                BOOL goesOn = end > NSMaxRange(line);
+                BOOL comesFrom = start < line.location && range.location == line.location;
+                CGFloat top = NSMinY(start < line.location ? fragment->rect : fragment->usedRect);
+                CGFloat bottom = NSMaxY(goesOn ? fragment->rect : fragment->usedRect);
+                fill.origin.y = top;
+                fill.size.height = bottom - top;
                 fill.origin.x = fragment->location.x;
 
                 NSGlyph glyphs[range.length], previousGlyph = NSNullGlyph;
@@ -2319,12 +2364,13 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
                 CGFloat glyphsRight =
                         fragment->location.x +
                         _glyphRunWidth(font, kerning, sizes, range.location, order, glyphs, length);
-                // The last line of the text has nothing after its glyphs to
-                // select, other lines are selected up to the end of the
-                // fragment
-                CGFloat fragmentRight = NSMaxRange(range) >= [self numberOfGlyphs]
-                                                ? glyphsRight
-                                                : NSMaxX(fragment->rect);
+                CGFloat lineLeft = NSMinX(fragment->rect) + [container lineFragmentPadding];
+                CGFloat lineRight = NSMaxX(fragment->rect) - [container lineFragmentPadding];
+                NSUInteger lastCharacter = [self characterIndexForGlyphAtIndex: NSMaxRange(range) - 1];
+                BOOL toLineEnd = NSMaxRange(range) == NSMaxRange(line) && NSMaxRange(range) <= end &&
+                        (goesOn || (lastCharacter < [_textStorage length] &&
+                                    [[NSCharacterSet newlineCharacterSet]
+                                            characterIsMember: [[_textStorage string] characterAtIndex: lastCharacter]]));
 
                 if (ltor) {
                     for (i = 0; i < length; i++) {
@@ -2346,11 +2392,15 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
                         }
                         previousGlyph = glyph;
                     }
-                    if (NSMaxRange(range) <= NSMaxRange(remainder)) {
-                        // We want the full end of fragment, so grow the width
-                        // to the end of the fragment rect
-                        fill.size.width = fragmentRight - fill.origin.x;
-                    }
+                    CGFloat right = NSMaxX(fill);
+                    if (NSMaxRange(range) <= end)
+                        [self _fragment: fragment range: range endsWithTabAt: &right];
+                    // Text of the other direction can be on that side of it.
+                    if (toLineEnd && fragment->location.x == rightmost)
+                        right = MAX(right, lineRight);
+                    if (comesFrom && fragment->location.x == leftmost)
+                        fill.origin.x = MIN(fill.origin.x, lineLeft);
+                    fill.size.width = right - fill.origin.x;
                 } else {
                     // Start from the right
                     fill.origin.x = glyphsRight;
@@ -2377,13 +2427,12 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
                         }
                         previousGlyph = glyph;
                     }
-                    if (NSMaxRange(range) <= NSMaxRange(remainder)) {
-                        // We want the full start of fragment, so grow the width
-                        // to the start of the fragment rect
-                        CGFloat max = NSMaxX(fill);
-                        fill.origin.x = fragment->location.x;
-                        fill.size.width = max - fill.origin.x;
-                    }
+                    CGFloat right = NSMaxX(fill);
+                    if (toLineEnd && fragment->location.x == leftmost)
+                        fill.origin.x = MIN(fill.origin.x, lineLeft);
+                    if (comesFrom && fragment->location.x == rightmost)
+                        right = MAX(right, lineRight);
+                    fill.size.width = right - fill.origin.x;
                 }
 
                 range = intersect;
@@ -2642,11 +2691,12 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
             NSRange effectiveRange;
             NSDictionary *attributes =
                     [_textStorage attributesAtIndex: location
-                                     effectiveRange: &effectiveRange];
-            // Make sure the effectiveRange doesn't take us backwards!
-            NSInteger reduction = location - effectiveRange.location;
-            effectiveRange.location = location;
-            effectiveRange.length -= reduction;
+                                     effectiveRange: NULL];
+            // Changes of other attributes do not divide a background: it would have gaps between the lines.
+            [_textStorage attribute: NSBackgroundColorAttributeName
+                             atIndex: location
+               longestEffectiveRange: &effectiveRange
+                             inRange: NSMakeRange(location, limit - location)];
 
             BOOL continueSearch = YES;
             // We've got to look carefully because we need to chop the
