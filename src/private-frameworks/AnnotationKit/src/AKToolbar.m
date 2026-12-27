@@ -26,9 +26,9 @@ typedef struct {
 
 static const AKButton kButtons[] = {
 	{ 0, @"Draw a shape by hand", @"Free", 764015 },
-	{ 1, @"Draw a line by hand", @"Line", 764016 },
+	{ 1, @"Draw a line by hand", @"Freehand", 764016 },
 	{ 2, @"Add a figure", @"Figure", -1, YES },
-	{ 3, @"Add your signature", @"Initials", -1, YES },
+	{ 3, @"Add your signature", @"By hand", -1, YES },
 	{ 4, @"Add a text box", @"Abc", 764014 },
 	{ 5, @"Change how the text looks", @"Aa", -1, YES },
 	{ 6, @"Change how the line looks", @"Stroke", -1, YES },
