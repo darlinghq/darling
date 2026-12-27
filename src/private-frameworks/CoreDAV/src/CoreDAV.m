@@ -341,7 +341,7 @@ COREDAV_EXPORT BOOL CDVHTTPStatusCodeRepresentsRedirection(NSInteger code) { ret
 COREDAV_EXPORT BOOL CDVHTTPStatusCodeRepresentsClientError(NSInteger code) { return code / 100 == 4; }
 COREDAV_EXPORT BOOL CDVHTTPStatusCodeRepresentsServerError(NSInteger code) { return code / 100 == 5; }
 
-/* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
+/* Rung 4: values from a guest probe (see PROVENANCE.md). GUESS: const and the exact type. */
 COREDAV_EXPORT const char * const cdXMLEncoding = "utf-8";
 COREDAV_EXPORT const char * const cdXMLVersion = "1.0";
 

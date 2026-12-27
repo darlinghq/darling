@@ -687,6 +687,7 @@ int main(void)
 		for (NSInteger c = -1; c <= 700; ++c)
 			if (CDVHTTPStatusCodeRepresentsRedirection(c) != (c >= 300 && c < 400) || CDVHTTPStatusCodeRepresentsClientError(c) != (c >= 400 && c < 500) ||
 			    CDVHTTPStatusCodeRepresentsServerError(c) != (c >= 500 && c < 600)) { fprintf(stderr, "FAIL status code %ld\n", (long)c); ++f; }
+		if (strcmp(cdXMLVersion, "1.0") != 0 || strcmp(cdXMLEncoding, "utf-8") != 0) { fprintf(stderr, "FAIL C constants\n"); ++f; }
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {
 			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;

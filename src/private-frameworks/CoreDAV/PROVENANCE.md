@@ -7,7 +7,7 @@ Minimal LP64 Darling forwarding-stub implementation (`version A`, `compatibility
 | Framework name `CoreDAV` | Rung 5 | The SDK's `CoreDAV.tbd` |
 | `compatibility_version 1.0.0`, `current_version 1.0.0` | GUESS | Darling's default; not a claim about Apple's version |
 | Bundle version `A` | Rung 5 | The install name in the SDK's `CoreDAV.tbd` |
-| Linked libraries: `libSystem` (C library), `libobjc` (class runtime, `NSObject`), `Foundation` (`NSString`, `NSInvocation`, and the class of constant strings through its re-export of `CoreFoundation`) | Own code | What this stub's source uses |
+| Linked libraries: `libSystem` (C library), `libobjc` (class runtime, `NSObject`), `Foundation` (`NSString`, `NSXMLParser`, `NSInvocation`, and the class of constant strings through its re-export of `CoreFoundation`) | Own code | What this stub's source uses |
 | Exact 551 exported symbol names (112 classes, 112 metaclasses, 303 `NSString` constants, 24 other symbols, 0 ivars) | Rung 5 | The names in the SDK's `CoreDAV.tbd`, except those named at the end |
 | Values of 303 `NSString` constants | Rung 4 | Darling guest black-box runtime probe (collected in a Darling guest) |
 | 19 functions without known signature (`CDVAbstractMethod`, `CDVAppleClientInfoString`, `CDVCleanedStringsFromResponseHeaders`, `CDVDefaultUserAgent`, `CDVExtractValuesFromRedirectString`, `CDVHTTPStatusCodeAsStatusString`, `CDVHTTPStatusCodeFromStatusLine`, `CDVInheritedInitializerUsageDisallowed`, `CDVLog`, `CDVPLog`, `CDVRelativeOrderHeaderString`, `CDVRunLoopModesToPerformDelayedSelectorsIn`, `CDVRunLoopModesToPerformDelayedSelectorsInFromRunLoop`, `CDVUnimplemented`, `_CoreDAVSecCopyIdentityFromPersist`, `_CoreDAVSecDeleteIdentityByPersistentRef`, `_CoreDAVSecIdentityCopySSLClientAuthenticationChain`, `_systemVersionDict`, `initializeLibXMLParser`), returning `NULL` | Rung 4 for the page kind, GUESS for being functions, signatures and results | Darling guest black-box runtime probe: executable page |
@@ -18,6 +18,5 @@ Minimal LP64 Darling forwarding-stub implementation (`version A`, `compatibility
 | Forwarding-stub behavior: an unknown method is logged and returns zero, and `errno` is kept | Rung 6 / GUESS | Darling repository convention (`<darling-stub-forwarding.h>`) |
 
 Zero ivars, properties, protocols, or methods beyond forwarding are fabricated.
-The guest probe saw some of the classes conform to `NSCopying`, `NSCoding` or `NSSecureCoding`; in this stub they do not.
 Internal layout, properties, protocols, methods of all 112 classes, and the meaning of the 19 functions without known signature remain unknown. Those functions return `NULL`, so a caller that expects a structure or a floating-point result gets an undefined value.
 The 396 instance variable offsets (`OBJC_IVAR_$_...`) of the `.tbd` are not provided. None of the apps that were checked imports one.

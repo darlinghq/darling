@@ -340,7 +340,7 @@ COREDAV_EXPORT void *_CoreDAVSecIdentityCopySSLClientAuthenticationChain(void);
 COREDAV_EXPORT void *_systemVersionDict(void);
 COREDAV_EXPORT void *initializeLibXMLParser(void);
 
-/* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
+/* Rung 4: values from a guest probe (see PROVENANCE.md). GUESS: const and the exact type. */
 COREDAV_EXPORT extern const char * const cdXMLEncoding;
 COREDAV_EXPORT extern const char * const cdXMLVersion;
 
