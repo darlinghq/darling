@@ -4,6 +4,7 @@
 // The C and Objective-C types that the Swift API of MailUI names. Swift takes the enumerations as structures, which is
 // how the names of the functions encode them. GUESS: the raw types.
 #import <AppKit/AppKit.h>
+@import EmailDaemonShims; // EMMessage
 
 typedef NS_OPTIONS(NSInteger, MUIBucket) { MUIBucketNone = 0 };
 typedef NS_OPTIONS(NSInteger, MUIOnboardingTip) { MUIOnboardingTipNone = 0 };
@@ -39,8 +40,6 @@ NS_ASSUME_NONNULL_BEGIN
 @interface ECEmailAddress : NSObject
 @end
 @protocol ECEmailAddressConvertible <NSObject>
-@end
-@interface EMMessage : NSObject
 @end
 @interface EMMessageObjectID : NSObject
 @end

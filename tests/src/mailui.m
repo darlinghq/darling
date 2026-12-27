@@ -485,7 +485,7 @@ static uint32_t swift_n; // Swift libraries that the framework links
 
 static int is_swift_dep(const char *nm)
 {
-	static const char *const tails[] = {"/AppIntents", "/CoreFoundation", "/CoreGraphics", "/CoreLocation", "/CoreSpotlight", "/EmailCore", "/EmailFoundation", "/SwiftUI"};
+	static const char *const tails[] = {"/AppIntents", "/CoreFoundation", "/CoreGraphics", "/CoreLocation", "/CoreSpotlight", "/EmailCore", "/EmailDaemon", "/EmailFoundation", "/SwiftUI"};
 	static const char *const overlays[] = {"Core", "_Concurrency", "Foundation", "ObjectiveC", "UniformTypeIdentifiers", "os", "CoreLocation", "AppKit"};
 	for (size_t i = 0; i < sizeof(overlays) / sizeof(overlays[0]); ++i) {
 		char path[64];

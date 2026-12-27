@@ -29,14 +29,15 @@ The stub has the Objective-C and C names that the Mail app imports, not the rest
 
 | Fact | Rung | Source |
 |---|---|---|
-| Names and signatures of the 178 Swift symbols that the Mail app imports | Rung 5 | The imports of the app, demangled; all but nine are also in the SDK's `MailUI.tbd`. The nine are seven errors of `AppIntentError` and the two symbols of `performCategoryChangeAction` of `BucketsViewControllerDelegate` |
+| Names and signatures of the 195 Swift symbols that the Mail app imports | Rung 5 | The imports of the app, demangled; all but nine are also in the SDK's `MailUI.tbd`. The nine are seven errors of `AppIntentError` and the two symbols of `performCategoryChangeAction` of `BucketsViewControllerDelegate` |
 | `isNilOrEmpty`, `capitalizedIfDesirable`, `toString`, `htmlString`, and the empty query of an empty builder | Rung 4 | A guest probe called the functions with made-up input; it recorded only nil or not, lengths, and whether a text came back unchanged |
 | Texts of redacted strings and of queries | Own text | The queries use the documented syntax of metadata queries |
 | Titles, headings and labels | Own text | A person can see them |
 | Three protocols are bound to classes | Rung 4 | A guest probe printed the size of their types: 16 bytes, not 40 |
 | `final` classes, and methods in extensions | Rung 5 | The `.tbd` has no dispatch thunks for them, and Mail calls the methods directly |
-| Linked libraries: the Swift overlays that the code imports, `AppIntents`, `CoreGraphics`, `CoreLocation`, `CoreSpotlight`, `EmailCore`, `EmailFoundation` | Own code | What the Swift source uses |
+| Linked libraries: the Swift overlays that the code imports, `AppIntents`, `CoreGraphics`, `CoreLocation`, `CoreSpotlight`, `EmailCore`, `EmailDaemon`, `EmailFoundation` | Own code | What the Swift source uses |
 | Superclass `NSObject` of `CatchUpFeedbackController` and `MUILastSeenBucketHelper` | GUESS | Inferred from which symbols of the classes the `.tbd` has |
+| The name shown for a person is the title of its `displayRepresentation`; the message and the unique part of a text are those of `MailMessageEntityID`, and other text is both | GUESS | Inferred from the names |
+| A search item whose identifier is not an entity's: the identifier is the message, the unique part is empty, and the protection is the one that EmailDaemon takes for an unknown number. Such an identifier with `%` in it cannot be read back from the encoded form | Own choice | EmailDaemon's `PROVENANCE.md` has the format |
+| A search item has no sender and no recipients, no message is found, and an address cannot be read | Darling's own behavior | The classes behind them are stubs or have no such fields |
 | Raw types of the enumerations, further requirements of the protocols, the general errors behind Mail's errors | GUESS | |
-
-17 more names need `IntentPerson`, the message identifiers of EmailDaemon or types of Core Spotlight; they are not here yet.

@@ -51,6 +51,7 @@ if (TARGET swiftSwiftUI AND TARGET swiftAppIntents AND TARGET swiftCoreLocation)
 	get_directory_property(swiftui_flags DIRECTORY "${DARLING_SWIFT_SOURCE_DIR}" DEFINITION osui_swiftui_test_flags)
 	add_darling_swift_object(MailUI
 		SOURCES
+			swift/Entities.swift
 			swift/Looks.swift
 			swift/Query.swift
 			swift/SearchItems.swift
@@ -58,15 +59,17 @@ if (TARGET swiftSwiftUI AND TARGET swiftAppIntents AND TARGET swiftCoreLocation)
 			swift/Text.swift
 			swift/Views.swift
 		MODULES SwiftUI AppIntents AppKit CoreLocation Foundation os
+		SUBDIR_MODULES EmailDaemon/EmailDaemon
 		MODULE_SUBDIR MailUI
 		FLAGS -enable-library-evolution -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
-			-Xcc "-fmodule-map-file=${CMAKE_CURRENT_SOURCE_DIR}/swift/shims/module.modulemap" ${swiftui_flags})
+			-Xcc "-fmodule-map-file=${CMAKE_CURRENT_SOURCE_DIR}/swift/shims/module.modulemap"
+			-Xcc "-fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/EmailDaemon/swift/shims/module.modulemap" ${swiftui_flags})
 	target_sources(MailUI PRIVATE ${MailUI_OBJECT})
 	set_property(TARGET MailUI APPEND_STRING PROPERTY LINK_FLAGS
 		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\"")
 	target_link_libraries(MailUI PRIVATE
 		"${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib" "${DARLING_SWIFT_SOURCE_DIR}/libswift_Concurrency.dylib"
-		CoreGraphics CoreLocation CoreSpotlight EmailCore EmailFoundation)
+		CoreGraphics CoreLocation CoreSpotlight EmailCore EmailDaemon EmailFoundation)
 	# By file: the targets would also link the libraries that they link themselves.
 	foreach (module IN ITEMS Foundation ObjectiveC UniformTypeIdentifiers os CoreLocation AppKit SwiftUI AppIntents)
 		target_link_libraries(MailUI PRIVATE "$<TARGET_FILE:swift${module}>")
