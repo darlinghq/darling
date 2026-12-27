@@ -19,15 +19,36 @@ typedef NS_OPTIONS(NSUInteger, WKAudiovisualMediaTypes) {
     WKAudiovisualMediaTypeAll = NSUIntegerMax
 };
 
+typedef NS_ENUM(NSInteger, WKContentMode) {
+    WKContentModeRecommended = 0,
+    WKContentModeMobile = 1,
+    WKContentModeDesktop = 2
+};
+
+@interface WKContentWorld : NSObject
+@property (class, nonatomic, readonly) WKContentWorld *pageWorld;
+@property (class, nonatomic, readonly) WKContentWorld *defaultClientWorld;
++ (WKContentWorld *)worldWithName:(NSString *)name;
+@property (nullable, nonatomic, readonly, copy) NSString *name;
+@end
+
+@interface WKWebpagePreferences : NSObject <NSCopying>
+@property (nonatomic) WKContentMode preferredContentMode;
+@property (nonatomic) BOOL allowsContentJavaScript;
+@end
+
 @interface WKWebViewConfiguration : NSObject <NSCopying>
 
 @property (nonatomic, strong) WKProcessPool *processPool;
 @property (nonatomic, strong) WKPreferences *preferences;
 @property (nonatomic, strong) WKUserContentController *userContentController;
 @property (nonatomic, strong) WKWebsiteDataStore *websiteDataStore;
+@property (nonatomic, copy) WKWebpagePreferences *defaultWebpagePreferences;
 @property (nonatomic) BOOL suppressesIncrementalRendering;
 @property (nullable, nonatomic, copy) NSString *applicationNameForUserAgent;
 @property (nonatomic) BOOL allowsAirPlayForMediaPlayback;
+@property (nonatomic) BOOL allowsInlineMediaPlayback;
+@property (nonatomic) BOOL allowsPictureInPictureMediaPlayback;
 @property (nonatomic) WKAudiovisualMediaTypes mediaTypesRequiringUserActionForPlayback;
 @property (nonatomic) BOOL limitsNavigationsToAppBoundDomains;
 

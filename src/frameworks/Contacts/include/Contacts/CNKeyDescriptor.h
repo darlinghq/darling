@@ -17,8 +17,16 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef CONTACTS_CNKEYDESCRIPTOR_H
+#define CONTACTS_CNKEYDESCRIPTOR_H
 
-@protocol CNKeyDescriptor
+#import <Foundation/Foundation.h>
 
+// Describes the contact properties to fetch: a key, or what a class of this framework asks for.
+@protocol CNKeyDescriptor <NSObject, NSSecureCoding, NSCopying>
 @end
+
+@interface NSString (Contacts) <CNKeyDescriptor>
+@end
+
+#endif

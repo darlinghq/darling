@@ -11,12 +11,21 @@
 #include <Security/SecItem.h>
 #include <Security/SecKeychain.h>
 #include <Security/SecStaticCode.h>
+#include <errno.h>
+#include <libproc.h>
 #include <limits.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/codesign.h>
 
 #include "../../buildtools/adhoc-sign.h"
+#include "bundle.h"
+
+#ifndef PROC_PIDREGIONPATHINFO2
+#define PROC_PIDREGIONPATHINFO2 22   /* <sys/proc_info.h> has it only for PRIVATE: the next region that is a mapped file */
+#endif
 
 static void report_status(const char* subject, const char* operation, OSStatus status) {
 	char message[256];
@@ -335,4 +344,198 @@ int certificate_verify(const char* path, char* error, size_t error_size) {
 		CFRelease(description);
 	snprintf(error, error_size, "%s: certificate signature verification failed: %s", path, message);
 	return -1;
+}
+
+SecRequirementRef certificate_create_requirement(const char* value) {
+	struct adhoc_buffer file = { 0 };
+	struct stat st;
+	const uint8_t* bytes = (const uint8_t*)value + 1;
+	size_t length = strlen(value) - (*value == '=');
+	if (*value != '=') {
+		if (adhoc_read_file(value, &file, &st) != 0) {
+			fprintf(stderr, "invalid requirement specification\n");
+			return NULL;
+		}
+		bytes = file.data;
+		length = file.length;
+	}
+
+	static const uint8_t compiled[] = { 0xfa, 0xde, 0x0c, 0x00 };
+	SecRequirementRef requirement = NULL;
+	CFErrorRef errors = NULL;
+	if (length >= sizeof(compiled) && memcmp(bytes, compiled, sizeof(compiled)) == 0) {
+		CFDataRef data = CFDataCreate(NULL, bytes, (CFIndex)length);
+		SecRequirementCreateWithData(data, kSecCSDefaultFlags, &requirement);
+		CFRelease(data);
+	} else {
+		CFStringRef text = CFStringCreateWithBytes(NULL, bytes, (CFIndex)length, kCFStringEncodingUTF8, false);
+		if (text) {
+			SecRequirementCreateWithStringAndErrors(text, kSecCSDefaultFlags, &errors, &requirement);
+			CFRelease(text);
+		}
+	}
+	free(file.data);
+	if (!requirement) {
+		fprintf(stderr, "error: invalid or corrupted code requirement(s)\n");
+		CFDictionaryRef info = errors ? CFErrorCopyUserInfo(errors) : NULL;
+		CFStringRef syntax = info ? CFDictionaryGetValue(info, kSecCFErrorRequirementSyntax) : NULL;
+		char message[1024];
+		if (syntax && CFStringGetCString(syntax, message, sizeof(message), kCFStringEncodingUTF8))
+			fprintf(stderr, "Requirement syntax error(s):\n%s", message);
+		if (info)
+			CFRelease(info);
+	}
+	if (errors)
+		CFRelease(errors);
+	return requirement;
+}
+
+int certificate_test_requirement(const char* path, SecRequirementRef requirement) {
+	SecStaticCodeRef code = NULL;
+	OSStatus status = open_code(path, &code);
+	if (status == errSecSuccess) {
+		status = SecStaticCodeCheckValidity(code, kSecCSCheckAllArchitectures | kSecCSBasicValidateOnly, requirement);
+		CFRelease(code);
+	}
+	if (status == errSecSuccess)
+		return 1;
+	if (status == errSecCSReqFailed)
+		return 0;
+	report_status(path, "cannot test the requirement", status);
+	return -1;
+}
+
+static OSStatus open_process(pid_t pid, SecCodeRef* code) {
+	OSStatus status = errSecAllocate;
+	CFNumberRef number = CFNumberCreate(NULL, kCFNumberIntType, &pid);
+	const void* key = kSecGuestAttributePid;
+	const void* value = number;
+	CFDictionaryRef attributes = CFDictionaryCreate(NULL, &key, &value, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	if (attributes) {
+		status = SecCodeCopyGuestWithAttributes(NULL, attributes, kSecCSDefaultFlags, code);
+		CFRelease(attributes);
+	}
+	CFRelease(number);
+	return status;
+}
+
+static int report_process(const char* name, OSStatus status) {
+	if (status == errSecCSStaticCodeChanged)
+		fprintf(stderr, "%s: the code on disk does not match what is running\n", name);
+	else if (status == errSecCSUnsigned)
+		fprintf(stderr, "%s: code object is not signed at all\n", name);
+	else if (status == errSecCSSignatureFailed)
+		fprintf(stderr, "%s: invalid signature (code or signature have been modified)\n", name);
+	else if (status > errSecErrnoBase && status <= errSecErrnoLimit)
+		fprintf(stderr, "%s: %s\n", name, strerror(status - errSecErrnoBase));
+	else
+		report_status(name, "cannot check the process", status);
+	return -1;
+}
+
+int certificate_process_path(const char* name, pid_t pid, char path[PATH_MAX]) {
+	SecCodeRef code = NULL;
+	CFURLRef url = NULL;
+	OSStatus status = open_process(pid, &code);
+	if (status == errSecSuccess) {
+		status = SecCodeCopyPath(code, kSecCSDefaultFlags, &url);
+		CFRelease(code);
+	}
+	if (status == errSecSuccess && !CFURLGetFileSystemRepresentation(url, true, (UInt8*)path, PATH_MAX))
+		status = errSecParam;
+	if (url)
+		CFRelease(url);
+	return status == errSecSuccess ? 0 : report_process(name, status);
+}
+
+/* whether process @p pid still runs from the file that is at its path now: the name of a mapping follows the file when that is renamed or removed */
+static bool runs_current_file(pid_t pid) {
+	char path[PROC_PIDPATHINFO_MAXSIZE];
+	struct proc_regionwithpathinfo region;
+	uint64_t address = 0;
+	if (proc_pidpath(pid, path, sizeof(path)) <= 0)
+		return false;
+	while (proc_pidinfo(pid, PROC_PIDREGIONPATHINFO2, address, &region, sizeof(region)) == sizeof(region)) {
+		if (strcmp(region.prp_vip.vip_path, path) == 0)
+			return true;
+		address = region.prp_prinfo.pri_address + region.prp_prinfo.pri_size;
+	}
+	return false;
+}
+
+int certificate_verify_process(const char* name, pid_t pid, bool full, SecRequirementRef requirement) {
+	SecCodeRef code = NULL;
+	SecStaticCodeRef file = NULL;
+	SecRequirementRef designated = NULL;
+	uint8_t cdhash[CS_CDHASH_LEN];
+	int result = 1;
+	OSStatus status = open_process(pid, &code);
+
+	/*
+	 * A process has no recorded hash if its code was not signed when it started. The framework then has nothing to compare the file
+	 * with, and a valid file that has taken the place of the unsigned one would pass.
+	 */
+	if (status == errSecSuccess && csops(pid, CS_OPS_CDHASH, cdhash, sizeof(cdhash)) != 0)
+		status = errno == EBADEXEC ? errSecCSUnsigned : errSecErrnoBase + errno;
+	if (status == errSecSuccess)
+		status = SecCodeCheckValidity(code, kSecCSDefaultFlags, NULL);
+	/*
+	 * The recorded hash is that of the CodeDirectory. The code pages need not have been checked against it when they were loaded, so check
+	 * those of the file; that says something about the process only if it runs from this file and not from one with other pages.
+	 */
+	if (status == errSecSuccess)
+		status = SecCodeCopyStaticCode(code, kSecCSDefaultFlags, &file);
+	if (status == errSecSuccess)
+		status = SecStaticCodeCheckValidity(file, kSecCSDoNotValidateResources, NULL);
+	if (status == errSecSuccess && !runs_current_file(pid)) {
+		fprintf(stderr, "%s: the program was replaced after it started, so the code that is running cannot be checked\n", name);
+		result = -1;
+		goto done;
+	}
+	if (status == errSecSuccess && full) {
+		char path[PATH_MAX], error[BUNDLE_ERROR_SIZE];
+		struct code_hashes hashes;
+		if (certificate_process_path(name, pid, path) != 0) {
+			result = -1;
+			goto done;
+		}
+		if (code_verify(path, &hashes, error) != 0) {
+			fprintf(stderr, "%s: %s\n", name, error);
+			result = -1;
+			goto done;
+		}
+		status = SecCodeCopyDesignatedRequirement(file, kSecCSDefaultFlags, &designated);
+	}
+	if (status == errSecSuccess && full) {
+		fprintf(stderr, "%s: dynamically valid\n%s: valid on disk\n", name, name);
+		status = SecCodeCheckValidity(code, kSecCSDefaultFlags, designated);
+		if (status == errSecSuccess) {
+			fprintf(stderr, "%s: satisfies its Designated Requirement\n", name);
+		} else if (status == errSecCSReqFailed) {
+			fprintf(stderr, "%s: does not satisfy its designated Requirement\n", name);
+			status = errSecSuccess;
+			result = 0;
+		}
+	}
+	if (status == errSecSuccess && requirement) {
+		status = SecCodeCheckValidity(code, kSecCSDefaultFlags, requirement);
+		if (status == errSecSuccess && full) {
+			fprintf(stderr, "%s: explicit requirement satisfied\n", name);
+		} else if (status == errSecCSReqFailed) {
+			fprintf(stderr, "test-requirement: code failed to satisfy specified code requirement(s)\n");
+			status = errSecSuccess;
+			result = 0;
+		}
+	}
+	if (status != errSecSuccess)
+		result = report_process(name, status);
+
+done:
+	if (designated)
+		CFRelease(designated);
+	if (file)
+		CFRelease(file);
+	if (code)
+		CFRelease(code);
+	return result;
 }
