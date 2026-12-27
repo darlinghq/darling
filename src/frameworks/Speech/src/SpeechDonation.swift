@@ -16,7 +16,7 @@
 // along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 // Speech donation and audio file input. Apple does not document these types: the names and signatures are the
-// ones applications import, and everything else here (the element type, the TaskHint cases, the behaviour) is
+// ones applications import, and everything else here (the element type, most TaskHint cases, the behaviour) is
 // inferred.
 
 import AVFoundation
