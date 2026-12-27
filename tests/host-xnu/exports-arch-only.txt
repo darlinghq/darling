@@ -1,0 +1,31 @@
+# Names that only one of exports-arm64.txt and exports-x86_64.txt has, as "arch name". tests/host-xnu/run.sh fails on
+# a difference that is not listed here and on an entry that is no longer a difference.
+
+# arm64 has no $INODE64 variants: the 64-bit inode calls have the plain stub names
+arm64 ___fstat
+arm64 ___fstatat
+arm64 ___fstatfs
+arm64 ___getfsstat
+arm64 ___lstat
+arm64 ___stat
+arm64 ___statfs
+x86_64 _fstat$INODE64
+x86_64 _fstatat$INODE64
+x86_64 _fstatfs$INODE64
+x86_64 _getfsstat$INODE64
+x86_64 _lstat$INODE64
+x86_64 _stat$INODE64
+x86_64 _statfs$INODE64
+
+# the cached process id, which the arm64 and x86_64 stubs declare with different visibility
+arm64 __current_pid
+
+# commpage time for arm64 only
+arm64 _mach_absolute_time_kernel
+arm64 _mach_continuous_time_kernel
+
+# Intel only: the LDT calls, and the select() of before macOS 10.5
+x86_64 _i386_get_ldt
+x86_64 _i386_set_ldt
+x86_64 _pselect$1050
+x86_64 _select$1050
