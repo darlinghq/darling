@@ -3,6 +3,15 @@
 - 4K-over-16K page protection enforcement (`gmem_set_strict(1)`, `fex_mem_emu.h`, `GuardedCodeViews`, `CanReadGuestCode`, `GuestMemAccess`) is now wired for Mach-O `x86_64` and `i386` guests (`tests/mldr/macos/x86guest/prot4k_run.sh`). Flat non-Mach-O test images still bypass `gmem`, split-lock cross-thread atomicity stays single-threaded, and x86_64 `GuestBase` address masking / sandboxing remains open (`PROVENANCE.md`).
 - Misaligned locked operations that split a cache line use FEX's dual CAS (`StrictInProcessSplitLocks` is not set), which is not
   atomic across threads. See PROVENANCE.md. The harness runs a single guest thread, so nothing observes it.
+- x86_64 and i386: translated code stays stale when the bytes change without a map, unmap or protect call. Reproducers give 11
+  here, where new code gives 12: `stale G` (a store into code on a page that stays RW) and `stale H` (read() into it), which
+  only the ppc suite runs; and `stale_known MODE FILE`, built like `stale.c` and run by no suite: `S` writes through a second
+  MAP_SHARED mapping of the file, `F` does the same with clflush and cpuid, `P` uses pwrite on the mapped file. ppc runs G and
+  H correctly, because Dolphin verifies every block at entry; S, F and P were not run there.
+- `stale_known X`: an RX page changed to PROT_READ and then called runs, where macOS faults (status 70 wanted, 11 seen). FEX runs
+  non-executable pages and gmem never passes X to the host.
+- ppc: an mprotect NONE of a 4K page inside a readable 16K host page does not fault on a call (gmem union mode). x86_64 and i386
+  run gmem in strict mode, where the host page becomes PROT_NONE and the call faults.
 
 # Known issues: Mach layer M0 (`machsrv`, `libsystem_mach.c`)
 

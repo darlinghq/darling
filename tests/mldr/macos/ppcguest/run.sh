@@ -110,7 +110,7 @@ run "$G/io" "$OUT/in.txt" "$OUT/out.txt"
 echo "  ok: io guest exits 0, stdout and the file it wrote are exact"
 
 echo "== translated code the guest replaces, rewrites or takes away: the new bytes must run, not the old translation"
-for v in A B E; do # A: munmap and a fixed vm_allocate (MAP_FIXED is refused here); the others as on x86
+for v in A B E G H; do # A: munmap and a fixed vm_allocate (MAP_FIXED is refused here); the others as on x86
 	run "$G/stale" $v "$OUT/stale.bin"
 	[ "$rc" = 12 ] || fail "$core stale $v: rc=$rc (11 means the old translation ran): $(tail -2 "$OUT/o.err")"
 done
@@ -118,7 +118,7 @@ for v in C D; do # munmap, vm_deallocate: calling the page must fault (not F: a 
 	run "$G/stale" $v
 	[ "$rc" = 70 ] || fail "$core stale $v: rc=$rc: $(tail -2 "$OUT/o.err")"
 done
-echo "  ok: stale A, B, E run the new code; C and D fault (no host hook: Dolphin verifies blocks at entry)"
+echo "  ok: stale A, B, E, G, H run the new code; C and D fault (no host hook: Dolphin verifies blocks at entry)"
 
 echo "== BSD calls: libsystem_bsd.c on this libSystem vs the same source on the arm64 host libSystem (stdout, status)"
 um="$(umask)"; umask 022; run "$G/bsd" "$(bsd_scratch "$OUT/bsd_gst.dir")" "$OUT/fx.txt" /dev/null; umask "$um"; cp "$OUT/o.out" "$OUT/bsd_gst.out"
