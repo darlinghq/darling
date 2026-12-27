@@ -18,6 +18,7 @@
 */
 
 #import <Contacts/CNInstantMessageAddress.h>
+#import "CNContactInternal.h"
 #import <darling-stub-forwarding.h>
 
 // The strings are the ones Apple's library holds, read with dlsym.
@@ -34,6 +35,135 @@ NSString * const CNInstantMessageServiceMSN = @"MSN";
 NSString * const CNInstantMessageServiceQQ = @"QQ";
 NSString * const CNInstantMessageServiceSkype = @"Skype";
 NSString * const CNInstantMessageServiceYahoo = @"Yahoo";
+
+// 64-bit only, like CNLabeledValue: the instance variables are declared in the @implementation. The 32-bit slice keeps the
+// forwarding stub.
+#if __LP64__
+
+static BOOL sameString(NSString *a, NSString *b)
+{
+	return a == b || [a isEqualToString:b];
+}
+
+@implementation CNInstantMessageAddress {
+	NSString *_username;
+	NSString *_service;
+}
+
+@synthesize username = _username;
+@synthesize service = _service;
+
+// QUIRK: a missing part is an empty string. Undocumented; black-box observation on macOS 26.7.3 (tier 2). Test:
+// tests/src/contacts_contact.m
+- (instancetype)initWithUsername:(NSString *)username service:(NSString *)service
+{
+	if ((self = [super init]))
+	{
+		_username = [(username ?: @"") copy];
+		_service = [(service ?: @"") copy];
+	}
+	return self;
+}
+
+- (instancetype)init
+{
+	return [self initWithUsername:@"" service:@""];
+}
+
+- (void)dealloc
+{
+	[_username release];
+	[_service release];
+	[super dealloc];
+}
+
+// Darling's own names. Any other key comes back as it is (observed on macOS 26.7.3).
++ (NSString *)localizedStringForKey:(NSString *)key
+{
+	return [@[CNInstantMessageAddressUsernameKey, CNInstantMessageAddressServiceKey] containsObject:key] ? CNNameFromKey(key) : key;
+}
+
+// The names of the services are brands, so the constant is the name.
++ (NSString *)localizedStringForService:(NSString *)service
+{
+	return service;
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+	return [self retain];
+}
+
+- (BOOL)isEqual:(id)object
+{
+	if (object == self)
+		return YES;
+	if (![object isKindOfClass:[CNInstantMessageAddress class]])
+		return NO;
+	CNInstantMessageAddress *other = object;
+	return sameString(_username, other->_username)
+		&& sameString(_service, other->_service);
+}
+
+- (NSUInteger)hash
+{
+	return [_username hash] ^ [_service hash];
+}
+
+- (NSString *)description
+{
+	return CNDescribe(self, self, @[@"service", @"username"]);
+}
+
++ (BOOL)supportsSecureCoding
+{
+	return YES;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+	[coder encodeObject:_username forKey:@"_username"];
+	[coder encodeObject:_service forKey:@"_service"];
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	NSString *username = [coder decodeObjectOfClass:[NSString class] forKey:@"_username"];
+	NSString *service = [coder decodeObjectOfClass:[NSString class] forKey:@"_service"];
+	// The decoder does not check the class of every plain value.
+	if ((username != nil && ![username isKindOfClass:[NSString class]])
+		|| (service != nil && ![service isKindOfClass:[NSString class]]))
+	{
+		[self release];
+		return nil;
+	}
+	return [self initWithUsername:username service:service];
+}
+
+- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
+    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+}
+
+- (void)forwardInvocation:(NSInvocation *)anInvocation {
+    DarlingStubForwardInvocation(self, anInvocation);
+}
+
++ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
+    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+}
+
++ (void)forwardInvocation:(NSInvocation *)anInvocation {
+    DarlingStubForwardInvocation(self, anInvocation);
+}
+
+@end
+
+#else
+
+// The properties and methods of the public header have no implementation in the 32-bit stub.
+#pragma clang diagnostic ignored "-Wobjc-property-implementation"
+#pragma clang diagnostic ignored "-Wincomplete-implementation"
+#pragma clang diagnostic ignored "-Wprotocol"
 
 @implementation CNInstantMessageAddress
 
@@ -54,3 +184,5 @@ NSString * const CNInstantMessageServiceYahoo = @"Yahoo";
 }
 
 @end
+
+#endif

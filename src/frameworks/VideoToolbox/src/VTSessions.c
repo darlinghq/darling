@@ -56,6 +56,28 @@ const CFStringRef kVTPropertyType_Number = CFSTR("Number");
 extern int darling_avcodec_available(void);
 extern int darling_avutil_available(void);
 extern int darling_swscale_available(void);
+extern int darling_avcodec_available_for(const char *const *names, size_t count);
+extern int darling_avutil_available_for(const char *const *names, size_t count);
+
+// The host's FFmpeg can lack functions that Darling was built with and nobody calls: then ask for the called ones
+// (see CoreAudio/FFmpegAvailability.h, also for av_log_set_callback).
+// tests/ffmpeg-functions.py compares the lists with the calls.
+bool VTFFmpegAvailable(void)
+{
+	static const char *const codec[] = {
+		"av_packet_alloc", "av_packet_free", "av_packet_unref", "avcodec_alloc_context3",
+		"avcodec_find_decoder", "avcodec_find_encoder_by_name", "avcodec_flush_buffers",
+		"avcodec_free_context", "avcodec_open2", "avcodec_receive_frame", "avcodec_receive_packet",
+		"avcodec_send_frame", "avcodec_send_packet",
+	};
+	static const char *const util[] = {
+		"av_cpu_count", "av_frame_alloc", "av_frame_free", "av_frame_get_buffer", "av_frame_make_writable",
+		"av_frame_unref", "av_log_set_callback", "av_log_set_level", "av_malloc", "av_opt_set", "av_opt_set_int",
+	};
+
+	return (darling_avcodec_available() || darling_avcodec_available_for(codec, sizeof(codec) / sizeof(*codec))) &&
+		(darling_avutil_available() || darling_avutil_available_for(util, sizeof(util) / sizeof(*util)));
+}
 
 #pragma mark - Codec Mapping
 
@@ -1184,7 +1206,7 @@ OSStatus VTDecompressionSessionCreateWithOptions(
 		}
 	}
 
-	if (!darling_avcodec_available() || !darling_avutil_available()) {
+	if (!VTFFmpegAvailable()) {
 		return kVTCouldNotFindVideoDecoderErr;
 	}
 
