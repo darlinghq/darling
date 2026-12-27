@@ -73,6 +73,9 @@ static void run(SCContentFilter *filter, BOOL addScreen, BOOL addAudio)
 		dispatch_semaphore_signal(sem);
 	}];
 	CHECK(wait10(sem) == 0);
+	// Both filters of this test ask for the whole display.
+	if (CGPreflightScreenCaptureAccess())
+		CHECK(startError == nil);
 	if (startError != nil) {
 		CHECK([[startError domain] isEqualToString:SCStreamErrorDomain]);
 		printf("note: capture did not start (%ld)\n", (long)[startError code]);
@@ -123,6 +126,11 @@ int main(void)
 			run(filter, YES, NO);
 			run(filter, NO, YES);
 			run(filter, YES, YES);
+			[filter release];
+			// Leaving out no application at all.
+			filter = [[SCContentFilter alloc] initWithDisplay:[content.displays objectAtIndex:0]
+				excludingApplications:[NSArray array] exceptingWindows:[NSArray array]];
+			run(filter, YES, NO);
 			[filter release];
 		}
 		[content release];

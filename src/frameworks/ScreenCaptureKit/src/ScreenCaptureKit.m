@@ -481,7 +481,8 @@ static SCShareableContent *SCBuildContent(BOOL excludeDesktopWindows, BOOL onScr
     if (self != nil) {
         _filterExcludedApplications = [applications copy];
         _filterExcludedWindows = [exceptingWindows copy];
-        _unsupportedFilter = YES;
+        /* With no application to leave out, the whole display is asked for. */
+        _unsupportedFilter = [applications count] > 0 || [exceptingWindows count] > 0;
     }
     return self;
 }
