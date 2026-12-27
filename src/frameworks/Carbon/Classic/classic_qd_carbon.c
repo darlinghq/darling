@@ -16,6 +16,7 @@
 #include "classic_qdprocs.h"
 
 /* QuickDraw (QDPorts.c): a world whose pixels are the system's, not a block of the program's heap */
+CLASSIC_LATE_VOID(_QDPortUseColorNumbers, (void *port), (port))
 CLASSIC_LATE(int16_t, _QDNewSystemGWorld, (void **world, int16_t depth, const void *bounds), (world, depth, bounds))
 CLASSIC_LATE_VOID(DisposeGWorld, (void *world), (world))
 CLASSIC_LATE_VOID(SetPort, (void *port), (port))
@@ -83,7 +84,11 @@ static void *q_new_port(void *ctx, struct classic_qd_rect *bounds, int is_color)
 	   of OpenPort and OpenCPort draws into the screen on a Mac, with no pixel image of its own in the program's heap (Imaging With QuickDraw,
 	   "Basic QuickDraw": its portBits is screenBits), so the pixels Darling gives it are the system's, not a block of the application zone, which
 	   a port the size of the screen would take a large part of. */
-	return _QDNewSystemGWorld(&world, is_color ? 0 : 1, bounds) == 0 ? world : NULL;
+	if (_QDNewSystemGWorld(&world, is_color ? 0 : 1, bounds) != 0)
+		return NULL;
+	if (!is_color)
+		_QDPortUseColorNumbers(world);
+	return world;
 }
 
 static void q_dispose_port(void *ctx, void *port)
@@ -244,6 +249,18 @@ static void q_get_back_color(void *ctx, void *port, struct classic_qd_rgb *out)
 	get_rgb(rec(port) + CLASSIC_CGP_RGBBKCOLOR, out);
 }
 
+static int32_t q_get_fg_color_index(void *ctx, void *port)
+{
+	(void)ctx;
+	return (int32_t)classic_get32(rec(port) + CLASSIC_GP_FGCOLOR);
+}
+
+static int32_t q_get_bk_color_index(void *ctx, void *port)
+{
+	(void)ctx;
+	return (int32_t)classic_get32(rec(port) + CLASSIC_GP_BKCOLOR);
+}
+
 static void q_set_back_color(void *ctx, void *port, const struct classic_qd_rgb *c)
 {
 	(void)ctx;
@@ -377,7 +394,8 @@ static const struct classic_qd_host carbon_qd = {
 	.set_text_font = q_set_text_font, .get_text_face = q_get_text_face, .set_text_face = q_set_text_face,
 	.get_text_mode = q_get_text_mode, .set_text_mode = q_set_text_mode, .get_text_size = q_get_text_size,
 	.set_text_size = q_set_text_size, .get_fore_color = q_get_fore_color, .set_fore_color = q_set_fore_color,
-	.get_back_color = q_get_back_color, .set_back_color = q_set_back_color, .get_rand_seed = q_get_rand_seed,
+	.get_back_color = q_get_back_color, .set_back_color = q_set_back_color, .get_fg_color_index = q_get_fg_color_index,
+	.get_bk_color_index = q_get_bk_color_index, .get_rand_seed = q_get_rand_seed,
 	.set_rand_seed = q_set_rand_seed, .is_record = q_is_record,
 	.set_port_pixels = q_set_port_pixels, .dispose_pixels = q_dispose_pixels, .set_record_bits = q_set_record_bits,
 	.screen_view = q_screen_view, .use_screen = q_use_screen,
