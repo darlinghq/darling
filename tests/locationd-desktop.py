@@ -126,6 +126,7 @@ static struct mock_server* start_mock_server(const char* bus_address, int mode)
 
         char session_path[128] = "/org/freedesktop/portal/desktop/session/1/darling_loc";
         char request_path[128] = "/org/freedesktop/portal/desktop/request/1/darling_loc";
+        unsigned int portal[4] = {0, 0, 0, 0}; // sessions created, closed, accuracy and distance of the last one
         char geoclue_client[128] = "/org/freedesktop/GeoClue2/Client/1";
         char geoclue_loc[128] = "/org/freedesktop/GeoClue2/Location/1";
 
@@ -143,6 +144,14 @@ static struct mock_server* start_mock_server(const char* bus_address, int mode)
                     char cmd = 0;
                     if (read(ctrl, &cmd, 1) <= 0) break;
                     if (cmd == 'Q') break;
+                    if (cmd == 'P') write(ctrl, portal, sizeof(portal));
+                    if (cmd == 'C') { // The host closes the session
+                        DBusMessage* sig = dbus_message_new_signal(
+                            session_path, "org.freedesktop.portal.Session", "Closed");
+                        dbus_connection_send(conn, sig, NULL);
+                        dbus_connection_flush(conn);
+                        dbus_message_unref(sig);
+                    }
                     if (cmd == 'F') { // Send portal location update
                         DBusMessage* sig = dbus_message_new_signal(
                             "/org/freedesktop/portal/desktop",
@@ -271,6 +280,21 @@ static struct mock_server* start_mock_server(const char* bus_address, int mode)
                 dbus_connection_flush(conn);
                 dbus_message_unref(rep);
             } else if (dbus_message_is_method_call(msg, "org.freedesktop.portal.Location", "CreateSession")) {
+                DBusMessageIter args, options, option, value;
+                portal[0]++;
+                snprintf(session_path, sizeof(session_path),
+                         "/org/freedesktop/portal/desktop/session/1/darling_loc%u", portal[0]);
+                dbus_message_iter_init(msg, &args);
+                for (dbus_message_iter_recurse(&args, &options);
+                     dbus_message_iter_get_arg_type(&options) == DBUS_TYPE_DICT_ENTRY; dbus_message_iter_next(&options)) {
+                    const char* key;
+                    dbus_message_iter_recurse(&options, &option);
+                    dbus_message_iter_get_basic(&option, &key);
+                    dbus_message_iter_next(&option);
+                    dbus_message_iter_recurse(&option, &value);
+                    if (strcmp(key, "accuracy") == 0) dbus_message_iter_get_basic(&value, &portal[2]);
+                    if (strcmp(key, "distance-threshold") == 0) dbus_message_iter_get_basic(&value, &portal[3]);
+                }
                 DBusMessage* rep = dbus_message_new_method_return(msg);
                 DBusMessageIter iter;
                 dbus_message_iter_init_append(rep, &iter);
@@ -289,6 +313,7 @@ static struct mock_server* start_mock_server(const char* bus_address, int mode)
                 dbus_connection_flush(conn);
                 dbus_message_unref(rep);
             } else if (dbus_message_is_method_call(msg, "org.freedesktop.portal.Session", "Close")) {
+                if (strcmp(dbus_message_get_path(msg), session_path) == 0) portal[1]++;
                 DBusMessage* rep = dbus_message_new_method_return(msg);
                 dbus_connection_send(conn, rep, NULL);
                 dbus_connection_flush(conn);
@@ -385,6 +410,17 @@ static struct mock_server* start_mock_server(const char* bus_address, int mode)
     return s;
 }
 
+static int portal_is(struct mock_server* s, unsigned int created, unsigned int closed, unsigned int accuracy,
+                     unsigned int distance)
+{
+    unsigned int now[4] = {0, 0, 0, 0};
+    char cmd = 'P';
+    write(s->control_fd, &cmd, 1);
+    read(s->control_fd, now, sizeof(now));
+    printf("created %u closed %u accuracy %u distance %u\n", now[0], now[1], now[2], now[3]);
+    return now[0] == created && now[1] == closed && now[2] == accuracy && now[3] == distance;
+}
+
 static void stop_mock_server(struct mock_server* s)
 {
     if (!s) return;
@@ -449,6 +485,28 @@ int main(int argc, char* argv[])
     CHECK(g_last_fix.timestamp >= 1700000000.0);
     CHECK(g_last_auth == LOCATIOND_AUTH_AUTHORIZED);
 
+    /* A portal session keeps its parameters, so new ones need a new session */
+    printf("=== Portal parameter changes ===\n");
+    CHECK(portal_is(portal_server, 1, 0, 5, 0));
+    CHECK(locationd_dbus_update_parameters(-2.0, -1.0) == 0);
+    CHECK(portal_is(portal_server, 1, 0, 5, 0)); // the same for the portal
+    CHECK(locationd_dbus_update_parameters(1000.0, -1.0) == 0);
+    CHECK(portal_is(portal_server, 2, 1, 3, 0));
+    CHECK(locationd_dbus_update_parameters(1000.0, 250.0) == 0);
+    CHECK(portal_is(portal_server, 3, 2, 3, 250));
+    g_fix_count = 0;
+    cmd = 'F';
+    write(portal_server->control_fd, &cmd, 1);
+    for (int i = 0; i < 20 && g_fix_count == 0; i++)
+        locationd_dbus_process_messages(50);
+    CHECK(g_fix_count == 1);
+    cmd = 'C';
+    write(portal_server->control_fd, &cmd, 1);
+    for (int i = 0; i < 10; i++)
+        locationd_dbus_process_messages(50);
+    CHECK(locationd_dbus_update_parameters(1000.0, 250.0) == 0);
+    CHECK(portal_is(portal_server, 4, 2, 3, 250)); // the host closed it: the same parameters need a new one too
+
     /* Test 3: Portal permission denial */
     printf("=== Test 3: Portal permission denial ===\n");
     g_error_count = 0;
@@ -462,6 +520,9 @@ int main(int argc, char* argv[])
 
     CHECK(g_error_count == 1);
     CHECK(g_last_error == 1); // kCLErrorDenied = 1
+    CHECK(g_last_auth == LOCATIOND_AUTH_DENIED);
+    CHECK(locationd_dbus_update_parameters(-1.0, -1.0) == 0);
+    CHECK(portal_is(portal_server, 4, 2, 3, 250)); // new parameters do not ask again
     CHECK(g_last_auth == LOCATIOND_AUTH_DENIED);
 
     locationd_dbus_stop();
