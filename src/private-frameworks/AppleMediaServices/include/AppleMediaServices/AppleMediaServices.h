@@ -4,6 +4,7 @@
 #ifndef APPLE_MEDIA_SERVICES_H
 #define APPLE_MEDIA_SERVICES_H
 
+#import <Accounts/ACAccountStore.h>
 #import <Foundation/Foundation.h>
 
 extern NSErrorDomain const AMSErrorDomain;
@@ -23,6 +24,14 @@ extern NSString *NSStringFromBagValueType(AMSBagValueType type);
 
 // Imported by Books. macOS 26 has the same value.
 extern const NSInteger AMSLookupMaximumBatchSize;
+
+@interface ACAccountStore (AppleMediaServices)
+
+// One store for each media type, and one for nil.
++ (ACAccountStore *)ams_sharedAccountStore;
++ (ACAccountStore *)ams_sharedAccountStoreForMediaType:(NSString *)mediaType;
+
+@end
 
 @interface AMSBagValue : NSObject
 
