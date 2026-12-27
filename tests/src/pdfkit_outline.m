@@ -4,6 +4,7 @@
 #import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
 #import <PDFKit/PDFKit.h>
+#import <objc/runtime.h>
 #include <stdio.h>
 #include <sys/resource.h>
 
@@ -221,6 +222,89 @@ static void testBroken(void)
         CHECK([doc outlineRoot] == nil);
 }
 
+// An object that Onyx2D raises for when it is first used.
+static NSString *const g_raising = @"<< /Length 999999999 >>\nstream\n\nendstream";
+
+static NSUInteger g_pageLoads = 0;
+static IMP g_pageAtIndex;
+static id countPageAtIndex(id self, SEL selector, NSUInteger index)
+{
+    g_pageLoads++;
+    return ((id (*)(id, SEL, NSUInteger))g_pageAtIndex)(self, selector, index);
+}
+
+static void testHostile(void)
+{
+    // the raising object as a destination, an action, a name tree node, a page tree node and a /Next
+    g_pageTree = @"<< /Type /Pages /Kids [3 0 R 10 0 R 4 0 R 5 0 R] /Count 3 >>";
+    PDFDocument *doc = document(@"/Outlines 6 0 R /Names << /Dests 12 0 R >>", [NSArray arrayWithObjects:
+        @"<< /First 7 0 R >>",                                                 // 6
+        @"<< /Title (dest) /Dest 9 0 R /Next 8 0 R >>",
+        @"<< /Title (action) /A 9 0 R /Next 11 0 R >>",                        // 8
+        g_raising,
+        @"<< /Type /Pages /Parent 2 0 R /Kids [9 0 R] /Count 0 >>",           // 10
+        @"<< /Title (read page) /Dest [3 0 R /Fit] /Next 13 0 R >>",
+        @"<< /Names [(a) [3 0 R /Fit]] /Kids [9 0 R] >>",                      // 12
+        @"<< /Title (read name) /Dest (a) /Next 14 0 R >>",
+        @"<< /Title (unread page) /Dest [4 0 R /Fit] /Next 9 0 R >>",         // 14
+        nil]);
+    g_pageTree = @"<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>";
+    PDFOutline *root = nil;
+    @try {
+        root = [doc outlineRoot];
+    } @catch (NSException *exception) {
+        CHECK(!"outlineRoot raised");
+    }
+    CHECK([root numberOfChildren] == 5);
+    if ([root numberOfChildren] == 5) {
+        CHECK([[[root childAtIndex:0] label] isEqualToString:@"dest"] && [[root childAtIndex:0] action] == nil);
+        CHECK([[[root childAtIndex:1] label] isEqualToString:@"action"] && [[root childAtIndex:1] action] == nil);
+        CHECK([doc indexForPage:[[[root childAtIndex:2] destination] page]] == 0);
+        CHECK([doc indexForPage:[[[root childAtIndex:3] destination] page]] == 0);
+        CHECK([[root childAtIndex:4] destination] == nil);
+    }
+
+    // many name tree nodes that share one array: scanned once, else this takes minutes
+    NSString *array = [NSString stringWithFormat:@"[%@]",
+        [@"" stringByPaddingToLength:400000 withString:@"0 " startingAtIndex:0]];
+    NSString *nodes = [@"" stringByPaddingToLength:20000 * 30 withString:@"<< /Names 9 0 R /Kids 9 0 R >>"
+                                   startingAtIndex:0];
+    doc = document(@"/Outlines 6 0 R /Names << /Dests 8 0 R >>", [NSArray arrayWithObjects:
+        @"<< /First 7 0 R >>", @"<< /Dest (absent) >>",
+        [NSString stringWithFormat:@"<< /Kids [%@] >>", nodes], array, nil]);
+    NSDate *start = [NSDate date];
+    CHECK([[doc outlineRoot] numberOfChildren] == 1);
+    CHECK(-[start timeIntervalSinceNow] < 30);
+
+    // items that share one title and one URI share what is made of them
+    NSString *text = [@"" stringByPaddingToLength:1000 withString:@"a" startingAtIndex:0];
+    doc = document(@"/Outlines 6 0 R", [NSArray arrayWithObjects:
+        @"<< /First 7 0 R >>",
+        @"<< /Title 9 0 R /A << /S /URI /URI 10 0 R >> /Next 8 0 R >>",
+        @"<< /Title 9 0 R /A << /S /URI /URI 10 0 R >> >>",
+        [NSString stringWithFormat:@"(%@)", text],
+        [NSString stringWithFormat:@"(https://example.org/%@)", text], nil]);
+    root = [doc outlineRoot];
+    CHECK([root numberOfChildren] == 2);
+    PDFOutline *first = [root childAtIndex:0], *second = [root childAtIndex:1];
+    CHECK([[first label] isEqualToString:text] && [first label] == [second label]);
+    NSURL *url = [(PDFActionURL *)[first action] URL];
+    CHECK(url != nil && url == [(PDFActionURL *)[second action] URL]);
+
+    // a page that cannot be made is tried once, however many items lead there
+    NSMutableArray *items = [NSMutableArray arrayWithObject:@"<< /First 7 0 R >>"];
+    for (int i = 0; i < 100; i++)
+        [items addObject:[NSString stringWithFormat:@"<< /Dest [3 0 R /Fit] /Next %d 0 R >>", 8 + i]];
+    g_firstPage = @"/Rotate 45";
+    doc = document(@"/Outlines 6 0 R", items);
+    g_firstPage = @"";
+    Method method = class_getInstanceMethod([PDFDocument class], @selector(pageAtIndex:));
+    g_pageAtIndex = method_setImplementation(method, (IMP)countPageAtIndex);
+    CHECK([[doc outlineRoot] numberOfChildren] == 100);
+    method_setImplementation(method, g_pageAtIndex);
+    CHECK(g_pageLoads == 1);
+}
+
 @interface TestOutline : PDFOutline
 @end
 @implementation TestOutline
@@ -404,6 +488,7 @@ int main(void)
         [NSApplication sharedApplication];
         testReading();
         testBroken();
+        testHostile();
         testTree();
         testActions();
     }

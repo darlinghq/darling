@@ -20,7 +20,8 @@
 // The table of contents of a document, read from the file as the PDF specification (ISO 32000-1,
 // 12.3 and 12.6) describes it: /Outlines, /Dest, the GoTo, URI and Named actions, and named
 // destinations in /Names /Dests or the older /Dests dictionary. The file may be broken: every
-// walk is iterative and visits a dictionary once, and depth and number of items are bounded.
+// walk is iterative and visits a dictionary or array once, and depth and number of items are bounded.
+// Onyx2D parses an object when it is first used and may raise then: what was read is kept.
 // Test: tests/src/pdfkit_outline.m
 
 #import <PDFKit/PDFDocument.h>
@@ -59,6 +60,10 @@ static BOOL visit(CFMutableSetRef seen, const void *object)
     CGPDFDictionaryRef _catalog;
     CFMutableDictionaryRef _pageNumbers; // page dictionary -> index + 1
     NSMutableDictionary *_names; // name bytes -> NSValue of the destination object
+    // Many items may share one string object: what it makes is made once and shared.
+    CFMutableDictionaryRef _labels, _urls; // string -> NSString or NSURL, NSNull if it makes none
+    NSMutableIndexSet *_unreadablePages;
+    BOOL _raised;
 }
 - (instancetype)initWithDocument:(PDFDocument *)document;
 - (PDFOutline *)readRoot;
@@ -70,7 +75,9 @@ static BOOL visit(CFMutableSetRef seen, const void *object)
 {
     if ((self = [super init])) {
         _document = document;
-        _catalog = CGPDFDocumentGetCatalog([document documentRef]);
+        _labels = CFDictionaryCreateMutable(NULL, 0, NULL, &kCFTypeDictionaryValueCallBacks);
+        _urls = CFDictionaryCreateMutable(NULL, 0, NULL, &kCFTypeDictionaryValueCallBacks);
+        _unreadablePages = [[NSMutableIndexSet alloc] init];
     }
     return self;
 }
@@ -80,35 +87,51 @@ static BOOL visit(CFMutableSetRef seen, const void *object)
     if (_pageNumbers)
         CFRelease(_pageNumbers);
     [_names release];
+    CFRelease(_labels);
+    CFRelease(_urls);
+    [_unreadablePages release];
     [super dealloc];
+}
+
+// Logged once: a file can lead to the same broken object again and again.
+- (void)noteException:(NSException *)exception
+{
+    if (!_raised)
+        NSLog(@"PDFKit: table of contents not fully read: %@", exception);
+    _raised = YES;
 }
 
 // The page tree is walked once: CGPDFDocumentGetPage walks it from the start for every page.
 - (void)readPageNumbers
 {
     _pageNumbers = CFDictionaryCreateMutable(NULL, 0, NULL, NULL);
-    CGPDFDictionaryRef tree;
-    if (!CGPDFDictionaryGetDictionary(_catalog, "Pages", &tree))
-        return;
     CFMutableSetRef seen = CFSetCreateMutable(NULL, 0, NULL);
-    NSMutableArray *nodes = [NSMutableArray arrayWithObject: [NSValue valueWithPointer: tree]];
-    NSUInteger number = 0, count = [_document pageCount];
-    while ([nodes count] > 0 && number < count) {
-        CGPDFDictionaryRef node = [[nodes lastObject] pointerValue];
-        [nodes removeLastObject];
-        CGPDFArrayRef kids;
-        if (!CGPDFDictionaryGetArray(node, "Kids", &kids)) {
-            CFDictionaryAddValue(_pageNumbers, node, (const void *)(uintptr_t)++number);
-        } else if (visit(seen, node)) {
-            // the first kid goes on last, to be taken next
-            for (size_t i = CGPDFArrayGetCount(kids); i > 0; i--) {
-                CGPDFDictionaryRef kid;
-                if (CGPDFArrayGetDictionary(kids, i - 1, &kid))
-                    [nodes addObject: [NSValue valueWithPointer: kid]];
+    @try {
+        CGPDFDictionaryRef tree;
+        NSMutableArray *nodes = [NSMutableArray array];
+        if (CGPDFDictionaryGetDictionary(_catalog, "Pages", &tree))
+            [nodes addObject: [NSValue valueWithPointer: tree]];
+        NSUInteger number = 0, count = [_document pageCount];
+        while ([nodes count] > 0 && number < count) {
+            CGPDFDictionaryRef node = [[nodes lastObject] pointerValue];
+            [nodes removeLastObject];
+            CGPDFArrayRef kids;
+            if (!CGPDFDictionaryGetArray(node, "Kids", &kids)) {
+                CFDictionaryAddValue(_pageNumbers, node, (const void *)(uintptr_t)++number);
+            } else if (visit(seen, node) && visit(seen, kids)) {
+                // the first kid goes on last, to be taken next
+                for (size_t i = CGPDFArrayGetCount(kids); i > 0; i--) {
+                    CGPDFDictionaryRef kid;
+                    if (CGPDFArrayGetDictionary(kids, i - 1, &kid))
+                        [nodes addObject: [NSValue valueWithPointer: kid]];
+                }
             }
         }
+    } @catch (NSException *exception) {
+        [self noteException: exception];
+    } @finally {
+        CFRelease(seen);
     }
-    CFRelease(seen);
 }
 
 - (PDFPage *)pageWithDictionary:(CGPDFDictionaryRef)dictionary
@@ -124,52 +147,61 @@ static BOOL visit(CFMutableSetRef seen, const void *object)
     return ref && CGPDFPageGetDictionary(ref) == dictionary ? page : nil;
 }
 
-// Counted from 1.
+// Counted from 1. A page that failed is not tried again.
 - (PDFPage *)pageAtNumber:(NSUInteger)number
 {
+    if ([_unreadablePages containsIndex: number])
+        return nil;
+    PDFPage *page = nil;
     // Onyx2D raises for some broken page entries, such as a /Rotate that is no right angle.
     @try {
-        return [_document pageAtIndex: number - 1];
+        page = [_document pageAtIndex: number - 1];
     } @catch (NSException *exception) {
         NSLog(@"PDFKit: outline destination on unreadable page %lu: %@", (unsigned long)number, exception);
-        return nil;
     }
+    if (!page)
+        [_unreadablePages addIndex: number];
+    return page;
 }
 
 // The name tree of /Names /Dests.
 - (void)readNames
 {
     _names = [[NSMutableDictionary alloc] init];
-    CGPDFDictionaryRef names, tree;
-    if (!CGPDFDictionaryGetDictionary(_catalog, "Names", &names)
-            || !CGPDFDictionaryGetDictionary(names, "Dests", &tree))
-        return;
     CFMutableSetRef seen = CFSetCreateMutable(NULL, 0, NULL);
-    NSMutableArray *nodes = [NSMutableArray arrayWithObject: [NSValue valueWithPointer: tree]];
-    visit(seen, tree);
-    // The list grows while it is walked: no recursion.
-    for (NSUInteger n = 0; n < [nodes count] && n < maximumItems; n++) {
-        CGPDFDictionaryRef node = [[nodes objectAtIndex: n] pointerValue];
-        CGPDFArrayRef array;
-        if (CGPDFDictionaryGetArray(node, "Names", &array)) {
-            size_t count = CGPDFArrayGetCount(array);
-            for (size_t i = 0; i + 1 < count && [_names count] < maximumItems; i += 2) {
-                CGPDFStringRef key;
-                CGPDFObjectRef value;
-                if (CGPDFArrayGetString(array, i, &key) && CGPDFArrayGetObject(array, i + 1, &value) && value)
-                    [_names setObject: [NSValue valueWithPointer: value] forKey: stringBytes(key)];
+    @try {
+        CGPDFDictionaryRef names, tree;
+        NSMutableArray *nodes = [NSMutableArray array];
+        if (CGPDFDictionaryGetDictionary(_catalog, "Names", &names)
+                && CGPDFDictionaryGetDictionary(names, "Dests", &tree) && visit(seen, tree))
+            [nodes addObject: [NSValue valueWithPointer: tree]];
+        // The list grows while it is walked: no recursion.
+        for (NSUInteger n = 0; n < [nodes count] && n < maximumItems; n++) {
+            CGPDFDictionaryRef node = [[nodes objectAtIndex: n] pointerValue];
+            CGPDFArrayRef array;
+            if (CGPDFDictionaryGetArray(node, "Names", &array) && visit(seen, array)) {
+                size_t count = CGPDFArrayGetCount(array);
+                for (size_t i = 0; i + 1 < count && [_names count] < maximumItems; i += 2) {
+                    CGPDFStringRef key;
+                    CGPDFObjectRef value;
+                    if (CGPDFArrayGetString(array, i, &key) && CGPDFArrayGetObject(array, i + 1, &value) && value)
+                        [_names setObject: [NSValue valueWithPointer: value] forKey: stringBytes(key)];
+                }
+            }
+            if (CGPDFDictionaryGetArray(node, "Kids", &array) && visit(seen, array)) {
+                size_t count = CGPDFArrayGetCount(array);
+                for (size_t i = 0; i < count && [nodes count] < maximumItems; i++) {
+                    CGPDFDictionaryRef kid;
+                    if (CGPDFArrayGetDictionary(array, i, &kid) && visit(seen, kid))
+                        [nodes addObject: [NSValue valueWithPointer: kid]];
+                }
             }
         }
-        if (CGPDFDictionaryGetArray(node, "Kids", &array)) {
-            size_t count = CGPDFArrayGetCount(array);
-            for (size_t i = 0; i < count && [nodes count] < maximumItems; i++) {
-                CGPDFDictionaryRef kid;
-                if (CGPDFArrayGetDictionary(array, i, &kid) && visit(seen, kid))
-                    [nodes addObject: [NSValue valueWithPointer: kid]];
-            }
-        }
+    } @catch (NSException *exception) {
+        [self noteException: exception];
+    } @finally {
+        CFRelease(seen);
     }
-    CFRelease(seen);
 }
 
 - (PDFDestination *)destinationFromArray:(CGPDFArrayRef)array
@@ -234,6 +266,32 @@ static BOOL visit(CFMutableSetRef seen, const void *object)
     return nil;
 }
 
+- (NSString *)labelFromString:(CGPDFStringRef)string
+{
+    id label = (id)CFDictionaryGetValue(_labels, string);
+    if (!label) {
+        NSString *text = (NSString *)CGPDFStringCopyTextString(string);
+        label = text ? (id)text : (id)[NSNull null];
+        CFDictionaryAddValue(_labels, string, label);
+        [text release];
+    }
+    return label == [NSNull null] ? nil : label;
+}
+
+- (NSURL *)URLFromString:(CGPDFStringRef)string
+{
+    id url = (id)CFDictionaryGetValue(_urls, string);
+    if (!url) {
+        NSString *text = [[NSString alloc] initWithData: stringBytes(string) encoding: NSUTF8StringEncoding];
+        url = [text length] ? (id)[NSURL URLWithString: text] : nil;
+        if (!url)
+            url = [NSNull null];
+        CFDictionaryAddValue(_urls, string, url);
+        [text release];
+    }
+    return url == [NSNull null] ? nil : url;
+}
+
 // Returns a retained action, or nil.
 - (PDFAction *)newActionFromDictionary:(CGPDFDictionaryRef)action
 {
@@ -250,9 +308,7 @@ static BOOL visit(CFMutableSetRef seen, const void *object)
     if (!strcmp(type, "URI")) {
         if (!CGPDFDictionaryGetString(action, "URI", &string))
             return nil;
-        NSData *bytes = stringBytes(string);
-        NSString *text = [[[NSString alloc] initWithData: bytes encoding: NSUTF8StringEncoding] autorelease];
-        NSURL *url = [text length] ? [NSURL URLWithString: text] : nil;
+        NSURL *url = [self URLFromString: string];
         return url ? [[PDFActionURL alloc] initWithURL: url] : nil;
     }
     if (!strcmp(type, "Named") && CGPDFDictionaryGetName(action, "N", &name)) {
@@ -272,12 +328,8 @@ static BOOL visit(CFMutableSetRef seen, const void *object)
     CGPDFInteger count;
     CGPDFObjectRef object;
     CGPDFDictionaryRef action;
-    if (CGPDFDictionaryGetString(dictionary, "Title", &title)) {
-        CFStringRef text = CGPDFStringCopyTextString(title);
-        [item setLabel: (NSString *)text];
-        if (text)
-            CFRelease(text);
-    }
+    if (CGPDFDictionaryGetString(dictionary, "Title", &title))
+        [item setLabel: [self labelFromString: title]];
     // GUESS: an item with a negative or no /Count is closed.
     [item setIsOpen: CGPDFDictionaryGetInteger(dictionary, "Count", &count) && count > 0];
     // /Dest and /A exclude each other; /Dest wins in a file that has both (GUESS).
@@ -295,36 +347,48 @@ static BOOL visit(CFMutableSetRef seen, const void *object)
 // Breadth first, following /First and /Next only: /Parent, /Last and /Prev are not trusted.
 - (PDFOutline *)readRoot
 {
-    CGPDFDictionaryRef outlines;
-    if (!_catalog || !CGPDFDictionaryGetDictionary(_catalog, "Outlines", &outlines))
-        return nil;
-    PDFOutline *root = [[[PDFOutline alloc] init] autorelease];
-    [root setIsOpen: YES];
+    PDFOutline *root = nil;
     CFMutableSetRef seen = CFSetCreateMutable(NULL, 0, NULL);
-    NSMutableArray *dictionaries = [NSMutableArray arrayWithObject: [NSValue valueWithPointer: outlines]];
-    NSMutableArray *items = [NSMutableArray arrayWithObject: root];
-    NSMutableArray *depths = [NSMutableArray arrayWithObject: [NSNumber numberWithUnsignedInteger: 0]];
-    visit(seen, outlines);
-    for (NSUInteger n = 0; n < [items count]; n++) {
-        NSUInteger depth = [[depths objectAtIndex: n] unsignedIntegerValue];
-        CGPDFDictionaryRef dictionary = [[dictionaries objectAtIndex: n] pointerValue];
-        const char *key = "First";
-        while (depth < maximumDepth && [items count] < maximumItems
-                && CGPDFDictionaryGetDictionary(dictionary, key, &dictionary) && visit(seen, dictionary)) {
-            NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
-            PDFOutline *item = [[PDFOutline alloc] init];
-            [self readItem: dictionary into: item];
-            PDFOutline *parent = [items objectAtIndex: n];
-            [parent insertChild: item atIndex: [parent numberOfChildren]];
-            [dictionaries addObject: [NSValue valueWithPointer: dictionary]];
-            [items addObject: item];
-            [depths addObject: [NSNumber numberWithUnsignedInteger: depth + 1]];
-            [item release];
-            [pool drain];
-            key = "Next";
+    @try {
+        CGPDFDictionaryRef outlines;
+        _catalog = CGPDFDocumentGetCatalog([_document documentRef]);
+        if (_catalog && CGPDFDictionaryGetDictionary(_catalog, "Outlines", &outlines)) {
+            root = [[[PDFOutline alloc] init] autorelease];
+            [root setIsOpen: YES];
+            NSMutableArray *dictionaries = [NSMutableArray arrayWithObject: [NSValue valueWithPointer: outlines]];
+            NSMutableArray *items = [NSMutableArray arrayWithObject: root];
+            NSMutableArray *depths = [NSMutableArray arrayWithObject: [NSNumber numberWithUnsignedInteger: 0]];
+            visit(seen, outlines);
+            for (NSUInteger n = 0; n < [items count]; n++) {
+                NSUInteger depth = [[depths objectAtIndex: n] unsignedIntegerValue];
+                CGPDFDictionaryRef dictionary = [[dictionaries objectAtIndex: n] pointerValue];
+                const char *key = "First";
+                while (depth < maximumDepth && [items count] < maximumItems
+                        && CGPDFDictionaryGetDictionary(dictionary, key, &dictionary) && visit(seen, dictionary)) {
+                    NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+                    PDFOutline *item = [[PDFOutline alloc] init];
+                    @try {
+                        [self readItem: dictionary into: item];
+                    } @catch (NSException *exception) {
+                        // the item stays, without what could not be read
+                        [self noteException: exception];
+                    }
+                    PDFOutline *parent = [items objectAtIndex: n];
+                    [parent insertChild: item atIndex: [parent numberOfChildren]];
+                    [dictionaries addObject: [NSValue valueWithPointer: dictionary]];
+                    [items addObject: item];
+                    [depths addObject: [NSNumber numberWithUnsignedInteger: depth + 1]];
+                    [item release];
+                    [pool drain];
+                    key = "Next";
+                }
+            }
         }
+    } @catch (NSException *exception) {
+        [self noteException: exception];
+    } @finally {
+        CFRelease(seen);
     }
-    CFRelease(seen);
     return root;
 }
 
