@@ -300,3 +300,8 @@ MAILUI_FWD_CLASS(RichMessageCellView)
 MAILUI_FWD_CLASS(RichMessageChildCellView)
 
 #undef MAILUI_FWD_CLASS
+
+@implementation MUICollectionView (Layout)
+// GUESS: with NO, Mail raises an exception while it makes its first window. See PROVENANCE.md.
+- (BOOL)_tryToEncapsulateSubtreeLayout { return YES; }
+@end

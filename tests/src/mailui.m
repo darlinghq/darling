@@ -768,6 +768,9 @@ int main(void)
 		NSCell *cell = [[NSClassFromString(@"MUIAddressTokenAttachmentCell") alloc] init];
 		if ([[cell methodSignatureForSelector:@selector(cellSize)] methodReturnLength] != sizeof(NSSize)) { fprintf(stderr, "FAIL inherited signature\n"); ++f; }
 		[cell release];
+		NSView *list = [[NSClassFromString(@"MUICollectionView") alloc] initWithFrame:NSZeroRect];
+		if (![(id)list _tryToEncapsulateSubtreeLayout]) { fprintf(stderr, "FAIL layout of MUICollectionView\n"); ++f; }
+		[list release];
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {
 			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;
