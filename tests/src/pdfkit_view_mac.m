@@ -50,7 +50,7 @@ static NSScrollView *scrollView(void)
 static NSRect placeOf(NSUInteger index)
 {
     PDFPage *page = [[view document] pageAtIndex:index];
-    NSRect box = [view convertRect:[page boundsForBox:kPDFDisplayBoxCropBox] fromPage:page];
+    NSRect box = [view convertRect:NSRectFromCGRect([page boundsForBox:kPDFDisplayBoxCropBox]) fromPage:page];
     return [[view documentView] convertRect:box fromView:view];
 }
 
