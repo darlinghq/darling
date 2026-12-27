@@ -1,0 +1,146 @@
+name: macOS host
+
+# The DARLING_HOST_XNU build, which no Linux job configures: builds libsystem_kernel for arm64, x86_64 and both on a
+# macOS runner of each architecture and checks it with tests/host-xnu/run.sh. Each runner runs the programs of its own
+# architecture, the arm64 one also those of x86_64 if it has Rosetta. tests/host-xnu/probes.sh, which checks the checks
+# by building once more for each defect, is left to whoever changes them.
+#
+# The labels are the standard macOS 26 runners: the check of the CPU number holds what was measured on macOS 26.
+
+# The paths are what the build reads, headers included (ninja -t deps).
+
+on:
+  pull_request:
+    paths:
+    - 'cmake/**'
+    - 'CMakeLists.txt'
+    - 'tests/host-xnu/**'
+    - 'basic-headers/**'
+    - 'framework-include/**'
+    - 'Developer/**'
+    - 'src/launchd/liblaunch/**'
+    - 'src/libm/**'
+    - 'src/libsimple/**'
+    - 'src/external/IOKitUser'
+    - 'src/external/architecture'
+    - 'src/external/bootstrap_cmds'
+    - 'src/external/corefoundation'
+    - 'src/external/libc'
+    - 'src/external/libclosure'
+    - 'src/external/libdispatch'
+    - 'src/external/libmalloc'
+    - 'src/external/libplatform'
+    - 'src/external/libpthread'
+    - 'src/external/libxpc'
+    - 'src/external/xnu'
+    - '.gitmodules'
+    - '.github/workflows/macos-host.yaml'
+  push:
+    branches: [master]
+    paths:
+    - 'cmake/**'
+    - 'CMakeLists.txt'
+    - 'tests/host-xnu/**'
+    - 'basic-headers/**'
+    - 'framework-include/**'
+    - 'Developer/**'
+    - 'src/launchd/liblaunch/**'
+    - 'src/libm/**'
+    - 'src/libsimple/**'
+    - 'src/external/IOKitUser'
+    - 'src/external/architecture'
+    - 'src/external/bootstrap_cmds'
+    - 'src/external/corefoundation'
+    - 'src/external/libc'
+    - 'src/external/libclosure'
+    - 'src/external/libdispatch'
+    - 'src/external/libmalloc'
+    - 'src/external/libplatform'
+    - 'src/external/libpthread'
+    - 'src/external/libxpc'
+    - 'src/external/xnu'
+    - '.gitmodules'
+    - '.github/workflows/macos-host.yaml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
+
+permissions:
+  contents: read
+
+# bash -e -o pipefail: a failing command in front of tee fails the step
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # Same gate as actions.yaml and webkit.yaml.
+  approval:
+    if: >-
+      !(github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) &&
+      github.event_name != 'workflow_dispatch' &&
+      !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)
+    runs-on: ubuntu-latest
+    environment: ci-approval
+    steps:
+    - run: echo "Approved"
+
+  libsystem-kernel:
+    needs: approval
+    if: ${{ !cancelled() && (needs.approval.result == 'success' || needs.approval.result == 'skipped') }}
+    name: libsystem_kernel (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # arm64, Intel
+        runner: [macos-26, macos-26-intel]
+    steps:
+    - name: Checkout Darling
+      uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+
+    # What the configure and the headers of this mode read, no more
+    - name: Checkout submodules
+      run: |
+        # the URLs in .gitmodules are relative, and a fork has no copies of the submodules
+        git remote set-url origin https://github.com/darlinghq/darling.git
+        git submodule update --init --depth 1 --jobs 8 -- \
+          src/external/{xnu,bootstrap_cmds,libc,libmalloc,libplatform,libpthread,libclosure,libdispatch,libxpc,IOKitUser,corefoundation,architecture}
+        git -C src/external/corefoundation submodule update --init --depth 1 -- submodules/swift-corelibs-foundation
+
+    - name: Show the machine
+      run: |
+        sw_vers
+        uname -m
+        xcodebuild -version
+        cmake --version
+        ninja --version
+
+    - name: Build and check
+      run: sh tests/host-xnu/run.sh "$RUNNER_TEMP/host-xnu" 2>&1 | tee "$RUNNER_TEMP/host-xnu.log"
+
+    # Without Rosetta run.sh passes without the x86_64 programs: say so on the run's page. An Intel machine can never run
+    # the arm64 ones, so that is no warning.
+    - name: Report what was not run
+      if: ${{ !cancelled() }}
+      run: |
+        if [ -f "$RUNNER_TEMP/host-xnu.log" ]; then
+          sed -n 's/^SKIP (f) x86_64/::warning::Not run: (f) x86_64/p' "$RUNNER_TEMP/host-xnu.log"
+        fi
+
+    - name: Upload the logs
+      if: ${{ failure() || cancelled() }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: host-xnu-logs-${{ matrix.runner }}
+        path: |
+          ${{ runner.temp }}/host-xnu.log
+          ${{ runner.temp }}/host-xnu/*.diff
+          ${{ runner.temp }}/host-xnu/*/test/
+        if-no-files-found: ignore
+        retention-days: 7

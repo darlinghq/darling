@@ -35,6 +35,10 @@ show() {
 	if [ "$(wc -l < "$1")" -le 20 ]; then cat "$1"; else head -10 "$1"; echo ...; tail -10 "$1"; fi | sed 's/^/    /'
 }
 
+# Printed because the _os_cpu_number() check relies on the register in which macOS 26.1 keeps the number, which is
+# undocumented
+echo "host-xnu: macOS $(sw_vers -productVersion), $(uname -m)"
+
 # (c), the lists alone: a name that only one architecture exports is one that is known to
 sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$here/exports-arch-only.txt" | awk '{print $1, $2}' | LC_ALL=C sort > "$build/arch-only.expected"
 {
@@ -173,6 +177,10 @@ for arch in arm64 x86_64; do
 		continue
 	fi
 	if ! arch -$arch /usr/bin/true > /dev/null 2>&1; then
+		if [ "$(uname -m)" = $arch ]; then
+			fail "(f) $arch: this machine cannot run its own architecture"
+			continue
+		fi
 		if [ $arch = x86_64 ]; then why="Rosetta is missing"; else why="this machine cannot run it"; fi
 		echo "SKIP (f) $arch: THE $arch PROGRAMS WERE NOT RUN, $why" >&2
 		skipped="$skipped $arch"
@@ -248,7 +256,7 @@ END
 		if $host "$t/cpu.c" -o "$t/cpu" > "$t/cpu.log" 2>&1 && "$t/cpu"; then
 			pass "(f) $arch: _os_cpu_number matches pthread_cpu_number_np"
 		else
-			fail "(f) $arch: _os_cpu_number matches pthread_cpu_number_np"
+			fail "(f) $arch: _os_cpu_number matches pthread_cpu_number_np (measured on macOS 26.1; another version may keep the number elsewhere)"
 			head -5 "$t/cpu.log" | sed 's/^/    /'
 		fi
 	fi
