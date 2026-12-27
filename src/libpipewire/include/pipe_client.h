@@ -251,6 +251,8 @@ int darling_pw_stream_wait(struct darling_pw_stream* stream, int timeout_ms);
 /* Waits for a process event or a change of the state since the last call. Returns 1 for one, 0 when the time is up. For
  * macOS code instead of the callbacks: PipeWire's thread is not one of its threads, and must not run it. */
 int darling_pw_stream_wait_event(struct darling_pw_stream* stream, int timeout_ms);
+/* Ends such a wait of another thread, or the next one if none waits. */
+void darling_pw_stream_wake(struct darling_pw_stream* stream);
 int darling_pw_stream_set_active(struct darling_pw_stream* stream, int active);
 int darling_pw_stream_flush(struct darling_pw_stream* stream);
 
