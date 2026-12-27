@@ -71,7 +71,7 @@ extension UIView {
         var value: Value
         let invalidation: InvalidationType
 
-        @available(*, unavailable, message: "@UIView.Invalidating can only be used on subclasses of UIView")
+        @available(*, unavailable, message: "use @Invalidating for a property of a UIView subclass")
         public var wrappedValue: Value {
             get { fatalError() }
             set { fatalError() }
@@ -254,7 +254,7 @@ extension UIViewController {
         var value: Value?
 
         @available(*, unavailable,
-            message: "@UIViewController.ViewLoading can only be used on subclasses of UIViewController")
+            message: "use @ViewLoading for a property of a UIViewController subclass")
         public var wrappedValue: Value {
             get { fatalError() }
             set { fatalError() }
