@@ -468,6 +468,12 @@ __attribute__((visibility("hidden"))) @interface DarlingEFObservedEnd : NSObject
 	for (id object in self) [result ef_addOptionalObject:map(object)];
 	return result;
 }
+- (NSString *)ef_shortDescriptionStringWithLimit:(NSUInteger)limit
+{
+	NSUInteger count = MIN(limit, self.count);
+	NSString *shown = [[self subarrayWithRange:NSMakeRange(0, count)] componentsJoinedByString:@", "];
+	return count == self.count ? [NSString stringWithFormat:@"[%@]", shown] : [NSString stringWithFormat:@"[%@; %lu in all]", shown, (unsigned long)self.count];
+}
 @end
 
 @implementation NSMutableArray (EmailFoundationAdditions)

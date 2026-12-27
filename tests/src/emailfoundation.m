@@ -652,6 +652,9 @@ int main(void)
 		NSError *error = [NSError errorWithDomain:a code:3 userInfo:nil];
 		if (!error.ef_match(@"a", 3) || error.ef_match(@"a", 4) || error.ef_match(@"b", 3)) { fprintf(stderr, "FAIL ef_match\n"); ++f; }
 		f += check_observing();
+		NSArray *numbers = @[@1, @2, @3];
+		if (![[numbers ef_shortDescriptionStringWithLimit:3] isEqual:@"[1, 2, 3]"] || ![[numbers ef_shortDescriptionStringWithLimit:2] isEqual:@"[1, 2; 3 in all]"]
+			|| ![[@[] ef_shortDescriptionStringWithLimit:0] isEqual:@"[]"] || ![[@[@{@"description": @"x"}] ef_shortDescriptionStringWithLimit:9] containsString:@"="]) { fprintf(stderr, "FAIL short description\n"); ++f; }
 		f += check_locked();
 		f += check_schedulers();
 		EFDevice *device = [NSClassFromString(@"EFDevice") currentDevice];

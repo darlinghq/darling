@@ -285,6 +285,7 @@ EMAILFOUNDATION_EXPORT @interface _EFSamplingObservable : EFObservable @end
 - (BOOL)ef_any:(BOOL (^)(id object))test;
 - (NSArray *)ef_filter:(BOOL (^)(id object))test;
 - (NSArray *)ef_compactMap:(id (^)(id object))map;
+- (NSString *)ef_shortDescriptionStringWithLimit:(NSUInteger)limit;
 @end
 
 @interface NSMutableArray (EmailFoundationAdditions)
