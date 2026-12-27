@@ -215,6 +215,199 @@ final class MapCoordinator: NSObject, @preconcurrency MKMapViewDelegate {
 		// The map can change while SwiftUI updates its views, when a program may not change its state.
 		DispatchQueue.main.async { for action in actions { action(context) } }
 	}
+
+	// MARK: Markers and annotations
+
+	private struct MarkKey: Hashable {
+		var tag: AnyHashable?, ids: [AnyHashable], title: String?, latitude = 0.0, longitude = 0.0, isView: Bool
+		init(_ mark: MapContentList.Mark, _ title: String?) {
+			if case .view = mark.symbol { isView = true } else { isView = false }
+			tag = mark.traits.tag
+			ids = mark.traits.ids
+			guard tag == nil, ids.isEmpty else { return }
+			self.title = title
+			latitude = mark.coordinate.latitude
+			longitude = mark.coordinate.longitude
+		}
+	}
+
+	private func updateMarks(_ map: MKMapView, _ host: MapHost) {
+		var old = Dictionary(grouping: marks) { MarkKey($0.mark, $0.title) }
+		var added: [MapMark] = [], kept: [MapMark] = []
+		marks = host.list.marks.map { mark in
+			let title = mark.title(host.environment), key = MarkKey(mark, title)
+			guard let annotation = old[key]?.first else {
+				let annotation = MapMark(mark, title: title)
+				added.append(annotation)
+				return annotation
+			}
+			old[key]?.removeFirst()
+			annotation.mark = mark
+			if annotation.title != title { annotation.title = title }
+			let (a, b) = (annotation.coordinate, mark.coordinate)
+			if a.latitude != b.latitude || a.longitude != b.longitude { annotation.coordinate = b }
+			kept.append(annotation)
+			return annotation
+		}
+		let removed = old.values.flatMap { $0 }
+		if !removed.isEmpty { map.removeAnnotations(removed) }
+		if !added.isEmpty { map.addAnnotations(added) }
+		for annotation in kept { if let view = map.view(for: annotation) { configure(view, annotation) } }
+	}
+
+	func mapView(_ map: MKMapView, viewFor annotation: any MKAnnotation) -> MKAnnotationView? {
+		guard let annotation = annotation as? MapMark else { return nil }
+		let view: MKAnnotationView
+		if case .view = annotation.mark.symbol {
+			view = MKAnnotationView(annotation: annotation, reuseIdentifier: nil)
+		} else {
+			view = MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: nil)
+		}
+		configure(view, annotation)
+		return view
+	}
+
+	private func visibility(_ value: Visibility?) -> MKFeatureVisibility {
+		switch value {
+		case .hidden: .hidden
+		case .visible: .visible
+		default: .adaptive
+		}
+	}
+
+	private func configure(_ view: MKAnnotationView, _ annotation: MapMark) {
+		guard let environment = host?.environment else { return }
+		let mark = annotation.mark, traits = mark.traits
+		switch mark.symbol {
+		case .marker(let glyph, let systemImage, let image):
+			guard let view = view as? MKMarkerAnnotationView else { return }
+			view.titleVisibility = visibility(traits.titles)
+			view.subtitleVisibility = visibility(traits.subtitles)
+			view.markerTintColor = traits.tintColor.map { platformColor($0, environment) }
+			view.glyphText = glyph?(environment)
+			view.glyphImage = systemImage.flatMap(Self.symbol) ?? image.flatMap { PlatformImage(named: $0) }
+			// Only a marker with a tag can be selected.
+			view.isEnabled = traits.tag != nil
+		case .view(let content, let anchor):
+			let title = traits.titles == .hidden ? nil : annotation.title
+			show(content.modifier(AnnotationTitle(title: title)), in: view, anchor)
+		}
+	}
+
+	private static func symbol(_ name: String) -> PlatformImage? {
+		#if MAPKIT_UIKIT
+			PlatformImage(systemName: name)
+		#else
+			PlatformImage(systemSymbolName: name, accessibilityDescription: nil)
+		#endif
+	}
+
+	private func show(_ content: some View, in view: MKAnnotationView, _ anchor: UnitPoint) {
+		// QUIRK: the content gets the environment of the map. Tier 2 (black-box), macOS 26.7.3, tests/src/mapkit_swiftui.swift.
+		let environment = host?.environment ?? EnvironmentValues()
+		environment.followAllValues()
+		let content = AnyView(content.environment(\.self, environment))
+		let size: CGSize
+		#if MAPKIT_UIKIT
+			// A picture, because Darling's UIHostingController shows nothing but a UIViewRepresentable. It is drawn again
+			// when the map is updated, not when the state inside of the content changes.
+			let hosted = view.subviews.first as? UIImageView ?? UIImageView()
+			let renderer = ImageRenderer(content: content)
+			renderer.scale = max(1, environment.displayScale)
+			let picture = renderer.cgImage.map { UIImage(cgImage: $0, scale: renderer.scale, orientation: .up) }
+			hosted.image = picture
+			size = picture?.size ?? .zero
+		#else
+			let hosted = view.subviews.first as? NSHostingView<AnyView> ?? NSHostingView(rootView: content)
+			hosted.rootView = content
+			size = hosted.fittingSize
+		#endif
+		if hosted.superview !== view { view.addSubview(hosted) }
+		hosted.frame = CGRect(origin: .zero, size: size)
+		// The middle stays where it is: the map places the view again only if the offset changes.
+		view.frame = CGRect(x: view.frame.midX - size.width / 2, y: view.frame.midY - size.height / 2, width: size.width, height: size.height)
+		view.centerOffset = CGPoint(x: (0.5 - anchor.x) * size.width, y: (0.5 - anchor.y) * size.height)
+	}
+
+	// MARK: Shapes
+
+	private func isSame(_ a: any MKOverlay, _ b: any MKOverlay) -> Bool {
+		if a === b { return true }
+		guard type(of: a) == type(of: b), MKMapRectEqualToRect(a.boundingMapRect, b.boundingMapRect) else { return false }
+		guard let a = a as? MKMultiPoint, let b = b as? MKMultiPoint else { return a is MKCircle }
+		if let a = a as? MKPolygon, let b = b as? MKPolygon, a.interiorPolygons != b.interiorPolygons { return false }
+		guard a.pointCount == b.pointCount else { return false }
+		return (0 ..< a.pointCount).allSatisfy { MKMapPointEqualToPoint(a.points()[$0], b.points()[$0]) }
+	}
+
+	private func updateShapes(_ map: MKMapView, _ host: MapHost) {
+		let new = host.list.shapes
+		if shapes.count == new.count,
+		   zip(shapes, new).allSatisfy({ isSame($0.overlay, $1.overlay) && $0.traits.level == $1.traits.level }) {
+			for i in shapes.indices {
+				shapes[i].traits = new[i].traits
+				guard let renderer = map.renderer(for: shapes[i].overlay) as? MKOverlayPathRenderer else { continue }
+				configure(renderer, shapes[i])
+				renderer.setNeedsDisplay()
+			}
+			return
+		}
+		map.removeOverlays(shapes.map(\.overlay))
+		shapes = new
+		// GUESS: shapes are above the roads unless they say otherwise.
+		for shape in new { map.addOverlay(shape.overlay, level: shape.traits.level ?? .aboveRoads) }
+	}
+
+	private func configure(_ renderer: MKOverlayPathRenderer, _ shape: MapContentList.Shape) {
+		let traits = shape.traits, isLine = shape.overlay is MKPolyline
+		let environment = host?.environment ?? EnvironmentValues()
+		let tint = platformColor(traits.tintColor ?? .accentColor, environment)
+		// GUESS: without a style, a line is drawn and an area is filled in the tint color.
+		let outlined = isLine || traits.strokeColor != nil || traits.strokeStyle != nil
+		renderer.strokeColor = outlined ? traits.strokeColor.map { platformColor($0, environment) } ?? tint : nil
+		renderer.fillColor = isLine ? nil : traits.fillColor.map { platformColor($0, environment) } ?? tint
+		let style = traits.strokeStyle ?? StrokeStyle(lineWidth: 1)
+		renderer.lineWidth = style.lineWidth
+		renderer.lineCap = style.lineCap
+		renderer.lineJoin = style.lineJoin
+		renderer.miterLimit = style.miterLimit
+		renderer.lineDashPattern = style.dash.isEmpty ? nil : style.dash.map { NSNumber(value: Double($0)) }
+		renderer.lineDashPhase = style.dashPhase
+	}
+
+	func mapView(_ map: MKMapView, rendererFor overlay: any MKOverlay) -> MKOverlayRenderer {
+		let renderer: MKOverlayPathRenderer
+		switch overlay {
+		case let line as MKPolyline: renderer = MKPolylineRenderer(polyline: line)
+		case let polygon as MKPolygon: renderer = MKPolygonRenderer(polygon: polygon)
+		case let circle as MKCircle: renderer = MKCircleRenderer(circle: circle)
+		default: return MKOverlayRenderer(overlay: overlay)
+		}
+		if let shape = shapes.first(where: { $0.overlay === overlay }) { configure(renderer, shape) }
+		return renderer
+	}
+
+	// MARK: Selection
+
+	private func updateSelection(_ map: MKMapView, _ host: MapHost) {
+		guard let selection = host.selection else { return }
+		let selected = map.selectedAnnotations.first as? MapMark
+		let value = selection.get()
+		guard selected?.mark.traits.tag != value else { return }
+		if let selected { map.deselectAnnotation(selected, animated: false) }
+		if let value, let mark = marks.first(where: { $0.mark.traits.tag == value }) {
+			map.selectAnnotation(mark, animated: false)
+		}
+	}
+
+	func mapView(_ map: MKMapView, didSelect view: MKAnnotationView) { selectionChanged(map) }
+	func mapView(_ map: MKMapView, didDeselect view: MKAnnotationView) { selectionChanged(map) }
+
+	private func selectionChanged(_ map: MKMapView) {
+		guard !changing, let selection = host?.selection else { return }
+		let tag = (map.selectedAnnotations.first as? MapMark)?.mark.traits.tag
+		if tag != selection.get() { selection.set(tag) }
+	}
 }
 
 /// The title of an annotation, below its view.
