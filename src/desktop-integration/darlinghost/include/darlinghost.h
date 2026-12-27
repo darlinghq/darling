@@ -115,6 +115,8 @@ extern "C" {
 #define DH_VFRAME_BARRIER 3u /* no slot; token is the dh_vdec_flush token */
 #define DH_VFF_DROPPED 0x1u
 #define DH_VFF_KEYFRAME 0x2u
+#define DH_VFF_TERMINAL 0x4u /* last descriptor of this session, because its bitstream was poisoned; no frame or barrier follows, only
+                               dh_vdec_destroy is useful */
 
 /* dh_map regions: channel buffers, multiples of 16 KiB */
 #define DH_REGION_SURFACE 1u
@@ -217,7 +219,9 @@ static inline void dh_set_u64(uint32_t *lo, uint32_t *hi, uint64_t v) { *lo = (u
 /* timeout_us: 0 polls, DH_WAIT_FOREVER blocks. Every buffer argument carries buf_bytes and is checked against it. */
 int32_t dh_connect(uint32_t api_version, uint32_t flags, uint32_t *conn, uint32_t *provider_version, uint32_t *provider_mode);
 int32_t dh_disconnect(uint32_t conn);
-int32_t dh_doorbell_port(uint32_t conn, uint32_t ch, uint32_t *port_name); /* native only; emulated: DH_E_UNSUPPORTED */
+/* native only; emulated: DH_E_UNSUPPORTED. Doorbells coalesce: a caller that waits on the port itself must call the channel's own
+   poll call (dh_next_event, dh_vdec_next) with timeout 0 until it returns nothing before it waits again. */
+int32_t dh_doorbell_port(uint32_t conn, uint32_t ch, uint32_t *port_name);
 
 /* window: GUI, Classic */
 int32_t dh_window_create(uint32_t conn, const dh_window_desc *d, uint32_t *win);
