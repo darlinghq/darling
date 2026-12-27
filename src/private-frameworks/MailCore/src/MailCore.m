@@ -377,3 +377,12 @@ MAILCORE_FWD_CLASS(MCPreparingToMoveProgressEntry)
 MAILCORE_FWD_CLASS(MCRemotePlaceholderFileWrapper)
 
 #undef MAILCORE_FWD_CLASS
+
+// GUESS: PROVENANCE.md says why.
+@implementation MCDisplayNameManager (Shared)
++ (MCDisplayNameManager *)sharedInstance { return DarlingStubSharedObject(self); }
+@end
+
+@implementation MCProgressManager (Shared)
++ (MCProgressManager *)sharedInstance { return DarlingStubSharedObject(self); }
+@end

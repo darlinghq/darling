@@ -644,6 +644,10 @@ int main(void)
 		const char *subsystem = MCLogSubsystem();
 		if (!subsystem || strcmp(subsystem, "com.apple.mail")) { fprintf(stderr, "FAIL MCLogSubsystem\n"); ++f; }
 		if (MCUnifiedFractionDoneIndeterminateValue != -1.0 || MCUnifiedFractionDoneInvisibleValue != 2.0) { fprintf(stderr, "FAIL C constants\n"); ++f; }
+		for (NSArray *shared in @[@[@"MCDisplayNameManager", @"sharedInstance"], @[@"MCProgressManager", @"sharedInstance"]]) {
+			Class cls = NSClassFromString(shared[0]); id object = [cls performSelector:NSSelectorFromString(shared[1])];
+			if (![object isKindOfClass:cls] || object != [cls performSelector:NSSelectorFromString(shared[1])]) { fprintf(stderr, "FAIL shared %s\n", [shared[0] UTF8String]); ++f; }
+		}
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {
 			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;

@@ -343,3 +343,27 @@ MAIL_FWD_CLASS(MFIMAPAccount)
 MAIL_FWD_CLASS(MFLibraryIMAPStore)
 
 #undef MAIL_FWD_CLASS
+
+// GUESS: PROVENANCE.md says why.
+@implementation MFLibrary (Shared)
++ (MFLibrary *)defaultLibrary { return DarlingStubSharedObject(self); }
+- (NSString *)databaseUUIDString
+{
+	static NSString *uuid; // there is no database that could keep it
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{ uuid = [NSUUID.UUID.UUIDString retain]; });
+	return uuid;
+}
+@end
+
+@implementation MFSnippetManager (Shared)
++ (MFSnippetManager *)sharedInstance { return DarlingStubSharedObject(self); }
+@end
+
+@implementation MFUserProfileProvider_macOS (Shared)
++ (MFUserProfileProvider_macOS *)defaultProvider { return DarlingStubSharedObject(self); }
+@end
+
+@implementation MFVIPSendersController (Shared)
++ (MFVIPSendersController *)sharedInstance { return DarlingStubSharedObject(self); }
+@end

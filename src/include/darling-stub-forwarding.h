@@ -78,4 +78,17 @@ static inline BOOL DarlingStubIsInitializer(SEL selector)
 	return strncmp(name, "init", 4) == 0 && !(name[4] >= 'a' && name[4] <= 'z');
 }
 
+// The one object that a placeholder class shares. It is never released.
+static inline id DarlingStubSharedObject(Class cls)
+{
+	@synchronized (cls) {
+		id object = objc_getAssociatedObject(cls, @selector(new));
+		if (object == nil) {
+			object = [cls new];
+			objc_setAssociatedObject(cls, @selector(new), object, OBJC_ASSOCIATION_RETAIN);
+		}
+		return object;
+	}
+}
+
 #endif
