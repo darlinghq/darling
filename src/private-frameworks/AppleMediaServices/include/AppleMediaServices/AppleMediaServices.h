@@ -82,6 +82,7 @@ extern const NSInteger AMSLookupMaximumBatchSize;
 
 - (id)valueWithError:(NSError **)error;
 - (void)valueWithCompletion:(void (^)(id value, BOOL flag, NSError *error))completion;
+- (AMSPromise *)valuePromise;
 
 @end
 
