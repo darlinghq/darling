@@ -245,6 +245,7 @@ extern u32 mach_task_self(void);
 extern int task_get_special_port(u32, int, u32 *);
 extern u32 mach_task_self_, bootstrap_port;
 extern void libsystem_thread_init(char **);
+extern void *dlsym(void *, const char *);
 #endif
 
 // dyld runs this first of all initialisers, with the program's arguments; registering the table is what tells it libSystem is ready.
@@ -265,6 +266,11 @@ CTOR static void libsystem_init(int argc, char **argv, char **envp, char **apple
 	libsystem_mach_init(envp, apple); // a kernel whose mach_msg2 layout differs switches to host fallback or exits 70
 	mach_task_self_ = mach_task_self();
 	task_get_special_port(mach_task_self_, 4, &bootstrap_port);
+	// Last, as on macOS: objc's initialisation reads the environment (libc_init), the program name and the task port. libobjc is
+	// bound by now, so a program that links it has the symbol; one that does not has nothing to start, and a libobjc loaded later
+	// starts itself. _objc_init ignores a second call.
+	void (*objc_init)(void) = (void (*)(void))dlsym((void *)-2, "_objc_init"); // RTLD_DEFAULT
+	if (objc_init) objc_init();
 #else
 	(void)argc; (void)argv; (void)envp; (void)apple;
 #endif

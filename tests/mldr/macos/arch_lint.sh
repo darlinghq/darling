@@ -26,7 +26,7 @@ scope() {
 }
 SCOPE=($(scope | sort -u))
 # Paths that are seams or guest facts (plan section 10 tag N: arm64 guest code that assumes guest == host), excluded by rule, not baseline.
-EXCLUDE='^(src/startup/mldr/macos/(host|libsystem|libcxx|libcxxabi|libdispatch)/|src/startup/mldr/macos/(sys|sys_arm64)\.h$|src/startup/mldr/macos/dyld-port/(rt|shim|shim-sdk|patches)/|tests/mldr/macos/arch_lint\.)'
+EXCLUDE='^(src/startup/mldr/macos/(host|libsystem|libcxx|libcxxabi|libdispatch|libobjc)/|src/startup/mldr/macos/(sys|sys_arm64)\.h$|src/startup/mldr/macos/dyld-port/(rt|shim|shim-sdk|patches)/|tests/mldr/macos/arch_lint\.)'
 # Idioms (plan section 10), matched case-insensitively. Integer suffixes (UL, u, ull) and spaced shifts are covered for the 16 KiB page.
 W='[^0-9A-Za-z_]'
 IDIOMS="tpidrro_el0|cntvct_el0|cntfrq_el0|svc[[:space:]]+#?(0x80|128)($W|\$)|dc[[:space:]]+cvau|ic[[:space:]]+ivau|__darwin_arm_|hw\.optional\.arm"

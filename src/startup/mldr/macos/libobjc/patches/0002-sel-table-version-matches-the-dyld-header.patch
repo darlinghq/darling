@@ -1,0 +1,12 @@
+--- a/runtime/objc-sel-table.S
++++ b/runtime/objc-sel-table.S
+@@ -18,7 +18,7 @@
+ .section __TEXT,__objc_opt_ro
+ .align 3
+ .private_extern __objc_opt_data
+ __objc_opt_data:
+-.long 16 /* table.version */
++.long 15 /* table.version: darling: objc-shared-cache.h of our pinned dyld says 15 */
+ .long 0 /* table.flags */
+ .long 0 /* table.selopt_offset */
+ .long 0 /* table.headeropt_ro_offset */

@@ -1,0 +1,12 @@
+--- a/runtime/objc-os.h
++++ b/runtime/objc-os.h
+@@ -704,7 +704,8 @@
+ __attribute__((const))
+ static inline pthread_t objc_thread_self()
+ {
+-    return (pthread_t)tls_get_direct(_PTHREAD_TSD_SLOT_PTHREAD_SELF);
++    // darling: our libSystem has no kernel-set TSD slots, so slot 0 reads as key 0 and returns NULL
++    return pthread_self();
+ }
+ #else
+ __attribute__((const))

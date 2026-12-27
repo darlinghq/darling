@@ -863,3 +863,27 @@ The double-precision libm (acos asin atan atan2 sin cos tan exp exp2 log log10 p
 `opendir`, `readdir` and `closedir` are `glue/dirent.c` of the x86_64/i386 libSystem, verbatim (macos/x86_64-libc, 6793113ae8; `rewinddir` and `dirfd` come with it and stay unexported), over getdirentries64
 (BSD syscall 344); `readlink` is the BSD syscall 58. `sscanf` is musl's (`vfscanf.c`, `vsscanf.c`, `sscanf.c`, `mbsinit.c`, MIT). `time` (gettimeofday), `setlocale`
 ("C" and "POSIX" only) and `memset_pattern16` (the documented 16-byte repeat) are our own text in `glue/misc.c`. `libsystem_libcfn.sh` compares all of them with the host libSystem.
+
+## libobjc.A.dylib (`libobjc/`, `tests/mldr/macos/libobjc_{run.sh,run.m,layout.c,bench.m}`)
+
+The runtime is Apple's objc4 as Darling carries it: `darlinghq/darling-objc4` `1715c38c0cabf74d5931fe1d8434974afc1be0d0` (APSL-2.0), fetched by `libobjc/fetch.sh` into the build directory and never vendored. It is built under `-nostdinc` against our own libc headers, so no header comes from an Apple SDK (`build.sh` checks every `-MD` file). Headers that are not ours are wrapped by `build.sh` as one-line `#include "<absolute path>"` files over checkouts that `dyld-port/fetch.sh` pins, read only and not copied; they are APSL-2.0 (xnu, cctools, libplatform, dyld) or Apache-2.0 WITH LLVM-exception (libunwind). Each wrapped header, with the check that it matches our libSystem (`libobjc_layout.c` compares sizes with the host SDK, and the Block flags with libdispatch's own runtime):
+
+| Wrapped header | From | What libobjc takes from it | Match to our libSystem |
+|---|---|---|---|
+| `mach-o/{loader,fat,nlist}.h`, `arm/arch.h`, `architecture/byte_order.h` | xnu `EXTERNAL_HEADERS`, `osfmk/arm`, `EXTERNAL_HEADERS/architecture` | Mach-O structures and constants | sizes of `mach_header_64`, `segment_command_64`, `section_64`, `dylib_command`, `nlist_64`, `fat_arch` equal the host SDK's |
+| `mach-o/{getsect,ldsyms}.h` | cctools `include` | declarations of `getsectiondata`, `getsegmentdata`, `getsectdatafromheader_64`, `_mh_dylib_header` | libSystem exports the three functions; `_mh_dylib_header` is linker-made |
+| `mach/machine.h` | xnu `osfmk/mach` | `cpu_type_t`, `CPU_TYPE_*` | `cpu_type_t` is `integer_t`, 4 bytes; our `mach/machine/vm_types.h` supplies what it includes |
+| `sys/reason.h`, `os/reason_private.h` | xnu `bsd`, `libkern/os` | `OS_REASON_*` for `abort_with_reason` | constants only |
+| `libkern/OSCacheControl.h`, `_simple.h` | libplatform | `sys_icache_invalidate`, `_simple_asl_log` declarations | both functions exist in libSystem (`_simple_asl_log` writes to stderr) |
+| `objc-shared-cache.h` | dyld `include` | `objc_opt::` types; `VERSION` is 15, so `patches/0002` sets the table version to 15 | no shared cache: the table is empty, and the dyld calls answer "none" |
+| `Block_private.h` | xnu `libkern` | block layout accessors | flags and `Block_layout` size checked against libdispatch's `BlocksRuntime/Block_private.h` |
+| `libunwind.h`, `__libunwind_config.h` | darling-libunwind | `unw_*` for objc-exception.mm's backtrace code | `unw_proc_info_t` and `UNW_REG_*` equal the host SDK's; `unw_context_t` and `unw_cursor_t` do not (the host's libunwind is newer: 1336 and 1632 bytes), and are right by construction, since our libc++abi is built from this same header |
+| `objc/*.h` | the fetched objc4 `runtime/` | its own public headers | itself |
+
+Written here (GPL-3.0-only, from public names and numbers; `libobjc/include/`): `os/feature_private.h` (the macro calls the plain exported function with stringified arguments), `System/pthread_machdep.h`, `CrashReporterClient.h`, `os/linker_set.h`, `os/variant_private.h`, `execinfo.h`, `mach/{vm_prot,vm_types,vm_param,shared_region,mach}.h` and `mach/machine/{vm_types,thread_status}.h`, `mach-o/dyld_priv.h` (the SDK-version constants), `Block.h`, `pthread.h`, `string.h`, `stdlib.h`, `unistd.h`, `sys/stat.h` (each one adds names to our libc header with `#include_next`), `selfstart.c`.
+
+Patches to the fetched source (`libobjc/patches/`, applied to a copy):
+1. `objc_thread_self()` returns `pthread_self()`: Apple reads a kernel-set TSD slot that our libSystem does not have, and `pthread_getspecific(0)` is not a thread identity.
+2. `objc-sel-table.S` writes preopt table version 15 instead of 16, the version of the `objc-shared-cache.h` in our pinned dyld; the runtime refuses a table whose version differs.
+
+`libobjc` starts the runtime in two ways: libSystem's initializer calls `_objc_init` last (found with `dlsym(RTLD_DEFAULT)`), and `selfstart.c` does the same from libobjc's own constructor for a libobjc that arrives by `dlopen`. `selfstart.c` also registers the retain, release and destruct callbacks with the Block runtime (`_Block_use_RR2`), as libdispatch's `_os_object_init` does on macOS; ours is built without Objective-C.
