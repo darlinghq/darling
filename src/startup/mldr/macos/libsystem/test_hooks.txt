@@ -1,0 +1,7 @@
+_libsystem_thread_entry
+_libsystem_thread_registered
+_libsystem_thread_key
+_libsystem_thread_live
+_libsystem_heap_bumped
+_libsystem_dl_test_pause
+_libsystem_dl_test_wait_ms
