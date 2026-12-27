@@ -303,6 +303,55 @@ ARRAY(dates, CNContactDatesKey)
 		CNContactOrganizationNameKey, CNContactPhoneticGivenNameKey, CNContactPhoneticMiddleNameKey, CNContactPhoneticFamilyNameKey, CNContactPhoneticOrganizationNameKey]);
 }
 
+static NSComparisonResult compareNames(NSString *a, NSString *b)
+{
+	return [a compare:b options:NSCaseInsensitiveSearch | NSWidthInsensitiveSearch | NSNumericSearch range:NSMakeRange(0, [a length]) locale:[NSLocale currentLocale]];
+}
+
+// The names to sort by, most important first.
+static NSArray *sortingNames(CNContact *contact, BOOL givenNameFirst)
+{
+	NSString *given = [contact.phoneticGivenName length] > 0 ? contact.phoneticGivenName : contact.givenName;
+	NSString *family = [contact.phoneticFamilyName length] > 0 ? contact.phoneticFamilyName : contact.familyName;
+	NSArray *person = givenNameFirst ? @[given, family, contact.middleName] : @[family, given, contact.middleName];
+	NSString *phoneticOrganization = contact.phoneticOrganizationName;
+	NSArray *organization = @[[phoneticOrganization length] > 0 ? phoneticOrganization : contact.organizationName];
+	NSArray *choices = contact.contactType == CNContactTypeOrganization ? @[organization, person, @[contact.nickname]] : @[person, @[contact.nickname], organization];
+	for (NSArray *names in choices)
+	{
+		NSMutableArray *result = [NSMutableArray arrayWithArray:names];
+		[result removeObject:@""];
+		if ([result count] > 0)
+			return result;
+	}
+	return @[];
+}
+
+// QUIRK: a phonetic name comes before the name itself, an organization sorts by its name, a person without a name by
+// nickname or else organization, a contact without any of them last, and numbers sort by value. No order and the user's order
+// are the order by family name. Undocumented; black-box observation on macOS 26.7.3 (tier 2). Test: tests/src/contacts_contact.m
++ (NSComparator)comparatorForNameSortOrder:(CNContactSortOrder)sortOrder
+{
+	BOOL givenNameFirst = sortOrder == CNContactSortOrderGivenName;
+	NSComparator comparator = ^NSComparisonResult(CNContact *a, CNContact *b) {
+		NSArray *first = sortingNames(a, givenNameFirst), *second = sortingNames(b, givenNameFirst);
+		NSUInteger countA = [first count], countB = [second count];
+		if (countA == 0 || countB == 0)
+			return countA == countB ? NSOrderedSame : (countA == 0 ? NSOrderedDescending : NSOrderedAscending);
+		for (NSUInteger i = 0; i < MIN(countA, countB); i++)
+		{
+			NSComparisonResult result = compareNames([first objectAtIndex:i], [second objectAtIndex:i]);
+			if (result != NSOrderedSame)
+				return result;
+		}
+		if (countA != countB)
+			return countA < countB ? NSOrderedAscending : NSOrderedDescending;
+		// GUESS: only now does upper or lower case matter.
+		return [[first componentsJoinedByString:@" "] localizedStandardCompare:[second componentsJoinedByString:@" "]];
+	};
+	return [[comparator copy] autorelease];
+}
+
 // Contacts are not unified here. macOS too answers NO for the contact's own identifier (observed).
 - (BOOL)isUnifiedWithContactWithIdentifier:(NSString *)contactIdentifier
 {
