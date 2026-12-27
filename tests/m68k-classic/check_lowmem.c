@@ -41,6 +41,7 @@ int main(void)
 	CHECK("MouseMask is all ones and MouseOffset 0, an identity (GUESS C44)", classic_get32(lm + 0x8D6) == 0xFFFFFFFFu && classic_get32(lm + 0x8DA) == 0);
 	CHECK("an unlisted address stays 0", classic_get32(lm + 0x1FFC) == 0);
 	CHECK("MinusOne is the Memory Manager's long constant -1", classic_get32(lm + 0xA06) == 0xFFFFFFFFu);
+	CHECK("OneOne is the long constant $00010001", classic_get32(lm + 0xA02) == 0x00010001u);
 	CHECK("SoundGlue starts as the unavailable sentinel (QUIRK C158)", classic_get32(lm + 0xAE8) == 0xFFFFFFFFu);
 	/* SoundBase is the main sound buffer, in guest memory above low memory, silent; the alternate buffer is 0x5C00 below it (GUESS SD1) */
 	{
@@ -58,8 +59,9 @@ int main(void)
 	{
 		static uint8_t block[CLASSIC_LOWMEM_SIZE];
 
-		CHECK("a PEF process block is filled", classic_lowmem_fill_process(block, "Some App", &err) == CLASSIC_OK);
+		CHECK("a PEF process block is filled", classic_lowmem_fill_process(block, "Some App", 0x0123, &err) == CLASSIC_OK);
 		CHECK("its CurApName is a Pascal string", block[0x910] == 8 && !memcmp(block + 0x911, "Some App", 8));
+		CHECK("its CurApRefNum is the application's resource file reference number", classic_get16(block + 0x900) == 0x0123);
 		CHECK("its ROM85 and SysEvtMask are those of an image", classic_get16(block + 0x28E) == 0x7FFF
 			&& classic_get16(block + 0x144) == 0x00AE);
 		CHECK("its Lo3Bytes is the 24-bit address mask", classic_get32(block + 0x31A) == 0x00FFFFFFu);
@@ -70,11 +72,12 @@ int main(void)
 			&& classic_get32(block + 0x8DA) == 0);
 		CHECK("an unlisted address of it stays 0", classic_get32(block + 0x1FFC) == 0);
 		CHECK("its MinusOne is the Memory Manager's long constant -1", classic_get32(block + 0xA06) == 0xFFFFFFFFu);
+		CHECK("its OneOne is the long constant $00010001", classic_get32(block + 0xA02) == 0x00010001u);
 		CHECK("its SoundGlue is the unavailable sentinel (QUIRK C158)", classic_get32(block + 0xAE8) == 0xFFFFFFFFu);
 		CHECK("SoundBase of a PEF process is set to the main sound buffer", classic_lowmem_set_sound_base(block, 0x00A00000u, &err) == CLASSIC_OK
 			&& classic_get32(block + 0x266) == 0x00A00000u);
 		CHECK("a 32-character name of a PEF process is refused", classic_lowmem_fill_process(block,
-			"01234567890123456789012345678901", &err) == CLASSIC_ERR_ARG);
+			"01234567890123456789012345678901", 0, &err) == CLASSIC_ERR_ARG);
 	}
 	fx_init(&x);
 	x.opt.app_name = "0123456789012345678901234567890";  /* 31 characters: the longest Mac file name */

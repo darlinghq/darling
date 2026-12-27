@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "classic_launch.h"
 #include "classic_files.h"
+#include "classic_driver.h"
 #include "classic_vbl.h"
 #include "classic_sound.h"
 #include "classic_toolbox.h"
@@ -11,6 +12,7 @@
 #include "../LaunchCFMApp/cfm_initblock.h"
 #include "../LaunchCFMApp/cfm_resfork.h"
 #include "classic_cfm68k.h"
+#include "classic_be.h"
 #include "classic_cfm68k_load.h"
 #include "classic_gestalt.h"
 #include "classic_internal.h"
@@ -202,6 +204,25 @@ static int fail(struct launch_io *io, const char *what)
 static int res_get(void *ctx, uint32_t type, int16_t id, const uint8_t **data, uint32_t *length)
 {
 	return classic_carbon_host_get_resource(ctx, type, id, data, length);
+}
+
+struct desk_res {
+	struct classic_carbon_host *carbon;
+	uint8_t code0[24];
+};
+
+/* A desk accessory has no application jump table. The image still supplies its Toolbox world and the engine
+   used for DRVR entry points, so give the image builder one inert, never-entered jump-table entry. */
+static int desk_res_get(void *ctx, uint32_t type, int16_t id, const uint8_t **data, uint32_t *length)
+{
+	struct desk_res *desk = ctx;
+
+	if (type == CLASSIC_RES_CODE && id == 0) {
+		*data = desk->code0;
+		*length = sizeof desk->code0;
+		return 1;
+	}
+	return classic_carbon_host_get_resource(desk->carbon, type, id, data, length);
 }
 
 static uint8_t *seg_at(void *ctx, uint32_t address, uint32_t length)
@@ -495,6 +516,7 @@ void classic_launch_free(struct classic_launch *l)
 {
 	classic_gestalt_reset();  /* the selector functions it registered run on its engine */
 #ifdef CLASSIC_RUN_LOOP
+	classic_driver_shutdown();
 	classic_grafport_free(&l->qd);
 	classic_grafport_install(NULL);
 #endif
@@ -566,6 +588,8 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	struct launch_io io = { host, err, path };
 	struct classic_host ch = { &io, io_map, io_warn, io_low };
 	struct classic_res res = { &l->carbon, res_get };
+	struct desk_res desk = { .carbon = &l->carbon };
+	struct classic_res desk_resources = { &desk, desk_res_get };
 	struct classic_segio segio = { l, seg_at, seg_load, seg_release };
 	struct classic_options opt = { 0 };
 	struct res_guard guard;
@@ -596,8 +620,18 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 		res_guard_restore(&guard, 1);
 		return fail(&io, e.message);
 	}
-	/* a resource fork with no CODE 0 is a document, not an application: close it and restore CurResFile and ResErr */
-	if ((kind != CLASSIC_KIND_CODE && kind != CLASSIC_KIND_CFM68K) || !res_get(&l->carbon, CLASSIC_RES_CODE, 0, &code0, &code0_length)) {
+	if (kind == CLASSIC_KIND_CODE && !res_get(&l->carbon, CLASSIC_RES_CODE, 0, &code0, &code0_length)
+		&& classic_carbon_host_count1_resources(&l->carbon, 0x44525652u) > 0) {
+		classic_put32(desk.code0, 40);
+		classic_put32(desk.code0 + 4, 0x400);
+		classic_put32(desk.code0 + 8, 8);
+		classic_put32(desk.code0 + 12, 32);
+		classic_put16(desk.code0 + 16, 0);
+		classic_put16(desk.code0 + 18, 0x4E75); /* RTS; the host never enters this jump table */
+		kind = CLASSIC_KIND_DESK;
+		res = desk_resources;
+	} else if ((kind != CLASSIC_KIND_CODE && kind != CLASSIC_KIND_CFM68K)
+		|| !res_get(&l->carbon, CLASSIC_RES_CODE, 0, &code0, &code0_length)) {
 		res_guard_restore(&guard, 1);
 		return CLASSIC_LAUNCH_NOT_CLASSIC;
 	}
@@ -697,7 +731,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	}
 	/* the classic screen, if the application gets it, is the display from now on: before the 24-bit screen block is sized, for the
 	   depth that the screen gets below (1 when nothing chose one) */
-	classic_screen_choose(path, file, host, name, l->img.lowmem.host, 0, 0, err, &depth);
+	classic_screen_choose(path, file, host, name, l->img.lowmem.host, 0, 0, l->kind == CLASSIC_KIND_DESK, err, &depth);
 	if (!depth)
 		depth = 1;
 	if (l->img.addr24)
@@ -747,6 +781,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	classic_windows_bind(&l->env, l->img.lowmem.host);
 	classic_controls_bind(&l->env);
 	classic_files_bind(&l->env);
+	classic_driver_bind(&l->env, l->img.lowmem.host);
 	l->fork_read = classic_fork_read;
 	classic_lists_bind(&l->env);
 	classic_procs_bind(&l->env);
@@ -807,10 +842,10 @@ int classic_process_screen(const char *path, const struct cfm_file *file, const 
 	char name[NAME_MAX_BYTES + 1];
 
 	snprintf(name, sizeof name, "%s", base != NULL ? base + 1 : path);
-	return classic_screen_choose(path, file, host, name, NULL, 1, carbon, stderr, NULL);
+	return classic_screen_choose(path, file, host, name, NULL, 1, carbon, 0, stderr, NULL);
 }
 
-int classic_process_lowmem(const char *path, const struct cfm_host *host, FILE *err)
+int classic_process_lowmem(const char *path, const struct cfm_host *host, int16_t app_refnum, FILE *err)
 {
 	const char *why;
 
@@ -832,7 +867,7 @@ int classic_process_lowmem(const char *path, const struct cfm_host *host, FILE *
 		char name[32];
 
 		snprintf(name, sizeof name, "%s", base);
-		if (classic_lowmem_fill_process(block, name, &e) != CLASSIC_OK) {
+		if (classic_lowmem_fill_process(block, name, app_refnum, &e) != CLASSIC_OK) {
 			fprintf(err, "LaunchCFMApp: %s: %s\n", path, e.message);
 			return 0;
 		}

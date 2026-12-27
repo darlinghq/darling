@@ -850,6 +850,7 @@ int main(int argc, char ** argv)
 			if (waited != LAUNCHER_SOCKET_READY)
 			{
 				fprintf(stderr, "Timed out waiting for shellspawn in container\n");
+				fprintf(stderr, "%s/private/var/log/dserver.log may say why.\n", prefix);
 				return 1;
 			}
 		}
@@ -1004,10 +1005,27 @@ static void refuseContainerOfAnotherMode(pid_t pid)
 	char procPath[64];
 	int procfd, matches;
 
-	if (stat("/proc/self/ns/user", &userNs) != 0 || stat("/proc/self/ns/mnt", &mntNs) != 0)
+	const struct stat* userNsPtr = &userNs;
+	const struct stat* mntNsPtr = &mntNs;
+	if (stat("/proc/self/ns/user", &userNs) != 0)
 	{
-		fprintf(stderr, "Cannot examine this process's namespaces: %s\n", strerror(errno));
-		exit(1);
+		if (errno == ENOENT || errno == EACCES || errno == EPERM)
+			userNsPtr = NULL;
+		else
+		{
+			fprintf(stderr, "Cannot examine this process's namespaces: %s\n", strerror(errno));
+			exit(1);
+		}
+	}
+	if (stat("/proc/self/ns/mnt", &mntNs) != 0)
+	{
+		if (errno == ENOENT || errno == EACCES || errno == EPERM)
+			mntNsPtr = NULL;
+		else
+		{
+			fprintf(stderr, "Cannot examine this process's namespaces: %s\n", strerror(errno));
+			exit(1);
+		}
 	}
 
 	snprintf(procPath, sizeof(procPath), "/proc/%d", (int) pid);
@@ -1017,7 +1035,7 @@ static void refuseContainerOfAnotherMode(pid_t pid)
 		fprintf(stderr, "The Darling container (process %d) exited. Try again.\n", (int) pid);
 		exit(1);
 	}
-	matches = launcherServerRunsInMode(procfd, g_mode, &userNs, &mntNs);
+	matches = launcherServerRunsInMode(procfd, g_mode, userNsPtr, mntNsPtr);
 	close(procfd);
 
 	if (matches < 0)

@@ -1,4 +1,4 @@
-// CFLAGS: -framework Foundation -framework CoreGraphics
+// CFLAGS: -Isrc/frameworks/UIKit/include -framework Foundation -framework CoreGraphics
 /*
 This file is part of Darling.
 
@@ -70,6 +70,7 @@ static const char *const chains[] = {
 	"_UISheetPresentationControllerAppearance NSObject",
 	"_UISliderFluidConfiguration NSObject",
 	"_UITabElementGroup _UITabElement",
+	"_UITabSearchElement _UITabElement",
 	"UITextEffectsWindow UIAutoRotatingWindow UIApplicationRotationFollowingWindow UIWindow UIView",
 	"UITextTapRecognizer UITapGestureRecognizer UIGestureRecognizer NSObject",
 	"_UITraitGlassElevationLevel NSObject",
@@ -99,6 +100,29 @@ static void checkChain(NSArray<NSString *> *names)
 		}
 	}
 }
+
+@interface NSObject (PrivateTab)
+- (id)initWithIdentifier:(NSString *)identifier title:(NSString *)title image:(UIImage *)image;
+- (NSInteger)_tabBarPlacement;
+- (void)_setTabBarPlacement:(NSInteger)placement;
+- (id)initWithIdentifier:(NSString *)identifier title:(NSString *)title image:(UIImage *)image children:(NSArray *)children;
++ (UITab *)_searchElement;
+- (UITabBarControllerSidebar *)_uip_sidebar;
+- (void)_uip_setPreferredSidebarMode:(NSInteger)mode;
+- (NSString *)_identifier;
+- (BOOL)allowsReordering;
+- (void)_setAllowsReordering:(BOOL)allows;
+- (NSInteger)sidebarAppearance;
+- (void)_setSidebarAppearance:(NSInteger)appearance;
+- (void)_setChildren:(NSArray *)children;
+- (id)_delegate;
+- (void)_setDelegate:(id)delegate;
+- (void)_setEditable:(BOOL)editable;
+- (id)_uip_tabElement;
+- (void)_uip_setTabElement:(id)element;
+- (BOOL)_allowsInteractivePopWhenNavigationBarHidden;
+- (void)_setAllowsInteractivePopWhenNavigationBarHidden:(BOOL)allows;
+@end
 
 static BOOL raises(NSString *expected, void (^block)(void))
 {
@@ -141,6 +165,110 @@ int main(void)
 		CHECK([[NSClassFromString(@"UITableViewCellLayoutManager") alloc] init] != nil);
 		CHECK([[NSClassFromString(@"_UISheetAnimationController") alloc] init] != nil);
 		CHECK([[NSClassFromString(@"_UITabElement") alloc] init] != nil);
+		for (NSString *name in @[@"_UITabElement", @"_UITabElementGroup"]) {
+			UIImage *image = [[NSClassFromString(@"UIImage") alloc] init];
+			UITab *tab = [[NSClassFromString(name) alloc] initWithIdentifier:@"id" title:@"Title" image:image];
+			CHECK([tab.identifier isEqual:@"id"] && [tab.title isEqual:@"Title"] && tab.image == image);
+			CHECK(tab.viewController == nil && tab.parent == nil && !tab.isHidden);
+			CHECK([[NSClassFromString(name) alloc] initWithIdentifier:nil title:nil image:nil] != nil);
+			CHECK([tab _tabBarPlacement] == -1 && tab.preferredPlacement == UITabPlacementAutomatic);
+			UITabPlacement placements[] = {UITabPlacementDefault, UITabPlacementPinned, UITabPlacementFixed,
+			                               UITabPlacementMovable, UITabPlacementSidebarOnly, UITabPlacementOptional};
+			for (NSInteger i = 0; i < 6; i++) {
+				[tab _setTabBarPlacement:i];
+				CHECK([tab _tabBarPlacement] == i && tab.preferredPlacement == placements[i]);
+				tab.preferredPlacement = UITabPlacementAutomatic;
+				CHECK([tab _tabBarPlacement] == -1);
+				tab.preferredPlacement = placements[i];
+				CHECK([tab _tabBarPlacement] == i);
+			}
+			for (NSNumber *other in @[@(-1), @6]) {
+				tab.preferredPlacement = UITabPlacementPinned;
+				[tab _setTabBarPlacement:other.integerValue];
+				CHECK([tab _tabBarPlacement] == -1 && tab.preferredPlacement == UITabPlacementAutomatic);
+			}
+		}
+		Class element = NSClassFromString(@"_UITabElement"), elementGroup = NSClassFromString(@"_UITabElementGroup");
+		UITab *child = [[element alloc] initWithIdentifier:@"child" title:@"Child" image:nil];
+		NSMutableArray *children = [NSMutableArray arrayWithObject:child];
+		UITabGroup *group = [[elementGroup alloc] initWithIdentifier:@"id" title:@"Title" image:nil children:children];
+		[children removeAllObjects];
+		CHECK([group.identifier isEqual:@"id"] && [group.title isEqual:@"Title"] && group.preferredPlacement == UITabPlacementAutomatic);
+		CHECK([group.children isEqual:@[child]] && child.parent == nil);
+		CHECK([[(UITabGroup *)[[elementGroup alloc] initWithIdentifier:@"id" title:@"Title" image:nil] children] isEqual:@[]]);
+		CHECK(raises(NSInternalInconsistencyException, ^{
+			(void)[[elementGroup alloc] initWithIdentifier:@"id" title:@"Title" image:nil children:nil];
+		}));
+		CHECK([[group _identifier] isEqual:@"id"]);
+		CHECK(![group allowsReordering] && [group sidebarAppearance] == 0 && [group _delegate] == nil);
+		[group _setAllowsReordering:YES];
+		[group _setSidebarAppearance:2];
+		CHECK([group allowsReordering] && [group sidebarAppearance] == 2);
+		UITab *second = [[element alloc] initWithIdentifier:@"second" title:@"Second" image:nil];
+		children = [NSMutableArray arrayWithObjects:second, child, nil];
+		[group _setChildren:children];
+		[children removeAllObjects];
+		CHECK([group.children count] == 2 && group.children[0] == second && second.parent == nil);
+		CHECK(raises(NSInternalInconsistencyException, ^{ [group _setChildren:nil]; }));
+		__weak id gone;
+		@autoreleasepool {
+			NSObject *delegate = [NSObject new];
+			gone = delegate;
+			[group _setDelegate:delegate];
+			CHECK([group _delegate] == delegate);
+		}
+		CHECK(gone == nil && [group _delegate] == nil);
+		UITab *search = [element _searchElement];
+		CHECK([search isMemberOfClass:NSClassFromString(@"_UITabSearchElement")] && [element _searchElement] != search);
+		CHECK([[elementGroup _searchElement] isMemberOfClass:[search class]]);
+		CHECK([search.identifier isEqual:@"com.apple.UIKit.Search"] && [search.title isEqual:@"Search"]);
+		CHECK(search.image != nil && search.image.isSymbolImage && search.viewController == nil);
+		CHECK(search.preferredPlacement == UITabPlacementPinned);
+		UITabBarController *tabs = [[NSClassFromString(@"UITabBarController") alloc] init];
+		CHECK([tabs _uip_sidebar] != nil && [tabs _uip_sidebar] == tabs.sidebar);
+		NSObject *sidebarDelegate = [NSObject new];
+		[[tabs _uip_sidebar] _setDelegate:sidebarDelegate];
+		CHECK((id)tabs.sidebar.delegate == sidebarDelegate);
+		[[tabs _uip_sidebar] _setEditable:YES];
+		UINavigationController *navigation = [[NSClassFromString(@"UINavigationController") alloc] init];
+		CHECK(![navigation _allowsInteractivePopWhenNavigationBarHidden] && [navigation _uip_tabElement] == nil);
+		[navigation _setAllowsInteractivePopWhenNavigationBarHidden:YES];
+		CHECK([navigation _allowsInteractivePopWhenNavigationBarHidden]);
+		UITabBarItem *item = navigation.tabBarItem;
+		[navigation _uip_setTabElement:child];
+		CHECK([navigation _uip_tabElement] == child && navigation.tab == nil && child.viewController == nil);
+		CHECK(navigation.tabBarItem == item && [item.title isEqual:@"Child"] && item.image == nil);
+		child.title = @"Changed";
+		child.badgeValue = @"7";
+		child.enabled = NO;
+		child.image = search.image;
+		CHECK([item.title isEqual:@"Changed"] && [item.badgeValue isEqual:@"7"] && !item.enabled && item.image != nil);
+		item.badgeValue = @"5";
+		child.title = @"Child";
+		CHECK([item.title isEqual:@"Child"] && [item.badgeValue isEqual:@"5"] && [child.badgeValue isEqual:@"7"]);
+		[navigation _uip_setTabElement:search];
+		child.title = @"Old";
+		item = navigation.tabBarItem;
+		CHECK([item.title isEqual:@"Search"] && item.image != nil && item.badgeValue == nil && item.enabled);
+		UINavigationController *other = [[NSClassFromString(@"UINavigationController") alloc] init];
+		[other _uip_setTabElement:search];
+		search.title = @"Find";
+		CHECK([navigation.tabBarItem.title isEqual:@"Search"] && [other.tabBarItem.title isEqual:@"Find"]);
+		[navigation _uip_setTabElement:nil];
+		search.title = @"Look";
+		CHECK([navigation _uip_tabElement] == nil && [other.tabBarItem.title isEqual:@"Look"]);
+		[other _uip_setTabElement:nil];
+		search.title = @"Hidden";
+		CHECK([other _uip_tabElement] == nil && [other.tabBarItem.title isEqual:@"Look"]);
+		CHECK([navigation.tabBarItem.title isEqual:@"Search"]);
+		for (NSNumber *other in @[@0, @(-1), @3]) {
+			[tabs _uip_setPreferredSidebarMode:1];
+			CHECK(tabs.mode == UITabBarControllerModeTabBar);
+			[tabs _uip_setPreferredSidebarMode:other.integerValue];
+			CHECK(tabs.mode == UITabBarControllerModeAutomatic);
+			[tabs _uip_setPreferredSidebarMode:2];
+			CHECK(tabs.mode == UITabBarControllerModeTabSidebar);
+		}
 		Class preference = NSClassFromString(@"UIContentSizeCategoryPreference");
 		CHECK(preference != Nil && [[preference alloc] init] == nil);
 		CHECK(raises(NSInternalInconsistencyException, ^{ (void)[[NSClassFromString(@"UIOpenURLAction") alloc] init]; }));

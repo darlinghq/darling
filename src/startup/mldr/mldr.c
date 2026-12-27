@@ -1057,11 +1057,42 @@ void __mldr_close_process_lifetime_pipe(int fd) {
 	}
 }
 
+// Whether nothing is mapped in a range. An error other than a conflict counts as free: the mappings that follow report it.
+static bool is_range_free(unsigned long start, unsigned long length) {
+	void* probe = compatible_mmap((void*)start, length, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+	if (probe == MAP_FAILED)
+		return errno != EEXIST;
+
+	munmap(probe, length);
+	return probe == (void*)start;
+}
+
+#if defined(__x86_64__)
+// Where the shared region of a 64-bit Intel process starts since macOS 11. dyld maps a shared cache (that of a Simulator
+// runtime, for one) there at the fixed addresses it was built for, over whatever is in the way.
+#define SHARED_REGION_START 0x7ff800000000UL
+
+// Whether the kernel has kept the host's libraries and the vdso out of the shared region. The Linux stack always is in the
+// upper part of the region; nothing of it is needed once the program runs, so it does not count.
+static bool is_shared_region_free(void) {
+	const unsigned long stack_margin = 1024 * 1024;
+	unsigned long end = ((unsigned long)__builtin_frame_address(0) - stack_margin) & ~(PAGE_SIZE - 1UL);
+
+	// Without address space randomization the libraries are always right below the stack, where no cache reaches.
+	int persona = personality(0xffffffff);
+	if (persona != -1 && (persona & ADDR_NO_RANDOMIZE))
+		return true;
+
+	return end <= SHARED_REGION_START || is_range_free(SHARED_REGION_START, end - SHARED_REGION_START);
+}
+#endif
+
 // The Linux stack, the vdso and other early mappings land at a random place
 // near the top of the address space, which is where the Darwin commpage and the
 // main thread stack below it have to go (on every architecture, the commpage
 // address is fixed). Now and then the kernel puts one of them in that range. If
-// it is taken, execute ourselves again to get another placement.
+// it is taken, execute ourselves again to get another placement. The same goes
+// for host libraries in the shared region of a 64-bit Intel process.
 static void ensure_top_range_free(struct load_results* lr, bool is_64_bit, unsigned long stack_size) {
 #if DARLING_EMU_GUEST32
 	// An emulated 32-bit guest is not a 32-bit host process: the host's stack is far above 4 GiB, and
@@ -1079,14 +1110,13 @@ static void ensure_top_range_free(struct load_results* lr, bool is_64_bit, unsig
 	unsigned long start = commpage_address(is_64_bit) - stack_size;
 	unsigned long length = commpage_length(is_64_bit) + stack_size;
 
-	void* probe = compatible_mmap((void*)start, length, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-	if (probe != MAP_FAILED) {
-		munmap(probe, length);
-		if (probe == (void*)start)
-			return;
-	} else if (errno != EEXIST) {
-		return; // let the mappings below report the error
-	}
+	bool is_free = is_range_free(start, length);
+#if defined(__x86_64__)
+	if (is_free && is_64_bit)
+		is_free = is_shared_region_free();
+#endif
+	if (is_free)
+		return;
 
 	const char* str = getenv(LAYOUT_RETRY_ENV);
 	int retries = 0;

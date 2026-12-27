@@ -303,6 +303,10 @@ int main(void)
 	CHECK("CallUniversalProc of a C routine adds", call_cup(v, 0x3F1, p, 2) == 0x23456789u && !run_stopped());
 	p[0] = 0xFFFFFFFFu; p[1] = 1;
 	CHECK("and wraps as 32-bit arithmetic does", call_cup(v, 0x3F1, p, 2) == 0 && !run_stopped());
+	/* a universal procedure pointer that is no descriptor is a 68K procedure pointer (Inside Macintosh: PowerPC System Software,
+	   chapter 2) */
+	p[0] = 0x11111111u, p[1] = 0x12345678u;
+	CHECK("CallUniversalProc of the bare address of a 68K routine runs it", call_cup(add2, 0x3F1, p, 2) == 0x23456789u && !run_stopped());
 	p[0] = 40; p[1] = 2;
 	forget_calls();
 	CHECK("a direct call of the descriptor from PowerPC code gives the same", pefrun_call_macho_n(thunk_direct, p, 2) == 42 && !run_stopped());
@@ -668,11 +672,14 @@ int main(void)
 
 	/* 7. what must stop with a message */
 	{
-		uint32_t bad[1] = { 0 }, junk = code + 0x3F0;
+		uint32_t bad[1] = { 0 };
 
-		pefrun_put32(pefrun_host(junk), 0);
-		CHECK("CallUniversalProc of a pointer that is no descriptor stops", call_cup(junk, 0x31, bad, 0) == 0xFFFFFFFFu && run_stopped()
+		CHECK("CallUniversalProc of NULL stops", call_cup(0, 0x31, bad, 0) == 0xFFFFFFFFu && run_stopped()
 			&& strstr(pefrun_fault(), "not a routine descriptor") != NULL);
+		CHECK("CallUniversalProc of an odd address stops and names it", call_cup(add2 + 1, 0x31, bad, 0) == 0xFFFFFFFFu && run_stopped()
+			&& strstr(pefrun_fault(), "an odd address") != NULL);
+		CHECK("CallUniversalProc of an address that is not mapped stops and names it", call_cup(0x7F000000u, 0x31, bad, 0) == 0xFFFFFFFFu
+			&& run_stopped() && strstr(pefrun_fault(), "0x7f000000, which is not mapped") != NULL);
 		v = WORDS16(code + 0x2C0, 0x7000 /* moveq #0,d0 */, 0x7200 /* moveq #0,d1 */, 0x80C1 /* divu.w d1,d0 */, 0x4E75);
 		v = new_descriptor(v, 0x31, CFM_ISA_M68K);
 		CHECK("a 68K routine that divides by zero stops with the exception named",

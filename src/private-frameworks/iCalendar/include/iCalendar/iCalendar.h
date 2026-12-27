@@ -12,4 +12,31 @@
 @interface ICSRecurrenceRule : NSObject
 @end
 
+@interface ICSComponent : NSObject
+@end
+
+@interface ICSCalendarItem : ICSComponent
+@end
+
+@interface ICSAlarm : ICSComponent
+@end
+
+@interface ICSEvent : ICSCalendarItem
+@end
+
+@interface ICSTodo : ICSCalendarItem
+@end
+
+@interface ICSProperty : NSObject <NSSecureCoding>
+@end
+
+@interface ICSDate : ICSProperty
+@end
+
+@interface ICSDateValue : NSObject <NSSecureCoding>
+@end
+
+@interface ICSDocument : NSObject
+@end
+
 #endif

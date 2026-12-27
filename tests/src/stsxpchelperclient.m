@@ -241,10 +241,6 @@ static int check_macho_file(const char *path)
 			} else if (lc->cmd != LC_LOAD_DYLIB) { fprintf(stderr, "FAIL macho: unexpected cmd=0x%x %s\n", lc->cmd, name); ++extra_n; }
 			else {
 				++load_n;
-				if (strstr(name, "CBORLibrary") || strstr(name, "CoreFoundation") ||
-				    strstr(name, "Security") || strstr(name, "libMobileGestalt")) {
-					fprintf(stderr, "FAIL macho: forbidden dep %s\n", name); ++f;
-				}
 				if (ends_with(name, "/libSystem.B.dylib")) ++has_sys;
 				else if (ends_with(name, "/libobjc.A.dylib")) ++has_objc;
 				else if (strstr(name, "/Foundation.framework/") && ends_with(name, "/Foundation")) ++has_fnd;

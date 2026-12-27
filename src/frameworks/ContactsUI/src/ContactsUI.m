@@ -22,6 +22,9 @@
 #include <stdlib.h>
 #include <stdio.h>
 
+// Imported by Contacts. Test: tests/src/contactsui_launch_notification.m
+NSString * const CNUIApplicationDidCompletelyFinishLaunching = @"CNUIApplicationDidCompletelyFinishLaunching";
+
 static int verbose = 0;
 
 __attribute__((constructor))

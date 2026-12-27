@@ -50,12 +50,30 @@ static void reportError(NSError **error, int code)
 
 @end
 
-@interface SKManager : NSObject
+// Minimal stub superclass and unpopulated disk set; SKManager does not track a live disk set.
+@interface SKBaseManager : NSObject
+@end
+
+@implementation SKBaseManager
+@end
+
+@interface SKManager : SKBaseManager {
+@public
+    NSMutableSet *allDisks;
+}
 + (instancetype)sharedManager;
 - (SKDisk *)diskForPath:(NSString *)path;
 @end
 
 @implementation SKManager
+
+- (instancetype)init
+{
+    self = [super init];
+    if (self)
+        allDisks = [[NSMutableSet alloc] init];
+    return self;
+}
 
 + (instancetype)sharedManager
 {
@@ -210,3 +228,174 @@ static void reportError(NSError **error, int code)
 }
 
 @end
+
+// Minimal stub classes matching the runtime class hierarchy; methods and properties are not implemented.
+@interface SKAPFSContainerDisk : SKDisk
+@end
+
+@implementation SKAPFSContainerDisk
+@end
+
+@interface SKAPFSDisk : SKDisk
+@end
+
+@implementation SKAPFSDisk
+@end
+
+@interface SKAPFSStoreDisk : SKDisk
+@end
+
+@implementation SKAPFSStoreDisk
+@end
+
+@interface SKBindableDisk : NSObject
+@end
+
+@implementation SKBindableDisk
+@end
+
+@interface SKCSDisk : SKDisk
+@end
+
+@implementation SKCSDisk
+@end
+
+@interface SKCSLVGDisk : SKDisk
+@end
+
+@implementation SKCSLVGDisk
+@end
+
+@interface SKDiskImageCreateParams : NSObject
+@end
+
+@implementation SKDiskImageCreateParams
+@end
+
+@interface SKDiskImageResizeLimitsParams : NSObject
+@end
+
+@implementation SKDiskImageResizeLimitsParams
+@end
+
+@interface SKDiskImageResizeParams : NSObject
+@end
+
+@implementation SKDiskImageResizeParams
+@end
+
+@interface SKMountParams : NSObject <NSCopying>
+@end
+
+@implementation SKMountParams
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    return [[[self class] allocWithZone:zone] init];
+}
+
+@end
+
+@interface SKRAIDDisk : SKDisk
+@end
+
+@implementation SKRAIDDisk
+@end
+
+NSString *const SKAPFSVolumeRoleData = @"SKAPFSVolumeRoleData";
+NSString *const SKAPFSVolumeRoleInstaller = @"kSKAPFSVolumeRoleInstaller";
+NSString *const SKAPFSVolumeRoleNone = @"kSKAPFSVolumeRoleNone";
+NSString *const SKAPFSVolumeRolePreboot = @"kSKAPFSVolumeRolePreboot";
+NSString *const SKAPFSVolumeRoleRecovery = @"kSKAPFSVolumeRoleRecovery";
+NSString *const SKAPFSVolumeRoleSystem = @"kSKAPFSVolumeRoleSystem";
+NSString *const SKAPFSVolumeRoleUser = @"kSKAPFSVolumeRoleUser";
+NSString *const SKAPFSVolumeRoleVM = @"kSKAPFSVolumeRoleVM";
+NSString *const SKErrorDomain = @"com.apple.StorageKit";
+NSString *const kSKDiskFileSystem3rdPartyPrefix = @"kSKDiskFileSystem_";
+NSString *const kSKDiskFileSystemAPFS = @"kSKDiskFileSystemAPFS";
+NSString *const kSKDiskFileSystemExFAT = @"kSKDiskFileSystemExFAT";
+NSString *const kSKDiskFileSystemFAT = @"kSKDiskFileSystemFAT";
+NSString *const kSKDiskFileSystemHFS = @"kSKDiskFileSystemOSX";
+NSString *const kSKDiskFileSystemNTFS = @"kSKDiskFileSystemNTFS";
+NSString *const kSKDiskMountOptionMountPoint = @"kSKDiskMountOptionMountPoint";
+NSString *const kSKDiskMountOptionToolOptions = @"kSKDiskMountOptionToolOptions";
+NSString *const kSKDiskPartitionMapAPM = @"kSKDiskPartitionMapAPM";
+NSString *const kSKDiskPartitionMapGPT = @"kSKDiskPartitionMapGPT";
+NSString *const kSKDiskPartitionMapMBR = @"kSKDiskPartitionMapMBR";
+NSString *const kSKDiskRoleBooter = @"kSKDiskRoleBooter";
+NSString *const kSKDiskRoleLegacyMacData = @"kSKDiskRoleLegacyMacData";
+NSString *const kSKDiskRoleLegacyMacSystem = @"kSKDiskRoleLegacyMacSystem";
+NSString *const kSKDiskRoleMacData = @"kSKDiskRoleMacData";
+NSString *const kSKDiskRoleMacSystem = @"kSKDiskRoleMacSystem";
+NSString *const kSKDiskRoleNoRole = @"kSKDiskRoleNoRole";
+NSString *const kSKDiskRolePhysicalDisk = @"kSKDiskRolePhysicalDisk";
+NSString *const kSKDiskRoleRecovery = @"kSKDiskRoleRecovery";
+NSString *const kSKDiskRoleSnapshot = @"kSKDiskRoleSnapshot";
+NSString *const kSKDiskRoleStorageImplementation = @"kSKDiskRoleStorageImplementation";
+NSString *const kSKDiskRoleUnknown = @"kSKDiskRoleUnknown";
+NSString *const kSKDiskRoleVirtualMemory = @"kSKDiskRoleVirtualMemory";
+NSString *const kSKDiskRoleWindowsData = @"kSKDiskRoleWindowsData";
+NSString *const kSKDiskRoleWindowsSystem = @"kSKDiskRoleWindowsSystem";
+NSString *const kSKDiskTypeAPFSContainer = @"kSKDiskTypeAPFSContainer";
+NSString *const kSKDiskTypeAPFSLV = @"kSKDiskTypeAPFSLV";
+NSString *const kSKDiskTypeAPFSPS = @"kSKDiskTypeAPFSPS";
+NSString *const kSKDiskTypeAPMWholeDisk = @"kSKDiskTypeAPMWholeDisk";
+NSString *const kSKDiskTypeAppleBoot = @"kSKDiskTypeAppleBoot";
+NSString *const kSKDiskTypeAppleCoreDump = @"kSKDiskTypeAppleCoreDump";
+NSString *const kSKDiskTypeCSLV = @"kSKDiskTypeCSLV";
+NSString *const kSKDiskTypeCSLVG = @"kSKDiskTypeCSLVG";
+NSString *const kSKDiskTypeCSPV = @"kSKDiskTypeCSPV";
+NSString *const kSKDiskTypeEFI = @"kSKDiskTypeEFI";
+NSString *const kSKDiskTypeExFAT = @"kSKDiskTypeExFAT";
+NSString *const kSKDiskTypeFAT = @"kSKDiskTypeFAT";
+NSString *const kSKDiskTypeGPTWholeDisk = @"kSKDiskTypeGPTWholeDisk";
+NSString *const kSKDiskTypeHFS = @"kSKDiskTypeHFS";
+NSString *const kSKDiskTypeISOOpticalWholeDisk = @"kSKDiskTypeISOOpticalWholeDisk";
+NSString *const kSKDiskTypeMBRWholeDisk = @"kSKDiskTypeMBRWholeDisk";
+NSString *const kSKDiskTypeNTFS = @"kSKDiskTypeNTFS";
+NSString *const kSKDiskTypeOtherRecognizable = @"kSKDiskTypeOtherRecognizable_";
+NSString *const kSKDiskTypeOtherUnrecognized = @"kSKDiskTypeOtherUnrecognized_";
+NSString *const kSKDiskTypeRAID = @"kSKDiskTypeRAID";
+NSString *const kSKDiskTypeUninitalized = @"kSKDiskTypeUninitalized";
+NSString *const kSKEIAvailableSpace = @"Available Space";
+NSString *const kSKEIBootable = @"Bootable";
+NSString *const kSKEICanBeRepaired = @"Can be repaired";
+NSString *const kSKEICanBeVerified = @"Can be verified";
+NSString *const kSKEICaseSensitive = @"Case Sensitive";
+NSString *const kSKEIConnectionBus = @"Connection Bus";
+NSString *const kSKEICoreStorageLogicalVolumeGroupUUID = @"CoreStorage LVG UUID";
+NSString *const kSKEICoreStorageVolumeUUID = @"CoreStorage Volume UUID";
+NSString *const kSKEIDevNodeName = @"Dev Node Name";
+NSString *const kSKEIDeviceTreePath = @"Device Tree";
+NSString *const kSKEIDiskCapacity = @"Disk Capacity";
+NSString *const kSKEIDiskNumber = @"Disk Number";
+NSString *const kSKEIEjectable = @"Ejectable";
+NSString *const kSKEIFileCount = @"File Count";
+NSString *const kSKEIFileSystem = @"File System";
+NSString *const kSKEIFileSystemUUID = @"File System UUID";
+NSString *const kSKEIFreeSpace = @"Free Space";
+NSString *const kSKEIIsEncrypted = @"Is Encrypted";
+NSString *const kSKEIJournaled = @"Journaled";
+NSString *const kSKEILocation = @"Location";
+NSString *const kSKEIMediaName = @"Media Name";
+NSString *const kSKEIMediaType = @"Media Type";
+NSString *const kSKEIMountPoint = @"Mount Point";
+NSString *const kSKEIOwnersEnabled = @"Owners Enabled";
+NSString *const kSKEIParentDisks = @"Parent Disk";
+NSString *const kSKEIPartitionMapScheme = @"Partition Map Scheme";
+NSString *const kSKEIPartitionMapSize = @"Partition Map Size";
+NSString *const kSKEIPartitionNumber = @"Partition Number";
+NSString *const kSKEIPurgeableSpace = @"Purgeable Space";
+NSString *const kSKEIRootlessEnabled = @"Rootless Enabled";
+NSString *const kSKEISMARTStatus = @"SMART Status";
+NSString *const kSKEISolidState = @"Solid State";
+NSString *const kSKEIUsedSpace = @"Used Space";
+NSString *const kSKEIVolumeName = @"Volume Name";
+NSString *const kSKEIVolumeType = @"Volume Type";
+NSString *const kSKEIWritable = @"Writable";
+NSString *const kSKFDEUserTypeKey = @"UserType";
+NSString *const kSKRAIDDiskMemberTypeMember = @"member";
+NSString *const kSKRAIDDiskMemberTypeSpare = @"spare";
+NSString *const kSKRAIDDiskTypeJBOD = @"concat";
+NSString *const kSKRAIDDiskTypeMirrored = @"mirror";
+NSString *const kSKRAIDDiskTypeStriped = @"stripe";

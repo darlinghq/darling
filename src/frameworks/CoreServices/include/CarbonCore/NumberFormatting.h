@@ -11,7 +11,7 @@ extern "C" {
 // The C string variant of NumToString: the decimal digits of the number and a terminating zero byte
 void numtostring(long theNum, char* theString);
 
-#if !__LP64__
+#if !__LP64__ || defined(CARBONCORE_IMPLEMENTATION)
 void NumToString(long theNum, Str255 theString);
 void StringToNum(ConstStr255Param theString, long* theNum);
 

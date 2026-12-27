@@ -128,37 +128,6 @@ OSStatus FSCompareFSRefs(const FSRef* ref1, const FSRef* ref2)
 	return (st1.st_ino == st2.st_ino) ? noErr : errFSRefsDifferent;
 }
 
-bool FSRefParamMakePath(const FSRefParam* param, std::string& out)
-{
-	std::string dir;
-	CFStringRef str;
-	std::unique_ptr<char[]> buf;
-	size_t bufsize;
-	Boolean success;
-	
-	if (!FSRefMakePath(param->ref, dir))
-		return false;
-	
-	out = dir;
-	if (out.back() != '/')
-		out += '/';
-	
-	str = CFStringCreateWithCharacters(NULL, param->name, param->nameLength);
-	bufsize = CFStringGetLength(str)*4+1;
-	buf.reset(new char[bufsize]);
-	
-	success = CFStringGetCString(str, buf.get(), bufsize, kCFStringEncodingUTF8);
-	CFRelease(str);
-	
-	if (success)
-	{
-		out += buf.get();
-		return true;
-	}
-	else
-		return false;
-}
-
 OSStatus FSDeleteObject(const FSRef* fsref)
 {
 	std::string path;
@@ -470,7 +439,21 @@ OSErr FSSetCatalogInfo(const FSRef* ref, FSCatalogInfoBitmap whichInfo, const FS
 	if (!FSRefMakePath(ref, path))
 		return fnfErr;
 
-	// The POSIX permissions and the Finder information are applied; other catalog fields have no Linux equivalent here.
+	// The POSIX permissions, the modification date and the Finder information are applied; other catalog fields have no
+	// Linux equivalent here.
+	if (catalogInfo && (whichInfo & kFSCatInfoContentMod))
+	{
+		// UTCDateTime counts seconds from 1 January 1904, and a fraction of a second in 1/65536
+		const UTCDateTime& date = catalogInfo->contentModDate;
+		struct timespec times[2];
+
+		times[0].tv_sec = 0;
+		times[0].tv_nsec = UTIME_OMIT;
+		times[1].tv_sec = (time_t) ((((uint64_t) date.highSeconds << 32) | date.lowSeconds) - 2082844800ull);
+		times[1].tv_nsec = (long) (((uint64_t) date.fraction * 1000000000ull) >> 16);
+		if (::utimensat(AT_FDCWD, path.c_str(), times, 0) != 0)
+			return fsSpecError(errno);
+	}
 	if (catalogInfo && (whichInfo & kFSCatInfoPermissions))
 	{
 		if (::chmod(path.c_str(), catalogInfo->permissions.mode & 07777) != 0)
@@ -756,49 +739,75 @@ OSStatus FSFindFolder(long vRefNum, OSType folderType, Boolean createFolder, FSR
 		return standardFolder(vRefNum, folderType, createFolder, location);
 }
 
+// Whether the object at `path` is inside the folder of the given type and domain, at any depth. The folder itself
+// is not inside itself (as on macOS). With leafMightNotExist only the last component may be missing.
+extern "C" OSErr DetermineIfPathIsEnclosedByFolder(FSVolumeRefNum domain, OSType folderType, const UInt8* path,
+	Boolean leafMightNotExist, Boolean* outResult)
+{
+	if (outResult)
+		*outResult = false;
+	if (!path)
+		return paramErr;
+
+	FSRef folderRef;
+	OSStatus err = FSFindFolder(domain, folderType, false, &folderRef);
+	if (err != noErr)
+		return (OSErr) err;
+	char folderPath[PATH_MAX], folder[PATH_MAX], object[PATH_MAX];
+	if (FSRefMakePath(&folderRef, (UInt8*) folderPath, sizeof(folderPath)) != noErr || !realpath(folderPath, folder))
+		return fnfErr;
+
+	const char* given = (const char*) path;
+	if (given[0] != '/')
+		return fnfErr;
+	std::string full;
+	if (realpath(given, object))
+		full = object;
+	else
+	{
+		if (errno != ENOENT || !leafMightNotExist)
+			return fnfErr;
+		std::string whole(given);
+		size_t slash = whole.find_last_of('/');
+		if (!realpath(slash == 0 ? "/" : whole.substr(0, slash).c_str(), object))
+			return fnfErr;
+		full = std::string(object) + whole.substr(slash);
+	}
+
+	std::string prefix(folder);
+	if (prefix.back() != '/')
+		prefix += '/';
+	if (outResult)
+		*outResult = full.size() > prefix.size() && full.compare(0, prefix.size(), prefix) == 0;
+	return noErr;
+}
+
 OSErr PBCreateDirectoryUnicodeSync(FSRefParam* paramBlock)
 {
-	std::string path;
-	
-	if (!FSRefParamMakePath(paramBlock, path))
-		return fnfErr;
-	if (mkdir(path.c_str(), 0777) == -1)
-		return fsSpecError(errno);
-	
-	if (paramBlock->newRef)
-		fsRefOfItem((uint8_t*) path.c_str(), paramBlock->newRef, nullptr);
-	
-	return noErr;
+	if (!paramBlock)
+		return paramErr;
+	UInt32 dirID = 0;
+	OSErr err = FSCreateDirectoryUnicode(paramBlock->ref, paramBlock->nameLength, paramBlock->name,
+		paramBlock->whichInfo, paramBlock->catInfo, paramBlock->newRef, paramBlock->spec, &dirID);
+	if (err == noErr)
+		paramBlock->ioDirID = (SInt32) dirID;
+	return paramBlock->ioResult = err;
 }
 
 OSErr PBCreateFileUnicodeSync(FSRefParam* paramBlock)
 {
-	std::string path;
-	
-	if (!FSRefParamMakePath(paramBlock, path))
-		return fnfErr;
-	int fd = open(path.c_str(), O_CREAT|O_EXCL, 0666);
-	if (fd == -1)
-		return fsSpecError(errno);
-	close(fd);
-	
-	if (paramBlock->newRef)
-		fsRefOfItem((uint8_t*) path.c_str(), paramBlock->newRef, nullptr);
-	
-	return noErr;
+	if (!paramBlock)
+		return paramErr;
+	return paramBlock->ioResult = FSCreateFileUnicode(paramBlock->ref, paramBlock->nameLength, paramBlock->name,
+		paramBlock->whichInfo, paramBlock->catInfo, paramBlock->newRef, paramBlock->spec);
 }
 
 OSErr PBMakeFSRefUnicodeSync(FSRefParam *paramBlock)
 {
-	std::string path;
-	
-	if (!paramBlock->newRef)
+	if (!paramBlock)
 		return paramErr;
-	if (!FSRefParamMakePath(paramBlock, path))
-		return fnfErr;
-	fsRefOfItem((uint8_t*) path.c_str(), paramBlock->newRef, nullptr);
-	
-	return noErr;
+	return paramBlock->ioResult = (OSErr) FSMakeFSRefUnicode(paramBlock->ref, paramBlock->nameLength, paramBlock->name,
+		paramBlock->textEncodingHint, paramBlock->newRef);
 }
 
 // Forks opened with FSOpenFork. The data fork is the file itself; the resource fork is the

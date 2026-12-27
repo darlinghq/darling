@@ -1186,7 +1186,7 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
 #endif
         _previousGlyph = NSNullGlyph;
         _font = nextFont;
-        _fontAscender = ceilf([_font ascender]);
+        _fontAscender = NSLineBaselineOffsetForFont(_font);
         _fontDefaultLineHeight = ceilf([_font defaultLineHeightForFont]);
         _positionOfGlyph = (void *) [_font
                 methodForSelector: @selector(positionOfGlyph:
@@ -1349,7 +1349,7 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
         NSLog(@"_font is nil - defaulting to font: %@", _font);
 #endif
 
-        _fontAscender = ceilf([_font ascender]);
+        _fontAscender = NSLineBaselineOffsetForFont(_font);
         _fontDefaultLineHeight = ceilf([_font defaultLineHeightForFont]);
         _positionOfGlyph = (void *) [_font
                 methodForSelector: @selector(positionOfGlyph:

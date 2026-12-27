@@ -31,6 +31,32 @@ add_framework(ATS
         system
 )
 
+set(DYLIB_INSTALL_NAME "/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ATS.framework/Versions/A/Resources/libFontRegistry.dylib")
+add_darling_library(FontRegistry SHARED
+	src/FontRegistry.c
+)
+make_fat(FontRegistry)
+target_link_libraries(FontRegistry system CoreFoundation CoreText)
+set_property(TARGET FontRegistry PROPERTY DYLIB_INSTALL_NAME ${DYLIB_INSTALL_NAME})
+install(TARGETS FontRegistry DESTINATION libexec/darling/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ATS.framework/Versions/A/Resources)
+
 if (DARLING_PPC)
 	darling_ppc_framework(ATS PARENT ApplicationServices SOURCES src/ATS.c src/ATSFonts.c src/ATSUI.c LIBRARIES CoreFoundation CoreGraphics CoreText QD)
+endif ()
+
+if (ENABLE_TESTS)
+	set(DARLING_TEST_RUNNER "darling;exec" CACHE STRING
+		"Command list used to execute Darwin regression programs")
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif ()
+		foreach (source IN ITEMS ats_font_family_name font_registry)
+			set(test ${source}_${arch})
+			add_darling_executable(${test} ARCHS ${arch} SOURCES ${CMAKE_SOURCE_DIR}/tests/src/${source}.c)
+			target_link_libraries(${test} ApplicationServices)
+			add_test(NAME ${test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${test}>)
+			set_tests_properties(${test} PROPERTIES TIMEOUT 90)
+		endforeach ()
+	endforeach ()
 endif ()

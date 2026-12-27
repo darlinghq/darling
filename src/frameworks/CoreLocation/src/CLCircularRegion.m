@@ -19,8 +19,68 @@
 
 #import <CoreLocation/CLCircularRegion.h>
 #import <darling-stub-forwarding.h>
+#include <math.h>
 
 @implementation CLCircularRegion
+
+@synthesize center = _center;
+@synthesize radius = _radius;
+
+- (instancetype)initWithCenter:(CLLocationCoordinate2D)center
+                        radius:(CLLocationDistance)radius
+                    identifier:(NSString *)identifier
+{
+    self = [super _initWithIdentifier:identifier];
+    if (self)
+    {
+        _center = center;
+        _radius = radius;
+    }
+    return self;
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    CLCircularRegion *copy = [super copyWithZone:zone];
+    if (copy)
+    {
+        copy->_center = _center;
+        copy->_radius = _radius;
+    }
+    return copy;
+}
+
+- (NSString *)description
+{
+    return [NSString stringWithFormat:@"CLCircularRegion (identifier:'%@', center:<%+.8f,%+.8f>, radius:%.2fm)",
+            self.identifier, _center.latitude, _center.longitude, _radius];
+}
+
+// Needed in each class with its own -initWithCoder:.
++ (BOOL)supportsSecureCoding
+{
+    return YES;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+    [super encodeWithCoder:coder];
+    [coder encodeDouble:_center.latitude forKey:@"latitude"];
+    [coder encodeDouble:_center.longitude forKey:@"longitude"];
+    [coder encodeDouble:_radius forKey:@"radius"];
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+    self = [super initWithCoder:coder];
+    if (self)
+    {
+        _center.latitude = [coder decodeDoubleForKey:@"latitude"];
+        _center.longitude = [coder decodeDoubleForKey:@"longitude"];
+        _radius = [coder decodeDoubleForKey:@"radius"];
+    }
+    return self;
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {

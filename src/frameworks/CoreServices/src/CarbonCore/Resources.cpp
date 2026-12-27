@@ -385,11 +385,16 @@ OSErr FSOpenResourceFile(const FSRef* ref, UniCharCount forkNameLength, const Un
 		// The file becomes the current resource file, as with FSOpenResFile (macOS 10.14.4, i386; test: carbonlib_legacy_calls)
 		if (rv == noErr)
 			UseResFile(*refNum);
+		g_lastError = rv;
 		return rv;
 	}
 	catch (OSErr e)
 	{
 		*refNum = kResFileNotOpened;
+		// QUIRK: the result is in ResError() too (eofErr for an empty fork), which is documented for the calls built on
+		// this one only. Evidence: black-box observation on macOS 10.14.4 (tier 2).
+		// Test: tests/src/resource_manager_written_on_close.c
+		g_lastError = e;
 		return e;
 	}
 }
@@ -594,13 +599,11 @@ void LMSetResErr(SInt16 value)
 	g_lastError = value;
 }
 
-// Gives a file that has no resource fork the fork of a resource file without resources: a header of 256 bytes and a map of no types
-static OSErr writeEmptyResourceFork(const char* path)
-{
-	if (getxattr(path, "com.apple.ResourceFork", NULL, 0, 0, 0) >= 0)
-		return noErr;
+// The content of a resource file without resources: a header of 256 bytes and a map of no types
+static const size_t kEmptyResourceForkSize = 286;
 
-	uint8_t fork[286];
+static void makeEmptyResourceFork(uint8_t (&fork)[kEmptyResourceForkSize])
+{
 	memset(fork, 0, sizeof(fork));
 	// header: offset of the data (256), offset of the map (256), length of the data (0), length of the map (30)
 	fork[2] = 1;
@@ -613,28 +616,76 @@ static OSErr writeEmptyResourceFork(const char* path)
 	fork[281] = 28;
 	fork[283] = 30;
 	fork[284] = fork[285] = 0xFF;
+}
+
+// Gives a file that has no resource fork the fork of a resource file without resources
+static OSErr writeEmptyResourceFork(const char* path)
+{
+	if (getxattr(path, "com.apple.ResourceFork", NULL, 0, 0, 0) >= 0)
+		return noErr;
+
+	uint8_t fork[kEmptyResourceForkSize];
+	makeEmptyResourceFork(fork);
 	if (setxattr(path, "com.apple.ResourceFork", fork, sizeof(fork), 0, 0) != 0)
 		return ioErr;
 	return noErr;
 }
 
-// Creates an empty file named `name` in `parentDir` (its resource fork holds an empty resource map);
-// the result is reported through ResError().
-void FSCreateResFile(const FSRef* parentDir, UniCharCount nameLength, const UniChar* name,
-	FSCatalogInfoBitmap whichInfo, const FSCatalogInfo* catalogInfo, FSRef* newRef, FSSpecPtr newSpec)
+// Which fork a fork name stands for: no name is the data fork
+static OSErr forkFromName(UniCharCount forkNameLength, const UniChar* forkName, bool& resourceFork)
+{
+	resourceFork = false;
+	if (forkNameLength == 0)
+		return noErr;
+	if (!forkName)
+		return paramErr;
+
+	HFSUniStr255 rsrcForkName;
+	FSGetResourceForkName(&rsrcForkName);
+	if (rsrcForkName.length != forkNameLength || memcmp(forkName, rsrcForkName.unicode, 2 * forkNameLength) != 0)
+		return errFSBadForkName;
+	resourceFork = true;
+	return noErr;
+}
+
+// Writes the empty resource map into the named fork of an existing file, which must not have data in it
+static OSErr createResourceMapInFork(const char* path, bool resourceFork)
+{
+	struct stat st;
+	if (::stat(path, &st) != 0)
+		return errno == ENOENT ? fnfErr : ioErr;
+	// macOS reports a directory, which has no forks to write, as a bad fork name
+	if (S_ISDIR(st.st_mode))
+		return errFSBadForkName;
+
+	uint8_t fork[kEmptyResourceForkSize];
+	makeEmptyResourceFork(fork);
+	if (resourceFork)
+	{
+		if (getxattr(path, "com.apple.ResourceFork", NULL, 0, 0, 0) > 0)
+			return errFSForkExists;
+		if (setxattr(path, "com.apple.ResourceFork", fork, sizeof(fork), 0, 0) != 0)
+			return errno == EACCES || errno == EPERM ? afpAccessDenied : ioErr;
+		return noErr;
+	}
+
+	if (st.st_size > 0)
+		return errFSForkExists;
+	int fd = ::open(path, O_WRONLY);
+	if (fd < 0)
+		return errno == EACCES || errno == EPERM ? afpAccessDenied : ioErr;
+	bool written = ::write(fd, fork, sizeof(fork)) == (ssize_t) sizeof(fork);
+	::close(fd);
+	return written ? noErr : ioErr;
+}
+
+// Creates the empty file `name` in `parentDir` and gives its path
+static OSErr createNamedFile(const FSRef* parentDir, UniCharCount nameLength, const UniChar* name,
+	FSCatalogInfoBitmap whichInfo, const FSCatalogInfo* catalogInfo, std::string& path)
 {
 	uint8_t parentPath[PATH_MAX];
-
-	if (!parentDir || !name || nameLength == 0 || nameLength > 255)
-	{
-		g_lastError = paramErr;
-		return;
-	}
 	if (FSRefMakePath(parentDir, parentPath, sizeof(parentPath)) != noErr)
-	{
-		g_lastError = dirNFErr;
-		return;
-	}
+		return dirNFErr;
 
 	CFStringRef nameString = CFStringCreateWithCharacters(nullptr, name, nameLength);
 	char nameUTF8[PATH_MAX];
@@ -643,8 +694,7 @@ void FSCreateResFile(const FSRef* parentDir, UniCharCount nameLength, const UniC
 		CFRelease(nameString);
 	if (!converted)
 	{
-		g_lastError = bdNamErr;
-		return;
+		return bdNamErr;
 	}
 
 	// The name is a single path component: a '/' in a File Manager name is stored as ':'.
@@ -659,16 +709,14 @@ void FSCreateResFile(const FSRef* parentDir, UniCharCount nameLength, const UniC
 	// Test: tests/src/file_manager_create_res_file.c
 	if (strcmp(nameUTF8, ".") == 0)
 	{
-		g_lastError = errFSBadForkName;
-		return;
+		return errFSBadForkName;
 	}
 	if (strcmp(nameUTF8, "..") == 0)
 	{
-		g_lastError = bdNamErr;
-		return;
+		return bdNamErr;
 	}
 
-	std::string path = std::string((const char*) parentPath) + "/" + nameUTF8;
+	path = std::string((const char*) parentPath) + "/" + nameUTF8;
 	mode_t mode = 0644;
 	if (catalogInfo && (whichInfo & kFSCatInfoPermissions))
 		mode = catalogInfo->permissions.mode & 07777;
@@ -678,22 +726,25 @@ void FSCreateResFile(const FSRef* parentDir, UniCharCount nameLength, const UniC
 	{
 		switch (errno)
 		{
-			case EEXIST: g_lastError = dupFNErr; break;
+			case EEXIST: return dupFNErr;
 			case ENOENT:
-			case ENOTDIR: g_lastError = dirNFErr; break;
+			case ENOTDIR: return dirNFErr;
 			case EACCES:
-			case EPERM: g_lastError = afpAccessDenied; break; // as fsSpecError() (FileManager.cpp)
-			case ENAMETOOLONG: g_lastError = bdNamErr; break;
-			default: g_lastError = ioErr; break;
+			case EPERM: return afpAccessDenied; // as fsSpecError() (FileManager.cpp)
+			case ENAMETOOLONG: return bdNamErr;
+			default: return ioErr;
 		}
-		return;
 	}
 	if (catalogInfo && (whichInfo & kFSCatInfoPermissions))
 		::fchmod(fd, mode); // not reduced by the umask, like FSSetCatalogInfo
 	::close(fd);
+	return noErr;
+}
 
+// The FSRef and the FSSpec of the new file, where the caller asked for them
+static OSErr describeNewFile(const std::string& path, OSErr err, FSRef* newRef, FSSpecPtr newSpec)
+{
 	FSRef made;
-	OSErr err = writeEmptyResourceFork(path.c_str());
 	if (err == noErr && (newRef || newSpec))
 		err = (OSErr) FSPathMakeRef((const uint8_t*) path.c_str(), &made, nullptr);
 	if (err == noErr && newRef)
@@ -704,7 +755,79 @@ void FSCreateResFile(const FSRef* parentDir, UniCharCount nameLength, const UniC
 		if (err == noErr)
 			err = FSGetCatalogInfo(&made, kFSCatInfoNone, nullptr, nullptr, newSpec, nullptr);
 	}
+	return err;
+}
+
+// Creates an empty file named `name` in `parentDir` (its resource fork holds an empty resource map);
+// the result is reported through ResError().
+void FSCreateResFile(const FSRef* parentDir, UniCharCount nameLength, const UniChar* name,
+	FSCatalogInfoBitmap whichInfo, const FSCatalogInfo* catalogInfo, FSRef* newRef, FSSpecPtr newSpec)
+{
+	if (!parentDir || !name || nameLength == 0 || nameLength > 255)
+	{
+		g_lastError = paramErr;
+		return;
+	}
+
+	std::string path;
+	OSErr err = createNamedFile(parentDir, nameLength, name, whichInfo, catalogInfo, path);
+	if (err != noErr)
+	{
+		g_lastError = err;
+		return;
+	}
+	err = writeEmptyResourceFork(path.c_str());
+	g_lastError = describeNewFile(path, err, newRef, newSpec);
+}
+
+// Like FSCreateResFile, with the resource map in the named fork (no name: the data fork) and the result as the
+// return value. ResError() gives it too.
+OSErr FSCreateResourceFile(const FSRef* parentDir, UniCharCount nameLength, const UniChar* name,
+	FSCatalogInfoBitmap whichInfo, const FSCatalogInfo* catalogInfo,
+	UniCharCount forkNameLength, const UniChar* forkName, FSRef* newRef, FSSpecPtr newSpec)
+{
+	bool resourceFork;
+	std::string path;
+	OSErr err;
+
+	if (nameLength == 0)
+		err = errFSMissingName;
+	else if (!parentDir || !name || nameLength > 255)
+		err = paramErr;
+	else
+		err = forkFromName(forkNameLength, forkName, resourceFork);
+	if (err == noErr)
+		err = createNamedFile(parentDir, nameLength, name, whichInfo, catalogInfo, path);
+	// QUIRK: an existing file gets the map in the named fork if that fork is empty, with noErr; dupFNErr only for a fork
+	// with something in it (createResourceMapInFork says which). Not documented. Evidence: black-box observation on macOS
+	// 10.14.4 and 27.3 (tier 2). Test: tests/src/resource_manager_written_on_close.c
+	struct stat st;
+	if (err == noErr || (err == dupFNErr && ::stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode)))
+	{
+		OSErr made = createResourceMapInFork(path.c_str(), resourceFork);
+		err = describeNewFile(path, made == errFSForkExists ? dupFNErr : made, newRef, newSpec);
+	}
 	g_lastError = err;
+	return err;
+}
+
+// Gives an existing file an empty resource map in the named fork
+OSErr FSCreateResourceFork(const FSRef* ref, UniCharCount forkNameLength, const UniChar* forkName, UInt32 flags)
+{
+	uint8_t path[PATH_MAX];
+	bool resourceFork;
+	OSErr err;
+
+	if (!ref || flags != 0)
+		err = paramErr;
+	else
+		err = forkFromName(forkNameLength, forkName, resourceFork);
+	if (err == noErr && FSRefMakePath(ref, path, sizeof(path)) != noErr)
+		err = fnfErr;
+	if (err == noErr)
+		err = createResourceMapInFork((const char*) path, resourceFork);
+	g_lastError = err;
+	return err;
 }
 
 ResFileRefNum HomeResFile(Handle resource)
@@ -924,17 +1047,21 @@ void CloseResFile(ResFileRefNum refNum)
 
 	if (it != g_resources.end())
 	{
+		// Pending changes are written first (More Macintosh Toolbox, "CloseResFile")
+		OSErr written = noErr;
+		if (it->second->changed() && it->second->openMode() != fsRdPerm)
+			written = it->second->save();
 		delete it->second;
 		g_resources.erase(it);
 		g_chain.erase(std::remove(g_chain.begin(), g_chain.end(), refNum), g_chain.end());
 		if (g_appResFile == refNum)
 			g_appResFile = kResFileNotOpened;
-		g_lastError = noErr;
+		g_lastError = written;
 		clearCaches();
 	}
 	else
 		g_lastError = resFNotFound;
-	if (g_lastError == noErr)
+	if (g_lastError != resFNotFound)
 	{
 		l.unlock();
 		_FSResourceFileClosed(refNum);
@@ -1230,6 +1357,7 @@ void SetResInfo(Handle res, ResID theID, ConstStr255Param name)
 	// Pascal string
 	std::string cname((char*) &name[1], name[0]);
 	data->name = cname;
+	resources->markChanged();
 }
 
 void SetResAttrs(Handle res, ResAttributes attrs)
@@ -1245,6 +1373,7 @@ void SetResAttrs(Handle res, ResAttributes attrs)
 
 	g_lastError = noErr;
 	data->attributes = attrs;
+	data->parent->markChanged();
 }
 
 void GetIndType(ResType* type, ResourceIndex index)
@@ -1430,10 +1559,11 @@ Handle GetIndResource(ResType type, ResourceIndex index)
 
 	if (index < 1 || index > allRes.size())
 	{
-		g_lastError = inputOutOfBounds;
+		g_lastError = resNotFound;
 		return nullptr;
 	}
 
+	g_lastError = noErr;
 	return allRes[index-1]->getHandle();
 }
 
@@ -1477,13 +1607,34 @@ Handle Get1IndResource(ResType type, ResourceIndex index)
 
 	if (index < 1 || index > it->second.resources.size())
 	{
-		g_lastError = inputOutOfBounds;
+		g_lastError = resNotFound;
 		return nullptr;
 	}
 
 	g_lastError = noErr;
 
 	return it->second.resources[index-1]->getHandle();
+}
+
+// Set by the classic launcher for its process (_ResourceManagerSetClassicLookupErrors): classic programs get the Resource Manager
+// of the classic Mac OS.
+static bool g_classicLookupErrors = false;
+
+extern "C" void _ResourceManagerSetClassicLookupErrors(Boolean classic)
+{
+	g_classicLookupErrors = classic;
+}
+
+// What ResError() reports when GetResource or Get1Resource finds nothing.
+// Classic programs: resNotFound when the type is there without the ID, noErr when no file searched has the type (Inside Macintosh
+// volume I, p. I-119, and More Macintosh Toolbox, pp. 1-73 and 1-74).
+// QUIRK: for every other program it is noErr in both cases, so only the handle tells. Not documented: the Carbon Resource
+// Manager reference describes the classic rule. Evidence: black-box observation on macOS 10.14.4 (x86_64, i386 for a missing
+// type) and 27.3 (tier 2), with SetResLoad(true) and SetResLoad(false). The lookups by name and by index report resNotFound.
+// Test: tests/src/resource_manager_lookup_errors.c
+static OSErr typedLookupMiss(bool typePresent)
+{
+	return g_classicLookupErrors && typePresent ? resNotFound : noErr;
 }
 
 Handle GetResource(ResType type, ResID resId)
@@ -1495,7 +1646,7 @@ Handle GetResource(ResType type, ResID resId)
 	auto it = allRes.find(resId);
 	if (it == allRes.end())
 	{
-		g_lastError = resNotFound;
+		g_lastError = typedLookupMiss(!allRes.empty());
 		return nullptr;
 	}
 
@@ -1517,14 +1668,14 @@ Handle Get1Resource(ResType type, ResID resId)
 	auto itType = g_currentResources->data().find(type);
 	if (itType == g_currentResources->data().end())
 	{
-		g_lastError = resNotFound;
+		g_lastError = typedLookupMiss(false);
 		return nullptr;
 	}
 
 	auto it = itType->second.idMap.find(resId);
 	if (it == itType->second.idMap.end())
 	{
-		g_lastError = resNotFound;
+		g_lastError = typedLookupMiss(!itType->second.idMap.empty());
 		return nullptr;
 	}
 
@@ -1602,6 +1753,8 @@ void ChangedResource(Handle res)
 		return; // g_lastError is resNotFound
 
 	data->dataChanged();
+	data->attributes |= resChanged;
+	data->parent->markChanged();
 	g_lastError = noErr;
 }
 
@@ -1675,6 +1828,8 @@ void DetachResource(Handle res)
 	if (!data)
 		return; // g_lastError is resNotFound
 
+	if (data->attributes & resChanged)
+		data->dataChanged();
 	data->releaseHandle(false);
 	g_lastError = noErr;
 }
@@ -1708,6 +1863,8 @@ void ReleaseResource(Handle res)
 	if (!data)
 		return; // g_lastError is resNotFound
 
+	if (data->attributes & resChanged)
+		data->dataChanged();
 	data->releaseHandle(true);
 	g_lastError = noErr;
 }
