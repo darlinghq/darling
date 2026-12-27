@@ -2634,7 +2634,8 @@ set_tests_properties(xnu_mount_table_host PROPERTIES TIMEOUT 300)
 
 # Foundation: tests of the foundation submodule
 foreach (name IN ITEMS nsxpc-custom-transport nsstring-resolve-symlinks-cache filecoordinator-non-file-url
-		nsfilecoordinator-error home-directory-override tilde-user-paths)
+		nsfilecoordinator-error home-directory-override tilde-user-paths nsfilecoordinator-access-rules
+		nsfilecoordinator-presenter-order abbreviate-tilde-paths)
 	foreach (arch IN ITEMS x86_64 i386)
 		# the transport test declares its instance variables in a class extension: no 32-bit layout
 		if (NOT "${arch}" IN_LIST DARLING_ARCHS OR (arch STREQUAL i386 AND name STREQUAL nsxpc-custom-transport))
