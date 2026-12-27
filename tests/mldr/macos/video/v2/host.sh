@@ -16,7 +16,7 @@ set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 VDEC_SRC=${VDEC_SRC:-$HERE/../../../../../src/desktop-integration/darlinghost/provider/vdec}
 VREF_SRC=${VREF_SRC:-$HERE/vref_nv12.m}
-HOST_ARCH=$(uname -m)
+. "$HERE/../../../../../src/startup/mldr/macos/host/host_arch.sh"
 ARCHES=("$@")
 [ ${#ARCHES[@]} -gt 0 ] || ARCHES=("$HOST_ARCH")
 CLIPS="a b c d e e_pc pal f"
