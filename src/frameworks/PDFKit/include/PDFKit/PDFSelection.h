@@ -17,11 +17,39 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
+#import <CoreGraphics/CoreGraphics.h>
 
-@interface PDFSelection : NSObject
+@class PDFDocument, PDFPage;
 
+NS_ASSUME_NONNULL_BEGIN
+
+// Ranges of the text of pages, sorted by page and position; overlapping and touching ones are one.
+@interface PDFSelection : NSObject <NSCopying>
+{
+@private
+    PDFDocument * _Nullable _document; // weak reference, see PDFSelection.m
+    NSMutableArray * _Nullable _selectionPages;
+}
+
+- (instancetype)initWithDocument:(nullable PDFDocument *)document;
+
+@property (nonatomic, readonly) NSArray<PDFPage *> *pages;
 // The text of the selection.
-@property (nonatomic, readonly) NSString *string;
+@property (nonatomic, readonly, nullable) NSString *string;
+// In page space; CGRectZero for a page that is not selected.
+- (CGRect)boundsForPage:(PDFPage *)page;
+
+- (void)addSelection:(PDFSelection *)selection;
+- (void)addSelections:(NSArray<PDFSelection *> *)selections;
+- (NSArray<PDFSelection *> *)selectionsByLine;
+
+- (NSUInteger)numberOfTextRangesOnPage:(PDFPage *)page;
+- (NSRange)rangeAtIndex:(NSUInteger)index onPage:(PDFPage *)page;
+
+- (void)extendSelectionAtEnd:(NSInteger)succeed;
+- (void)extendSelectionAtStart:(NSInteger)precede;
 
 @end
+
+NS_ASSUME_NONNULL_END
