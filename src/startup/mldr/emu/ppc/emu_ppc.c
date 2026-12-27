@@ -602,6 +602,13 @@ static const struct emu_ppc_host_ops g_ops = {
 	.interrupt = ppc_interrupt,
 };
 
+// Runs guest code on the selected processor
+static void run_guest(struct emu_ppc_cpu* cpu)
+{
+	cpu->ppc_model = emu_ppc_model();
+	g_run(cpu, &g_ops);
+}
+
 void emu_ppc_call_guest(uint32_t fn, const uint32_t* gpr, size_t ngpr, const uint64_t* fpr, size_t nfpr,
 	const uint32_t* stack, size_t nstack, struct emu_ppc_cpu* out)
 {
@@ -626,12 +633,23 @@ void emu_ppc_call_guest(uint32_t fn, const uint32_t* gpr, size_t ngpr, const uin
 	for (size_t i = 0; i < nfpr && i < 13; i++)
 		cpu.fpr[1 + i] = fpr[i];
 	cpu.tsd_base = t->tsd_base;
+	// the function runs with the vector registers, VSCR and VRSAVE of the code that made the system call, as a function
+	// called on the thread would (what it does to them ends with the call: the caller goes on with its own registers)
+	const struct emu_ppc_cpu* caller = emu_ppc_signals_current();
+	if (caller != NULL) {
+		cpu.vrsave = caller->vrsave;
+		cpu.vector_valid = caller->vector_valid;
+		if (caller->vector_valid) {
+			cpu.vscr = caller->vscr;
+			memcpy(cpu.vr, caller->vr, sizeof(cpu.vr));
+		}
+	}
 
 	t->calls++;
 	// the thread runs guest code again, for the program counter dump, until the function returns
 	struct emu_ppc_trace_host outer_state;
 	emu_ppc_trace_host_set(&t->trace, NULL, EMU_PPC_HOST_NONE, 0, &outer_state);
-	g_run(&cpu, &g_ops);
+	run_guest(&cpu);
 	emu_ppc_trace_host_restore(&t->trace, &outer_state);
 	t->calls--;
 	if (out != NULL)
@@ -813,7 +831,7 @@ void emu_ppc_start_main_thread(struct load_results* lr)
 	memset(&cpu, 0, sizeof(cpu));
 	cpu.pc = (uint32_t)lr->entry_point;
 	cpu.gpr[1] = (uint32_t)lr->stack_top;
-	g_run(&cpu, &g_ops);
+	run_guest(&cpu);
 	emu_elfcalls_flush_deferred_terminate();
 	_exit(0);
 }
@@ -844,7 +862,7 @@ void emu_ppc_start_darling_thread(void* pth, int port, uintptr_t real_entry, uin
 	cpu.gpr[7] = (uint32_t)arg2;
 	cpu.gpr[8] = (uint32_t)arg3;
 	cpu.tsd_base = (uint32_t)tsd_base;
-	g_run(&cpu, &g_ops);
+	run_guest(&cpu);
 	// the thread ended itself (darling_thread_terminate), which ends this host thread here
 	emu_elfcalls_flush_deferred_terminate();
 	fprintf(stderr, "mldr: a PowerPC thread stopped without ending\n");
