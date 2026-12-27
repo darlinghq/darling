@@ -2922,18 +2922,18 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
 
 // The part of glyphRange without the white space that starts and ends its line. Space between words stays, also at the end of
 // the range.
+// A method and not a Block: the ppc slice is built with a GCC that has no Blocks.
+- (BOOL) _isOuterSpaceGlyph: (NSUInteger) glyph {
+    unichar c = [[[self textStorage] string] characterAtIndex: [self characterIndexForGlyphAtIndex: glyph]];
+    return c != 0x00A0 && [[NSCharacterSet whitespaceAndNewlineCharacterSet] characterIsMember: c];
+}
+
 - (NSRange) _rangeWithoutOuterSpace: (NSRange) glyphRange inLine: (NSRange) line {
-    NSString *string = [[self textStorage] string];
-    NSCharacterSet *space = [NSCharacterSet whitespaceAndNewlineCharacterSet];
-    BOOL (^isSpace)(NSUInteger) = ^BOOL(NSUInteger glyph) {
-        unichar c = [string characterAtIndex: [self characterIndexForGlyphAtIndex: glyph]];
-        return c != 0x00A0 && [space characterIsMember: c];
-    };
-    while (line.length > 0 && isSpace(line.location)) {
+    while (line.length > 0 && [self _isOuterSpaceGlyph: line.location]) {
         line.location++;
         line.length--;
     }
-    while (line.length > 0 && isSpace(NSMaxRange(line) - 1))
+    while (line.length > 0 && [self _isOuterSpaceGlyph: NSMaxRange(line) - 1])
         line.length--;
     return NSIntersectionRange(glyphRange, line);
 }
