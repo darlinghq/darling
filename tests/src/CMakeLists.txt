@@ -3612,3 +3612,23 @@ if (TARGET FileProvider AND DARLING_ARCHS_64BIT)
 		add_dependencies(fileprovider_${arch} FileProvider)
 	endforeach()
 endif()
+
+# What Darling decided for TeaTemplate
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftTeaTemplate AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(teatemplate_swift_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/teatemplate_swift.swift"
+		MODULES Foundation TeaTemplate
+		FLAGS -D DARLING)
+	add_darling_executable(teatemplate_swift_x86_64 ARCHS x86_64 SOURCES ${teatemplate_swift_test_OBJECT})
+	set_target_properties(teatemplate_swift_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET teatemplate_swift_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+	add_dependencies(teatemplate_swift_x86_64 swiftTeaTemplate swiftFoundation)
+	target_link_libraries(teatemplate_swift_x86_64 swiftTeaTemplate Foundation objc
+		"${swift_dir}/libswiftCore.dylib" swiftFoundation)
+	add_test(NAME teatemplate_swift_x86_64
+		COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:teatemplate_swift_x86_64>)
+	set_tests_properties(teatemplate_swift_x86_64 PROPERTIES TIMEOUT 120)
+endif()
