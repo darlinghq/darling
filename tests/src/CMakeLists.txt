@@ -42,6 +42,8 @@ endif()
 
 # LaunchServices: applications and documents named by relative paths, by open(1) and by the API
 darling_guest_test(launchservices_open_relative_path LIBRARIES AppKit CoreServices)
+# LaunchServices: the kind of a file without an extension follows its Finder type
+darling_guest_test(launchservices_kind_type_code ARC LIBRARIES Foundation CoreServices)
 
 # HIToolbox: a window has at most one activate event waiting for the program
 darling_guest_test(classic_activate_events DISPLAY ARCHS i386 LIBRARIES Carbon)
@@ -298,6 +300,17 @@ foreach (name IN ITEMS kqueue_exit_status thread_policy_realtime thread_special_
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
 	endforeach()
+endforeach()
+
+# launchd: a registered service outlasts the per-user launchd's idle exit
+foreach (arch IN ITEMS x86_64 i386 arm64)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+		continue()
+	endif()
+	set(target launchd_registration_idle_exit_${arch})
+	add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/launchd_registration_idle_exit.c)
+	add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+	set_tests_properties(${target} PROPERTIES TIMEOUT 90)
 endforeach()
 
 # OpenGL
