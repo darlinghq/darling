@@ -42,7 +42,7 @@ All four remaining `tests/ppc-cfm/` files that used Linux-only `MAP_FIXED_NOREPL
 ### Verification (Release `-O3`, `build-macos-classic`, zero `-O0`)
 
 - Targeted ctest (`^(cfm_pkg3|cfm_host_posix|cfm_file|cfm_rm_real|cfm_main|cfm_m68k_launch)$`): **6/6 passed** (`403` checks, `0` failures; `cfm_pkg3`: `152 checks, 0 failures` with `Status` skipped due to `video_driver_pb`).
-- Full `pef-tests` ctest (`55` tests): **48 passed, 5 skipped** (`cfm_callbacks_fresh`, `cfm_stdclib_asm`, `cfm_upp`, `cfm_call`, `cfm_gate`), **2 pre-existing failures** (`cfm_resfork`: 43/45 checks, 2 sidecar/temp-file checks; `cfm_memfrag`: ELF-only `-Wl,--wrap=pthread_mutex_unlock` link error on macOS).
+- Full `pef-tests` ctest (`55` tests): **48 passed, 5 skipped** (`cfm_callbacks_fresh`, `cfm_stdclib_asm`, `cfm_upp`, `cfm_call`, `cfm_gate`), **2 pre-existing failures** (`cfm_resfork`: 43/45 checks, 2 sidecar/temp-file checks; `cfm_memfrag`: ELF-only `-Wl,--wrap=pthread_mutex_unlock` link error on macOS), both fixed since, see below.
 - Syntax checks (`-O3 -Wall -Wextra -Wpedantic -D_DARWIN_C_SOURCE -fsyntax-only`): `pefrun.c`, `check_m68k_call.c`, and `check_m68k_imports.c` passed cleanly with zero errors and zero new warnings (only pre-existing missing-field-initializer and unused-`read16` warnings).
 
 ### Remaining runtime blockers on macOS arm64
@@ -51,26 +51,12 @@ All four remaining `tests/ppc-cfm/` files that used Linux-only `MAP_FIXED_NOREPL
 - `check_m68k_call` / `check_m68k_imports`: `src/external/moira` is an empty directory (0 entries) in this worktree, and `emu_m68k.cpp` (`libdarling-m68k`) plus `cfm_m68k.c` still assume `host == guest` below 4 GiB (no `guest_base` hook yet).
 - `pefrun.c`: `darling-dolphin-ppc` (`PEF_RUN_DOLPHIN_DIR`) is not checked out on this machine.
 
-## Known issues: `cfm_resfork` and `cfm_memfrag` fail on macOS
+## `cfm_resfork` and `cfm_memfrag` on macOS
 
-Both fail on arm64 and on x86_64 (Rosetta 2), and pass on Linux. Both are faults of the tests, not of LaunchCFMApp.
+Both failed on arm64 and on x86_64 (Rosetta 2) and passed on Linux. Both were faults of the tests, not of LaunchCFMApp.
 
-- `cfm_resfork`, 2 of 45 checks:
-
-  ```
-  FAIL: and the open resource file stands for the application file, not for the sidecar (a program finds its own file's name and folder with PBGetFCBInfo on its resource file and opens it)
-  FAIL: the open resource file stands for the application file, not for the temporary file
-  FAIL: 45 checks, 2 failures
-  ```
-
-  `cfm_resfork.c` passes the application's path through `realpath`. The test makes its files in `$TMPDIR`, which macOS puts under
-  `/var`, a symbolic link to `/private/var`, and compares the answer with the unresolved path. With `$TMPDIR` set to the resolved
-  path all 45 checks pass.
-- `cfm_memfrag` does not link:
-
-  ```
-  ld: unknown options: --wrap=pthread_mutex_unlock
-  ```
-
-  `test_release_all_owns` needs a second thread to run where the table's lock is let go, and gets there with `--wrap`, which Mach-O's
-  linker does not have.
+- `cfm_resfork` failed 2 of 45 checks. `cfm_resfork.c` passes the application's path through `realpath`, and the test compared the answer
+  with the unresolved path. macOS puts `$TMPDIR` under `/var`, a symbolic link to `/private/var`. The test now expects the resolved path,
+  and one more check opens an application through a symbolic link, so Linux covers this as well.
+- `cfm_memfrag` did not link (`ld: unknown options: --wrap=pthread_mutex_unlock`). On macOS the test now defines `pthread_mutex_unlock`
+  itself and passes the call on to the system's. ELF builds keep `--wrap`.

@@ -290,8 +290,11 @@ add_executable(test_cfm_memfrag ${CFM_DIR}/check_memfrag.c)
 target_compile_options(test_cfm_memfrag PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_cfm_memfrag PRIVATE ${CFM_DIR})
 target_link_libraries(test_cfm_memfrag PRIVATE cfm_core)
-# the test runs a second thread where the table's lock is let go (test_release_all_owns)
-target_link_options(test_cfm_memfrag PRIVATE -Wl,--wrap=pthread_mutex_unlock)
+# the test runs a second thread where the table's lock is let go (test_release_all_owns, test_close_owns); Mach-O's linker has no --wrap, and the test
+# defines the function itself there
+if(NOT APPLE)
+	target_link_options(test_cfm_memfrag PRIVATE -Wl,--wrap=pthread_mutex_unlock)
+endif()
 add_test(NAME cfm_memfrag COMMAND test_cfm_memfrag)
 add_executable(test_cfm_staticrd ${CFM_DIR}/check_staticrd.c)
 target_compile_options(test_cfm_staticrd PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
