@@ -85,6 +85,7 @@ add_framework(WebKit
         src/WebHistoryItem.m
         src/WebIconDatabase.m
         src/WebPolicyDelegate.m
+        src/WebPrivateClasses.m
         src/WebResource.m
         src/WebScriptObject.m
         src/WKCustomProtocolLoader.m

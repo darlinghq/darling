@@ -306,11 +306,17 @@ static xpc_connection_t get_usernoted_connection(void)
     xpc_release(msg);
 }
 
+// Not in the public headers: the same settings, returned at once.
+- (UNNotificationSettings *) notificationSettings
+{
+    return [[[UNNotificationSettings alloc] init] autorelease];
+}
+
 - (void) getNotificationSettingsWithCompletionHandler: (void (^)(UNNotificationSettings *settings)) completionHandler
 {
     if (completionHandler) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            completionHandler([[[UNNotificationSettings alloc] init] autorelease]);
+            completionHandler([self notificationSettings]);
         });
     }
 }
