@@ -427,7 +427,8 @@ static void test_jumps(void)
 		longjmp(env, 1);
 	}
 	vec_store(&after);
-	expect(same_nonvolatile(&set, &after) && vrsave_get() == 0xffffffff, "setjmp and longjmp");
+	// setjmp() keeps VRSAVE for the registers it saves: v20-v31
+	expect(same_nonvolatile(&set, &after) && (vrsave_get() & 0xfff) == 0xfff, "setjmp and longjmp");
 	vec_load(&set);
 	if (_setjmp(env) == 0) {
 		vec_load(&other);
