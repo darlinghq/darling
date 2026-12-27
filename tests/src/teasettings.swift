@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Darling Developers
 //
 // Guest test for TeaSettings.framework. The framework has no public documentation, so this checks what
-// Darling decided. Run with tests/src/teasettings.sh.
+// Darling decided.
 import Foundation
 import FeatureFlags
 import TeaSettings
@@ -42,18 +42,40 @@ client.reset(setting: Settings.flag)
 client.reset(setting: Settings.state)
 client.reset(setting: Settings.other)
 
+let seenLock = NSLock()
 var seen: [Int] = []
-expect(client.setting(Settings.count, { seen.append($0) }) == 5, "default")
+func observed() -> [Int] {
+	seenLock.lock()
+	defer { seenLock.unlock() }
+	return seen
+}
+
+// The change notification may arrive after the setter returns.
+func waitForSeen(_ count: Int) {
+	let deadline = Date(timeIntervalSinceNow: 10)
+	while observed().count < count && Date() < deadline {
+		_ = RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01))
+	}
+}
+
+expect(client.setting(Settings.count, { value in
+	seenLock.lock()
+	seen.append(value)
+	seenLock.unlock()
+	// A callback may write the setting that it observes.
+	if value == 4 {
+		client.save(setting: Settings.count, value: 6)
+	}
+}) == 5, "default")
 expect(client.setting(Settings.count, defaultValue: 7) == 7, "caller's default")
 client.save(setting: Settings.count, value: 42)
 expect(defaults.integer(forKey: "darling.test.count") == 10, "saved value is clamped")
 expect(client.setting(Settings.count, defaultValue: 7) == 10, "stored value wins")
-// The change notification may arrive after the setter returns.
-func settle() { Thread.sleep(forTimeInterval: 0.5) }
-settle()
+waitForSeen(1)
 client.save(setting: Settings.count, value: 10)
-settle()
-expect(seen == [10], "observer runs once per change, saw \(seen)")
+client.save(setting: Settings.count, value: 4)
+waitForSeen(3)
+expect(observed() == [10, 4, 6], "each change once and in order, saw \(observed())")
 defaults.set("3", forKey: "darling.test.count")
 expect(SettingReader.shared.read(Settings.count) == 3, "string converts like integer(forKey:)")
 

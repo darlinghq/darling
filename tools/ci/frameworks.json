@@ -368,7 +368,6 @@
   "pfw-MediaPlaybackCore": {"dirs": ["src/private-frameworks/MediaPlaybackCore"], "deps": ["fw-MediaPlayer"]},
   "pfw-MediaRemote": {"dirs": ["src/private-frameworks/MediaRemote"], "deps": ["pfw-MediaServices", "pfw-ProtocolBuffer"]},
   "pfw-PIP": {"dirs": ["src/private-frameworks/PIP"], "deps": ["gui-cluster"]},
-  "pfw-TeaSettings": {"dirs": ["src/private-frameworks/TeaSettings"], "deps": ["pfw-FeatureFlags"]},
   "pfw-VectorKit": {"dirs": ["src/private-frameworks/VectorKit"], "deps": ["gui-cluster"]},
   "pfw-iTunesCloud": {"dirs": ["src/private-frameworks/iTunesCloud"], "deps": ["pfw-ProtocolBuffer"]},
   "pfw-JetPack": {"dirs": ["src/private-frameworks/JetPack"], "deps": []},

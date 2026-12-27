@@ -29,22 +29,39 @@ extension Configurable {
 	}
 }
 
-// GUESS: returns the current value and calls `onChange` after each later change of it in this process.
-// No name hands out a token, so the observation lasts as long as the process.
+// GUESS: returns the current value and calls `onChange` after later changes of it in this process.
+// No name hands out a token, so an observer lasts as long as the process. The callback runs on a thread
+// that posted a change, not necessarily the caller's.
 private func observe<A: Settable>(_ setting: Setting<A>, defaultValue: A?, _ onChange: @escaping (A) -> ()) -> A {
 	let read = { setting.storedValue ?? defaultValue ?? setting.defaultValue }
 	let lock = NSLock()
 	let initial = read()
 	var last = initial
+	var delivering = false
+	var pending = false
 	_ = NotificationCenter.default.addObserver(forName: NSNotificationName.NSUserDefaultsDidChange, object: nil, queue: nil) { _ in
-		let value = read()
+		// One thread at a time reads and delivers, so that an older value never follows a newer one. A change
+		// that arrives meanwhile, also one made by the callback, makes that thread read again. No lock is
+		// held while reading or calling.
 		lock.lock()
-		let changed = value != last
-		last = value
-		lock.unlock()
-		if changed {
-			onChange(value)
+		pending = true
+		if delivering {
+			lock.unlock()
+			return
 		}
+		delivering = true
+		while pending {
+			pending = false
+			lock.unlock()
+			let value = read()
+			if value != last {
+				last = value
+				onChange(value)
+			}
+			lock.lock()
+		}
+		delivering = false
+		lock.unlock()
 	}
 	return initial
 }
