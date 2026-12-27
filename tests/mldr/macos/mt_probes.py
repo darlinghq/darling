@@ -21,6 +21,8 @@ M = [
     ("split-lock option off", TEST, 'CONFIG_STRICTINPROCESSSPLITLOCKS, "1"', 'CONFIG_STRICTINPROCESSSPLITLOCKS, "0"',
      ["split 14", "split 62"]),
     ("DestroyThread skipped", TEST, "g_ctx->DestroyThread(t);", "", ["churn", "inval"]),
+    ("misaligned path without the access check", HOST, "gmem_pin(addr, sz, access) != 0", "gmem_pin(addr, sz, 0) != 0",
+     ["guest split_none", "guest split_ro"]),
 ]
 
 

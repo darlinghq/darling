@@ -24,11 +24,9 @@ src/desktop-integration/macos-bridge/run.sh	crafted x 256 192 4096 16384 212992 
 src/desktop-integration/macos-bridge/run.sh	local wf=(-arch arm64 -O1 -Wall -Wextra -Werror -ffreestanding -fno-builtin -fno-stack-protector -nostdlib -Wl,-e,_main -L"$SDK/usr/lib" -lSystem)
 src/desktop-integration/macos-bridge/run.sh	python3 -I -c 'import struct,sys; a = [int(v) for v in sys.argv[2:]]; open(sys.argv[1], "wb").write(struct.pack("<IIII IIII Q", 0x42464D44, 1, a[2], 1, a[0], a[1], a[3], 0, a[4]).ljust(16384, b"\0"))' "$o/short.shm" "$2" "$3" "$4" "$5" "$6"
 src/startup/mldr/emu/fex/macos/fex_host.cpp	#if defined(__arm64__)
-src/startup/mldr/emu/fex/macos/fex_host.cpp	auto* gprs = reinterpret_cast<uint64_t*>(&ctx->uc_mcontext->__ss.__x[0]);
 src/startup/mldr/emu/fex/macos/fex_host.cpp	const char* arch = "arm64";
 src/startup/mldr/emu/fex/macos/fex_host.cpp	const uint64_t pc = ctx->uc_mcontext->__ss.__pc;
 src/startup/mldr/emu/fex/macos/fex_host.cpp	constexpr size_t kHostPage = 0x4000;
-src/startup/mldr/emu/fex/macos/fex_host.cpp	ctx->uc_mcontext->__ss.__pc = pc + *skip;
 src/startup/mldr/emu/fex/macos/fex_host.cpp	f.SupportsAES = has("hw.optional.arm.FEAT_AES");
 src/startup/mldr/emu/fex/macos/fex_host.cpp	f.SupportsAtomics = has("hw.optional.arm.FEAT_LSE");
 src/startup/mldr/emu/fex/macos/fex_host.cpp	f.SupportsCRC = has("hw.optional.arm.FEAT_CRC32");
@@ -41,7 +39,6 @@ src/startup/mldr/emu/fex/macos/fex_host.cpp	f.SupportsPMULL_128Bit = has("hw.opt
 src/startup/mldr/emu/fex/macos/fex_host.cpp	f.SupportsRCPC = has("hw.optional.arm.FEAT_LRCPC");
 src/startup/mldr/emu/fex/macos/fex_host.cpp	f.SupportsSHA = has("hw.optional.arm.FEAT_SHA1") && has("hw.optional.arm.FEAT_SHA256");
 src/startup/mldr/emu/fex/macos/fex_host.cpp	f.SupportsTSOImm9 = has("hw.optional.arm.FEAT_LRCPC2");
-src/startup/mldr/emu/fex/macos/fex_host.cpp	static_assert(offsetof(__darwin_arm_thread_state64, __sp) == 31 * sizeof(uint64_t), "x0..x30 and sp must be contiguous");
 src/startup/mldr/emu/fex/macos/fex_mem_emu.h	__darwin_arm_neon_state64* ns) {
 src/startup/mldr/emu/fex/macos/fex_mem_emu.h	bool do_wb, uint64_t wb_val, __darwin_arm_thread_state64* ss,
 src/startup/mldr/emu/fex/macos/fex_mem_emu.h	if (!V && size == 2 && opc == 3) { ss->__pc += 4; return EmuResult::kEmulated; } // PRFM
@@ -392,8 +389,6 @@ tests/mldr/macos/x86guest/neg.c	else if (is(m, "pnone_lock")) __asm__ volatile("
 tests/mldr/macos/x86guest/neg.c	if ((long)p == -1 || mprotect(p + 0x4000, 0x4000, 0) != 0) exit(40);
 tests/mldr/macos/x86guest/neg.c	if (is(m, "pnone_load")) __asm__ volatile("movl (%1), %0" : "=r"(x) : "r"(p + 0x4000) : "memory");
 tests/mldr/macos/x86guest/neg.c	if (mmap(q, 16384, 3, 0x11, fd, 0) != (void *)-1 || *__error() != 13 || q[0] != 7) exit(41);
-tests/mldr/macos/x86guest/probes.py	("harness: misaligned JIT access resumes past the retry", "host", "__ss.__pc = pc + *skip;", "__ss.__pc = pc + 4;"),
-tests/mldr/macos/x86guest/probes.py	("harness: misaligned handler reads GPRs from x1", "host", "&ctx->uc_mcontext->__ss.__x[0]", "&ctx->uc_mcontext->__ss.__x[1]"),
 tests/mldr/macos/x86guest/prot4k.c	unsigned char *m = p + 0x4000;
 tests/mldr/macos/x86guest/prot4k.c	unsigned char *p = (unsigned char *)mmap(0, 0x4000, 3, 0x1002, -1, 0);
 tests/mldr/macos/x86guest/run.sh	clang -arch arm64 -O1 -fno-builtin -w -Wl,-e,_main "$HERE/../libsystem_bsd.c" -o "$G/bsd_ref"

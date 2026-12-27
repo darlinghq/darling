@@ -74,6 +74,24 @@ inline bool guarded_write(uint64_t ea, unsigned sz, const void* in) {
   return true;
 }
 
+inline bool plain_after_backpatch(uint32_t insn) { // LDR/STR (register) and LDUR/STUR, what FEX patches a load or store to
+  return (insn & 0x3FBFFC00u) == 0x383F6800u || (insn & 0x3BA00C00u) == 0x38000000u;
+}
+
+// Size and permission of the access an alignment fault came from; only atomic, exclusive and ordered ones fault that way.
+inline bool misaligned_span(uint32_t insn, unsigned* sz, unsigned* access) {
+  const unsigned size = 1u << ((insn >> 30) & 3u), opc = (insn >> 22) & 3u;
+  *sz = size;
+  if ((insn & 0x3FFFFC00u) == 0x08DFFC00u || (insn & 0x3FFFFC00u) == 0x38BFC000u) *access = GMEM_PROT_READ;
+  else if ((insn & 0x3FFFFC00u) == 0x089FFC00u) *access = GMEM_PROT_WRITE;
+  else if ((insn & 0x3FFF7C00u) == 0x085F7C00u) *access = GMEM_PROT_READ | GMEM_PROT_WRITE; // LDXR/LDAXR, the head of a RMW loop
+  else if ((insn & 0x3F200C00u) == 0x19000000u) *access = opc ? GMEM_PROT_READ : GMEM_PROT_WRITE;
+  else if ((insn & 0x3B200C00u) == 0x38200000u || (insn & 0x3FA07C00u) == 0x08A07C00u) *access = GMEM_PROT_READ | GMEM_PROT_WRITE;
+  else if ((insn & 0xBFA07C00u) == 0x08207C00u) *sz = (insn & (1u << 30)) ? 16u : 8u, *access = GMEM_PROT_READ | GMEM_PROT_WRITE;
+  else return false;
+  return true;
+}
+
 inline EmuResult do_single_mem(uint64_t ea, unsigned size, bool V, unsigned opc, unsigned rt, unsigned rn,
                               bool do_wb, uint64_t wb_val, __darwin_arm_thread_state64* ss,
                               __darwin_arm_neon_state64* ns) {

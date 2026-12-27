@@ -54,6 +54,7 @@ extern "C" {
 #include "macho_map.h"
 }
 #include "fex_mem_emu.h"
+#include "host/ha_fault.h"
 
 extern char** environ;
 
@@ -1458,14 +1459,23 @@ void puthex(uint64_t v) {
   (void)!write(2, b, static_cast<size_t>(n));
 }
 
-// Darwin reports a protection fault as BUS_ADRALN too. A plain load or store never faults on alignment, so it is a retry after a backpatch.
-bool is_plain_ldst(uint32_t i) {
-  return (i & 0x3B000000) == 0x39000000 || (i & 0x3B200000) == 0x38000000 || (i & 0x3B200C00) == 0x38200800 || (i & 0x3A000000) == 0x28000000;
-}
-
 bool is_mixed_page(uint64_t addr) {
   unsigned u = 0, inter = 0;
   return gmem_host_prot(addr, &u, &inter) == 0 && u != inter;
+}
+
+// An atomic or ordered access across 16 bytes: FEX does it under its split-lock mutex, with the pages held raised.
+bool misaligned_access(void* uc, uint64_t pc, uint64_t addr) {
+  unsigned sz = 0, access = 0;
+  const uint32_t insn = __atomic_load_n(reinterpret_cast<const uint32_t*>(pc), __ATOMIC_ACQUIRE);
+  const bool span = g_macho && fex_mem_emu::misaligned_span(insn, &sz, &access);
+  if (span && gmem_pin(addr, sz, access) != 0) return false;
+  // No size to check the 4K permissions with, unless another thread patched the word first: FEX then only says so.
+  if (g_macho && !span && !fex_mem_emu::plain_after_backpatch(insn) && is_mixed_page(addr)) return false;
+  const auto skip = FEXCore::ArchHelpers::Arm64::HandleUnalignedAccess(g_thread, FEXCore::ArchHelpers::Arm64::UnalignedHandlerType::HalfBarrier, pc, ha_fault_gprs(uc));
+  if (span) gmem_unpin(addr, sz);
+  if (skip) ha_fault_set_pc(uc, pc + *skip);
+  return skip.has_value();
 }
 
 // A host fault while running translated code, or a runaway guest (SIGALRM): fatal, exit 70.
@@ -1482,28 +1492,22 @@ void on_signal(int sig, siginfo_t* si, void* uc) {
   const uint64_t addr = reinterpret_cast<uint64_t>(si->si_addr);
   const uint64_t base = reinterpret_cast<uint64_t>(g_win);
   if ((sig == SIGSEGV || sig == SIGBUS) && g_ctx && g_ctx->IsAddressInCodeBuffer(g_thread, pc)) {
-    bool mixed = false;
-    if (g_macho && addr >= base && addr - base < g_win_size) {
-      mixed = is_mixed_page(addr);
+    // The fault status says which it is; whether the page is mixed now says nothing about why it faulted.
+    if (ha_fault_status(ctx) == HA_FAULT_ALIGN) {
+      if (misaligned_access(ctx, pc, addr)) return;
+    } else if (g_macho && addr >= base && addr - base < g_win_size) {
+      bool mixed = is_mixed_page(addr);
       if (!mixed && (addr & (kHostPage - 1)) >= kHostPage - 32 && addr - base + kHostPage < g_win_size)
         mixed = is_mixed_page(addr + kHostPage);
-    }
-    if (mixed) {
-      const uint32_t insn = *reinterpret_cast<const uint32_t*>(pc);
-      const EmuResult res = emu_mixed_access(insn, &ctx->uc_mcontext->__ss, &ctx->uc_mcontext->__ns);
-      if (res == EmuResult::kEmulated) return;
-      if (res == EmuResult::kNotDecoded) {
-        put("fex_host: unsupported arm64 insn ");
-        puthex(insn);
-        put(" on mixed 4K page\n");
-      }
-    } else if (sig == SIGBUS && si->si_code == BUS_ADRALN && !is_plain_ldst(*reinterpret_cast<const uint32_t*>(pc))) {
-      // x86 allows misaligned accesses; the JIT's atomic ones (stlr, ldapr) fault on them, as on Linux where FEX backpatches or emulates them.
-      static_assert(offsetof(__darwin_arm_thread_state64, __sp) == 31 * sizeof(uint64_t), "x0..x30 and sp must be contiguous");
-      auto* gprs = reinterpret_cast<uint64_t*>(&ctx->uc_mcontext->__ss.__x[0]);
-      if (auto skip = FEXCore::ArchHelpers::Arm64::HandleUnalignedAccess(g_thread, FEXCore::ArchHelpers::Arm64::UnalignedHandlerType::HalfBarrier, pc, gprs)) {
-        ctx->uc_mcontext->__ss.__pc = pc + *skip;
-        return;
+      if (mixed) {
+        const uint32_t insn = *reinterpret_cast<const uint32_t*>(pc);
+        const EmuResult res = emu_mixed_access(insn, &ctx->uc_mcontext->__ss, &ctx->uc_mcontext->__ns);
+        if (res == EmuResult::kEmulated) return;
+        if (res == EmuResult::kNotDecoded) {
+          put("fex_host: unsupported arm64 insn ");
+          puthex(insn);
+          put(" on mixed 4K page\n");
+        }
       }
     }
   }
@@ -2118,6 +2122,7 @@ int main(int argc, char** argv) {
   FEXCore::Config::Initialize();
   FEXCore::Config::Load();
   FEXCore::Config::Set(FEXCore::Config::CONFIG_IS64BIT_MODE, g_is32 ? "0" : "1");
+  FEXCore::Config::Set(FEXCore::Config::CONFIG_STRICTINPROCESSSPLITLOCKS, "1"); // misaligned atomics of all threads share one mutex
 
   auto ctx = FEXCore::Context::Context::CreateNewContext(host_features());
   g_ctx = ctx.get();
