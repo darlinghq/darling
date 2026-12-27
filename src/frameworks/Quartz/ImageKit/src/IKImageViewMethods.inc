@@ -136,7 +136,9 @@
 
 - (void)setRotationAngle:(CGFloat)angle centerPoint:(NSPoint)centerPoint
 {
+    [self willChangeValueForKey: @"rotationAngle"];
     [_canvas setRotationAngle: angle center: &centerPoint];
+    [self didChangeValueForKey: @"rotationAngle"];
 }
 
 - (void)rotateImageLeft:(id)sender { [self setRotationAngle: [self rotationAngle] + M_PI_2]; }

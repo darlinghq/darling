@@ -22,26 +22,24 @@
 #include <math.h>
 
 // GUESS: the range of zoom factors, so that the document view keeps a finite size.
-static const CGFloat IKDarlingMinimumZoom = 0.01;
+static const CGFloat IKDarlingMinimumZoom = 0.0001;
 static const CGFloat IKDarlingMaximumZoom = 100;
 
 @implementation IKDarlingImageCanvas
 
-// Every change of the zoom factor goes through here: it is limited, what is not a positive
-// finite number is refused, and observers of the host view are told.
+// Every change of the zoom factor goes through here: it is limited, and what is not a positive
+// finite number is refused. Callers tell the observers of the host view, before and once the
+// layout has followed: an observer may convert points.
 - (BOOL)takeZoom:(CGFloat)zoom
 {
     if (!isfinite(zoom) || zoom <= 0)
         return NO;
-    zoom = MIN(MAX(zoom, IKDarlingMinimumZoom), IKDarlingMaximumZoom);
-    if (zoom != _zoom) {
-        NSView *host = [_scroll superview];
-        [host willChangeValueForKey: @"zoomFactor"];
-        _zoom = zoom;
-        [host didChangeValueForKey: @"zoomFactor"];
-    }
+    _zoom = MIN(MAX(zoom, IKDarlingMinimumZoom), IKDarlingMaximumZoom);
     return YES;
 }
+
+- (void)willChangeZoom { [[_scroll superview] willChangeValueForKey: @"zoomFactor"]; }
+- (void)didChangeZoom { [[_scroll superview] didChangeValueForKey: @"zoomFactor"]; }
 
 - (instancetype)initWithScrollView:(NSScrollView *)scroll
 {
@@ -139,12 +137,16 @@ static const CGFloat IKDarlingMaximumZoom = 100;
             ? NSMakePoint(CGImageGetWidth(_image) / 2.0, CGImageGetHeight(_image) / 2.0)
             : [self imagePointFromCanvasPoint: NSMakePoint(NSMidX(visible), NSMidY(visible))];
     [_scroll setFrame: [[_scroll superview] bounds]];
-    if (_fits && _autoresizes && _image) {
+    BOOL fits = _fits && _autoresizes && _image;
+    if (fits) {
+        [self willChangeZoom];
         [self takeZoom: [self zoomFittingSize: [self imageBounds].size]];
     }
     [self tileDocument];
     if (_image)
         [self centerCanvasPoint: [self canvasPointFromImagePoint: keep]];
+    if (fits)
+        [self didChangeZoom];
 }
 
 - (void)setImage:(CGImageRef)image imageProperties:(NSDictionary *)properties
@@ -201,11 +203,16 @@ static const CGFloat IKDarlingMaximumZoom = 100;
             : [self imagePointFromCanvasPoint: NSMakePoint(NSMidX(visible), NSMidY(visible))];
     NSPoint before = [self canvasPointFromImagePoint: keep];
     NSSize offset = NSMakeSize(before.x - visible.origin.x, before.y - visible.origin.y);
+    BOOL zooms = zoom != _zoom;
+    if (zooms)
+        [self willChangeZoom];
     _angle = angle;
     [self takeZoom: zoom];
     [self tileDocument];
     NSPoint after = [self canvasPointFromImagePoint: keep];
     [self scrollClipToOrigin: NSMakePoint(after.x - offset.width, after.y - offset.height)];
+    if (zooms)
+        [self didChangeZoom];
 }
 
 - (void)setZoomFactor:(CGFloat)zoom center:(const NSPoint *)imagePoint
@@ -225,18 +232,24 @@ static const CGFloat IKDarlingMaximumZoom = 100;
 - (void)zoomToFit
 {
     _fits = YES;
+    [self willChangeZoom];
     if (_image)
         [self takeZoom: [self zoomFittingSize: [self imageBounds].size]];
     [self tileDocument];
+    [self didChangeZoom];
 }
 
 - (void)zoomToImageRect:(NSRect)rect
 {
-    if (!_image || ![self takeZoom: [self zoomFittingSize: rect.size]])
+    CGFloat zoom = _image ? [self zoomFittingSize: rect.size] : 0;
+    if (!isfinite(zoom) || zoom <= 0)
         return;
+    [self willChangeZoom];
+    [self takeZoom: zoom];
     _fits = NO;
     [self tileDocument];
     [self centerCanvasPoint: [self canvasPointFromImagePoint: NSMakePoint(NSMidX(rect), NSMidY(rect))]];
+    [self didChangeZoom];
 }
 
 - (void)flipHorizontal:(BOOL)horizontal
