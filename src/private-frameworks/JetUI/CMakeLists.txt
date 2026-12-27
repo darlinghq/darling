@@ -46,6 +46,7 @@ if (TARGET swiftAppKit)
 	set(DARLING_SWIFT_STDLIB_MODULES "${DARLING_SWIFT_SOURCE_DIR}/stdlib-modules")
 	add_darling_swift_object(JetUI
 		SOURCES
+			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Controllers.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Dimensions.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Extensions.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Flow.swift"
