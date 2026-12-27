@@ -1871,7 +1871,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET PencilKit AND TARGET swiftAppKit)
 endif()
 
 # The Mac Catalyst StoreKit: the StoreKit 2 test on UIKit, which adds AppStore.requestReview(in:)
-if (SWIFT_TOOLCHAIN_FOUND AND TARGET StoreKit_iOSSupport)
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET StoreKit_iOSSupport AND TARGET swiftAppKit AND TARGET swiftCoreText)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
 	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
 	add_darling_swift_object(storekit_swift_catalyst_test
@@ -1896,9 +1896,10 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET StoreKit_iOSSupport)
 		set(previous ${target})
 		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
 			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\" ${reexports}")
-		add_dependencies(${target} StoreKit_iOSSupport swiftFoundation)
+		# UIKit's Swift module needs the overlays of AppKit and CoreText.
+		add_dependencies(${target} StoreKit_iOSSupport swiftFoundation swiftAppKit swiftCoreText)
 		target_link_libraries(${target} StoreKit_iOSSupport UIKit Foundation objc
-			"${swift_dir}/libswiftCore.dylib" swiftFoundation)
+			"${swift_dir}/libswiftCore.dylib" swiftFoundation swiftAppKit swiftCoreText)
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
