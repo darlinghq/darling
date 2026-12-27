@@ -39,6 +39,12 @@ public enum AppStore {
     public static func sync() async throws {
         throw StoreKitError.notAvailableInStorefront
     }
+
+#if canImport(UIKit)
+    // There is no App Store to ask for a rating. The documented contract allows that no sheet appears.
+    @MainActor
+    public static func requestReview(in scene: UIWindowScene) {}
+#endif
 }
 
 public struct Storefront: Identifiable, Sendable {

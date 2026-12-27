@@ -9,6 +9,9 @@
 import Darwin
 import Foundation
 import StoreKit
+#if canImport(UIKit)
+import UIKit
+#endif
 
 private func fail(_ message: String) -> Never {
     fputs("FAIL: \(message)\n", stderr)
@@ -114,6 +117,12 @@ struct StoreKitSwiftStubTest {
         } catch {
             fail("AppTransaction.shared threw unexpected error: \(error)")
         }
+
+#if canImport(UIKit)
+        // Mac Catalyst only. There is no scene to pass here, so this covers loading and linking.
+        let review: @MainActor (UIWindowScene) -> Void = AppStore.requestReview(in:)
+        _ = review
+#endif
 
         await drain(Transaction.unfinished, name: "Transaction.unfinished")
         await drain(Transaction.currentEntitlements, name: "Transaction.currentEntitlements")
