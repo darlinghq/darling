@@ -76,6 +76,7 @@ endif()
 set(DYLIB_COMPAT_VERSION "1.0.0")
 set(DYLIB_CURRENT_VERSION "1.0.0")
 set(photosui_macos_sources
+    macos/src/PHPicker.m
     macos/src/PHProjectElement.m
     macos/src/PHProjectInfo.m
     macos/src/PHProjectMapElementAnnotation.m
@@ -100,7 +101,7 @@ add_framework(PhotosUI
         Photos
 )
 target_include_directories(PhotosUI_macOS BEFORE PRIVATE macos/include)
-set_source_files_properties(${photosui_macos_sources} PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+set_source_files_properties(${photosui_macos_sources} PROPERTIES COMPILE_OPTIONS "-fobjc-arc;-Wno-unguarded-availability-new")
 # Its own output directory: both binaries are called PhotosUI.
 set_target_properties(PhotosUI_macOS PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/macos")
 set(photosui_macos_dir "${CMAKE_INSTALL_PREFIX}/libexec/darling/System/Library/Frameworks/PhotosUI.framework")
