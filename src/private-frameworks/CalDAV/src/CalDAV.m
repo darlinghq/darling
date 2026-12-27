@@ -9,6 +9,47 @@
 #error "CalDAV.m must be compiled with MRC (-fno-objc-arc)"
 #endif
 
+CALDAV_EXPORT NSString * const CalDAVComplianceClass_AutoSchedule = @"calendar-auto-schedule";
+CALDAV_EXPORT NSString * const CalDAVComplianceClass_CalendarAudit = @"calendar-audit";
+CALDAV_EXPORT NSString * const CalDAVComplianceClass_CalendarAvailability = @"calendar-availability";
+CALDAV_EXPORT NSString * const CalDAVComplianceClass_CalendarHomeSync = @"calendarserver-home-sync";
+CALDAV_EXPORT NSString * const CalDAVComplianceClass_CalendarManagedAttachments = @"calendar-managed-attachments";
+CALDAV_EXPORT NSString * const CalDAVComplianceClass_CalendarNoTimezone = @"calendar-no-timezone";
+CALDAV_EXPORT NSString * const CalDAVComplianceClass_CalendarQueryExtended = @"calendar-query-extended";
+CALDAV_EXPORT NSString * const CalDAVComplianceClass_CalendarRecurrenceSplit = @"calendarserver-recurrence-split";
+CALDAV_EXPORT NSString * const CalDAVComplianceClass_CalendarRole = @"calendar-role";
+CALDAV_EXPORT NSString * const CalDAVComplianceClass_ClearingPrivateComments = @"calendarserver-clearing-private-comments";
+CALDAV_EXPORT NSString * const CalDAVComplianceClass_DefaultAlarms = @"calendar-default-alarms";
+CALDAV_EXPORT NSString * const CalDAVComplianceClass_InboxAvailability = @"inbox-availability";
+CALDAV_EXPORT NSString * const CalDAVComplianceClass_LikenessPropagation = @"calendarserver-recurrence-split";
+CALDAV_EXPORT NSString * const CalDAVComplianceClass_ManagedSubscriptionCalendars = @"calendarserver-managed-subscribed";
+CALDAV_EXPORT NSString * const CalDAVComplianceClass_PrincipalPropertySearch = @"calendarserver-principal-property-search";
+CALDAV_EXPORT NSString * const CalDAVComplianceClass_PrivateComments = @"calendarserver-private-comments";
+CALDAV_EXPORT NSString * const CalDAVComplianceClass_PrivateEvents = @"calendarserver-private-events";
+CALDAV_EXPORT NSString * const CalDAVComplianceClass_Proxy = @"calendar-proxy";
+CALDAV_EXPORT NSString * const CalDAVComplianceClass_Sharing = @"calendarserver-sharing";
+CALDAV_EXPORT NSString * const CalDAVComplianceClass_SharingNoScheduling = @"calendarserver-sharing-no-scheduling";
+CALDAV_EXPORT NSString * const CalDAVComplianceClass_SubscriptionCalendars = @"calendarserver-subscribed";
+CALDAV_EXPORT NSString * const CalDAVComplianceClass_SubscriptionMirroring = @"calendarserver-subscribed-mirror";
+CALDAV_EXPORT NSString * const CalDAVComplianceClass_Telephone = @"caldavserver-supports-telephone";
+CALDAV_EXPORT NSString * const CalDAVErrorDomain = @"CalDAVErrorDomain";
+CALDAV_EXPORT NSString * const CalDAVHTTPHeader_IfScheduleTagMatch = @"If-Schedule-Tag-Match";
+CALDAV_EXPORT NSString * const CalDAVHTTPHeader_ScheduleReply = @"Schedule-Reply";
+CALDAV_EXPORT NSString * const CalDAVHTTPHeader_ScheduleTag = @"Schedule-Tag";
+CALDAV_EXPORT NSString * const CalDAVPrincipalRecordType_Groups = @"groups";
+CALDAV_EXPORT NSString * const CalDAVPrincipalRecordType_Locations = @"locations";
+CALDAV_EXPORT NSString * const CalDAVPrincipalRecordType_Resources = @"resources";
+CALDAV_EXPORT NSString * const CalDAVPrincipalRecordType_Users = @"users";
+CALDAV_EXPORT NSString * const CalDAVPrincipalResultType_Group = @"GROUP";
+CALDAV_EXPORT NSString * const CalDAVPrincipalResultType_Person = @"INDIVIDUAL";
+CALDAV_EXPORT NSString * const CalDAVPrincipalResultType_Resource = @"RESOURCE";
+CALDAV_EXPORT NSString * const CalDAVPrincipalResultType_Room = @"ROOM";
+CALDAV_EXPORT NSString * const CalDAVPrincipalResultType_Unknown = @"UNKNOWN";
+CALDAV_EXPORT NSString * const CalDAVRemoveShareeItemKey = @"CalDAVRemoveShareeItemKey";
+CALDAV_EXPORT NSString * const CalDAVRemoveShareeMuteKey = @"CalDAVRemoveShareeMuteKey";
+CALDAV_EXPORT NSString * const DAVHTTPSScheme = @"https";
+CALDAV_EXPORT NSString * const DAVHTTPScheme = @"http";
+
 static inline void CalDAVForwardInvocation(id receiver, NSInvocation *invocation)
 {
 	int saved_errno = errno;
@@ -32,7 +73,15 @@ static inline void CalDAVForwardInvocation(id receiver, NSInvocation *invocation
 
 CALDAV_FWD_CLASS(CalDAVCalendarUserAddress)
 CALDAV_FWD_CLASS(CalDAVCalendarUserAddressItemTranslator)
+CALDAV_FWD_CLASS(CalDAVOccurrenceChange)
+CALDAV_FWD_CLASS(CalDAVPrincipalEmailDetailsResult)
+CALDAV_FWD_CLASS(CalDAVPrincipalSearchPropertySet)
+CALDAV_FWD_CLASS(CalDAVPrincipalSearchSupport)
+CALDAV_FWD_CLASS(CalDAVRecurrenceSplitAction)
+CALDAV_FWD_CLASS(CalDAVReportJunkAction)
+CALDAV_FWD_CLASS(CalDAVScheduleChangesProperty)
 CALDAV_FWD_CLASS(CalDAVServerVersion)
+CALDAV_FWD_CLASS(CalDAVUtils)
 CALDAV_FWD_CLASS(CalDAVAddDropBoxAttachmentsTaskGroup)
 CALDAV_FWD_CLASS(CalDAVAddManagedAttachmentsTaskGroup)
 CALDAV_FWD_CLASS(CalDAVBulkUploadTaskGroup)
@@ -69,9 +118,47 @@ CALDAV_FWD_CLASS(CalDAVContainerMultiGetTask)
 CALDAV_FWD_CLASS(CalDAVContainerSyncTaskGroup)
 CALDAV_FWD_CLASS(CalDAVDeleteCalendarItemTask)
 CALDAV_FWD_CLASS(CalDAVGetAccountPropertiesTaskGroup)
+CALDAV_FWD_CLASS(CalDAVGetCalendarItemTask)
+CALDAV_FWD_CLASS(CalDAVGetDelegatesBaseTaskGroup)
+CALDAV_FWD_CLASS(CalDAVGetNotificationItemTask)
+CALDAV_FWD_CLASS(CalDAVGetOfficeHoursTaskGroup)
+CALDAV_FWD_CLASS(CalDAVGetPrincipalEmailDetailsTaskGroup)
 CALDAV_FWD_CLASS(CalDAVItemWithRecurrenceChildren)
+CALDAV_FWD_CLASS(CalDAVMergeUploadTaskGroup)
+CALDAV_FWD_CLASS(CalDAVMkcalendarResponseItem)
+CALDAV_FWD_CLASS(CalDAVMkcalendarTask)
+CALDAV_FWD_CLASS(CalDAVMkcalendarWithFallbackTaskGroup)
+CALDAV_FWD_CLASS(CalDAVModifyCalendarSharingLevelTaskGroup)
+CALDAV_FWD_CLASS(CalDAVModifySharedCalendarShareeListPostTask)
+CALDAV_FWD_CLASS(CalDAVModifySharedCalendarShareeListTaskGroup)
+CALDAV_FWD_CLASS(CalDAVMultiMoveWithFallbackTaskGroup)
+CALDAV_FWD_CLASS(CalDAVMultiPutTask)
+CALDAV_FWD_CLASS(CalDAVNotificationContainerSyncTaskGroup)
+CALDAV_FWD_CLASS(CalDAVNotificationItemData)
 CALDAV_FWD_CLASS(CalDAVOperation)
+CALDAV_FWD_CLASS(CalDAVPostAuditFailureTask)
+CALDAV_FWD_CLASS(CalDAVPostCalendarItemRecurrenceSplitTask)
+CALDAV_FWD_CLASS(CalDAVPostCalendarItemTask)
+CALDAV_FWD_CLASS(CalDAVPostStreamTask)
+CALDAV_FWD_CLASS(CalDAVPostWithSharedAsResponse)
+CALDAV_FWD_CLASS(CalDAVPrincipalPropertySearchTask)
+CALDAV_FWD_CLASS(CalDAVPropPatchWithFallbackTaskGroup)
+CALDAV_FWD_CLASS(CalDAVPutCalendarItemTask)
+CALDAV_FWD_CLASS(CalDAVRecurrenceSplitTaskGroup)
+CALDAV_FWD_CLASS(CalDAVReplyToSharedCalendarInvitationTaskGroup)
+CALDAV_FWD_CLASS(CalDAVReportJunkTaskGroup)
+CALDAV_FWD_CLASS(CalDAVResourceTypeItem)
+CALDAV_FWD_CLASS(CalDAVRetrieveSharedCalendarShareesTaskGroup)
+CALDAV_FWD_CLASS(CalDAVScheduleCalendarTranspItem)
+CALDAV_FWD_CLASS(CalDAVScheduleResponseDetailsItem)
+CALDAV_FWD_CLASS(CalDAVScheduleResponseItem)
 CALDAV_FWD_CLASS(CalDAVScheduleTask)
+CALDAV_FWD_CLASS(CalDAVSetOfficeHoursTaskGroup)
+CALDAV_FWD_CLASS(CalDAVSupportedCalendarComponentSet)
+CALDAV_FWD_CLASS(CalDAVSupportedCalendarComponentSets)
+CALDAV_FWD_CLASS(CalDAVUpdateFreeBusySetTaskGroup)
+CALDAV_FWD_CLASS(CalDAVUpdateGrantedDelegatesTaskGroup)
+CALDAV_FWD_CLASS(CalDAVUpdateOwnerItem)
 CALDAV_FWD_CLASS(CalDAVAccountPropertyRefreshOperation)
 CALDAV_FWD_CLASS(CalDAVCalendarPropertyRefreshOperation)
 CALDAV_FWD_CLASS(CalDAVCalendarServerCancelItem)
@@ -84,5 +171,13 @@ CALDAV_FWD_CLASS(CalDAVCalendarServerUpdateItem)
 CALDAV_FWD_CLASS(CalDAVCalendarSyncOperation)
 CALDAV_FWD_CLASS(CalDAVContainerChecksumSyncTaskGroup)
 CALDAV_FWD_CLASS(CalDAVFreeBusyLookupTask)
+CALDAV_FWD_CLASS(CalDAVGetDelegatesTaskGroup)
+CALDAV_FWD_CLASS(CalDAVGetGrantedDelegatesTaskGroup)
+CALDAV_FWD_CLASS(CalendarServerVersion)
+CALDAV_FWD_CLASS(GoogleCalDAVServerVersion)
+CALDAV_FWD_CLASS(MobileMeCalDAVServerVersion)
+CALDAV_FWD_CLASS(OracleBeehiveCalDAVServerVersion)
+CALDAV_FWD_CLASS(YahooCalDAVServerVersion)
+CALDAV_FWD_CLASS(iCloudCalDAVServerVersion)
 
 #undef CALDAV_FWD_CLASS
