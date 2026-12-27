@@ -2678,8 +2678,9 @@ if ("i386" IN_LIST DARLING_ARCHS)
 endif()
 
 
-# ScreenCaptureKit: stream outputs
+# ScreenCaptureKit: stream outputs, applications and windows
 darling_guest_test(screencapturekit_stream_outputs DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit CoreGraphics CoreMedia CoreVideo Foundation)
+darling_guest_test(screencapturekit_shareable_content DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit AppKit)
 
 # CommonCrypto: one buffer for CCCrypt input and output
 darling_guest_test(commoncrypto_cbc_in_place)
