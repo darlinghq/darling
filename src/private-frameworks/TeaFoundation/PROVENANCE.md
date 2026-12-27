@@ -23,6 +23,9 @@ The declarations follow the mangled names that applications import. Which Swift 
 measured: `SceneStateMonitor`, `ApplicationStateMonitor` and `ScenePhaseObserver` are, the others are not (sizes of
 their existential containers through the public Swift runtime,
 [run 52182153330](https://github.com/cristim/darling/actions/runs/52182153330)).
+`Lock` is not class-bound either
+([run 52190221848](https://github.com/cristim/darling/actions/runs/52190221848), where the 4 tests also pass with
+these sources built on the Mac as a module of another name).
 
 Behaviour is guessed; the source comments say where. Models, used through their public documentation only, without
 copying code: [Swinject](https://github.com/Swinject/Swinject) (MIT) for dependency injection,
