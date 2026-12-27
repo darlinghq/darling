@@ -1067,6 +1067,27 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftTelephonyUtilities AND "x86_64" IN_LIS
 	set_tests_properties(telephonyutilities_swift_x86_64 PROPERTIES TIMEOUT 120)
 endif()
 
+# Handles of LiveCommunicationKit
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftLiveCommunicationKit AND DARLING_ARCHS_64BIT)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(livecommunicationkit_handle_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/livecommunicationkit_handle.swift"
+		MODULES Foundation LiveCommunicationKit
+		FLAGS -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target livecommunicationkit_handle_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${livecommunicationkit_handle_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${target} swiftLiveCommunicationKit swiftFoundation)
+		target_link_libraries(${target} swiftLiveCommunicationKit Foundation objc "${swift_dir}/libswiftCore.dylib" swiftFoundation)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
 # The weakly imported Swift API of the system frameworks
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET Accessibility_x86_64)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
@@ -1883,6 +1904,22 @@ if (TARGET MediaPlayer_iOSSupport AND TARGET AVKit_iOSSupport)
 	darling_guest_test(mediaplayer_podcasts_classes ARCHS x86_64)
 endif()
 
+# AppSupportUI: the AppKit and the Mac Catalyst copy (64-bit only)
+if (TARGET AppSupportUI_iOSSupport AND DARLING_ARCHS_64BIT)
+	foreach (name IN ITEMS appsupportui_layout appsupportui_grid)
+		darling_guest_test(${name} ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES CoreGraphics)
+		foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+			set(target ${name}_catalyst_${arch})
+			add_darling_executable(${target} ARCHS ${arch} SOURCES ${name}.m)
+			target_compile_definitions(${target} PRIVATE APPSUPPORTUI_CATALYST)
+			target_link_libraries(${target} objc Foundation CoreGraphics)
+			# UIKit asks the screen for its scale.
+			add_test(NAME ${target} COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+			set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+		endforeach()
+	endforeach()
+endif()
+
 # DocumentCamera: page orientations, and placeholder classes (64-bit only)
 if (TARGET DocumentCamera)
 	darling_guest_test(documentcamera ARCHS x86_64 arm64 LIBRARIES DocumentCamera)
@@ -2310,6 +2347,19 @@ if (TARGET MailKit AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# ClassKit (LP64-only)
+if (TARGET ClassKit AND DARLING_ARCHS_64BIT)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target classkit_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/classkit.m)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/frameworks/ClassKit/include")
+		target_compile_options(${target} PRIVATE -fobjc-arc)
+		target_link_libraries(${target} system objc Foundation CoreGraphics ClassKit)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
 # MarkupUI minimal stub (LP64-only)
 if (TARGET MarkupUI AND DARLING_ARCHS_64BIT)
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
@@ -2582,7 +2632,13 @@ darling_guest_test(imageio_copy_image_source LIBRARIES ImageIO CoreGraphics)
 
 # CoreVideo, Contacts, Intents, CloudKit, ProtocolBuffer, Vision and QuickLookUI
 darling_guest_test(contacts_constants LIBRARIES Contacts)
+darling_guest_test(contacts_contact ARC ARCHS x86_64 LIBRARIES Contacts)
+darling_guest_test(contacts_store ARC ARCHS x86_64 LIBRARIES Contacts)
+darling_guest_test(contacts_postal_formatter ARCHS x86_64 LIBRARIES Contacts)
+darling_guest_test(contacts_vcard ARC ARCHS x86_64 LIBRARIES Contacts)
 darling_guest_test(contacts_private_symbols LIBRARIES Contacts)
+darling_guest_test(contactsui_card ARC ARCHS x86_64 DISPLAY LIBRARIES AppKit Contacts ContactsUI)
+darling_guest_test(contactsui_picker ARC ARCHS x86_64 DISPLAY LIBRARIES AppKit Contacts ContactsUI)
 darling_guest_test(corelocation_placemarks ARCHS x86_64 LIBRARIES CoreLocation Contacts MapKit)
 darling_guest_test(intents-object ARC ARCHS x86_64 LIBRARIES Intents)
 if (TARGET Intents)
@@ -2864,6 +2920,9 @@ foreach (arch IN ITEMS x86_64 i386)
 endforeach()
 darling_guest_test(pdfkit_page_image_options LIBRARIES PDFKit)
 darling_guest_test(pdfkit_text LIBRARIES PDFKit CoreGraphics)
+darling_guest_test(pdfkit_selection LIBRARIES PDFKit CoreGraphics)
+darling_guest_test(pdfkit_find LIBRARIES PDFKit CoreGraphics)
+darling_guest_test(pdfkit_view_selection LIBRARIES PDFKit CoreGraphics AppKit)
 # Accounts: a request for accounts gets an answer
 darling_guest_test(accounts_store_completion ARCHS x86_64 i386 arm64 LIBRARIES Accounts)
 # Classes and constants that the tests look up with dlopen
@@ -3021,7 +3080,6 @@ if ("i386" IN_LIST DARLING_ARCHS)
 	darling_guest_test(sound_manager_info ARCHS i386 LIBRARIES Carbon CoreFoundation)
 endif()
 
-
 # ScreenCaptureKit: stream outputs, applications and windows
 darling_guest_test(screencapturekit_stream_outputs DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit CoreGraphics CoreMedia CoreVideo Foundation)
 darling_guest_test(screencapturekit_shareable_content DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit AppKit)
@@ -3083,7 +3141,6 @@ foreach (name IN ITEMS getattrlist-extended-attributes dup2-during-open)
 		endif()
 	endforeach()
 endforeach()
-
 
 # System Preferences: panes taller than the screen. The window controller of the application is compiled into the test
 # (its instance variables are declared by their properties, which only the 64-bit runtime allows).
@@ -3180,6 +3237,226 @@ foreach (arch IN ITEMS x86_64 i386)
 	set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
 endforeach()
 
+# EmailFoundation minimal stub (LP64-only)
+if (TARGET EmailFoundation AND DARLING_ARCHS_64BIT)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target emailfoundation_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/emailfoundation.m)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/EmailFoundation/include")
+		target_compile_options(${target} PRIVATE -fno-objc-arc)
+		target_link_libraries(${target} system objc Foundation EmailFoundation)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# EmailCore minimal stub (LP64-only)
+if (TARGET EmailCore AND DARLING_ARCHS_64BIT)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target emailcore_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/emailcore.m)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/EmailCore/include"
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/EmailFoundation/include")
+		target_compile_options(${target} PRIVATE -fno-objc-arc)
+		target_link_libraries(${target} system objc Foundation EmailFoundation EmailCore)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# MailCore minimal stub (LP64-only)
+if (TARGET MailCore AND DARLING_ARCHS_64BIT)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target mailcore_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/mailcore.m)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/MailCore/include"
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/EmailFoundation/include")
+		target_compile_options(${target} PRIVATE -fno-objc-arc)
+		target_link_libraries(${target} system objc Foundation AppKit EmailFoundation MailCore)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# Email minimal stub (LP64-only)
+if (TARGET Email AND DARLING_ARCHS_64BIT)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target email_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/email.m)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/Email/include"
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/EmailFoundation/include"
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/AppleAccount/include")
+		target_compile_options(${target} PRIVATE -fno-objc-arc)
+		target_link_libraries(${target} system objc Foundation AppleAccount EmailFoundation Email)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# IMAP minimal stub (LP64-only)
+if (TARGET IMAP AND DARLING_ARCHS_64BIT)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target imap_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/imap.m)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/IMAP/include"
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/MailCore/include"
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/EmailFoundation/include")
+		target_compile_options(${target} PRIVATE -fno-objc-arc)
+		target_link_libraries(${target} system objc Foundation MailCore IMAP)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# MailService minimal stub (LP64-only)
+if (TARGET MailService AND DARLING_ARCHS_64BIT)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target mailservice_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/mailservice.m)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/MailService/include")
+		target_compile_options(${target} PRIVATE -fno-objc-arc)
+		target_link_libraries(${target} system objc Foundation MailService)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# AccountsUISettings minimal stub (LP64-only)
+if (TARGET AccountsUISettings AND DARLING_ARCHS_64BIT)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target accountsuisettings_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/accountsuisettings.m)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/AccountsUISettings/include")
+		target_compile_options(${target} PRIVATE -fno-objc-arc)
+		target_link_libraries(${target} system objc Foundation AccountsUISettings)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# MailSupport minimal stub (LP64-only)
+if (TARGET MailSupport AND DARLING_ARCHS_64BIT)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target mailsupport_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/mailsupport.m)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/MailSupport/include")
+		target_compile_options(${target} PRIVATE -fno-objc-arc)
+		target_link_libraries(${target} system objc Foundation MailSupport)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+if (TARGET MailSupport AND TARGET swiftFoundation AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(mailsupport_swift_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/mailsupport_swift.swift"
+		MODULES Foundation
+		SUBDIR_MODULES MailSupport/MailSupport
+		FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
+	add_darling_executable(mailsupport_swift_x86_64 ARCHS x86_64 SOURCES ${mailsupport_swift_test_OBJECT})
+	set_target_properties(mailsupport_swift_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET mailsupport_swift_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+	add_dependencies(mailsupport_swift_x86_64 MailSupport swiftFoundation)
+	target_link_libraries(mailsupport_swift_x86_64 MailSupport Foundation CoreFoundation objc
+		"${swift_dir}/libswiftCore.dylib" swiftFoundation)
+	add_test(NAME mailsupport_swift_x86_64 COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:mailsupport_swift_x86_64>)
+	set_tests_properties(mailsupport_swift_x86_64 PROPERTIES TIMEOUT 60)
+endif()
+
+# MailUI minimal stub (LP64-only)
+if (TARGET MailUI AND DARLING_ARCHS_64BIT)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target mailui_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/mailui.m)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/MailUI/include"
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/MailSupport/include"
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/OnBoardingKit/include")
+		target_compile_options(${target} PRIVATE -fno-objc-arc)
+		target_link_libraries(${target} system objc Foundation AppKit MailSupport OnBoardingKit MailUI)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# The Swift API of MailUI
+if (TARGET swiftSwiftUI AND TARGET swiftAppIntents AND TARGET swiftCoreLocation AND TARGET MailUI AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	get_directory_property(swiftui_flags DIRECTORY "${swift_dir}" DEFINITION osui_swiftui_test_flags)
+	add_darling_swift_object(mailui_swift_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/mailui_swift.swift"
+		MODULES SwiftUI AppIntents AppKit CoreLocation Foundation
+		SUBDIR_MODULES MailUI/MailUI EmailDaemon/EmailDaemon
+		FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
+			-Xcc "-fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/MailUI/swift/shims/module.modulemap"
+			-Xcc "-fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/EmailDaemon/swift/shims/module.modulemap" ${swiftui_flags})
+	add_darling_executable(mailui_swift_x86_64 ARCHS x86_64 SOURCES ${mailui_swift_test_OBJECT})
+	set_target_properties(mailui_swift_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET mailui_swift_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+	add_dependencies(mailui_swift_x86_64 MailUI swiftAppIntents swiftSwiftUI swiftAppKit swiftFoundation)
+	target_link_libraries(mailui_swift_x86_64 MailUI Email EmailDaemon EmailFoundation AppKit CoreGraphics CoreSpotlight Foundation CoreFoundation objc
+		"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib"
+		swiftFoundation swiftAppKit swiftSwiftUI swiftAppIntents)
+	add_test(NAME mailui_swift_x86_64
+		COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER} $<TARGET_FILE:mailui_swift_x86_64>)
+	set_tests_properties(mailui_swift_x86_64 PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
+endif()
+
+# EmailDaemon minimal stub (LP64-only)
+if (TARGET EmailDaemon AND DARLING_ARCHS_64BIT)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target emaildaemon_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/emaildaemon.m)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/EmailDaemon/include"
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/Email/include"
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/EmailFoundation/include"
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/AppleAccount/include")
+		target_compile_options(${target} PRIVATE -fno-objc-arc)
+		target_link_libraries(${target} system objc Foundation CoreData Email EmailDaemon)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+if (TARGET EmailDaemon AND TARGET swiftFoundation AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(emaildaemon_swift_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/emaildaemon_swift.swift"
+		MODULES Foundation
+		SUBDIR_MODULES EmailDaemon/EmailDaemon
+		FLAGS -Xcc "-fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/EmailDaemon/swift/shims/module.modulemap"
+			-Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
+	add_darling_executable(emaildaemon_swift_x86_64 ARCHS x86_64 SOURCES ${emaildaemon_swift_test_OBJECT})
+	set_target_properties(emaildaemon_swift_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET emaildaemon_swift_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+	add_dependencies(emaildaemon_swift_x86_64 EmailDaemon swiftFoundation)
+	target_link_libraries(emaildaemon_swift_x86_64 EmailDaemon Foundation CoreFoundation objc
+		"${swift_dir}/libswiftCore.dylib" swiftFoundation)
+	add_test(NAME emaildaemon_swift_x86_64 COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:emaildaemon_swift_x86_64>)
+	set_tests_properties(emaildaemon_swift_x86_64 PROPERTIES TIMEOUT 60)
+endif()
+
+# Mail minimal stub (LP64-only)
+if (TARGET Mail AND DARLING_ARCHS_64BIT)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target mail_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/mail.m)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/Mail/include"
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/MailCore/include"
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/EmailDaemon/include"
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/Email/include"
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/EmailFoundation/include"
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/AppleAccount/include")
+		target_compile_options(${target} PRIVATE -fno-objc-arc)
+		target_link_libraries(${target} system objc Foundation MailCore EmailDaemon Email Mail)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
 # AppAnalytics: when events are sent and what is in them
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftAppAnalytics)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")

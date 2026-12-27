@@ -46,6 +46,11 @@ static inline CGFloat _UIFGlyphAdvance(NSFont *font, _UIFKerning kerning, NSGlyp
 - (BOOL) _attachmentLinesHaveFontRoom;
 @end
 
+@interface NSTypesetter (UIFoundationBaseline)
+// How far the baseline offset and the superscript level of the attributes raise the text.
+- (CGFloat) _raiseForAttributes: (NSDictionary *) attributes inLayoutManager: (NSLayoutManager *) layoutManager;
+@end
+
 @interface NSLayoutManager (UIFoundationScreenFonts)
 // The font that layout and drawing use in place of a font of the text: its screen variant when usesScreenFonts.
 - (NSFont *) _layoutFontForFont: (NSFont *) font;

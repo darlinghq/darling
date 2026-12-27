@@ -26,6 +26,7 @@ add_framework(PDFKit
         src/PDFAnnotationFreeText.m
         src/PDFDocumentPrivate.m
         src/PDFDocument.m
+        src/PDFDocumentFind.m
         src/SelectionRectInfo.m
         src/PDFPageLayerEffectPrivate.m
         src/PDFSelectionLayer.m
@@ -62,6 +63,8 @@ add_framework(PDFKit
         src/PDFMarkupStylePickerPrivate.m
         src/PDFMarkupStylePicker.m
         src/PDFViewGeometry.m
+        src/PDFViewMouse.m
+        src/PDFViewSelection.m
         src/PDFViewScrollView.m
         src/PDFClipView.m
         src/PDFScrollViewPrivate.m

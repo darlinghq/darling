@@ -17,8 +17,31 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef CONTACTS_CNCONTACTFETCHREQUEST_H
+#define CONTACTS_CNCONTACTFETCHREQUEST_H
 
-@interface CNContactFetchRequest : NSObject
+#import <Contacts/CNContact.h>
+#import <Contacts/CNFetchRequest.h>
+#import <Contacts/CNKeyDescriptor.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+API_AVAILABLE(macos(10.11))
+@interface CNContactFetchRequest : CNFetchRequest <NSSecureCoding>
+
+- (instancetype)init NS_UNAVAILABLE;
++ (instancetype)new NS_UNAVAILABLE;
+- (instancetype)initWithKeysToFetch:(NSArray<id<CNKeyDescriptor>> *)keysToFetch NS_DESIGNATED_INITIALIZER;
+
+// nil fetches all contacts.
+@property (nullable, copy, NS_NONATOMIC_IOSONLY) NSPredicate *predicate;
+@property (copy, NS_NONATOMIC_IOSONLY) NSArray<id<CNKeyDescriptor>> *keysToFetch;
+@property (NS_NONATOMIC_IOSONLY) BOOL mutableObjects API_AVAILABLE(macos(10.12));
+@property (NS_NONATOMIC_IOSONLY) BOOL unifyResults;
+@property (NS_NONATOMIC_IOSONLY) CNContactSortOrder sortOrder;
 
 @end
+
+NS_ASSUME_NONNULL_END
+
+#endif
