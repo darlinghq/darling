@@ -247,6 +247,24 @@ if (DARLING_PPC)
     set(appkit_ppc_mirror_root "${CMAKE_BINARY_DIR}/src/external/cocotron/AppKit/ppc-mirror/cocotron")
     set(appkit_ppc_mirror "${appkit_ppc_mirror_root}/AppKit")
     set(qc_ppc_mirror "${CMAKE_BINARY_DIR}/src/external/cocotron/QuartzCore/ppc-mirror/quartzcore")
+    # The GCC-readable copies of the headers that <AppKit/AppKit.h> brings in.
+    set(appkit_header_ppc_mirrors
+        "${CMAKE_BINARY_DIR}/src/external/cocotron/AppKit/ppc-mirror/coreimage-include"
+        "${CMAKE_BINARY_DIR}/src/external/cocotron/AppKit/ppc-mirror/corevideo-include")
+    set(appkit_header_ppc_include_mirrors
+        "${CMAKE_BINARY_DIR}/src/private-frameworks/UIFoundation/ppc-mirror/uifoundation"
+        "${CMAKE_BINARY_DIR}/src/external/cocotron/CoreData/ppc-mirror/coredata"
+        "${CMAKE_BINARY_DIR}/src/external/cocotron/CoreText/ppc-mirror/coretext"
+        "${CMAKE_BINARY_DIR}/src/external/cocotron/CoreGraphics/ppc-mirror/coregraphics"
+        "${CMAKE_BINARY_DIR}/src/external/cocotron/Onyx2D/ppc-mirror/onyx2d")
+    set(appkit_header_ppc_includes ${appkit_header_ppc_mirrors})
+    set(appkit_header_ppc_stamps "")
+    foreach (mirror IN LISTS appkit_header_ppc_include_mirrors)
+        list(APPEND appkit_header_ppc_includes "${mirror}/include")
+    endforeach ()
+    foreach (mirror IN LISTS appkit_header_ppc_mirrors appkit_header_ppc_include_mirrors)
+        list(APPEND appkit_header_ppc_stamps "${mirror}.stamp")
+    endforeach ()
     set(qtkit_ppc_sources "")
     foreach (source IN LISTS qtkit_sources)
         list(APPEND qtkit_ppc_sources "${qtkit_ppc_mirror}/${source}")
@@ -257,12 +275,14 @@ if (DARLING_PPC)
         SOURCES ${qtkit_ppc_sources}
         COMPILE_DEPENDS "${qtkit_ppc_mirror}.stamp" "${cf_ppc_mirror_dir}/corefoundation.stamp"
             "${fnd_ppc_mirror}.stamp" "${appkit_ppc_mirror_root}.stamp" "${qc_ppc_mirror}.stamp"
+            ${appkit_header_ppc_stamps}
         DEFINITIONS -DDEPLOYMENT_TARGET_MACOSX=1 -D__CONSTANT_CFSTRINGS__=1 -D__CONSTANT_STRINGS__=1
             -DOBJC_OLD_DISPATCH_PROTOTYPES=1
         INCLUDE_DIRECTORIES
             "${qtkit_ppc_mirror}" "${qtkit_ppc_mirror}/include" "${qtkit_ppc_mirror}/src"
             "${appkit_ppc_mirror}" "${appkit_ppc_mirror_root}" "${appkit_ppc_mirror}/include"
             "${qc_ppc_mirror}/include" "${qc_ppc_mirror}/private-include"
+            ${appkit_header_ppc_includes}
             "${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
             "${fnd_ppc_mirror}/include" "${fnd_ppc_mirror}/include/Foundation"
         COMPILE_OPTIONS -x objective-c -fnext-runtime -fobjc-exceptions -fconstant-cfstrings
@@ -274,6 +294,9 @@ if (DARLING_PPC)
         LIBRARIES system objc Foundation AppKit QuartzCore
         STATIC_LIBGCC)
     add_dependencies(QTKit_ppc qtkit_ppc_mirror_target appkit_ppc_mirror_target
-        quartzcore_ppc_mirror_target cf_ppc_mirror foundation_ppc_mirror_target)
+        quartzcore_ppc_mirror_target cf_ppc_mirror foundation_ppc_mirror_target
+        appkit_ci_ppc_mirror_target appkit_cv_ppc_mirror_target uifoundation_ppc_mirror_target
+        coredata_ppc_mirror_target coretext_ppc_mirror_target coregraphics_ppc_mirror_target
+        onyx2d_ppc_mirror_target)
     darling_ppc_merge(QTKit QTKit)
 endif ()
