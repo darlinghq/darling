@@ -1913,3 +1913,30 @@ darling_guest_test(commoncrypto_cbc_in_place)
 
 # Constants that a single app of macOS imports
 darling_guest_test(single_app_constants LIBRARIES CoreBluetooth UserNotifications Vision Foundation)
+
+# SharedWithYou: the collaboration view and its popover, and the highlight center
+if (TARGET SharedWithYou)
+	darling_guest_test(sharedwithyou_collaboration_view DISPLAY ARC ARCHS x86_64 arm64 LIBRARIES SharedWithYou AppKit)
+	darling_guest_test(sharedwithyou_highlights ARC ARCHS x86_64 arm64 LIBRARIES SharedWithYou AppKit)
+endif()
+
+# The Swift API of SharedWithYou
+if (TARGET swiftSwiftUI AND TARGET SharedWithYou AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	get_directory_property(swiftui_flags DIRECTORY "${swift_dir}" DEFINITION osui_swiftui_test_flags)
+	add_darling_swift_object(sharedwithyou_swift_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/sharedwithyou_swift.swift"
+		MODULES SharedWithYou SwiftUI AppKit Foundation
+		FLAGS ${swiftui_flags})
+	add_darling_executable(sharedwithyou_swift_x86_64 ARCHS x86_64 SOURCES ${sharedwithyou_swift_test_OBJECT})
+	set_target_properties(sharedwithyou_swift_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET sharedwithyou_swift_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+	add_dependencies(sharedwithyou_swift_x86_64 SharedWithYou swiftSwiftUI swiftAppKit swiftFoundation)
+	target_link_libraries(sharedwithyou_swift_x86_64 SharedWithYou AppKit Foundation objc
+		"${swift_dir}/libswiftCore.dylib" swiftFoundation swiftAppKit swiftSwiftUI)
+	add_test(NAME sharedwithyou_swift_x86_64
+		COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER} $<TARGET_FILE:sharedwithyou_swift_x86_64>)
+	set_tests_properties(sharedwithyou_swift_x86_64 PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
+endif()
