@@ -27,7 +27,7 @@ check() { # name, partition in bytes, all|size
 import struct, sys
 names = ("free0 h1 e1 free1 p1 h2 a2 big ebig e2 s1 a2b maxblock free2 purge_total purge_contig emax limit elimit limit2 free3 big2 "
 	"tail_at tail free4 temp temperr free5 etemp copy ecopy scopy free6 ectable free7 reserve thunk free8 h3 need egrow sgrow calls saved "
-	"huge ehuge sys free9 tick_thunk ticks tick_failed free10 free11 nested enested").split()
+	"huge ehuge sys free9 tick_thunk ticks tick_failed free10 free11 nested enested adst na nb seen lastsize last").split()
 d = open(sys.argv[1], "rb").read()
 if len(d) < 4 * len(names):
 	print("short output: %d bytes" % len(d)); sys.exit(1)
@@ -51,6 +51,8 @@ if sys.argv[3] == "all":
 		("FreeMem has the headroom taken", w["free3"] - w["free2"] == 4 << 20),
 		("a block of 5 MiB fits then", w["big2"] != 0),
 		("memory past the heap's end is readable and zero", w["tail"] == 0),
+		("a read past a block's end reaches the block that follows", 0 < w["nb"] - w["na"] <= 252 and w["seen"] == 0x1234ABCD),
+		("the last block, which ends where the heap does, can be read past its end", w["last"] != 0 and 0 <= w["limit2"] - (w["last"] + w["lastsize"]) <= 64),
 		("temporary memory is outside the heap", w["temp"] != 0 and w["free5"] == w["free4"] and err("etemp") == 0),
 		("HandToHand copies into the heap", err("ecopy") == 0 and w["copy"] != w["h2"] and w["scopy"] == 1000),
 		("the copy's block is free again", w["free6"] == w["free4"]),

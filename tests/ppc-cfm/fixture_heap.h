@@ -13,7 +13,7 @@ enum {
 	FXH_SLOTS_AT = 8,       /* the imports */
 	FXH_VECTOR_AT = 256,    /* the transition vector of the grow-zone function, made at run time */
 	FXH_OUT_AT = 272,
-	FXH_WORDS = 64,
+	FXH_WORDS = 80,
 	FXH_TASK_AT = FXH_OUT_AT + 4 * FXH_WORDS,  /* a TMTask */
 	FXH_DATA_LEN = FXH_TASK_AT + 32,
 	FXH_TICKS = 200,        /* runs of the Time Manager task that the main program waits for */
@@ -23,7 +23,7 @@ enum {
 	X(FreeMem) X(MemError) X(NewHandle) X(NewPtr) X(HLock) X(SetHandleSize) X(GetHandleSize) X(MaxBlock) X(PurgeSpace) X(MaxApplZone) \
 	X(LMGetApplLimit) X(SetApplLimit) X(DisposePtr) X(TempNewHandle) X(DisposeHandle) X(HandToHand) X(DisposeCTable) \
 	X(NewRoutineDescriptor) X(SetGrowZone) X(GZSaveHnd) X(NewPtrSys) \
-	X(InsXTime) X(PrimeTime) X(RmvTime)
+	X(InsXTime) X(PrimeTime) X(RmvTime) X(BlockMoveData)
 
 #define FXH_ENUM(name) FXH_I_##name,
 enum { FXH_IMPORT_LIST(FXH_ENUM) FXH_I_write, FXH_IMPORTS };
@@ -34,7 +34,7 @@ enum {
 	H_FREE0, H_H1, H_E1, H_FREE1, H_P1, H_H2, H_A2, H_BIG, H_EBIG, H_E2, H_S1, H_A2B, H_MAXBLOCK, H_FREE2, H_PURGE_TOTAL,
 	H_PURGE_CONTIG, H_EMAX, H_LIMIT, H_ELIMIT, H_LIMIT2, H_FREE3, H_BIG2, H_TAIL_AT, H_TAIL, H_FREE4, H_TEMP, H_TEMPERR, H_FREE5,
 	H_ETEMP, H_COPY, H_ECOPY, H_SCOPY, H_FREE6, H_ECTABLE, H_FREE7, H_RESERVE, H_THUNK, H_FREE8, H_H3, H_NEED, H_EGROW, H_SGROW,
-	H_CALLS, H_SAVED, H_HUGE, H_EHUGE, H_SYS, H_FREE9, H_TICK_THUNK, H_TICKS, H_TICK_FAILED, H_FREE10, H_FREE11, H_NESTED, H_ENESTED, H_SCRATCH, H_COUNT
+	H_CALLS, H_SAVED, H_HUGE, H_EHUGE, H_SYS, H_FREE9, H_TICK_THUNK, H_TICKS, H_TICK_FAILED, H_FREE10, H_FREE11, H_NESTED, H_ENESTED, H_ADST, H_NA, H_NB, H_SEEN, H_LASTSIZE, H_LAST, H_SCRATCH, H_COUNT
 };
 _Static_assert(H_COUNT <= FXH_WORDS, "the table holds every step");
 
@@ -152,6 +152,37 @@ static size_t fx_heap(uint8_t *b)
 	fx_emit(&a, fx_d(FX_OP_LWZ, 4, 4, 0));
 	fxh_put(&a, 4, H_TAIL);
 	fxh_call0(&a, FXH_I_FreeMem, H_FREE4);
+	/* reads past a block's end, as a program makes that grows a block by copying the new size out of the old one */
+	fxh_call_value(&a, FXH_I_NewPtr, 256, H_ADST);
+	fxh_call_value(&a, FXH_I_NewPtr, 64, H_NA);
+	fxh_call_value(&a, FXH_I_NewPtr, 64, H_NB);
+	fxh_li(&a, 3, 0x1234ABCD);
+	fxh_get(&a, 4, H_NB);
+	fx_emit(&a, fx_d(FX_OP_STW, 3, 4, 0));
+	fxh_get(&a, 3, H_NA);                                    /* into the block that follows */
+	fxh_get(&a, 4, H_ADST);
+	fxh_li(&a, 5, 256);
+	fxh_call(&a, FXH_I_BlockMoveData);
+	fxh_get(&a, 4, H_NB);                                    /* the copy of the second block's first word */
+	fxh_get(&a, 5, H_NA);
+	fx_emit(&a, 31u << 26 | 4 << 21 | 5 << 16 | 4 << 11 | 40 << 1);   /* subf r4, r5, r4 */
+	fxh_get(&a, 5, H_ADST);
+	fx_emit(&a, 31u << 26 | 4 << 21 | 4 << 16 | 5 << 11 | 266 << 1);  /* add r4, r4, r5 */
+	fx_emit(&a, fx_d(FX_OP_LWZ, 4, 4, 0));
+	fxh_put(&a, 4, H_SEEN);
+	fxh_call_word(&a, FXH_I_DisposePtr, H_NB, H_SCRATCH);
+	fxh_call_word(&a, FXH_I_DisposePtr, H_NA, H_SCRATCH);
+	fxh_call0(&a, FXH_I_MaxBlock, H_LASTSIZE);               /* the last block of the heap, read past the heap's end */
+	fxh_call_word(&a, FXH_I_NewPtr, H_LASTSIZE, H_LAST);
+	fxh_get(&a, 3, H_LAST);
+	fxh_get(&a, 5, H_LASTSIZE);
+	fx_emit(&a, 31u << 26 | 3 << 21 | 3 << 16 | 5 << 11 | 266 << 1);  /* add r3, r3, r5 */
+	fx_emit(&a, fx_d(FX_OP_ADDI, 3, 3, (uint16_t)-64));
+	fxh_get(&a, 4, H_ADST);
+	fxh_li(&a, 5, 256);
+	fxh_call(&a, FXH_I_BlockMoveData);
+	fxh_call_word(&a, FXH_I_DisposePtr, H_LAST, H_SCRATCH);
+	fxh_call_word(&a, FXH_I_DisposePtr, H_ADST, H_SCRATCH);
 	fxh_li(&a, 3, 50000);                                    /* temporary memory is outside the heap */
 	fx_emit(&a, fx_d(FX_OP_ADDI, 4, 2, fxh_at(H_TEMPERR)));
 	fxh_call0(&a, FXH_I_TempNewHandle, H_TEMP);
