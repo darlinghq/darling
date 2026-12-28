@@ -3873,7 +3873,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftCoreMedia AND TARGET swiftCoreText AND
 endif()
 
 # Further Swift overlays. An entry is name|modules|module map.
-if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftCloudKit AND TARGET swiftGroupActivities AND TARGET TeaDB AND "x86_64" IN_LIST DARLING_ARCHS)
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftCloudKit AND TARGET swiftGroupActivities AND TARGET swiftTeaDB AND "x86_64" IN_LIST DARLING_ARCHS)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
 	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
 	foreach (entry IN ITEMS
@@ -3909,7 +3909,10 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftCloudKit AND TARGET swiftGroupActiviti
 			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
 		set(libraries Foundation objc "${swift_dir}/libswiftCore.dylib")
 		foreach (module IN LISTS modules)
-			list(APPEND libraries ${module})
+			# An overlay without a C framework of its own has only the swift target.
+			if (TARGET ${module} OR NOT TARGET swift${module})
+				list(APPEND libraries ${module})
+			endif()
 			if (TARGET swift${module})
 				list(APPEND libraries swift${module})
 			endif()
