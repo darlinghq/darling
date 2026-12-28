@@ -4,7 +4,9 @@
 // Binary coding. GUESS throughout: the names are those that applications import. The format is our own, so data
 // written by macOS is not readable here and the reverse: numbers are little-endian with a fixed width, strings and
 // collections have their length or count in front as an Int, optionals have a Bool in front.
-// The input is not trusted: whatever it holds, reading fails with an error.
+// The input is not trusted: for the built-in types, whatever it holds, reading fails with an error. A trivial type of
+// a client is made from its bytes as they are: an enum or Bool in it with invalid bytes is not detected, and padding
+// bytes are written as they are.
 
 import Foundation
 
@@ -102,7 +104,10 @@ extension Bool: FixedSizeTypeBinaryCodable {
 extension String: BinaryDecodable, BinaryEncodable {
 	public static func read(from data: inout Data) throws -> String {
 		let count = try Int.read(from: &data)
-		guard let string = String(data: try take(count, from: &data), encoding: .utf8) else {
+		// Decoding repairs what is not UTF-8, so the bytes must come out as they were. It also keeps a leading U+FEFF.
+		let bytes = try take(count, from: &data)
+		let string = String(decoding: bytes, as: UTF8.self)
+		guard string.utf8.elementsEqual(bytes) else {
 			throw BinaryDecoder.Error.invalidValue
 		}
 		return string
@@ -188,8 +193,6 @@ extension Array: BinaryDecodable where Element: BinaryDecodable & BinaryEncodabl
 	public static func read(from data: inout Data) throws -> [Element] {
 		let count = try readCount(from: &data)
 		var result: [Element] = []
-		// No more memory up front than the input is long.
-		result.reserveCapacity(Swift.min(count, data.count / Swift.max(MemoryLayout<Element>.stride, 1)))
 		for _ in 0..<count {
 			result.append(try Element.read(from: &data))
 		}
