@@ -289,7 +289,7 @@ static void directed_boundaries(uint32_t bits)
 				for (int d = -68; d <= 4; d++)
 				{
 					extra = e ? last : 0x10000;
-					const uint32_t a = e ? last + page + d : 0x10000 + d;
+					const uint32_t a = e ? last + page + d : 0x10000u + d;
 					const uint16_t words[] = { movem_op(load, size, 2, 0), 0x0F0F };
 					// the word that a word load reads behind its list counts too
 					const int n = 8 * size + (load && size == 2 ? 2 : 0);
