@@ -25,6 +25,7 @@ set(mldr_sources
 	interpreter_path.c
 	dylinker_path.c
 	fat_slice.c
+	slice_choice.c
 	exec_target.c
 	emu/emu_external.c
 	emu/ppc/emu_ppc_model.c
@@ -221,6 +222,17 @@ add_test(NAME mldr_dylinker_path COMMAND mldr_dylinker_path_test)
 add_executable(mldr_fat_slice_test ${CMAKE_SOURCE_DIR}/tests/mldr/fat_slice.c fat_slice.c)
 target_include_directories(mldr_fat_slice_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME mldr_fat_slice COMMAND mldr_fat_slice_test)
+
+add_executable(mldr_slice_choice_test ${CMAKE_SOURCE_DIR}/tests/mldr/slice_choice.c slice_choice.c dylinker_path.c fat_slice.c)
+target_include_directories(mldr_slice_choice_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(mldr_slice_choice_test PRIVATE -ldl)
+# its checks of mldr itself are written for the arm64 loader with these guests; without them the test counts as skipped
+set(mldr_slice_choice_loader "")
+if (CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64" AND "ppc" IN_LIST DARLING_EMU_GUESTS AND "i386" IN_LIST DARLING_EMU_GUESTS)
+	set(mldr_slice_choice_loader $<TARGET_FILE:mldr>)
+endif()
+add_test(NAME mldr_slice_choice COMMAND mldr_slice_choice_test ${mldr_slice_choice_loader})
+set_tests_properties(mldr_slice_choice PROPERTIES SKIP_RETURN_CODE 77)
 
 add_executable(mldr_exec_target_test ${CMAKE_SOURCE_DIR}/tests/mldr/exec_target.c exec_target.c)
 target_include_directories(mldr_exec_target_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

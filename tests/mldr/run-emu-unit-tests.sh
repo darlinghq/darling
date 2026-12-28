@@ -95,6 +95,10 @@ run_test mldr_rpc_arch_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/rpc_arch
 run_test mldr_tsd_rewrite_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/tsd_rewrite.c" "$root/src/startup/mldr/tsd_rewrite.c"
 run_test mldr_segment_mapping_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/segment_mapping.c" "$root/src/startup/mldr/exec_policy.c" "$root/src/startup/mldr/tsd_rewrite.c" "$root/src/startup/mldr/dylinker_path.c" "$root/src/startup/mldr/fat_slice.c"
 
+# which slice of a universal program this installation can run
+run_test mldr_slice_choice_test "$cc" "${mldr_cflags[@]}" -DSLICE_CHOICE_UNITS_ONLY "$root/tests/mldr/slice_choice.c" "$root/src/startup/mldr/slice_choice.c" "$root/src/startup/mldr/dylinker_path.c" "$root/src/startup/mldr/fat_slice.c" -ldl
+covered_ctest+=(mldr_slice_choice)
+
 # the emulator backend bridge: the dlsym bridge and callback thunks, and the shim search order
 run_test mldr_emu_bridge_test "$cc" "${mldr_cflags[@]}" \
 	"$root/tests/mldr/emu_bridge.c" "$emu_dir/emu_elfcalls.c" "$emu_dir/emu_syscall.c" "$emu_dir/emu_guest_common.c" -ldl

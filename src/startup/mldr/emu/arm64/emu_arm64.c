@@ -321,6 +321,15 @@ static void* open_backend(void)
 	return dlopen(BACKEND_LIB, RTLD_LOCAL | RTLD_NOW);
 }
 
+const char* emu_arm64_missing_backend(void)
+{
+	void* handle = open_backend();
+	if (handle == NULL)
+		return "no backend library " BACKEND_LIB;
+	dlclose(handle);
+	return NULL;
+}
+
 #define ELFCALL_INDEX(member) (offsetof(struct elf_calls, member) / sizeof(void*))
 #define ELFCALL_BASE DARLING_EMU_ELFCALL_SYSCALL_BASE
 #define ELFCALL_COUNT (sizeof(struct arm64_elf_calls) / sizeof(void*))
