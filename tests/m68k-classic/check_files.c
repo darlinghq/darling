@@ -9,17 +9,19 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/mman.h>
 #include <unistd.h>
 #include <sys/stat.h>
 
+#include "../ppc-cfm/cfm_low_probe.h"
 #include "classic_be.h"
 #include "classic_driver.h"
 #include "classic_files.h"
 #include "classic_glue.h"
+#include "classic_mem.h"
 #include "classic_test.h"
 #include "classic_toolbox.h"
 
+enum { NAMES = 1024, NAMES2 = 2048, HEAP = 0x4000, HEAP_SIZE = 0x4000, GUEST_SIZE = HEAP + HEAP_SIZE };  /* offsets from LOW_AT */
 enum { LOW_AT = 0x30000000, VREF = 22, NAME = 18, SLOT = 48, RESULT = 16, MISC = 28, WDINDEX = 26, WDPROC = 28, WDVOL = 32, BLOCK = 128 };
 enum { BOOT = -100, ROOT = 2, NSV = -35, FNF = -43, PARAM = -50, RFNUM = -51, BUSY = -47, EOF_ERR = -39 };
 
@@ -30,9 +32,9 @@ static int answer_name_len;        /* when not 0, the call writes a name of this
 static uint32_t mock_slot;          /* what a call answers in the slot (the file number of GetFInfo) */
 static int32_t default_dir = ROOT;  /* the default directory HGetVol and PBHGetVol answer */
 static int16_t spec_result;         /* FSMakeFSSpec's answer */
-static uint32_t hgetvol_name;       /* the name pointer HGetVol received */
-static int driver_open_calls;
+static const uint8_t *hgetvol_name;  /* the name HGetVol received */
 
+static int driver_open_calls;
 int classic_driver_open_named(const uint8_t *name, void *pb, int16_t *ref_num, int16_t *result)
 {
 	(void)name; (void)pb; (void)ref_num; (void)result;
@@ -42,6 +44,9 @@ int classic_driver_open_named(const uint8_t *name, void *pb, int16_t *ref_num, i
 int classic_driver_has_ref(int16_t ref_num) { (void)ref_num; return 0; }
 int16_t classic_driver_close(int16_t ref_num) { (void)ref_num; return 0; }
 int16_t classic_driver_dispatch(void *pb, enum classic_driver_call call) { (void)pb; (void)call; return 0; }
+
+/* The program's memory: names and name buffers in a page at LOW_AT, then a heap. In a window the File Manager is told where that is. */
+static struct classic_glue_env genv;
 
 static int16_t record(const char *fn, void *block)
 {
@@ -55,7 +60,7 @@ static int16_t record(const char *fn, void *block)
 	seen.calls++;
 	seen.ioresult = (uint16_t)classic_get16(pb + RESULT);
 	if (answer_name_len != 0 && seen.name != 0) {  /* the host's name, as long as a host file name may be */
-		uint8_t *name = (uint8_t *)(uintptr_t)seen.name;
+		uint8_t *name = cg_host(&genv, seen.name);
 
 		name[0] = (uint8_t)answer_name_len;
 		memset(name + 1, 'n', (size_t)answer_name_len);
@@ -136,7 +141,7 @@ static int16_t mock_PBHGetVolSync(void *pb)
 
 static int16_t mock_HGetVol(void *name, int16_t *vol, int32_t *dir)
 {
-	hgetvol_name = (uint32_t)(uintptr_t)name;
+	hgetvol_name = name;
 	*vol = BOOT;
 	*dir = default_dir;
 	return 0;
@@ -259,28 +264,121 @@ static void fresh(uint8_t pb[BLOCK], int16_t vref, uint32_t name, uint32_t slot)
 	classic_put32(pb + SLOT, slot);
 }
 
+static int16_t mem_err;
+static int16_t get_mem_err(void *ctx) { (void)ctx; return mem_err; }
+static void set_mem_err(void *ctx, int16_t err) { (void)ctx; mem_err = err; }
+
+/* The record and the name are in unlocked handles of a heap that is nearly full: an allocation during the call would move both under it, and
+   leave its error in MemErr */
+static void check_full_heap(uint8_t *low, int16_t wd)
+{
+	static const struct classic_carbon carbon = { .mem_error = get_mem_err, .set_mem_error = set_mem_err };
+	static uint8_t globals[CLASSIC_GLUE_LOWMEM_SIZE];
+	static struct classic_lm lm;
+	static struct classic_mem mem;
+	const uint32_t zone_at = cg_guest(&genv, low + HEAP);
+	struct classic_error e;
+	void *gap, *gap2, *block, *name;
+	uint32_t block_at, name_at;
+	uint8_t *pb, *str;
+	unsigned i, ok;
+
+	CHECK("a heap for the record and the name", classic_lm_bind(&lm, globals, &e) == CLASSIC_OK
+		&& (classic_LMSetApplLimit(&lm, zone_at + HEAP_SIZE), 1)
+		&& classic_mem_init_zone(&mem, &carbon, &genv, &lm, HEAP_SIZE, zone_at, HEAP_SIZE, &e) == CLASSIC_OK);
+	if (mem.zone == NULL)
+		return;
+	classic_mem_install(&mem);
+	gap = classic_NewHandle(400);
+	block = classic_NewHandle(BLOCK);
+	name = classic_NewHandle(64);
+	gap2 = classic_NewHandle(400);
+	while (classic_MaxBlock() >= 400 && classic_NewHandle(300) != NULL)
+		;
+	classic_DisposeHandle(gap);
+	classic_DisposeHandle(gap2);
+	block_at = classic_zone_deref(mem.zone, cg_guest(&genv, block));
+	name_at = classic_zone_deref(mem.zone, cg_guest(&genv, name));
+	pb = cg_host(&genv, block_at);
+	str = cg_host(&genv, name_at);
+	memset(str, 0xA5, 64);
+	memcpy(str, "\4file", 5);
+	fresh(pb, wd, name_at, 0);
+	mem_err = 77;
+	answer_name_len = 40;
+	CHECK("PBGetCatInfo of a record in a full heap is noErr", classic_PBGetCatInfoSync(pb) == 0);
+	answer_name_len = 0;
+	for (ok = str[0] == 31, i = 1; i < 64; i++)
+		ok = ok && str[i] == (i <= 31 ? 'n' : 0xA5);
+	CHECK("the name is in the program's block", ok && classic_get32(pb + NAME) == name_at && (int16_t)classic_get16(pb + VREF) == wd);
+	CHECK("no block moved, and MemErr is the program's", mem_err == 77 && classic_zone_deref(mem.zone, cg_guest(&genv, block)) == block_at
+		&& classic_zone_deref(mem.zone, cg_guest(&genv, name)) == name_at);
+	CHECK("an allocation of the size of the name buffers would have moved them", classic_NewPtr(CLASSIC_FILES_NAMES_SIZE) != NULL
+		&& (classic_zone_deref(mem.zone, cg_guest(&genv, block)) != block_at || classic_zone_deref(mem.zone, cg_guest(&genv, name)) != name_at));
+	classic_mem_install(NULL);
+	classic_mem_free(&mem);
+}
+
+/* The program of a second launch has a window of its own: the calls use the name buffers there, and leave the first window alone */
+static void check_second_window(uint8_t *low, int16_t wd)
+{
+	static struct cfm_posix second;
+	const struct classic_glue_env first = genv;
+	struct cfm_host host;
+	uint8_t *low2;
+
+	if (cfm_test_guest_memory(&second, &host, LOW_AT, GUEST_SIZE, &low2, &genv.base) != 0) {
+		failures++;
+		genv = first;
+		return;
+	}
+	memset(low + NAMES, 0x5A, CLASSIC_FILES_NAMES_SIZE);
+	memcpy(low2, "\4file", 5);
+	classic_files_bind(NULL, NULL);
+	classic_files_bind(&genv, low2 + NAMES2);
+	{
+		uint8_t pb[BLOCK];
+		unsigned i, same = 0;
+
+		fresh(pb, wd, cg_guest(&genv, low2), 0);
+		answer_name_len = 7;
+		CHECK("a second launch: the call names the buffer of its own window", classic_PBGetCatInfoSync(pb) == 0
+			&& seen.name == cg_guest(&genv, low2 + NAMES2) && low2[0] == 7 && !memcmp(low2 + 1, "nnnnnnn", 7));
+		answer_name_len = 0;
+		CHECK("a second launch: and so does PBSetFVers", classic_PBSetFVersSync(pb) == 0);
+		for (i = 0; i < CLASSIC_FILES_NAMES_SIZE; i++)
+			same += low[NAMES + i] == 0x5A;
+		CHECK("a second launch: the buffers of the first are not touched", same == CLASSIC_FILES_NAMES_SIZE);
+	}
+	genv = first;
+	classic_files_bind(&genv, low + NAMES);
+}
+
 int main(void)
 {
-	/* names are pointers in the 68k record: the strings live below 4 GiB, as the pointers of the glue's translated blocks do */
-	uint8_t *low = mmap((void *)(uintptr_t)LOW_AT, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+	/* names are pointers in the 68k record, so the strings are in guest memory */
+	static struct cfm_posix posix_state;
+	struct cfm_host host;
+	uint8_t *low;
+	const int refused = cfm_test_guest_memory(&posix_state, &host, LOW_AT, GUEST_SIZE, &low, &genv.base);
 	uint8_t pb[BLOCK];
 	struct classic_tb *tb = classic_tb_process();
 	uint32_t file, driver, bare, path;
 	int16_t wd, wd2, vol, answer, ref;
 	int32_t dir, proc;
 
-	if (low == MAP_FAILED || low != (uint8_t *)(uintptr_t)LOW_AT) {
-		puts("skipped: no memory below 4 GiB");
-		return 77;
-	}
+	if (refused)
+		return refused;
+	if (genv.base != NULL)
+		classic_files_bind(&genv, low + NAMES);
 	memcpy(low, "\4file", 5);
 	memcpy(low + 16, "\4Disk", 5);
 	memcpy(low + 32, "\12:sub:file2", 11);
+	file = cg_guest(&genv, low);
 	memcpy(low + 48, "\4.dev", 5);
-	file = (uint32_t)(uintptr_t)low;
-	driver = (uint32_t)(uintptr_t)(low + 48);
-	bare = (uint32_t)(uintptr_t)(low + 16);
-	path = (uint32_t)(uintptr_t)(low + 32);
+	driver = cg_guest(&genv, low + 48);
+	bare = cg_guest(&genv, low + 16);
+	path = cg_guest(&genv, low + 32);
 	classic_tb_init(tb);
 	wd = classic_tb_wd_ref(tb, BOOT, 100, 0);
 	CHECK("a working directory of the table exists", wd != 0 && wd != BOOT && classic_tb_is_wd_ref(wd));
@@ -417,13 +515,13 @@ int main(void)
 			memset(buf, 0xA5, 96);
 			buf[0] = 0;
 			memcpy(kept, buf, sizeof kept);
-			fresh(pb, named[i].vref, (uint32_t)(uintptr_t)buf, 0);
+			fresh(pb, named[i].vref, cg_guest(&genv, buf), 0);
 			answer_name_len = 0;
 			(void)named[i].call(pb);
 			snprintf(label, sizeof label, "%s: a call that writes no name leaves the buffer alone", named[i].label);
 			CHECK(label, seen.calls == 1 && memcmp(buf, kept, sizeof kept) == 0);
 
-			fresh(pb, named[i].vref, (uint32_t)(uintptr_t)buf, 0);
+			fresh(pb, named[i].vref, cg_guest(&genv, buf), 0);
 			answer_name_len = 40;
 			(void)named[i].call(pb);
 			answer_name_len = 0;
@@ -436,7 +534,7 @@ int main(void)
 
 			memset(buf, 0xA5, 96);
 			buf[0] = 0;
-			fresh(pb, named[i].vref, (uint32_t)(uintptr_t)buf, 0);
+			fresh(pb, named[i].vref, cg_guest(&genv, buf), 0);
 			answer_name_len = 7;
 			(void)named[i].call(pb);
 			answer_name_len = 0;
@@ -508,7 +606,7 @@ int main(void)
 	fresh(pb, wd, bare, 0);
 	classic_put16(pb + WDINDEX, 0);
 	CHECK("PBGetWDInfo: the working directory of ioVRefNum", classic_PBGetWDInfoSync(pb) == 0 && (int16_t)classic_get16(pb + VREF) == wd
-		&& (int16_t)classic_get16(pb + WDVOL) == BOOT && classic_get32(pb + SLOT) == 100 && classic_get32(pb + WDPROC) == 0 && hgetvol_name != 0);  /* a name buffer of the call's own (limit_name) */
+		&& (int16_t)classic_get16(pb + WDVOL) == BOOT && classic_get32(pb + SLOT) == 100 && classic_get32(pb + WDPROC) == 0 && hgetvol_name != NULL && !memcmp(hgetvol_name, "\4Disk", 5));  /* a name buffer of the call's own (limit_name) */
 	fresh(pb, 0, 0, 0);
 	classic_put16(pb + WDINDEX, 1);
 	answer = 0;
@@ -531,9 +629,9 @@ int main(void)
 		uint8_t blk[BLOCK];
 		uint32_t guest_pb;
 
-		memset(&env, 0, sizeof env);
+		env = genv;
 		env.call68k = mock_call68k;
-		classic_files_bind(&env);
+		classic_files_bind(&env, env.base != NULL ? low + NAMES : NULL);
 		memset(&completion, 0, sizeof completion);
 		fresh(blk, wd, file, 0);
 		mock_result = NSV;
@@ -548,8 +646,13 @@ int main(void)
 		CHECK("PBHOpenDenyAsync: no completion routine, none is called; the call runs in the working directory",
 			classic_PBHOpenDenyAsync(blk) == 0 && completion.calls == 0 && !strcmp(seen.fn, "PBHOpenDenySync") && seen.vref == BOOT && seen.dir == 100);
 		CHECK("async: a null block is paramErr", classic_PBHRenameAsync(NULL) == PARAM);
-		classic_files_bind(NULL);
+		classic_files_bind(genv.base != NULL ? &genv : NULL, genv.base != NULL ? low + NAMES : NULL);
 	}
+
+	mock_result = 0;
+	check_full_heap(low, wd);
+	if (genv.base != NULL)
+		check_second_window(low, wd);
 
 	/* the HFS calls that follow the working directory rule */
 	fresh(pb, wd, file, 0);
@@ -564,10 +667,10 @@ int main(void)
 		&& classic_PBHSetDirAccessSync(pb) == 0 && !strcmp(seen.fn, "PBHSetDirAccessSync") && seen.dir == 100);
 	fresh(pb, 0, file, 0);
 	classic_put32(pb + 28, 0x30000100u);
-	CHECK("PBExchangeFiles: the second name pointer is put back", classic_PBExchangeFilesSync(pb) == 0 && classic_get32(pb + 28) == 0x30000100u && !strcmp(seen.fn, "PBExchangeFilesSync"));
+	CHECK("PBExchangeFiles: the second name pointer reaches the call and is put back", classic_PBExchangeFilesSync(pb) == 0 && seen.misc == 0x30000100u && classic_get32(pb + 28) == 0x30000100u && !strcmp(seen.fn, "PBExchangeFilesSync"));
 	fresh(pb, 0, file, 0);
 	classic_put32(pb + 28, bare);  /* ioObjNamePtr: a Str31 for the name of the user or group */
-	CHECK("PBHMapID and PBHMapName reach Darling's calls", classic_PBHMapIDSync(pb) == 0 && !strcmp(seen.fn, "PBHMapIDSync") && classic_PBHMapNameSync(pb) == 0
+	CHECK("PBHMapID and PBHMapName reach Darling's calls", classic_PBHMapIDSync(pb) == 0 && !strcmp(seen.fn, "PBHMapIDSync") && !memcmp(cg_host(&genv, seen.misc), "\4Disk", 5) && classic_PBHMapNameSync(pb) == 0
 		&& !strcmp(seen.fn, "PBHMapNameSync"));
 	fresh(pb, 0, file, 0);
 	CHECK("PBHMapID: a null block is paramErr", classic_PBHMapIDSync(NULL) == PARAM);
@@ -683,6 +786,7 @@ int main(void)
 	fresh(pb, wd, file, 0x33u);
 	CHECK("PBSetFVers: the file is only looked up", classic_PBSetFVersSync(pb) == 0 && seen.calls == 1 && !strcmp(seen.fn, "PBHGetFInfoSync")
 		&& seen.vref == BOOT && seen.dir == 100);
+	CHECK("PBSetFVers: under the program's name", seen.name != 0 && !memcmp(cg_host(&genv, seen.name), "\4file", 5));
 	CHECK("PBSetFVers: the block is not changed but for ioResult", classic_get16(pb + RESULT) == 0 && classic_get32(pb + SLOT) == 0x33u
 		&& classic_get32(pb + NAME) == file && (int16_t)classic_get16(pb + VREF) == wd);
 	fresh(pb, wd, file, 0);
@@ -691,7 +795,7 @@ int main(void)
 	fresh(pb, wd + 11, file, 0);
 	CHECK("PBSetFVers: a working directory number that is not open is nsvErr", classic_PBSetFVersSync(pb) == NSV && seen.calls == 0);
 	fresh(pb, wd, file, 0);
-	classic_put32(pb + MISC, (uint32_t)(uintptr_t)(low + 256));
+	classic_put32(pb + MISC, cg_guest(&genv, low + 256));
 	spec_result = FNF;
 	CHECK("PBMakeFSSpec: FSMakeFSSpec of the working directory's directory", classic_PBMakeFSSpecSync(pb) == FNF && seen.vref == BOOT && seen.dir == 100
 		&& (int16_t)classic_get16(pb + RESULT) == FNF);

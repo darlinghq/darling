@@ -410,8 +410,9 @@ target_link_options(test_classic_files PRIVATE -no-pie)
 target_compile_options(test_classic_files PRIVATE -fno-pie)
 target_compile_options(test_classic_files PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_classic_files PRIVATE ${CLASSIC_TESTS})
-target_link_libraries(test_classic_files PRIVATE classic_mem)
+target_link_libraries(test_classic_files PRIVATE classic_mem ${CLASSIC_CFM_LIB})
 add_test(NAME classic_files COMMAND test_classic_files)
+classic_window_test(files)
 
 # DRVR resources and Desk Manager dispatch on a synthetic driver resource and guest memory.
 add_executable(test_classic_driver ${CLASSIC_TESTS}/check_driver.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_driver.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_floppy.c)

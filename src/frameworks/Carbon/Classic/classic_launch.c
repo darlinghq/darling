@@ -554,6 +554,7 @@ void classic_launch_free(struct classic_launch *l)
 	classic_driver_shutdown();
 	classic_grafport_free(&l->qd);
 	classic_grafport_install(NULL);
+	classic_files_bind(NULL, NULL);
 #endif
 	if (l->set_record_heap)
 		l->set_record_heap(NULL);
@@ -809,6 +810,12 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	classic_screen_choose(path, file, host, name, l->img.lowmem.host, 0, 0, l->kind == CLASSIC_KIND_DESK, err, &depth);
 	if (!depth)
 		depth = 1;
+	/* before the screen block and the record region, which a launch can do without */
+	if (l->env.base != NULL && classic_map(&ch, l->img.address_limit, CLASSIC_FILES_NAMES_SIZE, &l->file_names, &e) != CLASSIC_OK) {
+		classic_launch_free(l);
+		res_guard_restore(&guard, 1);
+		return fail(&io, e.message);
+	}
 	if (l->img.addr24)
 		place_screen_block(&ch, host, depth);
 	if (l->mem.zone)  /* the records are below 16 MiB for 24-bit addressing, below 2 GiB for 32-bit like the zone */
@@ -862,7 +869,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	classic_init_screen();
 	classic_windows_bind(&l->env, l->img.lowmem.host);
 	classic_controls_bind(&l->env);
-	classic_files_bind(&l->env);
+	classic_files_bind(&l->env, l->file_names.host);
 	classic_driver_bind(&l->env, l->img.lowmem.host);
 	l->fork_read = classic_fork_read;
 	classic_lists_bind(&l->env);
