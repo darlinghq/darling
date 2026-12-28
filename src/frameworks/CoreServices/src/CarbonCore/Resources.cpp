@@ -104,6 +104,7 @@ bool _ResourceFileForkContents(ResFileRefNum refNum, std::vector<uint8_t>* conte
 		file = it->second->file();
 		resourceFork = it->second->isResourceFork();
 	}
+	file = fsContentPath(file);
 	if (resourceFork)
 	{
 		ssize_t size = ::getxattr(file.c_str(), "com.apple.ResourceFork", nullptr, 0, 0, 0);
@@ -619,8 +620,10 @@ static void makeEmptyResourceFork(uint8_t (&fork)[kEmptyResourceForkSize])
 }
 
 // Gives a file that has no resource fork the fork of a resource file without resources
-static OSErr writeEmptyResourceFork(const char* path)
+static OSErr writeEmptyResourceFork(const char* named)
 {
+	const std::string content = fsContentPath(named);
+	const char* path = content.c_str();
 	if (getxattr(path, "com.apple.ResourceFork", NULL, 0, 0, 0) >= 0)
 		return noErr;
 
@@ -649,8 +652,10 @@ static OSErr forkFromName(UniCharCount forkNameLength, const UniChar* forkName, 
 }
 
 // Writes the empty resource map into the named fork of an existing file, which must not have data in it
-static OSErr createResourceMapInFork(const char* path, bool resourceFork)
+static OSErr createResourceMapInFork(const char* named, bool resourceFork)
 {
+	const std::string content = fsContentPath(named);
+	const char* path = content.c_str();
 	struct stat st;
 	if (::stat(path, &st) != 0)
 		return errno == ENOENT ? fnfErr : ioErr;

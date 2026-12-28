@@ -346,8 +346,9 @@ bool fsStatOrSidecar(const std::string& path, struct stat* st)
 }
 
 // getxattr of Finder information and of the resource fork, which a sidecar-only file has in its sidecar
-ssize_t fsGetxattrOrSidecar(const std::string& path, const char* name, void* value, size_t size)
+ssize_t fsGetxattrOrSidecar(const std::string& named, const char* name, void* value, size_t size)
 {
+	const std::string& path = fsContentPath(named);
 	ssize_t got = ::getxattr(path.c_str(), name, value, size, 0, 0);
 	std::string sidecar;
 	std::vector<uint8_t> data;
@@ -904,10 +905,14 @@ static OSErr fillCatInfo(const std::string& path, CInfoPBRec* pb)
 		decodeFInfo(finder, &f->ioFlFndrInfo);
 		f->ioDirID = (SInt32) nodeID;
 		f->ioFlStBlk = 0;
-		f->ioFlLgLen = (SInt32) st.st_size;
-		f->ioFlPyLen = (SInt32) (st.st_blocks * 512);
+		const std::string& content = fsContentPath(path);
+		struct stat cst = st;
+		if (&content != &path)
+			::stat(content.c_str(), &cst);
+		f->ioFlLgLen = (SInt32) cst.st_size;
+		f->ioFlPyLen = (SInt32) (cst.st_blocks * 512);
 		f->ioFlRStBlk = 0;
-		f->ioFlRLgLen = resourceForkSize(path);
+		f->ioFlRLgLen = resourceForkSize(content);
 		f->ioFlRPyLen = (f->ioFlRLgLen + 4095) & ~4095;
 		f->ioFlCrDat = created;
 		f->ioFlMdDat = modified;
@@ -1037,7 +1042,7 @@ static OSErr applyDates(const std::string& path, uint32_t modified)
 
 static OSErr writeFinderInfo(const std::string& path, const uint8_t raw[32])
 {
-	return ::setxattr(path.c_str(), kFinderInfoName, raw, 32, 0, 0) == 0 ? (OSErr) noErr : osErrFromErrno(errno);
+	return ::setxattr(fsContentPath(path).c_str(), kFinderInfoName, raw, 32, 0, 0) == 0 ? (OSErr) noErr : osErrFromErrno(errno);
 }
 
 // The attributes an application can change through the catalog information block: the Finder information, the

@@ -31,6 +31,9 @@ extern "C" {
 #include "cfm_tmp.h"
 }
 
+// ResourcesImpl.cpp asks the File Manager where a file's content is; here it is the file itself
+const std::string& fsContentPath(const std::string& path) { return path; }
+
 static int checks, failures;
 #define CHECK(name, cond) do { checks++; if (!(cond)) { printf("FAIL: %s\n", name); failures++; } } while (0)
 
