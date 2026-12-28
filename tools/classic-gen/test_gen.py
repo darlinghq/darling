@@ -946,7 +946,7 @@ class GenTest(unittest.TestCase):
         self.assertIn("(struct classic_cb_buf){2, a2, 2, 0}", thunk)
         self.assertNotIn("a0, ", thunk[thunk.index("bufs[0]"):])
         self.assertIn("classic_cb_invoke(s, 0x000002C0u, args, NULL, 0)", text)  # ControlActionUPP: two parameters, long then word, no result
-        self.assertEqual(text.count("static void cbt_ControlActionUPP_"), 8)  # a pool of thunks per type
+        self.assertEqual(text.count("static void cbt_ControlActionUPP_"), 256)  # a pool of thunks per type
         device_loop = text[text.index("static void cg_DeviceLoop("):].split("\n}\n")[0]
         self.assertIn("void *arg1 = cb_bind_DeviceLoopDrawingUPP(e, classic_get32(sp + 12));", device_loop)
         self.assertIn("DeviceLoop(arg0, arg1, arg2, arg3);", device_loop)
@@ -992,7 +992,7 @@ class GenTest(unittest.TestCase):
         self.assertEqual(rc, 0, err)
         body = text[text.index("static void cg_GetControlAction("):].split("\n}\n")[0]
         self.assertIn("classic_put32(sp + 8, cb_unbind_ControlActionUPP(e, res));", body)
-        self.assertIn("classic_cb_unbind(cbs_ControlActionUPP, cbp_ControlActionUPP, 8, e, thunk)", text)
+        self.assertIn("classic_cb_unbind(cbs_ControlActionUPP, cbp_ControlActionUPP, 256, e, thunk)", text)
         rc, _, err = self.glue("NewHandle\tdarling\t\tprocret=ok fn=classic_NewHandle\n")
         self.assertIn("procret=ok needs a result that is a procedure pointer", str(rc) + err)
 
