@@ -67,26 +67,24 @@
     [_documentView setNeedsDisplay:YES];
 }
 
-// Scrolls as little as brings the selected part of its first page into sight; of a larger one its
-// upper left.
-- (void)_darlingShowSelection:(PDFSelection *)selection turningPage:(BOOL)turn
+- (BOOL)_darlingIsLaidOut:(PDFPage *)page
 {
+    if ([self _darlingIsContinuous])
+        return YES;
     PDFDocument *document = [self document];
-    PDFPage *page = [[selection pages] count] > 0 ? [[selection pages] objectAtIndex:0] : nil;
-    if (page == nil || document == nil || [document indexForPage:page] == NSNotFound)
-        return;
-    [self _darlingPlaceIfStale];
     NSUInteger current = [self currentPage] != nil ? [document indexForPage:[self currentPage]] : NSNotFound;
-    // a page that is not laid out is turned to first
-    if (turn || (![self _darlingIsContinuous] && (current == NSNotFound ||
-            !NSLocationInRange([document indexForPage:page], [self _darlingRowOfPageAtIndex:current]))))
-        [self goToPage:page];
+    return current != NSNotFound &&
+        NSLocationInRange([document indexForPage:page], [self _darlingRowOfPageAtIndex:current]);
+}
+
+// Scrolls as little as brings the rectangle of a laid out page into sight; of a larger one its
+// upper left corner is what is shown.
+- (void)_darlingScrollToRect:(NSRect)rect onPage:(PDFPage *)page
+{
     NSScrollView *scroll = _darlingState != NULL ? _darlingState->scrollView : nil;
     if ([scroll superview] != self)
         return;
-    NSRect target = [_documentView convertRect:[self convertRect:NSRectFromCGRect([selection boundsForPage:page])
-                                                        fromPage:page]
-                                      fromView:self];
+    NSRect target = [_documentView convertRect:[self convertRect:rect fromPage:page] fromView:self];
     NSClipView *clip = [scroll contentView];
     NSRect visible = [clip bounds];
     NSPoint origin = visible.origin;
@@ -104,9 +102,44 @@
     [scroll reflectScrolledClipView:clip];
 }
 
+// Shows the first page of a selection.
+- (void)_darlingShowSelection:(PDFSelection *)selection turningPage:(BOOL)turn
+{
+    PDFDocument *document = [self document];
+    PDFPage *page = [[selection pages] count] > 0 ? [[selection pages] objectAtIndex:0] : nil;
+    if (page == nil || document == nil || [document indexForPage:page] == NSNotFound)
+        return;
+    [self _darlingPlaceIfStale];
+    // a page that is not laid out is turned to first
+    if (turn || ![self _darlingIsLaidOut:page])
+        [self goToPage:page];
+    [self _darlingScrollToRect:NSRectFromCGRect([selection boundsForPage:page]) onPage:page];
+}
+
 - (void)goToSelection:(PDFSelection *)selection
 {
     [self _darlingShowSelection:selection turningPage:YES];
+}
+
+- (void)goToRect:(NSRect)rect onPage:(PDFPage *)page
+{
+    PDFDocument *document = [self document];
+    if (page == nil || document == nil || [document indexForPage:page] == NSNotFound ||
+            !isfinite(rect.origin.x) || !isfinite(rect.origin.y) || !isfinite(rect.size.width) ||
+            !isfinite(rect.size.height) || CGRectIsInfinite(NSRectToCGRect(rect)))
+        return;
+    [self _darlingPlaceIfStale];
+    NSScrollView *scroll = _darlingState != NULL ? _darlingState->scrollView : nil;
+    if ([scroll superview] == self && [self _darlingIsLaidOut:page]) {
+        NSRect target = [_documentView convertRect:[self convertRect:rect fromPage:page] fromView:self];
+        // half a point of slack for what the conversions round
+        NSRect visible = NSInsetRect([[scroll contentView] bounds], -0.5, -0.5);
+        if (NSMinX(target) >= NSMinX(visible) && NSMaxX(target) <= NSMaxX(visible) &&
+                NSMinY(target) >= NSMinY(visible) && NSMaxY(target) <= NSMaxY(visible))
+            return;
+    }
+    [self goToPage:page];
+    [self _darlingScrollToRect:rect onPage:page];
 }
 
 - (void)scrollSelectionToVisible:(id)sender

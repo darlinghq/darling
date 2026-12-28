@@ -151,6 +151,8 @@ typedef NS_ENUM(NSInteger, PDFDisplayDirection) {
 - (void)selectAll:(id)sender;
 - (void)copy:(id)sender;
 - (void)goToSelection:(PDFSelection *)selection;
+// The rectangle is in page space; nothing happens when all of it is in sight.
+- (void)goToRect:(NSRect)rect onPage:(PDFPage *)page;
 - (void)scrollSelectionToVisible:(id)sender;
 @end
 
