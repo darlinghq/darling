@@ -136,12 +136,58 @@ static NSString *archiveKey(NSString *parameter) {
     return [@"CI_" stringByAppendingString: parameter];
 }
 
+// The name in _priv[0] is nil, and the flag in _priv[1] NULL, until they are changed.
+//
+// QUIRK: a filter without a name of its own gives that of its class, also after its name was set to nil. Not
+// documented. Evidence: black-box observation on macOS 26.7.3 (tier 2). Test: coreimage_filter_name_copy.
+- (NSString *) name {
+    @synchronized (self) {
+        NSString *name = (NSString *) _priv[0];
+        return name != nil ? [[name retain] autorelease] : NSStringFromClass([self class]);
+    }
+}
+
+- (void) setName: (NSString *) name {
+    name = [name copy];
+    @synchronized (self) {
+        [(NSString *) _priv[0] release];
+        _priv[0] = name;
+    }
+}
+
+- (BOOL) isEnabled {
+    return _priv[1] == NULL;
+}
+
+- (void) setEnabled: (BOOL) enabled {
+    _priv[1] = enabled ? NULL : self;
+}
+
+// The copy has the same objects as input parameters.
+- (id) copyWithZone: (NSZone *) zone {
+    CIFilter *copy = [[[self class] allocWithZone: zone] init];
+    for (NSString *key in [self inputKeys]) {
+        [copy setValue: [self valueForKey: key] forKey: key];
+    }
+    [copy setName: (NSString *) _priv[0]];
+    [copy setEnabled: [self isEnabled]];
+    return copy;
+}
+
+// As with the parameters, the keys "CIName" and "CIEnabled" are what macOS 26.7.3 writes, each only for a value
+// that was changed.
 - (void) encodeWithCoder: (NSCoder *) coder {
     for (NSString *key in [self inputKeys]) {
         id value = [self valueForKey: key];
         if (value != nil) {
             [coder encodeObject: value forKey: archiveKey(key)];
         }
+    }
+    if (_priv[0] != nil) {
+        [coder encodeObject: (NSString *) _priv[0] forKey: @"CIName"];
+    }
+    if (![self isEnabled]) {
+        [coder encodeBool: NO forKey: @"CIEnabled"];
     }
 }
 
@@ -160,6 +206,10 @@ static NSString *archiveKey(NSString *parameter) {
                 [self setValue: value forKey: key];
             }
         }
+        [self setName: [coder decodeObjectOfClass: [NSString class] forKey: @"CIName"]];
+        if ([coder containsValueForKey: @"CIEnabled"]) {
+            [self setEnabled: [coder decodeBoolForKey: @"CIEnabled"]];
+        }
     }
     return self;
 }
@@ -170,6 +220,7 @@ static NSString *archiveKey(NSString *parameter) {
     for (NSString *key in [self inputKeys]) {
         [self setValue: nil forKey: key];
     }
+    [(NSString *) _priv[0] release];
     [super dealloc];
 }
 

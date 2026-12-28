@@ -16,20 +16,24 @@ generate_sdk_framework(CoreVideo
     HEADER "include/CoreVideo"
 )
 
+set(corevideo_sources
+    src/constants.c
+    src/CVPixelBuffer.c
+    src/CVPixelFormatDescription.c
+    src/CVMetalTexture.m
+    src/CVOpenGLTextureCache.c
+    src/CVOpenGLESTextureCache.c
+    src/CVHostTime.c
+    src/CVDisplayLink.mm
+)
+
 add_framework(CoreVideo
     FAT
     CURRENT_VERSION
     VERSION ${FRAMEWORK_VERSION}
 
     SOURCES
-	    src/constants.c
-	    src/CVPixelBuffer.c
-	    src/CVPixelFormatDescription.c
-	    src/CVMetalTexture.m
-	    src/CVOpenGLTextureCache.c
-	    src/CVOpenGLESTextureCache.c
-	    src/CVHostTime.c
-        src/CVDisplayLink.mm
+	    ${corevideo_sources}
 
     DEPENDENCIES
         system
@@ -40,3 +44,9 @@ add_framework(CoreVideo
         OpenGL
         cxx
 )
+
+if (DARLING_PPC)
+    darling_ppc_framework(CoreVideo
+        SOURCES ${corevideo_sources}
+        LIBRARIES Foundation CoreGraphics OpenGL cxx)
+endif ()

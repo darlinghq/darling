@@ -133,6 +133,12 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 	base = strrchr(path, '/');
 	cfm_init_block_fill(block, block_address, file.address, (uint32_t)file.length, base != NULL ? base + 1 : path);
 	set_partition(&fragment, host);
+	if (!imports_carbonlib(&fragment) && host->find_routine != NULL) {
+		void (*classic_dialogs)(uint8_t) = (void (*)(uint8_t))host->find_routine(host->ctx, "_HIDialogsSetClassicProgram");
+
+		if (classic_dialogs != NULL)
+			classic_dialogs(1);
+	}
 	if (!classic_process_lowmem(path, host, app_refnum, err))
 		return 1;
 	classic_process_screen(path, &file, host, imports_carbonlib(&fragment));

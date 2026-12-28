@@ -44,11 +44,19 @@ static inline CGFloat _UIFGlyphAdvance(NSFont *font, _UIFKerning kerning, NSGlyp
 @interface NSLayoutManager (UIFoundationLineHeight)
 - (CGFloat) _lineHeightForFont: (NSFont *) font;
 - (BOOL) _attachmentLinesHaveFontRoom;
+- (BOOL) _naturalAlignmentIsLeft;
 @end
 
 @interface NSTypesetter (UIFoundationBaseline)
 // How far the baseline offset and the superscript level of the attributes raise the text.
 - (CGFloat) _raiseForAttributes: (NSDictionary *) attributes inLayoutManager: (NSLayoutManager *) layoutManager;
+@end
+
+@class _UIFGlyphSequence;
+
+@interface NSLayoutManager (UIFoundationGlyphSequences)
+// The sequence that holds the character, nil for a character that is laid out by itself. See NSGlyphSequence.h.
+- (_UIFGlyphSequence *) _glyphSequenceAtCharacterIndex: (NSUInteger) charIndex;
 @end
 
 @interface NSLayoutManager (UIFoundationScreenFonts)
