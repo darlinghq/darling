@@ -111,6 +111,9 @@ extension StateLens where Value: Stateful {
 	}
 }
 
+/// An update changed its own state from inside; that inner change is kept.
+struct NestedStateUpdate: Error {}
+
 /// Reads and changes the state at one place.
 public struct WritableStateLens<Value> {
 	let location: StateLocation
@@ -132,8 +135,14 @@ extension WritableStateLens where Value: Stateful {
 	public func updateValue(_ update: (inout Value) throws -> Void) throws {
 		location.lock.lock()
 		defer { location.lock.unlock() }
-		var value = currentValue
+		let before = currentValue
+		var value = before
 		try update(&value)
+		// The update changed this place itself: writing would undo that change.
+		if currentValue != before {
+			guard value == before else { throw NestedStateUpdate() }
+			return
+		}
 		location.write(value)
 	}
 }

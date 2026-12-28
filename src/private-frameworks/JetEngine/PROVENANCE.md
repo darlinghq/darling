@@ -4,21 +4,21 @@ Without Swift the framework is a load-only image. With Swift it has the Swift mo
 
 | Fact | Source |
 |---|---|
-| The exported names, the kind of every type, argument and result types | The App Store's import list, demangled |
+| The exported names; the kind of every type, and argument and result types | The App Store's import list, read from the raw mangled names |
 | `TaskScheduler` is not class-bound; `Promise` has one type parameter without requirements | Probe on a hosted macOS 26 runner: the runtime asked for the types by name (runs 52181769277, 52182978911) |
 | `BaseObjectGraph.inject` and `injectIfAvailable` are exported under names that place them in an extension of `_JetEngine_SwiftUI` | The App Store's import list; here ld64 `-alias_list` (`swift/aliases.txt`) |
 | A graph never changes, `adding` returns a new one and a later registration wins | GUESS from the names |
 | `inject` of a type that nothing registered stops the program with the type's name; `injectIfAvailable` and `optional` return nil | GUESS; there is no value to return |
-| `current` is an empty process-wide graph | GUESS; no imported name replaces it |
+| `current` is an empty process-wide graph, so an `inject` from it before the App Store registers anything stops the program | GUESS; no imported name replaces the graph; open |
 | The first `resolve` or `reject` of a `Promise` wins; callbacks run once, on the scheduler given | GUESS |
 | `OpaqueMetatype` compares and hashes by type and describes itself as the type | GUESS |
 | `sensitive` values appear as `<private>`, `traceableSensitive` ones with a per-process hash; lines go to `NSLog` | GUESS |
 | `ReplayLogger` keeps nothing | GUESS; no imported name reads it back |
 | `LocalPreferences` is the standard user defaults; a group prefixes its name and a dot; a value that is not a property list stays in memory | GUESS |
-| `SyncEvent` calls observers inside `post`, `AsyncEvent` on their scheduler; the default scheduler is the main queue; a target is not retained | GUESS |
-| A transaction holds the store's recursive lock; a lens reads a missing value as `init()`; a path has one component, so `recursively` removes nothing more | GUESS |
+| Events call each observer on the scheduler it named, `SyncEvent` inside `post` when that is the main queue on the main thread; an observer removed during a post is not called; a target is not retained and its entry is dropped at the next post | GUESS |
+| A transaction holds the store's recursive lock; a lens reads a missing value as `init()`; a path has one component, so `recursively` removes nothing more; an update that changes its own state from inside throws and keeps the inner change | GUESS |
 | `DiffableLens` is equal and hashed by an identifier that its maker gives | forced: a diffable data source needs `Hashable` items |
 
-Declarations that the imported signatures force and that have no imported name: the protocol `TaskScheduler` with `schedule(_:)` (our own requirement), the protocol `Injectable` with `associatedtype MemberObjectGraph: BaseObjectGraph` (the constraint is a GUESS), and an internal designated initializer of `BaseObjectGraph`. `Promise` does not conform to `Future`: the App Store imports no name of it. Also: `Logger.write(_:level:)` and `LogMessage.description`. Also: `Preferences.object(forKey:)`, `Preferences.set(_:forKey:)` and `AnyPreferenceKey.lookupName`. Also: `EventEmitter.observe(on:_:)`. Also: `StateStore`'s three requirements and `DiffableLens.init(value:id:)`.
+Declarations that the imported signatures force and that have no imported name: the protocol `TaskScheduler` with `schedule(_:)` (our own requirement), the protocol `Injectable` with `associatedtype MemberObjectGraph: BaseObjectGraph` (the constraint is a GUESS), and an internal designated initializer of `BaseObjectGraph`. `Promise` does not conform to `Future`: the App Store imports no name of it. Also: `Logger.write(_:level:)` and `LogMessage.description`. Also: `Preferences.object(forKey:)`, `Preferences.set(_:forKey:)` and `AnyPreferenceKey.lookupName`. Also: `EventEmitter.observe(on:while:_:)`. Also: `StateStore`'s three requirements and `DiffableLens.init(value:id:)`.
 
 Tests: `tests/jetengine.swift`, run on a hosted Mac against this module built there.

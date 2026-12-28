@@ -58,6 +58,7 @@ if (TARGET swiftDispatch AND TARGET swiftFoundation)
 	target_sources(JetEngine PRIVATE ${JetEngine_OBJECT})
 	set_property(TARGET JetEngine APPEND_STRING PROPERTY LINK_FLAGS
 		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-alias_list,${CMAKE_CURRENT_SOURCE_DIR}/swift/aliases.txt\" \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\"")
+	set_property(TARGET JetEngine APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/swift/aliases.txt")
 	# By file: the target would also link the libraries that swiftDispatch links.
 	target_link_libraries(JetEngine PRIVATE "${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib" "$<TARGET_FILE:swiftDispatch>" "$<TARGET_FILE:swiftFoundation>")
 	add_dependencies(JetEngine swiftDispatch swiftFoundation)

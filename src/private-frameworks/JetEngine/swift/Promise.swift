@@ -20,6 +20,8 @@ public final class Promise<Value> {
 	private var result: Result<Value, Error>?
 	// They take the promise as an argument, so that an unsettled promise does not retain itself.
 	private var waiting: [(Promise<Value>) -> Void] = []
+	// True while settle hands the callbacks out: later ones queue behind them.
+	private var isHandingOut = false
 
 	public init() {}
 
@@ -53,13 +55,22 @@ public final class Promise<Value> {
 	}
 
 	private func settle(_ new: Result<Value, Error>) {
-		let ready: [(Promise<Value>) -> Void] = lock.sync {
-			guard case .none = result else { return [] }
+		let isFirst: Bool = lock.sync {
+			guard case .none = result else { return false }
 			result = new
-			defer { waiting = [] }
-			return waiting
+			isHandingOut = true
+			return true
 		}
-		ready.forEach { $0(self) }
+		guard isFirst else { return }
+		while true {
+			let ready: [(Promise<Value>) -> Void] = lock.sync {
+				defer { waiting = [] }
+				isHandingOut = !waiting.isEmpty
+				return waiting
+			}
+			if ready.isEmpty { return }
+			ready.forEach { $0(self) }
+		}
 	}
 
 	private func whenSettled(on scheduler: TaskScheduler, _ body: @escaping (Promise<Value>, Result<Value, Error>) -> Void) {
@@ -68,7 +79,7 @@ public final class Promise<Value> {
 			scheduler.schedule { body(promise, result) }
 		}
 		let settled: Bool = lock.sync {
-			if case .some = result { return true }
+			if case .some = result, !isHandingOut { return true }
 			waiting.append(deliver)
 			return false
 		}

@@ -68,21 +68,23 @@ public final class LocalPreferences: Preferences {
 		set(nil, forKey: key.lookupName)
 	}
 
+	// UserDefaults tells its observers before it returns, so it is never called with the lock held.
 	public func object(forKey name: String) -> Any? {
 		lock.lock()
-		defer { lock.unlock() }
-		return others[name] ?? defaults.object(forKey: name)
+		let other = others[name]
+		lock.unlock()
+		return other ?? defaults.object(forKey: name)
 	}
 
 	public func set(_ value: Any?, forKey name: String) {
+		let isList = value.map { PropertyListSerialization.propertyList($0, isValidFor: .binary) } ?? false
 		lock.lock()
-		defer { lock.unlock() }
-		others[name] = nil
-		guard let value = value, PropertyListSerialization.propertyList(value, isValidFor: .binary) else {
+		others[name] = isList ? nil : value
+		lock.unlock()
+		if isList {
+			defaults.set(value, forKey: name)
+		} else {
 			defaults.removeObject(forKey: name)
-			others[name] = value
-			return
 		}
-		defaults.set(value, forKey: name)
 	}
 }
