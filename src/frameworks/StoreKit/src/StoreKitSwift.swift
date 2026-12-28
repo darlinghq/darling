@@ -328,20 +328,23 @@ public struct Product: Identifiable, Sendable {
     }
 
     public struct SubscriptionOffer: Equatable, Hashable, Sendable {
+        // QUIRK: the raw values of OfferType and PaymentMode are not the names of the cases. They are not
+        // documented. Evidence: black-box observation of the public API on macOS 26.7.3 (tier 2).
+        // Test: tests/src/storekit_offer_values.swift
         public struct OfferType: RawRepresentable, Equatable, Hashable, Sendable {
             public let rawValue: String
             public init(rawValue: String) { self.rawValue = rawValue }
-            public static let introductory = OfferType(rawValue: "introductory")
-            public static let promotional = OfferType(rawValue: "promotional")
-            public static let winBack = OfferType(rawValue: "winBack")
+            public static let introductory = OfferType(rawValue: "IntroOffer")
+            public static let promotional = OfferType(rawValue: "AdhocOffer")
+            public static let winBack = OfferType(rawValue: "Winback")
         }
 
         public struct PaymentMode: RawRepresentable, Equatable, Hashable, Sendable {
             public let rawValue: String
             public init(rawValue: String) { self.rawValue = rawValue }
-            public static let payAsYouGo = PaymentMode(rawValue: "payAsYouGo")
-            public static let payUpFront = PaymentMode(rawValue: "payUpFront")
-            public static let freeTrial = PaymentMode(rawValue: "freeTrial")
+            public static let payAsYouGo = PaymentMode(rawValue: "PayAsYouGo")
+            public static let payUpFront = PaymentMode(rawValue: "PayUpFront")
+            public static let freeTrial = PaymentMode(rawValue: "FreeTrial")
         }
 
         public let id: String?
