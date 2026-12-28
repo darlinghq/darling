@@ -140,7 +140,7 @@ GUESSES: `managedIdentifier` of an object is its Core Data object URI; `ICObject
 
 GUESSES: an account's `AccountID.Authority` is `synced` with the account's Core Data object URI (the names leave no other place for something that tells accounts apart, and nothing says which account is the local one, so code that looks for `local` never finds it), and its context type is `modern`; a temporary URI changes when the object is first saved. `ICQuery` decodes from the keys `entity` and `type` in Swift's synthesized enum format. `LoggingConfiguration` is `@frozen` (Notes imports its type metadata name) with an empty layout. `DispatchTimeInterval.timeInterval` gives `never` for NaN, infinity and values too large to hold, and 0 for those too far below zero.
 
-`EditNoteActivity` conforms to `GroupActivity`, which the two `GroupSessionProvider` extensions require. `sharedGroupSessionProvider(for:share:container:)` throws. `personalGroupSessionProvider(for:)` is neither optional nor throwing, and Darling's provider has no public initializer, so it stops the process with a message.
+`EditNoteActivity` conforms to `GroupActivity`, which the two `GroupSessionProvider` extensions require. `sharedGroupSessionProvider(for:share:container:)` throws. `personalGroupSessionProvider(for:)` returns a provider that waits for good (GUESS: its identifier is a new UUID).
 
 ### Values we chose
 

@@ -110,8 +110,8 @@ extension GroupSessionProvider where Self == CKShareGroupSessionProvider<EditNot
 }
 
 extension GroupSessionProvider where Self == PersonalGroupSessionProvider<EditNoteActivity> {
-    // Neither optional nor throwing, and Darling's provider has no public initializer.
+    // GUESS: the identifier is a new UUID. As any provider without a SharePlay service, it waits for good.
     public static func personalGroupSessionProvider(for activity: EditNoteActivity) -> Self {
-        fatalError("NotesShared: GroupSessionProvider.personalGroupSessionProvider(for:) is not implemented")
+        PersonalGroupSessionProvider(id: UUID().uuidString, activity: activity)
     }
 }
