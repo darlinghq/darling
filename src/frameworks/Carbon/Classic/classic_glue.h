@@ -120,6 +120,16 @@ static inline int classic_checked_code(const struct classic_glue_env *e, uint32_
 /* Windows in the application's own storage (classic_windows.h): the table from the storage the application gave NewWindow to Darling's window.
    The number of entries is 0 for an application with none, so that cg_ptr skips the lookup. */
 extern unsigned classic_alias_count;
+/* The host address of guest address 0 (struct classic_glue_env.base) for the addresses that the records of windows hold, and the two directions */
+extern uint8_t *classic_alias_base;
+static inline void *classic_alias_host(uint32_t guest)
+{
+	return guest ? (void *)((uintptr_t)classic_alias_base + guest) : NULL;
+}
+static inline uint32_t classic_alias_guest(const void *host)
+{
+	return host ? (uint32_t)((uintptr_t)host - (uintptr_t)classic_alias_base) : 0;
+}
 void *classic_alias_add(void *storage, void *window);  /* registers, copies the window record to the storage; returns the storage (the window if there is
                                                           no storage or no window), or NULL when the table cannot grow */
 void *classic_alias_add_dialog(void *storage, void *dialog);  /* the same for a dialog, whose record is the 170 bytes of a DialogRecord */

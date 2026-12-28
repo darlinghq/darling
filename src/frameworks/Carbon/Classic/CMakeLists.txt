@@ -443,21 +443,17 @@ add_executable(test_classic_windows ${CLASSIC_TESTS}/check_windows.c ${CMAKE_CUR
 	${CMAKE_CURRENT_SOURCE_DIR}/classic_idle_trace.c)
 target_compile_definitions(test_classic_windows PRIVATE CLASSIC_LATE_BIND)
 # the test makes the table's allocation fail, checks that the table's lock is held while it grows, and drives the idle-wait clock
-target_link_options(test_classic_windows PRIVATE -Wl,--wrap=realloc -Wl,--wrap=pthread_mutex_lock -Wl,--wrap=pthread_mutex_unlock -Wl,--wrap=gettimeofday -Wl,--wrap=clock_gettime -pthread)
+target_link_options(test_classic_windows PRIVATE -pthread)
+if(NOT APPLE)
+	target_link_options(test_classic_windows PRIVATE -Wl,--wrap=realloc -Wl,--wrap=pthread_mutex_lock -Wl,--wrap=pthread_mutex_unlock -Wl,--wrap=gettimeofday -Wl,--wrap=clock_gettime)
+endif()
 target_compile_options(test_classic_windows PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_classic_windows PRIVATE ${CLASSIC_TESTS})
-target_link_libraries(test_classic_windows PRIVATE classic_glue classic_grafport)
+target_link_libraries(test_classic_windows PRIVATE classic_glue classic_grafport ${CLASSIC_CFM_LIB})
 add_test(NAME classic_windows COMMAND test_classic_windows)
+classic_window_test(windows)
 
-# The classic 68k launcher back end (plan task L5, first half). In a combined configure cfm_front already exists
-# (src/libpef/tests, without cfm_classic_stub).
-set(CLASSIC_CFM_DIR ${CLASSIC_ROOT}/src/frameworks/Carbon/LaunchCFMApp)
-if(NOT TARGET cfm_front)
-	# This directory configured on its own: the launcher's core comes from src/libpef/tests, as in the main build
-	add_subdirectory(${CLASSIC_ROOT}/src/libpef/tests ${CMAKE_CURRENT_BINARY_DIR}/pef-tests)
-endif()
-set(CLASSIC_CFM_LIB cfm_front)
-
+# The classic 68k launcher back end (plan task L5, first half).
 # The host adapter that prepares a CFM-68K container over a classic image (plan task C3).
 # classic_mm.c includes the generated AppearanceLib and NavigationLib imports: their thunk pools and cg_ptr are classic_glue's, and the late-bound wrappers
 # find Darling's functions through classic_glue_import, which the program or test that links this library defines

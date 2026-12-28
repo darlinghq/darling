@@ -171,7 +171,7 @@ static bool set_port_bits(void *window, uint32_t base, uint16_t row_bytes, const
 	if (wdef_env && wdef_env->addr_mask)
 		base &= wdef_env->addr_mask;
 	return base != 0 && row_bytes != 0 && (row_bytes & 0xC000u) == 0
-		&& _QDPortSetBitMap(window, (char *)(uintptr_t)base, (int16_t)row_bytes, bounds);
+		&& _QDPortSetBitMap(window, (char *)classic_alias_host(base), (int16_t)row_bytes, bounds);
 }
 
 static void *stored_definition(uint32_t handle);
@@ -614,8 +614,8 @@ static void event_window(uint8_t *event)
 	uint16_t what = classic_get16(event);
 	void *storage;
 
-	if ((what == UPDATE_EVT || what == ACTIVATE_EVT) && (storage = classic_alias_storage((void *)(uintptr_t)classic_get32(event + 2))) != NULL)
-		classic_put32(event + 2, (uint32_t)(uintptr_t)storage);
+	if ((what == UPDATE_EVT || what == ACTIVATE_EVT) && (storage = classic_alias_storage(classic_alias_host(classic_get32(event + 2)))) != NULL)
+		classic_put32(event + 2, classic_alias_guest(storage));
 }
 
 /* A program that waits for something to happen asks GetNextEvent again and again (Inside Macintosh volume I, Event Manager: "the program
@@ -1083,7 +1083,7 @@ void classic_GetGWorld(void *port, void *gdh)
 {
 	GetGWorld(port, gdh);
 	if (port)
-		classic_put32(port, (uint32_t)(uintptr_t)as_storage((void *)(uintptr_t)classic_get32(port)));
+		classic_put32(port, classic_alias_guest(as_storage(classic_alias_host(classic_get32(port)))));
 }
 
 int16_t classic_FindWindow(uint32_t where, void *window)
@@ -1099,7 +1099,7 @@ int16_t classic_FindWindow(uint32_t where, void *window)
 	if (window) {
 		uint8_t *slot = window;
 
-		classic_put32(slot, (uint32_t)(uintptr_t)as_storage((void *)(uintptr_t)classic_get32(slot)));
+		classic_put32(slot, classic_alias_guest(as_storage(classic_alias_host(classic_get32(slot)))));
 	}
 	return part;
 }
@@ -1255,7 +1255,7 @@ static void put_global(const char *name, void *value)
 	uint32_t at;
 
 	if (low_memory && classic_lowmem_address(name, 4, &at, &(struct classic_error){ 0 }) == CLASSIC_OK)
-		classic_put32(low_memory + at, (uint32_t)(uintptr_t)value);
+		classic_put32(low_memory + at, classic_alias_guest(value));
 }
 
 /* InitWindows: creates the Window Manager port and sets the global GrayRgn, the desktop region (Inside Macintosh: Macintosh
@@ -1281,7 +1281,7 @@ void classic_GetWMgrPort(void *port_out)
 	put_global("WMgrPort", port);
 	put_global("GrayRgn", GetGrayRgn());
 	if (port_out)
-		classic_put32(port_out, (uint32_t)(uintptr_t)port);
+		classic_put32(port_out, classic_alias_guest(port));
 }
 
 /* GetCWMgrPort(*wPort): the Window Manager's colour port (Macintosh Toolbox Essentials, Window Manager, "GetCWMgrPort"). Every window port of
@@ -1295,7 +1295,7 @@ void classic_GetCWMgrPort(void *port_out)
 	put_global("WMgrCPort", port);
 	put_global("GrayRgn", GetGrayRgn());
 	if (port_out)
-		classic_put32(port_out, (uint32_t)(uintptr_t)port);
+		classic_put32(port_out, classic_alias_guest(port));
 }
 
 /* SetWinColor (Inside Macintosh: Imaging With QuickDraw, Color Window Manager): the window color table of a window. The windows here keep no color
@@ -1336,7 +1336,7 @@ static void *make_default_aux_win(void)
 		return NULL;
 	}
 	classic_wctb_fill(*table_handle);
-	classic_auxwin_fill(*aux_handle, (uint32_t)(uintptr_t)table_handle);
+	classic_auxwin_fill(*aux_handle, classic_alias_guest(table_handle));
 	return aux_handle;
 }
 
@@ -1346,13 +1346,14 @@ uint8_t classic_GetAuxWin(void *window, void *handle_out)
 	if (!default_aux_win)
 		default_aux_win = make_default_aux_win();
 	if (handle_out)
-		classic_put32(handle_out, (uint32_t)(uintptr_t)default_aux_win);
+		classic_put32(handle_out, classic_alias_guest(default_aux_win));
 	return 0;
 }
 
 void classic_windows_bind(const struct classic_glue_env *env, uint8_t *low)
 {
 	wdef_env = env;
+	classic_alias_base = env != NULL ? env->base : NULL;
 	low_memory = low;
 	_HISetClassicWindowDefinitions((void *)wdef_resolve);
 	_HISetWindowListObserver((void *)window_list_changed);
