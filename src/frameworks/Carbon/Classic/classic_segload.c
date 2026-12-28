@@ -575,6 +575,14 @@ static enum classic_native unload_seg(struct classic_segloader *sl, uint8_t *reg
 	   memory; a loaded segment is never wrong). */
 	if (in_loaded_code(sl, routine))
 		goto done;
+	/* QUIRK: UnloadSeg of an address that is no jump table entry's (nor in loaded code) does nothing and returns. Inside Macintosh
+	   documents only the address of an externally referenced routine, and the procedure has no result. Evidence: two independent
+	   compatibility projects do not end the program for it (tier 3), read for behaviour only: Executor, which acts only when the
+	   address holds a loaded entry's jump (https://github.com/autc04/executor/blob/master/src/segment.cpp), and systemless, which
+	   unloads nothing at all (https://github.com/benletchford/systemless/blob/main/src/systems/macintosh/trap/toolbox.rs).
+	   Test: tests/m68k-classic/check_segload.c. */
+	if (entry < jt || entry - jt >= sl->img->jt_length || (entry - jt) % JT_ENTRY)
+		goto done;
 	if (!(e = entry_at(sl, entry, "UnloadSeg", err)))
 		return CLASSIC_NATIVE_FAILED;
 	id = (int16_t)classic_get16(e);
