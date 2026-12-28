@@ -130,8 +130,11 @@ NS_ASSUME_NONNULL_BEGIN
 // In a category, so that no storage is synthesized; see PDFDocumentOutline.m.
 @interface PDFDocument (Outline)
 // The root of the table of contents, read from the file; nil without one and while locked.
-// outlineItemForSelection: is missing: it needs the text of the pages.
 @property (nonatomic, retain, nullable) PDFOutline *outlineRoot;
+@end
+
+@interface PDFDocument (OutlineItem)
+- (nullable PDFOutline *)outlineItemForSelection:(PDFSelection *)selection;
 @end
 
 NS_ASSUME_NONNULL_END
