@@ -21,8 +21,10 @@ queue-full-one-late	tests	CoreMedia/src/CMSimpleQueue.c	s/if \(next == __atomic_
 gl-stub-left-out	tests	-	COREMEDIA_NO_GL_STUB=1	"_CVOpenGLTextureGetTypeID", referenced from	yes
 binds-to-apple	tests	-	COREMEDIA_BIND_APPLE=1	FAIL: @ARCH@ coremedia_attachments links Apple's CoreMedia	no
 plane-offset-plus-one	diff	CoreVideo/src/CVPixelBuffer.c	s/size_t start = alignUp\(total, 64\);/size_t start = alignUp(total, 64) + 1;/	DIFFERS .*created 420v 33x19 first base aligned	no
+bytes-ignores-stride	diff	CoreVideo/src/CVPixelBuffer.c	s/\{ width, height, bytesPerRow, 0, format->bytesPerElement\[0\] \}/{ width, height, width * format->bytesPerElement[0], 0, format->bytesPerElement[0] }/	DIFFERS .*bytes row: 	no
 output-pts-is-dts	diff	CoreMedia/src/CMCore.c	s/(CMSampleBufferGetOutputPresentationTimeStamp\(CMSampleBufferRef sbuf\)\s*\{\s*return CMSampleBufferGet)PresentationTimeStamp/${1}DecodeTimeStamp/	DIFFERS .*sbuf output pts	no
 stub-becomes-real	diff	CoreMedia/src/CoreMedia.c	s/void\* CMTimeMultiplyByRatio\(void\)/void* Real_CMTimeMultiplyByRatio(void)/	CMTimeMultiplyByRatio	no
+short-stride-error-code	diff	CoreVideo/src/CVPixelBuffer.c	s/(bytesPerRow \/ format->bytesPerElement\[0\]\)\s*return )kCVReturnInvalidArgument/${1}kCVReturnInvalidSize/	DIFFERS .*bytes short stride	no
 planar-data-size-plus-16	diff	CoreVideo/src/CVPixelBuffer.c	s/buffer->dataSize = total;/buffer->dataSize = total + 16;/	DIFFERS .*created 420v 33x19 data size	no
 LIST
 }
