@@ -24,13 +24,41 @@
 #include <math.h>
 #include <stdio.h>
 
+// The first and the last column with ink when the glyphs of a line are drawn.
+static void ink(NSLayoutManager *manager, NSRange glyphs, NSRect line, int *left, int *right) {
+    NSBitmapImageRep *bitmap = [[[NSBitmapImageRep alloc] initWithBitmapDataPlanes: NULL pixelsWide: 240 pixelsHigh: 40
+            bitsPerSample: 8 samplesPerPixel: 4 hasAlpha: YES isPlanar: NO colorSpaceName: NSDeviceRGBColorSpace
+            bytesPerRow: 0 bitsPerPixel: 0] autorelease];
+    [NSGraphicsContext saveGraphicsState];
+    CGContextRef context = [[NSGraphicsContext graphicsContextWithBitmapImageRep: bitmap] graphicsPort];
+    CGContextTranslateCTM(context, 0, 40);
+    CGContextScaleCTM(context, 1, -1);
+    [NSGraphicsContext setCurrentContext:
+            [NSGraphicsContext graphicsContextWithGraphicsPort: context flipped: YES]];
+    [manager drawGlyphsForGlyphRange: glyphs atPoint: NSMakePoint(20, 4 - NSMinY(line))];
+    [NSGraphicsContext restoreGraphicsState];
+    *left = 1000;
+    *right = -1000;
+    for (int y = 0; y < 40; y++)
+        for (int x = 0; x < 240; x++)
+            if ([bitmap bitmapData][y * [bitmap bytesPerRow] + x * 4 + 3] > 80) {
+                *left = MIN(*left, x - 20);
+                *right = MAX(*right, x - 19);
+            }
+}
+
 int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
-        NSString *text = @"Latin \u05E9\u05DC\u05D5\u05DD 123 \u0627\u0644\u0633\u0644\u0627\u0645 (end).\n"
-                @"\u05D0\u05D1\u05D2 abc \u05D3\u05D4\u05D5 and more words to wrap the line around here.\n";
+        NSString *texts[] = {
+            @"Latin \u05E9\u05DC\u05D5\u05DD 123 \u0627\u0644\u0633\u0644\u0627\u0645 (end).\n"
+                    @"\u05D0\u05D1\u05D2 abc \u05D3\u05D4\u05D5 and more words to wrap the line around here.\n",
+            @"Only Latin words here, with punctuation. And more words to wrap the line around, twice or so.\n",
+        };
         int failures = 0;
-        for (int direction = 0; direction < 2; direction++) {
+        for (int run = 0; run < 4; run++) {
+            int direction = run & 1;
+            NSString *text = texts[run >> 1];
             NSMutableParagraphStyle *style = [[[NSMutableParagraphStyle alloc] init] autorelease];
             [style setAlignment: NSJustifiedTextAlignment];
             [style setBaseWritingDirection: direction ? NSWritingDirectionRightToLeft : NSWritingDirectionLeftToRight];
@@ -62,11 +90,15 @@ int main(void) {
                 if ([text characterAtIndex: glyph - 1] == '\n')
                     continue;
                 wrapped++;
-                if (fabs(NSMinX(used)) < 1 && fabs(NSMaxX(used) - 200) < 1)
+                // Where the ink is: the white space at the end of a line is not part of the justified text.
+                int left, right;
+                ink(manager, NSMakeRange(start, glyph - start), used, &left, &right);
+                // The text starts and ends at the line fragment padding of 5, give or take the glyphs' side bearings.
+                if (left >= 3 && left <= 8 && right >= 192 && right <= 197)
                     full++;
                 else
-                    printf("FAIL: direction %d: line {%lu,%lu} from %.2f to %.2f\n", direction, (unsigned long) start,
-                            (unsigned long) (glyph - start), NSMinX(used), NSMaxX(used));
+                    printf("FAIL: direction %d: line {%lu,%lu} from %d to %d\n", direction, (unsigned long) start,
+                            (unsigned long) (glyph - start), left, right);
             }
             if (wrapped == 0 || full != wrapped)
                 failures++;
