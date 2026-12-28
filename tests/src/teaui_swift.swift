@@ -110,9 +110,10 @@ for className in ["TSAppMonitor", "TUAssembly", "TUKeyboardInputMonitor"] {
         continue
     }
     let message = NSSelectorFromString("darlingTestUnknownMessage")
-    let fromObject: Unmanaged<AnyObject>? = type.init().perform(message)
-    let fromClass: Unmanaged<AnyObject>? = (type as AnyObject).perform(message)
-    expect(fromObject == nil && fromClass == nil, "\(className) answered an unknown message")
+    // As raw values: Darling's headers let Swift assume that the result is never nil.
+    let fromObject = unsafeBitCast(type.init().perform(message), to: UInt.self)
+    let fromClass = unsafeBitCast((type as AnyObject).perform(message), to: UInt.self)
+    expect(fromObject == 0 && fromClass == 0, "\(className) answered an unknown message")
 }
 
 // Applications bind to these by name, which the calls above do not all do.
