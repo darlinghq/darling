@@ -7,49 +7,27 @@
 //   m68k_jit_diff [-n COUNT] sweep|blocks|directed [SEED [CASE]]
 //
 // sweep: every opcode, COUNT passes. blocks: COUNT random programs; CASE replays one of them. directed: fixed cases.
-#ifndef _GNU_SOURCE
-#define _GNU_SOURCE
-#endif
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <stdint.h>
-#include <sys/mman.h>
+#include "m68k_jit_diff.h"
 #include <unistd.h>
-#include "emu_m68k.h"
-#include "emu_m68k_test.h"
 
-// below 16 MiB, so that 24-bit addresses reach it: the block of low memory, then a window for everything else
-#define GUEST_SIZE 0x20000u
 static const uint32_t bases[] = { 0x00C00000u, 0x00A00000u, 0x00800000u, 0x00D00000u };
-static uint32_t base;
-#define LOWMEM (base)
-#define REGS (base + 0x10000u)
-#define STUBS (base + 0x10100u)
-#define CODE (base + 0x14000u)
-#define DATA (base + 0x18000u)
-#define STACK (base + 0x1F000u)
-#define NSTUBS 16u
-// a page of code with nothing mapped after it
-#define EDGE (base + 0x40000u)
-#define ILLEGAL 0x4AFC
-#define NOP 0x4E71
-#define JMPL 0x4EF9
+uint32_t base;
 
 static int failures;
-static uint32_t page;
+uint32_t page;
 static uint64_t seed = 1;
 static long current_case;
-static m68k_ctx* interp;
-static m68k_ctx* jit;
-static uint8_t pristine[GUEST_SIZE], before[GUEST_SIZE], expected[GUEST_SIZE];
+m68k_ctx* interp;
+m68k_ctx* jit;
+uint8_t pristine[GUEST_SIZE];
+static uint8_t before[GUEST_SIZE], expected[GUEST_SIZE];
 // a page of data outside the window that a case uses, at most 64 KiB, and what it held
-static uint32_t extra;
+uint32_t extra;
 static uint8_t extra_before[0x10000], extra_expected[0x10000];
 // the code's page while it is write-protected, so that no store of a random program changes it; 0 when none is
 static uint32_t locked;
 
-static void check(int ok, const char* what)
+void check(int ok, const char* what)
 {
 	if (!ok)
 	{
@@ -60,7 +38,7 @@ static void check(int ok, const char* what)
 }
 
 static uint64_t rng_state;
-static uint32_t rnd(void)
+uint32_t rnd(void)
 {
 	uint64_t z = (rng_state += 0x9E3779B97F4A7C15ull);
 	z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
@@ -69,11 +47,11 @@ static uint32_t rnd(void)
 }
 static void reseed(long c) { current_case = c; rng_state = (seed << 32) ^ (uint64_t) c; }
 
-static uint8_t* at(uint32_t a) { return (uint8_t*) (uintptr_t) a; }
-static void wr16(uint32_t a, uint16_t v) { v = __builtin_bswap16(v); memcpy(at(a), &v, 2); }
-static void wr32(uint32_t a, uint32_t v) { v = __builtin_bswap32(v); memcpy(at(a), &v, 4); }
-static uint32_t rd32(uint32_t a) { uint32_t v; memcpy(&v, at(a), 4); return __builtin_bswap32(v); }
-static void put(uint32_t a, const uint16_t* words, size_t n)
+uint8_t* at(uint32_t a) { return (uint8_t*) (uintptr_t) a; }
+void wr16(uint32_t a, uint16_t v) { v = __builtin_bswap16(v); memcpy(at(a), &v, 2); }
+void wr32(uint32_t a, uint32_t v) { v = __builtin_bswap32(v); memcpy(at(a), &v, 4); }
+uint32_t rd32(uint32_t a) { uint32_t v; memcpy(&v, at(a), 4); return __builtin_bswap32(v); }
+void put(uint32_t a, const uint16_t* words, size_t n)
 {
 	for (size_t i = 0; i < n; i++)
 		wr16(a + 2 * (uint32_t) i, words[i]);
@@ -100,7 +78,7 @@ static m68k_ctx* create(const char* mode, uint32_t model)
 	return ctx;
 }
 
-static void fresh(const char* mode, uint32_t bits)
+void fresh(const char* mode, uint32_t bits)
 {
 	m68k_destroy(interp);
 	m68k_destroy(jit);
@@ -110,7 +88,7 @@ static void fresh(const char* mode, uint32_t bits)
 	m68k_set_address_bits(jit, bits);
 }
 
-static uint64_t compiled_instructions(void)
+uint64_t compiled_instructions(void)
 {
 	uint64_t blocks = 0, instructions = 0;
 	m68k_jit_stats(jit, &blocks, &instructions);
@@ -125,7 +103,7 @@ static void mask_clock(uint8_t* mem)
 	memset(mem + M68K_LM_PRIVATE, 0, M68K_LOWMEM_SIZE - M68K_LM_PRIVATE);
 }
 
-static uint32_t event;
+uint32_t event;
 
 static void restore(const uint8_t* mem)
 {
@@ -145,7 +123,7 @@ static void lock_code(uint32_t a)
 }
 
 // Runs the state in guest memory on both contexts and compares; the memory is left as the JIT's run left it
-static void compare(uint32_t budget)
+void compare(uint32_t budget)
 {
 	memcpy(before, at(base), GUEST_SIZE);
 	if (extra)
@@ -533,7 +511,7 @@ static void program(uint32_t pc)
 }
 
 // Runs the code at `pc` on both with the budget until it ends otherwise than by POLL; the registers are set by the caller
-static void run_all(uint32_t budget)
+void run_all(uint32_t budget)
 {
 	for (int runs = 0; runs < 5000; runs++)
 	{
@@ -543,7 +521,7 @@ static void run_all(uint32_t budget)
 	}
 }
 
-static void start(uint32_t pc)
+void start(uint32_t pc)
 {
 	reseed(current_case + 1);
 	random_regs(pc, 0);
@@ -551,13 +529,13 @@ static void start(uint32_t pc)
 }
 
 // ADDQ.L #1,D1; BEQ.B out; ADDQ.L #2,D2; DBF D0,back; out: end
-static void loop_at(uint32_t pc)
+void loop_at(uint32_t pc)
 {
 	PUT(pc, 0x5281, 0x6706, 0x5482, 0x51C8, 0xFFF8);
 	END(pc + 10);
 }
 
-static int map_at(uint32_t a, size_t n);
+int map_at(uint32_t a, size_t n);
 
 // The host's address of the 16 bytes of guest code at pc, or NULL when they are not the case's memory
 static const uint8_t* code_at(uint32_t pc)
@@ -877,7 +855,7 @@ static uint16_t move_op(int size, int dm, int dr, int sm, int sr)
 	return (uint16_t) ((size == 1 ? 1 : size == 2 ? 3 : 2) << 12 | dr << 9 | dm << 6 | sm << 3 | sr);
 }
 
-static int map_at(uint32_t a, size_t n)
+int map_at(uint32_t a, size_t n)
 {
 	const int ok = mmap(at(a), n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) == at(a);
 	if (!ok)
@@ -887,7 +865,7 @@ static int map_at(uint32_t a, size_t n)
 
 // One instruction between two others, with A0 and A1 as given. It must run in compiled code unless it faults, and then
 // the instruction before it must have.
-static void one_access(const uint16_t* words, size_t n, uint32_t a0, uint32_t a1)
+void one_access(const uint16_t* words, size_t n, uint32_t a0, uint32_t a1)
 {
 	memcpy(at(base), pristine, GUEST_SIZE);
 	if (extra)
@@ -1275,7 +1253,7 @@ static void directed_addresses(void)
 }
 
 // Runs a case of a program that stores into its own code at `pc`, with A0 as given
-static void store_into_code(uint32_t pc, const uint16_t* words, size_t n, uint32_t a0, uint32_t d0)
+void store_into_code(uint32_t pc, const uint16_t* words, size_t n, uint32_t a0, uint32_t d0)
 {
 	for (uint32_t budget = 0; budget < 7; budget++)
 	{

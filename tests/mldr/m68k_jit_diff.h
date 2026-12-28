@@ -1,0 +1,81 @@
+// Copyright (C) 2026 Darling contributors
+//
+// What m68k_jit_diff.c, the harness and the cases of the engine, shares with the files of the instruction families,
+// m68k_jit_diff_<family>.c.
+
+#ifndef M68K_JIT_DIFF_H
+#define M68K_JIT_DIFF_H
+
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#include <sys/mman.h>
+#include "emu_m68k.h"
+#include "emu_m68k_test.h"
+
+// below 16 MiB, so that 24-bit addresses reach it: the block of low memory, then a window for everything else
+#define GUEST_SIZE 0x20000u
+extern uint32_t base;
+#define LOWMEM (base)
+#define REGS (base + 0x10000u)
+#define STUBS (base + 0x10100u)
+#define CODE (base + 0x14000u)
+#define DATA (base + 0x18000u)
+#define STACK (base + 0x1F000u)
+#define NSTUBS 16u
+// a page of code with nothing mapped after it
+#define EDGE (base + 0x40000u)
+#define ILLEGAL 0x4AFC
+#define NOP 0x4E71
+#define JMPL 0x4EF9
+
+#define PUT(a, ...) do { const uint16_t w_[] = { __VA_ARGS__ }; put(a, w_, sizeof(w_) / 2); } while (0)
+#define HI(a) ((uint16_t) ((a) >> 16))
+#define LO(a) ((uint16_t) (a))
+#define END(a) PUT(a, JMPL, HI(STUBS), LO(STUBS))
+
+#define R_D(n) (REGS + 4 * (n))
+#define R_A(n) (REGS + 32 + 4 * (n))
+#define R_PC (REGS + 64)
+#define R_SR (REGS + 68)
+
+extern uint32_t page;
+// a page of data outside the window that a case uses, at most 64 KiB; 0 when none is
+extern uint32_t extra;
+// the memory as every case starts
+extern uint8_t pristine[GUEST_SIZE];
+extern m68k_ctx* interp;
+extern m68k_ctx* jit;
+// the JIT's event of the last compare
+extern uint32_t event;
+
+void check(int ok, const char* what);
+uint32_t rnd(void);
+uint8_t* at(uint32_t a);
+void wr16(uint32_t a, uint16_t v);
+void wr32(uint32_t a, uint32_t v);
+uint32_t rd32(uint32_t a);
+void put(uint32_t a, const uint16_t* words, size_t n);
+// contexts with 32 or 24 address bits, in place of the current ones
+void fresh(const char* mode, uint32_t bits);
+uint64_t compiled_instructions(void);
+// Runs the state in guest memory on both contexts and compares; the memory is left as the JIT's run left it
+void compare(uint32_t budget);
+// Runs the code at `pc` on both with the budget until it ends otherwise than by POLL; the registers are set by the caller
+void run_all(uint32_t budget);
+// ADDQ.L #1,D1; BEQ.B out; ADDQ.L #2,D2; DBF D0,back; out: end
+void loop_at(uint32_t pc);
+// registers for a case at `pc`, SR 0x2000
+void start(uint32_t pc);
+int map_at(uint32_t a, size_t n);
+// One instruction between two others, with A0 and A1 as given. It must run in compiled code unless it faults, and then
+// the instruction before it must have.
+void one_access(const uint16_t* words, size_t n, uint32_t a0, uint32_t a1);
+// Runs a case of a program that stores into its own code at `pc`, with A0 and D0 as given
+void store_into_code(uint32_t pc, const uint16_t* words, size_t n, uint32_t a0, uint32_t d0);
+
+#endif
