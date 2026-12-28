@@ -41,6 +41,12 @@ int main(int argc, char **argv)
 	outn("denied_kr", bootstrap_look_up(bs, "com.apple.system.opendirectoryd.api", &none));
 	outn("denied_untouched", none == 0);
 
+	if (dyld_mode) { /* the allowlisted host name, proxied from the real launchd */
+		u32 host = 0;
+		outn("allowed_kr", bootstrap_look_up(bs, "com.apple.system.notification_center", &host));
+		outn("allowed_nz", host != 0);
+	}
+
 	if (!dyld_mode) {
 		u32 ci = 0, ci2 = 0;
 		outn("checkin_kr", bootstrap_check_in(bs, "darling.m2.seed", &ci));

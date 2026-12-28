@@ -22,7 +22,7 @@ scratch() { # DIR: what run.sh reads, copied
 	mkdir -p "$d/tests/mldr/macos" # run.sh checks the launcher imports, which reads the two Mach suites
 	cp "$REPO"/tests/mldr/macos/{libsystem_hello.c,launcher_imports.sh,mach_m3.sh,mach_m4.sh} "$d/tests/mldr/macos/"
 }
-run_scratch() { EXT="$EXT" OUT="$1/out" "$1/src/startup/mldr/macos/dyld-port/run.sh" > "$1/log" 2>&1; }
+run_scratch() { SKIP_MACH_STEP=1 EXT="$EXT" OUT="$1/out" "$1/src/startup/mldr/macos/dyld-port/run.sh" > "$1/log" 2>&1; }
 
 probe() { # name, expected text in run.sh's log, file (relative to the repo), sed expression [, second file, second expression]
 	local name="$1" want="$2" file="$3" expr="$4" d="$WORK/$1"

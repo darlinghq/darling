@@ -60,4 +60,7 @@ grep -q "^dyld: warning: could not load inserted library '/nonexistent/x.dylib' 
 "$HERE/lock.sh"
 "$HERE/pthread.sh"
 "$HERE/libc_threads.sh"
+# Real dyld + private libSystem started by machsrv. probes.sh skips it: its scratch tree has no Mach tests. No DYLD_* names here:
+# macOS drops them on the way into /bin/bash. PREBUILT_DYLD_DIR comes before OUT: the second assignment sees the first.
+if [ "${SKIP_MACH_STEP:-0}" = 1 ]; then echo "skipped: guest under machsrv"; else PREBUILT_DYLD_DIR="$OUT" OUT="$OUT/mach" MACH_DYLD_ONLY=1 "$REPO/tests/mldr/macos/mach_m3.sh"; fi
 echo PASS

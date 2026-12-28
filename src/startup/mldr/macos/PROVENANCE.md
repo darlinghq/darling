@@ -607,7 +607,7 @@ FEX harness, misaligned locked operations: `StrictInProcessSplitLocks` is not se
 
 - `bootstrap_port` and `mach_task_self_` are not exported variables (the test launcher runs no initialiser to fill them); guests use
   `task_get_special_port` and `mach_task_self()`.
-- The `dyld-port/run.sh` hook that starts a guest through machsrv is not wired: it needs the full dyld build, which was not run.
+- `dyld-port/run.sh` starts one guest through machsrv, as its last step, through `tests/mldr/macos/mach_m3.sh`.
   T6b proves the same path with the launcher guest.
 - The private libSystem's initialiser (`libsystem_init`) now runs the forked mach_msg2 self-test; that path is built but only the
   self-test function itself is exercised here (no dyld run).
@@ -691,6 +691,18 @@ Register and check_in handling (`machsrv.c`, `xpc_lookup.c`; unit test `tests/ml
 rows it served that no other test covers (fork child reaches the server, host client gets kr 22) now run against the test-only
 `machsrv/test/echo_service.c`; its proxy and hostile rows are covered by `machsrv_run.sh` and its wrong-tag row by `libsystem_bootstrap.sh` (probe `strtag`). The file stays in the tree until
 its deletion is confirmed.
+
+Reply check of the host client (`probes/mach/e5_sender.c`, black box, macOS 26.1 arm64, checked 2026-12-27): the probe serves a
+client's bootstrap port, hands its look-up to the real launchd (look-up only, nothing registered) with the body's domain port set to
+launchd's, receives the answer (audit trailer: pid 1, euid 0) and sends the same body to the client, rewriting only header port
+fields. The client returns 22 for a name launchd resolved and for one it did not; the same client gets 0 and 1102 from launchd
+directly. Replacing the body's `req_pid` with the client's pid changes nothing. So the body alone does not decide it. The refused
+runs differ from the accepted ones in the bootstrap port, the destination and the sender together; these were not separated. Passing
+on the client's reply right, so that launchd answers it, killed the probe (`EXC_GUARD`, `ILLEGAL_MOVE` in the crash report). Two
+variants (`e5_client.c`, run 2026-12-28) show that the port passed to `bootstrap_look_up` goes out as the request's domain port, not as its
+destination: a client whose bootstrap port is launchd's and that names our port sends nothing to us and gets 112; a client whose
+bootstrap port is ours and that names launchd's sends to us, and gets 22 for the relayed answers. The relay itself works for a
+client that does not check: our raw guest gets launchd's port, and error 1102, through it.
 
 ## Mach layer M2 (`libsystem/`, `dyld-port/rt/rt_mach.c`, `tests/mldr/macos/libsystem_m2*`, checked 2026-12-16)
 

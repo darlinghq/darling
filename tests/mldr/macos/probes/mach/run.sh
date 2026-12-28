@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 # raw Mach traps + bootstrap (arm64, macOS 26.1 only; libSystem still initialises in these processes). Side effects:
-# 4 deliberate kills (crash reports in ~/Library/Logs/DiagnosticReports), task_for_pid(1) denied; RUN_SEND=1 adds a junk send.
+# 5 deliberate kills (crash reports in ~/Library/Logs/DiagnosticReports), task_for_pid(1) denied; RUN_SEND=1 adds a junk send.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../../.." && pwd)"
@@ -14,7 +14,7 @@ raw() { # a guest that makes no libSystem calls: entry is main, raw svc only
 		-lSystem "$HERE/$1.c" -o "$OUT/$1" && codesign -s - -f "$OUT/$1" 2> /dev/null
 }
 host() { clang -arch "$HOST_ARCH" -Wall -Werror -Wno-deprecated-declarations "$HERE/$1.c" -o "$OUT/$1"; }
-raw e1_traps; raw e2_bootstrap; raw e2_hostile; host e2_subset; host e2_hostclient; host capture; host e4_regcap
+raw e1_traps; raw e2_bootstrap; raw e2_hostile; host e2_subset; host e2_hostclient; host capture; host e4_regcap; host e5_sender; host e5_client
 T() { perl -e 'alarm 30; exec @ARGV' "$@"; } # every run is bounded: a mutated trap may hang
 run() { local o="$1"; shift; T "$@" > "$o" || check "$* exited $? (142 = hung, killed by the alarm)"; }
 fail=0
@@ -71,6 +71,38 @@ want "$OUT/ms.log" "lookup status=0 name=darling.test.echo"; want "$OUT/ms.log" 
 wantkv "$OUT/ms.out" lookup_missing_error=44e; wantkv "$OUT/ms.out" service_port_nonzero=1; wantkv "$OUT/ms.out" send_to_service_kr=0
 want "$OUT/ms.log" "child_exit=0"; wantkv "$OUT/ms.out" fork_child_lookup_kr=0; wantkv "$OUT/ms.out" fork_child_exit_status=0
 [ "$(grep -cx 'lookup status=0 name=darling.test.echo' "$OUT/ms.log")" = 2 ] || check "fork child lookup did not reach the server"
-runl "$OUT/ms4.out" "$OUT/echo_service" "$OUT/e2_hostclient" darling.test.echo # host libxpc client: rejects our replies (observed, cause unproven)
+runl "$OUT/ms4.out" "$OUT/echo_service" "$OUT/e2_hostclient" darling.test.echo # host libxpc client: rejects our replies (see E5)
 want "$OUT/ms4.out" "darling.test.echo kr=22"; want "$OUT/ms4.log" "lookup status=0 name=darling.test.echo"
+# E5: launchd's own answers (one with a port, one error 1102) are accepted when launchd sends them to the client and refused (22)
+# when we send the same body on. Bootstrap port, destination and sender differ together between the two. launchd cannot answer that
+# client for us: passing on the client's reply right is an EXC_GUARD kill of the mover.
+E5=(com.apple.system.notification_center com.example.no-such-service)
+run "$OUT/e5h.out" "$OUT/e2_hostclient" "${E5[@]}"
+want "$OUT/e5h.out" "${E5[0]} kr=0"; want "$OUT/e5h.out" "${E5[1]} kr=1102"
+relayed() { # LOG DOMAIN: both look-ups reached us with DOMAIN's port as domain port, launchd answered them, we sent both answers on
+	for p in 0 1; do want "$1" "launchd_reply pid=1 euid=0 port=$p"; done
+	for l in "request domain=$2" 'relay kr=0' 'req_pid=.*'; do [ "$(grep -cx "$l" "$1")" = 2 ] || check "$1: want two lines: $l"; done
+}
+for m in relay relay-pid; do
+	runl "$OUT/e5-$m.out" "$OUT/e5_sender" "$m" "$OUT/e2_hostclient" "${E5[@]}"
+	for n in "${E5[@]}"; do want "$OUT/e5-$m.out" "$n kr=22"; done
+	relayed "$OUT/e5-$m.log" ours
+done
+want "$OUT/e5-relay.log" "req_pid=server"; want "$OUT/e5-relay-pid.log" "req_pid=client"
+# the port passed to bootstrap_look_up goes out as the domain port; the request goes to the task's bootstrap port either way
+runl "$OUT/e5-named.out" "$OUT/e5_sender" named "$OUT/e5_client" named "${E5[@]}" # names our port: nothing reaches us
+for n in "${E5[@]}"; do want "$OUT/e5-named.out" "$n kr=112"; done
+[ ! -s "$OUT/e5-named.log" ] || check "E5 named: a message reached our port"
+runl "$OUT/e5-given.out" "$OUT/e5_sender" given "$OUT/e5_client" given "${E5[@]}" # our bootstrap port, names launchd's
+for n in "${E5[@]}"; do want "$OUT/e5-given.out" "$n kr=22"; done
+relayed "$OUT/e5-given.log" launchd
+# positive control: a client that does not check, our raw guest, gets launchd's port and error through the same relay
+runl "$OUT/e5-raw0.out" "$OUT/e5_sender" relay "$OUT/e2_bootstrap" "${E5[0]}" 0
+wantkv "$OUT/e5-raw0.out" ablate_service_port_nonzero=1; wantkv "$OUT/e5-raw0.out" ablate_lookup_error=0
+runl "$OUT/e5-raw1.out" "$OUT/e5_sender" relay "$OUT/e2_bootstrap" "${E5[1]}" 0
+wantkv "$OUT/e5-raw1.out" ablate_service_port_nonzero=0; wantkv "$OUT/e5-raw1.out" ablate_lookup_error=44e
+rc=0; T "$OUT/e5_sender" direct "$OUT/e2_hostclient" "${E5[0]}" > "$OUT/e5-direct.out" 2>&1 || rc=$?
+[ "$rc" = 137 ] || check "E5 direct: rc=$rc, want 137 (moving a reply right is a guard kill)"
+want "$OUT/e5-direct.out" "request domain=ours" # it was serving when it was killed
+! grep -q 'forward kr' "$OUT/e5-direct.out" || check "E5 direct: the send returned"
 if [ "$fail" = 0 ]; then echo "ALL PASS (macOS 26.1 arm64 only; raw traps proven inside an initialised libSystem process)"; else echo "SOME FAILED"; exit 1; fi
