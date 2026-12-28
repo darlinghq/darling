@@ -52,13 +52,15 @@
     if (![_canvas setImageWithURL: url index: index])
         return;
     CGFloat zoom = [[properties objectForKey: kIKInitialZoomFactor] doubleValue];
-    if ([[properties objectForKey: kIKZoomToFitOnStart] boolValue])
+    if ([[properties objectForKey: kIKZoomToFitOnStart] boolValue]) {
         [_canvas zoomToFit];
-    else if (zoom > 0)
+        NSNumber *sticky = [properties objectForKey: kIKKeepZoomToFitSticky];
+        // A view without a size cannot fit yet: the fit stays pending for its first layout.
+        if (sticky && ([sticky boolValue] || !NSIsEmptyRect([self bounds])))
+            [self setStickyZoomToFit: [sticky boolValue]];
+    } else if (zoom > 0) {
         [self setZoomFactor: zoom];
-    NSNumber *sticky = [properties objectForKey: kIKKeepZoomToFitSticky];
-    if (sticky)
-        [self setStickyZoomToFit: [sticky boolValue]];
+    }
     NSValue *center = [properties objectForKey: kIKInitialCenter];
     if (center && !_canvas->_fits)
         [self ik_centerImagePoint: [center pointValue]];
@@ -118,6 +120,7 @@
 }
 
 - (BOOL)isAnimatingTransform { return NO; }
+// Stored only: loading is always synchronous.
 - (BOOL)loadsSynchronously { return _loadsSynchronously; }
 - (void)setLoadsSynchronously:(BOOL)flag { _loadsSynchronously = flag; }
 

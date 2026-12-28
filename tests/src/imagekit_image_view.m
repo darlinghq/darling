@@ -306,18 +306,47 @@ static void testPreview(CGImageRef image)
 	CHECK(NSEqualRects([view imageRectInView], NSZeroRect));
 
 	NSNumber *yes = [NSNumber numberWithBool: YES], *no = [NSNumber numberWithBool: NO];
+	NSNumber *two = [NSNumber numberWithInt: 2], *twenty = [NSNumber numberWithInt: 20];
 	NSDictionary *fit = [NSDictionary dictionaryWithObjectsAndKeys: yes, kIKZoomToFitOnStart,
-		yes, kIKKeepZoomToFitSticky, [NSNumber numberWithInt: 2], kIKInitialZoomFactor, nil];
+		yes, kIKKeepZoomToFitSticky, two, kIKInitialZoomFactor, nil];
+	// Without autoresizing only the properties make the view fit.
+	[view setAutoresizes: NO];
 	[view setImageURL: url imageAtIndex: 0 withDisplayProperties: fit];
 	CHECK(NSEqualSizes([view imageSize], NSMakeSize(40, 20)) && observer->count == 1);
 	CHECK(near([view zoomFactor], 5) && [view stickyZoomToFit]);
+	[view setFrameSize: NSMakeSize(120, 100)];
+	CHECK(near([view zoomFactor], 3));
+	[view setFrameSize: NSMakeSize(200, 100)];
 
+	NSDictionary *once = [NSDictionary dictionaryWithObjectsAndKeys: yes, kIKZoomToFitOnStart,
+		no, kIKKeepZoomToFitSticky, nil];
+	[view setImageURL: url imageAtIndex: 0 withDisplayProperties: once];
+	CHECK(near([view zoomFactor], 5) && ![view stickyZoomToFit]);
+	[view setFrameSize: NSMakeSize(120, 100)];
+	CHECK(near([view zoomFactor], 5));
+	[view setFrameSize: NSMakeSize(200, 100)];
+
+	// Stickiness counts only with the fit.
 	NSDictionary *zoomed = [NSDictionary dictionaryWithObjectsAndKeys: no, kIKZoomToFitOnStart,
-		no, kIKKeepZoomToFitSticky, [NSNumber numberWithInt: 20], kIKInitialZoomFactor,
+		yes, kIKKeepZoomToFitSticky, twenty, kIKInitialZoomFactor,
 		[NSValue valueWithPoint: NSMakePoint(10, 5)], kIKInitialCenter, nil];
 	[view setImageURL: url imageAtIndex: 0 withDisplayProperties: zoomed];
-	CHECK(observer->count == 2 && near([view zoomFactor], 20) && ![view stickyZoomToFit]);
+	CHECK(observer->count == 3 && near([view zoomFactor], 20) && ![view stickyZoomToFit]);
 	CHECK(isAt((IKImageView *)view, NSMakePoint(10, 5), NSMakePoint(100, 50)));
+
+	IKImageView2 *unsized = [[IKImageView2 alloc] initWithFrame: NSZeroRect];
+	[unsized setImageURL: url imageAtIndex: 0 withDisplayProperties: once];
+	[unsized setFrameSize: NSMakeSize(200, 100)];
+	CHECK(near([unsized zoomFactor], 5));
+	[unsized release];
+
+	// The fit alone, with no word on stickiness.
+	IKImageView2 *manual = [[IKImageView2 alloc] initWithFrame: NSMakeRect(0, 0, 200, 100)];
+	[manual setAutoresizes: NO];
+	[manual setImageURL: url imageAtIndex: 0 withDisplayProperties:
+		[NSDictionary dictionaryWithObjectsAndKeys: yes, kIKZoomToFitOnStart, two, kIKInitialZoomFactor, nil]];
+	CHECK(near([manual zoomFactor], 5));
+	[manual release];
 	[[NSFileManager defaultManager] removeItemAtPath: path error: NULL];
 
 	CHECK(near([view zoomToFitScaleFactor], 5) && near([view zoomFactor], 20));
@@ -335,13 +364,26 @@ static void testPreview(CGImageRef image)
 	[view setMinZoomFactor: 2];
 	[view setZoomFactor: 0.1];
 	CHECK(near([view minZoomFactor], 2) && near([view zoomFactor], 2));
-	[view setMaxZoomFactor: 100];
+	[view setMinZoomFactor: NAN];
+	CHECK(near([view minZoomFactor], 2));
+	[view setMinZoomFactor: 0];
+	[view setMaxZoomFactor: -1];
+	CHECK([view minZoomFactor] < 0.01 && near([view maxZoomFactor], 100));
 
 	[view setZoomFactor: 4 centeredAtImagePoint: NSMakePoint(20, 10) animate: YES stickyFit: NO];
 	CHECK(near([view zoomFactor], 4) && ![view isAnimatingTransform]);
 	[view setAutoresizes: NO];
 	[view setZoomFactor: 4 centeredAtImagePoint: NSZeroPoint animate: NO stickyFit: YES];
 	CHECK(near([view zoomFactor], 5) && [view stickyZoomToFit]);
+	// A fitted picture is fitted again under new limits.
+	[view setMaxZoomFactor: 3];
+	CHECK(near([view zoomFactor], 3));
+	[view setMaxZoomFactor: 0];
+	CHECK(near([view zoomFactor], 5));
+	[view setZoomFactor: 20 centeredAtImagePoint: NSMakePoint(12, 8) animate: NO stickyFit: NO];
+	NSPoint middle = [view convertViewPointToImagePoint: NSMakePoint(100, 50)];
+	CHECK(near(middle.x, 12) && near(middle.y, 8));
+	[view setStickyZoomToFit: YES];
 	[view setFrameSize: NSMakeSize(120, 100)];
 	CHECK(near([view zoomFactor], 3));
 	[view setStickyZoomToFit: NO];

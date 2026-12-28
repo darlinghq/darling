@@ -64,7 +64,7 @@
 - (CGFloat)rotationAngle;
 - (void)zoomToFit;
 - (CGFloat)fittingZoom;
-// Limits that are not positive finite numbers are refused.
+// 0 or less stands for the default limit; NaN and infinity are refused.
 - (void)setMinimumZoom:(CGFloat)minimum maximumZoom:(CGFloat)maximum;
 - (void)zoomToImageRect:(NSRect)rect;
 - (void)flipHorizontal:(BOOL)horizontal;

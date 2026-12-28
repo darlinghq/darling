@@ -270,11 +270,15 @@ static const CGFloat IKDarlingMaximumZoom = 100;
 
 - (void)setMinimumZoom:(CGFloat)minimum maximumZoom:(CGFloat)maximum
 {
-    if (!isfinite(minimum) || minimum <= 0 || !isfinite(maximum) || maximum <= 0)
+    if (minimum <= 0)
+        minimum = IKDarlingMinimumZoom;
+    if (maximum <= 0)
+        maximum = IKDarlingMaximumZoom;
+    if (!isfinite(minimum) || !isfinite(maximum))
         return;
     _minimumZoom = minimum;
     _maximumZoom = maximum;
-    [self changeZoom: _zoom angle: _angle center: NULL];
+    [self changeZoom: _fits ? [self fittingZoom] : _zoom angle: _angle center: NULL];
 }
 
 - (void)zoomToImageRect:(NSRect)rect
