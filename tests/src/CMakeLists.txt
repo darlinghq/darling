@@ -2229,6 +2229,29 @@ if (TARGET AMPDesktopUI AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# The small private frameworks that FaceTime and Phone import
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET FaceTimeAuthentication AND TARGET swiftCommunicationTrust AND TARGET swiftFaceTimeNotificationCore
+		AND DARLING_ARCHS_64BIT)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(calls_frameworks_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/calls_frameworks.swift"
+		MODULES Foundation LiveCommunicationKit CommunicationTrust FaceTimeAuthentication FaceTimeNotificationCore
+		FLAGS -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target calls_frameworks_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${calls_frameworks_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${target} FaceTimeDockSupport FaceTimeSettingsUI swiftFoundation)
+		target_link_libraries(${target} swiftCommunicationTrust FaceTimeAuthentication swiftFaceTimeNotificationCore
+			swiftLiveCommunicationKit Foundation objc "${swift_dir}/libswiftCore.dylib" swiftFoundation)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
 # The functions of PhotosFormats
 if (TARGET PhotosFormats AND DARLING_ARCHS_64BIT)
 	darling_guest_test(photosformats_functions ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES UniformTypeIdentifiers)
