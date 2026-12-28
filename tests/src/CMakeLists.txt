@@ -105,6 +105,9 @@ endif()
 # QuickDraw: what a picture records of CopyBits
 darling_guest_test(qd_picture_bitmap_copy ARCHS i386 LIBRARIES Carbon)
 
+# QuickDraw: SetPortBits on a GrafPort the program opened
+darling_guest_test(qd_set_port_bits ARCHS i386 LIBRARIES Carbon)
+
 # QuickDraw: CopyBits under complex regions, scaled and overlapping
 darling_guest_test(qd_copybits_clip_scale ARCHS i386 LIBRARIES Carbon)
 
@@ -126,6 +129,15 @@ darling_guest_test(carbon_dialog_color_table DISPLAY ARCHS i386 LIBRARIES Carbon
 
 # A push button title on the classic screen is bounded by the control, not by the theme's label rectangle.
 darling_guest_test(classic_screen_button_title DISPLAY ARCHS i386 LIBRARIES Carbon)
+
+# QuickDraw: a copy into a window's portBits above the window, with the window system's windows and on the classic screen
+darling_guest_test(classic_screen_copybits_above_window DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET classic_screen_copybits_above_window_i386)
+	# as the programs of the classic launcher: linked against an SDK before 10.6, so the display's memory is what it shows
+	target_link_options(classic_screen_copybits_above_window_i386 PRIVATE -Wl,-sdk_version,10.5)
+	add_test(NAME classic_screen_copybits_above_window_classic_i386
+		COMMAND /usr/bin/sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER} $<TARGET_FILE:classic_screen_copybits_above_window_i386> classic)
+endif()
 
 # HIToolbox: a window that comes in front on the classic screen has its own background
 darling_guest_test(classic_screen_dialog DISPLAY ARCHS i386 LIBRARIES Carbon)

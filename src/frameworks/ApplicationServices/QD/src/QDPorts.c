@@ -894,33 +894,42 @@ void _QDSetPortBitsAreScreen(Boolean on) {
 // windows and is all there is to see.
 static Boolean gClassicScreen;
 static Boolean displayView(Boolean screenMapped, short pixelSize, Ptr *base, short *rowBytes);
+static Boolean displayMemory(short pixelSize, Ptr *base, short *rowBytes);
 
 void _QDSetClassicScreen(Boolean on) {
 	gClassicScreen = on;
 }
 
 // The bit map of a window's port is the screen's, so a transfer into it that is not one into the current port (which is clipped to the port's
-// visible region) reaches the screen also where other windows cover the window (Inside Macintosh: Imaging With QuickDraw, "CopyBits"). If
-// that is so for a part of `local` (a rectangle of the port's coordinates), gives the pixel map of the screen's memory in the port's
-// coordinates to draw into: the Window Manager takes the pixels written there into the windows that show there (ClassicScreen.c, syncDirect).
-// Where the window is visible, or on a host whose window system stacks the windows, the port's own pixels are the place.
+// visible region) reaches the screen also outside the window's rectangle and, on the classic screen, where other windows cover the window
+// (Inside Macintosh: Imaging With QuickDraw, "CopyBits"). If that is so for `local` (a rectangle of the port's coordinates), gives the pixel
+// map of the screen's memory in the port's coordinates to draw into: the pixels written there are taken into the windows that show there.
+// With windows that the host's window system stacks, only a rectangle wholly outside the window goes to the screen's memory; where the
+// window is visible, and in the rest, the port's own pixels are the place.
 Boolean QDPortCoveredScreenPixMap(struct QDPort *p, const Rect *local, PixMap *screen) {
 	Ptr base;
 	short rowBytes;
 	Rect inside;
 
-	if (!gClassicScreen || !p->isWindowPort || p->bitsRedirected || p->pixMapOverride || p->visRgn == NULL
-			|| !SectRect(local, &p->portRect, &inside) || !displayView(p->screenMapped, p->pixMap.pixelSize, &base, &rowBytes))
+	if (!p->isWindowPort || p->bitsRedirected || p->pixMapOverride || p->visRgn == NULL || EmptyRect(local))
 		return false;
-	RgnHandle covered = NewRgn();
-	if (covered == NULL)
-		return false;
-	RectRgn(covered, &inside);
-	DiffRgn(covered, p->visRgn, covered);
-	Boolean any = !EmptyRgn(covered);
-	DisposeRgn(covered);
-	if (!any)
-		return false;
+	if (!gClassicScreen) {
+		if (SectRect(local, &p->portRect, &inside) || !QDWindowPortsAreScreenMemory() || !p->screenMapped
+				|| !displayMemory(p->pixMap.pixelSize, &base, &rowBytes))
+			return false;
+	} else {
+		if (!displayView(p->screenMapped, p->pixMap.pixelSize, &base, &rowBytes))
+			return false;
+		RgnHandle covered = NewRgn();
+		if (covered == NULL)
+			return false;
+		RectRgn(covered, local);
+		DiffRgn(covered, p->visRgn, covered);
+		Boolean any = !EmptyRgn(covered);
+		DisposeRgn(covered);
+		if (!any)
+			return false;
+	}
 	*screen = p->pixMap;
 	screen->baseAddr = base;
 	screen->rowBytes = (short) (rowBytes | 0x8000);
@@ -952,9 +961,7 @@ void QDScreenDrawingEnd(void) {
 		_QDWindowPortsComposeOnScreen();
 }
 
-static Boolean displayView(Boolean screenMapped, short pixelSize, Ptr *base, short *rowBytes) {
-	if (!gPortBitsAreScreen || !screenMapped)
-		return false;
+static Boolean displayMemory(short pixelSize, Ptr *base, short *rowBytes) {
 	CGDirectDisplayID display = CGMainDisplayID();
 	void *address = CGDisplayBaseAddress(display);
 	size_t bytes = CGDisplayBytesPerRow(display);
@@ -964,6 +971,10 @@ static Boolean displayView(Boolean screenMapped, short pixelSize, Ptr *base, sho
 	*base = (Ptr) address;
 	*rowBytes = (short) bytes;
 	return true;
+}
+
+static Boolean displayView(Boolean screenMapped, short pixelSize, Ptr *base, short *rowBytes) {
+	return gPortBitsAreScreen && screenMapped && displayMemory(pixelSize, base, rowBytes);
 }
 
 void QDPortSyncBitMapView(struct QDPort *p) {

@@ -1354,9 +1354,10 @@ void SetResInfo(Handle res, ResID theID, ConstStr255Param name)
 		data->id = theID;
 	}
 
-	// Pascal string
-	std::string cname((char*) &name[1], name[0]);
-	data->name = cname;
+	// Pascal string. QUIRK: a NULL name leaves the name as it is (the reference takes a string; black-box observation of
+	// macOS 26.7.3, tier 2). Test: tests/src/resource_manager_null_name.c
+	if (name)
+		data->name = std::string((const char*) &name[1], name[0]);
 	resources->markChanged();
 }
 
@@ -1914,7 +1915,9 @@ void AddResource(Handle data, ResType type, ResID resId, ConstStr255Param name)
 		return;
 	}
 
-	std::string cname((char*) &name[1], name[0]);
+	// QUIRK: a NULL name is no name (the reference asks for an empty string; black-box observation of macOS 26.7.3,
+	// tier 2). Test: tests/src/resource_manager_null_name.c
+	std::string cname = name ? std::string((const char*) &name[1], name[0]) : std::string();
 	g_currentResources->add(type, resId, cname.c_str(), data);
 	// The Resource Manager reports a successful call in ResError, which the failure of an earlier one (a GetResource that found
 	// nothing) must not leave behind.

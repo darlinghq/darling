@@ -324,6 +324,8 @@ QD_HIDDEN Boolean QDWindowPortsAreScreenMemory(void);
 // memory when the outermost one ends, for a program whose calls its launcher does not compose after each one
 QD_HIDDEN void QDScreenDrawingBegin(void);
 QD_HIDDEN void QDScreenDrawingEnd(void);
+// SetPortBits on the current port; false when that is not a GrafPort the program opened (QDCallerPorts.c)
+QD_HIDDEN Boolean QDCallerPortSetBits(const BitMap *bm);
 Boolean _QDWindowPortsComposeOnScreen(void);
 // What the windows show changed (one was moved, shown, hidden, put in front or behind, or closed): the screen's memory is composed again
 // from all of them (QDDrawing.c; the Window Manager calls it)
