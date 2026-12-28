@@ -2513,6 +2513,14 @@ if (TARGET NewsFoundation AND TARGET NewsServicesInternal AND TARGET NewsTranspo
 	endforeach()
 endif()
 
+# CommunicationsFilter: the items of the block list
+if (TARGET CommunicationsFilter AND DARLING_ARCHS_64BIT)
+	darling_guest_test(communicationsfilter ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(communicationsfilter_${arch} CommunicationsFilter)
+	endforeach()
+endif()
+
 # The functions of PhotosFormats
 if (TARGET PhotosFormats AND DARLING_ARCHS_64BIT)
 	darling_guest_test(photosformats_functions ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES UniformTypeIdentifiers)
