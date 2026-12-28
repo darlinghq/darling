@@ -571,6 +571,7 @@ private:
 		reg.pc = pc + 2;
 		reg.pc0 = pc;
 		m_saved = reg;
+		m_fpu_saved = false;   // a fault in jump() runs nothing again, and must not bring back the FPU of an instruction before
 		jump(pc);
 	}
 
@@ -579,6 +580,10 @@ private:
 	{
 		m_in_exception = false;
 		m_saved = reg;
+		// and the FPU, for the opcodes of line F only (compiled code never changes it)
+		m_fpu_saved = queue.ird >> 12 == 0xF;
+		if (m_fpu_saved)
+			m_saved_fpu = fpu;
 		execute();
 		m_left--;
 	}
@@ -626,6 +631,10 @@ private:
 	bool m_mask24 = false;
 	// the registers before the instruction that runs now, for a fault
 	moira::Registers m_saved {};
+	// and the FPU before it, if its opcode is of line F. No other one changes the FPU, except for an RTE on a 68030 that
+	// completes the bus fault of an FPU instruction (a guest that uses the MMU): what a fault in it leaves is not undone
+	moira::FPU m_saved_fpu {};
+	bool m_fpu_saved = false;
 	// the address after the ILLEGAL word of the stub that ended the run
 	uint32_t m_after_stub = 0;
 	// the instructions that the run's budget still allows; a member, as a fault's siglongjmp has to find it
@@ -684,14 +693,18 @@ void m68k_ctx::Load(const uint8_t* r)
 		fpu.setFPSR(Load32(r + 184));
 		fpu.setFPIAR(Load32(r + 188));
 	}
-	// new registers end a STOP, a loop mode and a trace exception that the last instruction of the previous run left
-	// pending: it belongs to the old registers
-	flags &= ~(moira::State::STOPPED | moira::State::LOOPING | moira::State::TRACE_EXC);
+	// new registers end a STOP, a loop mode, a double bus fault and a trace exception that the last instruction of the
+	// previous run left pending: it belongs to the old registers
+	flags &= ~(moira::State::HALTED | moira::State::STOPPED | moira::State::LOOPING | moira::State::TRACE_EXC);
 	const uint16_t pending = Load16(r + 70);
-	if (!(pending & (M68K_PENDING_STOP | M68K_PENDING_TRACE)))
+	// so does an FPU exception that waits for the next FPU instruction. A vector that Moira never leaves pending is none: 48
+	// (BSUN) is taken at once
+	const uint16_t vector = pending >> 8;
+	fpu.pendingTrap = HasFpu() && vector >= 49 && vector <= 54 ? vector : 0;
+	if (!(pending & (M68K_PENDING_STOP | M68K_PENDING_TRACE | M68K_PENDING_HALTED)))
 		return jump(Load32(r + 64));
-	// but a POLL left it in the block. The instruction at pc does not run next, so it is not fetched: a stopped 68000 has not
-	// fetched it either, and it may be unmapped
+	// but an earlier run left it in the block. The instruction at pc does not run next, so it is not fetched: a stopped 68000
+	// has not fetched it either, and it may be unmapped
 	setPC(Load32(r + 64) & ~1u);
 	setPC0(getPC());
 	if (pending & M68K_PENDING_STOP)
@@ -701,6 +714,8 @@ void m68k_ctx::Load(const uint8_t* r)
 		flags |= moira::State::TRACE_EXC;
 		reg.prev_pc0 = Load32(r + 192);
 	}
+	if (pending & M68K_PENDING_HALTED)
+		flags |= moira::State::HALTED;
 }
 
 void m68k_ctx::Store(uint8_t* r) const
@@ -715,9 +730,13 @@ void m68k_ctx::Store(uint8_t* r) const
 	Store32(r + 64, M68K_EVENT_KIND(m_event) == M68K_EVENT_NATIVE || M68K_EVENT_KIND(m_event) == M68K_EVENT_RETURN
 		? m_after_stub : getPC());
 	Store16(r + 68, getSR());
-	// what the next run of the block takes up: only a POLL ends a run between two instructions with nothing to serve. The trace
-	// exception is the flag's, not T1's: the instruction may have changed T1, and T0 traces a change of flow
-	uint16_t pending = 0;
+	// what the next run of the block takes up. An FPU exception waits for the next FPU instruction, however long the program
+	// is served in between, so every event stores it (0 without an FPU), and a halted CPU stays so. The rest is due at once, and
+	// only a POLL ends a run between two instructions with nothing to serve. The trace exception is the flag's, not T1's: the
+	// instruction may have changed T1, and T0 traces a change of flow
+	uint16_t pending = fpu.pendingTrap << 8;
+	if (isHalted())
+		pending |= M68K_PENDING_HALTED;
 	if (M68K_EVENT_KIND(m_event) == M68K_EVENT_POLL)
 	{
 		if (isStopped())
@@ -749,7 +768,9 @@ void m68k_ctx::Store(uint8_t* r) const
 }
 
 // The guard is armed from the load of the registers on (the first instruction is fetched there). A fault ends the run at
-// the instruction, with the registers it had before it (Moira's integer registers and SR; the FPU's are not saved);
+// the instruction, with the registers it had before it (Moira's integer registers and SR, and the FPU with the exception that was
+// pending, which the instruction may have taken or raised. The FPU is 200 bytes or so, so it is saved only for the opcodes of
+// line F, see m_saved_fpu);
 // one while the registers load leaves the block as it was. The registers are stored after the guard is off, so the block
 // has to be writable.
 //
@@ -767,6 +788,7 @@ uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 	uint8_t* const r = Host(regs_addr);
 	m_event = 0;
 	m_loaded = false;
+	m_fpu_saved = false;
 	m_in_exception = false;
 	if (m_trace)
 	{
@@ -805,7 +827,11 @@ uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 	{
 		m_in_exception = false;
 		if (m_loaded)
+		{
 			reg = m_saved;
+			if (m_fpu_saved)
+				fpu = m_saved_fpu;
+		}
 		m_fault_address = static_cast<uint32_t>(guard.address);
 #ifdef __APPLE__
 		// never marked as a bus error: Darwin raises SIGBUS for an inaccessible page and for one past the end of a file alike

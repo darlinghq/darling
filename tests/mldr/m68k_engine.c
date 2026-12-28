@@ -918,7 +918,7 @@ static void test_budget_pending(uint32_t model, uint32_t frame)
 	pending_check(ok, model, "a block that is stopped does not stop another one, and stays stopped");
 
 	// what is not a M68K_PENDING_* bit means nothing
-	const uint16_t unknown = (uint16_t) ~(M68K_PENDING_STOP | M68K_PENDING_TRACE);
+	const uint16_t unknown = (uint16_t) ~(M68K_PENDING_STOP | M68K_PENDING_TRACE | M68K_PENDING_HALTED | M68K_PENDING_FPU);
 	pending_init(REGS_B, CODE_B, STACK_B, 0x2000);
 	SET_PENDING(REGS_B, unknown);
 	pending_check(m68k_run(ctx, REGS_B, RUNS) == RETURN && d(REGS_B, 7) == 1 && PENDING(REGS_B) == 0, model, "unknown bits are ignored");
@@ -1088,6 +1088,268 @@ static void test_budget_slices(uint32_t model, int hot)
 		if (jit_wanted && budget >= 2)
 			check(m68k_jit_stats(ctx, &blocks, &compiled) && compiled > compiled_before + 300, "and the slices of 2 or more ran the loop in compiled code");
 	}
+	m68k_destroy(ctx);
+}
+
+// An FPU exception that an instruction raises waits for the next FPU instruction. It is the block's that raised it, through
+// every event and whatever other blocks do on the context (struct m68k_regs, M68K_PENDING_FPU).
+#define FPU_VECTOR(regs) ((PENDING(regs) & M68K_PENDING_FPU) >> 8)
+#define DZ 50u
+#define OPERR 52u
+#define OVFL 53u
+#define FNOP 0xF280, 0x0000
+#define FMOVE_FPCR(v) 0xF23C, 0x9000, 0x0000, (v)   // FMOVE.L #v,FPCR
+#define FMOVE_FP0(v) 0xF23C, 0x4000, (uint16_t) ((v) < 0 ? 0xFFFF : 0), (uint16_t) (v)   // FMOVE.L #v,FP0
+#define FDIV_0 0xF23C, 0x4020, 0x0000, 0x0000       // FDIV.L #0,FP0
+#define FSQRT_FP0 0xF200, 0x0004                    // FSQRT.X FP0
+#define TO_STUB(n) JMPL, HI(STUB(n)), LO(STUB(n))
+// the code at CODE raises DZ with its third instruction, and goes on at RAISED
+#define RAISE_DZ FMOVE_FPCR(0x0400), FMOVE_FP0(1), FDIV_0
+#define RAISED (CODE + 24)
+
+// whether the FPU exception `vector` was taken by the instruction at `at`: a frame of format 0
+static int fpu_frame(uint32_t sp, uint32_t vector, uint32_t at)
+{
+	return rd16(sp - 8) == 0x2000 && rd32(sp - 6) == at && rd16(sp - 2) == 4 * vector;
+}
+
+static void fpu_vectors(void)
+{
+	for (uint32_t v = 48; v < 55; v++)
+		wr32(LOWMEM + 4 * v, HANDLER);
+	PUT(HANDLER, 0x3A2F, 0x0006, TO_STUB(0));   // MOVE.W 6(SP),D5; JMP stub 0
+}
+
+static void fpu_check(int ok, uint32_t model, const char* what)
+{
+	char text[200];
+	snprintf(text, sizeof(text), "model %u, FPU exception: %s", model, what);
+	check(ok, text);
+}
+
+static void test_fpu_pending(uint32_t model)
+{
+	m68k_ctx* ctx = create(model);
+	const uint32_t bad = DATA + 0x10000;
+	int ok;
+	if (!ctx)
+		return;
+	fpu_vectors();
+
+	// what every kind of event leaves, with another block that raises its own exception between the two runs
+	static const struct { const char* name; uint16_t code[3]; uint32_t budget, event; } ends[] = {
+		{ "POLL", { NOP, NOP, NOP }, 3, M68K_EVENT(M68K_EVENT_POLL, 0) },
+		{ "NATIVE", { JMPL, 0, 3 }, RUNS, M68K_EVENT(M68K_EVENT_NATIVE, 3) },
+		{ "RETURN", { JMPL, 0, 0 }, RUNS, M68K_EVENT(M68K_EVENT_RETURN, 0) },
+		{ "HALT", { 0x4E72, 0x2000, NOP }, RUNS, M68K_EVENT(M68K_EVENT_HALT, 1) },
+		{ "FAULT", { 0x3010, NOP, NOP }, RUNS, M68K_EVENT(M68K_EVENT_FAULT, 2) },   // MOVE.W (A0),D0
+	};
+	for (size_t i = 0; i < sizeof(ends) / sizeof(ends[0]); i++)
+	{
+		char what[160];
+		PUT(CODE, RAISE_DZ);
+		put(RAISED, ends[i].code, 3);
+		if (ends[i].code[0] == JMPL)
+			wr32(RAISED + 2, STUB(ends[i].code[2]));
+		PUT(RAISED + 6, FNOP, 0x7C01, TO_STUB(0));   // FNOP; MOVEQ #1,D6; JMP stub 0
+		PUT(CODE_B, FMOVE_FPCR(0x2000), FMOVE_FP0(-1), FSQRT_FP0, FNOP, 0x7E01, TO_STUB(0));   // and MOVEQ #1,D7
+		pending_init(REGS_A, CODE, STACK_A, 0x2000);
+		pending_init(REGS_B, CODE_B, STACK_B, 0x2000);
+		wr32(REGS_A + 32, bad);
+		guard_page(bad);
+		const uint32_t ev = m68k_run(ctx, REGS_A, ends[i].budget);
+		unguard_page(bad);
+		snprintf(what, sizeof(what), "%s leaves it pending in the block", ends[i].name);
+		fpu_check(ev == ends[i].event && PENDING(REGS_A) == DZ << 8 && d(REGS_A, 5) == 0, model, what);
+		snprintf(what, sizeof(what), "%s, then another block, which has its own only", ends[i].name);
+		fpu_check(m68k_run(ctx, REGS_B, 2) == POLL && PENDING(REGS_B) == 0 && m68k_run(ctx, REGS_B, 1) == POLL
+			&& PENDING(REGS_B) == OPERR << 8 && d(REGS_B, 5) == 0, model, what);
+		wr32(REGS_A + 64, RAISED + 6);
+		snprintf(what, sizeof(what), "%s, and the next FPU instruction of the block takes it, once", ends[i].name);
+		fpu_check(m68k_run(ctx, REGS_A, RUNS) == RETURN && d(REGS_A, 5) == 4 * DZ && d(REGS_A, 6) == 0
+			&& fpu_frame(STACK_A, DZ, RAISED + 6) && PENDING(REGS_A) == 0, model, what);
+		snprintf(what, sizeof(what), "%s, and the other block takes its own", ends[i].name);
+		fpu_check(m68k_run(ctx, REGS_B, RUNS) == RETURN && d(REGS_B, 5) == 4 * OPERR && d(REGS_B, 7) == 0
+			&& fpu_frame(STACK_B, OPERR, CODE_B + 20) && PENDING(REGS_B) == 0, model, what);
+	}
+
+	// a block with 0 there does not get what the run before left
+	PUT(CODE_B, FNOP, FMOVE_FP0(1), 0x7E01, TO_STUB(0));
+	pending_init(REGS_A, CODE, STACK_A, 0x2000);
+	pending_init(REGS_B, CODE_B, STACK_B, 0x2000);
+	ok = m68k_run(ctx, REGS_A, 3) == POLL && FPU_VECTOR(REGS_A) == DZ;
+	fpu_check(ok && m68k_run(ctx, REGS_B, RUNS) == RETURN && d(REGS_B, 7) == 1 && d(REGS_B, 5) == 0, model, "a block without one does not take the last block's");
+	SET_PENDING(REGS_A, 0);
+	wr32(REGS_A + 64, CODE_B);
+	fpu_check(m68k_run(ctx, REGS_A, RUNS) == RETURN && d(REGS_A, 7) == 1 && d(REGS_A, 5) == 0, model, "a caller that clears `pending` ends it");
+
+	// any value there: the vectors that can be pending are taken, the others are none
+	ok = 1;
+	for (uint32_t v = 0; v < 256; v++)
+	{
+		const int real = v >= 49 && v <= 54;
+		pending_init(REGS_B, CODE_B, STACK_B, 0x2000);
+		SET_PENDING(REGS_B, (uint16_t) (v << 8));
+		ok = ok && m68k_run(ctx, REGS_B, RUNS) == RETURN && d(REGS_B, 7) == !real && d(REGS_B, 5) == (real ? 4 * v : 0) && PENDING(REGS_B) == 0;
+	}
+	fpu_check(ok, model, "vectors 49 to 54 are taken, every other value is ignored");
+
+	// an instruction that faults is run again, with what was pending before it: one whose exception frame cannot be written,
+	// FSAVE, which discards the exception before it writes, and one that raises an exception and then fetches
+	PUT(CODE_B, FNOP, 0x7E01, TO_STUB(0));
+	pending_init(REGS_B, CODE_B, bad + 64, 0x2000);
+	SET_PENDING(REGS_B, DZ << 8);
+	guard_page(bad);
+	ok = M68K_EVENT_KIND(m68k_run(ctx, REGS_B, RUNS)) == M68K_EVENT_FAULT && PENDING(REGS_B) == DZ << 8 && pc(REGS_B) == CODE_B
+		&& a(REGS_B, 7) == bad + 64;
+	unguard_page(bad);
+	fpu_check(ok && m68k_run(ctx, REGS_B, RUNS) == RETURN && d(REGS_B, 5) == 4 * DZ && fpu_frame(bad + 64, DZ, CODE_B), model,
+		"its frame faults, and after the repair it is taken");
+	PUT(CODE_B, 0xF310, FNOP, 0x7E01, TO_STUB(0));   // FSAVE (A0)
+	pending_init(REGS_B, CODE_B, STACK_B, 0x2000);
+	wr32(REGS_B + 32, bad);
+	SET_PENDING(REGS_B, DZ << 8);
+	guard_page(bad);
+	ok = M68K_EVENT_KIND(m68k_run(ctx, REGS_B, RUNS)) == M68K_EVENT_FAULT && PENDING(REGS_B) == DZ << 8 && pc(REGS_B) == CODE_B;
+	unguard_page(bad);
+	fpu_check(ok && m68k_run(ctx, REGS_B, 1) == POLL && PENDING(REGS_B) == 0 && m68k_run(ctx, REGS_B, RUNS) == RETURN
+		&& d(REGS_B, 7) == 1 && d(REGS_B, 5) == 0, model, "FSAVE discards it, but not when it faults");
+	PUT(bad - 6, 0xF200, 0x0420, NOP);   // FDIV.X FP1,FP0; NOP
+	pending_init(REGS_B, bad - 6, STACK_B, 0x2000);
+	wr32(REGS_B + (uint32_t) offsetof(struct m68k_regs, fpcr), 0x0400);
+	memcpy(G(REGS_B + 84), "\x3F\xFF\0\0\x80", 5);   // fp0 is 1, fp1 is 0
+	guard_page(bad);
+	ok = M68K_EVENT_KIND(m68k_run(ctx, REGS_B, RUNS)) == M68K_EVENT_FAULT && PENDING(REGS_B) == 0 && pc(REGS_B) == bad - 6;
+	unguard_page(bad);
+	fpu_check(ok && m68k_run(ctx, REGS_B, 1) == POLL && PENDING(REGS_B) == DZ << 8, model, "an instruction that faults has not raised it yet");
+	// its registers are those from before too: FMUL.X FP0,FP0 stores the infinity that it overflows to, and the square of that
+	// raises nothing
+	PUT(bad - 6, 0xF200, 0x0023, NOP);
+	pending_init(REGS_B, bad - 6, STACK_B, 0x2000);
+	wr32(REGS_B + (uint32_t) offsetof(struct m68k_regs, fpcr), 0x1000);   // OVFL
+	wr32(REGS_B + (uint32_t) offsetof(struct m68k_regs, fpsr), 0x08000008u);
+	wr32(REGS_B + (uint32_t) offsetof(struct m68k_regs, fpiar), 0xDEAD0000u);
+	memcpy(G(REGS_B + 84), "\x7F\xFE\0\0\x80", 5);   // fp0 is 2^16383
+	uint8_t fpu_before[108];
+	memcpy(fpu_before, G(REGS_B + 84), sizeof(fpu_before));
+	guard_page(bad);
+	ok = M68K_EVENT_KIND(m68k_run(ctx, REGS_B, RUNS)) == M68K_EVENT_FAULT && PENDING(REGS_B) == 0 && pc(REGS_B) == bad - 6
+		&& memcmp(fpu_before, G(REGS_B + 84), sizeof(fpu_before)) == 0;
+	unguard_page(bad);
+	fpu_check(ok, model, "an instruction that faults leaves the FPU's registers as they were");
+	fpu_check(m68k_run(ctx, REGS_B, 1) == POLL && PENDING(REGS_B) == OVFL << 8 && rd16(REGS_B + 84) == 0x7FFF, model,
+		"an overflow is raised by the run after the repair");
+
+	// alone it does not keep the run from fetching at pc first
+	pending_init(REGS_B, bad, STACK_B, 0x2000);
+	SET_PENDING(REGS_B, DZ << 8);
+	guard_page(bad);
+	ok = M68K_EVENT_KIND(m68k_run(ctx, REGS_B, RUNS)) == M68K_EVENT_FAULT && pc(REGS_B) == bad && PENDING(REGS_B) == DZ << 8;
+	unguard_page(bad);
+	fpu_check(ok, model, "a pc that is not accessible is a fault that leaves the block as it was");
+	m68k_destroy(ctx);
+}
+
+// A program that raises FPU exceptions, some while it is traced and one before a trap that is served, does the same in one
+// run and in slices of any budget, with another block that raises its own between the slices. The handlers log their frames.
+static void test_fpu_slices(uint32_t model)
+{
+	enum { LOG = 512, SLICES = 5000 };
+	static uint8_t log_one[LOG], block_one[sizeof(struct m68k_regs)];
+	m68k_ctx* ctx = create(model);
+	if (!ctx)
+		return;
+	fpu_vectors();
+	wr32(LOWMEM + 0x24, HANDLER + 0x100);   // vector 9, trace
+	for (uint32_t v = 48; v < 55; v++)
+		wr32(LOWMEM + 4 * v, HANDLER + 0x100);
+	PUT(HANDLER + 0x100, 0x5287, 0x22D7, 0x22EF, 0x0004, 0x4E73);   // ADDQ.L #1,D7; MOVE.L (SP),(A1)+; MOVE.L 4(SP),(A1)+; RTE
+	PUT(CODE, RAISE_DZ, NOP, FNOP,                  // taken by FNOP
+		FMOVE_FPCR(0x2400), FMOVE_FP0(-1), FSQRT_FP0,   // OPERR
+		0x4EB9, HI(STUB(3)), LO(STUB(3)),           // JSR stub 3
+		FMOVE_FP0(1),                               // taken here
+		0x46FC, 0xA000, FDIV_0, NOP,                // MOVE #$A000,SR: traced from here on
+		0x46FC, 0x2000, FNOP,                       // the last traced one; taken by FNOP
+		0x7C01, 0x4E72, 0x2000);                    // MOVEQ #1,D6; STOP
+	PUT(CODE_B, FMOVE_FPCR(0x2000), FMOVE_FP0(-1), FSQRT_FP0, NOP, 0x60F0);   // BRA to the FMOVE to FP0
+	for (uint32_t budget = 0; budget < 6; budget++)
+	{
+		uint32_t ev = POLL, slices = 0, served = 0;
+		char what[160];
+		memset(G(DATA), 0, 2 * LOG);
+		pending_init(REGS_A, CODE, STACK_A, 0x2000);
+		wr32(REGS_A + 32 + 4, DATA);            // a1
+		pending_init(REGS_B, CODE_B, STACK_B, 0x2000);
+		for (; (ev == POLL || ev == M68K_EVENT(M68K_EVENT_NATIVE, 3)) && slices < SLICES; slices++)
+		{
+			ev = m68k_run(ctx, REGS_A, budget ? budget : SLICES);
+			if (ev == M68K_EVENT(M68K_EVENT_NATIVE, 3))
+			{
+				served++;
+				wr32(REGS_A + 64, rd32(a(REGS_A, 7)));   // RTS
+				wr32(REGS_A + 32 + 4 * 7, a(REGS_A, 7) + 4);
+			}
+			if (budget)
+			{
+				wr32(REGS_B + 32 + 4, DATA + LOG);   // its log is one frame, away from the other
+				m68k_run(ctx, REGS_B, 1);
+			}
+		}
+		wr32(REGS_A + (uint32_t) offsetof(struct m68k_regs, trace_address), 0);
+		if (budget == 0)
+		{
+			memcpy(log_one, G(DATA), LOG);
+			memcpy(block_one, G(REGS_A), sizeof(block_one));
+			// three FPU exceptions, and the traces of FDIV, NOP and MOVE
+			fpu_check(ev == HALT && served == 1 && d(REGS_A, 6) == 1 && d(REGS_A, 7) == 6, model, "the program in one run ends at its STOP, with 6 exceptions");
+			continue;
+		}
+		snprintf(what, sizeof(what), "a program in slices of %u with another block between them does what it does in one run", budget);
+		fpu_check(ev == HALT && served == 1 && slices > 2 && memcmp(log_one, G(DATA), LOG) == 0
+			&& memcmp(block_one, G(REGS_A), sizeof(block_one)) == 0, model, what);
+	}
+	m68k_destroy(ctx);
+}
+
+// A model without an FPU has no use for the vector
+static void test_no_fpu_pending(uint32_t model)
+{
+	m68k_ctx* ctx = create(model);
+	if (!ctx)
+		return;
+	PUT(CODE, 0x7C01, TO_STUB(0));
+	pending_init(REGS_A, CODE, STACK_A, 0x2000);
+	SET_PENDING(REGS_A, DZ << 8);
+	fpu_check(m68k_run(ctx, REGS_A, 1) == POLL && PENDING(REGS_A) == 0 && m68k_run(ctx, REGS_A, RUNS) == RETURN && d(REGS_A, 6) == 1,
+		model, "ignored without an FPU");
+	m68k_destroy(ctx);
+}
+
+// A 68030 that maps instructions only (TT0) and has no table for the rest cannot stack the bus error of a data access: a
+// double bus fault, which halts it. The block stays halted; the next one of the context runs still.
+static void test_halted(void)
+{
+	m68k_ctx* ctx = create(M68K_MODEL_68030);
+	if (!ctx)
+		return;
+	wr32(DATA, 0x00FF8160);       // TT0: function code 6, the supervisor's program, at 0 to 16 MiB
+	wr32(DATA + 4, 0x80C0AA00);   // TC: on, pages of 4 KiB
+	PUT(CODE, 0xF010, 0x0800, 0xF011, 0x4000, 0x2010, 0x7C01, TO_STUB(0));   // PMOVE (A0),TT0; PMOVE (A1),TC; MOVE.L (A0),D0; MOVEQ #1,D6
+	PUT(CODE_B, 0x7E01, TO_STUB(0));
+	regs_init(REGS_A, CODE, STACK_A, 0);
+	wr32(REGS_A + 32, DATA);
+	wr32(REGS_A + 36, DATA + 4);
+	regs_init(REGS_B, CODE_B, STACK_B, 0);
+	uint8_t halted[sizeof(struct m68k_regs)];
+	check(m68k_run(ctx, REGS_A, RUNS) == POLL && d(REGS_A, 6) == 0 && PENDING(REGS_A) == M68K_PENDING_HALTED && pc(REGS_A) == CODE + 8,
+		"a double bus fault halts the CPU, at the instruction");
+	memcpy(halted, G(REGS_A), sizeof(halted));
+	check(m68k_run(ctx, REGS_B, RUNS) == RETURN && d(REGS_B, 7) == 1 && PENDING(REGS_B) == 0, "a double bus fault does not halt the next block");
+	check(m68k_run(ctx, REGS_A, RUNS) == POLL && m68k_run(ctx, REGS_A, 1) == POLL && memcmp(halted, G(REGS_A), sizeof(halted)) == 0,
+		"the block that is halted stays so, with the registers it had");
+	SET_PENDING(REGS_A, 0);
+	wr32(REGS_A + 64, CODE_B);
+	check(m68k_run(ctx, REGS_A, RUNS) == RETURN && d(REGS_A, 7) == 1, "a caller that clears `pending` ends the halted state");
 	m68k_destroy(ctx);
 }
 #undef POLL
@@ -1503,7 +1765,15 @@ int main(void)
 		test_budget_pending(model, model == M68K_MODEL_68000 ? 6 : model == M68K_MODEL_68010 ? 8 : 12);
 		test_budget_slices(model, 0);
 		test_budget_slices(model, 1);
+		if (model == M68K_MODEL_68020 || model == M68K_MODEL_68030 || model == M68K_MODEL_68040)
+		{
+			test_fpu_pending(model);
+			test_fpu_slices(model);
+		}
+		else
+			test_no_fpu_pending(model);
 	}
+	test_halted();
 
 	// the last engine is gone: the handlers are the ones from before
 	struct sigaction now;
@@ -1511,6 +1781,7 @@ int main(void)
 	check(sigaction(SIGBUS, NULL, &now) == 0 && now.sa_sigaction == previous_handler, "and the SIGBUS handler");
 
 	// R1 standalone runtime tracing: gated on DARLING_M68K_TRACE=traps, zero output when unset
+	// (the runs have a budget: an engine that went wrong above may have written over the code they use)
 	{
 		const char* tmpdir = getenv("TMPDIR");
 		char out_path[512];
@@ -1528,7 +1799,7 @@ int main(void)
 			PUT(HANDLER, 0x54AF, 0x0002, 0x4E73);   // ADDQ.L #2,2(SP); RTE (skip A-line word)
 			PUT(CODE, 0xA913, 0x3038, 0x1234, JMPL, HI(STUB(0)), LO(STUB(0)));
 			regs_init(REGS_A, CODE, STACK_A, 0);
-			check(m68k_run(t_off, REGS_A, 0) == M68K_EVENT(M68K_EVENT_RETURN, 0), "untraced A-line + lowmem read run");
+			check(m68k_run(t_off, REGS_A, RUNS) == M68K_EVENT(M68K_EVENT_RETURN, 0), "untraced A-line + lowmem read run");
 			m68k_trace_dump(t_off);
 			m68k_destroy(t_off);
 			check(access(out_path, F_OK) != 0, "no trace file written when DARLING_M68K_TRACE is unset");
@@ -1582,7 +1853,7 @@ int main(void)
 				0x3038, 0x1500,                     // MOVE.W ($1500).W,D0 (known by the map)
 				JMPL, HI(STUB(0)), LO(STUB(0)));
 			regs_init(REGS_A, CODE, STACK_A, 0);
-			check(m68k_run(t_on, REGS_A, 0) == M68K_EVENT(M68K_EVENT_RETURN, 0), "traced standalone run");
+			check(m68k_run(t_on, REGS_A, RUNS) == M68K_EVENT(M68K_EVENT_RETURN, 0), "traced standalone run");
 			m68k_trace_dump(t_on);
 			// Clearing registered traps (count=0) must remove NewHandle classification
 			m68k_trace_set_traps(t_on, 0, 0);
@@ -1624,11 +1895,11 @@ int main(void)
 			PUT(HANDLER, 0x54AF, 0x0002, 0x4E73);   // ADDQ.L #2,2(SP); RTE
 			PUT(CODE, 0xA122, JMPL, HI(STUB(0)), LO(STUB(0)));
 			regs_init(REGS_A, CODE, STACK_A, 0);
-			m68k_run(t_long, REGS_A, 0);
+			m68k_run(t_long, REGS_A, RUNS);
 			check(access(out_path, F_OK) != 0, "no snapshot right after the start");
 			usleep(3100000);
 			regs_init(REGS_A, CODE, STACK_A, 0);
-			m68k_run(t_long, REGS_A, 0);
+			m68k_run(t_long, REGS_A, RUNS);
 			check(access(out_path, F_OK) == 0, "a later run writes a snapshot without a dump call or destroy");
 			FILE* f = fopen(out_path, "r");
 			char buf[1024] = "";
