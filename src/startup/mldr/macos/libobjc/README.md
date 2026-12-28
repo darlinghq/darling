@@ -14,5 +14,5 @@ Tested by `tests/mldr/macos/libobjc_run.sh`: one source, run on ours and on the 
 ## Known limits
 - No shared cache, so classes and selectors are never preoptimised.
 - A pool popped on another thread is only refused by objc4's own check, not compared with the host (the host's libobjc is newer).
-- A libobjc that arrives only by `dlopen` registers with dyld from inside its own initialiser; the notifier then also reports libobjc's own image, so its own `+load` (`NSObject`'s empty one) may or may not run in that case; it is empty, so nothing is lost. The linked case runs it once (tested).
+- libSystem calls `_objc_init` at the end of its initialiser, before dyld runs libobjc's own image initialisers. That registers libobjc with dyld in time for its own image to be sent its init, so libobjc's own `+load` (`NSObject`'s, empty) runs. Without the call libobjc's self-start constructor still starts the runtime, but only after dyld began initialising that image, so that image never gets its init; the same holds for a libobjc that arrives only by `dlopen`. The empty `+load` is the only loss. Tested by `libobjc_noload.m` (no `+load` of its own: `+[NSObject load]` exactly once with the call, never without).
 - Foundation's forwarding handler is absent: an unhandled message ends in objc4's "unrecognized selector" fatal error.

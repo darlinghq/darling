@@ -85,3 +85,9 @@ musl's number scanners do not backtrack over a partly matched number, Darwin's d
   only 128 MiB long and still report success, so a surface above about 16.7 million pixels (a 6K window; a 5K one fits) would be cut
   short. Not reproduced here: the code runs only on Linux Darling today. Fix: create the memory as the entry itself
   (`MAP_MEM_NAMED_CREATE`), map it, and check the size.
+
+# Known issues: libobjc on the private libSystem (`libobjc/`)
+
+- `os_unfair_lock` finds the owner of a lock by scanning libSystem's thread table (`self_thr`), a linear scan of up to 256 entries, so every `@synchronized` and pool operation costs more the more threads exist. libSystem is frozen, so this is recorded and not redesigned. The T4 review measured one thread looping `@synchronized` while 150 other threads exist: 5146 ns per call, the host 24 ns. A retain and a release of a plain object take 13.2 ns against 5.7 ns on the host; plain arm64 `ldxr`/`stxr` is used, not LSE, on purpose.
+- Exceptions: an Objective-C or C++ exception thrown from a callback that a libSystem function calls (qsort, bsearch, pthread_once) unwinds through libSystem's frames only because libSystem and its libc objects are built with `-funwind-tables` for arm64; the x86_64 and i386 builds are unchanged.
+- Block trampolines (`imp_implementationWithBlock`) come from `libobjc-trampolines.dylib`, built beside libobjc from `objc-blocktramps-arm64.S`. A second `imp_removeBlock` of the same IMP, or `imp_getBlock` of a removed one, crashes on the host's libobjc and is not tested; our libobjc is the same code and was not probed either.
