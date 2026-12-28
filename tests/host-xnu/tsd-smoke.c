@@ -6,6 +6,8 @@
  * names unless it is inserted (DYLD_INSERT_LIBRARIES=FIRSTPASS_DYLIB), which puts it first. This program only reaches
  * it through dlsym(), so that the rest of it stays on the host's libSystem.
  *
+ * Each stub of the run is named before its first call, unbuffered: after a kill the last name is the culprit's.
+ *
  * Built with -DOWN_OFFSET, the program defines __darling_tsd_slot_offset too, and the library (not inserted then) uses
  * this definition: run only checks that the setter, in assembly, and the readers, in C, agree on it. */
 
@@ -46,6 +48,8 @@ static int* (*g_error)(void);
 
 static pthread_key_t key;
 static int failures;
+
+static void calling(const char* name) { printf("calling %s\n", name); }
 
 #define CHECK(c) do { if (!(c)) { printf("check failed at line %d: %s\n", __LINE__, #c); failures++; } } while (0)
 
@@ -94,6 +98,11 @@ static void map_below_thread_pointer(void)
 #else
 	__asm__("movq %%gs:(%1), %0" : "=r" (address) : "r" (-1UL));
 #endif
+	/* Intel has no user address there, so the read would fault by itself and nothing can or need be mapped */
+	if (address >= (uintptr_t)1 << 47) {
+		printf("the thread pointer's address %#lx is not a user address: nothing to map\n", (unsigned long)address);
+		return;
+	}
 	uintptr_t page = address & ~(uintptr_t)(getpagesize() - 1);
 	void* mapped = mmap((void*)page, 2 * getpagesize(), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
 	printf("memory below the thread pointer's address %#lx: %s\n", (unsigned long)address,
@@ -111,15 +120,21 @@ static void* run(void* arg)
 	tsd[1] = &guest_errno; /* __TSD_ERRNO */
 
 	pthread_t self = pthread_self();
+	calling("_thread_set_tsd_base");
 	CHECK(g_settsd(tsd) == 0);
 	/* stored in the slot, and the thread register is still the host's */
 	CHECK(pthread_self() == self && pthread_getspecific(key) == tsd);
+	calling("__error");
 	CHECK(g_error() == &guest_errno);
+	calling("__getpid");
 	CHECK(g_getpid() == getpid());
+	calling("__write_nocancel");
 	CHECK(g_write(-1, "x", 1) == -1 && guest_errno == 9);
 	guest_errno = 0;
+	calling("__close_nocancel");
 	CHECK(g_close(-1) == -1 && guest_errno == 9);
 	guest_errno = 0;
+	calling("__lseek");
 	CHECK(g_lseek(-1, 0, 0) == -1 && guest_errno == 9);
 	/* an offset that does not fit in 32 bits */
 	FILE* stream = tmpfile();
@@ -130,6 +145,7 @@ static void* run(void* arg)
 
 	int fd[2] = { -1, -1 };
 	char c = 0;
+	calling("__pipe");
 	CHECK(g_pipe(fd) == 0 && fd[0] > 2 && fd[1] > 2 && fd[0] != fd[1]
 			&& g_write(fd[1], "z", 1) == 1 && read(fd[0], &c, 1) == 1 && c == 'z');
 	close(fd[0]);
@@ -137,6 +153,8 @@ static void* run(void* arg)
 
 	/* this program's own calls go to the host's libSystem */
 	for (int i = 0; i < 2; i++) {
+		if (i == 0)
+			calling("mach_absolute_time");
 		uint64_t before = mach_absolute_time();
 		uint64_t guest = g_mach_absolute_time();
 		uint64_t after = mach_absolute_time();
@@ -151,11 +169,13 @@ int main(int argc, char** argv)
 	if (argc != 3)
 		return 2;
 	alarm(120); /* a defect must not hang the test */
+	setvbuf(stdout, NULL, _IONBF, 0);
 	void* guest = dlopen(argv[1], RTLD_LAZY | RTLD_LOCAL);
 	if (!guest) {
 		printf("%s\n", dlerror());
 		return 2;
 	}
+	calling("__libkernel_init");
 	initialize(guest, argv[1]);
 #define LOAD(var, name) *(void**)&var = load(guest, argv[1], name)
 #ifdef OWN_OFFSET
@@ -202,6 +222,7 @@ int main(int argc, char** argv)
 	}
 
 	CHECK(*g_offset == UNSET);
+	calling("_thread_set_tsd_base");
 	CHECK(g_settsd(NULL) == -1);
 	*g_offset = key * sizeof(void*);
 
@@ -228,6 +249,8 @@ int main(int argc, char** argv)
 
 	for (int i = 0; i < 200; i++) {
 		int status = 0;
+		if (i < 2)
+			calling((i & 1) ? "__vfork" : "__fork");
 		/* built with -O0: nothing of this frame is kept in registers across vfork() */
 		int pid = (i & 1) ? g_vfork() : g_fork();
 		if (pid == 0) {

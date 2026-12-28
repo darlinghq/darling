@@ -30,6 +30,11 @@ result() {
 	fi
 }
 
+# show FILE: its start and its end, where a killed program says how far it came
+show() {
+	if [ "$(wc -l < "$1")" -le 20 ]; then cat "$1"; else head -10 "$1"; echo ...; tail -10 "$1"; fi | sed 's/^/    /'
+}
+
 # (c), the lists alone: a name that only one architecture exports is one that is known to
 sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$here/exports-arch-only.txt" | awk '{print $1, $2}' | LC_ALL=C sort > "$build/arch-only.expected"
 {
@@ -180,7 +185,7 @@ for arch in arm64 x86_64; do
 		pass "(f) $arch: stubs, errno, fork and vfork with the TSD in a key slot"
 	else
 		fail "(f) $arch: smoke program exited with $status"
-		head -10 "$t/run.log" | sed 's/^/    /'
+		show "$t/run.log"
 	fi
 	( "$t/tsd-smoke-own" "$lib" run; exit $? ) > "$t/own.log" 2>&1
 	status=$?
@@ -188,7 +193,7 @@ for arch in arm64 x86_64; do
 		pass "(f) $arch: setter and readers agree on the program's own definition of the offset"
 	else
 		fail "(f) $arch: program's own definition of the offset: exit $status"
-		head -10 "$t/own.log" | sed 's/^/    /'
+		show "$t/own.log"
 	fi
 	for mode in wrong-slot unset-offset empty-slot; do
 		( DYLD_INSERT_LIBRARIES="$lib" "$t/tsd-smoke" "$lib" $mode; exit $? ) > "$t/$mode.log" 2>&1

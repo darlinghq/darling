@@ -4,6 +4,8 @@
 # named after to be red. The source tree is only read: each run works on a copy in a new directory of its own in BUILD_DIR,
 # which is kept for its logs. BUILD_DIR must be outside the tree or under its build-macos/. The probe "guard" checks
 # this script's own refusals to write outside the copy and into the tree.
+# No probe puts the vfork system call back into the x86_64 vfork: under Rosetta it works, so that check can turn red on
+# an Intel machine only.
 set -u
 unset CDPATH
 src=$(cd "$(dirname "$0")/../.." && pwd -P)
