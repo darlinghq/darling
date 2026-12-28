@@ -15,6 +15,9 @@ struct classic_regs;
 
 /* The environment that reaches guest memory and calls 68k routines (the launcher's, as for the other callbacks) */
 void classic_vbl_bind(const struct classic_glue_env *env);
+/* VInstall(vblTaskPtr) and VRemove(vblTaskPtr): the task is the address as the 68k gave it; the result is the OSErr */
+int16_t classic_VInstall(uint32_t task);
+int16_t classic_VRemove(uint32_t task);
 /* The traps VInstall and SlotVInstall, and VRemove and SlotVRemove (Inside Macintosh: Processes, "Vertical Retrace Manager", and Devices, "Slot
    Vertical Retrace Manager"): A0 = the task, D0 = the OSErr. All four work on the one queue, whatever the slot. */
 void classic_VInstallTrap(const struct classic_glue_env *env, struct classic_regs *r);

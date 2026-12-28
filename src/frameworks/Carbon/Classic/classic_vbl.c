@@ -227,17 +227,27 @@ static int16_t queue_call(uint32_t task, int install)
 	return m != NULL ? (int16_t)-50 : (int16_t)err;
 }
 
+int16_t classic_VInstall(uint32_t task)
+{
+	return queue_call(task, 1);
+}
+
+int16_t classic_VRemove(uint32_t task)
+{
+	return queue_call(task, 0);
+}
+
 /* The traps take the address in A0 and answer in D0. They read the register themselves: a translated pointer argument loses the high byte.
    GUESS C108: the slot VBL queues are the one VBL queue, whatever the slot, so SlotVInstall and SlotVRemove are the same calls. */
 void classic_VInstallTrap(const struct classic_glue_env *e, struct classic_regs *r)
 {
-	cg_set_d(r, 0, (uint32_t)queue_call(cg_a(r, 0), 1));
+	cg_set_d(r, 0, (uint32_t)classic_VInstall(cg_a(r, 0)));
 	cg_rts(e, r, 0);
 }
 
 void classic_VRemoveTrap(const struct classic_glue_env *e, struct classic_regs *r)
 {
-	cg_set_d(r, 0, (uint32_t)queue_call(cg_a(r, 0), 0));
+	cg_set_d(r, 0, (uint32_t)classic_VRemove(cg_a(r, 0)));
 	cg_rts(e, r, 0);
 }
 
