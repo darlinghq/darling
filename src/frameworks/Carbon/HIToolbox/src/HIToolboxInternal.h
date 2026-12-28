@@ -149,6 +149,8 @@ EventTargetRef _HIApplicationEventTarget(void);
 // The classic Event Manager (ClassicEvents.c, MacWindows.c)
 Boolean _HIClassicEventsEnabled(void);
 Boolean _HIWindowIsClassic(WindowRef window);
+// Whether _HIDialogsSetClassicProgram() was called for a program of the classic Mac OS (Dialogs.c)
+Boolean _HIDialogsClassicProgram(void);
 Boolean _HIWindowClickGoAway(WindowRef window, Point* where);
 void _HIWindowSetClassic(WindowRef window);
 void _HIWindowUpdateReported(WindowRef window);

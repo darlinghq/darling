@@ -132,6 +132,7 @@ if (COMPONENT_gui_stubs)
 
 	darling_add_unit(fw-Accessibility Accessibility)
 	darling_add_unit(fw-AddressBook AddressBook)
+	darling_add_unit(fw-ActivityKit ActivityKit)
 	darling_add_unit(fw-AGL AGL)
 	darling_add_unit(fw-AuthenticationServices AuthenticationServices)
 	darling_add_unit(fw-AudioVideoBridging AudioVideoBridging)
@@ -235,6 +236,7 @@ if (COMPONENT_gui_stubs)
 	darling_add_unit(fw-ReplayKit ReplayKit)
 	darling_add_unit(fw-Social Social)
 	darling_add_unit(fw-WatchConnectivity WatchConnectivity)
+	darling_add_unit(fw-WeatherKit WeatherKit)
 endif()
 
 # Xcode also needs WebKit, even on the CLI! it may be a weak dependency (i didn't check that),
