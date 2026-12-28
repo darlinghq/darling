@@ -6,8 +6,8 @@
 #include <stdint.h>
 
 /* program_is_waiting (classic_windows.c): each reason that holds for answering no, how often it waited, and the polls with no reason that
-   were still too few in a row */
-enum classic_idle_count { CLASSIC_IDLE_SCREEN_OFF, CLASSIC_IDLE_SCREEN_CHECK, CLASSIC_IDLE_PORT_FLUSH, CLASSIC_IDLE_BETWEEN_POLLS,
+   were still too few in a row (classic screen) or too soon after the last activity (windows of the window system) */
+enum classic_idle_count { CLASSIC_IDLE_DIRECT_WRITE, CLASSIC_IDLE_SCREEN_CHECK, CLASSIC_IDLE_PORT_FLUSH, CLASSIC_IDLE_BETWEEN_POLLS,
 	CLASSIC_IDLE_EVENT, CLASSIC_IDLE_WAITED, CLASSIC_IDLE_STREAK, CLASSIC_IDLE_COUNTS };
 
 /* Callers test this and call the rest only when it is set */

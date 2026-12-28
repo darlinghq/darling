@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/time.h>
+#include <time.h>
 
 #include "classic_auxwin.h"
 #include "classic_be.h"
@@ -60,6 +61,16 @@ CLASSIC_LATE(uint8_t, _HIClassicScreenRepaintChanged, (void), ())
 CLASSIC_LATE_VOID(_HIClassicScreenAcceptBlock, (void), ())
 CLASSIC_LATE(uint8_t, _QDFlushChangedPorts, (void), ())
 CLASSIC_LATE(uint8_t, _QDWindowPortsComposeOnScreen, (void), ())
+/* HIToolbox (ClassicEvents.c): WaitNextEvent with a time in seconds, and the clock that TickCount counts in microseconds */
+CLASSIC_LATE(uint8_t, _HIWaitNextEventFor, (int16_t mask, void *event, double seconds), (mask, event, seconds))
+CLASSIC_LATE_VOID(Microseconds, (uint64_t *microseconds), (microseconds))
+/* CoreGraphics: the main display's memory, which is qd.screenBits */
+CLASSIC_LATE(uint32_t, _CGSDisplayFramebufferGeneration, (void), ())
+CLASSIC_LATE(uint64_t, _CGSDisplayFramebufferWrites, (uint32_t display), (display))
+CLASSIC_LATE(uint32_t, CGMainDisplayID, (void), ())
+CLASSIC_LATE(void *, CGDisplayBaseAddress, (uint32_t display), (display))
+CLASSIC_LATE(size_t, CGDisplayBytesPerRow, (uint32_t display), (display))
+CLASSIC_LATE(size_t, CGDisplayPixelsHigh, (uint32_t display), (display))
 
 enum { UPDATE_EVT = 6, ACTIVATE_EVT = 8 };
 
@@ -98,10 +109,10 @@ void classic_screen_after(void)
 		if (_QDFlushChangedPorts())
 			screen_changed |= SCREEN_FLUSHED;
 		_HIClassicScreenAcceptBlock();
-	} else if (screen_depth == 0) {
+	} else if (screen_depth == 0 && _QDWindowPortsComposeOnScreen()) {
 		/* with windows of the window system the windows' pixels are buffers of their own: what QuickDraw drew in them during the call
 		   is composed into the screen's memory, which the program reads and writes through portBits and qd.screenBits */
-		_QDWindowPortsComposeOnScreen();
+		screen_changed |= SCREEN_FLUSHED;
 	}
 }
 
@@ -416,11 +427,18 @@ static void event_window(uint8_t *event)
    processor. A program is taken to be waiting when its last calls to GetNextEvent, one right after the other, found no event, and
    between them it drew nothing, wrote nothing into the screen, and had little time (the time between the calls is short): then the
    call waits for an event, as WaitNextEvent does with its sleep time, for two ticks at most, which ends at once when an event arrives. A
-   program that draws, or that works for longer between its polls, is not slowed. Only on the classic screen, where the changes of the
-   screen are known. */
+   program that draws, or that works for longer between its polls, is not slowed.
+   With windows of the window system a program may also write into the screen's memory with no trap, so there the call waits only after
+   100 ms without drawing, events or a change of that memory, and only up to the next tick, which a program that paces by ticks sees.
+   It also does not wait when the program ran 1 ms or more itself since the last call returned, nor before
+   its thread, the calls included, has used a quarter as much processor time since the last wait as that wait lasted, so that a program
+   which computes between its polls keeps at least a fifth of its speed. */
 enum { IDLE_POLLS = 8, IDLE_POLL_BUSY_NS = 20000000, IDLE_WAIT_TICKS = 2 };
+enum { IDLE_QUIET_NS = 100000000, IDLE_OWN_WORK_NS = 1000000, IDLE_RUN_SHARE = 4 };
 static unsigned idle_polls;
-static uint64_t last_poll_ns;
+static uint64_t last_poll_ns, quiet_since, last_look;
+/* the thread's CPU time when the last poll returned and when the last wait ended, and how long that wait was */
+static uint64_t poll_returned_cpu, wait_ended_cpu, last_wait_ns;
 
 static uint64_t monotonic_ns(void)
 {
@@ -430,15 +448,73 @@ static uint64_t monotonic_ns(void)
 	return (uint64_t)tv.tv_sec * 1000000000u + (uint64_t)tv.tv_usec * 1000u;
 }
 
-static int program_is_waiting(void)
+/* CPU time of the calling thread: one system call. It stays 0 if that fails, and then only one wait is ever taken. */
+static uint64_t thread_cpu_ns(void)
 {
-	uint64_t now = monotonic_ns();
-	int on = _HIClassicScreenOn();
-	int waiting = on && !screen_changed && now - last_poll_ns < IDLE_POLL_BUSY_NS;
+	struct timespec ts = { 0, 0 };
+
+	clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+	return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
+}
+
+/* Whether HIToolbox has _HIWaitNextEventFor: with an older one, which has not, no call waits */
+static int has_timed_wait(void)
+{
+	static int has = -1;
+
+	if (has < 0)
+		has = classic_glue_import_data("_HIWaitNextEventFor") != NULL;
+	return has;
+}
+
+/* Whether the screen's memory is as it was at the last look: CoreGraphics' count of the writes, or a copy where it cannot count. */
+static int screen_memory_unchanged(void)
+{
+	static uint32_t seen_generation;
+	static uint64_t seen_writes;
+	static uint8_t *copy;
+	static size_t copy_size;
+	static int known;
+	uint32_t display = CGMainDisplayID(), generation = _CGSDisplayFramebufferGeneration();
+	uint64_t writes = _CGSDisplayFramebufferWrites(display);
+	int unchanged = known && generation == seen_generation;
+
+	known = 0;
+	if (writes != 0) {
+		unchanged = unchanged && writes == seen_writes;
+		seen_writes = writes;
+		free(copy);
+		copy = NULL;
+	} else {
+		const uint8_t *base = CGDisplayBaseAddress(display);
+		size_t size = CGDisplayBytesPerRow(display) * CGDisplayPixelsHigh(display);
+
+		/* the size is the block's only if the display did not change while they were asked for */
+		if (base == NULL || size == 0 || _CGSDisplayFramebufferGeneration() != generation)
+			return 0;
+		unchanged = unchanged && copy != NULL && copy_size == size && memcmp(copy, base, size) == 0;
+		if (!unchanged) {
+			if (copy == NULL || copy_size != size) {
+				free(copy);
+				if ((copy = malloc(size)) == NULL)
+					return 0;
+				copy_size = size;
+			}
+			memcpy(copy, base, size);
+		}
+		seen_writes = 0;
+	}
+	seen_generation = generation;
+	known = 1;
+	return unchanged;
+}
+
+static int program_is_waiting(int on)
+{
+	uint64_t now = monotonic_ns(), cpu = thread_cpu_ns(), own = cpu - poll_returned_cpu;
+	int busy = screen_changed || now - last_poll_ns >= IDLE_POLL_BUSY_NS;
 
 	if (classic_idle_traced) {
-		if (!on)
-			classic_idle_trace_count(CLASSIC_IDLE_SCREEN_OFF);
 		if (screen_changed & SCREEN_CHECKED)
 			classic_idle_trace_count(CLASSIC_IDLE_SCREEN_CHECK);
 		if (screen_changed & SCREEN_FLUSHED)
@@ -449,26 +525,62 @@ static int program_is_waiting(void)
 
 	screen_changed = 0;
 	last_poll_ns = now;
-	idle_polls = waiting ? idle_polls + 1 : 0;
-	if (classic_idle_traced && waiting && idle_polls < IDLE_POLLS)
-		classic_idle_trace_count(CLASSIC_IDLE_STREAK);
-	return waiting && idle_polls >= IDLE_POLLS;
+	idle_polls = busy ? 0 : idle_polls + 1;
+	if (busy)
+		quiet_since = now;
+	if (on ? idle_polls < IDLE_POLLS : now - quiet_since < IDLE_QUIET_NS) {
+		if (classic_idle_traced && !busy)
+			classic_idle_trace_count(CLASSIC_IDLE_STREAK);
+		return 0;
+	}
+	if (!on && !has_timed_wait())
+		return 0;
+	if (!on && (own >= IDLE_OWN_WORK_NS || cpu - wait_ended_cpu < last_wait_ns / IDLE_RUN_SHARE))
+		return 0;
+	if (!on && (last_look <= quiet_since || now - last_look >= IDLE_QUIET_NS)) {
+		last_look = now;
+		if (!screen_memory_unchanged()) {
+			quiet_since = now;
+			if (classic_idle_traced)
+				classic_idle_trace_count(CLASSIC_IDLE_DIRECT_WRITE);
+			return 0;
+		}
+	}
+	return 1;
+}
+
+/* Waits for an event until TickCount changes (OSUtils.cpp counts it from Microseconds) */
+static uint8_t wait_to_next_tick(int16_t mask, void *event)
+{
+	uint64_t now, edge;
+
+	Microseconds(&now);
+	edge = ((now * 60 / 1000000 + 1) * 1000000 + 59) / 60;
+	return _HIWaitNextEventFor(mask, event, (double)(edge - now) / 1e6);
 }
 
 uint8_t classic_GetNextEvent(int16_t mask, void *event)
 {
 	uint8_t got;
+	int on = _HIClassicScreenOn();
 
-	if (program_is_waiting()) {
+	if (program_is_waiting(on)) {
 		if (classic_idle_traced)
 			classic_idle_trace_count(CLASSIC_IDLE_WAITED);
-		got = WaitNextEvent(mask, event, IDLE_WAIT_TICKS, NULL);
+		uint64_t start = monotonic_ns();
+
+		got = on ? WaitNextEvent(mask, event, IDLE_WAIT_TICKS, NULL) : wait_to_next_tick(mask, event);
 		last_poll_ns = monotonic_ns();
+		last_wait_ns = last_poll_ns - start;
+		wait_ended_cpu = thread_cpu_ns();
 	} else {
 		got = GetNextEvent(mask, event);
 	}
-	if (got)
+	poll_returned_cpu = thread_cpu_ns();
+	if (got) {
 		idle_polls = 0;
+		quiet_since = monotonic_ns();
+	}
 	if (got && classic_idle_traced)
 		classic_idle_trace_count(CLASSIC_IDLE_EVENT);
 	if (got && event)

@@ -14,7 +14,7 @@
 enum { POLLS = 10, WNE_NOW = 8, WNE_SLEEP = 9, BOUNDS = 8 };
 static const char *const poll_names[POLLS] = { "GetNextEvent", "EventAvail", "Button", "StillDown", "WaitMouseUp", "GetMouse", "GetKeys",
 	"TickCount", "WaitNextEvent(0)", "WaitNextEvent(sleep)" };
-static const char *const count_names[CLASSIC_IDLE_COUNTS] = { "screen-off", "screen-check", "port-flush", "between-polls", "event", "waited",
+static const char *const count_names[CLASSIC_IDLE_COUNTS] = { "direct-write", "screen-check", "port-flush", "between-polls", "event", "waited",
 	"streak" };
 /* upper bounds in us of the program's own time between two traps; the last bucket is the rest */
 static const uint32_t bounds[BOUNDS] = { 10, 30, 100, 150, 300, 1000, 5000, 20000 };

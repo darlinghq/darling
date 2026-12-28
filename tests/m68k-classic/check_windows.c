@@ -49,16 +49,18 @@ static int fail_realloc;
 
 int __real_gettimeofday(struct timeval *tv, void *tz);
 static int fake_clock;
-static uint64_t fake_time_us;
+static uint64_t fake_time_us, fake_asleep_us;  /* the thread's CPU time is the clock less what it spent waiting */
 
 int __real_clock_gettime(clockid_t clock, struct timespec *ts);
 
 int __wrap_clock_gettime(clockid_t clock, struct timespec *ts)
 {
-	if (!fake_clock || clock != CLOCK_MONOTONIC)
+	uint64_t us = clock == CLOCK_THREAD_CPUTIME_ID ? fake_time_us - fake_asleep_us : fake_time_us;
+
+	if (!fake_clock || (clock != CLOCK_MONOTONIC && clock != CLOCK_THREAD_CPUTIME_ID))
 		return __real_clock_gettime(clock, ts);
-	ts->tv_sec = (time_t)(fake_time_us / 1000000u);
-	ts->tv_nsec = (long)(fake_time_us % 1000000u) * 1000;
+	ts->tv_sec = (time_t)(us / 1000000u);
+	ts->tv_nsec = (long)(us % 1000000u) * 1000;
 	return 0;
 }
 
@@ -256,7 +258,47 @@ static uint8_t mock__HIClassicScreenCheck(void) { return mock_screen_check; }
 static uint8_t mock__HIClassicScreenRepaintChanged(void) { return mock_screen_repaint; }
 static void mock__HIClassicScreenAcceptBlock(void) { }
 static uint8_t mock__QDFlushChangedPorts(void) { return mock_qd_flush; }
-static uint8_t mock__QDWindowPortsComposeOnScreen(void) { return 0; }
+static uint8_t mock_compose;
+static unsigned compose_calls;
+static uint8_t mock__QDWindowPortsComposeOnScreen(void) { compose_calls++; return mock_compose; }
+
+/* the main display's memory: 3 rows of 10 bytes, or 4; its generation; CoreGraphics' count of its writes, 0 when it cannot count */
+static uint8_t mock_pixels[40];
+static uint8_t *mock_base = mock_pixels;
+static size_t mock_row_bytes = 10, mock_height = 3;
+static uint32_t mock_generation = 1, mock_generation_step, generation_moved;  /* a step: the display changes during a look */
+static uint64_t mock_writes;
+static unsigned pixel_looks;
+static uint32_t mock_CGMainDisplayID(void) { generation_moved = 0; return 1; }
+static void *mock_CGDisplayBaseAddress(uint32_t display) { (void)display; generation_moved = mock_generation_step; return mock_base; }
+static size_t mock_CGDisplayBytesPerRow(uint32_t display) { (void)display; return mock_row_bytes; }
+static size_t mock_CGDisplayPixelsHigh(uint32_t display) { (void)display; return mock_height; }
+static uint32_t mock__CGSDisplayFramebufferGeneration(void) { return mock_generation + generation_moved; }
+static uint64_t mock__CGSDisplayFramebufferWrites(uint32_t display) { (void)display; pixel_looks++; return mock_writes; }
+
+/* HIToolbox's wait for a time in seconds, which an event due within it ends; mock_wait_still leaves the clock as it is */
+static unsigned until_calls;
+static uint64_t until_us, event_at;
+static int mock_wait_still;
+static uint8_t give_event(int16_t mask, void *event);
+static uint8_t mock__HIWaitNextEventFor(int16_t mask, void *event, double seconds)
+{
+	uint64_t us = (uint64_t)(seconds * 1e6 + 0.5);
+
+	until_calls++;
+	if (event_at && event_at <= fake_time_us + us) {
+		us = event_at - fake_time_us;
+		event_at = 0;
+		event_got = 1;
+	}
+	if (!mock_wait_still) {
+		fake_time_us += us;
+		fake_asleep_us += us;
+		until_us += us;
+	}
+	return give_event(mask, event);
+}
+static void mock_Microseconds(uint64_t *microseconds) { *microseconds = fake_time_us; }
 
 /* what classic_windows.c told the Window Manager about a definition of the application's own (_HIWindowSetProgramDefinition) */
 static void *own_def_window;
@@ -307,6 +349,7 @@ static uint8_t mock_WaitNextEvent(int16_t mask, void *event, int32_t sleep, void
 	last_wne_sleep = sleep;
 	last_wne_rgn = rgn;
 	fake_time_us += wne_advance_us;
+	fake_asleep_us += wne_advance_us;
 	return give_event(mask, event);
 }
 static void *mock_FrontWindow(void) { return front; }
@@ -326,6 +369,8 @@ void (*classic_glue_import(const char *name))(void)
 		E(NewWindow), E(GetNewWindow), E(NewCWindow), E(GetNewCWindow), E(DisposeWindow), E(SetWindowKind), E(SetWRefCon), E(GetNextEvent), E(WaitNextEvent), E(FrontWindow), E(FindWindow), E(GetResource), E(HLock), E(HNoPurge),
 		E(_HIClassicScreenOn), E(_HIClassicScreenCheck), E(_HIClassicScreenRepaintChanged), E(_HIClassicScreenAcceptBlock), E(_QDFlushChangedPorts),
 		E(_QDWindowPortsComposeOnScreen), E(_HIWindowSetProgramDefinition), E(SizeWindow),
+		E(CGMainDisplayID), E(CGDisplayBaseAddress), E(CGDisplayBytesPerRow), E(CGDisplayPixelsHigh),
+		E(_CGSDisplayFramebufferGeneration), E(_CGSDisplayFramebufferWrites), E(_HIWaitNextEventFor), E(Microseconds),
 		{ "_HISetClassicWindowDefinitions", (void (*)(void))mock_SetClassicWindowDefinitions },
 		{ "_HISetWindowListObserver", (void (*)(void))mock_SetWindowListObserver } };
 	size_t i;
@@ -435,7 +480,7 @@ static void *count_elsewhere(void *event)
 
 #define IDLE_POLLS_LINE(a, b, c, d, e, f, g, h, i, j) "classic-idle: polls GetNextEvent=" #a " EventAvail=" #b " Button=" #c \
 	" StillDown=" #d " WaitMouseUp=" #e " GetMouse=" #f " GetKeys=" #g " TickCount=" #h " WaitNextEvent(0)=" #i " WaitNextEvent(sleep)=" #j "\n"
-#define IDLE_WAIT_LINE(a, b, c, d, e, f, g) "classic-idle: idle-wait screen-off=" #a " screen-check=" #b " port-flush=" #c \
+#define IDLE_WAIT_LINE(a, b, c, d, e, f, g) "classic-idle: idle-wait direct-write=" #a " screen-check=" #b " port-flush=" #c \
 	" between-polls=" #d " event=" #e " waited=" #f " streak=" #g "\n"
 
 static void test_idle_trace(uint8_t *event)
@@ -448,6 +493,8 @@ static void test_idle_trace(uint8_t *event)
 	int log_fd, real_stderr;
 
 	fake_clock = 1;
+	/* from a whole second, so that the ticks, and with them the waits, fall as in every run */
+	fake_time_us = (fake_time_us / 1000000 + 1) * 1000000;
 	unsetenv("DARLING_CLASSIC_IDLE_TRACE");
 	classic_idle_trace_init();
 	CHECK("idle-trace: off without the variable", classic_idle_traced == 0);
@@ -501,16 +548,22 @@ static void test_idle_trace(uint8_t *event)
 	poll_empty(1, 1000, -1, event);  /* a streak of one poll, which returns an event */
 	event_got = 0;
 	poll_empty(8, 1000, -1, event);
+	/* with windows of the window system: a written pixel refuses the first wait 100 ms after the event, the next one is taken */
+	mock_screen_on = 0;
+	mock_wait_still = 1;
+	mock_pixels[1] ^= 1;
+	poll_empty(440, 500, -1, event);
+	mock_wait_still = 0;
 
 	CHECK("idle-trace: nothing before 5 s", trace_log(log_fd)[0] == 0);
 	fake_time_us += 5000000;
 	classic_idle_trace_enter("Button");
 	classic_idle_trace_exit();
-	/* the 5 s, and the 91 ms of the gaps and polls above */
+	/* the 5 s, and the 311 ms of the gaps and polls above */
 	check_log("idle-trace: exact counts after 5 s", log_fd,
-		"classic-idle: interval-ms=5091\n"
+		"classic-idle: interval-ms=5311\n"
 		IDLE_POLLS_LINE(1, 2, 5, 4, 5, 6, 7, 8, 2, 1)
-		IDLE_WAIT_LINE(1, 3, 4, 2, 1, 1, 8)
+		IDLE_WAIT_LINE(1, 3, 4, 2, 1, 58, 390)
 		"classic-idle: gap-us <10=31 <30=1 <100=1 <150=1 <300=1 <1000=1 <5000=1 <20000=1 more=1\n");
 
 	traced_trap("TickCount", 4999999);
@@ -548,7 +601,7 @@ static void test_idle_trace(uint8_t *event)
 		poll_empty(1, (i & 8) ? 30000 : 1000, -1, event);
 		classic_idle_trace_end();
 		line = strstr(trace_log(log_fd), "idle-wait ");
-		if (line && sscanf(line, "idle-wait screen-off=%llu screen-check=%llu port-flush=%llu between-polls=%llu event=%llu waited=%llu streak=%llu",
+		if (line && sscanf(line, "idle-wait direct-write=%llu screen-check=%llu port-flush=%llu between-polls=%llu event=%llu waited=%llu streak=%llu",
 				&n[0], &n[1], &n[2], &n[3], &n[4], &n[5], &n[6]) == 7)
 			explained += n[0] + n[1] + n[2] + n[3] + n[5] + n[6] > 0;
 	}
@@ -560,6 +613,152 @@ static void test_idle_trace(uint8_t *event)
 	unsetenv("DARLING_CLASSIC_IDLE_TRACE");
 	classic_idle_trace_init();
 	event_got = 0;
+	mock_screen_on = 0;
+	fake_clock = 0;
+}
+
+/* A program in windows of the window system: it draws a frame every `period` ticks (never when 0), by QuickDraw or by a write into the
+   screen's memory, and polls every poll_us; with `every` it draws at each poll. Returns the frames of 5 s. */
+enum { BY_QUICKDRAW, BY_WRITE };
+static unsigned run_program(int how, unsigned period, unsigned poll_us, int every, int waits, uint8_t *event)
+{
+	uint64_t start = fake_time_us, tick = start * 60 / 1000000, next = tick;
+	unsigned frames = 0;
+
+	while (fake_time_us - start < 5000000) {
+		tick = fake_time_us * 60 / 1000000;
+		if (every || (period && tick >= next)) {
+			next += period;
+			frames++;
+			mock_pixels[2]++;
+			if (mock_writes)
+				mock_writes++;
+			if (how == BY_QUICKDRAW) {
+				mock_compose = 1;
+				classic_screen_before();
+				classic_screen_after();
+				mock_compose = 0;
+			}
+		}
+		if (waits)
+			classic_GetNextEvent(-1, event);
+		else
+			mock_GetNextEvent(-1, event);
+		fake_time_us += poll_us;
+	}
+	return frames;
+}
+
+/* polls 0.5 ms apart until the first wait; the time they took */
+static uint64_t until_first_wait(uint8_t *event)
+{
+	uint64_t start = fake_time_us;
+	unsigned waited = until_calls, i;
+
+	for (i = 0; i < 1000 && until_calls == waited; i++)
+		poll_empty(1, 500, -1, event);
+	return until_calls == waited ? 0 : fake_time_us - start;
+}
+
+/* polls until a poll has just waited with a wait that took no time, so that the next one may wait too */
+static void ready_to_wait(uint8_t *event)
+{
+	mock_wait_still = 1;
+	until_first_wait(event);
+	mock_wait_still = 0;
+}
+
+static void test_window_idle(uint8_t *event)
+{
+	static const unsigned polls[] = { 100, 1000, 5000 }, periods[] = { 1, 2, 4, 12 };
+	uint64_t t, tick, waited;
+	unsigned i, j, how, counted, with, without, before;
+
+	fake_clock = 1;
+	fake_time_us = 1000000000;
+	event_got = 0;
+	mock_screen_on = 0;
+
+	for (counted = 0; counted < 2; counted++) {
+		mock_writes = counted;
+		for (how = BY_QUICKDRAW; how <= BY_WRITE; how++)
+			for (i = 0; i < 4; i++)
+				for (j = 0; j < 3; j++) {
+					without = run_program((int)how, periods[i], polls[j], 0, 0, event);
+					waited = until_us;
+					before = until_calls;
+					with = run_program((int)how, periods[i], polls[j], 0, 1, event);
+					printf("SIM count=%u %s %2u fps poll %4u us: %3u of %3u frames, waited %4.1f%% (%u waits)\n", counted,
+						how ? "write    " : "QuickDraw", 60 / periods[i], polls[j], with, without, (double)(until_us - waited) / 50000,
+						until_calls - before);
+					CHECK("window idle: a program keeps its frame rate within 1%", with * 100 >= without * 99 && with * 100 <= without * 101);
+				}
+		for (j = 0; j < 3; j++) {
+			before = until_calls;
+			run_program(BY_WRITE, 0, polls[j], 1, 1, event);
+			CHECK("window idle: a program that writes at full speed never waits", until_calls == before);
+		}
+		until_first_wait(event);
+		waited = until_us;
+		before = pixel_looks;
+		run_program(BY_WRITE, 0, 100, 0, 1, event);
+		printf("SIM count=%u idle: waited %4.1f%%, %u looks in 5 s\n", counted, (double)(until_us - waited) / 50000, pixel_looks - before);
+		CHECK("window idle: an idle program waits at least 75% of the time", until_us - waited >= 3750000);
+		CHECK("window idle: the memory is looked at 10 times a second at most", pixel_looks - before <= 51);
+
+		/* two equal changes in a row are each seen: no wait for another 100 ms */
+		for (i = 0; i < 2; i++) {
+			before = pixel_looks;
+			if (counted)
+				mock_writes++;
+			else
+				mock_pixels[29] ^= 1;
+			while (pixel_looks == before)
+				poll_empty(1, 500, -1, event);
+			t = until_first_wait(event);
+			CHECK("window idle: a written pixel starts the quiet period again", t >= 100000 && t <= 118000);
+		}
+	}
+	/* long enough for a look without the count, which takes the copy */
+	mock_writes = 0;
+	poll_empty(600, 500, -1, event);
+
+	/* the wait ends at the next tick, also where that is not a whole microsecond */
+	ready_to_wait(event);
+	while ((fake_time_us + 500) * 60 / 1000000 % 3 == 2) {
+		mock_wait_still = 1;
+		poll_empty(1, 500, -1, event);
+		mock_wait_still = 0;
+	}
+	tick = (fake_time_us + 500) * 60 / 1000000;
+	before = until_calls;
+	poll_empty(1, 500, -1, event);
+	CHECK("window idle: a wait ends when TickCount changes", until_calls == before + 1 && fake_time_us * 60 / 1000000 == tick + 1
+		&& (fake_time_us - 1) * 60 / 1000000 == tick);
+	ready_to_wait(event);
+	event_at = fake_time_us + 3000;
+	set_event(MOUSE_DOWN_EVT, NULL);
+	event_got = 0;
+	t = fake_time_us;
+	CHECK("window idle: an event ends the wait at once", classic_GetNextEvent(-1, event) == 1 && fake_time_us == t + 3000);
+	event_got = 0;
+	t = until_first_wait(event);
+	CHECK("window idle: an event starts the quiet period again", t >= 100000 && t <= 118000);
+	fake_time_us += 30000;
+	t = until_first_wait(event);
+	CHECK("window idle: work between polls starts the quiet period again", t >= 100000 && t <= 118000);
+	classic_screen_before();
+	mock_compose = 1;
+	before = compose_calls;
+	classic_screen_before();
+	classic_screen_after();
+	CHECK("window idle: a nested call composes nothing", compose_calls == before);
+	classic_screen_after();
+	mock_compose = 0;
+	CHECK("window idle: the outermost call composes", compose_calls == before + 1);
+	t = until_first_wait(event);
+	CHECK("window idle: drawing starts the quiet period again", t >= 100000 && t <= 118000);
+
 	mock_screen_on = 0;
 	fake_clock = 0;
 }
@@ -577,11 +776,6 @@ static void test_idle_wait(uint8_t *iw, uint8_t *is, uint8_t *event)
 	mock_screen_repaint = 0;
 	mock_qd_flush = 0;
 	wne_advance_us = 0;
-
-	/* 1. Classic screen off: fast empty polls stay on GetNextEvent */
-	reset_idle_counters();
-	poll_empty(12, 1000, 0xFFFF, event);
-	CHECK("idle-wait: classic screen off never uses WaitNextEvent", gne_calls == 12 && wne_calls == 0);
 
 	/* 2. Classic screen on: initial gap + 7 fast polls use GetNextEvent, 8th fast poll enters WaitNextEvent(sleep=2, NULL) */
 	mock_screen_on = 1;
@@ -685,18 +879,12 @@ static void test_idle_wait(uint8_t *iw, uint8_t *is, uint8_t *event)
 	classic_GetNextEvent(0xFFFF, event);
 	CHECK("idle-wait: nested screen check/flush does not reset WaitNextEvent", gne_calls == 0 && wne_calls == 1);
 
-	/* 7. Disabling classic screen clears idle state so re-enabling needs 8 fresh fast polls */
-	mock_screen_on = 0;
+	/* 7. The classic screen's changes are known from its own checks: its memory is not looked at */
+	pixel_looks = 0;
+	mock_pixels[0] ^= 1;
 	reset_idle_counters();
-	fake_time_us += 1000;
-	classic_GetNextEvent(0xFFFF, event);
-	CHECK("idle-wait: disabling classic screen returns immediately to GetNextEvent", gne_calls == 1 && wne_calls == 0);
-	mock_screen_on = 1;
-	poll_empty(7, 1000, 0xFFFF, event);
-	CHECK("idle-wait: re-enabling classic screen requires 7 more fast polls", gne_calls == 8 && wne_calls == 0);
-	fake_time_us += 1000;
-	classic_GetNextEvent(0xFFFF, event);
-	CHECK("idle-wait: 8th fast poll after re-enable enters WaitNextEvent", gne_calls == 8 && wne_calls == 1);
+	poll_empty(2, 1000, 0xFFFF, event);
+	CHECK("idle-wait: the classic screen waits without a look at the memory", pixel_looks == 0 && wne_calls == 2);
 
 	classic_DisposeWindow(iw);
 	mock_screen_on = 0;
@@ -1133,6 +1321,7 @@ int main(void)
 	}
 	test_idle_wait(make_window(88), carve(RECORD), event);
 	test_idle_trace(event);
+	test_window_idle(event);
 
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;
