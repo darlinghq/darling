@@ -107,7 +107,11 @@ Task.detached {
 expect(done.wait(timeout: .now() + 10) == .success && threw, "intent fails")
 
 // Dependency injection: the assemblies register what resolve() finds.
-let container = Container(assemblies: [StocksCore.Assembly(), StocksAnalytics.Assembly(), StocksPersonalization.Assembly()])
+// Applications hold them as bundle assemblies, so load(in:) has to be reachable through a cast.
+let bundles: [any BundleAssemblyType] = [StocksCore.Assembly(), StocksAnalytics.Assembly(), StocksPersonalization.Assembly()]
+let assemblies = bundles.compactMap { $0 as? any AssemblyType }
+expect(assemblies.count == bundles.count, "bundle assemblies can be loaded")
+let container = Container(assemblies: assemblies)
 let resolver = container.resolver
 
 let configuration = resolver.resolve((any AppConfigurationManagerType).self)?.appConfiguration

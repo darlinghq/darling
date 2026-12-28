@@ -26,6 +26,7 @@ public final class Assembly: AssemblyType, BundleAssemblyType {
 		registrations.register((any HeartbeatEventServiceType).self, name: nil) { _ in SilentHeartbeat() }.inScope(.singleton)
 		registrations.register((any AppIntentExecutionTypeProviderType).self, name: nil) { _ in UnknownIntentType() }
 			.inScope(.singleton)
-		registrations.register(SessionObserver.self, name: nil) { _ in SessionObserver() }.inScope(.singleton)
+		// It belongs to one window, so containers that share a pool do not share it.
+		registrations.register(SessionObserver.self, name: nil) { _ in SessionObserver() }.inScope(.containerSingleton)
 	}
 }
