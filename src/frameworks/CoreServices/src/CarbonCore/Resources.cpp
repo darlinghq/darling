@@ -1158,6 +1158,26 @@ ResourceCount Count1Types(void)
 	return g_currentResources->data().size();
 }
 
+bool _ResourceStillThere(const Resources::ResourceData* resource, uint64_t serial, ResType type, Handle handle)
+{
+	for (auto const& [refNum, resources] : g_resources)
+	{
+		auto found = resources->data().find(type);
+		if (found == resources->data().end())
+			continue;
+		for (auto const& one : found->second.resources)
+		{
+			if (one.get() != resource || one->serial != serial)
+				continue;
+			if (!handle)
+				return true;
+			auto mapped = resources->handleMap().find(handle);
+			return mapped != resources->handleMap().end() && mapped->second == resource;
+		}
+	}
+	return false;
+}
+
 static Resources::ResourceData* findResourceDataByHandle(Handle res, Resources** resOut = nullptr)
 {
 	for (auto const& [refNum, resources] : g_resources)
@@ -1604,8 +1624,9 @@ ResourceCount Count1Resources(ResType type)
 // The handle of a resource that was found, with ResError() set
 static Handle handleOf(Resources::ResourceData* resource)
 {
-	Handle h = resource->getHandle();
-	g_lastError = h ? noErr : resource->unpackError();
+	OSErr error;
+	Handle h = resource->getHandle(error);  // the resource may be gone afterwards
+	g_lastError = error;
 	return h;
 }
 
@@ -1684,17 +1705,27 @@ extern "C" void _ResourceManagerSetClassicLookupErrors(Boolean classic)
 	Resources::setClassic(classic);
 }
 
+// The decompressor and the loader run code of the program, which only one thread may do at a time: the launcher makes the thread
+// wait until no other runs any. It waits without g_resourcesLock, which the thread that runs code then may be waiting for.
+static Resources::Decompressor g_classicDecompressor = nullptr;
+static Resources::Loader g_classicLoader = nullptr;
+
+static OSErr decompressUnlocked(SInt16 dcmpID, const uint8_t* packed, size_t packedLength, uint8_t* out, size_t outLength)
+{
+	const unsigned depth = g_resourcesLock.release();
+	const OSErr error = g_classicDecompressor(dcmpID, packed, packedLength, out, outLength);
+	g_resourcesLock.acquire(depth);
+	return error;
+}
+
 // The launcher of classic programs runs the 68K code of the 'dcmp' resources
 extern "C" void _ResourceManagerSetDecompressor(Resources::Decompressor decompressor)
 {
 	std::unique_lock<ResourcesLock> l(g_resourcesLock);
-	Resources::setDecompressor(decompressor);
+	g_classicDecompressor = decompressor;
+	Resources::setDecompressor(decompressor ? decompressUnlocked : nullptr);
 }
 
-static Resources::Loader g_classicLoader = nullptr;
-
-// The loader runs code of the program, which only one thread may do at a time: the launcher makes the loading thread wait until no
-// other runs any. It waits without g_resourcesLock, which the thread that runs code then may be waiting for.
 static void loadUnlocked(Handle data)
 {
 	const unsigned depth = g_resourcesLock.release();
@@ -1900,8 +1931,7 @@ void LoadResource(Handle res)
 	if (!rd)
 		return; // g_lastError is resNotFound
 
-	rd->load();
-	g_lastError = rd->unpackError();
+	g_lastError = rd->load() ? rd->unpackError() : resNotFound;
 }
 
 void DetachResource(Handle res)

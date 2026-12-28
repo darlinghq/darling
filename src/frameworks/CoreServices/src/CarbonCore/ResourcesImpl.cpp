@@ -27,6 +27,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <sys/xattr.h>
 #include <memory>
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <limits>
 
@@ -118,6 +119,12 @@ void Resources::loadResources()
 	}
 }
 
+uint64_t Resources::ResourceData::nextSerial()
+{
+	static std::atomic<uint64_t> next(1);
+	return next++;
+}
+
 Resources::ResourceData::ResourceData(ResourceData&& that)
 {
 	id = that.id;
@@ -194,8 +201,9 @@ OSErr Resources::ResourceData::unpackError() const
 	return failed;
 }
 
-const std::vector<uint8_t>* Resources::ResourceData::content()
+const std::vector<uint8_t>* Resources::ResourceData::content(bool& gone)
 {
+	gone = false;
 	failed = noErr;
 	if (!compressed())
 		return &dataBacking;
@@ -203,7 +211,9 @@ const std::vector<uint8_t>* Resources::ResourceData::content()
 	if (!unpacked.empty() && unpacked.size() == length)
 		return &unpacked;
 
-	if (unpacking)
+	// (another thread that unpacks it meanwhile is not this one asking again)
+	const pthread_t self = pthread_self();
+	if (std::find(unpackers.begin(), unpackers.end(), self) != unpackers.end())
 	{
 		failed = CantDecompress;
 		return nullptr;
@@ -219,9 +229,17 @@ const std::vector<uint8_t>* Resources::ResourceData::content()
 	const size_t idAt = headerType == 8 ? 14 : 12;
 	const SInt16 dcmpID = (SInt16) (dataBacking[idAt] << 8 | dataBacking[idAt + 1]);
 	std::vector<uint8_t> out(length);
-	unpacking = true;
-	const OSErr err = g_decompressor ? g_decompressor(dcmpID, dataBacking.data(), dataBacking.size(), out.data(), out.size()) : CantDecompress;
-	unpacking = false;
+	const std::vector<uint8_t> packed(dataBacking);  // a copy: the resource may go while the decompressor runs
+	const ResType ownType = type;
+	const uint64_t ownSerial = serial;
+	unpackers.push_back(self);
+	const OSErr err = g_decompressor ? g_decompressor(dcmpID, packed.data(), packed.size(), out.data(), out.size()) : CantDecompress;
+	if (!_ResourceStillThere(this, ownSerial, ownType, nullptr))
+	{
+		gone = true;
+		return nullptr;
+	}
+	unpackers.erase(std::find(unpackers.begin(), unpackers.end(), self));
 	if (err != noErr)
 	{
 		fprintf(stderr, "Resource Manager: cannot decompress '%c%c%c%c' %d with 'dcmp' %d (error %d)\n",
@@ -233,73 +251,111 @@ const std::vector<uint8_t>* Resources::ResourceData::content()
 	return &unpacked;
 }
 
-Handle Resources::ResourceData::getHandle()
+Handle Resources::ResourceData::getHandle(OSErr& error)
 {
+	bool gone = false;
+	error = noErr;
+
 	if (!data && m_createHandles && g_loader)
 	{
 		// the loader finds the resource of the handle it is given, so the handle has to be known first
 		data = NewEmptyHandle();
 		parent->m_handleMap.insert({ data, this });
-		load();
-		if (!*data && unpackError() != noErr)
+		if (!load())
 		{
+			error = resNotFound;
+			return nullptr;
+		}
+		if (data && !*data && unpackError() != noErr)
+		{
+			error = unpackError();
 			releaseHandle(true);
 			return nullptr;
+		}
+	}
+	else if (!data && m_createHandles)
+	{
+		const std::vector<uint8_t>* bytes = content(gone);
+		if (gone)
+		{
+			error = resNotFound;
+			return nullptr;
+		}
+		// another thread may have made the handle while the decompressor ran: there is one handle for a resource
+		if (!data)
+		{
+			if (!bytes)
+			{
+				error = unpackError();
+				return nullptr;
+			}
+			PtrToHand(bytes->data(), &data, bytes->size());
+			flipLoadedData();
+			parent->m_handleMap.insert({ data, this });
 		}
 	}
 	else if (!data)
 	{
 		// With SetResLoad(false) the handle is handed out empty; LoadResource() or a later Get...Resource() with loading
 		// on fills it.
-		if (m_createHandles)
-		{
-			const std::vector<uint8_t>* bytes = content();
-			if (!bytes)
-				return nullptr;
-			PtrToHand(bytes->data(), &data, bytes->size());
-			flipLoadedData();
-		}
-		else
-			data = NewEmptyHandle();
+		data = NewEmptyHandle();
 		parent->m_handleMap.insert({ data, this });
 	}
 	else if (m_createHandles)
 	{
-		load();
-		// a handle left empty by an earlier call with SetResLoad(false) is not handed out when the content cannot be had
-		if (!*data && unpackError() != noErr)
+		if (!load())
+		{
+			error = resNotFound;
 			return nullptr;
+		}
+		// a handle left empty by an earlier call with SetResLoad(false) is not handed out when the content cannot be had
+		if (data && !*data && unpackError() != noErr)
+		{
+			error = unpackError();
+			return nullptr;
+		}
 	}
+	if (!data)  // released while it was being loaded
+		error = resNotFound;
 	return data;
 }
 
-void Resources::ResourceData::load()
+bool Resources::ResourceData::load()
 {
 	if (data && !*data && g_loader)
 	{
 		const Handle handle = data;
-		readFromFile = false;
+		const ResType ownType = type;
+		const uint64_t ownSerial = serial;
+		const unsigned reads = fileReads;
 		g_loader(handle);
+		if (!_ResourceStillThere(this, ownSerial, ownType, handle))
+			return false;
 		if (*handle)
 		{
 			// what the loader wrote is in the file's byte order, unless it had the file read
-			if (!readFromFile)
+			if (fileReads == reads)
 				flipLoadedData();
-			return;
+			return true;
 		}
 	}
 	if (data && !*data)
 	{
 		// (also gives a zero-length resource its non-NULL block)
-		const std::vector<uint8_t>* bytes = content();
-		if (!bytes)
-			return;
+		bool gone;
+		const std::vector<uint8_t>* bytes = content(gone);
+		if (gone)
+			return false;
+		// another thread may have filled or released the handle while the decompressor ran
+		if (!bytes || !data || *data)
+			return true;
 		ReallocateHandle(data, bytes->size());
 		if (!bytes->empty())
 			memcpy(*data, bytes->data(), bytes->size());
 		flipLoadedData();
-		readFromFile = true;
+		++fileReads;
 	}
+	return true;
 }
 
 // The data of a resource file is in big endian order. A type whose data holds numbers has a flipper installed with

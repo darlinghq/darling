@@ -1848,6 +1848,11 @@ static void resource_loader(void *handle)
 		goto done;
 	t = r->serving != NULL ? r->serving : &r->main;
 	got = run_resource_hook(r, t, hook, guest, offset);
+	/* The routine, or another thread meanwhile, may have closed the file or released or detached the resource: the handle is then
+	   not a resource any more, and may be no handle at all */
+	o = checkload_ops(r);
+	if (o->home_file != NULL && o->home_file(o->ctx, handle) == -1)
+		goto done;
 	/* a routine may store another handle in the reference: the Toolbox holds this one, which gets the bytes */
 	if (r->l->mem.zone != NULL) {
 		if (got == 0 || master_of(r, got) == 0)
@@ -1859,9 +1864,15 @@ static void resource_loader(void *handle)
 	} else if (got != 0 && got != guest && master_of(r, got) != 0 && master_of(r, guest) == 0) {
 		classic_resource_copy(handle, cg_host(&r->l->env, got));
 	}
-	if (made)
-		classic_put32(cg_host(&r->l->env, master_of(r, r->cl.map_handle) + offset + 8), 0);
 done:
+	if (made) {
+		/* the map's handle field and the lent handle are the resource's only while it is still one */
+		o = checkload_ops(r);
+		if (o->home_file != NULL && o->home_file(o->ctx, handle) == -1)
+			made = 0;
+		else if (offset != 0)
+			classic_put32(cg_host(&r->l->env, master_of(r, r->cl.map_handle) + offset + 8), 0);
+	}
 	if (made) {
 		classic_mirror_before(&r->l->mirror);
 		classic_reshandles_take_back(zone_handle);

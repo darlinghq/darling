@@ -164,6 +164,22 @@ main:
 	lea G_VBL(a5),a0
 	.word _VRemove
 
+	| the resource is gone when the routine returns: no handle and resNotFound
+	clr.l -(sp)
+	move.w #205,-(sp)
+	.word _GetPicture
+	move.l (sp)+,G_RECORD + R_RELEASED(a5)
+	clr.w -(sp)
+	.word _ResError
+	move.w (sp)+,G_RECORD + R_RELEASED_ERR(a5)
+	clr.l -(sp)			| this one closes the application's resource file: nothing after it gets a resource
+	move.w #206,-(sp)
+	.word _GetPicture
+	move.l (sp)+,G_RECORD + R_CLOSED(a5)
+	clr.w -(sp)
+	.word _ResError
+	move.w (sp)+,G_RECORD + R_CLOSED_ERR(a5)
+
 	| the result file
 	bsr clear_pb
 	bsr set_name
@@ -216,6 +232,10 @@ hook:
 	move.w (a2),d0
 	cmp.w #2,d0
 	beq segment_hook
+	cmp.w #205,d0
+	beq release_hook
+	cmp.w #206,d0
+	beq close_hook
 	cmp.w #200,d0			| the Toolbox's resources are packed as the segment is
 	bge segment_hook
 	cmp.w #128,d0
@@ -225,6 +245,18 @@ hook:
 chain:
 	move.l G_OLD(a5),a1
 	jmp (a1)
+
+release_hook:
+	move.l a0,-(sp)
+	.word _ReleaseResource
+	sub.l a0,a0
+	rts
+
+close_hook:
+	move.w CURAPREFNUM.w,-(sp)
+	.word _CloseResFile
+	sub.l a0,a0
+	rts
 
 hook128:
 	move.l G_OLD(a5),a1		| the default routine loads the resource and gives the handle in A0

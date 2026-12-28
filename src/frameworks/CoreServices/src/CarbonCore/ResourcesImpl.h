@@ -28,6 +28,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <memory>
 #include <list>
 #include <unordered_map>
+#include <pthread.h>
 
 class Resources
 {
@@ -40,36 +41,41 @@ public:
 		ResType type;
 		std::string name;
 		ResAttributes attributes;
+		const uint64_t serial = nextSerial();  // no two resources have the same, unlike their addresses over time
 		uint32_t mapEntry = 0;  // offset of the reference list entry in the map as read, 0 for a resource added since
 		std::vector<uint8_t> dataBacking;
 		Resources* parent;
 
+		static uint64_t nextSerial();
 		ResourceData() {}
 		ResourceData(Handle inData);
 		ResourceData(const ResourceData& that) = delete;
 		ResourceData(ResourceData&& that);
 		~ResourceData();
 
-		// NULL when the resource is stored compressed and cannot be unpacked (unpackError says why)
-		Handle getHandle();
+		// NULL, with the reason in error, when the resource is stored compressed and cannot be unpacked, or when the loader or the
+		// decompressor closed or released it
+		Handle getHandle(OSErr& error);
 		// How long the resource is once unpacked, which is its stored length unless it is stored compressed
 		size_t size() const;
 		OSErr unpackError() const;
-		// Fills the handle again if it was emptied (EmptyHandle) or made empty by SetResLoad(false)
-		void load();
+		// Fills the handle again if it was emptied (EmptyHandle) or made empty by SetResLoad(false). False when the resource is
+		// gone afterwards (see _ResourceStillThere): the object must then not be used
+		bool load();
 		void flipLoadedData();
 		void releaseHandle(bool freeMemory);
 		void dataChanged();
 private:
 		bool compressed() const;
-		// The resource's bytes: dataBacking, or what its decompressor makes of it; NULL if that fails
-		const std::vector<uint8_t>* content();
+		// The resource's bytes: dataBacking, or what its decompressor makes of it; NULL if that fails, with gone set when the
+		// decompressor closed or removed the resource
+		const std::vector<uint8_t>* content(bool& gone);
 		std::vector<uint8_t> unpacked;
 		OSErr failed = noErr;
-		// set when load() read the file's bytes itself, also from inside the loader
-		bool readFromFile = false;
+		// how often load() read the file's bytes itself, also from inside the loader
+		unsigned fileReads = 0;
 		// set while the decompressor runs: it may ask for this very resource, as its own code or that of one it uses
-		bool unpacking = false;
+		std::vector<pthread_t> unpackers;
 		Handle data = nullptr;
 	};
 
@@ -135,6 +141,11 @@ protected:
 
 	friend struct ResourceData;
 };
+
+// The loader and the decompressor run code of the program without the Resource Manager's lock, and that code, or another
+// thread meanwhile, may close the file or release or remove the resource. Whether the resource is still in a file that is
+// open and, when handle is not NULL, still has that handle. Nothing of the resource is read unless it is.
+bool _ResourceStillThere(const Resources::ResourceData* resource, uint64_t serial, ResType type, Handle handle);
 
 #endif
 

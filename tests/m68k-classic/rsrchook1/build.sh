@@ -26,7 +26,7 @@ python3 -B -I -c 'import sys; d = open(sys.argv[1], "rb").read(); open(sys.argv[
 	"$OUT/code2.bin" "$OUT/code2.packed"
 python3 -B -I "$HERE/mktool.py" "$OUT"
 python3 -B -I "$HERE/../common/mkrsrc.py" "$OUT/rsrchook1.rsrc" CODE:0="$OUT/code0.bin" CODE:1:0x20="$OUT/code1.bin" CODE:2:0x20="$OUT/code2.packed" \
-	"SIZE:-1=hex:${FLAGS}00080000""00060000" "PICT:202:0x20=$OUT/tool-PICT.packed" "ICON:201:0x20=$OUT/tool-ICON.packed" "cicn:203:0x20=$OUT/tool-cicn.packed" \
+	"SIZE:-1=hex:${FLAGS}00080000""00060000" "PICT:202:0x20=$OUT/tool-PICT.packed" "PICT:205:0x20=$OUT/tool-PICT.packed" "PICT:206:0x20=$OUT/tool-PICT.packed" "ICON:201:0x20=$OUT/tool-ICON.packed" "cicn:203:0x20=$OUT/tool-cicn.packed" \
 	"MENU:201:0x20=$OUT/tool-MENU.packed" "DLOG:204:0x20=$OUT/tool-DLOG.packed" "DITL:204:0x20=$OUT/tool-DITL.packed" \
 	"TEST:128=hex:41424344" "TEST:129:0x20=hex:10203040" "TEST:130=hex:43434343" "TEST:131:0x20=hex:44444444"
 : > "$OUT/rsrchook1"

@@ -26,5 +26,7 @@ files = {"test128": type8(text, 128), "test129": type9(b"NINE9999", 129, 0x5A), 
 	"test131": type8(text, 128, kind=7),
 	"test132": type8(text, 128)[:8] + struct.pack(">I", 0x1000000) + type8(text, 128)[12:],
 	"test133": type8(text, 130), "dcmp130z": type8(open(d + "/dcmp8.bin", "rb").read(), 130), "code2z": type8(open(d + "/code2.bin", "rb").read(), 128)}
+# the resources of the stress loop: long, so that unpacking takes a while
+files["stress"] = type8(b"ABCD" + b"x" * 32764, 128)
 for name, data in files.items():
 	open("%s/%s" % (d, name), "wb").write(data)

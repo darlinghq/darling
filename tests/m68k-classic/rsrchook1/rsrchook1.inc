@@ -47,7 +47,14 @@
 	.set R_MENU, 56			| word: the number of items of the menu that GetMenu made of the packed 'MENU' 201
 	.set R_TOOL_CALLS, 58		| word: how many times the hook ran for these and for the dialog
 	.set R_DBOX, 60			| 8 bytes: the rectangle of the item of the dialog of the packed 'DLOG' and 'DITL' 204
-	.set RECORD_SIZE, 68
+	.set R_RELEASED, 68		| long: what GetPicture gave when the routine released 'PICT' 205 (0)
+	.set R_RELEASED_ERR, 72		| word: ResError after it (-192)
+	.set R_CLOSED_ERR, 74		| word: ResError after GetPicture of 'PICT' 206, whose routine closes its file (-192)
+	.set R_CLOSED, 76		| long: what it gave (0)
+	.set RECORD_SIZE, 80
+	.set _ResError, 0xA9AF
+	.set _CloseResFile, 0xA99A
+	.set CURAPREFNUM, 0x900
 	.set G_DTYPE, -340		| word: GetDItem's type
 	.set G_DITEM, -344		| long: GetDItem's handle
 	.set G_DBOX, -352		| 8 bytes: GetDItem's rectangle

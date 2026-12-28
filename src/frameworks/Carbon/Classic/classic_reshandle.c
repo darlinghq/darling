@@ -182,6 +182,9 @@ void classic_reshandles_take_back(void *zh)
 	struct classic_mem *m = heap24();
 	uint32_t z = guest_of(m, zh);
 
+	/* released or detached meanwhile: the pair is gone, and the zone handle is no longer this function's */
+	if (!classic_reshandles_carbon(&m->rh, z))
+		return;
 	classic_reshandles_forget(&m->rh, z);
 	classic_zone_dispose_handle(m->zone, z);
 }
