@@ -54,7 +54,7 @@ darling_guest_test(launchservices_kind_type_code ARC LIBRARIES Foundation CoreSe
 darling_guest_test(file_manager_classic_volume ARCHS i386 LIBRARIES CoreServices)
 # 68k programs for the classic launcher that need no window system (tests/m68k-classic), run through the darling of PATH
 if (DARLING_PPC)
-	foreach (fixture drvq1 gestalt68k1 macbin1 dcmp1 patchseg1)
+	foreach (fixture drvq1 gestalt68k1 macbin1 dcmp1 patchseg1 topmap1 unloadseg1)
 		add_test(NAME classic_${fixture}_run COMMAND sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/run-fixture.sh
 			${fixture} ${CMAKE_CURRENT_BINARY_DIR}/m68k/${fixture})
 		set_tests_properties(classic_${fixture}_run PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
@@ -177,7 +177,7 @@ darling_guest_test(carbon_menu_look LIBRARIES Carbon)
 
 # HIToolbox: the CoreGraphics events of the process reach the Carbon event loop; pop-up menus; where the windows are put
 set(carbon_window_tests carbon_cgevent_stream carbon_popup_quick_click carbon_window_placement carbon_menus_same_id carbon_menu_keys_after carbon_key_events
-	carbon_window_focus)
+	carbon_window_focus carbon_menu_empty_bar_click)
 darling_guest_test(carbon_cgevent_stream LIBRARIES Carbon ApplicationServices CoreFoundation)
 darling_guest_test(carbon_popup_quick_click DISPLAY LIBRARIES Carbon)
 darling_guest_test(carbon_window_placement DISPLAY LIBRARIES Carbon)
@@ -185,6 +185,7 @@ darling_guest_test(carbon_menus_same_id DISPLAY LIBRARIES Carbon)
 darling_guest_test(carbon_menu_keys_after DISPLAY LIBRARIES Carbon)
 darling_guest_test(carbon_key_events DISPLAY LIBRARIES Carbon)
 darling_guest_test(carbon_window_focus DISPLAY LIBRARIES Carbon)
+darling_guest_test(carbon_menu_empty_bar_click DISPLAY LIBRARIES Carbon)
 # The menu bar hidden and shown again leaves the active window and the keys; Carbon windows are 32-bit only
 darling_guest_test(carbon_menu_bar_focus DISPLAY ARCHS i386 LIBRARIES Carbon)
 list(APPEND carbon_window_tests carbon_menu_bar_focus)
@@ -206,7 +207,7 @@ if (DARLING_PPC AND TARGET Carbon_ppc)
 endif()
 # The two with windows click and drag on the screen, which another test's window on the same display would get
 foreach (name IN ITEMS carbon_popup_quick_click carbon_window_placement carbon_menus_same_id
-		carbon_menu_keys_after carbon_key_events carbon_window_focus carbon_menu_bar_focus)
+		carbon_menu_keys_after carbon_key_events carbon_window_focus carbon_menu_bar_focus carbon_menu_empty_bar_click)
 	foreach (arch IN ITEMS x86_64 i386 ppc)
 		if (TEST ${name}_${arch})
 			set_tests_properties(${name}_${arch} PROPERTIES RUN_SERIAL TRUE)
@@ -4937,6 +4938,7 @@ if (DARLING_PPC AND TARGET CoreAudio_ppc)
 	add_dependencies(coreaudio_stream_legacy_properties_ppc_build coreaudio_stream_legacy_properties_ppc_ppc)
 	add_test(NAME coreaudio_stream_legacy_properties_ppc COMMAND ${DARLING_TEST_RUNNER}
 		"$<TARGET_PROPERTY:coreaudio_stream_legacy_properties_ppc_ppc,PPC_FILE>")
+	set_tests_properties(coreaudio_stream_legacy_properties_ppc PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
 endif()
 
 # libiconv: the names with the prefix "lib" that programs built with the 10.4 SDK import
@@ -4950,4 +4952,17 @@ if (DARLING_PPC)
 	add_dependencies(libiconv_gnu_names_ppc_build libiconv_gnu_names_ppc_ppc)
 	add_test(NAME libiconv_gnu_names_ppc COMMAND ${DARLING_TEST_RUNNER}
 		"$<TARGET_PROPERTY:libiconv_gnu_names_ppc_ppc,PPC_FILE>")
+endif()
+
+# OpenGL: GL_APPLE_ycbcr_422 textures
+darling_guest_test(opengl_apple_ycbcr_422 DISPLAY LIBRARIES OpenGL)
+if (DARLING_PPC AND TARGET OpenGL_ppc)
+	darling_ppc_executable(opengl_apple_ycbcr_422_ppc
+		SOURCES opengl_apple_ycbcr_422.c
+		START_FILE crt1.10.5
+		LIBRARIES OpenGL system)
+	add_custom_target(opengl_apple_ycbcr_422_ppc_build ALL)
+	add_dependencies(opengl_apple_ycbcr_422_ppc_build opengl_apple_ycbcr_422_ppc_ppc)
+	add_test(NAME opengl_apple_ycbcr_422_ppc COMMAND ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:opengl_apple_ycbcr_422_ppc_ppc,PPC_FILE>")
 endif()

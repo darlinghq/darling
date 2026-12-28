@@ -22,7 +22,11 @@ int main(void)
 	AudioObjectID device = kAudioObjectUnknown;
 	UInt32 size = sizeof(device);
 	OSStatus st = AudioObjectGetPropertyData(kAudioObjectSystemObject, &address, 0, NULL, &size, &device);
-	CHECK(st == noErr && device != kAudioObjectUnknown);
+	if (st != noErr || device == kAudioObjectUnknown) {
+		// no sound server, so no device whose streams could be asked
+		printf("SKIP: no default output device (status %d)\n", (int) st);
+		return 77;
+	}
 
 	AudioStreamID streams[8] = { 0 };
 	address.mSelector = kAudioDevicePropertyStreams;

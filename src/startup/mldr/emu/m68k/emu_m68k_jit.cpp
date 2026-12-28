@@ -71,18 +71,18 @@ static size_t SlotOf(uint32_t pc)
 std::unique_ptr<M68kJit> M68kJit::Create(void* engine, moira::Registers* reg, const uint8_t* lowmem)
 {
 	const char* env = std::getenv("DARLING_M68K_JIT");
-	if (!env || !std::strcmp(env, "0"))
+	if (env && !std::strcmp(env, "0"))
 		return nullptr;
-	const bool eager = !std::strcmp(env, "eager");
-	if (!eager && std::strcmp(env, "1"))
-	{
-		std::fprintf(stderr, "libdarling-m68k: DARLING_M68K_JIT=%s is not 0, 1 or eager: the JIT is off\n", env);
-		return nullptr;
-	}
+	const bool eager = env && !std::strcmp(env, "eager");
+	if (env && env[0] && !eager && std::strcmp(env, "1"))
+		std::fprintf(stderr, "libdarling-m68k: DARLING_M68K_JIT=%s is not 0, 1 or eager: the default, 1, is used\n", env);
 	std::unique_ptr<M68kJit> jit(new M68kJit(engine, reg, lowmem, eager ? 1 : kVisits));
 	if (mprotect(jit->m_arena, kArena, PROT_READ | PROT_WRITE | PROT_EXEC) != 0)
 	{
-		std::fprintf(stderr, "libdarling-m68k: no executable memory (%s): the JIT is off\n", std::strerror(errno));
+		// every context asks; once is enough to tell
+		static std::atomic_flag told = ATOMIC_FLAG_INIT;
+		if (!told.test_and_set())
+			std::fprintf(stderr, "libdarling-m68k: no executable memory (%s): the JIT is off\n", std::strerror(errno));
 		return nullptr;
 	}
 	return jit;
