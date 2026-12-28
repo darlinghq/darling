@@ -54,7 +54,7 @@ darling_guest_test(launchservices_kind_type_code ARC LIBRARIES Foundation CoreSe
 darling_guest_test(file_manager_classic_volume ARCHS i386 LIBRARIES CoreServices)
 # 68k programs for the classic launcher that need no window system (tests/m68k-classic), run through the darling of PATH
 if (DARLING_PPC)
-	foreach (fixture drvq1 gestalt68k1 macbin1 dcmp1 patchseg1 unloadseg1)
+	foreach (fixture drvq1 gestalt68k1 macbin1 dcmp1 patchseg1 topmap1 unloadseg1)
 		add_test(NAME classic_${fixture}_run COMMAND sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/run-fixture.sh
 			${fixture} ${CMAKE_CURRENT_BINARY_DIR}/m68k/${fixture})
 		set_tests_properties(classic_${fixture}_run PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
@@ -4951,4 +4951,17 @@ if (DARLING_PPC)
 	add_dependencies(libiconv_gnu_names_ppc_build libiconv_gnu_names_ppc_ppc)
 	add_test(NAME libiconv_gnu_names_ppc COMMAND ${DARLING_TEST_RUNNER}
 		"$<TARGET_PROPERTY:libiconv_gnu_names_ppc_ppc,PPC_FILE>")
+endif()
+
+# OpenGL: GL_APPLE_ycbcr_422 textures
+darling_guest_test(opengl_apple_ycbcr_422 DISPLAY LIBRARIES OpenGL)
+if (DARLING_PPC AND TARGET OpenGL_ppc)
+	darling_ppc_executable(opengl_apple_ycbcr_422_ppc
+		SOURCES opengl_apple_ycbcr_422.c
+		START_FILE crt1.10.5
+		LIBRARIES OpenGL system)
+	add_custom_target(opengl_apple_ycbcr_422_ppc_build ALL)
+	add_dependencies(opengl_apple_ycbcr_422_ppc_build opengl_apple_ycbcr_422_ppc_ppc)
+	add_test(NAME opengl_apple_ycbcr_422_ppc COMMAND ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:opengl_apple_ycbcr_422_ppc_ppc,PPC_FILE>")
 endif()
