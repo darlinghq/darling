@@ -18,8 +18,8 @@
 */
 
 /*
- * Video format descriptions made of parameter sets (ITU-T H.264), and the decoder configuration record that keeps the
- * sets in the description (ISO/IEC 14496-15).
+ * Video format descriptions made of parameter sets (ITU-T H.264 and H.265), and the decoder configuration records that
+ * keep the sets in the description (ISO/IEC 14496-15).
  */
 
 #include <CoreMedia/CoreMedia.h>
@@ -81,12 +81,7 @@ static uint32_t readCode(struct bitReader *r)
 	return r->failed ? 0 : (uint32_t)((1u << zeros) - 1 + readBits(r, zeros));
 }
 
-#pragma mark - H.264 parameter sets
-
-enum { nalTypeSPS = 7, nalTypePPS = 8, nalTypeSPSExtension = 13 };
-
-/* The level with the largest pictures, 6.2, allows a side of 1055 macroblocks. */
-enum { maxSideInMacroblocks = 8191 };
+#pragma mark - What a sequence parameter set says about the video
 
 struct videoParameters {
 	int32_t width, height;
@@ -97,7 +92,50 @@ struct videoParameters {
 	unsigned primaries, transfer, matrix;		// ITU-T H.273; 2 is unspecified
 	unsigned topChromaLocation, bottomChromaLocation;
 	unsigned aspectWidth, aspectHeight;		// 0 when unspecified
+	unsigned spatialSegmentation;			// H.265 only
 };
+
+static const struct videoParameters unspecifiedVideo = { .chromaFormat = 1, .lumaDepth = 8, .chromaDepth = 8,
+	.progressive = true, .primaries = 2, .transfer = 2, .matrix = 2 };
+
+/* The start of vui_parameters(), which is the same in H.264, E.1.1, and H.265, E.2.1 */
+static void readSignal(struct bitReader *r, struct videoParameters *video)
+{
+	static const uint8_t ratios[][2] = { { 0, 0 }, { 1, 1 }, { 12, 11 }, { 10, 11 }, { 16, 11 }, { 40, 33 }, { 24, 11 },
+		{ 20, 11 }, { 32, 11 }, { 80, 33 }, { 18, 11 }, { 15, 11 }, { 64, 33 }, { 160, 99 }, { 4, 3 }, { 3, 2 }, { 2, 1 } };
+	if (readBit(r)) {
+		unsigned index = readBits(r, 8);
+		if (index == 255) {
+			video->aspectWidth = readBits(r, 16);
+			video->aspectHeight = readBits(r, 16);
+		} else if (index < sizeof(ratios) / sizeof(*ratios)) {
+			video->aspectWidth = ratios[index][0];
+			video->aspectHeight = ratios[index][1];
+		}
+	}
+	if (readBit(r))		// overscan
+		readBit(r);
+	if (readBit(r)) {
+		readBits(r, 3);
+		video->fullRange = readBit(r);
+		if (readBit(r)) {
+			video->primaries = readBits(r, 8);
+			video->transfer = readBits(r, 8);
+			video->matrix = readBits(r, 8);
+		}
+	}
+	if (readBit(r)) {
+		video->topChromaLocation = readCode(r);
+		video->bottomChromaLocation = readCode(r);
+	}
+}
+
+#pragma mark - H.264 parameter sets
+
+enum { nalTypeSPS = 7, nalTypePPS = 8, nalTypeSPSExtension = 13 };
+
+/* The level with the largest pictures, 6.2, allows a side of 1055 macroblocks. */
+enum { maxSideInMacroblocks = 8191 };
 
 static Boolean profileHasChromaFormat(unsigned profile)
 {
@@ -139,33 +177,7 @@ static void skipHRDParameters(struct bitReader *r)
 /* vui_parameters(), E.1.1 */
 static void readUsability(struct bitReader *r, struct videoParameters *video)
 {
-	static const uint8_t ratios[][2] = { { 0, 0 }, { 1, 1 }, { 12, 11 }, { 10, 11 }, { 16, 11 }, { 40, 33 }, { 24, 11 },
-		{ 20, 11 }, { 32, 11 }, { 80, 33 }, { 18, 11 }, { 15, 11 }, { 64, 33 }, { 160, 99 }, { 4, 3 }, { 3, 2 }, { 2, 1 } };
-	if (readBit(r)) {
-		unsigned index = readBits(r, 8);
-		if (index == 255) {
-			video->aspectWidth = readBits(r, 16);
-			video->aspectHeight = readBits(r, 16);
-		} else if (index < sizeof(ratios) / sizeof(*ratios)) {
-			video->aspectWidth = ratios[index][0];
-			video->aspectHeight = ratios[index][1];
-		}
-	}
-	if (readBit(r))		// overscan
-		readBit(r);
-	if (readBit(r)) {
-		readBits(r, 3);
-		video->fullRange = readBit(r);
-		if (readBit(r)) {
-			video->primaries = readBits(r, 8);
-			video->transfer = readBits(r, 8);
-			video->matrix = readBits(r, 8);
-		}
-	}
-	if (readBit(r)) {
-		video->topChromaLocation = readCode(r);
-		video->bottomChromaLocation = readCode(r);
-	}
+	readSignal(r, video);
 	if (readBit(r)) {	// timing
 		readBits(r, 32);
 		readBits(r, 32);
@@ -190,8 +202,7 @@ static void readUsability(struct bitReader *r, struct videoParameters *video)
 /* seq_parameter_set_data(), 7.3.2.1.1. False when the set is cut short or no picture can have its values. */
 static Boolean readSequenceParameterSet(const uint8_t *nal, size_t size, struct videoParameters *video)
 {
-	*video = (struct videoParameters){ .chromaFormat = 1, .lumaDepth = 8, .chromaDepth = 8, .primaries = 2, .transfer = 2,
-		.matrix = 2 };
+	*video = unspecifiedVideo;
 	struct bitReader reader = readerFor(nal, size, 4), *r = &reader;
 	Boolean separatePlanes = false;
 
@@ -289,7 +300,7 @@ static CFStringRef chromaLocation(unsigned type)
 	return NULL;
 }
 
-static CFDictionaryRef copyExtensions(const struct videoParameters *video, CFStringRef atomName, CFDataRef record)
+static CFMutableDictionaryRef copyExtensions(const struct videoParameters *video, CFStringRef atomName, CFDataRef record)
 {
 	CFMutableDictionaryRef extensions = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks,
 		&kCFTypeDictionaryValueCallBacks);
@@ -324,7 +335,7 @@ static CFDictionaryRef copyExtensions(const struct videoParameters *video, CFStr
 	return extensions;
 }
 
-#pragma mark - H.264
+#pragma mark - The decoder configuration records
 
 /* Whether the avcC record of a profile ends with the chroma format, the bit depths and the SPS extensions */
 static Boolean recordHasChromaFormat(unsigned profile)
@@ -492,5 +503,492 @@ OSStatus CMVideoFormatDescriptionCreateFromH264ParameterSets(CFAllocatorRef allo
 	status = CMVideoFormatDescriptionCreate(allocator, kCMVideoCodecType_H264, video.width, video.height, extensions,
 		formatDescriptionOut);
 	CFRelease(extensions);
+	return status;
+}
+
+#pragma mark - H.265 parameter sets
+
+enum { nalTypeVPS265 = 32, nalTypeSPS265 = 33, nalTypePPS265 = 34, nalTypePrefixSEI = 39, nalTypeSuffixSEI = 40 };
+
+/* The first bytes of profile_tier_level(), 7.3.3, as they are in the record; the rest is skipped. */
+struct profile265 {
+	uint8_t general[12];
+	unsigned subLayers;
+	Boolean nested;
+};
+
+/* sps_max_sub_layers_minus1 and what follows it, the same in a video parameter set */
+static void readProfile(struct bitReader *r, unsigned subLayersMinus1, struct profile265 *profile)
+{
+	for (int i = 0; i < 12; i++)
+		profile->general[i] = readBits(r, 8);
+	profile->subLayers = subLayersMinus1 + 1;
+	unsigned present[8] = { 0 };
+	for (unsigned i = 0; subLayersMinus1 > 0 && i < 8; i++)
+		present[i] = readBits(r, 2);
+	for (unsigned i = 0; i < subLayersMinus1; i++) {
+		if (present[i] & 2)
+			readBits(r, 88);
+		if (present[i] & 1)
+			readBits(r, 8);
+	}
+}
+
+/* video_parameter_set_rbsp(), 7.3.2.1, up to the profile */
+static Boolean readVideoParameterSet265(const uint8_t *nal, size_t size, struct profile265 *profile)
+{
+	struct bitReader r = readerFor(nal, size, 2);
+	memset(profile, 0, sizeof(*profile));
+	readBits(&r, 12);
+	unsigned subLayersMinus1 = readBits(&r, 3);
+	profile->nested = readBit(&r);
+	readBits(&r, 16);
+	readProfile(&r, subLayersMinus1, profile);
+	return !r.failed && subLayersMinus1 < 7;
+}
+
+/* scaling_list_data(), 7.3.4 */
+static void skipScalingLists265(struct bitReader *r)
+{
+	for (int size = 0; size < 4; size++) {
+		for (int matrix = 0; matrix < 6; matrix += size == 3 ? 3 : 1) {
+			int codes = 1;
+			if (readBit(r))
+				codes = (size > 1) + (size == 0 ? 16 : 64);
+			while (codes-- > 0 && !r->failed)
+				readCode(r);
+		}
+	}
+}
+
+/* A short-term reference picture set: the distances of the earlier pictures and then of the later ones */
+struct pictureSet {
+	int32_t distances[16];
+	unsigned earlier, count;
+};
+
+static void addPicture(struct bitReader *r, struct pictureSet *set, int32_t distance)
+{
+	if (set->count == 16)
+		r->failed = true;
+	else
+		set->distances[set->count++] = distance;
+}
+
+/* st_ref_pic_set(), 7.3.7. set holds the set before this one. The set has to be derived (7.4.8), since the length of the
+   next one depends on the number of its pictures. */
+static void readPictureSet(struct bitReader *r, Boolean first, struct pictureSet *set)
+{
+	if (first || !readBit(r)) {
+		uint32_t earlier = readCode(r), later = readCode(r);
+		set->earlier = set->count = 0;
+		if (earlier > 16 || later > 16 - earlier) {
+			r->failed = true;
+			return;
+		}
+		int32_t distance = 0;
+		for (uint32_t i = 0; i < earlier + later; i++) {
+			uint32_t step = readCode(r);
+			readBit(r);
+			if (step > INT16_MAX)
+				r->failed = true;
+			if (r->failed)
+				return;
+			if (i == earlier)
+				distance = 0;
+			distance += i < earlier ? -(int32_t)step - 1 : (int32_t)step + 1;
+			addPicture(r, set, distance);
+		}
+		set->earlier = earlier;
+		return;
+	}
+
+	const struct pictureSet from = *set;
+	Boolean negative = readBit(r);
+	uint32_t code = readCode(r);
+	if (code > INT16_MAX)
+		r->failed = true;
+	if (r->failed)
+		return;
+	int32_t delta = negative ? -(int32_t)code - 1 : (int32_t)code + 1;
+	Boolean kept[17];
+	for (unsigned i = 0; i <= from.count; i++)
+		kept[i] = readBit(r) || readBit(r);
+	set->count = 0;
+	for (int sign = -1; sign <= 1; sign += 2) {
+		/* the pictures on the other side come first, the last one of them foremost, and then the reference itself */
+		unsigned otherStart = sign < 0 ? from.earlier : 0, otherEnd = sign < 0 ? from.count : from.earlier;
+		unsigned start = sign < 0 ? 0 : from.earlier, end = sign < 0 ? from.earlier : from.count;
+		for (unsigned i = otherEnd; i-- > otherStart;) {
+			if (kept[i] && (from.distances[i] + delta) * sign > 0)
+				addPicture(r, set, from.distances[i] + delta);
+		}
+		if (kept[from.count] && delta * sign > 0)
+			addPicture(r, set, delta);
+		for (unsigned i = start; i < end; i++) {
+			if (kept[i] && (from.distances[i] + delta) * sign > 0)
+				addPicture(r, set, from.distances[i] + delta);
+		}
+		if (sign < 0)
+			set->earlier = set->count;
+	}
+}
+
+/* hrd_parameters(), E.2.2, with the common part */
+static void skipHRDParameters265(struct bitReader *r, unsigned subLayers)
+{
+	Boolean nal = readBit(r), vcl = readBit(r), subPicture = false;
+	if (nal || vcl) {
+		subPicture = readBit(r);
+		if (subPicture)
+			readBits(r, 19);
+		readBits(r, 8);
+		if (subPicture)
+			readBits(r, 4);
+		readBits(r, 15);
+	}
+	for (unsigned i = 0; i < subLayers; i++) {
+		Boolean lowDelay = false;
+		uint32_t count = 0;
+		if (readBit(r) || readBit(r))	// the picture rate is fixed
+			readCode(r);
+		else
+			lowDelay = readBit(r);
+		if (!lowDelay)
+			count = readCode(r);
+		if (count > 31)
+			r->failed = true;
+		for (uint32_t buffer = 0; buffer < (count + 1) * (nal + vcl) && !r->failed; buffer++) {
+			for (int code = 0; code < (subPicture ? 4 : 2); code++)
+				readCode(r);
+			readBit(r);
+		}
+	}
+}
+
+/* vui_parameters(), E.2.1 */
+static void readUsability265(struct bitReader *r, unsigned subLayers, struct videoParameters *video)
+{
+	readSignal(r, video);
+	readBit(r);
+	video->progressive = !readBit(r);
+	readBit(r);
+	if (readBit(r)) {	// default display window
+		for (int i = 0; i < 4; i++)
+			readCode(r);
+	}
+	if (readBit(r)) {	// timing
+		readBits(r, 32);
+		readBits(r, 32);
+		if (readBit(r))
+			readCode(r);
+		if (readBit(r))
+			skipHRDParameters265(r, subLayers);
+	}
+	if (readBit(r)) {	// bitstream restriction
+		readBits(r, 3);
+		uint32_t segmentation = readCode(r);
+		if (segmentation < 4096)
+			video->spatialSegmentation = segmentation;
+		for (int i = 0; i < 4; i++)
+			readCode(r);
+	}
+}
+
+/* seq_parameter_set_rbsp(), 7.3.2.2, of the base layer up to its extensions. False when the set is cut short or breaks
+   the limits of the standard. The width or the height is 0 when nothing is left of the picture. */
+static Boolean readSequenceParameterSet265(const uint8_t *nal, size_t size, struct videoParameters *video,
+	struct profile265 *profile)
+{
+	*video = unspecifiedVideo;
+	struct bitReader reader = readerFor(nal, size, 2), *r = &reader;
+	memset(profile, 0, sizeof(*profile));
+
+	readBits(r, 4);
+	unsigned subLayersMinus1 = readBits(r, 3);
+	profile->nested = readBit(r);
+	readProfile(r, subLayersMinus1, profile);
+	readCode(r);
+	video->chromaFormat = readCode(r);
+	if (subLayersMinus1 > 6 || video->chromaFormat > 3)
+		return false;
+	if (video->chromaFormat == 3)
+		readBit(r);
+	uint32_t columns = readCode(r), rows = readCode(r);
+	if (r->failed || columns > maxSideInMacroblocks * 16 || rows > maxSideInMacroblocks * 16)
+		return false;
+	int64_t width = columns, height = rows;
+	if (readBit(r)) {	// conformance window
+		unsigned unitX = video->chromaFormat == 1 || video->chromaFormat == 2 ? 2 : 1;
+		unsigned unitY = video->chromaFormat == 1 ? 2 : 1;
+		int64_t left = readCode(r), right = readCode(r), top = readCode(r), bottom = readCode(r);
+		width -= (left + right) * unitX;
+		height -= (top + bottom) * unitY;
+	}
+	video->width = width > 0 ? (int32_t)width : 0;
+	video->height = height > 0 ? (int32_t)height : 0;
+	uint32_t lumaDepth = readCode(r), chromaDepth = readCode(r), orderCountBits = readCode(r) + 4;
+	if (r->failed || lumaDepth > 8 || chromaDepth > 8 || orderCountBits > 16)
+		return false;
+	video->lumaDepth = 8 + lumaDepth;
+	video->chromaDepth = 8 + chromaDepth;
+
+	for (unsigned i = readBit(r) ? 0 : subLayersMinus1; i <= subLayersMinus1; i++) {
+		for (int code = 0; code < 3; code++)
+			readCode(r);
+	}
+	for (int code = 0; code < 6; code++)	// the sizes of the blocks
+		readCode(r);
+	if (readBit(r) && readBit(r))
+		skipScalingLists265(r);
+	readBits(r, 2);
+	if (readBit(r)) {	// PCM
+		readBits(r, 8);
+		readCode(r);
+		readCode(r);
+		readBit(r);
+	}
+	uint32_t pictureSets = readCode(r);
+	if (pictureSets > 64)
+		return false;
+	struct pictureSet set;
+	for (uint32_t i = 0; i < pictureSets && !r->failed; i++)
+		readPictureSet(r, i == 0, &set);
+	if (readBit(r)) {	// long-term reference pictures
+		uint32_t pictures = readCode(r);
+		if (pictures > 32)
+			return false;
+		for (uint32_t i = 0; i < pictures; i++)
+			readBits(r, orderCountBits + 1);
+	}
+	readBits(r, 2);
+	if (readBit(r))
+		readUsability265(r, subLayersMinus1 + 1, video);
+	return !r->failed;
+}
+
+/* The next message of supplemental enhancement information, 7.3.5. Its first bytes go into payload. */
+static Boolean readMessage(struct bitReader *r, unsigned *type, unsigned *size, uint8_t payload[24])
+{
+	/* the unit ends with a byte 0x80, and maybe zeros */
+	const uint8_t *last = r->end;
+	while (last > r->next && last[-1] == 0)
+		last--;
+	if (last - r->next < 2 && (last == r->next || r->next[0] == 0x80))
+		return false;
+	unsigned *const numbers[] = { type, size };
+	for (int i = 0; i < 2; i++) {
+		uint32_t byte;
+		*numbers[i] = 0;
+		do {
+			byte = readBits(r, 8);
+			*numbers[i] += byte;
+		} while (byte == 0xff);
+	}
+	for (unsigned i = 0; i < *size && !r->failed; i++) {
+		uint8_t byte = readBits(r, 8);
+		if (i < 24)
+			payload[i] = byte;
+	}
+	return !r->failed;
+}
+
+/* What the messages say about the picture. The first message of a type counts. */
+static void addMessageExtensions(CFMutableDictionaryRef extensions, const struct parameterSet *set)
+{
+	struct bitReader r = readerFor(set->nal, set->size, 2);
+	unsigned type, size;
+	uint8_t payload[24];
+	while (readMessage(&r, &type, &size, payload)) {
+		CFStringRef key;
+		CFTypeRef value;
+		if (type == 137 && size == 24) {
+			key = kCMFormatDescriptionExtension_MasteringDisplayColorVolume;
+		} else if (type == 144 && size == 4) {
+			key = kCMFormatDescriptionExtension_ContentLightLevelInfo;
+		} else if (type == 148 && size == 8) {
+			key = kCMFormatDescriptionExtension_AmbientViewingEnvironment;
+		} else {
+			continue;
+		}
+		value = CFDataCreate(NULL, payload, size);
+		CFDictionaryAddValue(extensions, key, value);
+		CFRelease(value);
+	}
+}
+
+/* Orders the units of the record: by type, by layer, and by the id of the set or the type of the first message. */
+static Boolean readIdentifier265(struct parameterSet *set)
+{
+	struct bitReader r = readerFor(set->nal, set->size, 2);
+	unsigned layer = (set->nal[0] & 1) << 5 | set->nal[1] >> 3;
+	uint32_t identifier, highest;
+	if (set->type == nalTypeVPS265) {
+		highest = 15;
+		identifier = readBits(&r, 4);
+	} else if (set->type == nalTypeSPS265) {
+		struct profile265 profile;
+		highest = 15;
+		readBits(&r, 4);
+		unsigned subLayersMinus1 = readBits(&r, 3);
+		if (layer == 0 || subLayersMinus1 != 7) {	// F.7.3.2.2.1
+			readBit(&r);
+			readProfile(&r, subLayersMinus1, &profile);
+		}
+		identifier = readCode(&r);
+	} else if (set->type == nalTypePPS265) {
+		highest = 63;
+		identifier = readCode(&r);
+		readCode(&r);
+	} else {
+		unsigned type = 0, size;
+		uint8_t payload[24];
+		highest = UINT16_MAX;
+		if (!readMessage(&r, &type, &size, payload))
+			return false;
+		identifier = type;
+	}
+	set->identifier = set->type << 26 | layer << 20 | identifier;
+	return !r.failed && identifier <= highest;
+}
+
+/* Sorts the NAL units, and keeps the first of those with the same id. */
+static OSStatus collectH265ParameterSets(struct parameterSet *sets, size_t *setCount, size_t count,
+	const uint8_t *const *nals, const size_t *sizes)
+{
+	for (size_t i = 0; i < count; i++) {
+		if (nals[i] == NULL || sizes[i] == 0 || sizes[i] > UINT16_MAX)
+			return kCMFormatDescriptionBridgeError_InvalidParameter;
+		struct parameterSet set = { nals[i], sizes[i], (nals[i][0] >> 1) & 0x3f };
+		Boolean message = set.type == nalTypePrefixSEI || set.type == nalTypeSuffixSEI;
+		if (!message && set.type != nalTypeVPS265 && set.type != nalTypeSPS265 && set.type != nalTypePPS265)
+			return kCMFormatDescriptionBridgeError_InvalidParameter;
+		if (sizes[i] < 3 || (nals[i][0] & 0x80) != 0 || !readIdentifier265(&set))
+			return kCMFormatDescriptionBridgeError_InvalidSerializedSampleDescription;
+		size_t same = 0;
+		while (same < *setCount && sets[same].identifier != set.identifier)
+			same++;
+		if (same == *setCount)
+			insertSet(sets, setCount, set);
+	}
+	return noErr;
+}
+
+/* The record of the sets, and in video what the first sequence parameter set of the base layer says. */
+static OSStatus copyH265Record(const struct parameterSet *sets, size_t count, int nalLength,
+	struct videoParameters *video, CFDataRef *recordOut)
+{
+	struct profile265 profile, current;
+	Boolean any = false, anyVPS = false;
+	unsigned arrays = 0;
+	for (size_t i = 0; i < count; i++) {
+		if (i == 0 || sets[i].type != sets[i - 1].type)
+			arrays++;
+		if ((sets[i].identifier >> 20 & 0x3f) != 0)	// not the base layer
+			continue;
+		if (sets[i].type == nalTypeVPS265) {
+			if (!readVideoParameterSet265(sets[i].nal, sets[i].size, &current))
+				return kCMFormatDescriptionBridgeError_InvalidSerializedSampleDescription;
+			if (!anyVPS)
+				profile = current;
+			anyVPS = true;
+			if (memcmp(profile.general, current.general, sizeof(current.general)) != 0
+				|| profile.subLayers != current.subLayers || profile.nested != current.nested)
+				return kCMFormatDescriptionBridgeError_InvalidParameter;
+		} else if (sets[i].type == nalTypeSPS265) {
+			struct videoParameters other;
+			if (!readSequenceParameterSet265(sets[i].nal, sets[i].size, &other, &current))
+				return kCMFormatDescriptionBridgeError_InvalidSerializedSampleDescription;
+			if (other.width == 0 || other.height == 0)
+				return kCMFormatDescriptionError_InvalidParameter;
+			if (!any) {
+				*video = other;
+				if (!anyVPS)
+					profile = current;
+			}
+			any = true;
+			if (other.width != video->width || other.height != video->height || other.chromaFormat != video->chromaFormat
+				|| other.lumaDepth != video->lumaDepth || other.chromaDepth != video->chromaDepth
+				|| other.spatialSegmentation != video->spatialSegmentation)
+				return kCMFormatDescriptionBridgeError_InvalidParameter;
+		}
+	}
+	if (!any)
+		return kCMFormatDescriptionError_InvalidParameter;
+
+	/* HEVCDecoderConfigurationRecord, ISO/IEC 14496-15. The parallelism type and the frame rate are 0, unknown. */
+	CFMutableDataRef record = CFDataCreateMutable(NULL, 0);
+	appendByte(record, 1);
+	CFDataAppendBytes(record, profile.general, sizeof(profile.general));
+	const uint8_t rest[] = { 0xf0 | video->spatialSegmentation >> 8, video->spatialSegmentation, 0xfc,
+		0xfc | video->chromaFormat, 0xf8 | (video->lumaDepth - 8), 0xf8 | (video->chromaDepth - 8), 0, 0,
+		profile.subLayers << 3 | profile.nested << 2 | (nalLength - 1), arrays };
+	CFDataAppendBytes(record, rest, sizeof(rest));
+	for (size_t start = 0, end; start < count; start = end) {
+		for (end = start + 1; end < count && sets[end].type == sets[start].type; end++)
+			;
+		appendByte(record, 0x80 | sets[start].type);
+		appendByte(record, (end - start) >> 8);
+		appendByte(record, end - start);
+		appendSets(record, sets + start, end - start);
+	}
+	*recordOut = record;
+	return noErr;
+}
+
+static void addExtension(const void *key, const void *value, void *extensions)
+{
+	CFDictionarySetValue(extensions, key, value);
+}
+
+/* QUIRK: some results are not documented. The sets are kept in the order of their types and ids, and only the first one of
+   those with the same id. The sequence parameter sets have to agree on the size, the chroma format and the bit depths, and
+   the video parameter sets on the profile. The first sequence parameter set and the messages also give the extensions for
+   the bit depth, the field count, the chroma location, the colors, the pixel aspect ratio and the light levels. The
+   extensions of the caller replace them; a color primary or a chroma location for the top field replaces the related ones
+   too. On an error *formatDescriptionOut stays as it is.
+   Evidence: black-box observation on macOS 26.7.3 (tier 2). Test: tests/src/coremedia_hevc_parameter_sets.c */
+OSStatus CMVideoFormatDescriptionCreateFromHEVCParameterSets(CFAllocatorRef allocator, size_t parameterSetCount,
+	const uint8_t *const *parameterSetPointers, const size_t *parameterSetSizes, int NALUnitHeaderLength,
+	CFDictionaryRef extensions, CMFormatDescriptionRef *formatDescriptionOut)
+{
+	if (formatDescriptionOut == NULL || parameterSetCount == 0)
+		return kCMFormatDescriptionError_InvalidParameter;
+	if (parameterSetPointers == NULL || parameterSetSizes == NULL
+		|| (NALUnitHeaderLength != 1 && NALUnitHeaderLength != 2 && NALUnitHeaderLength != 4))
+		return kCMFormatDescriptionBridgeError_InvalidParameter;
+
+	struct parameterSet *sets = calloc(parameterSetCount, sizeof(*sets));
+	if (sets == NULL)
+		return kCMFormatDescriptionError_AllocationFailed;
+	size_t count = 0;
+	struct videoParameters video;
+	CFDataRef record = NULL;
+	OSStatus status = collectH265ParameterSets(sets, &count, parameterSetCount, parameterSetPointers, parameterSetSizes);
+	if (status == noErr)
+		status = copyH265Record(sets, count, NALUnitHeaderLength, &video, &record);
+	if (status == noErr) {
+		video.hasUsability = true;	// the range is always told
+		CFMutableDictionaryRef all = copyExtensions(&video, CFSTR("hvcC"), record);
+		CFRelease(record);
+		setInt(all, kCMFormatDescriptionExtension_BitsPerComponent, MAX(video.lumaDepth, video.chromaDepth));
+		for (size_t i = 0; i < count; i++) {
+			if (sets[i].type >= nalTypePrefixSEI)
+				addMessageExtensions(all, &sets[i]);
+		}
+		if (extensions != NULL) {
+			if (CFDictionaryContainsKey(extensions, kCMFormatDescriptionExtension_ColorPrimaries)) {
+				CFDictionaryRemoveValue(all, kCMFormatDescriptionExtension_TransferFunction);
+				CFDictionaryRemoveValue(all, kCMFormatDescriptionExtension_YCbCrMatrix);
+			}
+			if (CFDictionaryContainsKey(extensions, kCMFormatDescriptionExtension_ChromaLocationTopField))
+				CFDictionaryRemoveValue(all, kCMFormatDescriptionExtension_ChromaLocationBottomField);
+			CFDictionaryApplyFunction(extensions, addExtension, all);
+		}
+		status = CMVideoFormatDescriptionCreate(allocator, kCMVideoCodecType_HEVC, video.width, video.height, all,
+			formatDescriptionOut);
+		CFRelease(all);
+	}
+	free(sets);
 	return status;
 }
