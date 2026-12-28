@@ -191,7 +191,7 @@ static void random_regs(uint32_t pc, int trace)
 }
 
 // A random extension word that is no address of the clock
-static uint16_t word(void)
+uint16_t word(void)
 {
 	const uint16_t w = (uint16_t) rnd();
 	return (uint16_t) (w - 0x160) < 0xC0 || w >= 0xFF00 ? 0x1000 : w;
@@ -199,13 +199,8 @@ static uint16_t word(void)
 
 // The compiled set, written here from the plan and the programmer's reference manual
 
-struct operand
-{
-	int mode, reg;
-};
-
 // The bytes of the extension words of an effective address in the brief format, or -1 for no address
-static int ea_bytes(struct operand o, int size)
+int ea_bytes(struct operand o, int size)
 {
 	if (o.mode < 5)
 		return 0;
@@ -213,37 +208,6 @@ static int ea_bytes(struct operand o, int size)
 		return 2;
 	static const int sizes[] = { 2, 4, 2, 2 };
 	return o.reg < 4 ? sizes[o.reg] : o.reg == 4 ? (size == 4 ? 4 : 2) : -1;
-}
-
-// MOVE, MOVEA, LEA, PEA, CLR and TST: the number of effective addresses, the source first, and their size; 0 for others
-static int move_form(uint16_t w, struct operand o[2], int* size)
-{
-	const int line = w >> 12, mode = w >> 3 & 7, reg = w & 7, opmode = w >> 6 & 7, other = w >> 9 & 7;
-	o[0].mode = mode;
-	o[0].reg = reg;
-	o[1].mode = opmode;
-	o[1].reg = other;
-	const int control = mode == 2 || mode == 5 || mode == 6 || (mode == 7 && reg < 4);
-	if (line >= 1 && line <= 3)
-	{
-		*size = line == 1 ? 1 : line == 3 ? 2 : 4;
-		if (ea_bytes(o[0], *size) < 0 || (*size == 1 && (mode == 1 || opmode == 1)) || (opmode == 7 && other > 1))
-			return 0;
-		return 2;
-	}
-	*size = 4;
-	if (line != 4)
-		return 0;
-	if (opmode == 7 || (w & 0xFFC0) == 0x4840)          // LEA, PEA
-		return control;
-	if ((w >> 6 & 3) == 3)
-		return 0;
-	*size = 1 << (w >> 6 & 3);
-	if ((w & 0xFF00) == 0x4200)                         // CLR
-		return mode != 1 && (mode != 7 || reg < 2);
-	if ((w & 0xFF00) == 0x4A00)                         // TST
-		return ea_bytes(o[0], *size) >= 0 && !(mode == 1 && *size == 1);
-	return 0;
 }
 
 // The length of an instruction of the compiled set that is not one of move_form's, or 0
@@ -265,7 +229,7 @@ static int other_length(uint16_t w)
 
 // Extension words that keep an address in the window or low memory, away from the clock, for small index registers;
 // returns their number. `index_a` allows an An index, whose low word moves the address down by up to 32 KiB.
-static int ea_words(struct operand o, int size, int index_a, uint16_t* out)
+int ea_words(struct operand o, int size, int index_a, uint16_t* out)
 {
 	const uint32_t r = rnd();
 	const uint16_t small = (uint16_t) ((int) (r % 0x200) - 0x100);
@@ -289,6 +253,33 @@ static int ea_words(struct operand o, int size, int index_a, uint16_t* out)
 	}
 }
 
+int sweep_operands(const struct operand* o, int count, int size)
+{
+	int compiled = 1;
+	uint32_t end = CODE + 2;
+	for (int k = 0; k < count; k++)
+	{
+		uint16_t ext[2];
+		const int n = ea_words(o[k], size, 1, ext);
+		if (o[k].mode == 6 || (o[k].mode == 7 && o[k].reg == 3))
+		{
+			for (int i = 0; i < 8; i++)
+				wr32(R_D(i), rnd() % 64);
+			// now and then the full format, which is left to the interpreter
+			if (!(rnd() % 8))
+			{
+				ext[0] |= 0x100;
+				compiled = 0;
+			}
+		}
+		put(end, ext, n);
+		end += 2 * n;
+	}
+	for (uint32_t i = 0; i < 12; i += 2)
+		wr16(end + i, i ? word() : ILLEGAL);
+	return compiled;
+}
+
 static void sweep(long passes)
 {
 	long ran = 0;
@@ -298,37 +289,14 @@ static void sweep(long passes)
 			reseed(pass * 0x10000 + op);
 			memcpy(at(base), pristine, GUEST_SIZE);
 			random_regs(CODE, 0);
-			struct operand o[2];
-			int size;
-			const int operands = move_form((uint16_t) op, o, &size);
-			const int length = other_length((uint16_t) op);
-			int in_set = operands || length;
 			wr16(CODE, (uint16_t) op);
-			if (operands)
-			{
-				uint32_t end = CODE + 2;
-				for (int k = 0; k < operands; k++)
-				{
-					uint16_t ext[2];
-					const int n = ea_words(o[k], size, 1, ext);
-					if (o[k].mode == 6 || (o[k].mode == 7 && o[k].reg == 3))
-					{
-						for (int i = 0; i < 8; i++)
-							wr32(R_D(i), rnd() % 64);
-						// now and then the full format, which is left to the interpreter
-						if (!(rnd() % 8))
-						{
-							ext[0] |= 0x100;
-							in_set = 0;
-						}
-					}
-					put(end, ext, n);
-					end += 2 * n;
-				}
-				for (uint32_t i = 0; i < 12; i += 2)
-					wr16(end + i, i ? word() : ILLEGAL);
-			}
-			else if (length == 4)
+			int in_set = move_sweep((uint16_t) op);
+			const int length = in_set < 0 ? other_length((uint16_t) op) : 0;
+			if (in_set < 0)
+				in_set = length > 0;
+			else
+				goto laid_out;
+			if (length == 4)
 			{
 				// a displacement within the window, odd now and then
 				const uint16_t disp = (uint16_t) (((rnd() % 0x1000) - 0x800) & ~1u) | !(rnd() & 7);
@@ -344,6 +312,7 @@ static void sweep(long passes)
 			else
 				for (uint32_t i = 2; i < 24; i += 2)
 					wr16(CODE + i, word());
+		laid_out:;
 			const uint64_t count = compiled_instructions();
 			compare(1);
 			if (in_set)
@@ -361,7 +330,7 @@ static void sweep(long passes)
 enum { MOVEQ, ADD, SUB, CMP, ADDQ, SUBQ, BCC, DBCC, OTHER, MOVE, MOVEA, LEA, PEA, CLR, TST, KINDS };
 
 // A register that a memory operand goes through: mostly one of three, so that source and destination alias
-static int pointer_register(void)
+int pointer_register(void)
 {
 	const uint32_t r = rnd();
 	return r & 3 ? (int) (r >> 2) % 3 : (int) (r >> 2 & 7);
@@ -369,7 +338,7 @@ static int pointer_register(void)
 
 // An effective address for a random program. A store stays above the code, so it is not indexed by an address register;
 // `modes` is a set of the 12 modes.
-static struct operand random_operand(unsigned modes)
+struct operand random_operand(unsigned modes)
 {
 	int m;
 	do
@@ -381,67 +350,6 @@ static struct operand random_operand(unsigned modes)
 	else if (m < 7)
 		o.reg = pointer_register();
 	return o;
-}
-
-// MOVE and its relatives with memory operands; returns the number of words
-static int memory_instruction(int kind, uint16_t* out)
-{
-	// bits are modes: Dn, An, (An), (An)+, -(An), (d16,An), (d8,An,Xn), abs.W, abs.L, (d16,PC), (d8,PC,Xn), immediate
-	const int sz = rnd() % 3, size = 1 << sz;
-	const uint16_t move_line = (uint16_t) ((sz == 0 ? 1 : sz == 1 ? 3 : 2) << 12);
-	struct operand src = { 0, 0 }, dst = { 0, 0 };
-	int operands = 1, n = 1;
-	uint16_t op = 0;
-	switch (kind)
-	{
-		case MOVE:
-			src = random_operand(size == 1 ? 0xFFD : 0xFFF);
-			dst = random_operand(0x1FD);
-			operands = 2;
-			op = move_line;
-			break;
-		case MOVEA:
-			// mostly from registers and immediates, or the pointers soon point nowhere
-			src = random_operand(rnd() % 8 ? 0x802 : 0xFFF);
-			dst.mode = 1;
-			dst.reg = pointer_register();
-			operands = 2;
-			op = rnd() & 1 ? 0x2000 : 0x3000;
-			break;
-		case LEA:
-			// not pc-relative: a store through a pointer into the code could hit the two words that follow it
-			src = random_operand(0x1E4);
-			op = (uint16_t) (0x41C0 | pointer_register() << 9);
-			break;
-		case PEA:
-			src = random_operand(0x1E4);
-			op = 0x4840;
-			break;
-		case CLR:
-			src = random_operand(0x1FD);
-			op = (uint16_t) (0x4200 | sz << 6);
-			break;
-		default:
-			src = random_operand(size == 1 ? 0xFFD : 0xFFF);
-			op = (uint16_t) (0x4A00 | sz << 6);
-	}
-	op |= (uint16_t) (src.mode << 3 | src.reg);
-	const int ea_size = kind == MOVEA ? (op >> 12 == 3 ? 2 : 4) : size;
-	const int loads = kind != CLR && kind != LEA && kind != PEA;
-	n += ea_words(src, ea_size, kind != CLR && loads, out + n);
-	if (operands == 2)
-	{
-		op |= (uint16_t) (dst.reg << 9 | dst.mode << 6);
-		n += ea_words(dst, ea_size, 0, out + n);
-	}
-	// an immediate that becomes a pointer is one into the window
-	if (kind == MOVEA && src.mode == 7 && src.reg == 4 && ea_size == 4)
-	{
-		out[1] = HI(DATA);
-		out[2] = (uint16_t) (LO(DATA) + (rnd() & 0x3FFF));
-	}
-	out[0] = op;
-	return n;
 }
 
 // A program of 1 to 32 instructions, most of them compiled ones, with branches between them and an end at stub 0
@@ -457,19 +365,18 @@ static void program(uint32_t pc)
 		kind[i] = rnd() % KINDS;
 		if (kind[i] == OTHER && rnd() % 2)
 			kind[i] = rnd() % BCC;
-		if (kind[i] >= MOVE)
-			length[i] = 2 * memory_instruction(kind[i], words[i]);
+		if (kind[i] == MOVEQ || kind[i] >= MOVE)
+			length[i] = 2 * move_random(words[i]);
 		else
 			length[i] = kind[i] == DBCC || (kind[i] == BCC && !(rnd() % 4)) ? 4 : 2;
 		off[i + 1] = off[i] + length[i];
 	}
 	for (int i = 0; i < n; i++)
 	{
-		const uint16_t reg = rnd() & 7, other = rnd() & 7, data = rnd() & 0xFF;
+		const uint16_t reg = rnd() & 7, other = rnd() & 7;
 		uint16_t op = 0;
 		switch (kind[i])
 		{
-			case MOVEQ: op = 0x7000 | reg << 9 | data; break;
 			case ADD: op = 0xD080 | reg << 9 | other; break;
 			case SUB: op = 0x9080 | reg << 9 | other; break;
 			case CMP: op = 0xB080 | reg << 9 | other; break;

@@ -4,6 +4,122 @@
 
 #include "m68k_jit_diff.h"
 
+// MOVE, MOVEA, LEA, PEA, CLR and TST: the number of effective addresses, the source first, and their size; 0 for others
+static int move_form(uint16_t w, struct operand o[2], int* size)
+{
+	const int line = w >> 12, mode = w >> 3 & 7, reg = w & 7, opmode = w >> 6 & 7, other = w >> 9 & 7;
+	o[0].mode = mode;
+	o[0].reg = reg;
+	o[1].mode = opmode;
+	o[1].reg = other;
+	const int control = mode == 2 || mode == 5 || mode == 6 || (mode == 7 && reg < 4);
+	if (line >= 1 && line <= 3)
+	{
+		*size = line == 1 ? 1 : line == 3 ? 2 : 4;
+		if (ea_bytes(o[0], *size) < 0 || (*size == 1 && (mode == 1 || opmode == 1)) || (opmode == 7 && other > 1))
+			return 0;
+		return 2;
+	}
+	*size = 4;
+	if (line != 4)
+		return 0;
+	if (opmode == 7 || (w & 0xFFC0) == 0x4840)          // LEA, PEA
+		return control;
+	if ((w >> 6 & 3) == 3)
+		return 0;
+	*size = 1 << (w >> 6 & 3);
+	if ((w & 0xFF00) == 0x4200)                         // CLR
+		return mode != 1 && (mode != 7 || reg < 2);
+	if ((w & 0xFF00) == 0x4A00)                         // TST
+		return ea_bytes(o[0], *size) >= 0 && !(mode == 1 && *size == 1);
+	return 0;
+}
+
+int move_sweep(uint16_t op)
+{
+	if (op >> 12 == 7 && !(op & 0x100))                   // MOVEQ
+	{
+		wr16(CODE + 2, ILLEGAL);
+		return 1;
+	}
+	struct operand o[2];
+	int size;
+	const int operands = move_form(op, o, &size);
+	return operands ? sweep_operands(o, operands, size) : -1;
+}
+
+enum { MOVEQ, MOVE, MOVEA, LEA, PEA, CLR, TST, KINDS };
+
+// MOVE and its relatives with memory operands; returns the number of words
+static int memory_instruction(int kind, uint16_t* out)
+{
+	// bits are modes: Dn, An, (An), (An)+, -(An), (d16,An), (d8,An,Xn), abs.W, abs.L, (d16,PC), (d8,PC,Xn), immediate
+	const int sz = rnd() % 3, size = 1 << sz;
+	const uint16_t move_line = (uint16_t) ((sz == 0 ? 1 : sz == 1 ? 3 : 2) << 12);
+	struct operand src = { 0, 0 }, dst = { 0, 0 };
+	int operands = 1, n = 1;
+	uint16_t op = 0;
+	switch (kind)
+	{
+		case MOVE:
+			src = random_operand(size == 1 ? 0xFFD : 0xFFF);
+			dst = random_operand(0x1FD);
+			operands = 2;
+			op = move_line;
+			break;
+		case MOVEA:
+			// mostly from registers and immediates, or the pointers soon point nowhere
+			src = random_operand(rnd() % 8 ? 0x802 : 0xFFF);
+			dst.mode = 1;
+			dst.reg = pointer_register();
+			operands = 2;
+			op = rnd() & 1 ? 0x2000 : 0x3000;
+			break;
+		case LEA:
+			// not pc-relative: a store through a pointer into the code could hit the two words that follow it
+			src = random_operand(0x1E4);
+			op = (uint16_t) (0x41C0 | pointer_register() << 9);
+			break;
+		case PEA:
+			src = random_operand(0x1E4);
+			op = 0x4840;
+			break;
+		case CLR:
+			src = random_operand(0x1FD);
+			op = (uint16_t) (0x4200 | sz << 6);
+			break;
+		default:
+			src = random_operand(size == 1 ? 0xFFD : 0xFFF);
+			op = (uint16_t) (0x4A00 | sz << 6);
+	}
+	op |= (uint16_t) (src.mode << 3 | src.reg);
+	const int ea_size = kind == MOVEA ? (op >> 12 == 3 ? 2 : 4) : size;
+	const int loads = kind != CLR && kind != LEA && kind != PEA;
+	n += ea_words(src, ea_size, kind != CLR && loads, out + n);
+	if (operands == 2)
+	{
+		op |= (uint16_t) (dst.reg << 9 | dst.mode << 6);
+		n += ea_words(dst, ea_size, 0, out + n);
+	}
+	// an immediate that becomes a pointer is one into the window
+	if (kind == MOVEA && src.mode == 7 && src.reg == 4 && ea_size == 4)
+	{
+		out[1] = HI(DATA);
+		out[2] = (uint16_t) (LO(DATA) + (rnd() & 0x3FFF));
+	}
+	out[0] = op;
+	return n;
+}
+
+int move_random(uint16_t* words)
+{
+	const int kind = rnd() % KINDS;
+	if (kind != MOVEQ)
+		return memory_instruction(kind, words);
+	words[0] = (uint16_t) (0x7000 | (rnd() & 7) << 9 | (rnd() & 0xFF));
+	return 1;
+}
+
 // MOVE of 1, 2 or 4 bytes from effective address (sm, sr) to (dm, dr)
 static uint16_t move_op(int size, int dm, int dr, int sm, int sr)
 {

@@ -79,5 +79,28 @@ void one_access(const uint16_t* words, size_t n, uint32_t a0, uint32_t a1);
 void store_into_code(uint32_t pc, const uint16_t* words, size_t n, uint32_t a0, uint32_t d0);
 void move_directed(void);
 void branch_directed(void);
+uint16_t word(void);
+
+struct operand
+{
+	int mode, reg;
+};
+
+// The bytes of the extension words of an effective address in the brief format, or -1 for no address
+int ea_bytes(struct operand o, int size);
+// Extension words for an effective address that keep it in the window or in low memory, away from the clock, when the
+// data registers that index it are small; returns their number. An address register indexes only with its low word,
+// which `index_a` allows: it moves the address down by up to 32 KiB.
+int ea_words(struct operand o, int size, int index_a, uint16_t* out);
+// The sweep's layout of an instruction whose operands follow the opcode in order, from CODE + 2 on; returns 0 when one of
+// them is in the full format, which is left to the interpreter, and 1 otherwise
+int sweep_operands(const struct operand* o, int count, int size);
+// A register that a memory operand goes through: mostly one of three, so that source and destination alias
+int pointer_register(void);
+// An effective address for a random program; `modes` is a set of the 12 modes
+struct operand random_operand(unsigned modes);
+
+int move_sweep(uint16_t op);
+int move_random(uint16_t* words);
 
 #endif
