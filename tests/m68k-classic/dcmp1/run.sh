@@ -22,9 +22,9 @@ try:
 except OSError:
 	print("FAIL: SIZE flags %s: no result" % sys.argv[2])
 	sys.exit(1)
-got = struct.unpack(">4s4s4sII4shhhhh", r[:34])
-want = (b"DCM1", b"SEG2", b"ABCD", 304, 304, b"NINE", 0, -186, 0, -185, 0)
-names = ("magic", "segment 2", "data", "SizeRsrc", "MaxSizeRsrc", "type 9 data", "ResError", "missing dcmp", "its handle", "bad header", "its handle")
+got = struct.unpack(">4s4s4sII4shhhhhh", r[:36])
+want = (b"DCM1", b"SEG2", b"ABCD", 304, 304, b"NINE", 0, -186, 0, -185, 0, -185)
+names = ("magic", "segment 2", "data", "SizeRsrc", "MaxSizeRsrc", "type 9 data", "ResError", "missing dcmp", "its handle", "bad header", "its handle", "too long")
 bad = [(n, g, w) for n, g, w in zip(names, got, want) if g != w]
 for n, g, w in bad:
 	print("FAIL: SIZE flags %s: %s is %r, not %r" % (sys.argv[2], n, g, w))

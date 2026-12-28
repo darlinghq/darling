@@ -23,6 +23,7 @@ def type9(data, dcmp, key):
 
 text = b"ABCD" + b"x" * 300
 files = {"test128": type8(text, 128), "test129": type9(b"NINE9999", 129, 0x5A), "test130": type8(text, 999),
-	"test131": type8(text, 128, kind=7), "code2z": type8(open(d + "/code2.bin", "rb").read(), 128)}
+	"test131": type8(text, 128, kind=7),
+	"test132": type8(text, 128)[:8] + struct.pack(">I", 0x1000000) + type8(text, 128)[12:], "code2z": type8(open(d + "/code2.bin", "rb").read(), 128)}
 for name, data in files.items():
 	open("%s/%s" % (d, name), "wb").write(data)

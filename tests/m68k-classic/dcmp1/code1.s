@@ -47,7 +47,9 @@ main:
 	move.l a2,d0
 	beq 5f
 	move.w #1,G_RECORD + R_BADH(a5)
-5:
+5:	move.w #132,d3
+	bsr get
+	move.w d4,G_RECORD + R_LENGTH(a5)
 	bsr clear_pb
 	bsr set_name
 	lea G_PB(a5),a0

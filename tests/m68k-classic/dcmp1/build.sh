@@ -19,6 +19,6 @@ python3 -B -I "$HERE/pack.py" "$OUT"
 # 0x01: the compressed attribute. SIZE -1: 32-bit clean
 python3 -B -I "$HERE/../common/mkrsrc.py" "$OUT/dcmp1.rsrc" CODE:0="$OUT/code0.bin" CODE:1:0x20="$OUT/code1.bin" \
 	CODE:2:0x01="$OUT/code2z" dcmp:128="$OUT/dcmp8.bin" dcmp:129="$OUT/dcmp9.bin" TEST:128:0x01="$OUT/test128" TEST:129:0x01="$OUT/test129" \
-	TEST:130:0x01="$OUT/test130" TEST:131:0x01="$OUT/test131" "SIZE:-1=hex:${SIZE_FLAGS:-4080}00080000""00060000"
+	TEST:130:0x01="$OUT/test130" TEST:131:0x01="$OUT/test131" TEST:132:0x01="$OUT/test132" "SIZE:-1=hex:${SIZE_FLAGS:-4080}00080000""00060000"
 : > "$OUT/dcmp1"
 echo "fixture: $OUT/dcmp1, $OUT/dcmp1.rsrc"

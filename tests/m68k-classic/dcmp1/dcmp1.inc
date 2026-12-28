@@ -31,6 +31,7 @@
 	.set R_MISSINGH, 28		| word: 1 if that gave a handle
 	.set R_BAD, 30			| word: ResError for 'TEST' 131, whose header type is unknown (-185)
 	.set R_BADH, 32			| word: 1 if that gave a handle
+	.set R_LENGTH, 34		| word: ResError for 'TEST' 132, whose header gives more than a resource can hold (-185)
 	.set RECORD_SIZE, 36
 	.set RECORD_MAGIC, 0x44434D31
 	.set PB_SIZE, 128
