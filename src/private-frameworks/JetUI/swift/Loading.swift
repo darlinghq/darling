@@ -54,12 +54,9 @@ open class JULoadingViewController: NSViewController {
 }
 
 extension ViewWillDisappearReason {
-    // Nothing tells one reason from another. JetEngine's type has no contents and no public initializer.
+    // Nothing tells one reason from another.
     public static func inferred(for viewController: NSViewController) -> ViewWillDisappearReason {
-        precondition(MemoryLayout<ViewWillDisappearReason>.size == 0)
-        let reason = UnsafeMutablePointer<ViewWillDisappearReason>.allocate(capacity: 1)
-        defer { reason.deallocate() }
-        return reason.move()
+        ViewWillDisappearReason()
     }
 }
 
