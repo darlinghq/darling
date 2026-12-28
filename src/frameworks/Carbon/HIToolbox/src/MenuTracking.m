@@ -1497,8 +1497,6 @@ static CGRect clampToDisplay(CGRect frame)
 	return frame;
 }
 
-// Opens the menu as the next level, with the top-left corner of the window at origin; popUpItem
-// moves the window so that the item is at origin
 // A menu that is tracked holds the pointer and the keyboard of the window system where it can (X11), so that a click
 // anywhere else reaches the tracking and ends it
 static void holdMenuInput(const struct MenuWindow* win)
@@ -1507,6 +1505,8 @@ static void holdMenuInput(const struct MenuWindow* win)
 		[[_CGSConnectionForID(win->connection) windowForId: win->window] setToplevelHoldsInputForMenu: YES];
 }
 
+// Opens the menu as the next level, with the top-left corner of the window at origin; popUpItem
+// moves the window so that the item is at origin
 static bool openLevel(struct Tracking* tracking, MenuRef menu, CGPoint origin, MenuItemIndex popUpItem)
 {
 	if (tracking->depth >= kMaxLevels)
