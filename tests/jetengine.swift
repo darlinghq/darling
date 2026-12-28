@@ -314,5 +314,27 @@ PageRenderEvent.willPerformAction()
 PageRenderMetricsPresenter.enableExtendedLaunchSupport()
 check(PageRenderMetricsPresenter.pageEndNotification.rawValue.isEmpty == false, "page end notification")
 
+// Actions.
+struct Buy: ActionModel { let item: String }
+struct Unknown: ActionModel {}
+struct Buyer: ActionImplementation {
+	func perform(_ action: Buy, asPartOf graph: BaseObjectGraph) -> Promise<ActionOutcome> {
+		log.append("\(action.item) in \(graph.name)")
+		return Promise(value: .performed)
+	}
+}
+var dispatcher = ActionDispatcher<BaseObjectGraph>()
+dispatcher.add(Buyer())
+log = []
+var outcomes: [ActionOutcome] = []
+for action: ActionModel in [Buy(item: "hat"), Unknown()] {
+	dispatcher.perform(action, withMetrics: .notProcessed, asPartOf: empty).then(
+		perform: { outcomes.append($0) }, orCatchError: { _ in }, on: queue)
+}
+queue.sync {}
+check(log == ["hat in empty"], "the added implementation runs")
+check(outcomes == [.performed, .unsupported], "an action without one is unsupported")
+_ = FlowActionPresentation.stackPush
+
 print("failures \(failures)")
 exit(failures == 0 ? 0 : 1)
