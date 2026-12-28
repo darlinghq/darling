@@ -177,6 +177,16 @@ cc -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -Isrc/startup tests/launcher/locale.c 
 covers the mapping from `LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, `LC_TIME` and `LANG` to the `AppleLocale` and `AppleLanguages` a new prefix gets in its
 `/Library/Preferences/.GlobalPreferences.plist`, and that existing values there are never changed.
 
+## Time zone
+
+```sh
+cc -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -Isrc/startup tests/launcher/timezone.c src/startup/launcher-timezone.c -o /tmp/timezone-test
+/tmp/timezone-test
+```
+
+covers the zone name taken from the host's `/etc/localtime` and the link a prefix gets as its own
+(`/var/db/timezone/zoneinfo/<zone>`, as on macOS), also when the host's file names no zone.
+
 ## Host paths in the guest
 
 ```sh
