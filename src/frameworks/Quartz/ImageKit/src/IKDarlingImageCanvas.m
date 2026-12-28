@@ -27,6 +27,11 @@ static const CGFloat IKDarlingMaximumZoom = 100;
 
 @implementation IKDarlingImageCanvas
 
+- (CGFloat)limitZoom:(CGFloat)zoom
+{
+    return MIN(MAX(zoom, _minimumZoom), _maximumZoom);
+}
+
 // Every change of the zoom factor goes through here: it is limited, and what is not a positive
 // finite number is refused. Callers tell the observers of the host view, before and once the
 // layout has followed: an observer may convert points. They tell them only of a real change, so
@@ -35,13 +40,13 @@ static const CGFloat IKDarlingMaximumZoom = 100;
 {
     if (!isfinite(zoom) || zoom <= 0)
         return NO;
-    _zoom = MIN(MAX(zoom, IKDarlingMinimumZoom), IKDarlingMaximumZoom);
+    _zoom = [self limitZoom: zoom];
     return YES;
 }
 
 - (BOOL)willChangeZoomTo:(CGFloat)zoom
 {
-    if (!isfinite(zoom) || zoom <= 0 || MIN(MAX(zoom, IKDarlingMinimumZoom), IKDarlingMaximumZoom) == _zoom)
+    if (!isfinite(zoom) || zoom <= 0 || [self limitZoom: zoom] == _zoom)
         return NO;
     [[_scroll superview] willChangeValueForKey: @"zoomFactor"];
     return YES;
@@ -54,6 +59,8 @@ static const CGFloat IKDarlingMaximumZoom = 100;
     if ((self = [super initWithFrame: NSZeroRect])) {
         _scroll = scroll;
         _zoom = 1;
+        _minimumZoom = IKDarlingMinimumZoom;
+        _maximumZoom = IKDarlingMaximumZoom;
         _autoresizes = YES;
     }
     return self;
@@ -173,17 +180,25 @@ static const CGFloat IKDarlingMaximumZoom = 100;
 // GUESS: a URL that cannot be read leaves the view as it is. No EXIF orientation is applied.
 - (void)setImageWithURL:(NSURL *)url
 {
+    [self setImageWithURL: url index: 0];
+}
+
+- (BOOL)setImageWithURL:(NSURL *)url index:(NSUInteger)index
+{
     CGImageSourceRef source = url ? CGImageSourceCreateWithURL((CFURLRef)url, NULL) : NULL;
     if (!source)
-        return;
-    CGImageRef image = CGImageSourceCreateImageAtIndex(source, 0, NULL);
+        return NO;
+    CGImageRef image = index < CGImageSourceGetCount(source)
+        ? CGImageSourceCreateImageAtIndex(source, index, NULL) : NULL;
+    BOOL loaded = image != NULL;
     if (image) {
-        NSDictionary *properties = (NSDictionary *)CGImageSourceCopyPropertiesAtIndex(source, 0, NULL);
+        NSDictionary *properties = (NSDictionary *)CGImageSourceCopyPropertiesAtIndex(source, index, NULL);
         [self setImage: image imageProperties: properties];
         [properties release];
         CGImageRelease(image);
     }
     CFRelease(source);
+    return loaded;
 }
 
 - (CGImageRef)image { return _image; }
@@ -245,6 +260,21 @@ static const CGFloat IKDarlingMaximumZoom = 100;
     [self tileDocument];
     if (changes)
         [self didChangeZoom];
+}
+
+- (CGFloat)fittingZoom
+{
+    CGFloat zoom = _image ? [self zoomFittingSize: [self imageBounds].size] : 0;
+    return zoom > 0 ? [self limitZoom: zoom] : _zoom;
+}
+
+- (void)setMinimumZoom:(CGFloat)minimum maximumZoom:(CGFloat)maximum
+{
+    if (!isfinite(minimum) || minimum <= 0 || !isfinite(maximum) || maximum <= 0)
+        return;
+    _minimumZoom = minimum;
+    _maximumZoom = maximum;
+    [self changeZoom: _zoom angle: _angle center: NULL];
 }
 
 - (void)zoomToImageRect:(NSRect)rect

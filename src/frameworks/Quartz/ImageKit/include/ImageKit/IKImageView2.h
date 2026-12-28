@@ -27,6 +27,27 @@
 @interface IKImageView2 : NSView {
     IKImageView2ScrollView *_scrollView;
     IKDarlingImageCanvas *_canvas;
+    BOOL _loadsSynchronously;
 }
 #include <ImageKit/IKImageViewAPI.h>
+
+// INFERRED: signatures, types and behaviour below come from the selector names and from how
+// Preview calls them.
+- (void)setImageURL:(NSURL *)url imageAtIndex:(NSUInteger)index
+    withDisplayProperties:(NSDictionary *)properties;
+- (NSScrollView *)scrollView;
+- (NSRect)imageRectInView;
+- (NSPoint)convertPointToImage:(NSPoint)viewPoint;
+- (CGFloat)minZoomFactor;
+- (void)setMinZoomFactor:(CGFloat)zoomFactor;
+- (CGFloat)maxZoomFactor;
+- (void)setMaxZoomFactor:(CGFloat)zoomFactor;
+- (CGFloat)zoomToFitScaleFactor;
+- (BOOL)stickyZoomToFit;
+- (void)setStickyZoomToFit:(BOOL)flag;
+- (void)setZoomFactor:(CGFloat)zoomFactor centeredAtImagePoint:(NSPoint)point
+    animate:(BOOL)animate stickyFit:(BOOL)stickyFit;
+- (BOOL)isAnimatingTransform;
+- (BOOL)loadsSynchronously;
+- (void)setLoadsSynchronously:(BOOL)flag;
 @end

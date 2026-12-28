@@ -17,6 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#import <ImageKit/ImageKit.h>
 #import <ImageKit/IKImageView2.h>
 #import <darling-stub-forwarding.h>
 #import "IKDarlingImageCanvas.h"
@@ -38,5 +39,86 @@
 }
 
 #include "IKImageViewMethods.inc"
+
+// An image point in the middle of the view, as far as the scroll range allows.
+- (void)ik_centerImagePoint:(NSPoint)point
+{
+    [_canvas scrollToImageRect: NSMakeRect(point.x, point.y, 0, 0)];
+}
+
+- (void)setImageURL:(NSURL *)url imageAtIndex:(NSUInteger)index
+    withDisplayProperties:(NSDictionary *)properties
+{
+    if (![_canvas setImageWithURL: url index: index])
+        return;
+    CGFloat zoom = [[properties objectForKey: kIKInitialZoomFactor] doubleValue];
+    if ([[properties objectForKey: kIKZoomToFitOnStart] boolValue])
+        [_canvas zoomToFit];
+    else if (zoom > 0)
+        [self setZoomFactor: zoom];
+    NSNumber *sticky = [properties objectForKey: kIKKeepZoomToFitSticky];
+    if (sticky)
+        [self setStickyZoomToFit: [sticky boolValue]];
+    NSValue *center = [properties objectForKey: kIKInitialCenter];
+    if (center && !_canvas->_fits)
+        [self ik_centerImagePoint: [center pointValue]];
+    [[NSNotificationCenter defaultCenter]
+        postNotificationName: IKImageCompletedInitialLoadingNotification object: self];
+}
+
+- (NSScrollView *)scrollView { return _scrollView; }
+
+- (NSRect)imageRectInView
+{
+    NSSize size = [self imageSize];
+    return [self image] ? [self convertImageRectToViewRect: NSMakeRect(0, 0, size.width, size.height)]
+        : NSZeroRect;
+}
+
+- (NSPoint)convertPointToImage:(NSPoint)viewPoint
+{
+    return [self convertViewPointToImagePoint: viewPoint];
+}
+
+- (CGFloat)minZoomFactor { return _canvas->_minimumZoom; }
+- (CGFloat)maxZoomFactor { return _canvas->_maximumZoom; }
+
+- (void)setMinZoomFactor:(CGFloat)zoomFactor
+{
+    [_canvas setMinimumZoom: zoomFactor maximumZoom: _canvas->_maximumZoom];
+}
+
+- (void)setMaxZoomFactor:(CGFloat)zoomFactor
+{
+    [_canvas setMinimumZoom: _canvas->_minimumZoom maximumZoom: zoomFactor];
+}
+
+- (CGFloat)zoomToFitScaleFactor { return [_canvas fittingZoom]; }
+- (BOOL)stickyZoomToFit { return _canvas->_fits && _canvas->_autoresizes; }
+
+- (void)setStickyZoomToFit:(BOOL)flag
+{
+    if (flag) {
+        _canvas->_autoresizes = YES;
+        [_canvas zoomToFit];
+    } else {
+        _canvas->_fits = NO;
+    }
+}
+
+- (void)setZoomFactor:(CGFloat)zoomFactor centeredAtImagePoint:(NSPoint)point
+    animate:(BOOL)animate stickyFit:(BOOL)stickyFit
+{
+    if (stickyFit) {
+        [self setStickyZoomToFit: YES];
+    } else {
+        [self setZoomFactor: zoomFactor];
+        [self ik_centerImagePoint: point];
+    }
+}
+
+- (BOOL)isAnimatingTransform { return NO; }
+- (BOOL)loadsSynchronously { return _loadsSynchronously; }
+- (void)setLoadsSynchronously:(BOOL)flag { _loadsSynchronously = flag; }
 
 @end

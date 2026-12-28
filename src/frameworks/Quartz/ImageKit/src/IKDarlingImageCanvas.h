@@ -35,8 +35,10 @@
     CGFloat _angle;
     BOOL _flipHorizontal;
     BOOL _flipVertical;
-    BOOL _fits;
 @public
+    BOOL _fits; // fit again when the host view is resized
+    CGFloat _minimumZoom;
+    CGFloat _maximumZoom;
     BOOL _autoresizes;
     BOOL _supportsDragAndDrop;
     BOOL _editable;
@@ -50,6 +52,8 @@
 - (void)relayout;
 - (void)setImage:(CGImageRef)image imageProperties:(NSDictionary *)properties;
 - (void)setImageWithURL:(NSURL *)url;
+// NO, and nothing changes, if the file has no such image.
+- (BOOL)setImageWithURL:(NSURL *)url index:(NSUInteger)index;
 - (CGImageRef)image;
 - (NSSize)imageSize;
 - (NSDictionary *)imageProperties;
@@ -59,6 +63,9 @@
 - (void)setRotationAngle:(CGFloat)angle center:(const NSPoint *)imagePoint;
 - (CGFloat)rotationAngle;
 - (void)zoomToFit;
+- (CGFloat)fittingZoom;
+// Limits that are not positive finite numbers are refused.
+- (void)setMinimumZoom:(CGFloat)minimum maximumZoom:(CGFloat)maximum;
 - (void)zoomToImageRect:(NSRect)rect;
 - (void)flipHorizontal:(BOOL)horizontal;
 - (void)scrollToImagePoint:(NSPoint)point;

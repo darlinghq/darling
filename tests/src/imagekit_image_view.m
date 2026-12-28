@@ -133,6 +133,17 @@ static void testView(CGImageRef image)
 	[view release];
 }
 
+static NSString *writeImage(CGImageRef image)
+{
+	NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:
+		[NSString stringWithFormat: @"imagekit-%d.png", getpid()]];
+	NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithCGImage: image];
+	CHECK([[rep representationUsingType: NSPNGFileType properties: [NSDictionary dictionary]]
+		writeToFile: path atomically: YES]);
+	[rep release];
+	return path;
+}
+
 static BOOL isAt(IKImageView *view, NSPoint image, NSPoint expected)
 {
 	NSPoint p = [view convertImagePointToViewPoint: image];
@@ -147,6 +158,7 @@ static BOOL isAt(IKImageView *view, NSPoint image, NSPoint expected)
 @implementation Observer
 - (void)observeValueForKeyPath:(NSString *)path ofObject:(id)object change:(NSDictionary *)change
 	context:(void *)context { count++; }
+- (void)loaded:(NSNotification *)notification { count++; }
 @end
 
 @interface OwnDrawing : IKImageView
@@ -217,12 +229,7 @@ static void testDetails(CGImageRef image)
 	[view setZoomFactor: 1e9];
 	GUESS(near([view zoomFactor], 100));
 
-	NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:
-		[NSString stringWithFormat: @"imagekit-%d.png", getpid()]];
-	NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithCGImage: image];
-	CHECK([[rep representationUsingType: NSPNGFileType properties: [NSDictionary dictionary]]
-		writeToFile: path atomically: YES]);
-	[rep release];
+	NSString *path = writeImage(image);
 	[view setImage: NULL imageProperties: nil];
 	[view setImageWithURL: [NSURL fileURLWithPath: path]];
 	CHECK(NSEqualSizes([view imageSize], NSMakeSize(40, 20)));
@@ -279,6 +286,74 @@ static void testView2(CGImageRef image)
 	CHECK([view performSelector: NSSelectorFromString(@"notAMethodOfThisClass")] == nil);
 	[view release];
 }
+
+static void testPreview(CGImageRef image)
+{
+	CHECK(kIKInitialZoomFactor != nil && kIKInitialCenter != nil && kIKZoomToFitOnStart != nil);
+	CHECK(kIKKeepZoomToFitSticky != nil && kIKGeometryChanged != nil);
+	CHECK(IKImageCompletedInitialLoadingNotification != nil);
+
+	IKImageView2 *view = [[IKImageView2 alloc] initWithFrame: NSMakeRect(0, 0, 200, 100)];
+	Observer *observer = [[Observer alloc] init];
+	[[NSNotificationCenter defaultCenter] addObserver: observer selector: @selector(loaded:)
+		name: IKImageCompletedInitialLoadingNotification object: view];
+	NSString *path = writeImage(image);
+	NSURL *url = [NSURL fileURLWithPath: path];
+	[view setImageURL: url imageAtIndex: 1 withDisplayProperties: nil];
+	[view setImageURL: [NSURL fileURLWithPath: [path stringByAppendingString: @".none"]]
+		imageAtIndex: 0 withDisplayProperties: nil];
+	CHECK([view image] == NULL && observer->count == 0);
+	CHECK(NSEqualRects([view imageRectInView], NSZeroRect));
+
+	NSNumber *yes = [NSNumber numberWithBool: YES], *no = [NSNumber numberWithBool: NO];
+	NSDictionary *fit = [NSDictionary dictionaryWithObjectsAndKeys: yes, kIKZoomToFitOnStart,
+		yes, kIKKeepZoomToFitSticky, [NSNumber numberWithInt: 2], kIKInitialZoomFactor, nil];
+	[view setImageURL: url imageAtIndex: 0 withDisplayProperties: fit];
+	CHECK(NSEqualSizes([view imageSize], NSMakeSize(40, 20)) && observer->count == 1);
+	CHECK(near([view zoomFactor], 5) && [view stickyZoomToFit]);
+
+	NSDictionary *zoomed = [NSDictionary dictionaryWithObjectsAndKeys: no, kIKZoomToFitOnStart,
+		no, kIKKeepZoomToFitSticky, [NSNumber numberWithInt: 20], kIKInitialZoomFactor,
+		[NSValue valueWithPoint: NSMakePoint(10, 5)], kIKInitialCenter, nil];
+	[view setImageURL: url imageAtIndex: 0 withDisplayProperties: zoomed];
+	CHECK(observer->count == 2 && near([view zoomFactor], 20) && ![view stickyZoomToFit]);
+	CHECK(isAt((IKImageView *)view, NSMakePoint(10, 5), NSMakePoint(100, 50)));
+	[[NSFileManager defaultManager] removeItemAtPath: path error: NULL];
+
+	CHECK(near([view zoomToFitScaleFactor], 5) && near([view zoomFactor], 20));
+	NSRect shown = [view convertImageRectToViewRect: NSMakeRect(0, 0, 40, 20)];
+	CHECK(NSEqualRects([view imageRectInView], shown));
+	CHECK(NSEqualPoints([view convertPointToImage: NSMakePoint(100, 50)],
+		[view convertViewPointToImagePoint: NSMakePoint(100, 50)]));
+	CHECK([view scrollView] != nil && [[view scrollView] superview] == view);
+
+	CHECK([view minZoomFactor] > 0 && near([view maxZoomFactor], 100));
+	[view setMaxZoomFactor: 3];
+	CHECK(near([view zoomFactor], 3) && near([view zoomToFitScaleFactor], 3));
+	[view setZoomFactor: 10];
+	CHECK(near([view zoomFactor], 3));
+	[view setMinZoomFactor: 2];
+	[view setZoomFactor: 0.1];
+	CHECK(near([view minZoomFactor], 2) && near([view zoomFactor], 2));
+	[view setMaxZoomFactor: 100];
+
+	[view setZoomFactor: 4 centeredAtImagePoint: NSMakePoint(20, 10) animate: YES stickyFit: NO];
+	CHECK(near([view zoomFactor], 4) && ![view isAnimatingTransform]);
+	[view setAutoresizes: NO];
+	[view setZoomFactor: 4 centeredAtImagePoint: NSZeroPoint animate: NO stickyFit: YES];
+	CHECK(near([view zoomFactor], 5) && [view stickyZoomToFit]);
+	[view setFrameSize: NSMakeSize(120, 100)];
+	CHECK(near([view zoomFactor], 3));
+	[view setStickyZoomToFit: NO];
+	[view setFrameSize: NSMakeSize(200, 100)];
+	CHECK(near([view zoomFactor], 3));
+
+	[view setLoadsSynchronously: YES];
+	CHECK([view loadsSynchronously]);
+	[[NSNotificationCenter defaultCenter] removeObserver: observer];
+	[observer release];
+	[view release];
+}
 #endif
 
 int main(void)
@@ -292,6 +367,7 @@ int main(void)
 		testDetails(image);
 #if __has_include(<ImageKit/IKImageViewAPI.h>)
 		testView2(image);
+		testPreview(image);
 #else
 		printf("SKIP: IKImageView2, built without Darling's ImageKit headers\n");
 #endif
