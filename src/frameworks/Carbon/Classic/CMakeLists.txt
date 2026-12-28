@@ -326,6 +326,23 @@ foreach(check mem mem24 ppcmem memfam resmem mirror grafport menus qdprocs)
 	add_test(NAME classic_${check} COMMAND test_classic_${check})
 endforeach()
 
+# The launcher's core (LaunchCFMApp), for its host with guest memory. In a combined configure cfm_front already exists
+# (src/libpef/tests, without cfm_classic_stub).
+set(CLASSIC_CFM_DIR ${CLASSIC_ROOT}/src/frameworks/Carbon/LaunchCFMApp)
+if(NOT TARGET cfm_front)
+	# This directory configured on its own: the launcher's core comes from src/libpef/tests, as in the main build
+	add_subdirectory(${CLASSIC_ROOT}/src/libpef/tests ${CMAKE_CURRENT_BINARY_DIR}/pef-tests)
+endif()
+set(CLASSIC_CFM_LIB cfm_front)
+
+# The same test with guest memory in a window at another host address, as macOS always runs it (tests/ppc-cfm/cfm_low_probe.h)
+function(classic_window_test check)
+	if(NOT APPLE)
+		add_test(NAME classic_${check}_window COMMAND test_classic_${check})
+		set_tests_properties(classic_${check}_window PROPERTIES TIMEOUT 60 ENVIRONMENT "CLASSIC_TEST_WINDOW=1")
+	endif()
+endfunction()
+
 # The Standard File Package (classic_stdfile.c) on mocks of Navigation Services and of the file calls it makes: the records it fills in, the file filter,
 # the type list, the dialog hook and a cancel. The source is compiled as it is in LaunchCFMApp, where Carbon's functions are found by name at run time.
 add_executable(test_classic_stdfile ${CLASSIC_TESTS}/check_stdfile.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_stdfile.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_toolbox.c)
@@ -351,8 +368,9 @@ add_test(NAME classic_nav COMMAND test_classic_nav)
 add_executable(test_classic_print ${CLASSIC_TESTS}/check_print.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_print.c)
 target_compile_options(test_classic_print PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_classic_print PRIVATE ${CLASSIC_TESTS})
-target_link_libraries(test_classic_print PRIVATE classic_mem classic_image m)
+target_link_libraries(test_classic_print PRIVATE classic_mem classic_image ${CLASSIC_CFM_LIB} m)
 add_test(NAME classic_print COMMAND test_classic_print)
+classic_window_test(print)
 # The Component Manager trap (classic_components.c) through the generated glue.
 add_executable(test_classic_components ${CLASSIC_TESTS}/check_components.c)
 target_link_libraries(test_classic_components PRIVATE classic_glue)
