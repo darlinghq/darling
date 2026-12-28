@@ -70,7 +70,7 @@ Both failed on arm64 and on x86_64 (Rosetta 2) and passed on Linux. Both were fa
   of a page outside the engine's region, and the pointer that `cfm_m68k_read_guest` and `cfm_m68k_write_guest` copy through.
 - The tests' windows had 64 MiB. The engine needs 4 GiB and a page, all reserved, as a guest address can be any 32-bit number.
 - A test whose engine could not be created exited 77, so a refused window would have shown as a skip. It is a failure now, and so is a
-  window that cannot be opened, on macOS and where one is asked for. The tests use a window on their own only if no low address is free.
+  window that cannot be opened. The tests use a window on their own only if no low address is free.
 
 `cfm_host.guest_base` and `cfm_host.guest_reserved` say where guest memory is and how much is reserved from there up.
 `cfm_posix_init_window` sets them, and they are 0 without a window. With a base, `cfm_m68k.c` makes its engine with `m68k_create_window`. That
@@ -88,3 +88,37 @@ Not done:
 - `tests/ppc-cfm/pefrun.c` can put its arena in a window of its own, but its `cfm_host` leaves `guest_base` at 0. `run_m68k_call.c`
   (`cfm_ppc_to_m68k`) and `run_mm68k.c` (`cfm_mixedmode68k_*`) make their 68k engine over that host, so in such a window they would call
   `m68k_create` with base 0. Both need the PowerPC backend, which is not built on macOS yet.
+
+## The Classic tests that assumed low host addresses
+
+`classic_callable`, `classic_print`, `classic_files`, `classic_windows`, `classic_launch` and `classic_components` run on macOS (arm64, and
+x86_64 under Rosetta 2). What stopped them:
+
+- `classic_callable` used `pthread_barrier_t`, which macOS does not have. The test has a start gate of its own.
+- `classic_print`, `classic_files` and `classic_windows` did not compile (`MAP_FIXED_NOREPLACE`). `cfm_test_guest_memory`
+  (`tests/ppc-cfm/cfm_low_probe.h`) gives them guest memory at low host addresses, or in a window. `classic_windows` also needed another way
+  to replace four functions than `--wrap`.
+- `classic_launch` had no low arena. In a window the launcher itself was wrong: `classic_launch.c` set `classic_glue_env.base` to NULL, and
+  `classic_carbon_host.c` compared host addresses with guest limits. Both use `cfm_host.guest_base` now.
+- `classic_components` jumped to 0x69014. The Component Manager's parameters are 32 bits wide, and `classic_components.c` stored the native
+  function of a 68k movie controller filter in one, cut to 32 bits. It refuses the request now (`badComponentSelector`). A 64-bit host has no
+  way to pass such a filter yet: the test says so and does not run the filters there.
+
+A pointer field of a record holds a guest address, whoever reads it. The File Manager calls, the window calls, the print
+records and the window table of `classic_glue.c` translate their fields with the base of `classic_glue_env`. A name buffer
+that a parameter block names must have a guest address as well. With a base each launch maps a block for them, outside the program's heap: an
+allocation there may move the program's record or name while the call runs.
+
+On Linux the `_window` variants run the same programs with `CLASSIC_TEST_WINDOW=1`, and `classic_components_high` runs the refusal.
+
+Not done:
+
+- These files still take a guest address for a host address, or write a host address cut to 32 bits: `classic_menus.c`, `classic_init.c`,
+  `classic_qd_carbon.c`, `classic_qdprocs.c`, `classic_procs.c`, `classic_video.c`, `classic_sound.c` (`host_header`), `classic_sounddrv.c`
+  and `classic_run.c` (the buffers of a call to a PowerPC routine). An application that is launched over a guest base is prepared, but these
+  parts of its Toolbox do not work there.
+- `named_dir` in `classic_files.c` (`PBOpenWD` with a name) puts a buffer of the native stack into a parameter block.
+- `classic_GetGWorld` in `classic_windows.c` hands the program's 4-byte variable to `GetGWorld`, which writes a pointer of the host's size.
+- `wdef_resolve` in `classic_windows.c`, `print_record` in `classic_print.c` and `classic_menus.c` read master pointers of handles, which are 8
+  bytes in a native 64-bit heap and 4 in the program's.
+- `classic_sounddrv` does not compile on macOS (`MAP_FIXED_NOREPLACE`).
