@@ -476,6 +476,13 @@ static BOOL isWordUnit(NSString *string, NSUInteger index)
     return [thumbnail autorelease];
 }
 
+// Private. Preview draws its sidebar thumbnails with it. INFERRED: the image is the one of thumbnailOfSize:forBox:.
+// GUESS: the options are ignored; Preview passes three, and what they ask for is not known.
+- (NSImage *)imageOfSize:(NSSize)size forBox:(PDFDisplayBox)box withOptions:(NSDictionary *)options
+{
+    return [self thumbnailOfSize:size forBox:box];
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
