@@ -30,6 +30,7 @@ extern NSString *const AVCaptureDeviceWasDisconnectedNotification;
 extern NSString *const AVCaptureSessionDidStartRunningNotification;
 extern NSString *const AVCaptureSessionDidStopRunningNotification;
 extern NSString *const AVCaptureSessionErrorKey;
+extern NSString *const AVCaptureSessionInterruptionReasonKey;
 extern NSString *const AVCaptureSessionRuntimeErrorNotification;
 
 extern const AVCaptureSessionPreset AVCaptureSessionPreset3840x2160;

@@ -70,6 +70,7 @@ CLASSIC_LATE_VOID(GetResInfo, (void *handle, int16_t *id, uint32_t *type, uint8_
 CLASSIC_LATE_VOID(HLock, (void *h), (h))
 CLASSIC_LATE_VOID(HNoPurge, (void *h), (h))
 CLASSIC_LATE_VOID(_HIMenuSetClassicAppleMenu, (uint8_t classic), (classic))
+CLASSIC_LATE_VOID(_HIDialogsSetClassicProgram, (uint8_t classic), (classic))
 CLASSIC_LATE(uint32_t, _HIMenuColorsSeed, (void), ())
 CLASSIC_LATE(size_t, _HIMenuColorsCopy, (void *entries, size_t capacity), (entries, capacity))
 CLASSIC_LATE_VOID(_HIMenuColorsReplace, (const void *entries, size_t count), (entries, count))
@@ -119,6 +120,7 @@ void classic_menus_bind(const struct classic_glue_env *env, uint8_t *low)
 	/* the Apple menu has the application's own items and the desk accessories AddResMenu puts there, not the items the system adds to the
 	   application menu of a Carbon application (Inside Macintosh volume I, Menu Manager) */
 	_HIMenuSetClassicAppleMenu(1);
+	_HIDialogsSetClassicProgram(1);
 }
 
 static uint8_t *record_of(const struct entry *e)
@@ -957,14 +959,23 @@ void classic_menu_GetMenuItemText(void *h, int16_t item, uint8_t *text) { MENU(h
 void classic_menu_SetMenuItemText(void *h, int16_t item, const uint8_t *text) { MENU(h); SetMenuItemText(m, (uint16_t)item, text); }
 /* A character of the Pascal interface is one byte in memory (a VAR CHAR is the address of a byte) and the low byte of its word as an
    argument; Carbon's CharParameter is a 16-bit integer. */
+/* The VAR results of GetItemCmd, GetItemMark and GetItemStyle are words with the value in the low byte: a Pascal CHAR or Style variable,
+   the CharParameter of the C headers (Multiversal declares all three INTEGER*) */
+static void put_var_byte(void *to, uint8_t v)
+{
+	if (to != NULL) {
+		((uint8_t *)to)[0] = 0;
+		((uint8_t *)to)[1] = v;
+	}
+}
+
 void classic_menu_GetItemCmd(void *h, int16_t item, void *cmd)
 {
 	int16_t c = 0;
 
 	MENU(h);
 	GetItemCmd(m, (uint16_t)item, &c);
-	if (cmd != NULL)
-		*(uint8_t *)cmd = (uint8_t)c;
+	put_var_byte(cmd, (uint8_t)c);
 }
 void classic_menu_SetItemCmd(void *h, int16_t item, int16_t cmd) { MENU(h); SetItemCmd(m, (uint16_t)item, (int16_t)(cmd & 0xFF)); }
 void classic_menu_GetItemMark(void *h, int16_t item, void *mark)
@@ -973,11 +984,17 @@ void classic_menu_GetItemMark(void *h, int16_t item, void *mark)
 
 	MENU(h);
 	GetItemMark(m, (uint16_t)item, &c);
-	if (mark != NULL)
-		*(uint8_t *)mark = (uint8_t)c;
+	put_var_byte(mark, (uint8_t)c);
 }
 void classic_menu_SetItemMark(void *h, int16_t item, int16_t mark) { MENU(h); SetItemMark(m, (uint16_t)item, (int16_t)(mark & 0xFF)); }
-void classic_menu_GetItemStyle(void *h, int16_t item, void *style) { MENU(h); GetItemStyle(m, (uint16_t)item, style); }
+void classic_menu_GetItemStyle(void *h, int16_t item, void *style)
+{
+	uint8_t v = 0;
+
+	MENU(h);
+	GetItemStyle(m, (uint16_t)item, &v);
+	put_var_byte(style, v);
+}
 void classic_menu_SetItemStyle(void *h, int16_t item, int16_t style) { MENU(h); SetItemStyle(m, (uint16_t)item, style); }
 void classic_menu_InsertMenu(void *h, int16_t before) { MENU(h); InsertMenu(m, before); }
 void classic_menu_EnableItem(void *h, int16_t item) { MENU(h); EnableMenuItem(m, (uint16_t)item); }

@@ -61,6 +61,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "launcher-pulse.h"
 #include "launcher-server.h"
 #include "launcher-status.h"
+#include "launcher-timezone.h"
 #include "launcher-tmp.h"
 #include "launcher-workdir.h"
 #include "muvm-trampoline.h"
@@ -466,6 +467,7 @@ int main(int argc, char ** argv)
 	ensureSystemAccounts();
 	ensureSystemDirLinks();
 	ensureZoneinfoLink();
+	ensureLocaltimeLink();
 	ensureGlobalPreferences();
 	ensureSharedTmpModes();
 
@@ -3360,6 +3362,44 @@ void ensureZoneinfoLink()
 	restoreRootIds();
 }
 
+// On macOS /etc/localtime is a link to the zone's file in /var/db/timezone/zoneinfo, and programs take the
+// name of the time zone from that link (Mac OS X 10.14.4 and macOS 26 were looked at). The install
+// layout's link to the host's /etc/localtime gives the right time but no name: whoever does not follow
+// it to the end uses GMT. So the prefix gets a link that names the host's zone, and follows the host at
+// each start, until a time zone is set in the prefix: private/var/db/darling-localtime holds what was
+// written here last, and any other link stays. A host whose file names no zone keeps the layout's link. A
+// running container has the prefix mounted, so it is left for the next start.
+void ensureLocaltimeLink()
+{
+	const char* dirs[] = { "/private", "/private/etc", "/private/var", "/private/var/db" };
+	char path[4096], record[4096], zone[256];
+
+	if (getInitProcess() != 0)
+		return;
+
+	const bool named = launcherTimeZoneName("/etc/localtime", "/usr/share/zoneinfo", zone, sizeof(zone));
+
+	useInvokingIds();
+
+	for (size_t i = 0; i < sizeof(dirs)/sizeof(dirs[0]); i++)
+	{
+		snprintf(path, sizeof(path), "%s%s", prefix, dirs[i]);
+		if (mkdir(path, 0755) != 0 && errno != EEXIST)
+		{
+			fprintf(stderr, "Cannot create %s: %s\n", path, strerror(errno));
+			restoreRootIds();
+			return;
+		}
+	}
+
+	snprintf(path, sizeof(path), "%s/private/etc/localtime", prefix);
+	snprintf(record, sizeof(record), "%s/private/var/db/darling-localtime", prefix);
+	if (launcherSetLocaltimeLink(path, record, named ? zone : NULL) != 0)
+		fprintf(stderr, "Cannot link %s: %s\n", path, strerror(errno));
+
+	restoreRootIds();
+}
+
 // The system-wide preferences of a prefix (/Library/Preferences/.GlobalPreferences.plist) set the
 // current locale (AppleLocale) and the language list (AppleLanguages). A prefix that has neither gets
 // them from the host's locale (LANGUAGE and the messages locale for the languages; LC_ALL, LC_TIME and
@@ -3803,6 +3843,7 @@ static int prefixCreate(const char* path, bool json)
 	ensureSystemAccounts();
 	ensureSystemDirLinks();
 	ensureZoneinfoLink();
+	ensureLocaltimeLink();
 	ensureGlobalPreferences();
 	ensureSharedTmpModes();
 	prefixAdoptMarker(path);
@@ -3839,6 +3880,7 @@ static int prefixUpdate(const char* path, bool json)
 	ensureSystemAccounts();
 	ensureSystemDirLinks();
 	ensureZoneinfoLink();
+	ensureLocaltimeLink();
 	ensureGlobalPreferences();
 	ensureSharedTmpModes();
 

@@ -52,5 +52,7 @@ extern NSString *const CIDetectorAspectRatio;
 extern NSString *const CIDetectorFocalLength;
 extern NSString *const CIDetectorMaxFeatureCount;
 extern NSString *const CIDetectorNumberOfAngles;
+extern NSString *const CIDetectorEyeBlink;
+extern NSString *const CIDetectorSmile;
 
 NS_ASSUME_NONNULL_END
