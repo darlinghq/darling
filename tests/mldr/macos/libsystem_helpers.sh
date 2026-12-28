@@ -71,8 +71,10 @@ EXPECT=(aligned_alloc_ok=1 valloc_ok=1 reallocf_ok=1 rand_r_ok=1)
 helpers_ok() {
 	rc=0
 	: > "$TM/helpers.why"
+	rm -f "$R/usr/lib/libSystem.B.dylib" # a signed file overwritten in place can get the process killed
 	cp "$1" "$R/usr/lib/libSystem.B.dylib" || return 1
 	bound "$TM/launch" --root "$R" "$TM/dyld" "$R/app/helpers" > "$TM/helpers.out" 2> "$TM/helpers.err" || rc=$?
+	[ "$rc" != 137 ] || { echo "FAIL: guest killed (rc 137), not a verdict"; exit 6; }
 	[ "$rc" = 0 ] && want_all "$TM/helpers.out" "${EXPECT[@]}" > "$TM/helpers.why"
 }
 

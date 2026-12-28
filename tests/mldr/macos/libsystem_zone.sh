@@ -47,8 +47,10 @@ zone_diff() {
 	rc=0
 	local app="${2:-zone}" ref="$TM/host.out" min=100
 	[ "$app" = zone ] || { ref="$TM/host_first.out"; min=0; }
+	rm -f "$R/usr/lib/libSystem.B.dylib" # a signed file overwritten in place can get the process killed
 	cp "$1" "$R/usr/lib/libSystem.B.dylib" || return 1
 	bound "$TM/launch" --root "$R" "$TM/dyld" "$R/app/$app" > "$TM/guest.out" 2> "$TM/guest.err" || rc=$?
+	[ "$rc" != 137 ] || { echo "FAIL: guest killed (rc 137), not a verdict"; exit 6; }
 	[ "$rc" = 0 ] && [ "$(wc -l < "$ref")" -gt "$min" ] && diff "$ref" "$TM/guest.out" > "$TM/diff.out"
 }
 

@@ -101,6 +101,18 @@ static void pub_cases(void)
 	printf("pub.bt_symbols_match_fd=%s\n", same && off == got ? "ok" : "bad");
 	free(syms);
 	printf("pub.bt_zero_size=%d\n", backtrace(pcs, 0));
+	/* the offset after the name is the distance from the symbol's start, whatever the address */
+	{
+		int offs_ok = 1;
+		for (int k = 1; k <= 12; k += 11) {
+			void *pc = (char *)&bt_f1 + k;
+			char **o = backtrace_symbols(&pc, 1);
+			const char *plus = o ? strrchr(o[0], '+') : 0;
+			offs_ok = offs_ok && plus && atoi(plus + 1) == k;
+			free(o);
+		}
+		printf("pub.bt_symbol_offset=%s\n", offs_ok ? "ok" : "bad");
+	}
 }
 
 typedef struct { u32 bits, size, remote, local, voucher; int id; } hdr_t;
@@ -132,6 +144,12 @@ static void timer_cases(void)
 	u64 left = 0;
 	mk_timer_arm(tm, mach_absolute_time() + 5000000000ull * t.denom / t.numer);
 	printf("pub.mk_timer_cancel=%d\n", mk_timer_cancel(tm, &left));
+	/* the unexpired time comes back through the result pointer: about 5 s of it (as a duration or as the absolute fire time) */
+	{
+		u64 five = 5000000000ull * t.denom / t.numer, nowt = mach_absolute_time();
+		int dur = left > five / 2 && left <= five + five / 10, abs_ = left > nowt && left - nowt > five / 2 && left - nowt <= five + five / 10; /* the kernel may round the fire time up */
+		printf("pub.mk_timer_cancel_result=%s\n", dur || abs_ ? "ok" : "bad");
+	}
 	printf("pub.mk_timer_cancelled_silent=%s\n", recv_ms(tm, 20) == TIMED_OUT ? "ok" : "bad");
 	printf("pub.mk_timer_destroy=%d\n", mk_timer_destroy(tm));
 }
@@ -227,6 +245,23 @@ static void libc_cases(int argc, char **argv)
 	for (int i = 256; i < 280; i++) { tail_zero = tail_zero && !a[i] && !b[i]; tail_diff += a[i] != b[i]; }
 	for (int i = 280; i < 300; i++) canary = canary && !a[i] && b[i] == 0xa5;
 	arc4random_buf(a, 0);
+	{ /* every byte of every size is filled: over 16 calls a byte left alone would stay 0, and the byte after the buffer must stay untouched */
+		static const int sizes[] = { 1, 255, 256, 257, 280 };
+		int all = 1;
+		for (unsigned si = 0; si < sizeof sizes / sizeof sizes[0]; si++) {
+			int n = sizes[si];
+			unsigned char ever[300];
+			memset(ever, 0, sizeof ever);
+			for (int r = 0; r < 16; r++) {
+				memset(a, 0, sizeof a);
+				arc4random_buf(a, (size_t)n);
+				for (int i = 0; i < 300; i++) ever[i] |= a[i];
+			}
+			for (int i = 0; i < n; i++) all = all && ever[i];
+			all = all && !ever[n];
+		}
+		printf("pub.arc4random_buf_every_byte=%s\n", all ? "ok" : "bad");
+	}
 	printf("pub.arc4random_buf=%s\n", !tail_zero && tail_diff && canary && memcmp(a, b, 256) ? "ok" : "bad");
 	printf("pub.issetugid=%d\n", issetugid());
 	const char *dir = 0;

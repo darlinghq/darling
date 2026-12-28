@@ -64,6 +64,7 @@ R="$(cd "$R" && pwd -P)"
 run_mode() {
 	local dylib="$1" mode="$2" tag="$3"
 	rc=0
+	rm -f "$R/usr/lib/libSystem.B.dylib" # a signed file overwritten in place can get the process killed
 	cp "$dylib" "$R/usr/lib/libSystem.B.dylib"
 	bound env "GUEST_DARLING_MACH_MSG_MODE=$mode" "$TM/machsrv" --allowlist "$MS/allowlist.txt" \
 		--run "$TM/launch" --root "$R" "$TM/dyld" "$R/app/mach_ext" > "$TM/$tag.out" 2> "$TM/$tag.err" || rc=$?
@@ -163,6 +164,23 @@ PY
 		echo "FAIL: mutation $name expected rc=137 (got $rc)" >&2
 		cat "$TM/mut_$name.out" "$TM/mut_$name.err" >&2
 		exit 6
+	fi
+	if [ "$want" = SIGKILL ]; then
+		# a kill is only a verdict if the unmutated library, with the same broken raw trap class, passes in the same mode: that rules out a
+		# code-signature or loader kill and shows the kill comes from the mutated call
+		local killed_rc="$rc" ctl="$MUT_BASE/ctl_fb"
+		if [ ! -s "$ctl/out/libSystem.B.dylib" ]; then
+			mkdir -p "$ctl/out"; cp -R "$LIBSYS_DIR/." "$ctl/src"
+			sed -i '' 's/#define MACH_CLASS_KOBJECT 0x200000000UL/#define MACH_CLASS_KOBJECT 0UL/' "$ctl/src/mach_msg.h"
+			MUSL="$MUSL" "$ctl/src/build.sh" "$ctl/src" "$ctl/out" > "$ctl/build" 2>&1 || { echo "FAIL: control library did not build" >&2; tail -5 "$ctl/build" >&2; exit 6; }
+		fi
+		run_mode "$ctl/out/libSystem.B.dylib" "$mode" "live_$name"
+		if [ "$rc" != 0 ] || ! check_all "$TM/live_$name.out"; then
+			echo "FAIL: mutation $name: the kill (rc=$killed_rc) is not specific to the mutated call, the unmutated library gave rc=$rc" >&2
+			cat "$TM/live_$name.out" "$TM/live_$name.err" >&2
+			exit 6
+		fi
+		rc="$killed_rc"
 	fi
 	echo "  ok: mutation '$name' caught (rc=$rc, matched '$want')"
 }

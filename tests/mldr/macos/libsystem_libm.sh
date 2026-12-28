@@ -48,8 +48,10 @@ R="$(cd "$R" && pwd -P)"
 # guest_ok DYLIB: clean exit and every row within its bound of the host's
 guest_ok() {
 	rc=0
+	rm -f "$R/usr/lib/libSystem.B.dylib" # a signed file overwritten in place can get the process killed
 	cp "$1" "$R/usr/lib/libSystem.B.dylib" || return 1
 	perl -e 'alarm shift; exec @ARGV' -- 30 "$TM/launch" --root "$R" "$TM/dyld" "$R/app/libm" > "$TM/guest.out" 2> "$TM/guest.err" || rc=$?
+	[ "$rc" != 137 ] || { echo "FAIL: guest killed (rc 137), not a verdict"; exit 6; }
 	[ "$rc" = 0 ] && python3 -I "$HERE/libsystem_libm_cmp.py" "$TM/host.out" "$TM/guest.out" > "$TM/cmp.out"
 }
 

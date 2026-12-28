@@ -61,8 +61,10 @@ dsyms3_ok() {
 	rc=0
 	rm -f "$TMPFILE"
 	: > "$TM/dsyms3.why"
+	rm -f "$R/usr/lib/libSystem.B.dylib" # a signed file overwritten in place can get the process killed
 	cp "$1" "$R/usr/lib/libSystem.B.dylib" || return 1
 	bound "$TM/launch" --root "$R" "$TM/dyld" "$R/app/dsyms3" "$TMPFILE" > "$TM/dsyms3.out" 2> "$TM/dsyms3.err" || rc=$?
+	[ "$rc" != 137 ] || [ -n "${KILL_IS_VERDICT:-}" ] || { echo "FAIL: guest killed (rc 137), not a verdict"; exit 6; }
 	[ "$rc" = 0 ] && want_all "$TM/dsyms3.out" "${EXPECT[@]}" > "$TM/dsyms3.why"
 }
 
@@ -73,15 +75,25 @@ echo "  ok: ${#EXPECT[@]} checks passed"
 echo "== mutation probes (each must be caught)"
 probe_caught() {
 	local key="$1"
-	! dsyms3_ok "$MUT" && { grep -q "$key" "$TM/dsyms3.why" || [ "$rc" -ne 0 ]; }
+	! dsyms3_ok "$MUT" || return 1
+	{ grep -q "$key" "$TM/dsyms3.why" || [ "$rc" -ne 0 ]; } || return 1
+	if [ "$rc" = 137 ]; then
+		# a kill is a verdict only if the same dylib loads and runs another guest: that rules out a signature or loader kill
+		local killed_rc="$rc"
+		mach_run hello "$MUT"
+		[ "$rc" = 0 ] && [ -s "$MD/hello.out" ] || { echo "FAIL: the dylib of the killed run does not run a plain guest (rc=$rc)"; exit 6; }
+		rc="$killed_rc"
+	fi
 }
 
 mach_mutate dsym3_gopen_stub libsystem.s 's/^STUBV guarded_open_np, 441, x4$/STUB guarded_open_np, 441/'
 probe_caught 'guarded_open_close_ok' || { echo "FAIL: guarded_open_np STUBV->STUB mutation not caught"; exit 6; }
 echo "  ok: guarded_open_np STUBV->STUB caught (rc=$rc)"
 
+# close(2) on a guarded descriptor is a guard violation, which the kernel answers with SIGKILL: here the kill is the verdict, and the
+# signature cannot be the cause because the dylib is copied to a new file for every run
 mach_mutate dsym3_gclose_num libsystem.s 's/^STUB guarded_close_np, 442$/STUB guarded_close_np, 6/'
-probe_caught 'guarded_open_close_ok' || { echo "FAIL: guarded_close_np syscall nr mutation not caught"; exit 6; }
+KILL_IS_VERDICT=1 probe_caught 'guarded_open_close_ok' || { echo "FAIL: guarded_close_np syscall nr mutation not caught"; exit 6; }
 echo "  ok: guarded_close_np 442->6 caught (rc=$rc)"
 
 mach_mutate dsym3_gkq_num libsystem.s 's/^STUB guarded_kqueue_np, 443$/STUB guarded_kqueue_np, 362/'

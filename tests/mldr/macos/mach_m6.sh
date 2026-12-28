@@ -76,7 +76,7 @@ reset_mut_fixtures() {
 run_vchroot() { # DYLIB OUTPRE
 	local dylib="$1" pre="$2" rc=0
 	reset_mut_fixtures
-	cp "$dylib" "$R/usr/lib/libSystem.B.dylib" || return 2
+	rm -f "$R/usr/lib/libSystem.B.dylib"; cp "$dylib" "$R/usr/lib/libSystem.B.dylib" || return 2
 	(cd "$M6" && bound "$M6/launch" --root "$R" --vchroot "$M6/dyld" "$R/app/m6_guest" vchroot) >"$pre.out" 2>"$pre.err" || rc=$?
 	[ "$rc" = 0 ] && ! grep -q '=0$' "$pre.out" && [ "$(grep -c '=1$' "$pre.out")" = 57 ]
 }
@@ -95,7 +95,7 @@ echo "  ok: vchroot mode passed all 57 checks (launch started outside root)"
 
 rc=0
 rm -rf "$M6/off_d1" "$M6/off_d2"
-cp "$M6/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
+rm -f "$R/usr/lib/libSystem.B.dylib"; cp "$M6/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
 (cd "$M6" && bound "$M6/launch" --root "$R" "$M6/dyld" "$R/app/m6_guest" off "$M6" "$M6/outside.txt") >"$M6/t_off.out" 2>"$M6/t_off.err" || rc=$?
 [ "$rc" = 0 ] && ! grep -q '=0$' "$M6/t_off.out" && [ "$(grep -c '=1$' "$M6/t_off.out")" = 9 ] ||
 	{ echo "FAIL: off mode (rc=$rc)"; cat "$M6/t_off.out" "$M6/t_off.err"; exit 4; }
@@ -173,5 +173,5 @@ echo "  ok: mutation 'no_readlink_remap' caught (readlink_rel_raw=0, readlink_ab
 
 reset_mut_fixtures
 rm -rf "$M6"/lsrc_*
-cp "$M6/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
+rm -f "$R/usr/lib/libSystem.B.dylib"; cp "$M6/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
 echo "mach_m6 OK"

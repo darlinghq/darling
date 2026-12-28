@@ -61,8 +61,10 @@ div.scan_5c_short=0,abc,-1'
 # guest_ok DYLIB: clean exit, the public lines equal the host's, and each recorded divergence is still exactly as pinned
 guest_ok() {
 	rc=0
+	rm -f "$R/usr/lib/libSystem.B.dylib" # a signed file overwritten in place can get the process killed
 	cp "$1" "$R/usr/lib/libSystem.B.dylib" || return 1
 	perl -e 'alarm shift; exec @ARGV' -- 30 "$TM/launch" --root "$R" "$TM/dyld" "$R/app/libcfn" "D:$TREE" > "$TM/guest.out" 2> "$TM/guest.err" || rc=$?
+	[ "$rc" != 137 ] || { echo "FAIL: guest killed (rc 137), not a verdict"; exit 6; }
 	[ "$rc" = 0 ] && diff <(grep '^pub\.' "$TM/host.out") <(grep '^pub\.' "$TM/guest.out") > "$TM/diff.out" || return 1
 	grep '^div\.' "$TM/guest.out" > "$TM/div.guest"; grep '^div\.' "$TM/host.out" > "$TM/div.host"
 	[ "$(wc -l < "$TM/div.guest" | tr -d ' ')" = 7 ] || { echo "divergence lines missing" > "$TM/diff.out"; return 1; }
@@ -97,8 +99,10 @@ mkdir -p "$R/vt" "$TM/outside_dir"; : > "$R/vt/a"; : > "$R/vt/b"; : > "$R/vt/c";
 # vchroot_ok DYLIB: the guest sees its own /vt, cannot open a host path outside the root, and /.. is /
 vchroot_ok() {
 	rc=0
+	rm -f "$R/usr/lib/libSystem.B.dylib" # a signed file overwritten in place can get the process killed
 	cp "$1" "$R/usr/lib/libSystem.B.dylib" || return 1
 	perl -e 'alarm shift; exec @ARGV' -- 30 "$TM/launch" --root "$R" --vchroot "$TM/dyld" "$R/app/libcfn" "V:$TM/outside_dir" > "$TM/vc.out" 2> "$TM/vc.err" || rc=$?
+	[ "$rc" != 137 ] || { echo "FAIL: guest killed (rc 137), not a verdict"; exit 6; }
 	[ "$rc" = 0 ] && printf 'vc.inside=3\nvc.outside=1,2\nvc.dotdot=1\n' | diff - "$TM/vc.out" > "$TM/diff.out"
 }
 vchroot_ok "$MD/libSystem.B.dylib" || { echo "FAIL: vchroot opendir rc=$rc"; cat "$TM/diff.out"; head -c 300 "$TM/vc.err"; exit 4; }
@@ -119,6 +123,7 @@ cp -R "$LIBSYS_DIR/libc/include" "$OUT/libsystem/msrc_lf_inc"
 sed -i '' 's/#ifdef __cplusplus/#if 0/' "$OUT/libsystem/msrc_lf_inc/dirent.h"
 ! cxx_ok "$OUT/libsystem/msrc_lf_inc" || { echo "FAIL: mutation dirent_no_extern_c not caught"; exit 6; }
 echo "  ok: dirent_no_extern_c caught"
+probe readdir_eof_clears_errno libc/glue/dirent.c 's/if (n == 0) return 0;/if (n == 0) { errno = 0; return 0; }/'
 probe opendir_no_cloexec libc/glue/dirent.c 's/O_RDONLY | O_DIRECTORY | O_CLOEXEC/O_RDONLY | O_DIRECTORY/'
 probe setlocale_category_8 libc/glue/misc.c 's/category > 6/category > 7/'
 probe readdir_skips_dirs libc/glue/dirent.c 's/if (d->cur.d_ino == 0) continue;/if (d->cur.d_ino == 0 || d->cur.d_name[0] == 0) continue; d->off += 0; if (d->cur.d_type == 4) continue;/'

@@ -40,8 +40,10 @@ R="$(cd "$R" && pwd -P)"
 # qos_diff DYLIB [MODE]: guest output must equal the host's and be long enough to mean something; the diff is left in $TM/diff.out
 qos_diff() {
 	rc=0
+	rm -f "$R/usr/lib/libSystem.B.dylib" # a signed file overwritten in place can get the process killed
 	cp "$1" "$R/usr/lib/libSystem.B.dylib" || return 1
 	bound env "GUEST_DARLING_MACH_MSG_MODE=${2:-raw}" "$TM/launch" --root "$R" "$TM/dyld" "$R/app/qos" > "$TM/guest.out" 2> "$TM/guest.err" || rc=$?
+	[ "$rc" != 137 ] || { echo "FAIL: guest killed (rc 137), not a verdict"; exit 6; }
 	[ "$rc" = 0 ] && [ "$(wc -l < "$TM/host.out")" -gt 100 ] && diff "$TM/host.out" "$TM/guest.out" > "$TM/diff.out"
 }
 

@@ -52,6 +52,13 @@ static void dirent_cases(void)
 	list("readdir_big", "big", 0); /* 300 files: more than one getdirentries call */
 	DIR *d;
 	char path[600];
+	snprintf(path, sizeof path, "%s/small", dir);
+	d = opendir(path);
+	while (readdir(d)) ;
+	errno = 1234; /* the end of a directory is not an error: errno is left as it was, on every further call too */
+	struct dirent *end1 = readdir(d), *end2 = readdir(d);
+	printf("pub.readdir_eof_errno=%d,%d\n", end1 == 0 && end2 == 0, errno);
+	closedir(d);
 	int fd0 = open("/dev/null", O_RDONLY);
 	close(fd0);
 	snprintf(path, sizeof path, "%s/small", dir);

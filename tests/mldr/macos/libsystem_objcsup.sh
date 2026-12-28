@@ -74,8 +74,10 @@ PRIV=(bt_symbol_names_libsystem bt_symbol_unknown_pc vm_remap_fails feature_fals
 guest_run() {
 	local dylib="$1" secs="${2:-30}"; shift; shift || true
 	rc=0
+	rm -f "$R/usr/lib/libSystem.B.dylib" # a signed file overwritten in place can get the process killed
 	cp "$dylib" "$R/usr/lib/libSystem.B.dylib" || return 1
 	perl -e 'alarm shift; exec @ARGV' -- "$secs" "$TM/launch" --root "$R" "$TM/dyld" "$R/app/objcsup" "$@" "${GUEST_ARGS[@]}" > "$TM/guest.out" 2> "$TM/guest.err" || rc=$?
+	[ "$rc" != 137 ] || { echo "FAIL: guest killed (rc 137), not a verdict"; exit 6; }
 }
 # guest_ok DYLIB [SECONDS]: clean exit, the public lines equal the host's, every priv line present and ok
 guest_ok() {
@@ -113,8 +115,10 @@ codesign -s - -f "$R/app/objcsup_notop" 2> /dev/null
 # notop_ok DYLIB: the four planted chains and a plain call all stop at one frame, and nothing faults
 notop_ok() {
 	rc=0
+	rm -f "$R/usr/lib/libSystem.B.dylib" # a signed file overwritten in place can get the process killed
 	cp "$1" "$R/usr/lib/libSystem.B.dylib" || return 1
 	perl -e 'alarm shift; exec @ARGV' -- 10 "$TM/launch" --root "$R" "$TM/dyld" "$R/app/objcsup_notop" notop > "$TM/notop.out" 2> "$TM/notop.err" || rc=$?
+	[ "$rc" != 137 ] || { echo "FAIL: guest killed (rc 137), not a verdict"; exit 6; }
 	[ "$rc" = 0 ] && [ "$(grep -c '^notop\.bt_fake_.*=1$' "$TM/notop.out")" = 4 ] && grep -qx 'notop.bt_plain=1,0' "$TM/notop.out"
 }
 notop_ok "$TM/hooks/libSystem.B.dylib" || { echo "FAIL: notop rc=$rc"; cat "$TM/notop.out"; head -c 300 "$TM/notop.err"; exit 4; }
@@ -133,6 +137,9 @@ probe() { # NAME FILE SED [SECONDS]
 	! guest_ok "$MUT" "${4:-30}" || { echo "FAIL: mutation $1 not caught"; exit 6; }
 	echo "  ok: $1 caught (rc=$rc)"
 }
+probe arc4random_buf_tail_unfilled libc/glue/glue.c 's/for (unsigned char \*p = buf; n;) {/for (unsigned char *p = buf; n > 1;) {/'
+probe mk_timer_cancel_no_result libsystem_mach.c 's/MACH_T2(-94, timer, result_time)/MACH_T2(-94, timer, 0)/'
+probe backtrace_symbols_offset_off_by_one libsystem_objcsup.c 's/(u64)pc - (u64)d.saddr);/(u64)pc - (u64)d.saddr + 1);/'
 probe fls_off_by_one libc/glue/glue.c 's/(int)(sizeof v \* 8) - __builtin_clz/(int)(sizeof v * 8) - 1 - __builtin_clz/'
 probe uniform_modulo_bias libc/glue/glue.c 's/unsigned int min = -upper % upper, r;/unsigned int min = 0, r;/'
 probe buf_single_chunk libc/glue/glue.c 's/size_t k = n < 256 ? n : 256;/size_t k = n;/'

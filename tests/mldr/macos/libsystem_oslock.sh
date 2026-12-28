@@ -55,8 +55,10 @@ PRIV=(three_sleepers_all_acquire recursive_depth2 recursive_other_thread_exclude
 guest_run() {
 	local dylib="$1" secs="${2:-30}"; shift; shift || true
 	rc=0
+	rm -f "$R/usr/lib/libSystem.B.dylib" # a signed file overwritten in place can get the process killed
 	cp "$dylib" "$R/usr/lib/libSystem.B.dylib" || return 1
 	perl -e 'alarm shift; exec @ARGV' -- "$secs" "$TM/launch" --root "$R" "$TM/dyld" "$R/app/oslock" "$@" > "$TM/guest.out" 2> "$TM/guest.err" || rc=$?
+	[ "$rc" != 137 ] || { echo "FAIL: guest killed (rc 137), not a verdict"; exit 6; }
 }
 # guest_ok DYLIB [SECONDS]: clean exit, the public lines equal the host's, every priv line present and ok
 guest_ok() {
@@ -92,7 +94,7 @@ probe() { # NAME FILE SED [SECONDS]
 	echo "  ok: $1 caught (rc=$rc)"
 }
 probe wake_noop libsystem_lock.c 's/^void libsystem_wake_word(volatile u32 \*w, int all) {.*/void libsystem_wake_word(volatile u32 *w, int all) { (void)w; (void)all; }/' 10
-[ "$rc" = 142 ] || [ "$rc" = 14 ] || [ "$rc" = 137 ] || echo "  note: wake_noop rc=$rc (expected the alarm)"
+[ "$rc" = 142 ] || [ "$rc" = 14 ] || echo "  note: wake_noop rc=$rc (expected the alarm)"
 probe dtor_not_run_without_init libsystem_thread.c 's/key_dtor\[key\] = dtor;//'
 probe key_exhaustion_silent libsystem_thread.c '/out of keys/d'
 probe reserved_needs_init libsystem_thread.c 's/(key_used\[key\] || (key >= RESERVED_LO \&\& key <= RESERVED_HI))/key_used[key]/'
