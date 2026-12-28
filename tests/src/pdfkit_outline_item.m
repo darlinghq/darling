@@ -45,6 +45,22 @@ static NSString *itemOf(PDFDocument *document, NSString *string)
     return [[document outlineItemForSelection:word(document, string)] label];
 }
 
+static PDFOutline *itemAt(NSString *label, PDFPage *page, CGFloat y)
+{
+    PDFOutline *item = [[[PDFOutline alloc] init] autorelease];
+    [item setLabel:label];
+    [item setDestination:[[[PDFDestination alloc] initWithPage:page atPoint:CGPointMake(0, y)] autorelease]];
+    return item;
+}
+
+static PDFOutline *outlineOf(PDFOutline *first, PDFOutline *second)
+{
+    PDFOutline *root = [[[PDFOutline alloc] init] autorelease];
+    [root insertChild:first atIndex:0];
+    [root insertChild:second atIndex:1];
+    return root;
+}
+
 static void testItems(void)
 {
     PDFDocument *document = chapters();
@@ -88,6 +104,14 @@ static void testItems(void)
     CHECK([itemOf(document, @"last") isEqualToString:@"Edited"]);
     [document setOutlineRoot:nil];
     CHECK([document outlineItemForSelection:word(document, @"body")] == nil);
+
+    // no vertical point is the top of the page, not above it
+    PDFPage *page = [document pageAtIndex:0];
+    [document setOutlineRoot:outlineOf(itemAt(@"At the top", page, 300),
+                                       itemAt(@"No point", page, kPDFDestinationUnspecifiedValue))];
+    CHECK([itemOf(document, @"Preface") isEqualToString:@"No point"]);
+    [document setOutlineRoot:outlineOf(itemAt(@"Here", page, 270), itemAt(@"Elsewhere", [other pageAtIndex:0], 260))];
+    CHECK([itemOf(document, @"Preface") isEqualToString:@"Here"]);
 }
 
 static BOOL inSight(PDFView *view, NSRect rect, PDFPage *page)
@@ -154,6 +178,36 @@ static void testGoToRect(void)
     [view goToRect:high onPage:second];
     CHECK([view currentPage] == second && posted == 1 && inSight(view, high, second));
 
+    [[NSNotificationCenter defaultCenter] removeObserver:observer];
+
+    // an observer of the page turn replaces the document, which only the view held
+    [view setDisplayMode:kPDFDisplaySinglePageContinuous];
+    [view setScaleFactor:3.0];
+    PDFPage *unheld = nil;
+    @autoreleasepool {
+        [view setDocument:chapters()];
+        [view goToFirstPage:nil];
+        unheld = [[view document] pageAtIndex:2];
+    }
+    PDFDocument *next = chapters();
+    __block BOOL replaced = NO;
+    __block NSPoint start = NSZeroPoint;
+    observer = [[NSNotificationCenter defaultCenter] addObserverForName:PDFViewPageChangedNotification object:view
+                                                                  queue:nil usingBlock:^(NSNotification *n){
+        (void)n;
+        if (replaced)
+            return;
+        replaced = YES;
+        @autoreleasepool {
+            [view setDocument:next];
+            [view goToFirstPage:nil];
+            // places the pages, so that the position is the new document's
+            [view convertPoint:NSZeroPoint fromPage:[next pageAtIndex:0]];
+            start = scrolled(view);
+        }
+    }];
+    [view goToRect:low onPage:unheld];
+    CHECK(replaced && [view document] == next && NSEqualPoints(scrolled(view), start));
     [[NSNotificationCenter defaultCenter] removeObserver:observer];
     [view release];
     [window release];
