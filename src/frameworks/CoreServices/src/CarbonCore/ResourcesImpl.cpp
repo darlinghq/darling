@@ -238,7 +238,12 @@ Handle Resources::ResourceData::getHandle()
 		parent->m_handleMap.insert({ data, this });
 	}
 	else if (m_createHandles)
+	{
 		load();
+		// a handle left empty by an earlier call with SetResLoad(false) is not handed out when the content cannot be had
+		if (!*data && unpackError() != noErr)
+			return nullptr;
+	}
 	return data;
 }
 

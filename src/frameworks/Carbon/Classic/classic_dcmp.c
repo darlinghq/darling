@@ -5,6 +5,8 @@
 #include <stdint.h>
 #include <string.h>
 
+#ifdef CLASSIC_LATE_BIND
+
 #include "classic_be.h"
 #include "classic_callable.h"
 #include "classic_glue.h"
@@ -96,3 +98,12 @@ void classic_dcmp_install(void)
 {
 	_ResourceManagerSetDecompressor((void *)decompress);
 }
+
+#else
+
+/* a host test of the run loop has no Resource Manager to give the routine to */
+void classic_dcmp_install(void)
+{
+}
+
+#endif
