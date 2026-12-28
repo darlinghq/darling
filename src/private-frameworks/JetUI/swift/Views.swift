@@ -42,7 +42,7 @@ extension NSView {
 extension NSTextField {
     var truncates: Bool {
         switch lineBreakMode {
-        case .byTruncatingHead, .byTruncatingTail, .byTruncatingMiddle: return true
+        case .byClipping, .byTruncatingHead, .byTruncatingTail, .byTruncatingMiddle: return true
         default: return false
         }
     }

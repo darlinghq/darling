@@ -145,6 +145,8 @@ func label(_ text: String) -> NSTextField {
     cut.font = body
     cut.lineBreakMode = .byTruncatingTail
     check("truncating label without a limit", cut.measurements(fitting: narrow, in: env).size.height < height(2))
+    cut.lineBreakMode = .byClipping
+    check("clipping label without a limit", cut.measurements(fitting: narrow, in: env).size.height < height(2))
 
     let long = label(words), short = label("short")
     long.font = body
