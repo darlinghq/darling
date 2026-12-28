@@ -16,7 +16,7 @@
 // along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 // Speech donation and audio file input. Apple does not document these types: the names and signatures are the
-// ones applications import, and everything else here (the element type, the TaskHint cases, the behaviour) is
+// ones applications import, and everything else here (the element type, most TaskHint cases, the behaviour) is
 // inferred.
 
 import AVFoundation
@@ -84,7 +84,9 @@ public struct AudioBufferSequence: AsyncSequence, AsyncIteratorProtocol {
 }
 
 public enum TaskHint: Sendable, Hashable {
-    // The cases are inferred, from SFSpeechRecognitionTaskHint: applications import none by name.
+    case liveTranscription
+    case offlineTranscription
+    // Inferred from SFSpeechRecognitionTaskHint: applications import only the two above.
     case unspecified
     case dictation
     case search
