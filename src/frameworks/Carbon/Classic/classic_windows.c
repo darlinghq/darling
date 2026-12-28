@@ -14,6 +14,7 @@
 #include "classic_auxwin.h"
 #include "classic_be.h"
 #include "classic_callback.h"
+#define HI_ADOPTED_DIALOG_LATE
 #include "../HIToolbox/src/HIAdoptedDialog.h"
 #include "classic_events.h"
 #include "classic_glue.h"
