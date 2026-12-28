@@ -308,7 +308,7 @@ static void zc_wild_pointers(void)
 	memset(b, 'A', 4 * pg);
 	mprotect(b + pg, pg, PROT_NONE); /* page 1 */
 	munmap(b + 3 * pg, pg);          /* page 3 */
-	unsigned char *none = b + pg + 32, *after_none = b + 2 * pg + 16, *unterminated = b + 2 * pg + 64, *after_unmapped = b + 3 * pg + 16;
+	unsigned char *none = b + pg + 32, *after_none = b + 2 * pg, *unterminated = b + 2 * pg + 64, *after_unmapped = b + 3 * pg + 16;
 	printf("wild from_ptr: none=%d after_none=%d unterminated=%d after_unmapped=%d zero=%d\n", malloc_zone_from_ptr(none) != 0,
 	       malloc_zone_from_ptr(after_none) != 0, malloc_zone_from_ptr(unterminated) != 0, malloc_zone_from_ptr(after_unmapped) != 0,
 	       malloc_zone_from_ptr((void *)0x20) != 0);

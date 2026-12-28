@@ -40,7 +40,7 @@ if [ ! -f "$CXX_OUT/libc++.1.dylib" ]; then
 	# a fresh libc++ is a large build: one at a time on this machine, and only with room on the disk
 	[ "$(df -g / | awk 'NR==2{print $4}')" -ge 20 ] || { echo "FAIL: less than 20 GiB free for the libc++ build"; exit 2; }
 	mkdir -p /tmp/agent-locks
-	lockf /tmp/agent-locks/darling-macos-big-build.lock env EXT="$CXX_EXT" OUT="$CXX_OUT" "$MLDR/libcxx/build.sh" > "$TM/libcxx.build" 2>&1 || { tail -20 "$TM/libcxx.build"; exit 2; }
+	lockf /tmp/agent-locks/darling-macos-big-build.lock env EXT="$CXX_EXT" SKIP_FETCH=1 OUT="$CXX_OUT" "$MLDR/libcxx/build.sh" > "$TM/libcxx.build" 2>&1 || { tail -20 "$TM/libcxx.build"; exit 2; }
 fi
 
 # libobjc_build NAME LS_DIR OBJC4 [PATCHES]: $TM/NAME/libobjc.A.dylib. A failed build is a probe error.
