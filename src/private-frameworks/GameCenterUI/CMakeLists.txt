@@ -46,11 +46,16 @@ if (TARGET swiftAppKit)
 		SOURCES
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Achievements.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Dashboard.swift"
+			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Jet.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Navigation.swift"
 		MODULES AppKit Dispatch Foundation
+		# JetUI's module imports JetEngine's.
+		SUBDIR_MODULES JetEngine/JetEngine JetUI/JetUI
 		MODULE_SUBDIR GameCenterUI
 		# No autolinking: the framework names its Swift libraries below.
 		FLAGS -Xcc "-fmodule-map-file=${CMAKE_CURRENT_SOURCE_DIR}/swift/shims/module.modulemap"
+			-Xcc "-fmodule-map-file=${CMAKE_CURRENT_SOURCE_DIR}/../JetEngine/swift/shims/module.modulemap"
+			-Xcc "-fmodule-map-file=${CMAKE_CURRENT_SOURCE_DIR}/../JetUI/swift/shims/module.modulemap"
 			-enable-library-evolution -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
 	target_sources(GameCenterUI PRIVATE ${GameCenterUI_OBJECT})
 	set_property(TARGET GameCenterUI APPEND_STRING PROPERTY LINK_FLAGS
@@ -58,6 +63,6 @@ if (TARGET swiftAppKit)
 	# By file: the targets would also link the libraries that the overlays link.
 	target_link_libraries(GameCenterUI PRIVATE "${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib"
 		"$<TARGET_FILE:swiftFoundation>" "$<TARGET_FILE:swiftCoreGraphics>"
-		"$<TARGET_FILE:swiftObjectiveC>" "$<TARGET_FILE:swiftAppKit>")
-	add_dependencies(GameCenterUI swiftDispatch swiftFoundation swiftCoreGraphics swiftObjectiveC swiftAppKit)
+		"$<TARGET_FILE:swiftObjectiveC>" "$<TARGET_FILE:swiftAppKit>" "$<TARGET_FILE:JetUI>")
+	add_dependencies(GameCenterUI swiftDispatch swiftFoundation swiftCoreGraphics swiftObjectiveC swiftAppKit JetUI)
 endif()

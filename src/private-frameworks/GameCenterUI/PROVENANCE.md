@@ -9,7 +9,8 @@ From the import table of the macOS App Store application: mangled Swift names an
 ## Behaviour
 Darling has no Game Center. The achievements, dashboard and profile view controllers show a view of our own that
 says so; no player is signed in and nothing navigates. Navigation items, buttons, the card's frame, shadow and
-model are plain AppKit code.
+model are plain AppKit code. JetUI's `FlankedHorizontalLayout` is made `Measurable` here: its parts are private to
+JetUI, so measuring it places its children.
 
 ## Own values and words (no public source gives them)
 The card metrics (240 by 80, corner radius 12, inset 12, line spacing 4), the shadow, the card colours, the size of
@@ -29,3 +30,4 @@ the view controllers' view and the text "Game Center is not available on this sy
 `tests/gamecenterui.swift` checks the items, card and view controllers. On a Mac, compile `src/GameCenterUI.m`
 and `swift/{Achievements,Dashboard,Navigation}.swift` as the module GameCenterUI
 (`-enable-library-evolution`), then the test against it.
+`tests/gamecenterui_jet.swift` needs JetUI and all of `swift/*.swift`.
