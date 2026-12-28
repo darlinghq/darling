@@ -48,6 +48,11 @@ breaking a rule, stop and say so (see Section 10).
   two. A stub that exists only so that programs can load must not return a
   value that means success, and a comment says that it is a stub. A function
   may do nothing if Darling has nothing for it to act on; say so in a comment.
+- Do not use a stub to conceal missing implementation. In particular, do not
+  fake successful data or side effects, weaken tests, or leave a TODO-only
+  placeholder behind merely to make a build or application pass. Return the
+  documented error or unsupported result, and comment that the function is a
+  stub and why it cannot perform the operation.
 - **Describe the behavior in code comments, not the application.** State the
   call and what the code has to provide, so that the comment holds for any
   caller. The application that led to it belongs in the PR or the issue. Name
