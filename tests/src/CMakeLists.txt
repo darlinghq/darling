@@ -3365,6 +3365,9 @@ foreach (entry IN ITEMS Accounts:accounts-extra-constants AuthKit:authkit-symbol
 		continue()
 	endif()
 	set(archs x86_64 i386)
+	if (framework STREQUAL "AuthKit")
+		list(APPEND archs arm64)
+	endif()
 	# the classes are built for 64-bit only
 	if (framework STREQUAL "LinkPresentation")
 		set(archs x86_64)
@@ -4292,4 +4295,14 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET StoreKit AND "x86_64" IN_LIST DARLING_ARCHS
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
+endif()
+
+# WebKit's deprecated C API
+if (ENABLE_TESTS AND TARGET WebKit)
+	darling_guest_test(webkit_restricted_http_response ARCHS arm64 x86_64 i386 LIBRARIES WebKit)
+endif()
+
+# AppleMediaServices has no 32-bit slice
+if (ENABLE_TESTS AND TARGET AppleMediaServices)
+	darling_guest_test(applemediaservices_store_classes ARCHS arm64 x86_64 LIBRARIES AppleMediaServices)
 endif()
