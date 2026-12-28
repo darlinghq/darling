@@ -75,6 +75,7 @@ set(M68K_JIT_FAMILIES
 	move
 	muldiv
 	multi
+	shift
 	sr
 )
 if (EXISTS ${SLJIT_DIR}/sljit_src/sljitLir.c)

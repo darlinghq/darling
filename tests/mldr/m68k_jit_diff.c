@@ -28,6 +28,7 @@ uint32_t base;
 	F(move) \
 	F(muldiv) \
 	F(multi) \
+	F(shift) \
 	F(sr)
 
 #define DECLARE(name) extern const struct family name##_family;
