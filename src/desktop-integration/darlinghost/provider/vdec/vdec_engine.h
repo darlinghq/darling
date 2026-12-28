@@ -30,7 +30,8 @@ typedef struct {
 	uint32_t flags;
 	uint64_t token;
 	CMTime pts, dts;
-	const uint8_t *data; /* valid until the next pop */
+	/* Must be a private copy, which the guest cannot change while the engine reads it. Valid until the next pop. */
+	const uint8_t *data;
 	size_t len;
 } vdec_rec;
 

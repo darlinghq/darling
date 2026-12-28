@@ -9,6 +9,7 @@
 
 #include "clip_samples.h"
 #include "vdec_engine.h"
+#include <stdatomic.h>
 
 @interface FRec : NSObject
 @property NSData *data;
@@ -183,6 +184,14 @@ static int consume(Fake *f, vdec_desc *d, double secs)
 	f->cnt--;
 	f->tailp++;
 	[f->c unlock];
+	if (d->kind == VDEC_FRAME_FRAME) { // read every byte of the slot now held: a slot reused too early is a race TSan reports
+		static _Atomic unsigned sink;
+		unsigned sum = 0;
+		const volatile uint8_t *b = f->mem + (size_t)d->slot * f->slot_bytes;
+		for (uint32_t i = 0, n = d->plane_offset[d->n_planes - 1] + d->plane_bpr[d->n_planes - 1] * d->plane_height[d->n_planes - 1]; i < n; i++)
+			sum += b[i];
+		atomic_fetch_add(&sink, sum);
+	}
 	vdec_engine_poke(f->eng);
 	return 1;
 }
