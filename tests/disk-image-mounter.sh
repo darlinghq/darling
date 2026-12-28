@@ -14,7 +14,8 @@ work=$(mktemp -d)
 gw="/Volumes/SystemRoot$work"
 failures=0
 kb=
-trap 'kill $kb 2>/dev/null; rm -rf "$work"' EXIT
+# (a copy of a read-only volume is read-only itself)
+trap 'kill $kb 2>/dev/null; chmod -R u+w "$work" 2>/dev/null; rm -rf "$work"' EXIT
 
 pass() { echo "PASS: $1"; }
 fail() { echo "FAIL: $1"; failures=$((failures + 1)); }
@@ -148,6 +149,9 @@ FINDER_TYPES='<key>CFBundleDocumentTypes</key><array>
 	<dict><key>CFBundleTypeName</key><string>Folder</string><key>CFBundleTypeOSTypes</key><array><string>fold</string></array><key>CFBundleTypeRole</key><string>Editor</string><key>LSHandlerRank</key><string>Owner</string></dict>
 	<dict><key>CFBundleTypeName</key><string>Volume</string><key>CFBundleTypeOSTypes</key><array><string>disk</string></array><key>CFBundleTypeRole</key><string>Editor</string><key>LSHandlerRank</key><string>Owner</string></dict>
 </array>'
+
+classic="$work/classic"
+python3 -I "$here/fixtures/make-classic-images.py" "$classic"
 
 # opener: DIMImageOpener in process (see src/dim_image_opener.m)
 if build dim_image_opener "$here/src/dim_image_opener.m" "$dim/DIMImageOpener.m" -I"$dim" -fobjc-arc \
@@ -283,6 +287,71 @@ else
 	fail "attached license image: attach rc $(rc al-attach) $(outputs al-attach), events: $(events | tr '\n' '|'), running $(running), mounts $(mounts al-mounts)"
 fi
 detach_all
+
+# classic Macintosh images: MFS (fixtures/make-classic-images.py) and classic HFS (the darling-dmg fixture), by each
+# name; the volume has both forks of its file; a second open shows the mounted volume
+for e in dsk image img; do
+	gzip -dc "$here/../src/external/darling-dmg/test/fixtures/classic-hfs.img.gz" >"$classic/hfs.$e"
+done
+volume_mounts() { # <name> <volume name>: the number of mounted volumes of that name
+	guest "$1" "df | grep -c ' /Volumes/$2\$'; true"
+	cat "$work/$1.out"
+}
+for image in mfs.dsk mfs.image mfs.img mfs.dc42 hfs.dsk hfs.image hfs.img; do
+	case $image in mfs.*) volume_name="MFS Test" url="file:///Volumes/MFS%20Test/" ;;
+		*) volume_name=ClassicFixture url="file:///Volumes/ClassicFixture/" ;; esac
+	: > "$work/finder/events.txt"
+	guest classic "open '$gw/classic/$image'"
+	if wait_event "$url" 60 && wait_gone 15 && [ "$(volume_mounts classic-mounts "$volume_name")" = 1 ]; then
+		pass "classic: $image"
+	else
+		fail "classic: $image: $(outputs classic), events: $(events | tr '\n' '|'), mounts $(volume_mounts classic-mounts "$volume_name")"
+	fi
+	if [ "$image" = mfs.dsk ]; then
+		file="/Volumes/MFS Test/Read Me"
+		guest forks "cp '$file' '$gw/copy' && stat -f %z '$gw/copy' && xattr -p com.apple.ResourceFork '$gw/copy' >'$gw/fork' && xattr -p com.apple.ResourceFork '$file' | cmp - '$gw/fork' && cmp '$file' '$gw/copy' && head -1 '$gw/fork'"
+		if [ "$(rc forks)" = 0 ] && [ "$(tr '\n' '|' <"$work/forks.out")" = "720|classic resource fork|" ]; then
+			pass "classic: both forks are copied"
+		else
+			fail "classic: both forks: $(outputs forks)"
+		fi
+		# a resource fork over 64 KiB, more than a Linux attribute holds: read from the volume's AppleDouble
+		# companion and kept in one by the copy
+		big="/Volumes/MFS Test/Big Fork"
+		guest big "xattr -px com.apple.ResourceFork '$big' >'$gw/big.hex' && cp '$big' '$gw/big-cp' && ditto '$big' '$gw/big-ditto' && cp -R '/Volumes/MFS Test' '$gw/big-tree' && for f in '$gw/big-cp' '$gw/big-ditto' '$gw/big-tree/Big Fork'; do xattr -px com.apple.ResourceFork \"\$f\" | cmp - '$gw/big.hex' || exit 1; done && wc -w <'$gw/big.hex'"
+		if [ "$(rc big)" = 0 ] && [ "$(tr -d ' \n' <"$work/big.out")" = 77110 ]; then
+			pass "classic: a resource fork over 64 KiB is copied"
+		else
+			fail "classic: large resource fork: $(outputs big)"
+		fi
+		: > "$work/finder/events.txt"
+		guest again "open '$gw/classic/$image'"
+		if wait_event "$url" 60 && wait_gone 15 && [ "$(volume_mounts again-mounts "$volume_name")" = 1 ]; then
+			pass "classic: opened twice"
+		else
+			fail "classic: opened twice: mounts $(volume_mounts again-mounts "$volume_name")"
+		fi
+	fi
+	guest classic-detach "hdiutil detach -quiet '/Volumes/$volume_name'"
+done
+
+# a Disk Copy 6 (NDIF) image in MacBinary is not recognized by its name; hdiutil reads it by content
+guest ndif "hdiutil attach -quiet '$gw/classic/ndif.img.bin' && cat '/Volumes/MFS Test/Read Me' | head -1 && hdiutil detach -quiet '/Volumes/MFS Test'"
+if [ "$(rc ndif)" = 0 ] && [ "$(head -1 "$work/ndif.out")" = "classic data fork" ]; then
+	pass "NDIF image"
+else
+	fail "NDIF image: $(outputs ndif)"
+fi
+
+# an image with no Macintosh volume: the error, nothing mounted
+: > "$work/finder/events.txt"
+guest pc "open '$gw/classic/pc.img'"
+if window "" 60; then
+	key Return
+	if wait_gone 15 && [ -z "$(events)" ]; then pass "PC floppy image"; else fail "PC floppy image: running $(running), events: $(events | tr '\n' '|')"; fi
+else
+	fail "PC floppy image: no window; $(outputs pc)"
+fi
 
 guest kill-dim "kill \$(ps ax | grep '[D]iskImageMounter.app' | awk '{print \$1}') 2>/dev/null; true"
 detach_all

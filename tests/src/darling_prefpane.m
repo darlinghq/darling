@@ -193,6 +193,19 @@ static void TypeInto(NSTextField *field, NSString *text)
 	Spin(0.4);
 }
 
+// Chooses a classic program in the Classic section's popup, by the creator code in its title
+static BOOL ChooseProgram(NSString *creator)
+{
+	NSPopUpButton *popup = (NSPopUpButton *)Control(@"ClassicProgram", 0);
+	NSString *wanted = [NSString stringWithFormat:@"(%@)", creator];
+	for (NSInteger i = 0; i < [popup numberOfItems]; i++)
+		if ([[popup itemTitleAtIndex:i] rangeOfString:wanted].location != NSNotFound) {
+			ChooseItem(popup, i);
+			return YES;
+		}
+	return NO;
+}
+
 static void Click(NSButton *button)
 {
 	[NSApp sendAction:[button action] to:[button target] from:button];
@@ -257,6 +270,21 @@ int main(int argc, char **argv)
 		[gPane didSelect];
 		Spin(1);
 		CHECK([gPane isSelected], "didSelect");
+
+		// the controls of the section on show are in the window's key view loop, so Tab reaches them; popups
+		// only with full keyboard access, as on macOS
+		{
+			Anchor(@"identity");
+			NSTextField *model = (NSTextField *)Control(@"Model", 0);
+			NSTextField *product = (NSTextField *)Control(@"ProductName", 0);
+			CHECK([model nextValidKeyView] == product, "the next key view after Model is Product name");
+			[gWindow makeFirstResponder:model];
+			[[model currentEditor] doCommandBySelector:@selector(insertTab:)];
+			Spin(0.3);
+			CHECK([product currentEditor] != nil, "Tab in the Model field moves to Product name");
+			[gWindow makeFirstResponder:gWindow];
+			Anchor(@"keyboard");
+		}
 
 		// sections and anchors
 		CHECK(Sidebar() != nil && [Sidebar() numberOfRows] == 10, "the list has ten sections");
@@ -390,19 +418,37 @@ int main(int argc, char **argv)
 		[gPane willSelect];
 		CHECK([depth indexOfSelectedItem] == 5, "a depth written as a number with the defaults tool shows as Thousands of colours: %s", [[depth titleOfSelectedItem] UTF8String]);
 		ChooseItem(depth, 0);
-		NSPopUpButton *first = (NSPopUpButton *)Control(@"ClassicScreenDepth.TSTa", 0);
+		NSPopUpButton *programs = (NSPopUpButton *)Control(@"ClassicProgram", 0);
+		CHECK([programs isEnabled] && [programs indexOfSelectedItem] == 0, "the program popup, the first program chosen at the start");
+		CHECK([[programs itemTitles] indexOfObject:@"A Test Program (TSTa)"] < [[programs itemTitles] indexOfObject:@"Second Test Program (TSTb)"]
+		      && [[programs itemTitles] containsObject:@"A Test Program (TSTa)"], "the programs by name, with their creator codes: %s", [[[programs itemTitles] description] UTF8String]);
+		CHECK(ChooseProgram(@"TSTb"), "choose the second program");
 		NSPopUpButton *second = (NSPopUpButton *)Control(@"ClassicScreenDepth.TSTb", 0);
-		CHECK(first != nil && second != nil && [first frame].origin.y < [second frame].origin.y, "each recorded program has a row, by name");
+		CHECK(second != nil && Control(@"ClassicScreenDepth.TSTa", 0) == nil, "only the chosen program has rows");
+		ChooseItem(second, 1);
+		CHECK([DefaultsRead(kClassic, @"ClassicScreenDepth.TSTb") isEqualToString:@"auto"], "Automatic for one program writes auto: %s", [DefaultsRead(kClassic, @"ClassicScreenDepth.TSTb") UTF8String]);
+		CHECK([[programs titleOfSelectedItem] isEqualToString:@"Second Test Program (TSTb) (own settings)"], "a program with settings of its own is marked: %s", [[programs titleOfSelectedItem] UTF8String]);
+		CHECK(ChooseProgram(@"TSTa"), "choose the first program");
+		NSPopUpButton *first = (NSPopUpButton *)Control(@"ClassicScreenDepth.TSTa", 0);
 		CHECK([[[first itemAtIndex:0] title] isEqualToString:@"Same as for all programs"] && [[[first itemAtIndex:1] title] isEqualToString:@"Automatic"]
-		      && [first numberOfItems] == 8, "a program's popup: Same as for all programs, Automatic, then the depths");
+		      && [first numberOfItems] == 8 && [first indexOfSelectedItem] == 0, "a program's popup: Same as for all programs, Automatic, then the depths; unset for this one");
 		ChooseItem(first, 5);
 		CHECK([DefaultsRead(kClassic, @"ClassicScreenDepth.TSTa") isEqualToString:@"8"] && DefaultsRead(kClassic, @"ClassicScreenDepth") == nil,
 		      "256 colours for one program writes ClassicScreenDepth.TSTa 8 only: %s", [DefaultsRead(kClassic, @"ClassicScreenDepth.TSTa") UTF8String]);
-		ChooseItem(second, 1);
-		CHECK([DefaultsRead(kClassic, @"ClassicScreenDepth.TSTb") isEqualToString:@"auto"], "Automatic for one program writes auto: %s", [DefaultsRead(kClassic, @"ClassicScreenDepth.TSTb") UTF8String]);
-		ChooseItem(first, 0);
+		ChooseProgram(@"TSTb");
+		CHECK([second indexOfSelectedItem] == 1 && [DefaultsRead(kClassic, @"ClassicScreenDepth.TSTa") isEqualToString:@"8"], "switching programs shows the other one's value and keeps what was set");
+		// the choice stays while the pane is open
+		Anchor(@"keyboard");
+		[gPane willSelect];
+		Anchor(@"classic");
+		CHECK([[programs titleOfSelectedItem] hasPrefix:@"Second Test Program (TSTb)"], "the chosen program is kept: %s", [[programs titleOfSelectedItem] UTF8String]);
 		ChooseItem(second, 0);
-		CHECK(DefaultsRead(kClassic, @"ClassicScreenDepth.TSTa") == nil && DefaultsRead(kClassic, @"ClassicScreenDepth.TSTb") == nil, "Same as for all programs removes the program's key");
+		CHECK([[programs titleOfSelectedItem] isEqualToString:@"Second Test Program (TSTb)"] && DefaultsRead(kClassic, @"ClassicScreenDepth.TSTb") == nil,
+		      "Same as for all programs removes the program's key, and the mark");
+		ChooseProgram(@"TSTa");
+		CHECK([first indexOfSelectedItem] == 5, "a stored value shows when its program is chosen");
+		ChooseItem(first, 0);
+		CHECK(DefaultsRead(kClassic, @"ClassicScreenDepth.TSTa") == nil, "and is removed again");
 		NSPopUpButton *size = (NSPopUpButton *)Control(@"ClassicScreenSize", 0);
 		CHECK([size isKindOfClass:[NSPopUpButton class]] && [size numberOfItems] == 6 && [[[size itemAtIndex:0] title] isEqualToString:@"Automatic"]
 		      && [[[size itemAtIndex:2] title] isEqualToString:@"640 x 480"] && [size indexOfSelectedItem] == 0 && [size frame].origin.y > [depth frame].origin.y,
@@ -419,6 +465,7 @@ int main(int argc, char **argv)
 		ChooseItem(firstSize, 0);
 		CHECK(DefaultsRead(kClassic, @"ClassicScreenSize.TSTa") == nil, "Same as for all programs removes the program's size key");
 		// the depth that a program switched to itself: shown, and forgotten with the button
+		ChooseProgram(@"TSTa");
 		NSTextField *remembered = (NSTextField *)Control(@"ClassicRememberedDepth.TSTa", 0);
 		NSButton *forget = (NSButton *)Control(@"ClassicRememberedDepth.TSTa forget", 0);
 		CHECK([[remembered stringValue] isEqualToString:@"None"] && forget != nil && ![forget isEnabled], "no remembered depth: None, nothing to forget");
@@ -430,7 +477,28 @@ int main(int argc, char **argv)
 		Click(forget);
 		CHECK(DefaultsRead(kClassic, @"ClassicRememberedDepth.TSTa") == nil && [DefaultsRead(kClassic, @"ClassicRememberedDepth.TSTb") isEqualToString:@"16"]
 		      && [[remembered stringValue] isEqualToString:@"None"] && ![forget isEnabled], "Forget removes the remembered depth of that program only");
+		{
+			NSDictionary *twice = @{ @"TSTc": @"Same Name", @"TSTd": @"Same Name" };
+			WriteDictionary(kClassic, @"ClassicKnownPrograms", twice);
+			Run(@"/usr/bin/defaults", @[ @"write", kClassic, @"ClassicScreenSize.TSTd", @"-string", @"800x600" ], NULL);
+			[gPane willSelect];
+			CHECK([[programs itemTitles] isEqualToArray:(@[ @"Same Name (TSTc)", @"Same Name (TSTd) (own settings)" ])],
+			      "two programs of one name stay apart, and old settings are marked: %s", [[[programs itemTitles] description] UTF8String]);
+			ChooseProgram(@"TSTd");
+			CHECK([(NSPopUpButton *)Control(@"ClassicScreenSize.TSTd", 0) indexOfSelectedItem] == 4, "an old size setting shows");
+			Run(@"/usr/bin/defaults", @[ @"delete", kClassic, @"ClassicScreenSize.TSTd" ], NULL);
+			double withRows = [view frame].size.height;
+			Run(@"/usr/bin/defaults", @[ @"delete", kClassic, @"ClassicKnownPrograms" ], NULL);
+			[gPane willSelect];
+			CHECK(![programs isEnabled] && [programs numberOfItems] == 1 && [[programs titleOfSelectedItem] isEqualToString:@"No classic programs started yet"],
+			      "without a program the popup is disabled and says so: %s", [[programs titleOfSelectedItem] UTF8String]);
+			CHECK([Control(@"ClassicScreenSize.TSTd", 0) isHidden] && [view frame].size.height < withRows, "and there are no empty rows");
+			WriteDictionary(kClassic, @"ClassicKnownPrograms", known);
+			[gPane willSelect];
+			CHECK([programs isEnabled] && [programs indexOfSelectedItem] == 0, "the programs are back");
+		}
 		if (argc > 1) {
+			ChooseProgram(@"TSTa");
 			ChooseItem(first, 5);
 			ChooseItem(firstSize, 3);
 			Spin(atof(argv[1]));

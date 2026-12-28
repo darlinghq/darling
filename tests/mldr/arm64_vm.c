@@ -248,6 +248,93 @@ static void test_anonymous_placement(void)
 	emu_arm64_vm_destroy(&vm);
 }
 
+// dyld maps a shared cache at a fixed address: mappings that ask for no address stay out of the shared region, wherever
+// the first one goes, and also when the search starts again at the beginning of the range.
+static void test_anonymous_outside_shared_region(void)
+{
+	const size_t page = EMU_ARM64_PAGE_SIZE;
+	const int flags = MAP_PRIVATE | MAP_ANONYMOUS;
+	unsigned inside = 0;
+	for (unsigned i = 0; i < 2000; i++) {
+		struct emu_arm64_vm vm = EMU_ARM64_VM_INITIALIZER;
+		if (i % 2)
+			vm.next_anonymous = EMU_ARM64_ANON_LIMIT;
+		else if (i)
+			vm.next_anonymous = EMU_ARM64_ANON_BASE + (EMU_ARM64_ANON_LIMIT - EMU_ARM64_ANON_BASE) / 2000 / page * page * i;
+		const long mapped = emu_arm64_vm_map(&vm, 0, page, PROT_READ, flags, -1, 0);
+		CHECK(mapped > 0);
+		inside += (uint64_t)mapped + page > EMU_ARM64_SHARED_REGION_START && (uint64_t)mapped < EMU_ARM64_SHARED_REGION_END;
+		CHECK(emu_arm64_vm_unmap(&vm, mapped, page) == 0);
+		emu_arm64_vm_destroy(&vm);
+	}
+	CHECK(inside == 0);
+}
+
+// Translations are kept by address: the first mapping goes to the same place in every process until the next boot.
+static void test_same_place_in_every_process(void)
+{
+	long mapped[2] = {0};
+	for (unsigned i = 0; i < 2; i++) {
+		struct emu_arm64_vm vm = EMU_ARM64_VM_INITIALIZER;
+		mapped[i] = emu_arm64_vm_map(&vm, 0, EMU_ARM64_PAGE_SIZE, PROT_READ, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+		CHECK(mapped[i] > 0);
+		CHECK(emu_arm64_vm_unmap(&vm, mapped[i], EMU_ARM64_PAGE_SIZE) == 0);
+		emu_arm64_vm_destroy(&vm);
+	}
+	CHECK(mapped[0] == mapped[1]);
+}
+
+// Hints reach the host's memory, for guest mappings only, and translations of code that loses its contents are dropped.
+static void test_advice(void)
+{
+	struct invalidation event = {0};
+	struct emu_arm64_vm vm = EMU_ARM64_VM_INITIALIZER;
+	vm.invalidate = invalidate;
+	vm.context = &event;
+	const size_t page = EMU_ARM64_PAGE_SIZE;
+	const int flags = MAP_PRIVATE | MAP_ANONYMOUS;
+	const long mapped = emu_arm64_vm_map(&vm, 0, 4 * page, PROT_READ | PROT_WRITE, flags, -1, 0);
+	CHECK(mapped > 0);
+	const uintptr_t address = (uintptr_t)mapped;
+	char* const memory = (char*)address;
+	memset(memory, 1, 4 * page);
+	unsigned invalidations = event.count;
+
+	// MADV_DONTNEED of Linux drops the contents at once
+	CHECK(emu_arm64_vm_advise(&vm, address + page, page, MADV_DONTNEED) == 0);
+	CHECK(memory[page - 1] == 1 && memory[page] == 0 && memory[2 * page - 1] == 0 && memory[2 * page] == 1);
+	CHECK(event.count == invalidations);
+	// memory written after MADV_FREE keeps what was written
+	CHECK(emu_arm64_vm_advise(&vm, address, page, MADV_FREE) == 0);
+	memory[0] = 2;
+	CHECK(emu_arm64_vm_advise(&vm, address, 4 * page, MADV_WILLNEED) == 0);
+	CHECK(memory[0] == 2);
+
+	CHECK(emu_arm64_vm_advise(&vm, address + 1, page, MADV_FREE) == -EINVAL);
+	CHECK(emu_arm64_vm_advise(&vm, address, page, -1) == -EINVAL);
+	CHECK(emu_arm64_vm_advise(&vm, address, 0, MADV_FREE) == 0);
+
+	// code
+	CHECK(emu_arm64_vm_protect(&vm, address + 3 * page, page, PROT_READ | PROT_EXEC) == 0);
+	invalidations = event.count;
+	CHECK(emu_arm64_vm_advise(&vm, address + 2 * page, 2 * page, MADV_DONTNEED) == 0);
+	CHECK(event.count == invalidations + 1 && event.address == address + 3 * page && event.size == page);
+	CHECK(emu_arm64_vm_advise(&vm, address + 3 * page, page, MADV_WILLNEED) == 0);
+	CHECK(event.count == invalidations + 1);
+
+	// A hole is an error, the rest of the range gets the hint all the same. What the host has there is left alone.
+	memset(memory, 1, 3 * page);
+	CHECK(emu_arm64_vm_unmap(&vm, address + page, page) == 0);
+	char* const host = mmap(memory + page, page, PROT_READ | PROT_WRITE, flags | MAP_FIXED, -1, 0);
+	CHECK(host == memory + page);
+	host[0] = 3;
+	CHECK(emu_arm64_vm_advise(&vm, address, 3 * page, MADV_DONTNEED) == -ENOMEM);
+	CHECK(memory[0] == 0 && memory[2 * page] == 0 && host[0] == 3);
+	CHECK(munmap(host, page) == 0);
+	CHECK(emu_arm64_vm_unmap(&vm, address, 4 * page) == 0);
+	emu_arm64_vm_destroy(&vm);
+}
+
 static void test_fork_advice(size_t page)
 {
 	struct invalidation event = {0};
@@ -317,6 +404,9 @@ static void test_owned_memory(size_t page)
 int main(void)
 {
 	test_anonymous_placement();
+	test_anonymous_outside_shared_region();
+	test_same_place_in_every_process();
+	test_advice();
 	struct invalidation event = {0};
 	struct emu_arm64_vm vm = EMU_ARM64_VM_INITIALIZER;
 	vm.invalidate = invalidate;

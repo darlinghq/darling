@@ -1,10 +1,11 @@
-// CFLAGS: -framework Foundation -framework AppKit -framework CoreServices -fobjc-arc -Isrc/Finder src/Finder/FinderInfoPanelController.m src/Finder/FinderContextMenu.m src/Finder/FinderItemActions.m src/Finder/FinderFileOperation.m src/Finder/FinderOperationQueue.m src/Finder/FinderDirectory.m
+// CFLAGS: -framework Foundation -framework AppKit -framework CoreServices -fobjc-arc -Isrc/Finder src/Finder/FinderInfoPanelController.m src/Finder/FinderContextMenu.m src/Finder/FinderItemActions.m src/Finder/FinderFileOperation.m src/Finder/FinderOperationQueue.m src/Finder/FinderDirectory.m src/Finder/FinderInfoResourceDecoder.c
 // ARGS: "$(mktemp -d)/w"
 // Copyright (C) 2026 Lubos Dolezel
 //
 // Finder's Get Info panel (src/Finder/FinderInfoPanelController), in process: for a file, the title "<name> Info" and
 // the rows name, kind (the file's localized type description), size ("<on disk> on disk (<n> bytes)"), where (the
-// parent's path), modified and last opened (medium date, short time); for a folder, "Calculating…" while it is
+// parent's path), modified and last opened (medium date, short time); bundle and classic version information, classic
+// memory sizes and stationery; for a folder, "Calculating…" while it is
 // counted, then "<on disk> on disk (<n> bytes) for <n> items", every file and folder inside counting as an item; asking
 // again for the same item gives the same panel; closing the panel releases it. Also the file type and creator of a file
 // with Finder info, the Finder comment, renaming in the panel, the permissions, the owner, the locked flag and the
@@ -54,6 +55,99 @@ static NSString *grouped(NSInteger n)
     NSNumberFormatter *formatter = [[NSNumberFormatter alloc] init];
     formatter.numberStyle = NSNumberFormatterDecimalStyle;
     return [formatter stringFromNumber: @(n)];
+}
+
+static NSData *versionResource(uint8_t major, uint8_t minorAndBug, uint8_t stage, uint8_t prerelease,
+                               NSString *shortVersion, NSString *longVersion)
+{
+    NSData *shortData = [shortVersion dataUsingEncoding: NSMacOSRomanStringEncoding];
+    NSData *longData = [longVersion dataUsingEncoding: NSMacOSRomanStringEncoding];
+    if ([shortData length] > 255 || [longData length] > 255)
+        return nil;
+    uint8_t header[] = { major, minorAndBug, stage, prerelease, 0, 0, (uint8_t) [shortData length] };
+    NSMutableData *data = [NSMutableData dataWithBytes: header length: sizeof header];
+    [data appendData: shortData];
+    uint8_t longLength = (uint8_t) [longData length];
+    [data appendBytes: &longLength length: 1];
+    [data appendData: longData];
+    return data;
+}
+
+static NSData *sizeResource(uint16_t flags, uint32_t preferred, uint32_t minimum)
+{
+    uint8_t data[] = {
+        (uint8_t) (flags >> 8), (uint8_t) flags,
+        (uint8_t) (preferred >> 24), (uint8_t) (preferred >> 16), (uint8_t) (preferred >> 8), (uint8_t) preferred,
+        (uint8_t) (minimum >> 24), (uint8_t) (minimum >> 16), (uint8_t) (minimum >> 8), (uint8_t) minimum,
+    };
+    return [NSData dataWithBytes: data length: sizeof data];
+}
+
+static BOOL addResource(ResType type, ResID resourceID, NSData *data)
+{
+    Handle handle = NULL;
+    if (PtrToHand([data bytes], &handle, (long) [data length]) != noErr)
+        return NO;
+    static const unsigned char emptyName[] = { 0 };
+    AddResource(handle, type, resourceID, emptyName);
+    if (ResError() != noErr) {
+        DisposeHandle(handle);
+        return NO;
+    }
+    WriteResource(handle);
+    BOOL ok = ResError() == noErr;
+    ReleaseResource(handle);
+    return ok;
+}
+
+enum { ClassicResourcesNumeric, ClassicResourcesFull, ClassicResourcesShort };
+
+static BOOL writeClassicResources(NSURL *url, NSInteger kind)
+{
+    FSRef ref;
+    HFSUniStr255 forkName;
+    if (FSPathMakeRef((const UInt8 *) [url fileSystemRepresentation], &ref, NULL) != noErr
+        || FSGetResourceForkName(&forkName) != noErr
+        || FSCreateResourceFork(&ref, forkName.length, forkName.unicode, 0) != noErr)
+        return NO;
+    ResFileRefNum previous = CurResFile(), file = kResFileNotOpened;
+    if (FSOpenResourceFile(&ref, forkName.length, forkName.unicode, fsRdWrPerm, &file) != noErr)
+        return NO;
+    UseResFile(file);
+    BOOL ok;
+    if (kind == ClassicResourcesFull) {
+        ok = addResource('vers', 1, versionResource(0x01, 0x02, 0x60, 3, @"1.0.2b3", @"1.0.2b3\rCopyright © 2026"));
+        ok = addResource('vers', 2, versionResource(0x02, 0, 0x80, 0, @"2.0", @"Product 2.0")) && ok;
+        ok = addResource('SIZE', -1, sizeResource(0, 4 * 1024, 2 * 1024)) && ok;
+        ok = addResource('SIZE', 0, sizeResource(0, 8 * 1024, 2 * 1024)) && ok;
+        ok = addResource('SIZE', 1, sizeResource(0, 4 * 1024, 3 * 1024)) && ok;
+    } else if (kind == ClassicResourcesShort) {
+        ok = addResource('vers', 1, versionResource(0x01, 0, 0x80, 0, @"Short 1.0", @""));
+    } else {
+        ok = addResource('vers', 1, versionResource(0x01, 0x02, 0x60, 3, @"", @""));
+    }
+    UpdateResFile(file);
+    ok = ResError() == noErr && ok;
+    CloseResFile(file);
+    if (previous != kResFileNotOpened)
+        UseResFile(previous);
+    return ok;
+}
+
+static BOOL writeDamagedResourceFork(NSURL *url)
+{
+    FSRef ref;
+    HFSUniStr255 forkName;
+    FSIORefNum fork;
+    if (FSPathMakeRef((const UInt8 *) [url fileSystemRepresentation], &ref, NULL) != noErr
+        || FSGetResourceForkName(&forkName) != noErr
+        || FSCreateResourceFork(&ref, forkName.length, forkName.unicode, 0) != noErr
+        || FSOpenFork(&ref, forkName.length, forkName.unicode, fsRdWrPerm, &fork) != noErr)
+        return NO;
+    ByteCount written = 0;
+    BOOL ok = FSSetForkSize(fork, fsFromStart, 4) == noErr
+        && FSWriteFork(fork, fsFromStart, 0, 4, "bad!", &written) == noErr && written == 4;
+    return FSCloseFork(fork) == noErr && ok;
 }
 
 int main(int argc, char **argv)
@@ -138,21 +232,97 @@ int main(int argc, char **argv)
         writeBytes(plain, 10);
         FinderInfoPanelController *plainInfo = [FinderInfoPanelController showInfoForItem: plain];
         expect([plainInfo valueForRow: @"type"] == nil && [plainInfo valueForRow: @"creator"] == nil, @"plain file: no file type and creator rows");
+        NSArray *newRows = @[ @"version", @"product", @"copyright", @"memorySuggested", @"memoryMinimum",
+                              @"memoryPreferred", @"stationery" ];
+        BOOL rowsAbsent = YES;
+        for (NSString *row in newRows)
+            rowsAbsent = rowsAbsent && [plainInfo valueForRow: row] == nil;
+        expect(rowsAbsent, @"plain file: no version, copyright, memory or stationery rows");
         NSString *opened = [plainInfo valueForRow: @"opened"];
         expect(opened != nil && ![opened isEqual: @""], [NSString stringWithFormat: @"plain file: last opened (%@)", opened]);
         expect([[plainInfo valueForRow: @"comments"] isEqual: @""], @"plain file: no comment");
         [plainInfo close];
+        expect(getxattr([[plain path] fileSystemRepresentation], "com.apple.ResourceFork", NULL, 0, 0, 0) < 0,
+               @"plain file: opening Get Info did not create a resource fork");
 
-        // A file with Finder info: its file type and creator
+        // A classic application: version, product, user-overridden memory sizes and the stationery Finder flag
         NSURL *classic = [root URLByAppendingPathComponent: @"classic"];
         writeBytes(classic, 10);
-        uint8_t finderInfo[32] = { 'T', 'E', 'X', 'T', 't', 't', 'x', 't' };
+        uint8_t finderInfo[32] = { 'A', 'P', 'P', 'L', 'T', 'E', 'S', 'T', 0x08, 0x00 };
         int setInfo = setxattr([[classic path] fileSystemRepresentation], "com.apple.FinderInfo", finderInfo, 32, 0, 0);
         expect(setInfo == 0, @"classic file: the Finder info is set");
+        expect(writeClassicResources(classic, ClassicResourcesFull), @"classic file: vers and SIZE resources are written");
+        ResFileRefNum resourceFileBefore = CurResFile();
         FinderInfoPanelController *classicInfo = [FinderInfoPanelController showInfoForItem: classic];
-        expect([[classicInfo valueForRow: @"type"] isEqual: @"TEXT"] && [[classicInfo valueForRow: @"creator"] isEqual: @"ttxt"],
+        expect([[classicInfo valueForRow: @"type"] isEqual: @"APPL"] && [[classicInfo valueForRow: @"creator"] isEqual: @"TEST"],
                [NSString stringWithFormat: @"classic file: type %@, creator %@", [classicInfo valueForRow: @"type"], [classicInfo valueForRow: @"creator"]]);
+        expect([[classicInfo valueForRow: @"version"] isEqual: @"1.0.2b3\nCopyright © 2026"],
+               [NSString stringWithFormat: @"classic file: long version (%@)", [classicInfo valueForRow: @"version"]]);
+        expect([[classicInfo valueForRow: @"product"] isEqual: @"Product 2.0"],
+               [NSString stringWithFormat: @"classic file: product (%@)", [classicInfo valueForRow: @"product"]]);
+        expect([[classicInfo valueForRow: @"memorySuggested"] isEqual: @"4 K"]
+               && [[classicInfo valueForRow: @"memoryMinimum"] isEqual: @"3 K"]
+               && [[classicInfo valueForRow: @"memoryPreferred"] isEqual: @"8 K"],
+               [NSString stringWithFormat: @"classic file: memory %@, %@, %@", [classicInfo valueForRow: @"memorySuggested"],
+                                           [classicInfo valueForRow: @"memoryMinimum"], [classicInfo valueForRow: @"memoryPreferred"]]);
+        expect([[classicInfo valueForRow: @"stationery"] isEqual: @"Yes"], @"classic file: stationery pad is shown");
+        expect(CurResFile() == resourceFileBefore, @"classic file: the current resource file is restored");
         [classicInfo close];
+
+        // Empty vers strings fall back to the version bytes.
+        NSURL *numeric = [root URLByAppendingPathComponent: @"numeric"];
+        writeBytes(numeric, 1);
+        expect(writeClassicResources(numeric, ClassicResourcesNumeric), @"numeric version: the resource is written");
+        FinderInfoPanelController *numericInfo = [FinderInfoPanelController showInfoForItem: numeric];
+        expect([[numericInfo valueForRow: @"version"] isEqual: @"1.0.2b3"],
+               [NSString stringWithFormat: @"numeric version: bytes are formatted (%@)", [numericInfo valueForRow: @"version"]]);
+        [numericInfo close];
+
+        NSURL *shortOnly = [root URLByAppendingPathComponent: @"short-version"];
+        writeBytes(shortOnly, 1);
+        expect(writeClassicResources(shortOnly, ClassicResourcesShort), @"short version: the resource is written");
+        FinderInfoPanelController *shortInfo = [FinderInfoPanelController showInfoForItem: shortOnly];
+        expect([[shortInfo valueForRow: @"version"] isEqual: @"Short 1.0"], @"short version: used when the long string is empty");
+        [shortInfo close];
+
+        // Bundle values come through NSBundle, with CFBundleVersion as the version fallback.
+        NSURL *bundle = [root URLByAppendingPathComponent: @"Versioned.app" isDirectory: YES];
+        NSURL *contents = [bundle URLByAppendingPathComponent: @"Contents" isDirectory: YES];
+        NSURL *macOS = [contents URLByAppendingPathComponent: @"MacOS" isDirectory: YES];
+        [fm createDirectoryAtURL: macOS withIntermediateDirectories: YES attributes: nil error: NULL];
+        NSDictionary *bundleInfo = @{ @"CFBundleIdentifier" : @"org.darlinghq.finder-info-versioned",
+                                      @"CFBundlePackageType" : @"APPL", @"CFBundleExecutable" : @"Versioned",
+                                      @"CFBundleShortVersionString" : @"3.4.5",
+                                      @"NSHumanReadableCopyright" : @"Copyright 2026\nAll rights reserved." };
+        [bundleInfo writeToURL: [contents URLByAppendingPathComponent: @"Info.plist"] atomically: YES];
+        writeBytes([macOS URLByAppendingPathComponent: @"Versioned"], 1);
+        FinderInfoPanelController *bundlePanel = [FinderInfoPanelController showInfoForItem: bundle];
+        expect([[bundlePanel valueForRow: @"version"] isEqual: @"3.4.5"], @"bundle: short version is shown");
+        expect([[bundlePanel valueForRow: @"copyright"] isEqual: @"Copyright 2026\nAll rights reserved."],
+               @"bundle: copyright is shown with its line break");
+        expect([bundlePanel valueForRow: @"product"] == nil && [bundlePanel valueForRow: @"memorySuggested"] == nil,
+               @"bundle: no classic product or memory rows");
+        [bundlePanel close];
+
+        NSURL *buildBundle = [root URLByAppendingPathComponent: @"Build.bundle" isDirectory: YES];
+        NSURL *buildContents = [buildBundle URLByAppendingPathComponent: @"Contents" isDirectory: YES];
+        [fm createDirectoryAtURL: buildContents withIntermediateDirectories: YES attributes: nil error: NULL];
+        [@{ @"CFBundleIdentifier" : @"org.darlinghq.finder-info-build", @"CFBundlePackageType" : @"BNDL",
+            @"CFBundleVersion" : @"900" } writeToURL: [buildContents URLByAppendingPathComponent: @"Info.plist"] atomically: YES];
+        FinderInfoPanelController *buildPanel = [FinderInfoPanelController showInfoForItem: buildBundle];
+        expect([[buildPanel valueForRow: @"version"] isEqual: @"900"], @"bundle: build version is the fallback");
+        [buildPanel close];
+
+        // A malformed resource fork is ignored without changing the Resource Manager's current file.
+        NSURL *damaged = [root URLByAppendingPathComponent: @"damaged"];
+        writeBytes(damaged, 1);
+        expect(writeDamagedResourceFork(damaged), @"damaged resource fork: test file is written");
+        resourceFileBefore = CurResFile();
+        FinderInfoPanelController *damagedInfo = [FinderInfoPanelController showInfoForItem: damaged];
+        expect([damagedInfo valueForRow: @"version"] == nil && [damagedInfo valueForRow: @"product"] == nil,
+               @"damaged resource fork: no resource rows");
+        expect(CurResFile() == resourceFileBefore, @"damaged resource fork: the current resource file is undisturbed");
+        [damagedInfo close];
 
         // The Finder comment: set in the panel, stored as the extended attribute (a binary property list), shown again
         NSURL *commented = [root URLByAppendingPathComponent: @"commented.txt"];

@@ -127,7 +127,8 @@ class Package(unittest.TestCase):
         self.assertEqual(sorted(info['depend']), sorted(
             ['python', 'xdg-user-dirs', 'glibc', 'libcrypto.so=4-64', 'libx11', 'libjpeg.so=8-64',
              'libavcodec.so=63-64', 'llvm21-libs', 'libvulkan.so=1-64', 'vulkan-driver', 'mesa']))
-        self.assertEqual(info['optdepend'], ['ocl-icd: OpenCL programs', 'pulse-native-provider: sound'])
+        self.assertEqual(info['optdepend'], ['ocl-icd: OpenCL programs', 'pulse-native-provider: sound',
+            'libxtst: Mac programs sending mouse and keyboard input to other programs on X11'])
         self.assertIn('darling-bin', info['conflict'])
         self.assertIn('darling-core', info['conflict'])
 

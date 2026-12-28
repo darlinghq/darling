@@ -17,8 +17,8 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Photos/PHTrashableObjectDeleteRequest.h>
 
-@interface PHCollectionDeleteRequest : NSObject
+@interface PHCollectionDeleteRequest : PHTrashableObjectDeleteRequest
 
 @end

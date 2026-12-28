@@ -64,6 +64,18 @@ int main(void)
 				[inst release];
 			}
 		}
+		NSString *const names[] = { @"Array", @"Bool", @"Double", @"Integer", @"String", @"URL", @"Dictionary", nil };
+		for (NSUInteger i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+			NSString *name = NSStringFromBagValueType(i);
+			if (name != names[i] && ![name isEqualToString:names[i]]) {
+				printf("FAIL NSStringFromBagValueType(%lu) = %s\n", (unsigned long)i, [name UTF8String]);
+				failures++;
+			}
+		}
+		if (AMSLookupMaximumBatchSize != 50) {
+			printf("FAIL AMSLookupMaximumBatchSize = %ld\n", (long)AMSLookupMaximumBatchSize);
+			failures++;
+		}
 		printf("%d failure(s)\n", failures);
 		return failures == 0 ? 0 : 1;
 	}

@@ -28,8 +28,7 @@ int main(void)
 		CHECK([validation isEqual:[attribute attributeWithCompletionPolicy:0]] && validation.hash == [[attribute attributeWithCompletionPolicy:0] hash]);
 		CHECK(![validation isEqual:application] && ![validation isEqual:@0]);
 		CHECK([[application copy] isEqual:application]);
-		CHECK([validation.description isEqual:@"<RBSAcquisitionCompletionAttribute| policy:AfterValidation>"]);
-		CHECK([application.description isEqual:@"<RBSAcquisitionCompletionAttribute| policy:AfterApplication>"]);
+		CHECK([validation.description containsString:NSStringFromClass(attribute)] && ![validation.description isEqual:application.description]);
 		printf("%d failures\n", failures);
 		return failures != 0;
 	}

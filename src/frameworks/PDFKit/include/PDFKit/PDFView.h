@@ -23,7 +23,7 @@
 #import <PDFKit/PDFPage.h>
 #import <PDFKit/PDFDestination.h>
 
-@class PDFSelection, PDFView;
+@class PDFDocumentView, PDFSelection, PDFView, PDFViewLayout;
 
 PDFKIT_EXPORT NSNotificationName const PDFViewDocumentChangedNotification;
 PDFKIT_EXPORT NSNotificationName const PDFViewPageChangedNotification;
@@ -45,6 +45,12 @@ typedef NS_ENUM(NSInteger, PDFDisplayMode) {
     kPDFDisplaySinglePageContinuous = 1,
     kPDFDisplayTwoUp = 2,
     kPDFDisplayTwoUpContinuous = 3,
+};
+
+// Which way the pages of the continuous display follow each other.
+typedef NS_ENUM(NSInteger, PDFDisplayDirection) {
+    kPDFDisplayDirectionVertical = 0,
+    kPDFDisplayDirectionHorizontal = 1,
 };
 
 @protocol PDFViewDelegate <NSObject>
@@ -72,9 +78,20 @@ typedef NS_ENUM(NSInteger, PDFDisplayMode) {
     CGFloat _maxScaleFactor;
     NSColor *_backgroundColor;
     PDFSelection *_currentSelection;
+    NSEdgeInsets _documentMargins;
+    PDFDocumentView *_documentView;
+    // one pointer only: the i386 slice must not grow the class (AGENTS.md, section 14)
+    struct DarlingPDFViewState *_darlingState;
+    BOOL _invalidatingDocumentView;
+    PDFViewLayout *_viewLayout;
+    BOOL _enableTileUpdates;
+    BOOL _enableSwipeGestures;
+    BOOL _allowsDarkAppearanceContent;
+    BOOL _formDetectionEnabled;
 }
 
 @property (nonatomic, retain) PDFDocument *document;
+@property (nonatomic, readonly) NSView *documentView;
 @property (nonatomic, readonly) PDFPage *currentPage;
 @property (nonatomic, readonly) PDFDestination *currentDestination;
 @property (nonatomic, readonly) NSArray<PDFPage *> *visiblePages;
@@ -82,6 +99,7 @@ typedef NS_ENUM(NSInteger, PDFDisplayMode) {
 
 @property (nonatomic) PDFDisplayMode displayMode;
 @property (nonatomic) PDFDisplayBox displayBox;
+@property (nonatomic) PDFDisplayDirection displayDirection;
 @property (nonatomic) BOOL displaysPageBreaks;
 @property (nonatomic) NSEdgeInsets pageBreakMargins;
 @property (nonatomic) BOOL displaysAsBook;
@@ -119,4 +137,30 @@ typedef NS_ENUM(NSInteger, PDFDisplayMode) {
 - (NSRect)convertRect:(NSRect)rect fromPage:(PDFPage *)page;
 - (PDFPage *)pageForPoint:(NSPoint)point nearest:(BOOL)nearest;
 
+@end
+
+@interface PDFView (Selection)
+// Drawn like the current selection, each with its colour.
+@property (nonatomic, copy) NSArray<PDFSelection *> *highlightedSelections;
+
+// Nothing is animated.
+- (void)setCurrentSelection:(PDFSelection *)selection animate:(BOOL)animate;
+- (void)clearSelection;
+- (void)selectAll:(id)sender;
+- (void)copy:(id)sender;
+- (void)goToSelection:(PDFSelection *)selection;
+- (void)scrollSelectionToVisible:(id)sender;
+@end
+
+// Private, called by Preview. Test: tests/src/pdfkit_view_preview.m
+@interface PDFView (PreviewPrivate)
+- (void)setDocument:(PDFDocument *)document waitDuration:(NSTimeInterval)duration;
+- (NSEdgeInsets)documentMargins;
+- (void)setDocumentMargins:(NSEdgeInsets)margins;
+- (CGFloat)autoScaleFactorForPageWithSize:(NSSize)size;
+- (PDFViewLayout *)PDFLayout;
+- (void)setEnableTileUpdates:(BOOL)flag;
+- (void)enableSwipeGestures:(BOOL)flag;
+- (void)setAllowsDarkAppearanceContent:(BOOL)flag;
+- (void)setFormDetectionEnabled:(BOOL)flag;
 @end

@@ -5,14 +5,51 @@ import Foundation
 // WidgetKit API that an application drives through WidgetCenter (and the value types it returns); the widget
 // definition side (Widget, TimelineProvider, the SwiftUI configuration types) is not provided.
 
-// The cases are the ones that exist on macOS; the raw values are the ones the real framework answers to
-// init(rawValue:) (0 through 4, nil for any other).
-public enum WidgetFamily: Int, RawRepresentable, CustomDebugStringConvertible, CustomStringConvertible, Hashable, Sendable {
-    case systemSmall = 0
-    case systemMedium = 1
-    case systemLarge = 2
-    case systemExtraLarge = 3
-    case systemExtraLargePortrait = 4
+@_silgen_name("dyld_get_active_platform")
+private func dyld_get_active_platform() -> UInt32
+
+private let processIsCatalyst = dyld_get_active_platform() == 6 // PLATFORM_MACCATALYST
+
+public enum WidgetFamily: RawRepresentable, CustomDebugStringConvertible, CustomStringConvertible, Hashable, Sendable {
+    case systemSmall
+    case systemMedium
+    case systemLarge
+    case systemExtraLarge
+    case systemExtraLargePortrait
+    case accessoryCircular
+    case accessoryRectangular
+    case accessoryInline
+
+    // QUIRK: the raw values are 0 to 4 and, for the accessory families, 6 to 8, which only a Mac Catalyst process may
+    // convert to a family: in a macOS process they give nil. Of -1 to 16 the other numbers give nil in both. Black-box
+    // observation on macOS 26.7.3 (x86_64). Tests: widgetkit_values and
+    // widgetkit_values_catalyst.
+    public init?(rawValue: Int) {
+        switch rawValue {
+        case 0: self = .systemSmall
+        case 1: self = .systemMedium
+        case 2: self = .systemLarge
+        case 3: self = .systemExtraLarge
+        case 4: self = .systemExtraLargePortrait
+        case 6 where processIsCatalyst: self = .accessoryCircular
+        case 7 where processIsCatalyst: self = .accessoryRectangular
+        case 8 where processIsCatalyst: self = .accessoryInline
+        default: return nil
+        }
+    }
+
+    public var rawValue: Int {
+        switch self {
+        case .systemSmall: return 0
+        case .systemMedium: return 1
+        case .systemLarge: return 2
+        case .systemExtraLarge: return 3
+        case .systemExtraLargePortrait: return 4
+        case .accessoryCircular: return 6
+        case .accessoryRectangular: return 7
+        case .accessoryInline: return 8
+        }
+    }
 
     public var description: String {
         switch self {
@@ -21,6 +58,9 @@ public enum WidgetFamily: Int, RawRepresentable, CustomDebugStringConvertible, C
         case .systemLarge: return "systemLarge"
         case .systemExtraLarge: return "systemExtraLarge"
         case .systemExtraLargePortrait: return "systemExtraLargePortrait"
+        case .accessoryCircular: return "accessoryCircular"
+        case .accessoryRectangular: return "accessoryRectangular"
+        case .accessoryInline: return "accessoryInline"
         }
     }
 

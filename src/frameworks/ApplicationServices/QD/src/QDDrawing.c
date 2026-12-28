@@ -56,6 +56,8 @@ void QDPortInitState(struct QDPort *port)
 	port->penPixOwned = port->bkPixOwned = false;
 	port->fgColor = kRGBBlack;
 	port->bkColor = kRGBWhite;
+	QDPortUpdateColorIndex(port, true);
+	QDPortUpdateColorIndex(port, false);
 	port->txFont = 0;
 	port->txSize = 0;
 	port->txMode = kSrcOr;
@@ -626,8 +628,16 @@ void SetPenState(const PenState *s)
 	QDPixPatRelease(&p->penPix, &p->penPixOwned);
 }
 
-void RGBForeColor(const RGBColor *c) { struct QDPort *p = current(); if (p && c) { p->fgColor = *c; QDRecordColor(p, true, c); } }
-void RGBBackColor(const RGBColor *c) { struct QDPort *p = current(); if (p && c) { p->bkColor = *c; QDRecordColor(p, false, c); } }
+void RGBForeColor(const RGBColor *c) {
+	struct QDPort *p = current();
+	if (p && c) { p->fgColor = *c; QDPortUpdateColorIndex(p, true); QDRecordColor(p, true, c); }
+}
+
+void RGBBackColor(const RGBColor *c) {
+	struct QDPort *p = current();
+	if (p && c) { p->bkColor = *c; QDPortUpdateColorIndex(p, false); QDRecordColor(p, false, c); }
+}
+
 void GetForeColor(RGBColor *c) { struct QDPort *p = current(); if (p && c) *c = p->fgColor; }
 void GetBackColor(RGBColor *c) { struct QDPort *p = current(); if (p && c) *c = p->bkColor; }
 
@@ -656,8 +666,87 @@ static RGBColor classic_for(const struct QDPort *p, long color)
 	return classic(color);
 }
 
-void ForeColor(long color) { struct QDPort *p = current(); if (p) { p->fgColor = classic_for(p, color); QDRecordColor(p, true, &p->fgColor); } }
-void BackColor(long color) { struct QDPort *p = current(); if (p) { p->bkColor = classic_for(p, color); QDRecordColor(p, false, &p->bkColor); } }
+// A basic graphics port keeps one of the eight color numbers where a color port keeps a pixel value (Imaging With QuickDraw,
+// "The GrafPort Record" and "The CGrafPort Record").
+static Boolean basic_port(const struct QDPort *p)
+{
+	return p->colorNumbers || p->grafPortLayout || !QDPortIsColor(p);
+}
+
+// The number of the one of the eight colors that is nearest to c
+static long nearest_classic_color(RGBColor c)
+{
+	static const long colors[] = { 33, 30, 69, 137, 205, 273, 341, 409 };
+	long best = 33;
+	uint64_t least = UINT64_MAX;
+	for (size_t i = 0; i < sizeof(colors) / sizeof(colors[0]); i++) {
+		RGBColor k = classic(colors[i]);
+		int64_t r = (int64_t) c.red - k.red, g = (int64_t) c.green - k.green, b = (int64_t) c.blue - k.blue;
+		uint64_t distance = (uint64_t) (r * r + g * g + b * b);
+		if (distance < least) { least = distance; best = colors[i]; }
+	}
+	return best;
+}
+
+// The pixel value of a color in the pixels of the port, as drawing stores it (store)
+static long pixel_value(const struct QDPort *p, RGBColor c)
+{
+	short depth = p->pixMap.pixelSize;
+	if (depth <= 8) {
+		unsigned mask = (1u << depth) - 1;
+		if (p->pixMap.pmTable && *p->pixMap.pmTable)
+			return ctab_nearest(p->pixMap.pmTable, c) & mask;
+		return depth < 8 ? gray_index(c, mask) : 0xFF - (luminance(c) >> 8);
+	}
+	if (depth == 16)
+		return ((c.red >> 11) << 10) | ((c.green >> 11) << 5) | (c.blue >> 11);
+	return ((long) (c.red >> 8) << 16) | ((c.green >> 8) << 8) | (c.blue >> 8);
+}
+
+void QDPortUpdateColorIndex(struct QDPort *p, Boolean fore)
+{
+	RGBColor c = fore ? p->fgColor : p->bkColor;
+	long value = basic_port(p) ? nearest_classic_color(c) : pixel_value(p, c);
+	if (fore)
+		p->fgColorIndex = value;
+	else
+		p->bkColorIndex = value;
+}
+
+// An explicit or animated entry is drawn with its own number as the index, whatever colors the table holds at the moment
+// (Advanced Color Imaging, "Palette Manager").
+void QDPortUsePaletteIndex(Boolean fore, short entry)
+{
+	struct QDPort *p = current();
+	if (!p || basic_port(p) || p->pixMap.pixelSize > 8)
+		return;
+	long value = entry & ((1 << p->pixMap.pixelSize) - 1);
+	if (fore)
+		p->fgColorIndex = value;
+	else
+		p->bkColorIndex = value;
+}
+
+// A basic port keeps the number the program gave.
+static void set_classic_color(struct QDPort *p, Boolean fore, long color)
+{
+	RGBColor c = classic_for(p, color);
+	if (fore)
+		p->fgColor = c;
+	else
+		p->bkColor = c;
+	QDPortUpdateColorIndex(p, fore);
+	if (basic_port(p)) {
+		if (fore)
+			p->fgColorIndex = color;
+		else
+			p->bkColorIndex = color;
+	}
+	QDRecordColor(p, fore, &c);
+}
+
+void ForeColor(long color) { struct QDPort *p = current(); if (p) set_classic_color(p, true, color); }
+void BackColor(long color) { struct QDPort *p = current(); if (p) set_classic_color(p, false, color); }
 
 // ---------------------------------------------------------------- text state
 
@@ -1479,8 +1568,17 @@ static void copy_pixels(const BitMap *srcBits, const BitMap *dstBits, const Rect
 	struct QDPort covered;
 	PixMap screen;
 	gQDError = noErr;
-	if (!maskBits && QDPortFromPixMap(srcBits) && QDPortFromPixMap(dstBits))
-		QDRecordCopyBits(s, d, srcRect, dstRect, mode);
+	// A picture records a copy into the bits of its port (Inside Macintosh: Imaging With QuickDraw, "StdBits"), from any
+	// bit image. A program may name those bits by a BitMap record of its own, so the current port is matched by where its
+	// pixels are. CopyMask and CopyDeepMask are not recorded.
+	if (!maskBits) {
+		struct QDPort *c = current();
+		if (c && d != c && d->pixMap.baseAddr == c->pixMap.baseAddr && d->pixMap.bounds.left == c->pixMap.bounds.left
+				&& d->pixMap.bounds.top == c->pixMap.bounds.top)
+			QDRecordCopyBits(s, c, srcRect, dstRect, mode);
+		else if (QDPortFromPixMap(dstBits))
+			QDRecordCopyBits(s, d, srcRect, dstRect, mode);
+	}
 	// QUIRK: in the classic environment a hidden pen (HidePen) does not suppress a bit-image transfer. The QuickDraw reference only
 	// says that the pen does not draw while pnVis is negative, and CopyBits does not draw with the pen, so this is the reading
 	// of the documentation that leaves the transfer alone. Mac OS X does suppress it (observed black-box on 10.14.4, tier 2,

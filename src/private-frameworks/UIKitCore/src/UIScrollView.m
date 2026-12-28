@@ -18,6 +18,7 @@
 */
 #import "UIKitPrivate.h"
 #import "UIKitScrolling.h"
+#import "UIKitLayoutPrivate.h"
 #import "UIKitBarsPrivate.h"
 #import <QuartzCore/QuartzCore.h>
 #import "UIKitNibCoding.h"
@@ -66,6 +67,7 @@ static const CGFloat refreshHeight = 44;
 	UIRefreshControl *_refreshControl;
 	UIEdgeInsets _safeArea;       /* what the safe area added last */
 	BOOL _scrollDisabled;
+	BOOL _pocketsDisabled;        /* only remembered, no pockets are drawn */
 	BOOL _dragging;
 	BOOL _decelerating;
 	BOOL _flicked;                /* decelerating out of a drag */
@@ -137,6 +139,8 @@ static const CGFloat refreshHeight = 44;
 
 - (BOOL)isScrollEnabled { return !_scrollDisabled; }
 - (void)setScrollEnabled:(BOOL)enabled { _scrollDisabled = !enabled; }
+- (BOOL)_pocketsEnabled { return !_pocketsDisabled; }
+- (void)_setPocketsEnabled:(BOOL)enabled { _pocketsDisabled = !enabled; }
 - (BOOL)isTracking { return _dragging; }
 /* QUIRK: still dragging while a flick decelerates.  Not documented.  Evidence:
  * black-box observation on macOS 26.7.3 (tier 2).
@@ -144,6 +148,10 @@ static const CGFloat refreshHeight = 44;
 - (BOOL)isDragging { return _dragging || (_decelerating && _flicked); }
 - (BOOL)isDecelerating { return _decelerating; }
 - (BOOL)isZooming { return _zooming; }
+- (BOOL)isScrollAnimating { return _animation != nil && !_decelerating; }
+- (BOOL)_isAnimatingScroll { return [self isScrollAnimating]; }
+/* NO on macOS 26.7.3 even while the view scrolls. */
+- (BOOL)_isAnimatingScrollTest { return NO; }
 
 - (UIEdgeInsets)scrollIndicatorInsets { return _verticalScrollIndicatorInsets; }
 
@@ -167,19 +175,30 @@ static const CGFloat refreshHeight = 44;
 	return inset;
 }
 
+- (UIAxis)_safeAreaAxes
+{
+	if (_contentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentNever)
+		return UIAxisNeither;
+	if (_contentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentAlways)
+		return UIAxisBoth;
+	CGSize size = [self bounds].size;
+	UIAxis axes = UIAxisBoth;
+	if (!(_contentSize.width > size.width || _alwaysBounceHorizontal))
+		axes &= ~UIAxisHorizontal;
+	if (_contentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentScrollableAxes
+	    && !(_contentSize.height > size.height || _alwaysBounceVertical))
+		axes &= ~UIAxisVertical;
+	return axes;
+}
+
 /* The part of the safe area that the content is inset by. */
 - (UIEdgeInsets)_adjustingSafeAreaInsets
 {
-	if (_contentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentNever)
-		return UIEdgeInsetsZero;
 	UIEdgeInsets safe = [self safeAreaInsets];
-	if (_contentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentAlways)
-		return safe;
-	CGSize size = [self bounds].size;
-	if (!(_contentSize.width > size.width || _alwaysBounceHorizontal))
+	UIAxis axes = [self _safeAreaAxes];
+	if (!(axes & UIAxisHorizontal))
 		safe.left = safe.right = 0;
-	if (_contentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentScrollableAxes
-	    && !(_contentSize.height > size.height || _alwaysBounceVertical))
+	if (!(axes & UIAxisVertical))
 		safe.top = safe.bottom = 0;
 	return safe;
 }
@@ -229,6 +248,8 @@ static const CGFloat refreshHeight = 44;
 		return;
 	CGPoint old = CGPointMake(-_contentInset.left - _safeArea.left, -_contentInset.top - _safeArea.top);
 	_safeArea = safe;
+	/* What is left of the safe area for the subviews. */
+	_UIViewLayoutInputsDidChange(self);
 	[self _adjustedInsetChangedFrom:old];
 }
 
@@ -282,6 +303,8 @@ static const CGFloat refreshHeight = 44;
 {
 	CGRect old = [self bounds];
 	[super setBounds:bounds];
+	if (!CGRectEqualToRect(old, bounds))
+		UICollectionViewContainerBoundsChanged(self);
 	if (!CGPointEqualToPoint(old.origin, bounds.origin)) {
 		[self _didScroll];
 		[self _updateBarEdges];

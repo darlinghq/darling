@@ -313,6 +313,11 @@
 		AVPEPacket packet;
 		if (!AVPEMediaReadPacket(STATE(self)->_media, &packet)) {
 			STATE(self)->_eof = YES;
+			if (AVPEMediaEndedEarly(STATE(self)->_media)) {
+				STATE(self)->_status = AVAssetReaderStatusFailed;
+				STATE(self)->_error = [[NSError errorWithDomain:@"AVFoundationErrorDomain" code:-11880 userInfo:@{
+					NSLocalizedDescriptionKey: @"The file ends before the last of its samples" }] retain];
+			}
 			continue;
 		}
 		BOOL wanted = NO;

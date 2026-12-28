@@ -961,11 +961,6 @@ void* CMSampleBufferCallBlockForEachSample(void) {
     return NULL;
 }
 
-void* CMSampleBufferCopyPCMDataIntoAudioBufferList(void) {
-    if (verbose) puts("STUB: CMSampleBufferCopyPCMDataIntoAudioBufferList called");
-    return NULL;
-}
-
 void* CMSampleBufferCopySampleBufferForRange(void) {
     if (verbose) puts("STUB: CMSampleBufferCopySampleBufferForRange called");
     return NULL;
@@ -973,16 +968,6 @@ void* CMSampleBufferCopySampleBufferForRange(void) {
 
 void* CMSampleBufferCreateCopy(void) {
     if (verbose) puts("STUB: CMSampleBufferCreateCopy called");
-    return NULL;
-}
-
-void* CMSampleBufferCreateCopyWithNewTiming(void) {
-    if (verbose) puts("STUB: CMSampleBufferCreateCopyWithNewTiming called");
-    return NULL;
-}
-
-void* CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(void) {
-    if (verbose) puts("STUB: CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer called");
     return NULL;
 }
 
@@ -1031,33 +1016,8 @@ void* CMSampleBufferGetSampleTimingInfoArray(void) {
     return NULL;
 }
 
-void* CMSampleBufferHasDataFailed(void) {
-    if (verbose) puts("STUB: CMSampleBufferHasDataFailed called");
-    return NULL;
-}
-
 void* CMSampleBufferInvalidate(void) {
     if (verbose) puts("STUB: CMSampleBufferInvalidate called");
-    return NULL;
-}
-
-void* CMSampleBufferSetDataBuffer(void) {
-    if (verbose) puts("STUB: CMSampleBufferSetDataBuffer called");
-    return NULL;
-}
-
-void* CMSampleBufferSetDataBufferFromAudioBufferList(void) {
-    if (verbose) puts("STUB: CMSampleBufferSetDataBufferFromAudioBufferList called");
-    return NULL;
-}
-
-void* CMSampleBufferSetDataFailed(void) {
-    if (verbose) puts("STUB: CMSampleBufferSetDataFailed called");
-    return NULL;
-}
-
-void* CMSampleBufferSetDataReady(void) {
-    if (verbose) puts("STUB: CMSampleBufferSetDataReady called");
     return NULL;
 }
 
@@ -1346,16 +1306,6 @@ void* CMVideoFormatDescriptionCreateFromBigEndianImageDescriptionData(void) {
     return NULL;
 }
 
-void* CMVideoFormatDescriptionCreateFromH264ParameterSets(void) {
-    if (verbose) puts("STUB: CMVideoFormatDescriptionCreateFromH264ParameterSets called");
-    return NULL;
-}
-
-void* CMVideoFormatDescriptionCreateFromHEVCParameterSets(void) {
-    if (verbose) puts("STUB: CMVideoFormatDescriptionCreateFromHEVCParameterSets called");
-    return NULL;
-}
-
 void* CMVideoFormatDescriptionGetCleanAperture(void) {
     if (verbose) puts("STUB: CMVideoFormatDescriptionGetCleanAperture called");
     return NULL;
@@ -1363,11 +1313,6 @@ void* CMVideoFormatDescriptionGetCleanAperture(void) {
 
 void* CMVideoFormatDescriptionGetExtensionKeysCommonWithImageBuffers(void) {
     if (verbose) puts("STUB: CMVideoFormatDescriptionGetExtensionKeysCommonWithImageBuffers called");
-    return NULL;
-}
-
-void* CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(void) {
-    if (verbose) puts("STUB: CMVideoFormatDescriptionGetHEVCParameterSetAtIndex called");
     return NULL;
 }
 

@@ -42,6 +42,7 @@
 #include <CarbonCore/MacRecordHeap.h>
 #include <CarbonCore/MixedModeCallable.h>
 #include <HIToolbox/CarbonEvents.h>
+#include <HIToolbox/Drag.h>
 #include <HIToolbox/Events.h>
 #include "HIToolboxInternal.h"
 #include "HIToolboxPrivate.h"
@@ -112,7 +113,14 @@ struct ClassicWindowFields
 #pragma pack(pop)
 _Static_assert(sizeof(struct ClassicWindowFields) == 48, "a CWindowRecord has 48 bytes after its CGrafPort");
 #define windowsShownChanged() _QDWindowPortsShownChanged()
-#define takeScreenWrites() _QDWindowPortsTakeScreenWrites()
+// Before what the windows show changes: what the program has written into the screen's memory belongs to the windows that are
+// there now, never to one that comes in front of them, on the classic screen as with windows of the window system.
+static void takeScreenWrites(void)
+{
+	if (_HIClassicScreenOn())
+		_HIClassicScreenCheck();
+	_QDWindowPortsTakeScreenWrites();
+}
 #else
 #define windowsShownChanged() ((void) 0)
 #define takeScreenWrites() ((void) 0)
@@ -193,6 +201,7 @@ struct OpaqueWindowPtr
 	bool appModalRunning;    // RunAppModalLoopForWindow() is running its loop
 	bool appModalQuit;       // QuitAppModalLoopForWindow() was called while RunAppModalLoopForWindow() runs
 	bool classic;            // made by NewWindow(): the program takes its events from the classic Event Manager
+	bool goAwayClicked;      // the window system's close box was clicked and TrackGoAway() has not told of it yet
 	bool programDefinition;  // the program of the classic environment stored a window definition function of its own in windowDefProc
 	bool foreign;            // the window of another framework (a Cocoa window, -windowRef): in g_foreignWindows, not in the
 	                         // window list; this framework does not create, stack or release its window of the window system
@@ -263,6 +272,7 @@ static void freeProxy(WindowRef window);
 static bool classicWindowOfProc(short procID, WindowClass* cls, WindowAttributes* attributes);
 #endif
 static WindowRef g_displayCover;    // see _HIWindowSetCoversDisplays, NULL for none
+static UInt32 g_coverSetAt;         // g_shownCounter when the cover was set: windows numbered up to it were shown before
 static WindowRef g_classicAnchor;   // the window of a classic program that the program's other windows belong to
 static UInt32 g_shownCounter;
 
@@ -433,7 +443,10 @@ static void syncRecord(WindowRef window)
 	struct ClassicWindowFields* fields = classicFields(window);
 	Rect structure = structureOf(window);
 
-	fields->windowKind = window->kind;
+	// windowKind is the program's to write too (a desk accessory puts its driver reference number there): the record,
+	// zero until the first call here, keeps it
+	if (fields->windowKind == 0)
+		fields->windowKind = window->kind;
 	fields->visible = window->visible;
 	fields->hilited = window->hilited;
 	fields->goAwayFlag = (window->attributes & kWindowCloseBoxAttribute) != 0;
@@ -775,6 +788,7 @@ static void setActive(WindowRef window, bool active)
 	repaintFrameOnScreen(window);
 	_HIControlsWindowActivationChanged(window);
 #ifndef __LP64__
+	_HIDropPendingActivation(window);
 	if (window->classic)
 	{
 		// The program gets an activate event from the Event Manager
@@ -2150,6 +2164,14 @@ static struct ScreenVisibility* screenVisibilityLocked(void)
 			break;
 		RectRgn(visible, &w->content);
 		DiffRgn(visible, above, visible);
+#ifndef __LP64__
+		if (w->screen)
+		{
+			struct HIClassicFrame frame = classicFrameOf(w);
+
+			_HIClassicFrameClipContent(&frame, &w->content, visible);
+		}
+#endif
 		// (a window of the window system is not limited to the classic desktop)
 		if (gray && w->screen)
 			SectRgn(visible, gray, visible);
@@ -2274,10 +2296,27 @@ static bool displayIsCovered(void)
 	return g_displayCover && g_displayCover->visible && !g_displayCover->appHidden && !g_displayCover->screen;
 }
 
+// Whether the window list has the window behind the one that covers the displays
+static bool isBehindDisplayCover(WindowRef window)
+{
+	bool behind = false;
+
+	pthread_mutex_lock(&g_lock);
+	for (struct OpaqueWindowPtr* w = g_windows; w && w != window && !behind; w = w->next)
+		behind = w == g_displayCover;
+	pthread_mutex_unlock(&g_lock);
+	return behind;
+}
+
 // Whether the window that covers the displays hides this one (_HIWindowSetCoversDisplays)
 static bool isUnderDisplayCover(WindowRef window)
 {
-	return displayIsCovered() && window != g_displayCover && !window->screen && layerOf(window) < 2 && window->kind != dialogKind;
+	if (!displayIsCovered() || window == g_displayCover || window->screen || window->kind == dialogKind)
+		return false;
+	// a floating window stays in front of every document window: the cover hides those that were shown before it
+	if (layerOf(window) == 1 && window->shownSeq != 0 && window->shownSeq <= g_coverSetAt)
+		return true;
+	return layerOf(window) < 2 && isBehindDisplayCover(window);
 }
 
 // Shows, hides or raises the window system's window, or paints the window of the classic screen again
@@ -2466,15 +2505,17 @@ static void displayCoverChanged(void)
 }
 
 // For DrawSprocket: the window stands for one that covers all the displays, as an active context does (Apple Game Sprockets Guide, "About
-// DrawSprocket" and "Play State": the desktop and everything on it is hidden, and the display is the program's to draw to). While it is
-// shown, the other windows of the program are not on the host's screen, wherever the program puts them in the order of the windows; they
-// are shown again when it is hidden or disposed of. A window of the Dialog Manager or of a modal or alert class is in front of it: the
-// program waits for the user's answer there. NULL for none.
+// DrawSprocket" and "Play State": the desktop and everything on it is hidden). It is the guide's blanking window and has its place in the
+// order of the windows like any other: the windows behind it are not on the host's screen, and a window that the program opens or brings
+// to the front afterwards is shown over it (Technical Q&A OGL02: create a window on top of the blanking window to draw in). Floating
+// windows that were shown before it stay hidden; a window of the Dialog Manager or of a modal or alert class is in front of it. NULL for
+// none.
 void _HIWindowSetCoversDisplays(WindowRef window)
 {
 	if (window && !IsValidWindowPtr(window))
 		return;
 	g_displayCover = window;
+	g_coverSetAt = g_shownCounter;
 	displayCoverChanged();
 }
 
@@ -5753,6 +5794,61 @@ OSStatus GetWindowProxyFSSpec(WindowRef window, FSSpec* outFile)
 #endif
 
 #ifndef __LP64__
+// The drag of the proxy icon carries the file as an HFS flavor, its outline a square of the icon's size. A modified window's
+// proxy cannot be dragged, so the window is what the user drags; no other gesture is taken to mean that (an inference).
+OSStatus TrackWindowProxyDrag(WindowRef window, Point startPt)
+{
+	HFSFlavor flavor = { 0 };
+	OSStatus status = GetWindowProxyFSSpec(window, &flavor.fileSpec);
+	FInfo info;
+	DragRef drag;
+
+	if (status != noErr)
+		return status;
+	if (window->modified)
+		return errUserWantsToDragWindow;
+	if (!WaitMouseMoved(startPt))
+		return userCanceledErr;
+
+	FSRef file;
+	FSCatalogInfo catalog; // (also: a file that is gone is not dragged as a folder)
+	status = FSpMakeFSRef(&flavor.fileSpec, &file);
+	if (status == noErr)
+		status = FSGetCatalogInfo(&file, kFSCatInfoParentDirID, &catalog, NULL, NULL, NULL);
+	if (status != noErr)
+		return status;
+	if (FSpGetFInfo(&flavor.fileSpec, &info) == noErr)
+	{
+		flavor.fileType = info.fdType;
+		flavor.fileCreator = info.fdCreator;
+		flavor.fdFlags = info.fdFlags;
+	}
+	else
+	{
+		flavor.fileType = catalog.parentDirID == fsRtParID ? kDragPseudoFileTypeVolume : kDragPseudoFileTypeDirectory;
+		flavor.fileCreator = kDragPseudoCreatorVolumeOrDirectory;
+	}
+	status = NewDrag(&drag);
+	if (status != noErr)
+		return status;
+
+	RgnHandle outline = NewRgn();
+	status = outline ? AddDragItemFlavor(drag, 1, kDragFlavorTypeHFS, &flavor, sizeof(flavor), 0) : memFullErr;
+	if (status == noErr)
+	{
+		EventRecord event = { .what = mouseDown, .when = TickCount(), .where = startPt,
+			.modifiers = (EventModifiers) GetCurrentKeyModifiers() };
+		SetRectRgn(outline, startPt.h - 8, startPt.v - 8, startPt.h + 8, startPt.v + 8);
+		status = TrackDrag(drag, &event, outline);
+	}
+	if (outline)
+		DisposeRgn(outline);
+	DisposeDrag(drag);
+	return status;
+}
+#endif
+
+#ifndef __LP64__
 // A Command-click in the title of a window asks for its path menu (Window Manager Reference,
 // IsWindowPathSelectClick and WindowPathSelect)
 Boolean IsWindowPathSelectClick(WindowRef window, const EventRecord* event)
@@ -6581,7 +6677,9 @@ void _HIWindowPositionByWord(WindowRef window, WindowRef parent, UInt16 position
 
 SInt16 GetWindowKind(WindowRef window)
 {
-	return IsValidWindowPtr(window) ? window->kind : 0;
+	if (!IsValidWindowPtr(window))
+		return 0;
+	return window->port && classicFields(window)->windowKind != 0 ? classicFields(window)->windowKind : window->kind;
 }
 
 void SetWindowKind(WindowRef window, SInt16 kind)
@@ -6589,6 +6687,8 @@ void SetWindowKind(WindowRef window, SInt16 kind)
 	if (IsValidWindowPtr(window))
 	{
 		window->kind = kind;
+		if (window->port)
+			classicFields(window)->windowKind = kind;
 		syncRecord(window);
 	}
 }
@@ -7517,10 +7617,39 @@ static Boolean trackBoxOnScreen(WindowRef window, Point start, WindowPartCode pa
 	return PtInRect(where, &box);
 }
 
+// The close box of a window of the window system is the window system's: its close request reaches the program as
+// kEventWindowClose. A program of the classic Window Manager that took no Carbon handler for it learns of a click in
+// the go-away box from a mouse-down, FindWindow() and TrackGoAway(), so that is what it is given. False for a window
+// without a close box and for one that is no classic window of the window system.
+Boolean _HIWindowClickGoAway(WindowRef window, Point* where)
+{
+	if (!IsValidWindowPtr(window) || !window->classic || window->screen || !hasTitleBar(window) ||
+		!(window->attributes & kWindowCloseBoxAttribute))
+		return false;
+
+	Rect box = boxOf(window, kCloseBoxLeft);
+
+	where->v = (short) ((box.top + box.bottom) / 2);
+	where->h = (short) ((box.left + box.right) / 2);
+	window->goAwayClicked = true;
+	// only the front window shows its go-away box; FindWindow() at the point has to name this window
+	SelectWindow(window);
+	return true;
+}
+
 static Boolean trackBox(WindowRef window, Point start, int left)
 {
 	if (!IsValidWindowPtr(window))
 		return false;
+	if (left == kCloseBoxLeft && window->goAwayClicked)
+	{
+		Rect box = boxOf(window, left);
+
+		window->goAwayClicked = false;
+		// the button was clicked and released on the window system's box already
+		if (inRect(&box, start))
+			return true;
+	}
 #ifndef __LP64__
 	if (window->screen && window->defProc && window->defReady)
 		return left == kCollapseBoxLeft ? false : trackBoxWithDefinition(window, start, left == kCloseBoxLeft ? inGoAway : inZoomOut);
@@ -8143,10 +8272,17 @@ static RgnHandle windowShownRegion(CGrafPtr port)
 		if (w->visible && !w->collapsed && !w->appHidden)
 		{
 			RectRgn(shown, &w->content);
+			if (w->screen)
+			{
+				struct HIClassicFrame frame = classicFrameOf(w);
+
+				_HIClassicFrameClipContent(&frame, &w->content, shown);
+			}
 			// from the front, down to the window
 			for (struct OpaqueWindowPtr* in_front = g_windows; in_front && in_front != w; in_front = in_front->next)
 			{
-				if (in_front->screen || !in_front->visible || in_front->collapsed || in_front->appHidden)
+				// the windows of the classic screen cover each other in its memory, those of the window system among themselves
+				if (in_front->screen != w->screen || !in_front->visible || in_front->collapsed || in_front->appHidden)
 					continue;
 
 				Rect structure = structureOf(in_front);

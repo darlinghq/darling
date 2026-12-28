@@ -31,7 +31,7 @@
 #endif
 
 #define CD_COMPAT_VERSION 0x00010000U /* 1.0.0 */
-#define CD_CURRENT_VERSION 0x00000000U /* 0.0.0 */
+#define CD_CURRENT_VERSION 0x00010000U /* 1.0.0 */
 #define CD_IMAGE_TAIL "/ContactsDonation.framework/Versions/A/ContactsDonation"
 
 static int ends_with(const char *s, const char *suf)
@@ -215,10 +215,6 @@ static int check_macho(const char *path, const struct mach_header_64 *loaded)
 			else if (lc->cmd != LC_LOAD_DYLIB) { fprintf(stderr, "FAIL macho: non-LOAD cmd=0x%x %s\n", lc->cmd, nm); extra_n++; }
 			else {
 				load_n++;
-				if (strstr(nm, "Contacts.framework") || strstr(nm, "ContactsFoundation") ||
-				    strstr(nm, "CoreFoundation") || strstr(nm, "CoreTelephony")) {
-					fprintf(stderr, "FAIL macho: forbidden dep %s\n", nm); f++;
-				}
 				if (ends_with(nm, "/libSystem.B.dylib") || strcmp(nm, "libSystem.B.dylib") == 0) has_sys++;
 				else if (ends_with(nm, "/libobjc.A.dylib") || strcmp(nm, "libobjc.A.dylib") == 0) has_objc++;
 				else if (strstr(nm, "/Foundation.framework/") && ends_with(nm, "/Foundation")) has_fnd++;

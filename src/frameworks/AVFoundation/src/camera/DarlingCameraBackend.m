@@ -409,7 +409,8 @@ static void *cameraPump(void *context)
 
 /* Copies every plane while the stream is locked; PipeWire may recycle the
  * buffers as soon as they are queued again. */
-static int DarlingCameraCopyPlanes(const struct darling_pw_buffer *buffer,
+/* Copies the planes of the buffer the stream has lent into one block of our own. */
+static int DarlingCameraCopyPlanes(struct darling_pw_stream *stream, const struct darling_pw_lent_buffer *buffer,
 	uint8_t *planes[4], uint32_t strides[4])
 {
 	size_t total = 0, offset = 0;
@@ -425,9 +426,13 @@ static int DarlingCameraCopyPlanes(const struct darling_pw_buffer *buffer,
 		return -1;
 	for (i = 0; i < 4; i++)
 	{
-		if (!buffer->planes[i] || buffer->plane_sizes[i] == 0)
+		if (buffer->plane_sizes[i] == 0)
 			continue;
-		memcpy(block + offset, buffer->planes[i], buffer->plane_sizes[i]);
+		if (darling_pw_stream_lent_read_plane(stream, i, block + offset, buffer->plane_sizes[i]) != 0)
+		{
+			free(block);
+			return -1;
+		}
 		planes[i] = block + offset;
 		strides[i] = buffer->plane_strides[i];
 		offset += buffer->plane_sizes[i];
@@ -435,10 +440,7 @@ static int DarlingCameraCopyPlanes(const struct darling_pw_buffer *buffer,
 	return 0;
 }
 
-/* The converter trusts the reported strides. PipeWire's chunk may describe a
- * smaller region than a full frame (for example on a partially reused buffer),
- * so reject that buffer instead of reading past the copied planes. */
-static BOOL DarlingCameraBufferHasCompleteFrame(const struct darling_pw_buffer *buffer,
+static BOOL DarlingCameraBufferHasCompleteFrame(const struct darling_pw_lent_buffer *buffer,
 	enum darling_camera_pixel_layout layout, uint32_t width, uint32_t height)
 {
 	uint64_t chromaHeight = ((uint64_t) height + 1) / 2;
@@ -449,14 +451,14 @@ static BOOL DarlingCameraBufferHasCompleteFrame(const struct darling_pw_buffer *
 	switch (layout)
 	{
 		case DARLING_CAMERA_PIXEL_I420:
-			if (!buffer->planes[1] || !buffer->planes[2])
+			if (!buffer->plane_sizes[1] || !buffer->plane_sizes[2])
 				return NO;
 			needed0 = (uint64_t) height * buffer->plane_strides[0];
 			needed1 = chromaHeight * buffer->plane_strides[1];
 			needed2 = chromaHeight * buffer->plane_strides[2];
 			break;
 		case DARLING_CAMERA_PIXEL_NV12:
-			if (!buffer->planes[1])
+			if (!buffer->plane_sizes[1])
 				return NO;
 			needed0 = (uint64_t) height * buffer->plane_strides[0];
 			needed1 = chromaHeight * buffer->plane_strides[1];
@@ -473,7 +475,6 @@ static BOOL DarlingCameraBufferHasCompleteFrame(const struct darling_pw_buffer *
 - (void)start
 {
 	struct darling_pw_stream_config config;
-	struct darling_pw_stream_events events;
 	int result;
 
 	/* The Camera portal hands out a remote with cameras in it only to a client
@@ -496,13 +497,11 @@ static BOOL DarlingCameraBufferHasCompleteFrame(const struct darling_pw_buffer *
 	config.height = [m_format darling_height];
 	config.framerate = [m_format darling_framerate];
 
-	memset(&events, 0, sizeof(events));
-	events.version = 1;
 	/* darling_pw_stream_create() takes ownership of the fd on every path. */
 	{
 		int fd = m_remoteFd;
 		m_remoteFd = -1;
-		result = darling_pw_stream_create(&config, fd, &events, self, &m_stream);
+		result = darling_pw_stream_create(&config, fd, NULL, NULL, &m_stream);
 	}
 	if (result != 0)
 		return;
@@ -699,9 +698,8 @@ static CMSampleBufferRef DarlingCameraCreateSampleBuffer(
 	{
 		@autoreleasepool
 		{
-			struct darling_pw_buffer buffer;
+			struct darling_pw_lent_buffer buffer;
 			struct darling_pw_format format;
-			void *cookie = NULL;
 			uint32_t width, height, rateNum, rateDenom;
 			uint8_t *planes[4] = { NULL, NULL, NULL, NULL };
 			uint32_t strides[4] = { 0, 0, 0, 0 };
@@ -715,7 +713,7 @@ static CMSampleBufferRef DarlingCameraCreateSampleBuffer(
 
 			if (darling_pw_stream_lock(m_stream) != 0)
 				break;
-			count = darling_pw_stream_dequeue(m_stream, &buffer, &cookie);
+			count = darling_pw_stream_lend(m_stream, &buffer);
 			if (count <= 0)
 			{
 				darling_pw_stream_unlock(m_stream);
@@ -737,7 +735,7 @@ static CMSampleBufferRef DarlingCameraCreateSampleBuffer(
 			layout = DarlingCameraLayoutForFormat(format.video_format);
 			if (!DarlingCameraBufferHasCompleteFrame(&buffer, layout, width, height))
 			{
-				darling_pw_stream_queue(m_stream, cookie, buffer.filled);
+				darling_pw_stream_lent_queue(m_stream, NULL, 0);
 				darling_pw_stream_unlock(m_stream);
 				continue;
 			}
@@ -751,9 +749,9 @@ static CMSampleBufferRef DarlingCameraCreateSampleBuffer(
 			if (ptsNs >= 0)
 				m_lastPtsNs = ptsNs;
 
-			if (DarlingCameraCopyPlanes(&buffer, planes, strides) == 0)
+			if (DarlingCameraCopyPlanes(m_stream, &buffer, planes, strides) == 0)
 				copyBlock = planes[0];
-			darling_pw_stream_queue(m_stream, cookie, buffer.filled);
+			darling_pw_stream_lent_queue(m_stream, NULL, 0);
 			darling_pw_stream_unlock(m_stream);
 
 			if (!copyBlock)

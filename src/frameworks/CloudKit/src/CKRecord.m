@@ -18,6 +18,7 @@
 */
 
 #import "CKInternal.h"
+#import "CKSecureDecoding.h"
 
 NSString * const CKRecordTypeUserRecord = @"Users";
 NSString * const CKRecordTypeShare = @"cloudkit.share";
@@ -43,18 +44,18 @@ static NSInteger CKValueKind(id value)
 static void CKValidateKey(NSString *key)
 {
     if (key == nil)
-        CKRaiseInvalid(NSInvalidArgumentException, @"recordKey can not be nil");
+        CKRaiseInvalid(NSInvalidArgumentException, @"A record field has no name");
     if (key.length == 0)
-        CKRaiseInvalid(NSInvalidArgumentException, @"recordKey can not be empty");
+        CKRaiseInvalid(NSInvalidArgumentException, @"The name of a record field is empty");
     if (key.length > CKMaxKeyLength)
-        CKRaiseInvalid(NSInvalidArgumentException, [NSString stringWithFormat:@"recordKey (%@) is too long", key]);
+        CKRaiseInvalid(NSInvalidArgumentException, [NSString stringWithFormat:@"This name is too long for a record field: %@", key]);
     // ASCII letters, digits and underscores; the first character is not a digit.
     for (NSUInteger i = 0; i < key.length; i++) {
         unichar c = [key characterAtIndex:i];
         BOOL letter = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
         BOOL digit = c >= '0' && c <= '9';
         if (!(letter || (digit && i > 0)))
-            CKRaiseInvalid(NSInvalidArgumentException, [NSString stringWithFormat:@"recordKey (%@) contains invalid characters", key]);
+            CKRaiseInvalid(NSInvalidArgumentException, [NSString stringWithFormat:@"The field name %@ has characters other than ASCII letters, digits and underscores, or starts with a digit", key]);
     }
 }
 
@@ -87,19 +88,19 @@ static id CKCopyValidatedValue(id value)
         NSInteger kind = -2;
         for (id element in (NSArray *)value) {
             if ([element isKindOfClass:[NSArray class]])
-                CKRaiseInvalid(@"CKException", [NSString stringWithFormat:@"Nested arrays are not allowed as CKRecord value: %@", value]);
+                CKRaiseInvalid(@"CKException", [NSString stringWithFormat:@"Lists inside lists are not supported in a record: %@", value]);
             NSInteger k = CKValueKind(element);
             if (k < 0)
-                CKRaiseInvalid(NSInvalidArgumentException, [NSString stringWithFormat:@"Objects of class %@ cannot be set on CKRecordValueStore", [element class]]);
+                CKRaiseInvalid(NSInvalidArgumentException, [NSString stringWithFormat:@"A list in a record has an element of class %@, which CloudKit does not store", [element class]]);
             if (kind == -2)
                 kind = k;
             else if (k != kind)
-                CKRaiseInvalid(@"CKException", [NSString stringWithFormat:@"Array members can't be mixed class: %@", value]);
+                CKRaiseInvalid(@"CKException", [NSString stringWithFormat:@"The elements of this list are of different kinds: %@", value]);
         }
         return [value copy];
     }
     if (CKValueKind(value) < 0)
-        CKRaiseInvalid(NSInvalidArgumentException, [NSString stringWithFormat:@"Objects of class %@ cannot be set on CKRecordValueStore", [value class]]);
+        CKRaiseInvalid(NSInvalidArgumentException, [NSString stringWithFormat:@"CloudKit does not store values of class %@", [value class]]);
     if ([value conformsToProtocol:@protocol(NSCopying)])
         return [value copy];
     return value;
@@ -125,11 +126,11 @@ static id CKCopyValidatedValue(id value)
 - (instancetype)initWithRecordType:(CKRecordType)recordType recordID:(CKRecordID *)recordID
 {
     if (recordType == nil)
-        CKRaiseInvalid(@"CKException", @"recordType can not be nil");
+        CKRaiseInvalid(@"CKException", @"A record needs a type");
     if (recordType.length == 0)
-        CKRaiseInvalid(@"CKException", @"recordType can not be empty");
+        CKRaiseInvalid(@"CKException", @"The type of a record is empty");
     if (recordID == nil)
-        CKRaiseInvalid(@"CKException", @"recordID can not be nil");
+        CKRaiseInvalid(@"CKException", @"A record needs a record ID");
     if ((self = [super init])) {
         _recordType = [recordType copy];
         _recordID = [recordID copy];
@@ -141,33 +142,47 @@ static id CKCopyValidatedValue(id value)
 
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
-    CKRecordType type = [coder decodeObjectOfClass:[NSString class] forKey:@"RecordType"];
-    CKRecordID *recordID = [coder decodeObjectOfClass:[CKRecordID class] forKey:@"RecordID"];
-    if (type.length == 0 || recordID == nil) {
+    BOOL failed = NO;
+    CKRecordType type = CKDecodeObject(coder, [NSString class], @"RecordType", &failed);
+    CKRecordID *recordID = CKDecodeObject(coder, [CKRecordID class], @"RecordID", &failed);
+    if (failed || type.length == 0 || recordID == nil) {
         return nil;
     }
     if ((self = [self initWithRecordType:type recordID:recordID])) {
-        _recordChangeTag = [[coder decodeObjectOfClass:[NSString class] forKey:@"RecordChangeTag"] copy];
-        _creatorUserRecordID = [[coder decodeObjectOfClass:[CKRecordID class] forKey:@"CreatorUserRecordID"] copy];
-        _creationDate = [[coder decodeObjectOfClass:[NSDate class] forKey:@"CreationDate"] copy];
-        _lastModifiedUserRecordID = [[coder decodeObjectOfClass:[CKRecordID class] forKey:@"LastModifiedUserRecordID"] copy];
-        _modificationDate = [[coder decodeObjectOfClass:[NSDate class] forKey:@"ModificationDate"] copy];
-        _parent = [[coder decodeObjectOfClass:[CKReference class] forKey:@"Parent"] copy];
-        _share = [[coder decodeObjectOfClass:[CKReference class] forKey:@"Share"] copy];
+        _recordChangeTag = [CKDecodeObject(coder, [NSString class], @"RecordChangeTag", &failed) copy];
+        _creatorUserRecordID = [CKDecodeObject(coder, [CKRecordID class], @"CreatorUserRecordID", &failed) copy];
+        _creationDate = [CKDecodeObject(coder, [NSDate class], @"CreationDate", &failed) copy];
+        _lastModifiedUserRecordID = [CKDecodeObject(coder, [CKRecordID class], @"LastModifiedUserRecordID", &failed) copy];
+        _modificationDate = [CKDecodeObject(coder, [NSDate class], @"ModificationDate", &failed) copy];
+        _parent = [CKDecodeObject(coder, [CKReference class], @"Parent", &failed) copy];
+        _share = [CKDecodeObject(coder, [CKReference class], @"Share", &failed) copy];
 
         NSSet *valueClasses = [NSSet setWithObjects:[NSString class], [NSNumber class], [NSData class], [NSDate class],
                                [NSArray class], [CKReference class], [CKAsset class], [CLLocation class], nil];
         NSDictionary *values = [coder decodeObjectOfClasses:[valueClasses setByAddingObject:[NSDictionary class]] forKey:@"Values"];
+        NSSet *changed = [coder decodeObjectOfClasses:[NSSet setWithObjects:[NSSet class], [NSString class], nil] forKey:@"ChangedKeys"];
+        BOOL badValues = values != nil && ![values isKindOfClass:[NSDictionary class]];
+        if (badValues || (changed != nil && ![changed isKindOfClass:[NSSet class]])) {
+            CKFailDecoding(coder, badValues ? @"Values" : @"ChangedKeys");
+            return nil;
+        }
         for (NSString *key in values) {
-            if (![key isKindOfClass:[NSString class]]) {
+            id value = values[key];
+            BOOL valid = [key isKindOfClass:[NSString class]];
+            for (id element in [value isKindOfClass:[NSArray class]] ? value : @[ value ])
+                valid = valid && CKValueKind(element) >= 0;
+            if (!valid) {
+                CKFailDecoding(coder, @"Values");
                 return nil;
             }
-            _values[key] = values[key];
+            _values[key] = value;
         }
-        NSSet *changed = [coder decodeObjectOfClasses:[NSSet setWithObjects:[NSSet class], [NSString class], nil] forKey:@"ChangedKeys"];
         for (NSString *key in changed) {
             if ([key isKindOfClass:[NSString class]])
                 [_changedKeys addObject:key];
+        }
+        if (failed) {
+            return nil;
         }
     }
     return self;
@@ -253,7 +268,7 @@ static id CKCopyValidatedValue(id value)
     if (!CKIsShareSystemKey(self, key))
         CKValidateKey(key);
     if (CKIsReservedKey(key))
-        CKRaiseInvalid(NSInvalidArgumentException, [NSString stringWithFormat:@"\"%@\" is a reserved key name", key]);
+        CKRaiseInvalid(NSInvalidArgumentException, [NSString stringWithFormat:@"CloudKit uses the name %@ itself", key]);
     if (object == nil) {
         [_values removeObjectForKey:key];
     } else {
@@ -310,7 +325,7 @@ static id CKCopyValidatedValue(id value)
 - (void)setParent:(CKReference *)parent
 {
     if (parent != nil && ![parent.recordID.zoneID isEqual:_recordID.zoneID])
-        CKRaiseInvalid(NSInternalInconsistencyException, @"Parent record must be in the same zone as the current record");
+        CKRaiseInvalid(NSInternalInconsistencyException, @"The parent lives in another zone than this record");
     _parent = [parent copy];
 }
 

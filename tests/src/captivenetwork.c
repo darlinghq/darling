@@ -33,15 +33,15 @@ static void *load_symbol(void *handle, const char *name)
 }
 
 static const char *const k_ptr_functions[] = {
-	"CNNetworkCreateWithSSIDAndBSSID",
-	"CNNetworkGetBSSID",
-	"CNNetworkGetSSIDString",
 	"CNAccountsCopy",
 	"CNNetworkCopyPluginNames",
+	"CNNetworkCreateWithSSIDAndBSSID",
+	"CNNetworkGetBSSID",
 	"CNNetworkGetInterfaceName",
 	"CNNetworkGetPassword",
 	"CNNetworkGetPluginBundleID",
 	"CNNetworkGetSSID",
+	"CNNetworkGetSSIDString",
 	"CNPluginCommandCopyCurrentNetwork",
 	"CNPluginCommandCopyNetworkList",
 	"CNPluginCommandGetInterfaceName",
@@ -136,7 +136,7 @@ static const char *const k_null_constants[] = {
 	"kCNWebSheetOptionsRedirectURLType",
 };
 
-static int check_group_b(void *handle)
+static int check_portal_functions(void *handle)
 {
 	const void *(*copy_info)(const void *);
 	const void *(*copy_ifaces)(void);
@@ -279,7 +279,7 @@ int main(int argc, char **argv)
 		}
 	}
 
-	if (check_group_b(handle) != 0 || check_data_symbols(handle) != 0) {
+	if (check_portal_functions(handle) != 0 || check_data_symbols(handle) != 0) {
 		status = 1;
 		goto out;
 	}

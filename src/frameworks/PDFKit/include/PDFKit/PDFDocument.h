@@ -21,7 +21,7 @@
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 
-@class PDFPage;
+@class PDFDocumentReader, PDFPage, PDFSelection;
 
 typedef NSString *PDFDocumentAttribute;
 typedef NSString *PDFDocumentWriteOption;
@@ -59,6 +59,17 @@ PDFKIT_EXPORT PDFDocumentWriteOption const kPDFDocumentWriteOption_UseAppendMode
 
 NS_ASSUME_NONNULL_BEGIN
 
+// What a search started with beginFindString: tells the delegate of its document.
+@protocol PDFDocumentDelegate <NSObject>
+@optional
+- (void)documentDidBeginDocumentFind:(NSNotification *)notification;
+- (void)documentDidEndDocumentFind:(NSNotification *)notification;
+- (void)documentDidBeginPageFind:(NSNotification *)notification;
+- (void)documentDidEndPageFind:(NSNotification *)notification;
+- (void)documentDidFindMatch:(NSNotification *)notification;
+- (void)didMatchString:(PDFSelection *)instance;
+@end
+
 @interface PDFDocument : NSObject
 {
 @private
@@ -68,6 +79,7 @@ NS_ASSUME_NONNULL_BEGIN
     NSMutableDictionary * _Nullable _attributes;
     BOOL _attributesLoaded;
     id _Nullable _delegate; // weak reference, see PDFDocument.m
+    PDFDocumentReader * _Nullable _reader;
 }
 
 - (instancetype)init;
@@ -88,9 +100,36 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) Class pageClass;
 - (nullable PDFPage *)pageAtIndex:(NSUInteger)index;
 - (NSUInteger)indexForPage:(PDFPage *)page;
+
+// The text of all pages, joined by line feeds; nil for a locked document.
+@property (nonatomic, readonly, nullable) NSString *string;
+@property (nonatomic, readonly, nullable) PDFSelection *selectionForEntireDocument;
+// A match is within one page: one that crosses a page break is not found.
+- (NSArray<PDFSelection *> *)findString:(NSString *)string withOptions:(NSStringCompareOptions)options;
+- (nullable PDFSelection *)findString:(NSString *)string
+                        fromSelection:(nullable PDFSelection *)selection
+                          withOptions:(NSStringCompareOptions)options;
+- (nullable PDFSelection *)selectionFromPage:(PDFPage *)startPage atPoint:(CGPoint)startPoint
+                                      toPage:(PDFPage *)endPage atPoint:(CGPoint)endPoint;
+- (nullable PDFSelection *)selectionFromPage:(PDFPage *)startPage atCharacterIndex:(NSUInteger)startCharacter
+                                      toPage:(PDFPage *)endPage atCharacterIndex:(NSUInteger)endCharacter;
 // Weak reference in PDFKit's interface; clears to nil when the delegate is deallocated.
 @property (nonatomic, assign, nullable) id delegate;
 
 @end
 
+@interface PDFDocument (Find)
+// Searches a page at a time on the main queue, and keeps the document until it is over. A new
+// search cancels the one under way.
+- (void)beginFindString:(NSString *)string withOptions:(NSStringCompareOptions)options;
+- (void)beginFindStrings:(NSArray<NSString *> *)strings withOptions:(NSStringCompareOptions)options;
+- (void)cancelFindString;
+@property (nonatomic, readonly) BOOL isFinding;
+@end
+
 NS_ASSUME_NONNULL_END
+
+// Private, called by Preview. Test: tests/src/pdfkit_view_preview.m
+@interface PDFDocument (PreviewPrivate)
+- (NSIndexSet *)bookmarkedPages;
+@end

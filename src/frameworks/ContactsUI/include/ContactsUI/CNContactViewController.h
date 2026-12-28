@@ -17,8 +17,20 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <AppKit/NSViewController.h>
+#import <Contacts/Contacts.h>
 
-@interface CNContactViewController : NSObject
+NS_ASSUME_NONNULL_BEGIN
+
+// Shows a contact.
+API_AVAILABLE(macos(10.11))
+@interface CNContactViewController : NSViewController
+
+// What a contact must have been fetched with.
++ (id<CNKeyDescriptor>)descriptorForRequiredKeys;
+
+@property (copy, nullable) CNContact *contact;
 
 @end
+
+NS_ASSUME_NONNULL_END

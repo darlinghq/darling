@@ -21,12 +21,7 @@
 #define _MKLookAroundViewController_H_
 
 #import <Foundation/Foundation.h>
-#if TARGET_OS_IPHONE
-#import <UIKit/UIViewController.h>
-#else
-#import <AppKit/NSViewController.h>
-#import <AppKit/NSNibLoading.h>
-#endif
+#import <MapKit/MKPlatformTypes.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -41,11 +36,7 @@ typedef NS_ENUM(NSInteger, MKLookAroundBadgePosition) {
     MKLookAroundBadgePositionBottomTrailing,
 };
 
-#if TARGET_OS_IPHONE
-@interface MKLookAroundViewController : UIViewController <NSSecureCoding, NSCoding>
-#else
-@interface MKLookAroundViewController : NSViewController <NSSecureCoding, NSCoding>
-#endif
+@interface MKLookAroundViewController : MKPlatformViewController <NSSecureCoding, NSCoding>
 {
 @private
     id _delegate;
