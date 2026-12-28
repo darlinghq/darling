@@ -22,7 +22,7 @@ main:
 	| what a program finds through the long at address 0
 	move.l 0x0,a1
 	move.l (a1),G_RECORD + R_SPARE(a5)
-	move.l 0x162,a0			| the empty queue head, read as an element: its link is its first long
+	move.l 0x14C,a0			| the empty event queue's head, read as an element: its link is its first long
 	moveq #0,d0
 1:	move.l (a0),a0
 	addq.l #1,d0
@@ -46,6 +46,7 @@ main:
 	sub.l G_VECTORS(a5),d0
 	move.l d0,G_RECORD + R_VECTORS(a5)
 	move.l 0x162,d0
+	sub.l G_RECORD + R_VBL_HEAD(a5),d0
 	or.l 0x14C,d0
 	move.l d0,G_RECORD + R_HEADS(a5)
 	move.l 0x0,d7

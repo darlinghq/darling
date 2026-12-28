@@ -37,11 +37,11 @@
 	.set R_VEC0, 20			| long: the long at address 0: the address of the spare block
 	.set R_VEC1, 24			| long: the long at address 4 (0)
 	.set R_SPARE, 28		| long: the first long of the block at the start (0)
-	.set R_WALK, 32			| long: the links followed when the empty VBL queue head is read as an element, up to a zero link (2)
+	.set R_WALK, 32			| long: the links followed when the empty event queue head is read as an element, up to a zero link (2)
 	.set R_LONG, 36			| long: what a long written through *(long *)0 reads back as
 	.set R_BYTE, 40			| long: what a byte written through it reads back as
 	.set R_VECTORS, 44		| long: 0 if the vectors at $8 to $FF are as before the writes through NIL
-	.set R_HEADS, 48		| long: the VBL and event queue heads, ORed, after the writes (0)
+	.set R_HEADS, 48		| long: the change of the VBL queue head ORed with the event queue head, after the writes (0)
 	.set R_OWN, 52			| long: the long at address 0 after the program wrote its own value and made a trap
 	.set RECORD_SIZE, 64
 	.set G_VECTORS, -600		| long: the sum of the vectors before the writes

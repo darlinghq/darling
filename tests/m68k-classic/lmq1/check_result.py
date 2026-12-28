@@ -27,7 +27,8 @@ else:
         struct.unpack(">4s13L", data[:56])
     if magic != b"LMQ1":
         bad.append("bad magic %r" % magic)
-    for name, value in (("VBLQueue qHead", vbl_head), ("VBLQueue qTail", vbl_tail), ("EventQueue qHead", evt_head),
+    # the VBL queue is not empty (vblremove1)
+    for name, value in (("EventQueue qHead", evt_head),
                         ("the long at address 4", vec1), ("the first long of the spare block", first),
                         ("the change of the vectors", vectors), ("the queue heads after the writes", heads)):
         if value != 0:
