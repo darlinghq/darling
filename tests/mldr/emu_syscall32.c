@@ -110,7 +110,7 @@ static const uint32_t g_translated[] = {
 	20, 64, 158, 199, 200, 201, 202, 220, 224, 240, 318, 355,
 	9, 10, 12, 15, 33, 36, 38, 39, 40, 60, 83, 85, 94, 118, 133, 148,
 	195, 196, 197, 198, 207, 212, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237,
-	271, 296, 297, 298, 300, 301, 302, 303, 304, 305, 306, 307, 320, 344, 353, 437,
+	271, 296, 297, 298, 300, 301, 302, 303, 304, 305, 306, 307, 320, 344, 353, 437, 439,
 	13, 78, 104, 105, 162, 265, 266, 267,
 	41, 42, 63, 142, 145, 146, 168, 254, 255, 256, 291, 292, 293, 308, 309, 319, 322, 323, 325, 326, 327, 328, 329, 330, 331, 332,
 	45, 75, 77, 91, 116, 125, 144, 150, 151, 163, 191, 192, 218, 219, 268, 269, 340,
@@ -2072,6 +2072,36 @@ static void test_kqueue_fds(void)
 	close((int)sfd);
 }
 
+// faccessat2 (439): the flags reach the kernel, which faccessat (307) cannot take.
+static void test_faccessat2(void)
+{
+	char file[64], link[64];
+	snprintf(file, sizeof(file), "t32acc.%d", getpid());
+	snprintf(link, sizeof(link), "t32acl.%d", getpid());
+	int fd = open(file, O_CREAT | O_RDWR | O_TRUNC, 0400);
+	check(fd >= 0 && symlink("t32-no-such-target", link) == 0, "faccessat2 files");
+
+	check(SYS(439, AT_FDCWD_I386, gstr(file), 4 /* R_OK */, 0, 0, 0) == 0, "faccessat2 of a readable file");
+	if (geteuid() != 0) {
+		check(SYS(439, AT_FDCWD_I386, gstr(file), 1 /* X_OK */, 0, 0, 0) == -EACCES,
+			"faccessat2 without the permission gives EACCES");
+	} else {
+		printf("SKIP: faccessat2 EACCES (root)\n");
+	}
+	check(SYS(439, AT_FDCWD_I386, gstr(file), 4, 0x200 /* AT_EACCESS */, 0, 0) == 0, "faccessat2 AT_EACCESS");
+	check(SYS(439, AT_FDCWD_I386, gstr(link), 0 /* F_OK */, 0, 0, 0) == -ENOENT &&
+		SYS(439, AT_FDCWD_I386, gstr(link), 0, 0x100 /* AT_SYMLINK_NOFOLLOW */, 0, 0) == 0,
+		"faccessat2 AT_SYMLINK_NOFOLLOW checks a dangling link itself");
+	check(SYS(439, fd, gstr(""), 4, 0x1000 /* AT_EMPTY_PATH */, 0, 0) == 0, "faccessat2 AT_EMPTY_PATH on a descriptor");
+	check(SYS(439, AT_FDCWD_I386, 0xfffffff8u, 4, 0, 0, 0) == -EFAULT, "faccessat2 bad path pointer gives EFAULT");
+	check(SYS(439, AT_FDCWD_I386, gstr(file), 4, 0x1 /* no such flag */, 0, 0) == -EINVAL,
+		"faccessat2 unknown flag gives EINVAL");
+
+	close(fd);
+	unlink(file);
+	unlink(link);
+}
+
 static void test_fs_at_and_xattr(void)
 {
 	char dir[64];
@@ -3053,6 +3083,7 @@ int main(void)
 	test_futex_and_dir();
 	test_mux();
 	test_kqueue_fds();
+	test_faccessat2();
 	test_fs_at_and_xattr();
 	test_sys_and_vm();
 	test_proc_timers_and_waitid();
