@@ -204,11 +204,11 @@ static void directed_stale(void)
 	for (uint32_t off = 2; off <= 4; off += 2)
 	{
 		memcpy(at(base), pristine, GUEST_SIZE);
-		PUT(CODE, 0xD150, 0x7401, 0x7601);   // ADD.W D0,(A0) over either of MOVEQ #1,D2; MOVEQ #1,D3
-		END(CODE + 6);
+		PUT(CODE, 0xD170, 0x0150, 0x7401, 0x7601);   // ADD.W D0,(A0) in the full format, which stays interpreted
+		END(CODE + 8);
 		start(CODE);
 		wr32(R_D(0), 1);
-		wr32(R_A(0), CODE + off);
+		wr32(R_A(0), CODE + off + 2);
 		compare(0);
 	}
 }
