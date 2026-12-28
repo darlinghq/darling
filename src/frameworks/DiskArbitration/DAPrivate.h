@@ -23,10 +23,14 @@
 
 #include <CoreFoundation/CFRuntime.h>
 #include <DiskArbitration/DiskArbitration.h>
+#if !defined(__ppc__)
 #include <dispatch/dispatch.h>
+#endif
 #include <pthread.h>
 #include <stdbool.h>
+#if !defined(__ppc__)
 #include <xpc/xpc.h>
+#endif
 
 #define DA_HIDDEN __attribute__((visibility("hidden")))
 
@@ -37,6 +41,7 @@ struct DACallout;
 struct __DASession
 {
 	CFRuntimeBase _parent;
+#if !defined(__ppc__)
 	dispatch_queue_t queue;       // the connection's own queue
 	xpc_connection_t connection;  // to diskarbitrationd
 	struct DASessionLink* link;   // how the connection's handlers reach the session
@@ -58,6 +63,7 @@ struct __DASession
 	CFMutableArrayRef schedules;  // the run loops and modes the source is in, as two-element arrays
 	dispatch_queue_t target;      // DASessionSetDispatchQueue
 	bool selfRetained;            // a scheduled session keeps itself alive
+#endif
 };
 
 struct __DADisk
@@ -68,15 +74,19 @@ struct __DADisk
 	char bsdName[64];
 };
 
+#if !defined(__ppc__)
 // DAClient.c: requests to diskarbitrationd, answered synchronously. NULL if the daemon cannot be reached or
 // sent no reply.
 DA_HIDDEN xpc_object_t _DAClientRequest(DASessionRef session, xpc_object_t message);
+#endif
 
 // The description of the disk with that BSD name, as the library returns it, or NULL if there is no such disk.
 DA_HIDDEN CFDictionaryRef _DAClientCopyDescription(DASessionRef session, const char* name);
 
+#if !defined(__ppc__)
 // A description in an XPC message (DA_KEY_DESCRIPTION), as the library returns it, or NULL.
 DA_HIDDEN CFMutableDictionaryRef _DAClientDescriptionFromMessage(xpc_object_t message);
+#endif
 
 // The BSD name of the volume mounted exactly on path (an absolute path without symbolic links), or false.
 DA_HIDDEN bool _DAClientLookupPath(DASessionRef session, const char* path, char* name, size_t size);
