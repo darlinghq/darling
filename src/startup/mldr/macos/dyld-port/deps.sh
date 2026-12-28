@@ -3,11 +3,12 @@
 # Guests whose dependencies dyld loads from a private root (our libSystem, our dylibs), and the ways it must refuse the host's.
 # Needs run.sh's $OUT/test/launch and $OUT/test/dyld (run.sh calls this last). Env: OUT (build-macos/dyld/out). Prints "deps PASS".
 set -euo pipefail
+exec 3>&2 # the kill check reports here: mutation runs redirect stderr
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../../.." && pwd)"
 OUT="${OUT:-$REPO/build-macos/dyld/out}"
 T="$OUT/test"
-D="$OUT/deps" # only ever written, never deleted: every output below is overwritten in place
+D="$OUT/deps" # copies of signed files are removed first, everything else is overwritten
 LS="$REPO/src/startup/mldr/macos/libsystem"
 export MUSL="${MUSL:-$REPO/build-macos/musl}" # the C library sources build.sh compiles in (fetched once, pinned)
 [ -x "$T/launch" ] && [ -x "$T/dyld" ] || { echo "FAIL: $T/launch and $T/dyld are missing; run run.sh"; exit 2; }
@@ -19,7 +20,7 @@ SB=/nonexistent; DC="$(cd "$D" && pwd -P)"; R="$(cd "$D/root" && pwd -P)"; RC="$
 
 # --- build: the private libSystem, four dylibs, a chain guest, hello, and guests with one extra dependency each
 "$LS/build.sh" "$LS" "$D/ls"
-cp "$D/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
+rm -f "$R/usr/lib/libSystem.B.dylib"; cp "$D/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib" # a signed file overwritten in place can get the process killed
 cp "$LS/libSystem.tbd" "$D/tbd/libSystem.tbd"
 LCF=(-arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -nostdlib)
 GLD=(-Wl,-e,_main -Wl,-no_fixup_chains -Wl,-bind_at_load -L"$D/tbd" -lSystem)
@@ -75,7 +76,7 @@ TBD
 	otool -L "$R/app/neg_$n" | grep -qF -e "$inst (" || { echo "FAIL: neg_$n does not record $inst"; otool -L "$R/app/neg_$n"; exit 1; }
 done <<< "$NEGS"
 # a root with the same guests plus our stand-in dylib in every place the negatives point at: the same guests must then load
-cp -R "$R/." "$RC/"
+rm -rf "$RC"; cp -R "$R/." "$RC/"
 RC="$(cd "$RC" && pwd -P)"
 mkdir -p "$RC/usr/lib/system"
 for f in usr/lib/libz.1.dylib usr/lib/libobjc.A.dylib usr/lib/libgmalloc.dylib usr/lib/libescape.dylib usr/lib/system/libsystem_kernel.dylib; do
@@ -88,6 +89,7 @@ XENV=(DEPS_TEST=1); CWD=/
 go() { # root prog args...: rc, $D/out, $D/err
 	local root="$1" prog="$2"; shift 2; rc=0
 	(cd "$CWD" && limit env "${XENV[@]}" "$T/launch" --root "$root" "$T/dyld" "$prog" "$@") > "$D/out" 2> "$D/err" || rc=$?
+	[ "$rc" != 137 ] || { echo "FAIL: guest killed (rc 137), not a verdict" >&3; exit 6; }
 }
 die() { echo "FAIL: $*"; echo "--- rc=$rc"; echo "--- stdout"; cat "$D/out"; echo "--- stderr"; cat "$D/err"; exit 1; }
 want_hello() { [ "$rc" = "$1" ] && [ "$(cat "$D/out")" = "hello from the guest" ] || die "$2: want rc $1 and the greeting"; }
@@ -150,7 +152,7 @@ case_neg host "$HOSTLIB"
 case_neg hostkern /usr/lib/system/libsystem_kernel.dylib
 # a link inside a root to the host's dylib (a third root, so no copy ever writes through it)
 RL="$D/rootl"; mkdir -p "$RL/usr/lib" "$RL/app"; RL="$(cd "$RL" && pwd -P)"
-cp "$R/usr/lib/libSystem.B.dylib" "$RL/usr/lib/"; cp "$R/app/neg_symlink" "$RL/app/"
+rm -f "$RL/usr/lib/libSystem.B.dylib"; cp "$R/usr/lib/libSystem.B.dylib" "$RL/usr/lib/"; rm -f "$RL/app/neg_symlink"; cp "$R/app/neg_symlink" "$RL/app/"
 ln -sfn "$HOSTLIB" "$RL/usr/lib/libescape.dylib"
 go "$RL" "$RL/app/neg_symlink"; want_refused "neg_symlink" /usr/lib/libescape.dylib outside
 go "$RC" "$RC/app/neg_symlink"; want_hello 0 "control for symlink"
@@ -171,7 +173,7 @@ exports:
 ...
 TBD
 clang "${LCF[@]}" "${GLD[@]}" -Wl,-needed_library,"$D/n/sibling.tbd" "$REPO/tests/mldr/macos/libsystem_hello.c" -o "$SB/app/neg_sibling"
-codesign -s - -f "$SB/app/neg_sibling" 2> /dev/null; cp "$R/usr/lib/libSystem.B.dylib" "$SB/usr/lib/"; cp "$D/ctl.dylib" "${SB}x/lib.dylib"
+codesign -s - -f "$SB/app/neg_sibling" 2> /dev/null; rm -f "$SB/usr/lib/libSystem.B.dylib"; cp "$R/usr/lib/libSystem.B.dylib" "$SB/usr/lib/"; rm -f "${SB}x/lib.dylib"; cp "$D/ctl.dylib" "${SB}x/lib.dylib"
 go "$SB" "$SB/app/neg_sibling"; want_refused "neg_sibling" "${SB}x/lib.dylib"
 echo "ok: a file in a sibling directory whose name starts with the root's is refused (the match is on a path component)"
 CWD=/usr/lib # the host file sits in the launcher's directory and in the fallback directories dyld searches by default
@@ -206,12 +208,13 @@ go "$R" "$R/app/hello"; want_hello 0 "cache and closure variables"
 [ "$(loaded | wc -l | tr -d ' ')" = 2 ] || die "shared cache or closure variables changed the image set"
 echo "ok: shared-cache and closure variables change nothing: two images, no cache"
 CO="$D/co:lon"; mkdir -p "$CO/usr/lib" "$CO/app"; CO="$(cd "$CO" && pwd -P)" # a colon that only the canonical name has
-cp "$R/usr/lib/libSystem.B.dylib" "$CO/usr/lib/"; cp "$R/app/neg_host" "$CO/app/"; ln -sfn "$CO" "$D/colink"
+rm -f "$CO/usr/lib/libSystem.B.dylib"; cp "$R/usr/lib/libSystem.B.dylib" "$CO/usr/lib/"; rm -f "$CO/app/neg_host"; cp "$R/app/neg_host" "$CO/app/"; ln -sfn "$CO" "$D/colink"
 XENV=(GUEST_DYLD_PRINT_LIBRARIES=1); go "$D/colink" "$CO/app/neg_host"
 [ "$rc" = 1 ] && [ ! -s "$D/out" ] && grep -qF "launcher: root contains a colon" "$D/err" && ! loaded | grep -q . || die "colon root: want the launcher's refusal"
 echo "ok: a root that reaches a colon-named directory through a symlink is refused (dyld would have split it and dropped the root)"
 for bad in / "$R:$R" "$D/nonexistent"; do
 	rc=0; "$T/launch" --root "$bad" "$T/dyld" "$R/app/hello" > "$D/out" 2> "$D/err" || rc=$?
+	[ "$rc" != 137 ] || { echo "FAIL: guest killed (rc 137), not a verdict" >&3; exit 6; }
 	[ "$rc" = 1 ] && [ ! -s "$D/out" ] && [ -s "$D/err" ] || die "launcher accepted root '$bad'"
 done
 echo "ok: the launcher refuses root / , a root list and a missing root"

@@ -3,11 +3,12 @@
 # The private libc under four threads: heap, stdio lines into a pipe, per-thread errno; mutation probes. Needs run.sh's $OUT/test.
 # Env: OUT, MUSL. Prints "libc_threads PASS".
 set -euo pipefail
+exec 3>&2 # the kill check reports here: mutation runs redirect stderr
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../../.." && pwd)"
 OUT="${OUT:-$REPO/build-macos/dyld/out}"
 T="$OUT/test"
-D="$OUT/libc_threads" # only ever written, never deleted
+D="$OUT/libc_threads" # copies of signed files are removed first, everything else is overwritten
 LS="$REPO/src/startup/mldr/macos/libsystem"
 export MUSL="${MUSL:-$REPO/build-macos/musl}"
 [ -x "$T/launch" ] && [ -x "$T/dyld" ] || { echo "FAIL: $T/launch and $T/dyld are missing; run run.sh"; exit 2; }
@@ -16,11 +17,11 @@ mkdir -p "$D/ls" "$D/root/usr/lib" "$D/root/app" "$D/work" "$D/mut"
 R="$(cd "$D/root" && pwd -P)"
 RES="$(clang -print-resource-dir)/include"
 "$LS/build.sh" "$LS" "$D/ls"
-cp "$D/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
+rm -f "$R/usr/lib/libSystem.B.dylib"; cp "$D/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib" # a signed file overwritten in place can get the process killed
 clang -arch arm64 -O2 -Wall -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$LS" -lSystem "$HERE/thr_libc.c" -o "$R/app/thr_libc"
 codesign -s - -f "$R/app/thr_libc" 2> /dev/null
 rc=0
-run() { local root="$1"; shift; rc=0; (cd "$D/work" && limit env -i "$T/launch" --root "$root" "$T/dyld" "$root/app/thr_libc" "$@" < /dev/null > "$D/out" 2> "$D/err") || rc=$?; }
+run() { local root="$1"; shift; rc=0; (cd "$D/work" && limit env -i "$T/launch" --root "$root" "$T/dyld" "$root/app/thr_libc" "$@" < /dev/null > "$D/out" 2> "$D/err") || rc=$?; [ "$rc" != 137 ] || { echo "FAIL: guest killed (rc 137), not a verdict" >&3; exit 6; }; }
 check_all() { # root: nonzero on the first failed check
 	local root="$1" m
 	for m in malloc errno; do
@@ -48,7 +49,7 @@ gmutate() { # name file sed-expression
 	sed -i '' -e "$3" "$M/src/$2"
 	cmp -s "$M/src/$2" "$M/src/$2.orig" && { echo "FAIL: mutation $1 changed nothing"; exit 1; }
 	"$M/src/build.sh" "$M/src" "$M/out"
-	cp "$M/out/libSystem.B.dylib" "$M/root/usr/lib/"; cp -R "$R/app/." "$M/root/app/"
+	rm -f "$M/root/usr/lib/libSystem.B.dylib"; cp "$M/out/libSystem.B.dylib" "$M/root/usr/lib/"; rm -rf "$M/root/app"; cp -R "$R/app/." "$M/root/app/"
 	local root n; root="$(cd "$M/root" && pwd -P)"
 	for n in $(seq 1 20); do check_all "$root" > "$D/mut/$1.log" 2>&1 || { echo "ok: mutation '$1' is caught in run $n ($(head -1 "$D/mut/$1.log" | cut -c1-100))"; return; }; done
 	echo "FAIL: mutation '$1' survived 20 runs"; exit 1

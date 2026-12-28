@@ -3,6 +3,7 @@
 # Builds and runs private arm64 libdispatch.dylib (Release -O2, zero .sdk/ leaks)
 # under dyld + launch with a -O2 C/Blocks guest, host tick drift check, and 7 mutation probes.
 set -euo pipefail
+exec 3>&2 # the kill check reports here: mutation runs redirect stderr
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
@@ -124,9 +125,10 @@ codesign -s - -f "$TM/host_time" 2> /dev/null
 run_guest() {
 	local dylib="$1" tag="$2" ls_dylib="${3:-$LS_OUT/libSystem.B.dylib}"
 	rc=0
-	cp "$ls_dylib" "$R/usr/lib/libSystem.B.dylib"
-	cp "$dylib" "$R/usr/lib/libdispatch.dylib"
+	rm -f "$R/usr/lib/libSystem.B.dylib"; cp "$ls_dylib" "$R/usr/lib/libSystem.B.dylib" # a signed file overwritten in place can get the process killed
+	rm -f "$R/usr/lib/libdispatch.dylib"; cp "$dylib" "$R/usr/lib/libdispatch.dylib"
 	bound env -i "$TM/launch" --root "$R" "$TM/dyld" "$R/app/libdispatch_guest" > "$TM/$tag.out" 2> "$TM/$tag.err" || rc=$?
+	[ "$rc" != 137 ] || { echo "FAIL: guest killed (rc 137), not a verdict" >&3; exit 6; }
 }
 
 echo "== -O2 guest run (under dyld + launch)"

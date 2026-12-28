@@ -3,12 +3,13 @@
 # Threads through the launcher's thread service: a guest starts a thread and joins it, and mutation probes. Needs run.sh's $OUT/test/{launch,dyld}.
 # Env: OUT, MUSL. Prints "threads PASS".
 set -euo pipefail
+exec 3>&2 # the kill check reports here: mutation runs redirect stderr
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../host/host_arch.sh"
 REPO="$(cd "$HERE/../../../../.." && pwd)"
 OUT="${OUT:-$REPO/build-macos/dyld/out}"
 T="$OUT/test"
-D="$OUT/threads" # only ever written, never deleted: every output below is overwritten in place
+D="$OUT/threads" # copies of signed files are removed first, everything else is overwritten
 LS="$REPO/src/startup/mldr/macos/libsystem"
 export LS_TEST_HOOKS=1 # the probes below use the test-only exports
 export MUSL="${MUSL:-$REPO/build-macos/musl}"
@@ -24,7 +25,7 @@ guest() { # name source...: a guest linked against the private libSystem
 	sign "$R/app/$n"
 }
 "$LS/build.sh" "$LS" "$D/ls"
-cp "$D/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
+rm -f "$R/usr/lib/libSystem.B.dylib"; cp "$D/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib" # a signed file overwritten in place can get the process killed
 guest thr_probe "$HERE/thr_probe.c"
 echo "ok: built the private root and the thread probe"
 
@@ -32,6 +33,7 @@ rc=0
 run() { # launcher root args...: stdout in ours.out
 	local l="$1" root="$2"; shift 2; rc=0
 	(cd "$D/work" && limit env -i "$l" --root "$root" "$T/dyld" "$root/app/thr_probe" "$@" < /dev/null > "$D/ours.out" 2> "$D/ours.err") || rc=$?
+	[ "$rc" != 137 ] || { echo "FAIL: guest killed (rc 137), not a verdict" >&3; exit 6; }
 }
 want="$(printf 'joined 7\nwritten by the thread: 42\ntpidrro differs: yes\nthread registered: yes\nmain registered: yes')"
 check() { # launcher root: nonzero when the plain run is not as wanted
@@ -77,8 +79,8 @@ mutate() { # name file sed-expression
 	sed -i '' -e "$expr" "$M/src/$file"
 	cmp -s "$M/src/$file" "$M/src/$file.orig" && { echo "FAIL: mutation $name changed nothing"; exit 1; }
 	"$M/src/build.sh" "$M/src" "$M/out"
-	cp "$M/out/libSystem.B.dylib" "$M/root/usr/lib/"
-	cp "$R/app/thr_probe" "$M/root/app/"
+	rm -f "$M/root/usr/lib/libSystem.B.dylib"; cp "$M/out/libSystem.B.dylib" "$M/root/usr/lib/"
+	rm -f "$M/root/app/thr_probe"; cp "$R/app/thr_probe" "$M/root/app/"
 	if check "$T/launch" "$(cd "$M/root" && pwd -P)" > "$D/mut/$name.log" 2>&1; then echo "FAIL: mutation '$name' survived"; exit 1; fi
 	echo "ok: mutation '$name' is caught ($(head -1 "$D/mut/$name.log" | cut -c1-100))"
 }

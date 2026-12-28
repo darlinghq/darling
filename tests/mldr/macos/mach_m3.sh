@@ -50,7 +50,7 @@ copy_dyld "$M3/dyld"; codesign -s - -f "$M3/dyld" 2>/dev/null
 clang -arch arm64 -O2 -fno-stack-protector -ffreestanding -fno-builtin -Wall -Werror -nostdlib \
 	-Wl,-e,_main -Wl,-no_fixup_chains -L"$MD/tbd" -lSystem -I"$HERE" "$HERE/libsystem_m2_guest.c" -o "$R/app/m2"
 codesign -s - -f "$R/app/m2" 2>/dev/null
-cp "$MD/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
+rm -f "$R/usr/lib/libSystem.B.dylib"; cp "$MD/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
 R="$(cd "$R" && pwd -P)"
 [ "$(otool -l "$R/usr/lib/libSystem.B.dylib" | awk '/rebase_size/{print $2}')" = 0 ] || { echo "FAIL: libSystem.B.dylib gained rebase info"; exit 5; }
 echo "  ok: launch.o allowlist clean, libSystem.B.dylib rebase_size=0"
@@ -60,6 +60,7 @@ run_dyld() { # LAUNCHER ROOT ENV...
 	local lbin="$1" root="$2"; shift 2
 	rc=0
 	env "$@" perl -e 'alarm 30; exec @ARGV' -- "$MO/machsrv" --allowlist "$MS/allowlist.txt" --run "$lbin" --root "$root" "$M3/dyld" "$root/app/m2" dyld >"$M3/d.out" 2>"$M3/d.err" || rc=$?
+	[ "$rc" != 137 ] || { echo "FAIL: guest killed (rc 137), not a verdict" >&2; exit 6; }
 }
 dyld_pass() {
 	local lbin="$1" root="$2"; shift 2
@@ -78,8 +79,8 @@ echo "== 5. trap -47 drift simulation mutations -> auto failover & raw/bare fail
 prep_mut_root() { # TAG DYLIB
 	local tag="$1" dylib="$2" mr="$M3/root_$1"
 	mkdir -p "$mr/usr/lib" "$mr/app"
-	cp "$dylib" "$mr/usr/lib/libSystem.B.dylib"
-	cp "$R/app/m2" "$mr/app/m2"
+	rm -f "$mr/usr/lib/libSystem.B.dylib"; cp "$dylib" "$mr/usr/lib/libSystem.B.dylib" # a signed file overwritten in place can get the process killed
+	rm -f "$mr/app/m2"; cp "$R/app/m2" "$mr/app/m2"
 	echo "$(cd "$mr" && pwd -P)"
 }
 

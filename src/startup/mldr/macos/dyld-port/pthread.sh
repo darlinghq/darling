@@ -3,11 +3,12 @@
 # The POSIX thread calls of the private libSystem against the host (same test sources, equal stdout), checks only ours can make, and
 # mutation probes. Needs run.sh's $OUT/test/{launch,dyld}. Env: OUT, MUSL. Prints "pthread PASS".
 set -euo pipefail
+exec 3>&2 # the kill check reports here: mutation runs redirect stderr
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../../.." && pwd)"
 OUT="${OUT:-$REPO/build-macos/dyld/out}"
 T="$OUT/test"
-D="$OUT/pthread" # only ever written, never deleted
+D="$OUT/pthread" # copies of signed files are removed first, everything else is overwritten
 LS="$REPO/src/startup/mldr/macos/libsystem"
 export LS_TEST_HOOKS=1 # the probes below use the test-only exports
 export MUSL="${MUSL:-$REPO/build-macos/musl}"
@@ -19,7 +20,7 @@ sign() { codesign -s - -f "$@" 2> /dev/null; }
 RES="$(clang -print-resource-dir)/include"
 TESTS="pthread_main pthread_cond_main thr_exit"
 "$LS/build.sh" "$LS" "$D/ls"
-cp "$D/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
+rm -f "$R/usr/lib/libSystem.B.dylib"; cp "$D/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib" # a signed file overwritten in place can get the process killed
 for t in $TESTS; do
 	[ -e "$HERE/$t.c" ] || continue
 	clang -arch arm64 -O2 -Wall -DGUEST -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$D/ls" -lSystem "$HERE/$t.c" -o "$R/app/$t"
@@ -29,7 +30,7 @@ done
 echo "ok: built the private root and, from the same sources, the host references"
 
 rc=0
-run_ours() { local root="$1" t="$2"; shift 2; rc=0; (cd "$D/work" && limit env -i "$T/launch" --root "$root" "$T/dyld" "$root/app/$t" "$@" < /dev/null > "$D/ours.out" 2> "$D/ours.err") || rc=$?; }
+run_ours() { local root="$1" t="$2"; shift 2; rc=0; (cd "$D/work" && limit env -i "$T/launch" --root "$root" "$T/dyld" "$root/app/$t" "$@" < /dev/null > "$D/ours.out" 2> "$D/ours.err") || rc=$?; [ "$rc" != 137 ] || { echo "FAIL: guest killed (rc 137), not a verdict" >&3; exit 6; }; }
 run_ref() { local t="$1"; shift; rc=0; (cd "$D/work" && limit env -i "$D/ref/$t" "$@" < /dev/null > "$D/ref.out" 2> "$D/ref.err") || rc=$?; }
 check() { # root test: nonzero when ours differs from the host (stdout and status)
 	local root="$1" t="$2" ro
@@ -79,8 +80,8 @@ mutate() { # name file sed-expression
 	sed -i '' -e "$expr" "$M/src/$file"
 	cmp -s "$M/src/$file" "$M/src/$file.orig" && { echo "FAIL: mutation $name changed nothing"; exit 1; }
 	"$M/src/build.sh" "$M/src" "$M/out"
-	cp "$M/out/libSystem.B.dylib" "$M/root/usr/lib/"
-	cp -R "$R/app/." "$M/root/app/"
+	rm -f "$M/root/usr/lib/libSystem.B.dylib"; cp "$M/out/libSystem.B.dylib" "$M/root/usr/lib/"
+	rm -rf "$M/root/app"; cp -R "$R/app/." "$M/root/app/"
 	if check_all "$(cd "$M/root" && pwd -P)" > "$D/mut/$name.log" 2>&1; then echo "FAIL: mutation '$name' survived the suite"; exit 1; fi
 	echo "ok: mutation '$name' is caught ($(head -1 "$D/mut/$name.log" | cut -c1-110))"
 }

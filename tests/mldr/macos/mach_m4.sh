@@ -41,7 +41,7 @@ codesign -s - -f "$R/app/m4_guest" 2>/dev/null
 [ "$(otool -L "$R/app/m4_guest" | tail -n +2 | wc -l | tr -d ' ')" = 1 ] &&
 	otool -L "$R/app/m4_guest" | grep -q '^	/usr/lib/libSystem.B.dylib ' ||
 	{ echo "FAIL: m4_guest has unexpected dependencies"; otool -L "$R/app/m4_guest"; exit 5; }
-cp "$MD/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
+rm -f "$R/usr/lib/libSystem.B.dylib"; cp "$MD/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib" # a signed file overwritten in place can get the process killed
 R="$(cd "$R" && pwd -P)"
 [ "$(otool -l "$R/usr/lib/libSystem.B.dylib" | awk '/rebase_size/{print $2}')" = 0 ] ||
 	{ echo "FAIL: libSystem.B.dylib gained rebase info"; exit 5; }
@@ -60,6 +60,7 @@ direct_pair() { # BIN MODE TAG OUTPRE
 		--run "$M4/launch" --root "$R" "$M4/dyld" "$R/app/m4_guest" client "darling.m4.$tag" 4d340000 \
 		--also "$M4/launch" --root "$R" "$M4/dyld" "$R/app/m4_guest" server "darling.m4.$tag" 1 \
 		>"$pre.out" 2>"$pre.err" || rc=$?
+	[ "$rc" != 137 ] || { echo "FAIL: guest killed (rc 137), not a verdict" >&2; exit 6; }
 	DIRECT_RC="$rc"
 	[ "$rc" = 0 ] && want_all "$pre.out" lookup_kr=0 reply_match=1 denied_kr=44e denied_untouched=1 server_served=1 >"$pre.why"
 }
@@ -75,6 +76,7 @@ bound45 "$MACHSRV" --allowlist "$MS/allowlist.txt" \
 	--run "$M4/mach_m4_spawn" darling.m4.spawn "$M4/launch" "$R" "$M4/dyld" "$R/app/m4_guest" \
 	--also "$M4/launch" --root "$R" "$M4/dyld" "$R/app/m4_guest" server darling.m4.spawn 3 \
 	>"$M4/t2.out" 2>"$M4/t2.err" || rc=$?
+[ "$rc" != 137 ] || { echo "FAIL: guest killed (rc 137), not a verdict" >&2; exit 6; }
 [ "$rc" = 0 ] && want_all "$M4/t2.out" server_served=3 iso_bs_nz=1 iso_svc_nonzero=0 iso_svc_kr=10004003 iso_denied_nonzero=0 iso_denied_kr=10004003 >"$M4/t2.why" &&
 	grep -qx 'plain_rc=0x0' "$M4/t2.out" &&
 	grep -qx 'attr_rc=0x0' "$M4/t2.out" &&
@@ -179,9 +181,10 @@ mut_ms() { # NAME FILE SED -> sets $MBIN
 
 mut_ms no_specialport machsrv.c 's/int rc = posix_spawnattr_setspecialport_np(&at, s->service, TASK_BOOTSTRAP_PORT);/int rc = 0; (void)s;/'
 # Use lookup-only isolated mode (never sends bootstrap_register to real launchd).
-bound "$MACHSRV" --allowlist "$MS/allowlist.txt" --run "$M4/launch" --root "$R" "$M4/dyld" "$R/app/m4_guest" isolated darling.m4.mut_nsp >"$M4/m_nsp_ok.out" 2>"$M4/m_nsp_ok.err"
+bound "$MACHSRV" --allowlist "$MS/allowlist.txt" --run "$M4/launch" --root "$R" "$M4/dyld" "$R/app/m4_guest" isolated darling.m4.mut_nsp >"$M4/m_nsp_ok.out" 2>"$M4/m_nsp_ok.err" || { echo "FAIL: isolated run rc=$?"; exit 4; }
 nsp_rc=0
 bound "$MBIN" --allowlist "$MS/allowlist.txt" --run "$M4/launch" --root "$R" "$M4/dyld" "$R/app/m4_guest" isolated darling.m4.mut_nsp >"$M4/m_nsp.out" 2>"$M4/m_nsp.err" || nsp_rc=$?
+[ "$nsp_rc" != 137 ] || { echo "FAIL: guest killed (rc 137), not a verdict" >&2; exit 6; }
 [ "$nsp_rc" != 0 ] && grep -qx 'iso_denied_nonzero=0x0000000000000001' "$M4/m_nsp.out" || { echo "FAIL: no_specialport survived (rc=$nsp_rc)"; cat "$M4/m_nsp.out" "$M4/m_nsp.err"; exit 6; }
 echo "  ok: mutation 'no_specialport' caught (lookup reached real launchd, zero register sent)"
 

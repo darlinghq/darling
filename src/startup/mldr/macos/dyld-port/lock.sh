@@ -3,6 +3,7 @@
 # Locks: host unit test of libsystem_lock.c, its constants against a black-box probe of the syscalls, two guest threads in dyld's
 # global lock, and mutation probes. Needs run.sh's $OUT/test. Prints "lock PASS". Env: OUT, MUSL.
 set -euo pipefail
+exec 3>&2 # the kill check reports here: mutation runs redirect stderr
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../../.." && pwd)"
 OUT="${OUT:-$REPO/build-macos/dyld/out}"
@@ -42,7 +43,7 @@ echo "ok: syscall numbers (public <sys/syscall.h>), the wait operation, the no-e
 echo "== two guest threads in dyld's global lock (the one libSystem hands dyld in the helper table)"
 RES="$(clang -print-resource-dir)/include"
 "$LS/build.sh" "$LS" "$D/ls"
-cp "$D/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
+rm -f "$R/usr/lib/libSystem.B.dylib"; cp "$D/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib" # a signed file overwritten in place can get the process killed
 mkdir -p "$R/app/lib"
 for i in $(seq 0 15); do
 	clang -arch arm64 -O2 -ffreestanding -fno-builtin -nostdlib -dynamiclib -Wl,-no_fixup_chains -Wl,-not_for_dyld_shared_cache -install_name "/app/lib/libLK$i.dylib" -L"$LS" -lSystem "$HERE/lock_lib.c" -o "$R/app/lib/libLK$i.dylib"
@@ -52,6 +53,7 @@ clang -arch arm64 -O2 -Wall -nostdinc -isystem "$LS/libc/include" -isystem "$RES
 sign "$R/app/lock_guest"
 guest() { # dyld root: runs the guest, rc in $rc
 	rc=0; (cd "$D/work" && limit env -i "$T/launch" --root "$2" "$1" "$2/app/lock_guest" < /dev/null > "$D/g.out" 2> "$D/g.err") || rc=$?
+	[ "$rc" != 137 ] || { echo "FAIL: guest killed (rc 137), not a verdict" >&3; exit 6; }
 }
 guest "$T/dyld" "$R"
 [ "$rc" = 0 ] && [ "$(cat "$D/g.out")" = "failed loads: 0 0" ] || { echo "FAIL: rc=$rc $(cat "$D/g.out") $(head -c 200 "$D/g.err")"; exit 1; }

@@ -45,7 +45,7 @@ mach_guest m2 "$HERE/libsystem_m2_guest.c"
 clang -arch arm64 -O2 -fno-stack-protector -ffreestanding -fno-builtin -Wall -Werror -nostdlib \
 	-Wl,-e,_main -Wl,-no_fixup_chains -L"$MD/tbd" -lSystem -I"$HERE" "$HERE/libsystem_m2_guest.c" -o "$R/app/m2"
 codesign -s - -f "$R/app/m2" 2>/dev/null
-cp "$MD/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
+rm -f "$R/usr/lib/libSystem.B.dylib"; cp "$MD/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib" # a signed file overwritten in place can get the process killed
 R="$(cd "$R" && pwd -P)"
 
 if [ ! -x "$DYLD_OUT/test/launch" ]; then
@@ -67,6 +67,7 @@ SEED_KVS=(bootstrap_nz=1 reg_kr=0 reg_dup_kr=44d lookup_reg_kr=0 lookup_reg_nz=1
 seed_ok() {
 	rc=0
 	SEED_ALLOWLIST="$MS/allowlist.txt" bound "$MO/seed_service" darling.m2.seed "$MD/launcher" "$MD/m2" "$1" seed >"$M2/seed.out" 2>"$M2/seed.err" || rc=$?
+	[ "$rc" != 137 ] && ! grep -qx "child_exit=137" "$M2/seed.err" || { echo "FAIL: guest killed (rc 137), not a verdict" >&2; exit 6; }
 	[ "$rc" = 0 ] && grep -qx "child_exit=0" "$M2/seed.err" && want_all "$M2/seed.out" "${SEED_KVS[@]}" >"$M2/seed.why"
 }
 echo "== M2 seed_service: register, look_up, check_in, denied allowlist"
@@ -77,6 +78,7 @@ DYLD_KVS=(init_task_eq=1 init_bs_nz=1 reg_kr=0 reg_dup_kr=44d lookup_reg_kr=0 lo
 dyld_ok() {
 	local root="$1"; rc=0
 	bound "$MO/machsrv" --allowlist "$MS/allowlist.txt" --run "$LAUNCH" --root "$root" "$M2/dyld" "$root/app/m2" dyld >"$M2/dyld.out" 2>"$M2/dyld.err" || rc=$?
+	[ "$rc" != 137 ] || { echo "FAIL: guest killed (rc 137), not a verdict" >&2; exit 6; }
 	[ "$rc" = 0 ] && want_all "$M2/dyld.out" "${DYLD_KVS[@]}" >"$M2/dyld.why"
 }
 echo "== M2 under real guest dyld + machsrv"
@@ -105,7 +107,7 @@ mach_mutate ciid libsystem_bootstrap.c 's/CHECKIN_ID = 0x400000ce/CHECKIN_ID = 0
 echo "  ok: CHECKIN_ID mutation caught"
 mach_mutate nobsp libsystem_dyld.c 's/task_get_special_port(mach_task_self_, 4, &bootstrap_port);/(void)0;/'
 mkdir -p "$M2/mut_root/usr/lib" "$M2/mut_root/app"
-cp "$MUT" "$M2/mut_root/usr/lib/libSystem.B.dylib"; cp "$R/app/m2" "$M2/mut_root/app/m2"
+rm -f "$M2/mut_root/usr/lib/libSystem.B.dylib"; cp "$MUT" "$M2/mut_root/usr/lib/libSystem.B.dylib"; rm -f "$M2/mut_root/app/m2"; cp "$R/app/m2" "$M2/mut_root/app/m2"
 ! dyld_ok "$(cd "$M2/mut_root" && pwd -P)" || { echo "FAIL: nobsp mutation not caught"; exit 6; }
 echo "  ok: bootstrap_port init mutation caught under dyld"
 

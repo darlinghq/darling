@@ -3,12 +3,13 @@
 # Real C programs built against OUR headers and libSystem run through the ported dyld, diffed (stdout, stderr, status) against
 # the same sources on the host libSystem, plus own checks and mutation probes. Needs run.sh's $OUT/test/{launch,dyld}; env OUT, MUSL.
 set -euo pipefail
+exec 3>&2 # the kill check reports here: mutation runs redirect stderr
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../libsystem/libc/shared_cache.sh"
 REPO="$(cd "$HERE/../../../../.." && pwd)"
 OUT="${OUT:-$REPO/build-macos/dyld/out}"
 T="$OUT/test"
-D="$OUT/libc" # only ever written, never deleted: every output below is overwritten in place
+D="$OUT/libc" # copies of signed files are removed first, everything else is overwritten
 LS="$REPO/src/startup/mldr/macos/libsystem"
 export MUSL="${MUSL:-$REPO/build-macos/musl}"
 [ -x "$T/launch" ] && [ -x "$T/dyld" ] || { echo "FAIL: $T/launch and $T/dyld are missing; run run.sh"; exit 2; }
@@ -19,7 +20,7 @@ sign() { codesign -s - -f "$@" 2> /dev/null; }
 
 # --- build: our libSystem, and every test program twice (our headers + our libSystem, host defaults + host libSystem)
 "$LS/build.sh" "$LS" "$D/ls"
-cp "$D/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
+rm -f "$R/usr/lib/libSystem.B.dylib"; cp "$D/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib" # a signed file overwritten in place can get the process killed
 RES="$(clang -print-resource-dir)/include"
 guest() { # out source [extra clang flags]: no platform header or library is read
 	local out="$1" src="$2"; shift 2
@@ -47,6 +48,7 @@ run_ours() { # root prog args...
 	local root="$1" prog="$2"; shift 2; rc=0
 	(cd "$D/work" && limit env -i LIBC_T=abc LIBC_E= ${XENV[@]+"${XENV[@]}"} "$T/launch" --root "$root" "$T/dyld" "$root/app/$prog" "$@" < /dev/null > "$D/ours.out" 2> "$D/ours.err") || rc=$?
 	echo "$rc" > "$D/ours.rc"
+	[ "$rc" != 137 ] || { echo "FAIL: guest killed (rc 137), not a verdict" >&3; exit 6; }
 }
 run_ref() { # prog args...
 	local prog="$1"; shift; rc=0
@@ -105,6 +107,7 @@ check_all() { # root: the positive suite against one libSystem root; nonzero on 
 	local pr po
 	pr="$(cd "$D/work" && limit python3 -I "$HERE/libc/pty_run.py" "$D/ref/tty_probe")"
 	po="$(cd "$D/work" && limit python3 -I "$HERE/libc/pty_run.py" "$T/launch" --root "$root" "$T/dyld" "$root/app/tty_probe")"
+	case "$po" in *" -9") echo "FAIL: guest killed (rc 137), not a verdict" >&3; exit 6 ;; esac
 	[ "$pr" = "$po" ] && case "$pr" in *"isatty 1 1 1"*) ;; *) false ;; esac || { echo "tty_probe on a pty differs: host $pr / ours $po"; return 1; }
 	return 0
 }
@@ -171,8 +174,8 @@ mutate() { # name where file sed-expression: where is ours (this repo's libsyste
 	fi
 	rm -f "$src/$file.orig" 2> /dev/null || true # a copy this function made
 	MUSL="$mus" MUSL_UNPINNED=1 "$src/build.sh" "$src" "$M/out" > "$M/build.log" 2>&1 || { echo "FAIL: mutation $name does not build (a probe error, not a catch)"; tail -5 "$M/build.log"; exit 1; }
-	cp "$M/out/libSystem.B.dylib" "$M/root/usr/lib/"
-	cp -R "$R/app/." "$M/root/app/"
+	rm -f "$M/root/usr/lib/libSystem.B.dylib"; cp "$M/out/libSystem.B.dylib" "$M/root/usr/lib/"
+	rm -rf "$M/root/app"; cp -R "$R/app/." "$M/root/app/"
 	local mr; mr="$(cd "$M/root" && pwd -P)"
 	if { check_all "$mr" && check_ours "$mr"; } > "$M.log" 2>&1; then echo "FAIL: mutation '$name' survived the suite"; exit 1; fi
 	echo "ok: mutation '$name' is caught ($(head -1 "$M.log" | cut -c1-90))"
@@ -187,7 +190,7 @@ sed 's/^\tfree(NULL);$/\tCHECK(0, "planted");/' "$HERE/libc/malloc_stress.c" > "
 cmp -s "$PF/malloc_stress.c" "$HERE/libc/malloc_stress.c" && die "the probe_fail mutation changed nothing"
 guest "$PF/root/app/malloc_stress" "$PF/malloc_stress.c"
 ref_build "$PF/ref/malloc_stress" "$PF/malloc_stress.c"
-pfr="$(cd "$PF/root" && pwd -P)"; mkdir -p "$pfr/usr/lib"; cp "$R/usr/lib/libSystem.B.dylib" "$pfr/usr/lib/"
+pfr="$(cd "$PF/root" && pwd -P)"; mkdir -p "$pfr/usr/lib"; rm -f "$pfr/usr/lib/libSystem.B.dylib"; cp "$R/usr/lib/libSystem.B.dylib" "$pfr/usr/lib/"
 if REFDIR="$PF/ref" same "$pfr" "malloc stress (planted FAIL on both sides)" malloc_stress > "$PF.log" 2>&1; then die "a FAIL printed on both sides passed the row"; fi
 grep -q "host run itself reports FAIL" "$PF.log" || die "the planted FAIL was not rejected as a host harness error: $(head -2 "$PF.log")"
 echo "ok: a FAIL line printed by the probe on both sides is rejected ($(head -1 "$PF.log" | cut -c1-90))"

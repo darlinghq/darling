@@ -3,6 +3,7 @@
 # Tests private libc++.1.dylib under the ported dyld: host differential, LC_REEXPORT_DYLIB, threaded runtime, and 4 mutation probes.
 # Env: OUT (build-macos/dyld/out), EXT (build-macos/dyld/ext), MUSL. Prints "libcxx PASS".
 set -euo pipefail
+exec 3>&2 # the kill check reports here: mutation runs redirect stderr
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../libsystem/libc/shared_cache.sh"
 REPO="$(cd "$HERE/../../../../.." && pwd)"
@@ -27,9 +28,9 @@ RES="$(clang -print-resource-dir)/include"
 
 "$LS/build.sh" "$LS" "$D/ls"
 OUT="$D/cxx" CXXABI_OUT="$D/cxx" EXT="$EXT" SKIP_FETCH=1 "$LIBCXX_DIR/build.sh"
-cp "$D/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
-cp "$D/cxx/libc++abi.dylib" "$R/usr/lib/libc++abi.dylib"
-cp "$D/cxx/libc++.1.dylib" "$R/usr/lib/libc++.1.dylib"
+rm -f "$R/usr/lib/libSystem.B.dylib"; cp "$D/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib" # a signed file overwritten in place can get the process killed
+rm -f "$R/usr/lib/libc++abi.dylib"; cp "$D/cxx/libc++abi.dylib" "$R/usr/lib/libc++abi.dylib"
+rm -f "$R/usr/lib/libc++.1.dylib"; cp "$D/cxx/libc++.1.dylib" "$R/usr/lib/libc++.1.dylib"
 
 # Link guest against -lc++.1 ONLY (not -lc++abi) to prove LC_REEXPORT_DYLIB.
 CXXF=(-arch arm64 -O2 -std=c++23 -fexceptions -frtti -fno-aligned-allocation -Wall -Wextra
@@ -49,6 +50,7 @@ cmp -s "$D/ref.out" "$HERE/libcxx_expected.txt" || { echo "FAIL: host ref differ
 run_guest() {
 	local root="$1" rc=0
 	(cd "$D/work" && limit env -i "$T/launch" --root "$root" "$T/dyld" "$root/app/libcxx_main" < /dev/null > "$D/ours.out" 2> "$D/ours.err") || rc=$?
+	[ "$rc" != 137 ] || { echo "FAIL: guest killed (rc 137), not a verdict" >&3; exit 6; }
 	[ "$rc" = 0 ] && cmp -s "$D/ours.out" "$D/ref.out" || { echo "libcxx rc=$rc: $(tr '\n' '|' < "$D/ours.out") $(head -c 150 "$D/ours.err")"; return 1; }
 }
 run_guest "$R" || { echo "FAIL: baseline libcxx"; exit 1; }
@@ -78,10 +80,10 @@ mut_ls() {
 	sed -i '' -e "$expr" "$M/src/$rel"
 	cmp -s "$M/src/$rel" "$M/src/$rel.orig" && { echo "FAIL: mutation $name changed nothing"; exit 1; }
 	"$M/src/build.sh" "$M/src" "$M/out" > /dev/null
-	cp "$M/out/libSystem.B.dylib" "$M/root/usr/lib/"
-	cp "$D/cxx/libc++abi.dylib" "$M/root/usr/lib/"
-	cp "$D/cxx/libc++.1.dylib" "$M/root/usr/lib/"
-	cp "$R/app/libcxx_main" "$M/root/app/"
+	rm -f "$M/root/usr/lib/libSystem.B.dylib"; cp "$M/out/libSystem.B.dylib" "$M/root/usr/lib/"
+	rm -f "$M/root/usr/lib/libc++abi.dylib"; cp "$D/cxx/libc++abi.dylib" "$M/root/usr/lib/"
+	rm -f "$M/root/usr/lib/libc++.1.dylib"; cp "$D/cxx/libc++.1.dylib" "$M/root/usr/lib/"
+	rm -f "$M/root/app/libcxx_main"; cp "$R/app/libcxx_main" "$M/root/app/"
 	if run_guest "$(cd "$M/root" && pwd -P)" > "$D/mut/$name.log" 2>&1; then echo "FAIL: mutation $name survived"; exit 1; fi
 	grep -Eq "$want_pat" "$D/mut/$name.log" || { echo "FAIL: mutation $name failed unexpectedly:"; cat "$D/mut/$name.log"; exit 1; }
 	echo "ok: mutation '$name' is caught ($(head -1 "$D/mut/$name.log" | cut -c1-110))"
@@ -99,10 +101,10 @@ cp "$M4/ext/libcxx/src/barrier.cpp" "$M4/ext/libcxx/src/barrier.cpp.orig"
 sed -i '' -e 's/bool __arrive(__barrier_phase_t __old_phase) {/bool __arrive(__barrier_phase_t __old_phase) { return true;/' "$M4/ext/libcxx/src/barrier.cpp"
 cmp -s "$M4/ext/libcxx/src/barrier.cpp" "$M4/ext/libcxx/src/barrier.cpp.orig" && { echo "FAIL: mutation barrier_noop changed nothing"; exit 1; }
 OUT="$M4/out" CXXABI_OUT="$D/cxx" EXT="$M4/ext" SKIP_FETCH=1 "$LIBCXX_DIR/build.sh" > /dev/null
-cp "$D/ls/libSystem.B.dylib" "$M4/root/usr/lib/"
-cp "$D/cxx/libc++abi.dylib" "$M4/root/usr/lib/"
-cp "$M4/out/libc++.1.dylib" "$M4/root/usr/lib/"
-cp "$R/app/libcxx_main" "$M4/root/app/"
+rm -f "$M4/root/usr/lib/libSystem.B.dylib"; cp "$D/ls/libSystem.B.dylib" "$M4/root/usr/lib/"
+rm -f "$M4/root/usr/lib/libc++abi.dylib"; cp "$D/cxx/libc++abi.dylib" "$M4/root/usr/lib/"
+rm -f "$M4/root/usr/lib/libc++.1.dylib"; cp "$M4/out/libc++.1.dylib" "$M4/root/usr/lib/"
+rm -f "$M4/root/app/libcxx_main"; cp "$R/app/libcxx_main" "$M4/root/app/"
 m4_caught=0
 for i in $(seq 1 10); do
 	if ! run_guest "$(cd "$M4/root" && pwd -P)" > "$D/mut/barrier_noop.log" 2>&1; then

@@ -31,7 +31,7 @@ guest_build() { # DYLIB-STUB-DIR: the guest linked against that libSystem stub
 		-L"$MD/tbd" -lSystem -I"$HERE" "$DYLD_DIR/thr_mach.c" -o "$R/app/thr_mach" && codesign -s - -f "$R/app/thr_mach" 2>/dev/null
 }
 guest_build
-cp "$MD/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
+rm -f "$R/usr/lib/libSystem.B.dylib"; cp "$MD/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib" # a signed file overwritten in place can get the process killed
 R="$(cd "$R" && pwd -P)"
 
 KVS=(reg_kr=0 bad_lookups_and_sends=0 thread_names_distinct=1 recv_kr=0 payload=54480000 payload=54480001 payload=54480002 payload=54480003)
@@ -39,6 +39,7 @@ run_thr() { # LAUNCHER ROOT ENV...
 	local lbin="$1" root="$2"; shift 2
 	rc=0
 	env "$@" perl -e 'alarm 60; exec @ARGV' -- "$MO/machsrv" --allowlist "$MS/allowlist.txt" --run "$lbin" --root "$root" "$TM/dyld" "$root/app/thr_mach" >"$TM/t.out" 2>"$TM/t.err" || rc=$?
+	[ "$rc" != 137 ] || { echo "FAIL: guest killed (rc 137), not a verdict" >&2; exit 6; }
 }
 thr_pass() { # LAUNCHER ROOT ENV...: rc 0 and every wanted key=value (each of the four payloads once)
 	run_thr "$@"
@@ -54,12 +55,12 @@ thr_pass "$TM/launch" "$R" GUEST_DARLING_MACH_MSG_MODE=fallback || { echo "FAIL:
 echo "  ok: the child saw fallback mode (a launcher without ops exits 70), and with ops the same checks pass"
 echo "== mutation: the request buffer static again (one for all threads)"
 mach_mutate bs_static libsystem_bootstrap.c 's/^\tmach_u32 m\[(NAME_MAX + 512) \/ 4\];/\tstatic mach_u32 m[(NAME_MAX + 512) \/ 4];/'
-MR="$TM/root_static"; mkdir -p "$MR/usr/lib" "$MR/app"; cp "$MUT" "$MR/usr/lib/libSystem.B.dylib"; cp "$R/app/thr_mach" "$MR/app/thr_mach"; MR="$(cd "$MR" && pwd -P)"
+MR="$TM/root_static"; mkdir -p "$MR/usr/lib" "$MR/app"; rm -f "$MR/usr/lib/libSystem.B.dylib"; cp "$MUT" "$MR/usr/lib/libSystem.B.dylib"; rm -f "$MR/app/thr_mach"; cp "$R/app/thr_mach" "$MR/app/thr_mach"; MR="$(cd "$MR" && pwd -P)"
 if thr_pass "$TM/launch" "$MR" GUEST_DARLING_MACH_MSG_MODE=raw; then echo "FAIL: mutation 'bs_static' survived"; exit 6; fi
 echo "  ok: mutation 'bs_static' is caught (rc=$rc $(grep '^bad_lookups' "$TM/t.out" | head -1))"
 echo "== mutation: one shared copy buffer around the host mach_msg call (fallback path)"
 mach_mutate fb_shared libsystem_mach.c 's#^\t\treturn g_host_ops->mach_msg_fn(msg, option, send_size, rcv_size, rcv_name, timeout, notify);#\t{ static char sb[8192]; unsigned long n = send_size > rcv_size ? send_size : rcv_size; if (n > sizeof sb) n = sizeof sb; __builtin_memcpy(sb, msg, n); kern_return_t k_ = g_host_ops->mach_msg_fn(sb, option, send_size, rcv_size, rcv_name, timeout, notify); __builtin_memcpy(msg, sb, n); return k_; }#'
-MF="$TM/root_fb"; mkdir -p "$MF/usr/lib" "$MF/app"; cp "$MUT" "$MF/usr/lib/libSystem.B.dylib"; cp "$R/app/thr_mach" "$MF/app/thr_mach"; MF="$(cd "$MF" && pwd -P)"
+MF="$TM/root_fb"; mkdir -p "$MF/usr/lib" "$MF/app"; rm -f "$MF/usr/lib/libSystem.B.dylib"; cp "$MUT" "$MF/usr/lib/libSystem.B.dylib"; rm -f "$MF/app/thr_mach"; cp "$R/app/thr_mach" "$MF/app/thr_mach"; MF="$(cd "$MF" && pwd -P)"
 if thr_pass "$TM/launch" "$MF" GUEST_DARLING_MACH_MSG_MODE=fallback; then echo "FAIL: mutation 'fb_shared' survived"; exit 6; fi
 echo "  ok: mutation 'fb_shared' is caught on the fallback path (rc=$rc $(grep '^bad_lookups' "$TM/t.out" | head -1))"
 mach_no_strays

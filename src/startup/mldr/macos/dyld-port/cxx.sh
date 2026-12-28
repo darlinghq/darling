@@ -3,6 +3,7 @@
 # Tests private libc++abi.dylib under the ported dyld: host differential, cross-image catch/RTTI, threaded races, and 7 mutation probes.
 # Env: OUT (build-macos/dyld/out), EXT (build-macos/dyld/ext), MUSL. Prints "cxx PASS".
 set -euo pipefail
+exec 3>&2 # the kill check reports here: mutation runs redirect stderr
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../libsystem/libc/shared_cache.sh"
 REPO="$(cd "$HERE/../../../../.." && pwd)"
@@ -28,8 +29,8 @@ RES="$(clang -print-resource-dir)/include"
 
 "$LS/build.sh" "$LS" "$D/ls"
 OUT="$D/cxxabi" EXT="$EXT" SKIP_FETCH=1 "$CXXABI_DIR/build.sh"
-cp "$D/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
-cp "$D/cxxabi/libc++abi.dylib" "$R/usr/lib/libc++abi.dylib"
+rm -f "$R/usr/lib/libSystem.B.dylib"; cp "$D/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib" # a signed file overwritten in place can get the process killed
+rm -f "$R/usr/lib/libc++abi.dylib"; cp "$D/cxxabi/libc++abi.dylib" "$R/usr/lib/libc++abi.dylib"
 
 CXXF=(-arch arm64 -O2 -std=c++17 -fexceptions -frtti -Wall -Wextra -nostdinc -nostdinc++ -isystem "$EXT/libcxx/include" -isystem "$LS/libc/include" -isystem "$RES" -D_LIBCPP_HAS_NO_LIBRARY_ALIGNED_ALLOCATION=1)
 LDF=(-nostdlib -Wl,-no_fixup_chains -L"$D/cxxabi" -lc++abi -L"$D/ls" -lSystem)
@@ -52,6 +53,7 @@ cmp -s "$D/ref.out" "$HERE/cxx_expected.txt" || { echo "FAIL: host ref differs f
 run_t5() {
 	local root="$1" rc=0
 	(cd "$D/work" && limit env -i "$T/launch" --root "$root" "$T/dyld" "$root/app/cxx_main" /app/lib/libcxx_lib.dylib < /dev/null > "$D/ours.out" 2> "$D/ours.err") || rc=$?
+	[ "$rc" != 137 ] || { echo "FAIL: guest killed (rc 137), not a verdict" >&3; exit 6; }
 	[ "$rc" = 0 ] && cmp -s "$D/ours.out" "$D/ref.out" || { echo "cxx rc=$rc: $(tr '\n' '|' < "$D/ours.out") $(head -c 150 "$D/ours.err")"; return 1; }
 }
 run_t5 "$R" || { echo "FAIL: baseline cxx"; exit 1; }
@@ -72,9 +74,9 @@ cp "$M1/src/libsystem_dl.c" "$M1/src/libsystem_dl.c.orig"
 sed -i '' -e 's/_Bool r = ((_Bool (\*)(void \*, void \*))im_unwind_fn)(addr, info);/_Bool r = 0;/' "$M1/src/libsystem_dl.c"
 cmp -s "$M1/src/libsystem_dl.c" "$M1/src/libsystem_dl.c.orig" && { echo "FAIL: mutation unwind_false changed nothing"; exit 1; }
 "$M1/src/build.sh" "$M1/src" "$M1/out" > /dev/null
-cp "$M1/out/libSystem.B.dylib" "$M1/root/usr/lib/"
-cp "$D/cxxabi/libc++abi.dylib" "$M1/root/usr/lib/"
-cp -R "$R/app/." "$M1/root/app/"
+rm -f "$M1/root/usr/lib/libSystem.B.dylib"; cp "$M1/out/libSystem.B.dylib" "$M1/root/usr/lib/"
+rm -f "$M1/root/usr/lib/libc++abi.dylib"; cp "$D/cxxabi/libc++abi.dylib" "$M1/root/usr/lib/"
+rm -rf "$M1/root/app"; cp -R "$R/app/." "$M1/root/app/"
 if run_t5 "$(cd "$M1/root" && pwd -P)" > "$D/mut/unwind_false.log" 2>&1; then echo "FAIL: mutation unwind_false survived"; exit 1; fi
 grep -q 'uncaught exception of type i' "$D/mut/unwind_false.log" || { echo "FAIL: mutation unwind_false failed unexpectedly:"; cat "$D/mut/unwind_false.log"; exit 1; }
 echo "ok: mutation 'unwind_false' is caught ($(head -1 "$D/mut/unwind_false.log" | cut -c1-100))"
@@ -91,9 +93,9 @@ mut_cxxabi() {
 	sed -i '' -e "$expr" "$M/ext/libcxxabi/src/$file"
 	cmp -s "$M/ext/libcxxabi/src/$file" "$M/ext/libcxxabi/src/$file.orig" && { echo "FAIL: mutation $name changed nothing"; exit 1; }
 	OUT="$M/cxxabi" EXT="$M/ext" SKIP_FETCH=1 "$CXXABI_DIR/build.sh" > /dev/null
-	cp "$D/ls/libSystem.B.dylib" "$M/root/usr/lib/"
-	cp "$M/cxxabi/libc++abi.dylib" "$M/root/usr/lib/"
-	cp -R "$R/app/." "$M/root/app/"
+	rm -f "$M/root/usr/lib/libSystem.B.dylib"; cp "$D/ls/libSystem.B.dylib" "$M/root/usr/lib/"
+	rm -f "$M/root/usr/lib/libc++abi.dylib"; cp "$M/cxxabi/libc++abi.dylib" "$M/root/usr/lib/"
+	rm -rf "$M/root/app"; cp -R "$R/app/." "$M/root/app/"
 	if run_t5 "$(cd "$M/root" && pwd -P)" > "$D/mut/$name.log" 2>&1; then echo "FAIL: mutation $name survived"; exit 1; fi
 	grep -qF "$want_pat" "$D/mut/$name.log" || { echo "FAIL: mutation $name failed unexpectedly:"; cat "$D/mut/$name.log"; exit 1; }
 	echo "ok: mutation '$name' is caught ($(head -1 "$D/mut/$name.log" | cut -c1-100))"
@@ -106,6 +108,7 @@ TH_WANT="threads: exc 1 dl 1 dwarf 1 tls 8 slow 1/1"
 run_t6() {
 	local root="$1" rc=0
 	(cd "$D/work" && limit env -i "$T/launch" --root "$root" "$T/dyld" "$root/app/cxx_threads_main" /app/lib/libcxx_lib.dylib /app/lib/libcxx_dwarf.dylib < /dev/null > "$D/t6.out" 2> "$D/t6.err") || rc=$?
+	[ "$rc" != 137 ] || { echo "FAIL: guest killed (rc 137), not a verdict" >&3; exit 6; }
 	[ "$rc" = 0 ] && [ "$(cat "$D/t6.out")" = "$TH_WANT" ] || { echo "cxx_threads rc=$rc: $(tr '\n' '|' < "$D/t6.out") $(head -c 150 "$D/t6.err")"; return 1; }
 }
 run_t6 "$R" || { echo "FAIL: baseline cxx_threads"; exit 1; }
@@ -121,9 +124,9 @@ mut_ls_t6() {
 	sed -i '' -e "$expr" "$M/src/$file"
 	cmp -s "$M/src/$file" "$M/src/$file.orig" && { echo "FAIL: mutation $name changed nothing"; exit 1; }
 	"$M/src/build.sh" "$M/src" "$M/out" > /dev/null
-	cp "$M/out/libSystem.B.dylib" "$M/root/usr/lib/"
-	cp "$D/cxxabi/libc++abi.dylib" "$M/root/usr/lib/"
-	cp -R "$R/app/." "$M/root/app/"
+	rm -f "$M/root/usr/lib/libSystem.B.dylib"; cp "$M/out/libSystem.B.dylib" "$M/root/usr/lib/"
+	rm -f "$M/root/usr/lib/libc++abi.dylib"; cp "$D/cxxabi/libc++abi.dylib" "$M/root/usr/lib/"
+	rm -rf "$M/root/app"; cp -R "$R/app/." "$M/root/app/"
 	local mroot i
 	mroot="$(cd "$M/root" && pwd -P)"
 	for i in $(seq 1 "$tries"); do
@@ -153,9 +156,9 @@ mut_cxxabi_t6() {
 	sed -i '' -e "$expr" "$M/ext/libcxxabi/src/$file"
 	cmp -s "$M/ext/libcxxabi/src/$file" "$M/ext/libcxxabi/src/$file.orig" && { echo "FAIL: mutation $name changed nothing"; exit 1; }
 	OUT="$M/cxxabi" EXT="$M/ext" SKIP_FETCH=1 "$CXXABI_DIR/build.sh" > /dev/null
-	cp "$D/ls/libSystem.B.dylib" "$M/root/usr/lib/"
-	cp "$M/cxxabi/libc++abi.dylib" "$M/root/usr/lib/"
-	cp -R "$R/app/." "$M/root/app/"
+	rm -f "$M/root/usr/lib/libSystem.B.dylib"; cp "$D/ls/libSystem.B.dylib" "$M/root/usr/lib/"
+	rm -f "$M/root/usr/lib/libc++abi.dylib"; cp "$M/cxxabi/libc++abi.dylib" "$M/root/usr/lib/"
+	rm -rf "$M/root/app"; cp -R "$R/app/." "$M/root/app/"
 	local mroot i
 	mroot="$(cd "$M/root" && pwd -P)"
 	for i in $(seq 1 "$tries"); do

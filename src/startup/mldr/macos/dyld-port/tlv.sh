@@ -3,11 +3,12 @@
 # Thread-local variables (exe, linked dylib, dlopen'ed dylib) through the ported dyld and our libSystem, diffed against the host, a register
 # check of the thunk, and mutation probes. Needs run.sh's $OUT/test/{launch,dyld}. Env: OUT, MUSL. Prints "tlv PASS".
 set -euo pipefail
+exec 3>&2 # the kill check reports here: mutation runs redirect stderr
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../../.." && pwd)"
 OUT="${OUT:-$REPO/build-macos/dyld/out}"
 T="$OUT/test"
-D="$OUT/tlv" # only ever written, never deleted: every output below is overwritten in place
+D="$OUT/tlv" # copies of signed files are removed first, everything else is overwritten
 LS="$REPO/src/startup/mldr/macos/libsystem"
 export LS_TEST_HOOKS=1 # the probes below use the test-only exports
 export MUSL="${MUSL:-$REPO/build-macos/musl}"
@@ -19,7 +20,7 @@ sign() { codesign -s - -f "$@" 2> /dev/null; }
 
 # --- build: the private libSystem, two dylibs with thread-local variables, the guest; the same sources for the host
 "$LS/build.sh" "$LS" "$D/ls"
-cp "$D/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
+rm -f "$R/usr/lib/libSystem.B.dylib"; cp "$D/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib" # a signed file overwritten in place can get the process killed
 RES="$(clang -print-resource-dir)/include"
 OLCF=(-arch arm64 -O2 -fno-stack-protector -ffreestanding -fno-builtin -nostdlib)
 for l in TL:tlv_lib TD:tlv_dyn; do
@@ -48,8 +49,8 @@ otool -l "$R/app/tlv_main" | grep -q "S_THREAD_LOCAL_VARIABLES\|sectname __threa
 echo "ok: built the private root (libSystem, libTL, libTD, tlv_main with __thread_vars) and the host reference from the same sources"
 
 rc=0
-run_ours() { local root="$1"; shift; rc=0; (cd "$D/work" && limit env -i "$T/launch" --root "$root" "$T/dyld" "$root/app/tlv_main" "$@" < /dev/null > "$D/ours.out" 2> "$D/ours.err") || rc=$?; }
-run_ours_prog() { local root="$1" prog="$2"; shift 2; rc=0; (cd "$D/work" && limit env -i "$T/launch" --root "$root" "$T/dyld" "$root/app/$prog" "$@" < /dev/null > "$D/ours.out" 2> "$D/ours.err") || rc=$?; }
+run_ours() { local root="$1"; shift; rc=0; (cd "$D/work" && limit env -i "$T/launch" --root "$root" "$T/dyld" "$root/app/tlv_main" "$@" < /dev/null > "$D/ours.out" 2> "$D/ours.err") || rc=$?; [ "$rc" != 137 ] || { echo "FAIL: guest killed (rc 137), not a verdict" >&3; exit 6; }; }
+run_ours_prog() { local root="$1" prog="$2"; shift 2; rc=0; (cd "$D/work" && limit env -i "$T/launch" --root "$root" "$T/dyld" "$root/app/$prog" "$@" < /dev/null > "$D/ours.out" 2> "$D/ours.err") || rc=$?; [ "$rc" != 137 ] || { echo "FAIL: guest killed (rc 137), not a verdict" >&3; exit 6; }; }
 run_ref() { rc=0; (cd "$D/work" && limit env -i "$REF/tlv_main" "$@" < /dev/null > "$D/ref.out" 2> "$D/ref.err") || rc=$?; }
 die() { echo "FAIL: $*"; echo "--- rc=$rc"; cat "$D/ours.out" "$D/ours.err"; exit 1; }
 
@@ -104,8 +105,8 @@ mutate() { # name file sed-expression
 	sed -i '' -e "$expr" "$M/src/$file"
 	cmp -s "$M/src/$file" "$M/src/$file.orig" && { echo "FAIL: mutation $name changed nothing"; exit 1; }
 	"$M/src/build.sh" "$M/src" "$M/out"
-	cp "$M/out/libSystem.B.dylib" "$M/root/usr/lib/"
-	cp -R "$R/app/." "$M/root/app/"
+	rm -f "$M/root/usr/lib/libSystem.B.dylib"; cp "$M/out/libSystem.B.dylib" "$M/root/usr/lib/"
+	rm -rf "$M/root/app"; cp -R "$R/app/." "$M/root/app/"
 	if check_all "$(cd "$M/root" && pwd -P)" > "$D/mut/$name.log" 2>&1; then echo "FAIL: mutation '$name' survived the suite"; exit 1; fi
 	echo "ok: mutation '$name' is caught ($(head -1 "$D/mut/$name.log" | cut -c1-110))"
 }

@@ -3,11 +3,12 @@
 # Lazy binding, initializers and exit handlers through the ported dyld and our libSystem, a host unit test of its helpers, and mutation probes.
 # Needs run.sh's $OUT/test/launch and $OUT/test/dyld (run.sh calls this last). Env: OUT. Prints "lazy PASS".
 set -euo pipefail
+exec 3>&2 # the kill check reports here: mutation runs redirect stderr
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../../.." && pwd)"
 OUT="${OUT:-$REPO/build-macos/dyld/out}"
 T="$OUT/test"
-D="$OUT/lazy" # only ever written, never deleted: every output below is overwritten in place
+D="$OUT/lazy" # copies of signed files are removed first, everything else is overwritten
 LS="$REPO/src/startup/mldr/macos/libsystem"
 export MUSL="${MUSL:-$REPO/build-macos/musl}" # the C library sources build.sh compiles in (fetched once, pinned)
 [ -x "$T/launch" ] && [ -x "$T/dyld" ] || { echo "FAIL: $T/launch and $T/dyld are missing; run run.sh"; exit 2; }
@@ -17,7 +18,7 @@ R="$(cd "$D/root" && pwd -P)"
 
 # --- build: the private libSystem, one dylib, and the guests (default linking apart from the fixup format: lazy stubs)
 "$LS/build.sh" "$LS" "$D/ls"
-cp "$D/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
+rm -f "$R/usr/lib/libSystem.B.dylib"; cp "$D/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib" # a signed file overwritten in place can get the process killed
 LCF=(-arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -nostdlib)
 LAZY=(-Wl,-no_fixup_chains -L"$LS" -lSystem)
 sign() { codesign -s - -f "$@" 2> /dev/null; }
@@ -47,6 +48,7 @@ rc=0
 go() { # root prog args...: rc, $D/out, $D/err
 	local root="$1" prog="$2"; shift 2; rc=0
 	limit env DEPS_TEST=1 ${XENV[@]+"${XENV[@]}"} "$T/launch" --root "$root" "$T/dyld" "$prog" "$@" > "$D/out" 2> "$D/err" || rc=$?
+	[ "$rc" != 137 ] || { echo "FAIL: guest killed (rc 137), not a verdict" >&3; exit 6; }
 }
 XENV=()
 die() { echo "FAIL: $*"; echo "--- rc=$rc"; echo "--- stdout"; cat "$D/out"; echo "--- stderr"; cat "$D/err"; exit 1; }
@@ -115,8 +117,8 @@ mutate() { # name file sed-expression: a libSystem built from a mutated copy, ru
 		echo "ok: mutation '$name' is caught by the binder unit test ($(tail -1 "$D/mut/$name.log"))"; return
 	fi
 	"$M/src/build.sh" "$M/src" "$M/out"
-	cp "$M/out/libSystem.B.dylib" "$M/root/usr/lib/"
-	mkdir -p "$M/root/app"; cp -R "$R/app/." "$M/root/app/"
+	rm -f "$M/root/usr/lib/libSystem.B.dylib"; cp "$M/out/libSystem.B.dylib" "$M/root/usr/lib/"
+	rm -rf "$M/root/app"; mkdir -p "$M/root/app"; cp -R "$R/app/." "$M/root/app/"
 	local mr; mr="$(cd "$M/root" && pwd -P)"
 	# guests carry no root path, so the mutated root is a copy of the guests next to the mutated libSystem
 	if [ "${4:-}" = unit ]; then
