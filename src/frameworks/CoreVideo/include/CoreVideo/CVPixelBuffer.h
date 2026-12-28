@@ -4,6 +4,7 @@
 #include <sys/cdefs.h>
 #include <CoreVideo/CVImageBuffer.h>
 #include <CoreVideo/CVReturn.h>
+#include <IOSurface/IOSurface.h>
 
 __BEGIN_DECLS
 
