@@ -10,7 +10,7 @@ On macOS arm64, Mach-O executables use a 4 GiB `__PAGEZERO` (`0x0..0x1_0000_0000
 
 Running `cfm_posix` and the Classic 68k/PEF layers natively on macOS arm64 requires decoupling guest 32-bit addresses from host 64-bit pointers:
 
-1. Reserve a `PROT_NONE` window at an OS-chosen `uintptr_t guest_base` (mirroring `src/startup/mldr-macos/emu/ppc/darwin_ppc.cpp` and `ppc_host.c`), keeping `guest_base == 0` on 32-bit Linux ppc guests.
+1. Reserve a `PROT_NONE` window at an OS-chosen `uintptr_t guest_base` (mirroring `src/startup/mldr/emu/ppc/macos/darwin_ppc.cpp` and `ppc_host.c`), keeping `guest_base == 0` on 32-bit Linux ppc guests.
 2. Back `host->map` / `host->unmap` with `MAP_FIXED` allocations inside `[guest_base, guest_base + window_size)` and restore unmapped ranges to `PROT_NONE`.
 3. Translate between 32-bit guest addresses and host pointers via `guest_base` offsets (`guest_to_host` / `host_to_guest`) instead of casting `uintptr_t` to `uint32_t`, and route `cfm_gate_dispatch` and `dlsym` targets through host-side thunks rather than encoding 64-bit host addresses into 32-bit PPC code.
 4. Replace `/proc/self/maps` permission checks in `check_host_posix.c` and `check_file.c` with `mach_vm_region` on `APPLE`.
