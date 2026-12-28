@@ -1,0 +1,143 @@
+/*
+This file is part of Darling.
+
+Copyright (C) 2026 Darling contributors
+
+Darling is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Darling is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// What the files of the JIT's translation share: the decoded instruction, the effective addresses and the Emitter. An
+// instruction family is one file, emu_m68k_jit_<family>.cpp, with a decoder that emu_m68k_jit_emit.cpp lists in its
+// table and, per decoded instruction, a function that emits its code.
+
+#ifndef _MLDR_EMU_M68K_JIT_EMIT_H_
+#define _MLDR_EMU_M68K_JIT_EMIT_H_
+
+#include "emu_m68k_jit.h"
+
+#include "emu_m68k.h"
+#include "sljitLir.h"
+
+namespace m68k_jit
+{
+enum : uint8_t { kX = 1, kN = 2, kZ = 4, kV = 8, kC = 16, kNZVC = kN | kZ | kV | kC, kAll = kX | kNZVC };
+
+enum class Kind : uint8_t { Move, Alu, Bcc, Dbcc };
+
+// Where an operand of a Move is: a register, the instruction, or memory at reg + index + disp
+enum class Mode : uint8_t { None, Dn, An, Imm, Mem, PostInc, PreDec };
+
+struct Ea
+{
+	Mode mode;
+	// the register of Dn and An, or the address register of a memory operand, where -1 is none
+	int8_t reg;
+	// 0 to 7 are D0 to D7, 8 to 15 A0 to A7, and -1 is none
+	int8_t index;
+	// the whole index register, or its low word
+	bool wide;
+	uint8_t scale;
+	// also the immediate, and the address of the absolute and pc-relative modes
+	int32_t disp;
+};
+
+struct Insn
+{
+	Kind kind;
+	// Move is MOVE, MOVEA, MOVEQ, LEA, PEA, CLR and TST: the size in bytes, the operands, and whether the source is
+	// the address of src and not what is there
+	uint8_t size;
+	bool address;
+	Ea from;
+	Ea to;
+	// Alu and Dbcc
+	uint8_t dst;
+	uint8_t src;
+	// the condition of Bcc (0 is BRA) and DBcc
+	uint8_t cc;
+	// the flags that the instruction writes; after the liveness pass, those that have to be written
+	uint8_t flags;
+	// the offset from the block's start, and of the next instruction
+	uint16_t off;
+	uint16_t next;
+	// Alu: SLJIT_ADD32 or SLJIT_SUB32, with a register or an immediate source, and whether the result is kept
+	int32_t op;
+	bool immediate;
+	bool store;
+	// Alu's immediate, or the branch target's offset from the block's start
+	int32_t value;
+};
+
+inline uint16_t Word(const uint8_t* p)
+{
+	return static_cast<uint16_t>(p[0] << 8 | p[1]);
+}
+
+// The guest's code from the block's start on, copied as far as it is asked for
+struct Source
+{
+	uint8_t* const bytes;
+	const uint32_t at;
+	const uint32_t mask;
+	uint32_t have;
+
+	// the bytes up to `end`, short of the end of the address space and of the block's room for them
+	bool Read(uint32_t end)
+	{
+		for (; have < end; have += 2)
+			if (end > kMaxSource || static_cast<uint64_t>(at) + have + 2 > static_cast<uint64_t>(mask) + 1
+				|| !m68k_guarded_copy(bytes + have, reinterpret_cast<const void*>(static_cast<uintptr_t>(at + have)), 2))
+				return false;
+		return true;
+	}
+
+	bool Next(uint32_t& off, uint16_t& w)
+	{
+		if (!Read(off + 2))
+			return false;
+		w = Word(bytes + off);
+		off += 2;
+		return true;
+	}
+};
+
+constexpr unsigned Bit(unsigned mode, unsigned reg) { return 1u << (mode < 7 ? mode : 7 + reg); }
+// the sets of effective addresses, as bits of Bit()
+constexpr unsigned kAll12 = 0xFFF;
+constexpr unsigned kDataAlterable = 0x1FD;
+constexpr unsigned kControl = 0x7E4;
+
+constexpr sljit_sw D(unsigned n) { return static_cast<sljit_sw>(offsetof(moira::Registers, d) + 4 * n); }
+constexpr sljit_sw A(unsigned n) { return static_cast<sljit_sw>(offsetof(moira::Registers, a) + 4 * n); }
+#define SR(flag) static_cast<sljit_sw>(offsetof(moira::Registers, sr) + offsetof(moira::StatusRegister, flag))
+#define STATE(field) static_cast<sljit_sw>(offsetof(State, field))
+// S0 holds the guest's registers, S1 the State
+#define REG(off) SLJIT_MEM1(SLJIT_S0), (off)
+#define ST(field) SLJIT_MEM1(SLJIT_S1), STATE(field)
+
+// An address register that the instruction has advanced but not written yet, since an access can still fault
+struct Pending
+{
+	int reg;
+	int32_t delta;
+};
+
+// the step of (An)+ and -(An): A7 stays even
+inline int32_t Step(const Ea& ea, unsigned size)
+{
+	return static_cast<int32_t>(ea.reg == 7 && size == 1 ? 2 : size);
+}
+}
+
+#endif // _MLDR_EMU_M68K_JIT_EMIT_H_
