@@ -1332,7 +1332,8 @@ static const char *call_powerpc(struct run *r, uint32_t tvect, const struct cfm_
 }
 
 /* The register block of a nested run, from the block it starts from: the same registers, without the STOP or the trace exception that a POLL
-   may have left pending there (emu_m68k.h, M68K_PENDING_*). They belong to the run that was polled, whose own block keeps them. */
+   may have left pending there, and without an FPU exception that waits for the next FPU instruction (emu_m68k.h, M68K_PENDING_*). They belong to
+   the run that was interrupted, whose own block keeps them: with the FPU exception in both it would be taken twice. */
 static void nested_block(struct m68k_regs *regs, const uint8_t *from)
 {
 	memcpy(regs, from, sizeof *regs);

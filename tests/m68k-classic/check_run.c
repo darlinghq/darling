@@ -2436,8 +2436,8 @@ static void check_irq(enum classic_model model, const char *label)
 	teardown(&s);
 }
 
-/* A routine that is called back between two slices of the application's run, when the last instruction of the slice was a STOP or was traced: the
-   STOP and the trace exception are the application's, and the routine's block, a copy of the application's, does not get them. GetKeys, which the run
+/* A routine that is called back between two slices of the application's run, when the last instruction of the slice was a STOP, was traced
+   or raised an FPU exception: all three are the application's, and the routine's block, a copy of the application's, does not get them. GetKeys, which the run
    loop calls after each slice, calls the routine: on the engine's thread, or on another thread, which gets the
    engine when the run loop lets go of it right after. */
 enum slice_call { SLICE_CALL, SLICE_CALL_THREAD, SLICE_CALLS };
@@ -2479,19 +2479,24 @@ static void slice_hook(void)
 		waited(&slice.started, 1);  /* and 100 ms for it to wait for the engine; when it is later than that, the application waits for the routine */
 }
 
+enum slice_end { SLICE_TRACED, SLICE_STOP, SLICE_FPU, SLICE_ENDS };
+
 static void check_slice_end(enum classic_model model, const char *label)
 {
 	static const char *const hows[SLICE_CALLS] = { "a routine", "a routine on another thread" };
 	static struct sc s;
 	char what[200];
-	int how, stop;
+	int how, end;
 
 	for (how = 0; how < SLICE_CALLS; how++)
-		for (stop = 0; stop <= 1; stop++) {
-			uint32_t at, trace, loops, i;
+		for (end = 0; end < SLICE_ENDS; end++) {
+			const int stop = end == SLICE_STOP, fpu = end == SLICE_FPU;
+			uint32_t at, trace, loops, taken, i;
 
 			if (stop && how == SLICE_CALL_THREAD)
 				continue;  /* the run ends with the STOP, so a thread that is late would find it over */
+			if (fpu && model == CLASSIC_MODEL_68000)
+				continue;
 			if (setup(&s, model)) {
 				at = APP(&s);
 				trace = at + 0x200;
@@ -2500,13 +2505,19 @@ static void check_slice_end(enum classic_model model, const char *label)
 				s.l.img.sr = 0x2000;
 				/* the trace handler: counts in OUT+0x20 and stores the pc of the frame in OUT+0x24; RTE */
 				PUT(&s, trace, 0x52B9, HI(OUT(&s) + 0x20), LO(OUT(&s) + 0x20), 0x23EF, 2, HI(OUT(&s) + 0x24), LO(OUT(&s) + 0x24), 0x4E73);
-				PUT(&s, CB_B(&s), 0x23FC, 0, 0x1234, HI(OUT(&s)), LO(OUT(&s)), 0x4E75);  /* MOVE.L #$1234,OUT; RTS */
-				/* MOVE.L #trace,($24).W; MOVE.W #n,D1; DBRA D1,*: the slice has room for the STOP, or for the two instructions of the else */
-				loops = CLASSIC_RUN_BUDGET - 2 - (stop ? 1 : 2);
-				PUT(&s, at, 0x21FC, HI(trace), LO(trace), 0x0024, 0x323C, (uint16_t)(loops - 1), 0x51C9, 0xFFFE);
+				/* FNOP, or NOP; NOP; MOVE.L #$1234,OUT; RTS */
+				PUT(&s, CB_B(&s), fpu ? 0xF280 : 0x4E71, fpu ? 0 : 0x4E71, 0x23FC, 0, 0x1234, HI(OUT(&s)), LO(OUT(&s)), 0x4E75);
+				/* MOVE.L #trace,($24).W or, for the FPU's DZ, ($C8).W; MOVE.W #n,D1; DBRA D1,*: the slice has room for the STOP, or for the two
+				   instructions of the else, or the three of the FPU */
+				loops = CLASSIC_RUN_BUDGET - 2 - (stop ? 1 : fpu ? 3 : 2);
+				PUT(&s, at, 0x21FC, HI(trace), LO(trace), fpu ? 0x00C8 : 0x0024, 0x323C, (uint16_t)(loops - 1), 0x51C9, 0xFFFE);
 				at += 16;
+				taken = at + (fpu ? 44 : 8);
 				if (stop)
 					PUT(&s, at, 0x4E72, 0x2000, 0x4E75);
+				else if (fpu)  /* FMOVE.L #$400,FPCR; FMOVE.L #1,FP0; FDIV.L #0,FP0; wait for OUT as below; FNOP; RTS */
+					PUT(&s, at, 0xF23C, 0x9000, 0, 0x0400, 0xF23C, 0x4000, 0, 1, 0xF23C, 0x4020, 0, 0,
+						0x223C, 0x0400, 0x0000, 0x4AB9, HI(OUT(&s)), LO(OUT(&s)), 0x6604, 0x5381, 0x66F4, 0x4E71, 0xF280, 0, 0x4E75);
 				else  /* MOVE #$A000,SR; MOVE #$2000,SR, which is traced and clears T1, so that the routine does not start with T1; then wait for OUT */
 					PUT(&s, at, 0x46FC, 0xA000, 0x46FC, 0x2000, 0x223C, 0x0400, 0x0000, 0x4AB9, HI(OUT(&s)), LO(OUT(&s)), 0x6604, 0x5381, 0x66F4, 0x4E75);
 				memset(&slice, 0, sizeof slice);
@@ -2518,16 +2529,17 @@ static void check_slice_end(enum classic_model model, const char *label)
 				if (how == SLICE_CALL_THREAD && slice.started)
 					pthread_join(slice.th, NULL);
 				snprintf(what, sizeof what, "%s: %s: the slice ends right after the instruction that it is for", label, hows[how]);
-				CHECK(what, slice.called && slice.pc == at + (stop ? 4 : 8) && slice.pending == (stop ? M68K_PENDING_STOP : M68K_PENDING_TRACE));
+				CHECK(what, slice.called && slice.pc == at + (stop ? 4 : fpu ? 24 : 8)
+					&& slice.pending == (stop ? M68K_PENDING_STOP : fpu ? 50 << 8 : M68K_PENDING_TRACE));
 				if (stop) {
 					snprintf(what, sizeof what, "%s: %s after a slice that ends with STOP runs, and the application is stopped still", label, hows[how]);
 					CHECK(what, i == CLASSIC_EXIT_FAILURE && said(&s, "executed STOP") && slice.called && slice.why == NULL
 						&& rd32(&s, OUT(&s)) == 0x1234 && rd32(&s, OUT(&s) + 0x20) == 0);
 				} else {
-					snprintf(what, sizeof what, "%s: %s after a slice whose last instruction is traced runs, and the trace exception is the application's", label,
-						hows[how]);
+					snprintf(what, sizeof what, "%s: %s after a slice whose last instruction %s runs, and the exception is the application's", label,
+						hows[how], fpu ? "raises an FPU exception" : "is traced");
 					CHECK(what, i == 0 && slice.called && slice.why == NULL && rd32(&s, OUT(&s)) == 0x1234 && rd32(&s, OUT(&s) + 0x20) == 1
-						&& rd32(&s, OUT(&s) + 0x24) == at + 8);
+						&& rd32(&s, OUT(&s) + 0x24) == taken);
 				}
 			}
 			teardown(&s);
