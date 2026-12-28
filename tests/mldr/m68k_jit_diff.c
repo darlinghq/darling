@@ -24,6 +24,7 @@ uint32_t base;
 	F(flow) \
 	F(logic) \
 	F(move) \
+	F(multi) \
 	F(sr)
 
 #define DECLARE(name) extern const struct family name##_family;

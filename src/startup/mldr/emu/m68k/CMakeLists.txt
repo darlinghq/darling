@@ -71,6 +71,7 @@ set(M68K_JIT_FAMILIES
 	flow
 	logic
 	move
+	multi
 	sr
 )
 if (EXISTS ${SLJIT_DIR}/sljit_src/sljitLir.c)
