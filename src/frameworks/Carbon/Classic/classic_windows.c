@@ -733,7 +733,11 @@ static uint8_t ask_event(unsigned call, uint8_t (*look)(int16_t mask, void *even
 
 uint8_t classic_EventAvail(int16_t mask, void *event)
 {
-	return ask_event(ASKS_EVENT_AVAIL, EventAvail, mask, event);
+	uint8_t got = ask_event(ASKS_EVENT_AVAIL, EventAvail, mask, event);
+
+	if (got && event)
+		event_window(event);
+	return got;
 }
 
 uint8_t classic_GetOSEvent(int16_t mask, void *event)

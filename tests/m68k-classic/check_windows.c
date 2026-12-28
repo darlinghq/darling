@@ -1736,6 +1736,8 @@ int main(void)
 	set_event(UPDATE_EVT, w1);
 	memset(event, 0, EVENT);
 	CHECK("GetNextEvent: an update event's message is the storage", classic_GetNextEvent(0xFFFF, event) == 1 && classic_get32(event + 2) == g(s1));
+	set_event(UPDATE_EVT, w1);
+	CHECK("EventAvail: an update event's message is the storage", classic_EventAvail(-1, event) == 1 && classic_get32(event + 2) == g(s1));
 	set_event(ACTIVATE_EVT, w3);
 	CHECK("WaitNextEvent: an activate event's message is the storage", classic_WaitNextEvent(0xFFFF, event, 0, NULL) == 1
 		&& classic_get32(event + 2) == g(s3));
