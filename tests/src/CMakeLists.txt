@@ -2159,6 +2159,18 @@ if (TARGET AOSUI AND TARGET CallsSearch AND TARGET CharacterPicker AND TARGET Co
 	endforeach()
 endif()
 
+# Libraries that export nothing: each one has to load from its install path
+if (TARGET ManagedConfiguration AND TARGET NewsDaemon AND TARGET NewsKit AND TARGET NewsUserEvents
+		AND TARGET ProactiveEventTracker AND TARGET ShareKit AND TARGET SilexVideo AND TARGET SilexWeb AND TARGET SocialLayer
+		AND TARGET TVAppServices AND DARLING_ARCHS_64BIT)
+	darling_guest_test(load_only_libraries ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(load_only_libraries_${arch} ManagedConfiguration NewsDaemon NewsKit NewsUserEvents
+			ProactiveEventTracker ShareKit SilexVideo
+			SilexWeb SocialLayer TVAppServices)
+	endforeach()
+endif()
+
 # Private frameworks of News, Stocks, FaceTime, Phone, Books and VoiceMemos
 if (TARGET AudioToolboxCore AND TARGET CallsDialer AND TARGET NewsUI AND TARGET PhoneKit
 		AND TARGET Silex AND TARGET UIAccessibility AND DARLING_ARCHS_64BIT)
