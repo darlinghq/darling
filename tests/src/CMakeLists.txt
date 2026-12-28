@@ -82,6 +82,9 @@ foreach (test IN ITEMS classic_activate_events_i386 carbon_select_window_focus_x
 	endif()
 endforeach()
 
+# HIToolbox: the default button of a dialog, outlined for a classic program and in the default look for another
+darling_guest_test(carbon_dialog_default_button DISPLAY ARCHS i386 LIBRARIES Carbon)
+
 # HIToolbox: a window that comes in front on the classic screen has its own background
 darling_guest_test(classic_screen_dialog DISPLAY ARCHS i386 LIBRARIES Carbon)
 if (TARGET classic_screen_dialog_i386)
@@ -90,6 +93,7 @@ endif()
 
 # UIFoundation: NSLayoutManager lays out bidirectional text in display order
 darling_guest_test(uifoundation_bidi_layout DISPLAY LIBRARIES AppKit)
+darling_guest_test(uifoundation_emoji_sequences DISPLAY LIBRARIES AppKit)
 # UIFoundation: the flow layout keeps three private options that lay out nothing
 darling_guest_test(uifoundation_flow_layout_options DISPLAY LIBRARIES AppKit)
 darling_guest_test(uifoundation_paragraph_style_coding LIBRARIES AppKit)
@@ -517,7 +521,9 @@ foreach (entry IN ITEMS
 		"xnu_local_peertoken|xnu/darling/tests/local-peertoken.c||"
 		"coregraphics_screen_capture_access|cocotron/tests/coregraphics-screen-capture-access.m|AppKit,ApplicationServices|DISPLAY"
 		"appkit_visual_format|cocotron/tests/appkit-visual-format.m|Foundation,AppKit|DISPLAY"
-		"xpc_string_wire|libxpc/test/string-wire.c||")
+		"xpc_string_wire|libxpc/test/string-wire.c||"
+		"appkit_box_content_view|cocotron/tests/appkit-box-content-view.m|AppKit|DISPLAY"
+		"appkit_nib_custom_view_attributes|cocotron/tests/appkit-nib-custom-view-attributes.m|AppKit,QuartzCore|DISPLAY")
 	string(REPLACE "|" ";" entry "${entry};")
 	list(GET entry 0 name)
 	list(GET entry 1 source)
@@ -563,6 +569,17 @@ foreach (arch IN ITEMS x86_64 i386)
 	if (HAVE_PIPEWIRE AND TARGET coregraphics_screen_capture_access_${arch})
 		target_compile_definitions(coregraphics_screen_capture_access_${arch} PRIVATE CAPTURE_BACKEND)
 	endif()
+endforeach()
+
+# These read a nib next to the program.
+foreach (name IN ITEMS box_content_view nib_custom_view_attributes)
+	string(REPLACE "_" "-" nib "appkit-${name}.nib")
+	foreach (arch IN ITEMS x86_64 i386)
+		if (TARGET appkit_${name}_${arch})
+			add_custom_command(TARGET appkit_${name}_${arch} POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+				"${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/${nib}" "$<TARGET_FILE_DIR:appkit_${name}_${arch}>/${nib}")
+		endif()
+	endforeach()
 endforeach()
 
 foreach (arch IN ITEMS x86_64 i386)
@@ -2132,6 +2149,31 @@ if (TARGET CallHistory AND DARLING_ARCHS_64BIT)
 	darling_guest_test(private_stub_callhistory ARCHS ${DARLING_ARCHS_64BIT})
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
 		add_dependencies(private_stub_callhistory_${arch} CallHistory)
+	endforeach()
+endif()
+
+# The names and functions of Navigation
+if (TARGET Navigation AND DARLING_ARCHS_64BIT)
+	darling_guest_test(navigation ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(navigation_${arch} Navigation)
+	endforeach()
+endif()
+
+# The names and functions of six small libraries of Maps
+if (TARGET CoreRoutine AND TARGET GeoAnalytics AND TARGET MapsSupport AND TARGET PeopleSuggester AND TARGET SAObjects
+		AND TARGET VirtualGarage AND DARLING_ARCHS_64BIT)
+	darling_guest_test(maps_small_libraries ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(maps_small_libraries_${arch} CoreRoutine GeoAnalytics MapsSupport PeopleSuggester SAObjects VirtualGarage)
+	endforeach()
+endif()
+
+# AMPDesktopUI, for Music and TV
+if (TARGET AMPDesktopUI AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_stub_ampdesktopui DISPLAY ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES AppKit QuartzCore CoreGraphics)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_ampdesktopui_${arch} AMPDesktopUI)
 	endforeach()
 endif()
 
