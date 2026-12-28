@@ -29,7 +29,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 //   specification describes. Bytes, bitmaps and compressed data are left as they are, as they must be.
 // - Client-side vertex arrays are read by GL only when it draws: the draw calls convert the range of each enabled array
 //   the draw reads into a host copy, point GL at it for the draw, and point it back at the guest's memory after, so
-//   GL's state (and what glGetPointerv returns) stays the guest's own.
+//   GL's state (and what glGetPointerv returns) stays the guest's own. glArrayElement reads the arrays between
+//   glBegin and glEnd, so the bridge gives the element's converted values to the immediate mode calls itself.
 // - Feedback and selection buffers are filled by GL while it renders: glRenderMode converts them when it ends the
 //   mode, which is when the specification makes their contents defined.
 //
@@ -113,6 +114,10 @@ struct gl_be_ptr {
 #define GL_NORMAL_ARRAY 0x8075
 #define GL_COLOR_ARRAY 0x8076
 #define GL_INDEX_ARRAY 0x8077
+#define GL_EDGE_FLAG_ARRAY 0x8079
+#define GL_EDGE_FLAG_ARRAY_STRIDE 0x808C
+#define GL_EDGE_FLAG_ARRAY_POINTER 0x8093
+#define GL_EDGE_FLAG_ARRAY_BUFFER_BINDING 0x889B
 #define GL_TEXTURE_COORD_ARRAY 0x8078
 #define GL_FOG_COORD_ARRAY 0x8457
 #define GL_SECONDARY_COLOR_ARRAY 0x845E
@@ -522,6 +527,9 @@ static int be_call(const char* name, const char** sig_cache, const struct gl_be_
 #include "emu_dlsym32_gl_be.inc"
 #undef GL_BE_FN
 
+// Set once the program has given GL a client array
+static bool g_has_client_arrays;
+
 #pragma mark - Client-side vertex arrays
 
 // The element size of a vertex array type (0: bytes, nothing to swap), and how many elements one component takes
@@ -561,6 +569,7 @@ struct gl_be_arrays {
 	size_t n;
 	int32_t restore_buffer;
 	int32_t restore_unit;
+	bool bytes; // arrays of one-byte elements are listed too
 };
 
 static void read_fixed_array(struct gl_be_arrays* out, int kind, uint32_t unit, uint32_t cap, uint32_t binding,
@@ -579,11 +588,11 @@ static void read_fixed_array(struct gl_be_arrays* out, int kind, uint32_t unit, 
 	void* p = NULL;
 	gl.GetPointerv(ptr_pname, &p);
 	a->guest = p;
-	if ((a->guest != NULL || a->buffer != 0) && type_size(a->type) > 1)
+	if ((a->guest != NULL || a->buffer != 0) && (out->bytes || type_size(a->type) > 1))
 		out->n++;
 }
 
-// The enabled client-side arrays whose elements have more than one byte
+// The enabled client-side arrays whose elements have more than one byte (or all of them, with out->bytes)
 static void find_arrays(struct gl_be_arrays* out)
 {
 	out->n = 0;
@@ -635,7 +644,7 @@ static void find_arrays(struct gl_be_arrays* out)
 			void* p = NULL;
 			gl.GetVertexAttribPointerv((uint32_t)i, GL_VERTEX_ATTRIB_ARRAY_POINTER, &p);
 			a->guest = p;
-			if ((a->guest != NULL || a->buffer != 0) && type_size(a->type) > 1)
+			if ((a->guest != NULL || a->buffer != 0) && (out->bytes || type_size(a->type) > 1))
 				out->n++;
 		}
 	}
@@ -668,6 +677,7 @@ static void set_pointer(const struct gl_be_array* a, const void* p)
 static bool arrays_begin(struct gl_be_arrays* arrays, uint64_t lo, uint64_t hi, uint64_t instances)
 {
 	arrays->n = 0;
+	arrays->bytes = false;
 	if (!have_gl() || !gl.BindBuffer || !gl.VertexPointer || !gl.NormalPointer || !gl.ColorPointer ||
 	    !gl.IndexPointer)
 		return false;
@@ -1167,10 +1177,211 @@ static int thunk_glGetUniformIndices(struct emu_i386_state* st, void* fn)
 	return 0;
 }
 
+#pragma mark - glArrayElement
+
+// glArrayElement reads the client arrays while GL is between glBegin and glEnd, where the arrays can be neither
+// queried nor pointed elsewhere. The bridge therefore notes what is enabled at glBegin, and gives the element's values,
+// converted, to the immediate mode calls itself. Arrays in buffer objects and packed or fixed-point types are left to
+// the host's glArrayElement, unconverted.
+
+static struct {
+	void (*ArrayElement)(int32_t);
+	void (*Vertex[3])(const double*);        // 2, 3 and 4 components
+	void (*Color[2])(const double*);         // 3 and 4
+	void (*MultiTexCoord[4])(uint32_t, const double*);
+	void (*Normal)(const double*);
+	void (*SecondaryColor)(const double*);
+	void (*Index)(const double*);
+	void (*FogCoord)(double);
+	void (*EdgeFlag)(uint8_t);
+	void (*VertexAttrib)(uint32_t, const double*);
+	void (*VertexAttribI)(uint32_t, const int32_t*);
+	void (*VertexAttribIu)(uint32_t, const uint32_t*);
+} glim;
+
+static void resolve_immediate(void)
+{
+#define I(f, name) glim.f = (__typeof__(glim.f))host_gl_symbol("gl" name)
+	I(ArrayElement, "ArrayElement");
+	I(Vertex[0], "Vertex2dv"); I(Vertex[1], "Vertex3dv"); I(Vertex[2], "Vertex4dv");
+	I(Color[0], "Color3dv"); I(Color[1], "Color4dv");
+	I(MultiTexCoord[0], "MultiTexCoord1dv"); I(MultiTexCoord[1], "MultiTexCoord2dv");
+	I(MultiTexCoord[2], "MultiTexCoord3dv"); I(MultiTexCoord[3], "MultiTexCoord4dv");
+	I(Normal, "Normal3dv"); I(SecondaryColor, "SecondaryColor3dv"); I(Index, "Indexdv");
+	I(FogCoord, "FogCoordd"); I(EdgeFlag, "EdgeFlag");
+	I(VertexAttrib, "VertexAttrib4dv"); I(VertexAttribI, "VertexAttribI4iv"); I(VertexAttribIu, "VertexAttribI4uiv");
+#undef I
+}
+
+static __thread struct {
+	struct gl_be_arrays arrays;
+	const uint8_t* edge_flags; // guest memory, or NULL
+	int32_t edge_stride;
+	bool in_begin;
+	bool noted;  // the arrays are those of the current glBegin
+	bool host;   // something here cannot be converted: the host's glArrayElement is used
+} g_elements;
+
+static void note_arrays(void)
+{
+	static pthread_once_t once = PTHREAD_ONCE_INIT;
+	g_elements.noted = false;
+	if (!have_gl())
+		return;
+	pthread_once(&once, resolve_immediate);
+	g_elements.arrays.bytes = true;
+	find_arrays(&g_elements.arrays);
+	g_elements.host = false;
+	for (size_t i = 0; i < g_elements.arrays.n; i++) {
+		const struct gl_be_array* a = &g_elements.arrays.a[i];
+		if (a->buffer != 0 || packed_type(a->type) || a->type == GL_FIXED)
+			g_elements.host = true;
+	}
+	g_elements.edge_flags = NULL;
+	if (gl.IsEnabled(GL_EDGE_FLAG_ARRAY)) {
+		void* p = NULL;
+		if (get_int(GL_EDGE_FLAG_ARRAY_BUFFER_BINDING) != 0)
+			g_elements.host = true;
+		gl.GetPointerv(GL_EDGE_FLAG_ARRAY_POINTER, &p);
+		g_elements.edge_flags = p;
+		g_elements.edge_stride = get_int(GL_EDGE_FLAG_ARRAY_STRIDE);
+	}
+	g_elements.noted = true;
+}
+
+// Component i of the element at p (in the host's byte order), as GL converts it for an attribute: integers that are
+// normalized map to [0, 1] or [-1, 1] (OpenGL 2.1, table 2.9)
+static double component(const uint8_t* p, uint32_t type, size_t i, bool normalized)
+{
+	switch (type) {
+	case GL_BYTE: { int8_t v = (int8_t)p[i]; return normalized ? (2.0 * v + 1.0) / 255.0 : v; }
+	case GL_UNSIGNED_BYTE: return normalized ? p[i] / 255.0 : p[i];
+	case GL_SHORT: { int16_t v; memcpy(&v, p + 2 * i, 2); return normalized ? (2.0 * v + 1.0) / 65535.0 : v; }
+	case GL_UNSIGNED_SHORT: { uint16_t v; memcpy(&v, p + 2 * i, 2); return normalized ? v / 65535.0 : v; }
+	case GL_INT: { int32_t v; memcpy(&v, p + 4 * i, 4); return normalized ? (2.0 * v + 1.0) / 4294967295.0 : v; }
+	case GL_UNSIGNED_INT: { uint32_t v; memcpy(&v, p + 4 * i, 4); return normalized ? v / 4294967295.0 : v; }
+	case GL_FLOAT: { float v; memcpy(&v, p + 4 * i, 4); return v; }
+	case GL_DOUBLE: { double v; memcpy(&v, p + 8 * i, 8); return v; }
+	case GL_HALF_FLOAT: {
+		uint16_t h; memcpy(&h, p + 2 * i, 2);
+		const int exponent = (h >> 10) & 0x1f;
+		const double mantissa = h & 0x3ff, sign = (h & 0x8000) ? -1.0 : 1.0;
+		if (exponent == 0)
+			return sign * __builtin_ldexp(mantissa, -24);
+		if (exponent == 31)
+			return mantissa != 0 ? __builtin_nan("") : sign * __builtin_inf();
+		return sign * __builtin_ldexp(1024.0 + mantissa, exponent - 25);
+	}
+	}
+	return 0;
+}
+
+// The element `index` of an array, given to GL as the current value (or, for the vertex, as a vertex)
+static void give_element(const struct gl_be_array* a, int32_t index)
+{
+	const size_t esize = type_size(a->type) ? type_size(a->type) : 1;
+	const bool bgra = a->size == GL_BGRA;
+	const size_t comps = bgra ? 4 : (a->size > 0 && a->size <= 4 ? (size_t)a->size : 1);
+	const size_t stride = a->stride > 0 ? (size_t)a->stride : esize * comps;
+	uint8_t raw[32];
+	if (emu_copy_from_guest(raw, a->guest + (ptrdiff_t)index * (ptrdiff_t)stride, esize * comps) != 0)
+		return;
+	swap_elements(raw, esize, comps);
+	if (a->kind == 7 && a->integer) {
+		int32_t v[4] = { 0, 0, 0, 1 };
+		for (size_t i = 0; i < comps; i++)
+			v[i] = (int32_t)(int64_t)component(raw, a->type, i, false);
+		if (a->type == GL_UNSIGNED_BYTE || a->type == GL_UNSIGNED_SHORT || a->type == GL_UNSIGNED_INT) {
+			if (glim.VertexAttribIu)
+				glim.VertexAttribIu(a->unit, (const uint32_t*)v);
+		} else if (glim.VertexAttribI) {
+			glim.VertexAttribI(a->unit, v);
+		}
+		return;
+	}
+	// colors and normals are normalized, vertices, texture coordinates, fog and color indices are not
+	const bool normalized = a->kind == 1 || a->kind == 2 || a->kind == 6 || (a->kind == 7 && a->normalized);
+	double v[4] = { 0, 0, 0, 1 };
+	for (size_t i = 0; i < comps; i++)
+		v[i] = component(raw, a->type, i, normalized);
+	if (bgra) {
+		const double blue = v[0];
+		v[0] = v[2];
+		v[2] = blue;
+	}
+	switch (a->kind) {
+	case 0: if (comps >= 2 && glim.Vertex[comps - 2]) glim.Vertex[comps - 2](v); break;
+	case 1: if (glim.Normal) glim.Normal(v); break;
+	case 2: if (comps >= 3 && glim.Color[comps - 3]) glim.Color[comps - 3](v); break;
+	case 3: if (glim.Index) glim.Index(v); break;
+	case 4: if (glim.MultiTexCoord[comps - 1]) glim.MultiTexCoord[comps - 1](GL_TEXTURE0 + a->unit, v); break;
+	case 5: if (glim.FogCoord) glim.FogCoord(v[0]); break;
+	case 6: if (glim.SecondaryColor) glim.SecondaryColor(v); break;
+	case 7: if (glim.VertexAttrib) glim.VertexAttrib(a->unit, v); break;
+	}
+}
+
+static int thunk_glArrayElement(struct emu_i386_state* st, void* fn)
+{
+	uint32_t w[1];
+	const int rc = frame_words(st, w, 1);
+	if (rc != 0)
+		return rc;
+	const int32_t index = (int32_t)w[0];
+	// outside glBegin the arrays may have changed since the last one; inside it they cannot
+	if (!g_elements.in_begin)
+		note_arrays();
+	st->eax = 0;
+	if (!g_elements.noted || g_elements.host || index < 0) {
+		void (*host)(int32_t) = (void (*)(int32_t))fn;
+		host(index);
+		return 0;
+	}
+	if (g_elements.edge_flags != NULL && glim.EdgeFlag) {
+		const size_t stride = g_elements.edge_stride > 0 ? (size_t)g_elements.edge_stride : 1;
+		uint8_t flag;
+		if (emu_copy_from_guest(&flag, g_elements.edge_flags + (ptrdiff_t)index * (ptrdiff_t)stride, 1) == 0)
+			glim.EdgeFlag(flag);
+	}
+	// the vertex last: generic attribute 0 if it is enabled, else the vertex array
+	const struct gl_be_array* vertex = NULL;
+	for (size_t i = 0; i < g_elements.arrays.n; i++) {
+		const struct gl_be_array* a = &g_elements.arrays.a[i];
+		if (a->kind == 7 && a->unit == 0)
+			vertex = a;
+		else if (a->kind == 0) {
+			if (vertex == NULL)
+				vertex = a;
+		} else
+			give_element(a, index);
+	}
+	if (vertex != NULL)
+		give_element(vertex, index);
+	return 0;
+}
+
+static int thunk_glBegin(struct emu_i386_state* st, void* fn)
+{
+	static const char* sig;
+	// only a program that has set a client array can call glArrayElement
+	if (g_has_client_arrays && !g_elements.in_begin)
+		note_arrays();
+	g_elements.in_begin = true;
+	return call_sig("glBegin", &sig, st, fn, NULL);
+}
+
+static int thunk_glEnd(struct emu_i386_state* st, void* fn)
+{
+	static const char* sig;
+	g_elements.in_begin = false;
+	return call_sig("glEnd", &sig, st, fn, NULL);
+}
+
 // Functions whose pointer GL keeps or reads later (the client arrays, the feedback and selection buffers): passed as
 // they are; the draws and glRenderMode convert what GL reads or wrote
 static int keep_pointer(const char* name, const char** cache, struct emu_i386_state* st, void* fn)
 {
+	g_has_client_arrays = true;
 	return call_sig(name, cache, st, fn, NULL);
 }
 
@@ -1198,6 +1409,10 @@ KEEP(glVertexPointer)
 #pragma mark - Lookup
 
 static struct emu_dlsym32_thunk g_thunks[] = {
+	{ "glArrayElement", thunk_glArrayElement, true },
+	{ "glArrayElementEXT", thunk_glArrayElement, true },
+	{ "glBegin", thunk_glBegin, true },
+	{ "glEnd", thunk_glEnd, true },
 	{ "glCallLists", thunk_glCallLists, true },
 	{ "glColorPointer", thunk_glColorPointer, true },
 	{ "glDrawArrays", thunk_glDrawArrays, true },

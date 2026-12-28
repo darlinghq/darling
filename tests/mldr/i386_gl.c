@@ -224,6 +224,37 @@ static void arrays(void)
 	glReadPixels(48, 32, 1, 1, GL_RGBA, GL_UNSIGNED_INT_8_8_8_8, &packed);
 	CHECK(packed == 0xff0000ffu, "glReadPixels as GL_UNSIGNED_INT_8_8_8_8 (0x%08x)", packed);
 
+	// glArrayElement: float vertices and float colours between glBegin and glEnd, byte colours as they are, and a
+	// colour set by an element outside them
+	static const float quads[16] = { -1, -1, 0, -1, 0, 1, -1, 1, 0, -1, 1, -1, 1, 1, 0, 1 };
+	static const float blue[32] = { 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1,
+		1, 1, 0, 1 };
+	glClear(GL_COLOR_BUFFER_BIT);
+	glEnableClientState(GL_VERTEX_ARRAY);
+	glEnableClientState(GL_COLOR_ARRAY);
+	glVertexPointer(2, GL_FLOAT, 0, quads);
+	glColorPointer(4, GL_FLOAT, 0, blue);
+	glBegin(GL_QUADS);
+	for (int i = 0; i < 8; i++)
+		glArrayElement(i);
+	glEnd();
+	CHECK(read_rgba(16, 32) == 0x0000ffff && read_rgba(48, 32) == 0xffff00ff,
+		"glArrayElement with float vertices and colours (0x%08x 0x%08x)", read_rgba(16, 32), read_rgba(48, 32));
+	glColorPointer(4, GL_UNSIGNED_BYTE, 0, green);
+	glBegin(GL_QUADS);
+	for (int i = 0; i < 4; i++)
+		glArrayElement(i);
+	glEnd();
+	CHECK(read_rgba(16, 32) == 0x00ff00ff, "glArrayElement with byte colours (0x%08x)", read_rgba(16, 32));
+	glDisableClientState(GL_VERTEX_ARRAY);
+	glColorPointer(4, GL_FLOAT, 0, blue);
+	glArrayElement(4);
+	float current[4] = { 0 };
+	glGetFloatv(GL_CURRENT_COLOR, current);
+	CHECK(current[0] == 1 && current[1] == 1 && current[2] == 0,
+		"glArrayElement outside glBegin sets the colour (%g %g %g)", current[0], current[1], current[2]);
+	glDisableClientState(GL_COLOR_ARRAY);
+
 	// a texture of a red and a green texel, sampled at the green one by float texture coordinates
 	GLuint tex;
 	static const unsigned char texels[8] = { 255, 0, 0, 255, 0, 255, 0, 255 };
