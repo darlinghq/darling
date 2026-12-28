@@ -8,6 +8,8 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
 
 #include "../LaunchCFMApp/cfm_initblock.h"
 #include "../LaunchCFMApp/cfm_resfork.h"
@@ -230,6 +232,21 @@ static uint8_t *seg_at(void *ctx, uint32_t address, uint32_t length)
 	struct classic_launch *l = ctx;
 
 	return classic_image_at(&l->img, address, length);
+}
+
+/* The heap of a 32-bit program may be Carbon's own memory, which only the host's page tables tell from nothing; a 24-bit program's memory is
+   all in the image and its zone */
+static int seg_runs(void *ctx, uint32_t address, uint32_t length)
+{
+	struct classic_launch *l = ctx;
+	uintptr_t start;
+
+	if (classic_image_at(&l->img, address, length) != NULL || (l->mem.zone != NULL && classic_zone_owns(l->mem.zone, address)))
+		return 1;
+	if (l->img.addr24 || address < CLASSIC_LOWMEM_SIZE)
+		return 0;
+	start = address & ~((uintptr_t)sysconf(_SC_PAGESIZE) - 1);
+	return msync((void *)start, address - start + length, MS_ASYNC) == 0;
 }
 
 /* A change of a zone handle's lock bit made while a trap is served: the flag bytes the 68k stored into its master pointers are read first and
@@ -590,7 +607,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	struct classic_res res = { &l->carbon, res_get };
 	struct desk_res desk = { .carbon = &l->carbon };
 	struct classic_res desk_resources = { &desk, desk_res_get };
-	struct classic_segio segio = { l, seg_at, seg_load, seg_release };
+	struct classic_segio segio = { l, seg_at, seg_runs, seg_load, seg_release };
 	struct classic_options opt = { 0 };
 	struct res_guard guard;
 	struct classic_error e;

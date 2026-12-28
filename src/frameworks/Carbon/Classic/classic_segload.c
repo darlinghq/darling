@@ -449,7 +449,8 @@ static enum classic_native load_seg(struct classic_segloader *sl, uint8_t *regs,
 		entry = ret - JT_ENTRY;
 		patched = ret - jt > sl->img->jt_length;  /* a return address outside the table: see QUIRK above */
 		if (patched) {
-			if (ret < 6 || (ret & 1) || !sl->io.at(sl->io.ctx, ret - 6, 6)) {
+			if (ret < 6 || (ret & 1) || !(sl->io.runs ? sl->io.runs(sl->io.ctx, ret - 6, 6)
+					: sl->io.at(sl->io.ctx, ret - 6, 6) != NULL)) {
 				classic_fail(err, CLASSIC_ERR_RESOURCE, "_LoadSeg of segment %d: nothing to continue at before the return address 0x%08x", id, ret);
 				return CLASSIC_NATIVE_FAILED;
 			}
