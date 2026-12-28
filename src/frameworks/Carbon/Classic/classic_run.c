@@ -564,6 +564,8 @@ static int resource_stub_serve(struct run *r, struct tstate *t, const struct cla
 static int serve_checkload_read(struct run *r, struct tstate *t, const struct classic_stub *st);
 static int serve_resource(struct run *r, struct tstate *t, const struct classic_stub *st);
 
+static void remember_trap(struct run *r, const struct tstate *t, const struct classic_stub *st, uint32_t n);
+
 static int serve_native(struct run *r, struct tstate *t, uint32_t n)
 {
 	struct classic_launch *l = r->l;
