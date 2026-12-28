@@ -36,12 +36,6 @@ open class GameLayerNavigationItem: NSObject {
 public class BaseViewController: NSViewController {
     public final let navigationItem = GameLayerNavigationItem(title: nil, subtitle: nil, hideBackButton: false)
 
-    public init() {
-        super.init(nibName: nil, bundle: nil)
-    }
-
-    public required init?(coder: NSCoder) { nil }
-
     public override func loadView() {
         let root = NSView(frame: NSRect(x: 0, y: 0, width: 640, height: 480))
         let label = NSTextField(labelWithString: "Game Center is not available on this system.")

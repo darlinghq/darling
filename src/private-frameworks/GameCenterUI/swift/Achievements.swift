@@ -101,7 +101,7 @@ open class GameLayerAchievementsPresenter {
 
 public final class GameLayerAchievementsViewController: BaseViewController {
     public init(presenter: GameLayerAchievementsPresenter, navigationProxy: (any GameCenterNavigationProxy)?) {
-        super.init()
+        super.init(nibName: nil, bundle: nil)
     }
 
     public required init?(coder: NSCoder) { nil }

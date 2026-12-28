@@ -13,7 +13,7 @@ public final class ObjectGraph {}
 public final class JetDashboardViewController: BaseViewController {
     public init(playerId: String?, navigationProxy: (any GameCenterNavigationProxy)?, objectGraph: ObjectGraph?,
                 launchContext: DashboardLaunchContext, request: GKDashboardRequest?) {
-        super.init()
+        super.init(nibName: nil, bundle: nil)
     }
 
     public required init?(coder: NSCoder) { nil }
@@ -21,7 +21,7 @@ public final class JetDashboardViewController: BaseViewController {
 
 public final class PlayerProfileViewController: BaseViewController {
     public init(playerId: String?, navigationProxy: (any GameCenterNavigationProxy)?, objectGraph: ObjectGraph?) {
-        super.init()
+        super.init(nibName: nil, bundle: nil)
     }
 
     public required init?(coder: NSCoder) { nil }
