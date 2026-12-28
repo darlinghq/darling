@@ -22,6 +22,8 @@ static void test_rows(void)
 	struct { const char *library, *name; unsigned param; } want[] = {
 		{ "StdCLib", "qsort", 3 }, { "StdCLib", "bsearch", 4 }, { "StdCLib", "atexit", 0 }, { "StdCLib", "signal", 1 },
 		{ "CarbonLib", "MPCreateTask", 0 }, { "ThreadsLib", "NewThread", 1 }, { "CarbonLib", "NewThread", 1 },
+		{ "ThreadsLib", "SetThreadScheduler", 0 }, { "ThreadsLib", "SetThreadSwitcher", 1 }, { "ThreadsLib", "SetThreadTerminator", 1 },
+		{ "CarbonLib", "SetThreadScheduler", 0 }, { "CarbonLib", "SetThreadSwitcher", 1 }, { "CarbonLib", "SetThreadTerminator", 1 },
 	};
 	unsigned i;
 
@@ -66,10 +68,14 @@ static void test_unadapted(void)
 		&& param == 3);
 	CHECK("so is NewThread from the libraries that have no row for it", cfm_unadapted_callback("InterfaceLib", "NewThread",
 		&param) && param == 1);
-	CHECK("a function that is not adapted at all is refused", cfm_unadapted_callback("ThreadsLib", "SetThreadScheduler", &param)
-		&& param == 0);
-	CHECK("SetThreadSwitcher has the procedure pointer in its second parameter", cfm_unadapted_callback("ThreadsLib",
+	CHECK("a function that is not adapted at all is refused", cfm_unadapted_callback("ThreadsLib", "SetDebuggerNotificationProcs",
+		&param) && param == 0);
+	CHECK("SetThreadSwitcher has the procedure pointer in its second parameter", cfm_unadapted_callback("InterfaceLib",
 		"SetThreadSwitcher", &param) && param == 1);
+	CHECK("the Thread Manager's setters are adapted for ThreadsLib", !cfm_unadapted_callback("ThreadsLib", "SetThreadScheduler", &param)
+		&& !cfm_unadapted_callback("ThreadsLib", "SetThreadSwitcher", &param)
+		&& !cfm_unadapted_callback("ThreadsLib", "SetThreadTerminator", &param)
+		&& !cfm_unadapted_callback("CarbonLib", "SetThreadTerminator", &param));
 	CHECK("a pthread_create is refused too, the comparator being its third", cfm_unadapted_callback("StdCLib", "pthread_create",
 		&param) && param == 2);
 	CHECK("a function with no procedure pointer is not", !cfm_unadapted_callback("StdCLib", "write", &param)
@@ -259,7 +265,7 @@ static void test_tables(void)
 	unsigned i;
 
 	CHECK("cfm_callbacks.inc is strictly sorted, as the search needs", cfm_callbacks_in_order());
-	CHECK("the adapters are numbered after the bridge routines, from 0", cfm_adapter_count() == 7 && cfm_adapter_at(0) != NULL
+	CHECK("the adapters are numbered after the bridge routines, from 0", cfm_adapter_count() == 13 && cfm_adapter_at(0) != NULL
 		&& cfm_adapter_at(cfm_adapter_count()) == NULL);
 	for (i = 0; i < cfm_adapter_count(); i++)
 		CHECK("a routine of an adapter finds its number again, and its parameter is a register an adapter sees",
