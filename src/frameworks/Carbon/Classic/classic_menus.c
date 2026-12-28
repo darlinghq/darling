@@ -70,6 +70,7 @@ CLASSIC_LATE_VOID(GetResInfo, (void *handle, int16_t *id, uint32_t *type, uint8_
 CLASSIC_LATE_VOID(HLock, (void *h), (h))
 CLASSIC_LATE_VOID(HNoPurge, (void *h), (h))
 CLASSIC_LATE_VOID(_HIMenuSetClassicAppleMenu, (uint8_t classic), (classic))
+CLASSIC_LATE_VOID(_HIDialogsSetClassicProgram, (uint8_t classic), (classic))
 CLASSIC_LATE(uint32_t, _HIMenuColorsSeed, (void), ())
 CLASSIC_LATE(size_t, _HIMenuColorsCopy, (void *entries, size_t capacity), (entries, capacity))
 CLASSIC_LATE_VOID(_HIMenuColorsReplace, (const void *entries, size_t count), (entries, count))
@@ -119,6 +120,7 @@ void classic_menus_bind(const struct classic_glue_env *env, uint8_t *low)
 	/* the Apple menu has the application's own items and the desk accessories AddResMenu puts there, not the items the system adds to the
 	   application menu of a Carbon application (Inside Macintosh volume I, Menu Manager) */
 	_HIMenuSetClassicAppleMenu(1);
+	_HIDialogsSetClassicProgram(1);
 }
 
 static uint8_t *record_of(const struct entry *e)

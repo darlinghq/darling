@@ -18,6 +18,25 @@
  */
 
 #include "DAPrivate.h"
+#if defined(__ppc__)
+
+CFDictionaryRef _DAClientCopyDescription(DASessionRef session, const char* name)
+{
+	(void) session;
+	(void) name;
+	return NULL;
+}
+
+bool _DAClientLookupPath(DASessionRef session, const char* path, char* name, size_t size)
+{
+	(void) session;
+	(void) path;
+	(void) name;
+	(void) size;
+	return false;
+}
+
+#else
 #include "DAProtocol.h"
 
 #include <DiskArbitration/DiskArbitrationPrivate.h>
@@ -304,3 +323,4 @@ bool _DAClientLookupPath(DASessionRef session, const char* path, char* name, siz
 	xpc_release(reply);
 	return ok;
 }
+#endif
