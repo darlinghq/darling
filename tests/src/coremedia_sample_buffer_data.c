@@ -451,7 +451,7 @@ static void test_copy_with_new_timing(void)
 }
 
 // a range of samples refers to the same bytes and starts at the time of its first sample
-// GUESS: none of the range copy has run on macOS.
+// The errors, the empty range and the planar copy are as observed on macOS 26.7.3 through the public API.
 static void test_copy_for_range(void)
 {
 	CMBlockBufferRef block = blockOf(interleaved, 16);
