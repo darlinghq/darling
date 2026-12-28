@@ -1,7 +1,7 @@
 | SPDX-License-Identifier: GPL-3.0-only
 | Copyright (C) 2026 Lubos Dolezel
-| 'CODE' 0 of the bitmap font fixture devmgr2: the A5 world sizes and the jump table (Inside Macintosh: Processes, Segment Manager).
-	.include "devmgr2.inc"
+| 'CODE' 0 of the bitmap font fixture devmgr3: the A5 world sizes and the jump table (Inside Macintosh: Processes, Segment Manager).
+	.include "devmgr3.inc"
 	.text
 	.long ABOVE_A5
 	.long BELOW_A5
