@@ -54,11 +54,17 @@ darling_guest_test(launchservices_kind_type_code ARC LIBRARIES Foundation CoreSe
 darling_guest_test(file_manager_classic_volume ARCHS i386 LIBRARIES CoreServices)
 # 68k programs for the classic launcher that need no window system (tests/m68k-classic), run through the darling of PATH
 if (DARLING_PPC)
-	foreach (fixture drvq1 gestalt68k1)
+	foreach (fixture drvq1 gestalt68k1 macbin1 dcmp1 patchseg1 topmap1 unloadseg1)
 		add_test(NAME classic_${fixture}_run COMMAND sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/run-fixture.sh
 			${fixture} ${CMAKE_CURRENT_BINARY_DIR}/m68k/${fixture})
 		set_tests_properties(classic_${fixture}_run PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
 	endforeach()
+	# shuts the prefix down between two starts
+	set_tests_properties(classic_macbin1_run PROPERTIES RUN_SERIAL TRUE)
+	# the same own-file checks with a PEF program, on both PowerPC cores
+	add_test(NAME cfm_macbinary_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_macbinary_pef.sh
+		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/macbinary-pef)
+	set_tests_properties(cfm_macbinary_pef PROPERTIES TIMEOUT 600)
 endif()
 
 # Icon Services and NSWorkspace: the icons in the resources of a file of the classic Mac OS
@@ -107,6 +113,9 @@ darling_guest_test(qd_picture_bitmap_copy ARCHS i386 LIBRARIES Carbon)
 
 # QuickDraw: SetPortBits on a GrafPort the program opened
 darling_guest_test(qd_set_port_bits ARCHS i386 LIBRARIES Carbon)
+
+# A program file that stands for a MacBinary file the program was started from
+darling_guest_test(file_manager_program_content ARCHS i386 LIBRARIES Carbon)
 
 # QuickDraw: CopyBits under complex regions, scaled and overlapping
 darling_guest_test(qd_copybits_clip_scale ARCHS i386 LIBRARIES Carbon)
@@ -176,6 +185,9 @@ darling_guest_test(carbon_menus_same_id DISPLAY LIBRARIES Carbon)
 darling_guest_test(carbon_menu_keys_after DISPLAY LIBRARIES Carbon)
 darling_guest_test(carbon_key_events DISPLAY LIBRARIES Carbon)
 darling_guest_test(carbon_window_focus DISPLAY LIBRARIES Carbon)
+# The menu bar hidden and shown again leaves the active window and the keys; Carbon windows are 32-bit only
+darling_guest_test(carbon_menu_bar_focus DISPLAY ARCHS i386 LIBRARIES Carbon)
+list(APPEND carbon_window_tests carbon_menu_bar_focus)
 if (DARLING_PPC AND TARGET Carbon_ppc)
 	foreach (name IN LISTS carbon_window_tests)
 		darling_ppc_executable(${name}
@@ -194,7 +206,7 @@ if (DARLING_PPC AND TARGET Carbon_ppc)
 endif()
 # The two with windows click and drag on the screen, which another test's window on the same display would get
 foreach (name IN ITEMS carbon_popup_quick_click carbon_window_placement carbon_menus_same_id
-		carbon_menu_keys_after carbon_key_events carbon_window_focus)
+		carbon_menu_keys_after carbon_key_events carbon_window_focus carbon_menu_bar_focus)
 	foreach (arch IN ITEMS x86_64 i386 ppc)
 		if (TEST ${name}_${arch})
 			set_tests_properties(${name}_${arch} PROPERTIES RUN_SERIAL TRUE)
@@ -838,6 +850,25 @@ foreach (arch IN ITEMS x86_64 i386)
 		# It checks application activation, which another test on the same display takes away.
 		set_tests_properties(${test} PROPERTIES RUN_SERIAL TRUE)
 	endforeach()
+endforeach()
+
+# CoreGraphics: a placed toplevel window is exactly at its frame and, when it takes keyboard input, gets the keyboard by a
+# click only. The test runs its own KWin with two outputs (the click is checked by hand, see coregraphics.py).
+list(GET DARLING_TEST_RUNNER 0 darling_launcher)
+foreach (arch IN ITEMS x86_64 i386)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+		continue()
+	endif()
+	set(target coregraphics_wayland_placed_windows_${arch})
+	set(dir ${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/wayland-placed-windows)
+	add_darling_executable(${target} ARCHS ${arch} SOURCES ${dir}/coregraphics.m)
+	target_link_libraries(${target} system objc Foundation CoreGraphics)
+	add_test(NAME ${target} COMMAND sh -c
+		"command -v kwin_wayland && command -v kscreen-doctor && command -v gdbus || exit 77; exec python3 \"$@\""
+		sh ${dir}/coregraphics.py $<TARGET_FILE:${target}> kwin)
+	set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE
+		# The test reads the window stack from what KWin's scripts print, which Qt logs only when told to.
+		ENVIRONMENT "DARLING=${darling_launcher};PYTHONUNBUFFERED=1;QT_LOGGING_RULES=kwin_scripting.debug=true;QT_FORCE_STDERR_LOGGING=1")
 endforeach()
 
 # libdispatch: data objects are destroyed with their last reference, dispatch's or Objective-C's
@@ -4890,4 +4921,34 @@ if (DARLING_PPC)
 		add_test(NAME ${test} COMMAND ${DARLING_TEST_RUNNER}
 			"$<TARGET_PROPERTY:${test}_ppc,PPC_FILE>")
 	endforeach ()
+endif()
+
+# AppKit: the sort indicator images that the table classes answer
+darling_guest_test(appkit_table_sort_images LIBRARIES AppKit)
+
+# CoreAudio: the deprecated AudioStream property functions
+darling_guest_test(coreaudio_stream_legacy_properties LIBRARIES CoreAudio)
+if (DARLING_PPC AND TARGET CoreAudio_ppc)
+	darling_ppc_executable(coreaudio_stream_legacy_properties_ppc
+		SOURCES coreaudio_stream_legacy_properties.c
+		START_FILE crt1.10.5
+		LIBRARIES CoreAudio system)
+	add_custom_target(coreaudio_stream_legacy_properties_ppc_build ALL)
+	add_dependencies(coreaudio_stream_legacy_properties_ppc_build coreaudio_stream_legacy_properties_ppc_ppc)
+	add_test(NAME coreaudio_stream_legacy_properties_ppc COMMAND ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:coreaudio_stream_legacy_properties_ppc_ppc,PPC_FILE>")
+	set_tests_properties(coreaudio_stream_legacy_properties_ppc PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+endif()
+
+# libiconv: the names with the prefix "lib" that programs built with the 10.4 SDK import
+darling_guest_test(libiconv_gnu_names LIBRARIES iconv)
+if (DARLING_PPC)
+	darling_ppc_executable(libiconv_gnu_names_ppc
+		SOURCES libiconv_gnu_names.c
+		START_FILE crt1.10.5
+		LIBRARIES iconv system)
+	add_custom_target(libiconv_gnu_names_ppc_build ALL)
+	add_dependencies(libiconv_gnu_names_ppc_build libiconv_gnu_names_ppc_ppc)
+	add_test(NAME libiconv_gnu_names_ppc COMMAND ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:libiconv_gnu_names_ppc_ppc,PPC_FILE>")
 endif()

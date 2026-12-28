@@ -37,9 +37,11 @@
 #include <CoreVideo/CVPixelBufferPool.h>
 #include <CoreVideo/CVMetalTexture.h>
 #include <CoreVideo/CVMetalTextureCache.h>
+#if !TARGET_OS_IPHONE
 #include <CoreVideo/CVOpenGLBuffer.h>
 #include <CoreVideo/CVOpenGLTexture.h>
 #include <CoreVideo/CVOpenGLTextureCache.h>
+#endif
 #if TARGET_OS_IPHONE
 #include <CoreVideo/CVOpenGLESTexture.h>
 #include <CoreVideo/CVOpenGLESTextureCache.h>

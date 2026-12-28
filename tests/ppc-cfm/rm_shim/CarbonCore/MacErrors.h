@@ -3,6 +3,6 @@
 #ifndef RM_SHIM_MACERRORS_H
 #define RM_SHIM_MACERRORS_H
 
-enum { noErr = 0, paramErr = -50, memFullErr = -108, ioErr = -36, wrPermErr = -61 };
+enum { noErr = 0, paramErr = -50, memFullErr = -108, ioErr = -36, wrPermErr = -61, badExtResource = -185, CantDecompress = -186 };
 
 #endif

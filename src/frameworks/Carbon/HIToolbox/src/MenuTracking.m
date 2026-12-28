@@ -216,7 +216,9 @@ static struct MenuWindow* createMenuWindow(CGRect frame, CGWindowLevel level)
 	if (x11)
 	{
 		// A window that no window manager decorates or places
-		if (_CGSCreateDisplayOverlayWindow(connection, frame, &win->window, &win->native) != kCGErrorSuccess)
+		// Neither the menu bar nor a menu is a window of the application: they take no keyboard focus from a window of the
+		// program, so the active window stays as it is
+		if (_CGSCreateDisplayOverlayWindowWithStyle(connection, frame, kCGSWindowStyleNoFocus, &win->window, &win->native) != kCGErrorSuccess)
 		{
 			free(win);
 			return NULL;

@@ -124,7 +124,7 @@ add_library(cfm_front STATIC ${CFM_LAUNCHER_DIR}/cfm_status.c ${CFM_LAUNCHER_DIR
 	${CFM_LAUNCHER_DIR}/cfm_pkg1.c ${CFM_LAUNCHER_DIR}/cfm_pkg2.c ${CFM_LAUNCHER_DIR}/cfm_pkg3.c ${CFM_LAUNCHER_DIR}/cfm_pkg4.c ${CFM_LAUNCHER_DIR}/cfm_pkg5.c ${CFM_LAUNCHER_DIR}/cfm_pkg6.c ${CFM_LAUNCHER_DIR}/cfm_pkg7.c
 	${CFM_LAUNCHER_DIR}/cfm_launch.c ${CFM_LAUNCHER_DIR}/cfm_run.c ${CFM_LAUNCHER_DIR}/cfm_upp.c ${CFM_LAUNCHER_DIR}/cfm_callable.c ${CFM_LAUNCHER_DIR}/cfm_codepool.c ${CFM_LAUNCHER_DIR}/cfm_gate.c ${CFM_LAUNCHER_DIR}/cfm_native.c ${CFM_LAUNCHER_DIR}/cfm_gestalt.c ${CFM_LAUNCHER_DIR}/cfm_vectors.c ${CFM_LAUNCHER_DIR}/cfm_adapt.c
 	${CFM_LAUNCHER_DIR}/cfm_mixedmode.c ${CFM_LAUNCHER_DIR}/cfm_host_posix.c ${CFM_LAUNCHER_DIR}/cfm_trace.c ${CFM_LAUNCHER_DIR}/cfm_trap_export_stub.c ${CFM_LAUNCHER_DIR}/cfm_appheap_stub.c
-	${CFM_LAUNCHER_DIR}/cfm_initblock.c ${CFM_LAUNCHER_DIR}/cfm_file.c ${CFM_LAUNCHER_DIR}/cfm_main.c
+	${CFM_LAUNCHER_DIR}/cfm_initblock.c ${CFM_LAUNCHER_DIR}/cfm_file.c ${CFM_LAUNCHER_DIR}/cfm_unpack.c ${CFM_LAUNCHER_DIR}/cfm_main.c
 	${CFM_LAUNCHER_DIR}/cfm_resfork.c ${CFM_LAUNCHER_DIR}/cfm_resource.c)
 target_include_directories(cfm_front PUBLIC ${CFM_LAUNCHER_DIR} ${CARBONCORE_DIR} ${CFM_LAUNCHER_DIR}/../Classic)
 target_compile_options(cfm_front PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)

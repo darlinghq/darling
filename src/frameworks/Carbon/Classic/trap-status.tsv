@@ -504,7 +504,7 @@ ReserveMemSys	darling		fn=ReserveMem fn24=classic24_ReserveMem
 # take a file name relative to the default directory: classic_files.c resolves it.
 AddResource	darling		fn24=classic24_AddResource
 ChangedResource	darling		fn24=classic24_ChangedResource
-CloseResFile	darling
+CloseResFile	darling	classic_files.c: takes the map out of the TopMapHndl chain	fn=classic_CloseResFile
 OpenRFPerm	darling	classic_files.c: the name relative to the default directory or a working directory	fn=classic_OpenRFPerm ptrs=none
 OpenResFile	darling	the same	fn=classic_OpenResFile ptrs=none
 CreateResFile	darling	the same	fn=classic_CreateResFile ptrs=none
@@ -1208,8 +1208,8 @@ SetDialogDefaultItem	darling		ptrs=none status=ok
 SetDialogCancelItem	darling		ptrs=none status=ok
 SetDialogTracksCursor	darling		ptrs=none status=ok
 FSpCreateResFile	darling		ptrs=none
-FSpOpenResFile	darling		ptrs=none
-HOpenResFile	darling
+FSpOpenResFile	darling	classic_files.c: adds the map to the TopMapHndl chain	fn=classic_FSpOpenResFile ptrs=none
+HOpenResFile	darling	the same	fn=classic_HOpenResFile
 HCreateResFile	darling
 WaitMouseMoved	darling
 ZoomRects	darling

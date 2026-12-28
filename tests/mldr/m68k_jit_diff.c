@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Darling contributors
 //
 // The 68k engine's JIT against its interpreter (libdarling-m68k.so, emu/m68k/emu_m68k_jit.h): two contexts over the same
-// guest memory, one with DARLING_M68K_JIT=eager and one without. A case runs on one, the memory is put back, it runs on
+// guest memory, one with DARLING_M68K_JIT=eager and one with 0. A case runs on one, the memory is put back, it runs on
 // the other, and registers, memory, event, fault address and, through the budgets, the instruction count must agree.
 //
 //   m68k_jit_diff [-n COUNT] [-f NAME] sweep|blocks|directed|chain [SEED [CASE]]
@@ -92,11 +92,25 @@ static m68k_ctx* create(const char* mode, uint32_t model)
 	m68k_ctx* ctx = m68k_create(model, LOWMEM, STUBS, NSTUBS);
 	if (!ctx)
 		exit(1);
+	uint64_t blocks, instructions;
+	if (mode && !strcmp(mode, "0"))
+		check(!m68k_jit_stats(ctx, &blocks, &instructions), "with 0 there is no JIT, so nothing is compiled");
 	return ctx;
+}
+
+// the blocks that the contexts of the JIT's side compiled before this one
+static uint64_t blocks_before;
+
+static uint64_t compiled_blocks(void)
+{
+	uint64_t blocks = 0, instructions = 0;
+	m68k_jit_stats(jit, &blocks, &instructions);
+	return blocks;
 }
 
 void fresh(const char* mode, uint32_t bits)
 {
+	blocks_before += compiled_blocks();
 	m68k_destroy(interp);
 	m68k_destroy(jit);
 	interp = create("0", M68K_MODEL_68030);
@@ -820,16 +834,29 @@ void one_access(const uint16_t* words, size_t n, uint32_t a0, uint32_t a1)
 	check(compiled == (M68K_EVENT_KIND(event) == M68K_EVENT_FAULT ? 1 : 3), "an access ran in compiled code");
 }
 
+// create() with what it writes to stderr in `said`
+static m68k_ctx* create_reporting(const char* mode, char* said, size_t size)
+{
+	FILE* out = tmpfile();
+	const int err = dup(2);
+	if (!out || err < 0 || dup2(fileno(out), 2) < 0)
+		exit(1);
+	m68k_ctx* ctx = create(mode, M68K_MODEL_68030);
+	fflush(stderr);
+	dup2(err, 2);
+	close(err);
+	rewind(out);
+	said[fread(said, 1, size - 1, out)] = 0;
+	fclose(out);
+	return ctx;
+}
+
 static void directed_switch(void)
 {
-	static const char* const off[] = { NULL, "0", "2", "" };
 	uint64_t b, i;
-	for (size_t m = 0; m < 4; m++)
-	{
-		m68k_ctx* ctx = create(off[m], M68K_MODEL_68030);
-		check(!m68k_jit_stats(ctx, &b, &i), "the JIT is off");
-		m68k_destroy(ctx);
-	}
+	m68k_ctx* off = create("0", M68K_MODEL_68030);
+	check(!m68k_jit_stats(off, &b, &i), "the JIT is off with 0");
+	m68k_destroy(off);
 	for (uint32_t model = M68K_MODEL_68000; model <= M68K_MODEL_68040; model++)
 	{
 		m68k_ctx* ctx = create("eager", model);
@@ -841,18 +868,27 @@ static void directed_switch(void)
 	check(!m68k_jit_stats(traced, &b, &i), "no JIT for a traced program");
 	m68k_destroy(traced);
 	unsetenv("DARLING_M68K_TRACE");
-	// with 1, a block is compiled once it has been reached often enough
-	fresh("1", 32);
-	memcpy(at(base), pristine, GUEST_SIZE);
-	PUT(CODE, 0x7401);   // MOVEQ #1,D2
-	END(CODE + 2);
-	for (int run = 0; run < 20; run++)
+	// 1, unset, empty and a wrong value: a block is compiled once it has been reached often enough; only the wrong one
+	// is reported
+	static const char* const on[] = { "1", NULL, "", "2" };
+	for (size_t m = 0; m < 4; m++)
 	{
-		start(CODE);
-		compare(0);
-		check((compiled_instructions() != 0) == (run >= 15), "compiled at the sixteenth visit");
+		char said[200];
+		m68k_destroy(create_reporting(on[m], said, sizeof(said)));
+		check(m == 3 ? strstr(said, "DARLING_M68K_JIT=2 is not 0, 1 or eager: the default, 1, is used") != NULL : !said[0],
+			"a wrong value, and only it, is reported");
+		fresh(on[m], 32);
+		memcpy(at(base), pristine, GUEST_SIZE);
+		PUT(CODE, 0x7401);   // MOVEQ #1,D2
+		END(CODE + 2);
+		for (int run = 0; run < 20; run++)
+		{
+			start(CODE);
+			compare(0);
+			check((compiled_instructions() != 0) == (run >= 15), "compiled at the sixteenth visit");
+		}
+		fresh("eager", 32);
 	}
-	fresh("eager", 32);
 }
 
 // The arena starts over, and the blocks whose code it held go with it
@@ -1032,6 +1068,7 @@ int main(int argc, char** argv)
 		chain_blocks(count ? count : 20000);
 	else
 		directed();
+	check(blocks_before + compiled_blocks() > 0, "the JIT's side compiled blocks");
 	if (failures)
 		return 1;
 	printf("PASS\n");
