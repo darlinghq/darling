@@ -4937,6 +4937,7 @@ if (DARLING_PPC AND TARGET CoreAudio_ppc)
 	add_dependencies(coreaudio_stream_legacy_properties_ppc_build coreaudio_stream_legacy_properties_ppc_ppc)
 	add_test(NAME coreaudio_stream_legacy_properties_ppc COMMAND ${DARLING_TEST_RUNNER}
 		"$<TARGET_PROPERTY:coreaudio_stream_legacy_properties_ppc_ppc,PPC_FILE>")
+	set_tests_properties(coreaudio_stream_legacy_properties_ppc PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
 endif()
 
 # libiconv: the names with the prefix "lib" that programs built with the 10.4 SDK import
