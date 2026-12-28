@@ -35,6 +35,8 @@ signatures and argument labels are read from those names.
   bits are NSFontDescriptor's. A `StaticDimension` grows with the point size of its style's font.
 - Text: truncation at the tail, natural alignment, one line by default; no extra outsets for any language.
   The line count of a text is its height in whole line heights.
+  A text of several lines is measured wrapped, also when its mode truncates, and no higher than its line
+  limit; a limit of 0 is no limit.
 - `CenteredThreeLineTextLayout` gives the primary text all lines but one and the secondary text the rest.
 - A separator is 1 point thick and sits on the edge; its outset is room on the content's side.
 - Recycled views are hidden, discarded ones leave their superview.

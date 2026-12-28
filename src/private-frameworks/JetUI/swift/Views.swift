@@ -21,7 +21,7 @@ extension NSView {
     func viewMeasurements(fitting size: CGSize) -> JUMeasurements {
         if let field = self as? NSTextField {
             let bounds = CGRect(origin: .zero, size: size)
-            let wanted = (field.cell as? NSCell)?.cellSize(forBounds: bounds) ?? field.intrinsicContentSize
+            let wanted = field.textSize(in: bounds) ?? field.intrinsicContentSize
             let fitted = CGSize(width: min(wanted.width, size.width), height: min(wanted.height, size.height))
             guard let font = field.font else { return JUMeasurements(box: fitted) }
             // The descender is negative.
@@ -36,6 +36,36 @@ extension NSView {
         }
         return JUMeasurements(box: CGSize(width: min(wanted.width, size.width),
                                           height: min(wanted.height, size.height)))
+    }
+}
+
+private extension NSTextField {
+    // A truncating cell measures one line, so a copy of the cell that wraps measures a text of several lines.
+    func textSize(in bounds: CGRect) -> CGSize? {
+        guard let cell = self.cell as? NSCell, let probe = cell.copy() as? NSCell else { return nil }
+        let lines = maximumNumberOfLines
+        var spacing: CGFloat = 0
+        if lines != 1 {
+            let text = NSMutableAttributedString(attributedString: cell.attributedStringValue)
+            let whole = NSRange(location: 0, length: text.length)
+            text.enumerateAttribute(.paragraphStyle, in: whole, options: []) { value, range, _ in
+                guard let style = (value as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle
+                else { return }
+                spacing = style.lineSpacing
+                style.lineBreakMode = .byWordWrapping
+                text.addAttribute(.paragraphStyle, value: style, range: range)
+            }
+            probe.attributedStringValue = text
+            probe.lineBreakMode = .byWordWrapping
+        }
+        var size = probe.cellSize(forBounds: bounds)
+        guard lines > 0 else { return size }
+        probe.stringValue = "x"
+        let one = probe.cellSize(forBounds: bounds).height
+        probe.stringValue = "x\nx"
+        let step = probe.cellSize(forBounds: bounds).height - one
+        size.height = min(size.height, one + CGFloat(lines - 1) * (step + spacing))
+        return size
     }
 }
 

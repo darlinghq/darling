@@ -14,6 +14,16 @@ func check(_ name: String, _ passed: Bool) {
     print("SY", passed ? "ok" : "FAIL", name)
 }
 
+// NSFontDescriptor's accessors are methods in Darling's headers, properties in Apple's SDK.
+func number(_ value: CGFloat) -> CGFloat { value }
+func number(_ method: () -> CGFloat) -> CGFloat { method() }
+func set<Value: OptionSet>(_ value: Value) -> Value { value }
+func set<Value: OptionSet>(_ method: () -> Value) -> Value { method() }
+
+struct NoNetwork: LocalizedError {
+    var errorDescription: String? { "No network." }
+}
+
 final class Recorder: Recycler {
     var log: [String] = []
     func didDequeue(_ element: Int) { log.append("dequeue \(element)") }
@@ -49,11 +59,11 @@ func label(_ text: String) -> NSTextField {
     check("use case equality", sized == same && sized != other && Set([sized, same, other]).count == 2
         && FontUseCase.preferredFont(.body, []) != .preferredFont(.body, .traitBold))
     let large = JUTraitCollection(preferredContentSizeCategory: .accessibilityLarge)
-    check("system font size", sized.makeFontDescriptor(compatibleWith: plain).pointSize == 17
+    check("system font size", number(sized.makeFontDescriptor(compatibleWith: plain).pointSize) == 17
         && NSFont.preferredFont(forUseWith: sized, compatibleWith: large).pointSize == 30)
     let bold = NSFontDescriptor.preferredFontDescriptor(withTextStyle: .body, compatibleWith: nil)
         .withCompatibleSymbolicTraits(.traitBold)
-    check("bold trait", bold?.symbolicTraits.contains(.bold) == true)
+    check("bold trait", bold.map { set($0.symbolicTraits).contains(.bold) } == true)
     let lines = LineHeightDimension(with: FontSource.textStyle(.body), multipliedBy: 2)
     check("line height", body.lineHeight > 0 && lines.rawValue(in: env) == body.lineHeight * 2)
 
@@ -98,6 +108,52 @@ func label(_ text: String) -> NSTextField {
     check("separator room", top.height(in: env) == 5 && inset == CGRect(x: 0, y: 5, width: 300, height: 195)
         && area.size.adding(separator: top, in: env).height == 205)
 
+    let mirrored = JUTraitCollection(layoutDirection: .rightToLeft)
+    check("separator right to left",
+          top.frame(forBoundingRect: area, in: TraitEnvironmentPlaceholder(traitCollection: mirrored))
+          == CGRect(x: 5, y: 0, width: 285, height: 1))
+
+    var shrunk = ReusePool(recycler: Recorder(), limit: 2)
+    _ = shrunk.recycle(1)
+    _ = shrunk.recycle(2)
+    shrunk.limit = 1
+    check("pool trimmed", shrunk.dequeue() != nil && shrunk.dequeue() == nil)
+    var views2 = ReusePool(recycler: ViewRecycler<NSView>(), limit: 3)
+    let once = NSView(frame: area)
+    _ = views2.recycle(once)
+    _ = views2.recycle(once)
+    check("recycled twice", views2.dequeue() === once && views2.dequeue() == nil)
+
+    let words = String(repeating: "several words ", count: 12)
+    let narrow = CGSize(width: 120, height: 1000)
+    func height(_ lines: Int, spacing: Int = 0) -> CGFloat {
+        let look = TextAppearance().withFont(body).withNumberOfLines(lines).withLineSpacing(spacing)
+        return LabelPlaceholder(words, with: look, where: []).measure(toFit: narrow, with: plain).size.height
+    }
+    check("truncated text of two lines", height(2) > height(1) && height(3) > height(2) && height(0) > height(3))
+    check("line spacing", height(2, spacing: 10) >= height(2) + 8)
+
+    let long = label(words), short = label("short")
+    long.font = body
+    short.font = body
+    func pair(_ lines: Int) {
+        long.frame = .zero
+        short.frame = .zero
+        _ = AppStore.CenteredThreeLineTextLayout(primaryText: long, secondaryText: short,
+                                                 secondarySpace: ZeroDimension.zero, numberOfLines: lines)
+            .placeChildren(relativeTo: CGRect(x: 0, y: 0, width: 120, height: 1000), in: env)
+    }
+    pair(1)
+    check("one line for the pair", long.frame.height > 0 && short.frame.height == 0)
+    pair(0)
+    check("no line limit", long.maximumNumberOfLines == 0 && short.maximumNumberOfLines == 0
+        && long.frame.height > height(3))
+    let longSecond = AppStore.CenteredThreeLineTextLayout(primaryText: short, secondaryText: long,
+                                                          secondarySpace: ZeroDimension.zero, numberOfLines: 3)
+    short.stringValue = "short"
+    _ = longSecond.placeChildren(relativeTo: CGRect(x: 0, y: 0, width: 120, height: 1000), in: env)
+    check("secondary line count", long.maximumNumberOfLines == 2 && long.frame.height > short.frame.height)
+
     let recorder = Recorder()
     var pool = ReusePool(recycler: recorder, limit: 1)
     let kept = pool.recycle(1), refused = pool.recycle(2)
@@ -125,9 +181,12 @@ func label(_ text: String) -> NSTextField {
     watching.view.frame.size.width = 900
     watching.viewDidLayout()
     check("trait changes", watching.changes == [true, false])
+    watching.view.userInterfaceLayoutDirection = .rightToLeft
+    watching.viewDidLayout()
+    check("direction change", watching.changes.count == 3)
 
     var retried = 0
-    let error = NSError(domain: "test", code: 1, userInfo: [NSLocalizedDescriptionKey: "No network."])
+    let error = NoNetwork()
     let unavailable = JUContentUnavailableViewController(error: error, presentationContext: .placeholder,
                                                          retry: { retried += 1 })
     let shown = unavailable.view.subviews

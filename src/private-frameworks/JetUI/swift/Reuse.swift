@@ -35,6 +35,9 @@ public struct ReusePool<A: Recycler> {
     }
 
     public mutating func recycle(_ element: A.Element) -> Bool {
+        if type(of: element as Any) is AnyClass, idle.contains(where: { $0 as AnyObject === element as AnyObject }) {
+            return true
+        }
         guard idle.count < limit else {
             recycler.didDiscard(element)
             return false

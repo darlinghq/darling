@@ -166,13 +166,16 @@ public enum AppStore {
         public func placeChildren(relativeTo rect: CGRect,
                                   in traitEnvironment: any JetTraitEnvironment) -> LayoutRect {
             var primary = primaryText, secondary = secondaryText
-            // The primary text goes first and leaves at least one line to the secondary one.
-            primary.numberOfLines = max(1, numberOfLines - 1)
+            // The primary text goes first and leaves at least one line to the secondary one. 0 is no limit.
+            primary.numberOfLines = numberOfLines == 0 ? 0 : max(1, numberOfLines - 1)
             let first = primary.hasContent ? primary.measurements(fitting: rect.size, in: traitEnvironment)
                 : JUMeasurementsZero
-            secondary.numberOfLines = max(1, numberOfLines - primary.estimatedNumberOfLines(from: first))
-            let second = secondary.hasContent ? secondary.measurements(fitting: rect.size, in: traitEnvironment)
-                : JUMeasurementsZero
+            let left = numberOfLines - primary.estimatedNumberOfLines(from: first)
+            if numberOfLines == 0 || left > 0 {
+                secondary.numberOfLines = numberOfLines == 0 ? 0 : left
+            }
+            let second = secondary.hasContent && (numberOfLines == 0 || left > 0)
+                ? secondary.measurements(fitting: rect.size, in: traitEnvironment) : JUMeasurementsZero
             let space = first.size.height > 0 && second.size.height > 0
                 ? max(0, secondarySpace.topMargin(from: second, in: traitEnvironment)) : 0
             let height = first.size.height + space + second.size.height
