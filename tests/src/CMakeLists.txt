@@ -52,6 +52,15 @@ darling_guest_test(launchservices_open_relative_path LIBRARIES AppKit CoreServic
 darling_guest_test(launchservices_kind_type_code ARC LIBRARIES Foundation CoreServices)
 # File Manager: the startup volume as a classic program sees it (the parameter block calls exist only in the 32-bit interfaces)
 darling_guest_test(file_manager_classic_volume ARCHS i386 LIBRARIES CoreServices)
+# 68k programs for the classic launcher that need no window system (tests/m68k-classic), run through the darling of PATH
+if (DARLING_PPC)
+	foreach (fixture drvq1 gestalt68k1)
+		add_test(NAME classic_${fixture}_run COMMAND sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/run-fixture.sh
+			${fixture} ${CMAKE_CURRENT_BINARY_DIR}/m68k/${fixture})
+		set_tests_properties(classic_${fixture}_run PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+	endforeach()
+endif()
+
 # Icon Services and NSWorkspace: the icons in the resources of a file of the classic Mac OS
 darling_guest_test(classic_file_icon LIBRARIES AppKit ApplicationServices CoreServices)
 
