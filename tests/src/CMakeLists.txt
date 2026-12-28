@@ -92,6 +92,9 @@ darling_guest_test(classic_activate_events DISPLAY ARCHS i386 LIBRARIES Carbon)
 # QuickDraw: what a picture records of CopyBits
 darling_guest_test(qd_picture_bitmap_copy ARCHS i386 LIBRARIES Carbon)
 
+# QuickDraw: SetPortBits on a GrafPort the program opened
+darling_guest_test(qd_set_port_bits ARCHS i386 LIBRARIES Carbon)
+
 # QuickDraw: CopyBits under complex regions, scaled and overlapping
 darling_guest_test(qd_copybits_clip_scale ARCHS i386 LIBRARIES Carbon)
 

@@ -327,6 +327,8 @@ QD_HIDDEN void QDScreenDrawingEnd(void);
 Boolean _QDWindowPortsComposeOnScreen(void);
 // What the windows show changed (one was moved, shown, hidden, put in front or behind, or closed): the screen's memory is composed again
 // from all of them (QDDrawing.c; the Window Manager calls it)
+// SetPortBits on the current port; false when that is not a GrafPort the program opened (QDCallerPorts.c)
+Boolean QDCallerPortSetBits(const BitMap *bm);
 void _QDWindowPortsShownChanged(void);
 OSStatus QDBeginCGContextIn(CGrafPtr inPort, CGContextRef *outContext, const Rect *area);
 void QDWindowPortsTakeScreenWrites(const char *screen, const char *before, size_t screenRowBytes, size_t depth, int left, int top, int right, int bottom);
