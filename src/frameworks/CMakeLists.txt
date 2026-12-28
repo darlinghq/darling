@@ -212,6 +212,8 @@ if (COMPONENT_gui_stubs)
 	add_subdirectory(WidgetKit)
 	add_subdirectory(AppIntents)
 	add_subdirectory(AppTrackingTransparency)
+	# after external/swift: it takes the AVFoundation overlay
+	add_subdirectory(Cinematic)
 	add_subdirectory(_AppIntents_AppKit)
 	add_subdirectory(_AppIntents_UIKit)
 	darling_add_unit(fw-AdServices AdServices)
