@@ -7,6 +7,7 @@
 
 import Foundation
 import os
+import TeaFoundation
 
 // GUESS: the directory and group names, taken from the names of the symbols.
 private func libraryDirectory(_ path: String) -> URL {
@@ -63,15 +64,10 @@ public protocol AppConfigurationManagerType {
 	var appConfiguration: AppConfiguration { get }
 }
 
-// Applications also call pollForChangesIfNeeded(). It returns a TeaFoundation.Promise, which Darling lacks.
 // GUESS: not class-bound. If wrong, a client that stores such a value uses the layout from our descriptor
 // (2 words against 5) and would corrupt memory or crash.
-public protocol PrivateDataPollingServiceType {}
-
-// The imports point to construction by the client, which allocates with the size it knows, so add no stored
-// property without care. Its conformance to TeaFoundation.BundleAssemblyType is missing with that protocol.
-public final class Assembly {
-	public init() {}
+public protocol PrivateDataPollingServiceType {
+	func pollForChangesIfNeeded() -> Promise<Void>
 }
 
 extension Logger {

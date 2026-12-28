@@ -4,6 +4,7 @@
 // Clean-room StocksPersonalization.framework. There is no public documentation: the types and signatures come
 // from the names that applications import.
 
+import TeaFoundation
 import TeaSettings
 
 // GUESS: the keys, and that both are off.
@@ -21,7 +22,9 @@ extension Settings {
 	}
 }
 
-// Its conformance to TeaFoundation.BundleAssemblyType is missing with that protocol.
-public final class Assembly {
+// No service of this framework is among the imported names, so there is nothing to register.
+public final class Assembly: AssemblyType, BundleAssemblyType {
 	public init() {}
+
+	public func load(in container: ProxyContainer) {}
 }

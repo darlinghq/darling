@@ -4,7 +4,7 @@
 project(StocksPersonalization)
 
 set(missing)
-foreach(target swiftTeaSettings)
+foreach(target swiftTeaSettings swiftTeaFoundation)
 	if (NOT TARGET ${target})
 		list(APPEND missing ${target})
 	endif()
@@ -24,7 +24,8 @@ elseif (BUILD_TARGET_64BIT)
 		PRIVATE_FRAMEWORK
 		INSTALL_NAME /System/iOSSupport/System/Library/PrivateFrameworks/StocksPersonalization.framework/Versions/A/StocksPersonalization
 		SOURCES src/Personalization.swift
-		MODULES Foundation TeaSettings
+		MODULES Foundation TeaSettings TeaFoundation
+		FLAGS -Xcc -fmodule-map-file=${CMAKE_CURRENT_SOURCE_DIR}/../TeaFoundation/shim/module.modulemap
 		LINK_FLAGS "\"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\""
 		LIBRARIES Foundation
 	)

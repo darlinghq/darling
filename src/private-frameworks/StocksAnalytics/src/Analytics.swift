@@ -123,11 +123,6 @@ public final class SessionObserver {
 	public weak var window: UIWindow?
 }
 
-// Its conformance to TeaFoundation.BundleAssemblyType is missing with that protocol.
-public final class Assembly {
-	public init() {}
-}
-
 // There is no background time to ask for, so the work runs at once and ending it does nothing.
 public func backgroundTask(withName name: String, timeout: Double, work: (@escaping () -> ()) -> ()) {
 	work({})
