@@ -235,8 +235,7 @@ mutate strftime_V_always_1 musl src/time/strftime.c 's/val = week_num(tm);/val =
 mutate timegm_no_year_carry musl src/time/__tm_to_secs.c 's/year += adj;/(void)adj;/' 'FAIL: gdate timegm of month 13 differs'
 mutate timegm_fields_not_written musl src/time/timegm.c 's/\*tm = new;/(void)new;/' 'FAIL: gdate timegm of month 13 differs'
 mutate usleep_drops_seconds ours libc/glue/sleep.c 's/us \/ 1000000, /0, /' 'FAIL: gdate usleep(1200000) took'
-mutate getopt_optional_as_required ours libc/patches/0003-getopt-darwin.patch 's/^ \(\t\tif (optstring\[i+1\] != .:. || optpos) {\)$/-\1\
-+\t\tif (1) {/' 'FAIL: getopt: an optional argument differs'
+mutate getopt_optional_as_required musl src/misc/getopt.c 's/if (optstring\[i+1\] != .:. || optpos) {/if (1) {/' 'FAIL: getopt: an optional argument differs'
 mutate scan_2c_as_c musl src/stdio/vfscanf.c 's/if (width < 1) width = 1;/width = 1;/' 'FAIL: sscanf over 57 format and input pairs differs'
 mutate scan_bare_size_modifier ours libc/patches/0007-scanf-format-end-and-L.patch 's/if (!t) { matches = -1; goto match_fail; }/;/' 'FAIL: sscanf over 57 format and input pairs differs'
 mutate scan_Ld_not_stored ours libc/patches/0007-scanf-format-end-and-L.patch 's/case SIZE_L:/case 99:/' 'FAIL: sscanf over 57 format and input pairs differs'

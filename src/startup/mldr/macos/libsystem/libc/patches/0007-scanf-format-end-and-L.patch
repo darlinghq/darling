@@ -4,7 +4,7 @@
  		*(short *)dest = i;
  		break;
  	case SIZE_def:
-+	case SIZE_L: // %Ld stores an int, as the platform's; musl stored nothing and counted a match
++	case SIZE_L: // QUIRK: %Ld stores an int. Evidence: black-box on macOS 26.1 (tier 2). Test: corpus scanprobe
  		*(int *)dest = i;
  		break;
  	case SIZE_l:

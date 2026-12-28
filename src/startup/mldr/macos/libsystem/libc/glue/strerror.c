@@ -124,7 +124,7 @@ static const char table[][WIDTH] = {
 int strerror_r(int e, char *buf, size_t n)
 {
 	// QUIRK: for a number outside the table the answer is EINVAL even when the text is cut too, where POSIX offers ERANGE.
-	// Evidence: black-box on macOS 26.1 (tier 2). Test: corpus strerr_probe, the strerror_r(9999, n) rows.
+	// Evidence: black-box on macOS 26.1 (tier 2). Test: libc.sh strerr_probe, the strerror_r(9999, n) rows.
 	char unknown[32];
 	const char *s = table[KNOWN(e) ? e : 0];
 	int r = KNOWN(e) ? 0 : EINVAL;
