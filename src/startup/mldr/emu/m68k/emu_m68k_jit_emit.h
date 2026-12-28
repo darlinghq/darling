@@ -33,9 +33,7 @@ namespace m68k_jit
 {
 enum : uint8_t { kX = 1, kN = 2, kZ = 4, kV = 8, kC = 16, kNZVC = kN | kZ | kV | kC, kAll = kX | kNZVC };
 
-enum class Kind : uint8_t { Move, Alu, Bcc, Dbcc };
-
-// Where an operand of a Move is: a register, the instruction, or memory at reg + index + disp
+// Where an operand is: a register, the instruction, or memory at reg + index + disp
 enum class Mode : uint8_t { None, Dn, An, Imm, Mem, PostInc, PreDec };
 
 struct Ea
@@ -52,9 +50,17 @@ struct Ea
 	int32_t disp;
 };
 
+struct Emitter;
+struct Insn;
+
+// Emits the code of the index-th instruction of a block
+using EmitFn = void (*)(Emitter& e, const Insn& i, uint32_t index);
+
+// An instruction as its family's decoder leaves it. Translate and the liveness pass use emit, writes, reads, loads,
+// stores and ends; the rest is for emit.
 struct Insn
 {
-	Kind kind;
+	EmitFn emit;
 	// the flags that the instruction writes; after the liveness pass, those that have to be written
 	uint8_t writes;
 	// the flags that must be current when it starts: those it reads, and kAll if it can leave the block
@@ -72,9 +78,8 @@ struct Insn
 	uint8_t size;
 	Ea from;
 	Ea to;
-	// Alu: SLJIT_ADD32 or SLJIT_SUB32
+	// for emit's own use
 	int32_t op;
-	// Move: the source is the address of `from`. Alu: the result is kept. Branches: the target's offset from the start.
 	int32_t value;
 };
 
@@ -117,6 +122,19 @@ constexpr unsigned kAll12 = 0xFFF;
 constexpr unsigned kDataAlterable = 0x1FD;
 constexpr unsigned kControl = 0x7E4;
 
+// The effective address of a mode and register field, whose extension words are at `off`, if it is one of `allowed`;
+// `pc` is the block's address
+bool DecodeEa(Source& s, uint32_t pc, uint32_t& off, unsigned mode, unsigned reg, unsigned size, unsigned allowed, Ea& ea);
+
+inline bool InMemory(const Ea& ea)
+{
+	return ea.mode == Mode::Mem || ea.mode == Mode::PostInc || ea.mode == Mode::PreDec;
+}
+
+// A family's decoder: whether the instruction with the opcode `w` is one of its compiled ones. `off` is behind the opcode
+// and moves past the extension words. `i` is zeroed, with off and opcode set.
+using DecodeFn = bool (*)(Source& s, uint32_t pc, uint32_t& off, uint16_t w, Insn& i);
+
 constexpr sljit_sw D(unsigned n) { return static_cast<sljit_sw>(offsetof(moira::Registers, d) + 4 * n); }
 constexpr sljit_sw A(unsigned n) { return static_cast<sljit_sw>(offsetof(moira::Registers, a) + 4 * n); }
 #define SR(flag) static_cast<sljit_sw>(offsetof(moira::Registers, sr) + offsetof(moira::StatusRegister, flag))
@@ -138,8 +156,8 @@ inline int32_t Step(const Ea& ea, unsigned size)
 	return static_cast<int32_t>(ea.reg == 7 && size == 1 ? 2 : size);
 }
 
-// S2 is the address of a memory operand, S3 the value of a Move
-
+// The Emitter's registers: S0 the guest's registers, S1 the State, S2 the address of a memory operand, S3 the value that
+// goes to or comes from it. R0 to R3 are free between its calls; Access clobbers them.
 struct Emitter
 {
 	sljit_compiler* const c;
@@ -312,6 +330,12 @@ struct Emitter
 		sljit_set_label(missed, sljit_emit_label(c));
 	}
 
+	// N and Z of the `size` bytes in src, V and C clear; clobbers R2 and R3
+	void TestFlags(sljit_s32 src, unsigned size, uint8_t need);
+
+	// A jump that is taken when the condition cc (2 to 15) is false
+	sljit_jump* UnlessCondition(unsigned cc);
+
 	void Leave(uint32_t next)
 	{
 		Move(SLJIT_MOV32, ST(next), SLJIT_IMM, static_cast<sljit_sw>(next));
@@ -343,12 +367,6 @@ struct Emitter
 			sljit_set_label(sljit_emit_cmp(c, SLJIT_GREATER_EQUAL, ST(left), SLJIT_IMM, ninsns), loop);
 		Leave(target);
 	}
-
-	// N and Z of the `size` bytes in src, V and C clear; clobbers R2 and R3
-	void TestFlags(sljit_s32 src, unsigned size, uint8_t need);
-
-	// A jump that is taken when the condition cc (2 to 15) is false
-	sljit_jump* UnlessCondition(unsigned cc);
 };
 }
 

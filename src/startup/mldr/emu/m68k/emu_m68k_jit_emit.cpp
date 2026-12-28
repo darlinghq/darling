@@ -17,16 +17,24 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// Translation of a block: the decoder of the compiled set and the code that SLJIT emits for it. The semantics are those
-// of Moira's handlers (MoiraExec_cpp.h, MoiraALU_cpp.h), against which tests/mldr/m68k_jit_diff.c compares them.
+// Translation of a block: the decoding of the compiled set, what its families share, and the code that SLJIT emits for
+// the block. The semantics are those of Moira's handlers (MoiraExec_cpp.h, MoiraALU_cpp.h), against which
+// tests/mldr/m68k_jit_diff.c compares them.
 
 #include "emu_m68k_jit_emit.h"
 
 namespace m68k_jit
 {
-namespace
-{
-// The effective address of a mode and register field, whose extension words are at `off`; `pc` is the block's address
+// one line for each family, emu_m68k_jit_<family>.cpp
+#define FAMILIES(F) \
+	F(Arith) \
+	F(Branch) \
+	F(Move)
+
+#define DECLARE(name) bool Decode##name(Source& s, uint32_t pc, uint32_t& off, uint16_t w, Insn& i);
+FAMILIES(DECLARE)
+#undef DECLARE
+
 bool DecodeEa(Source& s, uint32_t pc, uint32_t& off, unsigned mode, unsigned reg, unsigned size, unsigned allowed, Ea& ea)
 {
 	if (mode == 7 && reg > 4)
@@ -83,124 +91,6 @@ bool DecodeEa(Source& s, uint32_t pc, uint32_t& off, unsigned mode, unsigned reg
 	}
 }
 
-// MOVE, MOVEA, LEA, PEA, CLR and TST
-bool DecodeMove(Source& s, uint32_t pc, uint32_t& off, uint16_t w, Insn& i)
-{
-	const unsigned mode = (w >> 3) & 7;
-	const unsigned reg = w & 7;
-	const unsigned other = (w >> 9) & 7;
-	i.kind = Kind::Move;
-	i.writes = kNZVC;
-	if (w >> 14 == 0 && w >> 12)
-	{
-		i.size = (w >> 12) == 1 ? 1 : (w >> 12) == 3 ? 2 : 4;
-		const unsigned to = (w >> 6) & 7;
-		// no byte of an address register
-		const unsigned any = i.size == 1 ? kAll12 & ~Bit(1, 0) : kAll12;
-		if (!DecodeEa(s, pc, off, mode, reg, i.size, any, i.from))
-			return false;
-		if (to != 1)
-			return DecodeEa(s, pc, off, to, other, i.size, kDataAlterable, i.to);
-		i.writes = 0;
-		i.to = { Mode::An, static_cast<int8_t>(other), -1, false, 0, 0 };
-		return i.size != 1;
-	}
-	i.size = 4;
-	if ((w & 0xF1C0) == 0x41C0 || (w & 0xFFC0) == 0x4840)
-	{
-		const bool lea = (w & 0x0100) != 0;
-		i.writes = 0;
-		i.value = 1;
-		i.to = { lea ? Mode::An : Mode::PreDec, static_cast<int8_t>(lea ? other : 7), -1, false, 0, 0 };
-		return DecodeEa(s, pc, off, mode, reg, 4, kControl, i.from);
-	}
-	const unsigned bits = (w >> 6) & 3;
-	if (bits == 3)
-		return false;
-	i.size = static_cast<uint8_t>(1u << bits);
-	if ((w & 0xFF00) == 0x4200)
-	{
-		i.from = { Mode::Imm, 0, -1, false, 0, 0 };
-		return DecodeEa(s, pc, off, mode, reg, i.size, kDataAlterable, i.to);
-	}
-	if ((w & 0xFF00) == 0x4A00)
-		return DecodeEa(s, pc, off, mode, reg, i.size, i.size == 1 ? kAll12 & ~Bit(1, 0) : kAll12, i.from);
-	return false;
-}
-
-bool InMemory(const Ea& ea)
-{
-	return ea.mode == Mode::Mem || ea.mode == Mode::PostInc || ea.mode == Mode::PreDec;
-}
-
-// The instruction at `off`, which moves past it; false for one that is not compiled or cannot be read
-bool Decode(Source& s, uint32_t pc, uint32_t& off, Insn& i)
-{
-	i = {};
-	i.off = static_cast<uint16_t>(off);
-	uint16_t w;
-	if (!s.Next(off, w))
-		return false;
-	i.opcode = w;
-	const int8_t high = (w >> 9) & 7;
-	const int8_t low = w & 7;
-	const unsigned cc = (w >> 8) & 15;
-	const bool dbcc = (w & 0xF0F8) == 0x50C8;
-	if (dbcc || (w & 0xF000) == 0x6000)
-	{
-		// without BSR and the 32-bit displacement
-		if (!dbcc && (cc == 1 || (w & 0xFF) == 0xFF))
-			return false;
-		i.kind = dbcc ? Kind::Dbcc : Kind::Bcc;
-		int32_t disp = static_cast<int8_t>(w);
-		if (dbcc || !(w & 0xFF))
-		{
-			uint16_t ext;
-			if (!s.Next(off, ext))
-				return false;
-			disp = static_cast<int16_t>(ext);
-		}
-		i.value = i.off + 2 + disp;
-		// a branch to an odd address is left to the interpreter
-		if (i.value & 1)
-			return false;
-	}
-	else if ((w & 0xF100) == 0x7000)
-	{
-		i.kind = Kind::Move;
-		i.size = 4;
-		i.from = { Mode::Imm, 0, -1, false, 0, static_cast<int8_t>(w) };
-		i.to = { Mode::Dn, high, -1, false, 0, 0 };
-		i.writes = kNZVC;
-	}
-	// ADD.L, SUB.L, CMP.L Dn,Dn; ADDQ.L, SUBQ.L #,Dn
-	else if ((w & 0xF1F8) == 0xD080 || (w & 0xF1F8) == 0x9080 || (w & 0xF1F8) == 0xB080 || (w & 0xF0F8) == 0x5080)
-	{
-		i.kind = Kind::Alu;
-		const bool quick = (w & 0xF000) == 0x5000;
-		const bool cmp = (w & 0xF000) == 0xB000;
-		i.op = (quick ? !(w & 0x0100) : (w & 0xF000) == 0xD000) ? SLJIT_ADD32 : SLJIT_SUB32;
-		i.writes = cmp ? kNZVC : kAll;
-		i.value = !cmp;
-		i.from = { Mode::Dn, low, -1, false, 0, 0 };
-		i.to = { Mode::Dn, quick ? low : high, -1, false, 0, 0 };
-		if (quick)
-			i.from = { Mode::Imm, 0, -1, false, 0, high ? high : 8 };
-	}
-	else if (!DecodeMove(s, pc, off, w, i))
-		return false;
-	i.loads = i.kind == Kind::Move && !i.value && InMemory(i.from);
-	i.stores = i.kind == Kind::Move && InMemory(i.to);
-	// a taken branch leaves the block
-	i.reads = i.kind == Kind::Bcc || i.kind == Kind::Dbcc ? kAll : 0;
-	i.ends = i.kind == Kind::Bcc && !(i.opcode & 0x0F00);
-	i.next = static_cast<uint16_t>(off);
-	return true;
-}
-
-}
-
-
 // Each pair of conditions is one value, zero where the even one holds.
 sljit_jump* Emitter::UnlessCondition(unsigned cc)
 {
@@ -250,8 +140,9 @@ void Flags(Emitter& e, const Insn& i)
 	e.ClearVC(i.writes);
 }
 
-// Nothing of the guest changes until the last access is done
-void MoveOperand(Emitter& e, const Insn& i, uint32_t index)
+// Nothing of the guest changes until the last access is done. `value` of the Insn says that the source is the address
+// of `from` and not what is there.
+void EmitMove(Emitter& e, const Insn& i, uint32_t index)
 {
 	if (i.loads || i.stores)
 		e.Mark(i, index);
@@ -290,8 +181,72 @@ void MoveOperand(Emitter& e, const Insn& i, uint32_t index)
 		e.CheckStore(i, index);
 }
 
+bool DecodeForm(Source& s, uint32_t pc, uint32_t& off, uint16_t w, Insn& i)
+{
+	const unsigned mode = (w >> 3) & 7;
+	const unsigned reg = w & 7;
+	const unsigned other = (w >> 9) & 7;
+	i.writes = kNZVC;
+	if ((w & 0xF100) == 0x7000)
+	{
+		i.size = 4;
+		i.from = { Mode::Imm, 0, -1, false, 0, static_cast<int8_t>(w) };
+		i.to = { Mode::Dn, static_cast<int8_t>(other), -1, false, 0, 0 };
+		return true;
+	}
+	if (w >> 14 == 0 && w >> 12)
+	{
+		i.size = (w >> 12) == 1 ? 1 : (w >> 12) == 3 ? 2 : 4;
+		const unsigned to = (w >> 6) & 7;
+		// no byte of an address register
+		const unsigned any = i.size == 1 ? kAll12 & ~Bit(1, 0) : kAll12;
+		if (!DecodeEa(s, pc, off, mode, reg, i.size, any, i.from))
+			return false;
+		if (to != 1)
+			return DecodeEa(s, pc, off, to, other, i.size, kDataAlterable, i.to);
+		i.writes = 0;
+		i.to = { Mode::An, static_cast<int8_t>(other), -1, false, 0, 0 };
+		return i.size != 1;
+	}
+	i.size = 4;
+	if ((w & 0xF1C0) == 0x41C0 || (w & 0xFFC0) == 0x4840)
+	{
+		const bool lea = (w & 0x0100) != 0;
+		i.writes = 0;
+		i.value = 1;
+		i.to = { lea ? Mode::An : Mode::PreDec, static_cast<int8_t>(lea ? other : 7), -1, false, 0, 0 };
+		return DecodeEa(s, pc, off, mode, reg, 4, kControl, i.from);
+	}
+	const unsigned bits = (w >> 6) & 3;
+	if (bits == 3)
+		return false;
+	i.size = static_cast<uint8_t>(1u << bits);
+	if ((w & 0xFF00) == 0x4200)
+	{
+		i.from = { Mode::Imm, 0, -1, false, 0, 0 };
+		return DecodeEa(s, pc, off, mode, reg, i.size, kDataAlterable, i.to);
+	}
+	if ((w & 0xFF00) == 0x4A00)
+		return DecodeEa(s, pc, off, mode, reg, i.size, i.size == 1 ? kAll12 & ~Bit(1, 0) : kAll12, i.from);
+	return false;
+}
+
+}
+
+bool DecodeMove(Source& s, uint32_t pc, uint32_t& off, uint16_t w, Insn& i)
+{
+	if (!DecodeForm(s, pc, off, w, i))
+		return false;
+	i.emit = EmitMove;
+	i.loads = !i.value && InMemory(i.from);
+	i.stores = InMemory(i.to);
+	return true;
+}
+
+namespace
+{
 // SLJIT gives Z and one other condition per operation, so C and V each take one more
-void Alu(Emitter& e, const Insn& i)
+void EmitAlu(Emitter& e, const Insn& i, uint32_t)
 {
 	sljit_compiler* const c = e.c;
 	e.Move(SLJIT_MOV32, SLJIT_R0, 0, REG(D(i.to.reg)));
@@ -316,25 +271,49 @@ void Alu(Emitter& e, const Insn& i)
 	if (i.value)
 		e.Move(SLJIT_MOV32, REG(D(i.to.reg)), SLJIT_R2, 0);
 }
+}
 
-void Bcc(Emitter& e, const Insn& i, uint32_t index)
+// `op` of the Insn is SLJIT_ADD32 or SLJIT_SUB32, and `value` whether the result is kept
+bool DecodeArith(Source&, uint32_t, uint32_t&, uint16_t w, Insn& i)
 {
-	sljit_compiler* const c = e.c;
+	if ((w & 0xF1F8) != 0xD080 && (w & 0xF1F8) != 0x9080 && (w & 0xF1F8) != 0xB080 && (w & 0xF0F8) != 0x5080)
+		return false;
+	const bool quick = (w & 0xF000) == 0x5000;
+	const bool cmp = (w & 0xF000) == 0xB000;
+	const int8_t high = (w >> 9) & 7;
+	const int8_t low = w & 7;
+	i.emit = EmitAlu;
+	i.size = 4;
+	i.op = (quick ? !(w & 0x0100) : (w & 0xF000) == 0xD000) ? SLJIT_ADD32 : SLJIT_SUB32;
+	i.writes = cmp ? kNZVC : kAll;
+	i.value = !cmp;
+	i.from = { Mode::Dn, low, -1, false, 0, 0 };
+	i.to = { Mode::Dn, quick ? low : high, -1, false, 0, 0 };
+	if (quick)
+		i.from = { Mode::Imm, 0, -1, false, 0, high ? high : 8 };
+	return true;
+}
+
+namespace
+{
+void EmitBcc(Emitter& e, const Insn& i, uint32_t index)
+{
 	const unsigned cc = (i.opcode >> 8) & 15;
+	sljit_compiler* const c = e.c;
 	sljit_jump* const not_taken = cc ? e.UnlessCondition(cc) : nullptr;
 	e.Take(i, index, [] {});
 	if (not_taken)
 		sljit_set_label(not_taken, sljit_emit_label(c));
 }
 
-void Dbcc(Emitter& e, const Insn& i, uint32_t index)
+void EmitDbcc(Emitter& e, const Insn& i, uint32_t index)
 {
-	sljit_compiler* const c = e.c;
 	const unsigned cc = (i.opcode >> 8) & 15;
 	const unsigned dn = i.opcode & 7;
 	// DBT never branches
 	if (cc == 0)
 		return;
+	sljit_compiler* const c = e.c;
 	sljit_jump* const holds = cc > 1 ? e.UnlessCondition(cc ^ 1) : nullptr;
 	e.Move(SLJIT_MOV_U16, SLJIT_R0, 0, REG(D(dn)));
 	sljit_jump* const expired = sljit_emit_cmp(c, SLJIT_EQUAL, SLJIT_R0, 0, SLJIT_IMM, 0);
@@ -346,6 +325,65 @@ void Dbcc(Emitter& e, const Insn& i, uint32_t index)
 	e.Move(SLJIT_MOV_U16, REG(D(dn)), SLJIT_IMM, 0xFFFF);
 	if (holds)
 		sljit_set_label(holds, sljit_emit_label(c));
+}
+}
+
+// `value` of the Insn is the target's offset from the block's start
+bool DecodeBranch(Source& s, uint32_t, uint32_t& off, uint16_t w, Insn& i)
+{
+	const unsigned cc = (w >> 8) & 15;
+	const bool dbcc = (w & 0xF0F8) == 0x50C8;
+	// without BSR and the 32-bit displacement
+	if (!dbcc && ((w & 0xF000) != 0x6000 || cc == 1 || (w & 0xFF) == 0xFF))
+		return false;
+	int32_t disp = static_cast<int8_t>(w);
+	if (dbcc || !(w & 0xFF))
+	{
+		uint16_t ext;
+		if (!s.Next(off, ext))
+			return false;
+		disp = static_cast<int16_t>(ext);
+	}
+	i.value = i.off + 2 + disp;
+	// a branch to an odd address is left to the interpreter
+	if (i.value & 1)
+		return false;
+	i.emit = dbcc ? EmitDbcc : EmitBcc;
+	// taken, it leaves the block
+	i.reads = kAll;
+	i.ends = !dbcc && cc == 0;
+	return true;
+}
+
+namespace
+{
+constexpr DecodeFn kFamilies[] = {
+#define DECODER(name) Decode##name,
+	FAMILIES(DECODER)
+#undef DECODER
+};
+
+// The instruction at `off`, which moves past it; false for one that is not compiled or cannot be read
+bool Decode(Source& s, uint32_t pc, uint32_t& off, Insn& i)
+{
+	uint32_t next = off;
+	uint16_t w;
+	if (!s.Next(next, w))
+		return false;
+	for (const DecodeFn family : kFamilies)
+	{
+		uint32_t end = next;
+		i = {};
+		i.off = static_cast<uint16_t>(off);
+		i.opcode = w;
+		if (family(s, pc, end, w, i))
+		{
+			off = end;
+			i.next = static_cast<uint16_t>(off);
+			return true;
+		}
+	}
+	return false;
 }
 }
 
@@ -393,17 +431,8 @@ size_t Translate(Block& b, uint32_t mask, const uint8_t* lowmem, void* pool, voi
 	sljit_emit_enter(c, 0, SLJIT_ARGS2V(P, P), 4, 4, 0);
 	Emitter e { c, b.pc, mask, lowmem, n, b.nbytes, sljit_emit_label(c) };
 	for (uint32_t k = 0; k < n; k++)
-	{
-		const Insn& i = insns[k];
-		switch (i.kind)
-		{
-			case Kind::Move: MoveOperand(e, i, k); break;
-			case Kind::Alu: Alu(e, i); break;
-			case Kind::Bcc: Bcc(e, i, k); break;
-			case Kind::Dbcc: Dbcc(e, i, k); break;
-		}
-	}
-	// the end of the block, which BRA never reaches
+		insns[k].emit(e, insns[k], k);
+	// the end of the block, unless its last instruction never reaches it
 	if (!insns[n - 1].ends)
 	{
 		e.Spend(n);
