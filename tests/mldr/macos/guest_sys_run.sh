@@ -123,6 +123,32 @@ int main(int argc, char **argv)
 	assert(guest_sys_mmap(&gs, 0, 4096, 3, GS_MAP_SHARED, (int32_t)shm_fd, 0, &a) == 0);
 	assert((a & (GMEM_HOST_PAGE - 1)) == 0);
 	assert(guest_sys_close(&gs, shm_fd) == 0);
+
+	/* a dup of stdin or stdout (real files opened read-write) is never mapped shared, read-only or not; private still works */
+	{
+		char sp[PATH_MAX], chk[8] = { 0 };
+		snprintf(sp, sizeof sp, "%s/stdio.bin", scratch);
+		int sf = open(sp, O_CREAT | O_RDWR | O_TRUNC, 0600);
+		assert(sf >= 0 && ftruncate(sf, (off_t)GMEM_HOST_PAGE) == 0 && pwrite(sf, "ABCD", 4, 0) == 4);
+		int save0 = dup(0), save1 = dup(1);
+		assert(save0 >= 3 && save1 >= 3 && dup2(sf, 0) == 0 && dup2(sf, 1) == 1 && close(sf) == 0);
+		for (uint64_t src = 0; src < 2; src++) {
+			uint64_t k[3] = { 0 }, m = 0;
+			int hfd = 0;
+			assert(guest_sys_dup(&gs, src, &k[0]) == 0);
+			assert(guest_sys_dup2(&gs, src, 100 + src, &k[1]) == 0);
+			assert(guest_sys_fcntl_check(&gs, src, F_DUPFD, 10, "t", 0, &hfd, &k[2]) == 0);
+			assert(guest_sys_mmap(&gs, 0, 4096, 1, GS_MAP_SHARED, (int32_t)src, 0, &m) == EBADF); /* fd 0 to 2 themselves */
+			for (int i = 0; i < 3; i++) {
+				assert(guest_sys_mmap(&gs, 0, 4096, 1, GS_MAP_SHARED, (int32_t)k[i], 0, &m) == EACCES); /* shared read-only */
+				assert(guest_sys_mmap(&gs, 0, 4096, 3, GS_MAP_SHARED, (int32_t)k[i], 0, &m) == EACCES); /* shared read-write */
+				assert(pread(0, chk, 4, 0) == 4 && memcmp(chk, "ABCD", 4) == 0);
+			}
+			assert(guest_sys_mmap(&gs, 0, 4096, 1, GS_MAP_PRIVATE, (int32_t)k[0], 0, &m) == 0 && memcmp(win + m, "ABCD", 4) == 0);
+			for (int i = 0; i < 3; i++) assert(guest_sys_close(&gs, k[i]) == 0);
+		}
+		assert(dup2(save0, 0) == 0 && dup2(save1, 1) == 1 && close(save0) == 0 && close(save1) == 0);
+	}
 	assert(guest_sys_mmap(&gs, 0x300800, 4096, 3, GS_MAP_FIXED | GS_MAP_PRIVATE | GS_MAP_ANON, -1, 0, &a) == EINVAL);
 	assert(guest_sys_mmap(&gs, 0x300000, 4096, 3, GS_MAP_FIXED | GS_MAP_PRIVATE | GS_MAP_ANON, -1, 0, &a) == 0);
 	*(volatile uint8_t *)(win + 0x300000) = 0x5a;
@@ -243,6 +269,23 @@ clang -arch arm64 -O2 -Wall -Wextra -Werror -fno-builtin -fno-stack-protector -f
 clang -O2 -Wall -Wextra -Werror -I"$MLDR" "$OUT/unit.c" "$MLDR/guest_sys.c" "$MLDR/winalloc.c" "$OUT/gmem.o" -o "$OUT/unit"
 "$OUT/unit" "$OUT/scratch"
 echo "  ok: guest_sys.{h,c} C unit suite passed at -O2"
+# the stdio-dup check must be what refuses: without it, and with a version that refuses only writable maps, the unit dies at the named assert
+stdio_mutant() { # NAME NEW_TEXT
+	python3 -I - "$MLDR/guest_sys.c" "$OUT/gs_mut.c" "$2" <<'PY'
+import sys
+s = open(sys.argv[1]).read()
+old = "if (shared && guest_sys_shares_stdio(gs, (uint64_t)(uint32_t)fd)) return EACCES;"
+assert s.count(old) == 1
+open(sys.argv[2], "w").write(s.replace(old, sys.argv[3]))
+PY
+	clang -O2 -Wall -Wextra -Werror -I"$MLDR" "$OUT/unit.c" "$OUT/gs_mut.c" "$MLDR/winalloc.c" "$OUT/gmem.o" -o "$OUT/unit_mut"
+	local rc=0
+	"$OUT/unit_mut" "$OUT/scratch" > "$OUT/unit_mut.out" 2>&1 || rc=$?
+	[ "$rc" != 0 ] && grep -q '== EACCES' "$OUT/unit_mut.out" || fail "stdio mutant '$1' was not caught at the EACCES check (rc=$rc)"
+	echo "  ok: mutant '$1' dies at: $(grep -o 'Assertion failed: ([^)]*' "$OUT/unit_mut.out" | head -1 | cut -c1-90)"
+}
+stdio_mutant "stdio shared-map check dropped" ""
+stdio_mutant "only writable shared maps refused" "if (shared && (prot & 2) && guest_sys_shares_stdio(gs, (uint64_t)(uint32_t)fd)) return EACCES;"
 # gmem_map and gmem_unmap are renamed for guest_sys.c and unit2.c only, so unit2 can fail the map after the fixed-map unmap, and make the unmap report an error after it unmapped
 cat > "$OUT/unit2.c" <<'EOF'
 #include "guest_sys.h"

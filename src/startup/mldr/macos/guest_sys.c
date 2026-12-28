@@ -242,6 +242,9 @@ int guest_sys_mmap(struct guest_sys *gs, uint64_t addr, uint64_t len, uint64_t p
 		int fl = fcntl(hfd, F_GETFL);
 		if (fl < 0 || fstat(hfd, &st) != 0) return EBADF;
 		if (!S_ISREG(st.st_mode)) return ENODEV;
+		/* a dup of stdin or stdout can be a file the guest may use in one direction only: a shared map reads and, after
+		 * mprotect, writes it whatever prot says */
+		if (shared && guest_sys_shares_stdio(gs, (uint64_t)(uint32_t)fd)) return EACCES;
 		if ((fl & O_ACCMODE) == O_WRONLY || (shared && (prot & 2) && (fl & O_ACCMODE) != O_RDWR)) return EACCES;
 	}
 	uint64_t at = 0;
