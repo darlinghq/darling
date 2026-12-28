@@ -102,10 +102,12 @@ for s in "${SECTIONS[@]}"; do
 	uint8_t *px'
 		;;
 	evq)
-		section evq evq_test 42
+		section evq evq_test 43
 		mut evq_test dh_evq.h "a drag of another button does not join" 'return l->type == e->type && l->code == e->code;' 'return l->type == e->type;'
 		mut evq_test dh_evq.h "two moves with nothing waiting stay two" 'if (!q->blocked || q->count == 0 ||' 'if (q->count == 0 ||'
 		mut evq_test dh_evq.h "keys and button downs never join" '(e->type != DH_EV_MOUSE_MOVE && e->type != DH_EV_MOUSE_DRAG)) return 0;' '0) return 0;'
+		mut evq_test dh_evq.h "a scroll position is clamped" 'e->type > DH_EV_SCROLL) return;' 'e->type > DH_EV_MOUSE_DRAG) return;'
+		mut evq_test dh_evq.h "key events are not clamped" 'e->type > DH_EV_SCROLL) return;' 'e->type > DH_EV_KEY_DOWN) return;'
 		mut evq_test dh_evq.h "4096 events are accepted" 'if (q->count >= DHQ_MAX) return' 'if (q->count >= DHQ_MAX - 1) return'
 		mut evq_test dh_evq.h "the 4097th reports overflow" 'if (q->count >= DHQ_MAX) return' 'if (q->count > DHQ_MAX) return'
 		mut evq_test dh_evq.h "a RESIZE changes the clamping only for later events" '	dhq_clamp(&e, &q->told);

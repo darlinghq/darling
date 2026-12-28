@@ -27,9 +27,9 @@ static inline void dhq_init(dhq *q, uint32_t w, uint32_t h, uint32_t scale_pct, 
 }
 static inline uint32_t dhq_clampd(uint32_t v, uint32_t max) { return v < 1 ? 1 : v > max ? max : v; }
 
-// Pointer events: top-left origin, inside the told size. INSIDE is the caller's business and already set.
+// Pointer events, scrolling included (its amounts are in code): top-left origin, inside the told size. INSIDE is the caller's business and already set.
 static inline void dhq_clamp(dh_event *e, const dhq_geom *g) {
-	if (e->type < DH_EV_MOUSE_MOVE || e->type > DH_EV_MOUSE_DRAG) return;
+	if (e->type < DH_EV_MOUSE_MOVE || e->type > DH_EV_SCROLL) return;
 	e->x = e->x < 0 ? 0 : e->x >= (int32_t)g->w ? (int32_t)g->w - 1 : e->x;
 	e->y = e->y < 0 ? 0 : e->y >= (int32_t)g->h ? (int32_t)g->h - 1 : e->y;
 }
