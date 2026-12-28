@@ -465,19 +465,23 @@ static void exit_to_shell(struct sc *s)
 	CHECK("no instruction of the application ran after it", reg32(s, R_D(0)) == s->e.init_d[0]);
 }
 
-/* SysError takes its code in D0. A debugger break returns, with the stack as it was; any other system error ends the program. */
+/* SysError takes its code in D0 and ends the program. */
 static void sys_error(struct sc *s)
 {
+	uint8_t *text = at(s, NAME_BUF(s), 16);
+
+	memcpy(text, "\013Range Check", 12);
 	eng_start(s, APP(s), 0);
-	PUT(s, APP(s), 0x303C, 0xFE15, 0xA9C9, 0x2E3C, 0x0000, 0x0001, RTS);  /* move.w #-491,d0; _SysError; move.l #1,d7; rts */
+	PUT(s, APP(s), 0x303C, 0x0019, 0xA9C9, 0x2E3C, 0x0000, 0x0001, RTS);  /* move.w #25,d0; _SysError; move.l #1,d7; rts */
 	run(s);
-	CHECK("SysError(strUserBreak) returns to the application", returned(s) && reg32(s, R_D(7)) == 1);
+	CHECK("SysError ends the program", s->last == CLASSIC_NATIVE_FAILED && !returned(s));
+	CHECK("... and the report names the code in D0", strstr(s->err.message, "system error 25") != NULL);
 
 	eng_start(s, APP(s), 0);
-	PUT(s, APP(s), 0x303C, 0x0019, 0xA9C9, 0x2E3C, 0x0000, 0x0001, RTS);  /* SysError(25) */
+	PUT(s, APP(s), 0x2F3C, HI(NAME_BUF(s)), LO(NAME_BUF(s)), 0x303C, 0xFE15, 0xA9C9, RTS);  /* move.l #text,-(sp); SysError(-491) */
 	run(s);
-	CHECK("SysError with a system error ends the program", s->last == CLASSIC_NATIVE_FAILED && !returned(s));
-	CHECK("... and the report names the code", strstr(s->err.message, "system error 25") != NULL);
+	CHECK("SysError(strUserBreak) ends the program", s->last == CLASSIC_NATIVE_FAILED);
+	CHECK("... and the report repeats the message", strstr(s->err.message, "system error -491 (SysError): Range Check") != NULL);
 }
 
 static void hwpriv_call(struct sc *s, uint32_t selector)
