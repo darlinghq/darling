@@ -509,7 +509,9 @@ foreach (entry IN ITEMS
 		"xnu_f_setnosigpipe_pipe|xnu/darling/tests/f-setnosigpipe-pipe.c||"
 		"libxpc_endpoint_connection_end|libxpc/test/endpoint-connection-end.c||"
 		"objc4_tagged_pointer_class|objc4/tests/tagged-pointer-class.m|Foundation|"
-		"xpc_string_wire|libxpc/test/string-wire.c||")
+		"xpc_string_wire|libxpc/test/string-wire.c||"
+		"appkit_box_content_view|cocotron/tests/appkit-box-content-view.m|AppKit|DISPLAY"
+		"appkit_nib_custom_view_attributes|cocotron/tests/appkit-nib-custom-view-attributes.m|AppKit,QuartzCore|DISPLAY")
 	string(REPLACE "|" ";" entry "${entry};")
 	list(GET entry 0 name)
 	list(GET entry 1 source)
@@ -547,6 +549,17 @@ foreach (entry IN ITEMS
 		endif()
 		add_test(NAME ${target} COMMAND ${runner} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+	endforeach()
+endforeach()
+
+# These read a nib next to the program.
+foreach (name IN ITEMS box_content_view nib_custom_view_attributes)
+	string(REPLACE "_" "-" nib "appkit-${name}.nib")
+	foreach (arch IN ITEMS x86_64 i386)
+		if (TARGET appkit_${name}_${arch})
+			add_custom_command(TARGET appkit_${name}_${arch} POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+				"${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/${nib}" "$<TARGET_FILE_DIR:appkit_${name}_${arch}>/${nib}")
+		endif()
 	endforeach()
 endforeach()
 
