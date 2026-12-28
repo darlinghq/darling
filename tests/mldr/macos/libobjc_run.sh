@@ -76,6 +76,13 @@ for s in objc_debug_isa_class_mask objc_debug_isa_magic_mask objc_debug_isa_magi
 done
 echo "  ok: $(printf '%s\n' "$imports" | wc -l | tr -d ' ') imports all provided, one initialiser, ISA debug variables exported"
 
+# libSystem's unwind tables (-funwind-tables) must not add rebase or bind info or a fixup chain: our dyld needs none, and an exception thrown
+# through libSystem's frames needs __unwind_info
+[ -z "$(otool -l "$MD/libSystem.B.dylib" | awk '($1 == "rebase_size" || $1 == "bind_size") && $2 != 0')" ] \
+	&& ! otool -l "$MD/libSystem.B.dylib" | grep -q 'LC_DYLD_CHAINED_FIXUPS' \
+	&& otool -l "$MD/libSystem.B.dylib" | grep -q 'sectname __unwind_info' || { echo "FAIL: libSystem has rebase/bind/fixup info or no __unwind_info"; exit 3; }
+echo "  ok: libSystem has __unwind_info, rebase_size 0, bind_size 0, no chained fixups"
+
 echo "== prepare dyld + launch"
 CF=(-arch "$HOST_ARCH" -O2 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr")
 clang "${CF[@]}" -c "$MLDR/macho_map.c" -o "$TM/macho_map.o"
@@ -98,10 +105,16 @@ OUTNAME=libobjrun_early.dylib hdylib -DAS_EARLY -install_name @rpath/libobjrun_e
 	&& clang "${HF[@]}" -dynamiclib -DAS_DYLIB -fno-objc-arc "$MODES" -undefined dynamic_lookup -o "$H/libobjc_run_dyl.dylib" \
 	&& clang "${HF[@]}" -DDLONLY "$MODES" -o "$H/dlonly" \
 	&& clang -arch "$HOST_ARCH" "$H/main.o" "$H/exc.o" "$H/arc.o" -L"$H" -lobjrun_early -lobjrun_chainA -lobjc -Wl,-rpath,@executable_path -Wl,-export_dynamic -o "$H/run" || { echo "FAIL: host build"; exit 2; }
-codesign -s - -f "$H/run" "$H/dlonly" "$H"/*.dylib 2> /dev/null
+NSRC="$HERE/libobjc_noload.m"; MSRC="$HERE/libobjc_more.m"
+clang "${HF[@]}" -fno-objc-arc "$MSRC" -lobjc -o "$H/more" && clang "${HF[@]}" -fno-objc-arc "$NSRC" -lobjc -o "$H/noload" \
+	&& clang -arch "$HOST_ARCH" -O1 -Wall -Werror "$HERE/libobjc_dlerr.c" -o "$H/dlerr" || { echo "FAIL: host build of the second program"; exit 2; }
+codesign -s - -f "$H/run" "$H/dlonly" "$H/more" "$H/noload" "$H/dlerr" "$H"/*.dylib 2> /dev/null
 bound "$H/run" "$H/libobjc_run_dyl.dylib" > "$TM/host.out" 2> "$TM/host.err" || { echo "FAIL: host run rc=$?"; cat "$TM/host.out"; exit 4; }
 OBJC_PRINT_LOAD_METHODS=YES bound "$H/run" "$H/libobjc_run_dyl.dylib" 2>&1 > /dev/null | sed 's/^objc\[[0-9]*\]: //' | grep 'LOAD: .*T_Load' > "$TM/host.load"
 bound "$H/dlonly" /usr/lib/libobjc.A.dylib > "$TM/host.dl.out"
+bound "$H/more" > "$TM/host.more.out"
+bound "$H/dlerr" > "$TM/host.dlerr.out"
+[ "$(tail -1 "$TM/host.more.out")" = DONE ] && [ "$(cat "$TM/host.dlerr.out")" = "dlerror: null" ] || { echo "FAIL: host run of the second program"; exit 4; }
 grep -qx DONE "$TM/host.out" && grep -qx DONE "$TM/host.dl.out" || { echo "FAIL: host run did not finish"; exit 4; }
 [ "$(grep -c '' "$TM/host.out")" -gt 60 ] || { echo "FAIL: host output too short"; exit 4; }
 echo "  ok: $(grep -c '' "$TM/host.out") lines"
@@ -147,6 +160,9 @@ mkguest() {
 	&& gdylib -DAS_CHAIN -DCHAIN_ID=A -DCHAIN_DEP=B "$GLO" -L"$d" -lobjrun_chainB -install_name /app/libobjrun_chainA.dylib "$MODES" -o "$d/libobjrun_chainA.dylib" \
 	&& gdylib -DAS_DYLIB "$GLO" -install_name /app/libobjc_run_dyl.dylib "$MODES" -o "$d/libobjc_run_dyl.dylib" \
 	&& clang "${GUEST_ARCH[@]}" "${GCF[@]}" -DDLONLY "${GLINK[@]}" -Wl,-e,_main "$MODES" -o "$d/dlonly" \
+	&& clang "${GUEST_ARCH[@]}" "${GCF[@]}" -fno-objc-arc "${GLINK[@]}" -Wl,-e,_main "$GLO" "$LD_OUT/libdispatch.dylib" "$CXX_OUT/libc++abi.dylib" "$MSRC" -o "$d/more" \
+	&& clang "${GUEST_ARCH[@]}" "${GCF[@]}" -fno-objc-arc "${GLINK[@]}" -Wl,-e,_main "$GLO" "$NSRC" -o "$d/noload" \
+	&& clang "${GUEST_ARCH[@]}" "${GCF[@]}" -Wno-unused-command-line-argument -x c "${GLINK[@]}" -Wl,-e,_main "$HERE/libobjc_dlerr.c" -o "$d/dlerr" \
 	&& clang "${GUEST_ARCH[@]}" -Wl,-e,_main -Wl,-export_dynamic "${GLINK[@]}" -L"$d" -lobjrun_early -lobjrun_chainA "$GLO" "$LD_OUT/libdispatch.dylib" \
 		"$CXX_OUT/libc++abi.dylib" "$TM/guest/main.o" "$TM/guest/exc.o" "$TM/guest/arc.o" -o "$d/run" || return 1
 	for n in "$d"/*; do codesign -s - -f "$n" 2> /dev/null; done
@@ -160,6 +176,7 @@ mkroot() {
 	cp "$1" "$R/usr/lib/libSystem.B.dylib"
 	cp "$LD_OUT/libdispatch.dylib" "$CXX_OUT/libc++.1.dylib" "$CXX_OUT/libc++abi.dylib" "$R/usr/lib/"
 	[ -z "${2:-}" ] || cp "$2" "$R/usr/lib/libobjc.A.dylib"
+	[ -z "${2:-}" ] || [ ! -f "$(dirname "$2")/libobjc-trampolines.dylib" ] || cp "$(dirname "$2")/libobjc-trampolines.dylib" "$R/usr/lib/"
 	cp "$TM/guest/app"/* "$R/app/"
 	R="$(cd "$R" && pwd -P)"
 }
@@ -167,7 +184,7 @@ mkroot() {
 gun() {
 	local prog="$1"; shift
 	rc=0
-	bound env -i ${OBJC_ENV:-} "$TM/launch" --root "$R" "$TM/dyld" "$R/app/$prog" "$@" > "$TM/g.out" 2> "$TM/g.err" || rc=$?
+	bound env -i ${OBJC_ENV:-} "$TM/launch" --root "$R" ${VCH:+--vchroot} "$TM/dyld" "$R/app/$prog" "$@" > "$TM/g.out" 2> "$TM/g.err" || rc=$?
 }
 # guest_ok: the whole differential for the root as it stands. The reason for a failure is in $TM/why.out.
 guest_ok() {
@@ -195,8 +212,24 @@ guest_ok() {
 	diff "$TM/host.dl.out" "$TM/g.out" > "$TM/why.out" || return 1
 }
 
+# more_ok: the second program equals the host's, which includes the block trampolines; a program that never loads libobjc finds no dlerror
+# text left by libSystem's lookup; and "+[NSObject load]" (libobjc's own image) is sent exactly once with libSystem's _objc_init call
+more_ok() {
+	OBJC_ENV="" gun more
+	[ "$rc" = 0 ] || { echo "more rc=$rc: $(head -c 300 "$TM/g.err")" > "$TM/why.out"; return 1; }
+	diff "$TM/host.more.out" "$TM/g.out" > "$TM/why.out" || return 1
+	OBJC_ENV="" gun dlerr
+	[ "$rc" = 0 ] && diff "$TM/host.dlerr.out" "$TM/g.out" > "$TM/why.out" || { echo "dlerror text left over (rc=$rc): $(cat "$TM/g.out")" > "$TM/why.out"; return 1; }
+	OBJC_ENV="OBJC_PRINT_LOAD_METHODS=YES" gun noload
+	[ "$(grep -c "LOAD: +\[NSObject load\]" "$TM/g.err")" -ge 1 ] || { echo "no +[NSObject load] without a +load of the program's own" > "$TM/why.out"; return 1; }
+	[ "$(sed 's/^objc\[[0-9]*\]: //' "$TM/g.err" | grep -v '^$' | uniq | grep -c "LOAD: +\[NSObject load\]")" = 1 ] || { echo "+[NSObject load] not exactly once" > "$TM/why.out"; return 1; }
+}
+
 echo "== guest vs host (differential)"
 mkroot "$MD/libSystem.B.dylib" "$LO"
+more_ok || { echo "FAIL: second program differs"; head -40 "$TM/why.out"; exit 4; }
+VCH=1 more_ok || { echo "FAIL: second program differs under --vchroot"; head -40 "$TM/why.out"; exit 4; }
+echo "  ok: trampolines, dispose, blocks, exchange, setClass, thread-exit drain, COPY, forward handler: $(grep -c '' "$TM/host.more.out") lines equal; no dlerror left; NSObject load once"
 guest_ok || { echo "FAIL: guest differs"; head -40 "$TM/why.out"; exit 4; }
 echo "  ok: $(grep -c '' "$TM/host.out") output lines equal, +load logged as on the host, libobjc's own +load once, dlopen-only libobjc works"
 
@@ -232,8 +265,8 @@ sys.exit("FAIL: ISA debug variables differ from the x86_64-style layout: %s" % b
 PY
 
 echo "== mutation probes (each must be caught; a signal exit such as 137 is not a catch)"
-caught() { # NAME: guest_ok must fail, and not by a kill
-	if guest_ok; then echo "FAIL: mutation $1 not caught"; exit 6; fi
+caught() { # NAME [FUNCTION, default guest_ok]: it must fail, and not by a kill
+	if "${2:-guest_ok}"; then echo "FAIL: mutation $1 not caught"; exit 6; fi
 	case "$rc" in 137|9) echo "FAIL: mutation $1 died of a kill (rc=$rc), which proves nothing"; exit 6 ;; esac
 	echo "  ok: $1 caught ($(head -c 90 "$TM/why.out" | tr '\n' ' '))"
 }
@@ -248,14 +281,15 @@ PY
 }
 newsrc() { rm -rf "$TM/mut_src"; mkdir -p "$TM/mut_src"; cp -R "$OBJC4/runtime" "$TM/mut_src/runtime"; cp "$OBJC4/unexported_symbols" "$OBJC4/interposable.txt" "$TM/mut_src/"; }
 
-# 1. libSystem no longer calls _objc_init. libobjc's own constructor starts the runtime, and dyld sends libobjc's own image its init (and so its
-# +load) even though the registration came from inside that image's initialisation, so nothing is observable: the probe asserts that the
-# self-start really covers it. Both starts removed is the mutation that must be caught.
+# 1. libSystem no longer calls _objc_init. libobjc's own constructor then starts the runtime, but only after dyld has begun initialising libobjc's
+# image, so the notifier never sends that image its init: libobjc's own +load ("+[NSObject load]") is not sent. The main program does not show
+# it, because T_Load_A's +load schedules its superclass NSObject; the noload program (below) does. So the differential still passes, and the
+# call is tested by that program. Both starts removed is the mutation that must be caught here.
 mach_mutate obj_noinit libsystem_dyld.c 's/if (objc_init) objc_init();//'
 NOINIT="$MUT"
 mkroot "$NOINIT" "$LO"
 guest_ok || { echo "FAIL: without libSystem's call the self-start does not cover it"; head -20 "$TM/why.out"; exit 6; }
-echo "  ok: libSystem's _objc_init call alone is not observable (the self-start covers it), as designed"
+echo "  ok: without libSystem's call the main program still passes (the self-start runs the runtime, NSObject's +load is scheduled by its subclass)"
 mkdir -p "$TM/mut_ss"; printf 'void libobjc_selfstart_removed(void) {}\n' > "$TM/mut_ss/selfstart.c"
 SELFSTART="$TM/mut_ss/selfstart.c" libobjc_build nostart "$MD" "$OBJC4"
 mkroot "$NOINIT" "$TM/nostart/libobjc.A.dylib"; caught "neither libSystem's _objc_init call nor the self-start"
@@ -281,6 +315,51 @@ mutate_file "$TM/mut_src/runtime/objc-os.mm" "_dyld_objc_notify_register(&map_im
 	"_dyld_objc_notify_register(&map_images, [](const char *, const struct mach_header *) {}, unmap_image);"
 libobjc_build noinitcb "$MD" "$TM/mut_src" 2> /dev/null || true
 mkroot "$MD/libSystem.B.dylib" "$TM/noinitcb/libobjc.A.dylib"; caught "dyld init callback dropped"
+
+# 6. what the second program covers. The libobjc mutations are changes to the fetched source; each needs its own build of libobjc.
+mkroot "$MD/libSystem.B.dylib" "$LO"
+more_ok || { echo "FAIL: baseline second program"; exit 6; }
+# the libSystem call for libobjc's own image: with it removed and nothing else changed, a program without a +load sees no NSObject load
+mkroot "$NOINIT" "$LO"
+OBJC_ENV="OBJC_PRINT_LOAD_METHODS=YES" gun noload
+[ "$(grep -c "LOAD: +\[NSObject load\]" "$TM/g.err")" = 0 ] || { echo "FAIL: NSObject load runs without libSystem's _objc_init call"; exit 6; }
+echo "  ok: without libSystem's _objc_init call a program with no +load never sends +[NSObject load]"
+srcmut() { # NAME FILE OLD NEW
+	newsrc
+	mutate_file "$TM/mut_src/runtime/$2" "$3" "$4"
+	libobjc_build "$1" "$MD" "$TM/mut_src" 2> /dev/null || true
+	mkroot "$MD/libSystem.B.dylib" "$TM/$1/libobjc.A.dylib"; caught "$1" more_ok
+}
+mkdir -p "$TM/mut_ss2"; sed 's/_Block_use_RR2(&callbacks);//' "$OBJC_DIR/selfstart.c" > "$TM/mut_ss2/selfstart.c"
+cmp -s "$OBJC_DIR/selfstart.c" "$TM/mut_ss2/selfstart.c" && { echo "FAIL: selfstart mutation changed nothing"; exit 6; }
+SELFSTART="$TM/mut_ss2/selfstart.c" libobjc_build noblockcb "$MD" "$OBJC4"
+mkroot "$MD/libSystem.B.dylib" "$TM/noblockcb/libobjc.A.dylib"; caught "Block callbacks not registered" more_ok
+srcmut exchange_noop objc-runtime-new.mm "void method_exchangeImplementations(Method m1, Method m2)
+{
+    if (!m1  ||  !m2) return;" "void method_exchangeImplementations(Method m1, Method m2)
+{
+    return;"
+srcmut thread_pool_kept NSObject.mm "if (!page->empty()) objc_autoreleasePoolPop(page->begin());  // pop all of the pools" "(void)page;"
+srcmut copy_as_retain objc-references.mm "_value = ((id(*)(id, SEL))objc_msgSend)(_value, @selector(copy));" "_value = objc_retain(_value);"
+srcmut setclass_noop objc-class.mm "Class object_setClass(id obj, Class cls)
+{
+    if (!obj) return nil;" "Class object_setClass(id obj, Class cls)
+{
+    if (!obj || cls) return nil;"
+srcmut forward_ignored objc-runtime.mm "    _objc_forward_handler = fwd;" "    (void)fwd;"
+srcmut setter_retains objc-accessors.mm "newValue = [newValue copyWithZone:nil];" "newValue = objc_retain(newValue);"
+# libSystem: the checks that malloc_size and vm_remap and the dlerror clean-up added
+mach_mutate obj_msize libsystem_malloc.c '/^size_t malloc_size(/,/^}/ s/owned_locked(p) ? blk_size(p) : 0/blk_size(p)/'
+mkroot "$MUT" "$LO"; caught "malloc_size reads the header of any pointer" more_ok
+mach_mutate obj_remap libsystem_mach.c '/^kern_return_t vm_remap(/,/^}/ s/return mach_vm_remap(.*/return KR_FAILURE;/'
+mkroot "$MUT" "$LO"; caught "vm_remap fails" more_ok
+mach_mutate obj_dlerr libsystem_dyld.c 's/if (!objc_init) (void)dlerror();//'
+mkroot "$MUT" "$LO"; caught "stale dlerror after the _objc_init lookup" more_ok
+mach_mutate obj_unw_libc libc/build_libc.sh 's/ -O2 -funwind-tables -ffreestanding/ -O2 -ffreestanding/'
+mkroot "$MUT" "$LO"; caught "no unwind tables in musl's objects (qsort, bsearch)" more_ok
+mach_mutate obj_unw_sys build.sh 's/ -O2 -funwind-tables -ffreestanding/ -O2 -ffreestanding/'
+mkroot "$MUT" "$LO"; caught "no unwind tables in libSystem's own objects (pthread_once)" more_ok
+mkroot "$MD/libSystem.B.dylib" "$LO"
 
 if [ "${BENCH:-0}" = 1 ]; then
 	echo "== lock cost, ns per call (host libobjc, then ours; three runs each, the middle one is the median of the loop)"

@@ -71,8 +71,8 @@ __attribute__((visibility("default"))) int dyl_run(void) { return [T_Dyl answer]
 
 #elif defined(AS_EARLY)
 // ---------------------------------------------------------------------------------------------------------------------------------
-// This image does not link libobjc. Its constructor runs before libobjc's own initialiser would, so the runtime must have been started
-// before it, by libSystem's initializer on macOS and on our libSystem.
+// This image does not link libobjc, so its constructor does not depend on libobjc's: the runtime must already be started when it runs, by
+// libSystem's _objc_init call or by libobjc's own self-start (either alone is enough; with both removed objc_getClass finds nothing).
 __attribute__((constructor)) static void early_ctor(void)
 {
 	void *(*getClass)(const char *) = (void *(*)(const char *))dlsym(RTLD_DEFAULT, "objc_getClass");
