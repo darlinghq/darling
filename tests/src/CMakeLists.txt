@@ -2156,10 +2156,15 @@ endif()
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftTeaFoundation AND "x86_64" IN_LIST DARLING_ARCHS)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
 	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
-	foreach (topic di async lifecycle collections binary routing misc)
+	foreach (topic di async lifecycle collections binary routing misc charts)
+		set(frameworks TeaFoundation)
+		if (topic STREQUAL "charts")
+			list(APPEND frameworks TeaCharts)
+		endif()
+		list(TRANSFORM frameworks PREPEND swift OUTPUT_VARIABLE libraries)
 		add_darling_swift_object(teafoundation_${topic}_test PROGRAM
 			SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/teafoundation_${topic}_swift.swift"
-			MODULES Foundation Combine TeaFoundation
+			MODULES Foundation Combine ${frameworks}
 			FLAGS -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap
 				-Xcc -fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/TeaFoundation/shim/module.modulemap)
 		set(test teafoundation_${topic}_swift_x86_64)
@@ -2167,8 +2172,8 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftTeaFoundation AND "x86_64" IN_LIST DAR
 		set_target_properties(${test} PROPERTIES LINKER_LANGUAGE C)
 		set_property(TARGET ${test} APPEND_STRING PROPERTY LINK_FLAGS
 			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
-		add_dependencies(${test} swiftTeaFoundation)
-		target_link_libraries(${test} swiftTeaFoundation swiftCombine swiftos Foundation objc "${swift_dir}/libswiftCore.dylib" swiftFoundation)
+		add_dependencies(${test} ${libraries})
+		target_link_libraries(${test} ${libraries} swiftCombine swiftos Foundation objc "${swift_dir}/libswiftCore.dylib" swiftFoundation)
 		add_test(NAME ${test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${test}>)
 		set_tests_properties(${test} PROPERTIES TIMEOUT 120)
 	endforeach()
