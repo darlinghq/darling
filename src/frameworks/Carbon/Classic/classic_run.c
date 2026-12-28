@@ -120,6 +120,11 @@ struct run {
 	} *unserved;
 	unsigned nunserved, unserved_cap;
 	int report_unserved, unserved_printed;
+	/* the last traps served, for the report of a run that ends on an error: the stub and the address after the trap word */
+	struct recent {
+		uint32_t stub, ret;
+	} recent[8];
+	unsigned nrecent;
 	struct tstate *serving; /* the state that serves the trap now (the engine's thread's), for a routine of the loader that runs the program's code */
 };
 
@@ -572,6 +577,8 @@ static int serve_native(struct run *r, struct tstate *t, uint32_t n)
 	st = &l->img.stubs[n];
 	if (t == &r->main)
 		r->serving = t;
+	if (st->name != NULL && (st->kind == CLASSIC_STUB_TOOLBOX || st->kind == CLASSIC_STUB_OS))
+		remember_trap(r, t, st, n);
 	switch (classic_segload_serve(&l->seg, st, t->regs, &e)) {
 	case CLASSIC_NATIVE_DONE:
 		return 1;
@@ -701,6 +708,74 @@ static uint32_t exception_pc(const struct run *r, const struct tstate *t, unsign
 	return p != NULL ? classic_get32(p) : 0;
 }
 
+/* Keeps the trap that reached a native stub among the last ones; the return address is found as trap_site finds it. */
+static void remember_trap(struct run *r, const struct tstate *t, const struct classic_stub *st, uint32_t n)
+{
+	uint32_t sp = reg32(t, offsetof(struct m68k_regs, a) + 4 * 7), dispatcher, ret;
+	const uint8_t *p = guest_word(r, sp);
+
+	if (p == NULL)
+		return;
+	ret = classic_get32(p);
+	dispatcher = r->l->img.support.address + CLASSIC_DISPATCH_OFFSET;
+	if (st->kind == CLASSIC_STUB_OS && ret >= dispatcher && ret - dispatcher < CLASSIC_DISPATCH_SIZE) {
+		p = guest_word(r, sp + CLASSIC_DISPATCH_SAVED);
+		ret = p != NULL ? classic_get32(p) : 0;
+	}
+	r->recent[r->nrecent % 8] = (struct recent){ n, ret };
+	r->nrecent++;
+}
+
+/* Whether the two bytes at a host address can be read: the kernel refuses to copy from an address that cannot. */
+static int readable_word(const void *p)
+{
+	int fds[2], ok;
+
+	if (pipe(fds) != 0)
+		return 0;
+	ok = write(fds[1], p, 2) == 2;
+	close(fds[0]);
+	close(fds[1]);
+	return ok;
+}
+
+/* What a run that the program cannot go on with leaves to be found out by: the instruction words at the pc, the registers and the
+   last traps. */
+static void report_state(struct run *r, struct tstate *t, uint32_t pc)
+{
+	char line[256], at[48];
+	size_t used = 0;
+	unsigned i, count = r->nrecent < 8 ? r->nrecent : 8;
+
+	for (i = 0; i < 8; i++) {
+		const uint32_t address = pc + 2 * i;
+		const uint8_t *p = classic_image_at(&r->l->img, address, 2);
+
+		if (p == NULL)
+			p = cg_host(&r->l->env, address);
+		if (p == NULL || !readable_word(p))
+			break;
+		used += snprintf(line + used, sizeof line - used, " %04x", classic_get16(p));
+	}
+	fprintf(r->err, "  instruction words at 0x%08x:%s\n", pc, used ? line : " not readable");
+	for (i = 0; i < 16; i += 8) {
+		unsigned k;
+
+		used = 0;
+		for (k = 0; k < 8; k++)
+			used += snprintf(line + used, sizeof line - used, " %08x",
+				reg32(t, offsetof(struct m68k_regs, d) + 4 * (i + k)));
+		fprintf(r->err, "  %s:%s\n", i ? "A0-A7" : "D0-D7", line);
+	}
+	for (i = 0; i < count; i++) {
+		const struct recent *last = &r->recent[(r->nrecent - count + i) % 8];
+
+		if (last->stub < r->l->img.nstubs && r->l->img.stubs[last->stub].name != NULL)
+			fprintf(r->err, "  trap %s from %s\n", r->l->img.stubs[last->stub].name,
+				where(r, last->ret >= 2 ? last->ret - 2 : 0, at, sizeof at));
+	}
+}
+
 static void report_stub(struct run *r, struct tstate *t, uint32_t n)
 {
 	const struct classic_launch *l = r->l;
@@ -722,6 +797,10 @@ static void report_stub(struct run *r, struct tstate *t, uint32_t n)
 		fprintf(r->err, "LaunchCFMApp: %s: the trap %s is not served yet (stub pc 0x%08x)\n", r->path, st->name, pc);
 	else
 		fprintf(r->err, "LaunchCFMApp: %s: native stub %u has no routine (pc 0x%08x)\n", r->path, n, pc);
+	/* the pc of interest: that of the exception, or the trap's */
+	site = st != NULL && st->kind == CLASSIC_STUB_VECTOR ? exception_pc(r, t, st->index)
+		: st != NULL && st->name != NULL ? trap_site(r, t, st) : 0;
+	report_state(r, t, site != 0 ? site : pc);
 }
 
 
