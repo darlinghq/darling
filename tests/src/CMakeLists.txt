@@ -719,7 +719,11 @@ foreach (entry IN ITEMS
 		"quartzcore_shadow_shapes_threads|cocotron/tests/quartzcore-shadow-shapes-threads.m|Foundation,QuartzCore,CoreImage,OpenGL,CoreGraphics|DISPLAY"
 		"coregraphics_path_is_rect|cocotron/tests/coregraphics-path-is-rect.c|CoreGraphics,CoreFoundation|"
 		"foundation_datecomponentsformatter_rounding|foundation/tests/datecomponentsformatter-rounding.m|Foundation|"
-		"xnu_ignored_signal_calls|xnu/darling/tests/ignored-signal-calls.c||")
+		"xnu_ignored_signal_calls|xnu/darling/tests/ignored-signal-calls.c||"
+		"xnu_select_unix2003|xnu/darling/tests/select-unix2003.c||"
+		"xnu_thread_names|xnu/darling/tests/thread-names.c||"
+		"appkit_button_alternate_title|cocotron/tests/appkit-button-alternate-title.m|AppKit|DISPLAY"
+		"coregraphics_cgevent_source_flags_window_system|cocotron/tests/cgevent-source-flags-window-system.m|ApplicationServices|DISPLAY")
 	string(REPLACE "|" ";" entry "${entry};")
 	list(GET entry 0 name)
 	list(GET entry 1 source)
@@ -4032,6 +4036,22 @@ if (DARLING_PPC)
 	add_dependencies(ptrace_attach_ppc_build ptrace_attach_ppc_ppc)
 	add_test(NAME ptrace_attach_ppc COMMAND ${DARLING_TEST_RUNNER}
 		"$<TARGET_PROPERTY:ptrace_attach_ppc_ppc,PPC_FILE>")
+endif()
+
+# libsystem_kernel: calls interrupted by ignored signals, and the UNIX 2003 names of select(), for ppc
+if (DARLING_PPC)
+	foreach (name IN ITEMS ignored-signal-calls select-unix2003)
+		string(REPLACE "-" "_" test "xnu_${name}")
+		darling_ppc_executable(${test}_ppc
+			SOURCES "${CMAKE_SOURCE_DIR}/src/external/xnu/darling/tests/${name}.c"
+			START_FILE crt1.10.5
+			LIBRARIES system)
+		add_custom_target(${test}_ppc_build ALL)
+		add_dependencies(${test}_ppc_build ${test}_ppc_ppc)
+		add_test(NAME ${test}_ppc COMMAND ${DARLING_TEST_RUNNER}
+			"$<TARGET_PROPERTY:${test}_ppc_ppc,PPC_FILE>")
+		set_tests_properties(${test}_ppc PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+	endforeach()
 endif()
 
 # libsystem_kernel: chroot(), sethostname() and the domain name reach the host
