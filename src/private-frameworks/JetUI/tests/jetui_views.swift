@@ -7,6 +7,8 @@ import Foundation
 import JetUI
 import JetUIShims
 
+// Unbuffered, so that a crash does not swallow the checks before it.
+setvbuf(stdout, nil, _IONBF, 0)
 var checks = 0, failures = 0
 func check(_ name: String, _ passed: Bool) {
     checks += 1
@@ -133,6 +135,17 @@ func label(_ text: String) -> NSTextField {
     check("truncated text of two lines", height(2) > height(1) && height(3) > height(2) && height(0) > height(3))
     check("line spacing", height(2, spacing: 10) >= height(2) + 8)
 
+    let tall = NSTextField(labelWithString: "")
+    tall.font = NSFont.systemFont(ofSize: 13)
+    tall.attributedStringValue = NSAttributedString(string: "Tall",
+                                                    attributes: [.font: NSFont.systemFont(ofSize: 30)])
+    tall.maximumNumberOfLines = 1
+    check("text taller than the field's font", tall.measurements(fitting: narrow, in: env).size.height >= 30)
+    let cut = NSTextField(labelWithString: words)
+    cut.font = body
+    cut.lineBreakMode = .byTruncatingTail
+    check("truncating label without a limit", cut.measurements(fitting: narrow, in: env).size.height < height(2))
+
     let long = label(words), short = label("short")
     long.font = body
     short.font = body
@@ -191,7 +204,9 @@ func label(_ text: String) -> NSTextField {
                                                          retry: { retried += 1 })
     let shown = unavailable.view.subviews
     let button = shown.compactMap { $0 as? NSButton }.first
-    if let button, let action = button.action { _ = (button.target as? NSObject)?.perform(action, with: button) }
+    // The action is optional in Apple's headers and not in Darling's.
+    let action: Selector? = button?.action
+    if let button, let action { _ = (button.target as? NSObject)?.perform(action, with: button) }
     check("content unavailable", shown.count == 3 && (shown[1] as? NSTextField)?.stringValue == "No network."
         && retried == 1)
     check("nothing to retry", JUContentUnavailableViewController(

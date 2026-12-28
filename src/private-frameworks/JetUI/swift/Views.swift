@@ -39,14 +39,24 @@ extension NSView {
     }
 }
 
-private extension NSTextField {
+extension NSTextField {
+    var truncates: Bool {
+        switch lineBreakMode {
+        case .byTruncatingHead, .byTruncatingTail, .byTruncatingMiddle: return true
+        default: return false
+        }
+    }
+
     // A truncating cell measures one line, so a copy of the cell that wraps measures a text of several lines.
-    func textSize(in bounds: CGRect) -> CGSize? {
+    fileprivate func textSize(in bounds: CGRect) -> CGSize? {
         guard let cell = self.cell as? NSCell, let probe = cell.copy() as? NSCell else { return nil }
         let lines = maximumNumberOfLines
+        // Without a limit of its own, a truncating field shows one line.
+        let single = lines == 0 && truncates
+        let source = cell.attributedStringValue
         var spacing: CGFloat = 0
-        if lines != 1 {
-            let text = NSMutableAttributedString(attributedString: cell.attributedStringValue)
+        if lines != 1 && !single {
+            let text = NSMutableAttributedString(attributedString: source)
             let whole = NSRange(location: 0, length: text.length)
             text.enumerateAttribute(.paragraphStyle, in: whole, options: []) { value, range, _ in
                 guard let style = (value as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle
@@ -60,10 +70,19 @@ private extension NSTextField {
         }
         var size = probe.cellSize(forBounds: bounds)
         guard lines > 0 else { return size }
-        probe.stringValue = "x"
-        let one = probe.cellSize(forBounds: bounds).height
-        probe.stringValue = "x\nx"
-        let step = probe.cellSize(forBounds: bounds).height - one
+        // The height of a line is that of the tallest of the text's own fonts.
+        var one: CGFloat = 0, pair: CGFloat = 0
+        source.enumerateAttributes(in: NSRange(location: 0, length: source.length), options: []) { found, _, _ in
+            var attributes = found
+            attributes[.paragraphStyle] = nil
+            if attributes[.font] == nil { attributes[.font] = font }
+            probe.attributedStringValue = NSAttributedString(string: "x", attributes: attributes)
+            one = max(one, probe.cellSize(forBounds: bounds).height)
+            probe.attributedStringValue = NSAttributedString(string: "x\nx", attributes: attributes)
+            pair = max(pair, probe.cellSize(forBounds: bounds).height)
+        }
+        guard one > 0 else { return size }
+        let step = pair - one
         size.height = min(size.height, one + CGFloat(lines - 1) * (step + spacing))
         return size
     }
