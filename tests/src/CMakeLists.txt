@@ -4646,3 +4646,9 @@ endfunction()
 
 darling_guest_swift_test(healthkit_swift PROGRAM MODULES HealthKit)
 darling_guest_swift_test(musickit_authorization PROGRAM MODULES MusicKit)
+# GeoToolbox place descriptors as intent values
+darling_guest_swift_test(appintents_system_intent_value MODULES AppIntents)
+if (TARGET swift_GeoToolbox_AppIntents)
+	darling_guest_swift_test(geotoolbox_appintents MODULES AppIntents CoreLocation GeoToolbox
+		FLAGS -enable-cross-import-overlays LIBRARIES swift_GeoToolbox_AppIntents)
+endif()
