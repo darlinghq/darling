@@ -41,6 +41,7 @@
 // theme's colors). Not available: the item color tables of 'ictb' resources, the
 // alert icons and sounds, and the later stages of an alert (each alert is at stage 1).
 
+#include "HIAdoptedDialog.h"
 #include <HIToolbox/Dialogs.h>
 #include <HIToolbox/TextEdit.h>
 #include <HIToolbox/CarbonEvents.h>
@@ -152,6 +153,7 @@ typedef struct Dialog
 	EventHandlerRef sheetHandler;
 	EventLoopTimerRef sheetTimer;	// the button that was hit is being acted on
 	UInt32 sheetCommand;
+	bool adopted;					// over a record that the program made (HIAdoptedDialog.h)
 	struct Dialog* next;
 } Dialog;
 
@@ -236,6 +238,8 @@ static DialogItem* itemOfHandle(Handle h, Dialog** owner)
 {
 	for (Dialog* d = g_dialogs; d && h; d = d->next)
 	{
+		if (d->adopted)
+			continue;	// its handles are the program's and can have changed since the record was read
 		for (int i = 0; i < d->count; i++)
 		{
 			if (d->items[i].text == h || (Handle) d->items[i].control == h || (Handle) d->items[i].data == h)
@@ -1438,19 +1442,26 @@ static Dialog* dialogAt(Point global)
 	return NULL;
 }
 
+// Events belong to a dialog by the window's kind (Inside Macintosh volume I, Dialog Manager, IsDialogEvent): a window that a program
+// made a dialog record of itself and gave another kind keeps its events
+static Dialog* ofDialogKind(Dialog* d)
+{
+	return d && d->adopted && GetWindowKind(d->window) != kDialogWindowKind ? NULL : d;
+}
+
 static Dialog* dialogOfEvent(const EventRecord* e)
 {
 	switch (e->what)
 	{
 		case mouseDown:
-			return dialogAt(e->where);
+			return ofDialogKind(dialogAt(e->where));
 		case updateEvt:
 		case activateEvt:
-			return dialogOf((DialogRef) e->message);
+			return ofDialogKind(dialogOf((DialogRef) e->message));
 		case keyDown:
 		case autoKey:
 		case nullEvent:
-			return dialogOf((DialogRef) FrontWindow());
+			return ofDialogKind(dialogOf((DialogRef) FrontWindow()));
 	}
 	return NULL;
 }
@@ -1893,6 +1904,15 @@ static void disposeDialog(DialogRef theDialog, bool keepItems)
 			Dialog* d = *slot;
 
 			*slot = d->next;
+			if (d->adopted)
+			{
+				WindowRef window = d->window;
+
+				free(d->items);
+				free(d);
+				DisposeWindow(window);
+				return;
+			}
 			if (keepItems)
 				d->ownedItems = NULL;
 			discard(d);
@@ -1932,6 +1952,74 @@ DialogRef GetDialogFromWindow(WindowRef window)
 }
 
 #pragma mark Items
+
+uint8_t _HIDialogsAdopt(void* darlingWindow, const struct _HIAdoptedItem* items, int count, void* textH, int16_t editField, int16_t aDefItem)
+{
+	WindowRef window = darlingWindow;
+	Dialog* d = dialogOf((DialogRef) window);
+
+	if (!window || count < 0 || (d && !d->adopted))
+		return false;
+
+	DialogItem* list = calloc(count ? count : 1, sizeof(DialogItem));
+
+	if (!list)
+		return false;
+	if (!d)
+	{
+		d = calloc(1, sizeof(Dialog));
+		if (!d)
+		{
+			free(list);
+			return false;
+		}
+		d->window = window;
+		d->adopted = true;
+		d->font = g_dialogFont;
+		d->alertIcon = -1;
+		d->eventMask = everyEvent;
+		d->next = g_dialogs;
+		g_dialogs = d;
+	}
+	for (int i = 0; i < count; i++)
+	{
+		DialogItem* item = &list[i];
+
+		item->type = items[i].type;
+		item->bounds = (Rect) { items[i].top, items[i].left, items[i].bottom, items[i].right };
+		item->resourceID = items[i].resourceID;
+		item->proc = (UserItemUPP) items[i].proc;
+		if (isTextItem(item))
+			item->text = items[i].handle;
+		else
+			item->control = (ControlRef) items[i].handle;
+	}
+	free(d->items);
+	d->items = list;
+	d->count = (DialogItemIndex) count;
+	d->te = (TEHandle) textH;
+	d->defaultItem = aDefItem;
+	// the record is over the edit text item that editField names, when it names one
+	d->teItem = textH && editField >= 0 && editField < count && kindOf(&list[editField]) == editText ? editField : -1;
+	d->focus = (DialogItemIndexZeroBased) d->teItem;
+	return true;
+}
+
+void _HIDialogsForget(void* window)
+{
+	for (Dialog** slot = &g_dialogs; *slot; slot = &(*slot)->next)
+	{
+		Dialog* d = *slot;
+
+		if ((void*) d->window == window && d->adopted)
+		{
+			*slot = d->next;
+			free(d->items);
+			free(d);
+			return;
+		}
+	}
+}
 
 void GetDialogItem(DialogRef theDialog, DialogItemIndex itemNo, DialogItemType* itemType, Handle* item, Rect* box)
 {

@@ -1,0 +1,232 @@
+| SPDX-License-Identifier: GPL-3.0-only
+| Copyright (C) 2026 Lubos Dolezel
+| 'CODE' 1 of the dlgrec1 fixture: a program makes a dialog record itself (Inside Macintosh volume I, Dialog Manager, "The DialogRecord
+| Data Type"): a window in a pointer block of its own of 170 bytes, an item list with a static text, an edit text and a user item,
+| each item with its handle, and the fields after the WindowRecord. UpdateDialog draws it and calls the user item's procedure,
+| GetDialogItem gives its handles. A record that does not hold exactly an item list, and a block that holds a WindowRecord only, are
+| not taken for a dialog. Writes the result record to the file "DLGREC1.result" and calls _ExitToShell.
+	.include "dlgrec1.inc"
+	.text
+seg1_start:
+	.word 0, 1
+main:
+	lea G_RECORD(a5),a0
+	moveq #RECORD_SIZE / 4 - 1,d0
+1:	clr.l (a0)+
+	dbra d0,1b
+	move.l #RECORD_MAGIC,G_RECORD + R_MAGIC(a5)
+	pea G_QD + 202(a5)
+	.word _InitGraf
+	.word _InitFonts
+	.word _InitWindows
+	.word _TEInit
+	clr.l -(sp)
+	.word _InitDialogs
+
+	move.l #170,d0
+	.word _NewPtrClear
+	move.l a0,a2				| the storage
+	lea G_RECT(a5),a0			| 40,40 to 200,300
+	move.w #40,(a0)+
+	move.w #40,(a0)+
+	move.w #200,(a0)+
+	move.w #300,(a0)
+	clr.l -(sp)				| the WindowPtr
+	move.l a2,-(sp)				| wStorage
+	pea G_RECT(a5)
+	pea title(pc)
+	move.w #0x0100,-(sp)			| visible
+	move.w #2,-(sp)				| plainDBox
+	move.l #-1,-(sp)			| behind: in front
+	clr.w -(sp)				| goAwayFlag
+	clr.l -(sp)				| refCon
+	.word _NewWindow
+	move.l (sp)+,a3
+	cmp.l a2,a3
+	seq d0
+	and.l #1,d0
+	move.l d0,G_RECORD + R_OWN(a5)
+	move.l a3,-(sp)
+	.word _SetPort
+	move.w #135,108(a2)			| windowKind: the program's own
+
+	lea label+1(pc),a0
+	moveq #5,d0
+	.word _PtrToHand
+	move.l a0,G_LABEL(a5)
+	lea label+1(pc),a0
+	moveq #5,d0
+	.word _PtrToHand
+	move.l a0,G_EDIT(a5)
+
+	lea list(pc),a0
+	moveq #LIST_SIZE,d0
+	.word _PtrToHand
+	move.l a0,a4				| the items handle
+	move.l (a4),a0
+	move.l G_LABEL(a5),2(a0)
+	move.l G_EDIT(a5),2+14(a0)
+	lea user_item(pc),a1
+	move.l a1,2+28(a0)
+
+	move.l a4,156(a2)			| items
+	clr.l 160(a2)				| textH
+	move.w #-1,164(a2)			| editField
+	move.w #-1,166(a2)			| editOpen
+	move.w #1,168(a2)			| aDefItem
+
+	move.l a3,-(sp)
+	move.l 24(a2),-(sp)			| the port's visRgn
+	.word _UpdtDialog
+	move.l G_CALLS(a5),G_RECORD + R_CALLS(a5)
+	move.w #10,d5				| the static text's rectangle
+	bsr any_black
+	move.l d0,G_RECORD + R_LABEL(a5)
+	move.w #40,d5				| the edit text's rectangle
+	bsr any_black
+	move.l d0,G_RECORD + R_EDIT(a5)
+
+	move.w #1,d5
+	bsr get_item
+	move.l G_HANDLE(a5),d0
+	cmp.l G_LABEL(a5),d0
+	seq d0
+	and.l #1,d0
+	move.l d0,G_RECORD + R_GOT1(a5)
+	move.w #3,d5
+	bsr get_item
+	lea user_item(pc),a0
+	cmp.l G_HANDLE(a5),a0
+	seq d0
+	and.l #1,d0
+	move.l d0,G_RECORD + R_GOT3(a5)
+
+	move.l (a4),a0				| the list says six items, its handle holds three
+	move.w #5,(a0)
+	clr.l G_CALLS(a5)
+	move.l a3,-(sp)
+	.word _DrawDialog
+	move.l G_CALLS(a5),G_RECORD + R_BADCOUNT(a5)
+	move.l (a4),a0
+	move.w #2,(a0)
+
+	move.l a2,a0				| the block holds a WindowRecord only; the fields are still behind it
+	move.l #156,d0
+	.word _SetPtrSize
+	clr.l G_CALLS(a5)
+	move.l a3,-(sp)
+	.word _DrawDialog
+	move.l G_CALLS(a5),G_RECORD + R_SHORT(a5)
+
+	move.l a3,-(sp)
+	.word _CloseWindow
+	moveq #1,d0
+	move.l d0,G_RECORD + R_DONE(a5)
+	bsr write_result
+	.word _ExitToShell
+
+| GetDialogItem of the item d5
+get_item:
+	clr.l G_HANDLE(a5)
+	move.l a3,-(sp)
+	move.w d5,-(sp)
+	pea G_TYPE(a5)
+	pea G_HANDLE(a5)
+	pea G_RECT(a5)
+	.word _GetDItem
+	rts
+
+| d0 = 1 if the port has a black pixel in the rectangle of 20 lines from d5, from 10 to 119 across
+any_black:
+	moveq #0,d7
+	move.w d5,d4
+	add.w #20,d4
+1:	move.w #10,d6
+2:	clr.w -(sp)
+	move.w d6,-(sp)
+	move.w d5,-(sp)
+	.word _GetPixel
+	tst.b (sp)+
+	beq 3f
+	moveq #1,d7
+3:	addq.w #1,d6
+	cmp.w #120,d6
+	blt 2b
+	addq.w #1,d5
+	cmp.w d4,d5
+	blt 1b
+	move.l d7,d0
+	rts
+
+| PROCEDURE (theWindow: WindowPtr; itemNo: INTEGER)
+user_item:
+	addq.l #1,G_CALLS(a5)
+	moveq #0,d0
+	move.w 4(sp),d0
+	move.l d0,G_RECORD + R_USERITEM(a5)
+	cmp.l 6(sp),a3
+	seq d0
+	and.l #1,d0
+	move.l d0,G_RECORD + R_USERWIN(a5)
+	move.l (sp)+,a0
+	addq.l #6,sp
+	jmp (a0)
+
+write_result:
+	bsr clear_pb
+	bsr set_name
+	lea G_PB(a5),a0
+	.word _HCreate
+	tst.w d0
+	beq 10f
+	cmp.w #DUP_FN_ERR,d0
+	bne 20f
+10:	bsr clear_pb
+	bsr set_name
+	move.b #FS_WR_PERM,G_PB + IO_PERMSSN(a5)
+	lea G_PB(a5),a0
+	.word _HOpen
+	tst.w d0
+	bne 20f
+	lea G_RECORD(a5),a0
+	move.l a0,G_PB + IO_BUFFER(a5)
+	move.l #RECORD_SIZE,G_PB + IO_REQCOUNT(a5)
+	move.w #FS_FROM_START,G_PB + IO_POSMODE(a5)
+	clr.l G_PB + IO_POSOFFSET(a5)
+	lea G_PB(a5),a0
+	.word _Write
+	lea G_PB(a5),a0
+	.word _Close
+20:	rts
+
+clear_pb:
+	lea G_PB(a5),a0
+	moveq #PB_SIZE / 4 - 1,d0
+1:	clr.l (a0)+
+	dbra d0,1b
+	rts
+
+set_name:
+	lea result_name(pc),a0
+	move.l a0,G_PB + IO_NAMEPTR(a5)
+	rts
+
+	.even
+result_name:	.byte 14
+	.ascii "DLGREC1.result"
+label:	.byte 5
+	.ascii "MMMMM"
+title:	.byte 1
+	.ascii "T"
+	.even
+list:	.word 2
+	.long 0
+	.word 10, 10, 30, 120
+	.byte 136, 0				| statText + itemDisable
+	.long 0
+	.word 40, 10, 60, 120
+	.byte 16, 0				| editText
+	.long 0
+	.word 80, 10, 110, 60
+	.byte 0, 0				| userItem
+	.set LIST_SIZE, . - list

@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Lubos Dolezel
+"""Checks the result record of the dlgrec1 fixture: usage check_result.py RESULT EXIT_STATUS. Prints PASS or FAIL lines and exits 0 or 1."""
+import struct
+import sys
+
+# the field, the value it must have, and what a wrong value means
+FIELDS = [
+    ("own", 1, "NewWindow did not give the program's storage back"),
+    ("label", 1, "UpdateDialog drew nothing in the static text's rectangle"),
+    ("edit", 1, "UpdateDialog drew nothing in the edit text's rectangle"),
+    ("calls", 1, "UpdateDialog did not call the user item's procedure once"),
+    ("useritem", 3, "the user item's procedure got another item number"),
+    ("userwin", 1, "the user item's procedure got another window"),
+    ("got1", 1, "GetDialogItem did not give the static text's handle"),
+    ("got3", 1, "GetDialogItem did not give the user item's procedure"),
+    ("badcount", 0, "a list that says more items than its handle holds was taken"),
+    ("short", 0, "a block that holds a WindowRecord only was taken for a dialog record"),
+    ("done", 1, "the program did not reach its end"),
+]
+
+path, rc = sys.argv[1], int(sys.argv[2])
+bad = []
+if rc != 0:
+    bad.append("the launcher exited with status %d (ExitToShell must end the process with 0)" % rc)
+try:
+    data = open(path, "rb").read()
+except OSError:
+    data = b""
+size = 4 * (len(FIELDS) + 1)
+if len(data) != size:
+    bad.append("the result record is %d bytes, not %d (the application did not reach its end)" % (len(data), size))
+elif data[:4] != b"DLR1":
+    bad.append("bad magic %r" % data[:4])
+else:
+    for (name, want, meaning), got in zip(FIELDS, struct.unpack(">%dL" % len(FIELDS), data[4:])):
+        if got != want:
+            bad.append("%s (%s is %d, not %d)" % (meaning, name, got, want))
+if bad:
+    print("FAIL: dlgrec1")
+    for b in bad:
+        print("  " + b)
+    sys.exit(1)
+print("PASS: dlgrec1")
