@@ -1,0 +1,83 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-only
+# mutate.sh [NAME...]: proves the runners can fail, and why. Each mutation breaks a scratch copy of Darling's
+# CoreMedia and CoreVideo sources (the repository is never touched). Both runners must pass on the unmutated tree
+# first. Then the runner named for the mutation must fail, the mutant must have built, and the log must hold the
+# check that the mutation is meant to break. With no NAME all mutations run, on this Mac's own architecture.
+# COREMEDIA_SANITIZE=1 runs them under ASan and UBSan.
+. "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+
+arch=$(uname -m)
+
+# name, runner (tests or diff), file under src/frameworks (- for none), perl substitution (or an environment setting
+# when there is no file), the text the log must hold (@ARCH@ is this architecture) and whether the mutant may fail to
+# build (only the one that leaves out a source does).
+mutations() {
+	cat <<'LIST'
+time-add-subtracts	tests	CoreMedia/src/CMTime.c	s/(CMTimeAdd\(CMTime addend1, CMTime addend2\)\s*\{\s*return add_or_subtract\(addend1, addend2, )false/${1}true/	FAIL: @ARCH@ coremedia_time: Darling rc=	no
+range-end-subtracts	tests	CoreMedia/src/CMTimeRange.c	s/return CMTimeAdd\(range\.start, range\.duration\)/return CMTimeSubtract(range.start, range.duration)/	FAIL: @ARCH@ coremedia_time: Darling rc=	no
+chroma-width-rounds-down	tests	CoreVideo/src/CVPixelBuffer.c	s/size_t planeWidth = \(width \+ horizontal - 1\) \/ horizontal;/size_t planeWidth = width \/ horizontal;/	FAIL: @ARCH@ corevideo_iosurface_pixel_buffer: Darling rc=	no
+queue-full-one-late	tests	CoreMedia/src/CMSimpleQueue.c	s/if \(next == __atomic_load_n\(&queue->head, __ATOMIC_ACQUIRE\)\)/if (next + 1 == __atomic_load_n(&queue->head, __ATOMIC_ACQUIRE))/	FAIL: @ARCH@ coremedia_simplequeue: Darling rc=142	no
+gl-stub-left-out	tests	-	COREMEDIA_NO_GL_STUB=1	"_CVOpenGLTextureGetTypeID", referenced from	yes
+binds-to-apple	tests	-	COREMEDIA_BIND_APPLE=1	FAIL: @ARCH@ coremedia_attachments links Apple's CoreMedia	no
+LIST
+}
+
+selected() { [ $# -eq 0 ] || [[ " $* " == *" $name "* ]]; }
+
+runner_script() { # runner_script <runner>
+	case $1 in tests) echo "$here/run-tests.sh --no-apple" ;; diff) echo "$here/run-diff.sh" ;; esac
+}
+
+# The runners must pass as they are, or "fails on the mutant" says nothing.
+for runner in tests diff; do
+	need=
+	while IFS=$'\t' read -r name r _; do
+		[ "$r" = $runner ] && selected "$@" && need=1
+	done < <(mutations)
+	[ -z "$need" ] || COREMEDIA_ARCHS=$arch $(runner_script $runner) >"$work/base_$runner.log" 2>&1 || {
+		echo "the unmutated tree fails run-$runner; stopping"
+		tail -5 "$work/base_$runner.log"
+		exit 1
+	}
+done
+
+run_mutation() { # run_mutation <name> <runner> <file> <substitution> <expect> <build may fail>
+	local name=$1 runner=$2 file=$3 sub=$4 expect=${5//@ARCH@/$arch} may_fail=$6
+	local tree=$work/tree_$1 log=$work/$1.log
+	mkdir -p "$tree"
+	cp -R "$frameworks/CoreMedia" "$frameworks/CoreVideo" "$tree/"
+	local envs=(COREMEDIA_FRAMEWORKS="$tree" COREMEDIA_ARCHS="$arch")
+	if [ "$file" = - ]; then
+		envs+=("$sub")
+	else
+		cp "$tree/$file" "$tree/$file.orig"
+		perl -0pi -e "$sub" "$tree/$file"
+		if cmp -s "$tree/$file" "$tree/$file.orig"; then
+			echo "ERROR: mutation $name changed nothing"
+			failures=$((failures + 1))
+			return
+		fi
+		rm "$tree/$file.orig"
+	fi
+	env "${envs[@]}" $(runner_script "$runner") >"$log" 2>&1
+	local rc=$?
+	if [ $rc -eq 0 ]; then
+		fail "$name: run-$runner passed on the mutated tree"
+	elif [ "$may_fail" = no ] && grep -E ' error: |do not build|does not link' "$log" >/dev/null; then
+		fail "$name: the mutant does not build: $(grep -E ' error: ' "$log" | head -1 | cut -c1-150)"
+	elif ! grep -E -- "$expect" "$log" >/dev/null; then
+		fail "$name: run-$runner failed, but not with: $expect"
+		tail -5 "$log"
+	else
+		echo "detected: $name: $(grep -E -m1 -- "$expect" "$log" | cut -c1-160)"
+	fi
+	rm -rf "$tree"
+}
+
+while IFS=$'\t' read -r name runner file sub expect may_fail; do
+	selected "$@" && run_mutation "$name" "$runner" "$file" "$sub" "$expect" "$may_fail"
+done < <(mutations)
+
+[ $failures -eq 0 ] || { echo "mutate FAILED ($failures)"; exit 1; }
+echo "mutate OK"
