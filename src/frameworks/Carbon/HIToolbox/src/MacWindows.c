@@ -272,6 +272,7 @@ static void freeProxy(WindowRef window);
 static bool classicWindowOfProc(short procID, WindowClass* cls, WindowAttributes* attributes);
 #endif
 static WindowRef g_displayCover;    // see _HIWindowSetCoversDisplays, NULL for none
+static UInt32 g_coverSetAt;         // g_shownCounter when the cover was set: windows numbered up to it were shown before
 static WindowRef g_classicAnchor;   // the window of a classic program that the program's other windows belong to
 static UInt32 g_shownCounter;
 
@@ -2295,10 +2296,27 @@ static bool displayIsCovered(void)
 	return g_displayCover && g_displayCover->visible && !g_displayCover->appHidden && !g_displayCover->screen;
 }
 
+// Whether the window list has the window behind the one that covers the displays
+static bool isBehindDisplayCover(WindowRef window)
+{
+	bool behind = false;
+
+	pthread_mutex_lock(&g_lock);
+	for (struct OpaqueWindowPtr* w = g_windows; w && w != window && !behind; w = w->next)
+		behind = w == g_displayCover;
+	pthread_mutex_unlock(&g_lock);
+	return behind;
+}
+
 // Whether the window that covers the displays hides this one (_HIWindowSetCoversDisplays)
 static bool isUnderDisplayCover(WindowRef window)
 {
-	return displayIsCovered() && window != g_displayCover && !window->screen && layerOf(window) < 2 && window->kind != dialogKind;
+	if (!displayIsCovered() || window == g_displayCover || window->screen || window->kind == dialogKind)
+		return false;
+	// a floating window stays in front of every document window: the cover hides those that were shown before it
+	if (layerOf(window) == 1 && window->shownSeq != 0 && window->shownSeq <= g_coverSetAt)
+		return true;
+	return layerOf(window) < 2 && isBehindDisplayCover(window);
 }
 
 // Shows, hides or raises the window system's window, or paints the window of the classic screen again
@@ -2487,15 +2505,17 @@ static void displayCoverChanged(void)
 }
 
 // For DrawSprocket: the window stands for one that covers all the displays, as an active context does (Apple Game Sprockets Guide, "About
-// DrawSprocket" and "Play State": the desktop and everything on it is hidden, and the display is the program's to draw to). While it is
-// shown, the other windows of the program are not on the host's screen, wherever the program puts them in the order of the windows; they
-// are shown again when it is hidden or disposed of. A window of the Dialog Manager or of a modal or alert class is in front of it: the
-// program waits for the user's answer there. NULL for none.
+// DrawSprocket" and "Play State": the desktop and everything on it is hidden). It is the guide's blanking window and has its place in the
+// order of the windows like any other: the windows behind it are not on the host's screen, and a window that the program opens or brings
+// to the front afterwards is shown over it (Technical Q&A OGL02: create a window on top of the blanking window to draw in). Floating
+// windows that were shown before it stay hidden; a window of the Dialog Manager or of a modal or alert class is in front of it. NULL for
+// none.
 void _HIWindowSetCoversDisplays(WindowRef window)
 {
 	if (window && !IsValidWindowPtr(window))
 		return;
 	g_displayCover = window;
+	g_coverSetAt = g_shownCounter;
 	displayCoverChanged();
 }
 

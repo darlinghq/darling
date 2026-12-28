@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Darling Developers
 //
-// Compared with the results of macOS 26.7.3, except the two stubs at the end (PROVENANCE.md, tests/src/navigation.m).
+// Compared with the results of macOS 26.7.3, except the stubs (PROVENANCE.md, tests/src/navigation.m).
 
 #import <Foundation/Foundation.h>
 #include <math.h>
@@ -59,16 +59,11 @@ MN_EXPORT BOOL MNTransportTypeSupportsTurnByTurn(NSInteger type)
 	return type == 0 || type == 2 || type == 3;
 }
 
-// What the numbers mean is not known.
+// Stub: which maneuver has which prompt is not known here.
 MN_EXPORT NSInteger MNInstructionsShortPromptTypeForManeuver(NSInteger maneuver)
 {
-	static const unsigned char types[] = {
-		0, 18, 34, 1, 18, 1, 2, 2, 2, 2, 2, 34, 2, 2, 2, 2, 4, 3, 4, 2,
-		18, 34, 2, 2, 2, 19, 18, 18, 34, 18, 34, 2, 2, 20, 36, 18, 2, 2, 2, 4,
-		2, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34,
-		18, 34, 18, 34,
-	};
-	return maneuver >= 0 && maneuver < (NSInteger)sizeof(types) ? types[maneuver] : 2;
+	NSLog(@"STUB: MNInstructionsShortPromptTypeForManeuver(%ld) called", (long)maneuver);
+	return 0;
 }
 
 MN_EXPORT NSString *MNLocaleDidChangeNotification(void)
