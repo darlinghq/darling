@@ -43,7 +43,9 @@ static uint8_t *tb_guest(void *ctx, uint32_t address, uint32_t length)
 {
 	const struct classic_glue_env *e = ctx;
 
-	/* the guest address as the 68k holds it (24-bit addressing keeps flag bits in the high byte of a pointer, which a task's address does not) */
+	/* The queue and the tasks hold addresses as the program passed them; with 24-bit addressing the high byte is not part of the address. */
+	if (e->addr_mask)
+		address &= e->addr_mask;
 	if (address < CLASSIC_GLUE_LOWMEM_SIZE || (uint64_t)address + length > 0xFFFFFFFFull)
 		return NULL;
 	return cg_host(e, address);
@@ -207,44 +209,36 @@ static int vbl_timer(void *ctx, int on)
 	return 1;
 }
 
-static int16_t queue_call(void *task, int install)
+/* task is the address as the program passed it, which is what goes in the queue: a program may look for its own A0 there */
+static int16_t queue_call(uint32_t task, int install)
 {
 	struct classic_tb_env env = { .ctx = (void *)vbl_env, .guest = tb_guest, .timer = vbl_timer };
 	int32_t err = 0;
 	const char *m;
 
-	if (vbl_env == NULL || task == NULL)
+	if (vbl_env == NULL || tb_guest((void *)vbl_env, task, 1) == NULL)
 		return -50;
 	pthread_mutex_lock(&lock);
 	if (install)
-		m = classic_tb_vinstall(classic_tb_process(), &env, cg_guest(vbl_env, task), &err);
+		m = classic_tb_vinstall(classic_tb_process(), &env, task, &err);
 	else
-		m = classic_tb_vremove(classic_tb_process(), &env, cg_guest(vbl_env, task), &err);
+		m = classic_tb_vremove(classic_tb_process(), &env, task, &err);
 	pthread_mutex_unlock(&lock);
 	return m != NULL ? (int16_t)-50 : (int16_t)err;
 }
 
-int16_t classic_VInstall(void *task)
+/* The traps take the address in A0 and answer in D0. They read the register themselves: a translated pointer argument loses the high byte.
+   GUESS C108: the slot VBL queues are the one VBL queue, whatever the slot, so SlotVInstall and SlotVRemove are the same calls. */
+void classic_VInstallTrap(const struct classic_glue_env *e, struct classic_regs *r)
 {
-	return queue_call(task, 1);
+	cg_set_d(r, 0, (uint32_t)queue_call(cg_a(r, 0), 1));
+	cg_rts(e, r, 0);
 }
 
-int16_t classic_VRemove(void *task)
+void classic_VRemoveTrap(const struct classic_glue_env *e, struct classic_regs *r)
 {
-	return queue_call(task, 0);
-}
-
-/* GUESS C108: the slot VBL queues are the one VBL queue, whatever the slot */
-int16_t classic_SlotVInstall(void *task, int16_t slot)
-{
-	(void)slot;
-	return queue_call(task, 1);
-}
-
-int16_t classic_SlotVRemove(void *task, int16_t slot)
-{
-	(void)slot;
-	return queue_call(task, 0);
+	cg_set_d(r, 0, (uint32_t)queue_call(cg_a(r, 0), 0));
+	cg_rts(e, r, 0);
 }
 
 /* GUESS C108: a slot interrupt element of any slot runs at the tick; an element is queued once (installing it again moves it to its priority) */

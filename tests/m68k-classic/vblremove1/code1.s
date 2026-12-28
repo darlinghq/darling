@@ -23,13 +23,22 @@ main:
 	lea vbl_routine(pc),a0
 	move.l a0,G_TASK + 6(a5)	| vblAddr
 	move.w #1,G_TASK + 10(a5)	| vblCount: from here on the routine alone writes it, and it writes 1
+	lea G_TASK2(a5),a0
+	moveq #13,d0
+1:	clr.b (a0)+
+	dbra d0,1b
+	move.w #1,G_TASK2 + 4(a5)
+	lea G_TASK(a5),a0
+	move.l a0,d0
+	or.l #TASK_FLAG,d0		| with 24-bit addressing the high byte is free for the program's flags
+	move.l d0,G_PASSED(a5)
 	clr.l -(sp)
 	.word _TickCount
 	move.l (sp)+,d5
 	add.l #120,d5
 	moveq #0,d6
 loop:
-	lea G_TASK(a5),a0
+	move.l G_PASSED(a5),a0
 	.word _VInstall
 	or.w d0,G_RECORD + R_ERR(a5)
 	| time without a trap, 1 to 8 times 2000 turns, so that the tick comes while the program computes
@@ -39,7 +48,7 @@ loop:
 1:	move.w #1999,d0
 2:	dbra d0,2b
 	dbra d1,1b
-	lea G_TASK(a5),a0
+	move.l G_PASSED(a5),a0
 	.word _VRemove
 	or.w d0,G_RECORD + R_ERR(a5)
 	addq.w #1,G_RECORD + R_LOOPS(a5)
@@ -53,18 +62,43 @@ loop:
 	blt loop
 	move.w G_COUNT(a5),G_RECORD + R_RUNS(a5)
 
-	lea G_TASK(a5),a0
+	move.l G_PASSED(a5),a0
 	.word _VInstall
 	or.w d0,G_RECORD + R_ERR(a5)
-	move.w G_COUNT(a5),d3
+	lea G_TASK2(a5),a0
+	.word _VInstall
+	or.w d0,G_RECORD + R_ERR(a5)
+	| the queue is in low memory, where a program can walk it, and it holds the addresses as they were passed
+	move.l G_PASSED(a5),d0
+	cmp.l VBLQueue + 2,d0
+	beq 4f
+	or.w #1,G_RECORD + R_QUEUE(a5)
+4:	lea G_TASK2(a5),a0
+	cmp.l VBLQueue + 6,a0
+	beq 5f
+	or.w #2,G_RECORD + R_QUEUE(a5)
+5:	cmp.l G_TASK(a5),a0		| qLink
+	beq 7f
+	or.w #8,G_RECORD + R_QUEUE(a5)
+7:	move.w G_COUNT(a5),d3
 	bsr wait30
 	move.w G_COUNT(a5),d0
 	sub.w d3,d0
 	move.w d0,G_RECORD + R_AGAIN(a5)
-	lea G_TASK(a5),a0
+	move.l G_A0(a5),d0
+	cmp.l G_PASSED(a5),d0		| the task gets the address in A0 as it was passed
+	beq 8f
+	or.w #16,G_RECORD + R_QUEUE(a5)
+8:	lea G_TASK(a5),a0		| without the flag byte: the same task
 	.word _VRemove
 	or.w d0,G_RECORD + R_ERR(a5)
-
+	lea G_TASK2(a5),a0
+	.word _VRemove
+	or.w d0,G_RECORD + R_ERR(a5)
+	tst.l VBLQueue + 2
+	beq 6f
+	or.w #4,G_RECORD + R_QUEUE(a5)
+6:
 	| the result file
 	bsr clear_pb
 	bsr set_name
@@ -121,6 +155,7 @@ wait30:
 vbl_routine:
 	move.l CurrentA5,a1
 	addq.w #1,G_COUNT(a1)
+	move.l a0,G_A0(a1)
 	move.w #1,10(a0)
 	rts
 result_name:	.byte 11
