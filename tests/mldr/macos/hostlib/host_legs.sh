@@ -99,4 +99,5 @@ else
 fi
 echo "== gen check"
 python3 -I "$T/hostlib/hostlib_gen_check.py" trivial
+OUT="$D/gencheck" bash "$T/hostlib/gen_check_test.sh"
 echo "host_legs: ok (${legs[*]})"

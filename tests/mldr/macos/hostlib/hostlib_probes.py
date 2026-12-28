@@ -40,6 +40,7 @@ MUT = [
  ("an array of unknown length is accepted", M + "hl_flat.c", '\t\t\tif (!ft->count) return "array of unknown length";\n', "", "host_legs.sh", "r_arr0:"),
  ("the table array count is off by one", T + "/gen/trivial.c", "{ EMU_HL_ARRAY, EMU_HL_F_SAME, 5, 0, 3, { 12, 12, 12 }", "{ EMU_HL_ARRAY, EMU_HL_F_SAME, 5, 0, 2, { 12, 12, 12 }", "host_legs.sh", 'ppc("th_planes", 0x4200'),
  ("an array's i386 alignment is wrong", T + "/gen/trivial.c", "{ 12, 12, 12 }, { 4, 4, 4 }, 265 /* unsigned int[3] */", "{ 12, 12, 12 }, { 1, 4, 4 }, 265 /* unsigned int[3] */", "host_legs.sh", "gen/trivial.c differs"),
+ ("leftover text in a struct body is ignored", T + "/hostlib_gen_check.py", "if not m or m.group(1) not in CANON:\n", "if not m or m.group(1) not in CANON:\n            continue\n        if 0:\n", "host_legs.sh", "not refused by name"),
 ]
 
 def sh(cmd, env, cwd):

@@ -98,6 +98,26 @@ def exports_check(names):
         die("the provider exports %s, %s.h declares %s" % (got, LIB, sorted(names)))
 
 
+def parse_members(lib, sname, line):
+    """(type, name, array count or '') per field. "int32_t x, y;" is two fields; any text that is not a
+    declaration of the CANON types is refused, since a dropped field would give wrong offsets."""
+    body = line[line.index("{") + 1:line.rindex("}")]
+    out = []
+    for decl in body.split(";"):
+        decl = decl.strip()
+        if not decl:
+            continue
+        m = re.fullmatch(r"(\w+) (\w+(?:\[[1-9]\d*\])?(?:\s*,\s*\w+(?:\[[1-9]\d*\])?)*)", decl)
+        if not m or m.group(1) not in CANON:
+            die("%s.h: struct %s: %r is outside this model (plain fields of %s)" % (lib, sname, decl, "/".join(sorted(CANON))))
+        for d in m.group(2).split(","):
+            n = re.fullmatch(r"\s*(\w+)(?:\[([1-9]\d*)\])?\s*", d)
+            out.append((m.group(1), n.group(1), n.group(2)))
+    if not out:
+        die("%s.h: struct %s has no fields" % (lib, sname))
+    return out
+
+
 def main():
     if not re.fullmatch(r"\w+", LIB) or len(ARGS) > 1 or (ARGS and ARGS[0].startswith("-") and not WRITE):
         die("usage: hostlib_gen_check.py LIB [<dir> | --write]")
@@ -128,8 +148,12 @@ def main():
             die("%s.h: line %r is outside this model (only structs and int32_t functions)" % (LIB, l))
     if not funcs:
         die("%s.h: no functions" % LIB)
-    members = {n: re.findall(r"(\w+) (\w+)(?:\[(\d+)\])?;", t) for n, t in structs.items()}
+    members = {n: parse_members(LIB, n, t) for n, t in structs.items()}
     abis = {n: [measure(structs[n], members[n], n) for _, _, measure in ABIS] for n in structs}
+    for n in structs:
+        for ab in abis[n]:
+            if len(ab[2]) != len(members[n]):
+                die("struct %s: %d fields parsed but %d offsets measured" % (n, len(members[n]), len(ab[2])))
     funcs.sort()
     names = [n for n, _ in funcs]
     anns = {}
