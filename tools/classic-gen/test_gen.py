@@ -909,7 +909,7 @@ class GenTest(unittest.TestCase):
         the pools of the procedures a call only uses while it runs."""
         rc, text, err = self.glue("AEInstallEventHandler\tdarling\t\tprocs=hdlr\nModalDialog\tdarling\t\tprocs=fp\n")
         self.assertEqual(rc, 0, err)
-        self.assertIn("static struct classic_cb_slot cbs_AEEventHandlerUPP[32];", text)
+        self.assertIn("static struct classic_cb_slot cbs_AEEventHandlerUPP[256];", text)
         self.assertIn("static struct classic_cb_slot cbs_ModalFilterUPP[8];", text)
 
     def test_ptrs_none_passes_a_record_whose_contents_the_callee_never_reads(self):
