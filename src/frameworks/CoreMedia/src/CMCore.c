@@ -1496,11 +1496,11 @@ OSStatus CMSampleBufferCallForEachSample(CMSampleBufferRef sbuf,
 }
 
 /* The new buffer refers to the data of the original, it does not copy the bytes. A range of a buffer that has no data
-   yet gives a copy without data, which does not get the data attached to the original later, as with
-   CMSampleBufferCreateCopyWithNewTiming. The documentation names no error for a range; GUESS: an empty one and one
-   that leaves the buffer are both out of range, and planar audio, which is documented as not supported, is an invalid
-   media type. GUESS: one channel is the same planar or interleaved, so it is accepted; not known of macOS.
-   Test: tests/src/coremedia_sample_buffer_data.c */
+   yet does not get the data attached to the original later, as with CMSampleBufferCreateCopyWithNewTiming.
+   QUIRK: the documentation says nothing about the ranges and buffers below. An empty range that starts at a sample
+   gives a buffer without samples and data, one that starts at the end is out of range, and a buffer with data but no
+   sample sizes is refused even for all its samples; planar audio with sizes is copied like any other. Black-box
+   observation on macOS 26.7.3 (tier 2). Test: tests/src/coremedia_sample_buffer_data.c */
 OSStatus CMSampleBufferCopySampleBufferForRange(CFAllocatorRef allocator, CMSampleBufferRef sbuf, CFRange sampleRange,
 	CMSampleBufferRef *sampleBufferOut)
 {
@@ -1509,38 +1509,32 @@ OSStatus CMSampleBufferCopySampleBufferForRange(CFAllocatorRef allocator, CMSamp
 	if (sbuf == NULL || sampleBufferOut == NULL)
 		return kCMSampleBufferError_RequiredParameterMissing;
 	CMItemCount first = sampleRange.location, count = sampleRange.length;
-	if (first < 0 || count <= 0 || first > sbuf->numSamples || count > sbuf->numSamples - first)
+	if (first < 0 || count < 0 || first >= sbuf->numSamples || count > sbuf->numSamples - first)
 		return kCMSampleBufferError_SampleIndexOutOfRange;
-	const AudioStreamBasicDescription *asbd = sbuf->formatDescription != NULL
-		&& CMFormatDescriptionGetMediaType(sbuf->formatDescription) == kCMMediaType_Audio
-		? CMAudioFormatDescriptionGetStreamBasicDescription(sbuf->formatDescription) : NULL;
-	if (asbd != NULL && asbd->mFormatID == kAudioFormatLinearPCM && asbd->mChannelsPerFrame > 1
-		&& (asbd->mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0)
-		return kCMSampleBufferError_InvalidMediaTypeForOperation;
 	Boolean whole = count == sbuf->numSamples;
-	if (!whole && sbuf->dataBuffer != NULL && sbuf->numSizes == 0)
+	if (sbuf->dataBuffer != NULL && sbuf->numSizes == 0)
 		return kCMSampleBufferError_BufferHasNoSampleSizes;
 
 	// one entry stays one entry, at the time of the first sample of the range
 	CMSampleTimingInfo firstTiming;
 	const CMSampleTimingInfo *timing = NULL;
 	CMItemCount numTiming = 0;
-	if (sbuf->numTiming == 1) {
+	if (count != 0 && sbuf->numTiming == 1) {
 		firstTiming = timingOfSample(sbuf, first);
 		timing = &firstTiming;
 		numTiming = 1;
-	} else if (sbuf->numTiming > 1) {
+	} else if (count != 0 && sbuf->numTiming > 1) {
 		timing = sbuf->timing + first;
 		numTiming = count;
 	}
 	OSStatus status;
 	struct opaqueCMSampleBuffer *copy = newSampleBuffer(allocator, sbuf->formatDescription, count, numTiming, timing,
-		sbuf->numSizes > 1 ? count : sbuf->numSizes, sbuf->numSizes > 1 ? sbuf->sizes + first : sbuf->sizes, &status);
+		count == 0 ? 0 : sbuf->numSizes > 1 ? count : sbuf->numSizes, sbuf->numSizes > 1 ? sbuf->sizes + first : sbuf->sizes, &status);
 	if (copy == NULL)
 		return status;
-	if (sbuf->dataBuffer != NULL && whole) {
+	if (sbuf->dataBuffer != NULL && count != 0 && whole) {
 		copy->dataBuffer = (CMBlockBufferRef)CFRetain(sbuf->dataBuffer);
-	} else if (sbuf->dataBuffer != NULL) {
+	} else if (sbuf->dataBuffer != NULL && count != 0) {
 		size_t offset = 0, length = 0;
 		for (CMItemCount i = 0; i < first + count; i++) {
 			size_t size = sbuf->sizes[sbuf->numSizes == 1 ? 0 : i];

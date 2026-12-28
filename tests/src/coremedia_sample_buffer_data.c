@@ -472,8 +472,13 @@ static void test_copy_for_range(void)
 	CHECK(memcmp(bytes, interleaved + 2, 8) == 0);
 	CHECK(CMSampleBufferCopySampleBufferForRange(NULL, sbuf, CFRangeMake(3, 2), &none)
 		== kCMSampleBufferError_SampleIndexOutOfRange && none == NULL);
-	CHECK(CMSampleBufferCopySampleBufferForRange(NULL, sbuf, CFRangeMake(1, 0), &none)
-		== kCMSampleBufferError_SampleIndexOutOfRange);
+	CHECK(CMSampleBufferCopySampleBufferForRange(NULL, sbuf, CFRangeMake(4, 0), &none)
+		== kCMSampleBufferError_SampleIndexOutOfRange && none == NULL);
+	CHECK(CMSampleBufferCopySampleBufferForRange(NULL, sbuf, CFRangeMake(1, 0), &none) == noErr);
+	CHECK(none != NULL && CMSampleBufferGetNumSamples(none) == 0 && CMSampleBufferGetDataBuffer(none) == NULL);
+	if (none != NULL)
+		CFRelease(none);
+	none = NULL;
 	CHECK(CMSampleBufferCopySampleBufferForRange(NULL, NULL, CFRangeMake(0, 1), &none)
 		== kCMSampleBufferError_RequiredParameterMissing);
 	CFRelease(copy);
@@ -490,19 +495,12 @@ static void test_copy_for_range(void)
 	CHECK(CMSampleBufferSetDataReady(sbuf) == noErr && CMSampleBufferDataIsReady(copy));
 	CFRelease(copy);
 	CFRelease(sbuf);
-	sbuf = sampleBuffer(block, true, planarFormat);
-	CHECK(CMSampleBufferCopySampleBufferForRange(NULL, sbuf, CFRangeMake(0, 4), &none)
-		== kCMSampleBufferError_InvalidMediaTypeForOperation);
+	sbuf = NULL;
+	CHECK(CMSampleBufferCreate(NULL, block, true, NULL, NULL, planarFormat, 4, 1, &audioTiming, 1, &frameSize, &sbuf) == noErr);
+	CHECK(CMSampleBufferCopySampleBufferForRange(NULL, sbuf, CFRangeMake(1, 2), &copy) == noErr);
+	CHECK(CMSampleBufferGetNumSamples(copy) == 2);
+	CFRelease(copy);
 	CFRelease(sbuf);
-	AudioStreamBasicDescription mono = *CMAudioFormatDescriptionGetStreamBasicDescription(planarFormat);
-	mono.mChannelsPerFrame = 1;
-	CMFormatDescriptionRef monoFormat = NULL;
-	CHECK(CMAudioFormatDescriptionCreate(NULL, &mono, 0, NULL, 0, NULL, NULL, &monoFormat) == noErr);
-	sbuf = sampleBuffer(block, true, monoFormat);
-	CHECK(CMSampleBufferCopySampleBufferForRange(NULL, sbuf, CFRangeMake(0, 4), &none) == noErr);
-	CFRelease(none);
-	CFRelease(sbuf);
-	CFRelease(monoFormat);
 	CFRelease(planarFormat);
 	CFRelease(format);
 	CFRelease(block);
@@ -564,12 +562,12 @@ static void test_copy_for_range_entries(void)
 		== kCMSampleBufferError_RequiredParameterMissing);
 	CFRelease(sbuf);
 
-	// part of a buffer with data needs the sizes, all of it does not
+	// a buffer with data needs the sizes, for all of its samples too
 	sbuf = sampleBuffer(block, true, NULL);
 	CHECK(CMSampleBufferCopySampleBufferForRange(NULL, sbuf, CFRangeMake(1, 2), &copy)
 		== kCMSampleBufferError_BufferHasNoSampleSizes && copy == NULL);
-	CHECK(CMSampleBufferCopySampleBufferForRange(NULL, sbuf, CFRangeMake(0, 4), &copy) == noErr);
-	CFRelease(copy);
+	CHECK(CMSampleBufferCopySampleBufferForRange(NULL, sbuf, CFRangeMake(0, 4), &copy)
+		== kCMSampleBufferError_BufferHasNoSampleSizes && copy == NULL);
 	CFRelease(sbuf);
 	CFRelease(block);
 }
