@@ -43,6 +43,13 @@ int main(void) {
                fabs(NSMinX([manager boundingRectForGlyphRange: NSMakeRange(6, 1) inTextContainer: container]) - 50) < 0.01 &&
                fabs(NSMinY([manager boundingRectForGlyphRange: NSMakeRange(6, 1) inTextContainer: container]) - NSMinY(line)) < 0.01,
                "and the glyph is there, in its line");
+
+        // A line that does not start at the left of the container: the location is still relative to the line.
+        [container setExclusionPaths: @[[NSBezierPath bezierPathWithRect: NSMakeRect(0, 0, 40, 1000)]]];
+        [manager ensureLayoutForTextContainer: container];
+        NSRect right = [manager lineFragmentRectForGlyphAtIndex: 0 effectiveRange: NULL];
+        expect(fabs(NSMinX(right) - 40) < 0.01 && fabs([manager locationForGlyphAtIndex: 0].x - first.x) < 0.01,
+               "in a line beside an excluded area too");
     }
     printf("%s\n", failures == 0 ? "ALL PASSED" : "FAILED");
     return failures ? 1 : 0;

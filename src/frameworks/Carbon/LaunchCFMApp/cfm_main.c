@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "cfm_main.h"
+#include "cfm_appheap.h"
 #include "cfm_fragments.h"
 
 #include <string.h>
@@ -33,34 +34,50 @@ static int fail_error(FILE *err, const char *path, const struct cfm_error *e)
 	return fail(err, path, msg);
 }
 
-/* Nonzero when the fragment imports CarbonLib: a carbon program, which runs on Mac OS X too */
-static int imports_carbonlib(const struct cfm_fragment *f)
+static int readable(const struct cfm_file *file)
 {
+	struct pef_container container;
+	struct pef_loader loader;
+
+	return pef_open(file->data, file->length, &container) == PEF_OK && pef_loader_open(&container, &loader) == PEF_OK;
+}
+
+/* Nonzero when the fragment imports CarbonLib: a carbon program, which runs on Mac OS X too */
+static int imports_carbonlib(const struct cfm_file *file)
+{
+	struct pef_container container;
+	struct pef_loader loader;
 	struct pef_import_library library;
 	uint32_t i;
 
-	for (i = 0; i < f->loader.library_count; i++)
-		if (pef_loader_library(&f->loader, i, &library) == PEF_OK && !strcmp(library.name, "CarbonLib"))
+	if (pef_open(file->data, file->length, &container) != PEF_OK || pef_loader_open(&container, &loader) != PEF_OK)
+		return 0;
+	for (i = 0; i < loader.library_count; i++)
+		if (pef_loader_library(&loader, i, &library) == PEF_OK && !strcmp(library.name, "CarbonLib"))
 			return 1;
 	return 0;
 }
 
-/* A classic program (one that imports InterfaceLib, not CarbonLib) runs in the partition that its 'SIZE' resource -1 asks for */
-static void set_partition(const struct cfm_fragment *f, const struct cfm_host *host)
+/* A classic program (one that imports InterfaceLib, not CarbonLib) runs in the partition that its 'SIZE' resource asks for:
+   'SIZE' 0, which the Finder writes when the user changes the size in the program's information window, else the program's own
+   'SIZE' -1 (Inside Macintosh: Macintosh Toolbox Essentials, chapter 2, "The Size Resource"). The heap is a zone of that size (cfm_appheap.h). Without the zone the system's heap is held to the size. */
+static void set_partition(const struct cfm_file *file, const struct cfm_host *host, const char *path)
 {
 	uint8_t **(*get)(uint32_t type, int16_t id);
 	uint8_t **size;
+	uint32_t preferred = 0;
 
-	if (imports_carbonlib(f) || host->find_routine == NULL)
+	if (imports_carbonlib(file) || host->find_routine == NULL)
 		return;
 	get = (uint8_t **(*)(uint32_t, int16_t))host->find_routine(host->ctx, "Get1Resource");
 	/* flags (2 bytes), preferred size, minimum size (4 bytes each, big endian) */
-	if (get != NULL && (size = get(0x53495A45 /* 'SIZE' */, -1)) != NULL && *size != NULL) {
+	if (get != NULL && ((size = get(0x53495A45 /* 'SIZE' */, 0)) != NULL || (size = get(0x53495A45, -1)) != NULL) && *size != NULL) {
 		const uint8_t *s = *size;
 
-		cfm_tb_set_partition((uint32_t)s[2] << 24 | (uint32_t)s[3] << 16 | (uint32_t)s[4] << 8 | s[5],
-			(long (*)(void))host->find_routine(host->ctx, "_MemoryBytesInUse"));
+		preferred = (uint32_t)s[2] << 24 | (uint32_t)s[3] << 16 | (uint32_t)s[4] << 8 | s[5];
 	}
+	if (!cfm_appheap_init(host, path, preferred) && preferred != 0)
+		cfm_tb_set_partition(preferred, (long (*)(void))host->find_routine(host->ctx, "_MemoryBytesInUse"));
 }
 
 static int is_pef(const struct cfm_file *file)
@@ -125,7 +142,8 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 		if (!loaded)
 			return fail(err, path, msg);
 	}
-	if (cfm_prepare(file.data, file.length, host, &fragment, &e) != CFM_OK)
+	/* a container that cannot be read is refused before its resource fork is opened */
+	if (!readable(&file) && cfm_prepare(file.data, file.length, host, &fragment, &e) != CFM_OK)
 		return fail_error(err, path, &e);
 	switch (cfm_resfork_open(path, &file, host, msg, sizeof msg)) {
 	case CFM_RESFORK_FAILED:
@@ -139,12 +157,15 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 	default:
 		break;
 	}
+	/* before the imports are bound: the heap decides what the program's Memory Manager routines are */
+	set_partition(&file, host, path);
+	if (cfm_prepare(file.data, file.length, host, &fragment, &e) != CFM_OK)
+		return fail_error(err, path, &e);
 	if (!host->map(host->ctx, CFM_PAGE_SIZE, &block, &block_address))
 		return fail(err, path, "cannot map memory for the fragment initialization block");
 	base = strrchr(path, '/');
 	cfm_init_block_fill(block, block_address, file.address, (uint32_t)file.length, base != NULL ? base + 1 : path);
-	set_partition(&fragment, host);
-	if (!imports_carbonlib(&fragment) && host->find_routine != NULL) {
+	if (!imports_carbonlib(&file) && host->find_routine != NULL) {
 		void (*classic_dialogs)(uint8_t) = (void (*)(uint8_t))host->find_routine(host->ctx, "_HIDialogsSetClassicProgram");
 
 		if (classic_dialogs != NULL)
@@ -159,7 +180,7 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 		failed = 1;
 		return 1;
 	}
-	classic_process_screen(path, &file, host, imports_carbonlib(&fragment));
+	classic_process_screen(path, &file, host, imports_carbonlib(&file));
 	cfm_host_window_ports_on_screen(host);
 	cfm_host_classic_pixels(host);
 	/* the program is one of the process's fragment connections: programs find their own with GetDiskFragment to look up what

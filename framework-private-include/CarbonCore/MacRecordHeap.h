@@ -19,6 +19,8 @@
 extern "C" {
 #endif
 
+/* newPtr and newHandle may be NULL: a heap that only holds the blocks of a program (LaunchCFMApp's application heap) answers
+   for those, and the frameworks' records stay where they are by default. */
 struct MemoryRecordHeap
 {
 	void* ctx;

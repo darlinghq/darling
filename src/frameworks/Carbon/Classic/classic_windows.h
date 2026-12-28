@@ -41,6 +41,22 @@ void classic_GetWMgrPort(void *port_out);
 /* GetCWMgrPort: the same port, as the colour port the Window Manager has */
 void classic_GetCWMgrPort(void *port_out);
 /* Around each trap on the classic screen: the screen's block and the windows' buffers follow each other (classic_windows.c) */
+/* The run loop tells what the application's thread did between two polls for events: the instructions its engine ran, and that it ran a
+   trap that is not idle_neutral (classic_glue.h) */
+void classic_program_ran(uint32_t instructions);
+void classic_program_worked(void);
+/* Around each run of the application's thread on the engine: a second one inside the first is a callback, in which no call waits */
+void classic_program_enter(void);
+void classic_program_leave(void);
+/* Button and its siblings (trap-status.tsv fn=): classic_events.h's calls, with the wait of a program that only asks */
+uint8_t classic_Button(void);
+uint8_t classic_StillDown(void);
+uint8_t classic_WaitMouseUp(void);
+void classic_GetMouse(void *where);
+void classic_GetKeys(void *keys);
+uint8_t classic_EventAvail(int16_t mask, void *event);
+uint8_t classic_GetOSEvent(int16_t mask, void *event);
+uint8_t classic_OSEventAvail(int16_t mask, void *event);
 void classic_screen_before(void);
 void classic_screen_after(void);
 /* InitWindows: sets the low-memory global GrayRgn (the desktop region) */

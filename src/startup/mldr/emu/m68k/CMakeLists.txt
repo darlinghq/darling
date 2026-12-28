@@ -63,8 +63,26 @@ install(FILES ${MOIRA_DIR}/LICENSE ${CMAKE_CURRENT_SOURCE_DIR}/LICENSE-SoftFloat
 # The code generator of the 68k JIT: SLJIT (BSD-2-Clause) from the submodule src/external/sljit, built into the library with
 # hidden symbols and configured by sljitConfigPre.h. Without the submodule the engine is built without the JIT.
 set(SLJIT_DIR ${M68K_ROOT}/src/external/sljit)
+# the JIT's instruction families: emu_m68k_jit_<family>.cpp and tests/mldr/m68k_jit_diff_<family>.c
+set(M68K_JIT_FAMILIES
+	arith
+	bitfield
+	bits
+	branch
+	extended
+	flow
+	logic
+	move
+	muldiv
+	multi
+	shift
+	sr
+)
 if (EXISTS ${SLJIT_DIR}/sljit_src/sljitLir.c)
 	target_sources(darling-m68k-elf PRIVATE ${SLJIT_DIR}/sljit_src/sljitLir.c emu_m68k_jit.cpp emu_m68k_jit_emit.cpp)
+	foreach(family ${M68K_JIT_FAMILIES})
+		target_sources(darling-m68k-elf PRIVATE emu_m68k_jit_${family}.cpp)
+	endforeach()
 	set_target_properties(darling-m68k-elf PROPERTIES C_VISIBILITY_PRESET hidden)
 	target_include_directories(darling-m68k-elf PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${SLJIT_DIR}/sljit_src)
 	target_compile_definitions(darling-m68k-elf PRIVATE SLJIT_HAVE_CONFIG_PRE=1 M68K_JIT=1)
@@ -97,6 +115,10 @@ target_include_directories(mldr_m68k_engine_test PRIVATE ${CMAKE_CURRENT_SOURCE_
 target_compile_options(mldr_m68k_engine_test PRIVATE -pthread)
 target_link_options(mldr_m68k_engine_test PRIVATE -pthread)
 target_link_libraries(mldr_m68k_engine_test PRIVATE darling-m68k-elf)
+# as for mldr_m68k_jit_diff below
+if (EXISTS ${SLJIT_DIR}/sljit_src/sljitLir.c)
+	target_compile_definitions(mldr_m68k_engine_test PRIVATE M68K_JIT=1)
+endif()
 add_test(NAME mldr_m68k_engine COMMAND mldr_m68k_engine_test)
 set_tests_properties(mldr_m68k_engine PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>"
 	SKIP_RETURN_CODE 77)
@@ -117,16 +139,25 @@ set_tests_properties(mldr_m68k_sane_pack PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH
 
 # The JIT against the interpreter, on the same guest memory; one entry per mode, so that they run in parallel. Without the
 # JIT in the build they are skipped.
-add_executable(mldr_m68k_jit_diff_test ${M68K_ROOT}/tests/mldr/m68k_jit_diff.c)
+add_executable(mldr_m68k_jit_diff_test ${M68K_ROOT}/tests/mldr/m68k_jit_diff.c ${M68K_ROOT}/tests/mldr/m68k_jit_diff_chain.c)
+foreach(family ${M68K_JIT_FAMILIES})
+	target_sources(mldr_m68k_jit_diff_test PRIVATE ${M68K_ROOT}/tests/mldr/m68k_jit_diff_${family}.c)
+endforeach()
 target_include_directories(mldr_m68k_jit_diff_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(mldr_m68k_jit_diff_test PRIVATE darling-m68k-elf)
 # a JIT that is built and then not there is a failure, not a skip
 if (EXISTS ${SLJIT_DIR}/sljit_src/sljitLir.c)
 	target_compile_definitions(mldr_m68k_jit_diff_test PRIVATE M68K_JIT=1)
 endif()
-foreach(mode sweep blocks directed)
+foreach(mode sweep directed chain)
 	add_test(NAME mldr_m68k_jit_diff_${mode} COMMAND mldr_m68k_jit_diff_test ${mode})
 	set_tests_properties(mldr_m68k_jit_diff_${mode} PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>"
+		SKIP_RETURN_CODE 77 TIMEOUT 300)
+endforeach()
+# the random programs, 100000 in all: one entry per seed, so that no entry is close to its time limit on a slow machine
+foreach(seed 1 2 3 4)
+	add_test(NAME mldr_m68k_jit_diff_blocks_${seed} COMMAND mldr_m68k_jit_diff_test -n 25000 blocks ${seed})
+	set_tests_properties(mldr_m68k_jit_diff_blocks_${seed} PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>"
 		SKIP_RETURN_CODE 77 TIMEOUT 300)
 endforeach()
 
@@ -221,7 +252,7 @@ if (TARGET classic_image)
 		${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_vbl.c ${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_toolbox.c
 		${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_tmgr.c ${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_notify.c ${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_lists.c
 		${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_controls.c
-		${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_procs.c
+		${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_procs.c ${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_idle_trace.c
 		${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp/cfm_mixedmode.c ${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp/cfm_run.c
 		${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp/cfm_upp.c ${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp/cfm_codepool.c
 		${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp/cfm_resfork.c ${M68K_ROOT}/tests/m68k-classic/desk_stubs.c)

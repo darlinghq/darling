@@ -36,6 +36,7 @@
 #include <VideoToolbox/VTPixelTransferProperties.h>
 #include <VideoToolbox/VTVideoEncoderList.h>
 #include <VideoToolbox/VTUtilities.h>
+#include <VideoToolbox/VTProfessionalVideoWorkflow.h>
 
 #ifdef __OBJC__
 #import <VideoToolbox/FigMetalTransferHelper.h>
@@ -179,8 +180,6 @@ void* VTPreprocessingSessionSetProperties(void);
 void* VTPreprocessingSessionSetProperty(void);
 void* VTRegisterGVAPixelTransferCapability(void);
 void* VTRegisterPixelTransferCapability(void);
-void* VTRegisterProfessionalVideoWorkflowVideoDecoders(void);
-void* VTRegisterProfessionalVideoWorkflowVideoEncoders(void);
 void* VTRegisterVideoDecoder(void);
 void* VTRegisterVideoDecoderBundleDirectory(void);
 void* VTRegisterVideoDecoderWithInfo(void);

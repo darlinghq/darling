@@ -2137,6 +2137,8 @@ void QDWindowPortsFlush(void)
 	for (struct QDPort *p = gPorts; p; p = p->next)
 		if (p->isWindowPort)
 			QDFlushPortBuffer((CGrafPtr) p, NULL);
+	// a palette, gamma or depth change: the windows of a classic program are composed into the screen's memory again
+	_QDWindowPortsShownChanged();
 }
 
 uint64_t QDNow(void)
@@ -2216,7 +2218,8 @@ Boolean _QDFlushDirtyPorts(void)
 	uint64_t now = QDNow();
 	Boolean deferred = false;
 	for (struct QDPort *p = gPorts; p; p = p->next) {
-		if (!p->isWindowPort || p->pixMapOverride)
+		// a redirected port is not flushed (QDFlushPortBuffer): changed stays set until its own bits are back
+		if (!p->isWindowPort || p->pixMapOverride || p->bitsRedirected)
 			continue;
 		Boolean dirty = p->changed || (p->dirtyRgn != NULL && !EmptyRgn(p->dirtyRgn));
 		if (dirty) {
@@ -2480,7 +2483,7 @@ Boolean _QDFlushChangedPorts(void)
 {
 	Boolean flushed = false;
 	for (struct QDPort *p = gPorts; p; p = p->next) {
-		if (!p->isWindowPort || p->pixMapOverride)
+		if (!p->isWindowPort || p->pixMapOverride || p->bitsRedirected)
 			continue;
 		if (p->changed || (p->dirtyRgn != NULL && !EmptyRgn(p->dirtyRgn))) {
 			QDFlushPortBuffer((CGrafPtr) p, NULL);
