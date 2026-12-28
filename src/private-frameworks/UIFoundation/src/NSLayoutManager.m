@@ -2760,42 +2760,22 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
             effectiveRange.location = location;
             effectiveRange.length -= reduction;
 
-            BOOL continueSearch = YES;
-            // We've got to look carefully because we need to chop the
-            // effectiveRange so that the temporary attributes get added at the
-            // right places
-            for (NSInteger tempOffset = effectiveRange.location;
-                 continueSearch && tempOffset < NSMaxRange(effectiveRange);
-                 tempOffset++) {
+            // Only the characters that are drawn matter: a run of attributes can be the whole of a long text.
+            effectiveRange = NSIntersectionRange(characterRange, effectiveRange);
+
+            // Cut the range where temporary attributes start or end, so that they get the right places. The temporary
+            // attributes are looked at run by run.
+            for (NSUInteger tempOffset = effectiveRange.location; tempOffset < NSMaxRange(effectiveRange);) {
                 NSRange tempEffectiveRange = NSMakeRange(0, 0);
-                NSDictionary *tempAttrs =
-                        [self temporaryAttributesAtCharacterIndex: tempOffset
-                                                   effectiveRange:
-                                                           &tempEffectiveRange];
-                if (NSEqualRanges(effectiveRange, tempEffectiveRange)) {
-                    // Things are lined up nicely - we can just use the
-                    // effectiveRange as is
-                    continueSearch = NO;
-                } else {
-                    if ([tempAttrs count] > 0) {
-                        // We've got some real attributes to worry about
-                        if (tempOffset > effectiveRange.location) {
-                            // The temporary attributes start further along so
-                            // cut effectiveRange down so it ends at the start
-                            // of the temp range
-                            effectiveRange.length =
-                                    tempOffset - effectiveRange.location;
-                            continueSearch = NO;
-                        } else if (tempEffectiveRange.length <
-                                   effectiveRange.length) {
-                            // The temp range starts at the same point as the
-                            // effective range - but it's shorter so cut the
-                            // effectiveRange length down to match.
-                            effectiveRange.length = tempEffectiveRange.length;
-                            continueSearch = NO;
-                        }
-                    }
+                NSDictionary *tempAttrs = [self temporaryAttributesAtCharacterIndex: tempOffset
+                                                                     effectiveRange: &tempEffectiveRange];
+                NSUInteger tempEnd = MAX(NSMaxRange(tempEffectiveRange), tempOffset + 1);
+                if ([tempAttrs count] > 0) {
+                    NSUInteger end = tempOffset > location ? tempOffset : MIN(tempEnd, NSMaxRange(effectiveRange));
+                    effectiveRange.length = end - effectiveRange.location;
+                    break;
                 }
+                tempOffset = tempEnd;
             }
 
             NSRange tempEffectiveRange = NSMakeRange(0, 0);
