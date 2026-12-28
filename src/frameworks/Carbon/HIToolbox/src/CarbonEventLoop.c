@@ -316,6 +316,15 @@ static OSStatus waitOnce(Boolean (*match)(EventRef, void*), void* info, bool pur
 	return eventLoopTimedOutErr;
 }
 
+// For the classic launcher (not an Apple API): waits at most this long, ending early when the run loop had something to do, such as a new
+// event. It takes no event, and those already queued do not end it.
+void _HIWaitForNewEvent(EventTimeout seconds)
+{
+	EventRef event;
+
+	waitOnce(matchNothing, NULL, true, NULL, seconds, false, &event);
+}
+
 OSStatus _HIReceiveNextEventMatchingWithOptions(HIEventMatchProc match, void* info, CFStringRef runLoopMode, EventTimeout timeout, OptionBits options, EventRef* outEvent)
 {
 	if (!outEvent)

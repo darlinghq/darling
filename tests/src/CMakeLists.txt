@@ -56,6 +56,9 @@ darling_guest_test(classic_file_icon LIBRARIES AppKit ApplicationServices CoreSe
 # AE: the sender attributes of received Apple events
 darling_guest_test(ae_sender_attributes LIBRARIES CoreServices CoreFoundation)
 
+# HIToolbox: the classic launcher's wait for a new event
+darling_guest_test(carbon_wait_for_new_event LIBRARIES Carbon)
+
 # HIToolbox: a window has at most one activate event waiting for the program
 darling_guest_test(classic_activate_events DISPLAY ARCHS i386 LIBRARIES Carbon)
 
