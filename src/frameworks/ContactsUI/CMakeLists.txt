@@ -19,6 +19,7 @@ add_framework(ContactsUI
 
     SOURCES
         src/ContactsUI.m
+        src/CNUIConvertABPersonToCNContact.m
         src/CNContactViewTouchBar.m
         src/CNAvatarCacheDelegateObservable.m
         src/CNUIColorButton.m
@@ -246,6 +247,7 @@ add_framework(ContactsUI
         Foundation
         AppKit
         Contacts
+        AddressBook
 )
 
 # The Mac Catalyst framework of the same name: the classes that exist only on UIKit, over this framework.

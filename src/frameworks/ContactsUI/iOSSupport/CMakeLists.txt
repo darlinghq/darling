@@ -10,4 +10,5 @@ darling_iossupport_twin(ContactsUI
         Foundation
         AppKit
         Contacts
+        AddressBook
 )
