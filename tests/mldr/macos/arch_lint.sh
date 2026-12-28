@@ -197,6 +197,16 @@ case "${1:-}" in
 		rm -f "$T/$d/n.c"
 	done
 	run || die "guest paths, seam files, a marked guest build or a HOST_ARCH user failed"
+	# in a git tree, ignored files (build output) are not scanned, and new files that are not added yet are
+	git -C "$T" init -q
+	printf '/src/startup/mldr/macos/out/\n' > "$T/.gitignore"
+	mkdir -p "$M/out"; printf 'int x = 16384;\n' > "$M/out/n.c"
+	run || die "a git-ignored file was scanned"
+	plant n.c 'int x = 16384;'
+	printf 'int x = 16384;\n' > "$M/t.c"; git -C "$T" add src/startup/mldr/macos/t.c
+	if run; then die "a tracked file was not scanned"; fi
+	rm -f "$M/t.c"
+	rm -rf "$M/out" "$T/.git" "$T/.gitignore"
 	# the guest marker is only for guest build lines
 	printf '__asm__("svc #0x80"); // arch-lint: guest\n' > "$M/host_code.c"
 	if run; then die "the guest marker on a non-build line passed"; fi
