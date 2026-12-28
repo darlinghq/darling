@@ -6,6 +6,7 @@
 #include <dispatch/dispatch.h>
 #include <ctype.h>
 #include <errno.h>
+#include <libproc.h>
 #include <mach/notify.h>
 #include <signal.h>
 #include <stdio.h>
@@ -20,9 +21,10 @@ struct conn {
 	int used, dying, pending; // pending: cancel handlers still to run
 	mach_port_t port, notify, client; // our receive rights, and our send right to the client's port
 	uint32_t id, flags;
+	audit_token_t who; // the process that sent the CONNECT
 	int32_t pid;
 	const char *reason;
-	dispatch_source_t src, nsrc;
+	dispatch_source_t src, nsrc, psrc; // the two ports, and the exit of the client process
 };
 static struct conn conns[SLOTS];
 static uint32_t next_id = 1, provider_mode;
@@ -53,10 +55,11 @@ static mach_msg_header_t *receive(rcv_t *m, mach_port_t port)
 	return kr ? NULL : &m->h; // too large: the kernel already destroyed it
 }
 
+static const mach_msg_audit_trailer_t *trailer(const mach_msg_header_t *h) { return (const void *)((const char *)h + ((h->msgh_size + 3) & ~3u)); }
 // The sender's pid and pidversion from the audit trailer (val[5], val[7]); false if the trailer is not there.
 static int sender(const mach_msg_header_t *h, int32_t *pid, int32_t *pv)
 {
-	const mach_msg_audit_trailer_t *t = (const void *)((const char *)h + ((h->msgh_size + 3) & ~3u));
+	const mach_msg_audit_trailer_t *t = trailer(h);
 	if (t->msgh_trailer_type != MACH_MSG_TRAILER_FORMAT_0 || t->msgh_trailer_size < sizeof *t) return 0;
 	*pid = (int32_t)t->msgh_audit.val[5]; *pv = (int32_t)t->msgh_audit.val[7];
 	return 1;
@@ -68,6 +71,13 @@ static int schema_ok(const mach_msg_header_t *h, uint32_t port_class)
 	const dh_msg_schema *s = dh_schema_find(h->msgh_id);
 	if (!s || s->port_class != port_class || h->msgh_size != s->size || !(h->msgh_bits & MACH_MSGH_BITS_COMPLEX) != !s->complex) return 0;
 	return !s->n_desc || ((const mach_msg_body_t *)(h + 1))->msgh_descriptor_count == s->n_desc;
+}
+
+// A received right to a port that is not one of our own, or already dead.
+static int dh_foreign_right(mach_port_t p)
+{
+	mach_port_type_t ty = 0;
+	return MACH_PORT_VALID(p) && !mach_port_type(mach_task_self(), p, &ty) && !(ty & MACH_PORT_TYPE_RECEIVE);
 }
 
 // The reply right must be a send-once right the sender made for us; otherwise nothing is sent and -1 is returned. Once a send is
@@ -92,6 +102,7 @@ static void finish_cancel(struct conn *c)
 	if (--c->pending) return;
 	if (c->src) dispatch_release(c->src);
 	if (c->nsrc) dispatch_release(c->nsrc);
+	if (c->psrc) dispatch_release(c->psrc);
 	// Our send right holds one user reference. If the client died, each dead-name notification generated for it adds one more
 	// to the dead name, whether the message is queued, already read, or still in flight, so release until the name is gone.
 	// Doing it before the notify port is destroyed also cancels the request, so nothing new is generated afterwards.
@@ -107,10 +118,11 @@ static void finish_cancel(struct conn *c)
 static void teardown(struct conn *c, const char *reason)
 {
 	if (!c->used || c->dying) return;
-	c->dying = 1; c->reason = reason; c->pending = (c->src != NULL) + (c->nsrc != NULL);
+	c->dying = 1; c->reason = reason; c->pending = (c->src != NULL) + (c->nsrc != NULL) + (c->psrc != NULL);
 	if (!c->pending) { c->pending = 1; finish_cancel(c); return; }
 	if (c->src) dispatch_source_cancel(c->src);
 	if (c->nsrc) dispatch_source_cancel(c->nsrc);
+	if (c->psrc) dispatch_source_cancel(c->psrc);
 }
 
 static void on_conn_msg(struct conn *c)
@@ -139,6 +151,17 @@ static void on_notify_msg(struct conn *c)
 	if (why) teardown(c, why);
 }
 
+// The client process is gone. The ports alone do not always tell: a third process may hold both its client port and a right to the connection
+// port, and then neither notice comes. When they did fire, their notice is already queued and gives the more exact reason.
+static void on_client_exit(struct conn *c) { on_notify_msg(c); teardown(c, "process exit"); }
+// The process may have ended, and its pid may belong to another one, before the source watched it: so the sender's audit token is checked
+// once the source is in place, and again when the process turns into another program (exec). From then on neither can be missed.
+static void on_watch(struct conn *c)
+{
+	char path[PROC_PIDPATHINFO_MAXSIZE]; errno = 0;
+	if (proc_pidpath_audittoken(&c->who, path, sizeof path) <= 0 && errno == ESRCH) on_client_exit(c);
+}
+
 // A reply with no connection port: an error status. The port descriptor stays so the reply keeps one fixed layout.
 static void refuse(mach_msg_header_t *h, int32_t status)
 {
@@ -160,6 +183,7 @@ static void on_connect(mach_msg_header_t *h)
 	int32_t pid, pv;
 	any_connect = 1;
 	if (!sender(h, &pid, &pv)) { refuse(h, DH_E_INVAL); return; }
+	if (!dh_foreign_right(client)) { refuse(h, DH_E_INVAL); return; } // a port of ours: it would never die before us, and the connection with it
 	if ((q->body.api_version >> 16) != (DH_API_VERSION >> 16)) { refuse(h, DH_E_VERSION); return; } // exact major match
 	if (q->body.flags & ~(DH_OFFSCREEN | DH_TEST)) { refuse(h, DH_E_INVAL); return; } // unknown flag bits
 	if (driver_pid >= 0 && pid == driver_pid && driver_pidversion < 0) driver_pidversion = pv; // the first CONNECT from the named pid binds its pidversion
@@ -179,15 +203,19 @@ static void on_connect(mach_msg_header_t *h)
 	mach_port_t t = mach_task_self(), prev = MACH_PORT_NULL;
 	int ok = !mach_port_allocate(t, MACH_PORT_RIGHT_RECEIVE, &n.port);
 	ok = ok && !mach_port_allocate(t, MACH_PORT_RIGHT_RECEIVE, &n.notify);
-	if (ok) { n.src = dispatch_source_create(DISPATCH_SOURCE_TYPE_MACH_RECV, n.port, 0, dispatch_get_main_queue()); n.nsrc = dispatch_source_create(DISPATCH_SOURCE_TYPE_MACH_RECV, n.notify, 0, dispatch_get_main_queue()); }
-	if (!ok || !n.src || !n.nsrc) { drop_source(n.src); drop_source(n.nsrc); drop_port(n.port); drop_port(n.notify); refuse(h, DH_E_LIMIT); return; }
+	if (ok) { n.src = dispatch_source_create(DISPATCH_SOURCE_TYPE_MACH_RECV, n.port, 0, dispatch_get_main_queue()); n.nsrc = dispatch_source_create(DISPATCH_SOURCE_TYPE_MACH_RECV, n.notify, 0, dispatch_get_main_queue());
+		n.psrc = dispatch_source_create(DISPATCH_SOURCE_TYPE_PROC, (uintptr_t)pid, DISPATCH_PROC_EXIT | DISPATCH_PROC_EXEC, dispatch_get_main_queue()); }
+	if (!ok || !n.src || !n.nsrc || !n.psrc) { drop_source(n.src); drop_source(n.nsrc); drop_source(n.psrc); drop_port(n.port); drop_port(n.notify); refuse(h, DH_E_LIMIT); return; }
 	*c = n;
-	c->used = 1; c->id = next_id++; c->flags = q->body.flags; c->pid = pid; c->client = client; h->msgh_bits &= ~MACH_MSGH_BITS_COMPLEX; // the right is ours now
+	c->used = 1; c->id = next_id++; c->flags = q->body.flags; c->pid = pid; c->who = trailer(h)->msgh_audit; c->client = client; h->msgh_bits &= ~MACH_MSGH_BITS_COMPLEX; // the right is ours now
 	dispatch_source_set_event_handler(c->src, ^{ on_conn_msg(c); });
 	dispatch_source_set_event_handler(c->nsrc, ^{ on_notify_msg(c); });
+	dispatch_source_set_event_handler(c->psrc, ^{ if (dispatch_source_get_data(c->psrc) & DISPATCH_PROC_EXIT) on_client_exit(c); else on_watch(c); });
+	dispatch_source_set_registration_handler(c->psrc, ^{ on_watch(c); });
 	dispatch_source_set_cancel_handler(c->src, ^{ finish_cancel(c); });
 	dispatch_source_set_cancel_handler(c->nsrc, ^{ finish_cancel(c); });
-	dispatch_resume(c->src); dispatch_resume(c->nsrc);
+	dispatch_source_set_cancel_handler(c->psrc, ^{ finish_cancel(c); });
+	dispatch_resume(c->src); dispatch_resume(c->nsrc); dispatch_resume(c->psrc);
 	// No-senders is armed with sync = 1 before the reply's MAKE_SEND, and we keep no send right to the connection port.
 	kern_return_t k1 = mach_port_request_notification(t, c->port, MACH_NOTIFY_NO_SENDERS, 1, c->notify, MACH_MSG_TYPE_MAKE_SEND_ONCE, &prev);
 	if (prev != MACH_PORT_NULL) mach_port_deallocate(t, prev);
