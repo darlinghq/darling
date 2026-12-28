@@ -37,8 +37,8 @@ ld -dylib -install_name /usr/lib/libother.dylib -o "$L/libother.dylib" "$L/libsy
 LIB="$L/libSystem.B.dylib"
 as -o "$G/crt.o" "$SRC/crt_ppc.s"
 cc() { "$T-gcc" -c -O1 -Wall -Werror -ffreestanding -fno-builtin -fno-stack-protector -I"$SRC" -I"$HERE/.." "$1" -o "$2"; }
-for g in hello io neg stale winloop fixedwalk; do
-	gsrc="$SRC/$g.c"; case "$g" in stale|winloop|fixedwalk) gsrc="$HERE/../$g.c" ;; esac
+for g in hello io neg stale winloop fixedwalk machvm; do
+	gsrc="$SRC/$g.c"; case "$g" in stale|winloop|fixedwalk|machvm) gsrc="$HERE/../$g.c" ;; esac
 	cc "$gsrc" "$G/$g.o"
 	ld -e start -pagezero_size 0x4000 -o "$G/$g" "$G/crt.o" "$G/$g.o" "$LIB"
 done
@@ -125,7 +125,9 @@ run "$G/winloop"
 [ "$rc" = 0 ] || fail "$core winloop: rc=$rc (97: a map failed, the round is on stderr): $(tail -2 "$OUT/o.err")"
 run "$G/fixedwalk"
 [ "$rc" = 0 ] || fail "$core fixedwalk: rc=$rc (92: a map failed, 93: a map returned the placed page): $(tail -2 "$OUT/o.err")"
-echo "  ok: 1400 x 1 MiB map and unmap in a 1.25 GiB area; 70000 maps around a fixed vm_allocate page"
+run "$G/machvm"
+[ "$rc" = 0 ] || fail "$core machvm: rc=$rc (10 + step; 13: mmap overlapped vm_allocate, 15: freed range not reused, 19: a fixed vm_allocate page was handed out): $(tail -2 "$OUT/o.err")"
+echo "  ok: 1400 x 1 MiB map and unmap in a 1.25 GiB area; 70000 maps around a fixed vm_allocate page; vm_allocate and mmap share the area"
 
 echo "== BSD calls: libsystem_bsd.c on this libSystem vs the same source on the arm64 host libSystem (stdout, status)"
 um="$(umask)"; umask 022; run "$G/bsd" "$(bsd_scratch "$OUT/bsd_gst.dir")" "$OUT/fx.txt" /dev/null; umask "$um"; cp "$OUT/o.out" "$OUT/bsd_gst.out"
