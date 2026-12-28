@@ -1,6 +1,6 @@
 // Copyright (C) 2026 Darling contributors
 //
-// AND, OR, EOR, NOT, ANDI, ORI and EORI
+// AND, OR, EOR, NOT, ANDI, ORI, EORI, the last three also to CCR, and MOVE to and from CCR
 
 #include "m68k_jit_diff.h"
 
@@ -12,6 +12,11 @@ static int logic_sweep(uint16_t op)
 	const struct operand ea = { mode, reg }, immediate = { 7, 4 };
 	struct operand o[2] = { ea };
 	int count = 1, size = 1 << sz, modifies = 0;
+	if (op == 0x003C || op == 0x023C || op == 0x0A3C)
+	{
+		PUT(CODE + 2, word(), ILLEGAL);
+		return 1;
+	}
 	if ((group == 0x0000 || group == 0x0200 || group == 0x0A00) && sz != 3 && alterable)
 	{
 		o[0] = immediate;
@@ -29,6 +34,8 @@ static int logic_sweep(uint16_t op)
 	}
 	else if (group == 0x4600 && sz != 3 && alterable)
 		modifies = mode != 0;
+	else if (((op & 0xFFC0) == 0x44C0 && data) || ((op & 0xFFC0) == 0x42C0 && alterable))
+		size = 2;
 	else
 		return -1;
 	if (mode >= 2)
@@ -46,7 +53,7 @@ static int logic_sweep(uint16_t op)
 	return compiled;
 }
 
-enum { TO_DN, TO_EA, IMMEDIATE, NOT, KINDS };
+enum { TO_DN, TO_EA, IMMEDIATE, NOT, CCR_IMMEDIATE, TO_CCR, FROM_CCR, KINDS };
 
 static int logic_random(uint16_t* words)
 {
@@ -76,13 +83,25 @@ static int logic_random(uint16_t* words)
 			op = (uint16_t) (immediates[rnd() % 3] | sz << 6);
 			n += ea_words(immediate, size, 0, words + n);
 			break;
-		default:
+		case NOT:
 			o = random_operand(0x1FD);
 			op = (uint16_t) (0x4600 | sz << 6);
+			break;
+		case CCR_IMMEDIATE:
+			words[0] = (uint16_t) (immediates[rnd() % 3] | 0x3C);
+			words[1] = word();
+			return 2;
+		case TO_CCR:
+			o = random_operand(0xFFD);
+			op = 0x44C0;
+			break;
+		default:
+			o = random_operand(0x1FD);
+			op = 0x42C0;
 	}
 	words[0] = (uint16_t) (op | o.mode << 3 | o.reg);
 	// an address register as the index only where nothing is stored
-	return n + ea_words(o, size, kind == TO_DN, words + n);
+	return n + ea_words(o, kind >= TO_CCR ? 2 : size, kind == TO_DN || kind == TO_CCR, words + n);
 }
 
 // The instructions and a jump out of them, which every flag reaches, with D0, D1, the long at (A0) and the CCR as given
@@ -136,11 +155,41 @@ static void directed_flags(void)
 		}
 }
 
+static void directed_ccr(void)
+{
+	for (uint16_t ccr = 0; ccr < 32; ccr++)
+		for (uint32_t v = 0; v < 32; v++)
+		{
+			// the other bits of the immediate and of the source count for nothing
+			const uint16_t high = (uint16_t) (rnd() & 0xFFE0);
+			static const uint16_t ops[] = { 0x003C, 0x023C, 0x0A3C };
+			for (size_t k = 0; k < 3; k++)
+			{
+				const uint16_t words[] = { ops[k], (uint16_t) (high | v) };
+				flags_case(words, 2, 0, 0, 0, ccr);
+			}
+			const uint16_t to = 0x44C0;           // MOVE D0,CCR
+			flags_case(&to, 1, (uint32_t) rnd() << 5 | v, 0, 0, ccr);
+			const uint16_t from_memory = 0x44D0;  // MOVE (A0),CCR
+			flags_case(&from_memory, 1, 0, 0, (uint32_t) (high | v) << 16, ccr);
+		}
+	for (uint16_t ccr = 0; ccr < 32; ccr++)
+	{
+		const uint16_t from = 0x42C1;                 // MOVE CCR,D1
+		flags_case(&from, 1, 0, 0xFFFFFFFFu, 0, ccr);
+	}
+}
+
 // Flags of an earlier instruction that are read, or that stay
 static void directed_liveness(void)
 {
 	static const uint16_t programs[][3] = {
 		{ 0x5281, 0xC480, NOP },        // ADDQ.L #1,D1; AND.L D0,D2 keeps the X of the addition
+		{ 0x5281, 0x42C2, 0x5283 },     // ADDQ.L #1,D1; MOVE CCR,D2; ADDQ.L #1,D3
+		{ 0xC200, 0x42C2, 0x5283 },     // AND.B D0,D1; MOVE CCR,D2; ADDQ.L #1,D3
+		{ 0x5281, 0x003C, 0x0000 },     // ADDQ.L #1,D1; ORI #0,CCR
+		{ 0x5281, 0x023C, 0x001F },     // ADDQ.L #1,D1; ANDI #$1F,CCR
+		{ 0x5281, 0x0A3C, 0x0000 },     // ADDQ.L #1,D1; EORI #0,CCR
 	};
 	for (size_t i = 0; i < sizeof(programs) / sizeof(programs[0]); i++)
 		for (uint32_t k = 0; k < 4; k++)
@@ -183,6 +232,8 @@ static void memory_accesses(uint32_t a0)
 		memory_access(0x0A00 | s, imm, n, size, 1, a0);       // EORI
 		memory_access(0x4600 | s, imm, 0, size, 1, a0);       // NOT
 	}
+	memory_access(0x44C0, imm, 0, 2, 0, a0);                  // MOVE <ea>,CCR
+	memory_access(0x42C0, imm, 0, 2, 0, a0);                  // MOVE CCR,<ea>
 }
 
 static void directed_faults(void)
@@ -209,12 +260,12 @@ static void directed_faults(void)
 }
 
 // Each store of the family changes a later instruction of its own block. What runs there instead writes no flags, so that
-// those of the storing instruction are seen.
+// those of the storing instruction are seen; only after MOVE CCR, which sets none, it is an ORI.B.
 static void directed_self_modifying(void)
 {
 	static const struct
 	{
-		uint16_t words[2];
+		uint16_t words[3];
 		uint16_t n;
 		// where the store goes, from the changed instruction on, and A0 from there
 		uint16_t byte, a0;
@@ -230,12 +281,14 @@ static void directed_self_modifying(void)
 		{ { 0x0A50, 0x0200 }, 2, 0, 0, 0, 0x2448 },                 // EORI.W #$200,(A0)
 		{ { 0x0010, 0x0002 }, 2, 0, 0, 0, 0x2448 },                 // ORI.B #2,(A0)
 		{ { 0x4610 }, 1, 1, 0, 0, 0x24B7 },                         // NOT.B (A0): from MOVE.L (d8,A7,D2.L),(A2)
+		// ANDI #0,CCR; MOVE CCR,(A0), which makes it ORI.B #imm,D0
+		{ { 0x023C, 0x0000, 0x42D0 }, 3, 0, 0, 0, 0x2448 },
 	};
 	for (size_t i = 0; i < sizeof(stores) / sizeof(stores[0]); i++)
 		for (uint32_t in_lowmem = 0; in_lowmem < 2; in_lowmem++)
 		{
 			// the store, MOVEA.L A0,A4 and A0,A5, the instruction that changes, and MOVEA.L A0,A4
-			uint16_t words[6];
+			uint16_t words[7];
 			const uint32_t n = stores[i].n;
 			memcpy(words, stores[i].words, 2 * n);
 			words[n] = 0x2848;
@@ -248,15 +301,39 @@ static void directed_self_modifying(void)
 		}
 }
 
+// A fault behind an instruction that must not run again: the instruction that faults is the one that is replayed
+static void directed_replay(void)
+{
+	// AND.W (A1),D2; MOVE (A1),CCR; MOVE CCR,(A1)
+	static const uint16_t faulting[] = { 0xC451, 0x44D1, 0x42D1 };
+	for (size_t i = 0; i < sizeof(faulting) / sizeof(faulting[0]); i++)
+	{
+		memcpy(at(base), pristine, GUEST_SIZE);
+		PUT(CODE, 0x2218, faulting[i]);   // MOVE.L (A0)+,D1 first
+		END(CODE + 4);
+		start(CODE);
+		wr32(R_A(0), DATA);
+		wr32(R_A(1), base + 0xA0000u);    // nothing is mapped there
+		const uint64_t count = compiled_instructions();
+		// the budget ends a replay that would start at the block's first instruction again and again
+		compare(8);
+		check(M68K_EVENT_KIND(event) == M68K_EVENT_FAULT && compiled_instructions() == count + 1, "the fault's replay");
+	}
+}
+
 static void logic_directed(void)
 {
 	directed_flags();
 	directed_liveness();
+	directed_ccr();
 	directed_faults();
 	directed_self_modifying();
-	// EOR.L D0,(d8,An,A0.W), the largest code of the family
-	static const uint16_t largest[] = { 0xB1B0, 0x8010 };
-	large_blocks(largest, 2, 0x0007);
+	directed_replay();
+	// OR.W D0,(d8,A0,A0.W) with 24 address bits, the largest code of the family
+	static const uint16_t largest[] = { 0x8170, 0x8010 };
+	fresh("eager", 24);
+	large_blocks(largest, 2, 0x0E00);
+	fresh("eager", 32);
 }
 
 const struct family logic_family = { "logic", KINDS, logic_sweep, logic_random, NULL, logic_directed };
