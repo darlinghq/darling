@@ -104,8 +104,8 @@ struct classic_tb {
 	/* the device, VBL and MIDI managers */
 	int timer_on;
 	uint8_t vbl_fallback[10];                  /* the VBL queue header when there is no low-memory block to hold it */
-	uint8_t *vbl_header;
-	uint32_t vbl_system;                       /* the element that is in the queue from the start, or 0 */                       /* VBLQueue in a 68k program's low memory, when the block is not the one bound above */
+	uint8_t *vbl_header;                       /* VBLQueue in a 68k program's low memory, when the block is not the one bound above */
+	uint32_t vbl_system;                       /* the element that is in the queue from the start, or 0 */
 };
 
 /* The page size LockMemory and UnlockMemory round to (the Virtual Memory Manager's) */
