@@ -4481,6 +4481,18 @@ static void initDefaultBuffers(CGLContextObj context, EGLSurface surface) {
     if (!first_without_drawable)
         return;
 
+    // The viewport and the scissor box of a context are those of the window it is first attached to (OpenGL
+    // specification, "Controlling the viewport"). Without a drawable they were those of the private pbuffer.
+    GLint viewport[4] = { 0 };
+    EGLint width = 0, height = 0;
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    if (viewport[2] <= 1 && viewport[3] <= 1
+        && p_eglQuerySurface(context->egl_display, surface, EGL_WIDTH, &width)
+        && p_eglQuerySurface(context->egl_display, surface, EGL_HEIGHT, &height)) {
+        glViewport(0, 0, width, height);
+        glScissor(0, 0, width, height);
+    }
+
     EGLint render_buffer = EGL_BACK_BUFFER;
     p_eglQuerySurface(context->egl_display, surface, EGL_RENDER_BUFFER, &render_buffer);
     GLenum buffer = render_buffer == EGL_SINGLE_BUFFER ? GL_FRONT : GL_BACK;

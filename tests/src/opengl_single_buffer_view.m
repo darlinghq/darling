@@ -59,6 +59,27 @@ int main(int argc, char** argv)
 	@autoreleasepool {
 		[NSApplication sharedApplication];
 		NSRect frame = NSMakeRect(100, 100, 300, 200);
+
+		// a context that was current before it had a view gets the viewport of the view it is given first
+		NSOpenGLContext* early = [[NSOpenGLContext alloc] initWithFormat: [NSOpenGLView defaultPixelFormat]
+			shareContext: nil];
+		[early makeCurrentContext];
+		NSWindow* other = [[NSWindow alloc] initWithContentRect: frame styleMask: NSTitledWindowMask
+			backing: NSBackingStoreBuffered defer: NO];
+		NSView* plain = [[NSView alloc] initWithFrame: NSMakeRect(0, 0, 300, 200)];
+		[other setContentView: plain];
+		[other makeKeyAndOrderFront: nil];
+		[[NSRunLoop currentRunLoop] runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 0.3]];
+		[early setView: plain];
+		[early makeCurrentContext];
+		GLint viewport[4] = { 0 };
+		glGetIntegerv(GL_VIEWPORT, viewport);
+		printf("viewport of the first view: %d x %d\n", viewport[2], viewport[3]);
+		int viewportRight = viewport[2] > 1 && viewport[3] > 1;
+		[early clearDrawable];
+		[NSOpenGLContext clearCurrentContext];
+		[early release];
+		[other orderOut: nil];
 		NSWindow* window = [[NSWindow alloc] initWithContentRect: frame styleMask: NSTitledWindowMask
 			backing: NSBackingStoreBuffered defer: NO];
 		SingleView* view = [[SingleView alloc] initWithFrame: NSMakeRect(0, 0, 300, 200)
@@ -85,7 +106,7 @@ int main(int argc, char** argv)
 		int fourth = shows(window, 0xffff00);
 		if (g_unreadable)
 			printf("%d pictures could not be read back and were not checked\n", g_unreadable);
-		if (!first || !second || !third || !fourth) {
+		if (!viewportRight || !first || !second || !third || !fourth) {
 			printf("FAIL\n");
 			return 1;
 		}
