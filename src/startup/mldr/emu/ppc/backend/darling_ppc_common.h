@@ -121,14 +121,60 @@ inline u32 FromCpu(const emu_ppc_cpu& cpu, PowerPC::PowerPCState* state)
 	return cpu.pc;
 }
 
+// The native copy call (EMU_PPC_NATIVE_COPY_LEV in emu_ppc_backend.h). A piece is at most the distance of
+// overlapping blocks, so that it never writes its own source: a fault part way leaves the source intact, and the
+// guest can do the whole rest again.
+inline u32 NativeCopy(uintptr_t base, u32 dst, u32 src, u32 length)
+{
+	constexpr u64 end_of_guest = u64{1} << 32;
+	if (length == 0 || u64{dst} + length > end_of_guest || u64{src} + length > end_of_guest)
+		return 0;
+	// memmove's rule: forward unless the destination starts inside the source
+	const bool forward = dst - src >= length;
+	u32 piece = length < EMU_PPC_NATIVE_COPY_PIECE ? length : EMU_PPC_NATIVE_COPY_PIECE;
+	const u32 shift = forward ? src - dst : dst - src;
+	if (shift < length)
+	{
+		if (shift < EMU_PPC_NATIVE_COPY_MIN_SHIFT)
+			return 0;
+		piece = piece < shift ? piece : shift;
+	}
+	const u32 at = forward ? 0 : length - piece;
+	uint8_t* const to = reinterpret_cast<uint8_t*>(base + (dst + at));
+	const uint8_t* const from = reinterpret_cast<const uint8_t*>(base + (src + at));
+	const bool done = PowerPC::Guarded(base, [to, from, piece] {
+		// Every page is read and written before anything is copied, so that memory that is not there, or not writable,
+		// leaves the destination as it was. The compare and swap writes the value it finds. The guard stays armed for
+		// the copy: another thread may take the pages away in between.
+		for (u32 i = 0; i < piece; i += 4096 - ((reinterpret_cast<uintptr_t>(from) + i) & 4095))
+			static_cast<void>(*static_cast<const volatile uint8_t*>(from + i));
+		for (u32 i = 0; i < piece; i += 4096 - ((reinterpret_cast<uintptr_t>(to) + i) & 4095))
+		{
+			uint8_t value = __atomic_load_n(to + i, __ATOMIC_RELAXED);
+			__atomic_compare_exchange_n(to + i, &value, value, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED);
+		}
+		std::memcpy(to, from, piece);
+	});
+	return done ? piece : 0;
+}
+
 class DarlingHost final : public PowerPC::Host
 {
 public:
-	DarlingHost(emu_ppc_cpu* cpu, const emu_ppc_host_ops* ops, PowerPC::CPUContext* ctx)
-		: m_cpu(cpu), m_ops(ops), m_ctx(ctx) {}
+	// base: where the guest's 4 GiB are (the macOS host's window; 0 under Darling)
+	DarlingHost(emu_ppc_cpu* cpu, const emu_ppc_host_ops* ops, PowerPC::CPUContext* ctx, uintptr_t base = 0)
+		: m_cpu(cpu), m_ops(ops), m_ctx(ctx), m_base(base) {}
 
 	void SystemCall(PowerPC::PowerPCState& state, u32 inst) override
 	{
+		// before the registers are copied out: short copies must stay cheap
+		if (((inst >> 5) & 0x7f) == EMU_PPC_NATIVE_COPY_LEV)
+		{
+			state.gpr[0] = NativeCopy(m_base, state.gpr[3], state.gpr[4], state.gpr[5]);
+			state.reserve = false;
+			return;
+		}
+
 		ToCpu(state, state.npc, m_cpu);
 		const emu_ppc_next next = m_ops->system_call(m_cpu, inst);
 		state.npc = FromCpu(*m_cpu, &state);
@@ -190,6 +236,7 @@ private:
 	emu_ppc_cpu* m_cpu;
 	const emu_ppc_host_ops* m_ops;
 	PowerPC::CPUContext* m_ctx;
+	uintptr_t m_base;
 };
 
 inline struct sigaction g_previous_segv;

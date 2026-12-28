@@ -22,6 +22,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #endif
 
 #include "emu_ppc.h"
+#include "emu_ppc_backend.h"
 #include "../emu_guest_alloc32.h"
 #include <stdint.h>
 #include <stdio.h>
@@ -51,13 +52,17 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // TIMEBASE_NS is Darling's too: the nanoseconds of one tick of the time base (a 32-bit word, version 4 and later).
 // Mirrors _COMM_PAGE_TIMEBASE_NS in darling-xnu osfmk/ppc/cpu_capabilities.h.
 #define PPC_COMMPAGE_TIMEBASE_NS 0x02c
+// NATIVE_COPY_MIN is Darling's too: the shortest copy for which the guest's block moves use the native copy call
+// (EMU_PPC_NATIVE_COPY_LEV), or 0 for never (a 32-bit word, version 5 and later). Mirrored by
+// _COMM_PAGE_NATIVE_COPY_MIN in CarbonCore's LeafMove.h.
+#define PPC_COMMPAGE_NATIVE_COPY_MIN 0x030
 #define PPC_COMMPAGE_2_TO_52 0x040
 #define PPC_COMMPAGE_10_TO_6 0x048
 #define PPC_COMMPAGE_MAGIC_FE 0x050
 #define PPC_COMMPAGE_MAGIC_80 0x058
-// 3 and 4 are Darling values (Apple's ppc commpage is version 2): version 3 and later carry KERNEL_PAGE_SHIFT, version
-// 4 and later TIMEBASE_NS
-#define PPC_COMMPAGE_THIS_VERSION 4
+// 3 to 5 are Darling values (Apple's ppc commpage is version 2): version 3 and later carry KERNEL_PAGE_SHIFT, version
+// 4 and later TIMEBASE_NS, version 5 and later NATIVE_COPY_MIN
+#define PPC_COMMPAGE_THIS_VERSION 5
 // the capability bits
 #define PPC_CAP_ALTIVEC 0x00000001U
 #define PPC_CAP_CACHE32 0x00000004U
@@ -92,6 +97,21 @@ static void put_be64(uint8_t* p, uint64_t v)
 int emu_ppc_host_page_size_ok(long host_page_size)
 {
 	return host_page_size >= 4096 && host_page_size <= 16384 && (host_page_size & (host_page_size - 1)) == 0;
+}
+
+// DARLING_PPC_NATIVE_COPY_MIN, a number of bytes (0: the guest copies everything itself), or the default
+static uint32_t native_copy_min(void)
+{
+	const char* value = getenv("DARLING_PPC_NATIVE_COPY_MIN");
+	if (value == NULL)
+		return EMU_PPC_NATIVE_COPY_MIN_DEFAULT;
+	char* end = NULL;
+	const unsigned long min = strtoul(value, &end, 10);
+	if (*value < '0' || *value > '9' || *end != '\0' || min > UINT32_MAX) {
+		fprintf(stderr, "mldr: DARLING_PPC_NATIVE_COPY_MIN=\"%s\" is not a number of bytes\n", value);
+		exit(1);
+	}
+	return (uint32_t)min;
 }
 
 uint32_t emu_ppc_commpage_setup(void)
@@ -141,6 +161,7 @@ uint32_t emu_ppc_commpage_setup(void)
 
 	// the length of a time base tick: the guest reads the time base with mftb instead of asking for the time
 	put_be32(page + PPC_COMMPAGE_TIMEBASE_NS, TIME_BASE_NS_PER_TICK);
+	put_be32(page + PPC_COMMPAGE_NATIVE_COPY_MIN, native_copy_min());
 
 	// the constants: 2**52 and 10**6 as doubles, and the masks that find a zero byte in a word
 	const double two_to_52 = 4503599627370496.0, ten_to_6 = 1000000.0;

@@ -49,7 +49,21 @@ extern "C" {
 // system call of its own.
 //
 // Version 6 adds AltiVec: the vector registers and the VSCR of a thread, and the processor model that mldr selected.
-#define EMU_PPC_BACKEND_ABI_VERSION 6U
+//
+// Version 7 adds the native copy call (EMU_PPC_NATIVE_COPY_LEV), which the backend answers itself.
+#define EMU_PPC_BACKEND_ABI_VERSION 7U
+// "sc 4": copies memory natively for the guest's memmove-like routines. r3: destination, r4: source, r5: length.
+// r0 gets the number of bytes copied, at most EMU_PPC_NATIVE_COPY_PIECE; no other register changes. The bytes are the
+// first ones of the range, or the last ones if the destination starts inside the source (memmove's direction), so that
+// the rest is still a memmove of the remaining bytes, which the guest repeats or does itself. 0: nothing was copied
+// and the guest copies itself (memory that is not there or not writable, so that the guest takes its own fault; blocks
+// that overlap with a distance below EMU_PPC_NATIVE_COPY_MIN_SHIFT). The guest issues it only where the commpage says
+// so (_COMM_PAGE_NATIVE_COPY_MIN).
+#define EMU_PPC_NATIVE_COPY_LEV 4U
+#define EMU_PPC_NATIVE_COPY_PIECE (1U << 20)
+#define EMU_PPC_NATIVE_COPY_MIN_SHIFT 256U
+// the shortest copy the commpage asks the guest to hand over, unless DARLING_PPC_NATIVE_COPY_MIN says otherwise
+#define EMU_PPC_NATIVE_COPY_MIN_DEFAULT 64U
 #define EMU_PPC_CPU_MODEL_G3 3U
 #define EMU_PPC_CPU_MODEL_G4 4U
 
