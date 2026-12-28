@@ -68,6 +68,7 @@ set(M68K_JIT_FAMILIES
 	arith
 	bits
 	branch
+	flow
 	move
 )
 if (EXISTS ${SLJIT_DIR}/sljit_src/sljitLir.c)

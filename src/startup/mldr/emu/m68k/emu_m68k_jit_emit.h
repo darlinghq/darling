@@ -168,7 +168,7 @@ inline int32_t Step(const Ea& ea, unsigned size)
 
 // The Emitter's registers: S0 the guest's registers, S1 the State, S2 the address of a memory operand, S3 the value that
 // goes to or comes from it, S4 and S5 the emit function's own. R0 to R3 are free between calls of the Emitter; Access
-// clobbers them, the S registers survive it.
+// and CheckTarget clobber them, the S registers survive both.
 //
 // An instruction changes nothing of the guest before its last access that can fault: such a fault, and Interpret, have the
 // interpreter run the whole instruction again. Flags are written after the last store.
@@ -349,6 +349,30 @@ struct Emitter
 		sljit_jump* const inside = sljit_emit_cmp(c, SLJIT_LESS_EQUAL | SLJIT_32, SLJIT_R0, 0, SLJIT_IMM, 0x1000 - bytes);
 		Interpret(i, index);
 		sljit_set_label(inside, sljit_emit_label(c));
+	}
+
+	// Before a jump to the address in S4: Interpret when it is odd, and a fault when its two words cannot be read, before
+	// any commit. Clobbers S2 and S3; needs Mark before it and loads = true.
+	void CheckTarget(const Insn& i, uint32_t index)
+	{
+		sljit_emit_op2u(c, SLJIT_AND32 | SLJIT_SET_Z, SLJIT_S4, 0, SLJIT_IMM, 1);
+		sljit_jump* const even = sljit_emit_jump(c, SLJIT_ZERO);
+		Interpret(i, index);
+		sljit_set_label(even, sljit_emit_label(c));
+		for (int32_t word = 0; word < 4; word += 2)
+		{
+			Move(SLJIT_MOV32, SLJIT_S2, 0, SLJIT_S4, 0);
+			Add(SLJIT_S2, word);
+			Access(2, false);
+		}
+	}
+
+	// Leaves the block for the address in S4, the index-th instruction done
+	void Jump(uint32_t index)
+	{
+		Spend(index + 1);
+		Move(SLJIT_MOV32, ST(next), SLJIT_S4, 0);
+		sljit_emit_return_void(c);
 	}
 
 	// Leaves the block when the `size` bytes stored at S2, as a store by Access leaves it, have hit the block's source,

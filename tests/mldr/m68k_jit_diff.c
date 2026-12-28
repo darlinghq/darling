@@ -21,6 +21,7 @@ uint32_t base;
 	F(arith) \
 	F(bits) \
 	F(branch) \
+	F(flow) \
 	F(move)
 
 #define DECLARE(name) extern const struct family name##_family;
