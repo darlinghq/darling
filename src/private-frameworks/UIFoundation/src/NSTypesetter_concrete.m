@@ -497,7 +497,8 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
                 [UIF_EXTRA_NSTypesetter(self)->_layoutManager _glyphSequenceAtCharacterIndex: glyphIndex];
         if (sequence != nil) {
             // The first character takes the room of the sequence, the others none.
-            glyphAdvance = glyphIndex == sequence->_range.location ? sequence->_width : 0;
+            glyphAdvance = glyphIndex == sequence->_range.location
+                    ? _UIFKernedAdvance(_kerning, sequence->_width) : 0;
             glyphMaxWidth = 0;
             _previousGlyph = NSNullGlyph;
         } else if (character == NSAttachmentCharacter) {

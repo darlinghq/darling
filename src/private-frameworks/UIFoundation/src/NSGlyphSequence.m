@@ -238,14 +238,18 @@ static void addShapedClusters(NSAttributedString *text, NSRange paragraph, NSLay
             if (NSMaxRange(run) == after && font != nil) {
                 clusters = clustersOfWord([string substringWithRange: word], font);
             } else {
-                // More than one kind of attributes, so perhaps more than one font.
+                // More than one kind of attributes, so perhaps more than one font. Only the fonts are for CoreText: the
+                // layout manager spaces the clusters itself.
                 NSMutableAttributedString *part = [[[NSMutableAttributedString alloc]
-                        initWithAttributedString: [text attributedSubstringFromRange: word]] autorelease];
+                        initWithString: [string substringWithRange: word]] autorelease];
                 for (NSUInteger at = 0; at < word.length; at = NSMaxRange(run)) {
-                    NSDictionary *attributes = [part attributesAtIndex: at effectiveRange: &run];
+                    NSDictionary *attributes = [text attributesAtIndex: start + at
+                                                  longestEffectiveRange: &run
+                                                                inRange: word];
+                    run.location -= start;
                     [part addAttribute: NSFontAttributeName
                                  value: [layoutManager _layoutFontForFont: NSFontAttributeInDictionary(attributes)]
-                                 range: run];
+                                 range: NSMakeRange(at, NSMaxRange(run) - at)];
                 }
                 clusters = shapeWord(part);
             }

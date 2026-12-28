@@ -1040,7 +1040,7 @@ static CGFloat glyphAdvance(NSLayoutManager *self, NSFont *font, _UIFKerning ker
                             NSUInteger glyphIndex, NSGlyph glyph, NSGlyph previousGlyph) {
     _UIFGlyphSequence *sequence = [self _glyphSequenceAtCharacterIndex: glyphIndex];
     if (sequence != nil)
-        return glyphIndex == sequence->_range.location ? sequence->_width : 0;
+        return glyphIndex == sequence->_range.location ? _UIFKernedAdvance(kerning, sequence->_width) : 0;
     if ([attachmentSizes count] > 0) {
         NSValue *size = [attachmentSizes objectForKey: [NSNumber numberWithUnsignedInteger: glyphIndex]];
         if (size != nil)
@@ -3304,7 +3304,7 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
         CGContextRestoreGState(context);
     }
     [self _decorateGlyphRange: sequence->_range inContainer: container withAttributes: attributes origin: origin];
-    return xOffset + sequence->_width;
+    return xOffset + _UIFKernedAdvance(_UIFKerningForAttributes(attributes), sequence->_width);
 }
 
 // Draws a run of glyphs: the sequences in it by themselves, what is between them together, in the order they are displayed.
