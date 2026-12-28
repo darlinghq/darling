@@ -1050,6 +1050,22 @@ void _HIControlsWindowActivationChanged(WindowRef window)
 		// The controls are drawn again to show whether the window is active. What the application drew between them (the items of
 		// a dialog that are not controls) is not drawn over: only the application knows how to draw it
 		invalidateTree(root);
+#ifndef __LP64__
+		// The default button's look and title colour change with the activation, also in a window whose program draws nothing again
+		if (root->defaultButton && !_HIDialogsClassicProgram() && IsWindowVisible(window) && isControl(root->defaultButton))
+		{
+			// erased first, or the antialiased edge of the other look stays around it
+			GrafPtr saved = NULL;
+			Rect bounds;
+
+			GetPort(&saved);
+			SetPortWindowPort(window);
+			GetControlBounds(root->defaultButton, &bounds);
+			EraseRect(&bounds);
+			SetPort(saved);
+			Draw1Control(root->defaultButton);
+		}
+#endif
 	}
 }
 
@@ -2212,8 +2228,19 @@ static OSStatus setWindowButton(WindowRef window, ControlRef control, bool cance
 		return paramErr;
 	if (cancel)
 		root->cancelButton = control;
-	else
+	else if (root->defaultButton != control)
+	{
+		ControlRef old = root->defaultButton;
+
 		root->defaultButton = control;
+		if (IsWindowVisible(window))
+		{
+			if (isControl(old))
+				Draw1Control(old);
+			if (control)
+				Draw1Control(control);
+		}
+	}
 	return noErr;
 }
 
@@ -2801,8 +2828,17 @@ static void drawButtonLike(ControlRef c, CGContextRef ctx)
 	switch (c->cls)
 	{
 		case kClassPushButton:
+		{
+			ControlRef root = c->window ? _HIWindowGetRootControl(c->window) : NULL;
+
 			info.kind = c->size == kControlSizeSmall ? kThemePushButtonSmall : kThemePushButton;
+#ifndef __LP64__
+			// The window's default button has the default look in a program that is not a classic one (which outlines it)
+			if (root && root->defaultButton == c && !_HIDialogsClassicProgram())
+				info.adornment = kThemeAdornmentDefault;
+#endif
 			break;
+		}
 		case kClassCheckBox:
 			info.kind = kThemeCheckBox;
 			break;
@@ -2896,7 +2932,10 @@ static void drawButtonLike(ControlRef c, CGContextRef ctx)
 			// Evidence: black-box observation on macOS 26.7.3 (tier 2): a 20 point high button of any width with a title too long for it shows
 			// ink from 9 points inside its left edge to 10 inside its right edge, where HIThemeGetButtonContentBounds gives 12 and 12 (14 and
 			// 11/12 at a height of 21 and 22). Test: test_quirk_push_button_title_cut_outset (tests/src/hitoolbox_push_button_title.c)
-			drawStringCut(ctx, title, label, 0, c, dim ? 0.5 : 0, false, CGRectInset(label, -kPushButtonTitleCutOutset, 0));
+			// white on the blue of an active or pressed default button, as in AppKit
+			bool white = info.adornment == kThemeAdornmentDefault && (info.state == kThemeStateActive || info.state == kThemeStatePressed);
+
+			drawStringCut(ctx, title, label, 0, c, white ? 1 : (dim ? 0.5 : 0), false, CGRectInset(label, -kPushButtonTitleCutOutset, 0));
 		}
 		else
 			drawString(ctx, title, label, (c->cls == kClassCheckBox || c->cls == kClassRadioButton) ? -1 : (c->cls == kClassPopupButton ? -1 : 0), c, dim);

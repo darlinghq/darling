@@ -21,6 +21,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <UIFoundation/UIFoundationGraphicsContext.h>
 #import "UIFoundation-ExtraIvars.h"
 #import "NSTypesetter_concrete.h"
+#import "NSGlyphSequence.h"
 #import "NSLayoutManager-Private.h"
 #import <AppKit/NSAttributedString.h>
 #import <AppKit/NSColor.h>
@@ -50,6 +51,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (void) _updateBidiLevelsForRange: (NSRange) range;
 - (uint8_t) _bidiBaseLevelOfParagraph: (NSRange) paragraph;
 - (CGFloat) _spaceWidthAtCharacterIndex: (NSUInteger) characterIndex;
+- (BOOL) _spaceBetweenFragment: (NSRange) left andFragment: (NSRange) right lineEnd: (NSUInteger) lineEnd;
 @end
 
 // Text with no font attribute uses the fallback font AppKit provides. Without
@@ -295,6 +297,17 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
     return raise + bounds.origin.y;
 }
 
+// Whether a space is between two fragments that are next to each other on a line, left first. A space that ends a fragment
+// is on its right when the text reads left to right, on its left when it reads right to left. The space that ends the line
+// is not between words, wherever the reordering put it.
+- (BOOL) _spaceBetweenFragment: (NSRange) left andFragment: (NSRange) right lineEnd: (NSUInteger) lineEnd {
+    NSString *string = UIF_EXTRA_NSTypesetter(self)->_string;
+    BOOL leftIsRightToLeft = _bidiLevels != NULL && (_bidiLevels[left.location] & 1);
+    BOOL rightIsRightToLeft = _bidiLevels != NULL && (_bidiLevels[right.location] & 1);
+    return (!leftIsRightToLeft && NSMaxRange(left) != lineEnd && [string characterAtIndex: NSMaxRange(left) - 1] == ' ') ||
+           (rightIsRightToLeft && NSMaxRange(right) != lineEnd && [string characterAtIndex: NSMaxRange(right) - 1] == ' ');
+}
+
 - (void) _addHeightOfGlyphs: (NSRange) range {
     // The newline after other glyphs adds nothing, whatever its font.
     if ((_maxAscender != 0 || _maxDescender != 0) && range.length == 1 &&
@@ -508,7 +521,14 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
             _wordWrapScanRect = _scanRect;
         }
 
-        if (character == NSAttachmentCharacter) {
+        _UIFGlyphSequence *sequence =
+                [UIF_EXTRA_NSTypesetter(self)->_layoutManager _glyphSequenceAtCharacterIndex: glyphIndex];
+        if (sequence != nil) {
+            // The first character takes the room of the sequence, the others none.
+            glyphAdvance = glyphIndex == sequence->_range.location ? sequence->_width : 0;
+            glyphMaxWidth = 0;
+            _previousGlyph = NSNullGlyph;
+        } else if (character == NSAttachmentCharacter) {
 
 #if DEBUG_GETLINEFRAGMENTRECT
             NSLog(@"found an attachment char");
@@ -1017,6 +1037,10 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
             }
         }
 
+        NSUInteger lineEnd = 0;
+        for (NSInteger i = 0; i < count; ++i)
+            lineEnd = MAX(lineEnd, NSMaxRange([_glyphRangesInLine rangeAtIndex: i]));
+
         // Nothing to align within when the container sets no width: the text
         // starts at its left edge (macOS 26.7.3).
         if (_alignment != NSLeftTextAlignment && _containerSize.width > 0) {
@@ -1072,16 +1096,9 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
                     NSInteger blankCount = 0;
                     // Find the number of fragments ending with a ' '
                     for (i = 1; i < count; i++) {
-                        NSRange range = [_glyphRangesInLine rangeAtIndex: i];
-                        if (!NSLocationInRange(range.location,
-                                               _glyphCacheRange))
-                            loadGlyphAndCharacterCacheForLocation(
-                                    self, range.location - 1);
-
-                        int character =
-                                _characterCache[range.location - 1 -
-                                                _glyphCacheRange.location];
-                        if (character == ' ') {
+                        if ([self _spaceBetweenFragment: [_glyphRangesInLine rangeAtIndex: i - 1]
+                                            andFragment: [_glyphRangesInLine rangeAtIndex: i]
+                                                lineEnd: lineEnd]) {
                             blankCount++;
                         }
                     }
@@ -1139,14 +1156,8 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
                 NSLog(@"    NSJustifiedTextAlignment");
 #endif
                 if (i > 0) {
-                    if (!NSLocationInRange(range.location, _glyphCacheRange))
-                        loadGlyphAndCharacterCacheForLocation(
-                                self, range.location - 1);
-
-                    NSInteger character =
-                            _characterCache[range.location - 1 -
-                                            _glyphCacheRange.location];
-                    if (character == ' ') {
+                    if ([self _spaceBetweenFragment: [_glyphRangesInLine rangeAtIndex: i - 1] andFragment: range
+                                            lineEnd: lineEnd]) {
                         // Add some more pixels from here
                         blankCount++;
                     }

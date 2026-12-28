@@ -447,9 +447,10 @@ files through links that the programs leave next to the records
 (`<cache UUID>-100000c.file`). It translates all files of a cache when one of
 them has no translations of this backend build, when its record has grown by
 more than a fifth since they were made, or when the cache file was written
-again. It does nothing with less than 2 GiB of free space on the disk. Afterwards
-it removes what other backend builds made from the same cache files, except
-for files that a process still has mapped.
+again. It does nothing with less than 2 GiB of free space on the disk. Before
+that it removes what other backend builds made, so only one build's translations
+stay. A running process of another build keeps the files it has mapped; when it
+maps a cache later, it translates what it runs.
 
 The server stops it after 15 minutes or at 1.5 GiB of memory, and it ends with
 the server. A stopped update leaves no half file behind that a program would

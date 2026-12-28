@@ -28,6 +28,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSWindow.h>
 #include <mach-o/dyld_priv.h>
 
+#import "NSGlyphSequence.h"
 #import <AppKit/NSAttributedString.h>
 #import <AppKit/NSColor.h>
 #import <AppKit/NSParagraphStyle.h>
@@ -100,6 +101,39 @@ typedef struct {
 
 @implementation UIFLayoutState
 @end
+
+@interface NSLayoutManager (UIFoundationGlyphSequenceDrawing)
+- (NSRange) _rangeWithWholeSequences: (NSRange) range;
+- (CGFloat) _drawPlainGlyphsForSubGlyphRange: (NSRange) range
+                                 forFragment: (NSGlyphFragment *) fragment
+                                     atPoint: (NSPoint) origin
+                             subRangeXOffset: (CGFloat) xOffset
+                                 inContainer: (NSTextContainer *) container
+                              withAttributes: (NSDictionary *) attributes
+                                  usedHeight: (CGFloat) usedHeight;
+@end
+
+// The glyph sequences are kept by paragraph, the last one asked about also outside the dictionary as questions come in runs.
+static const char sequencesKey;
+
+@interface _UIFSequenceCache : NSObject {
+    @public
+    NSMutableDictionary *_paragraphs; // the start of a paragraph to its sequences, or NSNull
+    NSRange _last;
+    NSArray *_lastSequences;
+}
+@end
+
+@implementation _UIFSequenceCache
+- (void) dealloc {
+    [_paragraphs release];
+    [super dealloc];
+}
+@end
+
+static void forgetGlyphSequences(NSLayoutManager *self) {
+    objc_setAssociatedObject(self, &sequencesKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
 
 @implementation NSLayoutManager
 
@@ -407,6 +441,7 @@ static BOOL usesScreenFontsByDefault(void) {
                        NSMakeRange(0, [_textStorage length]),
                        [NSDictionary dictionary]);
 
+    forgetGlyphSequences(self);
     // The sizes belong to the glyphs of the old text.
     objc_setAssociatedObject(self, &attachmentSizesKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
@@ -486,6 +521,7 @@ static BOOL usesScreenFontsByDefault(void) {
     if (yorn == [self usesScreenFonts])
         return;
     _doesNotUseScreenFonts = !yorn;
+    forgetGlyphSequences(self);
 
     // The glyph advances, and with them the line fragments, depend on the fonts used for layout.
     NSRange all = NSMakeRange(0, [_textStorage length]);
@@ -699,6 +735,37 @@ enum {
 {
 }
 
+- (_UIFGlyphSequence *) _glyphSequenceAtCharacterIndex: (NSUInteger) charIndex {
+    _UIFSequenceCache *cache = objc_getAssociatedObject(self, &sequencesKey);
+    if (cache == nil) {
+        cache = [[[_UIFSequenceCache alloc] init] autorelease];
+        cache->_paragraphs = [[NSMutableDictionary alloc] init];
+        objc_setAssociatedObject(self, &sequencesKey, cache, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (!NSLocationInRange(charIndex, cache->_last)) {
+        if (charIndex >= [_textStorage length])
+            return nil;
+        NSRange paragraph = [[_textStorage string] paragraphRangeForRange: NSMakeRange(charIndex, 0)];
+        NSNumber *key = [NSNumber numberWithUnsignedInteger: paragraph.location];
+        id sequences = [cache->_paragraphs objectForKey: key];
+        if (sequences == nil) {
+            sequences = _UIFGlyphSequencesInParagraph(_textStorage, paragraph, self);
+            if (sequences == nil)
+                sequences = [NSNull null];
+            [cache->_paragraphs setObject: sequences forKey: key];
+        }
+        cache->_last = paragraph;
+        cache->_lastSequences = sequences == [NSNull null] ? nil : sequences;
+    }
+    for (_UIFGlyphSequence *sequence in cache->_lastSequences) {
+        if (charIndex < sequence->_range.location)
+            break;
+        if (charIndex < NSMaxRange(sequence->_range))
+            return sequence;
+    }
+    return nil;
+}
+
 - (NSUInteger) numberOfGlyphs {
     return [_textStorage length];
 }
@@ -745,6 +812,15 @@ enum {
     return _UIFKerningForAttributes([_textStorage attributesAtIndex: characterRange.location effectiveRange: NULL]);
 }
 
+// The first character of a sequence has its glyph, the others have none.
+- (void) _replaceGlyphs: (NSGlyph *) glyphs ofSequencesInRange: (NSRange) range {
+    for (NSUInteger i = 0; i < range.length; i++) {
+        _UIFGlyphSequence *sequence = [self _glyphSequenceAtCharacterIndex: range.location + i];
+        if (sequence != nil)
+            glyphs[i] = range.location + i == sequence->_range.location ? sequence->_glyphs[0] : NSNullGlyph;
+    }
+}
+
 - (NSUInteger) getGlyphs: (NSGlyph *) glyphs range: (NSRange) glyphRange {
 
 #if DEBUG_LM_LAYOUT
@@ -761,6 +837,7 @@ enum {
     [font getGlyphs: glyphs
             forCharacters: buffer
                    length: characterRange.length];
+    [self _replaceGlyphs: glyphs ofSequencesInRange: characterRange];
 
 #if DEBUG_getGlyphs_range
     NSLog(@"returning %u", glyphRange.length);
@@ -822,6 +899,7 @@ enum {
         result = [font getGlyphs: logical
                    forCharacters: buffer
                           length: characterRange.length];
+        [self _replaceGlyphs: logical ofSequencesInRange: characterRange];
         for (NSUInteger i = 0; i < characterRange.length; i++) {
             glyphs[i] = logical[visual[i]];
             if (order) {
@@ -952,8 +1030,11 @@ enum {
 }
 
 // The advance of a glyph; an attachment is as wide as it was laid out, whatever the advance of its glyph is.
-static CGFloat glyphAdvance(NSFont *font, _UIFKerning kerning, NSDictionary *attachmentSizes, NSUInteger glyphIndex, NSGlyph glyph,
-                            NSGlyph previousGlyph) {
+static CGFloat glyphAdvance(NSLayoutManager *self, NSFont *font, _UIFKerning kerning, NSDictionary *attachmentSizes,
+                            NSUInteger glyphIndex, NSGlyph glyph, NSGlyph previousGlyph) {
+    _UIFGlyphSequence *sequence = [self _glyphSequenceAtCharacterIndex: glyphIndex];
+    if (sequence != nil)
+        return glyphIndex == sequence->_range.location ? sequence->_width : 0;
     if ([attachmentSizes count] > 0) {
         NSValue *size = [attachmentSizes objectForKey: [NSNumber numberWithUnsignedInteger: glyphIndex]];
         if (size != nil)
@@ -962,7 +1043,7 @@ static CGFloat glyphAdvance(NSFont *font, _UIFKerning kerning, NSDictionary *att
     return _UIFGlyphAdvance(font, kerning, glyph == NSControlGlyph ? NSNullGlyph : glyph, previousGlyph);
 }
 
-static CGFloat _glyphRunWidth(NSFont *font, _UIFKerning kerning, NSDictionary *attachmentSizes, NSUInteger firstGlyph,
+static CGFloat _glyphRunWidth(NSLayoutManager *self, NSFont *font, _UIFKerning kerning, NSDictionary *attachmentSizes, NSUInteger firstGlyph,
                               const NSUInteger *order, const NSGlyph *glyphs, NSInteger length);
 
 // A tab ends its fragment and takes the rest of it.
@@ -1051,9 +1132,9 @@ static CGFloat _glyphRunWidth(NSFont *font, _UIFKerning kerning, NSDictionary *a
             NSFont *font = [self _fontForGlyphRange: effectiveRange];
             _UIFKerning kerning = [self _kerningForGlyphRange: effectiveRange];
             NSDictionary *sizes = attachmentSizes(self, NO);
-            location.x += _glyphRunWidth(font, kerning, sizes, effectiveRange.location, order, glyphs, left);
+            location.x += _glyphRunWidth(self, font, kerning, sizes, effectiveRange.location, order, glyphs, left);
             // A mark follows its base here too, and the spacing of the base comes after both.
-            if (glyphAdvance(font, kerning, sizes, glyphIndex, glyphs[left], NSNullGlyph) == 0)
+            if (glyphAdvance(self, font, kerning, sizes, glyphIndex, glyphs[left], NSNullGlyph) == 0)
                 location.x -= kerning.spacing;
         }
         return location;
@@ -1069,12 +1150,12 @@ static CGFloat _glyphRunWidth(NSFont *font, _UIFKerning kerning, NSDictionary *a
         NSDictionary *sizes = attachmentSizes(self, NO);
         if (count > 0 && glyphs[count - 1] == NSControlGlyph) {
             // A tab or a newline has no advance of its own.
-            location.x += _glyphRunWidth(font, kerning, sizes, through.location, NULL, glyphs, count - 1);
+            location.x += _glyphRunWidth(self, font, kerning, sizes, through.location, NULL, glyphs, count - 1);
         } else if (count > 0) {
-            CGFloat advance = glyphAdvance(font, kerning, sizes, glyphIndex, glyphs[count - 1], NSNullGlyph);
+            CGFloat advance = glyphAdvance(self, font, kerning, sizes, glyphIndex, glyphs[count - 1], NSNullGlyph);
             // The width through the glyph itself, less the glyph's own advance: what precedes it, kerning included. The spacing
             // of a base comes after its marks.
-            location.x += _glyphRunWidth(font, kerning, sizes, through.location, NULL, glyphs, count) -
+            location.x += _glyphRunWidth(self, font, kerning, sizes, through.location, NULL, glyphs, count) -
                           (advance != 0 ? advance : kerning.spacing);
         }
     }
@@ -1530,6 +1611,7 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
                                     isSoft: (BOOL) isSoft
                       actualCharacterRange: (NSRangePointer) actualRangep
 {
+    forgetGlyphSequences(self);
     NSRange actualRange = paragraphsForInvalidation(_textStorage, charRange);
     if (actualRangep != NULL)
         *actualRangep = actualRange;
@@ -1773,6 +1855,7 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
     // character indexes (-characterIndexForGlyphAtIndex: is the identity), so the sizes move with the characters. This
     // comes before the layout is brought up to date, which sets the sizes of the attachments of the paragraphs it lays out.
     adjustAttachmentSizes(self, NSMakeRange(range.location, range.length - changeInLength), changeInLength);
+    forgetGlyphSequences(self);
 
     // The invalidation reaches subclasses, but this method knows what the edit moved, so it keeps what the edit left
     // alone (see -_updateLayoutForEditedRange:changeInLength:).
@@ -1960,7 +2043,7 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
                     NSGlyph glyph = glyphs[i];
                     BOOL isTab = endsWithTab && i + 1 == length;
                     CGFloat advance = isTab ? MAX(tabEnd - NSMinX(glyphRect), 0)
-                            : glyphAdvance(font, kerning, sizes, range.location + order[i], glyph, previousGlyph);
+                            : glyphAdvance(self, font, kerning, sizes, range.location + order[i], glyph, previousGlyph);
 
                     if (glyph != NSControlGlyph || advance > 0) {
                         // The same advance, kerning included, as the typesetter laid the glyph out with.
@@ -2146,10 +2229,29 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
           NSStringFromRange(charRange), actualCharRange);
 #endif
 
+    // As on macOS 26.7.3 (black-box), a range with part of a composed sequence gets all of it.
+    charRange = [self _rangeWithWholeSequences: charRange];
     if (actualCharRange != NULL)
         *actualCharRange = charRange;
 
     return charRange;
+}
+
+- (NSRange) _rangeWithWholeSequences: (NSRange) range {
+    if (range.length == 0 || NSMaxRange(range) > [_textStorage length])
+        return range;
+    NSString *string = [_textStorage string];
+    _UIFGlyphSequence *first = [self _glyphSequenceAtCharacterIndex: range.location];
+    _UIFGlyphSequence *last = [self _glyphSequenceAtCharacterIndex: NSMaxRange(range) - 1];
+    NSUInteger start = first != nil ? first->_range.location : range.location;
+    NSUInteger end = last != nil ? NSMaxRange(last->_range) : NSMaxRange(range);
+    if (start > 0 && CFStringIsSurrogateLowCharacter([string characterAtIndex: start]) &&
+        CFStringIsSurrogateHighCharacter([string characterAtIndex: start - 1]))
+        start--;
+    if (end < [_textStorage length] && CFStringIsSurrogateLowCharacter([string characterAtIndex: end]) &&
+        CFStringIsSurrogateHighCharacter([string characterAtIndex: end - 1]))
+        end++;
+    return NSMakeRange(start, end - start);
 }
 
 - (NSRange) glyphRangeForBoundingRect: (NSRect) bounds
@@ -2240,13 +2342,13 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
 // The width of the glyphs of a line fragment. The used rect of a fragment
 // also covers the container's line fragment padding, so the extent of the
 // glyphs themselves is derived from the fragment's location instead.
-static CGFloat _glyphRunWidth(NSFont *font, _UIFKerning kerning, NSDictionary *attachmentSizes, NSUInteger firstGlyph,
+static CGFloat _glyphRunWidth(NSLayoutManager *self, NSFont *font, _UIFKerning kerning, NSDictionary *attachmentSizes, NSUInteger firstGlyph,
                               const NSUInteger *order, const NSGlyph *glyphs, NSInteger length) {
     CGFloat total = 0;
     NSGlyph previousGlyph = NSNullGlyph;
 
     for (NSInteger i = 0; i < length; i++) {
-        total += glyphAdvance(font, kerning, attachmentSizes, firstGlyph + (order != NULL ? order[i] : i), glyphs[i],
+        total += glyphAdvance(self, font, kerning, attachmentSizes, firstGlyph + (order != NULL ? order[i] : i), glyphs[i],
                               previousGlyph);
         previousGlyph = glyphs[i] == NSControlGlyph ? NSNullGlyph : glyphs[i];
     }
@@ -2366,7 +2468,7 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
 
                 CGFloat glyphsRight =
                         fragment->location.x +
-                        _glyphRunWidth(font, kerning, sizes, range.location, order, glyphs, length);
+                        _glyphRunWidth(self, font, kerning, sizes, range.location, order, glyphs, length);
                 CGFloat lineLeft = NSMinX(fragment->rect) + [container lineFragmentPadding];
                 CGFloat lineRight = NSMaxX(fragment->rect) - [container lineFragmentPadding];
                 NSUInteger lastCharacter = [self characterIndexForGlyphAtIndex: NSMaxRange(range) - 1];
@@ -2382,7 +2484,7 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
                         if (glyph == NSControlGlyph)
                             glyph = NSNullGlyph;
 
-                        advance = glyphAdvance(font, kerning, sizes, range.location + i, glyph, previousGlyph);
+                        advance = glyphAdvance(self, font, kerning, sizes, range.location + i, glyph, previousGlyph);
                         if (range.location + i < intersect.location) {
                             // Not yet part of intersect - advance the fill rect
                             // origin
@@ -2417,7 +2519,7 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
                         if (glyph == NSControlGlyph)
                             glyph = NSNullGlyph;
 
-                        advance = glyphAdvance(font, kerning, sizes, range.location + i, glyph, previousGlyph);
+                        advance = glyphAdvance(self, font, kerning, sizes, range.location + i, glyph, previousGlyph);
                         if (range.location + i < intersect.location) {
                             // Not yet part of intersect - advance the fill rect
                             // origin to the left
@@ -3137,8 +3239,15 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
     if (shadowContext != NULL)
         CGContextRestoreGState(shadowContext);
 
-    NSRange glyphRange = range;
+    [self _decorateGlyphRange: range inContainer: container withAttributes: attributes origin: origin];
+}
 
+// Underline, strikethrough and spelling marks of glyphs that were just drawn.
+- (void) _decorateGlyphRange: (NSRange) glyphRange
+                 inContainer: (NSTextContainer *) container
+              withAttributes: (NSDictionary *) attributes
+                      origin: (NSPoint) origin
+{
     // Next take a look at the overprinting options
     BOOL underline = [[attributes objectForKey: NSUnderlineStyleAttributeName]
             boolValue];
@@ -3235,7 +3344,84 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
         [cell drawWithFrame: rect inView: textView];
 }
 
+// Draws a sequence with the glyphs and fonts that CoreText chose for it. Answers the distance from the fragment origin after it.
+- (CGFloat) _drawGlyphSequence: (_UIFGlyphSequence *) sequence
+                   forFragment: (NSGlyphFragment *) fragment
+                       atPoint: (NSPoint) origin
+               subRangeXOffset: (CGFloat) xOffset
+                   inContainer: (NSTextContainer *) container
+                withAttributes: (NSDictionary *) attributes
+                    usedHeight: (CGFloat) usedHeight
+{
+    CGContextRef context = _UIFoundationCurrentCGContext();
+    BOOL isFlipped = _UIFoundationCurrentContextIsFlipped();
+    NSPoint point = fragment->location;
+    if (!isFlipped)
+        point.y = usedHeight - point.y;
+    point.x += origin.x + xOffset;
+    point.y += origin.y;
+
+    if (context != NULL) {
+        CGContextSaveGState(context);
+        [(NSShadow *) [attributes objectForKey: NSShadowAttributeName] set];
+        [NSForegroundColorAttributeInDictionary(attributes) setFill];
+        CGAffineTransform textMatrix = CGContextGetTextMatrix(context);
+        CGContextTranslateCTM(context, point.x, point.y);
+        if (isFlipped)
+            CGContextScaleCTM(context, 1, -1);
+        CGContextSetTextMatrix(context, CGAffineTransformIdentity);
+        for (NSUInteger i = 0; i < sequence->_count; i++)
+            CTFontDrawGlyphs(sequence->_fonts[i], &sequence->_glyphs[i], &sequence->_positions[i], 1, context);
+        CGContextSetTextMatrix(context, textMatrix);
+        CGContextRestoreGState(context);
+    }
+    [self _decorateGlyphRange: sequence->_range inContainer: container withAttributes: attributes origin: origin];
+    return xOffset + sequence->_width;
+}
+
+// Draws a run of glyphs: the sequences in it by themselves, what is between them together, in the order they are displayed.
 - (CGFloat) _drawGlyphsForSubGlyphRange: (NSRange) range
+                            forFragment: (NSGlyphFragment *) fragment
+                                atPoint: (NSPoint) origin
+                        subRangeXOffset: (CGFloat) xOffset
+                            inContainer: (NSTextContainer *) container
+                         withAttributes: (NSDictionary *) attributes
+                             usedHeight: (CGFloat) usedHeight
+{
+    NSUInteger start = range.location, end = NSMaxRange(range);
+    BOOL ltor = fragment->leftToRight;
+    while (start < end) {
+        NSUInteger index = ltor ? start : end - 1;
+        _UIFGlyphSequence *sequence = [self _glyphSequenceAtCharacterIndex: index];
+        NSRange part;
+        if (sequence != nil) {
+            part = NSIntersectionRange(sequence->_range, NSMakeRange(start, end - start));
+        } else if (ltor) {
+            while (index + 1 < end && [self _glyphSequenceAtCharacterIndex: index + 1] == nil)
+                index++;
+            part = NSMakeRange(start, index + 1 - start);
+        } else {
+            while (index > start && [self _glyphSequenceAtCharacterIndex: index - 1] == nil)
+                index--;
+            part = NSMakeRange(index, end - index);
+        }
+        if (sequence == nil) {
+            xOffset = [self _drawPlainGlyphsForSubGlyphRange: part forFragment: fragment atPoint: origin
+                                             subRangeXOffset: xOffset inContainer: container
+                                              withAttributes: attributes usedHeight: usedHeight];
+        } else if (part.location == sequence->_range.location) {
+            xOffset = [self _drawGlyphSequence: sequence forFragment: fragment atPoint: origin subRangeXOffset: xOffset
+                                   inContainer: container withAttributes: attributes usedHeight: usedHeight];
+        }
+        if (ltor)
+            start = NSMaxRange(part);
+        else
+            end = part.location;
+    }
+    return xOffset;
+}
+
+- (CGFloat) _drawPlainGlyphsForSubGlyphRange: (NSRange) range
                             forFragment: (NSGlyphFragment *) fragment
                                 atPoint: (NSPoint) origin
                         subRangeXOffset: (CGFloat) xOffset
