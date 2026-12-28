@@ -158,6 +158,30 @@ inline u32 NativeCopy(uintptr_t base, u32 dst, u32 src, u32 length)
 	return done ? piece : 0;
 }
 
+// The native compare call (EMU_PPC_NATIVE_COMPARE_LEV). It only reads, so unlike the copy it needs no probe of the
+// pages: a fault anywhere leaves the whole piece to the guest, whose loop may stop before the missing page.
+inline u32 NativeCompare(uintptr_t base, u32 a, u32 b, u32 length)
+{
+	constexpr u64 end_of_guest = u64{1} << 32;
+	if (u64{a} + length > end_of_guest || u64{b} + length > end_of_guest)
+		return EMU_PPC_NATIVE_COMPARE_NONE;
+	const u32 piece = length < EMU_PPC_NATIVE_COPY_PIECE ? length : EMU_PPC_NATIVE_COPY_PIECE;
+	const uint8_t* const pa = reinterpret_cast<const uint8_t*>(base + a);
+	const uint8_t* const pb = reinterpret_cast<const uint8_t*>(base + b);
+	u32 equal = 0;
+	const bool done = PowerPC::Guarded(base, [pa, pb, piece, &equal] {
+		for (u32 n; equal < piece; equal += n)
+		{
+			n = piece - equal < 256 ? piece - equal : 256;
+			if (std::memcmp(pa + equal, pb + equal, n) != 0)
+				break;
+		}
+		while (equal < piece && pa[equal] == pb[equal])
+			equal++;
+	});
+	return done ? equal : EMU_PPC_NATIVE_COMPARE_NONE;
+}
+
 class DarlingHost final : public PowerPC::Host
 {
 public:
@@ -168,9 +192,11 @@ public:
 	void SystemCall(PowerPC::PowerPCState& state, u32 inst) override
 	{
 		// before the registers are copied out: short copies must stay cheap
-		if (((inst >> 5) & 0x7f) == EMU_PPC_NATIVE_COPY_LEV)
+		const u32 lev = (inst >> 5) & 0x7f;
+		if (lev == EMU_PPC_NATIVE_COPY_LEV || lev == EMU_PPC_NATIVE_COMPARE_LEV)
 		{
-			state.gpr[0] = NativeCopy(m_base, state.gpr[3], state.gpr[4], state.gpr[5]);
+			const auto call = lev == EMU_PPC_NATIVE_COPY_LEV ? NativeCopy : NativeCompare;
+			state.gpr[0] = call(m_base, state.gpr[3], state.gpr[4], state.gpr[5]);
 			state.reserve = false;
 			return;
 		}
