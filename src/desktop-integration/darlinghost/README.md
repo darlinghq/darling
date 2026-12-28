@@ -20,7 +20,7 @@ connection handle, NULL buffers and the rectangle count, then return `DH_E_UNSUP
 | `provider/dh_run.c` | `dh-run`, the interim launcher: starts the provider, checks its identity, runs a guest |
 | `provider/dh_bootstrap_raw.c` | Raw bootstrap check-in and lookup, because the host's own calls are refused by machsrv |
 | `tools/` | Build scripts and `check_api.py`, which keeps the API within what the emulated-guest bridge can pass |
-| `tests/` | `h0.sh` and its programs, `mutate_h0.py` |
+| `tests/` | `h0.sh` and its programs, `mutate_h0.py`; `ring.sh` and its programs, `mutate_ring.py` |
 
 ## Build and test
 
@@ -29,6 +29,8 @@ connection handle, NULL buffers and the rectangle count, then return `DH_E_UNSUP
     tools/build_client.sh guest OUTDIR         # libdarlinghost.dylib for native arm64 guests
     tests/h0.sh [--host arm64|x86_64] [--quick] [--asan]
     python3 -I tests/mutate_h0.py [--host arm64|x86_64] --jobs 4  # weakens 37 safety checks one at a time and expects a test to fail
+    tests/ring.sh  # the shared-memory ring, include/dh_ring.h
+    python3 -I tests/mutate_ring.py --jobs 2  # the same for the ring, 83 checks
 
 The native guest cases need an arm64 host, a built private libSystem (`DH_TEST_LIBSYSTEM`) and a guest dyld
 (`DH_TEST_DYLD`); see the head of `tests/h0.sh`. Everything else also builds and runs for x86_64 hosts.
