@@ -69,6 +69,7 @@ set(M68K_JIT_FAMILIES
 	bits
 	branch
 	flow
+	logic
 	move
 )
 if (EXISTS ${SLJIT_DIR}/sljit_src/sljitLir.c)

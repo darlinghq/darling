@@ -31,6 +31,7 @@ namespace m68k_jit
 	F(Bits) \
 	F(Branch) \
 	F(Flow) \
+	F(Logic) \
 	F(Move)
 
 #define DECLARE(name) bool Decode##name(Source& s, uint32_t pc, uint32_t& off, uint16_t w, Insn& i);
