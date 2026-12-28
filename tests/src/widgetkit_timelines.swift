@@ -4,6 +4,7 @@
 // Darling has no widget host: nothing calls a provider with a context, which only a host can make.
 
 import Darwin
+import Foundation
 import SwiftUI
 import WidgetKit
 

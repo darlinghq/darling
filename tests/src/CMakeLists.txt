@@ -1062,6 +1062,11 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftWidgetKit AND "x86_64" IN_LIST DARLING
 	set(source "${CMAKE_CURRENT_SOURCE_DIR}/widgetkit_values.swift")
 	foreach (name IN ITEMS widgetkit_values widgetkit_values_catalyst)
 		set(flags -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+		# WidgetKit imports SwiftUI where that is built, so what imports WidgetKit needs the module maps of SwiftUI.
+		if (TARGET swiftSwiftUI)
+			get_directory_property(swiftui_flags DIRECTORY "${swift_dir}" DEFINITION osui_swiftui_test_flags)
+			list(APPEND flags ${swiftui_flags})
+		endif()
 		set(link_flags)
 		if (name STREQUAL widgetkit_values_catalyst)
 			list(APPEND flags -D TEST_AS_CATALYST)
