@@ -1,4 +1,4 @@
-# the 22 exports of the second libc batch: each must be imported by some corpus program (corpus.sh checks both directions)
+# the 22 calls the second libc batch adds or replaces (19 are new exports): each must be imported by some corpus program (corpus.sh checks both directions)
 _getopt
 _optarg
 _optind

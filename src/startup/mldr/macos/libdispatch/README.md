@@ -5,7 +5,7 @@ SPDX-License-Identifier: GPL-3.0-only
 Builds and tests a real arm64 `libdispatch.dylib` at Release `-O2` from pinned Apache-2.0
 `darlinghq/darling-libdispatch` (`820e37e0e7937d8649e384bf5804f34365ae3646`, never vendored,
 zero upstream patches) against clean-room headers and our private `libSystem.B.dylib`
-(`329` exports, zero `.sdk/` leaks).
+(`348` exports, zero `.sdk/` leaks).
 
 ## Files
 
@@ -62,4 +62,4 @@ compiles all 20 core sources plus `src/mach.c` with zero upstream patches.
   before `src/mach.c`, `src/voucher.c`, `BlocksRuntime`, and `glue.c`).
 - `build.sh` (`104` imports, `569` exports, `0` hidden Mach fallbacks or `___udivti3` /
   `__dispatch_mach_special_reply_key` exported, `nm -u` 100% satisfied by `libSystem.B.dylib`'s
-  `329` exports).
+  `348` exports).
