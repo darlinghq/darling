@@ -2001,6 +2001,12 @@ if (TARGET MediaPlayer_iOSSupport AND TARGET AVKit_iOSSupport)
 	darling_guest_test(mediaplayer_podcasts_classes ARCHS x86_64)
 endif()
 
+# Private frameworks that Books, Podcasts and Weather link in /System/iOSSupport (64-bit only)
+if (TARGET AppleMediaServicesUI_iOSSupport AND TARGET MediaPlaybackCore_iOSSupport AND TARGET CoreSuggestionsUI_iOSSupport
+	AND DARLING_ARCHS_64BIT)
+	darling_guest_test(catalyst_private_stubs ARCHS ${DARLING_ARCHS_64BIT})
+endif()
+
 # AppSupportUI: the AppKit and the Mac Catalyst copy (64-bit only)
 if (TARGET AppSupportUI_iOSSupport AND DARLING_ARCHS_64BIT)
 	foreach (name IN ITEMS appsupportui_layout appsupportui_grid)
