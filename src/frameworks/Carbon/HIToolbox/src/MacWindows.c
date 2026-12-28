@@ -866,6 +866,14 @@ static void activateWindow(WindowRef window)
 	mainWindowChosen(window);
 }
 
+// A window that the program selects, or shows in front, gets the keys: the window system is asked for them (CoreGraphics
+// decides whether this program may ask). Not for a window that did not become the active one.
+static void requestKeyboardFocus(WindowRef window)
+{
+	if (window == g_activeWindow && !window->screen && !window->foreign)
+		_CGSRequestWindowKeyboardFocus(connection(), window->cgsWindow);
+}
+
 #pragma mark CoreGraphics events
 
 #ifndef __LP64__
@@ -2691,7 +2699,10 @@ void ShowWindow(WindowRef window)
 	// (Window Manager Reference, ShowWindow: the frontmost window that becomes visible is activated, one that is not frontmost
 	// is not). With no active window the window that appears is it.
 	if (!g_activeWindow || frontActivatable() == window)
+	{
 		activateWindow(window);
+		requestKeyboardFocus(window);
+	}
 }
 
 void HideWindow(WindowRef window)
@@ -2776,7 +2787,10 @@ void SelectWindow(WindowRef window)
 	if (sheet && sheet->visible)
 		SelectWindow(sheet);
 	else
+	{
 		activateWindow(window);
+		requestKeyboardFocus(window);
+	}
 }
 
 // The window of the application that is behind this one and on the screen, or NULL
