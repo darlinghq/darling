@@ -39,6 +39,25 @@ public enum AppStore {
     public static func sync() async throws {
         throw StoreKitError.notAvailableInStorefront
     }
+
+#if canImport(UIKit)
+    @MainActor
+    public static func requestReview(in scene: UIWindowScene) {
+        _ = scene
+    }
+
+    @MainActor
+    public static func showManageSubscriptions(in scene: UIWindowScene) async throws {
+        _ = scene
+        throw StoreKitError.notAvailableInStorefront
+    }
+
+    @MainActor
+    public static func presentOfferCodeRedeemSheet(in scene: UIWindowScene) async throws {
+        _ = scene
+        throw StoreKitError.notAvailableInStorefront
+    }
+#endif
 }
 
 public struct Storefront: Identifiable, Sendable {
@@ -137,6 +156,13 @@ extension String {
 
     case unverified(SignedType, VerificationResult<SignedType>.VerificationError)
     case verified(SignedType)
+
+    public var unsafePayloadValue: SignedType {
+        switch self {
+        case .verified(let value), .unverified(let value, _):
+            return value
+        }
+    }
 }
 
 extension VerificationResult: Sendable where SignedType: Sendable {}
@@ -240,6 +266,7 @@ public struct Transaction: Identifiable, Hashable, Sendable {
     public static var updates: Transactions { Transactions() }
 
     public static func latest(for productID: String) async -> VerificationResult<Transaction>? { nil }
+    public static func currentEntitlement(for productID: String) async -> VerificationResult<Transaction>? { nil }
 
 #if canImport(UIKit)
     @MainActor
@@ -301,26 +328,62 @@ public struct Product: Identifiable, Sendable {
     }
 
     public struct SubscriptionOffer: Equatable, Hashable, Sendable {
+        // QUIRK: the raw values of OfferType and PaymentMode are not the names of the cases. They are not
+        // documented. Evidence: black-box observation of the public API on macOS 26.7.3 (tier 2).
+        // Test: tests/src/storekit_offer_values.swift
+        public struct OfferType: RawRepresentable, Equatable, Hashable, Sendable {
+            public let rawValue: String
+            public init(rawValue: String) { self.rawValue = rawValue }
+            public static let introductory = OfferType(rawValue: "IntroOffer")
+            public static let promotional = OfferType(rawValue: "AdhocOffer")
+            public static let winBack = OfferType(rawValue: "Winback")
+        }
+
+        public struct PaymentMode: RawRepresentable, Equatable, Hashable, Sendable {
+            public let rawValue: String
+            public init(rawValue: String) { self.rawValue = rawValue }
+            public static let payAsYouGo = PaymentMode(rawValue: "PayAsYouGo")
+            public static let payUpFront = PaymentMode(rawValue: "PayUpFront")
+            public static let freeTrial = PaymentMode(rawValue: "FreeTrial")
+        }
+
         public let id: String?
+        public let type: OfferType
         public let price: Decimal
         public let displayPrice: String
         public let period: SubscriptionPeriod
         public let periodCount: Int
+        public let paymentMode: PaymentMode
     }
 
     public struct SubscriptionInfo: Equatable, Hashable, Sendable {
+        public struct RenewalState: RawRepresentable, Equatable, Hashable, Sendable {
+            public let rawValue: Int
+            public init(rawValue: Int) { self.rawValue = rawValue }
+            public static let subscribed = RenewalState(rawValue: 1)
+            public static let expired = RenewalState(rawValue: 2)
+            public static let inBillingRetryPeriod = RenewalState(rawValue: 3)
+            public static let inGracePeriod = RenewalState(rawValue: 4)
+            public static let revoked = RenewalState(rawValue: 5)
+        }
+
         public struct RenewalInfo: Equatable, Hashable, Sendable {
             public let currentProductID: String
         }
 
         public struct Status: Equatable, Hashable, Sendable {
+            public let state: RenewalState
+            public let transaction: VerificationResult<Transaction>
             public let renewalInfo: VerificationResult<RenewalInfo>
         }
 
         public let introductoryOffer: SubscriptionOffer?
+        public let promotionalOffers: [SubscriptionOffer]
         public let subscriptionGroupID: String
+        public let subscriptionPeriod: SubscriptionPeriod
 
         public static func status(for groupID: String) async throws -> [Status] { [] }
+        public static func isEligibleForIntroOffer(for groupID: String) async -> Bool { false }
     }
 
     public struct PurchaseOption: Hashable, Sendable {
@@ -335,6 +398,15 @@ public struct Product: Identifiable, Sendable {
         }
         public static func custom(key: String, value: Data) -> PurchaseOption {
             PurchaseOption(key: key, value: .string(value.base64EncodedString()))
+        }
+        public static func custom(key: String, value: Bool) -> PurchaseOption {
+            PurchaseOption(key: key, value: .bool(value))
+        }
+        public static func custom(key: String, value: String) -> PurchaseOption {
+            PurchaseOption(key: key, value: .string(value))
+        }
+        public static func custom(key: String, value: Double) -> PurchaseOption {
+            PurchaseOption(key: key, value: .number(value))
         }
     }
 
