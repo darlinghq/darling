@@ -66,6 +66,7 @@ set(SLJIT_DIR ${M68K_ROOT}/src/external/sljit)
 # the JIT's instruction families: emu_m68k_jit_<family>.cpp and tests/mldr/m68k_jit_diff_<family>.c
 set(M68K_JIT_FAMILIES
 	arith
+	bits
 	branch
 	move
 )

@@ -135,6 +135,13 @@ inline bool InMemory(const Ea& ea)
 // and moves past the extension words. `i` is zeroed, with off and opcode set.
 using DecodeFn = bool (*)(Source& s, uint32_t pc, uint32_t& off, uint16_t w, Insn& i);
 
+// The flags that the condition cc reads
+constexpr uint8_t ConditionReads(unsigned cc)
+{
+	constexpr uint8_t pairs[8] = { 0, kC | kZ, kC, kZ, kV, kN, kN | kV, kN | kV | kZ };
+	return pairs[cc >> 1];
+}
+
 constexpr sljit_sw D(unsigned n) { return static_cast<sljit_sw>(offsetof(moira::Registers, d) + 4 * n); }
 constexpr sljit_sw A(unsigned n) { return static_cast<sljit_sw>(offsetof(moira::Registers, a) + 4 * n); }
 #define SR(flag) static_cast<sljit_sw>(offsetof(moira::Registers, sr) + offsetof(moira::StatusRegister, flag))
