@@ -58,6 +58,10 @@ M = [
      ["guest closed_rcv"]),
     ("failed port_allocate result ignored", HOST, "if (!write_guest_mem(args[2], &v, 4)) {", "if (!write_guest_mem(args[2], &v, 4) && false) {",
      ["guest closed_rcv"]),
+    ("backpatched word refused", HOST, "!fex_mem_emu::plain_after_backpatch(insn) && ", "", ["guest tso_split under backpatch"]),
+    ("half-done mprotect not invalidated", HOST, "if (r >= 0 || r == GMEM_EIO) guest_sys_invalidate", "if (r >= 0) guest_sys_invalidate",
+     ["guest eio_protect under half done mprotect"]),
+    ("half-done vm_deallocate reported as a bad address", HOST, "e == EIO ? KERN_FAILURE : ", "", ["guest closed_rcv"]),
     ("plain 8 and 16 bit read-modify-write", EMU, "  const T v = static_cast<T>(src);\n",
      "  const T v = static_cast<T>(src);\n  if (sizeof(T) < 4) { const T o = *p; __asm__ volatile(\"yield\"); *p = o + v; return o; }\n",
      ["atomics strict"], ["atomics union"]),  # union mode takes no faults, so the window is missed now and then

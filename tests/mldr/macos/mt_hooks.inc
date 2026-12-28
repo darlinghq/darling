@@ -6,6 +6,7 @@
 bool is_mixed_page(uint64_t addr);
 
 static uint64_t g_mt_target, g_mt_far;
+static bool g_mt_undo; // a marked result word was closed: an undo is expected
 
 static void mt_note(uint64_t addr) {
   if (g_mt_far) { // from the handler itself: a thread would miss some gaps on a loaded machine
@@ -53,7 +54,33 @@ static void mt_before_copyout(uint32_t addr) {
   if (gmem_pin(p, 4, GMEM_PROT_READ) != 0) return;
   const bool marked = *reinterpret_cast<const uint32_t*>(p) == 0x5a17c10eu;
   gmem_unpin(p, 4);
+  g_mt_undo |= marked;
   if (marked) (void)gmem_protect(p & ~(GMEM_PAGE - 1), GMEM_PAGE, GMEM_PROT_READ);
+}
+
+// failures and races the guest cannot make itself
+static void mt_invalidate(uint64_t addr, uint64_t len) {
+  // a map calls the hook too: only the undo leaves its page unmapped
+  if (g_mt_undo && len == GMEM_PAGE && gmem_query(reinterpret_cast<uint64_t>(g_win) + addr) == GMEM_ENOMEM) {
+    (void)!write(2, "mt hooks: dropped after the failed copy\n", 40);
+    g_mt_undo = false;
+  }
+  fex_invalidate(addr, len);
+}
+
+static long mt_protect(uint64_t a, uint64_t len, unsigned prot) { // a change to no access is reported as half done
+  const long r = gmem_protect(a, len, prot);
+  return r == 0 && !prot && getenv("MT_PROTECT_EIO") ? GMEM_EIO : r;
+}
+
+static int mt_unmap(uint64_t addr, uint64_t len) { // so is a vm_deallocate of three pages
+  const int e = guest_sys_vm_free(&g_sys, addr, len);
+  return e == 0 && len == 3 * GMEM_PAGE ? EIO : e;
+}
+
+static void mt_other_thread(void* uc, uint64_t pc) { // as a second thread with the same alignment fault would
+  if (getenv("MT_BACKPATCH"))
+    (void)FEXCore::ArchHelpers::Arm64::HandleUnalignedAccess(g_thread, FEXCore::ArchHelpers::Arm64::UnalignedHandlerType::HalfBarrier, pc, ha_fault_gprs(uc));
 }
 
 static void mt_after_rcv(uint32_t option, uint32_t msg_addr, kern_return_t kr) {

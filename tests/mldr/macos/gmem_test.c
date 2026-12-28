@@ -935,6 +935,65 @@ static void t_changes(void)
 	CHANGES(EQ(gmem_unmap(pg(1), P), 0));
 	CHANGES(EQ(gmem_set_strict(0), 0); EQ(gmem_pin(pg(0), P, R), 0); EQ(gmem_unmap(pg(0), P), 0));
 	CHANGES(gmem_unpin(pg(0), P));           /* finishing a pending page */
+	uint64_t a = gmem_changes(pg(0)), b = gmem_changes(pg(4)); /* a range over two host pages records both */
+	EQ(gmem_map(pg(2), 4 * P, R | W, PRIV, -1, 0), (long)pg(2));
+	CHECK(gmem_changes(pg(0)) != a && gmem_changes(pg(4)) != b);
+	teardown();
+}
+
+static void t_pin_access(void)
+{
+	setup();
+	EQ(gmem_map(pg(0), 4 * P, R, PRIV, -1, 0), (long)pg(0));
+	EQ(gmem_pin(pg(0), P, R | W), GMEM_EFAULT);
+	EQ(gmem_pin(pg(0), P, R), 0);
+	gmem_unpin(pg(0), P);
+	teardown();
+}
+
+/* a partial map under a pin leaves the page pending: a late write into a hole is still cleared at the last lower */
+static void t_pend_partial(void)
+{
+	setup();
+	EQ(gmem_map(pg(0), 4 * P, R | W, PRIV, -1, 0), (long)pg(0));
+	EQ(gmem_pin(pg(0), P, R | W), 0);
+	EQ(gmem_unmap(pg(0), 4 * P), 0);
+	EQ(gmem_map(pg(0), P, R | W, PRIV, -1, 0), (long)pg(0));
+	*(volatile uint8_t *)pg(2) = 0x77;
+	gmem_unpin(pg(0), P);
+	EQ(gmem_map(pg(2), P, R, PRIV, -1, 0), (long)pg(2));
+	EQ(*(volatile uint8_t *)pg(2), 0);
+	teardown();
+}
+
+/* the scratch memory under a pinned page replaces it in one step: a host write in flight never faults */
+static _Atomic int writer_stop, writer_on;
+static void *pinned_writer(void *arg)
+{
+	(void)arg;
+	while (!writer_stop) {
+		*(volatile uint64_t *)pg(0) = 1;
+		writer_on = 1;
+	}
+	return 0;
+}
+
+static void t_scratch_atomic(void)
+{
+	setup();
+	EQ(gmem_map(pg(0), 4 * P, R | W, PRIV, -1, 0), (long)pg(0));
+	EQ(gmem_pin(pg(0), P, R | W), 0);
+	writer_stop = writer_on = 0;
+	pthread_t t;
+	CHECK(pthread_create(&t, 0, pinned_writer, 0) == 0);
+	while (!writer_on) {}
+	for (unsigned i = 0; i < 3000; i++) {
+		EQ(gmem_unmap(pg(0), 4 * P), 0);
+		EQ(gmem_map(pg(0), 4 * P, R | W, PRIV, -1, 0), (long)pg(0));
+	}
+	writer_stop = 1;
+	CHECK(pthread_join(t, 0) == 0);
+	gmem_unpin(pg(0), P);
 	teardown();
 }
 
@@ -1033,6 +1092,12 @@ static void *stress_worker(void *arg)
 {
 	volatile uint64_t *slot = (volatile uint64_t *)pg(0) + (uintptr_t)arg * 8;
 	for (uint64_t i = 1; i <= STRESS_ROUNDS; i++) {
+		if ((uintptr_t)arg < 4) { /* half through pin and unpin, so their lock is under load too */
+			if (gmem_pin(pg(0), P, R | W)) stress_bad++;
+			*slot = i;
+			gmem_unpin(pg(0), P);
+			continue;
+		}
 		if (gmem_host_sync(pg(0), P, 1)) stress_bad++;
 		*slot = i;
 		if (gmem_host_sync(pg(0), P, 0)) stress_bad++;
@@ -1223,6 +1288,7 @@ static const struct { const char *name; void (*fn)(void); } thread_tests[] = {
 	{ "raise_count", t_raise_count }, { "pinned", t_pinned }, { "pending_fail", t_pending_fail }, { "replace", t_replace },
 	{ "release_pinned", t_release_pinned }, { "pending_x", t_pending_x }, { "strict_pinned", t_strict_pinned },
 	{ "changes", t_changes }, { "map_race", t_map_race },
+	{ "pin_access", t_pin_access }, { "pend_partial", t_pend_partial }, { "scratch_atomic", t_scratch_atomic },
 	{ "pin_undo", t_pin_undo }, { "die", t_die }, { "stress", t_stress },
 };
 

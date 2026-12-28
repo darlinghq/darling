@@ -101,6 +101,12 @@ T = [
  ("writable page not marked", "g_stale[h] = 1; if (!err) err = r; }", "if (!err) err = r; }", "host_errors"),
  ("stale mark cleared before the map succeeded", "zero_unmapped(h, 0);\n\t\t}\n\t}\n\tr = 0;", "zero_unmapped(h, 0);\n\t\t}\n\t\tg_stale[h] = 0;\n\t}\n\tr = 0;", "host_errors"),
  ("lost rollback not marked", "if (lost) for (uint64_t h = h0; h < h1; h++) g_stale[h] = 1;", "", "host_errors"),
+ ("no lock in gmem_pin", "lock();\n\tlong r = check_locked(addr, len, access);\n\tif (!r) r = raise_locked(hindex(addr), hindex(addr + len - 1));\n\tunlock();",
+  "long r = check_locked(addr, len, access);\n\tif (!r) r = raise_locked(hindex(addr), hindex(addr + len - 1));", "stress"),
+ ("pin ignores the access", "long r = check_locked(addr, len, access);\n\tif (!r) r = raise_locked", "(void)access;\n\tlong r = check_locked(addr, len, 0);\n\tif (!r) r = raise_locked", "pin_access"),
+ ("change recorded for the first host page only", "for (uint64_t h = h0; h <= h1; h++) __atomic_store_n", "(void)h1;\n\tfor (uint64_t h = h0; h <= h0; h++) __atomic_store_n", "changes"),
+ ("partial map under a pin clears the pending mark", "\t\t\tzero_unmapped(h, 0);\n\t\t}\n\t}\n\tr = 0;", "\t\t\tzero_unmapped(h, 0);\n\t\t\tg_pend[h] = 0;\n\t\t}\n\t}\n\tr = 0;", "pend_partial"),
+ ("scratch not atomic", "long r = sys_mmap((void *)haddr(h), GMEM_HOST_PAGE, PROT_READ | PROT_WRITE, NOMAP_FLAGS, -1, 0);", "(void)reserve(haddr(h), GMEM_HOST_PAGE);\n\tlong r = sys_mmap((void *)haddr(h), GMEM_HOST_PAGE, PROT_READ | PROT_WRITE, NOMAP_FLAGS, -1, 0);", "scratch_atomic"),
  ("strict mode ignores pins", "GMEM_HOST_PAGE, hprot(h, 0));\n\t\tif (is_err(r) && !err) err = r;", "GMEM_HOST_PAGE, inter);\n\t\tif (is_err(r) && !err) err = r;", "strict_pinned"),
 ]
 

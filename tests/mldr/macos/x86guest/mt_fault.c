@@ -106,5 +106,20 @@ int main(int argc, char **argv) {
 		else lock_add32((unsigned char *)p + HP + 14, 1); /* the fault comes from inside the split-lock handler */
 		exit(41);
 	}
+	if (streq(mode, "tso_split")) { /* an ordered store and load across 16 bytes: FEX patches them on the fault */
+		volatile unsigned *w = (volatile unsigned *)(mixed(0) + 14);
+		*w = 0x11223344;
+		exit(*w == 0x11223344 ? 0 : 11);
+	}
+	if (streq(mode, "eio_protect")) { /* translated code must go although the change of protection "failed" */
+		unsigned char *p = mixed(3);
+		static const unsigned char ret5[] = { 0xb8, 5, 0, 0, 0, 0xc3 };
+		for (unsigned i = 0; i < sizeof ret5; i++) ((volatile unsigned char *)p)[i] = ret5[i];
+		if (mprotect(p, HP, 5) != 0) exit(2);
+		if (((int (*)(void))p)() != 5) exit(11);
+		if (mprotect(p, HP, 0) == 0) exit(12);
+		((int (*)(void))p)();
+		exit(41);
+	}
 	return 9;
 }
