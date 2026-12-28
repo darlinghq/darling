@@ -645,13 +645,14 @@ static void paintPushButton(CGContextRef c, CGRect r, CGFloat radius, const HITh
 	Boolean active = isActiveState(info->state) && !isDisabledState(info->state);
 	if (isDefault && active)
 	{
-		Color top = accentTop(), bottom = accentBottom();
+		// The colours of the default button of AppKit (NSGraphicsStyle), so that both look alike
+		Color top = rgba(107 / 255.0, 161 / 255.0, 250 / 255.0, 1), bottom = rgba(17 / 255.0, 100 / 255.0, 1, 1);
 		if (isPressedState(info->state))
 		{
-			top = rgba(0.25, 0.55, 0.92, 1);
-			bottom = rgba(0.05, 0.38, 0.82, 1);
+			top = rgba(76 / 255.0, 139 / 255.0, 253 / 255.0, 1);
+			bottom = rgba(15 / 255.0, 88 / 255.0, 231 / 255.0, 1);
 		}
-		paintRoundRect(c, r, radius, top, bottom, accentBorder());
+		paintRoundRect(c, r, radius, top, bottom, rgba(0.1, 0.4, 0.98, 0.7));
 	}
 	else
 	{

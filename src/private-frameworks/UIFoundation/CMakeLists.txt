@@ -42,6 +42,7 @@ set(UIFoundation_sources
         src/NSATSTypesetter.m
         src/NSTextContainer.m
         src/NSLayoutManager.m
+        src/NSGlyphSequence.m
         src/NSTextKit2.m
         src/NSTextElement.m
         src/NSTextLayoutManagerFragments.m

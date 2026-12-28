@@ -353,6 +353,10 @@ if (Python3_Interpreter_FOUND)
 		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/xip-extract-cpio.py "${HOST_CC}")
 	add_test(NAME coreaudio_ffmpeg_functions
 		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/ffmpeg-functions.py)
+	add_test(NAME videotoolbox_hevc_references
+		COMMAND sh -c "\"$0\" -Wall -o videotoolbox-hevc-references \"$1\" && ./videotoolbox-hevc-references"
+			"${HOST_CC}" "${CMAKE_SOURCE_DIR}/tests/videotoolbox-hevc-references.c"
+		WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
 	add_test(NAME install_symlink
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/install-symlink.py)
 	add_test(NAME install_sdk
@@ -479,6 +483,7 @@ endif ()
 
 # The ppc slice of the libraries that have one; nothing happens unless DARLING_PPC is ON
 include(darling_ppc)
+add_subdirectory(tests/ld64)
 
 # Optional: builds the Swift SDK overlays in src/external/swift when a Swift toolchain is available
 include(swift_toolchain)

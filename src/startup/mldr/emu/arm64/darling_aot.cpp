@@ -728,38 +728,12 @@ bool remember_record(const std::string& store, const cache_file& file)
 	return true;
 }
 
-// Whether a process has the file mapped whose path ends in tail. Also true when one of the user's processes does not
-// show its mappings.
-bool is_mapped(const std::string& tail)
+// Whether name is a file --update makes: <stem>.aot, <stem>.size and their temporary files.
+bool is_own_file(const std::string& name, bool temporary_only)
 {
-	for (const std::string& pid : names_in("/proc")) {
-		if (pid.find_first_not_of("0123456789") != std::string::npos)
-			continue;
-		struct stat st;
-		if (stat(("/proc/" + pid).c_str(), &st) != 0 || st.st_uid != geteuid())
-			continue;
-		FILE* const f = std::fopen(("/proc/" + pid + "/maps").c_str(), "r");
-		if (!f) {
-			if (errno == ENOENT || errno == ESRCH)
-				continue; // it has ended
-			return true;
-		}
-		char* line = nullptr;
-		size_t size = 0;
-		bool found = false;
-		while (!found && getline(&line, &size, f) > 0)
-			found = std::strstr(line, tail.c_str()) != nullptr;
-		free(line);
-		std::fclose(f);
-		if (found)
-			return true;
-	}
-	return false;
-}
-
-// Whether name is a file --update makes for the cache file: <stem>.aot, <stem>.size and their temporary files.
-bool is_own_file(const std::string& name, const std::string& stem, bool temporary_only)
-{
+	const std::string stem = name.substr(0, name.find('.'));
+	if (!is_stem(stem))
+		return false;
 	for (const char* suffix : {".aot", ".size"}) {
 		const std::string path = stem + suffix;
 		if (name == path)
@@ -772,8 +746,10 @@ bool is_own_file(const std::string& name, const std::string& stem, bool temporar
 	return false;
 }
 
-// What an update that was stopped left behind, and what other backend builds made from the same cache file
-void remove_old_files(const std::string& directory, const std::string& build, const std::string& stem, bool verbose)
+// What an update that was stopped left behind, and everything other backend builds made. Processes of an older build
+// may still run. That does no harm: a process opens a file once, when it maps the cache, and what it mapped stays its
+// own when the name goes. One that maps a cache only later finds no file and translates what it runs.
+void remove_old_files(const std::string& directory, const std::string& build, bool verbose)
 {
 	for (const std::string& other : names_in(directory)) {
 		if (!is_hex(other, 16))
@@ -783,10 +759,8 @@ void remove_old_files(const std::string& directory, const std::string& build, co
 		if (lstat(store.c_str(), &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != geteuid())
 			continue;
 		const bool current = other == build;
-		if (!current && is_mapped("/" + other + "/" + stem + ".aot"))
-			continue;
 		for (const std::string& name : names_in(store)) {
-			if (is_own_file(name, stem, current) && unlink((store + "/" + name).c_str()) == 0 && verbose)
+			if (is_own_file(name, current) && unlink((store + "/" + name).c_str()) == 0 && verbose)
 				std::printf("removed %s/%s\n", other.c_str(), name.c_str());
 		}
 		if (!current)
@@ -814,10 +788,9 @@ int update(const std::string& directory, bool verbose)
 	if (darling_emu_arm64_aot_build_name(build, sizeof(build)) <= 0)
 		return 1;
 	const std::string store = directory + "/" + build;
+	remove_old_files(directory, build, verbose);
 	bool ok = true;
 	for (const auto& [cache, files] : recorded_caches(directory)) {
-		for (const auto& file : files)
-			remove_old_files(directory, build, file.stem, verbose);
 		// The files of a cache have places in the area next to each other, so all of them are translated again.
 		if (std::none_of(files.begin(), files.end(), [&](const cache_file& f) { return needs_translation(store, f); }))
 			continue;
