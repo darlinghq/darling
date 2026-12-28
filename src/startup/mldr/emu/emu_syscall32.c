@@ -1339,6 +1339,24 @@ static long sys_ioctl_ifconf(int fd, uint32_t guest_addr)
 	}
 }
 
+// PAGEMAP_SCAN (Linux 6.7), which libsystem_kernel's madvise() uses to find the pages that are not huge. Its argument
+// is the same for every program: 12 64-bit words, three of them addresses (the range to scan and the array of
+// regions, 24 bytes each), which have to lie below 4 GiB. A PowerPC program stores them little-endian already.
+#define EMU_PAGEMAP_SCAN 0xc0606610u // _IOWR('f', 16, struct pm_scan_arg)
+
+static long sys_ioctl_pagemap_scan(int32_t fd, uint32_t guest)
+{
+	uint64_t arg[12];
+	long rc = copy_in(arg, guest, sizeof(arg));
+	if (rc != 0)
+		return rc;
+	const uint64_t start = arg[2], end = arg[3], vec = arg[5], vec_len = arg[6];
+	if (start > EMU_GUEST32_TOP || end > EMU_GUEST32_TOP ||
+		(vec != 0 && (vec > EMU_GUEST32_TOP || vec_len > (EMU_GUEST32_TOP - vec) / 24u)))
+		return -EFAULT;
+	return emu_guest_host_syscall(SYS_ioctl, fd, EMU_PAGEMAP_SCAN, guest, 0, 0, 0);
+}
+
 // The terminal, descriptor and network ioctls. Fixed-size ones whose bytes match on both ABIs are checked
 // to lie below 4 GiB and passed through; ifreq/ifconf convert between 32-byte i386 and 40-byte host struct ifreq.
 static long sys_ioctl(struct emu_i386_state* st, const uint32_t a[6])
@@ -1377,6 +1395,8 @@ static long sys_ioctl(struct emu_i386_state* st, const uint32_t a[6])
 	case 0x8903: // FIOGETOWN
 		size = 4; // an int
 		break;
+	case EMU_PAGEMAP_SCAN:
+		return sys_ioctl_pagemap_scan((int32_t)a[0], a[2]);
 	case 0x8912: // SIOCGIFCONF
 		return sys_ioctl_ifconf((int32_t)a[0], a[2]);
 	case 0x8913: // SIOCGIFFLAGS
