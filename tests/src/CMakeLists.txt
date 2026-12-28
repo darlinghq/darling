@@ -3810,6 +3810,9 @@ foreach (arch IN ITEMS x86_64 i386)
 	endif()
 endforeach()
 darling_guest_test(accessibility_value LIBRARIES CoreFoundation ApplicationServices)
+# HIServices: AXUIElement without requests, and the errors of requests that cannot be sent
+darling_guest_test(accessibility_element LIBRARIES CoreFoundation ApplicationServices)
+darling_guest_test(accessibility_client_errors LIBRARIES CoreFoundation ApplicationServices)
 
 # The Swift overlays of CoreMedia, CoreGraphics paths and CoreText line heights
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftCoreMedia AND TARGET swiftCoreText AND "x86_64" IN_LIST DARLING_ARCHS)
