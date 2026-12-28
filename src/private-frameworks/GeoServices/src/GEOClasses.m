@@ -5,6 +5,7 @@
 #import <ProtocolBuffer/PBCodable.h>
 #import <ProtocolBuffer/PBRequest.h>
 #import <darling-stub-class.h>
+#import <darling-stub-message.h>
 
 // Stubs: the methods of these classes are not known.
 
@@ -138,23 +139,11 @@ __attribute__((visibility("default")))
 @end
 
 
-// Messages of the protocol buffers. Their fields are not known, so a message with content cannot be read:
-// initWithData: gives nil.
-#define GEO_MESSAGE(name) \
-	DARLING_STUB_CLASS_OF(name, PBCodable) \
-	@implementation name (GEOMessage) \
-	- (BOOL)readFrom:(PBDataReader *)reader { return GEOReadMessage(self, reader); } \
-	- (void)writeTo:(PBDataWriter *)writer { NSLog(@"GeoServices: %@ cannot write its fields", [self class]); } \
-	@end
-
-static BOOL GEOReadMessage(id message, PBDataReader *reader)
-{
-	if ([reader position] >= [reader length]) return YES;
-	NSLog(@"GeoServices: %@ cannot read its fields", [message class]);
-	return NO;
-}
+// Messages of the protocol buffers
+#define GEO_MESSAGE(name) DARLING_STUB_MESSAGE(name)
 
 GEO_MESSAGE(GEOActiveTileGroup)
+GEO_MESSAGE(GEOAnalyticsPipelineStateData) // for GeoAnalytics, not imported by applications
 GEO_MESSAGE(GEOAddStopRouteInfo)
 GEO_MESSAGE(GEOAddress)
 GEO_MESSAGE(GEOAdvisoryNotice)
