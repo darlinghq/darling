@@ -54,6 +54,22 @@ static int32_t ppc(const char *name, uint32_t a0, uint32_t a1, uint32_t a2, uint
 	return rc;
 }
 
+static void wr32(uint64_t g, uint32_t v) { *(uint32_t *)(m + g) = v; }
+/* What th_rects computes, from host-order points (x, y, w, h) per element. */
+static uint32_t refsum(const int32_t *v, unsigned n)
+{
+	uint32_t s = 0;
+	for (unsigned i = 0; i < 4 * n; i++) s = s * 31u + (uint32_t)v[i];
+	return s;
+}
+static void pts(int32_t *v, unsigned n) /* distinct, with negative and large values */
+{
+	for (unsigned i = 0; i < n; i++) {
+		v[4 * i] = (int32_t)(i * 3 + 1); v[4 * i + 1] = -(int32_t)(i + 2);
+		v[4 * i + 2] = (int32_t)(i * i * 1000 + 7); v[4 * i + 3] = (int32_t)(0x7ffffe00u + i);
+	}
+}
+
 static uint32_t rd32(uint64_t g) { return *(uint32_t *)(m + g); }
 static uint32_t rbe32(uint64_t g)
 {
@@ -253,6 +269,19 @@ int main(int argc, char **argv)
 	  memcpy(m + HI + 0x6100, in, sizeof in);
 	  CHECK(x64("th_planes", HI + 0x6100, 0, 0, 0) == 0 && rd32(HI + 0x6100) == 7 && rd32(HI + 0x6108) == 0x201
 		&& rd32(HI + 0x610c) == 0x302 && rd32(HI + 0x6114) == 2001 && rd32(HI + 0x6118) == 3002); }
+	{ /* th_rects on x86_64: above 4 GiB, the count register with garbage in its high half */
+	  int32_t v[4 * 16];
+	  const void *volatile *last = dlsym(prov, "th_last");
+	  pts(v, 16);
+	  memcpy(m + HI + 0x6400, v, sizeof v);
+	  memset(m + 0x6400, 0xee, sizeof v); /* what the low 32 bits of the address name */
+	  *last = NULL; wr32(HI + 0x1200, 0xdead);
+	  CHECK(x64("th_rects", HI + 0x6400, 0xdeadbeef00000010ull, HI + 0x1200, 0) == 0 && rd32(HI + 0x1200) == refsum(v, 16));
+	  CHECK(*last && ((uintptr_t)*last & 15) == 0 && ((const uint8_t *)*last < m || (const uint8_t *)*last >= m + size));
+	  CHECK(x64("th_rects", HI + 0x6400, 0xdeadbeef00000011ull, HI + 0x1200, 0) == HL_E_LIMIT);
+	  CHECK(x64("th_rects", 0, 17, HI + 0x1200, 0) == -1 && x64("th_rects", size - 256, 16, HI + 0x1200, 0) == 0);
+	  CHECK(x64("th_rects", size - 255, 16, HI + 0x1200, 0) == HL_E_FAULT);
+	  CHECK(x64("th_rects", 0xffffffffffffff00ull, 16, HI + 0x1200, 0) == HL_E_FAULT); }
 	CHECK(x64("th_open", 3, HI + 0x1100, 0, 0) == 0);
 	uint32_t h = rd32(HI + 0x1100);
 	CHECK(x64("th_wait", h, 1000000, 0, 0) == 0);
@@ -275,6 +304,16 @@ int main(int argc, char **argv)
 	  static const uint8_t want[28] = { 0, 0, 0, 7, 0, 0, 1, 0, 0, 0, 2, 1, 0, 0, 3, 2, 0, 0, 0x03, 0xe8, 0, 0, 0x07, 0xd1, 0, 0, 0x0b, 0xba };
 	  memcpy(m + 0x4200, in, 28);
 	  CHECK(ppc("th_planes", 0x4200, 0, 0, 0) == 0 && memcmp(m + 0x4200, want, 28) == 0); }
+	{ /* th_rects on ppc: every field of every element swapped, in order */
+	  int32_t v[4 * 16];
+	  pts(v, 16);
+	  for (unsigned i = 0; i < 64; i++) for (int k = 0; k < 4; k++) m[0x4400 + 4 * i + (unsigned)k] = (uint8_t)((uint32_t)v[i] >> (24 - 8 * k));
+	  CHECK(ppc("th_rects", 0x4400, 16, 0x1200, 0) == 0 && rbe32(0x1200) == refsum(v, 16));
+	  CHECK(ppc("th_rects", 0x4400, 1, 0x1200, 0) == 0 && rbe32(0x1200) == refsum(v, 1));
+	  CHECK(ppc("th_rects", 0x4400, 17, 0x1200, 0) == HL_E_LIMIT && ppc("th_rects", 0, 1, 0x1200, 0) == -1);
+	  memcpy(m + LOW_WIN - 256, m + 0x4400, 256);
+	  CHECK(ppc("th_rects", LOW_WIN - 256, 16, 0x1200, 0) == 0 && rbe32(0x1200) == refsum(v, 16));
+	  CHECK(ppc("th_rects", LOW_WIN - 255, 16, 0x1200, 0) == HL_E_FAULT); }
 	memcpy(m + 0x2200, "\x01\x02\x03\x04\x05\x06\x07\x08\x09", 9);
 	CHECK(ppc("th_sum", 0x2200, 9, 0x1000, 0) == 0 && rbe32(0x1000) == 45);
 	memcpy(m + 0x2300, "hello", 6);
@@ -299,6 +338,7 @@ int main(int argc, char **argv)
 		x64("th_fill", HI + 0x5000, 0, 0, 0); x64("th_strlen", HI + 0x2300, HI + 0x1000, 0, 0);
 		ppc("th_add", 1, 2, 0x1000, 0); ppc("th_sum", 0x2200, 9, 0x1000, 0);
 		ppc("th_fill", 0x5000, 0, 0, 0); ppc("th_scale", 0x4100, 1, 0, 0); ppc("th_strlen", 0x2300, 0x1000, 0, 0);
+		x64("th_rects", HI + 0x6400, 16, HI + 0x1200, 0); ppc("th_rects", 0x4400, 16, 0x1200, 0);
 	}
 	malloc_logger = 0;
 	CHECK(allocs == 0);

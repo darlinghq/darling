@@ -40,6 +40,17 @@ MUT = [
  ("an array of unknown length is accepted", M + "hl_flat.c", '\t\t\tif (!ft->count) return "array of unknown length";\n', "", "host_legs.sh", "r_arr0:"),
  ("the table array count is off by one", T + "/gen/trivial.c", "{ EMU_HL_ARRAY, EMU_HL_F_SAME, 5, 0, 3, { 12, 12, 12 }", "{ EMU_HL_ARRAY, EMU_HL_F_SAME, 5, 0, 2, { 12, 12, 12 }", "host_legs.sh", 'ppc("th_planes", 0x4200'),
  ("an array's i386 alignment is wrong", T + "/gen/trivial.c", "{ 12, 12, 12 }, { 4, 4, 4 }, 265 /* unsigned int[3] */", "{ 12, 12, 12 }, { 1, 4, 4 }, 265 /* unsigned int[3] */", "host_legs.sh", "gen/trivial.c differs"),
+ ("an array of 16 is over the limit", M + "hl_flat.c", "if (n > HL_COPY_MAX / p->size) return", "if (n >= HL_COPY_MAX / p->size) return", "host_legs.sh", 'th("th_rects", 3, 0x7000u, n, 0x1000u) == 0'),
+ ("an array of 17 is under the limit", M + "hl_flat.c", "if (n > HL_COPY_MAX / p->size) return", "if (n > HL_COPY_MAX / p->size + 1) return", "host_legs.sh", 'th("th_rects", 3, 0x7000u, n, 0x1000u) == HL_E_LIMIT'),
+ ("the limit hides a NULL array", M + "hl_flat.c", "if (!a[i]) { v[i] = 0; continue; } /* NULL goes to the provider whatever the count: it answers first */\n\t\t\tif (n > HL_COPY_MAX / p->size) return HL_E_LIMIT;", "if (n > HL_COPY_MAX / p->size) return HL_E_LIMIT;\n\t\t\tif (!a[i]) { v[i] = 0; continue; }", "host_legs.sh", 'th("th_rects", 3, 0u, 1u, 0x1000u) == -1 && th("th_rects", 3, 0u, 17u, 0x1000u) == -1'),
+ ("a zero count translates the pointer", M + "hl_flat.c", "\t\t\tif (!n) { v[i] = 0; continue; } /* no guest memory is read for nothing */\n", "", "host_legs.sh", 'th("th_rects", 3, WIN + 0x1000, 0u, 0x1000u) == 0'),
+ ("only the first element of a counted array is copied", M + "hl_flat.c", "memcpy(sb[ns], h, (size_t)n * p->size);", "memcpy(sb[ns], h, p->size);", "host_legs.sh", 'th("th_rects", 3, 0x7000u, n, 0x1000u) == 0'),
+ ("the elements of a ppc array are not all swapped", M + "hl_flat.c", "for (uint32_t e = 0; e < n; e++) swap_param", "for (uint32_t e = 0; e < 1; e++) swap_param", "host_legs.sh", 'ppc("th_rects", 0x4400, 16, 0x1200, 0) == 0'),
+ ("an array of empty structs is accepted", M + "hl_flat.c", '\t\t\t\telse if (!pt->size[abi]) why = "array of empty structs";\n', "", "host_legs.sh", "r_sempty:"),
+ ("an output array of structs is accepted", M + "hl_flat.c", "if (p->acc != HL_ACC_R) why", "if (0) why", "host_legs.sh", "r_structarr:"),
+ ("an array count is multiplied in 32 bits", M + "hl_flat.c", "if (n > HL_COPY_MAX / p->size) return HL_E_LIMIT;\n\t\t\tif (!n)", "if ((uint32_t)(n * p->size) > HL_COPY_MAX) return HL_E_LIMIT;\n\t\t\tif (!n)", "host_legs.sh", 'th("th_rects", 3, 0x7000u, 0x10000001u, 0x1000u) == HL_E_LIMIT'),
+ ("an input array is checked for write access", M + "hl_flat.c", "h = hl_g2h(a[i], (uint64_t)n * p->size, HL_ACC_R);", "h = hl_g2h(a[i], (uint64_t)n * p->size, HL_ACC_R | HL_ACC_W);", "host_legs.sh", 'th("th_rects", 3, RO_LO, 16u, 0x1000u) == 0'),
+ ("a count argument one past the last is accepted", M + "hl_flat.c", "cnt->value > ft->count)", "cnt->value > ft->count + 1)", "host_legs.sh", "r_scntpast:"),
  ("leftover text in a struct body is ignored", T + "/hostlib_gen_check.py", "if not m or m.group(1) not in CANON:\n", "if not m or m.group(1) not in CANON:\n            continue\n        if 0:\n", "host_legs.sh", "not refused by name"),
 ]
 

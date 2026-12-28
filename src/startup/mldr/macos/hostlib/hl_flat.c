@@ -66,6 +66,14 @@ static const char *rec_why(const struct emu_hl_library *l, const struct emu_hl_t
 	return NULL;
 }
 
+/* The uint32 argument that says how many elements or bytes an argument has: argument cnt->value (counted from 1). */
+static int count_ok(const struct emu_hl_library *l, const struct emu_hl_type *ft, const struct emu_hl_ann *cnt, int abi)
+{
+	if (!cnt || cnt->value < 1 || cnt->value > ft->count) return 0;
+	const struct emu_hl_type *c = ty(l, l->params[ft->first + cnt->value - 1]);
+	return c->kind == EMU_HL_UINT && int4(c, abi);
+}
+
 int hl_find(const struct emu_hl_library *lib, const char *name)
 {
 	size_t lo = 0, hi = lib->nfuncs;
@@ -122,9 +130,7 @@ int hl_bind(const struct emu_hl_library *l, size_t fi, int abi, struct hl_bound 
 			if (++nstr > 1) return refuse(err, en, l, fi, "more than one string argument");
 			p->kind = HL_P_STR;
 		} else if (is_bytes(pt)) {
-			if (!cnt || cnt->value < 1 || cnt->value > ft->count
-				|| ty(l, l->params[ft->first + cnt->value - 1])->kind != EMU_HL_UINT
-				|| !int4(ty(l, l->params[ft->first + cnt->value - 1]), abi))
+			if (!count_ok(l, ft, cnt, abi))
 				return refuse(err, en, l, fi, "byte buffer without a uint32 length argument");
 			p->kind = HL_P_BUF;
 			p->len_arg = (uint8_t)(cnt->value - 1);
@@ -134,12 +140,18 @@ int hl_bind(const struct emu_hl_library *l, size_t fi, int abi, struct hl_bound 
 			p->kind = HL_P_ONE;
 			p->size = 4;
 		} else if (pt->kind == EMU_HL_STRUCT) {
-			const char *why = cnt ? "array of structs" : rec_why(l, pt, abi);
+			const char *why = rec_why(l, pt, abi);
+			if (!why && cnt) {
+				if (p->acc != HL_ACC_R) why = "array of structs is input only";
+				else if (!pt->size[abi]) why = "array of empty structs";
+				else if (!count_ok(l, ft, cnt, abi)) why = "array of structs without a uint32 count argument";
+			}
 			if (why) return refuse(err, en, l, fi, why);
 			if (++nbuf > HL_COPY_BUFS || pt->size[abi] > HL_COPY_MAX)
 				return refuse(err, en, l, fi, nbuf > HL_COPY_BUFS ? "more than 4 copied buffers" : "struct over 256 bytes");
 			out->type[i] = t->ref;
-			p->kind = HL_P_REC;
+			p->kind = cnt ? HL_P_RECS : HL_P_REC;
+			if (cnt) p->len_arg = (uint8_t)(cnt->value - 1);
 			p->size = (uint16_t)pt->size[abi];
 		} else
 			return refuse(err, en, l, fi, "pointer to something that is not flat");
@@ -231,6 +243,20 @@ int32_t hl_call(const struct hl_bound *b, void *fn, const uint64_t *a)
 			if (rc) return rc;
 			h = a[i] ? str : NULL;
 			break;
+		}
+		case HL_P_RECS: { /* n elements, IN only; the limit is the copy buffer, not a number of the header's */
+			const uint32_t n = (uint32_t)a[p->len_arg];
+			if (!a[i]) { v[i] = 0; continue; } /* NULL goes to the provider whatever the count: it answers first */
+			if (n > HL_COPY_MAX / p->size) return HL_E_LIMIT;
+			if (!n) { v[i] = 0; continue; } /* no guest memory is read for nothing */
+			h = hl_g2h(a[i], (uint64_t)n * p->size, HL_ACC_R);
+			if (!h) return HL_E_FAULT;
+			memcpy(sb[ns], h, (size_t)n * p->size);
+			if (b->abi == EMU_HL_ABI_PPC32)
+				for (uint32_t e = 0; e < n; e++) swap_param(b, i, sb[ns] + e * p->size);
+			si[ns] = (uint8_t)i; /* read-only: the write-back skips it */
+			v[i] = (uintptr_t)sb[ns++];
+			continue;
 		}
 		default:
 			h = a[i] ? hl_g2h(a[i], p->size, p->acc) : NULL;

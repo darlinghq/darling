@@ -13,6 +13,7 @@ fn th_allocs 1:out
 fn th_fill 1:out
 fn th_open 2:out
 fn th_planes 1:inout
+fn th_rects 1:count=2 3:out
 fn th_ring_read 2:out 2:count=3 4:out
 fn th_ring_write 2:count=3 4:out
 fn th_scale 1:inout

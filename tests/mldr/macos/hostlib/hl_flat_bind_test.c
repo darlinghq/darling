@@ -80,6 +80,8 @@ int main(void)
 	unsigned sa3 = T(EMU_HL_STRUCT, 0, 0, (unsigned)nf, 1, 6); FLD(A3, 0, 0, 0, 0);
 	unsigned AI = T(EMU_HL_ARRAY, 0, I, 0, 3, 12), AU = T(EMU_HL_ARRAY, 0, U, 0, 2, 8), AB = T(EMU_HL_ARRAY, 0, C, 0, 4, 4);
 	unsigned sai = T(EMU_HL_STRUCT, 0, 0, (unsigned)nf, 3, 24); FLD(AI, 0, 0, 0, 0); FLD(AU, 0, 0, 96, 96); FLD(AB, 0, 0, 160, 160);
+	unsigned sempty = T(EMU_HL_STRUCT, 0, 0, (unsigned)nf, 0, 0);
+	unsigned s257 = T(EMU_HL_STRUCT, 0, 0, (unsigned)nf, 1, 257); FLD(I, 0, 0, 0, 0);
 	unsigned sok = T(EMU_HL_STRUCT, 0, 0, (unsigned)nf, 2, 8); FLD(I, 0, 0, 0, 0); FLD(S2, 0, 0, 32, 32);
 
 	/* refused: the reason is a piece of the message */
@@ -104,7 +106,18 @@ int main(void)
 	F("r_lenfar", I, 0, "without a uint32 length", 2, PC, U); A(1, EMU_HL_A_COUNT_ARG, 3);
 	F("r_lensint", I, 0, "without a uint32 length", 2, PC, I); A(1, EMU_HL_A_COUNT_ARG, 2);
 	F("r_intarr", I, 0, "integer array", 2, PI, U); A(1, EMU_HL_A_COUNT_ARG, 2);
-	F("r_structarr", I, 0, "array of structs", 2, P(sok, 0), U); A(1, EMU_HL_A_COUNT_ARG, 2);
+	F("r_structarr", I, 0, "input only", 2, P(sok, 0), U); A(1, EMU_HL_A_COUNT_ARG, 2);
+	F("r_sout", I, 0, "input only", 2, P(sok, EMU_HL_F_CONST), U); A(1, EMU_HL_A_COUNT_ARG, 2); A(1, EMU_HL_A_OUT, 0);
+	F("r_sinout", I, 0, "input only", 2, P(sok, 0), U); A(1, EMU_HL_A_COUNT_ARG, 2); A(1, EMU_HL_A_INOUT, 0);
+	F("r_sempty", I, 0, "empty structs", 2, P(sempty, EMU_HL_F_CONST), U); A(1, EMU_HL_A_COUNT_ARG, 2);
+	F("r_s257", I, 0, "over 256 bytes", 2, P(s257, EMU_HL_F_CONST), U); A(1, EMU_HL_A_COUNT_ARG, 2);
+	F("r_scnt0", I, 0, "count argument", 2, P(sok, EMU_HL_F_CONST), U); A(1, EMU_HL_A_COUNT_ARG, 0);
+	F("r_scntfar", I, 0, "count argument", 2, P(sok, EMU_HL_F_CONST), U); A(1, EMU_HL_A_COUNT_ARG, 3);
+	/* the argument just past the last is a valid uint32 here (the next function's first): still refused */
+	F("r_scntpast", I, 0, "count argument", 2, P(sok, EMU_HL_F_CONST), U); A(1, EMU_HL_A_COUNT_ARG, 3);
+	F("r_ufirst", I, 0, "argument is not", 2, U, L);
+	F("r_scntsint", I, 0, "count argument", 2, P(sok, EMU_HL_F_CONST), I); A(1, EMU_HL_A_COUNT_ARG, 2);
+	F("r_sbufs", I, 0, "4 copied", 6, P(sok, EMU_HL_F_CONST), U, PI, PI, PI, PI); A(1, EMU_HL_A_COUNT_ARG, 2); A(3, EMU_HL_A_OUT, 0); A(4, EMU_HL_A_OUT, 0); A(5, EMU_HL_A_OUT, 0); A(6, EMU_HL_A_OUT, 0);
 	F("r_bits", I, 0, "bitfield", 1, P(sbits, 0));
 	F("r_fann", I, 0, "bitfield or annotated", 1, P(sann, 0));
 	F("r_offs", I, 0, "offset differs", 1, P(soff, 0));
@@ -129,6 +142,8 @@ int main(void)
 	F("a_ints", U, 0, 0, 3, I, U, PI); A(3, EMU_HL_A_OUT, 0);
 	F("a_rec", I, 0, 0, 1, P(sok, 0));
 	F("a_recarr", I, 0, 0, 1, P(sai, 0));
+	F("a_recs", I, 0, 0, 2, P(sok, EMU_HL_F_CONST), U); A(1, EMU_HL_A_COUNT_ARG, 2);
+	F("a_recs4", I, 0, 0, 5, P(sok, EMU_HL_F_CONST), U, PI, PI, PI); A(1, EMU_HL_A_COUNT_ARG, 2); A(3, EMU_HL_A_OUT, 0); A(4, EMU_HL_A_OUT, 0); A(5, EMU_HL_A_OUT, 0);
 
 	const struct emu_hl_library lib = { .name = "bad", .soname = "bad", .strings = strings, .types = types, .ntypes = nt,
 		.fields = fields, .params = params, .anns = anns, .funcs = funcs, .nfuncs = nfn };
@@ -153,6 +168,7 @@ int main(void)
 		{ 4, 3, { { HL_P_INT_S, 0, 0, 0 }, { HL_P_INT_U, 0, 0, 0 }, { HL_P_ONE, HL_ACC_W, 0, 4 } } },
 		{ 5, 1, { { HL_P_REC, HL_ACC_R | HL_ACC_W, 0, 8 } } },
 		{ 6, 1, { { HL_P_REC, HL_ACC_R | HL_ACC_W, 0, 24 } } },
+		{ 7, 2, { { HL_P_RECS, HL_ACC_R, 1, 8 }, { HL_P_INT_U, 0, 0, 0 } } },
 	};
 	for (size_t k = 0; k < sizeof ok / sizeof *ok; k++) {
 		CHECK(hl_bind(&lib, nrefused + ok[k].i, EMU_HL_ABI_I386, &b, err, sizeof err) == 0 && b.nargs == ok[k].n);
@@ -161,8 +177,9 @@ int main(void)
 			CHECK(b.p[j].kind == e->kind && b.p[j].acc == e->acc && b.p[j].len_arg == e->len_arg && b.p[j].size == e->size);
 		}
 	}
-	for (int abi = 0; abi < 3; abi++) /* a struct with arrays binds on every guest ABI */
-		CHECK(hl_bind(&lib, nrefused + 6, abi, &b, err, sizeof err) == 0);
+	for (int abi = 0; abi < 3; abi++) /* a struct with arrays, and a counted array, bind on every guest ABI */
+		CHECK(hl_bind(&lib, nrefused + 6, abi, &b, err, sizeof err) == 0 && hl_bind(&lib, nrefused + 7, abi, &b, err, sizeof err) == 0
+			&& hl_bind(&lib, nrefused + 8, abi, &b, err, sizeof err) == 0); /* the array is the fourth copy: allowed */
 	/* the trivial provider's functions: the shape of the ones with a length, a string, a struct and out values */
 	const struct { const char *n; unsigned j; struct hl_param p; } tv[] = {
 		{ "th_sum", 0, { HL_P_BUF, HL_ACC_R, 1, 0 } }, { "th_sum", 2, { HL_P_ONE, HL_ACC_W, 0, 4 } },
@@ -171,6 +188,7 @@ int main(void)
 		{ "th_scale", 1, { HL_P_INT_S, 0, 0, 0 } }, { "th_strlen", 0, { HL_P_STR, HL_ACC_R, 0, 0 } },
 		{ "th_add", 2, { HL_P_ONE, HL_ACC_W, 0, 4 } }, { "th_open", 0, { HL_P_INT_S, 0, 0, 0 } },
 		{ "th_wait", 1, { HL_P_INT_U, 0, 0, 0 } }, { "th_planes", 0, { HL_P_REC, HL_ACC_R | HL_ACC_W, 0, 28 } },
+		{ "th_rects", 0, { HL_P_RECS, HL_ACC_R, 1, 16 } },
 	};
 	for (size_t k = 0; k < sizeof tv / sizeof *tv; k++) {
 		int fi = hl_find(&emu_hl_lib_trivial, tv[k].n);

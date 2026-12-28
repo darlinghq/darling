@@ -6,6 +6,7 @@
 #define HL_FLAT_H
 #include "hl_host.h"
 
+#define HL_E_LIMIT (-4) /* DH_E_LIMIT: more array elements than the copy buffer holds */
 #define HL_E_TOO_BIG (-5) /* DH_E_TOO_BIG: a string longer than HL_STR_MAX - 1 */
 #define HL_E_FAULT (-8) /* DH_E_FAULT: a guest pointer the bridge refused; the CPU flags are never touched */
 #define HL_MAX_ARGS 8
@@ -14,11 +15,11 @@
 #define HL_COPY_BUFS 4 /* stack copies of ONE and REC values per call, and the bytes of each */
 #define HL_COPY_MAX 256
 
-enum hl_pkind { HL_P_INT_S, HL_P_INT_U, HL_P_BUF, HL_P_STR, HL_P_ONE, HL_P_REC };
+enum hl_pkind { HL_P_INT_S, HL_P_INT_U, HL_P_BUF, HL_P_STR, HL_P_ONE, HL_P_REC, HL_P_RECS /* a counted array of REC elements, IN only */ };
 
 struct hl_param {
-	uint8_t kind, acc, len_arg; /* len_arg: the index of the uint32 length of a BUF */
-	uint16_t size;              /* the bytes behind a ONE or REC pointer */
+	uint8_t kind, acc, len_arg; /* len_arg: the index of the uint32 length of a BUF, or count of RECS */
+	uint16_t size;              /* the bytes behind a ONE or REC pointer, or of one RECS element */
 };
 
 struct hl_bound {

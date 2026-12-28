@@ -192,6 +192,10 @@ def main():
             for k, (t, nm, arr) in enumerate(members[sn]):
                 t = CANON[t]
                 fields.append((intern(t + "[%s]" % arr if arr else t), nm, [a[2][k] for a in abis[sn]]))
+        elif n.startswith("const struct ") and n[13:] in structs:
+            b = intern(n[6:])  # the pointee's qualified copy: the same fields, its own name
+            idx = by[n] = add(name=n, kind="STRUCT", size=types[b]["size"], align=types[b]["align"],
+                              first=types[b]["first"], count=types[b]["count"])
         elif n.endswith("]"):
             count = int(n.split("[")[1][:-1])
             idx = by[n] = add(name=n, kind="ARRAY", count=count)

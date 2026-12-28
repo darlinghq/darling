@@ -132,6 +132,22 @@ int32_t th_planes(struct th_pl *p)
 	return 0;
 }
 
+/* An order- and field-sensitive sum of n points; a NULL array is only valid for n == 0 (DH_E_INVAL otherwise). */
+int32_t th_rects(const struct th_pt *r, uint32_t n, uint32_t *sum)
+{
+	if (!sum || (!r && n)) return TH_E_INVAL;
+	th_last = r;
+	uint32_t s = 0;
+	for (uint32_t i = 0; i < n; i++) {
+		s = s * 31u + (uint32_t)r[i].x;
+		s = s * 31u + (uint32_t)r[i].y;
+		s = s * 31u + (uint32_t)r[i].w;
+		s = s * 31u + (uint32_t)r[i].h;
+	}
+	*sum = s;
+	return 0;
+}
+
 int32_t th_open(int32_t kind, uint32_t *h)
 {
 	if (!h) return TH_E_INVAL;

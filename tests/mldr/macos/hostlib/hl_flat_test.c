@@ -67,6 +67,21 @@ static int32_t th(const char *name, unsigned n, ...)
 	return hl_i386_call(&b, fn, ESP);
 }
 
+/* What th_rects computes, from host-order points (x, y, w, h) per element. */
+static uint32_t refsum(const int32_t *v, unsigned n)
+{
+	uint32_t s = 0;
+	for (unsigned i = 0; i < 4 * n; i++) s = s * 31u + (uint32_t)v[i];
+	return s;
+}
+static void pts(int32_t *v, unsigned n) /* distinct, with negative and large values */
+{
+	for (unsigned i = 0; i < n; i++) {
+		v[4 * i] = (int32_t)(i * 3 + 1); v[4 * i + 1] = -(int32_t)(i + 2);
+		v[4 * i + 2] = (int32_t)(i * i * 1000 + 7); v[4 * i + 3] = (int32_t)(0x7ffffe00u + i);
+	}
+}
+
 static uint32_t *U(uint32_t g) { return (uint32_t *)(win.base + g); }
 
 /* The 8-argument call: a host function of this driver, bound through a one-function table. */
@@ -212,6 +227,38 @@ int main(int argc, char **argv)
 		&& *U(0x600c) == 0x302 && *U(0x6010) == 1000 && *U(0x6014) == 2001 && *U(0x6018) == 3002);
 	  CHECK(th("th_planes", 1, WIN - 28) == 0 && th("th_planes", 1, WIN - 27) == HL_E_FAULT); }
 
+	/* th_rects: a counted array of structs, IN only, copied (16 elements of 16 bytes fill the copy buffer) */
+	{ int32_t v[4 * 17];
+	  const void *volatile *last = dlsym(prov, "th_last"); /* the provider's last pointer: NULL, a copy, or untouched */
+	  pts(v, 17);
+	  memcpy(m + 0x7000, v, sizeof v);
+	  for (unsigned n = 0; n <= 16; n += (n < 2 ? 1 : 14)) {
+		*U(0x1000) = 0xdead; *last = (void *)1;
+		CHECK(th("th_rects", 3, 0x7000u, n, 0x1000u) == 0 && *U(0x1000) == refsum(v, n));
+		CHECK(n ? (*last != m + 0x7000 && ((uintptr_t)*last & 15) == 0 && (const uint8_t *)*last >= m + WIN) : *last == NULL);
+	  }
+	  /* over the buffer: refused before the provider runs, nothing written, nothing truncated */
+	  for (uint32_t n = 17; n != 0; n = n == 17 ? 0xffffffffu : 0) {
+		*U(0x1000) = 0xdead; *last = (void *)1;
+		CHECK(th("th_rects", 3, 0x7000u, n, 0x1000u) == HL_E_LIMIT && *U(0x1000) == 0xdead && *last == (void *)1);
+	  }
+	  /* NULL reaches the provider whatever the count: it says INVAL, not LIMIT */
+	  CHECK(th("th_rects", 3, 0u, 1u, 0x1000u) == -1 && th("th_rects", 3, 0u, 17u, 0x1000u) == -1);
+	  /* count 0 reads no guest memory, whatever the pointer; the provider runs */
+	  *U(0x1000) = 0xdead;
+	  CHECK(th("th_rects", 3, WIN + 0x1000, 0u, 0x1000u) == 0 && *U(0x1000) == 0);
+	  *U(0x1000) = 0xdead;
+	  CHECK(th("th_rects", 3, HOLE_LO, 0u, 0x1000u) == 0 && *U(0x1000) == 0);
+	  /* the array must lie in the window and in mapped memory: at the edge, over it, across a refused page */
+	  memcpy(m + WIN - 256, v, 256);
+	  CHECK(th("th_rects", 3, WIN - 256, 16u, 0x1000u) == 0 && *U(0x1000) == refsum(v, 16));
+	  CHECK(th("th_rects", 3, WIN - 255, 16u, 0x1000u) == HL_E_FAULT && th("th_rects", 3, HOLE_LO - 128, 16u, 0x1000u) == HL_E_FAULT);
+	  CHECK(th("th_rects", 3, 0xfffffff0u, 16u, 0x1000u) == HL_E_FAULT);
+	  /* n * size is not computed in 32 bits: 0x10000001 * 16 would wrap to 16 */
+	  CHECK(th("th_rects", 3, 0x7000u, 0x10000001u, 0x1000u) == HL_E_LIMIT);
+	  /* an input array is only read: a read-only range is fine */
+	  CHECK(th("th_rects", 3, RO_LO, 16u, 0x1000u) == 0); }
+
 	/* a provider thread and a ring: four arguments, a blocking call, a status the provider returns */
 	CHECK(th("th_open", 2, 5u, 0x1000u) == 0);
 	uint32_t h = *U(0x1000);
@@ -231,6 +278,7 @@ int main(int argc, char **argv)
 		th("th_add", 3, 1u, 2u, 0x1000u); th("th_sum", 3, 0x2000u, 100u, 0x1000u);
 		th("th_strlen", 2, 0x3000u, 0x1000u); th("th_strlen", 2, 0x9000u, 0x1000u);
 		th("th_fill", 1, 0x5000u); th("th_scale", 2, 0x5000u, 1u); th("th_allocs", 1, 0x1000u);
+		th("th_rects", 3, 0x7000u, 16u, 0x1000u);
 		th("th_add", 3, 1u, 2u, 0u); th("th_sum", 3, 0x2000u, 0xffffffffu, 0x1000u);
 	}
 	for (int i = 0; i < 20; i++) { /* the provider's thread makes each of these slow */

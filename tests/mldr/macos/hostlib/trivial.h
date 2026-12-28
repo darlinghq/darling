@@ -8,12 +8,14 @@
 #include <stdint.h>
 struct th_rec { int32_t a; uint32_t b; int16_t c; int16_t d; uint8_t e[4]; };
 struct th_pl { uint32_t n; uint32_t off[3]; int32_t row[3]; };
+struct th_pt { int32_t x, y, w, h; };
 int32_t th_add(int32_t a, int32_t b, int32_t *out);
 int32_t th_allocs(uint32_t *out);
 int32_t th_close(uint32_t h);
 int32_t th_fill(struct th_rec *r);
 int32_t th_open(int32_t kind, uint32_t *h);
 int32_t th_planes(struct th_pl *p);
+int32_t th_rects(const struct th_pt *r, uint32_t n, uint32_t *sum);
 int32_t th_ring_read(uint32_t h, uint8_t *buf, uint32_t n, uint32_t *done);
 int32_t th_ring_write(uint32_t h, const uint8_t *buf, uint32_t n, uint32_t *done);
 int32_t th_scale(struct th_rec *r, int32_t k);
