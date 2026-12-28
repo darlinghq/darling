@@ -17,7 +17,7 @@ static const struct { const char *fmt, *in, *kinds; } rows[] = {
 	{ "%[a-z]", "abc123", "s" }, { "%[^,],%d", "name,5", "si" }, { "%[^,]", "", "s" }, { "%[0-9]", "12ab", "s" },
 	{ "%d%n", "12 x", "in" }, { "%d %n", "12   x", "in" }, { "%*d %d", "1 2", "i" }, { "%5d", "1234567", "i" }, { "%2d%2d", "12345", "ii" },
 	{ "%%", "%", "" }, { "%d%%", "50%", "i" }, { " %d", "   7", "i" }, { "x%d", "x9", "i" }, { "x%d", "y9", "i" }, { "%d.%d", "3.14", "ii" },
-	{ "%3s", "abcdef", "s" }, { "%d", "- 5", "i" }, { "%d", "+", "i" },
+	{ "%3s", "abcdef", "s" }, { "%2c", "abc", "s" }, { "%d%l", "1", "i" }, { "%Ld", "5", "q" }, { "%d", "- 5", "i" }, { "%d", "+", "i" },
 };
 
 /* --wide: one non-ASCII character through %lc and %ls. Ours only: the host's C locale takes single bytes. */

@@ -70,6 +70,7 @@ corpus_rows() {
 	crow optprobe "getopt: a lone - as an option argument" optprobe l: -l - || return 1
 	crow optprobe "getopt: an unlisted lone - after an option" optprobe a: -a - -b || return 1
 	crow optprobe "getopt: optarg cleared on a non-argument option" optprobe a:b -a val -b || return 1
+	crow optprobe "getopt: an optional argument" optprobe ab:: -b -bfoo -b foo || return 1
 	own "getopt: a non-ASCII option character" $'c 63 optind 2 optopt 233 optarg (null)\nend optind 2' optprobe a -é || return 1
 	IN="$W/mixed.txt"; crow gwc "gwc stdin" gwc -lwc || return 1
 	IN="$W/empty.txt"; crow gwc "gwc empty stdin" gwc || return 1
@@ -107,13 +108,19 @@ corpus_rows() {
 		crow gdate "gdate epoch $e" gdate "$e" "$fmt" || return 1
 	done
 	crow gdate "gdate every letter of the corpus" gdate 1234567890 "%A %B %e %y %d %H %M %S %% %Y" || return 1
+	for e in 1700000000 1514808000 1230768000 1609459199; do crow gdate "gdate other letters $e" gdate -n 256 $e "%C %D %F %G %g %h %I %p %r %R %T %U %u %V %W %w %c %x %X %s" || return 1; done
+	crow gdate "gdate timegm of month 13" gdate --norm 123 13 1 0 || return 1
+	crow gdate "gdate timegm of month -1" gdate --norm 123 -1 1 0 || return 1
+	crow gdate "gdate timegm of month 25" gdate --norm 123 25 15 12 || return 1
+	crow gdate "gdate timegm of day 0" gdate --norm 124 2 0 12 || return 1
+	crow gdate "gdate timegm of hour -100" gdate --norm 124 0 1 -100 || return 1
 	crow gdate "gdate a buffer exactly full" gdate -n 11 1234567890 "%Y-%m-%d" || return 1
 	crow gdate "gdate a buffer one byte short" gdate -n 10 1234567890 "%Y-%m-%d" || return 1
 	crow gdate "gdate a one byte buffer" gdate -n 1 1234567890 "%Y" || return 1
 	crow gdate "gdate an empty buffer" gdate -n 0 1234567890 "%Y" || return 1
 	crow gdate "gdate an empty format" gdate 1234567890 "" || return 1
 	crow gdate "gdate zeroed tm, tm_gmtoff and explicit tm_zone" gdate --zones || return 1
-	crow scanprobe "sscanf over 54 format and input pairs" scanprobe || return 1
+	crow scanprobe "sscanf over 57 format and input pairs" scanprobe || return 1
 	own "sscanf %lc, %ls and printf %ls of a non-ASCII character" $'sscanf %lc -> -1 0\nsscanf %ls -> 1 233\nprintf %ls [é]\nlength 16\n' scanprobe --wide || return 1
 	crow gcalc "gcalc precedence" gcalc "1 + 2 * 3" "(1+2)*3" "10 - 4 - 3" "2*3*4" "100 / 8 / 5" || return 1
 	crow gcalc "gcalc unary minus and spaces" gcalc "-4/ 2" " - ( 3 + 4 ) * 2 " "1 - -1" "  7  " || return 1
@@ -127,6 +134,7 @@ corpus_rows() {
 	crow genv "genv an empty value" genv -s G_E: -g G_E -p || return 1
 	crow genv "genv 200 sets and 100 unsets" genv -b 200 -B 200 -p || return 1
 	crow genv "genv growth, unset and growth again" genv -b 40 -B 40 -b 120 -u G_B3 -s G_B7:short -p || return 1
+	crow genv "genv unset of a name that is there twice" genv -s G_D:1 -d G_D -s G_E:2 -d G_D -u G_D -g G_D -p || return 1
 	SKIP_OUT=1 crow gdate "gdate --cpu" gdate --cpu 3000000 || return 1
 	for f in ours ref; do grep -q "^monotone 1 cpu_us [0-9]*$" "$D/$f.out" || { echo "FAIL: gdate --cpu ($f): $(cat "$D/$f.out")"; return 1; }; done
 	local co cr
@@ -134,6 +142,7 @@ corpus_rows() {
 	{ [ "$co" -le $((cr * 4 + 50000)) ] && [ $((co * 4 + 50000)) -ge "$cr" ]; } || { echo "FAIL: clock() over the same loop: ours $co us, host $cr us"; return 1; }
 	timed 1 3 "gdate sleep(1)" "sleep returned 0" gdate --sleep 1 || return 1
 	timed 0.25 1.5 "gdate usleep(250000)" "usleep returned 0" gdate --usleep 250000 || return 1
+	timed 1.2 6 "gdate usleep(1200000)" "usleep returned 0" gdate --usleep 1200000 || return 1
 	timed 1.1 30 "gdate 1.1 s of CPU time by clock(), never backwards or jumping" "spun" gdate --spin 1100000 || return 1
 }
 own() { # LABEL WANT PROG ARGS: our run alone exits 0 and prints WANT
@@ -198,8 +207,8 @@ mutate rand_zero_state ours libc/glue/rand.c 's/state = 123459876;/state = 1;/' 
 mutate time_in_microseconds ours libc/glue/time.c 's/long s = t.sec;/long s = t.sec * 1000000 + t.usec;/' 'FAIL: gdate --now (ours)'
 mutate time_null_deref ours libc/glue/time.c 's/if (out) \*out = s;/*out = s;/' 'FAIL: gdate --now differs'
 mutate usleep_read_as_ms ours libc/glue/sleep.c 's/us \/ 1000000, (long)(us % 1000000) \* 1000/us \/ 1000, (long)(us % 1000) * 1000000/' 'FAIL: gdate usleep(250000)'
-mutate clocks_per_sec_wrong ours libc/include/time.h 's/CLOCKS_PER_SEC 1000000/CLOCKS_PER_SEC 1000/' 'FAIL: gdate struct tm, clock_t, time_t and CLOCKS_PER_SEC differs'
-mutate tm_gmtoff_zone_swapped ours libc/include/time.h 's/long tm_gmtoff; const char \*tm_zone;/const char *tm_zone; long tm_gmtoff;/' 'FAIL: gdate struct tm, clock_t, time_t and CLOCKS_PER_SEC differs'
+mutate clocks_per_sec_wrong ours libc/include/time.h 's/((clock_t)1000000)/((clock_t)1000)/' 'FAIL: gdate struct tm, clock_t, time_t and CLOCKS_PER_SEC differs'
+mutate tm_gmtoff_zone_swapped ours libc/include/time.h 's/long tm_gmtoff; char \*tm_zone;/char *tm_zone; long tm_gmtoff;/' 'FAIL: gdate struct tm, clock_t, time_t and CLOCKS_PER_SEC differs'
 mutate clock_seconds_underscaled ours libc/glue/time.c 's/(u.utime.sec + u.stime.sec) \* 1000000/(u.utime.sec + u.stime.sec) * 1000/' 'printed [clock went backwards]'
 mutate clock_seconds_overscaled ours libc/glue/time.c 's/(u.utime.sec + u.stime.sec) \* 1000000/(u.utime.sec + u.stime.sec) * 1000000000/' 'printed [clock jumped]'
 mutate clock_returns_zero ours libc/glue/time.c 's/(u.utime.sec + u.stime.sec) \* 1000000 + (unsigned long)(u.utime.usec + u.stime.usec)/0/' 'FAIL: gdate --cpu (ours)'
@@ -210,15 +219,27 @@ mutate tz_null_zone_deref ours libc/glue/tz.c 's/tm->__tm_zone ? tm->__tm_zone :
 mutate strftime_z_uses_gmtoff ours libc/patches/0006-strftime-z-utc.patch 's/return "+0000";/*l = snprintf(*s, sizeof *s, "%+.4ld", tm->__tm_gmtoff\/3600*100 + tm->__tm_gmtoff%3600\/60); return *s;/' 'FAIL: gdate zeroed tm, tm_gmtoff and explicit tm_zone differs'
 mutate strftime_Z_drops_zone_negdst ours libc/patches/0006-strftime-z-utc.patch 's/ \&\& !tm->__tm_zone//' 'FAIL: gdate zeroed tm, tm_gmtoff and explicit tm_zone differs'
 mutate strftime_counts_the_nul musl src/time/strftime.c 's/if (l==n) l=n-1;/if (l==n) l=n;/' 'FAIL: gdate a buffer one byte short differs'
-mutate scan_i_base_detection musl src/stdio/vfscanf.c 's/^\t\t\tbase = 0;$/\t\t\tbase = 10;/' 'FAIL: sscanf over 54 format and input pairs differs'
-mutate scan_width_ignored musl src/stdio/vfscanf.c "s/width = 10\*width + \*p - '0';/width = 0;/" 'FAIL: sscanf over 54 format and input pairs differs'
-mutate scan_n_not_counted musl src/stdio/vfscanf.c 's/store_int(dest, size, pos);/store_int(dest, size, 0);/' 'FAIL: sscanf over 54 format and input pairs differs'
-mutate scan_eof_as_zero musl src/stdio/vfscanf.c 's/if (!matches) matches--;/;/' 'FAIL: sscanf over 54 format and input pairs differs'
+mutate scan_i_base_detection musl src/stdio/vfscanf.c 's/^\t\t\tbase = 0;$/\t\t\tbase = 10;/' 'FAIL: sscanf over 57 format and input pairs differs'
+mutate scan_width_ignored musl src/stdio/vfscanf.c "s/width = 10\*width + \*p - '0';/width = 0;/" 'FAIL: sscanf over 57 format and input pairs differs'
+mutate scan_n_not_counted musl src/stdio/vfscanf.c 's/store_int(dest, size, pos);/store_int(dest, size, 0);/' 'FAIL: sscanf over 57 format and input pairs differs'
+mutate scan_eof_as_zero musl src/stdio/vfscanf.c 's/if (!matches) matches--;/;/' 'FAIL: sscanf over 57 format and input pairs differs'
 mutate utf8_from_thread_pointer ours libc/shim/locale_impl.h 's/^#define CURRENT_UTF8 1$//; s/^#undef CURRENT_UTF8$//' 'FAIL: getopt: a non-ASCII option character'
 # the same copy built as a release build is stopped by build_libc.sh before it can run
 UM="$D/mut/$RUN/utf8_from_thread_pointer"
 if "$UM/src/build.sh" "$UM/src" "$UM/gated" > "$UM/gate.log" 2>&1; then die "a libc that reads the thread pointer passed the build gate"; fi
 grep -q "libc objects read the thread pointer: .*mbrtowc" "$UM/gate.log" || die "the thread pointer build failed for another reason: $(tail -3 "$UM/gate.log")"
 echo "ok: the build gate stops a libc whose objects read the thread pointer"
+mutate strftime_I_past_noon musl src/time/strftime.c 's/else if (val > 12) val -= 12;/else if (val > 12) val -= 0;/' 'FAIL: gdate other letters 1700000000 differs'
+mutate strftime_p_at_noon musl src/time/strftime.c 's/tm->tm_hour >= 12 ? PM_STR/tm->tm_hour > 12 ? PM_STR/' 'FAIL: gdate other letters 1514808000 differs'
+mutate strftime_V_always_1 musl src/time/strftime.c 's/val = week_num(tm);/val = 1;/' 'FAIL: gdate other letters 1700000000 differs'
+mutate timegm_no_year_carry musl src/time/__tm_to_secs.c 's/year += adj;/(void)adj;/' 'FAIL: gdate timegm of month 13 differs'
+mutate timegm_fields_not_written musl src/time/timegm.c 's/\*tm = new;/(void)new;/' 'FAIL: gdate timegm of month 13 differs'
+mutate usleep_drops_seconds ours libc/glue/sleep.c 's/us \/ 1000000, /0, /' 'FAIL: gdate usleep(1200000) took'
+mutate getopt_optional_as_required ours libc/patches/0003-getopt-darwin.patch 's/^ \(\t\tif (optstring\[i+1\] != .:. || optpos) {\)$/-\1\
++\t\tif (1) {/' 'FAIL: getopt: an optional argument differs'
+mutate scan_2c_as_c musl src/stdio/vfscanf.c 's/if (width < 1) width = 1;/width = 1;/' 'FAIL: sscanf over 57 format and input pairs differs'
+mutate scan_bare_size_modifier ours libc/patches/0007-scanf-format-end-and-L.patch 's/if (!t) { matches = -1; goto match_fail; }/;/' 'FAIL: sscanf over 57 format and input pairs differs'
+mutate scan_Ld_not_stored ours libc/patches/0007-scanf-format-end-and-L.patch 's/case SIZE_L:/case 99:/' 'FAIL: sscanf over 57 format and input pairs differs'
+mutate unsetenv_first_duplicate_only musl src/env/unsetenv.c "s/if (!strncmp(name, \*e, l) \&\& l\[\*e\] == '=')/if (eo == e \&\& !strncmp(name, *e, l) \&\& l[*e] == '=')/" 'FAIL: genv unset of a name that is there twice differs'
 mutate lctrans_null ours libc/glue/glue.c 's/__lctrans_cur(const char \*msg) { return msg; }/__lctrans_cur(const char *msg) { return 0; }/' 'FAIL: gwc unknown option differs'
 echo "corpus PASS"

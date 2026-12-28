@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* gdate: clock, sleep and calendar checks. Corpus program. Usage: gdate [-n SIZE] EPOCH FORMAT | --zones | --now | --sleep S | --usleep US | --diff A B | --cpu N | --spin US | --layout */
+/* gdate: clock, sleep and calendar checks. Corpus program. Usage: gdate [-n SIZE] EPOCH FORMAT | --zones | --now | --sleep S | --usleep US | --diff A B | --norm YEAR MON MDAY HOUR | --cpu N | --spin US | --layout */
 #include <errno.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -12,6 +12,18 @@ static int same_tm(const struct tm *a, const struct tm *b)
 {
 	return a->tm_sec == b->tm_sec && a->tm_min == b->tm_min && a->tm_hour == b->tm_hour && a->tm_mday == b->tm_mday && a->tm_mon == b->tm_mon &&
 		a->tm_year == b->tm_year && a->tm_wday == b->tm_wday && a->tm_yday == b->tm_yday && a->tm_isdst == b->tm_isdst;
+}
+
+/* timegm over fields outside their ranges: the result and what timegm wrote back */
+static int normalise(char **a)
+{
+	struct tm t = { 0 };
+	t.tm_year = atoi(a[0]); t.tm_mon = atoi(a[1]); t.tm_mday = atoi(a[2]); t.tm_hour = atoi(a[3]);
+	t.tm_wday = t.tm_yday = -1;
+	time_t r = timegm(&t);
+	printf("timegm %ld: %d-%02d-%02d %02d:%02d:%02d wday %d yday %d isdst %d gmtoff %ld zone %s\n", (long)r, t.tm_year, t.tm_mon, t.tm_mday, t.tm_hour,
+		t.tm_min, t.tm_sec, t.tm_wday, t.tm_yday, t.tm_isdst, t.tm_gmtoff, t.tm_zone ? t.tm_zone : "(null)");
+	return 0;
 }
 
 /* EPOCH as UTC fields, then the same through gmtime and timegm, then FORMAT in a buffer of SIZE bytes */
@@ -76,7 +88,9 @@ int main(int argc, char **argv)
 			offsetof(struct tm, tm_sec), offsetof(struct tm, tm_min), offsetof(struct tm, tm_hour), offsetof(struct tm, tm_mday),
 			offsetof(struct tm, tm_mon), offsetof(struct tm, tm_year), offsetof(struct tm, tm_wday), offsetof(struct tm, tm_yday),
 			offsetof(struct tm, tm_isdst), offsetof(struct tm, tm_gmtoff), offsetof(struct tm, tm_zone));
-		printf("clock_t %zu time_t %zu CLOCKS_PER_SEC %ld\n", sizeof(clock_t), sizeof(time_t), (long)CLOCKS_PER_SEC);
+		struct tm z = { 0 };
+		printf("clock_t %zu time_t %zu CLOCKS_PER_SEC %ld size %zu is clock_t %d, tm_zone is char * %d\n", sizeof(clock_t), sizeof(time_t), (long)CLOCKS_PER_SEC,
+			sizeof(CLOCKS_PER_SEC), _Generic(CLOCKS_PER_SEC, clock_t: 1, default: 0), _Generic(z.tm_zone, char *: 1, default: 0));
 	} else if (!strcmp(m, "--zones") && argc == 2) {
 		struct tm z = {0};
 		char buf[64];
@@ -94,12 +108,14 @@ int main(int argc, char **argv)
 		z.tm_zone = NULL;
 		strftime(buf, sizeof buf, "%Z|%z", &z);
 		printf("negdst-null [%s]\n", buf);
+	} else if (!strcmp(m, "--norm") && argc == 6) {
+		return normalise(argv + 2);
 	} else if (argc == 3 && strncmp(m, "--", 2)) {
 		return calendar(argv[1], argv[2], 128);
 	} else if (argc == 5 && !strcmp(m, "-n")) {
 		return calendar(argv[3], argv[4], (size_t)atoi(argv[2]));
 	} else {
-		fputs("usage: gdate [-n SIZE] EPOCH FORMAT | --zones | --now | --sleep S | --usleep US | --diff A B | --cpu N | --spin US | --layout\n", stderr);
+		fputs("usage: gdate [-n SIZE] EPOCH FORMAT | --zones | --now | --sleep S | --usleep US | --diff A B | --norm YEAR MON MDAY HOUR | --cpu N | --spin US | --layout\n", stderr);
 		return 2;
 	}
 	return 0;
