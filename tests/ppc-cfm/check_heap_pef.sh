@@ -27,7 +27,7 @@ check() { # name, partition in bytes, all|size
 import struct, sys
 names = ("free0 h1 e1 free1 p1 h2 a2 big ebig e2 s1 a2b maxblock free2 purge_total purge_contig emax limit elimit limit2 free3 big2 "
 	"tail_at tail free4 temp temperr free5 etemp copy ecopy scopy free6 ectable free7 reserve thunk free8 h3 need egrow sgrow calls saved "
-	"huge ehuge sys free9 tick_thunk ticks tick_failed free10 free11").split()
+	"huge ehuge sys free9 tick_thunk ticks tick_failed free10 free11 nested enested").split()
 d = open(sys.argv[1], "rb").read()
 if len(d) < 4 * len(names):
 	print("short output: %d bytes" % len(d)); sys.exit(1)
@@ -59,6 +59,7 @@ if sys.argv[3] == "all":
 		("the grow-zone function makes room for a handle that grows", err("egrow") == 0 and w["sgrow"] == w["need"]),
 		("GZSaveHnd is the handle that grows", w["saved"] == w["h3"]),
 		("with nothing left to give, nil and memFullErr", w["huge"] == 0 and err("ehuge") == full and w["calls"] == 2),
+		("a request of the grow-zone function that does not fit fails at once", w["nested"] == 0 and err("enested") == full),
 		("NewPtrSys succeeds outside the heap", w["sys"] != 0),
 		("a Time Manager task allocates and disposes while the program does", w["ticks"] >= 200 and w["tick_failed"] == 0),
 		("and both leave the heap as free as before", w["free11"] == w["free10"]),
@@ -83,15 +84,16 @@ setting() { # kilobytes, or nothing to remove it
 	else darling shell defaults delete org.darlinghq.classic ClassicPartition </dev/null 2>/dev/null || true; fi
 }
 
-# a resource fork with one resource, 'SIZE' -1: preferred and minimum size
+# a resource fork with 'SIZE' resources, given as ID SIZE pairs: preferred and minimum size
 fork() {
 	python3 -I -c 'import struct,sys
-size = int(sys.argv[1])
-data = struct.pack(">I", 10) + struct.pack(">HII", 0, size, size)
-header = struct.pack(">IIII", 256, 256 + len(data), len(data), 50)
-types = struct.pack(">H4sHH", 0, b"SIZE", 0, 10) + struct.pack(">hhBBHI", -1, -1, 0, 0, 0, 0)
-resmap = header + bytes(8) + struct.pack(">HH", 28, 50) + types
-sys.stdout.write((header + bytes(240) + data + resmap).hex())' "$1"
+pairs = [(int(sys.argv[i]), int(sys.argv[i + 1])) for i in range(1, len(sys.argv), 2)]
+data = b"".join(struct.pack(">IHII", 10, 0, size, size) for _, size in pairs)
+header = struct.pack(">IIII", 256, 256 + len(data), len(data), 28 + 10 + 12 * len(pairs))
+types = struct.pack(">H4sHH", 0, b"SIZE", len(pairs) - 1, 10)
+refs = b"".join(struct.pack(">hhBBHI", ident, -1, 0, 0, 14 * i, 0) for i, (ident, _) in enumerate(pairs))
+resmap = header + bytes(8) + struct.pack(">HH", 28, 28 + 10 + 12 * len(pairs)) + types + refs
+sys.stdout.write((header + bytes(240) + data + resmap).hex())' "$@"
 }
 
 for core in interpreter jit; do
@@ -100,10 +102,14 @@ for core in interpreter jit; do
 	[ $st = 0 ] && { check setting_$core $((4096 * 1024)) all || st=1; }
 	result "$core: the heap of the user's setting" $st
 	setting ""
-	darling shell xattr -wx com.apple.ResourceFork "$(fork $((6 << 20)))" "$GUEST" </dev/null
+	darling shell xattr -wx com.apple.ResourceFork "$(fork -1 $((6 << 20)))" "$GUEST" </dev/null
 	st=0; run size_$core $core "$@" || st=$?
 	[ $st = 0 ] && { check size_$core $((6 << 20)) size || st=1; }
 	result "$core: the heap of the 'SIZE' resource" $st
+	darling shell xattr -wx com.apple.ResourceFork "$(fork -1 $((6 << 20)) 0 $((8 << 20)))" "$GUEST" </dev/null
+	st=0; run size0_$core $core "$@" || st=$?
+	[ $st = 0 ] && { check size0_$core $((8 << 20)) size || st=1; }
+	result "$core: 'SIZE' 0, the size the user set, before 'SIZE' -1" $st
 	darling shell xattr -d com.apple.ResourceFork "$GUEST" </dev/null
 	st=0; run default_$core $core "$@" || st=$?
 	[ $st = 0 ] && { check default_$core $((32 << 20)) size || st=1; }

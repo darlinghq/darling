@@ -34,7 +34,7 @@ enum {
 	H_FREE0, H_H1, H_E1, H_FREE1, H_P1, H_H2, H_A2, H_BIG, H_EBIG, H_E2, H_S1, H_A2B, H_MAXBLOCK, H_FREE2, H_PURGE_TOTAL,
 	H_PURGE_CONTIG, H_EMAX, H_LIMIT, H_ELIMIT, H_LIMIT2, H_FREE3, H_BIG2, H_TAIL_AT, H_TAIL, H_FREE4, H_TEMP, H_TEMPERR, H_FREE5,
 	H_ETEMP, H_COPY, H_ECOPY, H_SCOPY, H_FREE6, H_ECTABLE, H_FREE7, H_RESERVE, H_THUNK, H_FREE8, H_H3, H_NEED, H_EGROW, H_SGROW,
-	H_CALLS, H_SAVED, H_HUGE, H_EHUGE, H_SYS, H_FREE9, H_TICK_THUNK, H_TICKS, H_TICK_FAILED, H_FREE10, H_FREE11, H_SCRATCH, H_COUNT
+	H_CALLS, H_SAVED, H_HUGE, H_EHUGE, H_SYS, H_FREE9, H_TICK_THUNK, H_TICKS, H_TICK_FAILED, H_FREE10, H_FREE11, H_NESTED, H_ENESTED, H_SCRATCH, H_COUNT
 };
 _Static_assert(H_COUNT <= FXH_WORDS, "the table holds every step");
 
@@ -231,7 +231,7 @@ static size_t fx_heap(uint8_t *b)
 	fx_emit(&a, FX_MTLR_R0);
 	fx_emit(&a, FX_BLR);
 
-	/* long grow(long need): counts the call, notes GZSaveHnd, gives the reserve back once */
+	/* long grow(long need): counts the call, asks for more than there is, notes GZSaveHnd, gives the reserve back once */
 	entry_at = a.n;
 	a.w[li_at] |= (4 * entry_at) & 0xFFFF;
 	fx_emit(&a, FX_MFLR_R0);
@@ -240,6 +240,8 @@ static size_t fx_heap(uint8_t *b)
 	fxh_get(&a, 3, H_CALLS);
 	fx_emit(&a, fx_d(FX_OP_ADDI, 3, 3, 1));
 	fxh_put(&a, 3, H_CALLS);
+	fxh_call_value(&a, FXH_I_NewPtr, 0x01000000, H_NESTED);  /* too much, from inside: the function is not entered again */
+	fxh_call0(&a, FXH_I_MemError, H_ENESTED);
 	fxh_get(&a, 3, H_RESERVE);
 	fx_emit(&a, fx_d(FX_OP_CMPWI, 0, 3, 0));
 	branch = fx_emit(&a, 0x41820000);                        /* beq: nothing to give, return 0 */

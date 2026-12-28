@@ -58,8 +58,9 @@ static int imports_carbonlib(const struct cfm_file *file)
 	return 0;
 }
 
-/* A classic program (one that imports InterfaceLib, not CarbonLib) runs in the partition that its 'SIZE' resource -1 asks for,
-   else 'SIZE' 0: the heap is a zone of that size (cfm_appheap.h). Without the zone the system's heap is held to the size. */
+/* A classic program (one that imports InterfaceLib, not CarbonLib) runs in the partition that its 'SIZE' resource asks for:
+   'SIZE' 0, which the Finder writes when the user changes the size in the program's information window, else the program's own
+   'SIZE' -1 (Inside Macintosh: Macintosh Toolbox Essentials, chapter 2, "The Size Resource"). The heap is a zone of that size (cfm_appheap.h). Without the zone the system's heap is held to the size. */
 static void set_partition(const struct cfm_file *file, const struct cfm_host *host, const char *path)
 {
 	uint8_t **(*get)(uint32_t type, int16_t id);
@@ -70,7 +71,7 @@ static void set_partition(const struct cfm_file *file, const struct cfm_host *ho
 		return;
 	get = (uint8_t **(*)(uint32_t, int16_t))host->find_routine(host->ctx, "Get1Resource");
 	/* flags (2 bytes), preferred size, minimum size (4 bytes each, big endian) */
-	if (get != NULL && ((size = get(0x53495A45 /* 'SIZE' */, -1)) != NULL || (size = get(0x53495A45, 0)) != NULL) && *size != NULL) {
+	if (get != NULL && ((size = get(0x53495A45 /* 'SIZE' */, 0)) != NULL || (size = get(0x53495A45, -1)) != NULL) && *size != NULL) {
 		const uint8_t *s = *size;
 
 		preferred = (uint32_t)s[2] << 24 | (uint32_t)s[3] << 16 | (uint32_t)s[4] << 8 | s[5];

@@ -22,6 +22,8 @@
 #define CF_NUMBER_LONG_LONG 11  /* kCFNumberLongLongType */
 /* The blocks that old programs compare as signed addresses lie below 2 GiB, as they do on Mac OS X for a 32-bit process */
 #define ADDRESS_LIMIT 0x80000000u
+#define HINT_STEP (16u << 20)
+#define HINT_FLOOR (64u << 20)
 
 #define ERR_PARAM (-50)
 
@@ -73,6 +75,7 @@ static const struct cfm_host *the_host;
 static uint32_t grow_proc;   /* the program's grow-zone function: a transition vector */
 static void *saved_handle;   /* GZSaveHnd: the handle whose block is being resized */
 static int warned_full;
+static pthread_key_t growing; /* set on the thread on which the grow-zone function runs */
 
 static uint32_t at(const void *p)
 {
@@ -84,13 +87,14 @@ static void *ptr(uint32_t address)
 	return (void *)(uintptr_t)address;
 }
 
-/* Ends a zone call: MemError is what the zone says */
-static void done(void)
+/* Ends a zone call: MemError is what the zone says, and so is the result, read while the lock is held */
+static int16_t done(void)
 {
 	int16_t err = zone.err;
 
 	pthread_mutex_unlock(&lock);
 	carbon_LMSetMemErr(err);
+	return err;
 }
 
 static void enter(void)
@@ -100,7 +104,12 @@ static void enter(void)
 
 static int ours(const void *p)
 {
-	return classic_zone_owns(&zone, at(p));
+	int owned;
+
+	enter();
+	owned = classic_zone_owns(&zone, at(p));
+	pthread_mutex_unlock(&lock);
+	return owned;
 }
 
 static int read_memory(void *ctx, uint32_t address, unsigned size, uint32_t *value)
@@ -128,10 +137,20 @@ static int32_t call_grow_zone(int32_t need)
 }
 
 /* After an allocation of need bytes that found no room: 1 to try again, when the grow-zone function freed something. It is
-   called without the lock, since it calls the Memory Manager itself. */
+   called without the lock, since it calls the Memory Manager itself. A request that the function makes and that does not
+   fit fails at once: the function is not entered again while it runs. */
 static int grown(int32_t need)
 {
-	if (grow_proc != 0 && call_grow_zone(need) > 0)
+	int32_t freed = 0;
+
+	if (pthread_getspecific(growing) != NULL)
+		return 0;
+	if (grow_proc != 0) {
+		pthread_setspecific(growing, &growing);
+		freed = call_grow_zone(need);
+		pthread_setspecific(growing, NULL);
+	}
+	if (freed > 0)
 		return 1;
 	if (!warned_full) {
 		warned_full = 1;
@@ -141,8 +160,8 @@ static int grown(int32_t need)
 	return 0;
 }
 
-/* One allocation, or one change of size, tried again for as long as the grow-zone function helps */
-#define WITH_ROOM(need, call) \
+/* One allocation, or one change of size, tried again for as long as the grow-zone function helps; err gets the outcome */
+#define WITH_ROOM(err, need, call) \
 	do { \
 		int tries = 16; \
 \
@@ -158,22 +177,26 @@ static int grown(int32_t need)
 				break; \
 			} \
 		} \
-		done(); \
+		err = done(); \
 	} while (0)
 
 static void *new_handle(int32_t size, int clear)
 {
 	uint32_t h = 0;
+	int16_t err;
 
-	WITH_ROOM(size, h = classic_zone_new_handle(&zone, size, clear));
+	WITH_ROOM(err, size, h = classic_zone_new_handle(&zone, size, clear));
+	(void)err;
 	return ptr(h);
 }
 
 static void *new_ptr(int32_t size, int clear)
 {
 	uint32_t p = 0;
+	int16_t err;
 
-	WITH_ROOM(size, p = classic_zone_new_ptr(&zone, size, clear));
+	WITH_ROOM(err, size, p = classic_zone_new_ptr(&zone, size, clear));
+	(void)err;
 	return ptr(p);
 }
 
@@ -254,11 +277,26 @@ static void app_HLockHi(void *h)
 
 static void app_SetPtrSize(void *p, int32_t size)
 {
+	int16_t err;
+
 	if (!ours(p)) {
 		carbon_SetPtrSize(p, size);
 		return;
 	}
-	WITH_ROOM(size, classic_zone_set_ptr_size(&zone, at(p), size));
+	WITH_ROOM(err, size, classic_zone_set_ptr_size(&zone, at(p), size));
+	(void)err;
+}
+
+/* SetHandleSize on a handle of the zone: the outcome is returned, for callers that need it whatever other threads do */
+static int16_t set_handle_size(void *h, int32_t size)
+{
+	void *before = saved_handle;
+	int16_t err;
+
+	saved_handle = h;
+	WITH_ROOM(err, size, classic_zone_set_handle_size(&zone, at(h), size));
+	saved_handle = before;
+	return err;
 }
 
 static void app_SetHandleSize(void *h, int32_t size)
@@ -267,20 +305,22 @@ static void app_SetHandleSize(void *h, int32_t size)
 		carbon_SetHandleSize(h, size);
 		return;
 	}
-	saved_handle = h;
-	WITH_ROOM(size, classic_zone_set_handle_size(&zone, at(h), size));
-	saved_handle = NULL;
+	set_handle_size(h, size);
 }
 
 static void app_ReallocateHandle(void *h, int32_t size)
 {
+	void *before = saved_handle;
+	int16_t err;
+
 	if (!ours(h)) {
 		carbon_ReallocateHandle(h, size);
 		return;
 	}
 	saved_handle = h;
-	WITH_ROOM(size, classic_zone_reallocate_handle(&zone, at(h), size));
-	saved_handle = NULL;
+	WITH_ROOM(err, size, classic_zone_reallocate_handle(&zone, at(h), size));
+	saved_handle = before;
+	(void)err;
 }
 
 static int32_t app_FreeMem(void)
@@ -422,11 +462,12 @@ static int16_t set_contents(const void *from, void *h, int32_t offset, int32_t s
 		return CLASSIC_ERR_NILHANDLE;
 	if (size < 0)
 		return CLASSIC_ERR_MEMFULL;
-	app_SetHandleSize(h, offset + size);
-	if (ours(h))
-		err = zone.err;
-	else
-		err = app_GetHandleSize(h) == offset + size ? 0 : CLASSIC_ERR_MEMFULL;
+	if (ours(h)) {
+		err = set_handle_size(h, offset + size);
+	} else {
+		carbon_SetHandleSize(h, offset + size);
+		err = carbon_GetHandleSize(h) == offset + size ? 0 : CLASSIC_ERR_MEMFULL;
+	}
 	if (err == 0 && size > 0 && from != NULL)
 		memmove((uint8_t *)ptr(classic_get32((const uint8_t *)h)) + offset, from, (size_t)size);
 	return err;
@@ -486,8 +527,7 @@ static long record_handle_size(void *ctx, void **h) { (void)ctx; return app_GetH
 static long record_set_handle_size(void *ctx, void **h, long size)
 {
 	(void)ctx;
-	app_SetHandleSize(h, (int32_t)size);
-	return zone.err;
+	return set_handle_size(h, (int32_t)size);
 }
 
 #define ROUTINE(name) { #name, (void *)app_##name }
@@ -559,6 +599,31 @@ static int64_t user_size(const struct cfm_host *host, const char *path)
 	return kilobytes < 0 || kilobytes > (long long)(ADDRESS_LIMIT >> 10) ? -1 : kilobytes * 1024;
 }
 
+/* Memory below 2 GiB: where the kernel puts it, else at one of a row of hints downwards from the limit. A hint never
+   replaces a mapping that is there. */
+static void *map_low(uint64_t length)
+{
+	uint64_t hint = 0;
+
+	if (length >= ADDRESS_LIMIT)
+		return MAP_FAILED;
+	for (;;) {
+		void *memory = mmap(ptr((uint32_t)hint), (size_t)length, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+
+		if (memory != MAP_FAILED) {
+			if ((uint64_t)at(memory) + length <= ADDRESS_LIMIT)
+				return memory;
+			munmap(memory, (size_t)length);
+		}
+		if (hint == 0)
+			hint = (ADDRESS_LIMIT - length) & ~(uint64_t)0xFFFFF;
+		else if (hint > HINT_FLOOR + HINT_STEP)
+			hint -= HINT_STEP;
+		else
+			return MAP_FAILED;
+	}
+}
+
 int cfm_appheap_init(const struct cfm_host *host, const char *path, uint32_t size)
 {
 	static const struct record_heap record = { .disposePtr = record_dispose_ptr, .setHandleSize = record_set_handle_size,
@@ -585,11 +650,7 @@ int cfm_appheap_init(const struct cfm_host *host, const char *path, uint32_t siz
 	partition = user > 0 ? (uint32_t)user : size != 0 ? size : CFM_APPHEAP_DEFAULT;
 	partition = partition < 4096 ? 4096 : partition & ~3u;
 	length = (uint64_t)partition + CFM_APPHEAP_HEADROOM;
-	memory = length < ADDRESS_LIMIT ? mmap(NULL, (size_t)length, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0) : MAP_FAILED;
-	if (memory != MAP_FAILED && (uint64_t)at(memory) + length > ADDRESS_LIMIT) {
-		munmap(memory, (size_t)length);
-		memory = MAP_FAILED;
-	}
+	memory = map_low(length);
 	if (memory == MAP_FAILED || !classic_zone_init(&zone, &env, at(memory), (uint32_t)length, partition)) {
 		fprintf(stderr, "LaunchCFMApp: %s: warning: no room for a partition of %u KB below 2 GiB; the application uses the system's heap\n",
 			path, partition >> 10);
@@ -600,6 +661,7 @@ int cfm_appheap_init(const struct cfm_host *host, const char *path, uint32_t siz
 	pthread_mutexattr_init(&recursive);
 	pthread_mutexattr_settype(&recursive, PTHREAD_MUTEX_RECURSIVE);
 	pthread_mutex_init(&lock, &recursive);
+	pthread_key_create(&growing, NULL);
 	the_host = host;
 	active = 1;
 	carbon_set_record_heap(&record);
