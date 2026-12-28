@@ -6,6 +6,7 @@
 
 #include <pthread.h>
 #include <stdatomic.h>
+#include <darling-ycbcr.h>
 #include <dlfcn.h>
 #include <limits.h>
 #include <IOKit/IOKitLib.h>
@@ -3198,6 +3199,9 @@ void glFinishRenderAPPLE(void) {
     X(glDeleteTextures) \
     X(glBindTexture) \
     X(glTexImage2D) \
+    X(glTexSubImage2D) \
+    X(glPixelStorei) \
+    X(glPixelStoref) \
     X(glCompressedTexImage2D) \
     X(glTexParameteri) \
     X(glBindFramebuffer) \
@@ -3257,6 +3261,11 @@ CGL_HOST_GL_CALL_VOID(glTexImage2D, (GLenum target, GLint level, GLint internalF
                                      GLsizei height, GLint border, GLenum format, GLenum type,
                                      const GLvoid *pixels),
                       (target, level, internalFormat, width, height, border, format, type, pixels))
+CGL_HOST_GL_CALL_VOID(glTexSubImage2D, (GLenum target, GLint level, GLint x, GLint y, GLsizei width, GLsizei height,
+                                        GLenum format, GLenum type, const GLvoid *pixels),
+                      (target, level, x, y, width, height, format, type, pixels))
+CGL_HOST_GL_CALL_VOID(glPixelStorei, (GLenum name, GLint value), (name, value))
+CGL_HOST_GL_CALL_VOID(glPixelStoref, (GLenum name, GLfloat value), (name, value))
 CGL_HOST_GL_CALL_VOID(glCompressedTexImage2D, (GLenum target, GLint level, GLenum internalFormat, GLsizei width,
                                                GLsizei height, GLint border, GLsizei imageSize, const GLvoid *data),
                       (target, level, internalFormat, width, height, border, imageSize, data))
@@ -4003,6 +4012,11 @@ static const char *version_vendor_text(const char *version) {
     return p;
 }
 
+// The extensions of the list that this framework provides itself, whatever the host has.
+static int providedHere(const char *name) {
+    return !strcmp(name, "GL_APPLE_client_storage") || !strcmp(name, "GL_APPLE_ycbcr_422");
+}
+
 static int host_list_has(const char *list, const char *name) {
     return list && has_extension(list, name);
 }
@@ -4056,7 +4070,7 @@ static struct cgl_profile_strings *makeProfileStrings(CGLContextObj context) {
         char *out = strings->legacy_list;
         *out = '\0';
         for (size_t i = 0; i < sizeof(legacy_extensions) / sizeof(legacy_extensions[0]); i++) {
-            if (!host_list_has(hostList, legacy_extensions[i]))
+            if (!providedHere(legacy_extensions[i]) && !host_list_has(hostList, legacy_extensions[i]))
                 continue;
             size_t length = strlen(legacy_extensions[i]);
             if (out != strings->legacy_list)
@@ -6782,6 +6796,131 @@ void override_glCompressedTexImage2DARB(GLenum target, GLint level, GLenum inter
     noteMipmapLevel(target, level, 1);
 }
 
+// GL_APPLE_ycbcr_422: pixels in GL_YCBCR_422_APPLE are 16-bit values that hold a pixel's luma and, in turn, Cb (even
+// pixels) and Cr (odd pixels) of the pair. GL_UNSIGNED_SHORT_8_8_APPLE has the luma in the high byte and
+// GL_UNSIGNED_SHORT_8_8_REV_APPLE in the low byte. Few hosts take the format, so it is converted to BGRA when it is
+// specified; the extension leaves the conversion to the implementation (BT.601 studio range here, as for CoreVideo's
+// 4:2:2 buffers).
+// https://registry.khronos.org/OpenGL/extensions/APPLE/APPLE_ycbcr_422.txt
+
+static int isYcbcr422(GLenum format, GLenum type) {
+    return format == GL_YCBCR_422_APPLE
+        && (type == GL_UNSIGNED_SHORT_8_8_APPLE || type == GL_UNSIGNED_SHORT_8_8_REV_APPLE);
+}
+
+struct unpack_state {
+    GLint alignment, rowLength, skipRows, skipPixels, swapBytes, buffer;
+};
+
+static void setUnpackState(const struct unpack_state *state) {
+    host_glPixelStorei(GL_UNPACK_ALIGNMENT, state->alignment);
+    host_glPixelStorei(GL_UNPACK_ROW_LENGTH, state->rowLength);
+    host_glPixelStorei(GL_UNPACK_SKIP_ROWS, state->skipRows);
+    host_glPixelStorei(GL_UNPACK_SKIP_PIXELS, state->skipPixels);
+    host_glPixelStorei(GL_UNPACK_SWAP_BYTES, state->swapBytes);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, (GLuint) state->buffer);
+}
+
+// Reads the width x height image that the unpack state selects from pixels (or from the bound unpack buffer) and
+// returns it as BGRA bytes, to be freed by the caller, with the unpack state set to take them; *saved is what
+// setUnpackState restores afterwards. Returns NULL, with nothing changed, when there is no image to read (no pixels
+// and no buffer, or a size that the host call is to reject) or no memory.
+static uint8_t *unpackYcbcr422(GLsizei width, GLsizei height, GLenum type, const GLvoid *pixels,
+                               struct unpack_state *saved) {
+    glGetIntegerv(GL_UNPACK_ALIGNMENT, &saved->alignment);
+    glGetIntegerv(GL_UNPACK_ROW_LENGTH, &saved->rowLength);
+    glGetIntegerv(GL_UNPACK_SKIP_ROWS, &saved->skipRows);
+    glGetIntegerv(GL_UNPACK_SKIP_PIXELS, &saved->skipPixels);
+    glGetIntegerv(GL_UNPACK_SWAP_BYTES, &saved->swapBytes);
+    glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &saved->buffer);
+    if (width <= 0 || height <= 0 || width > 1 << 16 || height > 1 << 16 || (!pixels && !saved->buffer))
+        return NULL;
+
+    size_t alignment = saved->alignment > 0 ? (size_t) saved->alignment : 1;
+    size_t rowBytes = (size_t) (saved->rowLength > 0 ? saved->rowLength : width) * 2;
+    rowBytes = (rowBytes + alignment - 1) / alignment * alignment;
+    size_t offset = (size_t) saved->skipRows * rowBytes + (size_t) saved->skipPixels * 2;
+    size_t length = (size_t) (height - 1) * rowBytes + (size_t) width * 2;
+
+    uint8_t *source = NULL;
+    const uint8_t *image = (const uint8_t *) pixels + offset;
+    if (saved->buffer) {
+        source = (uint8_t *) malloc(length);
+        if (!source)
+            return NULL;
+        glGetBufferSubData(GL_PIXEL_UNPACK_BUFFER, (GLintptr) ((uintptr_t) pixels + offset), (GLsizeiptr) length,
+                           source);
+        image = source;
+    }
+
+    uint8_t *converted = (uint8_t *) malloc((size_t) width * height * 4);
+    if (!converted) {
+        free(source);
+        return NULL;
+    }
+    uint8_t *out = converted;
+    for (GLsizei y = 0; y < height; y++) {
+        const uint8_t *row = image + (size_t) y * rowBytes;
+        for (GLsizei x = 0; x < width; x += 2) {
+            int luma[2] = { 0, 0 }, chroma[2] = { 128, 128 };
+            int pixelsInPair = width - x < 2 ? 1 : 2;
+            for (int i = 0; i < pixelsInPair; i++) {
+                uint16_t value;
+                memcpy(&value, row + (size_t) (x + i) * 2, sizeof(value));
+                if (saved->swapBytes)
+                    value = (uint16_t) (value << 8 | value >> 8);
+                luma[i] = type == GL_UNSIGNED_SHORT_8_8_APPLE ? value >> 8 : value & 0xff;
+                chroma[i] = type == GL_UNSIGNED_SHORT_8_8_APPLE ? value & 0xff : value >> 8;
+            }
+            for (int i = 0; i < pixelsInPair; i++, out += 4) {
+                int r, g, b;
+                yuvToRgb(luma[i], chroma[0], chroma[1], &r, &g, &b);
+                out[0] = (uint8_t) b;
+                out[1] = (uint8_t) g;
+                out[2] = (uint8_t) r;
+                out[3] = 255;
+            }
+        }
+    }
+    free(source);
+
+    struct unpack_state packed = { 4, 0, 0, 0, 0, 0 };
+    setUnpackState(&packed);
+    return converted;
+}
+
+void override_glTexSubImage2D(GLenum target, GLint level, GLint x, GLint y, GLsizei width, GLsizei height,
+                              GLenum format, GLenum type, const GLvoid *pixels) {
+    if (!isYcbcr422(format, type)) {
+        host_glTexSubImage2D(target, level, x, y, width, height, format, type, pixels);
+        return;
+    }
+    struct unpack_state saved;
+    uint8_t *converted = unpackYcbcr422(width, height, type, pixels, &saved);
+    // Without an image the host still validates the other arguments (a negative size among them).
+    if (!converted) {
+        width = width < 0 ? width : 0;
+        height = height < 0 ? height : 0;
+    }
+    host_glTexSubImage2D(target, level, x, y, width, height, GL_BGRA, GL_UNSIGNED_BYTE, converted);
+    if (converted) {
+        setUnpackState(&saved);
+        free(converted);
+    }
+}
+
+// GL_APPLE_client_storage lets the implementation keep using the application's memory for a texture instead of copying
+// it. Copying is allowed, and is what the host does, so the switch for it is accepted and has no effect.
+void override_glPixelStorei(GLenum name, GLint value) {
+    if (name != GL_UNPACK_CLIENT_STORAGE_APPLE)
+        host_glPixelStorei(name, value);
+}
+
+void override_glPixelStoref(GLenum name, GLfloat value) {
+    if (name != GL_UNPACK_CLIENT_STORAGE_APPLE)
+        host_glPixelStoref(name, value);
+}
+
 // QUIRK: glTexImage2D on level 0 of a texture specified from a surface
 // leaves the texture the surface's, with its size and contents: rendering
 // before the call stays in the surface and rendering after it reaches the
@@ -6808,7 +6947,17 @@ void override_glTexImage2D(GLenum target, GLint level, GLint internalFormat, GLs
                 CFRetain(binding.surface);
         }
     }
-    host_glTexImage2D(target, level, internalFormat, width, height, border, format, type, pixels);
+    if (isYcbcr422(format, type)) {
+        struct unpack_state saved;
+        uint8_t *converted = unpackYcbcr422(width, height, type, pixels, &saved);
+        host_glTexImage2D(target, level, internalFormat, width, height, border, GL_BGRA, GL_UNSIGNED_BYTE, converted);
+        if (converted) {
+            setUnpackState(&saved);
+            free(converted);
+        }
+    } else {
+        host_glTexImage2D(target, level, internalFormat, width, height, border, format, type, pixels);
+    }
     noteMipmapLevel(target, level, 0);
     forgetRespecifiedSurfaceTexture(target, level);
     if (bound) {

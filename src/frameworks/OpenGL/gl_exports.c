@@ -5182,19 +5182,21 @@ void glPixelZoom(GLfloat a0, GLfloat a1) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glPixelStoref(GLenum a0, GLfloat a1);
 void glPixelStoref(GLenum a0, GLfloat a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLfloat)) GL_REAL(246))(a0, a1);
+    override_glPixelStoref(a0, a1);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glPixelStorei(GLenum a0, GLint a1);
 void glPixelStorei(GLenum a0, GLint a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint)) GL_REAL(247))(a0, a1);
+    override_glPixelStorei(a0, a1);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -5595,11 +5597,12 @@ void glTexSubImage1D(GLenum a0, GLint a1, GLint a2, GLsizei a3, GLenum a4, GLenu
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glTexSubImage2D(GLenum a0, GLint a1, GLint a2, GLint a3, GLsizei a4, GLsizei a5, GLenum a6, GLenum a7, const GLvoid *a8);
 void glTexSubImage2D(GLenum a0, GLint a1, GLint a2, GLint a3, GLsizei a4, GLsizei a5, GLenum a6, GLenum a7, const GLvoid *a8) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const GLvoid *)) GL_REAL(297))(a0, a1, a2, a3, a4, a5, a6, a7, a8);
+    override_glTexSubImage2D(a0, a1, a2, a3, a4, a5, a6, a7, a8);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
