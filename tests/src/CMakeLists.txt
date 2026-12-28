@@ -52,6 +52,15 @@ darling_guest_test(launchservices_open_relative_path LIBRARIES AppKit CoreServic
 darling_guest_test(launchservices_kind_type_code ARC LIBRARIES Foundation CoreServices)
 # File Manager: the startup volume as a classic program sees it (the parameter block calls exist only in the 32-bit interfaces)
 darling_guest_test(file_manager_classic_volume ARCHS i386 LIBRARIES CoreServices)
+# 68k programs for the classic launcher that need no window system (tests/m68k-classic), run through the darling of PATH
+if (DARLING_PPC)
+	foreach (fixture drvq1 gestalt68k1)
+		add_test(NAME classic_${fixture}_run COMMAND sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/run-fixture.sh
+			${fixture} ${CMAKE_CURRENT_BINARY_DIR}/m68k/${fixture})
+		set_tests_properties(classic_${fixture}_run PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+	endforeach()
+endif()
+
 # Icon Services and NSWorkspace: the icons in the resources of a file of the classic Mac OS
 darling_guest_test(classic_file_icon LIBRARIES AppKit ApplicationServices CoreServices)
 
@@ -65,6 +74,9 @@ foreach (arch IN ITEMS x86_64 i386 arm64)
 	endif()
 endforeach()
 
+# AE calls the handlers of a program through the Mixed Mode Manager's converter of procedure pointers.
+darling_guest_test(ae_handler_callable LIBRARIES CoreServices)
+
 # LaunchServices: the accessibility ports that launchservicesd keeps
 darling_guest_test(launchservices_accessibility_ports LIBRARIES CoreServices CoreFoundation)
 
@@ -73,6 +85,9 @@ darling_guest_test(accessibility_codec LIBRARIES ApplicationServices CoreFoundat
 
 # HIToolbox: the classic launcher's wait for a new event
 darling_guest_test(carbon_wait_for_new_event LIBRARIES Carbon)
+
+# HIServices: a process that answers accessibility requests
+darling_guest_test(accessibility_server LIBRARIES ApplicationServices CoreServices CoreFoundation)
 
 # HIToolbox: a window has at most one activate event waiting for the program
 darling_guest_test(classic_activate_events DISPLAY ARCHS i386 LIBRARIES Carbon)
@@ -102,6 +117,9 @@ endforeach()
 # HIToolbox: the default button of a dialog, outlined for a classic program and in the default look for another
 darling_guest_test(carbon_dialog_default_button DISPLAY ARCHS i386 LIBRARIES Carbon)
 
+# HIToolbox: the content color of a dialog and an alert from their color tables
+darling_guest_test(carbon_dialog_color_table DISPLAY ARCHS i386 LIBRARIES Carbon)
+
 # A push button title on the classic screen is bounded by the control, not by the theme's label rectangle.
 darling_guest_test(classic_screen_button_title DISPLAY ARCHS i386 LIBRARIES Carbon)
 
@@ -114,6 +132,7 @@ endif()
 
 # UIFoundation: NSLayoutManager lays out bidirectional text in display order
 darling_guest_test(uifoundation_bidi_layout DISPLAY LIBRARIES AppKit)
+darling_guest_test(uifoundation_justified_last_line DISPLAY LIBRARIES AppKit)
 darling_guest_test(uifoundation_rtl_trailing_space DISPLAY LIBRARIES AppKit)
 darling_guest_test(uifoundation_justified_bidi DISPLAY LIBRARIES AppKit)
 darling_guest_test(uifoundation_emoji_sequences DISPLAY LIBRARIES AppKit)
@@ -1975,6 +1994,30 @@ if (TARGET Recap AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# The Swift API of ContactsUICore
+if (TARGET swiftSwiftUI AND TARGET swiftAppIntents AND TARGET swiftContacts AND TARGET ContactsUICore AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	get_directory_property(swiftui_flags DIRECTORY "${swift_dir}" DEFINITION osui_swiftui_test_flags)
+	add_darling_swift_object(contactsuicore_swift_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/contactsuicore_swift.swift"
+		MODULES SwiftUI AppIntents AppKit Contacts Foundation
+		SUBDIR_MODULES ContactsUICore/ContactsUICore
+		PROGRAM
+		FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols ${swiftui_flags})
+	add_darling_executable(contactsuicore_swift_x86_64 ARCHS x86_64 SOURCES ${contactsuicore_swift_test_OBJECT})
+	set_target_properties(contactsuicore_swift_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET contactsuicore_swift_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+	add_dependencies(contactsuicore_swift_x86_64 ContactsUICore swiftAppIntents swiftSwiftUI swiftAppKit swiftFoundation)
+	target_link_libraries(contactsuicore_swift_x86_64 ContactsUICore Contacts AppKit CoreGraphics Foundation CoreFoundation objc
+		"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib"
+		swiftFoundation swiftAppKit swiftSwiftUI swiftAppIntents)
+	add_test(NAME contactsuicore_swift_x86_64
+		COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER} $<TARGET_FILE:contactsuicore_swift_x86_64>)
+	set_tests_properties(contactsuicore_swift_x86_64 PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
+endif()
+
 # ContactsDonation minimal stub (LP64-only)
 if (TARGET ContactsDonation AND DARLING_ARCHS_64BIT)
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
@@ -2100,6 +2143,41 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET PencilKit AND TARGET swiftAppKit)
 			"${swift_dir}/libswiftCore.dylib" swiftFoundation swiftCoreGraphics swiftAppKit)
 		add_test(NAME ${target}
 			COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
+# The Mac Catalyst StoreKit: the StoreKit 2 test on UIKit, which adds AppStore.requestReview(in:)
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET StoreKit_iOSSupport AND TARGET swiftAppKit AND TARGET swiftCoreText)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(storekit_swift_catalyst_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/storekit_swift_stub.swift"
+		MODULES Foundation
+		SUBDIR_MODULES iOSSupport/StoreKit iOSSupport/UIKit
+		FLAGS -D TEST_AS_CATALYST -F "${DARLING_SWIFT_SDK}/System/iOSSupport/System/Library/Frameworks"
+			-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	# The linker has to find what UIKit re-exports by install name.
+	set(reexports)
+	foreach (name IN ITEMS UIKitCore PrintKitUI ShareSheet DocumentManager)
+		string(APPEND reexports " -Wl,-dylib_file,/System/iOSSupport/System/Library/PrivateFrameworks/${name}.framework/Versions/A/${name}:${CMAKE_BINARY_DIR}/src/private-frameworks/${name}/${name}")
+	endforeach()
+	set(previous)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target storekit_swift_catalyst_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${storekit_swift_catalyst_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${target} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${target})
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\" ${reexports}")
+		# UIKit's Swift module needs the overlays of AppKit and CoreText.
+		add_dependencies(${target} StoreKit_iOSSupport swiftFoundation swiftAppKit swiftCoreText)
+		target_link_libraries(${target} StoreKit_iOSSupport UIKit Foundation objc
+			"${swift_dir}/libswiftCore.dylib" swiftFoundation swiftAppKit swiftCoreText)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
 endif()
@@ -2455,6 +2533,65 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftTeaFoundation AND "x86_64" IN_LIST DAR
 		target_link_libraries(${test} swiftTeaFoundation swiftCombine Foundation objc "${swift_dir}/libswiftCore.dylib" swiftFoundation)
 		add_test(NAME ${test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${test}>)
 		set_tests_properties(${test} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
+# The private framework of Voice Memos
+if (TARGET VoiceMemos AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_stub_voicememos ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES CoreMedia QuartzCore)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_voicememos_${arch} VoiceMemos)
+	endforeach()
+endif()
+
+# Private frameworks of Shortcuts
+if (TARGET VoiceShortcutClient AND TARGET ContentKit AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_stub_shortcuts ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_shortcuts_${arch} VoiceShortcutClient ContentKit)
+	endforeach()
+endif()
+
+# The names and functions of NewsCore
+if (TARGET NewsCore AND DARLING_ARCHS_64BIT)
+	darling_guest_test(newscore ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(newscore_${arch} NewsCore)
+	endforeach()
+endif()
+
+# Private frameworks of News
+if (TARGET NewsFoundation AND TARGET NewsServicesInternal AND TARGET NewsTransport AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_stub_news ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_news_${arch} NewsFoundation NewsServicesInternal NewsTransport)
+	endforeach()
+endif()
+
+# CommunicationsFilter: the items of the block list
+if (TARGET CommunicationsFilter AND DARLING_ARCHS_64BIT)
+	darling_guest_test(communicationsfilter ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(communicationsfilter_${arch} CommunicationsFilter)
+	endforeach()
+endif()
+
+# libsysmon: requests, tables and the rows for processes
+darling_guest_test(sysmon_processes ARCHS x86_64 i386 arm64)
+
+# The names and functions of MapsSuggestions
+if (TARGET MapsSuggestions AND DARLING_ARCHS_64BIT)
+	darling_guest_test(mapssuggestions ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES CoreLocation)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(mapssuggestions_${arch} MapsSuggestions)
+	endforeach()
+endif()
+
+# The names and functions of MapsUI
+if (TARGET MapsUI AND DARLING_ARCHS_64BIT)
+	darling_guest_test(mapsui ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES CoreGraphics)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(mapsui_${arch} MapsUI)
 	endforeach()
 endif()
 
@@ -3066,6 +3203,7 @@ foreach (arch IN ITEMS x86_64 i386)
 endforeach()
 
 darling_guest_test(imageio_copy_image_source LIBRARIES ImageIO CoreGraphics)
+darling_guest_test(imageio_private_create LIBRARIES ImageIO CoreGraphics CoreFoundation)
 
 # CoreVideo, Contacts, Intents, CloudKit, ProtocolBuffer, Vision and QuickLookUI
 darling_guest_test(contacts_constants LIBRARIES Contacts)
@@ -3276,7 +3414,10 @@ foreach (arch IN ITEMS x86_64 i386)
 endforeach()
 darling_guest_test(coremedia_block_buffer_ranges LIBRARIES CoreMedia CoreFoundation)
 darling_guest_test(coremedia_fig_video_alpha LIBRARIES CoreMedia CoreFoundation)
+darling_guest_test(coremedia_byte_stream_names LIBRARIES CoreMedia CoreFoundation)
 darling_guest_test(coremedia_sample_buffer_data LIBRARIES CoreMedia CoreVideo CoreFoundation)
+darling_guest_test(audiotoolbox_spatialization_mode LIBRARIES AudioToolbox)
+darling_guest_test(avkit_timeline_classes LIBRARIES AppKit AVKit)
 darling_guest_test(printcore_printer_uuid LIBRARIES ApplicationServices CoreFoundation)
 foreach (arch IN ITEMS x86_64 i386)
 	if (TARGET printcore_printer_uuid_${arch} AND TARGET PrintCore)
@@ -3377,6 +3518,9 @@ foreach (entry IN ITEMS Accounts:accounts-extra-constants AuthKit:authkit-symbol
 		continue()
 	endif()
 	set(archs x86_64 i386)
+	if (framework STREQUAL "AuthKit")
+		list(APPEND archs arm64)
+	endif()
 	# the classes are built for 64-bit only
 	if (framework STREQUAL "LinkPresentation")
 		set(archs x86_64)
@@ -3615,11 +3759,12 @@ if (TARGET PreferencePanes AND TARGET DarlingPane AND "x86_64" IN_LIST DARLING_A
 	set_tests_properties(darling_prefpane_scroll_x86_64 PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 endif()
 
-# AppIntents: IntentPerson and its handles, the protocol that configures a widget
+# AppIntents: IntentPerson and its handles, the protocol that configures a widget, the types of mail intents, URLs,
+# focus filters, updates
 if (TARGET swiftAppIntents AND TARGET swiftFoundation AND "x86_64" IN_LIST DARLING_ARCHS)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
 	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
-	foreach (name IN ITEMS person widget_configuration)
+	foreach (name IN ITEMS person widget_configuration mail urls focus updates)
 		add_darling_swift_object(appintents_${name}_test
 			SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/appintents_${name}.swift"
 			MODULES AppIntents Foundation
@@ -4193,6 +4338,31 @@ foreach (arch IN ITEMS x86_64 i386)
 	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 endforeach()
 
+
+# NotesSupport (Swift and Objective-C, LP64-only)
+if (TARGET swiftNotesSupport)
+	darling_guest_test(notessupport ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES swiftNotesSupport system)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		target_include_directories(notessupport_${arch} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/NotesSupport/include")
+	endforeach()
+endif()
+
+# NotesAnalytics (LP64-only)
+if (TARGET NotesAnalytics AND DARLING_ARCHS_64BIT)
+	darling_guest_test(notesanalytics ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES NotesAnalytics system)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		target_include_directories(notesanalytics_${arch} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/NotesAnalytics/include")
+	endforeach()
+endif()
+
+# NotesHTML (LP64-only)
+if (TARGET NotesHTML AND DARLING_ARCHS_64BIT)
+	darling_guest_test(noteshtml ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES NotesHTML CoreData system)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		target_include_directories(noteshtml_${arch} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/NotesHTML/include")
+	endforeach()
+endif()
+
 # VideoToolbox: the frames that a compression session holds back
 darling_guest_test(videotoolbox_encoder_delay LIBRARIES VideoToolbox CoreMedia CoreVideo CoreFoundation)
 
@@ -4318,3 +4488,70 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET StoreKit AND "x86_64" IN_LIST DARLING_ARCHS
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
 endif()
+
+# WebKit's deprecated C API
+if (ENABLE_TESTS AND TARGET WebKit)
+	darling_guest_test(webkit_restricted_http_response ARCHS arm64 x86_64 i386 LIBRARIES WebKit)
+endif()
+
+# AppleMediaServices has no 32-bit slice
+if (ENABLE_TESTS AND TARGET AppleMediaServices)
+	darling_guest_test(applemediaservices_store_classes ARCHS arm64 x86_64 LIBRARIES AppleMediaServices)
+endif()
+
+# QuickDraw: the glyphs of a line of text stay between the ascent and descent of the font
+darling_guest_test(qd_text_glyph_height DISPLAY ARCHS i386 LIBRARIES Carbon)
+
+# What Darling decided for TeaSettings
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftTeaSettings AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(teasettings_swift_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/teasettings.swift"
+		MODULES Foundation FeatureFlags TeaSettings
+		FLAGS -Xcc -fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/FeatureFlags/shim/module.modulemap)
+	add_darling_executable(teasettings_swift_x86_64 ARCHS x86_64 SOURCES ${teasettings_swift_test_OBJECT})
+	set_target_properties(teasettings_swift_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET teasettings_swift_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+	add_dependencies(teasettings_swift_x86_64 swiftTeaSettings swiftFeatureFlags swiftFoundation)
+	target_link_libraries(teasettings_swift_x86_64 swiftTeaSettings swiftFeatureFlags Foundation objc
+		"${swift_dir}/libswiftCore.dylib" swiftFoundation)
+	add_test(NAME teasettings_swift_x86_64
+		COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:teasettings_swift_x86_64>)
+	set_tests_properties(teasettings_swift_x86_64 PROPERTIES TIMEOUT 120)
+endif()
+
+# CorePDF's layout and selection functions, loaded by name: the framework is private
+darling_guest_test(corepdf_layout ARCHS arm64 x86_64 i386 LIBRARIES CoreGraphics)
+darling_guest_test(mediaaccessibility_caption_metadata ARCHS arm64 x86_64 i386 LIBRARIES CoreFoundation ImageIO MediaAccessibility)
+
+# Cinematic: spatial audio information, also loaded by its Mac Catalyst path
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET Cinematic)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(cinematic_swift_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/cinematic_swift.swift"
+		MODULES Cinematic AVFoundation CoreMedia Foundation
+		FLAGS -D DARLING -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	set(previous)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target cinematic_swift_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${cinematic_swift_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${target} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${target})
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		target_link_libraries(${target} Cinematic AVFoundation CoreMedia Foundation objc
+			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib"
+			swiftFoundation swiftAVFoundation swiftCoreMedia)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
+# The volume sizes a program of the classic launch kind sees, and that a native program's are unchanged.
+darling_guest_test(file_manager_classic_volume_sizes LIBRARIES CoreServices)

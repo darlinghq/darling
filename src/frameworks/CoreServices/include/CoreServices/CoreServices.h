@@ -12,6 +12,7 @@
 #include <CoreServices/MDSchema.h>
 
 #include <AE/AE.h>
+#include <CFNetwork/CFNetwork.h>
 #include <CarbonCore/CarbonCore.h>
 #include <FSEvents/FSEvents.h>
 #include <LaunchServices/LaunchServices.h>

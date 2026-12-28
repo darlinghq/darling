@@ -315,4 +315,7 @@ bool _HIIsControl(ControlRef control);
 // The Help Manager (HelpManager.c, 32-bit only) drops what it keeps for a control, window or menu that goes away
 void _HIHelpForget(void* object);
 
+// MacWindows.c: the content color of a window from a 'wctb', 'dctb' or 'actb' resource
+void _HIWindowApplyColorTable(WindowRef window, OSType type, short resID);
+
 #endif

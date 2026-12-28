@@ -58,7 +58,9 @@ struct classic_zone_block {
 	uint32_t req;         /* the size the program asked for */
 	uint32_t master;      /* a relocatable block's master pointer, else 0 */
 	uint8_t kind;
+	uint8_t owner;        /* CLASSIC_ZONE_PROGRAM, _RECORD (alloc from the top) or _HELD (above a lowered limit) */
 };
+enum { CLASSIC_ZONE_PROGRAM, CLASSIC_ZONE_RECORD, CLASSIC_ZONE_HELD };
 
 struct classic_zone_master {
 	uint32_t data;  /* the block's address; 0 for a purged or empty handle */
@@ -85,6 +87,7 @@ struct classic_zone {
 	   procedure, SetResPurge); it must not call back into the zone */
 	void (*purge_warn)(void *ctx, uint32_t master, uint32_t addr, uint32_t size);
 	void *purge_ctx;
+	uint32_t held;  /* the logical size, when a shrink had to leave Darling's records above it in place; else 0 */
 	int16_t err;
 };
 

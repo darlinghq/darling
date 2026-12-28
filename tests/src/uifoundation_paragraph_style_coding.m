@@ -128,11 +128,15 @@ static const Fixture simpleFixtures[] = {
     {"tailIndent", FixtureTailIndent, -7.5}, {"tighteningFactor", FixtureTightening, .125}
 };
 
+// By the archived number, which is that of x86_64 on arm64 too.
+static const NSTextAlignment alignments[] = {NSTextAlignmentLeft, NSTextAlignmentRight, NSTextAlignmentCenter,
+                                             NSTextAlignmentJustified, NSTextAlignmentNatural};
+
 static NSMutableParagraphStyle *styleForFixture(const Fixture *fixture)
 {
     NSMutableParagraphStyle *style = [[[NSMutableParagraphStyle alloc] init] autorelease];
     switch (fixture->kind) {
-    case FixtureAlignment: [style setAlignment: (NSTextAlignment) fixture->value]; break;
+    case FixtureAlignment: [style setAlignment: alignments[(int) fixture->value]]; break;
     case FixtureAllowsTightening: [style setAllowsDefaultTighteningForTruncation: fixture->value != 0]; break;
     case FixtureDefaultTabInterval: [style setDefaultTabInterval: fixture->value]; break;
     case FixtureDirection: [style setBaseWritingDirection: (NSWritingDirection) fixture->value]; break;
@@ -765,7 +769,7 @@ static void test_additional_tab_fields(void)
             [NSCharacterSet characterSetWithCharactersInString: @";"] forKey: NSTabColumnTerminatorsAttributeName];
     NSMutableParagraphStyle *customLoaded = decodeModernTab(NSTextAlignmentJustified, 0, custom, NO, 0);
     NSMutableParagraphStyle *naturalLoaded = decodeModernTab(NSTextAlignmentNatural, 10, empty, NO, 0);
-    NSMutableParagraphStyle *rightLoaded = decodeModernTab(NSTextAlignmentRight, 10, terminators, YES, 1);
+    NSMutableParagraphStyle *rightLoaded = decodeModernTab(1, 10, terminators, YES, 1);
     NSTextTab *customTab = [[customLoaded tabStops] firstObject];
     NSTextTab *naturalTab = [[naturalLoaded tabStops] firstObject];
     NSTextTab *rightTab = [[rightLoaded tabStops] firstObject];
