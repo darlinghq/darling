@@ -897,7 +897,7 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
             [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLineFragmentRect: _scanRect
                                   forGlyphRange: fragmentRange
                                        usedRect: fragmentRect];
-            [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLocation: _scanRect.origin
+            [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLocation: NSZeroPoint
                     forStartOfGlyphRange: fragmentRange];
         } else {
 #if DEBUG_GETLINEFRAGMENTRECT
@@ -1030,7 +1030,7 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
                 [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLineFragmentRect: rect
                                       forGlyphRange: range
                                            usedRect: usedRect];
-                [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLocation: currentLocation
+                [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLocation: NSMakePoint(currentLocation.x - NSMinX(rect), 0)
                         forStartOfGlyphRange: range];
                 currentLocation.x += usedRect.size.width;
             }
@@ -1198,10 +1198,13 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
                 location.x += alignmentDelta;
             }
             // Every part of a line has the rect of the whole line, with its spacing.
-            [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLineFragmentRect: NSMakeRect(NSMinX(finalRect), finalY, NSWidth(finalRect), totalH)
+            NSRect line = NSMakeRect(NSMinX(finalRect), finalY, NSWidth(finalRect), totalH);
+            [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLineFragmentRect: line
                                   forGlyphRange: range
                                        usedRect: usedRect];
-            [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLocation: location forStartOfGlyphRange: range];
+            // location is from the top left of the container, the layout manager takes it from that of the line.
+            [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLocation: NSMakePoint(location.x - NSMinX(line), location.y - NSMinY(line))
+                    forStartOfGlyphRange: range];
         }
         // Some cleaning after we're done with the current line
         [_glyphRangesInLine removeAllRanges];
