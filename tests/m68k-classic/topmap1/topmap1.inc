@@ -17,11 +17,12 @@
 	.set _OpenResFile, 0xA997
 	.set _CloseResFile, 0xA99A
 	.set _UseResFile, 0xA998
+	.set _DisposeHandle, 0xA023
 	.set _OpenRFPerm, 0xA9C4
 	.set _HOpenResFile, 0xA81A
 	.set _HighLevelHFSDispatch, 0xAA52
 	.set LM_CUR_MAP, 0xA5A
-	.set G_SPEC, -376		| an FSSpec, 70 bytes
+	.set G_SPEC, -380		| an FSSpec, 70 bytes
 	.set LM_CUR_AP_REF_NUM, 0x900
 	.set LM_TOP_MAP_HNDL, 0xA50
 
@@ -29,10 +30,10 @@
 	.set JT_OFFSET, 32
 	.set JT_LENGTH, 8
 | The A5 world. Below A5: room for the QuickDraw globals (130 bytes, ending with thePort at -4(A5)), then the application's.
-	.set G_RECORD, -300		| the result record, RECORD_SIZE bytes
-	.set G_MAP, -304		| long: the address of the map's block
-	.set G_PB, -504			| an HFS parameter block, 128 bytes
-	.set BELOW_A5, 512
+	.set G_RECORD, -304		| the result record, RECORD_SIZE bytes
+	.set G_MAP, -308		| long: the address of the map's block
+	.set G_PB, -508			| an HFS parameter block, 128 bytes
+	.set BELOW_A5, 516
 	.set ABOVE_A5, JT_OFFSET + JT_LENGTH
 | The result record, written big-endian to the file TOPMAP1.result.
 	.set R_MAGIC, 0			| TMP1
@@ -58,7 +59,8 @@
 	.set R_CLOSED, 124		| after closing the other two
 	.set R_CURMAP, 136		| word: CurMap after that _UseResFile
 	.set R_REFS, 138		| the four reference numbers, in the order opened
-	.set RECORD_SIZE, 148
+	.set R_SURVIVED, 148		| long: 1 once the program has cut and damaged the chain, disposed of a map, and closed those files
+	.set RECORD_SIZE, 152
 	.set RECORD_MAGIC, 0x544D5031
 	.set PB_SIZE, 128
 	.set IO_NAMEPTR, 18

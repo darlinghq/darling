@@ -19,8 +19,8 @@ try:
     data = open(path, "rb").read()
 except OSError:
     data = b""
-if len(data) != 148:
-    bad.append("the result record is %d bytes, not 148 (the application did not reach its end)" % len(data))
+if len(data) != 152:
+    bad.append("the result record is %d bytes, not 152 (the application did not reach its end)" % len(data))
 else:
     (magic, curap, mapref, topmap, rerr, eerr, rcount, eof, filehead, maphead, serr, r2err,
      filefields, mapfields, d2) = struct.unpack(">4shhLhhLL16s16shh6s6sL", data[:76])
@@ -65,6 +65,8 @@ else:
         curmap = struct.unpack(">h", data[136:138])[0]
         if curmap != second:
             bad.append("CurMap is %d after UseResFile(%d)" % (curmap, second))
+    if struct.unpack(">L", data[148:152])[0] != 1:
+        bad.append("the program did not get past closing files whose maps it had damaged")
     if d2 != 0x434F4445:
         bad.append("D2 was 'CODE' before _GetResource and 0x%08x after it" % d2)
 if bad:

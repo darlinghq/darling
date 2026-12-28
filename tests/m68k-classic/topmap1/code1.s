@@ -140,6 +140,32 @@ main:
 	.word _CloseResFile
 	lea G_RECORD + R_CLOSED(a5),a2
 	bsr chain
+	| a program that writes the chain itself, or disposes of a map: closing the files goes on working
+	subq.w #2,sp
+	pea second_name(pc)
+	.word _OpenResFile
+	move.w (sp)+,G_RECORD + R_REFS(a5)
+	subq.w #2,sp
+	pea third_name(pc)
+	.word _OpenResFile
+	move.w (sp)+,G_RECORD + R_REFS + 2(a5)
+	bsr top_map
+	move.l #0x00FFFFF0,16(a1)	| the next handle of the top map: garbage
+	move.w G_RECORD + R_REFS(a5),-(sp)
+	.word _CloseResFile
+	bsr top_map
+	clr.l 16(a1)			| and NIL
+	move.w G_RECORD + R_REFS + 2(a5),-(sp)
+	.word _CloseResFile
+	subq.w #2,sp
+	pea fourth_name(pc)
+	.word _OpenResFile
+	move.w (sp)+,G_RECORD + R_REFS + 4(a5)
+	move.l LM_TOP_MAP_HNDL,a0
+	.word _DisposeHandle
+	move.w G_RECORD + R_REFS + 4(a5),-(sp)
+	.word _CloseResFile
+	move.l #1,G_RECORD + R_SURVIVED(a5)
 	| the result file
 	bsr clear_pb
 	bsr set_name
@@ -167,6 +193,14 @@ main:
 	.word _Close
 finish:
 	.word _ExitToShell
+
+| the block of the map TopMapHndl leads to, in a1
+top_map:
+	move.l LM_TOP_MAP_HNDL,a1
+	move.l (a1),d0
+	.word _StripAddress
+	move.l d0,a1
+	rts
 
 | writes the reference numbers of the maps TopMapHndl leads to, at most six, to (a2)
 chain:

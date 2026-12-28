@@ -1024,17 +1024,21 @@ static int16_t read_at(int16_t ref, uint32_t offset, void *buf, int32_t count)
    The map is the one the file has, after the copy of the resource header it begins with, with those two fields filled in. The blocks are copies that
    Darling's Resource Manager does not use: changes to the resources do not show in them (GUESS RM5). Only for a heap that is the classic layer's
    zone, where the program reaches the handles. */
-enum { MAP_NEXT = 16, MAP_REF = 20, MAX_MAPS = 64 };
+enum { MAP_NEXT = 16, MAP_REF = 20, MAP_FIXED = 22, MAX_MAPS = 64 };
 
 static struct {
 	struct classic_zone *zone;
 	const struct classic_glue_env *env;
-	struct { int16_t ref; uint32_t handle; } map[MAX_MAPS];
+	struct { int16_t ref; uint32_t handle; int32_t length; } map[MAX_MAPS];
 	int n;
 } top_maps;
 
+/* The block of a map, or NULL: a program can write the chain's handles and dispose of the blocks, so a handle is followed only if it is one of
+   the zone's with room for the map's fixed fields */
 static uint8_t *map_block(uint32_t handle)
 {
+	if (classic_zone_handle_size(top_maps.zone, handle) < MAP_FIXED)
+		return NULL;
 	return cg_host(top_maps.env, classic_zone_deref(top_maps.zone, handle));
 }
 
@@ -1071,7 +1075,7 @@ static void top_map_opened(int16_t ref)
 	if ((h = classic_zone_new_handle(top_maps.zone, (int32_t)map_len, 1)) == 0)
 		goto rewind;
 	block = map_block(h);
-	if (read_at(ref, map_at, block, (int32_t)map_len) != 0) {
+	if (block == NULL || read_at(ref, map_at, block, (int32_t)map_len) != 0) {
 		classic_zone_dispose_handle(top_maps.zone, h);
 		goto rewind;
 	}
@@ -1080,6 +1084,7 @@ static void top_map_opened(int16_t ref)
 	classic_put16(block + MAP_REF, (uint16_t)ref);
 	classic_put32(top, h);
 	top_maps.map[top_maps.n].ref = ref;
+	top_maps.map[top_maps.n].length = (int32_t)map_len;
 	top_maps.map[top_maps.n++].handle = h;
 rewind:
 	/* the program finds the mark where a newly opened path has it */
@@ -1089,8 +1094,8 @@ rewind:
 /* Takes the map of a file that is being closed out of the chain */
 static void top_map_closed(int16_t ref)
 {
-	uint8_t *top, *link;
-	uint32_t h;
+	uint8_t *top, *link, *block, *own;
+	uint32_t h, at;
 	int i, k;
 
 	if (top_maps.zone == NULL || (top = top_map_global()) == NULL)
@@ -1100,11 +1105,21 @@ static void top_map_closed(int16_t ref)
 	if (i == top_maps.n)
 		return;
 	h = top_maps.map[i].handle;
-	link = top;
-	for (k = 0; k < top_maps.n && classic_get32(link) != h && classic_get32(link) != 0; k++)
-		link = map_block(classic_get32(link)) + MAP_NEXT;
-	if (classic_get32(link) == h) {
-		memcpy(link, map_block(h) + MAP_NEXT, 4);
+	/* still the block made here: the program may have disposed of it, and the handle may serve something else by now */
+	own = classic_zone_handle_size(top_maps.zone, h) == top_maps.map[i].length ? map_block(h) : NULL;
+	if (own != NULL && classic_get16(own + MAP_REF) != (uint16_t)ref)
+		own = NULL;
+	if (own != NULL) {
+		link = top;
+		for (k = 0; k < MAX_MAPS && link != NULL; k++) {
+			at = classic_get32(link);
+			if (at == h) {
+				memcpy(link, own + MAP_NEXT, 4);
+				break;
+			}
+			block = at != 0 ? map_block(at) : NULL;
+			link = block != NULL ? block + MAP_NEXT : NULL;
+		}
 		classic_zone_dispose_handle(top_maps.zone, h);
 	}
 	top_maps.map[i] = top_maps.map[--top_maps.n];
