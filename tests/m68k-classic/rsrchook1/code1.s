@@ -136,6 +136,34 @@ main:
 	sub.l d6,d0
 	move.w d0,G_RECORD + R_TOOL_CALLS(a5)
 
+	| Loads that run the routine while a VBL task runs on its own thread. The task changes CurMap (which the engine hands to the Resource
+	| Manager at its next trap) and makes a trap, so that both threads want the Resource Manager and the engine at once: neither may wait
+	| for the one while it holds the other. It ends after STRESS_TICKS ticks.
+	lea G_VBL(a5),a0
+	move.w #1,4(a0)			| qType vType
+	lea vbl_task(pc),a1
+	move.l a1,6(a0)
+	move.w #1,10(a0)		| vblCount: every tick
+	clr.w 12(a0)
+	.word _VInstall
+	clr.l -(sp)
+	.word _TickCount
+	move.l (sp)+,d6
+	add.l #STRESS_TICKS,d6
+5:	clr.l -(sp)
+	move.w #202,-(sp)
+	.word _GetPicture
+	move.l (sp)+,d0
+	beq 6f
+	move.l d0,-(sp)
+	.word _ReleaseResource
+6:	clr.l -(sp)
+	.word _TickCount
+	cmp.l (sp)+,d6
+	bhi 5b
+	lea G_VBL(a5),a0
+	.word _VRemove
+
 	| the result file
 	bsr clear_pb
 	bsr set_name
@@ -163,6 +191,22 @@ main:
 	.word _Close
 finish:
 	.word _ExitToShell
+
+| The VBL task: A0 is its record. It may run with any A5, so it uses only the stack and low memory.
+vbl_task:
+	move.l a0,-(sp)
+	move.w CURMAP.w,-(sp)
+	clr.w CURMAP.w			| the System file
+	clr.l -(sp)
+	.word _TickCount
+	addq.l #4,sp
+	move.w (sp)+,CURMAP.w
+	clr.l -(sp)
+	.word _TickCount
+	addq.l #4,sp
+	move.l (sp)+,a0
+	move.w #1,10(a0)
+	rts
 
 | The routine in the $A0FC vector: A2 is the reference of the resource in the map (the ID at 0, the attribute byte at 4 and the 3-byte offset of
 | the data in the file after it, the handle at 8), A4 is the handle of the map (the offset of the data in its first long, the file reference

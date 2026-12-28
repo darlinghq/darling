@@ -64,6 +64,13 @@
 	.set _CountMItems, 0xA950
 	.set _GetNewDialog, 0xA97C
 	.set _GetDItem, 0xA98D
+	.set _ReleaseResource, 0xA9A3
+	.set _TickCount, 0xA975
+	.set _VInstall, 0xA033
+	.set _VRemove, 0xA034
+	.set CURMAP, 0xA5A
+	.set G_VBL, -372		| the VBL task record, 14 bytes
+	.set STRESS_TICKS, 180
 	.set RECORD_MAGIC, 0x52484B32
 	.set PB_SIZE, 128
 	.set FRAME, -(PB_SIZE + 8)	| the locals of a routine that makes a parameter block and a buffer of 8 bytes below its A6
