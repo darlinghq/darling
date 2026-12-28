@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include <CarbonCore/MixedModeCallable.h>
 #include <cstddef>
 #include <cstring>
 #include "ComponentManager.h"
@@ -671,7 +672,7 @@ OSStatus ComponentManager::dispatch(ComponentParameters* cp)
 		storage = it->second.storage;
 	}
 
-	return entryPoint(cp, storage);
+	return _MixedModeCallableProc(entryPoint)(cp, storage);
 }
 
 Handle ComponentManager::getStorage(ComponentInstance ci)

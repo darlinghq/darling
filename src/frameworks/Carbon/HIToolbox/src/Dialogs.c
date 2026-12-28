@@ -37,7 +37,8 @@
 // record, which GetDialogTextEditHandle() returns: it is moved over the item that has the focus (SelectDialogItemText(),
 // a click, Tab) and gets the text of the item, which gets the text back when the focus goes or the text is asked for.
 //
-// Not available: the color tables of 'dctb' and 'actb' resources (dialogs are drawn with the theme's colors), the
+// Of the color tables of 'dctb' and 'actb' resources the content color is applied (the frame and controls keep the
+// theme's colors). Not available: the item color tables of 'ictb' resources, the
 // alert icons and sounds, and the later stages of an alert (each alert is at stage 1).
 
 #include <HIToolbox/Dialogs.h>
@@ -1871,6 +1872,10 @@ DialogRef GetNewDialog(SInt16 dialogID, void* dStorage, WindowRef behind)
 			SRefCon refCon = (SRefCon) (uintptr_t) ((UInt32) be16(raw + 14) << 16 | be16(raw + 16));
 
 			d = makeDialog(&bounds, cls, attributes, raw + 20, (SInt16) be16(raw + 18), position, raw[10] != 0, behind, refCon, (SInt16) be16(raw + 8));
+			// The dialog color table of the same ID, when there is one, gives the colors of the dialog's window (Macintosh
+			// Toolbox Essentials, Dialog Manager, "Including Color in Your Alert and Dialog Boxes")
+			if (d)
+				_HIWindowApplyColorTable(d->window, 'dctb', dialogID);
 		}
 	}
 	free(raw);
@@ -2168,6 +2173,10 @@ DialogItemIndex Alert(SInt16 alertID, ModalFilterUPP modalFilter)
 		return -1;
 
 	Dialog* d = makeDialog(&bounds, kAlertWindowClass, 0, NULL, itemsID, position, false, (WindowRef) -1, 0, -1);
+
+	// and so the alert color table of an alert
+	if (d)
+		_HIWindowApplyColorTable(d->window, 'actb', alertID);
 
 	if (!d)
 		return -1;
