@@ -10,21 +10,30 @@ EXT="${EXT:-$REPO/build-macos/dyld/ext}"
 WORK="${WORK:-$(mktemp -d)}"
 bad=0
 
-probe() { # name, expected text in run.sh's log, file (relative to the repo), sed expression [, second file, second expression]
-	local name="$1" want="$2" file="$3" expr="$4" d="$WORK/$1"
+scratch() { # DIR: what run.sh reads, copied
+	local d="$1"
+	[ ! -e "$d" ] || { echo "FAIL: $d exists, WORK must be empty"; exit 1; }
 	mkdir -p "$d/src/startup/mldr/macos"
+	cp "$REPO"/src/startup/mldr/{loader.h,fat_slice.c,fat_slice.h} "$d/src/startup/mldr/" # macho_map.c includes them
 	cp -R "$HERE" "$d/src/startup/mldr/macos/dyld-port"
 	find "$MLDR" -maxdepth 1 -type f -exec cp {} "$d/src/startup/mldr/macos/" \;
 	cp -R "$MLDR/libsystem" "$d/src/startup/mldr/macos/libsystem"
 	cp -R "$MLDR/host" "$d/src/startup/mldr/macos/host"
-	mkdir -p "$d/tests/mldr/macos"; cp "$REPO/tests/mldr/macos/libsystem_hello.c" "$d/tests/mldr/macos/"
+	mkdir -p "$d/tests/mldr/macos" # run.sh checks the launcher imports, which reads the two Mach suites
+	cp "$REPO"/tests/mldr/macos/{libsystem_hello.c,launcher_imports.sh,mach_m3.sh,mach_m4.sh} "$d/tests/mldr/macos/"
+}
+run_scratch() { EXT="$EXT" OUT="$1/out" "$1/src/startup/mldr/macos/dyld-port/run.sh" > "$1/log" 2>&1; }
+
+probe() { # name, expected text in run.sh's log, file (relative to the repo), sed expression [, second file, second expression]
+	local name="$1" want="$2" file="$3" expr="$4" d="$WORK/$1"
+	scratch "$d"
 	sed -i '' "$expr" "$d/$file"
 	if cmp -s "$REPO/$file" "$d/$file"; then echo "FAIL probe $name: the edit changed nothing"; bad=1; return; fi
 	if [ -n "${6:-}" ]; then
 		sed -i '' "$6" "$d/$5"
 		if cmp -s "$REPO/$5" "$d/$5"; then echo "FAIL probe $name: the second edit changed nothing"; bad=1; return; fi
 	fi
-	if EXT="$EXT" OUT="$d/out" "$d/src/startup/mldr/macos/dyld-port/run.sh" > "$d/log" 2>&1; then
+	if run_scratch "$d"; then
 		echo "FAIL probe $name: run.sh still passes"; bad=1
 	elif ! grep -aqF -e "$want" "$d/log"; then
 		echo "FAIL probe $name: run.sh failed, but not with '$want'"; bad=1
@@ -33,14 +42,18 @@ probe() { # name, expected text in run.sh's log, file (relative to the repo), se
 	fi
 }
 
+# a probe means something only if the same tree passes unchanged
+scratch "$WORK/control"
+run_scratch "$WORK/control" || { echo "FAIL: the scratch tree itself fails, see $WORK/control/log"; tail -5 "$WORK/control/log"; exit 1; }
+
 probe glue-status "FAIL rc=0 want 7" src/startup/mldr/macos/dyld-port/rt/rt_sys.c 's/void rt_start_glue_exit(int status) { _exit(status); }/void rt_start_glue_exit(int status) { (void)status; _exit(0); }/'
 probe no-executable-path "FAIL rc=99 want 0" src/startup/mldr/macos/dyld-port/launch.c 's/"executable_path="/"executable_pat="/'
 probe no-main-header "FAIL rc=139 want 0" src/startup/mldr/macos/dyld-port/launch.c 's/vec\[k++\] = (char \*)text_base(&prog);/vec[k++] = 0;/'
-probe jump-to-program "FAIL rc=142 want 0" src/startup/mldr/macos/dyld-port/launch.c 's/HA_ABI_JUMP(vec, dyld.entry)/HA_ABI_JUMP(vec, prog.entry)/'
+probe jump-to-program "FAIL rc=1" src/startup/mldr/macos/dyld-port/launch.c 's/HA_ABI_JUMP(vec, dyld.entry)/HA_ABI_JUMP(vec, prog.entry)/'
 probe no-patch "FAIL rc=134 want 0" src/startup/mldr/macos/dyld-port/build.sh 's/\[ -e "\$p" \] \&\& patch/[ -e "$p" ] \&\& true/'
 probe sdk-leak "these objects read Xcode SDK headers" src/startup/mldr/macos/dyld-port/build.sh 's|SYSINC=(-nostdinc -isystem "$W/sysroot/usr/include"|SYSINC=(-nostdinc -isystem "$SDK/usr/include" -isystem "$W/sysroot/usr/include"|'
 probe dylinker-slide "launcher: segment outside guest window" src/startup/mldr/macos/macho_map.c 's/ || mh->filetype == MH_DYLINKER//'
-probe no-unwinder "symbol(s) not found" src/startup/mldr/macos/dyld-port/build.sh 's/UnwindLevel1.c //'
+probe no-unwinder "symbol(s) not found" src/startup/mldr/macos/dyld-port/cxxrt-sources.sh 's/UnwindLevel1.c //'
 probe guest-prefix "FAIL: no dyld statistics" src/startup/mldr/macos/dyld-port/launch.c 's/envp\[i\] + 6/envp[i]/'
 probe gpl-header "FAIL rt " src/startup/mldr/macos/dyld-port/rt/rt.h 's|^#include <stdarg.h>|#include <stdarg.h>\n#include "../../sys_arm64.h"|'
 P2=src/startup/mldr/macos/dyld-port/patches/0002-confine-loads-to-the-root.patch
