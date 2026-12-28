@@ -18,7 +18,6 @@
 */
 #include "AXUIElementInternal.h"
 #include <pthread.h>
-#include <unistd.h>
 
 // 0 for the default
 static float globalTimeout;
@@ -108,7 +107,7 @@ AXError AXUIElementGetPid(AXUIElementRef element, pid_t *pid)
 	return kAXErrorSuccess;
 }
 
-// The timeouts are only kept so far: no request is sent, so nothing waits for an answer.
+// The timeouts are only kept so far: nothing is sent to other processes, so nothing waits for an answer.
 AXError AXUIElementSetMessagingTimeout(AXUIElementRef element, float timeoutInSeconds)
 {
 	if (element == NULL || timeoutInSeconds < 0)
@@ -120,109 +119,4 @@ AXError AXUIElementSetMessagingTimeout(AXUIElementRef element, float timeoutInSe
 	else
 		((struct __AXUIElement *) element)->timeout = timeoutInSeconds;
 	return kAXErrorSuccess;
-}
-
-// Requests are stubs that always fail: Darling has no accessibility server yet, so this process does
-// not support the accessibility API and no other one can be reached.
-static AXError sendRequest(AXUIElementRef element)
-{
-	if (!isElement(element) || (!element->systemWide && element->pid <= 0))
-		return kAXErrorInvalidUIElement;
-	if (!element->systemWide && element->pid == getpid())
-		return kAXErrorNotImplemented;
-	return kAXErrorCannotComplete;
-}
-
-AXError AXUIElementCopyAttributeNames(AXUIElementRef element, CFArrayRef *names)
-{
-	if (element == NULL || names == NULL)
-		return kAXErrorIllegalArgument;
-	return sendRequest(element);
-}
-
-AXError AXUIElementCopyAttributeValue(AXUIElementRef element, CFStringRef attribute, CFTypeRef *value)
-{
-	if (element == NULL || attribute == NULL || value == NULL)
-		return kAXErrorIllegalArgument;
-	return sendRequest(element);
-}
-
-AXError AXUIElementGetAttributeValueCount(AXUIElementRef element, CFStringRef attribute, CFIndex *count)
-{
-	if (element == NULL || attribute == NULL || count == NULL)
-		return kAXErrorIllegalArgument;
-	return sendRequest(element);
-}
-
-AXError AXUIElementCopyAttributeValues(AXUIElementRef element, CFStringRef attribute, CFIndex index,
-	CFIndex maxValues, CFArrayRef *values)
-{
-	if (element == NULL || attribute == NULL || index < 0 || maxValues < 0 || values == NULL)
-		return kAXErrorIllegalArgument;
-	return sendRequest(element);
-}
-
-AXError AXUIElementCopyMultipleAttributeValues(AXUIElementRef element, CFArrayRef attributes,
-	AXCopyMultipleAttributeOptions options, CFArrayRef *values)
-{
-	if (element == NULL || attributes == NULL || CFArrayGetCount(attributes) == 0 || values == NULL)
-		return kAXErrorIllegalArgument;
-	return sendRequest(element);
-}
-
-AXError AXUIElementIsAttributeSettable(AXUIElementRef element, CFStringRef attribute, Boolean *settable)
-{
-	if (element == NULL || attribute == NULL || settable == NULL)
-		return kAXErrorIllegalArgument;
-	return sendRequest(element);
-}
-
-AXError AXUIElementSetAttributeValue(AXUIElementRef element, CFStringRef attribute, CFTypeRef value)
-{
-	if (element == NULL || attribute == NULL || value == NULL)
-		return kAXErrorIllegalArgument;
-	return sendRequest(element);
-}
-
-AXError AXUIElementCopyParameterizedAttributeNames(AXUIElementRef element, CFArrayRef *names)
-{
-	if (element == NULL || names == NULL)
-		return kAXErrorIllegalArgument;
-	return sendRequest(element);
-}
-
-AXError AXUIElementCopyParameterizedAttributeValue(AXUIElementRef element, CFStringRef parameterizedAttribute,
-	CFTypeRef parameter, CFTypeRef *result)
-{
-	if (element == NULL || parameterizedAttribute == NULL || parameter == NULL || result == NULL)
-		return kAXErrorIllegalArgument;
-	return sendRequest(element);
-}
-
-AXError AXUIElementCopyActionNames(AXUIElementRef element, CFArrayRef *names)
-{
-	if (element == NULL || names == NULL)
-		return kAXErrorIllegalArgument;
-	return sendRequest(element);
-}
-
-AXError AXUIElementCopyActionDescription(AXUIElementRef element, CFStringRef action, CFStringRef *description)
-{
-	if (element == NULL || action == NULL || description == NULL)
-		return kAXErrorIllegalArgument;
-	return sendRequest(element);
-}
-
-AXError AXUIElementPerformAction(AXUIElementRef element, CFStringRef action)
-{
-	if (element == NULL || action == NULL)
-		return kAXErrorIllegalArgument;
-	return sendRequest(element);
-}
-
-AXError AXUIElementCopyElementAtPosition(AXUIElementRef application, float x, float y, AXUIElementRef *element)
-{
-	if (application == NULL || element == NULL)
-		return kAXErrorIllegalArgument;
-	return sendRequest(application);
 }

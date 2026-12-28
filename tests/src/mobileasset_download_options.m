@@ -8,6 +8,7 @@
 #include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 static int fail = 0;
@@ -229,6 +230,23 @@ int main(void)
 			                      "startCatalogDownload completion fires asynchronously");
 			verifyCatalogDownload(nil, nil,
 			                      "startCatalogDownload with nil assetType and options fires completion");
+
+			[opts setTimeoutIntervalForResource:1];
+			const uint64_t start = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+			verifyCatalogDownload(@"com.apple.MobileAsset.Test", opts,
+			                      "startCatalogDownload with a timeout fires completion");
+			expect(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - start >= NSEC_PER_SEC,
+			       "startCatalogDownload fails no earlier than timeoutIntervalForResource");
+
+			[opts setTimeoutIntervalForResource:NSIntegerMax];
+			__block _Atomic int early = 0;
+			[MAAsset startCatalogDownload:@"com.apple.MobileAsset.Test"
+			                      options:opts
+			          completionWithError:^(MADownloadResult result, NSError *error) {
+				atomic_fetch_add(&early, 1);
+			}];
+			usleep(300000);
+			expect(atomic_load(&early) == 0, "startCatalogDownload with a huge timeout does not fail at once");
 
 			[opts release];
 		} while (0);
