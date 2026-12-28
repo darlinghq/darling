@@ -29,6 +29,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <CoreAudio/CoreAudio.h>
 #include <CoreServices/CoreServices.h>
 #include <CarbonCore/MacRecordHeap.h>
+#include <CarbonCore/InterruptLevel.h>
 #include <CarbonCore/MixedModeCallable.h>
 #include <unistd.h>
 #include <time.h>
@@ -764,30 +765,40 @@ void callbackLoop(std::shared_ptr<Channel> ch)
 		ch->changed.wait(lock, [&] { return ch->disposing || !ch->due.empty() || !ch->doubleBackDue.empty()
 			|| (ch->items.empty() && !ch->doubleBuffering && ch->started); });
 
-		if (!ch->doubleBackDue.empty())
+		if (!ch->doubleBackDue.empty() || !ch->due.empty())
 		{
-			SndDoubleBufferPtr buffer = ch->doubleBackDue.front();
-			ch->doubleBackDue.pop_front();
-			// The routine is the one of the header that was passed in; a sound that was replaced meanwhile does not call it.
-			SndDoubleBackUPP doubleBack = ch->doubleBuffering ? ch->doubleBuffering->header.dbhDoubleBack : nullptr;
+			// The application's routines run at interrupt level: one at a time in the process (InterruptLevel.h). The level is
+			// taken without the channel's lock, and what is due is looked at only then: the channel may have been disposed of
+			// while this thread waited.
 			lock.unlock();
-			if (doubleBack)
-				InvokeSndDoubleBackUPP(ch->chan, buffer, doubleBack);
+			_CarbonInterruptLevelEnter();
 			lock.lock();
-			continue;
-		}
-		if (!ch->due.empty())
-		{
-			SndCommand cmd = ch->due.front();
-			ch->due.pop_front();
-			ch->changed.notify_all();
-			lock.unlock();
-			// the channel's callBack field is the program's to set, so the routine is read from it
-			if (SndCallBackUPP callback = ch->chan->callBack)
+			if (!ch->doubleBackDue.empty())
 			{
-				InvokeSndCallBackUPP(ch->chan, &cmd, callback);
-				takeDirectCommands(ch.get());
+				SndDoubleBufferPtr buffer = ch->doubleBackDue.front();
+				ch->doubleBackDue.pop_front();
+				// The routine is the one of the header that was passed in; a sound that was replaced meanwhile does not call it.
+				SndDoubleBackUPP doubleBack = ch->doubleBuffering ? ch->doubleBuffering->header.dbhDoubleBack : nullptr;
+				lock.unlock();
+				if (doubleBack)
+					InvokeSndDoubleBackUPP(ch->chan, buffer, doubleBack);
 			}
+			else if (!ch->due.empty())
+			{
+				SndCommand cmd = ch->due.front();
+				ch->due.pop_front();
+				ch->changed.notify_all();
+				lock.unlock();
+				// the channel's callBack field is the program's to set, so the routine is read from it
+				if (SndCallBackUPP callback = ch->chan->callBack)
+				{
+					InvokeSndCallBackUPP(ch->chan, &cmd, callback);
+					takeDirectCommands(ch.get());
+				}
+			}
+			else
+				lock.unlock();
+			_CarbonInterruptLevelLeave();
 			lock.lock();
 			continue;
 		}
@@ -1006,7 +1017,8 @@ OSErr enqueue(Channel* ch, Item item, bool noWait, bool atFront)
 		{
 			while (!ch->disposing && ch->items.size() >= stdQLength)
 			{
-				if (noWait)
+				// at interrupt level, as with noWait: room comes from the callback thread, which may be waiting for the level
+				if (noWait || _CarbonInterruptLevelHeld())
 					return queueFull;
 				ch->changed.wait(lock);
 			}
@@ -1491,7 +1503,9 @@ OSErr SndDisposeChannel(SndChannelPtr chan, Boolean quietNow)
 	if (!ch)
 		return badChannel;
 
-	const bool fromCallback = std::this_thread::get_id() == ch->callbackThread.get_id();
+	const bool ownThread = std::this_thread::get_id() == ch->callbackThread.get_id();
+	// A routine at interrupt level cannot wait for this or another channel: its callback thread may be waiting for the level.
+	const bool fromCallback = ownThread || _CarbonInterruptLevelHeld();
 	bool cutShort = false; // a sound that was still to be played is thrown away
 	{
 		std::unique_lock<std::mutex> lock(ch->mutex);

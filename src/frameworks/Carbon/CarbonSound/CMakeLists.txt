@@ -42,6 +42,11 @@ if (ENABLE_TESTS AND "i386" IN_LIST DARLING_ARCHS)
 	target_link_libraries(sound_manager_resource_order Carbon CoreGraphics CoreFoundation)
 	add_test(NAME sound_manager_resource_order COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:sound_manager_resource_order>)
 	set_tests_properties(sound_manager_resource_order PROPERTIES TIMEOUT 90)
+	# callbacks of several channels, and channels disposed of while they wait for one another
+	add_darling_executable(sound_manager_interrupt_level ARCHS i386 SOURCES ${CMAKE_SOURCE_DIR}/tests/src/sound_manager_interrupt_level.c)
+	target_link_libraries(sound_manager_interrupt_level Carbon CoreFoundation)
+	add_test(NAME sound_manager_interrupt_level COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:sound_manager_interrupt_level>)
+	set_tests_properties(sound_manager_interrupt_level PROPERTIES TIMEOUT 90)
 endif ()
 
 # The ppc slice (opt-in, see cmake/darling_ppc.cmake)
