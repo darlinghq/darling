@@ -226,6 +226,7 @@
 #import <CloudKit/CKDeserializeRecordModificationsOperation.h>
 #import <CloudKit/CKModifyRecordsOperationInfo.h>
 #import <CloudKit/CKAssetDownloadPreauthorization.h>
+#import <CloudKit/CKAssetDownloadStagingManager.h>
 #import <CloudKit/CKSignatureGenerator.h>
 #import <CloudKit/CKSQLiteStatement.h>
 #import <CloudKit/CKAssetRepairOperationUtilities.h>
