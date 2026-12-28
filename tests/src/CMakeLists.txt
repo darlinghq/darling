@@ -2521,6 +2521,9 @@ if (TARGET CommunicationsFilter AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# libsysmon: requests, tables and the rows for processes
+darling_guest_test(sysmon_processes ARCHS x86_64 i386 arm64)
+
 # The functions of PhotosFormats
 if (TARGET PhotosFormats AND DARLING_ARCHS_64BIT)
 	darling_guest_test(photosformats_functions ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES UniformTypeIdentifiers)
