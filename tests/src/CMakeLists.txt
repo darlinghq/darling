@@ -1915,6 +1915,37 @@ if (TARGET MessageUI AND TARGET IntentsUI)
 	darling_guest_test(apps_private_catalyst_names ARCHS x86_64)
 endif()
 
+# The names of EventKit, CalendarLink and CalendarUIKitInternal that are Swift
+if (TARGET swiftCalendarLink AND TARGET swiftCalendarUIKitInternal)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(calendar_leftovers_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/calendar_leftovers.swift"
+		MODULES Foundation EventKit CalendarLink CalendarUIKitInternal
+		FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
+			-F "${DARLING_SWIFT_SDK}/System/Library/PrivateFrameworks")
+	set(previous)
+	foreach (arch IN ITEMS x86_64 arm64)
+		if (NOT arch IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target calendar_leftovers_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${calendar_leftovers_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${target} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${target})
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${target} swiftCalendarLink swiftCalendarUIKitInternal EventKit ReminderKit swiftFoundation)
+		target_link_libraries(${target} swiftCalendarLink swiftCalendarUIKitInternal EventKit ReminderKit Foundation objc
+			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" swiftFoundation)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
 # The drawing model of PencilKit, from Swift
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET PencilKit AND TARGET swiftAppKit)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
