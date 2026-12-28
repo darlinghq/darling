@@ -29,6 +29,13 @@ extern "C" {
 #include "cfm_low_probe.h"
 #include "cfm_resfork.h"
 #include "cfm_tmp.h"
+
+}
+
+// Resources.cpp, which this test is without, has the list of open files: here no loader closes one
+bool _ResourceStillThere(const Resources::ResourceData *, uint64_t, ResType, Handle)
+{
+	return true;
 }
 
 // ResourcesImpl.cpp asks the File Manager where a file's content is; here it is the file itself
@@ -271,7 +278,8 @@ int main()
 	// DisposeHandle (More Macintosh Toolbox, Resource Manager, "RemoveResource"), so removing it must not dispose of it
 	{
 		Resources::ResourceData *rd = current->data().at('TEST').idMap.at(128);
-		Handle h = rd->getHandle();
+		OSErr error;
+		Handle h = rd->getHandle(error);
 		int before = disposed_handles;
 		CHECK("RemoveResource: a resource of the file is removed", h != nullptr && current->remove(h));
 		CHECK("RemoveResource: its handle is not disposed of", disposed_handles == before);

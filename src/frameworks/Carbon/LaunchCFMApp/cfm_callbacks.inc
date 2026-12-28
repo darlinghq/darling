@@ -650,6 +650,7 @@
 { "classic_cfrg_walk", 0x2u },
 { "classic_mem_record_source", 0x2u },
 { "classic_mem_set_dispose_notify", 0x1u },
+{ "classic_resource_loader_install", 0x1u },
 { "classic_sd_set_completion", 0x1u },
 { "classic_sd_set_sink", 0x1u },
 { "classic_tb_bind_lowmem", 0x4u },
