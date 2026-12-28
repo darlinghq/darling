@@ -54,11 +54,17 @@ darling_guest_test(launchservices_kind_type_code ARC LIBRARIES Foundation CoreSe
 darling_guest_test(file_manager_classic_volume ARCHS i386 LIBRARIES CoreServices)
 # 68k programs for the classic launcher that need no window system (tests/m68k-classic), run through the darling of PATH
 if (DARLING_PPC)
-	foreach (fixture drvq1 gestalt68k1)
+	foreach (fixture drvq1 gestalt68k1 macbin1 dcmp1 patchseg1)
 		add_test(NAME classic_${fixture}_run COMMAND sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/run-fixture.sh
 			${fixture} ${CMAKE_CURRENT_BINARY_DIR}/m68k/${fixture})
 		set_tests_properties(classic_${fixture}_run PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
 	endforeach()
+	# shuts the prefix down between two starts
+	set_tests_properties(classic_macbin1_run PROPERTIES RUN_SERIAL TRUE)
+	# the same own-file checks with a PEF program, on both PowerPC cores
+	add_test(NAME cfm_macbinary_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_macbinary_pef.sh
+		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/macbinary-pef)
+	set_tests_properties(cfm_macbinary_pef PROPERTIES TIMEOUT 600)
 endif()
 
 # Icon Services and NSWorkspace: the icons in the resources of a file of the classic Mac OS
@@ -107,6 +113,9 @@ darling_guest_test(qd_picture_bitmap_copy ARCHS i386 LIBRARIES Carbon)
 
 # QuickDraw: SetPortBits on a GrafPort the program opened
 darling_guest_test(qd_set_port_bits ARCHS i386 LIBRARIES Carbon)
+
+# A program file that stands for a MacBinary file the program was started from
+darling_guest_test(file_manager_program_content ARCHS i386 LIBRARIES Carbon)
 
 # QuickDraw: CopyBits under complex regions, scaled and overlapping
 darling_guest_test(qd_copybits_clip_scale ARCHS i386 LIBRARIES Carbon)
@@ -4909,4 +4918,33 @@ if (DARLING_PPC)
 		add_test(NAME ${test} COMMAND ${DARLING_TEST_RUNNER}
 			"$<TARGET_PROPERTY:${test}_ppc,PPC_FILE>")
 	endforeach ()
+endif()
+
+# AppKit: the sort indicator images that the table classes answer
+darling_guest_test(appkit_table_sort_images LIBRARIES AppKit)
+
+# CoreAudio: the deprecated AudioStream property functions
+darling_guest_test(coreaudio_stream_legacy_properties LIBRARIES CoreAudio)
+if (DARLING_PPC AND TARGET CoreAudio_ppc)
+	darling_ppc_executable(coreaudio_stream_legacy_properties_ppc
+		SOURCES coreaudio_stream_legacy_properties.c
+		START_FILE crt1.10.5
+		LIBRARIES CoreAudio system)
+	add_custom_target(coreaudio_stream_legacy_properties_ppc_build ALL)
+	add_dependencies(coreaudio_stream_legacy_properties_ppc_build coreaudio_stream_legacy_properties_ppc_ppc)
+	add_test(NAME coreaudio_stream_legacy_properties_ppc COMMAND ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:coreaudio_stream_legacy_properties_ppc_ppc,PPC_FILE>")
+endif()
+
+# libiconv: the names with the prefix "lib" that programs built with the 10.4 SDK import
+darling_guest_test(libiconv_gnu_names LIBRARIES iconv)
+if (DARLING_PPC)
+	darling_ppc_executable(libiconv_gnu_names_ppc
+		SOURCES libiconv_gnu_names.c
+		START_FILE crt1.10.5
+		LIBRARIES iconv system)
+	add_custom_target(libiconv_gnu_names_ppc_build ALL)
+	add_dependencies(libiconv_gnu_names_ppc_build libiconv_gnu_names_ppc_ppc)
+	add_test(NAME libiconv_gnu_names_ppc COMMAND ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:libiconv_gnu_names_ppc_ppc,PPC_FILE>")
 endif()

@@ -8,6 +8,7 @@
 #include "cfm_file.h"
 #include "cfm_initblock.h"
 #include "cfm_resfork.h"
+#include "cfm_unpack.h"
 #include "cfm_run.h"
 #include "cfm_toolbox.h"
 #include "classic_launch.h"
@@ -113,6 +114,8 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 	path = argv[1];
 	loaded = cfm_file_load(path, host, &file, msg, sizeof msg);
 	if (!loaded && !file.regular)
+		return fail(err, path, msg);
+	if (loaded && file.wrapped && !cfm_unpack(path, &file, host, msg, sizeof msg))
 		return fail(err, path, msg);
 	/* 68k and PowerPC programs run here get the classic Resource Manager's ResError after a lookup that finds nothing */
 	{

@@ -138,7 +138,7 @@ static void teardown(struct sc *s)
 static int setup(struct sc *s, enum classic_model model)
 {
 	struct classic_host h = { &s->e.host, real_map, real_warn };
-	struct classic_segio io = { s, io_at, io_load, io_release };
+	struct classic_segio io = { s, io_at, NULL, io_load, io_release };
 
 	memset(s, 0, sizeof *s);
 	s->e.host.next = 0x00800000u;
@@ -281,6 +281,73 @@ static void curjtoffset_is_read(struct sc *s)
 	call_entry(s, E_SEG1);
 	CHECK("with CurJTOffset moved, the entry the application called is not a jump table entry", s->last == CLASSIC_NATIVE_FAILED
 		&& strstr(s->err.message, "not a jump table entry") && s->loads == 0);
+}
+
+/* The address of the loader's _LoadSeg routine, which a program that patches the trap jumps to */
+static uint32_t loadseg_routine(struct sc *s)
+{
+	uint32_t i;
+
+	for (i = 0; i < s->e.img.nstubs; i++)
+		if (s->e.img.stubs[i].name != NULL && !strcmp(s->e.img.stubs[i].name, "LoadSeg"))
+			return classic_stub_address(&s->e.img, i);
+	return 0;
+}
+
+/* A patch that hands on to the original routine: the stack as the entry of segment 3 leaves it, and a jump */
+static void loadseg_patch_tail_jump(struct sc *s)
+{
+	uint32_t a = APP(s), done = a + 22, old = loadseg_routine(s), ret = entry(s, E_SEG3A) + 8;
+
+	eng_start(s, a, 0);
+	PUT(s, a, 0x4879, HI(done), LO(done), 0x3F3C, 3, 0x4879, HI(ret), LO(ret), 0x4EF9, HI(old), LO(old),
+		0x23C0, HI(CELL(s, 0)), LO(CELL(s, 0)), RTS);
+	run(s);
+	CHECK("with the entry's return address the routine is entered through the entry", old != 0 && returned(s) && regs_kept(s)
+		&& rd32(s, CELL(s, 0)) == 3 && entry_jumps_to(s, E_SEG3A, s->seg_at[3] + 4));
+}
+
+/* A patch that wants control back: its own return address, 6 bytes after the instruction to go on with */
+static void loadseg_patch_own_return(struct sc *s)
+{
+	uint32_t a = APP(s), x = a + 16, done = x + 6, old = loadseg_routine(s);
+
+	eng_start(s, a, 0);
+	PUT(s, a, 0x3F3C, 3, 0x4879, HI(x + 6), LO(x + 6), 0x4EF9, HI(old), LO(old), 0x4EF9, HI(done), LO(done),
+		MOVEQ(9, 0), 0x23C0, HI(CELL(s, 0)), LO(CELL(s, 0)), RTS);
+	run(s);
+	CHECK("the patch goes on at its return address less 6, with the segment loaded", returned(s) && regs_kept(s)
+		&& rd32(s, CELL(s, 0)) == 9 && s->loads == 1 && entry_jumps_to(s, E_SEG3A, s->seg_at[3] + 4)
+		&& entry_jumps_to(s, E_SEG3B, s->seg_at[3] + 4 + 4));
+}
+
+/* A patch that calls the original by JSR abs.L: the return address less 6 is the JSR, which runs again, and the second time the stack
+   no longer holds a segment number. The run ends, with a message. */
+static void loadseg_patch_jsr(struct sc *s)
+{
+	uint32_t a = APP(s), old = loadseg_routine(s);
+
+	eng_start(s, a, 0);
+	PUT(s, a, 0x3F3C, 3, 0x4EB9, HI(old), LO(old), RTS);
+	run(s);
+	CHECK("a JSR to the original runs again and the loader then refuses", s->last == CLASSIC_NATIVE_FAILED && !returned(s)
+		&& s->loads == 1);
+}
+
+/* Return addresses with nothing to continue at: below 6, odd, and outside the program's memory */
+static void loadseg_bad_return(struct sc *s)
+{
+	static const uint32_t bad[] = { 0, 4, 0x00200001u, 0xFFFF0000u };
+	uint32_t a = APP(s), old = loadseg_routine(s);
+	unsigned i;
+
+	for (i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+		eng_start(s, a, 0);
+		PUT(s, a, 0x3F3C, 3, 0x4879, HI(bad[i]), LO(bad[i]), 0x4EF9, HI(old), LO(old));
+		run(s);
+		CHECK("a return address that cannot be continued at is refused before anything is loaded",
+			s->last == CLASSIC_NATIVE_FAILED && s->loads == 0 && strstr(s->err.message, "nothing to continue at"));
+	}
 }
 
 /* ---- UnloadSeg ---- */
@@ -588,6 +655,7 @@ static void hw_priv_refuses(struct sc *s)
 
 static void (*const scenarios[])(struct sc *) = {
 	loadseg_through_jump_table, loadseg_each_segment, curjtoffset_is_read,
+	loadseg_patch_tail_jump, loadseg_patch_own_return, loadseg_patch_jsr, loadseg_bad_return,
 	unloadseg_restores, unloadseg_edges, unloadseg_code_address, unloadseg_atomic, unloadseg_from_inside,
 	refuse_cfm68k, refuse_far_short, refuse_missing, refuse_offset, refuse_two_entries_atomic, refuse_keeps_loaded_segment,
 	getappparms, getappparms_clamps_the_name, exit_to_shell, sys_error, hw_priv, init_util, host_owned_writes, queues, hw_priv_refuses, more_segments_than_entries,
@@ -632,7 +700,7 @@ static void put_jt_far(uint8_t *e, int16_t seg, uint32_t off)
 static void far_setup(struct sc *s, enum classic_model model)
 {
 	struct classic_host h = { &s->e.host, real_map, real_warn };
-	struct classic_segio io = { s, io_at, io_load, io_release };
+	struct classic_segio io = { s, io_at, NULL, io_load, io_release };
 	uint8_t *code0_buf = s->f.code0;
 	uint32_t i;
 
