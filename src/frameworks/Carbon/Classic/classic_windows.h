@@ -48,6 +48,12 @@ void classic_program_worked(void);
 /* Around each run of the application's thread on the engine: a second one inside the first is a callback, in which no call waits */
 void classic_program_enter(void);
 void classic_program_leave(void);
+/* Button and its siblings (trap-status.tsv fn=): classic_events.h's calls, with the wait of a program that only asks */
+uint8_t classic_Button(void);
+uint8_t classic_StillDown(void);
+uint8_t classic_WaitMouseUp(void);
+void classic_GetMouse(void *where);
+void classic_GetKeys(void *keys);
 void classic_screen_before(void);
 void classic_screen_after(void);
 /* InitWindows: sets the low-memory global GrayRgn (the desktop region) */

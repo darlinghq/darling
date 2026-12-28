@@ -243,11 +243,11 @@ SetGrowZone	darling	Darling keeps the routine (a 68k routine called back through
 # The classic Event Manager's low-level calls (plan task T7, classic_events.c). The polling traps run a zero-timeout run-loop pass first,
 # because they run no event loop of their own; the Desk Manager calls dispatch to DRVR resources. PPostEvent has no
 # line: neither Inside Macintosh nor Multiversal gives its trap word (GUESS.tsv C150).
-GetKeys	darling	also refreshes the KeyMap global	fn=ClassicGetKeys idle=neutral
-Button	darling		fn=ClassicButton screen=none idle=neutral
-StillDown	darling		fn=ClassicStillDown screen=none idle=neutral
-WaitMouseUp	darling		fn=ClassicWaitMouseUp idle=neutral
-GetMouse	darling		fn=ClassicGetMouse screen=none idle=neutral
+GetKeys	darling	also refreshes the KeyMap global	fn=classic_GetKeys idle=neutral
+Button	darling		fn=classic_Button screen=none idle=neutral
+StillDown	darling		fn=classic_StillDown screen=none idle=neutral
+WaitMouseUp	darling		fn=classic_WaitMouseUp idle=neutral
+GetMouse	darling		fn=classic_GetMouse screen=none idle=neutral
 SystemTask	darling	runs due accRun calls and sends accCursor to the active accessory after the run-loop pass	fn=ClassicSystemTask idle=neutral
 SystemClick	darling	selects, dispatches, drags or closes an accessory window according to the clicked part	fn=ClassicSystemClick ptrs=none
 SystemEdit	darling	dispatches the documented accessory edit control code	fn=ClassicSystemEdit

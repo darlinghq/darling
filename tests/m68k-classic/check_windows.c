@@ -309,6 +309,32 @@ static uint8_t mock__HIWaitNextEventFor(int16_t mask, void *event, double second
 }
 static void mock_Microseconds(uint64_t *microseconds) { *microseconds = fake_time_us; }
 
+/* classic_events.c's state calls: what they answer, and how often they were read; a press that arrives during the next wait */
+static uint8_t input[16], press_in_wait;
+static unsigned reads, new_waits;
+static int old_hitoolbox_for_state;  /* one without _HIWaitForNewEvent */
+uint8_t ClassicButton(void) { reads++; return input[0]; }
+uint8_t ClassicStillDown(void) { reads++; return input[0]; }
+uint8_t ClassicWaitMouseUp(void) { reads++; return input[0]; }
+void ClassicGetMouse(void *where) { reads++; if (where) memcpy(where, input, 4); }
+void ClassicGetKeys(void *keys) { reads++; if (keys) memcpy(keys, input, 16); }
+
+static void mock__HIWaitForNewEvent(double seconds)
+{
+	uint64_t us = (uint64_t)(seconds * 1e6 + 0.5);
+
+	new_waits++;
+	if (press_in_wait) {
+		input[0] = 1;
+		press_in_wait = 0;
+	}
+	if (!mock_wait_still) {
+		fake_time_us += us;
+		fake_asleep_us += us;
+		until_us += us;
+	}
+}
+
 /* what classic_windows.c told the Window Manager about a definition of the application's own (_HIWindowSetProgramDefinition) */
 static void *own_def_window;
 static int own_def_value = -1;
@@ -383,13 +409,14 @@ void (*classic_glue_import(const char *name))(void)
 		E(_HIClassicScreenOn), E(_HIClassicScreenCheck), E(_HIClassicScreenRepaintChanged), E(_HIClassicScreenAcceptBlock), E(_QDFlushChangedPorts),
 		E(_QDWindowPortsComposeOnScreen), E(_HIWindowSetProgramDefinition), E(SizeWindow),
 		E(CGMainDisplayID), E(CGDisplayBaseAddress), E(CGDisplayBytesPerRow), E(CGDisplayPixelsHigh),
-		E(_CGSDisplayFramebufferGeneration), E(_CGSDisplayFramebufferWrites), E(_HIWaitNextEventFor), E(Microseconds),
+		E(_CGSDisplayFramebufferGeneration), E(_CGSDisplayFramebufferWrites), E(_HIWaitNextEventFor), E(_HIWaitForNewEvent), E(Microseconds),
 		{ "_HISetClassicWindowDefinitions", (void (*)(void))mock_SetClassicWindowDefinitions },
 		{ "_HISetWindowListObserver", (void (*)(void))mock_SetWindowListObserver } };
 	size_t i;
 
 	for (i = 0; i < sizeof t / sizeof t[0]; i++)
-		if (!strcmp(t[i].n, name) && !(old_hitoolbox && !strcmp(name, "_HIWaitNextEventFor")))
+		if (!strcmp(t[i].n, name) && !(old_hitoolbox && !strcmp(name, "_HIWaitNextEventFor"))
+			&& !(old_hitoolbox_for_state && !strcmp(name, "_HIWaitForNewEvent")))
 			return t[i].f;
 	return unresolved_import;
 }
@@ -1205,6 +1232,205 @@ static void test_idle_work(uint8_t *event)
 	fake_clock = 0;
 }
 
+enum { ASK_BUTTON, ASK_STILL_DOWN, ASK_WAIT_MOUSE_UP, ASK_MOUSE, ASK_KEYS, ASKS };
+/* the call, 50 us of the program after the one before; the first byte of its answer */
+static uint8_t ask(int which)
+{
+	uint8_t answer[16] = { 0 };
+
+	fake_time_us += 50;
+	switch (which) {
+	case ASK_BUTTON: return classic_Button();
+	case ASK_STILL_DOWN: return classic_StillDown();
+	case ASK_WAIT_MOUSE_UP: return classic_WaitMouseUp();
+	case ASK_MOUSE: classic_GetMouse(answer); return answer[3];
+	default: classic_GetKeys(answer); return answer[15];
+	}
+}
+
+/* the waits of the call asked for that long */
+static unsigned asked_for(int which, uint64_t us)
+{
+	uint64_t start = fake_time_us;
+	unsigned before = new_waits;
+
+	while (fake_time_us - start < us)
+		ask(which);
+	return new_waits - before;
+}
+
+static void draw(void)
+{
+	mock_compose = !mock_screen_on;
+	mock_qd_flush = mock_screen_on;
+	classic_screen_before();
+	classic_screen_after();
+	mock_compose = mock_qd_flush = 0;
+}
+
+/* A program that draws every `period` ticks and asks for the button in between: its frames of 5 s */
+static unsigned frames_with_button(unsigned period)
+{
+	uint64_t start = fake_time_us, next = start * 60 / 1000000;
+	unsigned frames = 0;
+
+	while (fake_time_us - start < 5000000) {
+		if (fake_time_us * 60 / 1000000 >= next) {
+			next += period;
+			frames++;
+			draw();
+		}
+		ask(ASK_BUTTON);
+	}
+	return frames;
+}
+
+/* asked for long enough, and then run long enough after the last wait for the next call to wait */
+static void settle(int which)
+{
+	asked_for(which, 200000);
+	fake_time_us += 5000;
+}
+
+/* Button and its siblings (classic_windows.h) */
+static void test_idle_state_calls(uint8_t *event)
+{
+	unsigned i, screen, before, was_read, rounds, frames;
+	uint8_t keys[16];
+	uint64_t t;
+
+	fake_clock = 1;
+	event_got = 0;
+	mock_writes = 1;
+	for (screen = 0; screen < 2; screen++) {
+		mock_screen_on = (uint8_t)screen;
+		for (i = 0; i < ASKS; i++) {
+			asked_for((int)i, 200000);
+			before = asked_for((int)i, 1000000);
+			CHECK("idle state: a call that is asked again and again waits once a tick", before >= 55 && before <= 61);
+		}
+		/* drawing, then a loop that measures a tick: as many calls as ever; the first wait is 100 ms later */
+		draw();
+		t = fake_time_us;
+		before = asked_for(ASK_BUTTON, 16000);
+		CHECK("idle state: a loop that measures a tick after drawing does not wait", before == 0);
+		for (before = new_waits; new_waits == before && fake_time_us - t < 1000000;)
+			ask(ASK_BUTTON);
+		CHECK("idle state: the first wait is 100 ms after the drawing", fake_time_us - t >= 100000 && fake_time_us - t < 140000);
+		for (frames = 2; frames <= 4; frames += 2) {
+			old_hitoolbox_for_state = 1;
+			i = frames_with_button(frames);
+			old_hitoolbox_for_state = 0;
+			rounds = frames_with_button(frames);
+			CHECK("idle state: a frame loop keeps its rate", rounds * 100 >= 99 * i && rounds * 100 <= 101 * i);
+		}
+		/* a changed answer is given at once: read first, then wait only for the same answer */
+		for (i = 0; i < ASKS; i++) {
+			memset(input, 0, sizeof input);
+			settle((int)i);
+			memset(input, 1, sizeof input);
+			before = new_waits;
+			was_read = reads;
+			CHECK("idle state: a changed answer is given at once", ask((int)i) == 1 && new_waits == before && reads == was_read + 1);
+			CHECK("idle state: a changed answer ends the quiet", asked_for((int)i, 50000) == 0);
+			settle((int)i);
+			before = new_waits;
+			was_read = reads;
+			CHECK("idle state: the same answer waits and is read again", ask((int)i) == 1 && new_waits == before + 1 && reads == was_read + 2);
+		}
+		memset(input, 0, sizeof input);
+		settle(ASK_KEYS);
+		input[15] = 1;
+		before = new_waits;
+		CHECK("idle state: the whole key map is compared", ask(ASK_KEYS) == 1 && new_waits == before);
+		memset(input, 0, sizeof input);
+		settle(ASK_MOUSE);
+		input[3] = 1;
+		before = new_waits;
+		CHECK("idle state: the whole point is compared", ask(ASK_MOUSE) == 1 && new_waits == before);
+		input[3] = 0;
+		settle(ASK_BUTTON);
+		press_in_wait = 1;
+		before = new_waits;
+		CHECK("idle state: a press during the wait is answered by the same call", ask(ASK_BUTTON) == 1 && new_waits == before + 1);
+		input[0] = 0;
+		/* a loop with several calls, each after more of the program's time than a wait asks for, waits once a round: a tick */
+		asked_for(ASK_BUTTON, 200000);
+		before = new_waits;
+		t = fake_time_us;
+		for (rounds = 0; fake_time_us - t < 1000000; rounds++)
+			for (i = ASK_BUTTON; i <= ASK_MOUSE; i += ASK_MOUSE - ASK_BUTTON) {
+				fake_time_us += 4500;
+				ask((int)i);
+				fake_time_us += 2250;
+			}
+		CHECK("idle state: a loop with two calls waits once a tick", rounds >= 55 && rounds <= 61 && new_waits - before <= rounds + 1);
+		before = new_waits + until_calls;
+		t = fake_time_us;
+		for (rounds = 0; fake_time_us - t < 1000000; rounds++) {
+			poll_empty(1, 4500, -1, event);
+			fake_time_us += 4500;
+			ask(ASK_BUTTON);
+		}
+		CHECK("idle state: GetNextEvent and Button wait once a tick together", rounds >= 55 && rounds <= 61
+			&& new_waits + until_calls - before <= rounds + 1);
+		asked_for(ASK_BUTTON, 200000);
+		for (before = new_waits; new_waits == before;)
+			ask(ASK_BUTTON);
+		before = until_calls;
+		fake_time_us += 5000;
+		poll_empty(1, 50, -1, event);
+		CHECK("idle state: GetNextEvent not yet called since the last wait does not wait", until_calls == before);
+		/* a trap that does more than ask: no wait for 100 ms; GetNextEvent goes on waiting (TEIdle and the like) */
+		asked_for(ASK_BUTTON, 200000);
+		classic_program_worked();
+		CHECK("idle state: a trap that does something stops the waits for 100 ms", asked_for(ASK_BUTTON, 99000) == 0);
+		CHECK("idle state: and no longer", asked_for(ASK_BUTTON, 30000) > 0);
+		before = until_calls;
+		for (i = 0; i < 4000; i++) {
+			classic_program_worked();
+			poll_empty(1, 500, -1, event);
+		}
+		CHECK("idle state: GetNextEvent waits in a loop with such a trap", until_calls - before >= 50);
+		settle(ASK_BUTTON);
+		before = new_waits;
+		classic_program_ran(50000);
+		ask(ASK_BUTTON);
+		CHECK("idle state: a call after the program's own work does not wait", new_waits == before);
+		classic_program_enter();
+		classic_program_enter();
+		CHECK("idle state: no call waits in a callback", asked_for(ASK_BUTTON, 100000) == 0);
+		classic_program_leave();
+		classic_program_leave();
+		old_hitoolbox_for_state = 1;
+		CHECK("idle state: an older HIToolbox has no wait", asked_for(ASK_BUTTON, 200000) == 0);
+		old_hitoolbox_for_state = 0;
+		/* writes into the screen with no trap: the check of the classic screen, or a look at the memory */
+		asked_for(ASK_BUTTON, 200000);
+		mock_screen_check = (uint8_t)screen;
+		before = new_waits;
+		for (i = 0; i < 20000; i++) {
+			if (!screen)
+				mock_writes++;
+			ask(ASK_BUTTON);
+		}
+		CHECK("idle state: a program that writes into the screen does not wait", new_waits == before);
+		mock_screen_check = 0;
+		classic_GetKeys(NULL);
+		classic_GetMouse(NULL);
+		classic_program_enter();
+		classic_program_enter();
+		classic_GetKeys(NULL);
+		classic_program_leave();
+		classic_program_leave();
+	}
+	ready_to_wait(event);
+	memset(keys, 0, sizeof keys);
+	mock_screen_on = 0;
+	mock_writes = 0;
+	fake_clock = 0;
+}
+
 int main(void)
 {
 	uint8_t *w1, *w2, *w3, *s1, *s2, *s3, *plain, event[EVENT], slot[4], saved[RECORD];
@@ -1635,6 +1861,7 @@ int main(void)
 	test_idle_trace(event);
 	test_window_idle(event);
 	test_idle_work(event);
+	test_idle_state_calls(event);
 
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;

@@ -98,6 +98,8 @@ static int pre_init_aborts(int which)
 	return WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT;
 }
 
+extern unsigned classic_test_asked;  /* asking_stubs.c */
+
 int main(void)
 {
 	struct thread t;
@@ -118,6 +120,7 @@ int main(void)
 
 	/* Button, StillDown, WaitMouseUp, GetMouse, TickCount: one run-loop pass, then Darling's answer */
 	reset();
+	classic_test_asked = 0;
 	ev.button = 1;
 	t = pascal0(0xA974, 2);
 	CHECK("Button: pass, then Darling's Button", ran(2, EV_POLL, EV_BUTTON));
@@ -171,6 +174,7 @@ int main(void)
 	thread_call(&t);
 	run_trap(&t, 0xA972);
 	CHECK("GetMouse into a low-memory global goes to the block", ev.mouse_dest == lowmem(MOUSELOC_AT));
+	CHECK("the calls a program polls with go through those that can wait", classic_test_asked == 8);
 
 	/* The pass is made at most once a tick (GUESS C159), whichever polling call asks: a second call at once asks Darling
 	   alone, and one after a tick has passed makes the pass again */
@@ -230,10 +234,12 @@ int main(void)
 	memset(gm(PB_AT), 0xEE, 16);
 	push32(&t, PB_AT);
 	thread_call(&t);
+	classic_test_asked = 0;
 	run_trap(&t, 0xA976);
 	CHECK("GetKeys: the bits of the keys that are down, at the pointer", !memcmp(gm(PB_AT), keymap_jshift_first_last, 16));
 	CHECK("GetKeys: the KeyMap global holds the same", !memcmp(lowmem(KEYMAP_AT), keymap_jshift_first_last, 16));
 	CHECK("GetKeys: pops the pointer", cg_a(&t.r, 7) == STACK_TOP && ran(1, EV_GETKEYS));
+	CHECK("GetKeys goes through the call that can wait", classic_test_asked == 1);
 	reset();
 	ev.keys_down[0x26] = 1;
 	thread_init(&t);

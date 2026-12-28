@@ -13,6 +13,7 @@
 
 #include "classic_auxwin.h"
 #include "classic_be.h"
+#include "classic_events.h"
 #include "classic_glue.h"
 #include "classic_grafport.h"
 #include "classic_grafport_internal.h"
@@ -64,6 +65,8 @@ CLASSIC_LATE(uint8_t, _QDWindowPortsComposeOnScreen, (void), ())
 /* HIToolbox (ClassicEvents.c): WaitNextEvent with a time in seconds, and the clock that TickCount counts in microseconds */
 CLASSIC_LATE(uint8_t, _HIWaitNextEventFor, (int16_t mask, void *event, double seconds), (mask, event, seconds))
 CLASSIC_LATE_VOID(Microseconds, (uint64_t *microseconds), (microseconds))
+/* HIToolbox (CarbonEventLoop.c): lets at most that long pass, ending early for a new event, and takes none */
+CLASSIC_LATE_VOID(_HIWaitForNewEvent, (double seconds), (seconds))
 /* CoreGraphics: the main display's memory, which is qd.screenBits */
 CLASSIC_LATE(uint32_t, _CGSDisplayFramebufferGeneration, (void), ())
 CLASSIC_LATE(uint64_t, _CGSDisplayFramebufferWrites, (uint32_t display), (display))
@@ -430,11 +433,18 @@ static void event_window(uint8_t *event)
    which a program that paces by ticks sees. It does not wait when the program worked itself since the last call returned: 50,000 instructions
    or more, or 1 ms of CPU time when it also ran a trap that is not just a question, which instructions do not measure; nor before
    its thread, the calls included, has used a quarter as much processor time since the last wait as that wait lasted, so that a program
-   which computes between its polls keeps at least a fifth of its speed. */
+   which computes between its polls keeps at least a fifth of its speed.
+   Button and its siblings wait in the same way, on either screen only after 100 ms in which also no trap ran that is not just a question
+   (a loop that measures a tick must not wait), and only if the answer is the one given last: they read first, so that a change is given at
+   once, wait, and read again. A loop that makes several of these calls waits once a round: a call waits only if it was already made since
+   the last wait. TickCount never waits, since programs time the machine with it. */
 enum { IDLE_POLLS = 8, IDLE_POLL_BUSY_NS = 20000000 };
 enum { IDLE_QUIET_NS = 100000000, IDLE_OWN_WORK_NS = 1000000, IDLE_OWN_WORK_INSNS = 50000, IDLE_RUN_SHARE = 4 };
 static unsigned idle_polls;
-static uint64_t last_poll_ns, quiet_since, last_look;
+static uint64_t last_poll_ns, quiet_since, last_look, last_worked;
+/* the polling calls, and those made since the last wait */
+enum { ASKS_GNE, ASKS_BUTTON, ASKS_STILL_DOWN, ASKS_WAIT_MOUSE_UP, ASKS_MOUSE, ASKS_KEYS };
+static unsigned asked;
 /* the thread's CPU time when the last poll returned and when the last wait ended, and how long that wait was */
 static uint64_t poll_returned_cpu, wait_ended_cpu, last_wait_ns;
 /* what the program ran since the last poll returned (classic_windows.h); an engine that does not count instructions reports none */
@@ -551,8 +561,19 @@ static void note_asking(uint64_t now)
 		idle_polls = 0;
 		quiet_since = now;
 	}
+	if (program_worked)
+		last_worked = now;
 	screen_changed = 0;
 	last_poll_ns = now;
+}
+
+/* Whether this call may be the one that waits in this round of the program's loop */
+static int asked_before(unsigned call)
+{
+	int before = (asked & 1u << call) != 0;
+
+	asked |= 1u << call;
+	return before;
 }
 
 /* Whether the program worked itself since its last polling call returned, or has not run long enough since its last wait */
@@ -589,7 +610,7 @@ static int memory_written(uint64_t now)
 
 static int program_is_waiting(void)
 {
-	int on = _HIClassicScreenOn();
+	int on = _HIClassicScreenOn(), before;
 	uint64_t now = monotonic_ns(), cpu = thread_cpu_ns();
 
 	if (classic_idle_traced) {
@@ -605,15 +626,35 @@ static int program_is_waiting(void)
 	int busy = screen_changed || now - last_poll_ns >= IDLE_POLL_BUSY_NS;
 
 	note_asking(now);
+	before = asked_before(ASKS_GNE);
 	idle_polls = busy ? 0 : idle_polls + 1;
 	if (on ? idle_polls < IDLE_POLLS : now - quiet_since < IDLE_QUIET_NS) {
 		if (classic_idle_traced && !busy)
 			classic_idle_trace_count(CLASSIC_IDLE_STREAK);
 		return 0;
 	}
-	if (!has_timed_wait() || program_runs(cpu))
+	if (!has_timed_wait() || !before || program_runs(cpu))
 		return 0;
 	return on || !memory_written(now);
+}
+
+/* The same for Button and its siblings, whose glue does not look at the classic screen: it is looked at here before a wait */
+static int may_wait_asking(unsigned call)
+{
+	int on = _HIClassicScreenOn(), before;
+	uint64_t now = monotonic_ns(), cpu = thread_cpu_ns();
+
+	note_asking(now);
+	before = asked_before(call);
+	if (now - quiet_since < IDLE_QUIET_NS || now - last_worked < IDLE_QUIET_NS || !before
+		|| classic_glue_import_data("_HIWaitForNewEvent") == NULL || program_runs(cpu))
+		return 0;
+	if (on) {
+		classic_screen_before();
+		classic_screen_after();
+		return !screen_changed;
+	}
+	return !memory_written(now);
 }
 
 /* An event ends the quiet */
@@ -633,11 +674,12 @@ static double to_next_tick(void)
 	return (double)(edge - now) / 1e6;
 }
 
-static void waited(uint64_t start)
+static void waited(unsigned call, uint64_t start)
 {
 	last_poll_ns = monotonic_ns();
 	last_wait_ns = last_poll_ns - start;
 	wait_ended_cpu = thread_cpu_ns();
+	asked = 1u << call;
 	if (classic_idle_traced)
 		classic_idle_trace_count(CLASSIC_IDLE_WAITED);
 }
@@ -650,6 +692,77 @@ static void asking_done(void)
 	program_worked = 0;
 }
 
+/* Reads the state that a call asks for, into answer; an answer like the last one given waits, and is read again */
+static void ask_state(unsigned call, void (*read)(void *answer), void *out, void *last, size_t size)
+{
+	uint32_t answer[4];  /* room for the largest, a KeyMap */
+
+	if (in_callback()) {
+		read(out);
+		return;
+	}
+	read(answer);
+	if (may_wait_asking(call) && memcmp(answer, last, size) == 0) {
+		uint64_t start = monotonic_ns();
+
+		_HIWaitForNewEvent(to_next_tick());
+		waited(call, start);
+		read(answer);
+	}
+	if (memcmp(answer, last, size) != 0)
+		event_came();
+	memcpy(last, answer, size);
+	if (out != NULL)
+		memcpy(out, answer, size);
+	asking_done();
+}
+
+static void read_button(void *answer) { *(uint8_t *)answer = ClassicButton(); }
+static void read_still_down(void *answer) { *(uint8_t *)answer = ClassicStillDown(); }
+static void read_wait_mouse_up(void *answer) { *(uint8_t *)answer = ClassicWaitMouseUp(); }
+
+uint8_t classic_Button(void)
+{
+	static uint8_t last;
+	uint8_t down;
+
+	ask_state(ASKS_BUTTON, read_button, &down, &last, 1);
+	return down;
+}
+
+uint8_t classic_StillDown(void)
+{
+	static uint8_t last;
+	uint8_t down;
+
+	ask_state(ASKS_STILL_DOWN, read_still_down, &down, &last, 1);
+	return down;
+}
+
+uint8_t classic_WaitMouseUp(void)
+{
+	static uint8_t last;
+	uint8_t down;
+
+	ask_state(ASKS_WAIT_MOUSE_UP, read_wait_mouse_up, &down, &last, 1);
+	return down;
+}
+
+/* a Point and a KeyMap, as the calls write them */
+void classic_GetMouse(void *where)
+{
+	static uint8_t last[4];
+
+	ask_state(ASKS_MOUSE, ClassicGetMouse, where, last, sizeof last);
+}
+
+void classic_GetKeys(void *keys)
+{
+	static uint8_t last[16];
+
+	ask_state(ASKS_KEYS, ClassicGetKeys, keys, last, sizeof last);
+}
+
 static uint8_t polled_next_event(int16_t mask, void *event)
 {
 	uint8_t got;
@@ -658,7 +771,7 @@ static uint8_t polled_next_event(int16_t mask, void *event)
 		uint64_t start = monotonic_ns();
 
 		got = _HIWaitNextEventFor(mask, event, to_next_tick());
-		waited(start);
+		waited(ASKS_GNE, start);
 	} else {
 		got = GetNextEvent(mask, event);
 	}
