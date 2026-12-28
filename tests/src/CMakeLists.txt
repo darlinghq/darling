@@ -3773,6 +3773,7 @@ darling_guest_test(bad_address_signal ARCHS x86_64 arm64)
 
 if ("i386" IN_LIST DARLING_ARCHS)
 	darling_guest_test(sound_manager_info ARCHS i386 LIBRARIES Carbon CoreFoundation)
+	darling_guest_test(sound_manager_rate_cmd ARCHS i386 LIBRARIES Carbon)
 endif()
 
 # ScreenCaptureKit: a new configuration while an output is busy

@@ -85,6 +85,7 @@ struct Item
 	std::vector<float> frames; // interleaved left and right samples
 	size_t position = 0;       // frames already played
 	SndCommand command = {};
+	bool isSound = false;      // sampled sound (Kind::Audio is also the silence of a waitCmd)
 };
 
 // The compressed sample formats that are played. The data is a sequence of packets of packetBytes bytes, one per channel in turn, each
@@ -240,6 +241,7 @@ struct Channel
 	std::unique_ptr<DoubleBuffering> doubleBuffering;
 	std::deque<SndDoubleBufferPtr> doubleBackDue; // buffers whose double-back routine is to be called
 	bool paused = false;
+	bool pausedByRate = false; // paused is the doing of a rateCmd of 0, which belongs to the sound it stopped
 	short amplitude = 255;     // ampCmd: 0 to 255, for the sound in progress and the next one
 	uint32_t voice = 0;        // soundCmd: the sampled sound header the note commands play (0: none installed)
 	double notePitch = 1;      // freqCmd: the factor the sound that is playing was pitched by
@@ -1012,6 +1014,15 @@ OSErr enqueue(Channel* ch, Item item, bool noWait, bool atFront)
 		if (ch->disposing)
 			return badChannel;
 
+		// The pause of a rateCmd of 0 is the rate of the sound it stopped: a sound that takes its place, or one that is queued
+		// when that sound is gone, plays at its own rate. A pause of pauseCmd is the channel's and stays.
+		if (item.isSound && ch->pausedByRate
+			&& (atFront || std::none_of(ch->items.begin(), ch->items.end(), [](const Item& queued) { return queued.isSound; })))
+		{
+			ch->paused = ch->pausedByRate = false;
+			ch->rateBeforePause = 0;
+			ch->changed.notify_all();
+		}
 		if (item.kind == Kind::Audio)
 			needStart = true;
 		else if (ch->items.empty() && !ch->paused)
@@ -1107,6 +1118,7 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 		{
 			std::lock_guard<std::mutex> lock(ch->mutex);
 			ch->paused = base == pauseCmd;
+			ch->pausedByRate = false;
 			ch->changed.notify_all();
 			return noErr;
 		}
@@ -1221,6 +1233,7 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 				if (ch->items.empty() && !ch->started)
 					ch->outputRate = sourceRate;
 				item.frames = resample(samples, sourceRate * pitch, ch->outputRate);
+				item.isSound = true;
 				ch->notePitch = pitch;
 			}
 			return enqueue(ch, std::move(item), noWait, immediate);
@@ -1241,6 +1254,7 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 				if (ch->items.empty() && !ch->started)
 					ch->outputRate = sourceRate;
 				item.frames = resample(samples, sourceRate * ((Float64) ch->rateMultiplier / 65536.0), ch->outputRate);
+				item.isSound = true;
 				ch->rate = (Fixed) (sourceRate / 22254.5454 * 65536.0 + 0.5);
 			}
 			return enqueue(ch, std::move(item), noWait, immediate);
@@ -1270,19 +1284,21 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 			std::lock_guard<std::mutex> lock(ch->mutex);
 			if (wanted == 0)
 			{
-				if (!ch->paused && ch->rate != 0)
+				const bool playing = ch->doubleBuffering || (!ch->items.empty() && ch->items.front().isSound);
+				if (playing && !ch->paused && ch->rate != 0)
 				{
 					ch->rateBeforePause = ch->rate;
 					ch->rate = 0;
-					ch->paused = true;
+					ch->paused = ch->pausedByRate = true;
 					ch->changed.notify_all();
 				}
 				return noErr;
 			}
 			const Fixed before = ch->rate != 0 ? ch->rate : ch->rateBeforePause;
-			if (ch->items.empty() || ch->items.front().kind != Kind::Audio || before == 0)
+			const bool audio = !ch->items.empty() && ch->items.front().kind == Kind::Audio;
+			if ((!audio && !ch->doubleBuffering) || before == 0)
 				return noErr;
-			if (before != wanted)
+			if (before != wanted && audio)
 			{
 				Item& front = ch->items.front();
 				std::vector<float> rest(front.frames.begin() + (std::ptrdiff_t) std::min(front.frames.size(), 2 * front.position), front.frames.end());
@@ -1291,7 +1307,7 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 			}
 			ch->rate = wanted;
 			ch->rateBeforePause = 0;
-			ch->paused = false;
+			ch->paused = ch->pausedByRate = false;
 			ch->changed.notify_all();
 			return noErr;
 		}
@@ -1616,6 +1632,11 @@ OSErr SndPlayDoubleBuffer(SndChannelPtr chan, SndDoubleBufferHeaderPtr theParams
 			ch->outputRate = sourceRate;
 		db->step = sourceRate / ch->outputRate;
 		ch->doubleBuffering = std::move(db);
+		if (ch->pausedByRate)
+		{
+			ch->paused = ch->pausedByRate = false;
+			ch->rateBeforePause = 0;
+		}
 		ch->changed.notify_all();
 	}
 	if (!startOutput(ch.get()))
