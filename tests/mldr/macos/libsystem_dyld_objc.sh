@@ -210,6 +210,7 @@ dyld_probe() { # NAME SED
 	dyld_mutant "$1" "$2"
 	! guest_ok "$MD/libSystem.B.dylib" "$MUTDYLD" || { echo "FAIL: dyld mutation $1 not caught"; exit 6; }
 	echo "  ok: dyld $1 caught ($(grep '^events=' "$TM/guest.out" | head -c 150))"
+	rm -rf "${TM:?}/dyldm_$1" # each build is large; its .build log stays
 }
 # a control: the same build, nothing changed, must pass, or the two probes below prove nothing
 dyld_control() {
@@ -219,6 +220,7 @@ dyld_control() {
 	codesign -s - -f "$TM/dyldm_control/dyld" 2> /dev/null
 	guest_ok "$MD/libSystem.B.dylib" "$TM/dyldm_control/dyld" || { echo "FAIL: the unmutated rebuilt dyld fails the suite"; cat "$TM/why.out"; exit 6; }
 	echo "  ok: control (rebuilt, unchanged dyld) passes"
+	rm -rf "${TM:?}/dyldm_control"
 }
 dyld_control
 dyld_probe init_after_constructor 's/if ( (state == dyld_image_state_dependents_initialized) \&\& (sNotifyObjCInit != NULL) \&\& image->notifyObjC() )/if ( (state == dyld_image_state_initialized) \&\& (sNotifyObjCInit != NULL) \&\& image->notifyObjC() )/'
