@@ -312,6 +312,34 @@ foreach (arch IN ITEMS x86_64 i386)
 	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 endforeach()
 
+# libsystem_kernel: <file>/..namedfork/rsrc, also of files on a mounted MFS image
+set(namedfork_images "${CMAKE_CURRENT_BINARY_DIR}/classic-images")
+add_custom_command(OUTPUT "${namedfork_images}/mfs.dsk"
+	COMMAND python3 -I "${CMAKE_SOURCE_DIR}/tests/fixtures/make-classic-images.py" "${namedfork_images}"
+	DEPENDS "${CMAKE_SOURCE_DIR}/tests/fixtures/make-classic-images.py")
+add_custom_target(namedfork_images ALL DEPENDS "${namedfork_images}/mfs.dsk")
+foreach (arch IN ITEMS x86_64 i386)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+		continue()
+	endif()
+	set(target namedfork_rsrc_${arch})
+	add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/namedfork_rsrc.c")
+	target_link_libraries(${target} system)
+	add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}> "/Volumes/SystemRoot${namedfork_images}/mfs.dsk")
+	set_tests_properties(${target} PROPERTIES TIMEOUT 240 RUN_SERIAL TRUE)
+endforeach()
+if (DARLING_PPC)
+	darling_ppc_executable(namedfork_rsrc_ppc
+		SOURCES namedfork_rsrc.c
+		START_FILE crt1.10.5
+		LIBRARIES system)
+	add_custom_target(namedfork_rsrc_ppc_build ALL)
+	add_dependencies(namedfork_rsrc_ppc_build namedfork_rsrc_ppc)
+	add_test(NAME namedfork_rsrc_ppc COMMAND ${DARLING_TEST_RUNNER} "$<TARGET_PROPERTY:namedfork_rsrc_ppc,PPC_FILE>"
+		"/Volumes/SystemRoot${namedfork_images}/mfs.dsk")
+	set_tests_properties(namedfork_rsrc_ppc PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE)
+endif()
+
 # libsystem_kernel: the condition flags in the context of a signal
 darling_guest_test(flags_across_signals ARCHS arm64 x86_64 LIBRARIES)
 
