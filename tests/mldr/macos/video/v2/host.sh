@@ -101,6 +101,7 @@ for ARCH in "${ARCHES[@]}"; do
 		clang -arch "$ARCH" -fobjc-arc -g -O1 -Wno-deprecated-declarations -fsanitize=thread -DDH_TEST_HOOKS -I"$HERE" -I"$VDEC_SRC" \
 		    "${ENG[@]}" -o "$B/engine_tsan" "${FW[@]}"
 		"$B/engine_tsan" self "$T/clips/a.mov" >/dev/null 2>"$B/tsan.log" || { cat "$B/tsan.log"; echo "FAIL engine self test under TSan"; bad=1; }
+		"$HERE/tsan_reuse.sh" "$T/clips/a.mov" || { echo "FAIL TSan early-reuse mutant"; bad=1; }
 		leaks --atExit -- "$B/engine" self "$T/clips/a.mov" 2>&1 | grep -q " 0 leaks for 0 total leaked bytes" ||
 		    { echo "FAIL engine leaks"; bad=1; }
 	fi

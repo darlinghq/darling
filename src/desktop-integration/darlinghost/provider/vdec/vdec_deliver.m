@@ -71,7 +71,14 @@ static int fill_frame(vdec_engine *e, node *n, uint8_t *slot, vdec_desc *d)
 			break;
 		}
 		for (size_t y = 0; y < rows; y++)
+#if __has_feature(thread_sanitizer)
+			/* TSan (this Xcode) misses memcpy, memset and struct assignment, so a slot reused too early would go unreported:
+			 * copy bytewise. */
+			for (size_t x = 0; x < row; x++)
+				((volatile uint8_t *)slot)[off + y * bpr + x] = src[y * sbpr + x];
+#else
 			memcpy(slot + off + y * bpr, src + y * sbpr, row);
+#endif
 		d->plane_offset[p] = (uint32_t)off;
 		d->plane_bpr[p] = (uint32_t)bpr;
 		d->plane_height[p] = (uint32_t)rows;
