@@ -5,10 +5,88 @@ all	D	bytes short stride: -6661 out=0
 all	D	created 420v 33x19 data size: 1856
 all	D	created y420 34x18 data size: 2304
 all	D	description of a sample buffer: <CMSampleBuffer
+all	D	format 0x34323066.Planes[0].BitsPerComponent: 8
+all	D	format 0x34323066.Planes[0].HorizontalSubsampling: 1
+all	D	format 0x34323066.Planes[0].VerticalSubsampling: 1
+all	D	format 0x34323066.Planes[0]: dictionary of 6
+all	D	format 0x34323066.Planes[1].BitsPerComponent: 8
+all	D	format 0x34323066.Planes[1]: dictionary of 6
+all	D	format 0x34323076.Planes[0].BitsPerComponent: 8
+all	D	format 0x34323076.Planes[0].HorizontalSubsampling: 1
+all	D	format 0x34323076.Planes[0].VerticalSubsampling: 1
+all	D	format 0x34323076.Planes[0]: dictionary of 6
+all	D	format 0x34323076.Planes[1].BitsPerComponent: 8
+all	D	format 0x34323076.Planes[1]: dictionary of 6
+all	D	format 0x34323266.Planes[0].BitsPerComponent: 8
+all	D	format 0x34323266.Planes[0].HorizontalSubsampling: 1
+all	D	format 0x34323266.Planes[0].VerticalSubsampling: 1
+all	D	format 0x34323266.Planes[0]: dictionary of 6
+all	D	format 0x34323266.Planes[1].BitsPerComponent: 8
+all	D	format 0x34323266.Planes[1]: dictionary of 6
+all	D	format 0x34323276.Planes[0].BitsPerComponent: 8
+all	D	format 0x34323276.Planes[0].HorizontalSubsampling: 1
+all	D	format 0x34323276.Planes[0].VerticalSubsampling: 1
+all	D	format 0x34323276.Planes[0]: dictionary of 6
+all	D	format 0x34323276.Planes[1].BitsPerComponent: 8
+all	D	format 0x34323276.Planes[1]: dictionary of 6
+all	D	format 0x34343476 description: 0
+all	D	format 0x34343476 in all formats: 0
+all	D	format 0x41424752 description: 1
+all	D	format 0x41424752 in all formats: 1
+all	D	format 0x41424752.BitsPerBlock: 32
+all	D	format 0x41424752.BitsPerComponent: 8
+all	D	format 0x41424752.ContainsAlpha: true
+all	D	format 0x41424752.ContainsGrayscale: false
+all	D	format 0x41424752.ContainsRGB: true
+all	D	format 0x41424752.ContainsYCbCr: false
+all	D	format 0x41424752.PixelFormat: 1094862674
+all	D	format 0x5231306b description: 0
+all	D	format 0x5231306b in all formats: 0
+all	D	format 0x52474241 description: 1
+all	D	format 0x52474241 in all formats: 1
+all	D	format 0x52474241.BitsPerBlock: 32
+all	D	format 0x52474241.BitsPerComponent: 8
+all	D	format 0x52474241.ContainsAlpha: true
+all	D	format 0x52474241.ContainsGrayscale: false
+all	D	format 0x52474241.ContainsRGB: true
+all	D	format 0x52474241.ContainsYCbCr: false
+all	D	format 0x52474241.PixelFormat: 1380401729
+all	D	format 0x62363461 description: 0
+all	D	format 0x62363461 in all formats: 0
+all	D	format 0x66343230 description: 0
+all	D	format 0x66343230 in all formats: 0
+all	D	format 0x76323130 description: 0
+all	D	format 0x76323130 in all formats: 0
+all	D	format 0x76343038 description: 0
+all	D	format 0x76343038 in all formats: 0
+all	D	format 0x78343230 description: 0
+all	D	format 0x78343230 in all formats: 0
+all	D	format 0x79343230.Planes[0].BitsPerComponent: 8
+all	D	format 0x79343230.Planes[0].HorizontalSubsampling: 1
+all	D	format 0x79343230.Planes[0].VerticalSubsampling: 1
+all	D	format 0x79343230.Planes[0]: dictionary of 6
+all	D	format 0x79343230.Planes[1].BitsPerComponent: 8
+all	D	format 0x79343230.Planes[1]: dictionary of 6
+all	D	format 0x79343230.Planes[2].BitsPerComponent: 8
+all	D	format 0x79343230.Planes[2]: dictionary of 6
 all	D	planar create: -6680 out=0
 all	D	planar non-planar format: -6680 out=0
 all	D	planar wrong plane count: -6680 out=0
 all	D	sbuf samples: 1 total size: 0
+all	K	format 0x00000020.ComponentRange
+all	K	format 0x32767579.HorizontalSubsampling
+all	K	format 0x32767579.VerticalSubsampling
+all	K	format 0x34323066.BitsPerComponent
+all	K	format 0x34323076.BitsPerComponent
+all	K	format 0x34323266.BitsPerComponent
+all	K	format 0x34323276.BitsPerComponent
+all	K	format 0x42475241.ComponentRange
+all	K	format 0x4c303038.ComponentRange
+all	K	format 0x52476641.ComponentRange
+all	K	format 0x52476841.ComponentRange
+all	K	format 0x79343230.BitsPerComponent
+all	K	format 0x79757673.HorizontalSubsampling
+all	K	format 0x79757673.VerticalSubsampling
 all	K	planar layout
 all	K	planar plane 0
 all	K	planar plane 1

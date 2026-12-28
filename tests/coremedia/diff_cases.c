@@ -286,6 +286,155 @@ static void bytes_buffer(void)
 	CVPixelBufferRelease(pb);
 }
 
+static void print_value(const char *prefix, CFTypeRef v);
+
+static int compare_strings(const void *a, const void *b)
+{
+	return strcmp(*(const char *const *)a, *(const char *const *)b);
+}
+
+// Keys of a pixel format description that are not compared, at any depth, matched by their start. Each group would
+// only add lines to the pins that say the same thing for every format.
+static const struct {
+	const char *prefix;
+	const char *why;
+} skipped_keys[] = {
+	{ "OpenGL", "legacy OpenGL formats: Darling has none of these keys" },
+	{ "QDCompatibility", "QuickDraw: Darling has none of these keys" },
+	{ "CGBitmap", "Core Graphics bitmap compatibility: Darling has none of these keys" },
+	{ "CGImage", "Core Graphics image compatibility: Darling has none of these keys" },
+	{ "IOSurface", "IOSurface compatibility flags: Darling has none of these keys" },
+	{ "FillExtendedPixelsCallback", "a CFData holding a function pointer, which Darling does not provide" },
+	{ "BlackBlock", "the bytes of one black pixel, which Darling does not provide" },
+};
+
+// Formats that Darling has no description for. Only whether there is a description is compared, not the keys of
+// Apple's: they would be reported once for each of these formats.
+static const OSType formats_without_description[] = {
+	kCVPixelFormatType_444YpCbCr8BiPlanarVideoRange, kCVPixelFormatType_30RGB, kCVPixelFormatType_64ARGB,
+	kCVPixelFormatType_420YpCbCr8PlanarFullRange, kCVPixelFormatType_422YpCbCr10,
+	kCVPixelFormatType_4444YpCbCrA8, kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange,
+};
+
+static int key_is_skipped(const char *name, CFTypeRef value)
+{
+	// Darling states a block size of 1, Apple leaves the key out for 1: the same meaning.
+	if (strcmp(name, "BlockWidth") == 0 || strcmp(name, "BlockHeight") == 0) {
+		int64_t n = 0;
+		return CFGetTypeID(value) == CFNumberGetTypeID() && CFNumberGetValue(value, kCFNumberSInt64Type, &n) && n == 1;
+	}
+	for (size_t i = 0; i < sizeof skipped_keys / sizeof skipped_keys[0]; i++)
+		if (strncmp(name, skipped_keys[i].prefix, strlen(skipped_keys[i].prefix)) == 0)
+			return 1;
+	return 0;
+}
+
+static void print_dictionary(const char *prefix, CFDictionaryRef d)
+{
+	CFIndex n = CFDictionaryGetCount(d);
+	const void **keys = malloc(sizeof(void *) * (size_t)n), **values = malloc(sizeof(void *) * (size_t)n);
+	CFDictionaryGetKeysAndValues(d, keys, values);
+	char **names = malloc(sizeof(char *) * (size_t)n);
+	const void **ordered = malloc(sizeof(void *) * (size_t)n);
+	for (CFIndex i = 0; i < n; i++) {
+		char buf[256];
+		CFStringGetCString(keys[i], buf, sizeof buf, kCFStringEncodingUTF8);
+		names[i] = strdup(buf);
+	}
+	qsort(names, (size_t)n, sizeof(char *), compare_strings);
+	for (CFIndex i = 0; i < n; i++) {
+		for (CFIndex j = 0; j < n; j++) {
+			char buf[256];
+			CFStringGetCString(keys[j], buf, sizeof buf, kCFStringEncodingUTF8);
+			if (strcmp(buf, names[i]) == 0)
+				ordered[i] = values[j];
+		}
+		char path[512];
+		snprintf(path, sizeof path, "%s.%s", prefix, names[i]);
+		if (!key_is_skipped(names[i], ordered[i]))
+			print_value(path, ordered[i]);
+		free(names[i]);
+	}
+	free(names);
+	free(ordered);
+	free(keys);
+	free(values);
+}
+
+static void print_value(const char *prefix, CFTypeRef v)
+{
+	if (CFGetTypeID(v) == CFNumberGetTypeID()) {
+		int64_t n;
+		CFNumberGetValue(v, kCFNumberSInt64Type, &n);
+		printf("%s: %lld\n", prefix, (long long)n);
+	} else if (CFGetTypeID(v) == CFBooleanGetTypeID()) {
+		printf("%s: %s\n", prefix, CFBooleanGetValue(v) ? "true" : "false");
+	} else if (CFGetTypeID(v) == CFStringGetTypeID()) {
+		char buf[256];
+		CFStringGetCString(v, buf, sizeof buf, kCFStringEncodingUTF8);
+		printf("%s: \"%s\"\n", prefix, buf);
+	} else if (CFGetTypeID(v) == CFDictionaryGetTypeID()) {
+		printf("%s: dictionary of %ld\n", prefix, (long)CFDictionaryGetCount(v));
+		print_dictionary(prefix, v);
+	} else if (CFGetTypeID(v) == CFArrayGetTypeID()) {
+		printf("%s: array of %ld\n", prefix, (long)CFArrayGetCount(v));
+		for (CFIndex i = 0; i < CFArrayGetCount(v); i++) {
+			char path[512];
+			snprintf(path, sizeof path, "%s[%ld]", prefix, (long)i);
+			print_value(path, CFArrayGetValueAtIndex(v, i));
+		}
+	} else {
+		CFStringRef name = CFCopyTypeIDDescription(CFGetTypeID(v));
+		char buf[128];
+		CFStringGetCString(name, buf, sizeof buf, kCFStringEncodingUTF8);
+		printf("%s: <%s>\n", prefix, buf);
+		CFRelease(name);
+	}
+}
+
+static void pixel_format_descriptions(void)
+{
+	static const OSType candidates[] = {
+		kCVPixelFormatType_1Monochrome, kCVPixelFormatType_32ARGB, kCVPixelFormatType_32BGRA,
+		kCVPixelFormatType_32ABGR, kCVPixelFormatType_32RGBA, kCVPixelFormatType_24RGB, kCVPixelFormatType_16LE565,
+		kCVPixelFormatType_422YpCbCr8, kCVPixelFormatType_422YpCbCr8_yuvs, kCVPixelFormatType_4444YpCbCrA8,
+		kCVPixelFormatType_420YpCbCr8Planar, kCVPixelFormatType_420YpCbCr8PlanarFullRange,
+		kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+		kCVPixelFormatType_422YpCbCr8BiPlanarVideoRange, kCVPixelFormatType_422YpCbCr8BiPlanarFullRange,
+		kCVPixelFormatType_444YpCbCr8BiPlanarVideoRange, kCVPixelFormatType_OneComponent8,
+		kCVPixelFormatType_TwoComponent8, kCVPixelFormatType_30RGB, kCVPixelFormatType_64ARGB,
+		kCVPixelFormatType_64RGBAHalf, kCVPixelFormatType_128RGBAFloat, kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange,
+		kCVPixelFormatType_422YpCbCr10, 'zzzz', 0,
+	};
+	CFArrayRef all = CVPixelFormatDescriptionArrayCreateWithAllPixelFormatTypes(NULL);
+	printf("all formats array: %d\n", all != NULL);
+	for (size_t i = 0; i < sizeof candidates / sizeof candidates[0]; i++) {
+		char name[16], key[64];
+		snprintf(name, sizeof name, "0x%08x", (unsigned)candidates[i]);
+		int listed = 0;
+		for (CFIndex k = 0; all && k < CFArrayGetCount(all); k++) {
+			int32_t v = 0;
+			CFNumberGetValue(CFArrayGetValueAtIndex(all, k), kCFNumberSInt32Type, &v);
+			listed |= (OSType)v == candidates[i];
+		}
+		printf("format %s in all formats: %d\n", name, listed);
+		CFDictionaryRef d = CVPixelFormatDescriptionCreateWithPixelFormatType(NULL, candidates[i]);
+		printf("format %s description: %d\n", name, d != NULL);
+		int compare_keys = 1;
+		for (size_t k = 0; k < sizeof formats_without_description / sizeof formats_without_description[0]; k++)
+			if (formats_without_description[k] == candidates[i])
+				compare_keys = 0;
+		if (d && compare_keys) {
+			snprintf(key, sizeof key, "format %s", name);
+			print_dictionary(key, d);
+		}
+		if (d)
+			CFRelease(d);
+	}
+	if (all)
+		CFRelease(all);
+}
+
 int main(void)
 {
 	sample_buffer_for_image_buffer();
@@ -296,5 +445,6 @@ int main(void)
 	created_layout("2vuy 34x5", kCVPixelFormatType_422YpCbCr8, 34, 5);
 	planar_bytes();
 	bytes_buffer();
+	pixel_format_descriptions();
 	return 0;
 }

@@ -24,6 +24,9 @@ plane-offset-plus-one	diff	CoreVideo/src/CVPixelBuffer.c	s/size_t start = alignU
 bytes-ignores-stride	diff	CoreVideo/src/CVPixelBuffer.c	s/\{ width, height, bytesPerRow, 0, format->bytesPerElement\[0\] \}/{ width, height, width * format->bytesPerElement[0], 0, format->bytesPerElement[0] }/	DIFFERS .*bytes row: 	no
 output-pts-is-dts	diff	CoreMedia/src/CMCore.c	s/(CMSampleBufferGetOutputPresentationTimeStamp\(CMSampleBufferRef sbuf\)\s*\{\s*return CMSampleBufferGet)PresentationTimeStamp/${1}DecodeTimeStamp/	DIFFERS .*sbuf output pts	no
 stub-becomes-real	diff	CoreMedia/src/CoreMedia.c	s/void\* CMTimeMultiplyByRatio\(void\)/void* Real_CMTimeMultiplyByRatio(void)/	CMTimeMultiplyByRatio	no
+chroma-subsampling-off-by-one	diff	CoreVideo/src/CVPixelFormatDescription.c	s/planes\[i\]\.hSubsampling\)/planes[i].hSubsampling + 1)/	DIFFERS .*HorizontalSubsampling	no
+bits-per-component-off-by-one	diff	CoreVideo/src/CVPixelFormatDescription.c	s/kCVPixelFormatBitsPerComponent, spec->bitsPerComponent\)/kCVPixelFormatBitsPerComponent, spec->bitsPerComponent + 1)/	DIFFERS .*BitsPerComponent: 	no
+block-width-seven	diff	CoreVideo/src/CVPixelFormatDescription.c	s/kCVPixelFormatBlockWidth, spec->blockWidth\)/kCVPixelFormatBlockWidth, 7)/	DIFFERS .*BlockWidth: 7	no
 short-stride-error-code	diff	CoreVideo/src/CVPixelBuffer.c	s/(bytesPerRow \/ format->bytesPerElement\[0\]\)\s*return )kCVReturnInvalidArgument/${1}kCVReturnInvalidSize/	DIFFERS .*bytes short stride	no
 planar-data-size-plus-16	diff	CoreVideo/src/CVPixelBuffer.c	s/buffer->dataSize = total;/buffer->dataSize = total + 16;/	DIFFERS .*created 420v 33x19 data size	no
 LIST
