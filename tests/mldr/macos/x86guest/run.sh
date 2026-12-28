@@ -206,9 +206,9 @@ mkchain() { # prefix hops target: prefix1 -> prefix2 -> ... -> target
 	local i
 	for ((i = $2; i >= 1; i--)); do ln -sf "$([ "$i" = "$2" ] && echo "$3" || echo "$1$((i + 1))")" "$OUT/$1$i"; done
 }
-mkchain devc3_ 3 /dev/fd/1; mkchain devc9_ 9 /dev/fd/1; mkchain okc3_ 3 "$OUT/in.txt"
+mkchain devc3_ 3 /dev/fd/1; mkchain devc9_ 9 /dev/fd/1; mkchain okc3_ 3 "$OUT/in.txt"; mkchain dang9_ 9 /dev/fd/77
 mkdir -p "$OUT/rel/a/b"; up=$(printf '../%.0s' $(seq "$(cd "$OUT/rel" && pwd -P | tr -cd / | wc -c)")); ln -sf "${up}dev/fd/77" "$OUT/rel/dang" # fd 77 is not open: the link dangles, so only its relative target decides
-nm_expect devfd 13 "devfd: EACCES" "$OUT/devlink" "$OUT/devc3_1" "$OUT/devc9_1" "$OUT/okc3_1" "$OUT/rel/dang" "$OUT/rel/a/b"
+nm_expect devfd 13 "devfd: EACCES" "$OUT/devlink" "$OUT/devc3_1" "$OUT/devc9_1" "$OUT/okc3_1" "$OUT/rel/dang" "$OUT/rel/a/b" "$OUT/dang9_1"
 mkdir -p "$OUT/devdir/dev/fd"; printf x > "$OUT/devdir/dev/fd/f"
 (cd /dev/fd && run "$G/neg" devcwd "$OUT/devdir/dev/fd"; echo "$rc" > "$OUT/devcwd.rc") # the harness itself starts inside /dev/fd
 { [ "$(cat "$OUT/devcwd.rc")" = 13 ] && grep -qF "devcwd: EACCES" "$OUT/o.err"; } || fail "guest 'devcwd': rc=$(cat "$OUT/devcwd.rc") stderr=$(tail -2 "$OUT/o.err")"

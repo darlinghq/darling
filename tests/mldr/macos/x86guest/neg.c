@@ -158,7 +158,8 @@ int main(int argc, char **argv)
 		n += argc > 5 && (d = open(argv[5], 0)) >= 3; /* argv[5]: three symlinks to a plain file stay openable */
 		n += dup2(1, 20) == 20 && chdir("/dev/fd") == -1 && *__error() == 13; /* the cwd cannot become /dev/fd; a harness started there is devcwd */
 		n += argc > 7 && chdir(argv[7]) == 0 && open(argv[6], 1) == -1 && *__error() == 13; /* argv[6]: a dangling symlink whose relative target reaches /dev/fd/77 from its own directory, opened from the deeper argv[7] */
-		fin("devfd: EACCES\n", n == 11 ? 13 : 41);
+		n += argc > 8 && open(argv[8], 1) == -1 && *__error() == 13; /* argv[8]: nine symlinks to /dev/fd/77, past the follow limit and dangling */
+		fin("devfd: EACCES\n", n == 12 ? 13 : 41);
 	}
 	if (is(m, "devcwd")) { /* run with the harness's own cwd set to /dev/fd; argv[2]: an ordinary directory named like it, holding a file f */
 		int n = 0;

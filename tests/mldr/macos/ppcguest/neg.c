@@ -156,10 +156,13 @@ int main(int argc, char **argv, char **envp)
 		n += raw5(12, (long)"/dev", 0, 0, 0, 0) == 0 && raw5(5, (long)"fd/0", 0, 0, 0, 0) == 13;
 		n += argc > 3 && raw5(5, (long)argv[3], 1, 0, 0, 0) == 13; /* argv[3]: three symlinks to /dev/fd/1 */
 		n += argc > 4 && raw5(5, (long)argv[4], 1, 0, 0, 0) == 13; /* argv[4]: nine of them, past the follow limit */
-		n += argc > 5 && raw5(5, (long)argv[5], 0, 0, 0, 0) >= 3; /* argv[5]: three symlinks to a plain file stay openable */
+		long ok = argc > 5 ? raw5(5, (long)argv[5], 0, 0, 0, 0) : -1;
+		n += ok >= 3 && raw5(6, ok, 0, 0, 0, 0) == 0; /* argv[5]: three symlinks to a plain file stay openable; an errno is no open descriptor */
+		n += argc > 7 && raw5(12, (long)argv[7], 0, 0, 0, 0) == 0 && raw5(5, (long)argv[6], 1, 0, 0, 0) == 13; /* argv[6]: a dangling symlink whose relative target reaches /dev/fd/77 from its own directory, opened from the deeper argv[7] */
+		n += argc > 8 && raw5(5, (long)argv[8], 1, 0, 0, 0) == 13; /* argv[8]: nine symlinks to /dev/fd/77, past the follow limit and dangling */
 		n += raw5(90, 1, 20, 0, 0, 0) == 20 && raw5(12, (long)"/dev/fd", 0, 0, 0, 0) == 0 && raw5(5, (long)"1", 1, 0, 0, 0) == 13 && raw5(5, (long)"20", 1, 0, 0, 0) == 13; /* bare names in cwd /dev/fd */
 		n += raw5(12, (long)"/dev/fd", 0, 0, 0, 0) == 0 && raw5(5, (long)"devfd-new", 0x201, 0600, 0, 0) == 13; /* O_WRONLY | O_CREAT: the host alone would say ENOENT */
-		fin("devfd: EACCES\n", n == 11 ? 13 : 41);
+		fin("devfd: EACCES\n", n == 13 ? 13 : 41);
 	}
 	if (is(m, "pipefail")) { /* no descriptor slot left: pipe fails with EMFILE, CR0.SO and errno intact, and writes nothing */
 		int p[2] = { -1, -1 };
