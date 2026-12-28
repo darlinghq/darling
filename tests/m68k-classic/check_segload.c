@@ -382,6 +382,8 @@ static void unloadseg_edges(struct sc *s)
 		&& entry_jumps_to(s, E_SEG3A, s->seg_at[3] + 4));
 	unload_from_app(s, 0);
 	CHECK("and a NULL address", returned(s) && regs_kept(s) && s->releases == 0);
+	unload_from_app(s, 1);
+	CHECK("and an address below 2, whose entry would lie below 0", returned(s) && regs_kept(s) && s->releases == 0);
 }
 
 /* UnloadSeg of the address of a routine in a loaded segment's code, not of its jump table entry (what a routine gets for another

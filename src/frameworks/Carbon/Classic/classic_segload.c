@@ -581,7 +581,7 @@ static enum classic_native unload_seg(struct classic_segloader *sl, uint8_t *reg
 	   address holds a loaded entry's jump (https://github.com/autc04/executor/blob/master/src/segment.cpp), and systemless, which
 	   unloads nothing at all (https://github.com/benletchford/systemless/blob/main/src/systems/macintosh/trap/toolbox.rs).
 	   Test: tests/m68k-classic/check_segload.c. */
-	if (entry < jt || entry - jt >= sl->img->jt_length || (entry - jt) % JT_ENTRY)
+	if (routine < 2 || entry < jt || entry - jt >= sl->img->jt_length || (entry - jt) % JT_ENTRY)
 		goto done;
 	if (!(e = entry_at(sl, entry, "UnloadSeg", err)))
 		return CLASSIC_NATIVE_FAILED;
