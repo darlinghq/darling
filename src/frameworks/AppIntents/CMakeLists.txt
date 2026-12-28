@@ -42,6 +42,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 			src/AssistantPhrases.swift
 			src/AssistantBuilders.swift
 			src/AppDependency.swift
+			src/NSUserActivity.swift
 		MODULES
 			UniformTypeIdentifiers
 			Foundation

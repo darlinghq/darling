@@ -3310,6 +3310,26 @@ if (TARGET swiftAppIntents AND TARGET swiftFoundation AND "x86_64" IN_LIST DARLI
 	set_tests_properties(appintents_person_x86_64 PROPERTIES TIMEOUT 60)
 endif()
 
+# AppIntents: the entity identifier of a user activity
+if (TARGET swiftAppIntents AND TARGET swiftFoundation AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(appintents_useractivity_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/appintents_useractivity.swift"
+		MODULES AppIntents Foundation
+		FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
+	add_darling_executable(appintents_useractivity_x86_64 ARCHS x86_64 SOURCES ${appintents_useractivity_test_OBJECT})
+	set_target_properties(appintents_useractivity_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET appintents_useractivity_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+	add_dependencies(appintents_useractivity_x86_64 swiftAppIntents swiftFoundation)
+	target_link_libraries(appintents_useractivity_x86_64 swiftAppIntents Foundation objc
+		"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" swiftFoundation)
+	add_test(NAME appintents_useractivity_x86_64
+		COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:appintents_useractivity_x86_64>)
+	set_tests_properties(appintents_useractivity_x86_64 PROPERTIES TIMEOUT 60)
+endif()
+
 # HarfBuzz: the copy built into Darling shapes its own test cases as upstream expects, on every slice
 if (TARGET harfbuzz_darling)
 	set(harfbuzz_data "${CMAKE_SOURCE_DIR}/src/external/harfbuzz/test/shape/data/in-house")
