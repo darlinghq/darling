@@ -33,7 +33,11 @@ extension NSTextField: LayoutTextView {
     public var languageAwareOutsets: NSEdgeInsets { NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0) }
     public var numberOfLines: Int {
         get { maximumNumberOfLines }
-        set { maximumNumberOfLines = newValue }
+        set {
+            maximumNumberOfLines = newValue
+            // No limit, asked for: a truncating field would still show one line.
+            if newValue == 0 && truncates { lineBreakMode = .byWordWrapping }
+        }
     }
     public var textLength: Int { stringValue.utf16.count }
 }
@@ -105,12 +109,12 @@ public struct LabelPlaceholder: Placeable {
         if let font = appearance.font { field.font = font }
         field.alignment = appearance.alignment
         field.lineBreakMode = appearance.lineBreakMode
-        field.maximumNumberOfLines = appearance.numberOfLines
+        field.numberOfLines = appearance.numberOfLines
         if appearance.lineSpacing != 0 {
             let style = NSMutableParagraphStyle()
             style.lineSpacing = CGFloat(appearance.lineSpacing)
             style.alignment = appearance.alignment
-            style.lineBreakMode = appearance.lineBreakMode
+            style.lineBreakMode = field.lineBreakMode
             var attributes: [NSAttributedString.Key: Any] = [.paragraphStyle: style]
             attributes[.font] = field.font
             field.attributedStringValue = NSAttributedString(string: field.stringValue, attributes: attributes)
