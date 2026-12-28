@@ -22,9 +22,9 @@
 #include <HIServices/AXValue.h>
 #include <CoreGraphics/CoreGraphics.h>
 #include <LaunchServices/LaunchServicesPriv.h>
-#include <dispatch/dispatch.h>
 #include <mach/mach_time.h>
 #include <math.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <unistd.h>
 
@@ -316,10 +316,13 @@ typedef struct {
 	mach_port_t replyPort;
 } Request;
 
-// Requests are received and read on a queue, so that a long or hostile one does not hold up the main thread. The main run
-// loop gets one at a time, between the application's own events. The others stay in the port until it has taken this one.
+// Requests are received and read on a thread of their own, so that a long or hostile one does not hold up the main thread.
+// The main run loop gets one at a time, between the application's own events. The others stay in the port until it has
+// taken this one. A thread rather than libdispatch, which the ppc slice does not have.
 static Request waiting;
-static dispatch_source_t requestPort;
+static Boolean isWaiting;
+static pthread_mutex_t waitingLock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t waitingTaken = PTHREAD_COND_INITIALIZER;
 static CFRunLoopSourceRef requestSource;
 
 // False if it is no request. The name and the argument are to be released in any case.
@@ -342,21 +345,26 @@ static void releaseValues(const Request *request)
 		CFRelease(request->argument);
 }
 
-// On the queue
-static void receiveRequest(void *port)
+// On the receiving thread. Waits for a message, and then until the main thread has taken the request.
+static void receiveRequest(mach_port_t port)
 {
 	MessageBuffer buffer;
-	mach_msg_header_t *header = receiveMessage((mach_port_t) (uintptr_t) port, 0, &buffer);
+	// Wakes up once in an hour without a message
+	mach_msg_header_t *header = receiveMessage(port, now() + 3600 * UINT64_C(1000000000), &buffer);
 	Request request = { 0 };
 
 	if (header == NULL)
 		return;
 	if (readRequest(header, &request)) {
 		request.replyPort = header->msgh_remote_port;
+		pthread_mutex_lock(&waitingLock);
 		waiting = request;
-		dispatch_suspend(requestPort);
+		isWaiting = true;
 		CFRunLoopSourceSignal(requestSource);
 		CFRunLoopWakeUp(CFRunLoopGetMain());
+		while (isWaiting)
+			pthread_cond_wait(&waitingTaken, &waitingLock);
+		pthread_mutex_unlock(&waitingLock);
 	} else {
 		mach_msg_destroy(header); // with the right for the reply, which tells the client
 		releaseValues(&request);
@@ -365,12 +373,22 @@ static void receiveRequest(void *port)
 		free(header);
 }
 
+static void *receiveRequests(void *port)
+{
+	for (;;)
+		receiveRequest((mach_port_t) (uintptr_t) port);
+	return NULL;
+}
+
 // On the main thread
 static void performRequest(void *info)
 {
+	pthread_mutex_lock(&waitingLock);
 	const Request request = waiting;
+	isWaiting = false;
+	pthread_cond_signal(&waitingTaken);
+	pthread_mutex_unlock(&waitingLock);
 	mach_port_type_t type;
-	dispatch_resume(requestPort);
 	// A client that has given up has destroyed its port. Its request must not have an effect any more: the client may have
 	// made it again.
 	if (mach_port_type(mach_task_self(), request.replyPort, &type) == KERN_SUCCESS && (type & MACH_PORT_TYPE_SEND_ONCE))
@@ -395,14 +413,18 @@ AXError AXServerStart(const AXServerCallbacks *callbacks)
 		return kAXErrorFailure;
 	CFRunLoopSourceContext context = { .perform = performRequest };
 	requestSource = CFRunLoopSourceCreate(NULL, 0, &context);
-	requestPort = dispatch_source_create(DISPATCH_SOURCE_TYPE_MACH_RECV, port, 0,
-		dispatch_queue_create("HIServices accessibility requests", NULL));
-	dispatch_set_context(requestPort, (void *) (uintptr_t) port);
-	dispatch_source_set_event_handler_f(requestPort, receiveRequest);
 	ownPIDVersion = token.val[7];
 	serverCallbacks = callbacks;
 	CFRunLoopAddSource(CFRunLoopGetMain(), requestSource, kCFRunLoopCommonModes);
-	dispatch_resume(requestPort);
+	pthread_t thread;
+	if (pthread_create(&thread, NULL, receiveRequests, (void *) (uintptr_t) port) != 0) {
+		CFRunLoopSourceInvalidate(requestSource);
+		CFRelease(requestSource);
+		serverCallbacks = NULL;
+		mach_port_mod_refs(mach_task_self(), port, MACH_PORT_RIGHT_RECEIVE, -1);
+		return kAXErrorFailure;
+	}
+	pthread_detach(thread);
 	_LSCheckInAccessibilityPort(port);
 	return kAXErrorSuccess;
 }
