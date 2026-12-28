@@ -35,10 +35,16 @@ CB_POOL = 8  # native thunks per procedure pointer type: the 68k routines of tha
 # Handlers an application installs and keeps for the run (Apple event handlers, the Drag Manager's tracking and receive handlers, one per
 # window): a routine that is evicted from a pool is called no more, so these types have room for more of them.
 CB_POOL_REGISTERED = 32
+# A dialog keeps the procedure of each of its user items for as long as it lives, and a program has many dialogs with many such items: one
+# that loses its thunk is replaced by another item's procedure.
+CB_POOL_STORED = 256
+STORED_UPPS = {"UserItemUPP"}
 REGISTERED_UPPS = {"AEEventHandlerUPP", "AECoerceDescUPP", "AECoercePtrUPP", "DragTrackingHandlerUPP", "DragReceiveHandlerUPP"}
 
 
 def pool_size(upp):
+    if upp in STORED_UPPS:
+        return CB_POOL_STORED
     return CB_POOL_REGISTERED if upp in REGISTERED_UPPS else CB_POOL
 SCALARS_PLAIN = {"INTEGER", "LONGINT", "Byte", "SignedByte", "Boolean", "char", "uint8_t", "int8_t", "uint16_t", "int16_t", "uint32_t",
                  "int32_t", "short", "long", "int"}
