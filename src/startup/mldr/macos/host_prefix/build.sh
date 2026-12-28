@@ -5,6 +5,7 @@
 # value, decisions.tsv), and the pkg-config files. Nothing but OUT is written.
 # Env: COCOTRON (a cocotron checkout; the uses lists are regenerated from it, else the committed ones are used),
 #      DL (the download directory, default OUT/dl), HP_DECISIONS (another decisions.tsv, for the mutation tests),
+#      DARLING_ROOT (a guest root that must not hold the Inter system font, see below),
 #      LS_TBD_<ARCH> (link stub of the private libSystem for an arch of targets.tsv, default: the one in libsystem/).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -20,6 +21,11 @@ tbd_for() { # the stub for arch $1: LS_TBD_<ARCH> (upper case), else the one in 
 	if [ -n "${!v:-}" ]; then echo "${!v}"; else echo "$MACOS/libsystem/$(awk -F'\t' -v a="$1" '$1 == a { print $3 }' "$HERE/targets.tsv")"; fi
 }
 for a in "${ARCHS[@]}"; do [ -f "$(tbd_for "$a")" ] || { echo "FAIL: missing libSystem link stub $(tbd_for "$a")" >&2; exit 2; }; done
+
+# the system font of Darling is Inter, installed with it (src/fonts/CMakeLists.txt): with the stand-in FreeType in a root that has
+# it, the first system-font lookup aborts in FT_Init_FreeType (O2Font_freetype.m systemFaces). DARLING_ROOT: the guest root to check.
+[ -z "${DARLING_ROOT:-}" ] || [ ! -e "$DARLING_ROOT/usr/share/darling/fonts/Inter" ] ||
+	{ echo "FAIL: $DARLING_ROOT holds usr/share/darling/fonts/Inter: the stand-in FreeType aborts on it" >&2; exit 2; }
 
 "$HERE/fetch.sh" "${DL:-$OUT/dl}" "$OUT/src"
 rm -rf "$P" "$OUT/gen" "$OUT/obj"
