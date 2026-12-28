@@ -371,7 +371,7 @@
   "pfw-VectorKit": {"dirs": ["src/private-frameworks/VectorKit"], "deps": ["gui-cluster"]},
   "pfw-iTunesCloud": {"dirs": ["src/private-frameworks/iTunesCloud"], "deps": ["pfw-ProtocolBuffer"]},
   "pfw-JetPack": {"dirs": ["src/private-frameworks/JetPack"], "deps": []},
-  "pfw-JetUI": {"dirs": ["src/private-frameworks/JetUI"], "deps": []},
+  "pfw-JetUI": {"dirs": ["src/private-frameworks/JetUI"], "deps": ["pfw-JetEngine"]},
   "pfw-JetEngine": {"dirs": ["src/private-frameworks/JetEngine"], "deps": []},
   "pfw-KerberosHelper": {"dirs": ["src/private-frameworks/KerberosHelper"], "deps": []},
   "pfw-LiftUI": {"dirs": ["src/private-frameworks/LiftUI"], "deps": []},

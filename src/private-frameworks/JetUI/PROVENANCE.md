@@ -41,6 +41,12 @@ signatures and argument labels are read from those names.
 - A separator is 1 point thick and sits on the edge; its outset is room on the content's side.
 - Recycled views are hidden, discarded ones leave their superview.
 - A view narrower than 600 points is compact; traits are compared after each layout.
+- `DiffableDataPresenter`'s two requirements (the names show only its `Section` and `Item` and that it is
+  class-bound), and that a state path component is the item's lens. Both requirements have defaults: no content, no callback.
+  A change sent while content is applied or an item is made is applied afterwards; repeated identifiers are
+  left out.
+- The loading screen is a spinner above the label. A view controller's reason for disappearing carries nothing.
+- `setAutomationSemantics` keeps nothing, as JetEngine's semantics have no contents.
 - The content-unavailable screen's words ("This content could not be loaded.", "Retry") are our own.
 - Children without height (stacks) or width (rows) take no spacing.
 - `AspectRatio.horizontalFraction` is horizontal / vertical, `verticalFraction` the inverse.
@@ -48,11 +54,8 @@ signatures and argument labels are read from those names.
 - Raw values of the option sets.
 - The argument labels of the enum cases with a payload (the names show that there is one, not which).
 
-## Not provided
-`CollectionContent`, `DiffableDataStatePresenter`, `JULoadingViewController`, `ViewWillDisappearReason.inferred`
-and `NSView.setAutomationSemantics` need types of JetEngine that it does not declare yet.
-
 ## Test
+`tests/jetui_content.swift` checks the collection content and loading screen and needs JetEngine;
 `tests/jetui_layout.swift` lays out boxes against this module and checks the frames; `tests/jetui_views.swift`
 checks fonts, text, separators, reuse and the view controllers. On a Mac, compile
 `src/JetUI.m` and `swift/*.swift` as the module JetUI (`-enable-library-evolution`), then each test against it.
