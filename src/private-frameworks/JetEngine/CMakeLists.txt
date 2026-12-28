@@ -46,6 +46,7 @@ if (TARGET swiftDispatch AND TARGET swiftFoundation)
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/ObjectGraph.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/OpaqueMetatype.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Promise.swift"
+			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Pages.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Metrics.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/State.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Events.swift"

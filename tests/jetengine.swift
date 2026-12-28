@@ -296,5 +296,23 @@ queue.sync {}
 queue.sync {}
 check(!removedRan, "AsyncEvent does not call an observer removed during a post")
 
+import Foundation
+// Pages and impressions.
+let identity = ImpressionMetrics.ID(element: "e", parent: nil, index: 2)
+let impression = ImpressionMetrics(id: identity, fields: ["k": 1])
+check(impression.id.element == "e" && impression.id.parent == nil && impression.id.index == 2 && impression.fields["k"] as? Int == 1, "impression metrics")
+struct Page: PageModel, ViewModel {
+	var pageMetrics: PageMetrics { PageMetrics(pageFields: ["p": "q"]) }
+	var impressionMetrics: ImpressionMetrics? { impression }
+}
+let page: PageModel = Page(), model: ViewModel = Page()
+check(page.pageMetrics.pageFields?["p"] as? String == "q" && model.impressionMetrics?.id.index == 2, "models answer")
+let tracker: ImpressionsTracker = BasicImpressionsTracker(threshold: 0.5)
+check(tracker === tracker, "impressions tracker")
+_ = ActionMetrics.notInstrumented
+PageRenderEvent.willPerformAction()
+PageRenderMetricsPresenter.enableExtendedLaunchSupport()
+check(PageRenderMetricsPresenter.pageEndNotification.rawValue.isEmpty == false, "page end notification")
+
 print("failures \(failures)")
 exit(failures == 0 ? 0 : 1)
