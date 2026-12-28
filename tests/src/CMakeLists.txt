@@ -77,6 +77,9 @@ darling_guest_test(classic_activate_events DISPLAY ARCHS i386 LIBRARIES Carbon)
 # QuickDraw: what a picture records of CopyBits
 darling_guest_test(qd_picture_bitmap_copy ARCHS i386 LIBRARIES Carbon)
 
+# QuickDraw: CopyBits under complex regions, scaled and overlapping
+darling_guest_test(qd_copybits_clip_scale ARCHS i386 LIBRARIES Carbon)
+
 # HIToolbox: the last selected window stays active whenever the window system reports the focus
 darling_guest_test(carbon_select_window_focus DISPLAY LIBRARIES Carbon)
 
