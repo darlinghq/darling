@@ -1,0 +1,36 @@
+// CFLAGS: -Isrc/private-frameworks/NotesAnalytics/include -fno-objc-arc -Wall -Wextra -framework Foundation -F/System/Library/PrivateFrameworks -framework NotesAnalytics -lobjc
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Darling Developers */
+
+#import <Foundation/Foundation.h>
+#import <NotesAnalytics/NotesAnalytics.h>
+#include <stdio.h>
+
+static int failures;
+
+static void expect(BOOL ok, const char *what)
+{
+	if (!ok) {
+		printf("FAIL: %s\n", what);
+		failures++;
+	}
+}
+
+int main(void)
+{
+	@autoreleasepool {
+		expect(ICNAAppSessionDidRestartNotification != nil && [ICNAAppSessionDidRestartNotification isEqualToString:@"ICNAAppSessionDidRestartNotification"], "ICNAAppSessionDidRestartNotification");
+		expect(ICNAAppSessionWillRestartNotification != nil && [ICNAAppSessionWillRestartNotification isEqualToString:@"ICNAAppSessionWillRestartNotification"], "ICNAAppSessionWillRestartNotification");
+		expect(ICNAEventReporterLostSessionNotification != nil && [ICNAEventReporterLostSessionNotification isEqualToString:@"ICNAEventReporterLostSessionNotification"], "ICNAEventReporterLostSessionNotification");
+		expect(kICInternalSettingsAllowSnapshotEveryLaunch != nil && [kICInternalSettingsAllowSnapshotEveryLaunch isEqualToString:@"kICInternalSettingsAllowSnapshotEveryLaunch"], "kICInternalSettingsAllowSnapshotEveryLaunch");
+		expect(kICNADebugDataName != nil && [kICNADebugDataName isEqualToString:@"kICNADebugDataName"], "kICNADebugDataName");
+		expect(kICNASubtrackerNameAppDelegate != nil && [kICNASubtrackerNameAppDelegate isEqualToString:@"kICNASubtrackerNameAppDelegate"], "kICNASubtrackerNameAppDelegate");
+		expect(kICNASubtrackerNameDeleteDecisionController != nil && [kICNASubtrackerNameDeleteDecisionController isEqualToString:@"kICNASubtrackerNameDeleteDecisionController"], "kICNASubtrackerNameDeleteDecisionController");
+		expect([[[[ICNAController alloc] init] autorelease] isKindOfClass:[NSObject class]], "ICNAController");
+		expect([[[[ICNAEventReporter alloc] init] autorelease] isKindOfClass:[NSObject class]], "ICNAEventReporter");
+		expect([[[[ICNAOptedInObject alloc] init] autorelease] isKindOfClass:[NSObject class]], "ICNAOptedInObject");
+		expect([[[[ICNASnapshotBackgroundTask alloc] init] autorelease] isKindOfClass:[NSObject class]], "ICNASnapshotBackgroundTask");
+		expect([[[[ICNASnapshotReporter alloc] init] autorelease] isKindOfClass:[NSObject class]], "ICNASnapshotReporter");
+	}
+	return failures ? 1 : 0;
+}
