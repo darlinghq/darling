@@ -25,6 +25,7 @@ set(mldr_sources
 	interpreter_path.c
 	dylinker_path.c
 	fat_slice.c
+	slice_choice.c
 	exec_target.c
 	emu/emu_external.c
 	emu/ppc/emu_ppc_model.c
