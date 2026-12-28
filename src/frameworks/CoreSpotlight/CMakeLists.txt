@@ -10,6 +10,7 @@ set(FRAMEWORK_VERSION "A")
 generate_sdk_framework(CoreSpotlight
     VERSION ${FRAMEWORK_VERSION}
     HEADER "include/CoreSpotlight"
+    MODULE_MAP "module.modulemap"
 )
 
 add_framework(CoreSpotlight
