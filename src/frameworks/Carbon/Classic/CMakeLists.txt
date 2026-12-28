@@ -306,6 +306,13 @@ foreach(check mem mem24 ppcmem memfam resmem mirror grafport menus qdprocs)
 	add_test(NAME classic_${check} COMMAND test_classic_${check})
 endforeach()
 
+# The VAR results of the Menu Manager's traps (classic_menus.c, late bound as in LaunchCFMApp) on a mock of Darling's Menu Manager.
+add_executable(test_classic_menu_vars ${CLASSIC_TESTS}/check_menu_vars.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_menus.c)
+target_compile_definitions(test_classic_menu_vars PRIVATE CLASSIC_LATE_BIND)
+target_include_directories(test_classic_menu_vars PRIVATE ${CLASSIC_TESTS} ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(test_classic_menu_vars PRIVATE classic_mem)
+add_test(NAME classic_menu_vars COMMAND test_classic_menu_vars)
+
 # The Standard File Package (classic_stdfile.c) on mocks of Navigation Services and of the file calls it makes: the records it fills in, the file filter,
 # the type list, the dialog hook and a cancel. The source is compiled as it is in LaunchCFMApp, where Carbon's functions are found by name at run time.
 add_executable(test_classic_stdfile ${CLASSIC_TESTS}/check_stdfile.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_stdfile.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_toolbox.c)
