@@ -585,6 +585,13 @@ foreach (entry IN ITEMS
 	endforeach()
 endforeach()
 
+# sys/socket.h declares sendfile() only without _POSIX_C_SOURCE. Undeclared, a 32-bit program passes its offset as an int.
+foreach (arch IN ITEMS x86_64 i386)
+	if (TARGET xnu_sendfile_no_sigpipe_${arch})
+		target_compile_options(xnu_sendfile_no_sigpipe_${arch} PRIVATE -U_POSIX_C_SOURCE)
+	endif()
+endforeach()
+
 # With the capture backend built in, a capture can still fail where access is granted.
 foreach (arch IN ITEMS x86_64 i386)
 	if (HAVE_PIPEWIRE AND TARGET coregraphics_screen_capture_access_${arch})
