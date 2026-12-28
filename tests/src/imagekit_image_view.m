@@ -381,6 +381,7 @@ static void testPreview(CGImageRef image)
 	// A center far outside the picture means there is none.
 	[zooming setImageURL: url imageAtIndex: 0 withDisplayProperties:
 		[NSDictionary dictionaryWithObjectsAndKeys: twenty, kIKInitialZoomFactor, no, kIKKeepZoomToFitSticky, nil]];
+	CHECK(zooming->calls == 2 && near([zooming zoomFactor], 20));
 	NSPoint unasked = [zooming convertPointToImage: NSMakePoint(100, 50)];
 	[zooming setImageURL: url imageAtIndex: 0 withDisplayProperties:
 		[NSDictionary dictionaryWithObjectsAndKeys: twenty, kIKInitialZoomFactor, no, kIKKeepZoomToFitSticky,

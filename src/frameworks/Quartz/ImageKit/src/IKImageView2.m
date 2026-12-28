@@ -46,6 +46,16 @@
     [_canvas scrollToImageRect: NSMakeRect(point.x, point.y, 0, 0)];
 }
 
+- (void)ik_setSticky:(BOOL)flag
+{
+    if (flag) {
+        _canvas->_autoresizes = YES;
+        [_canvas zoomToFit];
+    } else {
+        _canvas->_fits = NO;
+    }
+}
+
 - (void)setImageURL:(NSURL *)url imageAtIndex:(NSUInteger)index
     withDisplayProperties:(NSDictionary *)properties
 {
@@ -60,7 +70,7 @@
         [_canvas setZoomFactor: zoom center: NULL];
     // A fit asked for on a view without a size waits for its layout, so the view stays sticky until a zoom is set.
     if (sticky && (fit ? [sticky boolValue] || !NSIsEmptyRect([self bounds]) : ![sticky boolValue]))
-        [self setStickyZoomToFit: [sticky boolValue]];
+        [self ik_setSticky: [sticky boolValue]];
     NSValue *center = [properties objectForKey: kIKInitialCenter];
     NSSize size = [self imageSize];
     // Preview sends a huge point when it has no center.
@@ -100,23 +110,14 @@
 - (CGFloat)zoomToFitScaleFactor { return [_canvas fittingZoom]; }
 - (BOOL)stickyZoomToFit { return _canvas->_fits && _canvas->_autoresizes; }
 
-- (void)setStickyZoomToFit:(BOOL)flag
-{
-    if (flag) {
-        _canvas->_autoresizes = YES;
-        [_canvas zoomToFit];
-    } else {
-        _canvas->_fits = NO;
-    }
-}
+- (void)setStickyZoomToFit:(BOOL)flag { [self ik_setSticky: flag]; }
 
 // Not through the simpler setters: Preview overrides -setZoomFactor: to call this method.
 - (void)setZoomFactor:(CGFloat)zoomFactor centeredAtImagePoint:(NSPoint)point
     animate:(BOOL)animate stickyFit:(BOOL)stickyFit
 {
     if (stickyFit) {
-        _canvas->_autoresizes = YES;
-        [_canvas zoomToFit];
+        [self ik_setSticky: YES];
     } else {
         [_canvas setZoomFactor: zoomFactor center: NULL];
         [self ik_centerImagePoint: point];
