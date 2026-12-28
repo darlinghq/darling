@@ -111,6 +111,39 @@ darling_guest_test(uifoundation_writing_direction DISPLAY LIBRARIES AppKit)
 # HIToolbox: the colors and metrics of Carbon menus as HITheme draws and reports them
 darling_guest_test(carbon_menu_look LIBRARIES Carbon)
 
+# HIToolbox: the CoreGraphics events of the process reach the Carbon event loop; pop-up menus; where the windows are put
+set(carbon_window_tests carbon_cgevent_stream carbon_popup_quick_click carbon_window_placement carbon_menus_same_id carbon_menu_keys_after)
+darling_guest_test(carbon_cgevent_stream LIBRARIES Carbon ApplicationServices CoreFoundation)
+darling_guest_test(carbon_popup_quick_click DISPLAY LIBRARIES Carbon)
+darling_guest_test(carbon_window_placement DISPLAY LIBRARIES Carbon)
+darling_guest_test(carbon_menus_same_id DISPLAY LIBRARIES Carbon)
+darling_guest_test(carbon_menu_keys_after DISPLAY LIBRARIES Carbon)
+if (DARLING_PPC AND TARGET Carbon_ppc)
+	foreach (name IN LISTS carbon_window_tests)
+		darling_ppc_executable(${name}
+			SOURCES ${name}.c
+			START_FILE crt1.10.5
+			LIBRARIES Carbon system)
+		add_custom_target(${name}_ppc_build ALL)
+		add_dependencies(${name}_ppc_build ${name}_ppc)
+		set(runner ${DARLING_TEST_RUNNER})
+		if (NOT name STREQUAL carbon_cgevent_stream)
+			set(runner sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER})
+		endif()
+		add_test(NAME ${name}_ppc COMMAND ${runner} "$<TARGET_PROPERTY:${name}_ppc,PPC_FILE>")
+		set_tests_properties(${name}_ppc PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
+	endforeach()
+endif()
+# The two with windows click and drag on the screen, which another test's window on the same display would get
+foreach (name IN ITEMS carbon_popup_quick_click carbon_window_placement carbon_menus_same_id
+		carbon_menu_keys_after)
+	foreach (arch IN ITEMS x86_64 i386 ppc)
+		if (TEST ${name}_${arch})
+			set_tests_properties(${name}_${arch} PROPERTIES RUN_SERIAL TRUE)
+		endif()
+	endforeach()
+endforeach()
+
 # QuartzCore
 foreach (name IN ITEMS autoresizing contents_center contents_rect corner_radius_clip property_types
 		remote_context_zero_bounds remote_layer_frame_memory sublayers_nil sublayer_transform_clip transformed_frame)
