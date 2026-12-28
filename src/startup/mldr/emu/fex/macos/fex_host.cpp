@@ -2007,6 +2007,10 @@ uint64_t load_macho(const char* path) {
   g_init_fns64.clear();
   g_init_entry64 = 0;
   macho_map_image_as(arch, base, path, &img);
+  // the image is mapped without the allocator: an i386 executable can sit inside the mmap area
+  int e = 0;
+  for (int i = 0; i < img.nsegs; ++i)
+    if (img.segs[i].mapped && (e = guest_sys_win_reserve(&g_sys, img.segs[i].vmaddr, img.segs[i].vmsize)) != 0) die("main image: cannot reserve the segment at 0x%llx (%d)", (unsigned long long)img.segs[i].vmaddr, e);
   load_image_deps(arch, base, img, lib_ptrs, &nlibs);
   binder_link(&img, lib_ptrs, nlibs);
   report_span("exe", img);

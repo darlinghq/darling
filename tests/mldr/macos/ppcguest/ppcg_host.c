@@ -660,6 +660,9 @@ static uint32_t load_macho(const char *path, uint32_t *sp)
 	macho_die_status = 70; /* a refused image is a harness failure, not a guest exit status */
 	const uint64_t base = (uint64_t)g_gs.win;
 	macho_map_image_as(&macho_arch_ppc, base, path, &img);
+	int e = 0; /* the segments are mapped without the allocator */
+	for (int i = 0; i < img.nsegs; i++)
+		if (img.segs[i].mapped && (e = guest_sys_win_reserve(&g_gs, img.segs[i].vmaddr, img.segs[i].vmsize)) != 0) die("main image: cannot reserve the segment at 0x%llx (%d)", (unsigned long long)img.segs[i].vmaddr, e);
 	load_image_deps(base, &img, lib_ptrs, &nlibs);
 	binder_link(&img, lib_ptrs, nlibs);
 	report_span("exe", &img);

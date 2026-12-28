@@ -56,6 +56,9 @@ int guest_sys_fcntl_check(struct guest_sys *gs, uint64_t fd_arg, int cmd, uint64
 int guest_sys_ioctl_check(const struct guest_sys *gs, uint64_t fd_arg, uint32_t cmd, const char *pc_name, uint64_t pc, int *out_fd);
 /* The window area the allocator hands out from: [lo, hi) of guest addresses, multiples of GMEM_PAGE. Forgets every range. */
 int guest_sys_win_init(struct guest_sys *gs, uint64_t lo, uint64_t hi);
+/* Marks a range that was mapped without the allocator (the main image) as taken, so no map is placed on it. The part
+ * outside the area is ignored. */
+int guest_sys_win_reserve(struct guest_sys *gs, uint64_t addr, uint64_t len);
 /* All return 0 or a Darwin errno. With a full range table (or one free
  * entry, when the middle of a range goes) munmap still returns 0 after the pages are gone, and the range
  * stays owned (leaked, never reused): a refused free is safe, a reused range that was still mapped is not. */

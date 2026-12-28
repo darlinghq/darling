@@ -46,6 +46,7 @@ link() { local name="$1" obj="$2" dylib="$3"; shift 3; "$LD64" -arch i386 -macos
 "${CC[@]}" -fno-pic -c "$HERE/io.c" -o "$G/io.o"; link io "$G/io.o" "$LIB"
 "${CC[@]}" -fno-pic -c "$HERE/../stale.c" -o "$G/stale.o"; link stale "$G/stale.o" "$LIB"
 for g in winloop fixedwalk machvm; do "${CC[@]}" -fno-pic -c "$HERE/../$g.c" -o "$G/$g.o"; link "$g" "$G/$g.o" "$LIB"; done
+link winloop_hi "$G/winloop.o" "$LIB" -image_base 0x40000000 # the executable sits at the start of the mmap area
 "${CC[@]}" -fPIC -c "$HERE/io.c" -o "$G/io_pie.o"; link io_pie "$G/io_pie.o" "$LIB" -pie
 for g in ptrs bigaddend nodone; do "${CC[@]}" -fPIC -c "$HERE/$g.c" -o "$G/$g.o"; link "$g" "$G/$g.o" "$LIB" -pie; done
 link hello_other "$G/hello.o" "$L/libother.dylib"
@@ -139,6 +140,8 @@ echo "  ok: stale A, B, E, G, H, I run the new code; C and D and F fault"
 echo "== window allocator: freed ranges are reused, and a range the guest placed is never handed out"
 run "$G/winloop"
 [ "$rc" = 0 ] || fail "winloop: rc=$rc (97: a map failed, the round is on stderr): $(tail -2 "$OUT/o.err")"
+run "$G/winloop_hi"
+[ "$rc" = 0 ] || fail "winloop_hi (image at 0x40000000, inside the mmap area): rc=$rc: $(tail -2 "$OUT/o.err")"
 run "$G/fixedwalk"
 [ "$rc" = 0 ] || fail "fixedwalk: rc=$rc (92: a map failed, 93: a map returned the placed page): $(tail -2 "$OUT/o.err")"
 run "$G/machvm"

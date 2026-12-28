@@ -279,6 +279,17 @@ int main(void)
 	before = nranges();
 	CHECK(guest_sys_vm_alloc(&gs, true, 0, 2 * GMEM_PAGE, 4ull << 20, &at) == ENOMEM && nranges() == before);
 
+	/* an image mapped without the allocator is reserved: no map lands on it, and munmap releases it */
+	reset();
+	CHECK(guest_sys_win_reserve(&gs, LO, 10 * GMEM_PAGE) == 0);
+	CHECK(guest_sys_win_reserve(&gs, LO - 4 * GMEM_PAGE, 8 * GMEM_PAGE) == 0 && owner(LO + 3 * GMEM_PAGE) == WIN_OWNER_GUEST); /* straddles the edge */
+	for (int i = 0; i < 4; i++) mapped[LO / GMEM_PAGE + i] = 1;
+	for (int i = 0; i < 4; i++) {
+		at = map1(GMEM_PAGE, &e);
+		CHECK(e == 0 && at >= LO + 10 * GMEM_PAGE);
+	}
+	CHECK(guest_sys_win_reserve(&gs, HI - GMEM_PAGE, 8 * GMEM_PAGE) == 0); /* beyond the area: ignored */
+
 	/* a bad alignment is EINVAL whatever the length is */
 	reset();
 	CHECK(guest_sys_vm_alloc(&gs, true, 0, 0, 3 * GMEM_PAGE, &at) == EINVAL);

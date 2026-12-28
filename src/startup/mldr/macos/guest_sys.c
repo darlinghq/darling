@@ -288,6 +288,15 @@ int guest_sys_win_init(struct guest_sys *gs, uint64_t lo, uint64_t hi)
 	return r == 0 ? 0 : EINVAL;
 }
 
+int guest_sys_win_reserve(struct guest_sys *gs, uint64_t addr, uint64_t len)
+{
+	(void)gs;
+	win_lock();
+	int r = win_reserve(addr, len, WIN_OWNER_GUEST);
+	win_unlock();
+	return r == 0 ? 0 : r == WIN_ETABLE || r == WIN_ENOMEM ? ENOMEM : EINVAL;
+}
+
 /* A range stays owned until gmem_unmap succeeded and the hook ran, and any gmem_unmap error leaves it owned:
  * GMEM_EINVAL cannot yet be told from a late host failure after a change, and a leaked range is safe where a reused
  * one is not. The unmap and the retag to GS_OWNER_DYING are one hold of win_lock, so no other thread can map the range

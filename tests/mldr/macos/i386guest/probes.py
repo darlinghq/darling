@@ -151,6 +151,7 @@ M = _nums() + _st32() + [
  ("harness: mprotect invalidates only when W is requested", "host", "      else guest_sys_invalidate(&g_sys, a0, plen);", "      else if (a2 & 2) guest_sys_invalidate(&g_sys, a0, plen);"),
  ("harness: munmap not invalidated", "gsys", '\tguest_sys_invalidate(gs, addr, rlen); /* whatever r is: gmem can fail after it unmapped */\n', ""),
  ("harness: only the first page invalidated", "host", "  g_ctx->InvalidateCodeBuffersCodeRange(lo, hi - lo);\n  g_ctx->InvalidateThreadCachedCodeRange(g_thread, lo, hi - lo);", "  g_ctx->InvalidateCodeBuffersCodeRange(lo, GMEM_PAGE);\n  g_ctx->InvalidateThreadCachedCodeRange(g_thread, lo, GMEM_PAGE);"),
+ ("harness: main image not reserved", "host", "(e = guest_sys_win_reserve(&g_sys, img.segs[i].vmaddr, img.segs[i].vmsize)) != 0", "(e = 0) != 0"),
  ("harness: invalidate hook not installed", "host", "  g_sys.invalidate = fex_invalidate;\n", ""),
  # code on writable pages (stale.c G and H)
  ("harness: writable pages not validated", "host", "      if (q > 0 && (q & GMEM_PROT_WRITE)) return true;\n", ""),

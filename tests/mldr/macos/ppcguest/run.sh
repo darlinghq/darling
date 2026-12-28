@@ -42,6 +42,7 @@ for g in hello io neg stale winloop fixedwalk machvm; do
 	cc "$gsrc" "$G/$g.o"
 	ld -e start -pagezero_size 0x4000 -o "$G/$g" "$G/crt.o" "$G/$g.o" "$LIB"
 done
+ld -e start -pagezero_size 0x20000000 -o "$G/winloop_hi" "$G/crt.o" "$G/winloop.o" "$LIB" # the executable sits at the start of the mmap area
 ld -e start -pagezero_size 0x4000 -o "$G/hello_other" "$G/crt.o" "$G/hello.o" "$L/libother.dylib"
 BSDF=(-DNARROW -DNO_MMAP_SHARED -DNO_BTIME) # the ppc harness has no shared maps and the ppc struct stat no birth time
 "$T-gcc" -c -O1 -w -ffreestanding -fno-builtin -fno-stack-protector -I"$HERE/.." "${BSDF[@]}" -DIMPORT_PTRS -DLIBSYS_PRIVATE "$HERE/../libsystem_bsd.c" -o "$G/bsd.o"
@@ -123,6 +124,8 @@ echo "  ok: stale A, B, E, G, H, I run the new code; C and D fault (no host hook
 echo "== window allocator: freed ranges are reused, and a range the guest placed is never handed out"
 run "$G/winloop"
 [ "$rc" = 0 ] || fail "$core winloop: rc=$rc (97: a map failed, the round is on stderr): $(tail -2 "$OUT/o.err")"
+run "$G/winloop_hi"
+[ "$rc" = 0 ] || fail "$core winloop_hi (image at 0x20000000, inside the mmap area): rc=$rc: $(tail -2 "$OUT/o.err")"
 run "$G/fixedwalk"
 [ "$rc" = 0 ] || fail "$core fixedwalk: rc=$rc (92: a map failed, 93: a map returned the placed page): $(tail -2 "$OUT/o.err")"
 run "$G/machvm"
