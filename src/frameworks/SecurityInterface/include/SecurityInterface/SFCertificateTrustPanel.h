@@ -1,6 +1,7 @@
 /*
  This file is part of Darling.
 
+ Copyright (C) 2017 Lubos Dolezel
  Copyright (C) 2026 Darling Team
 
  Darling is free software: you can redistribute it and/or modify
