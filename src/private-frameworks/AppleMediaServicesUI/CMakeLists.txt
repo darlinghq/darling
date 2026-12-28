@@ -47,6 +47,8 @@ if (TARGET swiftAppKit)
 		MODULE_SUBDIR AppleMediaServicesUI
 		# No autolinking: AppKit's headers mention many more libraries.
 		FLAGS -Xcc "-fmodule-map-file=${CMAKE_CURRENT_SOURCE_DIR}/swift/shims/module.modulemap"
+			-Xcc "-fmodule-map-file=${CMAKE_CURRENT_SOURCE_DIR}/../AppleMediaServices/swift/shims/module.modulemap"
+			-Xcc "-I${CMAKE_CURRENT_SOURCE_DIR}/../AppleMediaServices/swift/shims"
 			-enable-library-evolution -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
 	target_sources(AppleMediaServicesUI PRIVATE ${AppleMediaServicesUI_OBJECT})
 	set_property(TARGET AppleMediaServicesUI APPEND_STRING PROPERTY LINK_FLAGS
@@ -56,3 +58,5 @@ if (TARGET swiftAppKit)
 		"${DARLING_SWIFT_SOURCE_DIR}/libswift_Concurrency.dylib" "$<TARGET_FILE:swiftFoundation>")
 	add_dependencies(AppleMediaServicesUI swiftFoundation swiftAppKit)
 endif()
+
+add_subdirectory(iOSSupport)

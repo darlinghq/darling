@@ -425,6 +425,8 @@ add_definitions(-target ${APPLE_TARGET_TRIPLET_PRIMARY})
 # instructions (and may check for them at run time), the CPU only gates what the
 # assembler accepts. With other slices next to arm64 the option goes to the arm64
 # compile only (-Xarch_arm64), so the Intel slices keep their own CPU.
+# A target without an arm64 slice does not use the option; that must not be an
+# error in the ones built with -Werror (clang can be told so since version 14).
 #
 # On an Intel host, arm64 code only ever runs in the Dynarmic translator, which
 # implements the Apple M1's instructions because applications built for Apple
@@ -444,6 +446,9 @@ if (TARGET_ARM64)
 		set(_darling_arm64_cpu_flag "-mcpu=${DARLING_ARM64_CPU}")
 	else()
 		set(_darling_arm64_cpu_flag "-Xarch_arm64 -mcpu=${DARLING_ARM64_CPU}")
+		if (NOT CMAKE_C_COMPILER_VERSION VERSION_LESS 14)
+			set(_darling_arm64_cpu_flag "--start-no-unused-arguments ${_darling_arm64_cpu_flag} --end-no-unused-arguments")
+		endif()
 	endif()
 	foreach(lang C CXX OBJC OBJCXX)
 		set(CMAKE_${lang}_FLAGS "${CMAKE_${lang}_FLAGS} ${_darling_arm64_cpu_flag}")

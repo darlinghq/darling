@@ -57,6 +57,39 @@ target_link_options(darling-m68k-elf PRIVATE -Wl,--no-undefined -Wl,--version-sc
 # next to libdarling-ppc.so. A PowerPC program reaches it through libdarling-m68k.dylib (src/native), whose dlopen of the
 # soname finds it there through dlopen_host (src/startup/mldr/elfcalls/dlopen_host.c).
 install(TARGETS darling-m68k-elf DESTINATION libexec/darling/lib)
+install(FILES ${MOIRA_DIR}/LICENSE ${CMAKE_CURRENT_SOURCE_DIR}/LICENSE-SoftFloat
+	DESTINATION libexec/darling/usr/share/licenses/darling-moira)
+
+# The code generator of the 68k JIT: SLJIT (BSD-2-Clause) from the submodule src/external/sljit, built into the library with
+# hidden symbols and configured by sljitConfigPre.h. Without the submodule the engine is built without the JIT.
+set(SLJIT_DIR ${M68K_ROOT}/src/external/sljit)
+if (EXISTS ${SLJIT_DIR}/sljit_src/sljitLir.c)
+	target_sources(darling-m68k-elf PRIVATE ${SLJIT_DIR}/sljit_src/sljitLir.c emu_m68k_jit.cpp emu_m68k_jit_emit.cpp)
+	set_target_properties(darling-m68k-elf PROPERTIES C_VISIBILITY_PRESET hidden)
+	target_include_directories(darling-m68k-elf PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${SLJIT_DIR}/sljit_src)
+	target_compile_definitions(darling-m68k-elf PRIVATE SLJIT_HAVE_CONFIG_PRE=1 M68K_JIT=1)
+	install(FILES ${SLJIT_DIR}/LICENSE DESTINATION libexec/darling/usr/share/licenses/darling-sljit)
+else()
+	message(STATUS "src/external/sljit is not checked out (git submodule update --init src/external/sljit): "
+		"the 68k engine is built without the JIT")
+endif()
+
+# The same test again, compiling each block at its first visit. It fails on a JIT that cannot start; one never made or
+# never compiling is for mldr_m68k_jit_diff_* and CI's random blocks to catch.
+function(m68k_add_eager_test test)
+	if (NOT EXISTS ${SLJIT_DIR}/sljit_src/sljitLir.c)
+		return()
+	endif()
+	add_test(NAME ${test}_eager COMMAND ${ARGN})
+	foreach(prop ENVIRONMENT SKIP_RETURN_CODE TIMEOUT PASS_REGULAR_EXPRESSION)
+		get_test_property(${test} ${prop} value)
+		if (NOT value STREQUAL "NOTFOUND")
+			set_property(TEST ${test}_eager PROPERTY ${prop} "${value}")
+		endif()
+	endforeach()
+	set_property(TEST ${test}_eager APPEND PROPERTY ENVIRONMENT DARLING_M68K_JIT=eager)
+	set_property(TEST ${test}_eager PROPERTY FAIL_REGULAR_EXPRESSION "the JIT is off")
+endfunction()
 
 add_executable(mldr_m68k_engine_test ${M68K_ROOT}/tests/mldr/m68k_engine.c)
 target_include_directories(mldr_m68k_engine_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -67,6 +100,7 @@ target_link_libraries(mldr_m68k_engine_test PRIVATE darling-m68k-elf)
 add_test(NAME mldr_m68k_engine COMMAND mldr_m68k_engine_test)
 set_tests_properties(mldr_m68k_engine PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>"
 	SKIP_RETURN_CODE 77)
+m68k_add_eager_test(mldr_m68k_engine mldr_m68k_engine_test)
 
 add_executable(mldr_m68k_sane_test ${M68K_ROOT}/tests/mldr/m68k_sane.c)
 target_include_directories(mldr_m68k_sane_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -81,6 +115,21 @@ target_link_libraries(mldr_m68k_sane_pack_test PRIVATE darling-m68k-elf)
 add_test(NAME mldr_m68k_sane_pack COMMAND mldr_m68k_sane_pack_test)
 set_tests_properties(mldr_m68k_sane_pack PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
 
+# The JIT against the interpreter, on the same guest memory; one entry per mode, so that they run in parallel. Without the
+# JIT in the build they are skipped.
+add_executable(mldr_m68k_jit_diff_test ${M68K_ROOT}/tests/mldr/m68k_jit_diff.c)
+target_include_directories(mldr_m68k_jit_diff_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(mldr_m68k_jit_diff_test PRIVATE darling-m68k-elf)
+# a JIT that is built and then not there is a failure, not a skip
+if (EXISTS ${SLJIT_DIR}/sljit_src/sljitLir.c)
+	target_compile_definitions(mldr_m68k_jit_diff_test PRIVATE M68K_JIT=1)
+endif()
+foreach(mode sweep blocks directed)
+	add_test(NAME mldr_m68k_jit_diff_${mode} COMMAND mldr_m68k_jit_diff_test ${mode})
+	set_tests_properties(mldr_m68k_jit_diff_${mode} PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>"
+		SKIP_RETURN_CODE 77 TIMEOUT 300)
+endforeach()
+
 # The trap dispatcher in the stub page (src/frameworks/Carbon/Classic/classic_dispatch.s), run on this engine over an image
 # from the classic image builder.
 if (TARGET classic_image)
@@ -90,6 +139,7 @@ if (TARGET classic_image)
 	target_link_libraries(classic_dispatch_test PRIVATE darling-m68k-elf classic_image)
 	add_test(NAME classic_dispatch COMMAND classic_dispatch_test)
 	set_tests_properties(classic_dispatch PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
+	m68k_add_eager_test(classic_dispatch classic_dispatch_test)
 
 	# The Segment Loader's routines (classic_segload.c) on this engine, through that dispatcher.
 	add_executable(classic_segload_test ${M68K_ROOT}/tests/m68k-classic/check_segload.c)
@@ -98,6 +148,7 @@ if (TARGET classic_image)
 	target_link_libraries(classic_segload_test PRIVATE darling-m68k-elf classic_image)
 	add_test(NAME classic_segload COMMAND classic_segload_test)
 	set_tests_properties(classic_segload PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
+	m68k_add_eager_test(classic_segload classic_segload_test)
 
 	# The host adapter and the loader of a CFM-68K application on a classic image (classic_cfm68k_load.c). The application fixture of
 	# tests/m68k-classic/cfm68k: the resources gen_container.py writes from the committed prebuilt bytes (rseg1_noimports.bin is the
@@ -136,6 +187,7 @@ if (TARGET classic_image)
 	target_link_libraries(classic_cfm68k_run_test PRIVATE darling-m68k-elf classic_cfm68k_load classic_image)
 	add_test(NAME classic_cfm68k_run COMMAND classic_cfm68k_run_test ${CFM68K_GEN_DIR} ${CFM68K_FIXTURE}/prebuilt)
 	set_tests_properties(classic_cfm68k_run PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
+	m68k_add_eager_test(classic_cfm68k_run classic_cfm68k_run_test ${CFM68K_GEN_DIR} ${CFM68K_FIXTURE}/prebuilt)
 
 	# R1 runtime trap and unlisted low-memory trace tests on this engine with Classic metadata.
 	add_executable(classic_trace_test ${M68K_ROOT}/tests/m68k-classic/check_trace.c)
@@ -153,6 +205,7 @@ if (TARGET classic_image)
 	target_link_libraries(classic_glue_68k_test PRIVATE darling-m68k-elf classic_glue classic_image)
 	add_test(NAME classic_glue_68k COMMAND classic_glue_68k_test)
 	set_tests_properties(classic_glue_68k PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
+	m68k_add_eager_test(classic_glue_68k classic_glue_68k_test)
 
 	add_executable(classic_sane_test ${M68K_ROOT}/tests/m68k-classic/check_sane.c)
 	target_include_directories(classic_sane_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${M68K_ROOT}/tests/m68k-classic)
@@ -160,12 +213,14 @@ if (TARGET classic_image)
 	target_link_libraries(classic_sane_test PRIVATE darling-m68k-elf classic_image)
 	add_test(NAME classic_sane COMMAND classic_sane_test)
 	set_tests_properties(classic_sane PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
+	m68k_add_eager_test(classic_sane classic_sane_test)
 
 	# The 68k run loop (classic_run.c, which LaunchCFMApp links) on this engine: how a run ends and what it reports, over the mock Carbon
 	# of the test and the generated glue's stand-ins.
 	add_library(classic_run_host STATIC ${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_run.c ${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_mm.c
 		${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_vbl.c ${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_toolbox.c
 		${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_tmgr.c ${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_notify.c ${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_lists.c
+		${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_controls.c
 		${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_procs.c ${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_idle_trace.c
 		${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp/cfm_mixedmode.c ${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp/cfm_run.c
 		${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp/cfm_upp.c ${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp/cfm_codepool.c
@@ -182,6 +237,7 @@ if (TARGET classic_image)
 	target_link_libraries(classic_run_test PRIVATE classic_run_host)
 	add_test(NAME classic_run COMMAND classic_run_test)
 	set_tests_properties(classic_run PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "PASS: [0-9]+ checks" ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
+	m68k_add_eager_test(classic_run classic_run_test)
 
 	# The Code Fragment Manager's API for 68k code on the engine (plan task C7-4b): a fragment loaded, found, called and closed by hand-encoded
 	# code, its init and term routines, and a callback thread that enters the API during an init routine (it must end, not wait: the timeout)
@@ -191,6 +247,7 @@ if (TARGET classic_image)
 	target_link_libraries(classic_cfm_run_test PRIVATE classic_run_host)
 	add_test(NAME classic_cfm_run COMMAND classic_cfm_run_test)
 	set_tests_properties(classic_cfm_run PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "PASS: [0-9]+ checks" ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
+	m68k_add_eager_test(classic_cfm_run classic_cfm_run_test)
 
 	# The start of a CFM-68K application by classic_run (plan task C5-3b1a): init with the init block, then main, through cfm_run
 	add_executable(classic_cfm68k_start_test ${M68K_ROOT}/tests/m68k-classic/check_cfm68k_start.c ${M68K_ROOT}/tests/m68k-classic/glue_import_data.c)
@@ -200,6 +257,7 @@ if (TARGET classic_image)
 	target_link_libraries(classic_cfm68k_start_test PRIVATE classic_run_host classic_cfm68k_load)
 	add_test(NAME classic_cfm68k_start COMMAND classic_cfm68k_start_test ${CFM68K_GEN_DIR} ${CFM68K_FIXTURE}/prebuilt)
 	set_tests_properties(classic_cfm68k_start PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "PASS: [0-9]+ checks" ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
+	m68k_add_eager_test(classic_cfm68k_start classic_cfm68k_start_test ${CFM68K_GEN_DIR} ${CFM68K_FIXTURE}/prebuilt)
 endif()
 
 # LaunchCFMApp's CFM-68K call (task C2): cfm_m68k.c runs a CFM-68K routine on this engine. Its host test prepares a byte-built
@@ -225,6 +283,7 @@ target_link_libraries(test_cfm_m68k_call PRIVATE cfm_m68k)
 add_test(NAME cfm_m68k_call COMMAND test_cfm_m68k_call)
 set_tests_properties(cfm_m68k_call PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>"
 	SKIP_RETURN_CODE 77 TIMEOUT 60)
+m68k_add_eager_test(cfm_m68k_call test_cfm_m68k_call)
 
 if (TARGET classic_cfm68k_marshal)
 	add_executable(test_cfm_m68k_imports ${M68K_ROOT}/tests/ppc-cfm/check_m68k_imports.c)
@@ -282,6 +341,7 @@ if (TARGET classic_image)
 			add_test(NAME cfm_mixedmode68k_${core} COMMAND test_cfm_mixedmode68k)
 			set_tests_properties(cfm_mixedmode68k_${core} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120
 				ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>:$<TARGET_FILE_DIR:darling-ppc>;DARLING_PPC_CORE=${core}")
+			m68k_add_eager_test(cfm_mixedmode68k_${core} test_cfm_mixedmode68k)
 		endforeach()
 	endif()
 endif()
@@ -305,4 +365,5 @@ if (DARLING_EMU_GUESTS AND NOT DARLING_EMU_COMPAT32)
 	add_dependencies(mldr_m68k_hostlib_test darling-m68k-elf)
 	add_test(NAME mldr_m68k_hostlib COMMAND mldr_m68k_hostlib_test)
 	set_tests_properties(mldr_m68k_hostlib PROPERTIES SKIP_RETURN_CODE 77)
+	m68k_add_eager_test(mldr_m68k_hostlib mldr_m68k_hostlib_test)
 endif()

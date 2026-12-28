@@ -17,8 +17,12 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <CoreImage/CIFilter.h>
 
-@interface CIGaussianBlur : NSObject
+@class CIImage, NSNumber;
 
+@interface CIGaussianBlur : CIFilter {
+    CIImage *inputImage;
+    NSNumber *inputRadius;
+}
 @end

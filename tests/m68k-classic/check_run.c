@@ -561,17 +561,16 @@ static void tl_wait(volatile int *flag)
 /* SysBeep(20): a thread that holds the environment through the run's end, then calls a routine back through the pointers it took earlier */
 static struct {
 	volatile int in, done;
-	const char *why, *why_regs;
+	const char *why;
 	void *ctx;
 	const char *(*call68k)(void *, uint32_t, uint32_t, const uint32_t *, const struct classic_cb_buf *, unsigned, uint32_t *);
-	const char *(*call68k_regs)(void *, uint32_t, uint32_t, uint32_t *, uint32_t *);
-	uint32_t proc, proc_regs;
+	uint32_t proc;
 } late;
 
 static void *late_thread(void *p)
 {
 	const struct classic_glue_env *env = classic_callable_enter();
-	uint32_t arg = 0x1111u, result = 0, d0 = 0, a0 = 0;
+	uint32_t arg = 0x1111u, result = 0;
 
 	(void)p;
 	if (env == NULL)
@@ -586,7 +585,6 @@ static void *late_thread(void *p)
 		usleep(1000);
 	}
 	late.why = late.call68k(late.ctx, late.proc, IRQ_PROC_INFO, &arg, NULL, 0, &result);
-	late.why_regs = late.call68k_regs(late.ctx, late.proc_regs, 0, &d0, &a0);
 	late.done = 1;
 	classic_callable_leave();
 	return NULL;
@@ -674,7 +672,6 @@ void SysBeep(int16_t n)
 	if (n == 20) {
 		late.ctx = l->env.call_ctx;
 		late.call68k = l->env.call68k;
-		late.call68k_regs = l->env.call68k_regs;
 		pthread_t t;
 
 		if (pthread_create(&t, NULL, late_thread, NULL) == 0) {
@@ -2454,14 +2451,12 @@ static void check_call_after_end(enum classic_model model, const char *label)
 	memset((void *)&late, 0, sizeof late);
 	irq_reset(&s);
 	late.proc = CB_B(&s);
-	late.proc_regs = CB_A(&s);
 	put_irq_routine(&s, CB_B(&s), OUT(&s));
-	put_irq_routine(&s, CB_A(&s), OUT(&s) + 8);
 	PUT(&s, APP(&s), 0x3F3C, 20, 0xA9C8, 0x4E75);  /* SysBeep(20); RTS */
 	rc = run_at(&s, APP(&s));
-	snprintf(what, sizeof what, "%s: after the run ended, call68k and call68k_regs say the run has ended and run nothing", label);
-	CHECK(what, rc == 0 && late.done && late.why != NULL && strstr(late.why, "has ended") && late.why_regs != NULL
-		&& strstr(late.why_regs, "has ended") && rd32(&s, OUT(&s)) == 0 && rd32(&s, OUT(&s) + 8) == 0);
+	snprintf(what, sizeof what, "%s: after the run ended, call68k says the run has ended and runs nothing", label);
+	CHECK(what, rc == 0 && late.done && late.why != NULL && strstr(late.why, "has ended")
+		&& rd32(&s, OUT(&s)) == 0);
 	teardown(&s);
 }
 

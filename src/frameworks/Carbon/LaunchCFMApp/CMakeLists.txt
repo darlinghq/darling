@@ -44,7 +44,7 @@ if (EXISTS ${classic_defs})
 			set(classic_quicktime_defs ${CMAKE_SOURCE_DIR}/tools/classic-gen/quicktime-extra.yaml)
 			add_custom_command(OUTPUT ${classic_gen_headers} ${classic_gen_dir}/GUESS.tsv ${classic_gen_dir}/classic_glue_gen.c
 					${classic_gen_dir}/classic_glue_check.c ${classic_gen_dir}/classic_appearance_imports.h ${classic_gen_dir}/classic_navigation_imports.h
-				COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/classic-gen/gen.py --defs ${classic_defs} --extra-defs ${classic_extra_defs} --extra-defs ${classic_components_defs} --extra-defs ${classic_appearance_defs} --extra-defs ${classic_quicktime_defs} --defs ${CMAKE_SOURCE_DIR}/tools/classic-gen/appearance-101.yaml --defs ${CMAKE_SOURCE_DIR}/tools/classic-gen/navigation-10.yaml
+				COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/classic-gen/gen.py --defs ${classic_defs} --extra-defs ${classic_extra_defs} --extra-defs ${classic_components_defs} --extra-defs ${CMAKE_SOURCE_DIR}/tools/classic-gen/device-manager-extra.yaml --extra-defs ${classic_appearance_defs} --extra-defs ${classic_quicktime_defs} --defs ${CMAKE_SOURCE_DIR}/tools/classic-gen/appearance-101.yaml --defs ${CMAKE_SOURCE_DIR}/tools/classic-gen/navigation-10.yaml
 					--out ${classic_gen_dir} --mapping ${classic_dir}/trap-status.tsv
 					--glue ${classic_gen_dir}/classic_glue_gen.c --late-bind --check ${classic_gen_dir}/classic_glue_check.c
 					${classic_check_header_args}
@@ -73,7 +73,7 @@ endif ()
 
 darling_ppc_executable(LaunchCFMApp
 	SOURCES
-		launchcfmapp.c cfm_main.c cfm_file.c cfm_initblock.c cfm_host_posix.c cfm_launch.c cfm_layout.c cfm_resolve.c cfm_libmap.c
+		launchcfmapp.c cfm_quit_alert.c cfm_main.c cfm_file.c cfm_initblock.c cfm_host_posix.c cfm_launch.c cfm_layout.c cfm_resolve.c cfm_libmap.c
 		cfm_status.c cfm_run.c cfm_resfork.c cfm_resource.c cfm_qd.c cfm_bridge.c cfm_gate.c cfm_native.c cfm_gestalt.c cfm_vectors.c cfm_stdclib.c cfm_upp.c cfm_callable.c cfm_codepool.c
 		cfm_mixedmode.c cfm_adapt.c cfm_toolbox.c cfm_fragments.c cfm_fragments_carbon.c cfm_call.s
 		cfm_trace.c cfm_trace_entry.s

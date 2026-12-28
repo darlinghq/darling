@@ -32,14 +32,16 @@ DISPATCHER_EXTRAS = {"SaveA1D1D2", "CCFromD0"}
 # not go through cg_ptr, which with 24-bit addressing keeps only the low 24 bits, nor through cg_guest as a result or a callback's parameter.
 OPAQUE_REFS = {"Movie", "TimeBase", "QTCallBack"}
 CB_POOL = 8  # native thunks per procedure pointer type: the 68k routines of that type in use at once
-# Handlers an application installs and keeps for the run (Apple event handlers, the Drag Manager's tracking and receive handlers, one per
-# window): a routine that is evicted from a pool is called no more, so these types have room for more of them.
-CB_POOL_REGISTERED = 32
-REGISTERED_UPPS = {"AEEventHandlerUPP", "AECoerceDescUPP", "AECoercePtrUPP", "DragTrackingHandlerUPP", "DragReceiveHandlerUPP"}
+# A routine that loses its thunk is replaced by another one wherever the thunk is still held, so the types whose pointer a manager keeps (a
+# dialog's user items, a control's action, the Apple event handlers, the Drag Manager's handlers of each window, the callbacks of sound
+# channels and of QuickTime) have room for as many routines as a program has.
+CB_POOL_STORED = 256
+STORED_UPPS = {"AEEventHandlerUPP", "AECoerceDescUPP", "AECoercePtrUPP", "ControlActionUPP", "DragReceiveHandlerUPP", "DragTrackingHandlerUPP",
+               "QTCallBackUPP", "SndCallbackUPP", "SndDoubleBackUPP", "UserItemUPP"}
 
 
 def pool_size(upp):
-    return CB_POOL_REGISTERED if upp in REGISTERED_UPPS else CB_POOL
+    return CB_POOL_STORED if upp in STORED_UPPS else CB_POOL
 SCALARS_PLAIN = {"INTEGER", "LONGINT", "Byte", "SignedByte", "Boolean", "char", "uint8_t", "int8_t", "uint16_t", "int16_t", "uint32_t",
                  "int32_t", "short", "long", "int"}
 IDENT = re.compile(r"[A-Za-z_]\w*")

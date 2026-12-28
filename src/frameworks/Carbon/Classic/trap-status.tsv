@@ -256,6 +256,9 @@ CloseDeskAcc	darling	calls the accessory close routine and retains a driver that
 SystemEvent	darling	dispatches enabled update/activate events by target window and mouse-up/keyboard events by active window	fn=ClassicSystemEvent
 SystemMenu	darling	dispatches accMenu to the accessory that owns the menu	fn=ClassicSystemMenu
 KeyTranslate	darling	Darling's KeyTranslate (HIToolbox Events.cpp) reads the KCHR as Mac data
+DrvrInstall	darling	a DCE in the unit table (classic_driver.c)	raw=classic_DrvrInstall
+DrvrInstallReserveMem	darling	DriverInstall with the ReserveMem bit of the trap word	raw=classic_DrvrInstall
+DrvrRemove	darling	removes a closed installed driver (classic_driver.c)	raw=classic_DrvrRemove
 PostEvent	darling	IM's result codes and the system event mask, then Darling's PostEvent	fn=ClassicPostEvent regs=A0,D0
 GetOSEvent	darling	Darling's GetNextEvent restricted to the OS queue's events	fn=classic_GetOSEvent idle=neutral
 OSEventAvail	darling	Darling's EventAvail restricted to the OS queue's events	fn=classic_OSEventAvail idle=neutral
@@ -1082,7 +1085,7 @@ ShowDialogItem	darling		ptrs=none
 TETextBox	darling	TextEdit: TextBox, the text drawn in a rectangle (the Carbon call has the same arguments)	ptrs=none
 DebugStr	darling	classic_init.c: no debugger is installed, so the call returns at once (GUESS C80)	fn=classic_DebugStr ptrs=none
 Debugger	darling	classic_init.c: no debugger is installed, so the call returns at once (GUESS C80)	fn=classic_Debugger
-SysError	darling	CarbonCore: reports the error and breaks into a debugger
+SysError	classic	classic_segload.c: the error code is in D0; ends the program with a report
 SetFontLock	darling	classic_init.c: Darling's fonts are never purged, so there is nothing to lock	fn=classic_SetFontLock ptrs=none
 SetFScaleDisable	darling	classic_init.c: the FScaleDisable byte in low memory (GUESS FM1)	fn=classic_SetFScaleDisable ptrs=none
 SetFractEnable	darling	classic_init.c: the FractEnable byte in low memory (GUESS FM1)	fn=classic_SetFractEnable ptrs=none
@@ -1160,7 +1163,7 @@ SetIntlResource	todo	IUSetIntl is obsolete (it sets 'INTL' resources, IM Text Ap
 IUMystery	todo	Multiversal's name for the undocumented selector 0x0012
 # The calls Darling's Carbon already implements (the Folder Manager, Alias Manager, Apple Event Manager, Drag Manager, icon utilities, List Manager,
 # TextEdit, colour conversions, Resource Manager FSp calls, process, script and text utilities). Those that take a procedure that stays registered
-# (Apple event handlers, the Drag Manager's handlers) have a larger pool of thunks (glue.py REGISTERED_UPPS).
+# (Apple event handlers, the Drag Manager's handlers) have a larger pool of thunks (glue.py STORED_UPPS).
 FindFolder	darling	Folder Manager over Darling's FindFolder	ptrs=none
 NewAlias	darling	Alias Manager over Darling's CarbonCore aliases	ptrs=none
 NewAliasMinimal	darling		ptrs=none
