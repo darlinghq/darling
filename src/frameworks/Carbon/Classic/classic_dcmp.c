@@ -26,7 +26,7 @@ enum {
 	SLACK = 1024,
 };
 
-static uint32_t even(uint32_t n)
+static uint32_t round_up_4(uint32_t n)
 {
 	return (n + 3u) & ~3u;
 }
@@ -60,9 +60,9 @@ static int16_t decompress(int16_t id, const uint8_t *packed, size_t packed_lengt
 	source_length = (uint32_t)packed_length - HEADER;
 	/* one block of the program's memory: the routine, the stored bytes, the result and the working buffer, whose size the header of
 	   type 8 gives only as a fraction: twice the larger of the two lengths is more than any fraction of them */
-	packed_at = even(code_length);
-	out_at = packed_at + even((uint32_t)packed_length) + SLACK;
-	work_at = out_at + even((uint32_t)out_length) + SLACK;
+	packed_at = round_up_4(code_length);
+	out_at = packed_at + round_up_4((uint32_t)packed_length) + SLACK;
+	work_at = out_at + round_up_4((uint32_t)out_length) + SLACK;
 	work_length = 2 * (uint32_t)(out_length > packed_length ? out_length : packed_length) + SLACK;
 	total = work_at + work_length;
 	classic_mem_seam(m, &seam);

@@ -8,11 +8,11 @@
 	.ascii "dcmp"
 	.word 129, 0
 start:
-	move.l 4(sp),a2			| header
+	move.l 4(sp),a0			| header
+	move.b 14(a0),d2
 	move.l 8(sp),a1			| destination
 	move.l 12(sp),a0		| source
 	move.l 16(sp),d1		| length
-	move.b 14(a2),d2
 	bra.s 2f
 1:	move.b (a0)+,d0
 	eor.b d2,d0

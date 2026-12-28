@@ -32,7 +32,10 @@
 	.set R_BAD, 30			| word: ResError for 'TEST' 131, whose header type is unknown (-185)
 	.set R_BADH, 32			| word: 1 if that gave a handle
 	.set R_LENGTH, 34		| word: ResError for 'TEST' 132, whose header gives more than a resource can hold (-185)
-	.set RECORD_SIZE, 36
+	.set R_SELF, 36			| word: ResError for 'TEST' 133, whose 'dcmp' is stored compressed by itself (-186)
+	.set R_PART, 40			| long: four bytes of 'TEST' 128 from offset 4, read with ReadPartialResource
+	.set _ResourceDispatch, 0xA822
+	.set RECORD_SIZE, 44
 	.set RECORD_MAGIC, 0x44434D31
 	.set PB_SIZE, 128
 	.set IO_NAMEPTR, 18

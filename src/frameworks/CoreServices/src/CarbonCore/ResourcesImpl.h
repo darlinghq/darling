@@ -66,6 +66,8 @@ private:
 		const std::vector<uint8_t>* content();
 		std::vector<uint8_t> unpacked;
 		OSErr failed = noErr;
+		// set while the decompressor runs: it may ask for this very resource, as its own code or that of one it uses
+		bool unpacking = false;
 		Handle data = nullptr;
 	};
 

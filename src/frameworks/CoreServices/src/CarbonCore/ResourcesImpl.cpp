@@ -197,6 +197,12 @@ const std::vector<uint8_t>* Resources::ResourceData::content()
 	if (!unpacked.empty() && unpacked.size() == length)
 		return &unpacked;
 
+	if (unpacking)
+	{
+		failed = CantDecompress;
+		return nullptr;
+	}
+
 	const uint8_t headerType = dataBacking[6];
 	// an application cannot have a resource of more than 16 MB: the resource map's offsets have 24 bits
 	if (dataBacking[4] != 0 || dataBacking[5] != kCompressedHeaderLength || (headerType != 8 && headerType != 9) || length > 0xFFFFFF)
@@ -207,7 +213,9 @@ const std::vector<uint8_t>* Resources::ResourceData::content()
 	const size_t idAt = headerType == 8 ? 14 : 12;
 	const SInt16 dcmpID = (SInt16) (dataBacking[idAt] << 8 | dataBacking[idAt + 1]);
 	std::vector<uint8_t> out(length);
+	unpacking = true;
 	const OSErr err = g_decompressor ? g_decompressor(dcmpID, dataBacking.data(), dataBacking.size(), out.data(), out.size()) : CantDecompress;
+	unpacking = false;
 	if (err != noErr)
 	{
 		fprintf(stderr, "Resource Manager: cannot decompress '%c%c%c%c' %d with 'dcmp' %d (error %d)\n",

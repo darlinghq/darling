@@ -1,7 +1,7 @@
 | SPDX-License-Identifier: GPL-3.0-only
 | Copyright (C) 2026 Lubos Dolezel
 | 'CODE' 1 of the dcmp1 fixture: main. Calls into the compressed segment 2 and reads compressed resources, sound and damaged, and writes
-| the 36-byte record to "DCMP1.result" in the default directory.
+| the 44-byte record to "DCMP1.result" in the default directory.
 	.include "dcmp1.inc"
 	.text
 	.word 0, 1
@@ -28,6 +28,12 @@ main:
 	move.l a2,-(sp)
 	.word _MaxSizeRsrc
 	move.l (sp)+,G_RECORD + R_MAX(a5)
+	move.l a2,-(sp)
+	move.l #4,-(sp)
+	pea G_RECORD + R_PART(a5)
+	move.l #4,-(sp)
+	moveq #1,d0
+	.word _ResourceDispatch
 2:	move.w #129,d3
 	bsr get
 	move.w d4,G_RECORD + R_ERR(a5)
@@ -50,6 +56,9 @@ main:
 5:	move.w #132,d3
 	bsr get
 	move.w d4,G_RECORD + R_LENGTH(a5)
+	move.w #133,d3
+	bsr get
+	move.w d4,G_RECORD + R_SELF(a5)
 	bsr clear_pb
 	bsr set_name
 	lea G_PB(a5),a0
