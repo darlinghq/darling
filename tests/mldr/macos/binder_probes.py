@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Mutation probes for the binder: for each check, remove it in a scratch copy of src/startup/mldr-macos and
+"""Mutation probes for the binder: for each check, remove it in a scratch copy of src/startup/mldr/macos and
 require binder_run.sh to fail, and (for checks with a crafted input) to fail in the intended test.
 Run: python3 -I binder_probes.py [LABEL-SUBSTRING]   Scratch files go to $OUT/probe (default build-macos/tests/probe)."""
 import os
@@ -10,8 +10,8 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-MLDR = os.path.join(HERE, "..", "..", "src", "startup", "mldr-macos")
-OUT = os.environ.get("OUT", os.path.join(HERE, "..", "..", "build-macos", "tests"))
+MLDR = os.path.join(HERE, "..", "..", "..", "src", "startup", "mldr", "macos")
+OUT = os.environ.get("OUT", os.path.join(HERE, "..", "..", "..", "build-macos", "tests"))
 SCRATCH = os.path.join(OUT, "probe")
 
 # (file, die call to remove, test that must catch it)
@@ -103,7 +103,7 @@ BEHAVIOUR = [
     ("macho_map.c", "entry = img->segs[i].vmaddr + main_off;", "entry = img->segs[i].vmaddr;"),
     ("macho_map.c", "img->segs[i].fileoff == 0 && img->segs[i].filesize", "img->segs[i].fileoff == 0"),
     ("macho_map.c", "s.vmaddr += img->slide;", ""),
-    ("macho_map.c", "rd64(p + 16 + 8 * arch->pc_index, 0) + img->slide", "rd64(p + 16 + 8 * arch->pc_index, 0)"),
+    ("macho_map.c", "rd32(p + 16 + 4 * arch->pc_index, 0)) + img->slide", "rd32(p + 16 + 4 * arch->pc_index, 0))"),
     ("macho_map.c", "rec->vmaddr = s.vmaddr + img->slide;", "rec->vmaddr = s.vmaddr;"),
     ("macho_map.c", "img->weak_bind_size = rd32(p + 28, 0)", "img->weak_bind_size = rd32(p + 24, 0)"),
     ("macho_map.c", "img->lazy_bind_size = rd32(p + 36, 0)", "img->lazy_bind_size = rd32(p + 32, 0)"),
@@ -153,7 +153,7 @@ def main():
     for f, mutate, expect, label in jobs:
         if sys.argv[1:] and sys.argv[1] not in label:
             continue
-        for name in os.listdir(MLDR):
+        for name in [n for n in os.listdir(MLDR) if os.path.isfile(os.path.join(MLDR, n))]:
             shutil.copy2(os.path.join(MLDR, name), os.path.join(probe_dir, name))
         path = os.path.join(probe_dir, f)
         text = open(path).read()

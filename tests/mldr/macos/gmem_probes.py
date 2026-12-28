@@ -5,7 +5,7 @@ Run with python3 -I. Exit 1 if the baseline fails or any mutant survives."""
 import os, shutil, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-MLDR = os.path.join(HERE, "..", "..", "src", "startup", "mldr-macos")
+MLDR = os.path.join(HERE, "..", "..", "..", "src", "startup", "mldr", "macos")
 SRC = open(os.path.join(MLDR, "gmem.c")).read()
 
 # (name, old, new); old must occur exactly once
@@ -81,7 +81,7 @@ def main():
     survivors = []
     try:
         d = os.path.join(tmp, "mldr"); os.makedirs(d)
-        for f in os.listdir(MLDR):
+        for f in [n for n in os.listdir(MLDR) if os.path.isfile(os.path.join(MLDR, n))]:
             shutil.copy(os.path.join(MLDR, f), d)
         rc, _ = run(d, os.path.join(tmp, "base"))
         if rc != 0:
