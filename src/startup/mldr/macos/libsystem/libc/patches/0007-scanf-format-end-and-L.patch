@@ -1,0 +1,19 @@
+--- a/src/stdio/vfscanf.c
++++ b/src/stdio/vfscanf.c
+@@ -30,6 +30,7 @@
+ 		*(short *)dest = i;
+ 		break;
+ 	case SIZE_def:
++	case SIZE_L: // %Ld stores an int, as the platform's; musl stored nothing and counted a match
+ 		*(int *)dest = i;
+ 		break;
+ 	case SIZE_l:
+@@ -163,6 +164,8 @@
+ 		}
+ 
+ 		t = *p;
++		if (!t) { matches = -1; goto match_fail; } // a size modifier ends the format: p++ would run past the NUL
++		if (!strchr("diouxXaAeEfFgGcsCS[pn", t)) goto fmt_fail; // "%lk" counted a match and stored nothing
+ 
+ 		/* C or S */
+ 		if ((t&0x2f) == 3) {

@@ -11,7 +11,7 @@
  {
 --- a/src/env/unsetenv.c
 +++ b/src/env/unsetenv.c
-@@ -3,13 +3,11 @@
+@@ -3,13 +3,13 @@
  #include <errno.h>
  #include <unistd.h>
  
@@ -23,6 +23,8 @@
 -	size_t l = __strchrnul(name, '=') - name;
 -	if (!l || name[l]) {
 +	size_t l;
++	// QUIRK: unsetenv(NULL) fails with EINVAL instead of faulting. Evidence: black-box on macOS 26.1 (tier 2).
++	// Test: corpus genv -N.
 +	if (!name || !(l = __strchrnul(name, '=') - name) || name[l]) {
  		errno = EINVAL;
  		return -1;

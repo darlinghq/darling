@@ -16,7 +16,7 @@ typedef unsigned long clock_t;
 #define _LS_CLOCKID_T_DEFINED
 typedef int clockid_t;
 #endif
-#define CLOCKS_PER_SEC 1000000
+#define CLOCKS_PER_SEC ((clock_t)1000000)
 #define CLOCK_REALTIME 0
 #define CLOCK_MONOTONIC_RAW 4
 #define CLOCK_MONOTONIC 6
@@ -26,7 +26,7 @@ struct timespec {
 };
 struct tm {
 	int tm_sec, tm_min, tm_hour, tm_mday, tm_mon, tm_year, tm_wday, tm_yday, tm_isdst;
-	long tm_gmtoff; const char *tm_zone;
+	long tm_gmtoff; char *tm_zone;
 };
 #ifdef __cplusplus
 extern "C" {
