@@ -156,7 +156,7 @@ preferences[scope].removeValue(forKey: number)
 LocalPreferences.currentApplication.removeValue(forKey: scope)
 check(preferences[number] == nil && preferences[scope][number] == nil, "removeValue")
 let observed = PreferenceKey<Int>("jetEngineTestObserved")
-let token = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: nil) { _ in
+let token = NotificationCenter.default.addObserver(forName: Notification.Name(rawValue: "NSUserDefaultsDidChangeNotification"), object: nil, queue: nil) { _ in
 	_ = preferences[observed]
 }
 let written = DispatchSemaphore(value: 0)
@@ -262,6 +262,36 @@ let lens = ReadOnlyLens("text")
 check(lens.value == "text" && lens.count == 4 && lens == ReadOnlyLens("text"), "ReadOnlyLens")
 let items: Set<DiffableLens<Int>> = [DiffableLens(value: 1, id: "a"), DiffableLens(value: 2, id: "a"), DiffableLens(value: 1, id: "b")]
 check(items.count == 2, "DiffableLens is told apart by its identifier")
+struct Stamped: Stateful {
+	var stamp = UUID()
+	var count = 0
+}
+struct Undefined: Stateful {
+	var ratio = Double.nan
+	var count = 0
+}
+struct Tagged: Stateful {
+	var id = 0
+	var note = ""
+	static func == (left: Tagged, right: Tagged) -> Bool { left.id == right.id }
+}
+let stamped = WritableStateLens<Stamped>(contentsOf: StatePath(component: "stamped"), in: store)
+do {
+	try stamped.updateValue { $0.count = 1 }
+	check(stamped.currentValue.count == 1, "a state that starts different each time")
+} catch { check(false, "a state that starts different each time") }
+let undefined = WritableStateLens<Undefined>(contentsOf: StatePath(component: "undefined"), in: store)
+do {
+	try undefined.updateValue { $0.count = 1 }
+	try undefined.updateValue { $0.count += 1 }
+	check(undefined.currentValue.count == 2, "a state with NaN")
+} catch { check(false, "a state with NaN") }
+let tagged = WritableStateLens<Tagged>(contentsOf: StatePath(component: "tagged"), in: store)
+var taggedRefused = false
+do {
+	try tagged.updateValue { _ in try tagged.updateValue { $0.note = "inner" } }
+} catch { taggedRefused = true }
+check(taggedRefused && tagged.currentValue.note == "inner", "a nested change that == does not see is kept")
 
 // Metrics.
 struct Linter: MetricsEventLinter {}
@@ -335,6 +365,23 @@ queue.sync {}
 check(log == ["hat in empty"], "the added implementation runs")
 check(outcomes == [.performed, .unsupported], "an action without one is unsupported")
 _ = FlowActionPresentation.stackPush
+class Base: ActionModel {}
+class Derived: Base {}
+final class Further: Derived {}
+struct BaseRunner: ActionImplementation {
+	func perform(_ action: Base, asPartOf graph: BaseObjectGraph) -> Promise<ActionOutcome> {
+		Promise(value: .performed)
+	}
+}
+var inheriting = ActionDispatcher<BaseObjectGraph>()
+inheriting.add(BaseRunner())
+var inherited: [ActionOutcome] = []
+for action: ActionModel in [Derived(), Further()] {
+	inheriting.perform(action, withMetrics: .notProcessed, asPartOf: empty).then(
+		perform: { inherited.append($0) }, orCatchError: { _ in }, on: queue)
+}
+queue.sync {}
+check(inherited == [.performed, .performed], "a subclass uses its superclass's implementation")
 
 import Foundation
 import JetEngineShims

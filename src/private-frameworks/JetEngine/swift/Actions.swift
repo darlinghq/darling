@@ -35,9 +35,18 @@ public struct ActionDispatcher<Graph: BaseObjectGraph> {
 		}
 	}
 
+	// The action's own class first, then the classes it inherits from.
+	private func implementation(for type: Any.Type) -> ((ActionModel, Graph) -> Promise<ActionOutcome>)? {
+		if let found = implementations[ObjectIdentifier(type)] {
+			return found
+		}
+		let parent: AnyClass? = (type as? AnyClass).flatMap { class_getSuperclass($0) }
+		return parent.flatMap { implementation(for: $0) }
+	}
+
 	/// An action that nothing was added for is unsupported, never performed.
 	public func perform(_ action: ActionModel, withMetrics behavior: MetricsBehavior, asPartOf graph: Graph) -> Promise<ActionOutcome> {
-		guard let implementation = implementations[ObjectIdentifier(type(of: action as Any))] else {
+		guard let implementation = implementation(for: type(of: action as Any)) else {
 			NSLog("JetEngine: no implementation of the action %@", String(reflecting: type(of: action as Any)))
 			return Promise(value: .unsupported)
 		}
