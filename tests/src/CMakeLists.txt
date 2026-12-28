@@ -3967,3 +3967,21 @@ darling_guest_test(quicktime_graphics_importer_registry ARCHS i386 LIBRARIES Qui
 
 # CoreMedia: format descriptions of HEVC parameter sets
 darling_guest_test(coremedia_hevc_parameter_sets LIBRARIES CoreMedia CoreFoundation)
+
+# Names that applications import: constants and classes without behaviour of their own
+if (ENABLE_TESTS)
+	darling_guest_test(avfoundation_constants LIBRARIES Foundation AVFoundation AVFAudio)
+	darling_guest_test(vision_barcode_symbologies ARCHS arm64 x86_64 LIBRARIES Foundation Vision)
+	darling_guest_test(foundation_nil_directory_path ARCHS arm64 x86_64 i386 LIBRARIES Foundation)
+	if (TARGET AdSupport)
+		darling_guest_test(adsupport_identifier ARCHS arm64 x86_64 LIBRARIES Foundation AdSupport)
+	endif()
+	if (TARGET CoreSpotlight)
+		darling_guest_test(test_corespotlight_suggestion ARCHS arm64 x86_64 LIBRARIES CoreSpotlight Foundation)
+		foreach (arch IN ITEMS arm64 x86_64)
+			if (TARGET test_corespotlight_suggestion_${arch})
+				target_compile_definitions(test_corespotlight_suggestion_${arch} PRIVATE DARLING=1)
+			endif()
+		endforeach()
+	endif()
+endif()
