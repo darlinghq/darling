@@ -2568,6 +2568,8 @@ static const struct sys32_entry g_table[EMU_SYSCALL32_MAX] = {
 	CUSTOM(353, "renameat2", sys_renameat),
 	CUSTOM(437, "openat2", sys_openat2),
 	DIRECT_BUF(355, "getrandom", SYS_getrandom, 0, 1),
+	// backs anonymous shared memory (MAP_SHARED | MAP_ANON); the name is a string, the flags are the same
+	DIRECT(356, "memfd_create", SYS_memfd_create),
 
 	CUSTOM(45, "brk", sys_brk),
 	CUSTOM(91, "munmap", sys_munmap),

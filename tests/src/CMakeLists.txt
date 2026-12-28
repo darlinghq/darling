@@ -3491,6 +3491,19 @@ if (TARGET harfbuzz_darling)
 	endif()
 endif()
 
+# libsystem_kernel: anonymous shared memory across fork()
+darling_guest_test(mmap_shared_anon)
+if (DARLING_PPC)
+	darling_ppc_executable(mmap_shared_anon_ppc
+		SOURCES mmap_shared_anon.c
+		START_FILE crt1.10.5
+		LIBRARIES system)
+	add_custom_target(mmap_shared_anon_ppc_build ALL)
+	add_dependencies(mmap_shared_anon_ppc_build mmap_shared_anon_ppc_ppc)
+	add_test(NAME mmap_shared_anon_ppc COMMAND ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:mmap_shared_anon_ppc_ppc,PPC_FILE>")
+endif()
+
 # AVFoundation: sample buffer video renderer, and the source format hint of an asset writer input
 darling_guest_test(avfoundation_sample_buffer_video_renderer LIBRARIES AVFoundation CoreMedia CoreVideo QuartzCore)
 darling_guest_test(avfoundation_asset_writer_input_hint LIBRARIES AVFoundation CoreMedia CoreVideo)
