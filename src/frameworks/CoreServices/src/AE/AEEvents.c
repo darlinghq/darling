@@ -36,6 +36,7 @@
 #include <AE/AE.h>
 #include <AE/AEPrivate.h>
 #include <CarbonCore/MacErrors.h>
+#include <CarbonCore/MixedModeCallable.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <mach/mach.h>
 #include <pthread.h>
@@ -233,7 +234,7 @@ static OSErr callSpecial(AEKeyword functionClass, Boolean system, const AppleEve
 	if (entry != NULL)
 		handler = entry->handler;
 	pthread_mutex_unlock(&g_handlerLock);
-	return handler ? handler(event, reply, 0) : errAEEventNotHandled;
+	return handler ? _MixedModeCallableProc(handler)(event, reply, 0) : errAEEventNotHandled;
 }
 
 // Calls the one entry of a dispatch table that matches the event best: the exact class and ID, then the class
@@ -257,7 +258,7 @@ static OSErr callTable(Boolean system, AEEventClass eventClass, AEEventID eventI
 			entry = *found;
 		pthread_mutex_unlock(&g_handlerLock);
 		if (have)
-			return entry.handler(event, reply, entry.refcon);
+			return _MixedModeCallableProc(entry.handler)(event, reply, entry.refcon);
 	}
 	return errAEEventNotHandled;
 }
@@ -384,7 +385,7 @@ static OSErr dispatchTransaction(AETransaction* t, AEEventHandlerUPP handler, SR
 	previous = *current;
 	*current = t->event;
 	OSErr err = handler == (AEEventHandlerUPP)(uintptr_t) kAEUseStandardDispatch
-		? dispatchEvent(&t->event, &t->reply) : handler(&t->event, &t->reply, refcon);
+		? dispatchEvent(&t->event, &t->reply) : _MixedModeCallableProc(handler)(&t->event, &t->reply, refcon);
 	*current = previous;
 	return err;
 }
@@ -1342,5 +1343,5 @@ void DisposeAEEventHandlerUPP(AEEventHandlerUPP userUPP)
 
 OSErr InvokeAEEventHandlerUPP(const AppleEvent* theAppleEvent, AppleEvent* reply, SRefCon handlerRefcon, AEEventHandlerUPP userUPP)
 {
-	return userUPP(theAppleEvent, reply, handlerRefcon);
+	return _MixedModeCallableProc(userUPP)(theAppleEvent, reply, handlerRefcon);
 }
