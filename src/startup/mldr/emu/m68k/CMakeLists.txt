@@ -63,8 +63,15 @@ install(FILES ${MOIRA_DIR}/LICENSE ${CMAKE_CURRENT_SOURCE_DIR}/LICENSE-SoftFloat
 # The code generator of the 68k JIT: SLJIT (BSD-2-Clause) from the submodule src/external/sljit, built into the library with
 # hidden symbols and configured by sljitConfigPre.h. Without the submodule the engine is built without the JIT.
 set(SLJIT_DIR ${M68K_ROOT}/src/external/sljit)
+# the JIT's instruction families: emu_m68k_jit_<family>.cpp
+set(M68K_JIT_FAMILIES
+	move
+)
 if (EXISTS ${SLJIT_DIR}/sljit_src/sljitLir.c)
 	target_sources(darling-m68k-elf PRIVATE ${SLJIT_DIR}/sljit_src/sljitLir.c emu_m68k_jit.cpp emu_m68k_jit_emit.cpp)
+	foreach(family ${M68K_JIT_FAMILIES})
+		target_sources(darling-m68k-elf PRIVATE emu_m68k_jit_${family}.cpp)
+	endforeach()
 	set_target_properties(darling-m68k-elf PROPERTIES C_VISIBILITY_PRESET hidden)
 	target_include_directories(darling-m68k-elf PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${SLJIT_DIR}/sljit_src)
 	target_compile_definitions(darling-m68k-elf PRIVATE SLJIT_HAVE_CONFIG_PRE=1 M68K_JIT=1)
