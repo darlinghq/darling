@@ -196,13 +196,14 @@ target_include_directories(launcher_env_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
 add_test(NAME launcher_env COMMAND launcher_env_test)
 
 # the locale a new prefix gets from the host's locale environment, and how it is written to the prefix
-add_executable(launcher_timezone_test ${CMAKE_SOURCE_DIR}/tests/launcher/timezone.c launcher-timezone.c)
-target_include_directories(launcher_timezone_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-add_test(NAME launcher_timezone COMMAND launcher_timezone_test)
-
 add_executable(launcher_locale_test ${CMAKE_SOURCE_DIR}/tests/launcher/locale.c launcher-locale.c)
 target_include_directories(launcher_locale_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME launcher_locale COMMAND launcher_locale_test)
+
+# the time zone a prefix gets from the host's /etc/localtime, and when its own stays
+add_executable(launcher_timezone_test ${CMAKE_SOURCE_DIR}/tests/launcher/timezone.c launcher-timezone.c)
+target_include_directories(launcher_timezone_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME launcher_timezone COMMAND launcher_timezone_test)
 
 # conditional links from host sockets and Kerberos configuration into the prefix
 add_executable(launcher_hostlink_test ${CMAKE_SOURCE_DIR}/tests/launcher/hostlink.c launcher-hostlink.c)

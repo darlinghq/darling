@@ -71,35 +71,78 @@ bool launcherTimeZoneName(const char* localtimePath, const char* zoneDirectory, 
 	return true;
 }
 
-int launcherSetLocaltimeLink(const char* path, const char* zone)
+static bool linksTo(const char* path, const char* target)
 {
-	char wanted[PATH_MAX], current[PATH_MAX], temporary[PATH_MAX];
+	char current[PATH_MAX];
+	const ssize_t length = readlink(path, current, sizeof(current));
+	return length >= 0 && (size_t)length == strlen(target) && memcmp(current, target, (size_t)length) == 0;
+}
 
-	const int length = zone ? snprintf(wanted, sizeof(wanted), "%s/%s", LAUNCHER_ZONEINFO_DIR, zone) :
-		snprintf(wanted, sizeof(wanted), "%s", LAUNCHER_HOST_LOCALTIME);
-	if (length >= (int)sizeof(wanted) ||
-		snprintf(temporary, sizeof(temporary), "%s.darling-new", path) >= (int)sizeof(temporary))
+// Makes the link in one step: a program never sees the prefix without it.
+static int replaceLink(const char* path, const char* target)
+{
+	char temporary[PATH_MAX];
+
+	if (snprintf(temporary, sizeof(temporary), "%s.darling-new", path) >= (int)sizeof(temporary))
 	{
 		errno = ENAMETOOLONG;
 		return -1;
 	}
-
-	const ssize_t old = readlink(path, current, sizeof(current));
-	if (old < 0 && errno == EINVAL)
-		return 0; // someone's own file
-	if (old < 0 && errno != ENOENT)
-		return -1;
-	if (old == length && memcmp(current, wanted, (size_t)length) == 0)
-		return 0;
-
-	// Replaced in one step: a program never sees the prefix without the link.
 	unlink(temporary);
-	if (symlink(wanted, temporary) != 0)
+	if (symlink(target, temporary) != 0)
 		return -1;
 	if (rename(temporary, path) != 0)
 	{
 		const int error = errno;
 		unlink(temporary);
+		errno = error;
+		return -1;
+	}
+	return 0;
+}
+
+int launcherSetLocaltimeLink(const char* path, const char* record, const char* zone)
+{
+	char wanted[PATH_MAX], current[PATH_MAX];
+
+	const int length = zone ? snprintf(wanted, sizeof(wanted), "%s/%s", LAUNCHER_ZONEINFO_DIR, zone) :
+		snprintf(wanted, sizeof(wanted), "%s", LAUNCHER_HOST_LOCALTIME);
+	if (length >= (int)sizeof(wanted))
+	{
+		errno = ENAMETOOLONG;
+		return -1;
+	}
+
+	const ssize_t old = readlink(path, current, sizeof(current) - 1);
+	if (old < 0 && errno != ENOENT && errno != EINVAL)
+		return -1;
+	if (old >= 0 || errno == EINVAL)
+	{
+		current[old > 0 ? old : 0] = 0;
+		if (old < 0 || (strcmp(current, LAUNCHER_HOST_LOCALTIME) != 0 && !linksTo(record, current)))
+		{
+			// The user's own. The old record goes, or it would claim the link if the user came back to that zone.
+			return unlink(record) != 0 && errno != ENOENT ? -1 : 0;
+		}
+		if (strcmp(current, wanted) == 0)
+			return 0;
+	}
+
+	// The record first: without it the new link would count as the user's from the next start on.
+	char previous[PATH_MAX];
+	const ssize_t recorded = readlink(record, previous, sizeof(previous) - 1);
+	if (replaceLink(record, wanted) != 0)
+		return -1;
+	if (replaceLink(path, wanted) != 0)
+	{
+		const int error = errno;
+		if (recorded > 0)
+		{
+			previous[recorded] = 0;
+			replaceLink(record, previous);
+		}
+		else
+			unlink(record);
 		errno = error;
 		return -1;
 	}

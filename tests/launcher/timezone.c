@@ -34,6 +34,12 @@ static bool points(const char* path, const char* expected)
 	return strcmp(target, expected) == 0;
 }
 
+static void relink(const char* target, const char* path)
+{
+	unlink(path);
+	CHECK(symlink(target, path) == 0);
+}
+
 int main(void)
 {
 	char root[] = "/tmp/launcher-timezone.XXXXXX", target[512], small[8];
@@ -81,26 +87,76 @@ int main(void)
 	CHECK(is("etc/relative", "/nonexistent", NULL));
 	CHECK(!launcherTimeZoneName("etc/relative", zones, small, sizeof(small)));
 
-	mkdir("prefix", 0755);
-	CHECK(launcherSetLocaltimeLink("prefix/localtime", NULL) == 0);
-	CHECK(points("prefix/localtime", "/Volumes/SystemRoot/etc/localtime"));
-	CHECK(launcherSetLocaltimeLink("prefix/localtime", "Europe/Prague") == 0);
-	CHECK(points("prefix/localtime", "/var/db/timezone/zoneinfo/Europe/Prague"));
+	const char* const link = "prefix/localtime";
+	const char* const record = "prefix/record";
+	#define ZONE(name) "/var/db/timezone/zoneinfo/" name
+	#define LAYOUT "/Volumes/SystemRoot/etc/localtime"
 	struct stat before, after;
-	lstat("prefix/localtime", &before);
-	CHECK(launcherSetLocaltimeLink("prefix/localtime", "Europe/Prague") == 0);
-	lstat("prefix/localtime", &after);
+	mkdir("prefix", 0755);
+
+	// follows the host, from no link and from the layout's
+	CHECK(launcherSetLocaltimeLink(link, record, NULL) == 0);
+	CHECK(points(link, LAYOUT));
+	CHECK(launcherSetLocaltimeLink(link, record, "Europe/Prague") == 0);
+	CHECK(points(link, ZONE("Europe/Prague")));
+	lstat(link, &before);
+	CHECK(launcherSetLocaltimeLink(link, record, "Europe/Prague") == 0);
+	lstat(link, &after);
 	CHECK(before.st_ino == after.st_ino); // not made anew
-	CHECK(launcherSetLocaltimeLink("prefix/localtime", "Europe/London") == 0);
-	CHECK(points("prefix/localtime", "/var/db/timezone/zoneinfo/Europe/London"));
-	CHECK(launcherSetLocaltimeLink("prefix/localtime", NULL) == 0);
-	CHECK(points("prefix/localtime", "/Volumes/SystemRoot/etc/localtime"));
-	CHECK(access("prefix/localtime.darling-new", F_OK) != 0 && errno == ENOENT);
+	CHECK(launcherSetLocaltimeLink(link, record, "Europe/London") == 0);
+	CHECK(points(link, ZONE("Europe/London")));
+	CHECK(launcherSetLocaltimeLink(link, record, NULL) == 0);
+	CHECK(points(link, LAYOUT));
+	unlink(record);
+	CHECK(launcherSetLocaltimeLink(link, record, "Europe/Prague") == 0); // a prefix from before the record
+	CHECK(points(link, ZONE("Europe/Prague")));
+
+	// a zone set in the prefix stays, whatever the host does
+	relink(ZONE("Asia/Tokyo"), link);
+	CHECK(launcherSetLocaltimeLink(link, record, "Europe/Prague") == 0);
+	CHECK(points(link, ZONE("Asia/Tokyo")));
+	CHECK(launcherSetLocaltimeLink(link, record, "Europe/London") == 0);
+	CHECK(points(link, ZONE("Asia/Tokyo")));
+	CHECK(launcherSetLocaltimeLink(link, record, NULL) == 0);
+	CHECK(points(link, ZONE("Asia/Tokyo")));
+	// also one the launcher had written before the user's
+	relink(ZONE("Europe/Prague"), link);
+	CHECK(launcherSetLocaltimeLink(link, record, "Europe/London") == 0);
+	CHECK(points(link, ZONE("Europe/Prague")));
+	// and one that is the host's for a while
+	CHECK(launcherSetLocaltimeLink(link, record, "Europe/Prague") == 0);
+	CHECK(launcherSetLocaltimeLink(link, record, "Europe/London") == 0);
+	CHECK(points(link, ZONE("Europe/Prague")));
+	// the beginning of the recorded name is another zone
+	relink(LAYOUT, link);
+	CHECK(launcherSetLocaltimeLink(link, record, "Etc/GMT+1") == 0);
+	relink(ZONE("Etc/GMT"), link);
+	CHECK(launcherSetLocaltimeLink(link, record, "Europe/London") == 0);
+	CHECK(points(link, ZONE("Etc/GMT")));
+	// the layout's link, or none, hands the choice back to the host
+	relink(LAYOUT, link);
+	CHECK(launcherSetLocaltimeLink(link, record, "Europe/London") == 0);
+	CHECK(points(link, ZONE("Europe/London")));
+	unlink(link);
+	CHECK(launcherSetLocaltimeLink(link, record, "Europe/Prague") == 0);
+	CHECK(points(link, ZONE("Europe/Prague")));
+	CHECK(launcherSetLocaltimeLink(link, record, "Europe/London") == 0);
+	CHECK(points(link, ZONE("Europe/London")));
+
 	// a file is left alone
-	touch("prefix/file");
-	CHECK(launcherSetLocaltimeLink("prefix/file", "Europe/Prague") == 0);
-	CHECK(lstat("prefix/file", &after) == 0 && S_ISREG(after.st_mode));
-	CHECK(launcherSetLocaltimeLink("missing/localtime", "Europe/Prague") == -1 && errno == ENOENT);
+	unlink(link);
+	touch(link);
+	CHECK(launcherSetLocaltimeLink(link, record, "Europe/Prague") == 0);
+	CHECK(lstat(link, &after) == 0 && S_ISREG(after.st_mode));
+
+	// without a record nothing is written, or the link would count as the user's later
+	relink(LAYOUT, link);
+	CHECK(launcherSetLocaltimeLink(link, "missing/record", "Europe/Prague") == -1 && errno == ENOENT);
+	CHECK(points(link, LAYOUT));
+	unlink(record);
+	CHECK(launcherSetLocaltimeLink("missing/localtime", record, "Europe/Prague") == -1 && errno == ENOENT);
+	CHECK(lstat(record, &after) != 0 && errno == ENOENT);
+	CHECK(access("prefix/localtime.darling-new", F_OK) != 0 && errno == ENOENT);
 
 	free(zones);
 	snprintf(target, sizeof(target), "rm -r '%s'", root);

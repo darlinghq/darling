@@ -31,9 +31,11 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 bool launcherTimeZoneName(const char* localtimePath, const char* zoneDirectory, char* name, size_t size);
 
 // Points a prefix's localtime link at what macOS has there, LAUNCHER_ZONEINFO_DIR/<zone>, or at the host's own
-// file (LAUNCHER_HOST_LOCALTIME) if zone is NULL. Leaves the link alone if it is right already, and a file
-// that is no link in any case. Returns 0, or -1 with errno set.
-int launcherSetLocaltimeLink(const char* path, const char* zone);
+// file (LAUNCHER_HOST_LOCALTIME) if zone is NULL. Only a missing link, the install layout's link
+// (LAUNCHER_HOST_LOCALTIME) and the link written here last are replaced. Anything else is a time zone set in
+// the prefix, and stays. record is the path of a link with the target that was written last.
+// Returns 0, or -1 with errno set.
+int launcherSetLocaltimeLink(const char* path, const char* record, const char* zone);
 
 #define LAUNCHER_ZONEINFO_DIR "/var/db/timezone/zoneinfo"
 #define LAUNCHER_HOST_LOCALTIME "/Volumes/SystemRoot/etc/localtime"

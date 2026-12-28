@@ -185,7 +185,8 @@ cc -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -Isrc/startup tests/launcher/timezone.
 ```
 
 covers the zone name taken from the host's `/etc/localtime` and the link a prefix gets as its own
-(`/var/db/timezone/zoneinfo/<zone>`, as on macOS), also when the host's file names no zone.
+(`/var/db/timezone/zoneinfo/<zone>`, as on macOS), also when the host's file names no zone, and that a time zone
+set in the prefix stays.
 
 ## Host paths in the guest
 

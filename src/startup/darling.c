@@ -3366,12 +3366,13 @@ void ensureZoneinfoLink()
 // name of the time zone from that link (Mac OS X 10.14.4 and macOS 26 were looked at). The install
 // layout's link to the host's /etc/localtime gives the right time but no name: whoever does not follow
 // it to the end uses GMT. So the prefix gets a link that names the host's zone, and follows the host at
-// each start. A host whose file names no zone keeps the layout's link. A running container has the
-// prefix mounted, so it is left for the next start.
+// each start, until a time zone is set in the prefix: private/var/db/darling-localtime holds what was
+// written here last, and any other link stays. A host whose file names no zone keeps the layout's link. A
+// running container has the prefix mounted, so it is left for the next start.
 void ensureLocaltimeLink()
 {
-	const char* dirs[] = { "/private", "/private/etc" };
-	char path[4096], zone[256];
+	const char* dirs[] = { "/private", "/private/etc", "/private/var", "/private/var/db" };
+	char path[4096], record[4096], zone[256];
 
 	if (getInitProcess() != 0)
 		return;
@@ -3392,7 +3393,8 @@ void ensureLocaltimeLink()
 	}
 
 	snprintf(path, sizeof(path), "%s/private/etc/localtime", prefix);
-	if (launcherSetLocaltimeLink(path, named ? zone : NULL) != 0)
+	snprintf(record, sizeof(record), "%s/private/var/db/darling-localtime", prefix);
+	if (launcherSetLocaltimeLink(path, record, named ? zone : NULL) != 0)
 		fprintf(stderr, "Cannot link %s: %s\n", path, strerror(errno));
 
 	restoreRootIds();
