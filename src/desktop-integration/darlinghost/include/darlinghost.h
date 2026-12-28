@@ -4,6 +4,15 @@
 // struct by value, no function pointers, at most 8 arguments. Struct fields are int32/uint32, so the layout is the same
 // on i386, ppc32, x86_64 and arm64. API structs are in the caller's native byte order; a 64-bit value is two fields
 // (x_lo, x_hi) read and written through dh_u64/dh_i64/dh_set_u64.
+//
+// So far only dh_connect and dh_disconnect do real work. Every other call returns DH_E_UNSUPPORTED after its argument checks, on every
+// connection; the comments below are the contract that the channels will implement.
+//
+// Threads. Every dh_* call may be made from any thread, and calls on one connection may overlap: a wait on one channel never holds up a
+// call on another. On one channel, at most one thread at a time per direction: one that writes, presents or submits, and one that reads
+// events or frames. (Video decoding: submit and flush are one direction; next, copy_frame and release the other.) Closing a channel or
+// disconnecting while another thread is inside a call on it is memory-safe: that call returns DH_E_HANDLE, or its normal result if it had
+// already finished its work. A channel handle is never reused while the provider runs, so a late call cannot reach a newer channel.
 #ifndef DARLINGHOST_H
 #define DARLINGHOST_H
 #include <stdint.h>
@@ -27,10 +36,12 @@ extern "C" {
 #define DH_E_INVAL (-1)
 #define DH_E_HANDLE (-2)
 #define DH_E_VERSION (-3)
-#define DH_E_LIMIT (-4)
+#define DH_E_LIMIT (-4)       /* over a cap: rectangles, connections (8 per process), channels (32 per connection), shared memory (512 MiB per
+                                 connection), or a total over all clients. A channel that is still closing counts, so a create right after
+                                 a destroy can get this: then try again after a short wait */
 #define DH_E_TOO_BIG (-5)
 #define DH_E_TIMEOUT (-6)
-#define DH_E_DISCONNECTED (-7)
+#define DH_E_DISCONNECTED (-7) /* the provider closed the connection or channel by policy */
 #define DH_E_FAULT (-8)       /* a guest pointer or buffer is outside the guest window or unreadable/unwritable */
 #define DH_E_PROVIDER (-9)    /* host framework error; detail in an out field where a call has one */
 #define DH_E_UNSUPPORTED (-10)
@@ -50,7 +61,7 @@ extern "C" {
 #define DH_EV_MOUSE_DOWN 2u
 #define DH_EV_MOUSE_UP 3u
 #define DH_EV_MOUSE_DRAG 4u
-#define DH_EV_SCROLL 5u /* integer units */
+#define DH_EV_SCROLL 5u /* code: DH_SCROLL_CODE */
 #define DH_EV_KEY_DOWN 6u
 #define DH_EV_KEY_UP 7u
 #define DH_EV_TEXT 8u
@@ -60,6 +71,10 @@ extern "C" {
 #define DH_EV_RESIZE 12u /* resize or scale changed */
 #define DH_EV_SCREEN_CHANGED 13u /* connection queue (win 0) */
 #define DH_EV_PRESENT_DONE 14u /* code = present_count */
+/* dh_event.code of DH_EV_SCROLL: whole lines, dx in the high and dy in the low 16 bits, both signed. The sender limits them to that range. */
+#define DH_SCROLL_CODE(dx, dy) (((uint32_t)(uint16_t)(dx) << 16) | (uint16_t)(dy))
+#define DH_SCROLL_DX(code) ((int32_t)(int16_t)((uint32_t)(code) >> 16))
+#define DH_SCROLL_DY(code) ((int32_t)(int16_t)((uint32_t)(code) & 0xffffu))
 /* dh_event.flags */
 #define DH_EVF_REPEAT 0x1u
 #define DH_EVF_INSIDE 0x2u
@@ -83,7 +98,7 @@ extern "C" {
 #define DH_STYLE_BORDERLESS 0x10u
 /* dh_window_set what */
 #define DH_WSET_TITLE 1u /* utf8 */
-#define DH_WSET_FRAME 2u /* d->x, y, w, h */
+#define DH_WSET_FRAME 2u /* d->x, y, w, h, scale_pct */
 #define DH_WSET_SHOW 3u
 #define DH_WSET_HIDE 4u
 
@@ -132,6 +147,10 @@ typedef struct dh_window_desc {
 	uint32_t w, h, max_w, max_h, style, scale_pct, pixel_order, alpha;
 } dh_window_desc;
 
+/* Largest window edge in pixels. The limit may grow: use the constant, never the number, and treat DH_E_INVAL as "too large". */
+#define DH_WINDOW_MAX_DIM 4096u
+/* dh_present_desc.flags: ask for a DH_EV_PRESENT_DONE event for this present */
+#define DH_PRESENT_NOTIFY 0x1u
 #define DH_MAX_RECTS 16u /* dh_present: more is DH_E_LIMIT */
 
 typedef struct dh_present_desc {
@@ -140,7 +159,6 @@ typedef struct dh_present_desc {
 
 typedef struct dh_rect { int32_t x, y, w, h; } dh_rect;
 
-// An index past the last screen is DH_E_INVAL.
 typedef struct dh_screen_info_s {
 	int32_t x, y; /* origin in global points */
 	uint32_t w, h /* points */, scale_pct, refresh_mhz;
@@ -148,6 +166,13 @@ typedef struct dh_screen_info_s {
 	uint32_t vis_w, vis_h;
 } dh_screen_info_t;
 
+/* Mouse and scroll events: x, y are surface pixels at the size and scale the client was last told (by dh_window_create, then by each
+   DH_EV_RESIZE in queue order), clamped to that size. DH_EVF_INSIDE is decided before the clamping: the pointer was inside the window.
+   Mouse events: code is the button, 0 left, 1 right, 2 and up the others; 0 for MOUSE_MOVE. MOUSE_DRAG comes only while a button is down.
+   DH_EV_SCROLL: signs as in NSEvent deltaX and deltaY: dy above 0 scrolls up, dx above 0 left. Both 0 is never sent.
+   DH_EV_RESIZE: x, y the new size in pixels, code the new scale_pct. DH_EV_TEXT carries the DH_EVF_REPEAT of its key.
+   DH_EV_PRESENT_DONE comes only for a present with DH_PRESENT_NOTIFY, and to an attached test driver.
+   DH_EV_APP_ACTIVATE and DH_EV_SCREEN_CHANGED come only on the connection queue (win 0), all others only on a window. */
 typedef struct dh_event {
 	uint32_t type, flags;
 	int32_t x, y; /* top-left origin, surface pixels */
@@ -217,24 +242,50 @@ static inline int64_t dh_i64(uint32_t lo, uint32_t hi) { return (int64_t)dh_u64(
 static inline void dh_set_u64(uint32_t *lo, uint32_t *hi, uint64_t v) { *lo = (uint32_t)v; *hi = (uint32_t)(v >> 32); }
 
 /* timeout_us: 0 polls, DH_WAIT_FOREVER blocks. Every buffer argument carries buf_bytes and is checked against it. */
+/* flags: DH_OFFSCREEN, DH_TEST or 0. The client refuses a provider mode it did not ask for with DH_E_PROVIDER: a --test provider unless it passes
+   DH_TEST or was launched with DH_PROVIDER_MODE=test (as dh-run --test does), also if it passes DH_OFFSCREEN; an --offscreen provider if flags is 0.
+   A connection is offscreen if the client asked for it OR the provider runs offscreen, so a program launched in test mode is, with flags 0 too.
+   A connection belongs to the process that made it and ends when that process exits or execs. */
 int32_t dh_connect(uint32_t api_version, uint32_t flags, uint32_t *conn, uint32_t *provider_version, uint32_t *provider_mode);
 int32_t dh_disconnect(uint32_t conn);
-/* native only; emulated: DH_E_UNSUPPORTED. Doorbells coalesce: a caller that waits on the port itself must call the channel's own
-   poll call (dh_next_event, dh_vdec_next) with timeout 0 until it returns nothing before it waits again. */
+/* Native guests only; emulated ones get DH_E_UNSUPPORTED and poll. ch: a channel, or 0 for the connection queue. *port_name is a port to receive
+   on. It belongs to the library: do not deallocate it, destroy it or change its attributes. It is valid until the channel is closed (ch 0: until
+   dh_disconnect). Doorbells coalesce: one message can stand for several events. A caller that waits on the port itself
+     1. takes the message out first,
+     2. then calls the channel's own poll call (dh_next_event, dh_vdec_next) with timeout 0 until it returns something other than DH_OK,
+     3. and only then, if that was DH_E_TIMEOUT (empty), waits again. Any other result means that no more doorbells will come. Reading the queue before taking the message can lose a wake-up. */
 int32_t dh_doorbell_port(uint32_t conn, uint32_t ch, uint32_t *port_name);
 
-/* window: GUI, Classic */
+/* window: GUI, Classic. The provider cannot show a window yet: on a connection that is not offscreen (see dh_connect) dh_window_create and
+   dh_screen_info return DH_E_UNSUPPORTED.
+   dh_window_create: x, y must be 0. w, h: the size in PIXELS at scale_pct, 1..max_w and 1..max_h. max_w, max_h: the largest size the window
+   will ever have, 1..DH_WINDOW_MAX_DIM, at every scale it can have; the shared memory is reserved for it. style: known DH_STYLE_* bits only.
+   scale_pct: device pixels per point times 100, 50..400. pixel_order, alpha: one of DH_PIX_*, DH_ALPHA_*. Anything else is DH_E_INVAL. *win is never 0: that is the connection queue. */
 int32_t dh_window_create(uint32_t conn, const dh_window_desc *d, uint32_t *win);
+/* DH_WSET_FRAME: x, y is the top-left corner in global points, origin at the top-left of the primary screen, y down, each within +-1,000,000. w, h is
+   the size in PIXELS at the scale_pct of THIS call (50..400, not 0), within the window's max_w and max_h; anything else is DH_E_INVAL. A size or scale other than the one last told to the window comes back as
+   a DH_EV_RESIZE. DH_WSET_TITLE: buf_bytes bytes of UTF-8 without a NUL; more than 512 is DH_E_TOO_BIG, invalid UTF-8 DH_E_INVAL.
+   d may be NULL for TITLE, SHOW and HIDE; SHOW and HIDE read no other argument. */
 int32_t dh_window_set(uint32_t conn, uint32_t win, uint32_t what, const dh_window_desc *d, const void *utf8, uint32_t buf_bytes);
+/* The window's doorbell port goes with it: a run loop source made from the port must be invalidated BEFORE this call. Pending events are dropped. */
 int32_t dh_window_destroy(uint32_t conn, uint32_t win);
+/* index 0, 1, ...; past the last screen: DH_E_INVAL. x, y are global points as for DH_WSET_FRAME. The first call opens the connection queue. */
 int32_t dh_screen_info(uint32_t conn, uint32_t index, dh_screen_info_t *out);
 int32_t dh_present(uint32_t conn, uint32_t win, const dh_present_desc *pd, const void *pixels, uint32_t buf_bytes,
                    const dh_rect *rects, uint32_t n_rects);
-/* dh_present: n_rects 0 is a full frame (rects may then be NULL), so a caller with no damage must not call it at all. NULL rects
-   with n_rects > 0 is DH_E_INVAL, checked first. More than DH_MAX_RECTS is DH_E_LIMIT and nothing is presented; the caller may merge its rects or present again with n_rects 0. */
+/* dh_present: pd->w, h: the frame in PIXELS, within the window's max_w and max_h. stride_px, in pixels, is at least w; buf_bytes covers
+   ((h - 1) * stride_px + w) * 4. scale_pct 50..400. flags: DH_PRESENT_NOTIFY or 0. Anything else is DH_E_INVAL.
+   rects: surface pixels, top-left origin, each inside the frame and not empty. n_rects 0 is a full frame (rects may then be NULL), so a
+   caller with no damage must not call it at all. NULL rects with n_rects > 0 is DH_E_INVAL, checked first. More than DH_MAX_RECTS is
+   DH_E_LIMIT and nothing is presented; the caller may merge its rects or present again with n_rects 0. The first present, and one with a new
+   size or scale, is always taken as a full frame.
+   The pixels are copied before the call returns. It waits up to 2 s for the window's memory, then returns DH_E_TIMEOUT with nothing presented. */
+/* An empty queue with timeout_us 0 is DH_E_TIMEOUT. */
 int32_t dh_next_event(uint32_t conn, uint32_t win, dh_event *ev, uint32_t timeout_us);
+/* BGRA bytes for every pixel_order. A buffer that is too small is DH_E_TOO_BIG, with *w and *h filled in. DH_E_TIMEOUT as for dh_present. */
 int32_t dh_readback(uint32_t conn, uint32_t win, void *out, uint32_t buf_bytes, uint32_t stride_px, uint32_t *w, uint32_t *h,
                     uint32_t *present_count);
+/* Event types 1 to 13: PRESENT_DONE cannot be forged. APP_ACTIVATE and SCREEN_CHANGED only with win 0, the others only with a window. */
 int32_t dh_inject_event(uint32_t conn, uint32_t win, const dh_event *ev);
 int32_t dh_test_readback(uint32_t conn, const dh_test_target *t, void *out, uint32_t buf_bytes, uint32_t stride_px,
                          uint32_t *w, uint32_t *h, uint32_t *present_count);
