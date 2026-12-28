@@ -947,6 +947,40 @@ static void check_program_work(enum classic_model model, const char *label)
 	teardown(&s);
 }
 
+/* A program that computes in compiled code is told to the Classic layer like an interpreted one */
+static void check_compiled_work(void)
+{
+	static const char *const modes[] = { NULL, "1", "eager" };
+	static struct sc s;
+	const char *env = getenv("DARLING_M68K_JIT");
+	char *was = env ? strdup(env) : NULL;
+	char what[160];
+	uint32_t interpreted = 0;
+	int i;
+
+	for (i = 0; i < 3; i++) {
+		if (modes[i])
+			setenv("DARLING_M68K_JIT", modes[i], 1);
+		else
+			unsetenv("DARLING_M68K_JIT");
+		if (setup(&s, CLASSIC_MODEL_68030)) {
+			/* MOVE.W #59999,D0; DBRA D0,self; RTS */
+			PUT(&s, APP(&s), 0x303C, 59999, 0x51C8, 0xFFFE, 0x4E75);
+			int ran = work_of(&s) == 0;
+			if (i == 0)
+				interpreted = classic_test_insns;
+			snprintf(what, sizeof what, "JIT %s: the instructions are told as when interpreted", modes[i] ? modes[i] : "unset");
+			CHECK(what, ran && classic_test_insns == interpreted && classic_test_insns >= 60000);
+		}
+		teardown(&s);
+	}
+	if (was)
+		setenv("DARLING_M68K_JIT", was, 1);
+	else
+		unsetenv("DARLING_M68K_JIT");
+	free(was);
+}
+
 /* The run loop tells classic_windows.c how deep the application's thread is on the engine */
 static void check_program_depth(enum classic_model model, const char *label)
 {
@@ -3029,6 +3063,7 @@ int main(int argc, char **argv)
 	check_neutral_traps();
 	check_program_work(CLASSIC_MODEL_68000, "68000");
 	check_program_work(CLASSIC_MODEL_68030, "68030");
+	check_compiled_work();
 	check_program_depth(CLASSIC_MODEL_68000, "68000");
 	check_program_depth(CLASSIC_MODEL_68030, "68030");
 	check_model(CLASSIC_MODEL_68000, "68000");

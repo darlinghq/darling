@@ -195,6 +195,46 @@ static void test_instructions(m68k_ctx* ctx)
 		"the counts of several runs add up");
 }
 
+static void* guard_page(uint32_t at);
+static void unguard_page(uint32_t at);
+
+// compiled code counts like the interpreter, also up to a fault inside it
+static void test_instructions_jit(void)
+{
+	const char* env = getenv("DARLING_M68K_JIT");
+	char* was = env ? strdup(env) : NULL;
+	const char* modes[] = { NULL, "1", "eager" };
+	const uint32_t bad = CODE + 0x4000;
+	guard_page(bad);
+	for (int i = 0; i < 3; i++)
+	{
+		if (modes[i])
+			setenv("DARLING_M68K_JIT", modes[i], 1);
+		else
+			unsetenv("DARLING_M68K_JIT");
+		m68k_ctx* ctx = create(M68K_MODEL_68030);
+		if (!ctx)
+			continue;
+		// MOVE.L #1000,D0; then SUBQ.L #1,D0; BEQ.W to the inaccessible page; BRA back. Compiled code reads the target of a
+		// taken branch, so the fault of the last round is raised inside it
+		PUT(CODE, 0x203C, 0, 1000, 0x5380, 0x6700, (uint16_t) (bad - (CODE + 10)), 0x60F8);
+		check(M68K_EVENT_KIND(run_code(ctx, 0)) == M68K_EVENT_FAULT && m68k_instructions(ctx) == 2999,
+			"interpreted and compiled code count alike, up to a fault");
+#ifdef M68K_JIT
+		uint64_t blocks = 0, compiled = 0;
+		if (modes[i])
+			check(m68k_jit_stats(ctx, &blocks, &compiled) && compiled > 2000, "the loop ran in compiled code");
+#endif
+		m68k_destroy(ctx);
+	}
+	unguard_page(bad);
+	if (was)
+		setenv("DARLING_M68K_JIT", was, 1);
+	else
+		unsetenv("DARLING_M68K_JIT");
+	free(was);
+}
+
 static uint32_t guest_read32(m68k_ctx* ctx, uint32_t at)
 {
 	PUT(CODE, 0x2039, HI(at), LO(at), END);   // MOVE.L (at).L,D0
@@ -848,6 +888,7 @@ int main(void)
 	test_clock(ctx);
 	test_faults(ctx);
 	test_instructions(ctx);
+	test_instructions_jit();
 
 	m68k_destroy(ctx);
 
