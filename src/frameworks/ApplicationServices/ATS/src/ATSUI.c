@@ -42,6 +42,7 @@ struct OpaqueATSUStyle {
 	struct AttributeSet attributes;
 	struct Variation *variations;
 	size_t variationCount;
+	URefCon refCon;
 };
 
 struct Run {
@@ -69,6 +70,9 @@ struct OpaqueATSUTextLayout {
 	UniCharArrayOffset *softBreaks;
 	size_t softBreakCount;
 	Boolean transientFontMatching;
+	URefCon refCon;
+	ATSUHighlightMethod highlightMethod;
+	ATSURGBAlphaColor background;    // what unhighlighting paints with kRedrawHighlighting
 };
 
 // QUIRK: the point size of a style that has none set is 13, which is what the system's application font size is.
@@ -1638,6 +1642,570 @@ OSStatus ATSUDrawText(ATSUTextLayout iTextLayout, UniCharArrayOffset iLineOffset
 #endif
 	return noErr;
 }
+
+// ---------------------------------------------------------------- object state
+
+OSStatus ATSUSetStyleRefCon(ATSUStyle iStyle, URefCon iRefCon)
+{
+	struct OpaqueATSUStyle *s = styleOf(iStyle);
+	if (!s)
+		return kATSUInvalidStyleErr;
+	s->refCon = iRefCon;
+	return noErr;
+}
+
+OSStatus ATSUGetStyleRefCon(ATSUStyle iStyle, URefCon *oRefCon)
+{
+	struct OpaqueATSUStyle *s = styleOf(iStyle);
+	if (!s)
+		return kATSUInvalidStyleErr;
+	if (!oRefCon)
+		return paramErr;
+	*oRefCon = s->refCon;
+	return noErr;
+}
+
+OSStatus ATSUStyleIsEmpty(ATSUStyle iStyle, Boolean *oIsClear)
+{
+	struct OpaqueATSUStyle *s = styleOf(iStyle);
+	if (!s)
+		return kATSUInvalidStyleErr;
+	if (!oIsClear)
+		return paramErr;
+	*oIsClear = s->attributes.count == 0 && s->variationCount == 0;
+	return noErr;
+}
+
+OSStatus ATSUSetTextLayoutRefCon(ATSUTextLayout iTextLayout, URefCon iRefCon)
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(iTextLayout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	l->refCon = iRefCon;
+	return noErr;
+}
+
+OSStatus ATSUGetTextLayoutRefCon(ATSUTextLayout iTextLayout, URefCon *oRefCon)
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(iTextLayout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	if (!oRefCon)
+		return paramErr;
+	*oRefCon = l->refCon;
+	return noErr;
+}
+
+OSStatus ATSUGetTransientFontMatching(ATSUTextLayout iTextLayout, Boolean *oTransientFontMatching)
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(iTextLayout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	if (!oTransientFontMatching)
+		return paramErr;
+	*oTransientFontMatching = l->transientFontMatching;
+	return noErr;
+}
+
+// Nothing is cached: Core Text objects are made for each use.
+OSStatus ATSUClearLayoutCache(ATSUTextLayout iTextLayout, UniCharArrayOffset iLineStart)
+{
+	return layoutOf(iTextLayout) ? noErr : kATSUInvalidTextLayoutErr;
+}
+
+static OSStatus clearControls(struct AttributeSet *set, ItemCount count, const ATSUAttributeTag tags[], Boolean layout)
+{
+	if (count == kATSUClearAll || (count == 0 && !tags)) {
+		setFree(set);
+		return noErr;
+	}
+	if (count > 0 && !tags)
+		return paramErr;
+	for (ItemCount i = 0; i < count; i++)
+		if (!isLayoutTag(tags[i], layout))
+			return kATSUInvalidAttributeTagErr;
+	for (ItemCount i = 0; i < count; i++)
+		setRemove(set, tags[i]);
+	return noErr;
+}
+
+OSStatus ATSUClearLayoutControls(ATSUTextLayout iTextLayout, ItemCount iTagCount, const ATSUAttributeTag iTag[])
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(iTextLayout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	return clearControls(&l->controls, iTagCount, iTag, true);
+}
+
+OSStatus ATSUClearLineControls(ATSUTextLayout iTextLayout, UniCharArrayOffset iLineStart, ItemCount iTagCount,
+		const ATSUAttributeTag iTag[])
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(iTextLayout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	iLineStart = resolveLineStart(l, iLineStart);
+	if (iLineStart < l->offset || iLineStart > layoutEnd(l))
+		return kATSUInvalidTextRangeErr;
+	struct LineControls *line = lineFind(l, iLineStart, false);
+	static struct AttributeSet none = {NULL, 0};
+	return clearControls(line ? &line->attributes : &none, iTagCount, iTag, false);
+}
+
+static void describeSet(const struct AttributeSet *set, ATSUAttributeInfo info[], ItemCount size, ItemCount *count)
+{
+	if (count)
+		*count = (ItemCount) set->count;
+	for (size_t i = 0; info && i < size && i < set->count; i++) {
+		info[i].fTag = set->items[i].tag;
+		info[i].fValueSize = set->items[i].size;
+	}
+}
+
+OSStatus ATSUGetAllLayoutControls(ATSUTextLayout iTextLayout, ATSUAttributeInfo oAttributeInfoArray[],
+		ItemCount iTagValuePairArraySize, ItemCount *oTagValuePairCount)
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(iTextLayout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	describeSet(&l->controls, oAttributeInfoArray, iTagValuePairArraySize, oTagValuePairCount);
+	return noErr;
+}
+
+OSStatus ATSUGetAllLineControls(ATSUTextLayout iTextLayout, UniCharArrayOffset iLineStart, ATSUAttributeInfo oAttributeInfoArray[],
+		ItemCount iTagValuePairArraySize, ItemCount *oTagValuePairCount)
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(iTextLayout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	iLineStart = resolveLineStart(l, iLineStart);
+	if (iLineStart < l->offset || iLineStart > layoutEnd(l))
+		return kATSUInvalidTextRangeErr;
+	static const struct AttributeSet none = {NULL, 0};
+	struct LineControls *line = lineFind(l, iLineStart, false);
+	describeSet(line ? &line->attributes : &none, oAttributeInfoArray, iTagValuePairArraySize, oTagValuePairCount);
+	return noErr;
+}
+
+// The attributes that every style run of the range has set to the same bytes.
+OSStatus ATSUGetContinuousAttributes(ATSUTextLayout iTextLayout, UniCharArrayOffset iOffset, UniCharCount iLength, ATSUStyle oStyle)
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(iTextLayout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	struct OpaqueATSUStyle *out = styleOf(oStyle);
+	if (!out)
+		return kATSUInvalidStyleErr;
+	resolveRange(l, &iOffset, &iLength);
+	if (!rangeValid(l, iOffset, iLength))
+		return kATSUInvalidTextRangeErr;
+	ATSUClearStyle(out);
+	const struct Run *first = runAt(l, iOffset);
+	const struct OpaqueATSUStyle *base = first ? styleOf(first->style) : NULL;
+	if (!base)
+		return noErr;
+	for (size_t i = 0; i < base->attributes.count; i++) {
+		const struct Attribute *a = &base->attributes.items[i];
+		Boolean continuous = true;
+		for (UniCharArrayOffset at = iOffset + 1; continuous && at < iOffset + iLength; at++) {
+			const struct Run *r = runAt(l, at);
+			const struct OpaqueATSUStyle *s = r ? styleOf(r->style) : NULL;
+			const struct Attribute *b = s ? setFind(&s->attributes, a->tag) : NULL;
+			continuous = b && b->size == a->size && memcmp(a->data, b->data, a->size) == 0;
+		}
+		if (continuous) {
+			OSStatus status = setPut(&out->attributes, a->tag, a->size, a->data);
+			if (status != noErr)
+				return status;
+		}
+	}
+	return noErr;
+}
+
+OSStatus ATSUBatchBreakLines(ATSUTextLayout iTextLayout, UniCharArrayOffset iRangeStart, UniCharCount iRangeLength,
+		ATSUTextMeasurement iLineWidth, ItemCount *oBreakCount)
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(iTextLayout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	resolveRange(l, &iRangeStart, &iRangeLength);
+	if (!rangeValid(l, iRangeStart, iRangeLength))
+		return kATSUInvalidTextRangeErr;
+	if (iLineWidth == kATSUUseLineControlWidth && controlFixed(l, iRangeStart, kATSULineWidthTag, 0) <= 0)
+		return paramErr;
+	ItemCount count = 0;
+	UniCharArrayOffset at = iRangeStart, end = iRangeStart + iRangeLength;
+	while (at < end) {
+		UniCharArrayOffset next = at;
+		OSStatus status = ATSUBreakLine(l, at, iLineWidth, true, &next);
+		if (status != noErr && status != kATSULineBreakInWord)
+			return status;
+		if (next <= at || next >= end)
+			break;
+		count++;
+		at = next;
+	}
+	if (oBreakCount)
+		*oBreakCount = count;
+	return noErr;
+}
+
+// ---------------------------------------------------------------- cursor movement
+
+// Whether the cursor may rest at the offset when it moves by the given unit. The ends of the text always count.
+static Boolean isCursorStop(const struct OpaqueATSUTextLayout *l, CFStringRef text, UniCharArrayOffset offset,
+		ATSUCursorMovementType type)
+{
+	if (offset <= l->offset || offset >= layoutEnd(l))
+		return true;
+	CFIndex i = (CFIndex) (offset - l->offset);
+	if (CFStringIsSurrogateLowCharacter(l->text[offset]) && CFStringIsSurrogateHighCharacter(l->text[offset - 1]))
+		return false;
+	switch (type) {
+		case kATSUByCharacter:
+			return true;
+		case kATSUByWord: {
+			// a word starts after white space
+			CFCharacterSetRef white = CFCharacterSetGetPredefined(kCFCharacterSetWhitespaceAndNewline);
+			return CFCharacterSetIsCharacterMember(white, l->text[offset - 1]) && !CFCharacterSetIsCharacterMember(white, l->text[offset]);
+		}
+		default:
+			return CFStringGetRangeOfComposedCharactersAtIndex(text, i).location == i;
+	}
+}
+
+static OSStatus moveCursor(ATSUTextLayout layout, UniCharArrayOffset from, ATSUCursorMovementType type, int step,
+		UniCharArrayOffset *to)
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(layout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	if (!to)
+		return paramErr;
+	if (from == kATSUFromTextBeginning)
+		from = l->offset;
+	if (from < l->offset || from > layoutEnd(l) || !l->text)
+		return kATSUInvalidTextRangeErr;
+	CFStringRef text = CFStringCreateWithCharactersNoCopy(kCFAllocatorDefault, l->text + l->offset, (CFIndex) l->length, kCFAllocatorNull);
+	if (!text)
+		return memFullErr;
+	if (step > 0 ? from < layoutEnd(l) : from > l->offset) {
+		do
+			from += step;
+		while (!isCursorStop(l, text, from, type));
+	}
+	CFRelease(text);
+	*to = from;
+	return noErr;
+}
+
+OSStatus ATSUNextCursorPosition(ATSUTextLayout iTextLayout, UniCharArrayOffset iOldOffset, ATSUCursorMovementType iMovementType,
+		UniCharArrayOffset *oNewOffset)
+{
+	return moveCursor(iTextLayout, iOldOffset, iMovementType, 1, oNewOffset);
+}
+
+OSStatus ATSUPreviousCursorPosition(ATSUTextLayout iTextLayout, UniCharArrayOffset iOldOffset,
+		ATSUCursorMovementType iMovementType, UniCharArrayOffset *oNewOffset)
+{
+	return moveCursor(iTextLayout, iOldOffset, iMovementType, -1, oNewOffset);
+}
+
+// Whether the character at the offset runs from right to left.
+static Boolean rightToLeftAt(struct OpaqueATSUTextLayout *l, UniCharArrayOffset offset)
+{
+	if (offset == kATSUFromTextBeginning)
+		offset = l->offset;
+	if (offset < l->offset || offset >= layoutEnd(l))
+		return false;
+	UniCharArrayOffset lineStart = lineStartOf(l, offset);
+	CTLineRef line = makeLine(l, lineStart, lineEndOf(l, lineStart) - lineStart, lineStart);
+	if (!line)
+		return false;
+	Boolean result = false;
+	CFArrayRef runs = CTLineGetGlyphRuns(line);
+	for (CFIndex i = 0; i < CFArrayGetCount(runs); i++) {
+		CTRunRef run = (CTRunRef) CFArrayGetValueAtIndex(runs, i);
+		CFRange range = CTRunGetStringRange(run);
+		CFIndex at = (CFIndex) (offset - lineStart);
+		if (at >= range.location && at < range.location + range.length)
+			result = (CTRunGetStatus(run) & kCTRunStatusRightToLeft) != 0;
+	}
+	CFRelease(line);
+	return result;
+}
+
+OSStatus ATSURightwardCursorPosition(ATSUTextLayout iTextLayout, UniCharArrayOffset iOldOffset,
+		ATSUCursorMovementType iMovementType, UniCharArrayOffset *oNewOffset)
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(iTextLayout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	return moveCursor(iTextLayout, iOldOffset, iMovementType, rightToLeftAt(l, iOldOffset) ? -1 : 1, oNewOffset);
+}
+
+OSStatus ATSULeftwardCursorPosition(ATSUTextLayout iTextLayout, UniCharArrayOffset iOldOffset,
+		ATSUCursorMovementType iMovementType, UniCharArrayOffset *oNewOffset)
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(iTextLayout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	return moveCursor(iTextLayout, iOldOffset, iMovementType, rightToLeftAt(l, iOldOffset) ? 1 : -1, oNewOffset);
+}
+
+OSStatus ATSUOffsetToCursorPosition(ATSUTextLayout iTextLayout, UniCharArrayOffset iOffset, Boolean iIsLeading,
+		ATSUCursorMovementType iMovementType, ATSUCaret *oMainCaret, ATSUCaret *oSecondCaret, Boolean *oCaretIsSplit)
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(iTextLayout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	if (iOffset == kATSUFromTextBeginning)
+		iOffset = l->offset;
+	if (iOffset < l->offset || iOffset > layoutEnd(l) || !l->text)
+		return kATSUInvalidTextRangeErr;
+	// an offset inside a unit gets the caret at the start of the unit
+	UniCharArrayOffset start = iOffset;
+	OSStatus status = moveCursor(iTextLayout, iOffset < layoutEnd(l) ? iOffset + 1 : iOffset, iMovementType, -1, &start);
+	if (status != noErr)
+		return status;
+	if (iOffset == layoutEnd(l))
+		start = iOffset;
+	return ATSUOffsetToPosition(iTextLayout, start, iIsLeading, oMainCaret, oSecondCaret, oCaretIsSplit);
+}
+
+OSStatus ATSUPositionToCursorOffset(ATSUTextLayout iTextLayout, ATSUTextMeasurement iLocationX, ATSUTextMeasurement iLocationY,
+		ATSUCursorMovementType iMovementType, UniCharArrayOffset *ioPrimaryOffset, Boolean *oIsLeading,
+		UniCharArrayOffset *oSecondaryOffset)
+{
+	Boolean leading = false;
+	OSStatus status = ATSUPositionToOffset(iTextLayout, iLocationX, iLocationY, ioPrimaryOffset, &leading, NULL);
+	if (status != noErr)
+		return status;
+	UniCharArrayOffset offset = *ioPrimaryOffset, before = offset, after = offset;
+	struct OpaqueATSUTextLayout *l = layoutOf(iTextLayout);
+	if (offset > l->offset && offset < layoutEnd(l)) {
+		status = moveCursor(iTextLayout, offset + 1, iMovementType, -1, &before);
+		if (status == noErr)
+			status = moveCursor(iTextLayout, offset - 1, iMovementType, 1, &after);
+		if (status != noErr)
+			return status;
+		if (before != offset) {
+			// inside a unit: its nearer edge
+			ATSUCaret a, b, at;
+			ATSUTextMeasurement x = iLocationX, y = iLocationY;
+			if (basePoint(&x, &y) && ATSUOffsetToPosition(iTextLayout, before, true, &a, NULL, NULL) == noErr
+					&& ATSUOffsetToPosition(iTextLayout, after, true, &b, NULL, NULL) == noErr)
+				*ioPrimaryOffset = llabs((long long) x - a.fX) <= llabs((long long) x - b.fX) ? before : after;
+			else
+				*ioPrimaryOffset = before;
+			leading = *ioPrimaryOffset == before;
+		}
+	}
+	if (oIsLeading) *oIsLeading = leading;
+	if (oSecondaryOffset) *oSecondaryOffset = *ioPrimaryOffset;
+	return noErr;
+}
+
+#ifndef __LP64__
+// ---------------------------------------------------------------- highlighting
+
+// The box of the range on its line: between the positions of its two ends, from the ascent to the descent of the line (the
+// line's controls replace either). Text of mixed direction gets the one box between the two ends. Without a Quartz context
+// among the layout controls the coordinates are those of the current port, y down; with one, y is up.
+static OSStatus highlightBox(struct OpaqueATSUTextLayout *l, ATSUTextMeasurement x, ATSUTextMeasurement y,
+		UniCharArrayOffset start, UniCharCount length, Boolean yUp, CGRect *box, UniCharArrayOffset *lineStartOut,
+		UniCharCount *lineLengthOut)
+{
+	resolveRange(l, &start, &length);
+	if (!rangeValid(l, start, length))
+		return kATSUInvalidTextRangeErr;
+	UniCharArrayOffset lineStart = lineStartOf(l, start), lineEnd = lineEndOf(l, lineStart);
+	if (start + length > lineEnd)
+		length = lineEnd - start;
+	CTLineRef line = makeLine(l, lineStart, lineEnd - lineStart, lineStart);
+	if (!line)
+		return memFullErr;
+	CGFloat ascent, descent, leading;
+	CTLineGetTypographicBounds(line, &ascent, &descent, &leading);
+	double x0 = CTLineGetOffsetForStringIndex(line, (CFIndex) (start - lineStart), NULL);
+	double x1 = CTLineGetOffsetForStringIndex(line, (CFIndex) (start + length - lineStart), NULL);
+	CFRelease(line);
+	if (x1 < x0) { double t = x0; x0 = x1; x1 = t; }
+	Fixed set = controlRaw(l, lineStart, kATSULineAscentTag, 0x7FFFFFFF);
+	if (set != 0x7FFFFFFF)
+		ascent = UNFIXED(set);
+	set = controlRaw(l, lineStart, kATSULineDescentTag, 0x7FFFFFFF);
+	if (set != 0x7FFFFFFF)
+		descent = UNFIXED(set);
+	double flush = controlFract(l, lineStart, kATSULineFlushFactorTag);
+	double width = controlFixed(l, lineStart, kATSULineWidthTag, 0);
+	double origin = UNFIXED(x);
+	if (flush > 0 && width > 0) {
+		CTLineRef whole = makeLine(l, lineStart, lineEnd - lineStart, lineStart);
+		if (whole) {
+			origin += CTLineGetPenOffsetForFlush(whole, (CGFloat) flush, width);
+			CFRelease(whole);
+		}
+	}
+	double top = UNFIXED(y) - (yUp ? descent : ascent);
+	*box = CGRectMake((CGFloat) (origin + x0), (CGFloat) top, (CGFloat) (x1 - x0), (CGFloat) (ascent + descent));
+	if (lineStartOut)
+		*lineStartOut = lineStart;
+	if (lineLengthOut)
+		*lineLengthOut = lineEnd - lineStart;
+	return noErr;
+}
+
+static CGContextRef layoutContext(struct OpaqueATSUTextLayout *l)
+{
+	CGContextRef context = NULL;
+	ByteCount size = 0;
+	if (ATSUGetLayoutControl(l, kATSUCGContextTag, sizeof(context), &context, &size) != noErr)
+		return NULL;
+	return context;
+}
+
+static void boxToRect(CGRect box, Rect *r)
+{
+	r->left = (short) floor(box.origin.x);
+	r->top = (short) floor(box.origin.y);
+	// an empty range has no area, whatever the rounding of its position
+	r->right = box.size.width > 0 ? (short) ceil(box.origin.x + box.size.width) : r->left;
+	r->bottom = (short) ceil(box.origin.y + box.size.height);
+}
+
+OSStatus ATSUGetTextHighlight(ATSUTextLayout iTextLayout, ATSUTextMeasurement iTextBasePointX,
+		ATSUTextMeasurement iTextBasePointY, UniCharArrayOffset iHighlightStart, UniCharCount iHighlightLength,
+		RgnHandle oHighlightRegion)
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(iTextLayout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	if (!oHighlightRegion || !basePoint(&iTextBasePointX, &iTextBasePointY))
+		return paramErr;
+	CGRect box;
+	OSStatus status = highlightBox(l, iTextBasePointX, iTextBasePointY, iHighlightStart, iHighlightLength,
+			layoutContext(l) != NULL, &box, NULL, NULL);
+	if (status != noErr)
+		return status;
+	Rect r;
+	boxToRect(box, &r);
+	RectRgn(oHighlightRegion, &r);
+	return noErr;
+}
+
+// What is painted over the range: a colour with the given alpha, or the inversion of what is there.
+static OSStatus paintRange(ATSUTextLayout layout, ATSUTextMeasurement x, ATSUTextMeasurement y, UniCharArrayOffset start,
+		UniCharCount length, const ATSURGBAlphaColor *color, Boolean redrawText)
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(layout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	if (!basePoint(&x, &y))
+		return paramErr;
+	CGContextRef context = layoutContext(l);
+	CGRect box;
+	UniCharArrayOffset lineStart;
+	UniCharCount lineLength;
+	OSStatus status = highlightBox(l, x, y, start, length, context != NULL, &box, &lineStart, &lineLength);
+	if (status != noErr)
+		return status;
+	if (!context) {
+		// a port inverts, as QuickDraw does
+		CGrafPtr port = NULL;
+		GetPort(&port);
+		if (!port)
+			return paramErr;
+		Rect r;
+		boxToRect(box, &r);
+		InvertRect(&r);
+		return noErr;
+	}
+	CGContextSaveGState(context);
+	CGContextClipToRect(context, box);
+	if (color) {
+		CGContextSetRGBFillColor(context, color->red, color->green, color->blue, color->alpha);
+	} else {
+		CGContextSetBlendMode(context, kCGBlendModeDifference);
+		CGContextSetRGBFillColor(context, 1, 1, 1, 1);
+	}
+	CGContextFillRect(context, box);
+	if (redrawText)
+		status = ATSUDrawText(layout, lineStart, lineLength, x, y);
+	CGContextRestoreGState(context);
+	return status;
+}
+
+// The colour of the kRedrawHighlighting method: the kATSULineHighlightCGColorTag control, or a light blue.
+static ATSURGBAlphaColor highlightColor(struct OpaqueATSUTextLayout *l)
+{
+	ATSURGBAlphaColor c = {0.70f, 0.84f, 1.0f, 1.0f};
+	CGColorRef color = NULL;
+	ByteCount size = 0;
+	if (ATSUGetLayoutControl(l, kATSULineHighlightCGColorTag, sizeof(color), &color, &size) != noErr || !color)
+		return c;
+	const CGFloat *parts = CGColorGetComponents(color);
+	size_t count = CGColorGetNumberOfComponents(color);
+	if (count == 4)
+		c = (ATSURGBAlphaColor) {parts[0], parts[1], parts[2], parts[3]};
+	else if (count == 2)
+		c = (ATSURGBAlphaColor) {parts[0], parts[0], parts[0], parts[1]};
+	return c;
+}
+
+OSStatus ATSUHighlightText(ATSUTextLayout iTextLayout, ATSUTextMeasurement iTextBasePointX, ATSUTextMeasurement iTextBasePointY,
+		UniCharArrayOffset iHighlightStart, UniCharCount iHighlightLength)
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(iTextLayout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	Boolean redraw = l->highlightMethod == kRedrawHighlighting;
+	ATSURGBAlphaColor color = highlightColor(l);
+	return paintRange(iTextLayout, iTextBasePointX, iTextBasePointY, iHighlightStart, iHighlightLength,
+			redraw ? &color : NULL, redraw);
+}
+
+// With inversion, the same operation again takes the highlight away.
+OSStatus ATSUUnhighlightText(ATSUTextLayout iTextLayout, ATSUTextMeasurement iTextBasePointX,
+		ATSUTextMeasurement iTextBasePointY, UniCharArrayOffset iHighlightStart, UniCharCount iHighlightLength)
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(iTextLayout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	Boolean redraw = l->highlightMethod == kRedrawHighlighting;
+	return paintRange(iTextLayout, iTextBasePointX, iTextBasePointY, iHighlightStart, iHighlightLength,
+			redraw ? &l->background : NULL, redraw);
+}
+
+OSStatus ATSUHighlightInactiveText(ATSUTextLayout iTextLayout, ATSUTextMeasurement iTextBasePointX,
+		ATSUTextMeasurement iTextBasePointY, UniCharArrayOffset iHighlightStart, UniCharCount iHighlightLength)
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(iTextLayout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	ATSURGBAlphaColor color = highlightColor(l);
+	color.alpha = 0.5f;
+	return paintRange(iTextLayout, iTextBasePointX, iTextBasePointY, iHighlightStart, iHighlightLength, &color, false);
+}
+
+// A background redraw callback is not called yet (kATSUBackgroundCallback is refused): a callback of a CFM program is not a
+// function that native code can call.
+OSStatus ATSUSetHighlightingMethod(ATSUTextLayout iTextLayout, ATSUHighlightMethod iMethod,
+		const ATSUUnhighlightData *iUnhighlightData)
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(iTextLayout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	if (iMethod != kInvertHighlighting && iMethod != kRedrawHighlighting)
+		return paramErr;
+	if (iMethod == kRedrawHighlighting) {
+		if (!iUnhighlightData || iUnhighlightData->dataType != kATSUBackgroundColor)
+			return paramErr;
+		l->background = iUnhighlightData->unhighlightData.backgroundColor;
+	}
+	l->highlightMethod = iMethod;
+	return noErr;
+}
+#endif
 
 // ---------------------------------------------------------------- font matching
 
