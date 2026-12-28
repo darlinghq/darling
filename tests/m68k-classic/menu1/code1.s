@@ -188,6 +188,14 @@ main:
 	dbra d0,8b
 	move.w #1,G_RECORD + R_ITEMS_OK(a5)
 done:
+	| the keyboard equivalent of item 4: a VAR CHAR
+	move.l G_MENU(a5),-(sp)
+	move.w #4,-(sp)
+	move.w #0x5555,G_BUF(a5)
+	pea G_BUF(a5)
+	.word _GetItemCmd
+	move.w G_BUF(a5),G_RECORD + R_CMD(a5)
+
 	bsr write_result
 	.word _ExitToShell
 
