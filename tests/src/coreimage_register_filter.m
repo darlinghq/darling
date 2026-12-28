@@ -4,7 +4,7 @@
 // +[CIFilter registerFilterName:constructor:classAttributes:]: a filter requested by name comes from the
 // constructor registered for it.
 // https://developer.apple.com/documentation/coreimage/cifilterconstructor
-// The checks marked "own choice" are Darling's behaviour where the documentation says nothing.
+// Precedence, re-registration and the defaults were observed on macOS 26.7.3; the check marked "own choice" was not.
 // Prints OK, or the failures with a non-zero exit status.
 #import <CoreImage/CoreImage.h>
 #import <Foundation/Foundation.h>
@@ -37,9 +37,9 @@ static int failures;
 - (CIFilter *) filterWithName: (NSString *) name {
     calls++;
     // built on another filter that is requested by name
-    if ([name isEqual: @"Composed name"] || [name isEqual: @"CILanczosScaleTransform"])
+    if ([name isEqual: @"Composed name"])
         return [CIFilter filterWithName: @"CILanczosScaleTransform"];
-    return [name isEqual: @"Own name"] || [name isEqual: @"OwnFilter"] ? [[OwnFilter new] autorelease] : nil;
+    return [name isEqual: @"Own name"] || [name isEqual: @"OwnFilter"] || [name isEqual: @"CISepiaTone"] ? [[OwnFilter new] autorelease] : nil;
 }
 - (void) dealloc {
     if (deallocated != NULL)
@@ -85,12 +85,14 @@ int main(void) {
     objc_registerClassPair(made);
     CHECK([[CIFilter filterWithName: @"FilterMadeAtRunTime"] isKindOfClass: made]);
 
-    // own choice: a filter of Core Image is not replaced
+    // a constructor replaces a filter of Core Image, and also when it gives nil
     calls = constructor->calls;
-    [CIFilter registerFilterName: @"CILanczosScaleTransform" constructor: constructor classAttributes: nil];
-    CHECK([CIFilter filterWithName: @"CILanczosScaleTransform"] != nil && constructor->calls == calls);
+    [CIFilter registerFilterName: @"CISepiaTone" constructor: constructor classAttributes: nil];
+    CHECK([[CIFilter filterWithName: @"CISepiaTone"] isKindOfClass: [OwnFilter class]] && constructor->calls == calls + 1);
+    [CIFilter registerFilterName: @"CIGaussianBlur" constructor: constructor classAttributes: nil];
+    CHECK([CIFilter filterWithName: @"CIGaussianBlur"] == nil && constructor->calls == calls + 2);
 
-    // own choice: nothing is registered without a constructor or a name, a later constructor replaces the first
+    // own choice: nothing is registered without a constructor or a name. A later constructor replaces the first.
     [CIFilter registerFilterName: @"Own name" constructor: nil classAttributes: nil];
     [CIFilter registerFilterName: nil constructor: constructor classAttributes: nil];
     CHECK([CIFilter filterWithName: @"Own name"] != nil);
