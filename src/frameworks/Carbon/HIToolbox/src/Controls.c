@@ -2793,6 +2793,25 @@ static void drawBevelContent(ControlRef c, CGContextRef ctx, CGRect rect, bool d
 		drawString(ctx, c->title, rect, 0, c, dim);
 }
 
+#ifndef __LP64__
+extern Boolean _QDIsClassicEnvironment(void);
+#endif
+
+// Where the title of a classic program's push button may be drawn: the whole of the control's rectangle, which is what bounds a
+// control's drawing (Inside Macintosh: Macintosh Toolbox Essentials, Control Manager). Such a program's buttons are sized for the
+// 12-point system font of the classic system, and the title of ours is wider, so the theme's narrower label rectangle would cut it.
+static bool classicTitleCut(ControlRef c, CGRect* cut)
+{
+#ifndef __LP64__
+	if (c->cls == kClassPushButton && _QDIsClassicEnvironment())
+	{
+		*cut = localRect(c);
+		return true;
+	}
+#endif
+	return false;
+}
+
 static void drawButtonLike(ControlRef c, CGContextRef ctx)
 {
 	CGRect bounds = localRect(c);
@@ -2885,7 +2904,10 @@ static void drawButtonLike(ControlRef c, CGContextRef ctx)
 			CopyMenuItemTextAsCFString(c->menu, (MenuItemIndex) c->value, &text);
 			title = text;
 		}
-		drawStringIn(ctx, title, label, c->cls == kClassPushButton ? 0 : -1, c, c->cls == kClassPushButton && pressed ? 1 : 0, true);
+		CGRect cut = label;
+
+		classicTitleCut(c, &cut);
+		drawStringCut(ctx, title, label, c->cls == kClassPushButton ? 0 : -1, c, c->cls == kClassPushButton && pressed ? 1 : 0, true, cut);
 		if (text)
 			CFRelease(text);
 		if (!c->enabled || hiliteInactive(c) || hiliteDisabled(c))
@@ -2935,7 +2957,10 @@ static void drawButtonLike(ControlRef c, CGContextRef ctx)
 			// white on the blue of an active or pressed default button, as in AppKit
 			bool white = info.adornment == kThemeAdornmentDefault && (info.state == kThemeStateActive || info.state == kThemeStatePressed);
 
-			drawStringCut(ctx, title, label, 0, c, white ? 1 : (dim ? 0.5 : 0), false, CGRectInset(label, -kPushButtonTitleCutOutset, 0));
+			CGRect cut = CGRectInset(label, -kPushButtonTitleCutOutset, 0);
+
+			classicTitleCut(c, &cut);
+			drawStringCut(ctx, title, label, 0, c, white ? 1 : (dim ? 0.5 : 0), false, cut);
 		}
 		else
 			drawString(ctx, title, label, (c->cls == kClassCheckBox || c->cls == kClassRadioButton) ? -1 : (c->cls == kClassPopupButton ? -1 : 0), c, dim);
