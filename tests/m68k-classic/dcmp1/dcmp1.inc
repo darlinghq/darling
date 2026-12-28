@@ -35,7 +35,16 @@
 	.set R_SELF, 36			| word: ResError for 'TEST' 133, whose 'dcmp' is stored compressed by itself (-186)
 	.set R_PART, 40			| long: four bytes of 'TEST' 128 from offset 4, read with ReadPartialResource
 	.set _ResourceDispatch, 0xA822
-	.set RECORD_SIZE, 44
+	.set R_STRESS, 44		| long: how many of the STRESS_COUNT compressed resources loaded under a VBL task were right
+	.set RECORD_SIZE, 48
+	.set STRESS_FIRST, 1000
+	.set STRESS_COUNT, 400
+	.set _ReleaseResource, 0xA9A3
+	.set _TickCount, 0xA975
+	.set _VInstall, 0xA033
+	.set _VRemove, 0xA034
+	.set CURMAP, 0xA5A
+	.set G_VBL, -16			| the VBL task record, 14 bytes
 	.set RECORD_MAGIC, 0x44434D31
 	.set PB_SIZE, 128
 	.set IO_NAMEPTR, 18

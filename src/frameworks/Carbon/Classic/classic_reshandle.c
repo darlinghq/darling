@@ -169,6 +169,26 @@ static void *zone_handle_for(struct classic_mem *m, void *h)
 	return host_of(m, z);
 }
 
+void *classic_reshandles_lend(void *h, int *made)
+{
+	struct classic_mem *m = heap24();
+
+	*made = pair_index_h(&m->rh, h) < 0;
+	return zone_handle_for(m, h);
+}
+
+void classic_reshandles_take_back(void *zh)
+{
+	struct classic_mem *m = heap24();
+	uint32_t z = guest_of(m, zh);
+
+	/* released or detached meanwhile: the pair is gone, and the zone handle is no longer this function's */
+	if (!classic_reshandles_carbon(&m->rh, z))
+		return;
+	classic_reshandles_forget(&m->rh, z);
+	classic_zone_dispose_handle(m->zone, z);
+}
+
 /* the zone handle of a resource handle the program passed, and its Carbon handle; NULL, with resNotFound, if it is no resource */
 static void *carbon_for(struct classic_mem *m, void *zh, uint32_t *z)
 {

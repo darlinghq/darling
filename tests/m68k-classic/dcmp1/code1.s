@@ -59,6 +59,32 @@ main:
 	move.w #133,d3
 	bsr get
 	move.w d4,G_RECORD + R_SELF(a5)
+
+	| Compressed resources unpacked while a VBL task runs on its own thread. The task changes CurMap (which the engine hands to the
+	| Resource Manager at its next trap) and makes a trap, so that both threads want the Resource Manager and the engine at once:
+	| neither may wait for the one while it holds the other.
+	lea G_VBL(a5),a0
+	move.w #1,4(a0)			| qType vType
+	lea vbl_task(pc),a1
+	move.l a1,6(a0)
+	move.w #1,10(a0)		| vblCount: every tick
+	clr.w 12(a0)
+	.word _VInstall
+	move.w #STRESS_FIRST,d3
+6:	bsr get
+	move.l a2,d0
+	beq 8f
+	move.l (a2),a0
+	cmp.l #0x41424344,(a0)
+	bne 7f
+	addq.l #1,G_RECORD + R_STRESS(a5)
+7:	move.l a2,-(sp)
+	.word _ReleaseResource
+8:	addq.w #1,d3
+	cmp.w #STRESS_FIRST + STRESS_COUNT,d3
+	blt 6b
+	lea G_VBL(a5),a0
+	.word _VRemove
 	bsr clear_pb
 	bsr set_name
 	lea G_PB(a5),a0
@@ -96,6 +122,22 @@ get:
 	clr.w -(sp)
 	.word _ResError
 	move.w (sp)+,d4
+	rts
+
+| The VBL task: A0 is its record. It may run with any A5, so it uses only the stack and low memory.
+vbl_task:
+	move.l a0,-(sp)
+	move.w CURMAP.w,-(sp)
+	clr.w CURMAP.w			| the System file
+	clr.l -(sp)
+	.word _TickCount
+	addq.l #4,sp
+	move.w (sp)+,CURMAP.w
+	clr.l -(sp)
+	.word _TickCount
+	addq.l #4,sp
+	move.l (sp)+,a0
+	move.w #1,10(a0)
 	rts
 
 clear_pb:
