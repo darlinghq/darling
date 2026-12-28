@@ -3879,6 +3879,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftMapsIntelligence)
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
+endif()
 
 # NSView.appEntityUIElementProvider, from the AppKit cross-import overlay of AppIntents
 if (TARGET swift_AppIntents_AppKit AND "x86_64" IN_LIST DARLING_ARCHS)
