@@ -276,6 +276,19 @@ foreach (name IN ITEMS reclaim rounding)
 	endforeach()
 endforeach()
 
+# The same in a ppc process, whose ioctl() requests mldr/emu32 translates
+if (DARLING_PPC)
+	darling_ppc_executable(madvise_reclaim_ppc
+		SOURCES ${CMAKE_SOURCE_DIR}/src/external/xnu/tests/madvise_reclaim.c
+		START_FILE crt1.10.5
+		LIBRARIES system)
+	add_custom_target(madvise_reclaim_ppc_build ALL)
+	add_dependencies(madvise_reclaim_ppc_build madvise_reclaim_ppc_ppc)
+	add_test(NAME madvise_reclaim_ppc COMMAND ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:madvise_reclaim_ppc_ppc,PPC_FILE>")
+	set_tests_properties(madvise_reclaim_ppc PROPERTIES TIMEOUT 120)
+endif()
+
 # AppKit, Foundation, CoreFoundation, system call, darlingserver and libxpc guest tests from those submodules. The third
 # field lists frameworks; a DISPLAY test is skipped without an X11 or Wayland display.
 foreach (entry IN ITEMS
