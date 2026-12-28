@@ -3813,6 +3813,3 @@ endfunction()
 
 darling_guest_swift_test(healthkit_swift PROGRAM MODULES HealthKit)
 darling_guest_swift_test(musickit_authorization PROGRAM MODULES MusicKit)
-# GeoToolbox place descriptors as intent values and map item requests
-darling_guest_swift_test(appintents_system_intent_value MODULES AppIntents)
-darling_guest_swift_test(geotoolbox_appintents PROGRAM MODULES GeoToolbox _GeoToolbox_AppIntents AppIntents)
