@@ -2092,6 +2092,41 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET PencilKit AND TARGET swiftAppKit)
 	endforeach()
 endif()
 
+# The Mac Catalyst StoreKit: the StoreKit 2 test on UIKit, which adds AppStore.requestReview(in:)
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET StoreKit_iOSSupport AND TARGET swiftAppKit AND TARGET swiftCoreText)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(storekit_swift_catalyst_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/storekit_swift_stub.swift"
+		MODULES Foundation
+		SUBDIR_MODULES iOSSupport/StoreKit iOSSupport/UIKit
+		FLAGS -D TEST_AS_CATALYST -F "${DARLING_SWIFT_SDK}/System/iOSSupport/System/Library/Frameworks"
+			-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	# The linker has to find what UIKit re-exports by install name.
+	set(reexports)
+	foreach (name IN ITEMS UIKitCore PrintKitUI ShareSheet DocumentManager)
+		string(APPEND reexports " -Wl,-dylib_file,/System/iOSSupport/System/Library/PrivateFrameworks/${name}.framework/Versions/A/${name}:${CMAKE_BINARY_DIR}/src/private-frameworks/${name}/${name}")
+	endforeach()
+	set(previous)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target storekit_swift_catalyst_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${storekit_swift_catalyst_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${target} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${target})
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\" ${reexports}")
+		# UIKit's Swift module needs the overlays of AppKit and CoreText.
+		add_dependencies(${target} StoreKit_iOSSupport swiftFoundation swiftAppKit swiftCoreText)
+		target_link_libraries(${target} StoreKit_iOSSupport UIKit Foundation objc
+			"${swift_dir}/libswiftCore.dylib" swiftFoundation swiftAppKit swiftCoreText)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
 # The Mac Catalyst PencilKit: the same test on UIKit, and the tool picker
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET PencilKit_iOSSupport)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
@@ -3054,6 +3089,7 @@ foreach (arch IN ITEMS x86_64 i386)
 endforeach()
 
 darling_guest_test(imageio_copy_image_source LIBRARIES ImageIO CoreGraphics)
+darling_guest_test(imageio_private_create LIBRARIES ImageIO CoreGraphics CoreFoundation)
 
 # CoreVideo, Contacts, Intents, CloudKit, ProtocolBuffer, Vision and QuickLookUI
 darling_guest_test(contacts_constants LIBRARIES Contacts)
@@ -3264,7 +3300,10 @@ foreach (arch IN ITEMS x86_64 i386)
 endforeach()
 darling_guest_test(coremedia_block_buffer_ranges LIBRARIES CoreMedia CoreFoundation)
 darling_guest_test(coremedia_fig_video_alpha LIBRARIES CoreMedia CoreFoundation)
+darling_guest_test(coremedia_byte_stream_names LIBRARIES CoreMedia CoreFoundation)
 darling_guest_test(coremedia_sample_buffer_data LIBRARIES CoreMedia CoreVideo CoreFoundation)
+darling_guest_test(audiotoolbox_spatialization_mode LIBRARIES AudioToolbox)
+darling_guest_test(avkit_timeline_classes LIBRARIES AppKit AVKit)
 darling_guest_test(printcore_printer_uuid LIBRARIES ApplicationServices CoreFoundation)
 foreach (arch IN ITEMS x86_64 i386)
 	if (TARGET printcore_printer_uuid_${arch} AND TARGET PrintCore)
