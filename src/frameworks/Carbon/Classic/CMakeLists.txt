@@ -92,6 +92,7 @@ target_compile_definitions(classic_cfm68k_marshal INTERFACE CLASSIC_HAVE_CFM68K_
 
 add_library(classic_image STATIC classic_image.c classic_addressing.c classic_lowmem.c classic_traps.c classic_trapcall.c classic_trace.c classic_kind.c classic_cfm68k.c classic_world.c classic_trapaddr.c classic_segload.c classic_lm.c classic_rfork.c ${CLASSIC_GEN_HEADERS})
 add_dependencies(classic_image classic_gen_tables)
+set_target_properties(classic_image PROPERTIES POSITION_INDEPENDENT_CODE ON)  # for test_classic_components_high, as in classic_glue
 target_include_directories(classic_image PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${CLASSIC_GEN_DIR})
 target_compile_options(classic_image PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 
@@ -138,6 +139,7 @@ add_test(NAME classic_nm1_check COMMAND ${Python3_EXECUTABLE} -B -I ${CLASSIC_RO
 add_library(classic_glue STATIC classic_glue.c classic_adb.c classic_callback.c classic_callable.c classic_gestalt.c classic_events.c classic_strings.c classic_fixconv.c classic_toolutil.c ${CLASSIC_GEN_DIR}/classic_glue_gen.c
 	classic_components.c ${CLASSIC_TESTS}/component_mocks.c ${CLASSIC_TESTS}/vbl_mocks.c ${CLASSIC_GEN_DIR}/classic_glue_mocks.c)
 add_dependencies(classic_glue classic_gen_tables)
+set_target_properties(classic_glue PROPERTIES POSITION_INDEPENDENT_CODE ON)
 # -pthread, not find_package(Threads): see src/libpef/tests/CMakeLists.txt (FindThreads can fail under the Darwin target flags).
 target_compile_options(classic_glue PUBLIC -pthread)
 target_link_options(classic_glue PUBLIC -pthread)
@@ -358,6 +360,15 @@ target_link_libraries(test_classic_components PRIVATE classic_glue)
 set_target_properties(test_classic_components PROPERTIES POSITION_INDEPENDENT_CODE OFF)
 target_link_options(test_classic_components PRIVATE -no-pie)
 add_test(NAME classic_components COMMAND test_classic_components)
+if(NOT APPLE)
+	# and high, as macOS always links it, where a 32-bit parameter cannot name the functions
+	add_executable(test_classic_components_high ${CLASSIC_TESTS}/check_components.c)
+	target_compile_definitions(test_classic_components_high PRIVATE CLASSIC_TEST_HIGH)
+	set_target_properties(test_classic_components_high PROPERTIES POSITION_INDEPENDENT_CODE ON)
+	target_link_options(test_classic_components_high PRIVATE -pie)
+	target_link_libraries(test_classic_components_high PRIVATE classic_glue)
+	add_test(NAME classic_components_high COMMAND test_classic_components_high)
+endif()
 # The Disk Initialization Package (classic_diskinit.c), which needs nothing else:
 add_executable(test_classic_diskinit ${CLASSIC_TESTS}/check_diskinit.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_diskinit.c)
 target_compile_options(test_classic_diskinit PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
