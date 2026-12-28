@@ -4003,6 +4003,19 @@ if (DARLING_PPC)
 		"$<TARGET_PROPERTY:ptrace_attach_ppc_ppc,PPC_FILE>")
 endif()
 
+# libsystem_kernel: chroot(), sethostname() and the domain name reach the host
+darling_guest_test(host_names)
+if (DARLING_PPC)
+	darling_ppc_executable(host_names_ppc
+		SOURCES host_names.c
+		START_FILE crt1.10.5
+		LIBRARIES system)
+	add_custom_target(host_names_ppc_build ALL)
+	add_dependencies(host_names_ppc_build host_names_ppc_ppc)
+	add_test(NAME host_names_ppc COMMAND ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:host_names_ppc_ppc,PPC_FILE>")
+endif()
+
 # libsystem_kernel: anonymous shared memory across fork()
 darling_guest_test(mmap_shared_anon)
 if (DARLING_PPC)
