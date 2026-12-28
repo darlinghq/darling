@@ -54,7 +54,9 @@ public protocol ViewModel {
 	var impressionMetrics: ImpressionMetrics? { get }
 }
 
-public struct ViewWillDisappearReason {}
+public struct ViewWillDisappearReason {
+	public init() {}
+}
 
 public struct PageRenderEvent {
 	public static func willPerformAction() {}
@@ -69,8 +71,8 @@ public final class PageRenderMetricsPresenter {
 	public func viewWillDisappear(forReason reason: ViewWillDisappearReason) {}
 
 	// Our own name: nothing posts it.
-	public static var pageEndNotification: NSNotification.Name {
-		NSNotification.Name("PageRenderMetricsPresenter.pageEnd")
+	public static var pageEndNotification: Notification.Name {
+		Notification.Name("PageRenderMetricsPresenter.pageEnd")
 	}
 
 	public static func enableExtendedLaunchSupport() {}
