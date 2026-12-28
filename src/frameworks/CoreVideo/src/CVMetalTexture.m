@@ -17,6 +17,8 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#if !defined(__ppc__)
+
 #import <Foundation/Foundation.h>
 #import <CoreFoundation/CoreFoundation.h>
 #import <CoreFoundation/CFRuntime.h>
@@ -234,3 +236,5 @@ CVReturn CVMetalTextureCacheCreateTextureFromImage(CFAllocatorRef allocator,
 void CVMetalTextureCacheFlush(CVMetalTextureCacheRef textureCache, CVOptionFlags options)
 {
 }
+
+#endif

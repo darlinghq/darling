@@ -693,6 +693,7 @@ static void ensureSearchIndexes(void)
 	char* errorMessage = NULL;
 
 	sqlite3_exec(g_database.sqliteHandle,
+		"CREATE INDEX IF NOT EXISTS `bundle_id_nocase_index` ON `bundle`(`bundle_id` COLLATE NOCASE);"
 		"CREATE INDEX IF NOT EXISTS `app_doc_uti_nocase_index` ON `app_doc_uti`(`uti` COLLATE NOCASE);"
 		"CREATE INDEX IF NOT EXISTS `app_doc_ostype_nocase_index` ON `app_doc_ostype`(`ostype` COLLATE NOCASE);"
 		"CREATE INDEX IF NOT EXISTS `app_doc_extension_nocase_index` ON `app_doc_extension`(`extension` COLLATE NOCASE);",

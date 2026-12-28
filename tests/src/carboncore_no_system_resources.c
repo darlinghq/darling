@@ -16,9 +16,9 @@ static void absent(ResType type, ResID id)
 {
 	Handle h = GetResource(type, id);
 
-	if (h != NULL || ResError() != resNotFound)
+	if (h != NULL || ResError() != noErr)
 		printf("FAIL: GetResource('%.4s', %d) gave %p, ResError %d\n", (char*) &(ResType){ __builtin_bswap32(type) }, id, (void*) h, ResError());
-	g_failures += h != NULL || ResError() != resNotFound;
+	g_failures += h != NULL || ResError() != noErr;
 	h = Get1Resource(type, id);
 	if (h != NULL)
 		printf("FAIL: Get1Resource('%.4s', %d) gave %p\n", (char*) &(ResType){ __builtin_bswap32(type) }, id, (void*) h);

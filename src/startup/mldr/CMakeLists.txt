@@ -27,6 +27,7 @@ set(mldr_sources
 	fat_slice.c
 	exec_target.c
 	emu/emu_external.c
+	emu/ppc/emu_ppc_model.c
 	exec_policy.c
 	commpage.c
 	tsd_rewrite.c
@@ -42,9 +43,9 @@ if (NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
 	list(APPEND mldr_sources cpu_caps_x86.c)
 endif()
 
-# The PipeWire client as a host library, libdarling-pwclient.so: CoreAudio of every architecture uses it through
+# The PipeWire client as a host library, libdarling-pwclient.so: CoreAudio and capture of every architecture use it through
 # libdarling-pwclient.dylib, the i386 and ppc slices through the host library bridge (emu/hostlib/pwclient.hostlib).
-if (HAVE_PIPEWIRE_AUDIO)
+if (HAVE_PIPEWIRE_LIBRARY)
 	add_library(darling-pwclient-elf SHARED
 		${CMAKE_SOURCE_DIR}/src/libpipewire/pipe_client.c
 		${CMAKE_SOURCE_DIR}/src/libpipewire/pipe_volume.c
@@ -84,6 +85,7 @@ if (DARLING_EMU_GUESTS)
 		emu/hostlib/gen/Xi.c
 		emu/hostlib/gen/Xcursor.c
 		emu/hostlib/gen/Xext.c
+		emu/hostlib/gen/Xtst.c
 		emu/hostlib/gen/xkbfile.c
 		emu/hostlib/gen/EGL.c
 		emu/hostlib/gen/dbus.c
@@ -518,6 +520,7 @@ if (DARLING_EMU_GUESTS)
 			emu/emu_hostlib_x11.c emu/hostlib/gen/FreeType.c emu/hostlib/gen/fontconfig.c emu/hostlib/gen/png.c
 			emu/hostlib/gen/jpeg.c emu/hostlib/gen/jpeg62.c emu/hostlib/gen/gif.c emu/hostlib/gen/tiff.c emu/hostlib/gen/X11.c
 			emu/hostlib/gen/XRandR.c emu/hostlib/gen/Xi.c emu/hostlib/gen/Xcursor.c emu/hostlib/gen/Xext.c
+			emu/hostlib/gen/Xtst.c
 			emu/hostlib/gen/xkbfile.c emu/hostlib/gen/EGL.c emu/hostlib/gen/dbus.c
 			emu/hostlib/gen/wayland_client.c emu/hostlib/gen/wayland_cursor.c emu/hostlib/gen/wayland_egl.c
 			emu/hostlib/gen/xkbcommon.c emu/hostlib/gen/pulse.c emu/hostlib/gen/pipewire.c emu/hostlib/gen/pwclient.c
@@ -551,7 +554,7 @@ if (DARLING_EMU_GUESTS)
 	set_tests_properties(mldr_i386_loader PROPERTIES SKIP_RETURN_CODE 77)
 	if (DARLING_EMU_PPC)
 		# the guest space of a PowerPC process has its own commpage
-		target_sources(mldr_i386_loader_test PRIVATE emu/ppc/emu_ppc_commpage.c)
+		target_sources(mldr_i386_loader_test PRIVATE emu/ppc/emu_ppc_commpage.c emu/ppc/emu_ppc_model.c)
 	endif()
 endif()
 
@@ -676,11 +679,22 @@ if (DARLING_EMU_PPC)
 	# in the DARLING_EMU_GUESTS block: ppc guests run on x86_64 hosts only, and tests/mldr/run-emu-unit-tests.sh (aarch64)
 	# runs every test of that block.
 	add_executable(mldr_ppc_commpage_test ${CMAKE_SOURCE_DIR}/tests/mldr/ppc_commpage.c
-		emu/ppc/emu_ppc_commpage.c emu/emu_guest_alloc32.c)
+		emu/ppc/emu_ppc_commpage.c emu/ppc/emu_ppc_model.c emu/emu_guest_alloc32.c)
 	target_include_directories(mldr_ppc_commpage_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 	target_compile_options(mldr_ppc_commpage_test PRIVATE -pthread)
 	target_link_options(mldr_ppc_commpage_test PRIVATE -pthread)
 	add_test(NAME mldr_ppc_commpage COMMAND mldr_ppc_commpage_test)
+	foreach (cpu G3 G4)
+		add_test(NAME mldr_ppc_commpage_${cpu} COMMAND mldr_ppc_commpage_test)
+		set_tests_properties(mldr_ppc_commpage_${cpu} PROPERTIES ENVIRONMENT "DARLING_PPC_CPU=${cpu}")
+	endforeach()
+
+	# the processor of a PowerPC process: DARLING_PPC_CPU, or the default of the host
+	add_executable(mldr_ppc_model_test ${CMAKE_SOURCE_DIR}/tests/mldr/ppc_model.c emu/ppc/emu_ppc_model.c)
+	target_include_directories(mldr_ppc_model_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_compile_options(mldr_ppc_model_test PRIVATE -pthread)
+	target_link_options(mldr_ppc_model_test PRIVATE -pthread)
+	add_test(NAME mldr_ppc_model COMMAND mldr_ppc_model_test)
 
 	# the 68k engine of the classic Mac OS layer, which runs inside a PowerPC process
 	add_subdirectory(emu/m68k)

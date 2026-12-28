@@ -30,12 +30,23 @@ const CFStringRef kAOSPersonIDKey = CFSTR("AOSPersonID");
 const CFStringRef kAOSTokensKey = CFSTR("AOSTokens");
 const CFStringRef kAOSURLKey = CFSTR("AOSURL");
 
+// Read through the symbols on macOS 26.7.3. Test: tests/src/app_string_constants_6.m
+const CFStringRef kAOSDeviceListKey = CFSTR("devices");
+const CFStringRef kAOSDeviceModelDisplayNameKey = CFSTR("modelDisplayName");
+const CFStringRef kAOSDeviceModelKey = CFSTR("model");
+const CFStringRef kAOSDeviceNameKey = CFSTR("name");
+
 CFTypeRef AOSAccountCreate()
 {
 	return NULL;
 }
 
 CFTypeRef _AOSAccountRetrieveInfo()
+{
+	return NULL;
+}
+
+CFTypeRef _AOSAccountRetrieveDeviceList()
 {
 	return NULL;
 }

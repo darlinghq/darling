@@ -56,7 +56,10 @@ static NSSet *codedClasses(void)
 			[INPlayMediaIntent class], [INPlayMediaIntentResponse class],
 			[CLLocation class], [NSDateComponents class], [INRestaurant class], [INRestaurantGuest class],
 			[INRestaurantGuestDisplayPreferences class], [INRestaurantOffer class], [INRestaurantReservationBooking class],
-			[INRestaurantReservationUserBooking class], [INDefaultCardTemplate class], nil];
+			[INRestaurantReservationUserBooking class], [INDefaultCardTemplate class],
+			[CLPlacemark class], [INRequestRideIntent class], [INListRideOptionsIntent class],
+			[INGetRideStatusIntent class], [INCancelRideIntent class], [INSendRideFeedbackIntent class],
+			[INGetRideStatusIntentResponse class], [INReportIncidentIntent class], nil];
 	});
 	return classes;
 }
@@ -1073,6 +1076,20 @@ IN_MORE_KEYS(@"code")
 
 @end
 
+@implementation INEnumResolutionResult
+
++ (instancetype)successWithResolvedValue:(NSInteger)resolvedValue
+{
+	return [self new];
+}
+
++ (instancetype)confirmationRequiredWithValueToConfirm:(NSInteger)valueToConfirm
+{
+	return [self new];
+}
+
+@end
+
 @implementation INSendMessageRecipientResolutionResult
 
 + (instancetype)unsupportedForReason:(INSendMessageRecipientUnsupportedReason)reason
@@ -1143,6 +1160,8 @@ IN_FORWARDING_INTENT_STUB(INConfigureHomeIntent)
 IN_FORWARDING_INTENT_STUB(INShowHomeIntent)
 IN_FORWARDING_INTENT_STUB(INCreateTimerIntent)
 IN_FORWARDING_INTENT_STUB(INShowPersonInteractionsIntent)
+// The same was observed on macOS 26.7.3.
+IN_FORWARDING_INTENT_STUB(INReportIncidentIntent)
 
 // Media playback and prices. What the documentation leaves open (price order, equality, copies, defaults) was
 // measured with the public API on macOS 26.7.3. Test: tests/src/intents_media.m
@@ -1682,6 +1701,115 @@ IN_VALUE_EQUALITY
 		return nil;
 	_title = [title copy];
 	return self;
+}
+
+@end
+
+// Rides, as measured with the public API on macOS 26.7.3, except that there a copied or decoded INCancelRideIntent or
+// INSendRideFeedbackIntent gets a new identifier. Test: tests/src/intents_rides.m
+
+// Two requests for the same ride are not equal: an intent equals only its own copies and archives.
+#define IN_IDENTIFIER_EQUALITY \
+	- (BOOL)isEqual:(id)object { return [object class] == [self class] && sameOrEqual(self.identifier, [object identifier]); } \
+	- (NSUInteger)hash { return self.identifier.hash; }
+
+// An intent keeps a plain placemark, also when it is given an MKPlacemark.
+static CLPlacemark *plainPlacemark(CLPlacemark *placemark)
+{
+	return placemark != nil ? [[CLPlacemark alloc] initWithPlacemark: placemark] : nil;
+}
+
+@implementation INRequestRideIntent
+IN_MORE_KEYS(@"pickupLocation", @"dropOffLocation", @"rideOptionName", @"partySize")
+IN_IDENTIFIER_EQUALITY
+
+- (instancetype)initWithPickupLocation:(CLPlacemark *)pickupLocation dropOffLocation:(CLPlacemark *)dropOffLocation rideOptionName:(INSpeakableString *)rideOptionName partySize:(NSNumber *)partySize paymentMethod:(INPaymentMethod *)paymentMethod scheduledPickupTime:(INDateComponentsRange *)scheduledPickupTime
+{
+	if (!(self = [super init]))
+		return nil;
+	_pickupLocation = plainPlacemark(pickupLocation);
+	_dropOffLocation = plainPlacemark(dropOffLocation);
+	_rideOptionName = [rideOptionName copy];
+	_partySize = [partySize copy];
+	_paymentMethod = paymentMethod;
+	_scheduledPickupTime = scheduledPickupTime;
+	return self;
+}
+
+@end
+
+@implementation INListRideOptionsIntent
+IN_MORE_KEYS(@"pickupLocation", @"dropOffLocation")
+IN_IDENTIFIER_EQUALITY
+
+- (instancetype)initWithPickupLocation:(CLPlacemark *)pickupLocation dropOffLocation:(CLPlacemark *)dropOffLocation
+{
+	if (!(self = [super init]))
+		return nil;
+	_pickupLocation = plainPlacemark(pickupLocation);
+	_dropOffLocation = plainPlacemark(dropOffLocation);
+	return self;
+}
+
+@end
+
+@implementation INGetRideStatusIntent
+IN_IDENTIFIER_EQUALITY
+@end
+
+@implementation INCancelRideIntent
+IN_MORE_KEYS(@"rideIdentifier")
+
+- (instancetype)initWithRideIdentifier:(NSString *)rideIdentifier
+{
+	if (!(self = [super init]))
+		return nil;
+	_rideIdentifier = [rideIdentifier copy];
+	return self;
+}
+
+@end
+
+@implementation INSendRideFeedbackIntent
+IN_MORE_KEYS(@"rideIdentifier", @"rating", @"tip")
+
+- (instancetype)initWithRideIdentifier:(NSString *)rideIdentifier
+{
+	if (!(self = [super init]))
+		return nil;
+	_rideIdentifier = [rideIdentifier copy];
+	return self;
+}
+
+@end
+
+@implementation INGetRideStatusIntentResponse
+IN_MORE_KEYS(@"code")
+
+- (instancetype)initWithCode:(INGetRideStatusIntentResponseCode)code userActivity:(NSUserActivity *)userActivity
+{
+	if (!(self = [super init]))
+		return nil;
+	_code = code;
+	self.userActivity = userActivity;
+	return self;
+}
+
+@end
+
+@implementation CLPlacemark (INIntentsAdditions)
+
+// The accuracies and the region of radius 0 are as measured on macOS 26.7.3. There the sublocality and the
+// subadministrative area of the address are lost.
++ (instancetype)placemarkWithLocation:(CLLocation *)location name:(NSString *)name postalAddress:(CNPostalAddress *)postalAddress
+{
+	CLLocationCoordinate2D at = location.coordinate;
+	NSMutableDictionary *address = [NSMutableDictionary dictionaryWithDictionary: [self _addressDictionaryWithPostalAddress: postalAddress] ?: @{}];
+	address[@"Name"] = name;
+	NSString *identifier = [NSString stringWithFormat: @"%.8f, %.8f", at.latitude, at.longitude];
+	return [[self alloc] _initWithLocation: [[CLLocation alloc] initWithCoordinate: at altitude: 0 horizontalAccuracy: 100 verticalAccuracy: -1 timestamp: [NSDate date]]
+		region: [[CLCircularRegion alloc] initWithCenter: at radius: 0 identifier: identifier]
+		addressDictionary: address.count != 0 ? address : nil];
 }
 
 @end

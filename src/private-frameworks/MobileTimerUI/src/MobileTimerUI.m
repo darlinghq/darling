@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Darling Developers
+
+#import <UIKit/UIKit.h>
+#import <darling-stub-class.h>
+#include <math.h>
+
+#define EXPORT extern __attribute__((visibility("default")))
+#pragma clang diagnostic ignored "-Wextern-initializer"
+
+// Stubs: the methods of these classes are not known.
+DARLING_STUB_CLASS_OF(MTUIAnalogClockView, UIView)
+DARLING_STUB_CLASS_OF(MTUIGlyphTimeView, UIView)
+DARLING_STUB_CLASS_OF(MTUITimerCountdownView, UIView)
+DARLING_STUB_CLASS_OF(MTUIWorldClockCellView, UIView)
+DARLING_STUB_CLASS_OF(MTUIDateLabel, UIView)
+DARLING_STUB_SUBCLASS(MTUIDigitalClockLabel, MTUIDateLabel)
+DARLING_STUB_CLASS_OF(MTUITimeView, UILabel)
+DARLING_STUB_CLASS_OF(MTUIBaseTableViewCell, UITableViewCell)
+DARLING_STUB_SUBCLASS(MTUIChevronTableViewCell, MTUIBaseTableViewCell)
+
+// The answers of a Mac to a Mac Catalyst program
+EXPORT BOOL MTUIIsPadIdiom(void)
+{
+	return YES;
+}
+
+EXPORT BOOL MTUIIsPhoneIdiom(void)
+{
+	return NO;
+}
+
+EXPORT BOOL MTUIIsVeryWidePhoneSize(void)
+{
+	return NO;
+}
+
+EXPORT BOOL MTUIShouldUseLargePadLayout(void)
+{
+	return NO;
+}
+
+EXPORT CGFloat MTUIMainScreenScale(void)
+{
+	return [[UIScreen mainScreen] scale];
+}
+
+EXPORT CGFloat MTUIRoundToPixel(CGFloat length)
+{
+	CGFloat scale = MTUIMainScreenScale();
+	return scale > 0 ? round(length * scale) / scale : length;
+}
+
+// The same as CLLocationCoordinate2D. The numbers are not checked.
+typedef struct { double latitude, longitude; } Coordinate;
+EXPORT Coordinate MTUILocationCoordinate2DMake(double latitude, double longitude)
+{
+	return (Coordinate){ latitude, longitude };
+}

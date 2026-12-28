@@ -5,6 +5,7 @@
 // raises there, so that part is not expected to pass on macOS.
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
+#import <objc/message.h>
 #include <stdio.h>
 
 int main(void)
@@ -24,6 +25,25 @@ int main(void)
         id opener = [cls performSelector:NSSelectorFromString(@"seamlessDocumentOpenerForURL:") withObject:url];
         if (!opener) {
             puts("FAIL: seamlessDocumentOpenerForURL: returned nil");
+            return 1;
+        }
+
+        // The five messages of an opening are implemented, and there is no display state. Recorded on macOS 26.7.3, with
+        // another program: https://github.com/cristim/darling/actions/runs/51998913456
+        NSArray *messages = [NSArray arrayWithObjects:@"beginDocumentOpening", @"beginDocumentLoading", @"endDocumentOpening",
+            @"setAutomaticallyAdjustWindowPosition:", @"displayState", nil];
+        for (NSString *message in messages) {
+            if (![opener respondsToSelector:NSSelectorFromString(message)]) {
+                printf("FAIL: %s is not implemented\n", [message UTF8String]);
+                return 1;
+            }
+        }
+        [opener performSelector:NSSelectorFromString(@"beginDocumentOpening")];
+        [opener performSelector:NSSelectorFromString(@"beginDocumentLoading")];
+        ((void (*)(id, SEL, BOOL))objc_msgSend)(opener, NSSelectorFromString(@"setAutomaticallyAdjustWindowPosition:"), NO);
+        [opener performSelector:NSSelectorFromString(@"endDocumentOpening")];
+        if ([opener performSelector:NSSelectorFromString(@"displayState")] != nil) {
+            puts("FAIL: displayState is not nil");
             return 1;
         }
 

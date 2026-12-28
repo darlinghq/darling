@@ -263,6 +263,7 @@ OSErr TEToScrap(void);
 Handle TEScrapHandle(void);
 SInt32 TEGetScrapLength(void);
 void TESetScrapLength(SInt32 length);
+OSErr TEGetHiliteRgn(RgnHandle region, TEHandle hTE);
 SInt32 TEGetHeight(SInt32 endLine, SInt32 startLine, TEHandle hTE);
 void TESetWordBreak(WordBreakUPP wBrkProc, TEHandle hTE);
 void TESetClickLoop(TEClickLoopUPP clikProc, TEHandle hTE);

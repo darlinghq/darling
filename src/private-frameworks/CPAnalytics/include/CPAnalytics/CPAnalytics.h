@@ -18,7 +18,7 @@
 #import <Foundation/Foundation.h>
 
 /*
-   Apple's telemetry framework. This declares its class, two payload keys and two
+   Apple's telemetry framework. This declares its class, some event and payload names, and two
    event functions.
 
    There is no analytics backend here and no telemetry should be sent anywhere, so every entry
@@ -29,6 +29,10 @@
 
 extern NSString *const CPAnalyticsPayloadClassNameKey;
 extern NSString *const CPAnalyticsPayloadViewIDKey;
+extern NSString *const CPAnalyticsEventEditEntered;
+extern NSString *const CPAnalyticsPayloadAssetCollectionKey;
+extern NSString *const CPAnalyticsPayloadAssetCollectionLocalIdentifierKey;
+extern NSString *const CPAnalyticsPayloadAssetsKey;
 
 void CPAnalyticsEventViewDidAppear(id view, id payload);
 void CPAnalyticsEventViewDidDisappear(id view, id payload);

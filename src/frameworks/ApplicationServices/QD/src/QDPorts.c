@@ -566,6 +566,9 @@ void _QDPortUsePixels(CGrafPtr port, PixMapHandle pm) {
 	p->rowBytes = (size_t) (src->rowBytes & 0x3FFF);
 	p->length = p->rowBytes * (size_t) (src->bounds.bottom - src->bounds.top);
 	QDPortSyncBitMapView(p);
+	// the color fields of the record are pixel values of these pixels
+	QDPortUpdateColorIndex(p, true);
+	QDPortUpdateColorIndex(p, false);
 }
 
 PixMapHandle GetGWorldPixMap(GWorldPtr offscreenGWorld) {
@@ -1051,6 +1054,17 @@ Boolean _QDPortSetBitMap(CGrafPtr port, Ptr baseAddr, short rowBytes, const Rect
 	return true;
 }
 
+// SPI for the classic launcher, whose GrafPorts are ports of one bit a pixel here: the record keeps color numbers
+void _QDPortUseColorNumbers(CGrafPtr port) {
+	struct QDPort *p = PORT_FROM(port);
+
+	if (p == NULL || !QDPortIsLive(p))
+		return;
+	p->colorNumbers = true;
+	QDPortUpdateColorIndex(p, true);
+	QDPortUpdateColorIndex(p, false);
+}
+
 // For the Window Manager (not an Apple API, exported on purpose like _QDPortOriginPixels): the window port of a classic program that
 // NewWindow or GetNewWindow made gets the record of a GrafPort (whether the window shows the display's memory or has pixels of its own).
 // Nothing happens for a port that is not live or is not a window port.
@@ -1063,6 +1077,8 @@ void _QDPortUseGrafPortLayout(CGrafPtr port) {
 	p->fracHPenState = p->fracHPen;
 	p->grafPortLayout = true;
 	p->exposed = true; // the program holds the address of the pixels in the record
+	QDPortUpdateColorIndex(p, true);
+	QDPortUpdateColorIndex(p, false);
 	QDPortSyncBitMapView(p);
 }
 

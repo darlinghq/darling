@@ -46,6 +46,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <sys/time.h>
 #include <pwd.h>
 #include <sys/mount.h>
+#include <sys/stdio.h>
+#include <copyfile.h>
 #include <mutex>
 #include <errno.h>
 #include <darling/emulation/linux_premigration/ext/file_handle.h>
@@ -439,7 +441,21 @@ OSErr FSSetCatalogInfo(const FSRef* ref, FSCatalogInfoBitmap whichInfo, const FS
 	if (!FSRefMakePath(ref, path))
 		return fnfErr;
 
-	// The POSIX permissions and the Finder information are applied; other catalog fields have no Linux equivalent here.
+	// The POSIX permissions, the modification date and the Finder information are applied; other catalog fields have no
+	// Linux equivalent here.
+	if (catalogInfo && (whichInfo & kFSCatInfoContentMod))
+	{
+		// UTCDateTime counts seconds from 1 January 1904, and a fraction of a second in 1/65536
+		const UTCDateTime& date = catalogInfo->contentModDate;
+		struct timespec times[2];
+
+		times[0].tv_sec = 0;
+		times[0].tv_nsec = UTIME_OMIT;
+		times[1].tv_sec = (time_t) ((((uint64_t) date.highSeconds << 32) | date.lowSeconds) - 2082844800ull);
+		times[1].tv_nsec = (long) (((uint64_t) date.fraction * 1000000000ull) >> 16);
+		if (::utimensat(AT_FDCWD, path.c_str(), times, 0) != 0)
+			return fsSpecError(errno);
+	}
 	if (catalogInfo && (whichInfo & kFSCatInfoPermissions))
 	{
 		if (::chmod(path.c_str(), catalogInfo->permissions.mode & 07777) != 0)
@@ -2035,7 +2051,7 @@ static OSErr makeFSRefFromHFSPath(const FSRefParam* param, std::string& out)
 	{
 		size_t colon = name.find(':');
 		FSVolume vol;
-		if (!fsVolumeByName(name.substr(0, colon), vol))
+		if (!fsVolumeByName(bsdNameOfHFSName(name.substr(0, colon)), vol))
 			return nsvErr;
 		path = vol.mountPoint;
 		pos = colon + 1;
@@ -2070,13 +2086,11 @@ static OSErr makeFSRefFromHFSPath(const FSRefParam* param, std::string& out)
 			size_t slash = path.find_last_of('/');
 			path = (slash == std::string::npos || slash == 0) ? std::string("/") : path.substr(0, slash);
 		}
-		else if (component.find('/') != std::string::npos)
-			return fnfErr;
 		else
 		{
 			if (path.empty() || path.back() != '/')
 				path += '/';
-			path += component;
+			path += bsdNameOfHFSName(component);
 		}
 	}
 
@@ -2109,218 +2123,427 @@ OSErr PBMakeFSRefSync(FSRefParam* paramBlock)
 	return err;
 }
 
-static bool copyFileContents(const char* src, const char* dst, mode_t mode)
+// Whether the file is an AppleDouble file (errno EINVAL if not) and if so whether it has Darling's overflow mark, which
+// Darling writes beside native attributes only
+static bool readAppleDouble(const std::string& path, bool& marked)
 {
-	int inFd = open(src, O_RDONLY);
-	if (inFd < 0)
+	const int fd = open(path.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+	if (fd < 0)
 		return false;
-
-	int outFd = open(dst, O_WRONLY | O_CREAT | O_TRUNC, mode);
-	if (outFd < 0)
-	{
-		close(inFd);
+	char head[24];
+	const ssize_t got = read(fd, head, sizeof(head));
+	close(fd);
+	errno = EINVAL;
+	// magic number and version, then 16 bytes that name the writer
+	if (got != (ssize_t) sizeof(head) || memcmp(head, "\x00\x05\x16\x07\x00\x02\x00\x00", 8) != 0)
 		return false;
-	}
-
-	char buf[65536];
-	ssize_t bytes;
-	bool ok = true;
-	while (true)
-	{
-		bytes = read(inFd, buf, sizeof(buf));
-		if (bytes < 0)
-		{
-			if (errno == EINTR) continue;
-			ok = false;
-			break;
-		}
-		if (bytes == 0) break;
-
-		ssize_t written = 0;
-		while (written < bytes)
-		{
-			ssize_t w = write(outFd, buf + written, bytes - written);
-			if (w <= 0)
-			{
-				if (w < 0 && errno == EINTR) continue;
-				ok = false;
-				break;
-			}
-			written += w;
-		}
-		if (!ok)
-			break;
-	}
-
-	close(inFd);
-	close(outFd);
-	return ok;
+	marked = memcmp(head + 8, "Darling overflow", 16) == 0;
+	return true;
 }
 
+// copyfile() goes on after an attribute it cannot write and may still return 0
+static int stopAtError(int what, int stage, copyfile_state_t state, const char* src, const char* dst, void* context)
+{
+	return stage == COPYFILE_ERR ? COPYFILE_QUIT : COPYFILE_CONTINUE;
+}
+
+// copyfile(3) of one item. It fails when data or an attribute cannot be written or the copy cannot be closed; copyfile()
+// ignores errors in reading an attribute and in setting flags, mode and dates.
+static bool copyItem(const std::string& src, const std::string& dst, copyfile_flags_t what)
+{
+	copyfile_state_t state = copyfile_state_alloc();
+	if (!state)
+		return false;
+	const uint32_t blockSize = 1 << 20;
+	const bool copied = copyfile_state_set(state, COPYFILE_STATE_STATUS_CB, (const void*) stopAtError) == 0
+		&& copyfile_state_set(state, COPYFILE_STATE_BSIZE, &blockSize) == 0
+		&& copyfile(src.c_str(), dst.c_str(), state, what | COPYFILE_NOFOLLOW) >= 0;
+	// the state holds the descriptors: a late write error shows when they close
+	return copyfile_state_free(state) == 0 && copied;
+}
+
+// Copies an item with its data, extended attributes (the resource fork and Finder information among them), mode, flags
+// and dates
 static bool copyRecursive(const std::string& src, const std::string& dst)
 {
 	struct stat st;
 	if (lstat(src.c_str(), &st) != 0)
 		return false;
 
+	copyfile_flags_t what = COPYFILE_ALL;
 	if (S_ISDIR(st.st_mode))
 	{
-		mode_t dirMode = (st.st_mode & 0777) | S_IWUSR;
-		if (mkdir(dst.c_str(), dirMode) != 0 && errno != EEXIST)
+		if (mkdir(dst.c_str(), S_IRWXU) != 0 && errno != EEXIST)
 			return false;
 
 		DIR* dir = opendir(src.c_str());
 		if (!dir)
 			return false;
 
-		struct dirent* entry;
 		bool ok = true;
-		while ((entry = readdir(dir)) != nullptr)
+		// "._" files go last: copying their file may have made the one that holds what the host could not keep
+		for (int sidecars = 0; ok && sidecars < 2; sidecars++)
 		{
-			if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
-				continue;
-
-			std::string subSrc = src + "/" + entry->d_name;
-			std::string subDst = dst + "/" + entry->d_name;
-			if (!copyRecursive(subSrc, subDst))
+			rewinddir(dir);
+			struct dirent* entry = nullptr;
+			while (ok && (errno = 0, entry = readdir(dir)) != nullptr)
 			{
-				ok = false;
-				break;
+				if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0
+						|| (strncmp(entry->d_name, "._", 2) == 0) != sidecars)
+					continue;
+
+				std::string subSrc = src + "/" + entry->d_name;
+				std::string subDst = dst + "/" + entry->d_name;
+				struct stat made;
+				// The copy of an item made this "._" file. Only that item's own "._" file may be left out, anything else
+				// would be lost.
+				if (sidecars && lstat(subDst.c_str(), &made) == 0)
+				{
+					bool marked;
+					ok = lstat((src + "/" + (entry->d_name + 2)).c_str(), &made) == 0 && readAppleDouble(subSrc, marked);
+					continue;
+				}
+				ok = copyRecursive(subSrc, subDst);
 			}
+			// NULL with errno set is a failed read, not the end of the folder
+			if (ok && errno != 0)
+				ok = false;
 		}
 		closedir(dir);
-		chmod(dst.c_str(), st.st_mode & 0777);
-		return ok;
-	}
-	else if (S_ISLNK(st.st_mode))
-	{
-		char target[PATH_MAX];
-		ssize_t len = readlink(src.c_str(), target, sizeof(target) - 1);
-		if (len < 0)
+		if (!ok)
 			return false;
-		target[len] = '\0';
-		unlink(dst.c_str());
-		return symlink(target, dst.c_str()) == 0;
+		// after the items, which change the folder's dates and which its own mode may not let in
+		what = COPYFILE_METADATA;
 	}
-	else if (S_ISREG(st.st_mode))
-	{
-		return copyFileContents(src.c_str(), dst.c_str(), st.st_mode & 0777);
-	}
-	return false;
+	if (!copyItem(src, dst, what))
+		return false;
+	if (!S_ISLNK(st.st_mode))
+		return true;
+	// copyfile() sets a link's dates through a descriptor, which Darling cannot do. As there, a failure is ignored.
+	const struct timespec times[2] = { st.st_atimespec, st.st_mtimespec };
+	(void) utimensat(AT_FDCWD, dst.c_str(), times, AT_SYMLINK_NOFOLLOW);
+	return true;
 }
 
-extern "C" OSStatus FSCopyObjectSync(const FSRef *source, const FSRef *destinationDir, CFStringRef copyName, FSRef *newRef, OptionBits whichInfo)
+static bool unicodeNameToUTF8(UniCharCount length, const UniChar* name, std::string& out);
+
+// QUIRK: the new name is an HFS name: a colon gives bdNamErr, more than 255 characters errFSNameTooLong, "." and ".."
+// dupFNErr, and an empty name ioErr for a move and dupFNErr for a copy. Not documented. Evidence: black-box
+// observation on macOS 26.7.3 (tier 2). Test: tests/src/fs_move_copy_options.c
+static OSStatus leafOfNewName(const std::string& source, CFStringRef name, bool copy, std::string& leaf)
 {
-	std::string srcPath;
-	std::string dstDirPath;
-
-	if (!source || !destinationDir)
-		return paramErr;
-
-	if (!FSRefMakePath(source, srcPath))
-		return fnfErr;
-
-	if (!FSRefMakePath(destinationDir, dstDirPath))
-		return fnfErr;
-
-	std::string targetPath = dstDirPath;
-	if (targetPath.back() != '/')
-		targetPath += '/';
-
-	if (copyName)
+	if (name)
 	{
-		char nameBuf[4096];
-		if (CFStringGetCString(copyName, nameBuf, sizeof(nameBuf), kCFStringEncodingUTF8))
-			targetPath += nameBuf;
-		else
-			return paramErr;
+		UniChar chars[255];
+		CFIndex length = CFStringGetLength(name);
+		if (length > 255)
+			return errFSNameTooLong;
+		CFStringGetCharacters(name, CFRangeMake(0, length), chars);
+		if (!unicodeNameToUTF8(length, chars, leaf) || leaf.find(':') != std::string::npos)
+			return bdNamErr;
+		if (leaf.empty())
+			return copy ? dupFNErr : ioErr;
+		leaf = bsdNameOfHFSName(leaf);
 	}
 	else
-	{
-		size_t slash = srcPath.rfind('/');
-		if (slash != std::string::npos)
-			targetPath += srcPath.substr(slash + 1);
-		else
-			targetPath += srcPath;
-	}
-
-	struct stat targetStat;
-	if (lstat(targetPath.c_str(), &targetStat) == 0)
-		return dupFNErr;
-
-	// A directory cannot be copied into itself or one of its descendants:
-	// the walk would keep finding the copy it is creating.
-	if (targetPath.compare(0, srcPath.size(), srcPath) == 0 && targetPath.size() > srcPath.size()
-			&& targetPath[srcPath.size()] == '/')
-	{
-		return paramErr;
-	}
-
-	if (!copyRecursive(srcPath, targetPath))
-		return ioErr;
-
-	if (newRef)
-	{
-		Boolean isDir = false;
-		fsRefOfItem((const uint8_t*)targetPath.c_str(), newRef, &isDir);
-	}
-
-	return noErr;
+		leaf = source.substr(source.rfind('/') + 1);
+	return leaf.empty() || leaf == "." || leaf == ".." ? dupFNErr : noErr;
 }
 
-extern "C" OSStatus FSMoveObjectSync(const FSRef *source, const FSRef *destinationDir, CFStringRef moveName, FSRef *newRef, OptionBits whichInfo)
+static bool sameItem(const struct stat& a, const struct stat& b)
 {
-	std::string srcPath;
-	std::string dstDirPath;
+	return a.st_dev == b.st_dev && a.st_ino == b.st_ino;
+}
 
-	if (!source || !destinationDir)
-		return paramErr;
-
-	if (!FSRefMakePath(source, srcPath))
-		return fnfErr;
-
-	if (!FSRefMakePath(destinationDir, dstDirPath))
-		return fnfErr;
-
-	std::string targetPath = dstDirPath;
-	if (targetPath.back() != '/')
-		targetPath += '/';
-
-	if (moveName)
+// Whether the folder at path is dir or lies below it, going by device and inode. An unreadable chain counts as inside.
+static bool isWithin(std::string path, const struct stat& dir)
+{
+	struct stat st, parent;
+	if (stat(path.c_str(), &st) != 0)
+		return true;
+	while (!sameItem(st, dir))
 	{
-		char nameBuf[4096];
-		if (CFStringGetCString(moveName, nameBuf, sizeof(nameBuf), kCFStringEncodingUTF8))
-			targetPath += nameBuf;
-		else
-			return paramErr;
+		path += "/..";
+		if (stat(path.c_str(), &parent) != 0)
+			return true;
+		if (sameItem(st, parent))
+			return false;
+		st = parent;
 	}
-	else
+	return true;
+}
+
+// Whether the folder has an entry spelled exactly like that, which a folder that folds case may not
+static bool hasEntry(const std::string& folder, const std::string& name)
+{
+	DIR* dir = opendir(folder.c_str());
+	if (!dir)
+		return false;
+	struct dirent* entry;
+	while ((entry = readdir(dir)) != nullptr && name != entry->d_name)
+		;
+	closedir(dir);
+	return entry != nullptr;
+}
+
+// Whether the folder at path has below it a folder of another file system than device, or one that cannot be read
+static bool holdsMount(const std::string& path, dev_t device)
+{
+	DIR* dir = opendir(path.c_str());
+	if (!dir)
+		return true;
+
+	bool found = false;
+	struct dirent* entry = nullptr;
+	while (!found && (errno = 0, entry = readdir(dir)) != nullptr)
 	{
-		size_t slash = srcPath.rfind('/');
-		if (slash != std::string::npos)
-			targetPath += srcPath.substr(slash + 1);
-		else
-			targetPath += srcPath;
+		if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
+			continue;
+		std::string child = path + "/" + entry->d_name;
+		struct stat st;
+		if (lstat(child.c_str(), &st) != 0)
+			found = true;
+		else if (S_ISDIR(st.st_mode))
+			found = st.st_dev != device || holdsMount(child, device);
 	}
+	if (!entry && errno != 0)
+		found = true;
+	closedir(dir);
+	return found;
+}
 
-	struct stat targetStat;
-	if (lstat(targetPath.c_str(), &targetStat) == 0)
-		return dupFNErr;
-
-	if (::rename(srcPath.c_str(), targetPath.c_str()) != 0)
+// Removes an item and everything in it. Symbolic links are removed, never followed, and a folder that is not on
+// device, the file system of the folder it is in, is not entered.
+static void removeTree(const std::string& path, dev_t device)
+{
+	struct stat st;
+	if (lstat(path.c_str(), &st) != 0)
+		return;
+	if (!S_ISDIR(st.st_mode))
 	{
-		if (errno == EXDEV)
-			return diffVolErr;
+		unlink(path.c_str());
+		return;
+	}
+	if (st.st_dev != device)
+		return;
+	chmod(path.c_str(), (st.st_mode & 07777) | S_IRWXU);
+	if (DIR* dir = opendir(path.c_str()))
+	{
+		while (struct dirent* entry = readdir(dir))
+			if (strcmp(entry->d_name, ".") != 0 && strcmp(entry->d_name, "..") != 0)
+				removeTree(path + "/" + entry->d_name, device);
+		closedir(dir);
+	}
+	rmdir(path.c_str());
+}
+
+// A name in dir that nothing has
+static bool unusedName(const std::string& dir, std::string& out)
+{
+	out = dir + "/.fsop.XXXXXX";
+	return mkdtemp(&out[0]) != nullptr && rmdir(out.c_str()) == 0;
+}
+
+// rename() takes a staged item's "._" file along, but not over one that is not Darling's: one without the mark, on a
+// file system with native attributes (where the staged one has it). The copy then fails rather than lose attributes.
+static bool sidecarCanFollow(const std::string& dir, const std::string& staged, const std::string& leaf)
+{
+	const std::string from = dir + "/._" + staged.substr(dir.size() + 1);
+	struct stat st;
+	if (lstat(from.c_str(), &st) != 0)
+		return true;
+	// names that can have no "._" file
+	if (leaf.size() > 252 || leaf.compare(0, 2, "._") == 0)
+		return false;
+	bool targetMarked = false, stagedMarked = false;
+	if (!readAppleDouble(dir + "/._" + leaf, targetMarked))
+		return errno == ENOENT;
+	return targetMarked || (readAppleDouble(from, stagedMarked) && !stagedMarked);
+}
+
+// Renames item to target. A target that exists is replaced in one step, or with aside (a folder is involved) renamed
+// aside first, removed only once item is in its place and renamed back if item cannot take it, so that a failure loses
+// neither. An old item that cannot be fully removed stays as .fsop.* beside the new one, and the call still succeeds.
+// If another item takes the name meanwhile, the call fails and the old folder stays as .fsop.*.
+static OSStatus putInPlace(const std::string& item, const std::string& target, const std::string& dir, bool exists,
+	bool aside, dev_t device)
+{
+	std::string old;
+	if (aside && (!unusedName(dir, old) || ::rename(target.c_str(), old.c_str()) != 0))
 		return fsSpecError(errno);
-	}
-
-	if (newRef)
+	int renamed = exists && !aside ? ::rename(item.c_str(), target.c_str())
+		: renamex_np(item.c_str(), target.c_str(), RENAME_EXCL);
+	if (renamed != 0)
 	{
-		Boolean isDir = false;
-		fsRefOfItem((const uint8_t*)targetPath.c_str(), newRef, &isDir);
+		OSStatus err = errno == EXDEV ? diffVolErr : fsSpecError(errno);
+		if (aside)
+			renamex_np(old.c_str(), target.c_str(), RENAME_EXCL);
+		return err;
+	}
+	if (aside)
+		removeTree(old, device);
+	return noErr;
+}
+
+// Renames an item to another spelling of its name in a folder that folds case, where rename() alone does nothing
+static OSStatus respell(const std::string& source, const std::string& target, const std::string& dir)
+{
+	std::string aside;
+	if (!unusedName(dir, aside) || ::rename(source.c_str(), aside.c_str()) != 0)
+		return fsSpecError(errno);
+	if (renamex_np(aside.c_str(), target.c_str(), RENAME_EXCL) == 0)
+		return noErr;
+	OSStatus err = fsSpecError(errno);
+	renamex_np(aside.c_str(), source.c_str(), RENAME_EXCL);
+	return err;
+}
+
+// QUIRK: kFSFileOperationOverwrite replaces the target as a whole, never merging folders. An item moved onto itself
+// stays, with noErr; copied onto itself it gives dupFNErr. Not documented. Evidence: black-box observation on
+// macOS 26.7.3 (tier 2). Test: tests/src/fs_move_copy_options.c
+// Unlike macOS, a folder is not copied into itself (paramErr), and nothing that contains the source is replaced.
+// A folder holding another file system is not replaced (fBsyErr). A target with an unreadable subfolder is refused
+// with fBsyErr too, and a bind mount of the same file system is not noticed. The other option bits
+// (SkipSourcePermissionCheck, DoNotMoveAcrossVolumes, SkipPreflight) are ignored; a move never crosses volumes.
+static OSStatus transferItem(const std::string& source, const std::string& destDir, CFStringRef name,
+	OptionBits options, bool copy, std::string& target)
+{
+	std::string leaf;
+	OSStatus err = leafOfNewName(source, name, copy, leaf);
+	if (err != noErr)
+		return err;
+
+	struct stat sourceStat, dirStat, parentStat, oldStat, linkedStat;
+	if (lstat(source.c_str(), &sourceStat) != 0 || stat(destDir.c_str(), &dirStat) != 0)
+		return fnfErr;
+	if (!S_ISDIR(dirStat.st_mode))
+		return dirNFErr;
+
+	target = destDir;
+	if (target.back() != '/')
+		target += '/';
+	target += leaf;
+
+	bool exists = lstat(target.c_str(), &oldStat) == 0;
+	if (!exists && errno != ENOENT)
+		return fsSpecError(errno);
+	// npos + 1 is 0: a source with no folder in its path is in "."
+	size_t slash = source.rfind('/');
+	std::string sourceLeaf = source.substr(slash + 1);
+	std::string parent = slash == std::string::npos ? "." : source.substr(0, slash + 1);
+	if (exists && sameItem(sourceStat, oldStat))
+	{
+		if (stat(parent.c_str(), &parentStat) != 0)
+			return fsSpecError(errno);
+		bool sameParent = sameItem(parentStat, dirStat);
+		// Another hard link is an existing target like any other. Only a file with several links can have two names;
+		// a folder that folds case finds its one entry under either spelling.
+		bool otherLink = !S_ISDIR(sourceStat.st_mode) && sourceStat.st_nlink > 1
+			&& !(sameParent && (leaf == sourceLeaf || !hasEntry(parent, sourceLeaf) || !hasEntry(destDir, leaf)));
+		if (!otherLink)
+		{
+			if (copy)
+				return dupFNErr;
+			return sameParent && leaf != sourceLeaf && !hasEntry(destDir, leaf) ? respell(source, target, destDir) : noErr;
+		}
+	}
+	if (exists && !(options & kFSFileOperationOverwrite))
+		return dupFNErr;
+	if (S_ISDIR(sourceStat.st_mode) && isWithin(destDir, sourceStat))
+		return paramErr;
+	if (exists)
+	{
+		if (S_ISDIR(oldStat.st_mode) && isWithin(parent, oldStat))
+			return paramErr;
+		// a link moved over the item it leads to would lead to itself
+		if (S_ISLNK(sourceStat.st_mode) && stat(source.c_str(), &linkedStat) == 0 && sameItem(linkedStat, oldStat))
+			return paramErr;
+		if (S_ISDIR(oldStat.st_mode) && holdsMount(target, oldStat.st_dev))
+			return fBsyErr;
 	}
 
-	return noErr;
+	bool aside = exists && (S_ISDIR(sourceStat.st_mode) || S_ISDIR(oldStat.st_mode));
+	if (!copy)
+	{
+		// rename() does nothing between two links of one file, and the target already is what was asked for
+		if (exists && sameItem(sourceStat, oldStat))
+			return ::unlink(source.c_str()) == 0 ? (OSStatus) noErr : (OSStatus) fsSpecError(errno);
+		return putInPlace(source, target, destDir, exists, aside, dirStat.st_dev);
+	}
+
+	// The copy is made beside the target, so the target is untouched until the copy is complete
+	std::string staged;
+	if (!unusedName(destDir, staged))
+		return fsSpecError(errno);
+	err = copyRecursive(source, staged) && sidecarCanFollow(destDir, staged, leaf)
+		? putInPlace(staged, target, destDir, exists, aside, dirStat.st_dev) : ioErr;
+	if (err != noErr)
+		removeTree(staged, dirStat.st_dev);
+	return err;
+}
+
+static OSStatus transferObject(const FSRef* source, const FSRef* destinationDir, CFStringRef name, FSRef* newRef,
+	OptionBits options, bool copy)
+{
+	std::string srcPath, dstDirPath, targetPath;
+
+	if (!source || !destinationDir)
+		return paramErr;
+
+	if (!FSRefMakePath(source, srcPath) || !FSRefMakePath(destinationDir, dstDirPath))
+		return fnfErr;
+
+	OSStatus err = transferItem(srcPath, dstDirPath, name, options, copy, targetPath);
+	if (err == noErr && newRef)
+		fsRefOfItem((const uint8_t*) targetPath.c_str(), newRef, nullptr);
+	return err;
+}
+
+extern "C" OSStatus FSCopyObjectSync(const FSRef *source, const FSRef *destinationDir, CFStringRef copyName, FSRef *newRef, OptionBits options)
+{
+	return transferObject(source, destinationDir, copyName, newRef, options, true);
+}
+
+extern "C" OSStatus FSMoveObjectSync(const FSRef *source, const FSRef *destinationDir, CFStringRef moveName, FSRef *newRef, OptionBits options)
+{
+	return transferObject(source, destinationDir, moveName, newRef, options, false);
+}
+
+// The same on paths: the caller frees the path of the new item, which is NULL after an error
+static OSStatus transferPath(const char* sourcePath, const char* destDirPath, CFStringRef name, char** targetPath,
+	OptionBits options, bool copy)
+{
+	if (targetPath)
+		*targetPath = nullptr;
+	if (!sourcePath || !destDirPath)
+		return paramErr;
+
+	// "folder/" names the folder, and a link written that way is still the link
+	std::string source = sourcePath, target;
+	while (source.size() > 1 && source.back() == '/')
+		source.pop_back();
+
+	// The returned path is resolved; the folder is resolved first, so that nothing can fail once the item has moved
+	char folder[PATH_MAX];
+	if (targetPath && realpath(destDirPath, folder))
+		destDirPath = folder;
+
+	OSStatus err = transferItem(source, destDirPath, name, options, copy, target);
+	if (err == noErr && targetPath)
+		*targetPath = strdup(target.c_str());
+	return err;
+}
+
+extern "C" OSStatus FSPathCopyObjectSync(const char* sourcePath, const char* destDirPath, CFStringRef destName,
+	char** targetPath, OptionBits options)
+{
+	return transferPath(sourcePath, destDirPath, destName, targetPath, options, true);
+}
+
+extern "C" OSStatus FSPathMoveObjectSync(const char* sourcePath, const char* destDirPath, CFStringRef destName,
+	char** targetPath, OptionBits options)
+{
+	return transferPath(sourcePath, destDirPath, destName, targetPath, options, false);
 }
 
 
@@ -2538,7 +2761,7 @@ extern "C" OSStatus FSMoveObjectToTrashSync(const FSRef* source, FSRef* target, 
 	if (status != noErr)
 		return status;
 
-	CFStringRef cfName = CFStringCreateWithCString(NULL, name.c_str(), kCFStringEncodingUTF8);
+	CFStringRef cfName = CFStringCreateWithCString(NULL, hfsNameOfBSDName(name).c_str(), kCFStringEncodingUTF8);
 	if (!cfName)
 		return paramErr;
 	status = FSMoveObjectSync(source, &trashRef, cfName, target, 0);
@@ -2563,7 +2786,7 @@ std::string fsSpecDirectory(SInt16 vRefNum, SInt32 dirID, bool* ok)
 bool fsSpecIsRootName(ConstStr255Param name, FSVolume* volume)
 {
 	FSVolume vol;
-	if (!name || name[0] == 0 || !fsVolumeByName(hfsNameToUTF8(name + 1, name[0]), vol))
+	if (!name || name[0] == 0 || !fsVolumeByName(bsdNameOfHFSName(hfsNameToUTF8(name + 1, name[0])), vol))
 		return false;
 	if (volume)
 		*volume = vol;
@@ -2573,7 +2796,7 @@ bool fsSpecIsRootName(ConstStr255Param name, FSVolume* volume)
 // The root directory of a volume is described by the volume's name, with fsRtParID as its parent.
 void fillRootFSSpec(FSSpec* spec, const FSVolume& volume)
 {
-	const std::string name = utf8ToHFSName(volume.name);
+	const std::string name = utf8ToHFSName(hfsNameOfBSDName(volume.name));
 	const size_t length = std::min<size_t>(name.size(), sizeof(spec->name) - 1);
 
 	memset(spec, 0, sizeof(*spec));

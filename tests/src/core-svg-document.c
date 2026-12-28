@@ -79,6 +79,70 @@ static bool check_render(void)
     return good;
 }
 
+/* QUIRK: see complete_dimensions() in src/startup/mldr/host-svg/renderer.c. */
+static bool check_incomplete_sizes(void)
+{
+    const struct { const char *attributes; double width, height; } cases[] = {
+        { "", 90, 50 },
+        { "width='60'", 60, 50 },
+        { "height='60'", 90, 60 },
+        { "width='0' height='0'", 90, 50 },
+        { "width='-5' height='70'", 90, 70 },
+        { "width='50%' height='50%'", 90, 50 },
+        { "width='auto' height='auto'", 90, 50 },
+        { "width='0' height='0' viewBox='0 0 30 20'", 30, 20 },
+        { "width='-5' height='-6' viewBox='0 0 30 20'", 30, 20 },
+        { "width='0' height='50' viewBox='0 0 30 20'", 30, 50 },
+        { "width='50' height='-6' viewBox='0 0 30 20'", 50, 20 },
+        { "width='60' viewBox='0 0 30 20'", 60, 20 },
+    };
+    bool good = true;
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        char svg[512];
+        snprintf(svg, sizeof(svg), "<svg xmlns='http://www.w3.org/2000/svg' %s><rect x='10' y='20' "
+            "width='80' height='40' stroke='red' stroke-width='10'/></svg>", cases[i].attributes);
+        if (!check_size(svg, cases[i].width, cases[i].height)) {
+            fprintf(stderr, "with %s\n", cases[i].attributes);
+            good = false;
+        }
+    }
+    return good;
+}
+
+/* The bounds of the shapes start at the origin of the canvas. */
+static bool check_offset_render(const char *attributes, int pixel_width)
+{
+    char svg[512];
+    snprintf(svg, sizeof(svg), "<svg xmlns='http://www.w3.org/2000/svg' %s>"
+        "<rect x='10' y='20' width='6' height='4' fill='red'/>"
+        "<rect x='16' y='20' width='6' height='4' fill='blue'/></svg>", attributes);
+    Document document = open_svg(svg);
+    if (!document) {
+        fprintf(stderr, "offset SVG failed to load\n");
+        return false;
+    }
+    uint8_t pixels[24 * 8 * 4] = {0};
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(pixels, 24, 8, 8, 24 * 4, space,
+        kCGBitmapByteOrder32Big | kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(space);
+    CGContextScaleCTM(context, 2, 2);
+    draw_document(context, document);
+    CGContextRelease(context);
+    release_document(document);
+    for (int y = 0; y < 8; ++y) {
+        for (int x = 0; x < pixel_width; ++x) {
+            const uint8_t *pixel = &pixels[(y * 24 + x) * 4];
+            if (pixel[0] != (x < 12 ? 255 : 0) || pixel[2] != (x < 12 ? 0 : 255) || pixel[3] != 255) {
+                fprintf(stderr, "offset pixel %d,%d is %u,%u,%u,%u\n",
+                    x, y, pixel[0], pixel[1], pixel[2], pixel[3]);
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 static bool check_gamut(void)
 {
     const struct { const char *content; bool wide; } cases[] = {
@@ -137,7 +201,9 @@ int main(void)
         !check_size("<svg width='20' height='10' style='width:32px;height:7px'/>", 20, 10) ||
         !check_size("<svg width='15'/>", 15, 0) ||
         !check_size("<svg/>", 0, 0) ||
-        open_svg("<svg><g/>") || open_svg("<html/>") || !check_render() || !check_gamut()) {
+        open_svg("<svg><g/>") || open_svg("<html/>") || !check_render() || !check_gamut() ||
+        !check_incomplete_sizes() || !check_offset_render("", 24) ||
+        !check_offset_render("width='9'", 18)) {
         return 1;
     }
     puts("PASS: CoreSVG document geometry, gamut, and premultiplied RGBA rendering");
