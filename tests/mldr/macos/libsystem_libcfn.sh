@@ -21,7 +21,7 @@ mkdir -p "$TM" "$R/usr/lib" "$R/app" "$TM/tree/small/sub" "$TM/tree/big"
 : > "$TM/tree/small/a"; : > "$TM/tree/small/b"; : > "$TM/tree/small/c"; ln -s a_target "$TM/tree/small/lnk"
 for i in $(seq 1 300); do : > "$TM/tree/big/file_$i"; done
 if [ ! -x "$PREBUILT_DYLD_DIR/dyld" ]; then
-	OUT="$PREBUILT_DYLD_DIR" "$DYLD_DIR/build.sh" > "$TM/dyld.build" 2>&1 || { tail -20 "$TM/dyld.build"; exit 2; }
+	OUT="$PREBUILT_DYLD_DIR" env -u EXT "$DYLD_DIR/build.sh" > "$TM/dyld.build" 2>&1 || { tail -20 "$TM/dyld.build"; exit 2; }
 fi
 CF=(-arch "$HOST_ARCH" -O2 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr")
 clang "${CF[@]}" -c "$MLDR/macho_map.c" -o "$TM/macho_map.o"

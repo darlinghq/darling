@@ -218,9 +218,10 @@ int main(int argc, char **argv)
 	}
 
 	if (argc > 2 && !strcmp(argv[2], "sdk")) { /* the program's SDK against the macOS versions and sets the suite's variants separate */
-		printf("sdk=%d,%d,%d,%d,%d,%d\n", dyld_program_sdk_at_least(V(1, 0x000a0b00)), dyld_program_sdk_at_least(V(1, 0x000a0e00)),
+		printf("sdk=%d,%d,%d,%d,%d,%d,%d\n", dyld_program_sdk_at_least(V(1, 0x000a0b00)), dyld_program_sdk_at_least(V(1, 0x000a0e00)),
 			dyld_program_sdk_at_least(V(1, 0x000a0f00)), dyld_program_sdk_at_least(V(1, 0x000a1000)),
-			dyld_program_sdk_at_least(V(0xffffffffu, 0x007e20901u)), dyld_program_sdk_at_least(V(0xffffffffu, 0x007e40901u)));
+			dyld_program_sdk_at_least(V(0xffffffffu, 0x007e20901u)), dyld_program_sdk_at_least(V(0xffffffffu, 0x007e40901u)),
+			dyld_program_sdk_at_least(V(2, 0x00010000)));
 		return 0;
 	}
 #ifndef HOST

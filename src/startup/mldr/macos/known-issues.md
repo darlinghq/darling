@@ -60,6 +60,7 @@
 - `dyld_program_sdk_at_least` knows two os-version sets, `dyld_fall_2018_os_versions` and `dyld_fall_2020_os_versions` (the ones objc4 asks about); another set prints a message and exits 72. A program with no build-version load command, or one for another platform than the asked one, answers false.
 - `dyld_get_program_sdk_version` and `dyld_get_active_platform` are not exported: objc4 does not call them, and the G3 symbol audit lists only CoreFoundation, Foundation and AppKit as callers (the ICU and libxml2 sources were not available to check). They come with the task that needs them.
 - A second `_dyld_objc_notify_register` replaces the callbacks, does not announce images again with mapped (dyld2 remembers which it announced) and sends init again to every image that is already initialised.
+- `dlopen` called from inside a mapped callback hangs, on dyld2's own non-recursive image-list lock; the other queries, `dladdr` and `dlsym` work there. The host's behaviour was not checked.
 
 # Known issues: locale and directories (`libsystem/libc/glue/misc.c`, `glue/dirent.c`)
 

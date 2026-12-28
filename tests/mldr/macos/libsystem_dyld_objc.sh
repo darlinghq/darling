@@ -113,8 +113,8 @@ guest_run "$MD/libSystem.B.dylib" "$TM/dyld" badset
 echo "  ok: exit 72"
 
 # The program's SDK: the same program re-stamped with other SDKs (and once with the old LC_VERSION_MIN_MACOSX form), run on the host and on
-# the guest. Columns: macOS 10.11, 10.14, 10.15, 10.16, dyld_fall_2018_os_versions (10.14), dyld_fall_2020_os_versions (10.16).
-sdkrow() { case "$1" in 10.11) echo 1,0,0,0,0,0 ;; 10.14) echo 1,1,0,0,1,0 ;; 10.15) echo 1,1,1,0,1,0 ;; 10.16) echo 1,1,1,1,1,1 ;; esac; }
+# the guest. Columns: macOS 10.11, 10.14, 10.15, 10.16, dyld_fall_2018_os_versions (10.14), dyld_fall_2020_os_versions (10.16), and an iOS 1.0 question that every macOS program answers false.
+sdkrow() { case "$1" in 10.11) echo 1,0,0,0,0,0,0 ;; 10.14) echo 1,1,0,0,1,0,0 ;; 10.15) echo 1,1,1,0,1,0,0 ;; 10.16) echo 1,1,1,1,1,1,0 ;; esac; }
 VARIANTS="10.11 10.14 10.15 10.16 min10.14"
 for v in $VARIANTS; do
 	case "$v" in
@@ -141,7 +141,7 @@ variants_ok() {
 	done
 }
 variants_ok "$MD/libSystem.B.dylib" "$TM/dyld" || { echo "FAIL: $(cat "$TM/why.out")"; exit 4; }
-echo "  ok: 5 variants x 6 questions, host and guest agree with the table"
+echo "  ok: 5 variants x 7 questions, host and guest agree with the table"
 
 echo "== the notifier under threads"
 # threads_ok DYLIB DYLD: four threads (two dlopen and dlclose, one registers, one queries) finish, every query is right, every mapped has its unmapped
@@ -189,6 +189,7 @@ probe immutable_false libsystem_dyld_objc.c 's/return ((_Bool (\*)(const void \*
 probe sdk_2018_row_is_11_0 libsystem_dyld_objc.c 's/{ 0x007e20901, 0x000a0e00 }/{ 0x007e20901, 0x000b0000 }/' variants_ok
 probe sdk_2020_row_is_10_11 libsystem_dyld_objc.c 's/{ 0x007e40901, 0x000a1000 }/{ 0x007e40901, 0x000a0b00 }/' variants_ok
 probe sdk_version_min_ignored libsystem_dyld_objc.c 's/if (c\[0\] == 0x24 \&\& c\[1\] >= 16 \&\& want.platform == 1 \&\& c\[3\] >= want.version) return 1;//' variants_ok
+probe sdk_min_form_any_platform libsystem_dyld_objc.c 's/c\[1\] >= 16 \&\& want.platform == 1 \&\& /c[1] >= 16 \&\& /' variants_ok
 probe notifier_lock_and_unlock_removed libsystem_dyld_objc.c 's/libsystem_dyld_lock();//;s/libsystem_dyld_unlock();//' threads_ok '^OVERLAP:'
 probe notifier_unlock_removed libsystem_dyld_objc.c 's/libsystem_dyld_unlock();//' threads_ok rc=142
 
