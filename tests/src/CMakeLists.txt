@@ -544,6 +544,7 @@ foreach (entry IN ITEMS
 		"appkit_accessibility_value_types|cocotron/tests/appkit-accessibility-value-types.m|AppKit|DISPLAY"
 		"appkit_textview_accessibility_element|cocotron/tests/appkit-textview-accessibility-element.m|AppKit|DISPLAY"
 		"appkit_textview_sequence_selection|cocotron/tests/appkit-textview-sequence-selection.m|AppKit|DISPLAY"
+		"appkit_string_wrapped_trailing_space|cocotron/tests/appkit-string-wrapped-trailing-space.m|AppKit|DISPLAY"
 		"appkit_subview_change_cost|cocotron/tests/appkit-subview-change-cost.m|AppKit,QuartzCore|DISPLAY"
 		"quartzcore_filter_key_paths|cocotron/tests/quartzcore-filter-key-paths.m|QuartzCore,CoreImage|"
 		"quartzcore_layer_filters|cocotron/tests/quartzcore-layer-filters.m|Foundation,CoreGraphics,CoreImage,OpenGL,QuartzCore|DISPLAY"
