@@ -2031,7 +2031,7 @@ static void runTracking(struct Tracking* tracking, bool mouseDown, CGPoint start
 						trackPoint(tracking, point);
 						break;
 					case kEventMouseUp:
-						if ((titleAtPoint(tracking, point) != (ItemCount) -1 || (tracking->fromBar && !moved)) && !tracking->sticky && mouseDown)
+						if ((titleAtPoint(tracking, point) != (ItemCount) -1 || (tracking->fromBar && !moved && tracking->depth > 0)) && !tracking->sticky && mouseDown)
 						{
 							// A click on a title leaves the menu open until the next click
 							tracking->sticky = true;
