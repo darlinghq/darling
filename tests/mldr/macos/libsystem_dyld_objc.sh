@@ -23,7 +23,7 @@ mach_build
 
 rm -rf "$TM"; mkdir -p "$R/usr/lib" "$R/app" "$H" "$TM/gl"
 if [ ! -x "$PREBUILT_DYLD_DIR/dyld" ]; then
-	OUT="$PREBUILT_DYLD_DIR" EXT="$CXX_EXT" JOBS=2 "$DYLD_DIR/build.sh" > "$TM/dyld.build" 2>&1 || { tail -20 "$TM/dyld.build"; exit 2; }
+	rm -rf "$TM/extb"; cp -R "$CXX_EXT" "$TM/extb" && OUT="$PREBUILT_DYLD_DIR" EXT="$TM/extb" JOBS=2 "$DYLD_DIR/build.sh" > "$TM/dyld.build" 2>&1 || { tail -20 "$TM/dyld.build"; exit 2; }
 fi
 CF=(-arch "$HOST_ARCH" -O2 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr")
 clang "${CF[@]}" -c "$MLDR/macho_map.c" -o "$TM/macho_map.o"
