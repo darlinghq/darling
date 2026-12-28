@@ -72,8 +72,16 @@ extern m68k_ctx* jit;
 extern uint32_t event;
 
 void check(int ok, const char* what);
+// the random numbers from now on are those of case c
+void reseed(long c);
+// Random registers: the address registers and the stacks point into the window. `trace` allows the T bits of SR.
+void random_regs(uint32_t pc, int trace);
+// Whether a run of `budget` stores into the two words after an instruction, which the interpreter has fetched already and
+// so says nothing about the JIT; asked of the context `scout`, one instruction at a time. All is put back.
+int runs_stale(m68k_ctx* scout, uint32_t budget);
 // m68k_jit_diff_chain.c
 void chain_directed(void);
+void chain_blocks(long count);
 uint32_t rnd(void);
 uint8_t* at(uint32_t a);
 void wr16(uint32_t a, uint16_t v);

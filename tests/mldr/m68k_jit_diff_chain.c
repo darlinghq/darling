@@ -1,10 +1,10 @@
 // Copyright (C) 2026 Darling contributors
 //
-// The JIT going from one block into the next
+// The JIT going from one block into the next: fixed cases, and random programs of several blocks
 
 #include "m68k_jit_diff.h"
 
-// the blocks of most cases are this far apart
+// blocks of the random programs and of most fixed cases are this far apart
 #define APART 0x40
 #define SECOND (CODE + APART)
 #define THIRD (CODE + 2 * APART)
@@ -264,4 +264,126 @@ void chain_directed(void)
 	directed_rekeyed_successor();
 	directed_successor_not_run();
 	directed_fault_in_successor();
+}
+
+// ADDQ.L, SUBQ.L, MOVEQ or NOP on D0 to D6
+static uint16_t plain(void)
+{
+	const uint32_t r = rnd();
+	switch (r % 4)
+	{
+		case 0: return (uint16_t) (0x5080 | (r >> 4 & 7) << 9 | (r >> 8) % 6);
+		case 1: return (uint16_t) (0x5180 | (r >> 4 & 7) << 9 | (r >> 8) % 6);
+		case 2: return (uint16_t) (0x7C00 | (r >> 4 & 0xFF));
+		default: return NOP;
+	}
+}
+
+#define BLOCKS 10
+
+// Blocks APART from each other that branch, loop, call and jump to each other, and store instructions into each other
+static void program(void)
+{
+	const int n = 3 + (int) (rnd() % (BLOCKS - 2));
+	// the last blocks return
+	const int inner = n - 1 - (int) (rnd() % 2);
+	uint32_t plains[BLOCKS * 8], stores[BLOCKS * 8];
+	int nplain = 0, nstore = 0;
+	for (int b = 0; b < n; b++)
+	{
+		uint32_t pc = CODE + APART * b;
+		for (int i = 1 + (int) (rnd() % 4); i > 0; i--)
+		{
+			const uint32_t r = rnd() % 16;
+			if (r < 4)
+			{
+				// MOVE.W #,(abs.l), whose address is filled in below
+				PUT(pc, 0x33FC, plain());
+				stores[nstore++] = pc + 4;
+				pc += 8;
+			}
+			else if (r == 4)
+			{
+				// MOVE #,SR, now and then with a trace bit
+				const uint32_t t = rnd() % 8;
+				PUT(pc, 0x46FC, (uint16_t) (0x2000 | (rnd() & 0x1F) | (t == 0 ? 0x4000 : t == 1 ? 0x8000 : 0)));
+				pc += 4;
+			}
+			else
+			{
+				plains[nplain++] = pc;
+				wr16(pc, plain());
+				pc += 2;
+			}
+		}
+		const uint32_t to = CODE + APART * (rnd() % inner), other = CODE + APART * (rnd() % inner);
+		if (b >= inner)
+		{
+			wr16(pc, 0x4E75);   // RTS
+			continue;
+		}
+		switch (rnd() % 8)
+		{
+			case 0: case 1: branch(pc, 0x6000, to); break;
+			case 2: branch(branch(pc, (uint16_t) (0x6200 + 0x100 * (rnd() % 14)), to), 0x6000, other); break;
+			case 3: case 4: branch(branch(pc, (uint16_t) (0x51C8 | rnd() % 6), to), 0x6000, other); break;
+			case 5: branch(branch(pc, 0x6100, CODE + APART * (inner + rnd() % (n - inner))), 0x6000, other); break;
+			case 6: PUT(pc, JMPL, HI(to), LO(to)); break;
+			default: END(pc); break;
+		}
+	}
+	for (int i = 0; i < nstore; i++)
+	{
+		const uint32_t a = nplain ? plains[rnd() % nplain] : DATA;
+		wr16(stores[i], HI(a));
+		wr16(stores[i] + 2, LO(a));
+	}
+}
+
+void chain_blocks(long count)
+{
+	static uint8_t snapshot[GUEST_SIZE];
+	long runs = 0, stale = 0;
+	setenv("DARLING_M68K_JIT", "0", 1);
+	m68k_ctx* const scout = m68k_create(M68K_MODEL_68030, LOWMEM, STUBS, NSTUBS);
+	for (long c = 0; c < count; c++)
+	{
+		reseed(c);
+		memcpy(at(base), pristine, GUEST_SIZE);
+		program();
+		random_regs(CODE, 0);
+		wr16(R_SR, 0x2000 | (rnd() & 0x1F));
+		for (int i = 0; i < 6; i++)
+			wr32(R_D(i), (rnd() & 0xFFFF0000u) | rnd() % 6);
+		// every eighth program runs from its start with every budget up to 80
+		if (c % 8 == 0 && !runs_stale(scout, 80))
+		{
+			memcpy(snapshot, at(base), GUEST_SIZE);
+			for (uint32_t budget = 1; budget <= 80; budget++)
+			{
+				memcpy(at(base), snapshot, GUEST_SIZE);
+				compare(budget);
+				runs++;
+			}
+			memcpy(at(base), snapshot, GUEST_SIZE);
+		}
+		for (int step = 0; step < 6; step++)
+		{
+			const uint32_t budget = rnd() & 1 ? 1 + rnd() % 16 : 1 + rnd() % 400;
+			if (runs_stale(scout, budget))
+			{
+				stale++;
+				break;
+			}
+			compare(budget);
+			runs++;
+			if (M68K_EVENT_KIND(event) != M68K_EVENT_POLL)
+				break;
+		}
+	}
+	m68k_destroy(scout);
+	const uint64_t links = m68k_jit_links(jit);
+	check(links > (uint64_t) count, "the programs' blocks were entered from each other");
+	printf("chain: %ld programs, %ld runs, %ld stopped for a store into the fetched words, %llu links\n", count, runs, stale,
+		(unsigned long long) links);
 }

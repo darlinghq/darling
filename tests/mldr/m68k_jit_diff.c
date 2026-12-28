@@ -4,9 +4,10 @@
 // guest memory, one with DARLING_M68K_JIT=eager and one without. A case runs on one, the memory is put back, it runs on
 // the other, and registers, memory, event, fault address and, through the budgets, the instruction count must agree.
 //
-//   m68k_jit_diff [-n COUNT] [-f NAME] sweep|blocks|directed [SEED [CASE]]
+//   m68k_jit_diff [-n COUNT] [-f NAME] sweep|blocks|directed|chain [SEED [CASE]]
 //
 // sweep: every opcode, COUNT passes. blocks: COUNT random programs; CASE replays one of them. directed: fixed cases.
+// chain: COUNT programs of several blocks that go to each other and store into each other (m68k_jit_diff_chain.c).
 // -f, with blocks only: programs of the family NAME mixed with moves and branches.
 //
 // An instruction family is one file, m68k_jit_diff_<family>.c, with one line in FAMILIES below and in CMakeLists.txt.
@@ -71,7 +72,7 @@ uint32_t rnd(void)
 	z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
 	return (uint32_t) (z ^ (z >> 31));
 }
-static void reseed(long c) { current_case = c; rng_state = (seed << 32) ^ (uint64_t) c; }
+void reseed(long c) { current_case = c; rng_state = (seed << 32) ^ (uint64_t) c; }
 
 uint8_t* at(uint32_t a) { return (uint8_t*) (uintptr_t) a; }
 void wr16(uint32_t a, uint16_t v) { v = __builtin_bswap16(v); memcpy(at(a), &v, 2); }
@@ -225,7 +226,7 @@ static uint32_t value(void)
 }
 
 // Random registers: the address registers and the stacks point into the window. `trace` allows the T bits of SR.
-static void random_regs(uint32_t pc, int trace)
+void random_regs(uint32_t pc, int trace)
 {
 	memset(at(REGS), 0, sizeof(struct m68k_regs));
 	for (int i = 0; i < 8; i++)
@@ -453,7 +454,7 @@ static const uint8_t* code_at(uint32_t pc)
 
 // The interpreter runs the words that it has fetched already, so a run that stores into the two words after an
 // instruction says nothing about the JIT: whether this one does, one instruction at a time. All is put back.
-static int runs_stale(m68k_ctx* scout, uint32_t budget)
+int runs_stale(m68k_ctx* scout, uint32_t budget)
 {
 	static uint8_t window[GUEST_SIZE];
 	memcpy(window, at(base), GUEST_SIZE);
@@ -969,10 +970,10 @@ int main(int argc, char** argv)
 		argv += 2;
 	}
 	const char* mode = argc > 1 ? argv[1] : "";
-	if ((strcmp(mode, "sweep") && strcmp(mode, "blocks") && strcmp(mode, "directed"))
+	if ((strcmp(mode, "chain") && strcmp(mode, "sweep") && strcmp(mode, "blocks") && strcmp(mode, "directed"))
 		|| (only && strcmp(mode, "blocks")))
 	{
-		fprintf(stderr, "usage: m68k_jit_diff [-n COUNT] [-f NAME] sweep|blocks|directed [SEED [CASE]], -f with blocks\n");
+		fprintf(stderr, "usage: m68k_jit_diff [-n COUNT] [-f NAME] sweep|blocks|directed|chain [SEED [CASE]], -f with blocks\n");
 		return 2;
 	}
 	if (argc > 2)
@@ -1018,6 +1019,8 @@ int main(int argc, char** argv)
 		sweep(count ? count : 3);
 	else if (!strcmp(mode, "blocks"))
 		blocks(argc > 3 ? atol(argv[3]) : 0, argc > 3 ? 1 : count ? count : 100000);
+	else if (!strcmp(mode, "chain"))
+		chain_blocks(count ? count : 20000);
 	else
 		directed();
 	if (failures)
