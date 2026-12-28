@@ -14,7 +14,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-struct shared { volatile long beats; volatile int usr1, chld, got; };
+struct shared { volatile long beats; volatile int usr1, chld, got, go, ready; };
 static struct shared* sh;
 static pid_t child;
 static volatile int timed_out, tracer_chld;
@@ -75,7 +75,19 @@ static void* beat(void* a)
 	_exit(0);
 }
 
-/* mode: 0 loops, 1 four threads, 2 blocked in read() */
+// takes the signal of its own each time sh->go moves on, at the same time as the other one
+static void* take(void* a)
+{
+	int sig = (int)(long)a;
+	for (int seen = 0;;) {
+		__sync_add_and_fetch(&sh->ready, 1);
+		while (sh->go == seen) usleep(100);
+		seen = sh->go;
+		pthread_kill(pthread_self(), sig);
+	}
+}
+
+/* mode: 0 loops, 1 four threads, 2 blocked in read(), 3 two threads that take signals */
 static void body(int mode)
 {
 	pthread_t t;
@@ -90,6 +102,10 @@ static void body(int mode)
 		long n = read(p[0], &c, 1);
 		sh->got = n == 1 ? 1 : -errno;
 		beat(NULL);
+	}
+	if (mode == 3) {
+		pthread_create(&t, NULL, take, (void*)(long)SIGUSR1);
+		pthread_create(&t, NULL, take, (void*)(long)SIGUSR2);
 	}
 	if (mode == 1)
 		for (int i = 0; i < 3; i++) pthread_create(&t, NULL, beat, NULL);
@@ -253,6 +269,34 @@ int main(void)
 	CHECK(pt(PT_CONTINUE, child, 0) == 0);
 	sleep(3);
 	CHECK((sh->got == 1 || sh->got == -EINTR) && sh->usr1 == 0);
+	end();
+
+	// a tracer that does not wait, and continues as soon as it may
+	start(0); attach_running();
+	for (int i = 0; i < 300; i++) {
+		int e;
+		kill(child, SIGUSR1);
+		for (int n = 0; (e = pt(PT_CONTINUE, child, 0)) == EBUSY && n < 30000; n++) usleep(100);
+		if (e != 0 || !runs()) {
+			CHECK(!"continue without waiting");
+			break;
+		}
+	}
+	end();
+
+	// two threads take a signal at once: each makes its own stop
+	start(3); attach_running();
+	for (int i = 0; i < 100; i++) {
+		while (sh->ready < 2 * (i + 1)) usleep(100);
+		sh->go++;
+		int a = wt(child, 0), ea = pt(PT_CONTINUE, child, 0);
+		int b = wt(child, 0), eb = pt(PT_CONTINUE, child, 0);
+		if (ea || eb || !((a == STOPPED(SIGUSR1) && b == STOPPED(SIGUSR2)) || (a == STOPPED(SIGUSR2) && b == STOPPED(SIGUSR1)))) {
+			printf("FAIL two threads, round %d: 0x%x %d 0x%x %d\n", i, a, ea, b, eb);
+			CHECK(!"two threads");
+			break;
+		}
+	}
 	end();
 
 	// repeatedly, and killed as soon as the stop is reported
