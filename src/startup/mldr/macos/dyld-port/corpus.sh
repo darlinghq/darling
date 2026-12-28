@@ -15,7 +15,7 @@ mkdir -p "$D/ls" "$D/root/usr/lib" "$D/root/app" "$D/ref" "$D/work"
 R="$(cd "$D/root" && pwd -P)"
 . "$HERE/lib_d0.sh"
 "$LS/build.sh" "$LS" "$D/ls"
-cp "$D/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
+rm -f "$R/usr/lib/libSystem.B.dylib"; cp "$D/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
 PROGS="gwc genv gsortcfg randprobe gdate gcalc scanprobe optprobe"
 rebuild_guests() { for p in $PROGS; do INC="$2" guest "$1/$p" "$HERE/libc/corpus/$p.c"; done; }
 for p in $PROGS; do
@@ -42,13 +42,14 @@ crow() {
 	[ -z "${SKIP_REF:-}" ] || return 0
 	(cd "$W" && limit env -i LIBC_T=abc TZ=UTC perl -e 'exec {shift} @ARGV' "$D/ref/$prog" "$a0" "$@" < "$IN" > "$D/ref.out" 2> "$D/ref.err") || rc=$?
 	echo "$rc" > "$D/ref.rc"
+	[ "$rc" -lt 126 ] || { ref_failed "$label" "rc $rc"; return 1; }
 	for k in out err rc; do
 		[ "$k" = out ] && [ -n "${SKIP_OUT:-}" ] && continue
 		cmp -s "$D/ours.$k" "$D/ref.$k" || { echo "FAIL: $label differs on $k"; diff "$D/ref.$k" "$D/ours.$k" | head -10; return 1; }
 	done
 }
 corpus_rows() {
-	CROOT="$1"
+	CROOT="$1"; IN=/dev/null
 	crow gwc "gwc no flags" gwc mixed.txt || return 1
 	crow gwc "gwc bundled flags and a total" gwc -lw mixed.txt nonl.txt || return 1
 	crow gwc "gwc separate flags" gwc -c -L mixed.txt || return 1
@@ -173,38 +174,38 @@ for p in gsortcfg randprobe; do sed 's/srand(seeds\[s\]);//; s/srand(seed);//' "
 gate_mut no_srand "_srand"
 RUN="$(date +%Y%m%d-%H%M%S)-$$"
 mkdir -p "$D/mut/$RUN"
-mutate getopt_wording_unix ours libc/patches/0003-getopt-darwin.patch 's/illegal option -- /unrecognized option: /'
-mutate getopt_optreset_ignored ours libc/patches/0003-getopt-darwin.patch 's/^+\tif (__optreset) {/+\tif (0 \&\& __optreset) {/'
-mutate getopt_dashdash_continues musl src/misc/getopt.c "s/if (argv\[optind\]\[1\] == '-' && !argv\[optind\]\[2\])/if (0)/"
-mutate getopt_colon_ignored musl src/misc/getopt.c "s/if (optstring\[0\] == ':') return ':';//"
-mutate putc_owner_bad_address ours libc/shim/pthread_impl.h 's/^#define __pthread_self() .*/#define __pthread_self() ((struct pthread *)16)/'
-mutate getopt_lone_dash_always_ends ours libc/patches/0003-getopt-darwin.patch "s/ \\&\\& !strchr(optstring, '-')//"
-mutate getopt_stale_optarg ours libc/patches/0003-getopt-darwin.patch 's/^+\toptarg = 0;/+\t(void)0;/'
-mutate setenv_overwrite_ignored musl src/env/setenv.c 's/if (!overwrite && getenv(var)) return 0;/(void)overwrite;/'
-mutate setenv_einval_dropped musl src/env/setenv.c 's/ || var\[l1\]) {/) {/'
-mutate unsetenv_null_deref ours libc/patches/0004-env-one-rm-add.patch 's/!name || //'
-mutate unsetenv_hole musl src/env/unsetenv.c 's/\*eo++ = \*e;/eo++;/'
-mutate qsort_r_args_swapped ours libc/glue/qsort_r.c 's/return t->cmp(t->ctx, a, b);/return t->cmp((void *)a, b, t->ctx);/'
-mutate rand_multiplier ours libc/glue/rand.c 's/\* 16807 %/* 48271 %/'
-mutate rand_zero_state ours libc/glue/rand.c 's/state = 123459876;/state = 1;/'
-mutate time_in_microseconds ours libc/glue/time.c 's/long s = t.sec;/long s = t.sec * 1000000 + t.usec;/'
-mutate time_null_deref ours libc/glue/time.c 's/if (out) \*out = s;/*out = s;/'
-mutate usleep_read_as_ms ours libc/glue/sleep.c 's/us \/ 1000000, (long)(us % 1000000) \* 1000/us \/ 1000, (long)(us % 1000) * 1000000/'
-mutate clocks_per_sec_wrong ours libc/include/time.h 's/CLOCKS_PER_SEC 1000000/CLOCKS_PER_SEC 1000/'
-mutate tm_gmtoff_zone_swapped ours libc/include/time.h 's/long tm_gmtoff; const char \*tm_zone;/const char *tm_zone; long tm_gmtoff;/'
-mutate clock_seconds_underscaled ours libc/glue/time.c 's/(u.utime.sec + u.stime.sec) \* 1000000/(u.utime.sec + u.stime.sec) * 1000/'
-mutate clock_seconds_overscaled ours libc/glue/time.c 's/(u.utime.sec + u.stime.sec) \* 1000000/(u.utime.sec + u.stime.sec) * 1000000000/'
-mutate clock_returns_zero ours libc/glue/time.c 's/(u.utime.sec + u.stime.sec) \* 1000000 + (unsigned long)(u.utime.usec + u.stime.usec)/0/'
-mutate leap_century_rule_dropped musl src/time/__year_to_secs.c 's/^\t\t\t\*is_leap = 0;$/\t\t\t*is_leap = 1;/'
-mutate yday_off_by_one musl src/time/strftime.c 's/tm->tm_yday+1/tm->tm_yday+2/'
-mutate utc_named_gmt ours libc/glue/tz.c 's/"UTC"/"GMT"/'
-mutate tz_null_zone_deref ours libc/glue/tz.c 's/tm->__tm_zone ? tm->__tm_zone : __utc/tm->__tm_zone/'
-mutate strftime_z_uses_gmtoff ours libc/patches/0006-strftime-z-utc.patch 's/return "+0000";/*l = snprintf(*s, sizeof *s, "%+.4ld", tm->__tm_gmtoff\/3600*100 + tm->__tm_gmtoff%3600\/60); return *s;/'
-mutate strftime_Z_drops_zone_negdst ours libc/patches/0006-strftime-z-utc.patch 's/ \&\& !tm->__tm_zone//'
-mutate strftime_counts_the_nul musl src/time/strftime.c 's/if (l==n) l=n-1;/if (l==n) l=n;/'
-mutate scan_i_base_detection musl src/stdio/vfscanf.c 's/^\t\t\tbase = 0;$/\t\t\tbase = 10;/'
-mutate scan_width_ignored musl src/stdio/vfscanf.c "s/width = 10\*width + \*p - '0';/width = 0;/"
-mutate scan_n_not_counted musl src/stdio/vfscanf.c 's/store_int(dest, size, pos);/store_int(dest, size, 0);/'
-mutate scan_eof_as_zero musl src/stdio/vfscanf.c 's/if (!matches) matches--;/;/'
-mutate lctrans_null ours libc/glue/glue.c 's/__lctrans_cur(const char \*msg) { return msg; }/__lctrans_cur(const char *msg) { return 0; }/'
+mutate getopt_wording_unix ours libc/patches/0003-getopt-darwin.patch 's/illegal option -- /unrecognized option: /' 'FAIL: gwc unknown option differs'
+mutate getopt_optreset_ignored ours libc/patches/0003-getopt-darwin.patch 's/^+\tif (__optreset) {/+\tif (0 \&\& __optreset) {/' 'FAIL: gwc two bad options in one bundle differs'
+mutate getopt_dashdash_continues musl src/misc/getopt.c "s/if (argv\[optind\]\[1\] == '-' && !argv\[optind\]\[2\])/if (0)/" 'FAIL: gwc -- ends the options differs'
+mutate getopt_colon_ignored musl src/misc/getopt.c "s/if (optstring\[0\] == ':') return ':';//" 'FAIL: gwc missing argument differs'
+mutate putc_owner_bad_address ours libc/shim/pthread_impl.h 's/^#define __pthread_self() .*/#define __pthread_self() ((struct pthread *)16)/' 'FAIL: gwc unknown option differs'
+mutate getopt_lone_dash_always_ends ours libc/patches/0003-getopt-darwin.patch "s/ \\&\\& !strchr(optstring, '-')//" 'FAIL: getopt: a lone - is the option - when the string lists it differs'
+mutate getopt_stale_optarg ours libc/patches/0003-getopt-darwin.patch 's/^+\toptarg = 0;/+\t(void)0;/' 'FAIL: getopt: optarg cleared on a non-argument option differs'
+mutate setenv_overwrite_ignored musl src/env/setenv.c 's/if (!overwrite && getenv(var)) return 0;/(void)overwrite;/' 'FAIL: genv overwrite 0 and 1 differs'
+mutate setenv_einval_dropped musl src/env/setenv.c 's/ || var\[l1\]) {/) {/' 'FAIL: genv EINVAL for an empty name, a name with =, and NULL differs'
+mutate unsetenv_null_deref ours libc/patches/0004-env-one-rm-add.patch 's/!name || //' 'FAIL: genv EINVAL for an empty name, a name with =, and NULL differs'
+mutate unsetenv_hole musl src/env/unsetenv.c 's/\*eo++ = \*e;/eo++;/' 'FAIL: genv unset of an absent name and of a launch variable differs'
+mutate qsort_r_args_swapped ours libc/glue/qsort_r.c 's/return t->cmp(t->ctx, a, b);/return t->cmp((void *)a, b, t->ctx);/' 'FAIL: gsortcfg text order differs'
+mutate rand_multiplier ours libc/glue/rand.c 's/\* 16807 %/* 48271 %/' 'FAIL: gsortcfg -s 1 differs'
+mutate rand_zero_state ours libc/glue/rand.c 's/state = 123459876;/state = 1;/' 'FAIL: gsortcfg -s 0 differs'
+mutate time_in_microseconds ours libc/glue/time.c 's/long s = t.sec;/long s = t.sec * 1000000 + t.usec;/' 'FAIL: gdate --now'
+mutate time_null_deref ours libc/glue/time.c 's/if (out) \*out = s;/*out = s;/' 'FAIL: gdate --now differs'
+mutate usleep_read_as_ms ours libc/glue/sleep.c 's/us \/ 1000000, (long)(us % 1000000) \* 1000/us \/ 1000, (long)(us % 1000) * 1000000/' 'FAIL: gdate usleep(250000)'
+mutate clocks_per_sec_wrong ours libc/include/time.h 's/CLOCKS_PER_SEC 1000000/CLOCKS_PER_SEC 1000/' 'FAIL: gdate struct tm, clock_t, time_t and CLOCKS_PER_SEC differs'
+mutate tm_gmtoff_zone_swapped ours libc/include/time.h 's/long tm_gmtoff; const char \*tm_zone;/const char *tm_zone; long tm_gmtoff;/' 'FAIL: gdate struct tm, clock_t, time_t and CLOCKS_PER_SEC differs'
+mutate clock_seconds_underscaled ours libc/glue/time.c 's/(u.utime.sec + u.stime.sec) \* 1000000/(u.utime.sec + u.stime.sec) * 1000/' 'FAIL: gdate 1.1 s of CPU time by clock()'
+mutate clock_seconds_overscaled ours libc/glue/time.c 's/(u.utime.sec + u.stime.sec) \* 1000000/(u.utime.sec + u.stime.sec) * 1000000000/' 'FAIL: gdate 1.1 s of CPU time by clock()'
+mutate clock_returns_zero ours libc/glue/time.c 's/(u.utime.sec + u.stime.sec) \* 1000000 + (unsigned long)(u.utime.usec + u.stime.usec)/0/' 'FAIL: gdate --cpu'
+mutate leap_century_rule_dropped musl src/time/__year_to_secs.c 's/^\t\t\t\*is_leap = 0;$/\t\t\t*is_leap = 1;/' 'FAIL: gdate epoch -2208988800 differs'
+mutate yday_off_by_one musl src/time/strftime.c 's/tm->tm_yday+1/tm->tm_yday+2/' 'FAIL: gdate epoch 0 differs'
+mutate utc_named_gmt ours libc/glue/tz.c 's/"UTC"/"GMT"/' 'FAIL: gdate epoch 0 differs'
+mutate tz_null_zone_deref ours libc/glue/tz.c 's/tm->__tm_zone ? tm->__tm_zone : __utc/tm->__tm_zone/' 'FAIL: gdate zeroed tm, tm_gmtoff and explicit tm_zone differs'
+mutate strftime_z_uses_gmtoff ours libc/patches/0006-strftime-z-utc.patch 's/return "+0000";/*l = snprintf(*s, sizeof *s, "%+.4ld", tm->__tm_gmtoff\/3600*100 + tm->__tm_gmtoff%3600\/60); return *s;/' 'FAIL: gdate zeroed tm, tm_gmtoff and explicit tm_zone differs'
+mutate strftime_Z_drops_zone_negdst ours libc/patches/0006-strftime-z-utc.patch 's/ \&\& !tm->__tm_zone//' 'FAIL: gdate zeroed tm, tm_gmtoff and explicit tm_zone differs'
+mutate strftime_counts_the_nul musl src/time/strftime.c 's/if (l==n) l=n-1;/if (l==n) l=n;/' 'FAIL: gdate a buffer one byte short differs'
+mutate scan_i_base_detection musl src/stdio/vfscanf.c 's/^\t\t\tbase = 0;$/\t\t\tbase = 10;/' 'FAIL: sscanf over 54 format and input pairs differs'
+mutate scan_width_ignored musl src/stdio/vfscanf.c "s/width = 10\*width + \*p - '0';/width = 0;/" 'FAIL: sscanf over 54 format and input pairs differs'
+mutate scan_n_not_counted musl src/stdio/vfscanf.c 's/store_int(dest, size, pos);/store_int(dest, size, 0);/' 'FAIL: sscanf over 54 format and input pairs differs'
+mutate scan_eof_as_zero musl src/stdio/vfscanf.c 's/if (!matches) matches--;/;/' 'FAIL: sscanf over 54 format and input pairs differs'
+mutate lctrans_null ours libc/glue/glue.c 's/__lctrans_cur(const char \*msg) { return msg; }/__lctrans_cur(const char *msg) { return 0; }/' 'FAIL: gwc unknown option differs'
 echo "corpus PASS"

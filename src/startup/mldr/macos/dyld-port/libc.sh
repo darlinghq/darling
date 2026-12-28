@@ -18,7 +18,7 @@ R="$(cd "$D/root" && pwd -P)"
 
 # --- build: our libSystem, and every test program twice (our headers + our libSystem, host defaults + host libSystem)
 "$LS/build.sh" "$LS" "$D/ls"
-cp "$D/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
+rm -f "$R/usr/lib/libSystem.B.dylib"; cp "$D/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
 for p in wcsort printf_conf malloc_stress libc_misc tty_probe strerr_probe; do
 	guest "$R/app/$p" "$HERE/libc/$p.c"
 	ref_build "$D/ref/$p" "$HERE/libc/$p.c"
@@ -62,7 +62,7 @@ check_all() { # root: the positive suite against one libSystem root; nonzero on 
 	same "$root" "libc misc, exit status 9" libc_misc "$W" first second || return 1
 	# a pseudo terminal: isatty, the line buffering of stdout and the order against direct writes, byte for byte
 	local pr po
-	pr="$(cd "$D/work" && limit python3 -I "$HERE/libc/pty_run.py" "$D/ref/tty_probe")"
+	pr="$(cd "$D/work" && limit python3 -I "$HERE/libc/pty_run.py" "$D/ref/tty_probe")" || { ref_failed tty_probe "rc $?"; return 1; }
 	po="$(cd "$D/work" && limit python3 -I "$HERE/libc/pty_run.py" "$T/launch" --root "$root" "$T/dyld" "$root/app/tty_probe")"
 	[ "$pr" = "$po" ] && case "$pr" in *"isatty 1 1 1"*) ;; *) false ;; esac || { echo "tty_probe on a pty differs: host $pr / ours $po"; return 1; }
 	return 0
@@ -118,9 +118,9 @@ mkdir -p "$D/mut/$RUN"
 libc_check() { check_all "$1" && check_ours "$1"; }
 MUT_CHECK=libc_check
 check_all "$R" > /dev/null && check_ours "$R" > /dev/null || die "the unmutated suite fails"
-mutate realloc_too_small ours libsystem_malloc.c 's/^\tvoid \*q = malloc(n);$/\tvoid *q = malloc(n \/ 2 + 1);/'
+mutate realloc_too_small ours libsystem_malloc.c 's/^\tvoid \*q = malloc(n);$/\tvoid *q = malloc(n \/ 2 + 1);/' 'FAIL: wcsort mixed differs'
 # caught only by the malloc stress row's own errno checks, which the host-side FAILs used to mask
-mutate calloc_overflow_no_errno ours libsystem_malloc.c 's/if (__builtin_mul_overflow(n, m, \&total)) { \*__error() = 12; return 0; }/if (__builtin_mul_overflow(n, m, \&total)) { return 0; }/'
+mutate calloc_overflow_no_errno ours libsystem_malloc.c 's/if (__builtin_mul_overflow(n, m, \&total)) { \*__error() = 12; return 0; }/if (__builtin_mul_overflow(n, m, \&total)) { return 0; }/' 'FAIL: malloc stress:'
 # a FAIL printed by the probe itself, on the host and on ours alike, must still turn the row red
 PF="$D/mut/$RUN/probe_fail"; mkdir -p "$PF/root/app" "$PF/ref"
 sed 's/^\tfree(NULL);$/\tCHECK(0, "planted");/' "$HERE/libc/malloc_stress.c" > "$PF/malloc_stress.c"
@@ -131,37 +131,37 @@ pfr="$(cd "$PF/root" && pwd -P)"; mkdir -p "$pfr/usr/lib"; cp "$R/usr/lib/libSys
 if REFDIR="$PF/ref" same "$pfr" "malloc stress (planted FAIL on both sides)" malloc_stress > "$PF.log" 2>&1; then die "a FAIL printed on both sides passed the row"; fi
 grep -q "host run itself reports FAIL" "$PF.log" || die "the planted FAIL was not rejected as a host harness error: $(head -2 "$PF.log")"
 echo "ok: a FAIL line printed by the probe on both sides is rejected ($(head -1 "$PF.log" | cut -c1-90))"
-mutate qsort_direction musl src/stdlib/qsort.c 's/if(cmp(lf, rt, arg) >= 0) {/if(cmp(lf, rt, arg) <= 0) {/'
-mutate strtol_overflow musl src/internal/intscan.c 's/if (y>=lim) {/if (y>lim) {/'
-mutate printf_left_pad musl src/stdio/vfprintf.c 's/if (fl \& (LEFT_ADJ | ZERO_PAD) || l >= w) return;/if (fl \& (ZERO_PAD) || l >= w) return;/'
-mutate printf_p_null ours libc/patches/0001-printf-darwin-output.patch 's/^+\t\t\tfl |= ALT_FORM | ALT_FORM_ALWAYS;/+\t\t\tfl |= ALT_FORM;/'
-mutate malloc_alignment ours libsystem_malloc.c 's/\*rounded = (need + 15) \& ~(size_t)15;/*rounded = (need + 7) \& ~(size_t)7;/'
-mutate calloc_not_zeroed ours libsystem_malloc.c 's/if (((struct blk \*)p - 1)->state != ST_BIG) memset(p, 0, total);/(void)total;/'
-mutate realloc_no_copy ours libsystem_malloc.c 's/^\tmemcpy(q, p, have < n ? have : n);$/\t(void)have;/'
-mutate double_free_undetected ours libsystem_malloc.c 's/if (b->state == ST_FREE) heap_die(.*$/(void)0;/'
-mutate big_never_unmapped ours libsystem_malloc.c 's/^\t\tmunmap(b, b->size + sizeof \*b);$/\t\t(void)b;/'
-mutate exit_no_flush ours libsystem_dyld.c 's/^\t__stdio_exit();$/\t(void)0;/'
-mutate environ_not_set ours libc/glue/glue.c 's/NXArgc = argc; NXArgv = argv; environ = envp;/NXArgc = argc; NXArgv = argv;/'
-mutate isatty_never ours libc/glue/glue.c 's/return ioctl(fd, TIOCGETA, termios) == 0;/return 0;/'
-mutate tiocgeta_wrong ours libc/shim/bits/ioctl.h 's/0x40487413/0x40487414/'
-mutate fopen_no_trunc ours libc/shim/bits/fcntl.h 's/#define O_TRUNC 0x400/#define O_TRUNC 0x40000000/'
-mutate longjmp_x29 ours libc/glue/setjmp.s 's/^\tldp x29, x30, \[x0, #80\]$/\tldr x30, [x0, #88]/'
-mutate longjmp_x19 ours libc/glue/setjmp.s 's/^\tldp x19, x20, \[x0\]$/\tnop/'
-mutate longjmp_x27 ours libc/glue/setjmp.s 's/^\tldp x27, x28, \[x0, #64\]$/\tnop/'
-mutate longjmp_d8 ours libc/glue/setjmp.s 's/^\tldp d8, d9, \[x0, #104\]$/\tnop/'
-mutate isatty_always ours libc/glue/glue.c 's/return ioctl(fd, TIOCGETA, termios) == 0;/return 1;/'
-mutate guard_constant ours libc/glue/glue.c 's/if (getentropy_(&__stack_chk_guard, sizeof __stack_chk_guard)) die/__stack_chk_guard = 0x1234; if (0) die/'
-mutate setjmp_sp ours libc/glue/setjmp.s 's/^\tmov sp, x2$/\tnop/'
-mutate strerror_dropped ours libc/glue/strerror.c 's/\[6\] = "[^"]*"/[6] = ""/'
-mutate strerror_repeated ours libc/glue/strerror.c 's/\[15\] = "[^"]*"/[15] = "Device not present"/'
-mutate strerror_kept_changed ours libc/glue/strerror.c 's/"Permission denied"/"Access refused"/'
-mutate strerror_last_missing ours libc/glue/strerror.c 's/^\t\[107\] = .*$//'
-mutate strerror_swap_own_6_15 ours libc/glue/strerror.c 's/\[6\] = "Device not present"/[6] = "Not a block device"/;s/\[15\] = "Not a block device"/[15] = "Device not present"/'
-mutate strerror_swap_own_67_68 ours libc/glue/strerror.c 's/\[67\] = "Process limit reached"/[67] = "User limit reached"/;s/\[68\] = "User limit reached"/[68] = "Process limit reached"/'
-mutate strerror_own_49_changed ours libc/glue/strerror.c 's/\[49\] = "Address not available"/[49] = "Address unavailable"/'
-mutate strerror_own_0_changed ours libc/glue/strerror.c 's/\[0\] = "No error"/[0] = "Success"/'
-mutate strerror_r_nul_off_by_one ours libc/glue/strerror.c 's/if (len >= n) {/if (len > n) {/'
-mutate strerror_r_erange_dropped ours libc/glue/strerror.c 's/if (n == 0) return r ? r : ERANGE;/if (n == 0) return 0;/'
-mutate strerror_unknown_format ours libc/glue/strerror.c 's/"Unknown error: %d"/"Unknown error %d"/'
-mutate longjmp_zero ours libc/glue/setjmp.s 's/^\tcsinc w0, w1, wzr, ne.*$/\tmov w0, w1/'
+mutate qsort_direction musl src/stdlib/qsort.c 's/if(cmp(lf, rt, arg) >= 0) {/if(cmp(lf, rt, arg) <= 0) {/' 'FAIL: wcsort mixed differs'
+mutate strtol_overflow musl src/internal/intscan.c 's/if (y>=lim) {/if (y>lim) {/' 'FAIL: libc misc differs'
+mutate printf_left_pad musl src/stdio/vfprintf.c 's/if (fl \& (LEFT_ADJ | ZERO_PAD) || l >= w) return;/if (fl \& (ZERO_PAD) || l >= w) return;/' 'FAIL: wcsort mixed differs'
+mutate printf_p_null ours libc/patches/0001-printf-darwin-output.patch 's/^+\t\t\tfl |= ALT_FORM | ALT_FORM_ALWAYS;/+\t\t\tfl |= ALT_FORM;/' 'FAIL: printf conformance differs'
+mutate malloc_alignment ours libsystem_malloc.c 's/\*rounded = (need + 15) \& ~(size_t)15;/*rounded = (need + 7) \& ~(size_t)7;/' 'FAIL: malloc stress:'
+mutate calloc_not_zeroed ours libsystem_malloc.c 's/if (((struct blk \*)p - 1)->state != ST_BIG) memset(p, 0, total);/(void)total;/' 'FAIL: malloc stress:'
+mutate realloc_no_copy ours libsystem_malloc.c 's/^\tmemcpy(q, p, have < n ? have : n);$/\t(void)have;/' 'FAIL: wcsort mixed differs'
+mutate double_free_undetected ours libsystem_malloc.c 's/if (b->state == ST_FREE) heap_die(.*$/(void)0;/' 'double free not caught'
+mutate big_never_unmapped ours libsystem_malloc.c 's/^\t\tmunmap(b, b->size + sizeof \*b);$/\t\t(void)b;/' 'a freed big block is still mapped'
+mutate exit_no_flush ours libsystem_dyld.c 's/^\t__stdio_exit();$/\t(void)0;/' 'FAIL: wcsort mixed differs'
+mutate environ_not_set ours libc/glue/glue.c 's/NXArgc = argc; NXArgv = argv; environ = envp;/NXArgc = argc; NXArgv = argv;/' 'FAIL: wcsort numeric differs'
+mutate isatty_never ours libc/glue/glue.c 's/return ioctl(fd, TIOCGETA, termios) == 0;/return 0;/' 'tty_probe on a pty differs'
+mutate tiocgeta_wrong ours libc/shim/bits/ioctl.h 's/0x40487413/0x40487414/' 'tty_probe on a pty differs'
+mutate fopen_no_trunc ours libc/shim/bits/fcntl.h 's/#define O_TRUNC 0x400/#define O_TRUNC 0x40000000/' 'FAIL: libc misc differs'
+mutate longjmp_x29 ours libc/glue/setjmp.s 's/^\tldp x29, x30, \[x0, #80\]$/\tldr x30, [x0, #88]/' 'FAIL: libc misc differs'
+mutate longjmp_x19 ours libc/glue/setjmp.s 's/^\tldp x19, x20, \[x0\]$/\tnop/' 'FAIL: libc misc differs'
+mutate longjmp_x27 ours libc/glue/setjmp.s 's/^\tldp x27, x28, \[x0, #64\]$/\tnop/' 'FAIL: libc misc differs'
+mutate longjmp_d8 ours libc/glue/setjmp.s 's/^\tldp d8, d9, \[x0, #104\]$/\tnop/' 'FAIL: libc misc differs'
+mutate isatty_always ours libc/glue/glue.c 's/return ioctl(fd, TIOCGETA, termios) == 0;/return 1;/' 'FAIL: libc misc differs'
+mutate guard_constant ours libc/glue/glue.c 's/if (getentropy_(&__stack_chk_guard, sizeof __stack_chk_guard)) die/__stack_chk_guard = 0x1234; if (0) die/' 'the stack guard is the same'
+mutate setjmp_sp ours libc/glue/setjmp.s 's/^\tmov sp, x2$/\tnop/' 'FAIL: libc misc differs'
+mutate strerror_dropped ours libc/glue/strerror.c 's/\[6\] = "[^"]*"/[6] = ""/' 'FAIL: libc misc differs'
+mutate strerror_repeated ours libc/glue/strerror.c 's/\[15\] = "[^"]*"/[15] = "Device not present"/' 'FAIL: strerror table (own wording, kept conventional texts): our run'
+mutate strerror_kept_changed ours libc/glue/strerror.c 's/"Permission denied"/"Access refused"/' 'FAIL: strerror table (own wording, kept conventional texts): our run'
+mutate strerror_last_missing ours libc/glue/strerror.c 's/^\t\[107\] = .*$//' 'FAIL: strerror table (own wording, kept conventional texts): our run'
+mutate strerror_swap_own_6_15 ours libc/glue/strerror.c 's/\[6\] = "Device not present"/[6] = "Not a block device"/;s/\[15\] = "Not a block device"/[15] = "Device not present"/' 'strerror own wording differs'
+mutate strerror_swap_own_67_68 ours libc/glue/strerror.c 's/\[67\] = "Process limit reached"/[67] = "User limit reached"/;s/\[68\] = "User limit reached"/[68] = "Process limit reached"/' 'strerror own wording differs'
+mutate strerror_own_49_changed ours libc/glue/strerror.c 's/\[49\] = "Address not available"/[49] = "Address unavailable"/' 'strerror own wording differs'
+mutate strerror_own_0_changed ours libc/glue/strerror.c 's/\[0\] = "No error"/[0] = "Success"/' 'strerror own wording differs'
+mutate strerror_r_nul_off_by_one ours libc/glue/strerror.c 's/if (len >= n) {/if (len > n) {/' 'FAIL: strerror table (own wording, kept conventional texts) differs'
+mutate strerror_r_erange_dropped ours libc/glue/strerror.c 's/if (n == 0) return r ? r : ERANGE;/if (n == 0) return 0;/' 'FAIL: strerror table (own wording, kept conventional texts) differs'
+mutate strerror_unknown_format ours libc/glue/strerror.c 's/"Unknown error: %d"/"Unknown error %d"/' 'FAIL: libc misc differs'
+mutate longjmp_zero ours libc/glue/setjmp.s 's/^\tcsinc w0, w1, wzr, ne.*$/\tmov w0, w1/' 'FAIL: libc misc differs'
 echo "libc PASS"
