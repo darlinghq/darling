@@ -23,6 +23,9 @@ void *classic_NewCWindow(void *storage, void *bounds, void *title, uint8_t visib
 void *classic_GetNewCWindow(int16_t id, void *storage, void *behind);
 void classic_CloseWindow(void *window);
 void classic_DisposeWindow(void *window);
+/* The environment of the trap that the window layer was last given (classic_windows_set_environment), NULL before that */
+struct classic_glue_env;
+const struct classic_glue_env *classic_windows_env(void);
 /* The Dialog Manager calls that also take a dialog record the program made itself in its window's storage */
 void classic_GetDialogItem(void *dialog, int16_t item, void *type, void *handle, void *box);
 void classic_UpdateDialog(void *dialog, void *region);
