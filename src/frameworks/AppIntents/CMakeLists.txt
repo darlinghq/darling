@@ -38,6 +38,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 			src/IntentResults.swift
 			src/SystemIntents.swift
 			src/MailIntents.swift
+			src/URLRepresentations.swift
 			src/SceneIntents.swift
 			src/AssistantProtocols.swift
 			src/AssistantPhrases.swift
