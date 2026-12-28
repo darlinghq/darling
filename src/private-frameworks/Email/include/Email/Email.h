@@ -675,4 +675,9 @@ EMAIL_EXPORT @interface EMThread : EMQueryingCollection @end
 + (NSString *)topLevelDirectoryNameForPersistenceLayoutVersion:(NSInteger)version;
 @end
 
+@interface EMNSUserDefaultsBoolObserver (Observing)
+- (instancetype)initWithUserDefaultKey:(NSString *)key keyRepresentsDisabled:(BOOL)disabled handler:(void (^)(NSString *key, BOOL enabled))handler;
+- (instancetype)initWithUserDefaults:(NSUserDefaults *)defaults keyPath:(NSString *)keyPath keyRepresentsDisabled:(BOOL)disabled handler:(void (^)(NSString *key, BOOL enabled))handler;
+@end
+
 #endif

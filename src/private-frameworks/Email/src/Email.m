@@ -5,6 +5,7 @@
 #import <darling-stub-forwarding.h>
 #include <dispatch/dispatch.h>
 #include <errno.h>
+#include <objc/runtime.h>
 
 #if __has_feature(objc_arc)
 #error "Email.m must be compiled with MRC (-fno-objc-arc)"
@@ -712,5 +713,23 @@ EMAIL_FWD_CLASS(EMThread)
 	static dispatch_once_t once;
 	dispatch_once(&once, ^{ defaults = [[NSUserDefaults alloc] initWithSuiteName:EMUserDefaultsMailAppGroup]; });
 	return defaults;
+}
+@end
+
+// GUESS: PROVENANCE.md says why.
+@implementation EMNSUserDefaultsBoolObserver (Observing)
+- (instancetype)initWithUserDefaultKey:(NSString *)key keyRepresentsDisabled:(BOOL)disabled handler:(void (^)(NSString *key, BOOL enabled))handler
+{
+	return [self initWithUserDefaults:NSUserDefaults.standardUserDefaults keyPath:key keyRepresentsDisabled:disabled handler:handler];
+}
+- (instancetype)initWithUserDefaults:(NSUserDefaults *)defaults keyPath:(NSString *)keyPath keyRepresentsDisabled:(BOOL)disabled handler:(void (^)(NSString *key, BOOL enabled))handler
+{
+	if ((self = [super init])) @autoreleasepool { // the pool: the token must end with self
+		id token = [defaults ef_observeKeyPath:keyPath options:0 autoCancelToken:YES usingBlock:^(__unused NSDictionary *change) {
+			handler(keyPath, [defaults boolForKey:keyPath] != disabled);
+		}];
+		objc_setAssociatedObject(self, @selector(initWithUserDefaults:keyPath:keyRepresentsDisabled:handler:), token, OBJC_ASSOCIATION_RETAIN);
+	}
+	return self;
 }
 @end

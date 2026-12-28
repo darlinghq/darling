@@ -924,6 +924,38 @@ static int check_layout(void)
 	return 1;
 }
 
+static int check_bool_observer(void)
+{
+	int f = 0;
+	NSString *key = @"DarlingEmailTestSwitch";
+	NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+	Class cls = NSClassFromString(@"EMNSUserDefaultsBoolObserver");
+	NSMutableArray *seen = [NSMutableArray array];
+	void (^handler)(NSString *, BOOL) = ^(NSString *changed, BOOL enabled) { [seen addObject:[NSString stringWithFormat:@"%d%d", [changed isEqual:key], enabled]]; };
+	[defaults removeObjectForKey:key];
+	@autoreleasepool {
+		id observer = [[cls alloc] initWithUserDefaultKey:key keyRepresentsDisabled:YES handler:handler];
+		if (!observer || seen.count) { fprintf(stderr, "FAIL observer before a change\n"); ++f; }
+		[defaults setBool:YES forKey:key];
+		[defaults setBool:NO forKey:key];
+		if (![seen isEqual:(@[@"10", @"11"])]) { fprintf(stderr, "FAIL key for disabled: %s\n", seen.description.UTF8String); ++f; }
+		[defaults setBool:NO forKey:key];
+		if (seen.count != 3) { fprintf(stderr, "FAIL same value again\n"); ++f; }
+		[observer release];
+		[seen removeAllObjects];
+		[defaults setBool:YES forKey:key];
+		if (seen.count) { fprintf(stderr, "FAIL released observer still calls\n"); ++f; }
+	}
+	@autoreleasepool {
+		id observer = [[cls alloc] initWithUserDefaults:defaults keyPath:key keyRepresentsDisabled:NO handler:handler];
+		[defaults setBool:NO forKey:key];
+		if (![seen isEqual:@[@"10"]]) { fprintf(stderr, "FAIL key for enabled: %s\n", seen.description.UTF8String); ++f; }
+		[observer release];
+	}
+	[defaults removeObjectForKey:key];
+	return f;
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -971,6 +1003,7 @@ int main(void)
 		if (classes != kClassCount) { fprintf(stderr, "FAIL class table\n"); ++f; }
 		f += check_user_defaults();
 		f += check_layout();
+		f += check_bool_observer();
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL email_test: %d\n", f); return 1; }
 		printf("PASS: email_test\n");
