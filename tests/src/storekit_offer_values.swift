@@ -29,6 +29,14 @@ typealias State = Product.SubscriptionInfo.RenewalState
 check([State.subscribed, .expired, .inBillingRetryPeriod, .inGracePeriod, .revoked].map { $0.rawValue }
     == [1, 2, 3, 4, 5], "renewal states")
 
+typealias Expiration = Product.SubscriptionInfo.RenewalInfo.ExpirationReason
+check([Expiration.autoRenewDisabled, .billingError, .didNotConsentToPriceIncrease, .productUnavailable, .unknown]
+    .map { $0.rawValue } == [1, 2, 3, 4, 5], "expiration reasons")
+
+// observed with Mac Catalyst; macOS itself has no Message
+check([Message.Reason.generic, .priceIncreaseConsent, .billingIssue, .winBackOffer].map { $0.rawValue }
+    == [1, 2, 4, 5], "message reasons")
+
 if failures == 0 {
     print("PASS")
 }

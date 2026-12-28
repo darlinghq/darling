@@ -133,6 +133,25 @@ extension String {
     }
 }
 
+extension Bool {
+    @usableFromInline
+    init?(_ value: BackingValue) {
+        guard case .bool(let b) = value else { return nil }
+        self = b
+    }
+}
+
+extension BinaryInteger {
+    @usableFromInline
+    init?(_ value: BackingValue) {
+        switch value {
+        case .bigInt(let n): self.init(exactly: n)
+        case .number(let d): self.init(exactly: d)
+        default: return nil
+        }
+    }
+}
+
 @frozen public enum VerificationResult<SignedType> {
     public enum VerificationError: Error, LocalizedError, Sendable {
         case revokedCertificate
@@ -286,12 +305,78 @@ public struct AppTransaction: Sendable {
     public let appVersion: String
     public let signedDate: Date
     public let originalPurchaseDate: Date
+    public let environment: AppStore.Environment
+    public let appVersionID: UInt64?
+    public let preorderDate: Date?
+    public let deviceVerification: Data
+    public let deviceVerificationNonce: UUID
+    public let appID: UInt64?
+    public let bundleID: String
+    @usableFromInline let backing: BackingValue
 
     public static var shared: VerificationResult<AppTransaction> {
         get async throws {
             throw StoreKitError.notEntitled
         }
     }
+}
+
+public struct PurchaseIntent: Identifiable, Sendable {
+    public let product: Product
+    public let id: String
+
+    public struct PurchaseIntents: AsyncSequence, Sendable {
+        public typealias Element = PurchaseIntent
+        public struct AsyncIterator: AsyncIteratorProtocol {
+            public mutating func next() async -> PurchaseIntent? { nil }
+        }
+        public func makeAsyncIterator() -> AsyncIterator { AsyncIterator() }
+    }
+
+    public static var intents: PurchaseIntents { PurchaseIntents() }
+}
+
+public enum ExternalPurchase {
+    public enum NoticeResult: Equatable, Hashable, Sendable {
+        case cancelled
+        case continuedWithExternalPurchaseToken(token: String)
+    }
+
+    public static func presentNoticeSheet() async throws -> NoticeResult {
+        .cancelled
+    }
+}
+
+public struct Message: Equatable, Hashable, Sendable {
+    public struct Reason: RawRepresentable, Equatable, Hashable, Sendable {
+        public let rawValue: Int
+        public init(rawValue: Int) { self.rawValue = rawValue }
+        // QUIRK: the raw values are not documented. Evidence: black-box observation with Mac Catalyst
+        // on macOS 26.7.3. Test: tests/src/storekit_offer_values.swift
+        public static let generic = Reason(rawValue: 1)
+        public static let priceIncreaseConsent = Reason(rawValue: 2)
+        public static let billingIssue = Reason(rawValue: 4)
+        public static let winBackOffer = Reason(rawValue: 5)
+    }
+
+    public let reason: Reason
+
+    public struct Messages: AsyncSequence, Sendable {
+        public typealias Element = Message
+        public struct AsyncIterator: AsyncIteratorProtocol {
+            public mutating func next() async -> Message? { nil }
+        }
+        public func makeAsyncIterator() -> AsyncIterator { AsyncIterator() }
+    }
+
+    public static var messages: Messages { Messages() }
+
+#if canImport(UIKit)
+    @MainActor
+    public func display(in scene: UIWindowScene) throws {
+        _ = scene
+    }
+#endif
 }
 
 public struct Product: Identifiable, Sendable {
@@ -368,7 +453,33 @@ public struct Product: Identifiable, Sendable {
         }
 
         public struct RenewalInfo: Equatable, Hashable, Sendable {
+            public struct ExpirationReason: RawRepresentable, Equatable, Hashable, Sendable {
+                public let rawValue: Int
+                public init(rawValue: Int) { self.rawValue = rawValue }
+                public static let autoRenewDisabled = ExpirationReason(rawValue: 1)
+                public static let billingError = ExpirationReason(rawValue: 2)
+                public static let didNotConsentToPriceIncrease = ExpirationReason(rawValue: 3)
+                public static let productUnavailable = ExpirationReason(rawValue: 4)
+                public static let unknown = ExpirationReason(rawValue: 5)
+            }
+
+            public enum PriceIncreaseStatus: Equatable, Hashable, Sendable {
+                case noIncreasePending
+                case pending
+                case agreed
+            }
+
             public let currentProductID: String
+            public let willAutoRenew: Bool
+            public let autoRenewPreference: String?
+            public let expirationReason: ExpirationReason?
+            public let isInBillingRetry: Bool
+            public let gracePeriodExpirationDate: Date?
+            public let priceIncreaseStatus: PriceIncreaseStatus
+            public let offerID: String?
+            public let offerType: Transaction.OfferType?
+            public let jsonRepresentation: Data
+            @usableFromInline let backing: BackingValue
         }
 
         public struct Status: Equatable, Hashable, Sendable {
@@ -408,6 +519,15 @@ public struct Product: Identifiable, Sendable {
         public static func custom(key: String, value: Double) -> PurchaseOption {
             PurchaseOption(key: key, value: .number(value))
         }
+        public static func promotionalOffer(
+            offerID: String,
+            keyID: String,
+            nonce: UUID,
+            signature: Data,
+            timestamp: Int
+        ) -> PurchaseOption {
+            PurchaseOption(key: "promotionalOffer:\(offerID):\(keyID):\(nonce.uuidString):\(timestamp)", value: .string(signature.base64EncodedString()))
+        }
     }
 
     public enum PurchaseResult: Sendable {
@@ -433,6 +553,7 @@ public struct Product: Identifiable, Sendable {
     public let description: String
     public let price: Decimal
     public let displayPrice: String
+    public let isFamilyShareable: Bool
     public let subscription: SubscriptionInfo?
     public let jsonRepresentation: Data
     @usableFromInline let priceLocaleStorage: Locale
