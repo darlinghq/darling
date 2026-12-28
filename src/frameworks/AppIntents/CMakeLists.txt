@@ -40,6 +40,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 			src/BehaviorIntents.swift
 			src/IndexedEntity.swift
 			src/CopyableEntity.swift
+			src/DurationValue.swift
 			src/SceneIntents.swift
 			src/AssistantProtocols.swift
 			src/AssistantPhrases.swift
