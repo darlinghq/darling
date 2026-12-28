@@ -133,6 +133,8 @@ void classic_tb_set_zones(struct classic_tb *tb, uint32_t appl_zone, uint32_t sy
 void classic_tb_set_vbl_header(struct classic_tb *tb, uint8_t *header);
 /* Puts the system's own element (guest address task, at host, 14 bytes) at the head of the queue of classic_tb_set_vbl_header. */
 void classic_tb_set_vbl_system_task(struct classic_tb *tb, uint32_t task, uint8_t *host);
+/* The host address of the VBL queue header that VInstall and VRemove keep (qFlags, qHead, qTail: 10 bytes): what GetVBLQHdr returns */
+uint8_t *classic_tb_vbl_queue_header(struct classic_tb *tb);
 
 /* The trap tables: the list says which slots exist, base is the guest address of the stub area (2 bytes per slot, the even addresses a
    68K routine has, and one for _Unimplemented: CLASSIC_TB_STUB_BYTES in all; the odd address after a trap's stands for its routine

@@ -252,6 +252,24 @@ static int countOrphans(pid_t* server)
 	return launcherFindOrphans("/proc", prefix, g_originalUid, g_mldrPath, NULL, NULL, 0, server);
 }
 
+// The read end of the startup pipe: darlingserver writes to it that the prefix is set up, and later, if launchd
+// exits, launchd's wait status.
+static int g_startupPipe = -1;
+
+// Prints how launchd ended, if darlingserver stopped because it did.
+static bool reportLaunchdExit(void)
+{
+	int status;
+
+	if (read(g_startupPipe, &status, sizeof(status)) != sizeof(status))
+		return false;
+	if (WIFSIGNALED(status))
+		fprintf(stderr, "launchd was killed by signal %d (%s) before shellspawn started in the container\n", WTERMSIG(status), strsignal(WTERMSIG(status)));
+	else
+		fprintf(stderr, "launchd exited with status %d before shellspawn started in the container\n", WEXITSTATUS(status));
+	return true;
+}
+
 // darlingserver has printed why it stopped, if it knew; this names the point the container got to.
 static void reportServerExit(const char* when, int status)
 {
@@ -691,7 +709,11 @@ int main(int argc, char ** argv)
 		// when they are gone. A pid whose process has exited meanwhile is not signaled again.
 		kill(launchd_pid, SIGTERM);
 		if (!processExitsWithin(launchdFd, launchd_pid, SHUTDOWN_GRACE_MS))
+		{
+			// The server first: it logs a launchd that was killed as having died on its own.
+			kill(pidInit, SIGKILL);
 			kill(launchd_pid, SIGKILL);
+		}
 		for (int i = 0; i < descendantCount; i++)
 		{
 			bool hasHandle = descendantFds != NULL && descendantFds[i] >= 0;
@@ -838,6 +860,14 @@ int main(int argc, char ** argv)
 			int waitError = errno;
 			restoreRootIds();
 
+			bool launchdExited = waited == LAUNCHER_SOCKET_SERVER_EXITED && reportLaunchdExit();
+			close(g_startupPipe);
+
+			if (launchdExited)
+			{
+				fprintf(stderr, "%s/private/var/log/dserver.log may say more.\n", prefix);
+				return 1;
+			}
 			if (waited == LAUNCHER_SOCKET_SERVER_EXITED)
 			{
 				reportServerExit("before shellspawn started in the container", serverStatus);
@@ -2073,10 +2103,11 @@ pid_t spawnInitProcess(void)
 	// Wait for the child to drop UID/GIDs and unshare stuff
 	close(pipefd[1]);
 	ssize_t got = read(pipefd[0], buffer, 1);
-	close(pipefd[0]);
 
 	if (got != 1)
 	{
+		close(pipefd[0]);
+
 		// The server exits with EX_UNAVAILABLE if it cannot assemble the prefix in the selected filesystem mode
 		int status;
 		if (waitpid(pid, &status, 0) != pid)
@@ -2117,6 +2148,11 @@ pid_t spawnInitProcess(void)
 		fprintf(stderr, "Cannot set gid_map for the init process: %s\n", strerror(errno));
 	}
 	*/
+
+	// kept for launchd's status; the server has written it by the time the launcher sees the server gone
+	fcntl(pipefd[0], F_SETFD, FD_CLOEXEC);
+	fcntl(pipefd[0], F_SETFL, O_NONBLOCK);
+	g_startupPipe = pipefd[0];
 
 	// Here's where we resume the child
 	// if we enable user namespaces
