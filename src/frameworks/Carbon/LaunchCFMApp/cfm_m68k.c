@@ -308,20 +308,45 @@ static uint32_t regs_at(const struct cfm_m68k *m, unsigned depth)
 	return m->regs + depth * (uint32_t)sizeof(struct m68k_regs);
 }
 
-static void store_cpu(struct cfm_m68k *m, unsigned depth, const struct cfm_m68k_cpu *cpu)
+/* the registers that struct cfm_m68k_cpu has */
+static void put_cpu(uint8_t *r, const struct cfm_m68k_cpu *cpu)
 {
-	uint8_t *r = guest(m, regs_at(m, depth));
 	unsigned i;
 
-	memset(r, 0, sizeof(struct m68k_regs));
 	for (i = 0; i < 8; i++) {
 		put32(r + offsetof(struct m68k_regs, d) + 4 * i, cpu->d[i]);
 		put32(r + offsetof(struct m68k_regs, a) + 4 * i, cpu->a[i]);
 	}
 	put32(r + offsetof(struct m68k_regs, pc), cpu->pc);
 	put16(r + offsetof(struct m68k_regs, sr), cpu->sr);
+}
+
+/* the block of a new run */
+static void store_cpu(struct cfm_m68k *m, unsigned depth, const struct cfm_m68k_cpu *cpu)
+{
+	uint8_t *r = guest(m, regs_at(m, depth));
+
+	memset(r, 0, sizeof(struct m68k_regs));
+	put_cpu(r, cpu);
 	put32(r + offsetof(struct m68k_regs, ssp), cpu->a[7]);
 	put32(r + offsetof(struct m68k_regs, vbr), m->vectors);
+}
+
+/* the block of a run that goes on after a serve hook: what cpu does not have, the FPU's registers and its pending exception among it, stays the
+   run's. A hook that takes the frame of an exception off the stack and goes back to user mode does what RTE does: cpu->a[7] is the supervisor
+   stack pointer then, and A7 the user's. */
+static void resume_cpu(struct cfm_m68k *m, unsigned depth, const struct cfm_m68k_cpu *cpu)
+{
+	uint8_t *r = guest(m, regs_at(m, depth));
+	int was_supervisor = (get16(r + offsetof(struct m68k_regs, sr)) & SR_SUPERVISOR) != 0;
+
+	put_cpu(r, cpu);
+	if (was_supervisor || (cpu->sr & SR_SUPERVISOR) != 0)
+		put32(r + offsetof(struct m68k_regs, ssp), cpu->a[7]);
+	else
+		put32(r + offsetof(struct m68k_regs, usp), cpu->a[7]);
+	if (was_supervisor && (cpu->sr & SR_SUPERVISOR) == 0)
+		put32(r + offsetof(struct m68k_regs, a) + 4 * 7, get32(r + offsetof(struct m68k_regs, usp)));
 }
 
 static void load_cpu(const struct cfm_m68k *m, unsigned depth, struct cfm_m68k_cpu *cpu)
@@ -650,7 +675,7 @@ static enum cfm_m68k_status run_block(struct cfm_m68k *m, struct cfm_m68k_error 
 					snprintf(err->text, sizeof err->text, "%s", why != NULL ? why : "stopped");
 					return CFM_M68K_ERR_STOPPED;
 				}
-				store_cpu(m, depth, &cpu);
+				resume_cpu(m, depth, &cpu);
 			}
 			break;
 		}
