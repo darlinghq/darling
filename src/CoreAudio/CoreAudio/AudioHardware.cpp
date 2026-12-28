@@ -186,6 +186,7 @@ static OSStatus GetStreamPropertyData(AudioObjectID objID, const AudioObjectProp
 
 	UInt32 value = 0;
 	std::vector<AudioStreamRangedDescription> ranged;
+	std::vector<AudioStreamBasicDescription> formats;
 	const void* source = &value;
 	UInt32 required = sizeof(value);
 
@@ -218,6 +219,8 @@ static OSStatus GetStreamPropertyData(AudioObjectID objID, const AudioObjectProp
 			break;
 		case kAudioStreamPropertyAvailableVirtualFormats:
 		case kAudioStreamPropertyAvailablePhysicalFormats:
+		case kAudioStreamPropertyPhysicalFormats:
+		case kAudioDevicePropertyStreamFormats:
 		{
 			// The format of the device at each of the sample rates it offers. The current format is one of them
 			// even when it has a rate that the device does not list.
@@ -238,6 +241,13 @@ static OSStatus GetStreamPropertyData(AudioObjectID objID, const AudioObjectProp
 			}
 			source = ranged.data();
 			required = UInt32(ranged.size() * sizeof(AudioStreamRangedDescription));
+			if (inAddress->mSelector == kAudioStreamPropertyPhysicalFormats || inAddress->mSelector == kAudioDevicePropertyStreamFormats)
+			{
+				for (const AudioStreamRangedDescription& entry : ranged)
+					formats.push_back(entry.mFormat);
+				source = formats.data();
+				required = UInt32(formats.size() * sizeof(AudioStreamBasicDescription));
+			}
 			break;
 		}
 		default:
@@ -575,6 +585,52 @@ OSStatus AudioDeviceSetProperty(AudioDeviceID inDevice, const AudioTimeStamp *in
 OSStatus AudioHardwareGetPropertyInfo(AudioHardwarePropertyID inPropertyID, UInt32 *outSize, Boolean *outWritable)
 {
 	return AudioDeviceGetPropertyInfo(kAudioObjectSystemObject, 0, false, inPropertyID, outSize, outWritable);
+}
+
+OSStatus AudioStreamGetProperty(AudioStreamID inStream, UInt32 inChannel, AudioDevicePropertyID inPropertyID,
+		UInt32* ioPropertyDataSize, void* outPropertyData)
+{
+	AudioObjectPropertyAddress address = { inPropertyID, kAudioObjectPropertyScopeGlobal, inChannel };
+
+	if (!ioPropertyDataSize)
+		return paramErr;
+	return AudioObjectGetPropertyData(inStream, &address, 0, nullptr, ioPropertyDataSize, outPropertyData);
+}
+
+OSStatus AudioStreamGetPropertyInfo(AudioStreamID inStream, UInt32 inChannel, AudioDevicePropertyID inPropertyID,
+		UInt32* outSize, Boolean* outWritable)
+{
+	AudioObjectPropertyAddress address = { inPropertyID, kAudioObjectPropertyScopeGlobal, inChannel };
+	OSStatus status = kAudioHardwareNoError;
+
+	if (outSize)
+		status = AudioObjectGetPropertyDataSize(inStream, &address, 0, nullptr, outSize);
+	if (status == kAudioHardwareNoError && outWritable)
+		status = AudioObjectIsPropertySettable(inStream, &address, outWritable);
+	return status;
+}
+
+OSStatus AudioStreamSetProperty(AudioStreamID inStream, const AudioTimeStamp* inWhen, UInt32 inChannel,
+		AudioDevicePropertyID inPropertyID, UInt32 inPropertyDataSize, const void* inPropertyData)
+{
+	AudioObjectPropertyAddress address = { inPropertyID, kAudioObjectPropertyScopeGlobal, inChannel };
+
+	return AudioObjectSetPropertyData(inStream, &address, 0, nullptr, inPropertyDataSize, inPropertyData);
+}
+
+// As with AudioObject listeners on a stream, no stream property ever changes: a listener is accepted and never called.
+OSStatus AudioStreamAddPropertyListener(AudioStreamID inStream, UInt32 inChannel, AudioDevicePropertyID inPropertyID,
+		AudioStreamPropertyListenerProc inProc, void* inClientData)
+{
+	if (!inProc)
+		return paramErr;
+	return IsStreamObject(inStream) ? CheckStreamListenerTarget(inStream) : kAudioHardwareBadObjectError;
+}
+
+OSStatus AudioStreamRemovePropertyListener(AudioStreamID inStream, UInt32 inChannel, AudioDevicePropertyID inPropertyID,
+		AudioStreamPropertyListenerProc inProc)
+{
+	return IsStreamObject(inStream) ? CheckStreamListenerTarget(inStream) : kAudioHardwareBadObjectError;
 }
 
 OSStatus AudioDeviceCreateIOProcID(AudioObjectID inDevice,
