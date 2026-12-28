@@ -492,14 +492,15 @@ static void *count_elsewhere(void *event)
 {
 	classic_idle_trace_count(CLASSIC_IDLE_EVENT);
 	classic_idle_trace_wne(0);
+	classic_idle_trace_own(0);
 	(void)event;
 	return NULL;
 }
 
 #define IDLE_POLLS_LINE(a, b, c, d, e, f, g, h, i, j) "classic-idle: polls GetNextEvent=" #a " EventAvail=" #b " Button=" #c \
 	" StillDown=" #d " WaitMouseUp=" #e " GetMouse=" #f " GetKeys=" #g " TickCount=" #h " WaitNextEvent(0)=" #i " WaitNextEvent(sleep)=" #j "\n"
-#define IDLE_WAIT_LINE(a, b, c, d, e, f, g) "classic-idle: idle-wait direct-write=" #a " screen-check=" #b " port-flush=" #c \
-	" between-polls=" #d " event=" #e " waited=" #f " streak=" #g "\n"
+#define IDLE_WAIT_LINE(a, b, c, d, e, f, g, h, i) "classic-idle: idle-wait direct-write=" #a " screen-check=" #b " port-flush=" #c \
+	" between-polls=" #d " event=" #e " waited=" #f " streak=" #g " own-work=" #h " after-wait=" #i "\n"
 
 static void test_idle_trace(uint8_t *event)
 {
@@ -581,8 +582,9 @@ static void test_idle_trace(uint8_t *event)
 	check_log("idle-trace: exact counts after 5 s", log_fd,
 		"classic-idle: interval-ms=5320\n"
 		IDLE_POLLS_LINE(1, 2, 5, 4, 5, 6, 7, 8, 2, 1)
-		IDLE_WAIT_LINE(1, 3, 4, 2, 1, 81, 367)
-		"classic-idle: gap-us <10=31 <30=1 <100=1 <150=1 <300=1 <1000=1 <5000=1 <20000=1 more=1\n");
+		IDLE_WAIT_LINE(1, 3, 4, 2, 1, 81, 367, 0, 0)
+		"classic-idle: gap-us <10=31 <30=1 <100=1 <150=1 <300=1 <1000=1 <5000=1 <20000=1 more=1\n"
+		"classic-idle: own-us <100=0 <300=0 <1000=455 <2000=0 <5000=0 more=2\n");
 
 	traced_trap("TickCount", 4999999);
 	CHECK("idle-trace: nothing more before the next 5 s", trace_log(log_fd)[0] == 0);
@@ -591,19 +593,21 @@ static void test_idle_trace(uint8_t *event)
 	check_log("idle-trace: each interval starts from zero, with its own time", log_fd,
 		"classic-idle: interval-ms=7000\n"
 		IDLE_POLLS_LINE(0, 0, 1, 0, 0, 0, 0, 1, 0, 0)
-		IDLE_WAIT_LINE(0, 0, 0, 0, 0, 0, 0)
-		"classic-idle: gap-us <10=0 <30=0 <100=0 <150=0 <300=0 <1000=0 <5000=0 <20000=0 more=2\n");
+		IDLE_WAIT_LINE(0, 0, 0, 0, 0, 0, 0, 0, 0)
+		"classic-idle: gap-us <10=0 <30=0 <100=0 <150=0 <300=0 <1000=0 <5000=0 <20000=0 more=2\n"
+		"classic-idle: own-us <100=0 <300=0 <1000=0 <2000=0 <5000=0 more=0\n");
 	fake_time_us += 1500000;
 	classic_idle_trace_end();
 	check_log("idle-trace: the end prints the partial interval", log_fd,
 		"classic-idle: interval-ms=1500\n"
 		IDLE_POLLS_LINE(0, 0, 1, 0, 0, 0, 0, 0, 0, 0)
-		IDLE_WAIT_LINE(0, 0, 0, 0, 0, 0, 0)
-		"classic-idle: gap-us <10=0 <30=0 <100=0 <150=0 <300=0 <1000=0 <5000=0 <20000=0 more=1\n");
+		IDLE_WAIT_LINE(0, 0, 0, 0, 0, 0, 0, 0, 0)
+		"classic-idle: gap-us <10=0 <30=0 <100=0 <150=0 <300=0 <1000=0 <5000=0 <20000=0 more=1\n"
+		"classic-idle: own-us <100=0 <300=0 <1000=0 <2000=0 <5000=0 more=0\n");
 
 	/* every poll that reaches program_is_waiting is explained: it waited, was in the streak or had a reason (not only an event) */
 	for (i = 0; i < 64; i++) {
-		unsigned long long n[7] = { 0 };
+		unsigned long long n[9] = { 0 };
 		const char *line;
 
 		classic_idle_trace_init();
@@ -619,11 +623,33 @@ static void test_idle_trace(uint8_t *event)
 		poll_empty(1, (i & 8) ? 30000 : 1000, -1, event);
 		classic_idle_trace_end();
 		line = strstr(trace_log(log_fd), "idle-wait ");
-		if (line && sscanf(line, "idle-wait direct-write=%llu screen-check=%llu port-flush=%llu between-polls=%llu event=%llu waited=%llu streak=%llu",
-				&n[0], &n[1], &n[2], &n[3], &n[4], &n[5], &n[6]) == 7)
-			explained += n[0] + n[1] + n[2] + n[3] + n[5] + n[6] > 0;
+		if (line && sscanf(line, "idle-wait direct-write=%llu screen-check=%llu port-flush=%llu between-polls=%llu event=%llu waited=%llu streak=%llu own-work=%llu after-wait=%llu",
+				&n[0], &n[1], &n[2], &n[3], &n[4], &n[5], &n[6], &n[7], &n[8]) == 9)
+			explained += n[0] + n[1] + n[2] + n[3] + n[5] + n[6] + n[7] + n[8] > 0;
 	}
 	CHECK("idle-trace: each poll is a wait, part of the streak or has a reason", explained == 64);
+
+	/* the buckets of the program's own time, each bound in the one above it */
+	{
+		static const uint64_t owns[] = { 0, 99999, 100000, 299999, 300000, 999999, 1000000, 1999999, 2000000, 4999999, 5000000 };
+
+		classic_idle_trace_init();
+		for (i = 0; i < sizeof owns / sizeof owns[0]; i++)
+			classic_idle_trace_own(owns[i]);
+		classic_idle_trace_end();
+		CHECK("idle-trace: own-time buckets", strstr(trace_log(log_fd), "own-us <100=2 <300=2 <1000=2 <2000=2 <5000=2 more=1\n") != NULL);
+	}
+	/* just after a long wait: a poll soon after it, then one after 1.5 ms of the program's own */
+	mock_screen_on = 1;
+	event_got = 0;
+	k = until_calls;
+	while (until_calls < k + 2)
+		poll_empty(1, 500, -1, event);
+	classic_idle_trace_init();
+	poll_empty(1, 500, -1, event);
+	poll_empty(1, 1500, -1, event);
+	classic_idle_trace_end();
+	CHECK("idle-trace: the refused waits", strstr(trace_log(log_fd), "waited=0 streak=0 own-work=1 after-wait=1\n") != NULL);
 
 	dup2(real_stderr, 2);
 	close(real_stderr);

@@ -513,6 +513,7 @@ static int program_is_waiting(void)
 	int busy = screen_changed || now - last_poll_ns >= IDLE_POLL_BUSY_NS;
 
 	if (classic_idle_traced) {
+		classic_idle_trace_own(own);
 		if (screen_changed & SCREEN_CHECKED)
 			classic_idle_trace_count(CLASSIC_IDLE_SCREEN_CHECK);
 		if (screen_changed & SCREEN_FLUSHED)
@@ -533,8 +534,16 @@ static int program_is_waiting(void)
 	}
 	if (!has_timed_wait())
 		return 0;
-	if (own >= IDLE_OWN_WORK_NS || cpu - wait_ended_cpu < last_wait_ns / IDLE_RUN_SHARE)
+	if (own >= IDLE_OWN_WORK_NS) {
+		if (classic_idle_traced)
+			classic_idle_trace_count(CLASSIC_IDLE_OWN_WORK);
 		return 0;
+	}
+	if (cpu - wait_ended_cpu < last_wait_ns / IDLE_RUN_SHARE) {
+		if (classic_idle_traced)
+			classic_idle_trace_count(CLASSIC_IDLE_AFTER_WAIT);
+		return 0;
+	}
 	if (!on && (last_look <= quiet_since || now - last_look >= IDLE_QUIET_NS)) {
 		last_look = now;
 		if (!screen_memory_unchanged()) {
