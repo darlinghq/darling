@@ -359,6 +359,7 @@ static void invalidateControl(ControlRef c)
 
 // Draws what is invalid now. A window that is not a compositing window shows the control as it changes.
 static void drawCustom(ControlRef c);
+static void drawButtonLike(ControlRef c, CGContextRef ctx);
 #ifndef __LP64__
 static void drawUserPane(ControlRef c);
 
@@ -603,6 +604,68 @@ static void drawCustom(ControlRef c)
 	DisposeRgn(clip);
 	DisposeRgn(box);
 	SetPort(saved);
+}
+
+// The System's standard definition of buttons, checkboxes and radio buttons (the 'CDEF' resource 0), which a program's own definition
+// calls for the messages it passes on: the variation code says which of the three (pushButProc 0, checkBoxProc 1, radioButProc 2;
+// Macintosh Toolbox Essentials, Control Manager, "Control Definition IDs"), and the messages are those of "Defining Your Own Controls"
+SInt32 _HIStandardControlDefinition(SInt16 varCode, ControlRef c, SInt16 message, void* param)
+{
+	static const int classes[] = { kClassPushButton, kClassCheckBox, kClassRadioButton };
+	unsigned variant = varCode & 7;
+	Rect r;
+
+	if (!isControl(c) || !c->window || variant >= sizeof(classes) / sizeof(classes[0]))
+		return 0;
+	controlFromRecord(c);
+	rectToQD(windowFrame(c), &r);
+
+	switch (message)
+	{
+		case drawCntl:
+		{
+			if (!latentVisible(c) || !_HIWindowIsShown(c->window))
+				return 0;
+
+			CGContextRef ctx = _HIWindowBeginDrawing(c->window);
+
+			if (!ctx)
+				return 0;
+
+			CGRect frame = windowFrame(c);
+			int own = c->cls;
+
+			CGContextSaveGState(ctx);
+			CGContextClipToRect(ctx, frame);
+			CGContextTranslateCTM(ctx, frame.origin.x, frame.origin.y);
+			c->cls = classes[variant];
+			drawButtonLike(c, ctx);
+			c->cls = own;
+			CGContextRestoreGState(ctx);
+			_HIWindowEndDrawing(c->window, ctx, frame);
+			return 0;
+		}
+
+		case testCntl:
+		{
+			UInt32 packed = (UInt32) (uintptr_t) param;
+			Point where = { (short) (packed >> 16), (short) packed };
+
+			if (c->hilite >= kControlDisabledPart || !PtInRect(where, &r))
+				return kControlNoPart;
+			return variant == 0 ? kControlButtonPart : kControlCheckBoxPart;
+		}
+
+		case calcCRgns:
+		case calcCntlRgn:
+			if (param)
+				RectRgn((RgnHandle) param, &r);
+			return 0;
+
+		default:
+			// initCntl, dispCntl and the rest: a button keeps nothing of its own
+			return 0;
+	}
 }
 
 // A user pane's draw function draws it into the window's port, clipped to the pane's rectangle (Control Manager Reference,

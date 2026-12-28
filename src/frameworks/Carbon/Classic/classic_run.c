@@ -27,6 +27,7 @@
 #include "classic_mm.h"
 #include "classic_mem.h"
 #include "classic_menus.h"
+#include "classic_controls.h"
 #include "classic_lists.h"
 #include "classic_rfork.h"
 #include "classic_reshandle.h"
@@ -558,6 +559,7 @@ static int serve_modeswitch(struct run *r, struct tstate *t);
 static int serve_mm_dispatch(struct run *r, struct tstate *t);
 static int serve_cfm(struct run *r, struct tstate *t);
 static int serve_standard_ldef(struct run *r, struct tstate *t, const struct classic_stub *st);
+static int serve_standard_cdef(struct run *r, struct tstate *t, const struct classic_stub *st);
 static int serve_gestalt_register(struct run *r, struct tstate *t, const struct classic_stub *st);
 static int serve_mm_import(struct run *r, struct tstate *t, const struct classic_stub *st);
 
@@ -646,7 +648,8 @@ static int serve_native(struct run *r, struct tstate *t, uint32_t n)
 		cg_rts(&env, (struct classic_regs *)t->regs, 4);
 		return 1;
 	}
-	if (resource_stub_serve(r, t, st) || serve_checkload_read(r, t, st) || serve_standard_ldef(r, t, st))
+	if (resource_stub_serve(r, t, st) || serve_checkload_read(r, t, st) || serve_standard_ldef(r, t, st)
+		|| serve_standard_cdef(r, t, st))
 		return 1;
 	switch (serve_resource(r, t, st)) {
 	case 1:
@@ -2130,6 +2133,36 @@ static const char *run_call68k(void *ctx, uint32_t proc, uint32_t proc_info, con
 	if (took)
 		engine_unlock(r);
 	return why;
+}
+
+/* The stub of the System's 'CDEF' 0 (ClassicSystem.rsrc, Controls.r) reaches Darling's standard buttons the same way, with its own selector. The
+   stack on entry: the stub's return address, the selector, the return address of the caller of the definition, its parameters (a control definition
+   function, Pascal order: the parameter, the message, the control, the variation code) and the 4 bytes of its result. 1 when it was that call. */
+enum { STANDARD_CDEF_SELECTOR = 0x7FFE };
+
+static int serve_standard_cdef(struct run *r, struct tstate *t, const struct classic_stub *st)
+{
+	struct classic_regs *regs = (struct classic_regs *)t->regs;
+	const struct classic_glue_env env = r->l->env;
+	uint32_t param, result;
+	int16_t message;
+	uint8_t *sp;
+
+	if (st->kind != CLASSIC_STUB_TOOLBOX || st->name == NULL || strcmp(st->name, "Pack0"))
+		return 0;
+	sp = cg_host(&env, cg_a(regs, 7));
+	if (classic_get16(sp + 4) != STANDARD_CDEF_SELECTOR)
+		return 0;
+	param = classic_get32(sp + 10);
+	message = (int16_t)classic_get16(sp + 14);
+	classic_mirror_before(&r->l->mirror);
+	/* the parameter of calcCRgns (2), calcCntlRgn (10) and calcThumbRgn (11) is a region; the others are values */
+	result = (uint32_t)classic_standard_cdef((int16_t)classic_get16(sp + 20), cg_ptr(&env, classic_get32(sp + 16)), message,
+		message == 2 || message == 10 || message == 11 ? cg_ptr(&env, param) : (void *)(uintptr_t)param);
+	classic_mirror_after(&r->l->mirror);
+	classic_put32(sp + 22, result);
+	cg_rts(&env, regs, 2);
+	return 1;
 }
 
 /* The stub of the System's 'LDEF' 0 (ClassicSystem.rsrc, Lists.r) reaches Darling's standard list definition through _Pack0 with a selector that is not

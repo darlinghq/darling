@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cfm_quit_alert.h"
 #include "cfm_gate.h"
 #include "cfm_fragments_carbon.h"
 #include "cfm_host_posix.h"
@@ -69,9 +70,14 @@ int main(int argc, char **argv)
 	static struct cfm_fragments fragments;
 	const char *why;
 	uint32_t dispatch, hook, set_app, null_output;
+	int status;
 
-	if (argc > 1)
+	if (cfm_quit_alert_run(argc, argv, &status))
+		return status;
+	if (argc > 1) {
 		set_process_path(argv[1]);
+		cfm_quit_alert_arm(argv[1]);
+	}
 	cfm_posix_init(&posix_state, map_hint(), call, &host);
 	cfm_posix_reserve_low(&posix_state);
 	why = cfm_native_init(&native, &host, cfm_native_find_in_toolbox, &host, argc > 1 ? argv[1] : NULL);
@@ -116,5 +122,8 @@ int main(int argc, char **argv)
 	   time (CarbonSound, _SndSetNullOutputWhenUnavailable) */
 	if (host.open_library(host.ctx, CARBONSOUND_IMAGE) && host.lookup(host.ctx, CARBONSOUND_IMAGE, "_SndSetNullOutputWhenUnavailable", &null_output))
 		((void (*)(int))(uintptr_t)null_output)(1);
-	return cfm_main(argc, argv, &host, stderr);
+	status = cfm_main(argc, argv, &host, stderr);
+	if (cfm_main_failed())
+		cfm_quit_alert(status);
+	return status;
 }
