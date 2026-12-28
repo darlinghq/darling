@@ -38,6 +38,6 @@ set_property(TARGET _MapKit_SwiftUI_iOSSupport APPEND_STRING PROPERTY LINK_FLAGS
 set(modules swiftCoreTransferable swiftFoundation swiftObjectiveC swiftCoreGraphics swiftCoreFoundation swiftCoreLocation swiftDispatch swiftDarwin)
 target_link_libraries(_MapKit_SwiftUI_iOSSupport PRIVATE "${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib"
 	"${DARLING_SWIFT_SOURCE_DIR}/libswift_Concurrency.dylib" swiftSwiftUI_iOSSupport ${modules})
-add_dependencies(_MapKit_SwiftUI_iOSSupport swiftSwiftUI_iOSSupport MapKit_iOSSupport ${modules})
+add_dependencies(_MapKit_SwiftUI_iOSSupport swiftSwiftUI_iOSSupport swiftMapKit MapKit_iOSSupport ${modules})
 # Where the linker finds that stand-in and SwiftUICore; only the macOS SwiftUI passes this on.
 target_link_options(_MapKit_SwiftUI_iOSSupport PRIVATE "$<TARGET_PROPERTY:swiftSwiftUI,INTERFACE_LINK_OPTIONS>")
