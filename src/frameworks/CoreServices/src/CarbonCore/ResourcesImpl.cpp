@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 #include "ResourcesImpl.h"
+#include "FileContent.h"
 #include <CarbonCore/Endian.h>
 #include <CarbonCore/MacErrors.h>
 #include <stdexcept>
@@ -68,9 +69,10 @@ Resources::Resources(const char* file, SInt8 openMode, bool resourceFork)
 
 void Resources::loadResources()
 {
+	const std::string content = fsContentPath(m_file);
 	if (!m_resourceFork)
 	{
-		int fd = ::open(m_file.c_str(), O_RDONLY);
+		int fd = ::open(content.c_str(), O_RDONLY);
 		if (fd == -1)
 			throw OSErr(fnfErr);
 
@@ -102,12 +104,12 @@ void Resources::loadResources()
 	}
 	else
 	{
-		ssize_t s = ::getxattr(m_file.c_str(), "com.apple.ResourceFork", nullptr, 0, 0, 0);
+		ssize_t s = ::getxattr(content.c_str(), "com.apple.ResourceFork", nullptr, 0, 0, 0);
 		if (s < 0)
 			throw OSErr(eofErr);
 
 		std::unique_ptr<uint8_t[]> buf(new uint8_t[s]);
-		s = ::getxattr(m_file.c_str(), "com.apple.ResourceFork", buf.get(), s, 0, 0);
+		s = ::getxattr(content.c_str(), "com.apple.ResourceFork", buf.get(), s, 0, 0);
 		if (s < 0)
 			throw OSErr(eofErr);
 
@@ -424,6 +426,7 @@ bool writeAll(int fd, const uint8_t* bytes, size_t length)
 
 OSErr Resources::save()
 {
+	const std::string content = fsContentPath(m_file);
 	if (m_openMode == fsRdPerm)
 		return wrPermErr;
 
@@ -530,10 +533,10 @@ OSErr Resources::save()
 
 		bool ok;
 		if (m_resourceFork)
-			ok = setxattr(m_file.c_str(), "com.apple.ResourceFork", fork.data(), fork.size(), 0, 0) == 0;
+			ok = setxattr(content.c_str(), "com.apple.ResourceFork", fork.data(), fork.size(), 0, 0) == 0;
 		else
 		{
-			int fd = ::open(m_file.c_str(), O_WRONLY | O_TRUNC);
+			int fd = ::open(content.c_str(), O_WRONLY | O_TRUNC);
 			ok = fd >= 0 && writeAll(fd, fork.data(), fork.size());
 			if (fd >= 0 && ::close(fd) != 0)
 				ok = false;
