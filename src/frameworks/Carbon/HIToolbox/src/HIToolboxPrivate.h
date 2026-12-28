@@ -138,6 +138,8 @@ void _HIQuitApplication(void);
 // The process is a classic application (the classic launcher): its Apple menu holds only the items it put there, without the
 // system's items of an application menu (Services, Hide, Hide Others, Show All and Quit, see Menus.c)
 void _HIMenuSetClassicAppleMenu(Boolean classic);
+// A program of the classic Mac OS: its dialogs outline the default button, another program's button has the default look
+void _HIDialogsSetClassicProgram(Boolean classic);
 
 // The window definition functions of a classic environment (the classic launcher): a window definition ID (NewWindow's
 // procID) whose definition function the Window Manager does not have is looked up there, as the classic Window Manager

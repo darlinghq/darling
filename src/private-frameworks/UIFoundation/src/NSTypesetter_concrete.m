@@ -21,6 +21,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <UIFoundation/UIFoundationGraphicsContext.h>
 #import "UIFoundation-ExtraIvars.h"
 #import "NSTypesetter_concrete.h"
+#import "NSGlyphSequence.h"
 #import "NSLayoutManager-Private.h"
 #import <AppKit/NSAttributedString.h>
 #import <AppKit/NSColor.h>
@@ -492,7 +493,14 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
             _wordWrapScanRect = _scanRect;
         }
 
-        if (character == NSAttachmentCharacter) {
+        _UIFGlyphSequence *sequence =
+                [UIF_EXTRA_NSTypesetter(self)->_layoutManager _glyphSequenceAtCharacterIndex: glyphIndex];
+        if (sequence != nil) {
+            // The first character takes the room of the sequence, the others none.
+            glyphAdvance = glyphIndex == sequence->_range.location ? sequence->_width : 0;
+            glyphMaxWidth = 0;
+            _previousGlyph = NSNullGlyph;
+        } else if (character == NSAttachmentCharacter) {
 
 #if DEBUG_GETLINEFRAGMENTRECT
             NSLog(@"found an attachment char");
