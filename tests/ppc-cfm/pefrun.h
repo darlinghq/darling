@@ -51,7 +51,9 @@ extern struct pefrun pefrun;
 /* Maps the guest memory, PEFRUN_DEFAULT_ARENA bytes or the decimal number in $PEFRUN_ARENA_BYTES; 0 if that is not a whole number
    of pages between PEFRUN_MIN_ARENA and PEFRUN_MAX_ARENA, or the mapping or the backend fails. */
 int pefrun_init(void);
-/* The same with an arena of the given size, which has to be a whole number of pages in that range */
+/* The same with an arena of the given size, which has to be a whole number of pages in that range. With PEFRUN_WINDOW=1 in the
+   environment the guest is always in a window (darling_ppc_set_guest_base), as on a host with no low addresses, so guest addresses are
+   not host addresses; 0, empty or unset takes the low addresses if they are free, and any other value fails. */
 int pefrun_init_size(uint32_t arena_bytes);
 /* Clears the guest memory and the record above, ready for the next fragment. */
 void pefrun_reset(void);

@@ -34,25 +34,28 @@ All five previously skipped low-4 GiB host tests pass over `cfm_posix_init_windo
 
 All four remaining `tests/ppc-cfm/` files that used Linux-only `MAP_FIXED_NOREPLACE` now support guest-base window mode while preserving the Linux low-4 GiB path:
 
-1. `tests/ppc-cfm/check_pkg3.c`: uses `cfm_test_probe_low_space` and falls back to `cfm_posix_init_window` (`WIN_SIZE = 16 MiB`, `WIN_HINT = 0x00100000u`) with `cfm_posix_guest_to_host` and macOS `vm_region_64` checks (`test_window_mode`). In windowed mode, `Status` skips explicitly because `src/frameworks/Carbon/LaunchCFMApp/cfm_classic_calls.c:video_driver_pb` still casts `uint32_t pb` directly to `(uint8_t *)(uintptr_t)pb` instead of calling `env->guest`.
+1. `tests/ppc-cfm/check_pkg3.c`: uses `cfm_test_probe_low_space` and falls back to `cfm_posix_init_window` (`WIN_SIZE = 16 MiB`, `WIN_HINT = 0x00100000u`) with `cfm_posix_guest_to_host` and macOS `vm_region_64` checks (`test_window_mode`).
 2. `tests/ppc-cfm/check_m68k_call.c`: translates `read32`, `read16`, and `fx68_put32` through `cfm_posix_guest_to_host`, formats the expected fault address dynamically (`0x%08x`), guards `MAP_FIXED_NOREPLACE` in `make_hole()` (using `host.map` + `mprotect(..., PROT_NONE)` in window mode), and falls back to `cfm_posix_init_window` (`64 MiB`, `0x00100000u`).
 3. `tests/ppc-cfm/check_m68k_imports.c`: same guest-pointer translation, `br_guest` window bounds checks, `make_hole()` fallback, and `test_dual_arch()` reusing `posix_state`'s window via `dhost = host; dhost.call = dual_ppc_host_call;` so `eng` and `dhost` share one guest address space.
 4. `tests/ppc-cfm/pefrun.c`: reserves a `4 GiB + host_page` `PROT_NONE` window (with `PEFRUN_WINDOW_BYTES > SIZE_MAX - host_page` overflow guard) when `MAP_FIXED_NOREPLACE` or low-4 GiB space is unavailable, calls `darling_ppc_set_guest_base(base, 1)` (validating `darling_ppc_guest_base() == base`), maps `ARENA_BASE = 0x30000000u` inside the window with `MAP_FIXED`, passes host addresses (`arena`, `pefrun_host(...)`) and unstripped POSIX `prot` to `darling_ppc_protect` / `darling_ppc_invalidate` per `GuestRange`, and clears host `PROT_EXEC` only for `mprotect` on Apple Silicon `RWX` requests.
 
 ### Verification (Release `-O3`, `build-macos-classic`, zero `-O0`)
 
-- Targeted ctest (`^(cfm_pkg3|cfm_host_posix|cfm_file|cfm_rm_real|cfm_main|cfm_m68k_launch)$`): **6/6 passed** (`403` checks, `0` failures; `cfm_pkg3`: `152 checks, 0 failures` with `Status` skipped due to `video_driver_pb`).
+- Targeted ctest (`^(cfm_pkg3|cfm_host_posix|cfm_file|cfm_rm_real|cfm_main|cfm_m68k_launch)$`): **6/6 passed** (`403` checks, `0` failures; `cfm_pkg3`: `152 checks, 0 failures` then, `156 checks, 0 failures` now on macOS, with its `Status` check in a window and three checks of a screen driver; `143` on Linux at base 0).
 - Full `pef-tests` ctest (`55` tests): **48 passed, 5 skipped** (`cfm_callbacks_fresh`, `cfm_stdclib_asm`, `cfm_upp`, `cfm_call`, `cfm_gate`), **2 pre-existing failures** (`cfm_resfork`: 43/45 checks, 2 sidecar/temp-file checks; `cfm_memfrag`: ELF-only `-Wl,--wrap=pthread_mutex_unlock` link error on macOS), both fixed since, see below.
 - Syntax checks (`-O3 -Wall -Wextra -Wpedantic -D_DARWIN_C_SOURCE -fsyntax-only`): `pefrun.c`, `check_m68k_call.c`, and `check_m68k_imports.c` passed cleanly with zero errors and zero new warnings (only pre-existing missing-field-initializer and unused-`read16` warnings).
 
 ### Remaining runtime blockers on macOS arm64
 
-- `check_pkg3` `Status` check: `src/frameworks/Carbon/LaunchCFMApp/cfm_classic_calls.c:video_driver_pb` needs `env->guest` translation instead of raw `(uint8_t *)(uintptr_t)pb`.
 - `check_m68k_call` / `check_m68k_imports`: `src/external/moira` is an empty directory (0 entries) in this worktree, and `emu_m68k.cpp` (`libdarling-m68k`) plus `cfm_m68k.c` still assume `host == guest` below 4 GiB (no `guest_base` hook yet).
 - `pefrun.c`: `darling-dolphin-ppc` (`PEF_RUN_DOLPHIN_DIR`) is not checked out on this machine.
-- `pefrun.c` in a window (Linux with the window forced on): `pef_run`, the three `pef_classic_tb` tests and their four mutants crash.
-  Two places use a guest address as a host pointer: `run_fixture.c` hands one to `cfm_callable_proc`, which reads it in
-  `cfm_upp_static_descriptor_vector`, and `video_driver_pb` casts `pb` (see `check_pkg3` above). Linux at base 0 is not affected.
+
+`PEFRUN_WINDOW=1` puts the guest of `pefrun.c` in a window on Linux too; the `pef_window_*` tests run the harness's programs that way.
+
+These places still take a guest address for a host pointer, or the reverse, and are wrong in a window:
+
+- `classic_video.c`: the record that `csParam` names, the entries array and the gamma table in it, and the addresses it returns.
+- `cfm_classic_absent.c` (`cfm_tb_lm_get_event_queue`, `file_manager_table`, `empty_queue`) and `cfm_toolbox.c` (`cfm_tb_ppost_event`): the program gets the address of a host object.
 
 ## `cfm_resfork` and `cfm_memfrag` on macOS
 

@@ -200,7 +200,9 @@ jobs:
         for core in interpreter cached jit; do
           echo "::group::ctest pef_ ($core)"
           DARLING_PPC_CORE="$core" ctest --test-dir build-pef-run -R '^pef_' --no-tests=error --output-on-failure 2>&1 | tee "$RUNNER_TEMP/ctest-pef-$core.log"
-          grep -qE 'pef_run \.+ +Passed' "$RUNNER_TEMP/ctest-pef-$core.log"
+          for t in pef_run pef_arena_window; do
+            grep -qE "${t} \.+ +Passed" "$RUNNER_TEMP/ctest-pef-$core.log"
+          done
           echo "::endgroup::"
         done
 

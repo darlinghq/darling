@@ -98,17 +98,33 @@ static uint32_t stack_top(void)
 	return ARENA_BASE + arena_size - 64;
 }
 
+/* $PEFRUN_WINDOW: 1 for a guest that must be in a window, 0 for none asked for, -1 for a value that is neither */
+static int window_asked(void)
+{
+	const char *env = getenv("PEFRUN_WINDOW");
+
+	if (env == NULL || *env == 0 || strcmp(env, "0") == 0)
+		return 0;
+	if (strcmp(env, "1") == 0)
+		return 1;
+	fprintf(stderr, "pefrun: PEFRUN_WINDOW is not 0 or 1: %s\n", env);
+	return -1;
+}
+
 int pefrun_init_size(uint32_t arena_bytes)
 {
 	void *mem = MAP_FAILED;
+	int window = window_asked();
 
 	host_page = (uint32_t)sysconf(_SC_PAGESIZE);
 	if (arena != NULL || arena_bytes < PEFRUN_MIN_ARENA || arena_bytes > PEFRUN_MAX_ARENA || arena_bytes % host_page != 0)
 		return 0;
+	if (window < 0)
+		return 0;
 	if (darling_ppc_abi_version() != EMU_PPC_BACKEND_ABI_VERSION)
 		return 0;
 #ifdef MAP_FIXED_NOREPLACE
-	if (cfm_test_probe_low_space(ARENA_BASE)) {
+	if (!window && cfm_test_probe_low_space(ARENA_BASE)) {
 		mem = mmap((void *)(uintptr_t)ARENA_BASE, arena_bytes, PROT_READ | PROT_WRITE,
 			MAP_PRIVATE | MAP_ANON | MAP_FIXED_NOREPLACE, -1, 0);
 		if (mem != (void *)(uintptr_t)ARENA_BASE) {
