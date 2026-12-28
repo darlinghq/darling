@@ -68,4 +68,12 @@ printf '%s\n' "${CF[@]}" > "$G/cflags.rsp"
 export -f compile objname; export CC M HERE G O P
 while read -r f; do objname "$f"; done < "$G/files.txt" > "$G/objs.txt" # the link takes exactly these, never leftovers of an older list
 xargs -P "${JOBS:-4}" -I{} bash -c 'compile {}' < "$G/files.txt"
+# Nothing sets a thread pointer for musl, so an object that reads it (arm64 TPIDR_EL0, x86 %fs or %gs) crashes the guest. ppc is not
+# checked. The mutation probes (MUSL_UNPINNED=1) build such a copy on purpose.
+if [ "$ARCH" != ppc ] && [ "${MUSL_UNPINNED:-0}" != 1 ]; then
+	case "$ARCH" in arm64) tls='tpidr_el0' ;; *) tls='%[fg]s:' ;; esac
+	otool -tv $(cat "$G/objs.txt") > "$G/disasm.txt"
+	bad="$(awk -v re="$tls" '/\.o:$/ { o = $0; sub(/.*\//, "", o); next } tolower($0) ~ re { print o }' "$G/disasm.txt" | sort -u | tr '\n' ' ')"
+	[ -z "$bad" ] || { echo "FAIL: libc objects read the thread pointer: $bad" >&2; exit 1; }
+fi
 echo "libc ($ARCH): $(wc -l < "$G/files.txt") sources compiled"

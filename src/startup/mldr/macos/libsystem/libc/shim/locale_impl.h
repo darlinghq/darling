@@ -7,3 +7,6 @@
 #define LCTRANS(msg, lc, loc) ((void)(lc), (void)(loc), (msg))
 #undef LCTRANS_CUR
 #define LCTRANS_CUR(msg) (msg)
+/* musl's locale_impl.h takes its own pthread_impl.h, so its CURRENT_UTF8 would read the thread pointer and crash. Always UTF-8 here. */
+#undef CURRENT_UTF8
+#define CURRENT_UTF8 1

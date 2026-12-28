@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* scanprobe: sscanf over a table of format and input pairs; each row prints the return value and the converted values. The host's
  * output is the reference. Inputs that overflow a conversion are left out: the standard leaves them undefined. */
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -19,8 +20,23 @@ static const struct { const char *fmt, *in, *kinds; } rows[] = {
 	{ "%3s", "abcdef", "s" }, { "%d", "- 5", "i" }, { "%d", "+", "i" },
 };
 
-int main(void)
+/* --wide: one non-ASCII character through %lc and %ls. Ours only: the host's C locale takes single bytes. */
+static int wide(void)
 {
+	wchar_t wc = 0;
+	int n = sscanf("\xc3\xa9", "%lc", &wc);
+	printf("sscanf %%lc -> %d %d\n", n, (int)wc); /* musl counts the width in bytes: -1, see known-issues */
+	wchar_t ws[4] = { 0 };
+	n = sscanf("\xc3\xa9", "%ls", ws);
+	printf("sscanf %%ls -> %d %d\n", n, (int)ws[0]);
+	int len = printf("printf %%ls [%ls]\n", L"\xe9");
+	printf("length %d\n", len);
+	return 0;
+}
+
+int main(int argc, char **argv)
+{
+	if (argc > 1 && !strcmp(argv[1], "--wide")) return wide();
 	for (unsigned r = 0; r < sizeof rows / sizeof *rows; r++) {
 		union { int i; unsigned u; long l; long long q; short h; signed char H; float f; double d; char s[32]; } v[4];
 		void *ptr[4];

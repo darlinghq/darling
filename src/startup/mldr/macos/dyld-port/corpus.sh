@@ -70,6 +70,7 @@ corpus_rows() {
 	crow optprobe "getopt: a lone - as an option argument" optprobe l: -l - || return 1
 	crow optprobe "getopt: an unlisted lone - after an option" optprobe a: -a - -b || return 1
 	crow optprobe "getopt: optarg cleared on a non-argument option" optprobe a:b -a val -b || return 1
+	own "getopt: a non-ASCII option character" $'c 63 optind 2 optopt 233 optarg (null)\nend optind 2' optprobe a -é || return 1
 	IN="$W/mixed.txt"; crow gwc "gwc stdin" gwc -lwc || return 1
 	IN="$W/empty.txt"; crow gwc "gwc empty stdin" gwc || return 1
 	IN="$W/nonl.txt"; crow gwc "gwc stdin without a final newline" gwc -wL || return 1
@@ -113,6 +114,7 @@ corpus_rows() {
 	crow gdate "gdate an empty format" gdate 1234567890 "" || return 1
 	crow gdate "gdate zeroed tm, tm_gmtoff and explicit tm_zone" gdate --zones || return 1
 	crow scanprobe "sscanf over 54 format and input pairs" scanprobe || return 1
+	own "sscanf %lc, %ls and printf %ls of a non-ASCII character" $'sscanf %lc -> -1 0\nsscanf %ls -> 1 233\nprintf %ls [é]\nlength 16\n' scanprobe --wide || return 1
 	crow gcalc "gcalc precedence" gcalc "1 + 2 * 3" "(1+2)*3" "10 - 4 - 3" "2*3*4" "100 / 8 / 5" || return 1
 	crow gcalc "gcalc unary minus and spaces" gcalc "-4/ 2" " - ( 3 + 4 ) * 2 " "1 - -1" "  7  " || return 1
 	crow gcalc "gcalc fractions and exponents" gcalc "0.1 + 0.2" "3.5e1 - 1" "1e3 / 1e-3" ".5 * 4" || return 1
@@ -134,6 +136,11 @@ corpus_rows() {
 	timed 0.25 1.5 "gdate usleep(250000)" "usleep returned 0" gdate --usleep 250000 || return 1
 	timed 1.1 30 "gdate 1.1 s of CPU time by clock(), never backwards or jumping" "spun" gdate --spin 1100000 || return 1
 }
+own() { # LABEL WANT PROG ARGS: our run alone exits 0 and prints WANT
+	local label="$1" want="$2" prog="$3"; shift 3
+	SKIP_REF=1 crow "$prog" "$label" "$prog" "$@" || return 1
+	[ "$(cat "$D/ours.rc")" = 0 ] && [ "$(cat "$D/ours.out")" = "${want%$'\n'}" ] || { echo "FAIL: $label: rc $(cat "$D/ours.rc"), printed [$(cat "$D/ours.out")]"; return 1; }
+}
 timed() { # MIN_S MAX_S LABEL WANT PROG ARGS: our run alone prints WANT and takes MIN_S to MAX_S seconds of wall time
 	local lo="$1" hi="$2" label="$3" want="$4" prog="$5" t0 t1; shift 5
 	t0="$(perl -MTime::HiRes=time -e 'printf "%.3f", time')"; SKIP_REF=1 crow "$prog" "$label" "$prog" "$@" || return 1; t1="$(perl -MTime::HiRes=time -e 'printf "%.3f", time')"
@@ -145,7 +152,7 @@ corpus_rows "$R" || die "the corpus rows"
 nm -m "$D/ls/libSystem.B.dylib" | grep -E "external _qsort_r$" | grep -qv weak || die "qsort_r in the dylib is not our strong definition"
 echo "ok: gwc, genv, gsortcfg, randprobe, gdate, gcalc and scanprobe (sscanf conversions, an expression calculator, time and sleep by relation; flags and bundles, getopt errors, optreset, argv[0] forms, environment edits, sorting with a context and seeded shuffles, rand checkpoints): stdout, stderr and status equal the host's; qsort_r is ours and not weak"
 
-# gate DIR TBD: every symbol a corpus program imports is in the tbd, and every export of the batch (needs.txt) is in the tbd and imported by some program
+# gate DIR TBD: every symbol a corpus program imports is in the tbd, and every call of the batch (needs.txt) is in the tbd and imported by some program
 gate() {
 	local dir="$1" exp imp need bad
 	exp="$(python3 -I "$LS/tbd_symbols.py" "$2" | LC_ALL=C sort)"
@@ -156,7 +163,7 @@ gate() {
 	bad="$(LC_ALL=C comm -23 <(echo "$need") <(echo "$imp") | tr '\n' ' ')"; [ -z "$bad" ] || { echo "FAIL: exported for the batch but no corpus program imports: $bad"; return 1; }
 }
 gate "$R/app" "$LS/libSystem.tbd" || die "the corpus completeness gate"
-echo "ok: every import of the corpus programs is in libSystem.tbd, and each of the $(grep -vc '^#' "$HERE/libc/corpus/needs.txt") exports of the batch is imported by one"
+echo "ok: every import of the corpus programs is in libSystem.tbd, and each of the $(grep -vc '^#' "$HERE/libc/corpus/needs.txt") calls of the batch is imported by one"
 # gate mutations: a program copy that imports one more symbol, a tbd copy without one, and copies without any call of srand
 GM="$D/gate/$(date +%Y%m%d-%H%M%S)-$$"; mkdir -p "$GM"
 gate_mut() { # name expect-text: runs the gate over $GM/name/app and $GM/name/tbd and requires it to fail with the text
@@ -207,5 +214,11 @@ mutate scan_i_base_detection musl src/stdio/vfscanf.c 's/^\t\t\tbase = 0;$/\t\t\
 mutate scan_width_ignored musl src/stdio/vfscanf.c "s/width = 10\*width + \*p - '0';/width = 0;/" 'FAIL: sscanf over 54 format and input pairs differs'
 mutate scan_n_not_counted musl src/stdio/vfscanf.c 's/store_int(dest, size, pos);/store_int(dest, size, 0);/' 'FAIL: sscanf over 54 format and input pairs differs'
 mutate scan_eof_as_zero musl src/stdio/vfscanf.c 's/if (!matches) matches--;/;/' 'FAIL: sscanf over 54 format and input pairs differs'
+mutate utf8_from_thread_pointer ours libc/shim/locale_impl.h 's/^#define CURRENT_UTF8 1$//; s/^#undef CURRENT_UTF8$//' 'FAIL: getopt: a non-ASCII option character'
+# the same copy built as a release build is stopped by build_libc.sh before it can run
+UM="$D/mut/$RUN/utf8_from_thread_pointer"
+if "$UM/src/build.sh" "$UM/src" "$UM/gated" > "$UM/gate.log" 2>&1; then die "a libc that reads the thread pointer passed the build gate"; fi
+grep -q "libc objects read the thread pointer: .*mbrtowc" "$UM/gate.log" || die "the thread pointer build failed for another reason: $(tail -3 "$UM/gate.log")"
+echo "ok: the build gate stops a libc whose objects read the thread pointer"
 mutate lctrans_null ours libc/glue/glue.c 's/__lctrans_cur(const char \*msg) { return msg; }/__lctrans_cur(const char *msg) { return 0; }/' 'FAIL: gwc unknown option differs'
 echo "corpus PASS"
