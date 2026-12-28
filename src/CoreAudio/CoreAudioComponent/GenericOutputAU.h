@@ -21,6 +21,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define _CA_GENERIC_OUTPUT_AU_H
 #include "AUBase.h"
 #include <AudioToolbox/AudioConverter.h>
+#include <atomic>
 
 // 'auou'/'genr'/'appl' -- an output unit without a device. It does not run on a clock of
 // its own: whoever calls AudioUnitRender() on its output bus drives the whole chain that
@@ -35,6 +36,7 @@ public:
 	bool StreamFormatWritable(AudioUnitScope scope, AudioUnitElement element) override { return !IsInitialized(); }
 	OSStatus Initialize() override;
 	void Cleanup() override;
+	OSStatus Reset(AudioUnitScope inScope, AudioUnitElement inElement) override;
 	OSStatus Start() override;
 	OSStatus Stop() override;
 	OSStatus GetPropertyInfo(AudioUnitPropertyID inID, AudioUnitScope inScope, AudioUnitElement inElement,
@@ -47,6 +49,8 @@ private:
 
 	bool m_running = false;
 	AudioConverterRef m_converter = nullptr;
+	// Render takes no lock, so Reset leaves the converter to it
+	std::atomic<bool> m_resetConverter{false};
 	AudioUnitRenderActionFlags* m_pullActionFlags = nullptr;
 	AudioTimeStamp m_pullTimeStamp = {};
 };
