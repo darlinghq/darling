@@ -114,6 +114,7 @@ SndStopFilePlay	darling		ptrs=none
 SndControl	darling		ptrs=none
 SndAddModifier	darling	the modifier routine is obsolete and never called	fn=classic_SndAddModifier ptrs=none procs=mod
 SndManagerStatus	darling	CarbonSound over the selector of _SoundDispatch
+SoundDispatchSelector4	darling	the _SoundDispatch selector $00000004 that no document names: a quirk (classic_sound.c)	fn=classic_SoundDispatchSelector4
 SndGetSysBeepState	darling
 SndSetSysBeepState	darling
 GetSysBeepVolume	darling

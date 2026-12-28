@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Lubos Dolezel
+# A call of _SoundDispatch ($A800, the selector in D0) that the generated table does not have: the selector $00000004, which no Apple
+# document names. The declaration (a LONGINT function without parameters) is that of Multiversal's table, under our own name
+# (classic_sound.c has the reason and the evidence).
+
+- function:
+    name: SoundDispatchSelector4
+    return: LONGINT
+    dispatcher: SoundDispatch
+    selector: 0x00000004
