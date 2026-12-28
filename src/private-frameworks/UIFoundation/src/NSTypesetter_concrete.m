@@ -1646,9 +1646,22 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
     }
 }
 
-- (BOOL) _hasPerGlyphData
+- (void) _movePerGlyphDataFromIndex: (NSUInteger) glyphIndex by: (NSInteger) delta
 {
-    return _bidiLevels != NULL;
+    if (_bidiLevels == NULL || delta == 0 || glyphIndex >= _bidiLevelsCapacity) {
+        return;
+    }
+    NSUInteger moved = _bidiLevelsCapacity - glyphIndex;
+    if (delta > 0) {
+        _bidiLevels = (uint8_t *) NSZoneRealloc([self zone], _bidiLevels, _bidiLevelsCapacity + delta);
+        memmove(_bidiLevels + glyphIndex + delta, _bidiLevels + glyphIndex, moved);
+        bzero(_bidiLevels + glyphIndex, delta);
+        _bidiLevelsCapacity += delta;
+    } else {
+        // glyphIndex + delta is not before the edit, which the caller lays out again
+        memmove(_bidiLevels + glyphIndex + delta, _bidiLevels + glyphIndex, moved);
+        bzero(_bidiLevels + _bidiLevelsCapacity + delta, -delta);
+    }
 }
 
 - (void) insertGlyphs: (const NSGlyph *) glyphs

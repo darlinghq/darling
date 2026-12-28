@@ -549,8 +549,7 @@ static NSParagraphStyle *paragraphStyleAtGlyphIndex(NSTypesetter *self, NSUInteg
     }
 }
 
-- (BOOL) _hasPerGlyphData {
-    return NO;
+- (void) _movePerGlyphDataFromIndex: (NSUInteger) glyphIndex by: (NSInteger) delta {
 }
 
 #pragma mark NSGlyphStorage Protocol
