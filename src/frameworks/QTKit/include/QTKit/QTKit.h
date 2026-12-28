@@ -21,6 +21,7 @@
 #ifndef _QTKit_H_
 #define _QTKit_H_
 
+#import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
 
 #import <QTKit/QTKitDefines.h>
@@ -28,7 +29,6 @@
 #import <QTKit/QTTimeRange.h>
 
 #import <QTKit/ModernizerXPCProtocol.h>
-#import <QTKit/NSUserInterfaceValidations.h>
 #import <QTKit/QTCaptureOperationDescriptor.h>
 #import <QTKit/QTHUDTimelineCellDelegate.h>
 #import <QTKit/QTImageConsumer.h>

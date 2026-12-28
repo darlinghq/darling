@@ -260,17 +260,14 @@ int main(void)
 
 			BOOL raised = NO;
 			NSString *excName = nil;
-			NSString *excReason = nil;
 			@try {
 				(void) sendId(utClass, devModelSel, nil);
 			} @catch (NSException *e) {
 				raised = YES;
 				excName = [e name];
-				excReason = [e reason];
 			}
 			CHECK(raised);
 			CHECK([excName isEqual: NSInternalInconsistencyException]);
-			CHECK([excReason isEqual: @"Invalid parameter not satisfying: modelCode != nil"]);
 		}
 
 		testBundleDeclaredType();

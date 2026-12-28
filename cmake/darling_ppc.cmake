@@ -468,6 +468,11 @@ function(darling_ppc_library name)
 	# The other libraries are named by their targets: they may be defined after this call, so their
 	# files are read from the PPC_FILE target property when the build files are generated.
 	set(extra_file_deps "")
+	foreach (option IN LISTS PPCLIB_LINK_OPTIONS)
+		if (IS_ABSOLUTE "${option}" AND EXISTS "${option}")
+			list(APPEND extra_file_deps "${option}")
+		endif ()
+	endforeach ()
 	# The libraries a library re-exports are linked with it: ld64 does not find them by their install names
 	# (/usr/lib/system/...) in the build tree. They are the PPC_REEXPORTED_FILES of its target.
 	# The link depends on the interface files of the libraries (PPC_INTERFACE, see darling_interface.cmake),

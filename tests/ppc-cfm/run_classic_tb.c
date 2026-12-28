@@ -369,6 +369,53 @@ static void fill_flag_files(uint8_t *data)
 	put_str(data, 80, "Renamed");
 }
 
+/* The File Manager's C interface: the same calls with C strings for names */
+static void fill_c_names(uint8_t *data)
+{
+	memcpy(data + FS_USER_AT, "Data", 5);
+	memcpy(data + FS_USER_AT + 16, "Missing", 8);
+	memcpy(data + FS_USER_AT + 48, "Renamed", 8);
+	memcpy(data + FS_USER_AT + 64, "Made", 5);
+	memset(data + FS_USER_AT + 128, 'x', 300);
+	data[FS_USER_AT + 428] = 0;
+}
+
+static void scenario_c_names(void)
+{
+	static const struct fs_call c[] = {
+		{ "OpenWD", { IMM((int16_t)BOOT), IMM(100), IMM(0x54455854), PTR(32) } },              /* 0 */
+		{ "fsopen", { PTR(0), LD16(32), PTR(42) } },                                           /* 1 */
+		{ "fsopen", { PTR(16), LD16(32), PTR(46) } },                                          /* 2: fnfErr */
+		{ "getfinfo", { PTR(0), LD16(32), PTR(96) } },                                         /* 3 */
+		{ "fsrename", { PTR(0), LD16(32), PTR(48) } },                                         /* 4 */
+		{ "fsopen", { PTR(48), LD16(32), PTR(44) } },                                          /* 5: the new name */
+		{ "fsdelete", { PTR(48), LD16(32) } },                                                 /* 6 */
+		{ "fsdelete", { PTR(48), LD16(32) } },                                                 /* 7: fnfErr */
+		{ "fsopen", { IMM(0), LD16(32), PTR(46) } },                                           /* 8: paramErr */
+		{ "fsopen", { PTR(128), LD16(32), PTR(46) } },                                         /* 9: bdNamErr */
+		{ "PrOpen", { { 0 } } },                                                               /* 10 */
+		{ "PrError", { { 0 } } },                                                              /* 11 */
+		{ "PrSetError", { IMM(0) } },                                                          /* 12 */
+		{ "PrError", { { 0 } } },                                                              /* 13 */
+		{ "PrOpenDoc", { IMM(0), IMM(0), IMM(0) } },                                           /* 14 */
+		{ "PrJobDialog", { IMM(0) } },                                                         /* 15 */
+		{ "PrClose", { { 0 } } },                                                              /* 16 */
+	};
+
+	if (!ran_or_report("C names", RUN(c, fill_c_names, NULL, -1)))
+		return;
+	CHECK("fsopen takes the name as a C string and gives the reference number through the pointer", res(1) == 0 && u16(42) == 7);
+	CHECK("fsopen of a file that is not there is fnfErr, and writes no reference number", res(2) == OSERR(-43) && u16(46) == 0);
+	CHECK("getfinfo copies the Finder information", res(3) == 0 && memcmp(out + 96, "TEXTxxxx", 8) == 0);
+	CHECK("fsrename takes both names as C strings", res(4) == 0 && res(5) == 0 && u16(44) == 7);
+	CHECK("fsdelete deletes the file, a second fsdelete is fnfErr", res(6) == 0 && !files[0].present && res(7) == OSERR(-43));
+	CHECK("no name is paramErr, a name longer than a Pascal string bdNamErr", res(8) == OSERR(-50) && res(9) == OSERR(-37));
+	CHECK("PrOpen with no printer chosen leaves resNotFound in PrError", res(11) == OSERR(-192));
+	CHECK("PrSetError sets what PrError answers", res(13) == 0);
+	CHECK("PrOpenDoc makes no printing port and PrJobDialog is cancelled", res(14) == 0 && res(15) == 0);
+	strcpy(files[0].name, "Data");  /* the scenarios that follow start with the file under its first name */
+}
+
 /* Rename, SetFLock and RstFLock run FSpRename, FSpSetFLock and FSpRstFLock, which a host binds at start only if
    cfm_toolbox_carbon_names has them (the fake has no other name than that list's) */
 static void scenario_file_flags(void)
@@ -608,7 +655,7 @@ static void scenario_traps(void)
 static void scenario_trap_refusals(void)
 {
 	static const struct fs_call patch68k[] = {
-		{ "SetToolTrapAddress", { IMM(0x12345678), IMM(0x1C8) } },
+		{ "SetToolTrapAddress", { PTR(0), IMM(0x1C8) } },
 		{ "GetToolTrapAddress", { IMM(0x1C8) } },
 		{ "CallUniversalProc", { RES(1), IMM(0x31) } },
 	};
@@ -698,7 +745,10 @@ static const char *const new_names[] = { "PBDeleteSync", "PBGetWDInfoSync", "PBC
 	"SetFInfo", "FSOpen", "FSDelete", "LMGetCurDirStore", "LMGetSFSaveDisk", "SFGetFile", "SFPutFile", "NewPtrSysClear", "LockMemory",
 	"UnlockMemory", "GetZone", "SetZone", "SystemZone", "OpenDriver", "CloseDriver", "VInstall", "VRemove", "SlotVInstall", "SlotVRemove", "PtrZone", "Rename", "SetFLock", "RstFLock", "NGetTrapAddress",
 	"GetToolTrapAddress", "GetToolboxTrapAddress", "SetToolTrapAddress", "SysEnvirons", "LMGetROM85", "CalcVis", "CalcVisBehind", "PaintOne", "PaintBehind",
-	"GetWMgrPort", "LMGetWindowList", "MIDISignIn", "MIDISignOut", "MIDIAddPort", "MIDIRemovePort" };
+	"GetWMgrPort", "LMGetWindowList", "MIDISignIn", "MIDISignOut", "MIDIAddPort", "MIDIRemovePort",
+	"create", "fsopen", "fsdelete", "fsrename", "getfinfo", "setfinfo", "setflock", "rstflock", "PrOpen", "PrClose", "PrError", "PrSetError", "PrStlDialog",
+	"PrJobDialog", "PrOpenDoc", "PrCloseDoc", "PrOpenPage", "PrClosePage", "PrPicFile", "setwtitle", "getwtitle", "newwindow", "newcwindow",
+	"getnamedresource" };
 /* The classic routines that Carbon has but that were not bridged for classic applications (the earlier list) */
 static const char *const earlier_names[] = { "ApplicationZone", "CallUniversalProc", "CheckItem", "CloseDeskAcc", "CountMItems", "Delay",
 	"DisableItem", "DisposeMCInfo", "DisposeRoutineDescriptor", "EnableItem", "GetDefFontSize", "GetMCInfo", "GetScrap", "GetVRefNum", "GetWTitle",
@@ -722,7 +772,7 @@ static int reach(const char *const *names, unsigned n, const char *extra)
 
 static void scenario_reach(void)
 {
-	CHECK("a PEF application that imports the 40 new classic-only routines from InterfaceLib has every import resolved", reach(new_names, 40, NULL));
+	CHECK("a PEF application that imports the 64 new classic-only routines from InterfaceLib has every import resolved", reach(new_names, 64, NULL));
 	CHECK("so does one that imports the 44 routines of the earlier list (Carbon has them; the bridge serves them classic)", reach(earlier_names, 44, NULL));
 	CHECK("and an import that no bridge routine has is a missing symbol (the check can fail)", !reach(new_names, 2, "NoSuchToolboxRoutine") && strstr(fault, "NoSuchToolboxRoutine") != NULL);
 }
@@ -757,6 +807,7 @@ int main(int argc, char **argv)
 	alarm(120);
 	scenario_memory();
 	scenario_files();
+	scenario_c_names();
 	scenario_file_flags();
 	scenario_pb();
 	scenario_misc();

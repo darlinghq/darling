@@ -62,26 +62,6 @@ def read_fork(data):
 
 
 # --- 'PAT#' -------------------------------------------------------------------------------------------------------
-def pattern(fn):
-    """8 bytes, top row first, the leftmost pixel in the high bit; x is the column and y the row."""
-    return bytes(sum(0x80 >> x for x in range(8) if fn(x, y)) for y in range(8))
-
-
-def expected_patterns():
-    bayer4 = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
-    out = [pattern(lambda x, y, k=k: bayer4[y % 4][x % 4] < k) for k in range(17)]
-    out += [pattern(lambda x, y, p=p, t=t: y % p < t) for p, t in ((2, 1), (4, 1), (4, 2), (8, 2))]
-    out += [pattern(lambda x, y, p=p, t=t: x % p < t) for p, t in ((2, 1), (4, 1), (4, 2), (8, 2))]
-    out += [pattern(lambda x, y, p=p, t=t: (x - y) % p < t) for p, t in ((4, 1), (4, 2), (8, 1), (8, 3))]
-    out += [pattern(lambda x, y, p=p, t=t: (x + y) % p < t) for p, t in ((4, 1), (4, 2), (8, 1), (8, 3))]
-    out.append(pattern(lambda x, y: x % 4 == 0 or y % 4 == 0))
-    out.append(pattern(lambda x, y: x % 8 == 0 or y % 8 == 0))
-    out.append(pattern(lambda x, y: x % 4 < 2 and y % 4 < 2))
-    out.append(pattern(lambda x, y: x % 2 == 0 and y % 4 == 0))
-    out.append(pattern(lambda x, y: y % 4 == 0 or x % 8 == (0 if (y // 4) % 2 == 0 else 4)))
-    return out
-
-
 def pat_checks(res):
     name, attrs, d = res[("PAT#", 0)]
     check("PAT# 0: name", name == "Darling standard patterns", name)
@@ -89,17 +69,21 @@ def pat_checks(res):
     check("PAT# 0: count", count == 38, count)
     check("PAT# 0: size is 2 + 8 * count (IM I p. I-476)", len(d) == 2 + 8 * count, len(d))
     pats = [d[2 + 8 * i:10 + 8 * i] for i in range(count)]
-    want = expected_patterns()
-    check("PAT# 0: 38 patterns in the formulas' order", len(want) == 38)
-    for i, (got, exp) in enumerate(zip(pats, want), 1):
-        check("PAT# 0: pattern %d from its formula" % i, got == exp, "%s != %s" % (got.hex(), exp.hex()))
-    check("PAT# 0: pattern 1 is white and 17 is black", pats[0] == bytes(8) and pats[16] == b"\xff" * 8)
-    check("PAT# 0: pattern 9 is the 50% checkerboard", pats[8] == bytes.fromhex("aa55aa55aa55aa55"), pats[8].hex())
-    check("PAT# 0: dither levels have 4 * level black pixels", [popcount(p) for p in pats[:17]] == [4 * k for k in range(17)])
+    if len(pats) != 38:
+        return
+    # The positions of the QuickDraw globals in the list of Inside Macintosh (Imaging With QuickDraw, Figure 3-28)
+    fixed = {1: "ffffffffffffffff", 3: "77dd77dd77dd77dd", 4: "aa55aa55aa55aa55", 20: "0000000000000000",
+             23: "8822882288228822"}
+    for i, want in fixed.items():
+        check("PAT# 0: pattern %d is the QuickDraw global" % i, pats[i - 1].hex() == want, pats[i - 1].hex())
     check("PAT# 0: no pattern is listed twice", len(set(pats)) == len(pats))
+    # Roles by position in the same figure: vertical lines have equal rows, horizontal lines uniform rows
+    for i in (6, 8):
+        check("PAT# 0: pattern %d is vertical lines" % i, len(set(pats[i - 1])) == 1, pats[i - 1].hex())
+    for i in (25, 27):
+        check("PAT# 0: pattern %d is horizontal lines" % i, set(pats[i - 1]) == {0x00, 0xFF}, pats[i - 1].hex())
 
 
-# --- 'CURS' -------------------------------------------------------------------------------------------------------
 def cursor(res, rid):
     name, attrs, d = res[("CURS", rid)]
     check("CURS %d: size is 16 data words, 16 mask words and a Point" % rid, len(d) == 68, len(d))

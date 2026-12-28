@@ -567,7 +567,9 @@ static void testSetRateAtHostTime(NSString *path)
 	t = CMTimeGetSeconds([player currentTime]);
 	CHECK(fabs(t - 0.1) < 0.02, "the item waits at its time for a host time far ahead (got %g)", t);
 	[player setRate:1.0f time:CMTimeMakeWithSeconds(0.1, 600) atHostTime:CMTimeMake(INT64_MIN / 2, 1)];
-	CHECK([player rate] == 1.0f, "a host time far back starts at once");
+	// That is the end of the item, so the player may have stopped again already, or not start at all.
+	t = CMTimeGetSeconds([player currentTime]);
+	CHECK(t > CMTimeGetSeconds([[player currentItem] duration]) - 0.05, "a host time far back leaves the item at its end (got %g)", t);
 	[player pause];
 
 	// A player released while its start waits goes away at once and the start does nothing.

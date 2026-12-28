@@ -113,7 +113,14 @@ struct ClassicWindowFields
 #pragma pack(pop)
 _Static_assert(sizeof(struct ClassicWindowFields) == 48, "a CWindowRecord has 48 bytes after its CGrafPort");
 #define windowsShownChanged() _QDWindowPortsShownChanged()
-#define takeScreenWrites() _QDWindowPortsTakeScreenWrites()
+// Before what the windows show changes: what the program has written into the screen's memory belongs to the windows that are
+// there now, never to one that comes in front of them, on the classic screen as with windows of the window system.
+static void takeScreenWrites(void)
+{
+	if (_HIClassicScreenOn())
+		_HIClassicScreenCheck();
+	_QDWindowPortsTakeScreenWrites();
+}
 #else
 #define windowsShownChanged() ((void) 0)
 #define takeScreenWrites() ((void) 0)
@@ -265,6 +272,7 @@ static void freeProxy(WindowRef window);
 static bool classicWindowOfProc(short procID, WindowClass* cls, WindowAttributes* attributes);
 #endif
 static WindowRef g_displayCover;    // see _HIWindowSetCoversDisplays, NULL for none
+static UInt32 g_coverSetAt;         // g_shownCounter when the cover was set: windows numbered up to it were shown before
 static WindowRef g_classicAnchor;   // the window of a classic program that the program's other windows belong to
 static UInt32 g_shownCounter;
 
@@ -780,6 +788,7 @@ static void setActive(WindowRef window, bool active)
 	repaintFrameOnScreen(window);
 	_HIControlsWindowActivationChanged(window);
 #ifndef __LP64__
+	_HIDropPendingActivation(window);
 	if (window->classic)
 	{
 		// The program gets an activate event from the Event Manager
@@ -2287,10 +2296,27 @@ static bool displayIsCovered(void)
 	return g_displayCover && g_displayCover->visible && !g_displayCover->appHidden && !g_displayCover->screen;
 }
 
+// Whether the window list has the window behind the one that covers the displays
+static bool isBehindDisplayCover(WindowRef window)
+{
+	bool behind = false;
+
+	pthread_mutex_lock(&g_lock);
+	for (struct OpaqueWindowPtr* w = g_windows; w && w != window && !behind; w = w->next)
+		behind = w == g_displayCover;
+	pthread_mutex_unlock(&g_lock);
+	return behind;
+}
+
 // Whether the window that covers the displays hides this one (_HIWindowSetCoversDisplays)
 static bool isUnderDisplayCover(WindowRef window)
 {
-	return displayIsCovered() && window != g_displayCover && !window->screen && layerOf(window) < 2 && window->kind != dialogKind;
+	if (!displayIsCovered() || window == g_displayCover || window->screen || window->kind == dialogKind)
+		return false;
+	// a floating window stays in front of every document window: the cover hides those that were shown before it
+	if (layerOf(window) == 1 && window->shownSeq != 0 && window->shownSeq <= g_coverSetAt)
+		return true;
+	return layerOf(window) < 2 && isBehindDisplayCover(window);
 }
 
 // Shows, hides or raises the window system's window, or paints the window of the classic screen again
@@ -2479,15 +2505,17 @@ static void displayCoverChanged(void)
 }
 
 // For DrawSprocket: the window stands for one that covers all the displays, as an active context does (Apple Game Sprockets Guide, "About
-// DrawSprocket" and "Play State": the desktop and everything on it is hidden, and the display is the program's to draw to). While it is
-// shown, the other windows of the program are not on the host's screen, wherever the program puts them in the order of the windows; they
-// are shown again when it is hidden or disposed of. A window of the Dialog Manager or of a modal or alert class is in front of it: the
-// program waits for the user's answer there. NULL for none.
+// DrawSprocket" and "Play State": the desktop and everything on it is hidden). It is the guide's blanking window and has its place in the
+// order of the windows like any other: the windows behind it are not on the host's screen, and a window that the program opens or brings
+// to the front afterwards is shown over it (Technical Q&A OGL02: create a window on top of the blanking window to draw in). Floating
+// windows that were shown before it stay hidden; a window of the Dialog Manager or of a modal or alert class is in front of it. NULL for
+// none.
 void _HIWindowSetCoversDisplays(WindowRef window)
 {
 	if (window && !IsValidWindowPtr(window))
 		return;
 	g_displayCover = window;
+	g_coverSetAt = g_shownCounter;
 	displayCoverChanged();
 }
 
@@ -8253,7 +8281,8 @@ static RgnHandle windowShownRegion(CGrafPtr port)
 			// from the front, down to the window
 			for (struct OpaqueWindowPtr* in_front = g_windows; in_front && in_front != w; in_front = in_front->next)
 			{
-				if (in_front->screen || !in_front->visible || in_front->collapsed || in_front->appHidden)
+				// the windows of the classic screen cover each other in its memory, those of the window system among themselves
+				if (in_front->screen != w->screen || !in_front->visible || in_front->collapsed || in_front->appHidden)
 					continue;
 
 				Rect structure = structureOf(in_front);

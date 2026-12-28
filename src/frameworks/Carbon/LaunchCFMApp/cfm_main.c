@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "cfm_main.h"
+#include "cfm_fragments.h"
 
 #include <string.h>
 
@@ -7,6 +8,7 @@
 #include "cfm_initblock.h"
 #include "cfm_resfork.h"
 #include "cfm_run.h"
+#include "cfm_toolbox.h"
 #include "classic_launch.h"
 
 static int fail(FILE *err, const char *path, const char *what)
@@ -35,9 +37,34 @@ static int imports_carbonlib(const struct cfm_fragment *f)
 	return 0;
 }
 
+/* A classic program (one that imports InterfaceLib, not CarbonLib) runs in the partition that its 'SIZE' resource -1 asks for */
+static void set_partition(const struct cfm_fragment *f, const struct cfm_host *host)
+{
+	uint8_t **(*get)(uint32_t type, int16_t id);
+	uint8_t **size;
+
+	if (imports_carbonlib(f) || host->find_routine == NULL)
+		return;
+	get = (uint8_t **(*)(uint32_t, int16_t))host->find_routine(host->ctx, "Get1Resource");
+	/* flags (2 bytes), preferred size, minimum size (4 bytes each, big endian) */
+	if (get != NULL && (size = get(0x53495A45 /* 'SIZE' */, -1)) != NULL && *size != NULL) {
+		const uint8_t *s = *size;
+
+		cfm_tb_set_partition((uint32_t)s[2] << 24 | (uint32_t)s[3] << 16 | (uint32_t)s[4] << 8 | s[5],
+			(long (*)(void))host->find_routine(host->ctx, "_MemoryBytesInUse"));
+	}
+}
+
 static int is_pef(const struct cfm_file *file)
 {
 	return file->length >= 8 && memcmp(file->data, "Joy!peff", 8) == 0;
+}
+
+static struct cfm_fragments *program_table;
+
+void cfm_main_set_fragments(struct cfm_fragments *fragments)
+{
+	program_table = fragments;
 }
 
 int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
@@ -105,11 +132,22 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 		return fail(err, path, "cannot map memory for the fragment initialization block");
 	base = strrchr(path, '/');
 	cfm_init_block_fill(block, block_address, file.address, (uint32_t)file.length, base != NULL ? base + 1 : path);
+	set_partition(&fragment, host);
+	if (!imports_carbonlib(&fragment) && host->find_routine != NULL) {
+		void (*classic_dialogs)(uint8_t) = (void (*)(uint8_t))host->find_routine(host->ctx, "_HIDialogsSetClassicProgram");
+
+		if (classic_dialogs != NULL)
+			classic_dialogs(1);
+	}
 	if (!classic_process_lowmem(path, host, app_refnum, err))
 		return 1;
 	classic_process_screen(path, &file, host, imports_carbonlib(&fragment));
 	cfm_host_window_ports_on_screen(host);
 	cfm_host_classic_pixels(host);
+	/* the program is one of the process's fragment connections: programs find their own with GetDiskFragment to look up what
+	   they export */
+	if (program_table != NULL && !cfm_fragments_add_program(program_table, &fragment, file.data, (uint32_t)file.length))
+		return fail(err, path, "no memory for the connection to the program");
 	if (cfm_run(&fragment, host, block_address, &result, &e) != CFM_OK)
 		return fail_error(err, path, &e);
 	return (int)result;

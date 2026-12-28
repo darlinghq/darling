@@ -205,6 +205,16 @@ static bool host_access(const struct emu_arm64_vm* vm, uintptr_t address, size_t
 {
 	if ((prot & PROT_EXEC) || !host_range(vm, address, size))
 		return false;
+	if (!(prot & (PROT_READ | PROT_WRITE))) {
+		// Only whether something is mapped there: mincore() fails for a page without a mapping.
+		const uintptr_t page = (uintptr_t)sysconf(_SC_PAGESIZE);
+		for (uintptr_t p = address & ~(page - 1); p < address + size; p += page) {
+			unsigned char resident;
+			if (mincore((void*)p, page, &resident) != 0)
+				return false;
+		}
+		return true;
+	}
 	if (prot & PROT_READ) {
 		uint8_t buffer[256];
 		for (size_t done = 0; done < size;) {

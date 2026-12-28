@@ -277,6 +277,7 @@ add_framework(Photos
         src/PHAdjustmentDataRequestBehaviorSpec.m
         src/PHAdjustmentDataRequest.m
         src/_PHFetchRequestWrapper.m
+        src/PHPhotosAppNames.m
         src/PHFetchResult.m
         src/PHManualFetchResult.m
         src/PHUnauthorizedFetchResult.m
