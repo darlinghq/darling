@@ -44,4 +44,17 @@ them too.
 Stubs: `EventManager` never runs a block, `StateMachine.fire` always throws, `BridgedAssembly` and
 `BridgedBundleAssembly` load nothing. Background fetches and remote notifications answer that there is no data.
 
-Missing: the URL routing, binary coding, JSON, networking, diagnostics and description names.
+Binary coding uses a format of Darling's own, so data written by macOS cannot be read and the reverse. Numbers are
+little-endian with a fixed width, strings and collections have their length or count in front as an `Int`, optionals
+have a `Bool` in front. A decoder refuses input that is short, too long or impossible.
+
+The syntax of URL patterns (`:name` and a last `*`), the order in which processors and handlers are called, and the
+layout of descriptions are guesses. `URLHandlerPattern.Condition` has no case, since none is imported. `JSON` has
+the two cases `array` and `null` beyond the imported ones. `JSONDeserializer` is an empty type with one generic
+parameter, both guessed.
+
+More stubs: `NetworkOperation` and the two diagnostic file classes keep their arguments and do nothing,
+`MockServer` has no port, `Capabilities.isInternalBuild` is false, `simulateCrash` only logs,
+`DebugCacheRegistry.clearCache` removes nothing, and `AsyncURLHandlerType` has no requirement.
+
+Missing: no imported name. Methods that no imported name shows are not there.
