@@ -27,8 +27,10 @@ const struct mach_header *_dyld_get_dlopen_image_header(void *handle)
 	return ((const struct mach_header *(*)(void *))ENTRY(dlopen_header_fn, "__dyld_get_dlopen_image_header"))(handle);
 }
 
+// dyld walks the load commands of whatever it is handed; the host answers 0 for a buffer that is not a header, so do we.
 long _dyld_get_image_slide(const struct mach_header *mh)
 {
+	if (!mh || *(const u32 *)mh != 0xfeedfacf) return 0;
 	return ((long (*)(const struct mach_header *))ENTRY(image_slide_fn, "__dyld_get_image_slide"))(mh);
 }
 

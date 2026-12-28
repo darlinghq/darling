@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* Unwind-section lookup interface for libunwind, separate from dyld.h so libunwind's own struct definition does not collide. */
+/* The dyld SPI libunwind and objc4 use (unwind sections, the objc notifier, image and address queries, the program's SDK), separate from dyld.h so libunwind's own struct definition does not collide. */
 #ifndef LS_MACHO_DYLD_PRIV_H
 #define LS_MACHO_DYLD_PRIV_H
 #include <stdbool.h>

@@ -9,6 +9,8 @@
 #include <string.h>
 #include <dlfcn.h>
 #include <stdint.h>
+#include <pthread.h>
+#include <sched.h>
 typedef unsigned int u32;
 typedef unsigned long long u64;
 
@@ -39,12 +41,16 @@ extern _Bool dyld_program_sdk_at_least(dyld_build_version_t);
 
 /* the events, in the order they happened; note is exported so the dylibs' constructors can reach it through dlsym */
 static char ev[2048];
+static pthread_mutex_t note_lock = PTHREAD_MUTEX_INITIALIZER; /* constructors of two dlopens may report at once */
 __attribute__((visibility("default"), used)) void note(const char *s)
 {
+	pthread_mutex_lock(&note_lock);
 	size_t n = strlen(ev);
-	if (n + strlen(s) + 2 >= sizeof ev) return;
-	if (n) ev[n++] = ',';
-	strcpy(ev + n, s);
+	if (n + strlen(s) + 2 < sizeof ev) {
+		if (n) ev[n++] = ',';
+		strcpy(ev + n, s);
+	}
+	pthread_mutex_unlock(&note_lock);
 }
 static const char *base(const char *p) { const char *s = strrchr(p, '/'); return s ? s + 1 : p; }
 
@@ -89,6 +95,7 @@ static int bad;
 static int called;
 static void block_called(void *self, ...) { (void)self; called = 1; }
 #endif
+#define V(p, v) ((dyld_build_version_t){ (p), (v) })
 #define PUB(name, ok) printf("pub.%s=%d\n", name, (ok) ? 1 : 0)
 #define PRIV(name, ok) do { int ok_ = (ok); printf("priv.%s=%s\n", name, ok_ ? "ok" : "bad"); if (!ok_) bad = 1; } while (0)
 
@@ -98,6 +105,101 @@ static int index_of(const struct mach_header *mh)
 	for (u32 i = 0; i < _dyld_image_count(); i++) if (_dyld_get_image_header(i) == mh) return (int)i;
 	return -1;
 }
+
+#ifndef HOST
+/* The notifier under threads: two threads dlopen and dlclose libobjB, one registers again and again, one queries under a mutex that the
+ * callbacks take as well. Registering holds the dyld lock while dyld calls mapped and init, so a missing lock lets a load run through
+ * the registration (a crash or a lost notification) and a lock never released stops the next dlopen (a hang, the script's timeout). */
+static pthread_mutex_t M = PTHREAD_MUTEX_INITIALIZER;
+static volatile int mapped_b, unmapped_b, stop_threads, nregs, nqueries, nqueries_ok, dl_failed;
+static const void *q_addr;
+static const struct mach_header *q_hdr;
+/* dyld calls mapped and unmapped, and the registering thread's init, under its lock, so two of them never run at once; a dlopen's own init
+ * runs outside that lock (dyld unlocks before the initialisers), so it is not counted. A spin widens the window a missing lock would need. */
+static volatile int inflight, overlap;
+static pthread_t reg_thread;
+static void enter(void)
+{
+	if (__atomic_add_fetch(&inflight, 1, __ATOMIC_SEQ_CST) > 1) overlap = 1;
+	for (volatile int i = 0; i < 20000; i++) ;
+}
+static void leave(void) { __atomic_sub_fetch(&inflight, 1, __ATOMIC_SEQ_CST); }
+static void t_mapped(unsigned n, const char *const paths[], const struct mach_header *const mh[])
+{
+	(void)mh;
+	enter();
+	pthread_mutex_lock(&M);
+	for (unsigned i = 0; i < n; i++) if (!strcmp(base(paths[i]), "libobjB.dylib")) mapped_b++;
+	pthread_mutex_unlock(&M);
+	leave();
+}
+static void t_init(const char *p, const struct mach_header *mh)
+{
+	(void)p; (void)mh;
+	int mine = pthread_equal(pthread_self(), reg_thread);
+	if (mine) enter();
+	pthread_mutex_lock(&M); pthread_mutex_unlock(&M);
+	if (mine) leave();
+}
+static void t_unmapped(const char *p, const struct mach_header *mh)
+{
+	(void)mh;
+	enter();
+	pthread_mutex_lock(&M);
+	if (!strcmp(base(p), "libobjB.dylib")) unmapped_b++;
+	pthread_mutex_unlock(&M);
+	leave();
+}
+static void *t_loop(void *arg)
+{
+	for (int i = 0; i < 40; i++) {
+		void *h = dlopen((const char *)arg, RTLD_NOW);
+		if (!h) { dl_failed = 1; break; }
+		dlclose(h);
+	}
+	return 0;
+}
+static void *t_register(void *arg)
+{
+	(void)arg;
+	reg_thread = pthread_self();
+	while (!stop_threads) { _dyld_objc_notify_register(t_mapped, t_init, t_unmapped); nregs++; }
+	return 0;
+}
+static void *t_query(void *arg)
+{
+	(void)arg;
+	while (!stop_threads) {
+		pthread_mutex_lock(&M);
+		int ok = dyld_image_header_containing_address(q_addr) == q_hdr && dyld_image_path_containing_address(q_addr) != 0 &&
+			_dyld_get_image_slide(q_hdr) != 0;
+		nqueries++; nqueries_ok += ok;
+		pthread_mutex_unlock(&M);
+		sched_yield();
+	}
+	return 0;
+}
+static int run_threads(const char *dir)
+{
+	char path[256];
+	snprintf(path, sizeof path, "%s/libobjB.dylib", dir);
+	q_addr = libobjA_marker();
+	q_hdr = dyld_image_header_containing_address(q_addr);
+	_dyld_objc_notify_register(t_mapped, t_init, t_unmapped);
+	pthread_t l1, l2, r, q;
+	if (pthread_create(&l1, 0, t_loop, path) || pthread_create(&l2, 0, t_loop, path) || pthread_create(&r, 0, t_register, 0) || pthread_create(&q, 0, t_query, 0)) return 5;
+	pthread_join(l1, 0); pthread_join(l2, 0);
+	stop_threads = 1;
+	pthread_join(r, 0); pthread_join(q, 0);
+	PRIV("threads_dlopen_all_ok", !dl_failed);
+	PRIV("threads_registered_and_queried", nregs > 0 && nqueries > 0);
+	PRIV("threads_queries_consistent", nqueries_ok == nqueries);
+	PRIV("threads_callbacks_never_overlap", !overlap);
+	PRIV("threads_every_map_has_unmap", mapped_b > 0 && mapped_b == unmapped_b);
+	printf("threads=maps:%d regs:%d queries:%d\n", mapped_b, nregs, nqueries);
+	return bad;
+}
+#endif
 
 int main(int argc, char **argv)
 {
@@ -109,6 +211,16 @@ int main(int argc, char **argv)
 		printf("badset answered %d\n", dyld_program_sdk_at_least(v));
 		return 0;
 	}
+
+	if (argc > 2 && !strcmp(argv[2], "sdk")) { /* the program's SDK against the macOS versions and sets the suite's variants separate */
+		printf("sdk=%d,%d,%d,%d,%d,%d\n", dyld_program_sdk_at_least(V(1, 0x000a0b00)), dyld_program_sdk_at_least(V(1, 0x000a0e00)),
+			dyld_program_sdk_at_least(V(1, 0x000a0f00)), dyld_program_sdk_at_least(V(1, 0x000a1000)),
+			dyld_program_sdk_at_least(V(0xffffffffu, 0x007e20901u)), dyld_program_sdk_at_least(V(0xffffffffu, 0x007e40901u)));
+		return 0;
+	}
+#ifndef HOST
+	if (argc > 2 && !strcmp(argv[2], "threads")) return run_threads(argv[1]);
+#endif
 
 	/* the executable and the linked dylib */
 	const struct mh64 *exe = (const struct mh64 *)_NSGetMachExecuteHeader();
@@ -137,6 +249,8 @@ int main(int argc, char **argv)
 	PUB("before_image_is_not_it", dyld_image_header_containing_address((const char *)A - 1) != (const struct mach_header *)A);
 	PUB("after_last_segment_is_not_it", dyld_image_header_containing_address((const void *)end) != (const struct mach_header *)A);
 	PUB("hdr_exe_fn", dyld_image_header_containing_address((const void *)main) == (const struct mach_header *)exe);
+	{ unsigned char junk[64]; memset(junk, 0xff, sizeof junk);
+	  PUB("slide_of_a_buffer_is_0", _dyld_get_image_slide((const struct mach_header *)junk) == 0); }
 	PUB("hdr_null", dyld_image_header_containing_address(0) == 0 && dyld_image_path_containing_address(0) == 0);
 	PUB("hdr_libc_fn_not_exe", dyld_image_header_containing_address((const void *)strlen) != (const struct mach_header *)exe && dyld_image_header_containing_address((const void *)strlen));
 	const char *pa = dyld_image_path_containing_address((const char *)A + 1);
@@ -147,7 +261,6 @@ int main(int argc, char **argv)
 	PUB("path_after_last_segment_is_not_it", !(pa = dyld_image_path_containing_address((const void *)end)) || strcmp(base(pa), "libobjA.dylib"));
 
 	/* the program's sdk: the executable is linked with sdk 12.0 for macOS */
-#define V(p, v) ((dyld_build_version_t){ (p), (v) })
 	PUB("sdk_macos_12_0", dyld_program_sdk_at_least(V(1, 0x000c0000)));
 	PUB("sdk_macos_12_0_1_not", !dyld_program_sdk_at_least(V(1, 0x000c0001)));
 	PUB("sdk_macos_11_0", dyld_program_sdk_at_least(V(1, 0x000b0000)));
@@ -173,6 +286,8 @@ int main(int argc, char **argv)
 	_dyld_for_each_objc_class("NSObject", &fake);
 	_dyld_for_each_objc_protocol("NSObject", &fake);
 	PRIV("for_each_calls_nothing", !called);
+	static const char literal[] = "a string literal in the executable's __TEXT, read only for the life of the process";
+	PRIV("immutable_text_literal_true", _dyld_is_memory_immutable(literal, sizeof literal));
 	PRIV("immutable_stack_false", !_dyld_is_memory_immutable(&len, sizeof len));
 	PRIV("immutable_heap_false", ({ void *p = malloc(64); int r = !_dyld_is_memory_immutable(p, 64); free(p); r; }));
 #endif
