@@ -22,6 +22,7 @@ uint32_t base;
 	F(bitfield) \
 	F(bits) \
 	F(branch) \
+	F(extended) \
 	F(flow) \
 	F(logic) \
 	F(move) \

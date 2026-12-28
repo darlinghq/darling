@@ -31,6 +31,7 @@ namespace m68k_jit
 	F(Bitfield) \
 	F(Bits) \
 	F(Branch) \
+	F(Extended) \
 	F(Flow) \
 	F(Logic) \
 	F(Move) \

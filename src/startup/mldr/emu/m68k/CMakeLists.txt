@@ -69,6 +69,7 @@ set(M68K_JIT_FAMILIES
 	bitfield
 	bits
 	branch
+	extended
 	flow
 	logic
 	move
