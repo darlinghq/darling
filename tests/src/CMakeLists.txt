@@ -4410,3 +4410,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftTeaSettings AND "x86_64" IN_LIST DARLI
 		COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:teasettings_swift_x86_64>)
 	set_tests_properties(teasettings_swift_x86_64 PROPERTIES TIMEOUT 120)
 endif()
+
+# CorePDF's layout and selection functions, loaded by name: the framework is private
+darling_guest_test(corepdf_layout ARCHS arm64 x86_64 i386 LIBRARIES CoreGraphics)
+darling_guest_test(mediaaccessibility_caption_metadata ARCHS arm64 x86_64 i386 LIBRARIES CoreFoundation ImageIO MediaAccessibility)
