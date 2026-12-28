@@ -427,15 +427,30 @@ static void event_window(uint8_t *event)
    processor. A program is taken to be waiting when its last calls to GetNextEvent found no event and between them it drew nothing and
    wrote nothing into the screen: 8 calls less than 20 ms apart on the classic screen, 100 ms of them with windows of the window system,
    where a program may also write into the screen's memory with no trap. The call then waits for an event, but only up to the next tick,
-   which a program that paces by ticks sees. It does not wait when the program ran 1 ms or more itself since the last call returned, nor before
+   which a program that paces by ticks sees. It does not wait when the program worked itself since the last call returned: 50,000 instructions
+   or more, or 1 ms of CPU time when it also ran a trap that is not just a question, which instructions do not measure; nor before
    its thread, the calls included, has used a quarter as much processor time since the last wait as that wait lasted, so that a program
    which computes between its polls keeps at least a fifth of its speed. */
 enum { IDLE_POLLS = 8, IDLE_POLL_BUSY_NS = 20000000 };
-enum { IDLE_QUIET_NS = 100000000, IDLE_OWN_WORK_NS = 1000000, IDLE_RUN_SHARE = 4 };
+enum { IDLE_QUIET_NS = 100000000, IDLE_OWN_WORK_NS = 1000000, IDLE_OWN_WORK_INSNS = 50000, IDLE_RUN_SHARE = 4 };
 static unsigned idle_polls;
 static uint64_t last_poll_ns, quiet_since, last_look;
 /* the thread's CPU time when the last poll returned and when the last wait ended, and how long that wait was */
 static uint64_t poll_returned_cpu, wait_ended_cpu, last_wait_ns;
+/* what the program ran since the last poll returned (classic_windows.h); an engine that does not count instructions reports none */
+static uint64_t program_insns;
+static int program_worked, engine_counts;
+
+void classic_program_ran(uint32_t instructions)
+{
+	program_insns += instructions;
+	engine_counts |= instructions != 0;
+}
+
+void classic_program_worked(void)
+{
+	program_worked = 1;
+}
 
 static uint64_t monotonic_ns(void)
 {
@@ -534,7 +549,7 @@ static int program_is_waiting(void)
 	}
 	if (!has_timed_wait())
 		return 0;
-	if (own >= IDLE_OWN_WORK_NS) {
+	if (program_insns >= IDLE_OWN_WORK_INSNS || (own >= IDLE_OWN_WORK_NS && (program_worked || !engine_counts))) {
 		if (classic_idle_traced)
 			classic_idle_trace_count(CLASSIC_IDLE_OWN_WORK);
 		return 0;
@@ -583,6 +598,8 @@ uint8_t classic_GetNextEvent(int16_t mask, void *event)
 		got = GetNextEvent(mask, event);
 	}
 	poll_returned_cpu = thread_cpu_ns();
+	program_insns = 0;
+	program_worked = 0;
 	if (got) {
 		idle_polls = 0;
 		quiet_since = monotonic_ns();

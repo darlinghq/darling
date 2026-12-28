@@ -1111,6 +1111,55 @@ static void test_idle_wait(uint8_t *iw, uint8_t *is, uint8_t *event)
 	CHECK("classic_windows_bind registers the window list observer", list_observer != NULL);
 }
 
+/* What the run loop reports of the program's work between two polls (classic_windows.h). Runs last: once an engine has counted, the CPU
+   time alone no longer refuses a wait, which the limits before check */
+static void test_idle_work(uint8_t *event)
+{
+	unsigned i, before, screen;
+
+	fake_clock = 1;
+	event_got = 0;
+	for (screen = 0; screen < 2; screen++) {
+		mock_screen_on = (uint8_t)screen;
+		until_first_wait(event);
+		before = until_calls;
+		for (i = 0; i < 200; i++) {
+			classic_program_ran(500);
+			poll_empty(1, 3000, -1, event);
+		}
+		CHECK("idle work: a few instructions on a slow core still wait", until_calls >= before + 90);
+		for (i = 0; i < 2; i++) {
+			ready_to_wait(event);
+			before = until_calls;
+			classic_program_ran(49999 + i);
+			poll_empty(1, 100, -1, event);
+			CHECK("idle work: 50,000 instructions between polls, and not fewer, prevent the wait", until_calls == before + 1 - i);
+		}
+		poll_empty(1, 100, -1, event);
+		CHECK("idle work: the instructions count from the last poll", until_calls == before + 1);
+		ready_to_wait(event);
+		before = until_calls;
+		for (i = 0; i < 5; i++)
+			classic_program_ran(10000);
+		poll_empty(1, 100, -1, event);
+		CHECK("idle work: the instructions of several runs add up", until_calls == before);
+		ready_to_wait(event);
+		before = until_calls;
+		classic_program_worked();
+		poll_empty(1, 1000, -1, event);
+		CHECK("idle work: a trap that does something and 1 ms of CPU time prevent the wait", until_calls == before);
+		poll_empty(1, 3000, -1, event);
+		CHECK("idle work: such a trap counts until the next poll only", until_calls == before + 1);
+		ready_to_wait(event);
+		before = until_calls;
+		classic_program_worked();
+		poll_empty(1, 500, -1, event);
+		CHECK("idle work: a trap that does something quickly does not prevent the wait", until_calls == before + 1);
+	}
+	mock_screen_on = 0;
+	fake_clock = 0;
+}
+
 int main(void)
 {
 	uint8_t *w1, *w2, *w3, *s1, *s2, *s3, *plain, event[EVENT], slot[4], saved[RECORD];
@@ -1540,6 +1589,7 @@ int main(void)
 	test_idle_wait(make_window(88), carve(RECORD), event);
 	test_idle_trace(event);
 	test_window_idle(event);
+	test_idle_work(event);
 
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;

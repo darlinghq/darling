@@ -94,6 +94,16 @@ static void *lock_probe_thread(void *p)
 	return NULL;
 }
 
+static void *work_thread(void *p)
+{
+	uint32_t arg = 0, result = 0;
+	struct classic_launch *l = &current->l;
+
+	(void)p;
+	cb_why = l->env.call68k(l->env.call_ctx, CB_B(current), 0, &arg, NULL, 0, &result);
+	return NULL;
+}
+
 static void run_lock_probe(void)
 {
 	pthread_t th;
@@ -667,6 +677,13 @@ void SysBeep(int16_t n)
 			tl_wait(&late.in);
 		}
 	}
+	if (n == 22) {  /* check_program_work: a routine of another thread's, while the trap is served with the lock let go of */
+		pthread_t t;
+
+		cb_why = "no thread";
+		if (pthread_create(&t, NULL, work_thread, NULL) == 0)
+			pthread_join(t, NULL);
+	}
 	if (n == 21) {  /* a Sound Manager callback: the slot a thunk of the glue holds, with the run's environment as it is during the run */
 		static void *const thunks[1] = { (void *)&snd };
 		unsigned cursor = 0;
@@ -817,6 +834,8 @@ static int reported_offset(const struct sc *s)
 }
 
 extern int classic_test_goodbyes;
+extern uint32_t classic_test_insns;
+extern unsigned classic_test_worked;
 
 /* DARLING_CLASSIC_IDLE_TRACE (classic_idle_trace.h): the run counts the traps it serves and prints them when it ends */
 static void check_idle_trace(enum classic_model model, const char *label)
@@ -849,6 +868,79 @@ static void check_idle_trace(enum classic_model model, const char *label)
 		for (const char *p = gaps; p != NULL && (p = strpbrk(p, "=\n")) != NULL && *p == '='; p++)
 			total += (unsigned)strtoul(p + 1, NULL, 10);
 		CHECK(what, rc == 0 && strstr(got, " TickCount=2 ") != NULL && total == 1);
+	}
+	teardown(&s);
+}
+
+static void put_descriptor(struct sc *s, uint32_t at, uint32_t proc_info, uint32_t proc);
+
+/* The run of the routine at APP, and what the run loop told of the application's work (classic_windows.h) */
+static int work_of(struct sc *s)
+{
+	classic_test_insns = 0;
+	classic_test_worked = 0;
+	return run_at(s, APP(s));
+}
+
+/* The traps that a program which waits for something calls too (trap-status.tsv idle=neutral), and no other */
+static void check_neutral_traps(void)
+{
+	static const char asks[] = " TickCount Random SystemTask GetPort SetPort GlobalToLocal LocalToGlobal PtInRect EqualPt FrontWindow FindWindow"
+		" GetNextEvent EventAvail WaitNextEvent Button StillDown WaitMouseUp GetMouse GetKeys GetOSEvent OSEventAvail ";
+	unsigned neutral = 0, wrong = 0;
+	char name[64];
+	size_t i;
+
+	for (i = 0; i < classic_glue_count; i++) {
+		snprintf(name, sizeof name, " %s ", classic_glue_table[i].name);
+		neutral += classic_glue_table[i].idle_neutral;
+		wrong += classic_glue_table[i].idle_neutral != (strstr(asks, name) != NULL);
+	}
+	CHECK("the traps that only ask are marked so", neutral == 21 && wrong == 0);
+}
+
+static void check_program_work(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[160];
+	uint32_t desc;
+
+	if (setup(&s, model)) {
+		/* MOVE.W #9999,D0; DBRA D0,self; SUBQ.L #4,SP; _TickCount; ADDQ.L #4,SP; RTS */
+		PUT(&s, APP(&s), 0x303C, 9999, 0x51C8, 0xFFFE, 0x598F, 0xA975, 0x588F, 0x4E75);
+		snprintf(what, sizeof what, "%s: the instructions are told, and TickCount is no work", label);
+		CHECK(what, work_of(&s) == 0 && classic_test_insns >= 10000 && classic_test_insns < 11000 && classic_test_worked == 0);
+	}
+	teardown(&s);
+	if (setup(&s, model)) {
+		/* MOVEA.L #OUT,A0; MOVEQ #-1,D0; _GetOSEvent; RTS */
+		PUT(&s, APP(&s), 0x207C, HI(OUT(&s)), LO(OUT(&s)), 0x70FF, 0xA031, 0x4E75);
+		snprintf(what, sizeof what, "%s: an OS trap that only asks is no work", label);
+		CHECK(what, work_of(&s) == 0 && classic_test_worked == 0);
+	}
+	teardown(&s);
+	if (setup(&s, model)) {
+		/* _InitAllPacks, served without the glue; _SysBeep(23), which the mock ignores, by it; RTS */
+		PUT(&s, APP(&s), 0xA9E6, 0x3F3C, 23, 0xA9C8, 0x4E75);
+		snprintf(what, sizeof what, "%s: every other trap is work", label);
+		CHECK(what, work_of(&s) == 0 && classic_test_worked == 2);
+	}
+	teardown(&s);
+	if (setup(&s, model)) {
+		desc = APP(&s) + 0x200;
+		put_descriptor(&s, desc, 0, CB_A(&s));
+		PUT(&s, CB_A(&s), 0x4E75);
+		PUT(&s, APP(&s), 0x4EB9, HI(desc), LO(desc), 0x4E75);  /* JSR to the descriptor; RTS */
+		snprintf(what, sizeof what, "%s: a mode switch is work", label);
+		CHECK(what, work_of(&s) == 0 && classic_test_worked == 1);
+	}
+	teardown(&s);
+	if (setup(&s, model)) {
+		/* _SysBeep(22) has another thread run CB_B: MOVE.W #59999,D0; DBRA D0,self; _InitAllPacks; RTS */
+		PUT(&s, APP(&s), 0x3F3C, 22, 0xA9C8, 0x4E75);
+		PUT(&s, CB_B(&s), 0x303C, 59999, 0x51C8, 0xFFFE, 0xA9E6, 0x4E75);
+		snprintf(what, sizeof what, "%s: what another thread runs is not the application's work", label);
+		CHECK(what, work_of(&s) == 0 && classic_test_insns < 10000 && classic_test_worked == 1 && cb_why == NULL);
 	}
 	teardown(&s);
 }
@@ -2914,6 +3006,9 @@ int main(int argc, char **argv)
 	}
 	check_vbl_schedule();
 	check_idle_trace(CLASSIC_MODEL_68000, "68000");
+	check_neutral_traps();
+	check_program_work(CLASSIC_MODEL_68000, "68000");
+	check_program_work(CLASSIC_MODEL_68030, "68030");
 	check_model(CLASSIC_MODEL_68000, "68000");
 	check_model(CLASSIC_MODEL_68030, "68030");
 	check_mixedmode(CLASSIC_MODEL_68000, "68000");

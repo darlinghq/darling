@@ -41,6 +41,10 @@ void classic_GetWMgrPort(void *port_out);
 /* GetCWMgrPort: the same port, as the colour port the Window Manager has */
 void classic_GetCWMgrPort(void *port_out);
 /* Around each trap on the classic screen: the screen's block and the windows' buffers follow each other (classic_windows.c) */
+/* The run loop tells what the application's thread did between two polls for events: the instructions its engine ran, and that it ran a
+   trap that is not idle_neutral (classic_glue.h) */
+void classic_program_ran(uint32_t instructions);
+void classic_program_worked(void);
 void classic_screen_before(void);
 void classic_screen_after(void);
 /* InitWindows: sets the low-memory global GrayRgn (the desktop region) */

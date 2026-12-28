@@ -257,6 +257,8 @@ struct classic_glue {
 	/* 1 when the call does not draw and does not read or write the pixels of the screen or of a port (trap-status.tsv screen=none): the classic
 	   screen's block is not compared with the program's writes before it, nor accepted after it, which each cost a pass over the whole screen. */
 	uint8_t screen_free;
+	/* 1 when the call only asks or converts (trap-status.tsv idle=neutral): a program that waits for something calls it too */
+	uint8_t idle_neutral;
 };
 
 /* Generated: the entries, ended by an all-zero row, and their count. */
