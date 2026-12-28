@@ -135,10 +135,12 @@ static CTFontRef create_font_for(short familyID, short pointSize, Style face, St
 }
 
 static void line_cache_flush(void);
+static void fit_cache_flush(void);
 
 OSErr FlushFonts(void)
 {
 	line_cache_flush();
+	fit_cache_flush();
 	pthread_mutex_lock(&g_fontCacheLock);
 	for (int i = 0; i < kQDFontCacheSize; i++)
 		if (g_fontCache[i].font) {
@@ -428,6 +430,57 @@ static Boolean glyph_rows(CTFontRef font, CGGlyph glyph, CGFloat fit, const stru
 	return true;
 }
 
+// The rows that the font's own letters and signs take above and below the baseline, measured once for a font and way of
+// drawing. A font whose metrics are rounded down, or that is a substitute for another, can have descenders or brackets a
+// row beyond the ascent or descent that GetFontInfo gives: these are how the font looks, and are not scaled.
+enum { kQDInkCacheSize = 16 };
+static struct InkEntry {
+	CTFontRef font;
+	Boolean antialias, flipped;
+	int above, below;
+} g_inkCache[kQDInkCacheSize];
+static unsigned g_inkCacheNext;
+static pthread_mutex_t g_inkCacheLock = PTHREAD_MUTEX_INITIALIZER;
+
+static void font_ink(CTFontRef font, const struct GlyphRoom *room, int *above, int *below)
+{
+	pthread_mutex_lock(&g_inkCacheLock);
+	for (int i = 0; i < kQDInkCacheSize; i++) {
+		struct InkEntry *e = &g_inkCache[i];
+		if (e->font == font && e->antialias == room->antialias && e->flipped == room->flipped) {
+			*above = e->above;
+			*below = e->below;
+			pthread_mutex_unlock(&g_inkCacheLock);
+			return;
+		}
+	}
+	pthread_mutex_unlock(&g_inkCacheLock);
+
+	// the characters of ASCII that reach the farthest up or down
+	static const UniChar tall[] = {'(', ')', '[', ']', '{', '}', '|', '/', '\\', '$', '@', '&', '%', '!', '_', ',', ';', 'A', 'C', 'G', 'O',
+			'Q', 'S', 'b', 'd', 'f', 'h', 'k', 'l', 'g', 'j', 'p', 'q', 'y'};
+	enum { count = sizeof(tall) / sizeof(tall[0]) };
+	CGGlyph glyphs[count] = {0};
+	CTFontGetGlyphsForCharacters(font, tall, glyphs, count);
+	*above = *below = 0;
+	for (int i = 0; i < count; i++) {
+		int up, down;
+		if (glyphs[i] && glyph_rows(font, glyphs[i], 1, room, &up, &down)) {
+			if (up > *above)
+				*above = up;
+			if (down > *below)
+				*below = down;
+		}
+	}
+
+	pthread_mutex_lock(&g_inkCacheLock);
+	struct InkEntry *e = &g_inkCache[g_inkCacheNext++ % kQDInkCacheSize];
+	if (e->font)
+		CFRelease(e->font);
+	*e = (struct InkEntry) { (CTFontRef) CFRetain(font), room->antialias, room->flipped, *above, *below };
+	pthread_mutex_unlock(&g_inkCacheLock);
+}
+
 // The vertical scale that keeps the glyph within the room: 1 for the glyphs that are within it anyway
 static CGFloat glyph_fit(CTFontRef font, CGGlyph glyph, const struct GlyphRoom *room)
 {
@@ -436,33 +489,102 @@ static CGFloat glyph_fit(CTFontRef font, CGGlyph glyph, const struct GlyphRoom *
 	if (CGRectGetMaxY(box) <= room->ascent - 2 && -CGRectGetMinY(box) <= room->descent - 2)
 		return 1;
 	CGFloat fit = 1;
+	int ascent = room->ascent, descent = room->descent;
 	for (int i = 0; i < 4; i++) {
 		int above, below;
-		if (!glyph_rows(font, glyph, fit, room, &above, &below) || (above <= room->ascent && below <= room->descent))
+		if (!glyph_rows(font, glyph, fit, room, &above, &below) || (above <= ascent && below <= descent))
 			break;
-		CGFloat over = above > room->ascent ? (room->ascent - 0.25) / above : 1;
-		if (below > room->descent && (room->descent - 0.25) / below < over)
-			over = (room->descent - 0.25) / below;
+		if (i == 0) {
+			int inkAbove, inkBelow;
+			font_ink(font, room, &inkAbove, &inkBelow);
+			if (inkAbove > ascent)
+				ascent = inkAbove;
+			if (inkBelow > descent)
+				descent = inkBelow;
+			if (above <= ascent && below <= descent)
+				break;
+		}
+		CGFloat over = above > ascent ? (ascent - 0.25) / above : 1;
+		if (below > descent && (descent - 0.25) / below < over)
+			over = (descent - 0.25) / below;
 		fit *= over;
 	}
 	return fit;
 }
 
+// The scales found lately, by font (which has the size and style), glyph and way of drawing: the programs of QuickDraw draw
+// the same text over and over, and finding a scale takes a rendering of the glyph. An entry holds its font, so that the
+// address of a released one cannot name another.
+enum { kQDFitCacheSize = 1024 };
+static struct FitEntry {
+	CTFontRef font;
+	CGGlyph glyph;
+	short ascent, descent;
+	Boolean antialias, flipped;
+	CGFloat fit;
+} g_fitCache[kQDFitCacheSize];
+static pthread_mutex_t g_fitCacheLock = PTHREAD_MUTEX_INITIALIZER;
+
+static void fit_cache_flush(void)
+{
+	pthread_mutex_lock(&g_fitCacheLock);
+	for (int i = 0; i < kQDFitCacheSize; i++)
+		if (g_fitCache[i].font) {
+			CFRelease(g_fitCache[i].font);
+			g_fitCache[i].font = NULL;
+		}
+	pthread_mutex_unlock(&g_fitCacheLock);
+	pthread_mutex_lock(&g_inkCacheLock);
+	for (int i = 0; i < kQDInkCacheSize; i++)
+		if (g_inkCache[i].font) {
+			CFRelease(g_inkCache[i].font);
+			g_inkCache[i].font = NULL;
+		}
+	pthread_mutex_unlock(&g_inkCacheLock);
+}
+
+static CGFloat cached_glyph_fit(CTFontRef font, CGGlyph glyph, const struct GlyphRoom *room)
+{
+	struct FitEntry *entry = &g_fitCache[(((uintptr_t) font >> 4) * 31 + glyph) % kQDFitCacheSize];
+	pthread_mutex_lock(&g_fitCacheLock);
+	if (entry->font == font && entry->glyph == glyph && entry->ascent == room->ascent && entry->descent == room->descent &&
+			entry->antialias == room->antialias && entry->flipped == room->flipped) {
+		CGFloat fit = entry->fit;
+		pthread_mutex_unlock(&g_fitCacheLock);
+		return fit;
+	}
+	pthread_mutex_unlock(&g_fitCacheLock);
+
+	CGFloat fit = glyph_fit(font, glyph, room);
+	pthread_mutex_lock(&g_fitCacheLock);
+	if (entry->font)
+		CFRelease(entry->font);
+	*entry = (struct FitEntry) { (CTFontRef) CFRetain(font), glyph, room->ascent, room->descent, room->antialias, room->flipped, fit };
+	pthread_mutex_unlock(&g_fitCacheLock);
+	return fit;
+}
+
 // Unless SetPreserveGlyph is on, a glyph of an outline font that reaches beyond the font's ascent or descent is scaled down
 // vertically to fit (Inside Macintosh: Text, "Font Manager", SetPreserveGlyph), so that a line of text stays within its
-// own rows, as the glyphs of a bitmap font do.
+// own rows, as the glyphs of a bitmap font do (font_ink: what counts as the font's own).
 static void draw_glyph_run(CTFontRef font, const CGGlyph *glyphs, const CGPoint *places, CFIndex count, void *info)
 {
 	const struct GlyphRoom *room = info;
+	CFIndex pending = 0; // the first glyph not drawn yet: those that keep their shape are drawn together
 	for (CFIndex i = 0; i < count; i++) {
-		CGFloat fit = room->ascent > 0 || room->descent > 0 ? glyph_fit(font, glyphs[i], room) : 1;
+		CGFloat fit = room->ascent > 0 || room->descent > 0 ? cached_glyph_fit(font, glyphs[i], room) : 1;
+		if (fit >= 1)
+			continue;
+		if (i > pending)
+			CTFontDrawGlyphs(font, &glyphs[pending], &places[pending], (size_t) (i - pending), room->context);
 		CGAffineTransform matrix = CGContextGetTextMatrix(room->context);
-		if (fit < 1)
-			CGContextSetTextMatrix(room->context, CGAffineTransformScale(matrix, 1, fit));
+		CGContextSetTextMatrix(room->context, CGAffineTransformScale(matrix, 1, fit));
 		CTFontDrawGlyphs(font, &glyphs[i], &places[i], 1, room->context);
-		if (fit < 1)
-			CGContextSetTextMatrix(room->context, matrix);
+		CGContextSetTextMatrix(room->context, matrix);
+		pending = i + 1;
 	}
+	if (count > pending)
+		CTFontDrawGlyphs(font, &glyphs[pending], &places[pending], (size_t) (count - pending), room->context);
 }
 
 // Draws the line of the port's text at the text position, in the fill color
