@@ -39,15 +39,21 @@ static CGPDFDocumentRef document(const char *content) {
     NSMutableString *widths = [NSMutableString string];
     for (int code = 32; code <= 122; code++)
         [widths appendString:@"500 "];
-    NSString *file = [NSString stringWithFormat:@"%%PDF-1.4\n"
-        "1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
-        "2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
-        "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]"
-        "/Resources<</Font<</F 5 0 R>>>>/Contents 4 0 R>>endobj\n"
-        "4 0 obj<</Length %zu>>stream\n%s\nendstream endobj\n"
-        "5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding"
-        "/FirstChar 32/LastChar 122/Widths[%@]>>endobj\n"
-        "trailer<</Root 1 0 R>>\n%%%%EOF\n", strlen(content), content, widths];
+    NSArray *objects = [NSArray arrayWithObjects:@"<</Type/Catalog/Pages 2 0 R>>",
+        @"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+        @"<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Resources<</Font<</F 5 0 R>>>>/Contents 4 0 R>>",
+        [NSString stringWithFormat:@"<</Length %zu>>\nstream\n%s\nendstream", strlen(content), content],
+        [NSString stringWithFormat:@"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding"
+            "/FirstChar 32/LastChar 122/Widths[%@]>>", widths], nil];
+    // All of it is ASCII, so lengths are offsets.
+    NSMutableString *file = [NSMutableString stringWithString:@"%PDF-1.4\n"];
+    NSMutableString *table = [NSMutableString stringWithString:@"xref\n0 6\n0000000000 65535 f \n"];
+    for (NSUInteger i = 0; i < [objects count]; i++) {
+        [table appendFormat:@"%010lu 00000 n \n", (unsigned long)[file length]];
+        [file appendFormat:@"%lu 0 obj\n%@\nendobj\n", (unsigned long)i + 1, [objects objectAtIndex:i]];
+    }
+    unsigned long start = [file length];
+    [file appendFormat:@"%@trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n%lu\n%%%%EOF\n", table, start];
     NSData *data = [file dataUsingEncoding:NSASCIIStringEncoding];
     CGDataProviderRef provider = CGDataProviderCreateWithCFData((CFDataRef)data);
     CGPDFDocumentRef result = CGPDFDocumentCreateWithProvider(provider);
