@@ -569,6 +569,14 @@ static long sys_poll(struct emu_i386_state* st, const uint32_t a[6])
 	return emu_guest_host_syscall(SYS_ppoll, a[0], a[1], ms >= 0 ? HPTR(&hts) : 0, 0, 0, 0);
 }
 
+// ppoll() and pselect6() leave the time that is left in their timeout
+static void timespec_left_out(uint32_t guest, const struct timespec* left)
+{
+	struct i386_timespec gts;
+	if (guest && emu_timespec_host_to_i386(left, &gts) == 0)
+		(void)copy_out(guest, &gts, sizeof(gts));
+}
+
 static long sys_ppoll(struct emu_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
@@ -591,10 +599,14 @@ static long sys_ppoll(struct emu_i386_state* st, const uint32_t a[6])
 		long rc = copy_in(&wait, a[3], sizeof(wait));
 		if (rc != 0)
 			return rc;
-		return emu_guest_masked_wait(SYS_ppoll, (long[6]){ a[0], a[1], a[2] ? HPTR(&hts) : 0, HPTR(&host_mask), 8, 0 },
+		rc = emu_guest_masked_wait(SYS_ppoll, (long[6]){ a[0], a[1], a[2] ? HPTR(&hts) : 0, HPTR(&host_mask), 8, 0 },
 			wait, &host_mask);
+		timespec_left_out(a[2], &hts);
+		return rc;
 	}
-	return emu_guest_host_syscall(SYS_ppoll, a[0], a[1], a[2] ? HPTR(&hts) : 0, 0, 0, 0);
+	long r = emu_guest_host_syscall(SYS_ppoll, a[0], a[1], a[2] ? HPTR(&hts) : 0, 0, 0, 0);
+	timespec_left_out(a[2], &hts);
+	return r;
 }
 
 static long sys_select(struct emu_i386_state* st, const uint32_t a[6])
@@ -680,6 +692,8 @@ static long sys_select(struct emu_i386_state* st, const uint32_t a[6])
 		if (emu_timeval_host_to_i386(&htv, &gtv) == 0)
 			(void)copy_out(a[4], &gtv, sizeof(gtv));
 	}
+	if (is_pselect && (r >= 0 || r == -EINTR))
+		timespec_left_out(a[4], &hts);
 out:
 	if (sets != stack_sets)
 		free(sets);
@@ -1325,6 +1339,24 @@ static long sys_ioctl_ifconf(int fd, uint32_t guest_addr)
 	}
 }
 
+// PAGEMAP_SCAN (Linux 6.7), which libsystem_kernel's madvise() uses to find the pages that are not huge. Its argument
+// is the same for every program: 12 64-bit words, three of them addresses (the range to scan and the array of
+// regions, 24 bytes each), which have to lie below 4 GiB. A PowerPC program stores them little-endian already.
+#define EMU_PAGEMAP_SCAN 0xc0606610u // _IOWR('f', 16, struct pm_scan_arg)
+
+static long sys_ioctl_pagemap_scan(int32_t fd, uint32_t guest)
+{
+	uint64_t arg[12];
+	long rc = copy_in(arg, guest, sizeof(arg));
+	if (rc != 0)
+		return rc;
+	const uint64_t start = arg[2], end = arg[3], vec = arg[5], vec_len = arg[6];
+	if (start > EMU_GUEST32_TOP || end > EMU_GUEST32_TOP ||
+		(vec != 0 && (vec > EMU_GUEST32_TOP || vec_len > (EMU_GUEST32_TOP - vec) / 24u)))
+		return -EFAULT;
+	return emu_guest_host_syscall(SYS_ioctl, fd, EMU_PAGEMAP_SCAN, guest, 0, 0, 0);
+}
+
 // The terminal, descriptor and network ioctls. Fixed-size ones whose bytes match on both ABIs are checked
 // to lie below 4 GiB and passed through; ifreq/ifconf convert between 32-byte i386 and 40-byte host struct ifreq.
 static long sys_ioctl(struct emu_i386_state* st, const uint32_t a[6])
@@ -1363,6 +1395,8 @@ static long sys_ioctl(struct emu_i386_state* st, const uint32_t a[6])
 	case 0x8903: // FIOGETOWN
 		size = 4; // an int
 		break;
+	case EMU_PAGEMAP_SCAN:
+		return sys_ioctl_pagemap_scan((int32_t)a[0], a[2]);
 	case 0x8912: // SIOCGIFCONF
 		return sys_ioctl_ifconf((int32_t)a[0], a[2]);
 	case 0x8913: // SIOCGIFFLAGS
@@ -2463,6 +2497,7 @@ static const struct sys32_entry g_table[EMU_SYSCALL32_MAX] = {
 	CUSTOM(42, "pipe", sys_pipe),
 	DIRECT(60, "umask", SYS_umask),
 	CUSTOM(63, "dup2", sys_dup2),
+	DIRECT(61, "chroot", SYS_chroot),
 	DIRECT(64, "getppid", SYS_getppid),
 	CUSTOM(65, "getpgrp", sys_pgrp_prio),
 	DIRECT(66, "setsid", SYS_setsid),
@@ -2471,6 +2506,7 @@ static const struct sys32_entry g_table[EMU_SYSCALL32_MAX] = {
 	CUSTOM(78, "gettimeofday", sys_gettimeofday),
 	CUSTOM(83, "symlink", sys_symlink),
 	CUSTOM(85, "readlink", sys_readlink),
+	DIRECT(74, "sethostname", SYS_sethostname),
 	DIRECT(94, "fchmod", SYS_fchmod),
 	CUSTOM(96, "getpriority", sys_pgrp_prio),
 	CUSTOM(97, "setpriority", sys_pgrp_prio),
@@ -2479,6 +2515,7 @@ static const struct sys32_entry g_table[EMU_SYSCALL32_MAX] = {
 	CUSTOM(116, "sysinfo", sys_sysinfo),
 	DIRECT(118, "fsync", SYS_fsync),
 	CUSTOM(132, "getpgid", sys_pgrp_prio),
+	DIRECT(121, "setdomainname", SYS_setdomainname),
 	DIRECT(133, "fchdir", SYS_fchdir),
 	CUSTOM(136, "personality", sys_personality),
 	CUSTOM(140, "_llseek", sys_llseek),
