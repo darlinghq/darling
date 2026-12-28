@@ -165,6 +165,23 @@ static struct MenuWindow* createScreenMenuWindow(CGRect frame, CGWindowLevel lev
 	return win;
 }
 
+// A menu that the window system dismissed (a press outside the program, under a grab) is cancelled
+static void menuDismissed(CGSWindow* window, const CGSToplevelEvent* event, void* info)
+{
+	if (event->kind == kCGSToplevelEventDismissed)
+		CancelMenuTracking(NULL, true, 0);
+}
+
+// A menu that is tracked holds the pointer and the keyboard of the window system where it can, so that a click anywhere
+// else reaches the tracking and ends it. Asked for before the window is shown.
+static void holdMenuInput(const struct MenuWindow* win)
+{
+	CGSWindow* window = [_CGSConnectionForID(win->connection) windowForId: win->window];
+
+	[window setToplevelEventProc: menuDismissed info: NULL];
+	[window setToplevelHoldsInputForMenu: YES];
+}
+
 static struct MenuWindow* createMenuWindow(CGRect frame, CGWindowLevel level)
 {
 	if (_HIClassicScreenOn())
@@ -210,6 +227,8 @@ static struct MenuWindow* createMenuWindow(CGRect frame, CGWindowLevel level)
 			return NULL;
 		}
 		CGSSetWindowLevel(connection, win->window, level);
+		if (level == kCGPopUpMenuWindowLevel)
+			holdMenuInput(win);
 	}
 	else
 	{
@@ -231,6 +250,8 @@ static struct MenuWindow* createMenuWindow(CGRect frame, CGWindowLevel level)
 		if (error == kCGErrorSuccess)
 			error = _CGSWindowSetStyle(connection, win->window,
 				kCGSWindowStyleBorderless | kCGSWindowStyleNoFocus | kCGSWindowStyleUtility);
+		if (error == kCGErrorSuccess && level == kCGPopUpMenuWindowLevel)
+			holdMenuInput(win);
 		if (error == kCGErrorSuccess)
 			error = CGSAddSurface(connection, win->window, &surface);
 		if (error == kCGErrorSuccess)
@@ -1497,14 +1518,6 @@ static CGRect clampToDisplay(CGRect frame)
 	return frame;
 }
 
-// A menu that is tracked holds the pointer and the keyboard of the window system where it can (X11), so that a click
-// anywhere else reaches the tracking and ends it
-static void holdMenuInput(const struct MenuWindow* win)
-{
-	if (win->window)
-		[[_CGSConnectionForID(win->connection) windowForId: win->window] setToplevelHoldsInputForMenu: YES];
-}
-
 // Opens the menu as the next level, with the top-left corner of the window at origin; popUpItem
 // moves the window so that the item is at origin
 static bool openLevel(struct Tracking* tracking, MenuRef menu, CGPoint origin, MenuItemIndex popUpItem)
@@ -1588,7 +1601,6 @@ static bool openLevel(struct Tracking* tracking, MenuRef menu, CGPoint origin, M
 	}
 	tracking->depth++;
 	redrawLevel(level);
-	holdMenuInput(level->window);
 	return true;
 }
 
