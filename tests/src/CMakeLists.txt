@@ -738,7 +738,8 @@ foreach (entry IN ITEMS
 		"xnu_select_unix2003|xnu/darling/tests/select-unix2003.c||"
 		"xnu_thread_names|xnu/darling/tests/thread-names.c||"
 		"appkit_button_alternate_title|cocotron/tests/appkit-button-alternate-title.m|AppKit|DISPLAY"
-		"coregraphics_cgevent_source_flags_window_system|cocotron/tests/cgevent-source-flags-window-system.m|ApplicationServices|DISPLAY")
+		"coregraphics_cgevent_source_flags_window_system|cocotron/tests/cgevent-source-flags-window-system.m|ApplicationServices|DISPLAY"
+		"appkit_scroll_view_delegate|cocotron/tests/appkit-scroll-view-delegate.m|AppKit|DISPLAY")
 	string(REPLACE "|" ";" entry "${entry};")
 	list(GET entry 0 name)
 	list(GET entry 1 source)
@@ -3828,6 +3829,9 @@ darling_guest_test(bad_address_signal ARCHS x86_64 arm64)
 if ("i386" IN_LIST DARLING_ARCHS)
 	darling_guest_test(sound_manager_info ARCHS i386 LIBRARIES Carbon CoreFoundation)
 	darling_guest_test(sound_manager_rate_cmd ARCHS i386 LIBRARIES Carbon)
+	darling_guest_test(sound_manager_compressed_header ARCHS i386 LIBRARIES Carbon AudioToolbox CoreFoundation)
+	darling_guest_test(sound_manager_mace ARCHS i386 LIBRARIES Carbon AudioToolbox CoreFoundation)
+	darling_guest_test(sound_manager_qdesign ARCHS i386 LIBRARIES Carbon AudioToolbox CoreFoundation)
 endif()
 
 # ScreenCaptureKit: a new configuration while an output is busy
