@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// dh-provider: check-in, service and connection ports, notifications and teardown, version, caps and the DH_TEST gate.
+// dh-provider: check-in, service and connection ports, notifications and teardown, version, caps and the DH_TEST gate. Channels: dh_channel.c.
 // Host code: no arch assumptions, one serial queue, so no locks.
 #include "dh_bootstrap_raw.h"
+#include "dh_channel_core.h"
 #include "dh_proto.h"
 #include <dispatch/dispatch.h>
 #include <ctype.h>
@@ -15,22 +16,26 @@
 #include <sys/sysctl.h>
 #include <unistd.h>
 
-enum { MAX_CONNS = 64, SLOTS = 2 * MAX_CONNS, MAX_PER_PID = 8, RCV_MAX = 4096 }; // SLOTS: dying connections hold a slot until teardown ends but do not count against the 64
+// SLOTS: a dying connection holds a slot until teardown ends but does not count against the 64. With a slow close that can take long, so there
+// is one slot for each channel that can be closing: a create and disconnect loop runs into the channel cap, not into other guests' connects.
+enum { MAX_CONNS = 64, SLOTS = 2 * MAX_CONNS + DH_CHAN_MAX_TOTAL, MAX_PER_PID = 8 };
 
 struct conn {
-	int used, dying, pending; // pending: cancel handlers still to run
+	int used, dying, pending, armed; // pending: cancel handlers still to run; armed: the dead-name request was made
 	mach_port_t port, notify, client; // our receive rights, and our send right to the client's port
-	uint32_t id, flags;
 	audit_token_t who; // the process that sent the CONNECT
+	dh_chan_owner o; // id, flags and the channels
 	int32_t pid;
 	const char *reason;
-	dispatch_source_t src, nsrc, psrc; // the two ports, and the exit of the client process
+	dispatch_source_t src, nsrc, psrc; // the two ports, and the exit or exec of the client process
 };
 static struct conn conns[SLOTS];
-static uint32_t next_id = 1, provider_mode;
+#ifndef DH_FIRST_CONN_ID
+#define DH_FIRST_CONN_ID 1 // like DH_FIRST_HANDLE
+#endif
+static uint32_t next_id = DH_FIRST_CONN_ID, provider_mode; // an id is never used twice; 0: used up, every CONNECT is refused
 static int test_mode, any_connect; // any_connect: a CONNECT has been seen, so the driver can no longer be named
 static int32_t driver_pid = -1, driver_pidversion = -1; // -1: not named / not yet bound. Naming happens once.
-static uint64_t mem_cap, conn_mem_cap; // H2 enforces these; nothing allocates regions yet
 static mach_port_t service;
 static dispatch_source_t service_src, signal_src; // kept reachable for the life of the process
 
@@ -45,7 +50,7 @@ static int nports(void)
 	return (int)nn;
 }
 
-typedef union { mach_msg_header_t h; char b[RCV_MAX + sizeof(mach_msg_audit_trailer_t)]; } rcv_t;
+typedef union { mach_msg_header_t h; char b[DH_REQUEST_MAX + sizeof(mach_msg_audit_trailer_t)]; } rcv_t;
 
 // One message or NULL. The audit trailer is requested so the sender's pid and pidversion can be read from it.
 static mach_msg_header_t *receive(rcv_t *m, mach_port_t port)
@@ -68,34 +73,76 @@ static int sender(const mach_msg_header_t *h, int32_t *pid, int32_t *pv)
 // Port class and exact size, complex bit and descriptor count from the one schema table. Descriptor types are checked by the handlers.
 static int schema_ok(const mach_msg_header_t *h, uint32_t port_class)
 {
-	const dh_msg_schema *s = dh_schema_find(h->msgh_id);
+	const dh_msg_schema *s = dh_chan_schema(h->msgh_id);
 	if (!s || s->port_class != port_class || h->msgh_size != s->size || !(h->msgh_bits & MACH_MSGH_BITS_COMPLEX) != !s->complex) return 0;
 	return !s->n_desc || ((const mach_msg_body_t *)(h + 1))->msgh_descriptor_count == s->n_desc;
 }
 
-// A received right to a port that is not one of our own, or already dead.
-static int dh_foreign_right(mach_port_t p)
+static void drop_unsent(const mach_msg_header_t *r) // the MOVE_SEND rights of a message the kernel did not take
+{
+	const mach_msg_body_t *b = (const mach_msg_body_t *)(r + 1); const mach_msg_port_descriptor_t *d = (const mach_msg_port_descriptor_t *)(b + 1);
+	for (uint32_t i = 0; (r->msgh_bits & MACH_MSGH_BITS_COMPLEX) && i < b->msgh_descriptor_count; i++)
+		if (d[i].disposition == MACH_MSG_TYPE_MOVE_SEND && MACH_PORT_VALID(d[i].name)) mach_port_deallocate(mach_task_self(), d[i].name);
+}
+
+int dh_right_alive(mach_port_t p)
+{
+	mach_port_type_t ty = 0;
+	return MACH_PORT_VALID(p) && !mach_port_type(mach_task_self(), p, &ty) && !(ty & MACH_PORT_TYPE_DEAD_NAME);
+}
+
+int dh_foreign_right(mach_port_t p)
 {
 	mach_port_type_t ty = 0;
 	return MACH_PORT_VALID(p) && !mach_port_type(mach_task_self(), p, &ty) && !(ty & MACH_PORT_TYPE_RECEIVE);
 }
 
-// The reply right must be a send-once right the sender made for us; otherwise nothing is sent and -1 is returned. Once a send is
-// tried the right is cleared in req, so the caller's mach_msg_destroy never frees it twice.
-static int reply_to(mach_msg_header_t *r, mach_msg_header_t *req, int32_t id, uint32_t size)
+int dh_send_reply(mach_msg_header_t *r, mach_port_t to, int32_t id, uint32_t size)
 {
-	if (MACH_MSGH_BITS_REMOTE(req->msgh_bits) != MACH_MSG_TYPE_PORT_SEND_ONCE) return -1;
 	r->msgh_bits = (r->msgh_bits & MACH_MSGH_BITS_COMPLEX) | MACH_MSGH_BITS(MACH_MSG_TYPE_MOVE_SEND_ONCE, 0);
-	r->msgh_size = size; r->msgh_remote_port = req->msgh_remote_port; r->msgh_local_port = MACH_PORT_NULL; r->msgh_voucher_port = MACH_PORT_NULL; r->msgh_id = id;
-	kern_return_t kr = mach_msg(r, MACH_SEND_MSG | MACH_SEND_TIMEOUT, size, 0, MACH_PORT_NULL, 0, MACH_PORT_NULL);
-	if (kr == MACH_SEND_TIMED_OUT || kr == MACH_SEND_INTERRUPTED) mach_msg_destroy(r); // not consumed
-	mach_port_type_t ty;
-	if (kr && !mach_port_type(mach_task_self(), req->msgh_remote_port, &ty)) mach_port_deallocate(mach_task_self(), req->msgh_remote_port); // still ours after any error, INVALID_DEST included
-	req->msgh_remote_port = MACH_PORT_NULL;
-	return kr ? -1 : 0;
+	r->msgh_size = size; r->msgh_remote_port = to; r->msgh_local_port = MACH_PORT_NULL; r->msgh_voucher_port = MACH_PORT_NULL; r->msgh_id = id;
+	// The kernel reports success for a right whose port is already dead, so ask first: an open must know that nobody got its handle.
+	kern_return_t kr = !dh_right_alive(to) ? MACH_SEND_INVALID_DEST : mach_msg(r, MACH_SEND_MSG | MACH_SEND_TIMEOUT, size, 0, MACH_PORT_NULL, 0, MACH_PORT_NULL) & ~MACH_MSG_MASK;
+	if (!kr) return 0;
+	if (kr == MACH_SEND_TIMED_OUT || kr == MACH_SEND_INTERRUPTED) mach_msg_destroy(r); // the kernel put every right back into r, the reply right included
+	// A bad right in our own reply: the kernel took the reply right and the descriptors before the bad one but does not say which that was, so
+	// the rest leaks rather than being released twice. ports_ok() in dh_channel.c stops a kind's mistake before it gets here.
+	else if (kr == MACH_SEND_INVALID_RIGHT || kr == MACH_SEND_INVALID_TYPE) fprintf(stderr, "dh-provider: reply %d refused, kr=%#x\n", id, kr);
+	else { drop_unsent(r); if (MACH_PORT_VALID(to)) mach_port_deallocate(mach_task_self(), to); } // nothing was taken
+	return -1;
+}
+
+int dh_reply_to(mach_msg_header_t *r, mach_msg_header_t *req, int32_t id, uint32_t size)
+{
+	if (MACH_MSGH_BITS_REMOTE(req->msgh_bits) != MACH_MSG_TYPE_PORT_SEND_ONCE) { drop_unsent(r); return -1; }
+	mach_port_t to = req->msgh_remote_port;
+	req->msgh_remote_port = MACH_PORT_NULL; // used up below, so the caller's mach_msg_destroy never frees it twice
+	return dh_send_reply(r, to, id, size);
 }
 
 static void drop_port(mach_port_t p) { if (p != MACH_PORT_NULL) mach_port_mod_refs(mach_task_self(), p, MACH_PORT_RIGHT_RECEIVE, -1); }
+
+// The slot is free once the ports are gone and the last channel has closed, in either order.
+static void maybe_free(struct conn *c)
+{
+	if (c->pending || c->o.n) return;
+	c->used = 0;
+	fprintf(stderr, "dh-provider: teardown conn=%u reason=%s conns=%d ports=%d\n", c->o.id, c->reason, nconns(), nports());
+}
+void dh_conn_idle(dh_chan_owner *o) { struct conn *c = (struct conn *)((char *)o - offsetof(struct conn, o)); if (c->dying) maybe_free(c); }
+
+// Our send right holds one user reference. A dead-name request that has fired added one more to the dead name, wherever its message
+// is now. Release exactly those: a guest may also have sent this port in a channel request, and then a channel owns references on this name.
+static void drop_client(struct conn *c)
+{
+	mach_port_t prev = MACH_PORT_NULL; int refs = 1;
+	if (c->armed) {
+		mach_port_request_notification(mach_task_self(), c->client, MACH_NOTIFY_DEAD_NAME, 0, MACH_PORT_NULL, MACH_MSG_TYPE_MAKE_SEND_ONCE, &prev);
+		if (prev != MACH_PORT_NULL) mach_port_deallocate(mach_task_self(), prev); // cancelled in time: it can no longer fire
+		else refs = 2;
+	}
+	while (refs--) mach_port_deallocate(mach_task_self(), c->client);
+}
 
 static void finish_cancel(struct conn *c)
 {
@@ -103,15 +150,12 @@ static void finish_cancel(struct conn *c)
 	if (c->src) dispatch_release(c->src);
 	if (c->nsrc) dispatch_release(c->nsrc);
 	if (c->psrc) dispatch_release(c->psrc);
-	// Our send right holds one user reference. If the client died, each dead-name notification generated for it adds one more
-	// to the dead name, whether the message is queued, already read, or still in flight, so release until the name is gone.
-	// Doing it before the notify port is destroyed also cancels the request, so nothing new is generated afterwards.
-	if (c->client != MACH_PORT_NULL) for (int i = 0; i < 8 && !mach_port_deallocate(mach_task_self(), c->client); i++) ;
+	if (c->client != MACH_PORT_NULL) drop_client(c); // before the notify port goes, so the cancelled request's right is still a live one
 	rcv_t m;
 	for (mach_msg_header_t *h; (h = receive(&m, c->notify)); ) mach_msg_destroy(h); // queued notices carry nothing more to release
 	drop_port(c->port); drop_port(c->notify);
-	c->used = 0;
-	fprintf(stderr, "dh-provider: teardown conn=%u reason=%s conns=%d ports=%d\n", c->id, c->reason, nconns(), nports());
+	c->client = c->port = c->notify = MACH_PORT_NULL; // the names may be used again while channels are still closing
+	maybe_free(c);
 }
 
 // Cancel handlers destroy the ports, because a dispatch source must be cancelled before its port goes away.
@@ -119,6 +163,7 @@ static void teardown(struct conn *c, const char *reason)
 {
 	if (!c->used || c->dying) return;
 	c->dying = 1; c->reason = reason; c->pending = (c->src != NULL) + (c->nsrc != NULL) + (c->psrc != NULL);
+	dh_chan_close_all(&c->o);
 	if (!c->pending) { c->pending = 1; finish_cancel(c); return; }
 	if (c->src) dispatch_source_cancel(c->src);
 	if (c->nsrc) dispatch_source_cancel(c->nsrc);
@@ -131,7 +176,8 @@ static void on_conn_msg(struct conn *c)
 	if (!h || c->dying) { if (h) mach_msg_destroy(h); return; }
 	if (!schema_ok(h, DH_PORT_CONNECTION)) { mach_msg_destroy(h); return; }
 	int disconnect = h->msgh_id == DH_MSG_DISCONNECT; // CONN_PING is dropped
-	mach_msg_destroy(h); // a reply right the sender attached is destroyed, not answered
+	if (h->msgh_id > DH_ID_CONN_LAST) dh_chan_request(&c->o, h);
+	mach_msg_destroy(h); // what is left; a reply right attached to a DISCONNECT or CONN_PING is destroyed, not answered
 	if (disconnect) teardown(c, "disconnect");
 }
 
@@ -169,7 +215,7 @@ static void refuse(mach_msg_header_t *h, int32_t status)
 	r.h.msgh_bits = MACH_MSGH_BITS_COMPLEX; r.b.msgh_descriptor_count = 1;
 	r.conn = (mach_msg_port_descriptor_t){ .name = MACH_PORT_NULL, .disposition = MACH_MSG_TYPE_COPY_SEND, .type = MACH_MSG_PORT_DESCRIPTOR };
 	r.body = (dh_connect_reply_body){ status, DH_API_VERSION, provider_mode };
-	reply_to(&r.h, h, DH_MSG_CONNECT_REPLY, sizeof r);
+	dh_reply_to(&r.h, h, DH_MSG_CONNECT_REPLY, sizeof r);
 }
 
 static void drop_source(dispatch_source_t d) { if (d) { dispatch_source_cancel(d); dispatch_activate(d); dispatch_release(d); } } // never activated: cancel first
@@ -196,7 +242,7 @@ static void on_connect(mach_msg_header_t *h)
 	for (int i = 0; i < SLOTS; i++) if (conns[i].used && conns[i].client == client) { refuse(h, DH_E_INVAL); return; }
 	int live = 0;
 	for (int i = 0; i < SLOTS; i++) live += conns[i].used && !conns[i].dying;
-	if (live >= MAX_CONNS) { refuse(h, DH_E_LIMIT); return; }
+	if (live >= MAX_CONNS || !next_id) { refuse(h, DH_E_LIMIT); return; }
 	for (int i = 0; i < SLOTS && !c; i++) if (!conns[i].used) c = &conns[i];
 	if (!c) { refuse(h, DH_E_LIMIT); return; }
 	struct conn n = { 0 };
@@ -207,7 +253,7 @@ static void on_connect(mach_msg_header_t *h)
 		n.psrc = dispatch_source_create(DISPATCH_SOURCE_TYPE_PROC, (uintptr_t)pid, DISPATCH_PROC_EXIT | DISPATCH_PROC_EXEC, dispatch_get_main_queue()); }
 	if (!ok || !n.src || !n.nsrc || !n.psrc) { drop_source(n.src); drop_source(n.nsrc); drop_source(n.psrc); drop_port(n.port); drop_port(n.notify); refuse(h, DH_E_LIMIT); return; }
 	*c = n;
-	c->used = 1; c->id = next_id++; c->flags = q->body.flags; c->pid = pid; c->who = trailer(h)->msgh_audit; c->client = client; h->msgh_bits &= ~MACH_MSGH_BITS_COMPLEX; // the right is ours now
+	c->used = 1; c->o.id = next_id++; c->o.flags = q->body.flags; c->pid = pid; c->who = trailer(h)->msgh_audit; c->client = client; h->msgh_bits &= ~MACH_MSGH_BITS_COMPLEX; // the right is ours now
 	dispatch_source_set_event_handler(c->src, ^{ on_conn_msg(c); });
 	dispatch_source_set_event_handler(c->nsrc, ^{ on_notify_msg(c); });
 	dispatch_source_set_event_handler(c->psrc, ^{ if (dispatch_source_get_data(c->psrc) & DISPATCH_PROC_EXIT) on_client_exit(c); else on_watch(c); });
@@ -222,6 +268,7 @@ static void on_connect(mach_msg_header_t *h)
 	prev = MACH_PORT_NULL;
 	kern_return_t k2 = mach_port_request_notification(t, client, MACH_NOTIFY_DEAD_NAME, 0, c->notify, MACH_MSG_TYPE_MAKE_SEND_ONCE, &prev);
 	if (prev != MACH_PORT_NULL) mach_port_deallocate(t, prev);
+	c->armed = !k2;
 	mach_port_type_t ty = 0;
 	if (mach_port_type(t, client, &ty) || (ty & MACH_PORT_TYPE_DEAD_NAME)) { teardown(c, "client already dead"); return; }
 	if (k1 || k2) { teardown(c, "notification request failed"); refuse(h, DH_E_LIMIT); return; }
@@ -229,7 +276,7 @@ static void on_connect(mach_msg_header_t *h)
 	r.h.msgh_bits = MACH_MSGH_BITS_COMPLEX; r.b.msgh_descriptor_count = 1;
 	r.conn = (mach_msg_port_descriptor_t){ .name = c->port, .disposition = MACH_MSG_TYPE_MAKE_SEND, .type = MACH_MSG_PORT_DESCRIPTOR };
 	r.body = (dh_connect_reply_body){ 0, DH_API_VERSION, provider_mode };
-	if (reply_to(&r.h, h, DH_MSG_CONNECT_REPLY, sizeof r)) teardown(c, "reply failed");
+	if (dh_reply_to(&r.h, h, DH_MSG_CONNECT_REPLY, sizeof r)) teardown(c, "reply failed");
 }
 
 static void on_service_msg(void)
@@ -239,7 +286,7 @@ static void on_service_msg(void)
 	if (!schema_ok(h, DH_PORT_SERVICE)) { mach_msg_destroy(h); return; }
 	if (h->msgh_id == DH_MSG_PING) {
 		dh_msg_ping_reply r = { 0 };
-		reply_to(&r.h, h, DH_MSG_PING_REPLY, sizeof r);
+		dh_reply_to(&r.h, h, DH_MSG_PING_REPLY, sizeof r);
 		mach_msg_destroy(h);
 	} else if (h->msgh_id == DH_MSG_CONNECT) {
 		on_connect(h);
@@ -268,7 +315,7 @@ static int parse_cap(const char *s, uint64_t *out)
 int main(int argc, char **argv)
 {
 	int test = 0, offscreen = 0, bad = 0;
-	uint64_t memsize = 0, want_mem = 0, want_conn = 0; size_t sz = sizeof memsize;
+	uint64_t memsize = 0, want_mem = 0, want_conn = 0, mem_cap, conn_mem_cap; size_t sz = sizeof memsize;
 	if (sysctlbyname("hw.memsize", &memsize, &sz, NULL, 0) || sz != sizeof memsize) return 3;
 	mem_cap = memsize / 4 < (4ull << 30) ? memsize / 4 : (4ull << 30); // provider-wide: min(physical memory / 4, 4 GiB)
 	conn_mem_cap = 512ull << 20;
@@ -289,13 +336,17 @@ int main(int argc, char **argv)
 	test_mode = test;
 	// The client library must refuse any mode bit it did not ask for (task 3), so a production client never attaches to a test provider.
 	provider_mode = (test ? DH_MODE_TEST | DH_MODE_OFFSCREEN : 0) | (offscreen ? DH_MODE_OFFSCREEN : 0);
+	if (dh_chan_init(provider_mode, mem_cap, conn_mem_cap)) return 3;
 	mach_port_t bs;
 	if (task_get_special_port(mach_task_self(), TASK_BOOTSTRAP_PORT, &bs)) return 3;
 	int32_t rc = dh_bs_check_in(bs, test ? "org.darlinghq.host.test" : "org.darlinghq.host", &service);
 	if (rc) { fprintf(stderr, "dh-provider: check-in failed rc=%d\n", rc); return 3; }
 	signal(SIGUSR1, SIG_IGN);
 	signal_src = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, SIGUSR1, 0, dispatch_get_main_queue());
-	dispatch_source_set_event_handler(signal_src, ^{ fprintf(stderr, "dh-provider: stats conns=%d ports=%d\n", nconns(), nports()); });
+	dispatch_source_set_event_handler(signal_src, ^{
+		char b[1024]; dh_chan_stats(b, sizeof b, test_mode);
+		fprintf(stderr, "dh-provider: stats conns=%d ports=%d %s\n", nconns(), nports(), b);
+	});
 	dispatch_resume(signal_src);
 	service_src = dispatch_source_create(DISPATCH_SOURCE_TYPE_MACH_RECV, service, 0, dispatch_get_main_queue());
 	dispatch_source_set_event_handler(service_src, ^{ on_service_msg(); });
@@ -303,3 +354,5 @@ int main(int argc, char **argv)
 	fprintf(stderr, "dh-provider: up mode=%u ports=%d mem_cap=%llu conn_mem_cap=%llu\n", provider_mode, nports(), mem_cap, conn_mem_cap);
 	dispatch_main();
 }
+
+#include "dh_channel.c" // one translation unit, so a build that compiles this file alone (the version test in h0.sh) stays complete
