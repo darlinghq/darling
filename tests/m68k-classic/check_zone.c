@@ -384,6 +384,20 @@ int main(void)
 		CHECK("the old limit gives the space back", classic_zone_resize(&z, ZSIZE) && classic_zone_free_mem(&z) == before && walk());
 		classic_zone_dispose_ptr(&z, p);
 	}
+
+	/* A locked block high in a zone that has not grown, as a code segment that LoadSeg moved up (MoveHHi), does not stop the limit */
+	fresh();
+	{
+		uint32_t code = classic_zone_new_handle(&z, 100, 0);
+		int32_t before;
+
+		classic_zone_move_hhi(&z, code);
+		before = classic_zone_free_mem(&z);
+		CHECK("an unlocked block above the limit refuses it", !classic_zone_resize(&z, ZSIZE - 0x1000) && z.err == CLASSIC_ERR_MEMFULL);
+		classic_zone_set_flags(&z, code, CLASSIC_FLAG_LOCKED, CLASSIC_FLAG_LOCKED);
+		CHECK("a locked one does not", classic_zone_resize(&z, ZSIZE - 0x1000) && z.err == 0 && walk()
+			&& classic_zone_free_mem(&z) < before - 0xC00);
+	}
 	classic_zone_free(&z);
 
 	/* a zone of 32-bit addressing (a 32-bit application's heap below 2 GiB): the high byte of a master pointer is address, so the pointers

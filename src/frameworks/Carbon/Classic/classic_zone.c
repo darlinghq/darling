@@ -396,8 +396,9 @@ static void release_held(struct classic_zone *z)
 
 /* Darling keeps records of its own at the top of the zone, where a zone on a Macintosh that has not grown has nothing: a program that lowers
    ApplLimit to give its stack more room must not be refused because of them (Inside Macintosh: Memory, SetApplLimit). The records cannot
-   move, so the zone keeps its end and the free space above the new limit is held back from the program. Refused when a block of the
-   program's own reaches above the limit. */
+   move, so the zone keeps its end and the free space above the new limit is held back from the program. The same goes for locked blocks up
+   there: LoadSeg moves a code segment high (MoveHHi), which on a Macintosh is the top of a heap that has not grown to ApplLimit. Refused
+   when another block of the program's own reaches above the limit. */
 static int hold_above(struct classic_zone *z, uint32_t size)
 {
 	const uint32_t head = header_bytes(z), end = z->base + (size & ~3u);
@@ -406,7 +407,8 @@ static int hold_above(struct classic_zone *z, uint32_t size)
 	if (size < CLASSIC_ZONE_MIN || size >= z->size)
 		return 0;
 	for (i = 0; i < z->count; i++)
-		if (z->blocks[i].kind != K_FREE && z->blocks[i].owner == CLASSIC_ZONE_PROGRAM && z->blocks[i].addr + z->blocks[i].size > end)
+		if (z->blocks[i].kind != K_FREE && z->blocks[i].owner == CLASSIC_ZONE_PROGRAM && z->blocks[i].addr + z->blocks[i].size > end
+			&& !(z->blocks[i].kind == K_HANDLE && (slot_of(z, z->blocks[i].master)->flags & CLASSIC_FLAG_LOCKED)))
 			return 0;
 	for (i = 0; i < z->count; i++) {
 		struct classic_zone_block *b = &z->blocks[i];
