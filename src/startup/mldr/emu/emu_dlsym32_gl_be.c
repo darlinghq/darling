@@ -492,6 +492,8 @@ static bool has_pixels(const char* name)
 	return false;
 }
 
+static void arrays_changed(void);
+
 static int be_call(const char* name, const char** sig_cache, const struct gl_be_ptr* spec, size_t nspec,
 	struct emu_i386_state* st, void* fn)
 {
@@ -512,6 +514,8 @@ static int be_call(const char* name, const char** sig_cache, const struct gl_be_
 	rc = call_converted(name, sig, spec, nspec, st, fn, &f, host_ptrs);
 	if (pixels)
 		swap_end(&s);
+	if (strncmp(name, "glDelete", 8) == 0)
+		arrays_changed();
 	return rc;
 }
 
@@ -1180,8 +1184,8 @@ static int thunk_glGetUniformIndices(struct emu_i386_state* st, void* fn)
 #pragma mark - glArrayElement
 
 // glArrayElement reads the client arrays while GL is between glBegin and glEnd, where the arrays can be neither
-// queried nor pointed elsewhere. The bridge therefore notes what is enabled at glBegin, and gives the element's values,
-// converted, to the immediate mode calls itself. Arrays in buffer objects and packed or fixed-point types are left to
+// queried nor pointed elsewhere. The bridge therefore notes what is enabled (at glBegin, again only after the state
+// may have changed), and gives the element's values, converted, to the immediate mode calls itself. Arrays in buffer objects and packed or fixed-point types are left to
 // the host's glArrayElement, unconverted.
 
 static struct {
@@ -1213,40 +1217,110 @@ static void resolve_immediate(void)
 #undef I
 }
 
-static __thread struct {
-	struct gl_be_arrays arrays;
+// What one context's glArrayElement reads, kept until a call that changes client array state, or a switch of contexts
+struct element_arrays {
+	void* context;
+	struct element_arrays* next;
+	bool stale;
+	bool host;   // something here cannot be converted: the host's glArrayElement is used
 	const uint8_t* edge_flags; // guest memory, or NULL
 	int32_t edge_stride;
+	struct gl_be_arrays arrays;
+};
+
+static __thread struct {
+	struct element_arrays* state; // the record of the context this thread used last
 	bool in_begin;
-	bool noted;  // the arrays are those of the current glBegin
-	bool host;   // something here cannot be converted: the host's glArrayElement is used
 } g_elements;
 
-static void note_arrays(void)
+static struct element_arrays* g_element_arrays;
+static pthread_mutex_t g_element_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void* (*egl_current_context)(void);
+static void* (*glx_current_context)(void);
+
+static void resolve_current_context(void)
+{
+	void* egl = dlopen("libEGL.so.1", RTLD_LAZY | RTLD_NOLOAD);
+	if (egl)
+		egl_current_context = (void* (*)(void))dlsym(egl, "eglGetCurrentContext");
+	glx_current_context = (void* (*)(void))host_gl_symbol("glXGetCurrentContext");
+}
+
+static void* current_context(void)
 {
 	static pthread_once_t once = PTHREAD_ONCE_INIT;
-	g_elements.noted = false;
-	if (!have_gl())
-		return;
-	pthread_once(&once, resolve_immediate);
-	g_elements.arrays.bytes = true;
-	find_arrays(&g_elements.arrays);
-	g_elements.host = false;
-	for (size_t i = 0; i < g_elements.arrays.n; i++) {
-		const struct gl_be_array* a = &g_elements.arrays.a[i];
-		if (a->buffer != 0 || packed_type(a->type) || a->type == GL_FIXED)
-			g_elements.host = true;
+	pthread_once(&once, resolve_current_context);
+	void* context = egl_current_context ? egl_current_context() : NULL;
+	if (context == NULL && glx_current_context)
+		context = glx_current_context();
+	return context;
+}
+
+// The record of the current context; NULL without one, or without memory
+static struct element_arrays* current_arrays(void)
+{
+	void* context = current_context();
+	if (context == NULL)
+		return NULL;
+	if (g_elements.state != NULL && g_elements.state->context == context)
+		return g_elements.state;
+	pthread_mutex_lock(&g_element_lock);
+	struct element_arrays* state = g_element_arrays;
+	while (state != NULL && state->context != context)
+		state = state->next;
+	if (state == NULL && (state = calloc(1, sizeof(*state))) != NULL) {
+		state->context = context;
+		state->next = g_element_arrays;
+		g_element_arrays = state;
 	}
-	g_elements.edge_flags = NULL;
+	pthread_mutex_unlock(&g_element_lock);
+	// the thread has switched to this context: it may have been used elsewhere since
+	if (state != NULL)
+		state->stale = true;
+	g_elements.state = state;
+	return state;
+}
+
+// The current context's client array state may change
+static void arrays_changed(void)
+{
+	if (!g_has_client_arrays)
+		return;
+	struct element_arrays* state = current_arrays();
+	if (state != NULL)
+		state->stale = true;
+}
+
+// The record of the current context, brought up to date. Must not be called between glBegin and glEnd.
+static struct element_arrays* note_arrays(void)
+{
+	static pthread_once_t once = PTHREAD_ONCE_INIT;
+	if (!have_gl())
+		return NULL;
+	pthread_once(&once, resolve_immediate);
+	struct element_arrays* state = current_arrays();
+	if (state == NULL || !state->stale)
+		return state;
+	state->arrays.bytes = true;
+	find_arrays(&state->arrays);
+	state->host = false;
+	for (size_t i = 0; i < state->arrays.n; i++) {
+		const struct gl_be_array* a = &state->arrays.a[i];
+		if (a->buffer != 0 || packed_type(a->type) || a->type == GL_FIXED)
+			state->host = true;
+	}
+	state->edge_flags = NULL;
 	if (gl.IsEnabled(GL_EDGE_FLAG_ARRAY)) {
 		void* p = NULL;
 		if (get_int(GL_EDGE_FLAG_ARRAY_BUFFER_BINDING) != 0)
-			g_elements.host = true;
+			state->host = true;
 		gl.GetPointerv(GL_EDGE_FLAG_ARRAY_POINTER, &p);
-		g_elements.edge_flags = p;
-		g_elements.edge_stride = get_int(GL_EDGE_FLAG_ARRAY_STRIDE);
+		state->edge_flags = p;
+		state->edge_stride = get_int(GL_EDGE_FLAG_ARRAY_STRIDE);
 	}
-	g_elements.noted = true;
+	state->stale = false;
+	return state;
 }
 
 // Component i of the element at p (in the host's byte order), as GL converts it for an attribute: integers that are
@@ -1328,25 +1402,24 @@ static int thunk_glArrayElement(struct emu_i386_state* st, void* fn)
 	if (rc != 0)
 		return rc;
 	const int32_t index = (int32_t)w[0];
-	// outside glBegin the arrays may have changed since the last one; inside it they cannot
-	if (!g_elements.in_begin)
-		note_arrays();
+	// inside glBegin the arrays cannot change, and could not be queried
+	const struct element_arrays* state = g_elements.in_begin ? g_elements.state : note_arrays();
 	st->eax = 0;
-	if (!g_elements.noted || g_elements.host || index < 0) {
+	if (state == NULL || state->stale || state->host || index < 0) {
 		void (*host)(int32_t) = (void (*)(int32_t))fn;
 		host(index);
 		return 0;
 	}
-	if (g_elements.edge_flags != NULL && glim.EdgeFlag) {
-		const size_t stride = g_elements.edge_stride > 0 ? (size_t)g_elements.edge_stride : 1;
+	if (state->edge_flags != NULL && glim.EdgeFlag) {
+		const size_t stride = state->edge_stride > 0 ? (size_t)state->edge_stride : 1;
 		uint8_t flag;
-		if (emu_copy_from_guest(&flag, g_elements.edge_flags + (ptrdiff_t)index * (ptrdiff_t)stride, 1) == 0)
+		if (emu_copy_from_guest(&flag, state->edge_flags + (ptrdiff_t)index * (ptrdiff_t)stride, 1) == 0)
 			glim.EdgeFlag(flag);
 	}
 	// the vertex last: generic attribute 0 if it is enabled, else the vertex array
 	const struct gl_be_array* vertex = NULL;
-	for (size_t i = 0; i < g_elements.arrays.n; i++) {
-		const struct gl_be_array* a = &g_elements.arrays.a[i];
+	for (size_t i = 0; i < state->arrays.n; i++) {
+		const struct gl_be_array* a = &state->arrays.a[i];
 		if (a->kind == 7 && a->unit == 0)
 			vertex = a;
 		else if (a->kind == 0) {
@@ -1382,7 +1455,9 @@ static int thunk_glEnd(struct emu_i386_state* st, void* fn)
 static int keep_pointer(const char* name, const char** cache, struct emu_i386_state* st, void* fn)
 {
 	g_has_client_arrays = true;
-	return call_sig(name, cache, st, fn, NULL);
+	const int rc = call_sig(name, cache, st, fn, NULL);
+	arrays_changed();
+	return rc;
 }
 
 #define KEEP(fname) \
@@ -1406,9 +1481,48 @@ KEEP(glVertexAttribPointer)
 KEEP(glVertexPointer)
 #undef KEEP
 
+// The other calls that change client array state
+#define CHANGES(fname) \
+	static int thunk_##fname(struct emu_i386_state* st, void* fn) \
+	{ \
+		static const char* sig; \
+		const int rc = call_sig(#fname, &sig, st, fn, NULL); \
+		arrays_changed(); \
+		return rc; \
+	}
+CHANGES(glBindBuffer)
+CHANGES(glBindBufferARB)
+CHANGES(glBindVertexArray)
+CHANGES(glClientActiveTexture)
+CHANGES(glClientActiveTextureARB)
+CHANGES(glDisableClientState)
+CHANGES(glDisableVertexAttribArray)
+CHANGES(glDisableVertexAttribArrayARB)
+CHANGES(glEnableClientState)
+CHANGES(glEnableVertexAttribArray)
+CHANGES(glEnableVertexAttribArrayARB)
+CHANGES(glPopClientAttrib)
+CHANGES(glVertexAttribDivisor)
+CHANGES(glVertexAttribDivisorARB)
+#undef CHANGES
+
 #pragma mark - Lookup
 
 static struct emu_dlsym32_thunk g_thunks[] = {
+	{ "glVertexAttribDivisorARB", thunk_glVertexAttribDivisorARB, true },
+	{ "glVertexAttribDivisor", thunk_glVertexAttribDivisor, true },
+	{ "glPopClientAttrib", thunk_glPopClientAttrib, true },
+	{ "glEnableVertexAttribArrayARB", thunk_glEnableVertexAttribArrayARB, true },
+	{ "glEnableVertexAttribArray", thunk_glEnableVertexAttribArray, true },
+	{ "glEnableClientState", thunk_glEnableClientState, true },
+	{ "glDisableVertexAttribArrayARB", thunk_glDisableVertexAttribArrayARB, true },
+	{ "glDisableVertexAttribArray", thunk_glDisableVertexAttribArray, true },
+	{ "glDisableClientState", thunk_glDisableClientState, true },
+	{ "glClientActiveTextureARB", thunk_glClientActiveTextureARB, true },
+	{ "glClientActiveTexture", thunk_glClientActiveTexture, true },
+	{ "glBindVertexArray", thunk_glBindVertexArray, true },
+	{ "glBindBufferARB", thunk_glBindBufferARB, true },
+	{ "glBindBuffer", thunk_glBindBuffer, true },
 	{ "glArrayElement", thunk_glArrayElement, true },
 	{ "glArrayElementEXT", thunk_glArrayElement, true },
 	{ "glBegin", thunk_glBegin, true },
