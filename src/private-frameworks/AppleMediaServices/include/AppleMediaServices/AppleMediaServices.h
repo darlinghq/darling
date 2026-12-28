@@ -86,8 +86,12 @@ extern const NSInteger AMSLookupMaximumBatchSize;
 
 @end
 
+// What the Swift API takes as a bag.
+@protocol AMSBagProtocol
+@end
+
 // Settings that Apple's servers have for an app. Darling doesn't download them, so every value is unavailable.
-@interface AMSBag : NSObject
+@interface AMSBag : NSObject <AMSBagProtocol>
 
 @property (nonatomic, readonly, copy) NSString *profile;
 @property (nonatomic, readonly, copy) NSString *profileVersion;

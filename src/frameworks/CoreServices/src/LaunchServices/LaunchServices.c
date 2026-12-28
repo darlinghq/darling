@@ -1285,6 +1285,27 @@ static pid_t find_classic_instance(CFURLRef appURL)
 	return search.pid;
 }
 
+/* The job's name in the environment of its program, as launchd gives it on macOS; LaunchCFMApp knows by it that the program was
+   not started from a shell. Darling's launchd sets it only for XPC services. */
+static char **add_job_name(char **env, const char *label)
+{
+	size_t i, n = 0;
+	char **result, *entry;
+
+	for (i = 0; env[i] != NULL; i++)
+		if (strncmp(env[i], "XPC_SERVICE_NAME=", sizeof("XPC_SERVICE_NAME=") - 1) != 0)
+			env[n++] = env[i];
+		else
+			free(env[i]);
+	env[n] = NULL;
+	result = realloc(env, (n + 2) * sizeof(char *));
+	if (result == NULL || asprintf(&entry, "XPC_SERVICE_NAME=%s", label) < 0)
+		return result != NULL ? result : env;
+	result[n] = entry;
+	result[n + 1] = NULL;
+	return result;
+}
+
 static OSStatus launch_classic_pid(CFURLRef appPath, const struct launch_parameters *params, pid_t *outPid)
 {
 	char path[PATH_MAX], **env = NULL, *label = NULL, *argv[3];
@@ -1310,6 +1331,8 @@ static OSStatus launch_classic_pid(CFURLRef appPath, const struct launch_paramet
 	}
 	if (label == NULL)
 		goto cleanup;
+
+	env = add_job_name(env, label);
 
 	argv[0] = LS_CLASSIC_LAUNCHER;
 	argv[1] = path;

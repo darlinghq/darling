@@ -970,6 +970,7 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
         for (NSInteger i = 0; _bidiLevels && i < count; ++i) {
             ordered = ordered || _bidiLevels[[_glyphRangesInLine rangeAtIndex: i].location] != 0;
         }
+        BOOL spacesHangLeft = NO;
         if (ordered) {
 #if DEBUG_GETLINEFRAGMENTRECT
             NSLog(@"reordering fragments for bidi");
@@ -989,9 +990,15 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
                 levels[i] = resolved[[_glyphRangesInLine rangeAtIndex: i].location - line.location];
                 indexes[i] = i;
             }
-            // In a right-to-left paragraph the spaces that end the line hang to its left.
+            NSBidiHelperReorder(indexes, NULL, levels, count);
+
+            // In a right-to-left paragraph the spaces that end the line hang to its left. Where they are part of a
+            // left-to-right fragment that is displayed last, they are at the right end of the line instead, and hang
+            // there like those of a left-to-right paragraph.
+            spacesHangLeft = _currentParagraphBidiLevel == 1 &&
+                    !(indexes[count - 1] == count - 1 && !(levels[count - 1] & 1));
             CGFloat hang = 0;
-            for (NSUInteger i = line.length; _currentParagraphBidiLevel == 1 && i > 0; i--) {
+            for (NSUInteger i = line.length; spacesHangLeft && i > 0; i--) {
                 if (text[i - 1] == ' ')
                     hang += [self _spaceWidthAtCharacterIndex: line.location + i - 1];
                 else if (![[NSCharacterSet newlineCharacterSet] characterIsMember: text[i - 1]])
@@ -999,7 +1006,6 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
             }
             free(text);
             free(resolved);
-            NSBidiHelperReorder(indexes, NULL, levels, count);
 
             NSRange range = [_glyphRangesInLine rangeAtIndex: 0];
             NSPoint currentLocation =
@@ -1041,9 +1047,26 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
         for (NSInteger i = 0; i < count; ++i)
             lineEnd = MAX(lineEnd, NSMaxRange([_glyphRangesInLine rangeAtIndex: i]));
 
+        // A line can end with a line break that has a fragment of its own, as one of the other direction.
+        BOOL lastLine = endOfString || endOfLine ||
+                (lineEnd > 0 && [[NSCharacterSet newlineCharacterSet] characterIsMember:
+                        [UIF_EXTRA_NSTypesetter(self)->_string characterAtIndex:
+                                characterIndexForLayoutGlyph(UIF_EXTRA_NSTypesetter(self)->_layoutManager,
+                                        lineEnd - 1)]]);
+
+        // The last line of a justified paragraph has the natural alignment: right only where the paragraph sets the
+        // right-to-left writing direction (macOS 26.7.3).
+        NSTextAlignment alignment = _alignment;
+        if (alignment == NSJustifiedTextAlignment && lastLine &&
+                [UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle baseWritingDirection] ==
+                        NSWritingDirectionRightToLeft &&
+                ![UIF_EXTRA_NSTypesetter(self)->_layoutManager _naturalAlignmentIsLeft]) {
+            alignment = NSRightTextAlignment;
+        }
+
         // Nothing to align within when the container sets no width: the text
         // starts at its left edge (macOS 26.7.3).
-        if (_alignment != NSLeftTextAlignment && _containerSize.width > 0) {
+        if (alignment != NSLeftTextAlignment && _containerSize.width > 0) {
 #if DEBUG_GETLINEFRAGMENTRECT
             NSLog(@"adjusting for non-left alignment");
 #endif
@@ -1060,7 +1083,7 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
                 totalUsedWidth = NSMaxX(usedRect);
 
                 // The spaces that a wrapped line ends with are not part of what is aligned.
-                if (!endOfString && !endOfLine && !(ordered && _currentParagraphBidiLevel == 1)) {
+                if (!endOfString && !endOfLine && !spacesHangLeft) {
                     for (NSUInteger glyph = NSMaxRange(range); glyph > range.location; glyph--) {
                         if (!NSLocationInRange(glyph - 1, _glyphCacheRange))
                             loadGlyphAndCharacterCacheForLocation(self, glyph - 1);
@@ -1073,7 +1096,7 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
 
             // Calc the delta to apply to the origins so the alignment is
             // respected
-            switch (_alignment) {
+            switch (alignment) {
             case NSRightTextAlignment:
 #if DEBUG_GETLINEFRAGMENTRECT
                 NSLog(@"NSRightTextAlignment");
@@ -1092,7 +1115,7 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
 #if DEBUG_GETLINEFRAGMENTRECT
                 NSLog(@"NSJustifiedTextAlignment");
 #endif
-                if (!endOfString && !endOfLine) {
+                if (!lastLine) {
                     NSInteger blankCount = 0;
                     // Find the number of fragments ending with a ' '
                     for (i = 1; i < count; i++) {
@@ -1151,7 +1174,7 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
             if (i + 1 == count) {
                 usedRect.size.width += padding;
             }
-            if (_alignment == NSJustifiedTextAlignment) {
+            if (alignment == NSJustifiedTextAlignment) {
 #if DEBUG_GETLINEFRAGMENTRECT
                 NSLog(@"    NSJustifiedTextAlignment");
 #endif

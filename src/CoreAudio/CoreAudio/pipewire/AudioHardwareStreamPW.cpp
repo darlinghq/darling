@@ -107,7 +107,7 @@ uint32_t AudioHardwareStreamPW::blockFrames() const
 }
 
 AudioHardwareStreamPW::Timestamps AudioHardwareStreamPW::timestamps(uint64_t frameCount,
-	bool capture)
+	bool capture, uint32_t queuedFrames)
 {
 	Timestamps result;
 	darling_pw_time time{};
@@ -129,9 +129,14 @@ AudioHardwareStreamPW::Timestamps AudioHardwareStreamPW::timestamps(uint64_t fra
 
 	if (!capture)
 	{
-		const double playing = std::max(0.0, double(frameCount) - delayFrames);
+		const double playing = std::max(0.0, double(frameCount) - delayFrames - queuedFrames);
+		const uint64_t queuedHost = m_rate > 0
+			? AudioConvertNanosToHostTime(static_cast<UInt64>(queuedFrames * 1e9 / m_rate))
+			: 0;
 		fillTimeStamp(result.now, nowHost, playing);
-		fillTimeStamp(result.io, nowHost + delayHost, double(frameCount));
+		// The measured delay jumps when the server starts or runs dry; the host time must not go back.
+		m_lastOutputHost = std::max(m_lastOutputHost + 1, nowHost + delayHost + queuedHost);
+		fillTimeStamp(result.io, m_lastOutputHost, double(frameCount));
 		return result;
 	}
 

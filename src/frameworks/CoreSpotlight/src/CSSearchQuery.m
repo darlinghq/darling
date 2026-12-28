@@ -358,17 +358,29 @@ void CSSortItemsByRank(NSMutableArray<CSSearchableItem *> *items)
     return matches;
 }
 
-- (void)start
+- (BOOL)cs_claimStart
 {
     [_lock lock];
-    if (_started) {
-        [_lock unlock];
+    BOOL first = !_started;
+    _started = YES;
+    [_lock unlock];
+    return first;
+}
+
+- (void)start
+{
+    if (![self cs_claimStart]) {
         // QUIRK: a second start raises NSGenericException. Not documented. Evidence: black-box
         // observation on macOS 26.7.3 (tier 2), of an immediate second start only.
         // Test: tests/src/test_corespotlight_userquery.m
         [NSException raise:NSGenericException format:@"The query was already started"];
     }
-    _started = YES;
+    [self cs_runClaimedStart];
+}
+
+- (void)cs_runClaimedStart
+{
+    [_lock lock];
     void (^foundHandler)(NSArray<CSSearchableItem *> *) = _foundItemsHandler ? Block_copy(_foundItemsHandler) : NULL;
     void (^completion)(NSError * _Nullable) = _completionHandler ? Block_copy(_completionHandler) : NULL;
     NSString *queryStr = [_queryString copy];

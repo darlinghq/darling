@@ -38,8 +38,14 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 // alignment alone. Trailing (1) is the one value with no public alignment: it aligns to the end of
 // the paragraph direction (right in a left-to-right paragraph, left in a right-to-left one).
 static inline NSInteger UIFHorizontalAlignmentForAlignment(NSTextAlignment alignment) {
-    return alignment == NSTextAlignmentLeft || alignment == NSTextAlignmentRight ||
-                           alignment == NSTextAlignmentCenter
-            ? 2 + (NSInteger) alignment
-            : 0;
+    switch (alignment) {
+    case NSTextAlignmentLeft:
+        return 2;
+    case NSTextAlignmentRight:
+        return 3;
+    case NSTextAlignmentCenter:
+        return 4;
+    default:
+        return 0;
+    }
 }

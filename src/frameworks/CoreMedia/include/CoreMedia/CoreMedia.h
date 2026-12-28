@@ -164,7 +164,6 @@ void* CMNotificationCenterRegisterForBarrierSupport(void);
 void* CMNotificationCenterRemoveListener(void);
 void* CMNotificationCenterUnregisterForBarrierSupport(void);
 void* CMSampleBufferCallBlockForEachSample(void);
-void* CMSampleBufferCopySampleBufferForRange(void);
 void* CMSampleBufferCreateCopy(void);
 void* CMSampleBufferGetAudioStreamPacketDescriptions(void);
 void* CMSampleBufferGetAudioStreamPacketDescriptionsPtr(void);

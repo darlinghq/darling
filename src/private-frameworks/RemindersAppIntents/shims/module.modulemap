@@ -1,0 +1,4 @@
+module RemindersAppIntentsShim {
+    header "RemindersAppIntentsShim.h"
+    export *
+}

@@ -19,4 +19,7 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err);
 struct cfm_fragments;
 void cfm_main_set_fragments(struct cfm_fragments *fragments);
 
+/* Nonzero when the status cfm_main returned is the launcher's for a program it could not run or had to stop, not the program's own */
+int cfm_main_failed(void);
+
 #endif

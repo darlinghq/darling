@@ -6,6 +6,7 @@
 #include <pthread.h>
 #include <stddef.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <unistd.h>
 
 #include <stdlib.h>
@@ -26,6 +27,7 @@
 #include "classic_mm.h"
 #include "classic_mem.h"
 #include "classic_menus.h"
+#include "classic_controls.h"
 #include "classic_lists.h"
 #include "classic_rfork.h"
 #include "classic_reshandle.h"
@@ -120,6 +122,12 @@ struct run {
 	} *unserved;
 	unsigned nunserved, unserved_cap;
 	int report_unserved, unserved_printed;
+	/* the last traps served, for the report of a run that ends on an error: the stub, the address after the trap word, and D0 and A0
+	   as the program passed them (a selector, a pointer) */
+	struct recent {
+		uint32_t stub, ret, d0, a0;
+	} recent[8];
+	unsigned nrecent;
 	struct tstate *serving; /* the state that serves the trap now (the engine's thread's), for a routine of the loader that runs the program's code */
 };
 
@@ -551,6 +559,7 @@ static int serve_modeswitch(struct run *r, struct tstate *t);
 static int serve_mm_dispatch(struct run *r, struct tstate *t);
 static int serve_cfm(struct run *r, struct tstate *t);
 static int serve_standard_ldef(struct run *r, struct tstate *t, const struct classic_stub *st);
+static int serve_standard_cdef(struct run *r, struct tstate *t, const struct classic_stub *st);
 static int serve_gestalt_register(struct run *r, struct tstate *t, const struct classic_stub *st);
 static int serve_mm_import(struct run *r, struct tstate *t, const struct classic_stub *st);
 
@@ -558,6 +567,8 @@ static int serve_mm_import(struct run *r, struct tstate *t, const struct classic
 static int resource_stub_serve(struct run *r, struct tstate *t, const struct classic_stub *st);
 static int serve_checkload_read(struct run *r, struct tstate *t, const struct classic_stub *st);
 static int serve_resource(struct run *r, struct tstate *t, const struct classic_stub *st);
+
+static void remember_trap(struct run *r, const struct tstate *t, const struct classic_stub *st, uint32_t n);
 
 static int serve_native(struct run *r, struct tstate *t, uint32_t n)
 {
@@ -572,6 +583,8 @@ static int serve_native(struct run *r, struct tstate *t, uint32_t n)
 	st = &l->img.stubs[n];
 	if (t == &r->main)
 		r->serving = t;
+	if (st->name != NULL && (st->kind == CLASSIC_STUB_TOOLBOX || st->kind == CLASSIC_STUB_OS))
+		remember_trap(r, t, st, n);
 	switch (classic_segload_serve(&l->seg, st, t->regs, &e)) {
 	case CLASSIC_NATIVE_DONE:
 		return 1;
@@ -635,7 +648,8 @@ static int serve_native(struct run *r, struct tstate *t, uint32_t n)
 		cg_rts(&env, (struct classic_regs *)t->regs, 4);
 		return 1;
 	}
-	if (resource_stub_serve(r, t, st) || serve_checkload_read(r, t, st) || serve_standard_ldef(r, t, st))
+	if (resource_stub_serve(r, t, st) || serve_checkload_read(r, t, st) || serve_standard_ldef(r, t, st)
+		|| serve_standard_cdef(r, t, st))
 		return 1;
 	switch (serve_resource(r, t, st)) {
 	case 1:
@@ -701,6 +715,102 @@ static uint32_t exception_pc(const struct run *r, const struct tstate *t, unsign
 	return p != NULL ? classic_get32(p) : 0;
 }
 
+/* Keeps the trap that reached a native stub among the last ones; the return address is found as trap_site finds it. */
+static void remember_trap(struct run *r, const struct tstate *t, const struct classic_stub *st, uint32_t n)
+{
+	uint32_t sp = reg32(t, offsetof(struct m68k_regs, a) + 4 * 7), dispatcher, ret;
+	const uint8_t *p = guest_word(r, sp);
+
+	if (p == NULL)
+		return;
+	ret = classic_get32(p);
+	dispatcher = r->l->img.support.address + CLASSIC_DISPATCH_OFFSET;
+	if (st->kind == CLASSIC_STUB_OS && ret >= dispatcher && ret - dispatcher < CLASSIC_DISPATCH_SIZE) {
+		p = guest_word(r, sp + CLASSIC_DISPATCH_SAVED);
+		ret = p != NULL ? classic_get32(p) : 0;
+	}
+	/* at the stub D0 and A0 are still what the program passed */
+	r->recent[r->nrecent % 8] = (struct recent){ n, ret, reg32(t, offsetof(struct m68k_regs, d)),
+		reg32(t, offsetof(struct m68k_regs, a)) };
+	r->nrecent++;
+}
+
+/* Whether the two bytes at a host address can be read: the kernel refuses to copy from an address that cannot. */
+static int readable_word(const void *p)
+{
+	int fds[2], ok;
+
+	if (pipe(fds) != 0)
+		return 0;
+	ok = write(fds[1], p, 2) == 2;
+	close(fds[0]);
+	close(fds[1]);
+	return ok;
+}
+
+/* The count words at a guest address, as far as they can be read, in text. */
+static const char *words_at(const struct run *r, uint32_t address, unsigned count, char *line, size_t cap)
+{
+	size_t used = 0;
+	unsigned i;
+
+	for (i = 0; i < count; i++) {
+		const uint32_t at = address + 2 * i;
+		const uint8_t *p = classic_image_at(&r->l->img, at, 2);
+
+		if (p == NULL)
+			p = cg_host(&r->l->env, at);
+		if (p == NULL || !readable_word(p))
+			break;
+		used += snprintf(line + used, cap - used, " %04x", classic_get16(p));
+	}
+	return used ? line : " not readable";
+}
+
+/* What a run that the program cannot go on with leaves to be found out by: the instruction words at the pc, the registers and the
+   last traps. */
+static void report_state(struct run *r, struct tstate *t, uint32_t pc)
+{
+	const uint32_t sp = reg32(t, offsetof(struct m68k_regs, a) + 4 * 7);
+	char line[256], at[48];
+	size_t used;
+	unsigned i, count = r->nrecent < 8 ? r->nrecent : 8;
+
+	if (pc >= 16)
+		fprintf(r->err, "  instruction words before 0x%08x:%s\n", pc, words_at(r, pc - 16, 8, line, sizeof line));
+	fprintf(r->err, "  instruction words at 0x%08x:%s\n", pc, words_at(r, pc, 8, line, sizeof line));
+	for (i = 0; i < 16; i += 8) {
+		unsigned k;
+
+		used = 0;
+		for (k = 0; k < 8; k++)
+			used += snprintf(line + used, sizeof line - used, " %08x",
+				reg32(t, offsetof(struct m68k_regs, d) + 4 * (i + k)));
+		fprintf(r->err, "  %s:%s\n", i ? "A0-A7" : "D0-D7", line);
+	}
+	/* an exception's frame and the return addresses above it */
+	fprintf(r->err, "  stack at A7:%s\n", words_at(r, sp, 24, line, sizeof line));
+	for (i = 0; i < count; i++) {
+		const struct recent *last = &r->recent[(r->nrecent - count + i) % 8];
+
+		const uint8_t *word = NULL;
+
+		if (last->stub >= r->l->img.nstubs || r->l->img.stubs[last->stub].name == NULL)
+			continue;
+		if (last->ret >= 2) {
+			word = classic_image_at(&r->l->img, last->ret - 2, 2);
+			if (word == NULL)
+				word = cg_host(&r->l->env, last->ret - 2);
+		}
+		/* as for trap_site: a place is named only where a trap word stands */
+		if (word != NULL && readable_word(word) && (classic_get16(word) & 0xF000) == 0xA000)
+			fprintf(r->err, "  trap %s from %s (D0=0x%08x A0=0x%08x)\n", r->l->img.stubs[last->stub].name,
+				where(r, last->ret - 2, at, sizeof at), last->d0, last->a0);
+		else
+			fprintf(r->err, "  trap %s (D0=0x%08x A0=0x%08x)\n", r->l->img.stubs[last->stub].name, last->d0, last->a0);
+	}
+}
+
 static void report_stub(struct run *r, struct tstate *t, uint32_t n)
 {
 	const struct classic_launch *l = r->l;
@@ -722,6 +832,10 @@ static void report_stub(struct run *r, struct tstate *t, uint32_t n)
 		fprintf(r->err, "LaunchCFMApp: %s: the trap %s is not served yet (stub pc 0x%08x)\n", r->path, st->name, pc);
 	else
 		fprintf(r->err, "LaunchCFMApp: %s: native stub %u has no routine (pc 0x%08x)\n", r->path, n, pc);
+	/* the pc of interest: that of the exception, or the trap's */
+	site = st != NULL && st->kind == CLASSIC_STUB_VECTOR ? exception_pc(r, t, st->index)
+		: st != NULL && st->name != NULL ? trap_site(r, t, st) : 0;
+	report_state(r, t, site != 0 ? site : pc);
 }
 
 
@@ -994,6 +1108,7 @@ static int pump(struct run *r, struct tstate *t)
 			fprintf(r->err, "LaunchCFMApp: %s: memory fault accessing 0x%08x (%s, %u bytes) at pc %s\n", r->path,
 				m68k_fault_address(r->ctx), (M68K_EVENT_ARG(event) & M68K_FAULT_WRITE) ? "write" : "read",
 				M68K_EVENT_ARG(event) & 0xFFu, where(r, pc, at, sizeof at));
+			report_state(r, t, pc);
 			return PUMP_FAIL;
 		default:
 			stop(r, "the engine ended the run unexpectedly", pc);
@@ -2020,6 +2135,36 @@ static const char *run_call68k(void *ctx, uint32_t proc, uint32_t proc_info, con
 	return why;
 }
 
+/* The stub of the System's 'CDEF' 0 (ClassicSystem.rsrc, Controls.r) reaches Darling's standard buttons the same way, with its own selector. The
+   stack on entry: the stub's return address, the selector, the return address of the caller of the definition, its parameters (a control definition
+   function, Pascal order: the parameter, the message, the control, the variation code) and the 4 bytes of its result. 1 when it was that call. */
+enum { STANDARD_CDEF_SELECTOR = 0x7FFE };
+
+static int serve_standard_cdef(struct run *r, struct tstate *t, const struct classic_stub *st)
+{
+	struct classic_regs *regs = (struct classic_regs *)t->regs;
+	const struct classic_glue_env env = r->l->env;
+	uint32_t param, result;
+	int16_t message;
+	uint8_t *sp;
+
+	if (st->kind != CLASSIC_STUB_TOOLBOX || st->name == NULL || strcmp(st->name, "Pack0"))
+		return 0;
+	sp = cg_host(&env, cg_a(regs, 7));
+	if (classic_get16(sp + 4) != STANDARD_CDEF_SELECTOR)
+		return 0;
+	param = classic_get32(sp + 10);
+	message = (int16_t)classic_get16(sp + 14);
+	classic_mirror_before(&r->l->mirror);
+	/* the parameter of calcCRgns (2), calcCntlRgn (10) and calcThumbRgn (11) is a region; the others are values */
+	result = (uint32_t)classic_standard_cdef((int16_t)classic_get16(sp + 20), cg_ptr(&env, classic_get32(sp + 16)), message,
+		message == 2 || message == 10 || message == 11 ? cg_ptr(&env, param) : (void *)(uintptr_t)param);
+	classic_mirror_after(&r->l->mirror);
+	classic_put32(sp + 22, result);
+	cg_rts(&env, regs, 2);
+	return 1;
+}
+
 /* The stub of the System's 'LDEF' 0 (ClassicSystem.rsrc, Lists.r) reaches Darling's standard list definition through _Pack0 with a selector that is not
    one of the List Manager package's. The stack on entry: the stub's return address, the selector, the return address of the caller of the definition and
    its parameters (a list definition procedure, Pascal order: the message, selected, the cell's rectangle, the cell, dataOffset, dataLen, the list). The
@@ -2045,69 +2190,6 @@ static int serve_standard_ldef(struct run *r, struct tstate *t, const struct cla
 	return 1;
 }
 
-/* A register-based routine on the engine, for classic_gestalt.h: D0 in, D0 and A0 out. The registers of the trap being served are the starting
-   point, as in call_routine_on; like run_call68k it takes the engine lock if the Toolbox function that called it runs without it. */
-static const char *call_register_routine(struct run *r, struct tstate *t, uint32_t proc, uint32_t d0, uint32_t *d0_out, uint32_t *a0_out)
-{
-	const struct classic_glue_env *env = &r->l->env;
-	struct m68k_regs *regs;
-	uint8_t *saved_regs = t->regs;
-	uint32_t saved_at = t->regs_at, sp;
-	int st;
-
-	if (t != &r->main || t->depth >= NEST_MAX)
-		return "the routine cannot be run from here";
-	if (t->nest[t->depth].regs == NULL
-		&& !r->host->map(r->host->ctx, REG_BLOCK_BYTES, &t->nest[t->depth].regs, &t->nest[t->depth].regs_at))
-		return "no memory for the engine's registers";
-	regs = (struct m68k_regs *)t->nest[t->depth].regs;
-	memcpy(regs, saved_regs, sizeof *regs);
-	sp = (classic_get32((const uint8_t *)&regs->a[7]) - 4) & ~1u;
-	classic_put32(cg_host(env, sp), classic_stub_address(&r->l->img, 0));
-	classic_put32((uint8_t *)&regs->a[7], sp);
-	classic_put32((uint8_t *)&regs->d[0], d0);
-	classic_put32((uint8_t *)&regs->pc, proc);
-	t->regs = (uint8_t *)regs;
-	t->regs_at = t->nest[t->depth].regs_at;
-	t->depth++;
-	st = pump(r, t);
-	t->depth--;
-	t->regs = saved_regs;
-	t->regs_at = saved_at;
-	if (st == PUMP_EXIT)
-		quit_exit(r, 0);
-	if (st != PUMP_RETURN) {
-		print_unserved(r);
-		exit(CLASSIC_EXIT_FAILURE);
-	}
-	*d0_out = classic_get32((const uint8_t *)&regs->d[0]);
-	*a0_out = classic_get32((const uint8_t *)&regs->a[0]);
-	return NULL;
-}
-
-static const char *run_call68k_regs(void *ctx, uint32_t proc, uint32_t d0, uint32_t *d0_out, uint32_t *a0_out)
-{
-	struct run *r = ctx;
-	int took = !engine_held_by_me(r);
-	struct tstate *t;
-	const char *why;
-
-	if (took) {
-		__sync_fetch_and_add(&r->waiting, 1);
-		engine_lock(r);
-		__sync_fetch_and_sub(&r->waiting, 1);
-	}
-	if (took && r->ended) {
-		engine_unlock(r);
-		return "the run of the program has ended";
-	}
-	t = tstate_of(r);
-	why = t != NULL ? call_register_routine(r, t, proc, d0, d0_out, a0_out) : "no memory for the registers of the thread";
-	if (took)
-		engine_unlock(r);
-	return why;
-}
-
 /* NewGestalt ($A3AD) and ReplaceGestalt ($A5AD) of a 68k program share the stub of Gestalt (the slot of the trap number); the trap word in D1
    tells them apart. D0 is the selector, A0 the address of the selector function; D0 gives the result, and ReplaceGestalt gives the old
    function's address in A0. 1 when it was one of the two. */
@@ -2122,7 +2204,7 @@ static int serve_gestalt_register(struct run *r, struct tstate *t, const struct 
 	if (st->kind != CLASSIC_STUB_OS || st->name == NULL || strcmp(st->name, "Gestalt") || (op != 0x3AD && op != 0x5AD))
 		return 0;
 	if (op == 0x3AD) {
-		err = classic_gestalt_new_reg(&env, cg_d(regs, 0), cg_a(regs, 0));
+		err = classic_gestalt_new_68k(&env, cg_d(regs, 0), cg_a(regs, 0));
 	} else {
 		err = classic_gestalt_replace(&env, cg_d(regs, 0), cg_a(regs, 0), &old);
 		cg_set_a(regs, 0, old);
@@ -2527,6 +2609,9 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	struct classic_error e;
 	int status;
 
+	/* The trap dispatcher and the stubs are in ROM on a Macintosh: nothing may change them here either. A write to them ends the run with
+	   its report, instead of a failure somewhere later. */
+	mprotect(l->img.support.host, l->img.support.length, PROT_READ);
 	pthread_mutex_init(&r.lock, NULL);
 	r.report_unserved = getenv(CLASSIC_UNSERVED_ENV) != NULL && !strcmp(getenv(CLASSIC_UNSERVED_ENV), "report");
 	if (pthread_once(&states_once, states_key_make) != 0 || !states_key_ok || !host->map(host->ctx, REG_BLOCK_BYTES, &r.main.regs, &r.main.regs_at)) {
@@ -2558,7 +2643,6 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	pthread_mutex_unlock(&states_lock);
 	l->env.call68k = run_call68k;
 	l->env.call68k_irq = run_call68k_irq;
-	l->env.call68k_regs = run_call68k_regs;
 	l->env.is_68k_address = run_is_68k_address;
 	l->env.powerpc_callable = run_powerpc_callable;
 	l->env.read_guest = guest_read;
@@ -2605,7 +2689,6 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	pthread_mutex_unlock(&states_lock);
 	l->env.call68k = NULL;
 	l->env.call68k_irq = NULL;
-	l->env.call68k_regs = NULL;
 	l->env.is_68k_address = NULL;
 	l->env.powerpc_callable = NULL;
 	l->env.call_ctx = NULL;

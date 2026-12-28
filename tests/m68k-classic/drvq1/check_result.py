@@ -23,8 +23,12 @@ else:
         bad.append("DrvQHdr has qHead 0x%08x and qTail 0x%08x: the drive queue is empty" % (head, tail))
     if qtype != 1:
         bad.append("qType of the first element is %d, not 1" % qtype)
-    if drive == 0:
-        bad.append("dQDrive of the first element is 0")
+    if drive <= 2:
+        bad.append("dQDrive of the startup volume is %d: 1 and 2 are the floppy drives" % drive)
+    if ref < 0x8000:
+        bad.append("dQRefNum %d is not a driver reference number (negative)" % ref)
+    if fsid != 0:
+        bad.append("dQFSID is %d, not 0 (HFS)" % fsid)
     if size == 0:
         bad.append("the size of the first drive is 0 blocks")
 if bad:
