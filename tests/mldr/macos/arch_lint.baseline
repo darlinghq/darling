@@ -97,7 +97,6 @@ src/startup/mldr/macos/dyld-port/dl.sh	OLCF=(-arch arm64 -O2 -fno-stack-protecto
 src/startup/mldr/macos/dyld-port/dl.sh	clang -arch arm64 -O2 -Wall "$HERE/$g.c" -o "$REF/$g"
 src/startup/mldr/macos/dyld-port/dl.sh	clang -arch arm64 -O2 -Wall -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$D/ls" -lSystem "$HERE/dl_threads.c" -o "$R/app/dl_threads"
 src/startup/mldr/macos/dyld-port/dl.sh	clang -arch arm64 -O2 -Wall -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$LS" -lSystem "$HERE/$g.c" -o "$R/app/$g"
-src/startup/mldr/macos/dyld-port/dl.sh	clang -arch arm64 -O2 -Wno-everything -c "$1" -o "$D/unit_dl.o" && clang -arch arm64 -O2 -Wno-everything "$HERE/dl_unit.c" "$D/unit_dl.o" -o "$D/dl_unit" && "$D/dl_unit"
 src/startup/mldr/macos/dyld-port/dl.sh	clang -arch arm64 -O2 -dynamiclib -install_name "$REF/lib/libX.dylib" "$HERE/dl_libx.c" -o "$REF/lib/libX.dylib"
 src/startup/mldr/macos/dyld-port/dl.sh	clang -arch arm64 -O2 -dynamiclib -install_name "$REF/lib/libY.dylib" "$HERE/dl_liby.c" "$REF/lib/libX.dylib" -o "$REF/lib/libY.dylib"
 src/startup/mldr/macos/dyld-port/dl.sh	for l in z:Z w:W; do clang -arch arm64 -O2 -dynamiclib -install_name "$REF/lib/lib${l#*:}.dylib" "$HERE/dl_lib${l%:*}.c" -o "$REF/lib/lib${l#*:}.dylib"; sign "$REF/lib/lib${l#*:}.dylib"; done

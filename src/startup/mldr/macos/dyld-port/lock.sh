@@ -11,7 +11,7 @@ D="$OUT/lock"
 LS="$REPO/src/startup/mldr/macos/libsystem"
 export MUSL="${MUSL:-$REPO/build-macos/musl}"
 [ -x "$T/launch" ] && [ -x "$T/dyld" ] || { echo "FAIL: $T/launch and $T/dyld are missing; run run.sh"; exit 2; }
-limit() { perl -e 'alarm 40; exec @ARGV' -- "$@"; }
+limit() { perl -e 'alarm 60; exec @ARGV' -- "$@"; }
 mkdir -p "$D/mut" "$D/ls" "$D/root/usr/lib" "$D/root/app" "$D/work"
 R="$(cd "$D/root" && pwd -P)"
 sign() { codesign -s - -f "$@" 2> /dev/null; }

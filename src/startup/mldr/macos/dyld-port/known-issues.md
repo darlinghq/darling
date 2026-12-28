@@ -160,12 +160,16 @@ the Mach one.
   `dlopen` claims "in flight" before it takes dyld's lock; `dlsym` and `dlopen` wait until no other thread's dlopen is in flight; `dlclose` takes the lock first and
   checks the count while holding it (checking first leaves a gap, `dl_threads closerace` pins that with a test hook), and lets go and retries until the count is
   zero. The same window exists in upstream dyld; the thorough fix is a dyld patch that moves the mark out of that word, not made here.
-  A wait gives up after about 10 s of nanosleeps (100,000 sleeps of 100 us; each took about 384 us on this host, so roughly 4x that in wall time here; a cold first load of a fresh dylib took 2.6 s, 1 s failed cold runs) and then fails loudly instead of racing: `dlclose` returns -1, `dlsym` and `dlopen` return NULL, with the dlerror text `dlclose: timed
-  out waiting for a concurrent dlopen` (or `dlsym:` or `dlopen:`; `dl_threads timeout`). So an initialiser that waits on another thread's dlopen, dlsym or dlclose gets
-  an error after the limit, not a deadlock and not a corrupted image list. Left over: a `dlclose` from a caller that already holds dyld's lock (an add-image callback,
-  say) cannot let go of it and spins the full limit, then fails, while another thread's dlopen is in an initialiser. `dlsym`, `dlclose`, `dladdr` and the callback
-  registrations also hold dyld's lock; `_dyld_image_count` and `_dyld_get_image_*` do not. `dl_threads load` catches removing `dlclose`'s own lock
-  (mutation `dlclose_unlocked`); the check order (lock, then count) is pinned by `dl_threads closerace`.
+  A wait gives up after 30 s in which no dlopen of another thread ended, measured with `mach_absolute_time`, and only outermost dlopens count: a thread that keeps
+  losing to back to back loads goes on waiting while they complete (it has no bound while they do; 30 s measured against 5 ms loads with no gap; a short pause
+  between loads cut it to 3 ms), and a stuck initialiser that loads in a loop does not keep the wait alive. One nap counts for at most 1 s, so a stopped process does
+  not time out when it resumes; the clock stops while the Mac sleeps, on purpose. 30 s without progress: a cold load took 5.3 s on a machine at load 30. A wait that
+  runs out fails loudly instead of racing: `dlclose` returns -1, `dlsym` and `dlopen` return NULL, with the dlerror text `dlclose: timed out waiting for a concurrent
+  dlopen` (or `dlsym:` or `dlopen:`; `dl_threads timeout`). So an initialiser that waits on another thread's dlopen, dlsym or dlclose gets an error after the limit,
+  not a deadlock and not a corrupted image list. Left over: a `dlclose` from a caller that already holds dyld's lock (an add-image callback, say) cannot let go of it
+  and spins the full limit, then fails, while another thread's dlopen is in an initialiser. `dlsym`, `dlclose`, `dladdr` and the callback registrations also hold
+  dyld's lock; `_dyld_image_count` and `_dyld_get_image_*` do not. `dl_threads load`, repeated, catches removing `dlclose`'s own lock (mutation `dlclose_unlocked`, a
+  race); the check order (lock, then count) is pinned by `dl_threads closerace`.
 - **`pthread_exit` inside an `atexit` handler on the main thread** ends the process with status 0 and skips the remaining handlers (POSIX leaves it undefined; it does
   not hang).
 - **Limits**: 256 live threads (a static table keyed by `tpidrro_el0`, searched linearly), 64 keys, 4096 images with thread-local variables (`tlv.sh` tests 40). Past them the process stops with a message (or `pthread_key_create` returns EAGAIN).

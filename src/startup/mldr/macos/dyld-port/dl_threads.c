@@ -61,13 +61,27 @@ static void *succeeding(void *a) /* a thread that never fails sees no error, wha
 	return (void *)bad;
 }
 
-static volatile int started;
 static void *opener(void *a)
 {
-	started = 1;
 	return dlopen((const char *)a, RTLD_NOW | RTLD_GLOBAL);
 }
 static void nap_ms(long ms) { struct { long s, n; } t = { 0, ms * 1000000 }; nanosleep(&t, 0); }
+
+/* Opens libCh (dl_libctor.c) on *t and returns once its initialiser runs; the initialiser ends when hold_end is written. */
+static int hold_began, hold_end;
+static void open_held(pthread_t *t)
+{
+	int began[2], end[2];
+	char b;
+	pipe(began);
+	pipe(end);
+	dup2(began[1], 100);
+	dup2(end[0], 101);
+	hold_began = began[0]; hold_end = end[1];
+	pthread_create(t, 0, opener, "/app/lib/libCh.dylib");
+	read(began[0], &b, 1);
+}
+static void let_go(void) { libsystem_dl_test_pause = 0; write(hold_end, "x", 1); } /* the hook (a call waits for the initialiser); also ends one that no call waited for */
 
 static volatile int cb_armed, cb_active;
 static void slow_cb(const struct mach_header *m, intptr_t s)
@@ -80,13 +94,12 @@ static void *armed_open(void *a) { cb_armed = 1; return dlopen((const char *)a, 
 /* closerace: B's dlclose is held (by the test hook) after its check and before its lock until A's initialiser runs; the image B's dlclose removes
  * must not be removed while that initialiser still runs. */
 static volatile int b_in_hook, release_b, removed_early, in_pipe;
-static int pipe_rd;
-static void hold_b(void) { b_in_hook = 1; while (!release_b) {} libsystem_dl_test_pause = 0; }
+static void hold_b(void) { if (b_in_hook) { let_go(); return; } b_in_hook = 1; while (!release_b) {} }
 static void on_remove(const struct mach_header *m, intptr_t s)
 {
 	char c;
 	(void)m; (void)s;
-	if (in_pipe && read(pipe_rd, &c, 1) != 1) removed_early = 1; /* the end byte is not there yet */
+	if (in_pipe && read(hold_began, &c, 1) != 1) removed_early = 1; /* the end byte is not there yet */
 }
 static void *closer(void *a) { return (void *)(long)dlclose(a); }
 
@@ -121,11 +134,11 @@ int main(int argc, char **argv)
 	void *r[CBS];
 	const char *mode = argc > 1 ? argv[1] : "load";
 	if (!strcmp(mode, "gate")) { /* a dlsym during another thread's initialiser waits for it */
-		pthread_create(&t[0], 0, opener, "/app/lib/libCg.dylib");
-		while (!started) {}
-		nap_ms(100);
+		open_held(&t[0]);
+		libsystem_dl_test_pause = let_go;
 		int *done = dlsym(RTLD_DEFAULT, "ctor_done");
 		printf("dlsym waited for the other thread's initialiser: %s\n", done && *done ? "yes" : "NO");
+		let_go(); /* for a dlsym that did not wait */
 		pthread_join(t[0], 0);
 	} else if (!strcmp(mode, "lock")) { /* while a thread is inside dlopen's locked region, dlopen, dlsym, dlclose and dladdr of another wait */
 		const char *op[4] = { "dlopen", "dlsym", "dlclose", "dladdr" };
@@ -145,29 +158,22 @@ int main(int argc, char **argv)
 			if (k == 0 && other) dlclose(other);
 		}
 	} else if (!strcmp(mode, "closerace")) {
-		int p[2];
-		char c;
 		void *keep = dlopen("/app/lib/libZ4.dylib", RTLD_NOW);
-		pipe(p);
-		dup2(p[1], 100); /* the initialiser writes here */
-		pipe_rd = p[0];
 		_dyld_register_func_for_remove_image(on_remove);
 		libsystem_dl_test_pause = hold_b;
 		pthread_create(&t[1], 0, closer, keep);
 		while (!b_in_hook) {}
-		pthread_create(&t[0], 0, opener, "/app/lib/libCs.dylib");
-		read(pipe_rd, &c, 1); /* the initialiser has started */
-		fcntl(pipe_rd, 4 /* F_SETFL */, 4 /* O_NONBLOCK */);
+		open_held(&t[0]);
+		fcntl(hold_began, 4 /* F_SETFL */, 4 /* O_NONBLOCK */);
 		in_pipe = 1;
 		release_b = 1;
 		pthread_join(t[1], &r[1]);
+		let_go(); /* for a dlclose that did not wait */
 		pthread_join(t[0], &r[0]);
 		printf("dlclose collected images only after the other thread's initialiser finished: %s\n", removed_early ? "NO" : "yes");
 	} else if (!strcmp(mode, "timeout")) { /* a wait that runs out fails the call loudly, naming the cause */
 		void *keep = dlopen("/app/lib/libZ4.dylib", RTLD_NOW);
-		pthread_create(&t[0], 0, opener, "/app/lib/libCg.dylib");
-		while (!started) {}
-		nap_ms(60);
+		open_held(&t[0]); /* it runs until all three calls gave up */
 		libsystem_dl_test_wait_ms = 30;
 		char e1[80], e2[80], e3[80];
 		int c = dlclose(keep);
@@ -177,19 +183,15 @@ int main(int argc, char **argv)
 		void *o = dlopen("/app/lib/libZ1.dylib", RTLD_NOW);
 		snprintf(e3, sizeof e3, "%s", dlerror() ?: "-");
 		printf("dlclose %d [%s]\ndlsym %s [%s]\ndlopen %s [%s]\n", c, e1, sy ? "found" : "NULL", e2, o ? "opened" : "NULL", e3);
+		write(hold_end, "e", 1);
 		pthread_join(t[0], 0);
-		libsystem_dl_test_wait_ms = 10000;
+		libsystem_dl_test_wait_ms = 30000;
 		printf("afterwards dlclose %d\n", dlclose(keep));
 	} else if (!strcmp(mode, "join")) { /* an initialiser that waits for another thread's dlsym still finishes */
-		int p[2];
 		libsystem_dl_test_wait_ms = 1000; /* the real limit is longer */
-		pipe(p);
-		dup2(p[0], 100);
-		pthread_create(&t[0], 0, opener, "/app/lib/libCj.dylib");
-		while (!started) {}
-		nap_ms(100);
+		open_held(&t[0]);
 		dlsym(RTLD_DEFAULT, "puts");
-		write(p[1], "x", 1);
+		write(hold_end, "x", 1);
 		pthread_join(t[0], &r[0]);
 		printf("an initialiser waiting for another thread's dlsym finished: %s\n", r[0] ? "yes" : "NO");
 	} else if (!strcmp(mode, "load")) {
