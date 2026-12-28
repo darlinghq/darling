@@ -144,26 +144,26 @@ main:
 	subq.w #2,sp
 	pea second_name(pc)
 	.word _OpenResFile
-	move.w (sp)+,G_RECORD + R_REFS(a5)
+	move.w (sp)+,d4
 	subq.w #2,sp
 	pea third_name(pc)
 	.word _OpenResFile
-	move.w (sp)+,G_RECORD + R_REFS + 2(a5)
+	move.w (sp)+,d5
 	bsr top_map
 	move.l #0x00FFFFF0,16(a1)	| the next handle of the top map: garbage
-	move.w G_RECORD + R_REFS(a5),-(sp)
+	move.w d4,-(sp)
 	.word _CloseResFile
 	bsr top_map
 	clr.l 16(a1)			| and NIL
-	move.w G_RECORD + R_REFS + 2(a5),-(sp)
+	move.w d5,-(sp)
 	.word _CloseResFile
 	subq.w #2,sp
 	pea fourth_name(pc)
 	.word _OpenResFile
-	move.w (sp)+,G_RECORD + R_REFS + 4(a5)
+	move.w (sp)+,d6
 	move.l LM_TOP_MAP_HNDL,a0
 	.word _DisposeHandle
-	move.w G_RECORD + R_REFS + 4(a5),-(sp)
+	move.w d6,-(sp)
 	.word _CloseResFile
 	move.l #1,G_RECORD + R_SURVIVED(a5)
 	| the result file
