@@ -23,7 +23,7 @@ mach_build
 
 rm -rf "$TM"; mkdir -p "$R/usr/lib" "$R/app" "$H" "$TM/gl"
 if [ ! -x "$PREBUILT_DYLD_DIR/dyld" ]; then
-	rm -rf "$TM/extb"; cp -R "$CXX_EXT" "$TM/extb" && OUT="$PREBUILT_DYLD_DIR" EXT="$TM/extb" JOBS=2 "$DYLD_DIR/build.sh" > "$TM/dyld.build" 2>&1 || { tail -20 "$TM/dyld.build"; exit 2; }
+	rm -rf "$TM/extb"; cp -cR "$CXX_EXT" "$TM/extb" && OUT="$PREBUILT_DYLD_DIR" EXT="$TM/extb" JOBS=2 "$DYLD_DIR/build.sh" > "$TM/dyld.build" 2>&1 || { tail -20 "$TM/dyld.build"; exit 2; }
 fi
 CF=(-arch "$HOST_ARCH" -O2 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr")
 clang "${CF[@]}" -c "$MLDR/macho_map.c" -o "$TM/macho_map.o"
@@ -193,11 +193,11 @@ probe sdk_min_form_any_platform libsystem_dyld_objc.c 's/c\[1\] >= 16 \&\& want.
 probe notifier_lock_and_unlock_removed libsystem_dyld_objc.c 's/libsystem_dyld_lock();//;s/libsystem_dyld_unlock();//' threads_ok '^OVERLAP:'
 probe notifier_unlock_removed libsystem_dyld_objc.c 's/libsystem_dyld_unlock();//' threads_ok rc=142
 
-# dyld2 itself: a private copy of the sources, one line changed, built with the repo's build.sh (the whole dyld: no object is reused)
+# dyld2 itself: a private copy of the sources (cp -c: a clone on APFS, about 5 MiB instead of 150), one line changed, built with the repo's build.sh (the whole dyld: no object is reused)
 EXTM="$TM/extm"
 dyld_mutant() { # NAME SED: $MUTDYLD is the built dyld
 	local name="$1" expr="$2"
-	[ -d "$EXTM" ] || cp -R "$CXX_EXT" "$EXTM"
+	[ -d "$EXTM" ] || cp -cR "$CXX_EXT" "$EXTM"
 	cp "$EXTM/dyld/src/dyld2.cpp" "$TM/dyld2.cpp.orig"
 	sed -i '' -e "$expr" "$EXTM/dyld/src/dyld2.cpp"
 	cmp -s "$TM/dyld2.cpp.orig" "$EXTM/dyld/src/dyld2.cpp" && { echo "FAIL: dyld probe $name changed nothing"; exit 6; }
@@ -213,7 +213,7 @@ dyld_probe() { # NAME SED
 }
 # a control: the same build, nothing changed, must pass, or the two probes below prove nothing
 dyld_control() {
-	[ -d "$EXTM" ] || cp -R "$CXX_EXT" "$EXTM"
+	[ -d "$EXTM" ] || cp -cR "$CXX_EXT" "$EXTM"
 	mkdir -p "$TM/dyldm_control"
 	EXT="$EXTM" OUT="$TM/dyldm_control" JOBS=2 "$DYLD_DIR/build.sh" > "$TM/dyldm_control.build" 2>&1 || { echo "FAIL: control dyld did not build"; tail -5 "$TM/dyldm_control.build"; exit 6; }
 	codesign -s - -f "$TM/dyldm_control/dyld" 2> /dev/null
