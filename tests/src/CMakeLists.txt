@@ -549,7 +549,26 @@ foreach (entry IN ITEMS
 		"libkqueue_kevent_interrupted_timeout|libkqueue/tests/kevent-interrupted-timeout.c||"
 		"network_nw_framer_message|libnetwork/tests/nw-framer-message.c|Network|"
 		"network_nw_framer_not_ready|libnetwork/tests/nw-framer-not-ready.c|Network|"
-		"network_nw_framer_object_values|libnetwork/tests/nw-framer-object-values.m|Network|")
+		"network_nw_framer_object_values|libnetwork/tests/nw-framer-object-values.m|Network|"
+		"appkit_accessibility_actions|cocotron/tests/appkit-accessibility-actions.m|AppKit|DISPLAY"
+		"appkit_collection_view_display_calls|cocotron/tests/appkit-collection-view-display-calls.m|AppKit|DISPLAY"
+		"appkit_light_system_font|cocotron/tests/appkit-light-system-font.m|AppKit|DISPLAY"
+		"appkit_menu_keys_empty_submenu|cocotron/tests/appkit-menu-keys-empty-submenu.m|AppKit|DISPLAY"
+		"appkit_popover_touchbar_item|cocotron/tests/appkit-popover-touchbar-item.m|AppKit|DISPLAY"
+		"appkit_secure_event_input|cocotron/tests/appkit-secure-event-input.m|AppKit,Carbon|DISPLAY"
+		"appkit_segmented_control_alignment|cocotron/tests/appkit-segmented-control-alignment.m|AppKit|DISPLAY"
+		"appkit_system_symbol_glyphs|cocotron/tests/appkit-system-symbol-glyphs.m|AppKit|DISPLAY"
+		"appkit_table_column_autobinding|cocotron/tests/appkit-table-column-autobinding.m|AppKit|DISPLAY"
+		"appkit_table_scroll_document|cocotron/tests/appkit-table-scroll-document.m|AppKit|DISPLAY"
+		"appkit_table_view_reuse|cocotron/tests/appkit-table-view-reuse.m|AppKit|DISPLAY"
+		"appkit_touchbar_customization|cocotron/tests/appkit-touchbar-customization.m|AppKit|DISPLAY"
+		"appkit_unbound_keys_insert_nothing|cocotron/tests/appkit-unbound-keys-insert-nothing.m|AppKit|DISPLAY"
+		"appkit_window_application_defined_event|cocotron/tests/appkit-window-application-defined-event.m|AppKit|DISPLAY"
+		"appkit_argument_documents_non_document_apps|cocotron/tests/appkit-argument-documents-non-document-apps.m|AppKit|DISPLAY"
+		"quartzcore_metal_layer_change_while_rendering|cocotron/tests/quartzcore-metal-layer-change-while-rendering.m|AppKit,Metal,QuartzCore|DISPLAY"
+		"xnu_terminal_stop|xnu/darling/tests/terminal-stop.c||"
+		"xnu_sigcont_handler|xnu/darling/tests/sigcont-handler.c||"
+		"darlingserver_raise_stop|darlingserver/tests/raise-stop.c||")
 	string(REPLACE "|" ";" entry "${entry};")
 	list(GET entry 0 name)
 	list(GET entry 1 source)
@@ -2250,6 +2269,8 @@ if (TARGET FMCoreLite AND TARGET FMF AND TARGET FindMyDevice AND TARGET Bluetoot
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
 		add_dependencies(small_private_frameworks_${arch} FMCoreLite FMF FindMyDevice BluetoothManager BluetoothServices BackgroundTaskManagement CloudDocs CloudSharing FamilyCircleUI CoreBluetoothUI CoreMediaStream)
 	endforeach()
+	# the functions of the small private frameworks
+	darling_guest_test(small_private_functions ARC ARCHS ${DARLING_ARCHS_64BIT})
 endif()
 
 # The names and functions of Navigation
@@ -3820,6 +3841,9 @@ darling_guest_test(accessibility_value LIBRARIES CoreFoundation ApplicationServi
 darling_guest_test(accessibility_element LIBRARIES CoreFoundation ApplicationServices)
 darling_guest_test(accessibility_client_errors LIBRARIES CoreFoundation ApplicationServices)
 
+# vImage: the half-float vector names
+darling_guest_test(vimage_vector_half LIBRARIES Accelerate)
+
 # The Swift overlays of CoreMedia, CoreGraphics paths and CoreText line heights
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftCoreMedia AND TARGET swiftCoreText AND "x86_64" IN_LIST DARLING_ARCHS)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
@@ -3855,6 +3879,59 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftCoreMedia AND TARGET swiftCoreText AND
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
+endif()
+
+# Further Swift overlays. An entry is name|modules|module map.
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftCloudKit AND TARGET swiftGroupActivities AND TARGET swiftTeaDB AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	foreach (entry IN ITEMS
+			"cloudkit|CloudKit,Foundation|"
+			"group_activities|GroupActivities,Combine,Foundation|"
+			"appstate|AppState|"
+			"teadb|TeaDB|"
+			"coredata_store_type|CoreData,Foundation|"
+			"extensionfoundation|ExtensionFoundation,Foundation|"
+			"foundation_undo_messages|Foundation|"
+			"uttype_passes|UniformTypeIdentifiers,Foundation|"
+			"appkit_text_formatting|AppKit,Foundation|"
+			"mlmodelspecification|MLModelSpecification,Foundation|"
+			"universalhid|UniversalHID,Foundation|UniversalHID/shims/module.modulemap")
+		string(REPLACE "|" ";" entry "${entry};")
+		list(GET entry 0 name)
+		list(GET entry 1 modules)
+		list(GET entry 2 modulemap)
+		string(REPLACE "," ";" modules "${modules}")
+		set(flags -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+		if (modulemap)
+			list(APPEND flags -Xcc -fmodule-map-file=${swift_dir}/overlays/${modulemap})
+		endif()
+		set(target ${name}_swift_x86_64)
+		add_darling_swift_object(${name}_swift_test PROGRAM
+			SOURCES "${swift_dir}/overlays/tests/${name}.swift"
+			MODULES ${modules}
+			FLAGS ${flags})
+		add_darling_executable(${target} ARCHS x86_64 SOURCES ${${name}_swift_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		set(libraries Foundation objc "${swift_dir}/libswiftCore.dylib")
+		foreach (module IN LISTS modules)
+			# An overlay without a C framework of its own has only the swift target.
+			if (TARGET ${module} OR NOT TARGET swift${module})
+				list(APPEND libraries ${module})
+			endif()
+			if (TARGET swift${module})
+				list(APPEND libraries swift${module})
+			endif()
+		endforeach()
+		list(REMOVE_DUPLICATES libraries)
+		target_link_libraries(${target} ${libraries})
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+	# These two print their result and always exit with 0.
+	set_tests_properties(appstate_swift_x86_64 teadb_swift_x86_64 PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL" PASS_REGULAR_EXPRESSION "PASS")
 endif()
 
 # CoreMedia H.264 parameter sets, VideoToolbox compression sizes
