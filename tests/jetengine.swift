@@ -336,5 +336,21 @@ check(log == ["hat in empty"], "the added implementation runs")
 check(outcomes == [.performed, .unsupported], "an action without one is unsupported")
 _ = FlowActionPresentation.stackPush
 
+import Foundation
+import JetEngineShims
+// JSON, automation, bag and account.
+_ = JSONObject(wrapping: ["a": 1])
+_ = AutomationSemantics.page(name: "p", id: 1).attribute(key: "k", value: nil)
+_ = AutomationSemantics.shelf("s", id: 1, parentId: nil)
+_ = AutomationSemantics.shelfItemSubComponent(itemKind: "k", id: nil, parentId: nil)
+_ = AutomationSemantics.productPage(elementName: "e", id: nil, parentId: nil)
+_ = AutomationSemantics.onboarding(elementName: "e", id: nil, parentId: nil)
+_ = Bag.Profile(name: "n", version: "1")
+final class NoBag: NSObject, AMSBagProtocol {}
+let amsBag = NoBag()
+let bag = Bag(amsBag: amsBag)
+check(bag.isExpired && bag.amsBag as AnyObject === amsBag, "the bag is expired and hands out what it was given")
+if case .none = ACAccountStore().activeAccount { check(true, "nobody is signed in") } else { check(false, "nobody is signed in") }
+
 print("failures \(failures)")
 exit(failures == 0 ? 0 : 1)

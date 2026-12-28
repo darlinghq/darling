@@ -19,7 +19,7 @@ generate_sdk_framework(JetEngine
 if (TARGET swiftDispatch AND TARGET swiftFoundation)
 	set(DARLING_LIB_64BIT_ONLY TRUE)
 	set(jetengine_fat)
-	set(jetengine_libraries system objc Foundation)
+	set(jetengine_libraries system objc Foundation Accounts)
 else()
 	set(jetengine_fat FAT)
 	set(jetengine_libraries system)
@@ -46,6 +46,7 @@ if (TARGET swiftDispatch AND TARGET swiftFoundation)
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/ObjectGraph.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/OpaqueMetatype.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Promise.swift"
+			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Services.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Actions.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Pages.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Metrics.swift"
@@ -56,8 +57,10 @@ if (TARGET swiftDispatch AND TARGET swiftFoundation)
 		MODULES Dispatch Foundation
 		# Other Swift code imports it with SUBDIR_MODULES JetEngine/JetEngine.
 		MODULE_SUBDIR JetEngine
+		# Code that imports JetEngine needs this module map too.
 		# No autolinking: the framework names its Swift libraries below.
-		FLAGS -enable-library-evolution -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
+		FLAGS -Xcc "-fmodule-map-file=${CMAKE_CURRENT_SOURCE_DIR}/swift/shims/module.modulemap"
+			-enable-library-evolution -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
 	target_sources(JetEngine PRIVATE ${JetEngine_OBJECT})
 	set_property(TARGET JetEngine APPEND_STRING PROPERTY LINK_FLAGS
 		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-alias_list,${CMAKE_CURRENT_SOURCE_DIR}/swift/aliases.txt\" \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\"")
