@@ -283,10 +283,10 @@ static void free_block(struct classic_zone *z, size_t i)
 
 /* ---- master pointers ---- */
 
-static struct classic_zone_master *slot_of(const struct classic_zone *z, uint32_t h)
+static struct classic_zone_chunk *chunk_of(const struct classic_zone *z, uint32_t h)
 {
 	size_t lo = 0, hi = z->nchunks;
-	const struct classic_zone_chunk *c;
+	struct classic_zone_chunk *c;
 
 	/* the last chunk that starts at or below h */
 	while (lo < hi) {
@@ -302,7 +302,23 @@ static struct classic_zone_master *slot_of(const struct classic_zone *z, uint32_
 	c = &z->chunks[lo - 1];
 	if (h - c->addr >= MASTER_BYTES || ((h - c->addr) & 3u) != 0)
 		return NULL;
-	return (struct classic_zone_master *)&c->m[(h - c->addr) / 4];
+	return c;
+}
+
+static struct classic_zone_master *slot_of(const struct classic_zone *z, uint32_t h)
+{
+	struct classic_zone_chunk *c = chunk_of(z, h);
+
+	return c != NULL ? &c->m[(h - c->addr) / 4] : NULL;
+}
+
+/* A master pointer's entry in the table, or what guest memory holds for it, changes: its block is published anew */
+static void touch(const struct classic_zone *z, uint32_t h)
+{
+	struct classic_zone_chunk *c = chunk_of(z, h);
+
+	if (c != NULL)
+		c->changed = 1;
 }
 
 /* the master pointers carry flag bytes while they are published, in a zone of 24-bit addressing only: with 32-bit addressing the
@@ -319,6 +335,7 @@ static void set_data(struct classic_zone *z, uint32_t master, uint32_t data)
 	struct classic_zone_master *s = slot_of(z, master);
 
 	s->data = data;
+	touch(z, master);
 	classic_put32(host(z, master), flagged(z) && data ? (uint32_t)s->flags << 24 | data : data);
 }
 
@@ -643,6 +660,7 @@ void classic_zone_more_masters(struct classic_zone *z)
 		memmove(z->chunks + i + 1, z->chunks + i, (z->nchunks - i) * sizeof *z->chunks);
 		memset(&z->chunks[i], 0, sizeof z->chunks[0]);
 		z->chunks[i].addr = at;
+		z->chunks[i].changed = 1;
 		z->free_chunk = 0;
 	}
 	memset(host(z, at), 0, MASTER_BYTES);
@@ -662,6 +680,7 @@ static uint32_t alloc_master(struct classic_zone *z)
 			for (j = 0; j < CLASSIC_ZONE_MASTERS; j++)
 				if (!z->chunks[i].m[j].used) {
 					z->chunks[i].m[j] = (struct classic_zone_master){ .used = 1 };
+					z->chunks[i].changed = 1;
 					classic_put32(host(z, z->chunks[i].addr + 4u * j), 0);
 					return z->chunks[i].addr + 4u * j;
 				}
@@ -845,6 +864,7 @@ void classic_zone_dispose_handle(struct classic_zone *z, uint32_t h)
 			free_block(z, i);
 	}
 	*s = (struct classic_zone_master){ 0 };
+	touch(z, h);
 }
 
 int32_t classic_zone_ptr_size(struct classic_zone *z, uint32_t p)
@@ -1239,6 +1259,7 @@ void classic_zone_set_state(struct classic_zone *z, uint32_t h, uint8_t flags)
 	s = used_slot(z, h);
 	if (s) {
 		s->flags = flags;
+		touch(z, h);
 		flags_changed(z, s);
 	}
 }
@@ -1251,6 +1272,7 @@ void classic_zone_set_flags(struct classic_zone *z, uint32_t h, uint8_t mask, ui
 	s = used_slot(z, h);
 	if (s) {
 		s->flags = (uint8_t)((s->flags & ~mask) | (value & mask));
+		touch(z, h);
 		flags_changed(z, s);
 	}
 }
@@ -1341,51 +1363,163 @@ void classic_zone_reserve(struct classic_zone *z, int32_t need)
 
 /* ---- the master pointers in guest memory ---- */
 
-/* Both run around every trap, over every master pointer of the zone, so a block of them (contiguous in guest memory) is found once */
+/* Both run around every trap. A program rarely writes a master pointer, so a block of them (contiguous in guest memory) is compared
+   with what was published and gone through only where one of the two differs, or the table has changed. */
+
+static int unwritten(const struct classic_zone_chunk *c, const uint8_t *p)
+{
+	uint32_t difference = 0;
+	unsigned j;
+
+	for (j = 0; j < CLASSIC_ZONE_MASTERS; j += 4) {
+		uint32_t w[4];
+
+		memcpy(w, p + 4u * j, sizeof w);
+		difference |= (w[0] ^ c->shadow[j]) | (w[1] ^ c->shadow[j + 1]) | (w[2] ^ c->shadow[j + 2]) | (w[3] ^ c->shadow[j + 3]);
+	}
+	return difference == 0;
+}
+
+/* takes the flag bytes a block of master pointers holds and leaves the plain addresses */
+static void absorb_block(struct classic_zone_chunk *c, uint8_t *p, int addr24)
+{
+	struct classic_zone_master *m = c->m;
+	unsigned j;
+
+	for (j = 0; j < CLASSIC_ZONE_MASTERS; j++, m++, p += 4) {
+		uint32_t v;
+
+		if (!m->used)
+			continue;
+		v = classic_get32(p);
+		if (addr24 && (m->data != 0 || v != 0))  /* a NIL master pointer that is still 0 has no new flags to read */
+			m->flags = (uint8_t)(v >> 24);
+		if (v != m->data)
+			classic_put32(p, m->data);
+	}
+}
+
+#ifdef CLASSIC_ZONE_CHECK
+/* For the tests: the table and the block are as going through every master pointer would have left them */
+static void check_absorbed(const struct classic_zone_chunk *c, const uint8_t *p, const uint8_t *before, const uint8_t *flags, int addr24)
+{
+	unsigned j;
+
+	for (j = 0; j < CLASSIC_ZONE_MASTERS; j++) {
+		const struct classic_zone_master *m = &c->m[j];
+		const uint32_t v = classic_get32(before + 4u * j);
+
+		if (m->used && (m->flags != (addr24 && (m->data != 0 || v != 0) ? (uint8_t)(v >> 24) : flags[j])
+				|| classic_get32(p + 4u * j) != m->data))
+			abort();
+	}
+}
+
+/* For the tests: a block that is not published anew has the entries it was published with */
+static void check_unchanged(const struct classic_zone_chunk *c)
+{
+	unsigned j;
+
+	for (j = 0; j < CLASSIC_ZONE_MASTERS; j++) {
+		const struct classic_zone_master *m = &c->m[j], *was = &c->published_m[j];
+
+		if (m->used != was->used || (m->used && (m->data != was->data || m->flags != was->flags)))
+			abort();
+	}
+}
+#endif
+
 void classic_zone_absorb(struct classic_zone *z)
 {
 	const int addr24 = z->env->addr_mask != 0;
 	size_t i;
-	unsigned j;
+	unsigned k;
 
 	/* master pointers that are not published carry no flag bytes to read: absorbing them again would clear every block's flags */
 	if (!z->published)
 		return;
 	z->published = 0;
 	for (i = 0; i < z->nchunks; i++) {
-		struct classic_zone_master *m = z->chunks[i].m;
-		uint8_t *p = host(z, z->chunks[i].addr);
+		struct classic_zone_chunk *c = &z->chunks[i];
+		uint8_t *p = host(z, c->addr);
+#ifdef CLASSIC_ZONE_CHECK
+		uint8_t before[MASTER_BYTES], flags[CLASSIC_ZONE_MASTERS];
+		unsigned n;
 
-		for (j = 0; j < CLASSIC_ZONE_MASTERS; j++, m++, p += 4) {
-			uint32_t v;
+		memcpy(before, p, MASTER_BYTES);
+		for (n = 0; n < CLASSIC_ZONE_MASTERS; n++)
+			flags[n] = c->m[n].flags;
+#endif
+		if (!c->changed && unwritten(c, p)) {
+#ifdef CLASSIC_ZONE_CHECK
+			check_unchanged(c);
+#endif
+			/* as published: only the flag bytes are to be taken out again */
+			for (k = 0; k < 2; k++) {
+				uint32_t bits;
 
-			if (!m->used)
-				continue;
-			v = classic_get32(p);
-			if (addr24 && (m->data != 0 || v != 0))  /* a NIL master pointer that is still 0 has no new flags to read */
-				m->flags = (uint8_t)(v >> 24);
-			if (v != m->data)
-				classic_put32(p, m->data);
+				for (bits = c->flagged[k]; bits != 0; bits &= bits - 1u) {
+					const unsigned j = 32u * k + (unsigned)__builtin_ctz(bits);
+
+					classic_put32(p + 4u * j, c->m[j].data);
+				}
+			}
+		} else {
+			c->changed = 1;
+			absorb_block(c, p, addr24);
 		}
+#ifdef CLASSIC_ZONE_CHECK
+		check_absorbed(c, p, before, flags, addr24);
+#endif
 	}
 }
 
 void classic_zone_publish(struct classic_zone *z)
 {
-	size_t i;
-	unsigned j;
-
-	z->published = 1;
 	/* with 32-bit addressing a published master pointer is the plain address, which guest memory already holds: absorb wrote it, and
 	   every change since was written through at once (set_data, alloc_master) */
-	if (z->env->addr_mask == 0)
-		return;
-	for (i = 0; i < z->nchunks; i++) {
-		const struct classic_zone_master *m = z->chunks[i].m;
-		uint8_t *p = host(z, z->chunks[i].addr);
+	const int addr24 = z->env->addr_mask != 0;
+	size_t i;
+	unsigned j, k;
 
-		for (j = 0; j < CLASSIC_ZONE_MASTERS; j++, m++, p += 4)
-			if (m->used)
-				classic_put32(p, m->data ? (uint32_t)m->flags << 24 | m->data : 0);
+	z->published = 1;
+	for (i = 0; i < z->nchunks; i++) {
+		struct classic_zone_chunk *c = &z->chunks[i];
+		uint8_t *p = host(z, c->addr);
+
+		if (c->changed) {
+			c->flagged[0] = c->flagged[1] = 0;
+			if (addr24)
+				for (j = 0; j < CLASSIC_ZONE_MASTERS; j++) {
+					const struct classic_zone_master *m = &c->m[j];
+
+					if (!m->used)
+						continue;
+					classic_put32(p + 4u * j, m->data ? (uint32_t)m->flags << 24 | m->data : 0);
+					if (m->data != 0 && m->flags != 0)
+						c->flagged[j / 32u] |= 1u << (j % 32u);
+				}
+			memcpy(c->shadow, p, MASTER_BYTES);
+			c->changed = 0;
+#ifdef CLASSIC_ZONE_CHECK
+			memcpy(c->published_m, c->m, sizeof c->m);
+#endif
+		} else {
+#ifdef CLASSIC_ZONE_CHECK
+			check_unchanged(c);
+#endif
+			for (k = 0; k < 2; k++) {
+				uint32_t bits;
+
+				for (bits = c->flagged[k]; bits != 0; bits &= bits - 1u) {
+					const unsigned n = 32u * k + (unsigned)__builtin_ctz(bits);
+					const struct classic_zone_master *m = &c->m[n];
+
+					/* what a call copied over a master pointer (_BlockMove) stays, as for one without flags: absorb reads it */
+					if (classic_get32(p + 4u * n) == m->data)
+						classic_put32(p + 4u * n, (uint32_t)m->flags << 24 | m->data);
+				}
+			}
+		}
 	}
 }

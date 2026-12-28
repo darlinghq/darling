@@ -270,6 +270,9 @@ add_test(NAME classic_blocks COMMAND test_classic_blocks)
 add_library(classic_zone STATIC classic_zone.c)
 target_include_directories(classic_zone PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(classic_zone PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
+if (CLASSIC_ZONE_CHECK)  # the option of LaunchCFMApp
+	target_compile_definitions(classic_zone PUBLIC CLASSIC_ZONE_CHECK)
+endif ()
 add_executable(test_classic_zone ${CLASSIC_TESTS}/check_zone.c)
 target_compile_options(test_classic_zone PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_classic_zone PRIVATE ${CLASSIC_TESTS})
@@ -287,6 +290,9 @@ add_library(classic_mem STATIC classic_mem.c classic_ppcmem.c classic_zone.c cla
 target_include_directories(classic_mem PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(classic_mem PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 target_link_libraries(classic_mem PUBLIC classic_blocks classic_image classic_glue classic_grafport)
+if (CLASSIC_ZONE_CHECK)
+	target_compile_definitions(classic_mem PUBLIC CLASSIC_ZONE_CHECK)
+endif ()
 
 # Shadow GrafPort and CGrafPort manager (plan task T1a).
 add_library(classic_grafport STATIC classic_grafport.c classic_grafport_traps.c classic_grafport_sync.c classic_qdprocs.c)
