@@ -104,6 +104,9 @@ echo "== guest vs host (differential), the event order, and the no-cache answers
 guest_ok "$MD/libSystem.B.dylib" "$TM/dyld" || { echo "FAIL: guest rc=$rc"; cat "$TM/why.out"; cat "$TM/guest.out"; head -c 300 "$TM/guest.err"; exit 4; }
 echo "  ok: $(grep -c '^pub\.' "$TM/host.out") public lines identical, 15 events in order, 11 private checks ok"
 
+for i in $(seq 20); do guest_ok "$MD/libSystem.B.dylib" "$TM/dyld" || { echo "FAIL: clean repeat $i: rc=$rc"; cat "$TM/why.out"; exit 4; }; done
+echo "  ok: 20 more clean runs"
+
 echo "== an os-version set without a row stops the process"
 guest_run "$MD/libSystem.B.dylib" "$TM/dyld" badset
 { [ "$rc" = 72 ] && grep -q 'does not know this os-version set' "$TM/guest.err" && ! grep -q answered "$TM/guest.out"; } || { echo "FAIL: badset rc=$rc"; head -c 300 "$TM/guest.err"; exit 4; }
@@ -145,15 +148,20 @@ echo "== the notifier under threads"
 threads_ok() {
 	SECS=25 guest_run "$1" "$2" threads
 	[ "$rc" = 0 ] || { echo "rc=$rc" > "$TM/why.out"; return 1; }
-	[ "$(grep -c '^priv\.threads_.*=ok$' "$TM/guest.out")" = 5 ] || { grep threads "$TM/guest.out" > "$TM/why.out"; return 1; }
+	[ "$(grep -c '^priv\.threads_.*=ok$' "$TM/guest.out")" = 4 ] || { grep threads "$TM/guest.out" > "$TM/why.out"; return 1; }
 }
 threads_ok "$MD/libSystem.B.dylib" "$TM/dyld" || { echo "FAIL: threads rc=$rc"; cat "$TM/guest.out"; head -c 300 "$TM/guest.err"; exit 4; }
 echo "  ok: $(grep '^threads=' "$TM/guest.out")"
 
 echo "== mutation probes (each must be caught)"
-probe() { # NAME FILE SED [CHECK]: CHECK (guest_ok, variants_ok or threads_ok) must fail on the mutated libSystem
+probe() { # NAME FILE SED [CHECK [EVIDENCE]]: CHECK (guest_ok, variants_ok or threads_ok) must fail on the mutated libSystem; EVIDENCE is a pattern the guest's stdout must hold, or rc=N
 	mach_mutate "dob_$1" "$2" "$3"
 	! "${4:-guest_ok}" "$MUT" "$TM/dyld" || { echo "FAIL: mutation $1 not caught"; exit 6; }
+	case "${5:-}" in
+	"") ;;
+	rc=*) [ "$rc" = "${5#rc=}" ] || { echo "FAIL: mutation $1 ended with rc=$rc, expected ${5#rc=}"; exit 6; } ;;
+	*) grep -q "$5" "$TM/guest.out" || { echo "FAIL: mutation $1 failed without the evidence '$5' (rc=$rc)"; exit 6; } ;;
+	esac
 	echo "  ok: $1 caught ($(head -c 70 "$TM/why.out" | tr '\n' ' '))"
 }
 probe slide_zero libsystem_dyld_objc.c 's/return ((long (\*)(const struct mach_header \*))ENTRY(image_slide_fn, "__dyld_get_image_slide"))(mh);/(void)mh; return 0;/'
@@ -165,13 +173,24 @@ probe selector_found libsystem_dyld_objc.c 's/_dyld_get_objc_selector(const char
 probe sdk_equal_fails libsystem_dyld_objc.c 's/c\[4\] >= want.version/c[4] > want.version/'
 probe sdk_set_row_wrong libsystem_dyld_objc.c 's/{ 0x007e40901, 0x000a1000 }/{ 0x007e40901, 0x000f0000 }/'
 probe sdk_other_platform libsystem_dyld_objc.c 's/c\[2\] == want.platform \&\& //'
-probe slide_no_magic_check libsystem_dyld_objc.c 's/if (!mh || \*(const u32 \*)mh != 0xfeedfacf) return 0;//'
+# slide_rep NAME SED: the mutated slide wrapper, 20 runs, each must answer the non-header line wrongly (never crash or hang instead)
+slide_rep() {
+	mach_mutate "dob_$1" libsystem_dyld_objc.c "$2"
+	local i
+	for i in $(seq 20); do
+		guest_run "$MUT" "$TM/dyld"
+		grep -qx 'pub.slide_of_a_non_header_is_0=0' "$TM/guest.out" || { echo "FAIL: mutation $1, run $i: rc=$rc without the wrong slide line"; exit 6; }
+	done
+	echo "  ok: $1 caught in 20 of 20 runs"
+}
+slide_rep slide_no_magic_check 's/if (!mh || \*(const u32 \*)mh != 0xfeedfacf) return 0;//'
+slide_rep slide_rejects_only_ffffffff 's/if (!mh || \*(const u32 \*)mh != 0xfeedfacf) return 0;/if (!mh || *(const u32 *)mh == 0xffffffffu) return 0;/'
 probe immutable_false libsystem_dyld_objc.c 's/return ((_Bool (\*)(const void \*, size_t))ENTRY(immutable_fn, "__dyld_is_memory_immutable"))(addr, length);/(void)addr; (void)length; return 0;/'
 probe sdk_2018_row_is_11_0 libsystem_dyld_objc.c 's/{ 0x007e20901, 0x000a0e00 }/{ 0x007e20901, 0x000b0000 }/' variants_ok
 probe sdk_2020_row_is_10_11 libsystem_dyld_objc.c 's/{ 0x007e40901, 0x000a1000 }/{ 0x007e40901, 0x000a0b00 }/' variants_ok
 probe sdk_version_min_ignored libsystem_dyld_objc.c 's/if (c\[0\] == 0x24 \&\& c\[1\] >= 16 \&\& want.platform == 1 \&\& c\[3\] >= want.version) return 1;//' variants_ok
-probe notifier_lock_and_unlock_removed libsystem_dyld_objc.c 's/libsystem_dyld_lock();//;s/libsystem_dyld_unlock();//' threads_ok
-probe notifier_unlock_removed libsystem_dyld_objc.c 's/libsystem_dyld_unlock();//' threads_ok
+probe notifier_lock_and_unlock_removed libsystem_dyld_objc.c 's/libsystem_dyld_lock();//;s/libsystem_dyld_unlock();//' threads_ok '^OVERLAP:'
+probe notifier_unlock_removed libsystem_dyld_objc.c 's/libsystem_dyld_unlock();//' threads_ok rc=142
 
 # dyld2 itself: a private copy of the sources, one line changed, built with the repo's build.sh (the whole dyld: no object is reused)
 EXTM="$TM/extm"

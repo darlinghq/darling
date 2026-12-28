@@ -10,6 +10,7 @@
 #include <dlfcn.h>
 #include <stdint.h>
 #include <pthread.h>
+#include <unistd.h>
 #include <sched.h>
 typedef unsigned int u32;
 typedef unsigned long long u64;
@@ -116,11 +117,16 @@ static const void *q_addr;
 static const struct mach_header *q_hdr;
 /* dyld calls mapped and unmapped, and the registering thread's init, under its lock, so two of them never run at once; a dlopen's own init
  * runs outside that lock (dyld unlocks before the initialisers), so it is not counted. A spin widens the window a missing lock would need. */
-static volatile int inflight, overlap;
+static volatile int inflight;
 static pthread_t reg_thread;
 static void enter(void)
 {
-	if (__atomic_add_fetch(&inflight, 1, __ATOMIC_SEQ_CST) > 1) overlap = 1;
+	if (__atomic_add_fetch(&inflight, 1, __ATOMIC_SEQ_CST) > 1) {
+		/* report and stop at once: carrying on would let the missing lock show up as a crash instead */
+		static const char m[] = "OVERLAP: two notifier callbacks ran at the same time\n";
+		write(1, m, sizeof m - 1);
+		_exit(7);
+	}
 	for (volatile int i = 0; i < 20000; i++) ;
 }
 static void leave(void) { __atomic_sub_fetch(&inflight, 1, __ATOMIC_SEQ_CST); }
@@ -194,7 +200,6 @@ static int run_threads(const char *dir)
 	PRIV("threads_dlopen_all_ok", !dl_failed);
 	PRIV("threads_registered_and_queried", nregs > 0 && nqueries > 0);
 	PRIV("threads_queries_consistent", nqueries_ok == nqueries);
-	PRIV("threads_callbacks_never_overlap", !overlap);
 	PRIV("threads_every_map_has_unmap", mapped_b > 0 && mapped_b == unmapped_b);
 	printf("threads=maps:%d regs:%d queries:%d\n", mapped_b, nregs, nqueries);
 	return bad;
@@ -249,8 +254,10 @@ int main(int argc, char **argv)
 	PUB("before_image_is_not_it", dyld_image_header_containing_address((const char *)A - 1) != (const struct mach_header *)A);
 	PUB("after_last_segment_is_not_it", dyld_image_header_containing_address((const void *)end) != (const struct mach_header *)A);
 	PUB("hdr_exe_fn", dyld_image_header_containing_address((const void *)main) == (const struct mach_header *)exe);
-	{ unsigned char junk[64]; memset(junk, 0xff, sizeof junk);
-	  PUB("slide_of_a_buffer_is_0", _dyld_get_image_slide((const struct mach_header *)junk) == 0); }
+	{ /* a header with a wrong magic and one __TEXT segment at 0: a slide computed from it would be the header's own address, not 0 */
+		static struct { struct mh64 h; struct seg64 s; } fake = { { 0xfeedfacd, 0, 0, 6, 1, sizeof(struct seg64), 0, 0 }, { 0x19, sizeof(struct seg64), "__TEXT", 0, 0x1000, 0, 0x1000, 7, 5, 0, 0 } };
+		PUB("slide_of_a_non_header_is_0", _dyld_get_image_slide((const struct mach_header *)&fake) == 0);
+	}
 	PUB("hdr_null", dyld_image_header_containing_address(0) == 0 && dyld_image_path_containing_address(0) == 0);
 	PUB("hdr_libc_fn_not_exe", dyld_image_header_containing_address((const void *)strlen) != (const struct mach_header *)exe && dyld_image_header_containing_address((const void *)strlen));
 	const char *pa = dyld_image_path_containing_address((const char *)A + 1);

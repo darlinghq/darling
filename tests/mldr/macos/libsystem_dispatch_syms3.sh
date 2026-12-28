@@ -80,6 +80,8 @@ probe_caught() {
 	if [ "$rc" = 137 ]; then
 		# a kill is a verdict only if the same dylib loads and runs another guest: that rules out a signature or loader kill
 		local killed_rc="$rc"
+		# the guest got through the four checks before the guarded one, so the kill comes from that call and not from the load
+		want_all "$TM/dsyms3.out" pthread_sched_ok=1 pthread_stackaddr_ok=1 qos_max_par_ok=1 workloop_destroy_ok=1 > /dev/null || { echo "FAIL: the killed run did not finish the checks before the guarded one"; exit 6; }
 		mach_run hello "$MUT"
 		[ "$rc" = 0 ] && [ -s "$MD/hello.out" ] || { echo "FAIL: the dylib of the killed run does not run a plain guest (rc=$rc)"; exit 6; }
 		rc="$killed_rc"
