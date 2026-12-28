@@ -4868,3 +4868,26 @@ if (DARLING_PPC)
 	add_test(NAME ptrace_classic_ppc COMMAND ${DARLING_TEST_RUNNER}
 		"$<TARGET_PROPERTY:ptrace_classic_ppc_ppc,PPC_FILE>")
 endif()
+
+# r12 holds the target of an indirect branch (32-bit PowerPC ABI): makecontext() and dyld
+if (DARLING_PPC)
+	darling_ppc_executable(ppc_r12_ucontext
+		SOURCES ppc_r12_ucontext.c
+		START_FILE crt1.10.5
+		LIBRARIES system)
+	darling_ppc_library(ppc_r12_dylib
+		SOURCES ppc_r12_dylib.c
+		INSTALL_NAME "@executable_path/libppc_r12_dylib.dylib"
+		LIBRARIES system)
+	darling_ppc_executable(ppc_r12_dyld
+		SOURCES ppc_r12_dyld.c
+		START_FILE crt1.10.5
+		LINK_OPTIONS -e _entry
+		LIBRARIES ppc_r12_dylib system)
+	add_custom_target(ppc_r12_build ALL)
+	add_dependencies(ppc_r12_build ppc_r12_ucontext_ppc ppc_r12_dyld_ppc)
+	foreach (test ppc_r12_ucontext ppc_r12_dyld)
+		add_test(NAME ${test} COMMAND ${DARLING_TEST_RUNNER}
+			"$<TARGET_PROPERTY:${test}_ppc,PPC_FILE>")
+	endforeach ()
+endif()
