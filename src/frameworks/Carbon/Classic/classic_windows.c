@@ -544,14 +544,56 @@ static int screen_memory_unchanged(void)
 	return unchanged;
 }
 
+/* What every polling call notes first: whether something happened since the one before */
+static void note_asking(uint64_t now)
+{
+	if (screen_changed || now - last_poll_ns >= IDLE_POLL_BUSY_NS) {
+		idle_polls = 0;
+		quiet_since = now;
+	}
+	screen_changed = 0;
+	last_poll_ns = now;
+}
+
+/* Whether the program worked itself since its last polling call returned, or has not run long enough since its last wait */
+static int program_runs(uint64_t cpu)
+{
+	uint64_t own = cpu - poll_returned_cpu;
+
+	if (program_insns >= IDLE_OWN_WORK_INSNS || (own >= IDLE_OWN_WORK_NS && (program_worked || !engine_counts))) {
+		if (classic_idle_traced)
+			classic_idle_trace_count(CLASSIC_IDLE_OWN_WORK);
+		return 1;
+	}
+	if (cpu - wait_ended_cpu < last_wait_ns / IDLE_RUN_SHARE) {
+		if (classic_idle_traced)
+			classic_idle_trace_count(CLASSIC_IDLE_AFTER_WAIT);
+		return 1;
+	}
+	return 0;
+}
+
+/* With windows of the window system a program may write into the screen's memory with no trap: it is looked at 10 times a second at most */
+static int memory_written(uint64_t now)
+{
+	if (last_look > quiet_since && now - last_look < IDLE_QUIET_NS)
+		return 0;
+	last_look = now;
+	if (screen_memory_unchanged())
+		return 0;
+	quiet_since = now;
+	if (classic_idle_traced)
+		classic_idle_trace_count(CLASSIC_IDLE_DIRECT_WRITE);
+	return 1;
+}
+
 static int program_is_waiting(void)
 {
 	int on = _HIClassicScreenOn();
-	uint64_t now = monotonic_ns(), cpu = thread_cpu_ns(), own = cpu - poll_returned_cpu;
-	int busy = screen_changed || now - last_poll_ns >= IDLE_POLL_BUSY_NS;
+	uint64_t now = monotonic_ns(), cpu = thread_cpu_ns();
 
 	if (classic_idle_traced) {
-		classic_idle_trace_own(own);
+		classic_idle_trace_own(cpu - poll_returned_cpu);
 		if (screen_changed & SCREEN_CHECKED)
 			classic_idle_trace_count(CLASSIC_IDLE_SCREEN_CHECK);
 		if (screen_changed & SCREEN_FLUSHED)
@@ -560,38 +602,18 @@ static int program_is_waiting(void)
 			classic_idle_trace_count(CLASSIC_IDLE_BETWEEN_POLLS);
 	}
 
-	screen_changed = 0;
-	last_poll_ns = now;
+	int busy = screen_changed || now - last_poll_ns >= IDLE_POLL_BUSY_NS;
+
+	note_asking(now);
 	idle_polls = busy ? 0 : idle_polls + 1;
-	if (busy)
-		quiet_since = now;
 	if (on ? idle_polls < IDLE_POLLS : now - quiet_since < IDLE_QUIET_NS) {
 		if (classic_idle_traced && !busy)
 			classic_idle_trace_count(CLASSIC_IDLE_STREAK);
 		return 0;
 	}
-	if (!has_timed_wait())
+	if (!has_timed_wait() || program_runs(cpu))
 		return 0;
-	if (program_insns >= IDLE_OWN_WORK_INSNS || (own >= IDLE_OWN_WORK_NS && (program_worked || !engine_counts))) {
-		if (classic_idle_traced)
-			classic_idle_trace_count(CLASSIC_IDLE_OWN_WORK);
-		return 0;
-	}
-	if (cpu - wait_ended_cpu < last_wait_ns / IDLE_RUN_SHARE) {
-		if (classic_idle_traced)
-			classic_idle_trace_count(CLASSIC_IDLE_AFTER_WAIT);
-		return 0;
-	}
-	if (!on && (last_look <= quiet_since || now - last_look >= IDLE_QUIET_NS)) {
-		last_look = now;
-		if (!screen_memory_unchanged()) {
-			quiet_since = now;
-			if (classic_idle_traced)
-				classic_idle_trace_count(CLASSIC_IDLE_DIRECT_WRITE);
-			return 0;
-		}
-	}
-	return 1;
+	return on || !memory_written(now);
 }
 
 /* An event ends the quiet */
@@ -601,14 +623,31 @@ static void event_came(void)
 	quiet_since = monotonic_ns();
 }
 
-/* Waits for an event until TickCount changes (OSUtils.cpp counts it from Microseconds) */
-static uint8_t wait_to_next_tick(int16_t mask, void *event)
+/* The time to the next change of TickCount (OSUtils.cpp counts it from Microseconds) */
+static double to_next_tick(void)
 {
 	uint64_t now, edge;
 
 	Microseconds(&now);
 	edge = ((now * 60 / 1000000 + 1) * 1000000 + 59) / 60;
-	return _HIWaitNextEventFor(mask, event, (double)(edge - now) / 1e6);
+	return (double)(edge - now) / 1e6;
+}
+
+static void waited(uint64_t start)
+{
+	last_poll_ns = monotonic_ns();
+	last_wait_ns = last_poll_ns - start;
+	wait_ended_cpu = thread_cpu_ns();
+	if (classic_idle_traced)
+		classic_idle_trace_count(CLASSIC_IDLE_WAITED);
+}
+
+/* What the program does from here to its next polling call is its own */
+static void asking_done(void)
+{
+	poll_returned_cpu = thread_cpu_ns();
+	program_insns = 0;
+	program_worked = 0;
 }
 
 static uint8_t polled_next_event(int16_t mask, void *event)
@@ -616,20 +655,14 @@ static uint8_t polled_next_event(int16_t mask, void *event)
 	uint8_t got;
 
 	if (program_is_waiting()) {
-		if (classic_idle_traced)
-			classic_idle_trace_count(CLASSIC_IDLE_WAITED);
 		uint64_t start = monotonic_ns();
 
-		got = wait_to_next_tick(mask, event);
-		last_poll_ns = monotonic_ns();
-		last_wait_ns = last_poll_ns - start;
-		wait_ended_cpu = thread_cpu_ns();
+		got = _HIWaitNextEventFor(mask, event, to_next_tick());
+		waited(start);
 	} else {
 		got = GetNextEvent(mask, event);
 	}
-	poll_returned_cpu = thread_cpu_ns();
-	program_insns = 0;
-	program_worked = 0;
+	asking_done();
 	if (got)
 		event_came();
 	return got;
