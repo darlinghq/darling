@@ -3832,6 +3832,12 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
     return NO;
 }
 
+// The attributes whose font gives the line of a character its height and baseline, nil for those of the text itself.
+// AppKit's string drawing answers with the ones it was given, before fonts were substituted.
+- (NSDictionary *) _lineMetricsAttributesAtIndex: (NSUInteger) index {
+    return nil;
+}
+
 - (CGFloat) defaultLineHeightForFont: (NSFont *) font {
     return [font defaultLineHeightForFont];
 }
