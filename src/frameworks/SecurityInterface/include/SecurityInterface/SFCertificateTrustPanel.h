@@ -2,6 +2,7 @@
  This file is part of Darling.
 
  Copyright (C) 2017 Lubos Dolezel
+ Copyright (C) 2026 Darling Team
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -17,8 +18,31 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <SecurityInterface/SFCertificatePanel.h>
 
-@interface SFCertificateTrustPanel : NSObject
+// Shows the result of a trust evaluation, and lets the user go on or not and change the trust settings of the certificates.
+@interface SFCertificateTrustPanel : SFCertificatePanel
+{
+@private
+    NSString *_message;
+    NSString *_informativeText;
+    NSString *_statusText;
+    BOOL _showsCertificates;
+}
+
++ (SFCertificateTrustPanel *)sharedCertificateTrustPanel;
+
+- (NSInteger)runModalForTrust:(SecTrustRef)trust message:(NSString *)message;
+
+// The selector has the form -createPanelDidEnd:(NSWindow *)sheet returnCode:(NSInteger)returnCode contextInfo:(void *)contextInfo.
+- (void)beginSheetForWindow:(NSWindow *)docWindow
+              modalDelegate:(id)delegate
+             didEndSelector:(SEL)didEndSelector
+                contextInfo:(void *)contextInfo
+                      trust:(SecTrustRef)trust
+                    message:(NSString *)message;
+
+- (void)setInformativeText:(NSString *)informativeText;
+- (NSString *)informativeText;
 
 @end
