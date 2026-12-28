@@ -7,6 +7,7 @@
 #include "emu_dlsym32.h"
 #include "emu_elfcalls32.h"
 #include "emu_guest_alloc32.h"
+#include "emu_lowheap32.h"
 #include "emu_syscall_shared.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -1770,6 +1771,33 @@ static long sys_tgkill(struct emu_i386_state* st, const uint32_t a[6])
 	return emu_host_syscall(SYS_tgkill, (int32_t)a[0], (int32_t)a[1], (int32_t)a[2], 0, 0, 0);
 }
 
+// The guest's siginfo_t holds 32-bit fields. A process may only queue one with a negative si_code for another process, or
+// any for itself: the fields are those of kill() and sigqueue(), or of a child's status.
+static long sys_rt_sigqueueinfo(struct emu_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	struct i386_siginfo ginfo;
+	long rc = copy_in(&ginfo, a[2], sizeof(ginfo));
+	if (rc != 0)
+		return rc;
+	siginfo_t hinfo;
+	memset(&hinfo, 0, sizeof(hinfo));
+	hinfo.si_signo = (int32_t)a[1];
+	hinfo.si_errno = ginfo.si_errno;
+	hinfo.si_code = ginfo.si_code;
+	const int32_t* f = ginfo.sifields;
+	hinfo.si_pid = f[0];
+	hinfo.si_uid = (uint32_t)f[1];
+	if (ginfo.si_code < 0)
+		hinfo.si_value.sival_ptr = (void*)(uintptr_t)(uint32_t)f[2];
+	else if ((int32_t)a[1] == SIGCHLD) {
+		hinfo.si_status = f[2];
+		hinfo.si_utime = f[3];
+		hinfo.si_stime = f[4];
+	}
+	return emu_host_syscall(SYS_rt_sigqueueinfo, (int32_t)a[0], (int32_t)a[1], HPTR(&hinfo), 0, 0, 0);
+}
+
 static long sys_rt_sigtimedwait(struct emu_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
@@ -1902,7 +1930,7 @@ static long sys_fork(struct emu_i386_state* st, const uint32_t a[6])
 	(void)st;
 	(void)a;
 	emu_elfcalls32_fork_lock();
-	emu_guest32_fork_lock();
+	emu_lowheap32_fork_lock();
 	emu_elfcalls_fork_lock();
 	pid_t pid = fork();
 	int saved = errno;
@@ -1910,7 +1938,7 @@ static long sys_fork(struct emu_i386_state* st, const uint32_t a[6])
 	if (is_child)
 		emu_signals_after_fork_child();
 	emu_elfcalls_fork_unlock(is_child);
-	emu_guest32_fork_unlock(is_child);
+	emu_lowheap32_fork_unlock(is_child);
 	if (is_child)
 		emu_elfcalls32_fork_reset_child();
 	else
@@ -2570,6 +2598,7 @@ static const struct sys32_entry g_table[EMU_SYSCALL32_MAX] = {
 	CUSTOM(175, "rt_sigprocmask", sys_rt_sigprocmask),
 	CUSTOM(176, "rt_sigpending", sys_rt_sigpending),
 	CUSTOM(177, "rt_sigtimedwait", sys_rt_sigtimedwait),
+	CUSTOM(178, "rt_sigqueueinfo", sys_rt_sigqueueinfo),
 	CUSTOM(179, "rt_sigsuspend", sys_rt_sigsuspend),
 	CUSTOM(186, "sigaltstack", sys_sigaltstack),
 	CUSTOM(270, "tgkill", sys_tgkill),

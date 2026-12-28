@@ -486,7 +486,9 @@ std::vector<Component> ComponentManager::findMatching(const ComponentDescription
 		{
 			if (!cd->componentSubType || cd->componentSubType == d.cd.componentSubType)
 			{
-				if (!cd->componentType || cd->componentType == d.cd.componentType)
+				// The flags count only in the bits the mask names
+				if ((!cd->componentType || cd->componentType == d.cd.componentType)
+					&& !((cd->componentFlags ^ d.cd.componentFlags) & cd->componentFlagsMask))
 				{
 					rv.push_back(d.component);
 				}
