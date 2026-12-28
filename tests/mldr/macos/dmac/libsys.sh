@@ -4,9 +4,9 @@
 # --libsystem or --root, straight through its engine, and as the host build of the same source where one exists
 # (hello has none: its stdout must be the harness text). Status, stdout and the files each run leaves in its work dir
 # must agree, plus the engine banner (arm64: all of stderr). Inputs are the outputs the arch harnesses leave behind;
-# a missing one SKIPs loudly, REQUIRE (a comma list of arches) turns a skip into FAIL.
+# a missing one SKIPs loudly, REQUIRE (a comma list of arches) turns a skip into FAIL. inputs.sh builds them all.
 # Env: ENGINES (also the default home of the inputs), OUT, DMAC, REQUIRE, X86 I386 PPC (x86guest/i386guest/ppcguest OUT),
-# ARM64_LIBC (dyld-port libc.sh OUT/libc).
+# LIBC_X86_64 LIBC_I386 LIBC_PPC (*_libc.sh OUT), ARM64_LIBC (dyld-port libc.sh OUT/libc).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../.." && pwd)"
@@ -53,6 +53,30 @@ fexarch i386 "$I386" i386guest
 if [ ! -x "$PPC" ]; then dskip ppc "PPC_EXTRA_TARGETS=ppcg_host BUILD_ONLY=1 src/startup/mldr/emu/ppc/macos/run.sh"
 elif [ ! -f "$PPCG/g/bsd" ] || [ ! -f "$PPCG/lib/libSystem.B.dylib" ]; then dskip ppc "tests/mldr/macos/ppcguest/run.sh (OUT=$PPCG)"
 else guestrows ppc "$PPCG" "hello from the ppc guest" "$PPC"; fi
+
+# libc_test (malloc, stdio, qsort, strtod, setjmp, stat, dirent, iovec, atexit): the musl-based libSystem, one source
+# per arch. The fixture holds the symlink the program reads; each script passes its own environment probe. The x86_64
+# and i386 programs leave a sparse file just over 4 GiB, which difftree.py hashes after each run (a few seconds each).
+libcrow() { # ARCH OUT PROG_DIR ENV_NAME=VALUE STDIN ARGS(comma list) ENGINE_PREFIX...
+	local arch="$1" d="$2" g="$3" ev="$4" in="$5" args="$6" why; shift 6
+	if why="$(no_engine "$arch")"; then dskip "$arch" "$why"; return
+	elif [ "$arch" = "$HOST_ARCH" ]; then dskip "$arch" "no $arch guest dyld is built yet"; return
+	elif [ ! -x "$1" ]; then dskip "$arch" "no engine $1 (tests/mldr/macos/dmac/inputs.sh $arch)"; return
+	elif [ ! -f "$g/libc_test" ] || [ ! -f "$g/libc_test_ref" ] || [ ! -f "$d/lib/libSystem.B.dylib" ]; then
+		dskip "$arch" "tests/mldr/macos/${arch}_libc.sh (OUT=$d)"; return
+	fi
+	local a; IFS=, read -r -a a <<< "$args"
+	D_STATUS=0; D_REF="$g/libc_test_ref"; D_FIXTURE="$LFX"; D_STDIN="$in"; D_ENV=(PATH=/usr/bin:/bin LC_ALL=C TZ=UTC "$ev")
+	[ "$arch" != ppc ] || D_ENV+=(DARWIN_PPC_INTERPRETED_HITS=0)
+	D_OPTS=(--libsystem "$d/lib/libSystem.B.dylib"); D_DIRECT=("$@" --libsystem "$d/lib/libSystem.B.dylib")
+	dcase "$arch.libc" "$g/libc_test" "${a[@]}"
+}
+LFX="$D_OUT/libc-fixture"; rm -rf "$LFX"; mkdir -p "$LFX"; ln -s target_name.txt "$LFX/link"
+printf 'tok42 99 12.5\n' > "$D_OUT/libc-stdin.txt" # x86_64_libc.sh's stdin
+LX="${LIBC_X86_64:-$ENGINES/tests/x86_64_libc}"; LI="${LIBC_I386:-$ENGINES/tests/i386_libc}"; LP="${LIBC_PPC:-$ENGINES/ppc_libc}"
+libcrow x86_64 "$LX" "$LX/g" X64_LIBC_TEST=hello_env "$D_OUT/libc-stdin.txt" @W@,@W@/link "$FEX" --mode x86_64
+libcrow i386 "$LI" "$LI" I386_LIBC_TEST=hello_env /dev/null @W@,@W@/link "$FEX" --mode i386
+libcrow ppc "$LP" "$LP/g" PPC_LIBC_ENV_PROBE=darwin-ppc-ok /dev/null main,@W@,@W@/link "$PPC"
 
 # arm64: libc.sh's programs in its root, with libc.sh's environment and a copy of its work dir as cwd (libc_misc exits
 # 9 when argc > 2). malloc_stress is left out (libc.sh's own row covers it), tty_probe needs a pty, strerr_probe
