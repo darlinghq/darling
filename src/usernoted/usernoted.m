@@ -27,6 +27,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "usernoted_protocol.h"
 #include "usernoted_dbus.h"
 
+/* From libsystem_kernel: resolves a guest path to the host's. */
+extern int __darling_vchroot_expand(const char* path, char* out) __attribute__((weak_import));
 
 @interface UNRecord : NSObject
 @property (nonatomic, copy) NSString* identifier;
@@ -39,6 +41,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 @property (nonatomic, copy) NSString* appIcon;
 @property (nonatomic, copy) NSString* categoryID;
 @property (nonatomic, copy) NSString* imagePath;
+@property (nonatomic, assign) BOOL ownsImage; /* imagePath is our file, which goes with the record */
 @property (nonatomic, copy) NSString* soundFile;
 @property (nonatomic, copy) NSArray* actions;
 @property (nonatomic, strong) NSDate* date;
@@ -50,6 +53,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 @property (nonatomic, assign) double timeInterval;
 @property (nonatomic, assign) BOOL repeats;
 @property (nonatomic, strong) dispatch_source_t timerSource;
+@property (nonatomic, assign) xpc_connection_t client; /* that scheduled it (NSUserNotification only), retained */
 @end
 
 @implementation UNRecord
@@ -61,6 +65,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 		dispatch_release(_timerSource);
 		_timerSource = NULL;
 	}
+	if (_client)
+		xpc_release(_client);
 	[_identifier release];
 	[_bundleID release];
 	[_bundlePath release];
@@ -70,6 +76,10 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 	[_body release];
 	[_appIcon release];
 	[_categoryID release];
+	if (_ownsImage)
+	{
+		unlink([_imagePath fileSystemRepresentation]);
+	}
 	[_imagePath release];
 	[_soundFile release];
 	[_actions release];
@@ -114,6 +124,20 @@ static UNClientSession* session_for_bundle(NSString* bundle_id)
 	for (UNClientSession* s in s_clients)
 	{
 		if ([s.bundleID isEqualToString:bundle_id])
+			return s;
+	}
+	return nil;
+}
+
+/* The client to ask how to present the notification, or nil. A NSUserNotification is known only to the
+ * program that scheduled it; one that is due at once is not asked about, as that program has just done so. */
+static UNClientSession* session_to_ask(UNRecord* r)
+{
+	if (!r.isNSUser)
+		return session_for_bundle(r.bundleID);
+	for (UNClientSession* s in s_clients)
+	{
+		if (r.client != NULL && s.connection == r.client)
 			return s;
 	}
 	return nil;
@@ -290,6 +314,22 @@ static void on_notification_closed(uint32_t id, uint32_t reason, void* context)
 	});
 }
 
+/* The desktop opens the image itself, so it needs the host's path: as a URI, or nil if there is none.
+ * realpath() follows the links that mean something else on the host. */
+static NSString* host_image_uri(NSString* guest_path)
+{
+	char guest[PATH_MAX];
+	char host[4096]; /* the size __darling_vchroot_expand writes to without a check */
+
+	if (guest_path == nil || __darling_vchroot_expand == NULL ||
+		realpath([guest_path fileSystemRepresentation], guest) == NULL ||
+		__darling_vchroot_expand(guest, host) != 0)
+	{
+		return nil;
+	}
+	return [[NSURL fileURLWithFileSystemRepresentation:host isDirectory:NO relativeToURL:nil] absoluteString];
+}
+
 static void show_record_on_desktop(UNRecord* r, BOOL with_sound)
 {
 
@@ -333,7 +373,7 @@ static void show_record_on_desktop(UNRecord* r, BOOL with_sound)
 			[summary UTF8String],
 			r.body ? [r.body UTF8String] : "",
 			actions_c, action_count,
-			r.imagePath ? [r.imagePath UTF8String] : NULL,
+			[host_image_uri(r.imagePath) UTF8String],
 			(with_sound && r.soundFile) ? [r.soundFile UTF8String] : NULL,
 			r.urgency, -1);
 
@@ -356,7 +396,9 @@ static void show_record_on_desktop(UNRecord* r, BOOL with_sound)
 		host_id = s_next_synthetic_id++;
 
 	r.hostID = host_id;
-	[s_delivered addObject:r];
+	/* One that repeats is there already */
+	if (![s_delivered containsObject:r])
+		[s_delivered addObject:r];
 }
 
 /* How long the daemon waits for the app's answer to will-present before presenting normally. */
@@ -371,7 +413,7 @@ static void post_record_to_desktop(UNRecord* r)
 {
 	r.date = [NSDate date];
 
-	UNClientSession* session = r.isNSUser ? nil : session_for_bundle(r.bundleID);
+	UNClientSession* session = session_to_ask(r);
 	if (session == nil || session.connection == NULL)
 	{
 		show_record_on_desktop(r, YES);
@@ -380,6 +422,7 @@ static void post_record_to_desktop(UNRecord* r)
 
 	xpc_object_t request = xpc_dictionary_create(NULL, NULL, 0);
 	xpc_dictionary_set_string(request, UN_KEY_OP, UN_OP_WILL_PRESENT);
+	xpc_dictionary_set_bool(request, UN_KEY_IS_NSUSER, r.isNSUser);
 	xpc_dictionary_set_string(request, UN_KEY_NOTIFICATION_ID, [r.identifier UTF8String]);
 	if (r.title) xpc_dictionary_set_string(request, UN_KEY_TITLE, [r.title UTF8String]);
 	if (r.subtitle) xpc_dictionary_set_string(request, UN_KEY_SUBTITLE, [r.subtitle UTF8String]);
@@ -422,6 +465,8 @@ static void post_record_to_desktop(UNRecord* r)
 	});
 }
 
+/* `fire_date_epoch`, when set, is when the first notification is due, also of one that repeats every
+ * `time_interval` seconds; otherwise the first is due after that interval. */
 static void schedule_record(UNRecord* r, double fire_date_epoch, double time_interval, BOOL repeats)
 {
 	[s_pending addObject:r];
@@ -430,7 +475,7 @@ static void schedule_record(UNRecord* r, double fire_date_epoch, double time_int
 	r.timerSource = timer;
 
 	int64_t delay_ns;
-	if (time_interval > 0.0)
+	if (time_interval > 0.0 && fire_date_epoch <= 0.0)
 	{
 		delay_ns = (int64_t) (time_interval * NSEC_PER_SEC);
 	}
@@ -554,6 +599,19 @@ static void handle_client_message(xpc_connection_t conn, xpc_object_t msg)
 		r.timeInterval = time_interval;
 		r.repeats = repeats;
 
+		size_t image_size = 0;
+		const void* image_data = xpc_dictionary_get_data(msg, UN_KEY_IMAGE_DATA, &image_size);
+		if (image_data != NULL)
+		{
+			NSString* name = [NSString stringWithFormat:@"notification-%@.png", [[NSUUID UUID] UUIDString]];
+			NSString* file = [NSTemporaryDirectory() stringByAppendingPathComponent:name];
+			if ([[NSData dataWithBytes:image_data length:image_size] writeToFile:file atomically:YES])
+			{
+				r.imagePath = file;
+				r.ownsImage = YES;
+			}
+		}
+
 		xpc_object_t actions_arr = xpc_dictionary_get_value(msg, UN_KEY_ACTIONS);
 		if (actions_arr && xpc_get_type(actions_arr) == XPC_TYPE_ARRAY)
 		{
@@ -573,6 +631,8 @@ static void handle_client_message(xpc_connection_t conn, xpc_object_t msg)
 		}
 		else
 		{
+			if (is_nsuser)
+				r.client = (xpc_connection_t) xpc_retain(conn);
 			schedule_record(r, fire_date, time_interval, repeats);
 		}
 		[r release];
