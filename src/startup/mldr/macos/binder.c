@@ -161,7 +161,7 @@ static void rebase(const struct macho_image *img)
 static int streq(const char *a, const char *b) { while (*a && *a == *b) { a++; b++; } return *a == *b; }
 
 /* Address of the external defined symbol `name` in `lib`, or 0. */
-static uint64_t lookup(const struct macho_image *lib, const char *name)
+uint64_t binder_lookup(const struct macho_image *lib, const char *name)
 {
 	if ((uint64_t)lib->iextdefsym + lib->nextdefsym > lib->nsyms) die_kind("bind", "dylib symbol table bad extdef range");
 	const uint64_t esz = psize(lib) == 8 ? 16 : 12; /* nlist_64 or nlist */
@@ -195,7 +195,7 @@ static void do_bind(const struct macho_image *img, const struct macho_image *con
 		if (!lib) die_kind("bind", "ordinal names a dylib that is not loaded");
 	}
 	uint8_t *where = slot(img, seg, off, "bind", 0);
-	uint64_t v = lookup(lib, sym);
+	uint64_t v = binder_lookup(lib, sym);
 	if (!v) die_kind("bind", "symbol not found");
 	v += (uint64_t)addend;
 	if (psize(img) == 4 && v >> 32) die_kind("bind", "bound address does not fit 32 bits");

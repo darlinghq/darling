@@ -11,4 +11,7 @@
  * linked if they have imports of their own. Any problem is fatal: exit(1) with a message. */
 void binder_link(const struct macho_image *img, const struct macho_image *const *libs, int nlibs);
 
+/* Address (slid) of the external symbol `name` defined in `lib`, or 0. Fatal on a corrupt symbol table. */
+uint64_t binder_lookup(const struct macho_image *lib, const char *name);
+
 #endif

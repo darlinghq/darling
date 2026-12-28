@@ -14,6 +14,12 @@ T = "tests/mldr/macos/hostlib"
 
 # (name, file, old, new, script, text the failing run must print); old must occur exactly once
 MUT = [
+ ("hash read least significant first", M + "hl_bind.c", "v = v << 8 | p[i];", "v |= (uint64_t)p[i] << (8 * i);", "host_legs.sh", "hl_stub_verify(&img, LIB) == 1"),
+ ("stub verify says 0 on a mismatch", M + "hl_bind.c", "? 1 : -1;", "? 1 : 0;", "host_legs.sh", "hl_stub_verify(&img, LIB) == -1"),
+ ("a missing symbol is tolerated", M + "hl_bind.c", "dlsym(RTLD_MAIN_ONLY, name))) {", "dlsym(RTLD_MAIN_ONLY, name)) && 0) {", "host_legs.sh", 'strstr(err, "th_add")'),
+ ("resolve status ignored", M + "hl_bind.c", "if (st) {", "if (0) {", "host_legs.sh", "hl_provider_open(LIB, EMU_HL_ABI_I386, res9"),
+ ("slot off by one", M + "hl_bind.c", "uint32_t slot = nr - HL_NR_BASE;", "uint32_t slot = nr - HL_NR_BASE + 1;", "host_legs.sh", "hl_trap(HL_NR_BASE + (uint32_t)slot"),
+ ("past the table returns 0", M + "hl_bind.c", "if (ops) ops->set_result(frame, HL_E_FAULT);\n\t\treturn HL_E_FAULT;", "if (ops) ops->set_result(frame, 0);\n\t\treturn 0;", "host_legs.sh", "hl_trap(nr, &f) == HL_E_FAULT"),
  ("the struct copy is ppc only again", M + "hl_flat.c", "\t\t\tif (h) {\n", "\t\t\tif (h && b->abi == EMU_HL_ABI_PPC32) {\n", "host_legs.sh", "*last != m + 0x5000"),
  ("a pin range recorded on failure", M + "hl_pin.h", "(void)gmem_host_sync(a, len, 0);\n\t\treturn 0;", "(void)gmem_host_sync(a, len, 0);\n\t\tp->addr[p->n] = a; p->len[p->n++] = len;\n\t\treturn 0;", "host_legs.sh", "p.n == 1"),
  ("a pin range unpinned twice", M + "hl_pin.h", "while (p->n) {\n\t\tp->n--;\n\t\t(void)gmem_host_sync(p->addr[p->n], p->len[p->n], 0);\n\t}", "for (unsigned i = p->n; i--;) (void)gmem_host_sync(p->addr[i], p->len[i], 0);", "host_legs.sh", "nlog == 4"),
@@ -21,6 +27,13 @@ MUT = [
  ("five ONE arguments are allowed", M + "hl_flat.c", "if (++nbuf > HL_COPY_BUFS) return refuse", "if (++nbuf > HL_COPY_BUFS + 1) return refuse", "host_legs.sh", "why[i][abi]"),
  ("the pin check ignores the access", M + "hl_pin.h", "gmem_check(a, len, (unsigned)acc)", "gmem_check(a, len, (unsigned)acc & 1)", "host_legs.sh", "!hl_pin_check(&p, P(RO_A), 8, HL_ACC_W)"),
  ("a const struct is written back", M + "hl_flat.c", "		if (!(b->p[si[k]].acc & HL_ACC_W)) continue;\n", "", "host_legs.sh", "rd32(0x1500) == 0x11"),
+ ("the stub datum is read at the wrong base", M + "hl_bind.c", "img->host_base + at", "at", "host_legs.sh", "hl_stub_verify(&img, LIB) == 1"),
+ ("the stub datum check covers 1 byte", M + "hl_bind.c", "gmem_check(host, 8, HL_ACC_R)", "gmem_check(host, 1, HL_ACC_R)", "host_legs.sh", "hl_stub_verify(&img, LIB) == 1"),
+ ("the stub datum check asks for write", M + "hl_bind.c", "gmem_check(host, 8, HL_ACC_R)", "gmem_check(host, 8, HL_ACC_W)", "host_legs.sh", "hl_stub_verify(&img, LIB) == 1"),
+ ("only the low 32 hash bits are compared", M + "hl_bind.c", "v == hl_abi_hash(lib)", "(uint32_t)v == (uint32_t)hl_abi_hash(lib)", "host_legs.sh", "hl_stub_verify(&img, LIB) == -1"),
+ ("a NULL resolve is accepted", M + "hl_bind.c", '\tif (!resolve) { snprintf(err, en, "no provider resolve step"); return -1; }\n', "", "host_legs.sh", 'strstr(err, "no provider resolve step")'),
+ ("the provider is looked up with RTLD_SELF", M + "hl_bind.c", "dlsym(RTLD_MAIN_ONLY, name))", "dlsym(RTLD_SELF, name))", "host_legs.sh", 'strstr(err, "write")'),
+ ("the wrong ABI is stored for the table", M + "hl_bind.c", "t->abi = abi;", "t->abi = EMU_HL_ABI_X86_64;", "host_legs.sh", "f.mark == EMU_HL_ABI_I386 + 1"),
 ]
 
 def sh(cmd, env, cwd):
