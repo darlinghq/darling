@@ -738,7 +738,17 @@ foreach (entry IN ITEMS
 		"xnu_select_unix2003|xnu/darling/tests/select-unix2003.c||"
 		"xnu_thread_names|xnu/darling/tests/thread-names.c||"
 		"appkit_button_alternate_title|cocotron/tests/appkit-button-alternate-title.m|AppKit|DISPLAY"
-		"coregraphics_cgevent_source_flags_window_system|cocotron/tests/cgevent-source-flags-window-system.m|ApplicationServices|DISPLAY")
+		"coregraphics_cgevent_source_flags_window_system|cocotron/tests/cgevent-source-flags-window-system.m|ApplicationServices|DISPLAY"
+		"appkit_scroll_view_delegate|cocotron/tests/appkit-scroll-view-delegate.m|AppKit|DISPLAY"
+		"appkit_popup_set_title|cocotron/tests/appkit-popup-set-title.m|AppKit|DISPLAY"
+		"appkit_tracking_area_no_moved_during_drag|cocotron/tests/appkit-tracking-area-no-moved-during-drag.m|AppKit,ApplicationServices|X11"
+		"appkit_image_item_provider|cocotron/tests/appkit-image-item-provider.m|AppKit|X86_64,ARC"
+		"appkit_text_delegate_protocols|cocotron/tests/appkit-text-delegate-protocols.m|AppKit|DISPLAY"
+		"quartzcore_layer_animation_redraws|cocotron/tests/quartzcore-layer-animation-redraws.m|AppKit,QuartzCore|DISPLAY"
+		"quartzcore_layer_dynamic_overrides|cocotron/tests/quartzcore-layer-dynamic-overrides.m|QuartzCore,CoreGraphics|"
+		"quartzcore_layer_dynamic_properties|cocotron/tests/quartzcore-layer-dynamic-properties.m|AppKit,QuartzCore|DISPLAY"
+		"foundation_nsitemprovider_type_conformance|foundation/tests/nsitemprovider-type-conformance.m|CoreServices|X86_64,ARC"
+		"foundation_nsitemprovider_load_object|foundation/tests/nsitemprovider-load-object.m|CoreServices|X86_64")
 	string(REPLACE "|" ";" entry "${entry};")
 	list(GET entry 0 name)
 	list(GET entry 1 source)
@@ -783,6 +793,13 @@ endforeach()
 foreach (arch IN ITEMS x86_64 i386)
 	if (TARGET xnu_sendfile_no_sigpipe_${arch})
 		target_compile_options(xnu_sendfile_no_sigpipe_${arch} PRIVATE -U_POSIX_C_SOURCE)
+	endif()
+endforeach()
+
+# These check more than on macOS when they know that they run on Darling.
+foreach (name IN ITEMS appkit_image_item_provider foundation_nsitemprovider_type_conformance)
+	if (TARGET ${name}_x86_64)
+		target_compile_definitions(${name}_x86_64 PRIVATE DARLING=1)
 	endif()
 endforeach()
 
@@ -3828,6 +3845,9 @@ darling_guest_test(bad_address_signal ARCHS x86_64 arm64)
 if ("i386" IN_LIST DARLING_ARCHS)
 	darling_guest_test(sound_manager_info ARCHS i386 LIBRARIES Carbon CoreFoundation)
 	darling_guest_test(sound_manager_rate_cmd ARCHS i386 LIBRARIES Carbon)
+	darling_guest_test(sound_manager_compressed_header ARCHS i386 LIBRARIES Carbon CoreFoundation AudioToolbox)
+	darling_guest_test(sound_manager_mace ARCHS i386 LIBRARIES Carbon CoreFoundation AudioToolbox)
+	darling_guest_test(sound_manager_qdesign ARCHS i386 LIBRARIES Carbon CoreFoundation AudioToolbox)
 endif()
 
 # ScreenCaptureKit: a new configuration while an output is busy
