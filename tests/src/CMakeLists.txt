@@ -3878,3 +3878,6 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftMapsIntelligence)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
 endif()
+
+# QuickDraw: the glyphs of a line of text stay between the ascent and descent of the font
+darling_guest_test(qd_text_glyph_height DISPLAY ARCHS i386 LIBRARIES Carbon)

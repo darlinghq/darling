@@ -376,15 +376,108 @@ static int glyph_line_width(CTLineRef line)
 	return for_glyph_runs(line, NULL, NULL);
 }
 
-static void draw_glyph_run(CTFontRef font, const CGGlyph *glyphs, const CGPoint *places, CFIndex count, void *info)
+// The room the glyphs have above and below the baseline: the ascent and descent that GetFontInfo gives for the port. Zero
+// for both when glyphs keep their own shape.
+struct GlyphRoom {
+	CGContextRef context;
+	short ascent, descent;
+	Boolean antialias;
+	Boolean flipped; // the context is a port's, whose rows go down: an edge halfway between two rows may round the other way
+};
+
+// The rows above and below the baseline that the glyph covers by half or more when it is drawn scaled by fit vertically.
+// Hinting moves edges to whole rows, so this can differ from the bounds of the outline.
+static Boolean glyph_rows(CTFontRef font, CGGlyph glyph, CGFloat fit, const struct GlyphRoom *room, int *above, int *below)
 {
-	CTFontDrawGlyphs(font, glyphs, places, (size_t) count, (CGContextRef) info);
+	int side = (int) ceil(CTFontGetSize(font)) * 4 + 8, base = side / 2;
+	uint8_t *bits = calloc((size_t) side * (size_t) side, 4);
+	CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+	CGContextRef context = bits && space ? CGBitmapContextCreate(bits, (size_t) side, (size_t) side, 8, (size_t) side * 4, space,
+			kCGBitmapByteOrder32Big | kCGImageAlphaPremultipliedLast) : NULL;
+	if (space)
+		CGColorSpaceRelease(space);
+	if (context == NULL) {
+		free(bits);
+		return false;
+	}
+	CGPoint origin = CGPointZero;
+	CGContextSetRGBFillColor(context, 0, 0, 0, 1);
+	CGContextSetShouldAntialias(context, room->antialias);
+	CGContextSetShouldSmoothFonts(context, room->antialias);
+	if (room->flipped) {
+		CGContextTranslateCTM(context, 0, side);
+		CGContextScaleCTM(context, 1, -1);
+		CGContextSetTextMatrix(context, CGAffineTransformMake(1, 0, 0, -fit, side / 4, side - base));
+	} else
+		CGContextSetTextMatrix(context, CGAffineTransformMake(1, 0, 0, fit, side / 4, base));
+	CTFontDrawGlyphs(font, &glyph, &origin, 1, context);
+	CGContextRelease(context);
+	*above = *below = 0;
+	// row 0 of the bitmap is the top one; the baseline is between rows side - base - 1 and side - base
+	for (int row = 0; row < side; row++)
+		for (int col = 0; col < side; col++)
+			if (bits[((size_t) row * side + col) * 4 + 3] >= 128) {
+				int up = side - base - row;
+				if (up > *above)
+					*above = up;
+				if (1 - up > *below)
+					*below = 1 - up;
+				break;
+			}
+	free(bits);
+	return true;
 }
 
-// Draws the line at the text position, in the fill color
-static void draw_glyph_line(CTLineRef line, CGContextRef ctx)
+// The vertical scale that keeps the glyph within the room: 1 for the glyphs that are within it anyway
+static CGFloat glyph_fit(CTFontRef font, CGGlyph glyph, const struct GlyphRoom *room)
 {
-	for_glyph_runs(line, draw_glyph_run, ctx);
+	CGRect box = CTFontGetBoundingRectsForGlyphs(font, kCTFontOrientationDefault, &glyph, NULL, 1);
+	// hinting moves an edge by two rows at most: most glyphs need no measuring
+	if (CGRectGetMaxY(box) <= room->ascent - 2 && -CGRectGetMinY(box) <= room->descent - 2)
+		return 1;
+	CGFloat fit = 1;
+	for (int i = 0; i < 4; i++) {
+		int above, below;
+		if (!glyph_rows(font, glyph, fit, room, &above, &below) || (above <= room->ascent && below <= room->descent))
+			break;
+		CGFloat over = above > room->ascent ? (room->ascent - 0.25) / above : 1;
+		if (below > room->descent && (room->descent - 0.25) / below < over)
+			over = (room->descent - 0.25) / below;
+		fit *= over;
+	}
+	return fit;
+}
+
+// Unless SetPreserveGlyph is on, a glyph of an outline font that reaches beyond the font's ascent or descent is scaled down
+// vertically to fit (Inside Macintosh: Text, "Font Manager", SetPreserveGlyph), so that a line of text stays within its
+// own rows, as the glyphs of a bitmap font do.
+static void draw_glyph_run(CTFontRef font, const CGGlyph *glyphs, const CGPoint *places, CFIndex count, void *info)
+{
+	const struct GlyphRoom *room = info;
+	for (CFIndex i = 0; i < count; i++) {
+		CGFloat fit = room->ascent > 0 || room->descent > 0 ? glyph_fit(font, glyphs[i], room) : 1;
+		CGAffineTransform matrix = CGContextGetTextMatrix(room->context);
+		if (fit < 1)
+			CGContextSetTextMatrix(room->context, CGAffineTransformScale(matrix, 1, fit));
+		CTFontDrawGlyphs(font, &glyphs[i], &places[i], 1, room->context);
+		if (fit < 1)
+			CGContextSetTextMatrix(room->context, matrix);
+	}
+}
+
+// Draws the line of the port's text at the text position, in the fill color
+static void draw_glyph_line(const struct QDPort *p, CTLineRef line, CGContextRef ctx)
+{
+	struct GlyphRoom room = { ctx, 0, 0, QDTextShouldAntialias(p), CGContextGetTextMatrix(ctx).d < 0 };
+	if (!GetPreserveGlyph()) {
+		CTFontRef font = create_font(p);
+		if (font) {
+			room.ascent = (short) (CTFontGetAscent(font) + 0.5); // as GetFontInfo rounds them
+			room.descent = (short) (CTFontGetDescent(font) + 0.5);
+			CFRelease(font);
+		}
+	}
+	for_glyph_runs(line, draw_glyph_run, &room);
 }
 
 // The width of one character, without extra width
@@ -833,8 +926,8 @@ static void draw_text_indexed(struct QDPort *p, CTLineRef line, CGFloat ascent, 
 	CGContextSetShouldAntialias(ctx, QDTextShouldAntialias(p));
 	CGContextSetShouldSmoothFonts(ctx, QDTextShouldAntialias(p));
 	CGContextSetTextMatrix(ctx, CGAffineTransformIdentity);
-	CGContextSetTextPosition(ctx, 1, descent + 2);
-	draw_glyph_line(line, ctx);
+	CGContextSetTextPosition(ctx, 1, h - baseRow); // the baseline on a row boundary
+	draw_glyph_line(p, line, ctx);
 	CGContextRelease(ctx);
 	int left = penX - 1, top = p->penLoc.v - baseRow;
 	int above = (int) (p->penLoc.v - ascent), below = (int) ceil(p->penLoc.v + descent);
@@ -980,7 +1073,7 @@ static void draw_text_pixels(struct QDPort *p, const void *text, short byteCount
 		CGContextSetRGBFillColor(ctx, glyph->red / 65535.0, glyph->green / 65535.0, glyph->blue / 65535.0, 1);
 		CGContextSetTextMatrix(ctx, CGAffineTransformMakeScale(1, -1));
 		CGContextSetTextPosition(ctx, p->penLoc.h + floor(offset + 0.5), p->penLoc.v);
-		draw_glyph_line(line, ctx);
+		draw_glyph_line(p, line, ctx);
 		CGContextRestoreGState(ctx);
 		CFRelease(line);
 		if (pieces > 1)
