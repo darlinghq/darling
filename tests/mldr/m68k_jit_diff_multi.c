@@ -457,14 +457,17 @@ static void one_lane(uint32_t byte)
 		return;
 	}
 	const uint64_t count = compiled_instructions();
+	// The writer's tries and the time count from here, where this thread runs again: the writer may have made any number of
+	// tries before, with no MOVEP beside them
+	const uint32_t from = tries;
 	const time_t end = time(NULL) + 2;
 	// until the writer has had its share of chances, for at most 2 s where it gets no processor of its own
-	while (!lost && tries < 500000 && time(NULL) <= end)
+	do
 	{
 		wr32(R_D(7), 0xFFFF);
 		wr32(R_PC, CODE);
 		m68k_run(jit, REGS, 0);
-	}
+	} while (!lost && tries - from < 500000 && time(NULL) <= end);
 	stop = 1;
 	pthread_join(thread, NULL);
 	check(compiled_instructions() > count, "MOVEP ran compiled beside the writer");
