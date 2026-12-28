@@ -24,6 +24,7 @@
 #include "classic_fixconv.h"
 #include "classic_toolutil.h"
 #include "classic_gestalt.h"
+#include "classic_idle_trace.h"
 #include "classic_mm.h"
 #include "classic_mem.h"
 #include "classic_menus.h"
@@ -1068,18 +1069,65 @@ static void start_registers(struct run *r)
 /* The ways the engine's run ends */
 enum { PUMP_RETURN, PUMP_EXIT, PUMP_FAIL };
 
-/* Runs the engine on the register block of r until the 68k code returns to the return stub (PUMP_RETURN: the end of the application's
-   entry point, or of a routine called back from the Toolbox), calls ExitToShell (PUMP_EXIT) or stops (PUMP_FAIL, reported on r->err) */
+/* serve_native with the trap counted (classic_idle_trace.h); only records, the engine lock is held here */
+static int serve_traced(struct run *r, struct tstate *t, uint32_t n)
+{
+	const struct classic_stub *st = n < r->l->img.nstubs ? &r->l->img.stubs[n] : NULL;
+	int served;
+
+	if (st == NULL || (st->kind != CLASSIC_STUB_TOOLBOX && st->kind != CLASSIC_STUB_OS && st->kind != CLASSIC_STUB_IMPORT))
+		return serve_native(r, t, n);
+	classic_idle_trace_enter(st->name);
+	served = serve_native(r, t, n);
+	classic_idle_trace_exit();
+	return served;
+}
+
+/* A trap whose glue says it only asks; everything else, also what is served without the glue, is the program at work */
+static int trap_is_neutral(const struct run *r, const struct tstate *t, uint32_t n)
+{
+	const struct classic_stub *st = n < r->l->img.nstubs ? &r->l->img.stubs[n] : NULL;
+	const struct classic_glue *g;
+
+	if (st == NULL || (st->kind != CLASSIC_STUB_TOOLBOX && st->kind != CLASSIC_STUB_OS))
+		return 0;
+	g = classic_glue_find(trap_word(t, st));
+	return g != NULL && g->idle_neutral;
+}
+
+static int run_engine(struct run *r, struct tstate *t);
+
 static int pump(struct run *r, struct tstate *t)
 {
+	int st, own = t == &r->main;
+
+	if (own)
+		classic_program_enter();
+	st = run_engine(r, t);
+	if (own)
+		classic_program_leave();
+	return st;
+}
+
+/* Runs the engine on the register block of r until the 68k code returns to the return stub (PUMP_RETURN: the end of the application's
+   entry point, or of a routine called back from the Toolbox), calls ExitToShell (PUMP_EXIT) or stops (PUMP_FAIL, reported on r->err) */
+static int run_engine(struct run *r, struct tstate *t)
+{
 	for (;;) {
+		/* the threads share the engine, whose lock is held: only the application's own runs are its work */
+		uint32_t ran = m68k_instructions(r->ctx);
 		uint32_t event = m68k_run(r->ctx, t->regs_at, CLASSIC_RUN_BUDGET);
 		uint32_t pc = reg32(t, offsetof(struct m68k_regs, pc));
 		char at[48];
 
+		if (t == &r->main)
+			classic_program_ran(m68k_instructions(r->ctx) - ran);
 		switch (M68K_EVENT_KIND(event)) {
 		case M68K_EVENT_NATIVE: {
-			int served = serve_native(r, t, M68K_EVENT_ARG(event));
+			if (t == &r->main && !trap_is_neutral(r, t, M68K_EVENT_ARG(event)))
+				classic_program_worked();
+			int served = classic_idle_traced && t == &r->main ? serve_traced(r, t, M68K_EVENT_ARG(event))
+				: serve_native(r, t, M68K_EVENT_ARG(event));
 
 			if (served == 1)
 				continue;
@@ -2029,6 +2077,8 @@ static void quit_exit(struct run *r, int status)
 	run_app_term(r);
 	classic_driver_goodbye();
 	print_unserved(r);
+	if (classic_idle_traced)
+		classic_idle_trace_end();
 	exit(status);
 }
 
@@ -2633,6 +2683,7 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 		return CLASSIC_EXIT_FAILURE;
 	}
 	bind_engine_stubs(&r);
+	classic_idle_trace_init();
 	/* with DARLING_M68K_TRACE=traps set, the engine's trace names each trap and says how it is served */
 	if (classic_trace_attach(host, &l->img, r.ctx, &e) != CLASSIC_OK)
 		fprintf(err, "LaunchCFMApp: %s: the trace tables could not be made: %s\n", path, e.message);
@@ -2675,6 +2726,8 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 		classic_driver_goodbye();
 	r.ended = 1;
 	print_unserved(&r);
+	if (classic_idle_traced)
+		classic_idle_trace_end();
 	engine_unlock(&r);
 	unroute_mixed_mode(&r);
 	classic_callable_end();  /* Timer's service thread may be inside run_is_68k_address or a fire that waits for the mask */

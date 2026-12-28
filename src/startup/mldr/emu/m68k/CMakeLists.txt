@@ -115,6 +115,10 @@ target_include_directories(mldr_m68k_engine_test PRIVATE ${CMAKE_CURRENT_SOURCE_
 target_compile_options(mldr_m68k_engine_test PRIVATE -pthread)
 target_link_options(mldr_m68k_engine_test PRIVATE -pthread)
 target_link_libraries(mldr_m68k_engine_test PRIVATE darling-m68k-elf)
+# as for mldr_m68k_jit_diff below
+if (EXISTS ${SLJIT_DIR}/sljit_src/sljitLir.c)
+	target_compile_definitions(mldr_m68k_engine_test PRIVATE M68K_JIT=1)
+endif()
 add_test(NAME mldr_m68k_engine COMMAND mldr_m68k_engine_test)
 set_tests_properties(mldr_m68k_engine PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>"
 	SKIP_RETURN_CODE 77)
@@ -248,7 +252,7 @@ if (TARGET classic_image)
 		${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_vbl.c ${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_toolbox.c
 		${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_tmgr.c ${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_notify.c ${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_lists.c
 		${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_controls.c
-		${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_procs.c
+		${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_procs.c ${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_idle_trace.c
 		${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp/cfm_mixedmode.c ${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp/cfm_run.c
 		${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp/cfm_upp.c ${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp/cfm_codepool.c
 		${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp/cfm_resfork.c ${M68K_ROOT}/tests/m68k-classic/desk_stubs.c)

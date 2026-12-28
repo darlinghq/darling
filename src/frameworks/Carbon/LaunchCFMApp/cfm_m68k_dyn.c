@@ -12,6 +12,7 @@
 static m68k_ctx *(*create_fn)(uint32_t, uint32_t, uint32_t, uint32_t);
 static uint32_t (*run_fn)(m68k_ctx *, uint32_t, uint32_t);
 static void (*destroy_fn)(m68k_ctx *);
+static uint32_t (*instructions_fn)(const m68k_ctx *);
 static uint32_t (*fault_address_fn)(const m68k_ctx *);
 static uint32_t (*address_bits_fn)(m68k_ctx *, uint32_t);
 static uint32_t (*set_stub_fn)(m68k_ctx *, uint32_t, uint32_t);
@@ -33,6 +34,7 @@ m68k_ctx *m68k_create(uint32_t model, uint32_t lowmem, uint32_t stubs, uint32_t 
 	fault_address_fn = (uint32_t (*)(const m68k_ctx *))dlsym(h, "m68k_fault_address");
 	address_bits_fn = (uint32_t (*)(m68k_ctx *, uint32_t))dlsym(h, "m68k_set_address_bits");  /* optional: only a 24-bit application needs it */
 	set_stub_fn = (uint32_t (*)(m68k_ctx *, uint32_t, uint32_t))dlsym(h, "m68k_set_stub");  /* optional: an engine without it serves no SANE package */
+	instructions_fn = (uint32_t (*)(const m68k_ctx *))dlsym(h, "m68k_instructions");  /* optional: without it, waits are limited by CPU time only */
 	/* optional: the runtime trap trace (DARLING_M68K_TRACE=traps) */
 	trace_enabled_fn = (uint32_t (*)(const m68k_ctx *))dlsym(h, "m68k_trace_enabled");
 	trace_lowmem_fn = (void (*)(m68k_ctx *, uint32_t, uint32_t))dlsym(h, "m68k_trace_set_lowmem_map");
@@ -47,6 +49,11 @@ m68k_ctx *m68k_create(uint32_t model, uint32_t lowmem, uint32_t stubs, uint32_t 
 uint32_t m68k_run(m68k_ctx *ctx, uint32_t regs, uint32_t budget)
 {
 	return run_fn(ctx, regs, budget);
+}
+
+uint32_t m68k_instructions(const m68k_ctx *ctx)
+{
+	return instructions_fn != NULL ? instructions_fn(ctx) : 0;
 }
 
 void m68k_destroy(m68k_ctx *ctx)

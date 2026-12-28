@@ -231,6 +231,7 @@ struct m68k_ctx final : moira::Moira
 	}
 
 	uint32_t Run(uint32_t regs_addr, uint32_t budget);
+	uint32_t Instructions() const { return m_instructions; }
 	// MOVE to SR of a compiled block; false when the next instruction is the interpreter's
 	bool MoveToSr(uint16_t value)
 	{
@@ -540,6 +541,8 @@ private:
 	// the size of the last access that the memory hooks served, and whether it was a write: what a fault reports
 	mutable uint32_t m_access = 0;
 	uint32_t m_fault_address = 0;
+	// what each run took of its budget, interpreted or compiled (m68k_instructions)
+	uint32_t m_instructions = 0;
 	// m_saved is valid
 	bool m_loaded = false;
 	// 24-bit addressing on a model that has 32 address bits (m68k_set_address_bits)
@@ -665,6 +668,7 @@ uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 	m_access = 4;
 	// no budget is one that no run uses up
 	m_left = budget ? budget : UINT64_MAX;
+	const uint64_t allowed = m_left;
 	uint32_t pc;
 	bool chained;
 	Guard guard;
@@ -705,6 +709,7 @@ uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 			Step();
 	}
 	t_guard = guard.outer;
+	m_instructions += static_cast<uint32_t>(allowed - m_left);
 	if (m_loaded)
 		Store(r);
 	if (m_trace)
@@ -753,6 +758,11 @@ __attribute__((visibility("default"))) m68k_ctx* m68k_create(uint32_t model, uin
 __attribute__((visibility("default"))) uint32_t m68k_run(m68k_ctx* ctx, uint32_t regs, uint32_t budget)
 {
 	return ctx->Run(regs, budget);
+}
+
+__attribute__((visibility("default"))) uint32_t m68k_instructions(const m68k_ctx* ctx)
+{
+	return ctx->Instructions();
 }
 
 __attribute__((visibility("default"))) void m68k_destroy(m68k_ctx* ctx)

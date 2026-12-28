@@ -83,11 +83,24 @@ darling_guest_test(launchservices_accessibility_ports LIBRARIES CoreServices Cor
 # HIServices: the encoding of accessibility messages between processes
 darling_guest_test(accessibility_codec LIBRARIES ApplicationServices CoreFoundation)
 
+# HIToolbox: the classic launcher's wait for a new event
+darling_guest_test(carbon_wait_for_new_event LIBRARIES Carbon)
+
 # HIServices: a process that answers accessibility requests
 darling_guest_test(accessibility_server LIBRARIES ApplicationServices CoreServices CoreFoundation)
 
 # HIToolbox: a window has at most one activate event waiting for the program
 darling_guest_test(classic_activate_events DISPLAY ARCHS i386 LIBRARIES Carbon)
+
+# QuickDraw: a port that draws into a BitMap of the program is not reported as changed until its own bits are back
+darling_guest_test(qd_redirected_port_flush DISPLAY ARCHS i386 LIBRARIES Carbon)
+
+# QuickDraw: a palette change of the screen composes the windows of a classic program again
+darling_guest_test(qd_palette_recompose DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET qd_palette_recompose_i386)
+	# SetDepth changes the screen only for a program linked against an SDK before 10.6
+	target_link_options(qd_palette_recompose_i386 PRIVATE -Wl,-sdk_version,10.5)
+endif()
 
 # QuickDraw: what a picture records of CopyBits
 darling_guest_test(qd_picture_bitmap_copy ARCHS i386 LIBRARIES Carbon)

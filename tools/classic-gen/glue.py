@@ -482,8 +482,12 @@ class Glue:
         screen = self.hints.get(t["name"], {}).get("screen")
         if screen not in (None, "none"):
             raise GlueError("%s: screen=%s: the only value is none" % (t["name"], screen))
-        return '\t{"%s", 0x%04X, 0x%04X, %s, %d, %d, %d, 0x%XU, 0x%XU, %d},' % (
-            t["name"], t["word"], mask, fn, own, sel[0], sel[2], sel[1], (t["sel"] & sel[1]) if sel[0] else 0, screen == "none")
+        idle = self.hints.get(t["name"], {}).get("idle")
+        if idle not in (None, "neutral"):
+            raise GlueError("%s: idle=%s: the only value is neutral" % (t["name"], idle))
+        return '\t{"%s", 0x%04X, 0x%04X, %s, %d, %d, %d, 0x%XU, 0x%XU, %d, %d},' % (
+            t["name"], t["word"], mask, fn, own, sel[0], sel[2], sel[1], (t["sel"] & sel[1]) if sel[0] else 0, screen == "none",
+            idle == "neutral")
 
     def callback(self, trap, upp):
         """Registers the procedure pointer type upp (a Multiversal funptr) for emit_callbacks: the native signature, how each argument
