@@ -151,7 +151,7 @@ void EmitMemory(Emitter& e, const Insn& i, uint32_t index)
 	Shift(e, i);
 	// S5 is free for C: the count is 1
 	e.Move(SLJIT_MOV, SLJIT_S5, 0, SLJIT_R3, 0);
-	e.Access(i.size, true);
+	e.Access(i.size, true, true);
 	e.Commit(Emitter::Advance(i.to, i.size));
 	Flags(e, i, i.writes, SLJIT_S5);
 	e.CheckStore(i, index, i.size);

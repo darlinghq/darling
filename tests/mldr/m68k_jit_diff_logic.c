@@ -321,6 +321,23 @@ static void directed_replay(void)
 	}
 }
 
+// The first address above low memory is compiled code's own, also for the store to what an instruction has loaded: the
+// block goes on behind it, and no second one is made
+static void directed_above_lowmem(void)
+{
+	static const uint16_t eor[] = { 0xB190 };     // EOR.L D0,(A0)
+	if (!map_at(0x10000, page))
+		return;
+	extra = 0x10000;
+	fresh("eager", 32);
+	uint64_t blocks = 0, instructions = 0;
+	one_access(eor, 1, 0x10000, 0);
+	m68k_jit_stats(jit, &blocks, &instructions);
+	check(blocks == 1, "the access just above low memory stayed in its block");
+	extra = 0;
+	munmap(at(0x10000), page);
+}
+
 static void logic_directed(void)
 {
 	directed_flags();
@@ -329,6 +346,7 @@ static void logic_directed(void)
 	directed_faults();
 	directed_self_modifying();
 	directed_replay();
+	directed_above_lowmem();
 	// OR.W D0,(d8,A0,A0.W) with 24 address bits, the largest code of the family
 	static const uint16_t largest[] = { 0x8170, 0x8010 };
 	fresh("eager", 24);

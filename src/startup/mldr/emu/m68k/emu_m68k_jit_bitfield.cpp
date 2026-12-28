@@ -213,8 +213,7 @@ void EmitMemory(Emitter& e, const Insn& i, uint32_t index)
 			Op(e, SLJIT_LSHR32, SLJIT_R2, SLJIT_R2, SLJIT_R0);
 			Op(e, SLJIT_OR32, SLJIT_S3, SLJIT_S3, SLJIT_R2);
 		}
-		At(e, 0);
-		e.Access(4, true);
+		e.Access(4, true, true);
 	}
 	sljit_jump* const inside = UnlessSpills(e, i);
 	At(e, 4);
@@ -234,8 +233,7 @@ void EmitMemory(Emitter& e, const Insn& i, uint32_t index)
 			Op(e, SLJIT_SHL32, SLJIT_R2, SLJIT_R2, SLJIT_R0);
 			Op(e, SLJIT_OR32, SLJIT_S3, SLJIT_S3, SLJIT_R2);
 		}
-		At(e, 4);
-		e.Access(1, true);
+		e.Access(1, true, true);
 		// back to the long's address, for CheckStore
 		e.Add(SLJIT_S2, -4);
 	}

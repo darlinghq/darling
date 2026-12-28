@@ -28,24 +28,6 @@ namespace
 // what `value` of the Insn says: the result is written to `to`, and `to` is subtracted from `from`, not `from` from `to`
 enum : int32_t { kKeep = 1, kReverse = 2 };
 
-// R2 = R0 op R1, and the flags of it. SLJIT gives Z and one other condition per operation, so V takes one more.
-void Operate(Emitter& e, const Insn& i)
-{
-	sljit_compiler* const c = e.c;
-	if (i.writes & kV)
-	{
-		sljit_emit_op2u(c, i.op | SLJIT_SET_OVERFLOW, SLJIT_R0, 0, SLJIT_R1, 0);
-		e.StoreCondition(SLJIT_OVERFLOW, i.writes, kV, SR(v));
-	}
-	const bool carry = i.writes & (kC | kX);
-	sljit_emit_op2(c, i.op | SLJIT_SET_Z | (carry ? SLJIT_SET_CARRY : 0), SLJIT_R2, 0, SLJIT_R0, 0, SLJIT_R1, 0);
-	if (carry)
-		e.StoreCondition(SLJIT_CARRY, i.writes, kC, SR(c), kX, SR(x));
-	if (i.writes & kZ)
-		e.StoreCondition(SLJIT_EQUAL, i.writes, kZ, SR(z));
-	e.StoreSign(i.writes);
-}
-
 // An operand as SLJIT takes it
 struct Value
 {
@@ -65,15 +47,36 @@ Value Operand(const Ea& ea, sljit_s32 loaded)
 	}
 }
 
-// reg = the value moved up by `shift` bits, where the host's conditions are those of a narrower operation
-void Load(Emitter& e, sljit_s32 reg, Value v, unsigned shift)
+Value Load(Emitter& e, sljit_s32 reg, Value v, unsigned shift)
 {
 	if (v.src == SLJIT_IMM)
-		e.Constant(reg, static_cast<uint32_t>(v.srcw) << shift);
-	else if (shift)
-		sljit_emit_op2(e.c, SLJIT_SHL32, reg, 0, v.src, v.srcw, SLJIT_IMM, shift);
-	else
-		e.Move(SLJIT_MOV32, reg, 0, v.src, v.srcw);
+		return { SLJIT_IMM, static_cast<sljit_s32>(static_cast<uint32_t>(v.srcw) << shift) };
+	if (!shift)
+		return v;
+	sljit_emit_op2(e.c, SLJIT_SHL32, reg, 0, v.src, v.srcw, SLJIT_IMM, shift);
+	return { reg, 0 };
+}
+
+// R2 = a op b, and the flags of it
+void Operate(Emitter& e, const Insn& i, Value a, Value b)
+{
+	sljit_compiler* const c = e.c;
+	const bool carry = i.writes & (kC | kX);
+	const sljit_s32 other = carry ? SLJIT_SET_CARRY : i.writes & kV ? SLJIT_SET_OVERFLOW : 0;
+	sljit_emit_op2(c, i.op | SLJIT_SET_Z | other, SLJIT_R2, 0, a.src, a.srcw, b.src, b.srcw);
+	if (carry)
+		e.StoreCondition(SLJIT_CARRY, i.writes, kC, SR(c), kX, SR(x));
+	if (i.writes & kV)
+	{
+		// the hosts' operations set all of their conditions
+		if (carry)
+			sljit_set_current_flags(c, SLJIT_CURRENT_FLAGS_32 | SLJIT_SET_Z | SLJIT_SET_OVERFLOW
+				| (i.op == SLJIT_ADD32 ? SLJIT_CURRENT_FLAGS_ADD : SLJIT_CURRENT_FLAGS_SUB));
+		e.StoreCondition(SLJIT_OVERFLOW, i.writes, kV, SR(v));
+	}
+	if (i.writes & kZ)
+		e.StoreCondition(SLJIT_EQUAL, i.writes, kZ, SR(z));
+	e.StoreSign(i.writes);
 }
 
 // Only `to` is stored to, and then `from` is not in memory. That store can fault after the load (a read-only page), and
@@ -107,7 +110,7 @@ void EmitArith(Emitter& e, const Insn& i, uint32_t index)
 	}
 
 	Value from = Operand(i.from, both ? SLJIT_S4 : SLJIT_S3);
-	Value to = Operand(i.to, SLJIT_S3);
+	Value to = Operand(i.to, i.stores ? SLJIT_S4 : SLJIT_S3);
 	if (address && i.size == 2 && i.from.mode != Mode::Imm)
 	{
 		e.Move(SLJIT_MOV32_S16, SLJIT_R1, 0, from.src, from.srcw);
@@ -124,27 +127,26 @@ void EmitArith(Emitter& e, const Insn& i, uint32_t index)
 
 	if (i.stores)
 	{
-		// the operands stay in S4 and S5 for the flags, which are written after the store
-		Load(e, SLJIT_S5, left, 0);
-		Load(e, SLJIT_S4, right, 0);
-		sljit_emit_op2(c, i.op, SLJIT_S3, 0, SLJIT_S5, 0, SLJIT_S4, 0);
-		e.Access(i.size, true);
+		// S4 keeps what was there for the flags, which are written after the store
+		e.Move(SLJIT_MOV32, SLJIT_S4, 0, SLJIT_S3, 0);
+		sljit_emit_op2(c, i.op, SLJIT_S3, 0, left.src, left.srcw, right.src, right.srcw);
+		e.Access(i.size, true, true);
 		e.Commit(Emitter::Advance(i.to, i.size));
 		if (i.writes)
 		{
-			Load(e, SLJIT_R0, { SLJIT_S5, 0 }, shift);
-			Load(e, SLJIT_R1, { SLJIT_S4, 0 }, shift);
-			Operate(e, i);
+			left = Load(e, SLJIT_R0, left, shift);
+			right = Load(e, SLJIT_R1, right, shift);
+			Operate(e, i, left, right);
 		}
 		e.CheckStore(i, index, i.size);
 		return;
 	}
-	Load(e, SLJIT_R0, left, shift);
-	Load(e, SLJIT_R1, right, shift);
+	left = Load(e, SLJIT_R0, left, shift);
+	right = Load(e, SLJIT_R1, right, shift);
 	if (i.writes)
-		Operate(e, i);
-	else
-		sljit_emit_op2(c, i.op, SLJIT_R2, 0, SLJIT_R0, 0, SLJIT_R1, 0);
+		Operate(e, i, left, right);
+	else if (i.value & kKeep)
+		sljit_emit_op2(c, i.op, SLJIT_R2, 0, left.src, left.srcw, right.src, right.srcw);
 	e.Commit(source);
 	e.Commit(Emitter::Advance(i.to, i.size));
 	if (!(i.value & kKeep))

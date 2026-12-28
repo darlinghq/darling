@@ -153,7 +153,7 @@ void EmitExtended(Emitter& e, const Insn& i, uint32_t index)
 	Operate(e, i);
 	if (memory)
 	{
-		e.Access(i.size, true);
+		e.Access(i.size, true, true);
 		e.Commit(source);
 		e.Commit(Emitter::Advance(i.to, i.size));
 	}

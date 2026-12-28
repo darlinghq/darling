@@ -83,7 +83,7 @@ void EmitBit(Emitter& e, const Insn& i, uint32_t index)
 		else
 			sljit_emit_op2(c, i.op == kSet ? SLJIT_OR32 : SLJIT_XOR32, SLJIT_S3, 0, SLJIT_S4, 0, SLJIT_S5, 0);
 		if (i.stores)
-			e.Access(1, true);
+			e.Access(1, true, true);
 		else
 			e.Move(SLJIT_MOV32, REG(D(i.to.reg)), SLJIT_S3, 0);
 	}

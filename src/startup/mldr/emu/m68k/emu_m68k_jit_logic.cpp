@@ -37,7 +37,7 @@ void EmitLogic(Emitter& e, const Insn& i, uint32_t index)
 	else
 		sljit_emit_op2(e.c, i.op, SLJIT_S3, 0, SLJIT_S3, 0, REG(D(second.reg)));
 	if (to_memory)
-		e.Access(i.size, true);
+		e.Access(i.size, true, true);
 	e.Commit(Emitter::Advance(first, i.size));
 	if (!to_memory)
 		e.Move(MovOf(i.size), REG(D(i.to.reg)), SLJIT_S3, 0);
