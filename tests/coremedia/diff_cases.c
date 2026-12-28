@@ -193,6 +193,99 @@ static void image_buffer_geometry(void)
 	CVPixelBufferRelease(pb);
 }
 
+static int release_calls;
+static const void *release_base;
+static void release_bytes(void *refcon, const void *base)
+{
+	release_calls++;
+	release_base = base;
+	printf("release callback: refcon ok=%d\n", refcon == &release_calls);
+}
+
+static void planar_bytes(void)
+{
+	uint8_t y[24 * 8], uv[24 * 4];
+	memset(y, 0x10, sizeof y);
+	memset(uv, 0x80, sizeof uv);
+	void *bases[2] = { y, uv };
+	size_t widths[2] = { 16, 8 }, heights[2] = { 8, 4 }, rows[2] = { 24, 24 };
+	CVPixelBufferRef pb = NULL;
+	CVReturn r = CVPixelBufferCreateWithPlanarBytes(NULL, 16, 8, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+		NULL, 0, 2, bases, widths, heights, rows, NULL, NULL, NULL, &pb);
+	printf("planar create: %d out=%d\n", (int)r, pb != NULL);
+	if (pb) {
+		CVPixelBufferLockBaseAddress(pb, kCVPixelBufferLock_ReadOnly);
+		printf("planar layout: planar=%d planes=%zu\n", CVPixelBufferIsPlanar(pb), CVPixelBufferGetPlaneCount(pb));
+		for (size_t i = 0; i < 2; i++) {
+			printf("planar plane %zu: %zux%zu row %zu base is the given one: %d\n", i,
+				CVPixelBufferGetWidthOfPlane(pb, i), CVPixelBufferGetHeightOfPlane(pb, i),
+				CVPixelBufferGetBytesPerRowOfPlane(pb, i), CVPixelBufferGetBaseAddressOfPlane(pb, i) == bases[i]);
+		}
+		printf("planar size: %zux%zu format 0x%x\n", CVPixelBufferGetWidth(pb), CVPixelBufferGetHeight(pb),
+			(unsigned)CVPixelBufferGetPixelFormatType(pb));
+		CVPixelBufferUnlockBaseAddress(pb, kCVPixelBufferLock_ReadOnly);
+		CVPixelBufferRelease(pb);
+	}
+	pb = NULL;
+	r = CVPixelBufferCreateWithPlanarBytes(NULL, 16, 8, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, NULL, 0, 1,
+		bases, widths, heights, rows, NULL, NULL, NULL, &pb);
+	printf("planar wrong plane count: %d out=%d\n", (int)r, pb != NULL);
+	pb = NULL;
+	r = CVPixelBufferCreateWithPlanarBytes(NULL, 16, 8, kCVPixelFormatType_32BGRA, NULL, 0, 0, NULL, NULL, NULL, NULL,
+		NULL, NULL, NULL, &pb);
+	printf("planar non-planar format: %d out=%d\n", (int)r, pb != NULL);
+}
+
+// 2vuy: Cb Y0 Cr Y1, two bytes a pixel. The bytes are a fixed pattern, with rows padded to a stride of their own.
+static void bytes_buffer(void)
+{
+	enum { W = 34, H = 5, STRIDE = 96 };
+	static uint8_t clip[STRIDE * H];
+	for (size_t i = 0; i < sizeof clip; i++)
+		clip[i] = (uint8_t)(i * 7 + (i >> 5));
+	release_calls = 0;
+	CVPixelBufferRef pb = NULL;
+	CVReturn r = CVPixelBufferCreateWithBytes(NULL, W, H, kCVPixelFormatType_422YpCbCr8, clip, STRIDE,
+		release_bytes, &release_calls, NULL, &pb);
+	printf("bytes create: %d\n", (int)r);
+	if (pb) {
+		printf("bytes size: %zux%zu format 0x%x planar=%d\n", CVPixelBufferGetWidth(pb), CVPixelBufferGetHeight(pb),
+			(unsigned)CVPixelBufferGetPixelFormatType(pb), CVPixelBufferIsPlanar(pb));
+		printf("bytes row: %zu data size %zu\n", CVPixelBufferGetBytesPerRow(pb), CVPixelBufferGetDataSize(pb));
+		printf("bytes lock: %d\n", (int)CVPixelBufferLockBaseAddress(pb, kCVPixelBufferLock_ReadOnly));
+		const uint8_t *base = CVPixelBufferGetBaseAddress(pb);
+		printf("bytes base is the caller's: %d\n", base == clip);
+		unsigned hash = 17;
+		for (size_t y = 0; y < H; y++)
+			for (size_t x = 0; x < W * 2; x++)
+				hash = hash * 31 + base[y * CVPixelBufferGetBytesPerRow(pb) + x];
+		printf("bytes row hash: %u\n", hash);
+		printf("bytes unlock: %d\n", (int)CVPixelBufferUnlockBaseAddress(pb, kCVPixelBufferLock_ReadOnly));
+		printf("bytes released before release: %d\n", release_calls);
+		CVPixelBufferRelease(pb);
+		printf("bytes released after release: %d base ok=%d\n", release_calls, release_base == clip);
+	}
+	// Stride shorter than the row, zero sizes, a planar format, an unknown format.
+	pb = NULL;
+	r = CVPixelBufferCreateWithBytes(NULL, W, H, kCVPixelFormatType_422YpCbCr8, clip, W * 2 - 1, NULL, NULL, NULL, &pb);
+	printf("bytes short stride: %d out=%d\n", (int)r, pb != NULL);
+	r = CVPixelBufferCreateWithBytes(NULL, 0, H, kCVPixelFormatType_422YpCbCr8, clip, STRIDE, NULL, NULL, NULL, &pb);
+	printf("bytes zero width: %d\n", (int)r);
+	r = CVPixelBufferCreateWithBytes(NULL, W, H, kCVPixelFormatType_422YpCbCr8, NULL, STRIDE, NULL, NULL, NULL, &pb);
+	printf("bytes no base: %d\n", (int)r);
+	r = CVPixelBufferCreateWithBytes(NULL, W, H, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, clip, STRIDE, NULL,
+		NULL, NULL, &pb);
+	printf("bytes planar format: %d\n", (int)r);
+	r = CVPixelBufferCreateWithBytes(NULL, W, H, 'zzzz', clip, STRIDE, NULL, NULL, NULL, &pb);
+	printf("bytes unknown format: %d\n", (int)r);
+	// Stride that is exactly the row, and a BGRA buffer.
+	pb = NULL;
+	r = CVPixelBufferCreateWithBytes(NULL, W, H, kCVPixelFormatType_422YpCbCr8, clip, W * 2, NULL, NULL, NULL, &pb);
+	printf("bytes exact stride: %d row %zu size %zu\n", (int)r, pb ? CVPixelBufferGetBytesPerRow(pb) : 0,
+		pb ? CVPixelBufferGetDataSize(pb) : 0);
+	CVPixelBufferRelease(pb);
+}
+
 int main(void)
 {
 	sample_buffer_for_image_buffer();
@@ -201,5 +294,7 @@ int main(void)
 	created_layout("420v 33x19", kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, 33, 19);
 	created_layout("y420 34x18", kCVPixelFormatType_420YpCbCr8Planar, 34, 18);
 	created_layout("2vuy 34x5", kCVPixelFormatType_422YpCbCr8, 34, 5);
+	planar_bytes();
+	bytes_buffer();
 	return 0;
 }
