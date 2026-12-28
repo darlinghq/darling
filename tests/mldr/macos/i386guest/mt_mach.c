@@ -6,6 +6,7 @@ extern u32 mach_task_self(void);
 extern int mach_port_allocate(u32 task, u32 right, u32 *name);
 extern int mach_port_insert_right(u32 task, u32 name, u32 poly, u32 disposition);
 extern int mach_port_mod_refs(u32 task, u32 name, u32 right, int delta);
+extern int vm_deallocate(u32 task, u32 addr, u32 size);
 extern int vm_allocate(u32 task, u32 *addr, u32 size, int flags);
 extern int mach_msg(void *msg, u32 option, u32 send_size, u32 rcv_size, u32 rcv_name, u32 timeout, u32 notify);
 
@@ -34,5 +35,8 @@ int main(void) {
 	if (vm_allocate(self, &b, 4096, 1)) return 9;
 	*(u32 *)b = 0x5a17c10e;
 	if (mach_port_allocate(self, 1, (u32 *)b) != 10) return 10;
+	u32 c = 0;
+	if (vm_allocate(self, &c, 3 * 4096, 1)) return 11;
+	if (vm_deallocate(self, c, 3 * 4096) != 5) return 12; /* KERN_FAILURE: the harness reports it half done */
 	return 0;
 }

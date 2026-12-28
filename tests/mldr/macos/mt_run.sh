@@ -52,8 +52,13 @@ host_build "$OUT/unpinned" "$OUT/unpinned/hooked.cpp"
 
 # a copy with a host thread in the role of the other guest threads (mt_hooks.inc)
 cp "$HERE/mt_hooks.inc" "$OUT/hooks/"
-sed -e 's/^kern_return_t handle_mach_msg32(.*/#include "mt_hooks.inc"\
+sed -e 's/^SysResult bsd_call(.*/#include "mt_hooks.inc"\
 &/' \
+	-e 's/long r = gmem_protect(\(reinterpret_cast<uint64_t>(g_win) + a0\)/long r = mt_protect(\1/' \
+	-e 's/const int e = guest_sys_vm_free(&g_sys, args\[1\], rlen);/const int e = mt_unmap(args[1], rlen);/' \
+	-e 's/^  g_sys.invalidate = fex_invalidate;$/  g_sys.invalidate = mt_invalidate;/' \
+	-e 's/^    if (ha_fault_status(ctx) == HA_FAULT_ALIGN) {$/&\
+      mt_other_thread(ctx, pc);/' \
 	-e 's/^  auto\* ctx = static_cast<ucontext_t\*>(uc);$/& mt_note(reinterpret_cast<uint64_t>(si->si_addr));/' \
 	-e 's/^  if (gmem_set_strict(1) < 0) die(.*/&\
   mt_start();/' \
@@ -63,7 +68,7 @@ sed -e 's/^kern_return_t handle_mach_msg32(.*/#include "mt_hooks.inc"\
 &/' \
 	-e 's/^      if (!write_guest_mem(args\[2\], \&v, 4)) {.*/      mt_before_copyout(args[2]);\
 &/' "$HOST_SRC" >"$OUT/hooks/hooked.cpp"
-[ "$(grep -cE 'mt_hooks\.inc|mt_note\(|^  mt_start\(\);$|mt_after_rcv\(|mt_before_copyout\(' "$OUT/hooks/hooked.cpp")" = 6 ] || { echo "FAIL: the thread hooks did not apply"; exit 1; }
+[ "$(grep -cE 'mt_hooks\.inc|mt_note\(|^  mt_start\(\);$|mt_after_rcv\(|mt_before_copyout\(|mt_protect\(|mt_unmap\(|= mt_invalidate;|mt_other_thread\(' "$OUT/hooks/hooked.cpp")" = 10 ] || { echo "FAIL: the thread hooks did not apply"; exit 1; }
 host_build "$OUT/hooks" "$OUT/hooks/hooked.cpp"
 
 "$MLDR/libsystem/build.sh" "$MLDR/libsystem" "$OUT/g" x86_64 >"$OUT/g/build.log" 2>&1 || { cat "$OUT/g/build.log"; exit 1; }
@@ -112,9 +117,11 @@ for m in prot map; do
 	done
 done
 MT_CHURN=far guest "$OUT/hooks" trunc_store 70 "guest memory fault:" "far churn"
+MT_BACKPATCH=1 guest "$OUT/hooks" tso_split 0 "guest_syscalls=" "backpatch"
+MT_PROTECT_EIO=1 guest "$OUT/hooks" eio_protect 70 "fex_host:" "half done mprotect"
 if want "guest closed_rcv"; then
 	rc=0; MT_CLOSE_RCV=1 perl -e 'alarm 60; exec @ARGV' "$OUT/hooks/fex_host" --mode i386 --libsystem "$OUT/g32/libSystem.B.dylib" "$OUT/g32/mt_mach" >/dev/null 2>"$OUT/g32/err" || rc=$?
-	if [ "$rc" = 0 ]; then echo "  ok: guest closed_rcv"; else echo "FAIL: guest closed_rcv: rc=$rc $(tail -3 "$OUT/g32/err")"; fail=1; fi
+	if [ "$rc" = 0 ] && grep -q "dropped after the failed copy" "$OUT/g32/err"; then echo "  ok: guest closed_rcv"; else echo "FAIL: guest closed_rcv: rc=$rc $(tail -3 "$OUT/g32/err")"; fail=1; fi
 fi
 [ "$fail" = 0 ] || exit 1
 echo "mt OK"
