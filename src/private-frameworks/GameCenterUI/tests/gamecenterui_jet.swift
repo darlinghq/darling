@@ -26,20 +26,32 @@ final class Sized: LayoutView {
     }
 }
 
+final class Offered { var rect = CGRect.zero }
+
 struct Body: Layout {
+    let view: NSView
+    let offered = Offered()
     func placeChildren(relativeTo rect: CGRect, in traitEnvironment: any JetTraitEnvironment) -> LayoutRect {
-        LayoutRect(x: rect.minX, y: rect.minY, width: rect.width, height: 30, firstBaseline: 21, lastBaseline: 27)
+        offered.rect = rect
+        view.frame = rect
+        return LayoutRect(x: rect.minX, y: rect.minY, width: rect.width, height: 30, firstBaseline: 21, lastBaseline: 27)
     }
 }
 
 let environment = TraitEnvironmentPlaceholder(
     traitCollection: JUTraitCollection(layoutDirection: .leftToRight))
 let tall = Sized(20, 50)
-let flanked = FlankedHorizontalLayout(sublayout: Body(),
+tall.frame = CGRect(x: 100, y: 40, width: 5, height: 6)
+let inner = NSView(frame: NSRect(x: 7, y: 9, width: 3, height: 4))
+let body = Body(view: inner)
+let flanked = FlankedHorizontalLayout(sublayout: body,
     leadingView: tall, leadingMargin: StaticDimension(8, scaledLike: FontSource.textStyle(.body)), leadingAlignment: .top,
     trailingView: nil, trailingMargin: StaticDimension(0, scaledLike: FontSource.textStyle(.body)), trailingAlignment: .top)
 let measurable: any Measurable = flanked
 let measured = measurable.measurements(fitting: CGSize(width: 200, height: 100), in: environment)
+check("the sublayout is offered the height", body.offered.rect.height == 100)
+check("measuring leaves a flank where it was", tall.frame == CGRect(x: 100, y: 40, width: 5, height: 6))
+check("measuring leaves the sublayout's view", inner.frame == CGRect(x: 7, y: 9, width: 3, height: 4))
 check("width is the offered one", measured.size.width == 200)
 check("height is the tallest part", measured.size.height == 50)
 check("baselines are the sublayout's", measured.firstBaseline == 21 && measured.lastBaseline == 27)

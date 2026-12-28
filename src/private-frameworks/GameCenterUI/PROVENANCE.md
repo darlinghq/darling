@@ -10,7 +10,7 @@ From the import table of the macOS App Store application: mangled Swift names an
 Darling has no Game Center. The achievements, dashboard and profile view controllers show a view of our own that
 says so; no player is signed in and nothing navigates. Navigation items, buttons, the card's frame, shadow and
 model are plain AppKit code. JetUI's `FlankedHorizontalLayout` is made `Measurable` here: its parts are private to
-JetUI, so measuring it places its children.
+JetUI, so measuring it places them and then puts back the frame of every view object it holds.
 
 ## Own values and words (no public source gives them)
 The card metrics (240 by 80, corner radius 12, inset 12, line spacing 4), the shadow, the card colours, the size of
@@ -22,8 +22,8 @@ the view controllers' view and the text "Game Center is not available on this sy
   none for the presenter and `ObjectGraph`.
 - The fields of `Achievement` and `AchievementCardLayout.Metrics`.
 - `vibrant` and `appStore` are the only cases declared of their enums.
-- `GKDashboardRequest` has no methods; `GKGameRecord` is declared so that the signature can name it and is not
-  defined here.
+- `GKDashboardRequest` has no methods. `GKGameRecord` is declared so that the signature can name it;
+  GameCenterFoundation defines it and nothing here links against it.
 
 ## Measured on a hosted Mac, by asking the runtime about names we already held
 - Run 52206187108: neither navigation proxy protocol is class-bound (40 bytes each).
