@@ -1,5 +1,12 @@
 cmake_minimum_required(VERSION 3.13)
 
+# A macOS build machine whose XNU kernel runs the result needs none of the Linux side: it takes its own short path.
+option(DARLING_HOST_XNU "Build Darling's userland to run on a macOS host" OFF)
+if (DARLING_HOST_XNU)
+	include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/host_xnu.cmake")
+	return()
+endif()
+
 SET(CMAKE_SYSTEM_NAME Linux)
 
 # Detect host architecture before project() since CMAKE_HOST_SYSTEM_PROCESSOR
