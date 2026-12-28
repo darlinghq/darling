@@ -347,6 +347,15 @@ static void testPreview(CGImageRef image)
 		[NSDictionary dictionaryWithObjectsAndKeys: yes, kIKZoomToFitOnStart, two, kIKInitialZoomFactor, nil]];
 	CHECK(near([manual zoomFactor], 5));
 	[manual release];
+
+	// No stickiness alone: a picture set in an autoresizing view would fit again otherwise.
+	IKImageView2 *loose = [[IKImageView2 alloc] initWithFrame: NSMakeRect(0, 0, 200, 100)];
+	[loose setImageURL: url imageAtIndex: 0 withDisplayProperties: nil];
+	CHECK([loose stickyZoomToFit]);
+	[loose setImageURL: url imageAtIndex: 0 withDisplayProperties:
+		[NSDictionary dictionaryWithObject: no forKey: kIKKeepZoomToFitSticky]];
+	CHECK(![loose stickyZoomToFit]);
+	[loose release];
 	[[NSFileManager defaultManager] removeItemAtPath: path error: NULL];
 
 	CHECK(near([view zoomToFitScaleFactor], 5) && near([view zoomFactor], 20));

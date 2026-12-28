@@ -52,15 +52,15 @@
     if (![_canvas setImageWithURL: url index: index])
         return;
     CGFloat zoom = [[properties objectForKey: kIKInitialZoomFactor] doubleValue];
-    if ([[properties objectForKey: kIKZoomToFitOnStart] boolValue]) {
+    NSNumber *sticky = [properties objectForKey: kIKKeepZoomToFitSticky];
+    BOOL fit = [[properties objectForKey: kIKZoomToFitOnStart] boolValue];
+    if (fit)
         [_canvas zoomToFit];
-        NSNumber *sticky = [properties objectForKey: kIKKeepZoomToFitSticky];
-        // A view without a size cannot fit yet: the fit stays pending for its first layout.
-        if (sticky && ([sticky boolValue] || !NSIsEmptyRect([self bounds])))
-            [self setStickyZoomToFit: [sticky boolValue]];
-    } else if (zoom > 0) {
+    else if (zoom > 0)
         [self setZoomFactor: zoom];
-    }
+    // A view without a size cannot fit yet, so it stays sticky until a zoom is set, whatever was asked for.
+    if (sticky && (fit ? [sticky boolValue] || !NSIsEmptyRect([self bounds]) : ![sticky boolValue]))
+        [self setStickyZoomToFit: [sticky boolValue]];
     NSValue *center = [properties objectForKey: kIKInitialCenter];
     if (center && !_canvas->_fits)
         [self ik_centerImagePoint: [center pointValue]];
