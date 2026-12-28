@@ -145,6 +145,7 @@ extension UIButton {
         public static func glass() -> Configuration { return .init(kind: .glass) }
         public static func prominentGlass() -> Configuration { return .init(kind: .prominentGlass) }
         public static func clearGlass() -> Configuration { return .init(kind: .clearGlass) }
+        public static func _clearGlass() -> Configuration { return clearGlass() }
         public static func prominentClearGlass() -> Configuration { return .init(kind: .prominentClearGlass) }
 
         public func updated(for button: UIButton) -> Configuration {

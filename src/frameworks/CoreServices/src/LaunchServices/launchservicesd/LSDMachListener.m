@@ -29,6 +29,9 @@
 //   it the registration.
 // - A lookup over Mach answers with a send right to a bridge port that takes LSD_MACH_MSGID_EVENT messages
 //   and passes each to the found endpoint over XPC. The port goes away when its last send right does.
+//
+// The accessibility ports (LSD_OP_AX_CHECKIN, LSD_OP_AX_LOOKUP) exist in this transport only and are kept here: the
+// audit trailer of a request that was handed on would name launchservicesd.
 
 #include <xpc/xpc.h>
 #include <dispatch/dispatch.h>
@@ -71,8 +74,9 @@ static void drainPort(mach_port_t port, void (^handler)(mach_msg_header_t* messa
 	mach_msg_header_t* buffer = malloc(capacity);
 
 	while (buffer != NULL) {
-		kern_return_t kr = mach_msg(buffer, MACH_RCV_MSG | MACH_RCV_TIMEOUT | MACH_RCV_LARGE, 0, capacity, port, 0,
-			MACH_PORT_NULL);
+		kern_return_t kr = mach_msg(buffer, MACH_RCV_MSG | MACH_RCV_TIMEOUT | MACH_RCV_LARGE |
+			MACH_RCV_TRAILER_TYPE(MACH_MSG_TRAILER_FORMAT_0) | MACH_RCV_TRAILER_ELEMENTS(MACH_RCV_TRAILER_AUDIT),
+			0, capacity, port, 0, MACH_PORT_NULL);
 		if (kr == MACH_RCV_TOO_LARGE) {
 			capacity = buffer->msgh_size + MAX_TRAILER_SIZE;
 			free(buffer);
@@ -203,6 +207,7 @@ static void forwardEventToPort(mach_port_t port, xpc_connection_t peer, xpc_obje
 		}
 	}
 	if (reply != NULL) {
+		xpc_dictionary_set_data(reply, LSD_KEY_AUDIT_TOKEN, "", 0);
 		xpc_dictionary_set_int64(reply, LSD_KEY_ERR, err);
 		xpc_connection_send_message(peer, reply);
 		xpc_release(reply);
@@ -308,6 +313,7 @@ static void openBridge(xpc_object_t endpoint, mach_port_t* outPort)
 
 			xpc_object_t request = xpc_dictionary_create(NULL, NULL, 0);
 			xpc_dictionary_set_data(request, LSD_KEY_EVENT, CFDataGetBytePtr(event), CFDataGetLength(event));
+			xpc_dictionary_set_data(request, LSD_KEY_AUDIT_TOKEN, "", 0);
 			CFRelease(dictionary);
 			xpc_connection_send_message_with_reply(connection, request, g_machQueue, ^(xpc_object_t reply) {
 				if (replyPort == MACH_PORT_NULL)
@@ -332,6 +338,94 @@ static void openBridge(xpc_object_t endpoint, mach_port_t* outPort)
 	*outPort = port;
 }
 
+// --- Accessibility ports ---
+
+@interface LSDAccessibilityServer : NSObject
+{
+@public
+	mach_port_t port;       // send right, released when deathSource is cancelled
+	unsigned int pidVersion;
+	dispatch_source_t deathSource;
+}
+@end
+
+@implementation LSDAccessibilityServer
+- (void)dealloc
+{
+	dispatch_source_cancel(deathSource);
+	dispatch_release(deathSource);
+	[super dealloc];
+}
+@end
+
+// By process ID (only touched on g_machQueue)
+static NSMutableDictionary* g_accessibilityServers;
+
+// Takes over the send right. The sender is the one the message's Mach trailer names, which it cannot write.
+static void checkInAccessibilityServer(const mach_msg_header_t* message, mach_port_t port)
+{
+	const mach_msg_audit_trailer_t* trailer =
+		(const mach_msg_audit_trailer_t*) ((const char*) message + round_msg(message->msgh_size));
+	pid_t pid = trailer->msgh_trailer_size >= sizeof(*trailer) ? (pid_t) trailer->msgh_audit.val[5] : 0;
+	dispatch_source_t source = pid > 0 && MACH_PORT_VALID(port) ?
+		dispatch_source_create(DISPATCH_SOURCE_TYPE_MACH_SEND, port, DISPATCH_MACH_SEND_DEAD, g_machQueue) : NULL;
+
+	if (source == NULL) {
+		if (MACH_PORT_VALID(port))
+			mach_port_deallocate(mach_task_self(), port);
+		return;
+	}
+
+	NSNumber* key = [NSNumber numberWithInt:pid];
+	LSDAccessibilityServer* server = [[LSDAccessibilityServer alloc] init];
+	server->port = port;
+	server->pidVersion = trailer->msgh_audit.val[7];
+	server->deathSource = source;
+
+	dispatch_source_set_event_handler(source, ^{
+		LSDAccessibilityServer* current = [g_accessibilityServers objectForKey:key];
+		if (current != nil && current->deathSource == source)
+			[g_accessibilityServers removeObjectForKey:key];
+	});
+	dispatch_source_set_cancel_handler(source, ^{
+		mach_port_deallocate(mach_task_self(), port);
+	});
+	dispatch_resume(source);
+	[g_accessibilityServers setObject:server forKey:key];
+	[server release];
+}
+
+// Whether the process that checked in is still the one with this ID. Its port alone does not tell: a process can hand the
+// receive right to another one before it ends.
+static BOOL isRunning(pid_t pid, unsigned int pidVersion)
+{
+	mach_port_t task = MACH_PORT_NULL;
+	audit_token_t token;
+	mach_msg_type_number_t count = TASK_AUDIT_TOKEN_COUNT;
+
+	if (task_name_for_pid(mach_task_self(), pid, &task) != KERN_SUCCESS)
+		return NO;
+	kern_return_t kr = task_info(task, TASK_AUDIT_TOKEN, (task_info_t) &token, &count);
+	mach_port_deallocate(mach_task_self(), task);
+	return kr == KERN_SUCCESS && token.val[7] == pidVersion;
+}
+
+static void lookUpAccessibilityServer(pid_t pid, mach_port_t replyPort, mach_msg_id_t msgid)
+{
+	NSNumber* key = [NSNumber numberWithInt:pid];
+	LSDAccessibilityServer* server = [g_accessibilityServers objectForKey:key];
+	if (server != nil && !isRunning(pid, server->pidVersion)) {
+		[g_accessibilityServers removeObjectForKey:key];
+		server = nil;
+	}
+	NSDictionary* answer = [NSDictionary dictionaryWithObjectsAndKeys:
+		[NSNumber numberWithInt:server ? 0 : kErrProcessNotFound], @LSD_KEY_ERR,
+		[NSNumber numberWithUnsignedInt:server ? server->pidVersion : 0], @LSD_KEY_PID_VERSION, nil];
+
+	lsdMachReply(replyPort, msgid, (CFDictionaryRef) answer, server ? server->port : MACH_PORT_NULL,
+		MACH_MSG_TYPE_COPY_SEND);
+}
+
 // --- Requests ---
 
 static void handleRequest(mach_msg_header_t* message)
@@ -347,7 +441,22 @@ static void handleRequest(mach_msg_header_t* message)
 	}
 
 	@autoreleasepool {
-		NSString* op = [(NSDictionary*) dictionary objectForKey:@LSD_KEY_OP];
+		id op = [(NSDictionary*) dictionary objectForKey:@LSD_KEY_OP];
+		if (![op isKindOfClass:[NSString class]])
+			op = nil; // any process can send any property list
+		if ([op isEqualToString:@LSD_OP_AX_CHECKIN] || [op isEqualToString:@LSD_OP_AX_LOOKUP]) {
+			if ([op isEqualToString:@LSD_OP_AX_CHECKIN]) {
+				checkInAccessibilityServer(message, port);
+				if (replyPort != MACH_PORT_NULL)
+					mach_port_deallocate(mach_task_self(), replyPort);
+			} else {
+				if (port != MACH_PORT_NULL)
+					mach_port_deallocate(mach_task_self(), port);
+				lookUpAccessibilityServer((pid_t) lsdMachGetInt64(dictionary, LSD_KEY_PID), replyPort, msgid);
+			}
+			CFRelease(dictionary);
+			return;
+		}
 		Boolean isCheckIn = [op isEqualToString:@LSD_OP_AE_CHECKIN];
 		Boolean isLookup = [op isEqualToString:@LSD_OP_AE_LOOKUP];
 		xpc_object_t request = createXPCDictionary(dictionary);
@@ -416,6 +525,7 @@ void LSDStartMachListener(void)
 
 	g_machQueue = dispatch_queue_create("mach transport queue", NULL);
 	g_machReceivers = [[NSMutableDictionary alloc] init];
+	g_accessibilityServers = [[NSMutableDictionary alloc] init];
 	g_loopback = createLoopback();
 
 	dispatch_source_t source = dispatch_source_create(DISPATCH_SOURCE_TYPE_MACH_RECV, g_machService, 0, g_machQueue);

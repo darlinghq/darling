@@ -37,7 +37,8 @@
 // record, which GetDialogTextEditHandle() returns: it is moved over the item that has the focus (SelectDialogItemText(),
 // a click, Tab) and gets the text of the item, which gets the text back when the focus goes or the text is asked for.
 //
-// Not available: the color tables of 'dctb' and 'actb' resources (dialogs are drawn with the theme's colors), the
+// Of the color tables of 'dctb' and 'actb' resources the content color is applied (the frame and controls keep the
+// theme's colors). Not available: the item color tables of 'ictb' resources, the
 // alert icons and sounds, and the later stages of an alert (each alert is at stage 1).
 
 #include <HIToolbox/Dialogs.h>
@@ -140,6 +141,7 @@ typedef struct Dialog
 	int teItem;						// the item the record is over, or -1
 	Handle ownedItems;				// the list of items NewDialog() was given: the dialog owns it
 	SInt16 alertIcon;				// the icon drawn in the corner of a standard alert, or -1
+	bool marksDefault;				// an alert, or SetDialogDefaultItem() was called: the default button is shown as such
 	SInt16 timeoutButton;			// SetDialogTimeout()
 	UInt32 timeoutSeconds;
 	UInt32 timeoutStart;
@@ -180,6 +182,18 @@ static void syncRecordFields(Dialog* d)
 }
 
 static Dialog* g_dialogs;
+// A program of the classic Mac OS (68k, or a fragment that imports InterfaceLib and not CarbonLib)
+static bool g_classicProgram;
+
+void _HIDialogsSetClassicProgram(Boolean classic)
+{
+	g_classicProgram = classic;
+}
+
+Boolean _HIDialogsClassicProgram(void)
+{
+	return g_classicProgram;
+}
 static SInt16 g_dialogFont;
 static SInt16 g_alertStage;
 static unsigned char g_paramText[4][256];
@@ -793,6 +807,33 @@ static void drawIcon(CGContextRef ctx, const DialogItem* item)
 	free(checked);
 }
 
+// The bold outline of the default button of a classic program: a round-cornered frame with a pen of 3 pixels whose outer edge is 4
+// pixels outside the button, its corner diameter half the frame's height and 2; gray while the button cannot be used ("Macintosh
+// Toolbox Essentials", "Using an Application-Defined Item to Draw the Bold Outline for a Default Button"). The Dialog Manager
+// draws it in alerts (same book) and for the item of SetDialogDefaultItem() (Dialog Manager Reference), in no other dialog.
+static void drawDefaultOutline(CGContextRef ctx, Dialog* d, DialogItem* item)
+{
+	CGRect frame = CGRectInset(cgRect(&item->bounds), -4, -4);
+	CGFloat radius = (floor(frame.size.height / 2) + 2) / 2;
+	CGFloat shade = IsControlEnabled(item->control) && IsWindowHilited(d->window) ? 0 : 0.5;
+	CGPathRef path = CGPathCreateWithRoundedRect(CGRectInset(frame, 1.5, 1.5), radius - 1.5, radius - 1.5, NULL);
+
+	CGContextSetRGBStrokeColor(ctx, shade, shade, shade, 1);
+	CGContextSetLineWidth(ctx, 3);
+	CGContextAddPath(ctx, path);
+	CGContextStrokePath(ctx);
+	CGPathRelease(path);
+}
+
+// Another program's default button is the window's default button, which its control draws
+static void markDefaultButton(Dialog* d)
+{
+	DialogItem* item = d->defaultItem > 0 && d->defaultItem <= d->count ? &d->items[d->defaultItem - 1] : NULL;
+
+	if (!g_classicProgram && d->marksDefault)
+		SetWindowDefaultButton(d->window, item && kindOf(item) == kButtonDialogItem ? item->control : NULL);
+}
+
 // The items the Dialog Manager draws (not the controls), into the dialog's port; only: one item, or -1 for all
 static void drawItems(Dialog* d, int only)
 {
@@ -910,13 +951,9 @@ static void drawItems(Dialog* d, int only)
 			}
 			else if (kindOf(item) == iconItem)
 				drawIcon(ctx, item);
-			else if (i + 1 == d->defaultItem && item->control && kindOf(item) == kButtonDialogItem)
-			{
-				// The outline of the default button
-				CGContextSetRGBStrokeColor(ctx, 0, 0, 0, 1);
-				CGContextSetLineWidth(ctx, 3);
-				CGContextStrokeRect(ctx, CGRectInset(cgRect(&item->bounds), -2.5, -2.5));
-			}
+			else if (g_classicProgram && d->marksDefault && i + 1 == d->defaultItem && item->control &&
+				kindOf(item) == kButtonDialogItem)
+				drawDefaultOutline(ctx, d, item);
 		}
 		if (font)
 			CFRelease(font);
@@ -1835,6 +1872,10 @@ DialogRef GetNewDialog(SInt16 dialogID, void* dStorage, WindowRef behind)
 			SRefCon refCon = (SRefCon) (uintptr_t) ((UInt32) be16(raw + 14) << 16 | be16(raw + 16));
 
 			d = makeDialog(&bounds, cls, attributes, raw + 20, (SInt16) be16(raw + 18), position, raw[10] != 0, behind, refCon, (SInt16) be16(raw + 8));
+			// The dialog color table of the same ID, when there is one, gives the colors of the dialog's window (Macintosh
+			// Toolbox Essentials, Dialog Manager, "Including Color in Your Alert and Dialog Boxes")
+			if (d)
+				_HIWindowApplyColorTable(d->window, 'dctb', dialogID);
 		}
 	}
 	free(raw);
@@ -2048,7 +2089,9 @@ OSStatus SetDialogDefaultItem(DialogRef theDialog, DialogItemIndex newItem)
 	if (!d || newItem < 0 || newItem > d->count)
 		return paramErr;
 	d->defaultItem = newItem;
+	d->marksDefault = true;
 	syncRecordFields(d);
+	markDefaultButton(d);
 	if (IsWindowVisible(d->window))
 		InvalWindowRect(d->window, &(Rect) { -32768, -32768, 32767, 32767 });
 	return noErr;
@@ -2131,6 +2174,10 @@ DialogItemIndex Alert(SInt16 alertID, ModalFilterUPP modalFilter)
 
 	Dialog* d = makeDialog(&bounds, kAlertWindowClass, 0, NULL, itemsID, position, false, (WindowRef) -1, 0, -1);
 
+	// and so the alert color table of an alert
+	if (d)
+		_HIWindowApplyColorTable(d->window, 'actb', alertID);
+
 	if (!d)
 		return -1;
 	d->defaultItem = (stage & 8) ? 2 : 1;
@@ -2141,6 +2188,8 @@ DialogItemIndex Alert(SInt16 alertID, ModalFilterUPP modalFilter)
 
 	if (other <= d->count && kindOf(&d->items[other - 1]) == kButtonDialogItem)
 		d->cancelItem = other;
+	d->marksDefault = true;
+	markDefaultButton(d);
 	ShowWindow(d->window);
 	SelectWindow(d->window);
 
@@ -2828,6 +2877,8 @@ static OSStatus createStandardAlert(AlertType alertType, CFStringRef error, CFSt
 	if (!param.helpButton)
 		HideControl(d->items[3].control);
 	d->defaultItem = param.defaultButton && shown[param.defaultButton - 1] ? param.defaultButton : 0;
+	d->marksDefault = true;
+	markDefaultButton(d);
 	d->cancelItem = param.cancelButton && shown[param.cancelButton - 1] ? param.cancelButton : 0;
 
 	*result = d;
@@ -2923,8 +2974,6 @@ OSStatus CreateStandardSheet(AlertType alertType, CFStringRef error, CFStringRef
 		return status;
 	_HIWindowClearClassic(d->window);
 	d->notifyTarget = notifyTarget;
-	if (d->defaultItem)
-		SetWindowDefaultButton(d->window, d->items[d->defaultItem - 1].control);
 	if (d->cancelItem)
 		SetWindowCancelButton(d->window, d->items[d->cancelItem - 1].control);
 	status = InstallEventHandler(GetWindowEventTarget(d->window), sheetButtonHandler, 1, &kHit, d, &d->sheetHandler);

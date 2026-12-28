@@ -59,7 +59,6 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     UIF_EXTRA_NSParagraphStyle(self)->_allowsDefaultTighteningForTruncation = UIF_EXTRA_NSParagraphStyle(other)->_allowsDefaultTighteningForTruncation;
     UIF_EXTRA_NSParagraphStyle(self)->_lineBreakStrategy = UIF_EXTRA_NSParagraphStyle(other)->_lineBreakStrategy;
     UIF_EXTRA_NSParagraphStyle(self)->_compositionLanguage = UIF_EXTRA_NSParagraphStyle(other)->_compositionLanguage;
-    UIF_EXTRA_NSParagraphStyle(self)->_fullyJustified = UIF_EXTRA_NSParagraphStyle(other)->_fullyJustified;
     UIF_EXTRA_NSParagraphStyle(self)->_secondaryLineBreakMode = UIF_EXTRA_NSParagraphStyle(other)->_secondaryLineBreakMode;
     UIF_EXTRA_NSParagraphStyle(self)->_spansAllLines = UIF_EXTRA_NSParagraphStyle(other)->_spansAllLines;
 }
@@ -70,8 +69,13 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (void) setHorizontalAlignment: (NSInteger) alignment {
     UIF_EXTRA_NSParagraphStyle(self)->_horizontalAlignment = alignment;
-    if (alignment >= 2 && alignment <= 4)
-        UIF_EXTRA_NSParagraphStyle(self)->_alignment = (NSTextAlignment) (alignment - 2);
+    // Not alignment - 2: the values of NSTextAlignmentRight and NSTextAlignmentCenter are swapped on arm64.
+    if (alignment == 2)
+        UIF_EXTRA_NSParagraphStyle(self)->_alignment = NSTextAlignmentLeft;
+    else if (alignment == 3)
+        UIF_EXTRA_NSParagraphStyle(self)->_alignment = NSTextAlignmentRight;
+    else if (alignment == 4)
+        UIF_EXTRA_NSParagraphStyle(self)->_alignment = NSTextAlignmentCenter;
 }
 
 - (void) setParagraphSpacing: (CGFloat) spacing {
@@ -197,7 +201,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (void) setFullyJustified: (BOOL) flag {
-    UIF_EXTRA_NSParagraphStyle(self)->_fullyJustified = flag;
+    if (flag)
+        UIF_EXTRA_NSParagraphStyle(self)->_alignment = NSTextAlignmentJustified;
+    else if (UIF_EXTRA_NSParagraphStyle(self)->_alignment == NSTextAlignmentJustified)
+        UIF_EXTRA_NSParagraphStyle(self)->_alignment = NSTextAlignmentNatural;
 }
 
 - (void) setSecondaryLineBreakMode: (NSLineBreakMode) mode {

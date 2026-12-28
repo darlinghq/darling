@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include <CarbonCore/MixedModeCallable.h>
 #include <CarbonCore/MacMemory.h>
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/MacRecordHeap.h>
@@ -102,12 +103,17 @@ static Table<const void*, long>& blockSizes()
 	return *sizes;
 }
 
+// The bytes asked for by the blocks that are in use
+static long g_bytesInUse;
+
 static void recordBlockSize(const void* p, long size)
 {
 	if (!p)
 		return;
 	std::lock_guard<TableLock> guard(g_blockSizesMutex);
-	blockSizes()[p] = size;
+	long& recorded = blockSizes()[p];
+	g_bytesInUse += size - recorded;
+	recorded = size;
 }
 
 // Returns whether p was a block recorded by this file
@@ -116,7 +122,19 @@ static bool forgetBlockSize(const void* p)
 	if (!p)
 		return false;
 	std::lock_guard<TableLock> guard(g_blockSizesMutex);
-	return blockSizes().erase(p) != 0;
+	auto block = blockSizes().find(p);
+	if (block == blockSizes().end())
+		return false;
+	g_bytesInUse -= block->second;
+	blockSizes().erase(block);
+	return true;
+}
+
+// For LaunchCFMApp, which counts a classic program's allocations against its partition. Not part of the public interface.
+extern "C" long _MemoryBytesInUse(void)
+{
+	std::lock_guard<TableLock> guard(g_blockSizesMutex);
+	return g_bytesInUse;
 }
 
 // The Memory Manager's result of the last call (MemError)
@@ -932,9 +950,9 @@ UserFnUPP NewUserFnUPP(UserFnProcPtr userRoutine) { return userRoutine; }
 void DisposeGrowZoneUPP(GrowZoneUPP userUPP) { (void) userUPP; }
 void DisposePurgeUPP(PurgeUPP userUPP) { (void) userUPP; }
 void DisposeUserFnUPP(UserFnUPP userUPP) { (void) userUPP; }
-long InvokeGrowZoneUPP(Size cbNeeded, GrowZoneUPP userUPP) { return userUPP(cbNeeded); }
-void InvokePurgeUPP(Handle blockToPurge, PurgeUPP userUPP) { userUPP(blockToPurge); }
-void InvokeUserFnUPP(void* parameter, UserFnUPP userUPP) { userUPP(parameter); }
+long InvokeGrowZoneUPP(Size cbNeeded, GrowZoneUPP userUPP) { return _MixedModeCallableProc(userUPP)(cbNeeded); }
+void InvokePurgeUPP(Handle blockToPurge, PurgeUPP userUPP) { _MixedModeCallableProc(userUPP)(blockToPurge); }
+void InvokeUserFnUPP(void* parameter, UserFnUPP userUPP) { _MixedModeCallableProc(userUPP)(parameter); }
 
 OSErr HandToHand(Handle* h)
 {

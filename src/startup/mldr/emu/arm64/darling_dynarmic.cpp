@@ -1099,6 +1099,40 @@ void cache_key(const cache_file_header& header, const std::vector<darling_emu_ar
 	std::memcpy(key + 8, &second, 8);
 }
 
+// Takes the blocks that the record fd already has out of blocks. A record holds the blocks of every process that used the
+// cache, so this only goes through it: a bit for each remainder of an address tells for nearly all of it that no block of
+// ours can be meant.
+void remove_recorded(int fd, std::vector<uint64_t>& blocks)
+{
+	constexpr size_t bits = size_t{1} << 18;
+	const auto bit = [](uint64_t b) { return static_cast<size_t>(b >> 2) % bits; };
+	std::vector<uint64_t> filter(bits / 64), part(size_t{1} << 13);
+	std::sort(blocks.begin(), blocks.end());
+	blocks.erase(std::unique(blocks.begin(), blocks.end()), blocks.end());
+	for (uint64_t b : blocks)
+		filter[bit(b) / 64] |= uint64_t{1} << (bit(b) % 64);
+	std::vector<bool> recorded(blocks.size());
+	off_t offset = 0;
+	ssize_t length;
+	while ((length = pread(fd, part.data(), part.size() * sizeof(part[0]), offset)) >= static_cast<ssize_t>(sizeof(part[0]))) {
+		const size_t count = static_cast<size_t>(length) / sizeof(part[0]);
+		for (size_t i = 0; i < count; ++i) {
+			if (!(filter[bit(part[i]) / 64] >> (bit(part[i]) % 64) & 1))
+				continue;
+			const auto it = std::lower_bound(blocks.begin(), blocks.end(), part[i]);
+			if (it != blocks.end() && *it == part[i])
+				recorded[static_cast<size_t>(it - blocks.begin())] = true;
+		}
+		offset += static_cast<off_t>(count * sizeof(part[0]));
+	}
+	size_t kept = 0;
+	for (size_t i = 0; i < blocks.size(); ++i) {
+		if (!recorded[i])
+			blocks[kept++] = blocks[i];
+	}
+	blocks.resize(kept);
+}
+
 // Adds the blocks this process translated from shared caches to their records. Called with the cache's save lock.
 void record_shared_cache_blocks(darling_emu_arm64_process& process, uint64_t growth)
 {
@@ -1124,11 +1158,7 @@ void record_shared_cache_blocks(darling_emu_arm64_process& process, uint64_t gro
 			continue;
 		struct stat st;
 		if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == geteuid()) {
-			std::vector<uint64_t> known(static_cast<size_t>(st.st_size) / sizeof(uint64_t));
-			const ssize_t length = pread(fd, known.data(), known.size() * sizeof(uint64_t), 0);
-			known.resize(length > 0 ? static_cast<size_t>(length) / sizeof(uint64_t) : 0);
-			std::sort(known.begin(), known.end());
-			std::erase_if(blocks, [&](uint64_t b) { return std::binary_search(known.begin(), known.end(), b); });
+			remove_recorded(fd, blocks);
 			// One write: records of processes writing at the same time follow each other.
 			if (!blocks.empty() && write(fd, blocks.data(), blocks.size() * sizeof(uint64_t)) < 0)
 				aot.recorded_growth = 0;
@@ -1587,6 +1617,7 @@ long darling_emu_arm64_aot_translate(darling_emu_arm64* cpu, const darling_emu_a
 	region->blocks = static_cast<uint64_t>(translated);
 	region->file_size = 0;
 	long result = -1;
+	int error = 0;
 	if (!failed && translated) {
 		aot_file_header header{};
 		std::memcpy(header.magic, aot_magic, sizeof(header.magic));
@@ -1606,17 +1637,26 @@ long darling_emu_arm64_aot_translate(darling_emu_arm64* cpu, const darling_emu_a
 		const std::string temporary = path + ".tmp." + std::to_string(getpid());
 		const int fd = open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0644);
 		FILE* file = fd >= 0 ? fdopen(fd, "wb") : nullptr;
+		result = -2;
+		error = errno;
 		if (file) {
+			errno = 0;
 			static const char zeros[aot_region_offset] = {};
 			bool ok = std::fwrite(&header, sizeof(header), 1, file) == 1 &&
 				std::fwrite(zeros, 1, aot_region_offset - sizeof(header), file) == aot_region_offset - sizeof(header);
 			const size_t written = ok ? A64::Jit::SaveImageRegion(*process.code, file, key, header.build_id) : 0;
+			// None of the blocks can be kept, as in a library without functions of its own: that is no write error.
+			const bool nothing = ok && !written && !std::ferror(file);
 			ok = written != 0 && std::fflush(file) == 0;
 			ok = std::fclose(file) == 0 && ok;
-			if (ok && rename(temporary.c_str(), path.c_str()) == 0) {
+			if (nothing) {
+				result = -1;
+				unlink(temporary.c_str());
+			} else if (ok && rename(temporary.c_str(), path.c_str()) == 0) {
 				region->file_size = aot_region_offset + written;
 				result = translated;
 			} else {
+				error = errno ? errno : EIO;
 				unlink(temporary.c_str());
 			}
 		} else if (fd >= 0) {
@@ -1625,6 +1665,8 @@ long darling_emu_arm64_aot_translate(darling_emu_arm64* cpu, const darling_emu_a
 		}
 	}
 	A64::Jit::EndImageRegion(*process.code);
+	if (result == -2)
+		errno = error;
 	return result;
 }
 

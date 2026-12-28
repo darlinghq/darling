@@ -1704,9 +1704,24 @@ static void test_aot_translations(void)
 	CHECK(aot_stats(&p).regions == 0 && aot_stats(&p).translated >= CACHE_BLOCKS);
 	aot_stop(&p);
 
-	// A damaged or truncated file, or one others can write, is not loaded.
+	// The file is removed while a process has it (darling-aot does that with another build's): the process goes on with
+	// it, also in code it runs for the first time. A process that starts later translates.
 	char saved[PATH_MAX + 8];
 	snprintf(saved, sizeof(saved), "%s.good", file);
+	copy_file(file, saved, -1, -1);
+	p = aot_start(directory, &image);
+	CHECK(aot_stats(&p).regions == 1);
+	CHECK(unlink(file) == 0);
+	CHECK(aot_run(&p) == CACHE_BLOCKS);
+	CHECK(aot_stats(&p).translated == 0);
+	aot_stop(&p);
+	p = aot_start(directory, &image);
+	CHECK(aot_stats(&p).regions == 0);
+	CHECK(aot_run(&p) == CACHE_BLOCKS);
+	aot_stop(&p);
+	CHECK(rename(saved, file) == 0);
+
+	// A damaged or truncated file, or one others can write, is not loaded.
 	CHECK(rename(file, saved) == 0);
 	for (int variant = 0; variant < 3; variant++) {
 		copy_file(saved, file, variant == 1 ? (long)(st.st_size / 2) : -1, variant == 0 ? 4096 + 8 : -1);
@@ -1931,7 +1946,35 @@ static void test_shared_cache_translations(void)
 
 	char file[PATH_MAX], build[32], sub[PATH_MAX + 40];
 	aot_file(directory, &cache, file, sizeof(file));
-	CHECK(unlink(file) == 0 && unlink(record) == 0);
+	CHECK(unlink(file) == 0);
+	// A long record of other blocks, whose addresses end as ours do, and half of ours: only the other half is added.
+	enum { OTHERS = 20000 };
+	FILE* long_record = fopen(record, "wb");
+	CHECK(long_record);
+	for (size_t i = 0; i < OTHERS; i++) {
+		const uint64_t block = blocks[i % count] + ((uint64_t)(1 + i / count) << 20);
+		CHECK(fwrite(&block, sizeof(block), 1, long_record) == 1);
+	}
+	CHECK(fwrite(blocks, sizeof(blocks[0]), count / 2, long_record) == count / 2);
+	CHECK(fclose(long_record) == 0);
+	p = shared_cache_start(directory, &cache, &program);
+	CHECK(aot_run(&p) == CACHE_BLOCKS);
+	CHECK(aot_run(&p) == CACHE_BLOCKS);
+	darling_emu_arm64_cache_save(p.process);
+	aot_stop(&p);
+	uint64_t added[4 * CACHE_BLOCKS];
+	long_record = fopen(record, "rb");
+	CHECK(long_record && fseek(long_record, (OTHERS + count / 2) * sizeof(uint64_t), SEEK_SET) == 0);
+	CHECK(fread(added, sizeof(added[0]), 4 * CACHE_BLOCKS, long_record) == count - count / 2);
+	fclose(long_record);
+	for (size_t i = 0; i < count - count / 2; i++) {
+		size_t at = count / 2;
+		while (at < count && blocks[at] != added[i])
+			at++;
+		CHECK(at < count);
+	}
+
+	CHECK(unlink(record) == 0);
 	CHECK(darling_emu_arm64_aot_build_name(build, sizeof(build)) > 0);
 	snprintf(sub, sizeof(sub), "%s/%s", directory, build);
 	CHECK(rmdir(sub) == 0);

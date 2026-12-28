@@ -272,6 +272,7 @@ static void freeProxy(WindowRef window);
 static bool classicWindowOfProc(short procID, WindowClass* cls, WindowAttributes* attributes);
 #endif
 static WindowRef g_displayCover;    // see _HIWindowSetCoversDisplays, NULL for none
+static UInt32 g_coverSetAt;         // g_shownCounter when the cover was set: windows numbered up to it were shown before
 static WindowRef g_classicAnchor;   // the window of a classic program that the program's other windows belong to
 static UInt32 g_shownCounter;
 
@@ -863,6 +864,14 @@ static void activateWindow(WindowRef window)
 		setActive(previous, false);
 	setActive(window, true);
 	mainWindowChosen(window);
+}
+
+// A window that the program selects, or shows in front, gets the keys: the window system is asked for them (CoreGraphics
+// decides whether this program may ask). Not for a window that did not become the active one.
+static void requestKeyboardFocus(WindowRef window)
+{
+	if (window == g_activeWindow && !window->screen && !window->foreign)
+		_CGSRequestWindowKeyboardFocus(connection(), window->cgsWindow);
 }
 
 #pragma mark CoreGraphics events
@@ -2295,10 +2304,27 @@ static bool displayIsCovered(void)
 	return g_displayCover && g_displayCover->visible && !g_displayCover->appHidden && !g_displayCover->screen;
 }
 
+// Whether the window list has the window behind the one that covers the displays
+static bool isBehindDisplayCover(WindowRef window)
+{
+	bool behind = false;
+
+	pthread_mutex_lock(&g_lock);
+	for (struct OpaqueWindowPtr* w = g_windows; w && w != window && !behind; w = w->next)
+		behind = w == g_displayCover;
+	pthread_mutex_unlock(&g_lock);
+	return behind;
+}
+
 // Whether the window that covers the displays hides this one (_HIWindowSetCoversDisplays)
 static bool isUnderDisplayCover(WindowRef window)
 {
-	return displayIsCovered() && window != g_displayCover && !window->screen && layerOf(window) < 2 && window->kind != dialogKind;
+	if (!displayIsCovered() || window == g_displayCover || window->screen || window->kind == dialogKind)
+		return false;
+	// a floating window stays in front of every document window: the cover hides those that were shown before it
+	if (layerOf(window) == 1 && window->shownSeq != 0 && window->shownSeq <= g_coverSetAt)
+		return true;
+	return layerOf(window) < 2 && isBehindDisplayCover(window);
 }
 
 // Shows, hides or raises the window system's window, or paints the window of the classic screen again
@@ -2487,15 +2513,17 @@ static void displayCoverChanged(void)
 }
 
 // For DrawSprocket: the window stands for one that covers all the displays, as an active context does (Apple Game Sprockets Guide, "About
-// DrawSprocket" and "Play State": the desktop and everything on it is hidden, and the display is the program's to draw to). While it is
-// shown, the other windows of the program are not on the host's screen, wherever the program puts them in the order of the windows; they
-// are shown again when it is hidden or disposed of. A window of the Dialog Manager or of a modal or alert class is in front of it: the
-// program waits for the user's answer there. NULL for none.
+// DrawSprocket" and "Play State": the desktop and everything on it is hidden). It is the guide's blanking window and has its place in the
+// order of the windows like any other: the windows behind it are not on the host's screen, and a window that the program opens or brings
+// to the front afterwards is shown over it (Technical Q&A OGL02: create a window on top of the blanking window to draw in). Floating
+// windows that were shown before it stay hidden; a window of the Dialog Manager or of a modal or alert class is in front of it. NULL for
+// none.
 void _HIWindowSetCoversDisplays(WindowRef window)
 {
 	if (window && !IsValidWindowPtr(window))
 		return;
 	g_displayCover = window;
+	g_coverSetAt = g_shownCounter;
 	displayCoverChanged();
 }
 
@@ -2671,7 +2699,10 @@ void ShowWindow(WindowRef window)
 	// (Window Manager Reference, ShowWindow: the frontmost window that becomes visible is activated, one that is not frontmost
 	// is not). With no active window the window that appears is it.
 	if (!g_activeWindow || frontActivatable() == window)
+	{
 		activateWindow(window);
+		requestKeyboardFocus(window);
+	}
 }
 
 void HideWindow(WindowRef window)
@@ -2756,7 +2787,10 @@ void SelectWindow(WindowRef window)
 	if (sheet && sheet->visible)
 		SelectWindow(sheet);
 	else
+	{
 		activateWindow(window);
+		requestKeyboardFocus(window);
+	}
 }
 
 // The window of the application that is behind this one and on the screen, or NULL
@@ -7067,6 +7101,41 @@ static unsigned be16(const unsigned char* p)
 	return (unsigned) p[0] << 8 | p[1];
 }
 
+// The content color of a window from a window color table resource, or a dialog or alert color table, which have the
+// same format (Inside Macintosh: Macintosh Toolbox Essentials, Dialog Manager)
+void _HIWindowApplyColorTable(WindowRef window, OSType type, short resID)
+{
+	// The color table: its header is the seed (4), flags (2) and the number of entries less one (2), then the
+	// entries of a part code and a color each; the part 0 is the content
+	Handle colors = GetResource(type, resID);
+
+	if (colors && *colors && GetHandleSize(colors) >= 8)
+	{
+		Size n = GetHandleSize(colors);
+		unsigned char* table = malloc(n);
+
+		if (table)
+		{
+			memcpy(table, *colors, n);
+			unsigned count = be16(table + 6) + 1;
+
+			for (unsigned i = 0; i < count && 8 + (i + 1) * 8 <= (unsigned) n; i++)
+			{
+				const unsigned char* entry = table + 8 + i * 8;
+
+				if (be16(entry) == 0)
+				{
+					RGBColor color = { be16(entry + 2), be16(entry + 4), be16(entry + 6) };
+
+					SetWindowContentColor(window, &color);
+					break;
+				}
+			}
+			free(table);
+		}
+	}
+}
+
 // A window from a 'WIND' resource: bounds, procID, visibility, close box, reference constant and title, and
 // the position word that may end it (Macintosh Toolbox Essentials, 'WIND' resource), then the window as
 // NewWindow() makes it. The 'wctb' resource of the same ID gives the color of the content (entry 0). The storage
@@ -7112,35 +7181,7 @@ static WindowRef windowFromResource(short windowID, WindowRef behind)
 	if (!window)
 		return NULL;
 
-	// The color table: its header is the seed (4), flags (2) and the number of entries less one (2), then the
-	// entries of a part code and a color each; the part 0 is the content
-	Handle colors = GetResource('wctb', windowID);
-
-	if (colors && *colors && GetHandleSize(colors) >= 8)
-	{
-		Size n = GetHandleSize(colors);
-		unsigned char* table = malloc(n);
-
-		if (table)
-		{
-			memcpy(table, *colors, n);
-			unsigned count = be16(table + 6) + 1;
-
-			for (unsigned i = 0; i < count && 8 + (i + 1) * 8 <= (unsigned) n; i++)
-			{
-				const unsigned char* entry = table + 8 + i * 8;
-
-				if (be16(entry) == 0)
-				{
-					RGBColor color = { be16(entry + 2), be16(entry + 4), be16(entry + 6) };
-
-					SetWindowContentColor(window, &color);
-					break;
-				}
-			}
-			free(table);
-		}
-	}
+	_HIWindowApplyColorTable(window, 'wctb', windowID);
 	return window;
 }
 

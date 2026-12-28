@@ -17,6 +17,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 			src/DisplayProtocols.swift
 			src/EntityIdentifierConvertible.swift
 			src/IntentValue.swift
+			src/SystemIntentValue.swift
 			src/EntityIdentifier.swift
 			src/AppEntity.swift
 			src/EntityQuery.swift
@@ -36,13 +37,24 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 			src/EntityPropertyQuery.swift
 			src/IntentResults.swift
 			src/SystemIntents.swift
+			src/BehaviorIntents.swift
+			src/IndexedEntity.swift
+			src/CopyableEntity.swift
+			src/DurationValue.swift
+			src/MailIntents.swift
+			src/URLRepresentations.swift
+			src/FocusFilters.swift
+			src/AppEntityUIElement.swift
+			src/UpdatingIntents.swift
 			src/SceneIntents.swift
+			src/WidgetConfigurationIntent.swift
 			src/AssistantProtocols.swift
 			src/AssistantPhrases.swift
 			src/AssistantBuilders.swift
 			src/AppDependency.swift
 		MODULES
 			UniformTypeIdentifiers
+			CoreGraphics
 			Foundation
 			ObjectiveC
 			Darwin
@@ -53,6 +65,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 		LIBRARIES
 			Foundation
 			UniformTypeIdentifiers
+			CoreSpotlight
 	)
 
 	install(FILES Info.plist

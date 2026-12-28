@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include <CarbonCore/MixedModeCallable.h>
 #include <CoreServices/FileManager.h>
 #include <CarbonCore/Folders.h>
 #include <CarbonCore/Files.h>
@@ -1156,7 +1157,7 @@ OSErr PBAllocateForkSync(FSForkIOParam *paramBlock)
 			return; \
 		name##Sync(paramBlock); \
 		if (paramBlock->ioCompletion) \
-			((void (*)(void*)) paramBlock->ioCompletion)(paramBlock); \
+			_MixedModeCallableProc((void (*)(void*)) paramBlock->ioCompletion)(paramBlock); \
 	}
 FORK_ASYNC(PBOpenFork)
 FORK_ASYNC(PBReadFork)
@@ -1706,7 +1707,7 @@ static void finishBulk(FSCatalogBulkParam* paramBlock, OSErr err)
 static void completeBulk(FSCatalogBulkParam* paramBlock)
 {
 	if (paramBlock->ioCompletion)
-		((void (*)(void*)) paramBlock->ioCompletion)(paramBlock);
+		_MixedModeCallableProc((void (*)(void*)) paramBlock->ioCompletion)(paramBlock);
 }
 
 OSErr PBOpenIteratorSync(FSCatalogBulkParam* paramBlock)
@@ -1782,6 +1783,23 @@ void PBCatalogSearchAsync(FSCatalogBulkParam* paramBlock)
 
 // ---- Volumes ---------------------------------------------------------------------------------
 
+bool g_fsClassicProgram = false;
+
+// LaunchCFMApp: the program of this process was written for the classic Mac OS
+extern "C" void _FSSetClassicProgram(Boolean classic)
+{
+	g_fsClassicProgram = classic;
+}
+
+// Our own compatibility choice, not a macOS behaviour (approved by the maintainer, 2026-12-28): a program written for the classic Mac
+// OS (_FSSetClassicProgram: 68K, or PEF that does not import CarbonLib) sees a volume of more than 2 GB as one of just under 2 GB with
+// blocks of 32 KB. Such programs were written for disks on which that was the most the old volume calls reported (Files.h,
+// PBHGetVInfo), and compute the space their files need from the block size; with the block size of a volume of several terabytes each
+// file counts as tens of megabytes. Other programs, Carbon ones included, see the volume as before.
+// Test: tests/src/file_manager_classic_volume_sizes.c, tests/m68k-classic/vsize1, tests/ppc-cfm/check_volsize_pef.sh
+static const uint32_t kClassicBlockSize = 0x8000;
+static const uint64_t kClassicVolumeBytes = 0xFFFFull * kClassicBlockSize;
+
 // The volumes are the root file system, the startup volume (number -100), and the mounted volumes below /Volumes (disk
 // images), which get the numbers -101 and below in the order they are first seen (FileManagerVolumes.cpp); the index counts them in
 // that order. Without an index a volume is found by its reference number only (0, kFSInvalidVolumeRefNum, is nsvErr).
@@ -1832,16 +1850,27 @@ OSErr FSGetVolumeInfo(FSVolumeRefNum volume, ItemCount volumeIndex, FSVolumeRefN
 			info->fileCount = (UInt32) (sf.f_files - sf.f_ffree);
 		if (whichInfo & kFSVolInfoDirCount)
 			info->folderCount = 0;
+		uint64_t totalBytes = (UInt64) sf.f_blocks * sf.f_bsize, freeBytes = (UInt64) sf.f_bfree * sf.f_bsize;
+		uint32_t blockSize = (uint32_t) sf.f_bsize, totalBlocks = (uint32_t) sf.f_blocks, freeBlocks = (uint32_t) sf.f_bfree;
+
+		if (g_fsClassicProgram && totalBytes > kClassicVolumeBytes)
+		{
+			blockSize = kClassicBlockSize;
+			totalBlocks = (uint32_t) (kClassicVolumeBytes / kClassicBlockSize);
+			freeBlocks = (uint32_t) (std::min<uint64_t>(freeBytes, kClassicVolumeBytes) / kClassicBlockSize);
+			totalBytes = kClassicVolumeBytes;
+			freeBytes = (uint64_t) freeBlocks * kClassicBlockSize;
+		}
 		if (whichInfo & kFSVolInfoSizes)
 		{
-			info->totalBytes = (UInt64) sf.f_blocks * sf.f_bsize;
-			info->freeBytes = (UInt64) sf.f_bfree * sf.f_bsize;
+			info->totalBytes = totalBytes;
+			info->freeBytes = freeBytes;
 		}
 		if (whichInfo & kFSVolInfoBlocks)
 		{
-			info->blockSize = (UInt32) sf.f_bsize;
-			info->totalBlocks = (UInt32) sf.f_blocks;
-			info->freeBlocks = (UInt32) sf.f_bfree;
+			info->blockSize = blockSize;
+			info->totalBlocks = totalBlocks;
+			info->freeBlocks = freeBlocks;
 		}
 		if (whichInfo & kFSVolInfoNextAlloc)
 			info->nextAllocation = 0;
@@ -1876,13 +1905,13 @@ OSErr FSGetVolumeInfo(FSVolumeRefNum volume, ItemCount volumeIndex, FSVolumeRefN
 		}
 		if (whichInfo & kFSVolInfoFSInfo)
 		{
-			info->filesystemID = startup ? 25461 : 0;
+			info->filesystemID = startup && !g_fsClassicProgram ? 25461 : 0;
 			info->signature = startup ? 0x4244 : 0x482b;
 		}
 		if (whichInfo & kFSVolInfoDriveInfo)
 		{
-			info->driveNumber = 1;
-			info->driverRefNum = 0;
+			info->driveNumber = g_fsClassicProgram ? classicDriveNumber(vol.vRefNum) : 1;
+			info->driverRefNum = g_fsClassicProgram ? kClassicDiskDriverRefNum : 0;
 		}
 	}
 

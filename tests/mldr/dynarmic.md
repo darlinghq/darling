@@ -392,7 +392,10 @@ are removed. Without arguments it translates dyld and the libraries Cocoa,
 Swift, WebKit and other common frameworks load, directly or not (`-a`: every
 arm64 library with a system install name); it can be run by hand with
 library paths relative to the root. Up to 8 processes (one per CPU; `-jN`: N, at most 16)
-share the libraries, each with its own part of the area. Configure with
+share the libraries, each with its own part of the area. Run by hand it needs
+the rights to write there (an installation usually belongs to root): it tries
+that before it translates anything, and ends with an error that names the
+directory when it, or a library's file, cannot be written. Configure with
 `-DDARLING_ARM64_AOT_INSTALL=OFF` to skip the step.
 
 `darling-aot` runs nothing. It takes each library's entry points from the
@@ -444,9 +447,10 @@ files through links that the programs leave next to the records
 (`<cache UUID>-100000c.file`). It translates all files of a cache when one of
 them has no translations of this backend build, when its record has grown by
 more than a fifth since they were made, or when the cache file was written
-again. It does nothing with less than 2 GiB of free space on the disk. Afterwards
-it removes what other backend builds made from the same cache files, except
-for files that a process still has mapped.
+again. It does nothing with less than 2 GiB of free space on the disk. Before
+that it removes what other backend builds made, so only one build's translations
+stay. A running process of another build keeps the files it has mapped; when it
+maps a cache later, it translates what it runs.
 
 The server stops it after 15 minutes or at 1.5 GiB of memory, and it ends with
 the server. A stopped update leaves no half file behind that a program would

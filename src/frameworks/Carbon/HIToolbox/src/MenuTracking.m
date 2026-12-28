@@ -45,6 +45,7 @@
 #include <HIToolbox/MacApplication.h>
 #include <CoreGraphics/CoreGraphics.h>
 #include <CoreGraphics/CoreGraphicsPrivate.h>
+#import <CoreGraphics/CGSConnection.h>
 #import <CoreGraphics/CGSNativeConnection.h>
 #import <CoreGraphics/CGSWindow.h>
 #include <CoreText/CoreText.h>
@@ -1496,6 +1497,14 @@ static CGRect clampToDisplay(CGRect frame)
 	return frame;
 }
 
+// A menu that is tracked holds the pointer and the keyboard of the window system where it can (X11), so that a click
+// anywhere else reaches the tracking and ends it
+static void holdMenuInput(const struct MenuWindow* win)
+{
+	if (win->window)
+		[[_CGSConnectionForID(win->connection) windowForId: win->window] setToplevelHoldsInputForMenu: YES];
+}
+
 // Opens the menu as the next level, with the top-left corner of the window at origin; popUpItem
 // moves the window so that the item is at origin
 static bool openLevel(struct Tracking* tracking, MenuRef menu, CGPoint origin, MenuItemIndex popUpItem)
@@ -1579,6 +1588,7 @@ static bool openLevel(struct Tracking* tracking, MenuRef menu, CGPoint origin, M
 	}
 	tracking->depth++;
 	redrawLevel(level);
+	holdMenuInput(level->window);
 	return true;
 }
 

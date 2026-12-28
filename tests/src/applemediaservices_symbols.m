@@ -144,7 +144,7 @@ static void checkConstant(void *handle, const char *name, const char *value)
 	if (address == NULL)
 		return;
 	CHECK(inFramework(address), "%s: in another image", name);
-	CHECK([*address isEqual:[NSString stringWithUTF8String:value]], "%s = %s", name, [[*address description] UTF8String]);
+	CHECK([*address isEqual:[NSString stringWithUTF8String:value]], "%s has length %lu", name, (unsigned long)[*address length]);
 }
 
 int main(void)
