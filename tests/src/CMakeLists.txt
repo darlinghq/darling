@@ -546,6 +546,9 @@ foreach (entry IN ITEMS
 		"quartzcore_shadow_reuse|cocotron/tests/quartzcore-shadow-reuse.m|Foundation,QuartzCore,OpenGL,CoreGraphics|DISPLAY"
 		"quartzcore_shadow_shapes|cocotron/tests/quartzcore-shadow-shapes.m|Foundation,QuartzCore,OpenGL,CoreGraphics|DISPLAY"
 		"foundation_nsbundle_localizations_matching|foundation/tests/nsbundle-localizations-matching.m|Foundation|"
+		"appkit_bitmap_context_defaults|cocotron/tests/appkit-bitmap-context-defaults.m|AppKit|"
+		"appkit_font_descriptor_matching|cocotron/tests/appkit-font-descriptor-matching.m|AppKit,CoreText|DISPLAY"
+		"foundation_nsusernotification_properties|foundation/tests/nsusernotification-properties.m|AppKit|"
 		"appkit_application_delay_reopening|cocotron/tests/appkit-application-delay-reopening.m|AppKit|DISPLAY X86_64"
 		"appkit_click_gesture_recognizer|cocotron/tests/appkit-click-gesture-recognizer.m|AppKit|DISPLAY"
 		"appkit_event_window_location|cocotron/tests/appkit-event-window-location.m|AppKit,ApplicationServices|DISPLAY"
@@ -3719,6 +3722,10 @@ darling_guest_test(commoncrypto_cbc_in_place)
 
 # Constants that a single app of macOS imports
 darling_guest_test(single_app_constants LIBRARIES CoreBluetooth UserNotifications Vision Foundation)
+
+# NSUserNotification: what usernoted is handed, and what it asks the application about a scheduled one
+darling_guest_test(nsusernotification_delivery LIBRARIES AppKit Foundation)
+darling_guest_test(nsusernotification_scheduled LIBRARIES Foundation)
 
 # SharedWithYou: the collaboration view and its popover, and the highlight center
 if (TARGET SharedWithYou)
