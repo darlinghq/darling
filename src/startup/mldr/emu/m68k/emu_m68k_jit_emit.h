@@ -281,9 +281,8 @@ struct Emitter
 		sljit_emit_op2(c, SLJIT_ADD32, SLJIT_S2, 0, SLJIT_S2, 0, SLJIT_R1, 0);
 	}
 
-	// Loads S3 from, or stores it to, the address in S2. The addresses above low memory that the access does not wrap
-	// around the address space from are the host's; the engine does the rest. A store leaves the host address in S2.
-	// `again` is a store of the bytes just loaded, which lie in one page: S2 is as the load left it.
+	// Loads S3 from, or stores it to, the address in S2; low memory and what wraps are the engine's. A store leaves the
+	// host address in S2. `again`: the store of what was just loaded, within one page, S2 as the load left it.
 	void Access(unsigned size, bool store, bool again = false)
 	{
 		sljit_jump* slow;

@@ -283,10 +283,33 @@ static void store_loop(uint16_t op, uint16_t ext, int32_t a0, uint32_t d0)
 	}
 }
 
+// A field that ends right before the block changes nothing of it: the block goes on, and no second one is made
+static void directed_before_block(void)
+{
+	const uint32_t pc = CODE + 0x100;
+	fresh("eager", 32);
+	memcpy(at(base), pristine, GUEST_SIZE);
+	PUT(pc, OP(CHG) | 0x10, extension(0, 0, 0, 0, 0), 0x5283);   // BFCHG (A0){0:32}; ADDQ.L #1,D3
+	END(pc + 6);
+	start(pc);
+	wr32(R_A(0), pc - 4);
+	uint64_t blocks = 0, instructions = 0;
+	run_all(0);
+	m68k_jit_stats(jit, &blocks, &instructions);
+	check(blocks == 1, "a field right before the block left it compiled");
+}
+
 static void changed_code(void)
 {
 	// the fifth byte alone hits the block: BFINS D0,(A0){7:32} makes MOVEQ #1,D2 a MOVEQ #1,D3
 	store_loop(OP(INS) | 0x10, extension(0, 0, 7, 0, 0), -4, 0x3B);
+	// the long only in the 4 source bytes behind the last instruction: offset 7 makes it a field of five bytes there
+	store_loop(OP(CHG) | 0x10, extension(0, 0, 7, 0, 0), 16, 0);
+	// the long reaches only the block's first byte: BFINS D0,(A0){0:32} puts back the three bytes before the block and
+	// makes MOVEQ #1,D2 a MOVEQ #1,D3
+	const uint8_t* const before = pristine + (CODE + 0x100 - 3 - base);
+	store_loop(OP(INS) | 0x10, extension(0, 0, 0, 0, 0), -3,
+		(uint32_t) before[0] << 24 | (uint32_t) before[1] << 16 | (uint32_t) before[2] << 8 | 0x76);
 	// the long does: these change the MOVEQ's value, from the block's first byte or from before it
 	store_loop(OP(CHG) | 0x10, extension(0, 0, 14, 0, 2), 0, 0);
 	store_loop(OP(SET) | 0x10, extension(0, 0, 30, 0, 2), -2, 0);
@@ -313,6 +336,7 @@ static void bitfield_directed(void)
 	memory();
 	accesses();
 	changed_code();
+	directed_before_block();
 	large();
 }
 
