@@ -15,6 +15,9 @@
 #define TH_E_TIMEOUT (-6)
 #define TH_E_FAULT (-8)
 
+/* The last out or struct pointer a call was given, so a test can tell a copy from the guest's own address. */
+const void *volatile th_last;
+
 #define NH 8
 #define RING 4096
 
@@ -76,6 +79,7 @@ static void *filler(void *arg)
 int32_t th_add(int32_t a, int32_t b, int32_t *out)
 {
 	if (!out) return TH_E_INVAL;
+	th_last = out;
 	*out = (int32_t)((uint32_t)a + (uint32_t)b);
 	return 0;
 }
@@ -99,6 +103,7 @@ int32_t th_strlen(const char *s, uint32_t *out)
 int32_t th_fill(struct th_rec *r)
 {
 	if (!r) return TH_E_INVAL;
+	th_last = r;
 	r->a = -2; r->b = 0x80000001u; r->c = -3; r->d = 0x1234;
 	for (int i = 0; i < 4; i++) r->e[i] = (uint8_t)(0xa0 + i);
 	return 0;
@@ -107,6 +112,7 @@ int32_t th_fill(struct th_rec *r)
 int32_t th_scale(struct th_rec *r, int32_t k)
 {
 	if (!r) return TH_E_INVAL;
+	th_last = r;
 	uint32_t m = (uint32_t)k; /* unsigned: wrapping, never signed overflow */
 	r->a = (int32_t)((uint32_t)r->a * m); r->b *= m;
 	r->c = (int16_t)((uint32_t)r->c * m); r->d = (int16_t)((uint32_t)r->d * m);

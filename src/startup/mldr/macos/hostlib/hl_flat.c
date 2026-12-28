@@ -43,7 +43,7 @@ static const struct emu_hl_ann *ann_of(const struct emu_hl_library *l, const str
 }
 
 /* Why a struct is not flat, or NULL: only 1-, 2- and 4-byte integers (and byte arrays), the same size and the same
- * offsets for the guest and for the host, so the host can use the guest's bytes in place. */
+ * offsets for the guest and for the host, so a byte copy of the guest's struct is the host's struct. */
 static const char *rec_why(const struct emu_hl_library *l, const struct emu_hl_type *t, int abi)
 {
 	if (t->size[abi] != t->size[EMU_HL_ABI_X86_64]) return "struct size differs between guest and host";
@@ -126,15 +126,14 @@ int hl_bind(const struct emu_hl_library *l, size_t fi, int abi, struct hl_bound 
 			p->len_arg = (uint8_t)(cnt->value - 1);
 		} else if (int4(pt, abi)) {
 			if (cnt) return refuse(err, en, l, fi, "pointer to an integer array");
-			if (abi == EMU_HL_ABI_PPC32 && ++nbuf > HL_PPC_BUFS)
-				return refuse(err, en, l, fi, "more than 4 swapped buffers");
+			if (++nbuf > HL_COPY_BUFS) return refuse(err, en, l, fi, "more than 4 copied buffers");
 			p->kind = HL_P_ONE;
 			p->size = 4;
 		} else if (pt->kind == EMU_HL_STRUCT) {
 			const char *why = cnt ? "array of structs" : rec_why(l, pt, abi);
 			if (why) return refuse(err, en, l, fi, why);
-			if (abi == EMU_HL_ABI_PPC32 && (++nbuf > HL_PPC_BUFS || pt->size[abi] > HL_PPC_MAX))
-				return refuse(err, en, l, fi, nbuf > HL_PPC_BUFS ? "more than 4 swapped buffers" : "struct over 256 bytes on ppc");
+			if (++nbuf > HL_COPY_BUFS || pt->size[abi] > HL_COPY_MAX)
+				return refuse(err, en, l, fi, nbuf > HL_COPY_BUFS ? "more than 4 copied buffers" : "struct over 256 bytes");
 			out->type[i] = t->ref;
 			p->kind = HL_P_REC;
 			p->size = (uint16_t)pt->size[abi];
@@ -209,8 +208,9 @@ int32_t hl_call(const struct hl_bound *b, void *fn, const uint64_t *a)
 {
 	uintptr_t v[HL_MAX_ARGS] = { 0 };
 	char str[HL_STR_MAX]; /* the one string argument, copied */
-	uint8_t sb[HL_PPC_BUFS][HL_PPC_MAX]; /* ppc: the swapped copies of flat values, and where they came from */
-	uint8_t si[HL_PPC_BUFS];
+	/* The provider never sees a guest address for a ONE or REC, so it holds none while it blocks (R1b). */
+	_Alignas(16) uint8_t sb[HL_COPY_BUFS][HL_COPY_MAX];
+	uint8_t si[HL_COPY_BUFS];
 	unsigned ns = 0;
 	for (unsigned i = 0; i < b->nargs; i++) {
 		const struct hl_param *p = &b->p[i];
@@ -227,11 +227,11 @@ int32_t hl_call(const struct hl_bound *b, void *fn, const uint64_t *a)
 		}
 		default:
 			h = a[i] ? hl_g2h(a[i], p->size, p->acc) : NULL;
-			if (h && b->abi == EMU_HL_ABI_PPC32) {
-				/* An out-only value keeps its guest bytes where the provider writes none, as on i386. */
+			if (h) {
+				/* An out-only value keeps its guest bytes where the provider writes none. */
 				const void *rd = (p->acc & HL_ACC_R) ? h : hl_g2h(a[i], p->size, HL_ACC_R);
 				if (rd) memcpy(sb[ns], rd, p->size); else memset(sb[ns], 0, p->size);
-				swap_param(b, i, sb[ns]);
+				if (b->abi == EMU_HL_ABI_PPC32) swap_param(b, i, sb[ns]);
 				si[ns] = (uint8_t)i;
 				h = sb[ns++];
 			}
@@ -247,7 +247,7 @@ int32_t hl_call(const struct hl_bound *b, void *fn, const uint64_t *a)
 		if (!(b->p[si[k]].acc & HL_ACC_W)) continue;
 		void *g = hl_g2h(a[si[k]], b->p[si[k]].size, HL_ACC_W);
 		if (!g) continue; /* the guest took the memory away during the call: no write-back, the status stays */
-		swap_param(b, si[k], sb[k]);
+		if (b->abi == EMU_HL_ABI_PPC32) swap_param(b, si[k], sb[k]);
 		memcpy(g, sb[k], b->p[si[k]].size);
 	}
 	return rc;

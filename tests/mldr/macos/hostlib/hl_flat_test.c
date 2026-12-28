@@ -199,6 +199,8 @@ int main(int argc, char **argv)
 	{ const int32_t *a = (int32_t *)(m + 0x5000); const int16_t *c = (int16_t *)(m + 0x5008);
 	  CHECK(a[0] == -2 && *U(0x5004) == 0x80000001u && c[0] == -3 && c[1] == 0x1234);
 	  CHECK(m[0x500c] == 0xa0 && m[0x500f] == 0xa3); }
+	{ const void *const *last = dlsym(prov, "th_last"); /* the provider sees a stack copy, never the guest address */
+	  CHECK(last && *last && *last != m + 0x5000 && ((uintptr_t)*last & 15) == 0 && ((const uint8_t *)*last < m || (const uint8_t *)*last >= m + WIN)); }
 	CHECK(th("th_scale", 2, 0x5000u, 3u) == 0 && *(int32_t *)U(0x5000) == -6 && *U(0x5004) == 0x80000003u);
 	CHECK(th("th_scale", 2, RO_LO, 3u) == HL_E_FAULT && th("th_fill", 1, WIN - 15) == HL_E_FAULT);
 	CHECK(th("th_fill", 1, WIN - 16) == 0 && th("th_fill", 1, 0u) == -1);

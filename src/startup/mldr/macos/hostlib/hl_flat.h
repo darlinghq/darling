@@ -11,8 +11,8 @@
 #define HL_MAX_ARGS 8
 #define HL_STR_MAX 4096
 #define HL_X64_REGS 6
-#define HL_PPC_BUFS 4 /* swapped copies of ppc values per call, and the bytes of each */
-#define HL_PPC_MAX 256
+#define HL_COPY_BUFS 4 /* stack copies of ONE and REC values per call, and the bytes of each */
+#define HL_COPY_MAX 256
 
 enum hl_pkind { HL_P_INT_S, HL_P_INT_U, HL_P_BUF, HL_P_STR, HL_P_ONE, HL_P_REC };
 

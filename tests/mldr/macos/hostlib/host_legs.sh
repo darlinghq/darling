@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 # H12: builds and runs every host-side hostlib unit test (hl_host_test, hl_flat_test, hl_flat_bind_test,
-# hl_flat_abi_test, winalloc_test, the trivial gen check) once per host arch: the native one, then x86_64 under Rosetta
+# hl_flat_abi_test, hl_pin_test, winalloc_test, the trivial gen check) once per host arch: the native one, then x86_64 under Rosetta
 # 2 (`arch -x86_64`) when the host is arm64. The Rosetta leg FAILS LOUDLY when Rosetta is absent; HOST_LEGS=native runs
 # the native leg alone (an explicit choice, announced). Builds go in a mktemp dir that is removed on exit.
 # H12's proof: each leg's output, with the arch name stripped, must be identical across legs (same checks, same counts).
@@ -61,6 +61,9 @@ leg() { # leg ARCH: build with -arch ARCH, run with `arch -ARCH` when ARCH is no
 		echo "== $a: $t"
 		"${run[@]+"${run[@]}"}" "$o/$t" "$o/libtrivial.dylib"
 	done
+	cc -arch "$a" "${CF[@]}" -o "$o/hl_pin_test" "$T/hostlib/hl_pin_test.c"
+	echo "== $a: hl_pin_test"
+	"${run[@]+"${run[@]}"}" "$o/hl_pin_test"
 	cc -arch "$a" "${CF[@]}" -I"$MH" -o "$o/winalloc_test" "$T/winalloc_test.c" "$MH/winalloc.c"
 	echo "== $a: winalloc_test"
 	"${run[@]+"${run[@]}"}" "$o/winalloc_test"

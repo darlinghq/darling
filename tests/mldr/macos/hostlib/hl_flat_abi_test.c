@@ -60,10 +60,10 @@ static uint32_t rbe32(uint64_t g)
 	return (uint32_t)m[g] << 24 | (uint32_t)m[g + 1] << 16 | (uint32_t)m[g + 2] << 8 | m[g + 3];
 }
 
-/* The limits of bind, exactly: 4 swapped buffers and 256 bytes are fine on ppc, 5 and 257 are not. */
+/* The limits of bind, exactly: 4 copied buffers and 256 bytes are fine on every arch, 5 and 257 are not. */
 static void limits(void)
 {
-	static const char strings[] = "\0rec257\0rec256\0bufs5\0bufs4\0args7\0bufs4o";
+	static const char strings[] = "\0rec257\0rec256\0bufs5\0bufs4\0args7\0bufs4o\0ones5";
 	static const struct emu_hl_type types[] = {
 		{ EMU_HL_SINT, 0, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 0 },
 		{ EMU_HL_STRUCT, 0, 0, 0, 1, { 257, 257, 257 }, { 1, 1, 1 }, 0 },
@@ -77,16 +77,18 @@ static void limits(void)
 		{ EMU_HL_FUNCTION, 0, 0, 7, 4, { 0, 0, 0 }, { 0, 0, 0 }, 0 },
 		{ EMU_HL_FUNCTION, 0, 0, 15, 7, { 0, 0, 0 }, { 0, 0, 0 }, 0 },
 		{ EMU_HL_FUNCTION, 0, 0, 11, 4, { 0, 0, 0 }, { 0, 0, 0 }, 0 },
+		{ EMU_HL_FUNCTION, 0, 0, 22, 5, { 0, 0, 0 }, { 0, 0, 0 }, 0 },
 	};
 	static const struct emu_hl_field fields[] = { { 0, 0, 0, 0, { 0, 0, 0 }, 0 } };
-	static const uint16_t params[] = { 2, 5, 3, 3, 3, 3, 5, 3, 3, 3, 5, 5, 5, 5, 3, 0, 0, 0, 0, 0, 0, 0 };
+	static const uint16_t params[] = { 2, 5, 3, 3, 3, 3, 5, 3, 3, 3, 5, 5, 5, 5, 3, 0, 0, 0, 0, 0, 0, 0, 3, 3, 3, 3, 3 };
 	static const struct emu_hl_ann anns[] = { { 0, 0, 0 } };
 	static const struct emu_hl_func funcs[] = { { 1, 6, 0, 0 }, { 8, 7, 0, 0 }, { 15, 8, 0, 0 }, { 21, 9, 0, 0 },
-		{ 27, 10, 0, 0 }, { 33, 11, 0, 0 } };
-	static const char *why[6][3] = { { 0, 0, "256 bytes" }, { 0 }, { 0, 0, "4 swapped" }, { 0 }, { 0 }, { 0 } };
-	const struct emu_hl_library lib = { .name = "l", .soname = "l", .strings = strings, .types = types, .ntypes = 12,
-		.fields = fields, .params = params, .anns = anns, .funcs = funcs, .nfuncs = 6 };
-	for (size_t i = 0; i < 6; i++)
+		{ 27, 10, 0, 0 }, { 33, 11, 0, 0 }, { 40, 12, 0, 0 } };
+	static const char *why[7][3] = { { "256 bytes", "256 bytes", "256 bytes" }, { 0 }, { "4 copied", "4 copied", "4 copied" }, { 0 }, { 0 }, { 0 },
+		{ "4 copied", "4 copied", "4 copied" } };
+	const struct emu_hl_library lib = { .name = "l", .soname = "l", .strings = strings, .types = types, .ntypes = 13,
+		.fields = fields, .params = params, .anns = anns, .funcs = funcs, .nfuncs = 7 };
+	for (size_t i = 0; i < 7; i++)
 		for (int abi = 0; abi < 3; abi++) {
 			struct hl_bound b;
 			char err[160] = "";
@@ -107,6 +109,8 @@ static int ck(const void *host, uint64_t len, int acc)
 	if (lo >= 0x1400 && lo < 0x1500) return !(acc & HL_ACC_R); /* write-only memory */
 	return !(deny_writes && (acc & HL_ACC_W));
 }
+/* Writes into its argument, which the bridge declared const: only a copy may change. */
+static int32_t scribble(int32_t *r) { r[0] = 0x77; return r[1]; }
 static int32_t sum7(int32_t a, int32_t b, int32_t c, int32_t d, int32_t e, int32_t f, int32_t g)
 {
 	return a + 2 * b + 3 * c + 4 * d + 5 * e + 6 * f + 7 * g;
@@ -118,7 +122,7 @@ static int32_t sum8(int32_t a, int32_t b, int32_t c, int32_t d, int32_t e, int32
 
 static void host_fns(void)
 {
-	static const char strings[] = "\0partial\0setout\0sum7\0sum8";
+	static const char strings[] = "\0partial\0setout\0sum7\0sum8\0scribble";
 	static const struct emu_hl_type types[] = {
 		{ EMU_HL_SINT, 0, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 0 },
 		{ EMU_HL_STRUCT, 0, 0, 0, 2, { 8, 8, 8 }, { 4, 4, 4 }, 0 },
@@ -128,13 +132,15 @@ static void host_fns(void)
 		{ EMU_HL_FUNCTION, 0, 0, 2, 1, { 0, 0, 0 }, { 0, 0, 0 }, 0 },
 		{ EMU_HL_FUNCTION, 0, 0, 3, 7, { 0, 0, 0 }, { 0, 0, 0 }, 0 },
 		{ EMU_HL_FUNCTION, 0, 0, 10, 8, { 0, 0, 0 }, { 0, 0, 0 }, 0 },
+		{ EMU_HL_POINTER, EMU_HL_F_CONST, 1, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 0 },
+		{ EMU_HL_FUNCTION, 0, 0, 18, 1, { 0, 0, 0 }, { 0, 0, 0 }, 0 },
 	};
 	static const struct emu_hl_field fields[] = { { 0, 0, 0, 0, { 0, 0, 0 }, 0 }, { 0, 0, 0, 0, { 32, 32, 32 }, 0 } };
-	static const uint16_t params[] = { 2, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+	static const uint16_t params[] = { 2, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8 };
 	static const struct emu_hl_ann anns[] = { { 1, EMU_HL_A_OUT, 0 }, { 1, EMU_HL_A_OUT, 0 } };
-	static const struct emu_hl_func funcs[] = { { 1, 5, 0, 1 }, { 9, 4, 1, 1 }, { 16, 6, 2, 0 }, { 21, 7, 2, 0 } };
-	const struct emu_hl_library lib = { .name = "h", .soname = "h", .strings = strings, .types = types, .ntypes = 8,
-		.fields = fields, .params = params, .anns = anns, .funcs = funcs, .nfuncs = 4 };
+	static const struct emu_hl_func funcs[] = { { 1, 5, 0, 1 }, { 9, 4, 1, 1 }, { 16, 6, 2, 0 }, { 21, 7, 2, 0 }, { 26, 9, 2, 0 } };
+	const struct emu_hl_library lib = { .name = "h", .soname = "h", .strings = strings, .types = types, .ntypes = 10,
+		.fields = fields, .params = params, .anns = anns, .funcs = funcs, .nfuncs = 5 };
 	struct hl_bound pt, so, s7, s8;
 	char err[160];
 	CHECK(!hl_bind(&lib, 0, EMU_HL_ABI_PPC32, &pt, err, sizeof err));
@@ -166,6 +172,12 @@ static void host_fns(void)
 	fp = (struct hl_ppc_frame){ { 0, 0, 0, 0x1400 } };
 	CHECK(DISP(&pt, (void *)partial, winck, &fp) == 0 && rbe32(0x1400) == 9 && m[0x1404] == 0);
 	deny_writes = 0;
+	/* a const struct is read-only for the provider: it can scribble on its copy, the guest keeps its bytes */
+	struct hl_bound sc;
+	CHECK(!hl_bind(&lib, 4, EMU_HL_ABI_I386, &sc, err, sizeof err));
+	st[0] = 0; st[1] = 0x1500;
+	*(uint32_t *)(m + 0x1500) = 0x11; *(uint32_t *)(m + 0x1504) = 0x22;
+	CHECK(DISP(&sc, (void *)scribble, winppc, &fi) == 0x22 && rd32(0x1500) == 0x11);
 	/* x86_64 arguments 7 and 8 come from the stack, at rsp + 8 and rsp + 16 */
 	CHECK(!hl_bind(&lib, 2, EMU_HL_ABI_X86_64, &s7, err, sizeof err));
 	CHECK(!hl_bind(&lib, 3, EMU_HL_ABI_X86_64, &s8, err, sizeof err));
@@ -232,6 +244,8 @@ int main(int argc, char **argv)
 	CHECK(x64("th_sum", HI + 0x2000, 100, HI + 0x1000, 0) == 0 && rd32(HI + 0x1000) == 5050 && rd32(0x1000) == 0xabababab);
 	memset(m + 0x5000, 0x77, 16);
 	CHECK(x64("th_fill", HI + 0x5000, 0, 0, 0) == 0 && *(int32_t *)(m + HI + 0x5000) == -2 && m[0x5000] == 0x77);
+	{ const void *const *last = dlsym(prov, "th_last"); /* the provider sees a stack copy, never the guest address */
+	  CHECK(last && *last && ((uintptr_t)*last & 15) == 0 && ((const uint8_t *)*last < m || (const uint8_t *)*last >= m + size)); }
 	CHECK(m[HI + 0x500c] == 0xa0 && *(int16_t *)(m + HI + 0x5008) == -3);
 	CHECK(x64("th_add", 2, (uint32_t)-5, HI + 0x1000, 0) == 0 && (int32_t)rd32(HI + 0x1000) == -3);
 	CHECK(x64("th_add", 1, 1, 6ull << 30, 0) == HL_E_FAULT && x64("th_add", 1, 1, size - 2, 0) == HL_E_FAULT);
