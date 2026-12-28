@@ -31,10 +31,23 @@ let nested = Item(identifier: "a", next: ["z": Item(identifier: "b")])
 expect(nested.description == "Item\n  id: a\n  z: Item\n    id: b", "nested description: \(nested)")
 expect(ShortDescription<Int>(name: "N", [:]).describe(withIndentation: 0) == "N", "given name")
 
+// An object can reach itself through a collection, which starts a new description, and more than once.
 final class Loop: ShortDescribable {
-	var shortDescription: ShortDescriptionType { ShortDescription<Loop>(name: nil, ["self": self]) }
+	let values: (Loop) -> [String: Any]
+
+	init(_ values: @escaping (Loop) -> [String: Any]) {
+		self.values = values
+	}
+
+	var shortDescription: ShortDescriptionType { ShortDescription<Loop>(name: nil, values(self)) }
 }
-expect(Loop().description.count < 1000, "an object that refers to itself")
+for loop in [Loop { ["self": $0] }, Loop { ["all": [$0]] }, Loop { ["a": $0, "b": $0, "c": $0] },
+		Loop { ["a": [$0], "b": [$0], "c": [$0]] }] {
+	let length = loop.description.count
+	expect(length > 10 && length < 10000, "an object that refers to itself: \(length)")
+}
+// The count of the descriptions inside each other goes back down.
+expect(nested.description == "Item\n  id: a\n  z: Item\n    id: b", "after the loops: \(nested)")
 
 let text = #"{"a":[1,-2,1.5,18446744073709551615,true,false,null,"s","1"],"o":{}}"#
 let decoded = try! JSONDecoder().decode(JSON.self, from: Data(text.utf8))
@@ -47,9 +60,15 @@ if case .object(let object) = decoded, case .array(let a)? = object["a"], case .
 let encoder = JSONEncoder()
 encoder.outputFormatting = .sortedKeys
 expect((try? encoder.encode(decoded)).map { String(decoding: $0, as: UTF8.self) } == text, "encoded as it was")
-for bad in ["x", "nan", "inf", ""] {
+for bad in ["x", "nan", "inf", "", "0x10", "0x1p3", "007", "+5", ".5", "5.", "1\n"] {
 	expect((try? encoder.encode([JSON.number(bad)])) == nil, "encoded the number \(bad)")
 }
+
+// An encoder that can write infinity must not get it from a number that is too large.
+let lenient = JSONEncoder()
+lenient.nonConformingFloatEncodingStrategy = .convertToString(positiveInfinity: "i", negativeInfinity: "-i", nan: "n")
+expect((try? lenient.encode([JSON.number("1e400")])) == nil, "encoded a number that is too large")
+expect((try? encoder.encode([JSON.number("-1.5e+2")])) == Data("[-150]".utf8), "exponent")
 
 simulateCrash("%ld of %@", 2, "them" as NSString)
 expect(!Capabilities.isInternalBuild(), "not an internal build")

@@ -23,6 +23,9 @@ extension ShortDescribable {
 	}
 }
 
+// The descriptions that are being made on a thread, one inside the other.
+private let depthKey = "TeaFoundation.ShortDescription.depth"
+
 /// The name of the type, or the given one, and a line for each value in the order of the keys.
 public struct ShortDescription<A>: ShortDescriptionType {
 	private let name: String
@@ -34,21 +37,29 @@ public struct ShortDescription<A>: ShortDescriptionType {
 	}
 
 	public func describe(withIndentation indentation: Int) -> String {
+		// Objects that reach each other, directly or through a collection, would go on for ever.
+		// Darling's Foundation declares the dictionary optional, that of macOS does not.
+		let found: NSMutableDictionary? = Thread.current.threadDictionary
+		let thread = found!
+		let depth = thread[depthKey] as? Int ?? 0
+		if depth >= 4 {
+			return name
+		}
+		thread[depthKey] = depth + 1
+		defer { thread[depthKey] = depth }
 		var lines = [name]
 		let inner = indentation + 2
-		// Objects that refer to each other would go on for ever.
-		if inner <= 32 {
-			for (key, value) in values.sorted(by: { $0.key < $1.key }) {
-				let text = (value as? ShortDescribable).map { $0.shortDescription.describe(withIndentation: inner) }
-					?? String(describing: value)
-				lines.append(String(repeating: " ", count: inner) + "\(key): \(text)")
-			}
+		for (key, value) in values.sorted(by: { $0.key < $1.key }) {
+			let text = (value as? ShortDescribable).map { $0.shortDescription.describe(withIndentation: inner) }
+				?? String(describing: value)
+			lines.append(String(repeating: " ", count: inner) + "\(key): \(text)")
 		}
 		return lines.joined(separator: "\n")
 	}
 }
 
-/// A JSON value. A number is kept as its text.
+/// A JSON value. A number is text. Decoding makes that text from the number that was read, so it can differ from the
+/// input and have fewer digits. Encoding takes JSON number syntax only.
 public enum JSON: Codable {
 	case `true`
 	case `false`
@@ -88,11 +99,14 @@ public enum JSON: Codable {
 		case .false:
 			try container.encode(false)
 		case .number(let text):
-			if let value = Int64(text) {
+			// The initializers below also take hexadecimal, a plus sign and leading zeros.
+			let syntax = #"^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$"#
+			let isNumber = text.range(of: syntax, options: .regularExpression) == text.startIndex..<text.endIndex
+			if isNumber, let value = Int64(text) {
 				try container.encode(value)
-			} else if let value = UInt64(text) {
+			} else if isNumber, let value = UInt64(text) {
 				try container.encode(value)
-			} else if let value = Double(text), value.isFinite {
+			} else if isNumber, let value = Double(text), value.isFinite {
 				try container.encode(value)
 			} else {
 				throw EncodingError.invalidValue(text, EncodingError.Context(codingPath: encoder.codingPath,
