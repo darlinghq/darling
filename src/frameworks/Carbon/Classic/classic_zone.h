@@ -12,7 +12,7 @@
    Every block has the header that Inside Macintosh: Memory describes ("Block Headers") in front of its contents: 8 bytes with 24-bit
    addressing, 12 with 32-bit, with the tag, the flags, the size correction, the physical size and the zone pointer or the relative
    handle. Applications are told not to use it, but one that indexes a table with a small negative number reads it: two pointer
-   blocks of one size have the same header, for example. The zone itself works on a table on the host (an address-ordered array) and
+   blocks of one size have the same header, for example. The zone itself works on a table on the host (in address order) and
    only writes the headers, so a program that overwrites one does no harm to the heap (GUESS Z1). A block's contents are at least 4
    bytes and a multiple of 4. Allocation is first fit; when nothing fits the zone compacts (slides unlocked
    relocatable blocks down over free space) and then purges purgeable unlocked blocks one at a time, and fails with
@@ -77,16 +77,21 @@ struct classic_zone {
 	const struct classic_glue_env *env;
 	uint32_t base, size, reserve;  /* the region's guest address, the part that is the zone now, the part that is mapped */
 	uint32_t record;  /* the guest address of the zone record, which the block headers refer to; 0 before classic_zone_set_record: base */
-	struct classic_zone_block *blocks;
-	size_t count, cap;
+	struct classic_zone_node *root;  /* the blocks (classic_zone.c) */
+	size_t count;
+	uint32_t random;
 	struct classic_zone_chunk *chunks;
 	size_t nchunks, cap_chunks;
+	size_t free_chunk;  /* no chunk before this one has an unused master pointer */
 	uint32_t pin;  /* a master pointer that compaction and purging leave alone (the block being grown) */
 	int published;  /* the master pointers in guest memory carry their flag bytes (between publish and absorb) */
 	/* NULL, or called before a purgeable block is purged with its master pointer and bytes (the Resource Manager's purge warning
 	   procedure, SetResPurge); it must not call back into the zone */
 	void (*purge_warn)(void *ctx, uint32_t master, uint32_t addr, uint32_t size);
 	void *purge_ctx;
+	/* set by the owner: no block moves for the sake of another (a PowerPC program's heap, where Darling's frameworks may hold a
+	   dereferenced pointer over an allocation). A block still moves when its own size changes. */
+	uint8_t still;
 	uint32_t held;  /* the logical size, when a shrink had to leave Darling's records above it in place; else 0 */
 	int16_t err;
 };
