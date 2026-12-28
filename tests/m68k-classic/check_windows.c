@@ -1292,6 +1292,55 @@ static void settle(int which)
 	fake_time_us += 5000;
 }
 
+static void *ask_elsewhere(void *which)
+{
+	ask(*(int *)which);
+	return NULL;
+}
+
+/* one such call of a callback, or of a routine that another thread runs */
+static void call_back(int which, int thread)
+{
+	pthread_t t;
+
+	if (thread) {
+		CHECK("idle state: a thread ran", pthread_create(&t, NULL, ask_elsewhere, &which) == 0 && pthread_join(t, NULL) == 0);
+		return;
+	}
+	classic_program_enter();
+	ask(which);
+	classic_program_leave();
+}
+
+static void test_state_callbacks(uint8_t *event)
+{
+	unsigned before, i;
+	int thread;
+
+	for (thread = 0; thread < 2; thread++) {
+		classic_program_enter();
+		memset(input, 0, sizeof input);
+		settle(ASK_BUTTON);
+		input[0] = 1;
+		call_back(ASK_BUTTON, thread);
+		for (i = 0; i < 30; i++) {
+			classic_program_ran(60000);
+			poll_empty(1, 5000, -1, event);
+		}
+		fake_time_us += 5000;
+		before = new_waits;
+		CHECK("idle state: a press that a callback saw first is still new to the program", ask(ASK_BUTTON) == 1 && new_waits == before);
+		settle(ASK_BUTTON);
+		classic_program_ran(60000);
+		call_back(ASK_BUTTON, thread);
+		fake_time_us += 5000;
+		before = new_waits;
+		CHECK("idle state: own work outlives a callback's call", ask(ASK_BUTTON) == 1 && new_waits == before);
+		classic_program_leave();
+	}
+	input[0] = 0;
+}
+
 /* Button and its siblings (classic_windows.h) */
 static void test_idle_state_calls(uint8_t *event)
 {
@@ -1416,6 +1465,7 @@ static void test_idle_state_calls(uint8_t *event)
 		}
 		CHECK("idle state: a program that writes into the screen does not wait", new_waits == before);
 		mock_screen_check = 0;
+		test_state_callbacks(event);
 		classic_GetKeys(NULL);
 		classic_GetMouse(NULL);
 		classic_program_enter();
