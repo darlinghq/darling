@@ -4900,3 +4900,7 @@ if (DARLING_PPC)
 			"$<TARGET_PROPERTY:${test}_ppc,PPC_FILE>")
 	endforeach ()
 endif()
+
+# AppKit: the sort indicator images that the table classes answer
+darling_guest_test(appkit_table_sort_images LIBRARIES AppKit)
+
