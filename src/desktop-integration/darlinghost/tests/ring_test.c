@@ -357,12 +357,155 @@ static void t_hostile(void) {
 	check("hostile: read after the ring broke", dh_ring_read(&c, b, 64), GONE); check("hostile: and it released nothing", *w.tail, 0);
 }
 
+static int g_records(int k) { misses m = sweep_records(k); return m.content + m.counts > 0; }
+static int g_bytes(int k) { misses m = sweep_bytes(k); return m.content + m.counts > 0; }
+static void t_guard(void) {
+	in_child("guard: records, unmapped page after the data", g_records, GUARD_AFTER); in_child("guard: records, unmapped page before the data", g_records, GUARD_BEFORE);
+	in_child("guard: bytes, unmapped page after the data", g_bytes, GUARD_AFTER); in_child("guard: bytes, unmapped page before the data", g_bytes, GUARD_BEFORE);
+}
+
+// A second thread plays the peer: it keeps changing the peer's index and, on a byte ring, the data under the victim's hands. The ring and the
+// private buffers touch unmapped pages. Under TSan only the atomic index changes, so those cases find races in the ring's own state and prove no ordering. The victim must survive, never be told more than the ring holds, and meet both good and bad values.
+typedef struct { place w; uint32_t cap, *victim, *peer; int side, bytes, stop; } attack;
+static void *attacker(void *p) {
+	attack *a = p; uint32_t s = 12345;
+	while (!__atomic_load_n(&a->stop, __ATOMIC_RELAXED)) {
+		uint32_t x = rnd(&s), v = __atomic_load_n(a->victim, __ATOMIC_RELAXED), d = x >> 8 & 63; // near the victim's index, mostly plausible
+		__atomic_store_n(a->peer, x % 97 == 0 ? rnd(&s) : a->side == (int)C ? v + d % (a->cap + 2) : v - d % (a->cap + 2), __ATOMIC_RELAXED);
+		if (a->bytes && !TSAN) for (int i = 0; i < 4; i++) { // lengths; a real data race, so not under TSan
+			uint32_t l = i ? rnd(&s) % (a->cap / 2 + 2) : rnd(&s); memcpy(a->w.data + (rnd(&s) % (a->cap - 3)), &l, 4); }
+	}
+	return 0;
+}
+static int run_attack(int arg) { // arg: bit 0 consumer, bit 1 byte ring, bit 2 guard page before instead of after
+	attack a = { .cap = arg & 2 ? 64 : 8, .side = arg & 1 ? (int)C : (int)P, .bytes = arg & 2 }; uint32_t rec = a.bytes ? 1 : 12, s = 99, n, l, ok = 0, broken = 0; long wrong = 0;
+	a.w = place_new(arg & 4 ? GUARD_BEFORE : GUARD_AFTER, a.cap * rec); uint8_t *buf = guarded(page) + page, *x = guarded(page) + page; dh_ring r; pthread_t t;
+	place_data(&a.w, a.cap * rec, 0); a.victim = a.side == (int)C ? a.w.tail : a.w.head; a.peer = a.side == (int)C ? a.w.head : a.w.tail;
+	if (pthread_create(&t, 0, attacker, &a)) return 50;
+	double end = now() + 40; r.err = 1;
+	for (uint32_t i = 0; (i < (TSAN ? 30000u : 300000u) || ok < 1000 || broken < 100) && now() < end; i++) {
+		if (r.err) { // start again somewhere else
+			uint32_t at0 = rnd(&s);
+			if (a.bytes ? dh_ring_init_bytes(&r, (uint32_t)a.side, a.w.head, a.w.tail, a.w.data, a.cap, 4) : dh_ring_init(&r, (uint32_t)a.side, a.w.head, a.w.tail, a.w.data, a.cap, rec)) { wrong = 60; break; }
+			at(&r, at0); __atomic_store_n(a.victim, at0, __ATOMIC_RELAXED); __atomic_store_n(a.peer, at0, __ATOMIC_RELAXED);
+		}
+		uint32_t want = rnd(&s) % (2 * a.cap + 1); int32_t e; // more than fits, so only the index check limits the copy
+		if (!a.bytes) { e = a.side == (int)C ? dh_ring_pop(&r, buf - want * rec, want, &n) : dh_ring_push(&r, buf - want * rec, want, &n); wrong += n > want || n > a.cap; }
+		else if (a.side == (int)P) { want %= 25; e = dh_ring_write(&r, x - 4, buf - want, want, &n); }
+		else if (!(e = dh_ring_peek(&r, x - 4, &l, &n)) && n) { if (l > 24) wrong++; else e = dh_ring_read(&r, buf - l, l); }
+		wrong += e && e != GONE; if (e) broken++; else ok += n > 0;
+	}
+	__atomic_store_n(&a.stop, 1, __ATOMIC_RELAXED); pthread_join(t, 0);
+	return wrong ? 10 : ok < 1000 ? 20 : broken < 100 ? 30 : 0;
+}
+static void t_attack(void) {
+	static const char *names[] = { "attack: record producer", "attack: record consumer", "attack: byte producer", "attack: byte consumer", "attack: record producer, page before", "attack: record consumer, page before", "attack: byte producer, page before", "attack: byte consumer, page before" };
+	for (int i = 0; i < 8; i++) { // ThreadSanitizer cannot start threads in a forked child
+		if (TSAN) check(names[i], run_attack(i), 0); else in_child(names[i], run_attack, i);
+	}
+}
+
+// Stress: one producer, one consumer, content checked on every record. The indices pass 2^32 on the way.
+typedef struct { dh_ring r; int bytes; uint32_t total; long wrong; } side;
+#define REC 44u
+#define BCAP 1024u
+static int idle(double *since) { // 0 once nothing has moved for 20 s
+	if (!*since) *since = now();
+	sched_yield(); return now() - *since < 20;
+}
+static void *produce(void *p) {
+	side *a = p; uint32_t s = 7, seq = 0, n; uint8_t b[BCAP], x[40]; double t = 0;
+	while (seq < a->total) {
+		int32_t e; uint32_t k = 1;
+		if (a->bytes) { uint32_t l = seq * 37 % (BCAP / 2 - 43); fill(b, l, seq); fill(x, 40, seq + 5); e = dh_ring_write(&a->r, x, b, l, &n); }
+		else { k = 1 + rnd(&s) % 5; for (uint32_t i = 0; i < k; i++) fill(b + i * REC, REC, seq + i); if (k > a->total - seq) k = a->total - seq; e = dh_ring_push(&a->r, b, k, &n); }
+		if (e) { a->wrong += 1000000; break; }
+		seq += n; if (n) t = 0; else if (!idle(&t)) { a->wrong += 2000000; break; }
+	}
+	return 0;
+}
+static void *consume(void *p) {
+	side *a = p; uint32_t s = 9, seq = 0, n, l = 0; uint8_t b[BCAP], x[40]; double t = 0;
+	while (seq < a->total) {
+		int32_t e;
+		if (a->bytes) {
+			e = dh_ring_peek(&a->r, x, &l, &n);
+			if (!e && n) { a->wrong += l != seq * 37 % (BCAP / 2 - 43) || !same(x, 40, seq + 5); e = dh_ring_read(&a->r, b, l); a->wrong += !same(b, l, seq); }
+		} else { e = dh_ring_pop(&a->r, b, 1 + rnd(&s) % 5, &n); for (uint32_t i = 0; i < n; i++) a->wrong += !same(b + i * REC, REC, seq + i); }
+		if (e) { a->wrong += 1000000; break; }
+		seq += n; if (n) t = 0; else if (!idle(&t)) { a->wrong += 2000000; break; }
+	}
+	return 0;
+}
+static void stress(const char *name, int bytes, int procs) {
+	uint8_t *m = mmap(0, 65536, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0); if (m == MAP_FAILED) { check(name, -1, 0); return; }
+	uint32_t *h = (uint32_t *)m, *t = (uint32_t *)(m + 128), start = 0u - 5000, cap = bytes ? BCAP : 16; side p = { .bytes = bytes, .total = TSAN ? 20000 : 200000 }, c = p;
+	int e = bytes ? dh_ring_init_bytes(&p.r, P, h, t, m + 259, cap, 40) | dh_ring_init_bytes(&c.r, C, h, t, m + 259, cap, 40) : dh_ring_init(&p.r, P, h, t, m + 259, cap, REC) | dh_ring_init(&c.r, C, h, t, m + 259, cap, REC);
+	if (e) { check(name, e, 0); return; }
+	*h = *t = start; at(&p.r, start); at(&c.r, start);
+	if (procs) {
+		fflush(stdout); pid_t k = fork(); if (k < 0) { check(name, -2, 0); return; }
+		if (!k) { alarm(100); produce(&p); _exit(p.wrong ? 1 : 0); }
+		consume(&c); int s = reap(k); if (s) p.wrong = 3000000 + s;
+	} else { pthread_t k; if (pthread_create(&k, 0, produce, &p)) { check(name, -2, 0); return; } consume(&c); pthread_join(k, 0); }
+	check(name, p.wrong + c.wrong, 0); munmap(m, 65536);
+}
+
+// cross FILE p|c rec|byte: one side of a stress over a mapped file. ring.sh starts two of these, built for different architectures, in
+// no fixed order: the file is all zero, so both indices start at 0. Exit status 0 if everything was right.
+static int cross(char **a) {
+	int fd = open(a[0], O_RDWR), prod = *a[1] == 'p'; side s = { .bytes = *a[2] == 'b', .total = 100000 };
+	uint8_t *m = fd < 0 ? MAP_FAILED : mmap(0, 65536, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0); if (m == MAP_FAILED) return 2;
+	uint32_t *h = (uint32_t *)m, *t = (uint32_t *)(m + 128), who = prod ? P : C;
+	if (s.bytes ? dh_ring_init_bytes(&s.r, who, h, t, m + 259, BCAP, 40) : dh_ring_init(&s.r, who, h, t, m + 259, 16, REC)) return 3;
+	(prod ? produce : consume)(&s); return s.wrong ? 4 : 0;
+}
+
+#ifdef SCRIPT
+static void sc_check(const char *name, const char *want) {
+	if (!strcmp(sc_log, want)) printf("ok   %s\n", name); else { printf("FAIL %s: got %s, want %s\n", name, sc_log, want); bad = 1; }
+	*sc_log = 0;
+}
+static dh_ring *sc_on(dh_ring *r, place *w) { sc_theirs = r->side == P ? w->tail : w->head; sc_data = w->data; sc_bytes = w->bytes; *sc_log = 0; sc_after = 0; sc_copies = 0; return r; }
+static place sc_w;
+static void sc_grow(int nth) { uint32_t v = 23; if (nth == 1) memcpy(sc_w.data, &v, 4); } // valid, but not the length that was checked
+static void t_script(void) {
+	dh_ring p, c; dh_slots s; uint32_t n, l = 0, slot; uint8_t b[64] = { 0 }, x[4]; place *w = &sc_w; *w = place_new(IN_REGION, 0);
+	pair(w, &p, &c, 4, 4, 0);
+	dh_ring_push(sc_on(&p, w), b, 3, &n); sc_check("order: push", "load-acquire in store-release");
+	dh_ring_pop(sc_on(&c, w), b, 3, &n); sc_check("order: pop", "load-acquire out store-release");
+	dh_ring_pop(sc_on(&c, w), b, 3, &n); sc_check("order: pop, empty", "load-acquire");
+	dh_ring_push(sc_on(&p, w), b, 3, &n); sc_check("order: push across the wrap", "load-acquire in in store-release");
+	dh_ring_pop(sc_on(&c, w), b, 3, &n); sc_check("order: pop across the wrap", "load-acquire out out store-release");
+	dh_ring_push(&p, b, 4, &n); dh_ring_push(sc_on(&p, w), b, 1, &n); sc_check("order: push, full", "load-acquire");
+	*w->tail = 99; dh_ring_push(sc_on(&p, w), b, 1, &n); sc_check("order: push, bad tail", "load-acquire");
+	dh_ring_push(sc_on(&p, w), b, 1, &n); sc_check("order: push on a broken ring", "");
+	pair(w, &p, &c, 4, 4, 0); dh_slots_init(&s, 1); dh_slots_lend(&s, 0); dh_ring_push(&p, b, 1, &n);
+	dh_ring_pop_slot(sc_on(&c, w), &s, &slot, &n); sc_check("order: pop_slot", "load-acquire out store-release");
+	pair_bytes(w, &p, &c, 64, 4, 0);
+	dh_ring_write(sc_on(&p, w), x, b, 9, &n); sc_check("order: write", "load-acquire in in in store-release");
+	dh_ring_peek(sc_on(&c, w), x, &l, &n); sc_check("order: peek", "load-acquire out out");
+	dh_ring_read(sc_on(&c, w), b, 64); sc_check("order: read", "out store-release");
+	pair_bytes(w, &p, &c, 64, 4, 0); dh_ring_write(&p, x, b, 9, &n); dh_ring_write(&p, x, b, 23, &n);
+	sc_on(&c, w); sc_after = sc_grow; dh_ring_peek(&c, x, &l, &n); check("refetch: a length changed after the peek read it", l, 9);
+	memset(b, 0x55, sizeof b); check("refetch: read takes the length that was checked", dh_ring_read(&c, b, 9), 0); check("refetch: and releases that much", *w->tail, 17);
+}
+#endif
+
 int main(int argc, char **argv) {
 	page = (size_t)getpagesize();
+	if (argc == 5 && !strcmp(argv[1], "cross")) return cross(argv + 2);
 	for (int i = 1; i < argc; i++) {
 		const char *m = argv[i];
 		if (!strcmp(m, "unit")) t_unit();
 		else if (!strcmp(m, "hostile")) t_hostile();
+		else if (!strcmp(m, "guard")) t_guard();
+		else if (!strcmp(m, "attack")) t_attack();
+		else if (!strcmp(m, "threads")) { stress("threads: records (wrong)", 0, 0); stress("threads: bytes (wrong)", 1, 0); }
+		else if (!strcmp(m, "procs")) { stress("procs: records (wrong)", 0, 1); stress("procs: bytes (wrong)", 1, 1); }
+#ifdef SCRIPT
+		else if (!strcmp(m, "script")) t_script();
+#endif
 		else { fprintf(stderr, "ring_test: unknown mode %s\n", m); return 2; }
 	}
 	return bad;
