@@ -197,6 +197,57 @@ static void fill(uint8_t* p, size_t n, uint32_t seed)
 
 // --- the tests ---
 
+static uint32_t below(uint32_t n) { return (uint32_t)random() % n; }
+
+static void test_random(void)
+{
+	uint8_t* arena = (uint8_t*)(uintptr_t)ARENA;
+	uint8_t* expected = malloc(LARGE_SIZE);
+	int bad_off = 0, bad_on = 0;
+	srandom(1);
+	for (int i = 0; i < 1500; i++) {
+		// copies longer than a piece run in the larger block, at distances of 1 to 3 MiB in both directions
+		const bool large = i % 50 == 0;
+		uint8_t* const block = large ? (uint8_t*)(uintptr_t)BIG : arena;
+		const uint32_t base = large ? BIG : ARENA, size = large ? LARGE_SIZE : ARENA_SIZE;
+		uint32_t count = i % 3 == 0 ? below(70000) : below(600);
+		if (i % 7 == 1)
+			count = THRESHOLD - 1 + i / 7 % 3; // just below the shortest native copy, it, and just above
+		uint32_t src = 8192 + below(size - count - 16384);
+		// overlapping at every distance, or anywhere
+		uint32_t dst = 8192 + below(size - count - 16384);
+		if (i % 2 == 0)
+			dst = src + (i % 4 == 0 ? below(8192) : below(600)) - (i % 8 < 4 ? below(2) * 8192 : 0);
+		if (dst < 64 || dst > size - count)
+			dst = src;
+		if (large) {
+			// the first two are 4 MiB moved by 2.5 MiB, one in each direction
+			count = i < 100 ? 4u << 20 : (1u << 20) + below(2u << 20);
+			const uint32_t shift = i < 100 ? 5u << 19 : (1u << 20) + below(2u << 20);
+			const uint32_t low = 8192 + below(size - count - shift - 16384);
+			src = i % 100 == 0 ? low : low + shift;
+			dst = i % 100 == 0 ? low + shift : low;
+		}
+		for (int on = 0; on < 2; on++) {
+			fill(block, size, i);
+			if (on == 0) {
+				memcpy(expected, block, size);
+				memmove(expected + dst, expected + src, count);
+			}
+			move(base + src, base + dst, count, on);
+			if (memcmp(block, expected, size) != 0 || t_fault.seen) {
+				if (on)
+					bad_on++;
+				else
+					bad_off++;
+			}
+		}
+	}
+	free(expected);
+	check(bad_off == 0, "the guest's own loops move as memmove does");
+	check(bad_on == 0, "with the native copy call the moves are those of memmove");
+}
+
 static void test_contract(void)
 {
 	uint8_t* arena = (uint8_t*)(uintptr_t)ARENA;
@@ -217,10 +268,143 @@ static void test_contract(void)
 	check(other_calls == 0, "the backend answers the call itself");
 }
 
+// Source or destination that runs into, or past, an inaccessible or read-only page: the same fault, and the same bytes
+// written, none of them past the fault
+static void test_faults(void)
+{
+	uint8_t* pages = map_at(0x38000000u, 4 * 16384, PROT_READ | PROT_WRITE);
+	const uint32_t bad = 0x38000000u + 2 * 16384;
+	uint8_t* copy = malloc(3 * 16384);
+	int differ = 0, cases = 0, faults = 0;
+	// source gone, destination gone, destination read-only, destination gone with an overlapping source
+	for (int where = 0; where < 4; where++) {
+		for (uint32_t over = 0; over < 24576; over += over < 64 || (over > 16320 && over < 16448) ? 1 : 257) {
+			const uint32_t count = 3000 + over;
+			const uint32_t end = bad - 3000;
+			const uint32_t src = where == 0 ? end : where == 3 ? end - 4096 : ARENA;
+			const uint32_t dst = where == 0 ? ARENA : end;
+			const uint8_t* const written = (const uint8_t*)(uintptr_t)(where == 0 ? ARENA : bad - 16384);
+			struct fault got[2];
+			int bytes = 0;
+			for (int on = 0; on < 2; on++) {
+				mprotect((void*)(uintptr_t)bad, 16384, PROT_READ | PROT_WRITE);
+				fill(pages, 4 * 16384, over);
+				fill((uint8_t*)(uintptr_t)ARENA, 3 * 16384, over + 1);
+				mprotect((void*)(uintptr_t)bad, 16384, where == 2 ? PROT_READ : PROT_NONE);
+				move(src, dst, count, on);
+				got[on] = t_fault;
+				mprotect((void*)(uintptr_t)bad, 16384, PROT_READ | PROT_WRITE);
+				if (on == 0)
+					memcpy(copy, written, 3 * 16384);
+				else
+					bytes = memcmp(copy, written, 3 * 16384);
+			}
+			cases++;
+			faults += got[0].seen;
+			if (got[0].seen != got[1].seen || (got[0].seen && (got[0].pc != got[1].pc || got[0].address != got[1].address
+				|| got[0].kind != got[1].kind || got[0].cause != got[1].cause))
+				|| bytes != 0)
+				differ++;
+		}
+	}
+	// the call itself, with the fault far into a long block: nothing is written
+	mprotect((void*)(uintptr_t)bad, 16384, PROT_READ);
+	fill(pages, 2 * 16384, 5);
+	memcpy(copy, pages, 2 * 16384);
+	check(native(bad - 16384, ARENA, 3 * 16384) == 0 && memcmp(copy, pages, 2 * 16384) == 0,
+		"a call that would fault writes nothing");
+	mprotect((void*)(uintptr_t)bad, 16384, PROT_READ | PROT_WRITE);
+	printf("  %d cases, %d of them fault\n", cases, faults);
+	check(differ == 0 && faults > cases / 2, "a fault of the source or destination is the guest loop's own, with the same bytes written");
+	free(copy);
+}
+
+static volatile bool stop_toggling;
+static uint32_t toggled_page;
+
+static void* toggle(void* prot)
+{
+	while (!stop_toggling) {
+		mprotect((void*)(uintptr_t)toggled_page, 16384, (int)(intptr_t)prot);
+		usleep(20);
+		mprotect((void*)(uintptr_t)toggled_page, 16384, PROT_READ | PROT_WRITE);
+		usleep(200);
+	}
+	return NULL;
+}
+
+// Another thread takes a page away while the move runs: the host survives, and the move still ends as memmove
+static void test_concurrent(void)
+{
+	uint8_t* arena = (uint8_t*)(uintptr_t)ARENA;
+	uint8_t* expected = malloc(ARENA_SIZE);
+	int bad = 0;
+	retried = 0;
+	static const struct { uint32_t src, dst, count; int prot; bool source; } moves[] = {
+		{ 0, 2u << 20, 1u << 20, PROT_NONE },
+		{ 0, 2u << 20, 1u << 20, PROT_READ },
+		{ 4096, 0, 1u << 20, PROT_READ },           // overlapping, forward
+		{ 0, 4096, 1u << 20, PROT_READ },           // overlapping, backward
+		{ 0, 65536 + 4, 1u << 20, PROT_NONE },
+		// the page of the source taken away
+		{ 0, 2u << 20, 1u << 20, PROT_NONE, true },
+		{ 1u << 20, 0, 2u << 20, PROT_NONE, true }, // overlapping, forward
+		{ 0, 1u << 20, 2u << 20, PROT_NONE, true }, // overlapping, backward
+	};
+	for (unsigned m = 0; m < sizeof(moves) / sizeof(moves[0]); m++) {
+		pthread_t thread;
+		toggled_page = ARENA + (moves[m].source ? moves[m].src : moves[m].dst) + (512u << 10);
+		t_retry_faults = true;
+		for (int i = 0; i < 400; i++) {
+			// filled and compared while no thread takes the page away: the host must not fault
+			fill(arena, 4u << 20, i + m);
+			memcpy(expected, arena, 4u << 20);
+			memmove(expected + moves[m].dst, expected + moves[m].src, moves[m].count);
+			stop_toggling = false;
+			pthread_create(&thread, NULL, toggle, (void*)(intptr_t)moves[m].prot);
+			move(ARENA + moves[m].src, ARENA + moves[m].dst, moves[m].count, true);
+			stop_toggling = true;
+			pthread_join(thread, NULL);
+			bad += memcmp(arena, expected, 4u << 20) != 0;
+		}
+		t_retry_faults = false;
+	}
+	printf("  %lu guest faults while the page was away\n", retried);
+	check(bad == 0 && retried > 0, "a page that another thread takes away during the move does not change its result");
+	free(expected);
+}
+
 static void put(uint32_t address, const uint32_t* insns, size_t n)
 {
 	for (size_t i = 0; i < n; i++)
 		((uint32_t*)(uintptr_t)address)[i] = __builtin_bswap32(insns[i]);
+}
+
+// the move goes to the call from the commpage word on: a move that the call finishes returns with its length in r0
+static void test_threshold(void)
+{
+	const uint32_t trap = TRAP;
+	put(PATCHED + 128, &trap, 1);
+	darling_ppc_invalidate(PATCHED + 128, 4);
+	static const struct { uint32_t min, count; bool called; } cases[] = {
+		{ THRESHOLD, THRESHOLD - 1, false }, { THRESHOLD, THRESHOLD, true }, { THRESHOLD, THRESHOLD + 1, true },
+		{ THRESHOLD, 100000, true },
+		{ 0, 100000, false },
+	};
+	int bad = 0;
+	for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		struct emu_ppc_cpu cpu;
+		start(&cpu, fn_move);
+		cpu.lr = PATCHED + 128;
+		cpu.gpr[0] = 0xdeadbeefu;
+		cpu.gpr[3] = ARENA;
+		cpu.gpr[4] = ARENA + (2u << 20);
+		cpu.gpr[5] = cases[i].count;
+		set_native_min(cases[i].min);
+		darling_ppc_run(&cpu, &ops);
+		bad += (cpu.gpr[0] == cases[i].count) != cases[i].called;
+	}
+	check(bad == 0, "the move uses the call from the commpage's length on, and not without one");
 }
 
 // the call ends a reservation, as every sc does: a stwcx. after it stores nothing
@@ -285,10 +469,111 @@ static void test_registers(void)
 	check(kept, "the move leaves the caller's linkage area and its registers");
 }
 
+// Code that ran, is overwritten by a copy and runs again, as after the guest's own stores: with and without the
+// instructions a program issues for code it wrote
+static void test_code_pages(void)
+{
+	const uint32_t one[] = { 0x38600001u, 0x4e800020u }, two[] = { 0x38600002u, 0x4e800020u }; // li r3,N; blr
+	// dcbst 0,r3; sync; icbi 0,r3; sync; isync; blr
+	const uint32_t flush[] = { 0x7c00186cu, 0x7c0004acu, 0x7c001facu, 0x7c0004acu, 0x4c00012cu, 0x4e800020u };
+	map_at(0x39000000u, 16384, PROT_READ | PROT_WRITE | PROT_EXEC);
+	const uint32_t code = 0x39000000u, source = ARENA, flusher = PATCHED + 64;
+	put(flusher, flush, 6);
+	darling_ppc_invalidate(flusher, 24);
+	for (int flushed = 1; flushed >= 0; flushed--) {
+		uint32_t result[2];
+		for (int on = 0; on < 2; on++) {
+			put(code, one, 2);
+			darling_ppc_invalidate(code, 4096);
+			for (int i = 0; i < 100; i++)
+				call(code, 0, 0, 0, 0);
+			put(source, two, 2);
+			// 512 bytes, over the threshold
+			move(source, code, 512, on);
+			if (flushed)
+				call(flusher, code, 0, 0, 0);
+			result[on] = call(code, 0, 0, 0, 0);
+		}
+		printf("  %s icbi: after the guest's stores %u, after the native copy %u\n", flushed ? "with" : "without",
+			result[0], result[1]);
+		check(result[0] == result[1] && (!flushed || result[1] == 2),
+			flushed ? "code overwritten by the copy runs anew after icbi" : "without icbi the copy is as the guest's stores");
+	}
+	munmap((void*)(uintptr_t)code, 16384);
+}
+
+static void* interrupt_often(void* id)
+{
+	while (!stop_toggling) {
+		darling_ppc_interrupt_thread(*(uint64_t*)id);
+		usleep(100);
+	}
+	return NULL;
+}
+
+// A long move goes piece by piece, and the guest is at a safe point between them
+static void test_interrupt(void)
+{
+	static uint64_t id;
+	id = darling_ppc_thread_id();
+	pthread_t thread;
+	stop_toggling = false;
+	interrupted_left = 0;
+	pthread_create(&thread, NULL, interrupt_often, &id);
+	for (int i = 0; i < 20 && interrupted_left == 0; i++)
+		move(BIG, BIG + BIG_SIZE / 2, BIG_SIZE / 2, true);
+	stop_toggling = true;
+	pthread_join(thread, NULL);
+	check(interrupted_left > 0, "an interrupt arrives between the pieces of a long move");
+}
+
+// --- the benchmark ---
+
+static double now(void)
+{
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return t.tv_sec * 1e9 + t.tv_nsec;
+}
+
+// ns per move, the best of 5 runs of at least 20 ms
+static double bench(uint32_t fn, uint32_t a, uint32_t b, uint32_t count, uint32_t on)
+{
+	set_native_min(on);
+	unsigned long times = 100;
+	double best = 1e30;
+	for (int run = 0; run < 5;) {
+		const double t0 = now();
+		call(fn, a, b, count, times);
+		const double t = now() - t0;
+		if (t < 20e6) {
+			times *= 4;
+			continue;
+		}
+		best = t / times < best ? t / times : best;
+		run++;
+	}
+	return best;
+}
+
+static void benchmark(void)
+{
+	static const uint32_t sizes[] = { 0, 8, 16, 32, 64, 128, 256, 512, 1024, 4096, 65536 };
+	const uint32_t s = ARENA, d = ARENA + (2u << 20);
+	printf("core %s; ns per move\n", getenv("DARLING_PPC_CORE") ? getenv("DARLING_PPC_CORE") : "default");
+	printf("call alone (0 bytes, with the loop around it): %.1f\n", bench(fn_native_repeat, d, s, 0, 0));
+	printf("%8s %10s %10s %10s %10s\n", "bytes", "ppc", "native", "ppc unal", "native unal");
+	for (unsigned i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+		const uint32_t n = sizes[i];
+		printf("%8u %10.1f %10.1f %10.1f %10.1f\n", n, bench(fn_repeat, s, d, n, 0), bench(fn_repeat, s, d, n, 1),
+			bench(fn_repeat, s + 1, d + 2, n, 0), bench(fn_repeat, s + 1, d + 2, n, 1));
+	}
+}
+
 int main(int argc, char** argv)
 {
 	if (argc < 2) {
-		fprintf(stderr, "usage: %s guest-object\n", argv[0]);
+		fprintf(stderr, "usage: %s guest-object [--bench]\n", argv[0]);
 		return 2;
 	}
 	setvbuf(stdout, NULL, _IOLBF, 0);
@@ -307,8 +592,18 @@ int main(int argc, char** argv)
 	mprotect((void*)(uintptr_t)CODE, 1 << 16, PROT_READ | PROT_EXEC);
 	darling_ppc_protect(CODE, 1 << 16, PROT_READ | PROT_EXEC);
 
+	if (argc > 2) {
+		benchmark();
+		return 0;
+	}
 	test_contract();
 	test_registers();
 	test_reservation();
+	test_threshold();
+	test_random();
+	test_faults();
+	test_code_pages();
+	test_interrupt();
+	test_concurrent();
 	return failures != 0;
 }
