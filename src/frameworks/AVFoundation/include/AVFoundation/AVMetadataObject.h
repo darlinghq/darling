@@ -24,8 +24,6 @@ NS_ASSUME_NONNULL_BEGIN
 
 typedef NSString * AVMetadataObjectType NS_TYPED_ENUM NS_SWIFT_NAME(AVMetadataObject.ObjectType);
 
-typedef NSString * AVMetadataObjectType;
-
 extern AVMetadataObjectType const AVMetadataObjectTypeAztecCode API_AVAILABLE(macos(10.15));
 extern AVMetadataObjectType const AVMetadataObjectTypeCatBody API_AVAILABLE(macos(10.15));
 extern AVMetadataObjectType const AVMetadataObjectTypeCatHead API_AVAILABLE(macos(26.0));
@@ -58,30 +56,6 @@ extern AVMetadataObjectType const AVMetadataObjectTypeUPCECode API_AVAILABLE(mac
 
 @property (readonly) CGRect bounds;
 @property (readonly) AVMetadataObjectType type;
-
-@end
-
-extern AVMetadataObjectType const AVMetadataObjectTypeFace;
-
-extern AVMetadataObjectType const AVMetadataObjectTypeUPCECode;
-extern AVMetadataObjectType const AVMetadataObjectTypeCode39Code;
-extern AVMetadataObjectType const AVMetadataObjectTypeCode39Mod43Code;
-extern AVMetadataObjectType const AVMetadataObjectTypeEAN13Code;
-extern AVMetadataObjectType const AVMetadataObjectTypeEAN8Code;
-extern AVMetadataObjectType const AVMetadataObjectTypeCode93Code;
-extern AVMetadataObjectType const AVMetadataObjectTypeCode128Code;
-extern AVMetadataObjectType const AVMetadataObjectTypePDF417Code;
-extern AVMetadataObjectType const AVMetadataObjectTypeQRCode;
-extern AVMetadataObjectType const AVMetadataObjectTypeAztecCode;
-extern AVMetadataObjectType const AVMetadataObjectTypeInterleaved2of5Code;
-extern AVMetadataObjectType const AVMetadataObjectTypeITF14Code;
-extern AVMetadataObjectType const AVMetadataObjectTypeDataMatrixCode;
-
-@interface AVMetadataMachineReadableCodeObject : AVMetadataObject
-
-@property (readonly) NSArray<NSDictionary *> *corners;
-@property (readonly, nullable) NSString *stringValue;
-@property (readonly, nullable) id descriptor;
 
 @end
 
