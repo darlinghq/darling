@@ -1,5 +1,6 @@
 #include <stdlib.h>
 #include <stdio.h>  // for fprintf(stderr, "unimplemented")
+#include <ctype.h>
 #include <string.h>
 #include <stdint.h>
 
@@ -520,10 +521,33 @@ static EGLBoolean pick_config(EGLDisplay dpy, const EGLint *attrs, int prefer_un
     return found;
 }
 
+#ifndef EGL_OPENGL_ES_API
+#define EGL_OPENGL_ES_API 0x30A0
+#endif
+#ifndef EGL_OPENGL_ES2_BIT
+#define EGL_OPENGL_ES2_BIT 0x0004
+#endif
+#ifndef EGL_OPENGL_ES3_BIT
+#define EGL_OPENGL_ES3_BIT 0x0040
+#endif
+#ifndef EGL_CONTEXT_CLIENT_VERSION
+#define EGL_CONTEXT_CLIENT_VERSION 0x3098
+#endif
+
+static int cgl_gles_mode = 0;
+
+static inline EGLenum cgl_egl_api(void) {
+    return cgl_gles_mode ? EGL_OPENGL_ES_API : EGL_OPENGL_API;
+}
+
+static inline EGLint cgl_egl_renderable_bit(void) {
+    return cgl_gles_mode ? EGL_OPENGL_ES3_BIT : EGL_OPENGL_BIT;
+}
+
 // Tries RGBA8 with 24-bit depth and 8-bit stencil, then 16-bit depth, then
 // any RGB config with the given surface type.
-static EGLBoolean choose_config(EGLDisplay dpy, EGLint surface_type, int prefer_unthrottled,
-                                EGLConfig *out_config, int *out_count) {
+static EGLBoolean choose_config_for_api(EGLDisplay dpy, EGLint surface_type, EGLint renderable_bit,
+                                        int prefer_unthrottled, EGLConfig *out_config, int *out_count) {
     EGLint const attrs_24[] = {
         EGL_RED_SIZE, 8,
         EGL_GREEN_SIZE, 8,
@@ -532,7 +556,7 @@ static EGLBoolean choose_config(EGLDisplay dpy, EGLint surface_type, int prefer_
         EGL_DEPTH_SIZE, 24,
         EGL_STENCIL_SIZE, 8,
         EGL_SURFACE_TYPE, surface_type,
-        EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT,
+        EGL_RENDERABLE_TYPE, renderable_bit,
         EGL_NONE
     };
     EGLint const attrs_16[] = {
@@ -542,7 +566,7 @@ static EGLBoolean choose_config(EGLDisplay dpy, EGLint surface_type, int prefer_
         EGL_ALPHA_SIZE, 8,
         EGL_DEPTH_SIZE, 16,
         EGL_SURFACE_TYPE, surface_type,
-        EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT,
+        EGL_RENDERABLE_TYPE, renderable_bit,
         EGL_NONE
     };
     EGLint const attrs_fallback[] = {
@@ -550,7 +574,7 @@ static EGLBoolean choose_config(EGLDisplay dpy, EGLint surface_type, int prefer_
         EGL_GREEN_SIZE, 1,
         EGL_BLUE_SIZE, 1,
         EGL_SURFACE_TYPE, surface_type,
-        EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT,
+        EGL_RENDERABLE_TYPE, renderable_bit,
         EGL_NONE
     };
     const EGLint *tiers[] = { attrs_24, attrs_16, attrs_fallback };
@@ -559,6 +583,11 @@ static EGLBoolean choose_config(EGLDisplay dpy, EGLint surface_type, int prefer_
             return EGL_TRUE;
     }
     return EGL_FALSE;
+}
+
+static EGLBoolean choose_config(EGLDisplay dpy, EGLint surface_type, int prefer_unthrottled,
+                                EGLConfig *out_config, int *out_count) {
+    return choose_config_for_api(dpy, surface_type, EGL_OPENGL_BIT, prefer_unthrottled, out_config, out_count);
 }
 
 // The config of a registered window-system display, the same for every
@@ -622,6 +651,25 @@ static void open_default_display(void) {
     }
     default_display = software_display;
     default_config = software_config;
+
+    // On hosts without desktop OpenGL (e.g. Android / Darling Pocket), fall back to OpenGL ES via EGL.
+    if (default_display == EGL_NO_DISPLAY) {
+        EGLDisplay dpy = p_eglGetDisplay(EGL_DEFAULT_DISPLAY);
+        if (dpy != EGL_NO_DISPLAY && p_eglInitialize(dpy, NULL, NULL)) {
+            EGLConfig gles_cfg = NULL;
+            if (p_eglBindAPI(EGL_OPENGL_ES_API) &&
+                (choose_config_for_api(dpy, EGL_PBUFFER_BIT, EGL_OPENGL_ES3_BIT, 0, &gles_cfg, NULL) ||
+                 choose_config_for_api(dpy, EGL_PBUFFER_BIT, EGL_OPENGL_ES2_BIT, 0, &gles_cfg, NULL))) {
+                cgl_gles_mode = 1;
+                default_display = dpy;
+                default_config = gles_cfg;
+                if (window_display == EGL_NO_DISPLAY) {
+                    window_display = dpy;
+                    window_config = gles_cfg;
+                }
+            }
+        }
+    }
 }
 
 static EGLDisplay get_default_display(EGLConfig *out_config, int needs_windows) {
@@ -1449,7 +1497,7 @@ static CGLError bindCurrentContext(CGLContextObj context) {
     // A context exists only if EGL was loaded, and without EGL nothing can be current.
     if (!native_egl_available())
         return context ? kCGLBadContext : kCGLNoError;
-    if (!p_eglBindAPI(EGL_OPENGL_API))
+    if (!p_eglBindAPI(cgl_egl_api()))
         return kCGLBadState;
     if (context != NULL) {
         EGLSurface surface = atomic_load_explicit(&context->egl_surface, memory_order_acquire);
@@ -1951,7 +1999,290 @@ static void *gl_native_handle(void) {
     return handle;
 }
 
+static void *gles_raw_symbol(const char *name) {
+    static void *gles3_handle;
+    static void *gles2_handle;
+    static int loaded;
+    if (!loaded) {
+        loaded = 1;
+        if (_elfcalls != NULL) {
+            gles3_handle = _elfcalls->dlopen("libGLESv3.so");
+            gles2_handle = _elfcalls->dlopen("libGLESv2.so");
+            if (!gles2_handle)
+                gles2_handle = _elfcalls->dlopen("libGLESv2.so.2");
+        }
+    }
+    void *sym = NULL;
+    if (gles3_handle && _elfcalls)
+        sym = _elfcalls->dlsym(gles3_handle, name);
+    if (!sym && gles2_handle && _elfcalls)
+        sym = _elfcalls->dlsym(gles2_handle, name);
+    if (!sym && p_eglGetProcAddress)
+        sym = (void *) p_eglGetProcAddress(name);
+    return sym;
+}
+
+// Desktop GL 2.1 -> OpenGL ES 3.x compatibility shims (only used when cgl_gles_mode == 1).
+static const GLubyte *gles_compat_glGetString(GLenum name) {
+    static const GLubyte *(*real_glGetString)(GLenum);
+    if (!real_glGetString)
+        real_glGetString = gles_raw_symbol("glGetString");
+    if (name == GL_VERSION)
+        return (const GLubyte *) "2.1 Darling-GLES";
+    if (name == GL_SHADING_LANGUAGE_VERSION)
+        return (const GLubyte *) "1.20 Darling-GLES";
+    if (name == GL_EXTENSIONS) {
+        static char *ext_cache;
+        if (!ext_cache) {
+            const char *base = real_glGetString ? (const char *) real_glGetString(GL_EXTENSIONS) : "";
+            if (!base) base = "";
+            const char *extra = " GL_ARB_texture_non_power_of_two GL_ARB_pixel_buffer_object "
+                                "GL_EXT_unpack_subimage GL_ARB_texture_rg GL_EXT_bgra";
+            size_t len = strlen(base) + strlen(extra) + 1;
+            ext_cache = malloc(len);
+            if (ext_cache) {
+                memcpy(ext_cache, base, strlen(base));
+                strcpy(ext_cache + strlen(base), extra);
+            }
+        }
+        return (const GLubyte *) (ext_cache ? ext_cache : "");
+    }
+    return real_glGetString ? real_glGetString(name) : NULL;
+}
+
+// Where a precision statement may go in the rest of a shader: before its first line that is neither blank, a comment
+// nor a directive, as #extension has to precede every other statement; before the conditional block that line is in.
+static size_t gles_precision_offset(const char *source) {
+    size_t i = 0, block = 0;
+    int depth = 0;
+    while (source[i]) {
+        if (isspace((unsigned char) source[i])) {
+            i++;
+            continue;
+        }
+        if (source[i] == '/' && source[i + 1] == '*') {
+            const char *end = strstr(source + i + 2, "*/");
+            if (!end)
+                break;
+            i = (size_t) (end + 2 - source);
+            continue;
+        }
+        if (source[i] == '#') {
+            const char *word = source + i + 1;
+            while (*word == ' ' || *word == '\t')
+                word++;
+            if (!strncmp(word, "if", 2)) {
+                if (depth++ == 0)
+                    block = i;
+            } else if (!strncmp(word, "endif", 5) && depth > 0) {
+                depth--;
+            }
+        } else if (!(source[i] == '/' && source[i + 1] == '/')) {
+            break;
+        }
+        i += strcspn(source + i, "\n");
+    }
+    return depth ? block : i;
+}
+
+static void gles_compat_glShaderSource(GLuint shader, GLsizei count, const GLchar *const *string, const GLint *length) {
+    static void (*real_glShaderSource)(GLuint, GLsizei, const GLchar *const *, const GLint *);
+    if (!real_glShaderSource)
+        real_glShaderSource = gles_raw_symbol("glShaderSource");
+    if (!real_glShaderSource || count <= 0 || !string)
+        return;
+
+    const GLchar **patched = calloc((size_t) count, sizeof(GLchar *));
+    GLint *patched_len = calloc((size_t) count, sizeof(GLint));
+    char **owned = calloc((size_t) count, sizeof(char *));
+    if (!patched || !patched_len || !owned) {
+        free(patched); free(patched_len); free(owned);
+        real_glShaderSource(shader, count, string, length);
+        return;
+    }
+
+    for (GLsizei i = 0; i < count; i++) {
+        const char *src = string[i] ? string[i] : "";
+        size_t slen = (length && length[i] >= 0) ? (size_t) length[i] : strlen(src);
+        // a source given by its length need not end in a NUL
+        char *text = strndup(src, slen);
+        char *ver = text ? strstr(text, "#version ") : NULL;
+        if (ver) {
+            size_t ver_len = strcspn(ver, "\n");
+            int vnum = atoi(ver + 9);
+            const char *es = strstr(ver, " es");
+            const char *replacement = NULL;
+            if (es == NULL || (size_t) (es - ver) >= ver_len) {
+                if (vnum > 0 && vnum <= 120)
+                    replacement = "#version 100\n";
+                else if (vnum >= 130 && vnum <= 460)
+                    replacement = "#version 300 es\n";
+            }
+            if (replacement) {
+                const char *precision = "\nprecision highp float;\n";
+                const char *rest = ver + ver_len + (ver[ver_len] == '\n');
+                size_t at = gles_precision_offset(rest);
+                size_t size = strlen(text) + strlen(replacement) + strlen(precision) + 1;
+                char *buf = malloc(size);
+                if (buf) {
+                    patched_len[i] = (GLint) snprintf(buf, size, "%.*s%s%.*s%s%s", (int) (ver - text), text,
+                                                      replacement, (int) at, rest, precision, rest + at);
+                    owned[i] = buf;
+                    patched[i] = buf;
+                    free(text);
+                    continue;
+                }
+            }
+        }
+        free(text);
+        patched[i] = src;
+        patched_len[i] = (GLint) slen;
+    }
+
+    real_glShaderSource(shader, count, patched, patched_len);
+    for (GLsizei i = 0; i < count; i++)
+        free(owned[i]);
+    free(owned);
+    free(patched);
+    free(patched_len);
+}
+
+static void gles_compat_glTexImage2D(GLenum target, GLint level, GLint internalFormat,
+                                     GLsizei width, GLsizei height, GLint border,
+                                     GLenum format, GLenum type, const GLvoid *pixels) {
+    static void (*real_glTexImage2D)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const GLvoid *);
+    if (!real_glTexImage2D)
+        real_glTexImage2D = gles_raw_symbol("glTexImage2D");
+    if (!real_glTexImage2D)
+        return;
+    if (type == 0x8367 /* GL_UNSIGNED_INT_8_8_8_8_REV */)
+        type = GL_UNSIGNED_BYTE;
+    if (format == 0x80E1 /* GL_BGRA */) {
+        if (pixels == NULL) {
+            internalFormat = 0x8058; /* GL_RGBA8 */
+            format = GL_RGBA;
+        } else {
+            internalFormat = 0x80E1; /* GL_BGRA_EXT */
+        }
+    } else if (internalFormat == 0x1903 /* GL_RED */ && format == 0x1903 && type == GL_UNSIGNED_BYTE) {
+        internalFormat = 0x8229; /* GL_R8 */
+    } else if (internalFormat == 0x8227 /* GL_RG */ && format == 0x8227 && type == GL_UNSIGNED_BYTE) {
+        internalFormat = 0x822B; /* GL_RG8 */
+    } else if (internalFormat == 4) {
+        internalFormat = GL_RGBA;
+    } else if (internalFormat == 3) {
+        internalFormat = GL_RGB;
+    }
+    real_glTexImage2D(target, level, internalFormat, width, height, 0, format, type, pixels);
+}
+
+static void gles_compat_glTexSubImage2D(GLenum target, GLint level, GLint xoffset, GLint yoffset,
+                                        GLsizei width, GLsizei height, GLenum format, GLenum type,
+                                        const GLvoid *pixels) {
+    static void (*real_glTexSubImage2D)(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const GLvoid *);
+    if (!real_glTexSubImage2D)
+        real_glTexSubImage2D = gles_raw_symbol("glTexSubImage2D");
+    if (!real_glTexSubImage2D)
+        return;
+    if (type == 0x8367 /* GL_UNSIGNED_INT_8_8_8_8_REV */)
+        type = GL_UNSIGNED_BYTE;
+    real_glTexSubImage2D(target, level, xoffset, yoffset, width, height, format, type, pixels);
+}
+
+static void gles_compat_glTexParameterf(GLenum target, GLenum pname, GLfloat param) {
+    static void (*real_glTexParameterf)(GLenum, GLenum, GLfloat);
+    if (pname == 0x8066 /* GL_TEXTURE_PRIORITY */)
+        return;
+    if (!real_glTexParameterf)
+        real_glTexParameterf = gles_raw_symbol("glTexParameterf");
+    if (real_glTexParameterf)
+        real_glTexParameterf(target, pname, param);
+}
+
+static void gles_compat_glTexParameteri(GLenum target, GLenum pname, GLint param) {
+    static void (*real_glTexParameteri)(GLenum, GLenum, GLint);
+    if (pname == 0x8066 /* GL_TEXTURE_PRIORITY */)
+        return;
+    if (!real_glTexParameteri)
+        real_glTexParameteri = gles_raw_symbol("glTexParameteri");
+    if (real_glTexParameteri)
+        real_glTexParameteri(target, pname, param);
+}
+
+static void gles_compat_glTexEnvf(GLenum target, GLenum pname, GLfloat param) {
+    (void)target; (void)pname; (void)param;
+}
+
+static void gles_compat_glTexEnvi(GLenum target, GLenum pname, GLint param) {
+    (void)target; (void)pname; (void)param;
+}
+
+static void gles_compat_glGetFramebufferAttachmentParameteriv(GLenum target, GLenum attachment, GLenum pname, GLint *params) {
+    static void (*real_fn)(GLenum, GLenum, GLenum, GLint *);
+    if (attachment == 0x0402 /* GL_BACK_LEFT */ || attachment == 0x0403 /* GL_BACK_RIGHT */) {
+        if (params) *params = 8;
+        return;
+    }
+    if (!real_fn)
+        real_fn = gles_raw_symbol("glGetFramebufferAttachmentParameteriv");
+    if (real_fn)
+        real_fn(target, attachment, pname, params);
+}
+
+static void gles_compat_glClearDepth(GLdouble d) {
+    static void (*real_fn)(GLfloat);
+    if (!real_fn)
+        real_fn = gles_raw_symbol("glClearDepthf");
+    if (real_fn)
+        real_fn((GLfloat) d);
+}
+
+static void gles_compat_glDepthRange(GLdouble n, GLdouble f) {
+    static void (*real_fn)(GLfloat, GLfloat);
+    if (!real_fn)
+        real_fn = gles_raw_symbol("glDepthRangef");
+    if (real_fn)
+        real_fn((GLfloat) n, (GLfloat) f);
+}
+
+static void gles_compat_glDrawBuffer(GLenum mode) {
+    (void)mode;
+}
+
+static void gles_compat_glReadBuffer(GLenum mode) {
+    static void (*real_fn)(GLenum);
+    if (mode == 0x0402 /* GL_BACK_LEFT */)
+        mode = GL_BACK;
+    if (!real_fn)
+        real_fn = gles_raw_symbol("glReadBuffer");
+    if (real_fn)
+        real_fn(mode);
+}
+
+static void *gles_compat_symbol(const char *name) {
+    if (!strcmp(name, "glGetString")) return (void *) gles_compat_glGetString;
+    if (!strcmp(name, "glShaderSource")) return (void *) gles_compat_glShaderSource;
+    if (!strcmp(name, "glTexImage2D")) return (void *) gles_compat_glTexImage2D;
+    if (!strcmp(name, "glTexSubImage2D")) return (void *) gles_compat_glTexSubImage2D;
+    if (!strcmp(name, "glTexParameterf")) return (void *) gles_compat_glTexParameterf;
+    if (!strcmp(name, "glTexParameteri")) return (void *) gles_compat_glTexParameteri;
+    if (!strcmp(name, "glTexEnvf")) return (void *) gles_compat_glTexEnvf;
+    if (!strcmp(name, "glTexEnvi")) return (void *) gles_compat_glTexEnvi;
+    if (!strcmp(name, "glGetFramebufferAttachmentParameteriv")) return (void *) gles_compat_glGetFramebufferAttachmentParameteriv;
+    if (!strcmp(name, "glClearDepth")) return (void *) gles_compat_glClearDepth;
+    if (!strcmp(name, "glDepthRange")) return (void *) gles_compat_glDepthRange;
+    if (!strcmp(name, "glDrawBuffer")) return (void *) gles_compat_glDrawBuffer;
+    if (!strcmp(name, "glReadBuffer")) return (void *) gles_compat_glReadBuffer;
+    return NULL;
+}
+
 static void *gl_native_symbol(const char *name) {
+    if (cgl_gles_mode) {
+        void *compat = gles_compat_symbol(name);
+        if (compat)
+            return compat;
+        return gles_raw_symbol(name);
+    }
     void *handle = gl_native_handle();
     return handle != NULL ? dlsym(handle, name) : NULL;
 }
@@ -2496,14 +2827,17 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
         if (owner == EGL_NO_DISPLAY)
             return kCGLBadConnection;
     }
-    if (!p_eglBindAPI(EGL_OPENGL_API))
+    if (!p_eglBindAPI(cgl_egl_api()))
         return kCGLBadState;
     // A NULL share context means no sharing of object state.
     EGLContext egl_share = share ? share->egl_context : EGL_NO_CONTEXT;
     EGLint context_attribs[16] = { EGL_NONE };
     int attr_idx = 0;
     GLint profile = 0;
-    if (pixelFormat && CGLDescribePixelFormat(pixelFormat, 0, kCGLPFAOpenGLProfile, &profile) == kCGLNoError) {
+    if (cgl_gles_mode) {
+        context_attribs[attr_idx++] = EGL_CONTEXT_CLIENT_VERSION;
+        context_attribs[attr_idx++] = 3;
+    } else if (pixelFormat && CGLDescribePixelFormat(pixelFormat, 0, kCGLPFAOpenGLProfile, &profile) == kCGLNoError) {
         if (profile == kCGLOGLPVersion_3_2_Core) {
             context_attribs[attr_idx++] = EGL_CONTEXT_MAJOR_VERSION;
             context_attribs[attr_idx++] = 3;
@@ -2528,6 +2862,10 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
     // and a share context the new one cannot share with is an error.
     EGLContext egl_context = p_eglCreateContext(owner, contextsNeedNoConfig(owner) ? EGL_NO_CONFIG_KHR : owner_config,
                                                 egl_share, attr_idx > 0 ? context_attribs : NULL);
+    if (egl_context == EGL_NO_CONTEXT && cgl_gles_mode) {
+        EGLint es2_attribs[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE };
+        egl_context = p_eglCreateContext(owner, owner_config, egl_share, es2_attribs);
+    }
     if (egl_context == EGL_NO_CONTEXT) {
         return egl_share != EGL_NO_CONTEXT ? kCGLBadMatch : kCGLBadContext;
     }
@@ -2876,6 +3214,12 @@ CGL_HOST_GL_FUNCTIONS(CGL_HOST_GL_DECLARE)
 #define CGL_HOST_GL_LIBRARY GL_HOST_LIBRARY
 
 static void load_host_gl(void) {
+    if (cgl_gles_mode) {
+#define CGL_HOST_GL_LOAD(name) p_host_##name = (__typeof__(p_host_##name)) gl_native_symbol(#name);
+        CGL_HOST_GL_FUNCTIONS(CGL_HOST_GL_LOAD)
+#undef CGL_HOST_GL_LOAD
+        return;
+    }
     void *library = dlopen(CGL_HOST_GL_LIBRARY, RTLD_LAZY | RTLD_LOCAL);
     if (!library)
         return;
@@ -3757,6 +4101,8 @@ static struct cgl_profile_strings *currentProfileStrings(void) {
 }
 
 const GLubyte *override_glGetString(GLenum name) {
+    if (cgl_gles_mode)
+        return gles_compat_glGetString(name);
     if (name == GL_VERSION || name == GL_SHADING_LANGUAGE_VERSION || name == GL_EXTENSIONS) {
         struct cgl_profile_strings *strings = currentProfileStrings();
         if (strings) {
@@ -3994,7 +4340,7 @@ static void restoreGLErrors(const struct gl_errors *saved) {
 // GL_FRONT (Mesa on Wayland does), which shows nothing in a window, so that
 // choice is replaced the same way.
 static void initDefaultBuffers(CGLContextObj context, EGLSurface surface) {
-    if (context->default_buffers == 2)
+    if (cgl_gles_mode || context->default_buffers == 2)
         return;
     if (surface == EGL_NO_SURFACE || surface == context->fallback_pbuffer) {
         int first = context->default_buffers == 0;
@@ -7139,7 +7485,7 @@ static EGLConfig bufferConfigFor(CGLContextObj context, int want_alpha) {
             EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8,
             EGL_ALPHA_SIZE, want_alpha ? 8 : 0,
             EGL_DEPTH_SIZE, sizes ? depth : 0, EGL_STENCIL_SIZE, sizes ? stencil : 0,
-            EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT, EGL_NONE
+            EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, cgl_egl_renderable_bit(), EGL_NONE
         };
         EGLConfig found = NULL;
         EGLint count = 0;
