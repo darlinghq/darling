@@ -543,6 +543,25 @@ foreach (entry IN ITEMS
 		"quartzcore_shadow_reuse|cocotron/tests/quartzcore-shadow-reuse.m|Foundation,QuartzCore,OpenGL,CoreGraphics|DISPLAY"
 		"quartzcore_shadow_shapes|cocotron/tests/quartzcore-shadow-shapes.m|Foundation,QuartzCore,OpenGL,CoreGraphics|DISPLAY"
 		"foundation_nsbundle_localizations_matching|foundation/tests/nsbundle-localizations-matching.m|Foundation|"
+		"appkit_application_delay_reopening|cocotron/tests/appkit-application-delay-reopening.m|AppKit|DISPLAY X86_64"
+		"appkit_click_gesture_recognizer|cocotron/tests/appkit-click-gesture-recognizer.m|AppKit|DISPLAY"
+		"appkit_event_window_location|cocotron/tests/appkit-event-window-location.m|AppKit,ApplicationServices|DISPLAY"
+		"appkit_form_entries|cocotron/tests/appkit-form-entries.m|AppKit|DISPLAY"
+		"appkit_mail_compose_messages|cocotron/tests/appkit-mail-compose-messages.m|Cocoa|DISPLAY"
+		"appkit_matrix_decoding|cocotron/tests/appkit-matrix-decoding.m|AppKit|DISPLAY"
+		"appkit_matrix_editing|cocotron/tests/appkit-matrix-editing.m|AppKit|DISPLAY"
+		"appkit_matrix_selection|cocotron/tests/appkit-matrix-selection.m|AppKit|DISPLAY"
+		"appkit_text_begin_editing|cocotron/tests/appkit-text-begin-editing.m|AppKit|DISPLAY"
+		"appkit_textview_transpose|cocotron/tests/appkit-textview-transpose.m|AppKit|DISPLAY"
+		"appkit_window_perform_close|cocotron/tests/appkit-window-perform-close.m|AppKit|DISPLAY"
+		"coregraphics_cgs_app_unresponsive|cocotron/tests/coregraphics-cgs-app-unresponsive.c|CoreGraphics|DISPLAY"
+		"coregraphics_cgs_session_properties|cocotron/tests/coregraphics-cgs-session-properties.c|CoreGraphics,CoreFoundation|"
+		"cg_display_stream_windows|cocotron/tests/cg-display-stream-windows.m|Cocoa,CoreGraphics,IOSurface|DISPLAY X11"
+		"cg_display_stream_uncovered|cocotron/tests/cg-display-stream-uncovered.m|Cocoa,CoreGraphics,IOSurface|DISPLAY X11"
+		"cfurlcredential|cfnetwork/tests/cfurlcredential.m|CFNetwork,CoreFoundation|"
+		"cfurlrequest_http_message|cfnetwork/tests/cfurlrequest-http-message.m|CFNetwork,CoreFoundation|"
+		"cfurlresponse_expiration_time|cfnetwork/tests/cfurlresponse-expiration-time.m|CFNetwork,CoreFoundation|"
+		"xnu_memorystatus_pressure|xnu/darling/tests/memorystatus-pressure.c||"
 		"foundation_nsbundle_principal_class_main|foundation/tests/nsbundle-principal-class-main.m|Foundation|"
 		"foundation_nsfilehandle_handler_when_closed|foundation/tests/nsfilehandle-handler-when-closed.m|Foundation|"
 		"foundation_nsfilehandle_read_to_end_in_background|foundation/tests/nsfilehandle-read-to-end-in-background.m|Foundation|"
@@ -4306,7 +4325,9 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftCloudKit AND TARGET swiftGroupActiviti
 			"appkit_text_formatting|AppKit,Foundation|"
 			"mlmodelspecification|MLModelSpecification,Foundation|"
 			"naturallanguage_embedding|NaturalLanguage,Foundation|"
-			"universalhid|UniversalHID,Foundation|UniversalHID/shims/module.modulemap")
+			"universalhid|UniversalHID,Foundation|UniversalHID/shims/module.modulemap"
+			"feedback|Feedback,FeedbackService,Foundation|"
+			"modelcatalog|ModelCatalog,Foundation|")
 		string(REPLACE "|" ";" entry "${entry};")
 		list(GET entry 0 name)
 		list(GET entry 1 modules)
