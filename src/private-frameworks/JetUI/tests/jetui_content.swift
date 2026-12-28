@@ -7,6 +7,8 @@ import Foundation
 import JetEngine
 import JetUI
 
+// Unbuffered, so that a crash does not swallow the checks before it.
+setvbuf(stdout, nil, _IONBF, 0)
 var checks = 0, failures = 0
 func check(_ name: String, _ passed: Bool) {
     checks += 1
@@ -71,6 +73,8 @@ func run() {
         }
         return NSCollectionViewItem()
     }
+    // An animated change to a view that is in no window does not show in the snapshot.
+    nested.animatePresenterChanges = false
     _ = otherView.dataSource?.collectionView(otherView, itemForRepresentedObjectAt: IndexPath(item: 0, section: 0))
     check("change from the cell provider waits", nested.snapshot().numberOfItems == 2)
     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5))
