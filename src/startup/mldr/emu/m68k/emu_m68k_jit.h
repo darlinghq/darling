@@ -65,10 +65,19 @@ uint32_t SetSr(void* engine, uint32_t value);
 
 using Code = void (*)(moira::Registers*, State*);
 
+// What is known of one guest address. Far more addresses are visited than become blocks, so the visits are counted
+// apart from the blocks, and two addresses that are some multiple of the blocks' number apart do not push each other out.
+struct Slot
+{
+	uint32_t pc;
+	uint16_t visits;
+	// 1 + the index of pc's block; 0: none
+	uint16_t block;
+};
+
 struct Block
 {
 	uint32_t pc;
-	uint32_t visits;
 	// 0: not translated. Without code: the instruction at pc is not one that can be compiled.
 	uint32_t nbytes;
 	uint32_t ninsns;
@@ -109,6 +118,8 @@ public:
 private:
 	M68kJit(void* engine, moira::Registers* reg, const uint8_t* lowmem, uint32_t threshold);
 	void Compile(m68k_jit::Block& b, uint32_t mask);
+	// the translated block of pc, or null
+	m68k_jit::Block* Translated(uint32_t pc) const;
 	bool Unchanged(m68k_jit::Block& b, uint32_t at);
 
 	moira::Registers* const m_reg;
@@ -120,7 +131,10 @@ private:
 	uint64_t m_compiled = 0;
 	uint64_t m_instructions = 0;
 	uint64_t m_links = 0;
+	m68k_jit::Slot* m_slots;
+	// used in turn; a slot whose block has been taken since no longer finds its own pc in it
 	m68k_jit::Block* m_blocks;
+	size_t m_next = 0;
 	// the block whose source Run is comparing
 	m68k_jit::Block* m_comparing = nullptr;
 	uint8_t* m_pool;
