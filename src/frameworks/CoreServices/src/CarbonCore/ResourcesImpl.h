@@ -19,6 +19,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #ifndef _CS_RESOURCES_IMPL_H
 #define _CS_RESOURCES_IMPL_H
+#include <CarbonCore/MacErrors.h>
 #include <CarbonCore/Resources.h>
 #include <CarbonCore/MacMemory.h>
 #include <string>
