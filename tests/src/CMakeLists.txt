@@ -1549,6 +1549,8 @@ if (TARGET AppleMediaServicesUI AND TARGET swiftAppKit AND "x86_64" IN_LIST DARL
 		MODULES AppKit Foundation
 		SUBDIR_MODULES AppleMediaServicesUI/AppleMediaServicesUI
 		FLAGS -Xcc "-fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/AppleMediaServicesUI/swift/shims/module.modulemap"
+			-Xcc "-fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/AppleMediaServices/swift/shims/module.modulemap"
+			-Xcc "-I${CMAKE_SOURCE_DIR}/src/private-frameworks/AppleMediaServices/swift/shims"
 			-Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
 	add_darling_executable(applemediaservicesui_swift_x86_64 ARCHS x86_64 SOURCES ${applemediaservicesui_swift_test_OBJECT})
 	set_target_properties(applemediaservicesui_swift_x86_64 PROPERTIES LINKER_LANGUAGE C)
