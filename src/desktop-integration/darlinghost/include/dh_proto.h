@@ -12,6 +12,7 @@
 //   connection (incl. ping, test driver)  1000-1099 / 1100-1199      window  1200-1299 / 1300-1399
 //   audio                                 1400-1499 / 1500-1599      vdec    1600-1699 / 1700-1799
 //   venc (reserved)                       1800-1899 / 1900-1999      2000 and up: reserved, in 200-id blocks, on request
+//   9600-9999: the channel tests' own kinds (tests/test_kind.h), never in a shipped provider
 #define DH_ID_CONN_FIRST 1000
 #define DH_ID_CONN_LAST 1199
 #define DH_ID_WINDOW_FIRST 1200
