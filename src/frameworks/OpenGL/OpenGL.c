@@ -1,5 +1,6 @@
 #include <stdlib.h>
 #include <stdio.h>  // for fprintf(stderr, "unimplemented")
+#include <ctype.h>
 #include <string.h>
 #include <stdint.h>
 
@@ -2049,6 +2050,41 @@ static const GLubyte *gles_compat_glGetString(GLenum name) {
     return real_glGetString ? real_glGetString(name) : NULL;
 }
 
+// Where a precision statement may go in the rest of a shader: before its first line that is neither blank, a comment
+// nor a directive, as #extension has to precede every other statement; before the conditional block that line is in.
+static size_t gles_precision_offset(const char *source) {
+    size_t i = 0, block = 0;
+    int depth = 0;
+    while (source[i]) {
+        if (isspace((unsigned char) source[i])) {
+            i++;
+            continue;
+        }
+        if (source[i] == '/' && source[i + 1] == '*') {
+            const char *end = strstr(source + i + 2, "*/");
+            if (!end)
+                break;
+            i = (size_t) (end + 2 - source);
+            continue;
+        }
+        if (source[i] == '#') {
+            const char *word = source + i + 1;
+            while (*word == ' ' || *word == '\t')
+                word++;
+            if (!strncmp(word, "if", 2)) {
+                if (depth++ == 0)
+                    block = i;
+            } else if (!strncmp(word, "endif", 5) && depth > 0) {
+                depth--;
+            }
+        } else if (!(source[i] == '/' && source[i + 1] == '/')) {
+            break;
+        }
+        i += strcspn(source + i, "\n");
+    }
+    return depth ? block : i;
+}
+
 static void gles_compat_glShaderSource(GLuint shader, GLsizei count, const GLchar *const *string, const GLint *length) {
     static void (*real_glShaderSource)(GLuint, GLsizei, const GLchar *const *, const GLint *);
     if (!real_glShaderSource)
@@ -2068,35 +2104,37 @@ static void gles_compat_glShaderSource(GLuint shader, GLsizei count, const GLcha
     for (GLsizei i = 0; i < count; i++) {
         const char *src = string[i] ? string[i] : "";
         size_t slen = (length && length[i] >= 0) ? (size_t) length[i] : strlen(src);
-        const char *ver = strstr(src, "#version ");
-        if (ver && (size_t)(ver - src) < slen) {
-            const char *eol = memchr(ver, '\n', slen - (size_t)(ver - src));
-            size_t ver_len = eol ? (size_t)(eol - ver + 1) : (slen - (size_t)(ver - src));
+        // a source given by its length need not end in a NUL
+        char *text = strndup(src, slen);
+        char *ver = text ? strstr(text, "#version ") : NULL;
+        if (ver) {
+            size_t ver_len = strcspn(ver, "\n");
             int vnum = atoi(ver + 9);
+            const char *es = strstr(ver, " es");
             const char *replacement = NULL;
-            if (vnum > 0 && vnum <= 120 && !strstr(ver, " es")) {
-                replacement = "#version 100\nprecision highp float;\n";
-            } else if (vnum >= 130 && vnum <= 460 && !strstr(ver, " es")) {
-                replacement = "#version 300 es\nprecision highp float;\n";
+            if (es == NULL || (size_t) (es - ver) >= ver_len) {
+                if (vnum > 0 && vnum <= 120)
+                    replacement = "#version 100\n";
+                else if (vnum >= 130 && vnum <= 460)
+                    replacement = "#version 300 es\n";
             }
             if (replacement) {
-                size_t prefix = (size_t)(ver - src);
-                size_t suffix_off = prefix + ver_len;
-                size_t suffix_len = slen - suffix_off;
-                size_t rlen = strlen(replacement);
-                char *buf = malloc(prefix + rlen + suffix_len + 1);
+                const char *precision = "\nprecision highp float;\n";
+                const char *rest = ver + ver_len + (ver[ver_len] == '\n');
+                size_t at = gles_precision_offset(rest);
+                size_t size = strlen(text) + strlen(replacement) + strlen(precision) + 1;
+                char *buf = malloc(size);
                 if (buf) {
-                    memcpy(buf, src, prefix);
-                    memcpy(buf + prefix, replacement, rlen);
-                    memcpy(buf + prefix + rlen, src + suffix_off, suffix_len);
-                    buf[prefix + rlen + suffix_len] = '\0';
+                    patched_len[i] = (GLint) snprintf(buf, size, "%.*s%s%.*s%s%s", (int) (ver - text), text,
+                                                      replacement, (int) at, rest, precision, rest + at);
                     owned[i] = buf;
                     patched[i] = buf;
-                    patched_len[i] = (GLint)(prefix + rlen + suffix_len);
+                    free(text);
                     continue;
                 }
             }
         }
+        free(text);
         patched[i] = src;
         patched_len[i] = (GLint) slen;
     }
