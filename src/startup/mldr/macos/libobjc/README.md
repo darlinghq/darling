@@ -7,6 +7,8 @@ OBJC4=<dir, fetched if absent> CXX_EXT=<dyld-port/fetch.sh tree> LS_OUT=<libSyst
   LD_OUT=<libdispatch dir> CXX_OUT=<libc++ dir> OUT=<out> src/startup/mldr/macos/libobjc/build.sh
 ```
 
+There is no `.tbd` for libobjc: a dependent (CoreFoundation, Foundation) links against `libobjc.A.dylib` itself, built here (`-L<out> -lobjc.A`, install name `/usr/lib/libobjc.A.dylib`), the way libdispatch and libc++ are linked.
+
 Flags follow Darling: `-DDARLING -DPLATFORM_MacOSX` (x86_64-style ISA layout, mask `0x7ffffffffff8`; a binary built by Apple's toolchain must read `objc_debug_isa_*` rather than inline the mask), `-DNDEBUG`, `-fno-objc-msgsend-selector-stubs`, `-fobjc-legacy-dispatch`.
 
 Tested by `tests/mldr/macos/libobjc_run.sh`: one source, run on ours and on the host's libobjc, outputs equal, plus mutations.

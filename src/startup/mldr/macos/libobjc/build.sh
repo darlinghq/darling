@@ -131,6 +131,7 @@ clang -arch arm64 -mmacosx-version-min=11.0 -dynamiclib -nostdlib \
 	-Wl,-no_fixup_chains -Wl,-not_for_dyld_shared_cache \
 	-Wl,-sectalign,__DATA,__objc_data,0x1000 \
 	-Wl,-unexported_symbols_list,"$W/src/unexported_symbols" \
+	-Wl,-interposable_list,"$W/src/interposable.txt" \
 	-L"$LS_OUT/tbd" -lSystem -L"$LD_OUT" -ldispatch -L"$CXX_OUT" -lc++.1 \
 	"${OBJS[@]}" -o "$OUT/libobjc.A.dylib" 2> "$W/link.err" || { echo "FAIL link libobjc.A.dylib:" >&2; cat "$W/link.err" >&2; exit 1; }
 rm -f "$OUT/libobjc-trampolines.dylib"
