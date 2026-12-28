@@ -17,7 +17,8 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// JMP, JSR, BSR, RTS, RTD and RTR. Each ends its block, so a push that changes the block's source is seen at the next entry.
+// NOP, and JMP, JSR, BSR, RTS, RTD and RTR. Each of the jumps ends its block, so a push that changes the block's source is
+// seen at the next entry.
 
 #include "emu_m68k_jit_emit.h"
 
@@ -28,7 +29,11 @@ bool DecodeDisplacement(Source& s, uint32_t& off, uint8_t low, Insn& i);
 
 namespace
 {
-enum : uint16_t { kRtd = 0x4E74, kRts = 0x4E75, kRtr = 0x4E77 };
+enum : uint16_t { kNop = 0x4E71, kRtd = 0x4E74, kRts = 0x4E75, kRtr = 0x4E77 };
+
+void EmitNop(Emitter&, const Insn&, uint32_t)
+{
+}
 
 // JMP, JSR and BSR: the target is `from`, or for BSR `value` bytes from the block's start; `stores` pushes
 void EmitJump(Emitter& e, const Insn& i, uint32_t index)
@@ -81,6 +86,12 @@ void EmitReturn(Emitter& e, const Insn& i, uint32_t index)
 
 bool DecodeFlow(Source& s, uint32_t pc, uint32_t& off, uint16_t w, Insn& i)
 {
+	// in front of the rest, whose instructions all leave the block
+	if (w == kNop)
+	{
+		i.emit = EmitNop;
+		return true;
+	}
 	if ((w & 0xFF00) == 0x6100)
 	{
 		if (!DecodeDisplacement(s, off, static_cast<uint8_t>(w), i))

@@ -1,6 +1,6 @@
 // Copyright (C) 2026 Darling contributors
 //
-// JMP, JSR, BSR, RTS, RTD, RTR, and BRA and Bcc with 32-bit displacements
+// NOP, JMP, JSR, BSR, RTS, RTD, RTR, and BRA and Bcc with 32-bit displacements
 
 #include "m68k_jit_diff.h"
 
@@ -58,6 +58,11 @@ static int sweep_control(unsigned mode, unsigned reg)
 
 static int flow_sweep(uint16_t op)
 {
+	if (op == NOP)
+	{
+		wr16(CODE + 2, ILLEGAL);
+		return 1;
+	}
 	if (op == RTS || op == RTD || op == RTR)
 	{
 		stack_at(STACK - 0x100);
@@ -99,11 +104,13 @@ static int flow_sweep(uint16_t op)
 	return !(disp & 1);
 }
 
-enum { K_RTS, K_RTD, K_RTR, K_BSR, K_JSR_ABS, K_JSR_AN, K_JSR_PC, K_JMP, K_BCC_L, KINDS };
+enum { K_RTS, K_RTD, K_RTR, K_BSR, K_JSR_ABS, K_JSR_AN, K_JSR_PC, K_JMP, K_BCC_L, K_NOP, KINDS };
 
 // the shape that flow_random made at words[], which flow_place then aims
 static int kind_of(const uint16_t* words)
 {
+	if (words[0] == NOP)
+		return K_NOP;
 	if (words[0] == 0x4879)
 		return words[3] == RTS ? K_RTS : words[3] == RTD ? K_RTD : K_RTR;
 	if ((words[0] & 0xF1FF) == 0x41F9)
@@ -149,6 +156,7 @@ static int flow_random(uint16_t* words)
 			words[2] = (uint16_t) (rnd() & 7);
 			return words[0] == 0x4EBA ? 2 : 3;
 		case K_JMP: words[0] = 0x4EF9; return 3;
+		case K_NOP: words[0] = NOP; return 1;
 		default:
 		{
 			const unsigned cc = rnd() % 15;
@@ -165,6 +173,8 @@ static void flow_place(uint16_t* words, int i, int n, const uint32_t* off)
 	const int32_t disp = (int32_t) off[to] - (int32_t) (off[i] + 2);
 	switch (kind_of(words))
 	{
+		case K_NOP:
+			break;
 		case K_BSR:
 			if (off[i + 1] - off[i] == 2)
 				words[0] = (uint16_t) (BSR | (disp && disp >= -126 && disp <= 126 ? disp & 0xFF : 0xFE));
@@ -444,8 +454,22 @@ static void directed_24bit(void)
 	fresh("eager", 32);
 }
 
+// A DBF loop with a NOP in it stays in one compiled block
+static void directed_nop_loop(void)
+{
+	memcpy(at(base), pristine, GUEST_SIZE);
+	PUT(CODE, 0x7401, NOP, 0x51C8, 0xFFFA);   // MOVEQ #1,D2; NOP; DBF D0,back
+	END(CODE + 8);
+	start(CODE);
+	wr32(R_D(0), 9);
+	const uint64_t count = compiled_instructions();
+	compare(0);
+	check(compiled_instructions() == count + 30, "a loop with a NOP ran in compiled code");
+}
+
 static void flow_directed(void)
 {
+	directed_nop_loop();
 	directed_targets();
 	directed_stacks();
 	directed_through_a7();
