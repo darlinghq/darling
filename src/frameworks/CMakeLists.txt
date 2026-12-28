@@ -210,6 +210,7 @@ if (COMPONENT_gui_stubs)
 	add_subdirectory(ImmersiveMediaSupport)
 	add_subdirectory(LiveCommunicationKit)
 	add_subdirectory(PaperKit)
+	add_subdirectory(ImagePlayground) # after PencilKit
 	add_subdirectory(WidgetKit)
 	add_subdirectory(AppIntents)
 	add_subdirectory(AppTrackingTransparency)
