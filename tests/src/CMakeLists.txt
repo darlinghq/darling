@@ -2163,6 +2163,15 @@ if (TARGET CallHistory AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# The classes and constants of small private frameworks
+if (TARGET FMCoreLite AND TARGET FMF AND TARGET FindMyDevice AND TARGET BluetoothManager AND TARGET BluetoothServices AND TARGET BackgroundTaskManagement AND TARGET CloudDocs AND TARGET CloudSharing AND TARGET FamilyCircleUI AND TARGET CoreBluetoothUI AND TARGET CoreMediaStream
+		AND DARLING_ARCHS_64BIT)
+	darling_guest_test(small_private_frameworks ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(small_private_frameworks_${arch} FMCoreLite FMF FindMyDevice BluetoothManager BluetoothServices BackgroundTaskManagement CloudDocs CloudSharing FamilyCircleUI CoreBluetoothUI CoreMediaStream)
+	endforeach()
+endif()
+
 # The names and functions of Navigation
 if (TARGET Navigation AND DARLING_ARCHS_64BIT)
 	darling_guest_test(navigation ARCHS ${DARLING_ARCHS_64BIT})
