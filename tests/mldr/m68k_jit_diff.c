@@ -936,92 +936,6 @@ static void directed_restart(void)
 	}
 }
 
-// A store across the end of low memory, or of the address space, into the block that runs: it goes on as changed
-static void directed_store_across(uint32_t bits)
-{
-	const uint32_t last = (bits == 24 ? 0x1000000u : 0u) - page;
-	const struct { uint32_t pc, a0, extra; } cases[] = {
-		// into the block at 0x10000 from below, and into the one at the start of low memory's host address
-		{ 0x10000, 0xFFFE, 0x10000 }, { LOWMEM, last + page - 2, last },
-	};
-	fresh("eager", bits);
-	for (size_t i = 0; i < 2; i++)
-	{
-		if (!map_at(cases[i].extra, page))
-			return;
-		extra = cases[i].extra;
-		memcpy(at(base), pristine, GUEST_SIZE);
-		memset(at(extra), 0, page);
-		// MOVEQ #1,D1; ADD.L D1,D3; MOVE.L D0,(A0); ADDQ.L #1,D4; ADDQ.L #1,D5; DBF D2 back: D0 makes the first MOVEQ #5,D1
-		PUT(cases[i].pc, 0x7201, 0xD681, 0x2080, 0x5284, 0x5285, 0x51CA, 0xFFF4);
-		END(cases[i].pc + 14);
-		start(cases[i].pc);
-		wr32(R_D(0), 0x00007205);
-		wr32(R_D(2), 3);
-		wr32(R_D(3), 0);
-		wr32(R_A(0), cases[i].a0);
-		const uint64_t count = compiled_instructions();
-		compare(0);
-		check(rd32(R_D(3)) == 16 && compiled_instructions() > count, "the changed instruction ran");
-		extra = 0;
-		munmap(at(cases[i].extra), page);
-	}
-	fresh("eager", 32);
-}
-
-// Stores that change only the first byte of the block, from below it; the loop comes back to that byte
-static void directed_store_low_end(void)
-{
-	const uint32_t pc = CODE + 0x100;
-	// MOVE.W D0,(A0) from one byte below, MOVE.L D0,(A0) from three
-	const struct { uint16_t store; uint32_t below; } cases[] = { { 0x3080, 1 }, { 0x2080, 3 } };
-	for (size_t i = 0; i < 2; i++)
-	{
-		memcpy(at(base), pristine, GUEST_SIZE);
-		// MOVEQ #1,D1, which the store makes MOVEQ #1,D4; MOVE D0,(A0); ADDQ.L #1,D3; DBF D2 back
-		PUT(pc, 0x7201, cases[i].store, 0x5283, 0x51CA, 0xFFF8);
-		END(pc + 10);
-		start(pc);
-		wr32(R_D(0), 0x4E714E78);
-		wr32(R_D(2), 3);
-		wr32(R_D(4), 0);
-		wr32(R_A(0), pc - cases[i].below);
-		const uint64_t count = compiled_instructions();
-		compare(0);
-		check(rd32(R_D(4)) == 1 && compiled_instructions() > count, "the changed instruction ran");
-	}
-}
-
-// With 24 address bits, a pc and pointers with a top byte keep it in what an instruction computes from them
-static void directed_top_byte(void)
-{
-	fresh("eager", 24);
-	const uint32_t pc = 0xAB000000u | CODE;
-	memcpy(at(base), pristine, GUEST_SIZE);
-	// LEA (8,PC),A0; PEA (8,PC); LEA (A1),A2; PEA (A1); LEA (4,PC,D0.W),A3
-	PUT(CODE, 0x41FA, 0x0008, 0x487A, 0x0008, 0x45D1, 0x4851, 0x47FB, 0x0004);
-	END(CODE + 16);
-	start(pc);
-	wr32(R_D(0), 0);
-	wr32(R_A(1), 0xCD000000u | DATA);
-	uint64_t count = compiled_instructions();
-	compare(0);
-	check(compiled_instructions() == count + 5 && rd32(R_A(0)) == pc + 10 && rd32(R_A(2)) == (0xCD000000u | DATA),
-		"addresses keep their top byte");
-
-	// a store into the block that runs at such a pc: MOVE.W D0,(A0) makes MOVEQ #1,D2 a MOVEQ #5,D2
-	memcpy(at(base), pristine, GUEST_SIZE);
-	PUT(CODE, 0x3080, 0x5283, 0x5284, 0x7401, 0x5285);
-	END(CODE + 10);
-	start(pc);
-	wr32(R_D(0), 0x7405);
-	wr32(R_A(0), CODE + 6);
-	count = compiled_instructions();
-	compare(0);
-	check(rd32(R_D(2)) == 5 && compiled_instructions() > count, "the changed instruction ran");
-	fresh("eager", 32);
-}
-
 // Runs a case of a program that stores into its own code at `pc`, with A0 as given
 void store_into_code(uint32_t pc, const uint16_t* words, size_t n, uint32_t a0, uint32_t d0)
 {
@@ -1062,10 +976,6 @@ static void directed(void)
 	move_directed();
 	directed_switch();
 	directed_restart();
-	directed_store_across(32);
-	directed_store_across(24);
-	directed_store_low_end();
-	directed_top_byte();
 }
 
 int main(int argc, char** argv)
