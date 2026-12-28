@@ -14,6 +14,7 @@ enum { FCB_BYTES = 94 };  /* the File Manager's block (kFCBSize in CarbonCore's 
 CLASSIC_LATE(void *, _FSGetFCBTable, (void), ())
 CLASSIC_LATE(void *, _FSGetVCBQHdr, (void), ())
 CLASSIC_LATE(void *, _FSGetDrvQHdr, (void), ())
+CLASSIC_LATE_VOID(_FSSetClassicProgram, (uint8_t classic), (classic))
 
 /* The low-memory globals of the file system (Inside Macintosh: Files, "File Control Blocks" and "Volume Control Blocks"): FCBSPtr, the
    table of the File Manager's file control blocks, and VCBQHdr and DefVCBPtr, the queue of its volume control blocks and the startup volume's.
@@ -27,6 +28,8 @@ void classic_files_publish_tables(const struct classic_glue_env *env)
 
 	if (env == NULL || (block = cg_host(env, env->lowmem)) == NULL || table == NULL || queue == NULL)
 		return;
+	/* the volumes as a classic program sees them: drives with a disk driver, HFS */
+	_FSSetClassicProgram(1);
 	/* FSFCBLen: the size of one block of the table, 94 bytes (Inside Macintosh: Files, "File Control Blocks"); a program that checks a reference
 	   number divides by it, whatever its addressing */
 	if (classic_lowmem_address("FSFCBLen", 2, &at, &err) == CLASSIC_OK)

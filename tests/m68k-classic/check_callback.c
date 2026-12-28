@@ -263,6 +263,22 @@ int main(void)
 	set_dialog_item(0, 0);
 	CHECK("SetDialogItem with a NIL user item procedure: NIL", dialog_item.item == NULL);
 
+	/* the items of several dialogs keep their procedures, however many others are set later */
+	{
+		void *kept[100];
+		unsigned i, wrong = 0;
+
+		for (i = 0; i < 100; i++) {
+			set_dialog_item(0, 0x00A00000u + 16 * i);
+			kept[i] = dialog_item.item;
+		}
+		for (i = 0; i < 100; i++) {
+			((void (*)(void *, int16_t))kept[i])(dialog, 1);
+			wrong += eng.proc != 0x00A00000u + 16 * i;
+		}
+		CHECK("100 user item procedures: each item still runs its own", wrong == 0);
+	}
+
 	/* GetControlAction: the procedure SetControlAction was given comes back as the 68k routine, NIL and -1 as themselves */
 	set_control_action(0x00800000u);
 	CHECK("GetControlAction: the 68k routine that was set", get_control_action() == 0x00800000u);

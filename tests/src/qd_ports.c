@@ -23,7 +23,9 @@
 // values were checked black-box on Mac OS X 10.14.4 (i386).
 
 #include <QD/QD.h>
+#include <CoreGraphics/CoreGraphics.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #ifdef __LP64__
@@ -35,6 +37,12 @@ int main(void)
 }
 
 #else
+
+extern Ptr _QDPortOriginPixels(CGrafPtr port);
+extern size_t _QDPortStorageSize(void);
+extern QDErr _QDPortInitInStorage(void* storage, size_t size, const Rect* boundsRect, CGrafPtr* port);
+extern void _QDPortFinishInStorage(CGrafPtr port);
+extern void QDPortSetGlobalOrigin(CGrafPtr port, short h, short v);
 
 static int failures = 0;
 
@@ -152,6 +160,36 @@ int main(void)
 	// Rows beyond what the pixmap's field holds are reported in full.
 	Rect huge = {0, 0, 4, 4095};
 	check("row bytes beyond 0x3FFF", NewGWorld(&other, 32, &huge, NULL, NULL, 0) == noErr && GetPixRowBytes(GetPortPixMap(other)) == 16384);
+	DisposeGWorld(other);
+	// A window port with pixels of its own keeps the first one, whatever its port rectangle.
+	void* storage = calloc(1, _QDPortStorageSize());
+	CGrafPtr window = NULL;
+	check("a window port", _QDPortInitInStorage(storage, _QDPortStorageSize(), &rect, &window) == noErr);
+	QDPortSetGlobalOrigin(window, 0, 0); // this is what makes it one
+	Ptr start = _QDPortOriginPixels(window);
+	Rect inner = {5, 5, 30, 50};
+	SetPortBounds(window, &inner);
+	check("a window port keeps the first pixel", _QDPortOriginPixels(window) == start);
+	_QDPortFinishInStorage(window);
+	free(storage);
+
+	// Drawing through Quartz follows the pixmap's bounds when SetPortBounds puts the port rectangle inside them.
+	Rect around = {-5, -3, 35, 57};
+	check("NewGWorld around the port rectangle", NewGWorld(&other, 32, &around, NULL, NULL, 0) == noErr);
+	SetPortBounds(other, &rect);
+	unsigned char* first = (unsigned char*) GetPixBaseAddr(GetPortPixMap(other));
+	long stride = GetPixRowBytes(GetPortPixMap(other));
+	memset(first, 0, stride * 40);
+	CGContextRef context = NULL;
+	check("QDBeginCGContext", QDBeginCGContext(other, &context) == noErr && context != NULL);
+	CGContextSetRGBFillColor(context, 1, 0, 0, 1);
+	CGContextFillRect(context, CGRectMake(0, 29, 1, 1)); // the top left pixel: y runs up
+	QDEndCGContext(other, &context);
+	check("Quartz drawing lands at local 0,0", first[5 * stride + 3 * 4 + 1] == 255 && first[1] == 0);
+	check("the origin pixel is local 0,0", (unsigned char*) _QDPortOriginPixels(other) == first + 5 * stride + 3 * 4);
+	Rect beyond = {10, 10, 40, 60};
+	SetPortBounds(other, &beyond);
+	check("a port rectangle not inside the pixels keeps the first one", (unsigned char*) _QDPortOriginPixels(other) == first);
 	DisposeGWorld(other);
 	check("QDError", QDError() == noErr);
 

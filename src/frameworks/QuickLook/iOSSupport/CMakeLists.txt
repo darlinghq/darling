@@ -9,4 +9,7 @@ darling_iossupport_twin(QuickLook
         objc
         Foundation
         CoreFoundation
+        CoreGraphics
+        ImageIO
+        UniformTypeIdentifiers
 )

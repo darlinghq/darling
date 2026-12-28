@@ -705,6 +705,9 @@ static AESnapshot *AEBuildSnapshot(AVEngineImpl *impl, double renderRate, const 
 	if (!snap)
 		return NULL;
 	atomic_init(&snap->refcount, 1);
+	for (AVAudioNode *n in impl->nodes)
+		if ([n isKindOfClass:[AVAudioPlayerNode class]])
+			[(AVAudioPlayerNode *)n _setOffline:impl->manual];
 	if (!impl->outputNode || impl->connCount == 0)
 		return snap;
 

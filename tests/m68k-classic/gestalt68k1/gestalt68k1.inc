@@ -17,8 +17,8 @@
 	.set JT_LENGTH, JT_ENTRIES * 8
 	.set ENTRY_OFFSET, 0
 
-	.set G_RECORD, -96
-	.set G_SEEN, -100		| long: the D0 the selector function was entered with
+	.set G_RECORD, -320
+	.set G_SEEN, -100		| long: the selector the function was entered with
 	.set G_PB, -240
 	.set BELOW_A5, 400
 	.set ABOVE_A5, JT_OFFSET + JT_LENGTH
@@ -41,7 +41,12 @@
 	.set R_E_DUP_SYSV, 44		| word: NewGestalt('sysv', ...), a selector the System answers
 	.set R_E_VERS, 48		| word: Gestalt('vers'), the version of the Gestalt Manager
 	.set R_VERS_RESP, 52		| long: its response (the low-order word is 1)
-	.set RECORD_SIZE, 56
+	.set R_KEPT_D1, 56		| long: D1, D2 and A1 after the Gestalt that ran function 1
+	.set R_KEPT_D2, 60
+	.set R_KEPT_A1, 64
+	.set R_E_FUNC, 68		| word: Gestalt of a selector whose function returns dupFNErr
+	.set R_FUNC_RESP, 72		| long: its response, which is 0 on an error
+	.set RECORD_SIZE, 76
 	.set RECORD_MAGIC, 0x47535431
 
 	.set PB_SIZE, 128
