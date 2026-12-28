@@ -348,7 +348,7 @@ static int movable(const struct classic_zone *z, const struct classic_zone_block
 	if (b->kind != K_HANDLE || b->master == z->pin)
 		return 0;
 	s = slot_of(z, b->master);
-	return s && !s->pinned && !(s->flags & CLASSIC_FLAG_LOCKED);
+	return !z->still && s && !s->pinned && !(s->flags & CLASSIC_FLAG_LOCKED);
 }
 
 /* slides every unlocked relocatable block down over the free space before it */

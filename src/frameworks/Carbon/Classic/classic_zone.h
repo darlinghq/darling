@@ -89,6 +89,9 @@ struct classic_zone {
 	   procedure, SetResPurge); it must not call back into the zone */
 	void (*purge_warn)(void *ctx, uint32_t master, uint32_t addr, uint32_t size);
 	void *purge_ctx;
+	/* set by the owner: no block moves for the sake of another (a PowerPC program's heap, where Darling's frameworks may hold a
+	   dereferenced pointer over an allocation). A block still moves when its own size changes. */
+	uint8_t still;
 	uint32_t held;  /* the logical size, when a shrink had to leave Darling's records above it in place; else 0 */
 	int16_t err;
 };

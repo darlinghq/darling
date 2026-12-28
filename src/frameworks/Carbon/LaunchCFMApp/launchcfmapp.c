@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cfm_appheap.h"
 #include "cfm_quit_alert.h"
 #include "cfm_gate.h"
 #include "cfm_fragments_carbon.h"
@@ -54,9 +55,12 @@ static void set_process_path(const char *app)
 
 static int program_routine(void *ctx, const char *name, uint32_t *address)
 {
+	/* the heap of a 68k program, else that of a classic PowerPC program */
 	classic_ppcmem_fn fn = classic_ppcmem_routine(name);
 
 	(void)ctx;
+	if (fn == NULL)
+		fn = (classic_ppcmem_fn)cfm_appheap_routine(name);
 	return fn != NULL && cfm_posix_guest_address((const void *)(uintptr_t)fn, address);
 }
 
