@@ -19,8 +19,8 @@ try:
     data = open(path, "rb").read()
 except OSError:
     data = b""
-if len(data) != 84:
-    bad.append("the result record is %d bytes, not 84 (the application did not reach its end)" % len(data))
+if len(data) != 148:
+    bad.append("the result record is %d bytes, not 148 (the application did not reach its end)" % len(data))
 else:
     (magic, curap, mapref, topmap, rerr, eerr, rcount, eof, filehead, maphead, serr, r2err,
      filefields, mapfields, d2) = struct.unpack(">4shhLhhLL16s16shh6s6sL", data[:76])
@@ -49,12 +49,22 @@ else:
         if mapfields != filefields:
             bad.append("the map's attributes and list offsets are %s in memory, %s in the file" % (mapfields.hex(), filefields.hex()))
     # QUIRK (GUESS.tsv C66): D2 comes back from a Toolbox trap as the program had it
-    newref, topref2, nextref, afterref = struct.unpack(">hhhh", data[76:])
-    if newref <= 0:
-        bad.append("_OpenResFile of the second resource file answered %d" % newref)
-    elif (topref2, nextref, afterref) != (newref, curap, curap):
-        bad.append("with the second file (%d) open the chain led to %d then %d, after closing it to %d; the application's file is %d"
-                   % (newref, topref2, nextref, afterref, curap))
+    # the chain after each step: newest first, the application's file last, then NIL (six words of zero follow the last reference number)
+    second, third, fourth, fifth = struct.unpack(">4h", data[138:146])
+    if min(second, third, fourth, fifth) <= 0:
+        bad.append("the four opens answered %d %d %d %d" % (second, third, fourth, fifth))
+    else:
+        for at, step, want in ((76, "with four files opened", [fifth, fourth, third, second, curap]),
+                               (88, "after closing one in the middle", [fifth, fourth, second, curap]),
+                               (100, "after closing the top one", [fourth, second, curap]),
+                               (112, "after UseResFile", [fourth, second, curap]),
+                               (124, "after closing the rest", [curap])):
+            got = list(struct.unpack(">6h", data[at:at + 12]))
+            if got != want + [0] * (6 - len(want)):
+                bad.append("%s the chain is %s, not %s" % (step, got, want))
+        curmap = struct.unpack(">h", data[136:138])[0]
+        if curmap != second:
+            bad.append("CurMap is %d after UseResFile(%d)" % (curmap, second))
     if d2 != 0x434F4445:
         bad.append("D2 was 'CODE' before _GetResource and 0x%08x after it" % d2)
 if bad:

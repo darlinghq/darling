@@ -16,6 +16,12 @@
 	.set _CreateResFile, 0xA9B1
 	.set _OpenResFile, 0xA997
 	.set _CloseResFile, 0xA99A
+	.set _UseResFile, 0xA998
+	.set _OpenRFPerm, 0xA9C4
+	.set _HOpenResFile, 0xA81A
+	.set _HighLevelHFSDispatch, 0xAA52
+	.set LM_CUR_MAP, 0xA5A
+	.set G_SPEC, -376		| an FSSpec, 70 bytes
 	.set LM_CUR_AP_REF_NUM, 0x900
 	.set LM_TOP_MAP_HNDL, 0xA50
 
@@ -23,10 +29,10 @@
 	.set JT_OFFSET, 32
 	.set JT_LENGTH, 8
 | The A5 world. Below A5: room for the QuickDraw globals (130 bytes, ending with thePort at -4(A5)), then the application's.
-	.set G_RECORD, -236		| the result record, RECORD_SIZE bytes
-	.set G_MAP, -240		| long: the address of the map's block
-	.set G_PB, -368			| an HFS parameter block, 128 bytes
-	.set BELOW_A5, 376
+	.set G_RECORD, -300		| the result record, RECORD_SIZE bytes
+	.set G_MAP, -304		| long: the address of the map's block
+	.set G_PB, -504			| an HFS parameter block, 128 bytes
+	.set BELOW_A5, 512
 	.set ABOVE_A5, JT_OFFSET + JT_LENGTH
 | The result record, written big-endian to the file TOPMAP1.result.
 	.set R_MAGIC, 0			| TMP1
@@ -44,11 +50,15 @@
 	.set R_FILEFIELDS, 60		| 6 bytes: the map's attributes, type list offset and name list offset as the file has them
 	.set R_MAPFIELDS, 66		| 6 bytes: the same fields of the map in memory
 	.set R_D2, 72			| long: D2 after _GetResource, which the program set to 'CODE' before the call
-	.set R_NEWREF, 76		| word: what _OpenResFile of a second resource file answered
-	.set R_TOPREF2, 78		| word: the reference number in the map TopMapHndl leads to then
-	.set R_NEXTREF, 80		| word: the one in the map after it
-	.set R_AFTERREF, 82		| word: the one in the top map after _CloseResFile of the second file
-	.set RECORD_SIZE, 84
+| The chain of maps: after each step the reference numbers from TopMapHndl down, six words, 0 after the last
+	.set R_OPENED, 76		| with four more files open, one by each of OpenResFile, HOpenResFile, OpenRFPerm and FSpOpenResFile
+	.set R_MIDDLE, 88		| after _CloseResFile of the second of them
+	.set R_TOP, 100			| after _CloseResFile of the last
+	.set R_USED, 112		| after _UseResFile of the first
+	.set R_CLOSED, 124		| after closing the other two
+	.set R_CURMAP, 136		| word: CurMap after that _UseResFile
+	.set R_REFS, 138		| the four reference numbers, in the order opened
+	.set RECORD_SIZE, 148
 	.set RECORD_MAGIC, 0x544D5031
 	.set PB_SIZE, 128
 	.set IO_NAMEPTR, 18
