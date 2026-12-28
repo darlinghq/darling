@@ -47,11 +47,13 @@ if (TARGET swiftAppKit)
 	add_darling_swift_object(JetUI
 		SOURCES
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Controllers.swift"
+			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Content.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Dimensions.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Extensions.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Flow.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Fonts.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Geometry.swift"
+			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Loading.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Measuring.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Positions.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Reuse.swift"
@@ -60,10 +62,12 @@ if (TARGET swiftAppKit)
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Text.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Traits.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Views.swift"
-		MODULES AppKit Foundation
+		MODULES AppKit Dispatch Foundation
+		SUBDIR_MODULES JetEngine/JetEngine
 		MODULE_SUBDIR JetUI
 		# No autolinking: the framework names its Swift libraries below.
 		FLAGS -Xcc "-fmodule-map-file=${CMAKE_CURRENT_SOURCE_DIR}/swift/shims/module.modulemap"
+			-Xcc "-fmodule-map-file=${CMAKE_CURRENT_SOURCE_DIR}/../JetEngine/swift/shims/module.modulemap"
 			-enable-library-evolution -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
 	target_sources(JetUI PRIVATE ${JetUI_OBJECT})
 	set_property(TARGET JetUI APPEND_STRING PROPERTY LINK_FLAGS
@@ -71,6 +75,6 @@ if (TARGET swiftAppKit)
 	# By file: the targets would also link the libraries that the overlays link.
 	target_link_libraries(JetUI PRIVATE "${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib"
 		"$<TARGET_FILE:swiftDispatch>" "$<TARGET_FILE:swiftFoundation>" "$<TARGET_FILE:swiftCoreGraphics>"
-		"$<TARGET_FILE:swiftObjectiveC>" "$<TARGET_FILE:swiftAppKit>")
-	add_dependencies(JetUI swiftDispatch swiftFoundation swiftCoreGraphics swiftObjectiveC swiftAppKit)
+		"$<TARGET_FILE:swiftObjectiveC>" "$<TARGET_FILE:swiftAppKit>" "$<TARGET_FILE:JetEngine>")
+	add_dependencies(JetUI swiftDispatch swiftFoundation swiftCoreGraphics swiftObjectiveC swiftAppKit JetEngine)
 endif()
