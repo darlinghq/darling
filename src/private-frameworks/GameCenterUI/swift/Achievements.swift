@@ -55,23 +55,30 @@ open class AchievementCard: NSView {
         self.theme = theme
         super.init(frame: frame)
         wantsLayer = true
-        // The view is not flipped: the title is the upper line.
-        let width = max(0, frame.width - 2 * metrics.inset)
-        let height: CGFloat = 20
-        titleLabel.frame = NSRect(x: metrics.inset, y: frame.height - metrics.inset - height,
-                                  width: width, height: height)
-        detailLabel.frame = titleLabel.frame.offsetBy(dx: 0, dy: -(height + metrics.lineSpacing))
-        for label in [titleLabel, detailLabel] {
-            label.autoresizingMask = [.width, .minYMargin]
-            addSubview(label)
-        }
+        addSubview(titleLabel)
+        addSubview(detailLabel)
+        layoutLabels()
     }
 
     public required init?(coder: NSCoder) { nil }
 
+    open override func resizeSubviews(withOldSize oldSize: NSSize) {
+        super.resizeSubviews(withOldSize: oldSize)
+        layoutLabels()
+    }
+
     open override func draw(_ dirtyRect: NSRect) {
         (theme == .vibrant ? NSColor.selectedControlColor : NSColor.controlBackgroundColor).setFill()
         NSBezierPath(roundedRect: bounds, xRadius: metrics.cornerRadius, yRadius: metrics.cornerRadius).fill()
+    }
+
+    // The view is not flipped: the title is the upper line.
+    private final func layoutLabels() {
+        let width = max(0, bounds.width - 2 * metrics.inset)
+        let height: CGFloat = 20
+        titleLabel.frame = NSRect(x: metrics.inset, y: bounds.height - metrics.inset - height,
+                                  width: width, height: height)
+        detailLabel.frame = titleLabel.frame.offsetBy(dx: 0, dy: -(height + metrics.lineSpacing))
     }
 
     private final func updateShadow() {
@@ -93,7 +100,6 @@ open class AchievementCard: NSView {
     }
 }
 
-// Open, so that the initializing entry point that applications call is exported.
 open class GameLayerAchievementsPresenter {
     // Without Game Center a record has no achievements to present.
     public init(gameRecord: GKGameRecord?) {}

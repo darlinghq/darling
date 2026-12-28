@@ -18,6 +18,31 @@ func texts(_ view: NSView) -> [String] {
     view.subviews.compactMap { ($0 as? NSTextField)?.stringValue }
 }
 
+// What the middle of the lower edge of a view looks like when drawn.
+func pixel(_ view: NSView) -> NSColor? {
+    guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+    view.cacheDisplay(in: view.bounds, to: bitmap)
+    return bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh * 9 / 10)
+}
+final class Swatch: NSView {
+    var color = NSColor.black
+    override func draw(_ dirtyRect: NSRect) {
+        color.setFill()
+        NSBezierPath(rect: bounds).fill()
+    }
+}
+func swatch(_ color: NSColor) -> NSColor? {
+    let view = Swatch(frame: NSRect(x: 0, y: 0, width: 240, height: 80))
+    view.color = color
+    return pixel(view)
+}
+func labelsInside(_ card: AchievementCard) -> Bool {
+    card.subviews.count == 2 && card.subviews.allSatisfy {
+        $0.frame.minX == card.metrics.inset && $0.frame.maxX == card.bounds.width - card.metrics.inset
+            && $0.frame.minY >= 0 && $0.frame.maxY <= card.bounds.height - card.metrics.inset
+    }
+}
+
 final class Proxy: GameCenterProductNavigationProxy {
     var calls = 0
     func popViewController(animated: Bool) { calls += 1 }
@@ -52,10 +77,25 @@ check("card has its frame", card.frame == CGRect(x: 0, y: 0, width: 240, height:
 check("card has no shadow", card.shadow == nil)
 card.alwaysShowShadow = true
 check("card shows a shadow", card.shadow != nil)
+func shadowValue(_ key: String) -> NSObject? { card.shadow?.value(forKey: key) as? NSObject }
+check("shadow blur", shadowValue("shadowBlurRadius") == NSNumber(value: 6))
+check("shadow offset", shadowValue("shadowOffset") == NSValue(size: NSSize(width: 0, height: -2)))
+check("shadow colour", shadowValue("shadowColor") == NSColor.black.withAlphaComponent(0.25))
 card.alwaysShowShadow = false
 check("card drops the shadow", card.shadow == nil)
 card.model = Achievement(title: "First", detail: "Win once", fractionComplete: 0.5)
 check("card shows the model", texts(card) == ["First", "Win once"])
+check("card keeps the progress", card.model?.fractionComplete == 0.5)
+check("card keeps its theme", card.theme == .vibrant)
+check("labels keep the inset", labelsInside(card))
+let plain = AchievementCard(frame: card.frame, metrics: metrics, theme: nil)
+let vibrantColor = swatch(.selectedControlColor), plainColor = swatch(.controlBackgroundColor)
+check("the two colours differ", vibrantColor != nil && vibrantColor != plainColor)
+check("vibrant card colour", pixel(card) == vibrantColor)
+check("plain card colour", pixel(plain) == plainColor)
+let grown = AchievementCard(frame: .zero, metrics: metrics, theme: nil)
+grown.frame = CGRect(x: 0, y: 0, width: 240, height: 80)
+check("labels follow a grown card", labelsInside(grown))
 check("title is above detail", card.subviews.count == 2 && card.subviews[0].frame.minY >= card.subviews[1].frame.maxY)
 card.model = nil
 check("card clears the model", texts(card) == ["", ""])

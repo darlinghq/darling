@@ -17,7 +17,6 @@ open class NavigationButton: NSButton {}
 
 open class DynamicTypeTextField: NSTextField {}
 
-// Open, so that the initializing entry point that applications call is exported.
 open class GameLayerNavigationItem: NSObject {
     public var title: String?
     public var subtitle: String?
