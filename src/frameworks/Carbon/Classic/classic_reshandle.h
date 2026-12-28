@@ -65,6 +65,11 @@ void *classic_reshandles_carbon(const struct classic_reshandles *r, uint32_t z);
 void classic_reshandles_forget(struct classic_reshandles *r, uint32_t z);
 void classic_reshandles_free(struct classic_reshandles *r);
 
+/* For the routine a program put in $A0FC: the zone handle of a Carbon handle that the Resource Manager is loading. *made says that the
+   program had none, so that it is taken back once the routine has run (the Toolbox's own loads hand the program no handle). */
+void *classic_reshandles_lend(void *h, int *made);
+void classic_reshandles_take_back(void *zh);
+
 /* The traps of a 24-bit application (the types are the glue's: handles are host pointers, ResType an int32_t) */
 void *classic24_GetResource(int32_t type, int16_t id);
 void *classic24_Get1Resource(int32_t type, int16_t id);

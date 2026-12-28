@@ -105,6 +105,7 @@ struct classic_tb {
 	int timer_on;
 	uint8_t vbl_fallback[10];                  /* the VBL queue header when there is no low-memory block to hold it */
 	uint8_t *vbl_header;                       /* VBLQueue in a 68k program's low memory, when the block is not the one bound above */
+	uint32_t vbl_system;                       /* the element that is in the queue from the start, or 0 */
 };
 
 /* The page size LockMemory and UnlockMemory round to (the Virtual Memory Manager's) */
@@ -130,6 +131,10 @@ uint8_t *classic_tb_global(const struct classic_tb *tb, const char *name, uint32
 void classic_tb_set_zones(struct classic_tb *tb, uint32_t appl_zone, uint32_t sys_zone);
 /* Keeps the VBL queue in the header at `header` (VBLQueue of the program's low memory), which is made empty. */
 void classic_tb_set_vbl_header(struct classic_tb *tb, uint8_t *header);
+/* Puts the system's own element (guest address task, at host, 14 bytes) at the head of the queue of classic_tb_set_vbl_header. */
+void classic_tb_set_vbl_system_task(struct classic_tb *tb, uint32_t task, uint8_t *host);
+/* The host address of the VBL queue header that VInstall and VRemove keep (qFlags, qHead, qTail: 10 bytes): what GetVBLQHdr returns */
+uint8_t *classic_tb_vbl_queue_header(struct classic_tb *tb);
 
 /* The trap tables: the list says which slots exist, base is the guest address of the stub area (2 bytes per slot, the even addresses a
    68K routine has, and one for _Unimplemented: CLASSIC_TB_STUB_BYTES in all; the odd address after a trap's stands for its routine
