@@ -4900,3 +4900,16 @@ if (DARLING_PPC)
 			"$<TARGET_PROPERTY:${test}_ppc,PPC_FILE>")
 	endforeach ()
 endif()
+
+# CoreAudio: the deprecated AudioStream property functions
+darling_guest_test(coreaudio_stream_legacy_properties LIBRARIES CoreAudio)
+if (DARLING_PPC AND TARGET CoreAudio_ppc)
+	darling_ppc_executable(coreaudio_stream_legacy_properties_ppc
+		SOURCES coreaudio_stream_legacy_properties.c
+		START_FILE crt1.10.5
+		LIBRARIES CoreAudio system)
+	add_custom_target(coreaudio_stream_legacy_properties_ppc_build ALL)
+	add_dependencies(coreaudio_stream_legacy_properties_ppc_build coreaudio_stream_legacy_properties_ppc_ppc)
+	add_test(NAME coreaudio_stream_legacy_properties_ppc COMMAND ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:coreaudio_stream_legacy_properties_ppc_ppc,PPC_FILE>")
+endif()
