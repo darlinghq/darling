@@ -672,6 +672,23 @@ static BOOL mainBundleTypeConformsTo(NSString* uti, NSString* target)
 		&& typeConformsToAny(name, [NSArray arrayWithObject: target], declared, [NSMutableSet set]);
 }
 
+// Whether the registry may have changed since the last call. SQLite's data_version is another number after every commit
+// of another connection, and this one only reads. Reading it costs a small part of a query.
+static BOOL registryChangedLocked(FMDatabase* db)
+{
+	static int known = -1;
+	int version = -1;
+
+	FMResultSet* rs = [db executeQuery: @"pragma data_version"];
+	if ([rs next])
+		version = [rs intForColumnIndex: 0];
+	[rs close];
+
+	BOOL changed = version == -1 || version != known;
+	known = version;
+	return changed;
+}
+
 // Whether a directory is a package by its type, for kCFURLIsPackageKey (CoreFoundation checks the
 // Finder's bundle bit itself): a type declared for its name extension conforms to com.apple.package,
 // or an application declares a document type with that extension, or of such a type, with
@@ -679,7 +696,7 @@ static BOOL mainBundleTypeConformsTo(NSString* uti, NSString* target)
 // standard package extensions answer for what it does not know.
 // Whether the registry has the name extension as one of a package: of a type that conforms to com.apple.package, or
 // of an application's document type with LSTypeIsPackage (by the extension or by a type declared for it).
-static Boolean extensionIsPackageLocked(FMDatabase* db, NSString* extension)
+static Boolean queryExtensionIsPackageLocked(FMDatabase* db, NSString* extension)
 {
 	NSMutableArray<NSString*>* declared = [NSMutableArray array];
 	for (NSString* identifier in identifiersForTagLocked(db, (NSString*) kUTTagClassFilenameExtension, extension, nil))
@@ -706,6 +723,27 @@ static Boolean extensionIsPackageLocked(FMDatabase* db, NSString* extension)
 		[rs close];
 	}
 	return result;
+}
+
+// The same, with the answers kept until the registry changes: a program that walks a tree of directories asks for each
+// of them, and they share a few extensions.
+static Boolean extensionIsPackageLocked(FMDatabase* db, NSString* extension)
+{
+	static NSMutableDictionary<NSString*, NSNumber*>* answers = nil;
+	const NSUInteger kMaxAnswers = 1000;
+
+	if (answers == nil)
+		answers = [[NSMutableDictionary alloc] init];
+	if (registryChangedLocked(db) || [answers count] >= kMaxAnswers)
+		[answers removeAllObjects];
+
+	NSNumber* known = [answers objectForKey: extension];
+	if (known == nil)
+	{
+		known = [NSNumber numberWithBool: queryExtensionIsPackageLocked(db, extension)];
+		[answers setObject: known forKey: extension];
+	}
+	return [known boolValue];
 }
 
 __attribute__((visibility("hidden")))

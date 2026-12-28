@@ -69,8 +69,9 @@ loop:
 	.word _VInstall
 	or.w d0,G_RECORD + R_ERR(a5)
 	| the queue is in low memory, where a program can walk it, and it holds the addresses as they were passed
+	move.l VBLQueue + 2,a1		| the system's element is the head; the program's first task is its successor
 	move.l G_PASSED(a5),d0
-	cmp.l VBLQueue + 2,d0
+	cmp.l (a1),d0
 	beq 4f
 	or.w #1,G_RECORD + R_QUEUE(a5)
 4:	lea G_TASK2(a5),a0
@@ -95,8 +96,12 @@ loop:
 	lea G_TASK2(a5),a0
 	.word _VRemove
 	or.w d0,G_RECORD + R_ERR(a5)
-	tst.l VBLQueue + 2
+	move.l VBLQueue + 2,d0		| only the system's element is left
+	beq 9f
+	move.l d0,a1
+	tst.l (a1)
 	beq 6f
+9:
 	or.w #4,G_RECORD + R_QUEUE(a5)
 6:
 	| the result file

@@ -5,10 +5,11 @@
    setting vblCount again, and runs once for each retrace interrupt) and then waits in a loop of its own code, with no call of the Toolbox in it,
    until the task has counted 30 retraces. The task adds one to a counter in the data section and stores the record it was given. A program
    like this can only end if the task runs at the retrace, between two instructions of the loop, and not when the program calls the Toolbox.
-   Its main calls, from InterfaceLib, TickCount, VInstall and VRemove, and writes the 24 bytes of results to file 1 with StdCLib's write (words of
+   Its main calls, from InterfaceLib, TickCount, VInstall, GetVBLQHdr and VRemove, and writes the 28 bytes of results to file 1 with StdCLib's write (words of
    the guest's big-endian order):
      0 the counter    1 the record the task was given    2 the ticks TickCount counted while the loop ran    3 the address of the record
      4 what VInstall returned (the low halfword is the OSErr)    5 1 if the task was entered while it was running
+     6 qHead of the queue GetVBLQHdr returns, read after VInstall
    It returns 0 if write wrote all of it. tests/ppc-cfm/check_vbl_pef.sh checks the values. Built like fixture_drvq.h. The task's procedure is the
    transition vector itself, which an application built for CarbonLib passes as the vblAddr. The vbl-rd variant passes a routine descriptor that
    main fills in in the data section, as a program does that builds its descriptors as static data (Inside Macintosh: PowerPC System Software,
@@ -21,18 +22,18 @@
 
 enum {
 	FXVB_MAX = 2048,
-	FXVB_IMPORTS = 4,       /* TickCount, VInstall, VRemove from InterfaceLib, then StdCLib's write */
+	FXVB_IMPORTS = 5,       /* TickCount, VInstall, VRemove, GetVBLQHdr from InterfaceLib, then StdCLib's write */
 	FXVB_SLOTS_AT = 8,
-	FXVB_VECTOR_AT = 24,    /* the task's transition vector, made by main at run time */
-	FXVB_TASK_AT = 32,      /* the VBLTask: qLink 0, qType 4, vblAddr 6, vblCount 10, vblPhase 12 */
-	FXVB_COUNT_AT = 48, FXVB_ARG_AT = 52, FXVB_START_AT = 56, FXVB_INSIDE_AT = 60,
-	FXVB_OUT_AT = 64, FXVB_OUT_LEN = 24,
+	FXVB_VECTOR_AT = 32,    /* the task's transition vector, made by main at run time */
+	FXVB_TASK_AT = 40,      /* the VBLTask: qLink 0, qType 4, vblAddr 6, vblCount 10, vblPhase 12 */
+	FXVB_COUNT_AT = 56, FXVB_ARG_AT = 60, FXVB_START_AT = 64, FXVB_INSIDE_AT = 68,
+	FXVB_OUT_AT = 72, FXVB_OUT_LEN = 28,
 	FXVB_RD_AT = FXVB_OUT_AT + FXVB_OUT_LEN, FXVB_RD_LEN = 32,  /* the routine descriptor of the vbl-rd variant */
 	FXVB_DATA_LEN = FXVB_RD_AT + FXVB_RD_LEN,
 	FXVB_VBL_PROC_INFO = 0x9802,  /* register based, the task in A0 */
 	FXVB_TICKS = 30,
 	FXVB_OP_STH = 44,
-	FXVB_I_TICKCOUNT = 0, FXVB_I_VINSTALL, FXVB_I_VREMOVE, FXVB_I_WRITE,
+	FXVB_I_TICKCOUNT = 0, FXVB_I_VINSTALL, FXVB_I_VREMOVE, FXVB_I_GETVBLQHDR, FXVB_I_WRITE,
 };
 
 static void fxvb_call(struct fx_asm *a, unsigned import)
@@ -65,7 +66,7 @@ static void fxvb_word(struct fx_asm *a, int offset, uint32_t value)
    section that holds the transition vector. */
 static size_t fx_vbl(uint8_t *b, int static_descriptor)
 {
-	static const char *const names[FXVB_IMPORTS] = { "TickCount", "VInstall", "VRemove", "write" };
+	static const char *const names[FXVB_IMPORTS] = { "TickCount", "VInstall", "VRemove", "GetVBLQHdr", "write" };
 	struct fx_asm a;
 	uint8_t *data;
 	unsigned bcl, delta_at, loop, back, task;
@@ -104,6 +105,10 @@ static size_t fx_vbl(uint8_t *b, int static_descriptor)
 	fx_emit(&a, fx_d(FX_OP_ADDI, 3, 2, FXVB_TASK_AT));
 	fxvb_call(&a, FXVB_I_VINSTALL);
 	fx_emit(&a, fx_d(FX_OP_STW, 3, 2, FXVB_OUT_AT + 16));
+	/* qHead is two bytes into the header */
+	fxvb_call(&a, FXVB_I_GETVBLQHDR);
+	fx_emit(&a, fx_d(FX_OP_LWZ, 5, 3, 2));
+	fx_emit(&a, fx_d(FX_OP_STW, 5, 2, FXVB_OUT_AT + 24));
 	/* the wait: three instructions, no call */
 	loop = fx_emit(&a, fx_d(FX_OP_LWZ, 4, 2, FXVB_COUNT_AT));
 	fx_emit(&a, fx_d(FX_OP_CMPWI, 0, 4, FXVB_TICKS));           /* cmpwi cr0, r4, 30 */
@@ -119,7 +124,7 @@ static size_t fx_vbl(uint8_t *b, int static_descriptor)
 	fxvb_out(&a, FXVB_ARG_AT, 1);
 	fx_emit(&a, fx_d(FX_OP_ADDI, 5, 2, FXVB_TASK_AT));
 	fx_emit(&a, fx_d(FX_OP_STW, 5, 2, FXVB_OUT_AT + 12));
-	fxvb_li(&a, 3, 1);                                           /* write(1, out, 24) */
+	fxvb_li(&a, 3, 1);                                           /* write(1, out, 28) */
 	fx_emit(&a, fx_d(FX_OP_ADDI, 4, 2, FXVB_OUT_AT));
 	fxvb_li(&a, 5, FXVB_OUT_LEN);
 	fxvb_call(&a, FXVB_I_WRITE);

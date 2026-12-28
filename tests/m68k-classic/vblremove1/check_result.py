@@ -30,7 +30,7 @@ else:
     if loops < 100 or runs < 5:
         bad.append("the task was installed %d times and ran %d times: too few to say anything" % (loops, runs))
     if queue != 0:
-        bad.append("VBLQueue in low memory did not hold the task's queue (bits %d: head, tail, not empty after VRemove, qLink, A0 of the task)" % queue)
+        bad.append("VBLQueue in low memory did not hold the task's queue (bits %d: successor of the system's element, tail, more or less than that element after VRemove, qLink, A0 of the task)" % queue)
     if zero != 0:
         bad.append("%d of %d removed tasks had a vblCount of 0: counted down to 0, but never run" % (zero, loops))
     if again < 15:
