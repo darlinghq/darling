@@ -655,7 +655,7 @@ if (DARLING_EMU_PPC)
 			ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-ppc>;DARLING_PPC_CORE=jit;DARLING_PPC_INTERPRETED_HITS=0")
 	endif()
 
-	# the native copy call, with BlockMove's move compiled for ppc32 (the test loads the object), on each core
+	# the native copy and compare calls, with their guest code compiled for ppc32 (the test loads the object), on each core
 	set(PPC_COPY_GUEST ${CMAKE_CURRENT_BINARY_DIR}/ppc_native_copy_guest.o)
 	add_custom_command(OUTPUT ${PPC_COPY_GUEST}
 		COMMAND ${CMAKE_C_COMPILER} --target=powerpc-linux-gnu -mcpu=750 -O2 -ffreestanding -fno-builtin -fno-pic
@@ -663,6 +663,7 @@ if (DARLING_EMU_PPC)
 			-c -o ${PPC_COPY_GUEST} ${CMAKE_SOURCE_DIR}/tests/mldr/ppc_native_copy_guest.c
 		DEPENDS ${CMAKE_SOURCE_DIR}/tests/mldr/ppc_native_copy_guest.c
 			${CMAKE_SOURCE_DIR}/src/frameworks/CoreServices/src/CarbonCore/LeafMove.h
+			${CMAKE_SOURCE_DIR}/src/frameworks/CoreServices/src/CarbonCore/LeafCompare.h
 		VERBATIM)
 	add_custom_target(mldr_ppc_native_copy_guest DEPENDS ${PPC_COPY_GUEST})
 	add_executable(mldr_ppc_native_copy_test ${CMAKE_SOURCE_DIR}/tests/mldr/ppc_native_copy.c)

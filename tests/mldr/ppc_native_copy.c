@@ -1,7 +1,8 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
-// Host-side test of the native copy call of the PowerPC backend (EMU_PPC_NATIVE_COPY_LEV in
-// emu/ppc/emu_ppc_backend.h) and of the guest move that uses it (BlockMove's, CarbonCore's LeafMove.h). The guest code
+// Host-side test of the native copy and compare calls of the PowerPC backend (EMU_PPC_NATIVE_COPY_LEV and
+// _COMPARE_LEV in emu/ppc/emu_ppc_backend.h) and of the guest code that uses them (BlockMove's move, CarbonCore's
+// LeafMove.h; HIToolbox's screen comparison, LeafCompare.h). The guest code
 // is ppc_native_copy_guest.c, compiled for ppc32: argv[1] is its object. Every move runs twice, with the commpage
 // word that turns the call on and with 0, where the guest copies everything itself, and both must leave the same
 // memory and take the same faults. The core is the one DARLING_PPC_CORE names. "--bench" also prints timings.
@@ -37,6 +38,9 @@ static void set_native_min(uint32_t min) { *(volatile uint32_t*)(uintptr_t)(COMM
 #define LARGE_SIZE (8u << 20)
 #define THRESHOLD EMU_PPC_NATIVE_COPY_MIN_DEFAULT
 #define SC_NATIVE 0x44000082u
+#define SC_COMPARE 0x440000a2u
+#define NONE EMU_PPC_NATIVE_COMPARE_NONE
+#define PIECE EMU_PPC_NATIVE_COPY_PIECE
 #define TRAP 0x7fe00008u
 
 static int failures;
@@ -60,6 +64,7 @@ static uint8_t* map_at(uint32_t address, size_t length, int prot)
 // --- the guest object ---
 
 static uint32_t fn_move, fn_native, fn_repeat, fn_native_repeat;
+static uint32_t fn_compare_call, fn_prefix, fn_next_row, fn_different_rows, fn_screen_block;
 
 static uint32_t be32(const uint8_t* p) { return (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
 static uint32_t be16(const uint8_t* p) { return p[0] << 8 | p[1]; }
@@ -105,9 +110,15 @@ static void load_guest(const char* path)
 			if (strcmp(name, "guest_native") == 0) fn_native = value;
 			if (strcmp(name, "guest_repeat") == 0) fn_repeat = value;
 			if (strcmp(name, "guest_native_repeat") == 0) fn_native_repeat = value;
+			if (strcmp(name, "guest_compare_call") == 0) fn_compare_call = value;
+			if (strcmp(name, "guest_prefix") == 0) fn_prefix = value;
+			if (strcmp(name, "guest_next_row") == 0) fn_next_row = value;
+			if (strcmp(name, "guest_different_rows") == 0) fn_different_rows = value;
+			if (strcmp(name, "guest_screen_block") == 0) fn_screen_block = value;
 		}
 	}
-	if (!fn_move || !fn_native || !fn_repeat || !fn_native_repeat) {
+	if (!fn_move || !fn_native || !fn_repeat || !fn_native_repeat || !fn_compare_call || !fn_prefix || !fn_next_row
+		|| !fn_different_rows || !fn_screen_block) {
 		fprintf(stderr, "the guest object lacks a function\n");
 		exit(1);
 	}
@@ -123,8 +134,12 @@ struct fault {
 };
 static __thread struct fault t_fault;
 static __thread bool t_retry_faults;
-static unsigned long other_calls, retried;
+static unsigned long other_calls;
+static volatile unsigned long retried;
 static uint32_t interrupted_left;
+// the page that another thread takes away, and the faults that are not the guest code's own on that page
+static uint32_t toggled_page;
+static unsigned long stray;
 
 static enum emu_ppc_next on_sc(struct emu_ppc_cpu* cpu, uint32_t inst)
 {
@@ -141,6 +156,7 @@ static enum emu_ppc_next on_exception(struct emu_ppc_cpu* cpu, enum emu_ppc_exce
 	if (t_retry_faults) {
 		// the other thread gives the page back
 		retried++;
+		stray += address - toggled_page >= 16384 || cpu->pc - CODE >= 1u << 16;
 		return EMU_PPC_CONTINUE;
 	}
 	t_fault = (struct fault){ true, cpu->pc, address, cause, kind };
@@ -320,13 +336,20 @@ static void test_faults(void)
 }
 
 static volatile bool stop_toggling;
-static uint32_t toggled_page;
+static unsigned away_us = 20;
+static volatile unsigned long times_away;
 
 static void* toggle(void* prot)
 {
 	while (!stop_toggling) {
 		mprotect((void*)(uintptr_t)toggled_page, 16384, (int)(intptr_t)prot);
-		usleep(20);
+		const unsigned long seen = retried;
+		times_away++;
+		// 0: until the guest has faulted on it
+		if (away_us != 0)
+			usleep(away_us);
+		while (away_us == 0 && retried == seen && !stop_toggling)
+			;
 		mprotect((void*)(uintptr_t)toggled_page, 16384, PROT_READ | PROT_WRITE);
 		usleep(200);
 	}
@@ -527,6 +550,244 @@ static void test_interrupt(void)
 	check(interrupted_left > 0, "an interrupt arrives between the pieces of a long move");
 }
 
+// --- the compare call ---
+
+static void set_compare_min(uint32_t min) { *(volatile uint32_t*)(uintptr_t)(COMMPAGE + 0x34) = __builtin_bswap32(min); }
+
+static uint32_t compare_call(uint32_t a, uint32_t b, uint32_t length) { return call(fn_compare_call, a, b, length, 0); }
+
+static uint32_t prefix(uint32_t a, uint32_t b, uint32_t length, uint32_t min)
+{
+	set_compare_min(min);
+	return call(fn_prefix, a, b, length, 0);
+}
+
+static uint32_t next_row(uint32_t a, uint32_t b, uint32_t rowBytes, uint32_t height, bool on)
+{
+	set_compare_min(on ? THRESHOLD : 0);
+	return call(fn_next_row, a, b, rowBytes, height);
+}
+
+// the first difference at every offset around the word, chunk, page and piece borders, with blocks of any alignment
+static void test_compare_contract(void)
+{
+	uint8_t* const big = (uint8_t*)(uintptr_t)BIG;
+	const uint32_t half = BIG_SIZE / 2, length = 3 * PIECE + 100;
+	fill(big, length + 64, 11);
+	static const uint32_t around[] = { 0, 16, 256, 4096, 16384, 65536, PIECE, 2 * PIECE, 3 * PIECE, 3 * PIECE + 100 };
+	int bad = 0, bad_prefix = 0, cases = 0;
+	for (uint32_t shift = 0; shift < 4; shift++) {
+		const uint32_t a = BIG + shift, b = BIG + half + (shift * 3) % 4;
+		memcpy((void*)(uintptr_t)b, (void*)(uintptr_t)a, length);
+		for (unsigned i = 0; i < sizeof(around) / sizeof(around[0]); i++) {
+			for (int d = -3; d <= 3; d++) {
+				const int64_t at = (int64_t)around[i] + d;
+				if (at < 0 || at > length)
+					continue;
+				uint8_t* const byte = (uint8_t*)(uintptr_t)b + at;
+				*byte ^= 0x80;
+				const uint32_t same = at < length ? (uint32_t)at : length;
+				bad += compare_call(a, b, length) != (same < PIECE ? same : PIECE);
+				bad_prefix += prefix(a, b, length, THRESHOLD) != same;
+				cases++;
+				*byte ^= 0x80;
+			}
+		}
+	}
+	printf("  %d places of the first difference\n", cases);
+	check(bad == 0, "the call gives the equal bytes from the start, of one piece at most");
+	check(bad_prefix == 0, "the guest's helper goes on piece by piece to the first difference");
+	check(compare_call(BIG, BIG + half + 1, 0) == 0, "a comparison of nothing");
+	check(compare_call(0xfffff000u, BIG, 8192) == NONE && compare_call(BIG, 0xfffff000u, 8192) == NONE,
+		"a block past the guest's 4 GiB is left to the guest");
+	check(compare_call(0xffffc000u, 0xffffc000u, 16384) == 16384 && compare_call(0xffffc000u, BIG, 32768) == NONE
+		&& compare_call(BIG, 0xffffc000u, 32768) == NONE && compare_call(0xffffc000u, 0xffffc000u, 32768) == NONE,
+		"a comparison up to the 4 GiB is done, one past them is not");
+	memcpy(big + half, big, 4096);
+	check(prefix(BIG, BIG + half, THRESHOLD - 1, THRESHOLD) == 0 && prefix(BIG, BIG + half, THRESHOLD, THRESHOLD) == THRESHOLD
+		&& prefix(BIG, BIG + half, 4096, 0) == 0, "the helper uses the call from the commpage's length on, and not without one");
+
+	// the sc changes r0 and nothing else
+	const uint32_t program[] = { SC_COMPARE, TRAP };
+	put(PATCHED + 256, program, 2);
+	darling_ppc_invalidate(PATCHED + 256, 8);
+	struct emu_ppc_cpu cpu, before;
+	start(&cpu, PATCHED + 256);
+	for (int i = 0; i < 32; i++) {
+		cpu.gpr[i] = 0x01010101u * (i + 1);
+		cpu.fpr[i] = 0x4000000000000000ull + i;
+	}
+	cpu.gpr[3] = BIG;
+	cpu.gpr[4] = BIG + half;
+	cpu.gpr[5] = 4096;
+	cpu.cr = 0x8c2a1357u;
+	cpu.xer = 0xa0000005u;
+	cpu.ctr = 0x1234;
+	before = cpu;
+	darling_ppc_run(&cpu, &ops);
+	const uint32_t r0 = cpu.gpr[0];
+	cpu.gpr[0] = before.gpr[0];
+	check(r0 == 4096 && memcmp(cpu.gpr, before.gpr, sizeof(cpu.gpr)) == 0 && memcmp(cpu.fpr, before.fpr, sizeof(cpu.fpr)) == 0
+		&& cpu.cr == before.cr && cpu.xer == before.xer && cpu.lr == before.lr && cpu.ctr == before.ctr,
+		"a comparison changes r0 only");
+	check(other_calls == 0, "the backend answers the compare call itself");
+}
+
+// A screen that runs into an inaccessible page: with the difference before it the loop ends there, else it takes the
+// same fault with and without the call
+static void test_compare_faults(void)
+{
+	uint8_t* const pages = map_at(0x3a000000u, 4 * 16384, PROT_READ | PROT_WRITE);
+	uint8_t* const arena = (uint8_t*)(uintptr_t)ARENA;
+	const uint32_t bad = 0x3a000000u + 2 * 16384, rowBytes = 340, height = 10, length = rowBytes * height;
+	// the bytes before the missing page: it starts in the first or second row, which the word loop reads, or in a row
+	// that the block call reads
+	static const int clear[] = { 200, 500, 3000 };
+	int differ = 0, faults = 0, cases = 0, bad_call = 0, wrong_place = 0;
+	for (int where = 0; where < 2; where++) {
+		for (int k = 0; k < 3; k++) {
+			const uint32_t start_at = bad - clear[k], other = ARENA + 4;
+			const uint32_t a = where == 0 ? start_at : other, b = where == 0 ? other : start_at;
+			for (int d = -1; d < (int)length; d += d < 40 || (d > clear[k] - 60 && d < clear[k] + 40) ? 1 : 97) {
+				mprotect((void*)(uintptr_t)bad, 16384, PROT_READ | PROT_WRITE);
+				fill(pages, 4 * 16384, 13);
+				memcpy(arena + 4, (void*)(uintptr_t)start_at, length);
+				if (d >= 0)
+					arena[4 + d] ^= 1;
+				mprotect((void*)(uintptr_t)bad, 16384, PROT_NONE);
+				struct fault got[2];
+				uint32_t result[2];
+				for (int on = 0; on < 2; on++) {
+					result[on] = next_row(a, b, rowBytes, height, on);
+					got[on] = t_fault;
+				}
+				cases++;
+				faults += got[0].seen;
+				differ += got[0].seen != got[1].seen || (got[0].seen ? got[0].pc != got[1].pc
+					|| got[0].address != got[1].address || got[0].kind != got[1].kind || got[0].cause != got[1].cause
+					: result[0] != result[1] || result[0] != (d < 0 ? height : d / rowBytes));
+				wrong_place += got[1].seen && (got[1].address != bad || got[1].pc - CODE >= 1u << 16);
+				t_fault.seen = false;
+				const uint32_t found = compare_call(a, b, length);
+				// the 256 bytes compared at once that reach into the missing page give nothing
+				const bool before = d >= 0 && d < clear[k];
+				bad_call += t_fault.seen
+					|| (found != (before ? (uint32_t)d : NONE) && !(before && d >= (clear[k] & ~255) && found == NONE));
+			}
+		}
+	}
+	const uint32_t start_at = bad - 3000;
+	mprotect((void*)(uintptr_t)bad, 16384, PROT_READ | PROT_WRITE);
+	printf("  %d cases, %d of them fault\n", cases, faults);
+	check(bad_call == 0, "the call never faults the guest: it gives the difference before the missing page, or nothing");
+	check(differ == 0 && wrong_place == 0 && faults > 0, "a fault of either block is the guest loop's own, at the missing page");
+	check(prefix(start_at, start_at, 3400, THRESHOLD) == 3400, "the block is there again");
+	// a difference in the last bytes compared at once before the missing page: the loop must not read on from there
+	memcpy(arena + 4, (void*)(uintptr_t)(bad - 3072), 3072);
+	arena[4 + 3060] ^= 1;
+	mprotect((void*)(uintptr_t)bad, 16384, PROT_NONE);
+	const bool read_on = compare_call(bad - 3072, ARENA + 4, 3400) != 3060
+		|| next_row(bad - 3072, ARENA + 4, 384, 9, true) != 7 || t_fault.seen;
+	check(!read_on, "the loop after the call reads no further than it does without the call");
+	mprotect((void*)(uintptr_t)bad, 16384, PROT_READ | PROT_WRITE);
+	mprotect((void*)(uintptr_t)bad, 16384, PROT_NONE);
+	check(prefix(start_at, start_at, 3400, THRESHOLD) == 0 && !t_fault.seen, "the helper takes no result for no bytes");
+	mprotect((void*)(uintptr_t)bad, 16384, PROT_READ | PROT_WRITE);
+}
+
+// The rows syncDirect takes from screens of each depth, against the host's own row by row comparison
+static void test_different_rows(void)
+{
+	static const struct { uint32_t width, depth, pad; } screens[] = {
+		{ 640, 1, 0 }, { 640, 8, 0 }, { 640, 16, 0 }, { 640, 32, 0 }, { 513, 1, 0 }, { 637, 8, 0 }, { 637, 16, 2 },
+		{ 101, 32, 12 },
+	};
+	uint8_t* const now = (uint8_t*)(uintptr_t)BIG;
+	uint8_t* const then = now + BIG_SIZE / 2;
+	uint32_t* const rows = (uint32_t*)(uintptr_t)ARENA;
+	int bad = 0, total = 0;
+	srandom(2);
+	for (unsigned s = 0; s < sizeof(screens) / sizeof(screens[0]); s++) {
+		const uint32_t rowBytes = (screens[s].width * screens[s].depth + 7) / 8 + screens[s].pad, height = 480;
+		const uint32_t size = rowBytes * height;
+		for (int i = 0; i < 24; i++) {
+			fill(now, size, i + s);
+			memcpy(then, now, size);
+			// none, a few bytes, the borders of the screen, every row
+			const uint32_t changes = i % 4 == 0 ? 0 : i % 4 == 1 ? 1 + below(4) : i % 4 == 2 ? below(200) : 4000;
+			for (uint32_t c = 0; c < changes; c++)
+				then[below(size)] ^= 1;
+			if (i % 8 == 5) {
+				then[0] ^= 2;
+				then[size - 1] ^= 2;
+			}
+			for (int on = 0; on < 2; on++) {
+				set_compare_min(on ? THRESHOLD : 0);
+				struct emu_ppc_cpu cpu;
+				start(&cpu, fn_different_rows);
+				cpu.gpr[3] = BIG;
+				cpu.gpr[4] = BIG + BIG_SIZE / 2;
+				cpu.gpr[5] = rowBytes;
+				cpu.gpr[6] = height;
+				cpu.gpr[7] = ARENA;
+				darling_ppc_run(&cpu, &ops);
+				uint32_t found = 0;
+				for (uint32_t y = 0; y < height; y++) {
+					if (memcmp(now + y * rowBytes, then + y * rowBytes, rowBytes) == 0)
+						continue;
+					bad += found >= cpu.gpr[3] || __builtin_bswap32(rows[found]) != y;
+					found++;
+				}
+				bad += found != cpu.gpr[3] || t_fault.seen;
+				total += found;
+			}
+		}
+	}
+	printf("  %d differing rows\n", total);
+	check(bad == 0, "the rows that differ are the same with the call, without it, and row by row");
+}
+
+// Another thread takes a page of either block away while it is compared
+static void test_compare_concurrent(void)
+{
+	uint8_t* const arena = (uint8_t*)(uintptr_t)ARENA;
+	const uint32_t rowBytes = 2560, height = 409, length = rowBytes * height, a = ARENA, b = ARENA + (2u << 20);
+	int bad = 0, unhit = 0;
+	retried = 0;
+	stray = 0;
+	// the call is over in no time: the page stays away until the guest's loop has run into it
+	away_us = 0;
+	// the page of either block: the first rows, which the word loop reads, or rows 6 to 12, which the block call reads first
+	for (int where = 0; where < 4; where++) {
+		pthread_t thread;
+		const unsigned long before = retried;
+		toggled_page = (where & 1 ? b : a) + (where & 2 ? 16384 : 0);
+		t_retry_faults = true;
+		for (int i = 0; i < 200; i++) {
+			fill(arena, length, i);
+			memcpy(arena + (2u << 20), arena, length);
+			const bool equal = i % 2 == 0;
+			if (!equal)
+				arena[(2u << 20) + length - 100] ^= 1;
+			stop_toggling = false;
+			times_away = 0;
+			pthread_create(&thread, NULL, toggle, (void*)(intptr_t)PROT_NONE);
+			// the word loop is at the first rows before a new thread gets going
+			while (times_away == 0)
+				;
+			bad += next_row(a, b, rowBytes, height, true) != (equal ? height : height - 1);
+			stop_toggling = true;
+			pthread_join(thread, NULL);
+		}
+		t_retry_faults = false;
+		unhit += retried == before;
+	}
+	away_us = 20;
+	printf("  %lu guest faults while the page was away\n", retried);
+	check(bad == 0 && unhit == 0 && stray == 0,
+		"a page that another thread takes away does not change the comparison's result");
+}
+
 // --- the benchmark ---
 
 static double now(void)
@@ -570,6 +831,35 @@ static void benchmark(void)
 	}
 }
 
+// equal blocks, as an unchanged screen is
+static void benchmark_compare(void)
+{
+	const uint32_t s = BIG, d = BIG + BIG_SIZE / 2;
+	memcpy((void*)(uintptr_t)d, (void*)(uintptr_t)s, 2560 * 480);
+	for (uint32_t rowBytes = 640; rowBytes <= 2560; rowBytes *= 4) {
+		set_compare_min(0);
+		const double own = bench(fn_screen_block, s, d, rowBytes, 0);
+		set_compare_min(EMU_PPC_NATIVE_COMPARE_MIN_DEFAULT);
+		printf("640x480 at %u bits, ns: own loop %.0f, a call per block %.0f\n", rowBytes / 80, own,
+			bench(fn_screen_block, s, d, rowBytes, 0));
+	}
+}
+
+// Whether the JIT runs: only it reserves a guard page after the guest's 4 GiB, and it falls back to the cached core
+static bool guard_page_reserved(void)
+{
+	FILE* maps = fopen("/proc/self/maps", "r");
+	char line[512], perms[5];
+	unsigned long start = 0;
+	bool reserved = false;
+	while (maps != NULL && fgets(line, sizeof(line), maps) != NULL)
+		reserved = reserved || (sscanf(line, "%lx-%*x %4s", &start, perms) == 2 && start == 1ul << 32
+			&& strcmp(perms, "---p") == 0);
+	if (maps != NULL)
+		fclose(maps);
+	return reserved;
+}
+
 int main(int argc, char** argv)
 {
 	if (argc < 2) {
@@ -586,14 +876,24 @@ int main(int argc, char** argv)
 	fill(map_at(BIG, BIG_SIZE, PROT_READ | PROT_WRITE), BIG_SIZE, 0);
 	const uint32_t stub[] = { 0x38000000u | 252, 0x44000022u }; // li r0,252; sc 1
 	put(STUB, stub, 2);
+	// memory on both sides of the 4 GiB, so that only the call's check of the range stops there; the JIT needs what is
+	// past them for its guard page
+	const char* core = getenv("DARLING_PPC_CORE");
+	const bool jit = core == NULL || strcmp(core, "jit") == 0;
+	map_at(0xffffc000u, jit ? 16384 : 32768, PROT_READ | PROT_WRITE);
 	load_guest(argv[1]);
 	darling_ppc_invalidate(CODE, 1 << 16);
 	// as mldr reports a library's text: blocks of read-only pages run without a check that their code changed
 	mprotect((void*)(uintptr_t)CODE, 1 << 16, PROT_READ | PROT_EXEC);
 	darling_ppc_protect(CODE, 1 << 16, PROT_READ | PROT_EXEC);
+	call(STUB, 0, 0, 0, 0);
+	check(guard_page_reserved() == jit, "the core that runs is the one asked for");
+	if (failures != 0)
+		return 1;
 
 	if (argc > 2) {
 		benchmark();
+		benchmark_compare();
 		return 0;
 	}
 	test_contract();
@@ -605,5 +905,9 @@ int main(int argc, char** argv)
 	test_code_pages();
 	test_interrupt();
 	test_concurrent();
+	test_compare_contract();
+	test_compare_faults();
+	test_different_rows();
+	test_compare_concurrent();
 	return failures != 0;
 }

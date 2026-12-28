@@ -352,7 +352,7 @@ if [ -f "$dolphin_ppc_dir/CMakeLists.txt" ]; then
 			DARLING_PPC_INTERPRETED_HITS=0 DARLING_PPC_CORE=$core LD_LIBRARY_PATH=$out run_test "mldr_ppc_backend_${core}_test" "$cc" "${mldr_cflags[@]}" \
 				"$root/tests/mldr/ppc_backend.c" "-L$out" -ldarling-ppc
 		done
-		# the native copy call, with BlockMove's move compiled for ppc32, on each core
+		# the native copy and compare calls, with their guest code compiled for ppc32, on each core
 		if "$cc" --target=powerpc-linux-gnu -mcpu=750 -O2 -ffreestanding -fno-builtin -fno-pic -Wall \
 			"-I$root/src/frameworks/CoreServices/src/CarbonCore" -c -o "$out/ppc_native_copy_guest.o" \
 			"$root/tests/mldr/ppc_native_copy_guest.c"; then

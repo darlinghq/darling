@@ -66,10 +66,13 @@ int main(void)
 	const uint8_t* page = (const uint8_t*)(uintptr_t)address;
 
 	check(memcmp(page, "commpage 32-bit", 16) == 0, "signature");
-	check(be16(page + 0x1e) == 5, "version 5");
+	check(be16(page + 0x1e) == 6, "version 6");
 	const char* native_min = getenv("DARLING_PPC_NATIVE_COPY_MIN");
 	check(be32(page + 0x30) == (native_min != NULL ? (uint32_t)strtoul(native_min, NULL, 10) : 64),
 		"the shortest copy for the native copy call");
+	const char* compare_min = getenv("DARLING_PPC_NATIVE_COMPARE_MIN");
+	check(be32(page + 0x34) == (compare_min != NULL ? (uint32_t)strtoul(compare_min, NULL, 10) : 128),
+		"the shortest comparison for the native compare call");
 	long host_page_size = sysconf(_SC_PAGESIZE);
 	// Only exercises the fix where the host page size is not 4096 (the CI arm runner's is): a hardcoded 12 passes there.
 	check(page[0x28] < 32 && (1L << page[0x28]) == host_page_size, "the kernel page shift is the host's");
@@ -91,8 +94,8 @@ int main(void)
 	check(be32(page + 0x2c) == 40, "a time base tick is 40 ns");
 	int unused_zero = 1;
 	for (int i = 0x29; i < 0x40; i++)
-		unused_zero &= (i >= 0x2c && i < 0x34) || page[i] == 0;
-	check(unused_zero, "0x029-0x02b and 0x034-0x03f are unused");
+		unused_zero &= (i >= 0x2c && i < 0x38) || page[i] == 0;
+	check(unused_zero, "0x029-0x02b and 0x038-0x03f are unused");
 
 	double d;
 	uint64_t bits = be64(page + 0x40);

@@ -51,7 +51,9 @@ extern "C" {
 // Version 6 adds AltiVec: the vector registers and the VSCR of a thread, and the processor model that mldr selected.
 //
 // Version 7 adds the native copy call (EMU_PPC_NATIVE_COPY_LEV), which the backend answers itself.
-#define EMU_PPC_BACKEND_ABI_VERSION 7U
+//
+// Version 8 adds the native compare call (EMU_PPC_NATIVE_COMPARE_LEV), likewise.
+#define EMU_PPC_BACKEND_ABI_VERSION 8U
 // "sc 4": copies memory natively for the guest's memmove-like routines. r3: destination, r4: source, r5: length.
 // r0 gets the number of bytes copied, at most EMU_PPC_NATIVE_COPY_PIECE; no other register changes. The bytes are the
 // first ones of the range, or the last ones if the destination starts inside the source (memmove's direction), so that
@@ -64,6 +66,13 @@ extern "C" {
 #define EMU_PPC_NATIVE_COPY_MIN_SHIFT 256U
 // the shortest copy the commpage asks the guest to hand over, unless DARLING_PPC_NATIVE_COPY_MIN says otherwise
 #define EMU_PPC_NATIVE_COPY_MIN_DEFAULT 64U
+// "sc 5": compares memory natively. r3 and r4: the blocks, r5: length. r0 gets the number of equal bytes from the start,
+// of at most EMU_PPC_NATIVE_COPY_PIECE compared, or EMU_PPC_NATIVE_COMPARE_NONE: the guest compares itself (memory that
+// is not there, so that the guest takes its own fault). No other register changes. A call of its own rather than an
+// operand of sc 4, with its own commpage word (_COMM_PAGE_NATIVE_COMPARE_MIN): an mldr without it leaves the word 0.
+#define EMU_PPC_NATIVE_COMPARE_LEV 5U
+#define EMU_PPC_NATIVE_COMPARE_NONE 0xffffffffU
+#define EMU_PPC_NATIVE_COMPARE_MIN_DEFAULT 128U
 #define EMU_PPC_CPU_MODEL_G3 3U
 #define EMU_PPC_CPU_MODEL_G4 4U
 
