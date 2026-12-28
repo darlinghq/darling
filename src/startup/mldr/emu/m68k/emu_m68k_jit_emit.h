@@ -74,6 +74,8 @@ struct Insn
 	uint16_t off;
 	uint16_t next;
 	uint16_t opcode;
+	// up to 400 bytes of host code each, so that a block stays under kMaxCode; 0 counts as 1
+	uint16_t weight;
 	// the size of the operation in bytes
 	uint8_t size;
 	Ea from;
@@ -120,6 +122,7 @@ constexpr unsigned Bit(unsigned mode, unsigned reg) { return 1u << (mode < 7 ? m
 // the sets of effective addresses, as bits of Bit()
 constexpr unsigned kAll12 = 0xFFF;
 constexpr unsigned kDataAlterable = 0x1FD;
+constexpr unsigned kMemoryAlterable = 0x1FC;
 constexpr unsigned kControl = 0x7E4;
 
 // The effective address of a mode and register field, whose extension words are at `off`, if it is one of `allowed`;
@@ -164,7 +167,11 @@ inline int32_t Step(const Ea& ea, unsigned size)
 }
 
 // The Emitter's registers: S0 the guest's registers, S1 the State, S2 the address of a memory operand, S3 the value that
-// goes to or comes from it. R0 to R3 are free between its calls; Access clobbers them.
+// goes to or comes from it, S4 and S5 the emit function's own. R0 to R3 are free between calls of the Emitter; Access
+// clobbers them, the S registers survive it.
+//
+// An instruction changes nothing of the guest before its last access that can fault: such a fault, and Interpret, have the
+// interpreter run the whole instruction again. Flags are written after the last store.
 struct Emitter
 {
 	sljit_compiler* const c;
@@ -324,10 +331,30 @@ struct Emitter
 		Move(SLJIT_MOV32, ST(done), SLJIT_IMM, index);
 	}
 
-	// Leaves the block after a store that has hit its source, whose instructions are then not those compiled
-	void CheckStore(const Insn& i, uint32_t index)
+	// Leaves the instruction, the index-th of the block, to the interpreter: the block ends before it. The interpreter
+	// runs it even when it is the block's first. Its Insn must have reads = kAll or access memory.
+	void Interpret(const Insn& i, uint32_t index)
 	{
-		const uint32_t size = i.size;
+		Spend(index);
+		Leave(start + i.off);
+	}
+
+	// Interpret unless the `bytes` at S2, at most 4096, lie in one 4 KiB page. A store can still fault after a read of
+	// them succeeded (a read-only page): commit nothing before the last store.
+	void OnePage(const Insn& i, uint32_t index, uint32_t bytes)
+	{
+		if (bytes < 2)
+			return;
+		sljit_emit_op2(c, SLJIT_AND32, SLJIT_R0, 0, SLJIT_S2, 0, SLJIT_IMM, 0xFFF);
+		sljit_jump* const inside = sljit_emit_cmp(c, SLJIT_LESS_EQUAL | SLJIT_32, SLJIT_R0, 0, SLJIT_IMM, 0x1000 - bytes);
+		Interpret(i, index);
+		sljit_set_label(inside, sljit_emit_label(c));
+	}
+
+	// Leaves the block when the `size` bytes stored at S2, as a store by Access leaves it, have hit the block's source,
+	// whose instructions are then not those compiled. After the instruction's last commit.
+	void CheckStore(const Insn& i, uint32_t index, uint32_t size)
+	{
 		sljit_emit_op2(c, SLJIT_SUB32, SLJIT_R0, 0, SLJIT_S2, 0, SLJIT_IMM,
 			static_cast<sljit_s32>((start & mask) - (size - 1)));
 		sljit_jump* const missed = sljit_emit_cmp(c, SLJIT_GREATER_EQUAL | SLJIT_32, SLJIT_R0, 0, SLJIT_IMM,

@@ -76,7 +76,7 @@ void EmitMove(Emitter& e, const Insn& i, uint32_t index)
 	}
 	Flags(e, i);
 	if (i.stores)
-		e.CheckStore(i, index);
+		e.CheckStore(i, index, i.size);
 }
 
 bool DecodeForm(Source& s, uint32_t pc, uint32_t& off, uint16_t w, Insn& i)

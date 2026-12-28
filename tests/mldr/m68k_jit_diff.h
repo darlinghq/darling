@@ -90,11 +90,16 @@ void loop_at(uint32_t pc);
 // registers for a case at `pc`, SR 0x2000
 void start(uint32_t pc);
 int map_at(uint32_t a, size_t n);
-// One instruction between two others, with A0 and A1 as given. It must run in compiled code unless it faults, and then
-// the instruction before it must have.
+// One instruction between two others, with A0 and A1 as given; returns the instructions that ran in compiled code
+uint64_t run_access(const uint16_t* words, size_t n, uint32_t a0, uint32_t a1);
+// run_access, where the instruction must run in compiled code unless it faults, and then the one before it must have
 void one_access(const uint16_t* words, size_t n, uint32_t a0, uint32_t a1);
 // Runs a case of a program that stores into its own code at `pc`, with A0 and D0 as given
 void store_into_code(uint32_t pc, const uint16_t* words, size_t n, uint32_t a0, uint32_t d0);
+
+// Blocks of up to 64 of the n `words`, the JIT's largest instruction, until the arena has started over many times:
+// each is compiled, whatever is left of it. The bits `vary` of the first word, together, take any value.
+void large_blocks(const uint16_t* words, size_t n, uint16_t vary);
 
 // A random extension word that is no address of the clock
 uint16_t word(void);

@@ -164,11 +164,15 @@ size_t Translate(Block& b, uint32_t mask, const uint8_t* lowmem, void* pool, voi
 	Insn insns[kMaxInsns];
 	uint32_t n = 0;
 	uint32_t off = 0;
+	uint32_t weight = 0;
 	while (n < kMaxInsns)
 	{
 		uint32_t next = off;
 		Insn& i = insns[n];
 		if (!Decode(source, b.pc, next, i) || !source.Read(next + 4))
+			break;
+		weight += i.weight ? i.weight : 1;
+		if (weight > kMaxInsns)
 			break;
 		n++;
 		off = next;
@@ -199,7 +203,7 @@ size_t Translate(Block& b, uint32_t mask, const uint8_t* lowmem, void* pool, voi
 	sljit_compiler* const c = sljit_create_compiler(pool);
 	if (!c)
 		return 0;
-	sljit_emit_enter(c, 0, SLJIT_ARGS2V(P, P), 4, 4, 0);
+	sljit_emit_enter(c, 0, SLJIT_ARGS2V(P, P), 4, 6, 0);
 	Emitter e { c, b.pc, mask, lowmem, n, b.nbytes, sljit_emit_label(c) };
 	for (uint32_t k = 0; k < n; k++)
 		insns[k].emit(e, insns[k], k);

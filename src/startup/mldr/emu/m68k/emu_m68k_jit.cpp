@@ -146,6 +146,9 @@ bool M68kJit::Run(uint32_t pc, uint16_t opcode, uint16_t second, uint32_t mask, 
 	m_state.active = true;
 	b.code(m_reg, &m_state);
 	m_state.active = false;
+	// the first instruction was left to the interpreter
+	if (m_state.left == m_entry)
+		return false;
 	m_instructions += m_entry - m_state.left;
 	left = m_state.left;
 	next = m_state.next;

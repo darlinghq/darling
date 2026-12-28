@@ -675,7 +675,7 @@ int map_at(uint32_t a, size_t n)
 	return ok;
 }
 
-void one_access(const uint16_t* words, size_t n, uint32_t a0, uint32_t a1)
+uint64_t run_access(const uint16_t* words, size_t n, uint32_t a0, uint32_t a1)
 {
 	memcpy(at(base), pristine, GUEST_SIZE);
 	if (extra)
@@ -690,8 +690,13 @@ void one_access(const uint16_t* words, size_t n, uint32_t a0, uint32_t a1)
 	wr32(R_A(1), a1);
 	const uint64_t count = compiled_instructions();
 	compare(0);
-	check(compiled_instructions() == count + (M68K_EVENT_KIND(event) == M68K_EVENT_FAULT ? 1 : 3),
-		"an access ran in compiled code");
+	return compiled_instructions() - count;
+}
+
+void one_access(const uint16_t* words, size_t n, uint32_t a0, uint32_t a1)
+{
+	const uint64_t compiled = run_access(words, n, a0, a1);
+	check(compiled == (M68K_EVENT_KIND(event) == M68K_EVENT_FAULT ? 1 : 3), "an access ran in compiled code");
 }
 
 static void directed_switch(void)
@@ -749,6 +754,28 @@ static void directed_restart(void)
 		END(CODE + 128);
 		start(CODE);
 		compare(0);
+	}
+}
+
+void large_blocks(const uint16_t* words, size_t n, uint16_t vary)
+{
+	memcpy(at(base), pristine, GUEST_SIZE);
+	for (uint32_t i = 0; i < 1000; i++)
+	{
+		const uint32_t length = 64 - i % 16;
+		for (uint32_t k = 0; k < length; k++)
+		{
+			const uint32_t pc = CODE + 2 * n * k;
+			put(pc, words, n);
+			wr16(pc, (uint16_t) (words[0] | ((i >> (k % 8) & 7) * (vary & -vary) & vary)));
+		}
+		END(CODE + 2 * n * length);
+		start(CODE);
+		for (int r = 0; r < 8; r++)
+			wr32(R_A(r), DATA + 0x900);
+		const uint64_t count = compiled_instructions();
+		compare(0);
+		check(compiled_instructions() == count + length, "a large block is compiled");
 	}
 }
 
