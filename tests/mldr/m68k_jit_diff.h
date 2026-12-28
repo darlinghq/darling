@@ -36,7 +36,8 @@ extern uint32_t base;
 #define PUT(a, ...) do { const uint16_t w_[] = { __VA_ARGS__ }; put(a, w_, sizeof(w_) / 2); } while (0)
 #define HI(a) ((uint16_t) ((a) >> 16))
 #define LO(a) ((uint16_t) (a))
-#define END(a) PUT(a, JMPL, HI(STUBS), LO(STUBS))
+// JMP (bd.L), in the full format, which is not compiled: the counts of the cases hold
+#define END(a) PUT(a, 0x4EF0, 0x01F0, HI(STUBS), LO(STUBS))
 
 #define R_D(n) (REGS + 4 * (n))
 #define R_A(n) (REGS + 32 + 4 * (n))

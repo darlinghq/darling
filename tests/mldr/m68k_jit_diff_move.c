@@ -158,6 +158,8 @@ static void directed_24bit(void)
 	loop_at(CODE);
 	start(0xAB000000u | CODE);
 	wr32(R_D(0), 20);
+	// not -1, which the loop would leave at
+	wr32(R_D(1), 0);
 	uint64_t count = compiled_instructions();
 	compare(0);
 	// 21 passes of 4 instructions
@@ -412,29 +414,33 @@ static void directed_self_modifying(void)
 static void directed_store_across(uint32_t bits)
 {
 	const uint32_t last = (bits == 24 ? 0x1000000u : 0u) - page;
-	const struct { uint32_t pc, a0, extra; } cases[] = {
+	// with the store, D0, and the register that the changed first instruction then writes, with its sum
+	const struct { uint32_t pc, a0, extra; uint16_t store; uint32_t d0; int reg; uint32_t value; } cases[] = {
 		// into the block at 0x10000 from below, and into the one at the start of low memory's host address
-		{ 0x10000, 0xFFFE, 0x10000 }, { LOWMEM, last + page - 2, last },
+		{ 0x10000, 0xFFFE, 0x10000, 0x2080, 0x7205, 3, 16 }, { LOWMEM, last + page - 2, last, 0x2080, 0x7205, 3, 16 },
+		// MOVE.W D0,(A0), whose second byte makes MOVEQ #1,D1 a MOVEQ #1,D6
+		{ 0x10000, 0xFFFF, 0x10000, 0x3080, 0x007C, 6, 1 },
 	};
 	fresh("eager", bits);
-	for (size_t i = 0; i < 2; i++)
+	for (size_t i = 0; i < 3; i++)
 	{
 		if (!map_at(cases[i].extra, page))
 			return;
 		extra = cases[i].extra;
 		memcpy(at(base), pristine, GUEST_SIZE);
 		memset(at(extra), 0, page);
-		// MOVEQ #1,D1; ADD.L D1,D3; MOVE.L D0,(A0); ADDQ.L #1,D4; ADDQ.L #1,D5; DBF D2 back: D0 makes the first MOVEQ #5,D1
-		PUT(cases[i].pc, 0x7201, 0xD681, 0x2080, 0x5284, 0x5285, 0x51CA, 0xFFF4);
+		// MOVEQ #1,D1; ADD.L D1,D3; MOVE D0,(A0); ADDQ.L #1,D4; ADDQ.L #1,D5; DBF D2 back: D0 changes the first
+		PUT(cases[i].pc, 0x7201, 0xD681, cases[i].store, 0x5284, 0x5285, 0x51CA, 0xFFF4);
 		END(cases[i].pc + 14);
 		start(cases[i].pc);
-		wr32(R_D(0), 0x00007205);
+		wr32(R_D(0), cases[i].d0);
 		wr32(R_D(2), 3);
 		wr32(R_D(3), 0);
+		wr32(R_D(6), 0);
 		wr32(R_A(0), cases[i].a0);
 		const uint64_t count = compiled_instructions();
 		compare(0);
-		check(rd32(R_D(3)) == 16 && compiled_instructions() > count, "the changed instruction ran");
+		check(rd32(R_D(cases[i].reg)) == cases[i].value && compiled_instructions() > count, "the changed instruction ran");
 		extra = 0;
 		munmap(at(cases[i].extra), page);
 	}
@@ -445,16 +451,18 @@ static void directed_store_across(uint32_t bits)
 static void directed_store_low_end(void)
 {
 	const uint32_t pc = CODE + 0x100;
-	// MOVE.W D0,(A0) from one byte below, MOVE.L D0,(A0) from three
-	const struct { uint16_t store; uint32_t below; } cases[] = { { 0x3080, 1 }, { 0x2080, 3 } };
-	for (size_t i = 0; i < 2; i++)
+	// MOVE.W D0,(A0) from one byte below, MOVE.L D0,(A0) from three and from two
+	const struct { uint16_t store; uint32_t below, d0; } cases[] = {
+		{ 0x3080, 1, 0x4E714E78 }, { 0x2080, 3, 0x4E714E78 }, { 0x2080, 2, 0x4E717801 },
+	};
+	for (size_t i = 0; i < 3; i++)
 	{
 		memcpy(at(base), pristine, GUEST_SIZE);
 		// MOVEQ #1,D1, which the store makes MOVEQ #1,D4; MOVE D0,(A0); ADDQ.L #1,D3; DBF D2 back
 		PUT(pc, 0x7201, cases[i].store, 0x5283, 0x51CA, 0xFFF8);
 		END(pc + 10);
 		start(pc);
-		wr32(R_D(0), 0x4E714E78);
+		wr32(R_D(0), cases[i].d0);
 		wr32(R_D(2), 3);
 		wr32(R_D(4), 0);
 		wr32(R_A(0), pc - cases[i].below);

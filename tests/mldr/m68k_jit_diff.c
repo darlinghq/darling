@@ -339,6 +339,10 @@ static const struct family* random_family(void)
 	return NULL;
 }
 
+// TRAPF without an operand word, a no-operation that stays with the interpreter: random programs enter and leave
+// compiled code around it
+#define FILLER 0x51FC
+
 // A program of 1 to 32 instructions, most of them compiled ones, with branches between them and an end at stub 0
 static void program(uint32_t pc)
 {
@@ -354,7 +358,7 @@ static void program(uint32_t pc)
 		if (of[i])
 			length = of[i]->random(words[i]);
 		else
-			words[i][0] = (uint16_t) (rnd() & 1 ? NOP : 0x4840 | (rnd() & 7));   // NOP, SWAP
+			words[i][0] = FILLER;
 		off[i + 1] = off[i] + 2 * length;
 	}
 	for (int i = 0; i < n; i++)
@@ -769,6 +773,17 @@ void store_into_code(uint32_t pc, const uint16_t* words, size_t n, uint32_t a0, 
 	}
 }
 
+static void directed_filler(void)
+{
+	memcpy(at(base), pristine, GUEST_SIZE);
+	PUT(CODE, FILLER);
+	END(CODE + 2);
+	start(CODE);
+	const uint64_t count = compiled_instructions();
+	compare(0);
+	check(compiled_instructions() == count, "the random programs' filler is not compiled");
+}
+
 static void directed(void)
 {
 	if (mmap(at(EDGE), page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) != at(EDGE))
@@ -784,6 +799,7 @@ static void directed(void)
 	directed_trace();
 	directed_switch();
 	directed_restart();
+	directed_filler();
 	for (size_t f = 0; f < NFAMILIES; f++)
 		if (families[f]->directed)
 			families[f]->directed();
