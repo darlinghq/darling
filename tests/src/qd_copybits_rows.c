@@ -110,6 +110,98 @@ done:
 	DisposeGWorld(src);
 }
 
+// Random pictures, rectangles and clipping: the same copy made a row at a time and pixel by pixel writes the same bytes. The
+// copy is made pixel by pixel when the mask region is not a rectangle: here all of the world but the last pixel, which
+// must then stay as it was.
+static unsigned int g_random = 1;
+static int below(int n)
+{
+	g_random = g_random * 1103515245u + 12345u;
+	return (int) ((g_random >> 8) % (unsigned) n);
+}
+
+static void noise(GWorldPtr g, int depth)
+{
+	for (int y = 0; y < H; y++)
+		for (int x = 0; x < W * (depth / 8); x++)
+			at(g, 0, y, depth)[x] = (unsigned char) below(256);
+}
+
+static Rect some_rect(int w, int h)
+{
+	Rect r;
+	r.left = (short) (below(W + 8) - 4);
+	r.top = (short) (below(H + 8) - 4);
+	r.right = (short) (r.left + w);
+	r.bottom = (short) (r.top + h);
+	return r;
+}
+
+static void compare(int depth)
+{
+	GWorldPtr src = mk(depth), fast = mk(depth), slow = mk(depth);
+	static unsigned char before[H][W * 4];
+	CGrafPtr port;
+	GDHandle device;
+	GetGWorld(&port, &device);
+	int length = W * (depth / 8), bytes = depth / 8;
+	RgnHandle holed = NewRgn(), corner = NewRgn();
+	Rect world = {-64, -64, 64, 64}, last = {H - 1, W - 1, H, W};
+	RectRgn(holed, &world);
+	RectRgn(corner, &last);
+	DiffRgn(holed, corner, holed);
+	if (IsRegionRectangular(holed)) {
+		printf("FAIL: the mask region is rectangular\n");
+		g_failures++;
+	}
+	for (int round = 0; round < 3000; round++) {
+		Boolean overlap = round % 5 == 4;
+		noise(src, depth);
+		noise(fast, depth);
+		for (int y = 0; y < H; y++) {
+			memcpy(at(slow, 0, y, depth), at(fast, 0, y, depth), length);
+			if (overlap) {
+				memcpy(at(slow, 0, y, depth), at(src, 0, y, depth), length);
+				memcpy(at(fast, 0, y, depth), at(src, 0, y, depth), length);
+			}
+			memcpy(before[y], at(slow, 0, y, depth), length);
+		}
+		int w = 1 + below(W + 4), h = 1 + below(H + 4);
+		// one copy in four is scaled, and takes the pixel by pixel way both times
+		int sw = round % 4 == 3 ? 1 + below(W) : w, sh = round % 4 == 3 ? 1 + below(H) : h;
+		Rect s = some_rect(sw, sh), d = some_rect(w, h), clip = some_rect(1 + below(W), 1 + below(H));
+		short mode = round % 2 ? ditherCopy : srcCopy;
+		SetGWorld(fast, NULL);
+		if (round % 3 == 0)
+			ClipRect(&clip);
+		else
+			ClipRect(&world);
+		CopyBits(GetPortBitMapForCopyBits(overlap ? fast : src), GetPortBitMapForCopyBits(fast), &s, &d, mode, NULL);
+		SetGWorld(slow, NULL);
+		if (round % 3 == 0)
+			ClipRect(&clip);
+		else
+			ClipRect(&world);
+		CopyBits(GetPortBitMapForCopyBits(overlap ? slow : src), GetPortBitMapForCopyBits(slow), &s, &d, mode, holed);
+		for (int y = 0; y < H; y++) {
+			int n = y == H - 1 ? length - bytes : length;
+			if (memcmp(at(fast, 0, y, depth), at(slow, 0, y, depth), n) != 0
+					|| (y == H - 1 && memcmp(at(slow, W - 1, y, depth), before[y] + length - bytes, bytes) != 0)) {
+				printf("FAIL: depth %d, round %d, row %d: the two ways differ\n", depth, round, y);
+				g_failures++;
+				round = 3000;
+				break;
+			}
+		}
+	}
+	SetGWorld(port, device);
+	DisposeRgn(holed);
+	DisposeRgn(corner);
+	DisposeGWorld(slow);
+	DisposeGWorld(fast);
+	DisposeGWorld(src);
+}
+
 int main(void)
 {
 	setbuf(stdout, NULL);
@@ -128,6 +220,9 @@ int main(void)
 		run_case(__LINE__, n, true, 0, 0, part, NULL, NULL);
 		run_case(__LINE__, n, true, 5, 3, part, &clip, NULL);
 	}
+	compare(8);
+	compare(16);
+	compare(32);
 	if (g_failures) { printf("FAIL qd_copybits_rows: %d failure(s)\n", g_failures); return 1; }
 	printf("PASS qd_copybits_rows\n");
 	return 0;
