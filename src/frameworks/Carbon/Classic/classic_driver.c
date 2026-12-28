@@ -767,9 +767,12 @@ int classic_driver_open_id(int16_t id, const uint8_t *display_name, int16_t *ref
 	return install_resource(id_resource(id), id, display_name, 1, NULL, ref_num, result);
 }
 
+/* Whether the calls for this reference number are the Device Manager's: a driver is open, or DriverInstall made its DCE. */
 int classic_driver_has_ref(int16_t ref_num)
 {
-	return entry_of(ref_num) != NULL;
+	const int unit = unit_of(ref_num);
+
+	return entry_of(ref_num) != NULL || (unit >= 0 && drivers.installed[unit] != NULL);
 }
 
 void *classic_driver_dce(int16_t ref_num)
