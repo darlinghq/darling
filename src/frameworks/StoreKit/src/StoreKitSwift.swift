@@ -41,6 +41,7 @@ public enum AppStore {
     }
 
 #if canImport(UIKit)
+    // There is no App Store to ask for a rating. The documented contract allows that no sheet appears.
     @MainActor
     public static func requestReview(in scene: UIWindowScene) {
         _ = scene

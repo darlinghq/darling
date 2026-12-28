@@ -27,4 +27,5 @@ add_framework(MediaAccessibility
         CoreFoundation
         CoreGraphics
         CoreText
+        ImageIO
 )
