@@ -25,37 +25,13 @@ namespace m68k_jit
 {
 namespace
 {
-// the flags in the order of their bits in the CCR
-constexpr struct
-{
-	uint8_t flag;
-	sljit_sw off;
-} kCcr[] = { { kC, SR(c) }, { kV, SR(v) }, { kZ, SR(z) }, { kN, SR(n) }, { kX, SR(x) } };
-
-// S3 = the operand. The address register of a memory operand is the caller's to commit.
-void Fetch(Emitter& e, const Insn& i, uint32_t index, const Ea& ea)
-{
-	if (ea.mode == Mode::Dn)
-		e.Move(SLJIT_MOV32, SLJIT_S3, 0, REG(D(ea.reg)));
-	else if (ea.mode == Mode::Imm)
-		e.Constant(SLJIT_S3, static_cast<uint32_t>(ea.disp));
-	else
-	{
-		e.Mark(i, index);
-		e.Address(ea, i.size, { -1, 0 });
-		if (i.stores)
-			e.OnePage(i, index, i.size);
-		e.Access(i.size, false);
-	}
-}
-
 // `op` of the Insn is the host's operation. It is commutative, so S3 takes the operand that can be in memory.
 void EmitLogic(Emitter& e, const Insn& i, uint32_t index)
 {
 	const bool to_memory = InMemory(i.to);
 	const Ea& first = to_memory ? i.to : i.from;
 	const Ea& second = to_memory ? i.from : i.to;
-	Fetch(e, i, index, first);
+	e.Fetch(i, index, first);
 	if (second.mode == Mode::Imm)
 		sljit_emit_op2(e.c, i.op, SLJIT_S3, 0, SLJIT_S3, 0, SLJIT_IMM, second.disp);
 	else
@@ -64,7 +40,7 @@ void EmitLogic(Emitter& e, const Insn& i, uint32_t index)
 		e.Access(i.size, true);
 	e.Commit(Emitter::Advance(first, i.size));
 	if (!to_memory)
-		e.Move(i.size == 1 ? SLJIT_MOV_U8 : i.size == 2 ? SLJIT_MOV_U16 : SLJIT_MOV32, REG(D(i.to.reg)), SLJIT_S3, 0);
+		e.Move(MovOf(i.size), REG(D(i.to.reg)), SLJIT_S3, 0);
 	e.TestFlags(SLJIT_S3, i.size, i.writes);
 	if (to_memory)
 		e.CheckStore(i, index, i.size);
@@ -85,16 +61,9 @@ void EmitCcrImmediate(Emitter& e, const Insn& i, uint32_t)
 
 void EmitToCcr(Emitter& e, const Insn& i, uint32_t index)
 {
-	Fetch(e, i, index, i.from);
+	e.Fetch(i, index, i.from);
 	e.Commit(Emitter::Advance(i.from, i.size));
-	for (unsigned bit = 0; bit < 5; bit++)
-	{
-		if (!(i.writes & kCcr[bit].flag))
-			continue;
-		sljit_emit_op2(e.c, SLJIT_LSHR32, SLJIT_R0, 0, SLJIT_S3, 0, SLJIT_IMM, bit);
-		sljit_emit_op2(e.c, SLJIT_AND32, SLJIT_R0, 0, SLJIT_R0, 0, SLJIT_IMM, 1);
-		e.StoreByte(kCcr[bit].off, SLJIT_R0, 0);
-	}
+	e.StoreCcr(SLJIT_S3, i.writes);
 }
 
 void EmitFromCcr(Emitter& e, const Insn& i, uint32_t index)

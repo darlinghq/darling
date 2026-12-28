@@ -28,16 +28,6 @@ namespace
 // `op` of the Insn is type * 2 + 1 for a shift to the left, with the type as the opcode has it
 enum { kArithmetic, kLogical, kExtended, kRotate };
 
-sljit_s32 ZeroExtend(unsigned size)
-{
-	return size == 1 ? SLJIT_MOV_U8 : size == 2 ? SLJIT_MOV_U16 : SLJIT_MOV_U32;
-}
-
-sljit_s32 SignExtend(unsigned size)
-{
-	return size == 1 ? SLJIT_MOV_S8 : size == 2 ? SLJIT_MOV_S16 : SLJIT_MOV_S32;
-}
-
 // Shifts S4, the zero-extended operand, by S5 places, 0 to 63, into the low bytes of S3, and leaves the new C in R3.
 // The work is done in 64 bits, where no count needs a case of its own.
 void Shift(Emitter& e, const Insn& i)

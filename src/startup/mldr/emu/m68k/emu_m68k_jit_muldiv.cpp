@@ -34,31 +34,14 @@ constexpr int32_t kWide = 0x400;
 // Extends a factor, a divisor or a quotient from the operation's size to the host's word
 sljit_s32 Extend(const Insn& i)
 {
-	if (i.op & kSigned)
-		return i.size == 2 ? SLJIT_MOV_S16 : SLJIT_MOV_S32;
-	return i.size == 2 ? SLJIT_MOV_U16 : SLJIT_MOV_U32;
-}
-
-// The operand into S3; the step of its (An)+ or -(An) is left to be committed
-void Fetch(Emitter& e, const Insn& i, uint32_t index)
-{
-	if (i.from.mode == Mode::Dn)
-		e.Move(SLJIT_MOV32, SLJIT_S3, 0, REG(D(i.from.reg)));
-	else if (i.from.mode == Mode::Imm)
-		e.Constant(SLJIT_S3, static_cast<uint32_t>(i.from.disp));
-	else
-	{
-		e.Mark(i, index);
-		e.Address(i.from, i.size, { -1, 0 });
-		e.Access(i.size, false);
-	}
+	return i.op & kSigned ? SignExtend(i.size) : ZeroExtend(i.size);
 }
 
 void EmitMul(Emitter& e, const Insn& i, uint32_t index)
 {
 	sljit_compiler* const c = e.c;
 	const unsigned dl = (i.op >> 12) & 7;
-	Fetch(e, i, index);
+	e.Fetch(i, index, i.from);
 	e.Commit(Emitter::Advance(i.from, i.size));
 	e.Move(Extend(i), SLJIT_R0, 0, SLJIT_S3, 0);
 	e.Move(Extend(i), SLJIT_R1, 0, REG(D(dl)));
@@ -99,7 +82,7 @@ void EmitDiv(Emitter& e, const Insn& i, uint32_t index)
 	const unsigned dl = (i.op >> 12) & 7;
 	const unsigned dh = i.op & 7;
 	const bool sign = i.op & kSigned;
-	Fetch(e, i, index);
+	e.Fetch(i, index, i.from);
 	e.Move(Extend(i), SLJIT_R1, 0, SLJIT_S3, 0);
 	sljit_jump* const nonzero = sljit_emit_cmp(c, SLJIT_NOT_EQUAL, SLJIT_R1, 0, SLJIT_IMM, 0);
 	e.Interpret(i, index);

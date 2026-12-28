@@ -65,9 +65,8 @@ void EmitMove(Emitter& e, const Insn& i, uint32_t index)
 	}
 	e.Commit(source);
 	e.Commit(Emitter::Advance(i.to, i.size));
-	const sljit_s32 mov = i.size == 1 ? SLJIT_MOV_U8 : i.size == 2 ? SLJIT_MOV_U16 : SLJIT_MOV32;
 	if (i.to.mode == Mode::Dn)
-		e.Move(mov, REG(D(i.to.reg)), SLJIT_S3, 0);
+		e.Move(MovOf(i.size), REG(D(i.to.reg)), SLJIT_S3, 0);
 	else if (i.to.mode == Mode::An)
 	{
 		if (i.size == 2)

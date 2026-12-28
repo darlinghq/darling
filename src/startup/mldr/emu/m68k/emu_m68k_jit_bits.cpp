@@ -106,7 +106,7 @@ void EmitExtend(Emitter& e, const Insn& i, uint32_t)
 	e.Move(i.op, SLJIT_R0, 0, REG(dn));
 	if (i.value)
 		sljit_emit_op2(e.c, SLJIT_ROTL32, SLJIT_R0, 0, SLJIT_R0, 0, SLJIT_IMM, 16);
-	e.Move(i.size == 2 ? SLJIT_MOV_U16 : SLJIT_MOV32, REG(dn), SLJIT_R0, 0);
+	e.Move(MovOf(i.size), REG(dn), SLJIT_R0, 0);
 	e.TestFlags(SLJIT_R0, i.size, i.writes);
 }
 

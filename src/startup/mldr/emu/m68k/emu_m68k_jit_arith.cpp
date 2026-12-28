@@ -151,8 +151,7 @@ void EmitArith(Emitter& e, const Insn& i, uint32_t index)
 		return;
 	if (shift)
 		sljit_emit_op2(c, SLJIT_LSHR32, SLJIT_R2, 0, SLJIT_R2, 0, SLJIT_IMM, shift);
-	const sljit_s32 mov = size == 1 ? SLJIT_MOV_U8 : size == 2 ? SLJIT_MOV_U16 : SLJIT_MOV32;
-	e.Move(mov, REG(address ? A(i.to.reg) : D(i.to.reg)), SLJIT_R2, 0);
+	e.Move(MovOf(size), REG(address ? A(i.to.reg) : D(i.to.reg)), SLJIT_R2, 0);
 }
 
 // The operands of the lines 9 (SUB), B (CMP) and D (ADD)

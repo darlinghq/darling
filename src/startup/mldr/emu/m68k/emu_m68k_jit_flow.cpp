@@ -71,17 +71,9 @@ void EmitReturn(Emitter& e, const Insn& i, uint32_t index)
 	e.Access(4, false);
 	e.Move(SLJIT_MOV32, SLJIT_S4, 0, SLJIT_S3, 0);
 	e.CheckTarget(i, index);
+	// RTR ends its block, so all of its flags are live
 	if (ccr)
-	{
-		// from bit 0 on
-		const sljit_sw flags[] = { SR(c), SR(v), SR(z), SR(n), SR(x) };
-		for (int bit = 0; bit < 5; bit++)
-		{
-			sljit_emit_op2(e.c, SLJIT_LSHR32, SLJIT_R0, 0, SLJIT_S5, 0, SLJIT_IMM, bit);
-			sljit_emit_op2(e.c, SLJIT_AND32, SLJIT_R0, 0, SLJIT_R0, 0, SLJIT_IMM, 1);
-			e.StoreByte(flags[bit], SLJIT_R0, 0);
-		}
-	}
+		e.StoreCcr(SLJIT_S5, i.writes);
 	e.Commit({ 7, i.value });
 	e.Jump(index);
 }

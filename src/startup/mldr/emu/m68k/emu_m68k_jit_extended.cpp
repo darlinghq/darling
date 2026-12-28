@@ -50,11 +50,6 @@ uint32_t Sbcd(uint32_t src, uint32_t dst, uint32_t x)
 	return (result & 0xFF) | borrow << 8;
 }
 
-sljit_s32 MoveOf(unsigned size)
-{
-	return size == 1 ? SLJIT_MOV_U8 : size == 2 ? SLJIT_MOV_U16 : SLJIT_MOV_U32;
-}
-
 void StoreBit(Emitter& e, unsigned bit, sljit_sw off, uint8_t also = 0, sljit_sw also_off = 0)
 {
 	sljit_emit_op2(e.c, SLJIT_LSHR, SLJIT_R0, 0, SLJIT_R0, 0, SLJIT_IMM, bit);
@@ -130,7 +125,7 @@ void EmitExtended(Emitter& e, const Insn& i, uint32_t index)
 {
 	const bool unary = i.value;
 	const bool memory = InMemory(i.to);
-	const sljit_s32 mov = MoveOf(i.size);
+	const sljit_s32 mov = ZeroExtend(i.size);
 	const sljit_s32 operand = unary ? SLJIT_S4 : SLJIT_S5;
 	Pending source { -1, 0 };
 	if (memory)
@@ -216,7 +211,7 @@ void EmitPack(Emitter& e, const Insn& i, uint32_t index)
 		e.Add(SLJIT_S3, i.value);
 	}
 	if (!memory)
-		return e.Move(MoveOf(size), REG(D(i.to.reg)), SLJIT_S3, 0);
+		return e.Move(ZeroExtend(size), REG(D(i.to.reg)), SLJIT_S3, 0);
 	e.Address(i.to, size, source);
 	e.OnePage(i, index, size);
 	e.Access(size, true);

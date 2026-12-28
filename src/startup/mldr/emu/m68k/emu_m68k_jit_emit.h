@@ -147,11 +147,22 @@ constexpr uint8_t ConditionReads(unsigned cc)
 
 constexpr sljit_sw D(unsigned n) { return static_cast<sljit_sw>(offsetof(moira::Registers, d) + 4 * n); }
 constexpr sljit_sw A(unsigned n) { return static_cast<sljit_sw>(offsetof(moira::Registers, a) + 4 * n); }
+// the move of an operand of 1, 2 or 4 bytes; ZeroExtend and SignExtend fill the host's word
+constexpr sljit_s32 MovOf(unsigned size) { return size == 1 ? SLJIT_MOV_U8 : size == 2 ? SLJIT_MOV_U16 : SLJIT_MOV32; }
+constexpr sljit_s32 ZeroExtend(unsigned size) { return size == 4 ? SLJIT_MOV_U32 : MovOf(size); }
+constexpr sljit_s32 SignExtend(unsigned size) { return size == 1 ? SLJIT_MOV_S8 : size == 2 ? SLJIT_MOV_S16 : SLJIT_MOV_S32; }
 #define SR(flag) static_cast<sljit_sw>(offsetof(moira::Registers, sr) + offsetof(moira::StatusRegister, flag))
 #define STATE(field) static_cast<sljit_sw>(offsetof(State, field))
 // S0 holds the guest's registers, S1 the State
 #define REG(off) SLJIT_MEM1(SLJIT_S0), (off)
 #define ST(field) SLJIT_MEM1(SLJIT_S1), STATE(field)
+
+// the flags in the order of their bits in the CCR
+constexpr struct
+{
+	uint8_t flag;
+	sljit_sw off;
+} kCcr[] = { { kC, SR(c) }, { kV, SR(v) }, { kZ, SR(z) }, { kN, SR(n) }, { kX, SR(x) } };
 
 // An address register that the instruction has advanced but not written yet, since an access can still fault
 struct Pending
@@ -216,6 +227,19 @@ struct Emitter
 			StoreByte(SR(c), SLJIT_IMM, 0);
 	}
 
+	// The flags of `need` from the CCR value in src; clobbers R0
+	void StoreCcr(sljit_s32 src, uint8_t need)
+	{
+		for (unsigned bit = 0; bit < 5; bit++)
+		{
+			if (!(need & kCcr[bit].flag))
+				continue;
+			sljit_emit_op2(c, SLJIT_LSHR32, SLJIT_R0, 0, src, 0, SLJIT_IMM, bit);
+			sljit_emit_op2(c, SLJIT_AND32, SLJIT_R0, 0, SLJIT_R0, 0, SLJIT_IMM, 1);
+			StoreByte(kCcr[bit].off, SLJIT_R0, 0);
+		}
+	}
+
 	void Constant(sljit_s32 reg, uint32_t value)
 	{
 		Move(SLJIT_MOV32, reg, 0, SLJIT_IMM, static_cast<sljit_s32>(value));
@@ -267,7 +291,7 @@ struct Emitter
 		sljit_emit_op2(c, SLJIT_SUB32, SLJIT_R0, 0, SLJIT_S2, 0, SLJIT_IMM, M68K_LOWMEM_SIZE);
 		sljit_jump* const slow = sljit_emit_cmp(c, SLJIT_GREATER | SLJIT_32, SLJIT_R0, 0, SLJIT_IMM,
 			static_cast<sljit_s32>(mask - (size - 1) - M68K_LOWMEM_SIZE));
-		const sljit_s32 mov = size == 1 ? SLJIT_MOV_U8 : size == 2 ? SLJIT_MOV_U16 : SLJIT_MOV32;
+		const sljit_s32 mov = MovOf(size);
 		const sljit_s32 swap = size == 2 ? SLJIT_REV_U16 : SLJIT_REV32;
 		if (store)
 		{
@@ -307,6 +331,24 @@ struct Emitter
 			Move(SLJIT_MOV32, SLJIT_S3, 0, SLJIT_R0, 0);
 		}
 		sljit_set_label(done, sljit_emit_label(c));
+	}
+
+	// S3 = the operand: Dn, the immediate, or memory, which before a store has to lie in one page. The address register
+	// of a memory operand is the caller's to commit.
+	void Fetch(const Insn& i, uint32_t index, const Ea& ea)
+	{
+		if (ea.mode == Mode::Dn)
+			Move(SLJIT_MOV32, SLJIT_S3, 0, REG(D(ea.reg)));
+		else if (ea.mode == Mode::Imm)
+			Constant(SLJIT_S3, static_cast<uint32_t>(ea.disp));
+		else
+		{
+			Mark(i, index);
+			Address(ea, i.size, { -1, 0 });
+			if (i.stores)
+				OnePage(i, index, i.size);
+			Access(i.size, false);
+		}
 	}
 
 	void Commit(const Pending& pending)

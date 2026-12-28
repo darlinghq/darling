@@ -34,18 +34,9 @@ void EmitMoveToSr(Emitter& e, const Insn& i, uint32_t index)
 	sljit_jump* const supervisor = sljit_emit_cmp(c, SLJIT_NOT_EQUAL, SLJIT_R0, 0, SLJIT_IMM, 0);
 	e.Interpret(i, index);
 	sljit_set_label(supervisor, sljit_emit_label(c));
-	if (i.from.mode == Mode::Dn)
-		e.Move(SLJIT_MOV32, SLJIT_S3, 0, REG(D(i.from.reg)));
-	else if (i.from.mode == Mode::Imm)
-		e.Constant(SLJIT_S3, static_cast<uint32_t>(i.from.disp));
-	else
-	{
-		e.Mark(i, index);
-		e.Address(i.from, 2, { -1, 0 });
-		e.Access(2, false);
-		// before SetSr, which can exchange A7
-		e.Commit(Emitter::Advance(i.from, 2));
-	}
+	e.Fetch(i, index, i.from);
+	// before SetSr, which can exchange A7
+	e.Commit(Emitter::Advance(i.from, i.size));
 	e.Move(SLJIT_MOV_P, SLJIT_R0, 0, ST(engine));
 	e.Move(SLJIT_MOV32, SLJIT_R1, 0, SLJIT_S3, 0);
 	sljit_emit_icall(c, SLJIT_CALL, SLJIT_ARGS2(32, P, 32), SLJIT_IMM, SLJIT_FUNC_ADDR(SetSr));
@@ -62,6 +53,7 @@ bool DecodeSr(Source& s, uint32_t pc, uint32_t& off, uint16_t w, Insn& i)
 	if ((w & 0xFFC0) != 0x46C0 || !DecodeEa(s, pc, off, (w >> 3) & 7, w & 7, 2, kAll12 & ~Bit(1, 0), i.from))
 		return false;
 	i.emit = EmitMoveToSr;
+	i.size = 2;
 	// it can leave the block, with the SR from before it in user mode
 	i.reads = kAll;
 	i.loads = InMemory(i.from);

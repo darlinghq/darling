@@ -88,7 +88,7 @@ void EmitMovem(Emitter& e, const Insn& i, uint32_t index)
 		if (load)
 		{
 			// the address was taken before the first register changes
-			e.Move(i.size == 2 ? SLJIT_MOV_U16 : SLJIT_MOV32, SLJIT_R0, 0, SLJIT_MEM1(SLJIT_S2), at);
+			e.Move(MovOf(i.size), SLJIT_R0, 0, SLJIT_MEM1(SLJIT_S2), at);
 			e.Move(i.size == 2 ? SLJIT_REV_S16 : SLJIT_REV32, SLJIT_R0, 0, SLJIT_R0, 0);
 			e.Move(SLJIT_MOV32, REG(Register(n)), SLJIT_R0, 0);
 		}
@@ -98,9 +98,9 @@ void EmitMovem(Emitter& e, const Insn& i, uint32_t index)
 			if (ea.mode == Mode::PreDec && n == 8u + ea.reg)
 				sljit_emit_op2(e.c, SLJIT_ADD32, SLJIT_R0, 0, SLJIT_S4, 0, SLJIT_IMM, bytes - i.size);
 			else
-				e.Move(i.size == 2 ? SLJIT_MOV_U16 : SLJIT_MOV32, SLJIT_R0, 0, REG(Register(n)));
+				e.Move(MovOf(i.size), SLJIT_R0, 0, REG(Register(n)));
 			e.Move(i.size == 2 ? SLJIT_REV_U16 : SLJIT_REV32, SLJIT_R0, 0, SLJIT_R0, 0);
-			e.Move(i.size == 2 ? SLJIT_MOV_U16 : SLJIT_MOV32, SLJIT_MEM1(SLJIT_S2), at, SLJIT_R0, 0);
+			e.Move(MovOf(i.size), SLJIT_MEM1(SLJIT_S2), at, SLJIT_R0, 0);
 		}
 		at += i.size;
 	}
@@ -140,7 +140,7 @@ void EmitMovep(Emitter& e, const Insn& i, uint32_t index)
 		}
 	}
 	if (load)
-		e.Move(i.size == 2 ? SLJIT_MOV_U16 : SLJIT_MOV32, REG(D(i.op)), SLJIT_R0, 0);
+		e.Move(MovOf(i.size), REG(D(i.op)), SLJIT_R0, 0);
 	else
 		e.CheckStore(i, index, len);
 }
