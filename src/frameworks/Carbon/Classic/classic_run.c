@@ -126,6 +126,7 @@ struct run {
 		uint32_t stub, ret, d0, a0;
 	} recent[8];
 	unsigned nrecent;
+	uint16_t dispatcher[CLASSIC_DISPATCH_SIZE / 2];  /* the dispatcher as built, to report a run that wrote over it */
 	struct tstate *serving; /* the state that serves the trap now (the engine's thread's), for a routine of the loader that runs the program's code */
 };
 
@@ -784,6 +785,17 @@ static void report_state(struct run *r, struct tstate *t, uint32_t pc)
 				reg32(t, offsetof(struct m68k_regs, d) + 4 * (i + k)));
 		fprintf(r->err, "  %s:%s\n", i ? "A0-A7" : "D0-D7", line);
 	}
+	/* a Macintosh has the dispatcher in ROM; here a stray write can change it */
+	{
+		const uint8_t *now = r->l->img.support.host + CLASSIC_DISPATCH_OFFSET, *then = (const uint8_t *)r->dispatcher;
+
+		for (i = 0, used = 0; i < sizeof r->dispatcher && used < 8; i += 2)
+			if (memcmp(now + i, then + i, 2)) {
+				fprintf(r->err, "  the trap dispatcher was written over at 0x%08x: %04x, was %04x\n",
+					r->l->img.support.address + CLASSIC_DISPATCH_OFFSET + i, classic_get16(now + i), classic_get16(then + i));
+				used++;
+			}
+	}
 	/* an exception's frame and the return addresses above it */
 	fprintf(r->err, "  stack at A7:%s\n", words_at(r, sp, 24, line, sizeof line));
 	for (i = 0; i < count; i++) {
@@ -1104,6 +1116,7 @@ static int pump(struct run *r, struct tstate *t)
 			fprintf(r->err, "LaunchCFMApp: %s: memory fault accessing 0x%08x (%s, %u bytes) at pc %s\n", r->path,
 				m68k_fault_address(r->ctx), (M68K_EVENT_ARG(event) & M68K_FAULT_WRITE) ? "write" : "read",
 				M68K_EVENT_ARG(event) & 0xFFu, where(r, pc, at, sizeof at));
+			report_state(r, t, pc);
 			return PUMP_FAIL;
 		default:
 			stop(r, "the engine ended the run unexpectedly", pc);
@@ -2637,6 +2650,7 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	struct classic_error e;
 	int status;
 
+	memcpy(r.dispatcher, l->img.support.host + CLASSIC_DISPATCH_OFFSET, sizeof r.dispatcher);
 	pthread_mutex_init(&r.lock, NULL);
 	r.report_unserved = getenv(CLASSIC_UNSERVED_ENV) != NULL && !strcmp(getenv(CLASSIC_UNSERVED_ENV), "report");
 	if (pthread_once(&states_once, states_key_make) != 0 || !states_key_ok || !host->map(host->ctx, REG_BLOCK_BYTES, &r.main.regs, &r.main.regs_at)) {
