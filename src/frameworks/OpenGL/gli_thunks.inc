@@ -1185,13 +1185,15 @@ static void gli_pixel_mapusv(GLIContext rend, GLenum a0, GLsizei a1, const GLush
 }
 static void gli_pixel_storef(GLIContext rend, GLenum a0, GLfloat a1) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLfloat)) gli_host(194))(a0, a1);
+    extern void override_glPixelStoref(GLenum, GLfloat);
+    override_glPixelStoref(a0, a1);
     if (acquired == 2)
         gl_release_transient();
 }
 static void gli_pixel_storei(GLIContext rend, GLenum a0, GLint a1) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLint)) gli_host(195))(a0, a1);
+    extern void override_glPixelStorei(GLenum, GLint);
+    override_glPixelStorei(a0, a1);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -1864,7 +1866,8 @@ static void gli_tex_sub_image1D(GLIContext rend, GLenum a0, GLint a1, GLint a2, 
 }
 static void gli_tex_sub_image2D(GLIContext rend, GLenum a0, GLint a1, GLint a2, GLint a3, GLsizei a4, GLsizei a5, GLenum a6, GLenum a7, const GLvoid *a8) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const GLvoid *)) gli_host(307))(a0, a1, a2, a3, a4, a5, a6, a7, a8);
+    extern void override_glTexSubImage2D(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const GLvoid *);
+    override_glTexSubImage2D(a0, a1, a2, a3, a4, a5, a6, a7, a8);
     if (acquired == 2)
         gl_release_transient();
 }

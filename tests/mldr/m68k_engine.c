@@ -203,10 +203,10 @@ static void test_instructions_jit(void)
 {
 	const char* env = getenv("DARLING_M68K_JIT");
 	char* was = env ? strdup(env) : NULL;
-	const char* modes[] = { NULL, "1", "eager" };
+	const char* modes[] = { "0", NULL, "1", "eager" };
 	const uint32_t bad = CODE + 0x4000;
 	guard_page(bad);
-	for (int i = 0; i < 3; i++)
+	for (int i = 0; i < 4; i++)
 	{
 		if (modes[i])
 			setenv("DARLING_M68K_JIT", modes[i], 1);
@@ -222,8 +222,10 @@ static void test_instructions_jit(void)
 			"interpreted and compiled code count alike, up to a fault");
 #ifdef M68K_JIT
 		uint64_t blocks = 0, compiled = 0;
-		if (modes[i])
+		if (i)
 			check(m68k_jit_stats(ctx, &blocks, &compiled) && compiled > 2000, "the loop ran in compiled code");
+		else
+			check(!m68k_jit_stats(ctx, &blocks, &compiled), "the interpreter alone ran the loop");
 #endif
 		m68k_destroy(ctx);
 	}

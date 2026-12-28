@@ -20,6 +20,7 @@
 	.set _VRemove, 0xA034
 	.set _TickCount, 0xA975
 	.set CurrentA5, 0x904
+	.set VBLQueue, 0x160		| QHdr: flags word, head, tail (Inside Macintosh: Processes)
 
 | The jump table: A5 offset of the table (CODE 0 header), one 8-byte entry (main, segment 1).
 	.set JT_OFFSET, 32
@@ -38,8 +39,12 @@
 	.set R_RUNS, 8			| word: the runs of the task in that time
 	.set R_AGAIN, 10		| word: the runs in about 30 ticks after a last VInstall, the count left as VRemove left it
 	.set R_ERR, 12			| word: the results of VInstall and VRemove, or-ed (0)
+	.set R_QUEUE, 14		| word: what was wrong with the queue in low memory (0)
 	.set G_TASK, -380		| 14 bytes: the VBL task
 	.set G_COUNT, -366		| word: the task's runs, kept in the program's globals
+	.set G_A0, -384		| long: A0 of the task's last run
+	.set G_PASSED, -388		| long: the address the program passes for the task
+	.set G_TASK2, -404		| 14 bytes: a second task, which never runs
 	.set BELOW_A5, 468
 	.set RECORD_SIZE, 16
 	.set RECORD_MAGIC, 0x56425231

@@ -436,7 +436,7 @@
         raise += bounds.origin.y;
     }
     NSRect line = [layoutManager lineFragmentRectForGlyphAtIndex: glyphIndex effectiveRange: NULL];
-    return NSMaxY(line) - [layoutManager locationForGlyphAtIndex: glyphIndex].y - raise;
+    return NSHeight(line) - [layoutManager locationForGlyphAtIndex: glyphIndex].y - raise;
 }
 
 - (NSTextTab *) textTabForGlyphLocation: (CGFloat) location

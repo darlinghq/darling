@@ -40,6 +40,7 @@
 #include "classic_zone.h"
 #include "classic_windows.h"
 #include "classic_callable.h"
+#include "classic_dcmp.h"
 #include "emu_m68k.h"
 #include "classic_trace.h"
 
@@ -2705,6 +2706,7 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	l->env.checked_resource = checked_resource;
 	l->code_hook_ctx = &r;
 	classic_callable_begin(&l->env);
+	classic_dcmp_install();
 	route_mixed_mode(&r);
 	engine_lock(&r);
 	take_reopen_events();

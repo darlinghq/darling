@@ -630,7 +630,7 @@ void SysBeep(int16_t n)
 	if (n == 16) {  /* the VBL thread's wrapper, and the task: 100 ms for a tick to reach it */
 		vbl_real = l->env.call68k_irq;
 		l->env.call68k_irq = vbl_wrap;
-		(void)classic_VInstall((void *)(uintptr_t)vbl.task);
+		(void)classic_VInstall(vbl.task);
 		usleep(100000);
 	}
 	if (n == 14) {
@@ -699,7 +699,7 @@ void SysBeep(int16_t n)
 			is68k.yes[i] = l->env.is_68k_address(l->env.call_ctx, is68k.at[i]);
 	}
 	if (n == 11) {  /* a VBL task whose count is 1 is queued with the application's mask at 7: the next tick would run it */
-		vbl.err = classic_VInstall((void *)(uintptr_t)vbl.task);
+		vbl.err = classic_VInstall(vbl.task);
 		usleep(100000);
 		vbl.in_trap = rd32(current, vbl.task - 0x40);   /* OUT: what the routine stores */
 	}
@@ -950,7 +950,7 @@ static void check_program_work(enum classic_model model, const char *label)
 /* A program that computes in compiled code is told to the Classic layer like an interpreted one */
 static void check_compiled_work(void)
 {
-	static const char *const modes[] = { NULL, "1", "eager" };
+	static const char *const modes[] = { "0", NULL, "1", "eager" };
 	static struct sc s;
 	const char *env = getenv("DARLING_M68K_JIT");
 	char *was = env ? strdup(env) : NULL;
@@ -958,7 +958,7 @@ static void check_compiled_work(void)
 	uint32_t interpreted = 0;
 	int i;
 
-	for (i = 0; i < 3; i++) {
+	for (i = 0; i < 4; i++) {
 		if (modes[i])
 			setenv("DARLING_M68K_JIT", modes[i], 1);
 		else

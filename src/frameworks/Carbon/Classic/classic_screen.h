@@ -59,7 +59,8 @@
    colours, or a depth setting of 4 and more), 512x342 for one that gets 1 or 2 bits; ClassicScreenSize.<creator> and ClassicScreenSize win
    ("auto" for an application stops the lookup).
    The launcher then prints one line on the standard error output that says which depth the program got and why, and where the user
-   chooses another (classic_screen_depth_note); none when a setting decided. It says so when the depth is the remembered one.
+   chooses another (classic_screen_depth_note). It says so when the depth is the remembered one. When a setting decided the depth, the line is
+   printed only if Automatic would have given another one, and names the setting.
 
    The launcher records every application it starts in ClassicKnownPrograms (a dictionary: creator code to the name of the
    application's file), for System Settings to list the programs that can be given settings of their own. */
@@ -145,11 +146,12 @@ int classic_screen_keeps_depth(int launch_depth, int depth);
 /* Whether the depth of programs with this creator code can be remembered: a printable code that is not '????' or blank */
 int classic_screen_creator_keeps(uint32_t creator);
 
-/* The line the launcher prints when Automatic chose the depth of a 68K application, or when the depth is a remembered one: the program's
+/* The line the launcher prints when Automatic chose the depth of a 68K application, when the depth is a remembered one, or when a setting
+   (its key in setting, else NULL) gives another depth than automatic: the program's
    name, its creator code, the depth, the reason (remembered, or evidence: the colour resources found, as text, or empty) and where to
    choose another. The length snprintf gives. */
 int classic_screen_depth_note(char *text, size_t size, const char *name, uint32_t creator, int depth, int remembered, const char *evidence,
-	int width, int height, int size_set);
+	int width, int height, int size_set, const char *setting, int automatic);
 
 /* Decides for the application whose resource file is the current one, and starts the classic screen (titled name) when it is
    wanted; otherwise gives the main screen its size (above) when that is not the host display's. Before the application runs and

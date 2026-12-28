@@ -23,6 +23,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // What the files of the File Manager implementation share (FileManager.cpp, FileManagerHFS.cpp)
 #include <CarbonCore/Resources.h>
 #include <CarbonCore/Files.h>
+#include "FileContent.h"
 #include <string>
 #include <vector>
 #include <stdint.h>

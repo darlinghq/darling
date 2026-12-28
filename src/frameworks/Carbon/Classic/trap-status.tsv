@@ -504,7 +504,7 @@ ReserveMemSys	darling		fn=ReserveMem fn24=classic24_ReserveMem
 # take a file name relative to the default directory: classic_files.c resolves it.
 AddResource	darling		fn24=classic24_AddResource
 ChangedResource	darling		fn24=classic24_ChangedResource
-CloseResFile	darling
+CloseResFile	darling	classic_files.c: takes the map out of the TopMapHndl chain	fn=classic_CloseResFile
 OpenRFPerm	darling	classic_files.c: the name relative to the default directory or a working directory	fn=classic_OpenRFPerm ptrs=none
 OpenResFile	darling	the same	fn=classic_OpenResFile ptrs=none
 CreateResFile	darling	the same	fn=classic_CreateResFile ptrs=none
@@ -945,16 +945,16 @@ ClipAbove	darling		fn=_HIWindowClipAbove ptrs=none
 SaveOld	darling		fn=_HIWindowSaveOld ptrs=none
 DrawNew	darling		fn=_HIWindowDrawNew ptrs=none
 # The Vertical Retrace Manager (classic_vbl.c): a thread calls the tasks' 68k routines 60 times a second
-VInstall	darling		fn=classic_VInstall ptrs=none
+VInstall	darling		raw=classic_VInstallTrap
 InsTime	darling	registers tmAddr with classic_callable, then Darling's (task T3)	fn=classic_InsTime ptrs=none
 NMInstall	darling	registers nmResp with classic_callable, then Darling's (task T5)	fn=classic_NMInstall ptrs=none
 NMRemove	darling	Darling's on the application's own record (task T5)	fn=NMRemove ptrs=none
 InsXTime	darling	same as InsTime, then Darling's InsXTime (task T4; the drift-free delay is not served, GUESS C115)	fn=classic_InsXTime ptrs=none
 PrimeTime	darling	registers tmAddr, then Darling's (task T3)	fn=classic_PrimeTime ptrs=none
 RmvTime	darling	cancels a waiting fire, then Darling's; tmCount 0 for a task that was not active (GUESS C116)	fn=classic_RmvTime ptrs=none
-VRemove	darling		fn=classic_VRemove ptrs=none
-SlotVInstall	darling	the slot VBL queue is the system VBL queue (GUESS C108)	fn=classic_SlotVInstall ptrs=none
-SlotVRemove	darling	same (GUESS C108)	fn=classic_SlotVRemove ptrs=none
+VRemove	darling		raw=classic_VRemoveTrap
+SlotVInstall	darling	the slot VBL queue is the system VBL queue (GUESS C108)	raw=classic_VInstallTrap
+SlotVRemove	darling	same (GUESS C108)	raw=classic_VRemoveTrap
 # The slot interrupt queue (classic_vbl.c): its routines run at the same tick, for any slot (GUESS C108)
 SIntInstall	darling	the routine runs at every vertical retrace, whatever the slot (GUESS C108)	fn=classic_SIntInstall ptrs=none
 SIntRemove	darling	same (GUESS C108)	fn=classic_SIntRemove ptrs=none
@@ -1208,8 +1208,8 @@ SetDialogDefaultItem	darling		ptrs=none status=ok
 SetDialogCancelItem	darling		ptrs=none status=ok
 SetDialogTracksCursor	darling		ptrs=none status=ok
 FSpCreateResFile	darling		ptrs=none
-FSpOpenResFile	darling		ptrs=none
-HOpenResFile	darling
+FSpOpenResFile	darling	classic_files.c: adds the map to the TopMapHndl chain	fn=classic_FSpOpenResFile ptrs=none
+HOpenResFile	darling	the same	fn=classic_HOpenResFile
 HCreateResFile	darling
 WaitMouseMoved	darling
 ZoomRects	darling

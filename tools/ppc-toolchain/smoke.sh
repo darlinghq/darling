@@ -4,7 +4,8 @@
 #   smoke.sh           the final toolchain (build.sh ... gcc-final normalise)
 #   smoke.sh stage1    the stage 1 output only (build.sh ... gcc-stage1)
 #
-# Both: the expected tools exist, a ppc object assembles and links into a dylib, and lipo, otool and nm read it back.
+# Both: the expected tools exist, a ppc object assembles and links into a dylib, lipo, otool and nm read it back, and
+# GCC sets r12 on indirect calls (the patch of this directory).
 # The final toolchain also compiles hello files in C, C++, Objective-C and Objective-C++, links an executable and
 # dylibs, checks the install names, the symbols the GCC runtime imports and the layout, and the manifest.
 set -euo pipefail
@@ -37,6 +38,16 @@ check_stage1() {
 	"$t-otool" -hv "$tmp/t.dylib" | grep -q ' PPC ' || fail "otool -hv does not report PPC"
 	"$t-nm" "$tmp/t.dylib" | grep -q ' T _f$' || fail "_f missing from the linked dylib"
 	[[ -f $("$t-gcc" -print-libgcc-file-name) ]] || fail "libgcc.a missing"
+	# A call and a tail call through a pointer both have their target in r12: CTR is set from r12, or from the register
+	# that was copied to r12.
+	printf 'int call(int (*f)(void)) { return f() + 1; }\nint tail(int (*f)(void)) { return f(); }\n' >"$tmp/r12.c"
+	"$t-gcc" -O2 -c -o "$tmp/r12.o" "$tmp/r12.c"
+	local good
+	good=$("$t-otool" -tv "$tmp/r12.o" | awk '
+		$2 == "or" || $2 == "mr" { split($3, op, ","); if (op[1] == "r12") copied = op[2] }
+		$2 == "mtctr" || ($2 == "mtspr" && $3 ~ /^ctr,/) { reg = $3; sub(/^ctr,/, "", reg); if (reg == "r12" || reg == copied) n++; copied = "" }
+		END { print n + 0 }')
+	[[ $good == 2 ]] || fail "indirect calls do not set r12: $("$t-otool" -tv "$tmp/r12.o" | tr '\n' ' ')"
 	echo "smoke: stage 1 ok (lipo -archs: $archs)"
 }
 

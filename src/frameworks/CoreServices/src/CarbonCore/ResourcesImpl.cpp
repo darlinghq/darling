@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 #include "ResourcesImpl.h"
+#include "FileContent.h"
 #include <CarbonCore/Endian.h>
 #include <CarbonCore/MacErrors.h>
 #include <stdexcept>
@@ -68,9 +69,10 @@ Resources::Resources(const char* file, SInt8 openMode, bool resourceFork)
 
 void Resources::loadResources()
 {
+	const std::string content = fsContentPath(m_file);
 	if (!m_resourceFork)
 	{
-		int fd = ::open(m_file.c_str(), O_RDONLY);
+		int fd = ::open(content.c_str(), O_RDONLY);
 		if (fd == -1)
 			throw OSErr(fnfErr);
 
@@ -102,12 +104,12 @@ void Resources::loadResources()
 	}
 	else
 	{
-		ssize_t s = ::getxattr(m_file.c_str(), "com.apple.ResourceFork", nullptr, 0, 0, 0);
+		ssize_t s = ::getxattr(content.c_str(), "com.apple.ResourceFork", nullptr, 0, 0, 0);
 		if (s < 0)
 			throw OSErr(eofErr);
 
 		std::unique_ptr<uint8_t[]> buf(new uint8_t[s]);
-		s = ::getxattr(m_file.c_str(), "com.apple.ResourceFork", buf.get(), s, 0, 0);
+		s = ::getxattr(content.c_str(), "com.apple.ResourceFork", buf.get(), s, 0, 0);
 		if (s < 0)
 			throw OSErr(eofErr);
 
@@ -125,6 +127,7 @@ Resources::ResourceData::ResourceData(ResourceData&& that)
 	attributes = that.attributes;
 	mapEntry = that.mapEntry;
 	data = that.data;
+	unpacked = std::move(that.unpacked);
 	parent = that.parent;
 	that.data = nullptr;
 }
@@ -140,6 +143,90 @@ Resources::ResourceData::~ResourceData()
 		DisposeHandle(data);
 }
 
+// Compressed resources. A resource with the compressed attribute whose data starts with the signature below is stored packed; a
+// decompressor, a 'dcmp' resource named in the header, unpacks it as it is loaded.
+// QUIRK: not documented by Apple. Evidence: the public format description https://formats.kaitai.io/compressed_resource/ (tier 3).
+// The header is 18 bytes: the signature 0xA89F6572, its length (18), its type (8 or 9), a byte, the unpacked length, and six bytes that
+// depend on the type, of which the decompressor's ID is the third and fourth (type 8) or the first and second (type 9).
+// Test: tests/m68k-classic/dcmp1
+namespace
+{
+	const size_t kCompressedHeaderLength = 18;
+	const uint8_t kResCompressed = 0x01;
+	bool g_classic = false;
+	Resources::Decompressor g_decompressor = nullptr;
+
+	uint32_t headerLong(const std::vector<uint8_t>& d, size_t at)
+	{
+		return (uint32_t) d[at] << 24 | (uint32_t) d[at + 1] << 16 | (uint32_t) d[at + 2] << 8 | d[at + 3];
+	}
+}
+
+void Resources::setClassic(bool classic)
+{
+	g_classic = classic;
+}
+
+void Resources::setDecompressor(Decompressor decompressor)
+{
+	g_decompressor = decompressor;
+}
+
+bool Resources::ResourceData::compressed() const
+{
+	return g_classic && (attributes & kResCompressed) && dataBacking.size() >= kCompressedHeaderLength
+		&& headerLong(dataBacking, 0) == 0xA89F6572;
+}
+
+size_t Resources::ResourceData::size() const
+{
+	return compressed() ? headerLong(dataBacking, 8) : dataBacking.size();
+}
+
+OSErr Resources::ResourceData::unpackError() const
+{
+	return failed;
+}
+
+const std::vector<uint8_t>* Resources::ResourceData::content()
+{
+	failed = noErr;
+	if (!compressed())
+		return &dataBacking;
+	const size_t length = headerLong(dataBacking, 8);
+	if (!unpacked.empty() && unpacked.size() == length)
+		return &unpacked;
+
+	if (unpacking)
+	{
+		failed = CantDecompress;
+		return nullptr;
+	}
+
+	const uint8_t headerType = dataBacking[6];
+	// an application cannot have a resource of more than 16 MB: the resource map's offsets have 24 bits
+	if (dataBacking[4] != 0 || dataBacking[5] != kCompressedHeaderLength || (headerType != 8 && headerType != 9) || length > 0xFFFFFF)
+	{
+		failed = badExtResource;
+		return nullptr;
+	}
+	const size_t idAt = headerType == 8 ? 14 : 12;
+	const SInt16 dcmpID = (SInt16) (dataBacking[idAt] << 8 | dataBacking[idAt + 1]);
+	std::vector<uint8_t> out(length);
+	unpacking = true;
+	const OSErr err = g_decompressor ? g_decompressor(dcmpID, dataBacking.data(), dataBacking.size(), out.data(), out.size()) : CantDecompress;
+	unpacking = false;
+	if (err != noErr)
+	{
+		fprintf(stderr, "Resource Manager: cannot decompress '%c%c%c%c' %d with 'dcmp' %d (error %d)\n",
+			(char) (type >> 24), (char) (type >> 16), (char) (type >> 8), (char) type, id, dcmpID, err);
+		failed = err;
+		return nullptr;
+	}
+	unpacked.swap(out);
+	return &unpacked;
+}
+
 Handle Resources::ResourceData::getHandle()
 {
 	if (!data)
@@ -148,7 +235,10 @@ Handle Resources::ResourceData::getHandle()
 		// on fills it.
 		if (m_createHandles)
 		{
-			PtrToHand(dataBacking.data(), &data, dataBacking.size());
+			const std::vector<uint8_t>* bytes = content();
+			if (!bytes)
+				return nullptr;
+			PtrToHand(bytes->data(), &data, bytes->size());
 			flipLoadedData();
 		}
 		else
@@ -156,7 +246,12 @@ Handle Resources::ResourceData::getHandle()
 		parent->m_handleMap.insert({ data, this });
 	}
 	else if (m_createHandles)
+	{
 		load();
+		// a handle left empty by an earlier call with SetResLoad(false) is not handed out when the content cannot be had
+		if (!*data && unpackError() != noErr)
+			return nullptr;
+	}
 	return data;
 }
 
@@ -165,9 +260,12 @@ void Resources::ResourceData::load()
 	if (data && !*data)
 	{
 		// (also gives a zero-length resource its non-NULL block)
-		ReallocateHandle(data, dataBacking.size());
-		if (!dataBacking.empty())
-			memcpy(*data, dataBacking.data(), dataBacking.size());
+		const std::vector<uint8_t>* bytes = content();
+		if (!bytes)
+			return;
+		ReallocateHandle(data, bytes->size());
+		if (!bytes->empty())
+			memcpy(*data, bytes->data(), bytes->size());
 		flipLoadedData();
 	}
 }
@@ -177,8 +275,8 @@ void Resources::ResourceData::load()
 // the machine; the types without a flipper are handed out as they are in the file. dataChanged() runs it for the way back.
 void Resources::ResourceData::flipLoadedData()
 {
-	if (data && *data && !dataBacking.empty())
-		CoreEndianFlipData('rsrc', type, id, *data, dataBacking.size(), false);
+	if (data && *data && size() != 0)
+		CoreEndianFlipData('rsrc', type, id, *data, size(), false);
 }
 
 void Resources::ResourceData::releaseHandle(bool freeMemory)
@@ -196,6 +294,10 @@ void Resources::ResourceData::dataChanged()
 {
 	if (!data || !*data)
 		return;
+	// what the program changed is stored as it is
+	if (compressed())
+		attributes &= ~kResCompressed;
+	unpacked.clear();
 	dataBacking.assign(*data, *data + GetHandleSize(data));
 	// back to the big endian order of the file; data that the flipper of its type does not accept is kept as it is
 	if (!dataBacking.empty())
@@ -424,6 +526,7 @@ bool writeAll(int fd, const uint8_t* bytes, size_t length)
 
 OSErr Resources::save()
 {
+	const std::string content = fsContentPath(m_file);
 	if (m_openMode == fsRdPerm)
 		return wrPermErr;
 
@@ -530,10 +633,10 @@ OSErr Resources::save()
 
 		bool ok;
 		if (m_resourceFork)
-			ok = setxattr(m_file.c_str(), "com.apple.ResourceFork", fork.data(), fork.size(), 0, 0) == 0;
+			ok = setxattr(content.c_str(), "com.apple.ResourceFork", fork.data(), fork.size(), 0, 0) == 0;
 		else
 		{
-			int fd = ::open(m_file.c_str(), O_WRONLY | O_TRUNC);
+			int fd = ::open(content.c_str(), O_WRONLY | O_TRUNC);
 			ok = fd >= 0 && writeAll(fd, fork.data(), fork.size());
 			if (fd >= 0 && ::close(fd) != 0)
 				ok = false;
