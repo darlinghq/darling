@@ -475,6 +475,7 @@ target_include_directories(test_classic_launch PRIVATE ${CLASSIC_TESTS} ${CLASSI
 target_link_libraries(test_classic_launch PRIVATE ${CLASSIC_CFM_LIB} classic_launch)
 target_sources(test_classic_launch PRIVATE ${CLASSIC_TESTS}/glue_import_data.c)  # the real resolver is the program's own (cfm_native_m68k.c)
 add_test(NAME classic_launch COMMAND test_classic_launch)
+classic_window_test(launch)
 
 # Mixed Mode on the classic image (plan task C6): the RoutineDescriptor parser shared with the PowerPC side and the resolver of a UPP
 add_executable(test_classic_mm ${CLASSIC_TESTS}/check_mm.c classic_mm.c classic_nav.c ${CLASSIC_TESTS}/glue_import_data.c)

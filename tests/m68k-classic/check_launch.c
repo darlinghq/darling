@@ -14,7 +14,9 @@
 #include "../../src/frameworks/Carbon/LaunchCFMApp/cfm_host_posix.h"
 #include "../../src/frameworks/Carbon/LaunchCFMApp/cfm_initblock.h"
 #include "../../src/frameworks/Carbon/LaunchCFMApp/cfm_main.h"
+#include "../ppc-cfm/cfm_low_probe.h"
 #include "../ppc-cfm/cfm_tmp.h"
+#include "classic_files.h"
 #include "classic_gestalt.h"
 #include "classic_launch.h"
 #include "classic_test.h"
@@ -37,6 +39,7 @@ enum { HIGH_HINT = 0x40000000u, LOW_HINT = 0x00200000u, HINT_STEP = 0x01000000u,
 	MAX_MAP_RES = 16, MAX_RES_FILES = 8 };
 
 static struct cfm_posix posix_state;
+static int windowed;  /* each host has a window of its own, which stays: a launch may be freed after the next host is made */
 static unsigned pef_calls;
 static const uint8_t *init_block;
 static uint32_t fake_pef_call(uint32_t tvect, uint32_t arg)
@@ -53,7 +56,7 @@ struct cc_block { void *key; int32_t size; int locked; };
 struct cc_res { uint32_t type; int16_t id; void **handle; };
 struct cc_rfile { int open; int16_t ref; unsigned nres; struct cc_res res[MAX_MAP_RES]; };
 
-/* Stand-in CarbonCore in 32-bit guest memory so host pointers equal guest addresses (classic_glue_env.base == NULL). */
+/* Stand-in CarbonCore in guest memory: at host addresses below 4 GiB, or in a window of cfm_host_posix (classic_glue_env.base) */
 static struct {
 	uint8_t *arena, res_load;
 	uint32_t used;
@@ -65,7 +68,8 @@ static struct {
 	const uint8_t *xattr_data;
 	size_t xattr_len;
 	const char *hide_routine;
-	void *force_ptr;
+	void *force_ptr, *last_freed;
+	unsigned ptrs_freed;
 } cc;
 
 static void *arena_take(uint32_t n)
@@ -105,6 +109,7 @@ static void cc_CloseResFile(int16_t r)
 static void cc_SetResLoad(uint8_t l) { cc.res_load = l != 0; }
 static uint8_t cc_LMGetResLoad(void) { return cc.res_load; }
 static void cc_Dispose(void *p) { (void)p; cc.mem_err = 0; }
+static void cc_DisposePtr(void *p) { cc.last_freed = p; cc.ptrs_freed++; cc_Dispose(p); }
 static void cc_ReleaseResource(void *h) { (void)h; }
 static int32_t cc_GetHandleSize(void *h) { struct cc_block *b = find_block(h); return b ? b->size : -1; }
 static void cc_SetHandleSize(void *h, int32_t n) { struct cc_block *b = find_block(h); if (b) { b->size = n; cc.mem_err = 0; } else cc.mem_err = -108; }
@@ -178,7 +183,7 @@ static cfm_routine fake_find_routine(void *ctx, const char *name)
 		{ "LMSetResErr", (cfm_routine)cc_LMSetResErr }, { "CurResFile", (cfm_routine)cc_CurResFile }, { "UseResFile", (cfm_routine)cc_UseResFile },
 		{ "CloseResFile", (cfm_routine)cc_CloseResFile }, { "SetResLoad", (cfm_routine)cc_SetResLoad }, { "LMGetResLoad", (cfm_routine)cc_LMGetResLoad },
 		{ "NewHandle", (cfm_routine)cc_NewHandle }, { "NewHandleClear", (cfm_routine)cc_NewHandleClear }, { "NewPtr", (cfm_routine)cc_NewPtr },
-		{ "NewPtrClear", (cfm_routine)cc_NewPtrClear }, { "DisposeHandle", (cfm_routine)cc_Dispose }, { "DisposePtr", (cfm_routine)cc_Dispose },
+		{ "NewPtrClear", (cfm_routine)cc_NewPtrClear }, { "DisposeHandle", (cfm_routine)cc_Dispose }, { "DisposePtr", (cfm_routine)cc_DisposePtr },
 		{ "SetHandleSize", (cfm_routine)cc_SetHandleSize }, { "GetHandleSize", (cfm_routine)cc_GetHandleSize },
 		{ "ReleaseResource", (cfm_routine)cc_ReleaseResource }, { "Get1Resource", (cfm_routine)cc_Get1Resource },
 		{ "Count1Resources", (cfm_routine)cc_Count1Resources },
@@ -304,12 +309,39 @@ static void new_host_at(struct cfm_host *h, uintptr_t hint)
 {
 	uint32_t addr;
 	memset(&cc, 0, sizeof cc); cc.res_load = 1; cc.cur_res = -1; cc.next_ref = 2; pef_calls = 0; init_block = NULL;
-	cfm_posix_init(&posix_state, hint, fake_pef_call, h);
+	if (!windowed)
+		cfm_posix_init(&posix_state, hint, fake_pef_call, h);
+	else if (!cfm_test_engine_window_calling(&posix_state, (uint32_t)hint, fake_pef_call, h))
+		exit(cfm_test_window_refused());
 	h->open_library = fake_open_lib; h->lookup = fake_lookup;
 	h->open_resource_file = fake_open_rsrc; h->open_system_resources = NULL;  /* these tests run the launcher without System resources */ h->find_routine = fake_find_routine;
 	CHECK("arena maps in 32-bit guest memory", h->map(h->ctx, ARENA_BYTES, &cc.arena, &addr));
 }
 static void new_host(struct cfm_host *h) { static uintptr_t next = HIGH_HINT; new_host_at(h, next); next += HINT_STEP; }
+
+/* The window's maps by number, from the one after the arena; map number map_high goes to 16 MiB, where a 68000 cannot reach it */
+static uint32_t mapped_at[64];
+static unsigned maps, map_high;
+static int (*window_map)(void *ctx, uint32_t length, uint8_t **host, uint32_t *address);
+static int numbered_map(void *ctx, uint32_t length, uint8_t **host, uint32_t *address)
+{
+	int ok;
+
+	if (++maps == map_high)
+		posix_state.next = 0x01000000u;
+	ok = window_map(ctx, length, host, address);
+	if (ok && maps < 64)
+		mapped_at[maps] = *address;
+	return ok;
+}
+static void new_numbered_host(struct cfm_host *h, unsigned high)
+{
+	new_host_at(h, LOW_HINT);
+	window_map = h->map;
+	h->map = numbered_map;
+	maps = 0;
+	map_high = high;
+}
 
 static void overwrite_file(const char *path, const void *data, size_t n)
 {
@@ -361,6 +393,9 @@ static void check_m1_launch(const char *app_path)
 		&& classic_LMGetApplLimit(&l.lm) == l.img.appl_limit && classic_LMGetApplZone(&l.lm) >= l.img.heap.address
 		&& classic_LMGetApplZone(&l.lm) < l.img.appl_limit && l.img.appl_limit - classic_LMGetApplZone(&l.lm) > 0x20000 - 0x100
 		&& classic_LMGetHeapEnd(&l.lm) <= l.img.appl_limit && l.mem.zone != NULL && l.mem.zone->base == l.img.heap.address);
+	CHECK("over a guest base the names of the File Manager calls have a block outside the heap, and there is none without a base",
+		windowed ? l.file_names.length >= CLASSIC_FILES_NAMES_SIZE && l.file_names.host == cg_host(&l.env, l.file_names.address)
+			&& !classic_mem_in_zone(&l.mem, l.file_names.address) : l.file_names.host == NULL);
 	CHECK("SIZE -1 partition is 128 KB preferred, 96 KB minimum, flags 0x0080",
 		l.img.partition_size == 0x20000u && l.img.partition_min == 0x18000u && l.img.size_flags == 0x0080);
 	CHECK("low memory holds CurrentA5, CurJTOffset, AppParmHandle, CurApName, ResLoad=1, CurMap, TheZone=ApplZone and ResErr=MemErr=0",
@@ -373,14 +408,14 @@ static void check_m1_launch(const char *app_path)
 	CHECK("classic_mem caps allocations at M1's 128 KB SIZE partition",
 		classic_FreeMem() <= 0x20000 && classic_FreeMem() > 0x18000 && classic_NewHandle(0x20001) == NULL && cc_MemError() == -108);
 	CHECK("SetApplLimit can put ApplLimit a little under CurStackBase, giving the heap the stack's room above the headroom",
-		(classic_SetApplLimit((void *)(uintptr_t)(l.img.stack_base - 0x10000)), cc_MemError() == 0)
+		(classic_SetApplLimit(cg_host(&l.env, l.img.stack_base - 0x10000)), cc_MemError() == 0)
 		&& l.mem.zone->size == l.img.stack_base - 0x10000 - l.mem.zone->base);
-	CHECK("but not into the last bytes of the stack", (classic_SetApplLimit((void *)(uintptr_t)(l.img.stack_base - 0x1000)), cc_MemError() == -108));
-	classic_SetApplLimit((void *)(uintptr_t)l.img.appl_limit);
-	CHECK("M1's heap, a 32-bit application's, is the zone below 2 GiB", l.mem.zone != NULL && classic_mem_in_zone(&l.mem, (uint32_t)(uintptr_t)classic_NewPtr(16))
+	CHECK("but not into the last bytes of the stack", (classic_SetApplLimit(cg_host(&l.env, l.img.stack_base - 0x1000)), cc_MemError() == -108));
+	classic_SetApplLimit(cg_host(&l.env, l.img.appl_limit));
+	CHECK("M1's heap, a 32-bit application's, is the zone below 2 GiB", l.mem.zone != NULL && classic_mem_in_zone(&l.mem, cg_guest(&l.env, classic_NewPtr(16)))
 		&& (uintptr_t)l.mem.zone->base + l.mem.zone->size <= CLASSIC_RAM_LIMIT);
 	CHECK("segment loader locks and releases CODE 1 in guest memory",
-		l.seg.io.load(l.seg.io.ctx, 1, &host_code, &code_addr, &code_len) && code_len >= 8 && code_addr == (uintptr_t)host_code
+		l.seg.io.load(l.seg.io.ctx, 1, &host_code, &code_addr, &code_len) && code_len >= 8 && code_addr == cg_guest(&l.env, host_code)
 		&& (l.seg.io.release(l.seg.io.ctx, 1), 1));
 	CHECK("Gestalt reports System 7.6.1 and 68030", ClassicGestalt(CLASSIC_FOURCC('s', 'y', 's', 'v'), &resp) == 0 && resp == 0x0761
 		&& ClassicGestalt(CLASSIC_FOURCC('c', 'p', 'u', 't'), &resp) == 0 && resp == 3);
@@ -483,6 +518,7 @@ static void check_edges(const char *app, const uint8_t *m1_rsrc, size_t m1_len)
 	struct cfm_host h;
 	struct classic_launch l;
 	FILE *f;
+	int r;
 
 	build_code0(code0);
 	/* Finding 2: CLASSIC_LAUNCH_NOT_CLASSIC must close the opened fork and restore prior CurResFile and ResErr. */
@@ -552,23 +588,31 @@ static void check_edges(const char *app, const uint8_t *m1_rsrc, size_t m1_len)
 		{ CLASSIC_RES_CODE, 0, code0, sizeof code0 }, { CLASSIC_RES_CODE, 1, (const uint8_t *)"\0\0\0\1\x4E\x75", 6 },
 		{ CLASSIC_RES_CODE, 2, NULL, 0 },
 	}, 3), p2);
-	new_host(&h); f = tmpfile();
-	if (classic_launch_prepare(&l, p1, NULL, &h, f) == 0) {
+	/* no SIZE: 24-bit addressing. Without a window the maps stay, so this is not at LOW_HINT, where the 68000 is */
+	new_host_at(&h, LOW_HINT + 0x00400000u); f = tmpfile();
+	r = classic_launch_prepare(&l, p1, NULL, &h, f);
+	CHECK("the application with the CODE resources of odd sizes and places is prepared", r == 0);
+	if (r == 0) {
 		uint8_t *hc = NULL; uint32_t ca = 0, cl = 0;
 		void **h1 = cc_Get1Resource(CLASSIC_RES_CODE, 1), *orig = *h1;
 		struct cc_block *b1 = find_block(h1);
+		CHECK("CODE that fits is locked and has its guest address", classic_carbon_host_load_code(&l.carbon, 1, l.img.address_limit, &hc, &ca, &cl)
+			&& hc == orig && ca == cg_guest(&l.env, orig) && cl == 6 && b1->locked);
+		cc_HUnlock(h1);
 		CHECK("empty CODE resource (size 0) is rejected by load_code", !classic_carbon_host_load_code(&l.carbon, 2, l.img.address_limit, &hc, &ca, &cl));
-		CHECK("CODE past address limit is rejected and unlocked", !classic_carbon_host_load_code(&l.carbon, 1, (uintptr_t)orig + 3, &hc, &ca, &cl) && !b1->locked);
-		*h1 = (void *)(uintptr_t)0x8000u;
+		CHECK("CODE past address limit is rejected and unlocked", !classic_carbon_host_load_code(&l.carbon, 1, (uint64_t)cg_guest(&l.env, orig) + 3, &hc, &ca, &cl) && !b1->locked);
+		*h1 = cg_host(&l.env, 0x8000u);
 		CHECK("CODE below 64 KiB is rejected and unlocked", !classic_carbon_host_load_code(&l.carbon, 1, l.img.address_limit, &hc, &ca, &cl) && !b1->locked);
 		*h1 = (void *)~(uintptr_t)2u;
 		CHECK("CODE wrapping 64-bit pointer addition is rejected and unlocked",
 			!classic_carbon_host_load_code(&l.carbon, 1, l.img.address_limit, &hc, &ca, &cl) && !b1->locked);
 		*h1 = orig;
 		l.carbon.address_limit = 0x01000000u;
-		cc.force_ptr = (void *)(uintptr_t)0x02000000u;
-		CHECK("NewPtr past address_limit is freed and refused with memFullErr",
-			classic_NewPtr(16) == NULL && cc_MemError() == -108);
+		cc.force_ptr = cg_host(&l.env, 0x02000000u);
+		cc.ptrs_freed = 0;
+		CHECK("CarbonCore's NewPtr past address_limit is freed and refused with memFullErr",
+			l.carbon.carbon.new_ptr(l.carbon.carbon.ctx, 16, 0) == NULL && cc_MemError() == -108
+			&& cc.ptrs_freed == 1 && cc.last_freed == cg_host(&l.env, 0x02000000u));
 		classic_launch_free(&l);
 	}
 	fclose(f);
@@ -722,6 +766,7 @@ int main(int argc, char **argv)
 	struct classic_launch l68030, l68000;
 	int32_t resp = 0;
 
+	windowed = cfm_test_window_asked() || !cfm_test_probe_low_space(HIGH_HINT);
 #ifdef CLASSIC_M1_DIR
 	check_m1_sources(CLASSIC_M1_DIR);
 #endif
@@ -794,7 +839,9 @@ int main(int argc, char **argv)
 		&& ClassicGestalt(CLASSIC_FOURCC('c', 'p', 'u', 't'), &resp) == 0 && resp == 4);
 	unsetenv(CLASSIC_MODEL_ENV);
 	FILE *f = tmpfile();
-	new_host(&h); classic_launch_prepare(&l68030, app, NULL, &h, f); fclose(f);
+	new_host(&h);
+	CHECK("the 68030 launch to compare with is prepared", classic_launch_prepare(&l68030, app, NULL, &h, f) == 0);
+	fclose(f);
 	setenv(CLASSIC_MODEL_ENV, "68000", 1);
 	new_host(&h);
 	CHECK("DARLING_M68K_MODEL=68000 refuses regions mapped above 16 MiB", run_main(app, &h) == 1 && said("0x1000000"));
@@ -804,8 +851,23 @@ int main(int argc, char **argv)
 		&& (l68000.img.dispatcher - l68000.img.support.address) != (l68030.img.dispatcher - l68030.img.support.address)
 		&& ClassicGestalt(CLASSIC_FOURCC('c', 'p', 'u', 't'), &resp) == 0 && resp == 0);
 	fclose(f);
+	CHECK("each launch has a names block of its own, a 68000's below 16 MiB", windowed ? l68000.file_names.host != l68030.file_names.host
+		&& l68000.file_names.host != NULL && l68000.file_names.address < 1u << 24 : l68000.file_names.host == NULL);
 	classic_launch_free(&l68000);
 	classic_launch_free(&l68030);
+	if (windowed) {
+		unsigned names = 1;
+
+		new_numbered_host(&h, 0); f = tmpfile();
+		CHECK("the map of a 68000's names block", classic_launch_prepare(&l68000, app, NULL, &h, f) == 0);
+		while (names < maps && mapped_at[names] != l68000.file_names.address)
+			names++;
+		fclose(f);
+		classic_launch_free(&l68000);
+		new_numbered_host(&h, names);
+		CHECK("a 68000's names block above 16 MiB is refused", run_main(app, &h) == 1 && said("0x1000000") && maps == names);
+	}
+	CHECK("a launch that is over has none", l68000.file_names.host == NULL && l68030.file_names.host == NULL);
 
 	for (size_t i = 0; i < 4; i++) {
 		static const char *const bad[] = { "", "68060", "68030x", "ppc" };

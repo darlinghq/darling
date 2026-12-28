@@ -754,7 +754,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 		return fail(&io, "the Gestalt answers do not know the CPU model");
 	}
 	l->carbon.address_limit = l->img.address_limit;
-	l->env = (struct classic_glue_env){ .base = NULL, .lowmem = l->img.lowmem.address,  /* a guest address is a host address */
+	l->env = (struct classic_glue_env){ .base = (uint8_t *)host->guest_base, .lowmem = l->img.lowmem.address,
 		.addr_mask = l->img.addr24 ? 0x00FFFFFFu : 0 };
 	/* The heap is a zone of the classic layer's own: below 16 MiB for 24-bit addressing, below 2 GiB for 32-bit. That is where the RAM
 	   of the Macs of the era was, and code written for them takes the top address bit for a flag and clears it from the address of a
