@@ -19,7 +19,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 // The JIT of the 68k engine: blocks of 68020 integer code translated with SLJIT, run by m68k_ctx::Run in place of the
 // interpreter. A block writes the guest's registers back after every instruction, and leaves whatever it was not built
-// for to the interpreter. One object per context; without SLJIT in the build there is none.
+// for to the interpreter. A block that ends goes on into the next one while that one is translated, unchanged and covered
+// by the budget. One object per context; without SLJIT in the build there is none.
 
 #ifndef _MLDR_EMU_M68K_JIT_H_
 #define _MLDR_EMU_M68K_JIT_H_
@@ -36,7 +37,7 @@ bool m68k_guarded_copy(void* dst, const void* src, size_t n);
 namespace m68k_jit
 {
 constexpr uint32_t kMaxInsns = 64;
-// the longest instruction of the compiled set has 4 bytes; the interpreter has fetched 4 bytes past each
+// a block also ends where its source is full; the interpreter has fetched 4 bytes past each instruction
 constexpr uint32_t kMaxSource = 4 * kMaxInsns + 4;
 
 // What compiled code shares with the engine
@@ -50,7 +51,17 @@ struct State
 	uint32_t pc;
 	uint32_t done;
 	bool active;
+	// a block left the machine in a state that the next one must not run in
+	bool stop;
+	// the context, for ReadGuest and WriteGuest
+	void* engine;
 };
+
+// emu_m68k.cpp: a memory operand of 1, 2 or 4 bytes that compiled code does not access itself, as the interpreter does
+uint32_t ReadGuest(void* engine, uint32_t a, uint32_t size);
+void WriteGuest(void* engine, uint32_t a, uint32_t v, uint32_t size);
+// emu_m68k.cpp: MOVE to SR in supervisor mode; false when the next instruction is the interpreter's
+uint32_t SetSr(void* engine, uint32_t value);
 
 using Code = void (*)(moira::Registers*, State*);
 
@@ -76,21 +87,29 @@ class M68kJit
 {
 public:
 	// The JIT as DARLING_M68K_JIT asks for it; null when that is off, or no executable memory is to be had
-	static std::unique_ptr<M68kJit> Create(moira::Registers* reg, const uint8_t* lowmem);
+	static std::unique_ptr<M68kJit> Create(void* engine, moira::Registers* reg, const uint8_t* lowmem);
 	~M68kJit();
 
-	// Runs the block at pc, where `opcode` is and `second` follows it, if there is one and `left` covers it; `next` is
-	// then where the program goes on
+	// Runs the block at pc, where `opcode` is and `second` follows it, if there is one and `left` covers it, and the blocks
+	// that it leads to; `next` is then where the program goes on
 	bool Run(uint32_t pc, uint16_t opcode, uint16_t second, uint32_t mask, uint64_t& left, uint32_t& next);
 	// Drops all blocks, and with them the code in the arena
 	void Flush();
+	// Ends the chain after the block that runs now
+	void Stop() { m_state.stop = true; }
+	// After a fault: whether the entry compare's read raised it. The block is dropped. `chained`: blocks ran before it,
+	// `left` is what they left and `next` where the interpreter goes on.
+	bool DroppedBlock(uint64_t& left, uint32_t& next, bool& chained);
 	// After a fault: whether compiled code raised it. pc is then the instruction, and left what remained before it.
 	bool Faulted(uint64_t& left, uint32_t& pc);
 	void Stats(uint64_t& blocks, uint64_t& instructions) const { blocks = m_compiled; instructions = m_instructions; }
+	// the blocks that were entered from the block before them
+	uint64_t Links() const { return m_links; }
 
 private:
-	M68kJit(moira::Registers* reg, const uint8_t* lowmem, uint32_t threshold);
+	M68kJit(void* engine, moira::Registers* reg, const uint8_t* lowmem, uint32_t threshold);
 	void Compile(m68k_jit::Block& b, uint32_t mask);
+	bool Unchanged(m68k_jit::Block& b, uint32_t at);
 
 	moira::Registers* const m_reg;
 	const uint8_t* const m_lowmem;
@@ -100,7 +119,10 @@ private:
 	uint64_t m_entry = 0;
 	uint64_t m_compiled = 0;
 	uint64_t m_instructions = 0;
+	uint64_t m_links = 0;
 	m68k_jit::Block* m_blocks;
+	// the block whose source Run is comparing
+	m68k_jit::Block* m_comparing = nullptr;
 	uint8_t* m_pool;
 	uint8_t* m_arena;
 	size_t m_used = 0;
@@ -109,11 +131,14 @@ private:
 class M68kJit
 {
 public:
-	static std::unique_ptr<M68kJit> Create(moira::Registers*, const uint8_t*) { return nullptr; }
+	static std::unique_ptr<M68kJit> Create(void*, moira::Registers*, const uint8_t*) { return nullptr; }
 	bool Run(uint32_t, uint16_t, uint16_t, uint32_t, uint64_t&, uint32_t&) { return false; }
 	void Flush() {}
+	void Stop() {}
+	bool DroppedBlock(uint64_t&, uint32_t&, bool&) { return false; }
 	bool Faulted(uint64_t&, uint32_t&) { return false; }
 	void Stats(uint64_t&, uint64_t&) const {}
+	uint64_t Links() const { return 0; }
 };
 #endif
 

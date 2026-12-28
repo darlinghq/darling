@@ -22,6 +22,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "emu_m68k_jit.h"
 
+#include <atomic>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -60,7 +61,7 @@ extern "C" void* m68k_jit_malloc(size_t size, void* pool)
 	return static_cast<uint8_t*>(pool) + at;
 }
 
-std::unique_ptr<M68kJit> M68kJit::Create(moira::Registers* reg, const uint8_t* lowmem)
+std::unique_ptr<M68kJit> M68kJit::Create(void* engine, moira::Registers* reg, const uint8_t* lowmem)
 {
 	const char* env = std::getenv("DARLING_M68K_JIT");
 	if (!env || !std::strcmp(env, "0"))
@@ -71,7 +72,7 @@ std::unique_ptr<M68kJit> M68kJit::Create(moira::Registers* reg, const uint8_t* l
 		std::fprintf(stderr, "libdarling-m68k: DARLING_M68K_JIT=%s is not 0, 1 or eager: the JIT is off\n", env);
 		return nullptr;
 	}
-	std::unique_ptr<M68kJit> jit(new M68kJit(reg, lowmem, eager ? 1 : kVisits));
+	std::unique_ptr<M68kJit> jit(new M68kJit(engine, reg, lowmem, eager ? 1 : kVisits));
 	if (mprotect(jit->m_arena, kArena, PROT_READ | PROT_WRITE | PROT_EXEC) != 0)
 	{
 		std::fprintf(stderr, "libdarling-m68k: no executable memory (%s): the JIT is off\n", std::strerror(errno));
@@ -80,10 +81,11 @@ std::unique_ptr<M68kJit> M68kJit::Create(moira::Registers* reg, const uint8_t* l
 	return jit;
 }
 
-M68kJit::M68kJit(moira::Registers* reg, const uint8_t* lowmem, uint32_t threshold)
+M68kJit::M68kJit(void* engine, moira::Registers* reg, const uint8_t* lowmem, uint32_t threshold)
 	: m_reg(reg), m_lowmem(lowmem), m_threshold(threshold), m_blocks(new m68k_jit::Block[kBlocks]()),
 	  m_pool(new uint8_t[kPool]), m_arena(static_cast<uint8_t*>(::operator new(kArena, kArenaAlign)))
 {
+	m_state.engine = engine;
 }
 
 M68kJit::~M68kJit()
@@ -124,11 +126,14 @@ bool M68kJit::Run(uint32_t pc, uint16_t opcode, uint16_t second, uint32_t mask, 
 	}
 	if (b.nbytes)
 	{
-		uint8_t now[m68k_jit::kMaxSource];
 		if (!b.code && opcode == (b.source[0] << 8 | b.source[1]))
 			return false;
-		if (!b.code || !m68k_guarded_copy(now, reinterpret_cast<const void*>(static_cast<uintptr_t>(at)), b.nbytes)
-			|| std::memcmp(now, b.source, b.nbytes) != 0)
+		if (b.code)
+		{
+			if (!Unchanged(b, at))
+				b.nbytes = b.visits = 0;
+		}
+		else
 			b.nbytes = b.visits = 0;
 	}
 	if (!b.nbytes)
@@ -142,12 +147,59 @@ bool M68kJit::Run(uint32_t pc, uint16_t opcode, uint16_t second, uint32_t mask, 
 		|| second != (b.source[2] << 8 | b.source[3]))
 		return false;
 	m_entry = m_state.left = left;
+	m_state.stop = false;
 	m_state.active = true;
-	b.code(m_reg, &m_state);
+	for (const m68k_jit::Block* n = &b;;)
+	{
+		const uint64_t before = m_state.left;
+		n->code(m_reg, &m_state);
+		if (m_state.left == before || m_state.stop)
+			break;
+		// On into the next block where Run would run it too; anything else is Run's. A slot with a translation is one that
+		// Run accepted under this mask (Flush at a change), so its pc is even and not in low memory.
+		const uint32_t to = m_state.next;
+		m68k_jit::Block& s = m_blocks[(to >> 1) % kBlocks];
+		if (s.pc != to || !s.nbytes || !s.code || m_state.left < s.ninsns || !Unchanged(s, to & mask))
+			break;
+		m_links++;
+		n = &s;
+	}
 	m_state.active = false;
+	// the first instruction was left to the interpreter
+	if (m_state.left == m_entry)
+		return false;
 	m_instructions += m_entry - m_state.left;
 	left = m_state.left;
 	next = m_state.next;
+	return true;
+}
+
+// read in place, under the run's fault guard: a fault goes on at DroppedBlock
+bool M68kJit::Unchanged(m68k_jit::Block& b, uint32_t at)
+{
+	m_comparing = &b;
+	std::atomic_signal_fence(std::memory_order_seq_cst);
+	const bool same = !std::memcmp(reinterpret_cast<const void*>(static_cast<uintptr_t>(at)), b.source, b.nbytes);
+	std::atomic_signal_fence(std::memory_order_seq_cst);
+	m_comparing = nullptr;
+	return same;
+}
+
+bool M68kJit::DroppedBlock(uint64_t& left, uint32_t& next, bool& chained)
+{
+	if (!m_comparing)
+		return false;
+	m_comparing->nbytes = m_comparing->visits = 0;
+	m_comparing = nullptr;
+	// active only between the blocks of a chain
+	chained = m_state.active;
+	if (chained)
+	{
+		m_state.active = false;
+		left = m_state.left;
+		m_instructions += m_entry - left;
+		next = m_state.next;
+	}
 	return true;
 }
 

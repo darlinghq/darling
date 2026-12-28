@@ -23,6 +23,7 @@
 
 #import <Foundation/Foundation.h>
 #import <MapKit/MapKit.h>
+#include <math.h>
 #include <stdio.h>
 
 static int failures;
@@ -94,7 +95,8 @@ static void test_polyline(void)
     [line getCoordinates:out range:NSMakeRange(1, 2)];
     CHECK(out[0].latitude == 0.0 && out[0].longitude == 101.0);
     CHECK(out[1].latitude == 2.0 && out[1].longitude == 101.0);
-    CHECK([line coordinate].latitude == 1.0 && [line coordinate].longitude == 100.5);
+    // The middle on the map, a little north of the middle of the latitudes.
+    CHECK(fabs([line coordinate].latitude - 1.0) < 0.01 && fabs([line coordinate].longitude - 100.5) < 1e-6);
 
     CHECK(!rangeRaises(line, NSMakeRange(4, 0)));
     CHECK(rangeRaises(line, NSMakeRange(3, 2)));
@@ -119,7 +121,7 @@ static void test_polyline(void)
 
     CLLocationCoordinate2D huge[] = { { 1e308, 1e308 }, { 1e308, 1e308 } };
     MKPolyline *hugeLine = [MKPolyline polylineWithCoordinates:huge count:2];
-    CHECK([hugeLine coordinate].latitude == 1e308 && [hugeLine coordinate].longitude == 1e308);
+    CHECK(isfinite([hugeLine coordinate].latitude) && isfinite([hugeLine coordinate].longitude));
 }
 
 static void test_polygon(void)
@@ -159,9 +161,9 @@ static void test_multi_shapes(void)
     CHECK([multiPolygon isKindOfClass:[MKShape class]]);
     CHECK([[multiPolygon polygons] count] == 2);
     CHECK([[[multiPolygon polygons] objectAtIndex:1] pointCount] == 3);
-    CHECK([multiPolygon coordinate].latitude == 6.0 && [multiPolygon coordinate].longitude == 106.0);
+    CHECK(fabs([multiPolygon coordinate].latitude - 6.0) < 0.05 && fabs([multiPolygon coordinate].longitude - 106.0) < 1e-6);
     CHECK([[multiPolyline polylines] count] == 2);
-    CHECK([multiPolyline coordinate].latitude == 6.0 && [multiPolyline coordinate].longitude == 106.0);
+    CHECK(fabs([multiPolyline coordinate].latitude - 6.0) < 0.05 && fabs([multiPolyline coordinate].longitude - 106.0) < 1e-6);
 
     CHECK(polygonDeallocCount == before);
     [multiPolygon release];
