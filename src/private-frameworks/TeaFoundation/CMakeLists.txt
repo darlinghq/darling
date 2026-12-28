@@ -27,6 +27,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 			src/StateMachine.swift
 			src/Extensions.swift
 			src/BinaryCoding.swift
+			src/URLRouting.swift
 		FLAGS -Xcc -fmodule-map-file=${CMAKE_CURRENT_SOURCE_DIR}/shim/module.modulemap
 		MODULES Foundation Combine
 		LINK_FLAGS -Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift
