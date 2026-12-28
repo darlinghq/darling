@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include <CarbonCore/MixedModeCallable.h>
 #include <CoreServices/FileManager.h>
 #include <CarbonCore/Folders.h>
 #include <CarbonCore/Files.h>
@@ -1156,7 +1157,7 @@ OSErr PBAllocateForkSync(FSForkIOParam *paramBlock)
 			return; \
 		name##Sync(paramBlock); \
 		if (paramBlock->ioCompletion) \
-			((void (*)(void*)) paramBlock->ioCompletion)(paramBlock); \
+			_MixedModeCallableProc((void (*)(void*)) paramBlock->ioCompletion)(paramBlock); \
 	}
 FORK_ASYNC(PBOpenFork)
 FORK_ASYNC(PBReadFork)
@@ -1706,7 +1707,7 @@ static void finishBulk(FSCatalogBulkParam* paramBlock, OSErr err)
 static void completeBulk(FSCatalogBulkParam* paramBlock)
 {
 	if (paramBlock->ioCompletion)
-		((void (*)(void*)) paramBlock->ioCompletion)(paramBlock);
+		_MixedModeCallableProc((void (*)(void*)) paramBlock->ioCompletion)(paramBlock);
 }
 
 OSErr PBOpenIteratorSync(FSCatalogBulkParam* paramBlock)
