@@ -4,14 +4,31 @@
 // guest memory, one with DARLING_M68K_JIT=eager and one without. A case runs on one, the memory is put back, it runs on
 // the other, and registers, memory, event, fault address and, through the budgets, the instruction count must agree.
 //
-//   m68k_jit_diff [-n COUNT] sweep|blocks|directed [SEED [CASE]]
+//   m68k_jit_diff [-n COUNT] [-f NAME] sweep|blocks|directed [SEED [CASE]]
 //
 // sweep: every opcode, COUNT passes. blocks: COUNT random programs; CASE replays one of them. directed: fixed cases.
+// -f, with blocks only: programs of the family NAME mixed with moves and branches.
+//
+// An instruction family is one file, m68k_jit_diff_<family>.c, with one line in FAMILIES below and in CMakeLists.txt.
 #include "m68k_jit_diff.h"
 #include <unistd.h>
 
 static const uint32_t bases[] = { 0x00C00000u, 0x00A00000u, 0x00800000u, 0x00D00000u };
 uint32_t base;
+
+// one line for each family
+#define FAMILIES(F) \
+	F(arith) \
+	F(branch) \
+	F(move)
+
+#define DECLARE(name) extern const struct family name##_family;
+FAMILIES(DECLARE)
+static const struct family* const families[] = {
+#define ENTRY(name) &name##_family,
+	FAMILIES(ENTRY)
+};
+#define NFAMILIES (sizeof(families) / sizeof(families[0]))
 
 static int failures;
 uint32_t page;
@@ -56,16 +73,6 @@ void put(uint32_t a, const uint16_t* words, size_t n)
 	for (size_t i = 0; i < n; i++)
 		wr16(a + 2 * (uint32_t) i, words[i]);
 }
-#define PUT(a, ...) do { const uint16_t w_[] = { __VA_ARGS__ }; put(a, w_, sizeof(w_) / 2); } while (0)
-#define HI(a) ((uint16_t) ((a) >> 16))
-#define LO(a) ((uint16_t) (a))
-#define END(a) PUT(a, JMPL, HI(STUBS), LO(STUBS))
-
-#define R_D(n) (REGS + 4 * (n))
-#define R_A(n) (REGS + 32 + 4 * (n))
-#define R_PC (REGS + 64)
-#define R_SR (REGS + 68)
-
 static m68k_ctx* create(const char* mode, uint32_t model)
 {
 	if (mode)
@@ -122,7 +129,6 @@ static void lock_code(uint32_t a)
 		exit(1);
 }
 
-// Runs the state in guest memory on both contexts and compares; the memory is left as the JIT's run left it
 void compare(uint32_t budget)
 {
 	memcpy(before, at(base), GUEST_SIZE);
@@ -190,16 +196,12 @@ static void random_regs(uint32_t pc, int trace)
 	wr32(R_PC, pc);
 }
 
-// A random extension word that is no address of the clock
 uint16_t word(void)
 {
 	const uint16_t w = (uint16_t) rnd();
 	return (uint16_t) (w - 0x160) < 0xC0 || w >= 0xFF00 ? 0x1000 : w;
 }
 
-// The compiled set, written here from the plan and the programmer's reference manual
-
-// The bytes of the extension words of an effective address in the brief format, or -1 for no address
 int ea_bytes(struct operand o, int size)
 {
 	if (o.mode < 5)
@@ -210,25 +212,6 @@ int ea_bytes(struct operand o, int size)
 	return o.reg < 4 ? sizes[o.reg] : o.reg == 4 ? (size == 4 ? 4 : 2) : -1;
 }
 
-// The length of an instruction of the compiled set that is not one of move_form's, or 0
-static int other_length(uint16_t w)
-{
-	const int line = w >> 12, mode = w >> 3 & 7, opmode = w >> 6 & 7;
-	if (line == 7)
-		return w & 0x100 ? 0 : 2;                      // MOVEQ
-	if ((line == 0x9 || line == 0xB || line == 0xD) && opmode == 2)
-		return mode ? 0 : 2;                           // SUB.L, CMP.L, ADD.L Dn,Dn
-	if (line == 5 && (w >> 6 & 3) == 2)
-		return mode ? 0 : 2;                           // ADDQ.L, SUBQ.L #,Dn
-	if (line == 5 && (w & 0xF8) == 0xC8)
-		return 4;                                      // DBcc
-	if (line == 6)                                     // Bcc and BRA, without BSR and the long form
-		return (w >> 8 & 15) == 1 || (w & 0xFF) == 0xFF ? 0 : w & 0xFF ? 2 : 4;
-	return 0;
-}
-
-// Extension words that keep an address in the window or low memory, away from the clock, for small index registers;
-// returns their number. `index_a` allows an An index, whose low word moves the address down by up to 32 KiB.
 int ea_words(struct operand o, int size, int index_a, uint16_t* out)
 {
 	const uint32_t r = rnd();
@@ -280,64 +263,12 @@ int sweep_operands(const struct operand* o, int count, int size)
 	return compiled;
 }
 
-static void sweep(long passes)
-{
-	long ran = 0;
-	for (long pass = 0; pass < passes; pass++)
-		for (uint32_t op = 0; op < 0x10000; op++)
-		{
-			reseed(pass * 0x10000 + op);
-			memcpy(at(base), pristine, GUEST_SIZE);
-			random_regs(CODE, 0);
-			wr16(CODE, (uint16_t) op);
-			int in_set = move_sweep((uint16_t) op);
-			const int length = in_set < 0 ? other_length((uint16_t) op) : 0;
-			if (in_set < 0)
-				in_set = length > 0;
-			else
-				goto laid_out;
-			if (length == 4)
-			{
-				// a displacement within the window, odd now and then
-				const uint16_t disp = (uint16_t) (((rnd() % 0x1000) - 0x800) & ~1u) | !(rnd() & 7);
-				wr16(CODE + 2, disp);
-				wr16(CODE + 4, ILLEGAL);
-				in_set = !(disp & 1);
-			}
-			else if (length == 2)
-			{
-				wr16(CODE + 2, ILLEGAL);
-				in_set = !((op & 0xF000) == 0x6000 && (op & 1));
-			}
-			else
-				for (uint32_t i = 2; i < 24; i += 2)
-					wr16(CODE + i, word());
-		laid_out:;
-			const uint64_t count = compiled_instructions();
-			compare(1);
-			if (in_set)
-			{
-				check(compiled_instructions() == count + 1, "an opcode of the compiled set did not run in compiled code");
-				ran++;
-			}
-			// an F-line instruction may leave the MMU on, which no load of the registers ends
-			if (op >> 12 == 0xF)
-				fresh("eager", 32);
-		}
-	printf("sweep: %ld passes, %ld cases ran compiled\n", passes, ran);
-}
-
-enum { MOVEQ, ADD, SUB, CMP, ADDQ, SUBQ, BCC, DBCC, OTHER, MOVE, MOVEA, LEA, PEA, CLR, TST, KINDS };
-
-// A register that a memory operand goes through: mostly one of three, so that source and destination alias
 int pointer_register(void)
 {
 	const uint32_t r = rnd();
 	return r & 3 ? (int) (r >> 2) % 3 : (int) (r >> 2 & 7);
 }
 
-// An effective address for a random program. A store stays above the code, so it is not indexed by an address register;
-// `modes` is a set of the 12 modes.
 struct operand random_operand(unsigned modes)
 {
 	int m;
@@ -352,72 +283,89 @@ struct operand random_operand(unsigned modes)
 	return o;
 }
 
+static void sweep(long passes)
+{
+	long ran = 0;
+	for (long pass = 0; pass < passes; pass++)
+		for (uint32_t op = 0; op < 0x10000; op++)
+		{
+			reseed(pass * 0x10000 + op);
+			memcpy(at(base), pristine, GUEST_SIZE);
+			random_regs(CODE, 0);
+			wr16(CODE, (uint16_t) op);
+			int compiled = -1;
+			for (size_t f = 0; f < NFAMILIES && compiled < 0; f++)
+				compiled = families[f]->sweep((uint16_t) op);
+			if (compiled < 0)
+				for (uint32_t i = 2; i < 24; i += 2)
+					wr16(CODE + i, word());
+			const uint64_t count = compiled_instructions();
+			compare(1);
+			if (compiled > 0)
+			{
+				check(compiled_instructions() == count + 1, "an opcode of the compiled set did not run in compiled code");
+				ran++;
+			}
+			// an F-line instruction may leave the MMU on, which no load of the registers ends
+			if (op >> 12 == 0xF)
+				fresh("eager", 32);
+		}
+	printf("sweep: %ld passes, %ld cases ran compiled\n", passes, ran);
+}
+
+// the family that -f names, or NULL for all
+static const char* only;
+
+static int mixed(const struct family* f)
+{
+	return !only || !strcmp(f->name, only) || !strcmp(f->name, "move") || !strcmp(f->name, "branch");
+}
+
+// A family by its weight, or NULL, weight 1, for an instruction that is not compiled
+static const struct family* random_family(void)
+{
+	unsigned total = 1;
+	for (size_t f = 0; f < NFAMILIES; f++)
+		if (mixed(families[f]))
+			total += families[f]->weight;
+	unsigned r = rnd() % total;
+	for (size_t f = 0; f < NFAMILIES; f++)
+		if (mixed(families[f]))
+		{
+			if (r < families[f]->weight)
+				return families[f];
+			r -= families[f]->weight;
+		}
+	return NULL;
+}
+
 // A program of 1 to 32 instructions, most of them compiled ones, with branches between them and an end at stub 0
 static void program(uint32_t pc)
 {
 	const int n = 1 + rnd() % 32;
-	int kind[33], length[33];
-	static uint16_t words[33][5];
-	uint32_t off[34];
+	const struct family* of[32];
+	static uint16_t words[32][8];
+	uint32_t off[33];
 	off[0] = 0;
 	for (int i = 0; i < n; i++)
 	{
-		kind[i] = rnd() % KINDS;
-		if (kind[i] == OTHER && rnd() % 2)
-			kind[i] = rnd() % BCC;
-		if (kind[i] == MOVEQ || kind[i] >= MOVE)
-			length[i] = 2 * move_random(words[i]);
+		of[i] = random_family();
+		int length = 1;
+		if (of[i])
+			length = of[i]->random(words[i]);
 		else
-			length[i] = kind[i] == DBCC || (kind[i] == BCC && !(rnd() % 4)) ? 4 : 2;
-		off[i + 1] = off[i] + length[i];
+			words[i][0] = (uint16_t) (rnd() & 1 ? NOP : 0x4840 | (rnd() & 7));   // NOP, SWAP
+		off[i + 1] = off[i] + 2 * length;
 	}
 	for (int i = 0; i < n; i++)
 	{
-		const uint16_t reg = rnd() & 7, other = rnd() & 7;
-		uint16_t op = 0;
-		switch (kind[i])
-		{
-			case ADD: op = 0xD080 | reg << 9 | other; break;
-			case SUB: op = 0x9080 | reg << 9 | other; break;
-			case CMP: op = 0xB080 | reg << 9 | other; break;
-			case ADDQ: op = 0x5080 | other << 9 | reg; break;
-			case SUBQ: op = 0x5180 | other << 9 | reg; break;
-			case OTHER: op = rnd() & 1 ? NOP : 0x4840 | reg; break;   // NOP, SWAP
-			case BCC:
-			case DBCC:
-			{
-				// DBcc goes back more often than forward, Bcc forward
-				const int back = rnd() % 4 < (kind[i] == DBCC ? 3u : 1u);
-				int to = back ? (int) (rnd() % (i + 1)) : i + 1 + (int) (rnd() % (n - i));
-				int32_t disp = (int32_t) off[to] - (int32_t) (off[i] + 2);
-				if (kind[i] == DBCC)
-					op = 0x50C8 | (rnd() & 15) << 8 | reg;
-				else
-				{
-					const unsigned cc = rnd() % 15;
-					op = 0x6000 | (cc ? cc + 1 : 0) << 8;
-					if (length[i] == 2)
-					{
-						// 0 is the word form: a branch to itself instead
-						if (!disp || disp < -126 || disp > 126)
-							disp = -2;
-						op |= disp & 0xFF;
-					}
-				}
-				if (length[i] == 4)
-					wr16(pc + off[i] + 2, (uint16_t) disp);
-				break;
-			}
-			default:
-				put(pc + off[i], words[i], length[i] / 2);
-				continue;
-		}
-		wr16(pc + off[i], op);
+		if (of[i] && of[i]->place)
+			of[i]->place(words[i], i, n, off);
+		put(pc + off[i], words[i], (off[i + 1] - off[i]) / 2);
 	}
 	END(pc + off[n]);
 }
 
-// Runs the code at `pc` on both with the budget until it ends otherwise than by POLL; the registers are set by the caller
 void run_all(uint32_t budget)
 {
 	for (int runs = 0; runs < 5000; runs++)
@@ -441,8 +389,6 @@ void loop_at(uint32_t pc)
 	PUT(pc, 0x5281, 0x6706, 0x5482, 0x51C8, 0xFFF8);
 	END(pc + 10);
 }
-
-int map_at(uint32_t a, size_t n);
 
 // The host's address of the 16 bytes of guest code at pc, or NULL when they are not the case's memory
 static const uint8_t* code_at(uint32_t pc)
@@ -724,8 +670,6 @@ int map_at(uint32_t a, size_t n)
 	return ok;
 }
 
-// One instruction between two others, with A0 and A1 as given. It must run in compiled code unless it faults, and then
-// the instruction before it must have.
 void one_access(const uint16_t* words, size_t n, uint32_t a0, uint32_t a1)
 {
 	memcpy(at(base), pristine, GUEST_SIZE);
@@ -803,7 +747,6 @@ static void directed_restart(void)
 	}
 }
 
-// Runs a case of a program that stores into its own code at `pc`, with A0 as given
 void store_into_code(uint32_t pc, const uint16_t* words, size_t n, uint32_t a0, uint32_t d0)
 {
 	for (uint32_t budget = 0; budget < 7; budget++)
@@ -834,14 +777,16 @@ static void directed(void)
 		return;
 	}
 	current_case = 0;
-	branch_directed();
+	// the cases of the engine, then those of each family
 	directed_changed_code();
 	directed_edges();
 	directed_lowmem();
 	directed_trace();
-	move_directed();
 	directed_switch();
 	directed_restart();
+	for (size_t f = 0; f < NFAMILIES; f++)
+		if (families[f]->directed)
+			families[f]->directed();
 }
 
 int main(int argc, char** argv)
@@ -853,10 +798,24 @@ int main(int argc, char** argv)
 		argc -= 2;
 		argv += 2;
 	}
-	const char* mode = argc > 1 ? argv[1] : "";
-	if (strcmp(mode, "sweep") && strcmp(mode, "blocks") && strcmp(mode, "directed"))
+	if (argc > 2 && !strcmp(argv[1], "-f"))
 	{
-		fprintf(stderr, "usage: m68k_jit_diff [-n COUNT] sweep|blocks|directed [SEED [CASE]]\n");
+		for (size_t f = 0; f < NFAMILIES; f++)
+			if (!strcmp(argv[2], families[f]->name))
+				only = families[f]->name;
+		if (!only)
+		{
+			fprintf(stderr, "no family %s\n", argv[2]);
+			return 2;
+		}
+		argc -= 2;
+		argv += 2;
+	}
+	const char* mode = argc > 1 ? argv[1] : "";
+	if ((strcmp(mode, "sweep") && strcmp(mode, "blocks") && strcmp(mode, "directed"))
+		|| (only && strcmp(mode, "blocks")))
+	{
+		fprintf(stderr, "usage: m68k_jit_diff [-n COUNT] [-f NAME] sweep|blocks|directed [SEED [CASE]], -f with blocks\n");
 		return 2;
 	}
 	if (argc > 2)

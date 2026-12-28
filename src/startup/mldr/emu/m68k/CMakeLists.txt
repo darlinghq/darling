@@ -63,7 +63,7 @@ install(FILES ${MOIRA_DIR}/LICENSE ${CMAKE_CURRENT_SOURCE_DIR}/LICENSE-SoftFloat
 # The code generator of the 68k JIT: SLJIT (BSD-2-Clause) from the submodule src/external/sljit, built into the library with
 # hidden symbols and configured by sljitConfigPre.h. Without the submodule the engine is built without the JIT.
 set(SLJIT_DIR ${M68K_ROOT}/src/external/sljit)
-# the JIT's instruction families: emu_m68k_jit_<family>.cpp
+# the JIT's instruction families: emu_m68k_jit_<family>.cpp and tests/mldr/m68k_jit_diff_<family>.c
 set(M68K_JIT_FAMILIES
 	arith
 	branch
@@ -127,8 +127,9 @@ set_tests_properties(mldr_m68k_sane_pack PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH
 # The JIT against the interpreter, on the same guest memory; one entry per mode, so that they run in parallel. Without the
 # JIT in the build they are skipped.
 add_executable(mldr_m68k_jit_diff_test ${M68K_ROOT}/tests/mldr/m68k_jit_diff.c)
-target_sources(mldr_m68k_jit_diff_test PRIVATE ${M68K_ROOT}/tests/mldr/m68k_jit_diff_branch.c)
-target_sources(mldr_m68k_jit_diff_test PRIVATE ${M68K_ROOT}/tests/mldr/m68k_jit_diff_move.c)
+foreach(family ${M68K_JIT_FAMILIES})
+	target_sources(mldr_m68k_jit_diff_test PRIVATE ${M68K_ROOT}/tests/mldr/m68k_jit_diff_${family}.c)
+endforeach()
 target_include_directories(mldr_m68k_jit_diff_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(mldr_m68k_jit_diff_test PRIVATE darling-m68k-elf)
 # a JIT that is built and then not there is a failure, not a skip

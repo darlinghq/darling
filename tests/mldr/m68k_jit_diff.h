@@ -43,6 +43,23 @@ extern uint32_t base;
 #define R_PC (REGS + 64)
 #define R_SR (REGS + 68)
 
+// The compiled set of a family, written from the plan and the programmer's reference manual
+struct family
+{
+	const char* name;
+	// how often a random program takes one of its instructions: the number of its kinds of instruction
+	unsigned weight;
+	// -1 when `op`, already at CODE, is not of the set. Otherwise lays out what follows it, sets the registers that it
+	// needs, and returns whether it must run in compiled code.
+	int (*sweep)(uint16_t op);
+	// an instruction of a random program into `words`; returns their number, at most 8
+	int (*random)(uint16_t* words);
+	// NULL, or completes `words`, which random made, as the i-th of n instructions at CODE + off[0..n]
+	void (*place)(uint16_t* words, int i, int n, const uint32_t* off);
+	// NULL, or the family's fixed cases
+	void (*directed)(void);
+};
+
 extern uint32_t page;
 // a page of data outside the window that a case uses, at most 64 KiB; 0 when none is
 extern uint32_t extra;
@@ -77,8 +94,8 @@ int map_at(uint32_t a, size_t n);
 void one_access(const uint16_t* words, size_t n, uint32_t a0, uint32_t a1);
 // Runs a case of a program that stores into its own code at `pc`, with A0 and D0 as given
 void store_into_code(uint32_t pc, const uint16_t* words, size_t n, uint32_t a0, uint32_t d0);
-void move_directed(void);
-void branch_directed(void);
+
+// A random extension word that is no address of the clock
 uint16_t word(void);
 
 struct operand
@@ -99,8 +116,5 @@ int sweep_operands(const struct operand* o, int count, int size);
 int pointer_register(void);
 // An effective address for a random program; `modes` is a set of the 12 modes
 struct operand random_operand(unsigned modes);
-
-int move_sweep(uint16_t op);
-int move_random(uint16_t* words);
 
 #endif

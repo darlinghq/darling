@@ -35,7 +35,7 @@ static int move_form(uint16_t w, struct operand o[2], int* size)
 	return 0;
 }
 
-int move_sweep(uint16_t op)
+static int move_sweep(uint16_t op)
 {
 	if (op >> 12 == 7 && !(op & 0x100))                   // MOVEQ
 	{
@@ -111,7 +111,7 @@ static int memory_instruction(int kind, uint16_t* out)
 	return n;
 }
 
-int move_random(uint16_t* words)
+static int move_random(uint16_t* words)
 {
 	const int kind = rnd() % KINDS;
 	if (kind != MOVEQ)
@@ -494,7 +494,7 @@ static void directed_top_byte(void)
 	fresh("eager", 32);
 }
 
-void move_directed(void)
+static void move_directed(void)
 {
 	directed_24bit();
 	directed_stale();
@@ -507,3 +507,5 @@ void move_directed(void)
 	directed_store_low_end();
 	directed_top_byte();
 }
+
+const struct family move_family = { "move", KINDS, move_sweep, move_random, NULL, move_directed };
