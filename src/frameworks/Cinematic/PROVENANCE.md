@@ -13,6 +13,7 @@ Behaviour in Darling:
   stereo track and a metadata track, whose contents are not examined. AVFoundation gives the tracks of a file no channel layout and describes no APAC track, so every
   file is reported as having none.
 - `audioMix(effectIntensity:renderingStyle:)` returns a mix that does not change the sound.
+- The test's path for an asset with spatial audio has not run yet.
 
 Missing from the class: `isSupported`, `defaultEffectIntensity`, `defaultRenderingStyle`,
 `spatialAudioMixMetadata`, `assetReaderOutputSettings(for:)`, `assetWriterInputSettings(for:)` and

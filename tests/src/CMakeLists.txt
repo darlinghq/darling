@@ -3758,3 +3758,30 @@ foreach (arch IN ITEMS x86_64 i386)
 		bash ${source_dir}/appkit-window-ignores-mouse-before-shown-x11.sh ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 	set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 endforeach()
+
+# Cinematic: spatial audio information, also loaded by its Mac Catalyst path
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET Cinematic)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(cinematic_swift_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/cinematic_swift.swift"
+		MODULES Cinematic AVFoundation CoreMedia Foundation
+		FLAGS -D DARLING -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	set(previous)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target cinematic_swift_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${cinematic_swift_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${target} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${target})
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		target_link_libraries(${target} Cinematic AVFoundation CoreMedia Foundation objc
+			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib"
+			swiftFoundation swiftAVFoundation swiftCoreMedia)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
