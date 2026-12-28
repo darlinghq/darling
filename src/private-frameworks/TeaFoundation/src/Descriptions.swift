@@ -60,6 +60,7 @@ public struct ShortDescription<A>: ShortDescriptionType {
 
 /// A JSON value. A number is text. Decoding makes that text from the number that was read, so it can differ from the
 /// input and have fewer digits. Encoding takes JSON number syntax only.
+/// It also writes long numbers with fewer digits, and -0 as 0.
 public enum JSON: Codable {
 	case `true`
 	case `false`
