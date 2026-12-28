@@ -300,7 +300,7 @@ static void loadseg_patch_tail_jump(struct sc *s)
 	uint32_t a = APP(s), done = a + 22, old = loadseg_routine(s), ret = entry(s, E_SEG3A) + 8;
 
 	eng_start(s, a, 0);
-	PUT(s, a, 0x4879, HI(done), LO(done), 0x4879, HI(ret), LO(ret), 0x3F3C, 3, 0x4EF9, HI(old), LO(old),
+	PUT(s, a, 0x4879, HI(done), LO(done), 0x3F3C, 3, 0x4879, HI(ret), LO(ret), 0x4EF9, HI(old), LO(old),
 		0x23C0, HI(CELL(s, 0)), LO(CELL(s, 0)), RTS);
 	run(s);
 	CHECK("with the entry's return address the routine is entered through the entry", old != 0 && returned(s) && regs_kept(s)
@@ -313,7 +313,7 @@ static void loadseg_patch_own_return(struct sc *s)
 	uint32_t a = APP(s), x = a + 16, done = x + 6, old = loadseg_routine(s);
 
 	eng_start(s, a, 0);
-	PUT(s, a, 0x4879, HI(x + 6), LO(x + 6), 0x3F3C, 3, 0x4EF9, HI(old), LO(old), 0x4EF9, HI(done), LO(done),
+	PUT(s, a, 0x3F3C, 3, 0x4879, HI(x + 6), LO(x + 6), 0x4EF9, HI(old), LO(old), 0x4EF9, HI(done), LO(done),
 		MOVEQ(9, 0), 0x23C0, HI(CELL(s, 0)), LO(CELL(s, 0)), RTS);
 	run(s);
 	CHECK("the patch goes on at its return address less 6, with the segment loaded", returned(s) && regs_kept(s)
@@ -343,7 +343,7 @@ static void loadseg_bad_return(struct sc *s)
 
 	for (i = 0; i < sizeof bad / sizeof bad[0]; i++) {
 		eng_start(s, a, 0);
-		PUT(s, a, 0x4879, HI(bad[i]), LO(bad[i]), 0x3F3C, 3, 0x4EF9, HI(old), LO(old));
+		PUT(s, a, 0x3F3C, 3, 0x4879, HI(bad[i]), LO(bad[i]), 0x4EF9, HI(old), LO(old));
 		run(s);
 		CHECK("a return address that cannot be continued at is refused before anything is loaded",
 			s->last == CLASSIC_NATIVE_FAILED && s->loads == 0 && strstr(s->err.message, "nothing to continue at"));

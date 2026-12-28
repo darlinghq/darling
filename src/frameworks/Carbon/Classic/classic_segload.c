@@ -412,7 +412,7 @@ static int entry_in_range(uint32_t entry, uint32_t jt, uint32_t first, uint32_t 
    near and far entries into their loaded form and continues at the entry that called, which now jumps to the routine.
    The routine is entered through the instruction in the last 6 bytes of its entry (Inside Macintosh: Processes, p. 7-7),
    which for a call from the entry is at the return address less 6.
-   QUIRK: a near-model call whose return address is not an entry's also continues at the return address less 6. A program
+   QUIRK: a near-model call whose return address lies outside the jump table also continues at the return address less 6. A program
    that patches _LoadSeg gets control back so: it gives the original routine a return address inside its patch. Apple does
    not document this case. Evidence: two independent compatibility projects do the same (tier 3), read for behaviour only:
    Executor (https://github.com/autc04/executor/blob/master/src/base/emustubs.cpp) and systemless
@@ -447,7 +447,7 @@ static enum classic_native load_seg(struct classic_segloader *sl, uint8_t *regs,
 			return CLASSIC_NATIVE_FAILED;
 		id = (int16_t)classic_get16(stack + 4);
 		entry = ret - JT_ENTRY;
-		patched = entry - jt >= sl->img->jt_length;  /* the return address of no entry: see QUIRK above */
+		patched = ret - jt > sl->img->jt_length;  /* a return address outside the table: see QUIRK above */
 		if (patched) {
 			if (ret < 6 || (ret & 1) || !sl->io.at(sl->io.ctx, ret - 6, 6)) {
 				classic_fail(err, CLASSIC_ERR_RESOURCE, "_LoadSeg of segment %d: nothing to continue at before the return address 0x%08x", id, ret);
