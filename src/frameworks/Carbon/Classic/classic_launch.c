@@ -807,6 +807,12 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	}
 	classic_vbl_bind(&l->env);
 	classic_callable_install();
+	{
+		uint8_t *task = classic_NewPtrSysClear(14);
+
+		if (task != NULL)
+			classic_tb_set_vbl_system_task(classic_tb_process(), cg_guest(&l->env, task), task);
+	}
 	classic_sound_bind(&l->env);
 #endif
 	if (l->mem.zone)  /* the master pointers the setup made carry their flag bytes when the 68k first looks */
