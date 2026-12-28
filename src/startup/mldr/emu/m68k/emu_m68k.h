@@ -124,6 +124,19 @@ struct m68k_regs {
 #define M68K_PENDING_STOP 1U
 // The next run begins with the guest's trace exception, which ends the stopped state
 #define M68K_PENDING_TRACE 2U
+// The vector (49 to 54) of an FPU exception that an instruction raised while fpcr enabled it, 0 for none. It is taken as
+// a pre-instruction exception, with the pc and sr of that moment, when the next FPU instruction starts, whichever it is but
+// FSAVE and FRESTORE, which discard it. A load ignores every other value, and on a model without an FPU all of them.
+// That is what Moira does. The hardware differs (M68000 Family Programmer's Reference Manual): on a 68881 a move of a control
+// register and FMOVEM do not report the exception, FSAVE saves it in a BUSY frame, or on a 68040 an UNIMP or BUSY one, and
+// FRESTORE of that frame brings it back. Two things that Moira's FSAVE saves are not in the block, but the context's: whether
+// the frame is a NULL one, and the 68040's frame of an unimplemented instruction.
+#define M68K_PENDING_FPU 0xff00U
+// A double bus fault halted the CPU (a guest can cause one with the MMU of a 68030, 68LC040 or 68040 only). Nothing runs until a
+// reset: each run of the block ends with POLL when its budget is used up, with the same registers and this bit, and a run
+// without a budget never ends. Clearing the bit is not a reset: the instruction at pc, the one that faulted, runs again. Other
+// blocks of the context run still, with the MMU as the halted program left it: its registers are the context's.
+#define M68K_PENDING_HALTED 4U
 
 #ifdef __cplusplus
 #define M68K_STATIC_ASSERT(c) static_assert(c, #c)
