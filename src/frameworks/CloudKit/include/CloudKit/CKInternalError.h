@@ -20,6 +20,8 @@
 #import <Foundation/Foundation.h>
 #import <CloudKit/CKPrettyError.h>
 
+FOUNDATION_EXPORT NSString *const CKInternalErrorDomain;
+
 // Errors of CKInternalErrorDomain
 @interface CKInternalError : CKPrettyError
 

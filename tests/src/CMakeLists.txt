@@ -2825,6 +2825,7 @@ if (TARGET swiftCloudKit)
 	darling_guest_test(cloudkit_reexports_swift_overlay ARCHS x86_64 i386 arm64 LIBRARIES CloudKit)
 endif()
 darling_guest_test(cloudkit_private_symbols LIBRARIES CloudKit)
+darling_guest_test(cloudkit_internal_error ARC ARCHS arm64 x86_64 i386 LIBRARIES CloudKit)
 darling_guest_test(cloudkit_record_kvc ARC LIBRARIES CloudKit)
 
 # CoreServices: FSEvents
