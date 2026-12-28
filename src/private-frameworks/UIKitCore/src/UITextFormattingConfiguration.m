@@ -27,6 +27,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
  * there may decode to an object without its content.
  * Test: tests/src/uikit_text_formatting_configuration.m */
 #import "UIKitPrivate.h"
+#import <UIKit/UITextFormattingViewController.h>
 #import <UIKit/UITextFormattingViewControllerConfiguration.h>
 
 /* The value is the name with "Component" in place of "ComponentKey". */
@@ -176,4 +177,14 @@ static UITextFormattingViewControllerComponent *component(UITextFormattingViewCo
 }
 
 - (void)encodeWithCoder:(NSCoder *)coder { [coder encodeObject:_groups forKey:@"groups"]; }
+@end
+
+@implementation UITextFormattingViewController
+@end
+
+@implementation UITextFormattingViewControllerFormattingDescriptor
+@synthesize strikethroughPresent = _strikethroughPresent;
+@end
+
+@implementation UITextFormattingViewControllerChangeValue
 @end
