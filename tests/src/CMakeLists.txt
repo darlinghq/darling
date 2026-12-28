@@ -3884,7 +3884,6 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftCloudKit AND TARGET swiftGroupActiviti
 			"coredata_store_type|CoreData,Foundation|"
 			"extensionfoundation|ExtensionFoundation,Foundation|"
 			"foundation_undo_messages|Foundation|"
-			"urlsession_bytes|Foundation|"
 			"uttype_passes|UniformTypeIdentifiers,Foundation|"
 			"appkit_text_formatting|AppKit,Foundation|"
 			"mlmodelspecification|MLModelSpecification,Foundation|"
