@@ -17,7 +17,7 @@ MODEL=${2:-68030}
 LAUNCH=/System/Library/Frameworks/Carbon.framework/Versions/A/Support/LaunchCFMApp
 mkdir -p "$WORK"
 "$HERE/build.sh" "$WORK" > /dev/null
-rm -f "$WORK/TOPMAP1.result"
+rm -f "$WORK/TOPMAP1.result" "$WORK/TOPMAP1.second"
 cd "$WORK"
 set +e
 DARLING_M68K_MODEL=$MODEL timeout 180 darling shell "$LAUNCH" "/Volumes/SystemRoot$WORK/topmap1" > "$WORK/run.log" 2>&1

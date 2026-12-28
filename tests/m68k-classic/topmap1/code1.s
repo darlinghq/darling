@@ -79,6 +79,26 @@ main:
 	move.w #FS_AT_MARK,IO_POSMODE(a0)
 	.word _Read
 	move.w d0,G_RECORD + R_READ2_ERR(a5)
+	| a second resource file: its map heads the chain, the application's follows; after closing it the application's is on top again
+	pea second_name(pc)
+	.word _CreateResFile
+	subq.w #2,sp
+	pea second_name(pc)
+	.word _OpenResFile
+	move.w (sp)+,G_RECORD + R_NEWREF(a5)
+	bsr top_map
+	move.w 20(a1),G_RECORD + R_TOPREF2(a5)
+	move.l 16(a1),d0
+	beq 30f
+	move.l d0,a1
+	move.l (a1),d0
+	.word _StripAddress
+	move.l d0,a1
+	move.w 20(a1),G_RECORD + R_NEXTREF(a5)
+30:	move.w G_RECORD + R_NEWREF(a5),-(sp)
+	.word _CloseResFile
+	bsr top_map
+	move.w 20(a1),G_RECORD + R_AFTERREF(a5)
 	| the result file
 	bsr clear_pb
 	bsr set_name
@@ -107,6 +127,14 @@ main:
 finish:
 	.word _ExitToShell
 
+| the block of the map TopMapHndl leads to, in a1
+top_map:
+	move.l LM_TOP_MAP_HNDL,a1
+	move.l (a1),d0
+	.word _StripAddress
+	move.l d0,a1
+	rts
+
 clear_pb:
 	lea G_PB(a5),a0
 	moveq #PB_SIZE / 4 - 1,d0
@@ -123,3 +151,6 @@ set_name:
 
 result_name:	.byte 14
 	.ascii "TOPMAP1.result"
+	.even
+second_name:	.byte 14
+	.ascii "TOPMAP1.second"

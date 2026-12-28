@@ -82,6 +82,8 @@ CLASSIC_LATE(int16_t, PBAllocContigSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, PBFlushFileSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, PBCatSearchSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, HOpenResFile, (int16_t volume, int32_t dir, const void *name, int8_t permission), (volume, dir, name, permission))
+CLASSIC_LATE(int16_t, FSpOpenResFile, (const void *spec, int8_t permission), (spec, permission))
+CLASSIC_LATE_VOID(CloseResFile, (int16_t ref), (ref))
 CLASSIC_LATE_VOID(HCreateResFile, (int16_t volume, int32_t dir, const void *name), (volume, dir, name))
 CLASSIC_LATE(int16_t, FSMakeFSSpec, (int16_t volume, int32_t dir, const void *name, void *spec), (volume, dir, name, spec))
 CLASSIC_LATE(int16_t, FSpOpenDF, (const void *spec, int8_t permission, int16_t *ref), (spec, permission, ref))
@@ -806,7 +808,7 @@ int16_t classic_OpenRFPerm(const void *name, int16_t vref, uint8_t permission)
 		LMSetResErr(err);
 		return -1;
 	}
-	return HOpenResFile(vol, dir, name, (int8_t)permission);
+	return classic_HOpenResFile(vol, dir, name, (int8_t)permission);
 }
 
 int16_t classic_OpenResFile(const void *name)
@@ -1017,20 +1019,48 @@ static int16_t read_at(int16_t ref, uint32_t offset, void *buf, int32_t count)
 }
 
 /* TopMapHndl, the handle to the resource map of the most recently opened resource file (Inside Macintosh volume I, "The Resource Manager", and More
-   Macintosh Toolbox, "Resource Manager", the resource map): at the start that is the application's own file. The map is the one the file has, after
-   the copy of the resource header the map begins with, and with the two fields that only the map in memory has filled in: the handle to the next
-   map (none) and the file's reference number. A program may read the map to find its resources in the file and then read them from the file
-   itself, with Read on the reference number. The block is a copy that Darling's Resource Manager does not use, and the global stays on the
-   application's map (GUESS RM5). Only for a heap that is the classic layer's zone, where the program reaches the handle. */
-void classic_files_publish_top_map(struct classic_zone *zone, const struct classic_glue_env *env, int16_t ref)
+   Macintosh Toolbox, "Resource Manager", the resource map). Each map in memory has the handle to the next one, so that the maps form a chain from the
+   newest file to the application's own, and each has its file's reference number: a program finds the map of a file it opened by walking the chain.
+   The map is the one the file has, after the copy of the resource header it begins with, with those two fields filled in. The blocks are copies that
+   Darling's Resource Manager does not use: changes to the resources do not show in them (GUESS RM5). Only for a heap that is the classic layer's
+   zone, where the program reaches the handles. */
+enum { MAP_NEXT = 16, MAP_REF = 20, MAX_MAPS = 64 };
+
+static struct {
+	struct classic_zone *zone;
+	const struct classic_glue_env *env;
+	struct { int16_t ref; uint32_t handle; } map[MAX_MAPS];
+	int n;
+} top_maps;
+
+static uint8_t *map_block(uint32_t handle)
+{
+	return cg_host(top_maps.env, classic_zone_deref(top_maps.zone, handle));
+}
+
+/* The low memory global, or NULL */
+static uint8_t *top_map_global(void)
 {
 	struct classic_error err = { 0 };
-	uint8_t header[16], *block, *low;
-	uint32_t map_at, map_len, h, at;
-	int32_t eof = 0;
+	uint8_t *low = cg_host(top_maps.env, top_maps.env->lowmem);
+	uint32_t at;
 
-	if (zone == NULL || env == NULL || ref <= 0 || (low = cg_host(env, env->lowmem)) == NULL)
+	return low != NULL && classic_lowmem_address("TopMapHndl", 4, &at, &err) == CLASSIC_OK ? low + at : NULL;
+}
+
+/* Puts the map of a newly opened file at the head of the chain; a file that is open already keeps its place */
+static void top_map_opened(int16_t ref)
+{
+	uint8_t header[16], *block, *top;
+	uint32_t map_at, map_len, h;
+	int32_t eof = 0;
+	int i;
+
+	if (top_maps.zone == NULL || ref <= 0 || top_maps.n == MAX_MAPS || (top = top_map_global()) == NULL)
 		return;
+	for (i = 0; i < top_maps.n; i++)
+		if (top_maps.map[i].ref == ref)
+			return;
 	if (read_at(ref, 0, header, sizeof header) != 0 || GetEOF(ref, &eof) != 0)
 		goto rewind;
 	map_at = classic_get32(header + 4);
@@ -1038,21 +1068,82 @@ void classic_files_publish_top_map(struct classic_zone *zone, const struct class
 	/* the map's fixed part is 28 bytes, then the type list; all of it inside the fork */
 	if (map_len < 28 || map_at > (uint32_t)eof || map_len > (uint32_t)eof - map_at)
 		goto rewind;
-	if ((h = classic_zone_new_handle(zone, (int32_t)map_len, 1)) == 0)
+	if ((h = classic_zone_new_handle(top_maps.zone, (int32_t)map_len, 1)) == 0)
 		goto rewind;
-	block = cg_host(env, classic_zone_deref(zone, h));
+	block = map_block(h);
 	if (read_at(ref, map_at, block, (int32_t)map_len) != 0) {
-		classic_zone_dispose_handle(zone, h);
+		classic_zone_dispose_handle(top_maps.zone, h);
 		goto rewind;
 	}
 	memcpy(block, header, sizeof header);
-	classic_put32(block + 16, 0);
-	classic_put16(block + 20, (uint16_t)ref);
-	if (classic_lowmem_address("TopMapHndl", 4, &at, &err) == CLASSIC_OK)
-		classic_put32(low + at, h);
+	memcpy(block + MAP_NEXT, top, 4);
+	classic_put16(block + MAP_REF, (uint16_t)ref);
+	classic_put32(top, h);
+	top_maps.map[top_maps.n].ref = ref;
+	top_maps.map[top_maps.n++].handle = h;
 rewind:
 	/* the program finds the mark where a newly opened path has it */
 	SetFPos(ref, FS_FROM_START, 0);
+}
+
+/* Takes the map of a file that is being closed out of the chain */
+static void top_map_closed(int16_t ref)
+{
+	uint8_t *top, *link;
+	uint32_t h;
+	int i, k;
+
+	if (top_maps.zone == NULL || (top = top_map_global()) == NULL)
+		return;
+	for (i = 0; i < top_maps.n && top_maps.map[i].ref != ref; i++)
+		;
+	if (i == top_maps.n)
+		return;
+	h = top_maps.map[i].handle;
+	link = top;
+	for (k = 0; k < top_maps.n && classic_get32(link) != h && classic_get32(link) != 0; k++)
+		link = map_block(classic_get32(link)) + MAP_NEXT;
+	if (classic_get32(link) == h) {
+		memcpy(link, map_block(h) + MAP_NEXT, 4);
+		classic_zone_dispose_handle(top_maps.zone, h);
+	}
+	top_maps.map[i] = top_maps.map[--top_maps.n];
+}
+
+/* Starts the chain with the application's file */
+void classic_files_publish_top_map(struct classic_zone *zone, const struct classic_glue_env *env, int16_t ref)
+{
+	uint8_t *top;
+
+	top_maps.zone = env != NULL ? zone : NULL;
+	top_maps.env = env;
+	top_maps.n = 0;
+	if (top_maps.zone == NULL || (top = top_map_global()) == NULL)
+		return;
+	classic_put32(top, 0);
+	top_map_opened(ref);
+}
+
+int16_t classic_HOpenResFile(int16_t volume, int32_t dir, const void *name, int8_t permission)
+{
+	int16_t ref = HOpenResFile(volume, dir, name, permission);
+
+	top_map_opened(ref);
+	return ref;
+}
+
+int16_t classic_FSpOpenResFile(const void *spec, int8_t permission)
+{
+	int16_t ref = FSpOpenResFile(spec, permission);
+
+	top_map_opened(ref);
+	return ref;
+}
+
+void classic_CloseResFile(int16_t ref)
+{
+	top_map_closed(ref);
+	CloseResFile(ref);
 }
 
 /* Reads length bytes of the data fork of the file a specification names, from offset (GUESS C153): length 0 is to the end of the fork. A range
