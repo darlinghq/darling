@@ -38,6 +38,7 @@ CLASSIC_LATE_VOID(DisposeWindow, (void *window), (window))
 CLASSIC_LATE_VOID(SetWindowKind, (void *window, int16_t kind), (window, kind))
 CLASSIC_LATE_VOID(SetWRefCon, (void *window, int32_t ref_con), (window, ref_con))
 CLASSIC_LATE(uint8_t, GetNextEvent, (int16_t mask, void *event), (mask, event))
+CLASSIC_LATE(uint8_t, EventAvail, (int16_t mask, void *event), (mask, event))
 CLASSIC_LATE(uint8_t, WaitNextEvent, (int16_t mask, void *event, int32_t sleep, void *mouse_rgn), (mask, event, sleep, mouse_rgn))
 CLASSIC_LATE(void *, FrontWindow, (void), ())
 CLASSIC_LATE_VOID(GetGWorld, (void *port, void *gdh), (port, gdh))
@@ -436,14 +437,15 @@ static void event_window(uint8_t *event)
    which computes between its polls keeps at least a fifth of its speed.
    Button and its siblings wait in the same way, on either screen only after 100 ms in which also no trap ran that is not just a question
    (a loop that measures a tick must not wait), and only if the answer is the one given last: they read first, so that a change is given at
-   once, wait, and read again. A loop that makes several of these calls waits once a round: a call waits only if it was already made since
+   once, wait, and read again. EventAvail, GetOSEvent, OSEventAvail and WaitNextEvent with no sleep wait only when they found nothing,
+   and then ask again. A loop that makes several of these calls waits once a round: a call waits only if it was already made since
    the last wait. TickCount never waits, since programs time the machine with it. */
 enum { IDLE_POLLS = 8, IDLE_POLL_BUSY_NS = 20000000 };
 enum { IDLE_QUIET_NS = 100000000, IDLE_OWN_WORK_NS = 1000000, IDLE_OWN_WORK_INSNS = 50000, IDLE_RUN_SHARE = 4 };
 static unsigned idle_polls;
 static uint64_t last_poll_ns, quiet_since, last_look, last_worked;
 /* the polling calls, and those made since the last wait */
-enum { ASKS_GNE, ASKS_BUTTON, ASKS_STILL_DOWN, ASKS_WAIT_MOUSE_UP, ASKS_MOUSE, ASKS_KEYS };
+enum { ASKS_GNE, ASKS_BUTTON, ASKS_STILL_DOWN, ASKS_WAIT_MOUSE_UP, ASKS_MOUSE, ASKS_KEYS, ASKS_EVENT_AVAIL, ASKS_GET_OS_EVENT, ASKS_OS_EVENT_AVAIL, ASKS_WNE };
 static unsigned asked;
 /* the thread's CPU time when the last poll returned and when the last wait ended, and how long that wait was */
 static uint64_t poll_returned_cpu, wait_ended_cpu, last_wait_ns;
@@ -692,6 +694,58 @@ static void asking_done(void)
 	program_worked = 0;
 }
 
+static void wait_asking(unsigned call)
+{
+	uint64_t start = monotonic_ns();
+
+	_HIWaitForNewEvent(to_next_tick());
+	waited(call, start);
+}
+
+/* A call that looks for an event, after it has looked once: with nothing there, whether it waited and is to look again */
+static int waited_for_event(unsigned call, uint8_t got)
+{
+	if (got || !may_wait_asking(call))
+		return 0;
+	wait_asking(call);
+	return 1;
+}
+
+static uint8_t event_asked(uint8_t got)
+{
+	asking_done();
+	if (got)
+		event_came();
+	return got;
+}
+
+static uint8_t ask_event(unsigned call, uint8_t (*look)(int16_t mask, void *event), int16_t mask, void *event)
+{
+	if (in_callback())
+		return look(mask, event);
+
+	uint8_t got = look(mask, event);
+
+	if (waited_for_event(call, got))
+		got = look(mask, event);
+	return event_asked(got);
+}
+
+uint8_t classic_EventAvail(int16_t mask, void *event)
+{
+	return ask_event(ASKS_EVENT_AVAIL, EventAvail, mask, event);
+}
+
+uint8_t classic_GetOSEvent(int16_t mask, void *event)
+{
+	return ask_event(ASKS_GET_OS_EVENT, ClassicGetOSEvent, mask, event);
+}
+
+uint8_t classic_OSEventAvail(int16_t mask, void *event)
+{
+	return ask_event(ASKS_OS_EVENT_AVAIL, ClassicOSEventAvail, mask, event);
+}
+
 /* Reads the state that a call asks for, into answer; an answer like the last one given waits, and is read again */
 static void ask_state(unsigned call, void (*read)(void *answer), void *out, void *last, size_t size)
 {
@@ -703,10 +757,7 @@ static void ask_state(unsigned call, void (*read)(void *answer), void *out, void
 	}
 	read(answer);
 	if (may_wait_asking(call) && memcmp(answer, last, size) == 0) {
-		uint64_t start = monotonic_ns();
-
-		_HIWaitForNewEvent(to_next_tick());
-		waited(call, start);
+		wait_asking(call);
 		read(answer);
 	}
 	if (memcmp(answer, last, size) != 0)
@@ -775,9 +826,7 @@ static uint8_t polled_next_event(int16_t mask, void *event)
 	} else {
 		got = GetNextEvent(mask, event);
 	}
-	asking_done();
-	if (got)
-		event_came();
+	event_asked(got);
 	return got;
 }
 
@@ -802,6 +851,16 @@ uint8_t classic_WaitNextEvent(int16_t mask, void *event, int32_t sleep, void *mo
 	if (classic_idle_traced)
 		classic_idle_trace_wne(sleep);
 	got = classic_WaitNextEventRaw(mask, event, sleep, mouse_rgn);
+	/* before the desk layer takes the event: one that it handles is no reason to wait */
+	if (in_callback()) {
+		/* a callback's call leaves what the waits go by alone */
+	} else if (sleep == 0) {
+		if (waited_for_event(ASKS_WNE, got))
+			got = classic_WaitNextEventRaw(mask, event, sleep, mouse_rgn);
+		event_asked(got);
+	} else if (got) {
+		event_came();
+	}
 
 	if (got && event && classic_desk_event != NULL && classic_desk_event(event))
 		return 0;

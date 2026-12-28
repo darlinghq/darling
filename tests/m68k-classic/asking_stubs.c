@@ -12,3 +12,5 @@ uint8_t classic_StillDown(void) { classic_test_asked++; return ClassicStillDown(
 uint8_t classic_WaitMouseUp(void) { classic_test_asked++; return ClassicWaitMouseUp(); }
 void classic_GetMouse(void *where) { classic_test_asked++; ClassicGetMouse(where); }
 void classic_GetKeys(void *keys) { classic_test_asked++; ClassicGetKeys(keys); }
+uint8_t classic_GetOSEvent(int16_t mask, void *event) { classic_test_asked++; return ClassicGetOSEvent(mask, event); }
+uint8_t classic_OSEventAvail(int16_t mask, void *event) { classic_test_asked++; return ClassicOSEventAvail(mask, event); }

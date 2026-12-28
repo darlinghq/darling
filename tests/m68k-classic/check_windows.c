@@ -319,6 +319,15 @@ uint8_t ClassicWaitMouseUp(void) { reads++; return input[0]; }
 void ClassicGetMouse(void *where) { reads++; if (where) memcpy(where, input, 4); }
 void ClassicGetKeys(void *keys) { reads++; if (keys) memcpy(keys, input, 16); }
 
+/* the calls that look for an event: looks counted, and an event that comes during the next wait */
+static unsigned looked, desk_calls;
+static int event_in_wait, desk_takes;
+static uint8_t give_event(int16_t mask, void *event);
+static uint8_t mock_EventAvail(int16_t mask, void *event) { looked++; return give_event(mask, event); }
+uint8_t ClassicGetOSEvent(int16_t mask, void *event) { looked++; return give_event(mask, event); }
+uint8_t ClassicOSEventAvail(int16_t mask, void *event) { looked++; return give_event(mask, event); }
+uint8_t classic_desk_event(void *event) { (void)event; desk_calls++; return (uint8_t)desk_takes; }
+
 static void mock__HIWaitForNewEvent(double seconds)
 {
 	uint64_t us = (uint64_t)(seconds * 1e6 + 0.5);
@@ -327,6 +336,10 @@ static void mock__HIWaitForNewEvent(double seconds)
 	if (press_in_wait) {
 		input[0] = 1;
 		press_in_wait = 0;
+	}
+	if (event_in_wait) {
+		event_got = 1;
+		event_in_wait = 0;
 	}
 	if (!mock_wait_still) {
 		fake_time_us += us;
@@ -405,7 +418,7 @@ void (*classic_glue_import(const char *name))(void)
 {
 	static const struct { const char *n; void (*f)(void); } t[] = {
 #define E(n) { #n, (void (*)(void))mock_##n }
-		E(NewWindow), E(GetNewWindow), E(NewCWindow), E(GetNewCWindow), E(DisposeWindow), E(SetWindowKind), E(SetWRefCon), E(GetNextEvent), E(WaitNextEvent), E(FrontWindow), E(FindWindow), E(GetResource), E(HLock), E(HNoPurge),
+		E(NewWindow), E(GetNewWindow), E(NewCWindow), E(GetNewCWindow), E(DisposeWindow), E(SetWindowKind), E(SetWRefCon), E(GetNextEvent), E(EventAvail), E(WaitNextEvent), E(FrontWindow), E(FindWindow), E(GetResource), E(HLock), E(HNoPurge),
 		E(_HIClassicScreenOn), E(_HIClassicScreenCheck), E(_HIClassicScreenRepaintChanged), E(_HIClassicScreenAcceptBlock), E(_QDFlushChangedPorts),
 		E(_QDWindowPortsComposeOnScreen), E(_HIWindowSetProgramDefinition), E(SizeWindow),
 		E(CGMainDisplayID), E(CGDisplayBaseAddress), E(CGDisplayBytesPerRow), E(CGDisplayPixelsHigh),
@@ -1342,6 +1355,137 @@ static void test_state_callbacks(uint8_t *event)
 }
 
 /* Button and its siblings (classic_windows.h) */
+static void test_idle_state_calls(uint8_t *event);
+static uint8_t look(int which, uint8_t *event);
+
+struct looking { int which; uint8_t *event; int32_t sleep; };
+
+static void *look_elsewhere(void *p)
+{
+	struct looking *l = p;
+
+	if (l->sleep)
+		classic_WaitNextEvent(-1, l->event, l->sleep, NULL);
+	else
+		look(l->which, l->event);
+	return NULL;
+}
+
+static void event_call_back(struct looking l, int thread)
+{
+	pthread_t t;
+
+	if (thread) {
+		CHECK("idle event: a thread ran", pthread_create(&t, NULL, look_elsewhere, &l) == 0 && pthread_join(t, NULL) == 0);
+		return;
+	}
+	classic_program_enter();
+	look_elsewhere(&l);
+	classic_program_leave();
+}
+
+enum { LOOK_EVENT_AVAIL, LOOK_GET_OS_EVENT, LOOK_OS_EVENT_AVAIL, LOOK_WNE, LOOKS };
+static uint8_t look(int which, uint8_t *event)
+{
+	static uint8_t rgn;
+
+	fake_time_us += 5000;
+	switch (which) {
+	case LOOK_EVENT_AVAIL: return classic_EventAvail(-1, event);
+	case LOOK_GET_OS_EVENT: return classic_GetOSEvent(-1, event);
+	case LOOK_OS_EVENT_AVAIL: return classic_OSEventAvail(-1, event);
+	default: return classic_WaitNextEvent(-1, event, 0, &rgn);
+	}
+}
+
+/* the calls that look for an event */
+static void test_idle_event_calls(uint8_t *event)
+{
+	unsigned before, was_looked, screen;
+	int i;
+
+	fake_clock = 1;
+	wne_advance_us = 0;
+	for (screen = 0; screen < 2; screen++) {
+		mock_screen_on = (uint8_t)screen;
+		for (i = 0; i < LOOKS; i++) {
+			event_got = 0;
+			for (before = 0; before < 40; before++)
+				look(i, event);
+			before = new_waits;
+			was_looked = looked + wne_calls;
+			CHECK("idle event: with nothing there, a call waits once and looks again",
+				look(i, event) == 0 && new_waits == before + 1 && looked + wne_calls == was_looked + 2);
+			event_got = 1;
+			before = new_waits;
+			was_looked = looked + wne_calls;
+			CHECK("idle event: a pending event is returned at once",
+				look(i, event) == 1 && new_waits == before && looked + wne_calls == was_looked + 1);
+			event_got = 0;
+			CHECK("idle event: no wait right after an event", look(i, event) == 0 && new_waits == before);
+			for (before = 0; before < 40; before++)
+				look(i, event);
+			event_in_wait = 1;
+			before = new_waits;
+			CHECK("idle event: an event during the wait is returned by the same call",
+				look(i, event) == 1 && new_waits == before + 1);
+		}
+	}
+	for (screen = 0; screen < 2 * LOOKS; screen++) {
+		int thread = screen >= LOOKS;
+
+		i = (int)screen % LOOKS;
+		event_got = 0;
+		classic_program_enter();
+		for (before = 0; before < 40; before++)
+			look(i, event);
+		classic_program_ran(60000);
+		event_call_back((struct looking){ i, event, 0 }, thread);
+		before = new_waits;
+		CHECK("idle event: own work outlives a callback's call", look(i, event) == 0 && new_waits == before);
+		for (before = 0; before < 40; before++)
+			look(i, event);
+		event_got = 1;
+		event_call_back((struct looking){ i, event, 0 }, thread);
+		event_call_back((struct looking){ i, event, 6 }, thread);
+		event_got = 0;
+		fake_time_us += 5000;
+		before = new_waits;
+		CHECK("idle event: an event that a callback gets does not end the quiet", look(i, event) == 0 && new_waits == before + 1);
+		classic_program_leave();
+	}
+	CHECK("idle event: WaitNextEvent passes its region on", last_wne_rgn != NULL && last_wne_sleep == 0);
+	/* an event that the desk layer handles */
+	event_got = 0;
+	for (before = 0; before < 40; before++)
+		look(LOOK_WNE, event);
+	event_got = 1;
+	desk_takes = 1;
+	before = new_waits;
+	was_looked = desk_calls;
+	CHECK("idle event: a handled event is neither waited after nor looked for again",
+		look(LOOK_WNE, event) == 0 && new_waits == before && desk_calls == was_looked + 1);
+	desk_takes = 0;
+	/* an event that a WaitNextEvent with a sleep time returns ends the quiet as well */
+	event_got = 0;
+	for (before = 0; before < 40; before++)
+		look(LOOK_EVENT_AVAIL, event);
+	event_got = 1;
+	classic_WaitNextEvent(-1, event, 6, NULL);
+	event_got = 0;
+	before = new_waits;
+	look(LOOK_EVENT_AVAIL, event);
+	CHECK("idle event: no wait after an event of a WaitNextEvent with a sleep time", new_waits == before);
+	before = new_waits;
+	for (i = 0; i < 40; i++) {
+		fake_time_us += 5000;
+		classic_WaitNextEvent(-1, event, 6, NULL);
+	}
+	CHECK("idle event: WaitNextEvent with a sleep time waits by itself", new_waits == before);
+	mock_screen_on = 0;
+	fake_clock = 0;
+}
+
 static void test_idle_state_calls(uint8_t *event)
 {
 	unsigned i, screen, before, was_read, rounds, frames;
@@ -1912,6 +2056,7 @@ int main(void)
 	test_window_idle(event);
 	test_idle_work(event);
 	test_idle_state_calls(event);
+	test_idle_event_calls(event);
 
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;

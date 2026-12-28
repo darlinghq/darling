@@ -54,6 +54,9 @@ uint8_t classic_StillDown(void);
 uint8_t classic_WaitMouseUp(void);
 void classic_GetMouse(void *where);
 void classic_GetKeys(void *keys);
+uint8_t classic_EventAvail(int16_t mask, void *event);
+uint8_t classic_GetOSEvent(int16_t mask, void *event);
+uint8_t classic_OSEventAvail(int16_t mask, void *event);
 void classic_screen_before(void);
 void classic_screen_after(void);
 /* InitWindows: sets the low-memory global GrayRgn (the desktop region) */

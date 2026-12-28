@@ -304,6 +304,7 @@ int main(void)
 	CHECK("PostEvent: an empty system event mask posts nothing", ev.n == 0 && cg_d(&t.r, 0) == 1);
 
 	/* GetOSEvent and OSEventAvail: D0 = mask, A0 = record, D0 = 0 for an event and -1 for the null event, A0 unchanged */
+	classic_test_asked = 0;
 	for (int avail = 0; avail < 2; avail++) {
 		uint16_t word = avail ? 0xA030 : 0xA031;
 		enum ev_call call = avail ? EV_EVENTAVAIL : EV_GETNEXT;
@@ -335,6 +336,7 @@ int main(void)
 		reg_trap(word, 0x0002, PB_AT);  /* mUpMask */
 		CHECK("a mask of one kind asks for that kind", *mask == 0x0002);
 	}
+	CHECK("GetOSEvent and OSEventAvail go through the calls that can wait", classic_test_asked == 10);
 
 	/* FlushEvents: D0 = which mask (low word) and stop mask (high word); D0 out is 0 */
 	reset();
