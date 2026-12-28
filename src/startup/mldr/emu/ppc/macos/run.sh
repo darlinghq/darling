@@ -90,7 +90,7 @@ open(g + "/bad_cpu.ppc", "wb").write(d[:4] + struct.pack(">I", 7) + d[8:])
 open(g + "/trunc.ppc", "wb").write(d[:200])
 open(g + "/bad_seg.ppc", "wb").write(d[:28 + 24] + struct.pack(">I", 0x4100) + d[28 + 28:])
 EOF
-	for pair in bad_magic:"not a 32-bit big-endian" bad_cpu:"is not PowerPC" trunc:"load commands exceed" bad_seg:"not 16K aligned"; do
+	for pair in bad_magic:"not a 32-bit big-endian" bad_cpu:"is not PowerPC" trunc:"load commands exceed" bad_seg:"segment at 0x4100: .*not aligned to the host page"; do
 		bad="${pair%%:*}"; want="${pair#*:}"
 		rc=0; "$HOST" "$G/$bad.ppc" >/dev/null 2>"$G/err" || rc=$?
 		{ [ "$rc" = 70 ] && grep -q "^ppc_host: .*$want" "$G/err"; } || check "$core $bad: rc=$rc $(tail -1 "$G/err")"

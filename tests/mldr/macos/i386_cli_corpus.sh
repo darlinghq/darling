@@ -143,7 +143,8 @@ run_gdir_guards() { # HOST_BIN LIB_BIN TAG
 	local d="$OUT/scratch_${tag}"
 	make_fixtures "$d"
 	local rc=0
-	bound "$hbin" --mode i386 --libsystem "$lbin" "$OUT/g/cli_corpus" gdir_guards "$d/many" > "$OUT/${tag}_gst.out" 2> "$OUT/${tag}_gst.err" || rc=$?
+	# stdin is a readable directory, so only the stdio guards can make getdirentries64 on fd 0 and its dup fail
+	bound "$hbin" --mode i386 --libsystem "$lbin" "$OUT/g/cli_corpus" gdir_guards "$d/many" < "$d/many" > "$OUT/${tag}_gst.out" 2> "$OUT/${tag}_gst.err" || rc=$?
 	if [ "$rc" = 70 ] || [ "$rc" = 124 ] || [ "$rc" = 142 ] || [ "$rc" -ge 128 ]; then return 5; fi
 	[ "$rc" = 0 ] || return 3
 	grep -qx 'gdir_guards=fd0:-1/9,sdup:-1/9,wrap:-1/14,bpw:-1/14' "$OUT/${tag}_gst.out" || return 4
@@ -256,13 +257,13 @@ PY
 	echo "  ok: mutation '$name' caught (rc=$mrc)"
 }
 
-mut_host gdir_allow_stdio_dup gdir_guards \
-	'if ((fd = host_fd(fdarg(a0), 0)) < 0 || guest_sys_shares_stdio(&g_sys, fdarg(a0))) {' \
-	'if ((fd = host_fd(fdarg(a0), 0)) < 0) {'
+# kSysFutimes has the same guard line: anchor on the case label too.
+GDIR_GUARD=$'case kSysGetdirentries64: {\n    if ((fd = host_fd(fdarg(a0), 0)) < 0 || guest_sys_shares_stdio(&g_sys, fdarg(a0))) {'
+mut_host gdir_allow_stdio_dup gdir_guards "$GDIR_GUARD" \
+	$'case kSysGetdirentries64: {\n    if ((fd = host_fd(fdarg(a0), 0)) < 0) {'
 # Drop both checks because guest_sys_shares_stdio also rejects fd < 3 (guest_sys.c:44).
-mut_host gdir_allow_fd0 gdir_guards \
-	'if ((fd = host_fd(fdarg(a0), 0)) < 0 || guest_sys_shares_stdio(&g_sys, fdarg(a0))) {' \
-	'if ((fd = host_fd(fdarg(a0), 1)) < 0) {'
+mut_host gdir_allow_fd0 gdir_guards "$GDIR_GUARD" \
+	$'case kSysGetdirentries64: {\n    if ((fd = host_fd(fdarg(a0), 1)) < 0) {'
 # Without in_window(), guest_ok() calls guest_sys_ptr() -> die(70), mapped to rc=5 by run_gdir_guards.
 mut_host gdir_drop_in_window gdir_guards \
 	'!a1 || !in_window(a1, a2) || !guest_ok(a1, a2, GMEM_PROT_WRITE) ||' \

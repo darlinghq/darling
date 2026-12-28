@@ -118,6 +118,6 @@ mut_lib setjmp_drop_ebx "libc/glue/setjmp_i386.s" \
 	'import sys,pathlib; p=pathlib.Path(sys.argv[1]); s=p.read_text(); s1=s.replace("movl %ebx, 0(%eax)", "nop", 1); assert s1!=s; p.write_text(s1)'
 
 mut_lib malloc_8byte_hdr "libsystem_malloc.c" \
-	'import sys,pathlib; p=pathlib.Path(sys.argv[1]); s=p.read_text(); s1=s.replace("struct blk { size_t size, state, pad0, pad1; };", "struct blk { size_t size, state; };", 1).replace("_Static_assert(sizeof(struct blk) == 16, \"block header must stay 16 bytes\");", "", 1); assert s1!=s; p.write_text(s1)'
+	'import sys,pathlib; p=pathlib.Path(sys.argv[1]); s=p.read_text(); s1=s.replace("struct blk { size_t size, state, pad[2]; };", "struct blk { size_t size, state; };", 1).replace("_Static_assert(sizeof(struct blk) == 16, \"malloc header must be 16 bytes\");", "", 1); assert s1!=s; p.write_text(s1)'
 
 echo "i386_libc OK"

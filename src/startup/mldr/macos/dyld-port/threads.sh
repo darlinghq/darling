@@ -50,6 +50,7 @@ tunit "$LS/libsystem_thread.c" || { echo "FAIL: $(cat "$D/tunit.out")"; exit 1; 
 echo "ok: 300 rounds of 8 threads registering together each find themselves ($(cat "$D/tunit.out"))"
 sed 's/^static void tlock(void) .*/static void tlock(void) {}/' "$LS/libsystem_thread.c" > "$D/mut_thread_nolock.c"
 cmp -s "$D/mut_thread_nolock.c" "$LS/libsystem_thread.c" && { echo "FAIL: mutation table_lock_noop changed nothing"; exit 1; }
+clang -arch "$HOST_ARCH" -O2 -w -I"$LS" -c "$D/mut_thread_nolock.c" -o "$D/mut_thread_nolock.o" || { echo "FAIL: mutation table_lock_noop does not build"; exit 1; }
 if tunit "$D/mut_thread_nolock.c"; then echo "FAIL: mutation 'table_lock_noop' survived"; exit 1; fi
 echo "ok: mutation 'table_lock_noop' is caught ($(head -c 60 "$D/tunit.out" | tr '\n' ' '))"
 

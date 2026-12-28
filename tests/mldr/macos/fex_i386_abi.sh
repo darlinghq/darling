@@ -16,7 +16,8 @@ printf 'b\n' >"$OUT/dir/entry_b"
 rm -f "$OUT/rw.bin"
 
 if [ "${SKIP_FEX_BUILD:-0}" != 1 ]; then
-	BUILD_ONLY=1 OUT="$FEX_OUT" HOST_OUT="$OUT/host" MLDR_DIR="$MLDR" "$FEX_DIR/run.sh"
+	# env: a bare assignment prefix would expand $OUT in HOST_OUT to the new OUT
+	env BUILD_ONLY=1 OUT="$FEX_OUT" HOST_OUT="$OUT/host" MLDR_DIR="$MLDR" "$FEX_DIR/run.sh"
 fi
 B="$FEX_OUT/build"
 HOST="$OUT/host/fex_host"

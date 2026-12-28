@@ -353,7 +353,7 @@ python3 -I - "$MLDR/macho_map.c" "$mm_dir/macho_map.c" <<'PY' || fail "mutation 
 import sys
 src, dst = sys.argv[1:]
 text = open(src).read()
-old = "if (arch->big_endian) {"
+old = "if (arch->guest_hi <= 0x100000000ull) {"
 assert text.count(old) == 1, f"anchor count={text.count(old)}"
 open(dst, "w").write(text.replace(old, "if (0) {", 1))
 PY

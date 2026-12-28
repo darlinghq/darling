@@ -5,6 +5,7 @@
 set -euo pipefail
 exec 3>&2 # the kill check reports here: mutation runs redirect stderr
 HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/../host/host_arch.sh"
 REPO="$(cd "$HERE/../../../../.." && pwd)"
 OUT="${OUT:-$REPO/build-macos/dyld/out}"
 T="$OUT/test"
@@ -113,6 +114,7 @@ mutate() { # name file sed-expression: a libSystem built from a mutated copy, ru
 	sed -i '' -e "$expr" "$M/src/$file"
 	cmp -s "$M/src/$file" "$M/src/$file.orig" && { echo "FAIL: mutation $name changed nothing"; exit 1; }
 	if [ "${4:-}" = binder ]; then
+		mkdir -p "$M/b"; clang -arch "$HOST_ARCH" -Wno-everything -c "$M/src/libsystem.s" -o "$M/b/libsystem.o" || { echo "FAIL: mutation $name does not build"; exit 1; }
 		if binder_unit "$M/src/libsystem.s" "$M/b" > "$D/mut/$name.log" 2>&1; then echo "FAIL: mutation '$name' survived the binder unit test"; exit 1; fi
 		echo "ok: mutation '$name' is caught by the binder unit test ($(tail -1 "$D/mut/$name.log"))"; return
 	fi
@@ -123,6 +125,7 @@ mutate() { # name file sed-expression: a libSystem built from a mutated copy, ru
 	# guests carry no root path, so the mutated root is a copy of the guests next to the mutated libSystem
 	if [ "${4:-}" = unit ]; then
 		cp "$HERE/lazy_unit.c" "$M/src/"; sed -i '' 's|../libsystem/libsystem_|libsystem_|' "$M/src/lazy_unit.c"
+		clang -arch "$HOST_ARCH" -O1 -Wno-everything -c "$M/src/lazy_unit.c" -o "$M/unit.o" || { echo "FAIL: mutation $name does not build"; exit 1; }
 		if unit "$M/src/lazy_unit.c" "$M/unit" > "$D/mut/$name.log" 2>&1; then echo "FAIL: mutation '$name' survived the unit test"; exit 1; fi
 		echo "ok: mutation '$name' is caught by the unit test ($(head -1 "$D/mut/$name.log"))"; return
 	fi
@@ -146,7 +149,7 @@ mutate atexit_fifo libsystem_dyld.c 's/h->next = handlers;$/h->next = 0; { struc
 mutate glue_skips_exit libsystem_dyld.c 's/helpers.start_glue = (void \*)exit;/helpers.start_glue = (void *)_exit;/'
 mutate cxa_atexit_helper libsystem_dyld.c 's/helpers.cxa_atexit = __cxa_atexit;/helpers.cxa_atexit = 0;/'
 mutate exit_no_handlers libsystem_dyld.c 's/^\trun_handlers(match_all, 0);$/\t(void)match_all;/'
-mutate malloc_wraps libsystem_malloc.c 's/^\tif (n > (size_t)1 << 62).*$/\t(void)0;/' unit
+mutate malloc_wraps libsystem_malloc.c 's/^\tif (n > MALLOC_MAX_REQ).*$/\t(void)0;/' unit
 mutate malloc_misaligned libsystem_malloc.c 's/\*rounded = (need + 15) \& ~(size_t)15;/*rounded = (need + 7) \& ~(size_t)7;/' unit
 mutate cxa_finalize_helper libsystem_dyld.c 's/helpers.cxa_finalize = __cxa_finalize;/helpers.cxa_finalize = 0;/' unit
 mutate finalize_ranges_ignored libsystem_dyld.c 's/^\trun_handlers(match_range, &rs);$/\t(void)rs;/' unit

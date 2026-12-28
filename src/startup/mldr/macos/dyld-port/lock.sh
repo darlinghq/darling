@@ -5,6 +5,7 @@
 set -euo pipefail
 exec 3>&2 # the kill check reports here: mutation runs redirect stderr
 HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/../host/host_arch.sh"
 REPO="$(cd "$HERE/../../../../.." && pwd)"
 OUT="${OUT:-$REPO/build-macos/dyld/out}"
 T="$OUT/test"
@@ -63,6 +64,7 @@ mutate() { # name sed-expression: edits a copy of libsystem_lock.c; the unit tes
 	cp "$LS/libsystem_lock.c" "$D/mut/$1.c"
 	sed -i '' -e "$2" "$D/mut/$1.c"
 	cmp -s "$D/mut/$1.c" "$LS/libsystem_lock.c" && { echo "FAIL: mutation $1 changed nothing"; exit 1; }
+	clang -arch "$HOST_ARCH" -O2 -w -c "$D/mut/$1.c" -o "$D/mut/$1.o" || { echo "FAIL: mutation $1 does not build"; exit 1; }
 	if unit "$D/mut/$1.c"; then echo "FAIL: mutation '$1' survived"; exit 1; fi
 	echo "ok: mutation '$1' is caught ($(head -1 "$D/unit.out" | cut -c1-80)${rc:+})"
 }
