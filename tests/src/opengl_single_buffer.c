@@ -8,6 +8,7 @@
 #include <AGL/agl.h>
 #include <Carbon/Carbon.h>
 #include <OpenGL/gl.h>
+#include <OpenGL/glext.h>
 #include <OpenGL/OpenGL.h>
 #include <mach/mach_time.h>
 #include <stdio.h>
@@ -114,6 +115,56 @@ static void flushTimes(const char* name)
 	printf("%s: 1000 x (draw, glFlush) %.3f s, 100000 x glFlush %.3f s\n", name, drawn, seconds(start));
 }
 
+// A program of EXT_framebuffer_object may use names it never generated. They are its own, also in a context whose
+// contents are kept over a swap with objects of the framework's.
+static void ownNames(void)
+{
+	GLuint framebuffer = 1, renderbuffer = 1;
+	unsigned char pixel[4] = { 0 };
+	GLint value = -1;
+
+	CHECK(!glIsFramebufferEXT(framebuffer) && !glIsRenderbufferEXT(renderbuffer));
+	glBindRenderbufferEXT(GL_RENDERBUFFER_EXT, renderbuffer);
+	glRenderbufferStorageEXT(GL_RENDERBUFFER_EXT, GL_RGBA8, 16, 16);
+	glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, framebuffer);
+	glFramebufferRenderbufferEXT(GL_FRAMEBUFFER_EXT, GL_COLOR_ATTACHMENT0_EXT, GL_RENDERBUFFER_EXT, renderbuffer);
+	CHECK(glCheckFramebufferStatusEXT(GL_FRAMEBUFFER_EXT) == GL_FRAMEBUFFER_COMPLETE_EXT);
+	color(1, 0, 1);
+	glFlush();
+	glReadPixels(0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+	CHECK(pixel[0] == 255 && pixel[1] == 0 && pixel[2] == 255);
+	glGetIntegerv(GL_FRAMEBUFFER_BINDING_EXT, &value);
+	CHECK(value == 1);
+	glGetIntegerv(GL_RENDERBUFFER_BINDING_EXT, &value);
+	CHECK(value == 1);
+	CHECK(glGetError() == GL_NO_ERROR);
+	glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, 0);
+}
+
+// The objects of a context that has been destroyed are gone from the share group.
+static void destroyedWithItsContext(WindowRef window, AGLPixelFormat format, int detached)
+{
+	AGLContext first = aglCreateContext(format, NULL);
+	AGLContext second = aglCreateContext(format, first);
+	CHECK(aglSetWindowRef(first, window));
+	CHECK(aglSetCurrentContext(first));
+	color(1, 0, 0);
+	glFlush();
+	aglSetCurrentContext(NULL);
+	if (detached)
+		CHECK(aglSetWindowRef(first, NULL));
+	aglDestroyContext(first);
+	CHECK(aglSetWindowRef(second, window));
+	CHECK(aglSetCurrentContext(second));
+	int left = 0;
+	for (GLuint name = 0x7ffe0000u; name < 0x7ffe0040u; name++)
+		left += glIsRenderbufferEXT(name);
+	CHECK(left == 0);
+	CHECK(glGetError() == GL_NO_ERROR);
+	aglSetCurrentContext(NULL);
+	aglDestroyContext(second);
+}
+
 int main(int argc, char** argv)
 {
 	hold = argc > 1;
@@ -197,10 +248,17 @@ int main(int argc, char** argv)
 	CHECK(shows(window, 0.5, 0.5, 0x00ff00));
 	glDisable(GL_SCISSOR_TEST);
 
+	ownNames();
+	// the window shows what was drawn to it after that, too
+	color(0, 1, 0);
+	glFlush();
+	CHECK(shows(window, 0.5, 0.5, 0x00ff00));
 	flushTimes("single buffered");
 
 	aglSetCurrentContext(NULL);
 	aglDestroyContext(context);
+	destroyedWithItsContext(window, format, 0);
+	destroyedWithItsContext(window, format, 1);
 	aglDestroyPixelFormat(format);
 
 	// a double-buffered context is as it was
@@ -219,6 +277,9 @@ int main(int argc, char** argv)
 	color(0, 0, 1);
 	glFlush();
 	CHECK(shows(window, 0.5, 0.5, 0xffff00));
+	glDeleteFramebuffersEXT(1, (const GLuint[]) { 1 });
+	glDeleteRenderbuffersEXT(1, (const GLuint[]) { 1 });
+	ownNames();
 	flushTimes("double buffered");
 
 	aglSetCurrentContext(NULL);
