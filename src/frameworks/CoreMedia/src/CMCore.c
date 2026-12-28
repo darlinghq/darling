@@ -1055,6 +1055,22 @@ OSStatus CMSampleBufferCreateWithMakeDataReadyHandler(CFAllocatorRef allocator, 
 	return status;
 }
 
+/* Gives a copy the attachments of the samples from `first` on, each in a dictionary of its own, and those of the
+   buffer. */
+static void copyAttachments(CMSampleBufferRef original, CMSampleBufferRef copy, CMItemCount first)
+{
+	if (original->attachments != NULL) {
+		CFArrayRef attachments = CMSampleBufferGetSampleAttachmentsArray(copy, true);
+		for (CMItemCount i = 0; i < copy->numSamples; i++) {
+			CFMutableDictionaryRef dict = CFDictionaryCreateMutableCopy(NULL, 0,
+				CFArrayGetValueAtIndex(original->attachments, first + i));
+			CFArraySetValueAtIndex((CFMutableArrayRef)attachments, i, dict);
+			CFRelease(dict);
+		}
+	}
+	CMPropagateAttachments(original, copy);
+}
+
 /* The status codes and the readiness of a copy are the ones of macOS 26.7.3 (black-box).
    Test: tests/src/coremedia_sample_buffer_data.c */
 OSStatus CMSampleBufferCreateCopyWithNewTiming(CFAllocatorRef allocator, CMSampleBufferRef originalSBuf,
@@ -1077,16 +1093,7 @@ OSStatus CMSampleBufferCreateCopyWithNewTiming(CFAllocatorRef allocator, CMSampl
 	copy->dataReady = CMSampleBufferDataIsReady(originalSBuf);
 	if (!copy->dataReady)
 		copy->tracked = (CMSampleBufferRef)CFRetain(originalSBuf);
-	if (originalSBuf->attachments != NULL) {
-		CFArrayRef attachments = CMSampleBufferGetSampleAttachmentsArray(copy, true);
-		for (CMItemCount i = 0; i < originalSBuf->numSamples; i++) {
-			CFMutableDictionaryRef dict = CFDictionaryCreateMutableCopy(NULL, 0,
-				CFArrayGetValueAtIndex(originalSBuf->attachments, i));
-			CFArraySetValueAtIndex((CFMutableArrayRef)attachments, i, dict);
-			CFRelease(dict);
-		}
-	}
-	CMPropagateAttachments(originalSBuf, copy);
+	copyAttachments(originalSBuf, copy, 0);
 	*sampleBufferOut = copy;
 	return noErr;
 }
@@ -1431,6 +1438,19 @@ CFArrayRef CMSampleBufferGetSampleAttachmentsArray(CMSampleBufferRef sbuf, Boole
 	return sbuf->attachments;
 }
 
+/* The timing of one sample; a single entry for many samples gives the first one's, the others follow it. */
+static CMSampleTimingInfo timingOfSample(CMSampleBufferRef sbuf, CMItemCount index)
+{
+	CMSampleTimingInfo timing = sbuf->timing[sbuf->numTiming == 1 ? 0 : index];
+	if (sbuf->numTiming == 1 && CMTIME_IS_NUMERIC(timing.duration)) {
+		CMTime step = CMTimeMultiply(timing.duration, (int32_t)index);
+		timing.presentationTimeStamp = CMTimeAdd(timing.presentationTimeStamp, step);
+		if (CMTIME_IS_VALID(timing.decodeTimeStamp))
+			timing.decodeTimeStamp = CMTimeAdd(timing.decodeTimeStamp, step);
+	}
+	return timing;
+}
+
 /* Each sample in turn, as a sample buffer of its own sharing the data through a block buffer that
    refers to the parent's. */
 OSStatus CMSampleBufferCallForEachSample(CMSampleBufferRef sbuf,
@@ -1450,13 +1470,7 @@ OSStatus CMSampleBufferCallForEachSample(CMSampleBufferRef sbuf,
 	size_t offset = 0;
 	for (CMItemCount i = 0; i < sbuf->numSamples; i++) {
 		size_t size = sbuf->sizes[sbuf->numSizes == 1 ? 0 : i];
-		CMSampleTimingInfo timing = sbuf->timing[sbuf->numTiming == 1 ? 0 : i];
-		if (sbuf->numTiming == 1 && CMTIME_IS_NUMERIC(timing.duration)) {
-			CMTime step = CMTimeMultiply(timing.duration, (int32_t)i);
-			timing.presentationTimeStamp = CMTimeAdd(timing.presentationTimeStamp, step);
-			if (CMTIME_IS_VALID(timing.decodeTimeStamp))
-				timing.decodeTimeStamp = CMTimeAdd(timing.decodeTimeStamp, step);
-		}
+		CMSampleTimingInfo timing = timingOfSample(sbuf, i);
 		CMBlockBufferRef block = NULL;
 		OSStatus status = noErr;
 		size_t dataLength = CMBlockBufferGetDataLength(sbuf->dataBuffer);
@@ -1478,6 +1492,68 @@ OSStatus CMSampleBufferCallForEachSample(CMSampleBufferRef sbuf,
 			return status;
 		offset += size;
 	}
+	return noErr;
+}
+
+/* The new buffer refers to the data of the original, it does not copy the bytes. A range of a buffer that has no data
+   yet does not get the data attached to the original later, as with CMSampleBufferCreateCopyWithNewTiming.
+   QUIRK: the documentation says nothing about the ranges and buffers below. An empty range that starts at a sample
+   gives a buffer without samples and data, one that starts at the end is out of range, and a buffer with data but no
+   sample sizes is refused even for all its samples; planar audio with sizes is copied like any other. Black-box
+   observation on macOS 26.7.3 (tier 2). Test: tests/src/coremedia_sample_buffer_data.c */
+OSStatus CMSampleBufferCopySampleBufferForRange(CFAllocatorRef allocator, CMSampleBufferRef sbuf, CFRange sampleRange,
+	CMSampleBufferRef *sampleBufferOut)
+{
+	if (sampleBufferOut != NULL)
+		*sampleBufferOut = NULL;
+	if (sbuf == NULL || sampleBufferOut == NULL)
+		return kCMSampleBufferError_RequiredParameterMissing;
+	CMItemCount first = sampleRange.location, count = sampleRange.length;
+	if (first < 0 || count < 0 || first >= sbuf->numSamples || count > sbuf->numSamples - first)
+		return kCMSampleBufferError_SampleIndexOutOfRange;
+	Boolean whole = count == sbuf->numSamples;
+	if (sbuf->dataBuffer != NULL && sbuf->numSizes == 0)
+		return kCMSampleBufferError_BufferHasNoSampleSizes;
+
+	// one entry stays one entry, at the time of the first sample of the range
+	CMSampleTimingInfo firstTiming;
+	const CMSampleTimingInfo *timing = NULL;
+	CMItemCount numTiming = 0;
+	if (count != 0 && sbuf->numTiming == 1) {
+		firstTiming = timingOfSample(sbuf, first);
+		timing = &firstTiming;
+		numTiming = 1;
+	} else if (count != 0 && sbuf->numTiming > 1) {
+		timing = sbuf->timing + first;
+		numTiming = count;
+	}
+	OSStatus status;
+	struct opaqueCMSampleBuffer *copy = newSampleBuffer(allocator, sbuf->formatDescription, count, numTiming, timing,
+		count == 0 ? 0 : sbuf->numSizes > 1 ? count : sbuf->numSizes, sbuf->numSizes > 1 ? sbuf->sizes + first : sbuf->sizes, &status);
+	if (copy == NULL)
+		return status;
+	if (sbuf->dataBuffer != NULL && count != 0 && whole) {
+		copy->dataBuffer = (CMBlockBufferRef)CFRetain(sbuf->dataBuffer);
+	} else if (sbuf->dataBuffer != NULL && count != 0) {
+		size_t offset = 0, length = 0;
+		for (CMItemCount i = 0; i < first + count; i++) {
+			size_t size = sbuf->sizes[sbuf->numSizes == 1 ? 0 : i];
+			*(i < first ? &offset : &length) += size;
+		}
+		status = length == 0 ? newBlockBuffer(NULL, 0, &copy->dataBuffer)
+			: CMBlockBufferCreateWithBufferReference(NULL, sbuf->dataBuffer, offset, length, 0, &copy->dataBuffer);
+		if (status != noErr) {
+			CFRelease(copy);
+			return status;
+		}
+	}
+	if (sbuf->imageBuffer != NULL)
+		copy->imageBuffer = (CVImageBufferRef)CFRetain(sbuf->imageBuffer);
+	copy->dataReady = CMSampleBufferDataIsReady(sbuf);
+	if (!copy->dataReady)
+		copy->tracked = (CMSampleBufferRef)CFRetain(sbuf);
+	copyAttachments(sbuf, copy, first);
+	*sampleBufferOut = copy;
 	return noErr;
 }
 
