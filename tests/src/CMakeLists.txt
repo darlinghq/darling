@@ -50,6 +50,8 @@ darling_guest_test(launchservicesd_malformed_requests LIBRARIES CoreFoundation)
 darling_guest_test(launchservices_open_relative_path LIBRARIES AppKit CoreServices)
 # LaunchServices: the kind of a file without an extension follows its Finder type
 darling_guest_test(launchservices_kind_type_code ARC LIBRARIES Foundation CoreServices)
+# File Manager: the startup volume as a classic program sees it (the parameter block calls exist only in the 32-bit interfaces)
+darling_guest_test(file_manager_classic_volume ARCHS i386 LIBRARIES CoreServices)
 # Icon Services and NSWorkspace: the icons in the resources of a file of the classic Mac OS
 darling_guest_test(classic_file_icon LIBRARIES AppKit ApplicationServices CoreServices)
 
@@ -394,9 +396,11 @@ foreach (entry IN ITEMS
 		"quartzcore_corner_radii_equal|cocotron/tests/quartzcore-corner-radii-equal.m|QuartzCore|"
 		"quartzcore_emitter_cell_key_paths|cocotron/tests/quartzcore-emitter-cell-key-paths.m|CoreGraphics,QuartzCore|"
 		"quartzcore_emitter_cell|cocotron/tests/quartzcore-emitter-cell.m|AppKit,CoreGraphics,QuartzCore|"
+		"quartzcore_layer_lifetime|cocotron/tests/quartzcore-layer-lifetime.m|Foundation,CoreGraphics,OpenGL,QuartzCore|DISPLAY"
 		"quartzcore_layer_mask|cocotron/tests/quartzcore-layer-mask.m|CoreGraphics,OpenGL,QuartzCore|"
 		"quartzcore_layer_own_surface_copy|cocotron/tests/quartzcore-layer-own-surface-copy.m|CoreGraphics,QuartzCore|"
 		"quartzcore_layer_shadow|cocotron/tests/quartzcore-layer-shadow.m|CoreGraphics,OpenGL,QuartzCore|"
+		"quartzcore_layer_threads|cocotron/tests/quartzcore-layer-threads.m|Foundation,CoreGraphics,OpenGL,QuartzCore|DISPLAY"
 		"quartzcore_metal_layer_busy_main_thread|cocotron/tests/quartzcore-metal-layer-busy-main-thread.m|AppKit,CoreGraphics,Metal,QuartzCore|DISPLAY"
 		"quartzcore_metal_layer_no_window|cocotron/tests/quartzcore-metal-layer-no-window.m|AppKit,CoreGraphics,Metal,QuartzCore|DISPLAY"
 		"quartzcore_named_key_paths|cocotron/tests/quartzcore-named-key-paths.m|CoreGraphics,QuartzCore|"
@@ -480,6 +484,7 @@ foreach (entry IN ITEMS
 		"coregraphics_font_smoothing_baseline|cocotron/tests/coregraphics-font-smoothing-baseline.m|Foundation,ApplicationServices|"
 		"coregraphics_pdf_form_limits|cocotron/tests/coregraphics-pdf-form-limits.m|Foundation,CoreGraphics|"
 		"quartzcore_shadow_reuse|cocotron/tests/quartzcore-shadow-reuse.m|Foundation,QuartzCore,OpenGL,CoreGraphics|DISPLAY"
+		"quartzcore_shadow_shapes|cocotron/tests/quartzcore-shadow-shapes.m|Foundation,QuartzCore,OpenGL,CoreGraphics|DISPLAY"
 		"foundation_nsbundle_localizations_matching|foundation/tests/nsbundle-localizations-matching.m|Foundation|"
 		"foundation_nsbundle_principal_class_main|foundation/tests/nsbundle-principal-class-main.m|Foundation|"
 		"foundation_nsfilehandle_handler_when_closed|foundation/tests/nsfilehandle-handler-when-closed.m|Foundation|"
@@ -524,7 +529,24 @@ foreach (entry IN ITEMS
 		"appkit_visual_format|cocotron/tests/appkit-visual-format.m|Foundation,AppKit|DISPLAY"
 		"xpc_string_wire|libxpc/test/string-wire.c||"
 		"appkit_box_content_view|cocotron/tests/appkit-box-content-view.m|AppKit|DISPLAY"
-		"appkit_nib_custom_view_attributes|cocotron/tests/appkit-nib-custom-view-attributes.m|AppKit,QuartzCore|DISPLAY")
+		"appkit_nib_custom_view_attributes|cocotron/tests/appkit-nib-custom-view-attributes.m|AppKit,QuartzCore|DISPLAY"
+		"coregraphics_style_create_shadow|cocotron/tests/coregraphics-style-create-shadow.c|CoreGraphics,CoreFoundation|"
+		"coregraphics_cgs_event_port|cocotron/tests/coregraphics-cgs-event-port.m|AppKit,CoreGraphics|DISPLAY"
+		"coregraphics_targa_image_source|cocotron/tests/coregraphics-targa-image-source.m|CoreGraphics,ImageIO,CoreFoundation|"
+		"appkit_ci_color_from_ns_color|cocotron/tests/appkit-ci-color-from-ns-color.m|AppKit,QuartzCore|DISPLAY"
+		"appkit_accessibility_value_types|cocotron/tests/appkit-accessibility-value-types.m|AppKit|DISPLAY"
+		"appkit_textview_accessibility_element|cocotron/tests/appkit-textview-accessibility-element.m|AppKit|DISPLAY"
+		"appkit_subview_change_cost|cocotron/tests/appkit-subview-change-cost.m|AppKit,QuartzCore|DISPLAY"
+		"quartzcore_filter_key_paths|cocotron/tests/quartzcore-filter-key-paths.m|QuartzCore,CoreImage|"
+		"quartzcore_layer_filters|cocotron/tests/quartzcore-layer-filters.m|Foundation,CoreGraphics,CoreImage,OpenGL,QuartzCore|DISPLAY"
+		"foundation_nsxml_resolve_namespaces|foundation/tests/nsxml-resolve-namespaces.m|Foundation|"
+		"xnu_sendfile_no_sigpipe|xnu/darling/tests/sendfile-no-sigpipe.c||"
+		"xnu_siginfo_handler|xnu/darling/tests/siginfo-handler.c||"
+		"libxpc_listener_cancel_ends_peers|libxpc/test/listener-cancel-ends-peers.c||"
+		"libkqueue_kevent_interrupted_timeout|libkqueue/tests/kevent-interrupted-timeout.c||"
+		"network_nw_framer_message|libnetwork/tests/nw-framer-message.c|Network|"
+		"network_nw_framer_not_ready|libnetwork/tests/nw-framer-not-ready.c|Network|"
+		"network_nw_framer_object_values|libnetwork/tests/nw-framer-object-values.m|Network|")
 	string(REPLACE "|" ";" entry "${entry};")
 	list(GET entry 0 name)
 	list(GET entry 1 source)
@@ -563,6 +585,13 @@ foreach (entry IN ITEMS
 		add_test(NAME ${target} COMMAND ${runner} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
 	endforeach()
+endforeach()
+
+# sys/socket.h declares sendfile() only without _POSIX_C_SOURCE. Undeclared, a 32-bit program passes its offset as an int.
+foreach (arch IN ITEMS x86_64 i386)
+	if (TARGET xnu_sendfile_no_sigpipe_${arch})
+		target_compile_options(xnu_sendfile_no_sigpipe_${arch} PRIVATE -U_POSIX_C_SOURCE)
+	endif()
 endforeach()
 
 # With the capture backend built in, a capture can still fail where access is granted.
@@ -754,6 +783,7 @@ darling_guest_test(auhal_buffer_frame_size_range LIBRARIES AudioToolbox AudioUni
 darling_guest_test(audioconverter_surplus ARCHS x86_64 i386 arm64 LIBRARIES AudioToolbox CoreFoundation)
 darling_guest_test(audioconverter_fill_buffer ARCHS x86_64 i386 arm64 LIBRARIES AudioToolbox CoreFoundation)
 darling_guest_test(audiounit_surplus_render ARCHS x86_64 i386 arm64 LIBRARIES AudioToolbox AudioUnit CoreFoundation)
+darling_guest_test(audiounit_callback_buffer ARCHS x86_64 i386 arm64 LIBRARIES AudioToolbox AudioUnit CoreFoundation)
 
 # libsqlite3
 darling_guest_test(sqlite_wal_synchronous LIBRARIES sqlite3)
@@ -2131,6 +2161,18 @@ if (TARGET AOSUI AND TARGET CallsSearch AND TARGET CharacterPicker AND TARGET Co
 	endforeach()
 endif()
 
+# Libraries that export nothing: each one has to load from its install path
+if (TARGET ManagedConfiguration AND TARGET NewsDaemon AND TARGET NewsKit AND TARGET NewsUserEvents
+		AND TARGET ProactiveEventTracker AND TARGET ShareKit AND TARGET SilexVideo AND TARGET SilexWeb AND TARGET SocialLayer
+		AND TARGET TVAppServices AND DARLING_ARCHS_64BIT)
+	darling_guest_test(load_only_libraries ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(load_only_libraries_${arch} ManagedConfiguration NewsDaemon NewsKit NewsUserEvents
+			ProactiveEventTracker ShareKit SilexVideo
+			SilexWeb SocialLayer TVAppServices)
+	endforeach()
+endif()
+
 # Private frameworks of News, Stocks, FaceTime, Phone, Books and VoiceMemos
 if (TARGET AudioToolboxCore AND TARGET CallsDialer AND TARGET NewsUI AND TARGET PhoneKit
 		AND TARGET Silex AND TARGET UIAccessibility AND DARLING_ARCHS_64BIT)
@@ -2783,6 +2825,41 @@ if (TARGET PhotosUI AND "x86_64" IN_LIST DARLING_ARCHS)
 	darling_guest_test(photosui_framework ARCHS x86_64 LIBRARIES AppKit)
 	add_dependencies(photosui_framework_x86_64 PhotosUI)
 endif()
+# TeaUI, a Mac Catalyst framework written in Swift (64-bit only, and only with a Swift toolchain)
+if (TARGET TeaUI)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(teaui_swift_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/teaui_swift.swift"
+		MODULES Foundation CoreGraphics ObjectiveC Darwin
+		SUBDIR_MODULES iOSSupport/TeaUI iOSSupport/UIKit
+		FLAGS -F "${DARLING_SWIFT_SDK}/System/iOSSupport/System/Library/Frameworks"
+			-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap
+			-Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
+	# The linker has to find what UIKit re-exports by install name.
+	set(reexports)
+	foreach (name IN ITEMS UIKitCore PrintKitUI ShareSheet DocumentManager)
+		string(APPEND reexports " -Wl,-dylib_file,/System/iOSSupport/System/Library/PrivateFrameworks/${name}.framework/Versions/A/${name}:${CMAKE_BINARY_DIR}/src/private-frameworks/${name}/${name}")
+	endforeach()
+	set(previous)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target teaui_swift_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${teaui_swift_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${target} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${target})
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\" ${reexports}")
+		add_dependencies(${target} TeaUI)
+		target_link_libraries(${target} TeaUI UIKit Foundation objc "${swift_dir}/libswiftCore.dylib" swiftFoundation
+			swiftCoreGraphics swiftObjectiveC swiftDarwin)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
 # PromotedContentUI (64-bit only, and only with a Swift toolchain)
 if (TARGET PromotedContentUI AND "x86_64" IN_LIST DARLING_ARCHS)
 	darling_guest_test(promoted_content_ui ARCHS x86_64)
@@ -3878,6 +3955,12 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftMapsIntelligence)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
 endif()
+
+# QuickTime: the graphics importers as components, by file type and file name extension
+darling_guest_test(quicktime_graphics_importer_registry ARCHS i386 LIBRARIES QuickTime CoreServices)
+
+# CoreMedia: format descriptions of HEVC parameter sets
+darling_guest_test(coremedia_hevc_parameter_sets LIBRARIES CoreMedia CoreFoundation)
 
 # QuickDraw: the glyphs of a line of text stay between the ascent and descent of the font
 darling_guest_test(qd_text_glyph_height DISPLAY ARCHS i386 LIBRARIES Carbon)

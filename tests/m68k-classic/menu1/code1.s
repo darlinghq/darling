@@ -90,12 +90,18 @@ main:
 	| the mark of item 1 (the check mark, 0x12)
 	move.l G_MENU(a5),-(sp)
 	move.w #1,-(sp)
-	clr.w G_BUF(a5)
+	move.w #0x5555,G_BUF(a5)
 	pea G_BUF(a5)
 	.word _GetItemMark
-	moveq #0,d0
-	move.b G_BUF(a5),d0		| the mark character is one byte (a VAR CHAR)
-	move.w d0,G_RECORD + R_MARK(a5)
+	move.w G_BUF(a5),G_RECORD + R_MARK(a5)	| a VAR CHAR is a word with the character in its low byte
+
+	| the style of item 1 (plain): a VAR Style is a word as well
+	move.l G_MENU(a5),-(sp)
+	move.w #1,-(sp)
+	move.w #0x5555,G_BUF(a5)
+	pea G_BUF(a5)
+	.word _GetItemStyle
+	move.w G_BUF(a5),G_RECORD + R_STYLE(a5)
 
 	| SetItem(mh, 2, "NewTwo"); GetItem(mh, 2, buffer)
 	move.l G_MENU(a5),-(sp)
@@ -182,6 +188,14 @@ main:
 	dbra d0,8b
 	move.w #1,G_RECORD + R_ITEMS_OK(a5)
 done:
+	| the keyboard equivalent of item 4: a VAR CHAR
+	move.l G_MENU(a5),-(sp)
+	move.w #4,-(sp)
+	move.w #0x5555,G_BUF(a5)
+	pea G_BUF(a5)
+	.word _GetItemCmd
+	move.w G_BUF(a5),G_RECORD + R_CMD(a5)
+
 	bsr write_result
 	.word _ExitToShell
 
