@@ -16,6 +16,25 @@
 CLASSIC_LATE(void *, GetResource, (uint32_t type, int16_t id), (type, id))
 CLASSIC_LATE(int32_t, GetHandleSize, (void *handle), (handle))
 CLASSIC_LATE_VOID(_ResourceManagerSetDecompressor, (void *decompressor), (decompressor))
+CLASSIC_LATE_VOID(_ResourceManagerSetLoader, (void *loader), (loader))
+CLASSIC_LATE_VOID(ReallocateHandle, (void *handle, int32_t size), (handle, size))
+
+void classic_resource_loader_install(void (*loader)(void *handle))
+{
+	_ResourceManagerSetLoader((void *)loader);
+}
+
+void classic_resource_set(void *destination, const void *bytes, int32_t size)
+{
+	ReallocateHandle(destination, size);
+	if (*(void **)destination != NULL)
+		memcpy(*(void **)destination, bytes, (size_t)size);
+}
+
+void classic_resource_copy(void *destination, void *source)
+{
+	classic_resource_set(destination, *(void **)source, GetHandleSize(source));
+}
 
 enum {
 	CANT_DECOMPRESS = -186,
@@ -104,6 +123,24 @@ void classic_dcmp_install(void)
 /* a host test of the run loop has no Resource Manager to give the routine to */
 void classic_dcmp_install(void)
 {
+}
+
+void classic_resource_loader_install(void (*loader)(void *handle))
+{
+	(void)loader;
+}
+
+void classic_resource_set(void *destination, const void *bytes, int32_t size)
+{
+	(void)destination;
+	(void)bytes;
+	(void)size;
+}
+
+void classic_resource_copy(void *destination, void *source)
+{
+	(void)destination;
+	(void)source;
 }
 
 #endif

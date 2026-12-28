@@ -66,6 +66,8 @@ private:
 		const std::vector<uint8_t>* content();
 		std::vector<uint8_t> unpacked;
 		OSErr failed = noErr;
+		// set when load() read the file's bytes itself, also from inside the loader
+		bool readFromFile = false;
 		// set while the decompressor runs: it may ask for this very resource, as its own code or that of one it uses
 		bool unpacking = false;
 		Handle data = nullptr;
@@ -108,6 +110,10 @@ private:
 	// For a process of the classic Mac OS, the only one whose Resource Manager knows compressed resources
 	static void setClassic(bool classic);
 	static void setDecompressor(Decompressor decompressor);
+	// Every load of a resource into its empty handle goes through load(), whoever asked for the resource. A loader is asked first:
+	// it may fill the handle itself. When it leaves the handle empty the bytes are read from the file.
+	typedef void (*Loader)(Handle data);
+	static void setLoader(Loader loader);
 	static void setCreateHandles(bool create);
 	static bool createHandles();
 private:

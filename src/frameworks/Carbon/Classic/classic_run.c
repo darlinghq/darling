@@ -112,6 +112,8 @@ struct run {
 		struct classic_rfork file;
 		uint32_t map_handle;    /* the handle of the copy of the map, in the system heap */
 		uint32_t mark;          /* the file mark of the Read calls on its file reference number */
+		uint32_t loading[NEST_MAX];  /* the handles whose load is running the routine in the vector */
+		unsigned nloading;
 	} cl;
 	/* The traps that had no routine in this run, when DARLING_M68K_UNSERVED=report (the untranslated-trap report) */
 	struct unserved {
@@ -1682,7 +1684,7 @@ static uint32_t run_resource_hook(struct run *r, struct tstate *t, uint32_t hook
 	uint32_t saved_at = t->regs_at, sp, ref;
 	int st;
 
-	if (t != &r->main || t->depth >= NEST_MAX)
+	if (t != &r->main || t->depth >= NEST_MAX || r->cl.nloading >= NEST_MAX)
 		return handle;
 	if (t->nest[t->depth].regs == NULL
 		&& !r->host->map(r->host->ctx, REG_BLOCK_BYTES, &t->nest[t->depth].regs, &t->nest[t->depth].regs_at))
@@ -1701,7 +1703,10 @@ static uint32_t run_resource_hook(struct run *r, struct tstate *t, uint32_t hook
 	t->regs = (uint8_t *)regs;
 	t->regs_at = t->nest[t->depth].regs_at;
 	t->depth++;
+	/* the routine asks the default routine for the resource it was given: the Resource Manager must then not ask for it again */
+	r->cl.loading[r->cl.nloading++] = handle;
 	st = pump(r, t);
+	r->cl.nloading--;
 	t->depth--;
 	t->regs = saved_regs;
 	t->regs_at = saved_at;
@@ -1793,6 +1798,77 @@ static int checked_resource(void *ctx, uint32_t type, int16_t id, const uint8_t 
 	if (took)
 		engine_unlock(r);
 	return found;
+}
+
+/* The Resource Manager loads a resource into its empty handle, whether the program asked for it (GetResource, LoadResource) or the Toolbox
+   did (GetPicture, GetCIcon, GetMenu, the Dialog Manager's item list): CarbonCore asks here first, and the routine in the $A0FC vector runs as
+   it does for the getter traps (serve_resource, whose QUIRK comment says what is known about the routine). A program that patches the vector to
+   keep its resources packed gets every resource of its file unpacked. With no patch this only reads the vector. Where the program's heap is a
+   zone, the routine gets the zone handle of the resource, and the bytes it leaves there go to the Carbon handle that the Toolbox reads.
+   QUIRK: that the Toolbox's own loads run the vector too. Not in Apple's documentation. Evidence (tier 4, two independent compatibility
+   projects, facts only): Executor (https://github.com/autc04/executor, MIT, src/res/resOpen.cpp: its one resource loading routine, used by all
+   of its Toolbox, calls a patched ResourceStub with A2 and A3 at the reference and A4 at the map's handle and takes the handle from A0) and
+   systemless (https://github.com/benletchford/systemless, GPL-3.0-or-later). Test: tests/m68k-classic/rsrchook1.
+   Threads other than the application's are not covered: the file is read for them. */
+static struct run *loader_run;
+
+static void resource_loader(void *handle)
+{
+	struct run *r = loader_run;
+	const struct classic_res_ops *o;
+	struct tstate *t;
+	uint32_t hook, guest, offset = 0, got, size;
+	void *zone_handle = NULL;
+	int made = 0, took;
+	unsigned i;
+
+	if (r == NULL || !pthread_equal(pthread_self(), r->main_thread) || (hook = resource_hook_routine(r)) == 0)
+		return;
+	took = !engine_held_by_me(r);
+	if (took)
+		engine_relock(r);
+	if (r->l->mem.zone != NULL) {
+		/* a resource of another file gets no zone handle */
+		o = checkload_ops(r);
+		if (o->home_file == NULL || o->home_file(o->ctx, handle) != r->l->carbon.app_ref)
+			goto done;
+		classic_mirror_before(&r->l->mirror);
+		zone_handle = classic_reshandles_lend(handle, &made);
+		classic_mirror_after(&r->l->mirror);
+		if (zone_handle == NULL)
+			goto done;
+		guest = cg_guest(&r->l->env, zone_handle);
+	} else {
+		guest = cg_guest(&r->l->env, handle);
+	}
+	for (i = 0; i < r->cl.nloading; i++)
+		if (r->cl.loading[i] == guest)
+			goto done;
+	if (checkload_reference(r, guest, &offset) == 0)
+		goto done;
+	t = r->serving != NULL ? r->serving : &r->main;
+	got = run_resource_hook(r, t, hook, guest, offset);
+	/* a routine may store another handle in the reference: the Toolbox holds this one, which gets the bytes */
+	if (r->l->mem.zone != NULL) {
+		if (got == 0 || master_of(r, got) == 0)
+			got = guest;
+		if (master_of(r, got) != 0) {
+			size = (uint32_t)classic_zone_handle_size(r->l->mem.zone, got);
+			classic_resource_set(handle, cg_host(&r->l->env, master_of(r, got)), (int32_t)size);
+		}
+	} else if (got != 0 && got != guest && master_of(r, got) != 0 && master_of(r, guest) == 0) {
+		classic_resource_copy(handle, cg_host(&r->l->env, got));
+	}
+	if (made)
+		classic_put32(cg_host(&r->l->env, master_of(r, r->cl.map_handle) + offset + 8), 0);
+done:
+	if (made) {
+		classic_mirror_before(&r->l->mirror);
+		classic_reshandles_take_back(zone_handle);
+		classic_mirror_after(&r->l->mirror);
+	}
+	if (took)
+		engine_unlock(r);
 }
 
 static int segment_code_hook(void *ctx, int16_t id, const uint8_t **data, uint32_t *size, uint32_t *handle)
@@ -2705,6 +2781,8 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	l->code_hook = segment_code_hook;
 	l->env.checked_resource = checked_resource;
 	l->code_hook_ctx = &r;
+	loader_run = &r;
+	classic_resource_loader_install(resource_loader);
 	classic_callable_begin(&l->env);
 	classic_dcmp_install();
 	route_mixed_mode(&r);
@@ -2753,6 +2831,8 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	l->code_hook = NULL;
 	l->env.checked_resource = NULL;
 	l->code_hook_ctx = NULL;
+	classic_resource_loader_install(NULL);
+	loader_run = NULL;
 	free(r.cl.fork);
 	free(r.unserved);
 	classic_gestalt_reset();  /* its selector functions hold &r, which ends here */

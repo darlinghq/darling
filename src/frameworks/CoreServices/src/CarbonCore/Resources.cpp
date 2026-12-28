@@ -1648,6 +1648,13 @@ extern "C" void _ResourceManagerSetDecompressor(Resources::Decompressor decompre
 	Resources::setDecompressor(decompressor);
 }
 
+// The launcher of classic programs runs the routine that the program put in the check-load vector
+extern "C" void _ResourceManagerSetLoader(Resources::Loader loader)
+{
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
+	Resources::setLoader(loader);
+}
+
 // What ResError() reports when GetResource or Get1Resource finds nothing.
 // Classic programs: resNotFound when the type is there without the ID, noErr when no file searched has the type (Inside Macintosh
 // volume I, p. I-119, and More Macintosh Toolbox, pp. 1-73 and 1-74).

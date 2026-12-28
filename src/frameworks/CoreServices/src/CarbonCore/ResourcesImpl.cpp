@@ -155,6 +155,7 @@ namespace
 	const uint8_t kResCompressed = 0x01;
 	bool g_classic = false;
 	Resources::Decompressor g_decompressor = nullptr;
+	Resources::Loader g_loader = nullptr;
 
 	uint32_t headerLong(const std::vector<uint8_t>& d, size_t at)
 	{
@@ -170,6 +171,11 @@ void Resources::setClassic(bool classic)
 void Resources::setDecompressor(Decompressor decompressor)
 {
 	g_decompressor = decompressor;
+}
+
+void Resources::setLoader(Loader loader)
+{
+	g_loader = loader;
 }
 
 bool Resources::ResourceData::compressed() const
@@ -229,7 +235,19 @@ const std::vector<uint8_t>* Resources::ResourceData::content()
 
 Handle Resources::ResourceData::getHandle()
 {
-	if (!data)
+	if (!data && m_createHandles && g_loader)
+	{
+		// the loader finds the resource of the handle it is given, so the handle has to be known first
+		data = NewEmptyHandle();
+		parent->m_handleMap.insert({ data, this });
+		load();
+		if (!*data && unpackError() != noErr)
+		{
+			releaseHandle(true);
+			return nullptr;
+		}
+	}
+	else if (!data)
 	{
 		// With SetResLoad(false) the handle is handed out empty; LoadResource() or a later Get...Resource() with loading
 		// on fills it.
@@ -257,6 +275,19 @@ Handle Resources::ResourceData::getHandle()
 
 void Resources::ResourceData::load()
 {
+	if (data && !*data && g_loader)
+	{
+		const Handle handle = data;
+		readFromFile = false;
+		g_loader(handle);
+		if (*handle)
+		{
+			// what the loader wrote is in the file's byte order, unless it had the file read
+			if (!readFromFile)
+				flipLoadedData();
+			return;
+		}
+	}
 	if (data && !*data)
 	{
 		// (also gives a zero-length resource its non-NULL block)
@@ -267,6 +298,7 @@ void Resources::ResourceData::load()
 		if (!bytes->empty())
 			memcpy(*data, bytes->data(), bytes->size());
 		flipLoadedData();
+		readFromFile = true;
 	}
 }
 
@@ -275,8 +307,9 @@ void Resources::ResourceData::load()
 // the machine; the types without a flipper are handed out as they are in the file. dataChanged() runs it for the way back.
 void Resources::ResourceData::flipLoadedData()
 {
-	if (data && *data && size() != 0)
-		CoreEndianFlipData('rsrc', type, id, *data, size(), false);
+	const long length = data && *data ? GetHandleSize(data) : 0;
+	if (length != 0)
+		CoreEndianFlipData('rsrc', type, id, *data, length, false);
 }
 
 void Resources::ResourceData::releaseHandle(bool freeMemory)

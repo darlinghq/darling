@@ -24,7 +24,7 @@
 	.set G_CALLS, -184		| long: how many times the hook ran
 	.set G_OLD, -188		| long: the routine that was in the $A0FC vector before the hook
 	.set G_PB, -328			| an HFS parameter block, 128 bytes
-	.set BELOW_A5, 336
+	.set BELOW_A5, 576
 	.set ABOVE_A5, JT_OFFSET + JT_LENGTH
 | The result record, written big-endian to the file RSRCHOOK1.result.
 	.set R_MAGIC, 0			| 'RHK2'
@@ -41,7 +41,29 @@
 	.set R_LOAD_CALLS, 28		| word: how many times it ran for LoadResource of that empty handle (1)
 	.set R_LOAD_B, 30		| byte: the first byte of 'TEST' 131 after LoadResource (0x44)
 	.set R_SEG, 32			| long: what the routine of the packed segment 2 gave ('SEG2'), 0 if it is not called
-	.set RECORD_SIZE, 36
+	.set R_PICT, 36			| 8 bytes: the picFrame of the packed 'PICT' 202, as GetPicture gave it
+	.set R_ICON, 44			| 4 bytes: the start of the packed 'ICON' 201, from GetIcon
+	.set R_CICN, 48			| 8 bytes: the bounds of the icon that GetCIcon made of the packed 'cicn' 203
+	.set R_MENU, 56			| word: the number of items of the menu that GetMenu made of the packed 'MENU' 201
+	.set R_TOOL_CALLS, 58		| word: how many times the hook ran for these and for the dialog
+	.set R_DBOX, 60			| 8 bytes: the rectangle of the item of the dialog of the packed 'DLOG' and 'DITL' 204
+	.set RECORD_SIZE, 68
+	.set G_DTYPE, -340		| word: GetDItem's type
+	.set G_DITEM, -344		| long: GetDItem's handle
+	.set G_DBOX, -352		| 8 bytes: GetDItem's rectangle
+	.set G_THEPORT, -356		| thePort, with the other QuickDraw globals below it
+	.set _InitGraf, 0xA86E
+	.set _InitFonts, 0xA8FE
+	.set _InitWindows, 0xA912
+	.set _InitMenus, 0xA930
+	.set _InitDialogs, 0xA97B
+	.set _GetIcon, 0xA9BB
+	.set _GetPicture, 0xA9BC
+	.set _GetCIcon, 0xAA1E
+	.set _GetMenu, 0xA9BF
+	.set _CountMItems, 0xA950
+	.set _GetNewDialog, 0xA97C
+	.set _GetDItem, 0xA98D
 	.set RECORD_MAGIC, 0x52484B32
 	.set PB_SIZE, 128
 	.set FRAME, -(PB_SIZE + 8)	| the locals of a routine that makes a parameter block and a buffer of 8 bytes below its A6

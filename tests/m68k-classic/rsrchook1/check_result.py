@@ -21,8 +21,8 @@ try:
 except OSError:
     data = b""
 data_offset = struct.unpack(">L", open(rsrc, "rb").read(4))[0]
-if len(data) != 36:
-    bad.append("the result record is %d bytes, not 36 (the application did not reach its end)" % len(data))
+if len(data) != 68:
+    bad.append("the result record is %d bytes, not 68 (the application did not reach its end)" % len(data))
 else:
     magic, calls, b128, b130, attr, noload_empty, raw, unpacked, dataoff, ref_id, noload_calls, load_calls, load_b, seg = struct.unpack(
         ">4sLBBBB4s4sLHHHBxL", data[:36])
@@ -54,6 +54,20 @@ else:
         bad.append("the routine of the segment that the _LoadSeg got through the vector gave 0x%08x, not 'SEG2'" % seg)
     if calls != 5:
         bad.append("the routine in the vector ran %d times, not 5 (four resources and the segment; the look-up with ResLoad off does not count)" % calls)
+# the loads of the Toolbox's own
+if len(data) == 68:
+    pict, icon, cicn, items, tool_calls, box = struct.unpack(">8s4s8sHH8s", data[36:])
+    for what, got, want in (("the frame of the picture from GetPicture", pict, struct.pack(">4h", 3, 4, 35, 36)),
+                            ("the start of the icon from GetIcon", icon, bytes([0x12, 0x34, 0x56, 0x78])),
+                            ("the bounds of the icon from GetCIcon", cicn, struct.pack(">4h", 0, 0, 8, 8)),
+                            ("the number of items of the menu from GetMenu", items, 3),
+                            ("the rectangle of the dialog item", box, struct.pack(">4h", 11, 22, 31, 82)),
+                            ):
+        if got != want:
+            bad.append("%s was %r, not %r" % (what, got, want))
+    # one run for each of the six resources at least: a Toolbox function that releases a resource and gets it again loads it again
+    if tool_calls < 6:
+        bad.append("the routine in the vector ran %d times for the Toolbox's loads, not 6 or more" % tool_calls)
 if bad:
     print("FAIL: rsrchook1")
     for b in bad:
