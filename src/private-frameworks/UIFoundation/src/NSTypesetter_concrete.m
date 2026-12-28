@@ -1490,7 +1490,9 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
                 else if (_containerSize.width > 0 && _alignment == NSCenterTextAlignment)
                     usedRect.origin.x = NSMidX(usedRect);
             }
-            usedRect.size.width = 10;
+            // Like the used rect of a line, this one covers the padding on both sides of the insertion point.
+            usedRect.origin.x -= _container.lineFragmentPadding;
+            usedRect.size.width = 2 * _container.lineFragmentPadding;
             [UIF_EXTRA_NSTypesetter(self)->_layoutManager setExtraLineFragmentRect: _scanRect
                                             usedRect: usedRect
                                        textContainer: _container];
