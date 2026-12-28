@@ -79,7 +79,10 @@ std::unique_ptr<M68kJit> M68kJit::Create(void* engine, moira::Registers* reg, co
 	std::unique_ptr<M68kJit> jit(new M68kJit(engine, reg, lowmem, eager ? 1 : kVisits));
 	if (mprotect(jit->m_arena, kArena, PROT_READ | PROT_WRITE | PROT_EXEC) != 0)
 	{
-		std::fprintf(stderr, "libdarling-m68k: no executable memory (%s): the JIT is off\n", std::strerror(errno));
+		// every context asks; once is enough to tell
+		static std::atomic_flag told = ATOMIC_FLAG_INIT;
+		if (!told.test_and_set())
+			std::fprintf(stderr, "libdarling-m68k: no executable memory (%s): the JIT is off\n", std::strerror(errno));
 		return nullptr;
 	}
 	return jit;
