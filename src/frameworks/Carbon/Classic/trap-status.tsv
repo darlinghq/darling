@@ -1084,7 +1084,7 @@ ShowDialogItem	darling		ptrs=none
 TETextBox	darling	TextEdit: TextBox, the text drawn in a rectangle (the Carbon call has the same arguments)	ptrs=none
 DebugStr	darling	classic_init.c: no debugger is installed, so the call returns at once (GUESS C80)	fn=classic_DebugStr ptrs=none
 Debugger	darling	classic_init.c: no debugger is installed, so the call returns at once (GUESS C80)	fn=classic_Debugger
-SysError	darling	CarbonCore: reports the error and breaks into a debugger
+SysError	classic	classic_segload.c: the error code is in D0; ends the program with a report
 SetFontLock	darling	classic_init.c: Darling's fonts are never purged, so there is nothing to lock	fn=classic_SetFontLock ptrs=none
 SetFScaleDisable	darling	classic_init.c: the FScaleDisable byte in low memory (GUESS FM1)	fn=classic_SetFScaleDisable ptrs=none
 SetFractEnable	darling	classic_init.c: the FractEnable byte in low memory (GUESS FM1)	fn=classic_SetFractEnable ptrs=none
