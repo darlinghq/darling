@@ -23,7 +23,7 @@
 #include <math.h>
 
 // Private MapKit names that the Maps app links. Darling has no map, place or guides service behind the classes, so
-// unknown messages are logged and answered with nil. Values and behaviour as on macOS 26.7.3.
+// unknown messages are logged and answered with nil. Values and behaviour as on macOS 26.7.3, except the maneuver sizes.
 // Test: tests/src/mapkit_maps_app_names.m
 
 // Keys of GeoServices settings: a number, then a pointer to the setting's description there, which is missing here.

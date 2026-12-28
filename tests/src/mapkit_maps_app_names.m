@@ -1,7 +1,7 @@
 // CFLAGS: -framework Foundation -framework MapKit -fno-objc-arc
 //
-// Private MapKit names that the Maps app links and that the macOS framework has too. Also passes on macOS 26.7.3 with an
-// English user. Prints PASS, or the failures with a non-zero exit status.
+// Private MapKit names that the Maps app links and that the macOS framework has too. Built with -DAPPLE it also passes on macOS
+// 26.7.3 with an English user. Prints PASS, or the failures with a non-zero exit status.
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
 #include <objc/runtime.h>
