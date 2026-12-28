@@ -17,12 +17,14 @@ The guest probes below loaded the MailUI of the macOS 26.6.2 (25G83) dyld shared
 | `MUICGRectFromNSDictionary` returns an empty rectangle | Rung 4 for the page kind, GUESS for the signature (by the name) and the result | Darling guest black-box runtime probe: executable page |
 | Direct superclass `NSObject` of 39 classes; `MSAttachmentInfo` of 1; `MUIMessageListTableCellView` of 1; `MUIResultSuggestion` of 3; `MUIRichMessageCellBase` of 2; `MUISearchAtomSuggestion` of 2; `MUISearchSuggestion` of 3; `NSControl` of 1; `NSMenuItem` of 1; `NSTableCellView` of 1; `NSTableRowView` of 1; `NSTextField` of 1; `NSTokenAttachmentCell` of 1; `NSView` of 3; `NSViewController` of 1; `NSWindowController` of 1; `OBTemplateContainerViewController` of 1 (`include/MailUI/MailUI.h` declares which) | Rung 4 | Darling guest black-box runtime probe (collected in a Darling guest) |
 | Observed LP64 `instanceSize` values (`8` to `1232` bytes across the 63 classes; 51 classes exceed `8` bytes) | Rung 4 | Darling guest black-box runtime probe (reference note only; NOT mimicked or padded in this stub; zero-ivar `8`-byte layout is `GUESS`) |
+| `-[MUICollectionView _tryToEncapsulateSubtreeLayout]` returns `YES` | Rung 4 for the message, GUESS for the `BOOL` and its meaning | Mail sent it in a Darling guest and raised an exception, which names the layout of this view, when it got zero. With `YES` Mail went on. Whether that is true of the subviews that Mail adds is not checked |
+| `+[MUIFlagIconFactory iconForFlag:]` returns the system symbol `flag` | Rung 4 for the message, the number and the image, GUESS for the picture | Mail sent it in a Darling guest with the number 1, and an `NSImage` returned by a probe was shown on the flag button of the toolbar. What the number means is not known, so every number gets the same picture |
 | Forwarding-stub behavior: an unknown method is logged and leaves zero in the integer result register, and `errno` is kept | Rung 6 / GUESS | Darling repository convention (`<darling-stub-forwarding.h>`) |
 
-Zero ivars, properties, protocols, or methods beyond forwarding are fabricated.
+Zero ivars, properties, protocols, or methods beyond forwarding, `_tryToEncapsulateSubtreeLayout` and `iconForFlag:` are fabricated.
 The guest probe saw 6 of the classes conform to `NSCopying`, `NSCoding` or `NSSecureCoding` (`MUIOriginalMessageInfo`, `MUISearchSuggestion`, `MUISearchSuggestionCategory`, `MUITokenAddress`, `MUIWebAttachment`, `MUIWebDocument`); in this stub they do not.
 Results in other places are not set: a floating-point result or an `NSRect` on arm64, which come back in floating-point registers, and a structure returned in memory, such as an `NSRect` on x86_64.
-Internal layout, properties, protocols, methods of all 63 classes, and the meaning of the 13 other symbols remain unknown. The other functions return `NULL`, so a caller that expects a structure or a floating-point result gets an undefined value.
+Internal layout, properties, protocols, methods of all 63 classes (except the two methods above), and the meaning of the 13 other symbols remain unknown. The other functions return `NULL`, so a caller that expects a structure or a floating-point result gets an undefined value.
 The stub has the Objective-C and C names that the Mail app imports, not the rest of the `.tbd`. `MFImageGlyphComposePlainText` and `MFImageGlyphComposeRichText` are not in the `.tbd`; their names come from the imports of the app, and the guest had them.
 
 ## Swift API
@@ -41,3 +43,17 @@ The stub has the Objective-C and C names that the Mail app imports, not the rest
 | A search item whose identifier is not an entity's: the identifier is the message, the unique part is empty, and the protection is the one that EmailDaemon takes for an unknown number. Such an identifier with `%` in it cannot be read back from the encoded form | Own choice | EmailDaemon's `PROVENANCE.md` has the format |
 | A search item has no sender and no recipients, no message is found, and an address cannot be read | Darling's own behavior | The classes behind them are stubs or have no such fields |
 | Raw types of the enumerations, further requirements of the protocols, the general errors behind Mail's errors | GUESS | |
+
+## Additions to AppKit classes
+
+`src/MailUIAppKit.m` adds the methods that programs send to `NSFont`, `NSColor`, `NSImage` and `NSView` and that AppKit does not have. They were observed on macOS 26 on a hosted Mac: `respondsToSelector:` for each name after loading one framework at a time (only MailUI answers), the type encoding of each method, and calls to it. No method was listed and no binary was read. Point sizes, weights, traits, color components and constraints are numbers; font names were not recorded. The test is `tests/src/mailui_appkit.m`.
+
+| Fact | Rung | Source |
+|---|---|---|
+| The six fonts: the subheadline and body text styles with or without bold, and the system font | Rung 4 | `isEqual:` against public fonts |
+| `messageListSenderFont` is the bold body font | GUESS | Same size, weight, traits and line height, but not equal to it |
+| Components of `mailTertiaryLabelVibrantColor` in four appearances | Rung 4 | Conversion to sRGB; Increase Contrast was not set |
+| `mf_imageWithSystemSymbolName:` is the public symbol image; the hint font gives point size and weight, the hint scale gives the scale, -1 none (public AppKit ends the process for a scale of 0) | Rung 4 | Sizes and `symbolConfiguration` against public configurations |
+| Apple returns one image object for the same name; here each call makes one | Difference | |
+| Hint scales 0 and above 3 end Apple's process; here they leave the scale unset | Difference | |
+| `mf_pinToView:` returns nothing and adds four equal edge constraints; it raises for a nil or unrelated view | Rung 4 | The constraints of both views and of the superview |

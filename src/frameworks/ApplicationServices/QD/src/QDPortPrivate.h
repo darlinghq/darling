@@ -233,6 +233,8 @@ QD_HIDDEN void QDRecordPenPat(struct QDPort *p, const QDPattern *pat);
 QD_HIDDEN void QDRecordShape(struct QDPort *p, int kind, int verb, const Rect *r, short a, short b, const QDPattern *pat);
 QD_HIDDEN void QDRecordComment(struct QDPort *p, short kind, short size, const void *data);
 QD_HIDDEN void QDRegionSetRows(RgnHandle rgn, int top, int rows, const int (*runs)[4]);
+// PtInRgn for a row at once: clears each mask[i] (0 or 1) whose point x0 + i, y is outside rgn; false when none is left
+QD_HIDDEN Boolean QDRegionMaskRow(RgnHandle rgn, int y, int x0, int n, uint8_t *mask);
 QD_HIDDEN Handle QDRecordOpen(const Rect *srcRect, Fixed hRes, Fixed vRes, short version);
 QD_HIDDEN void QDRecordClose(void);
 // What Picture Utilities (QDPictInfo.c) gather while a picture is played (QDPictures.c)

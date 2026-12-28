@@ -970,6 +970,7 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
         for (NSInteger i = 0; _bidiLevels && i < count; ++i) {
             ordered = ordered || _bidiLevels[[_glyphRangesInLine rangeAtIndex: i].location] != 0;
         }
+        BOOL spacesHangLeft = NO;
         if (ordered) {
 #if DEBUG_GETLINEFRAGMENTRECT
             NSLog(@"reordering fragments for bidi");
@@ -989,9 +990,15 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
                 levels[i] = resolved[[_glyphRangesInLine rangeAtIndex: i].location - line.location];
                 indexes[i] = i;
             }
-            // In a right-to-left paragraph the spaces that end the line hang to its left.
+            NSBidiHelperReorder(indexes, NULL, levels, count);
+
+            // In a right-to-left paragraph the spaces that end the line hang to its left. Where they are part of a
+            // left-to-right fragment that is displayed last, they are at the right end of the line instead, and hang
+            // there like those of a left-to-right paragraph.
+            spacesHangLeft = _currentParagraphBidiLevel == 1 &&
+                    !(indexes[count - 1] == count - 1 && !(levels[count - 1] & 1));
             CGFloat hang = 0;
-            for (NSUInteger i = line.length; _currentParagraphBidiLevel == 1 && i > 0; i--) {
+            for (NSUInteger i = line.length; spacesHangLeft && i > 0; i--) {
                 if (text[i - 1] == ' ')
                     hang += [self _spaceWidthAtCharacterIndex: line.location + i - 1];
                 else if (![[NSCharacterSet newlineCharacterSet] characterIsMember: text[i - 1]])
@@ -999,7 +1006,6 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
             }
             free(text);
             free(resolved);
-            NSBidiHelperReorder(indexes, NULL, levels, count);
 
             NSRange range = [_glyphRangesInLine rangeAtIndex: 0];
             NSPoint currentLocation =
@@ -1060,7 +1066,7 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
                 totalUsedWidth = NSMaxX(usedRect);
 
                 // The spaces that a wrapped line ends with are not part of what is aligned.
-                if (!endOfString && !endOfLine && !(ordered && _currentParagraphBidiLevel == 1)) {
+                if (!endOfString && !endOfLine && !spacesHangLeft) {
                     for (NSUInteger glyph = NSMaxRange(range); glyph > range.location; glyph--) {
                         if (!NSLocationInRange(glyph - 1, _glyphCacheRange))
                             loadGlyphAndCharacterCacheForLocation(self, glyph - 1);

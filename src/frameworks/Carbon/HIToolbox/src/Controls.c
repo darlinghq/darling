@@ -359,6 +359,7 @@ static void invalidateControl(ControlRef c)
 
 // Draws what is invalid now. A window that is not a compositing window shows the control as it changes.
 static void drawCustom(ControlRef c);
+static void drawButtonLike(ControlRef c, CGContextRef ctx);
 #ifndef __LP64__
 static void drawUserPane(ControlRef c);
 
@@ -603,6 +604,68 @@ static void drawCustom(ControlRef c)
 	DisposeRgn(clip);
 	DisposeRgn(box);
 	SetPort(saved);
+}
+
+// The System's standard definition of buttons, checkboxes and radio buttons (the 'CDEF' resource 0), which a program's own definition
+// calls for the messages it passes on: the variation code says which of the three (pushButProc 0, checkBoxProc 1, radioButProc 2;
+// Macintosh Toolbox Essentials, Control Manager, "Control Definition IDs"), and the messages are those of "Defining Your Own Controls"
+SInt32 _HIStandardControlDefinition(SInt16 varCode, ControlRef c, SInt16 message, void* param)
+{
+	static const int classes[] = { kClassPushButton, kClassCheckBox, kClassRadioButton };
+	unsigned variant = varCode & 7;
+	Rect r;
+
+	if (!isControl(c) || !c->window || variant >= sizeof(classes) / sizeof(classes[0]))
+		return 0;
+	controlFromRecord(c);
+	rectToQD(windowFrame(c), &r);
+
+	switch (message)
+	{
+		case drawCntl:
+		{
+			if (!latentVisible(c) || !_HIWindowIsShown(c->window))
+				return 0;
+
+			CGContextRef ctx = _HIWindowBeginDrawing(c->window);
+
+			if (!ctx)
+				return 0;
+
+			CGRect frame = windowFrame(c);
+			int own = c->cls;
+
+			CGContextSaveGState(ctx);
+			CGContextClipToRect(ctx, frame);
+			CGContextTranslateCTM(ctx, frame.origin.x, frame.origin.y);
+			c->cls = classes[variant];
+			drawButtonLike(c, ctx);
+			c->cls = own;
+			CGContextRestoreGState(ctx);
+			_HIWindowEndDrawing(c->window, ctx, frame);
+			return 0;
+		}
+
+		case testCntl:
+		{
+			UInt32 packed = (UInt32) (uintptr_t) param;
+			Point where = { (short) (packed >> 16), (short) packed };
+
+			if (c->hilite >= kControlDisabledPart || !PtInRect(where, &r))
+				return kControlNoPart;
+			return variant == 0 ? kControlButtonPart : kControlCheckBoxPart;
+		}
+
+		case calcCRgns:
+		case calcCntlRgn:
+			if (param)
+				RectRgn((RgnHandle) param, &r);
+			return 0;
+
+		default:
+			// initCntl, dispCntl and the rest: a button keeps nothing of its own
+			return 0;
+	}
 }
 
 // A user pane's draw function draws it into the window's port, clipped to the pane's rectangle (Control Manager Reference,
@@ -2793,6 +2856,25 @@ static void drawBevelContent(ControlRef c, CGContextRef ctx, CGRect rect, bool d
 		drawString(ctx, c->title, rect, 0, c, dim);
 }
 
+#ifndef __LP64__
+extern Boolean _QDIsClassicEnvironment(void);
+#endif
+
+// Where the title of a classic program's push button may be drawn: the whole of the control's rectangle, which is what bounds a
+// control's drawing (Inside Macintosh: Macintosh Toolbox Essentials, Control Manager). Such a program's buttons are sized for the
+// 12-point system font of the classic system, and the title of ours is wider, so the theme's narrower label rectangle would cut it.
+static bool classicTitleCut(ControlRef c, CGRect* cut)
+{
+#ifndef __LP64__
+	if (c->cls == kClassPushButton && _QDIsClassicEnvironment())
+	{
+		*cut = localRect(c);
+		return true;
+	}
+#endif
+	return false;
+}
+
 static void drawButtonLike(ControlRef c, CGContextRef ctx)
 {
 	CGRect bounds = localRect(c);
@@ -2885,7 +2967,10 @@ static void drawButtonLike(ControlRef c, CGContextRef ctx)
 			CopyMenuItemTextAsCFString(c->menu, (MenuItemIndex) c->value, &text);
 			title = text;
 		}
-		drawStringIn(ctx, title, label, c->cls == kClassPushButton ? 0 : -1, c, c->cls == kClassPushButton && pressed ? 1 : 0, true);
+		CGRect cut = label;
+
+		classicTitleCut(c, &cut);
+		drawStringCut(ctx, title, label, c->cls == kClassPushButton ? 0 : -1, c, c->cls == kClassPushButton && pressed ? 1 : 0, true, cut);
 		if (text)
 			CFRelease(text);
 		if (!c->enabled || hiliteInactive(c) || hiliteDisabled(c))
@@ -2935,7 +3020,10 @@ static void drawButtonLike(ControlRef c, CGContextRef ctx)
 			// white on the blue of an active or pressed default button, as in AppKit
 			bool white = info.adornment == kThemeAdornmentDefault && (info.state == kThemeStateActive || info.state == kThemeStatePressed);
 
-			drawStringCut(ctx, title, label, 0, c, white ? 1 : (dim ? 0.5 : 0), false, CGRectInset(label, -kPushButtonTitleCutOutset, 0));
+			CGRect cut = CGRectInset(label, -kPushButtonTitleCutOutset, 0);
+
+			classicTitleCut(c, &cut);
+			drawStringCut(ctx, title, label, 0, c, white ? 1 : (dim ? 0.5 : 0), false, cut);
 		}
 		else
 			drawString(ctx, title, label, (c->cls == kClassCheckBox || c->cls == kClassRadioButton) ? -1 : (c->cls == kClassPopupButton ? -1 : 0), c, dim);

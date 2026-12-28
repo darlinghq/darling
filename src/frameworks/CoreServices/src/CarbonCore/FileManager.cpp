@@ -1782,6 +1782,14 @@ void PBCatalogSearchAsync(FSCatalogBulkParam* paramBlock)
 
 // ---- Volumes ---------------------------------------------------------------------------------
 
+bool g_fsClassicProgram = false;
+
+// LaunchCFMApp: the program of this process was written for the classic Mac OS
+extern "C" void _FSSetClassicProgram(Boolean classic)
+{
+	g_fsClassicProgram = classic;
+}
+
 // The volumes are the root file system, the startup volume (number -100), and the mounted volumes below /Volumes (disk
 // images), which get the numbers -101 and below in the order they are first seen (FileManagerVolumes.cpp); the index counts them in
 // that order. Without an index a volume is found by its reference number only (0, kFSInvalidVolumeRefNum, is nsvErr).
@@ -1876,13 +1884,13 @@ OSErr FSGetVolumeInfo(FSVolumeRefNum volume, ItemCount volumeIndex, FSVolumeRefN
 		}
 		if (whichInfo & kFSVolInfoFSInfo)
 		{
-			info->filesystemID = startup ? 25461 : 0;
+			info->filesystemID = startup && !g_fsClassicProgram ? 25461 : 0;
 			info->signature = startup ? 0x4244 : 0x482b;
 		}
 		if (whichInfo & kFSVolInfoDriveInfo)
 		{
-			info->driveNumber = 1;
-			info->driverRefNum = 0;
+			info->driveNumber = g_fsClassicProgram ? classicDriveNumber(vol.vRefNum) : 1;
+			info->driverRefNum = g_fsClassicProgram ? kClassicDiskDriverRefNum : 0;
 		}
 	}
 

@@ -30,6 +30,8 @@
 	.set _GetItem, 0xA946
 	.set _SetItem, 0xA947
 	.set _GetItemMark, 0xA943
+	.set _GetItemStyle, 0xA941
+	.set _GetItemCmd, 0xA84E
 	.set _GetMHandle, 0xA949
 	.set _CountMItems, 0xA950
 	.set _CalcMenuSize, 0xA948
@@ -67,7 +69,9 @@
 	.set R_FLASH, 36		| word: MenuFlash after SetMenuFlash(3)
 	.set R_HSTATE, 38		| word: HGetState of a new handle after HPurge and HLock (the purgeable bit 0x40 and the lock bit 0x80)
 	.set R_ITEMS_OK, 40		| word: 1 when the items of menuData are those of the menu
-	.set RECORD_SIZE, 44
+	.set R_STYLE, 42		| word: GetItemStyle of the plain item 1
+	.set R_CMD, 44		| word: GetItemCmd of item 4 (Four/K)
+	.set RECORD_SIZE, 48
 	.set RECORD_MAGIC, 0x4D454E31
 
 	.set PB_SIZE, 128

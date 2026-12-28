@@ -11,8 +11,16 @@
 #include "cfm_toolbox.h"
 #include "classic_launch.h"
 
+static int failed;
+
+int cfm_main_failed(void)
+{
+	return failed;
+}
+
 static int fail(FILE *err, const char *path, const char *what)
 {
+	failed = 1;
 	fprintf(err, "LaunchCFMApp: %s: %s\n", path, what);
 	return 1;
 }
@@ -109,8 +117,11 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 	   the classic back end's kind check. A PEF container, CFM-68K ones included, stays here. */
 	if (!loaded || !is_pef(&file)) {
 		status = classic_launch(path, loaded ? &file : NULL, host, err);
-		if (status != CLASSIC_LAUNCH_NOT_CLASSIC)
+		if (status != CLASSIC_LAUNCH_NOT_CLASSIC) {
+			/* the classic back end ends with this status when it could not prepare the program or had to stop it */
+			failed = status == CLASSIC_EXIT_FAILURE;
 			return status;
+		}
 		if (!loaded)
 			return fail(err, path, msg);
 	}
@@ -138,9 +149,16 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 
 		if (classic_dialogs != NULL)
 			classic_dialogs(1);
+
+		void (*classic_volumes)(uint8_t) = (void (*)(uint8_t))host->find_routine(host->ctx, "_FSSetClassicProgram");
+
+		if (classic_volumes != NULL)
+			classic_volumes(1);
 	}
-	if (!classic_process_lowmem(path, host, app_refnum, err))
+	if (!classic_process_lowmem(path, host, app_refnum, err)) {
+		failed = 1;
 		return 1;
+	}
 	classic_process_screen(path, &file, host, imports_carbonlib(&fragment));
 	cfm_host_window_ports_on_screen(host);
 	cfm_host_classic_pixels(host);

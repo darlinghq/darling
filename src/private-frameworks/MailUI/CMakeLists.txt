@@ -25,6 +25,7 @@ add_framework(MailUI
 
 	SOURCES
 		src/MailUI.m
+		src/MailUIAppKit.m
 
 	DEPENDENCIES
 		system

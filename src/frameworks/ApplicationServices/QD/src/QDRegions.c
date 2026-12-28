@@ -823,6 +823,27 @@ Boolean PtInRgn(Point pt, RgnHandle rgn) {
 	return false;
 }
 
+#ifndef __LP64__ // QDDrawing.c, 32-bit only, is the caller
+Boolean QDRegionMaskRow(RgnHandle rgn, int y, int x0, int n, uint8_t *mask) {
+	if (!memchr(mask, 1, (size_t) n))
+		return false; // PtInRgn would not be asked, so a classic region is not converted
+	const RegionList *l = listOf(*handleOf(rgn));
+	// bit 1 marks the covered points, so that rectangles in any order add up
+	for (int32_t i = 0; i < l->count; i++) {
+		const IRect *r = &l->rects[i];
+		if (y < r->top || y >= r->bottom)
+			continue;
+		int from = r->left > x0 ? r->left - x0 : 0, to = r->right - x0 < n ? r->right - x0 : n;
+		for (int x = from; x < to; x++)
+			mask[x] |= (uint8_t) ((mask[x] & 1) << 1);
+	}
+	uint8_t any = 0;
+	for (int x = 0; x < n; x++)
+		any |= mask[x] >>= 1;
+	return any != 0;
+}
+#endif
+
 // True when the rectangle shares area with the region itself, not just with
 // its bounds.
 Boolean RectInRgn(const Rect *r, RgnHandle rgn) {
