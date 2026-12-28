@@ -126,7 +126,8 @@ static NSPoint scrolled(PDFView *view)
 
 static void testGoToRect(void)
 {
-    NSRect frame = NSMakeRect(0, 0, 400, 500);
+    // wide enough for the page at the scale below
+    NSRect frame = NSMakeRect(0, 0, 700, 500);
     NSWindow *window = [[NSWindow alloc] initWithContentRect:frame styleMask:NSWindowStyleMaskTitled
                                                      backing:NSBackingStoreBuffered defer:YES];
     PDFView *view = [[PDFView alloc] initWithFrame:frame];
