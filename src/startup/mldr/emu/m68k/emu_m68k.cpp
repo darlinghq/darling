@@ -231,11 +231,20 @@ struct m68k_ctx final : moira::Moira
 	}
 
 	uint32_t Run(uint32_t regs_addr, uint32_t budget);
+	// MOVE to SR of a compiled block; false when the next instruction is the interpreter's
+	bool MoveToSr(uint16_t value)
+	{
+		setSR(value);
+		if (MayRunCompiled())
+			return true;
+		m_jit->Stop();
+		return false;
+	}
 	// the 68000 and the 68010 always interpret, and so does a traced program
 	void CreateJit()
 	{
 		if (!m_trace)
-			m_jit = M68kJit::Create(&reg, m_lowmem);
+			m_jit = M68kJit::Create(this, &reg, m_lowmem);
 	}
 	const M68kJit* Jit() const { return m_jit.get(); }
 	uint32_t FaultAddress() const { return m_fault_address; }
@@ -498,11 +507,14 @@ private:
 		m_left--;
 	}
 
-	// A compiled block at the next instruction, when nothing asks for the interpreter's attention
+	// Nothing asks for the interpreter's attention: no trace, STOP, MMU or debugger state
+	bool MayRunCompiled() const { return !(flags & ~moira::State::CHECK_IRQ) && !reg.sr.t0; }
+
+	// A compiled block at the next instruction
 	bool RunCompiled()
 	{
 		uint32_t next;
-		if (!m_jit || (flags & ~moira::State::CHECK_IRQ) || reg.sr.t0
+		if (!m_jit || !MayRunCompiled()
 			|| !m_jit->Run(reg.pc0, getIRD(), getIRC(), Mask(), m_left, next))
 			return false;
 		Resume(next);
@@ -540,6 +552,35 @@ private:
 	uint64_t m_left = 0;
 	std::unique_ptr<M68kJit> m_jit;
 };
+
+uint32_t m68k_jit::ReadGuest(void* engine, uint32_t a, uint32_t size)
+{
+	const auto* ctx = static_cast<const m68k_ctx*>(engine);
+	if (size == 1)
+		return ctx->Read<uint8_t>(a);
+	if (size == 2)
+		return ctx->Read<uint16_t>(a);
+	return ctx->Read<uint32_t>(a);
+}
+
+// The interpreter makes two words of a long word that is not aligned: a fault leaves the same bytes written
+void m68k_jit::WriteGuest(void* engine, uint32_t a, uint32_t v, uint32_t size)
+{
+	const auto* ctx = static_cast<const m68k_ctx*>(engine);
+	if (size == 1)
+		return ctx->Write<uint8_t>(a, static_cast<uint8_t>(v));
+	if (size == 2)
+		return ctx->Write<uint16_t>(a, static_cast<uint16_t>(v));
+	if (!(a & 3))
+		return ctx->Write<uint32_t>(a, v);
+	ctx->Write<uint16_t>(a, static_cast<uint16_t>(v >> 16));
+	ctx->Write<uint16_t>(a + 2, static_cast<uint16_t>(v));
+}
+
+uint32_t m68k_jit::SetSr(void* engine, uint32_t value)
+{
+	return static_cast<m68k_ctx*>(engine)->MoveToSr(static_cast<uint16_t>(value));
+}
 
 void m68k_ctx::Load(const uint8_t* r)
 {
@@ -625,6 +666,7 @@ uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 	// no budget is one that no run uses up
 	m_left = budget ? budget : UINT64_MAX;
 	uint32_t pc;
+	bool chained;
 	Guard guard;
 	guard.outer = t_guard;
 	if (sigsetjmp(guard.jump, 0) == 0)
@@ -632,6 +674,12 @@ uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 		t_guard = &guard;
 		Load(r);
 		m_loaded = true;
+	}
+	else if (m_jit && m_jit->DroppedBlock(m_left, pc, chained))
+	{
+		// the loop goes on as if there had been no block, behind the blocks that ran before it
+		if (chained)
+			Resume(pc);
 	}
 	else if (m_jit && m_jit->Faulted(m_left, pc))
 	{
@@ -723,6 +771,11 @@ __attribute__((visibility("default"))) uint32_t m68k_jit_stats(const m68k_ctx* c
 		return 0;
 	ctx->Jit()->Stats(*blocks, *instructions);
 	return 1;
+}
+
+__attribute__((visibility("default"))) uint64_t m68k_jit_links(const m68k_ctx* ctx)
+{
+	return ctx->Jit() ? ctx->Jit()->Links() : 0;
 }
 
 __attribute__((visibility("default"))) uint32_t m68k_fault_address(const m68k_ctx* ctx)
