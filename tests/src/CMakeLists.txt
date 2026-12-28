@@ -527,7 +527,23 @@ foreach (entry IN ITEMS
 		"appkit_visual_format|cocotron/tests/appkit-visual-format.m|Foundation,AppKit|DISPLAY"
 		"xpc_string_wire|libxpc/test/string-wire.c||"
 		"appkit_box_content_view|cocotron/tests/appkit-box-content-view.m|AppKit|DISPLAY"
-		"appkit_nib_custom_view_attributes|cocotron/tests/appkit-nib-custom-view-attributes.m|AppKit,QuartzCore|DISPLAY")
+		"appkit_nib_custom_view_attributes|cocotron/tests/appkit-nib-custom-view-attributes.m|AppKit,QuartzCore|DISPLAY"
+		"coregraphics_style_create_shadow|cocotron/tests/coregraphics-style-create-shadow.c|CoreGraphics,CoreFoundation|"
+		"coregraphics_cgs_event_port|cocotron/tests/coregraphics-cgs-event-port.m|AppKit,CoreGraphics|DISPLAY"
+		"coregraphics_targa_image_source|cocotron/tests/coregraphics-targa-image-source.m|CoreGraphics,ImageIO,CoreFoundation|"
+		"appkit_ci_color_from_ns_color|cocotron/tests/appkit-ci-color-from-ns-color.m|AppKit,QuartzCore|DISPLAY"
+		"appkit_accessibility_value_types|cocotron/tests/appkit-accessibility-value-types.m|AppKit|DISPLAY"
+		"appkit_textview_accessibility_element|cocotron/tests/appkit-textview-accessibility-element.m|AppKit|DISPLAY"
+		"appkit_subview_change_cost|cocotron/tests/appkit-subview-change-cost.m|AppKit,QuartzCore|DISPLAY"
+		"quartzcore_filter_key_paths|cocotron/tests/quartzcore-filter-key-paths.m|QuartzCore,CoreImage|"
+		"foundation_nsxml_resolve_namespaces|foundation/tests/nsxml-resolve-namespaces.m|Foundation|"
+		"xnu_sendfile_no_sigpipe|xnu/darling/tests/sendfile-no-sigpipe.c||"
+		"xnu_siginfo_handler|xnu/darling/tests/siginfo-handler.c||"
+		"libxpc_listener_cancel_ends_peers|libxpc/test/listener-cancel-ends-peers.c||"
+		"libkqueue_kevent_interrupted_timeout|libkqueue/tests/kevent-interrupted-timeout.c||"
+		"network_nw_framer_message|libnetwork/tests/nw-framer-message.c|Network|"
+		"network_nw_framer_not_ready|libnetwork/tests/nw-framer-not-ready.c|Network|"
+		"network_nw_framer_object_values|libnetwork/tests/nw-framer-object-values.m|Network|")
 	string(REPLACE "|" ";" entry "${entry};")
 	list(GET entry 0 name)
 	list(GET entry 1 source)
@@ -3764,3 +3780,6 @@ endforeach()
 
 # QuickTime: the graphics importers as components, by file type and file name extension
 darling_guest_test(quicktime_graphics_importer_registry ARCHS i386 LIBRARIES QuickTime CoreServices)
+
+# CoreMedia: format descriptions of HEVC parameter sets
+darling_guest_test(coremedia_hevc_parameter_sets LIBRARIES CoreMedia CoreFoundation)
