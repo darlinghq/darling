@@ -811,6 +811,17 @@ struct _CGLContextObject {
     int multi_thread;
     // A request to release the binding is queued on the main thread.
     int release_pending;
+    // The pixel format asked for no back buffer (see "Single-buffered
+    // contexts" below): something was drawn since the drawable was last
+    // presented; the drawable is hidden; and what keeps the buffers' contents
+    // over a swap.
+    int single_buffered;
+    int front_dirty;
+    int drawable_hidden;
+    struct {
+        GLuint framebuffer, renderbuffers[2];
+        EGLint width, height;
+    } kept;
     // The main thread waits for a thread other than the main thread to
     // release the binding (at its next CGLLockContext or CGLUnlockContext).
     int release_wanted;
@@ -2914,6 +2925,8 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
     context->pacer.period_ns = cgl_period_ns_from_millihertz(0);
     context->pacer.last_ns = 0;
     context->pixel_format = pixelFormat ? CGLRetainPixelFormat(pixelFormat) : NULL;
+    context->single_buffered = !cgl_gles_mode && pixelFormat &&
+        !attributes_have(pixelFormat->attributes, kCGLPFADoubleBuffer, NULL);
     context->profile = profile == kCGLOGLPVersion_Legacy ? 0 : profile;
     pthread_mutex_init(&context->profile_lock, NULL);
     context->profile_strings = NULL;
@@ -3116,6 +3129,7 @@ CGLError CGLUnlockContext(CGLContextObj context) {
 }
 
 static int isBufferSurface(CGLContextObj context, EGLSurface surface);
+static void presentSingleBuffered(CGLContextObj context);
 static void readBackOffScreen(CGLContextObj context);
 static void readBackCurrentOffScreen(void);
 
@@ -3143,6 +3157,11 @@ static CGLError flushDrawable(CGLContextObj context) {
     // also copies the off-screen buffer's contents to the client's memory, see override_glFinish).
     if (isBufferSurface(context, surf))
         return kCGLNoError;
+    // flushing a single-buffered context is glFlush()
+    if (context->single_buffered) {
+        presentSingleBuffered(context);
+        return kCGLNoError;
+    }
     if (context->paced)
         cgl_swap_pace(&context->pacer, context->swap_interval);
     EGLBoolean ok = p_eglSwapBuffers(context->egl_display, surf);
@@ -3206,6 +3225,49 @@ void glFinishRenderAPPLE(void) {
     X(glTexParameteri) \
     X(glBindFramebuffer) \
     X(glBindFramebufferEXT) \
+    X(glClear) \
+    X(glEnd) \
+    X(glDrawArrays) \
+    X(glDrawArraysEXT) \
+    X(glDrawElements) \
+    X(glDrawRangeElements) \
+    X(glDrawRangeElementsEXT) \
+    X(glMultiDrawArrays) \
+    X(glMultiDrawArraysEXT) \
+    X(glMultiDrawElements) \
+    X(glMultiDrawElementsEXT) \
+    X(glDrawArraysInstancedARB) \
+    X(glDrawArraysInstancedEXT) \
+    X(glDrawElementsInstancedARB) \
+    X(glDrawElementsInstancedEXT) \
+    X(glDrawElementsBaseVertex) \
+    X(glDrawRangeElementsBaseVertex) \
+    X(glDrawElementsInstancedBaseVertex) \
+    X(glCallList) \
+    X(glCallLists) \
+    X(glDrawPixels) \
+    X(glCopyPixels) \
+    X(glBitmap) \
+    X(glBlitFramebuffer) \
+    X(glBlitFramebufferEXT) \
+    X(glAccum) \
+    X(glEvalMesh1) \
+    X(glEvalMesh2) \
+    X(glRectd) \
+    X(glRectdv) \
+    X(glRectf) \
+    X(glRectfv) \
+    X(glRecti) \
+    X(glRectiv) \
+    X(glRects) \
+    X(glRectsv) \
+    X(glClearBufferiv) \
+    X(glClearBufferuiv) \
+    X(glClearBufferfv) \
+    X(glClearBufferfi) \
+    X(glDrawBuffer) \
+    X(glReadBuffer) \
+    X(glGetBooleanv) \
     X(glDeleteFramebuffers) \
     X(glDeleteFramebuffersEXT) \
     X(glGetFramebufferAttachmentParameteriv)
@@ -3277,6 +3339,49 @@ CGL_HOST_GL_CALL_VOID(glDeleteFramebuffersEXT, (GLsizei n, const GLuint *framebu
 CGL_HOST_GL_CALL_VOID(glGetFramebufferAttachmentParameteriv,
                       (GLenum target, GLenum attachment, GLenum pname, GLint *params),
                       (target, attachment, pname, params))
+CGL_HOST_GL_CALL_VOID(glDrawBuffer, (GLenum mode), (mode))
+CGL_HOST_GL_CALL_VOID(glReadBuffer, (GLenum mode), (mode))
+CGL_HOST_GL_CALL_VOID(glGetBooleanv, (GLenum pname, GLboolean *params), (pname, params))
+CGL_HOST_GL_CALL_VOID(glClear, (GLbitfield mask), (mask))
+CGL_HOST_GL_CALL_VOID(glEnd, (void), ())
+CGL_HOST_GL_CALL_VOID(glDrawArrays, (GLenum mode, GLint first, GLsizei count), (mode, first, count))
+CGL_HOST_GL_CALL_VOID(glDrawArraysEXT, (GLenum mode, GLint first, GLsizei count), (mode, first, count))
+CGL_HOST_GL_CALL_VOID(glDrawElements, (GLenum mode, GLsizei count, GLenum type, const GLvoid *indices), (mode, count, type, indices))
+CGL_HOST_GL_CALL_VOID(glDrawRangeElements, (GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const GLvoid *indices), (mode, start, end, count, type, indices))
+CGL_HOST_GL_CALL_VOID(glDrawRangeElementsEXT, (GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const void *indices), (mode, start, end, count, type, indices))
+CGL_HOST_GL_CALL_VOID(glMultiDrawArrays, (GLenum mode, const GLint *first, const GLsizei *count, GLsizei drawcount), (mode, first, count, drawcount))
+CGL_HOST_GL_CALL_VOID(glMultiDrawArraysEXT, (GLenum mode, const GLint *first, const GLsizei *count, GLsizei primcount), (mode, first, count, primcount))
+CGL_HOST_GL_CALL_VOID(glMultiDrawElements, (GLenum mode, const GLsizei *count, GLenum type, const void *const*indices, GLsizei drawcount), (mode, count, type, indices, drawcount))
+CGL_HOST_GL_CALL_VOID(glMultiDrawElementsEXT, (GLenum mode, const GLsizei *count, GLenum type, const void *const*indices, GLsizei primcount), (mode, count, type, indices, primcount))
+CGL_HOST_GL_CALL_VOID(glDrawArraysInstancedARB, (GLenum mode, GLint first, GLsizei count, GLsizei primcount), (mode, first, count, primcount))
+CGL_HOST_GL_CALL_VOID(glDrawArraysInstancedEXT, (GLenum mode, GLint start, GLsizei count, GLsizei primcount), (mode, start, count, primcount))
+CGL_HOST_GL_CALL_VOID(glDrawElementsInstancedARB, (GLenum mode, GLsizei count, GLenum type, const void *indices, GLsizei primcount), (mode, count, type, indices, primcount))
+CGL_HOST_GL_CALL_VOID(glDrawElementsInstancedEXT, (GLenum mode, GLsizei count, GLenum type, const void *indices, GLsizei primcount), (mode, count, type, indices, primcount))
+CGL_HOST_GL_CALL_VOID(glDrawElementsBaseVertex, (GLenum mode, GLsizei count, GLenum type, const void *indices, GLint basevertex), (mode, count, type, indices, basevertex))
+CGL_HOST_GL_CALL_VOID(glDrawRangeElementsBaseVertex, (GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const void *indices, GLint basevertex), (mode, start, end, count, type, indices, basevertex))
+CGL_HOST_GL_CALL_VOID(glDrawElementsInstancedBaseVertex, (GLenum mode, GLsizei count, GLenum type, const void *indices, GLsizei instancecount, GLint basevertex), (mode, count, type, indices, instancecount, basevertex))
+CGL_HOST_GL_CALL_VOID(glCallList, (GLuint list), (list))
+CGL_HOST_GL_CALL_VOID(glCallLists, (GLsizei n, GLenum type, const GLvoid *lists), (n, type, lists))
+CGL_HOST_GL_CALL_VOID(glDrawPixels, (GLsizei width, GLsizei height, GLenum format, GLenum type, const GLvoid *pixels), (width, height, format, type, pixels))
+CGL_HOST_GL_CALL_VOID(glCopyPixels, (GLint x, GLint y, GLsizei width, GLsizei height, GLenum type), (x, y, width, height, type))
+CGL_HOST_GL_CALL_VOID(glBitmap, (GLsizei width, GLsizei height, GLfloat xorig, GLfloat yorig, GLfloat xmove, GLfloat ymove, const GLubyte *bitmap), (width, height, xorig, yorig, xmove, ymove, bitmap))
+CGL_HOST_GL_CALL_VOID(glBlitFramebuffer, (GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1, GLint dstX0, GLint dstY0, GLint dstX1, GLint dstY1, GLbitfield mask, GLenum filter), (srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1, dstY1, mask, filter))
+CGL_HOST_GL_CALL_VOID(glBlitFramebufferEXT, (GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1, GLint dstX0, GLint dstY0, GLint dstX1, GLint dstY1, GLbitfield mask, GLenum filter), (srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1, dstY1, mask, filter))
+CGL_HOST_GL_CALL_VOID(glAccum, (GLenum op, GLfloat value), (op, value))
+CGL_HOST_GL_CALL_VOID(glEvalMesh1, (GLenum mode, GLint i1, GLint i2), (mode, i1, i2))
+CGL_HOST_GL_CALL_VOID(glEvalMesh2, (GLenum mode, GLint i1, GLint i2, GLint j1, GLint j2), (mode, i1, i2, j1, j2))
+CGL_HOST_GL_CALL_VOID(glRectd, (GLdouble x1, GLdouble y1, GLdouble x2, GLdouble y2), (x1, y1, x2, y2))
+CGL_HOST_GL_CALL_VOID(glRectdv, (const GLdouble *v1, const GLdouble *v2), (v1, v2))
+CGL_HOST_GL_CALL_VOID(glRectf, (GLfloat x1, GLfloat y1, GLfloat x2, GLfloat y2), (x1, y1, x2, y2))
+CGL_HOST_GL_CALL_VOID(glRectfv, (const GLfloat *v1, const GLfloat *v2), (v1, v2))
+CGL_HOST_GL_CALL_VOID(glRecti, (GLint x1, GLint y1, GLint x2, GLint y2), (x1, y1, x2, y2))
+CGL_HOST_GL_CALL_VOID(glRectiv, (const GLint *v1, const GLint *v2), (v1, v2))
+CGL_HOST_GL_CALL_VOID(glRects, (GLshort x1, GLshort y1, GLshort x2, GLshort y2), (x1, y1, x2, y2))
+CGL_HOST_GL_CALL_VOID(glRectsv, (const GLshort *v1, const GLshort *v2), (v1, v2))
+CGL_HOST_GL_CALL_VOID(glClearBufferiv, (GLenum buffer, GLint drawbuffer, const GLint *value), (buffer, drawbuffer, value))
+CGL_HOST_GL_CALL_VOID(glClearBufferuiv, (GLenum buffer, GLint drawbuffer, const GLuint *value), (buffer, drawbuffer, value))
+CGL_HOST_GL_CALL_VOID(glClearBufferfv, (GLenum buffer, GLint drawbuffer, const GLfloat *value), (buffer, drawbuffer, value))
+CGL_HOST_GL_CALL_VOID(glClearBufferfi, (GLenum buffer, GLint drawbuffer, GLfloat depth, GLint stencil), (buffer, drawbuffer, depth, stencil))
 #undef CGL_HOST_GL_CALL
 #undef CGL_HOST_GL_CALL_VOID
 
@@ -4145,6 +4250,9 @@ const GLubyte *override_glGetStringi(GLenum name, GLuint index) {
     return host_glGetStringi(name, index);
 }
 
+static CGLContextObj singleBufferedWindow(void);
+static void singleBufferedState(GLenum pname, GLint *params);
+
 void override_glGetIntegerv(GLenum pname, GLint *params) {
     if (pname == GL_MAJOR_VERSION || pname == GL_MINOR_VERSION || pname == GL_NUM_EXTENSIONS) {
         struct cgl_profile_strings *strings = currentProfileStrings();
@@ -4162,6 +4270,8 @@ void override_glGetIntegerv(GLenum pname, GLint *params) {
         }
     }
     host_glGetIntegerv(pname, params);
+    if ((pname == GL_DOUBLEBUFFER || pname == GL_DRAW_BUFFER || pname == GL_READ_BUFFER) && singleBufferedWindow())
+        singleBufferedState(pname, params);
 }
 
 static enum dmabuf_import dmabuf_import(CGLContextObj context) {
@@ -4361,8 +4471,8 @@ static void initDefaultBuffers(CGLContextObj context, EGLSurface surface) {
         // Set first: the queries below may bind the context again.
         context->default_buffers = 1;
         if (surface != EGL_NO_SURFACE && first) {
-            glGetIntegerv(GL_DRAW_BUFFER, &context->viewless_draw);
-            glGetIntegerv(GL_READ_BUFFER, &context->viewless_read);
+            host_glGetIntegerv(GL_DRAW_BUFFER, &context->viewless_draw);
+            host_glGetIntegerv(GL_READ_BUFFER, &context->viewless_read);
         }
         return;
     }
@@ -4385,12 +4495,12 @@ static void initDefaultBuffers(CGLContextObj context, EGLSurface surface) {
     if (framebuffers[1] != 0)
         host_glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
     GLint draw = GL_NONE, read = GL_NONE;
-    glGetIntegerv(GL_DRAW_BUFFER, &draw);
-    glGetIntegerv(GL_READ_BUFFER, &read);
+    host_glGetIntegerv(GL_DRAW_BUFFER, &draw);
+    host_glGetIntegerv(GL_READ_BUFFER, &read);
     if (draw == GL_NONE || draw == context->viewless_draw)
-        glDrawBuffer(buffer);
+        host_glDrawBuffer(buffer);
     if (read == GL_NONE || read == context->viewless_read)
-        glReadBuffer(buffer);
+        host_glReadBuffer(buffer);
     if (framebuffers[0] != 0)
         host_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint) framebuffers[0]);
     if (framebuffers[1] != 0)
@@ -5959,12 +6069,12 @@ static void readDrawablePixels(GLsizei width, GLsizei height, unsigned char *pix
     glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read_framebuffer);
     if (read_framebuffer != 0)
         host_glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
-    glGetIntegerv(GL_READ_BUFFER, &read_buffer);
-    glReadBuffer(GL_BACK);
+    host_glGetIntegerv(GL_READ_BUFFER, &read_buffer);
+    host_glReadBuffer(GL_BACK);
     setPixelStore(1, &plain);
     glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
     setPixelStore(1, &saved);
-    glReadBuffer((GLenum) read_buffer);
+    host_glReadBuffer((GLenum) read_buffer);
     if (read_framebuffer != 0)
         host_glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint) read_framebuffer);
     topRowFirst(pixels, (size_t) width, (size_t) height);
@@ -6340,15 +6450,432 @@ static void releaseTextureBindings(CGLContextObj context, GLuint texture) {
         host_glDeleteTextures(unusedCount, unused);
 }
 
+// Single-buffered contexts
+//
+// A pixel format without kCGLPFADoubleBuffer gives a context no back buffer:
+// it draws into the front buffer, and glFlush() and glFinish() are all it
+// takes for that to be seen (Apple's Technical Q&A QA1158; a flush of the
+// drawable is a glFlush() for such a context). Window surfaces of the host are
+// double buffered, so for it GL_FRONT is the host's back buffer, and a flush
+// after drawing swaps and puts the buffers' contents, which a swap loses, back.
+
+static int hasWindowDrawable(CGLContextObj context) {
+    EGLSurface surface = atomic_load_explicit(&context->egl_surface, memory_order_acquire);
+    return surface != EGL_NO_SURFACE && surface != context->fallback_pbuffer && !isBufferSurface(context, surface);
+}
+
+// The current context, if it is single buffered and draws to a window.
+static CGLContextObj singleBufferedWindow(void) {
+    CGLContextObj context = CGLGetCurrentContext();
+    return context && context->single_buffered && hasWindowDrawable(context) ? context : NULL;
+}
+
+static inline void noteDrawing(void) {
+    CGLContextObj context = CGLGetCurrentContext();
+    if (context && context->single_buffered)
+        context->front_dirty = 1;
+}
+
+static struct {
+    void (*GenFramebuffers)(GLsizei, GLuint *);
+    void (*GenRenderbuffers)(GLsizei, GLuint *);
+    void (*BindRenderbuffer)(GLenum, GLuint);
+    void (*DeleteRenderbuffers)(GLsizei, const GLuint *);
+    void (*RenderbufferStorageMultisample)(GLenum, GLsizei, GLenum, GLsizei, GLsizei);
+    void (*FramebufferRenderbuffer)(GLenum, GLenum, GLenum, GLuint);
+    void (*BlitFramebuffer)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum);
+} g_keep;
+
+static void loadKeepFunctions(void) {
+#define LOAD(name) g_keep.name = (__typeof__(g_keep.name)) gl_native_symbol("gl" #name);
+    LOAD(GenFramebuffers)
+    LOAD(GenRenderbuffers)
+    LOAD(BindRenderbuffer)
+    LOAD(DeleteRenderbuffers)
+    LOAD(RenderbufferStorageMultisample)
+    LOAD(FramebufferRenderbuffer)
+    LOAD(BlitFramebuffer)
+#undef LOAD
+}
+
+// Copies the window's buffers to the context's renderbuffers, or back.
+static void copyKept(CGLContextObj context, GLbitfield mask, int restore) {
+    GLint width = context->kept.width, height = context->kept.height;
+    host_glBindFramebuffer(GL_READ_FRAMEBUFFER, restore ? context->kept.framebuffer : 0);
+    host_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, restore ? 0 : context->kept.framebuffer);
+    g_keep.BlitFramebuffer(0, 0, width, height, 0, 0, width, height, mask, GL_NEAREST);
+}
+
+// Swaps the window's surface and gives the back buffer (and the depth and
+// stencil buffers, which a swap leaves undefined too) what it had.
+static void swapKeepingContents(CGLContextObj context, EGLSurface surface) {
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, loadKeepFunctions);
+    ensure_host_gl();
+
+    EGLint width = 0, height = 0, red = 8, alpha = 0, depth = 0, stencil = 0, samples = 0;
+    p_eglQuerySurface(context->egl_display, surface, EGL_WIDTH, &width);
+    p_eglQuerySurface(context->egl_display, surface, EGL_HEIGHT, &height);
+    p_eglGetConfigAttrib(context->egl_display, context->egl_config, EGL_RED_SIZE, &red);
+    p_eglGetConfigAttrib(context->egl_display, context->egl_config, EGL_ALPHA_SIZE, &alpha);
+    p_eglGetConfigAttrib(context->egl_display, context->egl_config, EGL_DEPTH_SIZE, &depth);
+    p_eglGetConfigAttrib(context->egl_display, context->egl_config, EGL_STENCIL_SIZE, &stencil);
+    p_eglGetConfigAttrib(context->egl_display, context->egl_config, EGL_SAMPLES, &samples);
+    GLbitfield mask = GL_COLOR_BUFFER_BIT | (depth ? GL_DEPTH_BUFFER_BIT : 0) | (stencil ? GL_STENCIL_BUFFER_BIT : 0);
+
+    struct gl_errors saved;
+    saveGLErrors(&saved);
+    GLint draw_framebuffer = 0, read_framebuffer = 0, renderbuffer = 0, draw = GL_BACK, read = GL_BACK;
+    host_glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw_framebuffer);
+    host_glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read_framebuffer);
+    host_glGetIntegerv(GL_RENDERBUFFER_BINDING, &renderbuffer);
+    GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST), srgb = glIsEnabled(GL_FRAMEBUFFER_SRGB);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_FRAMEBUFFER_SRGB);
+    host_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    host_glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    host_glGetIntegerv(GL_DRAW_BUFFER, &draw);
+    host_glGetIntegerv(GL_READ_BUFFER, &read);
+    host_glDrawBuffer(GL_BACK);
+    host_glReadBuffer(GL_BACK);
+
+    if (width != context->kept.width || height != context->kept.height) {
+        if (!context->kept.framebuffer) {
+            g_keep.GenFramebuffers(1, &context->kept.framebuffer);
+            g_keep.GenRenderbuffers(2, context->kept.renderbuffers);
+        }
+        context->kept.width = width;
+        context->kept.height = height;
+        host_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, context->kept.framebuffer);
+        g_keep.BindRenderbuffer(GL_RENDERBUFFER, context->kept.renderbuffers[0]);
+        g_keep.RenderbufferStorageMultisample(GL_RENDERBUFFER, samples,
+            red > 8 ? GL_RGB10_A2 : alpha ? GL_RGBA8 : GL_RGB8, width, height);
+        g_keep.FramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER,
+            context->kept.renderbuffers[0]);
+        if (depth || stencil) {
+            g_keep.BindRenderbuffer(GL_RENDERBUFFER, context->kept.renderbuffers[1]);
+            g_keep.RenderbufferStorageMultisample(GL_RENDERBUFFER, samples,
+                stencil ? GL_DEPTH24_STENCIL8 : depth > 16 ? GL_DEPTH_COMPONENT24 : GL_DEPTH_COMPONENT16,
+                width, height);
+            g_keep.FramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER,
+                stencil ? GL_DEPTH_STENCIL_ATTACHMENT : GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER,
+                context->kept.renderbuffers[1]);
+        }
+    }
+
+    copyKept(context, mask, 0);
+    // never wait for the display: a program may flush many times a frame
+    p_eglSwapInterval(context->egl_display, 0);
+    if (p_eglSwapBuffers(context->egl_display, surface))
+        postWindowDidSwap(surface);
+    copyKept(context, mask, 1);
+
+    host_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    host_glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    host_glDrawBuffer((GLenum) draw);
+    host_glReadBuffer((GLenum) read);
+    host_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint) draw_framebuffer);
+    host_glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint) read_framebuffer);
+    g_keep.BindRenderbuffer(GL_RENDERBUFFER, (GLuint) renderbuffer);
+    if (scissor)
+        glEnable(GL_SCISSOR_TEST);
+    if (srgb)
+        glEnable(GL_FRAMEBUFFER_SRGB);
+    restoreGLErrors(&saved);
+}
+
+// Shows what was drawn since the last time, if anything. The caller holds the context's binding.
+static void presentSingleBuffered(CGLContextObj context) {
+    if (!context->front_dirty || context->drawable_hidden || !hasWindowDrawable(context))
+        return;
+    context->front_dirty = 0;
+    swapKeepingContents(context, atomic_load_explicit(&context->egl_surface, memory_order_acquire));
+}
+
+static void presentCurrentSingleBuffered(void) {
+    CGLContextObj context = CGLGetCurrentContext();
+    if (context && context->single_buffered && GL_BOUND_HERE())
+        presentSingleBuffered(context);
+}
+
+// A hidden drawable is not swapped: on some window systems that shows it.
+CGL_EXPORT void _CGLSetDrawableHidden(CGLContextObj context, int hidden) {
+    if (context)
+        context->drawable_hidden = hidden;
+}
+
+// The host's answer says "back" where the context has its front buffer.
+static void singleBufferedState(GLenum pname, GLint *params) {
+    if (pname == GL_DOUBLEBUFFER) {
+        *params = GL_FALSE;
+        return;
+    }
+    GLint framebuffer = 0;
+    host_glGetIntegerv(pname == GL_DRAW_BUFFER ? GL_DRAW_FRAMEBUFFER_BINDING : GL_READ_FRAMEBUFFER_BINDING,
+        &framebuffer);
+    if (framebuffer != 0)
+        return;
+    if (*params == GL_BACK)
+        *params = GL_FRONT;
+    else if (*params == GL_BACK_LEFT)
+        *params = GL_FRONT_LEFT;
+}
+
+void override_glGetBooleanv(GLenum pname, GLboolean *params) {
+    if ((pname == GL_DOUBLEBUFFER) && singleBufferedWindow()) {
+        *params = GL_FALSE;
+        return;
+    }
+    host_glGetBooleanv(pname, params);
+}
+
+// The buffer of the host that stands for the one a single-buffered context named: the front buffers are the host's back
+// buffers, and there are no back buffers (GL_COLOR_ATTACHMENT0 gets the host to raise GL_INVALID_OPERATION, the error
+// of naming a buffer that is not there).
+static GLenum singleBufferedBuffer(GLenum mode, GLenum binding) {
+    GLint framebuffer = 0;
+    if (!singleBufferedWindow())
+        return mode;
+    host_glGetIntegerv(binding, &framebuffer);
+    if (framebuffer != 0)
+        return mode;
+    switch (mode) {
+    case GL_FRONT:
+    case GL_FRONT_AND_BACK:
+    case GL_LEFT:
+        return GL_BACK;
+    case GL_FRONT_LEFT:
+        return GL_BACK_LEFT;
+    case GL_FRONT_RIGHT:
+        return GL_BACK_RIGHT;
+    case GL_BACK:
+    case GL_BACK_LEFT:
+    case GL_BACK_RIGHT:
+        return GL_COLOR_ATTACHMENT0;
+    default:
+        return mode;
+    }
+}
+
+void override_glDrawBuffer(GLenum mode) {
+    host_glDrawBuffer(singleBufferedBuffer(mode, GL_DRAW_FRAMEBUFFER_BINDING));
+}
+
+void override_glReadBuffer(GLenum mode) {
+    host_glReadBuffer(singleBufferedBuffer(mode, GL_READ_FRAMEBUFFER_BINDING));
+}
+
+void override_glClear(GLbitfield mask) {
+    noteDrawing();
+    host_glClear(mask);
+}
+
+void override_glEnd(void) {
+    noteDrawing();
+    host_glEnd();
+}
+
+void override_glDrawArrays(GLenum mode, GLint first, GLsizei count) {
+    noteDrawing();
+    host_glDrawArrays(mode, first, count);
+}
+
+void override_glDrawArraysEXT(GLenum mode, GLint first, GLsizei count) {
+    noteDrawing();
+    host_glDrawArraysEXT(mode, first, count);
+}
+
+void override_glDrawElements(GLenum mode, GLsizei count, GLenum type, const GLvoid *indices) {
+    noteDrawing();
+    host_glDrawElements(mode, count, type, indices);
+}
+
+void override_glDrawRangeElements(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const GLvoid *indices) {
+    noteDrawing();
+    host_glDrawRangeElements(mode, start, end, count, type, indices);
+}
+
+void override_glDrawRangeElementsEXT(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const void *indices) {
+    noteDrawing();
+    host_glDrawRangeElementsEXT(mode, start, end, count, type, indices);
+}
+
+void override_glMultiDrawArrays(GLenum mode, const GLint *first, const GLsizei *count, GLsizei drawcount) {
+    noteDrawing();
+    host_glMultiDrawArrays(mode, first, count, drawcount);
+}
+
+void override_glMultiDrawArraysEXT(GLenum mode, const GLint *first, const GLsizei *count, GLsizei primcount) {
+    noteDrawing();
+    host_glMultiDrawArraysEXT(mode, first, count, primcount);
+}
+
+void override_glMultiDrawElements(GLenum mode, const GLsizei *count, GLenum type, const void *const*indices, GLsizei drawcount) {
+    noteDrawing();
+    host_glMultiDrawElements(mode, count, type, indices, drawcount);
+}
+
+void override_glMultiDrawElementsEXT(GLenum mode, const GLsizei *count, GLenum type, const void *const*indices, GLsizei primcount) {
+    noteDrawing();
+    host_glMultiDrawElementsEXT(mode, count, type, indices, primcount);
+}
+
+void override_glDrawArraysInstancedARB(GLenum mode, GLint first, GLsizei count, GLsizei primcount) {
+    noteDrawing();
+    host_glDrawArraysInstancedARB(mode, first, count, primcount);
+}
+
+void override_glDrawArraysInstancedEXT(GLenum mode, GLint start, GLsizei count, GLsizei primcount) {
+    noteDrawing();
+    host_glDrawArraysInstancedEXT(mode, start, count, primcount);
+}
+
+void override_glDrawElementsInstancedARB(GLenum mode, GLsizei count, GLenum type, const void *indices, GLsizei primcount) {
+    noteDrawing();
+    host_glDrawElementsInstancedARB(mode, count, type, indices, primcount);
+}
+
+void override_glDrawElementsInstancedEXT(GLenum mode, GLsizei count, GLenum type, const void *indices, GLsizei primcount) {
+    noteDrawing();
+    host_glDrawElementsInstancedEXT(mode, count, type, indices, primcount);
+}
+
+void override_glDrawElementsBaseVertex(GLenum mode, GLsizei count, GLenum type, const void *indices, GLint basevertex) {
+    noteDrawing();
+    host_glDrawElementsBaseVertex(mode, count, type, indices, basevertex);
+}
+
+void override_glDrawRangeElementsBaseVertex(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const void *indices, GLint basevertex) {
+    noteDrawing();
+    host_glDrawRangeElementsBaseVertex(mode, start, end, count, type, indices, basevertex);
+}
+
+void override_glDrawElementsInstancedBaseVertex(GLenum mode, GLsizei count, GLenum type, const void *indices, GLsizei instancecount, GLint basevertex) {
+    noteDrawing();
+    host_glDrawElementsInstancedBaseVertex(mode, count, type, indices, instancecount, basevertex);
+}
+
+void override_glCallList(GLuint list) {
+    noteDrawing();
+    host_glCallList(list);
+}
+
+void override_glCallLists(GLsizei n, GLenum type, const GLvoid *lists) {
+    noteDrawing();
+    host_glCallLists(n, type, lists);
+}
+
+void override_glDrawPixels(GLsizei width, GLsizei height, GLenum format, GLenum type, const GLvoid *pixels) {
+    noteDrawing();
+    host_glDrawPixels(width, height, format, type, pixels);
+}
+
+void override_glCopyPixels(GLint x, GLint y, GLsizei width, GLsizei height, GLenum type) {
+    noteDrawing();
+    host_glCopyPixels(x, y, width, height, type);
+}
+
+void override_glBitmap(GLsizei width, GLsizei height, GLfloat xorig, GLfloat yorig, GLfloat xmove, GLfloat ymove, const GLubyte *bitmap) {
+    noteDrawing();
+    host_glBitmap(width, height, xorig, yorig, xmove, ymove, bitmap);
+}
+
+void override_glBlitFramebuffer(GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1, GLint dstX0, GLint dstY0, GLint dstX1, GLint dstY1, GLbitfield mask, GLenum filter) {
+    noteDrawing();
+    host_glBlitFramebuffer(srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1, dstY1, mask, filter);
+}
+
+void override_glBlitFramebufferEXT(GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1, GLint dstX0, GLint dstY0, GLint dstX1, GLint dstY1, GLbitfield mask, GLenum filter) {
+    noteDrawing();
+    host_glBlitFramebufferEXT(srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1, dstY1, mask, filter);
+}
+
+void override_glAccum(GLenum op, GLfloat value) {
+    noteDrawing();
+    host_glAccum(op, value);
+}
+
+void override_glEvalMesh1(GLenum mode, GLint i1, GLint i2) {
+    noteDrawing();
+    host_glEvalMesh1(mode, i1, i2);
+}
+
+void override_glEvalMesh2(GLenum mode, GLint i1, GLint i2, GLint j1, GLint j2) {
+    noteDrawing();
+    host_glEvalMesh2(mode, i1, i2, j1, j2);
+}
+
+void override_glRectd(GLdouble x1, GLdouble y1, GLdouble x2, GLdouble y2) {
+    noteDrawing();
+    host_glRectd(x1, y1, x2, y2);
+}
+
+void override_glRectdv(const GLdouble *v1, const GLdouble *v2) {
+    noteDrawing();
+    host_glRectdv(v1, v2);
+}
+
+void override_glRectf(GLfloat x1, GLfloat y1, GLfloat x2, GLfloat y2) {
+    noteDrawing();
+    host_glRectf(x1, y1, x2, y2);
+}
+
+void override_glRectfv(const GLfloat *v1, const GLfloat *v2) {
+    noteDrawing();
+    host_glRectfv(v1, v2);
+}
+
+void override_glRecti(GLint x1, GLint y1, GLint x2, GLint y2) {
+    noteDrawing();
+    host_glRecti(x1, y1, x2, y2);
+}
+
+void override_glRectiv(const GLint *v1, const GLint *v2) {
+    noteDrawing();
+    host_glRectiv(v1, v2);
+}
+
+void override_glRects(GLshort x1, GLshort y1, GLshort x2, GLshort y2) {
+    noteDrawing();
+    host_glRects(x1, y1, x2, y2);
+}
+
+void override_glRectsv(const GLshort *v1, const GLshort *v2) {
+    noteDrawing();
+    host_glRectsv(v1, v2);
+}
+
+void override_glClearBufferiv(GLenum buffer, GLint drawbuffer, const GLint *value) {
+    noteDrawing();
+    host_glClearBufferiv(buffer, drawbuffer, value);
+}
+
+void override_glClearBufferuiv(GLenum buffer, GLint drawbuffer, const GLuint *value) {
+    noteDrawing();
+    host_glClearBufferuiv(buffer, drawbuffer, value);
+}
+
+void override_glClearBufferfv(GLenum buffer, GLint drawbuffer, const GLfloat *value) {
+    noteDrawing();
+    host_glClearBufferfv(buffer, drawbuffer, value);
+}
+
+void override_glClearBufferfi(GLenum buffer, GLint drawbuffer, GLfloat depth, GLint stencil) {
+    noteDrawing();
+    host_glClearBufferfi(buffer, drawbuffer, depth, stencil);
+}
+
 void override_glFlush(void) {
     writeBackCurrentContext();
     host_glFlush();
     readBackCurrentOffScreen();
     captureCurrentSurfaceImage();
+    presentCurrentSingleBuffered();
 }
 
 void override_glFinish(void) {
     writeBackCurrentContext();
+    presentCurrentSingleBuffered();
     host_glFinish();
     readBackCurrentOffScreen();
     captureCurrentSurfaceImage();
@@ -7847,7 +8374,7 @@ CGLError CGLTexImagePBuffer(CGLContextObj context, CGLPBufferObj pbuffer, GLenum
             glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
         // A pixel buffer has one color buffer, which is the back buffer of an EGL surface: the front and the back
         // buffer name that one.
-        glReadBuffer(GL_BACK);
+        host_glReadBuffer(GL_BACK);
         glCopyTexImage2D(pbuffer->target == GL_TEXTURE_CUBE_MAP ? face : pbuffer->target, level,
                          pbuffer->internal_format, 0, 0, levelSize(pbuffer->width, level),
                          levelSize(pbuffer->height, level), 0);
@@ -8018,10 +8545,10 @@ static void readBackOffScreen(CGLContextObj context) {
     GLint read_framebuffer = 0, read_buffer = GL_BACK;
     savePixelStore(1, &saved);
     glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read_framebuffer);
-    glGetIntegerv(GL_READ_BUFFER, &read_buffer);
+    host_glGetIntegerv(GL_READ_BUFFER, &read_buffer);
     if (read_framebuffer != 0)
         glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
-    glReadBuffer(GL_BACK);
+    host_glReadBuffer(GL_BACK);
     setPixelStore(1, &plain);
     // BGRA components in a word whose bytes in memory are alpha, red, green, blue: alpha in the low bits of a
     // little-endian word, in the high bits of a big-endian one (packed types are in the byte order of the process).
@@ -8031,7 +8558,7 @@ static void readBackOffScreen(CGLContextObj context) {
     glReadPixels(0, 0, width, height, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8, scratch);
 #endif
     setPixelStore(1, &saved);
-    glReadBuffer((GLenum) read_buffer);
+    host_glReadBuffer((GLenum) read_buffer);
     if (read_framebuffer != 0)
         glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint) read_framebuffer);
 
