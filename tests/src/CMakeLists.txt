@@ -1337,3 +1337,6 @@ darling_guest_test(iohid_service_ancestry DISPLAY LIBRARIES Carbon IOKit CoreFou
 if ("i386" IN_LIST DARLING_ARCHS)
 	darling_guest_test(drawsprocket_context DISPLAY ARCHS i386 LIBRARIES DrawSprocket Carbon)
 endif()
+
+# QuickDraw: the row copy of CopyBits
+darling_guest_test(qd_copybits_rows DISPLAY ARCHS i386 LIBRARIES Carbon)

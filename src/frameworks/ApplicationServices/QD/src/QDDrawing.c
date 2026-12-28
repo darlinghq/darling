@@ -1305,6 +1305,13 @@ static void surf_put(struct QDPort *p, int x, int y, RGBColor c)
 		store(p, a, shift, c);
 }
 
+// The source (or mask) coordinate of the nearest pixel for destination coordinate v, when `from` pixels are scaled to `to` pixels.
+// Nothing is scaled in most copies, and a 64-bit division is expensive on the 32-bit processors, so that case makes none.
+static int scaled(int v, int from, int to)
+{
+	return from == to ? v : (int) ((int64_t) v * from / to);
+}
+
 // The source color for the destination pixel x, y of a copy that scales the source rectangle sw by sh to dw by dh. An axis
 // that is enlarged takes the nearest source pixel. An axis that is shrunk averages the box of source pixels from
 // round(x * sw / dw) to round((x + 1) * sw / dw), each channel on its own and rounding down, for sources of 16 and 32 bits
@@ -1314,7 +1321,7 @@ static void surf_put(struct QDPort *p, int x, int y, RGBColor c)
 // sources were not probed and keep taking the nearest pixel. Test: tests/src/qd_copybits_shrink.c
 static Boolean sample_source(struct QDPort *rs, const Rect *srcRect, int sw, int sh, int dw, int dh, int x, int y, RGBColor *c)
 {
-	int x0 = (int) ((int64_t) x * sw / dw), x1 = x0 + 1, y0 = (int) ((int64_t) y * sh / dh), y1 = y0 + 1;
+	int x0 = scaled(x, sw, dw), x1 = x0 + 1, y0 = scaled(y, sh, dh), y1 = y0 + 1;
 	if (rs->pixMap.pixelSize >= 16) {
 		if (sw > dw) { x0 = (int) ((2 * (int64_t) x * sw + dw) / (2 * dw)); x1 = (int) ((2 * ((int64_t) x + 1) * sw + dw) / (2 * dw)); }
 		if (sh > dh) { y0 = (int) ((2 * (int64_t) y * sh + dh) / (2 * dh)); y1 = (int) ((2 * ((int64_t) y + 1) * sh + dh) / (2 * dh)); }
@@ -1398,6 +1405,63 @@ static Boolean direct_boolean_modes(const struct QDPort *s, const struct QDPort 
 	return !plain && s->pixMap.pixelSize >= 16 && d->pixMap.pixelSize >= 16 && fg.red == 0 && fg.green == 0 && fg.blue == 0 && is_white(bg);
 }
 
+// Narrows *r to what it has in common with b.
+static void narrow(Rect *r, const Rect *b)
+{
+	if (r->left < b->left) r->left = b->left;
+	if (r->top < b->top) r->top = b->top;
+	if (r->right > b->right) r->right = b->right;
+	if (r->bottom > b->bottom) r->bottom = b->bottom;
+}
+
+// The common copy, a row at a time: an unscaled copy of pixel values that need no conversion (direct pixels of one format, or
+// indexes of one color table), where everything that clips it is a rectangle. Returns false, with nothing written, for any
+// other copy. The pixels written are the ones the general loop of copy_pixels writes. (dx, dy) is the source coordinate
+// minus the destination coordinate.
+static Boolean copy_rows(struct QDPort *s, struct QDPort *d, const Rect *dstRect, int dx, int dy, Boolean indexes,
+		RgnHandle maskRgn, Boolean useClip)
+{
+	int size = d->pixMap.pixelSize;
+	if (s->pixMap.pixelSize != size
+			|| !(indexes || ((size == 16 || size == 32) && s->pixMap.pixelFormat == d->pixMap.pixelFormat)))
+		return false;
+	RgnHandle regions[3] = { maskRgn, useClip ? d->visRgn : NULL, useClip ? d->clipRgn : NULL };
+	Rect r = *dstRect, bounds;
+	for (int i = 0; i < 3; i++) {
+		if (!regions[i])
+			continue;
+		if (i == 2 && d->clipIsRect)
+			narrow(&r, &d->clipRect);
+		else if (IsRegionRectangular(regions[i]))
+			narrow(&r, GetRegionBounds(regions[i], &bounds));
+		else
+			return false;
+	}
+	narrow(&r, &d->pixMap.bounds);
+	const Rect *sb = &s->pixMap.bounds;
+	int left = r.left, right = r.right, top = r.top, bottom = r.bottom;
+	if (left < sb->left - dx) left = sb->left - dx;
+	if (right > sb->right - dx) right = sb->right - dx;
+	if (top < sb->top - dy) top = sb->top - dy;
+	if (bottom > sb->bottom - dy) bottom = sb->bottom - dy;
+	if (left >= right)
+		return true;
+	// the unused bit of a 16-bit pixel is written as 0, as the general loop does
+	int unused = d->pixMap.pixelFormat == 0x4C353535 ? 1 : 0;
+	size_t length = (size_t) (right - left) * (size_t) (size / 8);
+	for (int y = top; y < bottom; y++) {
+		int shift;
+		uint8_t *to = pixel_at(d, left, y, &shift), *from = pixel_at(s, left + dx, y + dy, &shift);
+		if (!to || !from)
+			continue;
+		memcpy(to, from, length);
+		if (size == 16)
+			for (size_t i = (size_t) unused; i < length; i += 2)
+				to[i] &= 0x7F;
+	}
+	return true;
+}
+
 // The copy: pixels of the source rectangle, scaled to the destination rectangle by taking the nearest source pixel,
 // in the transfer mode, where the region contains the pixel (in destination coordinates) and, when there is a mask, where the
 // mask does (CopyMask) or in proportion to it (CopyDeepMask). The mask is sampled over the destination rectangle the
@@ -1467,6 +1531,11 @@ static void copy_pixels(const BitMap *srcBits, const BitMap *dstBits, const Rect
 	Boolean keep = !raw && !m && m_ == kSrcCopy && !ss.plain && !ds.plain && _QDIsClassicEnvironment() && s->pixMap.pixelSize == 8
 		&& d->pixMap.pixelSize == 8 && s->pixMap.pixelType == 0 && d->pixMap.pixelType == 0 && s->pixMap.pmTable && *s->pixMap.pmTable
 		&& d->pixMap.pmTable && *d->pixMap.pmTable;
+	if (!m && m_ == kSrcCopy && !ss.plain && !ds.plain && sw == dw && sh == dh
+			&& copy_rows(rs, d, dstRect, srcRect->left - dstRect->left, srcRect->top - dstRect->top, raw, maskRgn, useClip)) {
+		free(tmp);
+		return;
+	}
 	for (int y = 0; y < dh; y++)
 		for (int x = 0; x < dw; x++) {
 			int dx = dstRect->left + x, dy = dstRect->top + y;
@@ -1477,7 +1546,7 @@ static void copy_pixels(const BitMap *srcBits, const BitMap *dstBits, const Rect
 				if (!da) continue;
 				if (useClip && !clipped_in(d, dx, dy)) continue;
 				if (maskRgn) { Point pt = {(short) dy, (short) dx}; if (!PtInRgn(pt, maskRgn)) continue; }
-				uint8_t *sa = pixel_at(rs, srcRect->left + (int) ((int64_t) x * sw / dw), srcRect->top + (int) ((int64_t) y * sh / dh), &shift_);
+				uint8_t *sa = pixel_at(rs, srcRect->left + scaled(x, sw, dw), srcRect->top + scaled(y, sh, dh), &shift_);
 				if (!sa) continue;
 				if (raw || same_color_at(rs, d, *sa)) {
 					*da = *sa;
@@ -1491,7 +1560,7 @@ static void copy_pixels(const BitMap *srcBits, const BitMap *dstBits, const Rect
 			unsigned weight = 255;
 			if (m) {
 				RGBColor mc;
-				if (!surf_get(m, maskRect->left + (int) ((int64_t) x * mw / dw), maskRect->top + (int) ((int64_t) y * mh / dh), &mc)) continue;
+				if (!surf_get(m, maskRect->left + scaled(x, mw, dw), maskRect->top + scaled(y, mh, dh), &mc)) continue;
 				uint16_t lum = luminance(mc);
 				if (deep) weight = (unsigned) ((0xFFFFu - lum) * 255u / 0xFFFFu);
 				else if (lum >= 0x8000) continue;
@@ -1534,7 +1603,7 @@ static void copy_pixels(const BitMap *srcBits, const BitMap *dstBits, const Rect
 			}
 			surf_put(d, dx, dy, c);
 			if (m_ == kSrcCopy && !m && !ds.plain && !ss.plain && d->pixMap.pixelSize == 32 && s->pixMap.pixelSize == 32)
-				copy_high_byte(d, dx, dy, rs, srcRect->left + (int) ((int64_t) x * sw / dw), srcRect->top + (int) ((int64_t) y * sh / dh));
+				copy_high_byte(d, dx, dy, rs, srcRect->left + scaled(x, sw, dw), srcRect->top + scaled(y, sh, dh));
 		}
 	free(tmp);
 }
