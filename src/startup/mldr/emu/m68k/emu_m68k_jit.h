@@ -86,7 +86,7 @@ size_t Translate(Block& b, uint32_t mask, const uint8_t* lowmem, void* pool, voi
 class M68kJit
 {
 public:
-	// The JIT as DARLING_M68K_JIT asks for it; null when that is off, or no executable memory is to be had
+	// The JIT as DARLING_M68K_JIT asks for it, on unless that is 0; null then, or when no executable memory is to be had
 	static std::unique_ptr<M68kJit> Create(void* engine, moira::Registers* reg, const uint8_t* lowmem);
 	~M68kJit();
 

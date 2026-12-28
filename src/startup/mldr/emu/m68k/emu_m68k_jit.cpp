@@ -64,14 +64,11 @@ extern "C" void* m68k_jit_malloc(size_t size, void* pool)
 std::unique_ptr<M68kJit> M68kJit::Create(void* engine, moira::Registers* reg, const uint8_t* lowmem)
 {
 	const char* env = std::getenv("DARLING_M68K_JIT");
-	if (!env || !std::strcmp(env, "0"))
+	if (env && !std::strcmp(env, "0"))
 		return nullptr;
-	const bool eager = !std::strcmp(env, "eager");
-	if (!eager && std::strcmp(env, "1"))
-	{
-		std::fprintf(stderr, "libdarling-m68k: DARLING_M68K_JIT=%s is not 0, 1 or eager: the JIT is off\n", env);
-		return nullptr;
-	}
+	const bool eager = env && !std::strcmp(env, "eager");
+	if (env && env[0] && !eager && std::strcmp(env, "1"))
+		std::fprintf(stderr, "libdarling-m68k: DARLING_M68K_JIT=%s is not 0, 1 or eager: the default, 1, is used\n", env);
 	std::unique_ptr<M68kJit> jit(new M68kJit(engine, reg, lowmem, eager ? 1 : kVisits));
 	if (mprotect(jit->m_arena, kArena, PROT_READ | PROT_WRITE | PROT_EXEC) != 0)
 	{
