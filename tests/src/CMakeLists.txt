@@ -3758,3 +3758,55 @@ foreach (arch IN ITEMS x86_64 i386)
 		bash ${source_dir}/appkit-window-ignores-mouse-before-shown-x11.sh ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 	set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 endforeach()
+
+
+# UIFoundation: hit testing of tabs and attachments, and the height and baseline of lines
+if (COMPONENT_gui)
+	darling_guest_test(uifoundation_hit_test_tabs DISPLAY LIBRARIES AppKit)
+	darling_guest_test(uifoundation_line_heights DISPLAY LIBRARIES AppKit)
+endif()
+
+# HealthKit without health data, from Objective-C
+if (TARGET HealthKit)
+	darling_guest_test(healthkit ARC ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES HealthKit)
+endif()
+
+# darling_guest_swift_test(<name> [PROGRAM] MODULES <overlay>...) builds tests/src/<name>.swift for x86_64 against the named
+# Swift overlays (target swift<overlay>, which links the framework of that name) and registers it. PROGRAM: statements at top level.
+function(darling_guest_swift_test name)
+	cmake_parse_arguments(T "PROGRAM" "" "MODULES" ${ARGN})
+	if (NOT SWIFT_TOOLCHAIN_FOUND OR NOT "x86_64" IN_LIST DARLING_ARCHS)
+		return()
+	endif()
+	set(overlays swiftFoundation)
+	set(frameworks Foundation objc)
+	foreach (module IN LISTS T_MODULES)
+		if (NOT TARGET swift${module})
+			return()
+		endif()
+		list(APPEND overlays swift${module})
+		if (TARGET ${module})
+			list(APPEND frameworks ${module})
+		endif()
+	endforeach()
+	set(program)
+	if (T_PROGRAM)
+		set(program PROGRAM)
+	endif()
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(${name}_swift_test ${program}
+		SOURCES "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/${name}.swift"
+		MODULES Foundation ${T_MODULES})
+	add_darling_executable(${name}_x86_64 ARCHS x86_64 SOURCES ${${name}_swift_test_OBJECT})
+	set_target_properties(${name}_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET ${name}_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+	add_dependencies(${name}_x86_64 ${overlays})
+	target_link_libraries(${name}_x86_64 ${overlays} ${frameworks} "${swift_dir}/libswiftCore.dylib")
+	add_test(NAME ${name}_x86_64 COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${name}_x86_64>)
+	set_tests_properties(${name}_x86_64 PROPERTIES TIMEOUT 120)
+endfunction()
+
+darling_guest_swift_test(healthkit_swift PROGRAM MODULES HealthKit)
+darling_guest_swift_test(musickit_authorization PROGRAM MODULES MusicKit)
