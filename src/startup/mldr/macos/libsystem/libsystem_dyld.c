@@ -246,6 +246,7 @@ extern int task_get_special_port(u32, int, u32 *);
 extern u32 mach_task_self_, bootstrap_port;
 extern void libsystem_thread_init(char **);
 extern void *dlsym(void *, const char *);
+extern char *dlerror(void);
 #endif
 
 // dyld runs this first of all initialisers, with the program's arguments; registering the table is what tells it libSystem is ready.
@@ -270,6 +271,7 @@ CTOR static void libsystem_init(int argc, char **argv, char **envp, char **apple
 	// bound by now, so a program that links it has the symbol; one that does not has nothing to start, and a libobjc loaded later
 	// starts itself. _objc_init ignores a second call.
 	void (*objc_init)(void) = (void (*)(void))dlsym((void *)-2, "_objc_init"); // RTLD_DEFAULT
+	if (!objc_init) (void)dlerror(); // a failed lookup leaves an error that the program's own first dlerror() would return
 	if (objc_init) objc_init();
 #else
 	(void)argc; (void)argv; (void)envp; (void)apple;

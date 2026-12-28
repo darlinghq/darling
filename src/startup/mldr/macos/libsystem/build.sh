@@ -44,7 +44,7 @@ if [ "$ARCH" = arm64 ]; then
 	[ "${MUSL_UNPINNED:-0}" = 1 ] || "$SRC/libc/fetch.sh" "$MUSL"
 	"$SRC/libc/build_libc.sh" "$MUSL" "$OUT" > /dev/null
 	for c in libsystem_dyld libsystem_vchroot libsystem_malloc libsystem_dl libsystem_tlv libsystem_mach libsystem_bootstrap libsystem_thread libsystem_lock libsystem_oslock libsystem_objcsup libsystem_pthread libsystem_bsd libsystem_dyld_objc; do
-		clang -target arm64-apple-macos11 -O2 -ffreestanding -fno-builtin -fno-stack-protector -c "$SRC/$c.c" -o "$OUT/$c.o"
+		clang -target arm64-apple-macos11 -O2 -funwind-tables -ffreestanding -fno-builtin -fno-stack-protector -c "$SRC/$c.c" -o "$OUT/$c.o"
 	done
 	python3 -I "$SRC/tbd_symbols.py" "$SRC/libSystem.tbd" > "$OUT/exports.txt"
 	# LS_TEST_HOOKS=1 also exports the names in test_hooks.txt, and writes a link stub that lists them to $OUT/libSystem.tbd; the shipped tbd never does

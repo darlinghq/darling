@@ -12,7 +12,7 @@ case "$ARCH" in
 arm64)
 	CC=clang
 	M_ARCH=aarch64
-	CF=(-target arm64-apple-macos11 -O2 -ffreestanding -fno-builtin -fno-stack-protector -fno-common -std=c99 -nostdinc
+	CF=(-target arm64-apple-macos11 -O2 -funwind-tables -ffreestanding -fno-builtin -fno-stack-protector -fno-common -std=c99 -nostdinc
 		-D_XOPEN_SOURCE=700 -D__environ=environ -Wno-everything
 		-I"$HERE/shim" -I"$G" -I"$M/src/include" -I"$M/src/internal" -I"$M/arch/aarch64" -I"$M/arch/generic" -I"$M/include")
 	;;
