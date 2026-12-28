@@ -2031,6 +2031,8 @@ void QDWindowPortsFlush(void)
 	for (struct QDPort *p = gPorts; p; p = p->next)
 		if (p->isWindowPort)
 			QDFlushPortBuffer((CGrafPtr) p, NULL);
+	// a palette, gamma or depth change: the windows of a classic program are composed into the screen's memory again
+	_QDWindowPortsShownChanged();
 }
 
 uint64_t QDNow(void)

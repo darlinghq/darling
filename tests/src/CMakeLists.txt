@@ -62,6 +62,9 @@ darling_guest_test(classic_activate_events DISPLAY ARCHS i386 LIBRARIES Carbon)
 # QuickDraw: a port that draws into a BitMap of the program is not reported as changed until its own bits are back
 darling_guest_test(qd_redirected_port_flush DISPLAY ARCHS i386 LIBRARIES Carbon)
 
+# QuickDraw: a palette change of the screen composes the windows of a classic program again
+darling_guest_test(qd_palette_recompose DISPLAY ARCHS i386 LIBRARIES Carbon)
+
 # QuickDraw: what a picture records of CopyBits
 darling_guest_test(qd_picture_bitmap_copy ARCHS i386 LIBRARIES Carbon)
 
