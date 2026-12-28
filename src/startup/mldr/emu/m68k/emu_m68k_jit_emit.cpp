@@ -300,55 +300,7 @@ struct Emitter
 
 	// Loads S3 from, or stores it to, the address in S2. The addresses above low memory that the access does not wrap
 	// around the address space from are the host's; the engine does the rest. A store leaves the host address in S2.
-	void Access(unsigned size, bool store)
-	{
-		if (mask != UINT32_MAX)
-			sljit_emit_op2(c, SLJIT_AND32, SLJIT_S2, 0, SLJIT_S2, 0, SLJIT_IMM, static_cast<sljit_s32>(mask));
-		Move(SLJIT_MOV_U32, SLJIT_S2, 0, SLJIT_S2, 0);
-		sljit_emit_op2(c, SLJIT_SUB32, SLJIT_R0, 0, SLJIT_S2, 0, SLJIT_IMM, M68K_LOWMEM_SIZE);
-		sljit_jump* const slow = sljit_emit_cmp(c, SLJIT_GREATER | SLJIT_32, SLJIT_R0, 0, SLJIT_IMM,
-			static_cast<sljit_s32>(mask - (size - 1) - M68K_LOWMEM_SIZE));
-		const sljit_s32 mov = size == 1 ? SLJIT_MOV_U8 : size == 2 ? SLJIT_MOV_U16 : SLJIT_MOV32;
-		const sljit_s32 swap = size == 2 ? SLJIT_REV_U16 : SLJIT_REV32;
-		if (store)
-		{
-			if (size > 1)
-				Move(swap, SLJIT_R0, 0, SLJIT_S3, 0);
-			Move(mov, SLJIT_MEM1(SLJIT_S2), 0, size > 1 ? SLJIT_R0 : SLJIT_S3, 0);
-		}
-		else
-		{
-			Move(mov, SLJIT_S3, 0, SLJIT_MEM1(SLJIT_S2), 0);
-			if (size > 1)
-				Move(swap, SLJIT_S3, 0, SLJIT_S3, 0);
-		}
-		sljit_jump* const done = sljit_emit_jump(c, SLJIT_JUMP);
-		sljit_set_label(slow, sljit_emit_label(c));
-		Move(SLJIT_MOV_P, SLJIT_R0, 0, ST(engine));
-		Move(SLJIT_MOV32, SLJIT_R1, 0, SLJIT_S2, 0);
-		if (store)
-		{
-			Move(SLJIT_MOV32, SLJIT_R2, 0, SLJIT_S3, 0);
-			Constant(SLJIT_R3, size);
-			sljit_emit_icall(c, SLJIT_CALL, SLJIT_ARGS4V(P, 32, 32, 32), SLJIT_IMM, SLJIT_FUNC_ADDR(WriteGuest));
-			// low memory is also at its host address, where code can run
-			sljit_jump* const inside = sljit_emit_cmp(c, SLJIT_LESS_EQUAL | SLJIT_32, SLJIT_S2, 0, SLJIT_IMM,
-				M68K_LOWMEM_SIZE - size);
-			// across the end of low memory or of the address space, to two ranges: CheckStore is told of a hit
-			Constant(SLJIT_S2, start & mask);
-			sljit_jump* const across = sljit_emit_jump(c, SLJIT_JUMP);
-			sljit_set_label(inside, sljit_emit_label(c));
-			Add(SLJIT_S2, static_cast<int32_t>(reinterpret_cast<uintptr_t>(lowmem)));
-			sljit_set_label(across, sljit_emit_label(c));
-		}
-		else
-		{
-			Constant(SLJIT_R2, size);
-			sljit_emit_icall(c, SLJIT_CALL, SLJIT_ARGS3(32, P, 32, 32), SLJIT_IMM, SLJIT_FUNC_ADDR(ReadGuest));
-			Move(SLJIT_MOV32, SLJIT_S3, 0, SLJIT_R0, 0);
-		}
-		sljit_set_label(done, sljit_emit_label(c));
-	}
+	void Access(unsigned size, bool store);
 
 	void Commit(const Pending& pending)
 	{
@@ -420,6 +372,56 @@ struct Emitter
 	// A jump that is taken when the condition cc (2 to 15) is false
 	sljit_jump* UnlessCondition(unsigned cc);
 };
+
+void Emitter::Access(unsigned size, bool store)
+{
+	if (mask != UINT32_MAX)
+		sljit_emit_op2(c, SLJIT_AND32, SLJIT_S2, 0, SLJIT_S2, 0, SLJIT_IMM, static_cast<sljit_s32>(mask));
+	Move(SLJIT_MOV_U32, SLJIT_S2, 0, SLJIT_S2, 0);
+	sljit_emit_op2(c, SLJIT_SUB32, SLJIT_R0, 0, SLJIT_S2, 0, SLJIT_IMM, M68K_LOWMEM_SIZE);
+	sljit_jump* const slow = sljit_emit_cmp(c, SLJIT_GREATER | SLJIT_32, SLJIT_R0, 0, SLJIT_IMM,
+		static_cast<sljit_s32>(mask - (size - 1) - M68K_LOWMEM_SIZE));
+	const sljit_s32 mov = size == 1 ? SLJIT_MOV_U8 : size == 2 ? SLJIT_MOV_U16 : SLJIT_MOV32;
+	const sljit_s32 swap = size == 2 ? SLJIT_REV_U16 : SLJIT_REV32;
+	if (store)
+	{
+		if (size > 1)
+			Move(swap, SLJIT_R0, 0, SLJIT_S3, 0);
+		Move(mov, SLJIT_MEM1(SLJIT_S2), 0, size > 1 ? SLJIT_R0 : SLJIT_S3, 0);
+	}
+	else
+	{
+		Move(mov, SLJIT_S3, 0, SLJIT_MEM1(SLJIT_S2), 0);
+		if (size > 1)
+			Move(swap, SLJIT_S3, 0, SLJIT_S3, 0);
+	}
+	sljit_jump* const done = sljit_emit_jump(c, SLJIT_JUMP);
+	sljit_set_label(slow, sljit_emit_label(c));
+	Move(SLJIT_MOV_P, SLJIT_R0, 0, ST(engine));
+	Move(SLJIT_MOV32, SLJIT_R1, 0, SLJIT_S2, 0);
+	if (store)
+	{
+		Move(SLJIT_MOV32, SLJIT_R2, 0, SLJIT_S3, 0);
+		Constant(SLJIT_R3, size);
+		sljit_emit_icall(c, SLJIT_CALL, SLJIT_ARGS4V(P, 32, 32, 32), SLJIT_IMM, SLJIT_FUNC_ADDR(WriteGuest));
+		// low memory is also at its host address, where code can run
+		sljit_jump* const inside = sljit_emit_cmp(c, SLJIT_LESS_EQUAL | SLJIT_32, SLJIT_S2, 0, SLJIT_IMM,
+			M68K_LOWMEM_SIZE - size);
+		// across the end of low memory or of the address space, to two ranges: CheckStore is told of a hit
+		Constant(SLJIT_S2, start & mask);
+		sljit_jump* const across = sljit_emit_jump(c, SLJIT_JUMP);
+		sljit_set_label(inside, sljit_emit_label(c));
+		Add(SLJIT_S2, static_cast<int32_t>(reinterpret_cast<uintptr_t>(lowmem)));
+		sljit_set_label(across, sljit_emit_label(c));
+	}
+	else
+	{
+		Constant(SLJIT_R2, size);
+		sljit_emit_icall(c, SLJIT_CALL, SLJIT_ARGS3(32, P, 32, 32), SLJIT_IMM, SLJIT_FUNC_ADDR(ReadGuest));
+		Move(SLJIT_MOV32, SLJIT_S3, 0, SLJIT_R0, 0);
+	}
+	sljit_set_label(done, sljit_emit_label(c));
+}
 
 // Each pair of conditions is one value, zero where the even one holds.
 sljit_jump* Emitter::UnlessCondition(unsigned cc)
