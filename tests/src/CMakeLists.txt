@@ -509,6 +509,18 @@ foreach (entry IN ITEMS
 		"xnu_f_setnosigpipe_pipe|xnu/darling/tests/f-setnosigpipe-pipe.c||"
 		"libxpc_endpoint_connection_end|libxpc/test/endpoint-connection-end.c||"
 		"objc4_tagged_pointer_class|objc4/tests/tagged-pointer-class.m|Foundation|"
+		"appkit_initial_values|cocotron/tests/appkit-initial-values.m|Foundation,AppKit|DISPLAY"
+		"appkit_level_indicator_integers|cocotron/tests/appkit-level-indicator-integers.m|Foundation,AppKit|DISPLAY"
+		"appkit_pdf_image_rep_pages|cocotron/tests/appkit-pdf-image-rep-pages.m|Foundation,AppKit|DISPLAY"
+		"appkit_bezier_path_integers|cocotron/tests/appkit-bezier-path-integers.m|Foundation,AppKit|DISPLAY"
+		"quartzcore_gradient_layer_corners|cocotron/tests/quartzcore-gradient-layer-corners.m|Foundation,AppKit,QuartzCore,OpenGL|DISPLAY"
+		"quartzcore_sublayer_change_cost|cocotron/tests/quartzcore-sublayer-change-cost.m|Foundation,AppKit,QuartzCore|DISPLAY"
+		"appkit_nonactivating_panel|cocotron/tests/appkit-nonactivating-panel.m|Foundation,AppKit|X11"
+		"foundation_nsxml_namespace_lifetime|foundation/tests/nsxml-namespace-lifetime.m|Foundation|"
+		"foundation_text_checking_result_adjust_ranges|foundation/tests/text-checking-result-adjust-ranges.m|Foundation|"
+		"xnu_local_peertoken|xnu/darling/tests/local-peertoken.c||"
+		"coregraphics_screen_capture_access|cocotron/tests/coregraphics-screen-capture-access.m|AppKit,ApplicationServices|DISPLAY"
+		"appkit_visual_format|cocotron/tests/appkit-visual-format.m|Foundation,AppKit|DISPLAY"
 		"xpc_string_wire|libxpc/test/string-wire.c||"
 		"appkit_box_content_view|cocotron/tests/appkit-box-content-view.m|AppKit|DISPLAY"
 		"appkit_nib_custom_view_attributes|cocotron/tests/appkit-nib-custom-view-attributes.m|AppKit,QuartzCore|DISPLAY")
@@ -552,6 +564,13 @@ foreach (entry IN ITEMS
 	endforeach()
 endforeach()
 
+# With the capture backend built in, a capture can still fail where access is granted.
+foreach (arch IN ITEMS x86_64 i386)
+	if (HAVE_PIPEWIRE AND TARGET coregraphics_screen_capture_access_${arch})
+		target_compile_definitions(coregraphics_screen_capture_access_${arch} PRIVATE CAPTURE_BACKEND)
+	endif()
+endforeach()
+
 # These read a nib next to the program.
 foreach (name IN ITEMS box_content_view nib_custom_view_attributes)
 	string(REPLACE "_" "-" nib "appkit-${name}.nib")
@@ -566,6 +585,10 @@ endforeach()
 foreach (arch IN ITEMS x86_64 i386)
 	if (TARGET appkit_activate_focused_application_${arch})
 		set_tests_properties(appkit_activate_focused_application_${arch} PROPERTIES RUN_SERIAL TRUE)
+	endif()
+	# It posts keys and clicks, which go to whichever window has the focus.
+	if (TARGET appkit_nonactivating_panel_${arch})
+		set_tests_properties(appkit_nonactivating_panel_${arch} PROPERTIES RUN_SERIAL TRUE)
 	endif()
 endforeach()
 
@@ -3606,6 +3629,7 @@ if (COMPONENT_gui_stubs)
 	darling_guest_test(apptrackingtransparency_denied ARCHS x86_64 i386 arm64 LIBRARIES Foundation AppTrackingTransparency)
 endif()
 darling_guest_test(uifoundation_line_separator_spacing DISPLAY ARCHS x86_64 i386 arm64 LIBRARIES AppKit)
+darling_guest_test(uifoundation_text_table_list_integers ARCHS x86_64 i386 arm64 LIBRARIES AppKit)
 # libAccessibility: the settings that applications read and change
 darling_guest_test(libaccessibility_settings ARCHS x86_64 i386 arm64 LIBRARIES CoreFoundation)
 
@@ -3656,7 +3680,8 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftCoreMedia AND TARGET swiftCoreText AND
 			"coremedia_format_description|CoreAudio,CoreMedia,CoreVideo,Foundation"
 			"coremedia_sample_buffer|CoreAudio,CoreMedia,CoreVideo,Foundation"
 			"coregraphics_path_boolean|CoreGraphics"
-			"coretext_line_height_distance|CoreText,Foundation")
+			"coretext_line_height_distance|CoreText,Foundation"
+			"bundle_localizations|Foundation")
 		string(REPLACE "|" ";" entry "${entry}")
 		list(GET entry 0 name)
 		list(GET entry 1 modules)
@@ -3698,4 +3723,37 @@ foreach (arch IN ITEMS x86_64 i386)
 	target_link_libraries(${target} system objc Foundation AppKit)
 	add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+endforeach()
+
+# HIServices: AXUIElement objects and their errors
+darling_guest_test(accessibility_element LIBRARIES CoreFoundation ApplicationServices)
+# VideoToolbox: the frames that a compression session holds back
+darling_guest_test(videotoolbox_encoder_delay LIBRARIES VideoToolbox CoreMedia CoreVideo CoreFoundation)
+
+# LaunchServices: the initial event of a launched application (the source is in tests/)
+foreach (arch IN ITEMS x86_64 i386)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+		continue()
+	endif()
+	set(target launchservices_initial_event_${arch})
+	add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../launchservices-initial-event.m)
+	target_link_libraries(${target} system objc Foundation AppKit CoreServices)
+	add_test(NAME ${target} COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER}
+		$<TARGET_FILE:${target}>)
+	# Both slices register applications with the same bundle identifiers.
+	set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+endforeach()
+
+# AppKit: a window that ignores mouse events before it is shown, under a window manager. The driver clicks with XTest.
+foreach (arch IN ITEMS x86_64 i386)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+		continue()
+	endif()
+	set(target appkit_window_ignores_mouse_before_shown_${arch})
+	set(source_dir ${CMAKE_SOURCE_DIR}/src/external/cocotron/tests)
+	add_darling_executable(${target} ARCHS ${arch} SOURCES ${source_dir}/appkit-window-ignores-mouse-before-shown.m)
+	target_link_libraries(${target} system objc Foundation AppKit)
+	add_test(NAME ${target} COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-x11.sh
+		bash ${source_dir}/appkit-window-ignores-mouse-before-shown-x11.sh ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+	set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 endforeach()
