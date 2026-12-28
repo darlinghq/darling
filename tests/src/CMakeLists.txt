@@ -1272,6 +1272,30 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftTelephonyUtilities AND "x86_64" IN_LIS
 	set_tests_properties(telephonyutilities_swift_x86_64 PROPERTIES TIMEOUT 120)
 endif()
 
+# What RemindersAppIntents answers without reminders
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftRemindersAppIntents AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	set(rai_dir "${CMAKE_SOURCE_DIR}/src/private-frameworks/RemindersAppIntents")
+	add_darling_swift_object(remindersappintents_swift_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/reminders_appintents_swift.swift"
+		MODULES Foundation AppKit AppIntents RemindersAppIntents
+		FLAGS
+			-Xcc -fmodule-map-file=${rai_dir}/shims/module.modulemap
+			-Xcc -I${rai_dir}/../ReminderKit/include
+			-D DARLING)
+	add_darling_executable(remindersappintents_swift_x86_64 ARCHS x86_64 SOURCES ${remindersappintents_swift_test_OBJECT})
+	set_target_properties(remindersappintents_swift_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET remindersappintents_swift_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+	add_dependencies(remindersappintents_swift_x86_64 swiftRemindersAppIntents swiftFoundation)
+	target_link_libraries(remindersappintents_swift_x86_64 swiftRemindersAppIntents swiftAppIntents swiftAppKit Foundation
+		ReminderKit objc "${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" swiftFoundation)
+	add_test(NAME remindersappintents_swift_x86_64
+		COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:remindersappintents_swift_x86_64>)
+	set_tests_properties(remindersappintents_swift_x86_64 PROPERTIES TIMEOUT 120)
+endif()
+
 # Handles of LiveCommunicationKit
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftLiveCommunicationKit AND DARLING_ARCHS_64BIT)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
