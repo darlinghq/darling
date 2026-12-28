@@ -820,9 +820,27 @@ void classic_segload_free(struct classic_segloader *sl)
 	sl->nsegs = sl->capacity = 0;
 }
 
+/* _SysError (a Toolbox trap): the error code is the word in D0 and nothing is passed on the stack (Inside Macintosh: Operating System
+   Utilities, "System Error Handler"). It does not return, so the program ends with the report. strUserBreak (CarbonCore/MacErrors.h) has
+   the address of a Pascal string on the stack, which the report repeats. */
+static enum classic_native sys_error(struct classic_segloader *sl, uint8_t *regs, struct classic_error *err)
+{
+	int16_t code = (int16_t)classic_get32(regs + CLASSIC_REG_D0);
+	const uint8_t *stack, *text = NULL;
+
+	if (code == -491 && (stack = guest(sl, classic_get32(regs + CLASSIC_REG_A7) + 4, 4, "_SysError", err))
+		&& (text = guest(sl, classic_get32(stack), 1, "_SysError", err)))
+		text = guest(sl, classic_get32(stack), 1u + text[0], "_SysError", err);
+	classic_fail(err, CLASSIC_ERR_RESOURCE, "the application stopped with system error %d (SysError)%s%.*s", code, text ? ": " : "",
+		text ? text[0] : 0, text ? (const char *)text + 1 : "");
+	return CLASSIC_NATIVE_FAILED;
+}
+
 enum classic_native classic_segload_serve(struct classic_segloader *sl, const struct classic_stub *stub, uint8_t *regs,
 	struct classic_error *err)
 {
+	if (stub->kind == CLASSIC_STUB_TOOLBOX && !strcmp(stub->name, "SysError"))
+		return sys_error(sl, regs, err);
 	if (stub->kind == CLASSIC_STUB_TOOLBOX && !strcmp(stub->name, "LoadSeg"))
 		return load_seg(sl, regs, err);
 	if (stub->kind == CLASSIC_STUB_TOOLBOX && !strcmp(stub->name, "UnloadSeg"))
