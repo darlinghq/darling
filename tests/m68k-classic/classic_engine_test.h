@@ -12,6 +12,7 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
+#include "../ppc-cfm/cfm_low_probe.h"
 #include "cfm_host_posix.h"
 #include "classic_glue.h"
 #include "classic_test.h"
@@ -31,43 +32,17 @@ static inline int rhost_windowed(void)
 #ifdef __APPLE__
 	return 1;
 #else
-	const char *w = getenv("CLASSIC_TEST_WINDOW");
-
-	return w != NULL && !strcmp(w, "1");
+	return cfm_test_window_asked();
 #endif
-}
-
-/* Opens the window at a host address that is no multiple of 4 GiB: at a multiple, a host address cut to 32 bits is the guest
-   address, and code that converts it so by mistake would pass. macOS likes to give one, so its first page is taken while the
-   window is opened again. */
-static int window_open(struct rhost *h)
-{
-	const size_t page = (size_t)sysconf(_SC_PAGESIZE);
-	void *taken = MAP_FAILED, *at;
-
-	if (!cfm_posix_init_window(&h->window, (uint64_t)1 << 32, h->next, NULL, &h->windowed))
-		return 0;
-	if ((uint32_t)h->window.guest_base == 0) {
-		at = (void *)h->window.guest_base;
-		cfm_posix_destroy_window(&h->window);
-		taken = mmap(at, page, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-		if (!cfm_posix_init_window(&h->window, (uint64_t)1 << 32, h->next, NULL, &h->windowed))
-			memset(&h->window, 0, sizeof h->window);
-		if (taken != MAP_FAILED)
-			munmap(taken, page);
-	}
-	if ((uint32_t)h->window.guest_base != 0)
-		return 1;
-	printf("FAIL: no guest window at an address that is no multiple of 4 GiB\n");
-	cfm_posix_destroy_window(&h->window);
-	return 0;
 }
 
 /* real_map in window mode: the regions follow one another from h->next, which a test may move between two maps. */
 static int window_map(struct rhost *h, uint32_t length, uint8_t **host, uint32_t *address)
 {
-	if (h->window.window_size == 0 && !window_open(h))
+	if (h->window.window_size == 0 && !cfm_test_engine_window(&h->window, h->next, &h->windowed)) {
+		printf("FAIL: no guest window at an address that is no multiple of 4 GiB\n");
 		return 0;
+	}
 	h->window.next = h->next;
 	if (!h->windowed.map(h->windowed.ctx, length, host, address))
 		return 0;

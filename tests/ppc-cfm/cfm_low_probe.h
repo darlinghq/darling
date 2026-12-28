@@ -43,41 +43,59 @@ static inline int cfm_test_window_asked(void)
 	return w != NULL && strcmp(w, "1") == 0;
 }
 
-/* The exit status of a test that gets no window: a failure where the test has no other way to run, else a skip */
+/* The exit status of a test that gets no window: a failure, as it asks for one only where it is told to or has no low address to run at */
 static inline int cfm_test_window_refused(void)
 {
-#ifdef __APPLE__
-	const int must = 1;
-#else
-	const int must = cfm_test_window_asked();
-#endif
-
-	printf("%s: no guest window to map the guest in\n", must ? "FAIL" : "SKIP");
-	return must ? 1 : 77;
+	printf("FAIL: no guest window to map the guest in\n");
+	return 1;
 }
 
 /* cfm_posix_init_window with the 4 GiB that the 68k engine needs, at a host address that is no multiple of 4 GiB: at a multiple, a host
-   address cut to 32 bits is the guest address, and code that converts it so by mistake would pass. macOS likes to give one: another
-   window then holds it while p's is opened again. p's is the last one opened, as the termination routines go to that one. */
-static inline int cfm_test_engine_window(struct cfm_posix *p, uint32_t hint, struct cfm_host *out)
+   address cut to 32 bits is the guest address, and code that converts it so by mistake would pass. macOS likes to give one: other
+   windows then hold them while p's is opened again. p's is the last one opened, as the termination routines go to that one. */
+static inline int cfm_test_engine_window_calling(struct cfm_posix *p, uint32_t hint,
+	uint32_t (*call)(uint32_t tvect, uint32_t arg), struct cfm_host *out)
 {
 	const uint64_t size = (uint64_t)1 << 32;
-	struct cfm_posix held;
+	struct cfm_posix held[4];
 	struct cfm_host unused;
-	int ok = cfm_posix_init_window(p, size, hint, NULL, out);
+	unsigned n = 0;
+	int ok = cfm_posix_init_window(p, size, hint, call, out);
 
-	if (ok && (uint32_t)p->guest_base == 0) {
+	/* the address after it can be a multiple too, once the program has opened many windows */
+	while (ok && (uint32_t)p->guest_base == 0) {
 		cfm_posix_destroy_window(p);
-		if (!cfm_posix_init_window(&held, size, hint, NULL, &unused))
-			return 0;
-		ok = cfm_posix_init_window(p, size, hint, NULL, out);
-		cfm_posix_destroy_window(&held);
+		ok = n < sizeof held / sizeof held[0] && cfm_posix_init_window(&held[n], size, hint, NULL, &unused);
+		if (ok) {
+			n++;
+			ok = cfm_posix_init_window(p, size, hint, call, out);
+		}
 	}
-	if (ok && (uint32_t)p->guest_base == 0) {
-		cfm_posix_destroy_window(p);
-		ok = 0;
-	}
+	while (n > 0)
+		cfm_posix_destroy_window(&held[--n]);
 	return ok;
+}
+
+static inline int cfm_test_engine_window(struct cfm_posix *p, uint32_t hint, struct cfm_host *out)
+{
+	return cfm_test_engine_window_calling(p, hint, NULL, out);
+}
+
+/* length bytes of guest memory from the guest address at, for a test that needs no more than that: *host is their host address and *base
+   that of guest address 0, NULL where the two are the same. 0, or the exit status of a failed test after a message. */
+static inline int cfm_test_guest_memory(struct cfm_posix *p, struct cfm_host *h, uint32_t at, uint32_t length, uint8_t **host, uint8_t **base)
+{
+	uint32_t address;
+
+	if (!cfm_test_window_asked() && cfm_test_probe_low_space(at))
+		cfm_posix_init(p, at, NULL, h);
+	else if (!cfm_test_engine_window(p, at, h))
+		return cfm_test_window_refused();
+	*base = (uint8_t *)h->guest_base;
+	if (h->map(h->ctx, length, host, &address) && address == at)
+		return 0;
+	printf("FAIL: the guest memory at 0x%08x is not mapped\n", (unsigned)at);
+	return 1;
 }
 
 #ifdef __APPLE__
