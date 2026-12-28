@@ -61,6 +61,8 @@ M = [
  ("harness: W+X mmap allowed", "gsys", "\tif ((prot & 2) && (prot & 4)) return EACCES;\n", ""),
  ("harness: mmap flags unchecked", "gsys", "(flags & ~(kinds | GS_MAP_FIXED | GS_MAP_ANON)) || ", ""),
  ("harness: win_alloc result discarded", "gsys", '\t\tif (win_alloc(rlen, unit, WIN_OWNER_GUEST, &at) != 0) {\n', '\t\tif (win_alloc(rlen, unit, WIN_OWNER_GUEST, &(uint64_t){ 0 }) != 0) {\n'),
+ ("harness: munmap without win_free", "gsys", "\t\twin_free(addr, rlen, GS_OWNER_DYING);\n", ""),
+ ("harness: vm_alloc without win_reserve", "gsys", "r >= 0 && win_reserve(req, rlen, WIN_OWNER_GUEST) != 0) r = GMEM_ENOMEM;", "r >= 0 && 0) r = GMEM_ENOMEM;"),
  ("harness: mmap of an fd the guest did not open", "gsys", "(hfd = guest_sys_host_fd(gs, (uint64_t)(uint32_t)fd, 0)) < 0", "(hfd = (int)fd) < 0"),
  ("harness: window check dropped", "gsys", "return g < gs->win_size && len <= gs->win_size - g;", "return true;"),
  ("harness: mprotect length not rounded", "host", "\t\tuint64_t plen = ((uint64_t)a1 + GMEM_PAGE - 1) & ~(GMEM_PAGE - 1);\n\t\tif ((a2 & ~7u)", "\t\tuint64_t plen = a1;\n\t\tif ((a2 & ~7u)"),

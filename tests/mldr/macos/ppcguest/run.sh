@@ -37,8 +37,8 @@ ld -dylib -install_name /usr/lib/libother.dylib -o "$L/libother.dylib" "$L/libsy
 LIB="$L/libSystem.B.dylib"
 as -o "$G/crt.o" "$SRC/crt_ppc.s"
 cc() { "$T-gcc" -c -O1 -Wall -Werror -ffreestanding -fno-builtin -fno-stack-protector -I"$SRC" -I"$HERE/.." "$1" -o "$2"; }
-for g in hello io neg stale; do
-	gsrc="$SRC/$g.c"; [ "$g" != stale ] || gsrc="$HERE/../stale.c"
+for g in hello io neg stale winloop fixedwalk; do
+	gsrc="$SRC/$g.c"; case "$g" in stale|winloop|fixedwalk) gsrc="$HERE/../$g.c" ;; esac
 	cc "$gsrc" "$G/$g.o"
 	ld -e start -pagezero_size 0x4000 -o "$G/$g" "$G/crt.o" "$G/$g.o" "$LIB"
 done
@@ -110,7 +110,7 @@ run "$G/io" "$OUT/in.txt" "$OUT/out.txt"
 echo "  ok: io guest exits 0, stdout and the file it wrote are exact"
 
 echo "== translated code the guest replaces, rewrites or takes away: the new bytes must run, not the old translation"
-for v in A B E G H; do # A: munmap and a fixed vm_allocate (MAP_FIXED is refused here); the others as on x86
+for v in A B E G H I; do # A: munmap and a fixed vm_allocate (MAP_FIXED is refused here); the others as on x86
 	run "$G/stale" $v "$OUT/stale.bin"
 	[ "$rc" = 12 ] || fail "$core stale $v: rc=$rc (11 means the old translation ran): $(tail -2 "$OUT/o.err")"
 done
@@ -118,7 +118,14 @@ for v in C D; do # munmap, vm_deallocate: calling the page must fault (not F: a 
 	run "$G/stale" $v
 	[ "$rc" = 70 ] || fail "$core stale $v: rc=$rc: $(tail -2 "$OUT/o.err")"
 done
-echo "  ok: stale A, B, E, G, H run the new code; C and D fault (no host hook: Dolphin verifies blocks at entry)"
+echo "  ok: stale A, B, E, G, H, I run the new code; C and D fault (no host hook: Dolphin verifies blocks at entry)"
+
+echo "== window allocator: freed ranges are reused, and a range the guest placed is never handed out"
+run "$G/winloop"
+[ "$rc" = 0 ] || fail "$core winloop: rc=$rc (97: a map failed, the round is on stderr): $(tail -2 "$OUT/o.err")"
+run "$G/fixedwalk"
+[ "$rc" = 0 ] || fail "$core fixedwalk: rc=$rc (92: a map failed, 93: a map returned the placed page): $(tail -2 "$OUT/o.err")"
+echo "  ok: 1400 x 1 MiB map and unmap in a 1.25 GiB area; 70000 maps around a fixed vm_allocate page"
 
 echo "== BSD calls: libsystem_bsd.c on this libSystem vs the same source on the arm64 host libSystem (stdout, status)"
 um="$(umask)"; umask 022; run "$G/bsd" "$(bsd_scratch "$OUT/bsd_gst.dir")" "$OUT/fx.txt" /dev/null; umask "$um"; cp "$OUT/o.out" "$OUT/bsd_gst.out"

@@ -45,6 +45,7 @@ link() { local name="$1" obj="$2" dylib="$3"; shift 3; "$LD64" -arch i386 -macos
 "${CC[@]}" -fPIC -c "$HERE/neg.c" -o "$G/neg.o"; link neg "$G/neg.o" "$LIB" -pie # PIE: its stubs are text-relocated
 "${CC[@]}" -fno-pic -c "$HERE/io.c" -o "$G/io.o"; link io "$G/io.o" "$LIB"
 "${CC[@]}" -fno-pic -c "$HERE/../stale.c" -o "$G/stale.o"; link stale "$G/stale.o" "$LIB"
+for g in winloop fixedwalk; do "${CC[@]}" -fno-pic -c "$HERE/../$g.c" -o "$G/$g.o"; link "$g" "$G/$g.o" "$LIB"; done
 "${CC[@]}" -fPIC -c "$HERE/io.c" -o "$G/io_pie.o"; link io_pie "$G/io_pie.o" "$LIB" -pie
 for g in ptrs bigaddend nodone; do "${CC[@]}" -fPIC -c "$HERE/$g.c" -o "$G/$g.o"; link "$g" "$G/$g.o" "$LIB" -pie; done
 link hello_other "$G/hello.o" "$L/libother.dylib"
@@ -125,7 +126,7 @@ run "$G/ptrs"
 echo "  ok: pointers after 0x40-class and 0xb0-class opcodes are right"
 
 echo "== translated code the guest replaces, rewrites or takes away: the new bytes must run, not the old translation"
-for v in A B E G H; do # A: MAP_FIXED of a file, B: rewrite while RW then PROT_READ, E: the same on two pages, code in page 2, G: store into a RW page, H: read() into it
+for v in A B E G H I; do # A: MAP_FIXED of a file, B: rewrite while RW then PROT_READ, E: the same on two pages, code in page 2, G: store into a RW page, H: read() into it, I: munmap and map again at the same address, N and V: map the page a compiled branch points at (mmap, vm_allocate)
 	run "$G/stale" $v "$OUT/stale.bin"
 	[ "$rc" = 12 ] || fail "stale $v: rc=$rc (11 means the old translation ran): $(tail -2 "$OUT/o.err")"
 done
@@ -133,7 +134,14 @@ for v in C D F; do # the page is gone (munmap, vm_deallocate, mprotect NONE): ca
 	run "$G/stale" $v
 	[ "$rc" = 70 ] || fail "stale $v: rc=$rc (11 means the old translation ran): $(tail -2 "$OUT/o.err")"
 done
-echo "  ok: stale A, B, E, G, H run the new code; C and D and F fault"
+echo "  ok: stale A, B, E, G, H, I run the new code; C and D and F fault"
+
+echo "== window allocator: freed ranges are reused, and a range the guest placed is never handed out"
+run "$G/winloop"
+[ "$rc" = 0 ] || fail "winloop: rc=$rc (97: a map failed, the round is on stderr): $(tail -2 "$OUT/o.err")"
+run "$G/fixedwalk"
+[ "$rc" = 0 ] || fail "fixedwalk: rc=$rc (92: a map failed, 93: a map returned the placed page): $(tail -2 "$OUT/o.err")"
+echo "  ok: 1400 x 1 MiB map and unmap in a 1 GiB area; 70000 maps around a MAP_FIXED page"
 
 echo "== BSD calls: libsystem_bsd.c (-DNARROW) on this libSystem vs the same source on the arm64 host libSystem (stdout, status)"
 bsd_scratch() { rm -rf "$1"; mkdir -p "$1"; (cd "$1" && pwd -P); }

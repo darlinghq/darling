@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* Guest for translated-code invalidation: stale A|B|C|D|E|F|G|H [FILE]. It runs a stub returning 11, changes the code
+/* Guest for translated-code invalidation: stale A|B|C|D|E|F|G|H|I [FILE]. It runs a stub returning 11, changes the code
  * under the same address and runs it again. 12 means the new bytes ran, 11 a stale translation.
  *   A replaces the page: x86 MAP_FIXED of FILE (the page arrives executable, no mprotect follows); ppc refuses
  *     MAP_FIXED, so munmap and a fixed vm_allocate
  *   B rewrites it while RW, after running it there, then drops to PROT_READ (neither W nor X requested)
  *   E is B's change on a two-page mprotect with the code in page 2
  *   G rewrites it in place on a page that stays RW, H read()s new code into it: nothing hooks either
+ *   I munmaps the page and maps again: first fit gives the same address back, and the new code there must run
  *   C (munmap), D (vm_deallocate; i386 and ppc) and F (mprotect PROT_NONE) take the page away: the harness must
  *     report a fault, status 70, where a stale translation would return 11
  * No icbi on ppc: the harness must not depend on one. */
@@ -95,6 +96,12 @@ int main(int argc, char **argv)
 		fd = open(argv[2], 0);
 		if (fd < 0 || read(fd, p, sizeof code) != (long)sizeof code) exit(5);
 		close(fd);
+	} else if (v == 'I') {
+		if (munmap(p, PAGE) != 0) exit(5);
+		unsigned char *q = mmap(0, PAGE, RW, ANON_PRIV, -1, 0);
+		if (q != p) exit(5);
+		put_code(q, 12);
+		if (mprotect(q, PAGE, RX) != 0) exit(6);
 	} else if (v == 'C') {
 		if (munmap(p, PAGE) != 0) exit(5);
 	} else if (v == 'D') {

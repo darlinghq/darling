@@ -81,6 +81,8 @@ M = _nums() + [
  ("harness: W+X mmap allowed", "gsys", "\tif ((prot & 2) && (prot & 4)) return EACCES;\n", ""),
  ("harness: mmap flags unchecked", "gsys", "(flags & ~(kinds | GS_MAP_FIXED | GS_MAP_ANON)) || ", ""),
  ("harness: win_alloc result discarded", "gsys", '\t\tif (win_alloc(rlen, unit, WIN_OWNER_GUEST, &at) != 0) {\n', '\t\tif (win_alloc(rlen, unit, WIN_OWNER_GUEST, &(uint64_t){ 0 }) != 0) {\n'),
+ ("harness: munmap without win_free", "gsys", "\t\twin_free(addr, rlen, GS_OWNER_DYING);\n", ""),
+ ("harness: fixed map without win_reserve", "gsys", "int wr = win_reserve(at, rlen, WIN_OWNER_GUEST);", "int wr = 0;"),
  ("harness: mprotect is a no-op", "host", "long r = gmem_protect(reinterpret_cast<uint64_t>(g_win) + a0, plen, static_cast<unsigned>(a2 & 3) | (a2 & 4 ? GMEM_PROT_READ : 0));", "long r = 0;"),
  ("harness: shared maps not 16K aligned", "gsys", "\tuint64_t unit = shared ? GMEM_HOST_PAGE : GMEM_PAGE;\n", "\tuint64_t unit = GMEM_PAGE;\n"),
  ("harness: MAP_FIXED does not replace the old page", "gsys", '\t\tlong ur = wr ? 0 : gmem_unmap((uint64_t)gs->win + at, rlen); /* it can fail after it unmapped, so the hook runs either way */\n', "\t\tlong ur = 0;\n"),

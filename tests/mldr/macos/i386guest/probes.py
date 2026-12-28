@@ -136,6 +136,8 @@ M = _nums() + _st32() + [
  ("harness: lseek whence from the wrong word", "host", "        a[2] = w[3];", "        a[2] = w[2];"),
  ("harness: arguments read one word too high", "host", "if (!fetch32(esp + 4 + 4 * i, &w[i])) err = EFAULT;", "if (!fetch32(esp + 8 + 4 * i, &w[i])) err = EFAULT;"),
  ("harness: i386 mmap area is the x86_64 one", "host", "guest_sys_win_init(&g_sys, g_is32 ? kMmap32Lo : kMmapLo, g_is32 ? kMmap32Hi : kMmapHi)", "guest_sys_win_init(&g_sys, kMmapLo, kMmapHi)"),
+ ("harness: munmap without win_free", "gsys", "\t\twin_free(addr, rlen, GS_OWNER_DYING);\n", ""),
+ ("harness: fixed map without win_reserve", "gsys", "int wr = win_reserve(at, rlen, WIN_OWNER_GUEST);", "int wr = 0;"),
  ("harness: select reads a 64-bit timeval", "host", "  if (g_is32) {\n    int32_t tvw[2];", "  if (false) {\n    int32_t tvw[2];"),
  ("harness: start frame carries the wrong argv", "host", "store(g_start.sp + 8, g_start.argv);", "store(g_start.sp + 8, g_start.envp);"),
  ("harness: start frame carries no apple vector", "host", "store(g_start.sp + 16, g_start.apple);", "store(g_start.sp + 16, 0);"),
