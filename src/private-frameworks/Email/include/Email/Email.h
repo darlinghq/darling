@@ -664,6 +664,7 @@ EMAIL_EXPORT @interface EMThread : EMQueryingCollection @end
 @interface NSUserDefaults (EmailAdditions)
 /// The defaults that Mail and its helpers share.
 + (NSUserDefaults *)em_userDefaults;
+- (NSString *)displayNameForFlagColor:(NSUInteger)color;
 @end
 
 // Where Mail keeps its messages. GUESS: the directory and the names of the versions; PROVENANCE.md says why.

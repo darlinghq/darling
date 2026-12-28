@@ -908,6 +908,9 @@ static int check_user_defaults(void)
 	if ([[NSUserDefaults standardUserDefaults] objectForKey:key]) f = 1;
 	[shared removeObjectForKey:key];
 	if (f) fprintf(stderr, "FAIL em_userDefaults: not the app group\n");
+	NSMutableSet *names = [NSMutableSet set];
+	for (NSUInteger color = 0; color < 7; ++color) if ([shared displayNameForFlagColor:color].length) [names addObject:[shared displayNameForFlagColor:color]];
+	if (names.count != 7 || [shared displayNameForFlagColor:7]) { fprintf(stderr, "FAIL names of flag colors\n"); ++f; }
 	return f;
 }
 

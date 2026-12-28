@@ -714,6 +714,12 @@ EMAIL_FWD_CLASS(EMThread)
 	dispatch_once(&once, ^{ defaults = [[NSUserDefaults alloc] initWithSuiteName:EMUserDefaultsMailAppGroup]; });
 	return defaults;
 }
+// GUESS: the order of the colors, and that it belongs to this framework.
+- (NSString *)displayNameForFlagColor:(NSUInteger)color
+{
+	NSArray *names = @[@"Red", @"Orange", @"Yellow", @"Green", @"Blue", @"Purple", @"Gray"];
+	return color < names.count ? names[color] : nil;
+}
 @end
 
 // GUESS: PROVENANCE.md says why.
