@@ -92,6 +92,8 @@ public:
 	bool Run(uint32_t pc, uint16_t opcode, uint16_t second, uint32_t mask, uint64_t& left, uint32_t& next);
 	// Drops all blocks, and with them the code in the arena
 	void Flush();
+	// After a fault: whether the entry compare's read raised it. The block is dropped; nothing of the guest has changed.
+	bool DroppedBlock();
 	// After a fault: whether compiled code raised it. pc is then the instruction, and left what remained before it.
 	bool Faulted(uint64_t& left, uint32_t& pc);
 	void Stats(uint64_t& blocks, uint64_t& instructions) const { blocks = m_compiled; instructions = m_instructions; }
@@ -109,6 +111,8 @@ private:
 	uint64_t m_compiled = 0;
 	uint64_t m_instructions = 0;
 	m68k_jit::Block* m_blocks;
+	// the block whose source Run is comparing
+	m68k_jit::Block* m_comparing = nullptr;
 	uint8_t* m_pool;
 	uint8_t* m_arena;
 	size_t m_used = 0;
@@ -120,6 +124,7 @@ public:
 	static std::unique_ptr<M68kJit> Create(void*, moira::Registers*, const uint8_t*) { return nullptr; }
 	bool Run(uint32_t, uint16_t, uint16_t, uint32_t, uint64_t&, uint32_t&) { return false; }
 	void Flush() {}
+	bool DroppedBlock() { return false; }
 	bool Faulted(uint64_t&, uint32_t&) { return false; }
 	void Stats(uint64_t&, uint64_t&) const {}
 };

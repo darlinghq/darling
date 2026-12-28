@@ -671,6 +671,10 @@ uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 		Load(r);
 		m_loaded = true;
 	}
+	else if (m_jit && m_jit->DroppedBlock())
+	{
+		// the loop goes on as if there had been no block
+	}
 	else if (m_jit && m_jit->Faulted(m_left, pc))
 	{
 		// the interpreter runs the instruction again, and reports its fault; a compiled block would only fault again

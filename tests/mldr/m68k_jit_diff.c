@@ -646,8 +646,13 @@ static void directed_edges(void)
 	// a block whose page goes away after it was compiled, in a context that knows nothing of these addresses
 	fresh("eager", 32);
 	uint8_t* const second = at(end);
-	for (int mapped = 1; mapped >= 0; mapped--)
+	// compiled, then gone, with a budget that the run keeps to across the dropped block
+	for (int round = 0; round < 12; round++)
 	{
+		const int mapped = !(round & 1);
+		// a new context, so that the block is compiled up to its end again and not as the fault left it
+		if (mapped)
+			fresh("eager", 32);
 		if (mapped && mmap(second, page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0)
 			!= second)
 		{
@@ -662,9 +667,68 @@ static void directed_edges(void)
 		if (mapped)
 			END(end);
 		start(end - 8);
-		compare(0);
-		check(M68K_EVENT_KIND(event) == (mapped ? M68K_EVENT_RETURN : M68K_EVENT_FAULT), "the block's page");
+		const uint32_t budget = mapped ? 0 : (uint32_t) round / 2;
+		const uint64_t count = compiled_instructions();
+		compare(budget);
+		// compiled again as far as it can be read now, two instructions; a smaller budget leaves them
+		if (!mapped)
+			check(compiled_instructions() - count == (budget == 1 ? 0u : 2u), "the dropped block compiled again");
+		check(M68K_EVENT_KIND(event) == (mapped ? M68K_EVENT_RETURN : budget && budget <= 2 ? M68K_EVENT_POLL
+			: M68K_EVENT_FAULT), "the block's page");
 	}
+	// a block of which only the last word of its source lies on the page, which then goes
+	fresh("eager", 32);
+	for (int mapped = 1; mapped >= 0; mapped--)
+	{
+		if (mapped && mmap(second, page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0)
+			!= second)
+		{
+			check(0, "cannot map the page after the edge");
+			return;
+		}
+		if (!mapped)
+			munmap(second, page);
+		memcpy(at(base), pristine, GUEST_SIZE);
+		for (uint32_t i = 10; i >= 4; i -= 2)
+			wr16(end - i, 0x5281);
+		// the first word of the jump out, which is not compiled, is before the page's end
+		if (mapped)
+			END(end - 2);
+		else
+			wr16(end - 2, 0x4EF0);
+		start(end - 10);
+		const uint64_t count = compiled_instructions();
+		compare(0);
+		check(compiled_instructions() - count == (mapped ? 4u : 3u), "the last word of the source is compared");
+		check(M68K_EVENT_KIND(event) == (mapped ? M68K_EVENT_RETURN : M68K_EVENT_FAULT), "the source's last page");
+	}
+}
+
+// A block that a fault of its compare drops counts its visits from zero again
+static void directed_dropped(void)
+{
+	const uint32_t end = EDGE + page;
+	fresh("1", 32);
+	if (!map_at(end, page))
+		return;
+	// The block is compiled at its sixteenth visit, and the page goes before the last run. That run compiles only the
+	// instruction behind the block's first, which has had its visits by then.
+	for (int run = 0; run < 17; run++)
+	{
+		memcpy(at(base), pristine, GUEST_SIZE);
+		for (uint32_t i = 8; i >= 2; i -= 2)
+			wr16(end - i, 0x5281);
+		if (run < 16)
+			END(end);
+		else
+			munmap(at(end), page);
+		start(end - 8);
+		const uint64_t count = compiled_instructions();
+		compare(0);
+		if (run >= 15)
+			check(compiled_instructions() - count == (run == 15 ? 4u : 1u), "a dropped block is not compiled at once");
+	}
+	fresh("eager", 32);
 }
 
 // Code in the block of low memory is never compiled, and a branch may go there
@@ -865,6 +929,7 @@ static void directed(void)
 	// the cases of the engine, then those of each family
 	directed_changed_code();
 	directed_edges();
+	directed_dropped();
 	directed_lowmem();
 	directed_trace();
 	directed_switch();

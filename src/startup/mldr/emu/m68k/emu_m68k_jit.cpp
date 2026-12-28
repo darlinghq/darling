@@ -22,6 +22,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "emu_m68k_jit.h"
 
+#include <atomic>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -125,11 +126,20 @@ bool M68kJit::Run(uint32_t pc, uint16_t opcode, uint16_t second, uint32_t mask, 
 	}
 	if (b.nbytes)
 	{
-		uint8_t now[m68k_jit::kMaxSource];
 		if (!b.code && opcode == (b.source[0] << 8 | b.source[1]))
 			return false;
-		if (!b.code || !m68k_guarded_copy(now, reinterpret_cast<const void*>(static_cast<uintptr_t>(at)), b.nbytes)
-			|| std::memcmp(now, b.source, b.nbytes) != 0)
+		if (b.code)
+		{
+			// read in place, under the run's fault guard: a fault goes on at DroppedBlock
+			m_comparing = &b;
+			std::atomic_signal_fence(std::memory_order_seq_cst);
+			const bool same = !std::memcmp(reinterpret_cast<const void*>(static_cast<uintptr_t>(at)), b.source, b.nbytes);
+			std::atomic_signal_fence(std::memory_order_seq_cst);
+			m_comparing = nullptr;
+			if (!same)
+				b.nbytes = b.visits = 0;
+		}
+		else
 			b.nbytes = b.visits = 0;
 	}
 	if (!b.nbytes)
@@ -152,6 +162,15 @@ bool M68kJit::Run(uint32_t pc, uint16_t opcode, uint16_t second, uint32_t mask, 
 	m_instructions += m_entry - m_state.left;
 	left = m_state.left;
 	next = m_state.next;
+	return true;
+}
+
+bool M68kJit::DroppedBlock()
+{
+	if (!m_comparing)
+		return false;
+	m_comparing->nbytes = m_comparing->visits = 0;
+	m_comparing = nullptr;
 	return true;
 }
 
