@@ -52,6 +52,15 @@ darling_guest_test(launchservices_open_relative_path LIBRARIES AppKit CoreServic
 darling_guest_test(launchservices_kind_type_code ARC LIBRARIES Foundation CoreServices)
 # File Manager: the startup volume as a classic program sees it (the parameter block calls exist only in the 32-bit interfaces)
 darling_guest_test(file_manager_classic_volume ARCHS i386 LIBRARIES CoreServices)
+# 68k programs for the classic launcher that need no window system (tests/m68k-classic), run through the darling of PATH
+if (DARLING_PPC)
+	foreach (fixture drvq1 gestalt68k1)
+		add_test(NAME classic_${fixture}_run COMMAND sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/run-fixture.sh
+			${fixture} ${CMAKE_CURRENT_BINARY_DIR}/m68k/${fixture})
+		set_tests_properties(classic_${fixture}_run PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+	endforeach()
+endif()
+
 # Icon Services and NSWorkspace: the icons in the resources of a file of the classic Mac OS
 darling_guest_test(classic_file_icon LIBRARIES AppKit ApplicationServices CoreServices)
 
@@ -93,6 +102,9 @@ endforeach()
 # HIToolbox: the default button of a dialog, outlined for a classic program and in the default look for another
 darling_guest_test(carbon_dialog_default_button DISPLAY ARCHS i386 LIBRARIES Carbon)
 
+# A push button title on the classic screen is bounded by the control, not by the theme's label rectangle.
+darling_guest_test(classic_screen_button_title DISPLAY ARCHS i386 LIBRARIES Carbon)
+
 # HIToolbox: a window that comes in front on the classic screen has its own background
 darling_guest_test(classic_screen_dialog DISPLAY ARCHS i386 LIBRARIES Carbon)
 darling_guest_test(classic_unexpected_quit DISPLAY)
@@ -102,6 +114,7 @@ endif()
 
 # UIFoundation: NSLayoutManager lays out bidirectional text in display order
 darling_guest_test(uifoundation_bidi_layout DISPLAY LIBRARIES AppKit)
+darling_guest_test(uifoundation_justified_last_line DISPLAY LIBRARIES AppKit)
 darling_guest_test(uifoundation_rtl_trailing_space DISPLAY LIBRARIES AppKit)
 darling_guest_test(uifoundation_justified_bidi DISPLAY LIBRARIES AppKit)
 darling_guest_test(uifoundation_emoji_sequences DISPLAY LIBRARIES AppKit)
@@ -3792,6 +3805,19 @@ if (TARGET harfbuzz_darling)
 			"/Volumes/SystemRoot${harfbuzz_data}" ${harfbuzz_cases})
 		set_tests_properties(harfbuzz_shape_ppc PROPERTIES TIMEOUT 600)
 	endif()
+endif()
+
+# libsystem_kernel: anonymous shared memory across fork()
+darling_guest_test(mmap_shared_anon)
+if (DARLING_PPC)
+	darling_ppc_executable(mmap_shared_anon_ppc
+		SOURCES mmap_shared_anon.c
+		START_FILE crt1.10.5
+		LIBRARIES system)
+	add_custom_target(mmap_shared_anon_ppc_build ALL)
+	add_dependencies(mmap_shared_anon_ppc_build mmap_shared_anon_ppc_ppc)
+	add_test(NAME mmap_shared_anon_ppc COMMAND ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:mmap_shared_anon_ppc_ppc,PPC_FILE>")
 endif()
 
 # AVFoundation: sample buffer video renderer, and the source format hint of an asset writer input
