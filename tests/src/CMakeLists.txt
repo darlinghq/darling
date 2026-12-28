@@ -840,6 +840,24 @@ foreach (arch IN ITEMS x86_64 i386)
 	endforeach()
 endforeach()
 
+# CoreGraphics: a placed toplevel window is exactly at its frame and, when it takes keyboard input, gets the keyboard by a
+# click only. The test runs its own KWin with two outputs (the click is checked by hand, see coregraphics.py).
+list(GET DARLING_TEST_RUNNER 0 darling_launcher)
+foreach (arch IN ITEMS x86_64 i386)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+		continue()
+	endif()
+	set(target coregraphics_wayland_placed_windows_${arch})
+	set(dir ${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/wayland-placed-windows)
+	add_darling_executable(${target} ARCHS ${arch} SOURCES ${dir}/coregraphics.m)
+	target_link_libraries(${target} system objc Foundation CoreGraphics)
+	add_test(NAME ${target} COMMAND sh -c
+		"command -v kwin_wayland && command -v kscreen-doctor && command -v gdbus || exit 77; exec python3 \"$@\""
+		sh ${dir}/coregraphics.py $<TARGET_FILE:${target}> kwin)
+	set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE
+		ENVIRONMENT "DARLING=${darling_launcher}")
+endforeach()
+
 # libdispatch: data objects are destroyed with their last reference, dispatch's or Objective-C's
 darling_guest_test(libdispatch_data_release LIBRARIES CoreFoundation)
 # libdispatch: global and created queues run their work with the class that was asked for
