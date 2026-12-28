@@ -55,6 +55,13 @@ OSStatus AUConverterUnit::Initialize()
 	return AudioConverterNew(&in, &out, &m_converter);
 }
 
+OSStatus AUConverterUnit::Reset(AudioUnitScope inScope, AudioUnitElement inElement)
+{
+	// The converter keeps what a render callback supplied beyond the request: Render drops it
+	m_resetConverter = true;
+	return AUBase::Reset(inScope, inElement);
+}
+
 OSStatus AUConverterUnit::InputProc(AudioConverterRef inAudioConverter, UInt32* ioNumberDataPackets, AudioBufferList* ioData,
 	AudioStreamPacketDescription** outDataPacketDescription, void* inUserData)
 {
@@ -93,5 +100,11 @@ OSStatus AUConverterUnit::Render(AudioUnitRenderActionFlags& ioActionFlags, cons
 	m_pullTimeStamp = inTimeStamp;
 
 	UInt32 packetSize = inNumberFrames;
+	if (m_resetConverter.exchange(false))
+	{
+		OSStatus s = AudioConverterReset(m_converter);
+		if (s != noErr)
+			return s;
+	}
 	return AudioConverterFillComplexBuffer(m_converter, InputProc, this, &packetSize, &outBuffer, nullptr);
 }
