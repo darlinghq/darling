@@ -145,9 +145,15 @@ target_link_libraries(mldr_m68k_jit_diff_test PRIVATE darling-m68k-elf)
 if (EXISTS ${SLJIT_DIR}/sljit_src/sljitLir.c)
 	target_compile_definitions(mldr_m68k_jit_diff_test PRIVATE M68K_JIT=1)
 endif()
-foreach(mode sweep blocks directed chain)
+foreach(mode sweep directed chain)
 	add_test(NAME mldr_m68k_jit_diff_${mode} COMMAND mldr_m68k_jit_diff_test ${mode})
 	set_tests_properties(mldr_m68k_jit_diff_${mode} PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>"
+		SKIP_RETURN_CODE 77 TIMEOUT 300)
+endforeach()
+# the random programs, 100000 in all: one entry per seed, so that no entry is close to its time limit on a slow machine
+foreach(seed 1 2 3 4)
+	add_test(NAME mldr_m68k_jit_diff_blocks_${seed} COMMAND mldr_m68k_jit_diff_test -n 25000 blocks ${seed})
+	set_tests_properties(mldr_m68k_jit_diff_blocks_${seed} PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>"
 		SKIP_RETURN_CODE 77 TIMEOUT 300)
 endforeach()
 

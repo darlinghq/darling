@@ -251,8 +251,53 @@ static void directed_fault_in_successor(void)
 	check(M68K_EVENT_KIND(event) == M68K_EVENT_FAULT && m68k_jit_links(jit) >= links + 2, "a fault in an entered block");
 }
 
+// Blocks a multiple of 8 KB apart, and more blocks than 8 KB hold, are each compiled once and stay
+static void directed_far_apart(void)
+{
+	const uint32_t region = base + 0x100000u, size = 0x10000u;
+	if (!map_at(region, size))
+		return;
+	memcpy(at(base), pristine, GUEST_SIZE);
+	for (uint32_t i = 0; i < size; i += 2)
+		wr16(region + i, ILLEGAL);
+	// two blocks that are each other's successor
+	PUT(region, 0x5281);                                    // ADDQ.L #1,D1
+	branch(region + 2, 0x6000, region + 0x2000);
+	PUT(region + 0x2000, 0x5282);                           // ADDQ.L #1,D2
+	END(branch(region + 0x2002, 0x51C8, region));           // DBF D0
+	// with the threshold of "1", a block that another one pushes out is never compiled
+	fresh("1", 32);
+	start(region);
+	wr32(R_D(0), 99);
+	compare(0);
+	uint64_t blocks = 0, instructions = 0;
+	m68k_jit_stats(jit, &blocks, &instructions);
+	check(blocks >= 2 && blocks <= 4 && instructions > 200, "blocks 8 KB apart are both compiled");
+	// 2400 blocks in a row, 29 KB, run through 40 times
+	uint32_t a = region;
+	for (int i = 0; i < 2400; i++)
+	{
+		PUT(a, 0x5281, 0x5282, 0x5283, 0x5284);             // ADDQ.L #1,D1 to D4
+		a = branch(a + 8, 0x6000, a + 12);
+	}
+	PUT(a, 0x5385);                                         // SUBQ.L #1,D5
+	a = branch(a + 2, 0x6700 /* BEQ.W */, a + 12);
+	PUT(a, JMPL, HI(region), LO(region));
+	END(a + 6);
+	fresh("1", 32);
+	start(region);
+	wr32(R_D(5), 40);
+	compare(0);
+	m68k_jit_stats(jit, &blocks, &instructions);
+	check(blocks >= 2400 && blocks < 2420, "each of 2400 blocks in a row is compiled once");
+	check(instructions > 2400 * 5 * 20, "and then runs compiled");
+	munmap(at(region), size);
+	fresh("eager", 32);
+}
+
 void chain_directed(void)
 {
+	directed_far_apart();
 	directed_budgets();
 	directed_changed_successor();
 	directed_dropped_successor("eager");

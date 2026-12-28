@@ -36,6 +36,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 namespace
 {
 constexpr size_t kBlocks = 4096;
+constexpr size_t kSlots = 32768;
 constexpr size_t kPool = 256 * 1024;
 constexpr size_t kArena = 1024 * 1024;
 // more than any block's code takes; with less left, the arena starts over
@@ -61,6 +62,12 @@ extern "C" void* m68k_jit_malloc(size_t size, void* pool)
 	return static_cast<uint8_t*>(pool) + at;
 }
 
+// Addresses that are less than 64 KB apart and share their upper half have slots of their own
+static size_t SlotOf(uint32_t pc)
+{
+	return ((pc >> 1) ^ (pc >> 16)) % kSlots;
+}
+
 std::unique_ptr<M68kJit> M68kJit::Create(void* engine, moira::Registers* reg, const uint8_t* lowmem)
 {
 	const char* env = std::getenv("DARLING_M68K_JIT");
@@ -82,7 +89,8 @@ std::unique_ptr<M68kJit> M68kJit::Create(void* engine, moira::Registers* reg, co
 }
 
 M68kJit::M68kJit(void* engine, moira::Registers* reg, const uint8_t* lowmem, uint32_t threshold)
-	: m_reg(reg), m_lowmem(lowmem), m_threshold(threshold), m_blocks(new m68k_jit::Block[kBlocks]()),
+	: m_reg(reg), m_lowmem(lowmem), m_threshold(threshold), m_slots(new m68k_jit::Slot[kSlots]()),
+	  m_blocks(new m68k_jit::Block[kBlocks]()),
 	  m_pool(new uint8_t[kPool]), m_arena(static_cast<uint8_t*>(::operator new(kArena, kArenaAlign)))
 {
 	m_state.engine = engine;
@@ -90,6 +98,7 @@ M68kJit::M68kJit(void* engine, moira::Registers* reg, const uint8_t* lowmem, uin
 
 M68kJit::~M68kJit()
 {
+	delete[] m_slots;
 	delete[] m_blocks;
 	delete[] m_pool;
 	::operator delete(m_arena, kArenaAlign);
@@ -97,15 +106,14 @@ M68kJit::~M68kJit()
 
 void M68kJit::Flush()
 {
+	std::memset(m_slots, 0, kSlots * sizeof(*m_slots));
 	for (size_t i = 0; i < kBlocks; i++)
-		m_blocks[i].nbytes = m_blocks[i].visits = 0;
-	m_used = 0;
+		m_blocks[i].nbytes = 0;
+	m_next = m_used = 0;
 }
 
 void M68kJit::Compile(m68k_jit::Block& b, uint32_t mask)
 {
-	if (kArena - m_used < kMaxCode)
-		Flush();
 	reinterpret_cast<Pool*>(m_pool)->used = sizeof(Pool);
 	const size_t size = m68k_jit::Translate(b, mask, m_lowmem, m_pool, m_arena + m_used, kArena - m_used);
 	m_used += (size + 15) & ~size_t { 15 };
@@ -118,30 +126,35 @@ bool M68kJit::Run(uint32_t pc, uint16_t opcode, uint16_t second, uint32_t mask, 
 	const uint32_t at = pc & mask;
 	if ((pc & 1) || at < M68K_LOWMEM_SIZE)
 		return false;
-	m68k_jit::Block& b = m_blocks[(pc >> 1) % kBlocks];
-	if (b.pc != pc)
+	m68k_jit::Slot* s = &m_slots[SlotOf(pc)];
+	if (s->pc != pc)
+		*s = { pc, 0, 0 };
+	m68k_jit::Block* found = Translated(pc);
+	if (found && (found->code ? !Unchanged(*found, at) : opcode != (found->source[0] << 8 | found->source[1])))
 	{
-		b.pc = pc;
-		b.nbytes = b.visits = 0;
+		found->nbytes = 0;
+		found = nullptr;
 	}
-	if (b.nbytes)
+	// the block was dropped, or has been taken for another address: the visits start again
+	if (!found && s->block)
+		s->visits = s->block = 0;
+	if (!found)
 	{
-		if (!b.code && opcode == (b.source[0] << 8 | b.source[1]))
+		if (++s->visits < m_threshold)
 			return false;
-		if (b.code)
+		if (kArena - m_used < kMaxCode)
 		{
-			if (!Unchanged(b, at))
-				b.nbytes = b.visits = 0;
+			Flush();
+			s->pc = pc;
 		}
-		else
-			b.nbytes = b.visits = 0;
+		found = &m_blocks[m_next];
+		s->block = static_cast<uint16_t>(m_next + 1);
+		m_next = (m_next + 1) % kBlocks;
+		found->pc = pc;
+		found->nbytes = 0;
+		Compile(*found, mask);
 	}
-	if (!b.nbytes)
-	{
-		if (++b.visits < m_threshold)
-			return false;
-		Compile(b, mask);
-	}
+	m68k_jit::Block& b = *found;
 	// the interpreter runs the two words that it has fetched, which a store may have changed since
 	if (!b.nbytes || !b.code || left < b.ninsns || opcode != (b.source[0] << 8 | b.source[1])
 		|| second != (b.source[2] << 8 | b.source[3]))
@@ -158,11 +171,11 @@ bool M68kJit::Run(uint32_t pc, uint16_t opcode, uint16_t second, uint32_t mask, 
 		// On into the next block where Run would run it too; anything else is Run's. A slot with a translation is one that
 		// Run accepted under this mask (Flush at a change), so its pc is even and not in low memory.
 		const uint32_t to = m_state.next;
-		m68k_jit::Block& s = m_blocks[(to >> 1) % kBlocks];
-		if (s.pc != to || !s.nbytes || !s.code || m_state.left < s.ninsns || !Unchanged(s, to & mask))
+		m68k_jit::Block* const t = Translated(to);
+		if (!t || !t->code || m_state.left < t->ninsns || !Unchanged(*t, to & mask))
 			break;
 		m_links++;
-		n = &s;
+		n = t;
 	}
 	m_state.active = false;
 	// the first instruction was left to the interpreter
@@ -172,6 +185,15 @@ bool M68kJit::Run(uint32_t pc, uint16_t opcode, uint16_t second, uint32_t mask, 
 	left = m_state.left;
 	next = m_state.next;
 	return true;
+}
+
+m68k_jit::Block* M68kJit::Translated(uint32_t pc) const
+{
+	const m68k_jit::Slot& s = m_slots[SlotOf(pc)];
+	if (s.pc != pc || !s.block)
+		return nullptr;
+	m68k_jit::Block& b = m_blocks[s.block - 1];
+	return b.pc == pc && b.nbytes ? &b : nullptr;
 }
 
 // read in place, under the run's fault guard: a fault goes on at DroppedBlock
@@ -189,7 +211,7 @@ bool M68kJit::DroppedBlock(uint64_t& left, uint32_t& next, bool& chained)
 {
 	if (!m_comparing)
 		return false;
-	m_comparing->nbytes = m_comparing->visits = 0;
+	m_comparing->nbytes = 0;
 	m_comparing = nullptr;
 	// active only between the blocks of a chain
 	chained = m_state.active;
