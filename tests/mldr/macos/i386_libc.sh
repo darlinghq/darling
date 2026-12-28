@@ -82,7 +82,7 @@ mut_host() {
 	# shellcheck disable=SC2086
 	eval c++ "$FLAGS" -I'"$FEX_DIR"' -I'"$MLDR"' -Wno-unused-parameter -fno-color-diagnostics \
 		-o '"$bin"' '"$src"' '"$OUT/host/macho_map.o"' '"$OUT/host/gmem.o"' \
-		'"$OUT/host/binder.o"' '"$OUT/host/guest_sys.o"' $LIBS 2>"$bin.log" || { cat "$bin.log"; fail "mutation $name build failed"; }
+		'"$OUT/host/binder.o"' '"$OUT/host/guest_sys.o"' '"$OUT/host/winalloc.o"' $LIBS 2>"$bin.log" || { cat "$bin.log"; fail "mutation $name build failed"; }
 	codesign -s - -f "$bin" 2>/dev/null
 	if [ "$mode" = pty ]; then
 		run_pty "$bin" --mode i386 --libsystem "$LIB" "$OUT/libc_test" pty > "$OUT/m_$name.out" || rc=$?

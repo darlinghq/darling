@@ -22,7 +22,7 @@ bound() { perl -e 'alarm 30; exec @ARGV' -- "$@"; }
 
 echo "== 1. build and run ppc_mach_unit (-O2)"
 clang -arch arm64 -O2 -Wall -Wextra -Werror -Wcast-align -Wstrict-aliasing=2 \
-	-I"$MLDR" -I"$REPO/src/startup/mldr" "$MLDR/ppc_mach.c" "$MLDR/gmem.c" "$HERE/ppc_mach_unit.c" -o "$M5/ppc_mach_unit"
+	-I"$MLDR" -I"$REPO/src/startup/mldr" "$MLDR/ppc_mach.c" "$MLDR/guest_sys.c" "$MLDR/winalloc.c" "$MLDR/gmem.c" "$HERE/ppc_mach_unit.c" -o "$M5/ppc_mach_unit"
 bound "$M5/ppc_mach_unit"
 
 echo "== 2. build echo_service (-O2), ppcg_host (Release), PPC libSystem (55 exports), and mach_m5_guest (-O2)"

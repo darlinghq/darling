@@ -112,7 +112,7 @@ mut_probe() { # NAME WANT_RC WANT_ZERO_KEY PY_SUB
 	# shellcheck disable=SC2086
 	eval c++ "$FLAGS" -I'"$FEX_DIR"' -I'"$MLDR"' -Wno-unused-parameter -fno-color-diagnostics \
 		-o '"$bin"' '"$src"' '"$OUT/host/macho_map.o"' '"$OUT/host/gmem.o"' \
-		'"$OUT/host/binder.o"' '"$OUT/host/guest_sys.o"' $LIBS 2>"$bin.log" || { cat "$bin.log"; exit 6; }
+		'"$OUT/host/binder.o"' '"$OUT/host/guest_sys.o"' '"$OUT/host/winalloc.o"' $LIBS 2>"$bin.log" || { cat "$bin.log"; exit 6; }
 	codesign -s - -f "$bin" 2>/dev/null
 	perl -e 'alarm 20; exec @ARGV' "$bin" --mode i386 --libsystem "$LIB" "$OUT/mach_test" "$REF_HI" > "$OUT/m_$name.out" 2> "$OUT/m_$name.err" || rc=$?
 	if [ "$rc" != "$want_rc" ] || ! grep -qx "$want_key=0" "$OUT/m_$name.out"; then

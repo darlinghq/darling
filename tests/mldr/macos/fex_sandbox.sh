@@ -29,7 +29,7 @@ link_canary() { # BUILD_DIR OUT_BIN
 	# shellcheck disable=SC2086
 	eval c++ "$flags" -DFEX_SANDBOX_CANARY_TEST -I'"$MLDR"' -Wno-unused-parameter -fno-color-diagnostics \
 		-o '"$bin"' '"$FEX_DIR/fex_host.cpp"' '"$FEX_OUT/macho_map.o"' '"$FEX_OUT/gmem.o"' \
-		'"$FEX_OUT/binder.o"' '"$FEX_OUT/guest_sys.o"' $libs 2>"$bin.log" || { cat "$bin.log"; exit 2; }
+		'"$FEX_OUT/binder.o"' '"$FEX_OUT/guest_sys.o"' '"$FEX_OUT/winalloc.o"' $libs 2>"$bin.log" || { cat "$bin.log"; exit 2; }
 	codesign -s - -f "$bin" 2>/dev/null
 }
 

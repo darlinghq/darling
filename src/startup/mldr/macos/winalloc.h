@@ -7,6 +7,11 @@
  * a call that is paired with a gmem_map/gmem_unmap or a rollback win_free is one unit: take the lock before the
  * win_alloc and release it after the gmem result is known, so no other thread sees the half-done state. A call
  * without the lock prints a message and aborts, in release builds too.
+ * Lock order: win_lock, then gmem's lock (a leaf, also taken under FEX's invalidation mutex, which FEX holds while it
+ * compiles). So never call into the emulator (guest_sys_invalidate included) with win_lock or gmem's lock held, and
+ * never take win_lock in a callback FEX makes while compiling (QueryGuestExecutableRange, NeedsCodeValidation,
+ * CanReadGuestCode, GuardedCodeViews): those use only gmem_query, gmem_check, gmem_host_prot and gmem_host_sync. gmem
+ * calls under win_lock are fine: none of them calls back into guest_sys or waits for another guest thread.
  *
  * Owners: any nonzero uint32 tag. WIN_OWNER_GUEST is the guest's mmap; the bridge gives every record its own tag
  * (WIN_OWNER_BRIDGE_BASE + record id), so a stale win_free by a record that lost its range to the guest and whose

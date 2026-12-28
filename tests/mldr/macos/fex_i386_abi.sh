@@ -26,6 +26,7 @@ if [ "${SKIP_FEX_BUILD:-0}" = 1 ]; then
 			-I"$MLDR" -I"$REPO/src/startup/mldr" -c "$MLDR/$f.c" -o "$OUT/host/$f.o"
 	done
 	clang -arch arm64 -O2 -Wall -Wextra -Werror -I"$MLDR" -c "$MLDR/guest_sys.c" -o "$OUT/host/guest_sys.o"
+	clang -O2 -Wall -Wextra -Werror -I"$MLDR" -c "$MLDR/winalloc.c" -o "$OUT/host/winalloc.o"
 fi
 FLAGS="$(ninja -C "$B" -t commands FEXCore | grep 'Interface/Core/Core.cpp$' | sed -e 's|^[^ ]* ||' -e 's| -MD .*||' || true)"
 [ -n "$FLAGS" ] || { echo "FAIL: cannot read FEXCore compile flags from $B"; exit 2; }
@@ -34,7 +35,7 @@ if [ "${SKIP_FEX_BUILD:-0}" = 1 ]; then
 	# shellcheck disable=SC2086
 	eval c++ "$FLAGS" -I'"$FEX_DIR"' -I'"$MLDR"' -Wno-unused-parameter -fno-color-diagnostics \
 		-o '"$HOST"' '"$FEX_DIR/fex_host.cpp"' '"$OUT/host/macho_map.o"' '"$OUT/host/gmem.o"' \
-		'"$OUT/host/binder.o"' '"$OUT/host/guest_sys.o"' $LIBS 2>"$OUT/host/host-build.log" || { cat "$OUT/host/host-build.log"; exit 1; }
+		'"$OUT/host/binder.o"' '"$OUT/host/guest_sys.o"' '"$OUT/host/winalloc.o"' $LIBS 2>"$OUT/host/host-build.log" || { cat "$OUT/host/host-build.log"; exit 1; }
 	codesign -s - -f "$HOST" 2>/dev/null
 fi
 
@@ -126,7 +127,7 @@ mut_probe() { # NAME WANT_RC PY_SUB
 	# shellcheck disable=SC2086
 	eval c++ "$FLAGS" -I'"$FEX_DIR"' -I'"$MLDR"' -Wno-unused-parameter -fno-color-diagnostics \
 		-o '"$bin"' '"$src"' '"$OUT/host/macho_map.o"' '"$OUT/host/gmem.o"' \
-		'"$OUT/host/binder.o"' '"$OUT/host/guest_sys.o"' $LIBS 2>"$bin.log" || { cat "$bin.log"; exit 6; }
+		'"$OUT/host/binder.o"' '"$OUT/host/guest_sys.o"' '"$OUT/host/winalloc.o"' $LIBS 2>"$bin.log" || { cat "$bin.log"; exit 6; }
 	codesign -s - -f "$bin" 2>/dev/null
 	rm -f "$OUT/rw.bin"
 	rc="$(run_abi "$bin" "$OUT/m_$name")"

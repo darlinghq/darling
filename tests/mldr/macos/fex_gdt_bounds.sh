@@ -98,7 +98,7 @@ cmp -s "$FEX_DIR/fex_host.cpp" "$MSRC" && { echo "FAIL: mutation gdt32 changed n
 # shellcheck disable=SC2086
 eval c++ "$FLAGS" -I'"$FEX_DIR"' -I'"$MLDR"' -Wno-unused-parameter -fno-color-diagnostics \
 	-o '"$MBIN"' '"$MSRC"' '"$HOST_OUT/macho_map.o"' '"$HOST_OUT/gmem.o"' \
-	'"$HOST_OUT/binder.o"' '"$HOST_OUT/guest_sys.o"' $LIBS 2>"$MBIN.log" || { cat "$MBIN.log"; exit 6; }
+	'"$HOST_OUT/binder.o"' '"$HOST_OUT/guest_sys.o"' '"$HOST_OUT/winalloc.o"' $LIBS 2>"$MBIN.log" || { cat "$MBIN.log"; exit 6; }
 codesign -s - -f "$MBIN"
 rc="$(run_guest "$MBIN" i386 "$SB/guests/i386_gdt.bin" "$SB/m_gdt32")"
 { [ "$rc" = 70 ] && grep -q '^fex_host: guest memory fault: signal SIGBUS .*outside the guest window), pc in JIT code buffer: 1$' "$SB/m_gdt32.err"; } || {

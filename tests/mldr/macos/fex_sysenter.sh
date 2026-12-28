@@ -54,7 +54,7 @@ mut_probe() { # NAME PY_SUB GUEST WANT_CHECK
 	# shellcheck disable=SC2086
 	eval c++ "$FLAGS" -I'"$FEX_DIR"' -I'"$MLDR"' -Wno-unused-parameter -fno-color-diagnostics \
 		-o '"$bin"' '"$src"' '"$FEX_OUT/macho_map.o"' '"$FEX_OUT/gmem.o"' \
-		'"$FEX_OUT/binder.o"' '"$FEX_OUT/guest_sys.o"' $LIBS 2>"$bin.log" || { cat "$bin.log"; exit 6; }
+		'"$FEX_OUT/binder.o"' '"$FEX_OUT/guest_sys.o"' '"$FEX_OUT/winalloc.o"' $LIBS 2>"$bin.log" || { cat "$bin.log"; exit 6; }
 	codesign -s - -f "$bin" 2>/dev/null
 	rc="$(run_guest "$bin" i386 "$SB/guests/$guest.bin" "$SB/m_$name")"
 	case "$want" in

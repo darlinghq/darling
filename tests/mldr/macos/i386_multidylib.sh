@@ -58,6 +58,7 @@ build_mldr() { # MLDR_DIR
 			-I"$mdir" -I"$REPO/src/startup/mldr" -c "$mdir/$f.c" -o "$OUT/host/$f.o"
 	done
 	clang -arch arm64 -O2 -Wall -Wextra -Werror -I"$mdir" -c "$mdir/guest_sys.c" -o "$OUT/host/guest_sys.o"
+	clang -O2 -Wall -Wextra -Werror -I"$mdir" -c "$mdir/winalloc.c" -o "$OUT/host/winalloc.o"
 }
 build_host() { # MLDR_DIR HOST_SRC OUT_BIN
 	local mdir="$1" hsrc="$2" hbin="$3"
@@ -65,7 +66,7 @@ build_host() { # MLDR_DIR HOST_SRC OUT_BIN
 	# shellcheck disable=SC2086
 	eval c++ "$FLAGS" -I'"$FEX_DIR"' -I'"$mdir"' -Wno-unused-parameter -fno-color-diagnostics \
 		-o '"$hbin"' '"$hsrc"' '"$OUT/host/macho_map.o"' '"$OUT/host/gmem.o"' \
-		'"$OUT/host/binder.o"' '"$OUT/host/guest_sys.o"' $LIBS 2>"$OUT/host_build.log" || { tail -30 "$OUT/host_build.log"; return 1; }
+		'"$OUT/host/binder.o"' '"$OUT/host/guest_sys.o"' '"$OUT/host/winalloc.o"' $LIBS 2>"$OUT/host_build.log" || { tail -30 "$OUT/host_build.log"; return 1; }
 	codesign -s - -f "$hbin" 2>/dev/null
 }
 HOST="$OUT/host/fex_host"

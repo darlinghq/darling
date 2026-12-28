@@ -3,6 +3,7 @@
  * Public Mach ABI structs and host -lSystem APIs only; zero APSL-2.0 source, zero private SDK headers. */
 #include "ppc_mach.h"
 #include "gmem.h"
+#include <errno.h>
 #include <stddef.h>
 #include <string.h>
 
@@ -147,21 +148,14 @@ static kern_return_t handle_vm_allocate(struct ppc_mach_ctx *ctx, const uint32_t
 	if ((args[3] & ~1u) != 0) return KERN_INVALID_ARGUMENT;
 	if (args[2] == 0) return KERN_SUCCESS;
 	uint64_t rlen = ((uint64_t)args[2] + GMEM_PAGE - 1) & ~(uint64_t)(GMEM_PAGE - 1);
-	uint64_t at;
-	if (args[3] & 1u) {
-		if (!ctx->mmap_next) return KERN_INVALID_ARGUMENT;
-		at = (*ctx->mmap_next + GMEM_PAGE - 1) & ~(uint64_t)(GMEM_PAGE - 1);
-		if (at < ctx->mmap_lo) at = ctx->mmap_lo;
-		if (at > ctx->mmap_hi || rlen > ctx->mmap_hi - at) return KERN_NO_SPACE;
-	} else {
-		uint32_t req = be32(ctx->win + args[1]);
+	uint64_t at = 0, req = 0;
+	if (!(args[3] & 1u)) {
+		req = be32(ctx->win + args[1]);
 		if (req < GUEST_MIN_FIXED_ADDR || (req & (GMEM_PAGE - 1))) return KERN_INVALID_ADDRESS;
 		if (req >= ctx->win_size || rlen > ctx->win_size - req) return KERN_NO_SPACE;
-		at = req;
 	}
-	long r = gmem_map((uint64_t)(ctx->win + at), rlen, GMEM_PROT_READ | GMEM_PROT_WRITE, GMEM_MAP_PRIVATE | GMEM_MAP_ANON, -1, 0);
-	if (r < 0) return (r == GMEM_EEXIST) ? KERN_NO_SPACE : KERN_FAILURE;
-	if (args[3] & 1u) *ctx->mmap_next = at + rlen;
+	int e = guest_sys_vm_alloc(ctx->gs, (args[3] & 1u) != 0, req, rlen, 0, &at);
+	if (e) return (e == ENOMEM || e == EEXIST) ? KERN_NO_SPACE : KERN_FAILURE;
 	put32_be(ctx->win + args[1], (uint32_t)at);
 	return KERN_SUCCESS;
 }
@@ -172,7 +166,7 @@ static kern_return_t handle_vm_deallocate(struct ppc_mach_ctx *ctx, const uint32
 	if (args[2] == 0) return KERN_SUCCESS;
 	uint64_t rlen = ((uint64_t)args[2] + GMEM_PAGE - 1) & ~(uint64_t)(GMEM_PAGE - 1);
 	if ((args[1] & (GMEM_PAGE - 1)) || args[1] >= ctx->win_size || rlen > ctx->win_size - args[1]) return KERN_INVALID_ADDRESS;
-	return gmem_unmap((uint64_t)(ctx->win + args[1]), rlen) < 0 ? KERN_INVALID_ADDRESS : KERN_SUCCESS;
+	return guest_sys_vm_free(ctx->gs, args[1], rlen) ? KERN_INVALID_ADDRESS : KERN_SUCCESS;
 }
 
 /* Intercepts kobject MIG calls to mach_task_self() so host 7-arg mach_msg() never triggers EXC_GUARD on macOS 26.1. */

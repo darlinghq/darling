@@ -7,13 +7,14 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* winalloc owner of a range gmem_unmap has unmapped and whose hook has not run yet (private to guest_sys_munmap) */
+#define GS_OWNER_DYING 2u
+
 struct guest_sys {
 	uint8_t *win;
 	uint64_t win_size;
 	bool use_gmem;
 	bool allow_shared_fixed;
-	uint64_t mmap_next;
-	uint64_t mmap_hi;
 	/* Called after guest-visible memory changed (guest addresses): the emulator drops translations of it. NULL: none. */
 	void (*invalidate)(uint64_t addr, uint64_t len);
 	bool fds[256];
@@ -53,6 +54,19 @@ int guest_sys_pipe(struct guest_sys *gs, uint64_t *r0, uint64_t *r1);
 int guest_sys_kill(const struct guest_sys *gs, int32_t pid, int32_t sig, uint64_t posix, const char *pc_name, uint64_t pc);
 int guest_sys_fcntl_check(struct guest_sys *gs, uint64_t fd_arg, int cmd, uint64_t arg, const char *pc_name, uint64_t pc, int *out_fd, uint64_t *out_ret);
 int guest_sys_ioctl_check(const struct guest_sys *gs, uint64_t fd_arg, uint32_t cmd, const char *pc_name, uint64_t pc, int *out_fd);
+/* The window area the allocator hands out from: [lo, hi) of guest addresses, multiples of GMEM_PAGE. Forgets every range. */
+int guest_sys_win_init(struct guest_sys *gs, uint64_t lo, uint64_t hi);
+/* All return 0 or a Darwin errno. With a full range table (or one free
+ * entry, when the middle of a range goes) munmap still returns 0 after the pages are gone, and the range
+ * stays owned (leaked, never reused): a refused free is safe, a reused range that was still mapped is not. */
+int guest_sys_munmap(struct guest_sys *gs, uint64_t addr, uint64_t len);
+/* Mach vm_allocate. anywhere: a range is picked and req is ignored; align is in bytes, a power of two, applied to the
+ * guest address; 0 means GMEM_PAGE, anything else (or less than a page) is EINVAL with nothing changed. Not anywhere:
+ * req must be GMEM_PAGE aligned and in the window, align is ignored and the caller checks its own mask.
+ * ENOMEM: no room, EEXIST: the fixed range overlaps a mapping, EIO: gmem refused it. With fewer than two free entries in
+ * the range table every fixed request gets ENOMEM, also one that needs no entry or that overlaps. */
+int guest_sys_vm_alloc(struct guest_sys *gs, bool anywhere, uint64_t req, uint64_t len, uint64_t align, uint64_t *at);
+int guest_sys_vm_free(struct guest_sys *gs, uint64_t addr, uint64_t len);
 void guest_sys_invalidate(const struct guest_sys *gs, uint64_t addr, uint64_t len); /* the one place that calls the hook */
 int guest_sys_mmap(struct guest_sys *gs, uint64_t addr, uint64_t len, uint64_t prot, uint64_t flags, int32_t fd, int64_t off, uint64_t *ret);
 

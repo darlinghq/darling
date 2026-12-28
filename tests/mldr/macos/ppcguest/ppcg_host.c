@@ -140,8 +140,6 @@ static struct guest_sys g_gs = {
 	.win_size = WINDOW_SIZE,
 	.use_gmem = true,
 	.allow_shared_fixed = false,
-	.mmap_next = MMAP_LO,
-	.mmap_hi = MMAP_HI,
 	.die_fn = gs_die,
 };
 
@@ -468,10 +466,8 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 		return err ? fail(cpu, err) : succeed(cpu, (uint32_t)at);
 	}
 	case SYS_munmap: { /* no g_gs.invalidate hook, on purpose: Dolphin verifies a block's code at entry unless ProtectCode marked the page read-only, and this host never calls it; if it ever does, install a darwin_ppc_invalidate */
-		uint64_t plen = ((uint64_t)a1 + GMEM_PAGE - 1) & ~(GMEM_PAGE - 1);
-		if ((a0 & (GMEM_PAGE - 1)) || a1 == 0 || a0 + plen > WINDOW_SIZE) return fail(cpu, EINVAL);
-		long r = gmem_unmap((uint64_t)g_gs.win + a0, plen);
-		return r < 0 ? fail(cpu, (int)-r) : succeed(cpu, 0);
+		int err = guest_sys_munmap(&g_gs, a0, a1);
+		return err ? fail(cpu, err) : succeed(cpu, 0);
 	}
 	case SYS_mprotect: {
 		uint64_t plen = ((uint64_t)a1 + GMEM_PAGE - 1) & ~(GMEM_PAGE - 1);
@@ -490,7 +486,7 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 	}
 	default:
 		if ((int32_t)no < 0) {
-			struct ppc_mach_ctx mctx = { g_gs.win, WINDOW_SIZE, &g_gs.mmap_next, MMAP_LO, MMAP_HI };
+			struct ppc_mach_ctx mctx = { g_gs.win, WINDOW_SIZE, &g_gs };
 			uint32_t margs[7] = { cpu->gpr[3], cpu->gpr[4], cpu->gpr[5], cpu->gpr[6], cpu->gpr[7], cpu->gpr[8], cpu->gpr[9] };
 			uint32_t mret = 0;
 			if (ppc_mach_trap(&mctx, (int32_t)no, margs, &mret)) {
@@ -653,6 +649,7 @@ static uint32_t load_macho(const char *path, uint32_t *sp)
 {
 	void *raw = mmap(NULL, 3 * WINDOW_SIZE, PROT_NONE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
 	if (raw == MAP_FAILED) die("reserve guest window: %s", strerror(errno));
+	if (guest_sys_win_init(&g_gs, MMAP_LO, MMAP_HI)) die("guest_sys_win_init failed");
 	g_gs.win = (uint8_t *)(((uintptr_t)raw + (1u << 20) + WINDOW_SIZE - 1) & ~(WINDOW_SIZE - 1)); /* PROT_NONE space on both sides */
 	if (munmap(g_gs.win, WINDOW_SIZE) != 0) die("release guest window: %s", strerror(errno));
 	long r = gmem_init((uint64_t)g_gs.win, WINDOW_SIZE);

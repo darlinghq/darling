@@ -68,7 +68,7 @@ constexpr uint64_t kGlue32 = 0x7f000000;                              // i386 Ma
 constexpr uint64_t kMmap32Lo = 0x40000000, kMmap32Hi = 0x7f000000;    // i386 guest mmap area
 constexpr uint64_t kStack64Lo = 0x200000000, kStack64Hi = 0x200100000; // x86_64 Mach-O guest stack
 constexpr uint64_t kGlue = 0x1f0000000;                               // x86_64 Mach-O start glue page
-constexpr uint64_t kMmapLo = 0x300000000, kMmapHi = 0x800000000;         // guest mmap area, bump allocated
+constexpr uint64_t kMmapLo = 0x300000000, kMmapHi = 0x800000000;         // guest mmap area, first-fit allocated (winalloc)
 constexpr uint64_t kStartBudget = 0x40000;                               // argv, envp and apple strings plus vectors
 constexpr uint64_t kGuestLoad = 0x10000;
 constexpr uint64_t kStackLo = 0x100000, kStackHi = 0x200000;
@@ -655,14 +655,7 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
     break;
   }
   case kSysMunmap: {
-    if ((a0 & (GMEM_PAGE - 1)) || a1 == 0 || !in_window(a0, (a1 + GMEM_PAGE - 1) & ~(GMEM_PAGE - 1))) {
-      err = EINVAL;
-      break;
-    }
-    const uint64_t ulen = (a1 + GMEM_PAGE - 1) & ~(GMEM_PAGE - 1);
-    long r = gmem_unmap(reinterpret_cast<uint64_t>(g_win) + a0, ulen);
-    if (r < 0) err = static_cast<int>(-r);
-    guest_sys_invalidate(&g_sys, a0, ulen); // whatever r is: gmem can fail after it unmapped
+    err = guest_sys_munmap(&g_sys, a0, a1);
     break;
   }
   case kSysReadv: case kSysWritev: {
@@ -1094,21 +1087,14 @@ kern_return_t handle_vm_allocate32(const uint32_t* args) {
   if (args[2] == 0) return KERN_SUCCESS;
   const uint64_t rlen = (static_cast<uint64_t>(args[2]) + GMEM_PAGE - 1) & ~static_cast<uint64_t>(GMEM_PAGE - 1);
   uint64_t at = 0;
-  if (args[3] & 1u) {
-    at = (g_sys.mmap_next + GMEM_PAGE - 1) & ~static_cast<uint64_t>(GMEM_PAGE - 1);
-    if (at < kMmap32Lo) at = kMmap32Lo;
-    if (at > g_sys.mmap_hi || rlen > g_sys.mmap_hi - at) return KERN_NO_SPACE;
-  } else {
-    uint32_t req = 0;
+  uint32_t req = 0;
+  if (!(args[3] & 1u)) {
     read_guest_mem(args[1], &req, 4);
     if (req < kGuestMinFixedAddr || (req & (GMEM_PAGE - 1))) return KERN_INVALID_ADDRESS;
     if (!in_window(req, rlen)) return KERN_NO_SPACE;
-    at = req;
   }
-  const long r = gmem_map(reinterpret_cast<uint64_t>(g_win) + at, rlen, GMEM_PROT_READ | GMEM_PROT_WRITE,
-                          GMEM_MAP_PRIVATE | GMEM_MAP_ANON, -1, 0);
-  if (r < 0) return r == GMEM_EEXIST ? KERN_NO_SPACE : KERN_FAILURE;
-  if (args[3] & 1u) g_sys.mmap_next = at + rlen;
+  const int e = guest_sys_vm_alloc(&g_sys, (args[3] & 1u) != 0, req, rlen, 0, &at);
+  if (e) return e == ENOMEM || e == EEXIST ? KERN_NO_SPACE : KERN_FAILURE;
   const uint32_t out = static_cast<uint32_t>(at);
   write_guest_mem(args[1], &out, 4);
   return KERN_SUCCESS;
@@ -1120,9 +1106,7 @@ kern_return_t handle_vm_deallocate32(const uint32_t* args) {
   if (args[2] == 0) return KERN_SUCCESS;
   const uint64_t rlen = (static_cast<uint64_t>(args[2]) + GMEM_PAGE - 1) & ~static_cast<uint64_t>(GMEM_PAGE - 1);
   if ((args[1] & (GMEM_PAGE - 1)) || !in_window(args[1], rlen)) return KERN_INVALID_ADDRESS;
-  const long r = gmem_unmap(reinterpret_cast<uint64_t>(g_win) + args[1], rlen);
-  guest_sys_invalidate(&g_sys, args[1], rlen);
-  return r < 0 ? KERN_INVALID_ADDRESS : KERN_SUCCESS;
+  return guest_sys_vm_free(&g_sys, args[1], rlen) ? KERN_INVALID_ADDRESS : KERN_SUCCESS;
 }
 
 kern_return_t handle_mach_msg32(const uint32_t* args) {
@@ -2013,8 +1997,7 @@ uint64_t load_macho(const char* path) {
   g_sys.win_size = size;
   g_sys.use_gmem = true;
   g_sys.allow_shared_fixed = true;
-  g_sys.mmap_next = g_is32 ? kMmap32Lo : kMmapLo;
-  g_sys.mmap_hi = g_is32 ? kMmap32Hi : kMmapHi;
+  if (guest_sys_win_init(&g_sys, g_is32 ? kMmap32Lo : kMmapLo, g_is32 ? kMmap32Hi : kMmapHi)) die("guest_sys_win_init failed");
   g_sys.invalidate = fex_invalidate;
   g_sys.die_fn = die;
   g_nloaded = 0;

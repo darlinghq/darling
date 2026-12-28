@@ -85,10 +85,9 @@ int main(int argc, char **argv)
 		.win_size = win_size,
 		.use_gmem = true,
 		.allow_shared_fixed = true,
-		.mmap_next = 0x100000,
-		.mmap_hi = 0x800000,
 		.die_fn = die_test,
 	};
+	assert(guest_sys_win_init(&gs, 0x100000, 0x800000) == 0);
 
 	/* window bounds and overflow */
 	assert(guest_sys_in_window(&gs, 0, 16));
@@ -241,7 +240,7 @@ int main(int argc, char **argv)
 EOF
 mkdir -p "$OUT/scratch"
 clang -arch arm64 -O2 -Wall -Wextra -Werror -fno-builtin -fno-stack-protector -ffreestanding -I"$MLDR" -c "$MLDR/gmem.c" -o "$OUT/gmem.o"
-clang -arch arm64 -O2 -Wall -Wextra -Werror -I"$MLDR" "$OUT/unit.c" "$MLDR/guest_sys.c" "$OUT/gmem.o" -o "$OUT/unit"
+clang -O2 -Wall -Wextra -Werror -I"$MLDR" "$OUT/unit.c" "$MLDR/guest_sys.c" "$MLDR/winalloc.c" "$OUT/gmem.o" -o "$OUT/unit"
 "$OUT/unit" "$OUT/scratch"
 echo "  ok: guest_sys.{h,c} C unit suite passed at -O2"
 # gmem_map and gmem_unmap are renamed for guest_sys.c and unit2.c only, so unit2 can fail the map after the fixed-map unmap, and make the unmap report an error after it unmapped
@@ -279,7 +278,8 @@ int main(void)
 	assert(raw != MAP_FAILED);
 	win = (uint8_t *)(((uintptr_t)raw + GMEM_HOST_PAGE - 1) & ~(GMEM_HOST_PAGE - 1));
 	assert(munmap(win, win_size) == 0 && gmem_init((uint64_t)win, win_size) == 0);
-	struct guest_sys gs = { .win = win, .win_size = win_size, .use_gmem = true, .allow_shared_fixed = true, .mmap_next = 0x100000, .mmap_hi = 0x800000, .invalidate = hook };
+	struct guest_sys gs = { .win = win, .win_size = win_size, .use_gmem = true, .allow_shared_fixed = true, .invalidate = hook };
+	assert(guest_sys_win_init(&gs, 0x100000, 0x800000) == 0);
 	uint64_t a = 0;
 	assert(guest_sys_mmap(&gs, 0x400000, 4096, 3, GS_MAP_FIXED | GS_MAP_PRIVATE | GS_MAP_ANON, -1, 0, &a) == 0);
 	rec.n = 0;
@@ -292,7 +292,7 @@ int main(void)
 	return 0;
 }
 EOF
-clang -O2 -Wall -Wextra -Werror -I"$MLDR" -Dgmem_map=fake_gmem_map -Dgmem_unmap=fake_gmem_unmap "$OUT/unit2.c" "$MLDR/guest_sys.c" "$OUT/gmem.o" -o "$OUT/unit2"
+clang -O2 -Wall -Wextra -Werror -I"$MLDR" -Dgmem_map=fake_gmem_map -Dgmem_unmap=fake_gmem_unmap "$OUT/unit2.c" "$MLDR/guest_sys.c" "$MLDR/winalloc.c" "$OUT/gmem.o" -o "$OUT/unit2"
 "$OUT/unit2"
 echo "  ok: the invalidate hook runs after a failed replacement map and after an unmap error that followed the unmap"
 

@@ -4,6 +4,8 @@
 #ifndef MACMLDR_PPC_MACH_H
 #define MACMLDR_PPC_MACH_H
 
+#include "guest_sys.h"
+
 #include <mach/mach.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -13,9 +15,7 @@ enum { PPC_MACH_MSG_MAX = 8192, PPC_MACH_MAX_DESC = 16 };
 struct ppc_mach_ctx {
 	uint8_t *win;
 	uint64_t win_size;
-	uint64_t *mmap_next; /* the guest_sys cursor: one owner, shared with the BSD mmap path */
-	uint32_t mmap_lo;
-	uint32_t mmap_hi;
+	struct guest_sys *gs; /* owns the window area: one allocator for the BSD mmap and Mach paths */
 };
 
 /* Swap nwords 32-bit values after an 8-byte NDR record when int_rep (byte 4: 0 BE, 1 LE) differs from target_int_rep. */

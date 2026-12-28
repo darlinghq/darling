@@ -32,6 +32,7 @@ build_mldr() { # MLDR_DIR OUT_OBJ_DIR
 			-I"$mdir" -I"$REPO/src/startup/mldr" -c "$mdir/$f.c" -o "$odir/$f.o"
 	done
 	clang -arch arm64 -O2 -Wall -Wextra -Werror -I"$mdir" -c "$mdir/guest_sys.c" -o "$odir/guest_sys.o"
+	clang -O2 -Wall -Wextra -Werror -I"$mdir" -c "$mdir/winalloc.c" -o "$odir/winalloc.o"
 }
 
 build_host() { # MLDR_DIR HOST_SRC OUT_OBJ_DIR OUT_BIN [REUSE_OBJS]
@@ -42,7 +43,7 @@ build_host() { # MLDR_DIR HOST_SRC OUT_OBJ_DIR OUT_BIN [REUSE_OBJS]
 	# shellcheck disable=SC2086
 	eval c++ "$FLAGS" -I'"$FEX_DIR"' -I'"$mdir"' -Wno-unused-parameter -fno-color-diagnostics \
 		-o '"$hbin"' '"$hsrc"' '"$odir/macho_map.o"' '"$odir/gmem.o"' \
-		'"$odir/binder.o"' '"$odir/guest_sys.o"' $LIBS 2>"$hbin.log" || { tail -30 "$hbin.log"; return 1; }
+		'"$odir/binder.o"' '"$odir/guest_sys.o"' '"$odir/winalloc.o"' $LIBS 2>"$hbin.log" || { tail -30 "$hbin.log"; return 1; }
 	codesign -s - -f "$hbin" 2>/dev/null
 }
 
@@ -90,8 +91,6 @@ int main(void)
 		.win_size = win_size,
 		.use_gmem = true,
 		.allow_shared_fixed = true,
-		.mmap_next = 0x100000,
-		.mmap_hi = 0x800000,
 		.die_fn = die_test,
 	};
 	char buf[64];
@@ -129,7 +128,7 @@ int main(void)
 	return 0;
 }
 EOF
-clang -arch arm64 -O2 -Wall -Wextra -Werror -I"$MLDR" "$OUT/path_unit.c" "$MLDR/guest_sys.c" "$HOST_OUT/gmem.o" -o "$OUT/path_unit"
+clang -O2 -Wall -Wextra -Werror -I"$MLDR" "$OUT/path_unit.c" "$MLDR/guest_sys.c" "$MLDR/winalloc.c" "$HOST_OUT/gmem.o" -o "$OUT/path_unit"
 "$OUT/path_unit"
 echo "  ok: guest_sys_path() window bounds and guest_sys_opens_dev_fd() bypass checks passed"
 

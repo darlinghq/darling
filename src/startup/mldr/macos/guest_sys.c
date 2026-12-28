@@ -2,6 +2,7 @@
 /* Shared guest address window, fd table, and Darwin syscall policy for macOS harnesses (fex_host, ppcg_host). */
 #include "guest_sys.h"
 #include "gmem.h"
+#include "winalloc.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -243,21 +244,114 @@ int guest_sys_mmap(struct guest_sys *gs, uint64_t addr, uint64_t len, uint64_t p
 		if (!S_ISREG(st.st_mode)) return ENODEV;
 		if ((fl & O_ACCMODE) == O_WRONLY || (shared && (prot & 2) && (fl & O_ACCMODE) != O_RDWR)) return EACCES;
 	}
-	uint64_t at = (gs->mmap_next + unit - 1) & ~(unit - 1);
+	uint64_t at = 0;
+	unsigned gprot = (unsigned)(prot & 3) | (prot & 4 ? GMEM_PROT_READ : 0);
+	unsigned gflags = (shared ? GMEM_MAP_SHARED : GMEM_MAP_PRIVATE) | (flags & GS_MAP_ANON ? GMEM_MAP_ANON : 0);
+	long r;
 	if (flags & GS_MAP_FIXED) {
 		if (addr & (unit - 1)) return EINVAL;
 		if (!guest_sys_in_window(gs, addr, rlen)) return ENOMEM;
 		at = addr;
-		gmem_unmap((uint64_t)gs->win + at, rlen); /* its result is not trusted either way: it can fail after it unmapped */
+		/* One hold of win_lock over reserve, unmap, map and rollback: a munmap or another fixed map of the range between
+		 * the steps would otherwise free or remap what this call is still building. */
+		win_lock();
+		int wr = win_reserve(at, rlen, WIN_OWNER_GUEST);
+		long ur = wr ? 0 : gmem_unmap((uint64_t)gs->win + at, rlen); /* it can fail after it unmapped, so the hook runs either way */
+		r = wr ? 0 : gmem_map((uint64_t)gs->win + at, rlen, gprot, gflags, hfd, (long)off);
+		/* Free only a range known to be unmapped: after a refused or failed unmap it may still be mapped, and a
+		 * leaked range is safe where a reused one is not. */
+		if (!wr && r < 0 && ur == 0) win_free(at, rlen, WIN_OWNER_ANY);
+		win_unlock();
+		if (wr) return ENOMEM;
+		guest_sys_invalidate(gs, at, rlen); /* also when the new map failed: the old pages may be gone */
 	} else {
-		if (at > gs->mmap_hi || rlen > gs->mmap_hi - at) return ENOMEM;
-		gs->mmap_next = at + rlen;
+		win_lock();
+		if (win_alloc(rlen, unit, WIN_OWNER_GUEST, &at) != 0) {
+			win_unlock();
+			return ENOMEM;
+		}
+		r = gmem_map((uint64_t)gs->win + at, rlen, gprot, gflags, hfd, (long)off);
+		if (r < 0) win_free(at, rlen, WIN_OWNER_ANY);
+		win_unlock();
 	}
-	unsigned gprot = (unsigned)(prot & 3) | (prot & 4 ? GMEM_PROT_READ : 0);
-	unsigned gflags = (shared ? GMEM_MAP_SHARED : GMEM_MAP_PRIVATE) | (flags & GS_MAP_ANON ? GMEM_MAP_ANON : 0);
-	long r = gmem_map((uint64_t)gs->win + at, rlen, gprot, gflags, hfd, (long)off);
-	if (flags & GS_MAP_FIXED) guest_sys_invalidate(gs, at, rlen); /* also when the new map failed: the old pages may be gone */
 	if (r < 0) return r == GMEM_EWXUNION ? EACCES : (int)(-r);
 	*ret = at;
 	return 0;
+}
+
+int guest_sys_win_init(struct guest_sys *gs, uint64_t lo, uint64_t hi)
+{
+	(void)gs;
+	win_lock();
+	int r = win_init(lo, hi);
+	win_unlock();
+	return r == 0 ? 0 : EINVAL;
+}
+
+/* A range stays owned until gmem_unmap succeeded and the hook ran, and any gmem_unmap error leaves it owned:
+ * GMEM_EINVAL cannot yet be told from a late host failure after a change, and a leaked range is safe where a reused
+ * one is not. The unmap and the retag to GS_OWNER_DYING are one hold of win_lock, so no other thread can map the range
+ * in between; a fixed map that takes it while the hook runs (the hook is outside the lock) makes it its own, and the
+ * final win_free then only releases what is still dying. A full table cannot take the retag: the range then stays
+ * owned by its old owner and munmap still returns 0. Overlapping munmaps share the one tag, so the first to finish may
+ * free the other's part before that one's hook ran: harmless while every map calls the hook too. */
+int guest_sys_munmap(struct guest_sys *gs, uint64_t addr, uint64_t len)
+{
+	if ((addr & (GMEM_PAGE - 1)) || len == 0 || len > gs->win_size) return EINVAL;
+	uint64_t rlen = (len + GMEM_PAGE - 1) & ~(uint64_t)(GMEM_PAGE - 1);
+	if (!guest_sys_in_window(gs, addr, rlen)) return EINVAL;
+	win_lock();
+	long r = gmem_unmap((uint64_t)gs->win + addr, rlen);
+	bool dying = r == 0 && win_reserve(addr, rlen, GS_OWNER_DYING) == 0; /* a guest munmap beats a bridge tag */
+	win_unlock();
+	guest_sys_invalidate(gs, addr, rlen); /* whatever r is: gmem can fail after it unmapped */
+	if (r < 0) return (int)-r;
+	if (dying) {
+		win_lock();
+		win_free(addr, rlen, GS_OWNER_DYING);
+		win_unlock();
+	}
+	return 0;
+}
+
+int guest_sys_vm_alloc(struct guest_sys *gs, bool anywhere, uint64_t req, uint64_t len, uint64_t align, uint64_t *at)
+{
+	uint64_t rlen = (len + GMEM_PAGE - 1) & ~(uint64_t)(GMEM_PAGE - 1);
+	const unsigned prot = GMEM_PROT_READ | GMEM_PROT_WRITE, fl = GMEM_MAP_PRIVATE | GMEM_MAP_ANON;
+	long r;
+	if (anywhere) {
+		if (!align) align = GMEM_PAGE;
+		if ((align & (align - 1)) || align < GMEM_PAGE) return EINVAL;
+	}
+	if (len == 0 || rlen < len) return ENOMEM;
+	if (anywhere) {
+		win_lock();
+		if (win_alloc(rlen, align, WIN_OWNER_GUEST, &req) != 0) {
+			win_unlock();
+			return ENOMEM;
+		}
+		r = gmem_map((uint64_t)gs->win + req, rlen, prot, fl, -1, 0);
+		if (r < 0) win_free(req, rlen, WIN_OWNER_ANY);
+		win_unlock();
+	} else {
+		if ((req & (GMEM_PAGE - 1)) || !guest_sys_in_window(gs, req, rlen)) return EINVAL;
+		win_lock(); /* map and reserve are one step: a thread allocating in between would be handed the new mapping's range */
+		/* a reservation adds at most two ranges: checked before the map, because a map that cannot be recorded would
+		 * have to be undone, and an undo that fails leaves pages mapped but unowned */
+		if (win_nranges() + 2 > win_capacity()) {
+			win_unlock();
+			return ENOMEM;
+		}
+		r = gmem_map((uint64_t)gs->win + req, rlen, prot, fl, -1, 0);
+		if (r >= 0 && win_reserve(req, rlen, WIN_OWNER_GUEST) != 0) r = GMEM_ENOMEM; /* cannot happen after the check */
+		win_unlock();
+	}
+	if (r < 0) return r == GMEM_EEXIST ? EEXIST : r == GMEM_ENOMEM ? ENOMEM : EIO;
+	*at = req;
+	return 0;
+}
+
+int guest_sys_vm_free(struct guest_sys *gs, uint64_t addr, uint64_t len)
+{
+	return guest_sys_munmap(gs, addr, len);
 }

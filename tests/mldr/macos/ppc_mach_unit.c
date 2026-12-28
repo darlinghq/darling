@@ -29,8 +29,9 @@ int main(void)
 	if (gr < 0) { fprintf(stderr, "FAIL: gmem_init %ld\n", gr); return 2; }
 	gr = gmem_map((uint64_t)(win + DATA_AT), 0x4000, GMEM_PROT_READ | GMEM_PROT_WRITE, GMEM_MAP_PRIVATE | GMEM_MAP_ANON, -1, 0);
 	if (gr < 0) { fprintf(stderr, "FAIL: gmem_map %ld\n", gr); return 2; }
-	uint64_t mmap_next = MMAP_LO;
-	struct ppc_mach_ctx ctx = { win, WIN_SZ, &mmap_next, MMAP_LO, MMAP_HI };
+	struct guest_sys gs = { .win = win, .win_size = WIN_SZ, .use_gmem = true };
+	if (guest_sys_win_init(&gs, MMAP_LO, MMAP_HI)) { fprintf(stderr, "FAIL: guest_sys_win_init\n"); return 2; }
+	struct ppc_mach_ctx ctx = { win, WIN_SZ, &gs };
 	int fail = 0;
 
 	/* 1. NDR swap BE -> LE -> BE + no-op (int_rep is byte 4, mig_encoding is byte 3) */
