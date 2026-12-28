@@ -317,6 +317,8 @@ if (COMPONENT_gui_stubs)
 	darling_add_unit(pfw-JetPack JetPack)
 	darling_add_unit(pfw-JetUI JetUI)
 	darling_add_unit(pfw-JetEngine JetEngine)
+	# After JetEngine, whose target it asks for.
+	darling_add_unit(pfw-_JetEngine_SwiftUI _JetEngine_SwiftUI)
 	darling_add_unit(pfw-KerberosHelper KerberosHelper)
 	darling_add_unit(pfw-LiftUI LiftUI)
 	darling_add_unit(pfw-LinkPresentationStyleSheetParsing LinkPresentationStyleSheetParsing)

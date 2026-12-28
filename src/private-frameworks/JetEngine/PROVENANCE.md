@@ -15,8 +15,8 @@ Without Swift the framework is a load-only image. With Swift it has the Swift mo
 | `sensitive` values appear as `<private>`, `traceableSensitive` ones with a per-process hash; lines go to `NSLog` | GUESS |
 | `ReplayLogger` keeps nothing | GUESS; no imported name reads it back |
 | `LocalPreferences` is the standard user defaults; a group prefixes its name and a dot; a value that is not a property list stays in memory | GUESS |
-| Events call each observer on the scheduler it named, `SyncEvent` inside `post` when that is the main queue on the main thread; an observer removed during a post is not called; a target is not retained and its entry is dropped at the next post | GUESS |
-| A transaction holds the store's recursive lock; a lens reads a missing value as `init()`; a path has one component, so `recursively` removes nothing more; an update that changes its own state from inside throws and keeps the inner change | GUESS |
+| Events call each observer on the scheduler it named, `SyncEvent` runs one inline, before `post` returns, only for the main queue on the main thread; an observer removed during a post is not called; a target is not retained and its entry is dropped at the next post | GUESS |
+| A transaction holds the store's recursive lock; a lens reads a missing value as `init()`; a path has one component, so `recursively` removes nothing more; when the closure of `updateValue` changes the same state itself (a nested `updateValue`), the inner change is kept and the outer call throws if it made a change of its own | GUESS |
 | `DiffableLens` is equal and hashed by an identifier that its maker gives | forced: a diffable data source needs `Hashable` items |
 | Events are built from the data and the context and kept, at most, in the in-memory recorder; nothing is sent; providers are dropped | GUESS |
 | Nothing measures impressions or page appearance; the value of `pageEndNotification` is our own name and nothing posts it | GUESS |
