@@ -772,9 +772,20 @@ static void report_state(struct run *r, struct tstate *t, uint32_t pc)
 	for (i = 0; i < count; i++) {
 		const struct recent *last = &r->recent[(r->nrecent - count + i) % 8];
 
-		if (last->stub < r->l->img.nstubs && r->l->img.stubs[last->stub].name != NULL)
-			fprintf(r->err, "  trap %s from %s\n", r->l->img.stubs[last->stub].name,
-				where(r, last->ret >= 2 ? last->ret - 2 : 0, at, sizeof at));
+		const uint8_t *word = NULL;
+
+		if (last->stub >= r->l->img.nstubs || r->l->img.stubs[last->stub].name == NULL)
+			continue;
+		if (last->ret >= 2) {
+			word = classic_image_at(&r->l->img, last->ret - 2, 2);
+			if (word == NULL)
+				word = cg_host(&r->l->env, last->ret - 2);
+		}
+		/* as for trap_site: a place is named only where a trap word stands */
+		if (word != NULL && readable_word(word) && (classic_get16(word) & 0xF000) == 0xA000)
+			fprintf(r->err, "  trap %s from %s\n", r->l->img.stubs[last->stub].name, where(r, last->ret - 2, at, sizeof at));
+		else
+			fprintf(r->err, "  trap %s\n", r->l->img.stubs[last->stub].name);
 	}
 }
 
