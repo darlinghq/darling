@@ -1159,7 +1159,7 @@ SetIntlResource	todo	IUSetIntl is obsolete (it sets 'INTL' resources, IM Text Ap
 IUMystery	todo	Multiversal's name for the undocumented selector 0x0012
 # The calls Darling's Carbon already implements (the Folder Manager, Alias Manager, Apple Event Manager, Drag Manager, icon utilities, List Manager,
 # TextEdit, colour conversions, Resource Manager FSp calls, process, script and text utilities). Those that take a procedure that stays registered
-# (Apple event handlers, the Drag Manager's handlers) have a larger pool of thunks (glue.py REGISTERED_UPPS).
+# (Apple event handlers, the Drag Manager's handlers) have a larger pool of thunks (glue.py STORED_UPPS).
 FindFolder	darling	Folder Manager over Darling's FindFolder	ptrs=none
 NewAlias	darling	Alias Manager over Darling's CarbonCore aliases	ptrs=none
 NewAliasMinimal	darling		ptrs=none
