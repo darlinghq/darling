@@ -28,6 +28,7 @@ namespace m68k_jit
 // one line for each family, emu_m68k_jit_<family>.cpp
 #define FAMILIES(F) \
 	F(Arith) \
+	F(Bitfield) \
 	F(Bits) \
 	F(Branch) \
 	F(Flow) \

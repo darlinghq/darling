@@ -19,6 +19,7 @@ uint32_t base;
 // one line for each family
 #define FAMILIES(F) \
 	F(arith) \
+	F(bitfield) \
 	F(bits) \
 	F(branch) \
 	F(flow) \
