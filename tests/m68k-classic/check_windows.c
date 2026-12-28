@@ -1113,6 +1113,50 @@ static void test_idle_wait(uint8_t *iw, uint8_t *is, uint8_t *event)
 
 /* What the run loop reports of the program's work between two polls (classic_windows.h). Runs last: once an engine has counted, the CPU
    time alone no longer refuses a wait, which the limits before check */
+static void *poll_elsewhere(void *event)
+{
+	poll_empty(1, 100, -1, event);
+	return NULL;
+}
+
+/* In a callback, the application's own or one that another thread runs, no call waits */
+static void test_idle_callback(uint8_t *event)
+{
+	unsigned before;
+	pthread_t t;
+
+	ready_to_wait(event);
+	before = until_calls;
+	classic_program_enter();
+	classic_program_enter();
+	poll_empty(1, 100, -1, event);
+	CHECK("idle callback: a poll in a callback does not wait", until_calls == before);
+	classic_program_leave();
+	CHECK("idle callback: another thread's poll does not wait",
+		pthread_create(&t, NULL, poll_elsewhere, event) == 0 && pthread_join(t, NULL) == 0 && until_calls == before);
+	poll_empty(1, 100, -1, event);
+	CHECK("idle callback: the application's own poll waits", until_calls == before + 1);
+	/* the program's own work counts for its next poll whatever a callback polls in between */
+	ready_to_wait(event);
+	classic_program_ran(60000);
+	classic_program_enter();
+	poll_empty(1, 100, -1, event);
+	classic_program_leave();
+	before = until_calls;
+	poll_empty(1, 100, -1, event);
+	CHECK("idle callback: own work outlives a callback's poll", until_calls == before);
+	ready_to_wait(event);
+	classic_program_ran(60000);
+	CHECK("idle callback: own work outlives another thread's poll",
+		pthread_create(&t, NULL, poll_elsewhere, event) == 0 && pthread_join(t, NULL) == 0
+		&& (before = until_calls, poll_empty(1, 100, -1, event), until_calls == before));
+	classic_program_leave();
+	ready_to_wait(event);
+	before = until_calls;
+	CHECK("idle callback: with the application off the engine another thread's poll does not wait",
+		pthread_create(&t, NULL, poll_elsewhere, event) == 0 && pthread_join(t, NULL) == 0 && until_calls == before);
+}
+
 static void test_idle_work(uint8_t *event)
 {
 	unsigned i, before, screen;
@@ -1155,6 +1199,7 @@ static void test_idle_work(uint8_t *event)
 		classic_program_worked();
 		poll_empty(1, 500, -1, event);
 		CHECK("idle work: a trap that does something quickly does not prevent the wait", until_calls == before + 1);
+		test_idle_callback(event);
 	}
 	mock_screen_on = 0;
 	fake_clock = 0;

@@ -45,6 +45,9 @@ void classic_GetCWMgrPort(void *port_out);
    trap that is not idle_neutral (classic_glue.h) */
 void classic_program_ran(uint32_t instructions);
 void classic_program_worked(void);
+/* Around each run of the application's thread on the engine: a second one inside the first is a callback, in which no call waits */
+void classic_program_enter(void);
+void classic_program_leave(void);
 void classic_screen_before(void);
 void classic_screen_after(void);
 /* InitWindows: sets the low-memory global GrayRgn (the desktop region) */

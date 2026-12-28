@@ -14,6 +14,9 @@ unsigned classic_test_worked;
 
 void classic_program_ran(uint32_t instructions) { classic_test_insns += instructions; }
 void classic_program_worked(void) { classic_test_worked++; }
+int classic_test_depth;
+void classic_program_enter(void) { classic_test_depth++; }
+void classic_program_leave(void) { classic_test_depth--; }
 
 void classic_driver_goodbye(void) { classic_test_goodbyes++; }
 int16_t classic_desk_open(const uint8_t *name) { (void)name; return 0; }

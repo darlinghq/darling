@@ -981,9 +981,23 @@ static int trap_is_neutral(const struct run *r, const struct tstate *t, uint32_t
 	return g != NULL && g->idle_neutral;
 }
 
+static int run_engine(struct run *r, struct tstate *t);
+
+static int pump(struct run *r, struct tstate *t)
+{
+	int st, own = t == &r->main;
+
+	if (own)
+		classic_program_enter();
+	st = run_engine(r, t);
+	if (own)
+		classic_program_leave();
+	return st;
+}
+
 /* Runs the engine on the register block of r until the 68k code returns to the return stub (PUMP_RETURN: the end of the application's
    entry point, or of a routine called back from the Toolbox), calls ExitToShell (PUMP_EXIT) or stops (PUMP_FAIL, reported on r->err) */
-static int pump(struct run *r, struct tstate *t)
+static int run_engine(struct run *r, struct tstate *t)
 {
 	for (;;) {
 		/* the threads share the engine, whose lock is held: only the application's own runs are its work */

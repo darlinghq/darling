@@ -452,6 +452,29 @@ void classic_program_worked(void)
 	program_worked = 1;
 }
 
+static unsigned program_depth;
+static pthread_t program_thread;
+static int program_thread_known;
+
+void classic_program_enter(void)
+{
+	if (program_depth++ == 0) {
+		program_thread = pthread_self();
+		program_thread_known = 1;
+	}
+}
+
+void classic_program_leave(void)
+{
+	program_depth--;
+}
+
+/* A routine called back in the middle of a call, or one that another thread runs: it is not the application's own loop */
+static int in_callback(void)
+{
+	return program_depth > 1 || (program_thread_known && !pthread_equal(pthread_self(), program_thread));
+}
+
 static uint64_t monotonic_ns(void)
 {
 	struct timeval tv;
@@ -571,6 +594,13 @@ static int program_is_waiting(void)
 	return 1;
 }
 
+/* An event ends the quiet */
+static void event_came(void)
+{
+	idle_polls = 0;
+	quiet_since = monotonic_ns();
+}
+
 /* Waits for an event until TickCount changes (OSUtils.cpp counts it from Microseconds) */
 static uint8_t wait_to_next_tick(int16_t mask, void *event)
 {
@@ -581,7 +611,7 @@ static uint8_t wait_to_next_tick(int16_t mask, void *event)
 	return _HIWaitNextEventFor(mask, event, (double)(edge - now) / 1e6);
 }
 
-uint8_t classic_GetNextEvent(int16_t mask, void *event)
+static uint8_t polled_next_event(int16_t mask, void *event)
 {
 	uint8_t got;
 
@@ -600,10 +630,16 @@ uint8_t classic_GetNextEvent(int16_t mask, void *event)
 	poll_returned_cpu = thread_cpu_ns();
 	program_insns = 0;
 	program_worked = 0;
-	if (got) {
-		idle_polls = 0;
-		quiet_since = monotonic_ns();
-	}
+	if (got)
+		event_came();
+	return got;
+}
+
+uint8_t classic_GetNextEvent(int16_t mask, void *event)
+{
+	/* a callback's poll leaves what the waits go by alone */
+	uint8_t got = in_callback() ? GetNextEvent(mask, event) : polled_next_event(mask, event);
+
 	if (got && classic_idle_traced)
 		classic_idle_trace_count(CLASSIC_IDLE_EVENT);
 	if (got && event)

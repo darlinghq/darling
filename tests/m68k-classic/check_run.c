@@ -47,6 +47,9 @@ struct sc {
 };
 
 static struct sc *current;
+extern int classic_test_depth;
+/* classic_test_depth at the last SysBeep of each number */
+static int beep_depth[32];
 static unsigned beeps;
 static uint32_t cb_a_result, cb_b_result;
 static const char *cb_why;
@@ -622,6 +625,8 @@ void SysBeep(int16_t n)
 	struct classic_launch *l = &current->l;
 
 	beeps++;
+	if (n >= 0 && n < 32)
+		beep_depth[n] = classic_test_depth;
 	if (n == 9)
 		irq_trap();
 	if (n == 16) {  /* the VBL thread's wrapper, and the task: 100 ms for a tick to reach it */
@@ -941,6 +946,26 @@ static void check_program_work(enum classic_model model, const char *label)
 		PUT(&s, CB_B(&s), 0x303C, 59999, 0x51C8, 0xFFFE, 0xA9E6, 0x4E75);
 		snprintf(what, sizeof what, "%s: what another thread runs is not the application's work", label);
 		CHECK(what, work_of(&s) == 0 && classic_test_insns < 10000 && classic_test_worked == 1 && cb_why == NULL);
+	}
+	teardown(&s);
+}
+
+/* The run loop tells classic_windows.c how deep the application's thread is on the engine */
+static void check_program_depth(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[160];
+
+	if (setup(&s, model)) {
+		/* _SysBeep(5), which runs CB_A, which traps _SysBeep(6), which runs CB_B; then _SysBeep(22), which has another thread run CB_B */
+		PUT(&s, APP(&s), 0x3F3C, 5, 0xA9C8, 0x3F3C, 22, 0xA9C8, 0x4E75);
+		PUT(&s, CB_A(&s), 0x3F3C, 6, 0xA9C8, 0x205F, 0x544F, 0x4257, 0x4ED0);  /* a Pascal routine of one word */
+		PUT(&s, CB_B(&s), 0x3F3C, 23, 0xA9C8, 0x205F, 0x544F, 0x4257, 0x4ED0);
+		memset(beep_depth, -1, sizeof beep_depth);
+		classic_test_depth = 0;
+		snprintf(what, sizeof what, "%s: a callback is one level deeper, another thread is none", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && beep_depth[5] == 1 && beep_depth[6] == 2 && beep_depth[23] == 1
+			&& classic_test_depth == 0);
 	}
 	teardown(&s);
 }
@@ -3009,6 +3034,8 @@ int main(int argc, char **argv)
 	check_neutral_traps();
 	check_program_work(CLASSIC_MODEL_68000, "68000");
 	check_program_work(CLASSIC_MODEL_68030, "68030");
+	check_program_depth(CLASSIC_MODEL_68000, "68000");
+	check_program_depth(CLASSIC_MODEL_68030, "68030");
 	check_model(CLASSIC_MODEL_68000, "68000");
 	check_model(CLASSIC_MODEL_68030, "68030");
 	check_mixedmode(CLASSIC_MODEL_68000, "68000");
