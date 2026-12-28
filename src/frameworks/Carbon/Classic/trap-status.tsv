@@ -255,6 +255,8 @@ CloseDeskAcc	darling	calls the accessory close routine and retains a driver that
 SystemEvent	darling	dispatches enabled update/activate events by target window and mouse-up/keyboard events by active window	fn=ClassicSystemEvent
 SystemMenu	darling	dispatches accMenu to the accessory that owns the menu	fn=ClassicSystemMenu
 KeyTranslate	darling	Darling's KeyTranslate (HIToolbox Events.cpp) reads the KCHR as Mac data
+DrvrInstall	darling	a DCE in the unit table (classic_driver.c)	raw=classic_DrvrInstall
+DrvrRemove	darling	removes a closed installed driver (classic_driver.c)	raw=classic_DrvrRemove
 PostEvent	darling	IM's result codes and the system event mask, then Darling's PostEvent	fn=ClassicPostEvent regs=A0,D0
 GetOSEvent	darling	Darling's GetNextEvent restricted to the OS queue's events	fn=ClassicGetOSEvent
 OSEventAvail	darling	Darling's EventAvail restricted to the OS queue's events	fn=ClassicOSEventAvail
