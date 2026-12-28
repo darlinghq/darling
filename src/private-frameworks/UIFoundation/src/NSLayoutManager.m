@@ -757,10 +757,16 @@ enum {
         cache->_last = paragraph;
         cache->_lastSequences = sequences == [NSNull null] ? nil : sequences;
     }
-    for (_UIFGlyphSequence *sequence in cache->_lastSequences) {
+    // They are in order, and a paragraph of a script that joins its letters has many.
+    NSUInteger low = 0, high = [cache->_lastSequences count];
+    while (low < high) {
+        NSUInteger middle = (low + high) / 2;
+        _UIFGlyphSequence *sequence = [cache->_lastSequences objectAtIndex: middle];
         if (charIndex < sequence->_range.location)
-            break;
-        if (charIndex < NSMaxRange(sequence->_range))
+            high = middle;
+        else if (charIndex >= NSMaxRange(sequence->_range))
+            low = middle + 1;
+        else
             return sequence;
     }
     return nil;
@@ -1034,7 +1040,7 @@ static CGFloat glyphAdvance(NSLayoutManager *self, NSFont *font, _UIFKerning ker
                             NSUInteger glyphIndex, NSGlyph glyph, NSGlyph previousGlyph) {
     _UIFGlyphSequence *sequence = [self _glyphSequenceAtCharacterIndex: glyphIndex];
     if (sequence != nil)
-        return glyphIndex == sequence->_range.location ? sequence->_width : 0;
+        return glyphIndex == sequence->_range.location ? _UIFKernedAdvance(kerning, sequence->_width) : 0;
     if ([attachmentSizes count] > 0) {
         NSValue *size = [attachmentSizes objectForKey: [NSNumber numberWithUnsignedInteger: glyphIndex]];
         if (size != nil)
@@ -2525,8 +2531,12 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
 - (NSRange) characterRangeForGlyphRange: (NSRange) glyphRange
                        actualGlyphRange: (NSRangePointer) actualGlyphRange
 {
-    if (actualGlyphRange != NULL)
+    // As the other way round, a caller that asks for the actual range gets whole clusters (black-box, macOS 26.7.3). The
+    // layout manager's own callers, which do not ask, get the characters of just the glyphs.
+    if (actualGlyphRange != NULL) {
+        glyphRange = [self _rangeWithWholeSequences: glyphRange];
         *actualGlyphRange = glyphRange;
+    }
 
     return glyphRange;
 }
@@ -3294,7 +3304,7 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
         CGContextRestoreGState(context);
     }
     [self _decorateGlyphRange: sequence->_range inContainer: container withAttributes: attributes origin: origin];
-    return xOffset + sequence->_width;
+    return xOffset + _UIFKernedAdvance(_UIFKerningForAttributes(attributes), sequence->_width);
 }
 
 // Draws a run of glyphs: the sequences in it by themselves, what is between them together, in the order they are displayed.
