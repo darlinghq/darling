@@ -138,7 +138,7 @@ static void teardown(struct sc *s)
 static int setup(struct sc *s, enum classic_model model)
 {
 	struct classic_host h = { &s->e.host, real_map, real_warn };
-	struct classic_segio io = { s, io_at, io_load, io_release };
+	struct classic_segio io = { s, io_at, NULL, io_load, io_release };
 
 	memset(s, 0, sizeof *s);
 	s->e.host.next = 0x00800000u;
@@ -700,7 +700,7 @@ static void put_jt_far(uint8_t *e, int16_t seg, uint32_t off)
 static void far_setup(struct sc *s, enum classic_model model)
 {
 	struct classic_host h = { &s->e.host, real_map, real_warn };
-	struct classic_segio io = { s, io_at, io_load, io_release };
+	struct classic_segio io = { s, io_at, NULL, io_load, io_release };
 	uint8_t *code0_buf = s->f.code0;
 	uint32_t i;
 
