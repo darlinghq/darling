@@ -1,13 +1,13 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 # Channel layer proof: channel_test.c against a provider with the test-only channel kinds, and a check that the shipped provider has none.
-# Usage: channel.sh [--host arm64|x86_64] [--asan | --tsan] [--quick] [--only "MODE..."]   modes: core plain offscreen; --quick: 10 repetitions, not 20
+# Usage: channel.sh [--host arm64|x86_64] [--asan | --tsan] [--quick] [--only "MODE..."]   modes: core caps mem call plain offscreen last; --quick: 10 repetitions, not 20
 # One line per case; exits 1 if a case failed or, without --only, if the number of cases is not the expected one.
 set -uo pipefail
-EXPECT=124
+EXPECT=206
 D="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; MLDR="$REPO/src/startup/mldr/macos"; MS="$MLDR/machsrv"
 . "$MLDR/host/host_arch.sh"
-ARCH=$HOST_ARCH; SAN=(); ROUNDS=20; MODES="core plain offscreen"; ONLY=
+ARCH=$HOST_ARCH; SAN=(); ROUNDS=20; MODES="core caps mem call plain offscreen last"; ONLY=
 usage() { echo 'usage: channel.sh [--host arm64|x86_64] [--asan | --tsan] [--quick] [--only "MODE..."]' >&2; exit 2; }
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -54,6 +54,8 @@ build shipped "$D/tools/build_host.sh" "$ARCH" "$RUN/ship"
 build hostlib "$D/tools/build_client.sh" host "$ARCH" "$RUN/hostlib" -DDH_TEST_COUNTERS ${SAN[@]+"${SAN[@]}"}
 build provider clang "${CF[@]}" -DDH_TEST_KIND -Dmach_msg=dh_test_mach_msg -c "$D/provider/dh_provider.c" -o "$RUN/provider.o"
 build test-provider clang "${CF[@]}" "$RUN/provider.o" "$D/provider/dh_bootstrap_raw.c" "$D/tests/test_kind.c" -o "$RUN/dh-provider-test"
+build last-provider clang "${CF[@]}" -DDH_TEST_KIND -Dmach_msg=dh_test_mach_msg -DDH_FIRST_HANDLE=0xfffffffdu -DDH_FIRST_CONN_ID=0xfffffffdu -c "$D/provider/dh_provider.c" -o "$RUN/last.o"
+build last-test-provider clang "${CF[@]}" "$RUN/last.o" "$D/provider/dh_bootstrap_raw.c" "$D/tests/test_kind.c" -o "$RUN/dh-provider-last"
 build channel-test clang "${W[@]}" -O1 ${SAN[@]+"${SAN[@]}"} "$D/tests/channel_test.c" "$RUN/hostlib/libdarlinghost_host.a" "$MS"/{machsrv,xpc_lookup,xpc_dict,proxy}.c -o "$RUN/channel_test"
 
 # The number of symbols of the test kinds, or why it is not known: nm must work and show a function every provider has.
@@ -61,7 +63,7 @@ kindsyms() { nm "$1" > "$RUN/nm.txt" 2>&1 || { echo "nm failed"; return; }; grep
 check "the test build has the test kinds" "$([ "$(kindsyms "$RUN/dh-provider-test")" -gt 0 ] 2> /dev/null && echo yes)" yes
 check "the shipped dh-provider has no symbol of them" "$(kindsyms "$RUN/ship/dh-provider")" 0
 for m in $MODES; do
-	prov=$RUN/dh-provider-test
+	prov=$RUN/dh-provider-test; [ "$m" = last ] && prov=$RUN/dh-provider-last
 	bound 900 "$RUN/out-$m" "$RUN/channel_test" "$prov" "$RUN/$m.log" "$m" $ROUNDS; rc=$?
 	echo "== $m"; grep -v '^CASES' "$RUN/out-$m"
 	n=$((n + $(grep -c '^ok  \|^FAIL ' "$RUN/out-$m"))); bad=$((bad + $(grep -c '^FAIL ' "$RUN/out-$m")))

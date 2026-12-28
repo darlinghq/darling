@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // channel_test: the channel layer of dh-provider, driven by a raw client against the test build with test_kind.c in it.
-// Usage: channel_test PROVIDER LOG MODE [ROUNDS]   MODE: core,
-//        plain and offscreen (a provider without --test, and with --offscreen only)
+// Usage: channel_test PROVIDER LOG MODE [ROUNDS]   MODE: core, caps (channel caps, looped), mem (byte caps), call (the client library's call helper),
+//        plain and offscreen (a provider without --test, and with --offscreen only), last (a provider built to start near the last handle and connection id)
 //        channel_test --die SERVICE STALL_MS | --pin SERVICE 0 | --proxy SERVICE hold|exec|late   (internal: the client processes, see die_main, pin_main, proxy_main)
 // One line per case: "ok NAME" or "FAIL NAME: got G, want W". The provider's stderr is LOG; its counters are read with SIGUSR1.
 #include "../client/dh_client_call.h"
@@ -14,6 +14,7 @@
 #include <mach/notify.h>
 #include <pthread.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
@@ -163,6 +164,18 @@ static void t_flags(const char *what, uint32_t mode)
 		long got = st ? -1 : (long)(B.orep.body.conn_flags << 8 | B.orep.body.provider_mode); if (st < NONE) drop_rights();
 		snprintf(n, sizeof n, "%s provider, client flags %u: effective flags and provider mode", what, f); expect(n, got, (long)((f || (mode & DH_MODE_OFFSCREEN) ? DH_OFFSCREEN : 0) << 8 | mode)); hangup(&c);
 	}
+}
+
+static void t_last(void) // three connection ids and three handles are left
+{
+	conn_t c[3]; uint32_t h[3]; int bad = 0; for (int i = 0; i < 3; i++) { c[i] = dial(); bad += c[i].st != 0; }
+	expect("last connection ids: three connects", bad, 0); expect("last connection ids: then DH_E_LIMIT", dial().st, DH_E_LIMIT); hangup(&c[2]); wait_stat("conns", 2); expect("last connection ids: also with a free slot", dial().st, DH_E_LIMIT);
+	for (int i = 0; i < 5; i++) { set_req(R1, R2); post(c[0].conn, TK_BASE + TK_OPEN, OPEN_SIZE, 1, 0); } // no reply right: must not use a handle
+	for (int i = 0; i < 3; i++) h[i] = open1(c[i % 2].conn, 0); expect("last handles: three opens", h[0] == UINT32_MAX - 2 && h[1] == UINT32_MAX - 1 && h[2] == UINT32_MAX, 1);
+	int o0 = stat1("opens"); set_req(R1, R2); expect("last handles: then DH_E_LIMIT", rpc(c[0].conn, TK_BASE + TK_OPEN, OPEN_SIZE, 1), DH_E_LIMIT); expect("last handles: no handle, no rights", (int)B.orep.body.handle + rights(), 0); drop_rights();
+	destroy(c[0].conn, h[0]); wait_stat("chans", 2); expect("last handles: none comes back after a destroy", open_b(c[1].conn, 0, 0, 0, 0), DH_E_LIMIT);
+	expect("last handles: open() was not called", stat1("opens") - o0, 0); expect("last handles: the open channels still work", ctl(c[1].conn, h[1], TK_ECHO, 0) || ctl(c[0].conn, h[2], TK_ECHO, 0), 0);
+	hangup(&c[0]); hangup(&c[1]); expect("last handles: all closed", wait_stat("chans", 0), 0);
 }
 
 static void t_basic(void)
@@ -399,6 +412,179 @@ static void t_teardown(void)
 	hangup(&keep);
 }
 
+static void t_caps(void)
+{
+	conn_t keep = dial(), c = dial(); uint32_t h[DH_REPLY_MAX]; int n, bad; rebase();
+	for (n = 0; n < 40 && (h[n] = open1(c.conn, 0)); n++) ;
+	expect("per connection: channels open at the limit", n, 32); int o0 = stat1("opens"); expect("per connection: the next one", open_b(c.conn, 0, 0, 0, 0), DH_E_LIMIT); expect("per connection: open() was not called", stat1("opens") - o0, 0);
+	uint32_t k = open1(keep.conn, 0); expect("per connection: another connection is not affected", !k, 0); destroy(keep.conn, k);
+	for (int i = 0; i < n; i++) destroy(c.conn, h[i]);
+	expect("per connection: back to the baseline", back(2), 0);
+	for (int r = 0; r < 2; r++) { // create and destroy with a slow close: closing channels count
+		uint32_t x; bad = 0; for (n = 0; n < 40 && !open_b(c.conn, TK_GATED, 0, 0, &x); n++) bad += destroy(c.conn, x) != 0;
+		expect("create and destroy loop, slow close: stopped at the per-connection limit", n + 1000 * bad, 32); expect("create and destroy loop: with DH_E_LIMIT", open_b(c.conn, 0, 0, 0, 0), DH_E_LIMIT);
+		open_gate(); expect("create and destroy loop: back to the baseline", back(2), 0);
+	}
+	for (int r = 0; r < 2; r++) { // connect, create, disconnect with a slow close: the total stops it, not the connection table
+		int st = 0, conn_bad = 0;
+		for (n = 0; n < 300 && !st; n += !st) { conn_t d = dial(); conn_bad += d.st != 0; if (d.st) { freeport(d.cp); break; } st = open_b(d.conn, TK_GATED, 0, 0, 0); hangup(&d); }
+		expect("connect, create, disconnect loop, slow close: stopped at the total limit", n, 256); expect("connect, create, disconnect loop: with DH_E_LIMIT from the open, never from a connect", st == DH_E_LIMIT && !conn_bad, 1);
+		expect("total limit: another connection gets DH_E_LIMIT too", open_b(keep.conn, 0, 0, 0, 0), DH_E_LIMIT);
+		open_gate(); expect("connect, create, disconnect loop: back to the baseline", back(2), 0);
+		k = open1(keep.conn, 0); expect("total limit: channels open again", destroy(keep.conn, k), 0);
+	}
+	hangup(&c); hangup(&keep);
+}
+
+static void t_mem(void) // --test-conn-mem-cap 100000: 6 units of 16 KiB fit. --test-mem-cap 163840: 10 units.
+{
+	enum { UNIT = 16 << 10 };
+	conn_t keep = dial(); rebase(); conn_t a = dial(), b = dial(); uint32_t h, g, hb, x; int bad = 0;
+	h = open1(a.conn, 0); expect("reserve 1 byte", ctl(a.conn, h, TK_RESERVE, 1), DH_OK); expect("rounded up to 16 KiB", stat1("bytes"), UNIT);
+	expect("reserve 0 bytes: nothing charged", ctl(a.conn, h, TK_RESERVE, 0) + stat1("bytes"), UNIT); expect("reserve exactly 16 KiB", ctl(a.conn, h, TK_RESERVE, UNIT) + stat1("bytes"), 2 * UNIT);
+	uint64_t big[] = { UINT64_MAX, UINT64_MAX - UNIT + 1, UINT64_MAX - UNIT + 2, UINT64_MAX - 2 * UNIT + 1, UINT64_MAX - 3 * UNIT, 1ull << 63, 1ull << 32 };
+	for (unsigned i = 0; i < sizeof big / sizeof *big; i++) bad += ctl(a.conn, h, TK_RESERVE, big[i]) != DH_E_LIMIT;
+	expect("reserve near 2^64: all refused, nothing charged", bad * 1000000 + stat1("bytes"), 2 * UNIT);
+	expect("connection cap: open with the rest", open_b(a.conn, TK_GATED, 0, 4 * UNIT, &g), DH_OK); expect("connection cap: one byte more", ctl(a.conn, h, TK_RESERVE, 1), DH_E_LIMIT); expect("connection cap: in an open", open_b(a.conn, 0, 0, 1, &x), DH_E_LIMIT);
+	expect("total cap: another connection gets what is left", open_b(b.conn, 0, 0, 4 * UNIT, &hb), DH_OK); expect("total cap: one byte more", ctl(b.conn, hb, TK_RESERVE, 1), DH_E_LIMIT); expect("total cap: charged", stat1("bytes"), 10 * UNIT);
+	destroy(a.conn, g); expect("a closing channel keeps its bytes", ctl(a.conn, h, TK_RESERVE, 1) == DH_E_LIMIT ? stat1("bytes") : -1, 10 * UNIT);
+	open_gate(); wait_stat("chans", 2); expect("after dh_chan_closed they are free", ctl(a.conn, h, TK_RESERVE, 4 * UNIT), DH_OK);
+	expect("failed open gives its bytes back", (destroy(b.conn, hb), wait_stat("chans", 1), open_b(b.conn, 0, DH_E_PROVIDER, 4 * UNIT, 0)) == DH_E_PROVIDER ? stat1("bytes") : -1, 6 * UNIT);
+	hangup(&a); hangup(&b); expect("back to the baseline", back(1), 0); hangup(&keep);
+}
+
+static atomic_int stop;
+static void *pump(void *a) { while (!stop) machsrv_step(&S, 20); return a; }
+static int my_refs(void) // user references over every name of this process
+{
+	mach_port_name_array_t n; mach_port_type_array_t t; mach_msg_type_number_t nn, nt; int k = 0; mach_port_urefs_t u;
+	mach_port_names(T, &n, &nn, &t, &nt);
+	for (unsigned i = 0; i < nn; i++) for (mach_port_right_t r = MACH_PORT_RIGHT_SEND; r <= MACH_PORT_RIGHT_DEAD_NAME; r++) k += !mach_port_get_refs(T, n[i], r, &u) ? (int)u : 0;
+	vm_deallocate(T, (vm_address_t)n, nn * sizeof *n); vm_deallocate(T, (vm_address_t)t, nt * sizeof *t); return k;
+}
+extern mach_port_t bootstrap_port;
+static void call_req(void) // two MOVE_SEND rights: the helper must use them up whatever happens
+{
+	set_req(R1, R2); B.open.h.msgh_bits = MACH_MSGH_BITS_COMPLEX; B.h.msgh_size = OPEN_SIZE; B.h.msgh_id = TK_BASE + TK_OPEN;
+	for (int i = 0; i < 2; i++) { mach_port_mod_refs(T, B.open.d[i].name, MACH_PORT_RIGHT_SEND, 1); B.open.d[i].disposition = MACH_MSG_TYPE_MOVE_SEND; }
+}
+static int32_t call_ctl(uint32_t c, uint32_t h, uint32_t op, uint32_t a, uint32_t size, dh_reply_buf *m) { tk_ctl q = { .h = { .msgh_size = sizeof q, .msgh_id = TK_BASE + TK_CTL }, .body = { h, op, a, 0 } }; return dh_call(c, &q.h, size, 0, m); }
+// While a call waits: a signal to its thread every 2 ms, and after `after` ms one signal to the provider, or, with port, that port dies. It gives
+// up in the end, so that a call which starts its wait again with each signal comes back too, only late. One thread for all calls: Rosetta frees the
+// ports of ended threads late, which would show up in the reference counts.
+extern uint32_t dh_test_call_ms;
+enum { P_IDLE, P_ON, P_END };
+static struct { pthread_t th, to; atomic_int state, busy, sent; int after, sig; mach_port_t port; long t0; } P;
+static void on_ping(int sig) { (void)sig; }
+static void *pinger(void *a)
+{
+	for (int st; (st = atomic_load(&P.state)) != P_END; ) {
+		if (st == P_IDLE) { atomic_store(&P.busy, 0); usleep(500); continue; }
+		atomic_store(&P.busy, 1); usleep(2000);
+		if (now_ms() - P.t0 < 9000 && atomic_load(&P.state) == P_ON) { pthread_kill(P.to, SIGUSR1); atomic_fetch_add(&P.sent, 1); }
+		if (P.after && now_ms() - P.t0 >= P.after) { if (P.port) drop_recv(P.port); else if (prov > 0) kill(prov, P.sig); P.after = 0; }
+	}
+	return a;
+}
+static void ping(int after, int sig, mach_port_t port) { P.after = after; P.sig = sig; P.port = port; P.t0 = now_ms(); atomic_store(&P.sent, 0); atomic_store(&P.busy, 1); atomic_store(&P.state, P_ON); }
+static long unping(void) { long t = now_ms() - P.t0; atomic_store(&P.state, P_IDLE); while (atomic_load(&P.busy)) usleep(500); return atomic_load(&P.sent) >= 20 ? t : -1; } // how long the call took; -1: hardly any signal came
+static void clog(mach_port_t port) // the provider is stopped: fills the port's queue, so that the next send waits
+{
+	for (int i = 0; i < 100; i++) { memset(&B, 0, sizeof B); B.h.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0); B.h.msgh_size = 24; B.h.msgh_remote_port = port; B.h.msgh_id = DH_MSG_CONN_PING; if (mach_msg(&B.h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, 24, 0, 0, 0, 0)) { mach_msg_destroy(&B.h); break; } }
+}
+static void t_signals(mach_port_t raw, uint32_t pv)
+{
+	uint32_t rs = sizeof(tk_open_rep), nd = TK_OPEN_REP_DESC; dh_reply_buf m; long t;
+	signal(SIGUSR1, on_ping); P.to = pthread_self(); pthread_create(&P.th, 0, pinger, 0);
+	ping(0, 0, 0); t = now_ms(); while (now_ms() - t < 100) mach_msg(&B.h, MACH_RCV_MSG | MACH_RCV_TIMEOUT | MACH_RCV_INTERRUPT, 0, sizeof B, R1, 100, 0); unping(); // the first signals make Rosetta create a few ports of its own
+	int before = my_refs(), chans = stat1("chans");
+	for (int i = 0; i < 2; i++) { // 0: the send waits for a stopped provider that goes on after 400 ms; 1: open() takes 400 ms
+		if (!i) { freeze(); clog(raw); }
+		call_req(); if (i) B.open.body.stall_ms = 400;
+		ping(i ? 0 : 400, SIGCONT, 0); int32_t st = dh_call_port(raw, pv, &B.h, rs, nd, &m); t = unping();
+		const uint32_t *w = dh_reply_body(&m, nd); uint32_t h = st ? 0 : w[1];
+		expect(i ? "signals during a blocked receive: the open succeeds" : "signals during a blocked send: the open succeeds", st ? st : w[0] ? (long)w[0] : t < 350 ? t : 0, 0);
+		if (!st) mach_msg_destroy(&m.h);
+		expect(i ? "signals during a blocked receive: the channel is ours, no other is left" : "signals during a blocked send: the channel is ours, no other is left", ctl(raw, h, TK_ECHO, 0) || destroy(raw, h) || wait_stat("chans", chans) != chans, 0);
+	}
+	dh_test_call_ms = 1500;
+	freeze(); ping(0, 0, 0); tk_ctl q = { .h = { .msgh_size = sizeof q, .msgh_id = TK_BASE + TK_CTL } }; int32_t st = dh_call_port(raw, pv, &q.h, sizeof(tk_ctl_rep), 0, &m); t = unping();
+	expect("signals while no reply comes: DH_E_TIMEOUT", st, DH_E_TIMEOUT); expect("signals while no reply comes: after the 1.5 s limit and not much later", t < 1400 || t > 5000 ? t : 0, 0);
+	clog(raw); call_req(); ping(0, 0, 0); st = dh_call_port(raw, pv, &B.h, rs, nd, &m); t = unping();
+	expect("signals while the queue stays full: DH_E_TIMEOUT", st, DH_E_TIMEOUT); expect("signals while the queue stays full: after the 1.5 s limit and not much later", t < 1400 || t > 5000 ? t : 0, 0);
+	thaw(); int bad = 0, dead = 0; dh_test_call_ms = 10000;
+	for (int i = 0; i < 10; i++) { // the port dies while the send waits, with and without a hand-back before: the kernel refuses the message or drops it
+		mach_port_t full = newport(); clog(full); call_req(); ping(80, 0, full); st = dh_call_port(full, pv, &B.h, rs, nd, &m); unping();
+		dead += st == DH_CALL_DEAD_PORT; bad += st != DH_CALL_DEAD_PORT && st != DH_E_PROVIDER_GONE; mach_port_deallocate(T, full);
+	}
+	printf("  refused %d of 10\n", dead); expect("signals while the port dies: refused or gone", bad, 0);
+	expect("signals: references (drift)", my_refs() - before, 0); expect("signals: no channel left behind", ctl(raw, 0, TK_ECHO, 0) == DH_E_HANDLE ? wait_stat("chans", chans) : -1, chans);
+	atomic_store(&P.state, P_END); pthread_join(P.th, 0);
+}
+
+// A second thread that makes one dh_call at a time; always the same thread, for the reason given above t_signals.
+static struct { uint32_t conn, h; int how; int32_t r; atomic_int state; } wt; // state: 0 idle, 1 call, 2 done, 3 end
+static void *waiter(void *a)
+{
+	for (int st; (st = atomic_load(&wt.state)) != 3; ) {
+		if (st != 1) { usleep(500); continue; }
+		dh_reply_buf m; struct { tk_ctl q; uint32_t more; } b = { .q.body = { .handle = wt.h, .op = TK_LATE, .a_lo = 0xffffffffu } };
+		b.q.h.msgh_id = TK_BASE + TK_CTL; b.q.h.msgh_size = sizeof b.q + (wt.how == 1 ? 4 : 0); wt.r = dh_call(wt.conn, &b.q.h, sizeof(tk_ctl_rep), 0, &m); atomic_store(&wt.state, 2);
+	}
+	return a;
+}
+static void t_call(uint32_t pv)
+{
+	pthread_t th; char e[16]; uint32_t c = 0, v, md, h; dh_reply_buf m; int bad = 0;
+	bootstrap_port = S.service; snprintf(e, sizeof e, "%u", pv); setenv("DH_PROVIDER_PIDVERSION", e, 1); setenv("DH_PROVIDER_MODE", "test", 1); setenv("DH_PROVIDER_SERVICE", "org.darlinghq.host.test", 1);
+	pthread_create(&th, 0, pump, 0); int r = dh_host_resolve(); stop = 1; pthread_join(th, 0);
+	expect("resolve and connect", r || dh_connect(DH_API_VERSION, 0, &c, &v, &md), 0); mach_port_t raw = dial().conn;
+	uint32_t rs = sizeof(tk_open_rep), nd = TK_OPEN_REP_DESC;
+	call_req(); expect("a 280-byte reply", dh_call(c, &B.h, rs, nd, &m), DH_OK); h = ((const uint32_t *)dh_reply_body(&m, nd))[1];
+	int nr = 0; for (uint32_t i = 0; i < nd; i++) nr += MACH_PORT_VALID(dh_reply_port(&m, i)); expect("its rights and its handle", nr + !h, 19); mach_msg_destroy(&m.h);
+	expect("a small reply", call_ctl(c, h, TK_ECHO, 5, sizeof(tk_ctl_rep), &m) ? -1 : ((const int *)dh_reply_body(&m, 0))[1], 5);
+	int before = my_refs();
+	for (int i = 0; i < rounds; i++) {
+		call_req(); B.open.body.fail = DH_E_UNSUPPORTED; bad += dh_call(c, &B.h, rs, nd, &m) != DH_E_UNSUPPORTED;
+		bad += call_ctl(c, h, TK_FAIL, 7, sizeof(tk_ctl_rep), &m) != DH_E_PROVIDER; // a status outside the API's range
+		bad += call_ctl(c, h, TK_LATE_BAD, 0, sizeof(tk_ctl_rep), &m) != DH_E_PROVIDER_GONE;
+	}
+	expect("refused, odd and dropped requests: results", bad, 0); expect("refused, odd and dropped requests: references (drift)", my_refs() - before, 0);
+	bad = 0; before = my_refs();
+	for (int i = 0; i < rounds; i++) {
+		call_req(); bad += dh_call(c, &B.h, rs + 4, nd, &m) != DH_E_PROVIDER; // the reply is destroyed with its 19 rights
+		call_req(); bad += dh_call_port(raw, pv, &B.h, rs, nd - 1, &m) != DH_E_PROVIDER; // not dh_call, which could also stumble over the status
+		if (i % 8 == 7) { dh_disconnect(c); bad += dh_connect(DH_API_VERSION, 0, &c, &v, &md) != 0; }
+	}
+	expect("a reply of another size or descriptor count: refused", bad, 0); expect("a reply of another size or descriptor count: references (drift)", my_refs() - before, 0);
+	bad = 0; before = my_refs();
+	for (int i = 0; i < 8; i++) { call_req(); bad += dh_call_port(raw, pv + 1, &B.h, rs, nd, &m) != DH_E_PROVIDER; }
+	expect("a reply from another pidversion: refused", bad, 0); expect("a reply from another pidversion: references (drift)", my_refs() - before, 0);
+	uint32_t old = c; dh_disconnect(c); dh_connect(DH_API_VERSION, 0, &c, &v, &md); before = my_refs(); call_req(); expect("a stale connection", dh_call(old, &B.h, rs, nd, &m), DH_E_HANDLE); expect("a stale connection: references (drift)", my_refs() - before, 0);
+	// The connection is closed while another thread waits in a call. 0: close() answers the held reply; 1: the provider drops the request, which has a
+	// wrong size, so the kernel answers; 2: no answer before the time limit.
+	pthread_create(&th, 0, waiter, 0); bad = 0; before = 0;
+	for (int i = -3; i < rounds; i++) {
+		int how = (i + 3) % 3; if (!i) before = my_refs(); // after three rounds the thread has the ports it needs
+		call_req(); bad += dh_call(c, &B.h, rs, nd, &m) != DH_OK; wt.h = ((const uint32_t *)dh_reply_body(&m, nd))[1]; mach_msg_destroy(&m.h);
+		wt.conn = c; wt.how = how; dh_test_call_ms = how == 2 ? 300 : 10000; freeze(); atomic_store(&wt.state, 1); usleep(50000); dh_disconnect(c); if (how != 2) thaw();
+		while (atomic_load(&wt.state) != 2) usleep(500);
+		if (how == 2) thaw();
+		dh_test_call_ms = 10000; if (wt.r != DH_E_HANDLE) { bad++; printf("  way %d: %d\n", how, wt.r); }
+		bad += dh_connect(DH_API_VERSION, 0, &c, &v, &md) != 0;
+	}
+	expect("the connection closed during a call: DH_E_HANDLE", bad, 0); expect("the connection closed during a call: references (drift)", my_refs() - before, 0);
+	atomic_store(&wt.state, 3); pthread_join(th, 0);
+	t_signals(raw, pv);
+	freeze(); clog(raw); before = my_refs(); call_req(); expect("send to a stopped provider", dh_call_port(raw, pv, &B.h, rs, nd, &m), DH_E_TIMEOUT); expect("send to a stopped provider: references (drift)", my_refs() - before, 0);
+	dh_test_call_ms = 10000;
+	int st; if (prov > 0) { kill(prov, SIGKILL); waitpid(prov, &st, 0); prov = 0; }
+	before = my_refs(); bad = 0;
+	for (int i = 0; i < 3; i++) { call_req(); bad += dh_call(c, &B.h, rs, nd, &m) != DH_E_PROVIDER_GONE; }
+	for (int i = 0; i < 3; i++) { call_req(); bad += dh_call_port(raw, pv, &B.h, rs, nd, &m) != DH_CALL_DEAD_PORT; call_req(); bad += dh_call_port(raw, pv, &B.h, sizeof m, nd, &m) != DH_E_PROVIDER; }
+	expect("a dead provider, and a reply too large for the buffer", bad, 0); expect("a dead provider: references (drift)", my_refs() - before, 0);
+}
+
 // Tries to outlive itself: each connection's client port is a port of the provider, or else one of the test's, and its channels hold its own connection port.
 static int pin_main(const char *name)
 {
@@ -469,6 +655,7 @@ int main(int argc, char **argv)
 	if (!pv) on_kill(0);
 	for (int i = 0; i < 20 && strcmp(mode, "last"); i++) { conn_t c = dial(); destroy(c.conn, open1(c.conn, 0)); hangup(&c); } // warm-up
 	if (!strcmp(mode, "core")) { t_flags("a --test", DH_MODE_TEST | DH_MODE_OFFSCREEN); t_basic(); t_late(); t_undelivered(); t_rights(); t_pinned(); t_teardown(); }
+	else if (!strcmp(mode, "caps")) t_caps(); else if (!strcmp(mode, "mem")) t_mem(); else if (!strcmp(mode, "call")) t_call(pv); else if (!strcmp(mode, "last")) t_last();
 	else if (!strcmp(mode, "plain")) t_flags("a plain", 0); else if (!strcmp(mode, "offscreen")) t_flags("an --offscreen", DH_MODE_OFFSCREEN); else return on_kill(0), 2;
 	if (prov > 0) { int st = 0, alive = waitpid(prov, &st, WNOHANG) == 0; if (alive) { kill(prov, SIGKILL); waitpid(prov, &st, 0); } prov = 0; expect("the provider lived through everything", alive, 1); }
 	printf("CASES %d fails=%d\n", ncases, fails);
