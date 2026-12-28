@@ -26,6 +26,8 @@ add_framework(HIServices
         src/AXTextAttributes.c
         src/AXUIElement.c
         src/AXCodec.c
+        src/AXRequests.c
+        src/AXTransport.c
         src/AXValue.c
         src/Icons.c
         src/IconRefs.c
@@ -45,7 +47,7 @@ if (DARLING_PPC)
 	set(hiservices_ppc_sources "")
 	foreach (source IN ITEMS HIServices.c Pasteboard.c HIShape.c Processes.cpp UniversalAccess.c AXTextMarker.c Icons.c
 			IconRefs.c AXTextAttributes.c AXUIElement.c AXValue.c
-			AXCodec.c)
+			AXCodec.c AXRequests.c AXTransport.c)
 		list(APPEND hiservices_ppc_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/${source}")
 	endforeach ()
 	set_source_files_properties(src/Processes.cpp PROPERTIES PPC_COMPILE_FLAGS "-std=gnu++17")
