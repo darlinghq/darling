@@ -77,5 +77,7 @@ int map_at(uint32_t a, size_t n);
 void one_access(const uint16_t* words, size_t n, uint32_t a0, uint32_t a1);
 // Runs a case of a program that stores into its own code at `pc`, with A0 and D0 as given
 void store_into_code(uint32_t pc, const uint16_t* words, size_t n, uint32_t a0, uint32_t d0);
+void move_directed(void);
+uint16_t move_op(int size, int dm, int dr, int sm, int sr);
 
 #endif
