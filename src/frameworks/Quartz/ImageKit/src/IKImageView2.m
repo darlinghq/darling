@@ -58,7 +58,7 @@
         [_canvas zoomToFit];
     else if (zoom > 0)
         [self setZoomFactor: zoom];
-    // A view without a size cannot fit yet, so it stays sticky until a zoom is set, whatever was asked for.
+    // A fit asked for on a view without a size waits for its layout, so the view stays sticky until a zoom is set.
     if (sticky && (fit ? [sticky boolValue] || !NSIsEmptyRect([self bounds]) : ![sticky boolValue]))
         [self setStickyZoomToFit: [sticky boolValue]];
     NSValue *center = [properties objectForKey: kIKInitialCenter];
