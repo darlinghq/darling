@@ -6,6 +6,7 @@
 #include <pthread.h>
 #include <stddef.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <unistd.h>
 
 #include <stdlib.h>
@@ -126,7 +127,6 @@ struct run {
 		uint32_t stub, ret, d0, a0;
 	} recent[8];
 	unsigned nrecent;
-	uint16_t dispatcher[CLASSIC_DISPATCH_SIZE / 2];  /* the dispatcher as built, to report a run that wrote over it */
 	struct tstate *serving; /* the state that serves the trap now (the engine's thread's), for a routine of the loader that runs the program's code */
 };
 
@@ -784,17 +784,6 @@ static void report_state(struct run *r, struct tstate *t, uint32_t pc)
 			used += snprintf(line + used, sizeof line - used, " %08x",
 				reg32(t, offsetof(struct m68k_regs, d) + 4 * (i + k)));
 		fprintf(r->err, "  %s:%s\n", i ? "A0-A7" : "D0-D7", line);
-	}
-	/* a Macintosh has the dispatcher in ROM; here a stray write can change it */
-	{
-		const uint8_t *now = r->l->img.support.host + CLASSIC_DISPATCH_OFFSET, *then = (const uint8_t *)r->dispatcher;
-
-		for (i = 0, used = 0; i < sizeof r->dispatcher && used < 8; i += 2)
-			if (memcmp(now + i, then + i, 2)) {
-				fprintf(r->err, "  the trap dispatcher was written over at 0x%08x: %04x, was %04x\n",
-					r->l->img.support.address + CLASSIC_DISPATCH_OFFSET + i, classic_get16(now + i), classic_get16(then + i));
-				used++;
-			}
 	}
 	/* an exception's frame and the return addresses above it */
 	fprintf(r->err, "  stack at A7:%s\n", words_at(r, sp, 24, line, sizeof line));
@@ -2168,69 +2157,6 @@ static int serve_standard_ldef(struct run *r, struct tstate *t, const struct cla
 	return 1;
 }
 
-/* A register-based routine on the engine, for classic_gestalt.h: D0 in, D0 and A0 out. The registers of the trap being served are the starting
-   point, as in call_routine_on; like run_call68k it takes the engine lock if the Toolbox function that called it runs without it. */
-static const char *call_register_routine(struct run *r, struct tstate *t, uint32_t proc, uint32_t d0, uint32_t *d0_out, uint32_t *a0_out)
-{
-	const struct classic_glue_env *env = &r->l->env;
-	struct m68k_regs *regs;
-	uint8_t *saved_regs = t->regs;
-	uint32_t saved_at = t->regs_at, sp;
-	int st;
-
-	if (t != &r->main || t->depth >= NEST_MAX)
-		return "the routine cannot be run from here";
-	if (t->nest[t->depth].regs == NULL
-		&& !r->host->map(r->host->ctx, REG_BLOCK_BYTES, &t->nest[t->depth].regs, &t->nest[t->depth].regs_at))
-		return "no memory for the engine's registers";
-	regs = (struct m68k_regs *)t->nest[t->depth].regs;
-	memcpy(regs, saved_regs, sizeof *regs);
-	sp = (classic_get32((const uint8_t *)&regs->a[7]) - 4) & ~1u;
-	classic_put32(cg_host(env, sp), classic_stub_address(&r->l->img, 0));
-	classic_put32((uint8_t *)&regs->a[7], sp);
-	classic_put32((uint8_t *)&regs->d[0], d0);
-	classic_put32((uint8_t *)&regs->pc, proc);
-	t->regs = (uint8_t *)regs;
-	t->regs_at = t->nest[t->depth].regs_at;
-	t->depth++;
-	st = pump(r, t);
-	t->depth--;
-	t->regs = saved_regs;
-	t->regs_at = saved_at;
-	if (st == PUMP_EXIT)
-		quit_exit(r, 0);
-	if (st != PUMP_RETURN) {
-		print_unserved(r);
-		exit(CLASSIC_EXIT_FAILURE);
-	}
-	*d0_out = classic_get32((const uint8_t *)&regs->d[0]);
-	*a0_out = classic_get32((const uint8_t *)&regs->a[0]);
-	return NULL;
-}
-
-static const char *run_call68k_regs(void *ctx, uint32_t proc, uint32_t d0, uint32_t *d0_out, uint32_t *a0_out)
-{
-	struct run *r = ctx;
-	int took = !engine_held_by_me(r);
-	struct tstate *t;
-	const char *why;
-
-	if (took) {
-		__sync_fetch_and_add(&r->waiting, 1);
-		engine_lock(r);
-		__sync_fetch_and_sub(&r->waiting, 1);
-	}
-	if (took && r->ended) {
-		engine_unlock(r);
-		return "the run of the program has ended";
-	}
-	t = tstate_of(r);
-	why = t != NULL ? call_register_routine(r, t, proc, d0, d0_out, a0_out) : "no memory for the registers of the thread";
-	if (took)
-		engine_unlock(r);
-	return why;
-}
-
 /* NewGestalt ($A3AD) and ReplaceGestalt ($A5AD) of a 68k program share the stub of Gestalt (the slot of the trap number); the trap word in D1
    tells them apart. D0 is the selector, A0 the address of the selector function; D0 gives the result, and ReplaceGestalt gives the old
    function's address in A0. 1 when it was one of the two. */
@@ -2245,7 +2171,7 @@ static int serve_gestalt_register(struct run *r, struct tstate *t, const struct 
 	if (st->kind != CLASSIC_STUB_OS || st->name == NULL || strcmp(st->name, "Gestalt") || (op != 0x3AD && op != 0x5AD))
 		return 0;
 	if (op == 0x3AD) {
-		err = classic_gestalt_new_reg(&env, cg_d(regs, 0), cg_a(regs, 0));
+		err = classic_gestalt_new_68k(&env, cg_d(regs, 0), cg_a(regs, 0));
 	} else {
 		err = classic_gestalt_replace(&env, cg_d(regs, 0), cg_a(regs, 0), &old);
 		cg_set_a(regs, 0, old);
@@ -2650,7 +2576,9 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	struct classic_error e;
 	int status;
 
-	memcpy(r.dispatcher, l->img.support.host + CLASSIC_DISPATCH_OFFSET, sizeof r.dispatcher);
+	/* The trap dispatcher and the stubs are in ROM on a Macintosh: nothing may change them here either. A write to them ends the run with
+	   its report, instead of a failure somewhere later. */
+	mprotect(l->img.support.host, l->img.support.length, PROT_READ);
 	pthread_mutex_init(&r.lock, NULL);
 	r.report_unserved = getenv(CLASSIC_UNSERVED_ENV) != NULL && !strcmp(getenv(CLASSIC_UNSERVED_ENV), "report");
 	if (pthread_once(&states_once, states_key_make) != 0 || !states_key_ok || !host->map(host->ctx, REG_BLOCK_BYTES, &r.main.regs, &r.main.regs_at)) {
@@ -2682,7 +2610,6 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	pthread_mutex_unlock(&states_lock);
 	l->env.call68k = run_call68k;
 	l->env.call68k_irq = run_call68k_irq;
-	l->env.call68k_regs = run_call68k_regs;
 	l->env.is_68k_address = run_is_68k_address;
 	l->env.powerpc_callable = run_powerpc_callable;
 	l->env.read_guest = guest_read;
@@ -2729,7 +2656,6 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	pthread_mutex_unlock(&states_lock);
 	l->env.call68k = NULL;
 	l->env.call68k_irq = NULL;
-	l->env.call68k_regs = NULL;
 	l->env.is_68k_address = NULL;
 	l->env.powerpc_callable = NULL;
 	l->env.call_ctx = NULL;
