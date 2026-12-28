@@ -41,3 +41,17 @@ The stub has the Objective-C and C names that the Mail app imports, not the rest
 | A search item whose identifier is not an entity's: the identifier is the message, the unique part is empty, and the protection is the one that EmailDaemon takes for an unknown number. Such an identifier with `%` in it cannot be read back from the encoded form | Own choice | EmailDaemon's `PROVENANCE.md` has the format |
 | A search item has no sender and no recipients, no message is found, and an address cannot be read | Darling's own behavior | The classes behind them are stubs or have no such fields |
 | Raw types of the enumerations, further requirements of the protocols, the general errors behind Mail's errors | GUESS | |
+
+## Additions to AppKit classes
+
+`src/MailUIAppKit.m` adds the methods that programs send to `NSFont`, `NSColor`, `NSImage` and `NSView` and that AppKit does not have. They were observed on macOS 26 on a hosted Mac: `respondsToSelector:` for each name after loading one framework at a time (only MailUI answers), the type encoding of each method, and calls to it. No method was listed and no binary was read. Point sizes, weights, traits, color components and constraints are numbers; font names were not recorded. The test is `tests/src/mailui_appkit.m`.
+
+| Fact | Rung | Source |
+|---|---|---|
+| The six fonts: the subheadline and body text styles with or without bold, and the system font | Rung 4 | `isEqual:` against public fonts |
+| `messageListSenderFont` is the bold body font | GUESS | Same size, weight, traits and line height, but not equal to it |
+| Components of `mailTertiaryLabelVibrantColor` in four appearances | Rung 4 | Conversion to sRGB; Increase Contrast was not set |
+| `mf_imageWithSystemSymbolName:` is the public symbol image; the hint font gives point size and weight, the hint scale gives the scale, -1 none (public AppKit ends the process for a scale of 0) | Rung 4 | Sizes and `symbolConfiguration` against public configurations |
+| Apple returns one image object for the same name; here each call makes one | Difference | |
+| Hint scales 0 and above 3 end Apple's process; here they leave the scale unset | Difference | |
+| `mf_pinToView:` returns nothing and adds four equal edge constraints; it raises for a nil or unrelated view | Rung 4 | The constraints of both views and of the superview |
