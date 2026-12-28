@@ -3857,6 +3857,19 @@ if (TARGET harfbuzz_darling)
 	endif()
 endif()
 
+# libsystem_kernel: ptrace() of a child
+darling_guest_test(ptrace_attach)
+if (DARLING_PPC)
+	darling_ppc_executable(ptrace_attach_ppc
+		SOURCES ptrace_attach.c
+		START_FILE crt1.10.5
+		LIBRARIES system)
+	add_custom_target(ptrace_attach_ppc_build ALL)
+	add_dependencies(ptrace_attach_ppc_build ptrace_attach_ppc_ppc)
+	add_test(NAME ptrace_attach_ppc COMMAND ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:ptrace_attach_ppc_ppc,PPC_FILE>")
+endif()
+
 # libsystem_kernel: anonymous shared memory across fork()
 darling_guest_test(mmap_shared_anon)
 if (DARLING_PPC)
