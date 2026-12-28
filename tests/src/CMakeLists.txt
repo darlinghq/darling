@@ -4306,3 +4306,6 @@ endif()
 if (ENABLE_TESTS AND TARGET AppleMediaServices)
 	darling_guest_test(applemediaservices_store_classes ARCHS arm64 x86_64 LIBRARIES AppleMediaServices)
 endif()
+
+# QuickDraw: the glyphs of a line of text stay between the ascent and descent of the font
+darling_guest_test(qd_text_glyph_height DISPLAY ARCHS i386 LIBRARIES Carbon)
