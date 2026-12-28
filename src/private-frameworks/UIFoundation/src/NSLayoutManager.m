@@ -1781,7 +1781,7 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
     BOOL patchable = oldEnd > (NSInteger) start && (NSUInteger) oldEnd < laidEnd && end - start <= MAX_EAGER_RELAYOUT_GLYPHS &&
             last < NSCountRangeEntries(_glyphFragments) && typesetterLaysOutParts(_typesetter) &&
             !typesetterOverridesGeometryOrSpacing(_typesetter) &&
-            ![_typesetter _hasPerGlyphData] && container != nil && [container class] == [NSTextContainer class] &&
+            container != nil && [container class] == [NSTextContainer class] &&
             [container isSimpleRectangularTextContainer] && [container maximumNumberOfLines] == 0;
     if (patchable) {
         fragmentAtEntry(self, first, &firstRange);
@@ -1799,8 +1799,10 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
     while (removed-- > 0)
         NSRangeEntriesRemoveEntryAtIndex(_glyphFragments, last--);
     CGFloat oldBottom = first < NSCountRangeEntries(_glyphFragments) ? fragmentAtEntry(self, first, NULL)->rect.origin.y : 0;
-    if (delta != 0)
+    if (delta != 0) {
         NSRangeEntriesExpandAndWipe(_glyphFragments, NSMakeRange((NSUInteger) oldEnd, 0), delta);
+        [_typesetter _movePerGlyphDataFromIndex: (NSUInteger) oldEnd by: delta];
+    }
 
     // Lay the paragraphs out again.
     NSUInteger next = start;
