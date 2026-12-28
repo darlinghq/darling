@@ -14,6 +14,7 @@ import Foundation
 import StocksAnalytics
 import StocksCore
 import StocksPersonalization
+import TeaFoundation
 import TeaSettings
 
 var failures = 0
@@ -104,6 +105,43 @@ Task.detached {
 	done.signal()
 }
 expect(done.wait(timeout: .now() + 10) == .success && threw, "intent fails")
+
+// Dependency injection: the assemblies register what resolve() finds.
+let container = Container(assemblies: [StocksCore.Assembly(), StocksAnalytics.Assembly(), StocksPersonalization.Assembly()])
+let resolver = container.resolver
+
+let configuration = resolver.resolve((any AppConfigurationManagerType).self)?.appConfiguration
+expect(configuration?.analyticsDenylistDescriptorsPublic.isEmpty == true, "configuration manager")
+expect(resolver.resolve((any StockMetadataManagerType).self) != nil, "metadata manager")
+expect(resolver.resolve((any WatchlistManagerType).self) != nil, "watchlist manager")
+expect(resolver.resolve((any StockPriceDataManagerType).self) != nil, "price data manager")
+
+var polled = false
+resolver.resolve((any PrivateDataPollingServiceType).self)?.pollForChangesIfNeeded().then(on: zalgo) { polled = true }
+expect(polled, "polling promise is fulfilled")
+
+expect(resolver.resolve((any TrackerConfigurationType).self)?.adInstrumentationEnabled == false, "tracker configuration")
+expect(resolver.resolve((any HeartbeatEventServiceType).self) != nil, "heartbeat service")
+expect(resolver.resolve((any AppIntentExecutionTypeProviderType).self) != nil, "intent type provider")
+let session: StocksAnalytics.SessionObserver? = resolver.resolve(StocksAnalytics.SessionObserver.self)
+let again: StocksAnalytics.SessionObserver? = resolver.resolve(StocksAnalytics.SessionObserver.self)
+expect(session != nil && session === again, "one session observer")
+expect(resolver.resolve((any AgreedToTermsAndConditionsProvider).self) == nil, "no agreement provider")
+
+// Not written at the top level, where the closure could be bound to the main thread that waits below.
+func provide(_ resolver: any ResolverType) -> () async -> any ResolverType {
+	{ resolver }
+}
+
+// A dependency that was not registered would stop the program here.
+let dependencies = AppDependencyManager()
+dependencies.addStocksDependencies(using: provide(resolver))
+let watchlists = AppDependency<any WatchlistManagerType>(manager: dependencies)
+watchlists.wrappedValue.addObserver(observer)
+let metadata = AppDependency<any StockMetadataManagerType>(manager: dependencies)
+_ = metadata.wrappedValue
+let prices = AppDependency<any StockPriceDataManagerType>(manager: dependencies)
+_ = prices.wrappedValue
 
 if failures == 0 {
 	print("PASS stocks_swift")
