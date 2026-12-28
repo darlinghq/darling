@@ -21,9 +21,17 @@ raw 2vuy must stay at small sizes, or compare against the `AVSampleCursor` stora
 
 ## Open items
 
-- `v0.sh` repeats the launch and dyld build lines of `libsystem_helpers.sh` because that script runs its tests when
+- `v0.sh` repeats the launch build lines of `libsystem_helpers.sh` because that script runs its tests when
   sourced. A later `launch_build` function in `mach_common.sh` would let both share them.
-- `co64` (64-bit chunk offsets) is not exercised: ffmpeg writes `stco` for these small clips.
+- `co64` is exercised only by clip o (clip n with every offset moved 4 GiB out of the file, expected "sample outside the file"). A
+  clip with valid offsets above 4 GiB would need a media file over 4 GiB.
+- A truncated `st_size` in the guest's `fstat` is not caught: no clip is over 4 GiB.
 - The guest run on Intel (x86_64) hosts waits for the dynarmic host adapter. There `V0_HOST_SMOKE=1` runs only the
   host side (clips, `vidref table`, `vidref timeline`, `vidref assert-*`).
 - With no `elst`, movdump dies when the media duration is not an exact number of movie ticks.
+- V1 (`V0_GUEST=x86_64` or `i386`) runs on arm64 hosts only (FEX), with a FEX build in `FEX_OUT`; it never builds one. i386
+  also needs the cctools-port ld64 in `LD64`. i386 needs `__udivdi3` and `__umoddi3`, which the macOS SDK's compiler-rt
+  exports (with `__divdi3` and `__moddi3`) and our libSystem exports none of, so `v0.sh` links compiler-rt.
+- `movdump` ends with `exit(0)` because of a `fex_host` defect: an x86_64 guest has `LC_MAIN`, and real dyld calls libSystem's
+  `exit` after `main` returns, but `fex_host`'s return glue (`fex_host.cpp`, near line 1783) makes the raw exit syscall, so
+  buffered stdout is lost.

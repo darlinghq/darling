@@ -177,9 +177,10 @@ static void print_timeline(const uint8_t *file, size_t len, size_t ti, const str
 int main(int argc, char **argv)
 {
 	if (argc != 3)
-		die("usage: movdump table|timeline <clip>");
+		die("usage: movdump table|timeline|head <clip>");
 	int timeline = streq(argv[1], "timeline");
-	if (!timeline && !streq(argv[1], "table"))
+	int head = streq(argv[1], "head"); // the hash of the first page of the mapping, for the harness's mapping check
+	if (!timeline && !head && !streq(argv[1], "table"))
 		die("unknown mode");
 
 	int fd = open(argv[2], O_RDONLY);
@@ -193,6 +194,10 @@ int main(int argc, char **argv)
 	if (file == MAP_FAILED)
 		die("cannot map the clip");
 	close(fd);
+	if (head) {
+		printf("%016llx\n", (unsigned long long)fnv1a(file, len < 4096 ? len : 4096));
+		exit(0);
+	}
 
 	struct qt_mov_header hdr;
 	if (qt_mov_probe(file, len, &hdr))
@@ -219,5 +224,5 @@ int main(int argc, char **argv)
 	free(sm.items);
 	free(tracks);
 	munmap((void *)file, len);
-	return 0;
+	exit(0); // the FEX entry has no crt to call exit when main returns, and stdout is flushed there
 }

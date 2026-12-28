@@ -4,7 +4,11 @@
 # the private libSystem and agrees with AVFoundation on the host. Diff A: raw sample table vs AVSampleCursor. Diff B: edit-applied
 # timeline vs AVAssetReader. Mutation probes must each break one check. V0_HOST_SMOKE=1 runs only the host side (x86_64 hosts).
 # Needs ffmpeg, clang, the macOS SDK and, as libsystem_helpers.sh, MUSL and PREBUILT_DYLD_DIR when not under build-macos/.
+# V0_GUEST=native (default) is the arm64 guest; V0_GUEST=x86_64 or i386 is rung V1: the same guest source and checks, built for the
+# private libSystem of that arch and run by fex_host (FEX) on an arm64 host. They need MUSL and a FEX build in FEX_OUT (default
+# build-macos/fex; this script never builds one, run emu/fex/macos/run.sh); i386 also needs the cctools-port ld64 in LD64.
 set -euo pipefail
+export GIT_OPTIONAL_LOCKS=0 # libc/fetch.sh runs git status in the shared musl checkout
 
 VHERE=$(cd "$(dirname "$0")" && pwd)
 QT_SRC=${QT_SRC:-$VHERE/../../../../src/frameworks/QuickTime/src}
@@ -13,31 +17,65 @@ FFMPEG=${FFMPEG:-$(command -v ffmpeg || true)}
 SMOKE=${V0_HOST_SMOKE:-0}
 
 fail() { echo "v0: $*" >&2; exit 1; }
+GUEST=${V0_GUEST:-native}
+case $GUEST in native | x86_64 | i386) ;; *) fail "V0_GUEST must be native (the arm64 guest), x86_64 or i386" ;; esac
 
 [ -n "$FFMPEG" ] && [ -x "$FFMPEG" ] || fail "ffmpeg not found (set FFMPEG)"
 for f in qt_mov_probe.c qt_mov_probe.h; do [ -f "$QT_SRC/$f" ] || fail "missing $QT_SRC/$f"; done
 grep -q qt_mov_track_samples "$QT_SRC/qt_mov_probe.h" || fail "tree lacks qt_mov_track_samples"
 [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || echo 0)" = 1 ] && echo "host: $HOST_ARCH under Rosetta 2"
 # movdump is an arm64 guest, run natively, so the full run needs an arm64 host; V0_HOST_SMOKE=1 runs the host side elsewhere.
-[ "$SMOKE" = 1 ] || require_host_arch arm64 "arm64 guests on other hosts need the dynarmic adapter, not available yet"
+[ "$SMOKE" = 1 ] || require_host_arch arm64 "$GUEST guests need an arm64 host (arm64 natively, x86_64 and i386 under FEX); other hosts need the dynarmic adapter"
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/v0.XXXXXX")
-trap 'rm -rf "$T"' EXIT
+trap '[ -n "${V0_KEEP:-}" ] || rm -rf "$T"' EXIT
 R=$T/root
 mkdir -p "$R/usr/lib" "$R/app" "$R/data"
 
-if [ "$SMOKE" != 1 ]; then
+if [ "$SMOKE" != 1 ] && [ "$GUEST" != native ]; then
+	REPO=$(cd "$VHERE/../../../.." && pwd)
+	MLDR=$REPO/src/startup/mldr/macos
+	LIBSYS_DIR=$MLDR/libsystem
+	FEX_DIR=$REPO/src/startup/mldr/emu/fex/macos
+	FEX_OUT=${FEX_OUT:-$REPO/build-macos/fex}
+	export MUSL=${MUSL:-$REPO/build-macos/musl}
+	if [ "$GUEST" = i386 ]; then
+		LD64=${LD64:-$REPO/build-macos/toolchain/prefix/bin/powerpc-apple-darwin8-ld}
+		[ -x "$LD64" ] || fail "no cctools-port ld64 at $LD64 (set LD64, or build it with tests/mldr/macos/probes/toolchain/run.sh)"
+		export LD64
+	fi
+	bound() { perl -e 'alarm 60; exec @ARGV' -- "$@"; }
+	B=$FEX_OUT/build
+	[ -f "$B/FEXCore/Source/libFEXCore.a" ] || fail "no FEX build in $FEX_OUT (set FEX_OUT, or run $FEX_DIR/run.sh)"
+	# fex_host links the FEXCore libraries of $B read-only, the way x86_64_cli_corpus.sh does.
+	FLAGS=$(ninja -C "$B" -t commands FEXCore | grep 'Interface/Core/Core.cpp$' | sed -e 's|^[^ ]* ||' -e 's| -MD .*||' || true)
+	[ -n "$FLAGS" ] || fail "cannot read the FEXCore compile flags from $B"
+	LIBS=$(find "$B" -name '*.a' ! -name libJemallocLibs.a | sort | tr '\n' ' ')
+	mkdir -p "$T/host"
+	for f in macho_map gmem binder; do
+		clang -arch "$HOST_ARCH" -O2 -Wall -Wextra -Werror -fno-builtin -fno-stack-protector -ffreestanding \
+		    -I"$MLDR" -I"$REPO/src/startup/mldr" -c "$MLDR/$f.c" -o "$T/host/$f.o"
+	done
+	clang -arch "$HOST_ARCH" -O2 -Wall -Wextra -Werror -I"$MLDR" -c "$MLDR/guest_sys.c" -o "$T/host/guest_sys.o"
+	# shellcheck disable=SC2086
+	eval c++ "$FLAGS" -I'"$FEX_DIR"' -I'"$MLDR"' -Wno-unused-parameter -fno-color-diagnostics -o '"$T/host/fex_host"' \
+	    '"$FEX_DIR/fex_host.cpp"' '"$T/host/macho_map.o"' '"$T/host/gmem.o"' '"$T/host/binder.o"' '"$T/host/guest_sys.o"' $LIBS \
+	    2>"$T/host.build" || { tail -20 "$T/host.build"; exit 2; }
+	codesign -s - -f "$T/host/fex_host" 2>/dev/null
+	mkdir -p "$T/tbd"
+	"$LIBSYS_DIR/build.sh" "$LIBSYS_DIR" "$T/lib" "$GUEST" >"$T/lib.build" 2>&1 || { tail -20 "$T/lib.build"; exit 2; }
+	cp "$LIBSYS_DIR/libSystem_$GUEST.tbd" "$T/tbd/libSystem.tbd"
+fi
+
+if [ "$SMOKE" != 1 ] && [ "$GUEST" = native ]; then
 	OUT=$T/out
 	. "$VHERE/../mach_common.sh"
+	PREBUILT_DYLD_DIR=${PREBUILT_DYLD_DIR:-${DYLD_OUT:-$REPO/build-macos/dyld/out}}
+	[ -x "$PREBUILT_DYLD_DIR/dyld" ] || fail "no prebuilt dyld in $PREBUILT_DYLD_DIR (set PREBUILT_DYLD_DIR); this script does not build one"
 	mach_build
 	DYLD_DIR=$REPO/src/startup/mldr/macos/dyld-port
-	PREBUILT_DYLD_DIR=${PREBUILT_DYLD_DIR:-${DYLD_OUT:-$REPO/build-macos/dyld/out}}
 	TL=$T/launch.d
 	mkdir -p "$TL"
-	if [ ! -x "$PREBUILT_DYLD_DIR/dyld" ]; then
-		OUT=$T/dyld "$DYLD_DIR/build.sh" >"$TL/dyld.build" 2>&1 || { tail -20 "$TL/dyld.build"; exit 2; }
-		PREBUILT_DYLD_DIR=$T/dyld
-	fi
 	# These steps repeat libsystem_helpers.sh, which runs its tests when sourced, so it cannot supply them.
 	CF=(-arch "$HOST_ARCH" -O2 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr")
 	for f in "$MLDR/macho_map.c" "$MLDR/gmem.c" "$DYLD_DIR/launch.c"; do
@@ -61,15 +99,35 @@ build_vidref() { # source output
 }
 
 build_movdump() { # source name: guest binary in the root
-	local gf=(-arch arm64 -O2 -ffreestanding -fno-builtin -nostdlibinc) # arch-lint: guest
+	local gf=(-arch arm64 -O2 -ffreestanding -fno-builtin -nostdlibinc) lf # arch-lint: guest
+	if [ "$GUEST" = i386 ]; then # ld64 links it against the dylib itself, so a mutated libSystem needs no relink
+		local i386=(-target i386-apple-macos10.6 -O2 -ffreestanding -fno-builtin -nostdlibinc -fPIC -Wall -Wextra -Werror -fno-stack-protector
+		    -I"$LIBSYS_DIR/libc/include" -I"$QT_SRC")
+		clang "${i386[@]}" -c "$1" -o "$T/movdump.o"
+		clang "${i386[@]}" -c "${QTFILE:-$QT_SRC/qt_mov_probe.c}" -o "$T/qt_mov_probe.o"
+		"$LD64" -arch i386 -macosx_version_min 10.6 -e _main -bind_at_load -headerpad 0x1000 -o "$R/app/$2" \
+		    "$T/movdump.o" "$T/qt_mov_probe.o" "$T/lib/libSystem.B.dylib" "$(clang -print-libgcc-file-name)" # 64-bit division from compiler-rt
+		return
+	fi
+	if [ "$GUEST" = x86_64 ]; then
+		gf=(-target x86_64-apple-macos10.12 -O2 -ffreestanding -fno-builtin -nostdlibinc -fPIC)
+		lf=(-Wl,-bind_at_load -L"$T/tbd")
+	else
+		lf=(-L"$MD/tbd")
+	fi
 	clang "${gf[@]}" -I"$LIBSYS_DIR/libc/include" \
 	    -Wall -Wextra -Werror -fno-stack-protector -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains \
-	    -L"$MD/tbd" -lSystem -I"$QT_SRC" "$1" "$QT_SRC/qt_mov_probe.c" -o "$R/app/$2"
+	    "${lf[@]}" -lSystem -I"$QT_SRC" "$1" "${QTFILE:-$QT_SRC/qt_mov_probe.c}" -o "$R/app/$2"
 	codesign -s - -f "$R/app/$2" 2>/dev/null
 }
 
-# The host seam: the arm64 guest runs natively only on an arm64 host.
+# The host seam: the arm64 guest runs natively and the x86_64 and i386 guests under FEX, all only on an arm64 host.
 run_movdump() { # mode clip
+	if [ "$GUEST" != native ]; then
+		require_host_arch arm64 "$GUEST guests run on FEX, arm64 hosts only"
+		bound "$T/host/fex_host" --mode "$GUEST" --libsystem "${XLIB:-$T/lib/libSystem.B.dylib}" "$R/app/$MOVDUMP" "$1" "$2"
+		return
+	fi
 	require_host_arch arm64 "arm64 guests on other hosts need the dynarmic adapter, not available yet"
 	bound "$TL/launch" --root "$R" "$TL/dyld" "$R/app/$MOVDUMP" "$1" "$2"
 }
@@ -149,6 +207,40 @@ patch_elst "$R/data/c.mov" "$R/data/f.mov" 0 10 65536
 patch_elst "$R/data/c.mov" "$R/data/g.mov" 0 0 131072
 patch_elst "$R/data/c.mov" "$R/data/h.mov" 0 0 65536 -2
 
+# o: clip n with its stco rewritten as co64, every offset 4 GiB further: the samples lie outside the file.
+patch_co64() { # SRC DST: moov is the last box, so growing it leaves the media data where it was
+	python3 -I - "$@" <<'PY'
+import struct, sys
+b = bytearray(open(sys.argv[1], "rb").read())
+
+def one(start, end, tag):
+    i, found = start, []
+    while i < end:
+        size, t = struct.unpack(">I4s", b[i:i + 8])
+        assert size >= 8 and i + size <= end
+        if t == tag:
+            found.append((i, i + size))
+        i += size
+    assert len(found) == 1, tag
+    return found[0]
+
+moov = one(0, len(b), b"moov")
+assert moov[1] == len(b)
+chain = [moov]
+for tag in (b"trak", b"mdia", b"minf", b"stbl"):
+    chain.append(one(chain[-1][0] + 8, chain[-1][1], tag))
+s, e = one(chain[-1][0] + 8, chain[-1][1], b"stco")
+n = struct.unpack(">I", b[s + 12:s + 16])[0]
+assert e == s + 16 + 4 * n
+offs = struct.unpack(">%dI" % n, b[s + 16:e])
+new = struct.pack(">I4sII", 16 + 8 * n, b"co64", 0, n) + b"".join(struct.pack(">Q", o + (1 << 32)) for o in offs)
+for start, end in chain:
+    struct.pack_into(">I", b, start, end - start + len(new) - (e - s))
+open(sys.argv[2], "wb").write(bytes(b[:s]) + new + bytes(b[e:]))
+PY
+}
+patch_co64 "$R/data/n.mov" "$R/data/o.mov"
+
 build_vidref "$VHERE/vidref.m" "$VIDREF"
 for c in a b c d e f i; do "$VIDREF" assert-$c "$R/data/$c.mov" || fail "clip $c has the wrong shape"; done
 
@@ -172,6 +264,7 @@ diff_mode() {
 		[ -s "$T/$c.$mode.host" ] || { echo "vidref $mode $c printed nothing" >&2; broken=1; continue; }
 		if ! diff "$T/$c.$mode.host" "$T/$c.$mode.guest" >"$T/$c.$mode.diff"; then
 			echo "diff $1 differs on clip $c" >&2
+			head -4 "$T/$c.$mode.diff" >&2
 			differs=1
 		fi
 	done
@@ -191,6 +284,17 @@ check_A() { diff_mode A; }
 check_B() { diff_mode B; }
 check_rate() { neg_check g "unsupported edit rate"; }
 check_media_time() { neg_check h "invalid media_time"; }
+check_wide_offsets() { neg_check o "sample outside the file"; }
+# check_map: the guest's mmap of a clip shows the clip's own first page (movdump head prints its FNV-1a); 0 equal, 1 differs, 2 failed
+check_map() {
+	local want got
+	want=$(python3 -I -c 'import sys; h = 0xcbf29ce484222325
+for b in open(sys.argv[1], "rb").read(4096):
+    h = (h ^ b) * 0x100000001b3 & (1 << 64) - 1
+print("%016x" % h)' "$R/data/a.mov") || return 2
+	got=$(run_movdump head "$R/data/a.mov" 2>"$GUEST_ERR") || { cat "$GUEST_ERR" >&2; return 2; }
+	[ "$got" = "$want" ] || { echo "head hash $got, file $want" >&2; return 1; }
+}
 
 smoke() {
 	local c m
@@ -209,27 +313,34 @@ if [ "$SMOKE" = 1 ]; then
 fi
 
 build_movdump "$VHERE/movdump.c" "$MOVDUMP"
-for check in check_A check_B check_rate check_media_time; do
+for check in check_A check_B check_rate check_media_time check_wide_offsets check_map; do
 	rc=0
 	$check || rc=$?
 	[ $rc = 0 ] || fail "$check failed (rc $rc)"
 done
-echo "diff A ok, diff B ok, negative checks ok (clips $CLIPS, guest movdump)"
+echo "diff A ok, diff B ok, negative checks ok, mapping ok (clips $CLIPS, guest movdump)"
 
 mutate() { # name file check sed-expr...: the check must report 1
-	local name=$1 file=$2 check=$3 src=$T/mut.$2 rc=0
+	local name=$1 file=$2 check=$3 src=$T/mut.$2 rc=0 orig=$VHERE/$2
+	[ "$file" = "libsystem_$GUEST.s" ] && orig=$LIBSYS_DIR/$file
+	[ "$file" = qt_mov_probe.c ] && orig=$QT_SRC/$file
 	shift 3
-	cp "$VHERE/$file" "$src"
+	cp "$orig" "$src"
 	for e in "$@"; do sed -i.bak "$e" "$src"; done
 	rm -f "$src.bak"
-	cmp -s "$VHERE/$file" "$src" && fail "mutation $name did not change $file"
+	cmp -s "$orig" "$src" && fail "mutation $name did not change $file"
 	local saved_v=$VIDREF saved_m=$MOVDUMP
 	case $file in
 	vidref.m) VIDREF=$T/vidref.mut; build_vidref "$src" "$VIDREF" ;;
 	movdump.c) MOVDUMP=movdump.mut; build_movdump "$src" "$MOVDUMP" ;;
+	qt_mov_probe.c) MOVDUMP=movdump.mut; QTFILE=$src; build_movdump "$VHERE/movdump.c" "$MOVDUMP" ;;
+	libsystem_*.s)
+		rm -rf "$T/libsrc"; cp -R "$LIBSYS_DIR" "$T/libsrc"; cp "$src" "$T/libsrc/$file"
+		"$T/libsrc/build.sh" "$T/libsrc" "$T/lib.mut" "$GUEST" >"$T/lib.mut.build" 2>&1 || { tail -20 "$T/lib.mut.build"; fail "mutation $name did not build"; }
+		XLIB=$T/lib.mut/libSystem.B.dylib ;;
 	esac
 	$check 2>"$T/mut.log" || rc=$?
-	VIDREF=$saved_v MOVDUMP=$saved_m
+	VIDREF=$saved_v MOVDUMP=$saved_m XLIB= QTFILE=
 	case $rc in
 	1) echo "mutation $name caught" ;;
 	0) fail "mutation $name NOT caught by $check" ;;
@@ -252,4 +363,13 @@ mutate movdump-no-elst-duration-zero movdump.c check_B 's|ed\[0\].duration = (ui
 mutate movdump-accepts-edit-rate movdump.c check_rate 's/if (ed\[e\].rate != 0x10000)/if (0)/'
 mutate movdump-accepts-bad-media-time movdump.c check_media_time 's/if (ed\[e\].media_time < -1)/if (0)/'
 
-echo "v0 OK"
+mutate probe-offset-cut-to-32-bits qt_mov_probe.c check_wide_offsets \
+    's/uint64_t offset = wide ? read_be64(/uint64_t offset = wide ? (uint32_t)read_be64(/'
+# Only the emulated layer can break this one: the guest source and the host are unchanged. The stub maps from file offset 4096.
+case $GUEST in
+x86_64) mutate fex-mmap-offset-page-shifted libsystem_x86_64.s check_map 's/^STUB mmap, 197.*/STUBC mmap, 197, %r9d, 4096/' ;;
+i386) mutate fex-mmap-offset-page-shifted libsystem_i386.s check_map \
+    's/^STUB mmap, 197.*/.globl _mmap; .p2align 4; _mmap: movl $4096, 24(%esp); movl $197, %eax; int $0x80; jc Lseterr; ret/' ;;
+esac
+
+echo "v0 OK ($GUEST)"
