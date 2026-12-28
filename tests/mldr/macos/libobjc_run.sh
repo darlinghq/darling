@@ -193,11 +193,13 @@ guest_ok() {
 	diff "$TM/host.out" "$TM/g.out" > "$TM/why.out" || return 1
 	# +load, as objc4 logs it. Our libSystem's asl stub also writes the line, so a line comes twice in a row, the second after a blank line: collapsed.
 	OBJC_ENV="OBJC_PRINT_LOAD_METHODS=YES" gun run /app/libobjc_run_dyl.dylib
+	[ "$rc" = 0 ] || { echo "run with the +load log: rc=$rc" > "$TM/why.out"; return 1; }
 	sed 's/^objc\[[0-9]*\]: //' "$TM/g.err" | grep -v '^$' | uniq > "$TM/g.log"
 	grep 'LOAD: .*T_Load' "$TM/g.log" | diff "$TM/host.load" - > "$TM/why.out" || return 1
 	[ "$(grep -c "LOAD: +\[NSObject load\]" "$TM/g.log")" = 1 ] || { echo "libobjc's own +load did not run exactly once" > "$TM/why.out"; return 1; }
 	# objc_thread_self names the thread in the +initialize log: never null, and the two threads that meet at T_Init differ
 	OBJC_ENV="OBJC_PRINT_INITIALIZE_METHODS=YES" gun run /app/libobjc_run_dyl.dylib
+	[ "$rc" = 0 ] || { echo "run with the +initialize log: rc=$rc" > "$TM/why.out"; return 1; }
 	grep -o 'INITIALIZE: thread 0x[0-9a-f]*' "$TM/g.err" | awk '{print $3}' | sort -u > "$TM/threads.txt"
 	{ [ "$(wc -l < "$TM/threads.txt")" -ge 2 ] && ! grep -qx 0x0 "$TM/threads.txt"; } \
 		|| { echo "thread identities in the +initialize log: $(tr '\n' ' ' < "$TM/threads.txt")" > "$TM/why.out"; return 1; }
@@ -221,6 +223,7 @@ more_ok() {
 	OBJC_ENV="" gun dlerr
 	[ "$rc" = 0 ] && diff "$TM/host.dlerr.out" "$TM/g.out" > "$TM/why.out" || { echo "dlerror text left over (rc=$rc): $(cat "$TM/g.out")" > "$TM/why.out"; return 1; }
 	OBJC_ENV="OBJC_PRINT_LOAD_METHODS=YES" gun noload
+	[ "$rc" = 0 ] || { echo "noload rc=$rc: $(head -c 200 "$TM/g.err")" > "$TM/why.out"; return 1; }
 	[ "$(grep -c "LOAD: +\[NSObject load\]" "$TM/g.err")" -ge 1 ] || { echo "no +[NSObject load] without a +load of the program's own" > "$TM/why.out"; return 1; }
 	[ "$(sed 's/^objc\[[0-9]*\]: //' "$TM/g.err" | grep -v '^$' | uniq | grep -c "LOAD: +\[NSObject load\]")" = 1 ] || { echo "+[NSObject load] not exactly once" > "$TM/why.out"; return 1; }
 }
@@ -322,6 +325,7 @@ more_ok || { echo "FAIL: baseline second program"; exit 6; }
 # the libSystem call for libobjc's own image: with it removed and nothing else changed, a program without a +load sees no NSObject load
 mkroot "$NOINIT" "$LO"
 OBJC_ENV="OBJC_PRINT_LOAD_METHODS=YES" gun noload
+[ "$rc" = 0 ] && grep -q '^obj=1' "$TM/g.out" || { echo "FAIL: noload did not run to the end without libSystem's call (rc=$rc)"; exit 6; }
 [ "$(grep -c "LOAD: +\[NSObject load\]" "$TM/g.err")" = 0 ] || { echo "FAIL: NSObject load runs without libSystem's _objc_init call"; exit 6; }
 echo "  ok: without libSystem's _objc_init call a program with no +load never sends +[NSObject load]"
 srcmut() { # NAME FILE OLD NEW
