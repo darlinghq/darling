@@ -183,6 +183,10 @@ static long sys_mmap2(struct emu_i386_state* st, const uint32_t a[6])
 static long sys_munmap(struct emu_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
+	// Before the call, as in sys_mremap: a host page larger than the guest's may stay mapped for its other pieces. Give
+	// it back the write access that the backend took away to watch its code.
+	if (guest_range_ok(a[0], a[1]))
+		emu_prepare_mremap_code_range(a[0], a[1]);
 	long r = emu_guest32_munmap(emu_guest32_default(), a[0], a[1]);
 	if (r == 0) {
 		emu_protect_code_range(a[0], a[1], PROT_NONE);
