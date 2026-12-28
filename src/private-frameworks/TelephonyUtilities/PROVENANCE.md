@@ -18,5 +18,7 @@ runners): [run 51998541980](https://github.com/cristim/darling/actions/runs/5199
 | Superclass of each class, text of each string constant | measured |
 | Methods of the classes | unknown, they are stubs that log every message |
 | When the notifications are posted | unknown, never posted |
-| 11 functions that programs import | missing here |
+| `TUBlocklistURL` is a function without arguments that returns an `NSURL` of the scheme `x-apple.systempreferences` | measured ([run 52208269448](https://github.com/cristim/darling/actions/runs/52208269448)) |
+| The rest of that address | unknown, left out here |
+| 10 other functions that programs import | missing here |
 | Dylib versions `1.0.0` | guess |
