@@ -42,7 +42,10 @@ CLASSIC_LATE_VOID(UpdateDialog, (void *dialog, void *region), (dialog, region))
 CLASSIC_LATE_VOID(DrawDialog, (void *dialog), (dialog))
 CLASSIC_LATE(uint8_t, _HIDialogsAdopt, (void *window, const struct _HIAdoptedItem *items, int count, void *text, int16_t edit_field, int16_t default_item),
 	(window, items, count, text, edit_field, default_item))
-CLASSIC_LATE_VOID(_HIDialogsForget, (void *window), (window))
+CLASSIC_LATE_VOID(_HIDialogsRelease, (void *window, int16_t *edit_field), (window, edit_field))
+CLASSIC_LATE(uint8_t, IsDialogEvent, (const void *event), (event))
+CLASSIC_LATE(uint8_t, DialogSelect, (const void *event, void *dialog, void *hit), (event, dialog, hit))
+CLASSIC_LATE(int16_t, FindDialogItem, (void *dialog, uint32_t point), (dialog, point))
 CLASSIC_LATE_VOID(SetWindowKind, (void *window, int16_t kind), (window, kind))
 CLASSIC_LATE_VOID(SetWRefCon, (void *window, int32_t ref_con), (window, ref_con))
 CLASSIC_LATE(uint8_t, GetNextEvent, (int16_t mask, void *event), (mask, event))
@@ -413,7 +416,7 @@ void *classic_GetNewCWindow(int16_t id, void *storage, void *behind)
 enum { ITEM_USER = 0, ITEM_BUTTON = 4, ITEM_CHECKBOX = 5, ITEM_RADIO = 6, ITEM_CONTROL = 7, ITEM_STATIC_TEXT = 8,
 	ITEM_EDIT_TEXT = 16, ITEM_ICON = 32, ITEM_PICTURE = 64 };
 enum { DIALOG_ITEMS = 156, DIALOG_TEXT_H = 160, DIALOG_EDIT_FIELD = 164, DIALOG_DEFAULT_ITEM = 168, DIALOG_RECORD_SIZE = 170,
-	MAX_DIALOG_ITEMS = 256 };
+	MAX_DIALOG_ITEMS = 256, EVENT_SIZE = 16 };
 /* The procedure info of a user item procedure: PROCEDURE (theWindow: WindowPtr; itemNo: INTEGER) */
 enum { USER_ITEM_PROC_INFO = 0x000002C0 };
 
@@ -515,7 +518,8 @@ static void adopted_user_item(void *dialog, int16_t number)
 	classic_cb_invoke(&slot, USER_ITEM_PROC_INFO, args, NULL, 0);
 }
 
-/* Before a Dialog Manager call that was handed `window` as a dialog; true if its record is one of the program's own making */
+/* Before a Dialog Manager call that was handed `window` as a dialog; true if its record is one of the program's own making, and then
+   release_dialog(window) follows the call */
 static bool adopt_dialog(void *window, uint32_t *handles)
 {
 	struct _HIAdoptedItem items[MAX_DIALOG_ITEMS];
@@ -529,10 +533,8 @@ static bool adopt_dialog(void *window, uint32_t *handles)
 	if (handles == NULL)
 		handles = own;
 	count = dialog_items(storage, items, handles);
-	if (count < 0) {
-		_HIDialogsForget(window);
+	if (count < 0)
 		return false;
-	}
 	for (i = 0; i < count; i++)
 		if ((items[i].type & 0x7F) == ITEM_USER && handles[i] != 0)
 			items[i].proc = (void *)adopted_user_item;
@@ -544,6 +546,74 @@ static bool adopt_dialog(void *window, uint32_t *handles)
 		(int16_t)classic_get16((const uint8_t *)storage + DIALOG_DEFAULT_ITEM));
 }
 
+static void release_dialog(void *window)
+{
+	int16_t edit_field = -1;
+	uint8_t *storage;
+
+	_HIDialogsRelease(window, &edit_field);
+	storage = classic_alias_storage(window);
+	if (storage != NULL)
+		classic_put16(storage + DIALOG_EDIT_FIELD, (uint16_t)edit_field);
+}
+
+/* The window that a dialog event belongs to (Inside Macintosh volume I, Dialog Manager, IsDialogEvent), and the event as Darling's
+   Dialog Manager takes it: the message of an update or activate event naming its window */
+static void *event_dialog(const void *event, uint8_t *copy)
+{
+	uint16_t what = classic_get16(event);
+	void *window;
+
+	memcpy(copy, event, EVENT_SIZE);
+	if (what != UPDATE_EVT && what != ACTIVATE_EVT)
+		return FrontWindow();
+	window = classic_window_native(cg_host(wdef_env, classic_get32(copy + 2)));
+	classic_put32(copy + 2, (uint32_t)(uintptr_t)window);
+	return window;
+}
+
+uint8_t classic_IsDialogEvent(const void *event)
+{
+	uint8_t copy[EVENT_SIZE], res;
+	void *window;
+
+	if (event == NULL || wdef_env == NULL)
+		return IsDialogEvent(event);
+	window = event_dialog(event, copy);
+	if (!adopt_dialog(window, NULL))
+		return IsDialogEvent(event);
+	res = IsDialogEvent(copy);
+	release_dialog(window);
+	return res;
+}
+
+uint8_t classic_DialogSelect(const void *event, void *dialog, void *hit)
+{
+	uint8_t copy[EVENT_SIZE], res;
+	void *window;
+
+	if (event == NULL || wdef_env == NULL)
+		return DialogSelect(event, dialog, hit);
+	window = event_dialog(event, copy);
+	if (!adopt_dialog(window, NULL))
+		return DialogSelect(event, dialog, hit);
+	res = DialogSelect(copy, dialog, hit);
+	release_dialog(window);
+	if (res && dialog != NULL)
+		classic_put32(dialog, cg_guest(wdef_env, classic_alias_storage(window)));
+	return res;
+}
+
+int16_t classic_FindDialogItem(void *dialog, uint32_t point)
+{
+	bool adopted = adopt_dialog(dialog, NULL);
+	int16_t res = FindDialogItem(dialog, point);
+
+	if (adopted)
+		release_dialog(dialog);
+	return res;
+}
+
 void classic_GetDialogItem(void *dialog, int16_t number, void *type, void *item, void *box)
 {
 	uint32_t handles[MAX_DIALOG_ITEMS];
@@ -553,25 +623,32 @@ void classic_GetDialogItem(void *dialog, int16_t number, void *type, void *item,
 	/* the item of a user item is the program's procedure, not what Darling calls for it */
 	if (adopted && item != NULL && type != NULL && number >= 1 && (classic_get16(type) & 0x7F) == ITEM_USER)
 		classic_put32(item, handles[number - 1]);
+	if (adopted)
+		release_dialog(dialog);
 }
 
 void classic_UpdateDialog(void *dialog, void *region)
 {
-	adopt_dialog(dialog, NULL);
+	bool adopted = adopt_dialog(dialog, NULL);
+
 	UpdateDialog(dialog, region);
+	if (adopted)
+		release_dialog(dialog);
 }
 
 void classic_DrawDialog(void *dialog)
 {
-	adopt_dialog(dialog, NULL);
+	bool adopted = adopt_dialog(dialog, NULL);
+
 	DrawDialog(dialog);
+	if (adopted)
+		release_dialog(dialog);
 }
 
 /* The window's definition function gets its wDispose message inside Darling's DisposeWindow and knows the window by its storage, so the
    entry goes after the disposal. */
 static void dispose_and_forget(void *window)
 {
-	_HIDialogsForget(window);
 	DisposeWindow(window);
 	forget(window);
 }

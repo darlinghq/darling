@@ -1064,10 +1064,10 @@ NewDialog	darling		ptrs=none
 NewColorDialog	darling	the Color Dialog Manager call, over Darling dialogs	ptrs=none
 GetNewDialog	darling		ptrs=none
 DisposeDialog	darling		ptrs=none
-IsDialogEvent	darling	
-DialogSelect	darling	
+IsDialogEvent	darling		fn=classic_IsDialogEvent
+DialogSelect	darling		fn=classic_DialogSelect
 DrawDialog	darling		fn=classic_DrawDialog ptrs=none
-FindDialogItem	darling		ptrs=none
+FindDialogItem	darling		fn=classic_FindDialogItem ptrs=none
 UpdateDialog	darling		fn=classic_UpdateDialog ptrs=none
 ParamText	darling	classic_init.c: the Dialog Manager's strings, also in the low-memory global DAStrings	fn=classic_ParamText ptrs=none
 ErrorSound	darling		ptrs=none procs=sp

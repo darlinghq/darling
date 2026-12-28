@@ -154,6 +154,7 @@ typedef struct Dialog
 	EventLoopTimerRef sheetTimer;	// the button that was hit is being acted on
 	UInt32 sheetCommand;
 	bool adopted;					// over a record that the program made (HIAdoptedDialog.h)
+	int holds;						// the calls on such a record that are under way
 	struct Dialog* next;
 } Dialog;
 
@@ -289,7 +290,8 @@ static CTFontRef copyDialogFont(SInt16 font);
 // The record that edits the edit text (a DialogRecord\x27s textH)
 static void ensureTE(Dialog* d)
 {
-	if (d->te)
+	// the record of an adopted dialog is the program's, and so is what it lacks
+	if (d->te || d->adopted)
 		return;
 
 	int first = -1;
@@ -1904,15 +1906,6 @@ static void disposeDialog(DialogRef theDialog, bool keepItems)
 			Dialog* d = *slot;
 
 			*slot = d->next;
-			if (d->adopted)
-			{
-				WindowRef window = d->window;
-
-				free(d->items);
-				free(d);
-				DisposeWindow(window);
-				return;
-			}
 			if (keepItems)
 				d->ownedItems = NULL;
 			discard(d);
@@ -2002,10 +1995,11 @@ uint8_t _HIDialogsAdopt(void* darlingWindow, const struct _HIAdoptedItem* items,
 	// the record is over the edit text item that editField names, when it names one
 	d->teItem = textH && editField >= 0 && editField < count && kindOf(&list[editField]) == editText ? editField : -1;
 	d->focus = (DialogItemIndexZeroBased) d->teItem;
+	d->holds++;
 	return true;
 }
 
-void _HIDialogsForget(void* window)
+void _HIDialogsRelease(void* window, int16_t* editField)
 {
 	for (Dialog** slot = &g_dialogs; *slot; slot = &(*slot)->next)
 	{
@@ -2013,9 +2007,14 @@ void _HIDialogsForget(void* window)
 
 		if ((void*) d->window == window && d->adopted)
 		{
-			*slot = d->next;
-			free(d->items);
-			free(d);
+			if (editField)
+				*editField = (int16_t) d->focus;
+			if (--d->holds == 0)
+			{
+				*slot = d->next;
+				free(d->items);
+				free(d);
+			}
 			return;
 		}
 	}

@@ -27,6 +27,9 @@ void classic_DisposeWindow(void *window);
 void classic_GetDialogItem(void *dialog, int16_t item, void *type, void *handle, void *box);
 void classic_UpdateDialog(void *dialog, void *region);
 void classic_DrawDialog(void *dialog);
+uint8_t classic_IsDialogEvent(const void *event);
+uint8_t classic_DialogSelect(const void *event, void *dialog, void *hit);
+int16_t classic_FindDialogItem(void *dialog, uint32_t point);
 uint8_t classic_GetNextEvent(int16_t mask, void *event);
 uint8_t classic_WaitNextEvent(int16_t mask, void *event, int32_t sleep, void *mouse_rgn);
 /* The built-in desk host performs the application's SystemEvent/SystemClick sequence itself. */

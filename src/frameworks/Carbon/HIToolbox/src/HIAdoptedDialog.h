@@ -18,10 +18,12 @@ struct _HIAdoptedItem {
 	void *proc;             /* user items: a UserItemUPP */
 };
 
-/* Makes or brings up to date the dialog object over a window that is not a dialog of the Dialog Manager's making. The handles and the
-   record textH stay the program's: they are read, never disposed. editField is the record's (the item less one, -1 for none). */
+/* Makes the dialog object over a window that is not a dialog of the Dialog Manager's making, or brings it up to date, for the length
+   of one call: each _HIDialogsAdopt that returns true is matched by a _HIDialogsRelease, and the object goes with the last one. The
+   handles and the record textH stay the program's: they are read and never disposed. editField is the record's (the item less one,
+   -1 for none). */
 uint8_t _HIDialogsAdopt(void *window, const struct _HIAdoptedItem *items, int count, void *textH, int16_t editField, int16_t aDefItem);
-/* Drops the dialog object of such a window (the window is being closed); no effect on any other window */
-void _HIDialogsForget(void *window);
+/* Ends the call: stores the record's editField, which the call may have moved to another item */
+void _HIDialogsRelease(void *window, int16_t *editField);
 
 #endif
