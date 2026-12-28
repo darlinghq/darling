@@ -950,7 +950,7 @@ static void check_program_work(enum classic_model model, const char *label)
 /* A program that computes in compiled code is told to the Classic layer like an interpreted one */
 static void check_compiled_work(void)
 {
-	static const char *const modes[] = { NULL, "1", "eager" };
+	static const char *const modes[] = { "0", NULL, "1", "eager" };
 	static struct sc s;
 	const char *env = getenv("DARLING_M68K_JIT");
 	char *was = env ? strdup(env) : NULL;
@@ -958,7 +958,7 @@ static void check_compiled_work(void)
 	uint32_t interpreted = 0;
 	int i;
 
-	for (i = 0; i < 3; i++) {
+	for (i = 0; i < 4; i++) {
 		if (modes[i])
 			setenv("DARLING_M68K_JIT", modes[i], 1);
 		else
