@@ -517,14 +517,12 @@ static kern_return_t port_member_call(int id, mach_port_t task, mach_port_t name
 kern_return_t mach_port_insert_member(mach_port_t task, mach_port_t name, mach_port_t pset) { return port_member_call(MIG_PORT_INSERT_MEMBER, task, name, pset); }
 kern_return_t mach_port_extract_member(mach_port_t task, mach_port_t name, mach_port_t pset) { return port_member_call(MIG_PORT_EXTRACT_MEMBER, task, name, pset); }
 
-// objc's block trampolines map pages with vm_remap only for the Qt and Steam executables (objc-block-trampolines.mm); a caller that
-// reaches it gets KERN_FAILURE and falls back to copying.
+// vm_remap is mach_vm_remap with vm_address_t (pointer sized) arguments; objc's block trampolines (imp_implementationWithBlock) remap
+// the text of libobjc-trampolines.dylib with it, copy = TRUE, over a region they allocated.
 kern_return_t vm_remap(mach_port_t target, mach_u64 *address, mach_u64 size, mach_u64 mask, int flags, mach_port_t src_task,
 	mach_u64 src_address, int copy, int *cur_prot, int *max_prot, int inheritance)
 {
-	(void)target; (void)address; (void)size; (void)mask; (void)flags; (void)src_task; (void)src_address; (void)copy;
-	(void)cur_prot; (void)max_prot; (void)inheritance;
-	return KR_FAILURE;
+	return mach_vm_remap(target, address, size, mask, flags, src_task, src_address, copy, cur_prot, max_prot, inheritance);
 }
 
 // mk_timer traps (-91 to -94): the timer is a port that receives a message at the absolute deadline (mach_absolute_time ticks).

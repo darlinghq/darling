@@ -864,7 +864,7 @@ The double-precision libm (acos asin atan atan2 sin cos tan exp exp2 log log10 p
 (BSD syscall 344); `readlink` is the BSD syscall 58. `sscanf` is musl's (`vfscanf.c`, `vsscanf.c`, `sscanf.c`, `mbsinit.c`, MIT). `time` (gettimeofday), `setlocale`
 ("C" and "POSIX" only) and `memset_pattern16` (the documented 16-byte repeat) are our own text in `glue/misc.c`. `libsystem_libcfn.sh` compares all of them with the host libSystem.
 
-## libobjc.A.dylib (`libobjc/`, `tests/mldr/macos/libobjc_{run.sh,run.m,layout.c,bench.m}`)
+## libobjc.A.dylib (`libobjc/`, `tests/mldr/macos/libobjc_{run.sh,run.m,layout.c,bench.m,more.m,noload.m,dlerr.c}`)
 
 The runtime is Apple's objc4 as Darling carries it: `darlinghq/darling-objc4` `1715c38c0cabf74d5931fe1d8434974afc1be0d0` (APSL-2.0), fetched by `libobjc/fetch.sh` into the build directory and never vendored. It is built under `-nostdinc` against our own libc headers, so no header comes from an Apple SDK (`build.sh` checks every `-MD` file). Headers that are not ours are wrapped by `build.sh` as one-line `#include "<absolute path>"` files over checkouts that `dyld-port/fetch.sh` pins, read only and not copied; they are APSL-2.0 (xnu, cctools, libplatform, dyld) or Apache-2.0 WITH LLVM-exception (libunwind). Each wrapped header, with the check that it matches our libSystem (`libobjc_layout.c` compares sizes with the host SDK, and the Block flags with libdispatch's own runtime):
 
@@ -887,3 +887,5 @@ Patches to the fetched source (`libobjc/patches/`, applied to a copy):
 2. `objc-sel-table.S` writes preopt table version 15 instead of 16, the version of the `objc-shared-cache.h` in our pinned dyld; the runtime refuses a table whose version differs.
 
 `libobjc` starts the runtime in two ways: libSystem's initializer calls `_objc_init` last (found with `dlsym(RTLD_DEFAULT)`), and `selfstart.c` does the same from libobjc's own constructor for a libobjc that arrives by `dlopen`. `selfstart.c` also registers the retain, release and destruct callbacks with the Block runtime (`_Block_use_RR2`), as libdispatch's `_os_object_init` does on macOS; ours is built without Objective-C.
+
+`libobjc-trampolines.dylib` (`/usr/lib`, installed beside libobjc) is built by `libobjc/build.sh` from the fetched `objc-blocktramps-arm64.S` alone, as `runtime/CMakeLists.txt` does (install name `/usr/lib/libobjc-trampolines.dylib`, `-not_for_dyld_shared_cache`, no arm64e slice); `imp_implementationWithBlock` dlopens it and remaps its text with `vm_remap`, which libSystem implements as `mach_vm_remap`. `mach/vm_param.h` (written) gives `VM_MEMORY_FOUNDATION` as 41, macOS's value. The test sources added for the review fixes (`libobjc_more.m`, `libobjc_noload.m`, `libobjc_dlerr.c`) are GPL-3.0-only and include no Apple code.

@@ -68,7 +68,7 @@ codesign -s - -f "$R/app/objcsup" 2> /dev/null
 R="$(cd "$R" && pwd -P)"
 
 GUEST_ARGS=($(macho_args "$R/app/objcsup") "D:$TM/scratch")
-PRIV=(bt_symbol_names_libsystem bt_symbol_unknown_pc vm_remap_fails feature_false task_threads_exact)
+PRIV=(bt_symbol_names_libsystem bt_symbol_unknown_pc vm_remap_copies vm_remap_bad_args feature_false task_threads_exact)
 
 # guest_run DYLIB [SECONDS] [ARGS...]: stdout in $TM/guest.out, stderr in $TM/guest.err, status in $rc
 guest_run() {

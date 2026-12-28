@@ -16,7 +16,7 @@
 #ifndef VM_MAKE_TAG
 #define VM_MAKE_TAG(tag) ((tag) << 24)
 #endif
-#define VM_MEMORY_FOUNDATION 30
+#define VM_MEMORY_FOUNDATION 41
 #ifndef VM_FLAGS_ANYWHERE
 #define VM_FLAGS_ANYWHERE 0x0001
 #endif

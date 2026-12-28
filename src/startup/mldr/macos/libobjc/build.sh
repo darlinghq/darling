@@ -5,7 +5,7 @@
 # or LLVM-licensed files from the checkouts dyld-port/fetch.sh pins, wrapped read only and each listed in PROVENANCE.md.
 # Env: OBJC4 (fetched checkout; fetched here if absent), CXX_EXT (dyld-port/fetch.sh tree), LS_OUT (dir with libSystem.B.dylib and
 #      tbd/libSystem.tbd), LD_OUT (dir with libdispatch.dylib), CXX_OUT (dir with libc++.1.dylib and libc++abi.dylib), OUT.
-# Output: $OUT/libobjc.A.dylib. Mutation hooks for tests: PATCHES (patch files to apply, default all of patches/), SELFSTART (the self-start
+# Output: $OUT/libobjc.A.dylib and $OUT/libobjc-trampolines.dylib. Mutation hooks for tests: PATCHES (patch files to apply, default all of patches/), SELFSTART (the self-start
 #      source, default selfstart.c), OBJC4_UNPINNED=1 (build a changed copy of the checkout).
 set -euo pipefail
 
@@ -85,7 +85,7 @@ SRCS=(
 	objc-typeencoding.mm objc-weak.mm objc-zalloc.mm Object.mm Protocol.mm
 )
 ASMS=(
-	objc-blocktramps-arm64.S objc-sel-table.S Messengers.subproj/objc-msg-arm64.S Messengers.subproj/objc-retain-release-helpers-arm64.S
+	objc-sel-table.S Messengers.subproj/objc-msg-arm64.S Messengers.subproj/objc-retain-release-helpers-arm64.S
 )
 OBJS=()
 cc_fail() { echo "FAIL compile $1:" >&2; cat "$W/obj/$2.err" >&2; exit 1; }
@@ -103,6 +103,10 @@ done
 clang -arch arm64 -mmacosx-version-min=11.0 -O2 -fPIC -Wall -Wextra -Werror -std=gnu11 -nostdinc "${SYSINC[@]}" \
 	-MD -MF "$W/obj/selfstart.d" -c "${SELFSTART:-$HERE/selfstart.c}" -o "$W/obj/selfstart.o" 2> "$W/obj/selfstart.err" || cc_fail selfstart.c selfstart
 OBJS+=("$W/obj/selfstart.o")
+# libobjc-trampolines.dylib: the block trampolines imp_implementationWithBlock maps, as upstream's runtime/CMakeLists.txt builds it (from
+# objc-blocktramps-arm64.S alone; arm64e is not built). libobjc dlopens it by path and remaps its text, so it is not part of libobjc.
+clang "${COMMON[@]}" "${SYSINC[@]}" -x assembler-with-cpp -MD -MF "$W/obj/tramps.d" -c "$O4/objc-blocktramps-arm64.S" -o "$W/tramps.o" 2> "$W/obj/tramps.err" \
+	|| cc_fail objc-blocktramps-arm64.S tramps
 
 # No header may come from an Xcode SDK; the allowed trees are listed.
 python3 -I - "$W/obj" "$SDK" "$W" "$HERE" "$(dirname "${SELFSTART:-$HERE/selfstart.c}")" "$LS/libc/include" "$RES" "$MLDR/libcxx" "$CXX_EXT" <<'PY'
@@ -129,6 +133,12 @@ clang -arch arm64 -mmacosx-version-min=11.0 -dynamiclib -nostdlib \
 	-Wl,-unexported_symbols_list,"$W/src/unexported_symbols" \
 	-L"$LS_OUT/tbd" -lSystem -L"$LD_OUT" -ldispatch -L"$CXX_OUT" -lc++.1 \
 	"${OBJS[@]}" -o "$OUT/libobjc.A.dylib" 2> "$W/link.err" || { echo "FAIL link libobjc.A.dylib:" >&2; cat "$W/link.err" >&2; exit 1; }
+rm -f "$OUT/libobjc-trampolines.dylib"
+clang -arch arm64 -mmacosx-version-min=11.0 -dynamiclib -nostdlib \
+	-install_name /usr/lib/libobjc-trampolines.dylib -compatibility_version 1.0.0 -current_version 228.0.0 \
+	-Wl,-no_fixup_chains -Wl,-not_for_dyld_shared_cache -L"$LS_OUT/tbd" -lSystem \
+	"$W/tramps.o" -o "$OUT/libobjc-trampolines.dylib" 2> "$W/link-tramps.err" || { echo "FAIL link libobjc-trampolines.dylib:" >&2; cat "$W/link-tramps.err" >&2; exit 1; }
+codesign -s - -f "$OUT/libobjc-trampolines.dylib" 2> "$W/codesign.err" || { cat "$W/codesign.err" >&2; echo "FAIL codesign libobjc-trampolines.dylib" >&2; exit 1; }
 codesign -s - -f "$OUT/libobjc.A.dylib" 2> "$W/codesign.err" || { cat "$W/codesign.err" >&2; echo "FAIL codesign libobjc.A.dylib" >&2; exit 1; }
 nm -u "$OUT/libobjc.A.dylib" | awk 'NF{print $NF}' | LC_ALL=C sort -u > "$W/imports.txt"
 nm -gU "$OUT/libobjc.A.dylib" | awk '{print $3}' | LC_ALL=C sort -u > "$W/exports.txt"

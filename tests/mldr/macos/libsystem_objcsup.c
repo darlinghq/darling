@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/mman.h>
 #include <strings.h>
 #include <fcntl.h>
 #include <errno.h>
@@ -339,7 +340,18 @@ static void support_cases(void)
 	res("bt_symbol_unknown_pc", s && strstr(s[0], "???") && strstr(s[0], "0x0000000000000010"));
 	free(s);
 	_simple_asl_log(5, "objcsup", "asl line for stderr");
-	res("vm_remap_fails", vm_remap(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) == 5);
+	/* vm_remap is mach_vm_remap: a copy of a page lands at a new address with the same bytes (the block trampolines depend on it); bad arguments fail */
+	{
+		extern unsigned long vm_page_size;
+		u64 len = vm_page_size, dst = 0;
+		char *src = mmap(0, len, 3, 0x1002, -1, 0);
+		int cur = 0, max = 0;
+		strcpy(src, "remapped");
+		int kr = vm_remap(mach_task_self(), &dst, len, 0, 1, mach_task_self(), (u64)(unsigned long)src, 1, &cur, &max, 1);
+		src[0] = 'X'; /* a copy: the new page does not change */
+		res("vm_remap_copies", kr == 0 && dst && dst != (u64)(unsigned long)src && !strcmp((char *)(unsigned long)dst, "remapped") && cur == 3);
+		res("vm_remap_bad_args", vm_remap(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) != 0);
+	}
 	res("feature_false", os_feature_enabled_simple("a", "b", 1) == 0 && os_variant_has_internal_diagnostics("x") == 0);
 }
 #endif
