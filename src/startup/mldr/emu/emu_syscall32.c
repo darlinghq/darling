@@ -569,6 +569,14 @@ static long sys_poll(struct emu_i386_state* st, const uint32_t a[6])
 	return emu_guest_host_syscall(SYS_ppoll, a[0], a[1], ms >= 0 ? HPTR(&hts) : 0, 0, 0, 0);
 }
 
+// ppoll() and pselect6() leave the time that is left in their timeout
+static void timespec_left_out(uint32_t guest, const struct timespec* left)
+{
+	struct i386_timespec gts;
+	if (guest && emu_timespec_host_to_i386(left, &gts) == 0)
+		(void)copy_out(guest, &gts, sizeof(gts));
+}
+
 static long sys_ppoll(struct emu_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
@@ -591,10 +599,14 @@ static long sys_ppoll(struct emu_i386_state* st, const uint32_t a[6])
 		long rc = copy_in(&wait, a[3], sizeof(wait));
 		if (rc != 0)
 			return rc;
-		return emu_guest_masked_wait(SYS_ppoll, (long[6]){ a[0], a[1], a[2] ? HPTR(&hts) : 0, HPTR(&host_mask), 8, 0 },
+		rc = emu_guest_masked_wait(SYS_ppoll, (long[6]){ a[0], a[1], a[2] ? HPTR(&hts) : 0, HPTR(&host_mask), 8, 0 },
 			wait, &host_mask);
+		timespec_left_out(a[2], &hts);
+		return rc;
 	}
-	return emu_guest_host_syscall(SYS_ppoll, a[0], a[1], a[2] ? HPTR(&hts) : 0, 0, 0, 0);
+	long r = emu_guest_host_syscall(SYS_ppoll, a[0], a[1], a[2] ? HPTR(&hts) : 0, 0, 0, 0);
+	timespec_left_out(a[2], &hts);
+	return r;
 }
 
 static long sys_select(struct emu_i386_state* st, const uint32_t a[6])
@@ -680,6 +692,8 @@ static long sys_select(struct emu_i386_state* st, const uint32_t a[6])
 		if (emu_timeval_host_to_i386(&htv, &gtv) == 0)
 			(void)copy_out(a[4], &gtv, sizeof(gtv));
 	}
+	if (is_pselect && (r >= 0 || r == -EINTR))
+		timespec_left_out(a[4], &hts);
 out:
 	if (sets != stack_sets)
 		free(sets);
