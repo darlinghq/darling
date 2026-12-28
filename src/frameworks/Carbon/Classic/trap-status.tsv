@@ -256,6 +256,7 @@ SystemEvent	darling	dispatches enabled update/activate events by target window a
 SystemMenu	darling	dispatches accMenu to the accessory that owns the menu	fn=ClassicSystemMenu
 KeyTranslate	darling	Darling's KeyTranslate (HIToolbox Events.cpp) reads the KCHR as Mac data
 DrvrInstall	darling	a DCE in the unit table (classic_driver.c)	raw=classic_DrvrInstall
+DrvrInstallReserveMem	darling	DriverInstall with the ReserveMem bit of the trap word	raw=classic_DrvrInstall
 DrvrRemove	darling	removes a closed installed driver (classic_driver.c)	raw=classic_DrvrRemove
 PostEvent	darling	IM's result codes and the system event mask, then Darling's PostEvent	fn=ClassicPostEvent regs=A0,D0
 GetOSEvent	darling	Darling's GetNextEvent restricted to the OS queue's events	fn=ClassicGetOSEvent
