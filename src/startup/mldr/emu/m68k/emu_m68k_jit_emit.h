@@ -55,27 +55,26 @@ struct Ea
 struct Insn
 {
 	Kind kind;
-	// Move is MOVE, MOVEA, MOVEQ, LEA, PEA, CLR and TST: the size in bytes, the operands, and whether the source is
-	// the address of src and not what is there
-	uint8_t size;
-	bool address;
-	Ea from;
-	Ea to;
-	// Alu and Dbcc
-	uint8_t dst;
-	uint8_t src;
-	// the condition of Bcc (0 is BRA) and DBcc
-	uint8_t cc;
 	// the flags that the instruction writes; after the liveness pass, those that have to be written
-	uint8_t flags;
+	uint8_t writes;
+	// the flags that must be current when it starts: those it reads, and kAll if it can leave the block
+	uint8_t reads;
+	// accesses memory, so that it can fault
+	bool loads;
+	bool stores;
+	// nothing of the block follows it
+	bool ends;
 	// the offset from the block's start, and of the next instruction
 	uint16_t off;
 	uint16_t next;
-	// Alu: SLJIT_ADD32 or SLJIT_SUB32, with a register or an immediate source, and whether the result is kept
+	uint16_t opcode;
+	// the size of the operation in bytes
+	uint8_t size;
+	Ea from;
+	Ea to;
+	// Alu: SLJIT_ADD32 or SLJIT_SUB32
 	int32_t op;
-	bool immediate;
-	bool store;
-	// Alu's immediate, or the branch target's offset from the block's start
+	// Move: the source is the address of `from`. Alu: the result is kept. Branches: the target's offset from the start.
 	int32_t value;
 };
 
@@ -344,6 +343,9 @@ struct Emitter
 			sljit_set_label(sljit_emit_cmp(c, SLJIT_GREATER_EQUAL, ST(left), SLJIT_IMM, ninsns), loop);
 		Leave(target);
 	}
+
+	// N and Z of the `size` bytes in src, V and C clear; clobbers R2 and R3
+	void TestFlags(sljit_s32 src, unsigned size, uint8_t need);
 
 	// A jump that is taken when the condition cc (2 to 15) is false
 	sljit_jump* UnlessCondition(unsigned cc);

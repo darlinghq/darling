@@ -90,7 +90,7 @@ bool DecodeMove(Source& s, uint32_t pc, uint32_t& off, uint16_t w, Insn& i)
 	const unsigned reg = w & 7;
 	const unsigned other = (w >> 9) & 7;
 	i.kind = Kind::Move;
-	i.flags = kNZVC;
+	i.writes = kNZVC;
 	if (w >> 14 == 0 && w >> 12)
 	{
 		i.size = (w >> 12) == 1 ? 1 : (w >> 12) == 3 ? 2 : 4;
@@ -101,7 +101,7 @@ bool DecodeMove(Source& s, uint32_t pc, uint32_t& off, uint16_t w, Insn& i)
 			return false;
 		if (to != 1)
 			return DecodeEa(s, pc, off, to, other, i.size, kDataAlterable, i.to);
-		i.flags = 0;
+		i.writes = 0;
 		i.to = { Mode::An, static_cast<int8_t>(other), -1, false, 0, 0 };
 		return i.size != 1;
 	}
@@ -109,8 +109,8 @@ bool DecodeMove(Source& s, uint32_t pc, uint32_t& off, uint16_t w, Insn& i)
 	if ((w & 0xF1C0) == 0x41C0 || (w & 0xFFC0) == 0x4840)
 	{
 		const bool lea = (w & 0x0100) != 0;
-		i.flags = 0;
-		i.address = true;
+		i.writes = 0;
+		i.value = 1;
 		i.to = { lea ? Mode::An : Mode::PreDec, static_cast<int8_t>(lea ? other : 7), -1, false, 0, 0 };
 		return DecodeEa(s, pc, off, mode, reg, 4, kControl, i.from);
 	}
@@ -133,16 +133,6 @@ bool InMemory(const Ea& ea)
 	return ea.mode == Mode::Mem || ea.mode == Mode::PostInc || ea.mode == Mode::PreDec;
 }
 
-bool Loads(const Insn& i)
-{
-	return i.kind == Kind::Move && !i.address && InMemory(i.from);
-}
-
-bool Stores(const Insn& i)
-{
-	return i.kind == Kind::Move && InMemory(i.to);
-}
-
 // The instruction at `off`, which moves past it; false for one that is not compiled or cannot be read
 bool Decode(Source& s, uint32_t pc, uint32_t& off, Insn& i)
 {
@@ -151,18 +141,17 @@ bool Decode(Source& s, uint32_t pc, uint32_t& off, Insn& i)
 	uint16_t w;
 	if (!s.Next(off, w))
 		return false;
-	i.dst = (w >> 9) & 7;
-	i.src = w & 7;
-	i.cc = (w >> 8) & 15;
+	i.opcode = w;
+	const int8_t high = (w >> 9) & 7;
+	const int8_t low = w & 7;
+	const unsigned cc = (w >> 8) & 15;
 	const bool dbcc = (w & 0xF0F8) == 0x50C8;
 	if (dbcc || (w & 0xF000) == 0x6000)
 	{
 		// without BSR and the 32-bit displacement
-		if (!dbcc && (i.cc == 1 || (w & 0xFF) == 0xFF))
+		if (!dbcc && (cc == 1 || (w & 0xFF) == 0xFF))
 			return false;
 		i.kind = dbcc ? Kind::Dbcc : Kind::Bcc;
-		if (dbcc)
-			i.dst = w & 7;
 		int32_t disp = static_cast<int8_t>(w);
 		if (dbcc || !(w & 0xFF))
 		{
@@ -181,8 +170,8 @@ bool Decode(Source& s, uint32_t pc, uint32_t& off, Insn& i)
 		i.kind = Kind::Move;
 		i.size = 4;
 		i.from = { Mode::Imm, 0, -1, false, 0, static_cast<int8_t>(w) };
-		i.to = { Mode::Dn, static_cast<int8_t>(i.dst), -1, false, 0, 0 };
-		i.flags = kNZVC;
+		i.to = { Mode::Dn, high, -1, false, 0, 0 };
+		i.writes = kNZVC;
 	}
 	// ADD.L, SUB.L, CMP.L Dn,Dn; ADDQ.L, SUBQ.L #,Dn
 	else if ((w & 0xF1F8) == 0xD080 || (w & 0xF1F8) == 0x9080 || (w & 0xF1F8) == 0xB080 || (w & 0xF0F8) == 0x5080)
@@ -191,25 +180,24 @@ bool Decode(Source& s, uint32_t pc, uint32_t& off, Insn& i)
 		const bool quick = (w & 0xF000) == 0x5000;
 		const bool cmp = (w & 0xF000) == 0xB000;
 		i.op = (quick ? !(w & 0x0100) : (w & 0xF000) == 0xD000) ? SLJIT_ADD32 : SLJIT_SUB32;
-		i.flags = cmp ? kNZVC : kAll;
-		i.store = !cmp;
+		i.writes = cmp ? kNZVC : kAll;
+		i.value = !cmp;
+		i.from = { Mode::Dn, low, -1, false, 0, 0 };
+		i.to = { Mode::Dn, quick ? low : high, -1, false, 0, 0 };
 		if (quick)
-		{
-			i.immediate = true;
-			i.value = i.dst ? i.dst : 8;
-			i.dst = w & 7;
-		}
+			i.from = { Mode::Imm, 0, -1, false, 0, high ? high : 8 };
 	}
 	else if (!DecodeMove(s, pc, off, w, i))
 		return false;
+	i.loads = i.kind == Kind::Move && !i.value && InMemory(i.from);
+	i.stores = i.kind == Kind::Move && InMemory(i.to);
+	// a taken branch leaves the block
+	i.reads = i.kind == Kind::Bcc || i.kind == Kind::Dbcc ? kAll : 0;
+	i.ends = i.kind == Kind::Bcc && !(i.opcode & 0x0F00);
 	i.next = static_cast<uint16_t>(off);
 	return true;
 }
 
-bool IsBranch(const Insn& i)
-{
-	return i.kind == Kind::Bcc || i.kind == Kind::Dbcc;
-}
 }
 
 
@@ -232,38 +220,40 @@ sljit_jump* Emitter::UnlessCondition(unsigned cc)
 	return sljit_emit_cmp(c, cc & 1 ? SLJIT_EQUAL : SLJIT_NOT_EQUAL, SLJIT_R0, 0, SLJIT_IMM, 0);
 }
 
+void Emitter::TestFlags(sljit_s32 src, unsigned size, uint8_t need)
+{
+	if (need & (kN | kZ))
+	{
+		sljit_emit_op2(c, SLJIT_SHL32, SLJIT_R2, 0, src, 0, SLJIT_IMM, 32 - 8 * size);
+		if (need & kZ)
+		{
+			sljit_emit_op2u(c, SLJIT_SUB32 | SLJIT_SET_Z, SLJIT_R2, 0, SLJIT_IMM, 0);
+			StoreCondition(SLJIT_EQUAL, need, kZ, SR(z));
+		}
+		StoreSign(need);
+	}
+	ClearVC(need);
+}
+
 namespace
 {
 // N and Z of the moved value, V and C clear
 void Flags(Emitter& e, const Insn& i)
 {
-	sljit_compiler* const c = e.c;
-	const uint32_t shift = 32 - 8 * i.size;
-	if (i.from.mode == Mode::Imm)
-	{
-		const int32_t top = static_cast<int32_t>(static_cast<uint32_t>(i.from.disp) << shift);
-		if (i.flags & kN)
-			e.StoreByte(SR(n), SLJIT_IMM, top < 0);
-		if (i.flags & kZ)
-			e.StoreByte(SR(z), SLJIT_IMM, top == 0);
-	}
-	else if (i.flags & (kN | kZ))
-	{
-		sljit_emit_op2(c, SLJIT_SHL32, SLJIT_R2, 0, SLJIT_S3, 0, SLJIT_IMM, shift);
-		if (i.flags & kZ)
-		{
-			sljit_emit_op2u(c, SLJIT_SUB32 | SLJIT_SET_Z, SLJIT_R2, 0, SLJIT_IMM, 0);
-			e.StoreCondition(SLJIT_EQUAL, i.flags, kZ, SR(z));
-		}
-		e.StoreSign(i.flags);
-	}
-	e.ClearVC(i.flags);
+	if (i.from.mode != Mode::Imm)
+		return e.TestFlags(SLJIT_S3, i.size, i.writes);
+	const int32_t top = static_cast<int32_t>(static_cast<uint32_t>(i.from.disp) << (32 - 8 * i.size));
+	if (i.writes & kN)
+		e.StoreByte(SR(n), SLJIT_IMM, top < 0);
+	if (i.writes & kZ)
+		e.StoreByte(SR(z), SLJIT_IMM, top == 0);
+	e.ClearVC(i.writes);
 }
 
 // Nothing of the guest changes until the last access is done
 void MoveOperand(Emitter& e, const Insn& i, uint32_t index)
 {
-	if (Loads(i) || Stores(i))
+	if (i.loads || i.stores)
 		e.Mark(i, index);
 	Pending source { -1, 0 };
 	switch (i.from.mode)
@@ -273,13 +263,13 @@ void MoveOperand(Emitter& e, const Insn& i, uint32_t index)
 		case Mode::Imm: e.Constant(SLJIT_S3, static_cast<uint32_t>(i.from.disp)); break;
 		default:
 			e.Address(i.from, i.size, source);
-			if (i.address)
+			if (i.value)
 				e.Move(SLJIT_MOV32, SLJIT_S3, 0, SLJIT_S2, 0);
 			else
 				e.Access(i.size, false);
 			source = Emitter::Advance(i.from, i.size);
 	}
-	if (Stores(i))
+	if (i.stores)
 	{
 		e.Address(i.to, i.size, source);
 		e.Access(i.size, true);
@@ -296,7 +286,7 @@ void MoveOperand(Emitter& e, const Insn& i, uint32_t index)
 		e.Move(SLJIT_MOV32, REG(A(i.to.reg)), SLJIT_S3, 0);
 	}
 	Flags(e, i);
-	if (Stores(i))
+	if (i.stores)
 		e.CheckStore(i, index);
 }
 
@@ -304,33 +294,34 @@ void MoveOperand(Emitter& e, const Insn& i, uint32_t index)
 void Alu(Emitter& e, const Insn& i)
 {
 	sljit_compiler* const c = e.c;
-	e.Move(SLJIT_MOV32, SLJIT_R0, 0, REG(D(i.dst)));
-	if (i.immediate)
-		e.Move(SLJIT_MOV32, SLJIT_R1, 0, SLJIT_IMM, i.value);
+	e.Move(SLJIT_MOV32, SLJIT_R0, 0, REG(D(i.to.reg)));
+	if (i.from.mode == Mode::Imm)
+		e.Move(SLJIT_MOV32, SLJIT_R1, 0, SLJIT_IMM, i.from.disp);
 	else
-		e.Move(SLJIT_MOV32, SLJIT_R1, 0, REG(D(i.src)));
-	if (i.flags & (kC | kX))
+		e.Move(SLJIT_MOV32, SLJIT_R1, 0, REG(D(i.from.reg)));
+	if (i.writes & (kC | kX))
 	{
 		sljit_emit_op2u(c, i.op | SLJIT_SET_CARRY, SLJIT_R0, 0, SLJIT_R1, 0);
-		e.StoreCondition(SLJIT_CARRY, i.flags, kC, SR(c), kX, SR(x));
+		e.StoreCondition(SLJIT_CARRY, i.writes, kC, SR(c), kX, SR(x));
 	}
-	if (i.flags & kV)
+	if (i.writes & kV)
 	{
 		sljit_emit_op2u(c, i.op | SLJIT_SET_OVERFLOW, SLJIT_R0, 0, SLJIT_R1, 0);
-		e.StoreCondition(SLJIT_OVERFLOW, i.flags, kV, SR(v));
+		e.StoreCondition(SLJIT_OVERFLOW, i.writes, kV, SR(v));
 	}
 	sljit_emit_op2(c, i.op | SLJIT_SET_Z, SLJIT_R2, 0, SLJIT_R0, 0, SLJIT_R1, 0);
-	if (i.flags & kZ)
-		e.StoreCondition(SLJIT_EQUAL, i.flags, kZ, SR(z));
-	e.StoreSign(i.flags);
-	if (i.store)
-		e.Move(SLJIT_MOV32, REG(D(i.dst)), SLJIT_R2, 0);
+	if (i.writes & kZ)
+		e.StoreCondition(SLJIT_EQUAL, i.writes, kZ, SR(z));
+	e.StoreSign(i.writes);
+	if (i.value)
+		e.Move(SLJIT_MOV32, REG(D(i.to.reg)), SLJIT_R2, 0);
 }
 
 void Bcc(Emitter& e, const Insn& i, uint32_t index)
 {
 	sljit_compiler* const c = e.c;
-	sljit_jump* const not_taken = i.cc ? e.UnlessCondition(i.cc) : nullptr;
+	const unsigned cc = (i.opcode >> 8) & 15;
+	sljit_jump* const not_taken = cc ? e.UnlessCondition(cc) : nullptr;
 	e.Take(i, index, [] {});
 	if (not_taken)
 		sljit_set_label(not_taken, sljit_emit_label(c));
@@ -339,18 +330,20 @@ void Bcc(Emitter& e, const Insn& i, uint32_t index)
 void Dbcc(Emitter& e, const Insn& i, uint32_t index)
 {
 	sljit_compiler* const c = e.c;
+	const unsigned cc = (i.opcode >> 8) & 15;
+	const unsigned dn = i.opcode & 7;
 	// DBT never branches
-	if (i.cc == 0)
+	if (cc == 0)
 		return;
-	sljit_jump* const holds = i.cc > 1 ? e.UnlessCondition(i.cc ^ 1) : nullptr;
-	e.Move(SLJIT_MOV_U16, SLJIT_R0, 0, REG(D(i.dst)));
+	sljit_jump* const holds = cc > 1 ? e.UnlessCondition(cc ^ 1) : nullptr;
+	e.Move(SLJIT_MOV_U16, SLJIT_R0, 0, REG(D(dn)));
 	sljit_jump* const expired = sljit_emit_cmp(c, SLJIT_EQUAL, SLJIT_R0, 0, SLJIT_IMM, 0);
 	e.Take(i, index, [&] {
 		sljit_emit_op2(c, SLJIT_SUB, SLJIT_R0, 0, SLJIT_R0, 0, SLJIT_IMM, 1);
-		e.Move(SLJIT_MOV_U16, REG(D(i.dst)), SLJIT_R0, 0);
+		e.Move(SLJIT_MOV_U16, REG(D(dn)), SLJIT_R0, 0);
 	});
 	sljit_set_label(expired, sljit_emit_label(c));
-	e.Move(SLJIT_MOV_U16, REG(D(i.dst)), SLJIT_IMM, 0xFFFF);
+	e.Move(SLJIT_MOV_U16, REG(D(dn)), SLJIT_IMM, 0xFFFF);
 	if (holds)
 		sljit_set_label(holds, sljit_emit_label(c));
 }
@@ -370,7 +363,7 @@ size_t Translate(Block& b, uint32_t mask, const uint8_t* lowmem, void* pool, voi
 			break;
 		n++;
 		off = next;
-		if (i.kind == Kind::Bcc && i.cc == 0)
+		if (i.ends)
 			break;
 	}
 	b.code = nullptr;
@@ -379,17 +372,18 @@ size_t Translate(Block& b, uint32_t mask, const uint8_t* lowmem, void* pool, voi
 	if (!n)
 		return 0;
 
-	// A flag that is written again before anything reads it need not be written. What reads all of them: a branch and
-	// a store, which can leave the block, and a fault, which reports the SR from before the instruction.
+	// A flag that is written again before anything reads it need not be written. What reads all of them: a store,
+	// which can leave the block, and a fault, which reports the SR from before the instruction.
 	uint8_t live = kAll;
 	for (uint32_t k = n; k-- > 0;)
 	{
-		if (IsBranch(insns[k]) || Stores(insns[k]))
+		Insn& i = insns[k];
+		if (i.stores)
 			live = kAll;
-		const uint8_t writes = insns[k].flags;
-		insns[k].flags &= live;
-		live &= static_cast<uint8_t>(~writes);
-		if (Loads(insns[k]) || Stores(insns[k]))
+		const uint8_t writes = i.writes;
+		i.writes &= live;
+		live = static_cast<uint8_t>((live & ~writes) | i.reads);
+		if (i.loads || i.stores)
 			live = kAll;
 	}
 
@@ -410,7 +404,7 @@ size_t Translate(Block& b, uint32_t mask, const uint8_t* lowmem, void* pool, voi
 		}
 	}
 	// the end of the block, which BRA never reaches
-	if (insns[n - 1].kind != Kind::Bcc || insns[n - 1].cc)
+	if (!insns[n - 1].ends)
 	{
 		e.Spend(n);
 		e.Leave(b.pc + off);
