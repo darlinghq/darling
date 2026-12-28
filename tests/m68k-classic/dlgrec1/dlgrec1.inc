@@ -24,6 +24,12 @@
 	.set _GetPixel, 0xA865
 	.set _SetPtrSize, 0xA020
 	.set _CloseWindow, 0xA92D
+	.set _TENew, 0xA9D2
+	.set _TESetText, 0xA9CF
+	.set _TESetSelect, 0xA9D1
+	.set _GetHandleSize, 0xA025
+	.set _DialogSelect, 0xA980
+	.set _GetPtrSize, 0xA021
 
 	.set JT_OFFSET, 32
 	.set JT_ENTRIES, 1
@@ -38,8 +44,11 @@
 	.set G_CALLS, -404
 	.set G_LABEL, -408
 	.set G_EDIT, -412
-	.set G_QD, -620			| the QuickDraw globals: thePort at G_QD + 202
-	.set BELOW_A5, 620
+	.set G_EVENT, -436		| an EventRecord
+	.set G_HIT, -438
+	.set G_DIALOG, -444
+	.set G_QD, -660			| the QuickDraw globals: thePort at G_QD + 202
+	.set BELOW_A5, 660
 	.set ABOVE_A5, JT_OFFSET + JT_LENGTH
 
 | The result record, big-endian longs, in the file DLGREC1.result.
@@ -55,7 +64,13 @@
 	.set R_BADCOUNT, 36
 	.set R_SHORT, 40
 	.set R_DONE, 44
-	.set RECORD_SIZE, 48
+	.set R_OTHERKIND, 48
+	.set R_TYPED, 52
+	.set R_LENGTH, 56
+	.set R_FIELD, 60
+	.set R_CLICKED, 64
+	.set R_PTRSIZE, 68
+	.set RECORD_SIZE, 72
 	.set RECORD_MAGIC, 0x444C5231		| 'DLR1'
 
 	.set PB_SIZE, 128

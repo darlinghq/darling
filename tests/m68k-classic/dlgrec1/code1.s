@@ -101,6 +101,52 @@ main:
 	and.l #1,d0
 	move.l d0,G_RECORD + R_GOT3(a5)
 
+| typing and clicking: DialogSelect with events the program makes itself. A window whose kind is not dialogKind keeps its events
+	bsr key_event
+	bsr select
+	move.l d0,G_RECORD + R_OTHERKIND(a5)
+	move.w #2,108(a2)			| dialogKind
+
+	lea G_RECT(a5),a0			| the record over the edit text item
+	move.w #40,(a0)+
+	move.w #10,(a0)+
+	move.w #60,(a0)+
+	move.w #120,(a0)
+	clr.l -(sp)
+	pea G_RECT(a5)
+	pea G_RECT(a5)
+	.word _TENew
+	move.l (sp)+,160(a2)
+	pea label+1(pc)
+	move.l #5,-(sp)
+	move.l 160(a2),-(sp)
+	.word _TESetText
+	move.l #5,-(sp)
+	move.l #5,-(sp)
+	move.l 160(a2),-(sp)
+	.word _TESetSelect
+	move.w #1,164(a2)			| editField: the second item
+
+	bsr key_event
+	bsr select
+	move.l d0,G_RECORD + R_TYPED(a5)
+	move.l G_EDIT(a5),a0
+	.word _GetHandleSize
+	move.l d0,G_RECORD + R_LENGTH(a5)
+	moveq #0,d0
+	move.w 164(a2),d0
+	move.l d0,G_RECORD + R_FIELD(a5)
+
+	lea G_EVENT(a5),a0			| a click in the middle of the user item: 95,35 in the window
+	move.w #1,(a0)+				| mouseDown
+	move.l a3,(a0)+
+	clr.l (a0)+
+	move.w #135,(a0)+			| where, in global coordinates: the content starts at 40,40
+	move.w #75,(a0)+
+	clr.w (a0)
+	bsr select
+	move.l d0,G_RECORD + R_CLICKED(a5)
+
 	move.l (a4),a0				| the list says six items, its handle holds three
 	move.w #5,(a0)
 	clr.l G_CALLS(a5)
@@ -113,6 +159,9 @@ main:
 	move.l a2,a0				| the block holds a WindowRecord only; the fields are still behind it
 	move.l #156,d0
 	.word _SetPtrSize
+	move.l a2,a0
+	.word _GetPtrSize
+	move.l d0,G_RECORD + R_PTRSIZE(a5)
 	clr.l G_CALLS(a5)
 	move.l a3,-(sp)
 	.word _DrawDialog
@@ -124,6 +173,33 @@ main:
 	move.l d0,G_RECORD + R_DONE(a5)
 	bsr write_result
 	.word _ExitToShell
+
+| a keyDown event with the character x, in G_EVENT
+key_event:
+	lea G_EVENT(a5),a0
+	move.w #3,(a0)+				| keyDown
+	move.l #0x0778,(a0)+			| key code and character
+	clr.l (a0)+
+	clr.l (a0)+
+	clr.w (a0)
+	rts
+
+| DialogSelect of G_EVENT: d0 = the item hit, 0 when it answered false or named another dialog
+select:
+	clr.w G_HIT(a5)
+	clr.l G_DIALOG(a5)
+	clr.w -(sp)
+	pea G_EVENT(a5)
+	pea G_DIALOG(a5)
+	pea G_HIT(a5)
+	.word _DialogSelect
+	moveq #0,d0
+	tst.b (sp)+
+	beq 1f
+	cmp.l G_DIALOG(a5),a3
+	bne 1f
+	move.w G_HIT(a5),d0
+1:	rts
 
 | GetDialogItem of the item d5
 get_item:
