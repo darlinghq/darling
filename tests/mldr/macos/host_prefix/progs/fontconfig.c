@@ -6,7 +6,7 @@
 static void walk(const char *what, FcFontSet *set, FcResult result) {
 	int seen = 0;
 	if (set == NULL) { printf("%s=NULL ", what); return; }
-	for (int i = 0; i < set->nfont; i++) seen += set->fonts[i] != NULL;
+	for (int i = 0; i < set->nfont; i++) seen += set->fonts != NULL && set->fonts[i] != NULL;
 	printf("%s: nfont=%d sfont=%d fonts=%d seen=%d result=%d ", what, set->nfont, set->sfont, set->fonts != NULL, seen, (int) result);
 }
 int main(int argc, char **argv) {

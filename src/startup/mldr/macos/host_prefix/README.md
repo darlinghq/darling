@@ -35,3 +35,11 @@ environment paths off, find modes `ONLY`) have consequences that the caller has 
   for name`), and listing families gives an empty set.
 - `FT_Init_FreeType` aborts, although `O2FontSharedFreeTypeLibrary` handles a failure. It is also called by the path stroker
   (`Onyx2D/O2Path.m:724`), where a failure would give an empty path without a message. Making it fail needs `FT_New_Face` to fail too.
+
+## Tests
+
+`tests/mldr/macos/host_prefix_test.sh` takes `HP_OUT`, `COCOTRON` and `DARLING` (see its header). Without `DARLING` and `COCOTRON` the
+check that compiles real cocotron files (`tests/mldr/macos/host_prefix/cc.sh`: one architecture, arm64, against Darling's headers; it
+needs the header submodules of the Darling checkout, ICU included) does not run, and the last line of the suite says so. The prefix,
+the sources and the test files take about 236 MB up to the ninth mutation; each rebuilt mutant adds about 80 MB until it is deleted.
+Serialise the heavy runs of a shared machine with a lock.

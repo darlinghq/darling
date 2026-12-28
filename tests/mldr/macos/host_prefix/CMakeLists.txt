@@ -2,7 +2,8 @@
 # The find_package and pkg_check_modules calls of cocotron's Onyx2D, CoreText, CoreGraphics and AppKit CMakeLists.txt (cocotron
 # f4930dde46), in one project. Writes what they found to found.txt, one "VARIABLE=value" per line, for host_prefix_test.sh.
 cmake_minimum_required(VERSION 3.20)
-project(host_prefix_probe NONE)
+# C and OBJC, the languages Darling enables: the compiler checks run, and could change where CMake searches
+project(host_prefix_probe C OBJC)
 
 find_package(Freetype REQUIRED)
 find_package(PNG REQUIRED)

@@ -5,7 +5,9 @@
 # for both architectures, every stub (failure value or abort by name), the generated headers, and mutations of each check.
 # Usage: host_prefix_test.sh [--no-mutations]
 # Env: HP_OUT (build directory, default build-macos/host_prefix; built by build.sh when it has no prefix),
-#      COCOTRON (a cocotron checkout: also checks uses/ and the lines that decisions.tsv cites).
+#      COCOTRON (a cocotron checkout: also checks uses/ and the lines that decisions.tsv cites),
+#      DARLING (a Darling checkout with its header submodules: with COCOTRON, compiles real cocotron files, see host_prefix/cc.sh).
+#      A check that needs an env variable that is missing is named in the last line as NOT RUN.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
@@ -44,7 +46,7 @@ check_layout() { local P="$1" s a
 		[ -f "$P/lib/lib$s.dylib" ] || { bad "missing lib$s.dylib"; return 1; }
 		[ "$(lipo -archs "$P/lib/lib$s.dylib" | tr ' ' '\n' | sort | tr '\n' ' ')" = "$(printf '%s\n' "${ARCHS[@]}" | sort | tr '\n' ' ')" ] || { bad "lib$s.dylib does not have exactly the slices ${ARCHS[*]}"; return 1; }
 	done
-	for s in png.h png.h pnglibconf.h jpeglib.h jconfig.h tiffio.h tiffconf.h gif_lib.h zlib.h zconf.h freetype2/ft2build.h \
+	for s in png.h libpng16/png.h pnglibconf.h jpeglib.h jconfig.h tiffio.h tiffconf.h gif_lib.h zlib.h zconf.h freetype2/ft2build.h \
 		fontconfig/fontconfig.h dbus-1.0/dbus/dbus.h; do [ -f "$P/include/$s" ] || { bad "missing include/$s"; return 1; }; done
 	[ -f "$P/lib/dbus-1.0/include/dbus/dbus-arch-deps.h" ] || { bad "missing dbus-arch-deps.h"; return 1; }
 	[ -f "$P/lib/pkgconfig/fontconfig.pc" ] && [ -f "$P/lib/pkgconfig/dbus-1.pc" ] || { bad "missing pkg-config files"; return 1; }
@@ -65,10 +67,12 @@ check_install_names() { local P="$1" pkg stem install a deps
 }
 
 # configure the cocotron lookups with only the prefix visible; $2 = found.txt
+# the two FIND_USE_* switches also hide the compilers from CMake, so they are named
 configure() { local P="$1" B="$2"
 	rm -rf "$B"
 	PKG_CONFIG_LIBDIR="$P/lib/pkgconfig" env -u PKG_CONFIG_PATH -u CMAKE_PREFIX_PATH cmake -S "$FIX" -B "$B" \
 		-DCMAKE_MAKE_PROGRAM=/usr/bin/make -DPKG_CONFIG_EXECUTABLE="$(command -v pkg-config)" \
+		-DCMAKE_C_COMPILER="$(command -v clang)" -DCMAKE_OBJC_COMPILER="$(command -v clang)" \
 		-DCMAKE_PREFIX_PATH="$P" -DCMAKE_FIND_ROOT_PATH="$P" -DCMAKE_FIND_USE_CMAKE_SYSTEM_PATH=OFF -DCMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH=OFF \
 		-DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF -DCMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY=OFF -DCMAKE_FIND_FRAMEWORK=NEVER \
 		-DCMAKE_FIND_APPBUNDLE=NEVER -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY \
@@ -132,22 +136,58 @@ zlib inflateInit2_")"
 
 # the empty FcFontSet: a caller that walks it and destroys it, on both architectures (programs/fontconfig.c); with 5 million rounds, the
 # memory of a destroy that frees nothing (16 bytes each) shows against a run without the rounds
-check_fontset() { local P="$1" a so rc base loop
+check_fontset() { local P="$1" a so rc base loop r kb
 	for a in "${ARCHS[@]}"; do
+		[ -z "${2:-}" ] || [ "$2" = "$a" ] || continue # a mutation test asks for one architecture
 		[ -x "$W/fontconfig-$a" ] || { bad "no fontconfig program for $a"; return 1; }
 		so="$(DYLD_LIBRARY_PATH="$P/lib" run_arch "$a" "$W/fontconfig-$a" 2> /dev/null)"; rc=$?
 		[ "$rc" != 99 ] || continue
 		[ "$rc" = 0 ] && [ "$so" = "$FC_WANT" ] || { bad "fontconfig $a: rc $rc, output '$so'"; return 1; }
+		# macOS strips DYLD_ variables when it starts /usr/bin/time, so the variable is given to arch, inside time, also on an arm64 host.
+		# The program must exit 0: a dyld abort leaves a small figure that looks like no leak.
 		for r in base loop; do
 			local cmd=("$W/fontconfig-$a"); [ "$r" = loop ] && cmd+=(x)
-			[ "$a" = "$HOST_ARCH" ] || cmd=(arch -"$a" -e "DYLD_LIBRARY_PATH=$P/lib" "${cmd[@]}")
-			local kb; kb="$(DYLD_LIBRARY_PATH="$P/lib" /usr/bin/time -l "${cmd[@]}" 2>&1 > /dev/null < /dev/null | awk '/maximum resident set size/ { print int($1 / 1024) }')"
+			/usr/bin/time -l arch -"$a" -e "DYLD_LIBRARY_PATH=$P/lib" "${cmd[@]}" > /dev/null 2> "$W/time.err" < /dev/null; rc=$?
+			[ "$rc" = 0 ] || { bad "fontconfig $a $r run: rc $rc: $(tail -2 "$W/time.err")"; return 1; }
+			kb="$(awk '/maximum resident set size/ { print int($1 / 1024) }' "$W/time.err")"
 			[ -n "$kb" ] || { bad "fontconfig $a: no memory figure"; return 1; }
-			[ "$r" = base ] && base="$kb" || loop="$kb"
+			if [ "$r" = base ]; then base="$kb"; else loop="$kb"; fi
 		done
 		[ $((loop - base)) -lt 20000 ] || { bad "fontconfig $a: the set is not freed: $base KiB grew to $loop KiB over 5 million rounds"; return 1; }
 	done
 	say "ok: an empty FcFontSet from FcFontList and FcFontSort is walked and destroyed on both architectures, and the destroy frees it"
+}
+
+# build.sh refuses a root that holds the Inter system font (the stand-in FreeType would abort on it). PINS points nowhere: a build
+# without the guard stops at the fetch, with another status, instead of downloading
+check_no_inter() { local B="${1:-$HP/build.sh}" R="$W/inter-root" rc se
+	rm -rf "$R"; mkdir -p "$R/usr/share/darling/fonts/Inter"
+	se="$(PINS=/nonexistent DARLING_ROOT="$R" "$B" "$W/inter-out" 2>&1 > /dev/null)"; rc=$?
+	[ "$rc" = 2 ] && grep -q 'Inter' <<< "$se" || { bad "a root with the Inter font was not refused: rc $rc: $se"; return 1; }
+	say "ok: build.sh refuses a root that holds usr/share/darling/fonts/Inter"
+}
+
+# Real cocotron files that use the libraries, compiled against the prefix by host_prefix/cc.sh (env DARLING: a Darling checkout with its
+# header submodules; COCOTRON: the cocotron checkout; HP_CC: another compile script): every undefined symbol of the package families
+# must be exported by a stand-in. This is not the inventory's own list but what the compiler asked for. One architecture only (the first
+# of targets.tsv), so an x86_64-only difference is not seen.
+CC_FILES="Onyx2D/O2Font_freetype.m Onyx2D/O2ImageSource_PNG.m Onyx2D/O2ImageSource_GIF.m Onyx2D/O2ImageDecoder_JPEG_libjpeg.m
+Onyx2D/O2Encoder_JPG.m Onyx2D/O2Encoder_PNG.m Onyx2D/O2TIFFImageDirectory.m Onyx2D/O2zlib.m Onyx2D/O2Path.m Onyx2D/O2Image+PDF.m
+CoreText/CTFont.m AppKit/DarlingDisplay.m AppKit/NSDBusMenu.m"
+SKIPPED=""
+check_cocotron_symbols() { local P="$1" f o n=0 need have missing
+	if [ -z "${DARLING:-}" ] || [ -z "${COCOTRON:-}" ]; then SKIPPED="$SKIPPED cocotron-symbols"; say "SKIPPED: DARLING and COCOTRON are not both set"; return 0; fi
+	have="$(for l in "$P"/lib/*.dylib; do nm -arch "${ARCHS[0]}" -gU "$l" 2> /dev/null | awk '{print $3}'; done | sort -u)"
+	for f in $CC_FILES; do
+		o="$W/cc-${f//\//_}.o"
+		"${HP_CC:-$FIX/cc.sh}" obj "$COCOTRON/$f" "$o" -I"$P/include" -I"$P/include/freetype2" -I"$P/include/dbus-1.0" -I"$P/lib/dbus-1.0/include" \
+			> "$o.log" 2>&1 || { bad "$f does not compile against the prefix"; tail -3 "$o.log"; return 1; }
+		need="$(nm -u "$o" | awk '{print $NF}' | grep -E '^_(png_|FT_|Fc[A-Z]|dbus_|jpeg_|TIFF|DGif|EGif|inflate|deflate|crc32|adler32|gif)' | sort -u)"
+		missing="$(comm -23 <(echo "$need") <(echo "$have"))"
+		[ -z "$missing" ] || { bad "$f needs what no stand-in exports: $(echo $missing)"; return 1; }
+		n=$((n + $(echo "$need" | wc -l)))
+	done
+	say "ok: $n undefined package symbols of real cocotron files are all exported by the stand-ins"
 }
 
 # every stub, against inventory + decisions: failure value or abort by its name
@@ -223,7 +263,7 @@ check_headers() { local P="$1" a pkg stem inc umb dirs extra
 }
 
 check_uses() { local U="${1:-$HP/uses}"
-	[ -n "${COCOTRON:-}" ] || { say "skipped: COCOTRON is not set (uses/ and the cited lines are not compared)"; return 0; }
+	[ -n "${COCOTRON:-}" ] || { SKIPPED="$SKIPPED uses"; say "SKIPPED: COCOTRON is not set (uses/ and the cited lines are not compared)"; return 0; }
 	python3 -I "$HP/uses.py" "$COCOTRON" "$W/uses" || { bad "uses.py"; return 1; }
 	diff -r "$U" "$W/uses" > "$W/uses.diff" || { bad "cocotron uses other names than uses/ lists (diff in $W/uses.diff)"; head -10 "$W/uses.diff"; return 1; }
 	local pkg name value na out reason use guard f l
@@ -238,24 +278,28 @@ check_uses() { local U="${1:-$HP/uses}"
 	say "ok: uses/ equals what cocotron uses now; every cited use line calls its function"
 }
 
-check_fetch() { # a pinned archive with a wrong hash must not be used
-	local FETCH="${FETCH:-$HP/fetch.sh}"
+check_fetch() { # a pinned archive with a wrong hash must not be used. The archive comes from a file:// URL: no network
+	local FETCH="${FETCH:-$HP/fetch.sh}" arc
 	local D="$W/fetch"; rm -rf "$D"; mkdir -p "$D/dl"
-	{ head -1 "$HP/pins.tsv"; grep '^giflib' "$HP/pins.tsv" | awk -F'\t' 'BEGIN{OFS="\t"} {$3 = "0" substr($3, 2); print}'; } > "$D/pins.tsv"
-	local rc=0; PINS="$D/pins.tsv" "$FETCH" "$D/dl" "$D/src" > "$D/log" 2>&1 || rc=$?
+	arc="$(ls "$OUT"/dl/giflib-*.tar.gz 2> /dev/null | head -1)"; [ -n "$arc" ] || { bad "no downloaded giflib archive to serve"; return 1; }
+	{ head -1 "$HP/pins.tsv"; grep '^giflib' "$HP/pins.tsv" | awk -F'\t' -v u="file://$arc" 'BEGIN{OFS="\t"} {$3 = "0" substr($3, 2); $5 = u; print}'; } > "$D/pins.tsv"
+	local rc=0; FETCH_PROTO='=file' PINS="$D/pins.tsv" "$FETCH" "$D/dl" "$D/src" > "$D/log" 2>&1 || rc=$?
 	[ "$rc" = 1 ] && grep -q 'FAIL: giflib: sha256' "$D/log" && [ ! -e "$D/src/giflib" ] || { bad "a wrong hash was accepted (rc $rc)"; return 1; }
 	say "ok: a wrong pinned hash stops the fetch before anything is extracted"
 }
 
 echo "== host_prefix: prefix $OUT/prefix"
 P0="$OUT/prefix"
-for c in check_layout check_install_names check_cmake check_control check_programs check_functions check_fontset check_headers; do
+for c in check_layout check_install_names check_cmake check_control check_programs check_functions check_fontset check_cocotron_symbols check_headers; do
 	"$c" "$P0" || { echo "FAIL: $c"; fails=$((fails + 1)); }
 done
-for c in check_uses check_fetch; do "$c" || { echo "FAIL: $c"; fails=$((fails + 1)); }; done
+for c in check_no_inter check_uses check_fetch; do "$c" || { echo "FAIL: $c"; fails=$((fails + 1)); }; done
 [ "$fails" = 0 ] || { echo "host_prefix: $fails check(s) failed"; exit 1; }
 
-[ "${1:-}" != --no-mutations ] || { echo "host_prefix: all checks passed (mutations skipped)"; exit 0; }
+# without Rosetta the x86_64 programs and stubs are linked but not run
+for a in "${ARCHS[@]}"; do rc=0; run_arch "$a" /usr/bin/true || rc=$?; [ "$rc" != 99 ] || SKIPPED="$SKIPPED $a-programs"; done
+SK=""; [ -z "$SKIPPED" ] || SK=" (NOT RUN:$SKIPPED)"
+[ "${1:-}" != --no-mutations ] || { echo "host_prefix: all checks passed (mutations skipped)$SK"; exit 0; }
 
 # ---- mutations: each changes the prefix (or its recipe) and one check must catch it with rc 1; any other rc, a kill (137) or
 # a pass does not count ----
@@ -267,7 +311,7 @@ mutant() { # mutant NAME CHECK [CHECK-ARGS...] (the mutated prefix is $M/prefix;
 	"$@" > "$M/$name.out" 2>&1; local rc=$?
 	if [ "$rc" = 1 ]; then caught=$((caught + 1)); echo "  caught: $name"
 	else echo "  NOT CAUGHT: $name (rc $rc)"; sed 's/^/    /' "$M/$name.out" | tail -3; fi
-	rm -rf "$M"/m-* "$M"/hp-* # a rebuilt prefix is about 80 MB
+	[ -n "${KEEP:-}" ] || rm -rf "$M"/m-* "$M"/hp-* # a rebuilt prefix is about 80 MB
 }
 fresh() { rm -rf "$M/prefix"; cp -R "$P0" "$M/prefix"; }
 rebuild() { # rebuild NAME ENV...: a full build with a changed recipe into $M/NAME, same downloads
@@ -289,6 +333,15 @@ fresh; rm "$M/prefix/include/dbus-1.0/dbus/dbus-types.h"
 mutant "a dbus header missing" check_headers "$M/prefix"
 fresh; sed -i '' 's/define JPEG_LIB_VERSION  62/define JPEG_LIB_VERSION  80/' "$M/prefix/include/jconfig.h"
 mutant "jconfig.h emulates libjpeg 8" check_headers "$M/prefix"
+if [ -n "${DARLING:-}" ] && [ -n "${COCOTRON:-}" ]; then
+	fresh; printf 'int not_png;\n' > "$M/empty.c"; clang -target "$(tgt "${ARCHS[0]}")" -dynamiclib -nostdlib -o "$M/prefix/lib/libpng.dylib" "$M/empty.c" 2> /dev/null
+	mutant "libpng exports nothing" check_cocotron_symbols "$M/prefix"
+fi
+# a copy of the recipe without the Inter guard, next to symlinks to the siblings of host_prefix/ that build.sh needs
+mkdir -p "$M/hp-nointer"; for e in "$HP"/../*; do [ "${e##*/}" = host_prefix ] || ln -s "$(cd "$HP/.." && pwd -P)/${e##*/}" "$M/hp-nointer/${e##*/}"; done
+cp -R "$HP" "$M/hp-nointer/host_prefix"; sed -i '' '/^\[ -z "\${DARLING_ROOT:-}" \]/,/exit 2; }$/d' "$M/hp-nointer/host_prefix/build.sh"
+cmp -s "$HP/build.sh" "$M/hp-nointer/host_prefix/build.sh" && echo "  mutation nointer changed nothing"
+mutant "build.sh without the Inter guard" check_no_inter "$M/hp-nointer/host_prefix/build.sh"
 
 # recipe mutations: a full build with changed decisions
 sed 's/^fontconfig\tFcInitLoadConfig\t/fontconfig\tFcInitLoadConfigNOT\t/' "$HP/decisions.tsv" > "$M/dec-typo.tsv"
@@ -315,7 +368,13 @@ for n in nfont1 nofree; do
 	nofree) d="FcFontSetDestroy frees nothing"; sed -i '' 's| free((void \*)a0); }| }|' "$M/hp-$n/host_prefix/gen_stubs.py" ;;
 	esac
 	if cmp -s "$HP/gen_stubs.py" "$M/hp-$n/host_prefix/gen_stubs.py"; then total=$((total + 1)); echo "  NOT CAUGHT: $d (the mutation changed nothing)"
-	elif RB_HP="$M/hp-$n/host_prefix" rebuild "m-$n"; then mutant "$d" check_fontset "$M/m-$n/prefix"
+	elif RB_HP="$M/hp-$n/host_prefix" rebuild "m-$n"; then
+		# the leak and the wrong set must show on each architecture, not only on the first one the check looks at
+		for a in "${ARCHS[@]}"; do
+			if [ "$a" = "${ARCHS[${#ARCHS[@]}-1]}" ]; then KEEP=; else KEEP=1; fi
+			mutant "$d ($a)" check_fontset "$M/m-$n/prefix" "$a"
+		done
+		KEEP=
 	else total=$((total + 1)); echo "  NOT CAUGHT: $n (build failed)"; fi
 done
 for n in no-initloadconfig ft value guard; do
@@ -339,4 +398,4 @@ fetch_nohash() { FETCH="$M/fetch-nohash.sh" check_fetch; }
 mutant "fetch.sh without the hash check" fetch_nohash
 echo "host_prefix: $caught of $total mutations caught"
 [ "$caught" = "$total" ] || exit 1
-echo "host_prefix: all checks passed"
+echo "host_prefix: all checks passed$SK"
