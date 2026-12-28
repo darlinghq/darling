@@ -114,6 +114,7 @@ struct run {
 		uint32_t mark;          /* the file mark of the Read calls on its file reference number */
 		uint32_t loading[NEST_MAX];  /* the handles whose load is running the routine in the vector */
 		unsigned nloading;
+		uint32_t default_stub;  /* the address of the vector's own routine, 0 before it is looked up */
 	} cl;
 	/* The traps that had no routine in this run, when DARLING_M68K_UNSERVED=report (the untranslated-trap report) */
 	struct unserved {
@@ -1510,14 +1511,15 @@ static uint32_t resource_hook_routine(struct run *r)
 {
 	const struct classic_image *img = &r->l->img;
 	struct classic_trapaddr_regs ta = { 0xFC, 0xA346, 0 };  /* GetOSTrapAddress */
-	uint32_t i, stub = 0;
+	uint32_t i;
 
 	if (classic_trapaddr(img, &ta) != CLASSIC_TRAPADDR_OK)
 		return 0;
-	for (i = 0; i < img->nstubs; i++)
+	/* every load of a resource asks, so the stubs' names are searched once */
+	for (i = 0; r->cl.default_stub == 0 && i < img->nstubs; i++)
 		if (img->stubs[i].kind == CLASSIC_STUB_OS && img->stubs[i].name != NULL && !strcmp(img->stubs[i].name, "ResourceStub"))
-			stub = classic_stub_address(img, i);
-	return ta.a0 != stub ? ta.a0 : 0;
+			r->cl.default_stub = classic_stub_address(img, i);
+	return ta.a0 != r->cl.default_stub ? ta.a0 : 0;
 }
 
 /* The address of the block of a handle: a zone handle of a 24-bit application keeps flag bytes in its master pointer, so the zone says */

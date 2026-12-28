@@ -32,7 +32,6 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <string>
 #include <unordered_map>
 #include <mutex>
-#include <pthread.h>
 #include <atomic>
 #include <limits>
 #include <set>
@@ -58,21 +57,19 @@ namespace
 		void lock()
 		{
 			m_mutex.lock();
-			m_owner = pthread_self();
 			++m_depth;
 		}
 
 		void unlock()
 		{
-			if (--m_depth == 0)
-				m_owner = pthread_t();
+			--m_depth;
 			m_mutex.unlock();
 		}
 
-		// Lets go of the lock, however often this thread took it, and says how often that was
+		// Lets go of the lock, which the calling thread holds, however often it took it, and says how often that was
 		unsigned release()
 		{
-			const unsigned depth = m_owner == pthread_self() ? m_depth : 0;
+			const unsigned depth = m_depth;
 			for (unsigned i = 0; i < depth; i++)
 				unlock();
 			return depth;
@@ -86,8 +83,7 @@ namespace
 
 	private:
 		std::recursive_mutex m_mutex;
-		std::atomic<pthread_t> m_owner{pthread_t()};
-		unsigned m_depth = 0;
+		unsigned m_depth = 0;  // guarded by m_mutex
 	};
 }
 
