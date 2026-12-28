@@ -263,5 +263,38 @@ check(lens.value == "text" && lens.count == 4 && lens == ReadOnlyLens("text"), "
 let items: Set<DiffableLens<Int>> = [DiffableLens(value: 1, id: "a"), DiffableLens(value: 2, id: "a"), DiffableLens(value: 1, id: "b")]
 check(items.count == 2, "DiffableLens is told apart by its identifier")
 
+// Metrics.
+struct Linter: MetricsEventLinter {}
+struct Builder: MetricsFieldsBuilder {}
+struct Provider: MetricsFieldsProvider {}
+let recorder = InMemoryMetricsEventRecorder(historySize: 2)
+var recorded = 0
+_ = recorder.onEventRecorded.observe(on: queue) { _ in recorded += 1 }
+let pipeline = MetricsPipeline(builderType: Builder.self, aggregator: MetricsFieldsAggregator(), linter: Linter(), recorder: recorder)
+let property = MetricsFieldsContext.Property<String>(name: "who")
+var context = MetricsFieldsContext()
+let other = context.addingValue("them", forProperty: property)
+context.addValue("us", forProperty: property)
+var processed: [String] = []
+for (number, used) in [(1, context), (2, other), (3, context)] {
+	pipeline.process(MetricsData(fields: ["n": number]), using: used).then(
+		perform: { processed.append("\($0.fields["n"] ?? 0) \($0.fields["who"] ?? "")") }, orCatchError: { _ in }, on: queue)
+}
+queue.sync {}
+check(processed == ["1 us", "2 them", "3 us"], "an event has the data and the context")
+check(recorder.eventsSnapshot.map { $0.event.fields["n"] as? Int } == [2, 3], "the recorder keeps the newest")
+check(recorded == 3, "onEventRecorded")
+pipeline.aggregator.addOptInProvider(Provider(), forRequest: .pageFields)
+check(MetricsFieldInclusionRequest.pageFields == MetricsFieldInclusionRequest.pageFields, "inclusion requests compare")
+var late: EventSubscription<InMemoryMetricsEventRecorder.Record>?
+var removedRan = false
+let again = InMemoryMetricsEventRecorder(historySize: 1)
+_ = again.onEventRecorded.observe(on: queue) { _ in if let late = late { again.onEventRecorded.removeObserver(late) } }
+late = again.onEventRecorded.observe(on: queue) { _ in removedRan = true }
+pipeline.process(MetricsData(fields: [:]), using: context).then(perform: { again.record($0, topic: nil) }, orCatchError: { _ in }, on: queue)
+queue.sync {}
+queue.sync {}
+check(!removedRan, "AsyncEvent does not call an observer removed during a post")
+
 print("failures \(failures)")
 exit(failures == 0 ? 0 : 1)
