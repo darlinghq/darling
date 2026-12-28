@@ -36,6 +36,7 @@ public final class FrameworkAssembly: AssemblyType, BundleAssemblyType {
 		registrations.register(ApplicationStateManagerType.self, name: nil) { _ in ApplicationStateManager() }.inScope(.singleton)
 		registrations.register(SceneStateManagerType.self, name: nil) { _ in SceneStateManager() }.inScope(.singleton)
 		registrations.register(ScenePhaseManagerType.self, name: nil) { _ in ScenePhaseManager() }.inScope(.singleton)
+		registrations.register(DebugCacheRegistry.self, name: nil) { _ in DebugCacheRegistry() }.inScope(.singleton)
 	}
 }
 

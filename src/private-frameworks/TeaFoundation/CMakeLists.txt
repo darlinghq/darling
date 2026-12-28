@@ -29,8 +29,9 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 			src/BinaryCoding.swift
 			src/URLRouting.swift
 			src/Descriptions.swift
+			src/Services.swift
 		FLAGS -Xcc -fmodule-map-file=${CMAKE_CURRENT_SOURCE_DIR}/shim/module.modulemap
-		MODULES Foundation Combine
+		MODULES Foundation Combine os
 		LINK_FLAGS -Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift
 		NATIVE_SOURCES src/TeaFoundation.m
 		NATIVE_FLAGS -fvisibility=hidden -fno-objc-arc
