@@ -231,6 +231,12 @@ struct m68k_ctx final : moira::Moira
 	}
 
 	uint32_t Run(uint32_t regs_addr, uint32_t budget);
+	// MOVE to SR of a compiled block; false when the next instruction is the interpreter's
+	bool MoveToSr(uint16_t value)
+	{
+		setSR(value);
+		return MayRunCompiled();
+	}
 	// the 68000 and the 68010 always interpret, and so does a traced program
 	void CreateJit()
 	{
@@ -498,11 +504,14 @@ private:
 		m_left--;
 	}
 
-	// A compiled block at the next instruction, when nothing asks for the interpreter's attention
+	// Nothing asks for the interpreter's attention: no trace, STOP, MMU or debugger state
+	bool MayRunCompiled() const { return !(flags & ~moira::State::CHECK_IRQ) && !reg.sr.t0; }
+
+	// A compiled block at the next instruction
 	bool RunCompiled()
 	{
 		uint32_t next;
-		if (!m_jit || (flags & ~moira::State::CHECK_IRQ) || reg.sr.t0
+		if (!m_jit || !MayRunCompiled()
 			|| !m_jit->Run(reg.pc0, getIRD(), getIRC(), Mask(), m_left, next))
 			return false;
 		Resume(next);
@@ -563,6 +572,11 @@ void m68k_jit::WriteGuest(void* engine, uint32_t a, uint32_t v, uint32_t size)
 		return ctx->Write<uint32_t>(a, v);
 	ctx->Write<uint16_t>(a, static_cast<uint16_t>(v >> 16));
 	ctx->Write<uint16_t>(a + 2, static_cast<uint16_t>(v));
+}
+
+uint32_t m68k_jit::SetSr(void* engine, uint32_t value)
+{
+	return static_cast<m68k_ctx*>(engine)->MoveToSr(static_cast<uint16_t>(value));
 }
 
 void m68k_ctx::Load(const uint8_t* r)

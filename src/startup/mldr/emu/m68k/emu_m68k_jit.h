@@ -57,6 +57,8 @@ struct State
 // emu_m68k.cpp: a memory operand of 1, 2 or 4 bytes that compiled code does not access itself, as the interpreter does
 uint32_t ReadGuest(void* engine, uint32_t a, uint32_t size);
 void WriteGuest(void* engine, uint32_t a, uint32_t v, uint32_t size);
+// emu_m68k.cpp: MOVE to SR in supervisor mode; false when the next instruction is the interpreter's
+uint32_t SetSr(void* engine, uint32_t value);
 
 using Code = void (*)(moira::Registers*, State*);
 

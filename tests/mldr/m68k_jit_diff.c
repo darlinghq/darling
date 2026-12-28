@@ -23,7 +23,8 @@ uint32_t base;
 	F(branch) \
 	F(flow) \
 	F(logic) \
-	F(move)
+	F(move) \
+	F(sr)
 
 #define DECLARE(name) extern const struct family name##_family;
 FAMILIES(DECLARE)
@@ -132,13 +133,48 @@ static void lock_code(uint32_t a)
 		exit(1);
 }
 
+// The master stack pointer is not in the register block: each context gets the same one before a run
+static void settle(m68k_ctx* ctx)
+{
+	struct m68k_regs regs;
+	memcpy(&regs, at(REGS), sizeof(regs));
+	wr32(R_PC, STUBS + 2);
+	wr16(R_SR, 0x3000);
+	wr32(R_A(7), STACK - 0x800);
+	// loading the registers is enough; the case may have changed the stubs
+	m68k_run(ctx, REGS, 1);
+	memcpy(at(REGS), &regs, sizeof(regs));
+}
+
+// The master stack pointer of ctx, read by MOVEC MSP,D0 in a spare place behind the stubs
+static uint32_t master_sp(m68k_ctx* ctx)
+{
+	const uint32_t code = STUBS + 0x80;
+	struct m68k_regs regs;
+	uint8_t old[4];
+	memcpy(&regs, at(REGS), sizeof(regs));
+	memcpy(old, at(code), sizeof(old));
+	PUT(code, 0x4E7A, 0x0803);
+	wr32(R_PC, code);
+	wr16(R_SR, 0x2000);
+	// only the MOVEC: the case may have changed what runs after it
+	m68k_run(ctx, REGS, 1);
+	const uint32_t value = rd32(R_D(0));
+	memcpy(at(code), old, sizeof(old));
+	memcpy(at(REGS), &regs, sizeof(regs));
+	return value;
+}
+
 void compare(uint32_t budget)
 {
+	settle(interp);
+	settle(jit);
 	memcpy(before, at(base), GUEST_SIZE);
 	if (extra)
 		memcpy(extra_before, at(extra), page);
 	const uint32_t want = m68k_run(interp, REGS, budget);
 	const uint32_t want_fault = M68K_EVENT_KIND(want) == M68K_EVENT_FAULT ? m68k_fault_address(interp) : 0;
+	const uint32_t want_msp = master_sp(interp);
 	memcpy(expected, at(base), GUEST_SIZE);
 	restore(before);
 	if (extra)
@@ -148,15 +184,18 @@ void compare(uint32_t budget)
 	}
 	event = m68k_run(jit, REGS, budget);
 	const uint32_t fault = M68K_EVENT_KIND(event) == M68K_EVENT_FAULT ? m68k_fault_address(jit) : 0;
+	const uint32_t msp = master_sp(jit);
 	static uint8_t got[GUEST_SIZE];
 	memcpy(got, at(base), GUEST_SIZE);
 	mask_clock(got);
 	mask_clock(expected);
 	const int extra_differs = extra && memcmp(at(extra), extra_expected, page);
-	if (event == want && fault == want_fault && !memcmp(got, expected, GUEST_SIZE) && !extra_differs)
+	if (event == want && fault == want_fault && msp == want_msp && !memcmp(got, expected, GUEST_SIZE) && !extra_differs)
 		return;
 	if (extra_differs)
 		printf("  the page at 0x%08x differs\n", extra);
+	if (msp != want_msp)
+		printf("  MSP %08x/%08x\n", want_msp, msp);
 	printf("budget %u: event %08x/%08x fault %08x/%08x (interpreter/JIT)\n", budget, want, event, want_fault, fault);
 	int shown = 0;
 	for (uint32_t i = 0; i < GUEST_SIZE && shown < 12; i += 2)
@@ -416,6 +455,7 @@ static int runs_stale(m68k_ctx* scout, uint32_t budget)
 	if (extra)
 		memcpy(extra_before, at(extra), page);
 	int stale = 0;
+	settle(scout);
 	for (uint32_t k = 0; k < budget && !stale; k++)
 	{
 		const uint32_t pc = rd32(R_PC);

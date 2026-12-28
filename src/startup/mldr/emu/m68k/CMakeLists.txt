@@ -71,6 +71,7 @@ set(M68K_JIT_FAMILIES
 	flow
 	logic
 	move
+	sr
 )
 if (EXISTS ${SLJIT_DIR}/sljit_src/sljitLir.c)
 	target_sources(darling-m68k-elf PRIVATE ${SLJIT_DIR}/sljit_src/sljitLir.c emu_m68k_jit.cpp emu_m68k_jit_emit.cpp)
