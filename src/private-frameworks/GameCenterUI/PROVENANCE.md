@@ -1,0 +1,31 @@
+# Where GameCenterUI's names and behaviour come from
+
+Apple publishes nothing about this private framework. No Apple binary was disassembled, dumped or listed.
+
+## Names
+From the import table of the macOS App Store application: mangled Swift names and the Objective-C class
+`GKDashboardRequest`. Types, signatures and argument labels are read from those names.
+
+## Behaviour
+Darling has no Game Center. The achievements, dashboard and profile view controllers show a view of our own that
+says so; no player is signed in and nothing navigates. Navigation items, buttons, the card's frame, shadow and
+model are plain AppKit code.
+
+## Own values and words (no public source gives them)
+The card metrics (240 by 80, corner radius 12, inset 12, line spacing 4), the shadow, the card colours, the size of
+the view controllers' view and the text "Game Center is not available on this system."
+
+## INFERRED (our choices, not measured)
+- Superclasses: `NSObject` for the navigation item; `NSButton`, `NSTextField`, `NSView` for the button, text field
+  and card; `NSViewController` for `BaseViewController`, which is the superclass of the three view controllers;
+  none for the presenter and `ObjectGraph`.
+- The fields of `Achievement` and `AchievementCardLayout.Metrics`.
+- `vibrant` and `appStore` are the only cases declared of their enums.
+- `GKDashboardRequest` has no methods; `GKGameRecord` is declared so that the signature can name it and is not
+  defined here.
+- A navigation proxy is class-bound.
+
+## Test
+`tests/gamecenterui.swift` checks the items, card and view controllers. On a Mac, compile `src/GameCenterUI.m`
+and `swift/{Achievements,Dashboard,Navigation}.swift` as the module GameCenterUI
+(`-enable-library-evolution`), then the test against it.
