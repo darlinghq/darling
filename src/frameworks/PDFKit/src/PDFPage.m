@@ -477,7 +477,8 @@ static BOOL isWordUnit(NSString *string, NSUInteger index)
 }
 
 // Private. Preview draws its sidebar thumbnails with it. INFERRED: the image is the one of thumbnailOfSize:forBox:.
-// GUESS: the options are ignored; Preview passes three, and what they ask for is not known.
+// Preview passes PDFPageImageProperty_DarkModeRendering NO, _DrawAnnotations YES and _WithRotation YES. The options
+// are not read: the image is always turned and never dark, and has the annotations once drawWithBox:toContext: draws them.
 - (NSImage *)imageOfSize:(NSSize)size forBox:(PDFDisplayBox)box withOptions:(NSDictionary *)options
 {
     return [self thumbnailOfSize:size forBox:box];
