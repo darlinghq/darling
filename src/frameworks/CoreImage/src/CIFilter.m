@@ -231,7 +231,8 @@ static NSMutableDictionary<NSString *, id<CIFilterConstructor>> *constructors;
 // Source: https://developer.apple.com/documentation/coreimage/cifilter-swift.class/registername(_:constructor:classattributes:)
 // and https://developer.apple.com/documentation/coreimage/cifilterconstructor
 // GUESS: a second registration of a name replaces the first; without a name or a constructor nothing is registered.
-// The attributes (display name and categories) are not kept: there is no list of filters yet that would show them.
+// The attributes (display name and categories) are not kept: -attributes does not give them, and there is no list
+// of filters by category yet.
 // Test: tests/src/coreimage_register_filter.m
 + (void) registerFilterName: (NSString *) name
                 constructor: (id<CIFilterConstructor>) constructor
@@ -249,7 +250,7 @@ static NSMutableDictionary<NSString *, id<CIFilterConstructor>> *constructors;
 
 // Not called with the class locked: a constructor may ask for other filters.
 static CIFilter *registeredFilter(NSString *name) {
-    id<CIFilterConstructor> constructor;
+    id constructor;
     @synchronized ([CIFilter class]) {
         constructor = name != nil ? [[constructors objectForKey: name] retain] : nil;
     }
@@ -264,13 +265,20 @@ static CIFilter *registeredFilter(NSString *name) {
 // setDefaults YES gives inputIntensity 1; NO gives a non-nil filter whose inputIntensity is nil;
 // +filterWithName: behaves like YES; an unknown name gives nil.
 // Test: tests/src/coreimage_filter_with_name_set_defaults.m
+//
+// GUESS: a filter of Core Image comes before one registered under its name, so that a constructor can build on it;
+// any other class only counts if no constructor gives a filter. The defaults are also applied to a constructor's filter.
 + (CIFilter *) filterWithName: (NSString *) name setDefaults: (BOOL) setDefaults {
     Class filterClass = NSClassFromString(name);
-    CIFilter *filter;
-    if (filterClass == Nil || filterClass == [CIFilter class] || ![filterClass isSubclassOfClass: [CIFilter class]]) {
+    if (filterClass == [CIFilter class] || ![filterClass isSubclassOfClass: [CIFilter class]]) {
+        filterClass = Nil;
+    }
+    CIFilter *filter = nil;
+    // The names of one image are the same string; a class made at run time has none.
+    if (filterClass == Nil || class_getImageName(filterClass) != class_getImageName([CIFilter class])) {
         filter = registeredFilter(name);
-    } else {
-        // GUESS: before a filter registered under the same name, so that its constructor can be built on this one.
+    }
+    if (filter == nil) {
         filter = [[[filterClass alloc] init] autorelease];
     }
     if (setDefaults) {

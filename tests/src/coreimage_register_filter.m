@@ -8,6 +8,7 @@
 // Prints OK, or the failures with a non-zero exit status.
 #import <CoreImage/CoreImage.h>
 #import <Foundation/Foundation.h>
+#import <objc/runtime.h>
 #include <stdio.h>
 
 static int failures;
@@ -38,7 +39,7 @@ static int failures;
     // built on another filter that is requested by name
     if ([name isEqual: @"Composed name"] || [name isEqual: @"CILanczosScaleTransform"])
         return [CIFilter filterWithName: @"CILanczosScaleTransform"];
-    return [name isEqual: @"Own name"] ? [[OwnFilter new] autorelease] : nil;
+    return [name isEqual: @"Own name"] || [name isEqual: @"OwnFilter"] ? [[OwnFilter new] autorelease] : nil;
 }
 - (void) dealloc {
     if (deallocated != NULL)
@@ -74,8 +75,18 @@ int main(void) {
     CHECK([CIFilter filterWithName: @"Another name"] == nil);
     CHECK([CIFilter filterWithName: nil] == nil);
 
-    // own choice: a filter of Core Image is not replaced
+    // a name that is also the class of the filter: the constructor counts once it is registered
     int calls = constructor->calls;
+    CHECK([[CIFilter filterWithName: @"OwnFilter"] isKindOfClass: [OwnFilter class]] && constructor->calls == calls);
+    [CIFilter registerFilterName: @"OwnFilter" constructor: constructor classAttributes: attributes];
+    CHECK([[CIFilter filterWithName: @"OwnFilter"] isKindOfClass: [OwnFilter class]] && constructor->calls == calls + 1);
+
+    Class made = objc_allocateClassPair([OwnFilter class], "FilterMadeAtRunTime", 0);
+    objc_registerClassPair(made);
+    CHECK([[CIFilter filterWithName: @"FilterMadeAtRunTime"] isKindOfClass: made]);
+
+    // own choice: a filter of Core Image is not replaced
+    calls = constructor->calls;
     [CIFilter registerFilterName: @"CILanczosScaleTransform" constructor: constructor classAttributes: nil];
     CHECK([CIFilter filterWithName: @"CILanczosScaleTransform"] != nil && constructor->calls == calls);
 
