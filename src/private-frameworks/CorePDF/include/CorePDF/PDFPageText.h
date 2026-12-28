@@ -32,5 +32,9 @@
 @property (nonatomic, readonly) NSString *string;
 // CGRectZero for an index past the end.
 - (CGRect)boundsAtIndex:(NSUInteger)index;
+// The same rectangle in the frame of the text: page space turned back by the writing angle.
+- (CGRect)textBoundsAtIndex:(NSUInteger)index;
+// The writing angle in radians, counterclockwise.
+- (CGFloat)angleAtIndex:(NSUInteger)index;
 
 @end

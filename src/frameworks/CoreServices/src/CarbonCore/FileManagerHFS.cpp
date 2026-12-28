@@ -22,6 +22,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // FileManager.cpp; an item is found by turning (volume, directory ID, name) into its path.
 // Reference: Inside Macintosh: Files, and Files.h.
 
+#include <CarbonCore/MixedModeCallable.h>
 #include <CarbonCore/Files.h>
 #include <CarbonCore/Aliases.h>
 #include <CarbonCore/MacErrors.h>
@@ -1017,7 +1018,7 @@ OSErr PBCatSearchAsync(CSParamPtr paramBlock)
 		return paramErr;
 	OSErr err = PBCatSearchSync(paramBlock);
 	if (paramBlock->ioCompletion)
-		((void (*)(void*)) paramBlock->ioCompletion)(paramBlock);
+		_MixedModeCallableProc((void (*)(void*)) paramBlock->ioCompletion)(paramBlock);
 	return err;
 }
 
@@ -2196,7 +2197,7 @@ OSErr PBGetFCBInfoAsync(FCBPBPtr paramBlock)
 		return paramErr;
 	OSErr err = PBGetFCBInfoSync(paramBlock);
 	if (paramBlock->ioCompletion)
-		((void (*)(void*)) paramBlock->ioCompletion)(paramBlock);
+		_MixedModeCallableProc((void (*)(void*)) paramBlock->ioCompletion)(paramBlock);
 	return err;
 }
 
@@ -2206,7 +2207,7 @@ OSErr PBGetCatInfoAsync(CInfoPBPtr paramBlock)
 		return paramErr;
 	OSErr err = PBGetCatInfoSync(paramBlock);
 	if (paramBlock->hFileInfo.ioCompletion)
-		((void (*)(void*)) paramBlock->hFileInfo.ioCompletion)(paramBlock);
+		_MixedModeCallableProc((void (*)(void*)) paramBlock->hFileInfo.ioCompletion)(paramBlock);
 	return err;
 }
 
@@ -2216,7 +2217,7 @@ OSErr PBSetCatInfoAsync(CInfoPBPtr paramBlock)
 		return paramErr;
 	OSErr err = PBSetCatInfoSync(paramBlock);
 	if (paramBlock->hFileInfo.ioCompletion)
-		((void (*)(void*)) paramBlock->hFileInfo.ioCompletion)(paramBlock);
+		_MixedModeCallableProc((void (*)(void*)) paramBlock->hFileInfo.ioCompletion)(paramBlock);
 	return err;
 }
 
@@ -2819,7 +2820,7 @@ static void deliver(FNSubscription* sub, FNMessage message, OptionBits flags)
 			if (!g_subscriptions.count(sub))
 				return;
 		}
-		callback(message, flags, refcon, (FNSubscriptionRef) sub);
+		_MixedModeCallableProc(callback)(message, flags, refcon, (FNSubscriptionRef) sub);
 	});
 	CFRunLoopWakeUp(sub->runLoop);
 }
@@ -2842,7 +2843,7 @@ static void deliverNow(CFRunLoopTimerRef timer, void* info)
 		if (!g_subscriptions.count(d->sub))
 			return;
 	}
-	d->callback(d->message, d->flags, d->refcon, (FNSubscriptionRef) d->sub);
+	_MixedModeCallableProc(d->callback)(d->message, d->flags, d->refcon, (FNSubscriptionRef) d->sub);
 }
 
 static void releaseDelivery(const void* info)

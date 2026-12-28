@@ -121,6 +121,7 @@ static void free_block(struct classic_zone *z, size_t i)
 	z->blocks[i].kind = K_FREE;
 	z->blocks[i].req = 0;
 	z->blocks[i].master = 0;
+	z->blocks[i].owner = CLASSIC_ZONE_PROGRAM;
 	coalesce(z, i);
 }
 
@@ -339,7 +340,7 @@ int classic_zone_owns(const struct classic_zone *z, uint32_t address)
 	return z->count != 0 && address >= z->base && address - z->base < z->reserve;
 }
 
-int classic_zone_resize(struct classic_zone *z, uint32_t size)
+static int move_end(struct classic_zone *z, uint32_t size)
 {
 	const uint32_t head = header_bytes(z);
 	size_t last = z->count - 1;
@@ -374,6 +375,81 @@ int classic_zone_resize(struct classic_zone *z, uint32_t size)
 	z->size = size;
 	return 1;
 full:
+	z->err = CLASSIC_ERR_MEMFULL;
+	return 0;
+}
+
+/* Gives the space that a held limit kept from the program back to the zone */
+static void release_held(struct classic_zone *z)
+{
+	size_t i = 0;
+
+	while (i < z->count)
+		if (z->blocks[i].owner == CLASSIC_ZONE_HELD) {
+			free_block(z, i);
+			i = 0;
+		} else {
+			i++;
+		}
+	z->held = 0;
+}
+
+/* Darling keeps records of its own at the top of the zone, where a zone on a Macintosh that has not grown has nothing: a program that lowers
+   ApplLimit to give its stack more room must not be refused because of them (Inside Macintosh: Memory, SetApplLimit). The records cannot
+   move, so the zone keeps its end and the free space above the new limit is held back from the program. The same goes for locked blocks up
+   there: LoadSeg moves a code segment high (MoveHHi), which on a Macintosh is the top of a heap that has not grown to ApplLimit. Refused
+   when another block of the program's own reaches above the limit. */
+static int hold_above(struct classic_zone *z, uint32_t size)
+{
+	const uint32_t head = header_bytes(z), end = z->base + (size & ~3u);
+	size_t i;
+
+	if (size < CLASSIC_ZONE_MIN || size >= z->size)
+		return 0;
+	for (i = 0; i < z->count; i++)
+		if (z->blocks[i].kind != K_FREE && z->blocks[i].owner == CLASSIC_ZONE_PROGRAM && z->blocks[i].addr + z->blocks[i].size > end
+			&& !(z->blocks[i].kind == K_HANDLE && (slot_of(z, z->blocks[i].master)->flags & CLASSIC_FLAG_LOCKED)))
+			return 0;
+	for (i = 0; i < z->count; i++) {
+		struct classic_zone_block *b = &z->blocks[i];
+		uint32_t top = b->addr + b->size;
+
+		if (b->kind != K_FREE || top <= end)
+			continue;
+		if (end >= b->addr + MIN_BLOCK && top >= end + head + MIN_BLOCK) {
+			struct classic_zone_block upper = { .addr = end + head, .size = top - end - head, .kind = K_FREE };
+
+			if (!insert_at(z, i + 1, upper))
+				return 0;
+			z->blocks[i].size = end - z->blocks[i].addr;
+			put_header(z, i);
+			put_header(z, ++i);
+			b = &z->blocks[i];
+		} else if (b->addr < end) {
+			continue;  /* too little of the block is above the limit to matter */
+		}
+		b->kind = K_PTR;
+		b->req = b->size;
+		b->owner = CLASSIC_ZONE_HELD;
+		put_header(z, i);
+	}
+	z->held = size;
+	return 1;
+}
+
+int classic_zone_resize(struct classic_zone *z, uint32_t size)
+{
+	const uint32_t was_held = z->held;
+
+	release_held(z);
+	if (move_end(z, size))
+		return 1;
+	if (size <= z->reserve && hold_above(z, size)) {
+		z->err = 0;
+		return 1;
+	}
+	if (was_held)
+		(void)hold_above(z, was_held);
 	z->err = CLASSIC_ERR_MEMFULL;
 	return 0;
 }
@@ -497,7 +573,8 @@ static size_t take_high(struct classic_zone *z, uint32_t need, uint32_t req, uin
 		if (b->kind != K_FREE || b->size < need)
 			continue;
 		if (b->size - need >= head + MIN_BLOCK) {
-			struct classic_zone_block top = { .addr = b->addr + b->size - need, .size = need, .kind = kind, .req = req, .master = master };
+			struct classic_zone_block top = { .addr = b->addr + b->size - need, .size = need, .kind = kind, .req = req, .master = master,
+				.owner = CLASSIC_ZONE_RECORD };
 
 			if (!insert_at(z, i + 1, top))
 				return NO_BLOCK;
@@ -509,6 +586,7 @@ static size_t take_high(struct classic_zone *z, uint32_t need, uint32_t req, uin
 		b->kind = kind;
 		b->req = req;
 		b->master = master;
+		b->owner = CLASSIC_ZONE_RECORD;
 		put_header(z, i);
 		return i;
 	}

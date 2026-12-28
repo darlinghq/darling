@@ -49,3 +49,13 @@ static inline NSInteger UIFHorizontalAlignmentForAlignment(NSTextAlignment align
         return 0;
     }
 }
+
+// Archives hold the x86_64 numbers (right 1, center 2) on both architectures: observed on macOS 26 for paragraph styles.
+// GUESS: the same for tab stops and typed streams. The swap is its own inverse. Test: uifoundation_paragraph_style_coding.
+static inline NSTextAlignment UIFArchivedAlignment(NSInteger alignment) {
+#if TARGET_ABI_USES_IOS_VALUES
+    if (alignment == 1 || alignment == 2)
+        return (NSTextAlignment) (3 - alignment);
+#endif
+    return (NSTextAlignment) alignment;
+}
