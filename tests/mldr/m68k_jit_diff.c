@@ -452,8 +452,13 @@ static const uint8_t* code_at(uint32_t pc)
 	return NULL;
 }
 
+// where the scout of runs_stale keeps its registers, mapped for its run only
+#define SCOUT_REGS 0x00300000u
+
 // The interpreter runs the words that it has fetched already, so a run that stores into the two words after an
-// instruction says nothing about the JIT: whether this one does, one instruction at a time. All is put back.
+// instruction says nothing about the JIT: whether this one does, one instruction at a time. All is put back. The steps
+// keep their registers in a block of their own: a program may read the case's block, which a run of one instruction
+// would otherwise change under it.
 int runs_stale(m68k_ctx* scout, uint32_t budget)
 {
 	static uint8_t window[GUEST_SIZE];
@@ -462,19 +467,23 @@ int runs_stale(m68k_ctx* scout, uint32_t budget)
 		memcpy(extra_before, at(extra), page);
 	int stale = 0;
 	settle(scout);
+	if (!map_at(SCOUT_REGS, page))
+		exit(1);
+	memcpy(at(SCOUT_REGS), at(REGS), sizeof(struct m68k_regs));
 	for (uint32_t k = 0; k < budget && !stale; k++)
 	{
-		const uint32_t pc = rd32(R_PC);
+		const uint32_t pc = rd32(SCOUT_REGS + 64);
 		const uint8_t* const code = code_at(pc);
 		uint8_t old[16];
 		if (code)
 			memcpy(old, code, sizeof(old));
-		const uint32_t e = m68k_run(scout, REGS, 1);
-		const uint32_t length = rd32(R_PC) - pc;
+		const uint32_t e = m68k_run(scout, SCOUT_REGS, 1);
+		const uint32_t length = rd32(SCOUT_REGS + 64) - pc;
 		stale = code && length <= 12 && memcmp(code + length, old + length, 4);
 		if (M68K_EVENT_KIND(e) != M68K_EVENT_POLL)
 			break;
 	}
+	munmap(at(SCOUT_REGS), page);
 	memcpy(at(base), window, GUEST_SIZE);
 	if (extra)
 		memcpy(at(extra), extra_before, page);
