@@ -168,6 +168,11 @@ run_test mldr_emu_lowheap32_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/low
 	"$emu_dir/emu_guest_alloc32.c" "${lowheap_ldflags[@]}" -ldl
 covered_ctest+=(mldr_emu_lowheap32)
 
+# fork() while another thread's low heap maps and unmaps memory
+run_test mldr_emu_lowheap32_fork_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/lowheap32_fork.c" "$emu_dir/emu_lowheap32.c" \
+	"$emu_dir/emu_guest_alloc32.c" "${lowheap_ldflags[@]}" -ldl
+covered_ctest+=(mldr_emu_lowheap32_fork)
+
 # the same for a ppc guest: enabled for it and not for i386 under FEX, and the free_host_block elf call (elfcalls.c is
 # included by the test; the darlingserver header it includes comes from a stub, as the submodule is not needed here)
 run_test mldr_emu_lowheap32_ppc_test "$cc" "${mldr_cflags[@]}" "-I$root/tests/mldr/stub-include" \
@@ -426,6 +431,7 @@ launcher_test ids ids.c launcher-ids.c
 launcher_test hostlink hostlink.c launcher-hostlink.c
 launcher_test env env.c launcher-env.c
 launcher_test locale locale.c launcher-locale.c
+launcher_test timezone timezone.c launcher-timezone.c
 launcher_test openargs openargs.c launcher-openargs.c
 launcher_test pulse pulse.c launcher-pulse.c
 launcher_test tmp tmp.c launcher-tmp.c

@@ -67,13 +67,13 @@ bool VTFFmpegAvailable(void)
 {
 	static const char *const codec[] = {
 		"av_packet_alloc", "av_packet_free", "av_packet_unref", "avcodec_alloc_context3",
-		"avcodec_find_decoder", "avcodec_find_encoder_by_name", "avcodec_flush_buffers",
+		"avcodec_default_get_buffer2", "avcodec_find_decoder", "avcodec_find_encoder_by_name", "avcodec_flush_buffers",
 		"avcodec_free_context", "avcodec_open2", "avcodec_receive_frame", "avcodec_receive_packet",
 		"avcodec_send_frame", "avcodec_send_packet",
 	};
 	static const char *const util[] = {
 		"av_cpu_count", "av_frame_alloc", "av_frame_free", "av_frame_get_buffer", "av_frame_make_writable",
-		"av_frame_unref", "av_log_set_callback", "av_log_set_level", "av_malloc", "av_opt_set", "av_opt_set_int",
+		"av_frame_ref", "av_frame_unref", "av_log_set_callback", "av_log_set_level", "av_malloc", "av_opt_set", "av_opt_set_int",
 	};
 
 	return (darling_avcodec_available() || darling_avcodec_available_for(codec, sizeof(codec) / sizeof(*codec))) &&
