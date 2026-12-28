@@ -180,6 +180,21 @@ static uint32_t run_code(m68k_ctx* ctx, uint32_t budget)
 
 #define END JMPL, HI(STUB(0)), LO(STUB(0))
 
+static void test_instructions(m68k_ctx* ctx)
+{
+	uint32_t before = m68k_instructions(ctx);
+
+	PUT(CODE, 0x4E71, 0x4E71, 0x4E71, END);   // NOP, NOP, NOP, then the jump and the stub's ILLEGAL
+	check(run_code(ctx, 0) == M68K_EVENT(M68K_EVENT_RETURN, 0) && m68k_instructions(ctx) - before == 5,
+		"a run counts its instructions");
+	PUT(CODE, 0x60FE);   // BRA to itself
+	before = m68k_instructions(ctx);
+	check(run_code(ctx, 1000) == M68K_EVENT(M68K_EVENT_POLL, 0) && m68k_instructions(ctx) - before == 1000,
+		"a run that used its budget counted the budget");
+	check(run_code(ctx, 500) == M68K_EVENT(M68K_EVENT_POLL, 0) && m68k_instructions(ctx) - before == 1500,
+		"the counts of several runs add up");
+}
+
 static uint32_t guest_read32(m68k_ctx* ctx, uint32_t at)
 {
 	PUT(CODE, 0x2039, HI(at), LO(at), END);   // MOVE.L (at).L,D0
@@ -832,6 +847,7 @@ int main(void)
 
 	test_clock(ctx);
 	test_faults(ctx);
+	test_instructions(ctx);
 
 	m68k_destroy(ctx);
 

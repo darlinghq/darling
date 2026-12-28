@@ -211,6 +211,7 @@ struct m68k_ctx final : moira::Moira
 	}
 
 	uint32_t Run(uint32_t regs_addr, uint32_t budget);
+	uint32_t Instructions() const { return m_instructions; }
 	uint32_t FaultAddress() const { return m_fault_address; }
 	uint32_t TraceFlags() const { return m_trace_flags; }
 	m68k_trace_state* Trace() const { return m_trace.get(); }
@@ -469,6 +470,8 @@ private:
 	// the size of the last access that the memory hooks served, and whether it was a write: what a fault reports
 	mutable uint32_t m_access = 0;
 	uint32_t m_fault_address = 0;
+	// every way of running guest instructions adds to it (m68k_instructions)
+	uint32_t m_instructions = 0;
 	// m_saved is valid
 	bool m_loaded = false;
 	// 24-bit addressing on a model that has 32 address bits (m68k_set_address_bits)
@@ -577,6 +580,7 @@ uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 			{
 				m_in_exception = false;
 				m_saved = reg;
+				m_instructions++;
 				execute();
 			}
 		}
@@ -636,6 +640,11 @@ __attribute__((visibility("default"))) m68k_ctx* m68k_create(uint32_t model, uin
 __attribute__((visibility("default"))) uint32_t m68k_run(m68k_ctx* ctx, uint32_t regs, uint32_t budget)
 {
 	return ctx->Run(regs, budget);
+}
+
+__attribute__((visibility("default"))) uint32_t m68k_instructions(const m68k_ctx* ctx)
+{
+	return ctx->Instructions();
 }
 
 __attribute__((visibility("default"))) void m68k_destroy(m68k_ctx* ctx)
