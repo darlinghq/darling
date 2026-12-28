@@ -287,6 +287,23 @@ static void testView2(CGImageRef image)
 	[view release];
 }
 
+// Overrides the zoom like Preview does.
+@interface Zooming : IKImageView2
+{
+@public
+	int calls;
+}
+@end
+@implementation Zooming
+- (void)setZoomFactor:(CGFloat)zoomFactor
+{
+	if (++calls > 3)
+		return;
+	[self setZoomFactor: zoomFactor centeredAtImagePoint: [self convertPointToImage: NSMakePoint(100, 50)]
+		animate: NO stickyFit: NO];
+}
+@end
+
 static void testPreview(CGImageRef image)
 {
 	CHECK(kIKInitialZoomFactor != nil && kIKInitialCenter != nil && kIKZoomToFitOnStart != nil);
@@ -347,6 +364,21 @@ static void testPreview(CGImageRef image)
 		[NSDictionary dictionaryWithObjectsAndKeys: yes, kIKZoomToFitOnStart, two, kIKInitialZoomFactor, nil]];
 	CHECK(near([manual zoomFactor], 5));
 	[manual release];
+
+	Zooming *zooming = [[Zooming alloc] initWithFrame: NSMakeRect(0, 0, 200, 100)];
+	[zooming setImageURL: url imageAtIndex: 0 withDisplayProperties: zoomed];
+	CHECK(zooming->calls == 0 && near([zooming zoomFactor], 20));
+	[zooming setZoomFactor: 10];
+	CHECK(zooming->calls == 1 && near([zooming zoomFactor], 10));
+	// A center far outside the picture means there is none.
+	[zooming setImageURL: url imageAtIndex: 0 withDisplayProperties:
+		[NSDictionary dictionaryWithObjectsAndKeys: twenty, kIKInitialZoomFactor, no, kIKKeepZoomToFitSticky, nil]];
+	NSPoint unasked = [zooming convertPointToImage: NSMakePoint(100, 50)];
+	[zooming setImageURL: url imageAtIndex: 0 withDisplayProperties:
+		[NSDictionary dictionaryWithObjectsAndKeys: twenty, kIKInitialZoomFactor, no, kIKKeepZoomToFitSticky,
+			[NSValue valueWithPoint: NSMakePoint(0x1p63, 0x1p63)], kIKInitialCenter, nil]];
+	CHECK(isAt((IKImageView *)zooming, unasked, NSMakePoint(100, 50)));
+	[zooming release];
 
 	// No stickiness alone: a picture set in an autoresizing view would fit again otherwise.
 	IKImageView2 *loose = [[IKImageView2 alloc] initWithFrame: NSMakeRect(0, 0, 200, 100)];

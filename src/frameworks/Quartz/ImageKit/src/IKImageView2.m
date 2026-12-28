@@ -57,12 +57,14 @@
     if (fit)
         [_canvas zoomToFit];
     else if (zoom > 0)
-        [self setZoomFactor: zoom];
+        [_canvas setZoomFactor: zoom center: NULL];
     // A fit asked for on a view without a size waits for its layout, so the view stays sticky until a zoom is set.
     if (sticky && (fit ? [sticky boolValue] || !NSIsEmptyRect([self bounds]) : ![sticky boolValue]))
         [self setStickyZoomToFit: [sticky boolValue]];
     NSValue *center = [properties objectForKey: kIKInitialCenter];
-    if (center && !_canvas->_fits)
+    NSSize size = [self imageSize];
+    // Preview sends a huge point when it has no center.
+    if (center && !_canvas->_fits && NSPointInRect([center pointValue], NSMakeRect(0, 0, size.width, size.height)))
         [self ik_centerImagePoint: [center pointValue]];
     [[NSNotificationCenter defaultCenter]
         postNotificationName: IKImageCompletedInitialLoadingNotification object: self];
@@ -108,13 +110,14 @@
     }
 }
 
+// Not through -setZoomFactor:, which Preview overrides to call this method.
 - (void)setZoomFactor:(CGFloat)zoomFactor centeredAtImagePoint:(NSPoint)point
     animate:(BOOL)animate stickyFit:(BOOL)stickyFit
 {
     if (stickyFit) {
         [self setStickyZoomToFit: YES];
     } else {
-        [self setZoomFactor: zoomFactor];
+        [_canvas setZoomFactor: zoomFactor center: NULL];
         [self ik_centerImagePoint: point];
     }
 }
