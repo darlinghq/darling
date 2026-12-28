@@ -18,11 +18,20 @@ func check(_ name: String, _ passed: Bool) {
 
 final class Shelves: DiffableDataPresenter {
     var names = ["one", "two"]
+    var first = 0
     var contentDidChange: (() -> Void)?
 
     func content() -> [(section: DiffableLens<String>, items: [DiffableLens<Int>])] {
         [(DiffableLens(value: "shelf", id: "shelf"),
-          names.indices.map { DiffableLens(value: $0, id: names[$0]) })]
+          names.indices.map { DiffableLens(value: first + $0, id: names[$0]) })]
+    }
+}
+
+final class Counted: NSCollectionView {
+    var reloads = 0
+    override func reloadData() {
+        reloads += 1
+        super.reloadData()
     }
 }
 
@@ -62,6 +71,21 @@ func run() {
     presenter.names = ["one", "one", "two"]
     presenter.contentDidChange?()
     check("repeated ids dropped", content.snapshot().numberOfItems == 2)
+
+    // The same list again: applying it would reload the cells, and a provider that reports a change on every
+    // update would never stop.
+    let same = Shelves()
+    let counted = Counted(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+    let kept = CollectionContent(DiffableDataStatePresenter(dataPresenter: same, stateStore: store),
+                                 collectionView: counted) { _, _, _, _ in NSCollectionViewItem() }
+    kept.animatePresenterChanges = false
+    let reloads = counted.reloads
+    same.first = 10
+    same.contentDidChange?()
+    let applied = kept.snapshot().itemIdentifiers.first?.value
+    print("SY diag reloads \(reloads) \(counted.reloads) applied value \(applied ?? -1)")
+    check("an unchanged list is not applied again", counted.reloads == reloads && applied == 0)
+    check("its items carry the new values", kept.item(for: IndexPath(item: 0, section: 0))?.value == 10)
 
     let other = Shelves()
     let otherView = NSCollectionView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))

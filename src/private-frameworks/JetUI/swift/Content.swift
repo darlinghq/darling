@@ -44,6 +44,9 @@ public final class CollectionContent<A, B> {
     private var busy = false
     private var waiting = false
     private var toldOfRepeats = false
+    private var applied: (sections: [DiffableLens<A>], items: [[DiffableLens<B>]])?
+    // Items are equal by identifier, so these carry the values of the latest content.
+    private var latest = Set<DiffableLens<B>>()
 
     public init<Presenter: DiffableDataPresenter>(
         _ presenter: DiffableDataStatePresenter<Presenter>, collectionView: NSCollectionView,
@@ -56,7 +59,7 @@ public final class CollectionContent<A, B> {
             let outer = owner?.busy ?? false
             owner?.busy = true
             defer { owner?.busy = outer }
-            return cellProvider(item, indexPath, presenter.lens(for: AnyHashable(item)), view)
+            return cellProvider(owner?.current(item) ?? item, indexPath, presenter.lens(for: AnyHashable(item)), view)
         }
         owner = self
         content = { presenter.dataPresenter.content() }
@@ -79,6 +82,7 @@ public final class CollectionContent<A, B> {
         defer { busy = false }
         var snapshot = NSDiffableDataSourceSnapshot<DiffableLens<A>, DiffableLens<B>>()
         var sections = Set<DiffableLens<A>>(), items = Set<DiffableLens<B>>(), repeated = false
+        var order: [DiffableLens<A>] = [], rows: [[DiffableLens<B>]] = []
         for part in content() {
             if sections.insert(part.section).inserted {
                 snapshot.appendSections([part.section])
@@ -88,16 +92,26 @@ public final class CollectionContent<A, B> {
             let new = part.items.filter { items.insert($0).inserted }
             repeated = repeated || new.count != part.items.count
             snapshot.appendItems(new, toSection: part.section)
+            order.append(part.section)
+            rows.append(new)
         }
         if repeated && !toldOfRepeats {
             toldOfRepeats = true
             NSLog("JetUI: a collection's content has repeated identifiers; the repeats are left out")
         }
+        latest = items
+        // Applying the same list again reloads cells, whose provider may report another change, without end.
+        if let applied, applied.sections == order, applied.items == rows { return }
+        applied = (order, rows)
         dataSource.apply(snapshot, animatingDifferences: animated)
     }
 
+    private func current(_ item: DiffableLens<B>) -> DiffableLens<B> {
+        latest.firstIndex(of: item).map { latest[$0] } ?? item
+    }
+
     public func item(for indexPath: IndexPath) -> DiffableLens<B>? {
-        dataSource.itemIdentifier(for: indexPath)
+        dataSource.itemIdentifier(for: indexPath).map(current)
     }
 
     public func snapshot() -> NSDiffableDataSourceSnapshot<DiffableLens<A>, DiffableLens<B>> {
