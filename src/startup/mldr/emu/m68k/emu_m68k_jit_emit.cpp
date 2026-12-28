@@ -496,117 +496,6 @@ struct Emitter
 		sljit_set_label(missed, sljit_emit_label(c));
 	}
 
-	// Nothing of the guest changes until the last access is done
-	void MoveOperand(const Insn& i, uint32_t index)
-	{
-		if (Loads(i) || Stores(i))
-			Mark(i, index);
-		Pending source { -1, 0 };
-		switch (i.from.mode)
-		{
-			case Mode::Dn: Move(SLJIT_MOV32, SLJIT_S3, 0, REG(D(i.from.reg))); break;
-			case Mode::An: Move(SLJIT_MOV32, SLJIT_S3, 0, REG(A(i.from.reg))); break;
-			case Mode::Imm: Constant(SLJIT_S3, static_cast<uint32_t>(i.from.disp)); break;
-			default:
-				Address(i.from, i.size, source);
-				if (i.address)
-					Move(SLJIT_MOV32, SLJIT_S3, 0, SLJIT_S2, 0);
-				else
-					Access(i.size, false);
-				source = Advance(i.from, i.size);
-		}
-		if (Stores(i))
-		{
-			Address(i.to, i.size, source);
-			Access(i.size, true);
-		}
-		Commit(source);
-		Commit(Advance(i.to, i.size));
-		const sljit_s32 mov = i.size == 1 ? SLJIT_MOV_U8 : i.size == 2 ? SLJIT_MOV_U16 : SLJIT_MOV32;
-		if (i.to.mode == Mode::Dn)
-			Move(mov, REG(D(i.to.reg)), SLJIT_S3, 0);
-		else if (i.to.mode == Mode::An)
-		{
-			if (i.size == 2)
-				Move(SLJIT_MOV32_S16, SLJIT_S3, 0, SLJIT_S3, 0);
-			Move(SLJIT_MOV32, REG(A(i.to.reg)), SLJIT_S3, 0);
-		}
-		Flags(i);
-		if (Stores(i))
-			CheckStore(i, index);
-	}
-
-	// N and Z of the moved value, V and C clear
-	void Flags(const Insn& i)
-	{
-		const uint32_t shift = 32 - 8 * i.size;
-		if (i.from.mode == Mode::Imm)
-		{
-			const int32_t top = static_cast<int32_t>(static_cast<uint32_t>(i.from.disp) << shift);
-			if (i.flags & kN)
-				StoreByte(SR(n), SLJIT_IMM, top < 0);
-			if (i.flags & kZ)
-				StoreByte(SR(z), SLJIT_IMM, top == 0);
-		}
-		else if (i.flags & (kN | kZ))
-		{
-			sljit_emit_op2(c, SLJIT_SHL32, SLJIT_R2, 0, SLJIT_S3, 0, SLJIT_IMM, shift);
-			if (i.flags & kZ)
-			{
-				sljit_emit_op2u(c, SLJIT_SUB32 | SLJIT_SET_Z, SLJIT_R2, 0, SLJIT_IMM, 0);
-				StoreCondition(SLJIT_EQUAL, i.flags, kZ, SR(z));
-			}
-			StoreSign(i.flags);
-		}
-		ClearVC(i.flags);
-	}
-
-	// SLJIT gives Z and one other condition per operation, so C and V each take one more
-	void Alu(const Insn& i)
-	{
-		Move(SLJIT_MOV32, SLJIT_R0, 0, REG(D(i.dst)));
-		if (i.immediate)
-			Move(SLJIT_MOV32, SLJIT_R1, 0, SLJIT_IMM, i.value);
-		else
-			Move(SLJIT_MOV32, SLJIT_R1, 0, REG(D(i.src)));
-		if (i.flags & (kC | kX))
-		{
-			sljit_emit_op2u(c, i.op | SLJIT_SET_CARRY, SLJIT_R0, 0, SLJIT_R1, 0);
-			StoreCondition(SLJIT_CARRY, i.flags, kC, SR(c), kX, SR(x));
-		}
-		if (i.flags & kV)
-		{
-			sljit_emit_op2u(c, i.op | SLJIT_SET_OVERFLOW, SLJIT_R0, 0, SLJIT_R1, 0);
-			StoreCondition(SLJIT_OVERFLOW, i.flags, kV, SR(v));
-		}
-		sljit_emit_op2(c, i.op | SLJIT_SET_Z, SLJIT_R2, 0, SLJIT_R0, 0, SLJIT_R1, 0);
-		if (i.flags & kZ)
-			StoreCondition(SLJIT_EQUAL, i.flags, kZ, SR(z));
-		StoreSign(i.flags);
-		if (i.store)
-			Move(SLJIT_MOV32, REG(D(i.dst)), SLJIT_R2, 0);
-	}
-
-	// A jump that is taken when the condition cc (2 to 15) is false. Each pair of conditions is one value, zero where
-	// the even one holds.
-	sljit_jump* UnlessCondition(unsigned cc)
-	{
-		static const sljit_sw first[8] = { 0, SR(c), SR(c), SR(z), SR(v), SR(n), SR(n), SR(n) };
-		const unsigned pair = cc >> 1;
-		Move(SLJIT_MOV_U8, SLJIT_R0, 0, REG(first[pair]));
-		if (pair >= 6)
-		{
-			Move(SLJIT_MOV_U8, SLJIT_R1, 0, REG(SR(v)));
-			sljit_emit_op2(c, SLJIT_XOR, SLJIT_R0, 0, SLJIT_R0, 0, SLJIT_R1, 0);
-		}
-		if (pair == 1 || pair == 7)
-		{
-			Move(SLJIT_MOV_U8, SLJIT_R1, 0, REG(SR(z)));
-			sljit_emit_op2(c, SLJIT_OR, SLJIT_R0, 0, SLJIT_R0, 0, SLJIT_R1, 0);
-		}
-		return sljit_emit_cmp(c, cc & 1 ? SLJIT_EQUAL : SLJIT_NOT_EQUAL, SLJIT_R0, 0, SLJIT_IMM, 0);
-	}
-
 	void Leave(uint32_t next)
 	{
 		Move(SLJIT_MOV32, ST(next), SLJIT_IMM, static_cast<sljit_sw>(next));
@@ -639,32 +528,149 @@ struct Emitter
 		Leave(target);
 	}
 
-	void Bcc(const Insn& i, uint32_t index)
-	{
-		sljit_jump* const not_taken = i.cc ? UnlessCondition(i.cc) : nullptr;
-		Take(i, index, [] {});
-		if (not_taken)
-			sljit_set_label(not_taken, sljit_emit_label(c));
-	}
-
-	void Dbcc(const Insn& i, uint32_t index)
-	{
-		// DBT never branches
-		if (i.cc == 0)
-			return;
-		sljit_jump* const holds = i.cc > 1 ? UnlessCondition(i.cc ^ 1) : nullptr;
-		Move(SLJIT_MOV_U16, SLJIT_R0, 0, REG(D(i.dst)));
-		sljit_jump* const expired = sljit_emit_cmp(c, SLJIT_EQUAL, SLJIT_R0, 0, SLJIT_IMM, 0);
-		Take(i, index, [&] {
-			sljit_emit_op2(c, SLJIT_SUB, SLJIT_R0, 0, SLJIT_R0, 0, SLJIT_IMM, 1);
-			Move(SLJIT_MOV_U16, REG(D(i.dst)), SLJIT_R0, 0);
-		});
-		sljit_set_label(expired, sljit_emit_label(c));
-		Move(SLJIT_MOV_U16, REG(D(i.dst)), SLJIT_IMM, 0xFFFF);
-		if (holds)
-			sljit_set_label(holds, sljit_emit_label(c));
-	}
+	// A jump that is taken when the condition cc (2 to 15) is false
+	sljit_jump* UnlessCondition(unsigned cc);
 };
+
+// Each pair of conditions is one value, zero where the even one holds.
+sljit_jump* Emitter::UnlessCondition(unsigned cc)
+{
+	static const sljit_sw first[8] = { 0, SR(c), SR(c), SR(z), SR(v), SR(n), SR(n), SR(n) };
+	const unsigned pair = cc >> 1;
+	Move(SLJIT_MOV_U8, SLJIT_R0, 0, REG(first[pair]));
+	if (pair >= 6)
+	{
+		Move(SLJIT_MOV_U8, SLJIT_R1, 0, REG(SR(v)));
+		sljit_emit_op2(c, SLJIT_XOR, SLJIT_R0, 0, SLJIT_R0, 0, SLJIT_R1, 0);
+	}
+	if (pair == 1 || pair == 7)
+	{
+		Move(SLJIT_MOV_U8, SLJIT_R1, 0, REG(SR(z)));
+		sljit_emit_op2(c, SLJIT_OR, SLJIT_R0, 0, SLJIT_R0, 0, SLJIT_R1, 0);
+	}
+	return sljit_emit_cmp(c, cc & 1 ? SLJIT_EQUAL : SLJIT_NOT_EQUAL, SLJIT_R0, 0, SLJIT_IMM, 0);
+}
+
+// N and Z of the moved value, V and C clear
+void Flags(Emitter& e, const Insn& i)
+{
+	sljit_compiler* const c = e.c;
+	const uint32_t shift = 32 - 8 * i.size;
+	if (i.from.mode == Mode::Imm)
+	{
+		const int32_t top = static_cast<int32_t>(static_cast<uint32_t>(i.from.disp) << shift);
+		if (i.flags & kN)
+			e.StoreByte(SR(n), SLJIT_IMM, top < 0);
+		if (i.flags & kZ)
+			e.StoreByte(SR(z), SLJIT_IMM, top == 0);
+	}
+	else if (i.flags & (kN | kZ))
+	{
+		sljit_emit_op2(c, SLJIT_SHL32, SLJIT_R2, 0, SLJIT_S3, 0, SLJIT_IMM, shift);
+		if (i.flags & kZ)
+		{
+			sljit_emit_op2u(c, SLJIT_SUB32 | SLJIT_SET_Z, SLJIT_R2, 0, SLJIT_IMM, 0);
+			e.StoreCondition(SLJIT_EQUAL, i.flags, kZ, SR(z));
+		}
+		e.StoreSign(i.flags);
+	}
+	e.ClearVC(i.flags);
+}
+
+// Nothing of the guest changes until the last access is done
+void MoveOperand(Emitter& e, const Insn& i, uint32_t index)
+{
+	if (Loads(i) || Stores(i))
+		e.Mark(i, index);
+	Pending source { -1, 0 };
+	switch (i.from.mode)
+	{
+		case Mode::Dn: e.Move(SLJIT_MOV32, SLJIT_S3, 0, REG(D(i.from.reg))); break;
+		case Mode::An: e.Move(SLJIT_MOV32, SLJIT_S3, 0, REG(A(i.from.reg))); break;
+		case Mode::Imm: e.Constant(SLJIT_S3, static_cast<uint32_t>(i.from.disp)); break;
+		default:
+			e.Address(i.from, i.size, source);
+			if (i.address)
+				e.Move(SLJIT_MOV32, SLJIT_S3, 0, SLJIT_S2, 0);
+			else
+				e.Access(i.size, false);
+			source = Emitter::Advance(i.from, i.size);
+	}
+	if (Stores(i))
+	{
+		e.Address(i.to, i.size, source);
+		e.Access(i.size, true);
+	}
+	e.Commit(source);
+	e.Commit(Emitter::Advance(i.to, i.size));
+	const sljit_s32 mov = i.size == 1 ? SLJIT_MOV_U8 : i.size == 2 ? SLJIT_MOV_U16 : SLJIT_MOV32;
+	if (i.to.mode == Mode::Dn)
+		e.Move(mov, REG(D(i.to.reg)), SLJIT_S3, 0);
+	else if (i.to.mode == Mode::An)
+	{
+		if (i.size == 2)
+			e.Move(SLJIT_MOV32_S16, SLJIT_S3, 0, SLJIT_S3, 0);
+		e.Move(SLJIT_MOV32, REG(A(i.to.reg)), SLJIT_S3, 0);
+	}
+	Flags(e, i);
+	if (Stores(i))
+		e.CheckStore(i, index);
+}
+
+// SLJIT gives Z and one other condition per operation, so C and V each take one more
+void Alu(Emitter& e, const Insn& i)
+{
+	sljit_compiler* const c = e.c;
+	e.Move(SLJIT_MOV32, SLJIT_R0, 0, REG(D(i.dst)));
+	if (i.immediate)
+		e.Move(SLJIT_MOV32, SLJIT_R1, 0, SLJIT_IMM, i.value);
+	else
+		e.Move(SLJIT_MOV32, SLJIT_R1, 0, REG(D(i.src)));
+	if (i.flags & (kC | kX))
+	{
+		sljit_emit_op2u(c, i.op | SLJIT_SET_CARRY, SLJIT_R0, 0, SLJIT_R1, 0);
+		e.StoreCondition(SLJIT_CARRY, i.flags, kC, SR(c), kX, SR(x));
+	}
+	if (i.flags & kV)
+	{
+		sljit_emit_op2u(c, i.op | SLJIT_SET_OVERFLOW, SLJIT_R0, 0, SLJIT_R1, 0);
+		e.StoreCondition(SLJIT_OVERFLOW, i.flags, kV, SR(v));
+	}
+	sljit_emit_op2(c, i.op | SLJIT_SET_Z, SLJIT_R2, 0, SLJIT_R0, 0, SLJIT_R1, 0);
+	if (i.flags & kZ)
+		e.StoreCondition(SLJIT_EQUAL, i.flags, kZ, SR(z));
+	e.StoreSign(i.flags);
+	if (i.store)
+		e.Move(SLJIT_MOV32, REG(D(i.dst)), SLJIT_R2, 0);
+}
+
+void Bcc(Emitter& e, const Insn& i, uint32_t index)
+{
+	sljit_compiler* const c = e.c;
+	sljit_jump* const not_taken = i.cc ? e.UnlessCondition(i.cc) : nullptr;
+	e.Take(i, index, [] {});
+	if (not_taken)
+		sljit_set_label(not_taken, sljit_emit_label(c));
+}
+
+void Dbcc(Emitter& e, const Insn& i, uint32_t index)
+{
+	sljit_compiler* const c = e.c;
+	// DBT never branches
+	if (i.cc == 0)
+		return;
+	sljit_jump* const holds = i.cc > 1 ? e.UnlessCondition(i.cc ^ 1) : nullptr;
+	e.Move(SLJIT_MOV_U16, SLJIT_R0, 0, REG(D(i.dst)));
+	sljit_jump* const expired = sljit_emit_cmp(c, SLJIT_EQUAL, SLJIT_R0, 0, SLJIT_IMM, 0);
+	e.Take(i, index, [&] {
+		sljit_emit_op2(c, SLJIT_SUB, SLJIT_R0, 0, SLJIT_R0, 0, SLJIT_IMM, 1);
+		e.Move(SLJIT_MOV_U16, REG(D(i.dst)), SLJIT_R0, 0);
+	});
+	sljit_set_label(expired, sljit_emit_label(c));
+	e.Move(SLJIT_MOV_U16, REG(D(i.dst)), SLJIT_IMM, 0xFFFF);
+	if (holds)
+		sljit_set_label(holds, sljit_emit_label(c));
+}
 }
 
 size_t Translate(Block& b, uint32_t mask, const uint8_t* lowmem, void* pool, void* buffer, size_t size)
@@ -714,10 +720,10 @@ size_t Translate(Block& b, uint32_t mask, const uint8_t* lowmem, void* pool, voi
 		const Insn& i = insns[k];
 		switch (i.kind)
 		{
-			case Kind::Move: e.MoveOperand(i, k); break;
-			case Kind::Alu: e.Alu(i); break;
-			case Kind::Bcc: e.Bcc(i, k); break;
-			case Kind::Dbcc: e.Dbcc(i, k); break;
+			case Kind::Move: MoveOperand(e, i, k); break;
+			case Kind::Alu: Alu(e, i); break;
+			case Kind::Bcc: Bcc(e, i, k); break;
+			case Kind::Dbcc: Dbcc(e, i, k); break;
 		}
 	}
 	// the end of the block, which BRA never reaches
