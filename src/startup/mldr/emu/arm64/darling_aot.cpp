@@ -417,6 +417,7 @@ struct outcome {
 	bool finished;  // translated, or found to be impossible to translate
 	long blocks;
 	uint64_t file_size;
+	int error;  // why its file could not be written
 };
 
 // Part of the area for translations, and of the constant pool.
@@ -433,7 +434,7 @@ outcome translate(darling_emu_arm64_process* process, const job& j, space& where
 	bool verbose)
 {
 	const library& lib = j.lib;
-	const outcome no_room{last_chance, -1, 0}, impossible{true, -1, 0};
+	const outcome no_room{last_chance, -1, 0, 0}, impossible{true, -1, 0, 0};
 	if (where.end - where.offset < smallest_region || where.pool_end - where.pool_offset < 16)
 		return no_room;
 	guest_image guest{&lib, j.address - lib.low, {}};
@@ -481,7 +482,10 @@ outcome translate(darling_emu_arm64_process* process, const job& j, space& where
 	region.pool_size = where.pool_end - where.pool_offset;
 	const long blocks = darling_emu_arm64_aot_translate(cpu, &image, image.address, image.address + text->filesize,
 		seeds.data(), seeds.size(), &region, store.c_str());
+	const int error = blocks == -2 ? errno : 0;
 	darling_emu_arm64_destroy(cpu);
+	if (error)
+		return {true, -1, 0, error};
 	// Stopped early for lack of room: again where there is more, which replaces the file.
 	const bool full = blocks < 0 || region.region_used + full_margin > region.region_size;
 	if (full && !last_chance)
@@ -497,7 +501,28 @@ outcome translate(darling_emu_arm64_process* process, const job& j, space& where
 		return impossible;
 	where.offset = std::min((where.offset + region.region_used + 0xFFFF) & ~uint64_t{0xFFFF}, where.end);
 	where.pool_offset = std::min((where.pool_offset + region.pool_used + 15) & ~uint64_t{15}, where.pool_end);
-	return {true, blocks, region.file_size};
+	return {true, blocks, region.file_size, 0};
+}
+
+bool cannot_write(const std::string& directory, int error)
+{
+	std::fprintf(stderr, "darling-aot: cannot write to %s: %s\n", directory.c_str(), std::strerror(error));
+	return false;
+}
+
+// Makes the directory if it is missing, and tries whether files can be made in it: translating takes long, and all of
+// it would be lost.
+bool prepare_directory(const std::string& directory)
+{
+	if (mkdir(directory.c_str(), 0755) != 0 && errno != EEXIST)
+		return cannot_write(directory, errno);
+	const std::string probe = directory + "/.write.tmp." + std::to_string(getpid());
+	const int fd = open(probe.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
+	if (fd < 0)
+		return cannot_write(directory, errno);
+	close(fd);
+	unlink(probe.c_str());
+	return true;
 }
 
 // The last part of the area is for shared caches: a process has one next to the libraries it loads.
@@ -570,6 +595,8 @@ bool translate_cache_file(darling_emu_arm64_process* process, const char* path, 
 		region.seeds_only = 1;
 		const long blocks = cpu ? darling_emu_arm64_aot_translate(cpu, &image, image.address, image.address + image.size,
 			seeds.data(), seeds.size(), &region, directory.c_str()) : -1;
+		if (blocks == -2)
+			cannot_write(directory, errno);
 		if (cpu)
 			darling_emu_arm64_destroy(cpu);
 		ok = blocks > 0;
@@ -685,50 +712,28 @@ bool needs_translation(const std::string& store, const cache_file& file)
 	return !known || modified != file.modified || file.recorded > size + size / 5;
 }
 
-void remember_record(const std::string& store, const cache_file& file)
+bool remember_record(const std::string& store, const cache_file& file)
 {
 	const std::string path = store + "/" + file.stem + ".size", temporary = path + ".tmp." + std::to_string(getpid());
 	FILE* const f = std::fopen(temporary.c_str(), "w");
 	if (!f)
-		return;
+		return cannot_write(store, errno);
 	const bool written = std::fprintf(f, "%llu %lld\n", static_cast<unsigned long long>(file.recorded),
 		static_cast<long long>(file.modified)) > 0;
-	if (std::fclose(f) != 0 || !written || std::rename(temporary.c_str(), path.c_str()) != 0)
+	if (std::fclose(f) != 0 || !written || std::rename(temporary.c_str(), path.c_str()) != 0) {
+		cannot_write(store, errno);
 		unlink(temporary.c_str());
-}
-
-// Whether a process has the file mapped whose path ends in tail. Also true when one of the user's processes does not
-// show its mappings.
-bool is_mapped(const std::string& tail)
-{
-	for (const std::string& pid : names_in("/proc")) {
-		if (pid.find_first_not_of("0123456789") != std::string::npos)
-			continue;
-		struct stat st;
-		if (stat(("/proc/" + pid).c_str(), &st) != 0 || st.st_uid != geteuid())
-			continue;
-		FILE* const f = std::fopen(("/proc/" + pid + "/maps").c_str(), "r");
-		if (!f) {
-			if (errno == ENOENT || errno == ESRCH)
-				continue; // it has ended
-			return true;
-		}
-		char* line = nullptr;
-		size_t size = 0;
-		bool found = false;
-		while (!found && getline(&line, &size, f) > 0)
-			found = std::strstr(line, tail.c_str()) != nullptr;
-		free(line);
-		std::fclose(f);
-		if (found)
-			return true;
+		return false;
 	}
-	return false;
+	return true;
 }
 
-// Whether name is a file --update makes for the cache file: <stem>.aot, <stem>.size and their temporary files.
-bool is_own_file(const std::string& name, const std::string& stem, bool temporary_only)
+// Whether name is a file --update makes: <stem>.aot, <stem>.size and their temporary files.
+bool is_own_file(const std::string& name, bool temporary_only)
 {
+	const std::string stem = name.substr(0, name.find('.'));
+	if (!is_stem(stem))
+		return false;
 	for (const char* suffix : {".aot", ".size"}) {
 		const std::string path = stem + suffix;
 		if (name == path)
@@ -741,8 +746,10 @@ bool is_own_file(const std::string& name, const std::string& stem, bool temporar
 	return false;
 }
 
-// What an update that was stopped left behind, and what other backend builds made from the same cache file
-void remove_old_files(const std::string& directory, const std::string& build, const std::string& stem, bool verbose)
+// What an update that was stopped left behind, and everything other backend builds made. Processes of an older build
+// may still run. That does no harm: a process opens a file once, when it maps the cache, and what it mapped stays its
+// own when the name goes. One that maps a cache only later finds no file and translates what it runs.
+void remove_old_files(const std::string& directory, const std::string& build, bool verbose)
 {
 	for (const std::string& other : names_in(directory)) {
 		if (!is_hex(other, 16))
@@ -752,10 +759,8 @@ void remove_old_files(const std::string& directory, const std::string& build, co
 		if (lstat(store.c_str(), &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != geteuid())
 			continue;
 		const bool current = other == build;
-		if (!current && is_mapped("/" + other + "/" + stem + ".aot"))
-			continue;
 		for (const std::string& name : names_in(store)) {
-			if (is_own_file(name, stem, current) && unlink((store + "/" + name).c_str()) == 0 && verbose)
+			if (is_own_file(name, current) && unlink((store + "/" + name).c_str()) == 0 && verbose)
 				std::printf("removed %s/%s\n", other.c_str(), name.c_str());
 		}
 		if (!current)
@@ -783,10 +788,9 @@ int update(const std::string& directory, bool verbose)
 	if (darling_emu_arm64_aot_build_name(build, sizeof(build)) <= 0)
 		return 1;
 	const std::string store = directory + "/" + build;
+	remove_old_files(directory, build, verbose);
 	bool ok = true;
 	for (const auto& [cache, files] : recorded_caches(directory)) {
-		for (const auto& file : files)
-			remove_old_files(directory, build, file.stem, verbose);
 		// The files of a cache have places in the area next to each other, so all of them are translated again.
 		if (std::none_of(files.begin(), files.end(), [&](const cache_file& f) { return needs_translation(store, f); }))
 			continue;
@@ -796,15 +800,14 @@ int update(const std::string& directory, bool verbose)
 				std::printf("darling-aot: not enough free space for translations\n");
 			break;
 		}
+		if (!prepare_directory(store))
+			return 1;
 		darling_emu_arm64_process* const process = create_translator();
 		space where;
 		if (!shared_cache_space(process, where))
 			return 1;
 		for (const auto& file : files) {
-			if (translate_cache_file(process, file.path.c_str(), directory, where, verbose))
-				remember_record(store, file);
-			else
-				ok = false;
+			ok = translate_cache_file(process, file.path.c_str(), directory, where, verbose) && remember_record(store, file) && ok;
 		}
 		darling_emu_arm64_destroy_process(process);
 	}
@@ -853,6 +856,9 @@ int main(int argc, char** argv)
 			std::fprintf(stderr, "darling-aot: no cache file given, or no ahead-of-time translations here\n");
 			return 1;
 		}
+		char build[32];
+		if (darling_emu_arm64_aot_build_name(build, sizeof(build)) <= 0 || !prepare_directory(directory + "/" + build))
+			return 1;
 		bool ok = true;
 		for (; arg < argc; arg++)
 			ok = translate_cache_file(process, argv[arg], directory, where, verbose) && ok;
@@ -914,7 +920,8 @@ int main(int argc, char** argv)
 		mkdir(store.c_str(), 0755);
 		store += part;
 	}
-	mkdir(store.c_str(), 0755);
+	if (!prepare_directory(store))
+		return 1;
 	// Translations of other backend builds are never loaded again.
 	if (DIR* dir = opendir(store.c_str())) {
 		std::vector<std::string> stale;
@@ -930,6 +937,8 @@ int main(int argc, char** argv)
 	// The libraries' places in the area are given out again from the start.
 	if (access(current.c_str(), F_OK) == 0)
 		nftw(current.c_str(), remove_entry, 16, FTW_DEPTH | FTW_PHYS);
+	if (!prepare_directory(current))
+		return 1;
 
 	const auto t0 = std::chrono::steady_clock::now();
 	std::vector<job> jobs;
@@ -1011,7 +1020,7 @@ int main(int argc, char** argv)
 			}
 		}
 	}
-	unsigned done = 0;
+	unsigned done = 0, unwritten = 0;
 	uint64_t total_blocks = 0, total_bytes = 0;
 	for (size_t n = 0; n < jobs.size(); n++) {
 		outcome& o = outcomes[n];
@@ -1021,6 +1030,10 @@ int main(int argc, char** argv)
 				return a.end - a.offset < b.end - b.offset;
 			});
 			o = translate(process, jobs[n], largest, true, store, verbose);
+		}
+		if (o.error) {
+			unwritten++;
+			std::fprintf(stderr, "darling-aot: %s: %s\n", jobs[n].lib.relative.c_str(), std::strerror(o.error));
 		}
 		if (o.blocks > 0) {
 			done++;
@@ -1033,5 +1046,9 @@ int main(int argc, char** argv)
 		static_cast<unsigned long long>(total_blocks), static_cast<unsigned long long>(total_bytes >> 20),
 		current.c_str(), seconds);
 	darling_emu_arm64_destroy_process(process);
+	if (unwritten) {
+		std::fprintf(stderr, "darling-aot: the translations of %u libraries could not be written to %s\n", unwritten, current.c_str());
+		return 1;
+	}
 	return 0;
 }

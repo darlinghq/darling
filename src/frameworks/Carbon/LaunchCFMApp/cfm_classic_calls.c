@@ -140,6 +140,72 @@ static const char *c_string_call(const struct cfm_bridge_env *env, const uint32_
 	return routine(env, a, result);
 }
 
+/* ---- the C forms of the Window Manager's and Resource Manager's calls (Universal Interfaces, MacWindows.h: "setwtitle", "getwtitle",
+   "newwindow", "newcwindow"; Resources.h: "getnamedresource"), declared CALL_NOT_IN_CARBON. A Mac OS Pascal string holds 255 bytes:
+   a longer C string is cut. */
+
+/* The guest address of a Pascal copy of the C string at address, cut at 255 bytes; 0 for no string */
+static uint32_t pascal_text(const struct cfm_bridge_env *env, uint32_t address)
+{
+	uint32_t at = tbe_scratch((void *)env, C_SCRATCH_SIZE), length;
+	uint8_t *copy = at == 0 ? NULL : tbe_guest((void *)env, at, C_NAME_SIZE);
+
+	if (copy == NULL || address == 0)
+		return 0;
+	for (length = 0; length < C_NAME_SIZE - 1; length++) {
+		const uint8_t *c = tbe_guest((void *)env, address + length, 1);
+
+		if (c == NULL || *c == 0)
+			break;
+		copy[length + 1] = *c;
+	}
+	copy[0] = (uint8_t)length;
+	return at;
+}
+
+/* Darling's Carbon routine name with the C string in parameter index replaced by a Pascal one */
+static const char *c_form(const struct cfm_bridge_env *env, const uint32_t *args, uint32_t *result, const char *name, unsigned index)
+{
+	uint32_t a[CFM_BRIDGE_ARGS], r3 = args[0];
+
+	memcpy(a, args, sizeof a);
+	a[index] = pascal_text(env, args[index]);
+	if (args[index] != 0 && a[index] == 0)
+		return refusal(name, "no guest memory for the string");
+	if (!tbe_carbon((void *)env, name, a, &r3))
+		return refusal(name, "the Carbon routine cannot be found");
+	*result = r3;
+	return NULL;
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_set_wtitle) { return c_form(env, args, result, "SetWTitle", 1); }
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_new_window) { return c_form(env, args, result, "NewWindow", 2); }
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_new_c_window) { return c_form(env, args, result, "NewCWindow", 2); }
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_get_named_resource) { return c_form(env, args, result, "GetNamedResource", 1); }
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_get_wtitle)
+{
+	uint32_t at = tbe_scratch((void *)env, C_SCRATCH_SIZE), a[CFM_BRIDGE_ARGS];
+	uint8_t *title = at == 0 ? NULL : tbe_guest((void *)env, at, C_NAME_SIZE), *out;
+	const char *message;
+
+	if (title == NULL)
+		return refusal("getwtitle", "no guest memory for the string");
+	title[0] = 0;
+	memcpy(a, args, sizeof a);
+	a[1] = at;
+	message = cfm_tb_get_wtitle(env, a, result);
+	if (message != NULL)
+		return message;
+	out = tbe_guest((void *)env, args[1], (uint32_t)title[0] + 1);
+	if (out != NULL) {
+		memcpy(out, title + 1, title[0]);
+		out[title[0]] = 0;
+	}
+	*result = args[0];
+	return NULL;
+}
+
 CFM_TOOLBOX_ROUTINE(cfm_tb_c_create) { return c_string_call(env, args, result, cfm_tb_create, 1); }
 CFM_TOOLBOX_ROUTINE(cfm_tb_c_fs_open) { return c_string_call(env, args, result, cfm_tb_fs_open, 1); }
 CFM_TOOLBOX_ROUTINE(cfm_tb_c_fs_delete) { return c_string_call(env, args, result, cfm_tb_fs_delete, 1); }
