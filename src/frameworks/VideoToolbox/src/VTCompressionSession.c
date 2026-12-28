@@ -44,9 +44,6 @@
 
 #include "VTCompressionInternal.h"
 
-extern int darling_avcodec_available(void);
-extern int darling_avutil_available(void);
-
 #define kVTEncoderID_H264 CFSTR("com.apple.videotoolbox.videoencoder.h264")
 #define kVTEncoderID_HEVC CFSTR("com.apple.videotoolbox.videoencoder.hevc.vcp")
 /* The IDs under which macOS lists its hardware encoders, as VTCopyVideoEncoderList output posted publicly shows them. */
@@ -76,11 +73,11 @@ struct OpaqueVTCompressionSession {
 	CFRuntimeBase base;
 
 	int32_t width, height;
-	int codedWidth, codedHeight;
 	CMVideoCodecType codecType;
 	enum AVCodecID codecId;
 	const AVCodec *codec;
 	bool hardware; /* the codec is an encoder of the host's video hardware */
+	bool hardwareRequired;
 	enum AVPixelFormat pixFmt; /* the frame format the encoder takes: planar 4:2:0 or NV12 */
 
 	VTCompressionOutputCallback callback;
@@ -117,7 +114,7 @@ static int queueKey;
 
 static const AVCodec *find_encoder(enum AVCodecID id)
 {
-	if (!darling_avcodec_available() || !darling_avutil_available())
+	if (!VTFFmpegAvailable())
 		return NULL;
 	if (id == AV_CODEC_ID_H264) {
 		const AVCodec *c = avcodec_find_encoder_by_name("libx264");
@@ -158,19 +155,33 @@ static const char *const hwNamesHEVC[] = { "hevc_nvenc", "hevc_amf", "hevc_qsv",
 static HardwareEncoder hwH264 = { PTHREAD_ONCE_INIT, hwNamesH264, NULL, AV_PIX_FMT_NONE };
 static HardwareEncoder hwHEVC = { PTHREAD_ONCE_INIT, hwNamesHEVC, NULL, AV_PIX_FMT_NONE };
 
-/* Whether an encoder opens with a frame format; a hardware encoder fails here when the host has no such device. */
-static bool encoder_opens(const AVCodec *codec, enum AVPixelFormat fmt)
+/* The side of the frames that an encoder gets: an even number, and not below its smallest one. */
+static int coded_side(const AVCodec *codec, int32_t side)
 {
+	int smallest = strcmp(codec->name, "libx264") == 0 ? 2 : 16;
+	return side < smallest ? smallest : (side + 1) & ~1;
+}
+
+/*
+ * Whether an encoder opens with a picture size and a frame format; a hardware encoder fails here when the host has no
+ * such device.
+ */
+static bool encoder_opens(const AVCodec *codec, int width, int height, enum AVPixelFormat fmt)
+{
+	/* The encoders explain a failure on stderr. A library reports such things in its results only, so this silences
+	 * FFmpeg as the other frameworks do before they use it (the level is process-wide). */
+	av_log_set_level(AV_LOG_QUIET);
 	AVCodecContext *c = avcodec_alloc_context3(codec);
 	if (c == NULL)
 		return false;
-	c->width = 640;
-	c->height = 480;
+	c->width = coded_side(codec, width);
+	c->height = coded_side(codec, height);
 	c->pix_fmt = fmt;
 	c->time_base = (AVRational){ 1, 30 };
 	c->framerate = (AVRational){ 30, 1 };
 	c->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
 	c->log_level_offset = 8;
+	av_opt_set(c->priv_data, "x265-params", "log-level=none", 0);
 	int r = avcodec_open2(c, codec, NULL);
 	avcodec_free_context(&c);
 	return r >= 0;
@@ -178,19 +189,16 @@ static bool encoder_opens(const AVCodec *codec, enum AVPixelFormat fmt)
 
 static void probe_hardware(HardwareEncoder *hw)
 {
-	/* The encoders of absent devices explain their failure on stderr. A library reports such things in its results
-	 * only, so this silences FFmpeg as the other frameworks do before they use it (the level is process-wide). */
-	av_log_set_level(AV_LOG_QUIET);
 	for (int i = 0; hw->names[i] != NULL; i++) {
 		const AVCodec *c = avcodec_find_encoder_by_name(hw->names[i]);
 		if (c == NULL)
 			continue;
-		if (encoder_opens(c, AV_PIX_FMT_YUV420P)) {
+		if (encoder_opens(c, 640, 480, AV_PIX_FMT_YUV420P)) {
 			hw->codec = c;
 			hw->pixFmt = AV_PIX_FMT_YUV420P;
 			return;
 		}
-		if (encoder_opens(c, AV_PIX_FMT_NV12)) {
+		if (encoder_opens(c, 640, 480, AV_PIX_FMT_NV12)) {
 			hw->codec = c;
 			hw->pixFmt = AV_PIX_FMT_NV12;
 			return;
@@ -203,7 +211,7 @@ static void probe_hardware_hevc(void) { probe_hardware(&hwHEVC); }
 
 static const AVCodec *find_hardware_encoder(enum AVCodecID id, enum AVPixelFormat *pixFmtOut)
 {
-	if (!darling_avcodec_available() || !darling_avutil_available())
+	if (!VTFFmpegAvailable())
 		return NULL;
 	HardwareEncoder *hw;
 	if (id == AV_CODEC_ID_H264) {
@@ -232,8 +240,18 @@ static bool spec_bool(CFDictionaryRef specification, CFStringRef key, bool *valu
 typedef struct EncoderChoice {
 	const AVCodec *codec;
 	bool hardware;
+	bool hardwareRequired;
 	enum AVPixelFormat pixFmt;
 } EncoderChoice;
+
+static OSStatus select_software_encoder(enum AVCodecID id, EncoderChoice *out)
+{
+	const AVCodec *codec = find_encoder(id);
+	if (codec == NULL)
+		return kVTCouldNotFindVideoEncoderErr;
+	*out = (EncoderChoice){ .codec = codec, .pixFmt = AV_PIX_FMT_YUV420P };
+	return noErr;
+}
 
 /*
  * The encoder that serves a codec type and an encoder specification. A hardware encoder is used when the specification
@@ -262,6 +280,7 @@ static OSStatus select_encoder(CMVideoCodecType codecType, CFDictionaryRef speci
 		if (hw != NULL) {
 			out->codec = hw;
 			out->hardware = true;
+			out->hardwareRequired = require;
 			out->pixFmt = fmt;
 			return noErr;
 		}
@@ -269,13 +288,25 @@ static OSStatus select_encoder(CMVideoCodecType codecType, CFDictionaryRef speci
 			return kVTCouldNotFindVideoEncoderErr;
 	}
 
-	const AVCodec *codec = find_encoder(id);
-	if (codec == NULL)
-		return kVTCouldNotFindVideoEncoderErr;
-	out->codec = codec;
-	out->hardware = false;
-	out->pixFmt = AV_PIX_FMT_YUV420P;
-	return noErr;
+	return select_software_encoder(id, out);
+}
+
+/*
+ * Replaces an encoder that does not take the picture size, or fails if no other one takes it. Opening an encoder takes a
+ * while (0.1 s and more for a hardware one), so this looks only at sizes that an encoder may refuse, and leaves it to
+ * open_encoder to replace a hardware encoder that is not required.
+ */
+static OSStatus select_encoder_for_size(CMVideoCodecType codecType, int32_t width, int32_t height, EncoderChoice *choice)
+{
+	int32_t shorter = width < height ? width : height, longer = width < height ? height : width;
+	if (longer <= 8192 && !(choice->hardwareRequired && (shorter < 256 || longer > 4096)))
+		return noErr;
+	if (encoder_opens(choice->codec, width, height, choice->pixFmt))
+		return noErr;
+	if (choice->hardware && !choice->hardwareRequired && select_software_encoder(codec_id_for(codecType), choice) == noErr
+		&& encoder_opens(choice->codec, width, height, choice->pixFmt))
+		return noErr;
+	return kVTCouldNotFindVideoEncoderErr;
 }
 
 OSStatus VTCopyVideoEncoderList(CFDictionaryRef options, CFArrayRef *listOfVideoEncodersOut)
@@ -597,7 +628,6 @@ static const struct { const char *key; PropKind kind; } supportedProps[] = {
 	{ "MaxKeyFrameInterval", PK_NUMBER },
 	{ "MaxKeyFrameIntervalDuration", PK_NUMBER },
 	{ "ExpectedFrameRate", PK_NUMBER },
-	{ "MaxFrameDelayCount", PK_NUMBER },
 	{ "DataRateLimits", PK_ARRAY },
 	{ "ProfileLevel", PK_PROFILE },
 	{ "ColorPrimaries", PK_STRING },
@@ -917,6 +947,8 @@ OSStatus VTCompressionSessionCreate(CFAllocatorRef allocator, int32_t width, int
 
 	EncoderChoice choice;
 	OSStatus st = select_encoder(codecType, encoderSpecification, &choice);
+	if (st == noErr)
+		st = select_encoder_for_size(codecType, width, height, &choice);
 	if (st != noErr)
 		return st;
 
@@ -928,14 +960,11 @@ OSStatus VTCompressionSessionCreate(CFAllocatorRef allocator, int32_t width, int
 
 	s->width = width;
 	s->height = height;
-	s->codedWidth = (width + 1) & ~1;
-	s->codedHeight = (height + 1) & ~1;
-	if (s->codedWidth < 16) s->codedWidth = 16;
-	if (s->codedHeight < 16) s->codedHeight = 16;
 	s->codecType = codecType;
 	s->codecId = codec_id_for(codecType);
 	s->codec = choice.codec;
 	s->hardware = choice.hardware;
+	s->hardwareRequired = choice.hardwareRequired;
 	s->pixFmt = choice.pixFmt;
 	s->callback = outputCallback;
 	s->callbackRefCon = outputCallbackRefCon;
@@ -984,18 +1013,19 @@ static bool get_prop_bool(VTCS s, const char *key, bool def)
 
 /*
  * The hardware encoders name their options differently from libx264: key frames on request are IDR frames, and real
- * time encoding leaves out the encoder's look-ahead. Options that an encoder lacks are ignored.
+ * time encoding leaves out the encoder's look-ahead. NVENC by default gives a frame out only when all its surfaces are
+ * in use. A delay of the B-frames and two more makes it hold back one frame more than it reorders, which keeps it busy:
+ * with less it is slower, with more it is not faster. Options that an encoder lacks are ignored.
  */
 static void set_hardware_options(AVCodecContext *c, bool realtime)
 {
 	av_opt_set(c->priv_data, "forced_idr", "1", 0);
-	if (realtime) {
+	av_opt_set_int(c->priv_data, "delay", realtime ? 0 : c->max_b_frames + 2, 0);
+	if (realtime)
 		av_opt_set(c->priv_data, "zerolatency", "1", 0);
-		av_opt_set(c->priv_data, "delay", "0", 0);
-	}
 }
 
-static OSStatus open_encoder(VTCS s)
+static OSStatus open_selected_encoder(VTCS s)
 {
 	pthread_mutex_lock(&s->lock);
 	double fps = 30, bitrate = 0, keyint = 0, keydur = 0;
@@ -1027,8 +1057,8 @@ static OSStatus open_encoder(VTCS s)
 	AVCodecContext *c = avcodec_alloc_context3(s->codec);
 	if (c == NULL)
 		return kVTAllocationFailedErr;
-	c->width = s->codedWidth;
-	c->height = s->codedHeight;
+	c->width = coded_side(s->codec, s->width);
+	c->height = coded_side(s->codec, s->height);
 	c->pix_fmt = s->pixFmt;
 	c->time_base = (AVRational){ 1, (int)(fps + 0.5) };
 	c->framerate = (AVRational){ (int)(fps + 0.5), 1 };
@@ -1103,6 +1133,22 @@ static OSStatus open_encoder(VTCS s)
 		return kVTAllocationFailedErr;
 	}
 	return noErr;
+}
+
+static OSStatus open_encoder(VTCS s)
+{
+	OSStatus st = open_selected_encoder(s);
+	EncoderChoice software;
+	if (st != kVTVideoEncoderMalfunctionErr || !s->hardware || s->hardwareRequired
+		|| select_software_encoder(s->codecId, &software) != noErr)
+		return st;
+	/* The hardware encoder does not take this session, for example because of the size of its pictures. */
+	pthread_mutex_lock(&s->lock);
+	s->codec = software.codec;
+	s->hardware = software.hardware;
+	s->pixFmt = software.pixFmt;
+	pthread_mutex_unlock(&s->lock);
+	return open_selected_encoder(s);
 }
 
 static OSStatus make_format_description(VTCS s, const uint8_t *annexb, size_t size)

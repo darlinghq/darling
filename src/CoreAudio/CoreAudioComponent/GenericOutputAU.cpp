@@ -107,6 +107,12 @@ OSStatus GenericOutputAU::GetProperty(AudioUnitPropertyID inID, AudioUnitScope i
 	return AUBase::GetProperty(inID, inScope, inElement, outData);
 }
 
+OSStatus GenericOutputAU::Reset(AudioUnitScope inScope, AudioUnitElement inElement)
+{
+	m_resetConverter = true;
+	return AUBase::Reset(inScope, inElement);
+}
+
 OSStatus GenericOutputAU::InputProc(AudioConverterRef inAudioConverter, UInt32* ioNumberDataPackets, AudioBufferList* ioData,
 	AudioStreamPacketDescription** outDataPacketDescription, void* inUserData)
 {
@@ -150,5 +156,11 @@ OSStatus GenericOutputAU::Render(AudioUnitRenderActionFlags& ioActionFlags, cons
 	m_pullActionFlags = &ioActionFlags;
 	m_pullTimeStamp = inTimeStamp;
 	UInt32 packets = inNumberFrames;
+	if (m_resetConverter.exchange(false))
+	{
+		OSStatus s = AudioConverterReset(m_converter);
+		if (s != noErr)
+			return s;
+	}
 	return AudioConverterFillComplexBuffer(m_converter, InputProc, this, &packets, &out, nullptr);
 }

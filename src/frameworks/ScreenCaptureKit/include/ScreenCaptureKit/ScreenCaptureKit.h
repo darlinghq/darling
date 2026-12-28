@@ -132,7 +132,7 @@ extern SCStreamFrameInfo const SCStreamFrameInfoPresenterOverlayContentRect;
 
 @interface SCContentFilter : NSObject <NSCopying>
 @property (readonly) CGRect contentRect;
-@property (readonly) CGFloat pointPixelScale;
+@property (readonly) float pointPixelScale;
 @property (readonly) SCShareableContentStyle style;
 @property (readonly) SCStreamType streamType;
 @property BOOL includeMenuBar;

@@ -188,6 +188,18 @@ int main(void)
 		CHECK(s == 0, "a delta read consumes it");
 		fakeX += 4000; ISpElement_GetSimpleState(e2[0], &s);
 		CHECK(s == 655360, "movement longer than the screen is wide is reported whole: 4000 counts are 10 inches (%lx)", s);
+		{
+			ISpNeed ny = need(kISpElementKind_Delta, kISpElementLabel_Delta_Y, 0);
+			ISpElementReference ey;
+
+			CHECK(ISpElement_NewVirtualFromNeeds(1, &ny, &ey, 0) == 0, "a Y delta");
+			ISpElement_GetSimpleState(ey, &s);
+			fakeY += 3; ISpElement_GetSimpleState(ey, &s);
+			CHECK((long) s == -491, "QUIRK: the mouse pulled towards the user gives a negative Y delta (%ld)", (long) s);
+			fakeY -= 3; ISpElement_GetSimpleState(ey, &s);
+			CHECK(s == 491, "QUIRK: pushed away from the user it is positive (%lx)", s);
+			ISpElement_DisposeVirtual(1, &ey);
+		}
 		key(kKeyRight, 1);
 		CHECK(ISpElement_GetComplexState(e2[2], sizeof mv, &mv) == 0 && mv.direction == kISpPadRight &&
 			mv.xAxis == (unsigned long) kISpAxisMaximum, "movement data");

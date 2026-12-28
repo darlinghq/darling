@@ -217,55 +217,113 @@ Boolean FigVideoFormatDescriptionContainsAlphaChannel(CMFormatDescriptionRef vid
 	return CFBooleanGetValue((CFBooleanRef)value);
 }
 
+/* The decoder configuration record with the parameter sets of a video, or NULL if there is none of that length. */
+static CFDataRef parameterSetRecord(CMFormatDescriptionRef videoDesc, CFStringRef atomName, CFIndex minimumLength)
+{
+	CFDictionaryRef atoms = videoDesc ? (CFDictionaryRef)CMFormatDescriptionGetExtension(videoDesc,
+		kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms) : NULL;
+	if (atoms == NULL || CFGetTypeID(atoms) != CFDictionaryGetTypeID())
+		return NULL;
+	CFDataRef record = CFDictionaryGetValue(atoms, atomName);
+	if (record == NULL || CFGetTypeID(record) != CFDataGetTypeID() || CFDataGetLength(record) < minimumLength)
+		return NULL;
+	return record;
+}
+
+/* Reads count sets, each after its length of two bytes, and keeps the one that brings *index to 0. False if the record
+   ends before them. */
+static Boolean readParameterSets(const uint8_t **p, const uint8_t *end, unsigned count, size_t wanted, size_t *index,
+	const uint8_t **found, size_t *foundSize)
+{
+	while (count-- > 0) {
+		if (end - *p < 2)
+			return false;
+		size_t size = ((size_t)(*p)[0] << 8) | (*p)[1];
+		*p += 2;
+		if ((size_t)(end - *p) < size)
+			return false;
+		if ((*index)++ == wanted) {
+			*found = *p;
+			*foundSize = size;
+		}
+		*p += size;
+	}
+	return true;
+}
+
+static OSStatus returnParameterSet(const uint8_t *found, size_t foundSize, size_t index, size_t count, int nalLength,
+	const uint8_t **parameterSetPointerOut, size_t *parameterSetSizeOut, size_t *parameterSetCountOut,
+	int *NALUnitHeaderLengthOut)
+{
+	if (parameterSetCountOut != NULL)
+		*parameterSetCountOut = count;
+	if (NALUnitHeaderLengthOut != NULL)
+		*NALUnitHeaderLengthOut = nalLength;
+	if (parameterSetPointerOut != NULL)
+		*parameterSetPointerOut = found;
+	if (parameterSetSizeOut != NULL)
+		*parameterSetSizeOut = foundSize;
+	if (index >= count && (parameterSetPointerOut != NULL || parameterSetSizeOut != NULL))
+		return kCMFormatDescriptionBridgeError_InvalidParameter;
+	return noErr;
+}
+
 /* The parameter sets of an avcC atom among the extensions' sample description atoms. */
 OSStatus CMVideoFormatDescriptionGetH264ParameterSetAtIndex(CMFormatDescriptionRef videoDesc, size_t parameterSetIndex,
 	const uint8_t **parameterSetPointerOut, size_t *parameterSetSizeOut, size_t *parameterSetCountOut,
 	int *NALUnitHeaderLengthOut)
 {
-	CFDictionaryRef atoms = videoDesc ? (CFDictionaryRef)CMFormatDescriptionGetExtension(videoDesc,
-		kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms) : NULL;
-	if (atoms == NULL || CFGetTypeID(atoms) != CFDictionaryGetTypeID())
-		return kCMFormatDescriptionError_InvalidParameter;
-	CFDataRef avcC = CFDictionaryGetValue(atoms, CFSTR("avcC"));
-	if (avcC == NULL || CFGetTypeID(avcC) != CFDataGetTypeID() || CFDataGetLength(avcC) < 7)
+	CFDataRef avcC = parameterSetRecord(videoDesc, CFSTR("avcC"), 7);
+	if (avcC == NULL)
 		return kCMFormatDescriptionError_InvalidParameter;
 	const uint8_t *p = CFDataGetBytePtr(avcC), *end = p + CFDataGetLength(avcC);
 	int nalLength = (p[4] & 3) + 1;
-	const uint8_t *sets[64];
-	size_t sizes[64], count = 0;
+	const uint8_t *found = NULL;
+	size_t foundSize = 0, count = 0;
+	/* sequence sets, picture sets, and in the records of these profiles, after the chroma format and the bit depths,
+	   sequence set extensions */
+	int kinds = p[1] == 100 || p[1] == 110 || p[1] == 122 || p[1] == 144 ? 3 : 2;
 	p += 5;
-	for (int kind = 0; kind < 2 && p < end; kind++) {
-		unsigned n = kind == 0 ? (*p++ & 0x1f) : *p++;
-		for (unsigned i = 0; i < n; i++) {
-			if (end - p < 2)
+	for (int kind = 0; kind < kinds && p < end; kind++) {
+		if (kind == 2) {
+			if (end - p < 4)
 				return kCMFormatDescriptionError_InvalidParameter;
-			size_t size = ((size_t)p[0] << 8) | p[1];
-			p += 2;
-			if ((size_t)(end - p) < size || count == 64)
-				return kCMFormatDescriptionError_InvalidParameter;
-			sets[count] = p;
-			sizes[count++] = size;
-			p += size;
+			p += 3;
 		}
+		unsigned n = kind == 0 ? (*p++ & 0x1f) : *p++;
+		if (!readParameterSets(&p, end, n, parameterSetIndex, &count, &found, &foundSize))
+			return kCMFormatDescriptionError_InvalidParameter;
 	}
-	if (parameterSetCountOut != NULL)
-		*parameterSetCountOut = count;
-	if (NALUnitHeaderLengthOut != NULL)
-		*NALUnitHeaderLengthOut = nalLength;
-	if (parameterSetPointerOut == NULL && parameterSetSizeOut == NULL)
-		return noErr;
-	if (parameterSetIndex >= count) {
-		if (parameterSetPointerOut != NULL)
-			*parameterSetPointerOut = NULL;
-		if (parameterSetSizeOut != NULL)
-			*parameterSetSizeOut = 0;
+	return returnParameterSet(found, foundSize, parameterSetIndex, count, nalLength, parameterSetPointerOut,
+		parameterSetSizeOut, parameterSetCountOut, NALUnitHeaderLengthOut);
+}
+
+/* The parameter sets of an hvcC atom, in arrays by their types */
+OSStatus CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(CMFormatDescriptionRef videoDesc, size_t parameterSetIndex,
+	const uint8_t **parameterSetPointerOut, size_t *parameterSetSizeOut, size_t *parameterSetCountOut,
+	int *NALUnitHeaderLengthOut)
+{
+	CFDataRef hvcC = parameterSetRecord(videoDesc, CFSTR("hvcC"), 0);
+	if (hvcC == NULL)
+		return kCMFormatDescriptionError_InvalidParameter;
+	const uint8_t *p = CFDataGetBytePtr(hvcC), *end = p + CFDataGetLength(hvcC);
+	if (end - p < 23 || p[0] != 1)
 		return kCMFormatDescriptionBridgeError_InvalidParameter;
+	int nalLength = (p[21] & 3) + 1;
+	unsigned arrays = p[22];
+	const uint8_t *found = NULL;
+	size_t foundSize = 0, count = 0;
+	p += 23;
+	while (arrays-- > 0) {
+		if (end - p < 3)
+			return kCMFormatDescriptionBridgeError_InvalidParameter;
+		unsigned n = (unsigned)p[1] << 8 | p[2];
+		p += 3;
+		if (!readParameterSets(&p, end, n, parameterSetIndex, &count, &found, &foundSize))
+			return kCMFormatDescriptionBridgeError_InvalidParameter;
 	}
-	if (parameterSetPointerOut != NULL)
-		*parameterSetPointerOut = sets[parameterSetIndex];
-	if (parameterSetSizeOut != NULL)
-		*parameterSetSizeOut = sizes[parameterSetIndex];
-	return noErr;
+	return returnParameterSet(found, foundSize, parameterSetIndex, count, nalLength, parameterSetPointerOut,
+		parameterSetSizeOut, parameterSetCountOut, NALUnitHeaderLengthOut);
 }
 
 static void *copyBytes(const void *bytes, size_t size)
