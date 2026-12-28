@@ -35,6 +35,9 @@ jobs:
         submodules: false
         persist-credentials: false
 
+    - name: Point missing fork submodules at upstream
+      uses: ./.github/actions/fork-submodule-urls
+
     # Only the pinned cctools-port, at the commit the superproject gitlink names.
     - name: Checkout cctools-port
       run: git submodule update --init --depth 1 src/external/cctools-port
@@ -60,6 +63,9 @@ jobs:
       with:
         submodules: false
         persist-credentials: false
+
+    - name: Point missing fork submodules at upstream
+      uses: ./.github/actions/fork-submodule-urls
 
     # The SDK headers are symlinks into submodules, and some files of those are links into further submodules of the
     # superproject (libnetwork -> network_cmds), which show only once the first ones are checked out: repeat until the
