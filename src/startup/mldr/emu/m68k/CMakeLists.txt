@@ -65,6 +65,8 @@ install(FILES ${MOIRA_DIR}/LICENSE ${CMAKE_CURRENT_SOURCE_DIR}/LICENSE-SoftFloat
 set(SLJIT_DIR ${M68K_ROOT}/src/external/sljit)
 # the JIT's instruction families: emu_m68k_jit_<family>.cpp
 set(M68K_JIT_FAMILIES
+	arith
+	branch
 	move
 )
 if (EXISTS ${SLJIT_DIR}/sljit_src/sljitLir.c)
