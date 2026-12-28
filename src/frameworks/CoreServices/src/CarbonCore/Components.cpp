@@ -56,7 +56,9 @@ OSErr OpenADefaultComponent(OSType componentType, OSType componentSubType, Compo
 	if (!c)
 	{
 		*ci = nullptr;
-		return invalidComponentID;
+		// cantFindHandler, not invalidComponentID: black-box observation of macOS 10.14.4, for an unknown type and
+		// for an unknown subtype of a known type
+		return cantFindHandler;
 	}
 
 	return OpenAComponent(c, ci);

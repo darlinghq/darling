@@ -121,7 +121,7 @@ static const CGFloat IndentPerLevel = 36, MarkerTabOffset = 25;
     NSUInteger index = [_parentElement->_childElements indexOfObjectIdenticalTo: self];
     if (_parentElement != nil && index != NSNotFound)
         number += index;
-    NSString *marker = [_textList markerForItemNumber: (int) number] ?: @"";
+    NSString *marker = [_textList markerForItemNumber: number] ?: @"";
     if (([_textList listOptions] & NSTextListPrependEnclosingMarker) && _parentElement != nil &&
         _parentElement->_contents != nil)
         marker = [[_parentElement _marker] stringByAppendingString: marker];

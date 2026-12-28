@@ -2254,6 +2254,29 @@ static void test_proc_timers_and_waitid(void)
 	waitpid(sigch, &st, 0);
 	check(WIFEXITED(st) && WEXITSTATUS(st) == 0, "rt_sigtimedwait consumes pending signal and returns i386 siginfo");
 
+	pid_t queued = fork();
+	if (queued == 0) {
+		sigset_t block;
+		sigemptyset(&block);
+		sigaddset(&block, SIGUSR1);
+		sigprocmask(SIG_BLOCK, &block, NULL);
+		int32_t* info = (int32_t*)gbuf(128);
+		memset(info, 0, 128);
+		info[0] = SIGUSR1;
+		info[2] = -100; // si_code
+		info[3] = getpid();
+		info[5] = 1234; // si_value
+		siginfo_t got;
+		struct timespec none = { 0, 0 };
+		int ok = SYS(178, (uint32_t)getpid(), SIGUSR1, guest(info), 0, 0, 0) == 0 &&
+			sigtimedwait(&block, &got, &none) == SIGUSR1 && got.si_code == -100 && got.si_pid == getpid() &&
+			got.si_value.sival_int == 1234;
+		_exit(ok ? 0 : 1);
+	}
+	st = 0;
+	waitpid(queued, &st, 0);
+	check(WIFEXITED(st) && WEXITSTATUS(st) == 0, "rt_sigqueueinfo queues the guest's siginfo");
+
 	const uint32_t page = (uint32_t)sysconf(_SC_PAGESIZE);
 	const uint32_t top = (uint32_t)(0x100000000ULL - page);
 	long top_map = SYS(192, top, page, 3, 0x22 | 0x100000, (uint32_t)-1, 0);
