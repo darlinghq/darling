@@ -18,6 +18,7 @@ ARCHS=($(grep -v '^#' "$HP/targets.tsv" | cut -f1))
 HOSTPATHS="$FIX/host_paths.txt"
 RES="$(clang -print-resource-dir)/include"
 STEMS=(png freetype fontconfig jpeg tiff gif dbus-1 z)
+FC_WANT="config=0 match=0 result=1 pattern=0 list: nfont=0 sfont=0 fonts=0 seen=0 result=1 sort: nfont=0 sfont=0 fonts=0 seen=0 result=1 destroyed"
 export LC_ALL=C
 
 fails=0
@@ -113,7 +114,7 @@ check_programs() { local P="$1" a prog var libs inc
 			se="$(cat "$W/$prog-$a.stderr")"
 			[ "$rc" != 99 ] || { say "$prog $a: linked, not run (no Rosetta)"; continue; }
 			if [ "$prog" = fontconfig ]; then
-				[ "$rc" = 0 ] && [ "$so" = "config=0 match=0 result=1 pattern=0" ] || { bad "fontconfig $a: rc $rc, output '$so', $se"; return 1; }
+				[ "$rc" = 0 ] && [ "$so" = "$FC_WANT" ] || { bad "fontconfig $a: rc $rc, output '$so', $se"; return 1; }
 			else
 				local name; name="$(awk -v p="$prog" '$1==p{print $2}' <<< "png png_create_read_struct
 freetype FT_Init_FreeType
@@ -127,6 +128,26 @@ zlib inflateInit2_")"
 		done
 	done
 	say "ok: a program per package compiles against the real headers and links for arm64 and x86_64; each failure answer or abort is the expected one"
+}
+
+# the empty FcFontSet: a caller that walks it and destroys it, on both architectures (programs/fontconfig.c); with 5 million rounds, the
+# memory of a destroy that frees nothing (16 bytes each) shows against a run without the rounds
+check_fontset() { local P="$1" a so rc base loop
+	for a in "${ARCHS[@]}"; do
+		[ -x "$W/fontconfig-$a" ] || { bad "no fontconfig program for $a"; return 1; }
+		so="$(DYLD_LIBRARY_PATH="$P/lib" run_arch "$a" "$W/fontconfig-$a" 2> /dev/null)"; rc=$?
+		[ "$rc" != 99 ] || continue
+		[ "$rc" = 0 ] && [ "$so" = "$FC_WANT" ] || { bad "fontconfig $a: rc $rc, output '$so'"; return 1; }
+		for r in base loop; do
+			local cmd=("$W/fontconfig-$a"); [ "$r" = loop ] && cmd+=(x)
+			[ "$a" = "$HOST_ARCH" ] || cmd=(arch -"$a" -e "DYLD_LIBRARY_PATH=$P/lib" "${cmd[@]}")
+			local kb; kb="$(DYLD_LIBRARY_PATH="$P/lib" /usr/bin/time -l "${cmd[@]}" 2>&1 > /dev/null < /dev/null | awk '/maximum resident set size/ { print int($1 / 1024) }')"
+			[ -n "$kb" ] || { bad "fontconfig $a: no memory figure"; return 1; }
+			[ "$r" = base ] && base="$kb" || loop="$kb"
+		done
+		[ $((loop - base)) -lt 20000 ] || { bad "fontconfig $a: the set is not freed: $base KiB grew to $loop KiB over 5 million rounds"; return 1; }
+	done
+	say "ok: an empty FcFontSet from FcFontList and FcFontSort is walked and destroyed on both architectures, and the destroy frees it"
 }
 
 # every stub, against inventory + decisions: failure value or abort by its name
@@ -152,8 +173,12 @@ check_functions() { local P="$1" INV="${2:-$OUT/gen/inv}" DEC="${3:-$HP/decision
 				[ "$rc" != 99 ] || continue
 				if [ -n "$drow" ]; then
 					IFS=$'\t' read -r _ _ value nullargs outspec _ <<< "$drow"
-					[ "$value" = - ] && value=0
+					[ "$value" = - ] || [ "$value" = freeset ] && value=0
+					if [ "$value" = emptyset ]; then # a fresh set: a pointer, never NULL; check_fontset looks inside it
+						[ "$rc" = 0 ] && [ -n "$so" ] && [ "$so" != 0 ] || { bad "$name $a: want an empty set, got rc $rc output '$so' $se"; return 1; }
+					else
 					[ "$rc" = 0 ] && [ "$so" = "$value" ] || { bad "$name $a: want failure value $value, got rc $rc output '$so' $se"; return 1; }
+					fi
 					if [ "$nullargs" != - ]; then
 						local i
 						for i in ${nullargs//,/ }; do
@@ -224,7 +249,7 @@ check_fetch() { # a pinned archive with a wrong hash must not be used
 
 echo "== host_prefix: prefix $OUT/prefix"
 P0="$OUT/prefix"
-for c in check_layout check_install_names check_cmake check_control check_programs check_functions check_headers; do
+for c in check_layout check_install_names check_cmake check_control check_programs check_functions check_fontset check_headers; do
 	"$c" "$P0" || { echo "FAIL: $c"; fails=$((fails + 1)); }
 done
 for c in check_uses check_fetch; do "$c" || { echo "FAIL: $c"; fails=$((fails + 1)); }; done
@@ -242,11 +267,12 @@ mutant() { # mutant NAME CHECK [CHECK-ARGS...] (the mutated prefix is $M/prefix;
 	"$@" > "$M/$name.out" 2>&1; local rc=$?
 	if [ "$rc" = 1 ]; then caught=$((caught + 1)); echo "  caught: $name"
 	else echo "  NOT CAUGHT: $name (rc $rc)"; sed 's/^/    /' "$M/$name.out" | tail -3; fi
+	rm -rf "$M"/m-* "$M"/hp-* # a rebuilt prefix is about 80 MB
 }
 fresh() { rm -rf "$M/prefix"; cp -R "$P0" "$M/prefix"; }
 rebuild() { # rebuild NAME ENV...: a full build with a changed recipe into $M/NAME, same downloads
 	local n="$1"; shift; rm -rf "$M/$n"; mkdir -p "$M/$n"; ln -s "$OUT/dl" "$M/$n/dl"
-	env DL="$OUT/dl" "$@" "$HP/build.sh" "$M/$n" > "$M/$n.log" 2>&1 || { echo "  build for $n failed"; tail -3 "$M/$n.log"; return 1; }
+	env DL="$OUT/dl" "$@" "${RB_HP:-$HP}/build.sh" "$M/$n" > "$M/$n.log" 2>&1 || { echo "  build for $n failed"; tail -3 "$M/$n.log"; return 1; }
 }
 
 fresh; sed -i '' 's|^Cflags: -I${includedir}$|Cflags: -I${includedir}/nowhere|' "$M/prefix/lib/pkgconfig/fontconfig.pc"
@@ -270,6 +296,28 @@ sed '/^fontconfig\tFcInitLoadConfig\t/d' "$HP/decisions.tsv" > "$M/dec-no-initlo
 { cat "$HP/decisions.tsv"; printf 'freetype\tFT_Init_FreeType\t1\t-\t-\tmutation\tx:1\tx:1\n'; } > "$M/dec-ft.tsv"
 sed 's/^\(fontconfig\tFcConfigSubstitute\t\)0/\11/' "$HP/decisions.tsv" > "$M/dec-value.tsv"
 sed 's/^\(fontconfig\tFcPatternDestroy\t-\t\)0/\1-/' "$HP/decisions.tsv" > "$M/dec-guard.tsv"
+# the empty FcFontSet: a recipe that answers wrongly must fail check_fontset (decisions.tsv or the generator changed)
+sed 's/^\(fontconfig\tFcFontList\t\)emptyset/\10/' "$HP/decisions.tsv" > "$M/dec-listnull.tsv"
+sed 's/^\(fontconfig\tFcFontSort\t\)emptyset/\10/' "$HP/decisions.tsv" > "$M/dec-sortnull.tsv"
+for n in listnull sortnull; do cmp -s "$HP/decisions.tsv" "$M/dec-$n.tsv" && echo "  mutation $n changed nothing"; done
+for n in listnull sortnull; do
+	if rebuild "m-$n" HP_DECISIONS="$M/dec-$n.tsv"; then
+		case $n in listnull) d="FcFontList answers NULL" ;; sortnull) d="FcFontSort answers NULL" ;; esac
+		mutant "$d" check_fontset "$M/m-$n/prefix"
+	else total=$((total + 1)); echo "  NOT CAUGHT: $n (build failed)"; fi
+done
+for n in nfont1 nofree; do
+	# a copy of the recipe that still finds libsystem/ and the other siblings of host_prefix/
+	rm -rf "$M/hp-$n"; mkdir "$M/hp-$n"; for e in "$HP"/../*; do [ "${e##*/}" = host_prefix ] || ln -s "$(cd "$HP/.." && pwd -P)/${e##*/}" "$M/hp-$n/${e##*/}"; done
+	cp -R "$HP" "$M/hp-$n/host_prefix"
+	case $n in
+	nfont1) d="the empty set claims one font"; sed -i '' 's|return (void \*)calloc(1, 16);|void *p = calloc(1, 16); if (p) ((int *)p)[0] = 1; return p;|' "$M/hp-$n/host_prefix/gen_stubs.py" ;;
+	nofree) d="FcFontSetDestroy frees nothing"; sed -i '' 's| free((void \*)a0); }| }|' "$M/hp-$n/host_prefix/gen_stubs.py" ;;
+	esac
+	if cmp -s "$HP/gen_stubs.py" "$M/hp-$n/host_prefix/gen_stubs.py"; then total=$((total + 1)); echo "  NOT CAUGHT: $d (the mutation changed nothing)"
+	elif RB_HP="$M/hp-$n/host_prefix" rebuild "m-$n"; then mutant "$d" check_fontset "$M/m-$n/prefix"
+	else total=$((total + 1)); echo "  NOT CAUGHT: $n (build failed)"; fi
+done
 for n in no-initloadconfig ft value guard; do
 	if rebuild "m-$n" HP_DECISIONS="$M/dec-$n.tsv"; then
 		case $n in

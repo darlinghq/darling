@@ -17,9 +17,16 @@ returning a failure value or aborting with `host_prefix stub: NAME`.
 | D-Bus | 1.16.2 | `dbus-1.16.2.tar.xz` (dbus.freedesktop.org) | `0ba2a1a4...b7e2` | AFL-2.1 or GPL-2.0-or-later (we use AFL-2.1) | `dbus/dbus*.h` (public ones); `dbus-arch-deps.h` from `dbus-arch-deps.h.in` |
 | zlib | 1.3.1 | `zlib-1.3.1.tar.xz` (GitHub release, madler/zlib) | `38ef96b8...3e32` | Zlib | `zlib.h`; `zconf.h` from `zconf.h.in` |
 
-Full hashes are in `pins.tsv`. Integrity: the D-Bus and fontconfig hashes were compared with the `.sha256sum` files that the project
-publishes next to the archives; the others were recorded after an https download and are checked on every later run (a mismatch deletes the
-archive and stops the build; `host_prefix_test.sh` tests this). The prefix is never to be used for a shipped binary: it holds headers
+Full hashes are in `pins.tsv`. Where each hash comes from:
+
+- Compared with a checksum file that the project publishes next to the archive: fontconfig 2.16.0 and D-Bus 1.16.2 (`.sha256sum`, kept
+  beside the archives while this was checked). Both files come from the server that serves the archive, so this guards against a damaged
+  download, not against a replaced archive. No OpenPGP signature was verified for any package.
+- Only recorded after an https download, with no upstream checksum or signature to compare: libpng, FreeType, libjpeg-turbo, libtiff,
+  giflib and zlib. For these the pin proves that later downloads are the same bytes as the first one, nothing more. (A checksum was
+  looked for on 2026-12-28 on zlib.net and as `tiff-4.7.0.tar.xz.sha256` at download.osgeo.org, and not found.)
+
+Every run checks the pins; a mismatch deletes the archive and stops the build (`host_prefix_test.sh` tests this). The prefix is never to be used for a shipped binary: it holds headers
 under their own licences, which `PROVENANCE.md` of a release must then list.
 
 ## Generated headers
