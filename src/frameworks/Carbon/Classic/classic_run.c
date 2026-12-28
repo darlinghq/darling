@@ -120,9 +120,10 @@ struct run {
 	} *unserved;
 	unsigned nunserved, unserved_cap;
 	int report_unserved, unserved_printed;
-	/* the last traps served, for the report of a run that ends on an error: the stub and the address after the trap word */
+	/* the last traps served, for the report of a run that ends on an error: the stub, the address after the trap word, and D0 and A0
+	   as the program passed them (a selector, a pointer) */
 	struct recent {
-		uint32_t stub, ret;
+		uint32_t stub, ret, d0, a0;
 	} recent[8];
 	unsigned nrecent;
 	struct tstate *serving; /* the state that serves the trap now (the engine's thread's), for a routine of the loader that runs the program's code */
@@ -724,7 +725,9 @@ static void remember_trap(struct run *r, const struct tstate *t, const struct cl
 		p = guest_word(r, sp + CLASSIC_DISPATCH_SAVED);
 		ret = p != NULL ? classic_get32(p) : 0;
 	}
-	r->recent[r->nrecent % 8] = (struct recent){ n, ret };
+	/* at the stub D0 and A0 are still what the program passed */
+	r->recent[r->nrecent % 8] = (struct recent){ n, ret, reg32(t, offsetof(struct m68k_regs, d)),
+		reg32(t, offsetof(struct m68k_regs, a)) };
 	r->nrecent++;
 }
 
@@ -741,25 +744,37 @@ static int readable_word(const void *p)
 	return ok;
 }
 
+/* The count words at a guest address, as far as they can be read, in text. */
+static const char *words_at(const struct run *r, uint32_t address, unsigned count, char *line, size_t cap)
+{
+	size_t used = 0;
+	unsigned i;
+
+	for (i = 0; i < count; i++) {
+		const uint32_t at = address + 2 * i;
+		const uint8_t *p = classic_image_at(&r->l->img, at, 2);
+
+		if (p == NULL)
+			p = cg_host(&r->l->env, at);
+		if (p == NULL || !readable_word(p))
+			break;
+		used += snprintf(line + used, cap - used, " %04x", classic_get16(p));
+	}
+	return used ? line : " not readable";
+}
+
 /* What a run that the program cannot go on with leaves to be found out by: the instruction words at the pc, the registers and the
    last traps. */
 static void report_state(struct run *r, struct tstate *t, uint32_t pc)
 {
+	const uint32_t sp = reg32(t, offsetof(struct m68k_regs, a) + 4 * 7);
 	char line[256], at[48];
-	size_t used = 0;
+	size_t used;
 	unsigned i, count = r->nrecent < 8 ? r->nrecent : 8;
 
-	for (i = 0; i < 8; i++) {
-		const uint32_t address = pc + 2 * i;
-		const uint8_t *p = classic_image_at(&r->l->img, address, 2);
-
-		if (p == NULL)
-			p = cg_host(&r->l->env, address);
-		if (p == NULL || !readable_word(p))
-			break;
-		used += snprintf(line + used, sizeof line - used, " %04x", classic_get16(p));
-	}
-	fprintf(r->err, "  instruction words at 0x%08x:%s\n", pc, used ? line : " not readable");
+	if (pc >= 16)
+		fprintf(r->err, "  instruction words before 0x%08x:%s\n", pc, words_at(r, pc - 16, 8, line, sizeof line));
+	fprintf(r->err, "  instruction words at 0x%08x:%s\n", pc, words_at(r, pc, 8, line, sizeof line));
 	for (i = 0; i < 16; i += 8) {
 		unsigned k;
 
@@ -769,6 +784,8 @@ static void report_state(struct run *r, struct tstate *t, uint32_t pc)
 				reg32(t, offsetof(struct m68k_regs, d) + 4 * (i + k)));
 		fprintf(r->err, "  %s:%s\n", i ? "A0-A7" : "D0-D7", line);
 	}
+	/* an exception's frame and the return addresses above it */
+	fprintf(r->err, "  stack at A7:%s\n", words_at(r, sp, 24, line, sizeof line));
 	for (i = 0; i < count; i++) {
 		const struct recent *last = &r->recent[(r->nrecent - count + i) % 8];
 
@@ -783,9 +800,10 @@ static void report_state(struct run *r, struct tstate *t, uint32_t pc)
 		}
 		/* as for trap_site: a place is named only where a trap word stands */
 		if (word != NULL && readable_word(word) && (classic_get16(word) & 0xF000) == 0xA000)
-			fprintf(r->err, "  trap %s from %s\n", r->l->img.stubs[last->stub].name, where(r, last->ret - 2, at, sizeof at));
+			fprintf(r->err, "  trap %s from %s (D0=0x%08x A0=0x%08x)\n", r->l->img.stubs[last->stub].name,
+				where(r, last->ret - 2, at, sizeof at), last->d0, last->a0);
 		else
-			fprintf(r->err, "  trap %s\n", r->l->img.stubs[last->stub].name);
+			fprintf(r->err, "  trap %s (D0=0x%08x A0=0x%08x)\n", r->l->img.stubs[last->stub].name, last->d0, last->a0);
 	}
 }
 
