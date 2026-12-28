@@ -3,6 +3,7 @@
 /* _LongMul on the stack of a trap: see classic_toolutil.h. */
 #include "classic_be.h"
 #include "classic_toolutil.h"
+#include "classic_glue.h"
 
 #define TRAP_LONGMUL 0xA867u
 #define LONGMUL_ARGS 12u  /* a, b and the result's address */
@@ -24,4 +25,22 @@ int classic_toolutil(const struct classic_glue_env *env, struct classic_regs *re
 	}
 	cg_rts(env, regs, LONGMUL_ARGS);
 	return 1;
+}
+
+/* classic_driver.c, which the glue's own host tests do not link */
+extern int16_t classic_driver_install(int16_t ref_num) __attribute__((weak));
+extern int16_t classic_driver_remove(int16_t ref_num) __attribute__((weak));
+
+/* _DrvrInstall (A0 the driver, D0 the reference number) and _DrvrRemove (D0); the result is in D0. Bit 10 of the trap word
+   (DriverInstallReserveMem) asks for the DCE to be allocated low in the heap, which changes nothing here. */
+void classic_DrvrInstall(const struct classic_glue_env *e, struct classic_regs *r)
+{
+	(void)e;
+	r->d[0] = (uint32_t)(int32_t)(classic_driver_install != NULL ? classic_driver_install((int16_t)r->d[0]) : -21);
+}
+
+void classic_DrvrRemove(const struct classic_glue_env *e, struct classic_regs *r)
+{
+	(void)e;
+	r->d[0] = (uint32_t)(int32_t)(classic_driver_remove != NULL ? classic_driver_remove((int16_t)r->d[0]) : -21);
 }

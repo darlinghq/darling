@@ -880,20 +880,6 @@ static int16_t desk_control(struct driver_entry *entry, int16_t code, const void
 	return err;
 }
 
-/* _DrvrInstall (A0 the driver, D0 the reference number) and _DrvrRemove (D0); the result is in D0. Bit 10 of the trap word
-   (DriverInstallReserveMem) asks for the DCE to be allocated low in the heap, which changes nothing here. */
-void classic_DrvrInstall(const struct classic_glue_env *e, struct classic_regs *r)
-{
-	(void)e;
-	r->d[0] = (uint32_t)(int32_t)classic_driver_install((int16_t)r->d[0]);
-}
-
-void classic_DrvrRemove(const struct classic_glue_env *e, struct classic_regs *r)
-{
-	(void)e;
-	r->d[0] = (uint32_t)(int32_t)classic_driver_remove((int16_t)r->d[0]);
-}
-
 int16_t classic_desk_open(const uint8_t *name)
 {
 	int16_t ref_num = 0, result = D_INST_ERR, id = 0;
