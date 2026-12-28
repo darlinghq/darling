@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
-// The Swift names of the text formatting controller and UIBarButtonItemGroup.fixedGroup that applications link.
+// The Swift names of the text formatting controller, its components and UIBarButtonItemGroup.fixedGroup that
+// applications link.
 // Build as a Mac Catalyst program against Darling's SDK, linking UIKit and Foundation, and run it in Darling.
 // Checked on Apple's UIKit: the descriptor values with an Objective-C program on Mac Catalyst, the bar button group with a
 // separate Swift program. Setters and change values were run only against Darling's code.
@@ -65,6 +66,12 @@ MainActor.assumeIsolated {
 #if !APPLE
     // Apple raises here.
     check(!struck(6, 0), "range at the end")
+
+    let key = UITextFormattingViewControllerComponentKey(rawValue: "key")
+    let component = UITextFormattingViewControllerComponent.component(key, .small)
+    check(component.componentKey == key && component.preferredSize == .small, "component")
+    let components = UITextFormattingViewControllerComponentGroup.group([component]).components
+    check(components.count == 1 && components.first == component, "component group")
     check(descriptor._bridgeToObjectiveC().strikethroughPresent, "bridged descriptor")
     check(UIButton.Configuration._clearGlass() == UIButton.Configuration.clearGlass(), "private clear glass")
 #endif

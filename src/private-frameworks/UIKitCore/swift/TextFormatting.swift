@@ -48,3 +48,16 @@ extension UITextFormattingViewController {
         }
     }
 }
+
+extension UITextFormattingViewControllerComponent {
+    public static func component(_ key: UITextFormattingViewControllerComponentKey,
+                                 _ size: UITextFormattingViewControllerComponentSize) -> UITextFormattingViewControllerComponent {
+        return UITextFormattingViewControllerComponent(componentKey: key, preferredSize: size)
+    }
+}
+
+extension UITextFormattingViewControllerComponentGroup {
+    public static func group(_ components: [UITextFormattingViewControllerComponent]) -> UITextFormattingViewControllerComponentGroup {
+        return UITextFormattingViewControllerComponentGroup(components: components)
+    }
+}
