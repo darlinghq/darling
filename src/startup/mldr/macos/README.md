@@ -176,11 +176,11 @@ all run by `ci.sh`.
   a fat i386+x86_64 file, and a ppc hello through the engine directly and through dmac with equal stdout, status and
   banner. `libsys.sh` runs guests linked to our private libSystem through the engine directly, through dmac with
   `--libsystem` (x86_64, i386, ppc) or `--root` (arm64), and, where one exists, as the host build of the same
-  source: x86_64, i386 and ppc `hello` (status 0 and 7, stdout checked against the harness text, no host build)
-  and `libsystem_bsd.c` (host build), and three of `dyld-port/libc.sh`'s arm64 programs in four rows (status 0 and
+  source: x86_64, i386 and ppc `hello` (status 0 and 7, stdout checked against the harness text, no host build),
+  `libsystem_bsd.c` and `libc_test.c` (host builds), and three of `dyld-port/libc.sh`'s arm64 programs in four rows (status 0 and
   9, host builds). Every run must exit with the row's status and print no `FAIL` line, and status, stdout and the
   files left in its work dir must agree across the runs. Its inputs are the outputs of
-  `tests/mldr/macos/{x86guest,i386guest,ppcguest}/run.sh` and `dyld-port/run.sh` + `libc.sh`. `multidylib.sh` does
+  `tests/mldr/macos/{x86guest,i386guest,ppcguest}/run.sh`, `{x86_64,i386,ppc}_libc.sh` and `dyld-port/run.sh` + `libc.sh`. `multidylib.sh` does
   the same for `--dylib` with the guests of `tests/mldr/macos/{x86_64,i386,ppc}_multidylib.sh` (one to three dylibs
   besides libSystem, one over the loader's slide step; the arm64 build of the same source or the harness text as
   reference) and for `--root --vchroot` with the arm64 guest of `mach_m6.sh` in a copy of its root. `bundle.sh` checks the
@@ -193,8 +193,11 @@ all run by `ci.sh`.
   sha256, symlink targets). Status >= 128, or 70 with an engine message, is reported as an engine fault. The
   reference must be built for the host CPU; the harness never picks one. `diff_test.sh` checks the harness itself
   with shell-script guests and mutated copies. `corpora.sh` runs the x86_64, i386 and ppc CLI corpora
-  (`*_cli_corpus.sh`) from `CORPUS_X86_64`, `CORPUS_I386` and `CORPUS_PPC` build dirs, with each corpus run's own
-  engine (ppc under the interpreter and JIT cores).
+  (`*_cli_corpus.sh`) from their default output dirs, or `CORPUS_X86_64`, `CORPUS_I386` and `CORPUS_PPC`, with the
+  engines under `ENGINES` (ppc under the interpreter and JIT cores).
+- `tests/mldr/macos/dmac/inputs.sh [ARCH]...` builds every engine, private libSystem, guest and reference the tests
+  above read, by running each part's harness in turn, on an arm64 host with the `BUILD_GCC=1 tests/mldr/macos/probes/toolchain/run.sh` toolchain
+  (`LD64` for i386, `PPC_PREFIX` for ppc). Logs are in `build-macos/inputs-logs/`. After it, `REQUIRE=arm64,x86_64,i386,ppc tests/mldr/macos/dmac/ci.sh` needs no other input.
 - `tests/mldr/macos/dmac/ci.sh [--set black|white|all] [--out DIR]` builds dmac, refuses to start below
   `MIN_FREE_GIB` (20) free where `DIR` is, runs every test above under a time bound in its own process group (killed
   whole on timeout), copies a failing test's log and output to `DIR/fail/`, and exits 0 only if all passed (with

@@ -50,15 +50,19 @@
   engine's own status (66 or 70 from the engine, not from dmac).
 - `fex/macos/mkguest.py` builds an x86_64 Mach-O for hello only, so `run.sh` checks engine status passthrough with
   the i386 exit 3 guest and the arm64 exit 7 and 3 guests.
-- `libsys.sh` reuses the guests the arch harnesses build and does not build them itself; run those first.
+- `libsys.sh` reuses the guests the arch harnesses build and does not build them itself; run `inputs.sh` first.
+  Its `libc` rows leave out the pty tests of `*_libc.sh` and the errno guards of `x86_64_libc.sh`, and run ppc under
+  the engine's default core only (`ppc_libc.sh` runs all three).
   Its `hello` rows have no host build (x86_64 `hello_ref` needs Rosetta), so their stdout is checked against the
   harnesses' literal text.
 - `multidylib.sh` reuses the guests of the `*_multidylib.sh` and `mach_m6.sh` harnesses in the same way. The order of
   `--dylib` options has no effect a guest can see (the engines look a mapping up by name), so only `argv_test.sh`
   checks it. The `--vchroot` row has no host build: its stdout is compared with what `mach_m6.sh` recorded.
 - dmac does not check `--dylib` specs or count them, so a bad one shows as the engine's status 70, not as dmac's 64.
-- `corpora.sh` needs the CLI corpus builds and engines from the `*_cli_corpus.sh` scripts, which are on another
-  stack; until the stacks meet it SKIPs without `CORPUS_*`, and it carries a copy of their fixture recipe.
+- `corpora.sh` takes its fixture from the `make_fixtures` function in each `*_cli_corpus.sh`; if that is renamed the
+  arch FAILs. It does not run their `gdir_guards` mode, which has no host reference, and does
+  not check that the ppc JIT rows translated a block, as `ppc_cli_corpus.sh` does.
+- `inputs.sh` runs whole harnesses, mutation probes included, one after the other: allow tens of minutes on a first run.
 - `diff.sh` does not compare stderr beyond the engine banner (engines print run-specific lines), directory sizes or
   times, hardlinks, extended attributes or file flags; a guest that differs only there passes.
 - `libsys.sh` runs `libc_misc`, `wcsort` and `printf_conf` of `dyld-port/libc.sh`'s six arm64 programs. It leaves out
