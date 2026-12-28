@@ -81,6 +81,8 @@ Module.symvers
 !/tests/ppc-undefined-symbols/**
 !/tests/ppc-nonascii-literals/
 !/tests/ppc-nonascii-literals/**
+!/tests/ppc-library-slices/
+!/tests/ppc-library-slices/**
 !/tests/prefsd/
 !/tests/prefsd/**
 !/tests/shellspawn/
