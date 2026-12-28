@@ -1412,6 +1412,15 @@ static CGFloat _glyphRunWidth(NSLayoutManager *self, NSFont *font, _UIFKerning k
             }
         }
 
+        if (!assignFirst && container == _extraLineFragmentTextContainer) {
+            // The empty line after the text is used too. Its rect has no width when there is no padding, and
+            // NSUnionRect() would leave it out.
+            NSRect extra = _extraLineFragmentUsedRect;
+            CGFloat minX = MIN(NSMinX(result), NSMinX(extra)), minY = MIN(NSMinY(result), NSMinY(extra));
+            result = NSMakeRect(minX, minY, MAX(NSMaxX(result), NSMaxX(extra)) - minX,
+                    MAX(NSMaxY(result), NSMaxY(extra)) - minY);
+        }
+
         if (assignFirst) {
 
 #if DEBUG_usedRectForTextContainer

@@ -115,6 +115,7 @@ endif()
 # UIFoundation: NSLayoutManager lays out bidirectional text in display order
 darling_guest_test(uifoundation_bidi_layout DISPLAY LIBRARIES AppKit)
 darling_guest_test(uifoundation_indent_measurement DISPLAY LIBRARIES AppKit)
+darling_guest_test(uifoundation_used_rect_extra_line DISPLAY LIBRARIES AppKit)
 darling_guest_test(uifoundation_justified_last_line DISPLAY LIBRARIES AppKit)
 darling_guest_test(uifoundation_rtl_trailing_space DISPLAY LIBRARIES AppKit)
 darling_guest_test(uifoundation_justified_bidi DISPLAY LIBRARIES AppKit)
