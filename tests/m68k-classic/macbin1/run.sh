@@ -27,5 +27,5 @@ done
 head -c 300 "$WORK/original.bin" > "$WORK/truncated.bin"
 timeout 180 darling shell "$LAUNCH" "/Volumes/SystemRoot$WORK/truncated.bin" > "$WORK/truncated.log" 2>&1 && { echo "FAIL: a truncated file ran"; exit 1; }
 darling shell /bin/sh -c "cmp $G/macbin1.bin '$H/original.bin' && rm -rf $G" || { echo "FAIL: the MacBinary file was changed"; exit 1; }
-python3 -B -I "$HERE/check_result.py" "$WORK" MBN1 4567 "$(stat -c %s macbin1.rsrc)"
+python3 -B -I "$HERE/check_result.py" "$WORK" MBN1 4567 "$(stat -c %s "$WORK/macbin1.rsrc")"
 echo "PASS: macbin1"
