@@ -3007,6 +3007,7 @@ foreach (entry IN ITEMS Accounts:accounts-extra-constants AuthKit:authkit-symbol
 endforeach()
 darling_guest_test(contactsui_launch_notification LIBRARIES ContactsUI)
 darling_guest_test(coreimage_filter_name_copy LIBRARIES CoreImage)
+darling_guest_test(coreimage_register_filter LIBRARIES CoreImage)
 darling_guest_test(coreimage_generators LIBRARIES CoreImage CoreGraphics)
 darling_guest_test(coreimage_gaussian_blur LIBRARIES CoreImage CoreGraphics)
 # these include headers of private frameworks

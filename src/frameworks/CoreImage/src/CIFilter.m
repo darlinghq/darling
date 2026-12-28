@@ -18,6 +18,7 @@
 */
 
 #import <CoreImage/CIFilter.h>
+#import <CoreImage/CIFilterConstructor.h>
 #import <CoreImage/CIColor.h>
 #import <CoreImage/CIImage.h>
 #import <CoreImage/CIVector.h>
@@ -224,6 +225,37 @@ static NSString *archiveKey(NSString *parameter) {
     [super dealloc];
 }
 
+// The constructors of the registered filters by name; used with the class locked.
+static NSMutableDictionary<NSString *, id<CIFilterConstructor>> *constructors;
+
+// Source: https://developer.apple.com/documentation/coreimage/cifilter-swift.class/registername(_:constructor:classattributes:)
+// and https://developer.apple.com/documentation/coreimage/cifilterconstructor
+// GUESS: a second registration of a name replaces the first; without a name or a constructor nothing is registered.
+// The attributes (display name and categories) are not kept: there is no list of filters yet that would show them.
+// Test: tests/src/coreimage_register_filter.m
++ (void) registerFilterName: (NSString *) name
+                constructor: (id<CIFilterConstructor>) constructor
+            classAttributes: (NSDictionary<NSString *, id> *) attributes {
+    if (name == nil || constructor == nil) {
+        return;
+    }
+    @synchronized ([CIFilter class]) {
+        if (constructors == nil) {
+            constructors = [NSMutableDictionary new];
+        }
+        [constructors setObject: constructor forKey: name];
+    }
+}
+
+// Not called with the class locked: a constructor may ask for other filters.
+static CIFilter *registeredFilter(NSString *name) {
+    id<CIFilterConstructor> constructor;
+    @synchronized ([CIFilter class]) {
+        constructor = name != nil ? [[constructors objectForKey: name] retain] : nil;
+    }
+    return [[constructor autorelease] filterWithName: name];
+}
+
 + (CIFilter *) filterWithName: (NSString *) name {
     return [self filterWithName: name setDefaults: YES];
 }
@@ -234,10 +266,13 @@ static NSString *archiveKey(NSString *parameter) {
 // Test: tests/src/coreimage_filter_with_name_set_defaults.m
 + (CIFilter *) filterWithName: (NSString *) name setDefaults: (BOOL) setDefaults {
     Class filterClass = NSClassFromString(name);
+    CIFilter *filter;
     if (filterClass == Nil || filterClass == [CIFilter class] || ![filterClass isSubclassOfClass: [CIFilter class]]) {
-        return nil;
+        filter = registeredFilter(name);
+    } else {
+        // GUESS: before a filter registered under the same name, so that its constructor can be built on this one.
+        filter = [[[filterClass alloc] init] autorelease];
     }
-    CIFilter *filter = [[[filterClass alloc] init] autorelease];
     if (setDefaults) {
         [filter setDefaults];
     }
