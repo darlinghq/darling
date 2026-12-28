@@ -209,3 +209,12 @@ compiles `shellLoop()` with the launcher's signal handler and runs it between pi
 guest), with a socket in shellspawn's place. Nothing may be lost: output to a non-blocking stdout or across window size
 changes, input while the guest is busy or blocked on its own output, and output still queued in the pty when the exit
 status arrives. A process left running that keeps writing must not keep the launcher.
+
+## A launchd that exits during the start
+
+With Darling installed, check that `darling shell` names a launchd that exited
+instead of waiting for the shellspawn socket; the prefix must be a new one:
+
+```sh
+python3 tests/launcher/launchd-death.py /usr/local/bin/darling /tmp/launchd-death-prefix
+```
