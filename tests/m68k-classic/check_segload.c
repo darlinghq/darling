@@ -465,6 +465,25 @@ static void exit_to_shell(struct sc *s)
 	CHECK("no instruction of the application ran after it", reg32(s, R_D(0)) == s->e.init_d[0]);
 }
 
+/* SysError takes its code in D0 and ends the program. */
+static void sys_error(struct sc *s)
+{
+	uint8_t *text = at(s, NAME_BUF(s), 16);
+
+	memcpy(text, "\013Range Check", 12);
+	eng_start(s, APP(s), 0);
+	PUT(s, APP(s), 0x303C, 0x0019, 0xA9C9, 0x2E3C, 0x0000, 0x0001, RTS);  /* move.w #25,d0; _SysError; move.l #1,d7; rts */
+	run(s);
+	CHECK("SysError ends the program", s->last == CLASSIC_NATIVE_FAILED && !returned(s));
+	CHECK("... and the report names the code in D0", strstr(s->err.message, "system error 25") != NULL);
+
+	eng_start(s, APP(s), 0);
+	PUT(s, APP(s), 0x2F3C, HI(NAME_BUF(s)), LO(NAME_BUF(s)), 0x303C, 0xFE15, 0xA9C9, RTS);  /* move.l #text,-(sp); SysError(-491) */
+	run(s);
+	CHECK("SysError(strUserBreak) ends the program", s->last == CLASSIC_NATIVE_FAILED);
+	CHECK("... and the report repeats the message", strstr(s->err.message, "system error -491 (SysError): Range Check") != NULL);
+}
+
 static void hwpriv_call(struct sc *s, uint32_t selector)
 {
 	eng_start(s, APP(s), 0);
@@ -571,7 +590,7 @@ static void (*const scenarios[])(struct sc *) = {
 	loadseg_through_jump_table, loadseg_each_segment, curjtoffset_is_read,
 	unloadseg_restores, unloadseg_edges, unloadseg_code_address, unloadseg_atomic, unloadseg_from_inside,
 	refuse_cfm68k, refuse_far_short, refuse_missing, refuse_offset, refuse_two_entries_atomic, refuse_keeps_loaded_segment,
-	getappparms, getappparms_clamps_the_name, exit_to_shell, hw_priv, init_util, host_owned_writes, queues, hw_priv_refuses, more_segments_than_entries,
+	getappparms, getappparms_clamps_the_name, exit_to_shell, sys_error, hw_priv, init_util, host_owned_writes, queues, hw_priv_refuses, more_segments_than_entries,
 };
 
 /* ---- far-model (0xFFFF) multi-segment fixture and bounds/relocation tests ---- */
