@@ -365,6 +365,25 @@ int main(void)
 	CHECK("the zone cannot shrink below what is in use", !classic_zone_resize(&z, 0x2000));
 	classic_zone_dispose_handle(&z, h1);
 	CHECK("an unused end can be given back", classic_zone_resize(&z, 0x2000) && classic_zone_free_mem(&z) > 0x1000);
+
+	/* A record of Darling stands at the top of the zone: lowering the limit under it is not refused (SetApplLimit on a zone that has not grown) */
+	fresh();
+	{
+		uint32_t record = classic_zone_new_pinned_handle(&z, 100), p = classic_zone_new_ptr(&z, 100, 1);
+		uint32_t where = classic_zone_deref(&z, record);
+		int32_t before = classic_zone_free_mem(&z);
+
+		CHECK("the limit goes down under the records at the top", classic_zone_resize(&z, ZSIZE - 0x1000) && z.err == 0 && walk());
+		CHECK("the record stays where it is", classic_zone_deref(&z, record) == where);
+		CHECK("the space above the limit is not the program's", classic_zone_free_mem(&z) < before - 0xC00
+			&& !classic_zone_new_ptr(&z, before - 0x400, 0));
+		CHECK("a second lower limit holds more", classic_zone_resize(&z, ZSIZE - 0x2000) && walk()
+			&& classic_zone_free_mem(&z) < before - 0x1C00);
+		CHECK("a limit under a block of the program is refused", !classic_zone_resize(&z, 0x80) && z.err == CLASSIC_ERR_MEMFULL && walk()
+			&& classic_zone_free_mem(&z) < before - 0x1C00);
+		CHECK("the old limit gives the space back", classic_zone_resize(&z, ZSIZE) && classic_zone_free_mem(&z) == before && walk());
+		classic_zone_dispose_ptr(&z, p);
+	}
 	classic_zone_free(&z);
 
 	/* a zone of 32-bit addressing (a 32-bit application's heap below 2 GiB): the high byte of a master pointer is address, so the pointers
