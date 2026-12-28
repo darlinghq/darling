@@ -339,7 +339,7 @@ public struct PurchaseIntent: Identifiable, Sendable {
 public enum ExternalPurchase {
     public enum NoticeResult: Equatable, Hashable, Sendable {
         case cancelled
-        case continued
+        case continuedWithExternalPurchaseToken(token: String)
     }
 
     public static func presentNoticeSheet() async throws -> NoticeResult {
@@ -351,9 +351,12 @@ public struct Message: Equatable, Hashable, Sendable {
     public struct Reason: RawRepresentable, Equatable, Hashable, Sendable {
         public let rawValue: Int
         public init(rawValue: Int) { self.rawValue = rawValue }
-        public static let generic = Reason(rawValue: 0)
-        public static let priceIncreaseConsent = Reason(rawValue: 1)
-        public static let billingIssue = Reason(rawValue: 2)
+        // QUIRK: the raw values are not documented. Evidence: black-box observation with Mac Catalyst
+        // on macOS 26.7.3. Test: tests/src/storekit_offer_values.swift
+        public static let generic = Reason(rawValue: 1)
+        public static let priceIncreaseConsent = Reason(rawValue: 2)
+        public static let billingIssue = Reason(rawValue: 4)
+        public static let winBackOffer = Reason(rawValue: 5)
     }
 
     public let reason: Reason
