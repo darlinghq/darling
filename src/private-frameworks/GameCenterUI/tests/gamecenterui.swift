@@ -22,10 +22,10 @@ func texts(_ view: NSView) -> [String] {
 func pixel(_ view: NSView) -> NSColor? {
     guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
     view.cacheDisplay(in: view.bounds, to: bitmap)
-    return bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh * 9 / 10)
+    return bitmap.colorAt(x: Int(bitmap.pixelsWide) / 2, y: Int(bitmap.pixelsHigh) * 9 / 10)
 }
 final class Swatch: NSView {
-    var color = NSColor.black
+    var color: NSColor = .black
     override func draw(_ dirtyRect: NSRect) {
         color.setFill()
         NSBezierPath(rect: bounds).fill()
