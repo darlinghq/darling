@@ -26,8 +26,11 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // allocator and must not be used here. Nothing in the engine throws: no C++ exception crosses the C interface.
 
 #include "emu_m68k.h"
+#include "emu_m68k_jit.h"
+#include "emu_m68k_test.h"
 #include "emu_m68k_trace.h"
 
+#include <atomic>
 #include <cerrno>
 #include <csetjmp>
 #include <csignal>
@@ -201,6 +204,23 @@ void RemoveHandlers()
 }
 }
 
+bool m68k_guarded_copy(void* dst, const void* src, size_t n)
+{
+	Guard guard;
+	guard.outer = t_guard;
+	const bool readable = sigsetjmp(guard.jump, 0) == 0;
+	if (readable)
+	{
+		t_guard = &guard;
+		// the handler is to see the guard while the copy runs
+		std::atomic_signal_fence(std::memory_order_seq_cst);
+		std::memcpy(dst, src, n);
+		std::atomic_signal_fence(std::memory_order_seq_cst);
+	}
+	t_guard = guard.outer;
+	return readable;
+}
+
 struct m68k_ctx final : moira::Moira
 {
 	m68k_ctx(uint8_t* lowmem, uint32_t stubs, uint32_t nstubs, uint32_t trace_flags)
@@ -211,6 +231,13 @@ struct m68k_ctx final : moira::Moira
 	}
 
 	uint32_t Run(uint32_t regs_addr, uint32_t budget);
+	// the 68000 and the 68010 always interpret, and so does a traced program
+	void CreateJit()
+	{
+		if (!m_trace)
+			m_jit = M68kJit::Create(&reg, m_lowmem);
+	}
+	const M68kJit* Jit() const { return m_jit.get(); }
 	uint32_t FaultAddress() const { return m_fault_address; }
 	uint32_t TraceFlags() const { return m_trace_flags; }
 	m68k_trace_state* Trace() const { return m_trace.get(); }
@@ -387,6 +414,9 @@ struct m68k_ctx final : moira::Moira
 		const bool narrow = getModel() == moira::CPUModel::M68000 || getModel() == moira::CPUModel::M68010;
 		if (narrow && bits != 24)
 			return false;
+		// the blocks were compiled with the addresses that the old mask gave
+		if (m_jit && m_mask24 != (bits == 24))
+			m_jit->Flush();
 		m_mask24 = bits == 24;
 		return true;
 	}
@@ -450,6 +480,35 @@ private:
 		return true;
 	}
 
+	// The interpreter goes on at pc, after compiled code: the registers there are those a fault of the jump reports
+	void Resume(uint32_t pc)
+	{
+		reg.pc = pc + 2;
+		reg.pc0 = pc;
+		m_saved = reg;
+		jump(pc);
+	}
+
+	// One instruction on the interpreter
+	void Step()
+	{
+		m_in_exception = false;
+		m_saved = reg;
+		execute();
+		m_left--;
+	}
+
+	// A compiled block at the next instruction, when nothing asks for the interpreter's attention
+	bool RunCompiled()
+	{
+		uint32_t next;
+		if (!m_jit || (flags & ~moira::State::CHECK_IRQ) || reg.sr.t0
+			|| !m_jit->Run(reg.pc0, getIRD(), getIRC(), Mask(), m_left, next))
+			return false;
+		Resume(next);
+		return true;
+	}
+
 	void Load(const uint8_t* r);
 	void Store(uint8_t* r) const;
 	bool HasFpu() const { return hasFPU(); }
@@ -477,6 +536,9 @@ private:
 	moira::Registers m_saved {};
 	// the address after the ILLEGAL word of the stub that ended the run
 	uint32_t m_after_stub = 0;
+	// the instructions that the run's budget still allows; a member, as a fault's siglongjmp has to find it
+	uint64_t m_left = 0;
+	std::unique_ptr<M68kJit> m_jit;
 };
 
 void m68k_ctx::Load(const uint8_t* r)
@@ -560,6 +622,9 @@ uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 	}
 	// the first access is the load of the register block, a read of a long word
 	m_access = 4;
+	// no budget is one that no run uses up
+	m_left = budget ? budget : UINT64_MAX;
+	uint32_t pc;
 	Guard guard;
 	guard.outer = t_guard;
 	if (sigsetjmp(guard.jump, 0) == 0)
@@ -567,19 +632,12 @@ uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 		t_guard = &guard;
 		Load(r);
 		m_loaded = true;
-		for (uint32_t n = 0; !m_event; n++)
-		{
-			if (budget && n == budget)
-				m_event = M68K_EVENT(M68K_EVENT_POLL, 0);
-			else if (isStopped())
-				m_event = M68K_EVENT(M68K_EVENT_HALT, 1);
-			else
-			{
-				m_in_exception = false;
-				m_saved = reg;
-				execute();
-			}
-		}
+	}
+	else if (m_jit && m_jit->Faulted(m_left, pc))
+	{
+		// the interpreter runs the instruction again, and reports its fault; a compiled block would only fault again
+		Resume(pc);
+		Step();
 	}
 	else
 	{
@@ -588,6 +646,15 @@ uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 			reg = m_saved;
 		m_fault_address = static_cast<uint32_t>(guard.address);
 		m_event = M68K_EVENT(M68K_EVENT_FAULT, m_access | (guard.signal == SIGBUS ? M68K_FAULT_BUS : 0));
+	}
+	while (!m_event)
+	{
+		if (!m_left)
+			m_event = M68K_EVENT(M68K_EVENT_POLL, 0);
+		else if (isStopped())
+			m_event = M68K_EVENT(M68K_EVENT_HALT, 1);
+		else if (!RunCompiled())
+			Step();
 	}
 	t_guard = guard.outer;
 	if (m_loaded)
@@ -629,6 +696,8 @@ __attribute__((visibility("default"))) m68k_ctx* m68k_create(uint32_t model, uin
 	ctx->setModel(cpu);
 	ctx->setCPModel(fpu);
 	ctx->reset();
+	if (model >= M68K_MODEL_68020)
+		ctx->CreateJit();
 	InstallHandlers();
 	return ctx;
 }
@@ -646,6 +715,14 @@ __attribute__((visibility("default"))) void m68k_destroy(m68k_ctx* ctx)
 		ctx->Trace()->Dump();
 	delete ctx;
 	RemoveHandlers();
+}
+
+__attribute__((visibility("default"))) uint32_t m68k_jit_stats(const m68k_ctx* ctx, uint64_t* blocks, uint64_t* instructions)
+{
+	if (!ctx->Jit())
+		return 0;
+	ctx->Jit()->Stats(*blocks, *instructions);
+	return 1;
 }
 
 __attribute__((visibility("default"))) uint32_t m68k_fault_address(const m68k_ctx* ctx)
