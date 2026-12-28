@@ -24,7 +24,9 @@ the view controllers' view and the text "Game Center is not available on this sy
 - `vibrant` and `appStore` are the only cases declared of their enums.
 - `GKDashboardRequest` has no methods; `GKGameRecord` is declared so that the signature can name it and is not
   defined here.
-- A navigation proxy is class-bound.
+
+## Measured on a hosted Mac, by asking the runtime about names we already held
+- Run 52206187108: neither navigation proxy protocol is class-bound (40 bytes each).
 
 ## Test
 `tests/gamecenterui.swift` checks the items, card and view controllers. On a Mac, compile `src/GameCenterUI.m`

@@ -73,6 +73,7 @@ for screen in screens {
     check(name + " keeps one item", screen.navigationItem === screen.navigationItem)
 }
 check("screens do not navigate by themselves", proxy.calls == 0)
+check("a proxy is not class-bound", MemoryLayout<any GameCenterProductNavigationProxy>.size == 40)
 
 print("SY checks", checks, "failures", failures)
 exit(failures == 0 ? 0 : 1)

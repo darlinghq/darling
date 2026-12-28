@@ -3,7 +3,8 @@
 
 import AppKit
 
-public protocol GameCenterNavigationProxy: AnyObject {
+// Not class-bound: applications pass one to the view controllers, so its layout has to be Apple's.
+public protocol GameCenterNavigationProxy {
     func popViewController(animated: Bool)
     func pushViewController(_ viewController: NSViewController, animated: Bool)
 }
