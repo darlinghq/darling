@@ -375,8 +375,15 @@ static void unloadseg_edges(struct sc *s)
 	unload_from_app(s, entry(s, E_SEG1) + 2);
 	CHECK("UnloadSeg of a segment that is not loaded is a no-op", returned(s) && regs_kept(s) && s->releases == 0 && entry_is_unloaded(s, E_SEG1));
 	unload_from_app(s, APP(s));
-	CHECK("UnloadSeg of an address outside the jump table is refused, saying so", s->last == CLASSIC_NATIVE_FAILED
-		&& s->err.status == CLASSIC_ERR_RESOURCE && strstr(s->err.message, "not a jump table entry"));
+	CHECK("UnloadSeg of an address outside the jump table returns and unloads nothing", returned(s) && regs_kept(s) && s->releases == 0);
+	call_entry(s, E_SEG3A);
+	unload_from_app(s, entry(s, E_SEG3A) + 4);
+	CHECK("so does an address inside an entry that is not the routine's", returned(s) && regs_kept(s) && s->releases == 0
+		&& entry_jumps_to(s, E_SEG3A, s->seg_at[3] + 4));
+	unload_from_app(s, 0);
+	CHECK("and a NULL address", returned(s) && regs_kept(s) && s->releases == 0);
+	unload_from_app(s, 1);
+	CHECK("and an address below 2, whose entry would lie below 0", returned(s) && regs_kept(s) && s->releases == 0);
 }
 
 /* UnloadSeg of the address of a routine in a loaded segment's code, not of its jump table entry (what a routine gets for another
