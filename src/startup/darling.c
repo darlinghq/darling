@@ -709,7 +709,11 @@ int main(int argc, char ** argv)
 		// when they are gone. A pid whose process has exited meanwhile is not signaled again.
 		kill(launchd_pid, SIGTERM);
 		if (!processExitsWithin(launchdFd, launchd_pid, SHUTDOWN_GRACE_MS))
+		{
+			// The server first: it logs a launchd that was killed as having died on its own.
+			kill(pidInit, SIGKILL);
 			kill(launchd_pid, SIGKILL);
+		}
 		for (int i = 0; i < descendantCount; i++)
 		{
 			bool hasHandle = descendantFds != NULL && descendantFds[i] >= 0;
