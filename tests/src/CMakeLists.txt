@@ -2113,6 +2113,31 @@ if (TARGET CallHistory AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# The names and functions of Navigation
+if (TARGET Navigation AND DARLING_ARCHS_64BIT)
+	darling_guest_test(navigation ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(navigation_${arch} Navigation)
+	endforeach()
+endif()
+
+# The names and functions of six small libraries of Maps
+if (TARGET CoreRoutine AND TARGET GeoAnalytics AND TARGET MapsSupport AND TARGET PeopleSuggester AND TARGET SAObjects
+		AND TARGET VirtualGarage AND DARLING_ARCHS_64BIT)
+	darling_guest_test(maps_small_libraries ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(maps_small_libraries_${arch} CoreRoutine GeoAnalytics MapsSupport PeopleSuggester SAObjects VirtualGarage)
+	endforeach()
+endif()
+
+# AMPDesktopUI, for Music and TV
+if (TARGET AMPDesktopUI AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_stub_ampdesktopui DISPLAY ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES AppKit QuartzCore CoreGraphics)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_ampdesktopui_${arch} AMPDesktopUI)
+	endforeach()
+endif()
+
 # The functions of PhotosFormats
 if (TARGET PhotosFormats AND DARLING_ARCHS_64BIT)
 	darling_guest_test(photosformats_functions ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES UniformTypeIdentifiers)
