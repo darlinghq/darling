@@ -602,6 +602,10 @@ OSStatus TransformProcessType(const ProcessSerialNumber* psn, UInt32 type)
 	OSStatus status = _LSSetApplicationInformationItem(kLSDefaultSessionID, asn, _kLSApplicationTypeKey, newType, nullptr);
 	CFRelease(asn);
 
+	// The window system is told when the program stops being a foreground one: it then asks for no keyboard focus
+	if (status == noErr && type != kProcessTransformToForegroundApplication && pid == getpid())
+		_CGSSetProcessActivationPolicy(type == kProcessTransformToUIElementApplication ? 1 /* accessory */ : 2 /* prohibited */);
+
 	// Becoming a foreground application concerns the window system too: it goes through
 	// CPSEnableForegroundOperation (as on macOS), which publishes the process as a regular
 	// application of the window system. Only the calling process can do that for itself.

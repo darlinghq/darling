@@ -245,7 +245,8 @@ static void test_clock(m68k_ctx* ctx)
 	setenv("TZ", "XXX-7", 1);
 	tzset();
 	const uint32_t east5 = guest_read32(ctx, M68K_LM_TIME);
-	wr32(LOWMEM + M68K_LM_TIME_ZONE_STAMP, 0);
+	// not 0, which is not old on a host that started less than a minute ago
+	wr32(LOWMEM + M68K_LM_TIME_ZONE_STAMP, rd32(LOWMEM + M68K_LM_TIME_ZONE_STAMP) - M68K_TIME_ZONE_MAX_AGE);
 	const uint32_t east7 = guest_read32(ctx, M68K_LM_TIME);
 	check(east7 - east5 >= 7200 - 1 && east7 - east5 <= 7200 + 1, "a Time read refreshes an old time zone, and only an old one");
 	check((int32_t) rd32(LOWMEM + M68K_LM_TIME_ZONE) == 25200, "the new zone is in the block");

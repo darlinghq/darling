@@ -17,9 +17,12 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
+#import <CoreGraphics/CGGeometry.h>
 
-typedef NSString * AVMetadataObjectType;
+NS_ASSUME_NONNULL_BEGIN
+
+typedef NSString * AVMetadataObjectType NS_TYPED_ENUM NS_SWIFT_NAME(AVMetadataObject.ObjectType);
 
 extern AVMetadataObjectType const AVMetadataObjectTypeAztecCode API_AVAILABLE(macos(10.15));
 extern AVMetadataObjectType const AVMetadataObjectTypeCatBody API_AVAILABLE(macos(10.15));
@@ -51,4 +54,9 @@ extern AVMetadataObjectType const AVMetadataObjectTypeUPCECode API_AVAILABLE(mac
 
 @interface AVMetadataObject : NSObject
 
+@property (readonly) CGRect bounds;
+@property (readonly) AVMetadataObjectType type;
+
 @end
+
+NS_ASSUME_NONNULL_END
