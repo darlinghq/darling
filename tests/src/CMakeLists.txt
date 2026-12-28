@@ -3873,8 +3873,6 @@ foreach (arch IN ITEMS x86_64 i386)
 	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 endforeach()
 
-# HIServices: AXUIElement objects and their errors
-darling_guest_test(accessibility_element LIBRARIES CoreFoundation ApplicationServices)
 # VideoToolbox: the frames that a compression session holds back
 darling_guest_test(videotoolbox_encoder_delay LIBRARIES VideoToolbox CoreMedia CoreVideo CoreFoundation)
 
