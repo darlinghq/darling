@@ -4901,6 +4901,9 @@ if (DARLING_PPC)
 	endforeach ()
 endif()
 
+# AppKit: the sort indicator images that the table classes answer
+darling_guest_test(appkit_table_sort_images LIBRARIES AppKit)
+
 # CoreAudio: the deprecated AudioStream property functions
 darling_guest_test(coreaudio_stream_legacy_properties LIBRARIES CoreAudio)
 if (DARLING_PPC AND TARGET CoreAudio_ppc)
