@@ -26,7 +26,7 @@
 	.set G_RECORD, -176		| the result record, RECORD_SIZE bytes
 	.set G_WINDOW, -180		| long: the window
 	.set G_PB, -328			| an HFS parameter block, 128 bytes
-	.set BELOW_A5, 338			| not a multiple of 4: A5 minus CurStackBase must still be this
+	.set BELOW_A5, 602			| not a multiple of 4: A5 minus CurStackBase must still be this
 	.set ABOVE_A5, JT_OFFSET + JT_LENGTH
 | The result record, written big-endian to the file LMQ1.result.
 	.set R_MAGIC, 0			| 'LMQ1'
@@ -34,9 +34,20 @@
 	.set R_VBL_TAIL, 8		| long: qTail of VBLQueue (0x166)
 	.set R_EVT_HEAD, 12		| long: qHead of EventQueue (0x14C)
 	.set R_DRV_HEAD, 16		| long: qHead of DrvQHdr (0x30A)
-	.set R_VEC0, 20			| long: the long at address 0 (0)
+	.set R_VEC0, 20			| long: the long at address 0: the address of the spare block
 	.set R_VEC1, 24			| long: the long at address 4 (0)
-	.set RECORD_SIZE, 32
+	.set R_SPARE, 28		| long: the first long of the block at the start (0)
+	.set R_WALK, 32			| long: the links followed when the empty VBL queue head is read as an element, up to a zero link (2)
+	.set R_LONG, 36			| long: what a long written through *(long *)0 reads back as
+	.set R_BYTE, 40			| long: what a byte written through it reads back as
+	.set R_VECTORS, 44		| long: 0 if the vectors at $8 to $FF are as before the writes through NIL
+	.set R_HEADS, 48		| long: the VBL and event queue heads, ORed, after the writes (0)
+	.set R_OWN, 52			| long: the long at address 0 after the program wrote its own value and made a trap
+	.set RECORD_SIZE, 64
+	.set G_VECTORS, -600		| long: the sum of the vectors before the writes
+	.set NIL_BYTES, 0x10000		| written through *(long *)0
+	.set OWN_VALUE, 0x50FFC001	| the value a debugger keeps at address 0 (Technical Note OV15)
+	.set _TickCount, 0xA975
 	.set RECORD_MAGIC, 0x4C4D5131
 	.set PB_SIZE, 128
 	.set IO_NAMEPTR, 18
