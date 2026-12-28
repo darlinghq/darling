@@ -1791,6 +1791,15 @@ extern "C" void _FSSetClassicProgram(Boolean classic)
 	g_fsClassicProgram = classic;
 }
 
+// Our own compatibility choice, not a macOS behaviour (approved by the maintainer, 2026-12-28): a program written for the classic Mac
+// OS (_FSSetClassicProgram: 68K, or PEF that does not import CarbonLib) sees a volume of more than 2 GB as one of just under 2 GB with
+// blocks of 32 KB. Such programs were written for disks on which that was the most the old volume calls reported (Files.h,
+// PBHGetVInfo), and compute the space their files need from the block size; with the block size of a volume of several terabytes each
+// file counts as tens of megabytes. Other programs, Carbon ones included, see the volume as before.
+// Test: tests/src/file_manager_classic_volume_sizes.c, tests/m68k-classic/vsize1, tests/ppc-cfm/check_volsize_pef.sh
+static const uint32_t kClassicBlockSize = 0x8000;
+static const uint64_t kClassicVolumeBytes = 0xFFFFull * kClassicBlockSize;
+
 // The volumes are the root file system, the startup volume (number -100), and the mounted volumes below /Volumes (disk
 // images), which get the numbers -101 and below in the order they are first seen (FileManagerVolumes.cpp); the index counts them in
 // that order. Without an index a volume is found by its reference number only (0, kFSInvalidVolumeRefNum, is nsvErr).
@@ -1805,21 +1814,6 @@ extern "C" void _FSSetClassicProgram(Boolean classic)
 // kFSVolFlagSoftwareLockedMask (0x8000) when it is read-only, signature 0x482b ('H+'), file system ID 0, next catalog ID 0, drive number
 // 1; every listed volume has the next number below the one before, starting with the startup volume at -100.
 // Test: tests/src/file_manager_iterators.c (volume info test), tests/src/file_manager_volumes.c
-// Our own compatibility choice, not a macOS behaviour (approved by the maintainer, 2026-12-28): a program of the classic launch kind
-// (68K, or PEF through LaunchCFMApp) sees a volume of more than 2 GB as one of just under 2 GB with blocks of 32 KB. Such programs
-// were written for disks on which that was the most the old volume calls reported (Files.h, PBHGetVInfo), and compute the space their
-// files need from the block size; with the block size of a volume of several terabytes each file counts as tens of megabytes.
-// Native programs see the volume as before. Test: tests/src/file_manager_classic_volume_sizes.c, tests/m68k-classic/vsize1
-static const uint32_t kClassicBlockSize = 0x8000;
-static const uint64_t kClassicVolumeBytes = 0xFFFFull * kClassicBlockSize;
-static bool g_classicVolumeSizes = false;
-
-// SPI for LaunchCFMApp
-extern "C" __attribute__((visibility("default"))) void _FSSetClassicVolumeSizes(int on)
-{
-	g_classicVolumeSizes = on != 0;
-}
-
 OSErr FSGetVolumeInfo(FSVolumeRefNum volume, ItemCount volumeIndex, FSVolumeRefNum* actualVolume, FSVolumeInfoBitmap whichInfo, FSVolumeInfo* info, HFSUniStr255* volumeName, FSRef* rootDirectory)
 {
 	FSVolume vol;
@@ -1859,7 +1853,7 @@ OSErr FSGetVolumeInfo(FSVolumeRefNum volume, ItemCount volumeIndex, FSVolumeRefN
 		uint64_t totalBytes = (UInt64) sf.f_blocks * sf.f_bsize, freeBytes = (UInt64) sf.f_bfree * sf.f_bsize;
 		uint32_t blockSize = (uint32_t) sf.f_bsize, totalBlocks = (uint32_t) sf.f_blocks, freeBlocks = (uint32_t) sf.f_bfree;
 
-		if (g_classicVolumeSizes && totalBytes > kClassicVolumeBytes)
+		if (g_fsClassicProgram && totalBytes > kClassicVolumeBytes)
 		{
 			blockSize = kClassicBlockSize;
 			totalBlocks = (uint32_t) (kClassicVolumeBytes / kClassicBlockSize);

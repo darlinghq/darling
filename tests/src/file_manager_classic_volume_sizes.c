@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
-// A native program sees the sizes of the startup volume as they are. A program of the classic launch kind (LaunchCFMApp sets
-// _FSSetClassicVolumeSizes) sees a volume of more than 2 GB as one of 65535 blocks of 32 KB, in every volume call: our own
+// A native program sees the sizes of the startup volume as they are. A program written for the classic Mac OS (LaunchCFMApp calls
+// _FSSetClassicProgram for it) sees a volume of more than 2 GB as one of 65535 blocks of 32 KB, in every volume call: our own
 // compatibility choice. Needs a startup volume larger than 2 GB.
 #include <CoreServices/CoreServices.h>
 #include <dlfcn.h>
@@ -36,7 +36,7 @@ int main(void)
 	CHECK(info.totalBytes == (UInt64) sf.f_blocks * sf.f_bsize);
 	CHECK(info.blockSize == sf.f_bsize);
 
-	void (*classic)(int) = (void (*)(int)) dlsym(RTLD_DEFAULT, "_FSSetClassicVolumeSizes");
+	void (*classic)(Boolean) = (void (*)(Boolean)) dlsym(RTLD_DEFAULT, "_FSSetClassicProgram");
 	CHECK(classic != NULL);
 	if (!classic)
 		return 1;

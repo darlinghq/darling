@@ -69,7 +69,7 @@ int main(int argc, char **argv)
 	static struct cfm_native native;
 	static struct cfm_fragments fragments;
 	const char *why;
-	uint32_t dispatch, hook, set_app, null_output, volume_sizes;
+	uint32_t dispatch, hook, set_app, null_output;
 	int status;
 
 	if (cfm_quit_alert_run(argc, argv, &status))
@@ -122,9 +122,6 @@ int main(int argc, char **argv)
 	   time (CarbonSound, _SndSetNullOutputWhenUnavailable) */
 	if (host.open_library(host.ctx, CARBONSOUND_IMAGE) && host.lookup(host.ctx, CARBONSOUND_IMAGE, "_SndSetNullOutputWhenUnavailable", &null_output))
 		((void (*)(int))(uintptr_t)null_output)(1);
-	/* the programs this launcher runs see no volume larger than 2 GB (CarbonCore, _FSSetClassicVolumeSizes) */
-	if (host.open_library(host.ctx, CARBONCORE) && host.lookup(host.ctx, CARBONCORE, "_FSSetClassicVolumeSizes", &volume_sizes))
-		((void (*)(int))(uintptr_t)volume_sizes)(1);
 	status = cfm_main(argc, argv, &host, stderr);
 	if (cfm_main_failed())
 		cfm_quit_alert(status);
