@@ -73,6 +73,7 @@ xargs -P "${JOBS:-4}" -I{} bash -c 'compile {}' < "$G/files.txt"
 if [ "$ARCH" != ppc ] && [ "${MUSL_UNPINNED:-0}" != 1 ]; then
 	case "$ARCH" in arm64) tls='tpidr_el0' ;; *) tls='%[fg]s:' ;; esac
 	otool -tv $(cat "$G/objs.txt") > "$G/disasm.txt"
+	[ "$(grep -c '\.o:$' "$G/disasm.txt")" -eq "$(wc -l < "$G/objs.txt")" ] || { echo "FAIL: otool did not list every libc object" >&2; exit 1; }
 	bad="$(awk -v re="$tls" '/\.o:$/ { o = $0; sub(/.*\//, "", o); next } tolower($0) ~ re { print o }' "$G/disasm.txt" | sort -u | tr '\n' ' ')"
 	[ -z "$bad" ] || { echo "FAIL: libc objects read the thread pointer: $bad" >&2; exit 1; }
 fi
