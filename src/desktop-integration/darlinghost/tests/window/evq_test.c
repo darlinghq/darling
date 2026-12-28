@@ -100,8 +100,9 @@ static void test_geometry(void) {
 	push(q, E(DH_EV_MOUSE_MOVE, 5000, -7, 0)); push(q, E(DH_EV_MOUSE_DOWN, 799, 599, 1)); push(q, E(DH_EV_MOUSE_UP, 800, 600, 1)); push(q, E(DH_EV_MOUSE_DRAG, -1, 99999, 1));
 	dhq_flush(q, take, &s);
 	CHECK("positions are clamped to the told size", s.got[0].x == 799 && s.got[0].y == 0 && s.got[1].x == 799 && s.got[1].y == 599 && s.got[2].x == 799 && s.got[2].y == 599 && s.got[3].x == 0 && s.got[3].y == 599);
-	s.n = 0; push(q, E(DH_EV_SCROLL, -40, 9999, 0)); push(q, E(DH_EV_KEY_DOWN, 9999, -5, 7)); dhq_flush(q, take, &s);
-	CHECK("scroll deltas and key events are not clamped", s.got[0].x == -40 && s.got[0].y == 9999 && s.got[1].x == 9999 && s.got[1].y == -5);
+	s.n = 0; push(q, E(DH_EV_SCROLL, -40, 9999, 0xfffd0005u)); push(q, E(DH_EV_KEY_DOWN, 9999, -5, 7)); dhq_flush(q, take, &s);
+	CHECK("a scroll position is clamped and its amounts are kept", s.got[0].x == 0 && s.got[0].y == 599 && s.got[0].code == 0xfffd0005u);
+	CHECK("key events are not clamped", s.got[1].x == 9999 && s.got[1].y == -5 && s.got[1].code == 7);
 	s.n = 0; push(q, E(DH_EV_MOUSE_MOVE, 500, 500, 0));
 	CHECK("a RESIZE is queued", dhq_resize(q, 100, 100, 150, 5) == DHQ_OK && q->count == 2);
 	push(q, E(DH_EV_MOUSE_MOVE, 500, 500, 0)); dhq_flush(q, take, &s);
