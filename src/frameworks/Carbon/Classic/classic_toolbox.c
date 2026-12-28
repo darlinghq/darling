@@ -959,6 +959,11 @@ static uint8_t *vbl_queue(struct classic_tb *tb)
 	return tb->lowmem != NULL ? tb->lowmem + tb->at_vbl_queue : tb->vbl_fallback;
 }
 
+uint8_t *classic_tb_vbl_queue_header(struct classic_tb *tb)
+{
+	return vbl_queue(tb);
+}
+
 void classic_tb_set_vbl_header(struct classic_tb *tb, uint8_t *header)
 {
 	memset(header, 0, QHDR_SIZE);
