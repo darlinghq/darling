@@ -27,12 +27,26 @@ final class Shelves: DiffableDataPresenter {
     }
 }
 
-final class Counted: NSCollectionView {
-    var reloads = 0
-    override func reloadData() {
-        reloads += 1
-        super.reloadData()
-    }
+final class Cell: NSCollectionViewItem {
+    var value = -1
+    override func loadView() { view = NSView(frame: NSRect(x: 0, y: 0, width: 100, height: 40)) }
+}
+
+@MainActor func shown() -> (NSWindow, NSCollectionView) {
+    let frame = NSRect(x: 0, y: 0, width: 400, height: 300)
+    let window = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
+    let view = NSCollectionView(frame: frame)
+    let layout = NSCollectionViewFlowLayout()
+    layout.itemSize = NSSize(width: 100, height: 40)
+    view.collectionViewLayout = layout
+    window.contentView = view
+    window.orderFront(nil)
+    return (window, view)
+}
+
+@MainActor func settle(_ view: NSCollectionView) {
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5))
+    view.layoutSubtreeIfNeeded()
 }
 
 // Has only the two types: the requirements are ours, so a conformer in an app has neither.
@@ -41,7 +55,8 @@ final class Silent: DiffableDataPresenter {
     typealias Item = Int
 }
 
-func run() {
+@MainActor func run() {
+    _ = NSApplication.shared
     let presenter = Shelves()
     let collection = NSCollectionView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
     var asked: [Int] = []
@@ -72,20 +87,41 @@ func run() {
     presenter.contentDidChange?()
     check("repeated ids dropped", content.snapshot().numberOfItems == 2)
 
-    // The same list again: applying it would reload the cells, and a provider that reports a change on every
-    // update would never stop.
+    // In a window, so that there are visible cells.
     let same = Shelves()
-    let counted = Counted(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+    let (window, view) = shown()
     let kept = CollectionContent(DiffableDataStatePresenter(dataPresenter: same, stateStore: store),
-                                 collectionView: counted) { _, _, _, _ in NSCollectionViewItem() }
+                                 collectionView: view) { item, _, _, _ in
+        let cell = Cell()
+        cell.value = item.value
+        return cell
+    }
     kept.animatePresenterChanges = false
-    let reloads = counted.reloads
+    let first = IndexPath(item: 0, section: 0)
+    settle(view)
+    check("visible cell", (view.item(at: first) as? Cell)?.value == 0)
     same.first = 10
     same.contentDidChange?()
-    let applied = kept.snapshot().itemIdentifiers.first?.value
-    print("SY diag reloads \(reloads) \(counted.reloads) applied value \(applied ?? -1)")
-    check("an unchanged list is not applied again", counted.reloads == reloads && applied == 0)
-    check("its items carry the new values", kept.item(for: IndexPath(item: 0, section: 0))?.value == 10)
+    settle(view)
+    check("a new value under the same id reaches the visible cell", (view.item(at: first) as? Cell)?.value == 10)
+    check("its items carry the new values", kept.item(for: first)?.value == 10)
+
+    // A provider that reports a change for every cell it makes must not keep the list reloading.
+    let loud = Shelves()
+    let (loudWindow, loudView) = shown()
+    var made = 0
+    let noisy = CollectionContent(DiffableDataStatePresenter(dataPresenter: loud, stateStore: store),
+                                  collectionView: loudView) { _, _, _, _ in
+        made += 1
+        loud.contentDidChange?()
+        return Cell()
+    }
+    noisy.animatePresenterChanges = false
+    settle(loudView)
+    settle(loudView)
+    print("SY diag cells made \(made)")
+    check("a change from the provider does not reload without end", made > 0 && made < 10)
+    withExtendedLifetime((window, loudWindow, kept, noisy)) {}
 
     let other = Shelves()
     let otherView = NSCollectionView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))

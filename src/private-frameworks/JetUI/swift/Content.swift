@@ -42,7 +42,10 @@ public final class CollectionContent<A, B> {
     private let dataSource: NSCollectionViewDiffableDataSource<DiffableLens<A>, DiffableLens<B>>
     private var content: () -> [(section: DiffableLens<A>, items: [DiffableLens<B>])] = { [] }
     private var busy = false
-    private var waiting = false
+    private var providing = false
+    // A change held back until the update ends: true if only the cell provider sent one.
+    private var waiting: Bool?
+    private weak var collection: NSCollectionView?
     private var toldOfRepeats = false
     private var applied: (sections: [DiffableLens<A>], items: [[DiffableLens<B>]])?
     // Items are equal by identifier, so these carry the values of the latest content.
@@ -56,28 +59,39 @@ public final class CollectionContent<A, B> {
         // The data source is made before self can be captured, so the provider reaches self through this.
         weak var owner: CollectionContent?
         dataSource = NSCollectionViewDiffableDataSource(collectionView: collectionView) { view, indexPath, item in
-            let outer = owner?.busy ?? false
+            let outer = (busy: owner?.busy ?? false, providing: owner?.providing ?? false)
             owner?.busy = true
-            defer { owner?.busy = outer }
+            owner?.providing = true
+            defer {
+                owner?.busy = outer.busy
+                owner?.providing = outer.providing
+            }
             return cellProvider(owner?.current(item) ?? item, indexPath, presenter.lens(for: AnyHashable(item)), view)
         }
         owner = self
+        collection = collectionView
         content = { presenter.dataPresenter.content() }
         presenter.dataPresenter.contentDidChange = { [weak self] in self?.changed() }
-        show(animated: false)
+        show(animated: false, fromProvider: false)
     }
 
-    private func changed() {
-        guard busy else { return show(animated: animatePresenterChanges) }
-        guard !waiting else { return }
-        waiting = true
+    private func changed() { changed(fromProvider: providing) }
+
+    private func changed(fromProvider: Bool) {
+        guard busy else { return show(animated: animatePresenterChanges, fromProvider: fromProvider) }
+        if let waiting {
+            self.waiting = waiting && fromProvider
+            return
+        }
+        waiting = fromProvider
         DispatchQueue.main.async { [weak self] in
-            self?.waiting = false
-            self?.changed()
+            guard let self, let fromProvider = self.waiting else { return }
+            self.waiting = nil
+            self.changed(fromProvider: fromProvider)
         }
     }
 
-    private func show(animated: Bool) {
+    private func show(animated: Bool, fromProvider: Bool) {
         busy = true
         defer { busy = false }
         var snapshot = NSDiffableDataSourceSnapshot<DiffableLens<A>, DiffableLens<B>>()
@@ -100,10 +114,13 @@ public final class CollectionContent<A, B> {
             NSLog("JetUI: a collection's content has repeated identifiers; the repeats are left out")
         }
         latest = items
-        // Applying the same list again reloads cells, whose provider may report another change, without end.
-        if let applied, applied.sections == order, applied.items == rows { return }
+        let same = applied.map { $0.sections == order && $0.items == rows } ?? false
+        // A provider that reports a change for every cell would otherwise reload the same list without end.
+        if same && fromProvider { return }
         applied = (order, rows)
         dataSource.apply(snapshot, animatingDifferences: animated)
+        // macOS keeps the cells of items it already has, though their values may be new.
+        if same { collection?.reloadData() }
     }
 
     private func current(_ item: DiffableLens<B>) -> DiffableLens<B> {
