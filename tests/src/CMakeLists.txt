@@ -585,6 +585,8 @@ foreach (entry IN ITEMS
 		"foundation_nstask_spawned_process_disclaimed|foundation/tests/nstask-spawned-process-disclaimed.m||"
 		"xnu_ignored_signal_writes|xnu/darling/tests/ignored-signal-writes.c||"
 		"xnu_stop_continue_order|xnu/darling/tests/stop-continue-order.c||"
+		"xnu_tracer_exit_status|xnu/darling/tests/tracer-exit-status.c||"
+		"libkqueue_signal_two_kqueues|libkqueue/tests/signal-two-kqueues.c||"
 		"appkit_bitmap_context_defaults|cocotron/tests/appkit-bitmap-context-defaults.m|AppKit|"
 		"appkit_font_descriptor_matching|cocotron/tests/appkit-font-descriptor-matching.m|AppKit,CoreText|DISPLAY"
 		"foundation_nsusernotification_properties|foundation/tests/nsusernotification-properties.m|AppKit|"
@@ -603,6 +605,7 @@ foreach (entry IN ITEMS
 		"coregraphics_cgs_session_properties|cocotron/tests/coregraphics-cgs-session-properties.c|CoreGraphics,CoreFoundation|"
 		"cg_display_stream_windows|cocotron/tests/cg-display-stream-windows.m|Cocoa,CoreGraphics,IOSurface|DISPLAY X11"
 		"cg_display_stream_uncovered|cocotron/tests/cg-display-stream-uncovered.m|Cocoa,CoreGraphics,IOSurface|DISPLAY X11"
+		"cg_display_stream_own_window|cocotron/tests/cg-display-stream-own-window.m|Cocoa,CoreGraphics,IOSurface|DISPLAY X11"
 		"cfurlcredential|cfnetwork/tests/cfurlcredential.m|CFNetwork,CoreFoundation|"
 		"cfurlrequest_http_message|cfnetwork/tests/cfurlrequest-http-message.m|CFNetwork,CoreFoundation|"
 		"cfurlresponse_expiration_time|cfnetwork/tests/cfurlresponse-expiration-time.m|CFNetwork,CoreFoundation|"
@@ -3834,6 +3837,20 @@ if ("x86_64" IN_LIST DARLING_ARCHS)
 		$<TARGET_FILE:cg_event_post_window_system_x86_64>)
 	set_tests_properties(cg_event_post_window_system_x86_64 PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 endif()
+# CoreGraphics: listening event taps see the input of other processes (needs an X server with a window manager and xdotool)
+foreach (arch IN ITEMS x86_64 i386)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+		continue()
+	endif()
+	set(target appkit_event_tap_other_process_${arch})
+	add_darling_executable(${target} ARCHS ${arch}
+		SOURCES "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/appkit-event-tap-other-process.m")
+	target_link_libraries(${target} system objc Foundation AppKit Carbon)
+	add_test(NAME ${target} COMMAND sh -c "[ -n \"$DISPLAY\" ] && command -v xdotool >/dev/null || exit 77; exec \"$@\"" sh
+		bash "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/appkit-event-tap-other-process.sh" ${DARLING_TEST_RUNNER}
+		$<TARGET_FILE:${target}>)
+	set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+endforeach()
 # vchroot: a rename onto a name that another process is replacing
 darling_guest_test(rename_replaced_target)
 # libsystem_kernel: getattrlist()'s attributes that identify and place an object, dup2() during another thread's open()
