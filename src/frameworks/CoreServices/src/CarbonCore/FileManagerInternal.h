@@ -23,6 +23,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // What the files of the File Manager implementation share (FileManager.cpp, FileManagerHFS.cpp)
 #include <CarbonCore/Resources.h>
 #include <CarbonCore/Files.h>
+#include "FileContent.h"
 #include <string>
 #include <vector>
 #include <stdint.h>
@@ -117,9 +118,6 @@ std::string fsChildPath(const std::string& dir, const std::string& hfsName);
 bool fsSidecarOnly(const std::string& path, std::string* sidecar);
 bool fsIsAppleDouble(const std::string& path);
 bool fsStatOrSidecar(const std::string& path, struct stat* st);
-// Where the content of the file at path is: path itself, but for the program file of a process started from a MacBinary file
-// (FileManager.cpp, which says what has to ask)
-const std::string& fsContentPath(const std::string& path);
 ssize_t fsGetxattrOrSidecar(const std::string& path, const char* name, void* value, size_t size);
 bool fsMakeFileOfSidecar(const std::string& path);
 

@@ -59,6 +59,8 @@ if (DARLING_PPC)
 			${fixture} ${CMAKE_CURRENT_BINARY_DIR}/m68k/${fixture})
 		set_tests_properties(classic_${fixture}_run PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
 	endforeach()
+	# shuts the prefix down between two starts
+	set_tests_properties(classic_macbin1_run PROPERTIES RUN_SERIAL TRUE)
 	# the same own-file checks with a PEF program, on both PowerPC cores
 	add_test(NAME cfm_macbinary_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_macbinary_pef.sh
 		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/macbinary-pef)

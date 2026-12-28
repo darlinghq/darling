@@ -17,8 +17,7 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 #include "ResourcesImpl.h"
-// FileManager.cpp: where the content of a file is (see there)
-const std::string& fsContentPath(const std::string& path);
+#include "FileContent.h"
 #include <CarbonCore/Endian.h>
 #include <CarbonCore/MacErrors.h>
 #include <stdexcept>

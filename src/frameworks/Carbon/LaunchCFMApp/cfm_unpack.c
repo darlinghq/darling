@@ -27,8 +27,10 @@ int cfm_unpack(const char *path, struct cfm_file *file, const struct cfm_host *h
 
 #else
 
-/* The cache: one folder per state of a MacBinary file (device, node, size, time of change), with the unpacked file under the MacBinary
-   file's name, "origin" with its path and "lock", which every process that uses the folder holds shared for as long as it runs */
+/* The cache: one folder per state of a MacBinary file (node, size, time of change and header), with the unpacked file under the MacBinary
+   file's name, "origin" with its path, "made" with the time of change of the unpacked file when it was made, and "lock", which every
+   process that uses the folder holds shared for as long as it runs. The device number is not part of the state: that of an overlay
+   mount, such as a prefix, is given anew with every mount. */
 
 enum { HEADER = 128 };
 
@@ -46,10 +48,15 @@ static unsigned header_crc(const unsigned char *b)
 	return crc;
 }
 
-static void key_of(const struct stat *st, char *key, size_t cap)
+static void key_of(const struct stat *st, const unsigned char *header, char *key, size_t cap)
 {
-	snprintf(key, cap, "%llx-%llx-%llx-%llx.%lx", (unsigned long long)st->st_dev, (unsigned long long)st->st_ino,
-		(unsigned long long)st->st_size, (unsigned long long)st->st_mtimespec.tv_sec, st->st_mtimespec.tv_nsec);
+	unsigned long long hash = 0xCBF29CE484222325ull;  /* FNV-1a */
+	int i;
+
+	for (i = 0; i < HEADER; i++)
+		hash = (hash ^ header[i]) * 0x100000001B3ull;
+	snprintf(key, cap, "%llx-%llx-%llx.%lx-%llx", (unsigned long long)st->st_ino, (unsigned long long)st->st_size,
+		(unsigned long long)st->st_mtimespec.tv_sec, st->st_mtimespec.tv_nsec, hash);
 }
 
 static int join(char *out, const char *dir, const char *name)
@@ -114,7 +121,52 @@ static void remove_entry(const char *entry)
 	rmdir(entry);
 }
 
-/* Removes the entries whose MacBinary file is gone or changed, and what an interrupted start left, unless a process uses them */
+/* The latest time of change of the unpacked file and of the ._ file that holds what the file system cannot keep with it */
+static void changed_of(const char *entry, const char *name, char *out, size_t cap)
+{
+	static const char *const prefix[] = { "", "._" };
+	struct timespec latest = { 0, 0 };
+	char path[PATH_MAX];
+	struct stat st;
+	int i;
+
+	for (i = 0; i < 2; i++) {
+		if (snprintf(path, sizeof path, "%s/%s%s", entry, prefix[i], name) < (int)sizeof path && stat(path, &st) == 0
+				&& (st.st_ctimespec.tv_sec > latest.tv_sec
+					|| (st.st_ctimespec.tv_sec == latest.tv_sec && st.st_ctimespec.tv_nsec > latest.tv_nsec)))
+			latest = st.st_ctimespec;
+	}
+	snprintf(out, cap, "%llx.%lx", (unsigned long long)latest.tv_sec, latest.tv_nsec);
+}
+
+/* What the file holds, read into out as a string; 0 if nothing can be read */
+static int read_string(const char *entry, const char *name, char *out, size_t cap)
+{
+	char path[PATH_MAX];
+	ssize_t n = 0;
+	int fd;
+
+	if (join(path, entry, name) && (fd = open(path, O_RDONLY)) >= 0) {
+		n = read(fd, out, cap - 1);
+		close(fd);
+	}
+	out[n > 0 ? n : 0] = '\0';
+	return n > 0;
+}
+
+/* Whether anything was written to the unpacked file of the entry since it was made; yes if that cannot be told */
+static int was_written(const char *entry, const char *origin)
+{
+	char made[64], now[64];
+
+	if (!read_string(entry, "made", made, sizeof made))
+		return 1;
+	changed_of(entry, strrchr(origin, '/') != NULL ? strrchr(origin, '/') + 1 : origin, now, sizeof now);
+	return strcmp(made, now) != 0;
+}
+
+/* Removes the entries whose MacBinary file is changed, those whose file is not found and to whose copy nothing was written (the file
+   may be on a volume that is not mounted now), and what an interrupted start left, unless a process uses them */
 static void prune(const char *cache, const char *keep)
 {
 	char entry[PATH_MAX], path[PATH_MAX], origin[PATH_MAX], key[96];
@@ -125,7 +177,6 @@ static void prune(const char *cache, const char *keep)
 	if (d == NULL)
 		return;
 	while ((e = readdir(d)) != NULL) {
-		ssize_t n = 0;
 		int fd, stale;
 
 		if (e->d_name[0] == '.' || strcmp(e->d_name, keep) == 0 || !join(entry, cache, e->d_name))
@@ -133,15 +184,19 @@ static void prune(const char *cache, const char *keep)
 		if (strncmp(e->d_name, "new.", 4) == 0) {
 			/* a young one may not have its lock yet */
 			stale = stat(entry, &st) == 0 && time(NULL) - st.st_mtimespec.tv_sec > 3600;
+		} else if (!read_string(entry, "origin", origin, sizeof origin)) {
+			stale = 1;
+		} else if (stat(origin, &st) != 0) {
+			stale = !was_written(entry, origin);
 		} else {
-			if (join(path, entry, "origin") && (fd = open(path, O_RDONLY)) >= 0) {
-				n = read(fd, origin, sizeof origin - 1);
-				close(fd);
-			}
-			origin[n > 0 ? n : 0] = '\0';
-			stale = n <= 0 || stat(origin, &st) != 0;
+			unsigned char header[HEADER];
+			int fd2 = open(origin, O_RDONLY);
+
+			stale = fd2 < 0 || read(fd2, header, HEADER) != HEADER;
+			if (fd2 >= 0)
+				close(fd2);
 			if (!stale) {
-				key_of(&st, key, sizeof key);
+				key_of(&st, header, key, sizeof key);
 				stale = strcmp(key, e->d_name) != 0;
 			}
 		}
@@ -197,7 +252,7 @@ int cfm_unpack(const char *path, struct cfm_file *file, const struct cfm_host *h
 {
 	typedef unsigned char (*set_content_fn)(const char *, const char *);
 	set_content_fn set = host->find_routine != NULL ? (set_content_fn)host->find_routine(host->ctx, "_FSSetProgramContent") : NULL;
-	char cache[PATH_MAX], entry[PATH_MAX], temporary[PATH_MAX], copy[PATH_MAX], record[PATH_MAX], original[PATH_MAX], key[96];
+	char cache[PATH_MAX], entry[PATH_MAX], temporary[PATH_MAX], copy[PATH_MAX], record[PATH_MAX], original[PATH_MAX], key[96], made[64];
 	unsigned char header[HEADER];
 	const char *home = getenv("HOME"), *name;
 	struct stat st;
@@ -228,7 +283,7 @@ int cfm_unpack(const char *path, struct cfm_file *file, const struct cfm_host *h
 		return 0;
 	}
 	name = strrchr(original, '/') + 1;
-	key_of(&st, key, sizeof key);
+	key_of(&st, header, key, sizeof key);
 	if (!make_folders(cache) || !join(entry, cache, key) || !join(copy, entry, name)) {
 		snprintf(err, cap, "cannot unpack the MacBinary file: %s", strerror(errno));
 		return 0;
@@ -240,7 +295,9 @@ int cfm_unpack(const char *path, struct cfm_file *file, const struct cfm_host *h
 		/* built aside and renamed into place, so that an entry that exists is whole */
 		if (!join(temporary, cache, "new.XXXXXX") || mkdtemp(temporary) == NULL || (lock = hold(temporary, 1)) < 0
 				|| !join(record, temporary, "origin") || !write_whole(record, original, strlen(original))
-				|| !join(record, temporary, name) || !write_copy(record, header, file)) {
+				|| !join(record, temporary, name) || !write_copy(record, header, file)
+				|| (changed_of(temporary, name, made, sizeof made), !join(record, temporary, "made"))
+				|| !write_whole(record, made, strlen(made))) {
 			snprintf(err, cap, "cannot unpack the MacBinary file into %s: %s", cache, strerror(errno));
 			remove_entry(temporary);
 			return 0;
