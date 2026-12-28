@@ -74,7 +74,7 @@ struct Insn
 	uint16_t off;
 	uint16_t next;
 	uint16_t opcode;
-	// up to 400 bytes of host code each, so that a block stays under kMaxCode; 0 counts as 1
+	// at most 512 bytes of host code per unit, so that a block stays under kMaxCode; 0 counts as 1
 	uint16_t weight;
 	// the size of the operation in bytes
 	uint8_t size;
