@@ -123,8 +123,11 @@ endif()
 
 # UIFoundation: NSLayoutManager lays out bidirectional text in display order
 darling_guest_test(uifoundation_bidi_layout DISPLAY LIBRARIES AppKit)
+darling_guest_test(uifoundation_indent_measurement DISPLAY LIBRARIES AppKit)
+darling_guest_test(uifoundation_used_rect_extra_line DISPLAY LIBRARIES AppKit)
 darling_guest_test(uifoundation_justified_last_line DISPLAY LIBRARIES AppKit)
 darling_guest_test(uifoundation_rtl_trailing_space DISPLAY LIBRARIES AppKit)
+darling_guest_test(appkit_label_text_overhang DISPLAY LIBRARIES AppKit)
 darling_guest_test(uifoundation_justified_bidi DISPLAY LIBRARIES AppKit)
 darling_guest_test(uifoundation_emoji_sequences DISPLAY LIBRARIES AppKit)
 darling_guest_test(uifoundation_script_shaping DISPLAY LIBRARIES AppKit)
@@ -553,6 +556,32 @@ foreach (entry IN ITEMS
 		"quartzcore_shadow_reuse|cocotron/tests/quartzcore-shadow-reuse.m|Foundation,QuartzCore,OpenGL,CoreGraphics|DISPLAY"
 		"quartzcore_shadow_shapes|cocotron/tests/quartzcore-shadow-shapes.m|Foundation,QuartzCore,OpenGL,CoreGraphics|DISPLAY"
 		"foundation_nsbundle_localizations_matching|foundation/tests/nsbundle-localizations-matching.m|Foundation|"
+		"network_nw_framer|libnetwork/tests/nw-framer.c|Network|"
+		"foundation_nstask_spawned_process_disclaimed|foundation/tests/nstask-spawned-process-disclaimed.m||"
+		"xnu_ignored_signal_writes|xnu/darling/tests/ignored-signal-writes.c||"
+		"xnu_stop_continue_order|xnu/darling/tests/stop-continue-order.c||"
+		"appkit_bitmap_context_defaults|cocotron/tests/appkit-bitmap-context-defaults.m|AppKit|"
+		"appkit_font_descriptor_matching|cocotron/tests/appkit-font-descriptor-matching.m|AppKit,CoreText|DISPLAY"
+		"foundation_nsusernotification_properties|foundation/tests/nsusernotification-properties.m|AppKit|"
+		"appkit_application_delay_reopening|cocotron/tests/appkit-application-delay-reopening.m|AppKit|DISPLAY X86_64"
+		"appkit_click_gesture_recognizer|cocotron/tests/appkit-click-gesture-recognizer.m|AppKit|DISPLAY"
+		"appkit_event_window_location|cocotron/tests/appkit-event-window-location.m|AppKit,ApplicationServices|DISPLAY"
+		"appkit_form_entries|cocotron/tests/appkit-form-entries.m|AppKit|DISPLAY"
+		"appkit_mail_compose_messages|cocotron/tests/appkit-mail-compose-messages.m|Cocoa|DISPLAY"
+		"appkit_matrix_decoding|cocotron/tests/appkit-matrix-decoding.m|AppKit|DISPLAY"
+		"appkit_matrix_editing|cocotron/tests/appkit-matrix-editing.m|AppKit|DISPLAY"
+		"appkit_matrix_selection|cocotron/tests/appkit-matrix-selection.m|AppKit|DISPLAY"
+		"appkit_text_begin_editing|cocotron/tests/appkit-text-begin-editing.m|AppKit|DISPLAY"
+		"appkit_textview_transpose|cocotron/tests/appkit-textview-transpose.m|AppKit|DISPLAY"
+		"appkit_window_perform_close|cocotron/tests/appkit-window-perform-close.m|AppKit|DISPLAY"
+		"coregraphics_cgs_app_unresponsive|cocotron/tests/coregraphics-cgs-app-unresponsive.c|CoreGraphics|DISPLAY"
+		"coregraphics_cgs_session_properties|cocotron/tests/coregraphics-cgs-session-properties.c|CoreGraphics,CoreFoundation|"
+		"cg_display_stream_windows|cocotron/tests/cg-display-stream-windows.m|Cocoa,CoreGraphics,IOSurface|DISPLAY X11"
+		"cg_display_stream_uncovered|cocotron/tests/cg-display-stream-uncovered.m|Cocoa,CoreGraphics,IOSurface|DISPLAY X11"
+		"cfurlcredential|cfnetwork/tests/cfurlcredential.m|CFNetwork,CoreFoundation|"
+		"cfurlrequest_http_message|cfnetwork/tests/cfurlrequest-http-message.m|CFNetwork,CoreFoundation|"
+		"cfurlresponse_expiration_time|cfnetwork/tests/cfurlresponse-expiration-time.m|CFNetwork,CoreFoundation|"
+		"xnu_memorystatus_pressure|xnu/darling/tests/memorystatus-pressure.c||"
 		"foundation_nsbundle_principal_class_main|foundation/tests/nsbundle-principal-class-main.m|Foundation|"
 		"foundation_nsfilehandle_handler_when_closed|foundation/tests/nsfilehandle-handler-when-closed.m|Foundation|"
 		"foundation_nsfilehandle_read_to_end_in_background|foundation/tests/nsfilehandle-read-to-end-in-background.m|Foundation|"
@@ -603,6 +632,8 @@ foreach (entry IN ITEMS
 		"appkit_ci_color_from_ns_color|cocotron/tests/appkit-ci-color-from-ns-color.m|AppKit,QuartzCore|DISPLAY"
 		"appkit_accessibility_value_types|cocotron/tests/appkit-accessibility-value-types.m|AppKit|DISPLAY"
 		"appkit_textview_accessibility_element|cocotron/tests/appkit-textview-accessibility-element.m|AppKit|DISPLAY"
+		"appkit_textview_sequence_selection|cocotron/tests/appkit-textview-sequence-selection.m|AppKit|DISPLAY"
+		"appkit_string_wrapped_trailing_space|cocotron/tests/appkit-string-wrapped-trailing-space.m|AppKit|DISPLAY"
 		"appkit_subview_change_cost|cocotron/tests/appkit-subview-change-cost.m|AppKit,QuartzCore|DISPLAY"
 		"quartzcore_filter_key_paths|cocotron/tests/quartzcore-filter-key-paths.m|QuartzCore,CoreImage|"
 		"quartzcore_layer_filters|cocotron/tests/quartzcore-layer-filters.m|Foundation,CoreGraphics,CoreImage,OpenGL,QuartzCore|DISPLAY"
@@ -3732,6 +3763,10 @@ darling_guest_test(commoncrypto_cbc_in_place)
 # Constants that a single app of macOS imports
 darling_guest_test(single_app_constants LIBRARIES CoreBluetooth UserNotifications Vision Foundation)
 
+# NSUserNotification: what usernoted is handed, and what it asks the application about a scheduled one
+darling_guest_test(nsusernotification_delivery LIBRARIES AppKit Foundation)
+darling_guest_test(nsusernotification_scheduled LIBRARIES Foundation)
+
 # SharedWithYou: the collaboration view and its popover, and the highlight center
 if (TARGET SharedWithYou)
 	darling_guest_test(sharedwithyou_collaboration_view DISPLAY ARC ARCHS x86_64 arm64 LIBRARIES SharedWithYou AppKit)
@@ -3889,6 +3924,19 @@ if (TARGET harfbuzz_darling)
 			"/Volumes/SystemRoot${harfbuzz_data}" ${harfbuzz_cases})
 		set_tests_properties(harfbuzz_shape_ppc PROPERTIES TIMEOUT 600)
 	endif()
+endif()
+
+# libsystem_kernel: ptrace() of a child
+darling_guest_test(ptrace_attach)
+if (DARLING_PPC)
+	darling_ppc_executable(ptrace_attach_ppc
+		SOURCES ptrace_attach.c
+		START_FILE crt1.10.5
+		LIBRARIES system)
+	add_custom_target(ptrace_attach_ppc_build ALL)
+	add_dependencies(ptrace_attach_ppc_build ptrace_attach_ppc_ppc)
+	add_test(NAME ptrace_attach_ppc COMMAND ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:ptrace_attach_ppc_ppc,PPC_FILE>")
 endif()
 
 # libsystem_kernel: anonymous shared memory across fork()
@@ -4327,7 +4375,9 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftCloudKit AND TARGET swiftGroupActiviti
 			"appkit_text_formatting|AppKit,Foundation|"
 			"mlmodelspecification|MLModelSpecification,Foundation|"
 			"naturallanguage_embedding|NaturalLanguage,Foundation|"
-			"universalhid|UniversalHID,Foundation|UniversalHID/shims/module.modulemap")
+			"universalhid|UniversalHID,Foundation|UniversalHID/shims/module.modulemap"
+			"feedback|Feedback,FeedbackService,Foundation|"
+			"modelcatalog|ModelCatalog,Foundation|")
 		string(REPLACE "|" ";" entry "${entry};")
 		list(GET entry 0 name)
 		list(GET entry 1 modules)
@@ -4532,6 +4582,70 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET StoreKit AND "x86_64" IN_LIST DARLING_ARCHS
 	endforeach()
 endif()
 
+# WebKit's deprecated C API
+if (ENABLE_TESTS AND TARGET WebKit)
+	darling_guest_test(webkit_restricted_http_response ARCHS arm64 x86_64 i386 LIBRARIES WebKit)
+endif()
+
+# AppleMediaServices has no 32-bit slice
+if (ENABLE_TESTS AND TARGET AppleMediaServices)
+	darling_guest_test(applemediaservices_store_classes ARCHS arm64 x86_64 LIBRARIES AppleMediaServices)
+endif()
+
+# QuickDraw: the glyphs of a line of text stay between the ascent and descent of the font
+darling_guest_test(qd_text_glyph_height DISPLAY ARCHS i386 LIBRARIES Carbon)
+
+# What Darling decided for TeaSettings
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftTeaSettings AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(teasettings_swift_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/teasettings.swift"
+		MODULES Foundation FeatureFlags TeaSettings
+		FLAGS -Xcc -fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/FeatureFlags/shim/module.modulemap)
+	add_darling_executable(teasettings_swift_x86_64 ARCHS x86_64 SOURCES ${teasettings_swift_test_OBJECT})
+	set_target_properties(teasettings_swift_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET teasettings_swift_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+	add_dependencies(teasettings_swift_x86_64 swiftTeaSettings swiftFeatureFlags swiftFoundation)
+	target_link_libraries(teasettings_swift_x86_64 swiftTeaSettings swiftFeatureFlags Foundation objc
+		"${swift_dir}/libswiftCore.dylib" swiftFoundation)
+	add_test(NAME teasettings_swift_x86_64
+		COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:teasettings_swift_x86_64>)
+	set_tests_properties(teasettings_swift_x86_64 PROPERTIES TIMEOUT 120)
+endif()
+
+# CorePDF's layout and selection functions, loaded by name: the framework is private
+darling_guest_test(corepdf_layout ARCHS arm64 x86_64 i386 LIBRARIES CoreGraphics)
+darling_guest_test(mediaaccessibility_caption_metadata ARCHS arm64 x86_64 i386 LIBRARIES CoreFoundation ImageIO MediaAccessibility)
+
+# Cinematic: spatial audio information, also loaded by its Mac Catalyst path
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET Cinematic)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(cinematic_swift_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/cinematic_swift.swift"
+		MODULES Cinematic AVFoundation CoreMedia Foundation
+		FLAGS -D DARLING -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	set(previous)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target cinematic_swift_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${cinematic_swift_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${target} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${target})
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		target_link_libraries(${target} Cinematic AVFoundation CoreMedia Foundation objc
+			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib"
+			swiftFoundation swiftAVFoundation swiftCoreMedia)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
 # Names that applications import: constants and classes without behaviour of their own
 if (ENABLE_TESTS)
 	darling_guest_test(avfoundation_constants LIBRARIES Foundation AVFoundation AVFAudio)
@@ -4603,69 +4717,11 @@ endfunction()
 
 darling_guest_swift_test(healthkit_swift PROGRAM MODULES HealthKit)
 darling_guest_swift_test(musickit_authorization PROGRAM MODULES MusicKit)
-
-# WebKit's deprecated C API
-if (ENABLE_TESTS AND TARGET WebKit)
-	darling_guest_test(webkit_restricted_http_response ARCHS arm64 x86_64 i386 LIBRARIES WebKit)
-endif()
-
-# AppleMediaServices has no 32-bit slice
-if (ENABLE_TESTS AND TARGET AppleMediaServices)
-	darling_guest_test(applemediaservices_store_classes ARCHS arm64 x86_64 LIBRARIES AppleMediaServices)
-endif()
-
-# QuickDraw: the glyphs of a line of text stay between the ascent and descent of the font
-darling_guest_test(qd_text_glyph_height DISPLAY ARCHS i386 LIBRARIES Carbon)
-
-# What Darling decided for TeaSettings
-if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftTeaSettings AND "x86_64" IN_LIST DARLING_ARCHS)
-	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
-	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
-	add_darling_swift_object(teasettings_swift_test PROGRAM
-		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/teasettings.swift"
-		MODULES Foundation FeatureFlags TeaSettings
-		FLAGS -Xcc -fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/FeatureFlags/shim/module.modulemap)
-	add_darling_executable(teasettings_swift_x86_64 ARCHS x86_64 SOURCES ${teasettings_swift_test_OBJECT})
-	set_target_properties(teasettings_swift_x86_64 PROPERTIES LINKER_LANGUAGE C)
-	set_property(TARGET teasettings_swift_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
-		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
-	add_dependencies(teasettings_swift_x86_64 swiftTeaSettings swiftFeatureFlags swiftFoundation)
-	target_link_libraries(teasettings_swift_x86_64 swiftTeaSettings swiftFeatureFlags Foundation objc
-		"${swift_dir}/libswiftCore.dylib" swiftFoundation)
-	add_test(NAME teasettings_swift_x86_64
-		COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:teasettings_swift_x86_64>)
-	set_tests_properties(teasettings_swift_x86_64 PROPERTIES TIMEOUT 120)
-endif()
-
-# CorePDF's layout and selection functions, loaded by name: the framework is private
-darling_guest_test(corepdf_layout ARCHS arm64 x86_64 i386 LIBRARIES CoreGraphics)
-darling_guest_test(mediaaccessibility_caption_metadata ARCHS arm64 x86_64 i386 LIBRARIES CoreFoundation ImageIO MediaAccessibility)
-
-# Cinematic: spatial audio information, also loaded by its Mac Catalyst path
-if (SWIFT_TOOLCHAIN_FOUND AND TARGET Cinematic)
-	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
-	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
-	add_darling_swift_object(cinematic_swift_test PROGRAM
-		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/cinematic_swift.swift"
-		MODULES Cinematic AVFoundation CoreMedia Foundation
-		FLAGS -D DARLING -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
-	set(previous)
-	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
-		set(target cinematic_swift_${arch})
-		add_darling_executable(${target} ARCHS ${arch} SOURCES ${cinematic_swift_test_OBJECT})
-		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
-		if (previous)
-			add_dependencies(${target} ${previous}) # they share the Swift object
-		endif()
-		set(previous ${target})
-		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
-			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
-		target_link_libraries(${target} Cinematic AVFoundation CoreMedia Foundation objc
-			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib"
-			swiftFoundation swiftAVFoundation swiftCoreMedia)
-		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
-		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
-	endforeach()
+# GeoToolbox place descriptors as intent values
+darling_guest_swift_test(appintents_system_intent_value MODULES AppIntents)
+if (TARGET swift_GeoToolbox_AppIntents)
+	darling_guest_swift_test(geotoolbox_appintents MODULES AppIntents CoreLocation GeoToolbox
+		FLAGS -enable-cross-import-overlays LIBRARIES swift_GeoToolbox_AppIntents)
 endif()
 
 # The volume sizes a program of the classic launch kind sees, and that a native program's are unchanged.

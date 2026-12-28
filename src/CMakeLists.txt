@@ -23,6 +23,11 @@ if (COMPONENT_system AND COMPONENT_dev_gui_stubs_common AND SWIFT_TOOLCHAIN_FOUN
 	set(DARLING_BUILD_SWIFT_NATURALLANGUAGE ON)
 endif()
 
+# GeoToolbox is off by default in external/swift. It links CoreLocation, which is built with these components.
+if ((COMPONENT_cli OR COMPONENT_dev_gui_common) AND NOT "fw-CoreLocation" IN_LIST DARLING_SKIP_UNITS)
+	set(DARLING_BUILD_SWIFT_GEOTOOLBOX ON)
+endif()
+
 # SDK overlays that external/swift may build from source. The framework targets
 # are declared later. An overlay is listed once external/swift has its directory.
 # Prebuilt units count: they are imported as targets.
