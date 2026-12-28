@@ -97,6 +97,10 @@ darling_guest_test(qd_redirected_port_flush DISPLAY ARCHS i386 LIBRARIES Carbon)
 
 # QuickDraw: a palette change of the screen composes the windows of a classic program again
 darling_guest_test(qd_palette_recompose DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET qd_palette_recompose_i386)
+	# SetDepth changes the screen only for a program linked against an SDK before 10.6
+	target_link_options(qd_palette_recompose_i386 PRIVATE -Wl,-sdk_version,10.5)
+endif()
 
 # QuickDraw: what a picture records of CopyBits
 darling_guest_test(qd_picture_bitmap_copy ARCHS i386 LIBRARIES Carbon)
