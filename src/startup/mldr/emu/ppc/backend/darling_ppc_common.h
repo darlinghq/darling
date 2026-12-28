@@ -21,7 +21,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // conversion between Dolphin's PowerPCState and emu_ppc_cpu, the PowerPC::Host that forwards system calls,
 // exceptions and interrupts to mldr's emu_ppc_host_ops, and the host fault handler that hands guest memory faults to
 // the core. darling_ppc.cpp (Linux, guest memory is the low 4 GiB) and the macOS host harness
-// (src/startup/mldr-macos/emu/ppc/darwin_ppc.cpp, guest memory is a window at a chosen base) both include it.
+// (src/startup/mldr/emu/ppc/macos/darwin_ppc.cpp, guest memory is a window at a chosen base) both include it.
 // Everything is inline, so each including library carries its own copy and its own handler state.
 
 #pragma once
