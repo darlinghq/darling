@@ -2,7 +2,8 @@
 //
 // The Swift names of the text formatting controller and UIBarButtonItemGroup.fixedGroup that applications link.
 // Build as a Mac Catalyst program against Darling's SDK, linking UIKit and Foundation, and run it in Darling.
-// The expectations outside `#if !APPLE` were checked against Apple's UIKit with an iOS simulator build and -D APPLE.
+// Checked on Apple's UIKit: the descriptor values with an Objective-C program on Mac Catalyst, the bar button group with a
+// separate Swift program. Setters and change values were run only against Darling's code.
 
 import Foundation
 import UIKit
@@ -58,9 +59,12 @@ MainActor.assumeIsolated {
     let group = UIBarButtonItemGroup.fixedGroup(representativeItem: representative, items: [item])
     check(group.barButtonItems.count == 1 && group.barButtonItems.first === item, "group items")
     check(group.representativeItem === representative, "representative item")
+    check(item.buttonGroup === group, "button group of the item")
     check(UIBarButtonItemGroup.fixedGroup(items: [item]).representativeItem == nil, "default representative item")
 
 #if !APPLE
+    // Apple raises here.
+    check(!struck(6, 0), "range at the end")
     check(descriptor._bridgeToObjectiveC().strikethroughPresent, "bridged descriptor")
     check(UIButton.Configuration._clearGlass() == UIButton.Configuration.clearGlass(), "private clear glass")
 #endif

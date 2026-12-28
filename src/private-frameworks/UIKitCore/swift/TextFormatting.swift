@@ -16,7 +16,8 @@ extension UITextFormattingViewController {
             strikethroughPresent = ((attributes[.strikethroughStyle] as? Int) ?? 0) != 0
         }
 
-        // As on macOS, the style of the first character of the range. A range at the end of the string has none.
+        // As on macOS, the style of the first character of the range. For a range at the end of the string macOS raises
+        // NSRangeException; returning false there is a deliberate difference.
         public init(string: NSAttributedString, range: NSRange) {
             if range.location < string.length {
                 let style = string.attribute(.strikethroughStyle, at: range.location, effectiveRange: nil)
