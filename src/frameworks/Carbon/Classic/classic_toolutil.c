@@ -35,12 +35,12 @@ extern int16_t classic_driver_remove(int16_t ref_num) __attribute__((weak));
    (DriverInstallReserveMem) asks for the DCE to be allocated low in the heap, which changes nothing here. */
 void classic_DrvrInstall(const struct classic_glue_env *e, struct classic_regs *r)
 {
-	(void)e;
-	r->d[0] = (uint32_t)(int32_t)(classic_driver_install != NULL ? classic_driver_install((int16_t)r->d[0]) : -21);
+	cg_set_d(r, 0, (uint32_t)(int32_t)(classic_driver_install != NULL ? classic_driver_install((int16_t)cg_d(r, 0)) : -21));
+	cg_rts(e, r, 0);
 }
 
 void classic_DrvrRemove(const struct classic_glue_env *e, struct classic_regs *r)
 {
-	(void)e;
-	r->d[0] = (uint32_t)(int32_t)(classic_driver_remove != NULL ? classic_driver_remove((int16_t)r->d[0]) : -21);
+	cg_set_d(r, 0, (uint32_t)(int32_t)(classic_driver_remove != NULL ? classic_driver_remove((int16_t)cg_d(r, 0)) : -21));
+	cg_rts(e, r, 0);
 }
