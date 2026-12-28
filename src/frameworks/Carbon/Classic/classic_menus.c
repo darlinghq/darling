@@ -957,8 +957,6 @@ void classic_menu_DeleteMenuItem(void *h, int16_t item) { MENU(h); DeleteMenuIte
 void classic_menu_CalcMenuSize(void *h) { MENU(h); CalcMenuSize(m); }
 void classic_menu_GetMenuItemText(void *h, int16_t item, uint8_t *text) { MENU(h); GetMenuItemText(m, (uint16_t)item, text); }
 void classic_menu_SetMenuItemText(void *h, int16_t item, const uint8_t *text) { MENU(h); SetMenuItemText(m, (uint16_t)item, text); }
-/* A character of the Pascal interface is one byte in memory (a VAR CHAR is the address of a byte) and the low byte of its word as an
-   argument; Carbon's CharParameter is a 16-bit integer. */
 /* The VAR results of GetItemCmd, GetItemMark and GetItemStyle are words with the value in the low byte: a Pascal CHAR or Style variable,
    the CharParameter of the C headers (Multiversal declares all three INTEGER*) */
 static void put_var_byte(void *to, uint8_t v)
@@ -977,6 +975,8 @@ void classic_menu_GetItemCmd(void *h, int16_t item, void *cmd)
 	GetItemCmd(m, (uint16_t)item, &c);
 	put_var_byte(cmd, (uint8_t)c);
 }
+/* A character of the Pascal interface is one byte in memory (a VAR CHAR is the address of a byte) and the low byte of its word as an
+   argument; Carbon's CharParameter is a 16-bit integer. */
 void classic_menu_SetItemCmd(void *h, int16_t item, int16_t cmd) { MENU(h); SetItemCmd(m, (uint16_t)item, (int16_t)(cmd & 0xFF)); }
 void classic_menu_GetItemMark(void *h, int16_t item, void *mark)
 {
