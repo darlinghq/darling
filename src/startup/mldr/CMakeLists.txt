@@ -405,6 +405,16 @@ if (DARLING_EMU_GUESTS)
 	target_link_libraries(mldr_emu_lowheap32_test PRIVATE -ldl)
 	add_test(NAME mldr_emu_lowheap32 COMMAND mldr_emu_lowheap32_test)
 
+	add_executable(mldr_emu_lowheap32_fork_test ${CMAKE_SOURCE_DIR}/tests/mldr/lowheap32_fork.c emu/emu_lowheap32.c
+		emu/emu_guest_alloc32.c)
+	target_include_directories(mldr_emu_lowheap32_fork_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_compile_options(mldr_emu_lowheap32_fork_test PRIVATE -pthread)
+	target_link_options(mldr_emu_lowheap32_fork_test PRIVATE -pthread
+		-Wl,--dynamic-list=${CMAKE_CURRENT_SOURCE_DIR}/emu/lowheap.dynlist)
+	target_link_libraries(mldr_emu_lowheap32_fork_test PRIVATE -ldl)
+	add_test(NAME mldr_emu_lowheap32_fork COMMAND mldr_emu_lowheap32_fork_test)
+	set_tests_properties(mldr_emu_lowheap32_fork PROPERTIES TIMEOUT 60)
+
 	# the same for a ppc guest, with the free_host_block elf call of elfcalls.c (which the test includes)
 	add_executable(mldr_emu_lowheap32_ppc_test ${CMAKE_SOURCE_DIR}/tests/mldr/lowheap32_ppc.c emu/emu_lowheap32.c
 		emu/emu_guest_alloc32.c elfcalls/dlopen_host.c)

@@ -56,3 +56,5 @@ if (TARGET swiftAppKit)
 		"${DARLING_SWIFT_SOURCE_DIR}/libswift_Concurrency.dylib" "$<TARGET_FILE:swiftFoundation>")
 	add_dependencies(AppleMediaServicesUI swiftFoundation swiftAppKit)
 endif()
+
+add_subdirectory(iOSSupport)

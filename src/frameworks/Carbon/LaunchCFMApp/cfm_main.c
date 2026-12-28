@@ -138,6 +138,11 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 
 		if (classic_dialogs != NULL)
 			classic_dialogs(1);
+
+		void (*classic_volumes)(uint8_t) = (void (*)(uint8_t))host->find_routine(host->ctx, "_FSSetClassicProgram");
+
+		if (classic_volumes != NULL)
+			classic_volumes(1);
 	}
 	if (!classic_process_lowmem(path, host, app_refnum, err))
 		return 1;
