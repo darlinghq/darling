@@ -97,6 +97,7 @@ struct OpaqueEventQueueRef
 	struct OpaqueEventRef* head[4];
 	struct OpaqueEventRef* tail[4];
 	ItemCount count;
+	atomic_uint posted;   // how many events have been put into the queue
 	struct OpaqueEventLoopRef* loop;
 };
 
