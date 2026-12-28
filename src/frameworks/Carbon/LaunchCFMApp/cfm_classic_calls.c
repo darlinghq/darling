@@ -696,11 +696,12 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_pb_get_wd_info)
 }
 
 /* The Device Manager's control and status calls: the driver of a screen device answers the video driver calls (classic_video.h; the
-   parameter block is in the program's memory, which is the host's), any other unit has no driver (classic_tb_pb_control). Says whether
-   a screen's driver took the call, with its result in ioResult and *err. */
-static int video_driver_pb(uint32_t pb, int is_status, int32_t *err)
+   parameter block is in the program's memory, read through env->guest), any other unit has no driver (classic_tb_pb_control). Says whether
+   a screen's driver took the call, with its result in ioResult and *err. Only the parameter block is translated: the driver takes the
+   record that csParam names, and what the record names, for host addresses. */
+static int video_driver_pb(const struct cfm_bridge_env *env, uint32_t pb, int is_status, int32_t *err)
 {
-	uint8_t *p = (uint8_t *)(uintptr_t)pb;
+	uint8_t *p = tbe_guest((void *)(uintptr_t)env, pb, 28 + 4);  /* up to the address of the call's record in csParam */
 	int16_t e;
 
 	if (p == NULL || !classic_video_driver_call(is_status, (int16_t)classic_get16(p + 24), (int16_t)classic_get16(p + 26), p + 28, &e))
@@ -715,7 +716,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_pb_control)
 	NEED_CLASSIC("PBControlSync");
 
 	m = NULL;
-	if (!video_driver_pb(args[0], 0, &err))
+	if (!video_driver_pb(env, args[0], 0, &err))
 		m = classic_tb_pb_control(tb, &ce, args[0], &err);
 	os_err(result, err);
 	return m;
@@ -731,7 +732,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_pb_control_async)
 	NEED_CLASSIC("PBControlAsync");
 
 	m = NULL;
-	if (!video_driver_pb(args[0], 0, &err))
+	if (!video_driver_pb(env, args[0], 0, &err))
 		m = classic_tb_pb_control(tb, &ce, args[0], &err);
 	os_err(result, err);
 	if (m != NULL || args[0] == 0 || env->guest == NULL || (p = env->guest(env->ctx, args[0], 16)) == NULL
@@ -798,7 +799,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_pb_status)
 	NEED_CLASSIC("PBStatusSync");
 
 	m = NULL;
-	if (!video_driver_pb(args[0], 1, &err))
+	if (!video_driver_pb(env, args[0], 1, &err))
 		m = classic_tb_pb_control(tb, &ce, args[0], &err);
 	os_err(result, err);
 	return m;

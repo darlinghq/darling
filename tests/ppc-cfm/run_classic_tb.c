@@ -39,6 +39,7 @@ static int guest_routine_runs, guest_routine_io_result;
 #define CODE_BASE 0x70000000u
 #define BOOT 0xFF9Cu
 #include "fake_classic_carbon.h"
+#include "fake_video.h"
 
 enum { TRAP_BASE = 0x30100000, APPL_ZONE = 0x30090000, SYS_ZONE = 0x30090040, ROM85_VALUE = 0x7FFF };
 
@@ -488,6 +489,49 @@ static void scenario_pb(void)
 		&& u32(PB_WD0 + 48) == 2);
 }
 
+/* The same calls to a unit that a screen's driver has (fake_video.h): the driver gets the program's parameter block and its result goes
+   back in r3 and ioResult */
+enum { VPB_CONTROL = 0, VPB_STATUS = 64, VPB_ASYNC = 128, VPB_RECORD = 192, VPB_SIZE = 64 };
+
+static void fill_video(uint8_t *data)
+{
+	unsigned i;
+
+	for (i = 0; i < 3; i++) {
+		classic_put16(data + FS_USER_AT + i * VPB_SIZE + 16, 0x7777);
+		classic_put16(data + FS_USER_AT + i * VPB_SIZE + 24, (uint16_t)FAKE_VIDEO_REF);
+		classic_put16(data + FS_USER_AT + i * VPB_SIZE + 26, (uint16_t)(2 + i));  /* csCode */
+	}
+}
+
+static uint32_t video_record_at;
+
+static void fix_video(uint32_t t)
+{
+	unsigned i;
+
+	video_record_at = t + FS_USER_AT + VPB_RECORD;
+	for (i = 0; i < 3; i++)
+		classic_put32(pefrun_host(t + FS_USER_AT + i * VPB_SIZE + 28), video_record_at + i);
+}
+
+static void scenario_video(void)
+{
+	static const struct fs_call c[] = {
+		{ "PBControlSync", { PTR(VPB_CONTROL) } },
+		{ "PBStatusSync", { PTR(VPB_STATUS) } },
+		{ "PBControlAsync", { PTR(VPB_ASYNC) } },
+	};
+
+	fake_video_count = 0;
+	if (!ran_or_report("screen driver", RUN(c, fill_video, fix_video, -1)))
+		return;
+	CHECK("a screen's driver takes PBControlSync, PBStatusSync and PBControlAsync with their csCode and csParam", fake_video_count == 3
+		&& fake_video_took(0, 0, 2, video_record_at) && fake_video_took(1, 1, 3, video_record_at + 1) && fake_video_took(2, 0, 4, video_record_at + 2));
+	CHECK("and its result is the call's, in ioResult too", res(0) == OSERR(FAKE_VIDEO_CONTROL_ERR) && u16(VPB_CONTROL + 16) == 0xFFEF
+		&& res(1) == 0 && u16(VPB_STATUS + 16) == 0 && res(2) == OSERR(FAKE_VIDEO_CONTROL_ERR) && u16(VPB_ASYNC + 16) == 0xFFEF);
+}
+
 /* ---- Device Manager, Standard File, MIDI Manager ---- */
 
 enum { PB_DRV = 432, PB_ASYNC = 512 };
@@ -810,6 +854,7 @@ int main(int argc, char **argv)
 	scenario_c_names();
 	scenario_file_flags();
 	scenario_pb();
+	scenario_video();
 	scenario_misc();
 	scenario_pb_async();
 	scenario_traps();

@@ -26,7 +26,8 @@ void *cfm_callable_proc(void *ctx, void *proc)
 	vector = (uint32_t)address;
 	/* a descriptor built as static data holds the vector of the PowerPC routine */
 	{
-		uint32_t inner = cfm_upp_static_descriptor_vector(proc);
+		const uint8_t *descriptor = c->guest(c->guest_ctx, vector, 24);
+		uint32_t inner = descriptor != NULL ? cfm_upp_static_descriptor_vector(descriptor) : 0;
 
 		if (inner != 0)
 			vector = inner;

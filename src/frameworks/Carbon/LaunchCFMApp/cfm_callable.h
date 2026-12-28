@@ -13,6 +13,10 @@ struct cfm_callable {
 	struct cfm_upp *upp;
 	/* Whether the address is a function of a loaded Mach-O image, which can be called as it is; dladdr when NULL. A test says it for its fakes. */
 	int (*is_native)(const void *address);
+	/* The host's view of guest memory, as in struct cfm_bridge_env, and its ctx. Required: proc is a guest address, which is a pointer of
+	   the host only where the two are the same. */
+	uint8_t *(*guest)(void *ctx, uint32_t address, uint32_t length);
+	void *guest_ctx;
 };
 
 /* The converter for cfm_callable (the callable function of CarbonCore's hook): NULL stays NULL, a function of a Mach-O image and a thunk this

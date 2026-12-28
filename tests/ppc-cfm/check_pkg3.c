@@ -11,6 +11,7 @@
 #include "cfm_pkg3.h"
 #include "cfm_test.h"
 #include "classic_toolbox.h"
+#include "fake_video.h"
 
 /* the package's rows, and an empty one that ends them */
 static const struct cfm_bridge_routine rows[] = {
@@ -139,14 +140,32 @@ static void services(void)
 	CHECK("PPCOpen sync", as_short(call("PPCOpen", AT(0), 0, 0)) == -900 && memory[16] == 0xFC && memory[17] == 0x7C && completions == 0);
 }
 
+/* A unit that a screen's driver has (fake_video.h). The driver needs the parameter block up to csParam's first four bytes, 32 in all; a
+   block that ends the guest's memory before that never reaches it. */
+static void screen_driver(void)
+{
+	enum { PB_NEEDED = 32, WHOLE = GUEST_SIZE - PB_NEEDED, SHORT = GUEST_SIZE - PB_NEEDED + 4 };
+
+	fake_video_count = 0;
+	memset(memory, 0, GUEST_SIZE);
+	classic_put32(memory, 0x12345678u);
+	CHECK("Status of a screen's driver: it gets csCode and csParam", as_short(call("Status", (uint32_t)FAKE_VIDEO_REF, 8, AT(0))) == 0
+		&& fake_video_count == 1 && fake_video_took(0, 1, 8, 0x12345678u));
+	memset(memory, 0, GUEST_SIZE);
+	classic_put16(memory + WHOLE + 24, (uint16_t)FAKE_VIDEO_REF);
+	classic_put32(memory + WHOLE + 28, 0x9ABCDEF0u);
+	CHECK("PBControlSync with a block at the end of guest memory reaches the driver", as_short(call("PBControlSync", AT(WHOLE), 0, 0))
+		== FAKE_VIDEO_CONTROL_ERR && fake_video_count == 2 && fake_video_took(1, 0, 0, 0x9ABCDEF0u) && classic_get16(memory + WHOLE + 16) == 0xFFEF);
+	memset(memory, 0, GUEST_SIZE);
+	classic_put16(memory + SHORT + 24, (uint16_t)FAKE_VIDEO_REF);
+	CHECK("one that has no room for csParam does not", as_short(call("PBControlSync", AT(SHORT), 0, 0)) == -22 && fake_video_count == 2);
+}
+
 static void devices(void)
 {
-	/* refNum -1 is unit 0, whose entry is empty, as PBStatusSync answers.
-	   In windowed mode, cfm_classic_calls.c:video_driver_pb still casts uint32_t pb directly to a host pointer. */
-	if (!windowed)
-		CHECK("Status: empty unit", as_short(call("Status", (uint32_t)-1, 1, AT(0))) == -22);
-	else
-		printf("SKIP: Status: cfm_classic_calls.c:video_driver_pb dereferences raw 32-bit guest pointer\n");
+	/* refNum -1 is unit 0, whose entry is empty, as PBStatusSync answers */
+	CHECK("Status: empty unit", as_short(call("Status", (uint32_t)-1, 1, AT(0))) == -22);
+	screen_driver();
 	CHECK("DriverRemove", as_short(call("DriverRemove", (uint32_t)-5, 0, 0)) == -22);
 	CHECK("DriverInstall", as_short(call("DriverInstall", 0, (uint32_t)-5, 0)) == -29);
 	call("SetTimeout", 20, 0, 0);
