@@ -95,7 +95,7 @@ run "$G/unalign" "$OUT/ua.bin"
 echo "  ok: the JIT's atomic stores and loads that fault on a misaligned address are emulated; the guest reads back every value"
 
 echo "== translated code the guest replaces, rewrites or takes away: the new bytes must run, not the old translation"
-for v in A B E G H I; do # A: MAP_FIXED of a file, B: rewrite while RW then PROT_READ, E: the same on two pages, code in page 2, G: store into a RW page, H: read() into it, I: munmap and map again at the same address, N and V: map the page a compiled branch points at (mmap, vm_allocate)
+for v in A B E G H I N; do # A: MAP_FIXED of a file, B: rewrite while RW then PROT_READ, E: the same on two pages, code in page 2, G: store into a RW page, H: read() into it, I: munmap and map again at the same address, N and V: map the page a compiled branch points at (mmap, vm_allocate)
 	run "$G/stale" $v "$OUT/stale.bin"
 	[ "$rc" = 12 ] || fail "stale $v: rc=$rc (11 means the old translation ran): $(tail -2 "$OUT/o.err")"
 done
@@ -103,7 +103,7 @@ for v in C F; do # the page is gone (munmap, mprotect NONE): calling it must fau
 	run "$G/stale" $v
 	[ "$rc" = 70 ] || fail "stale $v: rc=$rc (11 means the old translation ran): $(tail -2 "$OUT/o.err")"
 done
-echo "  ok: stale A, B, E, G, H, I run the new code; C and F fault"
+echo "  ok: stale A, B, E, G, H, I, N run the new code; C and F fault"
 
 echo "== window allocator: freed ranges are reused, and a range the guest placed is never handed out"
 run "$G/winloop"

@@ -14,8 +14,6 @@
   per entry; 0.01 s before the check). Code on RW pages that shares its 16K host page with unmapped pages (a small JIT arena, packed
   code in a data segment) is slow here. i386 `__IMPORT` stubs would be too, but `macho_map.c` refuses every segment that is both
   writable and executable; when it learns to load them, bind eagerly and then make `__IMPORT` read-only.
-- x86_64 and i386: a branch compiled while its target page is unmapped keeps faulting after mmap or vm_allocate maps code there
-  (status 70, macOS runs it), because a map into free space does not call the invalidate hook.
 - `stale_known X`: an RX page changed to PROT_READ and then called runs, where macOS faults (status 70 wanted, 11 seen). FEX runs
   non-executable pages and gmem never passes X to the host.
 - ppc: an mprotect NONE of a 4K page inside a readable 16K host page does not fault on a call (gmem union mode). x86_64 and i386

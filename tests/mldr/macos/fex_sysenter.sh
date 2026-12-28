@@ -60,7 +60,7 @@ mut_probe() { # NAME PY_SUB GUEST WANT_CHECK
 	case "$want" in
 		esp_fault) { [ "$rc" = 70 ] && [ ! -s "$SB/m_$name.out" ] && grep -q "^fex_host: .*guest 0x30000c (inside the guest window)" "$SB/m_$name.err"; } || { echo "FAIL: mutation $name did not fault on clobbered esp (rc=$rc): $(tail -2 "$SB/m_$name.err")"; exit 6; } ;;
 		ud2) { [ "$rc" = 70 ] && printf 'hello i386\n' | cmp -s - "$SB/m_$name.out" && grep -q "^fex_host: .*guest exception: trap 6 signal 4" "$SB/m_$name.err"; } || { echo "FAIL: mutation $name did not hit ud2 (rc=$rc): $(tail -2 "$SB/m_$name.err")"; exit 6; } ;;
-		lseek_rip1) { [ "$rc" = 70 ] && printf 'hello i386\n' | cmp -s - "$SB/m_$name.out" && grep -q "^fex_host: .*guest 0x1 (inside the guest window)" "$SB/m_$name.err"; } || { echo "FAIL: mutation $name did not jump to rip=1 after lseek (rc=$rc): $(tail -2 "$SB/m_$name.err")"; exit 6; } ;;
+		lseek_rip1) { [ "$rc" = 70 ] && printf 'hello i386\n' | cmp -s - "$SB/m_$name.out" && grep -Eq "^fex_host: .*guest exception: trap 14 signal 11 si_code [0-9]+ at guest rip 0x1 " "$SB/m_$name.err"; } || { echo "FAIL: mutation $name did not jump to rip=1 after lseek (rc=$rc): $(tail -2 "$SB/m_$name.err")"; exit 6; } ;;
 	esac
 	echo "  ok: mutation '$name' caught as expected (rc=$rc)"
 }

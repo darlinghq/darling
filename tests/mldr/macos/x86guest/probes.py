@@ -82,6 +82,7 @@ M = _nums() + [
  ("harness: mmap flags unchecked", "gsys", "(flags & ~(kinds | GS_MAP_FIXED | GS_MAP_ANON)) || ", ""),
  ("harness: win_alloc result discarded", "gsys", '\t\tif (win_alloc(rlen, unit, WIN_OWNER_GUEST, &at) != 0) {\n', '\t\tif (win_alloc(rlen, unit, WIN_OWNER_GUEST, &(uint64_t){ 0 }) != 0) {\n'),
  ("harness: munmap without win_free", "gsys", "\t\twin_free(addr, rlen, GS_OWNER_DYING);\n", ""),
+ ("harness: every page counts as executable", "host", "    return {page, q > 0 ? GMEM_PAGE : 0, true}; // gmem never passes X: any readable page runs", "    return {0, g_win_size, true};"),
  ("harness: fixed map without win_reserve", "gsys", "int wr = win_reserve(at, rlen, WIN_OWNER_GUEST);", "int wr = 0;"),
  ("harness: mprotect is a no-op", "host", "long r = gmem_protect(reinterpret_cast<uint64_t>(g_win) + a0, plen, static_cast<unsigned>(a2 & 3) | (a2 & 4 ? GMEM_PROT_READ : 0));", "long r = 0;"),
  ("harness: shared maps not 16K aligned", "gsys", "\tuint64_t unit = shared ? GMEM_HOST_PAGE : GMEM_PAGE;\n", "\tuint64_t unit = GMEM_PAGE;\n"),

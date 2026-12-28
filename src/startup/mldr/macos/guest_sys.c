@@ -273,6 +273,7 @@ int guest_sys_mmap(struct guest_sys *gs, uint64_t addr, uint64_t len, uint64_t p
 		r = gmem_map((uint64_t)gs->win + at, rlen, gprot, gflags, hfd, (long)off);
 		if (r < 0) win_free(at, rlen, WIN_OWNER_ANY);
 		win_unlock();
+		if (r >= 0) guest_sys_invalidate(gs, at, rlen); /* the decoder may have cached this range as not executable */
 	}
 	if (r < 0) return r == GMEM_EWXUNION ? EACCES : (int)(-r);
 	*ret = at;
@@ -356,6 +357,7 @@ int guest_sys_vm_alloc(struct guest_sys *gs, bool anywhere, uint64_t req, uint64
 		win_unlock();
 	}
 	if (r < 0) return r == GMEM_EEXIST ? EEXIST : r == GMEM_ENOMEM ? ENOMEM : EIO;
+	guest_sys_invalidate(gs, req, rlen); /* the decoder may have cached this range as not executable */
 	*at = req;
 	return 0;
 }

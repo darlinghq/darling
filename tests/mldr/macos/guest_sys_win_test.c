@@ -279,6 +279,30 @@ int main(void)
 	before = nranges();
 	CHECK(guest_sys_vm_alloc(&gs, true, 0, 2 * GMEM_PAGE, 4ull << 20, &at) == ENOMEM && nranges() == before);
 
+	/* the invalidate hook runs once after every successful map, with the mapped range, and not for a failed
+	 * anywhere map; a fixed map reports its range even when it failed (the old pages may be gone) */
+	reset();
+	hook_rec.n = 0;
+	at = map1(3 * GMEM_PAGE, &e);
+	CHECK(e == 0 && hook_rec.n == 1 && hook_rec.addr == at && hook_rec.len == 3 * GMEM_PAGE && hook_rec.mapped);
+	hook_rec.n = 0;
+	CHECK(guest_sys_vm_alloc(&gs, true, 0, GMEM_PAGE, 0, &a1) == 0);
+	CHECK(hook_rec.n == 1 && hook_rec.addr == a1 && hook_rec.len == GMEM_PAGE && hook_rec.mapped);
+	hook_rec.n = 0;
+	CHECK(guest_sys_vm_alloc(&gs, false, LO + 90 * GMEM_PAGE, 2 * GMEM_PAGE, 0, &a2) == 0);
+	CHECK(hook_rec.n == 1 && hook_rec.addr == a2 && hook_rec.len == 2 * GMEM_PAGE && hook_rec.mapped);
+	hook_rec.n = 0;
+	CHECK(guest_sys_vm_alloc(&gs, false, a2, GMEM_PAGE, 0, &at) == EEXIST && hook_rec.n == 0);
+	CHECK(guest_sys_mmap(&gs, LO + 200 * GMEM_PAGE, GMEM_PAGE, 3, ANON | GS_MAP_FIXED, -1, 0, &at) == 0);
+	CHECK(hook_rec.n == 1 && hook_rec.addr == LO + 200 * GMEM_PAGE && hook_rec.mapped);
+	fail_map = 1;
+	hook_rec.n = 0;
+	map1(GMEM_PAGE, &e);
+	CHECK(e == ENOMEM && hook_rec.n == 0);
+	CHECK(guest_sys_vm_alloc(&gs, true, 0, GMEM_PAGE, 0, &at) == ENOMEM && hook_rec.n == 0);
+	CHECK(guest_sys_mmap(&gs, LO + 300 * GMEM_PAGE, GMEM_PAGE, 3, ANON | GS_MAP_FIXED, -1, 0, &at) == ENOMEM && hook_rec.n == 1);
+	fail_map = 0;
+
 	/* an image mapped without the allocator is reserved: no map lands on it, and munmap releases it */
 	reset();
 	CHECK(guest_sys_win_reserve(&gs, LO, 10 * GMEM_PAGE) == 0);

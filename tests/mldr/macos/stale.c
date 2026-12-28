@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* Guest for translated-code invalidation: stale A|B|C|D|E|F|G|H|I [FILE]. It runs a stub returning 11, changes the code
+/* Guest for translated-code invalidation: stale A|B|C|D|E|F|G|H|I|N|V [FILE]. It runs a stub returning 11, changes the code
  * under the same address and runs it again. 12 means the new bytes ran, 11 a stale translation.
  *   A replaces the page: x86 MAP_FIXED of FILE (the page arrives executable, no mprotect follows); ppc refuses
  *     MAP_FIXED, so munmap and a fixed vm_allocate
@@ -7,6 +7,9 @@
  *   E is B's change on a two-page mprotect with the code in page 2
  *   G rewrites it in place on a page that stays RW, H read()s new code into it: nothing hooks either
  *   I munmaps the page and maps again: first fit gives the same address back, and the new code there must run
+ *   N and V map the page a branch already points at: the code on page 1 was run (and compiled) while the page after it
+ *     was unmapped, the page is then mapped (N: mmap, V: vm_allocate; i386 and ppc), with no mprotect, and a flag makes the
+ *     branch taken
  *   C (munmap), D (vm_deallocate; i386 and ppc) and F (mprotect PROT_NONE) take the page away: the harness must
  *     report a fault, status 70, where a stale translation would return 11
  * No icbi on ppc: the harness must not depend on one. */
@@ -23,6 +26,7 @@ extern int close(int fd);
 extern long read(int fd, void *buf, unsigned long n);
 #ifdef __i386__
 extern unsigned mach_task_self(void);
+extern int vm_allocate(unsigned task, unsigned *addr, unsigned size, int anywhere);
 extern int vm_deallocate(unsigned task, unsigned addr, unsigned size);
 #endif
 #endif
@@ -37,6 +41,23 @@ static void put_code(unsigned char *p, int v)
 	p[4] = 0x4e; p[5] = 0x80; p[6] = 0x00; p[7] = 0x20; /* blr */
 #else
 	p[0] = 0xb8; p[1] = (unsigned char)v; p[2] = p[3] = p[4] = 0; p[5] = 0xc3; /* mov eax,v; ret */
+#endif
+}
+
+/* page 1 code at c: if (*flag) goto c + 32 (the next page) else return 11 */
+static void put_branch(unsigned char *c, volatile int *flag)
+{
+	unsigned long a = (unsigned long)flag;
+#ifdef __ppc__
+	unsigned w[7] = { 0x3c800000u | (a >> 16), 0x60840000u | (a & 0xffff), 0x80840000u, 0x2c040000u, 0x40820010u, 0x3860000bu, 0x4e800020u };
+	for (int k = 0; k < 7; k++) { c[4 * k] = w[k] >> 24; c[4 * k + 1] = w[k] >> 16; c[4 * k + 2] = w[k] >> 8; c[4 * k + 3] = w[k]; }
+#else
+	int i = 0;
+	c[i++] = 0xa1; /* mov eax, [flag] */
+	for (int k = 0; k < (int)sizeof a; k++) c[i++] = a >> (8 * k);
+	c[i++] = 0x85; c[i++] = 0xc0; /* test eax, eax */
+	c[i++] = 0x75; c[i] = 32 - (i + 1); i++; /* jnz c + 32 */
+	put_code(c + i, 11);
 #endif
 }
 
@@ -58,6 +79,32 @@ int main(int argc, char **argv)
 	const char v = argv[1][0];
 	unsigned char *p = mmap(0, 2 * PAGE, RW, ANON_PRIV, -1, 0);
 	if ((long)p == -1) exit(3);
+	if (v == 'N' || v == 'V') {
+		volatile int *flag = (volatile int *)p; /* p: the flag page, p + PAGE: the code page, p + 2 PAGE: the page to map */
+		unsigned char *code = p + PAGE + PAGE - 32;
+		*flag = 0;
+		put_branch(code, flag);
+		if (mprotect(p + PAGE, PAGE, RX) != 0 || call(code) != 11) exit(4);
+		unsigned char *r = 0;
+		if (v == 'N') r = mmap(0, PAGE, RW, ANON_PRIV, -1, 0);
+		else {
+#if defined(__i386__) || defined(__ppc__)
+			unsigned at = (unsigned)(unsigned long)(p + 2 * PAGE);
+#ifdef __ppc__
+			if (trap(10, trap(28, 0, 0, 0, 0), (long)&at, PAGE, 0) != 0) exit(5);
+#else
+			if (vm_allocate(mach_task_self(), &at, PAGE, 0) != 0) exit(5);
+#endif
+			r = (unsigned char *)(unsigned long)at;
+#else
+			exit(2);
+#endif
+		}
+		if (r != p + 2 * PAGE) exit(6);
+		put_code(r, 12);
+		*flag = 1;
+		exit(call(code));
+	}
 	unsigned char *c = v == 'E' ? p + PAGE : p; /* where the code lives */
 	put_code(c, 11);
 	if ((v != 'G' && v != 'H' && mprotect(p, 2 * PAGE, RX) != 0) || call(c) != 11) exit(4);

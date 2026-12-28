@@ -70,7 +70,8 @@ int guest_sys_munmap(struct guest_sys *gs, uint64_t addr, uint64_t len);
  * the range table every fixed request gets ENOMEM, also one that needs no entry or that overlaps. */
 int guest_sys_vm_alloc(struct guest_sys *gs, bool anywhere, uint64_t req, uint64_t len, uint64_t align, uint64_t *at);
 int guest_sys_vm_free(struct guest_sys *gs, uint64_t addr, uint64_t len);
-void guest_sys_invalidate(const struct guest_sys *gs, uint64_t addr, uint64_t len); /* the one place that calls the hook */
+void guest_sys_invalidate(const struct guest_sys *gs, uint64_t addr, uint64_t len); /* the one place that calls the hook: after every map, unmap and
+ * mprotect, never with win_lock or gmem's lock held */
 int guest_sys_mmap(struct guest_sys *gs, uint64_t addr, uint64_t len, uint64_t prot, uint64_t flags, int32_t fd, int64_t off, uint64_t *ret);
 
 #endif

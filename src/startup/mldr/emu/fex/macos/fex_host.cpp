@@ -1375,8 +1375,17 @@ public:
     s.rip += 2; // step over the 2-byte `syscall`, the HLE contract Darling's adapter follows
   }
 
-  FEXCore::HLE::ExecutableRangeInfo QueryGuestExecutableRange(FEXCore::Core::InternalThreadState*, uint64_t) override {
-    return {0, g_win_size, true};
+  // One mapped page at a time: the decoder must not read an unmapped or PROT_NONE page through the host pointer (it
+  // would take a SIGBUS), so a branch whose target is not mapped yet ends the block instead. The guest changes this
+  // only through calls that invalidate (every map, unmap and mprotect), and the invalidation resets the decoder's cache:
+  // without it a block cached as not executable would keep faulting after code is mapped there. Takes no win_lock: FEX
+  // calls it while compiling.
+  FEXCore::HLE::ExecutableRangeInfo QueryGuestExecutableRange(FEXCore::Core::InternalThreadState*, uint64_t Address) override {
+    if (!g_macho) return {0, g_win_size, true};
+    const uint64_t page = Address & ~(GMEM_PAGE - 1);
+    if (!in_window(page, GMEM_PAGE)) return {page, 0, true};
+    const long q = gmem_query(reinterpret_cast<uint64_t>(g_win) + page);
+    return {page, q > 0 ? GMEM_PAGE : 0, true}; // gmem never passes X: any readable page runs
   }
   // Pages the guest can write get their instructions checked before they run: a store, a read() or a host write
   // changes them with no map or protect call to hook. FEX calls InvalidateGuestCodeRange from running JIT code
