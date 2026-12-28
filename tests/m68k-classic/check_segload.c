@@ -586,7 +586,7 @@ static void (*const scenarios[])(struct sc *) = {
 	loadseg_through_jump_table, loadseg_each_segment, curjtoffset_is_read,
 	unloadseg_restores, unloadseg_edges, unloadseg_code_address, unloadseg_atomic, unloadseg_from_inside,
 	refuse_cfm68k, refuse_far_short, refuse_missing, refuse_offset, refuse_two_entries_atomic, refuse_keeps_loaded_segment,
-	getappparms, getappparms_clamps_the_name, exit_to_shell, hw_priv, init_util, host_owned_writes, queues, hw_priv_refuses, more_segments_than_entries,
+	getappparms, getappparms_clamps_the_name, exit_to_shell, sys_error, hw_priv, init_util, host_owned_writes, queues, hw_priv_refuses, more_segments_than_entries,
 };
 
 /* ---- far-model (0xFFFF) multi-segment fixture and bounds/relocation tests ---- */
