@@ -655,6 +655,31 @@ if (DARLING_EMU_PPC)
 			ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-ppc>;DARLING_PPC_CORE=jit;DARLING_PPC_INTERPRETED_HITS=0")
 	endif()
 
+	# the native copy call, with BlockMove's move compiled for ppc32 (the test loads the object), on each core
+	set(PPC_COPY_GUEST ${CMAKE_CURRENT_BINARY_DIR}/ppc_native_copy_guest.o)
+	add_custom_command(OUTPUT ${PPC_COPY_GUEST}
+		COMMAND ${CMAKE_C_COMPILER} --target=powerpc-linux-gnu -mcpu=750 -O2 -ffreestanding -fno-builtin -fno-pic
+			-I${CMAKE_SOURCE_DIR}/src/frameworks/CoreServices/src/CarbonCore
+			-c -o ${PPC_COPY_GUEST} ${CMAKE_SOURCE_DIR}/tests/mldr/ppc_native_copy_guest.c
+		DEPENDS ${CMAKE_SOURCE_DIR}/tests/mldr/ppc_native_copy_guest.c
+			${CMAKE_SOURCE_DIR}/src/frameworks/CoreServices/src/CarbonCore/LeafMove.h
+		VERBATIM)
+	add_custom_target(mldr_ppc_native_copy_guest DEPENDS ${PPC_COPY_GUEST})
+	add_executable(mldr_ppc_native_copy_test ${CMAKE_SOURCE_DIR}/tests/mldr/ppc_native_copy.c)
+	add_dependencies(mldr_ppc_native_copy_test mldr_ppc_native_copy_guest)
+	target_include_directories(mldr_ppc_native_copy_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_compile_options(mldr_ppc_native_copy_test PRIVATE -pthread)
+	target_link_options(mldr_ppc_native_copy_test PRIVATE -pthread)
+	target_link_libraries(mldr_ppc_native_copy_test PRIVATE darling-ppc)
+	foreach (core interpreter cached jit)
+		if (core STREQUAL jit AND NOT EXISTS ${DOLPHIN_PPC_DIR}/Source/Core/Core/PowerPC/${PPC_JIT_SOURCE})
+			continue()
+		endif()
+		add_test(NAME mldr_ppc_native_copy_${core} COMMAND mldr_ppc_native_copy_test ${PPC_COPY_GUEST})
+		set_tests_properties(mldr_ppc_native_copy_${core} PROPERTIES
+			ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-ppc>;DARLING_PPC_CORE=${core};DARLING_PPC_INTERPRETED_HITS=0")
+	endforeach()
+
 	# misaligned floating-point loads and stores, lmw and stmw: the backend raises the alignment exception, and mldr's
 	# emu_ppc_align.c carries the access out
 	add_executable(mldr_ppc_align_test ${CMAKE_SOURCE_DIR}/tests/mldr/ppc_align.c emu/ppc/emu_ppc_align.c)
