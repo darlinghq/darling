@@ -431,7 +431,7 @@ static enum classic_native load_seg(struct classic_segloader *sl, uint8_t *regs,
 	if (!(stack = guest(sl, sp, 4, "_LoadSeg", err)))
 		return CLASSIC_NATIVE_FAILED;
 	ret = classic_get32(stack);
-	far_call = ret >= jt && ret - jt >= 4 && (ret - jt) % JT_ENTRY == 4;
+	far_call = ret >= jt && ret - jt >= 4 && ret - jt < sl->img->jt_length && (ret - jt) % JT_ENTRY == 4;
 	if (far_call) {
 		entry = ret - 4;
 		if (!(e = entry_at(sl, entry, "_LoadSeg", err)))
