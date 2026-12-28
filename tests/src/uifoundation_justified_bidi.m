@@ -44,19 +44,29 @@ int main(void) {
             [storage addLayoutManager: manager];
             [manager ensureLayoutForTextContainer: container];
 
+            // A line may be laid out in several parts, which have the same top.
             int wrapped = 0, full = 0;
             for (NSUInteger glyph = 0; glyph < [manager numberOfGlyphs];) {
-                NSRange line;
-                NSRect used = [manager lineFragmentUsedRectForGlyphAtIndex: glyph effectiveRange: &line];
-                glyph = NSMaxRange(line);
+                NSRange part;
+                NSRect used = [manager lineFragmentUsedRectForGlyphAtIndex: glyph effectiveRange: &part];
+                NSUInteger start = glyph;
+                glyph = NSMaxRange(part);
+                while (glyph < [manager numberOfGlyphs]) {
+                    NSRect next = [manager lineFragmentUsedRectForGlyphAtIndex: glyph effectiveRange: &part];
+                    if (NSMinY(next) != NSMinY(used))
+                        break;
+                    used = NSUnionRect(used, next);
+                    glyph = NSMaxRange(part);
+                }
                 // The last line of a paragraph is not stretched.
                 if ([text characterAtIndex: glyph - 1] == '\n')
                     continue;
                 wrapped++;
-                full += fabs(NSMinX(used)) < 1 && fabs(NSMaxX(used) - 200) < 1;
-                if (!(fabs(NSMinX(used)) < 1 && fabs(NSMaxX(used) - 200) < 1))
-                    printf("FAIL: direction %d: line {%lu,%lu} from %.2f to %.2f\n", direction,
-                            (unsigned long) line.location, (unsigned long) line.length, NSMinX(used), NSMaxX(used));
+                if (fabs(NSMinX(used)) < 1 && fabs(NSMaxX(used) - 200) < 1)
+                    full++;
+                else
+                    printf("FAIL: direction %d: line {%lu,%lu} from %.2f to %.2f\n", direction, (unsigned long) start,
+                            (unsigned long) (glyph - start), NSMinX(used), NSMaxX(used));
             }
             if (wrapped == 0 || full != wrapped)
                 failures++;
