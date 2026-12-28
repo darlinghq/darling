@@ -52,6 +52,9 @@ DH_STATIC_ASSERT(sizeof(dh_msg_disconnect) == 24, msg_disconnect);
 DH_STATIC_ASSERT(sizeof(dh_msg_test_driver) == 28, msg_test_driver);
 DH_STATIC_ASSERT(sizeof(dh_msg_ping) == 24 && sizeof(dh_msg_ping_reply) == 24 && sizeof(dh_msg_conn_ping) == 24, msg_ping);
 
+// The largest reply a channel kind can have: header, descriptor count, 24 port descriptors, 256 bytes of body.
+enum { DH_REPLY_MAX_DESC = 24, DH_REPLY_MAX_BODY = 256, DH_REPLY_MAX = 24 + 4 + 12 * DH_REPLY_MAX_DESC + DH_REPLY_MAX_BODY };
+
 // Which port an id may arrive on. The provider rejects any reply id on any port; only clients receive replies.
 #define DH_PORT_SERVICE 1u
 #define DH_PORT_CONNECTION 2u

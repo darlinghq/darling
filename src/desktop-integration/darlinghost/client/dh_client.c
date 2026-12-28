@@ -2,10 +2,10 @@
 // libdarlinghost client: dh_connect/dh_disconnect over Mach messages, every other call DH_E_UNSUPPORTED in H0. One source, two builds:
 // native arm64 guest library (private libSystem, resolves through bootstrap_look_up) and -DDH_HOST_SIDE (host libSystem, resolves once
 // through dh_host_resolve, never looks up in dh_connect). Per A12 it never uses the thread's special reply port, mig_get_reply_port
-// or the SYNC options: each call allocates its own reply receive right and destroys it.
+// or the SYNC options: each call allocates its own reply receive right and destroys it (dh_client_call.h).
 #include "darlinghost.h"
-#include "dh_proto.h"
-#include <mach/mach.h>
+#include "dh_client_call.h"
+#include <mach/mach_time.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,10 +21,13 @@ extern mach_port_t bootstrap_port;
 #define CALL_MS 10000
 #define SLOT_BITS 8
 enum { S_FREE, S_RESERVED, S_LIVE };
-static struct slot { uint32_t gen, state; int dead; mach_port_t port, client; } tab[SLOTS];
+static struct slot { uint32_t gen, state, pidversion; int dead; mach_port_t port, client; } tab[SLOTS];
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 #ifdef DH_TEST_COUNTERS
 uint32_t dh_test_lookups; // test only: number of bootstrap lookups made
+uint32_t dh_test_call_ms = CALL_MS; // test only: the time limit of a call
+#undef CALL_MS
+#define CALL_MS dh_test_call_ms
 #endif
 #ifdef DH_HOST_SIDE
 static mach_port_t host_svc;
@@ -115,23 +118,111 @@ static int32_t use(uint32_t conn)
 	return r;
 }
 
-typedef union { mach_msg_header_t h; char b[256]; } rcv_t;
-
-// Waits on the per-call reply right. 0 with the verified message in *m; else the DH_E_* to return. Any message that is not an
-// acceptable reply is destroyed here.
-static int32_t await_reply(mach_port_t rp, rcv_t *m, uint32_t pidversion)
+// The descriptors of a message, checked to fit in it.
+static mach_msg_port_descriptor_t *descs(mach_msg_header_t *h, uint32_t *n)
 {
-	kern_return_t kr = mach_msg(&m->h, MACH_RCV_MSG | MACH_RCV_TIMEOUT | MACH_RCV_TRAILER_TYPE(MACH_MSG_TRAILER_FORMAT_0) | MACH_RCV_TRAILER_ELEMENTS(MACH_RCV_TRAILER_AUDIT),
-	                            0, sizeof *m, rp, CALL_MS, MACH_PORT_NULL);
-	if (kr == MACH_RCV_TIMED_OUT) return DH_E_TIMEOUT;
-	if (kr) return DH_E_PROVIDER;
-	if (m->h.msgh_id == MACH_NOTIFY_SEND_ONCE || m->h.msgh_id == MACH_NOTIFY_DEAD_NAME) { mach_msg_destroy(&m->h); return DH_E_PROVIDER_GONE; }
-	const dh_msg_connect_reply *r = (const dh_msg_connect_reply *)m;
+	mach_msg_body_t *b = (mach_msg_body_t *)(h + 1);
+	*n = h->msgh_bits & MACH_MSGH_BITS_COMPLEX ? b->msgh_descriptor_count : 0;
+	return (mach_msg_port_descriptor_t *)(b + 1);
+}
+
+// Exact id, size, descriptor count and sender; every descriptor is a send right or empty.
+static int reply_ok(dh_reply_buf *m, uint32_t pidversion, int32_t id, uint32_t size, uint32_t n_desc)
+{
+	uint32_t n;
+	const mach_msg_port_descriptor_t *d = descs(&m->h, &n);
 	const mach_msg_audit_trailer_t *t = (const mach_msg_audit_trailer_t *)(m->b + ((m->h.msgh_size + 3) & ~3u));
-	if (m->h.msgh_id != DH_MSG_CONNECT_REPLY || m->h.msgh_size != sizeof *r || !(m->h.msgh_bits & MACH_MSGH_BITS_COMPLEX) ||
-	    r->b.msgh_descriptor_count != 1 || t->msgh_trailer_type != MACH_MSG_TRAILER_FORMAT_0 || t->msgh_trailer_size < sizeof *t ||
-	    t->msgh_audit.val[7] != pidversion) { mach_msg_destroy(&m->h); return DH_E_PROVIDER; }
-	return DH_OK;
+	if (m->h.msgh_id != id || m->h.msgh_size != size || !(m->h.msgh_bits & MACH_MSGH_BITS_COMPLEX) != !n_desc || n != n_desc) return 0;
+	if (t->msgh_trailer_type != MACH_MSG_TRAILER_FORMAT_0 || t->msgh_trailer_size < sizeof *t || t->msgh_audit.val[7] != pidversion) return 0;
+	for (uint32_t i = 0; i < n; i++)
+		if (d[i].type != MACH_MSG_PORT_DESCRIPTOR || (d[i].name != MACH_PORT_NULL && d[i].disposition != MACH_MSG_TYPE_MOVE_SEND)) return 0;
+	return 1;
+}
+
+// Not wall clock time, and like the kernel's own timeouts it stands still while the machine sleeps.
+static uint64_t now_ns(void) { mach_timebase_info_data_t tb; mach_timebase_info(&tb); return mach_absolute_time() * tb.numer / tb.denom; }
+static mach_msg_timeout_t left_ms(uint64_t end) { uint64_t t = now_ns(); return t >= end ? 0 : (mach_msg_timeout_t)((end - t + 999999) / 1000000); }
+
+int32_t dh_call_port(mach_port_t port, uint32_t pidversion, mach_msg_header_t *q, uint32_t size, uint32_t n_desc, dh_reply_buf *m)
+{
+	mach_port_t rp = MACH_PORT_NULL;
+	int32_t r = DH_E_PROVIDER;
+	uint32_t n, id = (uint32_t)q->msgh_id + 100;
+	uint64_t end = now_ns() + CALL_MS * 1000000ull;
+	mach_msg_port_descriptor_t *d = descs(q, &n);
+	kern_return_t kr = size + sizeof(mach_msg_audit_trailer_t) > sizeof *m || mach_port_allocate(self(), MACH_PORT_RIGHT_RECEIVE, &rp) ? KERN_RESOURCE_SHORTAGE : KERN_SUCCESS;
+	if (!kr) {
+		q->msgh_bits = (q->msgh_bits & MACH_MSGH_BITS_COMPLEX) | MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, MACH_MSG_TYPE_MAKE_SEND_ONCE);
+		q->msgh_remote_port = port; q->msgh_local_port = rp; q->msgh_voucher_port = MACH_PORT_NULL;
+		// After a signal the kernel hands the whole message back, every right in it as a MOVE, so it can be sent again as it is. Both loops end:
+		// with no time left the call does not wait, and only a wait can be interrupted.
+		while ((kr = mach_msg(q, MACH_SEND_MSG | MACH_SEND_TIMEOUT | MACH_SEND_INTERRUPT, q->msgh_size, 0, MACH_PORT_NULL, left_ms(end), MACH_PORT_NULL)) == MACH_SEND_INTERRUPTED) ;
+	}
+	if (kr && rp != MACH_PORT_NULL && MACH_MSGH_BITS_REMOTE(q->msgh_bits) != MACH_MSG_TYPE_COPY_SEND) { // handed back: a timeout, or the port died after or during a wait
+		mach_msg_destroy(q);
+		if (MACH_MSGH_BITS_LOCAL(q->msgh_bits) == MACH_MSG_TYPE_MOVE_SEND_ONCE) drop_send(q->msgh_local_port); // the unsent reply right comes back to us
+		r = kr == MACH_SEND_TIMED_OUT ? DH_E_TIMEOUT : kr == MACH_SEND_INVALID_DEST ? DH_CALL_DEAD_PORT : DH_E_PROVIDER;
+	} else if (kr) { // a dead port, or no message was built: nothing was taken. Any other error is a bad right in the request, a bug of the caller,
+		// and part of it may be gone: then a leak is safer than a second release
+		if (kr == MACH_SEND_INVALID_DEST || rp == MACH_PORT_NULL)
+			for (uint32_t i = 0; i < n; i++) if (d[i].disposition == MACH_MSG_TYPE_MOVE_SEND && MACH_PORT_VALID(d[i].name)) drop_send(d[i].name);
+		if (kr == MACH_SEND_INVALID_DEST) r = DH_CALL_DEAD_PORT;
+	} else {
+		while ((kr = mach_msg(&m->h, MACH_RCV_MSG | MACH_RCV_TIMEOUT | MACH_RCV_INTERRUPT | MACH_RCV_TRAILER_TYPE(MACH_MSG_TRAILER_FORMAT_0) | MACH_RCV_TRAILER_ELEMENTS(MACH_RCV_TRAILER_AUDIT),
+		                      0, sizeof *m, rp, left_ms(end), MACH_PORT_NULL)) == MACH_RCV_INTERRUPTED) ;
+		if (kr) r = kr == MACH_RCV_TIMED_OUT ? DH_E_TIMEOUT : DH_E_PROVIDER;
+		// Send-once and dead-name notifications on the reply right are unauthenticated: a squatter holding the service receive right can turn
+		// DH_E_PROVIDER into DH_E_PROVIDER_GONE. No connection results, so trust holds.
+		else if (m->h.msgh_id == MACH_NOTIFY_SEND_ONCE || m->h.msgh_id == MACH_NOTIFY_DEAD_NAME) { mach_msg_destroy(&m->h); r = DH_E_PROVIDER_GONE; }
+		else if (!reply_ok(m, pidversion, (int32_t)id, size, n_desc)) mach_msg_destroy(&m->h);
+		else {
+			if (MACH_PORT_VALID(m->h.msgh_remote_port)) drop_send(m->h.msgh_remote_port); // a right the provider put in the header
+			m->h.msgh_remote_port = MACH_PORT_NULL;
+			r = DH_OK;
+		}
+	}
+	drop_recv(rp);
+	return r;
+}
+
+// What a call returns whose connection ended under it: DH_E_HANDLE if this process closed it, as darlinghost.h promises, otherwise r.
+static int32_t ended(uint32_t conn, int32_t r, int dead)
+{
+	pthread_mutex_lock(&mu);
+	struct slot *s = find(conn);
+	if (s && dead) s->dead = 1;
+	pthread_mutex_unlock(&mu);
+	return s ? r : DH_E_HANDLE;
+}
+
+int32_t dh_call(uint32_t conn, mach_msg_header_t *q, uint32_t size, uint32_t n_desc, dh_reply_buf *m)
+{
+	mach_port_t port = MACH_PORT_NULL;
+	uint32_t pv = 0;
+	pthread_mutex_lock(&mu);
+	struct slot *s = find(conn);
+	int32_t r = !s ? DH_E_HANDLE : s->dead ? DH_E_PROVIDER_GONE : DH_OK;
+	if (!r) { // a reference of our own, so a dh_disconnect on another thread cannot free the name under us
+		if (mach_port_mod_refs(self(), s->port, MACH_PORT_RIGHT_SEND, 1)) { s->dead = 1; r = DH_E_PROVIDER_GONE; } // the port has died
+		else { port = s->port; pv = s->pidversion; }
+	}
+	pthread_mutex_unlock(&mu);
+	if (r) { // unsent: the request's rights are used up all the same
+		uint32_t n;
+		const mach_msg_port_descriptor_t *d = descs(q, &n);
+		for (uint32_t i = 0; i < n; i++) if (d[i].disposition == MACH_MSG_TYPE_MOVE_SEND && MACH_PORT_VALID(d[i].name)) drop_send(d[i].name);
+		return r;
+	}
+	r = dh_call_port(port, pv, q, size, n_desc, m);
+	drop_send(port);
+	if (r == DH_CALL_DEAD_PORT || r == DH_E_PROVIDER_GONE) return ended(conn, DH_E_PROVIDER_GONE, r == DH_CALL_DEAD_PORT);
+	if (r) return r == DH_E_TIMEOUT ? ended(conn, r, 0) : r;
+	int32_t st;
+	memcpy(&st, dh_reply_body(m, n_desc), sizeof st);
+	if (!st) return DH_OK;
+	mach_msg_destroy(&m->h);
+	if (st == DH_E_DISCONNECTED) return ended(conn, st, 0);
+	return st < 0 && st >= DH_E_PROVIDER_GONE ? st : DH_E_PROVIDER;
 }
 
 int32_t dh_connect(uint32_t api_version, uint32_t flags, uint32_t *conn, uint32_t *provider_version, uint32_t *provider_mode)
@@ -139,7 +230,7 @@ int32_t dh_connect(uint32_t api_version, uint32_t flags, uint32_t *conn, uint32_
 	uint32_t pv, idx = SLOTS;
 	if (!conn || !provider_version || !provider_mode || (flags & ~(DH_OFFSCREEN | DH_TEST))) return DH_E_INVAL;
 	if (parse_pv(getenv("DH_PROVIDER_PIDVERSION"), &pv)) return DH_E_PROVIDER;
-	mach_port_t svc = MACH_PORT_NULL, client = MACH_PORT_NULL, rp = MACH_PORT_NULL, cport = MACH_PORT_NULL;
+	mach_port_t svc = MACH_PORT_NULL, client = MACH_PORT_NULL, cport = MACH_PORT_NULL;
 	int32_t r = DH_E_PROVIDER;
 	pthread_mutex_lock(&mu);
 	for (uint32_t i = 0; i < SLOTS && idx == SLOTS; i++) if (tab[i].state == S_FREE) idx = i;
@@ -154,26 +245,14 @@ int32_t dh_connect(uint32_t api_version, uint32_t flags, uint32_t *conn, uint32_
 #else
 	if (lookup(&svc)) goto out;
 #endif
-	if (mach_port_allocate(self(), MACH_PORT_RIGHT_RECEIVE, &client) || mach_port_allocate(self(), MACH_PORT_RIGHT_RECEIVE, &rp)) goto out;
+	if (mach_port_allocate(self(), MACH_PORT_RIGHT_RECEIVE, &client)) goto out;
 	dh_msg_connect q = { 0 };
-	q.h.msgh_bits = MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, MACH_MSG_TYPE_MAKE_SEND_ONCE);
-	q.h.msgh_size = sizeof q; q.h.msgh_remote_port = svc; q.h.msgh_local_port = rp; q.h.msgh_id = DH_MSG_CONNECT;
+	q.h.msgh_bits = MACH_MSGH_BITS_COMPLEX; q.h.msgh_size = sizeof q; q.h.msgh_id = DH_MSG_CONNECT;
 	q.b.msgh_descriptor_count = 1;
 	q.client = (mach_msg_port_descriptor_t){ .name = client, .disposition = MACH_MSG_TYPE_MAKE_SEND, .type = MACH_MSG_PORT_DESCRIPTOR };
 	q.body = (dh_connect_body){ api_version, flags };
-	kern_return_t kr = mach_msg(&q.h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof q, 0, MACH_PORT_NULL, CALL_MS, MACH_PORT_NULL);
-	if (kr == MACH_SEND_TIMED_OUT || kr == MACH_SEND_INTERRUPTED) { // both hand every right back; the private libSystem does not retry after a signal
-		mach_msg_destroy(&q.h);
-		if (MACH_MSGH_BITS_LOCAL(q.h.msgh_bits) == MACH_MSG_TYPE_MOVE_SEND_ONCE) drop_send(q.h.msgh_local_port); // the unsent reply right comes back to us
-		if (kr == MACH_SEND_TIMED_OUT) r = DH_E_TIMEOUT;
-		goto out;
-	}
-	if (kr) goto out; // the right is not consumed on failure but the receive right is all we own, destroyed below
-	rcv_t m;
-	// Send-once and dead-name notifications on the reply right are unauthenticated: a squatter holding the service receive right can turn
-	// DH_E_PROVIDER into DH_E_PROVIDER_GONE. No connection results, so trust holds.
-	if ((r = await_reply(rp, &m, pv))) goto out;
-	if (MACH_PORT_VALID(m.h.msgh_remote_port)) { drop_send(m.h.msgh_remote_port); m.h.msgh_remote_port = MACH_PORT_NULL; } // a right the provider put in the header
+	dh_reply_buf m;
+	if ((r = dh_call_port(svc, pv, &q.h, sizeof(dh_msg_connect_reply), 1, &m))) { if (r == DH_CALL_DEAD_PORT) r = DH_E_PROVIDER; goto out; }
 	const dh_msg_connect_reply *rep = (const dh_msg_connect_reply *)&m;
 	cport = rep->conn.name;
 	if (rep->body.status) {
@@ -190,7 +269,7 @@ int32_t dh_connect(uint32_t api_version, uint32_t flags, uint32_t *conn, uint32_
 	*provider_version = rep->body.provider_version; *provider_mode = rep->body.provider_mode;
 	pthread_mutex_lock(&mu);
 	tab[idx].gen = (tab[idx].gen + 1) & 0xFFFFFFu ? (tab[idx].gen + 1) & 0xFFFFFFu : 1;
-	tab[idx].state = S_LIVE; tab[idx].dead = 0; tab[idx].port = cport; tab[idx].client = client;
+	tab[idx].state = S_LIVE; tab[idx].dead = 0; tab[idx].pidversion = pv; tab[idx].port = cport; tab[idx].client = client;
 	*conn = handle_of(idx);
 	pthread_mutex_unlock(&mu);
 	idx = SLOTS; cport = client = MACH_PORT_NULL; r = DH_OK; // now owned by the table
@@ -199,7 +278,7 @@ drop_reply:
 	cport = MACH_PORT_NULL; // the provider sent no usable right; a refused reply carries a NULL name
 	mach_msg_destroy(&m.h);
 out:
-	drop_recv(rp); drop_recv(client); drop_send(cport);
+	drop_recv(client); drop_send(cport);
 #ifndef DH_HOST_SIDE
 	drop_send(svc);
 #endif

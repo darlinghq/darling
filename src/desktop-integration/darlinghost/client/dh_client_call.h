@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// dh_client_call: the request and reply helper for the per-kind client files. Internal; the functions are not exported.
+// Each call allocates its own reply receive right and destroys it. Rule A12: never the thread's special reply port, mig_get_reply_port
+// or the SYNC options.
+#ifndef DH_CLIENT_CALL_H
+#define DH_CLIENT_CALL_H
+#include "dh_proto.h"
+#include <mach/mach.h>
+
+#define DH_HIDDEN __attribute__((visibility("hidden")))
+
+// The largest reply of any kind (vdec's 280-byte create reply included) plus the 52-byte audit trailer.
+typedef union { mach_msg_header_t h; char b[DH_REPLY_MAX + sizeof(mach_msg_audit_trailer_t)]; } dh_reply_buf;
+DH_STATIC_ASSERT(sizeof(mach_msg_audit_trailer_t) == 52 && sizeof(dh_reply_buf) >= 280 + 52, reply_buf);
+
+// Sends q to port and waits for the reply, at most 10 s in all; signals neither end nor extend that. The caller sets msgh_id, msgh_size, the complex bit, descriptors and body; the
+// helper sets the ports. The reply must have id msgh_id + 100, exactly size bytes and n_desc port descriptors (0: not complex), and come
+// from the process with this pidversion. DH_OK: *m holds it, and each of its send rights is the caller's to release. Otherwise nothing is
+// left in *m. After DH_E_TIMEOUT the request may still run, and what it made ends with the connection. Whatever the result, MOVE_SEND rights in q are used up. DH_E_PROVIDER_GONE: sent, but the provider died or dropped the request.
+// DH_CALL_DEAD_PORT, never returned by dh_call: not sent, because the port is dead.
+enum { DH_CALL_DEAD_PORT = -1000 };
+DH_HIDDEN int32_t dh_call_port(mach_port_t port, uint32_t pidversion, mach_msg_header_t *q, uint32_t size, uint32_t n_desc, dh_reply_buf *m);
+
+// The same on a connection, for replies whose body starts with a status: any status but DH_OK is returned with the reply
+// destroyed, words and rights: a caller that needs the words of an error reply uses dh_call_port.
+// DH_E_HANDLE if this process closed the connection meanwhile. If it closed only the channel, a waiting call gets DH_E_DISCONNECTED: the
+// kind's client file must turn that into DH_E_HANDLE with its own count of the calls in a channel.
+DH_HIDDEN int32_t dh_call(uint32_t conn, mach_msg_header_t *q, uint32_t size, uint32_t n_desc, dh_reply_buf *m);
+
+// The body, after the descriptors.
+static inline const void *dh_reply_body(const dh_reply_buf *m, uint32_t n_desc) { return m->b + sizeof(mach_msg_header_t) + (n_desc ? 4 + 12 * n_desc : 0); }
+// The name in descriptor i: test it with MACH_PORT_VALID, it is MACH_PORT_NULL if the provider set none and MACH_PORT_DEAD if the port has died.
+static inline mach_port_t dh_reply_port(const dh_reply_buf *m, uint32_t i) { return ((const mach_msg_port_descriptor_t *)(m->b + sizeof(mach_msg_header_t) + 4))[i].name; }
+
+#endif
