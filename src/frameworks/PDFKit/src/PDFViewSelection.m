@@ -82,7 +82,8 @@
 - (void)_darlingScrollToRect:(NSRect)rect onPage:(PDFPage *)page
 {
     NSScrollView *scroll = _darlingState != NULL ? _darlingState->scrollView : nil;
-    if ([scroll superview] != self)
+    // an observer of the page turn may have replaced the document
+    if ([scroll superview] != self || [[self document] indexForPage:page] == NSNotFound)
         return;
     NSRect target = [_documentView convertRect:[self convertRect:rect fromPage:page] fromView:self];
     NSClipView *clip = [scroll contentView];
@@ -109,6 +110,7 @@
     PDFPage *page = [[selection pages] count] > 0 ? [[selection pages] objectAtIndex:0] : nil;
     if (page == nil || document == nil || [document indexForPage:page] == NSNotFound)
         return;
+    [[selection retain] autorelease];
     [self _darlingPlaceIfStale];
     // a page that is not laid out is turned to first
     if (turn || ![self _darlingIsLaidOut:page])
@@ -123,6 +125,7 @@
 
 - (void)goToRect:(NSRect)rect onPage:(PDFPage *)page
 {
+    [[page retain] autorelease];
     PDFDocument *document = [self document];
     if (page == nil || document == nil || [document indexForPage:page] == NSNotFound ||
             !isfinite(rect.origin.x) || !isfinite(rect.origin.y) || !isfinite(rect.size.width) ||
@@ -132,8 +135,9 @@
     NSScrollView *scroll = _darlingState != NULL ? _darlingState->scrollView : nil;
     if ([scroll superview] == self && [self _darlingIsLaidOut:page]) {
         NSRect target = [_documentView convertRect:[self convertRect:rect fromPage:page] fromView:self];
-        // half a point of slack for what the conversions round
-        NSRect visible = NSInsetRect([[scroll contentView] bounds], -0.5, -0.5);
+        // half a view point of slack for rounding; the clip view's bounds are at scale 1
+        CGFloat slack = 0.5 / _scaleFactor;
+        NSRect visible = NSInsetRect([[scroll contentView] bounds], -slack, -slack);
         if (NSMinX(target) >= NSMinX(visible) && NSMaxX(target) <= NSMaxX(visible) &&
                 NSMinY(target) >= NSMinY(visible) && NSMaxY(target) <= NSMaxY(visible))
             return;
