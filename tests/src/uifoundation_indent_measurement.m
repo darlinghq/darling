@@ -103,6 +103,17 @@ int main(void) {
 
         }
 
+        // A right-to-left line is made of runs whose last one is not at its right end.
+        NSDictionary *helvetica = @{ NSFontAttributeName: [NSFont fontWithName: @"Helvetica" size: 12] };
+        NSString *hebrew = @"\u05e9\u05dc\u05d5\u05dd \u05e9\u05dc\u05d5\u05dd \u05e9\u05dc\u05d5\u05dd \u05e9\u05dc\u05d5\u05dd \u05e9\u05dc\u05d5\u05dd";
+        CGFloat hebrewWidth = [hebrew boundingRectWithSize: NSMakeSize(100, 0) options: NSStringDrawingUsesLineFragmentOrigin
+                                            attributes: helvetica].size.width;
+        CGFloat word = [@"\u05e9\u05dc\u05d5\u05dd" sizeWithAttributes: helvetica].width;
+        if (hebrewWidth < 2 * word) {
+            failures++;
+            printf("FAIL width of wrapped right-to-left text: %.2f, expected at least %.2f\n", hebrewWidth, 2 * word);
+        }
+
         printf("%s\n", failures ? "FAIL" : "PASS");
         return failures != 0;
     }
