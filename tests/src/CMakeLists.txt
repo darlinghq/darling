@@ -2339,11 +2339,48 @@ if (TARGET CoreRoutine AND TARGET GeoAnalytics AND TARGET MapsSupport AND TARGET
 	endforeach()
 endif()
 
+
 # AMPDesktopUI, for Music and TV
 if (TARGET AMPDesktopUI AND DARLING_ARCHS_64BIT)
 	darling_guest_test(private_stub_ampdesktopui DISPLAY ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES AppKit QuartzCore CoreGraphics)
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
 		add_dependencies(private_stub_ampdesktopui_${arch} AMPDesktopUI)
+	endforeach()
+endif()
+
+# Private frameworks of Maps, News and Weather
+if (TARGET MapsSync AND (TARGET swiftTeaFoundation OR TARGET TeaFoundation) AND DARLING_ARCHS_64BIT)
+	# The target of the framework has the other name when it has a Swift half.
+	if (TARGET swiftTeaFoundation)
+		set(tea_target swiftTeaFoundation)
+	else()
+		set(tea_target TeaFoundation)
+	endif()
+	darling_guest_test(private_stub_mapssync ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_mapssync_${arch} MapsSync ${tea_target})
+	endforeach()
+endif()
+
+# The Swift names of TeaFoundation
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftTeaFoundation AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	foreach (topic di async lifecycle collections)
+		add_darling_swift_object(teafoundation_${topic}_test PROGRAM
+			SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/teafoundation_${topic}_swift.swift"
+			MODULES Foundation Combine TeaFoundation
+			FLAGS -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap
+				-Xcc -fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/TeaFoundation/shim/module.modulemap)
+		set(test teafoundation_${topic}_swift_x86_64)
+		add_darling_executable(${test} ARCHS x86_64 SOURCES ${teafoundation_${topic}_test_OBJECT})
+		set_target_properties(${test} PROPERTIES LINKER_LANGUAGE C)
+		set_property(TARGET ${test} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${test} swiftTeaFoundation)
+		target_link_libraries(${test} swiftTeaFoundation swiftCombine Foundation objc "${swift_dir}/libswiftCore.dylib" swiftFoundation)
+		add_test(NAME ${test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${test}>)
+		set_tests_properties(${test} PROPERTIES TIMEOUT 120)
 	endforeach()
 endif()
 
