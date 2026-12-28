@@ -1084,7 +1084,8 @@ static CGFloat _glyphRunWidth(NSLayoutManager *self, NSFont *font, _UIFKerning k
     NSLog(@"returning location: %@", NSStringFromPoint(fragment->location));
 #endif
 
-    NSPoint location = fragment->location;
+    // The location is from the top of the line fragment; it is kept from the top of the container.
+    NSPoint location = NSMakePoint(fragment->location.x, fragment->location.y - fragment->rect.origin.y);
 
     // In a right-to-left run the glyphs on the left are those displayed there.
     if (!fragment->leftToRight) {
@@ -1515,7 +1516,7 @@ static CGFloat _glyphRunWidth(NSLayoutManager *self, NSFont *font, _UIFKerning k
         return;
     }
 
-    fragment->location = location;
+    fragment->location = NSMakePoint(location.x, fragment->rect.origin.y + location.y);
 }
 
 - (void) setExtraLineFragmentRect: (NSRect) fragmentRect
@@ -2909,7 +2910,7 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
                                                       effectiveRange: NULL];
     NSFont *font = [self _layoutFontForFont: NSFontAttributeInDictionary(attributes)];
     *height = ceilf([self _lineHeightForFont: font]);
-    CGFloat top = [self locationForGlyphAtIndex: glyphIndex].y - NSLineBaselineOffsetForFont(font);
+    CGFloat top = NSMinY(rect) + [self locationForGlyphAtIndex: glyphIndex].y - NSLineBaselineOffsetForFont(font);
     return NSMaxY(rect) - (top + *height);
 }
 

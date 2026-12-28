@@ -867,7 +867,7 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
             [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLineFragmentRect: _scanRect
                                   forGlyphRange: fragmentRange
                                        usedRect: fragmentRect];
-            [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLocation: _scanRect.origin
+            [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLocation: NSMakePoint(_scanRect.origin.x, 0)
                     forStartOfGlyphRange: fragmentRange];
         } else {
 #if DEBUG_GETLINEFRAGMENTRECT
@@ -1011,7 +1011,7 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
                 [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLineFragmentRect: rect
                                       forGlyphRange: range
                                            usedRect: usedRect];
-                [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLocation: currentLocation
+                [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLocation: NSMakePoint(currentLocation.x, 0)
                         forStartOfGlyphRange: range];
                 currentLocation.x += usedRect.size.width;
             }
@@ -1235,7 +1235,11 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
                                       forGlyphRange: range
                                            usedRect: usedRect];
             }
-            [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLocation: location forStartOfGlyphRange: range];
+            // location is from the top of the container, the layout manager takes it from the top of the line.
+            NSRect line = [UIF_EXTRA_NSTypesetter(self)->_layoutManager lineFragmentRectForGlyphAtIndex: range.location
+                                                                                       effectiveRange: NULL];
+            [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLocation: NSMakePoint(location.x, location.y - NSMinY(line))
+                    forStartOfGlyphRange: range];
         }
         // Some cleaning after we're done with the current line
         [_glyphRangesInLine removeAllRanges];
