@@ -13,8 +13,8 @@
 # comparison is not judged: the script says how many differences it did not judge and exits 77 (a skip), but a build,
 # binding or crash error still fails. --update rewrites the pins for this version, and refuses when they come from
 # another one unless --accept-os-version is given. cm_public_stubs.txt, the CoreMedia functions that the SDK declares
-# and CoreMedia.c only stubs out, works the same way by SDK version; there a listed name that is no longer a stub
-# always fails.
+# and CoreMedia.c only stubs out, works the same way by SDK version; a listed name that is no longer a stub
+# but still defined only prints a note, so that implementing a function needs no change here.
 # Environment: see common.sh, and COREMEDIA_FAKE_OS_VERSION and COREMEDIA_FAKE_SDK_VERSION to test the above.
 . "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
@@ -100,9 +100,18 @@ check_stubs() {
 	grep -ohE '^void\* CM[A-Za-z0-9_]*\(void\)' "$frameworks/CoreMedia/src/CoreMedia.c" | sed -e 's/^void\* //' \
 		-e 's/(void)$//' | sort -u >"$stubs"
 	grep -v '^#' "$here/cm_public_stubs.txt" | sort -u >"$listed"
-	if [ -n "$(comm -13 "$stubs" "$listed")" ]; then
-		fail "listed in cm_public_stubs.txt but no longer a stub: $(comm -13 "$stubs" "$listed" | head -5 | tr '\n' ' ')"
+	if ! [ -s "$stubs" ]; then
+		fail "found no stubs in CoreMedia.c: has their form changed?"
 		return
+	fi
+	if [ -n "$(comm -13 "$stubs" "$listed")" ]; then
+		nm -gU "$objs"/*.o 2>/dev/null | sed -n 's/^[0-9a-f]* T _//p' | sort -u >"$work/defined"
+		if [ -n "$(comm -13 "$stubs" "$listed" | comm -23 - "$work/defined")" ]; then
+			fail "listed in cm_public_stubs.txt but not defined any more: $(comm -13 "$stubs" "$listed" | comm -23 - "$work/defined" | head -5 | tr '\n' ' ')"
+			return
+		fi
+		echo "note: no longer a stub, can leave cm_public_stubs.txt: $(comm -13 "$stubs" "$listed" | tr '\n' ' ')"
+		comm -12 "$stubs" "$listed" >"$listed.left" && mv "$listed.left" "$listed"
 	fi
 	pinned_sdk=$(sed -n 's/^# SDK \(.*\)/\1/p' "$here/cm_public_stubs.txt")
 	this_sdk=$(sdk_version)
