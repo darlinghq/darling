@@ -19,6 +19,7 @@ error: the time they cover, the calls of each polling trap, how often `GetNextEv
 
 - Reasons overlap: one poll can count under several.
 - With windows of the window system `streak` says that the last activity was under 100 ms ago, and `direct-write` that the screen's memory was not known to be unchanged when the poll would have waited.
+- With a HIToolbox that lacks `_HIWaitNextEventFor`, no `GetNextEvent` waits.
 - `event` says that a poll returned an event and reset the streak; it does not explain that poll.
 - Only the main thread is counted, its callbacks included.
 - `gap-us` includes Darling's own work at the engine's event-poll slices and the SANE packs that the engine serves.

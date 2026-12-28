@@ -424,16 +424,13 @@ static void event_window(uint8_t *event)
 /* A program that waits for something to happen asks GetNextEvent again and again (Inside Macintosh volume I, Event Manager: "the program
    polls"), and on a Mac of the time that cost nothing but the processor's idle time. Here the polling is as much work as the program
    itself (the 68k code runs in an interpreter, each call crosses into the host), so a program that is only polling would use a whole
-   processor. A program is taken to be waiting when its last calls to GetNextEvent, one right after the other, found no event, and
-   between them it drew nothing, wrote nothing into the screen, and had little time (the time between the calls is short): then the
-   call waits for an event, as WaitNextEvent does with its sleep time, for two ticks at most, which ends at once when an event arrives. A
-   program that draws, or that works for longer between its polls, is not slowed.
-   With windows of the window system a program may also write into the screen's memory with no trap, so there the call waits only after
-   100 ms without drawing, events or a change of that memory, and only up to the next tick, which a program that paces by ticks sees.
-   It also does not wait when the program ran 1 ms or more itself since the last call returned, nor before
+   processor. A program is taken to be waiting when its last calls to GetNextEvent found no event and between them it drew nothing and
+   wrote nothing into the screen: 8 calls less than 20 ms apart on the classic screen, 100 ms of them with windows of the window system,
+   where a program may also write into the screen's memory with no trap. The call then waits for an event, but only up to the next tick,
+   which a program that paces by ticks sees. It does not wait when the program ran 1 ms or more itself since the last call returned, nor before
    its thread, the calls included, has used a quarter as much processor time since the last wait as that wait lasted, so that a program
    which computes between its polls keeps at least a fifth of its speed. */
-enum { IDLE_POLLS = 8, IDLE_POLL_BUSY_NS = 20000000, IDLE_WAIT_TICKS = 2 };
+enum { IDLE_POLLS = 8, IDLE_POLL_BUSY_NS = 20000000 };
 enum { IDLE_QUIET_NS = 100000000, IDLE_OWN_WORK_NS = 1000000, IDLE_RUN_SHARE = 4 };
 static unsigned idle_polls;
 static uint64_t last_poll_ns, quiet_since, last_look;
@@ -509,8 +506,9 @@ static int screen_memory_unchanged(void)
 	return unchanged;
 }
 
-static int program_is_waiting(int on)
+static int program_is_waiting(void)
 {
+	int on = _HIClassicScreenOn();
 	uint64_t now = monotonic_ns(), cpu = thread_cpu_ns(), own = cpu - poll_returned_cpu;
 	int busy = screen_changed || now - last_poll_ns >= IDLE_POLL_BUSY_NS;
 
@@ -533,9 +531,9 @@ static int program_is_waiting(int on)
 			classic_idle_trace_count(CLASSIC_IDLE_STREAK);
 		return 0;
 	}
-	if (!on && !has_timed_wait())
+	if (!has_timed_wait())
 		return 0;
-	if (!on && (own >= IDLE_OWN_WORK_NS || cpu - wait_ended_cpu < last_wait_ns / IDLE_RUN_SHARE))
+	if (own >= IDLE_OWN_WORK_NS || cpu - wait_ended_cpu < last_wait_ns / IDLE_RUN_SHARE)
 		return 0;
 	if (!on && (last_look <= quiet_since || now - last_look >= IDLE_QUIET_NS)) {
 		last_look = now;
@@ -562,14 +560,13 @@ static uint8_t wait_to_next_tick(int16_t mask, void *event)
 uint8_t classic_GetNextEvent(int16_t mask, void *event)
 {
 	uint8_t got;
-	int on = _HIClassicScreenOn();
 
-	if (program_is_waiting(on)) {
+	if (program_is_waiting()) {
 		if (classic_idle_traced)
 			classic_idle_trace_count(CLASSIC_IDLE_WAITED);
 		uint64_t start = monotonic_ns();
 
-		got = on ? WaitNextEvent(mask, event, IDLE_WAIT_TICKS, NULL) : wait_to_next_tick(mask, event);
+		got = wait_to_next_tick(mask, event);
 		last_poll_ns = monotonic_ns();
 		last_wait_ns = last_poll_ns - start;
 		wait_ended_cpu = thread_cpu_ns();

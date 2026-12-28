@@ -286,6 +286,7 @@ static uint64_t mock__CGSDisplayFramebufferWrites(uint32_t display) { (void)disp
 /* HIToolbox's wait for a time in seconds, which an event due within it ends; mock_wait_still leaves the clock as it is */
 static unsigned until_calls;
 static uint64_t until_us, event_at;
+static int16_t until_mask;
 static int mock_wait_still;
 static uint8_t give_event(int16_t mask, void *event);
 static uint8_t mock__HIWaitNextEventFor(int16_t mask, void *event, double seconds)
@@ -293,6 +294,7 @@ static uint8_t mock__HIWaitNextEventFor(int16_t mask, void *event, double second
 	uint64_t us = (uint64_t)(seconds * 1e6 + 0.5);
 
 	until_calls++;
+	until_mask = mask;
 	if (event_at && event_at <= fake_time_us + us) {
 		us = event_at - fake_time_us;
 		event_at = 0;
@@ -483,7 +485,7 @@ static void changed_poll(int check, int repaint, int flush, uint8_t *event)
 	mock_qd_flush = flush;
 	classic_screen_after();
 	mock_screen_repaint = mock_qd_flush = 0;
-	poll_empty(1, 1000, -1, event);
+	poll_empty(1, 500, -1, event);
 }
 
 static void *count_elsewhere(void *event)
@@ -561,9 +563,9 @@ static void test_idle_trace(uint8_t *event)
 	poll_empty(1, 20000, -1, event);
 	event_got = 1;
 	set_event(MOUSE_DOWN_EVT, NULL);
-	poll_empty(1, 1000, -1, event);  /* a streak of one poll, which returns an event */
+	poll_empty(1, 500, -1, event);  /* a streak of one poll, which returns an event */
 	event_got = 0;
-	poll_empty(8, 1000, -1, event);
+	poll_empty(8, 500, -1, event);
 	/* with windows of the window system: a written pixel refuses the first wait 100 ms after the event, the next one is taken */
 	mock_screen_on = 0;
 	mock_wait_still = 1;
@@ -575,11 +577,11 @@ static void test_idle_trace(uint8_t *event)
 	fake_time_us += 5000000;
 	classic_idle_trace_enter("Button");
 	classic_idle_trace_exit();
-	/* the 5 s, and the 311 ms of the gaps and polls above */
+	/* the 5 s, and the 320 ms of the gaps and polls above */
 	check_log("idle-trace: exact counts after 5 s", log_fd,
-		"classic-idle: interval-ms=5311\n"
+		"classic-idle: interval-ms=5320\n"
 		IDLE_POLLS_LINE(1, 2, 5, 4, 5, 6, 7, 8, 2, 1)
-		IDLE_WAIT_LINE(1, 3, 4, 2, 1, 58, 390)
+		IDLE_WAIT_LINE(1, 3, 4, 2, 1, 81, 367)
 		"classic-idle: gap-us <10=31 <30=1 <100=1 <150=1 <300=1 <1000=1 <5000=1 <20000=1 more=1\n");
 
 	traced_trap("TickCount", 4999999);
@@ -907,6 +909,7 @@ static void test_window_idle(uint8_t *event)
 	classic_screen_before();
 	classic_screen_after();
 	CHECK("window idle: the classic screen does not compose", compose_calls == before);
+	test_idle_limits(event);
 	mock_screen_on = 0;
 	fake_clock = 0;
 }
@@ -919,7 +922,7 @@ static void test_old_hitoolbox(uint8_t *event)
 	pid_t child;
 
 	for (old = 0; old < 2; old++)
-		for (screen = 0; screen < 1; screen++) {
+		for (screen = 0; screen < 2; screen++) {
 			fflush(stdout);
 			child = fork();
 			if (child == 0) {
@@ -941,6 +944,7 @@ static void test_old_hitoolbox(uint8_t *event)
 static void test_idle_wait(uint8_t *iw, uint8_t *is, uint8_t *event)
 {
 	struct timeval now_tv;
+	unsigned before, i;
 
 	__real_gettimeofday(&now_tv, NULL);
 	fake_time_us = (uint64_t)now_tv.tv_sec * 1000000ULL + (uint64_t)now_tv.tv_usec + 100000ULL;
@@ -952,57 +956,63 @@ static void test_idle_wait(uint8_t *iw, uint8_t *is, uint8_t *event)
 	mock_qd_flush = 0;
 	wne_advance_us = 0;
 
-	/* 2. Classic screen on: initial gap + 7 fast polls use GetNextEvent, 8th fast poll enters WaitNextEvent(sleep=2, NULL) */
+	/* 2. Classic screen on: initial gap + 7 fast polls use GetNextEvent, 8th fast poll waits up to the next tick */
 	mock_screen_on = 1;
 	fake_time_us += 30000;
 	reset_idle_counters();
-	poll_empty(8, 1000, 0xFFFF, event);
-	CHECK("idle-wait: gap plus first 7 fast empty polls stay on GetNextEvent", gne_calls == 8 && wne_calls == 0);
-	fake_time_us += 1000;
+	before = until_calls;
+	poll_empty(8, 500, 0xFFFF, event);
+	CHECK("idle-wait: gap plus first 7 fast empty polls stay on GetNextEvent", gne_calls == 8 && until_calls == before);
+	fake_time_us += 500;
 	classic_GetNextEvent(0x001F, event);
-	CHECK("idle-wait: 8th consecutive fast empty poll switches to WaitNextEvent(2 ticks, NULL)",
-		gne_calls == 8 && wne_calls == 1 && last_wne_mask == 0x001F && last_wne_sleep == 2 && last_wne_rgn == NULL);
+	CHECK("idle-wait: 8th consecutive fast empty poll waits for an event of its mask",
+		gne_calls == 8 && until_calls == before + 1 && wne_calls == 0 && until_mask == 0x001F);
 
-	/* Post-WaitNextEvent monotonic_ns refresh: sleeping 33 ms inside WaitNextEvent still stays idle on the next fast poll */
-	wne_advance_us = 33000;
-	fake_time_us += 1000;
-	classic_GetNextEvent(0xFFFF, event);
-	fake_time_us += 1000;
-	classic_GetNextEvent(0xFFFF, event);
-	CHECK("idle-wait: WaitNextEvent duration does not count as program work between polls", gne_calls == 8 && wne_calls == 3);
-	wne_advance_us = 0;
+	/* the time of the wait is not the program's: the polls after it still count as polling */
+	for (i = 0; i < 100; i++) {
+		fake_time_us += 500;
+		classic_GetNextEvent(0xFFFF, event);
+	}
+	CHECK("idle-wait: the wait itself does not count as program work between polls", gne_calls + until_calls == 109 && until_calls > 3);
 
+	mock_wait_still = 1;
+	poll_empty(40, 500, 0xFFFF, event);
 	/* 3. Event arrival resets idle_polls and still translates UPDATE_EVT window alias */
 	next_window = iw;
 	classic_NewWindow(is, NULL, NULL, 1, 0, NULL, 1, 0);
 	set_event(UPDATE_EVT, iw);
 	memset(event, 0, EVENT);
-	fake_time_us += 1000;
-	CHECK("idle-wait: WaitNextEvent return still maps update event storage",
-		classic_GetNextEvent(0xFFFF, event) == 1 && wne_calls == 4 && classic_get32(event + 2) == g(is));
+	fake_time_us += 500;
+	before = until_calls;
+	CHECK("idle-wait: a wait still maps update event storage",
+		classic_GetNextEvent(0xFFFF, event) == 1 && until_calls == before + 1 && classic_get32(event + 2) == g(is));
 	event_got = 0;
 	reset_idle_counters();
-	poll_empty(5, 1000, 0xFFFF, event);
+	before = until_calls;
+	poll_empty(5, 500, 0xFFFF, event);
 	set_event(MOUSE_DOWN_EVT, iw);
-	fake_time_us += 1000;
+	fake_time_us += 500;
 	classic_GetNextEvent(0xFFFF, event);
 	event_got = 0;
-	poll_empty(7, 1000, 0xFFFF, event);
-	CHECK("idle-wait: non-zero event on either branch resets idle count for 7 fast polls", gne_calls == 13 && wne_calls == 0);
-	fake_time_us += 1000;
+	poll_empty(7, 500, 0xFFFF, event);
+	CHECK("idle-wait: non-zero event on either branch resets idle count for 7 fast polls", gne_calls == 13 && until_calls == before);
+	fake_time_us += 500;
 	classic_GetNextEvent(0xFFFF, event);
-	CHECK("idle-wait: 8th fast empty poll after event re-enters WaitNextEvent", gne_calls == 13 && wne_calls == 1);
+	CHECK("idle-wait: 8th fast empty poll after event waits again", gne_calls == 13 && until_calls == before + 1);
 
 	/* 4. Busy-time threshold boundary: >= 20000 us resets, 19999 us counts as fast */
 	reset_idle_counters();
+	before = until_calls;
 	fake_time_us += 20000;
 	classic_GetNextEvent(0xFFFF, event);
-	CHECK("idle-wait: exact 20 ms gap resets idle count to GetNextEvent", gne_calls == 1 && wne_calls == 0);
-	poll_empty(7, 19999, 0xFFFF, event);
-	CHECK("idle-wait: 7 polls at 19999 us stay on GetNextEvent", gne_calls == 8 && wne_calls == 0);
+	CHECK("idle-wait: exact 20 ms gap resets idle count to GetNextEvent", gne_calls == 1 && until_calls == before);
+	poll_empty(6, 500, 0xFFFF, event);
 	fake_time_us += 19999;
 	classic_GetNextEvent(0xFFFF, event);
-	CHECK("idle-wait: 8th poll at 19999 us enters WaitNextEvent", gne_calls == 8 && wne_calls == 1);
+	CHECK("idle-wait: a poll 19999 us after the last one is one of the streak, but does not wait", gne_calls == 8 && until_calls == before);
+	fake_time_us += 500;
+	classic_GetNextEvent(0xFFFF, event);
+	CHECK("idle-wait: the next fast poll waits", gne_calls == 8 && until_calls == before + 1);
 
 	/* 5. Screen changes via _HIClassicScreenCheck, _HIClassicScreenRepaintChanged, and _QDFlushChangedPorts reset idle_polls */
 	mock_screen_check = 1;
@@ -1010,33 +1020,36 @@ static void test_idle_wait(uint8_t *iw, uint8_t *is, uint8_t *event)
 	mock_screen_check = 0;
 	classic_screen_after();
 	reset_idle_counters();
-	poll_empty(8, 1000, 0xFFFF, event);
-	CHECK("idle-wait: _HIClassicScreenCheck resets idle count", gne_calls == 8 && wne_calls == 0);
-	fake_time_us += 1000;
+	before = until_calls;
+	poll_empty(8, 500, 0xFFFF, event);
+	CHECK("idle-wait: _HIClassicScreenCheck resets idle count", gne_calls == 8 && until_calls == before);
+	fake_time_us += 500;
 	classic_GetNextEvent(0xFFFF, event);
-	CHECK("idle-wait: re-enters WaitNextEvent after _HIClassicScreenCheck reset", gne_calls == 8 && wne_calls == 1);
+	CHECK("idle-wait: waits again after _HIClassicScreenCheck reset", gne_calls == 8 && until_calls == before + 1);
 
 	mock_screen_repaint = 1;
 	classic_screen_before();
 	classic_screen_after();
 	mock_screen_repaint = 0;
 	reset_idle_counters();
-	poll_empty(8, 1000, 0xFFFF, event);
-	CHECK("idle-wait: _HIClassicScreenRepaintChanged resets idle count", gne_calls == 8 && wne_calls == 0);
-	fake_time_us += 1000;
+	before = until_calls;
+	poll_empty(8, 500, 0xFFFF, event);
+	CHECK("idle-wait: _HIClassicScreenRepaintChanged resets idle count", gne_calls == 8 && until_calls == before);
+	fake_time_us += 500;
 	classic_GetNextEvent(0xFFFF, event);
-	CHECK("idle-wait: re-enters WaitNextEvent after _HIClassicScreenRepaintChanged reset", gne_calls == 8 && wne_calls == 1);
+	CHECK("idle-wait: waits again after _HIClassicScreenRepaintChanged reset", gne_calls == 8 && until_calls == before + 1);
 
 	mock_qd_flush = 1;
 	classic_screen_before();
 	classic_screen_after();
 	mock_qd_flush = 0;
 	reset_idle_counters();
-	poll_empty(8, 1000, 0xFFFF, event);
-	CHECK("idle-wait: _QDFlushChangedPorts resets idle count", gne_calls == 8 && wne_calls == 0);
-	fake_time_us += 1000;
+	before = until_calls;
+	poll_empty(8, 500, 0xFFFF, event);
+	CHECK("idle-wait: _QDFlushChangedPorts resets idle count", gne_calls == 8 && until_calls == before);
+	fake_time_us += 500;
 	classic_GetNextEvent(0xFFFF, event);
-	CHECK("idle-wait: re-enters WaitNextEvent after _QDFlushChangedPorts reset", gne_calls == 8 && wne_calls == 1);
+	CHECK("idle-wait: waits again after _QDFlushChangedPorts reset", gne_calls == 8 && until_calls == before + 1);
 
 	/* 6. Nested screen_before/after does not read or paint the block until outermost depth 0 */
 	classic_screen_before();
@@ -1050,17 +1063,20 @@ static void test_idle_wait(uint8_t *iw, uint8_t *is, uint8_t *event)
 	mock_qd_flush = 0;
 	classic_screen_after();
 	reset_idle_counters();
-	fake_time_us += 1000;
+	before = until_calls;
+	fake_time_us += 500;
 	classic_GetNextEvent(0xFFFF, event);
-	CHECK("idle-wait: nested screen check/flush does not reset WaitNextEvent", gne_calls == 0 && wne_calls == 1);
+	CHECK("idle-wait: nested screen check/flush does not end the waiting", gne_calls == 0 && until_calls == before + 1);
 
 	/* 7. The classic screen's changes are known from its own checks: its memory is not looked at */
 	pixel_looks = 0;
 	mock_pixels[0] ^= 1;
 	reset_idle_counters();
-	poll_empty(2, 1000, 0xFFFF, event);
-	CHECK("idle-wait: the classic screen waits without a look at the memory", pixel_looks == 0 && wne_calls == 2);
+	before = until_calls;
+	poll_empty(2, 500, 0xFFFF, event);
+	CHECK("idle-wait: the classic screen waits without a look at the memory", pixel_looks == 0 && until_calls == before + 2);
 
+	mock_wait_still = 0;
 	classic_DisposeWindow(iw);
 	mock_screen_on = 0;
 	fake_clock = 0;
