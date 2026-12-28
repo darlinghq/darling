@@ -4309,3 +4309,6 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET StoreKit AND "x86_64" IN_LIST DARLING_ARCHS
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
 endif()
+
+# The volume sizes a program of the classic launch kind sees, and that a native program's are unchanged.
+darling_guest_test(file_manager_classic_volume_sizes LIBRARIES CoreServices)
