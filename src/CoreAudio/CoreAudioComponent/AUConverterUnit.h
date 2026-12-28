@@ -21,6 +21,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define AUCONVERTERUNIT_H
 #include "AUBase.h"
 #include <AudioToolbox/AudioConverter.h>
+#include <atomic>
 
 // 'aufc'/'conv'/'appl' -- generic format converter, wrapping the public
 // AudioConverter API (AudioConverterNew/AudioConverterFillComplexBuffer)
@@ -36,6 +37,7 @@ public:
 
 	OSStatus Initialize() override;
 	void Cleanup() override;
+	OSStatus Reset(AudioUnitScope inScope, AudioUnitElement inElement) override;
 	OSStatus Render(AudioUnitRenderActionFlags& ioActionFlags, const AudioTimeStamp& inTimeStamp, UInt32 inNumberFrames) override;
 
 private:
@@ -43,6 +45,8 @@ private:
 		AudioStreamPacketDescription** outDataPacketDescription, void* inUserData);
 
 	AudioConverterRef m_converter = nullptr;
+	// Render takes no lock, so Reset leaves the converter to it
+	std::atomic<bool> m_resetConverter{false};
 	AudioUnitRenderActionFlags* m_pullActionFlags = nullptr;
 	AudioTimeStamp m_pullTimeStamp = {};
 };
