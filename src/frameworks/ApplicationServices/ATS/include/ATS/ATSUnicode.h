@@ -56,6 +56,48 @@ struct ATSTrapezoid {
 };
 typedef struct ATSTrapezoid ATSTrapezoid;
 
+typedef UInt16 ATSUCursorMovementType;
+enum {
+	kATSUByCharacter = 0,
+	kATSUByTypographicCluster = 1,
+	kATSUByWord = 2,
+	kATSUByCharacterCluster = 3,
+	kATSUByCluster = 1,
+};
+
+struct ATSURGBAlphaColor {
+	float red;
+	float green;
+	float blue;
+	float alpha;
+};
+typedef struct ATSURGBAlphaColor ATSURGBAlphaColor;
+typedef ATSURGBAlphaColor ATSUBackgroundColor;
+
+typedef UInt32 ATSUHighlightMethod;
+enum {
+	kInvertHighlighting = 0,
+	kRedrawHighlighting = 1,
+};
+
+typedef UInt32 ATSUBackgroundDataType;
+enum {
+	kATSUBackgroundColor = 0,
+	kATSUBackgroundCallback = 1,
+};
+
+union ATSUBackgroundData {
+	ATSUBackgroundColor backgroundColor;
+	void *backgroundUPP;
+};
+typedef union ATSUBackgroundData ATSUBackgroundData;
+
+struct ATSUUnhighlightData {
+	ATSUBackgroundDataType dataType;
+	ATSUBackgroundData unhighlightData;
+};
+typedef struct ATSUUnhighlightData ATSUUnhighlightData;
+
 enum {
 	kATSUDefaultFontFallbacks = 0,
 	kATSULastResortOnlyFallback = 1,
@@ -135,6 +177,7 @@ enum {
 
 enum {
 	kATSUFromTextBeginning = 0xFFFFFFFFUL,
+	kATSUClearAll = 0xFFFFFFFFUL,
 	kATSUToTextEnd = 0xFFFFFFFFUL,
 	kATSUUseGrafPortPenLoc = 0xFFFFFFFFUL,
 	kATSUInvalidFontID = 0,
@@ -254,6 +297,59 @@ OSStatus ATSUOffsetToPosition(ATSUTextLayout iTextLayout, UniCharArrayOffset iOf
 		ATSUCaret *oSecondCaret, Boolean *oCaretIsSplit);
 OSStatus ATSUPositionToOffset(ATSUTextLayout iTextLayout, ATSUTextMeasurement iLocationX, ATSUTextMeasurement iLocationY,
 		UniCharArrayOffset *ioPrimaryOffset, Boolean *oIsLeading, UniCharArrayOffset *oSecondaryOffset);
+
+OSStatus ATSUBatchBreakLines(ATSUTextLayout iTextLayout, UniCharArrayOffset iRangeStart, UniCharCount iRangeLength,
+		ATSUTextMeasurement iLineWidth, ItemCount *oBreakCount);
+
+// ---------------------------------------------------------------- object state
+OSStatus ATSUSetStyleRefCon(ATSUStyle iStyle, URefCon iRefCon);
+OSStatus ATSUGetStyleRefCon(ATSUStyle iStyle, URefCon *oRefCon);
+OSStatus ATSUStyleIsEmpty(ATSUStyle iStyle, Boolean *oIsClear);
+OSStatus ATSUSetTextLayoutRefCon(ATSUTextLayout iTextLayout, URefCon iRefCon);
+OSStatus ATSUGetTextLayoutRefCon(ATSUTextLayout iTextLayout, URefCon *oRefCon);
+OSStatus ATSUGetTransientFontMatching(ATSUTextLayout iTextLayout, Boolean *oTransientFontMatching);
+OSStatus ATSUClearLayoutCache(ATSUTextLayout iTextLayout, UniCharArrayOffset iLineStart);
+OSStatus ATSUClearLayoutControls(ATSUTextLayout iTextLayout, ItemCount iTagCount, const ATSUAttributeTag iTag[]);
+OSStatus ATSUClearLineControls(ATSUTextLayout iTextLayout, UniCharArrayOffset iLineStart, ItemCount iTagCount,
+		const ATSUAttributeTag iTag[]);
+OSStatus ATSUGetAllLayoutControls(ATSUTextLayout iTextLayout, ATSUAttributeInfo oAttributeInfoArray[],
+		ItemCount iTagValuePairArraySize, ItemCount *oTagValuePairCount);
+OSStatus ATSUGetAllLineControls(ATSUTextLayout iTextLayout, UniCharArrayOffset iLineStart, ATSUAttributeInfo oAttributeInfoArray[],
+		ItemCount iTagValuePairArraySize, ItemCount *oTagValuePairCount);
+OSStatus ATSUGetContinuousAttributes(ATSUTextLayout iTextLayout, UniCharArrayOffset iOffset, UniCharCount iLength,
+		ATSUStyle oStyle);
+
+// ---------------------------------------------------------------- cursor movement
+OSStatus ATSUNextCursorPosition(ATSUTextLayout iTextLayout, UniCharArrayOffset iOldOffset, ATSUCursorMovementType iMovementType,
+		UniCharArrayOffset *oNewOffset);
+OSStatus ATSUPreviousCursorPosition(ATSUTextLayout iTextLayout, UniCharArrayOffset iOldOffset,
+		ATSUCursorMovementType iMovementType, UniCharArrayOffset *oNewOffset);
+OSStatus ATSURightwardCursorPosition(ATSUTextLayout iTextLayout, UniCharArrayOffset iOldOffset,
+		ATSUCursorMovementType iMovementType, UniCharArrayOffset *oNewOffset);
+OSStatus ATSULeftwardCursorPosition(ATSUTextLayout iTextLayout, UniCharArrayOffset iOldOffset,
+		ATSUCursorMovementType iMovementType, UniCharArrayOffset *oNewOffset);
+OSStatus ATSUOffsetToCursorPosition(ATSUTextLayout iTextLayout, UniCharArrayOffset iOffset, Boolean iIsLeading,
+		ATSUCursorMovementType iMovementType, ATSUCaret *oMainCaret, ATSUCaret *oSecondCaret, Boolean *oCaretIsSplit);
+OSStatus ATSUPositionToCursorOffset(ATSUTextLayout iTextLayout, ATSUTextMeasurement iLocationX, ATSUTextMeasurement iLocationY,
+		ATSUCursorMovementType iMovementType, UniCharArrayOffset *ioPrimaryOffset, Boolean *oIsLeading,
+		UniCharArrayOffset *oSecondaryOffset);
+
+#ifndef __LP64__
+// ---------------------------------------------------------------- highlighting
+typedef struct MacRegion **RgnHandle;  // as in QD/QD.h, which includes this header by way of ATS.h
+
+OSStatus ATSUGetTextHighlight(ATSUTextLayout iTextLayout, ATSUTextMeasurement iTextBasePointX,
+		ATSUTextMeasurement iTextBasePointY, UniCharArrayOffset iHighlightStart, UniCharCount iHighlightLength,
+		RgnHandle oHighlightRegion);
+OSStatus ATSUHighlightText(ATSUTextLayout iTextLayout, ATSUTextMeasurement iTextBasePointX, ATSUTextMeasurement iTextBasePointY,
+		UniCharArrayOffset iHighlightStart, UniCharCount iHighlightLength);
+OSStatus ATSUUnhighlightText(ATSUTextLayout iTextLayout, ATSUTextMeasurement iTextBasePointX,
+		ATSUTextMeasurement iTextBasePointY, UniCharArrayOffset iHighlightStart, UniCharCount iHighlightLength);
+OSStatus ATSUHighlightInactiveText(ATSUTextLayout iTextLayout, ATSUTextMeasurement iTextBasePointX,
+		ATSUTextMeasurement iTextBasePointY, UniCharArrayOffset iHighlightStart, UniCharCount iHighlightLength);
+OSStatus ATSUSetHighlightingMethod(ATSUTextLayout iTextLayout, ATSUHighlightMethod iMethod,
+		const ATSUUnhighlightData *iUnhighlightData);
+#endif
 
 // ---------------------------------------------------------------- fonts
 OSStatus ATSUFontCount(ItemCount *oFontCount);
