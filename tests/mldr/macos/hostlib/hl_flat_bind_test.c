@@ -11,14 +11,14 @@ extern const struct emu_hl_library emu_hl_lib_trivial;
 static int checks, bad;
 #define CHECK(c) do { checks++; if (!(c)) { bad++; printf("FAIL line %d: %s\n", __LINE__, #c); } } while (0)
 
-static struct emu_hl_type types[80];
-static struct emu_hl_field fields[16];
+static struct emu_hl_type types[128];
+static struct emu_hl_field fields[32];
 static uint16_t params[160];
 static struct emu_hl_ann anns[64];
-static struct emu_hl_func funcs[48];
+static struct emu_hl_func funcs[64];
 static char strings[2048] = "";
 static size_t nt, nf, np, na, nfn, ns = 1;
-static const char *want[48];
+static const char *want[64];
 
 static unsigned T(unsigned kind, unsigned flags, unsigned ref, unsigned first, unsigned count, unsigned sz)
 {
@@ -70,6 +70,16 @@ int main(void)
 	types[ssz].size[EMU_HL_ABI_X86_64] = 12;
 	unsigned ARR = T(EMU_HL_ARRAY, 0, S2, 0, 2, 4);
 	unsigned sarr = T(EMU_HL_STRUCT, 0, 0, (unsigned)nf, 1, 4); FLD(ARR, 0, 0, 0, 0);
+	/* arrays in a struct: only bytes and 32-bit integers, of a known length */
+	unsigned A8 = T(EMU_HL_ARRAY, 0, L, 0, 2, 16), AA = T(EMU_HL_ARRAY, 0, ARR, 0, 2, 8), A0 = T(EMU_HL_ARRAY, 0, I, 0, 0, 0);
+	unsigned AC0 = T(EMU_HL_ARRAY, 0, C, 0, 0, 0), A3 = T(EMU_HL_ARRAY, 0, S3, 0, 2, 6);
+	unsigned sa8 = T(EMU_HL_STRUCT, 0, 0, (unsigned)nf, 1, 16); FLD(A8, 0, 0, 0, 0);
+	unsigned saa = T(EMU_HL_STRUCT, 0, 0, (unsigned)nf, 1, 8); FLD(AA, 0, 0, 0, 0);
+	unsigned sa0 = T(EMU_HL_STRUCT, 0, 0, (unsigned)nf, 1, 4); FLD(A0, 0, 0, 0, 0);
+	unsigned sac0 = T(EMU_HL_STRUCT, 0, 0, (unsigned)nf, 1, 4); FLD(AC0, 0, 0, 0, 0);
+	unsigned sa3 = T(EMU_HL_STRUCT, 0, 0, (unsigned)nf, 1, 6); FLD(A3, 0, 0, 0, 0);
+	unsigned AI = T(EMU_HL_ARRAY, 0, I, 0, 3, 12), AU = T(EMU_HL_ARRAY, 0, U, 0, 2, 8), AB = T(EMU_HL_ARRAY, 0, C, 0, 4, 4);
+	unsigned sai = T(EMU_HL_STRUCT, 0, 0, (unsigned)nf, 3, 24); FLD(AI, 0, 0, 0, 0); FLD(AU, 0, 0, 96, 96); FLD(AB, 0, 0, 160, 160);
 	unsigned sok = T(EMU_HL_STRUCT, 0, 0, (unsigned)nf, 2, 8); FLD(I, 0, 0, 0, 0); FLD(S2, 0, 0, 32, 32);
 
 	/* refused: the reason is a piece of the message */
@@ -100,7 +110,12 @@ int main(void)
 	F("r_offs", I, 0, "offset differs", 1, P(soff, 0));
 	F("r_size", I, 0, "struct size differs", 1, P(ssz, 0));
 	F("r_f8", I, 0, "8-byte field", 1, P(s8, 0));
-	F("r_arr16", I, 0, "not an integer", 1, P(sarr, 0));
+	F("r_arr16", I, 0, "array element is not", 1, P(sarr, 0));
+	F("r_arr8", I, 0, "array element is not", 1, P(sa8, 0));
+	F("r_arr3", I, 0, "array element is not", 1, P(sa3, 0));
+	F("r_arrarr", I, 0, "array element is not", 1, P(saa, 0));
+	F("r_arr0", I, 0, "unknown length", 1, P(sa0, 0));
+	F("r_arrc0", I, 0, "unknown length", 1, P(sac0, 0));
 	F("r_fptr", I, 0, "not an integer", 1, P(sptr, 0));
 	F("r_f3", I, 0, "1, 2 or 4", 1, P(s3, 0));
 	F("r_big", I, 0, "too large", 1, P(sbig, 0));
@@ -113,6 +128,7 @@ int main(void)
 	F("a_str", I, 0, 0, 1, PCC); A(1, EMU_HL_A_STRING, 0);
 	F("a_ints", U, 0, 0, 3, I, U, PI); A(3, EMU_HL_A_OUT, 0);
 	F("a_rec", I, 0, 0, 1, P(sok, 0));
+	F("a_recarr", I, 0, 0, 1, P(sai, 0));
 
 	const struct emu_hl_library lib = { .name = "bad", .soname = "bad", .strings = strings, .types = types, .ntypes = nt,
 		.fields = fields, .params = params, .anns = anns, .funcs = funcs, .nfuncs = nfn };
@@ -136,6 +152,7 @@ int main(void)
 		{ 3, 1, { { HL_P_STR, HL_ACC_R, 0, 0 } } },
 		{ 4, 3, { { HL_P_INT_S, 0, 0, 0 }, { HL_P_INT_U, 0, 0, 0 }, { HL_P_ONE, HL_ACC_W, 0, 4 } } },
 		{ 5, 1, { { HL_P_REC, HL_ACC_R | HL_ACC_W, 0, 8 } } },
+		{ 6, 1, { { HL_P_REC, HL_ACC_R | HL_ACC_W, 0, 24 } } },
 	};
 	for (size_t k = 0; k < sizeof ok / sizeof *ok; k++) {
 		CHECK(hl_bind(&lib, nrefused + ok[k].i, EMU_HL_ABI_I386, &b, err, sizeof err) == 0 && b.nargs == ok[k].n);
@@ -144,6 +161,8 @@ int main(void)
 			CHECK(b.p[j].kind == e->kind && b.p[j].acc == e->acc && b.p[j].len_arg == e->len_arg && b.p[j].size == e->size);
 		}
 	}
+	for (int abi = 0; abi < 3; abi++) /* a struct with arrays binds on every guest ABI */
+		CHECK(hl_bind(&lib, nrefused + 6, abi, &b, err, sizeof err) == 0);
 	/* the trivial provider's functions: the shape of the ones with a length, a string, a struct and out values */
 	const struct { const char *n; unsigned j; struct hl_param p; } tv[] = {
 		{ "th_sum", 0, { HL_P_BUF, HL_ACC_R, 1, 0 } }, { "th_sum", 2, { HL_P_ONE, HL_ACC_W, 0, 4 } },
@@ -151,7 +170,7 @@ int main(void)
 		{ "th_fill", 0, { HL_P_REC, HL_ACC_W, 0, 16 } }, { "th_scale", 0, { HL_P_REC, HL_ACC_R | HL_ACC_W, 0, 16 } },
 		{ "th_scale", 1, { HL_P_INT_S, 0, 0, 0 } }, { "th_strlen", 0, { HL_P_STR, HL_ACC_R, 0, 0 } },
 		{ "th_add", 2, { HL_P_ONE, HL_ACC_W, 0, 4 } }, { "th_open", 0, { HL_P_INT_S, 0, 0, 0 } },
-		{ "th_wait", 1, { HL_P_INT_U, 0, 0, 0 } },
+		{ "th_wait", 1, { HL_P_INT_U, 0, 0, 0 } }, { "th_planes", 0, { HL_P_REC, HL_ACC_R | HL_ACC_W, 0, 28 } },
 	};
 	for (size_t k = 0; k < sizeof tv / sizeof *tv; k++) {
 		int fi = hl_find(&emu_hl_lib_trivial, tv[k].n);

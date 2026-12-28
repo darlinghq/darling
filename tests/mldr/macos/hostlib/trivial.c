@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The provider the hostlib bridge tests call: libtrivial.dylib, on the host. Every function is flat (int32 status,
  * values in out parameters) so the bridge's flat marshaller can carry it; the prototypes are in
- * trivial.h, which trivial.hostlib includes and trivial_gen_check.py checks gen/trivial.c against. */
+ * trivial.h, which trivial.hostlib includes and hostlib_gen_check.py checks gen/trivial.c against. */
 #include "trivial.h"
 #include <malloc/malloc.h>
 #include <pthread.h>
@@ -117,6 +117,18 @@ int32_t th_scale(struct th_rec *r, int32_t k)
 	r->a = (int32_t)((uint32_t)r->a * m); r->b *= m;
 	r->c = (int16_t)((uint32_t)r->c * m); r->d = (int16_t)((uint32_t)r->d * m);
 	for (int i = 0; i < 4; i++) r->e[i] = (uint8_t)(r->e[i] * m);
+	return 0;
+}
+
+/* Adds the index to every element of both arrays, so a swap that is wrong for one element shows. */
+int32_t th_planes(struct th_pl *p)
+{
+	if (!p) return TH_E_INVAL;
+	th_last = p;
+	for (uint32_t i = 0; i < 3; i++) {
+		p->off[i] += i;
+		p->row[i] += (int32_t)i;
+	}
 	return 0;
 }
 

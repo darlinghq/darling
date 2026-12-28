@@ -37,4 +37,4 @@ for bad in nohash unsorted twohash; do
 done
 echo "ok: stubgen refuses a missing hash, a second hash and unsorted names"
 
-python3 -I "$HERE/trivial_gen_check.py"
+python3 -I "$HERE/hostlib_gen_check.py" trivial

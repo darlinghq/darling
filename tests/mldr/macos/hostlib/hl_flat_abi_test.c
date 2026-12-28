@@ -249,6 +249,10 @@ int main(int argc, char **argv)
 	CHECK(m[HI + 0x500c] == 0xa0 && *(int16_t *)(m + HI + 0x5008) == -3);
 	CHECK(x64("th_add", 2, (uint32_t)-5, HI + 0x1000, 0) == 0 && (int32_t)rd32(HI + 0x1000) == -3);
 	CHECK(x64("th_add", 1, 1, 6ull << 30, 0) == HL_E_FAULT && x64("th_add", 1, 1, size - 2, 0) == HL_E_FAULT);
+	{ static const uint32_t in[7] = { 7, 0x100, 0x200, 0x300, 1000, 2000, 3000 }; /* arrays of 32-bit integers, above 4 GiB */
+	  memcpy(m + HI + 0x6100, in, sizeof in);
+	  CHECK(x64("th_planes", HI + 0x6100, 0, 0, 0) == 0 && rd32(HI + 0x6100) == 7 && rd32(HI + 0x6108) == 0x201
+		&& rd32(HI + 0x610c) == 0x302 && rd32(HI + 0x6114) == 2001 && rd32(HI + 0x6118) == 3002); }
 	CHECK(x64("th_open", 3, HI + 0x1100, 0, 0) == 0);
 	uint32_t h = rd32(HI + 0x1100);
 	CHECK(x64("th_wait", h, 1000000, 0, 0) == 0);
@@ -266,6 +270,11 @@ int main(int argc, char **argv)
 	  static const uint8_t want[16] = { 0, 0, 0, 15, 0, 0, 0, 21, 0xff, 0xfa, 0, 9, 3, 6, 9, 12 };
 	  memcpy(m + 0x4100, in, 16);
 	  CHECK(ppc("th_scale", 0x4100, 3, 0, 0) == 0 && memcmp(m + 0x4100, want, 16) == 0); }
+	{ /* big-endian arrays: every element swapped on its own, in order (distinct values show a wrong swap) */
+	  static const uint8_t in[28] = { 0, 0, 0, 7, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 0x03, 0xe8, 0, 0, 0x07, 0xd0, 0, 0, 0x0b, 0xb8 };
+	  static const uint8_t want[28] = { 0, 0, 0, 7, 0, 0, 1, 0, 0, 0, 2, 1, 0, 0, 3, 2, 0, 0, 0x03, 0xe8, 0, 0, 0x07, 0xd1, 0, 0, 0x0b, 0xba };
+	  memcpy(m + 0x4200, in, 28);
+	  CHECK(ppc("th_planes", 0x4200, 0, 0, 0) == 0 && memcmp(m + 0x4200, want, 28) == 0); }
 	memcpy(m + 0x2200, "\x01\x02\x03\x04\x05\x06\x07\x08\x09", 9);
 	CHECK(ppc("th_sum", 0x2200, 9, 0x1000, 0) == 0 && rbe32(0x1000) == 45);
 	memcpy(m + 0x2300, "hello", 6);

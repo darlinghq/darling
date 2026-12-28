@@ -34,6 +34,12 @@ MUT = [
  ("a NULL resolve is accepted", M + "hl_bind.c", '\tif (!resolve) { snprintf(err, en, "no provider resolve step"); return -1; }\n', "", "host_legs.sh", 'strstr(err, "no provider resolve step")'),
  ("the provider is looked up with RTLD_SELF", M + "hl_bind.c", "dlsym(RTLD_MAIN_ONLY, name))", "dlsym(RTLD_SELF, name))", "host_legs.sh", 'strstr(err, "write")'),
  ("the wrong ABI is stored for the table", M + "hl_bind.c", "t->abi = abi;", "t->abi = EMU_HL_ABI_X86_64;", "host_legs.sh", "f.mark == EMU_HL_ABI_I386 + 1"),
+ ("a ppc array is swapped as one value", M + "hl_flat.c", "const unsigned w = (arr ? ty(b->lib, ft->ref) : ft)->size[EMU_HL_ABI_PPC32];\n\t\tif (w > 1)\n\t\t\tfor (uint32_t e = 0; e < (arr ? ft->count : 1); e++)", "const unsigned w = ft->size[EMU_HL_ABI_PPC32];\n\t\tif (w > 1)\n\t\t\tfor (uint32_t e = 0; e < (arr ? 1 : 1); e++)", "host_legs.sh", 'ppc("th_planes", 0x4200'),
+ ("the last element of a ppc array is not swapped", M + "hl_flat.c", "e < (arr ? ft->count : 1)", "e < (arr ? ft->count - 1 : 1)", "host_legs.sh", 'ppc("th_planes", 0x4200'),
+ ("an array of 2-byte elements is accepted", M + "hl_flat.c", "int4(ty(l, ft->ref), abi)) continue;", "ty(l, ft->ref)->size[abi] <= 4) continue;", "host_legs.sh", "r_arr16:"),
+ ("an array of unknown length is accepted", M + "hl_flat.c", '\t\t\tif (!ft->count) return "array of unknown length";\n', "", "host_legs.sh", "r_arr0:"),
+ ("the table array count is off by one", T + "/gen/trivial.c", "{ EMU_HL_ARRAY, EMU_HL_F_SAME, 5, 0, 3, { 12, 12, 12 }", "{ EMU_HL_ARRAY, EMU_HL_F_SAME, 5, 0, 2, { 12, 12, 12 }", "host_legs.sh", 'ppc("th_planes", 0x4200'),
+ ("an array's i386 alignment is wrong", T + "/gen/trivial.c", "{ 12, 12, 12 }, { 4, 4, 4 }, 265 /* unsigned int[3] */", "{ 12, 12, 12 }, { 1, 4, 4 }, 265 /* unsigned int[3] */", "host_legs.sh", "gen/trivial.c differs"),
 ]
 
 def sh(cmd, env, cwd):

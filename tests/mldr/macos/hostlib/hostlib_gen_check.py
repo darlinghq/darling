@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Checks that gen/trivial.c is what hostlib-gen.py would write for trivial.hostlib and trivial.h.
+"""Checks that gen/LIB.c is what hostlib-gen.py would write for LIB.hostlib and LIB.h.
 
-    trivial_gen_check.py [<dir> | --write]
+    hostlib_gen_check.py LIB [<dir> | --write]
 
-hostlib-gen.py needs clang.cindex and Linux's nm -D, so on macOS gen/trivial.c is written by hand in the generator's
+hostlib-gen.py needs clang.cindex and Linux's nm -D, so on macOS gen/LIB.c is written by hand in the generator's
 format (--write rewrites it from the model below). This rebuilds the table from the header's prototypes and the
-.hostlib file's annotations in the generator's order, takes the struct's layouts from the compilers (i386 and x86_64
+.hostlib file's annotations in the generator's order, takes the structs' layouts from the compilers (i386 and x86_64
 with Apple clang, ppc32 with the Darwin powerpc-apple-darwin8-gcc under $PPC_PREFIX, found as ppcguest/run.sh finds it,
-its sizes read back from a const table in the assembly), builds trivial.c and requires its exports to be exactly the
+its sizes read back from a const table in the assembly), builds LIB.c and requires its exports to be exactly the
 functions, and fails on any difference, also when a toolchain is missing. It models only this library's vocabulary
-(int32/uint32/uint8 scalars, pointers, one flat struct) and, like the generator, dies on anything outside it: a header
+(int32/uint32/uint8 scalars, pointers, flat structs with scalars and arrays of them) and, like the generator, dies on anything outside it: a header
 line it does not know, an annotation of an unknown function or argument. Exit 0 equal, 1 different, 2 unusable.
 
 The generated file includes emu_hostlib.h by a path from tests/mldr/macos/hostlib/gen, which is where it lives."""
@@ -21,7 +21,8 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ARGS = sys.argv[1:]
+LIB = sys.argv[1] if len(sys.argv) > 1 else ""
+ARGS = sys.argv[2:]
 WRITE = ARGS == ["--write"]
 D = ARGS[0] if len(ARGS) == 1 and not WRITE else HERE
 PPC_PREFIX = os.environ.get("PPC_PREFIX", os.path.expanduser("~/src/darling/build-macos/toolchain/prefix"))
@@ -34,14 +35,14 @@ W = {"in": "EMU_HL_A_IN", "out": "EMU_HL_A_OUT", "inout": "EMU_HL_A_INOUT", "str
 
 # One row per guest ABI: the column of the tables, the size of a pointer, and how the compiler is asked for a layout.
 # A new ABI is a new row (and a new column in emu_hostlib.h).
-ABIS = [("i386", 4, lambda st, mem: layout("i386-apple-macos10.6", ["clang"], st)),
-        ("x86_64", 8, lambda st, mem: layout("x86_64-apple-macos10.6", ["clang"], st)),
-        ("ppc32", 4, lambda st, mem: ppc_layout(st, mem))]
+ABIS = [("i386", 4, lambda st, mem, nm: layout("i386-apple-macos10.6", ["clang"], st, nm)),
+        ("x86_64", 8, lambda st, mem, nm: layout("x86_64-apple-macos10.6", ["clang"], st, nm)),
+        ("ppc32", 4, lambda st, mem, nm: ppc_layout(st, mem, nm))]
 I386, X86_64, PPC32 = 0, 1, 2
 
 
 def die(m):
-    sys.stderr.write("trivial_gen_check: %s\n" % m)
+    sys.stderr.write("hostlib_gen_check: %s\n" % m)
     sys.exit(2)
 
 
@@ -53,9 +54,9 @@ def canon(t):
     return " ".join(words) + (" *" if star else "")
 
 
-def layout(target, cc, struct):
+def layout(target, cc, struct, name):
     r = subprocess.run(cc + ["-target", target, "-ffreestanding", "-S", "-emit-llvm", "-o", os.devnull, "-Xclang",
-                       "-fdump-record-layouts", "-x", "c", "-"], input=PRE + struct + ";\nstruct th_rec x;\n",
+                       "-fdump-record-layouts", "-x", "c", "-"], input=PRE + struct + ";\nstruct %s x;\n" % name,
                        capture_output=True, text=True)
     out = r.stdout.split("Dumping IRgen")[0]
     offs = [int(m.group(1)) * 8 for m in re.finditer(r"^\s*(\d+) \|   \S.* \w+$", out, re.M)]
@@ -65,11 +66,11 @@ def layout(target, cc, struct):
     return int(m.group(1)), int(m.group(2)), offs
 
 
-def ppc_layout(struct, members):
+def ppc_layout(struct, members, name):
     gcc = os.path.join(PPC_PREFIX, "bin/powerpc-apple-darwin8-gcc")
     if not os.access(gcc, os.X_OK):
         die("no %s (tests/mldr/macos/probes/toolchain/run.sh with BUILD_GCC=1, or set PPC_PREFIX)" % gcc)
-    vals = ["sizeof(struct th_rec)", "__alignof__(struct th_rec)"] + ["__builtin_offsetof(struct th_rec, %s)" % m[1] for m in members]
+    vals = ["sizeof(struct %s)" % name, "__alignof__(struct %s)" % name] + ["__builtin_offsetof(struct %s, %s)" % (name, m[1]) for m in members]
     src = PRE + struct + ";\nconst unsigned tbl[] = { %s };\n" % ", ".join(vals)
     r = subprocess.run([gcc, "-S", "-O0", "-ffreestanding", "-x", "c", "-", "-o", "-"], input=src, capture_output=True, text=True)
     nums = [int(x) for x in re.findall(r"^\s*\.long\s+(\d+)\s*$", r.stdout, re.M)]
@@ -78,56 +79,57 @@ def ppc_layout(struct, members):
     return nums[0], nums[1], [o * 8 for o in nums[2:]]
 
 
-HEADER_OK = [r"#include <stdint\.h>", r"#(ifndef|define) TRIVIAL_H", r"#endif"]
+HEADER_OK = [r"#include <stdint\.h>", r"#(ifndef|define) %s_H" % LIB.upper(), r"#endif"]
 HOSTLIB_WORDS = {"library", "soname", "cflags", "include", "fn"}
 
 
 def exports_check(names):
-    """Builds the provider from trivial.c and trivial.h: its exports must be exactly the functions, and it must be
+    """Builds the provider from LIB.c and LIB.h: its exports must be exactly the functions, and it must be
     free of missing prototypes."""
     with tempfile.TemporaryDirectory() as t:
-        lib = os.path.join(t, "libtrivial.dylib")
+        lib = os.path.join(t, "lib%s.dylib" % LIB)
         r = subprocess.run(["clang", "-dynamiclib", "-Wall", "-Wextra", "-Wmissing-prototypes", "-Werror", "-I", D,
-                            os.path.join(D, "trivial.c"), "-o", lib], capture_output=True, text=True)
+                            os.path.join(D, LIB + ".c"), "-o", lib], capture_output=True, text=True)
         if r.returncode:
-            die("trivial.c does not build against trivial.h: %s" % r.stderr.strip()[:300])
+            die("%s.c does not build against %s.h: %s" % (LIB, LIB, r.stderr.strip()[:300]))
         out = subprocess.run(["nm", "-gU", lib], capture_output=True, text=True).stdout
     got = sorted(l.split()[-1].lstrip("_") for l in out.splitlines() if " T " in l)
     if got != sorted(names):
-        die("the provider exports %s, trivial.h declares %s" % (got, sorted(names)))
+        die("the provider exports %s, %s.h declares %s" % (got, LIB, sorted(names)))
 
 
 def main():
-    if len(ARGS) > 1 or (ARGS and ARGS[0].startswith("-") and not WRITE):
-        die("usage: trivial_gen_check.py [<dir> | --write]")
+    if not re.fullmatch(r"\w+", LIB) or len(ARGS) > 1 or (ARGS and ARGS[0].startswith("-") and not WRITE):
+        die("usage: hostlib_gen_check.py LIB [<dir> | --write]")
     if WRITE and os.environ.get("CI"):
         die("--write is refused when CI is set: CI only checks")
-    for f in ("trivial.hostlib", "trivial.h", "trivial.c"):
+    for f in (LIB + ".hostlib", LIB + ".h", LIB + ".c"):
         if not os.path.isfile(os.path.join(D, f)):
             die("no %s under %s" % (f, D))
-    lines = [l.split("#", 1)[0].strip() for l in open(os.path.join(D, "trivial.hostlib"))]
+    lines = [l.split("#", 1)[0].strip() for l in open(os.path.join(D, LIB + ".hostlib"))]
     for l in lines:
         if l and l.split()[0] not in HOSTLIB_WORDS:
-            die("trivial.hostlib: directive %r is outside this model" % l)
-    if "include <trivial.h>" not in lines:
-        die("trivial.hostlib must include <trivial.h>")
-    struct, funcs = None, []
-    text = re.sub(r"/\*.*?\*/", "", open(os.path.join(D, "trivial.h")).read(), flags=re.S)
+            die(LIB + ".hostlib: directive %r is outside this model" % l)
+    if "include <%s.h>" % LIB not in lines:
+        die("%s.hostlib must include <%s.h>" % (LIB, LIB))
+    structs, funcs = {}, []
+    text = re.sub(r"/\*.*?\*/", "", open(os.path.join(D, LIB + ".h")).read(), flags=re.S)
     for raw in text.splitlines():
         l = re.sub(r"//.*", "", raw).strip()
         m = re.fullmatch(r"int32_t (\w+)\((.*)\);", l)
+        st = re.fullmatch(r"struct (\w+) \{(.*)\};", l)
         if not l or any(re.fullmatch(p, l) for p in HEADER_OK):
             continue
-        if l.startswith("struct th_rec {") and struct is None:
-            struct = l.rstrip(";")
+        if st and st.group(1) not in structs:
+            structs[st.group(1)] = l.rstrip(";")
         elif m and m.group(2).strip():
             funcs.append((m.group(1), [canon(re.sub(r"\s*\b\w+$", "", p.strip())) for p in m.group(2).split(",")]))
         else:
-            die("trivial.h: line %r is outside this model (only th_rec and int32_t functions)" % l)
-    if struct is None or not funcs:
-        die("trivial.h: no struct th_rec or no functions")
-    members = re.findall(r"(\w+) (\w+)(?:\[(\d+)\])?;", struct)
-    abis = [measure(struct, members) for _, _, measure in ABIS]
+            die("%s.h: line %r is outside this model (only structs and int32_t functions)" % (LIB, l))
+    if not funcs:
+        die("%s.h: no functions" % LIB)
+    members = {n: re.findall(r"(\w+) (\w+)(?:\[(\d+)\])?;", t) for n, t in structs.items()}
+    abis = {n: [measure(structs[n], members[n], n) for _, _, measure in ABIS] for n in structs}
     funcs.sort()
     names = [n for n, _ in funcs]
     anns = {}
@@ -135,7 +137,7 @@ def main():
         if l.startswith("fn "):
             n = l.split()[1]
             if n not in names:
-                die("fn %s: not a function of trivial.h" % n)
+                die("fn %s: not a function of %s.h" % (n, LIB))
             anns[n] = l.split()[2:]
     exports_check(names)
 
@@ -159,12 +161,13 @@ def main():
             idx = by[n] = add(name=n, kind="POINTER", size=[p for _, p, _ in ABIS], align=[p for _, p, _ in ABIS],
                               flags=["EMU_HL_F_CONST"] if n.startswith("const ") else [])
             types[idx]["ref"] = intern(n[:-1].strip())
-        elif n == "struct th_rec":
-            idx = by[n] = add(name=n, kind="STRUCT", size=[a[0] for a in abis], align=[a[1] for a in abis])
-            types[idx].update(first=len(fields), count=len(members))
-            for k, (t, nm, arr) in enumerate(members):
+        elif n.startswith("struct ") and n[7:] in structs:
+            sn = n[7:]
+            idx = by[n] = add(name=n, kind="STRUCT", size=[a[0] for a in abis[sn]], align=[a[1] for a in abis[sn]])
+            types[idx].update(first=len(fields), count=len(members[sn]))
+            for k, (t, nm, arr) in enumerate(members[sn]):
                 t = CANON[t]
-                fields.append((intern(t + "[%s]" % arr if arr else t), nm, [a[2][k] for a in abis]))
+                fields.append((intern(t + "[%s]" % arr if arr else t), nm, [a[2][k] for a in abis[sn]]))
         elif n.endswith("]"):
             count = int(n.split("[")[1][:-1])
             idx = by[n] = add(name=n, kind="ARRAY", count=count)
@@ -237,26 +240,34 @@ def main():
     o += ["};", "", "static const struct emu_hl_named named[] = {", "\t{ 0, 0 },", "};", "",
           "static const struct emu_hl_func funcs[] = {"]
     o += ["\t{ %s, %d, %d, %d }," % (ref(nm), t, f, c) for nm, t, f, c in frows]
-    o += ["};", "", "const struct emu_hl_library emu_hl_lib_trivial = {", '\t"trivial", "libtrivial.dylib", strings,',
+    o += ["};", "", "const struct emu_hl_library emu_hl_lib_%s = {" % LIB, '\t"%s", "lib%s.dylib", strings,' % (LIB, LIB),
           "\ttypes, sizeof(types) / sizeof(types[0]),", "\tfields, params, anns,",
           "\tfuncs, sizeof(funcs) / sizeof(funcs[0]),", "\tnamed, 0,", "};"]
-    head = ["// Written by hand in hostlib-gen.py's format from trivial.hostlib and trivial.h (the generator does not run on macOS):",
-            "// trivial_gen_check.py rebuilds it and fails on any difference, so change it with that script's --write.",
-            "// The functions libtrivial.dylib exports, with their types in the i386, x86_64 and ppc32 ABIs.", "",
+    head = ["// Written by hand in hostlib-gen.py's format from %s.hostlib and %s.h (the generator does not run on macOS):" % (LIB, LIB),
+            "// hostlib_gen_check.py rebuilds it and fails on any difference, so change it with that script's --write.",
+            "// The functions lib%s.dylib exports, with their types in the i386, x86_64 and ppc32 ABIs." % LIB, "",
             '#include "../../../../../src/startup/mldr/emu/emu_hostlib.h"', "", "static const char strings[] ="]
-    head += ["\t\"%s\\0\"" % s for s in offs] + ["\t;", ""]
+    # Several strings to a line (hostlib-gen.py writes one per line): a large library's table must fit a file.
+    row = ""
+    for s_ in offs:
+        piece = '"%s\\0"' % s_
+        if row and len(row) + len(piece) + 1 > 118:
+            head.append("\t" + row)
+            row = ""
+        row += (" " if row else "") + piece
+    head += ["\t" + row, "\t;", ""]
     want = "\n".join(head + o) + "\n"
     if WRITE:
-        open(os.path.join(D, "gen/trivial.c"), "w").write(want)
-        print("wrote %s" % os.path.join(D, "gen/trivial.c"))
+        open(os.path.join(D, "gen/%s.c" % LIB), "w").write(want)
+        print("wrote %s" % os.path.join(D, "gen/%s.c" % LIB))
         sys.exit(3)
-    have = open(os.path.join(D, "gen/trivial.c")).read()
+    have = open(os.path.join(D, "gen/%s.c" % LIB)).read()
     if want == have:
-        print("ok: gen/trivial.c matches trivial.hostlib and the compilers' layouts")
+        print("ok: gen/%s.c matches %s.hostlib and the compilers' layouts" % (LIB, LIB))
         return
     import difflib
-    sys.stdout.writelines(list(difflib.unified_diff(have.splitlines(True), want.splitlines(True), "gen/trivial.c", "expected"))[:40])
-    print("FAIL: gen/trivial.c differs from trivial.hostlib")
+    sys.stdout.writelines(list(difflib.unified_diff(have.splitlines(True), want.splitlines(True), "gen/%s.c" % LIB, "expected"))[:40])
+    print("FAIL: gen/%s.c differs from %s.hostlib" % (LIB, LIB))
     sys.exit(1)
 
 

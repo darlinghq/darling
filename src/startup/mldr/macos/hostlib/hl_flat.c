@@ -42,7 +42,7 @@ static const struct emu_hl_ann *ann_of(const struct emu_hl_library *l, const str
 	return NULL;
 }
 
-/* Why a struct is not flat, or NULL: only 1-, 2- and 4-byte integers (and byte arrays), the same size and the same
+/* Why a struct is not flat, or NULL: only 1-, 2- and 4-byte integers (and arrays of bytes or of 32-bit integers), the same size and the same
  * offsets for the guest and for the host, so a byte copy of the guest's struct is the host's struct. */
 static const char *rec_why(const struct emu_hl_library *l, const struct emu_hl_type *t, int abi)
 {
@@ -53,7 +53,11 @@ static const char *rec_why(const struct emu_hl_library *l, const struct emu_hl_t
 		const struct emu_hl_type *ft = ty(l, f->type);
 		if (f->bits || f->ann) return "bitfield or annotated field";
 		if (f->offset_bits[abi] != f->offset_bits[EMU_HL_ABI_X86_64]) return "field offset differs between guest and host";
-		if (ft->kind == EMU_HL_ARRAY && is_char(ty(l, ft->ref))) continue;
+		if (ft->kind == EMU_HL_ARRAY) {
+			if (!ft->count) return "array of unknown length";
+			if (is_char(ty(l, ft->ref)) || int4(ty(l, ft->ref), abi)) continue;
+			return "array element is not a byte or a 32-bit integer";
+		}
 		if (ft->kind != EMU_HL_SINT && ft->kind != EMU_HL_UINT) return "field is not an integer";
 		if (ft->size[abi] == 8 || ft->size[EMU_HL_ABI_X86_64] == 8) return "8-byte field";
 		if (ft->size[abi] != ft->size[EMU_HL_ABI_X86_64] || (ft->size[abi] != 1 && ft->size[abi] != 2 && ft->size[abi] != 4))
@@ -182,7 +186,7 @@ static void bswap(uint8_t *p, unsigned w)
 }
 
 /* Swaps a big-endian guest value or struct in place (an involution: it also undoes itself), each integer field by
- * its width in the PPC32 column; byte arrays and padding stay as they are. */
+ * its width in the PPC32 column, an array of 32-bit integers element by element; byte arrays and padding stay. */
 static void swap_param(const struct hl_bound *b, unsigned i, uint8_t *buf)
 {
 	if (b->p[i].kind == HL_P_ONE) { bswap(buf, 4); return; }
@@ -190,8 +194,11 @@ static void swap_param(const struct hl_bound *b, unsigned i, uint8_t *buf)
 	for (uint32_t k = 0; k < t->count; k++) {
 		const struct emu_hl_field *f = &b->lib->fields[t->first + k];
 		const struct emu_hl_type *ft = ty(b->lib, f->type);
-		if (ft->kind != EMU_HL_ARRAY && ft->size[EMU_HL_ABI_PPC32] > 1)
-			bswap(buf + f->offset_bits[EMU_HL_ABI_PPC32] / 8, ft->size[EMU_HL_ABI_PPC32]);
+		const int arr = ft->kind == EMU_HL_ARRAY;
+		const unsigned w = (arr ? ty(b->lib, ft->ref) : ft)->size[EMU_HL_ABI_PPC32];
+		if (w > 1)
+			for (uint32_t e = 0; e < (arr ? ft->count : 1); e++)
+				bswap(buf + f->offset_bits[EMU_HL_ABI_PPC32] / 8 + e * w, w);
 	}
 }
 

@@ -205,6 +205,13 @@ int main(int argc, char **argv)
 	CHECK(th("th_scale", 2, RO_LO, 3u) == HL_E_FAULT && th("th_fill", 1, WIN - 15) == HL_E_FAULT);
 	CHECK(th("th_fill", 1, WIN - 16) == 0 && th("th_fill", 1, 0u) == -1);
 
+	/* th_planes: two arrays of 32-bit integers, every element changed by its own index, the count untouched */
+	{ static const uint32_t in[7] = { 7, 0x100, 0x200, 0x300, 1000, 2000, 3000 };
+	  memcpy(m + 0x6000, in, sizeof in);
+	  CHECK(th("th_planes", 1, 0x6000u) == 0 && *U(0x6000) == 7 && *U(0x6004) == 0x100 && *U(0x6008) == 0x201
+		&& *U(0x600c) == 0x302 && *U(0x6010) == 1000 && *U(0x6014) == 2001 && *U(0x6018) == 3002);
+	  CHECK(th("th_planes", 1, WIN - 28) == 0 && th("th_planes", 1, WIN - 27) == HL_E_FAULT); }
+
 	/* a provider thread and a ring: four arguments, a blocking call, a status the provider returns */
 	CHECK(th("th_open", 2, 5u, 0x1000u) == 0);
 	uint32_t h = *U(0x1000);
