@@ -15,7 +15,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import "PDFPageText.h"
+#import <CorePDF/PDFPageText.h>
 #import "PDFTextFont.h"
 #import <Onyx2D/O2PDFStream.h>
 #include <math.h>
@@ -33,6 +33,13 @@ static const size_t PDFTextMaxFormBytes = 64 << 20;
 // new line, and a wider gap along it (or a jump back by more than a size) separates two words.
 static const CGFloat PDFTextLineShift = 0.5;
 static const CGFloat PDFTextWordGap = 0.15;
+
+// Where a UTF-16 unit is: in page space, and in the frame of its text, which is page space
+// turned back by the writing angle.
+typedef struct {
+    CGRect page, local;
+    CGFloat angle;
+} PDFTextBox;
 
 typedef struct {
     CGAffineTransform ctm;
@@ -73,17 +80,24 @@ static BOOL popNumbers(CGPDFScannerRef scanner, CGFloat *numbers, int count)
     return YES;
 }
 
-static void appendUnit(Reader *r, unichar unit, CGRect bounds)
+static void appendUnit(Reader *r, unichar unit, PDFTextBox box)
 {
     if ([r->string length] >= PDFTextMaxCharacters) {
         r->stopped = YES;
         return;
     }
-    if (!isfinite(bounds.origin.x) || !isfinite(bounds.origin.y) || !isfinite(bounds.size.width) ||
-            !isfinite(bounds.size.height))
-        bounds = CGRectZero;
+    if (!isfinite(box.page.origin.x) || !isfinite(box.page.origin.y) || !isfinite(box.page.size.width) ||
+            !isfinite(box.page.size.height))
+        box = (PDFTextBox){ CGRectZero, CGRectZero, 0 };
     CFStringAppendCharacters((CFMutableStringRef)r->string, &unit, 1);
-    [r->bounds appendBytes:&bounds length:sizeof(bounds)];
+    [r->bounds appendBytes:&box length:sizeof(box)];
+}
+
+// The box of an inserted space or line break, in the frame of the text before it.
+static PDFTextBox gapBox(Reader *r, CGRect bounds)
+{
+    CGFloat angle = atan2(r->direction.dy, r->direction.dx);
+    return (PDFTextBox){ bounds, CGRectApplyAffineTransform(bounds, CGAffineTransformMakeRotation(-angle)), angle };
 }
 
 static CGRect boundsOfPoints(const CGPoint *points, int count)
@@ -115,10 +129,10 @@ static void separate(Reader *r, unichar next, CGPoint origin, CGPoint bottom, CG
     CGPoint corners[4] = { r->endBottom, r->endTop, bottom, top };
     if (across > PDFTextLineShift * size) {
         if (last != '\n')
-            appendUnit(r, '\n', boundsOfPoints(corners, 2));
+            appendUnit(r, '\n', gapBox(r, boundsOfPoints(corners, 2)));
     } else if ((along > PDFTextWordGap * em || along < -em) && ![white characterIsMember:last] &&
             ![white characterIsMember:next]) {
-        appendUnit(r, ' ', boundsOfPoints(corners, 4));
+        appendUnit(r, ' ', gapBox(r, boundsOfPoints(corners, 4)));
     }
 }
 
@@ -153,9 +167,14 @@ static void showString(Reader *r, CGPDFStringRef string)
             separate(r, [text characterAtIndex:0], origin,
                 CGPointApplyAffineTransform(CGPointMake(0, descent), rendering),
                 CGPointApplyAffineTransform(CGPointMake(0, ascent), rendering), emWidth, height);
-            CGRect bounds = CGRectApplyAffineTransform(CGRectMake(0, descent, width, ascent - descent), rendering);
+            CGRect glyph = CGRectMake(0, descent, width, ascent - descent);
+            CGFloat angle = atan2(rendering.b, rendering.a);
+            PDFTextBox box = { CGRectApplyAffineTransform(glyph, rendering),
+                CGRectApplyAffineTransform(glyph,
+                    CGAffineTransformConcat(rendering, CGAffineTransformMakeRotation(-angle))),
+                angle };
             for (NSUInteger u = 0; u < [text length] && !r->stopped; u++)
-                appendUnit(r, [text characterAtIndex:u], bounds);
+                appendUnit(r, [text characterAtIndex:u], box);
             r->hasPrevious = YES;
             r->endBottom = CGPointApplyAffineTransform(CGPointMake(width, descent), rendering);
             r->endTop = CGPointApplyAffineTransform(CGPointMake(width, ascent), rendering);
@@ -478,11 +497,26 @@ static CGPDFOperatorTableRef createOperatorTable(void)
     return _string;
 }
 
+- (PDFTextBox)_boxAtIndex:(NSUInteger)index
+{
+    if (index >= [_bounds length] / sizeof(PDFTextBox))
+        return (PDFTextBox){ CGRectZero, CGRectZero, 0 };
+    return ((const PDFTextBox *)[_bounds bytes])[index];
+}
+
 - (CGRect)boundsAtIndex:(NSUInteger)index
 {
-    if (index >= [_bounds length] / sizeof(CGRect))
-        return CGRectZero;
-    return ((const CGRect *)[_bounds bytes])[index];
+    return [self _boxAtIndex:index].page;
+}
+
+- (CGRect)textBoundsAtIndex:(NSUInteger)index
+{
+    return [self _boxAtIndex:index].local;
+}
+
+- (CGFloat)angleAtIndex:(NSUInteger)index
+{
+    return [self _boxAtIndex:index].angle;
 }
 
 @end

@@ -172,7 +172,7 @@ static id decodeParagraphCollection(NSCoder *coder, NSString *key, Class memberC
             UIF_EXTRA_NSParagraphStyle(self)->_firstLineHeadIndent = [coder decodeDoubleForKey: @"NSFirstLineHeadIndent"];
             UIF_EXTRA_NSParagraphStyle(self)->_headIndent = [coder decodeDoubleForKey: @"NSHeadIndent"];
             UIF_EXTRA_NSParagraphStyle(self)->_tailIndent = [coder decodeDoubleForKey: @"NSTailIndent"];
-            UIF_EXTRA_NSParagraphStyle(self)->_alignment = [coder decodeIntForKey: @"NSAlignment"];
+            UIF_EXTRA_NSParagraphStyle(self)->_alignment = UIFArchivedAlignment([coder decodeIntForKey: @"NSAlignment"]);
             UIF_EXTRA_NSParagraphStyle(self)->_lineBreakMode = [coder decodeIntForKey: @"NSLineBreakMode"];
             UIF_EXTRA_NSParagraphStyle(self)->_minimumLineHeight = [coder decodeDoubleForKey: @"NSMinLineHeight"];
             UIF_EXTRA_NSParagraphStyle(self)->_maximumLineHeight = [coder decodeDoubleForKey: @"NSMaxLineHeight"];
@@ -275,8 +275,8 @@ static id decodeParagraphCollection(NSCoder *coder, NSString *key, Class memberC
             if (flags & (1u << bit))
                 fields[bit] = values[next++];
         [self _initWithDefaults];
-        UIF_EXTRA_NSParagraphStyle(self)->_alignment = alignment;
-        UIF_EXTRA_NSParagraphStyle(self)->_horizontalAlignment = UIFHorizontalAlignmentForAlignment(alignment);
+        UIF_EXTRA_NSParagraphStyle(self)->_alignment = UIFArchivedAlignment(alignment);
+        UIF_EXTRA_NSParagraphStyle(self)->_horizontalAlignment = UIFHorizontalAlignmentForAlignment(UIF_EXTRA_NSParagraphStyle(self)->_alignment);
         UIF_EXTRA_NSParagraphStyle(self)->_lineBreakMode = lineBreakMode;
         UIF_EXTRA_NSParagraphStyle(self)->_lineSpacing = fields[0];
         UIF_EXTRA_NSParagraphStyle(self)->_paragraphSpacing = fields[1];
@@ -354,7 +354,7 @@ static id decodeParagraphCollection(NSCoder *coder, NSString *key, Class memberC
         if (UIF_EXTRA_NSParagraphStyle(self)->_tailIndent != 0)
             [coder encodeDouble: UIF_EXTRA_NSParagraphStyle(self)->_tailIndent forKey: @"NSTailIndent"];
         if (UIF_EXTRA_NSParagraphStyle(self)->_alignment != NSTextAlignmentLeft)
-            [coder encodeInt: UIF_EXTRA_NSParagraphStyle(self)->_alignment forKey: @"NSAlignment"];
+            [coder encodeInt: UIFArchivedAlignment(UIF_EXTRA_NSParagraphStyle(self)->_alignment) forKey: @"NSAlignment"];
         if (UIF_EXTRA_NSParagraphStyle(self)->_lineBreakMode != NSLineBreakByWordWrapping)
             [coder encodeInt: UIF_EXTRA_NSParagraphStyle(self)->_lineBreakMode forKey: @"NSLineBreakMode"];
         if (UIF_EXTRA_NSParagraphStyle(self)->_minimumLineHeight != 0)

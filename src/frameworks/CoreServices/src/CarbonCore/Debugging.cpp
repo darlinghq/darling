@@ -16,6 +16,7 @@ GNU General Public License for more details.
 You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
+#include <CarbonCore/MixedModeCallable.h>
 #include <CarbonCore/Debugging.h>
 #include <iostream>
 #include <sstream>
@@ -46,7 +47,7 @@ void DebugAssert(OSType componentSignature, UInt32 options, const char *assertio
 	out[0] = std::min<uint8_t>(str.length(), 255);
 	memcpy(&out[1], str.c_str(), out[0]);
 
-	debugAssertHandler(componentSignature, options, assertionString, exceptionLabelString, errorString, fileName, lineNumber, out);
+	_MixedModeCallableProc(debugAssertHandler)(componentSignature, options, assertionString, exceptionLabelString, errorString, fileName, lineNumber, out);
 }
 
 void InstallDebugAssertOutputHandler(DebugAssertOutputHandlerUPP handler)

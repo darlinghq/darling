@@ -1029,9 +1029,26 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
         for (NSInteger i = 0; i < count; ++i)
             lineEnd = MAX(lineEnd, NSMaxRange([_glyphRangesInLine rangeAtIndex: i]));
 
+        // A line can end with a line break that has a fragment of its own, as one of the other direction.
+        BOOL lastLine = endOfString || endOfLine ||
+                (lineEnd > 0 && [[NSCharacterSet newlineCharacterSet] characterIsMember:
+                        [UIF_EXTRA_NSTypesetter(self)->_string characterAtIndex:
+                                characterIndexForLayoutGlyph(UIF_EXTRA_NSTypesetter(self)->_layoutManager,
+                                        lineEnd - 1)]]);
+
+        // The last line of a justified paragraph has the natural alignment: right only where the paragraph sets the
+        // right-to-left writing direction (macOS 26.7.3).
+        NSTextAlignment alignment = _alignment;
+        if (alignment == NSJustifiedTextAlignment && lastLine &&
+                [UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle baseWritingDirection] ==
+                        NSWritingDirectionRightToLeft &&
+                ![UIF_EXTRA_NSTypesetter(self)->_layoutManager _naturalAlignmentIsLeft]) {
+            alignment = NSRightTextAlignment;
+        }
+
         // Nothing to align within when the container sets no width: the text
         // starts at its left edge (macOS 26.7.3).
-        if (_alignment != NSLeftTextAlignment && _containerSize.width > 0) {
+        if (alignment != NSLeftTextAlignment && _containerSize.width > 0) {
 #if DEBUG_GETLINEFRAGMENTRECT
             NSLog(@"adjusting for non-left alignment");
 #endif
@@ -1061,7 +1078,7 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
 
             // Calc the delta to apply to the origins so the alignment is
             // respected
-            switch (_alignment) {
+            switch (alignment) {
             case NSRightTextAlignment:
 #if DEBUG_GETLINEFRAGMENTRECT
                 NSLog(@"NSRightTextAlignment");
@@ -1080,7 +1097,7 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
 #if DEBUG_GETLINEFRAGMENTRECT
                 NSLog(@"NSJustifiedTextAlignment");
 #endif
-                if (!endOfString && !endOfLine) {
+                if (!lastLine) {
                     NSInteger blankCount = 0;
                     // Find the number of fragments ending with a ' '
                     for (i = 1; i < count; i++) {
@@ -1151,7 +1168,7 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
                 usedRect.size.width += padding;
                 backRect.size.width += padding;
             }
-            if (_alignment == NSJustifiedTextAlignment) {
+            if (alignment == NSJustifiedTextAlignment) {
 #if DEBUG_GETLINEFRAGMENTRECT
                 NSLog(@"    NSJustifiedTextAlignment");
 #endif
