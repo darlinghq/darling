@@ -72,6 +72,8 @@ extern m68k_ctx* jit;
 extern uint32_t event;
 
 void check(int ok, const char* what);
+// m68k_jit_diff_chain.c
+void chain_directed(void);
 uint32_t rnd(void);
 uint8_t* at(uint32_t a);
 void wr16(uint32_t a, uint16_t v);

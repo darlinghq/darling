@@ -235,7 +235,10 @@ struct m68k_ctx final : moira::Moira
 	bool MoveToSr(uint16_t value)
 	{
 		setSR(value);
-		return MayRunCompiled();
+		if (MayRunCompiled())
+			return true;
+		m_jit->Stop();
+		return false;
 	}
 	// the 68000 and the 68010 always interpret, and so does a traced program
 	void CreateJit()
@@ -663,6 +666,7 @@ uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 	// no budget is one that no run uses up
 	m_left = budget ? budget : UINT64_MAX;
 	uint32_t pc;
+	bool chained;
 	Guard guard;
 	guard.outer = t_guard;
 	if (sigsetjmp(guard.jump, 0) == 0)
@@ -671,9 +675,11 @@ uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 		Load(r);
 		m_loaded = true;
 	}
-	else if (m_jit && m_jit->DroppedBlock())
+	else if (m_jit && m_jit->DroppedBlock(m_left, pc, chained))
 	{
-		// the loop goes on as if there had been no block
+		// the loop goes on as if there had been no block, behind the blocks that ran before it
+		if (chained)
+			Resume(pc);
 	}
 	else if (m_jit && m_jit->Faulted(m_left, pc))
 	{
@@ -765,6 +771,11 @@ __attribute__((visibility("default"))) uint32_t m68k_jit_stats(const m68k_ctx* c
 		return 0;
 	ctx->Jit()->Stats(*blocks, *instructions);
 	return 1;
+}
+
+__attribute__((visibility("default"))) uint64_t m68k_jit_links(const m68k_ctx* ctx)
+{
+	return ctx->Jit() ? ctx->Jit()->Links() : 0;
 }
 
 __attribute__((visibility("default"))) uint32_t m68k_fault_address(const m68k_ctx* ctx)

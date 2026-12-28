@@ -135,7 +135,7 @@ set_tests_properties(mldr_m68k_sane_pack PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH
 
 # The JIT against the interpreter, on the same guest memory; one entry per mode, so that they run in parallel. Without the
 # JIT in the build they are skipped.
-add_executable(mldr_m68k_jit_diff_test ${M68K_ROOT}/tests/mldr/m68k_jit_diff.c)
+add_executable(mldr_m68k_jit_diff_test ${M68K_ROOT}/tests/mldr/m68k_jit_diff.c ${M68K_ROOT}/tests/mldr/m68k_jit_diff_chain.c)
 foreach(family ${M68K_JIT_FAMILIES})
 	target_sources(mldr_m68k_jit_diff_test PRIVATE ${M68K_ROOT}/tests/mldr/m68k_jit_diff_${family}.c)
 endforeach()

@@ -940,6 +940,7 @@ static void directed(void)
 	directed_switch();
 	directed_restart();
 	directed_filler();
+	chain_directed();
 	for (size_t f = 0; f < NFAMILIES; f++)
 		if (families[f]->directed)
 			families[f]->directed();

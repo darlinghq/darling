@@ -130,13 +130,7 @@ bool M68kJit::Run(uint32_t pc, uint16_t opcode, uint16_t second, uint32_t mask, 
 			return false;
 		if (b.code)
 		{
-			// read in place, under the run's fault guard: a fault goes on at DroppedBlock
-			m_comparing = &b;
-			std::atomic_signal_fence(std::memory_order_seq_cst);
-			const bool same = !std::memcmp(reinterpret_cast<const void*>(static_cast<uintptr_t>(at)), b.source, b.nbytes);
-			std::atomic_signal_fence(std::memory_order_seq_cst);
-			m_comparing = nullptr;
-			if (!same)
+			if (!Unchanged(b, at))
 				b.nbytes = b.visits = 0;
 		}
 		else
@@ -153,8 +147,23 @@ bool M68kJit::Run(uint32_t pc, uint16_t opcode, uint16_t second, uint32_t mask, 
 		|| second != (b.source[2] << 8 | b.source[3]))
 		return false;
 	m_entry = m_state.left = left;
+	m_state.stop = false;
 	m_state.active = true;
-	b.code(m_reg, &m_state);
+	for (const m68k_jit::Block* n = &b;;)
+	{
+		const uint64_t before = m_state.left;
+		n->code(m_reg, &m_state);
+		if (m_state.left == before || m_state.stop)
+			break;
+		// On into the next block where Run would run it too; anything else is Run's. A slot with a translation is one that
+		// Run accepted under this mask (Flush at a change), so its pc is even and not in low memory.
+		const uint32_t to = m_state.next;
+		m68k_jit::Block& s = m_blocks[(to >> 1) % kBlocks];
+		if (s.pc != to || !s.nbytes || !s.code || m_state.left < s.ninsns || !Unchanged(s, to & mask))
+			break;
+		m_links++;
+		n = &s;
+	}
 	m_state.active = false;
 	// the first instruction was left to the interpreter
 	if (m_state.left == m_entry)
@@ -165,12 +174,32 @@ bool M68kJit::Run(uint32_t pc, uint16_t opcode, uint16_t second, uint32_t mask, 
 	return true;
 }
 
-bool M68kJit::DroppedBlock()
+// read in place, under the run's fault guard: a fault goes on at DroppedBlock
+bool M68kJit::Unchanged(m68k_jit::Block& b, uint32_t at)
+{
+	m_comparing = &b;
+	std::atomic_signal_fence(std::memory_order_seq_cst);
+	const bool same = !std::memcmp(reinterpret_cast<const void*>(static_cast<uintptr_t>(at)), b.source, b.nbytes);
+	std::atomic_signal_fence(std::memory_order_seq_cst);
+	m_comparing = nullptr;
+	return same;
+}
+
+bool M68kJit::DroppedBlock(uint64_t& left, uint32_t& next, bool& chained)
 {
 	if (!m_comparing)
 		return false;
 	m_comparing->nbytes = m_comparing->visits = 0;
 	m_comparing = nullptr;
+	// active only between the blocks of a chain
+	chained = m_state.active;
+	if (chained)
+	{
+		m_state.active = false;
+		left = m_state.left;
+		m_instructions += m_entry - left;
+		next = m_state.next;
+	}
 	return true;
 }
 
