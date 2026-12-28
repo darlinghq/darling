@@ -30,10 +30,11 @@ struct Handler: URLHandlerType {
 }
 
 struct Processor: URLHandlerProcessorType {
+	let name: String
 	let patterns: [URLHandlerPattern]
 
 	func processURL(for context: URLHandlerContext<Int>) {
-		log.append("processor \(context.match.url.absoluteString)")
+		log.append("\(name) \(context.match.url.absoluteString)")
 	}
 }
 
@@ -63,8 +64,9 @@ expect(handle(manager, "app://a") == (false, []), "no handler")
 manager.add(handler: Handler(name: "first", answer: false, patterns: [pattern("item", ":id")]))
 manager.add(handler: Handler(name: "second", answer: true, patterns: [pattern("other", nil), pattern("item", nil)]))
 manager.add(handler: Handler(name: "third", answer: true, patterns: [pattern(nil, nil)]))
-manager.add(processor: Processor(patterns: [pattern("item", nil)]))
-expect(handle(manager, "app://item/5") == (true, ["processor app://item/5", "first 7 5 -", "second 7 - -"]),
+manager.add(processor: Processor(name: "one", patterns: [pattern("item", nil)]))
+manager.add(processor: Processor(name: "two", patterns: [pattern("item", nil)]))
+expect(handle(manager, "app://item/5") == (true, ["one app://item/5", "two app://item/5", "first 7 5 -", "second 7 - -"]),
 	"order: \(log)")
 expect(handle(manager, "app://else") == (true, ["third 7 - -"]), "the last one: \(log)")
 expect(handle(manager, "web://item/5") == (false, []), "no match")
@@ -86,6 +88,7 @@ expect(matches(pattern("h", ""), "app://h") && !matches(pattern("h", ""), "app:/
 expect(handle(only(pattern("h", "/:id")), "app://h/a%2Fb%20c").1 == ["h 7 a/b c -"], "decoded value: \(log)")
 expect(matches(pattern("h", nil, fragment: "f"), "app://h#f") && !matches(pattern("h", nil, fragment: "f"), "app://h#g")
 	&& !matches(pattern("h", nil, fragment: "f"), "app://h"), "fragment")
+expect(handle(only(pattern("h", "/:id")), "app://h/%FF").1 == ["h 7 %FF -"], "a part that cannot be decoded: \(log)")
 let query = only(pattern("h", nil, params: [.optionalExists("q")]))
 expect(handle(query, "app://h?x=1&q=two%20words").1 == ["h 7 - two words"], "query: \(log)")
 expect(handle(query, "app://h?x=1") == (true, ["h 7 - -"]), "query item that is not there: \(log)")
