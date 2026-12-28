@@ -1,0 +1,7 @@
+# Why each key of expected_diffs.txt differs, as "<key glob> | <cause>". Every key there needs a match. These are gaps
+# or quirks of Darling's sources (or of Apple's, for the two formats only Darling describes), to be reported
+# upstream, not defects of the harness. Observed on macOS 26.1.
+description of a sample buffer | the text of CFCopyDescription starts with "<" in Darling, with the type name in Apple's
+created * data size | planar buffers: Darling allocates exactly the rows, Apple pads the data size
+created * row | Intel only: Apple aligns rows less there (BGRA 33x7: 160, planes of 34x18: 32); Darling always uses 64
+sbuf samples | CMSampleBufferGetTotalSampleSize of an image-buffer sample is 0 in Darling, the buffer's data size in Apple's

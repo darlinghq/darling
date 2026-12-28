@@ -1,0 +1,12 @@
+# macOS 26.1
+# Written by run-diff.sh --update. Fields: scope (all, arm64 or x86_64), D or K, text.
+all	D	created 420v 33x19 data size: 1856
+all	D	created y420 34x18 data size: 2304
+all	D	description of a sample buffer: <CMSampleBuffer
+all	D	sbuf samples: 1 total size: 0
+x86_64	D	created 2vuy 34x5 data size: 640
+x86_64	D	created 2vuy 34x5 plane 0 row: 128
+x86_64	D	created BGRA 33x7 data size: 1344
+x86_64	D	created BGRA 33x7 plane 0 row: 192
+x86_64	D	created y420 34x18 plane 1 row: 64
+x86_64	D	created y420 34x18 plane 2 row: 64
