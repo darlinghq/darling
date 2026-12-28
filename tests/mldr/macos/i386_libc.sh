@@ -116,6 +116,7 @@ mut_lib() {
 
 mut_lib moddi3_divisor_sign "libc/glue/divdi3_i386.c" \
 	'import sys,pathlib; p=pathlib.Path(sys.argv[1]); s=p.read_text(); s1=s.replace("return (s64)(n < 0 ? 0ull - r : r);", "return (s64)(d < 0 ? 0ull - r : r);", 1); assert s1!=s; p.write_text(s1)'
+{ diff "$OUT/ref.out" "$OUT/m_moddi3_divisor_sign.out" || true; } | grep -q '^> div64' || fail "moddi3 mutant failed for another reason"
 
 mut_lib umoddi3_hidden "libSystem_i386.tbd" \
 	'import sys,pathlib; p=pathlib.Path(sys.argv[1]); s=p.read_text(); s1=s.replace("___umoddi3, ", "", 1); assert s1!=s; p.write_text(s1)'
