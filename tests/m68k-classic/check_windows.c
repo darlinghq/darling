@@ -12,6 +12,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/time.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include "classic_be.h"
@@ -50,6 +51,8 @@ static int fail_realloc;
 int __real_gettimeofday(struct timeval *tv, void *tz);
 static int fake_clock;
 static uint64_t fake_time_us, fake_asleep_us;  /* the thread's CPU time is the clock less what it spent waiting */
+enum { CPU_CLOCK_WORKS, CPU_CLOCK_FAILS, CPU_CLOCK_STUCK };
+static int cpu_clock;
 
 int __real_clock_gettime(clockid_t clock, struct timespec *ts);
 
@@ -59,6 +62,10 @@ int __wrap_clock_gettime(clockid_t clock, struct timespec *ts)
 
 	if (!fake_clock || (clock != CLOCK_MONOTONIC && clock != CLOCK_THREAD_CPUTIME_ID))
 		return __real_clock_gettime(clock, ts);
+	if (clock == CLOCK_THREAD_CPUTIME_ID && cpu_clock == CPU_CLOCK_FAILS)
+		return -1;
+	if (clock == CLOCK_THREAD_CPUTIME_ID && cpu_clock == CPU_CLOCK_STUCK)
+		us = 1000000000;
 	ts->tv_sec = (time_t)(us / 1000000u);
 	ts->tv_nsec = (long)(us % 1000000u) * 1000;
 	return 0;
@@ -336,9 +343,11 @@ static uint8_t give_event(int16_t mask, void *event)
 	return event_got;
 }
 
+static unsigned gne_cost_us;  /* CPU time of a GetNextEvent, which in Darling asks the window system */
 static uint8_t mock_GetNextEvent(int16_t mask, void *event)
 {
 	gne_calls++;
+	fake_time_us += gne_cost_us;
 	return give_event(mask, event);
 }
 
@@ -362,6 +371,8 @@ static int16_t mock_FindWindow(uint32_t where, void *slot)
 	return 4;
 }
 
+static int old_hitoolbox;  /* one without _HIWaitNextEventFor */
+
 void (*classic_glue_import(const char *name))(void)
 {
 	static const struct { const char *n; void (*f)(void); } t[] = {
@@ -376,12 +387,17 @@ void (*classic_glue_import(const char *name))(void)
 	size_t i;
 
 	for (i = 0; i < sizeof t / sizeof t[0]; i++)
-		if (!strcmp(t[i].n, name))
+		if (!strcmp(t[i].n, name) && !(old_hitoolbox && !strcmp(name, "_HIWaitNextEventFor")))
 			return t[i].f;
 	return unresolved_import;
 }
 
-void *classic_glue_import_data(const char *name) { return (void *)(uintptr_t)classic_glue_import(name); }
+void *classic_glue_import_data(const char *name)
+{
+	void (*f)(void) = classic_glue_import(name);
+
+	return f == unresolved_import ? NULL : (void *)(uintptr_t)f;
+}
 
 /* the entry that the other thread looks up while the main thread grows the table */
 static uint8_t *hw, *hs;
@@ -668,6 +684,93 @@ static void ready_to_wait(uint8_t *event)
 	mock_wait_still = 0;
 }
 
+/* A program that computes for 2 s and polls after every chunk_us of it: how many times longer it takes than alone */
+static double slowdown(unsigned chunk_us, uint8_t *event)
+{
+	uint64_t start = fake_time_us;
+	unsigned done;
+
+	for (done = 0; done < 2000000; done += chunk_us)
+		poll_empty(1, chunk_us, -1, event);
+	return (double)(fake_time_us - start) / done;
+}
+
+/* The limits on a wait: the program's own time since the last poll, and since the last wait */
+static void test_idle_limits(uint8_t *event)
+{
+	static const unsigned chunks[] = { 100, 1000, 5000 };
+	static const double at_most[] = { 5, 1.05, 1.05 };
+	uint64_t slept;
+	unsigned i, before;
+
+	for (i = 0; i < 3; i++) {
+		double times;
+
+		until_first_wait(event);
+		times = slowdown(chunks[i], event);
+		printf("SIM computing, poll every %4u us, %s screen: %.2f times as long\n", chunks[i], mock_screen_on ? "classic" : "window", times);
+		CHECK("idle limits: a program that computes and polls is hardly slowed", times <= at_most[i]);
+	}
+	until_first_wait(event);
+	slept = fake_asleep_us;
+	before = until_calls + wne_calls;
+	for (i = 0; i < 100000; i++)
+		poll_empty(1, 50, -1, event);
+	slept = fake_asleep_us - slept;
+	printf("SIM idle, poll every   50 us, %s screen: waited %.1f%%\n", mock_screen_on ? "classic" : "window",
+		100.0 * slept / (slept + 100000 * 50));
+	CHECK("idle limits: an idle program waits at least 75% of the time", slept * 4 >= (slept + 100000 * 50) * 3 && until_calls + wne_calls > before);
+	/* 999 us or 1000 us of its own time since the last poll */
+	for (i = 0; i < 2; i++) {
+		ready_to_wait(event);
+		before = until_calls + wne_calls;
+		poll_empty(1, 999 + i, -1, event);
+		if (i == 0)
+			CHECK("idle limits: 999 us of own time waits", until_calls + wne_calls == before + 1);
+		else
+			CHECK("idle limits: 1000 us of own time does not wait", until_calls + wne_calls == before);
+	}
+	/* an idle program whose GetNextEvent itself costs CPU time */
+	for (i = 0; i < 4; i++) {
+		static const unsigned costs[] = { 0, 100, 300, 600 };
+		uint64_t start, used;
+		unsigned k;
+
+		gne_cost_us = costs[i];
+		until_first_wait(event);
+		start = fake_time_us;
+		slept = fake_asleep_us;
+		before = until_calls + wne_calls;
+		for (k = 0; k < 20000; k++)
+			poll_empty(1, 20, -1, event);
+		used = fake_time_us - start - (fake_asleep_us - slept);
+		printf("SIM idle, a call costs %3u us, %s screen: busy %.1f%%\n", costs[i], mock_screen_on ? "classic" : "window",
+			100.0 * used / (fake_time_us - start));
+		CHECK("idle limits: an idle program with a costly call is busy at most 25% of the time",
+			used * 4 <= fake_time_us - start && until_calls + wne_calls > before);
+	}
+	gne_cost_us = 0;
+	/* a CPU clock that fails or stands still: at most one wait, and then none */
+	for (i = CPU_CLOCK_FAILS; i <= CPU_CLOCK_STUCK; i++) {
+		ready_to_wait(event);
+		cpu_clock = (int)i;
+		before = until_calls + wne_calls;
+		poll_empty(2000, 500, -1, event);
+		CHECK("idle limits: without a thread clock at most one wait", until_calls + wne_calls <= before + 1);
+		cpu_clock = CPU_CLOCK_WORKS;
+	}
+	/* time in which the thread did not run is not the program's own */
+	until_first_wait(event);
+	poll_empty(30, 500, -1, event);
+	before = until_calls + wne_calls;
+	for (i = 0; i < 200; i++) {
+		fake_time_us += 5000;
+		fake_asleep_us += 5000;
+		poll_empty(1, 500, -1, event);
+	}
+	CHECK("idle limits: a program that sleeps between its polls still waits", until_calls + wne_calls > before + 10);
+}
+
 static void test_window_idle(uint8_t *event)
 {
 	static const unsigned polls[] = { 100, 1000, 5000 }, periods[] = { 1, 2, 4, 12 };
@@ -719,6 +822,17 @@ static void test_window_idle(uint8_t *event)
 			CHECK("window idle: a written pixel starts the quiet period again", t >= 100000 && t <= 118000);
 		}
 	}
+	test_idle_limits(event);
+	/* a short wait, up to a tick 1 ms away, asks for only 0.25 ms of running before the next one */
+	ready_to_wait(event);
+	t = (((fake_time_us + 1500) * 60 / 1000000 + 1) * 1000000 + 59) / 60 - 1500;
+	fake_asleep_us += t - fake_time_us;
+	fake_time_us = t;
+	before = until_calls;
+	poll_empty(1, 500, -1, event);
+	poll_empty(1, 300, -1, event);
+	CHECK("window idle: after a short wait, a short run is enough", until_calls == before + 2);
+
 	/* long enough for a look without the count, which takes the copy */
 	mock_writes = 0;
 	poll_empty(600, 500, -1, event);
@@ -759,8 +873,69 @@ static void test_window_idle(uint8_t *event)
 	t = until_first_wait(event);
 	CHECK("window idle: drawing starts the quiet period again", t >= 100000 && t <= 118000);
 
+	/* pixels that are not known: NULL, no size, a display that changes between the calls */
+	for (i = 0; i < 3; i++) {
+		mock_base = i == 0 ? NULL : mock_pixels;
+		mock_row_bytes = i == 1 ? 0 : 10;
+		mock_generation_step = i == 2;
+		poll_empty(400, 500, -1, event);
+		before = until_calls;
+		poll_empty(1000, 500, -1, event);
+		CHECK("window idle: no wait on unknown pixels", until_calls == before);
+		mock_base = mock_pixels;
+		mock_row_bytes = 10;
+		mock_generation_step = 0;
+		before = pixel_looks;
+		t = until_first_wait(event);
+		CHECK("window idle: known pixels are waited on again, after a first look", t > 0 && t <= 218000 && pixel_looks - before == 2);
+	}
+	/* a display that changed, and one that shrank: looked at afresh */
+	for (i = 0; i < 2; i++) {
+		if (i == 0)
+			mock_generation++;
+		else
+			mock_height = 2;
+		before = pixel_looks;
+		while (pixel_looks == before)
+			poll_empty(1, 500, -1, event);
+		t = until_first_wait(event);
+		CHECK("window idle: a changed display is looked at afresh", t >= 100000);
+	}
+	mock_height = 3;
+	mock_screen_on = 1;
+	before = compose_calls;
+	classic_screen_before();
+	classic_screen_after();
+	CHECK("window idle: the classic screen does not compose", compose_calls == before);
 	mock_screen_on = 0;
 	fake_clock = 0;
+}
+
+/* A HIToolbox without the timed wait: nothing waits. In a child process, because classic_windows.c asks only once. */
+static void test_old_hitoolbox(uint8_t *event)
+{
+	int old, screen, status;
+	unsigned before;
+	pid_t child;
+
+	for (old = 0; old < 2; old++)
+		for (screen = 0; screen < 1; screen++) {
+			fflush(stdout);
+			child = fork();
+			if (child == 0) {
+				fake_clock = 1;
+				fake_time_us = 1000000000;
+				old_hitoolbox = old;
+				event_got = 0;
+				mock_screen_on = (uint8_t)screen;
+				before = until_calls + wne_calls;
+				poll_empty(2000, 500, -1, event);
+				_exit((until_calls + wne_calls == before) != old || unresolved != 0);
+			}
+			status = 1;
+			CHECK("old HIToolbox: nothing waits, and with the timed wait something does",
+				child > 0 && waitpid(child, &status, 0) == child && status == 0);
+		}
 }
 
 static void test_idle_wait(uint8_t *iw, uint8_t *is, uint8_t *event)
@@ -1319,6 +1494,7 @@ int main(void)
 			&& classic_get32(out2) == classic_get32(out) && handles_made == 2);
 		CHECK("GetAuxWin: a NIL VAR argument is allowed", classic_GetAuxWin(w1, NULL) == 0);
 	}
+	test_old_hitoolbox(event);
 	test_idle_wait(make_window(88), carve(RECORD), event);
 	test_idle_trace(event);
 	test_window_idle(event);
