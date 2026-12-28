@@ -4834,3 +4834,16 @@ endif()
 
 # The volume sizes a program of the classic launch kind sees, and that a native program's are unchanged.
 darling_guest_test(file_manager_classic_volume_sizes LIBRARIES CoreServices)
+
+# libsystem_kernel: classic ptrace() tracing (PT_ATTACH, PT_TRACE_ME)
+darling_guest_test(ptrace_classic)
+if (DARLING_PPC)
+	darling_ppc_executable(ptrace_classic_ppc
+		SOURCES ptrace_classic.c
+		START_FILE crt1.10.5
+		LIBRARIES system)
+	add_custom_target(ptrace_classic_ppc_build ALL)
+	add_dependencies(ptrace_classic_ppc_build ptrace_classic_ppc_ppc)
+	add_test(NAME ptrace_classic_ppc COMMAND ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:ptrace_classic_ppc_ppc,PPC_FILE>")
+endif()
